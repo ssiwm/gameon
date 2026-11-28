@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bsgfmtjr2foj5"
-path.s3tc="res://.godot/imported/locker_row_Image_2.jpg-0590b2fdc55461fc8b9c6788e8996af9.s3tc.ctex"
+uid="uid://g170aut8mv1s"
+path.s3tc="res://.godot/imported/clean_bench_nor.jpg-51d6ea748e18ac0eca0e81dc73eb1410.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "a2234ad64fc70e2072ba95783170c352"
+"md5": "434c36b7c8e6910dff87416ad7e8621e"
 }
 
 [deps]
 
-source_file="res://art/items3d/locker_row_Image_2.jpg"
-dest_files=["res://.godot/imported/locker_row_Image_2.jpg-0590b2fdc55461fc8b9c6788e8996af9.s3tc.ctex"]
+source_file="res://art/items3d/clean_bench_nor.jpg"
+dest_files=["res://.godot/imported/clean_bench_nor.jpg-51d6ea748e18ac0eca0e81dc73eb1410.s3tc.ctex"]
 
 [params]
 

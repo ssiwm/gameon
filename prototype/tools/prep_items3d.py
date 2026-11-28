@@ -168,13 +168,9 @@ TRIPO_MODELS = {
     # gablota z preparatami w formalinie (źródło po retopologii Meshy) 1,64 m z otwartymi skrzydłami, wysoka na 1,9 m.
     "lab_desk": ("../meshy/lab_desk.glb", "-Y", 17.8, 60000),
     "specimen_case": ("../meshy/specimen_case.glb", "-Y", 20.0, 40000),
-    # stół konserwacji: drewniany stół rusznikarza z blatem z blachy, rozłożonym karabinem na płótnie, wyciorami, olejami i skrzynką luf
-    # 1,75 m (blat ok. 0,77 m), szafka z szufladkami na drobne części na nóżkach 0,8 m (wysoka na 1,4 m; źródło po retopologii Meshy).
-    "clean_bench": ("../meshy/clean_bench.glb", "-Y", 21.4, 60000),
+    # stół konserwacji: szafka z szufladkami na drobne części na nóżkach 0,8 m (wysoka na 1,4 m; źródło po retopologii Meshy). Sam stół
+    # (`clean_bench`), szafki osobiste (`locker_row`) i ławkę (`locker_bench`) od 1.7.716 buduje tools/station_furniture.py (STATION_ASSETS_PLAN.md).
     "parts_cabinet": ("../meshy/parts_cabinet.glb", "-Y", 9.8, 40000),
-    # szafki osobiste: rząd trzech szafek wojskowych 1,43 m (wysokie na 1,85 m) z otwartą środkową, ławka szatniowa z butami 1,2 m
-    "locker_row": ("../meshy/locker_row.glb", "-Y", 17.5, 60000),
-    "locker_bench": ("../meshy/locker_bench.glb", "-Y", 14.7, 30000),
     # ława: ciężki stół rusznikarza z blatem ze stali, karabinem w imadle i skrzynkami części pod blatem 1,55 m (blat ok. 0,99 m), wózek
     # na złom z otwartą klapą 0,9 m (wysoki z klapą na 1,1 m; źródło po retopologii Meshy)
     "gunsmith_bench": ("../meshy/gunsmith_bench.glb", "-Y", 19.0, 60000),
@@ -192,7 +188,7 @@ EMISSIVE = {"mine": "led", "charge": "led", "defib": "led", "scanner": "led", "l
 # (30–60 tys. trójkątów; Godot liczy LOD-y przy imporcie). Przy 1K i 6–14 tys. z ok. 1,2 mln trójkątów źródła Meshy z bliska widać było
 # płaskie ścianki („zmięta folia”) i rozmyte tekstury (2026-11-28, STATION_ASSETS_PLAN.md).
 STATION_2K = {"lathe", "bench_grinder", "lathe_cart", "drill_chest", "reload_bench", "ammo_shelf", "pyro_bench", "expl_locker", "lab_desk",
-              "specimen_case", "clean_bench", "parts_cabinet", "locker_row", "locker_bench", "gunsmith_bench", "scrap_bin"}
+              "specimen_case", "parts_cabinet", "gunsmith_bench", "scrap_bin"}
 # przedmioty proceduralne o większej teksturze (duże bryły blisko kamery)
 BIG = {"generator", "handcar", "shelf", "locker", "table", "cot", "results_board", "board", "rack", "tools_wall"}
 

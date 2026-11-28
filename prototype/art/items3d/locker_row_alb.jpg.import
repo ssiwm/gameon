@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cy6f7qifqw85m"
-path.s3tc="res://.godot/imported/locker_row_Image_0.jpg-5383c869aa95f8aa3aa4eb740f3d58bf.s3tc.ctex"
+uid="uid://byigxpbdyj76w"
+path.s3tc="res://.godot/imported/locker_row_alb.jpg-f05e828a436c4a8dfade7b0e078da6d4.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "edd627c54a28a612b3a2f0e3a23c0b55"
+"md5": "97d8167d7a85beaaa6eb214630cb6479"
 }
 
 [deps]
 
-source_file="res://art/items3d/locker_row_Image_0.jpg"
-dest_files=["res://.godot/imported/locker_row_Image_0.jpg-5383c869aa95f8aa3aa4eb740f3d58bf.s3tc.ctex"]
+source_file="res://art/items3d/locker_row_alb.jpg"
+dest_files=["res://.godot/imported/locker_row_alb.jpg-f05e828a436c4a8dfade7b0e078da6d4.s3tc.ctex"]
 
 [params]
 

@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c2vcc5sp5pb01"
-path.s3tc="res://.godot/imported/clean_bench_Image_1.jpg-6ca84cc9ac031d8941fef74a9a7aee11.s3tc.ctex"
+uid="uid://d366e4ie3cbq0"
+path.s3tc="res://.godot/imported/locker_row_nor.jpg-f4ec0c583c94fcd76feb26be61e0c2bb.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "d39f51f5cb0333e8957fa17ea29b2901"
+"md5": "25a890461e10f806ee4e86c3beaaaf2e"
 }
 
 [deps]
 
-source_file="res://art/items3d/clean_bench_Image_1.jpg"
-dest_files=["res://.godot/imported/clean_bench_Image_1.jpg-6ca84cc9ac031d8941fef74a9a7aee11.s3tc.ctex"]
+source_file="res://art/items3d/locker_row_nor.jpg"
+dest_files=["res://.godot/imported/locker_row_nor.jpg-f4ec0c583c94fcd76feb26be61e0c2bb.s3tc.ctex"]
 
 [params]
 
@@ -25,7 +25,7 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

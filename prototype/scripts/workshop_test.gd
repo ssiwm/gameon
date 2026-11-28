@@ -263,6 +263,29 @@ func _station_state() -> void:
 	Profile.equipped = ["quiet_steps", "blood_flow"]
 	sync_all.call()
 	check("R4 szafka: sloty pełne, perki obejrzane — bez kartki", not SS.locker_waiting() and st["locker"].count() == 0)
+	# drzwi szafki (STATION_ASSETS_PLAN.md): model z osobnymi węzłami drzwi, lewe uchylają się przy kartce, kartka zostaje na licu drzwi
+	var lr := Node3D.new()
+	main.add_child(lr)
+	roots.append(lr)
+	var lm := (load("res://art/items3d/locker_row.glb") as PackedScene).instantiate() as Node3D
+	lm.scale = Vector3.ONE * SS.PX
+	lr.add_child(lm)
+	var doors_ok := lm.find_child("door_l", true, false) != null and lm.find_child("door_m", true, false) != null and lm.find_child("door_r", true, false) != null
+	var sl = SS.new("locker", lr, [["locker_row", 0.0, 0.0]])
+	Profile.equipped = ["quiet_steps", ""]
+	for i in 12:
+		sl.sync(0.1)
+	var ajar: float = sl.door.rotation.y if sl.door != null else 0.0
+	var note_z := -1.0
+	if sl.door != null and sl.holder != null and sl.holder.get_child_count() > 0:
+		var paper := sl.holder.get_child(0).get_child(0) as Node3D
+		note_z = (sl.door.global_transform.affine_inverse() * paper.global_position).z       # w px modelu, lico drzwi ≈ 0,27
+	check("R4 szafka: drzwi door_l / door_m / door_r, lewe uchylone (%.2f rad), kartka na licu (z %.2f px)" % [ajar, note_z],
+		doors_ok and is_equal_approx(ajar, SS.LOCKER_AJAR) and note_z > 0.27 and note_z < 0.5)
+	Profile.equipped = ["quiet_steps", "blood_flow"]
+	for i in 12:
+		sl.sync(0.1)
+	check("R4 szafka: bez kartki drzwi zamknięte", sl.door != null and is_zero_approx(sl.door.rotation.y) and sl.count() == 0)
 	# wszystko za płaszczyzną gry (pas graczy z = 0): stan na pełno i przód najbliższej rzeczy
 	Scrap.orders = ["ammo_slug", "ammo_hot762", "ammo_us"]
 	Scrap.deliveries = {"ammo_mag12": 6}
