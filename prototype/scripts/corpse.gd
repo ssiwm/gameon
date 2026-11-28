@@ -281,4 +281,4 @@ func _set_searched(on: bool, loot: String) -> void:
 	Audio.play_variant_at("foley_gear", 3, global_position, Audio.BUS_WORLD, -4.0, randf_range(0.9, 1.05))
 	var me := _local_human()
 	if loot == "none" and me != null and _in_reach(me.global_position, 1.6):
-		Msg.post("corpse.%s" % name, Msg.Ch.TOAST, tr("Nothing useful on the body"), {"style": Msg.Style.INFO, "ttl": 2.0, "prio": 20})
+		Msg.post("corpse.%s" % name, Msg.Ch.TOAST, tr("Nothing useful on the body"), {"style": Msg.Style.INFO, "ttl": 2.0, "prio": 20, "icon": "hud:tag", "dim": 0.35})

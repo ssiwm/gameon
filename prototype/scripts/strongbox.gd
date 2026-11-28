@@ -200,7 +200,7 @@ func _set_open(on: bool, v: int) -> void:
 		Audio.play_variant_at("door", 2, global_position, Audio.BUS_WORLD, 0.0, 0.7)
 		Audio.play_at("scrap_pickup", global_position, Audio.BUS_WORLD, -2.0)
 		Feel.shake(1.5 if _local_human() != null and _in_reach(_local_human().global_position, 3.0) else 0.0)
-		Msg.post("strongbox.%s" % name, Msg.Ch.TOAST, tr("STRONGBOX OPEN  +%d scrap") % v, {"style": Msg.Style.SUCCESS, "ttl": 2.5, "prio": 40})
+		Msg.post("strongbox.%s" % name, Msg.Ch.TOAST, tr("STRONGBOX OPEN  +%d scrap") % v, {"style": Msg.Style.SUCCESS, "ttl": 2.5, "prio": 40, "icon": "hud:strongbox", "coin": true})
 	if _hd != null:
 		_hd.visible = not on or _hd_open == null           # otwarta: podmiana na skrzynię z odchylonym wiekiem
 		_hd.modulate.a = 0.45 if on and _hd_open == null else 1.0

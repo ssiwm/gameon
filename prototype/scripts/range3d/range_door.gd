@@ -177,4 +177,5 @@ func _board_rpc(b: Array, res: Dictionary) -> void:
 	var ex := ex_of(res)
 	Msg.post("range.result", Msg.Ch.TOAST, tr("Range: %s — %s in %.2f s (%s)") % [String(res["who"]), exercise_name(ex), float(res["t"]), wname],
 		{"sub": tr("New squad record!") if bool(res["record"]) else tr("Squad record: %.2f s") % best(ex),
-		"style": Msg.Style.SUCCESS if bool(res["record"]) else Msg.Style.INFO, "ttl": 5.0, "prio": 70})
+		"style": Msg.Style.SUCCESS if bool(res["record"]) else Msg.Style.INFO, "ttl": 5.0, "prio": 70,
+		"icon": "hud:%s" % String(Weapons.def(int(res["w"])).key)})

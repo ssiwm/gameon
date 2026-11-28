@@ -1132,14 +1132,14 @@ func _build_center() -> void:
 	add_child(_msgs)
 	_journal = JournalView.new()
 	add_child(_journal)
-	NoiseMgr.overcharge_stale.connect(func() -> void: show_note(tr("They know this trick — move before you lure again")))
+	NoiseMgr.overcharge_stale.connect(func() -> void: show_note(tr("They know this trick — move before you lure again"), 3.0, "hud:lure"))
 	NoiseMgr.lured.connect(_on_lured)
 	NoiseMgr.lure_broken_by_light.connect(func() -> void:
 		Msg.withdraw("hud.noise.lured")
 		Msg.withdraw("hud.lured")
-		Msg.post("hud.lure.light", Msg.Ch.TOAST, tr("HE SAW THE LIGHT — LURE BROKEN"), {"ttl": 2.5, "style": Msg.Style.WARN, "prio": 75}))
+		Msg.post("hud.lure.light", Msg.Ch.TOAST, tr("HE SAW THE LIGHT — LURE BROKEN"), {"ttl": 2.5, "style": Msg.Style.WARN, "prio": 75, "icon": "hud:lure", "badge": "crack"}))
 	NoiseMgr.peak_released.connect(func() -> void:
-		Msg.post("hud.breath", Msg.Ch.TOAST, tr("THE NOISE FADES"), {"sub": tr("A breath, not safety — for a few seconds every sound counts half"), "style": Msg.Style.INFO, "ttl": 4.0, "prio": 55})
+		Msg.post("hud.breath", Msg.Ch.TOAST, tr("THE NOISE FADES"), {"sub": tr("A breath, not safety — for a few seconds every sound counts half"), "style": Msg.Style.INFO, "ttl": 4.0, "prio": 55, "icon": "glyph:ear"})
 		Audio.duck_music(-6.0, 2.0))
 	add_child((load("res://scripts/taken_arrow.gd") as GDScript).new())      # strzałka ku porwanemu graczowi poza kadrem (Żerca, F4d)
 	if "--shotjournal" in OS.get_cmdline_user_args():
@@ -1149,11 +1149,11 @@ func _build_center() -> void:
 		tm.one_shot = true
 		tm.autostart = true
 		tm.timeout.connect(func() -> void:
-			Msg.note_to_journal("1.2  RADIO SILENCE", Msg.Ch.TITLE, Msg.Style.DANGER, "WEATHER — RAIN: every noise is 25% quieter")
+			Msg.note_to_journal("1.2  RADIO SILENCE", Msg.Ch.TITLE, Msg.Style.DANGER, "WEATHER — RAIN: every noise is 25% quieter", "code:1.2")
 			Msg.tick(3.0)
-			Msg.note_to_journal("+50 XP", Msg.Ch.TOAST, Msg.Style.SUCCESS)
+			Msg.note_to_journal("Tape: SURVEY PIT No. 7", Msg.Ch.TOAST, Msg.Style.LORE, "New in the Archive (pause menu)", "hud:tape")
 			Msg.tick(20.0)
-			Msg.note_to_journal("Something is listening…", Msg.Ch.ALERT, Msg.Style.WARN, "Above 60% noise he wakes up")
+			Msg.note_to_journal("Something is listening…", Msg.Ch.ALERT, Msg.Style.WARN, "Above 60% noise he wakes up", "beast:stalker")
 			Msg.tick(40.0)
 			Msg.note_to_journal("LEVEL 24  —  perk slot unlocked", Msg.Ch.TOAST, Msg.Style.SUCCESS)
 			_journal.set_open(true))
@@ -1490,9 +1490,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif Settings.STORE_URL != "" and _report.visible and bool(_report.model.get("demo_footer", false)) and event.is_action_pressed("open_store"):
 		OS.shell_open(Settings.STORE_URL)
 
-## Krótki komunikat środkowy (znika po `secs`).
-func show_note(text: String, secs := 3.0) -> void:
-	Msg.post("hud.note.%d" % text.hash(), Msg.Ch.TOAST, text, {"ttl": secs, "style": Msg.Style.WARN, "prio": 60})
+## Krótki komunikat środkowy (znika po `secs`); `icon` — klucz grafiki (notify_keys.gd), pusty = znak wg stylu.
+func show_note(text: String, secs := 3.0, icon := "") -> void:
+	Msg.post("hud.note.%d" % text.hash(), Msg.Ch.TOAST, text, {"ttl": secs, "style": Msg.Style.WARN, "prio": 60, "icon": icon})
 
 func _drive_noise() -> void:
 	var safe: bool = NoiseMgr.safe_zone
@@ -1542,7 +1542,28 @@ func _on_xp_gained(amount: int, _reason: String) -> void:
 	_xp_show_t = 4.0
 	if _report != null and _report.visible:
 		return                                     # raport po akcji liczy XP sam — bez osobnego toastu
-	Msg.post("hud.xp", Msg.Ch.TOAST, "", {"amount": amount, "fmt": "+%d XP", "style": Msg.Style.SUCCESS, "ttl": 2.5, "prio": 20, "log": false})
+	Msg.post("hud.xp", Msg.Ch.TOAST, "", {"amount": amount, "fmt": "+%d XP", "style": Msg.Style.SUCCESS, "ttl": 2.5, "prio": 20, "log": false,
+		"progress": _xp_frac(), "icon": "none"})
+
+## Postęp bieżącego poziomu 0..1 (diody przy +XP).
+func _xp_frac() -> float:
+	var lp: Array = Profile.level_progress()
+	return clampf(float(lp[0]) / maxf(1.0, float(lp[1])), 0.0, 1.0)
+
+## Klucz grafiki awansu: portret stroju lokalnego gracza na nieśmiertelniku (jak w raporcie); bez gracza — szewrony stopnia.
+func _own_portrait_key() -> String:
+	var p := _find_local_player()
+	if p == null or not p.has_method("_look_code"):
+		return "glyph:chevron"
+	var path := ResultScreen.portrait_of(int(p.call("_look_code")), int(p.get("display_id")) - 1)
+	return ("look:" + path) if path != "" else "glyph:chevron"
+
+## Kod mapy na karcie tytułowej („z1_m1” → „1.1”, „z1_b1” → „B1”); pusty, gdy mapa nie ma kodu (kryjówka, mapy testowe).
+static func map_code(map_id: String) -> String:
+	var mt := RegEx.create_from_string("^z(\\d+)_(m|b)(\\d+)$").search(map_id)
+	if mt == null:
+		return ""
+	return ("%s.%s" % [mt.get_string(1), mt.get_string(3)]) if mt.get_string(2) == "m" else ("B%s" % mt.get_string(3))
 
 func _on_level_up(lv: int) -> void:
 	_xp_show_t = 6.0
@@ -1556,7 +1577,7 @@ func _on_level_up(lv: int) -> void:
 		names.append(Profile.Perks.display_name(String(id)))
 	if not names.is_empty():
 		msg += "  —  " + tr("new perks: ") + ", ".join(names)
-	Msg.post("hud.level", Msg.Ch.TOAST, msg, {"style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 80})
+	Msg.post("hud.level", Msg.Ch.TOAST, msg, {"style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 80, "icon": _own_portrait_key()})
 	Audio.play("ui_confirm", Audio.BUS_UI, -6.0)
 
 func _drive_status() -> void:
@@ -1744,14 +1765,14 @@ func _drive_warning() -> void:
 	var hunted := _teammate_hunted() if awake else ""
 	if awake and NoiseMgr.lure_left > 0.0:
 		Msg.hold("hud.noise.lured", Msg.Ch.ALERT, tr("He's chasing the lure · %d s") % ceili(NoiseMgr.lure_left),
-			{"sub": tr("Move now — new noise won't turn him until the lure runs out"), "style": Msg.Style.SUCCESS, "prio": 62})
+			{"sub": tr("Move now — new noise won't turn him until the lure runs out"), "style": Msg.Style.SUCCESS, "prio": 62, "icon": "hud:lure"})
 	elif hunted != "":
 		Msg.hold("hud.noise.hunted", Msg.Ch.ALERT, tr("He's on %s!") % hunted,
-			{"sub": Actions.fmt(tr("{overcharge} lures him away from them")), "style": Msg.Style.DANGER, "prio": 70})
+			{"sub": Actions.fmt(tr("{overcharge} lures him away from them")), "style": Msg.Style.DANGER, "prio": 70, "icon": "beast:stalker"})
 	elif awake:
-		Msg.hold("hud.noise.awake", Msg.Ch.ALERT, tr("He hears you…"), {"sub": Actions.fmt(tr("Go quiet until noise drops below 30%, or activate the lure here ({overcharge}) and move away")), "style": Msg.Style.DANGER, "prio": 60})
+		Msg.hold("hud.noise.awake", Msg.Ch.ALERT, tr("He hears you…"), {"sub": Actions.fmt(tr("Go quiet until noise drops below 30%, or activate the lure here ({overcharge}) and move away")), "style": Msg.Style.DANGER, "prio": 60, "icon": "beast:stalker"})
 	elif uneasy:
-		Msg.hold("hud.noise.uneasy", Msg.Ch.ALERT, tr("Something is listening…"), {"sub": tr("Above 60% noise he wakes up"), "style": Msg.Style.WARN, "prio": 40})
+		Msg.hold("hud.noise.uneasy", Msg.Ch.ALERT, tr("Something is listening…"), {"sub": tr("Above 60% noise he wakes up"), "style": Msg.Style.WARN, "prio": 40, "icon": "beast:stalker", "dim": 0.3})
 	if awake and not _warn_was:
 		Audio.play("warn_pulse", Audio.BUS_UI, -12.0)
 	_warn_was = awake
@@ -2473,7 +2494,9 @@ func _post_title(m: Node) -> void:
 				lines.append(tr(String(rl)))
 	if not NightShift.active and Weather.active_id() != "":
 		lines.append(tr("WEATHER — %s: %s") % [tr(Weather.name_of(Weather.active_id())), tr(Weather.text_of(Weather.active_id()))])     # złożony wiersz: etykieta sama go nie przetłumaczy
-	Msg.hold("hud.title", Msg.Ch.TITLE, head, {"sub": "\n".join(lines), "kicker": kicker, "style": Msg.Style.DANGER, "prio": 50, "log": true})
+	var code := map_code(String(lvl.get("map_id")) if lvl != null else "")
+	Msg.hold("hud.title", Msg.Ch.TITLE, head, {"sub": "\n".join(lines), "kicker": kicker, "style": Msg.Style.DANGER, "prio": 50, "log": true,
+		"icon": ("code:" + code) if code != "" else "glyph:radio"})
 
 func _drive_prompt() -> void:
 	var text := ""
@@ -2482,7 +2505,7 @@ func _drive_prompt() -> void:
 	var wipe_left: float = get_tree().current_scene.get("wipe_left") if get_tree().current_scene else 0.0
 	var m: Node = get_tree().current_scene.get("mission") if get_tree().current_scene else null
 	if wipe_left > 0.0:
-		Msg.hold("hud.wipe", Msg.Ch.ALERT, tr("SQUAD DOWN"), {"sub": (tr("Extraction failed — the shift ends in %d") if NightShift.active else (tr("Back to the checkpoint — the fight restarts in %d") if _wipe_to_checkpoint() else tr("Extraction failed — restarting the mission in %d"))) % ceili(wipe_left), "style": Msg.Style.DANGER, "prio": 90})
+		Msg.hold("hud.wipe", Msg.Ch.ALERT, tr("SQUAD DOWN"), {"sub": (tr("Extraction failed — the shift ends in %d") if NightShift.active else (tr("Back to the checkpoint — the fight restarts in %d") if _wipe_to_checkpoint() else tr("Extraction failed — restarting the mission in %d"))) % ceili(wipe_left), "style": Msg.Style.DANGER, "prio": 90, "icon": "glyph:skull"})
 	var in_range := _in_range()
 	var cands := [] if in_range else _prompt_candidates()
 	var workshop: Node2D
@@ -2504,7 +2527,7 @@ func _drive_prompt() -> void:
 		_post_title(m)
 	# ostatnia transmisja patrolu w finale misji 1.1 (zamiast baneru tytułu)
 	if wipe_left <= 0.0 and m != null and m.finale_radio_line() != "":
-		Msg.hold("hud.finale", Msg.Ch.TITLE, tr("PATROL SEVEN — RADIO"), {"sub": m.finale_radio_line(), "kicker": tr("RADIO"), "style": Msg.Style.DANGER, "prio": 80, "log": true})
+		Msg.hold("hud.finale", Msg.Ch.TITLE, tr("PATROL SEVEN — RADIO"), {"sub": m.finale_radio_line(), "kicker": tr("RADIO"), "style": Msg.Style.DANGER, "prio": 80, "log": true, "icon": "glyph:radio"})
 	_prompt_card.visible = text != ""
 	if _prompt_card.visible:
 		_prompt.text = "[center]" + UiTheme.keycaps(text) + "[/center]"

@@ -38,6 +38,15 @@ const JOBS := [
 	["flashlight", "res://art/items3d/flashlight.glb", Vector3(0.45, 0.38, 1.0), 38.0, 384],
 	["battery", "res://art/items3d/battery.glb", Vector3(0.5, 0.35, 1.0), 0.0, 384],       # bateria 4,5 V (BATTERY_PLAN.md B2: kodeks)
 	["charger", "res://art/items3d/charger.glb", Vector3(0.5, 0.35, 1.0), 0.0, 384],       # ładowarka latarki (B3: kodeks)
+	# grafiki komunikatów (NOTIFY_ICONS_PLAN.md §4): przedmioty bez własnej ikony HUD-u
+	["tape", "res://art/items3d/tape.glb", Vector3(0.5, 0.45, 1.0), 0.0, 384],                     # taśma (archiwum)
+	["strongbox", "res://art/items3d/strongbox_open.glb", Vector3(0.6, 0.5, 1.0), 0.0, 384],       # sejf otwarty
+	["tag", "res://art/items3d/tag.glb", Vector3(0.3, 0.6, 1.0), 0.0, 384],                        # nieśmiertelnik (zwłoki, marka lampowa)
+	["plank", "res://art/items3d/walkway_plank.glb", Vector3(0.5, 0.7, 1.0), 0.0, 384],            # deski na barykady (board.glb to tablica ogłoszeń)
+	["ammo", "res://art/items3d/ammo.glb", Vector3(0.6, 0.5, 1.0), 0.0, 384],                      # skrzynka amunicji (prasa)
+	["scrap", "res://art/items3d/scrap_pile.glb", Vector3(0.6, 0.5, 1.0), 0.0, 384],               # złom (ruda z żyły)
+	["geode", "res://art/items3d/rock_c.glb", Vector3(0.6, 0.5, 1.0), 0.0, 384],                   # geoda (ten sam model co w ścianie wykopu)
+	["specimen", "res://art/items3d/specimen_case.glb", Vector3(0.6, 0.4, 1.0), 0.0, 384],         # próbki (gablota z pracowni; słój — później)
 ]
 var _vp: SubViewport
 var _cam: Camera3D

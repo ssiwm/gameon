@@ -95,6 +95,8 @@ const MATERIALS := {
 
 ## Rodzaj trafienia → nazwa dla gracza (komunikat o złym narzędziu; `charge` i `claw` to wrogowie, nie gracz).
 const TOOL_LABELS := {"pick": "a pickaxe", "blade": "a machete", "bullet": "bullets", "pellet": "a shotgun", "slug": "a shotgun", "blast": "explosives"}
+## Grafika narzędzia w komunikacie o złym narzędziu (NOTIFY_ICONS_PLAN.md §4): pierwsze, które działa. Kolejność = co gracz ma najczęściej pod ręką.
+const TOOL_ICONS := {"pick": "hud:kilof", "blast": "hud:frag", "blade": "hud:maczeta", "pellet": "hud:spread12", "slug": "hud:spread12", "bullet": "hud:m83"}
 
 ## Promień plamy w masce uszkodzeń wg rodzaju trafienia (px świata; 16 px = kafel).
 const SPLAT_R := {"pick": 4.0, "blade": 3.0, "bullet": 1.5, "pellet": 1.2, "slug": 1.2, "blast": 6.0, "charge": 8.0, "claw": 2.5}
@@ -395,7 +397,12 @@ func _bounce_rpc(kind: String) -> void:
 		if TOOL_LABELS.has(k) and not ways.has(tr(String(TOOL_LABELS[k]))):
 			ways.append(tr(String(TOOL_LABELS[k])))          # śrut i Brenneke to ta sama strzelba
 	var text := tr("%s: not with %s") % [tr(String(m.get("label", "Barrier"))), tr(String(TOOL_LABELS[kind]))]
-	Msg.post("barrier.%s" % name, Msg.Ch.TOAST, text, {"sub": tr("Breaks with: %s") % ", ".join(ways), "style": Msg.Style.WARN, "ttl": 4.0, "prio": 55})
+	var icon := ""
+	for k in TOOL_ICONS:
+		if icon == "" and (m["breaks"] as Array).has(k):
+			icon = String(TOOL_ICONS[k])
+	Msg.post("barrier.%s" % name, Msg.Ch.TOAST, text, {"sub": tr("Breaks with: %s") % ", ".join(ways), "style": Msg.Style.WARN, "ttl": 4.0, "prio": 55,
+		"icon": icon if icon != "" else "glyph:warn"})
 	bounce_shown += 1
 
 var bounce_shown := 0               ## ile razy u tego peera pokazano komunikat o złym narzędziu (test)

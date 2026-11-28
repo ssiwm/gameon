@@ -6,9 +6,12 @@ extends Control
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Hints := preload("res://scripts/hints.gd")
 const Actions := preload("res://scripts/actions.gd")
+const NotifyIcons := preload("res://scripts/notify_icons.gd")
 
 const PANEL_W := 470.0
 const LIST_H := 270.0
+const ICON_S := 20.0                       ## kafelek grafiki wpisu (NOTIFY_ICONS_PLAN.md E5); szerokie bronie zajmują cały slot
+const ICON_SLOT := 32.0
 const BG := Color(0.043, 0.047, 0.043, 0.94)
 
 var open := false
@@ -84,6 +87,8 @@ func _style_col(style: int) -> Color:
 			return UiTheme.WARM
 		Msg.Style.ACTION:
 			return UiTheme.ACCENT
+		Msg.Style.LORE:
+			return NotifyIcons.style_color(style)
 	return UiTheme.BONE_DIM
 
 func _section(text: String) -> void:
@@ -91,7 +96,8 @@ func _section(text: String) -> void:
 	l.custom_minimum_size = Vector2(0, 14)
 	_list.add_child(l)
 
-func _row(stamp: String, text: String, sub: String, col: Color) -> void:
+## Wiersz dziennika; `icon` — klucz grafiki komunikatu (notify_keys.gd), pusty = bez kafelka (porady, „nic jeszcze”).
+func _row(stamp: String, text: String, sub: String, col: Color, icon := "", style := 0) -> void:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 7)
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -102,18 +108,33 @@ func _row(stamp: String, text: String, sub: String, col: Color) -> void:
 	r.add_child(bar)
 	var t := UiTheme.mono(UiTheme.label(stamp, UiTheme.T_CAPTION, UiTheme.MUTED))
 	t.custom_minimum_size = Vector2(34, 0)
+	t.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	r.add_child(t)
+	var tw := 0.0
+	if icon != "":
+		var slot := CenterContainer.new()
+		slot.custom_minimum_size = Vector2(ICON_SLOT, ICON_S)
+		slot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if icon != "none":
+			var fb := String(NotifyIcons.Keys.STYLE_GLYPH[clampi(style, 0, NotifyIcons.Keys.STYLE_GLYPH.size() - 1)])
+			var tile := NotifyIcons.Tile.new(icon, col, ICON_S, fb)
+			if icon.begins_with("look:"):
+				tile.custom_minimum_size.x = roundf(ICON_S * 1.35)
+			slot.add_child(tile)
+		r.add_child(slot)
+		tw = ICON_SLOT + 7.0
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var main := UiTheme.label(text, UiTheme.T_BODY - 1, UiTheme.TEXT)
 	main.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	main.custom_minimum_size = Vector2(PANEL_W - 90.0, 0)
+	main.custom_minimum_size = Vector2(PANEL_W - 90.0 - tw, 0)
 	v.add_child(main)
 	if sub != "":
 		var s := UiTheme.label(sub, UiTheme.T_CAPTION, UiTheme.MUTED)
 		s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		s.custom_minimum_size = Vector2(PANEL_W - 90.0, 0)
+		s.custom_minimum_size = Vector2(PANEL_W - 90.0 - tw, 0)
 		v.add_child(s)
 	r.add_child(v)
 	_list.add_child(r)
@@ -133,7 +154,10 @@ func refresh() -> void:
 		_row("", tr("Nothing yet"), "", UiTheme.LINE2)
 	for i in range(j.size() - 1, -1, -1):
 		var e: Dictionary = j[i]
-		_row(_mmss(float(e["t"])), String(e["text"]), String(e["sub"]), _style_col(int(e["style"])))
+		var icon := String(e.get("icon", ""))
+		if icon == "":                                   # wpis bez klucza (note_to_journal): znak stylu, żeby kolumna tekstu się nie rozjeżdżała
+			icon = NotifyIcons.key_of({"style": int(e["style"])})
+		_row(_mmss(float(e["t"])), String(e["text"]), String(e["sub"]), _style_col(int(e["style"])), icon, int(e["style"]))
 	var seen := 0
 	for tip in Hints.TIPS:
 		if Settings.tip_seen(String(tip[0])):
