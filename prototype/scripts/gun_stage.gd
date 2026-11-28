@@ -12,6 +12,15 @@ signal mount_finished
 signal slot_clicked(slot: String)
 var bench_mode := false
 var reduced_motion := false
+## Spike R3 (WORKSHOP_IMMERSION_PLAN.md): `--benchworld` — ława w świecie Kryjówki zamiast osobnego świata podglądu. Ten sam SubViewport,
+## ale ze wspólnym światem 3D widoku (view3d.gd `_vp_bg`): broń w prawdziwej skali leży na blacie `gunsmith_bench`, kamera ortogonalna
+## patrzy z góry, światło z Kryjówki i lampy roboczej. Wybór gniazd i etykiety działają bez zmian (rzut przez kamerę podglądu).
+static var bench_world := "--benchworld" in OS.get_cmdline_user_args()
+var _root3d: Node3D                           ## korzeń sceny podglądu (w świecie Kryjówki: na blacie ławy, obrócony płasko i w skali broni)
+var _we: WorldEnvironment
+var _world_on := false
+var _world_k := 1.0                           ## skala sceny podglądu w świecie: 1 / _fit_k — broń w prawdziwej wielkości
+var _bench_node: Node2D
 static var _bounds_cache: Dictionary = {}
 
 const MAX_PX := Vector2i(1600, 640)           ## górna granica rozdzielczości sceny (renderujemy w pikselach ekranu prostokąta, nie w 640×360 interfejsu)
@@ -142,6 +151,9 @@ func _ready() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	_vp.add_child(we)
+	_we = we
+	_root3d = Node3D.new()
+	_vp.add_child(_root3d)
 	var cam := Camera3D.new()
 	_camera = cam
 	cam.keep_aspect = Camera3D.KEEP_WIDTH
@@ -150,20 +162,20 @@ func _ready() -> void:
 	if bench_mode:
 		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 		cam.size = 2.0 * CAM_DIST * tan(deg_to_rad(CAM_FOV * 0.5))
-	_vp.add_child(cam)
+	_root3d.add_child(cam)
 	_lamp = SpotLight3D.new()
 	_lamp.light_color = LAMP
 	_lamp.spot_range = 9.0
 	_lamp.spot_angle = 40.0
 	_lamp.position = Vector3(0.4, 2.4, 2.4)
-	_vp.add_child(_lamp)
+	_root3d.add_child(_lamp)
 	_lamp.look_at(Vector3.ZERO)
 	_rim = OmniLight3D.new()
 	_rim.omni_range = 6.0
 	_rim.position = Vector3(-1.6, 0.8, -1.8)
-	_vp.add_child(_rim)
+	_root3d.add_child(_rim)
 	_pivot = Node3D.new()
-	_vp.add_child(_pivot)
+	_root3d.add_child(_pivot)
 	_view = TextureRect.new()
 	_view.texture = _vp.get_texture()
 	_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -376,6 +388,44 @@ func slot_at(point: Vector2) -> String:
 
 func set_rendering(on: bool) -> void:
 	_vp.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if on else SubViewport.UPDATE_DISABLED
+	if _world_on:
+		_root3d.visible = on                                   # broń i lampa robocza leżą na ławie tylko przy otwartej karcie
+
+## Spike R3: przeniesienie sceny podglądu na blat ławy w świecie Kryjówki (gdy jest widok 3D i ława). Raz; potem `_world_place` co klatkę.
+func _enter_world() -> void:
+	var scene := get_tree().current_scene
+	var v3: Node = scene.get_node_or_null("View3D") if scene != null else null
+	var bg = v3.get("_vp_bg") if v3 != null else null
+	_bench_node = get_tree().get_first_node_in_group("workshop") as Node2D
+	if bg == null or _bench_node == null:
+		return
+	_world_on = true
+	_vp.remove_child(_we)
+	_we.free()
+	_vp.own_world_3d = false
+	_vp.world_3d = (bg as SubViewport).world_3d
+	_vp.transparent_bg = false
+	_table.visible = false                                     # mata z kodu niepotrzebna — broń leży na prawdziwym blacie
+	_rim.visible = false                                       # kontra studyjna oświetlałaby kryjówkę
+	_camera.cull_mask = 1                                      # warstwa świata (view3d LAYER_WORLD): bez postaci pochylonej nad blatem
+	var cam_a = v3.get("_cam_a")
+	if cam_a != null:
+		_camera.environment = (cam_a as Camera3D).environment   # view3d trzyma środowisko (tonemap, ekspozycja, mgła) w kamerze, nie w świecie
+		_camera.attributes = (cam_a as Camera3D).attributes
+	_lamp.shadow_enabled = true
+	_fit_key = ""
+	_place()
+
+const WORLD_LAMP := 0.45
+const BENCH_TOP_PX := Vector3(8.0, 13.1, 0.0)                  ## środek blatu `gunsmith_bench` od znacznika ławy (px: x, wysokość, z modelu); z modelu −1 m
+
+func _world_place() -> void:
+	if not is_instance_valid(_bench_node):
+		return
+	var px := 1.8 / 22.0
+	var foot := Vector3(_bench_node.global_position.x * px, -_bench_node.global_position.y * px, 0.0)
+	var top := foot + Vector3(BENCH_TOP_PX.x * px, BENCH_TOP_PX.y * px + 0.004, -1.0 + BENCH_TOP_PX.z * px)
+	_root3d.transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3.ONE * _world_k), top)
 
 func set_reduced_motion(on: bool) -> void:
 	reduced_motion = on
@@ -482,6 +532,12 @@ func _place() -> void:
 		_fit_c = box.get_center()
 	_strip_k = _fit_k
 	_strip_c = _fit_c
+	if _world_on:
+		_world_k = 1.0 / maxf(_fit_k, 0.001)
+		_camera.size = 2.0 * CAM_DIST * tan(deg_to_rad(CAM_FOV * 0.5)) * _world_k
+		_camera.near = CAM_DIST * _world_k - 1.0             # tylko pas 1 m nad blatem: bez stropu i lamp (obrócona broń unosi się nad blat)
+		_camera.far = CAM_DIST * _world_k + 0.6
+		_lamp.spot_range = 9.0 * _world_k
 	if not bench_mode and _strip_box.has_volume():
 		var sbox := _strip_box.grow(PULL_M)
 		_strip_c = sbox.get_center()
@@ -629,7 +685,7 @@ func _bench_rod(parent: Node3D, length: float, radius: float, at: Vector3, angle
 
 func _build_bench() -> void:
 	_table = Node3D.new()
-	_vp.add_child(_table)
+	_root3d.add_child(_table)
 	var wood := _bench_material(Color("57402d"), true)
 	var mat := _bench_material(Color("344838"), true)
 	var brass := _bench_material(Color("96784a"))
@@ -727,6 +783,10 @@ func _gui_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
+	if bench_world and bench_mode and not _world_on:
+		_enter_world()
+	if _world_on:
+		_world_place()
 	_fit_viewport()
 	_t += delta
 	_idle += delta
@@ -742,12 +802,12 @@ func _process(delta: float) -> void:
 		var half := frame.size * 0.5 * _fit_k
 		var z_radius := absf(_pivot.basis.x.z) * half.x + absf(_pivot.basis.y.z) * half.y + absf(_pivot.basis.z.z) * half.z
 		# Podczas oglądania unosimy broń ponad matę; obrót nie wciska końców lufy i kolby w blat.
-		_pivot.position.z = maxf(0.0, z_radius - 0.35)
+		_pivot.position.z = z_radius if _world_on else maxf(0.0, z_radius - 0.35)     # w świecie: najniższy punkt broni na blacie, także po obrocie
 	if bench_mode and not reduced_motion:
 		var target := Vector3(0, 0, CAM_DIST)
 		if _focus_slot != "" and is_instance_valid(_model):
 			var anchor := slot_screen_position(_focus_slot)
-			var world := _camera.project_position(anchor * Vector2(_vp.size) / size.max(Vector2.ONE), CAM_DIST)
+			var world := _root3d.to_local(_camera.project_position(anchor * Vector2(_vp.size) / size.max(Vector2.ONE), CAM_DIST))
 			target.x = clampf(world.x * 0.12, -0.08, 0.08)
 			target.y = clampf(world.y * 0.12, -0.05, 0.05)
 		_camera.position = _camera.position.lerp(target, minf(1.0, delta * 4.0))
@@ -794,5 +854,7 @@ func _process(delta: float) -> void:
 	_glow.set_shader_parameter("strength", 0.65 if bench_mode or reduced_motion else 0.6 + 0.4 * sin(_t * 4.0))
 	_view.modulate = Color(0.42, 0.46, 0.52) if _locked else Color.WHITE
 	_lamp.light_energy = 1.3 if _locked and bench_mode else (2.5 if _locked or bench_mode else 5.0)
+	if _world_on:
+		_lamp.light_energy *= WORLD_LAMP                     # lampa robocza nad prawdziwym blatem — bez przepalenia ciepłego drewna
 	_rim.light_color = Color(0.9, 0.12, 0.08) if _locked else Color(0.45, 0.6, 0.9)
 	_rim.light_energy = 1.6 if _locked else 1.0
