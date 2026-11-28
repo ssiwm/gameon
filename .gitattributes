@@ -11,3 +11,19 @@ trailer/**/*.avi filter=lfs diff=lfs merge=lfs -text
 art_src/menu/** filter=lfs diff=lfs merge=lfs -text
 # źródła tekstur Poly Haven do wypieku modeli (tools/mblock_bake.py)
 art_src/world/polyhaven/tex/** filter=lfs diff=lfs merge=lfs -text
+# tekstury modeli stanowisk Kryjówki (2K, STATION_ASSETS_PLAN.md) — kilka MB na model
+prototype/art/items3d/lathe_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/bench_grinder_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/drill_chest_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/reload_bench_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/ammo_shelf_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/pyro_bench_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/expl_locker_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/lab_desk_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/specimen_case_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/clean_bench_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/parts_cabinet_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/locker_row_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/locker_bench_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/gunsmith_bench_*.jpg filter=lfs diff=lfs merge=lfs -text
+prototype/art/items3d/scrap_bin_*.jpg filter=lfs diff=lfs merge=lfs -text

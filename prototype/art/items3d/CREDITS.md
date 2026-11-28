@@ -42,21 +42,39 @@ proceduralnie; ich tekstury wypalane są z tekstur Poly Haven (CC0) zapisanych w
 
 Maszyny, których nie ma w bibliotekach CC0: obraz wejściowy z FLUX.1 schnell (lokalnie, `tools/comfy_gen.py image --flux`), model z Meshy
 (`tools/meshy_prop.py`, płatne kredyty konta autora gry — wyniki planu płatnego należą do autora). Źródła, obrazy wejściowe i parametry zadań
-w `art_src/world/meshy/`; `tools/prep_items3d.py` upraszcza siatki i ustawia naturalną skalę.
+w `art_src/world/meshy/`; `tools/prep_items3d.py` upraszcza siatki i ustawia naturalną skalę. Od 1.7.716 meble pozostałych stanowisk buduje
+`tools/station_furniture.py` (niżej); ze źródeł Meshy `reload_bench.glb` i `lab_desk.glb` wycina tylko prasę z dozownikiem prochu oraz oscyloskop
+z miernikami i radiem.
 
 | Model w grze | Źródło | Gdzie |
 |---|---|---|
 | lathe | `art_src/world/meshy/lathe.glb` (tokarka w stylu TUR-50) | tokarka i szlifierka (kryjówka) |
 | bench_grinder | `art_src/world/meshy/bench_grinder.glb` (szlifierka stołowa na kolumnie) | tokarka i szlifierka (kryjówka) |
-| reload_bench | `art_src/world/meshy/reload_bench.glb` (stół elaboracyjny z prasą jednostopniową) | prasa elaboracyjna (kryjówka) |
-| ammo_shelf | `art_src/world/meshy/ammo_shelf.glb` (stalowy regał z puszkami i skrzynkami amunicji) | prasa elaboracyjna (kryjówka) |
-| pyro_bench | `art_src/world/meshy/pyro_bench.glb` (stół pirotechniczny z osłoną, lontem i tackami granatów) | stół pirotechniczny (kryjówka) |
-| expl_locker | `art_src/world/meshy/expl_locker.glb` (czerwona szafa na materiały wybuchowe) | stół pirotechniczny (kryjówka) |
-| lab_desk | `art_src/world/meshy/lab_desk.glb` (biurko z oscyloskopem, miernikami, rozebranym radiem i mikroskopem) | pracownia (kryjówka) |
-| specimen_case | `art_src/world/meshy/specimen_case.glb` (gablota z preparatami w formalinie; po retopologii Meshy) | pracownia (kryjówka) |
-| clean_bench | `art_src/world/meshy/clean_bench.glb` (stół rusznikarza z rozłożonym karabinem, wyciorami i olejami) | stół konserwacji (kryjówka) |
-| parts_cabinet | `art_src/world/meshy/parts_cabinet.glb` (szafka z szufladkami na drobne części; po retopologii Meshy) | stół konserwacji (kryjówka) |
-| locker_row | `art_src/world/meshy/locker_row.glb` (trzy szafki wojskowe, środkowa otwarta: kurtka, hełm, zdjęcia, buty) | szafki osobiste (kryjówka) |
-| locker_bench | `art_src/world/meshy/locker_bench.glb` (ławka szatniowa z ręcznikiem i butami) | szafki osobiste (kryjówka) |
-| gunsmith_bench | `art_src/world/meshy/gunsmith_bench.glb` (ława rusznikarza z karabinem w imadle i skrzynkami części) | ława (kryjówka) |
-| scrap_bin | `art_src/world/meshy/scrap_bin.glb` (wózek na złom z otwartą klapą; po retopologii Meshy) | ława (kryjówka) |
+
+## Meble stanowisk z brył (Blender)
+
+Od 1.7.716 (`STATION_ASSETS_PLAN.md`) `tools/station_furniture.py` buduje meble z fazowanych brył z teksturami Poly Haven (CC0, `art_src/world/polyhaven/tex/`:
+`green_metal_rust` — farba szafek i ramy ławki, `wood_table_worn` — dąb i deski, `rusty_metal_sheet` — blacha blatu i puszki, `denim_fabric` — splot
+płótna, ręcznika i szmat po zabarwieniu, `metal_plate` — blacha stołu pirotechnika i kątowniki regału) i wstawia rekwizyty: skany Poly Haven
+(`old_gas_mask`, `oil_tin`, `small_oil_can_01`, `lubricant_spray`, `cleaner_tin_01`, `screwdrivers_02`, `tongue_groove_pliers`, `measuring_tape_01`,
+`bench_vice_01`, `desk_lamp_arm_01`, `wooden_military_crate`, `metal_jerrycan`, `ammo_box`, `stick_grenade`, `can_rusted`, `cardboard_box_01`,
+`magnifying_glass_01`, `vintage_microscope`, `retro_multimeter`, `metal_toolbox`, `cross_pein_hammer`, `adjustable_wrench`, `combination_wrench`,
+`pipe_wrench`, `rusted_hacksaw`, `vintage_hand_drill`; pobiera je `tools/polyhaven_fetch.py`), ekwipunek postaci (`art_src/gear`: plecak, manierka,
+ładownica; buty z `art_src/clothes`), modele z gry (karabin M-83 i Śrut-8 z `art/char3d/`, granaty, miny, ładunki, flary i pudełka nabojów
+z `art/items3d/`) oraz wycinki brył z Meshy (wyżej).
+Całość wypieczona w Cycles do jednego atlasu (kolor z okluzją, normalne, ORM).
+
+| Model w grze | Co to | Gdzie |
+|---|---|---|
+| locker_row | trzy szafki wojskowe z żaluzjami, zamkami i numerami; drzwi to osobne węzły z osią zawiasu, środkowa otwarta (plecak, maska, buty) | szafki osobiste (kryjówka) |
+| locker_bench | ławka szatniowa z deskami na stalowej ramie, półką na buty, ręcznikiem i manierką | szafki osobiste (kryjówka) |
+| clean_bench | dębowy stół z blatem z blachy: M-83 na klockach, magazynek i zamek obok, wyciory, szczotki, oliwiarki, imadło, lampka; pod blatem skrzynka i kanister | stół konserwacji (kryjówka) |
+| parts_cabinet | szafka z 72 szufladkami z tworzywa z wizytówkami, trzy wysunięte, na rozstawionych nóżkach | stół konserwacji (kryjówka) |
+| pyro_bench | stalowy stół z osłoną przeciwodłamkową i pasem ostrzegawczym: szpula lontu, tacki granatów, spłonki, puszki prochu, lampka; na półce skrzynki amunicyjne | stół pirotechniczny (kryjówka) |
+| expl_locker | czerwona szafa na materiały wybuchowe, oba skrzydła otwarte (węzły `door_l`, `door_r`): skrzynki, granaty, ładunki, miny, flary | stół pirotechniczny (kryjówka) |
+| reload_bench | dębowy stół elaboracyjny: prasa i dozownik prochu (wycinki z Meshy), bloki z łuskami, puszki spłonek; na półce puszki prochu | prasa elaboracyjna (kryjówka) |
+| ammo_shelf | regał z kątowników perforowanych: skrzynki amunicyjne, skrzynie, kartony, pudełka nabojów, puszki | prasa elaboracyjna (kryjówka) |
+| lab_desk | stalowe biurko z kontenerem szuflad i matą: oscyloskop, mierniki i radio (wycinek z Meshy), mikroskop, multimetr, notatki z lupą | pracownia (kryjówka) |
+| specimen_case | gablota ze słojami w formalinie (płyn i szyby półprzezroczyste, bez wypieku: węzły `glass*`), skrzydła otwarte na boki | pracownia (kryjówka) |
+| gunsmith_bench | ława z blatem obitym blachą: Śrut-8 na filcu, imadło, narzędzia; na półce skrzynka narzędziowa i pojemnik z częściami | ława (kryjówka) |
+| scrap_bin | wózek z wanną z blachy na kółkach, klapa odchylona, górka złomu (rury, blachy, pierścienie, klucze) | ława (kryjówka) |

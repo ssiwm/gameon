@@ -6,8 +6,8 @@ extends RefCounted
 ## - tokarka: przedmiot w uchwycie kręci się, gdy jest zlecenie (`Scrap.lathe`);
 ## - pracownia: słoje z próbkami wg banku (`Scrap.samples`), geoda na blacie (`Scrap.geodes`);
 ## - ława: nowa, nieobejrzana część drużyny — broń gracza z jego montażem stoi w imadle, a część leży obok (`Profile.is_new("part:…")`);
-## - szafka: kartka na drzwiach, gdy gracz ma odblokowany, nieobejrzany perk albo wolny slot i perk do założenia.
-##   (Plan mówił o uchylonych drzwiach, ale model `locker_row` ma drzwi w jednej bryle, a środkowa szafka jest otwarta na stałe.)
+## - szafka: lewe drzwi uchylają się i jest na nich kartka, gdy gracz ma odblokowany, nieobejrzany perk albo wolny slot i perk do założenia
+##   (drzwi `locker_row` to osobne węzły `door_l` / `door_m` / `door_r` z początkiem w osi zawiasu, tools/station_furniture.py).
 ## Stan liczony co klatkę jako krótki podpis; przy zmianie rzeczy budują się od nowa (rzadko — zakup, misja, odbiór).
 
 const GunModel := preload("res://scripts/gun_model.gd")
@@ -32,7 +32,9 @@ const LAB_STEP := 1.6
 const LAB_GEODE := Vector3(2.6, 9.9, 2.6)
 const BENCH_TOP := Vector3(-1.5, 13.1, 1.6)        ## gunsmith_bench: blat (wolny przód; imadło na x −6, karabin z modelu stoi w głębi na z −4)
 const BENCH_PART := Vector3(-8.0, 13.1, 3.0)
-const LOCKER_NOTE := Vector3(-5.4, 13.6, 0.42)    ## locker_row: lico lewych drzwi (z ≈ 0,35) na wysokości oczu — prawe zasłania w kryjówce rura
+const LOCKER_NOTE := Vector3(-5.4, 13.6, 2.1)     ## locker_row: lico lewych drzwi (z = 2,05) na wysokości oczu — prawe zasłania w kryjówce rura
+const LOCKER_AJAR := -0.38                         ## uchylenie lewych drzwi [rad] (lewy zawias: ujemny obrót otwiera ku kamerze)
+const DOOR_SPEED := 1.4                            ## rad/s ruchu drzwi
 
 var mode := ""
 var root: Node3D                             ## korzeń wyposażenia stanowiska (view3d.gd StationProps_*), w metrach
@@ -41,6 +43,9 @@ var sig := "?"                               ## podpis zbudowanego stanu
 var holder: Node3D                           ## rzeczy stanu (przebudowywane)
 var spin: Node3D                             ## tokarka: obracany przedmiot
 var item_model: Callable                     ## view3d.gd `_item_model` (strojenie materiałów); pusty — zwykłe wczytanie
+var door: Node3D                             ## szafka: węzeł lewych drzwi modelu (`door_l`) i kartka obracana razem z nim
+var door_note: Node3D
+var door_target := 0.0
 
 func _init(station_mode: String, props_root: Node3D, station_models: Array, loader := Callable()) -> void:
 	mode = station_mode
@@ -101,6 +106,10 @@ func sync(delta: float) -> void:
 		_rebuild()
 	if spin != null and is_instance_valid(spin):
 		spin.rotate_x(TAU * SPIN * delta)
+	if door != null and is_instance_valid(door) and door.rotation.y != door_target:
+		door.rotation.y = move_toward(door.rotation.y, door_target, DOOR_SPEED * delta)
+		if door_note != null and is_instance_valid(door_note):
+			door_note.rotation.y = door.rotation.y
 
 ## Liczba rzeczy stanu (testy): węzły-dzieci `holder`.
 func count() -> int:
@@ -331,15 +340,29 @@ static func _bounds(n: Node3D) -> AABB:
 
 # ---------------------------------------------------------------- szafka
 
-## Kartka przyklejona taśmą do drzwi lewej szafki — jasny papier z czerwonym wykrzyknikiem, widoczny w półmroku.
+## Lewe drzwi uchylone i kartka przyklejona do nich taśmą — jasny papier z czerwonym wykrzyknikiem, widoczny w półmroku. Kartka wisi w węźle
+## obracanym wokół osi zawiasu razem z drzwiami (`sync`).
 func _build_locker() -> void:
-	if not locker_waiting():
+	var waiting := locker_waiting()
+	if door == null or not is_instance_valid(door):
+		var m := root.get_child(0) as Node3D if root.get_child_count() > 0 else null
+		door = m.find_child("door_l", true, false) as Node3D if m != null else null
+	door_target = LOCKER_AJAR if waiting else 0.0
+	door_note = null
+	if not waiting:
 		return
-	var at := _at(0, LOCKER_NOTE)
-	var paper := _mesh(_cbox(Vector3(1.35 * PX, 1.9 * PX, 0.004)), _mat(Color(0.9, 0.86, 0.72), 0.95, 0.0, 0.12), at)
+	var hinge := _at(0, Vector3.ZERO)
+	if door != null and door.is_inside_tree() and root.is_inside_tree():
+		hinge = (root.global_transform.affine_inverse() * door.global_transform).origin      # oś zawiasu w układzie korzenia
+	door_note = Node3D.new()
+	door_note.position = hinge
+	door_note.rotation.y = door.rotation.y if door != null else 0.0
+	holder.add_child(door_note)
+	var at := _at(0, LOCKER_NOTE) - hinge
+	var paper := _mesh(_cbox(Vector3(1.35 * PX, 1.9 * PX, 0.004)), _mat(Color(0.9, 0.86, 0.72), 0.95, 0.0, 0.12), at, door_note)
 	paper.rotation.z = -0.09
-	var tape := _mesh(_cbox(Vector3(0.7 * PX, 0.22 * PX, 0.005)), _mat(Color(0.78, 0.72, 0.5, 1.0), 0.5), at + Vector3(0.0, 0.92 * PX, 0.002))
+	var tape := _mesh(_cbox(Vector3(0.7 * PX, 0.22 * PX, 0.005)), _mat(Color(0.78, 0.72, 0.5, 1.0), 0.5), at + Vector3(0.0, 0.92 * PX, 0.002), door_note)
 	tape.rotation.z = -0.09
-	var mark := _mesh(_cbox(Vector3(0.16 * PX, 0.8 * PX, 0.002)), _mat(Color(0.72, 0.1, 0.06), 0.8), at + Vector3(0.03 * PX, 0.18 * PX, 0.003))
+	var mark := _mesh(_cbox(Vector3(0.16 * PX, 0.8 * PX, 0.002)), _mat(Color(0.72, 0.1, 0.06), 0.8), at + Vector3(0.03 * PX, 0.18 * PX, 0.003), door_note)
 	mark.rotation.z = -0.09
-	_mesh(_cbox(Vector3(0.16 * PX, 0.16 * PX, 0.002)), _mat(Color(0.72, 0.1, 0.06), 0.8), at + Vector3(-0.05 * PX, -0.5 * PX, 0.003))
+	_mesh(_cbox(Vector3(0.16 * PX, 0.16 * PX, 0.002)), _mat(Color(0.72, 0.1, 0.06), 0.8), at + Vector3(-0.05 * PX, -0.5 * PX, 0.003), door_note)

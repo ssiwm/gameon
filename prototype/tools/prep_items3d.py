@@ -150,35 +150,16 @@ TRIPO_MODELS = {
     # stanowisko tokarki i szlifierki (WORKSHOP_PLAN.md, pilot assetów stanowisk, 2026-10-22): maszyny z Meshy (obraz z Flux → image-to-3D,
     # tools/meshy_prop.py, źródła i parametry w art_src/world/meshy/), wyposażenie z Poly Haven. Szerokości w naturalnej skali (1 px = 0,082 m):
     # tokarka TUR-50 1,6 m, szlifierka na kolumnie 0,82 m, wózek-stół 1,27 m z imadłem, skrzynia narzędziowa 0,69 m z wiertarką stołową.
-    "lathe": ("../meshy/lathe.glb", "-Y", 19.6, 12000),
-    "bench_grinder": ("../meshy/bench_grinder.glb", "-Y", 10.0, 6000),
-    "lathe_cart": (["../polyhaven/tool_cart.glb", "../polyhaven/bench_vice_01.glb"], "-Y", 15.6, 9000),
-    "drill_chest": (["../polyhaven/metal_tool_chest.glb", "../polyhaven/old_drill_press.glb"], "-Y", 8.4, 9000),
-    # prasa elaboracyjna (ten sam potok): stół z prasą jednostopniową, dozownikiem prochu i blokami łusek 1,3 m (blat 0,86 m), regał z puszkami amunicji
-    # 1,76 m (tyle samo wysoki; źródło po retopologii Meshy — `meshy_prop.py remesh`), taboret 0,45 m (Poly Haven).
-    "reload_bench": ("../meshy/reload_bench.glb", "-Y", 15.9, 12000),
-    "ammo_shelf": ("../meshy/ammo_shelf.glb", "-Y", 21.5, 40000),
+    "lathe": ("../meshy/lathe.glb", "-Y", 19.6, 60000),
+    "bench_grinder": ("../meshy/bench_grinder.glb", "-Y", 10.0, 30000),
+    "lathe_cart": (["../polyhaven/tool_cart.glb", "../polyhaven/bench_vice_01.glb"], "-Y", 15.6, 30000),
+    "drill_chest": (["../polyhaven/metal_tool_chest.glb", "../polyhaven/old_drill_press.glb"], "-Y", 8.4, 30000),
+    # taboret 0,45 m (Poly Haven) i gaśnica 0,28 m przy stole pirotechnika. Same meble prasy, pirotechniki, pracowni, konserwacji, szafek
+    # i ławy (`reload_bench`, `ammo_shelf`, `pyro_bench`, `expl_locker`, `lab_desk`, `specimen_case`, `clean_bench`, `parts_cabinet`,
+    # `locker_row`, `locker_bench`, `gunsmith_bench`, `scrap_bin`) od 1.7.716 buduje tools/station_furniture.py (STATION_ASSETS_PLAN.md);
+    # źródła z Meshy zostają w art_src/world/meshy/ — prasa i aparatura pracowni są z nich wycinane.
     "stool_metal": ("../polyhaven/metal_stool_02.glb", "-Y", 5.5, 2500),
-    # stół pirotechniczny: stalowy stół z osłoną przeciwodłamkową, szpulą lontu, lampką i tackami granatów 1,6 m (blat ok. 0,75 m), szafa na
-    # materiały wybuchowe 1,15 m z otwartym skrzydłem (wysoka na 1,8 m), gaśnica 0,28 m i taboret (Poly Haven).
-    "pyro_bench": ("../meshy/pyro_bench.glb", "-Y", 19.6, 12000),
-    "expl_locker": ("../meshy/expl_locker.glb", "-Y", 14.0, 10000),
     "pyro_ext": ("../polyhaven/korean_fire_extinguisher_01.glb", "-Y", 3.4, 3000),
-    # pracownia elektroniki i próbek: stalowe biurko z oscyloskopem, miernikami, rozebranym radiem i mikroskopem 1,46 m (blat 0,75 m),
-    # gablota z preparatami w formalinie (źródło po retopologii Meshy) 1,64 m z otwartymi skrzydłami, wysoka na 1,9 m.
-    "lab_desk": ("../meshy/lab_desk.glb", "-Y", 17.8, 14000),
-    "specimen_case": ("../meshy/specimen_case.glb", "-Y", 20.0, 34000),
-    # stół konserwacji: drewniany stół rusznikarza z blatem z blachy, rozłożonym karabinem na płótnie, wyciorami, olejami i skrzynką luf
-    # 1,75 m (blat ok. 0,77 m), szafka z szufladkami na drobne części na nóżkach 0,8 m (wysoka na 1,4 m; źródło po retopologii Meshy).
-    "clean_bench": ("../meshy/clean_bench.glb", "-Y", 21.4, 14000),
-    "parts_cabinet": ("../meshy/parts_cabinet.glb", "-Y", 9.8, 30000),
-    # szafki osobiste: rząd trzech szafek wojskowych 1,43 m (wysokie na 1,85 m) z otwartą środkową, ławka szatniowa z butami 1,2 m
-    "locker_row": ("../meshy/locker_row.glb", "-Y", 17.5, 14000),
-    "locker_bench": ("../meshy/locker_bench.glb", "-Y", 14.7, 6000),
-    # ława: ciężki stół rusznikarza z blatem ze stali, karabinem w imadle i skrzynkami części pod blatem 1,55 m (blat ok. 0,99 m), wózek
-    # na złom z otwartą klapą 0,9 m (wysoki z klapą na 1,1 m; źródło po retopologii Meshy)
-    "gunsmith_bench": ("../meshy/gunsmith_bench.glb", "-Y", 19.0, 14000),
-    "scrap_bin": ("../meshy/scrap_bin.glb", "-Y", 11.0, 24000),
     "barrel_n": ("../polyhaven/barrel_03.glb", "-Y", 7.75, 2500, 11.4),
     "jerrycan": ("../polyhaven/metal_jerrycan.glb", "-Y", 4.3, 3000, 5.6),                    # kanister 35 × 46 cm w naturalnej skali
     "gas_mask": ("../polyhaven/old_gas_mask.glb", "-Y", 2.6, 5000, 13.8),                     # maska z wężem i filtrem (1,13 m): wisi na ścianie za głowicę
@@ -188,6 +169,10 @@ TRIPO_MODELS = {
 # z mapą normalnych dawało to migające „światełka” (aliasing odblasku); r' = lo + r·(1 − lo) zachowuje wzór, podnosi dół skali
 ROUGH_FLOOR = {"barrel": 0.5, "ammo": 0.4, "flare": 0.35, "phos": 0.35}
 EMISSIVE = {"mine": "led", "charge": "led", "defib": "led", "scanner": "led", "lamp": "bulb", "stake": "led"}
+# modele stanowisk Kryjówki (WORKSHOP_IMMERSION_PLAN.md R1: kamera na blat, mebel na pół wysokości ekranu): tekstury 2K i gęstsza siatka
+# (30–60 tys. trójkątów; Godot liczy LOD-y przy imporcie). Przy 1K i 6–14 tys. z ok. 1,2 mln trójkątów źródła Meshy z bliska widać było
+# płaskie ścianki („zmięta folia”) i rozmyte tekstury (2026-11-28, STATION_ASSETS_PLAN.md).
+STATION_2K = {"lathe", "bench_grinder", "lathe_cart", "drill_chest"}
 # przedmioty proceduralne o większej teksturze (duże bryły blisko kamery)
 BIG = {"generator", "handcar", "shelf", "locker", "table", "cot", "results_board", "board", "rack", "tools_wall"}
 
@@ -538,7 +523,7 @@ def build_tripo(name, fname, cam, width_wp, faces, height_wp=None, stretch=False
                 if nd.type == "NORMAL_MAP":
                     nd.inputs["Strength"].default_value = 0.55
     for img in bpy.data.images:
-        lim = 2048 if name.startswith("ph_pine") else TEX         # sosna pierwszego planu: kora 2K i atlas igliwia 2048 (kafle 680 px)
+        lim = 2048 if name.startswith("ph_pine") or name in STATION_2K else TEX   # sosna pierwszego planu: kora 2K i atlas igliwia 2048 (kafle 680 px)
         if name.startswith(("tree_pine", "tree_spruce")) and "needles" not in img.name:
             lim = 512                                               # las w głębi: pień ma kilka pikseli szerokości, atlas igliwia zostaje 1024
         if img.size[0] > lim:
