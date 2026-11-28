@@ -1,6 +1,6 @@
 # Jakość ruchu postaci: trafienia, przejścia, przesadzenie póz, wtórny ruch, szkielet — plan implementacji
 
-**Stan (2026-11-28):** plan do akceptacji, nic nie wdrożone. Decyzje w §6.
+**Stan (2026-11-28):** decyzje z §6 przyjęte, nic nie wdrożone. Pierwszy pakiet: A0 + A1 + A3a.
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -153,7 +153,7 @@ Ten sam pomiar lufy w klatce strzału trafia do nowego testu headless (A1), żeb
   - lekkie trafienie widoczne u wszystkich;
 - `test_weapons.sh` i `--bottest` PASS.
 
-### A2. Bieg tyłem z mocapu — jedna próba po #847 (0,5 dnia, opcjonalny, decyzja §6.3)
+### A2. Bieg tyłem z mocapu — jedna próba po #847 (0,5 dnia, niski priorytet, §6.3)
 
 Q8 porównało już bieg Neutral / Swat / Rushed (FR) i bieg tyłem Neutral / Swat (BR); wygrał obecny UAL. Jedyny nowy argument: tamte filmy
 powstały przed dopasowaniem kroku do prędkości (#847), więc część wad mocapu mogła być poślizgiem, którego już nie ma.
@@ -309,7 +309,7 @@ mrugania), `test_mimic3d.gd`.
 | 6 | A4 przesadzenie póz | 1 d | A0 |
 | 7 | A6 wrogowie | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu (najpierw `male_scav`) | 2,5–3 d | A0 |
-| — | A2 bieg tyłem, jedna próba | 0,5 d | decyzja §6.3, dowolnie po A0 |
+| — | A2 bieg tyłem, jedna próba | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |
 
 Razem ok. 10–13 dni bez A7. **Pierwszy pakiet: A0 + A1 + A3a** (ok. 3–4,5 dnia), bez przebudowy GLB. Po nim decyzja, co da więcej:
@@ -332,14 +332,20 @@ strojenie póz (A4), czytelniejsze zapowiedzi wrogów (A6) czy przebudowa modeli
 - **Koszt sprężyn:** 6–10 dodatkowych łańcuchów na gracza przy 4 graczach i wrogach. Mierzyć `bench_char3d.gd` / `bench_enemy_motion.gd`,
   w niskiej jakości wyłączone.
 
-## 6. Do akceptacji
+## 6. Decyzje (2026-11-28)
 
-1. **A1: sprężyna czy fizyka.** Rekomendacja: sprężyna domyślnie, `PhysicalBoneSimulator3D` tylko jako próba w A1.5, wg filmu i pomiaru.
-2. **A1: nowe pola** `hit_seq` / `hit_from` / `hit_kind` w synchronizacji gracza, ustawiane przez właściciela z parametru `kind` od serwera
-   w `apply_hit` / `apply_chip`, oraz `hit_from` w stanie wroga od serwera (A6). Sam widok.
-3. **A2:** jedna próba (`Rushed_BR`, `Swat_BR`) przy obecnym `GAIT` czy bez A2.
-4. **A3:** pobranie TR1 (przejścia) dla Neutral, Swat i Rushed z Zenodo; zapasowo CMU, a na końcu ręcznie.
-5. **A6: Cascadeur** dla zapowiedzi ciosów elit, tylko jeśli przesadzenie pozy z kodu nie wystarczy. Licencja i koszt do sprawdzenia przed
-   pierwszym klipem.
-6. **Kolejność po pierwszym pakiecie** (A0 + A1 + A3a): decyzja po filmie w skali gry — A4, A6 czy A5.
+Przyjęte zgodnie z rekomendacjami planu.
+
+1. **A1: sprężyna.** Reakcja na trafienie to sprężyna drugiego rzędu. `PhysicalBoneSimulator3D` tylko jako próba w A1.5, przyjmowana
+   wyłącznie wtedy, gdy na filmie wygląda lepiej i kosztuje < 0,3 ms przy 4 graczach.
+2. **A1: nowe pola — tak.** `hit_seq` / `hit_from` / `hit_kind` w synchronizacji gracza, ustawiane przez właściciela z parametru `kind`
+   od serwera w `apply_hit` / `apply_chip`, oraz `hit_from` w stanie wroga od serwera (A6). Sam widok.
+3. **A2: jedna próba.** `Rushed_BR` i `Swat_BR` przy obecnym `GAIT` obok obecnego `run_back`, jedno pytanie na stronie wyboru. Niski
+   priorytet: po A0, w dowolnym miejscu kolejki. Wygrywa UAL → A2 zamknięty bez zmian w grze.
+4. **A3: TR1 — pobrać.** Nagrania przejść dla Neutral, Swat i Rushed z Zenodo 8127870 (HTTP Range); zapasowo CMU, a na końcu ręcznie
+   w Blenderze.
+5. **A6: Cascadeur tylko w ostateczności.** Najpierw przesadzenie pozy zapowiedzi z kodu. Cascadeur dopiero wtedy, gdy to nie wystarczy;
+   licencję i koszt sprawdzić przed pierwszym klipem.
+6. **Po pierwszym pakiecie** (A0 + A1 + A3a): wybór następnego etapu (A4, A6 albo A5) na podstawie filmu A0 w skali gry — decyzja
+   użytkownika po obejrzeniu.
 7. **PR-y:** A0 + A1 razem, A3a osobno, potem po jednym na etap; A5 jako jeden PR po próbie na `male_scav`.
