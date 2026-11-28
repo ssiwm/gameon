@@ -13,6 +13,7 @@ var _pitch := 12.0
 var _frames := 0
 var _vp: SubViewport
 var _mimic := false
+var _hide := PackedStringArray()                     ## --hide=a,b: ukryte siatki modelu (sprawdzanie, która część stroju gdzie sterczy)
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -20,6 +21,7 @@ func _initialize() -> void:
 		elif a.begins_with("--px="): _px = int(a.substr(5))
 		elif a.begins_with("--pitch="): _pitch = float(a.substr(8))
 		elif a == "--mimic": _mimic = true
+		elif a.begins_with("--hide="): _hide = a.substr(7).split(",")
 	var outfits: Array = Corpse3D.OUTFITS.keys()
 	var cols: Array = []
 	for p in Corpse3D.POSES:
@@ -77,6 +79,9 @@ func _initialize() -> void:
 				continue
 			if bool(cd[2]):
 				e.call("set_searched", true)
+			for m in e.find_children("*", "MeshInstance3D", true, false):
+				if String(m.name) in _hide:
+					m.visible = false
 			if lit:                                           # snop latarki z boku kamery, jak gracz stojący obok
 				var sp := SpotLight3D.new()
 				sp.light_energy = 6.0

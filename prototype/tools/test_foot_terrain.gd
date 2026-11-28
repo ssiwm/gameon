@@ -5,7 +5,10 @@ extends SceneTree
 ##  2. krawędź stopnia (środek ciała 3 px za krawędzią, w obie strony patrzenia): stopy na niższym stopniu, nie w powietrzu, biodra niżej;
 ##  3. skos ok. 40°: każda stopa na gruncie pod sobą, stopa nachylona do skosu;
 ##  4. bieg po schodach: stopa nigdy w gruncie, zejście ciała 2D o stopień (8 px w jednej klatce) nie przestawia bioder skokiem;
-##  5. bez sondy (lot): dopasowanie wygasa, stopy jak dawniej.
+##  5. bez sondy (lot): dopasowanie wygasa, stopy jak dawniej;
+##  6. sprint w dół schodów wykopu (8 px co 8 px) i zsypu żwiru (4 px co 4 px) z fizyką ciała 2D jak w grze (bez przyciągania do podłoża:
+##     zeskok z każdej krawędzi, grawitacja 900 px/s²): niższa stopa średnio blisko gruntu (dawniej 0,7–0,84 m nad nim — bieg w powietrzu),
+##     stopa nie w gruncie, biodra najwyżej REACH_MAX od modelu (model z bronią schodzi na linię terenu, ręce nie sięgają nad głowę).
 ## godot --headless --path prototype -s tools/test_foot_terrain.gd      → ma wypisać [FOOT-TERRAIN] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
@@ -29,10 +32,10 @@ func check(label: String, ok: bool) -> void:
 		_fail += 1
 	print("[FOOT-TERRAIN] %s  %s" % ["PASS" if ok else "FAIL", label])
 
-## Sonda jak player.gd `_foot_probe`: grunt w zasięgu [−12, +11] px albo NAN. Teren `_ground` jest w układzie świata, ciało stoi w `_body_y`.
+## Sonda jak player.gd `_foot_probe`: grunt w zasięgu [−28, +16] px albo NAN. Teren `_ground` jest w układzie świata, ciało stoi w `_body_y`.
 func _probe(dx: float) -> float:
 	var g: float = _ground.call(dx) - _body_y
-	return g if g >= -12.0 and g <= 11.0 else NAN
+	return g if g >= -28.0 and g <= 16.0 else NAN
 
 func _frame(anim: String, side: float, speed := 0.0, terrain := true) -> void:
 	_c.terrain(-_body_y, Callable(self, "_probe") if terrain else Callable())     # y świata rośnie w dół: stopy ciała na −_body_y
@@ -44,7 +47,7 @@ func _settle(anim: String, side: float, speed := 0.0, terrain := true, n := SETT
 
 ## Stopa: [wysokość podeszwy nad gruntem pod nią (m), grunt pod stopą (m, względem stóp ciała)] — podeszwa = kostka − wysokość kostki w spoczynku.
 func _foot(side: String) -> Array:
-	var p: Vector3 = _c._gp(_c._b[side + "Foot"]).origin
+	var p: Vector3 = _c._gp(_c._b[side + "Foot"]).origin + Vector3.UP * float(_c.ground_m)   # model przesunięty do linii terenu
 	var heel: float = _probe(_c._to_px(p + Vector3(Char3D.FOOT_HEEL, 0.0, 0.0)).x)
 	var toe: float = _probe(_c._to_px(p + Vector3(Char3D.FOOT_TOE, 0.0, 0.0)).x)
 	var g := 0.0
@@ -53,7 +56,7 @@ func _foot(side: String) -> Array:
 	return [p.y - _c._ankle_y - g, g]
 
 func _hips_y() -> float:
-	return (_c._gp(_c._b["Hips"]).origin as Vector3).y
+	return (_c._gp(_c._b["Hips"]).origin as Vector3).y + float(_c.ground_m)
 
 func _process(_d: float) -> bool:
 	_c._set_on_screen(true)
@@ -121,6 +124,47 @@ func _process(_d: float) -> bool:
 	check("bieg po schodach: stopa nie wchodzi w grunt (najgłębiej %.3f m)" % worst_in, worst_in > -0.05)
 	# schody schodzą średnio 0,086 m na klatkę (8 px co 12 px przy 95 px/s); skok o cały stopień to 0,65 m w jednej klatce
 	check("bieg po schodach: biodra bez skoku przy zejściu ciała o stopień (najwięcej %.3f m na klatkę)" % worst_jump, worst_jump < 0.2)
+	# 6. sprint w dół schodów z fizyką ciała 2D jak w grze
+	for st in [[8.0, 8.0, "schody wykopu 8/8 px"], [4.0, 4.0, "zsyp żwiru 4/4 px"]]:
+		var sw: float = st[0]
+		var sh: float = st[1]
+		_ground = func(dx: float) -> float: return -sh * ceilf(maxf(dx + _x, 0.0) / sw)
+		_x = -40.0
+		_body_y = 0.0
+		var vy := 0.0
+		_settle("run", 1.0, 95.0, true, 30)
+		var gaps := 0.0
+		var n := 0
+		var worst := 0.0
+		var hips_off := 0.0
+		for i in 110:
+			_x += 95.0 * DT
+			var sup := maxf(maxf(-sh * ceilf(maxf(_x - 5.0, 0.0) / sw), -sh * ceilf(maxf(_x + 5.0, 0.0) / sw)), -sh * ceilf(maxf(_x, 0.0) / sw))
+			if _body_y > sup + 0.01:                              # zejście z krawędzi: ciało spada (CharacterBody2D bez przyciągania)
+				vy -= 900.0 * DT
+				_body_y += vy * DT
+				if _body_y <= sup:
+					_body_y = sup
+					vy = 0.0
+			else:
+				_body_y = sup
+				vy = 0.0
+			_frame("run", 1.0, 95.0)
+			if _x < 20.0:
+				continue
+			var lo := INF
+			for s in ["Left", "Right"]:
+				var f := _foot(s)
+				lo = minf(lo, maxf(float(f[0]), 0.0))
+				worst = minf(worst, float(f[0]))
+			gaps += lo
+			n += 1
+			hips_off = maxf(hips_off, absf(float(_c.hip_terrain) - float(_c.ground_m)))
+		var mean := gaps / maxi(n, 1)
+		check("sprint w dół (%s): niższa stopa średnio %.2f m nad gruntem (≤ 0,4; płasko ok. 0,13)" % [st[2], mean], mean <= 0.4)
+		check("sprint w dół (%s): stopa nie w gruncie (najgłębiej %.3f m)" % [st[2], worst], worst > -0.1)
+		check("sprint w dół (%s): biodra najwyżej %.2f m od modelu (model na linii terenu, ręce przy broni)" % [st[2], hips_off], hips_off <= Char3D.REACH_MAX + 0.05)
+		check("sprint w dół (%s): krok krótszy i szybszy na stromiźnie (stromizna %.2f)" % [st[2], _c.terrain_steep], float(_c.terrain_steep) > 0.5)
 	# 5. lot: bez sondy dopasowanie wygasa
 	_settle("fall", 1.0, 0.0, false, 30)
 	check("w locie bez sondy: dopasowanie wyłączone (%.2f)" % _c._terrain_w, _c._terrain_w < 0.01 and absf(float(_c.hip_terrain)) < 0.001)
