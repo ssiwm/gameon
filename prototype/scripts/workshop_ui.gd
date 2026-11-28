@@ -233,7 +233,6 @@ var _s_vu: HBoxContainer              ## karta zaopatrzenia: VU-metr hałasu z p
 var _s_vu_meter: VuMeter
 var _s_vu_text: Label
 var _knock_prev := 0.0                ## d7: poprzednia wartość knock_flash (zbocze = stuknięcie)
-var _edge_flash: ColorRect            ## czerwony błysk od strony drzwi D-7
 var _knock_label: Label               ## napis dźwięku z kierunkiem (nakładka poza układem karty)
 var _msg_t := 0.0
 var _bank_shown := -1                 ## kwota w portfelu na ekranie (odlicza do Scrap.bank po zakupie)
@@ -340,10 +339,6 @@ func _ready() -> void:
 	_hint.add_theme_color_override("default_color", UiTheme.TEXT.darkened(0.08))
 	_hint.text = StationKit.tape_text(_controls_hint())
 	tape.add_child(_hint)
-	_edge_flash = ColorRect.new()                        # pukanie do D-7: czerwony błysk od strony drzwi
-	_edge_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_edge_flash.color = Color(UiTheme.DANGER, 0.0)
-	add_child(_edge_flash)
 	_knock_label = UiTheme.label("", 12, UiTheme.DANGER)
 	_knock_label.modulate.a = 0.0
 	add_child(_knock_label)
@@ -585,6 +580,7 @@ func open(mode := "bench") -> void:
 	if not allowed.has(_sup_sel) and not allowed.is_empty():
 		_sup_sel = int(allowed[0])
 	_bind_station()
+	_set_working(_mode)
 	Settings.block_game_input(true)
 	_prev_mouse = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE            # w grze celownik zastępuje kursor; panel potrzebuje myszy
@@ -635,6 +631,7 @@ func close() -> void:
 	if not _open:
 		return
 	_unbind_station()
+	_set_working("")
 	# R5: ile gracz był przy stanowisku i po ilu sekundach zrobił pierwszą rzecz (-1 — nic) — czy zbliżenie kamery (R1) pomaga, czy spowalnia
 	Scrap.note_station_end(_mode, (Time.get_ticks_msec() - _open_ms) / 1000.0, (_first_act_ms - _open_ms) / 1000.0 if _first_act_ms >= 0 else -1.0)
 	_remembered[_mode] = _sel
@@ -903,6 +900,29 @@ func _on_research_result(id: String, ok: bool, reason: String) -> void:
 	_v_lab._on_research_result(id, ok, reason)
 func _on_geode_opened(res: Dictionary) -> void:
 	_v_lab._on_geode_opened(res)
+
+## Lokalny gracz (człowiek, którym steruje ten peer) albo null.
+func _local_player() -> Node2D:
+	for p in get_tree().get_nodes_in_group("players"):
+		if not p.is_bot and p.is_multiplayer_authority():
+			return p as Node2D
+	return null
+
+## R2: gracz pracuje przy stanowisku `m` ("" — odszedł). Replikowane (player.gd `station`) — koledzy widzą go przy stole.
+func _set_working(m: String) -> void:
+	var me := _local_player()
+	if me != null:
+		me.set("station", m)
+
+## Dźwięk stanowiska w świecie, słyszany przez całą drużynę (R2, player.gd `station_sound`); bez gracza — jak dawniej w interfejsie.
+func _station_sound(key: String, variants: int, vol_db := -6.0, pitch := 1.0) -> void:
+	var me := _local_player()
+	if me != null and me.has_method("station_sound") and String(me.get("station")) != "":
+		me.station_sound(key, variants, vol_db, pitch)
+	elif variants > 0:
+		Audio.play_variant(key, variants, Audio.BUS_UI, vol_db, pitch)
+	else:
+		Audio.play(key, Audio.BUS_UI, vol_db, pitch)
 
 ## Kontroler broni lokalnego gracza (masa ekwipunku w nagłówku ławy) albo null.
 func _local_wc() -> Node:

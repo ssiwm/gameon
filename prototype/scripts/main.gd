@@ -630,6 +630,42 @@ func _result_net_step() -> void:
 	print("[RESULT-NET] %s ready=%s levels=%d gain=%s report=%s" % ["host" if multiplayer.is_server() else "client", str(mission.result_ready.keys()),
 		mission.result_levels.size(), str(mission.result_info.get("gain", "-")), str(rs != null and rs.visible)])
 
+## Test sieci pracy przy stanowisku (--stationnet=N, tools/test_net_session.sh, WORKSHOP_IMMERSION_PLAN.md R2): po N s host otwiera kartę
+## ławy, klient — prasy (każdy przy swoim stole); po 2 s obie strony wypisują `station` kolegi i czy kolega stoi przy swoim stole;
+## klient zagrywa dźwięk stanowiska (RPC) i zamyka kartę — host wypisuje, gdzie zagrał dźwięk klienta i jego `station` po zamknięciu.
+func _station_net_step() -> void:
+	if not multiplayer.has_multiplayer_peer() or not NoiseMgr.has_network():
+		return                                                  # po końcu sesji (scena od nowa) — nic
+	var me: Node2D = _players.get_node_or_null(str(multiplayer.get_unique_id()))
+	var mode := "bench" if multiplayer.is_server() else "press"      # pracownia bez próbek śpi (plandeka) — host przy ławie
+	var st: Node2D = get_tree().get_first_node_in_group("workshop" if mode == "bench" else "press_bench") as Node2D
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	if me == null or st == null or ui == null:
+		print("[STATION-NET] brak gracza, stanowiska albo panelu")
+		return
+	me.global_position = st.global_position + Vector2(0.0, -2.0)
+	await get_tree().physics_frame
+	ui.open(mode)
+	await get_tree().create_timer(2.0).timeout
+	var other: Node2D = null
+	for c in _players.get_children():
+		if not c.is_bot and c != me:
+			other = c
+	var ows: Node2D = other.work_station() if other != null else null
+	print("[STATION-NET] %s sees %s at_table=%s" % ["host" if multiplayer.is_server() else "client", String(other.station) if other != null else "-",
+		str(ows != null and absf(other.global_position.x - float(ows.work_x())) < 3.0)])
+	if multiplayer.is_server():
+		await get_tree().create_timer(2.0).timeout
+		var snd: Vector2 = other.last_station_sound if other != null else Vector2.INF
+		var press: Node2D = get_tree().get_first_node_in_group("press_bench") as Node2D
+		print("[STATION-NET] host after_close=%s sound_at_press=%s" % [String(other.station) if other != null else "-",
+			str(press != null and snd.distance_to(press.global_position) < 40.0)])
+		ui.close()
+	else:
+		me.station_sound("reload_shell", 3, -6.0)
+		await get_tree().create_timer(0.3).timeout
+		ui.close()
+
 ## Test sieci baterii 4,5 V (--batterynet=N, tools/test_net_session.sh, BATTERY_PLAN.md B1): klient po N s ma 20% baterii; host po N + 1 s
 ## kładzie baterię przy postaci klienta (rozstrzyga serwer po replikowanym `bat_pct`, dolicza właściciel przez RPC). Po chwili obie strony
 ## wypisują, co widzą: host — `bat_pct` klienta i czy bateria zniknęła; klient — własną baterię.
@@ -1187,6 +1223,8 @@ func _handle_cmdline() -> void:
 			_destruction_net(float(sa.substr("--cavenet=".length())), "t_mine")
 		if sa.begins_with("--dignet="):                    # test sieci: strefy wydobycia na mapie testowej t_dig — wykopy, wybuch, migawka i wipe u wszystkich
 			_destruction_net(float(sa.substr("--dignet=".length())), "t_dig")
+		if sa.begins_with("--stationnet="):                # test sieci: praca przy stanowisku warsztatu (R2) — `station` i dźwięk u kolegi
+			get_tree().create_timer(float(sa.substr("--stationnet=".length()))).timeout.connect(_station_net_step)
 		if sa.begins_with("--batterynet="):                # test sieci: bateria 4,5 V — klient słaby, serwer daje mu baterię z ziemi
 			get_tree().create_timer(float(sa.substr("--batterynet=".length()))).timeout.connect(_battery_net_step)
 	var autoquit := -1.0

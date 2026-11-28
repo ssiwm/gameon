@@ -20,6 +20,7 @@ func _init() -> void:
 	group = "workshop"
 	reach = Vector2(REACH_X, REACH_Y)
 	models = MODELS
+	work = {"edge": -9.5, "top": 13.1, "front": 4.3, "lean": 22.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	model_check = MODEL_CHECK
 	key_box = Rect2(-22.0, -26.0, 44.0, 26.0)
 

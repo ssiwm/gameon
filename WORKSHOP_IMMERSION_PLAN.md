@@ -1,6 +1,6 @@
 # Warsztat w świecie — plan refaktoryzacji stanowisk Kryjówki na immersyjne
 
-**Stan (2026-11-27):** R0 wdrożone w 1.7.700, domknięte w 1.7.703 (R0b: `workshop_ui.gd` 998 linii, `view.hint(pad)`), R1 w 1.7.701, R5 w 1.7.702 (`hub_station_end`: `time`, `first_act`), R4 w 1.7.712 (przed playtestem, na prośbę — tylko odczyt danych). Dalej: playtest i decyzje o R2–R3. Podstawa: main 1.7.698 (`4be53cc8`). Kontynuuje `WORKSHOP_PLAN.md` (decyzja 5
+**Stan (2026-11-27):** R0 wdrożone w 1.7.700, domknięte w 1.7.703 (R0b: `workshop_ui.gd` 998 linii, `view.hint(pad)`), R1 w 1.7.701, R5 w 1.7.702 (`hub_station_end`: `time`, `first_act`), R4 w 1.7.712 i R2 w 1.7.713 (przed playtestem, na prośbę). Dalej: playtest i decyzja o spike'u R3. Podstawa: main 1.7.698 (`4be53cc8`). Kontynuuje `WORKSHOP_PLAN.md` (decyzja 5
 „kamera na blat” — przyjęta 2026-10-22, nigdy nie zrobiona w kamerze świata) i `STATION_CARDS_PLAN.md` (E0–E5 — karty już
 w nocnej palecie, tylko prezentacja). Zmienia się **prezentacja i struktura kodu**; `Scrap.*`, `Profile.*`, ceny, serwer i dane zostają
 (GDD §16.0a: bez nowych stanowisk, walut i warstw zużycia do Gate 0).
@@ -107,6 +107,19 @@ blatem (`STATION_CH` już trzyma ±1 m — sprawdzić, czy wystarcza przy bliski
 
 **Testy:** `test_net_session.sh` — klient widzi `station` hosta i odwrotnie, rozłączenie czyści stan; `--workshoptest` — pozycja i
 kierunek postaci, `play_at` z pozycją stanowiska.
+
+**Wdrożone w 1.7.713.** `player.station` replikowane (ON_CHANGE) — ustawia je `workshop_ui.gd` przy otwarciu i zamknięciu karty; kolega
+znajduje stół przez `Station.find`. Zamiast `work_spot` stanowisko ma `work` ({edge, top, front, lean} w px modelu stołu, zmierzone
+promieniem w siatkę): pracujący podchodzi (60 px/s, `player.gd _work_brain`) do lewego końca blatu — w środku stołu zasłaniałby kamerze R1
+blat — staje półbokiem do ściany (`char3d.gd` `WORK_YAW` 58°), robi krok w głąb (`work_z`, do −0,4 m), pochyla się (`work_lean` 12–28°)
+i kładzie dłonie na przedniej krawędzi blatu (IK jak przy pchaniu skrzyni, `_pose_work_hands`); broń w tym czasie odłożona. Szafka: przodem
+do drzwi, bez dłoni na blacie. Dźwięki: udana operacja (`STATION_SOUNDS`) i zamek przy czyszczeniu grają z `player.station_sound` — u siebie
+i przez RPC u kolegów, `BUS_WORLD` przy stole; kliknięcia i potwierdzenie zostają w `BUS_UI`; animacje ławy 3D (`gun_stage.gd`) też, bo
+grają w osobnym świecie podglądu (R3). Pukanie do D-7: czerwony błysk krawędzi karty usunięty — pas pod drzwiami rozbłyska w świecie,
+stuknięcie gra z miejsca drzwi; na karcie napis z kierunkiem i drganie papierów. Testy: `--workshoptest` +16 (każde stanowisko: `station`,
+miejsce, zasięg, zwrot, dłonie; dźwięk przy stole; bez karty — w interfejsie), `test_net_session.sh` „praca przy stanowisku” (host przy ławie,
+klient przy prasie — każdy widzi drugiego przy jego stole, dźwięk prasy klienta gra u hosta przy prasie, po zamknięciu pusto).
+Przy okazji test dziennika R5 porównuje czas z zegarem rzeczywistym (pod obciążeniem czas gry z `create_timer` rozjeżdżał się z nim).
 
 ### R3 — ława w świecie zamiast osobnego świata (spike za flagą, decyzja po pomiarze)
 

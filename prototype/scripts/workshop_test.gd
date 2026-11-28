@@ -73,6 +73,7 @@ func run(m: Node) -> void:
 	await _hub_log()
 	await _station_focus()
 	await _station_state()
+	await _work_pose()
 	await _layout()                                  # na końcu: przegląda wszystkie stanowiska i kafle, zmienia wybory w panelu
 	print("[WORKSHOP-TEST] ==== %d/%d OK, błędów: %d ====" % [total - failed, total, failed])
 	Audio.quit_game(1 if failed else 0)
@@ -133,6 +134,39 @@ func _station_focus() -> void:
 		await get_tree().process_frame
 	check("ława ARMS na cały ekran: bez wolnego pasa, pełna zasłona", ui.focus_band() == Vector2.ZERO and ui._shade.full)
 	ui.close()
+
+## Praca przy stole (WORKSHOP_IMMERSION_PLAN.md R2): otwarta karta ustawia replikowane `player.station`, postać podchodzi do lewego końca stołu
+## (w zasięgu stanowiska) i staje zwrócona ku niemu; dłonie na blacie za płaszczyzną gry (szafka — bez); zamknięcie czyści `station`.
+## Dźwięk stanowiska gra w świecie przy stole (`station_sound`), bez otwartej karty — w interfejsie.
+func _work_pose() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	player.process_mode = Node.PROCESS_MODE_INHERIT
+	Scrap.samples = 20
+	Scrap.schematics["lr7_lens"] = true
+	for g in [["bench", "workshop"], ["service", "service_bench"], ["press", "press_bench"], ["pyro", "pyro_bench"], ["lab", "lab_bench"], ["lathe", "lathe_bench"], ["locker", "locker_station"]]:
+		var st := get_tree().get_first_node_in_group(String(g[1])) as Node2D
+		station(String(g[1]))
+		await frames(3)
+		ui.open(String(g[0]))
+		await get_tree().create_timer(0.5).timeout
+		var wx := float(st.work_x())
+		var hand: Vector3 = st.work_hand()
+		var hand_ok := hand.y == 0.0 if g[0] == "locker" else (hand.y > 0.6 and hand.y < 1.2 and hand.z < -0.4 and hand.x > 0.0)
+		check("R2 %s: station=%s, gracz przy lewym końcu stołu (%.1f / %.1f px), w zasięgu, zwrot ku stołowi, dłonie %s" % [g[0], String(player.station),
+			player.global_position.x, wx, str(hand)], ui.is_open() and String(player.station) == String(g[0]) and absf(player.global_position.x - wx) < 1.0
+			and absf(wx - st.global_position.x) <= float(st.reach.x) and player.aim_dir.x > 0.0 and hand_ok and player.work_station() == st)
+		if g[0] == "press":
+			player.last_station_sound = Vector2.INF
+			ui._station_sound("reload_shell", 3, -6.0)
+			check("R2 prasa: dźwięk stanowiska w świecie przy stole (%s)" % str(player.last_station_sound),
+				player.last_station_sound.distance_to(Vector2(wx, st.global_position.y)) < 20.0)
+		ui.close()
+		await frames(2)
+		check("R2 %s: po zamknięciu karty station pusty" % g[0], String(player.station) == "" and player.work_station() == null)
+	player.last_station_sound = Vector2.INF
+	ui._station_sound("reload_shell", 3, -6.0)
+	check("R2: bez karty dźwięk stanowiska w interfejsie, nie w świecie", player.last_station_sound == Vector2.INF)
+	player.process_mode = Node.PROCESS_MODE_DISABLED
 
 ## Stan stanowisk w świecie (WORKSHOP_IMMERSION_PLAN.md R4, station_state3d.gd): rzeczy na meblach idą za `Scrap` i `Profile` — pudełka
 ## zamówień na prasie, po misji gotowe na półce, po odbiorze nic; przedmiot w tokarce przy zleceniu (i się kręci); słoje wg próbek do 6
@@ -267,6 +301,8 @@ func _hub_log() -> void:
 	Scrap.note_station("bench")
 	Scrap.note_station("nonsense")
 	var wui = get_tree().get_first_node_in_group("workshop_ui")
+	var act_s := 0.0
+	var open_s := 0.0
 	if wui != null:
 		station("press_bench")
 		await frames(3)
@@ -274,11 +310,14 @@ func _hub_log() -> void:
 		await frames(2)
 		wui.close()
 		wui.open("press")
-		await get_tree().create_timer(0.3).timeout
+		var t_open := Time.get_ticks_msec()             # dziennik mierzy zegarem rzeczywistym — test też (czas gry z create_timer potrafi się
+		await get_tree().create_timer(0.3).timeout      # rozjechać z nim pod obciążeniem: 0,3 s gry wychodziło 0,1 s rzeczywistego)
 		wui._note_act()                                  # R5: pierwsza akcja po ok. 0,3 s (zamówienie, zakup… idą przez _note_act)
+		act_s = (Time.get_ticks_msec() - t_open) / 1000.0
 		wui._note_act()                                  # druga akcja nie przesuwa czasu pierwszej
 		await get_tree().create_timer(0.2).timeout
 		wui.close()
+		open_s = (Time.get_ticks_msec() - t_open) / 1000.0
 	SessionLog.mission_start({"map": "z1_m1", "test": "hub_log"})
 	Scrap.note_station("lab")                        # po wyjściu na misję: nic
 	var rows: Array = []
@@ -296,7 +335,7 @@ func _hub_log() -> void:
 	var ends := rows.filter(func(r: Dictionary) -> bool: return r.get("ev") == "hub_station_end")
 	check("dziennik kryjówki R5: zamknięcie panelu z czasem przy stanowisku i do pierwszej akcji (%s)" % [ends],
 		wui == null or (ends.size() == 2 and String(ends[0]["station"]) == "press" and float(ends[0]["first_act"]) == -1.0
-		and float(ends[1]["first_act"]) >= 0.2 and float(ends[1]["first_act"]) <= 0.5 and float(ends[1]["time"]) >= float(ends[1]["first_act"]) + 0.1
+		and absf(float(ends[1]["first_act"]) - act_s) <= 0.1 and absf(float(ends[1]["time"]) - open_s) <= 0.1 and float(ends[1]["time"]) >= float(ends[1]["first_act"])
 		and ends[1].has("who") and ends[1].has("s")))
 	check("odstęp próbek w kryjówce %.1f s" % SessionLog.HUB_POS_EVERY, SessionLog.HUB_POS_EVERY <= 1.0)
 	for fn in DirAccess.get_files_at(SessionLog.dir):

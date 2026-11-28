@@ -5,6 +5,7 @@
 # 2. Utrata hosta: klient przeładowuje scenę (jak leave_session), wraca do lobby z komunikatem i nie dołącza ponownie z --join.
 # 4. Bez AI towarzysza (NOBOT_PLAN.md): host z --nobot, klient dostaje ustawienie hosta, przy dwóch ludziach nie ma bota.
 # 5. Raport po akcji (RESULTS_PLAN.md): gotowość klienta dochodzi do hosta, poziomy z misji i rozbicie złomu do wszystkich.
+# 11. Praca przy stanowisku (WORKSHOP_IMMERSION_PLAN.md R2): kolega widzi `station` i stoi przy stole, dźwięk stanowiska przez RPC.
 # 6. Bateria 4,5 V (BATTERY_PLAN.md): klient z 20% baterii bierze baterię z ziemi — rozstrzyga serwer, dolicza właściciel.
 # 7. Ładowarka (BATTERY_PLAN.md B3): klient przy ładowarce B1 ładuje się u siebie, serwer widzi, że ładowarka pracuje.
 # 8. Zniszczenia (DESTRUCTION_PLAN.md D0–D3): rany ściany, deski ostrzelane kulami (HP i przestrzeliny, SHOOT_DESTRUCTION_PLAN.md S1), rozbicie,
@@ -132,6 +133,18 @@ grep -a -q "\[VEIN-NET\] client gate=true blocks=true boss=1 in=true cam=true" "
 grep -a -q "\[VEIN-NET\] host moved=true anchor=[0-9]->[0-9] lit=true" "$LOG/vnet_host.log" && ok "host: Żyła zanurzona przeszła do innej gardzieli, garb oświetlony latarką" || fail "host: $(grep -a "\[VEIN-NET\] host moved" "$LOG/vnet_host.log")"
 grep -a -q "\[VEIN-NET\] client moves=.*2,3,4.* shift=\([1-9][0-9][0-9]\) sinkvis=1.0 turn=\(0.9\|1.0\) hump=true" "$LOG/vnet_a.log" && ok "klient: przejście i zapowiedź z _sync, przesunięcie o gardziel, model pod podłogą, obrót i oświetlony garb" || fail "klient A: $(grep -a "\[VEIN-NET\] client moves" "$LOG/vnet_a.log")"
 grep -a -q "\[VEIN-NET\] client gate=true blocks=true boss=1 in=true" "$LOG/vnet_b.log" && ok "dołączający przy zamkniętej bramie: brama, kolizja, stan Żyły, wciągnięty do hali" || fail "klient B: $(grep -a "\[VEIN-NET\]" "$LOG/vnet_b.log")"
+
+echo "== praca przy stanowisku =="
+# WORKSHOP_IMMERSION_PLAN.md R2: `station` gracza (replikowane, ustawia właściciel) — kolega widzi go przy stole; dźwięk stanowiska przez RPC
+# gra u kolegi przy stanowisku; po zamknięciu karty `station` pusty u wszystkich
+godot --headless --path . -- --host --mission=z1_hub --port=8976 --stationnet=7 --autoquit=16 >"$LOG/station_host.log" 2>&1 &
+HOST=$!
+sleep 3
+godot --headless --path . -- --join=127.0.0.1 --port=8976 --stationnet=4 --autoquit=13 >"$LOG/station_client.log" 2>&1
+wait $HOST
+grep -a -q "\[STATION-NET\] host sees press at_table=true" "$LOG/station_host.log" && ok "host widzi klienta przy prasie" || fail "host: $(grep -a "\[STATION-NET\]" "$LOG/station_host.log")"
+grep -a -q "\[STATION-NET\] client sees bench at_table=true" "$LOG/station_client.log" && ok "klient widzi hosta przy ławie" || fail "klient: $(grep -a "\[STATION-NET\]" "$LOG/station_client.log")"
+grep -a -q "\[STATION-NET\] host after_close= sound_at_press=true" "$LOG/station_host.log" && ok "dźwięk prasy klienta u hosta przy prasie, po zamknięciu karty pusto" || fail "host: $(grep -a "\[STATION-NET\]" "$LOG/station_host.log")"
 
 echo "== bateria 4,5 V =="
 # BATTERY_PLAN.md B1: serwer rozstrzyga podniesienie po replikowanym `bat_pct` klienta, a baterię dolicza właściciel postaci (RPC apply_battery)

@@ -17,6 +17,7 @@ func _init() -> void:
 	group = "locker_station"
 	reach = Vector2(REACH_X, REACH_Y)
 	models = MODELS
+	work = {"edge": -4.0, "top": 0.0, "front": 0.35, "lean": 0.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	model_check = MODEL_CHECK
 	props = [["locker", -0.9], ["locker", 0.0], ["locker", 0.9]]   # zapas, gdy brak modeli 3D
 	key_box = Rect2(-16.0, -36.0, 32.0, 36.0)

@@ -18,6 +18,7 @@ const SessionLog := preload("res://scripts/session_log.gd")
 const BloodDecals := preload("res://scripts/blood_decals.gd")
 const WeaponView := preload("res://scripts/weapon_view.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const Station := preload("res://scripts/station.gd")
 const Look := preload("res://scripts/look.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Nav := preload("res://scripts/nav.gd")
@@ -192,6 +193,12 @@ var _crouch_latched := false          ## ustawienie „Crouch: TOGGLE": skradani
 var weapons: WeaponController
 var fp: Node = null                   ## lokalnie: strzelnica FPP (scripts/range3d/fp_mode.gd) — postać stoi, gracz patrzy z oczu w tunelu
 var in_range := false                 ## na strzelnicy FPP (replikowane): postać zaparkowana przy drzwiach, plakietka „RANGE”, serwer przyjmuje wynik (range_door.gd)
+## Stanowisko warsztatu, przy którym gracz pracuje (WORKSHOP_IMMERSION_PLAN.md R2, replikowane): tryb panelu ("press", "lab"…) albo "".
+## Ustawia właściciel (workshop_ui.gd przy otwarciu i zamknięciu karty), serwer tylko przekazuje — prezentacja: koledzy widzą pracującego
+## przy stole i słyszą jego stanowisko (`station_sound`).
+var station := ""
+var _work_st: Node2D                     ## stanowisko z `station` (szukane raz na zmianę)
+var _work_key := ""
 var range_pose := Vector4.ZERO        ## strzelnica (replikowane): stanowisko, odchylenie, pochylenie z podrzutem (rad), przyklęk 0..1 — inni widzą
                                       ## postać na sąsiednim stanowisku (range_others.gd)
 var range_shots := 0                  ## strzelnica (replikowane): licznik strzałów — inni widzą błysk i słyszą strzał
@@ -600,7 +607,14 @@ func _update_char3d() -> void:
 	if not _c3_probe.is_valid():
 		_c3_probe = _foot_probe
 	c3d.terrain(global_position.y, _c3_probe if grounded and not dead and not _no_terrain else Callable())
-	c3d.update(get_process_delta_time(), anim, _facing, aim_dir, absf(vx), true, _tint_color())
+	var ws := work_station()
+	var working := ws != null and not dead and absf(global_position.x - float(ws.work_x())) < 3.0
+	c3d.work = 1.0 if working else 0.0
+	if ws != null:
+		c3d.work_hand = ws.work_hand()
+		c3d.work_lean = float(ws.work.get("lean", 0.0))
+		c3d.work_z = clampf(float(ws.work_front()) + 0.55, -0.4, 0.0)     # krok w głąb, ku przedniej krawędzi stołu
+	c3d.update(get_process_delta_time(), anim, _facing, aim_dir, absf(vx), not working, _tint_color())     # przy stole broń odłożona
 
 ## Ręce zajęte bronią (strzał, przeładowanie, cios, rzut): pchanie oburącz ustępuje wtedy zwykłej pozie z bronią — krok zostaje.
 func _c3d_busy() -> bool:
@@ -624,6 +638,29 @@ func _update_facing() -> void:
 	elif absf(velocity.x) > 10.0:
 		_facing = signf(velocity.x)
 
+const WORK_WALK := 60.0                 ## px/s — dojście do miejsca pracy przy stole (R2)
+
+## Dźwięk stanowiska w świecie (R2): udana operacja, zamek przy czyszczeniu… — u siebie od razu, u kolegów przez RPC; gra przy stanowisku.
+func station_sound(key: String, variants: int, vol_db := -6.0, pitch := 1.0) -> void:
+	_station_sound_play(key, variants, vol_db, pitch)
+	if NoiseMgr.has_network():
+		_station_sound_rpc.rpc(key, variants, vol_db, pitch)
+
+@rpc("authority", "call_remote", "unreliable")
+func _station_sound_rpc(key: String, variants: int, vol_db: float, pitch: float) -> void:
+	_station_sound_play(key, clampi(variants, 0, 8), clampf(vol_db, -40.0, 0.0), clampf(pitch, 0.5, 2.0))
+
+func _station_sound_play(key: String, variants: int, vol_db: float, pitch: float) -> void:
+	var ws := work_station()
+	var at := ws.global_position + Vector2(float(ws.work_x()) - ws.global_position.x + 8.0, -14.0) if ws != null else global_position + Vector2(0.0, -14.0)
+	last_station_sound = at
+	if variants > 0:
+		Audio.play_variant_at(key, variants, at, Audio.BUS_WORLD, vol_db, pitch)
+	else:
+		Audio.play_at(key, at, Audio.BUS_WORLD, vol_db, pitch)
+
+var last_station_sound := Vector2.INF    ## gdzie zagrał ostatni dźwięk stanowiska (testy)
+
 ## Synchronizacja stanu przez MultiplayerSynchronizer (GDD §19 poz. 2).
 ## Zamiast ręcznych RPC 20 Hz mamy delta-sync z wbudowaną interpolacją.
 func _setup_sync() -> void:
@@ -640,7 +677,7 @@ func _setup_sync() -> void:
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
 	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":is_bot", ":display_id"]:
 		cfg.property_set_spawn(path, true)
-	for path in [":prof_xp", ":callsign", ":bat_pct"]:
+	for path in [":prof_xp", ":callsign", ":bat_pct", ":station"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	sync.replication_config = cfg
@@ -1095,7 +1132,33 @@ func _physics_process(delta: float) -> void:
 	if fp != null:
 		_range_brain(delta)
 		return
+	if station != "" and work_station() != null:
+		_work_brain(delta)
+		return
 	_local_brain(delta)
+
+## Stanowisko, przy którym gracz pracuje (`station`), albo null.
+func work_station() -> Node2D:
+	if station == "":
+		_work_key = ""
+		return null
+	if station != _work_key or _work_st == null or not is_instance_valid(_work_st):
+		_work_key = station
+		_work_st = Station.find(get_tree(), station, global_position)
+	return _work_st
+
+## Praca przy stole (R2): wejście sterowania i tak blokuje karta, więc postać tylko podchodzi do lewego końca stołu i staje zwrócona ku niemu.
+func _work_brain(delta: float) -> void:
+	is_reviving = false
+	crouching = false
+	var dx := float(_work_st.work_x()) - global_position.x
+	velocity.x = clampf(dx / maxf(delta, 0.001), -WORK_WALK, WORK_WALK) if absf(dx) > 0.5 else 0.0
+	aim_dir = Vector2(1.0, 0.35).normalized()              # stół leży na prawo od miejsca pracy: zwrot w prawo, wzrok na blat
+	_run_vx = velocity.x
+	_kick = 0.0
+	if not is_on_floor():
+		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL)
+	move_and_slide()
 
 ## Czy postać wisi rogami w szczelinie „V” (ostatni move_and_slide: ściany po obu stronach, obie nachylone do góry).
 func _in_wedge() -> bool:

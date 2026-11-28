@@ -18,6 +18,7 @@ func _init() -> void:
 	group = "lathe_bench"
 	reach = Vector2(REACH_X, REACH_Y)
 	models = MODELS
+	work = {"edge": -6.8, "top": 13.3, "front": 3.2, "lean": 12.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	model_check = MODEL_CHECK
 	shot = {"eye_z": 2.7}                     # tokarka to wysoka maszyna — dalej, żeby zmieściła się w wolnym pasie
 	props = PROPS
