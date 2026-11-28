@@ -277,11 +277,11 @@ func _on_weapon_hit(kind: int, w: int, rank := 0) -> void:
 	var key := String(Weapons.def(w).key)
 	if kind == Arsenal.Confirm.KILL and Profile.add_kill(key, rank):
 		Msg.post("notch.%s" % key, Msg.Ch.TOAST, tr("A notch on the %s") % String(Weapons.def(w).name),
-			{"sub": tr("%d on the stock") % Profile.notches(key), "style": Msg.Style.SUCCESS, "ttl": 4.0, "prio": 70})
+			{"sub": tr("%d on the stock") % Profile.notches(key), "style": Msg.Style.SUCCESS, "ttl": 4.0, "prio": 70, "icon": "hud:%s" % key})
 	var lvl := Profile.add_mastery(key, int(MASTERY_PTS.get(kind, 1)))
 	if lvl > 0:
 		Msg.post("mastery.%s" % key, Msg.Ch.TOAST, tr("%s  ·  MASTERY %s") % [String(Weapons.def(w).name), ROMAN[lvl]],
-			{"sub": tr("Reload, draw and recoil −%d%%") % int(round(MASTERY_STEP * 100.0 * float(lvl))), "style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 75})
+			{"sub": tr("Reload, draw and recoil −%d%%") % int(round(MASTERY_STEP * 100.0 * float(lvl))), "style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 75, "icon": "hud:%s" % key})
 
 # ---------------------------------------------------------------- dostęp
 
@@ -323,7 +323,7 @@ func _power_rpc(w: int, rounds: int) -> void:
 	Audio.play("weapon_pickup", Audio.BUS_UI, -4.0, 0.9)
 	Audio.sting(1)
 	Msg.post("hud.power", Msg.Ch.TOAST, tr("POWER WEAPON: %s") % Weapons.def(w).name,
-		{"sub": tr("%d rounds — no reloads; your own gun comes back when it runs dry") % rounds, "style": Msg.Style.SUCCESS, "ttl": 3.5, "prio": 75})
+		{"sub": tr("%d rounds — no reloads; your own gun comes back when it runs dry") % rounds, "style": Msg.Style.SUCCESS, "ttl": 3.5, "prio": 75, "icon": "hud:%s" % String(Weapons.def(w).key)})
 	power_changed.emit(w, rounds)
 	_sync_player()
 
@@ -1888,7 +1888,8 @@ func _try_pickup(target: Node2D = null) -> void:
 	var lvl := get_tree().get_first_node_in_group("level")
 	if lvl.is_locked_item(it):
 		Audio.play("ui_deny", Audio.BUS_UI, -14.0)
-		Msg.post("armory.locked", Msg.Ch.TOAST, tr("LOCKED  ·  %s") % Scrap.lock_text(int(it.arg)), {"ttl": 3.0, "style": Msg.Style.WARN})
+		Msg.post("armory.locked", Msg.Ch.TOAST, tr("LOCKED  ·  %s") % Scrap.lock_text(int(it.arg)), {"ttl": 3.0, "style": Msg.Style.WARN,
+			"icon": ("hud:%s" % String(Weapons.def(int(it.arg)).key)) if Weapons.is_valid(int(it.arg)) else "glyph:warn", "dim": 0.5, "badge": "lock"})
 		return
 	lvl.request_weapon_pickup(it.name, inspect_slot if inspect_item != null else (slot if slot < 2 else 0))
 

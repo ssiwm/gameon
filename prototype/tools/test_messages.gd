@@ -4,6 +4,7 @@ extends SceneTree
 ##   godot --headless --path prototype -s tools/test_messages.gd     → ostatni wiersz: PASS / FAIL
 
 const Messages := preload("res://scripts/messages.gd")
+const Keys := preload("res://scripts/notify_keys.gd")
 
 var _fails := 0
 
@@ -12,6 +13,57 @@ func _check(name: String, ok: bool) -> void:
 	print("[MESSAGES] %s  %s" % ["PASS" if ok else "FAIL", name])
 	if not ok:
 		_fails += 1
+
+
+## Statyczny przegląd `scripts/`: każde `Msg.post(` / `Msg.hold(` (poza kanałami ACTION i TIP) ma `"icon"` albo id z przedrostkiem
+## z `Keys.PREFIX`; każdy literał `"hud:…"`, `"part:…"`, `"beast:…"` w źródłach wskazuje istniejący plik.
+func _check_sources() -> void:
+	var files: Array = []
+	_gd_files("res://scripts", files)
+	var call_re := RegEx.create_from_string("Msg\\.(post|hold)\\(")
+	var id_re := RegEx.create_from_string("^\\s*\"([^\"]*)")
+	var key_re := RegEx.create_from_string("\"((hud|part|beast):[a-z0-9_]+)\"")
+	var bare: Array = []
+	var missing: Array = []
+	var calls := 0
+	for f in files:
+		var src := FileAccess.get_file_as_string(String(f))
+		for mt in call_re.search_all(src):
+			var i := mt.get_end()
+			var depth := 1
+			var k := i
+			while depth > 0 and k < src.length():
+				var ch := src[k]
+				if ch == "(":
+					depth += 1
+				elif ch == ")":
+					depth -= 1
+				k += 1
+			var call := src.substr(i, k - 1 - i)
+			calls += 1
+			if call.contains("\"icon\"") or call.contains("Ch.ACTION") or call.contains("Ch.TIP"):
+				continue
+			var im := id_re.search(call)
+			var id := im.get_string(1) if im != null else ""
+			var ok := false
+			for p in Keys.PREFIX:
+				if id != "" and id.begins_with(String(p)):
+					ok = true
+			if not ok:
+				bare.append("%s:%d" % [String(f).get_file(), src.substr(0, mt.get_start()).count("\n") + 1])
+		for km in key_re.search_all(src):
+			var r: Dictionary = Keys.resolve(km.get_string(1))
+			if r.has("missing"):
+				missing.append(km.get_string(1))
+	_check("źródła: %d wywołań Msg.post / hold, bez grafiki: %s" % [calls, str(bare)], calls > 30 and bare.is_empty())
+	_check("źródła: klucze grafik wskazują pliki (brak: %s)" % str(missing), missing.is_empty())
+
+func _gd_files(dir: String, out: Array) -> void:
+	for d in DirAccess.get_directories_at(dir):
+		_gd_files(dir.path_join(d), out)
+	for f in DirAccess.get_files_at(dir):
+		if f.ends_with(".gd") and f != "messages.gd" and f != "message_view.gd":
+			out.append(dir.path_join(f))
 
 
 func _init() -> void:
@@ -80,6 +132,34 @@ func _init() -> void:
 	_check("dziennik: zostają najnowsze", String(j.journal.back()["text"]) == "wpis 39")
 	j.note_to_journal("Radio: transmitter humming", Messages.Ch.TITLE)
 	_check("note_to_journal dopisuje bez wyświetlania", String(j.journal.back()["text"]).begins_with("Radio") and j.current(TITLE).is_empty())
+
+	# 6. Grafiki komunikatów (NOTIFY_ICONS_PLAN.md): pola przechodzą przez post / hold i do dziennika, klucze rozwiązują się do plików.
+	var g: Node = Messages.new()
+	g.post("shot.a", TOAST, "Tape destroyed", {"icon": "hud:tape", "badge": "crack", "dim": 0.5, "stamp": "DESTROYED", "card": "Tape", "coin": true})
+	var ga: Dictionary = g.live("shot.a")
+	_check("post: icon, badge, dim, stamp, card, coin w wiadomości",
+		ga["icon"] == "hud:tape" and ga["badge"] == "crack" and is_equal_approx(float(ga["dim"]), 0.5) and ga["stamp"] == "DESTROYED" and ga["card"] == "Tape" and bool(ga["coin"]))
+	g.hold("shot.h", ALERT, "He hears you…", {"icon": "beast:stalker", "dim": 3.0})
+	var gh: Dictionary = g.live("shot.h")
+	_check("hold: icon, dim przycięty do 0..1", gh["icon"] == "beast:stalker" and is_equal_approx(float(gh["dim"]), 1.0))
+	_check("dziennik: wpis z kluczem grafiki", String(g.journal.back()["icon"]) == "hud:tape")
+	g.post("find.kf_seismic", TOAST, "Found: Seismic head", {"style": Messages.Style.SUCCESS})
+	_check("dziennik: klucz z przedrostka id (%s)" % g.journal.back()["icon"], String(g.journal.back()["icon"]) == "part:kf_seismic")
+	g.post("misc.x", TOAST, "Something", {"style": Messages.Style.WARN})
+	_check("dziennik: bez ikony i przedrostka — znak stylu", String(g.journal.back()["icon"]) == "glyph:warn")
+	g.free()
+	_check("resolve: hud:tape → tekstura", String(Keys.resolve("hud:tape")["kind"]) == "tex")
+	_check("resolve: hud:m83 szeroki", bool(Keys.resolve("hud:m83").get("wide", false)))
+	_check("resolve: brak pliku → znak zapasowy", Keys.resolve("hud:nie_ma_takiej", "warn") == {"kind": "glyph", "glyph": "warn", "missing": "res://art/hud/nie_ma_takiej.png"})
+	_check("resolve: nieznany znak → zapasowy, none, kod mapy",
+		String(Keys.resolve("glyph:xyz", "dot")["glyph"]) == "dot" and String(Keys.resolve("none")["kind"]) == "none" and String(Keys.resolve("code:1.1")["text"]) == "1.1")
+	for v in Keys.PREFIX.values():
+		var key := String(v)
+		if key.contains("%s") or key == "none":
+			continue
+		var r: Dictionary = Keys.resolve(key)
+		_check("przedrostek → %s istnieje" % key, not r.has("missing") and (r["kind"] != "glyph" or String(r["glyph"]) in Keys.GLYPHS))
+	_check_sources()
 
 	m.free()
 	j.free()

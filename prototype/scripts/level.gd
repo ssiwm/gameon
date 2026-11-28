@@ -2146,7 +2146,7 @@ func add_planks(n: int) -> void:
 func _planks_rpc(stock: int, gained: int) -> void:
 	plank_stock = stock
 	if gained > 0:
-		Msg.post("level.planks", Msg.Ch.TOAST, "", {"amount": gained, "fmt": tr("+%d boards for barricades"), "style": Msg.Style.INFO, "ttl": 2.5, "prio": 20, "log": false})
+		Msg.post("level.planks", Msg.Ch.TOAST, "", {"amount": gained, "fmt": tr("+%d boards for barricades"), "style": Msg.Style.INFO, "ttl": 2.5, "prio": 20, "log": false, "icon": "hud:plank"})
 
 ## Test map: graf `nav` po lokalnych przebudowach kontra pełna budowa od zera — pusty tekst, gdy identyczne (węzły, pozycje,
 ## krawędzie i ich typy).
@@ -2678,7 +2678,7 @@ func _tape_rpc(idx: int) -> void:
 	tapes_fx += 1
 	var fresh: bool = Profile.add_tape(id)
 	Msg.post("level.tape.%s" % id, Msg.Ch.TOAST, tr("Tape: %s") % tr(String(Tapes.data(id)["title"])),
-		{"sub": tr("New in the Archive (pause menu)") if fresh else tr("Already in your Archive"), "style": Msg.Style.LORE, "ttl": 4.0, "prio": 50})
+		{"sub": tr("New in the Archive (pause menu)") if fresh else tr("Already in your Archive"), "style": Msg.Style.LORE, "ttl": 4.0, "prio": 50, "icon": "hud:tape"})
 	if fresh:
 		_tape_set_msg(id)
 
@@ -2702,17 +2702,17 @@ func _lamp_token_rpc(idx: int) -> void:
 	tokens_fx += 1
 	var fresh: bool = Profile.add_lamp_token(id)
 	Msg.post("level.token.%s" % id, Msg.Ch.TOAST, tr(String(LampTokens.data(id)["title"])),
-		{"sub": tr("New in the Archive (pause menu)") if fresh else tr("Already in your Archive"), "style": Msg.Style.LORE, "ttl": 4.0, "prio": 50})
+		{"sub": tr("New in the Archive (pause menu)") if fresh else tr("Already in your Archive"), "style": Msg.Style.LORE, "ttl": 4.0, "prio": 50, "icon": "hud:tag"})
 
 ## Nowa taśma domknęła zestaw (K4): komplet mapy — pamiątka na ścianie kwater, wszystkie sześć — magnetofon na stole kwater.
 func _tape_set_msg(id: String) -> void:
 	var map_id := String(Tapes.data(id).get("map", ""))
 	if Tapes.all_complete(Profile.tapes):
 		Msg.post("level.tape.all", Msg.Ch.TOAST, tr("All tapes found"),
-			{"sub": tr("A reel-to-reel recorder waits on the quarters table"), "style": Msg.Style.LORE, "ttl": 5.0, "prio": 52})
+			{"sub": tr("A reel-to-reel recorder waits on the quarters table"), "style": Msg.Style.LORE, "ttl": 5.0, "prio": 52, "icon": "hud:tape", "badge": "check"})
 	elif Tapes.set_complete(map_id, Profile.tapes):
 		Msg.post("level.tape.set.%s" % map_id, Msg.Ch.TOAST, tr("Tape set complete: %s") % String(Tapes.MAP_CODE.get(map_id, "?")),
-			{"sub": tr("%s now hangs in the quarters") % tr(String(Tapes.MEMENTO.get(map_id, ""))), "style": Msg.Style.LORE, "ttl": 5.0, "prio": 51})
+			{"sub": tr("%s now hangs in the quarters") % tr(String(Tapes.MEMENTO.get(map_id, ""))), "style": Msg.Style.LORE, "ttl": 5.0, "prio": 51, "icon": "hud:tape", "badge": "check"})
 
 ## Serwer: przedmiot podniesiony — znika u wszystkich. `quiet` — bez dźwięku podniesienia (np. stary magazynek sprzątany z mapy).
 func take_item(n: String, quiet := false) -> void:

@@ -2641,7 +2641,7 @@ func apply_battery(amount: float) -> void:
 	if not is_bot:
 		Audio.play("ui_click", Audio.BUS_PLAYER, -6.0, 1.3)
 		Msg.post("battery_pickup", Msg.Ch.TOAST, tr("+%d%% BATTERY") % roundi(amount / BATTERY_MAX * 100.0),
-			{"sub": tr("Flat 4.5 V cell — flashlight at %d%%") % bat_pct, "style": Msg.Style.SUCCESS, "ttl": 3.5, "prio": 55})
+			{"sub": tr("Flat 4.5 V cell — flashlight at %d%%") % bat_pct, "style": Msg.Style.SUCCESS, "ttl": 3.5, "prio": 55, "icon": "hud:battery"})
 
 ## Najbliższy punkt sylwetki gracza (pion od stóp po czubek głowy: 22 px stojąc, 13 px w przysiadzie — jak model 3D) do punktu `pos`.
 ## Ataki wrogów liczą odległość do niego zamiast do środka korpusu, więc trafia też to, co leci w głowę.
@@ -2702,7 +2702,7 @@ func apply_close_call() -> void:
 		return
 	Feel.close_call_pulse()
 	Audio.on_close_call()
-	Msg.post("hud.close_call", Msg.Ch.TOAST, tr("CLOSE CALL"), {"ttl": 1.6, "style": Msg.Style.WARN, "prio": 40, "log": false})
+	Msg.post("hud.close_call", Msg.Ch.TOAST, tr("CLOSE CALL"), {"ttl": 1.6, "style": Msg.Style.WARN, "prio": 40, "log": false, "icon": "glyph:heart"})
 
 ## Chwyt Pijawki (serwer → właściciel postaci): `on` przypina gracza w `pos`, wyłączenie go uwalnia. `ground` — chwyt spod ziemi (Łupacz).
 func deliver_grab(on: bool, pos: Vector2, ground := false) -> void:

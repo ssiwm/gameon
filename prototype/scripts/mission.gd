@@ -1191,11 +1191,12 @@ func _event(kind: String) -> void:
 		"broadcast":
 			Audio.play("alarm_bell", Audio.BUS_UI, -6.0)          # muzyka: odwrót (E4)
 		"silent_lost":
-			Msg.post("mission.silent", Msg.Ch.TOAST, tr("SILENT RUN LOST"), {"sub": tr("Attention reached 60% — the quiet bonus is gone for this attempt"), "style": Msg.Style.WARN, "ttl": 3.5, "prio": 45})
+			Msg.post("mission.silent", Msg.Ch.TOAST, tr("SILENT RUN LOST"), {"sub": tr("Attention reached 60% — the quiet bonus is gone for this attempt"), "style": Msg.Style.WARN, "ttl": 3.5, "prio": 45,
+				"icon": "glyph:ear", "card": tr("SILENT RUN"), "stamp": tr("LOST")})
 		"checkpoint":
 			if not NoiseMgr.is_server():
 				_checkpoint = {"remote": Vector2.INF}     # klient nie zna pozycji, tylko to, że wipe w tej walce wraca do punktu kontrolnego (HUD)
-			Msg.post("mission.checkpoint", Msg.Ch.TOAST, tr("CHECKPOINT"), {"sub": tr("A wipe now restarts this fight, not the mission"), "style": Msg.Style.SUCCESS, "ttl": 4.0, "prio": 50})
+			Msg.post("mission.checkpoint", Msg.Ch.TOAST, tr("CHECKPOINT"), {"sub": tr("A wipe now restarts this fight, not the mission"), "style": Msg.Style.SUCCESS, "ttl": 4.0, "prio": 50, "icon": "glyph:flag"})
 
 # ---------------------------------------------------------------- HUD
 

@@ -452,14 +452,14 @@ func _found_rpc(id: String) -> void:
 	part_found.emit(id)
 	var sub := tr("After extraction: a schematic for the lathe") if is_lab_part(id) else tr("The squad gets it after extraction")
 	Msg.post("find.%s" % id, Msg.Ch.TOAST, tr("Found: %s") % tr(String(Parts.get_part(id).get("name", id))),
-		{"sub": sub, "style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 75})
+		{"sub": sub, "style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 75, "icon": "part:%s" % id})
 	Audio.play("weapon_pickup", Audio.BUS_UI, -8.0)
 
 @rpc("authority", "call_local", "reliable")
 func _banked_rpc(ids: Array) -> void:
 	for id in ids:
 		Msg.post("banked.%s" % id, Msg.Ch.TOAST, tr("%s unlocked for the squad") % tr(String(Parts.get_part(String(id)).get("name", id))),
-			{"sub": tr("Mount new parts at the workbench"), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70})
+			{"sub": tr("Mount new parts at the workbench"), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id, "badge": "check"})
 
 ## Wydatek z banku (warsztat, faza B). false = za mało.
 ## Serwer: wydatek z łupu bieżącej misji (barykada bez desek, DESTRUCTION_PLAN.md D2b) — złom, który drużyna niesie, nie bank kryjówki.
@@ -695,7 +695,7 @@ func add_samples(n: int) -> void:
 func _sample_rpc(n: int) -> void:
 	var sub := tr("After extraction: the LAB bench in the safe room researches special-weapon parts with it") if has_lab_weapon() else tr("Research needs a special weapon from the workshop: LR-7, HKM-9 or WRATH-4")
 	Msg.post("sample.%d" % samples_loot, Msg.Ch.TOAST, tr("Sample taken (+%d)") % n,
-		{"sub": sub, "style": Msg.Style.SUCCESS, "ttl": 4.0 if has_lab_weapon() else 6.0, "prio": 60})
+		{"sub": sub, "style": Msg.Style.SUCCESS, "ttl": 4.0 if has_lab_weapon() else 6.0, "prio": 60, "icon": "hud:specimen"})
 
 # ---------------------------------------------------------------- geody (DIG_LOOT_PLAN.md K4)
 
@@ -720,7 +720,7 @@ func add_geodes(n: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _geode_found_rpc(n: int) -> void:
 	Msg.post("geode.%d" % geodes_loot, Msg.Ch.TOAST, tr("Geode taken (+%d)") % n,
-		{"sub": tr("Crack it open at the LAB bench in the safe room"), "style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 60})
+		{"sub": tr("Crack it open at the LAB bench in the safe room"), "style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 60, "icon": "hud:geode"})
 
 ## Otwarcie jednej geody w pracowni (serwer losuje wynik).
 func request_open_geode() -> void:
@@ -785,7 +785,7 @@ func _open_geode_server(peer_id: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _geode_rpc(res: Dictionary) -> void:
 	if String(res.get("reason", "")) == "ok":
-		Msg.post("geode.open.%d" % geodes, Msg.Ch.TOAST, tr("Geode cracked open"), {"sub": geode_text(res), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70})
+		Msg.post("geode.open.%d" % geodes, Msg.Ch.TOAST, tr("Geode cracked open"), {"sub": geode_text(res), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "hud:geode", "badge": "crack"})
 	geode_opened.emit(res)
 
 ## Co było w geodzie, po ludzku (napis, karta pracowni).
@@ -811,13 +811,13 @@ func has_lab_weapon() -> bool:
 func _learned_rpc(ids: Array) -> void:
 	for id in ids:
 		Msg.post("learned.%s" % id, Msg.Ch.TOAST, tr("Schematic ready: %s") % tr(String(Parts.get_part(String(id)).get("name", id))),
-			{"sub": tr("Make it on the lathe"), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70})
+			{"sub": tr("Make it on the lathe"), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id})
 
 @rpc("authority", "call_local", "reliable")
 func _machined_rpc(ids: Array) -> void:
 	for id in ids:
 		Msg.post("machined.%s" % id, Msg.Ch.TOAST, tr("%s machined — unlocked for the squad") % tr(String(Parts.get_part(String(id)).get("name", id))),
-			{"style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70})
+			{"style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id, "badge": "check"})
 
 ## Cena materiału na tokarce dla części `id` i `peer_id` (perk Smith).
 func machine_price(id: String, peer_id := -1) -> int:
@@ -976,7 +976,7 @@ func _delivered_rpc(kinds: Array) -> void:
 	var names: Array = []
 	for k in kinds:
 		names.append(tr(String(Throwables.KINDS.get(String(k), {}).get("name", k))))
-	Msg.post("press.ready", Msg.Ch.TOAST, tr("Reloading press: %s ready") % ", ".join(names), {"style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 65})
+	Msg.post("press.ready", Msg.Ch.TOAST, tr("Reloading press: %s ready") % ", ".join(names), {"style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 65, "icon": "hud:ammo"})
 
 ## Gracz wymienia część eksploatacyjną `part` broni `w` przy stole konserwacji: złom płaci drużyna (serwer), zużycie siedzi w profilu gracza.
 ## Próg zużycia (Profile.SERVICE_DUE) sprawdza prośba u gracza — serwer nie zna cudzego profilu, więc część mniej zużyta nie wychodzi z klienta.

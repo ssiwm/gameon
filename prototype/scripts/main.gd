@@ -1504,6 +1504,8 @@ func _handle_cmdline() -> void:
 		_perf_sweep(perf_secs, sweep)
 	elif perf_secs > 0.0:
 		_perf_run(perf_secs, shot_col)
+	if _has_arg_prefix("--notifyshots"):
+		add_child(load("res://tools/shot_notify.gd").new())              # zrzuty komunikatów z grafiką (NOTIFY_ICONS_PLAN.md §7)
 	if _has_arg_prefix("--ekeyshots"):
 		add_child(load("res://tools/shot_interact_key.gd").new())          # zrzuty znacznika [E] (INTERACT_KEY_PLAN.md K4)
 	if _has_arg_prefix("--stateshots"):

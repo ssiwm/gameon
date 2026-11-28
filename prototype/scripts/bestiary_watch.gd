@@ -59,4 +59,4 @@ static func hidden(e: Node) -> bool:
 func _on_discovered(id: String) -> void:
 	print("[BESTIARY] discovered %s" % id)
 	Msg.post("bestiary.%s" % id, Msg.Ch.TOAST, tr("New bestiary entry: %s") % tr(Codex.beast_name(id)),
-		{"sub": tr("%s → Bestiary") % Actions.key("pause"), "style": Msg.Style.LORE, "ttl": 4.0, "prio": 55})
+		{"sub": tr("%s → Bestiary") % Actions.key("pause"), "style": Msg.Style.LORE, "ttl": 4.0, "prio": 55, "icon": "beast:%s" % id})

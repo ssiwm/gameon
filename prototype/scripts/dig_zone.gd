@@ -1140,7 +1140,8 @@ func _tape_gone_rpc(key: String, k: int, how: int) -> void:
 	Audio.play_variant_at("moth_crack", 3, at, Audio.BUS_WORLD, 2.0, 0.7)
 	var sub := tr("The blast shredded the cassette") if how == 2 else tr("The pick crushed the cassette")
 	Msg.post("dig.tape_broken.%s" % name, Msg.Ch.TOAST, tr("Tape destroyed"),
-		{"sub": sub + "  ·  " + Actions.fmt(tr("next time take it out by hand: hold [{interact}]")), "style": Msg.Style.DANGER, "ttl": 5.0, "prio": 40})
+		{"sub": sub + "  ·  " + Actions.fmt(tr("next time take it out by hand: hold [{interact}]")), "style": Msg.Style.DANGER, "ttl": 5.0, "prio": 40,
+		"icon": "hud:tape", "dim": 0.5, "badge": "crack", "card": tr("Tape"), "stamp": tr("DESTROYED")})
 
 ## Czy kafel strefy (tx, ty — względem strefy) jest już wolny: żaden z 3 × 3 narożników we wnętrzu kafla nie jest skałą.
 ## Kafel z niedokończonym wykopem zostaje bryłą — bot i wrogowie nie wchodzą w niedokończone tunele.
@@ -1454,7 +1455,8 @@ func _wake_rpc(key: String, stage: int, at: Vector2, kind: String) -> void:
 	var head: Array = [tr("Something is scratching behind the wall"), tr("It's close. It will break through"), tr("It broke through!")]
 	var sub: Array = [tr("Keep digging and it will come out"), tr("Stop digging or get ready"), ""]
 	Msg.post("dig.wake.%s" % name, Msg.Ch.TOAST, head[clampi(stage - 1, 0, 2)],
-		{"sub": sub[clampi(stage - 1, 0, 2)], "style": Msg.Style.WARN if stage < 3 else Msg.Style.DANGER, "ttl": 3.0, "prio": 60})
+		{"sub": sub[clampi(stage - 1, 0, 2)], "style": Msg.Style.WARN if stage < 3 else Msg.Style.DANGER, "ttl": 3.0, "prio": 60,
+		"icon": "beast:%s" % kind, "dim": [0.5, 0.25, 0.0][clampi(stage - 1, 0, 2)]})      # portret: za ścianą przygaszony, po przebiciu pełny
 
 ## K2, ślad na ścianie: najbliższy pusty narożnik w TRACE_CORNERS od zakopanej znajdźki `f` (tam wystaje jej róg) albo Vector2.INF.
 func find_trace(f: Dictionary) -> Vector2:
@@ -1805,7 +1807,7 @@ func _ore_rpc(key: String, total: int) -> void:
 	if key != map_key:
 		return
 	Msg.post("dig.ore.%s" % name, Msg.Ch.TOAST, tr("Vein ore: +%d scrap") % total,
-		{"sub": tr("Ore from the vein goes to the mission loot"), "style": Msg.Style.SUCCESS, "ttl": 2.5, "prio": 30})
+		{"sub": tr("Ore from the vein goes to the mission loot"), "style": Msg.Style.SUCCESS, "ttl": 2.5, "prio": 30, "icon": "hud:scrap", "coin": true})
 
 ## Narożnik (i, j) należy do czterech komórek — ich fragmenty do przebudowy.
 func _touch(touched: Dictionary, i: int, j: int) -> void:
@@ -2633,7 +2635,7 @@ func _chamber_rpc(key: String, c: Vector2, at: Vector2) -> void:
 	if me == null or me.global_position.distance_to(c) > CHAMBER_TOAST_R:
 		return
 	Msg.post("dig.chamber.%s" % name, Msg.Ch.TOAST, tr("A moth nest! The swarm is waking"),
-		{"sub": tr("Moths fly at light: kill the flashlight"), "style": Msg.Style.DANGER, "ttl": 3.5, "prio": 60})
+		{"sub": tr("Moths fly at light: kill the flashlight"), "style": Msg.Style.DANGER, "ttl": 3.5, "prio": 60, "icon": "beast:cma"})
 
 # ---------------------------------------------------------------- marching squares
 
