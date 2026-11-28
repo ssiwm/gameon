@@ -18,6 +18,7 @@ Po wypieku: import Godota, `python tools/tex_vram.py`, import jeszcze raz.
 """
 import math
 import os
+import random
 import subprocess
 import sys
 import urllib.request
@@ -204,6 +205,45 @@ def paper_mat(name, rgb=(0.78, 0.74, 0.6), ink=(0.12, 0.12, 0.14), lines=38.0):
     return m
 
 
+def stripe_mat(name, a=(0.72, 0.52, 0.04), b=(0.025, 0.025, 0.022), period=0.09):
+    """Ukośne pasy ostrzegawcze (żółte i czarne) na mapie tile; `period` — metry na parę pasów."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    bs = nt.nodes["Principled BSDF"]
+    uv = nt.nodes.new("ShaderNodeUVMap")
+    uv.uv_map = "tile"
+    w = nt.nodes.new("ShaderNodeTexWave")
+    w.wave_type = "BANDS"
+    w.bands_direction = "DIAGONAL"
+    w.wave_profile = "SAW"
+    w.inputs["Scale"].default_value = 2.0 * math.pi / (10.0 * period)
+    w.inputs["Distortion"].default_value = 0.0
+    nt.links.new(uv.outputs["UV"], w.inputs["Vector"])
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "CONSTANT"
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (*a, 1.0)
+    ramp.color_ramp.elements[1].position = 0.5
+    ramp.color_ramp.elements[1].color = (*b, 1.0)
+    nt.links.new(w.outputs["Fac"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bs.inputs["Base Color"])
+    bs.inputs["Roughness"].default_value = 0.7
+    m["metal"] = 0.0
+    return m
+
+
+def glass_mat(name, rgb, alpha, rough=0.08):
+    """Szkło albo płyn (formalina): półprzezroczysty materiał bez wypieku — węzły grup `glass*` idą do GLB z własnym materiałem."""
+    m = cmat(name, rgb, rough, 0.0)
+    m.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = alpha
+    try:
+        m.surface_render_method = "BLENDED"
+    except AttributeError:
+        m.blend_method = "BLEND"
+    return m
+
+
 # ------------------------------------------------------------------ bryły
 
 GROUPS = {}                                                     # nazwa węzła → [obiekty części w układzie węzła]
@@ -386,6 +426,78 @@ def prop(group, path, height, loc, rot_z=0.0, fit="z", tint=None, faces=3000, ga
     return ob
 
 
+def cut(group, path, width, lo_b, hi_b, faces=12000):
+    """Wycinek bryły z Meshy (maszyna albo aparatura, której nie ma w skanach CC0): źródło przeskalowane jak dawny model stanowiska
+    (szerokość `width` m, środek x i y, spód z = 0 — ten sam układ co `prep_items3d.py`), z niego zostają tylko ściany w całości
+    wewnątrz pudełka `lo_b`–`hi_b` (m), uproszczone do ok. `faces`. Tekstura źródła idzie do wypieku jak u rekwizytu."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, path))
+    new = [o for o in bpy.data.objects if o not in before]
+    dg = bpy.context.evaluated_depsgraph_get()
+    bm = bmesh.new()
+    mats = []
+    for o in new:
+        if o.type != "MESH":
+            continue
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+        me.transform(o.matrix_world)
+        if me.uv_layers:
+            me.uv_layers[0].name = "tile"
+            while len(me.uv_layers) > 1:
+                me.uv_layers.remove(me.uv_layers[1])
+        base = len(mats)
+        mats += list(me.materials)
+        tmp = bmesh.new()
+        tmp.from_mesh(me)
+        for f in tmp.faces:
+            f.material_index += base
+        tmp.to_mesh(me)
+        tmp.free()
+        bm.from_mesh(me)
+    for o in new:
+        bpy.data.objects.remove(o)
+    bm.verts.ensure_lookup_table()
+    co = np.array([v.co[:] for v in bm.verts])
+    lo, hi = co.min(axis=0), co.max(axis=0)
+    k = width / (hi[0] - lo[0])
+    co = (co - np.array([(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, lo[2]])) * k
+    for v, c in zip(bm.verts, co):
+        v.co = Vector(c)
+    inside = np.all((co >= np.array(lo_b)) & (co <= np.array(hi_b)), axis=1)
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(~inside)[0]], context="VERTS")
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    me = bpy.data.meshes.new("cut")
+    bm.to_mesh(me)
+    bm.free()
+    for m in mats:
+        if m is not None and "metal" not in m:
+            m["metal"] = 0.0
+        me.materials.append(m)
+    ob = bpy.data.objects.new(group, me)
+    bpy.context.scene.collection.objects.link(ob)
+    if len(me.polygons) > faces:
+        dec = ob.modifiers.new("dec", "DECIMATE")
+        dec.ratio = faces / float(len(me.polygons))
+    GROUPS.setdefault(group, []).append(ob)
+    return ob
+
+
+def blob(group, size, loc, mat, seed, rot=None):
+    """Bryła o nieregularnym obrysie (preparat w słoju): ikosfera z kilkoma wybrzuszeniami, półosie `size` (m)."""
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1.0)
+    ob = bpy.context.active_object
+    me = ob.data
+    bpy.data.objects.remove(ob)
+    rng = random.Random(seed)
+    lobes = [(Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))).normalized(), rng.uniform(0.2, 0.5)) for _ in range(5)]
+    for v in me.vertices:
+        n = v.co.normalized()
+        r = 1.0 + sum(a * max(0.0, n.dot(d)) ** 3 for d, a in lobes)
+        v.co = Vector((n.x * size[0] * r, n.y * size[1] * r, n.z * size[2] * r))
+    _box_uv(me, loc)
+    return _obj(group, me, loc, mat, rot, 0.0, 1)
+
+
 def pivot(group, loc, rot_z=0.0):
     """Węzeł ruchomy: części grupy podane w jej układzie (oś zawiasu w początku), węzeł stoi w `loc` obrócony o `rot_z` stopni."""
     PIVOTS[group] = (Vector(loc), rot_z)
@@ -446,6 +558,8 @@ def _px(img):
 
 
 def bake_and_export(name, objs):
+    glass = [o for o in objs if o.name.startswith("glass")]      # szyby i płyn: bez atlasu i wypieku, z własnym materiałem
+    objs = [o for o in objs if o not in glass]
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
@@ -554,13 +668,17 @@ def bake_and_export(name, objs):
         me.transform(Matrix.Scale(k, 4))
         ob.location = ob.location * k
         tris += sum(len(p.vertices) - 2 for p in me.polygons)
+    for ob in glass:
+        ob.data.transform(Matrix.Scale(k, 4))
+        ob.location = ob.location * k
+        tris += sum(len(p.vertices) - 2 for p in ob.data.polygons)
     bpy.ops.object.select_all(action="DESELECT")
-    for ob in objs:
+    for ob in objs + glass:
         ob.select_set(True)
     path = os.path.join(OUT, name + ".glb")
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_apply=False, export_yup=True,
                               export_image_format="JPEG", export_jpeg_quality=90, export_animations=False)
-    print("SAVED", name, os.path.getsize(path) // 1024, "kB", tris, "tris", [o.name for o in objs])
+    print("SAVED", name, os.path.getsize(path) // 1024, "kB", tris, "tris", [o.name for o in objs + glass])
 
 
 # ------------------------------------------------------------------ szafki osobiste
@@ -756,10 +874,610 @@ def build_clean_bench():
     return [_join("body")]
 
 
+PH = "art_src/world/polyhaven/"
+ITEMS = "prototype/art/items3d/"
+
+
+def _legs(group, cx, yc, W, D, h, L, mat, inset=0.03, foot=None):
+    """Cztery nogi stołu o przekroju L×L, wysokie na `h`, wsunięte o `inset` od krawędzi blatu; `foot` — materiał stopek."""
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            p = (cx + sx * (W * 0.5 - inset), yc + sy * (D * 0.5 - inset))
+            box(group, (L, L, h), (p[0], p[1], h * 0.5), mat, bevel=min(0.005, L * 0.1))
+            if foot is not None:
+                box(group, (L + 0.025, L + 0.025, 0.008), (p[0], p[1], 0.004), foot, bevel=0.002)
+
+
+def _rails(group, cx, yc, W, D, z, h, t, mat, inset=0.03):
+    """Oskrzynia: cztery listwy na wysokości `z` (środek), wysokie na `h`, grube na `t`, między nogami."""
+    for sx in (-1, 1):
+        box(group, (t, D - 2 * inset, h), (cx + sx * (W * 0.5 - inset), yc, z), mat, bevel=0.002)
+    for sy in (-1, 1):
+        box(group, (W - 2 * inset, t, h), (cx, yc + sy * (D * 0.5 - inset), z), mat, bevel=0.002)
+
+
+# ------------------------------------------------------------------ pirotechnika
+
+PYRO_BACK = 6.18 * PX                                            # osłona w płaszczyźnie tyłu bryły z Meshy (z = −6,18 px w Godocie)
+
+
+def build_pyro_bench():
+    """Stół pirotechnika 1,22 m: blat z blachy na ramie z kątowników, półka, z tyłu osłona przeciwodłamkowa z pasem ostrzegawczym
+    na przedłużonych nogach. Na blacie szpula lontu na stojaku, tacki z granatami (modele z gry), spłonki na filcu, puszki prochu,
+    granat trzonkowy, lupa, kombinerki i lampka; na półce skrzynki amunicyjne i skrzynia (Poly Haven)."""
+    plate = tile_mat("plate", "metal_plate", tile=0.9, tint=(1.15, 1.15, 1.1), metal=0.85)
+    frame = tile_mat("frame", "green_metal_rust", tile=0.9, tint=(0.36, 0.38, 0.35), rough_k=1.1, mono=True)
+    shield = tile_mat("shield", "rusty_metal_sheet", tile=1.0, tint=(0.5, 0.5, 0.48), rough_k=0.95)
+    wood = tile_mat("wood", "wood_table_worn", tile=0.8, tint=(0.62, 0.55, 0.45))
+    cord = tile_mat("cord", "denim_fabric", tile=0.06, tint=(0.8, 0.45, 0.22), mono=True, nor=1.2)
+    felt = tile_mat("felt", "denim_fabric", tile=0.3, tint=(0.36, 0.42, 0.3), mono=True, nor=0.6)
+    stripes = stripe_mat("stripes")
+    steel = cmat("steel", (0.45, 0.44, 0.42), 0.38, 0.9)
+    copper = cmat("copper", (0.6, 0.33, 0.2), 0.35, 0.9)
+    W, D, TOP, cx = 1.22, 0.66, 0.72, 0.18
+    yb = PYRO_BACK - 0.01
+    yc = yb - D * 0.5
+    L, SH = 0.045, 0.58                                            # przekrój nóg, wysokość osłony nad blatem
+    for sx in (-1, 1):                                             # tylne nogi przedłużone do góry osłony
+        for sy in (-1, 1):
+            h = TOP - 0.012 + (SH if sy > 0 else 0.0)
+            p = (cx + sx * (W * 0.5 - 0.03), yc + sy * (D * 0.5 - 0.03))
+            box("body", (L, L, h), (p[0], p[1], h * 0.5), frame, bevel=0.003)
+            box("body", (0.07, 0.07, 0.008), (p[0], p[1], 0.004), steel, bevel=0.002)
+    _rails("body", cx, yc, W, D, TOP - 0.037, 0.04, 0.035, frame)
+    _rails("body", cx, yc, W, D, 0.165, 0.04, 0.035, frame)
+    box("body", (W, D, 0.012), (cx, yc, TOP - 0.006), plate, bevel=0.002)
+    box("body", (W - 0.06, D - 0.06, 0.006), (cx, yc, 0.188), plate, bevel=0.0015)
+    ys = yb + 0.004                                                # osłona za nogami: blacha, rama z płaskownika z nitami, pas ostrzegawczy
+    box("body", (W - 0.01, 0.006, SH), (cx, ys, TOP + SH * 0.5), shield, bevel=0.0015)
+    box("body", (W - 0.11, 0.002, 0.07), (cx, ys - 0.004, TOP + SH - 0.075), stripes, bevel=0.0)
+    for z in (TOP + 0.022, TOP + SH - 0.014):
+        box("body", (W - 0.09, 0.008, 0.028), (cx, ys - 0.007, z), frame, bevel=0.002)
+        for k in range(7):
+            cyl("body", 0.006, 0.006, (cx - W * 0.42 + k * W * 0.14, ys - 0.012, z), steel, rot=(90.0, 0.0, 0.0), n=10, bevel=0.0015)
+    box("body", (0.62, 0.34, 0.004), (cx - 0.1, yc - 0.07, TOP + 0.002), felt, bevel=0.0015, segs=2, rot=(0.0, 0.0, 2.0))
+    # szpula lontu na stojaku z desek, odcinek lontu na blacie
+    xs, ysp = cx - W * 0.5 + 0.17, yb - 0.15
+    box("body", (0.24, 0.12, 0.016), (xs, ysp, TOP + 0.008), wood, bevel=0.003)
+    for dx in (-0.1, 0.1):
+        box("body", (0.016, 0.1, 0.24), (xs + dx, ysp, TOP + 0.13), wood, bevel=0.003)
+    zs = TOP + 0.2
+    cyl("body", 0.008, 0.25, (xs, ysp, zs), steel, rot=(0.0, 90.0, 0.0), n=12)
+    for dx in (-0.075, 0.075):
+        cyl("body", 0.088, 0.012, (xs + dx, ysp, zs), wood, rot=(0.0, 90.0, 0.0), n=28, bevel=0.002)
+    cyl("body", 0.072, 0.138, (xs, ysp, zs), cord, rot=(0.0, 90.0, 0.0), n=28, bevel=0.006)
+    cyl("body", 0.0035, 0.34, (xs + 0.14, ysp - 0.16, TOP + 0.0075), cord, rot=(0.0, 90.0, -35.0), n=8, bevel=0.0)
+
+    def tray(x, y, nx, ny, cell, model, h, rz=0.0):
+        tw, td = nx * cell + 0.02, ny * cell + 0.02
+        box("body", (tw, td, 0.01), (x, y, TOP + 0.005), wood, bevel=0.002)
+        for sy in (-1, 1):
+            box("body", (tw, 0.012, 0.045), (x, y + sy * (td * 0.5 - 0.006), TOP + 0.0225), wood, bevel=0.002)
+        for sx in (-1, 1):
+            box("body", (0.012, td, 0.045), (x + sx * (tw * 0.5 - 0.006), y, TOP + 0.0225), wood, bevel=0.002)
+        for i in range(1, nx):
+            box("body", (0.006, td - 0.02, 0.035), (x - tw * 0.5 + 0.01 + i * cell, y, TOP + 0.0175), wood, bevel=0.001)
+        for i in range(nx):
+            for j in range(ny):
+                prop("body", ITEMS + model + ".glb", h, (x - tw * 0.5 + 0.01 + (i + 0.5) * cell, y - td * 0.5 + 0.01 + (j + 0.5) * cell, TOP + 0.01),
+                     rot_z=rz + 37.0 * (i + 2 * j), faces=700)
+    tray(cx + 0.02, yc + 0.03, 4, 2, 0.085, "frag", 0.1)
+    tray(cx + 0.36, yb - 0.17, 3, 2, 0.1, "smoke", 0.12, rz=15.0)
+    for k in range(6):                                             # spłonki na filcu
+        cyl("body", 0.0036, 0.045, (cx - 0.34 + k * 0.02, yc - 0.12, TOP + 0.0076), copper, rot=(90.0, 0.0, 0.0), n=10, bevel=0.0)
+    prop("body", PH + "can_rusted.glb", None, (cx + W * 0.5 - 0.1, yc - 0.12, TOP), rot_z=40.0, faces=1500)
+    prop("body", PH + "can_rusted.glb", 0.11, (cx + W * 0.5 - 0.24, yc - 0.2, TOP), rot_z=-70.0, faces=1500)
+    prop("body", PH + "stick_grenade.glb", None, (cx - 0.16, yc - 0.21, TOP), rot=(0.0, 90.0, 0.0), rot_z=6.0, faces=1500)
+    prop("body", PH + "magnifying_glass_01.glb", None, (cx + 0.2, yc - 0.22, TOP), rot=(90.0, 0.0, 0.0), rot_z=-30.0, faces=1500)
+    prop("body", PH + "tongue_groove_pliers.glb", None, (cx - W * 0.5 + 0.12, yc - 0.18, TOP), rot_z=60.0, faces=2000)
+    prop("body", PH + "desk_lamp_arm_01.glb", None, (cx + W * 0.5 - 0.09, yb - 0.07, TOP), rot_z=160.0, faces=4000, tint=(0.22, 0.27, 0.2))
+    # półka: skrzynki amunicyjne, skrzynia, puszka
+    for k in range(2):
+        prop("body", PH + "ammo_box.glb", None, (cx - W * 0.5 + 0.12 + k * 0.11, yc, 0.191), rot_z=0.0, faces=1500)
+    prop("body", PH + "wooden_military_crate.glb", 0.5, (cx + 0.12, yc + 0.02, 0.191), fit="x", faces=3000)
+    prop("body", PH + "can_rusted.glb", None, (cx + W * 0.5 - 0.12, yc - 0.1, 0.191), rot_z=110.0, faces=1500)
+    return [_join("body")]
+
+
+EXPL_BACK = 6.24 * PX
+
+
+def build_expl_locker():
+    """Szafa na materiały wybuchowe 1,12 × 1,8 m z blachy malowanej na czerwono, z pasem ostrzegawczym. Oba skrzydła otwarte
+    (węzły `door_l`, `door_r`, romb ostrzegawczy z „!” na licu, lista na lewym od środka); w środku drewniane półki ze skrzynkami
+    amunicyjnymi, granatami, ładunkami, minami i flarami (modele z gry i skany Poly Haven)."""
+    red = tile_mat("red", "green_metal_rust", tile=1.0, tint=(0.72, 0.12, 0.08), mono=True, rough_k=1.05)
+    inner = tile_mat("inner", "green_metal_rust", tile=0.8, tint=(0.5, 0.36, 0.32), mono=True, rough_k=1.1)   # od środka czerwona minia
+    board = tile_mat("board", "wood_table_worn", tile=0.8, tint=(0.6, 0.55, 0.48))
+    stripes = stripe_mat("stripes")
+    steel = cmat("steel", (0.42, 0.41, 0.38), 0.42, 0.9)
+    yellow = cmat("yellow", (0.72, 0.5, 0.04), 0.6)
+    black = cmat("black", (0.02, 0.02, 0.02), 0.6)
+    sheet = paper_mat("sheet", (0.5, 0.48, 0.4), lines=40.0)
+    W, H, D, LEG, T = 1.12, 1.80, 0.48, 0.10, 0.015
+    yb = EXPL_BACK
+    yf = yb - D
+    ym = yb - D * 0.5
+    for sx in (-1, 1):
+        box("body", (T, D, H - LEG), (sx * (W * 0.5 - T * 0.5), ym, LEG + (H - LEG) * 0.5), red)
+        box("body", (0.004, D - 0.03, H - LEG - 0.04), (sx * (W * 0.5 - T - 0.002), ym + 0.01, LEG + (H - LEG) * 0.5), inner, bevel=0.0)
+        for sy in (-1, 1):
+            box("body", (0.05, 0.05, LEG + 0.02), (sx * (W * 0.5 - 0.03), ym + sy * (D * 0.5 - 0.03), (LEG + 0.02) * 0.5), red, bevel=0.002)
+    box("body", (W + 0.008, D + 0.008, 0.016), (0.0, ym, H - 0.008), red, bevel=0.004)
+    box("body", (W, D, T), (0.0, ym, LEG + T * 0.5), red)
+    box("body", (W - 2 * T, 0.01, H - LEG - 0.03), (0.0, yb - 0.005, LEG + (H - LEG) * 0.5), inner)
+    box("body", (W, 0.01, H - LEG), (0.0, yb + 0.001, LEG + (H - LEG) * 0.5), red, bevel=0.002)
+    TR = 0.09                                                      # rama frontu: górna belka z pasem ostrzegawczym
+    box("body", (W, 0.02, TR), (0.0, yf + 0.01, H - 0.016 - TR * 0.5), red)
+    box("body", (W - 0.08, 0.002, TR - 0.03), (0.0, yf - 0.001, H - 0.016 - TR * 0.5), stripes, bevel=0.0)
+    box("body", (W, 0.02, 0.05), (0.0, yf + 0.01, LEG + 0.025), red)
+    for sx in (-1, 1):
+        box("body", (0.025, 0.02, H - LEG), (sx * (W * 0.5 - 0.0125), yf + 0.01, LEG + (H - LEG) * 0.5), red)
+    zl, zh = LEG + 0.05, H - 0.016 - TR
+    for z in (LEG + T + 0.01, 0.5, 0.88, 1.26):                    # półki z desek
+        box("body", (W - 2 * T - 0.01, D - 0.04, 0.02), (0.0, ym + 0.01, z), board, bevel=0.002)
+    # skrzydła: płyta z płaszczem od środka, zawiasy, romb ostrzegawczy z „!”, rygiel na prawym, lista na lewym
+    DW, DH = W * 0.5 - 0.02, zh - zl - 0.006
+    for g, s, ang in (("door_l", 1.0, -112.0), ("door_r", -1.0, 112.0)):
+        pivot(g, (-s * (W * 0.5 - 0.012), yf - 0.002, zl + 0.003), ang)
+        c = s * DW * 0.5
+        box(g, (DW, 0.02, DH), (c, -0.01, DH * 0.5), red, bevel=0.004)
+        box(g, (DW - 0.06, 0.012, DH - 0.06), (c, 0.006, DH * 0.5), inner, bevel=0.002)
+        for z in (0.15, DH * 0.5, DH - 0.15):
+            cyl(g, 0.008, 0.08, (0.0, -0.01, z), steel)
+        box(g, (0.15, 0.003, 0.15), (c, -0.0215, DH * 0.62), yellow, bevel=0.0, rot=(0.0, 45.0, 0.0))
+        text(g, "!", 0.12, (c, -0.0235, DH * 0.62), black)
+        box(g, (0.025, 0.03, 0.14), (s * (DW - 0.04), -0.035, DH * 0.5), steel, bevel=0.004)
+    box("door_r", (0.022, 0.012, DH * 0.8), (-(DW - 0.04), -0.026, DH * 0.5), steel, bevel=0.003)
+    box("door_l", (0.2, 0.002, 0.28), (DW * 0.5, 0.0135, DH * 0.6), sheet, bevel=0.0)
+    # zawartość: dno — skrzynia i miny; półka 1 — skrzynki amunicyjne i ładunki; 2 — granaty; 3 — flary, fosfor, granaty trzonkowe
+    yi = ym + 0.01
+    z0, z1, z2, z3 = LEG + T + 0.02, 0.51, 0.89, 1.27
+    prop("body", PH + "wooden_military_crate.glb", 0.55, (-0.22, yi, z0), fit="x", faces=3000)
+    for k in range(2):
+        prop("body", ITEMS + "mine.glb", 0.1, (0.18 + k * 0.19, yi - 0.05, z0), rot_z=20.0 + 50.0 * k, faces=1500)
+    for k in range(3):
+        prop("body", PH + "ammo_box.glb", None, (-0.4 + k * 0.105, yi, z1), rot_z=0.0, faces=1200)
+    for k in range(2):
+        prop("body", ITEMS + "charge.glb", 0.15, (0.12 + k * 0.2, yi - 0.03, z1), rot_z=-10.0 + 25.0 * k, faces=1500)
+    for k in range(6):
+        prop("body", ITEMS + "frag.glb", 0.1, (-0.44 + k * 0.08, yi - 0.08, z2), rot_z=40.0 * k, faces=700)
+    for k in range(4):
+        prop("body", ITEMS + "smoke.glb", 0.12, (0.1 + k * 0.1, yi + 0.02, z2), rot_z=30.0 * k, faces=700)
+    prop("body", ITEMS + "flare_box.glb", 0.2, (-0.32, yi, z3), rot_z=8.0, faces=2000)
+    for k in range(3):
+        prop("body", ITEMS + "phos.glb", 0.15, (-0.06 + k * 0.09, yi - 0.05, z3), rot_z=50.0 * k, faces=700)
+    for k in range(2):
+        prop("body", PH + "stick_grenade.glb", None, (0.32, yi - 0.08 + k * 0.08, z3), rot=(0.0, 90.0, 0.0), rot_z=3.0 * k, faces=1200)
+    return [_join(g) for g in ("body", "door_l", "door_r")]
+
+
+# ------------------------------------------------------------------ prasa elaboracyjna
+
+PRESS_BACK = 4.64 * PX
+PRESS_SRC = "art_src/world/meshy/reload_bench.glb"
+
+
+def build_reload_bench():
+    """Stół elaboracyjny 1,1 m z blatem na wysokości 1 m: dębowa rama, blat z bali, półka z desek. Prasa jednostopniowa i dozownik
+    prochu z wagą to wycinki bryły z Meshy (`cut`); na blacie bloki z łuskami, puszki spłonek; na półce dzbany prochu, karton
+    i puszki. Przedni pas blatu i półki zostaje wolny na pudełka R4 (`PRESS_TOP`, `PRESS_SHELF`)."""
+    oak = tile_mat("oak", "wood_table_worn", tile=1.3, tint=(0.95, 0.78, 0.6))
+    plank = tile_mat("plank", "wood_table_worn", tile=0.9, tint=(0.95, 0.8, 0.64), rough_k=1.1)
+    brass = cmat("brass", (0.78, 0.6, 0.3), 0.32, 0.55)           # łuski: mniej metalu — bez odbić otoczenia pełny metal w grze gaśnie
+    jug = cmat("jug", (0.04, 0.045, 0.05), 0.45)
+    label = paper_mat("label", (0.62, 0.55, 0.38), lines=20.0)
+    tinred = cmat("tinred", (0.42, 0.08, 0.05), 0.5, 0.6)
+    tingreen = cmat("tingreen", (0.12, 0.2, 0.14), 0.5, 0.6)
+    W, D, TOP, cx = 1.10, 0.66, 12.2 * PX, 0.02
+    SHELF = 2.8 * PX
+    yb = PRESS_BACK - 0.01
+    yc = yb - D * 0.5
+    _legs("body", cx, yc, W, D, TOP - 0.06, 0.08, oak, inset=0.06)
+    _rails("body", cx, yc, W, D, TOP - 0.12, 0.12, 0.035, oak, inset=0.06)
+    _rails("body", cx, yc, W, D, 0.18, 0.06, 0.04, oak, inset=0.06)
+    for k in range(5):
+        box("body", (W - 0.2, (D - 0.14) / 5 - 0.01, 0.02), (cx, yc + (k - 2) * (D - 0.14) / 5, SHELF - 0.01), plank, bevel=0.003)
+    for k in range(4):
+        box("body", (W, D / 4 - 0.004, 0.06), (cx, yc + (k - 1.5) * D / 4, TOP - 0.03), oak, bevel=0.006)
+    WS = 15.9 * PX                                                 # szerokość bryły źródła w modelu stanowiska (prep_items3d.py)
+    cut("body", PRESS_SRC, WS, (-8.6 * PX, -6 * PX, 12.3 * PX), (-3.35 * PX, 6 * PX, 21 * PX), faces=14000)
+    cut("body", PRESS_SRC, WS, (3.0 * PX, -6 * PX, 12.3 * PX), (7.6 * PX, 6 * PX, 21 * PX), faces=10000)
+
+    def block(x, y, nx, ny, filled):
+        bw, bd = nx * 0.022 + 0.016, ny * 0.022 + 0.016
+        box("body", (bw, bd, 0.03), (x, y, TOP + 0.015), plank, bevel=0.003)
+        for i in range(nx):
+            for j in range(ny):
+                if (i * 7 + j * 3) % 11 < filled:
+                    cyl("body", 0.0062, 0.05, (x - bw * 0.5 + 0.008 + (i + 0.5) * 0.022, y - bd * 0.5 + 0.008 + (j + 0.5) * 0.022, TOP + 0.042),
+                        brass, n=10, bevel=0.0008)
+    block(-0.15, yb - 0.17, 10, 5, 9)
+    block(0.09, yb - 0.12, 6, 5, 5)
+    for k, m in enumerate((tinred, tingreen, tinred)):            # puszki spłonek
+        cyl("body", 0.034, 0.02, (0.1 + k * 0.075, yb - 0.3, TOP + 0.01 + 0.0), m, n=24, bevel=0.002)
+    # półka: dzbany prochu z etykietą, karton, puszki
+    for k in range(2):
+        x = 0.2 + k * 0.16
+        cyl("body", 0.065, 0.2, (x, yb - 0.2, SHELF + 0.1), jug, n=24, bevel=0.012)
+        cyl("body", 0.067, 0.08, (x, yb - 0.2, SHELF + 0.09), label, n=24, bevel=0.0)
+        cyl("body", 0.024, 0.035, (x, yb - 0.2, SHELF + 0.215), jug, n=16, bevel=0.003)
+    for k, (r, h, m) in enumerate(((0.06, 0.1, tingreen), (0.055, 0.13, tinred), (0.065, 0.09, jug), (0.05, 0.12, tingreen))):   # puszki prochu
+        x = -0.4 + k * 0.135
+        cyl("body", r, h, (x, yb - 0.17, SHELF + h * 0.5), m, n=24, bevel=0.004)
+        cyl("body", r + 0.0015, h * 0.45, (x, yb - 0.17, SHELF + h * 0.48), label, n=24, bevel=0.0)
+        cyl("body", r * 0.96, 0.012, (x, yb - 0.17, SHELF + h + 0.006), cmat("cap%d" % k, (0.3, 0.3, 0.28), 0.4, 0.8), n=24, bevel=0.002)
+    prop("body", PH + "can_rusted.glb", None, (0.42, yc - 0.18, SHELF), rot_z=30.0, faces=1500)
+    return [_join("body")]
+
+
+AMMO_BACK = 4.59 * PX
+
+
+def build_ammo_shelf():
+    """Regał magazynowy 1,76 × 1,76 m z kątowników perforowanych i blach półek (dwa przęsła, krzyżulce z tyłu). Na półkach skrzynki
+    amunicyjne, skrzynie i kartony (Poly Haven), pudełka nabojów z gry i puszki."""
+    galv = tile_mat("galv", "metal_plate", tile=0.8, tint=(1.3, 1.34, 1.34), metal=0.8)
+    shelfm = tile_mat("shelfm", "green_metal_rust", tile=1.0, tint=(0.42, 0.45, 0.44), mono=True, rough_k=1.05)
+    hole = cmat("hole", (0.02, 0.02, 0.02), 0.9)
+    W, H, D = 1.76, 1.76, 0.55
+    yb = AMMO_BACK - 0.005
+    yf = yb - D
+    yc = yb - D * 0.5
+    LV = (0.10, 0.46, 0.82, 1.18, 1.54)
+    for x in (-W * 0.5 + 0.02, 0.0, W * 0.5 - 0.02):              # słupki z kątownika perforowanego
+        sx = 0.0 if x == 0.0 else math.copysign(1.0, x)
+        for y, sy in ((yf + 0.002, 1.0), (yb - 0.002, -1.0)):
+            box("body", (0.04, 0.004, H), (x, y, H * 0.5), galv, bevel=0.001)
+            box("body", (0.004, 0.04, H), (x + sx * 0.018, y + sy * 0.018, H * 0.5), galv, bevel=0.001)
+        for k in range(34):
+            box("body", (0.008, 0.002, 0.022), (x, yf - 0.0005, 0.06 + k * 0.05), hole, bevel=0.0)
+    for bx in (-W * 0.25, W * 0.25):
+        for z in LV:
+            box("body", (W * 0.5 - 0.03, D - 0.01, 0.003), (bx, yc, z), shelfm, bevel=0.001)
+            for y in (yf + 0.003, yb - 0.003):
+                box("body", (W * 0.5 - 0.03, 0.003, 0.035), (bx, y, z - 0.016), shelfm, bevel=0.001)
+        dx, dz = W * 0.5 - 0.06, LV[2] - LV[0]                     # krzyżulce z płaskownika na plecach przęsła
+        a = math.degrees(math.atan2(dz, dx))
+        for s in (-1, 1):
+            box("body", (math.hypot(dx, dz), 0.003, 0.025), (bx, yb - 0.006, (LV[0] + LV[2]) * 0.5), galv, bevel=0.0, rot=(0.0, s * a, 0.0))
+    z0, z1, z2, z3, z4 = [z + 0.0015 for z in LV]
+    prop("body", PH + "wooden_military_crate.glb", 0.74, (-0.44, yc, z0), fit="x", faces=3000)
+    prop("body", PH + "cardboard_box_01.glb", 0.36, (0.24, yc, z0), fit="x", rot_z=3.0, faces=2500)
+    prop("body", PH + "cardboard_box_01.glb", 0.3, (0.64, yc + 0.03, z0), fit="x", rot_z=-6.0, faces=2500)
+    for bx in (-0.62, -0.36, -0.1, 0.16, 0.42, 0.68):              # skrzynki amunicyjne bokiem do przodu, druga warstwa w głębi
+        prop("body", PH + "ammo_box.glb", None, (bx, yf + 0.09, z1), rot_z=90.0 + (bx * 7.0) % 4.0, faces=1200)
+    for bx in (-0.5, -0.24, 0.3, 0.56):
+        prop("body", PH + "ammo_box.glb", None, (bx, yb - 0.12, z1), rot_z=90.0, faces=800)
+    for k in range(4):
+        prop("body", ITEMS + "ammo.glb", 0.17, (-0.74 + k * 0.2, yc, z2), rot_z=-8.0 + 6.0 * k, faces=1500)
+    prop("body", PH + "cardboard_box_01.glb", 0.4, (0.42, yc, z2), fit="x", rot_z=90.0, faces=2500)
+    prop("body", PH + "cardboard_box_01.glb", 0.36, (-0.42, yc, z3), fit="x", rot_z=-2.0, faces=2500)
+    for k in range(5):
+        prop("body", PH + "can_rusted.glb", None, (0.14 + k * 0.15, yc - 0.06 + 0.06 * (k % 2), z3), rot_z=50.0 * k, faces=1000)
+    for bx in (-0.66, -0.4, -0.14):
+        prop("body", PH + "ammo_box.glb", None, (bx, yc, z4), rot_z=90.0, faces=1200)
+    prop("body", PH + "wooden_military_crate.glb", 0.66, (0.44, yc, z4), fit="x", faces=3000)
+    return [_join("body")]
+
+
+# ------------------------------------------------------------------ pracownia
+
+LAB_BACK = 5.77 * PX
+LAB_SRC = "art_src/world/meshy/lab_desk.glb"
+
+
+def build_lab_desk():
+    """Stalowe biurko 1,28 m z kontenerem szuflad i gumową matą. Oscyloskop i zestaw mierników to wycinek bryły z Meshy (`cut`),
+    obok mikroskop i multimetr (Poly Haven), notatki z lupą, przewody; pod blatem skrzynia, puszka i słój. Przedni pas blatu zostaje
+    wolny na słoje i geodę R4 (`LAB_TOP`, `LAB_GEODE`)."""
+    paint = tile_mat("paint", "green_metal_rust", tile=1.0, tint=(1.2, 1.28, 1.26), mono=True, rough_k=1.05)
+    rubber = tile_mat("rubber", "denim_fabric", tile=0.3, tint=(0.42, 0.5, 0.45), mono=True, nor=0.5)
+    steel = cmat("steel", (0.45, 0.44, 0.42), 0.38, 0.9)
+    sheet = paper_mat("sheet", (0.5, 0.48, 0.42), lines=46.0)
+    card = paper_mat("card", (0.72, 0.68, 0.56), lines=16.0)
+    red = cmat("wire_r", (0.4, 0.05, 0.04), 0.5)
+    black = cmat("wire_k", (0.03, 0.03, 0.03), 0.5)
+    glassd = cmat("jar", (0.12, 0.1, 0.07), 0.25)
+    W, D, TOP, cx = 1.28, 0.82, 9.9 * PX, 0.06
+    yb = LAB_BACK - 0.01
+    yc = yb - D * 0.5
+    yf = yc - D * 0.5
+    PW = 0.42                                                      # kontener szuflad po prawej
+    xp = cx + W * 0.5 - PW * 0.5 - 0.01
+    for sy in (-1, 1):                                             # lewe nogi z profilu, poprzeczka przy podłodze
+        box("body", (0.04, 0.04, TOP - 0.03), (cx - W * 0.5 + 0.04, yc + sy * (D * 0.5 - 0.04), (TOP - 0.03) * 0.5), paint, bevel=0.003)
+    box("body", (0.03, D - 0.1, 0.03), (cx - W * 0.5 + 0.04, yc, 0.12), paint, bevel=0.002)
+    box("body", (W - PW - 0.06, 0.02, 0.09), (cx - PW * 0.5 - 0.02, yb - 0.04, TOP - 0.075), paint, bevel=0.002)
+    box("body", (PW, D - 0.02, TOP - 0.06), (xp, yc + 0.01, (TOP - 0.06) * 0.5 + 0.03), paint, bevel=0.004)
+    box("body", (PW - 0.02, D - 0.06, 0.03), (xp, yc + 0.02, 0.015), steel, bevel=0.002)
+    zt, nd = TOP - 0.065, 3
+    for k in range(nd):                                            # szuflady kontenera: lico, uchwyt, wizytówka
+        h = (zt - 0.05) / nd
+        z = 0.05 + h * (k + 0.5)
+        box("body", (PW - 0.03, 0.016, h - 0.012), (xp, yf + 0.008, z), paint, bevel=0.003)
+        box("body", (0.14, 0.022, 0.014), (xp, yf - 0.006, z + h * 0.18), steel, bevel=0.004)
+        box("body", (0.07, 0.002, 0.035), (xp, yf - 0.0005, z - h * 0.15), card, bevel=0.0)
+    box("body", (0.5, 0.016, 0.06), (cx - 0.2, yf + 0.03, TOP - 0.05), paint, bevel=0.003)    # płytka szuflada pod blatem
+    box("body", (0.12, 0.02, 0.012), (cx - 0.2, yf + 0.014, TOP - 0.05), steel, bevel=0.003)
+    box("body", (W, D, 0.03), (cx, yc, TOP - 0.015), paint, bevel=0.004)
+    box("body", (W - 0.06, D - 0.06, 0.004), (cx, yc, TOP + 0.002), rubber, bevel=0.0015, segs=2)
+    cut("body", LAB_SRC, 17.8 * PX, (-8.2 * PX, -1.2 * PX, 10.0 * PX), (3.9 * PX, 6.5 * PX, 19.0 * PX), faces=24000)   # oscyloskop, mierniki, radio
+    prop("body", PH + "vintage_microscope.glb", None, (cx + 0.4, yb - 0.3, TOP + 0.004), rot_z=200.0, faces=5000)
+    prop("body", PH + "retro_multimeter.glb", None, (cx + 0.53, yb - 0.12, TOP + 0.004), rot_z=-25.0, faces=4000)
+    box("body", (0.21, 0.297, 0.001), (cx + 0.42, yf + 0.2, TOP + 0.0045), sheet, bevel=0.0, rot=(0.0, 0.0, 8.0))
+    box("body", (0.21, 0.297, 0.001), (cx + 0.38, yf + 0.22, TOP + 0.0055), sheet, bevel=0.0, rot=(0.0, 0.0, -5.0))
+    prop("body", PH + "magnifying_glass_01.glb", None, (cx + 0.44, yf + 0.16, TOP + 0.006), rot=(90.0, 0.0, 0.0), rot_z=-40.0, faces=1500)
+    for k, m in enumerate((red, black, red)):                       # przewody pomiarowe na macie
+        cyl("body", 0.0028, 0.4, (cx - 0.05 + k * 0.012, yb - 0.38 + k * 0.03, TOP + 0.0068), m, rot=(0.0, 90.0, 18.0 + 11.0 * k), n=8, bevel=0.0)
+    # pod blatem
+    prop("body", PH + "wooden_military_crate.glb", 0.42, (cx - W * 0.5 + 0.3, yb - 0.32, 0.0), fit="x", rot_z=-4.0, faces=3000)
+    prop("body", PH + "can_rusted.glb", None, (cx - 0.1, yf + 0.2, 0.0), rot_z=60.0, faces=1500)
+    cyl("body", 0.07, 0.24, (cx - 0.18, yb - 0.12, 0.12), glassd, n=24, bevel=0.015)
+    cyl("body", 0.05, 0.03, (cx - 0.18, yb - 0.12, 0.255), cmat("lid", (0.25, 0.22, 0.18), 0.6), n=20, bevel=0.004)
+    return [_join("body")]
+
+
+SPEC_BACK = 3.97 * PX
+
+
+def build_specimen_case():
+    """Gablota na preparaty 0,8 × 1,9 m ze stali malowanej na szaroniebiesko: cztery półki ze słojami w formalinie (płyn półprzezroczysty,
+    w nim preparat, pokrywka, etykieta), oszklone skrzydła otwarte na boki (węzły `door_l`, `door_r`; szyby w `glass_l`, `glass_r`)."""
+    paint = tile_mat("paint", "green_metal_rust", tile=1.0, tint=(0.66, 0.76, 0.8), mono=True, rough_k=1.05)
+    inner = tile_mat("inner", "green_metal_rust", tile=0.8, tint=(0.15, 0.17, 0.18), mono=True, rough_k=1.1)
+    steel = cmat("steel", (0.42, 0.41, 0.38), 0.42, 0.9)
+    lid = cmat("lid", (0.16, 0.15, 0.13), 0.5, 0.6)
+    cork = cmat("cork", (0.42, 0.3, 0.2), 0.85)
+    flesh = [cmat("flesh_a", (0.6, 0.5, 0.4), 0.45), cmat("flesh_b", (0.48, 0.4, 0.3), 0.5), cmat("flesh_c", (0.58, 0.42, 0.36), 0.45)]
+    label = paper_mat("label", (0.66, 0.62, 0.5), lines=12.0)
+    pane = glass_mat("pane", (0.8, 0.86, 0.88), 0.14, 0.05)
+    liquids = [glass_mat("liq_a", (0.78, 0.56, 0.16), 0.62, 0.1), glass_mat("liq_b", (0.8, 0.74, 0.42), 0.48, 0.1),
+               glass_mat("liq_c", (0.42, 0.36, 0.2), 0.72, 0.1)]
+    W, H, D, BASE, T = 0.80, 1.90, 0.44, 0.10, 0.018
+    yb = SPEC_BACK
+    yf = yb - D
+    ym = yb - D * 0.5
+    for sx in (-1, 1):
+        box("body", (T, D, H - BASE), (sx * (W * 0.5 - T * 0.5), ym, BASE + (H - BASE) * 0.5), paint)
+    box("body", (W + 0.01, D + 0.01, 0.02), (0.0, ym, H - 0.01), paint, bevel=0.004)
+    box("body", (W - 0.02, D - 0.03, BASE), (0.0, ym + 0.01, BASE * 0.5), inner, bevel=0.003)
+    box("body", (W, D, 0.014), (0.0, ym, BASE + 0.007), paint)
+    box("body", (W - 2 * T, 0.01, H - BASE - 0.02), (0.0, yb - 0.005, BASE + (H - BASE) * 0.5), inner)
+    box("body", (W, 0.006, H - BASE), (0.0, yb + 0.002, BASE + (H - BASE) * 0.5), paint, bevel=0.002)
+    box("body", (W, 0.02, 0.06), (0.0, yf + 0.01, H - 0.05), paint)
+    for sx in (-1, 1):
+        box("body", (0.022, 0.02, H - BASE), (sx * (W * 0.5 - 0.011), yf + 0.01, BASE + (H - BASE) * 0.5), paint)
+    LV = (BASE + 0.014, 0.46, 0.82, 1.18, 1.54)
+    for z in LV[1:]:
+        box("body", (W - 2 * T, D - 0.03, 0.012), (0.0, ym + 0.01, z - 0.006), paint, bevel=0.002)
+    rng = random.Random(87)
+    for li, z in enumerate(LV):
+        top = (LV[li + 1] - 0.012 if li + 1 < len(LV) else H - 0.08) - 0.05
+        for row, (yy, rmax) in enumerate(((yb - 0.12, 0.05), (yf + 0.14, 0.075))):
+            x = -W * 0.5 + T + 0.015
+            while True:
+                r = rng.uniform(0.032, rmax)
+                if x + 2 * r > W * 0.5 - T - 0.01:
+                    break
+                h = rng.uniform(max(0.1, 2.0 * r), min(0.3, top - z))
+                jx, jy = x + r, yy + rng.uniform(-0.02, 0.02)
+                cyl("glass", r, h, (jx, jy, z + h * 0.5), liquids[rng.randrange(3)], n=20, bevel=0.006)
+                cyl("body", r * 0.9 if rng.random() < 0.6 else r * 0.55, 0.02, (jx, jy, z + h + 0.01), lid if rng.random() < 0.7 else cork, n=20, bevel=0.003)
+                blob("body", (r * 0.6, r * 0.5, h * 0.28), (jx, jy, z + h * 0.42), flesh[rng.randrange(3)], rng.randrange(1000),
+                     rot=(0.0, 0.0, rng.uniform(0, 360)))
+                if row == 1:
+                    box("body", (r * 0.9, 0.002, min(0.05, h * 0.3)), (jx, jy - r - 0.002, z + h * 0.62), label, bevel=0.0)
+                x += 2 * r + rng.uniform(0.008, 0.03)
+    # skrzydła: rama z płaskownika i poprzeczka, szyba (osobny węzeł glass_*), uchwyt; otwarte prawie do boków gabloty
+    DW, DH = W * 0.5 - 0.012, H - BASE - 0.13
+    for side, s, ang in (("l", 1.0, -165.0), ("r", -1.0, 165.0)):
+        g = "door_" + side
+        hinge = (-s * (W * 0.5 - 0.008), yf - 0.004, BASE + 0.03)
+        pivot(g, hinge, ang)
+        pivot("glass_" + side, hinge, ang)
+        c = s * DW * 0.5
+        for z in (0.0175, DH - 0.0175, DH * 0.5):
+            box(g, (DW, 0.022, 0.035), (c, -0.011, z), paint, bevel=0.003)
+        for xx in (s * 0.0175, s * (DW - 0.0175)):
+            box(g, (0.035, 0.022, DH), (xx, -0.011, DH * 0.5), paint, bevel=0.003)
+        for z in (0.2, DH - 0.2):
+            cyl(g, 0.007, 0.07, (0.0, -0.011, z), steel)
+        box(g, (0.016, 0.02, 0.12), (s * (DW - 0.02), -0.032, DH * 0.5), steel, bevel=0.004)
+        for z0, z1 in ((0.035, DH * 0.5 - 0.0175), (DH * 0.5 + 0.0175, DH - 0.035)):
+            box("glass_" + side, (DW - 0.07, 0.004, z1 - z0), (c, -0.011, (z0 + z1) * 0.5), pane, bevel=0.0)
+    return [_join(g) for g in ("body", "door_l", "door_r", "glass", "glass_l", "glass_r")]
+
+
+# ------------------------------------------------------------------ ława rusznikarza
+
+GS_BACK = 6.02 * PX
+
+
+def build_gunsmith_bench():
+    """Ciężka ława rusznikarza 1,54 m (blat 1,07 m): nogi z kantówki, krzyżulce z pręta, gruby blat obity blachą. W głębi na filcu
+    leży Śrut-8 (model z gry), imadło (Poly Haven) na lewo, narzędzia po prawej; na półce skrzynka narzędziowa, skrzynka amunicyjna
+    i pojemnik z częściami. Przedni pas zostaje wolny na broń i część R4 (`BENCH_TOP`, `BENCH_PART`)."""
+    dark = tile_mat("dark", "wood_table_worn", tile=1.3, tint=(0.4, 0.33, 0.28))
+    plank = tile_mat("plank", "wood_table_worn", tile=0.9, tint=(0.5, 0.43, 0.36), rough_k=1.1)
+    plate = tile_mat("plate", "rusty_metal_sheet", tile=0.8, tint=(0.52, 0.52, 0.5), rough_k=0.9)
+    felt = tile_mat("felt", "denim_fabric", tile=0.3, tint=(0.3, 0.36, 0.26), mono=True, nor=0.6)
+    binm = tile_mat("bin", "green_metal_rust", tile=0.6, tint=(0.4, 0.44, 0.38), rough_k=1.05)
+    steel = cmat("steel", (0.45, 0.44, 0.42), 0.38, 0.9)
+    W, D, TOP = 1.54, 0.80, 13.1 * PX
+    yb = GS_BACK - 0.01
+    yc = yb - D * 0.5
+    _legs("body", 0.0, yc, W, D, TOP - 0.07, 0.09, dark, inset=0.07)
+    _rails("body", 0.0, yc, W, D, TOP - 0.07 - 0.06, 0.12, 0.04, dark, inset=0.07)
+    _rails("body", 0.0, yc, W, D, 0.17, 0.07, 0.045, dark, inset=0.07)
+    for k in range(5):
+        box("body", (W - 0.22, (D - 0.18) / 5 - 0.01, 0.022), (0.0, yc + (k - 2) * (D - 0.18) / 5, 0.216), plank, bevel=0.003)
+    dx, dz = W - 0.2, TOP - 0.45                                   # krzyżulce z pręta na plecach
+    a = math.degrees(math.atan2(dz, dx))
+    for s in (-1, 1):
+        cyl("body", 0.006, math.hypot(dx, dz), (0.0, yb - 0.05, 0.21 + dz * 0.5), steel, rot=(0.0, 90.0 + s * a, 0.0), n=8, bevel=0.0)
+    box("body", (W, D, 0.07), (0.0, yc, TOP - 0.039), dark, bevel=0.008)
+    box("body", (W + 0.004, D + 0.004, 0.004), (0.0, yc, TOP - 0.002), plate, bevel=0.001, segs=1)
+    box("body", (W + 0.004, 0.004, 0.05), (0.0, yc - D * 0.5 - 0.002, TOP - 0.025), plate, bevel=0.001, segs=1)
+    box("body", (1.16, 0.26, 0.004), (0.1, yb - 0.17, TOP + 0.002), felt, bevel=0.0015, segs=2)
+    prop("body", "prototype/art/char3d/gun_srut8.glb", None, (0.1, yb - 0.17, TOP + 0.004), rot=(90.0, 0.0, 0.0), faces=8000)
+    prop("body", PH + "bench_vice_01.glb", None, (-W * 0.5 + 0.17, yc + 0.1, TOP), rot_z=0.0, faces=4000)
+    prop("body", PH + "cross_pein_hammer.glb", None, (0.6, yc + 0.0, TOP), rot=(90.0, 0.0, 0.0), rot_z=75.0, faces=1500)
+    prop("body", PH + "adjustable_wrench.glb", None, (0.58, yc - 0.2, TOP), rot=(90.0, 0.0, 0.0), rot_z=100.0, faces=1500)
+    prop("body", PH + "combination_wrench.glb", None, (0.68, yc - 0.12, TOP), rot_z=20.0, faces=1200)
+    prop("body", PH + "rusted_hacksaw.glb", None, (0.16, yc + 0.06, TOP), rot=(90.0, 0.0, 0.0), rot_z=4.0, faces=2000)
+    prop("body", PH + "can_rusted.glb", None, (W * 0.5 - 0.1, yb - 0.1, TOP), rot_z=15.0, faces=1500)
+    # półka: skrzynka narzędziowa, skrzynka amunicyjna, otwarty pojemnik z częściami, wiertarka ręczna
+    SH = 0.227
+    prop("body", PH + "metal_toolbox.glb", None, (-0.45, yc, SH), rot_z=0.0, faces=4000)
+    prop("body", PH + "ammo_box.glb", None, (-0.12, yc + 0.05, SH), rot_z=0.0, faces=1200)
+    bx, by, bw, bd, bh = 0.32, yc, 0.36, 0.3, 0.14
+    box("body", (bw, bd, 0.006), (bx, by, SH + 0.003), binm, bevel=0.0015)
+    for sy in (-1, 1):
+        box("body", (bw, 0.006, bh), (bx, by + sy * (bd * 0.5 - 0.003), SH + bh * 0.5), binm, bevel=0.0015)
+    for sx in (-1, 1):
+        box("body", (0.006, bd, bh), (bx + sx * (bw * 0.5 - 0.003), by, SH + bh * 0.5), binm, bevel=0.0015)
+    rng = random.Random(5)
+    for k in range(14):                                            # części w pojemniku: sprężyny, kołki, tuleje
+        p = (bx + rng.uniform(-0.14, 0.14), by + rng.uniform(-0.1, 0.1), SH + rng.uniform(0.07, 0.12))
+        r = (rng.uniform(0, 180), rng.uniform(0, 180), 0.0)
+        if k % 3 == 0:
+            ring("body", rng.uniform(0.012, 0.02), 0.004, p, steel, rot=r)
+        else:
+            cyl("body", rng.uniform(0.005, 0.012), rng.uniform(0.04, 0.1), p, steel, rot=r, n=10)
+    box("body", (bw - 0.02, bd - 0.02, 0.01), (bx, by, SH + 0.07), binm, bevel=0.0)
+    prop("body", PH + "vintage_hand_drill.glb", None, (0.62, yc - 0.05, SH), rot=(0.0, 90.0, 0.0), rot_z=80.0, faces=2500)
+    return [_join("body")]
+
+
+SCRAP_BACK = 4.14 * PX
+
+
+def build_scrap_bin():
+    """Wózek na złom 0,8 m: wanna z blachy na podwoziu z kółkami, uchwyt z rury, klapa odchylona do tyłu, wanna z górką złomu
+    (rury, blachy, pierścienie, śruby, klucze i puszka z Poly Haven)."""
+    rust = tile_mat("rust", "rusty_metal_sheet", tile=0.9, tint=(0.5, 0.48, 0.44))
+    galv = tile_mat("galv", "metal_plate", tile=0.7, tint=(1.2, 1.24, 1.24), metal=0.8)
+    pipe = tile_mat("pipe", "rusty_metal_sheet", tile=0.3, tint=(0.6, 0.55, 0.5), metal=0.6)
+    dark = tile_mat("dark", "rusty_metal_sheet", tile=0.4, tint=(0.3, 0.27, 0.24))
+    rubber = cmat("rubber", (0.03, 0.03, 0.03), 0.85)
+    steel = cmat("steel", (0.42, 0.41, 0.38), 0.42, 0.9)
+    W, D, Z0, Z1, T = 0.80, 0.58, 0.22, 0.76, 0.012
+    yb = SCRAP_BACK - 0.01
+    yc = yb - D * 0.5
+    HZ = Z1 - Z0
+    for sy in (-1, 1):
+        box("body", (W, T, HZ), (0.0, yc + sy * (D * 0.5 - T * 0.5), Z0 + HZ * 0.5), rust)
+        box("body", (W + 0.02, 0.025, 0.02), (0.0, yc + sy * (D * 0.5 + 0.002), Z1 - 0.005), rust, bevel=0.004)
+    for sx in (-1, 1):
+        box("body", (T, D, HZ), (sx * (W * 0.5 - T * 0.5), yc, Z0 + HZ * 0.5), rust)
+        box("body", (0.025, D + 0.02, 0.02), (sx * (W * 0.5 + 0.002), yc, Z1 - 0.005), rust, bevel=0.004)
+    box("body", (W, D, T), (0.0, yc, Z0 + T * 0.5), rust)
+    for x in (-0.22, 0.22):                                        # przetłoczenia na licu
+        box("body", (0.035, 0.012, HZ - 0.06), (x, yc - D * 0.5 - 0.005, Z0 + HZ * 0.5), rust, bevel=0.004)
+    box("body", (W - 0.03, D - 0.03, 0.01), (0.0, yc, Z1 - 0.09), dark, bevel=0.0)
+    for sy in (-1, 1):                                             # podwozie i kółka
+        box("body", (W - 0.04, 0.04, 0.03), (0.0, yc + sy * (D * 0.5 - 0.06), Z0 - 0.015), galv, bevel=0.003)
+        for sx in (-1, 1):
+            wx, wy = sx * (W * 0.5 - 0.1), yc + sy * (D * 0.5 - 0.06)
+            box("body", (0.05, 0.008, 0.12), (wx, wy - 0.03, Z0 - 0.07), galv, bevel=0.002)
+            box("body", (0.05, 0.008, 0.12), (wx, wy + 0.03, Z0 - 0.07), galv, bevel=0.002)
+            cyl("body", 0.08, 0.036, (wx, wy, 0.08), rubber, rot=(90.0, 0.0, 0.0), n=24, bevel=0.006)
+            cyl("body", 0.04, 0.04, (wx, wy, 0.08), galv, rot=(90.0, 0.0, 0.0), n=16, bevel=0.003)
+    hx = W * 0.5 + 0.1                                             # uchwyt z rury po prawej
+    cyl("body", 0.014, D - 0.12, (hx, yc, Z1 + 0.06), galv, rot=(90.0, 0.0, 0.0), n=12)
+    for sy in (-1, 1):
+        cyl("body", 0.012, 0.16, (W * 0.5 + 0.05, yc + sy * (D * 0.5 - 0.07), Z1 + 0.0), galv, rot=(0.0, 52.0, 0.0), n=10)
+    ang = -15.0                                                    # klapa odchylona do tyłu
+    LH = 0.42
+    a = math.radians(-ang)
+    lc = (0.0, yb + 0.01 + LH * 0.5 * math.sin(a), Z1 + 0.01 + LH * 0.5 * math.cos(a))
+    box("body", (W + 0.02, 0.012, LH), lc, rust, bevel=0.003, rot=(ang, 0.0, 0.0))
+    for x in (-0.25, 0.25):
+        box("body", (0.03, 0.012, LH - 0.04), (x, lc[1] - 0.01 * math.cos(a), lc[2] + 0.01 * math.sin(a)), rust, bevel=0.003, rot=(ang, 0.0, 0.0))
+    rng = random.Random(11)
+    for k in range(28):                                            # górka złomu nad wanną
+        p = (rng.uniform(-0.32, 0.32), yc + rng.uniform(-0.2, 0.2), Z1 - 0.04 + rng.uniform(0.0, 0.16))
+        r = (rng.uniform(50, 130), rng.uniform(-30, 30), rng.uniform(0, 180))
+        kind = k % 5
+        if kind == 0:
+            cyl("body", rng.uniform(0.015, 0.035), rng.uniform(0.18, 0.42), p, pipe, rot=r, n=14)
+        elif kind == 1:
+            box("body", (rng.uniform(0.1, 0.25), rng.uniform(0.08, 0.2), 0.006), p, rust, bevel=0.002, rot=r)
+        elif kind == 2:
+            ring("body", rng.uniform(0.03, 0.06), 0.009, p, steel, rot=r)
+        elif kind == 3:
+            box("body", (rng.uniform(0.2, 0.4), 0.03, 0.03), p, galv, bevel=0.002, rot=r)
+        else:
+            cyl("body", 0.008, 0.09, p, steel, rot=r, n=8)
+            cyl("body", 0.016, 0.012, p, steel, rot=r, n=6, bevel=0.002)
+    prop("body", PH + "pipe_wrench.glb", None, (0.1, yc - 0.05, Z1 + 0.02), rot=(80.0, 0.0, 0.0), rot_z=30.0, faces=2000)
+    prop("body", PH + "can_rusted.glb", None, (-0.22, yc + 0.08, Z1 - 0.02), rot=(30.0, 0.0, 0.0), rot_z=60.0, faces=1200)
+    prop("body", PH + "combination_wrench.glb", None, (0.24, yc + 0.1, Z1 + 0.04), rot=(10.0, 0.0, 0.0), rot_z=-40.0, faces=1000)
+    prop("body", PH + "adjustable_wrench.glb", None, (-0.05, yc + 0.14, Z1 + 0.03), rot=(90.0, 0.0, 0.0), rot_z=10.0, faces=1200)
+    return [_join("body")]
+
+
+PARTS_BACK = 4.25 * PX
+
+
+def build_parts_cabinet():
+    """Szafka na drobne części 0,78 × 1,4 m na rozstawionych nóżkach: 72 szufladki z białego tworzywa z wizytówkami, trzy wysunięte
+    (śruby i sprężyny w środku)."""
+    paint = tile_mat("paint", "green_metal_rust", tile=1.0, tint=(0.78, 0.88, 0.8), mono=True, rough_k=1.05)
+    inner = cmat("inner", (0.04, 0.04, 0.04), 0.9)
+    plastic = cmat("plastic", (0.68, 0.68, 0.64), 0.45)
+    card = paper_mat("card", (0.78, 0.74, 0.6), lines=14.0)
+    steel = cmat("steel", (0.45, 0.44, 0.42), 0.38, 0.9)
+    W, H, D, LEG, T = 0.78, 1.40, 0.34, 0.18, 0.015
+    yb = PARTS_BACK
+    yf = yb - D
+    ym = yb - D * 0.5
+    for sx in (-1, 1):
+        box("body", (T, D, H - LEG), (sx * (W * 0.5 - T * 0.5), ym, LEG + (H - LEG) * 0.5), paint)
+        for sy in (-1, 1):
+            box("body", (0.03, 0.03, LEG + 0.02), (sx * (W * 0.5 - 0.05), ym + sy * (D * 0.5 - 0.05), (LEG + 0.02) * 0.5 + 0.004), steel,
+                bevel=0.003, rot=(sy * 9.0, -sx * 9.0, 0.0))
+    box("body", (W + 0.01, D + 0.01, 0.02), (0.0, ym, H - 0.01), paint, bevel=0.004)
+    box("body", (W, D, 0.02), (0.0, ym, LEG + 0.01), paint)
+    box("body", (W, 0.01, H - LEG), (0.0, yb - 0.005, LEG + (H - LEG) * 0.5), paint)
+    box("body", (W - 2 * T, 0.004, H - LEG - 0.04), (0.0, yf + 0.004, LEG + (H - LEG) * 0.5), inner, bevel=0.0)
+    NC, NR = 6, 12
+    x0, z0 = -W * 0.5 + T + 0.006, LEG + 0.03
+    dw, dh = (W - 2 * T - 0.012) / NC, (H - LEG - 0.06) / NR
+    out = {(1, 9): 0.07, (3, 5): 0.12, (4, 2): 0.05}
+    rng = random.Random(3)
+    for i in range(NC):
+        for j in range(NR):
+            x, z = x0 + (i + 0.5) * dw, z0 + (j + 0.5) * dh
+            o = out.get((i, j), 0.0)
+            yd = yf - o
+            box("body", (dw - 0.008, 0.012, dh - 0.01), (x, yd - 0.004, z), plastic, bevel=0.0015, segs=2)
+            box("body", (dw * 0.42, 0.002, dh * 0.26), (x, yd - 0.0105, z + dh * 0.16), card, bevel=0.0)
+            box("body", (dw * 0.3, 0.012, 0.01), (x, yd - 0.014, z - dh * 0.2), plastic, bevel=0.003)
+            if o > 0.0:
+                for sx in (-1, 1):
+                    box("body", (0.004, o + 0.02, dh - 0.02), (x + sx * (dw * 0.5 - 0.008), yd + o * 0.5 + 0.004, z), plastic, bevel=0.0)
+                box("body", (dw - 0.016, o + 0.02, 0.004), (x, yd + o * 0.5 + 0.004, z - dh * 0.5 + 0.012), plastic, bevel=0.0)
+                for k in range(5):
+                    cyl("body", 0.004, 0.025, (x + rng.uniform(-0.03, 0.03), yd + rng.uniform(0.01, o), z - dh * 0.5 + 0.02),
+                        steel, rot=(rng.uniform(70, 110), 0.0, rng.uniform(0, 180)), n=8, bevel=0.0)
+    return [_join("body")]
+
+
 MODELS = {
     "clean_bench": build_clean_bench,
     "locker_row": build_locker_row,
     "locker_bench": build_locker_bench,
+    "pyro_bench": build_pyro_bench,
+    "expl_locker": build_expl_locker,
+    "reload_bench": build_reload_bench,
+    "ammo_shelf": build_ammo_shelf,
+    "lab_desk": build_lab_desk,
+    "specimen_case": build_specimen_case,
+    "gunsmith_bench": build_gunsmith_bench,
+    "scrap_bin": build_scrap_bin,
+    "parts_cabinet": build_parts_cabinet,
 }
 
 

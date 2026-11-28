@@ -154,27 +154,12 @@ TRIPO_MODELS = {
     "bench_grinder": ("../meshy/bench_grinder.glb", "-Y", 10.0, 30000),
     "lathe_cart": (["../polyhaven/tool_cart.glb", "../polyhaven/bench_vice_01.glb"], "-Y", 15.6, 30000),
     "drill_chest": (["../polyhaven/metal_tool_chest.glb", "../polyhaven/old_drill_press.glb"], "-Y", 8.4, 30000),
-    # prasa elaboracyjna (ten sam potok): stół z prasą jednostopniową, dozownikiem prochu i blokami łusek 1,3 m (blat 0,86 m), regał z puszkami amunicji
-    # 1,76 m (tyle samo wysoki; źródło po retopologii Meshy — `meshy_prop.py remesh`), taboret 0,45 m (Poly Haven).
-    "reload_bench": ("../meshy/reload_bench.glb", "-Y", 15.9, 60000),
-    "ammo_shelf": ("../meshy/ammo_shelf.glb", "-Y", 21.5, 40000),
+    # taboret 0,45 m (Poly Haven) i gaśnica 0,28 m przy stole pirotechnika. Same meble prasy, pirotechniki, pracowni, konserwacji, szafek
+    # i ławy (`reload_bench`, `ammo_shelf`, `pyro_bench`, `expl_locker`, `lab_desk`, `specimen_case`, `clean_bench`, `parts_cabinet`,
+    # `locker_row`, `locker_bench`, `gunsmith_bench`, `scrap_bin`) od 1.7.716 buduje tools/station_furniture.py (STATION_ASSETS_PLAN.md);
+    # źródła z Meshy zostają w art_src/world/meshy/ — prasa i aparatura pracowni są z nich wycinane.
     "stool_metal": ("../polyhaven/metal_stool_02.glb", "-Y", 5.5, 2500),
-    # stół pirotechniczny: stalowy stół z osłoną przeciwodłamkową, szpulą lontu, lampką i tackami granatów 1,6 m (blat ok. 0,75 m), szafa na
-    # materiały wybuchowe 1,15 m z otwartym skrzydłem (wysoka na 1,8 m), gaśnica 0,28 m i taboret (Poly Haven).
-    "pyro_bench": ("../meshy/pyro_bench.glb", "-Y", 19.6, 60000),
-    "expl_locker": ("../meshy/expl_locker.glb", "-Y", 14.0, 40000),
     "pyro_ext": ("../polyhaven/korean_fire_extinguisher_01.glb", "-Y", 3.4, 3000),
-    # pracownia elektroniki i próbek: stalowe biurko z oscyloskopem, miernikami, rozebranym radiem i mikroskopem 1,46 m (blat 0,75 m),
-    # gablota z preparatami w formalinie (źródło po retopologii Meshy) 1,64 m z otwartymi skrzydłami, wysoka na 1,9 m.
-    "lab_desk": ("../meshy/lab_desk.glb", "-Y", 17.8, 60000),
-    "specimen_case": ("../meshy/specimen_case.glb", "-Y", 20.0, 40000),
-    # stół konserwacji: szafka z szufladkami na drobne części na nóżkach 0,8 m (wysoka na 1,4 m; źródło po retopologii Meshy). Sam stół
-    # (`clean_bench`), szafki osobiste (`locker_row`) i ławkę (`locker_bench`) od 1.7.716 buduje tools/station_furniture.py (STATION_ASSETS_PLAN.md).
-    "parts_cabinet": ("../meshy/parts_cabinet.glb", "-Y", 9.8, 40000),
-    # ława: ciężki stół rusznikarza z blatem ze stali, karabinem w imadle i skrzynkami części pod blatem 1,55 m (blat ok. 0,99 m), wózek
-    # na złom z otwartą klapą 0,9 m (wysoki z klapą na 1,1 m; źródło po retopologii Meshy)
-    "gunsmith_bench": ("../meshy/gunsmith_bench.glb", "-Y", 19.0, 60000),
-    "scrap_bin": ("../meshy/scrap_bin.glb", "-Y", 11.0, 40000),
     "barrel_n": ("../polyhaven/barrel_03.glb", "-Y", 7.75, 2500, 11.4),
     "jerrycan": ("../polyhaven/metal_jerrycan.glb", "-Y", 4.3, 3000, 5.6),                    # kanister 35 × 46 cm w naturalnej skali
     "gas_mask": ("../polyhaven/old_gas_mask.glb", "-Y", 2.6, 5000, 13.8),                     # maska z wężem i filtrem (1,13 m): wisi na ścianie za głowicę
@@ -187,8 +172,7 @@ EMISSIVE = {"mine": "led", "charge": "led", "defib": "led", "scanner": "led", "l
 # modele stanowisk Kryjówki (WORKSHOP_IMMERSION_PLAN.md R1: kamera na blat, mebel na pół wysokości ekranu): tekstury 2K i gęstsza siatka
 # (30–60 tys. trójkątów; Godot liczy LOD-y przy imporcie). Przy 1K i 6–14 tys. z ok. 1,2 mln trójkątów źródła Meshy z bliska widać było
 # płaskie ścianki („zmięta folia”) i rozmyte tekstury (2026-11-28, STATION_ASSETS_PLAN.md).
-STATION_2K = {"lathe", "bench_grinder", "lathe_cart", "drill_chest", "reload_bench", "ammo_shelf", "pyro_bench", "expl_locker", "lab_desk",
-              "specimen_case", "parts_cabinet", "gunsmith_bench", "scrap_bin"}
+STATION_2K = {"lathe", "bench_grinder", "lathe_cart", "drill_chest"}
 # przedmioty proceduralne o większej teksturze (duże bryły blisko kamery)
 BIG = {"generator", "handcar", "shelf", "locker", "table", "cot", "results_board", "board", "rack", "tools_wall"}
 

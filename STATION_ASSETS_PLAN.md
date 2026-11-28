@@ -49,18 +49,26 @@ R4 szafki (`station_state3d.gd`):
 
 `prep_items3d.py` nie buduje już tych trzech modeli, żeby ich nie nadpisać.
 
-### Dalej (kolejność wg tego, co widać w kadrze R1)
+### Reszta stanowisk (1.7.716)
 
-1. `pyro_bench` i `expl_locker`: stalowy stół z osłoną, tacki z granatami z modeli gry (`frag`, `smoke`, `phos`), szpula lontu. Szafa
-   z otwieranym skrzydłem jako węzeł.
-2. `reload_bench` i `ammo_shelf`: stół i regał z brył, puszki amunicji (`ammo`) z gry. Prasę wyciąć z bryły Meshy (część nad blatem
-   w zakresie x prasy) albo wygenerować osobno. Trzeba ponownie zmierzyć `PRESS_TOP` / `PRESS_SHELF`.
-3. `lab_desk` i `specimen_case`: biurko z brył i skany `vintage_microscope`, `retro_multimeter`, `vintage_radio_transceiver`, oscyloskop
-   z Meshy. Gablota z szybami i słojami. Trzeba ponownie zmierzyć `LAB_TOP`.
-4. `gunsmith_bench` i `scrap_bin`: ława z blatem ze stali, imadło (`bench_vice_01`), skrzynki części. Trzeba ponownie zmierzyć
-   `BENCH_TOP` / `BENCH_PART`.
-5. `parts_cabinet`: szafka z szufladkami (szuflady jako węzły).
-6. Tokarka, szlifierka i wózki zostają z etapu 1 (Meshy / Poly Haven 2K).
+| Model | Jest |
+|---|---|
+| `pyro_bench` | 39,8 tys. tr. Stół z blachy na ramie z kątowników, osłona z pasem ostrzegawczym na przedłużonych nogach; szpula lontu, tacki z granatami `frag` i `smoke` z gry, spłonki na filcu, puszki prochu, granat trzonkowy, lupa, lampka; na półce skrzynki amunicyjne i skrzynia. |
+| `expl_locker` | 33 tys. tr. Czerwona szafa, oba skrzydła otwarte (`door_l`, `door_r`, romb „!” na licu), półki z desek: skrzynki amunicyjne, ładunki, granaty, flary, fosfor, miny. |
+| `reload_bench` | 40,8 tys. tr. Dębowy stół (blat 1,0 m jak dawniej), prasa i dozownik prochu z wagą wycięte z bryły Meshy (`cut`: ściany w całości w pudełku, uproszczone), bloki z łuskami, puszki spłonek; na półce puszki prochu. |
+| `ammo_shelf` | 50 tys. tr. Regał z kątowników perforowanych (dwa przęsła, krzyżulce), skrzynki amunicyjne, skrzynie, kartony, pudełka `ammo`, puszki. |
+| `lab_desk` | 42,6 tys. tr. Stalowe biurko z kontenerem szuflad i matą; oscyloskop, mierniki i rozebrane radio wycięte z Meshy, mikroskop i multimetr ze skanów, notatki z lupą, przewody. |
+| `specimen_case` | 40,8 tys. tr. Gablota z czterema półkami słojów (preparat w półprzezroczystej formalinie, pokrywki, etykiety); szyby i płyn to węzły `glass*` z własnym materiałem (bez wypieku, alfa w glTF). |
+| `gunsmith_bench` | 33,5 tys. tr. Ława z blatem obitym blachą, krzyżulce z pręta; Śrut-8 z gry na filcu w głębi, imadło po lewej, narzędzia po prawej; na półce skrzynka narzędziowa, skrzynka amunicyjna i pojemnik z częściami. |
+| `scrap_bin` | 19 tys. tr. Wanna z blachy na kółkach, uchwyt z rury, klapa odchylona do tyłu, górka złomu. |
+| `parts_cabinet` | 24,4 tys. tr. 72 szufladki z wizytówkami, trzy wysunięte z drobiazgami, nóżki rozstawione. |
+
+Każdy mebel stoi tyłem tam, gdzie tył bryły z Meshy, a blaty mają dawne wysokości, więc punkty R4 (`PRESS_TOP`, `PRESS_SHELF`, `LAB_TOP`,
+`LAB_GEODE`, `BENCH_TOP`, `BENCH_PART`) zostały bez zmian; przedni pas blatów jest wolny na rzeczy stanu. Z Meshy w całości zostają tylko
+tokarka i szlifierka (etap 1).
+
+Uwaga przy kolorach: tekstura `green_metal_rust` po przejściu do szarości (`mono`) ma jasność ok. 0,35, więc farba potrzebuje mnożnika 0,8–1,3;
+pełny metal (`metal` ≈ 1) bez odbić otoczenia w grze gaśnie — łuski mają 0,55.
 
 Po każdym kroku:
 
