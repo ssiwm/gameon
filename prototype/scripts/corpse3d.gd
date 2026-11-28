@@ -26,6 +26,12 @@ const OUTFITS := {
 ## Sprzęt na plecach i przy pasie (plecak, butla, torby): ciało opiera się na gruncie sobą, sprzęt chowa się pod podłogą — oparte na plecaku
 ## wisiało ok. 0,35 m nad ziemią. Z kamery gry (z przodu, lekko z góry) wierzch podłogi zasłania to, co pod nim.
 const GEAR := ["backpack", "gear", "canteen", "medbag", "pouch_L", "pouch_R"]
+## Bryły stroju sztywno przypięte do boku ciała, zdejmowane w ułożeniach na boku: siatka → środki obrysu bryły w spoczynku (m, układ pliku).
+## Torba z maską gazową na lewym biodrze munduru patrolu na boku i w skuleniu sterczała pionowo nad ciałem jak druga głowa (na plecach leży
+## przy biodrze na ziemi i zostaje); bez fizyki nie opadnie, więc zwłoki na boku jej nie mają — zerwana przy upadku albo zabrana.
+const SIDE_DROP := {"patrol": {"outfit": [Vector3(-0.0098, 0.9979, -0.2907)]}}
+const SIDE_DROP_TOL := 0.05                      ## m: dopuszczalna odległość środka bryły od wpisu w SIDE_DROP
+static var _drop_cache := {}                     ## klucz (plik, siatka) → ArrayMesh bez zdjętych brył
 const POSES := ["back", "side", "curl", "downed"]  ## ułożenia (wariant pozy z klipu upadku; „downed” — sam klip, jak powalony gracz, M9)
 const DOWN_T := 1.65                             ## s: koniec klipu upadku (char_clips.gd „down”, `scrub`)
 const MOD := Color(0.78, 0.76, 0.72)             ## wyblakły, przybrudzony strój (ten sam u Mimika-zwłok, M5)
@@ -72,6 +78,9 @@ const DRAPE := [
 	["RightUpLeg", 85.0, false, false], ["RightLeg", 150.0, true, false], ["RightFoot", 45.0, false, false],
 ]
 const DRAPE_PASSES := 2                          ## przebiegi opadania
+const PELVIS_TRIES := 3                          ## próby opuszczenia miednicy na grunt (`_pelvis_down`)
+const PELVIS_TOL := 0.03                         ## m: miednica wyżej niż tyle nad gruntem — opuszczana
+var _pelvis_idx := PackedInt32Array()            ## indeksy próbek otoczki miednicy (cache na model)
 const UNPROP_TRIES := 3                          ## próby zdjęcia ciała z podpierającej kończyny (`_unprop`)
 const DRAPE_STEP := 4.0                          ## °: krok szukania styku z gruntem (potem połowienie)
 const DRAPE_TOL := 0.006                         ## m: styk z gruntem (najniższy punkt części skóry nad FLOOR_GAP)
@@ -97,6 +106,8 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 		_ap = null
 	# skala wspólna dla strojów: ten sam człowiek MPFB; siatka „body” pod kombinezonem jest ucięta (0,68 m), więc dopasowanie z niej powiększało
 	# technika ok. 2,3×
+	if pose_id in ["side", "curl"] and not own and SIDE_DROP.has(outfit):
+		_drop_islands(SIDE_DROP[outfit])
 	_scale = FIT_H * PX / BODY_H
 	_pivot.scale = Vector3.ONE * _scale
 	_pivot.position.x = -_x0 * _scale
@@ -129,6 +140,76 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 		_bake()
 	set_process(mimic)
 	return true
+
+## Zdejmuje z siatek bryły (spójne części siatki, scalane także po wspólnej pozycji wierzchołków na szwach UV) o środkach z `parts`
+## (siatka → środki); otoczka skóry liczy się potem bez nich (osobny klucz w pamięci otoczek).
+func _drop_islands(parts: Dictionary) -> void:
+	var changed := false
+	for node in _model.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or not parts.has(String(mi.name)):
+			continue
+		var key := model_path + ":" + String(mi.name)
+		if not _drop_cache.has(key):
+			_drop_cache[key] = _without_islands(mi.mesh, parts[String(mi.name)])
+		if _drop_cache[key] != null:
+			mi.mesh = _drop_cache[key]
+			changed = true
+	if changed:
+		hull_skip.append("~side_drop")                            # inny klucz pamięci otoczek: ta sama siatka bez brył
+		_hull = []
+
+## Kopia siatki bez trójkątów brył, których środek obrysu leży przy którymś z `centers`; null, gdy nic nie pasuje.
+static func _without_islands(mesh: Mesh, centers: Array) -> Mesh:
+	var out := ArrayMesh.new()
+	var hit := false
+	for surface in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(surface)
+		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var par := PackedInt32Array()
+		par.resize(v.size())
+		for i in v.size():
+			par[i] = i
+		var root := func(x: int) -> int:
+			while par[x] != x:
+				par[x] = par[par[x]]
+				x = par[x]
+			return x
+		var seen := {}
+		for i in v.size():
+			var k := v[i].snapped(Vector3.ONE * 0.0001)
+			if seen.has(k):
+				par[int(root.call(i))] = int(root.call(int(seen[k])))
+			else:
+				seen[k] = i
+		for t in range(0, idx.size(), 3):
+			for j in [1, 2]:
+				var a: int = root.call(idx[t])
+				var b: int = root.call(idx[t + j])
+				if a != b:
+					par[a] = b
+		var box := {}
+		for i in v.size():
+			var r: int = root.call(i)
+			box[r] = (box[r] as AABB).expand(v[i]) if box.has(r) else AABB(v[i], Vector3.ZERO)
+		var drop := {}
+		for r in box:
+			var c := (box[r] as AABB).get_center()
+			for want in centers:
+				if c.distance_to(want as Vector3) < SIDE_DROP_TOL:
+					drop[r] = true
+		if not drop.is_empty():
+			hit = true
+			var keep := PackedInt32Array()
+			for t in range(0, idx.size(), 3):
+				if not drop.has(int(root.call(idx[t]))):
+					keep.append_array([idx[t], idx[t + 1], idx[t + 2]])
+			arrays[Mesh.ARRAY_INDEX] = keep
+		var fmt: int = (mesh as ArrayMesh).surface_get_format(surface) if mesh is ArrayMesh else 0
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, fmt & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+		out.surface_set_material(surface, mesh.surface_get_material(surface))
+	return out if hit else null
 
 ## Mimik-zwłoki: połysk oczu w snopie i oddech po BREATH_AFTER s ciągłego światła; w ciemności wstrzymuje oddech i gasi połysk.
 func _process(delta: float) -> void:
@@ -433,6 +514,85 @@ func _drape() -> void:
 		_sk.force_update_all_bone_transforms()
 	_sk.force_update_all_bone_transforms()
 	_settle()
+	for _i in PELVIS_TRIES:
+		if not _pelvis_down():
+			break
+	_sk.force_update_all_bone_transforms()
+	_settle()
+
+## Miednica na grunt: opadanie kładzie kończyny i kręgosłup, ale nie rusza bioder — na boku i skulone ciało wisiało mostkiem między stopą
+## a głową (miednica 0,2–0,4 m nad gruntem, kręgosłup wygięty w dół, głowa niżej bioder: „stanie na głowie”, siedzenie na plecaku).
+## Biodra schodzą do gruntu, a części, które weszły pod niego (nogi, tułów), wracają na powierzchnię kolejnym przebiegiem opadania.
+## Zwraca true, gdy przesunął.
+func _pelvis_down() -> bool:
+	_sk.force_update_all_bone_transforms()
+	var low := _pelvis_low()                                       # przestrzeń węzła — z przesunięciem `_tilt` (jak `_part_low`)
+	if not is_finite(low) or low <= FLOOR_GAP + PELVIS_TOL:
+		return false
+	var hips: int = _b["Hips"]
+	var par := _sk.get_bone_parent(hips)
+	var pb := _sk.get_bone_global_pose(par).basis if par >= 0 else Basis.IDENTITY
+	var per_m := _transform_under(_sk, self).basis.get_scale().y
+	var q0 := _lie_score()
+	var saved := _save_pose()
+	var amount := low - FLOOR_GAP
+	# całe ciało schodzi z biodrami, a nogi i tułów wracają nad grunt w stawach; gdy któraś kończyna nie umie wyjść spod gruntu
+	# (zgięta noga na boku), wyrównanie podniosłoby całe ciało z powrotem — wtedy próba z połową zejścia
+	for _try in 3:
+		_sk.set_bone_pose_position(hips, _sk.get_bone_pose_position(hips) + pb.inverse() * (_to_sk(Vector3.DOWN) * amount / per_m))
+		for _pass in DRAPE_PASSES:
+			_drape_pass()
+		_sk.force_update_all_bone_transforms()
+		_settle()
+		_sk.force_update_all_bone_transforms()
+		if _lie_score() < q0 - 0.01:
+			return true
+		_load_pose(saved)
+		amount *= 0.5
+	return false
+
+## Jak bardzo ciało wisi nad gruntem: najniższy punkt miednicy i tułowia (m nad gruntem, suma).
+func _lie_score() -> float:
+	var torso := _sk.find_bone(PRE + "Spine")
+	var t := _part_low(torso) if torso >= 0 and _drape_parts.has(torso) else FLOOR_GAP
+	return _pelvis_low() + t - 2.0 * FLOOR_GAP
+
+func _save_pose() -> Array:
+	var rot := []
+	var pos := []
+	for i in _sk.get_bone_count():
+		rot.append(_sk.get_bone_pose_rotation(i))
+		pos.append(_sk.get_bone_pose_position(i))
+	return [rot, pos, _tilt.position]
+
+func _load_pose(saved: Array) -> void:
+	for i in _sk.get_bone_count():
+		_sk.set_bone_pose_rotation(i, saved[0][i])
+		_sk.set_bone_pose_position(i, saved[1][i])
+	_tilt.position = saved[2]
+	_sk.force_update_all_bone_transforms()
+
+## Najniższy punkt skóry samej miednicy (próbki otoczki, których główną kością są biodra), przestrzeń węzła.
+func _pelvis_low() -> float:
+	if _pelvis_idx.is_empty():
+		var hips: int = _b["Hips"]
+		for i in _hull.size():
+			var best := -1
+			var bw := -1.0
+			for inf in _hull[i]:
+				if float(inf[2]) > bw:
+					bw = float(inf[2])
+					best = int(inf[0])
+			if best == hips:
+				_pelvis_idx.append(i)
+	var xf := _transform_under(_sk, self)
+	var low := INF
+	for i in _pelvis_idx:
+		var point := Vector3.ZERO
+		for inf in _hull[i]:
+			point += _gp(int(inf[0])) * (inf[1] as Vector3) * float(inf[2])
+		low = minf(low, (xf * point).y)
+	return low
 
 ## Kończyna niżej niż tułów — wbita w grunt albo podpierająca go jak statyw (dolny łokieć pod ciałem na boku: po oparciu tułów wisiał
 ## 0,3 m nad gruntem): odchyla się w barku / biodrze do poziomu tułowia, który potem opada. Zwraca true, gdy coś odchylił.

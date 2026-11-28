@@ -459,10 +459,10 @@ var _c3_climbed := false               ## podciągnięcie już odegrane w tym lo
 var _mantle_top := NAN                 ## px: wierzch pomostu (`Level.mantle_deck`), na który gracz się wspina (tylko obraz 3D, `_mantle_h`); NAN = brak
 ## Zejście ze stopnia (zbocze wykopane w strefie wydobycia, schody po skosie co 8 px): ciało 2D spada z krawędzi ok. 0,1 s, ale animacja
 ## traktuje to jak krok w dół, nie skok — bez pozy lotu i bez amortyzacji lądowania; model schodzi płynnie (char3d.gd `terrain`).
-const STEP_DOWN_PX := 12.0             ## px: najwyższy stopień liczony jako krok w dół (stopień wykopu to 8 px)
-const STEP_AIR_MAX := 0.25             ## s: dłuższy lot to już spadanie
-const FOOT_PROBE_UP := 11.0            ## px: sonda gruntu pod stopą zaczyna się tyle nad stopami ciała (stopień w górę)
-const FOOT_PROBE_DOWN := 12.0          ## px: … i sięga tyle pod nie (stopień w dół)
+const STEP_DOWN_PX := 22.0             ## px: najwyższy stopień liczony jako krok w dół (stopień wykopu 8 px, schodki terenu 16 px — zeskok w biegu, char3d.gd `BIG_STEP`)
+const STEP_AIR_MAX := 0.32             ## s: dłuższy lot to już spadanie (zeskok 16 px trwa ok. 0,19 s)
+const FOOT_PROBE_UP := 16.0            ## px: sonda gruntu pod stopą zaczyna się tyle nad stopami ciała (stopień w górę, stok w górę w oknie linii terenu)
+const FOOT_PROBE_DOWN := 28.0          ## px: … i sięga tyle pod nie (ciało 2D nad schodami do 11 px + stopień w dół + okno linii terenu na skosie 45°)
 var _c3_air_t := 0.0                   ## s w powietrzu (od zejścia z ziemi)
 var _c3_jumped := false                ## w tym locie ciało szło w górę (skok, odrzut) — to nie zejście ze stopnia
 var _c3_probe := Callable()
@@ -641,17 +641,21 @@ func _update_facing() -> void:
 const WORK_WALK := 60.0                 ## px/s — dojście do miejsca pracy przy stole (R2)
 
 ## Dźwięk stanowiska w świecie (R2): udana operacja, zamek przy czyszczeniu… — u siebie od razu, u kolegów przez RPC; gra przy stanowisku.
+## RPC niesie klucz stanowiska: `station` kolegi przychodzi osobno (synchronizator), więc dźwięk zagrany tuż przed zamknięciem karty
+## mógł u kolegi trafić już na pusty `station` i zagrać przy postaci zamiast przy stole. Niezawodny — rzadki, a słychać go przy stole.
 func station_sound(key: String, variants: int, vol_db := -6.0, pitch := 1.0) -> void:
-	_station_sound_play(key, variants, vol_db, pitch)
+	_station_sound_play(key, variants, vol_db, pitch, station)
 	if NoiseMgr.has_network():
-		_station_sound_rpc.rpc(key, variants, vol_db, pitch)
+		_station_sound_rpc.rpc(key, variants, vol_db, pitch, station)
 
-@rpc("authority", "call_remote", "unreliable")
-func _station_sound_rpc(key: String, variants: int, vol_db: float, pitch: float) -> void:
-	_station_sound_play(key, clampi(variants, 0, 8), clampf(vol_db, -40.0, 0.0), clampf(pitch, 0.5, 2.0))
+@rpc("authority", "call_remote", "reliable")
+func _station_sound_rpc(key: String, variants: int, vol_db: float, pitch: float, st_key := "") -> void:
+	_station_sound_play(key, clampi(variants, 0, 8), clampf(vol_db, -40.0, 0.0), clampf(pitch, 0.5, 2.0), st_key.left(24))
 
-func _station_sound_play(key: String, variants: int, vol_db: float, pitch: float) -> void:
+func _station_sound_play(key: String, variants: int, vol_db: float, pitch: float, st_key := "") -> void:
 	var ws := work_station()
+	if ws == null and st_key != "":
+		ws = Station.find(get_tree(), st_key, global_position)    # karta już zamknięta (`station` pusty), dźwięk z chwili pracy
 	var at := ws.global_position + Vector2(float(ws.work_x()) - ws.global_position.x + 8.0, -14.0) if ws != null else global_position + Vector2(0.0, -14.0)
 	last_station_sound = at
 	if variants > 0:
