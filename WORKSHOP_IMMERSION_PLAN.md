@@ -1,6 +1,6 @@
 # Warsztat w świecie — plan refaktoryzacji stanowisk Kryjówki na immersyjne
 
-**Stan (2026-11-27):** R0 wdrożone w 1.7.700, domknięte w 1.7.703 (R0b: `workshop_ui.gd` 998 linii, `view.hint(pad)`), R1 w 1.7.701, R5 w 1.7.702 (`hub_station_end`: `time`, `first_act`), R4 w 1.7.712 i R2 w 1.7.713 (przed playtestem, na prośbę). Dalej: playtest i decyzja o spike'u R3. Podstawa: main 1.7.698 (`4be53cc8`). Kontynuuje `WORKSHOP_PLAN.md` (decyzja 5
+**Stan (2026-11-27):** R0 wdrożone w 1.7.700, domknięte w 1.7.703 (R0b: `workshop_ui.gd` 998 linii, `view.hint(pad)`), R1 w 1.7.701, R5 w 1.7.702 (`hub_station_end`: `time`, `first_act`), R4 w 1.7.712 i R2 w 1.7.713 (przed playtestem, na prośbę); spike R3 zrobiony 2026-11-28 — **przegrał, zostaje SubViewport** (wyniki w R3, kod na gałęzi `spike/workshop-r3`). Plan domknięty; dalej playtest i pomiar R5. Podstawa: main 1.7.698 (`4be53cc8`). Kontynuuje `WORKSHOP_PLAN.md` (decyzja 5
 „kamera na blat” — przyjęta 2026-10-22, nigdy nie zrobiona w kamerze świata) i `STATION_CARDS_PLAN.md` (E0–E5 — karty już
 w nocnej palecie, tylko prezentacja). Zmienia się **prezentacja i struktura kodu**; `Scrap.*`, `Profile.*`, ceny, serwer i dane zostają
 (GDD §16.0a: bez nowych stanowisk, walut i warstw zużycia do Gate 0).
@@ -132,6 +132,24 @@ Przy okazji test dziennika R5 porównuje czas z zegarem rzeczywistym (pod obcią
 
 Jeśli spike przegrywa na czytelności albo koszcie, zostaje SubViewport, a ujęcie R1 i tak pokazuje prawdziwą ławę dookoła karty.
 
+**Wynik spike'u (2026-11-28, gałąź `spike/workshop-r3`, nie do scalenia).** `--benchworld`: ten sam SubViewport podglądu, ale ze wspólnym
+światem 3D widoku (`view3d._vp_bg.world_3d`) i środowiskiem kamery świata (`_cam_a.environment` — view3d trzyma tonemap, ekspozycję i mgłę
+w kamerze, nie w świecie); korzeń sceny podglądu leży na blacie `gunsmith_bench` obrócony płasko i w skali `1 / _fit_k` (broń w prawdziwej
+wielkości), kamera ortogonalna z góry tnie pas 1 m nad blatem (bez stropu i lamp, bez warstwy postaci — R2 pochyla gracza nad blatem).
+Pomiar `tools/shot_bench_world.gd` (`--benchshots=KATALOG`, M-83, 1597 × 640 px podglądu, RTX 3080, średnia ze 120 klatek):
+
+| | dziś (osobny świat) | w świecie Kryjówki |
+|---|---|---|
+| GPU podglądu | 0,36 ms | 1,31 ms bez środowiska Kryjówki; 2,33 ms z nim (mgła wolumetryczna, poświata) |
+| wybór gniazd (`slot_at` ← `slot_screen_position`) | 4/4 | 4/4 — bez zmian w kodzie, rzut przez kamerę podglądu |
+| oględziny (obrót) | broń nad matą | po poprawce uniesienia (najniższy punkt na blacie) bez wchodzenia w blat; obrócona czyta się naturalnie |
+| czytelność w spoczynku | broń na macie z siatką, części wyraźne | **gorsza**: model ławy ma wtopione w bryłę karabin na stojaku, młotek, kubek i dłuta — wchodzą w kadr i konkurują z bronią; leżąca płasko broń pod lampą i w poświacie Kryjówki blaknie (jasne drewno i stal zlewają się z ciepłym blatem) |
+
+Decyzja wg reguły wyżej: **zostaje SubViewport** (przegrywa czytelnością i kosztem 3,6–6,5 ×). Wrócić do pomysłu ma sens dopiero z: osobnym,
+czystym modelem blatu ławy (bez wtopionych rzeczy), własnym zestawem świateł dla podglądu (lampa z boku pod kątem, bez poświaty) i
+środowiskiem bez mgły dla tej kamery — wtedy koszt spada do ok. 1,3 ms, a czytelność trzeba sprawdzić od nowa. Ujęcie R1 i stan ławy z R4
+(broń z nową częścią w imadle) już dają „prawdziwą ławę” w świecie poza kartą.
+
 ### R4 — Kryjówka pokazuje stan bez otwierania kart (po playteście)
 
 Tylko odczyt istniejących danych:
@@ -211,4 +229,5 @@ Wniosek: karta stanowiska ma być **przestrzenna** (przy stole, w kadrze świata
 | 3 | **Ruch przy stanowisku:** panel dalej blokuje wejście (`Settings.block_game_input`) czy ruch zamyka panel? | **Blokada zostaje** | Kryjówka to `NoiseMgr.safe_zone`, więc praca przy stole nie wymaga ucieczki w trakcie; zmiana dotyka sterowania i testów, a nie daje imersji. Do powrotu po Gate 0 razem z pomysłem „coś przerywa pracę przy stole”. |
 | 4 | **Poza postaci (R2):** istniejące klipy `lean` / `kneel` czy nowy klip? | **Istniejące klipy** | Wystarczą, by inni gracze widzieli, kto przy czym stoi (Lethal Company, This War of Mine). Nowy klip z ActionForge / mocapu dopiero, gdy playtest pokaże, że poza źle się czyta. |
 
-**Kolejność po rekomendacjach:** R0 → R1 → R5 → (playtest / Gate 0) → R2 → R4 → spike R3.
+**Kolejność po rekomendacjach:** R0 → R1 → R5 → (playtest / Gate 0) → R2 → R4 → spike R3. (Zrobione wszystko, R2 i R4 przed playtestem
+na prośbę; spike R3 przegrał — zostaje SubViewport.)
