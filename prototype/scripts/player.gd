@@ -641,17 +641,21 @@ func _update_facing() -> void:
 const WORK_WALK := 60.0                 ## px/s — dojście do miejsca pracy przy stole (R2)
 
 ## Dźwięk stanowiska w świecie (R2): udana operacja, zamek przy czyszczeniu… — u siebie od razu, u kolegów przez RPC; gra przy stanowisku.
+## RPC niesie klucz stanowiska: `station` kolegi przychodzi osobno (synchronizator), więc dźwięk zagrany tuż przed zamknięciem karty
+## mógł u kolegi trafić już na pusty `station` i zagrać przy postaci zamiast przy stole. Niezawodny — rzadki, a słychać go przy stole.
 func station_sound(key: String, variants: int, vol_db := -6.0, pitch := 1.0) -> void:
-	_station_sound_play(key, variants, vol_db, pitch)
+	_station_sound_play(key, variants, vol_db, pitch, station)
 	if NoiseMgr.has_network():
-		_station_sound_rpc.rpc(key, variants, vol_db, pitch)
+		_station_sound_rpc.rpc(key, variants, vol_db, pitch, station)
 
-@rpc("authority", "call_remote", "unreliable")
-func _station_sound_rpc(key: String, variants: int, vol_db: float, pitch: float) -> void:
-	_station_sound_play(key, clampi(variants, 0, 8), clampf(vol_db, -40.0, 0.0), clampf(pitch, 0.5, 2.0))
+@rpc("authority", "call_remote", "reliable")
+func _station_sound_rpc(key: String, variants: int, vol_db: float, pitch: float, st_key := "") -> void:
+	_station_sound_play(key, clampi(variants, 0, 8), clampf(vol_db, -40.0, 0.0), clampf(pitch, 0.5, 2.0), st_key.left(24))
 
-func _station_sound_play(key: String, variants: int, vol_db: float, pitch: float) -> void:
+func _station_sound_play(key: String, variants: int, vol_db: float, pitch: float, st_key := "") -> void:
 	var ws := work_station()
+	if ws == null and st_key != "":
+		ws = Station.find(get_tree(), st_key, global_position)    # karta już zamknięta (`station` pusty), dźwięk z chwili pracy
 	var at := ws.global_position + Vector2(float(ws.work_x()) - ws.global_position.x + 8.0, -14.0) if ws != null else global_position + Vector2(0.0, -14.0)
 	last_station_sound = at
 	if variants > 0:
