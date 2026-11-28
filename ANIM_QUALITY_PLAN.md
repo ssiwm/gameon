@@ -1,6 +1,6 @@
 # Jakość ruchu postaci: trafienia, przejścia, przesadzenie póz, wtórny ruch, szkielet — plan implementacji
 
-**Stan (2026-11-28):** decyzje z §6 przyjęte, nic nie wdrożone. Pierwszy pakiet: A0 + A1 + A3a.
+**Stan (2026-11-29):** decyzje z §6 przyjęte (1–7 z 2026-11-28, 8–9 z 2026-11-29), nic nie wdrożone. Pierwszy pakiet: A0 + A1 + A3a.
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -10,6 +10,15 @@
 - reakcje wrogów przeniesione do A6;
 - A5 zaczyna od jednego modelu;
 - A7 po playteście.
+
+**v3 (2026-11-29)** — poprawki po drugim przeglądzie, sprawdzone w kodzie:
+- już dziś przy strzale w trakcie zwrotu widoczna lufa jest 17,75 px od początku pocisku: strzał kończy obrót modelu od razu (A3a);
+- reakcje także na lekkie trafienie bez podwójnego liczenia i na trafienie przez sojusznika;
+- wrogowie dostają własny licznik trafień (błysk gubi kolejne trafienia), Stalker bez reakcji;
+- przy zwrocie z klipu obrót bioder zdejmujemy, obraca tylko `model_yaw`;
+- kości skrętu jako liście szkieletu (nie między przedramieniem a dłonią);
+- A0 z trzema ujęciami pod wybór po pierwszym pakiecie;
+- odbiór A7 w ruchomym zbliżeniu, nie na portretach.
 
 **Podstawa:**
 - przegląd potoku postaci: `tools/char_mpfb.py`, `scripts/char3d.gd`, `scripts/char_clips.gd`, `scripts/enemy3d.gd`, `scripts/player.gd`;
@@ -28,11 +37,11 @@ warstw, które w większych grach dają ruchowi „wagę”.
 
 | Obszar | Co jest | Problem |
 |---|---|---|
-| Trafienie gracza | `hit_t` (`char3d.gd`): 0,3 s, tułów odchyla się zawsze do tyłu o 16°, głowa o 22°, biodra w dół o 3,5 cm. Wyzwala je spadek `hp` na każdym peerze (`player.gd _update_char3d`) | Ta sama reakcja na cios od tyłu, kulę, śrut i wybuch. Seria trafień zaczyna reakcję od nowa, więc ciałem „telepie”. Lekkie trafienie (`apply_chip`, np. głaz Wołka) zbiera ułamek bez zmiany `hp` i nie daje żadnej reakcji. Kierunek nie jest replikowany |
-| Trafienie wroga | zdarzenie „hit” z `view3d.gd` przy błysku trafienia; klip tylko u Trzoska, u reszty poza z kodu | Też bez kierunku, ta sama reakcja niezależnie od broni |
+| Trafienie gracza | `hit_t` (`char3d.gd`): 0,3 s, tułów odchyla się zawsze do tyłu o 16°, głowa o 22°, biodra w dół o 3,5 cm. Wyzwala je spadek `hp` na każdym peerze (`player.gd _update_char3d`) | Ta sama reakcja na cios od tyłu, kulę, śrut i wybuch. Seria trafień zaczyna reakcję od nowa, więc ciałem „telepie”. Lekkie trafienie (`apply_chip`, np. głaz Wołka) zbiera ułamek bez zmiany `hp` i nie daje żadnej reakcji; po uzbieraniu 1 HP woła `apply_hit(1)`. Trafienie przez sojusznika (`apply_ff`) daje odrzut i błysk bez zmiany `hp`, też bez reakcji ciała. Kierunek nie jest replikowany |
+| Trafienie wroga | zdarzenie „hit” z `view3d.gd` tylko na początku błysku (`flash` z `view_info`); klip tylko u Trzoska, u reszty poza z kodu | Też bez kierunku, ta sama reakcja niezależnie od broni. Kolejne trafienie w trakcie błysku nie daje reakcji. Stalker zawsze zgłasza `flash: false` (nieśmiertelny, celowo nie błyska) |
 | Bieg i bieg tyłem | `run` = `Sprint_Loop`, `run_jog` = `jog`, `run_back` = `jog` grany wstecz fazą kroku (wszystko UAL) | Bieg tyłem wygląda jak przewinięty, sprint ma krok prawie w szpagacie. **Ale:** w Q8 (`odsluch/q8_ruch`) bieg z 100STYLE (Neutral, Swat, Rushed FR) i bieg tyłem (Neutral, Swat BR) przegrały z UAL. Wtedy nie było jeszcze dopasowania kroku do prędkości (#847) |
-| Przejścia | zwrot = obrót modelu wokół pionu w `TURN_TIME` 0,16 s; start i stop = mieszanie wag stanów + `_plant_foot` | Zwrot bez kroku: model obraca się na stopach. Hamowanie bez pochylenia do tyłu. Zmiany stanu mieszane liniowo, bez bezwładności |
-| Sylwetka w ruchu | skok, lot, lądowanie i pochylenia to pozy z kodu | Ruch czytelny, ale „grzeczny”: w 145 px subtelności znikają. Brak odbicia przy wybiciu, mały wybieg po zwrocie |
+| Przejścia | zwrot = obrót modelu wokół pionu w `TURN_TIME` 0,16 s; start i stop = mieszanie wag stanów + `_plant_foot` | Zwrot bez kroku: model obraca się na stopach. Hamowanie bez pochylenia do tyłu. Wagi stanów wygładzane wykładniczo (`AW_RATE`), bez bezwładności pozy. **Strzał w trakcie obrotu:** widoczna lufa 17,75 px od początku pocisku (M-83), więc błysk rozjeżdża się ze smugą |
+| Sylwetka w ruchu | skok, lot, lądowanie (ugięcie i pochylenie są, `land_t`) i pochylenia to pozy z kodu | Ruch czytelny, ale „grzeczny”: w 145 px subtelności znikają. Brak odbicia przy wybiciu, mały wybieg po zwrocie |
 | Sprzęt | jedyna sprężyna to warkocz (`SpringBoneSimulator3D`, `_add_braid_spring`) | Maska na biodrze, torba medyczna, stetoskop, kaptur hazmatu i końce pasów są przyklejone do `Spine2` / `Hips` (`_part(..., "Spine2", ...)`) |
 | Szkielet | rig „mixamo” z MPFB: biodra, 3 kręgi, szyja, głowa, obojczyki, ramię, przedramię, dłoń, 15 kości palców, nogi do palców stóp | Brak kości skrętu. `_set_hand(share := 0.55)` oddaje 55% skrętu dłoni przedramieniu, ale obraca nim w całości, więc skręca się też okolica łokcia, a reszta zostaje w nadgarstku. Brak kości oczu i szczęki. (`WRIST_FLEX_MAX` 85° to osobny limit zgięcia nadgarstka, nie skrętu) |
 | Twarz | 0 kształtów mimiki (`export_morph=False` w `char_mpfb.py`); oczy, brwi i rzęsy to osobne siatki pod `Head` | Twarz nieruchoma w portretach, w kryjówce i w raporcie po akcji. MPFB ma wbudowane jednostki mimiki MakeHuman (`data/targets/expression/units/`: zamknięcie powieki, otwarte usta…) — nieużywane |
@@ -46,19 +55,28 @@ warstw, które w większych grach dają ruchowi „wagę”.
   Rushed 428–6927).
 - `prep_anim3d.py` przyjmuje BVH i glTF. Dla BVH zawsze szuka pętli (`find_cycle`) i obcina po 15% z obu końców zakresu (`--skip`), więc
   klipu jednorazowego z dokładnych klatek dziś nie wytnie.
-- **Pomiary bazowe** (`origin/main` 1.7.715): poślizg stopy po zatrzymaniu biegu najwyżej 0,59 px, odchylenie lufy w spokojnej pozie
-  1,10 px (`test_foot_slip.gd`, `test_aim_points.gd`, `test_weapon_grips.gd` PASS).
+- **Pomiary bazowe** (`origin/main` 1.7.715, `test_foot_slip.gd`, `test_aim_points.gd`, `test_weapon_grips.gd` PASS):
+
+  | Pomiar | Wartość |
+  |---|---|
+  | poślizg stopy po zatrzymaniu biegu | najwyżej 0,50–0,59 px |
+  | bieg tyłem, stopa w podporze / prędkość postaci | 0,99–1,00 (L i P osobno 0,97–1,03) |
+  | `test_aim_points.gd`: najgorsza lufa po kątach i broniach, poza nominalna | 1,10 px |
+  | strzał M-83, widoczna lufa ↔ początek pocisku, spoczynek | 0,30 px |
+  | to samo w trakcie zwrotu | **17,75 px** |
+  | to samo przy ścianie | 4,40 px (kontroler skraca początek pocisku; nie sprawa animacji) |
 
 ## 2. Zasady
 
 - Każdy ruch to **sam widok**. Rozgrywka bierze z postaci tylko `aim_points` z pozy nominalnej. Reakcje, przejścia i sprężyny nie mogą
   przesunąć wylotu pocisku (`test_aim_points.gd`, próg 1,5 px) ani hitboxu.
 - **Widoczna broń w chwili strzału zostaje na linii celowania.** Błysk i smuga wychodzą z widocznej lufy (`muzzle_px`), a pocisk
-  z pozy nominalnej. Każdy ruch, który przesuwa widoczną lufę, mierzymy w klatce strzału, a nie tylko w spokojnej pozie.
+  z pozy nominalnej. Każdy ruch, który przesuwa widoczną lufę, mierzymy w klatce strzału, a nie tylko w spokojnej pozie. Dziś łamie to
+  zwrot (17,75 px) — naprawia A3a: strzał kończy obrót modelu od razu.
 - **Stan postaci gracza ustawia jej właściciel.** Synchronizator gracza ma autorytet właściciela (`player.gd _init` / `_enter_tree`),
   a serwer zleca trafienie przez `deliver_hit` → `apply_hit.rpc_id(właściciel)`, sprawdzane przez `_from_server()`. Nowe pola trafienia
-  ustawia właściciel w `apply_hit` / `apply_chip` z parametrów od serwera. Synchronizator roześle je do pozostałych, a klienci tylko rysują.
-  Stan wrogów ustawia serwer.
+  ustawia właściciel w `apply_hit` / `apply_chip` / `apply_ff` z parametrów od serwera. Synchronizator roześle je do pozostałych, a klienci
+  tylko rysują. Stan wrogów ustawia serwer (`view_info`).
 - Zmiany szkieletu i siatek tylko w generatorze (`tools/char_mpfb.py`), nie w GLB. Po przebudowie: import headless,
   `python tools/tex_vram.py`, import jeszcze raz.
 - **Etap, który przebudowuje GLB, sprawdza wszystkich odbiorców tych modeli:**
@@ -83,7 +101,7 @@ warstw, które w większych grach dają ruchowi „wagę”.
 
 ## 3. Etapy
 
-### A0. Film przeglądu ruchu i pomiar w klatce strzału (0,5–1 dnia)
+### A0. Film przeglądu ruchu i pomiar w klatce strzału (0,75–1,25 dnia)
 
 1. **Scenariusz.** Narzędzie `tools/shot_motion_review.gd` gra stały scenariusz:
 
@@ -101,8 +119,12 @@ warstw, które w większych grach dają ruchowi „wagę”.
    - stopy, biodra i kąty tułowia;
    - w każdej klatce strzału odległość widocznej lufy (`muzzle_px`) od początku toru pocisku (`aim_points`) — w spokoju, w biegu,
      przy zwrocie i podczas reakcji na trafienie.
-5. **Zapis.** „Przed” do `C:\deadair87\reports\ruch-przed\`. Każdy następny etap dokłada „po” z tego samego scenariusza
-   (`--only=hit|turn|back|...`).
+5. **Trzy ujęcia pod wybór po pierwszym pakiecie** (A4, A6 czy A5 — każdy kierunek oceniany na konkretnym przykładzie z obecnej gry):
+   - strzał z ciężkiej broni (`combat_fire_heavy`) w skali gry — pod A4;
+   - zapowiedź ciosu Rzeźnika, gdy gracz do niego strzela — pod A6;
+   - zbliżenie nadgarstka i przedramienia przy skrajnym kącie celowania (±80°) z M-83 i P-64 — pod A5.
+6. **Zapis.** „Przed” do `C:\deadair87\reports\ruch-przed\`, razem z wartościami bazowymi z §1 (w tym 17,75 px przy zwrocie). Każdy
+   następny etap dokłada „po” z tego samego scenariusza (`--only=hit|turn|back|heavy|butcher|wrist|...`).
 
 Ten sam pomiar lufy w klatce strzału trafia do nowego testu headless (A1), żeby CI go pilnował.
 
@@ -113,7 +135,10 @@ Ten sam pomiar lufy w klatce strzału trafia do nowego testu headless (A1), żeb
      `apply_chip`; `from_pos` już jest. Rodzaje: `melee`, `bullet`, `pellet`, `blast`, `grab`.
    - **Właściciel:** po przyjęciu trafienia (`_from_server()`, niewrażliwość) zwiększa replikowane `hit_seq` i ustawia `hit_from`
      (−1 / +1: strona świata, z której przyszło) i `hit_kind`. Pola idą przez synchronizator gracza w trybie przy zmianie.
-   - **Lekkie trafienie** (`apply_chip`) też zwiększa `hit_seq` ze słabą reakcją, choć `hp` się nie zmienia.
+   - **Lekkie trafienie** (`apply_chip`) zwiększa `hit_seq` ze słabą reakcją (`chip`) tylko w gałęzi, która **nie** przechodzi
+     w `apply_hit(1)` — po uzbieraniu 1 HP reakcję liczy już `apply_hit`, więc trafienie nie liczy się dwa razy.
+   - **Trafienie przez sojusznika** (`apply_ff`): rodzaj `ff`, słaba reakcja, kierunek z `from_pos`; `hit_seq` rośnie tylko wtedy, gdy
+     mija `_ff_cd` (ten sam limit co dźwięk), więc seria sojusznika nie trzęsie postacią co klatkę.
    - **Rysowanie:** `_update_char3d` wyzwala reakcję po zmianie `hit_seq` zamiast po spadku `hp`. Pierwszą wartość po pojawieniu się
      postaci (dołączający, odrodzenie) przyjmuje bez reakcji.
    - Bot należy do hosta, więc idzie tą samą drogą. Dziennik sesji bez zmian.
@@ -131,9 +156,10 @@ Ten sam pomiar lufy w klatce strzału trafia do nowego testu headless (A1), żeb
    | `bullet` | 6–10° | 10° | — | na linii celowania |
    | `pellet` | jak `bullet`, ale wspólny impuls na paczkę śrutu | | | |
    | `chip` (lekkie) | 4° | 6° | — | na linii celowania |
+   | `ff` (sojusznik) | 4–6° | 6° | — (odrzut już daje `_kick`) | na linii celowania |
    | `grab` | bez zmian (`_grab_w` ma własną pozę) | | | |
 
-4. **Kolejność:** najpierw `melee` i `blast` (najbardziej widoczne), ocena na filmie, potem `bullet`, `pellet` i `chip`.
+4. **Kolejność:** najpierw `melee` i `blast` (najbardziej widoczne), ocena na filmie, potem `bullet`, `pellet`, `chip` i `ff`.
 5. **Fizyka (osobna próba, decyzja §6.1).** `PhysicalBoneSimulator3D` z wpływem 0,2–0,4 na górnej połowie ciała przez 0,25 s, tylko przy
    `blast` i `melee`. Przyjmujemy ją tylko, gdy na filmie wygląda lepiej od sprężyny i kosztuje < 0,3 ms przy 4 graczach
    (`bench_char3d.gd`). Domyślnie sprężyna: tańsza, powtarzalna i działa tak samo u każdego peera.
@@ -146,11 +172,14 @@ Ten sam pomiar lufy w klatce strzału trafia do nowego testu headless (A1), żeb
   - głowa w hitboxie;
   - stopa w podporze bez poślizgu > 1 px poza krokiem ratunkowym;
   - `aim_points` identyczne z reakcją i bez niej;
-  - **w klatce strzału podczas aktywnej reakcji** widoczna lufa ≤ 1,5 px od początku toru pocisku (baza w spokoju: 1,10 px);
+  - **w klatce strzału podczas aktywnej reakcji** widoczna lufa (`muzzle_px`) ≤ 1,5 px od początku rzeczywistego pocisku z kontrolera
+    broni (baza w spokoju: 0,30 px);
+  - lekkie trafienie, które przekracza 1 HP, zwiększa `hit_seq` dokładnie o 1;
+  - seria `ff` w czasie `_ff_cd` zwiększa `hit_seq` najwyżej raz;
 - `test_net_session.sh` sprawdza:
   - `hit_seq`, `hit_from` i `hit_kind` u hosta, klienta i obserwatora;
   - brak reakcji u dołączającego po wejściu;
-  - lekkie trafienie widoczne u wszystkich;
+  - lekkie trafienie i trafienie przez sojusznika widoczne u wszystkich;
 - `test_weapons.sh` i `--bottest` PASS.
 
 ### A2. Bieg tyłem z mocapu — jedna próba po #847 (0,5 dnia, niski priorytet, §6.3)
@@ -159,7 +188,8 @@ Q8 porównało już bieg Neutral / Swat / Rushed (FR) i bieg tyłem Neutral / Sw
 powstały przed dopasowaniem kroku do prędkości (#847), więc część wad mocapu mogła być poślizgiem, którego już nie ma.
 
 1. Kandydaci: `Rushed_BR` (nie było go w Q8) i `Swat_BR` przy obecnym `GAIT`, obok obecnego `run_back`. Bez nowych kandydatów sprintu.
-2. Porównanie w skali gry przy celowaniu i strzale (scenariusz A0 `--only=back`), jedno pytanie na stronie wyboru.
+2. Porównanie w skali gry przy celowaniu i strzale (scenariusz A0 `--only=back`), jedno pytanie na stronie wyboru. Obecny bieg tyłem
+   się nie ślizga (0,99–1,00), więc mocap może wygrać tylko czytelnością ruchu, nie kontaktem stóp.
 3. Wygrywa mocap → `run_back` z `rev`, `upper` dobrane tak, żeby tułów celował, przeliczony `GAIT`. Wygrywa UAL → zostaje, A2 zamknięty.
 
 **Lekcje z Q8, o których trzeba pamiętać:**
@@ -167,13 +197,16 @@ powstały przed dopasowaniem kroku do prędkości (#847), więc część wad moc
   i pada `test_mantle`;
 - odniesienie stóp to dalej `CharClips.FLAT_REF`.
 
-**Akceptacja:** wybór użytkownika; przy zmianie: `test_foot_slip.gd`, `test_aim_points.gd`, `test_weapon_grips.gd` (przegląd faz biegu),
+**Akceptacja:** wybór użytkownika; przy zmianie: `test_foot_slip.gd` z progiem dla **każdej stopy osobno** (dziś test zalicza średnią obu),
+`test_aim_points.gd`, `test_weapon_grips.gd` (przegląd faz biegu),
 `test_mantle.gd`, `test_foot_terrain.gd`, `--bottest` PASS.
 
 ### A3. Przejścia: najpierw jeden zwrot, potem ruszanie i hamowanie (2–2,5 dnia)
 
 1. **Narzędzie.** `prep_anim3d.py --exact=a:b`: eksport dokładnie tych klatek BVH jako klipu jednorazowego, bez `find_cycle` i bez
-   obcinania `--skip`. Klip niesie ruch bioder w pionie i obrót, ale bez przesunięcia wzdłuż ruchu (ruch daje ciało 2D).
+   obcinania `--skip`. Klip niesie ruch bioder w pionie, ale bez przesunięcia wzdłuż ruchu (ruch daje ciało 2D). Przełącznik
+   `--no-hips-yaw` zdejmuje z bioder obrót wokół pionu: w zwrocie obraca wyłącznie `model_yaw`, inaczej postać obróciłaby się dwa razy
+   (ok. 180° z klipu i 180° z modelu).
 2. **Źródło.**
    - Dociągnąć pliki TR1 dla Neutral, Swat i Rushed (HTTP Range z ZIP-a na Zenodo 8127870, jak przy Q8).
    - Skrypt `tools/mocap_events.py` (numpy, bez Blendera) szuka w BVH chwil, w których prędkość bioder przechodzi przez zero (ruszanie
@@ -183,7 +216,9 @@ powstały przed dopasowaniem kroku do prędkości (#847), więc część wad moc
    (`model_yaw`, `TURN_TIME`):
    - zwrot na postoju: krok w miejscu i przeniesienie ciężaru;
    - zwrot w biegu: krok z wychyleniem;
-   - **ciało 2D zawraca od razu, broń też:** klip ma `upper` ≤ 0,3 i nie opóźnia celowania.
+   - **ciało 2D zawraca od razu, broń też:** klip ma `upper` ≤ 0,3 i nie opóźnia celowania;
+   - **strzał w trakcie zwrotu kończy obrót modelu od razu** (`_face` = kierunek docelowy w klatce strzału, klip `turn` przeskakuje na
+     koniec). Dziś widoczna lufa jest wtedy 17,75 px od początku pocisku; po zmianie ma spełnić ten sam próg co reszta (≤ 1,5 px).
 
    Rodzaj (b) (odwrócenie biegu bez zmiany patrzenia) to przejście bieg ↔ bieg tyłem w fazie kroku — tylko sprawdzić na filmie, bez
    nowego klipu, chyba że film pokaże skok pozy.
@@ -192,13 +227,16 @@ powstały przed dopasowaniem kroku do prędkości (#847), więc część wad moc
    - `stop`: od chwili hamowania (`_braking`) do zatrzymania, pochylenie do tyłu, dostawienie stopy; `_plant_foot` zostaje na wierzchu.
 5. **Mieszanie z bezwładnością** (inertialization, osobna próba): przy zmianie stanu zapamiętać różnicę między starą a nową pozą każdej
    kości (obrót, a dla bioder też przesunięcie) i wygasić ją krzywą piątego stopnia w 0,15–0,2 s, zamiast mieszać wagi liniowo.
-   Nakładane w `char3d.gd` po drzewie klipów, a przed IK rąk i stóp. Jeśli na filmie nie widać różnicy, ten punkt odpada.
+   Nakładane w `char3d.gd` po drzewie klipów, a przed IK rąk i stóp. Wagi stanów są już wygładzane wykładniczo (`AW_RATE`), więc
+   różnicę sprawdzamy tylko przy przerwanym ruchu: ponowne ruszenie w połowie hamowania, zwrot w połowie ruszania. Jeśli na filmie
+   jej nie widać, ten punkt odpada.
 
 **Akceptacja:**
 - film A0 (`--only=turn`, potem `start,stop`);
 - `test_foot_slip.gd` rozszerzony o zwrot w obu rodzajach oraz ruszanie i hamowanie z klipem: zatrzymanie ≤ 1 px, ruszanie i zwrot
   ≤ 2 px;
-- w klatce strzału w trakcie zwrotu lufa ≤ 1,5 px od toru (pomiar z A0);
+- w klatce strzału w trakcie zwrotu lufa ≤ 1,5 px od początku pocisku (pomiar z A0; baza 17,75 px);
+- obrót bioder z klipu zdjęty: kierunek bioder w świecie po zwrocie zgodny z `model_yaw` (±5°);
 - `test_aim_points.gd` bez zmian; `--bottest` PASS.
 
 ### A4. Przesadzenie póz pod skalę gry (1 dzień)
@@ -207,15 +245,19 @@ Parametry póz z kodu i tabeli `CLIPS`, bez nowych klipów:
 
 - **wybicie do skoku:** gra skacze od razu, więc bez zapowiedzi. Zamiast niej mocniejszy wyprost nóg i barków w pierwszych 0,08 s
   i podkurczenie kolan w apeksie;
-- **lądowanie:** głębsze ugięcie (`land_str`) z wybiegiem tułowia do przodu i odbiciem;
+- **lądowanie:** ugięcie i pochylenie już są (`land_t`, `land_str`) — wzmocnić je i dodać wybieg tułowia do przodu z odbiciem;
 - **hamowanie i zwrot:** wychylenie tułowia przeciw ruchowi i krótki wybieg (overshoot) po zakończeniu obrotu;
 - **strzał z ciężkiej broni:** cofnięcie barku i pół kroku stopą tylną przy `combat_fire_heavy` (broń na linii celowania, §2).
 
 Wszystko w granicach hitboxu (`test_proportions.gd`). Ocena: film A0 w skali gry, przed i po obok siebie. Wariant „po” w dwóch siłach
 (0,5× i 1×) do wyboru na stronie.
 
-**Akceptacja:** wybór użytkownika; `test_foot_terrain.gd`, `test_mantle.gd`, `test_combat_motion.gd`, `test_aim_points.gd` PASS; pomiar lufy
-w klatce strzału z A0 bez pogorszenia.
+**Akceptacja:**
+- wybór użytkownika;
+- nowe sprawdzenia: głowa w hitboxie przez całe lądowanie przy obu siłach (`test_proportions.gd` sprawdza dziś stanie i kucanie);
+  stopa podporowa przy strzale z ciężkiej broni bez poślizgu > 1 px poza zaplanowanym pół krokiem;
+- `test_foot_terrain.gd`, `test_mantle.gd`, `test_combat_motion.gd`, `test_aim_points.gd` PASS; pomiar lufy w klatce strzału z A0
+  bez pogorszenia.
 
 ### A5. Kości skrętu i wtórny ruch sprzętu — najpierw jeden model (2,5–3 dni)
 
@@ -225,6 +267,9 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
 1. **Kości skrętu — rozłożenie istniejącego skrętu.**
    - Kości: `LeftForeArmTwist` / `RightForeArmTwist` w połowie przedramienia, `LeftArmTwist` / `RightArmTwist` w połowie ramienia.
      Nazwy spoza Mixamo, więc `char_clips.gd` ich nie rusza.
+   - **Kości skrętu to liście szkieletu:** dziecko `ForeArm` / `Arm` bez potomków; `Hand` zostaje dzieckiem `ForeArm`, `ForeArm`
+     dzieckiem `Arm`. `char_clips.gd` liczy kość względem animowanego rodzica, a rodzica bez ścieżki w klipie bierze w spoczynku. Kość
+     skrętu wstawiona między przedramię a dłoń odczepiłaby więc dłoń w klipach od przedramienia.
    - Wagi przedramienia dzielone wzdłuż kości gradientem (u łokcia 100% `ForeArm`, przy nadgarstku 100% `ForeArmTwist`); to samo dla
      rękawic (`fix_glove_weights`).
    - W grze: dziś `_set_hand` obraca całe `ForeArm` o 55% skrętu dłoni. Po zmianie ten sam skręt przechodzi na `ForeArmTwist`, a `ForeArm`
@@ -239,22 +284,27 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
    - siatka elementu przypięta sztywno do swojej kości, a sprężyna jak warkocz (`_add_braid_spring`: sztywność, grawitacja, tłumienie);
    - wyłączone w niskiej jakości i poza ekranem;
    - w zwłokach (`corpse3d.gd`) sprężyny wyłączone, element leży w pozie spoczynkowej względem rodzica, jak dziś.
-3. Pomiar `bench_char3d.gd -- --n=1,5,10` przed i po; wpis do `CHAR3D_SPIKE.md`.
+3. Pomiar `bench_char3d.gd -- --n=1,5,10` przed i po; wpis do `CHAR3D_SPIKE.md`. Benchmark tworzy dziś tylko `male_scav` — dodać
+   `--looks=` i zmierzyć też medyka i hazmata (najwięcej sprężyn: torba, stetoskop, kaptur).
 
 **Akceptacja:**
 - zbliżenia `shot_char_review.gd` (przedramię przy chwycie M-83, P-64 i maczety, kąty ±80°);
 - film A0 (bieg, lądowanie, trafienie `blast`);
 - `test_weapon_grips.gd` z nową miarą `forearm_twist_deg` (skręt na segment ≤ 60°) i bez zmiany położenia dłoni na chwycie;
+- położenie i obrót dłoni w każdym klipie `CLIPS` (zwłaszcza `arms`: `revive`, `push`) przed i po przebudowie: ≤ 5 mm i ≤ 2°;
 - prosty test sprężyn w `test_proportions.gd`: koniec łańcucha nie wchodzi w ciało głębiej niż 2 cm w biegu, kucaniu i upadku;
 - po przebudowie sześciu GLB komplet testów odbiorców z §2.
 
 ### A6. Wrogowie: reakcja na trafienie, czytelna zapowiedź ciosu, wtórny ruch (2–3 dni)
 
-1. **Reakcja na trafienie** dwunożnych bez klipu trafienia (Ślepiec, Podsłuchacz, Stalker, Kapłan, Rzeźnik, Mimik): ta sama sprężyna co
-   w A1. Wrogów rozstrzyga serwer, więc `hit_from` ustawia serwer w stanie wroga, a `view3d.gd` przekazuje go ze zdarzeniem „hit”.
-   Wołek i czworonogi bez zmian. Reakcja nie może zasłonić zapowiedzi ciosu (`windup`): w czasie zapowiedzi najwyżej połowa siły.
-2. **Najpierw jeden wróg i jedna zapowiedź** (Stalker albo Rzeźnik): czy zapowiedź ciosu (`enemy3d.gd`, `windup`) czyta się w trakcie
-   ostrzału w skali gry. Film A0-podobny z wrogiem pod ogniem.
+1. **Reakcja na trafienie** dwunożnych bez klipu trafienia (Ślepiec, Podsłuchacz, Kapłan, Rzeźnik, Mimik): ta sama sprężyna co w A1.
+   - **Dane:** wrogów rozstrzyga serwer, więc `view_info` dostaje od niego `hit_seq` (licznik trafień) i `hit_from`. `view3d.gd`
+     wyzwala reakcję po zmianie `hit_seq`, a nie na początku błysku — dziś kolejne trafienie w trakcie błysku ginie.
+   - **Stalker bez reakcji.** Jest nieśmiertelny i celowo nie błyska (`stalker.gd view_info`); wzdrygnięcie sugerowałoby, że kule go
+     ranią.
+   - Wołek i czworonogi bez zmian. Reakcja nie może zasłonić zapowiedzi ciosu (`windup`): w czasie zapowiedzi najwyżej połowa siły.
+2. **Najpierw jeden wróg i jedna zapowiedź — Rzeźnik:** czy zapowiedź ciosu (`enemy3d.gd`, `windup`) czyta się w trakcie ostrzału
+   w skali gry. Punkt wyjścia: ujęcie z A0.
    - Słabo czytelna → przesadzić pozę z kodu (jak A4).
    - Dalej słabo → klip ręczny w Cascadeurze (decyzja §6.5). Eksport FBX wymaga dodania importu FBX w `prep_anim3d.py` (dziś BVH i glTF)
      albo konwersji przez Blendera do glTF.
@@ -263,8 +313,9 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
    - łańcuch 2–3 kości wzdłuż części w generatorze tego modelu (`prep_enemy3d.py` / `rig_trellis.py`), wagi z odległości;
    - to samo `SpringBoneSimulator3D` co u graczy, wyłączone w niskiej jakości.
 
-**Akceptacja:** `shot_enemy_clip3d.gd` przed i po; `test_enemy_motion.gd`, `test_enemy_motion_network.gd`, `test_idle_life.gd`, `--enemytest`,
-`--stalkertest` PASS; `audit_enemy_assets.gd` bez nowych ostrzeżeń.
+**Akceptacja:** `shot_enemy_clip3d.gd` przed i po; dwa trafienia w trakcie jednego błysku dają dwie reakcje; Stalker bez reakcji;
+`hit_seq` wroga u klienta i dołączającego (bez reakcji po wejściu); `test_enemy_motion.gd`, `test_enemy_motion_network.gd`,
+`test_idle_life.gd`, `--enemytest`, `--stalkertest` PASS; `audit_enemy_assets.gd` bez nowych ostrzeżeń.
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
@@ -273,6 +324,8 @@ Odłożone do playtestu: twarz liczy się tylko w zbliżeniach (portrety, kryjó
 1. **Kształty mimiki** z wbudowanych jednostek MPFB (`data/targets/expression/units/<grupa>/`, część systemowa, CC0): zamknięcie
    powiek, grymas bólu i otwarte usta. Wypiec 3–4 kształty w `char_mpfb.py`.
    **Wymaga:**
+   - wczytania jednostek mimiki **po** zapieczeniu kształtu ciała (`shape_key_remove(all=True, apply_mix=True)` w `char_mpfb.py`
+     usuwa wszystkie klucze kształtu), a przed upraszczaniem — albo odtworzenia ich ze źródła;
    - `export_morph=True` przy eksporcie GLB;
    - zapieczenia kształtów po upraszczaniu siatki: modyfikator Decimate ich nie zachowuje, więc trzeba je przenieść z pełnej siatki
      na uproszczoną przez Surface Deform albo Data Transfer.
@@ -283,8 +336,8 @@ Odłożone do playtestu: twarz liczy się tylko w zbliżeniach (portrety, kryjó
    - dotyczy tylko modeli z odkrytą twarzą (scav, medyk; hazmat ma maskę).
 3. Oczy za celem (`LookAtModifier3D`) wymagają kości oczu — tylko jeśli portrety i kryjówka tego potrzebują.
 
-**Akceptacja:** zbliżenia `shot_char_review.gd`, portrety (`bake_look_portraits.gd`) w świetle kryjówki; `test_corpses.gd` (twarz zwłok bez
-mrugania), `test_mimic3d.gd`.
+**Akceptacja:** ruchome zbliżenie w kryjówce (film, w świetle kryjówki) — portrety (`bake_look_portraits.gd`) to statyczne PNG, więc
+mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd` (twarz zwłok bez mrugania), `test_mimic3d.gd`.
 
 ### Później albo odrzucone
 
@@ -301,7 +354,7 @@ mrugania), `test_mimic3d.gd`.
 
 | Kolejność | Etap | Czas | Zależy od |
 |---|---|---|---|
-| 1 | A0 film przeglądu i pomiar w klatce strzału | 0,5–1 d | — |
+| 1 | A0 film przeglądu, pomiar w klatce strzału, trzy ujęcia pod wybór | 0,75–1,25 d | — |
 | 2 | A1 trafienia gracza (najpierw `melee` i `blast`) | 1,5–2 d | A0 |
 | 3 | A3a jeden zwrot (+ `--exact` w importerze) | 1–1,5 d | A0 |
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
@@ -312,7 +365,8 @@ mrugania), `test_mimic3d.gd`.
 | — | A2 bieg tyłem, jedna próba | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |
 
-Razem ok. 10–13 dni bez A7. **Pierwszy pakiet: A0 + A1 + A3a** (ok. 3–4,5 dnia), bez przebudowy GLB. Po nim decyzja, co da więcej:
+Razem ok. 10–13 dni bez A7 (szacunek zależny głównie od wyniku próby szkieletu A5 i doboru klipu zwrotu). **Pierwszy pakiet: A0 + A1 +
+A3a** (ok. 3,25–4,75 dnia), bez przebudowy GLB. Po nim decyzja, co da więcej:
 strojenie póz (A4), czytelniejsze zapowiedzi wrogów (A6) czy przebudowa modeli (A5).
 
 ## 5. Ryzyka
@@ -339,7 +393,7 @@ Przyjęte zgodnie z rekomendacjami planu.
 1. **A1: sprężyna.** Reakcja na trafienie to sprężyna drugiego rzędu. `PhysicalBoneSimulator3D` tylko jako próba w A1.5, przyjmowana
    wyłącznie wtedy, gdy na filmie wygląda lepiej i kosztuje < 0,3 ms przy 4 graczach.
 2. **A1: nowe pola — tak.** `hit_seq` / `hit_from` / `hit_kind` w synchronizacji gracza, ustawiane przez właściciela z parametru `kind`
-   od serwera w `apply_hit` / `apply_chip`, oraz `hit_from` w stanie wroga od serwera (A6). Sam widok.
+   od serwera w `apply_hit` / `apply_chip` / `apply_ff`, oraz `hit_seq` i `hit_from` w `view_info` wroga od serwera (A6). Sam widok.
 3. **A2: jedna próba.** `Rushed_BR` i `Swat_BR` przy obecnym `GAIT` obok obecnego `run_back`, jedno pytanie na stronie wyboru. Niski
    priorytet: po A0, w dowolnym miejscu kolejki. Wygrywa UAL → A2 zamknięty bez zmian w grze.
 4. **A3: TR1 — pobrać.** Nagrania przejść dla Neutral, Swat i Rushed z Zenodo 8127870 (HTTP Range); zapasowo CMU, a na końcu ręcznie
@@ -349,3 +403,6 @@ Przyjęte zgodnie z rekomendacjami planu.
 6. **Po pierwszym pakiecie** (A0 + A1 + A3a): wybór następnego etapu (A4, A6 albo A5) na podstawie filmu A0 w skali gry — decyzja
    użytkownika po obejrzeniu.
 7. **PR-y:** A0 + A1 razem, A3a osobno, potem po jednym na etap; A5 jako jeden PR po próbie na `male_scav`.
+8. **Strzał w trakcie zwrotu (2026-11-29):** kończy obrót modelu od razu (A3a) — widoczna lufa w klatce strzału spełnia ten sam próg
+   ≤ 1,5 px co w każdej innej sytuacji. Odrzucone: błysk z pozy nominalnej (błysk obok widocznej lufy) i „nie gorzej niż baza”.
+9. **Stalker (2026-11-29):** bez reakcji na trafienie — jest nieśmiertelny i celowo nie błyska.
