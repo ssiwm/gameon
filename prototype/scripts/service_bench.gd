@@ -17,6 +17,7 @@ func _init() -> void:
 	group = "service_bench"
 	reach = Vector2(REACH_X, REACH_Y)
 	models = MODELS
+	work = {"edge": -10.7, "top": 9.7, "front": 6.0, "lean": 26.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	model_check = MODEL_CHECK
 	props = [["table", 0.0], ["stool", 1.4]]   # zapas, gdy brak modeli 3D
 	key_box = Rect2(-14.0, -24.0, 28.0, 24.0)

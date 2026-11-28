@@ -18,6 +18,7 @@ func _init() -> void:
 	group = "press_bench"
 	reach = Vector2(REACH_X, REACH_Y)
 	models = MODELS
+	work = {"edge": -7.9, "top": 12.2, "front": 4.4, "lean": 20.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	model_check = MODEL_CHECK
 	props = PROPS
 

@@ -1,9 +1,8 @@
 extends RefCounted
 ## Efekty karty stanowiska (WORKSHOP_IMMERSION_PLAN.md R0b): portfel z licznikiem bębnowym, dźwięk i błysk udanej operacji oraz
-## zdarzenia Kryjówki na karcie (pukanie do D-7 — STATION_CARDS_PLAN.md §5; w R2 przejdzie do świata). Wydzielone z workshop_ui.gd
+## zdarzenia Kryjówki na karcie (pukanie do D-7 — STATION_CARDS_PLAN.md §5; od R2 błysk w świecie, na karcie napis). Wydzielone z workshop_ui.gd
 ## bez zmiany zachowania; `ui` to panel, który woła te funkcje przez funkcje o tych samych nazwach.
 
-const UiTheme := preload("res://scripts/ui_theme.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, etykiety, karta
@@ -38,10 +37,7 @@ func _success_fx(vol_db := -4.0) -> void:
 	Audio.play("ui_confirm", Audio.BUS_UI, vol_db)
 	var snd: Array = ui.STATION_SOUNDS.get(ui._mode, [])
 	if not snd.is_empty():
-		if int(snd[1]) > 0:
-			Audio.play_variant(String(snd[0]), int(snd[1]), Audio.BUS_UI, vol_db - 2.0)
-		else:
-			Audio.play(String(snd[0]), Audio.BUS_UI, vol_db - 2.0)
+		ui._station_sound(String(snd[0]), int(snd[1]), vol_db - 2.0)       # R2: w świecie, przy stanowisku — słyszy cała drużyna
 	ui._stamp()
 	if Settings.reduce_fx:
 		return
@@ -61,7 +57,7 @@ func _success_fx(vol_db := -4.0) -> void:
 	ui.create_tween().tween_property(tile, "modulate", Color.WHITE, 0.35)
 
 ## Zdarzenia Kryjówki na karcie (STATION_CARDS_PLAN.md §5): stuknięcie zza D-7 — papiery
-## drgają, czerwony błysk od strony drzwi i napis dźwięku z kierunkiem. „Reduce effects” wyłącza migotanie, drganie i błysk (napis zostaje).
+## drgają i napis dźwięku z kierunkiem (czerwony błysk jest w świecie, R2). „Reduce effects” wyłącza migotanie, drganie i błysk (napis zostaje).
 func _hub_events() -> void:
 	# burza: przygasa tylko lampa generatora w świecie (view3d.gd) — karta nie (od 1.7.421: skok jasności całej karty z tekstem
 	# co kilka sekund wyglądał jak migotanie ekranu i utrudniał czytanie)
@@ -96,10 +92,8 @@ func _on_knock(d7: Node2D) -> void:
 	kt.tween_property(ui._knock_label, "modulate:a", 0.0, 0.6)
 	if Settings.fx_mult() <= 0.0:
 		return
-	ui._edge_flash.size = Vector2(ui.size.x * 0.16, ui.size.y)
-	ui._edge_flash.position = Vector2(0.0 if left else ui.size.x - ui._edge_flash.size.x, 0.0)
-	ui._edge_flash.color = Color(UiTheme.DANGER, 0.22)
-	ui.create_tween().tween_property(ui._edge_flash, "color:a", 0.0, 0.9)
+	# R2: bez czerwonego błysku krawędzi karty — czerwony pas pod drzwiami D-7 rozbłyska w świecie (view3d.gd, hub_prop.gd `knock_flash`),
+	# a stuknięcie gra z miejsca drzwi; na karcie zostaje napis z kierunkiem (dostępność) i drganie papierów
 	for p in ui._papers:
 		var pc := p as Control
 		if not pc.is_visible_in_tree():

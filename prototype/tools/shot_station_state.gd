@@ -1,6 +1,7 @@
 extends Node
 ## Zrzuty stanu stanowisk w świecie (WORKSHOP_IMMERSION_PLAN.md R4, station_state3d.gd): przy każdym stanowisku (prasa, tokarka, pracownia,
-## ława, szafki) zrzut bez stanu i ze stanem — kadr kryjówki z graczem obok i ujęcie stołu po [E] (karta otwarta, R1).
+## ława, szafki) zrzut bez stanu i ze stanem — kadr kryjówki z graczem obok i ujęcie stołu po [E] (karta otwarta, R1); ze stanem też
+## to ujęcie bez karty (`_work`) — postać pracująca przy stole (R2).
 ## Stan tylko w pamięci: zapis `Scrap` i `Profile` wyłączony na starcie (okno inaczej nadpisałoby prawdziwą postać).
 ##
 ##   godot --path prototype --resolution 1600x900 -- --host --nobot --mission=z1_hub --stateshots=C:/tmp/r4 [--camidx=2]
@@ -95,7 +96,18 @@ func _run() -> void:
 			ui.open(String(m))
 			await _wait(1.2)
 			await _shot(tag + "_card")
+			if full:                                         # R2: to samo ujęcie bez karty — postać przy stole
+				ui.modulate.a = 0.0
+				await _wait(0.2)
+				await _shot(tag + "_work")
+				ui.modulate.a = 1.0
 			ui.close()
 			await _wait(0.6)
+			if full:                                         # R2: poza przy stole w kadrze kryjówki (jak widzi ją kolega)
+				p.set("station", String(m))
+				await _wait(1.0)
+				await _shot(tag + "_pose", v3d, p)
+				p.set("station", "")
+				await _wait(0.5)
 	print("[R4SHOT] PASS")
 	get_tree().quit()

@@ -164,7 +164,7 @@ func _start_clean(w: int) -> void:
 	ui._clean_t = 0.0
 	var melee := Weapons.def(w).is_melee()
 	ui._clean_total = Profile.sharpen_time(String(Weapons.def(w).key)) if melee else Profile.clean_time(String(Weapons.def(w).key))
-	Audio.play_variant("reload_bolt", 1, Audio.BUS_UI, -8.0, 0.85)
+	ui._station_sound("reload_bolt", 1, -8.0, 0.85)
 	ui._say((tr("Sharpening the %s…") if melee else tr("Stripping the %s…")) % String(Weapons.def(w).name), UiTheme.TEXT)
 	ui._refresh()
 
@@ -196,13 +196,13 @@ func tick_clean(delta: float) -> void:
 		Profile.sharpen(ck)                                 # szlifierka (W6b)
 		ui._stamp()
 		ui._say(tr("%s sharpened — edge 100%%.") % String(Weapons.def(w).name), UiTheme.OK)
-		Audio.play_variant("reload_bolt", 1, Audio.BUS_UI, -6.0, 1.3)
+		ui._station_sound("reload_bolt", 1, -6.0, 1.3)
 		ui._refresh()
 		return
 	Profile.clean(ck)
 	ui._stamp()
 	ui._say(tr("%s stripped and cleaned — condition %d%%.") % [String(Weapons.def(w).name), int(Profile.condition(ck))], UiTheme.OK)
-	Audio.play_variant("reload_bolt", 1, Audio.BUS_UI, -6.0, 1.0)
+	ui._station_sound("reload_bolt", 1, -6.0, 1.0)
 	ui._refresh()
 
 func _on_service_result(w: int, part: String, ok: bool, reason: String) -> void:
@@ -219,7 +219,7 @@ func _on_service_result(w: int, part: String, ok: bool, reason: String) -> void:
 			ui._say(tr("Still serviceable — replace from %d%% wear.") % int(Profile.SERVICE_DUE), UiTheme.MUTED)
 		"ok":
 			ui._say((tr("New barrel in the %s.") if part == "barrel" else tr("New springs in the %s.")) % String(Weapons.def(w).name), UiTheme.OK)
-			Audio.play_variant("reload_bolt", 1, Audio.BUS_UI, -6.0, 1.1)
+			ui._station_sound("reload_bolt", 1, -6.0, 1.1)
 		"poor":
 			ui._drum.broke()
 			ui._say(tr("Not enough scrap (%d needed).") % int(Scrap.SERVICE_COST.get(part, 0)), UiTheme.DANGER)

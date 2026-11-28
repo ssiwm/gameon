@@ -351,6 +351,17 @@ const MANTLE_IN := Vector2(2.0, 2.5)         ## m wierzchu nad stopami: wysunię
 const MANTLE_OUT := 0.22                     ## s: powrót nad pokład od minięcia wierzchu (lądowanie ok. 0,3 s później)
 var _air_t := 0.0                            ## s w powietrzu (od odbicia)
 var sink_m := 0.0                            ## m: o tyle opuszczamy model pod podłoże (czyta view3d.gd)
+## Praca przy stole warsztatu (WORKSHOP_IMMERSION_PLAN.md R2, player.gd `station`): postać obraca się półbokiem do ściany, pochyla nad blatem
+## i opiera dłonie na jego przedniej krawędzi; bez broni w dłoniach. Ustawia player.gd co klatkę; przejście trwa WORK_TIME.
+var work := 0.0                              ## 0..1 — cel: pracuje przy stole
+var work_hand := Vector3.ZERO                ## m: środek dłoni na blacie względem stóp, w osiach świata (z bezwzględne); y = 0 — dłonie luźno (szafka)
+var work_lean := 0.0                         ## ° pochylenia tułowia nad blatem
+var work_z := 0.0                            ## m: o ile postać podchodzi w głąb, ku stołowi (cel)
+var work_z_m := 0.0                          ## m: bieżące przesunięcie w głąb (czyta view3d.gd, jak mantle_z)
+var _work_w := 0.0                           ## 0..1 — bieżący udział pozy pracy
+const WORK_TIME := 0.35                      ## s: wejście w pozę pracy i wyjście z niej
+const WORK_YAW := deg_to_rad(58.0)           ## obrót od boku ku ścianie (półbokiem do kamery — widać twarz z profilu i dłonie na blacie)
+const WORK_SPREAD := 0.17                    ## m: dłonie na blacie od środka (wzdłuż stołu)
 var _mc := {}                                ## bieżący cios bronią białą (krzywe ruchu), puste = brak ciosu
 const AW_STATES := ["idle", "run", "jump", "fall", "crouch", "crouch_walk", "revive", "push"]
 ## Pchanie skrzyni (stan „push”): cykle kroku na sekundę przy prędkości skrzyni (prop.gd PUSH_SPEED). Klip Push_Loop przesuwa stopę ok. 0,8 m
@@ -1612,6 +1623,11 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_face = move_toward(_face, px_flip, delta * 2.0 / TURN_TIME) if _posed and delta < 0.1 else px_flip
 	_cam_c = sin(PI * 0.5 * _face)
 	model_yaw = -PI * 0.5 + PI * 0.5 * _cam_c
+	_work_w = move_toward(_work_w, work, delta / WORK_TIME) if delta < 0.1 else work
+	var wk := smoothstep(0.0, 1.0, _work_w)
+	if wk > 0.0:
+		model_yaw += px_flip * WORK_YAW * wk                       # półbokiem do ściany (ku stołowi za płaszczyzną gry)
+	work_z_m = work_z * wk
 	(_sprite.material as ShaderMaterial).set_shader_parameter("flip_n", _sprite.flip_h)
 	_sprite.modulate = tint
 	if not _on_screen:
@@ -1684,6 +1700,8 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		_pose_arms_relaxed(_clip_down < 0.5 and _clip_arms < 0.5)   # z klipem upadku albo klęczenia ręce zostają z klipu
 		if _push_w > 0.01:
 			_pose_push_hands()
+		elif _work_w > 0.01 and work_hand.y > 0.0:
+			_pose_work_hands()
 	_apply_fingers()
 	if holding and _parts_pose != null:
 		var hand := _gp(_b["LeftHand"])
@@ -2017,6 +2035,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			lean -= minf(rad_to_deg(_recoil_offset().y) * 0.3 * bk, 3.0)
 		lean -= 5.0 * charge_t                                    # ładowanie szyny: zaparcie się
 	lean += 7.0 * clampf((_damage - 0.55) / 0.45, 0.0, 1.0)         # ciężko ranny: tułów zgarbiony do przodu
+	lean += work_lean * smoothstep(0.0, 1.0, _work_w)             # praca przy stole (R2): pochylenie nad blatem
 	var head_hit := 0.0
 	if hit_t >= 0.0:                                              # trafienie: rekoil tułowia i szarpnięcie głowy
 		var k := sin(PI * minf(hit_t * 1.4, 1.0)) * (1.0 - hit_t)
@@ -2765,6 +2784,29 @@ func _pose_push_hands() -> void:
 		_arm_ik(side, hand.lerp(wrist, _push_w), Vector3(-0.35, -1.0, 0.45 * sz))
 		_set_hand(side, Basis(fw, bw, fw.cross(bw)) * (hd["fix"] as Basis), _push_w)
 		_curl[side] = lerpf(CURL_RELAX, 0.1, _push_w)                # palce rozłożone na deskach
+
+## Dłonie na blacie (R2): przy przedniej krawędzi stołu, rozstawione wzdłuż niego, wnętrzem w dół, palce w głąb blatu. Cel liczony w osiach
+## świata względem stóp (`work_hand`, z bezwzględne minus przesunięcie postaci w głąb) i obracany do układu szkieletu (`_to_px` na odwrót).
+func _pose_work_hands() -> void:
+	var w := smoothstep(0.0, 1.0, _work_w)
+	var inv := Basis(Vector3.UP, -model_yaw)
+	var into := inv * Vector3(0.0, 0.0, -1.0)                       # w głąb blatu (od kamery)
+	var along := inv * Vector3(1.0, 0.0, 0.0)                        # wzdłuż stołu
+	for side in ["Left", "Right"]:
+		if not _hand.has(side):
+			continue
+		var hd: Dictionary = _hand[side]
+		var sz := -1.0 if side == "Left" else 1.0                    # lewa dłoń bliżej końca stołu
+		var rel := Vector3(work_hand.x + sz * WORK_SPREAD, work_hand.y + 0.015, work_hand.z - work_z_m - 0.06)
+		var palm := inv * rel
+		var fw := (into * 0.85 + along * 0.25 * sz).normalized()      # palce w głąb blatu, lekko na zewnątrz
+		var bw := Vector3.UP                                          # wierzch dłoni do góry, wnętrze na blacie
+		bw = (bw - fw * bw.dot(fw)).normalized()
+		var wrist := palm - fw * (float(hd["len"]) * PALM_AT) + bw * float(hd["thick"])
+		var hand := _gp(_b[side + "Hand"]).origin
+		_arm_ik(side, hand.lerp(wrist, w), Vector3(-0.35, -1.0, 0.45 * (1.0 if side == "Left" else -1.0)))     # łokcie w dół i na zewnątrz (jak przy pchaniu)
+		_set_hand(side, Basis(fw, bw, fw.cross(bw)) * (hd["fix"] as Basis), w)
+		_curl[side] = lerpf(CURL_RELAX, 0.25, w)
 
 func _pose_arms_relaxed(both: bool) -> void:
 	muzzle_px = Vector2(0.0, -10.0)

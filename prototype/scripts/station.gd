@@ -25,6 +25,12 @@ var props: Array = []                   ## zapas bez modeli 3D: [nazwa przedmiot
 var key_box := Rect2(-18.0, -24.0, 36.0, 24.0)   ## prostokąt klawisza [E] w świecie względem znacznika (interact.gd)
 ## Ujęcie kamery na stół po otwarciu panelu (R1, station_shot.gd DEFAULT): nadpisane pola, np. {"main": 1, "eye_z": 2.4}
 var shot: Dictionary = {}
+## Miejsce pracy przy stole (WORKSHOP_IMMERSION_PLAN.md R2), w pikselach modelu stołu (`models[main]`), zmierzone promieniem w siatkę:
+## edge — lewa krawędź blatu (x), top — wierzch blatu nad podłogą, front — przednia krawędź (z, ku kamerze), lean — pochylenie tułowia [°];
+## top = 0 — bez dłoni na blacie (szafka: gracz stoi przodem do drzwi). Gracz staje przy lewym końcu stołu, półbokiem do ściany.
+var work: Dictionary = {}
+const WORK_IN := 1.5                    ## px od lewej krawędzi blatu do stóp pracującego
+const WORK_HANDS := 3.5                 ## px od stóp do środka dłoni na blacie (wzdłuż stołu)
 
 var station_props: Array = []           ## modele 3D, gdy są (view3d.gd, grupa „station_props”)
 var local_in_range := false             ## lokalny człowiek stoi w zasięgu (HUD, main.gd)
@@ -64,6 +70,39 @@ func focus_frame(aspect: float, band: Vector2) -> Dictionary:
 ## Punkt celowania ujęcia (blat stołu) w świecie 3D [m] — tu stoi lampa robocza.
 func focus_target() -> Vector3:
 	return StationShot.target(global_position, models, shot)
+
+## Gdzie stoi pracujący (x w px świata) — przy lewym końcu stołu; bez `work` — znacznik stanowiska.
+func work_x() -> float:
+	return global_position.x + _main_dx() + float(work.get("edge", -WORK_IN)) + WORK_IN
+
+## Dłonie na blacie względem stóp pracującego, w metrach i w osiach świata 3D (x w prawo, y w górę, z ku kamerze — z bezwzględne,
+## płaszczyzna gry z = 0); y = 0 — bez dłoni na blacie. Czyta player.gd i przekazuje postaci 3D (char3d.gd `work_hand`).
+func work_hand() -> Vector3:
+	var top := float(work.get("top", 0.0))
+	if top <= 0.0:
+		return Vector3.ZERO
+	return Vector3(WORK_HANDS * StationShot.PX, top * StationShot.PX, _main_z() + float(work.get("front", 0.0)) * StationShot.PX)
+
+## Przednia krawędź stołu (z w m) — postać pochyla się ku niej (char3d.gd `work_z`).
+func work_front() -> float:
+	return _main_z() + float(work.get("front", 0.0)) * StationShot.PX
+
+func _main_dx() -> float:
+	var i := int(StationShot.param(shot, "main"))
+	return float(models[i][1]) if i >= 0 and i < models.size() else 0.0
+
+func _main_z() -> float:
+	var i := int(StationShot.param(shot, "main"))
+	return float(models[i][2]) if i >= 0 and i < models.size() else -1.0
+
+## Stanowisko w trybie `m` najbliżej punktu `near` (gracz i jego koledzy szukają stołu z replikowanego `player.station`).
+static func find(tree: SceneTree, m: String, near: Vector2) -> Node2D:
+	var best: Node2D = null
+	for n in tree.get_nodes_in_group(Interact.GROUP):
+		if n is Node2D and n.has_method("work_x") and String(n.get("mode")) == m:
+			if best == null or (n as Node2D).global_position.distance_squared_to(near) < best.global_position.distance_squared_to(near):
+				best = n
+	return best
 
 func in_reach(p: Node2D) -> bool:
 	return absf(p.global_position.x - global_position.x) <= reach.x and absf(p.global_position.y - global_position.y) <= reach.y
