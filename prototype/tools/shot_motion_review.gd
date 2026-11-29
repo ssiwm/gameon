@@ -6,6 +6,7 @@ extends SceneTree
 ##   godot --path prototype --script tools/shot_motion_review.gd -- --out=C:/tmp/ruch [--char=male_scav] [--only=hit,turn] [--close]
 ##   ffmpeg -y -framerate 30 -i C:/tmp/ruch/hit/f_%03d.png -pix_fmt yuv420p hit.mp4
 ## Ujęcia: idle (postój), move (ruszanie → trucht → sprint → hamowanie), turn (a: celownik na drugą stronę na postoju i w biegu, ze strzałami),
+## turnfree (a bez strzałów: zwrot na postoju i nawrót w biegu, A3a),
 ## back (b: odwrócenie kierunku biegu bez zmiany celowania), jump (skok i lądowanie), hit (cios z przodu, z tyłu, wybuch, kula, stłuczenie,
 ## sojusznik; potem to samo w serii strzałów), down (upadek i wstanie), heavy (strzał z ciężkiej broni — pod A4), wrist (zbliżenie nadgarstka
 ## przy ±80° z M-83 i P-64 — pod A5), butcher (zapowiedź ciosu Rzeźnika pod ostrzałem — pod A6).
@@ -20,8 +21,8 @@ const H := 540
 const GRAVITY := 900.0
 const ACCEL := 1500.0                         ## px/s²: gra dochodzi do 95 px/s i hamuje w ok. 4 klatki
 const JUMP_VY := 300.0
-const SHOTS := ["idle", "move", "turn", "back", "jump", "hit", "down", "heavy", "wrist", "butcher"]
-const LEN := {"idle": 2.0, "move": 3.2, "turn": 4.0, "back": 3.2, "jump": 1.8, "hit": 6.6, "down": 4.6, "heavy": 2.6, "wrist": 4.4, "butcher": 3.0}
+const SHOTS := ["idle", "move", "turn", "turnfree", "back", "jump", "hit", "down", "heavy", "wrist", "butcher"]
+const LEN := {"idle": 2.0, "move": 3.2, "turn": 4.0, "turnfree": 5.0, "back": 3.2, "jump": 1.8, "hit": 6.6, "down": 4.6, "heavy": 2.6, "wrist": 4.4, "butcher": 3.0}
 ## ujęcie hit: [s, strona (+1 z przodu, −1 z tyłu, 0 z góry), rodzaj, czy zabiera serce (stary kod reagował tylko wtedy)]
 const HITS := [[0.3, 1, "melee", true], [1.0, -1, "melee", true], [1.7, 1, "blast", true], [2.3, -1, "blast", true], [2.9, 1, "bullet", true],
 	[3.3, 1, "chip", false], [3.7, -1, "ff", false],
@@ -136,6 +137,13 @@ func _input(t: float) -> Array:
 			var moving := t >= 2.0 and t < 3.4
 			var fire := fmod(t, 0.5) < 0.2
 			return [1 if moving else 0, 95.0, side, 0.0, fire, false, ""]
+		"turnfree":                                               # (a) bez strzałów: obrót modelu do końca (A3a), na postoju i w biegu z nawrotem
+			if t < 2.0:
+				return [0, 0.0, 1.0 if t < 0.4 or t >= 1.4 else -1.0, 0.0, false, false, ""]
+			if t < 4.6:
+				var d := 1.0 if t < 3.0 or t >= 4.0 else -1.0
+				return [int(d), 95.0, d, 0.0, false, false, ""]
+			return [0, 0.0, 1.0, 0.0, false, false, ""]
 		"back":                                                   # (b) kierunek biegu odwrócony, celownik w prawo: bieg ↔ bieg tyłem
 			if t < 0.3: return [0, 0.0, 1.0, 0.0, false, false, ""]
 			if t < 1.3: return [1, 95.0, 1.0, 0.0, false, false, ""]
@@ -184,6 +192,8 @@ func _process(_d: float) -> bool:
 		_shot_t = 0.0
 		_next_fire = _t + (0.45 if _gun == "spread12" else 0.1)
 		fired = true
+		if _c.has_method("shot_fired"):                          # jak weapon_view `_on_shot` (od A3a: strzał kończy obrót modelu)
+			_c.shot_fired()
 	elif _shot_t >= 0.0:
 		_shot_t += DT
 		if _shot_t > 0.6:

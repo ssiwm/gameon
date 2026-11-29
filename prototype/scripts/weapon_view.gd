@@ -138,6 +138,8 @@ func _on_shot(w: int) -> void:
 	_shot_elapsed = 0.0
 	_shot_key = String(d.key)
 	_shot_strength = 0.65 if player.crouching else 1.0
+	if player.c3d != null:
+		player.c3d.shot_fired()                                    # zwrot modelu kończy się w klatce strzału (ANIM_QUALITY_PLAN.md A3a)
 	if d.flash_size > 0.0:
 		_flash_t = FLASH_TIME * (1.0 + d.flash_size / 12.0)
 		_flash_seed = randf() * TAU

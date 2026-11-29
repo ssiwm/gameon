@@ -2,6 +2,8 @@ extends SceneTree
 ## Poślizg stóp w pętlach kroku (VOICE_MOCAP_PLAN.md B3): postać 3D biegnie w miejscu z prędkością gry, a stopa w podporze (najniżej,
 ## w pasie 2 cm nad najniższym położeniem) ma cofać się względem ciała w tempie ruchu — wtedy w świecie stoi na gruncie. Mierzy stosunek
 ## średniej prędkości stopy w podporze do prędkości postaci (1 = brak poślizgu) po klipie, IK i fazie kroku z `char3d.gd`, jak w widoku 3D.
+## Zwrot (ANIM_QUALITY_PLAN.md A3a, char3d.gd `_turn_step`): na postoju w obie strony i w biegu — poślizg stóp ≤ 2 px, biodra obracają się
+## z modelem (kierunek bioder względem `model_yaw` ±5° od pozy przed zwrotem — bez podwójnego obrotu).
 ##   godot --headless --path prototype -s tools/test_foot_slip.gd     → ostatni wiersz: [FOOT-SLIP] PASS / FAIL
 ## Bez progu poślizgu klip wyglądałby, jakby postać jechała po lodzie (stopa przesuwa się w podporze) albo drobiła w miejscu.
 
@@ -78,6 +80,7 @@ func _run() -> void:
 				r, ratios[0], ratios[1], cs[4], cs[5]], r >= float(cs[4]) and r <= float(cs[5]))
 		c.free()
 	_stop_start()
+	_turns()
 	print("[FOOT-SLIP] PASS (0)" if _fails == 0 else "[FOOT-SLIP] FAIL (%d)" % _fails)
 	quit(0 if _fails == 0 else 1)
 
@@ -130,3 +133,55 @@ func _slide(look: String, mode: Array, prof: Array, n0: int, span: int, stop: bo
 			if float(y[i]) >= ground - 0.25 and float(y[i - 1]) >= ground - 0.25:
 				slide += absf(float(x[i]) - float(x[i - 1]))
 	return slide
+
+
+## Zwrot: 100 klatek w stronę `face`, potem w drugą (postój: w miejscu; bieg: nawrót z prędkością gry — rodzaj (a), patrzenie i ruch razem,
+## oraz bieg tyłem po zwrocie — rodzaj (b) od strony celowania). Poślizg: suma przesunięć w świecie stóp przy ziemi (w pasie 0,25 px od
+## najniższego położenia stopy w oknie) przez 0,5 s od zwrotu. Na postoju bez A3a stopy sunęły z modelem o ok. 8 px.
+const TURN_MAX_PX := 2.0
+const HIP_MAX_DEG := 5.0
+
+
+func _turns() -> void:
+	for look in ["male_scav", "female_scav"]:
+		for mode in [["postój", 0.0, 1.0, false], ["postój", 0.0, -1.0, false], ["bieg, nawrót", 95.0, 1.0, false], ["bieg, potem tyłem", 95.0, 1.0, true]]:
+			var c: Node2D = Char3D.new()
+			root.add_child(c)
+			c.setup(look, "m83")
+			var v := 0.0
+			var bx := 0.0
+			var ys := {"LeftFoot": [], "RightFoot": []}
+			var xs := {"LeftFoot": [], "RightFoot": []}
+			var hip := []
+			for i in 160:
+				var face: float = float(mode[2]) * (1.0 if i < 100 else -1.0)
+				var dir: float = float(mode[2]) if bool(mode[3]) else face        # (b): ruch dalej w pierwotną stronę
+				var tgt: float = float(mode[1]) * dir
+				v = move_toward(v, tgt, (1500.0 if absf(tgt) < absf(v) or signf(tgt) != signf(v) else 1100.0) * DT)
+				bx += v * DT
+				c.back_run = absf(v) > 10.0 and signf(v) != face
+				c.update(DT, "run" if absf(v) > 10.0 else "idle", face, Vector2(face, 0.0), absf(v), true)
+				for bone in ys:
+					var p: Vector2 = c._to_px(c._gp(c._b[bone]).origin)
+					(ys[bone] as Array).append(p.y)
+					(xs[bone] as Array).append(p.x + bx)
+				var l: Vector3 = c._gp(c._b["LeftUpLeg"]).origin - c._gp(c._b["RightUpLeg"]).origin
+				hip.append(rad_to_deg(atan2(-l.x, -l.z)))              # kierunek bioder w osi szkieletu (obraca się razem z modelem)
+			c.free()
+			var slide := 0.0
+			for bone in ys:
+				var y: Array = ys[bone]
+				var x: Array = xs[bone]
+				var ground := -INF
+				for i in range(100, 130):
+					ground = maxf(ground, float(y[i]))
+				for i in range(101, 130):
+					if float(y[i]) >= ground - 0.25 and float(y[i - 1]) >= ground - 0.25:
+						slide += absf(float(x[i]) - float(x[i - 1]))
+			var hip_dev := 0.0
+			for i in range(100, 160):
+				hip_dev = maxf(hip_dev, absf(wrapf(float(hip[i]) - float(hip[98]), -180.0, 180.0)))
+			var name := "%s zwrot (%s, %s): " % [look, mode[0], "w lewo" if float(mode[2]) > 0.0 else "w prawo"]
+			_check(name + "poślizg stóp %.2f px (≤ %.1f)" % [slide, TURN_MAX_PX], slide <= TURN_MAX_PX)
+			if float(mode[1]) == 0.0:
+				_check(name + "biodra względem modelu najwyżej %.1f° od pozy przed zwrotem (≤ %.0f°)" % [hip_dev, HIP_MAX_DEG], hip_dev <= HIP_MAX_DEG)

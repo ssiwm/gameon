@@ -1,6 +1,7 @@
 # Jakość ruchu postaci: trafienia, przejścia, przesadzenie póz, wtórny ruch, szkielet — plan implementacji
 
-**Stan (2026-11-29):** decyzje z §6 przyjęte (1–7 z 2026-11-28, 8–9 z 2026-11-29), nic nie wdrożone. Pierwszy pakiet: A0 + A1 + A3a.
+**Stan (2026-11-29):** decyzje z §6 przyjęte (1–7 z 2026-11-28, 8–9 z 2026-11-29). A0 + A1 w `main` (1.7.717, #855); A3a w 1.7.718 —
+zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Następny krok: przegląd w skali gry i wybór A4, A6 albo A5 (§6.6).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -222,6 +223,23 @@ powstały przed dopasowaniem kroku do prędkości (#847), więc część wad moc
 
    Rodzaj (b) (odwrócenie biegu bez zmiany patrzenia) to przejście bieg ↔ bieg tyłem w fazie kroku — tylko sprawdzić na filmie, bez
    nowego klipu, chyba że film pokaże skok pozy.
+
+   **3a. Wynik (1.7.718).**
+   - TR1 pobrane dla Neutral, Swat i Rushed. `tools/mocap_events.py` znalazł w nich tylko nawroty w marszu i biegu: 2 w Neutral, 6 w Swat
+     i 5 w Rushed. Każdy trwa 1,1–1,7 s, a sam obrót (10–90%) 0,55–1,17 s. Zwrotu w miejscu nie ma żadnego.
+   - Najkrótszy nawrót, Swat 3495–3563, wycięty przez `--exact` i `--no-hips-yaw` (`turn_swat`), dał na filmie wyraźny krok. Ale bez
+     0,65 m drogi bioder i ściśnięty do 0,16 s ślizgał stopy na postoju o 8,5–14 px. Baza bez klipu: ok. 8 px, bo stopy obracały się
+     razem z modelem. Klip odrzucony, kandydat leży lokalnie w `C:\deadair87\char_src\mocap\candidates\`.
+   - Zamiast klipu zwrot na postoju z kodu (`char3d.gd` `_turn_step` / `_turn_foot`): przez czas obrotu stopy stoją w świecie,
+     a potem wracają do pozy postoju krokiem w miejscu, jedna po drugiej. Poślizg 0,03–0,08 px.
+   - Zwrot w biegu zostaje przy fazie kroku, z poślizgiem 0,9–1,4 px.
+   - Strzał kończy obrót modelu (`shot_fired`). W klatce strzału w trakcie zwrotu lufa jest najwyżej 1,25 px od początku pocisku
+     (wcześniej 17,78 px).
+   - W biegu widoczny wylot pojedynczego strzału odstaje od wylotu rozgrywki o 1,7–3,3 px także bez zwrotu (kołysanie barku). To nie jest
+     sprawa A3a: test pilnuje tylko, żeby zwrot nie dokładał więcej niż 0,3 px. Kandydat do A4.
+   - Filmy: `C:\deadair87\reports\ruch-po-a3a\`. Porównanie trzech wersji: `turnfree_przed_mocap_kod_*.mp4` (także spowolnione ×0,25).
+   - Na ruszanie i hamowanie (pkt 4) `mocap_events.py` daje po 12–16 kandydatów na styl. Te nagrania mają drogę bioder zgodną z ruchem
+     ciała 2D, więc problem zwrotu ich nie dotyczy.
 4. **Ocena A3a na filmie w skali gry.** Dopiero gdy zwrot wyraźnie poprawia ruch, w ten sam sposób ruszanie i hamowanie:
    - `start`: 0,25–0,4 s od ruszenia, pierwsze dwa kroki; przechodzi w fazę kroku biegu;
    - `stop`: od chwili hamowania (`_braking`) do zatrzymania, pochylenie do tyłu, dostawienie stopy; `_plant_foot` zostaje na wierzchu.
@@ -356,7 +374,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 |---|---|---|---|
 | 1 | A0 film przeglądu, pomiar w klatce strzału, trzy ujęcia pod wybór | 0,75–1,25 d | — |
 | 2 | A1 trafienia gracza (najpierw `melee` i `blast`) | 1,5–2 d | A0 |
-| 3 | A3a jeden zwrot (+ `--exact` w importerze) | 1–1,5 d | A0 |
+| 3 | A3a jeden zwrot (+ `--exact` w importerze) — **1.7.718**, zwrot z kodu (A3 pkt 3a) | 1–1,5 d | A0 |
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie, bezwładność | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz | 1 d | A0 |

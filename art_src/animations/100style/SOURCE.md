@@ -20,3 +20,9 @@ przy 3,7 m/s gry dawał rozkrok albo ślizg — wersja biegnąca (FR) ma krok ok
 Zmiany względem nagrania: wycięta jedna pętla (postój 3,5 s, krok w kucaniu 0,8 s), ruch w miejscu, obrót przodem do kierunku gry
 (postój dodatkowo o 14°, żeby barki były skręcone jak w pozie celowania), przeniesienie na szkielet postaci gry; w grze marsz w kucaniu
 ma biodra niżej (`drop` w `char_clips.gd`), żeby sylwetka miała wysokość hitboxa kucania.
+
+**TR1 (przejścia, ANIM_QUALITY_PLAN.md A3, pobrane 2026-11-29):** `Neutral_TR1`, `Swat_TR1`, `Rushed_TR1` — 6–7 tys. klatek każde,
+ujęcia wg `Frame_Cuts.csv` (TR1_START / TR1_STOP). Kandydatów przejść szuka `prototype/tools/mocap_events.py PLIK.bvh` (zwroty miednicy
+o ok. 180°, ruszanie, zatrzymanie; podaje gotowe `--exact=a:b`). Zwrotów w miejscu w TR1 nie ma, są tylko nawroty w marszu i biegu
+(1,1–1,7 s). Klip `turn_swat` (`Swat_TR1.bvh --exact=3495:3563 --no-hips-yaw`) sprawdzony w A3a i odrzucony, bo ślizgał stopy.
+Zwrot na postoju liczy kod (`char3d.gd` `_turn_step`).
