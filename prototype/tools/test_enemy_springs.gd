@@ -35,6 +35,7 @@ func _initialize() -> void:
 	_sk = _e.get("_sk")
 	_sk.skeleton_updated.connect(_capture)
 	_check("Kapłan ma węzeł Springs z 4 łańcuchami", _e.springs != null and _e.springs.get_setting_count() == 4)
+	_check("ręce i dłonie bez wag łańcuchów (wierzchołki: %d)" % _arm_on_chains(), _arm_on_chains() == 0)
 	for b in CHAINS:
 		_check("kość łańcucha %s w modelu" % b, _sk.find_bone(b) >= 0)
 		_lo[b] = INF
@@ -54,6 +55,33 @@ func _initialize() -> void:
 	sl.setup("slepiec")
 	_check("Ślepiec bez sprężyn", sl.springs == null)
 	sl.free()
+
+## Wierzchołki z wagą ręki albo dłoni i jednocześnie łańcucha: palce wiszące przy szacie przeszły kiedyś na dół szaty i kołysały się z nią.
+func _arm_on_chains() -> int:
+	var bad := 0
+	for node in _e.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.skin == null or mi.mesh == null:
+			continue
+		for surface in mi.mesh.get_surface_count():
+			var arrays := mi.mesh.surface_get_arrays(surface)
+			if arrays[Mesh.ARRAY_BONES] == null:
+				continue
+			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+			var per := bones.size() / (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+			for v in bones.size() / per:
+				var arm := false
+				var chain := false
+				for slot in per:
+					if weights[v * per + slot] < 0.01:
+						continue
+					var name := String(mi.skin.get_bind_name(bones[v * per + slot]))
+					arm = arm or name.ends_with("Hand") or name.ends_with("Arm")
+					chain = chain or name.begins_with("hem_") or name.begins_with("skull_") or name.begins_with("bone_")
+				if arm and chain:
+					bad += 1
+	return bad
 
 ## Kierunek pierwszej kości łańcucha (głowa → głowa drugiej) w świecie i wysokość końca łańcucha (z przedłużeniem) — ostatnie wywołanie
 ## w klatce nadpisuje poprzednie.

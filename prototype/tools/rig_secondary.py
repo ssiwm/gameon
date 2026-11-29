@@ -105,6 +105,9 @@ def reweight(body, arm, chains):
             w[v.index, g.group] = g.weight
     take_total = np.zeros(n)
     new_cols = {}
+    # ręce i dłonie nigdy na łańcuchach: w spoczynku dłonie wiszą przy pasie i szacie, a palce przepięte na dół szaty kołysały się z nią
+    arm_w = sum(w[:, gi] for gname, gi in groups.items() if gname.endswith(("Arm", "ForeArm", "Hand", "Shoulder")))
+    free = 1.0 - smoothstep(0.0, 0.02, arm_w)
     for ch in chains:
         names = bone_names(ch)
         for name in names:
@@ -131,7 +134,8 @@ def reweight(body, arm, chains):
             mine = w[:, groups[ch["thigh"]]] + w[:, groups[ch["leg"]]]
             other_name = ch["thigh"].replace("Left", "#").replace("Right", "Left").replace("#", "Right")
             other = w[:, groups[other_name]] + w[:, groups[other_name.replace("UpLeg", "Leg")]]
-            own = np.where(side, 1.0, 0.0) * smoothstep(0.0, 0.3, mine - other + 0.15)
+            # szata tej nogi: wierzchołek musi mieć wagę tej nogi (bez niej różnica dawała połowę — tak przeszły palce) i przeważać nad drugą
+            own = np.where(side, 1.0, 0.0) * smoothstep(0.05, 0.2, mine) * smoothstep(0.0, 0.3, mine - other + 0.15)
             down = smoothstep(ch["top"], ch["full"], pts[:, 2])
             # wierzchołki ze stopą zostają przy nodze: enemy3d.gd liczy z nich podeszwę (`_prepare_soles`, waga stopy ≥ 0,4), a ich
             # zmiana przesuwała postawienie stóp (poślizg 5 cm w teście ruchu)
@@ -139,6 +143,7 @@ def reweight(body, arm, chains):
             take = ch["share"] * down * robe * own * (1.0 - smoothstep(0.02, 0.1, foot))
             k2 = smoothstep(p[1][2] + 0.06, p[1][2] - 0.06, pts[:, 2])
             parts = [take * (1.0 - k2), take * k2]
+        parts = [part * free for part in parts]
         take = np.minimum(sum(parts), 1.0 - take_total)
         scale = np.where(sum(parts) > 1e-9, take / np.maximum(sum(parts), 1e-9), 0.0)
         for name, part in zip(names, parts):
@@ -151,6 +156,8 @@ def reweight(body, arm, chains):
     for name, col in new_cols.items():
         w[:, groups[name]] = col
     touched = np.nonzero(take_total > 1e-9)[0]
+    if (arm_w[touched] > 0.0).any():
+        raise RuntimeError("wierzchołki rąk na łańcuchach: %d" % int((arm_w[touched] > 0.0).sum()))
     for i in touched:
         for g in list(me.vertices[int(i)].groups):
             body.vertex_groups[g.group].remove([int(i)])

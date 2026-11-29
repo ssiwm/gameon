@@ -355,7 +355,9 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
   riggowania. Czaszka i kość: łańcuch sznurek → przedmiot z bioder, cały przedmiot na drugiej kości (miękkie wagi rozrywały czaszkę
   między kośćmi przy wahnięciu). Dół szaty: łańcuch z bioder przy każdej nodze, 60% wagi szaty poniżej kolan, reszta przy nodze.
   Łańcuch jako dziecko uda dostawał każde szarpnięcie IK nogi (60° w trzy klatki) i przestrzeliwał pozę sztywną o ~25°.
-  Wierzchołki ze stopą zostają przy nodze — z nich `_prepare_soles` liczy podeszwę (inaczej stopy ślizgały się 5 cm).
+  Wierzchołki ze stopą zostają przy nodze — z nich `_prepare_soles` liczy podeszwę (inaczej stopy ślizgały się 5 cm). Ręce i dłonie
+  nigdy na łańcuchach: dłonie wiszą w spoczynku przy szacie i 546 wierzchołków palców przeszło na dół szaty (generator przerywa, test
+  sprawdza).
   `enemy3d.gd` `springs` → `SpringBoneSimulator3D` (sztywność / opór / grawitacja: czaszka 1,0 / 0,2 / 1,0, szata 3,0 / 0,1 / 0,5;
   opór jak w VRM — większy daje więcej wleczenia w ruchu) z płaszczyzną podłogi. `_chains_above_floor`: łańcuch z końcem pod gruntem
   kładzie się w przód — w klęku snu szata z bioder wchodziła 0,2 m w podłogę; w tył albo za nogą też schodziła pod grunt (rura wokół
