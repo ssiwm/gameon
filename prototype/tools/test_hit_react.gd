@@ -3,7 +3,8 @@ extends SceneTree
 ## Sprawdza: (1) znak ruchu wg strony świata dla obu zwrotów (z przodu tułów i głowa w tył, z tyłu tułów do przodu, głowa w dół),
 ## (2) 10 trafień pod rząd mieści się w limicie kąta, (3) głowa zostaje w strefie trafień gracza (10 × 22 px, w kucaniu 13 px),
 ## (4) stopa podporowa przesuwa się ≤ 1 px, a krokowa wraca na miejsce, (5) punkty celowania rozgrywki się nie zmieniają,
-## (6) w strzale widoczny wylot lufy zostaje ≤ 1,5 px od wylotu rozgrywki (tam, skąd leci pocisk) przez całą reakcję, (7) reakcja gaśnie.
+## (6) w strzale widoczny wylot lufy zostaje ≤ 1,5 px od wylotu rozgrywki (tam, skąd leci pocisk) przez całą reakcję, (7) reakcja gaśnie,
+## (8) strzał w trakcie zwrotu (A3a, `shot_fired`): obrót modelu kończy się w klatce strzału, wylot ≤ 1,5 px (wcześniej do ok. 18 px).
 ## Liczenie trafień w player.gd (stłuczenie, seria friendly fire, rodzaj ze źródła) sprawdza --enemytest.
 ##   godot --headless --path prototype -s tools/test_hit_react.gd     → ostatni wiersz: [HIT-REACT] PASS / FAIL
 const Char3D := preload("res://scripts/char3d.gd")
@@ -67,6 +68,7 @@ func _run() -> void:
 	_aim_points()
 	_muzzle()
 	_decay()
+	_turn_shot()
 	print("[HIT-REACT] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
@@ -209,6 +211,59 @@ func _muzzle() -> void:
 			worst <= MUZZLE_MAX_PX)
 	_c.set_gun("m83")
 	_c.clear_hit()
+
+
+## (8) strzał w trakcie zwrotu: celownik przechodzi na drugą stronę, strzał w klatce zwrotu albo kilka klatek później (obrót modelu trwa
+## TURN_TIME ≈ 10 klatek). Jak w grze: weapon_view `_on_shot` woła `shot_fired` przed klatką widoku. Na postoju wylot ≤ 1,5 px. W biegu
+## widoczny wylot pojedynczego strzału odstaje od wylotu rozgrywki już bez zwrotu (1,7–3,3 px, kołysanie barku; nie sprawa A3a), więc tam
+## zwrot nie może dołożyć więcej niż TURN_RUN_EXTRA_PX ponad ten sam strzał bez zwrotu (te same fazy kroku).
+const TURN_RUN_EXTRA_PX := 0.3
+
+
+func _turn_shot() -> void:
+	for gun: String in GUNS:
+		_c.set_gun(gun)
+		var worst := 0.0
+		var at := ""
+		for side: float in [1.0, -1.0]:
+			for deg: int in AIMS:
+				for k in [0, 2, 5, 8]:
+					var d := _turn_shot_dev(gun, "idle", side, deg, k, true)
+					if d > worst:
+						worst = d
+						at = "%s → %s %d°, strzał w klatce %d zwrotu" % ["prawo" if side > 0.0 else "lewo", "lewo" if side > 0.0 else "prawo", deg, k]
+		_check("%s strzał w trakcie zwrotu na postoju: wylot modelu %.2f px od wylotu rozgrywki (≤ %.1f; najgorzej %s)" % [gun, worst, MUZZLE_MAX_PX, at],
+			worst <= MUZZLE_MAX_PX)
+		var w_turn := 0.0
+		var w_base := 0.0
+		for side: float in [1.0, -1.0]:
+			for k in [0, 2, 5, 8]:
+				w_turn = maxf(w_turn, _turn_shot_dev(gun, "run", side, 0, k, true))
+				w_base = maxf(w_base, _turn_shot_dev(gun, "run", side, 0, k, false))
+		_check("%s strzał w trakcie zwrotu w biegu: wylot %.2f px, ten sam strzał bez zwrotu %.2f px (zwrot dokłada ≤ %.1f)" % [gun, w_turn, w_base, TURN_RUN_EXTRA_PX],
+			w_turn <= w_base + TURN_RUN_EXTRA_PX)
+	_c.fire_t = -1.0
+	_c.set_gun("m83")
+
+
+## Odległość widocznego wylotu od wylotu rozgrywki w klatce strzału `k` klatek po przejściu celownika na drugą stronę (turn = false: celownik
+## zostaje, ta sama sekwencja klatek — odniesienie).
+func _turn_shot_dev(gun: String, anim: String, side: float, deg: int, k: int, turn: bool) -> float:
+	_c.clear_hit()
+	_c.fire_t = -1.0
+	var speed := 95.0 if anim == "run" else 0.0
+	_c._phase = 0.0
+	for i in SETTLE:
+		_c.update(DT, anim, side, _aim(float(deg), side), speed)
+	var to := -side if turn else side
+	var aim := _aim(float(deg), to)
+	for f in k + 1:
+		if f == k:
+			_c.shot_fired()
+			_c.fire_t = 0.0
+		_c.update(DT, anim, to, aim, speed)
+	var ap: Array = _c.aim_points(aim, to, false, gun)
+	return (_c.muzzle_px as Vector2).distance_to(ap[1])
 
 
 ## (7) reakcja gaśnie: po 0,6 s sprężyna i krok w spoczynku, głowa jak przed trafieniem.

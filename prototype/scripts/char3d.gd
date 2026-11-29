@@ -253,6 +253,13 @@ var _fing := {}                              ## strona → [[kość, obrót spoc
 var _curl := {"Left": 0.0, "Right": 0.0}     ## zacisk palców w tej klatce (0 = jak w spoczynku, 1 = pełny chwyt); ustawiają go pozy rąk
 static var _hand_cache := {}                 ## nazwa modelu → to samo (pomiar raz na model)
 var _face := 1.0                             ## −1..1: zwrot w trakcie obrotu (1 = w prawo, −1 = w lewo); w połowie postać stoi przodem do kamery
+var _turn_on := false                       ## zwrot na postoju w toku (A3a): stopy stoją w świecie, potem dostawiane po kolei
+var _turn_tail := 0.0                       ## s od końca obrotu modelu (dostawianie stóp)
+var _turn_w := 0.0                          ## udział stóp zwrotu w celu stopy (wygasa, gdy postać ruszy albo kucnie)
+var _turn_feet := {}                        ## strona → stopa w świecie przy rozpoczęciu zwrotu (oś szkieletu obrócona o model_yaw)
+var _turn_first := "Left"                   ## stopa dostawiana jako pierwsza (dalej od swojej pozy postoju)
+var _foot_tgt := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}   ## cel stopy z ostatniej klatki (oś szkieletu)
+var _snap_turn := false                     ## strzał od ostatniej klatki (`shot_fired`): obrót modelu kończy się od razu
 var _cam_c := 1.0                            ## −1..1: po której stronie modelu jest kamera (+1 = +Z, prawy bok); przy obrocie przechodzi płynnie przez 0
 var _grip_depth_offset := 0.0                ## poprzednia korekta głębokości: wybiera ciągłą gałąź rozwiązania IK
 var model_yaw := 0.0                         ## rad: obrót modelu wokół pionu w widoku 3D (czyta view3d.gd zamiast odbicia lustrzanego)
@@ -454,6 +461,8 @@ const AIM_SPRING := 34.0                     ## 1/s: sztywność sprężyny, kt�
 const AIM_STEP := 1.0 / 120.0                ## s: najdłuższy krok całkowania tej sprężyny (dłuższa klatka dzieli się na podkroki)
 const MELEE_GUARD := 0.95                    ## rad: uniesienie ostrza w gardzie (broń biała w spoczynku)
 const TURN_TIME := 0.16                      ## s: obrót postaci przy zmianie kierunku (przodem do kamery)
+const TURN_STEP_T := 0.12                    ## s: krok jednej stopy po zwrocie na postoju (dwie stopy po kolei)
+const TURN_LIFT := 0.05                      ## m: uniesienie stopy w tym kroku
 const UP_REACH := 0.16                       ## m: o tyle dalej od barku jest broń przy celowaniu pionowo w górę
 const CROUCH_DROP := 0.48                    ## m: o tyle niżej są biodra w przysiadzie (poza z kodu i barki nominalne)
 const SPINE_AIM := 0.13                      ## ułamek kąta celowania, o który pochyla się każda z trzech kości kręgosłupa
@@ -1675,6 +1684,66 @@ func aim_points(aim: Vector2, side: float, crouching: bool, gun_key: String, fit
 
 # ---------------------------------------------------------------- klatka
 
+## Strzał broni postaci (weapon_view `_on_shot`, przed klatką widoku): w najbliższym `update` obrót modelu przy zwrocie kończy się od razu,
+## żeby błysk i smuga z widocznej lufy (`muzzle_px`) wyszły tam, skąd leci pocisk (z pozy nominalnej po stronie patrzenia).
+func shot_fired() -> void:
+	_snap_turn = true
+
+## Zwrot na postoju (ANIM_QUALITY_PLAN.md A3a): model obraca się o 180° w TURN_TIME (`model_yaw`), a stopy w tym czasie stoją w świecie
+## w miejscu z chwili zwrotu (piętą / palcami obracają się z ciałem) — bez tego sunęły razem z modelem o ok. 8 px. Po obrocie stopy wracają
+## do pozy postoju krokiem w miejscu: najpierw ta dalej od swojej pozy, potem druga (TURN_STEP_T, uniesienie TURN_LIFT). Strzał kończy
+## obrót od razu (`shot_fired`), więc kroki zaczynają się wtedy od razu. Zwrot w biegu zostaje przy fazie kroku (stopy z klipu biegu).
+## Mocap 100STYLE (TR1) ma tylko nawroty w marszu (1,1–1,7 s, 0,65 m drogi): ściśnięty do 0,16 s bez drogi ślizgał stopy o 8–14 px.
+func _turn_step(delta: float, anim: String, speed: float, flipped: bool) -> void:
+	var standing := anim == "idle" and speed < 10.0 and _posed and delta < 0.1 and _down < 0.01 and _grab_w < 0.01 and not _climbing() \
+			and climb_t < 0.0 and work == 0.0
+	if flipped and standing:
+		_turn_on = true
+		_turn_tail = 0.0
+		_turn_w = 1.0
+		var far := -1.0
+		for side in _foot_tgt:
+			var p: Vector3 = _foot_tgt[side]
+			_turn_feet[side] = Vector3(p.x * cos(model_yaw) + p.z * sin(model_yaw), p.y, -p.x * sin(model_yaw) + p.z * cos(model_yaw))
+			var held := _turn_held(side, model_yaw + (PI if px_flip < 0.0 else -PI))
+			var d := held.distance_to(p)
+			if d > far:
+				far = d
+				_turn_first = side
+	elif flipped:
+		_turn_on = false
+	if not _turn_on:
+		_turn_w = 0.0
+		return
+	if not standing:
+		_turn_w = move_toward(_turn_w, 0.0, delta / 0.08)          # ruszył albo kucnął w trakcie zwrotu: stopy płynnie do pozy stanu
+		if _turn_w <= 0.0:
+			_turn_on = false
+		return
+	if absf(_face - px_flip) < 0.001:
+		_turn_tail += delta
+		if _turn_tail >= TURN_STEP_T * 2.0:
+			_turn_on = false
+			_turn_w = 0.0
+
+## Stopa zwrotu w osi szkieletu przy obrocie `yaw`: punkt w świecie z chwili zwrotu.
+func _turn_held(side: String, yaw: float) -> Vector3:
+	var w: Vector3 = _turn_feet[side]
+	return Vector3(w.x * cos(yaw) - w.z * sin(yaw), w.y, w.x * sin(yaw) + w.z * cos(yaw))
+
+## Cel stopy w trakcie zwrotu: przytrzymana w świecie, potem krok do celu stanu `target` (pierwsza stopa w pierwszej połowie dostawiania).
+func _turn_foot(side: String, target: Vector3) -> Vector3:
+	if not _turn_on or _turn_w <= 0.0 or not _turn_feet.has(side):
+		return target
+	var held := _turn_held(side, model_yaw)
+	held.y = target.y
+	var t0 := 0.0 if side == _turn_first else TURN_STEP_T
+	var u := clampf((_turn_tail - t0) / TURN_STEP_T, 0.0, 1.0)
+	var p := held.lerp(target, smoothstep(0.0, 1.0, u))
+	if u > 0.0 and u < 1.0:
+		p.y += TURN_LIFT * sin(PI * u) * minf(held.distance_to(target) / 0.08, 1.0)
+	return target.lerp(p, _turn_w)
+
 ## anim: idle | run | jump | fall | crouch | crouch_walk | revive | push | down. aim: kierunek celowania na ekranie (y w dół).
 ## speed: |prędkość pozioma| w px/s (tempo kroku). armed=false chowa broń (leżenie).
 func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.0, armed := true, tint := Color.WHITE) -> void:
@@ -1700,8 +1769,13 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 			if float(_plant_u[side]) >= 1.0:
 				_plant[side] = NAN
 				_plant_u[side] = -1.0
-	# obrót zamiast lustra: zwrot dochodzi do kierunku patrzenia w TURN_TIME (sinus: rusza i hamuje łagodnie), przez pozę przodem do kamery
+	# obrót zamiast lustra: zwrot dochodzi do kierunku patrzenia w TURN_TIME (sinus: rusza i hamuje łagodnie), przez pozę przodem do kamery;
+	# strzał w trakcie zwrotu kończy obrót od razu — widoczna lufa w klatce strzału na linii pocisku (ANIM_QUALITY_PLAN.md A3a)
+	if _snap_turn:
+		_snap_turn = false
+		_face = px_flip
 	_face = move_toward(_face, px_flip, delta * 2.0 / TURN_TIME) if _posed and delta < 0.1 else px_flip
+	_turn_step(delta, anim, speed, px_flip != flip_was)
 	_cam_c = sin(PI * 0.5 * _face)
 	model_yaw = -PI * 0.5 + PI * 0.5 * _cam_c
 	_work_w = move_toward(_work_w, work, delta / WORK_TIME) if delta < 0.1 else work
@@ -2749,6 +2823,8 @@ func _pose_legs(e: float) -> void:
 			pole = pole.lerp(Basis(Vector3.UP, -outward * deg_to_rad(6.0)) * Vector3.RIGHT, _stand_w)
 		if _clip_w > 0.0:
 			target = _plant_foot(side, target, sum)                     # po pozie postoju: przytrzymana stopa nie sunie do rozkroku postoju
+		target = _turn_foot(side, target)                           # zwrot na postoju (A3a): stopy stoją w świecie, potem krok w miejscu
+		_foot_tgt[side] = target
 		target += _hit_step_off(side) * planted                     # krok ratunkowy po ciosie (A1) — tylko w postoju; druga stopa stoi
 		if _terrain_w > 0.001:                                    # stopa na gruncie pod sobą (zbocze, stopień) z nachyleniem do skosu
 			target.y += float(_foot_g[side]) * _terrain_w

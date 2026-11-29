@@ -15,6 +15,11 @@ Uruchomienie (z korzenia repo, Blender w PATH):
         oraz szew o najmniejszym błędzie pozy (z --step-sync długość pętli to okres kroku z ruchu stóp), obraca klip przodem do +X
         (średni kierunek miednicy w pętli; --yaw=STOPNIE dokłada obrót) i stawia go na podłodze. Źródła i polecenia klipów gry: `art_src/animations/100style/SOURCE.md`
 
+    blender -b --factory-startup -P prototype/tools/prep_anim3d.py -- --from=PLIK.bvh --exact=3495:3563 --no-hips-yaw --name=turn_swat
+        klip jednorazowy (przejście, ANIM_QUALITY_PLAN.md A3): dokładnie te klatki źródła, bez szukania pętli; przód z pierwszej klatki,
+        biodra tylko w pionie. --no-hips-yaw zdejmuje obrót miednicy wokół pionu (zwrot obraca w grze `model_yaw`). Kandydatów podaje
+        `tools/mocap_events.py`
+
 Źródło klipów gry: `art_src/animations/ual1/` (Quaternius, Universal Animation Library, CC0 — patrz SOURCE.md w tym katalogu), np.
     blender -b --factory-startup -P prototype/tools/prep_anim3d.py -- --from=art_src/animations/ual1/AnimationLibrary_Godot_Standard.glb --map=Sprint_Loop:run --step-sync
 
@@ -188,11 +193,14 @@ def bone_map(src_arm):
     return out
 
 
-def retarget(src_arm, tgt_arm, action, keep_travel, step_sync, rng=None, face=False, turn=0.0):
+def retarget(src_arm, tgt_arm, action, keep_travel, step_sync, rng=None, face=False, turn=0.0, exact=False, no_yaw=False):
     """Przenosi `action` ze szkieletu źródła na nasz; zwraca nową akcję na `tgt_arm`.
     rng: (f0, f1) — wycinek klipu (pętla), zamiast całego zakresu akcji. face (mocap): obrót klipu tak, by średni kierunek miednicy
     w wycinku patrzył w przód, biodra w środku postaci, podłoga klipu (najniższa kość) na naszej podłodze. turn: dodatkowy obrót klipu
-    wokół pionu (°, dodatni = w lewo) — postój mocap stoi przodem, a poza celowania gry zakłada barki skręcone jak w postoju UAL."""
+    wokół pionu (°, dodatni = w lewo) — postój mocap stoi przodem, a poza celowania gry zakłada barki skręcone jak w postoju UAL.
+    exact (--exact, klip jednorazowy, np. zwrot): przód z pierwszej klatki wycinka zamiast średniej, biodra bez przesunięcia w poziomie
+    (ruch daje ciało 2D gry), tylko w pionie. no_yaw (--no-hips-yaw): w każdej klatce cała poza obrócona wokół pionu o tyle, o ile
+    miednica obróciła się od pierwszej klatki — obrót zwrotu daje w grze `model_yaw`, klip niesie tylko kroki i przeniesienie ciężaru."""
     Z = Vector((0, 0, 1))
     sc = bpy.context.scene
     bm = {n: sn for n, sn in bone_map(src_arm).items() if sn}
@@ -250,13 +258,23 @@ def retarget(src_arm, tgt_arm, action, keep_travel, step_sync, rng=None, face=Fa
     floor_a, center = None, None
     if face:
         acc = Vector((0.0, 0.0, 0.0))
-        for f in range(f0, f1):
+        for f in (range(f0, f0 + 1) if exact else range(f0, f1)):
             sc.frame_set(f)
             update()
             acc += forward(s_pose())
         th = math.atan2(fs.y, fs.x) - math.atan2(acc.y, acc.x) + math.radians(turn)
         sw = Matrix.Rotation(th, 4, Z) @ sw                      # s_pose() i hips_at() czytają sw — od teraz klip patrzy w przód spoczynku
-        print("FACE kierunek miednicy w pętli obrócony o %.1f°" % math.degrees(th))
+        print("FACE kierunek miednicy w %s obrócony o %.1f°" % ("pierwszej klatce" if exact else "pętli", math.degrees(th)))
+    sw_face = sw.copy()
+
+    def yaw_at(f):
+        sc.frame_set(f)
+        update()
+        fw = forward(s_pose())
+        return math.atan2(fw.y, fw.x)
+
+    yaw0 = yaw_at(f0) if no_yaw else 0.0
+    yaw_prev, yaw_acc = yaw0, 0.0
 
     def hips_at(f):
         sc.frame_set(f)
@@ -294,6 +312,12 @@ def retarget(src_arm, tgt_arm, action, keep_travel, step_sync, rng=None, face=Fa
     prev, worst = {}, (0.0, "")
     for j in range(f1 - f0 + 1):
         f = f0 + (j + shift) % max(f1 - f0, 1) if shift else f0 + j
+        if no_yaw:                                               # obrót miednicy od pierwszej klatki (odwinięty) zdjęty z całej pozy
+            sw = sw_face
+            y = yaw_at(f)
+            yaw_acc += math.remainder(y - yaw_prev, math.tau)
+            yaw_prev = y
+            sw = Matrix.Rotation(-yaw_acc, 4, Z) @ sw_face
         sc.frame_set(f)
         for b in tgt_arm.pose.bones:
             b.matrix_basis = Matrix.Identity(4)
@@ -311,6 +335,8 @@ def retarget(src_arm, tgt_arm, action, keep_travel, step_sync, rng=None, face=Fa
                     sys.exit("--step-sync działa tylko dla klipów w miejscu (bez --keep-travel)")
                 if face:
                     v = A @ s_now[n].translation - travel * ((f - f0) / max(f1 - f0, 1)) - center
+                    if exact:
+                        v = Vector((0.0, 0.0, 0.0))
                     off = Vector((v.x, v.y, (s_now[n].translation.z - floor_a) - (s_rest["Hips"].translation.z - floor_s)))
                 move(b, off * k)
             set_basis(b, rot)
@@ -412,11 +438,18 @@ if src and src.lower().endswith(".bvh"):
     src_fps = 60.0
     r = [float(x) for x in arg("range", "0:%d" % int((action.frame_range[1] - 1) * src_fps / FPS)).split(":")]
     a, b = int(1 + r[0] * FPS / src_fps), int(1 + r[1] * FPS / src_fps)
-    cyc = [float(x) for x in arg("loop", "0.5:1.6").split(":")]
-    off = int(float(arg("skip", "0.15")) * (b - a))              # początek i koniec odcinka to rozpędzanie i zwroty
-    f0, p = find_cycle(src_arm, action, a + off, b - off, int(round(cyc[0] * FPS)), int(round(cyc[1] * FPS)), "--step-sync" in argv)
+    ex = arg("exact")
+    if ex:                                                       # klip jednorazowy: dokładnie te klatki źródła (60 kl./s), bez szukania pętli
+        e = [float(x) for x in ex.split(":")]
+        f0, p = int(1 + e[0] * FPS / src_fps), int(round((e[1] - e[0]) * FPS / src_fps))
+        print("EXACT klatki źródła %d–%d → %d klatek (%.2f s)" % (e[0], e[1], p, p / FPS))
+    else:
+        cyc = [float(x) for x in arg("loop", "0.5:1.6").split(":")]
+        off = int(float(arg("skip", "0.15")) * (b - a))          # początek i koniec odcinka to rozpędzanie i zwroty
+        f0, p = find_cycle(src_arm, action, a + off, b - off, int(round(cyc[0] * FPS)), int(round(cyc[1] * FPS)), "--step-sync" in argv)
     tgt = load_rig()
-    export(tgt, retarget(src_arm, tgt, action, False, "--step-sync" in argv, (f0, f0 + p), True, float(arg("yaw", "0"))), arg("name", "mocap"))
+    export(tgt, retarget(src_arm, tgt, action, False, "--step-sync" in argv and not ex, (f0, f0 + p), True, float(arg("yaw", "0")),
+                         bool(ex), "--no-hips-yaw" in argv), arg("name", "mocap"))
 elif src:
     bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, src) if not os.path.isabs(src) else src)
     src_arm = max((o for o in bpy.data.objects if o.type == "ARMATURE"), key=lambda o: len(o.data.bones))

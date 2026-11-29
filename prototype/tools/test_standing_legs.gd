@@ -33,6 +33,9 @@ func reset() -> void:
 	c.gun_recoil_rad = 0.0
 	c._aw.clear()
 	c._down = 0.0
+	# świeża postać zwrócona w prawo: inaczej przejścia po postoju w lewo zaczynały się zwrotem na postoju (A3a, krok w miejscu do 0,4 s)
+	c.px_flip = 1.0
+	c._face = 1.0
 
 func geometry(static_pose: bool, action: bool) -> void:
 	var feet: Array[Vector3] = []
