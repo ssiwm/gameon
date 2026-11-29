@@ -1475,7 +1475,7 @@ func _sync_enemies(delta: float) -> void:
 		var body := src.get_node_or_null("Body") as AnimatedSprite2D
 		var pos := Level3D.px_to_m(body.global_position if body != null else src.global_position)
 		# zdarzenia z symulacji 2D → klipy modelu: śmierć (alive = false; węzeł jest tylko chowany), trafienie (błysk), atak (koniec zapowiedzi)
-		var st: Dictionary = _estate.get(id, {"alive": true, "flash": false, "wind": false, "py": NAN, "vy": 0.0})
+		var st: Dictionary = _estate.get(id, {"alive": true, "wind": false, "py": NAN, "vy": 0.0})
 		st["off_dt"] = 0.0
 		var info: Dictionary = src.call("view_info")                          # kontrakt widoku (enemy.gd: view_info) — wszystkie rodzaje z modelem go mają
 		if bool(info.get("as_downed", false)) and String(info.get("outfit_model", "")) != String(e.get_meta("outfit", "")):
@@ -1493,13 +1493,11 @@ func _sync_enemies(delta: float) -> void:
 		var dying: bool = not alive and not bool(e.get("finished"))
 		var flash: bool = body != null and bool(info["flash"])
 		e.call("motion_context", info)
+		e.call("track_hits", info)                                         # reakcja na każde trafienie (`hit_seq`, A6); bez licznika — na początek błysku
 		if alive and body != null:
-			if flash and not bool(st["flash"]):
-				e.call("trigger", "hit")
 			if (info.has("attack_seq") and int(info["attack_seq"]) > int(st.get("attack_seq", 0))) or (not info.has("attack_seq") and bool(st["wind"]) and not winding):
 				e.call("trigger", "attack", String(info.get("attack_action", "")))
 		st["alive"] = alive
-		st["flash"] = flash
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
 		_estate[id] = st

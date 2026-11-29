@@ -4,11 +4,14 @@ extends SceneTree
 ##   godot --path prototype --script tools/shot_enemy_clip3d.gd -- --kinds=wolek,slepiec --anim=walk --clip=walk --out=/tmp/enemy.png [--cols=8] [--px=190]
 ## Ruch w czasie: `--movie=KATALOG [--frames=90] [--sets=human,zombie]` zapisuje klatki PNG (30 kl./s; film składa ffmpeg) — górny wiersz
 ## poza z kodu, pod nim po wierszu na zestaw klipów (bez --sets: zestaw rodzaju ze SPEC).
-## --anim: nazwa animacji gry (idle | walk | windup | sleep; w filmie także attackseq = chód → zapowiedź → cios), --clip: plik z `art/char3d/anim/` (tools/prep_anim3d.py).
+## --anim: nazwa animacji gry (idle | walk | windup | sleep; w filmie także attackseq = chód → zapowiedź → cios, hitseq = trafienia z HIT_AT), --clip: plik z `art/char3d/anim/` (tools/prep_anim3d.py).
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const CharClips := preload("res://scripts/char_clips.gd")
 const CELL_W := 4.2                          ## m: szerokość komórki (Stalker ma 4,4 m wysokości, ale jest wąski)
 const ROW_H := 5.0                           ## m: wysokość wiersza
+## --anim=hitseq (ANIM_QUALITY_PLAN.md A6), pętla 3,2 s: [s, strona świata trafienia (+1 przed wrogiem)] — z przodu, dwa w jednym błysku (0,1 s),
+## z tyłu; od 2,2 s zapowiedź ciosu pod serią. Przez `track_hits` jak view3d.gd; starszy enemy3d.gd bez niej — `trigger("hit")` (film „przed”).
+const HIT_AT := [[0.3, 1], [1.0, 1], [1.07, 1], [1.7, -1], [2.3, 1], [2.45, 1], [2.6, 1], [2.75, 1]]
 var _out := "/tmp/enemy.png"
 var _frames := 0
 var _size := Vector2i(1600, 900)
@@ -123,13 +126,29 @@ func _initialize() -> void:
 		l.add_theme_font_size_override("font_size", 14)
 		_vp.add_child(l)
 
+func _hit(e: Node3D, side: int) -> void:
+	if not e.has_method("track_hits"):
+		e.call("trigger", "hit")
+		return
+	var seq := int(e.get_meta("hit_seq", 0))
+	if seq == 0:
+		e.call("track_hits", {"hit_seq": 0, "alive": true})       # pierwsza wartość bez reakcji
+	e.set_meta("hit_seq", seq + 1)
+	e.call("track_hits", {"hit_seq": seq + 1, "hit_from": side, "alive": true})
+
 func _process(_d: float) -> bool:
 	_frames += 1
 	if _movie != "":
 		var seq_t := fposmod(float(_frames) / 60.0, 2.6)              # --anim=attackseq: chód → zapowiedź ciosu → cios → postój, w pętli
 		for c in _live:
 			var an := String(c[1])
-			if an == "attackseq":
+			if an == "hitseq":
+				var ht := fposmod(float(_frames) / 60.0, 3.2)
+				an = "windup" if ht >= 2.2 else "idle"
+				for at in HIT_AT:
+					if ht >= float(at[0]) and ht - 1.0 / 60.0 < float(at[0]):
+						_hit(c[0] as Node3D, int(at[1]))
+			elif an == "attackseq":
 				an = "walk" if seq_t < 1.0 else ("windup" if seq_t < 1.6 else "idle")
 				if seq_t >= 1.6 and seq_t - 1.0 / 60.0 < 1.6:
 					(c[0] as Node3D).call("trigger", "attack")

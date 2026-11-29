@@ -861,11 +861,25 @@ const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
 const BLEND_RATE := 9.0                    ## 1/s: tempo przechodzenia między pozami bazowymi
+## Reakcja na trafienie z kodu (ANIM_QUALITY_PLAN.md A6): dwunożni bez klipu trafienia — sprężyna drugiego rzędu jak u graczy (char3d.gd A1,
+## te same HIT_OMEGA i HIT_ZETA). Kolejne trafienia dodają się do trwającego ruchu, więc dwa trafienia w jednym błysku to dwa szarpnięcia.
+## Wołek i czworonogi zostają przy klipie „hit” (CLIP_DUR); Stalker nie reaguje wcale — jest nieśmiertelny i nie podaje `hit_seq` ani błysku.
+const HIT_SPRING_KINDS := ["slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik"]
+## Szczyt pojedynczego trafienia (× `clip_amp`): tułów (°, od źródła), ugięcie (m), ręce (m, dłonie odrzucone od źródła i w górę), biodra (m, od źródła)
+const HIT_REACT := Vector4(13.0, 0.04, 0.15, 0.035)
+const HIT_MAX := Vector4(22.0, 0.09, 0.26, 0.06)    ## limity serii trafień
+const HIT_WINDUP_K := 0.5                  ## w zapowiedzi i w ciosie najwyżej połowa siły: reakcja nie zasłania zapowiedzi
+const HIT_BURST := 3                       ## najwięcej reakcji z jednego skoku `hit_seq` (zaległe paczki, wejście w kadr)
 
 var _tilt: Node3D                          ## przechył całego ciała (upadek) wokół stóp
 var _w := {}                               ## wagi póz bazowych (idle / walk / windup / sleep)
 var _clip := ""
 var _clip_t := 0.0
+var _hr_x := Vector4.ZERO                  ## sprężyna reakcji (HIT_SPRING_KINDS): tułów (°, + w tył), ugięcie (m), ręce (m, + w tył), biodra (m, + w tył)
+var _hr_v := Vector4.ZERO
+var _hit_seen := -1                        ## ostatni `hit_seq` z kontraktu widoku (−1: jeszcze żaden — pierwszy przyjmujemy bez reakcji)
+var _hit_flash := false                    ## rodzaje bez `hit_seq`: błysk w poprzedniej klatce (reakcja na zbocze)
+var hit_reacts := 0                        ## liczba reakcji na trafienie (testy)
 var _dead := false
 var _dead_t := 0.0
 var _dead_from := {}                       ## poza w chwili śmierci (płynne wejście w upadek)
@@ -1179,7 +1193,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		# bez ziarna z view3d (narzędzia, testy): rodzaj + kolejny numer egzemplarza — różne fazy, ale ten sam wynik w każdym przebiegu
 		_life_count += 1
 		_life = IdleLife.new(life_seed if life_seed >= 0 else (hash(kind) ^ (_life_count * 7919)) & 0x7fffffff, _spec.get("idle", {}))
-	_life.step(delta, anim == "sleep", not _dead and not alert and anim != "windup" and _clip == "" and _sp == 0 and not _airborne)
+	_life.step(delta, anim == "sleep", not _dead and not alert and anim != "windup" and _clip == "" and _hr_x == Vector4.ZERO and _sp == 0 and not _airborne)
 	_heed_step(delta, anim == "sleep" or anim == "idle")
 	if _spec.get("eye_shine", false) or _spec.has("carry"):
 		_disguise_w = move_toward(_disguise_w, 1.0 if _disguised and not _dead else 0.0, delta / 0.25)
@@ -1229,6 +1243,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			_clip_t += delta
 		if _clip_t >= clip_duration(_clip):
 			_clip = ""
+	_hit_step(delta)
 	var eye_base := float(_spec.get("eye_glow", 1.4))
 	var eye := eye_base
 	# zapowiedź ciosu: oczy rozżarzają się i pulsują (zamiast czerwienienia całego modelu); po ciosie gasną do zwykłej jasności
@@ -1312,6 +1327,9 @@ func _update_flare(anim: String) -> void:
 func trigger(clip: String, action := "") -> void:
 	if _dead or not _spec.get("clips", false) or not CLIP_DUR.has(clip):
 		return
+	if clip == "hit" and kind in HIT_SPRING_KINDS:
+		hit(0.0)                                  # bez strony (narzędzia, starsze wywołania): sprężyna zamiast klipu
+		return
 	if clip == "hit" and _clip == "attack" and _clip_t < 0.8 * clip_duration("attack"):
 		return                                    # trafienie nie przerywa trwającego ciosu
 	_clip = clip
@@ -1325,10 +1343,87 @@ func trigger(clip: String, action := "") -> void:
 		_contact_frame = _motion_weight > 0.0 or bool(_spec.get("burrow_clips", false))
 	_foot_locks.clear()
 
+## Trafienia z kontraktu widoku (view3d.gd, co klatkę): każdy krok `hit_seq` to jedna reakcja (najwyżej HIT_BURST naraz). Pierwszą wartość
+## (nowy model, dołączający klient, −1 przed pierwszą paczką) przyjmuje bez reakcji. Rodzaje bez `hit_seq` reagują na początek błysku.
+## Zwraca liczbę reakcji w tym wywołaniu.
+func track_hits(info: Dictionary) -> int:
+	var n := 0
+	if not info.has("hit_seq"):
+		var fl := bool(info.get("flash", false))
+		if fl and not _hit_flash and not _dead:
+			n = 1
+			hit_reacts += 1
+			trigger("hit")
+		_hit_flash = fl
+		return n
+	var seq := int(info["hit_seq"])
+	if seq < 0:
+		return 0
+	if _hit_seen >= 0 and seq > _hit_seen and not _dead and bool(info.get("alive", true)):
+		n = mini(seq - _hit_seen, HIT_BURST)
+		for i in n:
+			if kind in HIT_SPRING_KINDS:
+				hit(float(info.get("hit_from", 0)))
+			else:
+				hit_reacts += 1
+				trigger("hit")
+	_hit_seen = seq
+	return n
+
+## Reakcja na trafienie sprężyną (HIT_SPRING_KINDS). `from_side`: −1 / +1 strona świata, z której przyszło trafienie (0 = z miejsca).
+func hit(from_side: float) -> void:
+	if _dead or not kind in HIT_SPRING_KINDS:
+		return
+	hit_reacts += 1
+	var rel := signf(from_side) * (1.0 if _face >= 0.0 else -1.0)      # +1 z przodu, −1 z tyłu (oś szkieletu: +x = przód)
+	var dir := rel if rel != 0.0 else -0.3                              # z przodu w tył, z tyłu do przodu; z miejsca lekko do przodu
+	var k := float(_spec.get("clip_amp", 1.0))
+	if is_finite(_motion_remaining) or _prev_anim == "windup" or _clip == "attack":
+		k *= HIT_WINDUP_K
+	var amp := Vector4(HIT_REACT.x * dir, HIT_REACT.y, HIT_REACT.z * dir, HIT_REACT.w * dir) * k
+	_hr_v += amp * (Char3D.HIT_OMEGA / Char3D._hit_peak_k())
+
+## Krok sprężyny reakcji (podkroki jak w char3d.gd), z limitami serii trafień.
+func _hit_step(delta: float) -> void:
+	if _hr_x == Vector4.ZERO and _hr_v == Vector4.ZERO:
+		return
+	var w := Char3D.HIT_OMEGA
+	var z := Char3D.HIT_ZETA
+	var n := maxi(1, ceili(delta / Char3D.AIM_STEP))
+	var h := delta / float(n)
+	for i in n:
+		_hr_v += (-w * w * _hr_x - 2.0 * z * w * _hr_v) * h
+		_hr_x += _hr_v * h
+	for i in 4:
+		if absf(_hr_x[i]) > HIT_MAX[i]:
+			_hr_x[i] = signf(_hr_x[i]) * HIT_MAX[i]
+			if signf(_hr_v[i]) == signf(_hr_x[i]):
+				_hr_v[i] = 0.0
+	if _hr_x.abs().dot(Vector4(1.0, 100.0, 100.0, 100.0)) < 0.01 and _hr_v.abs().dot(Vector4(1.0, 100.0, 100.0, 100.0)) < 0.05:
+		_hr_x = Vector4.ZERO
+		_hr_v = Vector4.ZERO
+
+## 0..1: jak mocno trwa reakcja sprężyną (warstwa spoczynku i nasłuch ustępują jak przy klipie „hit”).
+func _hit_busy() -> float:
+	return clampf(absf(_hr_x.x) / (HIT_REACT.x * 0.25) + absf(_hr_x.z) / (HIT_REACT.z * 0.25), 0.0, 1.0)
+
+## Sprężyna reakcji na pozie dwunożnego (`_pose_biped`, po klipach i ciosie).
+func _apply_hit_spring(p: Dictionary) -> void:
+	var amp := HIT_REACT.x * float(_spec.get("clip_amp", 1.0))
+	p["lean"] = float(p["lean"]) - _hr_x.x
+	p["drop"] = float(p["drop"]) + absf(_hr_x.y)
+	p["hk"] = float(p["hk"]) - 0.9 * clampf(absf(_hr_x.x) / maxf(amp, 0.001), 0.0, 1.0)     # głowa dostaje szarpnięcie z opóźnieniem tułowia
+	var arms := Vector3(-_hr_x.z, 0.6 * absf(_hr_x.z), 0.0)
+	p["hR"] = (p["hR"] as Vector3) + arms
+	p["hL"] = (p["hL"] as Vector3) + arms
+	p["shift"] = float(p["shift"]) - _hr_x.w
+
 ## Śmierć: odtwarza upadek, potem leży, zapada się i `finished` = true. Modele bez klipów kończą od razu.
 func die() -> void:
 	if _dead:
 		return
+	_hr_x = Vector4.ZERO
+	_hr_v = Vector4.ZERO
 	_dead = true
 	_dead_t = 0.0
 	_clip = ""
@@ -1338,6 +1433,8 @@ func die() -> void:
 
 ## Powrót do życia (respawn / reset wroga).
 func revive() -> void:
+	_hr_x = Vector4.ZERO
+	_hr_v = Vector4.ZERO
 	_landing_t = 10.0
 	_landing_strength = 0.0
 	_motion_name = ""
@@ -2941,6 +3038,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		p["fR"] = (p["fR"] as Vector3).lerp(Vector3(float(a[5]), 0.0, 0.0), w * 0.8)
 		p["fL"] = (p["fL"] as Vector3).lerp(Vector3(float(a[6]), 0.0, 0.0), w * 0.8)
 		p["hk"] = lerp(float(p["hk"]), float(a[7]), w)
+	if not _dead and _hr_x != Vector4.ZERO:
+		_apply_hit_spring(p)
 	if not _dead:
 		_sink_y = 0.0
 	_tilt.basis = Basis(Vector3.BACK, tilt)
@@ -2953,8 +3052,9 @@ func _pose_biped(anim: String, delta: float) -> void:
 	_apply_biped(p)
 	if not _dead:
 		var rest_w := (float(_w["idle"]) + float(_w["sleep"])) / maxf(sum, 0.0001)
-		_idle_post(rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * (0.0 if _clip == "hit" else 1.0))
-		_apply_heed(_heed_w * rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * (0.0 if _clip == "hit" else 1.0))
+		var calm := (0.0 if _clip == "hit" else 1.0) * (1.0 - _hit_busy())
+		_idle_post(rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
+		_apply_heed(_heed_w * rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
 		_avert(_lit_w * _disguise_w * rest_w)
 		if _spec.get("morph", false):
 			_morph_post()

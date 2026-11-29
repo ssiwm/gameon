@@ -418,6 +418,88 @@ func geometry(e: Node3D, kind: String) -> void:
 			var error := (sk.global_transform * foot.origin).distance_to(locks[side])
 			check(kind + " stance drift=" + str(error), error < 0.04)
 
+## Szczyt wychylenia tułowia ze sprężyny reakcji po trafieniach `hits` (klatki 60 fps, od chwili pierwszego).
+func _hit_peak(kind: String, hits: Array, from_side: int, winding := false) -> float:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.setup(kind)
+	e.motion_context({"winding": winding, "windup_remaining": 0.6 if winding else 0.0, "windup_duration": 0.8, "grounded": true})
+	var anim := "windup" if winding else "idle"
+	for f in 20: e.pose(1.0 / 60.0, anim, false, Color.WHITE)
+	var seq := 0
+	e.track_hits({"hit_seq": seq, "hit_from": from_side, "alive": true})
+	var peak := 0.0
+	for f in 40:
+		if f in hits:
+			seq += 1
+			e.track_hits({"hit_seq": seq, "hit_from": from_side, "alive": true})
+		e.pose(1.0 / 60.0, anim, false, Color.WHITE)
+		var x := float((e.get("_hr_x") as Vector4).x)
+		if absf(x) > absf(peak): peak = x
+	e.free()
+	return peak
+
+## Reakcja na trafienie (ANIM_QUALITY_PLAN.md A6): licznik z kontraktu widoku, sprężyna dwunożnych, Stalker bez reakcji.
+func hit_react() -> void:
+	for kind in Enemy.SPEC:
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		e.setup(kind)
+		for f in 10: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		check(kind + " hit: first hit_seq is a baseline", e.track_hits({"hit_seq": 12, "hit_from": 1, "alive": true}) == 0)
+		check(kind + " hit: unknown hit_seq (-1) no reaction", e.track_hits({"hit_seq": -1, "hit_from": 1, "alive": true}) == 0)
+		check(kind + " hit: burst capped", e.track_hits({"hit_seq": 22, "hit_from": 1, "alive": true}) == Enemy.HIT_BURST)
+		var spring: bool = kind in Enemy.HIT_SPRING_KINDS
+		if spring:
+			check(kind + " hit: spring moves", (e.get("_hr_v") as Vector4) != Vector4.ZERO and String(e.get("_clip")) == "")
+			var sk: Skeleton3D = e.get("_sk")
+			var bones: Dictionary = e.get("_b")
+			var worst := 0.0
+			for f in 90:
+				e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+				for side in ["Right", "Left"]:
+					var foot: Transform3D = e.call("_gp", bones[side + "Foot"])
+					worst = maxf(worst, absf(foot.origin.y - sk.get_bone_global_rest(bones[side + "Foot"]).origin.y))
+			check(kind + " hit: feet stay planted, error=" + str(worst), worst < 0.03)
+			check(kind + " hit: spring settles", (e.get("_hr_x") as Vector4) == Vector4.ZERO)
+			for i in 12: e.call("hit", 1.0)
+			for f in 6:
+				e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+				check(kind + " hit: series within limits", absf(float((e.get("_hr_x") as Vector4).x)) <= Enemy.HIT_MAX.x + 0.001)
+		elif kind != "stalker" and Enemy.SPEC[kind].get("clips", false):
+			check(kind + " hit: clip unchanged", String(e.get("_clip")) == "hit")
+		e.die()
+		check(kind + " hit: dead no reaction", e.track_hits({"hit_seq": 40, "hit_from": 1, "alive": false}) == 0)
+		e.free()
+	# Dwa trafienia w trakcie jednego błysku (0,1 s) to dwie reakcje: druga dokłada się do pierwszej.
+	for kind in Enemy.HIT_SPRING_KINDS:
+		var one := _hit_peak(kind, [0], 1)
+		var two := _hit_peak(kind, [0, 4], 1)
+		var back := _hit_peak(kind, [0], -1)
+		var wind := _hit_peak(kind, [0], 1, true)
+		check(kind + " hit: front pushes torso back, peak=" + str(one), one > 3.0)
+		check(kind + " hit: second hit in one flash adds, %.2f > %.2f" % [two, one], two > one * 1.3)
+		check(kind + " hit: from behind leans forward, peak=" + str(back), back < -3.0)
+		check(kind + " hit: half strength in windup, %.2f vs %.2f" % [wind, one], absf(wind) < absf(one) * 0.6)
+	# Stalker: nieśmiertelny, bez błysku i bez `hit_seq` — żadnej reakcji, także wywołanej wprost.
+	var st: Node3D = Enemy.new()
+	root.add_child(st)
+	st.setup("stalker")
+	for f in 5: st.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var n: int = st.track_hits({"kind": "stalker", "alive": true, "flash": false})
+	st.call("hit", 1.0)
+	st.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	check("stalker hit: no reaction", n == 0 and int(st.get("hit_reacts")) == 0 and (st.get("_hr_x") as Vector4) == Vector4.ZERO and String(st.get("_clip")) == "")
+	# Rodzaje bez licznika (Żyła, Pijawka, gniazdo): reakcja na początek błysku, raz na błysk.
+	var v: Node3D = Enemy.new()
+	root.add_child(v)
+	v.setup("nest")
+	var a: int = v.track_hits({"alive": true, "flash": true})
+	var b: int = v.track_hits({"alive": true, "flash": true})
+	check("flash fallback: one reaction per flash", a == 1 and b == 0 and String(v.get("_clip")) == "hit")
+	st.free()
+	v.free()
+
 func check(label: String, ok: bool) -> void:
 	total += 1
 	if not ok:
@@ -430,6 +512,7 @@ func _process(_dt: float) -> bool:
 	library_check()
 	priest_gait()
 	stalker_facing()
+	hit_react()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()
 		root.add_child(e)

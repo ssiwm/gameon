@@ -94,6 +94,13 @@ var alive := true
 var winding := false
 var visual_attack_seq := 0
 var visual_attack_action := ""
+## Trafienia dla widoku (ANIM_QUALITY_PLAN.md A6): licznik liczy serwer, klient dostaje go w `_sync`. Każdy krok licznika to jedna reakcja
+## modelu 3D — także kolejne trafienie w trakcie błysku. Śrut i seria w jednej klatce fizyki to jeden krok.
+var hit_seq := 0
+var hit_from := 0               ## −1 / +1: strona świata, z której przyszło ostatnie trafienie; 0 = z góry albo z miejsca
+var _hit_frame := -1            ## klatka fizyki ostatniego kroku `hit_seq`
+var _view_hit_seq := -1         ## klient: `hit_seq` z ostatniej paczki (−1 przed pierwszą — dołączający nie reaguje na stare trafienia)
+var _view_hit_from := 0
 var _windup_duration := 0.0
 var _view_windup_remaining := 0.0
 var _view_windup_duration := 0.0
@@ -1506,6 +1513,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 		var w_hit := int(info.get("w", -1))
 		_note_elite_dmg(dmg, String(Weapons.base_def(w_hit).key) if Weapons.is_valid(w_hit) else String(info.get("type", "other")))
 	_flash = 0.1
+	var hdir: Vector2 = info.get("dir", Vector2.ZERO)
+	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0)        # `dir` biegnie od strzelca do wroga
 	if not bool(_def.get("stun_resist", false)):                       # elita (Rzeźnik) nie chwieje się od trafień i nie traci zapowiedzi od ogłuszenia
 		_stagger = maxf(_stagger, 0.12 + float(info.get("stun", 0.0)))
 		if float(info.get("stun", 0.0)) >= WINDUP_INTERRUPT_STUN:
@@ -1565,6 +1574,8 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	_alert_cd = ALERT_COOLDOWN
 	_beh.on_damaged()
 	_flash = 0.1
+	var dxh := from_pos.x - global_position.x
+	_note_hit(0.0 if absf(dxh) < 1.0 else signf(dxh))
 	if not bool(_def.get("stun_resist", false)):
 		_stagger = 0.12
 	Vfx.blood(get_parent(), global_position + Vector2(0, -8), (global_position - from_pos).normalized(), 5)
@@ -1576,6 +1587,14 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 		_die()
 	else:
 		_beh.on_hit(false)
+
+## Serwer przyjął trafienie: następny krok `hit_seq` dla widoku (A6), najwyżej jeden na klatkę fizyki (śrut, wybuch z odłamkami).
+func _note_hit(from_side: float) -> void:
+	hit_from = int(from_side)
+	var f := Engine.get_physics_frames()
+	if f != _hit_frame:
+		_hit_frame = f
+		hit_seq += 1
 
 func _die() -> void:
 	_log_elite_kill()
@@ -1658,11 +1677,14 @@ func _send_state(delta: float) -> void:
 		return
 	_net_timer = 0.05
 	var info := view_info()
-	_sync.rpc(global_position, hp, active, alive, winding, _sp, _ai, _facing, float(info["windup_remaining"]), float(info["windup_duration"]), bool(info["grounded"]), _beh.net_bits())
+	_sync.rpc(global_position, hp, active, alive, winding, _sp, _ai, _facing, float(info["windup_remaining"]), float(info["windup_duration"]), bool(info["grounded"]), _beh.net_bits(), hit_seq, hit_from)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_winding: bool, new_sp := 0, new_ai := -1, new_face := 0.0, wind_remaining := 0.0, wind_duration := 0.0, grounded := true, beh_bits := -1) -> void:
+func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_winding: bool, new_sp := 0, new_ai := -1, new_face := 0.0, wind_remaining := 0.0, wind_duration := 0.0, grounded := true, beh_bits := -1, new_hit_seq := -1, new_hit_from := 0) -> void:
 	_remote_pos = pos
+	if new_hit_seq >= 0:
+		_view_hit_seq = new_hit_seq       # licznik, nie zdarzenie: zgubiona paczka nie gubi trafienia, kolejna niesie sumę
+		_view_hit_from = new_hit_from
 	if beh_bits >= 0:
 		_beh.apply_net_bits(beh_bits)     # stan zachowania (skorupa Łupacza) — także u dołączającego w trakcie walki
 	if new_hp < hp - 0.01:
@@ -1690,7 +1712,8 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 ## Kontrakt widoku (view3d.gd: `_sync_enemies`): to, co model 3D musi wiedzieć o wrogu, podane jawnie — zamiast zgadywania z prywatnych pól
 ## (`_sp`), z koloru sprite'a (błysk trafienia) i ze ścieżki skryptu (rodzaj). Tę samą metodę mają Stalker, Żyła, Pijawka i gniazdo.
 ## Klucze: kind (rodzaj modelu), alive, winding (zapowiedź ciosu), sp (stan specjalny Wołka), flash (świeże trafienie), ai (stan AI, `Ai`),
-## alert (reakcja „zauważył cię": oczy rozżarzone, wróg stoi i patrzy na źródło).
+## alert (reakcja „zauważył cię": oczy rozżarzone, wróg stoi i patrzy na źródło), hit_seq / hit_from (licznik trafień i strona ostatniego, A6;
+## bez nich — Stalker, Żyła, Pijawka, gniazdo — widok reaguje na początek błysku).
 ## Zdarzenie prezentacji rozstrzygniętego ataku, także chybionego; przerwanie nie wysyła zdarzenia.
 func visual_attack(action := "") -> void:
 	if not NoiseMgr.is_server():
@@ -1719,6 +1742,9 @@ func view_info() -> Dictionary:
 	d["attack_action"] = visual_attack_action
 	d["grounded"] = is_on_floor() if NoiseMgr.is_server() else _view_grounded
 	d["heed"] = Vector3(_heed_pos.x - global_position.x, _heed_pos.y - global_position.y, 1.0 if _heed_t > 0.0 else 0.0)
+	var srv := NoiseMgr.is_server()
+	d["hit_seq"] = hit_seq if srv else _view_hit_seq           # −1: klient przed pierwszą paczką (enemy3d.gd `track_hits`)
+	d["hit_from"] = hit_from if srv else _view_hit_from
 	return d
 
 ## Głos gatunku dla zdarzenia (`enemy_defs.gd`: voice); gatunek bez wpisu milczy.
