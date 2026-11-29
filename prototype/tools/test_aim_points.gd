@@ -46,7 +46,7 @@ func _process(_d: float) -> bool:
 						_c.gun_kick_px = 0.0
 						_c.recoil_px = 0.0
 						_c.reload_t = -1.0
-						_c.hit_t = -1.0
+						_c.clear_hit()
 						_settle("crouch" if crouch else "idle", aim, side)
 						var ap: Array = _c.aim_points(aim, side, crouch, gun)
 						var dev := (_c.muzzle_px as Vector2).distance_to(ap[1])
@@ -62,7 +62,7 @@ func _process(_d: float) -> bool:
 						_c.gun_kick_px = 4.0
 						_c.recoil_px = 4.0
 						_c.reload_t = 0.5
-						_c.hit_t = 0.2
+						_c.hit(1.0, "melee")
 						_settle("crouch_walk" if crouch else "run", aim, side, 95.0)
 						var ap2: Array = _c.aim_points(aim, side, crouch, gun)
 						if not (ap2[0] as Vector2).is_equal_approx(ap[0]) or not (ap2[1] as Vector2).is_equal_approx(ap[1]):
@@ -83,7 +83,7 @@ func _process(_d: float) -> bool:
 		_c.gun_kick_px = 0.0
 		_c.recoil_px = 0.0
 		_c.reload_t = -1.0
-		_c.hit_t = -1.0
+		_c.clear_hit()
 		_settle("idle", aim, 1.0)
 		var ap: Array = _c.aim_points(aim, 1.0, false, key, fit)
 		var ap0: Array = _c.aim_points(aim, 1.0, false, key, 0)

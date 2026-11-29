@@ -10,6 +10,7 @@ const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
 const Enemy := preload("res://scripts/enemy.gd")
 const EnemyMotion := preload("res://scripts/enemy_motion.gd")
 const Player := preload("res://scripts/player.gd")
+const Char3D := preload("res://scripts/char3d.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Sprites := preload("res://scripts/sprites.gd")
@@ -675,8 +676,11 @@ func _test_wolek_boulder() -> void:
 	player.deliver_chip(0.5, player.global_position + Vector2(40.0, 0.0), "boulder")
 	check("głaz/gracz: w niewrażliwości kolejne trafienie jest ignorowane", player.hp == 3 and is_equal_approx(player.chip, 0.5))
 	player._invuln = 0.0
+	var seq0: int = player.hit_seq
 	player.deliver_chip(0.5, player.global_position + Vector2(40.0, 0.0), "boulder")
 	check("głaz/gracz: drugie trafienie = 1 realny HP, stłuczenie zerowe", player.hp == 2 and player.chip == 0.0, "hp=%d chip=%.1f" % [player.hp, player.chip])
+	check("reakcja 3D (A1): stłuczenie zamienione w serce to dokładnie jedno trafienie (hit_seq +1, rodzaj bullet, z prawej)",
+		player.hit_seq == seq0 + 1 and Char3D.HIT_KINDS[player.hit_kind] == "bullet" and player.hit_from == 1, "hit_seq +%d %s from %d" % [player.hit_seq - seq0, Char3D.HIT_KINDS[player.hit_kind], player.hit_from])
 	player._invuln = 0.0
 	player.deliver_chip(0.5, player.global_position + Vector2(40.0, 0.0), "boulder")
 	player.apply_heal(1)
@@ -796,8 +800,13 @@ func _test_director_composition() -> void:
 	# punkt środka siatki na 1.3 leży w hali Żyły — człowiek jest w niej dopiero po wyważeniu bramy (DESTRUCTION_CONTENT_PLAN.md W2), więc drzwi
 	# drewniane i metalowe wyważone jak w `--maptest`; przy zamkniętej bramie dyrektor słusznie nie ma skąd dojść
 	var dopen: Array = level.open_doors_for_check()
-	D._spawn_group([player])
-	await get_tree().physics_frame
+	# miejsce losuje `_pick_spot` (PICK_TRIES losowych punktów siatki): seria prób bez trafienia zdarza się rzadko, ale zdarza (CI #855) —
+	# test sprawdza, że funkcja stawia grupę, więc daje jej do trzech losowań
+	for _try in 3:
+		D._spawn_group([player])
+		await get_tree().physics_frame
+		if D._roamers.size() > spawned_before:
+			break
 	level.close_doors_after_check(dopen)
 	check("skład/spawn: `_spawn_group` z kontekstem stawia grupę wędrowców (na punkcie siatki 380–640 px od gracza)", D._roamers.size() > spawned_before, "%d, gracz kol. %d r. %d" % [D._roamers.size() - spawned_before, int(player.global_position.x / 16.0), int(player.global_position.y / 16.0)])
 	player.global_position = keep_pos
@@ -1502,10 +1511,25 @@ func _test_scaled_damage() -> void:
 func _test_forced_hit() -> void:
 	player.hp = 5
 	player._invuln = 0.5
+	var seq0: int = player.hit_seq
 	player.deliver_hit(1, player.global_position + Vector2(10, 0), "test")
 	check("niewrażliwość: zwykłe trafienie jest ignorowane", player.hp == 5, "hp %d" % player.hp)
+	check("reakcja 3D (A1): odrzucone trafienie nie zmienia hit_seq", player.hit_seq == seq0)
 	player.deliver_hit(1, player.global_position + Vector2(10, 0), "test", true)
 	check("niewrażliwość: wymuszone trafienie przechodzi", player.hp == 4, "hp %d" % player.hp)
+	check("reakcja 3D (A1): przyjęte trafienie — hit_seq +1, cios z prawej", player.hit_seq == seq0 + 1 and player.hit_from == 1 and Char3D.HIT_KINDS[player.hit_kind] == "melee")
+	# rodzaj ze źródła rozstrzyga serwer: wybuch z lewej
+	player._invuln = 0.0
+	player.deliver_hit(1, player.global_position + Vector2(-30, -4), "blast")
+	check("reakcja 3D (A1): wybuch z lewej — rodzaj blast, strona −1", Char3D.HIT_KINDS[player.hit_kind] == "blast" and player.hit_from == -1 and player.hit_seq == seq0 + 2)
+	# friendly fire: seria w czasie FF_COOLDOWN to najwyżej jedna reakcja
+	player._ff_cd = 0.0
+	var seq1: int = player.hit_seq
+	for i in 6:
+		player.deliver_ff(player.global_position + Vector2(-50, 0), 0)
+	check("reakcja 3D (A1): seria friendly fire dodaje najwyżej 1 (rodzaj ff)", player.hit_seq - seq1 == 1 and Char3D.HIT_KINDS[player.hit_kind] == "ff", "+%d" % (player.hit_seq - seq1))
+	player._ff_cd = 0.0
+	player._kick = 0.0
 	player._invuln = 0.0
 	player.hp = 5
 	await get_tree().physics_frame

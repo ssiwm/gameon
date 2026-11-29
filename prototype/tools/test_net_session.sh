@@ -7,6 +7,8 @@
 # 5. Raport po akcji (RESULTS_PLAN.md): gotowość klienta dochodzi do hosta, poziomy z misji i rozbicie złomu do wszystkich.
 # 11. Praca przy stanowisku (WORKSHOP_IMMERSION_PLAN.md R2): kolega widzi `station` i stoi przy stole, dźwięk stanowiska przez RPC.
 # 6. Bateria 4,5 V (BATTERY_PLAN.md): klient z 20% baterii bierze baterię z ziemi — rozstrzyga serwer, dolicza właściciel.
+# 12. Trafienia (ANIM_QUALITY_PLAN.md A1): hit_seq, hit_from i hit_kind u hosta, klienta i dołączającego; seria sojusznika = jedna reakcja,
+#     dołączający bez reakcji na trafienia sprzed wejścia.
 # 7. Ładowarka (BATTERY_PLAN.md B3): klient przy ładowarce B1 ładuje się u siebie, serwer widzi, że ładowarka pracuje.
 # 8. Zniszczenia (DESTRUCTION_PLAN.md D0–D3): rany ściany, deski ostrzelane kulami (HP i przestrzeliny, SHOOT_DESTRUCTION_PLAN.md S1), rozbicie,
 #    powrót do migawki z przebudzenia bossa i wipe na 1.2, a złamany stempel
@@ -155,6 +157,24 @@ godot --headless --path . -- --join=127.0.0.1 --port=8967 --batterynet=5 --autoq
 wait $HOST
 grep -a -q "\[BATTERY-NET\] host client_pct=\(6[89]\|7[0-9]\) taken=true" "$LOG/battery_host.log" && ok "host: klient z 20% wziął baterię, bat_pct po replikacji ok. 70%" || fail "host: $(grep -a "\[BATTERY-NET\]" "$LOG/battery_host.log")"
 grep -a -q "\[BATTERY-NET\] client battery=12[0-9] pct=\(6[89]\|7[0-9]\)" "$LOG/battery_client.log" && ok "klient: +90 s baterii od serwera" || fail "klient: $(grep -a "\[BATTERY-NET\]" "$LOG/battery_client.log")"
+
+echo "== trafienia (reakcja 3D) =="
+# ANIM_QUALITY_PLAN.md A1: hit_seq / hit_from / hit_kind ustawia właściciel po przyjęciu trafienia (apply_*), synchronizator rozsyła je u hosta,
+# klienta i dołączającego; seria sojusznika to jedna reakcja, a dołączający nie gra reakcji na trafienia sprzed wejścia
+godot --headless --path . -- --host --nobot --mission=z1_m1 --port=8969 --hitnet=6 --autoquit=45 >"$LOG/hit_host.log" 2>&1 &
+HOST=$!
+sleep 3
+godot --headless --path . -- --join=127.0.0.1 --port=8969 --hitnet=1 --autoquit=36 >"$LOG/hit_a.log" 2>&1 &
+CA=$!
+for _ in $(seq 80); do grep -a -q "\[HIT-NET\] host mid" "$LOG/hit_host.log" && break; sleep 0.25; done
+godot --headless --path . -- --join=127.0.0.1 --port=8969 --hitnet=1 --autoquit=20 >"$LOG/hit_b.log" 2>&1
+wait $CA
+wait $HOST
+grep -a -q "\[HIT-NET\] host mid seq=3 from=-1 kind=ff reacts=3" "$LOG/hit_host.log" && ok "host: wybuch, stłuczenie i seria sojusznika — trzy reakcje, ostatnia ff z lewej" || fail "host: $(grep -a "\[HIT-NET\]" "$LOG/hit_host.log")"
+grep -a -q "\[HIT-NET\] client mid seq=3 from=-1 kind=ff reacts=3" "$LOG/hit_a.log" && ok "klient: te same trzy reakcje u właściciela" || fail "klient: $(grep -a "\[HIT-NET\]" "$LOG/hit_a.log")"
+grep -a -q "\[HIT-NET\] joiner pre seq=3 from=-1 kind=ff reacts=0" "$LOG/hit_b.log" && ok "dołączający: stan trafień sprzed wejścia bez reakcji" || fail "dołączający: $(grep -a "\[HIT-NET\]" "$LOG/hit_b.log")"
+grep -a -q "\[HIT-NET\] joiner post seq=4 from=1 kind=melee reacts=1" "$LOG/hit_b.log" && ok "dołączający: cios z prawej po wejściu — jedna reakcja" || fail "dołączający: $(grep -a "\[HIT-NET\] joiner post" "$LOG/hit_b.log")"
+grep -a -q "\[HIT-NET\] host post seq=4 from=1 kind=melee reacts=4" "$LOG/hit_host.log" && grep -a -q "\[HIT-NET\] client post seq=4 from=1 kind=melee reacts=4" "$LOG/hit_a.log" 	&& ok "host i klient: cios z prawej — czwarta reakcja" || fail "post: $(grep -a "\[HIT-NET\] .* post" "$LOG/hit_host.log" "$LOG/hit_a.log")"
 
 echo "== ładowarka =="
 # BATTERY_PLAN.md B3: klient przy ładowarce B1 ładuje się u siebie (właściciel), stan „pracuje” rozstrzyga serwer i rozsyła RPC

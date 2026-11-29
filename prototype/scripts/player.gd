@@ -155,6 +155,11 @@ var pumping := false            ## drezyna (handcar.gd): gracz pompuje — nie c
 var bleed_left := 0.0
 var weapon := 0                 ## id broni w ręku (replikowane); ustawia kontroler
 var last_hit_source := ""       ## serwer: źródło ostatniego ciosu (deliver_hit) — dziennik sesji zapisuje je przy upadku
+## Trafienie dla animacji 3D (ANIM_QUALITY_PLAN.md A1): ustawia właściciel postaci, gdy przyjmie trafienie (apply_hit / apply_chip / apply_ff),
+## replikowane ON_CHANGE. Każda zmiana `hit_seq` to jedna reakcja modelu u wszystkich — także trafienie bez utraty serca i seria w niewrażliwości.
+var hit_seq := 0
+var hit_from := 0               ## −1 / +1: strona świata, z której przyszło ostatnie trafienie; 0 = z góry albo z miejsca
+var hit_kind := 0               ## indeks w Char3D.HIT_KINDS
 ## Stan broni dla widoku u pozostałych peerów (replikowane): faza, ładowanie szyny, ogień ciągły,
 ## zestaw (główna A, główna B, biała) — serwer z niego dobiera, do jakiej broni upuszczać amunicję.
 ## Kosmetyczna akcja: numer, rodzaj, broń, wariant; zegar = czas całkowity i czas od początku.
@@ -395,6 +400,7 @@ func _refresh_look_sprites() -> void:
 
 ## Animacja z (replikowanego) stanu — działa też dla zdalnych graczy i bota.
 func _update_sprite() -> void:
+	_track_hit()
 	if is_on_floor() if not _is_remote else absf(velocity.y) < 5.0:
 		_c3_air_t = 0.0
 		_c3_jumped = false
@@ -452,7 +458,10 @@ func _char3d_name() -> String:
 func _look_code() -> int:
 	return look if Look.is_valid(look) else Look.code(0 if display_id % 2 == 1 else 1, 0)
 
-var _c3_hp := -1                       ## ostatnie zdrowie widziane przez animację 3D (wykrycie trafienia)
+var _c3_hit_seq := -1                  ## ostatnie `hit_seq` widziane przez animację 3D (pierwsza wartość po pojawieniu się bez reakcji)
+var _synced := false                   ## u zdalnego peera: przyszła już pierwsza paczka stanu (licznik trafień z niej to punkt wyjścia, A1)
+var _hit_new := false                  ## w tej klatce przyszło nowe trafienie do pokazania (`_track_hit`)
+var hit_reacts := 0                    ## ile reakcji na trafienie pokazał ten peer dla tej postaci (testy sieci, także bez modelu 3D)
 var _c3_was_air := false
 var _c3_air_vy := 0.0                  ## największa prędkość spadania w ostatnim locie (siła lądowania)
 var _c3_climbed := false               ## podciągnięcie już odegrane w tym locie
@@ -565,10 +574,9 @@ func _update_char3d() -> void:
 	var st := _char_anim()
 	var anim := String(st[0])
 	var vx := float(st[1])
-	# zdarzenia dla animacji 3D: rekoil po utracie zdrowia, amortyzacja lądowania, bieg tyłem (z replikowanego stanu — także zdalni gracze)
-	if hp < _c3_hp and not dead:
-		c3d.hit_t = 0.0
-	_c3_hp = hp
+	# zdarzenia dla animacji 3D: reakcja na trafienie (`_track_hit`), amortyzacja lądowania, bieg tyłem (z replikowanego stanu — także zdalni gracze)
+	if _hit_new:
+		c3d.hit(float(hit_from), String(Char3D.HIT_KINDS[clampi(hit_kind, 0, Char3D.HIT_KINDS.size() - 1)]))
 	if not grounded:
 		_c3_air_vy = maxf(_c3_air_vy, velocity.y)
 	elif _c3_was_air:
@@ -676,7 +684,7 @@ func _setup_sync() -> void:
 	sync.replication_interval = 0.05
 	sync.delta_interval = 0.05
 	var cfg := SceneReplicationConfig.new()
-	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots"]:
+	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
 	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":is_bot", ":display_id"]:
@@ -685,6 +693,7 @@ func _setup_sync() -> void:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	sync.replication_config = cfg
+	sync.synchronized.connect(func() -> void: _synced = true)
 	add_child(sync)
 
 func _setup_local() -> void:
@@ -2528,6 +2537,38 @@ func deliver_chip(amount: float, from_pos: Vector2, source := "") -> void:
 	else:
 		apply_chip.rpc_id(get_multiplayer_authority(), amount, from_pos)
 
+## Rodzaj trafienia dla reakcji modelu 3D (A1) ze źródła ciosu — rozstrzyga serwer w `deliver_hit`.
+static func hit_kind_for(source: String, force := false) -> String:
+	match source:
+		"blast", "prop", "collapse":
+			return "blast"
+		"acid":
+			return "bullet"
+		"boulder", "nest_fire":
+			return "chip"
+	return "grab" if force and source != "test" else "melee"
+
+## Nowe trafienie z replikowanego `hit_seq` (A1) — u każdego peera, także bez modelu 3D. Pierwszą wartość po pojawieniu się postaci
+## (dołączający, nowa scena) przyjmuje bez reakcji; martwa postać nie reaguje (upadek ma własny ruch).
+func _track_hit() -> void:
+	_hit_new = false
+	if NoiseMgr.has_network() and not is_multiplayer_authority() and not _synced:
+		return                                         # postać dołączającego przed pierwszą paczką ma domyślne 0 (spawn własnym RPC, bez stanu)
+	if _c3_hit_seq < 0:
+		_c3_hit_seq = hit_seq
+	elif hit_seq != _c3_hit_seq:
+		_c3_hit_seq = hit_seq
+		_hit_new = not dead
+		if _hit_new:
+			hit_reacts += 1
+
+## Właściciel przyjął trafienie: następna reakcja modelu 3D u wszystkich (A1).
+func _note_hit(from_pos: Vector2, kind: String) -> void:
+	var dx := from_pos.x - global_position.x
+	hit_from = 0 if absf(dx) < 1.0 else int(signf(dx))
+	hit_kind = maxi(0, Char3D.HIT_KINDS.find(kind))
+	hit_seq += 1
+
 @rpc("any_peer", "call_remote", "reliable")
 func apply_chip(amount: float, from_pos: Vector2) -> void:
 	if not is_multiplayer_authority() or dead or _invuln > 0.0 or not _from_server() or amount <= 0.0:
@@ -2535,9 +2576,10 @@ func apply_chip(amount: float, from_pos: Vector2) -> void:
 	chip += amount
 	if chip >= 1.0 - 0.001:
 		chip = maxf(0.0, chip - 1.0)
-		apply_hit(1, from_pos)
+		apply_hit(1, from_pos, false, "bullet")             # stłuczenie zamienione w serce: jedna reakcja, w apply_hit
 		return
 	_invuln = CHIP_INVULN
+	_note_hit(from_pos, "chip")
 	_flash = 0.15
 	Vfx.blood(_fx_root(), global_position + Vector2(0, -9), (global_position - from_pos).normalized(), 3)
 	Audio.play_variant(voice_key("player_hurt"), 2, Audio.BUS_PLAYER, -12.0)
@@ -2593,6 +2635,7 @@ func apply_ff(from_pos: Vector2) -> void:
 	if _ff_cd > 0.0:
 		return
 	_ff_cd = FF_COOLDOWN
+	_note_hit(from_pos, "ff")
 	Audio.play_variant_at(voice_key("player_hurt"), 2, global_position, Audio.BUS_PLAYER, -12.0, 1.15)
 	NoiseMgr.add_noise(NoiseMgr.N_FF, global_position, "ff")
 	if not is_bot:
@@ -2653,16 +2696,18 @@ func hurt_point(pos: Vector2) -> Vector2:
 ## `force`: cios omija niewrażliwość po trafieniu (kara za nieudane QTE Pijawki nie może zniknąć, bo chwilę wcześniej ugryzł trzosek).
 func deliver_hit(amount: int, from_pos: Vector2, source := "", force := false) -> void:
 	last_hit_source = source
+	var kind := hit_kind_for(source, force)
 	if not NoiseMgr.has_network() or is_multiplayer_authority():
-		apply_hit(amount, from_pos, force)
+		apply_hit(amount, from_pos, force, kind)
 	else:
-		apply_hit.rpc_id(get_multiplayer_authority(), amount, from_pos, force)
+		apply_hit.rpc_id(get_multiplayer_authority(), amount, from_pos, force, kind)
 
 @rpc("any_peer", "call_remote", "reliable")
-func apply_hit(amount: int, _from_pos: Vector2, force := false) -> void:
+func apply_hit(amount: int, _from_pos: Vector2, force := false, kind := "melee") -> void:
 	if not is_multiplayer_authority() or dead or (_invuln > 0.0 and not force) or not _from_server() or amount <= 0:
 		return
 	hp -= amount
+	_note_hit(_from_pos, kind)
 	_invuln = INVULN_AFTER_HIT
 	_flash = 0.25
 	Vfx.blood(_fx_root(), global_position + Vector2(0, -9), (global_position - _from_pos).normalized(), 8)
