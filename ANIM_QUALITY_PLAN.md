@@ -4,7 +4,8 @@
 zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (§6.6): A6. A6 pkt 1–2 w 1.7.719 (wynik w A6), pkt 3
 (wtórny ruch) jako A6b w 1.7.720 — Kapłan (wynik w A6); A6c w 1.7.721 — nowy model Kapłana z Meshy, pazury, pierścień szaty
 (wynik w A6); A6c w 1.7.722 — nowy Rzeźnik z Meshy, tasak w pazurach, fartuch na łuku sprężyn (wynik w A6). A4 w 1.7.723 —
-przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4).
+przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4). A3b w 1.7.724 — ruszanie i zatrzymanie z kodu
+(`Char3D.transitions`, wynik w A3 pkt 4).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -246,6 +247,23 @@ powstały przed dopasowaniem kroku do prędkości (#847), więc część wad moc
 4. **Ocena A3a na filmie w skali gry.** Dopiero gdy zwrot wyraźnie poprawia ruch, w ten sam sposób ruszanie i hamowanie:
    - `start`: 0,25–0,4 s od ruszenia, pierwsze dwa kroki; przechodzi w fazę kroku biegu;
    - `stop`: od chwili hamowania (`_braking`) do zatrzymania, pochylenie do tyłu, dostawienie stopy; `_plant_foot` zostaje na wierzchu.
+
+   **Wynik A3b (1.7.724):** klipy z mocapu odpadły z tego samego powodu co przy zwrocie — w nagraniach ruszanie trwa ok. 0,5 s do
+   1,3 m/s, a gra rozpędza postać do 7,8 m/s w ok. 0,08 s i hamuje w 4 klatki, więc klip ślizgałby stopy. Zamiast klipów dwie krótkie
+   krzywe z kodu na wierzchu mieszanki stanów (`_start_stop_motion`, `_start_stop_pose`), siła `Char3D.transitions` (0 = bez A3b):
+   - zatrzymanie z biegu (0,45 s): przysiad na ugiętych kolanach (do 0,10 m) i wybieg tułowia do przodu po zatrzymaniu nóg (do 10°)
+     z małym odbiciem; siła ze szczytu prędkości sprzed hamowania (bieg 95 px/s, kucanie 45 px/s ×0,6). Pełne zatrzymanie: biodra
+     najniżej 0,6 px niżej, tułów +3,4°;
+   - ruszanie z miejsca (0,30 s): wypad — biodra 0,06 m niżej i tułów 4,5° do przodu ponad pochylenie biegu, płynne wejście do szczytu
+     po ok. 0,09 s (ostre wejście dokładało ok. 5° tułowia w pierwszej klatce). Pochylenie ograniczone strefą trafień: przy 6–8° czubek
+     głowy w pełnym biegu wychodził 0,1–0,4 px poza 5 px;
+   - przerwanie: ponowny ruch wygasza krzywą w 0,1 s; zatrzymanie w trakcie wypadu słabsze o bieżący wypad, żeby obie krzywe nie złożyły
+     się w skok pozy.
+   Stopy bez zmian (`_plant_foot`: zatrzymanie 0,21 px na klatkę, ruszanie 0,97 px), wylot w klatce strzału nie gorszy niż bez A3b.
+   Test `test_start_stop.gd` — każdy przebieg na świeżej postaci: faza kroku, oddech i sprężyny z poprzedniego przebiegu rozjeżdżały
+   porównanie z A3b i bez o ok. 0,5 px i 1,5° nawet przy tym samym wejściu. Klatki porównawcze: `C:\deadair87\reports\ruch-a3b\tr_{0,1}\move\`
+   (`shot_motion_review.gd --transitions=0|1`). Pkt 5 (bezwładność) nie ruszony: przy przerwanym ruchu bez A3b największa zmiana na
+   klatkę to biodra 0,1–0,3 px i tułów 6–8° (przejście klipów przez `AW_RATE`) — do oceny na filmie.
 5. **Mieszanie z bezwładnością** (inertialization, osobna próba): przy zmianie stanu zapamiętać różnicę między starą a nową pozą każdej
    kości (obrót, a dla bioder też przesunięcie) i wygasić ją krzywą piątego stopnia w 0,15–0,2 s, zamiast mieszać wagi liniowo.
    Nakładane w `char3d.gd` po drzewie klipów, a przed IK rąk i stóp. Wagi stanów są już wygładzane wykładniczo (`AW_RATE`), więc
@@ -451,7 +469,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 2 | A1 trafienia gracza (najpierw `melee` i `blast`) | 1,5–2 d | A0 |
 | 3 | A3a jeden zwrot (+ `--exact` w importerze) — **1.7.718**, zwrot z kodu (A3 pkt 3a) | 1–1,5 d | A0 |
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
-| 5 | A3 ruszanie, hamowanie, bezwładność | 1 d | A3a przyjęty |
+| 5 | A3 ruszanie, hamowanie (A3b **1.7.724**), bezwładność | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz — **1.7.723** | 1 d | A0 |
 | 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722** | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu (najpierw `male_scav`) | 2,5–3 d | A0 |

@@ -64,6 +64,8 @@ func _run() -> void:
 		return
 	_c._set_on_screen(true)
 	var default_accent: float = Char3D.accent
+	var default_tr: float = Char3D.transitions
+	Char3D.transitions = 0.0                                     # samo A4 — ruszanie i zatrzymanie (A3b) sprawdza test_start_stop.gd
 	_zero()
 	for s: float in STRENGTHS:
 		Char3D.accent = s
@@ -72,6 +74,7 @@ func _run() -> void:
 		_muzzle(s)
 		_directions(s)
 	Char3D.accent = default_accent
+	Char3D.transitions = default_tr
 	print("[POSE-ACCENT] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
