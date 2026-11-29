@@ -3,7 +3,8 @@
 **Stan (2026-11-29):** decyzje z §6 przyjęte (1–7 z 2026-11-28, 8–9 z 2026-11-29). A0 + A1 w `main` (1.7.717, #855); A3a w 1.7.718 —
 zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (§6.6): A6. A6 pkt 1–2 w 1.7.719 (wynik w A6), pkt 3
 (wtórny ruch) jako A6b w 1.7.720 — Kapłan (wynik w A6); A6c w 1.7.721 — nowy model Kapłana z Meshy, pazury, pierścień szaty
-(wynik w A6); A6c w 1.7.722 — nowy Rzeźnik z Meshy, tasak w pazurach, fartuch na łuku sprężyn (wynik w A6).
+(wynik w A6); A6c w 1.7.722 — nowy Rzeźnik z Meshy, tasak w pazurach, fartuch na łuku sprężyn (wynik w A6). A4 w 1.7.723 —
+przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -279,6 +280,24 @@ Wszystko w granicach hitboxu (`test_proportions.gd`). Ocena: film A0 w skali gry
 - `test_foot_terrain.gd`, `test_mantle.gd`, `test_combat_motion.gd`, `test_aim_points.gd` PASS; pomiar lufy w klatce strzału z A0
   bez pogorszenia.
 
+**Wynik (1.7.723):** jedna siła `Char3D.accent` (0 = jak przed A4; filmy w dwóch siłach, wybrana 0,5) mnoży wszystkie przesadzenia
+z kodu, bez klipów:
+- wybicie: tułów prościej (−6°) i palce stóp mocniej wyciągnięte (+12°) w pierwszych 0,08 s lotu. Wyprostu bioder nie widać — nogi przy
+  odbiciu są już proste i IK nóg ściąga biodra z powrotem (zmierzone +0,1 px), więc akcent niesie tułów i stopy; w apeksie kolana
+  wyżej (+0,07 / +0,10 m);
+- lądowanie: ugięcie ×1,5, pochylenie ×1,5 i wybieg tułowia do przodu (do 10°) z odbiciem w tył — tułów do 14° zamiast 0°, biodra
+  1,5 px niżej, głowa w strefie trafień (|x| ≤ 4,1 px z 5);
+- hamowanie: spadek prędkości napina sprężynę odchylenia (do 12° w tył przy 1400 px/s²), po zatrzymaniu wraca z lekkim wybiegiem
+  do przodu (1,5°), spokój po 0,8 s; to samo przy nawrocie w biegu;
+- zwrot: po końcu obrotu modelu tułów (Spine) biegnie dalej o ok. 8° i wraca w 0,32 s; strzał kasuje wybieg (`shot_fired`);
+- ciężka broń (strzelby, granatnik, szyna): barki w tył do 8° i na postoju pół kroku tylnej stopy w tył (0,15 m z uniesieniem), po
+  ~0,36 s wraca; stopa podporowa 0,00 px.
+Ruch barków z przesadzenia (obrót bioder i ugięcie) w oknie strzału odejmują ręce (`_acc_dsr`, jak `_hr_dsr` z A1), a kręgosłup bierze
+tylko pochylenie sprzed A4 — wylot w klatkach strzału bez zmian (film A0: zwrot 1,25 px, trafienia 0,34 px, strzelba 0,30 px przy
+sile 0 i 1). Test `test_pose_accent.gd`; filmy porównawcze `C:\deadair87\reports\ruch-a4\a4_{move,turnfree,jump,heavy}.mp4`
+(przed / 0,5× / 1× obok siebie, `shot_motion_review.gd --accent`). `test_weapon_grips.gd` pada lokalnie na Windows także na czystym
+`main` (krok broni w zwrocie 0,1229 m > 0,12; w CI przechodzi) — z A4 0,1221 m.
+
 ### A5. Kości skrętu i wtórny ruch sprzętu — najpierw jeden model (2,5–3 dni)
 
 Oba punkty zmieniają szkielet w `char_mpfb.py`, więc idą w jednym PR-ze. Najpierw próba na `male_scav`: przebudowa jednego GLB, ocena
@@ -433,7 +452,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 3 | A3a jeden zwrot (+ `--exact` w importerze) — **1.7.718**, zwrot z kodu (A3 pkt 3a) | 1–1,5 d | A0 |
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie, bezwładność | 1 d | A3a przyjęty |
-| 6 | A4 przesadzenie póz | 1 d | A0 |
+| 6 | A4 przesadzenie póz — **1.7.723** | 1 d | A0 |
 | 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722** | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu (najpierw `male_scav`) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba | 0,5 d | po A0, niski priorytet (§6.3) |

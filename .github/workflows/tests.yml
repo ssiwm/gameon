@@ -296,6 +296,11 @@ jobs:
           godot --headless --path prototype -s tools/test_hit_react.gd 2>&1 | tee hit_react.log
           grep -a "^\[HIT-REACT\] PASS$" hit_react.log
           ! grep -a "SCRIPT ERROR" hit_react.log
+      - name: Przesadzenie póz pod skalę gry (test_pose_accent.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_pose_accent.gd 2>&1 | tee pose_accent.log
+          grep -a "^\[POSE-ACCENT\] PASS$" pose_accent.log
+          ! grep -a "SCRIPT ERROR" pose_accent.log
       - name: Wrogowie w spoczynku — oddech, ciężar, tiki, pozy snu (test_idle_life.gd)
         run: |
           godot --headless --path prototype -s tools/test_idle_life.gd 2>&1 | tee idle_life.log
