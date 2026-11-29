@@ -1,7 +1,8 @@
 # Jakość ruchu postaci: trafienia, przejścia, przesadzenie póz, wtórny ruch, szkielet — plan implementacji
 
 **Stan (2026-11-29):** decyzje z §6 przyjęte (1–7 z 2026-11-28, 8–9 z 2026-11-29). A0 + A1 w `main` (1.7.717, #855); A3a w 1.7.718 —
-zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Następny krok: przegląd w skali gry i wybór A4, A6 albo A5 (§6.6).
+zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (§6.6): A6. A6 pkt 1–2 w 1.7.719 (wynik w A6), pkt 3
+(wtórny ruch) jako osobny PR A6b.
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -335,6 +336,21 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
 `hit_seq` wroga u klienta i dołączającego (bez reakcji po wejściu); `test_enemy_motion.gd`, `test_enemy_motion_network.gd`,
 `test_idle_life.gd`, `--enemytest`, `--stalkertest` PASS; `audit_enemy_assets.gd` bez nowych ostrzeżeń.
 
+**Wynik pkt 1–2 (1.7.719, 2026-11-29):**
+- Licznik: `enemy.gd` `hit_seq` / `hit_from` (`_note_hit`: jeden krok na klatkę fizyki — śrut to jedna reakcja), w `_sync` jako licznik
+  (zgubiona paczka nie gubi trafienia). `enemy3d.gd track_hits` (woła `view3d.gd`) daje reakcję na każdy krok, najwyżej `HIT_BURST` = 3
+  naraz; pierwszą wartość i −1 (klient przed pierwszą paczką) przyjmuje bez reakcji. Bez licznika — z początku błysku, jak dotąd.
+- Sprężyna (`HIT_SPRING_KINDS`: Ślepiec, Podsłuchacz, Kapłan, Rzeźnik, Mimik) zamiast klipu „hit”: szczyt tułowia 11,4° (Rzeźnik 6,8°
+  z `clip_amp`), dwa trafienia w odstępie 0,067 s 20,0° (limit 22°), w zapowiedzi 5,7°. Dawny klip dawał ok. 9° i drugie trafienie
+  w błysku ginęło. Stopy przy reakcji ≤ 3 cm od podłoża (test).
+- Rzeźnik pod ostrzałem (pkt 2): tasak nad głową czyta się także w serii co 0,12 s — reakcja w zapowiedzi ma połowę siły i odchyla
+  tułów w tył, czyli w stronę zamachu. Przesadzenie pozy z kodu niepotrzebne. Uwaga na później: Rzeźnik nie ma żaru oczu ani obwódki
+  (`eye_glow` 0, bez `flare`), więc w ciemności zapowiedź niesie sama sylwetka w snopie latarki.
+- Filmy: `C:\deadair87\reports\ruch-a6\` (README).
+- **A6b (pkt 3, osobny PR):** przegląd sylwetek — luźne części mają Kapłan (pasy szaty od pasa w dół, czaszka u pasa) i Rzeźnik
+  (fartuch, rzemienie u pasa); Ślepiec, Podsłuchacz i Wołek bez luźnych części. Łańcuch kości wymaga przebudowy GLB w `rig_trellis.py`
+  (wagi szaty dziś na nogach), więc osobno: najpierw Kapłan.
+
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
 Odłożone do playtestu: twarz liczy się tylko w zbliżeniach (portrety, kryjówka, raport). Zakres na później:
@@ -378,7 +394,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie, bezwładność | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz | 1 d | A0 |
-| 7 | A6 wrogowie | 2–3 d | A1 (sprężyna trafienia) |
+| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, pkt 3 jako A6b | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu (najpierw `male_scav`) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |

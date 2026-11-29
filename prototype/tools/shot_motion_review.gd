@@ -60,6 +60,7 @@ var _tex: TextureRect
 var _enemy: Node3D
 var _e_hit := 0.0
 var _e_cycle := 0.0
+var _e_seq := 0                                ## ujęcie butcher: licznik trafień (`track_hits`)
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -318,13 +319,15 @@ func _setup_butcher() -> void:
 	_vp.add_child(_enemy)
 	if not _enemy.setup("rzeznik"):
 		push_error("setup: rzeznik")
+	if _enemy.has_method("track_hits"):
+		_enemy.call("track_hits", {"hit_seq": 0, "alive": true})         # pierwsza wartość bez reakcji
 	_tex = TextureRect.new()
 	_tex.texture = _vp.get_texture()
 	_tex.size = Vector2(W, H)
 	root.add_child(_tex)
 	root.move_child(_label, root.get_child_count() - 1)
 
-## Zapowiedź (1,2 s) → cios → 0,6 s spokoju, w kółko; w zapowiedzi gracz trafia co 0,12 s (`trigger("hit")` jak view3d przy błysku).
+## Zapowiedź (1,2 s) → cios → 0,6 s spokoju, w kółko; w zapowiedzi gracz trafia co 0,12 s (`track_hits` jak view3d; starszy kod: `trigger("hit")`).
 func _butcher_step() -> bool:
 	_e_cycle += DT
 	var wind_d := 1.2
@@ -337,7 +340,11 @@ func _butcher_step() -> bool:
 	var hit_now := false
 	if winding and _t >= _e_hit:
 		_e_hit = _t + 0.12
-		_enemy.call("trigger", "hit")
+		if _enemy.has_method("track_hits"):                   # A6: licznik trafień jak view3d.gd; gracz stoi przed Rzeźnikiem (po lewej)
+			_e_seq += 1
+			_enemy.call("track_hits", {"hit_seq": _e_seq, "hit_from": -1, "alive": true})
+		else:
+			_enemy.call("trigger", "hit")
 		hit_now = true
 	_enemy.call("pose", DT, "windup" if winding else "idle", true, Color.WHITE)
 	_label.text = "rzeznik  zapowiedź ciosu pod ostrzałem  t %.1f s%s" % [_t, "  trafienie" if hit_now else ""]

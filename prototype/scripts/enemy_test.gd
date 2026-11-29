@@ -2315,6 +2315,28 @@ func _test_view_contract() -> void:
 	check("kontrakt widoku: koniec szarży zeruje sp u klienta", int(client.view_info()["sp"]) == 0)
 	server._flash = 0.0
 	check("kontrakt widoku: błysk gaśnie razem z `_flash`", not bool(server.view_info()["flash"]))
+	# A6: licznik trafień dla widoku — każde trafienie w osobnej klatce to krok, także w trakcie błysku; śrut w jednej klatce to jeden krok
+	var seq0 := int(server.view_info()["hit_seq"])
+	await get_tree().physics_frame
+	server.take_hit({"amount": 1.0, "dir": Vector2.RIGHT, "type": "bullet"})            # strzał od lewej (kula leci w prawo)
+	await get_tree().physics_frame
+	server.take_hit({"amount": 1.0, "dir": Vector2.RIGHT, "type": "bullet"})
+	var info_h: Dictionary = server.view_info()
+	check("kontrakt widoku: dwa trafienia w jednym błysku to dwa kroki hit_seq, strona od lewej",
+		int(info_h["hit_seq"]) == seq0 + 2 and int(info_h["hit_from"]) == -1 and bool(info_h["flash"]), str(info_h))
+	await get_tree().physics_frame
+	for i in 6:
+		server.take_hit({"amount": 0.5, "dir": Vector2.LEFT, "type": "bullet", "pellets": 6})
+	check("kontrakt widoku: śrut w jednej klatce to jeden krok, strona od prawej",
+		int(server.view_info()["hit_seq"]) == seq0 + 3 and int(server.view_info()["hit_from"]) == 1)
+	await get_tree().physics_frame
+	server.take_bullet(server.global_position + Vector2(-40.0, 0.0), 1.0)
+	check("kontrakt widoku: wybuch otoczenia (take_bullet) też liczy, strona od lewej",
+		int(server.view_info()["hit_seq"]) == seq0 + 4 and int(server.view_info()["hit_from"]) == -1)
+	client._sync(server.global_position, server.hp, true, true, false, 0, -1, 0.0, 0.0, 0.0, true, -1, 9, 1)
+	check("kontrakt widoku: klient bierze hit_seq i hit_from z `_sync`", int(client._view_hit_seq) == 9 and int(client._view_hit_from) == 1)
+	client._sync(server.global_position, server.hp, true, true, false)
+	check("kontrakt widoku: paczka bez licznika (starszy nadawca) go nie zeruje", int(client._view_hit_seq) == 9)
 	server.queue_free()
 	client.queue_free()
 	await get_tree().physics_frame
