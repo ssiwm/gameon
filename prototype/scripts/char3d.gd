@@ -315,12 +315,12 @@ var hit_count := 0                           ## ile reakcji przyjął model (tes
 var land_t := -1.0                           ## 0..1 amortyzacji lądowania (ugięcie kolan), <0 = brak (player.gd)
 var land_str := 0.6                          ## siła lądowania 0..1 (z prędkości spadania)
 ## Przesadzenie póz pod skalę gry (ANIM_QUALITY_PLAN.md A4): postać ma ok. 145 px na ekranie i subtelne pozy znikają. Siła
-## `accent` (0 = jak przed A4, 1 = pełne) mnoży: wybicie do skoku (wyprost tułowia i stóp w pierwszych 0,08 s lotu) i podkurczenie
+## `accent` (0 = jak przed A4, 1 = pełne; w grze 0,5 — wybór po filmach A4) mnoży: wybicie do skoku (wyprost tułowia i stóp w pierwszych 0,08 s lotu) i podkurczenie
 ## kolan w apeksie, mocniejsze ugięcie przy lądowaniu z wybiegiem tułowia do przodu i odbiciem, odchylenie tułowia przeciw ruchowi przy
 ## hamowaniu (sprężyna z lekkim wybiegiem do przodu po zatrzymaniu), wybieg tułowia po końcu zwrotu oraz przy strzale z ciężkiej broni
 ## odchylenie barków i pół kroku tylnej stopy w tył. Sam widok: ruch barków z tych póz w strzale wybierają ręce (`_acc_dsr`), strzał
 ## kasuje wybieg zwrotu, a stopa podporowa przy strzale stoi.
-static var accent := 1.0
+static var accent := 0.5
 const ACC_LAUNCH_T := 0.08                   ## s wybicia do skoku
 const ACC_LAUNCH_RISE := 0.07                ## m wyprostu bioder przy wybiciu
 const ACC_LAUNCH_LEAN := -6.0                ## ° tułowia przy wybiciu (− = prościej, pierś do przodu i w górę)

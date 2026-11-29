@@ -4,7 +4,7 @@
 zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (§6.6): A6. A6 pkt 1–2 w 1.7.719 (wynik w A6), pkt 3
 (wtórny ruch) jako A6b w 1.7.720 — Kapłan (wynik w A6); A6c w 1.7.721 — nowy model Kapłana z Meshy, pazury, pierścień szaty
 (wynik w A6); A6c w 1.7.722 — nowy Rzeźnik z Meshy, tasak w pazurach, fartuch na łuku sprężyn (wynik w A6). A4 w 1.7.723 —
-przesadzenie póz jedną siłą `Char3D.accent` (wynik w A4).
+przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -280,7 +280,7 @@ Wszystko w granicach hitboxu (`test_proportions.gd`). Ocena: film A0 w skali gry
 - `test_foot_terrain.gd`, `test_mantle.gd`, `test_combat_motion.gd`, `test_aim_points.gd` PASS; pomiar lufy w klatce strzału z A0
   bez pogorszenia.
 
-**Wynik (1.7.723):** jedna siła `Char3D.accent` (0 = jak przed A4, 0,5 i 1 — warianty do wyboru; domyślnie 1) mnoży wszystkie przesadzenia
+**Wynik (1.7.723):** jedna siła `Char3D.accent` (0 = jak przed A4; filmy w dwóch siłach, wybrana 0,5) mnoży wszystkie przesadzenia
 z kodu, bez klipów:
 - wybicie: tułów prościej (−6°) i palce stóp mocniej wyciągnięte (+12°) w pierwszych 0,08 s lotu. Wyprostu bioder nie widać — nogi przy
   odbiciu są już proste i IK nóg ściąga biodra z powrotem (zmierzone +0,1 px), więc akcent niesie tułów i stopy; w apeksie kolana

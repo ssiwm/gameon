@@ -63,6 +63,7 @@ func _run() -> void:
 		quit(1)
 		return
 	_c._set_on_screen(true)
+	var default_accent: float = Char3D.accent
 	_zero()
 	for s: float in STRENGTHS:
 		Char3D.accent = s
@@ -70,7 +71,7 @@ func _run() -> void:
 		_heavy_feet(s)
 		_muzzle(s)
 		_directions(s)
-	Char3D.accent = 1.0
+	Char3D.accent = default_accent
 	print("[POSE-ACCENT] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
