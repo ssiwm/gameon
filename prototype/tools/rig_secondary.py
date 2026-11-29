@@ -3,12 +3,14 @@ Kości łańcuchów prowadzi w grze SpringBoneSimulator3D (`enemy3d.gd`, SPEC `s
 
     blender -b --factory-startup -P prototype/tools/rig_secondary.py -- kaplan [--preview=PREFIX]
 
-Źródło: `art_src/enemies_f4/<rodzaj>_base.glb` — model po `prep_enemy3d.py` bez łańcuchów (u Kapłana pełne źródło `kaplan_rig.glb`
-nie przetrwało, więc wejściem jest gotowy model z gry). Wynik: `prototype/art/enemy3d/<rodzaj>.glb`.
+Źródło: `art_src/enemies_f4/<rodzaj>_base.glb` — model po `prep_enemy3d.py` bez łańcuchów (prep zapisuje go tam sam dla rodzajów z `SECONDARY`
+i potem uruchamia ten skrypt). Wynik: `prototype/art/enemy3d/<rodzaj>.glb`.
 
 Rodzaje łańcuchów:
 - `hang` (przedmiot na sznurku: czaszka, kość) — wierzchołki w elipsoidzie przedmiotu przechodzą na kości łańcucha, brzeg elipsoidy miękko
   wraca do dotychczasowych wag; pierwsza kość to sznurek od pasa;
+- `skirt` (dół długiej szaty) — pierścień `count` łańcuchów z bioder; wierzchołki szaty (dalej od kości nóg niż `leg_r`) poniżej `top`
+  przechodzą na nie z udziałem rosnącym do `share` w `full`, rozdzielone po kącie między dwa sąsiednie łańcuchy (Kapłan v2);
 - `hem` (dół szaty przy nodze) — łańcuch wisi z bioder; wierzchołki szaty tej nogi (dalej od osi goleni niż `leg_r`) poniżej `top`
   oddają mu część wagi (`share`) rosnącą ku dołowi, a reszta zostaje przy nodze — szata częściowo idzie z krokiem, a częściowo wisi
   i się kołysze. Łańcuch jako dziecko uda dostawał każde szarpnięcie IK nogi (wahania do 60° w trzy klatki).
@@ -33,19 +35,21 @@ OUT_DIR = os.path.join(ROOT, "prototype", "art", "enemy3d")
 # (SPEC „springs” w enemy3d.gd: korzeń i koniec łańcucha).
 CHAINS = {
     "kaplan": [
-        # czaszka na sznurku po prawej stronie postaci (−Y), u pasa — wierzchołki z jasnej tekstury: x 0,08–0,19, y −0,20…−0,03, z 0,72–0,86
+        # Kapłan v2 (Meshy, wysokość 1,8 m). Czaszka na sznurku po prawej stronie postaci (−Y), u pasa — pomarańczowe wierzchołki
+        # tekstury: x 0,05–0,15, y −0,195…−0,108, z 0,77–0,88; sznurek od pasa z ≈ 0,94
         {"kind": "hang", "name": "skull", "parent": "mixamorig:Hips",
-         "points": [(0.10, -0.13, 0.95), (0.125, -0.135, 0.865), (0.14, -0.14, 0.72)],
-         "centre": (0.138, -0.135, 0.795), "radii": (0.062, 0.072, 0.088), "min_x": 0.075},
-        # kość z przodu na środku: x 0,12–0,18, y −0,04…0,03, z 0,72–0,85
+         "points": [(0.09, -0.125, 0.94), (0.10, -0.158, 0.885), (0.10, -0.165, 0.79)],
+         "centre": (0.10, -0.152, 0.833), "radii": (0.066, 0.062, 0.064), "min_x": 0.035},
+        # kość z przodu na środku: x 0,12–0,18, y −0,024…0,024, z 0,75–0,87
         {"kind": "hang", "name": "bone", "parent": "mixamorig:Hips",
-         "points": [(0.12, -0.005, 0.95), (0.145, -0.008, 0.86), (0.155, -0.008, 0.72)],
-         "centre": (0.152, -0.008, 0.785), "radii": (0.042, 0.05, 0.08), "min_x": 0.11},
-        # dół szaty: po łańcuchu przy każdej nodze
-        {"kind": "hem", "name": "hem_l", "parent": "mixamorig:Hips", "thigh": "mixamorig:LeftUpLeg", "leg": "mixamorig:LeftLeg",
-         "points": [(-0.005, 0.15, 0.56), (-0.005, 0.155, 0.34), (-0.005, 0.16, 0.12)], "top": 0.58, "full": 0.30, "share": 0.6, "leg_r": (0.065, 0.095)},
-        {"kind": "hem", "name": "hem_r", "parent": "mixamorig:Hips", "thigh": "mixamorig:RightUpLeg", "leg": "mixamorig:RightLeg",
-         "points": [(0.005, -0.15, 0.56), (0.005, -0.155, 0.34), (0.005, -0.16, 0.12)], "top": 0.58, "full": 0.30, "share": 0.6, "leg_r": (0.065, 0.095)},
+         "points": [(0.14, 0.0, 0.93), (0.152, -0.002, 0.875), (0.155, -0.002, 0.755)],
+         "centre": (0.153, -0.002, 0.814), "radii": (0.05, 0.04, 0.078), "min_x": 0.11},
+        # dół szaty: pierścień łańcuchów wokół osi bioder (`skirt`, punkty na zewnętrznej powierzchni szaty liczone z siatki). Szata jest dłuższa
+        # od uda (rąbek z ≈ 0,2, kolano 0,52): w klęku snu biodra schodzą o 0,48 m, więc dół szaty z wagami bioder i ud wchodził 0,24 m
+        # w podłogę. Na łańcuchach (pełny udział od `full` w dół) leży na ziemi (enemy3d.gd `_chains_above_floor`), a w chodzie nogi
+        # odpychają go kapsułami na kościach ud i goleni (`skirt` w SPEC).
+        {"kind": "skirt", "name": "hem", "parent": "mixamorig:Hips", "count": 8, "levels": (0.62, 0.40, 0.17), "top": 0.70, "full": 0.42,
+         "share": 1.0, "leg_r": (0.055, 0.085)},
     ],
 }
 
@@ -63,7 +67,46 @@ def smoothstep(a, b, x):
 
 
 def bone_names(chain):
+    if chain["kind"] == "skirt":
+        return [n for sub in chain["subs"] for n in bone_names(sub)]
     return ["%s_%d" % (chain["name"], i + 1) for i in range(len(chain["points"]) - 1)]
+
+
+def expand_skirt(ch, body, arm):
+    """Pierścień `count` łańcuchów `<name>_<i>` (i od 1, kąt 0 = przód modelu, dalej ku lewej stronie postaci): oś w głowie kości bioder,
+    punkt na poziomie z = zewnętrzny brzeg szaty pod tym kątem (90. centyl odległości od osi wierzchołków szaty w paśmie ±2,5 cm i ±15°)."""
+    pts = np.array([(body.matrix_world @ v.co)[:] for v in body.data.vertices])
+    hip = np.array((arm.matrix_world @ arm.data.bones[ch["parent"]].head_local)[:])
+    rel = pts[:, :2] - hip[:2]
+    rad = np.linalg.norm(rel, axis=1)
+    ang = np.arctan2(rel[:, 1], rel[:, 0])
+    legs = leg_distance(pts, arm)
+    # dłonie z pazurami wiszą przy szacie na wysokości górnego poziomu: bez nich (wagi rąk) punkt boczny lądował przy dłoni, 0,7 m od osi
+    gi = [g.index for g in body.vertex_groups if g.name.endswith(("Arm", "ForeArm", "Hand", "Shoulder")) or "Claw" in g.name]
+    on_arm = np.array([any(x.group in gi and x.weight > 0.0 for x in v.groups) for v in body.data.vertices])
+    ch["axis"] = hip
+    ch["subs"] = []
+    for i in range(ch["count"]):
+        th = 2.0 * math.pi * i / ch["count"]
+        dth = np.abs((ang - th + math.pi) % (2.0 * math.pi) - math.pi)
+        pts_i = []
+        for z in ch["levels"]:
+            m = (np.abs(pts[:, 2] - z) < 0.025) & (dth < math.radians(15.0)) & (legs > ch["leg_r"][0]) & ~on_arm
+            r = float(np.percentile(rad[m], 90)) if m.sum() >= 3 else 0.15
+            pts_i.append((hip[0] + r * math.cos(th), hip[1] + r * math.sin(th), z))
+        ch["subs"].append({"kind": "skirt_part", "name": "%s_%d" % (ch["name"], i + 1), "parent": ch["parent"], "points": pts_i, "angle": th})
+
+
+def leg_distance(pts, arm):
+    """Odległość od najbliższej kości ud i goleni (skóra nóg pod szatą zostaje przy nogach)."""
+    d = np.full(len(pts), np.inf)
+    for side in ("Left", "Right"):
+        for b in ("UpLeg", "Leg"):
+            bone = arm.data.bones["mixamorig:%s%s" % (side, b)]
+            a = np.array((arm.matrix_world @ bone.head_local)[:])
+            e = np.array((arm.matrix_world @ bone.tail_local)[:])
+            d = np.minimum(d, seg_dist(pts, a, e)[0])
+    return d
 
 
 def add_bones(arm, chains):
@@ -71,7 +114,7 @@ def add_bones(arm, chains):
     bpy.ops.object.mode_set(mode="EDIT")
     eb = arm.data.edit_bones
     inv = arm.matrix_world.inverted()
-    for ch in chains:
+    for ch in [sub for c in chains for sub in (c["subs"] if c["kind"] == "skirt" else [c])]:
         parent = eb[ch["parent"]]
         for i, name in enumerate(bone_names(ch)):
             if name in eb:
@@ -99,21 +142,21 @@ def reweight(body, arm, chains):
     n = len(pts)
     groups = {g.name: g.index for g in body.vertex_groups}
     # dotychczasowe wagi: macierz N × liczba grup
-    w = np.zeros((n, len(body.vertex_groups) + 16))
+    w = np.zeros((n, len(body.vertex_groups) + sum(len(bone_names(c)) for c in chains)))
     for v in me.vertices:
         for g in v.groups:
             w[v.index, g.group] = g.weight
     take_total = np.zeros(n)
     new_cols = {}
     # ręce i dłonie nigdy na łańcuchach: w spoczynku dłonie wiszą przy pasie i szacie, a palce przepięte na dół szaty kołysały się z nią
-    arm_w = sum(w[:, gi] for gname, gi in groups.items() if gname.endswith(("Arm", "ForeArm", "Hand", "Shoulder")))
+    arm_w = sum(w[:, gi] for gname, gi in groups.items() if gname.endswith(("Arm", "ForeArm", "Hand", "Shoulder")) or "Claw" in gname)
     free = 1.0 - smoothstep(0.0, 0.02, arm_w)
     for ch in chains:
         names = bone_names(ch)
         for name in names:
             g = body.vertex_groups.new(name=name)
             groups[name] = g.index
-        p = [np.array(q) for q in ch["points"]]
+        p = [np.array(q) for q in ch.get("points", [])]
         if ch["kind"] == "hang":
             c = np.array(ch["centre"])
             r = np.array(ch["radii"])
@@ -123,6 +166,24 @@ def reweight(body, arm, chains):
             # przedmiot w całości na drugiej kości (podział na sznurek i przedmiot rozrywał czaszkę przy wahnięciu);
             # pierwsza kość to sam sznurek — oś wahadła od pasa, bez wierzchołków
             parts = [np.zeros(n), take]
+        elif ch["kind"] == "skirt":
+            # udział rośnie od `top` do `full` w dół; kąt wierzchołka dzieli wagę między dwa sąsiednie łańcuchy, wysokość — między ich kości
+            hip = ch["axis"]
+            ang = np.arctan2(pts[:, 1] - hip[1], pts[:, 0] - hip[0]) % (2.0 * math.pi)
+            n_sub = ch["count"]
+            pos = ang / (2.0 * math.pi) * n_sub
+            i0 = np.floor(pos).astype(int) % n_sub
+            frac = pos - np.floor(pos)
+            robe = smoothstep(ch["leg_r"][0], ch["leg_r"][1], leg_distance(pts, arm))
+            foot = sum(w[:, gi] for gname, gi in groups.items() if "Foot" in gname or "Toe" in gname)
+            # stopa: chmura podeszwy w enemy3d.gd to wierzchołki z wagą stopy ≥ 0,4 — te zostają; dół szaty przy kostkach z wagą stopy 0,1–0,3
+            # (wagi po powierzchni) musi przejść na łańcuchy, bo w klęku mieszanka uda, goleni i stopy schodziła 0,18 m pod podłogę
+            take = ch["share"] * smoothstep(ch["top"], ch["full"], pts[:, 2]) * robe * (1.0 - smoothstep(0.3, 0.4, foot))
+            k2 = smoothstep(ch["levels"][1] + 0.06, ch["levels"][1] - 0.06, pts[:, 2])
+            parts = []
+            for j in range(n_sub):
+                aw = np.where(i0 == j, 1.0 - frac, 0.0) + np.where((i0 + 1) % n_sub == j, frac, 0.0)
+                parts += [take * aw * (1.0 - k2), take * aw * k2]
         else:
             leg = arm.data.bones[ch["leg"]]
             a = np.array((arm.matrix_world @ leg.head_local)[:])
@@ -191,7 +252,7 @@ def preview(arm, chains, prefix):
     co.rotation_euler = (math.radians(90), 0, math.radians(36))
     sc.render.filepath = prefix + "_rest.png"
     bpy.ops.render.render(write_still=True)
-    for ch in chains:
+    for ch in [sub for c in chains for sub in (c["subs"] if c["kind"] == "skirt" else [c])]:
         for name in bone_names(ch)[:1]:
             pb = arm.pose.bones[name]
             pb.rotation_mode = "XYZ"
@@ -217,6 +278,9 @@ def main():
             bpy.data.objects.remove(o, do_unlink=True)          # kształt kości z importera glTF (Icosphere)
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     body = max((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: len(o.data.vertices))
+    for ch in chains:
+        if ch["kind"] == "skirt":
+            expand_skirt(ch, body, arm)
     add_bones(arm, chains)
     reweight(body, arm, chains)
     pre = arg("--preview")
