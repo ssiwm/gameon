@@ -5,7 +5,8 @@ zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (�
 (wtórny ruch) jako A6b w 1.7.720 — Kapłan (wynik w A6); A6c w 1.7.721 — nowy model Kapłana z Meshy, pazury, pierścień szaty
 (wynik w A6); A6c w 1.7.722 — nowy Rzeźnik z Meshy, tasak w pazurach, fartuch na łuku sprężyn (wynik w A6). A4 w 1.7.723 —
 przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4). A3b w 1.7.724 — ruszanie i zatrzymanie z kodu
-(`Char3D.transitions`, wynik w A3 pkt 4).
+(`Char3D.transitions`, wynik w A3 pkt 4). A3 pkt 5 w 1.7.725 — mieszanie z bezwładnością przy przerwanym ruchu
+(`Char3D.inertia`, wynik w A3 pkt 5).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -270,6 +271,17 @@ powstały przed dopasowaniem kroku do prędkości (#847), więc część wad moc
    różnicę sprawdzamy tylko przy przerwanym ruchu: ponowne ruszenie w połowie hamowania, zwrot w połowie ruszania. Jeśli na filmie
    jej nie widać, ten punkt odpada.
 
+   **Wynik pkt 5 (1.7.725):** bezwładność na wagach stanów, nie na kościach — biodra, kręgosłup i cele stóp liczą się z wag, a nogi
+   i ręce kładzie IK; przesunięcie kości osobno walczyłoby z IK i z blokadą stóp (`_plant_foot` czyta wagi). Przy nowym celu, gdy wagi
+   są jeszcze w drodze (stan pośredni trwał ≥ 0,06 s), wagi idą sprężyną krytycznie tłumioną (`INERTIA_OMEGA` 20 rad/s, 95% w ok.
+   0,24 s) z prędkością sprzed zmiany, aż do spokoju. Świeże przejście z pozy w spoczynku zostaje wykładnicze: sprężyna na każdym
+   przejściu ruszała za wolno, gdy tułów już się pochylał przy hamowaniu — zwykłe zatrzymanie szarpało mocniej (0,9 → 3,0°/kl²).
+   Krótszy stan pośredni (jedna klatka postoju przy nawrocie w biegu) nie przerywa przejścia — inaczej stopy w nawrocie ślizgały się
+   2,3–2,5 px. Skok, upadek i reanimacja bez zmian. Szarpnięcie tułowia (największa zmiana prędkości kąta między klatkami) bez → z:
+   ruszenie w połowie przysiadu 4,5 → 1,9°/kl², zatrzymanie w połowie wypadu 6,8 → 3,0, kucnięcie na postoju i wstanie 7,8 → 3,1,
+   kucanie w biegu 0,78 → 0,51; zwykłe ruszanie i zatrzymanie, zwrot w połowie ruszania i skok bez zmian. Test `test_inertia.gd`;
+   film `C:\deadair87\reports\ruch-a3-inercja\interrupt.mp4` (i `_x025` spowolniony, `shot_motion_review.gd --only=interrupt --inertia=0|1`).
+
 **Akceptacja:**
 - film A0 (`--only=turn`, potem `start,stop`);
 - `test_foot_slip.gd` rozszerzony o zwrot w obu rodzajach oraz ruszanie i hamowanie z klipem: zatrzymanie ≤ 1 px, ruszanie i zwrot
@@ -469,7 +481,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 2 | A1 trafienia gracza (najpierw `melee` i `blast`) | 1,5–2 d | A0 |
 | 3 | A3a jeden zwrot (+ `--exact` w importerze) — **1.7.718**, zwrot z kodu (A3 pkt 3a) | 1–1,5 d | A0 |
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
-| 5 | A3 ruszanie, hamowanie (A3b **1.7.724**), bezwładność | 1 d | A3a przyjęty |
+| 5 | A3 ruszanie, hamowanie (A3b **1.7.724**), bezwładność (**1.7.725**) | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz — **1.7.723** | 1 d | A0 |
 | 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722** | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu (najpierw `male_scav`) | 2,5–3 d | A0 |
