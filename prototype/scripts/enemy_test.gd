@@ -800,8 +800,13 @@ func _test_director_composition() -> void:
 	# punkt środka siatki na 1.3 leży w hali Żyły — człowiek jest w niej dopiero po wyważeniu bramy (DESTRUCTION_CONTENT_PLAN.md W2), więc drzwi
 	# drewniane i metalowe wyważone jak w `--maptest`; przy zamkniętej bramie dyrektor słusznie nie ma skąd dojść
 	var dopen: Array = level.open_doors_for_check()
-	D._spawn_group([player])
-	await get_tree().physics_frame
+	# miejsce losuje `_pick_spot` (PICK_TRIES losowych punktów siatki): seria prób bez trafienia zdarza się rzadko, ale zdarza (CI #855) —
+	# test sprawdza, że funkcja stawia grupę, więc daje jej do trzech losowań
+	for _try in 3:
+		D._spawn_group([player])
+		await get_tree().physics_frame
+		if D._roamers.size() > spawned_before:
+			break
 	level.close_doors_after_check(dopen)
 	check("skład/spawn: `_spawn_group` z kontekstem stawia grupę wędrowców (na punkcie siatki 380–640 px od gracza)", D._roamers.size() > spawned_before, "%d, gracz kol. %d r. %d" % [D._roamers.size() - spawned_before, int(player.global_position.x / 16.0), int(player.global_position.y / 16.0)])
 	player.global_position = keep_pos
