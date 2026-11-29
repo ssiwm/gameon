@@ -23,6 +23,8 @@ var _live: Array = []                        ## [wróg, animacja] — film: poza
 var _saved := 0
 var _sets: Array = [""]                      ## zestawy klipów do porównania w filmie ("" = zestaw rodzaju ze SPEC)
 var _vp: SubViewport                         ## własny obraz o zadanym rozmiarze (okno gry bywa większe: ekran 4K)
+var _travel := 0.0                           ## --travel=PX: film — w chodzie wróg idzie PX px/s, kamera za nim (wtórny ruch potrzebuje drogi w świecie)
+var _cam: Camera3D
 
 func _initialize() -> void:
 	var kinds: Array = ["wolek", "slepiec", "podsluchacz", "stalker"]
@@ -49,6 +51,10 @@ func _initialize() -> void:
 			_movie_n = int(a.substr(9))
 		elif a.begins_with("--sets="):
 			_sets = Array(a.substr(7).split(","))
+		elif a.begins_with("--travel="):
+			_travel = float(a.substr(9))
+		elif a == "--nosprings":
+			Enemy3D.Char3D.braid_spring = false        # film „przed” wtórnym ruchem (A6b): łańcuchy bez sprężyn
 	if _movie != "":
 		cols = kinds.size()
 		DirAccess.make_dir_recursive_absolute(_movie)
@@ -79,6 +85,7 @@ func _initialize() -> void:
 	var cy := -ROW_H * (rows - 1) * 0.5 + ROW_H * 0.42
 	cam.look_at_from_position(Vector3(0.0, cy, 30.0), Vector3(0.0, cy, 0.0), Vector3.UP)
 	cam.current = true
+	_cam = cam
 	if _movie != "":
 		for r in rows:
 			for k in cols:
@@ -152,7 +159,16 @@ func _process(_d: float) -> bool:
 				an = "walk" if seq_t < 1.0 else ("windup" if seq_t < 1.6 else "idle")
 				if seq_t >= 1.6 and seq_t - 1.0 / 60.0 < 1.6:
 					(c[0] as Node3D).call("trigger", "attack")
-			(c[0] as Node3D).call("pose", 1.0 / 60.0, an, false, Color.WHITE)
+			if _travel > 0.0 and an == "walk":
+				(c[0] as Node3D).position.x += _travel * Enemy3D.PX / 60.0
+				(c[0] as Node3D).call("pose", 1.0 / 60.0, an, false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, _travel)
+			else:
+				(c[0] as Node3D).call("pose", 1.0 / 60.0, an, false, Color.WHITE)
+		if _travel > 0.0 and not _live.is_empty():
+			var lead := _live[0][0] as Node3D
+			if not lead.has_meta("x0"):
+				lead.set_meta("x0", lead.position.x - _travel * Enemy3D.PX / 60.0)
+			_cam.position.x = lead.position.x - float(lead.get_meta("x0"))     # kamera idzie razem z wrogiem
 		if _frames > 40 and _frames % 2 == 0:
 			_vp.get_texture().get_image().save_png("%s/f_%03d.png" % [_movie, _saved])
 			_saved += 1

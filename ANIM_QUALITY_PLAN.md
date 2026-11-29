@@ -2,7 +2,7 @@
 
 **Stan (2026-11-29):** decyzje z §6 przyjęte (1–7 z 2026-11-28, 8–9 z 2026-11-29). A0 + A1 w `main` (1.7.717, #855); A3a w 1.7.718 —
 zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (§6.6): A6. A6 pkt 1–2 w 1.7.719 (wynik w A6), pkt 3
-(wtórny ruch) jako osobny PR A6b.
+(wtórny ruch) jako A6b w 1.7.720 — Kapłan (wynik w A6); Rzeźnik (fartuch) później.
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -350,6 +350,20 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
 - **A6b (pkt 3, osobny PR):** przegląd sylwetek — luźne części mają Kapłan (pasy szaty od pasa w dół, czaszka u pasa) i Rzeźnik
   (fartuch, rzemienie u pasa); Ślepiec, Podsłuchacz i Wołek bez luźnych części. Łańcuch kości wymaga przebudowy GLB w `rig_trellis.py`
   (wagi szaty dziś na nogach), więc osobno: najpierw Kapłan.
+- **Wynik A6b (1.7.720):** łańcuchy dokłada osobny generator `tools/rig_secondary.py` (Blender headless, baza
+  `art_src/enemies_f4/kaplan_base.glb` → `art/enemy3d/kaplan.glb`), nie `rig_trellis.py` — model Kapłana nie wymaga ponownego
+  riggowania. Czaszka i kość: łańcuch sznurek → przedmiot z bioder, cały przedmiot na drugiej kości (miękkie wagi rozrywały czaszkę
+  między kośćmi przy wahnięciu). Dół szaty: łańcuch z bioder przy każdej nodze, 60% wagi szaty poniżej kolan, reszta przy nodze.
+  Łańcuch jako dziecko uda dostawał każde szarpnięcie IK nogi (60° w trzy klatki) i przestrzeliwał pozę sztywną o ~25°.
+  Wierzchołki ze stopą zostają przy nodze — z nich `_prepare_soles` liczy podeszwę (inaczej stopy ślizgały się 5 cm).
+  `enemy3d.gd` `springs` → `SpringBoneSimulator3D` (sztywność / opór / grawitacja: czaszka 1,0 / 0,2 / 1,0, szata 3,0 / 0,1 / 0,5;
+  opór jak w VRM — większy daje więcej wleczenia w ruchu) z płaszczyzną podłogi. `_chains_above_floor`: łańcuch z końcem pod gruntem
+  kładzie się w przód — w klęku snu szata z bioder wchodziła 0,2 m w podłogę; w tył albo za nogą też schodziła pod grunt (rura wokół
+  kości). Pomiar w marszu 42 px/s (ostatnia aktualizacja szkieletu w klatce — `skeleton_updated` przychodzi dwa razy, raz przed
+  sprężynami): czaszka i kość 1–31°, szata 4–19° od pionu (sztywno 10–12° i 6–7°); po 2,5 s postoju zmiana < 1° (oddech bioder ~0,55°).
+  Przy okazji: kotwica stopy przy ruszaniu z postoju ciągnęła biodra Kapłana 0,6 m w dół przez 0,4 s, potem podskok (sprężyny
+  wywracały czaszkę o 178°) — `LOCK_SINK` / `HIP_RISE` w `_apply_biped`. Test `test_enemy_springs.gd`; filmy
+  `C:\deadair87\reports\ruch-a6b\`. Rzeźnik (fartuch, rzemienie) — ten sam generator, osobny PR.
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
@@ -394,7 +408,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie, bezwładność | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz | 1 d | A0 |
-| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, pkt 3 jako A6b | 2–3 d | A1 (sprężyna trafienia) |
+| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720** (Rzeźnik później) | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu (najpierw `male_scav`) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |
