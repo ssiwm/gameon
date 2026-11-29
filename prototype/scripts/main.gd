@@ -6,6 +6,7 @@ const PORT := 8910
 var port := PORT
 const MAX_PLAYERS := 4
 const PLAYER_SCENE := preload("res://scenes/player.tscn")
+const Char3D := preload("res://scripts/char3d.gd")
 ## Bot NIE jest preload — używamy load() w runtime. Bot scene dziedziczy po
 ## player.gd, a preload tutaj tworzyłby cykl main->bot->player podczas parsowania.
 const BOT_SCENE_PATH := "res://scenes/bot_companion.tscn"
@@ -695,6 +696,72 @@ func _battery_net_step() -> void:
 	var still: Node = level.get_node_or_null(item_name)
 	print("[BATTERY-NET] host client_pct=%d taken=%s" % [int(cl.bat_pct), str(still == null or still.is_queued_for_deletion())])
 
+## Test sieci trafień (--hitnet=N, tools/test_net_session.sh, ANIM_QUALITY_PLAN.md A1). Host po N s zadaje klientowi A wybuch z prawej, potem
+## stłuczenie z lewej i serię trzech strzałów sojusznika z lewej (jedna reakcja), czeka na dołączającego B i zadaje cios z prawej. Każdy peer
+## wypisuje, co widzi przy postaci klienta A: `hit_seq`, `hit_from`, rodzaj i ile reakcji pokazał (`hit_reacts`). Dołączający nie gra reakcji
+## na trafienia sprzed wejścia.
+func _hit_net_step() -> void:
+	var me_id := multiplayer.get_unique_id()
+	var role := "host" if multiplayer.is_server() else "client"
+	var target: Node2D = null
+	for _i in 80:
+		target = _hit_net_target(me_id)
+		if target != null:
+			break
+		await get_tree().create_timer(0.25).timeout
+	if target == null:
+		print("[HIT-NET] %s: brak klienta" % role)
+		return
+	if role == "client" and int(target.player_id) != me_id:
+		role = "joiner"
+	if role == "joiner":
+		_hit_net_print(role + " pre", target)
+	if role == "host":
+		target.deliver_hit(1, target.global_position + Vector2(30.0, -6.0), "blast")
+		await get_tree().create_timer(1.0).timeout
+		target.deliver_chip(0.5, target.global_position + Vector2(-20.0, -6.0), "boulder")
+		await get_tree().create_timer(1.0).timeout
+		for _k in 3:
+			target.deliver_ff(target.global_position + Vector2(-40.0, -6.0), 1)
+		await get_tree().create_timer(1.0).timeout
+		_hit_net_print("host mid", target)
+		for _i in 60:                                           # dołączający B
+			var humans := 0
+			for c in _players.get_children():
+				if not c.is_bot:
+					humans += 1
+			if humans >= 3:
+				break
+			await get_tree().create_timer(0.25).timeout
+		await get_tree().create_timer(4.0).timeout
+		target.deliver_hit(1, target.global_position + Vector2(25.0, -6.0), "stalker")
+		await get_tree().create_timer(1.0).timeout
+		_hit_net_print("host post", target)
+		return
+	for _i in 60:
+		if int(target.hit_seq) >= 3 or role == "joiner":
+			break
+		await get_tree().create_timer(0.25).timeout
+	if role == "client":
+		await get_tree().create_timer(0.5).timeout
+		_hit_net_print("client mid", target)
+	for _i in 160:
+		if int(target.hit_seq) >= 4:
+			break
+		await get_tree().create_timer(0.25).timeout
+	await get_tree().create_timer(0.4).timeout
+	_hit_net_print(role + " post", target)
+
+## Postać klienta A: człowiek P2 (host z --nobot — dołączył pierwszy).
+func _hit_net_target(_me: int) -> Node2D:
+	for c in _players.get_children():
+		if not c.is_bot and int(c.player_id) != 1 and int(c.display_id) == 2:
+			return c
+	return null
+
+func _hit_net_print(tag: String, p: Node2D) -> void:
+	print("[HIT-NET] %s seq=%d from=%d kind=%s reacts=%d" % [tag, int(p.hit_seq), int(p.hit_from), String(Char3D.HIT_KINDS[int(p.hit_kind)]), int(p.hit_reacts)])
+
 ## Dev (--shotsink --shotlit): w przejściu gracz 1 idzie 50 px za garbem Żyły z latarką skierowaną na garb — zrzut oświetlonego garbu.
 func _shot_light_hump(bs: Node) -> void:
 	var p: Node2D = _players.get_node_or_null("1")
@@ -1227,6 +1294,8 @@ func _handle_cmdline() -> void:
 			get_tree().create_timer(float(sa.substr("--stationnet=".length()))).timeout.connect(_station_net_step)
 		if sa.begins_with("--batterynet="):                # test sieci: bateria 4,5 V — klient słaby, serwer daje mu baterię z ziemi
 			get_tree().create_timer(float(sa.substr("--batterynet=".length()))).timeout.connect(_battery_net_step)
+		if sa.begins_with("--hitnet="):                    # test sieci: trafienia dla reakcji modelu 3D (A1) — hit_seq / hit_from / hit_kind u wszystkich
+			get_tree().create_timer(float(sa.substr("--hitnet=".length()))).timeout.connect(_hit_net_step)
 	var autoquit := -1.0
 	var stealthtest := -1.0
 	var wipetest := -1.0

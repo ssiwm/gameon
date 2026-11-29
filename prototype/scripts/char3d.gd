@@ -273,7 +273,38 @@ var gun_kick_px := 0.0                       ## px — cofnięcie broni wzdłuż
 var reload_t := -1.0                         ## 0..1 trwającego przeładowania, <0 = brak (lewa dłoń sięga do magazynka)
 var swing_t := -1.0                          ## 0..1 trwającego ciosu, <0 = brak
 var throw_t := -1.0                          ## 0..1 trwającego rzutu (flara, granat), <0 = brak: prawa ręka zamachem nad głową, broń schowana
-var hit_t := -1.0                            ## 0..1 reakcji na trafienie (rekoil tułowia i głowy), <0 = brak (player.gd)
+## Reakcja na trafienie (ANIM_QUALITY_PLAN.md A1): `hit()` z player.gd daje impuls sprężynie drugiego rzędu (lekko niedotłumionej, ok. 0,35 s)
+## na tułowiu (Spine1, Spine2, barki), głowie, ugięciu i biodrach. Kierunek z boku świata, z którego przyszło trafienie, wielkość wg rodzaju.
+## Kolejne trafienia dodają się do bieżącego ruchu, z limitem kąta. Broń palna zostaje przy torze pocisku: ręce wybierają ruch barku.
+const HIT_KINDS := ["melee", "bullet", "pellet", "blast", "grab", "chip", "ff"]
+## torso / head: ° szczytu (tułów + = do przodu, głowa + = w tył), drop: m ugięcia, sway: m bioder od źródła, step: m kroku ratunkowego,
+## keep: ile ruchu barku od reakcji ręce wybierają, gdy postać nie strzela (1 = broń bez ruchu)
+const HIT_REACT := {
+	"melee": {"torso": 17.0, "head": 22.0, "drop": 0.03, "sway": 0.05, "step": 0.16},
+	"blast": {"torso": 18.0, "head": 15.0, "drop": 0.10, "sway": 0.05, "keep": 0.7},
+	"bullet": {"torso": 8.0, "head": 10.0, "drop": 0.012},
+	"pellet": {"torso": 8.0, "head": 10.0, "drop": 0.012},
+	"grab": {},                                              # chwyt ma własną pozę (`_grab_w`)
+	"chip": {"torso": 4.0, "head": 6.0},
+	"ff": {"torso": 5.0, "head": 6.0},
+}
+const HIT_OMEGA := 15.0                      ## 1/s: częstość własna sprężyny reakcji (z HIT_ZETA szczyt po ok. 0,08 s, wygaszenie do ok. 0,35 s)
+const HIT_ZETA := 0.55                       ## tłumienie sprężyny reakcji (< 1: jedno lekkie odbicie)
+const HIT_TORSO_MAX := 24.0                  ## ° limit wychylenia tułowia przy serii trafień
+const HIT_HEAD_MAX := 30.0                   ## ° limit szarpnięcia głowy
+const HIT_DROP_MAX := 0.12                   ## m limit ugięcia
+const HIT_SWAY_MAX := 0.07                   ## m limit przesunięcia bioder
+const HIT_STEP_T := Vector3(0.20, 0.40, 0.70)    ## s: krok ratunkowy — stopa dochodzi, stoi, wraca
+const HIT_STEP_LIFT := 0.06                  ## m uniesienia stopy w kroku ratunkowym
+var _hr_x := Vector4.ZERO                    ## stan sprężyny reakcji: tułów (°), głowa (°), ugięcie (m), biodra w osi szkieletu (m)
+var _hr_v := Vector4.ZERO                    ## prędkość sprężyny reakcji
+var _hr_keep := 1.0                          ## `keep` ostatniego trafienia
+var _hr_dsr := Vector3.ZERO                  ## przesunięcie prawego barku od reakcji w tej klatce (`_pose_arms` je odejmuje)
+var _hr_dsl := Vector3.ZERO                  ## to samo dla lewego barku
+var _hr_step_t := -1.0                       ## s od ciosu z krokiem ratunkowym, <0 = brak
+var _hr_step := 0.0                          ## m kroku ratunkowego w osi szkieletu (znak = kierunek)
+var _hr_step_side := "Left"                  ## stopa, która robi krok
+var hit_count := 0                           ## ile reakcji przyjął model (testy)
 var land_t := -1.0                           ## 0..1 amortyzacji lądowania (ugięcie kolan), <0 = brak (player.gd)
 var land_str := 0.6                          ## siła lądowania 0..1 (z prędkości spadania)
 var back_run := false                        ## biegnie tyłem względem kierunku celowania: krok w przeciwną stronę, tułów odchylony
@@ -1684,10 +1715,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		return                                                    # poza ekranem nic nie rysujemy (viewport wyłączony), pozę nadrobi pierwsza klatka po wejściu
 	_sk.reset_bone_poses()
 	var theta := _aim_theta(aim)
-	if hit_t >= 0.0:
-		hit_t += delta / 0.30
-		if hit_t >= 1.0:
-			hit_t = -1.0
+	_hit_step(minf(delta, 0.1))
 	if land_t >= 0.0:
 		land_t += delta / 0.34
 		if land_t >= 1.0:
@@ -2143,12 +2171,9 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		lean -= 5.0 * charge_t                                    # ładowanie szyny: zaparcie się
 	lean += 7.0 * clampf((_damage - 0.55) / 0.45, 0.0, 1.0)         # ciężko ranny: tułów zgarbiony do przodu
 	lean += work_lean * smoothstep(0.0, 1.0, _work_w)             # praca przy stole (R2): pochylenie nad blatem
-	var head_hit := 0.0
-	if hit_t >= 0.0:                                              # trafienie: rekoil tułowia i szarpnięcie głowy
-		var k := sin(PI * minf(hit_t * 1.4, 1.0)) * (1.0 - hit_t)
-		lean -= 16.0 * k
-		drop += 0.035 * k
-		head_hit = 22.0 * k
+	var head_hit := _hr_x.y                                       # trafienie (A1): szarpnięcie głowy, ugięcie i biodra od źródła ze sprężyny
+	drop += _hr_x.z
+	lunge += _hr_x.w
 	if land_t >= 0.0:                                             # lądowanie: amortyzacja kolanami ze sprężynowym odbiciem
 		var kl := (sin(PI * land_t) - 0.22 * sin(TAU * land_t) * land_t) * land_str
 		drop += 0.24 * kl
@@ -2180,7 +2205,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		# oddech klatki i głowa „szuka”, co kilka sekund rozejrzenie się (tylko kręgosłup i głowa; broń bierze połowę ruchu barku)
 		if _life == null:
 			_life = IdleLife.new(life_seed if life_seed >= 0 else get_instance_id() & 0x7fffffff, LIFE_PROFILE)
-		_life.step(delta, false, w_idle > 0.5 and hit_t < 0.0)
+		_life.step(delta, false, w_idle > 0.5 and not hit_active())
 		var br: float = _life.breath() - 0.5
 		_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(BREATH_CHEST) * br * w_still)
 		_rot_world(_b["Spine1"], Vector3.BACK, deg_to_rad(BREATH_CHEST * 0.5) * br * w_still)
@@ -2203,6 +2228,18 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	_rot_world(_b["Spine"], Vector3.UP, deg_to_rad(BODY_YAW) * aim_k * _cam_c)
 	for n in ["Spine", "Spine1", "Spine2"]:
 		_rot_world(_b[n], Vector3.BACK, (_spine_pitch(theta) + deg_to_rad(lean) * 0.12 - gun_extra * 0.06) * aim_k)
+	# trafienie (A1): tułów ze sprężyny na Spine1 / Spine2 i barkach; przesunięcie barków od reakcji (z ugięciem i biodrami) zapisane dla `_pose_arms`
+	var sr0 := _gp(_b["RightArm"]).origin
+	var sl0 := _gp(_b["LeftArm"]).origin
+	if _hr_x.x != 0.0:
+		var tr := -deg_to_rad(_hr_x.x) * stand
+		_rot_world(_b["Spine1"], Vector3.BACK, tr * 0.5)
+		_rot_world(_b["Spine2"], Vector3.BACK, tr * 0.5)
+		for side in ["Left", "Right"]:
+			_rot_world(_b[side + "Shoulder"], Vector3.BACK, tr * 0.15)
+	var dhip := Vector3(_hr_x.w, -_hr_x.z, 0.0)
+	_hr_dsr = _gp(_b["RightArm"]).origin - sr0 + dhip
+	_hr_dsl = _gp(_b["LeftArm"]).origin - sl0 + dhip
 	if _weld_w > 0.001:                                           # Q6: policzek przy kolbie — szyja i głowa w dół, oko za lufą
 		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(CHEEK_NECK) * _weld_w * aim_k)
 		_rot_world(_b["Head"], Vector3.BACK, (theta * CHEEK_FOLLOW - deg_to_rad(CHEEK_HEAD)) * _weld_w * aim_k)
@@ -2214,6 +2251,86 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	_terrain_pose(delta)
 	_ground_hips()
 	_pose_legs(e)
+
+## Reakcja na trafienie (A1) — z player.gd po zmianie replikowanego `hit_seq`. `from_side`: −1 / +1 strona świata, z której przyszło
+## trafienie (0 = z góry albo z miejsca: tylko ugięcie i głowa w dół), `kind`: jeden z HIT_KINDS. Impuls dodaje się do trwającego ruchu.
+func hit(from_side: float, kind: String) -> void:
+	var r: Dictionary = HIT_REACT.get(kind, HIT_REACT["bullet"])
+	var rel := signf(from_side) * px_flip                          # +1 z przodu, −1 z tyłu (oś szkieletu: +x = przód)
+	var dir_t := -rel if rel != 0.0 else 0.3                       # z przodu tułów w tył, z tyłu do przodu; z góry lekko do przodu
+	var dir_h := 1.0 if rel > 0.0 else -1.0                        # z przodu głowa w tył, z tyłu i z góry w dół
+	var amp := Vector4(float(r.get("torso", 0.0)) * dir_t, float(r.get("head", 0.0)) * dir_h,
+		float(r.get("drop", 0.0)), float(r.get("sway", 0.0)) * -rel)
+	_hr_v += amp * (HIT_OMEGA / _hit_peak_k())
+	_hr_keep = float(r.get("keep", 1.0))
+	hit_count += 1
+	var st := float(r.get("step", 0.0))
+	if st > 0.0 and rel != 0.0 and _down < 0.01 and _grab_w < 0.01 and not _climbing():
+		# krok ratunkowy: stopa po stronie pchnięcia (z przodu — tylna) cofa się pod przesunięte ciało, druga stoi
+		var lx := _gp(_b["LeftFoot"]).origin.x
+		var rx := _gp(_b["RightFoot"]).origin.x
+		_hr_step = st * -rel
+		_hr_step_side = ("Left" if lx < rx else "Right") if rel > 0.0 else ("Left" if lx > rx else "Right")
+		_hr_step_t = 0.0
+
+## Szczyt odpowiedzi sprężyny reakcji na jednostkowy impuls prędkości × HIT_OMEGA (impuls ω / k daje szczyt równy amplitudzie).
+static func _hit_peak_k() -> float:
+	var wd := sqrt(1.0 - HIT_ZETA * HIT_ZETA)
+	return exp(-HIT_ZETA / wd * atan2(wd, HIT_ZETA))
+
+## Krok sprężyny reakcji (podkroki AIM_STEP), z limitami serii trafień.
+func _hit_step(delta: float) -> void:
+	if _hr_step_t >= 0.0:
+		_hr_step_t += delta
+		if _hr_step_t >= HIT_STEP_T.z:
+			_hr_step_t = -1.0
+	if _hr_x == Vector4.ZERO and _hr_v == Vector4.ZERO:
+		return
+	var n := maxi(1, ceili(delta / AIM_STEP))
+	var h := delta / float(n)
+	for i in n:
+		_hr_v += (-HIT_OMEGA * HIT_OMEGA * _hr_x - 2.0 * HIT_ZETA * HIT_OMEGA * _hr_v) * h
+		_hr_x += _hr_v * h
+	var lim := Vector4(HIT_TORSO_MAX, HIT_HEAD_MAX, HIT_DROP_MAX, HIT_SWAY_MAX)
+	for k in 4:
+		if absf(_hr_x[k]) > lim[k]:
+			_hr_x[k] = signf(_hr_x[k]) * lim[k]
+			if signf(_hr_v[k]) == signf(_hr_x[k]):
+				_hr_v[k] = 0.0
+	if _hr_x.abs().dot(Vector4(1.0, 1.0, 100.0, 100.0)) < 0.01 and _hr_v.abs().dot(Vector4(1.0, 1.0, 100.0, 100.0)) < 0.05:
+		_hr_x = Vector4.ZERO
+		_hr_v = Vector4.ZERO
+
+## Zeruje reakcję na trafienie (testy, nowy model).
+func clear_hit() -> void:
+	_hr_x = Vector4.ZERO
+	_hr_v = Vector4.ZERO
+	_hr_step_t = -1.0
+	_hr_dsr = Vector3.ZERO
+	_hr_dsl = Vector3.ZERO
+
+## Trwa reakcja na trafienie (ruch sprężyny albo krok ratunkowy)?
+func hit_active() -> bool:
+	return _hr_x != Vector4.ZERO or _hr_v != Vector4.ZERO or _hr_step_t >= 0.0
+
+## Przesunięcie stopy w kroku ratunkowym (oś szkieletu, m) — wychodzi, stoi, wraca z uniesieniem.
+func _hit_step_off(side: String) -> Vector3:
+	if _hr_step_t < 0.0 or side != _hr_step_side:
+		return Vector3.ZERO
+	var t := _hr_step_t
+	var k := 0.0
+	var lift := 0.0
+	if t < HIT_STEP_T.x:
+		var u := t / HIT_STEP_T.x
+		k = smoothstep(0.0, 1.0, u)
+		lift = sin(PI * u)
+	elif t < HIT_STEP_T.y:
+		k = 1.0
+	else:
+		var u := (t - HIT_STEP_T.y) / (HIT_STEP_T.z - HIT_STEP_T.y)
+		k = 1.0 - smoothstep(0.0, 1.0, u)
+		lift = sin(PI * u)
+	return Vector3(_hr_step * k, HIT_STEP_LIFT * lift, 0.0)
 
 ## Wejście z player.gd co klatkę przed update(): y stóp ciała 2D (px, świat) i sonda gruntu (pusta = w powietrzu, upadek).
 func terrain(body_y_px: float, probe: Callable) -> void:
@@ -2632,6 +2749,7 @@ func _pose_legs(e: float) -> void:
 			pole = pole.lerp(Basis(Vector3.UP, -outward * deg_to_rad(6.0)) * Vector3.RIGHT, _stand_w)
 		if _clip_w > 0.0:
 			target = _plant_foot(side, target, sum)                     # po pozie postoju: przytrzymana stopa nie sunie do rozkroku postoju
+		target += _hit_step_off(side) * planted                     # krok ratunkowy po ciosie (A1) — tylko w postoju; druga stopa stoi
 		if _terrain_w > 0.001:                                    # stopa na gruncie pod sobą (zbocze, stopień) z nachyleniem do skosu
 			target.y += float(_foot_g[side]) * _terrain_w
 			tilt += float(_foot_tilt[side]) * _terrain_w
@@ -2736,8 +2854,10 @@ func _pose_arms(theta: float) -> void:
 				now[k] = (now[k] as Vector3).lerp(nc[k], wc)
 		# stałe przesunięcie barków od zwrotu tułowia wybierają ręce (broń zostaje przy wylocie rozgrywki); z ruchu animacji broń bierze część
 		var fol := float(wp.get("follow", GUN_FOLLOW))
-		anchor = (base[0] as Vector3) + (sr - (now[0] as Vector3)) * fol
-		anchor_l = (base[1] as Vector3) + (sl - (now[1] as Vector3)) * fol
+		# ruch barku od trafienia (A1) wybierają ręce: w strzale broń zostaje przy torze pocisku; poza strzałem wybuch szarpie bronią (`keep`)
+		var keep := 1.0 if (fire_t >= 0.0 and fire_t < 0.5) else _hr_keep
+		anchor = (base[0] as Vector3) + (sr - _hr_dsr * keep - (now[0] as Vector3)) * fol
+		anchor_l = (base[1] as Vector3) + (sl - _hr_dsl * keep - (now[1] as Vector3)) * fol
 	# W przeładowaniu lewa dłoń opuszcza łoże: nominalny test tego chwytu cofał pistolet w tułów.
 	var rear := _gun_origin(anchor, anchor_l, hd, gun_b, radial, perp, _gun_info, wpa, two, _cam_c)
 	if reload_t >= 0.0:

@@ -285,6 +285,11 @@ jobs:
           godot --headless --path prototype -s tools/test_foot_slip.gd 2>&1 | tee foot_slip.log
           grep -a "\[FOOT-SLIP\] PASS (0" foot_slip.log
           ! grep -a "SCRIPT ERROR" foot_slip.log
+      - name: Reakcja postaci na trafienie z kierunku i rodzaju (test_hit_react.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_hit_react.gd 2>&1 | tee hit_react.log
+          grep -a "^\[HIT-REACT\] PASS$" hit_react.log
+          ! grep -a "SCRIPT ERROR" hit_react.log
       - name: Wrogowie w spoczynku — oddech, ciężar, tiki, pozy snu (test_idle_life.gd)
         run: |
           godot --headless --path prototype -s tools/test_idle_life.gd 2>&1 | tee idle_life.log
