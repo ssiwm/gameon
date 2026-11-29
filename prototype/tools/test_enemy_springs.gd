@@ -2,7 +2,9 @@ extends SceneTree
 ## Wtórny ruch wrogów (ANIM_QUALITY_PLAN.md A6b–A6c, enemy3d.gd `springs`, `skirt`): łańcuchy Kapłana z `tools/rig_secondary.py`. W marszu czaszka
 ## i kość wahają się w granicach, dół szaty (łańcuch z bioder) kołysze się blisko pionu i nie schodzi pod podłogę; po zatrzymaniu
 ## łańcuchy się uspokajają; w niskiej jakości bez sprężyn. `SPRING_OFF=1` — te same łańcuchy bez sprężyn do porównania (sztywne:
-## czaszka 10–12°, szata 6–7° od pionu, bez wahań). Klatki jak w grze
+## czaszka 10–12°, szata 6–7° od pionu, bez wahań). Rzeźnik v2 (A6c): fartuch to łuk 5 łańcuchów z przodu bioder, 20 pazurów, tasak
+## zaciśnięty w prawej dłoni; w marszu dół fartucha nad podłogą, a tasak płazem do kamery (oś ostrza ≤ `death_blade.face` od płaszczyzny x–y,
+## inaczej chował się za pięścią). Klatki jak w grze
 ## (SpringBoneSimulator3D działa przy aktualizacji szkieletu). Pozę po modyfikatorach daje tylko `skeleton_updated`, a ten przychodzi
 ## dwa razy na klatkę (drzewo klipów `advance(0)` też aktualizuje szkielet) — liczy się ostatni, czyli to, co idzie do renderu.
 ##   godot --headless --path prototype -s tools/test_enemy_springs.gd
@@ -24,6 +26,11 @@ var _drift := {}
 var _floor := INF                            ## najniższy koniec łańcucha szaty nad podłogą (m świata)
 var _finite := true
 var _failed := 0
+var _r: Node3D                               ## Rzeźnik v2 idący obok Kapłana
+var _rsk: Skeleton3D
+var _rfloor := INF                           ## najniższy koniec łańcucha fartucha nad podłogą (m świata)
+var _rface := 0.0                            ## największa składowa z osi ostrza (układ wroga) w marszu
+const R_SPEED := 60.0                        ## px/s — chód Rzeźnika (enemy_defs.gd)
 
 func _initialize() -> void:
 	if OS.get_environment("SPRING_OFF") != "":
@@ -39,7 +46,7 @@ func _initialize() -> void:
 	_check("Kapłan ma węzeł Springs z %d łańcuchami" % SETTINGS, _e.springs != null and _e.springs.get_setting_count() == SETTINGS)
 	var caps: Array = _e.springs.find_children("*", "SpringBoneCollisionCapsule3D", false, false) if _e.springs != null else []
 	_check("kapsuły nóg odpychają szatę (%d)" % caps.size(), caps.size() == 4)
-	_check("ręce i dłonie bez wag łańcuchów (wierzchołki: %d)" % _arm_on_chains(), _arm_on_chains() == 0)
+	_check("ręce i dłonie bez wag łańcuchów (wierzchołki: %d)" % _arm_on_chains(_e), _arm_on_chains(_e) == 0)
 	# pazury (A6c, `rig_trellis.py --claws`): 4 palce × 2 człony na dłoń, zginane z kodu (`_curl_claws`)
 	var claws: Array = _e.get("_claws")
 	_check("pazury: %d kości zginanych z kodu" % claws.size(), claws.size() == 16)
@@ -62,11 +69,30 @@ func _initialize() -> void:
 	sl.setup("slepiec")
 	_check("Ślepiec bez sprężyn", sl.springs == null)
 	sl.free()
+	# Rzeźnik v2: fartuch, kapsuły, pazury, tasak w dłoni
+	_r = Enemy3D.new()
+	root.add_child(_r)
+	if not _r.setup("rzeznik"):
+		_check("setup rzeznik", false)
+		return
+	_r.position.z = 3.0
+	_rsk = _r.get("_sk")
+	_rsk.skeleton_updated.connect(_capture_apron)
+	_check("Rzeźnik ma węzeł Springs z 5 łańcuchami fartucha", _r.springs != null and _r.springs.get_setting_count() == 5)
+	var rcaps: Array = _r.springs.find_children("*", "SpringBoneCollisionCapsule3D", false, false) if _r.springs != null else []
+	_check("Rzeźnik: kapsuły nóg odpychają fartuch (%d)" % rcaps.size(), rcaps.size() == 4)
+	_check("Rzeźnik: ręce, dłonie i pazury bez wag łańcuchów (wierzchołki: %d)" % _arm_on_chains(_r), _arm_on_chains(_r) == 0)
+	var rclaws: Array = _r.get("_claws")
+	_check("Rzeźnik: pazury: %d kości zginanych z kodu" % rclaws.size(), rclaws.size() == 20)
+	var blade: Array = _r.get("_blade")
+	_check("Rzeźnik: tasak przypięty do prawej dłoni", not blade.is_empty() and _rsk.get_bone_name(int(blade[0])).ends_with("RightHand"))
+	for i in 5:
+		_check("Rzeźnik: kość łańcucha apron_%d_1 w modelu" % (i + 1), _rsk.find_bone("apron_%d_1" % (i + 1)) >= 0)
 
 ## Wierzchołki z wagą ręki albo dłoni i jednocześnie łańcucha: palce wiszące przy szacie przeszły kiedyś na dół szaty i kołysały się z nią.
-func _arm_on_chains() -> int:
+func _arm_on_chains(e: Node3D) -> int:
 	var bad := 0
-	for node in _e.find_children("*", "MeshInstance3D", true, false):
+	for node in e.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.skin == null or mi.mesh == null:
 			continue
@@ -85,7 +111,7 @@ func _arm_on_chains() -> int:
 						continue
 					var name := String(mi.skin.get_bind_name(bones[v * per + slot]))
 					arm = arm or name.ends_with("Hand") or name.ends_with("Arm") or name.contains("Claw")
-					chain = chain or name.begins_with("hem_") or name.begins_with("skull_") or name.begins_with("bone_")
+					chain = chain or name.begins_with("hem_") or name.begins_with("skull_") or name.begins_with("bone_") or name.begins_with("apron_")
 				if arm and chain:
 					bad += 1
 	return bad
@@ -99,6 +125,22 @@ func _capture() -> void:
 		var tip := g * _sk.get_bone_global_pose(_sk.find_bone(b.left(-1) + "2")).origin
 		var dir := tip - head
 		_now[b] = [dir, (tip + dir.normalized() * 0.22 * g.basis.get_scale().x).y]
+
+## Najniższy koniec łańcucha fartucha (z przedłużeniem jak w `_capture`) — ostatnie wywołanie w klatce.
+func _capture_apron() -> void:
+	if _frame <= 20 or _frame >= 150:
+		return
+	var g := _rsk.global_transform
+	for i in 5:
+		var head := g * _rsk.get_bone_global_pose(_rsk.find_bone("apron_%d_1" % (i + 1))).origin
+		var tip := g * _rsk.get_bone_global_pose(_rsk.find_bone("apron_%d_2" % (i + 1))).origin
+		_rfloor = minf(_rfloor, (tip + (tip - head).normalized() * 0.2 * g.basis.get_scale().x).y)
+
+## Oś ostrza w układzie wroga (+z strona kamery) po pozie z kodu.
+func _blade_axis() -> Vector3:
+	var blade: Array = _r.get("_blade")
+	var basis := _rsk.get_bone_global_pose(int(blade[0])).basis
+	return ((_r.global_transform.basis.orthonormalized().inverse() * _rsk.global_transform.basis.orthonormalized()) * (basis * (blade[1] as Vector3))).normalized()
 
 ## Kąt od pionu w dół (°) z pozy poprzedniej klatki.
 func _measure() -> void:
@@ -128,8 +170,15 @@ func _process(dt: float) -> bool:
 	if _frame < 150:
 		_e.position.x += SPEED * Enemy3D.PX * d
 		_e.pose(d, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, SPEED)
+		if _r != null:
+			_r.position.x += R_SPEED * Enemy3D.PX * d
+			_r.pose(d, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, R_SPEED)
+			if _frame > 20:
+				_rface = maxf(_rface, absf(_blade_axis().z))
 	else:
 		_e.pose(d, "idle", false, Color.WHITE)
+		if _r != null:
+			_r.pose(d, "idle", false, Color.WHITE)
 	if _frame == 300:
 		for b in CHAINS:
 			var lim: Array = CHAINS[b]
@@ -138,6 +187,10 @@ func _process(dt: float) -> bool:
 			_check("%s: po 2,5 s postoju zmiana w 0,5 s %.2f° < %.1f°" % [b, float(_drift[b]), SETTLE], float(_drift[b]) < SETTLE)
 		_check("koniec szaty nad podłogą w marszu (najniżej %.3f m)" % _floor, _floor > 0.0)
 		_check("pozy skończone", _finite)
+		if _r != null:
+			_check("Rzeźnik: koniec fartucha nad podłogą w marszu (najniżej %.3f m)" % _rfloor, _rfloor > 0.0 and _rfloor < INF)
+			var face := float(_r.get("_spec")["death_blade"]["face"])
+			_check("Rzeźnik: tasak płazem do kamery w marszu (|oś z| najwyżej %.2f ≤ %.2f)" % [_rface, face], _rface <= face + 0.02)
 		_finish()
 	return false
 

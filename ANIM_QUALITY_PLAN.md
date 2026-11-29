@@ -3,7 +3,7 @@
 **Stan (2026-11-29):** decyzje z §6 przyjęte (1–7 z 2026-11-28, 8–9 z 2026-11-29). A0 + A1 w `main` (1.7.717, #855); A3a w 1.7.718 —
 zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (§6.6): A6. A6 pkt 1–2 w 1.7.719 (wynik w A6), pkt 3
 (wtórny ruch) jako A6b w 1.7.720 — Kapłan (wynik w A6); A6c w 1.7.721 — nowy model Kapłana z Meshy, pazury, pierścień szaty
-(wynik w A6); Rzeźnik (fartuch) później.
+(wynik w A6); A6c w 1.7.722 — nowy Rzeźnik z Meshy, tasak w pazurach, fartuch na łuku sprężyn (wynik w A6).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -366,7 +366,7 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
   sprężynami): czaszka i kość 1–31°, szata 4–19° od pionu (sztywno 10–12° i 6–7°); po 2,5 s postoju zmiana < 1° (oddech bioder ~0,55°).
   Przy okazji: kotwica stopy przy ruszaniu z postoju ciągnęła biodra Kapłana 0,6 m w dół przez 0,4 s, potem podskok (sprężyny
   wywracały czaszkę o 178°) — `LOCK_SINK` / `HIP_RISE` w `_apply_biped`. Test `test_enemy_springs.gd`; filmy
-  `C:\deadair87\reports\ruch-a6b\`. Rzeźnik (fartuch, rzemienie) — ten sam generator, osobny PR.
+  `C:\deadair87\reports\ruch-a6b\`. Rzeźnik (fartuch) — ten sam generator, A6c 1.7.722.
 - **A6c (1.7.721) — Kapłan v2 po uwagach do A6b („kości palców”, „jakość tekstur”):** stary model z TRELLIS-a miał palce zrośnięte
   z szatą, bez kości palców, i poszatkowany atlas. Nowy z Meshy image-to-3D (dwa warianty, wybrany ten z dłońmi odsuniętymi od szaty
   i całymi pazurami). Rig porównany w 4 pozach (krok, sięgnięcie, przysiad, wypad): auto-rig Meshy ma trafne stawy, ale szata w przysiadzie
@@ -376,6 +376,20 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
   w klęku łańcuchy fałdują się do środka (wewnętrzne warstwy szaty idą wtedy w górę — przy kładzeniu na zewnątrz szły pod podłogę).
   Dół szaty z wagą stopy 0,1–0,3 też idzie na łańcuchy (chmura podeszwy to ≥ 0,4). Czaszka i kość zrośnięte z szatą — elipsoidy
   obejmują cały przedmiot (przy węższych dół kości giął się jak banan). Filmy `C:\deadair87\reports\ruch-a6c\`.
+- **A6c (1.7.722) — Rzeźnik v2 tą samą drogą:** stary model (TRELLIS, 117k trójkątów przed uproszczeniem, tasak wiszący ostrzem w dół,
+  dłonie bez palców, wagi po powierzchni z budżetem otwartych krawędzi) zastąpiony modelem z Meshy (meshy-7.1, A-poza, 30k + tasak 12k
+  osobno, PBR 4K → 2048). Z dwóch wariantów wybrany ten z dłońmi odsuniętymi od fartucha. Rig: `--joints` (auto-rig Meshy, 2,1 m)
+  + `--claws --claw-min=0.03` (serdeczny i kciuk lewej dłoni to 0,033–0,037 H — przy 0,04 wykrywały się 3 palce) → 20 kości pazurów.
+  Tasak `--attach` do prawej dłoni: rękojeść szukana jako wąski odcinek w pierwszej połowie długości (łańcuszek przy głowni zawyżał
+  środek), pięść = środek kostek + przesunięcie wzdłuż palców i ku wnętrzu dłoni, `--attach-edge` kieruje ostrze w przód i w dół.
+  W grze palce strony chwytu (SPEC `grip`) są zaciśnięte na rękojeści (`CLAW_GRIP`), przy ciosie mocniej. Klipy i IK obracały dłoń
+  tak, że sterczący z pięści tasak celował w oś kamery i chował się za pięścią (chód, styk ciosu) — `_face_blade` ogranicza składową z
+  osi ostrza do `death_blade.face` (0,35) i obraca płaz do kamery; we śnie tasak leży przed klęczącym (`sleep_dir`; wcześniej
+  wbijał się 0,34 m w podłogę). Fartuch: łuk 5 łańcuchów z przodu bioder (`skirt` z `arc`, `min_x`) z kapsułami nóg, w klęku
+  fałduje się na zewnątrz (`fold: "out"`). Nowe proporcje: nogi to 0,39 wysokości — cykl kroku 0,44 (zmierzony krok 0,4402),
+  limit kroku szarży 0,9 długości nogi; klucz ciosu 1,07 (zasięg ręki). Oczy jako lampka (`lamp_glow`) bez żaru shadera
+  (maska ciepłych pikseli zapalała czerwoną skórę). Model nie jest zamknięty (krawędzie fartucha i ubrań) — `test_enemy_surface`
+  sprawdza go bez budżetu krawędzi (Wołek dalej 0). Filmy `C:\deadair87\reports\rzeznik-v2\`.
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
@@ -420,7 +434,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie, bezwładność | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz | 1 d | A0 |
-| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721** (Rzeźnik później) | 2–3 d | A1 (sprężyna trafienia) |
+| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722** | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu (najpierw `male_scav`) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |

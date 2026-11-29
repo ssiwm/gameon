@@ -1,7 +1,7 @@
 """Szkieletuje statyczny model humanoida z TRELLIS-a (comfy_gen.py model) szkieletem Mixamo (`mixamorig:*`), tak jak modele wrogów z Tripo, żeby `enemy3d.gd` mógł nim
 poruszać (IK nóg i rąk, klipy). Blender headless:
 
-    blender -b --factory-startup -P prototype/tools/rig_trellis.py -- SRC.glb DST_rig.glb [--face=-y] [--height=1.8] [--preset=humanoid|brute|crawler] [--joints=RIG.glb] [--claws] [--images=JPEG|AUTO] [--preview=PREFIX] [--attach=PROP.glb --attach-bone=RightHand --attach-length=0.8 --attach-handle=auto|lo|hi]
+    blender -b --factory-startup -P prototype/tools/rig_trellis.py -- SRC.glb DST_rig.glb [--face=-y] [--height=1.8] [--preset=humanoid|brute|crawler] [--joints=RIG.glb] [--claws [--claw-min=0.04]] [--images=JPEG|AUTO] [--preview=PREFIX] [--attach=PROP.glb --attach-bone=RightHand --attach-length=0.8 --attach-handle=auto|lo|hi --attach-forward=0.12,0,-1 --attach-grip-along=0.15 --attach-grip-palm=0.75 --attach-edge=X,Y,Z]
 
 Co robi: scala siatki, obraca model przodem do +X (jak modele Tripo w grze), skaluje do `--height` m i stawia stopami na z = 0; wykrywa punkty orientacyjne ciała na przekrojach siatki
 (biodra, kolana, kostki, barki, nadgarstki z skrajnych punktów rąk), buduje 23 kości Mixamo w tych punktach, scala geometryczne szwy
@@ -531,6 +531,31 @@ def attach_prop(body, arm, L, H, path, bone, length, forward, handle="auto"):
         if tp.angle(-want) < tp.angle(want):
             want = -want
         rot = tp.rotation_difference(want).to_matrix() @ rot
+    # rękojeść: przedziały długości (co 2,5 %) w pierwszej połowie, w których rozpiętość w płaszczyźnie ostrza (oś główna 2) jest mniejsza
+    # niż połowa rozpiętości ostrza. Łańcuszek wiszący przy głowicy (tasak z Meshy) jest szeroki, więc do rękojeści nie wchodzi.
+    tt = (pts - handle_pt) @ d / span
+    wv = (pts - c) @ vt[1]
+    blade_r = float(np.ptp(wv[tt > 0.5])) if (tt > 0.5).any() else 0.0
+    hmask = np.zeros(len(pts), bool)
+    for i in range(20):
+        m = (tt >= i / 40) & (tt < (i + 1) / 40)
+        if m.sum() >= 3 and float(np.ptp(wv[m])) < 0.5 * blade_r:
+            hmask |= m
+    handle_c = pts[hmask].mean(axis=0) if hmask.any() else None
+    if handle_c is not None:
+        print("ATTACH handle t %.3f–%.3f" % (float(tt[hmask].min()), float(tt[hmask].max())))
+    edge = arg("--attach-edge")
+    if edge and handle_c is not None:
+        # krawędź tnąca: rękojeść tasaka leży przy grzbiecie, więc środek ostrza odsunięty od osi rękojeści wskazuje krawędź; obrót o 180°
+        # wokół osi długości, gdy patrzy w przeciwną stronę niż `--attach-edge` (Rzeźnik v2: ostrze w przód, krawędź w dół)
+        off = pts[tt > 0.5].mean(axis=0) - handle_c
+        off = rot @ Vector(off - d * float(off @ d))
+        want_e = Vector(tuple(float(x) for x in edge.split(",")))
+        want_e = want_e - target * want_e.dot(target)
+        if off.dot(want_e) < 0.0:
+            rot = Matrix.Rotation(math.pi, 3, target) @ rot
+            off = Matrix.Rotation(math.pi, 3, target) @ off
+        print("ATTACH edge", tuple(round(x, 3) for x in off.normalized()))
     # granica uchwyt → ostrze z profilu szerokości (mediana odległości od osi w 40 przedziałach licząc od głowicy): pierwszy przedział
     # wyraźnie szerszy od samego uchwytu. W tym punkcie ostrze wychodzi spod pięści, a cały uchwyt chowa się w dłoni i przedramieniu.
     t = (pts - handle_pt) @ d / span
@@ -544,6 +569,22 @@ def attach_prop(body, arm, L, H, path, bone, length, forward, handle="auto"):
     grip = Vector(handle_pt) + Vector(d) * junction * span
     wrist = L[bone]
     fist = wrist + Vector((0.02 * H, 0.0, -0.07 * H))        # dół pięści: tu ostrze wychodzi z dłoni
+    side = bone.replace("Hand", "")
+    claws = [b for b in arm.data.bones if b.name.startswith("mixamorig:%sClaw" % side) and b.name.endswith("_1")]
+    if claws:
+        # dłoń z pazurami (`--claws`, Rzeźnik v2): środek rękojeści w miejscu, które obejmują pazury zgięte o ok. 90° w pierwszym stawie
+        # (`enemy3d.gd` `grip`) — od linii kłykci o 0,35 członu wzdłuż palców i o 0,6 członu ku wnętrzu dłoni (lokalne Z kości pazura)
+        mw = arm.matrix_world
+        heads = [mw @ b.head_local for b in claws]
+        tails = [mw @ b.tail_local for b in claws]
+        knuckle = sum(heads, Vector()) / len(heads)
+        along = (sum(tails, Vector()) / len(tails) - knuckle)
+        seg = along.length
+        palm = sum(((mw.to_3x3() @ b.matrix_local.to_3x3()).col[2] for b in claws), Vector()).normalized()
+        fist = knuckle + along.normalized() * float(arg("--attach-grip-along", 0.15)) * seg + palm * float(arg("--attach-grip-palm", 0.75)) * seg
+        # środek rękojeści (oś rękojeści nie pokrywa się z osią całego modelu — tasak ma ją przy grzbiecie ostrza)
+        grip = Vector(handle_c) if handle_c is not None else Vector(handle_pt) + Vector(d) * 0.18 * span
+        print("ATTACH claw grip", tuple(round(c, 3) for c in fist), "segment", round(seg, 3))
     for v in prop.data.vertices:
         p = rot @ ((Vector(v.co) - grip) * k)
         v.co = p + fist
@@ -596,10 +637,11 @@ def main():
     arm = build_armature(L, H)
     skin(body, arm, H)
     if "--claws" in sys.argv:
-        add_claws(body, arm, H)
+        add_claws(body, arm, H, float(arg("--claw-min", 0.04)))     # Rzeźnik: 0.03 (palec serdeczny i kciuk lewej dłoni 0,033–0,037 H)
     attach = arg("--attach")
     if attach:
-        attach_prop(body, arm, L, H, attach, arg("--attach-bone", "RightHand"), float(arg("--attach-length", 0.8)), (0.12, 0.0, -1.0),
+        fwd = tuple(float(x) for x in arg("--attach-forward", "0.12,0,-1").split(","))
+        attach_prop(body, arm, L, H, attach, arg("--attach-bone", "RightHand"), float(arg("--attach-length", 0.8)), fwd,
                     arg("--attach-handle", "auto"))
         body = bpy.context.view_layer.objects.active
     if prefix:

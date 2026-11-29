@@ -25,16 +25,17 @@ OUT = os.path.join(ROOT, "prototype", "art", "enemy3d")
 # `concept/static_tripo_bake.py`: obrót ROT_Z, postawienie na podłodze (z = 0) i wyśrodkowanie w x, y.
 UVKEEP = {"kaplan", "rzeznik", "zerca"}             ## rodzaje z atlasem z TRELLIS-a lub Meshy: decymacja z `--uvkeep`
 # rodzaje z wtórnym ruchem (`rig_secondary.py`): wynik idzie do art_src/enemies_f4/<rodzaj>_base.glb, a łańcuchy dokłada rig_secondary.py
-SECONDARY = {"kaplan"}
-SURFACE_WEIGHTS = {"rzeznik"}
-HERO = {"wolek", "rzeznik"}
+SECONDARY = {"kaplan", "rzeznik"}
+SURFACE_WEIGHTS: set = set()                ## (Rzeźnik v1 z TRELLIS-a; v2 ma wagi z `rig_trellis.py`)
+HERO = {"wolek"}
 
 KINDS = {
     "wolek": ("wolek_01_rig.glb", False, None, 40000, 2048),
     # elity F4 (TRELLIS 2 → rig_trellis.py): szkieletowane statyczne siatki z art_src/enemies_f4
     # Kapłan v2 (ANIM_QUALITY_PLAN.md A6c): Meshy image-to-3D + auto-rig → rig_trellis.py --joints --claws (stawy z Meshy, nasze wagi, pazury)
     "kaplan": ("../../enemies_f4/kaplan_rig.glb", False, None, 30000, 2048),
-    "rzeznik": ("../../enemies_f4/rzeznik_rig.glb", False, None, 50000, 2048),
+    # Rzeźnik v2 (A6c): Meshy image-to-3D + auto-rig, tasak z osobnego modelu Meshy w pazurach prawej dłoni (`rig_trellis.py --attach`)
+    "rzeznik": ("../../enemies_f4/rzeznik_rig.glb", False, None, 36000, 2048),
     "zerca": ("../../enemies_f4/zerca_rig.glb", False, None, 20000, 2048),
     "slepiec": ("slepiec_01_rig.glb", False, None, 6000, 1024),
     "podsluchacz": ("podsluchacz_01_rig.glb", False, None, 6000, 1024),

@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://by7ktcaq131l3"
-path.s3tc="res://.godot/imported/rzeznik_Albedo.png-300accd7e2b503a2c7b931e670aa9b24.s3tc.ctex"
+uid="uid://bnqf4mqs6iwdi"
+path.s3tc="res://.godot/imported/rzeznik_normal_3.jpg-c689fe1ac6817e922ee5c20470e9a8ec.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "759b5614cb688a432cdbe1a018d3b5b3"
+"md5": "a263ed5aeffd1e74f2c4b171d565b017"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/rzeznik_Albedo.png"
-dest_files=["res://.godot/imported/rzeznik_Albedo.png-300accd7e2b503a2c7b931e670aa9b24.s3tc.ctex"]
+source_file="res://art/enemy3d/rzeznik_normal_3.jpg"
+dest_files=["res://.godot/imported/rzeznik_normal_3.jpg-c689fe1ac6817e922ee5c20470e9a8ec.s3tc.ctex"]
 
 [params]
 
@@ -25,7 +25,7 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

@@ -49,15 +49,20 @@ const SPEC := {
 		"idle": {"breath": 3.2, "tics": ["heave", "look"], "rate": [4.0, 9.0]},
 		"eyes": true, "eye_off": [0.33, 0.118, 0.073], "eye_r": 0.028, "eye_lamp": true, "flare": 0.7,
 		"death": {"dir": -1.0, "lean": 12.0, "tilt": 70.0, "dur": 1.2}, "death_floor": true},
-	# Rzeźnik (F4e): model z TRELLIS-a z osobnym tasakiem przypiętym do prawej dłoni (`tools/rig_trellis.py`, art/enemy3d/rzeznik.glb)
+	# Rzeźnik (F4e): model z osobnym tasakiem przypiętym do prawej dłoni (`tools/rig_trellis.py --attach`, art/enemy3d/rzeznik.glb)
 	# Śmierć: domyślny przewrót (lean 32 + tilt 84) stawiał go na głowie ok. 1 m pod podłogą; teraz pada na twarz z prostymi nogami
 	# i rozrzuconymi rękami (opuszczone pod klatkę podpierały go po przewrocie jak przy pompce).
 	# `death_blade`: tasak (powierzchnia 1 siatki) wisi z dłoni ostrzem w dół i podpierał zwłoki na sztorc — w przewrocie
 	# dłoń kładzie go płasko na ziemi w kierunku `dir` (układ wroga: +x przód, +z strona kamery).
-	"rzeznik": {"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.5, "prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "walk_clip": "human", "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
+	# v2 (ANIM_QUALITY_PLAN.md A6c): model z Meshy, pazury (`grip`: prawa dłoń zaciśnięta na rękojeści tasaka, `_curl_claws`), fartuch na
+	# łuku 5 łańcuchów (`skirt`, `rig_secondary.py` kind `skirt` z `arc`) z kapsułami nóg, oczy z żarem jak u Wołka i Kapłana (koncept ma
+	# pomarańczowe oczy) — dotąd w ciemności zapowiedź ciosu niosła sama sylwetka.
+	"rzeznik": {"skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
+		"eyes": true, "eye_off": [0.339, 0.146, 0.06], "eye_r": 0.016, "eye_lamp": true, "lamp_glow": 1.4, "flare": 0.6,
+		"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.44, "prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "walk_clip": "human", "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 3.0, "tics": ["heave", "look", "twitch"], "rate": [4.0, 9.0]},
-		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5]}},
+		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "sleep_dir": [1.0, 0.0, 0.25], "face": 0.35}},
 	"slepiec": {"fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw"}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie",
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
@@ -724,27 +729,33 @@ func _prepare_hull() -> void:
 	_hull = hull
 	_hull_cache[cache_key] = hull
 
-## Broń przypięta do dłoni (SPEC `death_blade`): oś od rękojeści do czubka i szerokość ostrza (oś x siatki) w przestrzeni kości dłoni.
+## Broń przypięta do dłoni (SPEC `death_blade`): oś od rękojeści do czubka i szerokość ostrza w przestrzeni kości dłoni. Oś: od kości dłoni
+## do najdalszego wierzchołka broni; szerokość: ku wierzchołkowi najdalszemu od tej osi (krawędź albo grzbiet). Tasak v1 wisiał ostrzem
+## w dół (oś = od najwyższego do najniższego wierzchołka), v2 trzymany w pazurach sterczy w przód — kierunek z geometrii działa dla obu.
 func _prepare_blade() -> void:
 	var arrays := _mesh.mesh.surface_get_arrays(int(_spec["death_blade"]["surface"]))
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
-	var top := vertices[0]
-	var bottom := vertices[0]
-	for v in vertices:
-		if v.y > top.y: top = v
-		if v.y < bottom.y: bottom = v
 	var bone := _mesh.skin.get_bind_bone(bones[0])
 	if bone < 0: bone = _sk.find_bone(_mesh.skin.get_bind_name(bones[0]))
-	var bind := _mesh.skin.get_bind_pose(bones[0]).basis
-	var axis := (bind * (bottom - top)).normalized()
-	var width := bind * Vector3.RIGHT
+	var bind := _mesh.skin.get_bind_pose(bones[0])
+	var grip := bind.affine_inverse().origin                      # kość dłoni w przestrzeni siatki
+	var tip := vertices[0]
+	for v in vertices:
+		if v.distance_squared_to(grip) > tip.distance_squared_to(grip): tip = v
+	var along := (tip - grip).normalized()
+	var side := Vector3.ZERO
+	for v in vertices:
+		var off := (v - grip) - along * (v - grip).dot(along)
+		if off.length_squared() > side.length_squared(): side = off
+	var axis := (bind.basis * along).normalized()
+	var width := bind.basis * side
 	_blade = [bone, axis, (width - axis * width.dot(axis)).normalized()]
 
-## Przewrót: dłoń obraca broń tak, by leżała płasko (szerokością poziomo) w kierunku `dir` — nie podpiera zwłok ostrzem.
-func _lay_blade(weight: float) -> void:
+## Dłoń obraca broń tak, by leżała płasko (szerokością poziomo) w kierunku `dir` (układ wroga: +x przód, +z strona kamery) —
+## w przewrocie nie podpiera zwłok ostrzem (`death_blade.dir`), we śnie leży przed przykucniętym zamiast wbijać się w podłogę (`sleep_dir`).
+func _lay_blade(weight: float, d: Array) -> void:
 	if _blade.is_empty() or weight <= 0.0: return
-	var d: Array = _spec["death_blade"]["dir"]
 	var to_skeleton := _transform_under(_sk, self).basis.orthonormalized().inverse()
 	var axis := (to_skeleton * Vector3(float(d[0]), float(d[1]), float(d[2]))).normalized()
 	var width := (to_skeleton * Vector3.UP).cross(axis).normalized()
@@ -753,6 +764,32 @@ func _lay_blade(weight: float) -> void:
 	var target := Basis(axis, width, axis.cross(width)) * Basis(bone_axis, bone_width, bone_axis.cross(bone_width)).inverse()
 	var hand: int = _blade[0]
 	_set_global_basis(hand, _gp(hand).basis.orthonormalized().slerp(target, weight))
+
+## Żywy trzyma broń płazem do kamery (SPEC `death_blade.face`): klipy i IK obracały dłoń tak, że tasak v2 (sterczący z pięści w przód)
+## celował w oś kamery i chował się za pięścią albo w ciele. Oś ostrza traci nadmiar składowej z (najwyżej `face`), płaz obraca się
+## najkrótszą drogą tak, by jego normalna szła wzdłuż z — kierunek cięcia (oś w płaszczyźnie x–y) zostaje z klipu.
+func _face_blade(weight: float) -> void:
+	if _blade.is_empty() or weight <= 0.0: return
+	var limit := float(_spec["death_blade"].get("face", 0.0))
+	if limit <= 0.0: return
+	var hand: int = _blade[0]
+	var to_enemy := _transform_under(_sk, self).basis.orthonormalized()
+	var basis := _gp(hand).basis.orthonormalized()
+	var axis := (to_enemy * (basis * (_blade[1] as Vector3))).normalized()
+	var width := (to_enemy * (basis * (_blade[2] as Vector3))).normalized()
+	var flat := axis
+	if absf(axis.z) > limit:
+		var xy := Vector2(axis.x, axis.y)
+		xy = xy.normalized() if xy.length() > 0.05 else Vector2(1.0, 0.0)   # na wprost w kamerę: wychyl w przód
+		xy *= sqrt(1.0 - limit * limit)
+		flat = Vector3(xy.x, xy.y, signf(axis.z) * limit)
+	var s := 1.0 if axis.cross(width).z >= 0.0 else -1.0
+	var normal := (Vector3.BACK * s - flat * (flat.z * s)).normalized()
+	var new_width := normal.cross(flat).normalized()
+	var to_skeleton := to_enemy.inverse()
+	var target := Basis(to_skeleton * flat, to_skeleton * new_width, to_skeleton * normal) \
+			* Basis(_blade[1], _blade[2], (_blade[1] as Vector3).cross(_blade[2])).inverse()
+	_set_global_basis(hand, basis.slerp(target.orthonormalized(), weight))
 
 ## Przewrót wokół stopy po stronie upadku (pięta przy upadku na plecy), nie wokół punktu między stopami: stopa zostaje w miejscu,
 ## zamiast ślizgać się po ziemi o ok. 0,5 m. Wysokości to nie zmienia — tę ustala `_hull_penetration`.
@@ -951,6 +988,10 @@ const CLAW_SPREAD := -0.32                 ## zapowiedź i krzyk: pazury rozczap
 const CLAW_SLEEP := 0.55
 const CLAW_HIT := 1.0                      ## odruch przy trafieniu: zacisk
 const CLAW_DEAD := 1.15                    ## pośmiertny przykurcz
+## Dłoń z rękojeścią (SPEC `grip`, Rzeźnik v2): pierwszy staw ok. 80°, drugi ok. 63° — pazury obejmują rękojeść tasaka
+## (`rig_trellis.py --attach` kładzie ją tam, gdzie zamyka się pięść). Przy trafieniu zacisk mocniej, drganie słabsze niż w wolnej dłoni.
+const CLAW_GRIP := [1.4, 1.1]
+const CLAW_GRIP_HIT := 0.12
 var _claws: Array = []                     ## [indeks kości, obrót spoczynkowy, palec, człon, strona ±1]
 var _claw_k := CLAW_REST
 
@@ -1040,10 +1081,18 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 		rate = 22.0
 	_claw_k = lerpf(_claw_k, goal, 1.0 - exp(-rate * delta))
 	var live := 0.0 if _dead else 1.0
+	var grip := 0.0                                    # strona dłoni z rękojeścią: +1 lewa, −1 prawa (jak c[4])
+	match String(_spec.get("grip", "")):
+		"Left": grip = 1.0
+		"Right": grip = -1.0
+	var squeeze := clampf((_claw_k - CLAW_REST) / (CLAW_HIT - CLAW_REST), 0.0, 1.0) * CLAW_GRIP_HIT
 	for c in _claws:
 		var finger := float(c[2])
 		var seg := float(c[3])
-		var ang := _claw_k * (0.8 + 0.35 * (seg - 1.0)) + live * 0.07 * sin(_t * (1.1 + 0.23 * finger) + finger * 1.9 + float(c[4]) * 0.8 + seg * 0.6)
+		var wave := sin(_t * (1.1 + 0.23 * finger) + finger * 1.9 + float(c[4]) * 0.8 + seg * 0.6)
+		var ang := _claw_k * (0.8 + 0.35 * (seg - 1.0)) + live * 0.07 * wave
+		if float(c[4]) == grip:
+			ang = float(CLAW_GRIP[int(seg) - 1]) + squeeze + live * 0.02 * wave
 		_sk.set_bone_pose_rotation(int(c[0]), (c[1] as Quaternion) * Quaternion(Vector3.RIGHT, ang))
 
 static func has_model(k: String) -> bool:
@@ -1384,8 +1433,13 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			sm.set_shader_parameter("mod", Vector4(mod.r, mod.g, mod.b, mod.a))
 			sm.set_shader_parameter("eye_glow", eye)
 	if _spec.get("eye_lamp", false):
+		# kulki oczu mogą świecić, gdy maska żaru w shaderze jest wyłączona (`eye_glow` 0: Rzeźnik — maska ciepłych pikseli zapalała czerwoną skórę)
+		var lamp_base := float(_spec.get("lamp_glow", eye_base))
+		var lamp := lamp_base + _eye_w * ((4.2 + 1.4 * sin(_t * 24.0)) if anim == "windup" else 3.0) * (lamp_base / 1.4)
+		if _dead:
+			lamp = lamp_base * (1.0 - smoothstep(0.0, 0.35, _dead_t))
 		for e in _eyes:
-			((e as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = eye
+			((e as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = lamp
 		_lamp_w = move_toward(_lamp_w, 1.0 if anim == "windup" and not _dead else 0.0, delta * (8.0 if anim == "windup" else 5.0))
 	var moving := anim == "walk" or anim == "run"
 	if moving:
@@ -2502,7 +2556,7 @@ func _biped_params(anim: String) -> Dictionary:
 				for side in ["Right", "Left"]:
 					var sg := 1.0 if side == "Right" else -1.0
 					var lengths: Array = _leg_len[side]
-					var step := minf(reference * PX / (4.0 * _scale), float(lengths[0] + lengths[1]) * 0.8)
+					var step := minf(reference * PX / (4.0 * _scale), float(lengths[0] + lengths[1]) * 0.9)      # Rzeźnik v2: krótkie nogi (0,39 wzrostu) potrzebują 0,88
 					var foot := _sk.get_bone_global_rest(_b[side + "Foot"]).origin
 					var hip := _sk.get_bone_global_rest(_b[side + "UpLeg"]).origin
 					p["fR" if side == "Right" else "fL"] = Vector3(hip.x - foot.x - step * cos(ph) * sg, 0.20 * maxf(0.0, sin(ph) * sg), 0.0)
@@ -3187,8 +3241,12 @@ func _pose_biped(anim: String, delta: float) -> void:
 	_place_carry()
 	_curl_claws(delta, float(_w["walk"]) / maxf(sum, 0.0001), float(_w["windup"]) / maxf(sum, 0.0001), 1.0 if _clip == "attack" else 0.0,
 			float(_w["sleep"]) / maxf(sum, 0.0001))
+	if not _dead and _spec.has("death_blade"):
+		_face_blade(1.0 - float(_w["sleep"]) / maxf(sum, 0.0001))
+	if not _dead and _spec.has("death_blade") and (_spec["death_blade"] as Dictionary).has("sleep_dir"):
+		_lay_blade(float(_w["sleep"]) / maxf(sum, 0.0001), _spec["death_blade"]["sleep_dir"])
 	if _dead:
-		_lay_blade(smoothstep(0.3, 0.85, clampf(_dead_t / _death_dur(), 0.0, 1.0)))
+		_lay_blade(smoothstep(0.3, 0.85, clampf(_dead_t / _death_dur(), 0.0, 1.0)), _spec["death_blade"]["dir"] if _spec.has("death_blade") else [])
 		# Przewrót wokół stóp wbijał dwunożnych głową, rogami i barkami w podłogę: ciało (SPEC `death_floor`) opiera się na najniższym
 		# punkcie skóry (broń w dłoni kładzie najpierw `_lay_blade`). Zapadanie się (_sink_y) liczymy od podparcia.
 		if _spec.get("death_floor", false):
@@ -3219,7 +3277,11 @@ func _chains_above_floor() -> void:
 		# 0,25 m poza hitbox. Przedmioty u pasa — w przód.
 		var out := g * _gp(root).origin - axis
 		out.y = 0.0
-		var dir := -out.normalized() if String(s[0]).begins_with("hem") and out.length() > 0.01 else fwd
+		# Fartuch (`fold: out`) to jeden płat przed udami: do środka szedłby w uda, więc kładzie się na zewnątrz, przed kolana.
+		var sk: Dictionary = _spec.get("skirt", {})
+		var dir := fwd
+		if String(s[0]).begins_with(String(sk.get("name", "hem")) + "_") and out.length() > 0.01:
+			dir = out.normalized() * (1.0 if String(sk.get("fold", "in")) == "out" else -1.0)
 		for i in [root, end]:
 			var head := g * _gp(i).origin
 			var tip := g * _gp(end).origin if i == root else head + (head - g * _gp(root).origin).normalized() * float(s[5]) * g.basis.get_scale().x
