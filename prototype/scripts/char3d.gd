@@ -346,6 +346,28 @@ var _acc_step := 0.0                         ## 0..1 pół kroku tylnej stopy pr
 var _acc_step_side := ""                     ## stopa tylna w chwili strzału
 var _acc_dsr := Vector3.ZERO                 ## przesunięcie prawego barku od przesadzenia w tej klatce (`_pose_arms` odejmuje je w strzale)
 var _acc_dsl := Vector3.ZERO
+## Ruszanie i zatrzymanie z kodu (ANIM_QUALITY_PLAN.md A3b). Mocap TR1 (100STYLE) się nie nadaje: tam ruszanie trwa ok. 0,5 s do 1,3 m/s,
+## a gra rozpędza postać do 7,8 m/s w ok. 0,08 s i hamuje w 4 klatki — klip ślizgałby stopy jak zwrot w A3a. Ciało 2D zostaje bez zmian,
+## a poza dostaje dwie krótkie krzywe na wierzchu mieszanki stanów: przy ruszaniu z miejsca „wypad” (biodra niżej, tułów do przodu),
+## przy zatrzymaniu z biegu przysiad na ugiętych kolanach i wybieg tułowia do przodu po zatrzymaniu nóg (z małym odbiciem). Siła rośnie
+## z prędkością sprzed hamowania; ponowny ruch w trakcie jednej krzywej wygasza ją w 0,1 s. Ruch barków z tych póz w strzale wybierają
+## ręce tak jak przy A4 (`_acc_dsr`). `transitions` = 0 wyłącza (filmy i testy porównawcze).
+static var transitions := 1.0
+const STOP_T := 0.45                         ## s przysiadu i wybiegu po zatrzymaniu
+const STOP_DROP := 0.10                      ## m przysiadu bioder przy zatrzymaniu z pełnego biegu (95 px/s)
+const STOP_LEAN := 10.0                      ## ° wybiegu tułowia do przodu po zatrzymaniu nóg
+const START_T := 0.30                        ## s wypadu przy ruszaniu z miejsca
+const START_DROP := 0.06                     ## m bioder niżej w wypadzie
+const START_LEAN := 4.5                      ## ° tułowia do przodu w wypadzie (ponad pochylenie biegu)
+const SS_FULL_V := 95.0                      ## px/s prędkości dającej pełne zatrzymanie z biegu
+const SS_FULL_V_CROUCH := 45.0               ## px/s pełnego marszu w kucaniu (player.gd CROUCH_SPEED)
+const SS_CROUCH := 0.6                       ## × obu krzywych w kucaniu
+var _stop_t := -1.0                          ## 0..1 krzywej zatrzymania, <0 = brak
+var _stop_k := 0.0                           ## siła zatrzymania (prędkość sprzed hamowania, kucanie)
+var _start_t := -1.0                         ## 0..1 krzywej ruszania, <0 = brak
+var _start_k := 0.0
+var _ss_vmax := 0.0                          ## px/s szczyt prędkości z ostatnich chwil (hamowanie trwa kilka klatek)
+var _ss_prev := "idle"                       ## stan z poprzedniej klatki
 var back_run := false                        ## biegnie tyłem względem kierunku celowania: krok w przeciwną stronę, tułów odchylony
 var _back_w := 0.0                           ## 0..1 wygładzone `back_run` (klip „run_back” i odchylenie tułowia bez skoku przy zmianie kierunku)
 ## Oddech i rozglądanie się na postoju i w kucaniu (warstwa „żywe ciało” jak u wrogów, IDLE_PLAN.md; CHARACTER_QUALITY_PLAN.md Q2) —
@@ -1794,6 +1816,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	# hamowanie: postać jeszcze w stanie kroku, ale zwalnia ku zatrzymaniu (gra hamuje z 95 px/s w ok. 4 klatki) — krok klipu nie nadąża
 	_braking = (anim == "run" or anim == "crouch_walk") and speed < _speed_was - 0.1 and speed < PLANT_BRAKE_V
 	_accent_motion(delta, anim, speed)
+	_start_stop_motion(delta, anim, speed)
 	_speed_was = speed
 	for side in _plant_u:
 		if px_flip != flip_was or delta >= 0.1:
@@ -2317,6 +2340,10 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			acc_lean -= ACC_HEAVY_LEAN * sin(PI * fire_t / 0.3)    # odrzut ciężkiej broni: barki w tył
 		acc_lean = acc_lean * accent + _acc_lean                 # sprężyna hamowania ma już siłę w sobie
 		acc_drop *= accent
+	if _stop_t >= 0.0 or _start_t >= 0.0:                         # A3b: wypad przy ruszaniu, przysiad i wybieg po zatrzymaniu
+		var ss := _start_stop_pose() * (1.0 - _clip_down)
+		acc_lean += ss.x
+		acc_drop += ss.y
 	lean += acc_lean
 	drop += acc_drop
 	var jit := Vector3.ZERO
@@ -2511,6 +2538,62 @@ func _accent_motion(delta: float, anim: String, speed: float) -> void:
 	if heavy and _acc_step <= 0.0 and _foot_tgt.has("Left") and _foot_tgt.has("Right"):
 		_acc_step_side = "Left" if (_foot_tgt["Left"] as Vector3).x < (_foot_tgt["Right"] as Vector3).x else "Right"
 	_acc_step = move_toward(_acc_step, 1.0 if heavy else 0.0, delta / (0.12 if heavy else 0.22))
+
+## Ruszanie z miejsca i zatrzymanie z biegu (A3b): start krzywych z przejścia stanu, wygaszanie przy ponownej zmianie.
+func _start_stop_motion(delta: float, anim: String, speed: float) -> void:
+	var prev := _ss_prev
+	_ss_prev = anim
+	if delta >= 0.1 or transitions <= 0.0 or not _posed:
+		_stop_t = -1.0
+		_start_t = -1.0
+		_ss_vmax = speed
+		return
+	var stepping := anim == "run" or anim == "crouch_walk"
+	var was_stepping := prev == "run" or prev == "crouch_walk"
+	var still := anim == "idle" or anim == "crouch"
+	_ss_vmax = maxf(speed, _ss_vmax - delta * 120.0)              # hamowanie trwa ok. 4 klatki — siła ze szczytu sprzed niego
+	if not _climb_free():
+		_stop_k = 0.0
+		_start_k = 0.0
+	elif was_stepping and still and _ss_vmax > 30.0:
+		_stop_t = 0.0
+		var crouch := anim == "crouch"
+		_stop_k = clampf(_ss_vmax / (SS_FULL_V_CROUCH if crouch else SS_FULL_V), 0.0, 1.0) * (SS_CROUCH if crouch else 1.0)
+		if _start_t >= 0.0:                                        # zatrzymanie w trakcie wypadu: ciało już pochylone — mniej przysiadu,
+			_stop_k *= 1.0 - _start_drive() * _start_k              # żeby obie krzywe nie złożyły się w skok pozy
+	elif stepping and (prev == "idle" or prev == "crouch") and _speed_was < 15.0:
+		_start_t = 0.0
+		_start_k = SS_CROUCH if anim == "crouch_walk" else 1.0
+	if _stop_t >= 0.0:
+		_stop_t += delta / STOP_T
+		if not still:
+			_stop_k = move_toward(_stop_k, 0.0, delta / 0.1)        # znów rusza (albo skok) w trakcie przysiadu
+		if _stop_t >= 1.0 or _stop_k <= 0.0:
+			_stop_t = -1.0
+	if _start_t >= 0.0:
+		_start_t += delta / START_T
+		if not stepping:
+			_start_k = move_toward(_start_k, 0.0, delta / 0.1)
+		if _start_t >= 1.0 or _start_k <= 0.0:
+			_start_t = -1.0
+
+## Krzywe A3b: [pochylenie °, ugięcie m] w tej klatce (0 poza oknami; ciągłe na początku i końcu).
+func _start_stop_pose() -> Vector2:
+	var out := Vector2.ZERO
+	if _stop_t >= 0.0:
+		var dip := sin(PI * pow(clampf(_stop_t / 0.75, 0.0, 1.0), 0.6))
+		var fol := sin(PI * pow(clampf(_stop_t / 0.7, 0.0, 1.0), 0.7)) - 0.25 * sin(PI * clampf((_stop_t - 0.7) / 0.3, 0.0, 1.0))
+		out += Vector2(STOP_LEAN * fol, STOP_DROP * dip) * _stop_k
+	if _start_t >= 0.0:
+		out += Vector2(START_LEAN, START_DROP) * _start_drive() * _start_k
+	return out * transitions
+
+
+## 0..1 krzywej wypadu: płynne wejście do szczytu w 30% okna (ok. 0,09 s — gra rozpędza postać w ok. 0,08 s; ostrzejsze wejście
+## dokładało ok. 5° tułowia w pierwszej klatce) i łagodne zejście.
+func _start_drive() -> float:
+	var t := clampf(_start_t, 0.0, 1.0)
+	return smoothstep(0.0, 0.3, t) if t < 0.3 else 0.5 + 0.5 * cos(PI * (t - 0.3) / 0.7)
 
 ## Broń z ciężkim odrzutem (klip `combat_fire_heavy`: strzelby, granatnik, szyna).
 func _heavy_gun() -> bool:

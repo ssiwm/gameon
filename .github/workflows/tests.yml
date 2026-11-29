@@ -301,6 +301,11 @@ jobs:
           godot --headless --path prototype -s tools/test_pose_accent.gd 2>&1 | tee pose_accent.log
           grep -a "^\[POSE-ACCENT\] PASS$" pose_accent.log
           ! grep -a "SCRIPT ERROR" pose_accent.log
+      - name: Ruszanie i zatrzymanie z kodu (test_start_stop.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_start_stop.gd 2>&1 | tee start_stop.log
+          grep -a "^\[START-STOP\] PASS$" start_stop.log
+          ! grep -a "SCRIPT ERROR" start_stop.log
       - name: Wrogowie w spoczynku — oddech, ciężar, tiki, pozy snu (test_idle_life.gd)
         run: |
           godot --headless --path prototype -s tools/test_idle_life.gd 2>&1 | tee idle_life.log

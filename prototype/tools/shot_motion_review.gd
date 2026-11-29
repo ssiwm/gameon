@@ -3,7 +3,7 @@ extends SceneTree
 ## jak w grze — wzór `shot_stairs.gd`), wejście zapisane w scenariuszu, więc „przed” i „po” każdego etapu to ten sam przebieg.
 ## Klatki PNG (30 kl./s) w KATALOG/<ujęcie>/ i KATALOG/metrics.csv: stopy, biodra, kąt tułowia, a w każdej klatce strzału odległość widocznej
 ## lufy (`muzzle_px`) od wylotu rozgrywki (`aim_points` — stąd leci pocisk kontrolera broni).
-##   godot --path prototype --script tools/shot_motion_review.gd -- --out=C:/tmp/ruch [--char=male_scav] [--only=hit,turn] [--close] [--accent=0.5]
+##   godot --path prototype --script tools/shot_motion_review.gd -- --out=C:/tmp/ruch [--char=male_scav] [--only=hit,turn] [--close] [--accent=0.5] [--transitions=0]
 ##   ffmpeg -y -framerate 30 -i C:/tmp/ruch/hit/f_%03d.png -pix_fmt yuv420p hit.mp4
 ## Ujęcia: idle (postój), move (ruszanie → trucht → sprint → hamowanie), turn (a: celownik na drugą stronę na postoju i w biegu, ze strzałami),
 ## turnfree (a bez strzałów: zwrot na postoju i nawrót w biegu, A3a),
@@ -74,6 +74,8 @@ func _initialize() -> void:
 			_close = true
 		elif a.begins_with("--accent="):
 			Char3D.accent = float(a.substr(9))           # A4: siła przesadzenia póz (0 = jak przed A4)
+		elif a.begins_with("--transitions="):
+			Char3D.transitions = float(a.substr(14))     # A3b: ruszanie i zatrzymanie z kodu (0 = bez)
 	_queue = SHOTS.filter(func(s): return _only.is_empty() or s in _only)
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	root.size = Vector2i(W, H)
