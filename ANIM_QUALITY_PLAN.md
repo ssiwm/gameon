@@ -207,6 +207,21 @@ powstały przed dopasowaniem kroku do prędkości (#847), więc część wad moc
 `test_aim_points.gd`, `test_weapon_grips.gd` (przegląd faz biegu),
 `test_mantle.gd`, `test_foot_terrain.gd`, `--bottest` PASS.
 
+**Wynik (2026-11-29): zostaje UAL, A2 zamknięty bez zmian w grze.** Klipy `Rushed_BR` (ujęcie 546–3059) i `Swat_BR` (560–3906) przygotowane
+`prep_anim3d.py --loop=0.4:1.2 --step-sync` i puszczone w grze przez `--clipfile=run_back:PLIK:rev` przy obecnym `GAIT`, film ujęcia
+`back` z A0 dla mężczyzny i kobiety. Przegrały pomiarem, nie tylko na oko:
+
+| bieg tyłem | krok klipu (m na cykl) | stopa w podporze / prędkość postaci (`test_foot_slip`, M / K) |
+|---|---|---|
+| obecny (UAL `jog`) | 5,27 | 0,99 / 1,00 |
+| `Rushed_BR` | 1,02 | 0,34 / 0,62 |
+| `Swat_BR` | 0,60 | 0,22 / 0,39 |
+
+Bieg tyłem w grze ma prędkość biegu przodem (95 px/s ≈ 7,8 m/s), a nagrany bieg tyłem ma krok 5–9× krótszy. `GAIT` (tempo do ok.
+2,4 cyklu/s, krok ×1,2) tego nie dogania — bez poślizgu `Rushed_BR` potrzebowałby ok. 8 cykli/s. Założenie z Q8, że wady mocapu były
+poślizgiem usuniętym w #847, się nie potwierdziło: poślizg wynika z prędkości gry, nie z dopasowania kroku. Kandydaci leżą lokalnie
+w `C:\deadair87\char_src\mocap\candidates\` (`mc_rushed_br.glb`, `mc_swat_br.glb`), filmy i zestawienie w `C:\deadair87\reports\ruch-a2-tyl\`.
+
 ### A3. Przejścia: najpierw jeden zwrot, potem ruszanie i hamowanie (2–2,5 dnia)
 
 1. **Narzędzie.** `prep_anim3d.py --exact=a:b`: eksport dokładnie tych klatek BVH jako klipu jednorazowego, bez `find_cycle` i bez
@@ -475,7 +490,8 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 
 ### Później albo odrzucone
 
-- **Sprint i trucht z mocapu:** przegrały w Q8, a A2 sprawdza tylko bieg tyłem. Wrócić, jeśli A2 pokaże, że po #847 mocap wygrywa.
+- **Sprint i trucht z mocapu:** przegrały w Q8. A2 pokazał, że w biegu tyłem #847 nie pomógł mocapowi: nagrany krok jest za krótki na
+  prędkość gry (7,8 m/s), więc stopy suną. Przed ewentualnym powrotem zmierzyć krok klipu biegu przodem (`_stride_of`) obok UAL `run`.
 - **Pełny motion matching** (dobór fragmentu mocapu do prędkości i fazy): przy kilku stanach i widoku z boku A3 + `GAIT` dają większość
   efektu za ułamek pracy.
 - **Pełny ragdoll po śmierci:** ułożenie zwłok (`corpse3d.gd`, `_pelvis_down`) i Mimik-zwłoki zależą od powtarzalnych póz. Ragdoll
@@ -496,7 +512,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 6 | A4 przesadzenie póz — **1.7.723** | 1 d | A0 |
 | 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722** | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu — **1.7.726** (łatki GLB zamiast przebudowy, zob. „Wynik” w A5) | 2,5–3 d | A0 |
-| — | A2 bieg tyłem, jedna próba | 0,5 d | po A0, niski priorytet (§6.3) |
+| — | A2 bieg tyłem, jedna próba — **zamknięty 2026-11-29**, zostaje UAL (krok mocapu 5–9× za krótki na prędkość gry) | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |
 
 Razem ok. 10–13 dni bez A7 (szacunek zależny głównie od wyniku próby szkieletu A5 i doboru klipu zwrotu). **Pierwszy pakiet: A0 + A1 +
