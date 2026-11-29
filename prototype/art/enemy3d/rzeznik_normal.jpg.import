@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://byqdv2ppfn6go"
-path.s3tc="res://.godot/imported/rzeznik_Normal.png-c5bf3cf883e62b2f41a84f03a2920658.s3tc.ctex"
+uid="uid://b6xbvwuj6cgcl"
+path.s3tc="res://.godot/imported/rzeznik_normal.jpg-ffbb98cf86d4e6a01dbc54b8dcd843cf.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "bc9b164a5c672edd8b25e4bd17a7ba57"
+"md5": "c3225807fe1a33feb307bf6f31591e4c"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/rzeznik_Normal.png"
-dest_files=["res://.godot/imported/rzeznik_Normal.png-c5bf3cf883e62b2f41a84f03a2920658.s3tc.ctex"]
+source_file="res://art/enemy3d/rzeznik_normal.jpg"
+dest_files=["res://.godot/imported/rzeznik_normal.jpg-ffbb98cf86d4e6a01dbc54b8dcd843cf.s3tc.ctex"]
 
 [params]
 

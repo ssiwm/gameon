@@ -27,7 +27,7 @@ const KEYS := {
 		[-0.68,{"lean": -3.0,"drop": 0.04,"shift": -0.04,"sway": 0.015,"pelvis_yaw": -5.0,"chest_yaw": -12.0,"hR": Vector3(-0.10,1.48,0.79),"hL": Vector3(0.22,1.10,-0.71),"wristR": -65.0,"wristL": 8.0}],
 		[-0.25,{"lean": -6.0,"drop": 0.01,"shift": -0.035,"pelvis_yaw": -7.0,"chest_yaw": -18.0,"hR": Vector3(0.15,2.30,0.47),"hL": Vector3(0.32,1.20,-0.68),"wristR": -155.0,"wristL": 12.0}],
 		[-0.10,{"lean": 5.0,"shift": 0.03,"pelvis_yaw": 3.0,"chest_yaw": 1.0,"hR": Vector3(0.58,1.95,0.44),"hL": Vector3(0.27,1.13,-0.73),"wristR": -25.0}],
-		[0.0,{"lean": 17.0,"drop": 0.065,"shift": 0.09,"sway": -0.015,"pelvis_yaw": 7.0,"chest_yaw": 12.0,"hR": Vector3(1.15,1.18,0.44),"hL": Vector3(0.16,1.05,-0.76),"wristR": 72.0,"wristL": -8.0}],
+		[0.0,{"lean": 17.0,"drop": 0.065,"shift": 0.09,"sway": -0.015,"pelvis_yaw": 7.0,"chest_yaw": 12.0,"hR": Vector3(1.07,1.18,0.44),"hL": Vector3(0.16,1.05,-0.76),"wristR": 72.0,"wristL": -8.0}],
 		[0.14,{"lean": 22.0,"drop": 0.085,"shift": 0.10,"pelvis_yaw": 8.0,"chest_yaw": 15.0,"hR": Vector3(0.90,0.84,0.49),"hL": Vector3(0.12,0.97,-0.76),"wristR": 28.0}],
 		[0.48,{"lean": 12.0,"drop": 0.045,"shift": 0.04,"pelvis_yaw": 4.0,"chest_yaw": 6.0,"hR": Vector3(0.35,0.88,0.67),"hL": Vector3(0.15,0.90,-0.72),"wristR": 8.0,"wristL": 0.0}],
 		[0.84,{"lean": 3.0,"drop": 0.015,"shift": 0.004,"sway": 0.0,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"hR": Vector3(0.11,0.88,0.72),"hL": Vector3(0.16,0.89,-0.72),"wristR": 1.0}]],

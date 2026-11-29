@@ -2,7 +2,11 @@ extends SceneTree
 ## Regresja prawdziwej geometrii: szczeliny UV, skinning szwów i dolne nogi.
 ## Godot --headless --path prototype -s tools/test_enemy_surface.gd [-- --report=PLIK]
 const Enemy := preload("res://scripts/enemy3d.gd")
-const BUDGET := {"wolek": 0, "rzeznik": 100}
+## Otwarte krawędzie: Wołek ma odtworzoną zamkniętą bryłę (`enemy_hero_mesh.py`). Rzeźnik v2 (Meshy, ANIM_QUALITY_PLAN.md A6c) to siatka
+## z otwartymi brzegami ubrań (fartuch, nogawki, opaski) i osobnym tasakiem — budżetu i zamkniętej bryły nie ma; szwy przy skinningu
+## (`_skin_gap`), wagi i dolne nogi sprawdzane jak u Wołka.
+const BUDGET := {"wolek": 0, "rzeznik": -1}
+const TRIANGLES := {"wolek": [35000, 40000], "rzeznik": [30000, 40000]}
 var failures := 0
 var report: Dictionary = {}
 
@@ -76,10 +80,11 @@ func _topology(mi: MeshInstance3D, kind: String) -> Array:
 				boundary += 1
 				if surface == 0: body_boundary += 1
 			if count > 2 and surface == 0: nonmanifold_body += 1
-	check(kind + " boundary budget", boundary <= int(BUDGET[kind]))
-	check(kind + " closed body", body_boundary == 0 and nonmanifold_body == 0)
-	check(kind + " geometry present", triangles >= (35000 if kind == "wolek" else 45000))
-	check(kind + " triangle budget", triangles <= (40000 if kind == "wolek" else 50000))
+	if int(BUDGET[kind]) >= 0:
+		check(kind + " boundary budget", boundary <= int(BUDGET[kind]))
+		check(kind + " closed body", body_boundary == 0 and nonmanifold_body == 0)
+	check(kind + " geometry present", triangles >= int(TRIANGLES[kind][0]))
+	check(kind + " triangle budget", triangles <= int(TRIANGLES[kind][1]))
 	check(kind + " lower legs do not follow hands", lower_hand < 0.05)
 	if kind == "rzeznik": check(kind + " actual leg samples", leg_samples > 100)
 	check(kind + " actual UV seams present", seams.size() > 100)

@@ -3,7 +3,8 @@ extends SceneTree
 ## i to, co widać w grze (klip + postawa i ręce z profilu rodzaju). Służy do oceny, czy klip z biblioteki pasuje do potwora.
 ##   godot --path prototype --script tools/shot_enemy_clip3d.gd -- --kinds=wolek,slepiec --anim=walk --clip=walk --out=/tmp/enemy.png [--cols=8] [--px=190]
 ## Ruch w czasie: `--movie=KATALOG [--frames=90] [--sets=human,zombie]` zapisuje klatki PNG (30 kl./s; film składa ffmpeg) — górny wiersz
-## poza z kodu, pod nim po wierszu na zestaw klipów (bez --sets: zestaw rodzaju ze SPEC).
+## poza z kodu, pod nim po wierszu na zestaw klipów (bez --sets: zestaw rodzaju ze SPEC). `--back=M` cofa postać w komórce o M m
+## (Rzeźnik v2 w ciosie: `--anim=attackseq --back=0.6`, inaczej tasak wychodzi za kadr).
 ## --anim: nazwa animacji gry (idle | walk | windup | sleep; w filmie także attackseq = chód → zapowiedź → cios, hitseq = trafienia z HIT_AT), --clip: plik z `art/char3d/anim/` (tools/prep_anim3d.py).
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const CharClips := preload("res://scripts/char_clips.gd")
@@ -25,6 +26,7 @@ var _sets: Array = [""]                      ## zestawy klipów do porównania w
 var _vp: SubViewport                         ## własny obraz o zadanym rozmiarze (okno gry bywa większe: ekran 4K)
 var _travel := 0.0                           ## --travel=PX: film — w chodzie wróg idzie PX px/s, kamera za nim (wtórny ruch potrzebuje drogi w świecie)
 var _cam: Camera3D
+var _back := 0.0                             ## --back=M: postać cofnięta o M m w komórce (Rzeźnik v2: tasak w ciosie sięga za krawędź)
 
 func _initialize() -> void:
 	var kinds: Array = ["wolek", "slepiec", "podsluchacz", "stalker"]
@@ -53,6 +55,8 @@ func _initialize() -> void:
 			_sets = Array(a.substr(7).split(","))
 		elif a.begins_with("--travel="):
 			_travel = float(a.substr(9))
+		elif a.begins_with("--back="):
+			_back = float(a.substr(7))
 		elif a == "--nosprings":
 			Enemy3D.Char3D.braid_spring = false        # film „przed” wtórnym ruchem (A6b): łańcuchy bez sprężyn
 	if _movie != "":
@@ -96,7 +100,7 @@ func _initialize() -> void:
 				if not em.setup(String(kinds[k])):
 					push_error("setup nie powiodło się: %s" % kinds[k])
 					continue
-				em.position = Vector3((k - (cols - 1) * 0.5) * CELL_W, -ROW_H * r, 0.0)
+				em.position = Vector3((k - (cols - 1) * 0.5) * CELL_W - _back, -ROW_H * r, 0.0)
 				em.set("clips_on", r > 0)
 				_live.append([em, anim])
 				var lm := Label.new()
