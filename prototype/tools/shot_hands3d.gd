@@ -1,7 +1,7 @@
 extends SceneTree
 ## Zbliżenie rąk i broni postaci 3D: do oceny chwytu, nadgarstków, łokci i barków (w grze postać ma 22 px świata — tam tego nie widać).
 ## godot --path prototype --script tools/shot_hands3d.gd -- [--guns=m83,p64] [--aims=-50,0,50] [--anim=idle] [--char=male_scav] [--views=side,front,top]
-##       [--size=1.1] [--swing=0.3] [--reload=0.5] [--kick=3] [--speed=95] [--frames=40] [--noclips] [--out=/tmp/hands.png]
+##       [--size=1.1] [--swing=0.3] [--reload=0.5] [--kick=3] [--speed=95] [--frames=40] [--noclips] [--twist=0] [--out=/tmp/hands.png]
 ##       [--turn=0,2,4,6,8,10,14] — obrót w lewo: kolumna = tyle klatek (60/s) po zmianie kierunku, widok „game” = kamera gry (model obrócony o model_yaw)
 ## Kolumny: broń × kąt celowania; wiersze: widoki (side — jak w grze, front — od strony lufy, top — z góry, back — od strony dalszej ręki).
 ## --size: wysokość kadru w metrach (1,1 = tułów z rękami; 2,2 = cała postać). Kadr celuje w środek między dłońmi a barkiem.
@@ -58,6 +58,8 @@ func _initialize() -> void:
 			_wait = int(a.substr(9))
 		elif a == "--noclips":
 			CharClips.enabled = false
+		elif a.begins_with("--twist="):
+			Char3D.twist = float(a.substr(8))                   # 0 = bez kości skrętu (dawny podział: skręt dłoni po części na całe przedramię)
 	for g in guns:
 		for a in aims:
 			if _turn.is_empty():

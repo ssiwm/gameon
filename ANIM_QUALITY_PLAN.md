@@ -364,6 +364,17 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
 - prosty test sprężyn w `test_proportions.gd`: koniec łańcucha nie wchodzi w ciało głębiej niż 2 cm w biegu, kucaniu i upadku;
 - po przebudowie sześciu GLB komplet testów odbiorców z §2.
 
+**Wynik (1.7.726):**
+- Zamiast przebudowy w Blenderze łatki na gotowych GLB (`tools/glb_twist_bones.py`, `tools/glb_gear_springs.py`) — przebudowa zmienia
+  wypieki tekstur. Generator puszcza te same łatki po eksporcie.
+- Kości skrętu: skręt dłoni sięga 180° (kilof, M-83 w dół), więc połowa na środek przedramienia i połowa na nadgarstek to wciąż do 90°.
+  Do 120° łokieć się nie skręca, nadmiar dzielą równo trzy odcinki (łokieć, środek, nadgarstek). `forearm_twist_deg` 100° → 60°.
+  Skręt nadgarstka liczony wokół osi przedramienia (pronacja) — wokół osi dłoni wychodziło do 5° więcej przy zgiętym nadgarstku.
+- `BoneTwistDisperser3D` niepotrzebny: skręt rozkłada `_apply_twist` po całej pozie (klip, IK, dłonie); kości skrętu to liście.
+- Sprężyny: maska scava, torba i stetoskop medyka. Kaptur hazmatu zakrywa maska z kołnierzem, a wąż powietrza jest przypięty na obu
+  końcach — hazmat bez sprężyn. Plecak scava nie ma luźnych końców pasów. Bez kapsuły ciała maska wchodziła w udo na 7 cm.
+- Zbliżenia i filmy (lokalnie): `C:\deadair87\reports\ruch-a5-skret\`, `C:\deadair87\reports\ruch-a5-sprezyny\`.
+
 ### A6. Wrogowie: reakcja na trafienie, czytelna zapowiedź ciosu, wtórny ruch (2–3 dni)
 
 1. **Reakcja na trafienie** dwunożnych bez klipu trafienia (Ślepiec, Podsłuchacz, Kapłan, Rzeźnik, Mimik): ta sama sprężyna co w A1.
@@ -484,7 +495,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 5 | A3 ruszanie, hamowanie (A3b **1.7.724**), bezwładność (**1.7.725**) | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz — **1.7.723** | 1 d | A0 |
 | 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722** | 2–3 d | A1 (sprężyna trafienia) |
-| 8 | A5 kości skrętu i sprężyny sprzętu (najpierw `male_scav`) | 2,5–3 d | A0 |
+| 8 | A5 kości skrętu i sprężyny sprzętu — **1.7.726** (łatki GLB zamiast przebudowy, zob. „Wynik” w A5) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |
 

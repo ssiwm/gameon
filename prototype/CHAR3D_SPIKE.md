@@ -9,7 +9,7 @@ Ręce naprawdę trzymają broń przy każdym kącie celowania, animacji, broni i
 godot --path prototype -- --char3d                                                      # gra z postaciami 3D (gracze i bot)
 godot --path prototype --script tools/shot_char3d.gd -- --set=poses|weapons|looks|states|aims|misc --part=0 --zoom=9 [--light] --out=/tmp/c3d.png
 godot --path prototype --script tools/shot_guns3d.gd -- --out=/tmp/guns3d.png          # modele broni z punktami chwytu
-godot --path prototype --script tools/bench_char3d.gd -- --n=1,5,10 [--lq]             # koszt renderu (--lq = niska jakość)
+godot --path prototype --script tools/bench_char3d.gd -- --n=1,5,10 [--lq] [--looks=a,b] [--charset=mpfb] [--twist=0] [--springs=0]   # koszt renderu (--lq = niska jakość)
 godot --path prototype -- --char3d-lq                                                   # gra z postaciami 3D w niskiej jakości (SS 2, bez MSAA)
 # test sieciowy (dwa okna): host `--script tools/shot_net3d.gd -- --host --port=8980 --act`, klient `... -- --join=127.0.0.1 --port=8980 --watch`
 python prototype/tools/prep_char3d_all.py [--chars|--guns] [--only=m83,male_scav]       # ponowny wypiek modeli (Blender)
@@ -254,6 +254,30 @@ godot --path prototype --script tools/shot_char_review.gd -- --out=C:/tmp/review
 - **Atlas** (Q7, `atlas_outfit`): ubrania łączone w siatkę „outfit” (wyspy UV upakowane w atlas `--atlas-tex` 2048², wypiek koloru,
   normalnych i szorstkości; materiał bez tekstury szorstkości dostaje 0,85, jak w shaderze gry). Osobno zostaje `ATLAS_KEEP` i karty włosów.
   Hełm scava i maska hazmatu są w atlasie, więc `shot_char_review.gd --bare` chowa już tylko hełm medyka.
+
+## Kości skrętu i sprężyny ekwipunku (ANIM_QUALITY_PLAN.md A5, 1.7.726)
+
+- **Kości skrętu** (`tools/glb_twist_bones.py`, char3d.gd `_apply_twist`): liście `{Left,Right}ForeArmTwist` w połowie przedramienia
+  i `{Left,Right}ArmTwist` w połowie ramienia, wagi rodzica dzielone gradientem po długości kości (smoothstep 0,15–0,85). Skręt dłoni
+  do 120° dzielą po połowie środek przedramienia i nadgarstek, łokieć się nie skręca; nadmiar (chwyty do 180°: kilof, M-83 w dół)
+  idzie równo na trzy odcinki. Największy skręt na odcinek spadł ze 100° do 60° (`test_weapon_grips` `forearm_twist_deg`). `ArmTwist` cofa
+  połowę skrętu ramienia przy barku. Dłonie leżą tam, gdzie bez kości skrętu (≤ 0,08°, `test_twist_bones.gd`).
+- **Sprężyny ekwipunku** (`tools/glb_gear_springs.py`, char3d.gd `_add_gear_springs`): `gear_mask` (maska przy biodrze scava),
+  `gear_bag` (torba medyka), `gear_steth` (zwisające końce stetoskopu). Jedna kość na element, łańcuch przedłużony wzdłuż +Y; ciało to
+  pionowa kapsuła na osi kości rodzica, której koniec łańcucha w spoczynku ledwie dotyka. Hazmat bez sprężyn (kaptur pod maską, wąż
+  przypięty na obu końcach). Wyłączone w niskiej jakości, poza ekranem i w zwłokach.
+- Generator (`char_mpfb.py`) puszcza obie łatki na wyeksportowanym GLB — jedna implementacja dla gotowych i nowych modeli.
+- **Pomiar** (`bench_char3d.gd -- --n=1,5,10 --frames=300 --looks=` wszystkie sześć, mediana z 3 przebiegów; „przed” — modele sprzed A5
+  przez `--charset`, `--twist=0 --springs=0`; ten sam komputer co wyżej, kompilacja debug):
+
+  | postaci | GPU przed / po | CPU render przed / po | `update()` przed / po |
+  |---|---|---|---|
+  | 1 | 1,61 / 1,62 ms | 0,74 / 0,69 ms | 5,07 / 4,87 ms |
+  | 5 | 2,08 / 2,13 ms | 0,95 / 1,04 ms | 5,01 / 4,87 ms |
+  | 10 | 4,40 / 4,48 ms | 1,21 / 1,24 ms | 6,72 / 6,27 ms |
+
+  Różnice mieszczą się w rozrzucie przebiegów (np. `update()` n=5 po: 4,87–7,64 ms). Wartości bezwzględne wyższe niż w tabeli z 1.7.156,
+  bo od tamtej pory doszły klipy, IK stóp i A1–A4.
 
 ## Ograniczenia / dalsze kroki
 

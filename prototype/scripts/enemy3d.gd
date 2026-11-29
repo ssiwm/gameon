@@ -642,10 +642,37 @@ func _sole_flat(key: String) -> Array:
 	_sole_flat_cache[ck] = [bones, slot, local, weight, ends]
 	return _sole_flat_cache[ck]
 
+## Kości-liście postaci gracza (ANIM_QUALITY_PLAN.md A5: skręt rąk, sprężyny ekwipunku) → rodzic. Nie mają własnej otoczki: ich wagi liczą się
+## do rodzica jak przed podziałem wag, więc główna kość próbki i zestaw skrajnych punktów są te same co bez nich (zwłoki leżą jak dawniej).
+func _hull_owner_map() -> Dictionary:
+	var owner_of := {}
+	for bone in _sk.get_bone_count():
+		var bone_name := String(_sk.get_bone_name(bone))
+		if bone_name.ends_with("Twist") or bone_name.begins_with("gear_"):
+			owner_of[bone] = _sk.get_bone_parent(bone)
+	return owner_of
+
+## Główna kość próbki otoczki (największa waga, liście doliczone do rodzica).
+func _hull_main(sample: Array, owner_of: Dictionary) -> int:
+	var per_owner := {}
+	var best := -1
+	var bw := -1.0
+	for inf in sample:
+		var o: int = owner_of.get(int(inf[0]), int(inf[0]))
+		per_owner[o] = float(per_owner.get(o, 0.0)) + float(inf[2])
+		if per_owner[o] > bw:
+			bw = per_owner[o]
+			best = o
+	return best
+
+## Co który wierzchołek siatki bierze otoczka skóry. 2 wystarcza gęstym siatkom wrogów; zwłoki (corpse3d.gd) biorą każdy — przy co drugim
+## skrajne punkty zależały od kolejności wierzchołków po imporcie (łatka GLB z wagami kości skrętu ją zmieniła), a z nimi ułożenie ciała.
+var hull_stride := 2
+
 ## Otoczka całej skóry: dla każdej kości skrajne punkty jej wierzchołków w 26 kierunkach (rogi, pięści, garb), jak próbki podeszwy.
 ## Liczona raz na rodzaj przy budowie modelu (SPEC `death_floor`, ok. 40 ms); koszt w klatce upadku to kilkaset punktów, nie cała siatka.
 func _prepare_hull() -> void:
-	var cache_key := kind + model_path + ",".join(hull_skip)
+	var cache_key := kind + model_path + ",".join(hull_skip) + "/%d" % hull_stride
 	if _hull_cache.has(cache_key):
 		_hull = _hull_cache[cache_key]
 		return
@@ -656,6 +683,7 @@ func _prepare_hull() -> void:
 				if Vector3(x, y, z) != Vector3.ZERO: directions.append(Vector3(x, y, z))
 	# Pierwszy przebieg tylko szuka skrajnych wierzchołków (bez tablic na wierzchołek); co drugi wierzchołek gęstej siatki wystarcza.
 	var best := {}                               ## kość → [PackedFloat32Array iloczynów, Array [siatka, powierzchnia, wierzchołek]]
+	var owner_of := _hull_owner_map()
 	var meshes := []
 	for node in _model.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
@@ -677,18 +705,21 @@ func _prepare_hull() -> void:
 			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
 			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 			var per := bones.size() / vertices.size()
-			for vertex in range(0, vertices.size(), 2):
+			for vertex in range(0, vertices.size(), hull_stride):
 				var point := Vector3.ZERO
 				var main := -1
 				var main_w := 0.0
+				var per_owner := {}
 				for slot in per:
 					var index := vertex * per + slot
 					var weight := weights[index]
 					if weight < 0.0001 or bind_bone[bones[index]] < 0: continue
 					point += bind_rest[bones[index]] * vertices[vertex] * weight
-					if weight > main_w:
-						main_w = weight
-						main = bind_bone[bones[index]]
+					var o: int = owner_of.get(bind_bone[bones[index]], bind_bone[bones[index]])
+					per_owner[o] = float(per_owner.get(o, 0.0)) + weight
+					if per_owner[o] > main_w:
+						main_w = per_owner[o]
+						main = o
 				if main < 0: continue
 				if not best.has(main):
 					var dots := PackedFloat32Array()

@@ -311,6 +311,11 @@ jobs:
           godot --headless --path prototype -s tools/test_inertia.gd 2>&1 | tee inertia.log
           grep -a "^\[INERTIA\] PASS$" inertia.log
           ! grep -a "SCRIPT ERROR" inertia.log
+      - name: Kości skrętu rąk — wszystkie modele, podział skrętu, dłonie bez zmian (test_twist_bones.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_twist_bones.gd 2>&1 | tee twist_bones.log
+          grep -a "^\[TWIST\] PASS$" twist_bones.log
+          ! grep -a "SCRIPT ERROR" twist_bones.log
       - name: Wrogowie w spoczynku — oddech, ciężar, tiki, pozy snu (test_idle_life.gd)
         run: |
           godot --headless --path prototype -s tools/test_idle_life.gd 2>&1 | tee idle_life.log

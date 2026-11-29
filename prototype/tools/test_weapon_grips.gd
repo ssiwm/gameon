@@ -2,6 +2,7 @@ extends SceneTree
 ## Kontakt dłoni i anatomia ramion w proceduralnych pozach TPP, w tym skrajne kąty, zwrot, przeładowanie i kilof.
 ## Łokcie przy celowaniu w górę (0–85°): przed potylicą (nie za głową) i bez przeskoku między klatkami przy przeciąganiu celownika.
 ## godot --headless --path prototype -s tools/test_weapon_grips.gd → PASS
+## `-- --looks=male_scav,female_medic`: tylko te modele (szybki przebieg przy pracy nad jednym modelem; CI sprawdza wszystkie).
 class GripChar extends "res://scripts/char3d.gd":
 	var targets := {}
 	func _arm_ik(side: String, target: Vector3, pole: Vector3) -> void:
@@ -13,14 +14,19 @@ const GUNS := ["m83", "spread12", "p64", "srut8", "lr7", "hkm9", "gniew4", "soko
 const AIMS := [-80, -50, 0, 50, 65, 75, 85]
 const ELBOW_STEEP_DEG := 60.0               ## od tego kąta głowa leży na drodze ramienia (niżej łokieć za głową jest z boku, przy policzku)
 const ELBOW_BACK_M := 0.12                   ## łokieć najwyżej tyle za środkiem głowy (potylica), mierzone wzdłuż przodu postaci
+const TWIST_SEG_DEG := 60.0                ## A5: skręt na odcinek ręki (łokieć, przedramię, nadgarstek) — więcej zwija siatkę jak cukierek
 const ELBOW_STEP_M := 0.05                   ## przeciąganie celownika ~3°/kl.: łokieć bez przeskoku (od 1.7.711 do ~0,03 m; przed 1.7.710 skok o ~0,43 m przy 50–70°, potem 0,12 m od skokowego cofania broni i kierunku łokcia)
 var c: GripChar
 var failures := 0
 var samples := 0
 var worst := {}
 var ran := false
+var looks: Array = LOOKS.duplicate()
 
 func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--looks="):
+			looks = Array(a.trim_prefix("--looks=").split(","))
 	c = GripChar.new()
 	root.add_child(c)
 	if not c.setup("male_scav", "m83"):
@@ -49,11 +55,32 @@ func sample(at: String, up := false) -> void:
 			var axes: Basis = hand.basis * (c._hand[side]["fix"] as Basis).inverse()
 			check(rad_to_deg((hand.origin - elbow).angle_to(axes.x)), 90.0, "wrist_flex_deg", label)
 			check(rad_to_deg((elbow - arm).angle_to(hand.origin - elbow)), 146.0, "elbow_bend_deg", label)
+		check(forearm_twist(side), TWIST_SEG_DEG + 0.01, "forearm_twist_deg", label)   # char3d.gd dzieli skręt dokładnie do 60° — margines na odczyt z kwaternionów
 		# celowanie w górę bronią palną (bez przeładowania i repetowania): łokieć nie wchodzi za głowę (+x szkieletu = przód postaci);
 		# w dół łokieć za głową jest naturalny — dłoń nisko, tułów pochylony
 		if up and c._gun_key not in ["maczeta", "kilof"]:
 			check(maxf(0.0, head.x - ELBOW_BACK_M - elbow.x), 0.0, "elbow_behind_head_m", label)
 		samples += 1
+
+## Skręt kości wokół własnej osi (+Y Mixamo) względem jej pozy spoczynkowej u rodzica (°, ze znakiem).
+## Skręt kości względem spoczynku wokół osi Y (Mixamo: wzdłuż kości) — łokieć i środek wokół własnej osi przedramienia, nadgarstek (dłoń)
+## wokół osi przedramienia (`in_parent`: pronacja), jak liczy char3d.gd `_bone_twist`; przy zgiętym nadgarstku oś dłoni odchodzi od przedramienia.
+func twist_deg(bone: int, in_parent := false) -> float:
+	if bone < 0:
+		return 0.0
+	return rad_to_deg(c._bone_twist(bone, in_parent))
+
+## A5: skręt na każdym odcinku przedramienia — łokieć (ForeArm do Arm), połowa przedramienia (ForeArmTwist, jeśli jest)
+## i nadgarstek (Hand do tego, co go niesie w siatce: kość skrętu albo przedramię).
+func forearm_twist(side: String) -> float:
+	var tb: int = c._sk.find_bone(c.PRE + side + "ForeArmTwist")
+	var mid := twist_deg(tb)
+	var elbow := twist_deg(c._b[side + "ForeArm"])
+	var wrist := wrapf(twist_deg(c._b[side + "Hand"], true) - mid, -180.0, 180.0)
+	for part: Array in [["elbow", elbow], ["mid", mid], ["wrist", wrist]]:     # tylko do raportu (najgorszy odcinek osobno)
+		if absf(float(part[1])) > float(worst.get("twist_" + String(part[0]), [0.0, ""])[0]):
+			worst["twist_" + String(part[0])] = [absf(float(part[1])), side]
+	return maxf(absf(elbow), maxf(absf(mid), absf(wrist)))
 
 func reset_actions() -> void:
 	c.reload_t = -1.0
@@ -66,6 +93,8 @@ func reset_actions() -> void:
 ## Rzeczywisty przebieg klatek: sam kontakt w kilku pozach nie wykrywa przeskoku głębokości IK.
 func continuity() -> void:
 	for look in ["male_scav", "female_medic"]:
+		if not look in looks:
+			continue
 		c.set_look(look)
 		for gun in ["m83", "p64", "srut8", "hkm9", "kilof"]:
 			c.set_gun(gun)
@@ -103,6 +132,8 @@ func continuity() -> void:
 ## Cały cykl biegu przy celowaniu w dół: pojedyncza próbka na przypadek trafia w fazę zależną od kolejności przypadków
 ## (przed 1.7.710 widmo1 −50° twarzą w lewo zginał nadgarstek do 94° przez pół cyklu, a próbka raz trafiała, raz nie).
 func run_cycle() -> void:
+	if not "male_scav" in looks:
+		return
 	c.set_look("male_scav")
 	for gun in ["widmo1", "lr7", "hkm9"]:
 		c.set_gun(gun)
@@ -120,7 +151,7 @@ func _process(_dt: float) -> bool:
 	if ran:
 		return true
 	ran = true
-	for look in LOOKS:
+	for look in looks:
 		c.set_look(look)
 		for gun in GUNS:
 			c.set_gun(gun)
