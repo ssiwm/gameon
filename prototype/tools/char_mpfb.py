@@ -2239,6 +2239,12 @@ def build(name, spec):
     bpy.ops.object.select_all(action="DESELECT")
     bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format="WEBP", export_image_quality=88,
                               export_animations=False, export_apply=False, export_morph=False)
+    # A5 (ANIM_QUALITY_PLAN.md): kości skrętu rąk i sprężyny ekwipunku tymi samymi łatkami co gotowe GLB — jedna implementacja
+    sys.path.insert(0, HERE)
+    import glb_gear_springs
+    import glb_twist_bones
+    glb_twist_bones.patch(dst, False)
+    glb_gear_springs.patch(dst, False)
     print("OK", dst)
 
 

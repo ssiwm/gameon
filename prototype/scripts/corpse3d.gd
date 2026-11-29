@@ -70,12 +70,13 @@ var _chest_rest := Quaternion.IDENTITY           ## wypieczony obrót Spine2 (od
 var _mimic_eyes: Array = []
 ## Opadanie pod ciężarem (`_drape`): [kość, największy obrót w stopniach, staw zawiasowy (łokieć, kolano — zgięcie tylko w jedną stronę),
 ## część skóry bez kończyn (tułów: ręce opadają osobno)]. Od tułowia na zewnątrz — rodzic leży, zanim opadnie dziecko.
+## Stopa do 60° (zgięcie podeszwowe kostki): przy 45° stopa podkulonej nogi zostawała oparta na ciele 6 cm nad gruntem.
 const DRAPE := [
 	["Spine", 18.0, false, true], ["Spine1", 18.0, false, true], ["Spine2", 18.0, false, true], ["Neck", 40.0, false, false], ["Head", 30.0, false, false],
 	["LeftArm", 120.0, false, false], ["LeftForeArm", 140.0, true, false], ["LeftHand", 60.0, false, false],
 	["RightArm", 120.0, false, false], ["RightForeArm", 140.0, true, false], ["RightHand", 60.0, false, false],
-	["LeftUpLeg", 85.0, false, false], ["LeftLeg", 150.0, true, false], ["LeftFoot", 45.0, false, false],
-	["RightUpLeg", 85.0, false, false], ["RightLeg", 150.0, true, false], ["RightFoot", 45.0, false, false],
+	["LeftUpLeg", 85.0, false, false], ["LeftLeg", 150.0, true, false], ["LeftFoot", 60.0, false, false],
+	["RightUpLeg", 85.0, false, false], ["RightLeg", 150.0, true, false], ["RightFoot", 60.0, false, false],
 ]
 const DRAPE_PASSES := 2                          ## przebiegi opadania
 const PELVIS_TRIES := 3                          ## próby opuszczenia miednicy na grunt (`_pelvis_down`)
@@ -98,6 +99,7 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 	seed_v = s
 	model_path = out if own else String(OUTFITS[outfit])
 	hull_skip = PackedStringArray(GEAR)
+	hull_stride = 1
 	life_seed = s
 	if not setup("corpse"):
 		return false
@@ -576,14 +578,9 @@ func _load_pose(saved: Array) -> void:
 func _pelvis_low() -> float:
 	if _pelvis_idx.is_empty():
 		var hips: int = _b["Hips"]
+		var owner_of := _hull_owner_map()
 		for i in _hull.size():
-			var best := -1
-			var bw := -1.0
-			for inf in _hull[i]:
-				if float(inf[2]) > bw:
-					bw = float(inf[2])
-					best = int(inf[0])
-			if best == hips:
+			if _hull_main(_hull[i], owner_of) == hips:
 				_pelvis_idx.append(i)
 	var xf := _transform_under(_sk, self)
 	var low := INF
@@ -665,14 +662,9 @@ func _prepare_drape_parts() -> void:
 	if not _drape_parts.is_empty():
 		return
 	var owner := PackedInt32Array()
+	var owner_of := _hull_owner_map()
 	for sample in _hull:
-		var best := -1
-		var bw := -1.0
-		for inf in sample:
-			if float(inf[2]) > bw:
-				bw = float(inf[2])
-				best = int(inf[0])
-		owner.append(best)
+		owner.append(_hull_main(sample, owner_of))
 	var arms := PackedInt32Array()
 	for side in ["Left", "Right"]:
 		var a := _sk.find_bone(PRE + side + "Arm")
@@ -839,9 +831,14 @@ func _bend_ok(b: int, k: Vector3, th: float) -> bool:
 	var key := "ForeArm" if String(_sk.get_bone_name(b)).ends_with("ForeArm") else "Leg"
 	return flex >= -0.02 and bend <= float(BEND_MAX[key])
 
+## Następna kość łańcucha (przedramię po ramieniu, dłoń po przedramieniu). Liście dodane do szkieletu — kości skrętu rąk i sprężyn ekwipunku
+## (ANIM_QUALITY_PLAN.md A5) — nie są dalszym ogniwem: z kością skrętu w roli „dłoni” zawias łokcia liczyłby się od połowy przedramienia.
 func _first_child(b: int) -> int:
-	var ch := _sk.get_bone_children(b)
-	return ch[0] if ch.size() > 0 else -1
+	for c in _sk.get_bone_children(b):
+		var n := String(_sk.get_bone_name(c))
+		if not n.ends_with("Twist") and not n.begins_with("gear_"):
+			return c
+	return -1
 
 ## Ciało opiera się najniższym punktem skóry na gruncie (y = 0 węzła). Liczone w przestrzeni węzła — działa też przed wejściem do drzewa.
 func _settle() -> void:

@@ -3,7 +3,10 @@ extends SceneTree
 ## (1) ciało gracza ma wysokość modelu postaci, (2) strefa trafień każdego wroga ma wysokość jego modelu (enemy3d.gd SPEC „fit"),
 ## (3) przedmioty w skali widoku 3D (view3d.gd ITEM_SCALE) mieszczą się w naturalnych wymiarach — meble jak prawdziwe, znajdźki najwyżej ok. 2×,
 ## (4) promień w głowę wysokiego wroga trafia jego strefę trafień, a przebicie nie liczy go dwa razy, (5) gablota na broń mieści broń w rzędach,
-## (6) postacie MPFB (art/char3d/mpfb) mają proporcje dorosłego człowieka.
+## (6) postacie MPFB (art/char3d/mpfb) mają proporcje dorosłego człowieka,
+## (7) sprężyny ekwipunku (ANIM_QUALITY_PLAN.md A5 pkt 2, char3d.gd `_add_gear_springs`): maska scava, torba i stetoskop medyka w biegu,
+##     hamowaniu, skoku i zwrocie — koniec łańcucha najwyżej 2 cm głębiej w stronę osi tułowia (pion kości rodzica) niż w spoczynku,
+##     element się rusza, po postoju się uspokaja; w niskiej jakości i poza ekranem bez symulacji.
 ## godot --headless --path prototype -s tools/test_proportions.gd      → ma wypisać PASS
 const PX := 1.8 / 22.0
 const Char3D := preload("res://scripts/char3d.gd")
@@ -68,10 +71,123 @@ func _process(_d: float) -> bool:
 	elif _frames == 8:
 		_hands()
 		_rays()
+		_springs_start()
+	elif _frames > 8 and _spring_t < SPRING_SEQ.size():
+		_springs_step()
+	elif _frames > 8:
+		_springs_end()
 		print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 		quit(0 if _fail == 0 else 1)
 		return true
 	return false
+
+## (7) sprężyny ekwipunku: przebieg [stan, prędkość px/s, strona, klatki] jak w grze (symulacja liczy przy aktualizacji szkieletu, klatka po klatce);
+## pozę po modyfikatorach daje tylko `skeleton_updated` (ostatni w klatce idzie do renderu).
+const SPRING_SEQ := [["idle", 0.0, 1.0, 40], ["run", 95.0, 1.0, 70], ["idle", 0.0, 1.0, 30], ["jump", 0.0, 1.0, 18], ["fall", 0.0, 1.0, 10],
+	["idle", 0.0, 1.0, 30], ["run", 95.0, -1.0, 50], ["idle", 0.0, -1.0, 150]]
+const SPRING_DEPTH := 0.02                   ## m: koniec łańcucha najwyżej tyle głębiej w stronę osi tułowia niż w spoczynku
+const SPRING_MOVE := 2.0                     ## °: element musi się wychylić co najmniej tyle (inaczej sprężyna nic nie robi)
+const SPRING_SETTLE := 1.0                   ## °: zmiana kierunku w ostatnich 0,5 s postoju
+var _spring_t := 0                           ## klatka przebiegu
+var _spring_chars: Array = []                ## [postać, [[kość, rodzic, r spoczynku, długość, kierunek spoczynku]], wygląd]
+var _spring_now := {}                        ## "wygląd/kość" → [koniec łańcucha w układzie rodzica, kierunek]
+var _spring_depth := {}
+var _spring_swing := {}
+var _spring_still := {}
+var _spring_drift := {}
+
+func _spring_end_of(sk: Skeleton3D, b: int, par: int, length: float) -> Array:
+	var g := sk.get_bone_global_pose(b)
+	var pg := sk.get_bone_global_pose(par)
+	var dir := g.basis.y.normalized()
+	return [pg.affine_inverse() * (g.origin + dir * length), (pg.basis.inverse() * dir).normalized()]
+
+func _springs_start() -> void:
+	# niska jakość: bez symulacji
+	Char3D.gear_spring = false
+	var lq: Node2D = Char3D.new()
+	root.add_child(lq)
+	lq.setup("male_scav", "m83")
+	_check(lq.get("_gear_sim") == null, "sprężyny ekwipunku: w niskiej jakości bez symulacji")
+	lq.free()
+	Char3D.gear_spring = true
+	for look in ["male_scav", "female_scav", "male_medic", "female_medic", "male_hazmat"]:
+		var c: Node2D = Char3D.new()
+		c.position = Vector2(200.0 * _spring_chars.size(), 0.0)
+		root.add_child(c)
+		c.setup(look, "m83")
+		c._set_on_screen(true)
+		var sk: Skeleton3D = c._sk
+		var bones: Array = []
+		for n: String in Char3D.GEAR_SPRINGS:
+			var b := sk.find_bone(n)
+			if b < 0:
+				continue
+			var par := sk.get_bone_parent(b)
+			var length := float(Char3D.GEAR_SPRINGS[n][3])
+			var rest := (sk.get_bone_global_rest(par).affine_inverse() * sk.get_bone_global_rest(b))
+			var end: Vector3 = rest * Vector3(0.0, length, 0.0)
+			bones.append([b, par, Vector2(end.x, end.z).length(), length, (rest.basis.y).normalized(), n])
+			var key := "%s/%s" % [look, n]
+			_spring_depth[key] = 0.0
+			_spring_swing[key] = 0.0
+			_spring_drift[key] = 0.0
+		var want: int = {"male_scav": 1, "female_scav": 1, "male_medic": 2, "female_medic": 2, "male_hazmat": 0}[look]
+		_check(bones.size() == want and (want == 0) == (c.get("_gear_sim") == null),
+				"%s: kości sprężyn ekwipunku %s (%d, oczekiwane %d)" % [look, ", ".join(bones.map(func(x): return x[5])), bones.size(), want])
+		sk.skeleton_updated.connect(_spring_capture.bind(look, sk, bones))
+		_spring_chars.append([c, bones, look])
+	var off: Node2D = _spring_chars[0][0]
+	off._set_on_screen(false)
+	_check(not (off.get("_gear_sim") as SpringBoneSimulator3D).active, "sprężyny ekwipunku: poza ekranem wyłączone")
+	off._set_on_screen(true)
+
+func _spring_capture(look: String, sk: Skeleton3D, bones: Array) -> void:
+	for e in bones:
+		_spring_now["%s/%s" % [look, e[5]]] = _spring_end_of(sk, e[0], e[1], e[3])
+
+func _springs_step() -> void:
+	var f := _spring_t
+	var seg := 0
+	var acc := 0
+	for i in SPRING_SEQ.size():
+		acc += int(SPRING_SEQ[i][3])
+		if f < acc:
+			seg = i
+			break
+	var st: Array = SPRING_SEQ[seg]
+	for ch in _spring_chars:
+		(ch[0] as Node2D).update(1.0 / 60.0, st[0], st[2], Vector2(st[2], 0.0), st[1])
+	# klatka po poprzedniej aktualizacji szkieletu: pomiar z ostatniego `skeleton_updated`
+	var total := 0
+	for x in SPRING_SEQ:
+		total += int(x[3])
+	for ch in _spring_chars:
+		for e in ch[1]:
+			var key := "%s/%s" % [ch[2], e[5]]
+			if not _spring_now.has(key):
+				continue
+			var now: Array = _spring_now[key]
+			var end: Vector3 = now[0]
+			_spring_depth[key] = maxf(float(_spring_depth[key]), float(e[2]) - Vector2(end.x, end.z).length())
+			_spring_swing[key] = maxf(float(_spring_swing[key]), rad_to_deg((now[1] as Vector3).angle_to(e[4])))
+			if f == total - 30:
+				_spring_still[key] = now[1]
+			elif f > total - 30 and _spring_still.has(key):
+				_spring_drift[key] = maxf(float(_spring_drift[key]), rad_to_deg((now[1] as Vector3).angle_to(_spring_still[key])))
+	_spring_t += 1
+	# `_spring_t` liczony co klatkę: koniec przebiegu, gdy minie suma klatek
+	if _spring_t >= total:
+		_spring_t = SPRING_SEQ.size()
+
+func _springs_end() -> void:
+	for key in _spring_depth:
+		_check(float(_spring_depth[key]) <= SPRING_DEPTH,
+				"%s: koniec łańcucha najwyżej %.1f cm głębiej w stronę tułowia niż w spoczynku (≤ %.0f cm)" % [key, float(_spring_depth[key]) * 100.0, SPRING_DEPTH * 100.0])
+		_check(float(_spring_swing[key]) >= SPRING_MOVE, "%s: wychylenie w ruchu do %.1f° (≥ %.0f°)" % [key, float(_spring_swing[key]), SPRING_MOVE])
+		_check(float(_spring_drift[key]) <= SPRING_SETTLE, "%s: po 2 s postoju zmiana %.2f° (≤ %.0f°)" % [key, float(_spring_drift[key]), SPRING_SETTLE])
+	for ch in _spring_chars:
+		(ch[0] as Node2D).queue_free()
 
 ## (5) dłonie z bronią: żaden wierzchołek dłoni, palców i rękawicy nie odstaje od kości dłoni dalej niż dłoń jest długa (rękawice MPFB miały w prawej
 ## rękawicy wierzchołki przypięte do obojczyka — w pozie z bronią rozciągały się w „pręty” do bioder; tools/glb_glove_weights.py), a palce dłoni na chwycie
@@ -206,8 +322,9 @@ func _medic_equipment(look: String) -> void:
 	if helmet == null or steth == null or gear == null or pack == null:
 		return
 	_check(_stray_weights(helmet, ["mixamorig_Head"]) == 0, look + ": kask przypięty wyłącznie do głowy")
-	_check(_stray_weights(steth, ["mixamorig_Spine2", "mixamorig_Neck"]) == 0, look + ": stetoskop przypięty do tułowia i szyi")
-	_check(_stray_weights(gear, ["mixamorig_Spine2", "mixamorig_Hips", "mixamorig_LeftArm", "mixamorig_RightArm"]) == 0,
+	_check(_stray_weights(steth, ["mixamorig_Spine2", "mixamorig_Neck", "gear_steth"]) == 0, look + ": stetoskop przypięty do tułowia i szyi (końce na sprężynie)")
+	_check(_stray_weights(gear, ["mixamorig_Spine2", "mixamorig_Hips", "mixamorig_LeftArm", "mixamorig_RightArm", "mixamorig_LeftArmTwist",
+			"mixamorig_RightArmTwist"]) == 0,
 			look + ": brak osobnego krzyża 3D na głowie (opaski z krzyżem na ramionach — CHARACTER_QUALITY_PLAN.md Q3)")
 	var steth_size := steth.mesh.get_aabb().size
 	_check(steth_size.y >= 0.32 and steth_size.y <= 0.40, "%s: stetoskop na klatce piersiowej (%.3f m)" % [look, steth_size.y])

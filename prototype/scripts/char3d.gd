@@ -27,6 +27,15 @@ static var normals := true
 ## Kołysanie warkocza (CHARACTER_QUALITY_PLAN.md Q1): kości `braid_*` z tools/char_mpfb.py prowadzi SpringBoneSimulator3D. Sam widok;
 ## w niskiej jakości wyłączone (warkocz sztywno za głową).
 static var braid_spring := true
+## Sprężyny wiszącego ekwipunku (ANIM_QUALITY_PLAN.md A5 pkt 2): kości `gear_*` z tools/glb_gear_springs.py (maska przy biodrze scava,
+## torba i stetoskop medyka) prowadzi SpringBoneSimulator3D jak warkocz. Sam widok; w niskiej jakości i poza ekranem wyłączone,
+## zwłoki (corpse3d.gd) wczytują model bez symulacji.
+static var gear_spring := true
+const GEAR_SPRING_R := 0.02                 ## m: promień końca łańcucha w zderzeniach
+const GEAR_SPRING_GAP := 0.005              ## m: o tyle koniec łańcucha może wejść głębiej niż w spoczynku (kapsuła ciała)
+## kość → [sztywność, opór, grawitacja, długość przedłużenia (m)]: maska kołysze się luźno na pasku, torba na plecach tylko podskakuje
+## (szelki), stetoskop waha się na piersi
+const GEAR_SPRINGS := {"gear_mask": [1.0, 0.4, 1.0, 0.24], "gear_bag": [3.5, 0.6, 0.6, 0.34], "gear_steth": [1.6, 0.45, 1.0, 0.26]}
 const SKIN_SSS := 0.3                        ## siła rozpraszania podpowierzchniowego skóry (CHARACTER_QUALITY_PLAN.md Q5)
 const BRAID_ROOT := "braid_1"
 const BRAID_END := "braid_3"
@@ -508,6 +517,16 @@ const CURL_HOLD := 0.7                       ## dłoń przednia pod łożem (sze
 const PISTOL_CLAVICLE_FOLLOW := 1.0          ## oburęczny chwyt z przodu: barki podążają za dłońmi także przy zwrocie i celowaniu w górę
 const PISTOL_CLAVICLE_MAX := 75.0            ## limit obrotu obojczyka; długości ramienia i przedramienia pozostają bez zmian
 const ELBOW_AIM_FWD := 1.0                   ## łokcie przy celowaniu w górę: dodatek „do przodu” kierunku wygięcia (× sin kąta), zob. `_pose_arms`
+## Kości skrętu rąk (ANIM_QUALITY_PLAN.md A5 pkt 1, tools/glb_twist_bones.py): liście ForeArmTwist w połowie przedramienia i ArmTwist w połowie
+## ramienia z wagami gradientem po długości kości. Skręt dłoni (pronacja) rozkłada się na nadgarstek i środek przedramienia, zamiast iść
+## w całości na przedramię (łokieć skręcał się wtedy do 86°, nadgarstek do 100° i siatka zwijała się jak cukierek); ArmTwist cofa część
+## skrętu ramienia przy barku. Chwyty potrafią wymagać skrętu dłoni do 180° (kilof, M-83 w dół): do 2 × TWIST_SEG_MAX skręt dzielą po połowie
+## środek przedramienia i nadgarstek, a łokieć się nie skręca; dopiero nadmiar przejmuje przedramię (przy 180° po 60° na łokieć, środek
+## i nadgarstek). Model bez kości skrętu (indeks −1) zostaje przy dawnym podziale w `_set_hand`. `twist` = 0 wyłącza (porównania).
+static var twist := 1.0
+const TWIST_FOREARM := 0.5                   ## ułamek skrętu dłoni względem przedramienia, o który obraca się ForeArmTwist
+const TWIST_SEG_MAX := 60.0                  ## °: skręt na odcinek ręki, od którego nadmiar idzie na łokieć (test_weapon_grips: ≤ 60° na odcinek)
+const TWIST_ARM := 0.5                       ## ułamek skrętu ramienia (względem spoczynku), który ArmTwist cofa przy barku
 const WRIST_FLEX_MAX := 85.0                 ## °: najwyżej tyle między przedramieniem a palcami (`_set_hand`); dalej dłoń odchyla się za przedramieniem
 const GRIP_HALF := 0.013                     ## pół grubości chwytu / rękojeści (m): o tyle dłoń leży obok jego osi
 const GUN_FOLLOW := 0.5                      ## ile ruchu barku względem pozy nominalnej przechodzi na broń (1 = broń sztywno przy barku, 0 = nieruchoma w pozie nominalnej)
@@ -641,6 +660,7 @@ static func set_low_quality(on: bool) -> void:
 	msaa = not on
 	normals = not on
 	braid_spring = not on
+	gear_spring = not on
 	shadows = not on
 	rim = not on
 	ss_auto = not on
@@ -668,6 +688,7 @@ static func set_quality(q: int) -> void:
 	normals = q >= 1
 	rim = q >= 1
 	braid_spring = q >= 1                    # nowe modele (set_look); już wczytane zostają do zmiany wyglądu
+	gear_spring = q >= 1
 	shadows = q >= 2
 
 ## Czy `ss` ma nadążać za zoomem kamery i rozmiarem okna (wyłącza je tryb niskiej jakości).
@@ -817,6 +838,8 @@ func set_view_yaw(deg: float) -> void:
 
 func _set_on_screen(v: bool) -> void:
 	_on_screen = v
+	if _gear_sim != null:
+		_gear_sim.active = v                                      # poza ekranem sprężyny ekwipunku nie liczą
 	var mode := SubViewport.UPDATE_ALWAYS if v else SubViewport.UPDATE_DISABLED
 	_vp.render_target_update_mode = mode
 	if _vpn != null:
@@ -1031,6 +1054,8 @@ func set_look(char_name: String) -> bool:
 	for n in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot",
 			"LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "RightShoulder", "RightArm", "RightForeArm", "RightHand"]:
 		_b[n] = _sk.find_bone(PRE + n)
+	for n in ["LeftForeArmTwist", "RightForeArmTwist", "LeftArmTwist", "RightArmTwist"]:
+		_b[n] = _sk.find_bone(PRE + n)                             # −1 w modelach bez kości skrętu
 	_arm_hinge.clear()
 	_leg_hinge.clear()
 	_stand_foot.clear()
@@ -1068,6 +1093,7 @@ func set_look(char_name: String) -> bool:
 	_measure_hands(scene)
 	_measure_fingers()
 	_add_braid_spring()
+	_add_gear_springs()
 	_clips = CharClips.build(_sk, char_name, clips_raw)
 	if _clips != null:
 		_sk.get_parent().add_child(_clips)
@@ -1099,6 +1125,55 @@ func _add_braid_spring() -> void:
 	sim.set_gravity(0, 1.0)
 	sim.set_gravity_direction(0, Vector3.DOWN)
 	_sk.add_child(sim)
+
+var _gear_sim: SpringBoneSimulator3D
+
+## Sprężyny ekwipunku: każda kość `gear_*` to łańcuch z jednej kości przedłużony wzdłuż jej osi +Y (od zaczepu w dół elementu),
+## goni pozę z bezwładnością w świecie — maska odchyla się w biegu i kołysze przy zwrocie i lądowaniu. Ciało zastępuje pionowa kapsuła
+## na osi kości rodzica (biodra, klatka) o promieniu takim, że koniec łańcucha w spoczynku ledwie jej dotyka: element odchyla się na zewnątrz
+## i na boki, ale nie wchodzi w tułów (bez niej maska wchodziła w udo na 7 cm). Każdy łańcuch zderza się tylko ze swoją kapsułą — torba
+## na plecach i stetoskop na piersi leżą w innej odległości od osi. Model bez tych kości — nic.
+func _add_gear_springs() -> void:
+	_gear_sim = null
+	if not gear_spring:
+		return
+	var found: Array = []
+	for n: String in GEAR_SPRINGS:
+		if _sk.find_bone(n) >= 0:
+			found.append(n)
+	if found.is_empty():
+		return
+	var sim := SpringBoneSimulator3D.new()
+	sim.name = "GearSprings"
+	sim.set_setting_count(found.size())
+	for i in found.size():
+		var conf: Array = GEAR_SPRINGS[found[i]]
+		sim.set_root_bone_name(i, found[i])
+		sim.set_end_bone_name(i, found[i])
+		sim.set_extend_end_bone(i, true)
+		sim.set_end_bone_direction(i, SkeletonModifier3D.BONE_DIRECTION_PLUS_Y)
+		sim.set_end_bone_length(i, float(conf[3]))
+		sim.set_stiffness(i, float(conf[0]))
+		sim.set_drag(i, float(conf[1]))
+		sim.set_gravity(i, float(conf[2]))
+		sim.set_gravity_direction(i, Vector3.DOWN)
+		var b := _sk.find_bone(found[i])
+		var par := _sk.get_bone_parent(b)
+		var end: Vector3 = (_sk.get_bone_global_rest(par).affine_inverse() * _sk.get_bone_global_rest(b)) * Vector3(0.0, float(conf[3]), 0.0)
+		var cap := SpringBoneCollisionCapsule3D.new()
+		cap.name = "Body_" + found[i]
+		cap.set_bone_name(_sk.get_bone_name(par))
+		cap.set_radius(maxf(0.02, Vector2(end.x, end.z).length() - GEAR_SPRING_R - GEAR_SPRING_GAP))
+		cap.set_height(4.0 * float(conf[3]))
+		cap.set_position_offset(Vector3(0.0, end.y, 0.0))
+		sim.add_child(cap)
+		sim.set_enable_all_child_collisions(i, false)
+		sim.set_collision_count(i, 1)
+		sim.set_collision_path(i, 0, NodePath(cap.name))
+		sim.set_radius(i, GEAR_SPRING_R)
+	sim.active = _on_screen
+	_sk.add_child(sim)
+	_gear_sim = sim
 
 ## Kamery (kolor i normalne) krążą wokół postaci o VIEW_YAW_DEG: widok 3/4 bez zmian w pozach IK i w broni.
 func _place_cameras() -> void:
@@ -1435,8 +1510,36 @@ func _set_hand(side: String, gb: Basis, w := 1.0, share := 0.55) -> void:
 		gb = Basis(bend_axis.normalized(), flex - deg_to_rad(WRIST_FLEX_MAX)) * gb
 	var q := (gb * follow.inverse()).get_rotation_quaternion()
 	var tw := wrapf(2.0 * atan2(Vector3(q.x, q.y, q.z).dot(axis), q.w), -PI, PI)
-	_set_global_basis(f, Basis(axis, clampf(tw * share, -1.5, 1.5)) * _gp(f).basis)
+	var elbow := clampf(tw * share, -1.5, 1.5)
+	if _twist_on():                                               # z kośćmi skrętu łokieć bierze tylko nadmiar ponad dwa odcinki — resztę rozkłada `_apply_twist`
+		var seg := deg_to_rad(TWIST_SEG_MAX)
+		elbow = signf(tw) * maxf(0.0, absf(tw) - 2.0 * seg) if twist >= 1.0 else tw * share * (1.0 - twist)
+	if elbow != 0.0:
+		_set_global_basis(f, Basis(axis, elbow) * _gp(f).basis)
 	_set_global_basis(hnd, gb)
+
+func _twist_on() -> bool:
+	return twist > 0.0 and int(_b.get("LeftForeArmTwist", -1)) >= 0 and int(_b.get("RightForeArmTwist", -1)) >= 0
+
+## Skręt wokół osi Y kości (oś Mixamo wzdłuż kości) obrotu lokalnego `bone` względem spoczynku: w układzie rodzica (`in_parent`, obrót
+## spoczynek → poza widziany z rodzica, np. pronacja dłoni wokół osi przedramienia) albo w układzie spoczynkowym samej kości.
+func _bone_twist(bone: int, in_parent: bool) -> float:
+	var r := _sk.get_bone_rest(bone).basis.get_rotation_quaternion()
+	var p := _sk.get_bone_pose_rotation(bone)
+	var q := p * r.inverse() if in_parent else r.inverse() * p
+	return wrapf(2.0 * atan2(q.y, q.w), -PI, PI)
+
+## Kości skrętu po ułożeniu całej pozy (klip, IK, dłonie): ForeArmTwist bierze część skrętu dłoni względem przedramienia, ArmTwist cofa część
+## skrętu ramienia. Obie to liście — reszta szkieletu i chwyt broni bez zmian.
+func _apply_twist() -> void:
+	if not _twist_on():
+		return
+	for side in ["Left", "Right"]:
+		var ft: int = _b[side + "ForeArmTwist"]
+		_sk.set_bone_pose_rotation(ft, Quaternion(Vector3.UP, _bone_twist(_b[side + "Hand"], true) * TWIST_FOREARM * twist))
+		var at: int = _b.get(side + "ArmTwist", -1)
+		if at >= 0:
+			_sk.set_bone_pose_rotation(at, Quaternion(Vector3.UP, -_bone_twist(_b[side + "Arm"], false) * TWIST_ARM * twist))
 
 ## Obojczyki wracają do pozy spoczynkowej: klipy z biblioteki cofają prawy bark o kilkanaście centymetrów (ręce zwisają tam swobodnie), a od barku
 ## liczymy położenie broni — karabin lądował przez to na środku piersi, pod brodą. Gdy ręce prowadzi IK, obojczykiem rusza tylko `_reach_clavicle`.
@@ -1938,6 +2041,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		elif _work_w > 0.01 and work_hand.y > 0.0:
 			_pose_work_hands()
 	_apply_fingers()
+	_apply_twist()
 	if holding and _parts_pose != null:
 		var hand := _gp(_b["LeftHand"])
 		var axes := hand.basis * (_hand["Left"]["fix"] as Basis).inverse()
