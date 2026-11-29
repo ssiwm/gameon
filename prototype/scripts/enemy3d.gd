@@ -69,7 +69,11 @@ const SPEC := {
 	# Kapłan (F4e): model z TRELLIS-a szkieletowany `tools/rig_trellis.py` (art/enemy3d/kaplan.glb). Chód `human`, cykl 0,75 s: klip `zombie` z cyklem 1,0 s przy 42 px/s
 	# wlókł prawą stopę po ziemi przez ponad połowę cyklu (1,27 m), a sylwetka przysiadała w wykroku (ELITE_PLACEMENT_PLAN.md K1).
 	# Oczy (`eye_lamp`) i obwódka (`flare`): w ciemności sama sylwetka z zapowiedzią ginie, więc gest musi być widoczny także bez latarki (K4).
-	"kaplan": {"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.145, 0.0, 0.035], "eye_r": 0.012, "eye_lamp": true, "flare": 0.6,
+	# `springs` (ANIM_QUALITY_PLAN.md A6b): łańcuchy kości luźnych części z `tools/rig_secondary.py` — czaszka i kość na sznurkach u pasa,
+	# dół szaty przy każdej nodze; [korzeń, koniec, sztywność, opór, grawitacja, długość końca w m modelu] dla SpringBoneSimulator3D (`_add_springs`).
+	"kaplan": {"springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.145], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.14],
+			["hem_l_1", "hem_l_2", 3.0, 0.1, 0.5, 0.22], ["hem_r_1", "hem_r_2", 3.0, 0.1, 0.5, 0.22]],
+		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.145, 0.0, 0.035], "eye_r": 0.012, "eye_lamp": true, "flare": 0.6,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "human",
 		"sleep_pose": "kneel",
 		"idle": {"breath": 2.8, "tics": ["nod", "look"], "rate": [4.0, 10.0]},
@@ -868,6 +872,10 @@ const HIT_SPRING_KINDS := ["slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik
 ## Szczyt pojedynczego trafienia (× `clip_amp`): tułów (°, od źródła), ugięcie (m), ręce (m, dłonie odrzucone od źródła i w górę), biodra (m, od źródła)
 const HIT_REACT := Vector4(13.0, 0.04, 0.15, 0.035)
 const HIT_MAX := Vector4(22.0, 0.09, 0.26, 0.06)    ## limity serii trafień
+const LOCK_SINK := 0.03                          ## m modelu: najwięcej, o ile kotwica stopy może obniżyć biodra ponad wolną stopę (`_apply_biped`)
+const HIP_RISE := 1.0                            ## m modelu/s: biodra wracają z obniżenia do zasięgu nóg płynnie (zerwana kotwica — bez podskoku)
+var _hip_lower := 0.0
+var _pose_dt := 1.0 / 60.0
 const HIT_WINDUP_K := 0.5                  ## w zapowiedzi i w ciosie najwyżej połowa siły: reakcja nie zasłania zapowiedzi
 const HIT_BURST := 3                       ## najwięcej reakcji z jednego skoku `hit_seq` (zaległe paczki, wejście w kadr)
 
@@ -925,6 +933,42 @@ const PROP_SPEC := {
 		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "sleep_lean": 3.0}},
 }
 
+## Wtórny ruch (ANIM_QUALITY_PLAN.md A6b): łańcuchy z SPEC `springs` prowadzi jeden SpringBoneSimulator3D — goni pozę z kodu i klipów
+## z bezwładnością w świecie (wahadło czaszki w kroku, dół szaty przy zwrocie i trafieniu). Sam widok; w niskiej jakości wyłączone jak
+## warkocz graczy (`Char3D.braid_spring`). Model bez tych kości (stary plik) — nic. Płaszczyzna podłogi (`_spring_floor`, co klatkę pod
+## wrogiem) trzyma łańcuchy nad gruntem.
+var springs: SpringBoneSimulator3D
+var _spring_floor: SpringBoneCollisionPlane3D
+
+func _add_springs() -> void:
+	var list: Array = _spec.get("springs", [])
+	if list.is_empty() or not Char3D.braid_spring:
+		return
+	var ok: Array = []
+	for s in list:
+		if _sk.find_bone(String(s[0])) >= 0 and _sk.find_bone(String(s[1])) >= 0:
+			ok.append(s)
+	if ok.is_empty():
+		return
+	springs = SpringBoneSimulator3D.new()
+	springs.name = "Springs"
+	springs.set_setting_count(ok.size())
+	for i in ok.size():
+		var s: Array = ok[i]
+		springs.set_root_bone_name(i, String(s[0]))
+		springs.set_end_bone_name(i, String(s[1]))
+		springs.set_extend_end_bone(i, true)                 # ostatnia kość też się wychyla (bez przedłużenia tylko wisiałaby na poprzedniej)
+		springs.set_end_bone_direction(i, SkeletonModifier3D.BONE_DIRECTION_FROM_PARENT)
+		springs.set_end_bone_length(i, float(s[5]))
+		springs.set_radius(i, 0.02)
+		springs.set_stiffness(i, float(s[2]))
+		springs.set_drag(i, float(s[3]))
+		springs.set_gravity(i, float(s[4]))
+		springs.set_gravity_direction(i, Vector3.DOWN)
+	_spring_floor = SpringBoneCollisionPlane3D.new()
+	springs.add_child(_spring_floor)
+	_sk.add_child(springs)
+
 static func has_model(k: String) -> bool:
 	return SPEC.has(k) and ResourceLoader.exists(String((SPEC[k] as Dictionary).get("model", DIR + k + ".glb")))
 
@@ -957,6 +1001,7 @@ func setup(k: String, translucent := false) -> bool:
 	_sk = sks[0] if not sks.is_empty() else null
 	if _sk != null:
 		Char3D.pin_stray_roots(_sk)                      # kość bez rodzica (female_scav) idzie z tułowiem — Mimik-powalony w modelu gracza (M9)
+		_add_springs()
 	_mesh = mis[0]
 	var aps := _model.find_children("*", "AnimationPlayer", true, false)
 	if not aps.is_empty():
@@ -1189,6 +1234,9 @@ func _two_bone(a: int, m: int, e: int, la: float, lb: float, target: Vector3, po
 func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 1, loop := true, air_vy := 0.0, sp := 0, alert := false, horizontal_speed := NAN, step_px := NAN) -> void:
 	_ground_cache.clear()
 	_t += delta
+	_pose_dt = delta
+	if _spring_floor != null and is_inside_tree():
+		_spring_floor.global_transform = Transform3D(Basis.IDENTITY, global_position + Vector3(0.0, 0.01, 0.0))
 	if _life == null:
 		# bez ziarna z view3d (narzędzia, testy): rodzaj + kolejny numer egzemplarza — różne fazy, ale ten sam wynik w każdym przebiegu
 		_life_count += 1
@@ -3067,6 +3115,35 @@ func _pose_biped(anim: String, delta: float) -> void:
 			_pivot_on_foot()
 			_tilt.position.y += _hull_penetration()
 		_tilt.position.y += _sink_y
+	_chains_above_floor()
+
+## Łańcuchy `springs` nad podłogą także bez sprężyn (niska jakość) i jako cel sprężyn: kość, której koniec schodzi pod grunt, obraca się
+## wokół swojej głowy w przód modelu na wierzch gruntu. Dół szaty wisi z bioder, więc w klęku snu wchodził 0,2 m w podłogę; położony
+## w tył albo za nogą i tak schodził pod grunt (to rura wokół kości, przód i tył szaty wychodzą wtedy w dół), w przód — szata
+## przed kolanami na ziemi, skóra nad podłogą.
+func _chains_above_floor() -> void:
+	var list: Array = _spec.get("springs", [])
+	if list.is_empty() or not is_inside_tree():
+		return
+	var g := _sk.global_transform
+	var floor_y := global_position.y + 0.02
+	var fwd := Vector3(g.basis.x.x, 0.0, g.basis.x.z).normalized()           # przód modelu to +X szkieletu
+	for s in list:
+		var root := _sk.find_bone(String(s[0]))
+		var end := _sk.find_bone(String(s[1]))
+		if root < 0 or end < 0:
+			continue
+		for i in [root, end]:
+			var head := g * _gp(i).origin
+			var tip := g * _gp(end).origin if i == root else head + (head - g * _gp(root).origin).normalized() * float(s[5]) * g.basis.get_scale().x
+			if tip.y >= floor_y:
+				continue
+			var d := tip - head
+			var l := d.length()
+			var drop := clampf(head.y - floor_y, 0.0, l)
+			var want := fwd * sqrt(l * l - drop * drop) + Vector3.DOWN * drop
+			var q := Quaternion((g.basis.inverse() * d).normalized(), (g.basis.inverse() * want).normalized())
+			_set_global_basis(i, Basis(q) * _gp(i).basis)
 
 func _apply_biped(p: Dictionary) -> void:
 	var hips: int = _b["Hips"]
@@ -3101,15 +3178,25 @@ func _apply_biped(p: Dictionary) -> void:
 			target.y += _ground_y(side) - rest.origin.y
 			if _cwalk > 0.0:
 				target += (_cfoot[side] as Transform3D).origin - rest.origin
+			var reach: float = (_leg_len[side][0] + _leg_len[side][1]) * 0.97
+			var free := hip.y - target.y - sqrt(maxf(reach * reach - Vector2(hip.x - target.x, hip.z - target.z).length_squared(), 0.0))
 			if _foot_locks.has(side) and target.y <= _ground_y(side) + 0.015:
 				var locked: Vector3 = _sk.global_transform.affine_inverse() * (_foot_locks[side] as Vector3)
 				if locked.distance_to(target) < 0.55:
-					target = locked
-			var reach: float = (_leg_len[side][0] + _leg_len[side][1]) * 0.97
-			var horizontal := Vector2(hip.x - target.x, hip.z - target.z).length_squared()
-			var height := sqrt(maxf(reach * reach - horizontal, 0.0))
-			lower = maxf(lower, hip.y - target.y - height)
-		_shift_global(hips, Vector3(0.0, -minf(lower, 0.25), 0.0))
+					var held := hip.y - locked.y - sqrt(maxf(reach * reach - Vector2(hip.x - locked.x, hip.z - locked.z).length_squared(), 0.0))
+					# Podpora, która wymaga obniżenia bioder ponad krok (LOCK_SINK), kończy się: przy ruszaniu z postoju stopa stała
+					# w miejscu, a Kapłan przysiadał przez 0,4 s o ćwierć wysokości bioder i podskakiwał przy zerwaniu kotwicy (0,55).
+					if held - maxf(free, 0.0) > LOCK_SINK:
+						_foot_locks.erase(side)
+					else:
+						target = locked
+						free = held
+			lower = maxf(lower, free)
+		lower = minf(lower, 0.25)
+		_hip_lower = lower if lower >= _hip_lower else move_toward(_hip_lower, lower, HIP_RISE * _pose_dt)
+		_shift_global(hips, Vector3(0.0, -_hip_lower, 0.0))
+	else:
+		_hip_lower = 0.0
 	for side in ["Right", "Left"]:
 		var foot: int = _b[side + "Foot"]
 		var rest := _sk.get_bone_global_rest(foot)

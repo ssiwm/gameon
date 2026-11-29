@@ -171,6 +171,12 @@ jobs:
           timeout 120 godot --headless --path prototype -s tools/test_enemy_motion.gd 2>&1 | tee enemy-motion.log
           grep -a "^PASS enemy motion" enemy-motion.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|FAIL enemy motion" enemy-motion.log
+      - name: Animacje wrogów — wtórny ruch (sprężyny Kapłana)
+        run: |
+          set -o pipefail
+          timeout 120 godot --headless --path prototype -s tools/test_enemy_springs.gd 2>&1 | tee enemy-springs.log
+          grep -a "^\[ENEMY-SPRINGS\] PASS$" enemy-springs.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error|ENEMY-SPRINGS\] FAIL" enemy-springs.log
       - name: Animacje wrogów — obserwator ENet
         run: |
           set -o pipefail
