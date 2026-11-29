@@ -2,7 +2,8 @@
 
 **Stan (2026-11-29):** decyzje z §6 przyjęte (1–7 z 2026-11-28, 8–9 z 2026-11-29). A0 + A1 w `main` (1.7.717, #855); A3a w 1.7.718 —
 zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (§6.6): A6. A6 pkt 1–2 w 1.7.719 (wynik w A6), pkt 3
-(wtórny ruch) jako A6b w 1.7.720 — Kapłan (wynik w A6); Rzeźnik (fartuch) później.
+(wtórny ruch) jako A6b w 1.7.720 — Kapłan (wynik w A6); A6c w 1.7.721 — nowy model Kapłana z Meshy, pazury, pierścień szaty
+(wynik w A6); Rzeźnik (fartuch) później.
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -366,6 +367,15 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
   Przy okazji: kotwica stopy przy ruszaniu z postoju ciągnęła biodra Kapłana 0,6 m w dół przez 0,4 s, potem podskok (sprężyny
   wywracały czaszkę o 178°) — `LOCK_SINK` / `HIP_RISE` w `_apply_biped`. Test `test_enemy_springs.gd`; filmy
   `C:\deadair87\reports\ruch-a6b\`. Rzeźnik (fartuch, rzemienie) — ten sam generator, osobny PR.
+- **A6c (1.7.721) — Kapłan v2 po uwagach do A6b („kości palców”, „jakość tekstur”):** stary model z TRELLIS-a miał palce zrośnięte
+  z szatą, bez kości palców, i poszatkowany atlas. Nowy z Meshy image-to-3D (dwa warianty, wybrany ten z dłońmi odsuniętymi od szaty
+  i całymi pazurami). Rig porównany w 4 pozach (krok, sięgnięcie, przysiad, wypad): auto-rig Meshy ma trafne stawy, ale szata w przysiadzie
+  oblepia nogi; `rig_trellis.py` układa szatę jak spódnicę, ale nadgarstek zgaduje 0,15 m za nisko. Wybrana hybryda `--joints` (stawy
+  Meshy, nasze wagi) + `--claws` (2 kości na palec, 4 palce na dłoń, zginanie z kodu `_curl_claws`). Szata nowego modelu jest dłuższa
+  od uda: na wagach bioder i ud w klęku wchodziła 0,24 m w podłogę — pierścień 8 łańcuchów (`skirt`) z kapsułami nóg w symulacji;
+  w klęku łańcuchy fałdują się do środka (wewnętrzne warstwy szaty idą wtedy w górę — przy kładzeniu na zewnątrz szły pod podłogę).
+  Dół szaty z wagą stopy 0,1–0,3 też idzie na łańcuchy (chmura podeszwy to ≥ 0,4). Czaszka i kość zrośnięte z szatą — elipsoidy
+  obejmują cały przedmiot (przy węższych dół kości giął się jak banan). Filmy `C:\deadair87\reports\ruch-a6c\`.
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
@@ -410,7 +420,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie, bezwładność | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz | 1 d | A0 |
-| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720** (Rzeźnik później) | 2–3 d | A1 (sprężyna trafienia) |
+| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721** (Rzeźnik później) | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu (najpierw `male_scav`) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |

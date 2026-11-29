@@ -1,5 +1,5 @@
 extends SceneTree
-## Wtórny ruch wrogów (ANIM_QUALITY_PLAN.md A6b, enemy3d.gd `springs`): łańcuchy Kapłana z `tools/rig_secondary.py`. W marszu czaszka
+## Wtórny ruch wrogów (ANIM_QUALITY_PLAN.md A6b–A6c, enemy3d.gd `springs`, `skirt`): łańcuchy Kapłana z `tools/rig_secondary.py`. W marszu czaszka
 ## i kość wahają się w granicach, dół szaty (łańcuch z bioder) kołysze się blisko pionu i nie schodzi pod podłogę; po zatrzymaniu
 ## łańcuchy się uspokajają; w niskiej jakości bez sprężyn. `SPRING_OFF=1` — te same łańcuchy bez sprężyn do porównania (sztywne:
 ## czaszka 10–12°, szata 6–7° od pionu, bez wahań). Klatki jak w grze
@@ -8,7 +8,9 @@ extends SceneTree
 ##   godot --headless --path prototype -s tools/test_enemy_springs.gd
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Char3D := preload("res://scripts/char3d.gd")
-const CHAINS := {"skull_1": [3.0, 45.0], "bone_1": [3.0, 45.0], "hem_l_1": [3.0, 40.0], "hem_r_1": [3.0, 40.0]}   ## kość: [min. rozrzut wahań w marszu, maks. kąt od pionu] (°)
+## kość: [min. rozrzut wahań w marszu, maks. kąt od pionu] (°); dół szaty to pierścień 8 łańcuchów (`skirt`, A6c) — przód, boki i tył
+const CHAINS := {"skull_1": [3.0, 45.0], "bone_1": [3.0, 45.0], "hem_1_1": [3.0, 40.0], "hem_3_1": [3.0, 40.0], "hem_5_1": [2.0, 40.0], "hem_7_1": [3.0, 40.0]}
+const SETTINGS := 10                         ## czaszka, kość i 8 łańcuchów szaty
 const SETTLE := 1.0                          ## ° zmiany kierunku w ostatnich 0,5 s postoju (po 2,5 s); sam oddech bioder w spoczynku daje ~0,55°
 const SPEED := 42.0                          ## px/s — chód Kapłana (enemy_defs.gd)
 var _e: Node3D
@@ -34,8 +36,13 @@ func _initialize() -> void:
 		return
 	_sk = _e.get("_sk")
 	_sk.skeleton_updated.connect(_capture)
-	_check("Kapłan ma węzeł Springs z 4 łańcuchami", _e.springs != null and _e.springs.get_setting_count() == 4)
+	_check("Kapłan ma węzeł Springs z %d łańcuchami" % SETTINGS, _e.springs != null and _e.springs.get_setting_count() == SETTINGS)
+	var caps: Array = _e.springs.find_children("*", "SpringBoneCollisionCapsule3D", false, false) if _e.springs != null else []
+	_check("kapsuły nóg odpychają szatę (%d)" % caps.size(), caps.size() == 4)
 	_check("ręce i dłonie bez wag łańcuchów (wierzchołki: %d)" % _arm_on_chains(), _arm_on_chains() == 0)
+	# pazury (A6c, `rig_trellis.py --claws`): 4 palce × 2 człony na dłoń, zginane z kodu (`_curl_claws`)
+	var claws: Array = _e.get("_claws")
+	_check("pazury: %d kości zginanych z kodu" % claws.size(), claws.size() == 16)
 	for b in CHAINS:
 		_check("kość łańcucha %s w modelu" % b, _sk.find_bone(b) >= 0)
 		_lo[b] = INF
@@ -77,7 +84,7 @@ func _arm_on_chains() -> int:
 					if weights[v * per + slot] < 0.01:
 						continue
 					var name := String(mi.skin.get_bind_name(bones[v * per + slot]))
-					arm = arm or name.ends_with("Hand") or name.ends_with("Arm")
+					arm = arm or name.ends_with("Hand") or name.ends_with("Arm") or name.contains("Claw")
 					chain = chain or name.begins_with("hem_") or name.begins_with("skull_") or name.begins_with("bone_")
 				if arm and chain:
 					bad += 1
@@ -89,7 +96,7 @@ func _capture() -> void:
 	var g := _sk.global_transform
 	for b in CHAINS:
 		var head := g * _sk.get_bone_global_pose(_sk.find_bone(b)).origin
-		var tip := g * _sk.get_bone_global_pose(_sk.find_bone(b.replace("_1", "_2"))).origin
+		var tip := g * _sk.get_bone_global_pose(_sk.find_bone(b.left(-1) + "2")).origin
 		var dir := tip - head
 		_now[b] = [dir, (tip + dir.normalized() * 0.22 * g.basis.get_scale().x).y]
 

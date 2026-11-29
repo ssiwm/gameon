@@ -1,7 +1,7 @@
 """Szkieletuje statyczny model humanoida z TRELLIS-a (comfy_gen.py model) szkieletem Mixamo (`mixamorig:*`), tak jak modele wrogów z Tripo, żeby `enemy3d.gd` mógł nim
 poruszać (IK nóg i rąk, klipy). Blender headless:
 
-    blender -b --factory-startup -P prototype/tools/rig_trellis.py -- SRC.glb DST_rig.glb [--face=-y] [--height=1.8] [--preset=humanoid|brute|crawler] [--preview=PREFIX] [--attach=PROP.glb --attach-bone=RightHand --attach-length=0.8 --attach-handle=auto|lo|hi]
+    blender -b --factory-startup -P prototype/tools/rig_trellis.py -- SRC.glb DST_rig.glb [--face=-y] [--height=1.8] [--preset=humanoid|brute|crawler] [--joints=RIG.glb] [--claws] [--images=JPEG|AUTO] [--preview=PREFIX] [--attach=PROP.glb --attach-bone=RightHand --attach-length=0.8 --attach-handle=auto|lo|hi]
 
 Co robi: scala siatki, obraca model przodem do +X (jak modele Tripo w grze), skaluje do `--height` m i stawia stopami na z = 0; wykrywa punkty orientacyjne ciała na przekrojach siatki
 (biodra, kolana, kostki, barki, nadgarstki z skrajnych punktów rąk), buduje 23 kości Mixamo w tych punktach, scala geometryczne szwy
@@ -42,14 +42,22 @@ def arg(name, default=None):
 def load_and_normalize(src, face, height):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=src)
-    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    # źródło już zrigowane (auto-rig Meshy jako `--joints` i źródło naraz): bez kształtów kości z importera, bez cudzych wag i modyfikatora
+    shapes = {pb.custom_shape for o in bpy.context.scene.objects if o.type == "ARMATURE" for pb in o.pose.bones if pb.custom_shape}
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and o not in shapes]
+    for o in meshes:
+        mw = o.matrix_world.copy()
+        o.parent = None
+        o.matrix_world = mw
+        o.vertex_groups.clear()
+        for m in list(o.modifiers):
+            o.modifiers.remove(m)
     for o in bpy.context.scene.objects:
-        o.select_set(o.type == "MESH")
+        o.select_set(o in meshes)
     bpy.context.view_layer.objects.active = max(meshes, key=lambda m: len(m.data.vertices))
     if len(meshes) > 1:
         bpy.ops.object.join()
     body = bpy.context.view_layer.objects.active
-    body.parent = None
     bpy.ops.object.select_all(action="DESELECT")
     body.select_set(True)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
@@ -57,18 +65,46 @@ def load_and_normalize(src, face, height):
         if o is not body:
             bpy.data.objects.remove(o, do_unlink=True)
     # przód: do +X. TRELLIS (glTF +Z do przodu) daje w Blenderze przód w −Y; `--face=-y|+y|-x|+x` mówi, gdzie model patrzy teraz
-    rot = {"-y": 90.0, "+y": -90.0, "+x": 0.0, "-x": 180.0}[face]
     pts = np.array([(body.matrix_world @ v.co)[:] for v in body.data.vertices])
-    pts = np.array([Matrix.Rotation(math.radians(rot), 3, "Z") @ Vector(p) for p in pts])
-    zmin, zmax = pts[:, 2].min(), pts[:, 2].max()
-    k = height / (zmax - zmin)
-    cx = (pts[:, 0].min() + pts[:, 0].max()) / 2
-    cy = (pts[:, 1].min() + pts[:, 1].max()) / 2
-    new = (pts - np.array([cx, cy, zmin])) * k
+    new = normalizer(pts, face, height)(pts)
     for v, p in zip(body.data.vertices, new):
         v.co = Vector(p)
     body.data.update()
     return body, new
+
+
+def normalizer(pts, face, height):
+    """Przekształcenie modelu do układu gry: obrót przodem do +X, skala do `height`, stopy na z = 0, środek obrysu w x, y = 0."""
+    rot = Matrix.Rotation(math.radians({"-y": 90.0, "+y": -90.0, "+x": 0.0, "-x": 180.0}[face]), 3, "Z")
+    R = np.array(rot)
+    r = pts @ R.T
+    zmin, zmax = r[:, 2].min(), r[:, 2].max()
+    k = height / (zmax - zmin)
+    off = np.array([(r[:, 0].min() + r[:, 0].max()) / 2, (r[:, 1].min() + r[:, 1].max()) / 2, zmin])
+    return lambda q: (np.asarray(q) @ R.T - off) * k
+
+
+# auto-rig Meshy (`/openapi/v1/rigging`): 24 kości bez palców; kręgosłup nazwany od góry (Spine nad Spine01 nad Spine02)
+MESHY_JOINTS = {"Hips": "Hips", "Spine": "Spine02", "Spine1": "Spine01", "Spine2": "Spine", "Neck": "neck", "Head": "Head"}
+for _s in ("Left", "Right"):
+    for _b in ("Shoulder", "Arm", "ForeArm", "Hand", "UpLeg", "Leg", "Foot", "ToeBase"):
+        MESHY_JOINTS[_s + _b] = _s + _b
+
+
+def joints_from_rig(path, face, height):
+    """Stawy z gotowego rigu tej samej siatki (`--joints`, auto-rig Meshy): głowy kości w układzie `load_and_normalize` — normalizacja po obrysie
+    siatki z tego pliku, więc pasuje do źródła także przy innej skali i położeniu. Przekroje z `landmarks` zgadują nadgarstek i kostkę z obrysu
+    (u Kapłana z Meshy nadgarstek wypadał w środku dłoni, 0,15 m za nisko); auto-rig stawia je na stawach. Wagi i tak liczymy sami."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=path)
+    arm = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
+    shapes = {pb.custom_shape for pb in arm.pose.bones if pb.custom_shape}
+    pts = np.array([(o.matrix_world @ v.co)[:] for o in bpy.context.scene.objects if o.type == "MESH" and o not in shapes for v in o.data.vertices])
+    f = normalizer(pts, face, height)
+    heads = {b.name: np.array(arm.matrix_world @ b.head_local) for b in arm.data.bones}
+    L = {ours: Vector(f(heads[theirs])) for ours, theirs in MESHY_JOINTS.items()}
+    L["Root"] = Vector((L["Hips"].x, L["Hips"].y, 0.0))
+    return L
 
 
 def slice_center(pts, z0, z1, lat_sign=0, lat_min=0.0):
@@ -202,6 +238,155 @@ def fix_hands(body, arm, H):
         g.add(list(idx), 1.0, "REPLACE")
         total += len(idx)
     print("HANDS fixed verts", total)
+
+
+def add_claws(body, arm, H, min_len=0.04, max_n=5):
+    """Kości pazurów (`--claws`): po dwie na każdy palec, `mixamorig:<Strona>Claw<i>_1` (od kłykcia do połowy) i `_2` (do czubka), dzieci kości dłoni.
+    Palce szuka drzewo scaleń poziomic odległości geodezyjnej od nadgarstka: wierzchołki dłoni (waga dłoni i przedramienia > 0,5) wchodzą od
+    najdalszych, każdy lokalny szczyt zaczyna składową, a składowa ginie przy złączeniu ze starszą. Palec to składowa dłuższa od `min_len` H
+    (garby na grzbiecie dłoni giną od razu); poziom złączenia to kłykieć. Wierzchołki palca przechodzą na jego kości z miękkim przejściem
+    przy kłykciu i w połowie. Oś X kości (`roll`) to oś zginania: obrót o dodatni kąt wokół lokalnego X zgina pazur do wnętrza dłoni
+    (`enemy3d.gd`, `claws`). Wnętrze dłoni: strona wklęsła pazurów (cięciwa kontra środek), bez wyraźnego łuku — ku osi ciała."""
+    import heapq
+    mw = body.matrix_world
+    pts = np.array([(mw @ v.co)[:] for v in body.data.vertices])
+    nv = len(pts)
+    adj = [[] for _ in range(nv)]
+    for e in body.data.edges:
+        a, b = e.vertices
+        ln = float(np.linalg.norm(pts[a] - pts[b]))
+        adj[a].append((b, ln))
+        adj[b].append((a, ln))
+    gidx = {g.name: g.index for g in body.vertex_groups}
+    W = np.zeros((nv, len(body.vertex_groups)))
+    for v in body.data.vertices:
+        for g in v.groups:
+            W[v.index, g.group] = g.weight
+    amw = arm.matrix_world
+    blend = 0.012 * H
+    claws = []
+    for side, sg in (("Left", 1.0), ("Right", -1.0)):
+        hand = "mixamorig:%sHand" % side
+        wrist = np.array(amw @ arm.data.bones[hand].head_local)
+        elbow = np.array(amw @ arm.data.bones["mixamorig:%sForeArm" % side].head_local)
+        d = (wrist - elbow) / np.linalg.norm(wrist - elbow)
+        t = (pts - wrist) @ d
+        on_arm = W[:, gidx[hand]] + W[:, gidx["mixamorig:%sForeArm" % side]]
+        cand = (on_arm > 0.5) & (t > -0.03 * H) & (np.linalg.norm(pts - wrist, axis=1) < 0.35 * H)
+        g = np.full(nv, np.inf)
+        heap = []
+        for i in np.nonzero(cand & (t < 0.0))[0]:
+            g[i] = 0.0
+            heap.append((0.0, int(i)))
+        heapq.heapify(heap)
+        while heap:
+            gd, i = heapq.heappop(heap)
+            if gd > g[i]:
+                continue
+            for j, ln in adj[i]:
+                if cand[j] and gd + ln < g[j]:
+                    g[j] = gd + ln
+                    heapq.heappush(heap, (gd + ln, j))
+        ok = cand & np.isfinite(g)
+        # drzewo scaleń: od najdalszych wierzchołków; składowa pamięta czubek i poziom narodzin
+        parent = {}
+
+        def root(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+        birth, tip, dead = {}, {}, []
+        for i in sorted(np.nonzero(ok)[0], key=lambda k: -g[k]):
+            i = int(i)
+            parent[i] = i
+            roots = {root(j) for j, _ in adj[i] if j in parent}
+            if not roots:
+                birth[i], tip[i] = g[i], i
+                continue
+            elder = max(roots, key=lambda r: birth[r])
+            for r in roots:
+                if r != elder:
+                    dead.append((tip[r], birth[r], g[i], elder))
+                    parent[r] = elder
+            parent[i] = elder
+        fingers = [(tp, b, lv) for tp, b, lv, _ in dead if b - lv > min_len * H]
+        print("CLAW %s persistence" % side, sorted((round(float(b - lv), 3) for tp, b, lv, _ in dead), reverse=True)[:8])
+        # najstarsza składowa nie ginie: jej kłykieć to najwyższe złączenie z innym palcem
+        top = max(birth, key=lambda r: birth[r] if root(r) == r else -1)
+        joins = [lv for tp, b, lv, el in dead if b - lv > min_len * H]
+        if joins:
+            fingers.append((tip[root(top)], birth[root(top)], max(joins)))
+        fingers = sorted(fingers, key=lambda f: -(f[1] - f[2]))[:max_n]
+        hand_claws = []
+        for k, (tp, gt, lv) in enumerate(fingers):
+            member = np.zeros(nv, bool)
+            member[tp] = True
+            stack = [tp]
+            while stack:
+                i = stack.pop()
+                for j, _ in adj[i]:
+                    if ok[j] and not member[j] and g[j] > lv + 0.002 * H:
+                        member[j] = True
+                        stack.append(j)
+
+            def section(level):
+                m = member & (np.abs(g - level) < 0.006 * H)
+                return pts[m].mean(axis=0) if m.any() else pts[member][np.argmin(np.abs(g[member] - level))]
+            gm = (lv + gt) / 2.0
+            base, mid, end = section(lv + 0.004 * H), section(gm), pts[tp]
+            hand_claws.append({"member": member, "lv": lv, "gm": gm, "base": base, "mid": mid, "tip": end})
+            print("CLAW %s%d len %.3f knuckle %.3f verts %d" % (side, k + 1, gt - lv, lv, member.sum()))
+        # wnętrze dłoni: wklęsła strona łuków (od środka pazura ku cięciwie), średnia z palców; prosty pazur → ku osi ciała
+        bend = sum(((c["base"] + c["tip"]) / 2.0 - c["mid"]) for c in hand_claws) if hand_claws else np.zeros(3)
+        palm = bend / np.linalg.norm(bend) if np.linalg.norm(bend) > 0.004 * H * max(len(hand_claws), 1) else np.array([0.0, -sg, 0.0])
+        for k, c in enumerate(hand_claws):
+            c.update(name="mixamorig:%sClaw%d" % (side, k + 1), hand=hand, palm=palm, g=g)
+        claws += hand_claws
+    if not claws:
+        return []
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm.data.edit_bones
+    inv = amw.inverted()
+    for c in claws:
+        prev = eb[c["hand"]]
+        for seg, (a, b) in enumerate(((c["base"], c["mid"]), (c["mid"], c["tip"]))):
+            bone = eb.new("%s_%d" % (c["name"], seg + 1))
+            bone.head, bone.tail = inv @ Vector(a), inv @ Vector(b)
+            bone.align_roll(inv.to_3x3() @ Vector(c["palm"]))       # lokalne Z ku wnętrzu dłoni, więc X = oś zginania
+            bone.parent = prev
+            prev = bone
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # wagi: kłykieć miękko z dłoni (± blend wokół poziomu złączenia), połowa pazura miękko między kośćmi
+    total = np.zeros(nv)
+    share = {}
+    for c in claws:
+        g = c["g"]
+        near = np.isfinite(g) & (np.abs(g - c["lv"]) < blend) & ~c["member"] & (np.linalg.norm(pts - c["base"], axis=1) < 0.03 * H)
+        m = c["member"] | near
+        w = smoothstep(c["lv"] - blend, c["lv"] + blend, g[m])
+        w2 = smoothstep(c["gm"] - blend, c["gm"] + blend, g[m])
+        for i, wi, w2i in zip(np.nonzero(m)[0], w, w2):
+            if wi > total[i]:                                       # wierzchołek przy dwóch kłykciach: bliższy (silniejszy) palec
+                total[i] = wi
+                share[int(i)] = (c["name"], wi, w2i)
+    for i, (name, wi, w2i) in share.items():
+        for vg in body.vertex_groups:
+            cur = next((x.weight for x in body.data.vertices[i].groups if x.group == vg.index), 0.0)
+            if cur > 0.0:
+                vg.add([i], cur * (1.0 - wi), "REPLACE")
+        for seg, ws in ((1, wi * (1.0 - w2i)), (2, wi * w2i)):
+            if ws > 1e-4:
+                gname = "%s_%d" % (name, seg)
+                (body.vertex_groups.get(gname) or body.vertex_groups.new(name=gname)).add([i], float(ws), "REPLACE")
+    print("CLAWS bones", 2 * len(claws), "verts", len(share))
+    return claws
+
+
+def smoothstep(a, b, x):
+    t = np.clip((np.asarray(x) - a) / (b - a), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
 
 
 def split_islands(body):
@@ -401,13 +586,17 @@ def main():
     height = float(arg("--height", 1.8))
     P = PRESETS[arg("--preset", "humanoid")]
     prefix = arg("--preview")
+    joints = arg("--joints")
+    J = joints_from_rig(joints, face, height) if joints else None
     body, pts = load_and_normalize(src, face, height)
     H = float(pts[:, 2].max())
-    L = landmarks(pts, H, P)
+    L = J or landmarks(pts, H, P)
     for k in ("LeftHand", "LeftArm", "LeftUpLeg", "LeftFoot", "RightHand"):
         print("LM", k, tuple(round(c, 3) for c in L[k]))
     arm = build_armature(L, H)
     skin(body, arm, H)
+    if "--claws" in sys.argv:
+        add_claws(body, arm, H)
     attach = arg("--attach")
     if attach:
         attach_prop(body, arm, L, H, attach, arg("--attach-bone", "RightHand"), float(arg("--attach-length", 0.8)), (0.12, 0.0, -1.0),
@@ -429,7 +618,9 @@ def main():
         bpy.ops.object.mode_set(mode="OBJECT")
         for b in pb:
             b.rotation_euler = (0, 0, 0)
-    bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format="JPEG", export_jpeg_quality=90, export_animations=False, export_apply=False)
+    # `--images=AUTO`: tekstury w formacie źródła (PNG mapy normalnych z Meshy bez strat; JPEG dopiero raz, w prep_enemy3d.py)
+    bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format=arg("--images", "JPEG"), export_jpeg_quality=90, export_animations=False,
+                              export_apply=False)
     print("OK", dst)
 
 

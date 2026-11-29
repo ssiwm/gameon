@@ -23,14 +23,17 @@ OUT = os.path.join(ROOT, "prototype", "art", "enemy3d")
 # rodzaj: (plik źródłowy, animacja z pliku, obrót wokół pionu dla modeli statycznych bez rigu lub None, liczba trójkątów, tekstura px)
 # Modele statyczne (Ćma, gniazdo, Żyła, Pijawka) są animowane deformacją wierzchołków w shaderze (`enemy3d.gd`), więc dostają układ jak w wypieku
 # `concept/static_tripo_bake.py`: obrót ROT_Z, postawienie na podłodze (z = 0) i wyśrodkowanie w x, y.
-UVKEEP = {"kaplan", "rzeznik", "zerca"}             ## rodzaje z atlasem z TRELLIS-a: decymacja z `--uvkeep`
+UVKEEP = {"kaplan", "rzeznik", "zerca"}             ## rodzaje z atlasem z TRELLIS-a lub Meshy: decymacja z `--uvkeep`
+# rodzaje z wtórnym ruchem (`rig_secondary.py`): wynik idzie do art_src/enemies_f4/<rodzaj>_base.glb, a łańcuchy dokłada rig_secondary.py
+SECONDARY = {"kaplan"}
 SURFACE_WEIGHTS = {"rzeznik"}
 HERO = {"wolek", "rzeznik"}
 
 KINDS = {
     "wolek": ("wolek_01_rig.glb", False, None, 40000, 2048),
     # elity F4 (TRELLIS 2 → rig_trellis.py): szkieletowane statyczne siatki z art_src/enemies_f4
-    "kaplan": ("../../enemies_f4/kaplan_rig.glb", False, None, 20000, 2048),
+    # Kapłan v2 (ANIM_QUALITY_PLAN.md A6c): Meshy image-to-3D + auto-rig → rig_trellis.py --joints --claws (stawy z Meshy, nasze wagi, pazury)
+    "kaplan": ("../../enemies_f4/kaplan_rig.glb", False, None, 30000, 2048),
     "rzeznik": ("../../enemies_f4/rzeznik_rig.glb", False, None, 50000, 2048),
     "zerca": ("../../enemies_f4/zerca_rig.glb", False, None, 20000, 2048),
     "slepiec": ("slepiec_01_rig.glb", False, None, 6000, 1024),
@@ -164,7 +167,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     for k in only:
         f, anim, rot, faces, tex = KINDS[k]
-        cmd = [exe, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--", os.path.join(SRC, f), os.path.join(OUT, k + ".glb"),
+        dst = os.path.join(ROOT, "art_src", "enemies_f4", k + "_base.glb") if k in SECONDARY else os.path.join(OUT, k + ".glb")
+        cmd = [exe, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--", os.path.join(SRC, f), dst,
                "--faces=%d" % faces, "--tex=%d" % tex]
         if anim:
             cmd.append("--anim")
@@ -178,6 +182,8 @@ def main():
             cmd.append("--rot=%s" % rot)
         print(">>", k)
         subprocess.run(cmd, check=True)
+        if k in SECONDARY:
+            subprocess.run([exe, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.join(HERE, "rig_secondary.py"), "--", k], check=True)
 
 
 if __name__ == "__main__":

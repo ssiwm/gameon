@@ -66,14 +66,16 @@ const SPEC := {
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
 		"death": {"dir": 1.0, "lean": -4.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
-	# Kapłan (F4e): model z TRELLIS-a szkieletowany `tools/rig_trellis.py` (art/enemy3d/kaplan.glb). Chód `human`, cykl 0,75 s: klip `zombie` z cyklem 1,0 s przy 42 px/s
+	# Kapłan (F4e): model z Meshy (image-to-3D, A6c), stawy z auto-rigu Meshy, wagi i pazury z `tools/rig_trellis.py --joints --claws` (art/enemy3d/kaplan.glb). Chód `human`, cykl 0,75 s: klip `zombie` z cyklem 1,0 s przy 42 px/s
 	# wlókł prawą stopę po ziemi przez ponad połowę cyklu (1,27 m), a sylwetka przysiadała w wykroku (ELITE_PLACEMENT_PLAN.md K1).
 	# Oczy (`eye_lamp`) i obwódka (`flare`): w ciemności sama sylwetka z zapowiedzią ginie, więc gest musi być widoczny także bez latarki (K4).
 	# `springs` (ANIM_QUALITY_PLAN.md A6b): łańcuchy kości luźnych części z `tools/rig_secondary.py` — czaszka i kość na sznurkach u pasa,
-	# dół szaty przy każdej nodze; [korzeń, koniec, sztywność, opór, grawitacja, długość końca w m modelu] dla SpringBoneSimulator3D (`_add_springs`).
-	"kaplan": {"springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.145], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.14],
-			["hem_l_1", "hem_l_2", 3.0, 0.1, 0.5, 0.22], ["hem_r_1", "hem_r_2", 3.0, 0.1, 0.5, 0.22]],
-		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.145, 0.0, 0.035], "eye_r": 0.012, "eye_lamp": true, "flare": 0.6,
+	# [korzeń, koniec, sztywność, opór, grawitacja, długość końca w m modelu] dla SpringBoneSimulator3D (`_add_springs`). `skirt`: pierścień
+	# `count` łańcuchów dołu szaty `<name>_<i>_1..2` (A6c, `rig_secondary.py` kind `skirt`) z ustawieniami `spring`; `legs`: promień kapsuł
+	# na udach i goleniach [udo, goleń] w m modelu — nogi w kroku odpychają szatę zamiast przez nią przechodzić.
+	"kaplan": {"springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
+		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
+		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.6,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "human",
 		"sleep_pose": "kneel",
 		"idle": {"breath": 2.8, "tics": ["nod", "look"], "rate": [4.0, 10.0]},
@@ -940,8 +942,31 @@ const PROP_SPEC := {
 var springs: SpringBoneSimulator3D
 var _spring_floor: SpringBoneCollisionPlane3D
 
+## Pazury (ANIM_QUALITY_PLAN.md A6c): kości `<Strona>Claw<palec>_<1|2>` z `tools/rig_trellis.py --claws`; oś X kości to oś zginania
+## (dodatni kąt — do wnętrza dłoni). Zgięcie z kodu (`_curl_claws`): w spoczynku luźno, w chodzie lekko, w zapowiedzi i krzyku
+## rozczapierzone, przy trafieniu zaciśnięte, po śmierci zaciskają się powoli; każdy palec drga własnym rytmem.
+const CLAW_REST := 0.22                    ## zgięcie w spoczynku (rad, na staw)
+const CLAW_WALK := 0.12                    ## dodatkowe zgięcie w chodzie
+const CLAW_SPREAD := -0.32                 ## zapowiedź i krzyk: pazury rozczapierzone (wyprostowane do tyłu)
+const CLAW_SLEEP := 0.55
+const CLAW_HIT := 1.0                      ## odruch przy trafieniu: zacisk
+const CLAW_DEAD := 1.15                    ## pośmiertny przykurcz
+var _claws: Array = []                     ## [indeks kości, obrót spoczynkowy, palec, człon, strona ±1]
+var _claw_k := CLAW_REST
+
+## Łańcuchy wtórnego ruchu: `springs` i pierścień `skirt` rozpisany na łańcuchy (te same pola co w `springs`).
+func _spring_list() -> Array:
+	var list: Array = (_spec.get("springs", []) as Array).duplicate()
+	var sk: Dictionary = _spec.get("skirt", {})
+	if not sk.is_empty():
+		var st: Array = sk["spring"]
+		for i in int(sk["count"]):
+			var n := "%s_%d" % [String(sk["name"]), i + 1]
+			list.append([n + "_1", n + "_2", st[0], st[1], st[2], st[3]])
+	return list
+
 func _add_springs() -> void:
-	var list: Array = _spec.get("springs", [])
+	var list: Array = _spring_list()
 	if list.is_empty() or not Char3D.braid_spring:
 		return
 	var ok: Array = []
@@ -967,7 +992,59 @@ func _add_springs() -> void:
 		springs.set_gravity_direction(i, Vector3.DOWN)
 	_spring_floor = SpringBoneCollisionPlane3D.new()
 	springs.add_child(_spring_floor)
+	var legs: Array = (_spec.get("skirt", {}) as Dictionary).get("legs", [])
+	if not legs.is_empty():
+		# kapsuły wzdłuż ud i goleni (oś Y kości od głowy do następnej kości): szata odsuwa się przed nogą w kroku
+		for side in ["Left", "Right"]:
+			for k in 2:
+				var bone := _sk.find_bone(PRE + side + ("UpLeg" if k == 0 else "Leg"))
+				var child := _sk.find_bone(PRE + side + ("Leg" if k == 0 else "Foot"))
+				if bone < 0 or child < 0:
+					continue
+				var length := _sk.get_bone_rest(child).origin.length()
+				var cap := SpringBoneCollisionCapsule3D.new()
+				cap.set_bone_name(_sk.get_bone_name(bone))
+				cap.set_radius(float(legs[k]))
+				cap.set_height(length + 2.0 * float(legs[k]))
+				cap.set_position_offset(Vector3(0.0, length * 0.5, 0.0))
+				springs.add_child(cap)
 	_sk.add_child(springs)
+
+func _find_claws() -> void:
+	_claws.clear()
+	for bi in _sk.get_bone_count():
+		var n := _sk.get_bone_name(bi)
+		var at := n.find("Claw")
+		if at < 0:
+			continue
+		var parts := n.substr(at + 4).split("_")
+		if parts.size() != 2:
+			continue
+		_claws.append([bi, _sk.get_bone_rest(bi).basis.get_rotation_quaternion(), int(parts[0]), int(parts[1]), 1.0 if n.contains("Left") else -1.0])
+
+## Zgięcie pazurów po pozie (po `reset_bone_poses`, więc co klatkę od spoczynku). Cel z wag póz i klipów, pościg wykładniczy — odruch
+## przy trafieniu szybciej niż powrót.
+func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sleep: float) -> void:
+	if _claws.is_empty():
+		return
+	var goal := CLAW_REST + CLAW_WALK * w_walk
+	goal = lerpf(goal, CLAW_SLEEP, w_sleep)
+	goal = lerpf(goal, CLAW_SPREAD, clampf(w_wind + w_att, 0.0, 1.0))
+	var rate := 6.0
+	if _dead:
+		goal = CLAW_DEAD * smoothstep(0.15, 0.9, clampf(_dead_t / _death_dur(), 0.0, 1.0))
+		rate = 3.0
+	elif _clip == "hit":
+		var u := _clip_t / clip_duration("hit")
+		goal = lerpf(goal, CLAW_HIT, sin(PI * minf(u * 1.6, 1.0)))
+		rate = 22.0
+	_claw_k = lerpf(_claw_k, goal, 1.0 - exp(-rate * delta))
+	var live := 0.0 if _dead else 1.0
+	for c in _claws:
+		var finger := float(c[2])
+		var seg := float(c[3])
+		var ang := _claw_k * (0.8 + 0.35 * (seg - 1.0)) + live * 0.07 * sin(_t * (1.1 + 0.23 * finger) + finger * 1.9 + float(c[4]) * 0.8 + seg * 0.6)
+		_sk.set_bone_pose_rotation(int(c[0]), (c[1] as Quaternion) * Quaternion(Vector3.RIGHT, ang))
 
 static func has_model(k: String) -> bool:
 	return SPEC.has(k) and ResourceLoader.exists(String((SPEC[k] as Dictionary).get("model", DIR + k + ".glb")))
@@ -1002,6 +1079,7 @@ func setup(k: String, translucent := false) -> bool:
 	if _sk != null:
 		Char3D.pin_stray_roots(_sk)                      # kość bez rodzica (female_scav) idzie z tułowiem — Mimik-powalony w modelu gracza (M9)
 		_add_springs()
+		_find_claws()
 	_mesh = mis[0]
 	var aps := _model.find_children("*", "AnimationPlayer", true, false)
 	if not aps.is_empty():
@@ -2533,7 +2611,7 @@ func _sleep_pose(p: Dictionary, style: String, ph: float) -> void:
 			var chest := floor_y + hip_h + 0.42 * (hips_rest.y - floor_y)
 			p["hR"] = Vector3(r_hip.x + 0.30 * l1, chest, 0.05 * l1)
 			p["hL"] = Vector3(r_hip.x + 0.28 * l1, chest - 0.02 * l1, -0.05 * l1)
-			back = -0.1
+			back = -0.2                                      # golenie leżą w tył (u Kapłana z Meshy 0,38 m), więc cała poza idzie w przód
 	var dx := Vector3(-back * l1, 0.0, 0.0)
 	p["shift"] = float(p["shift"]) + dx.x
 	for key in ["fR", "fL", "hR", "hL"]:
@@ -3107,6 +3185,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		if _spec.get("morph", false):
 			_morph_post()
 	_place_carry()
+	_curl_claws(delta, float(_w["walk"]) / maxf(sum, 0.0001), float(_w["windup"]) / maxf(sum, 0.0001), 1.0 if _clip == "attack" else 0.0,
+			float(_w["sleep"]) / maxf(sum, 0.0001))
 	if _dead:
 		_lay_blade(smoothstep(0.3, 0.85, clampf(_dead_t / _death_dur(), 0.0, 1.0)))
 		# Przewrót wokół stóp wbijał dwunożnych głową, rogami i barkami w podłogę: ciało (SPEC `death_floor`) opiera się na najniższym
@@ -3122,17 +3202,24 @@ func _pose_biped(anim: String, delta: float) -> void:
 ## w tył albo za nogą i tak schodził pod grunt (to rura wokół kości, przód i tył szaty wychodzą wtedy w dół), w przód — szata
 ## przed kolanami na ziemi, skóra nad podłogą.
 func _chains_above_floor() -> void:
-	var list: Array = _spec.get("springs", [])
+	var list: Array = _spring_list()
 	if list.is_empty() or not is_inside_tree():
 		return
 	var g := _sk.global_transform
 	var floor_y := global_position.y + 0.02
 	var fwd := Vector3(g.basis.x.x, 0.0, g.basis.x.z).normalized()           # przód modelu to +X szkieletu
+	var axis := g * _gp(_b["Hips"]).origin if _b.has("Hips") else global_position
 	for s in list:
 		var root := _sk.find_bone(String(s[0]))
 		var end := _sk.find_bone(String(s[1]))
 		if root < 0 or end < 0:
 			continue
+		# pierścień szaty fałduje się na ziemi do środka, pod klęczącego: łańcuchy leżą na zewnętrznej powierzchni szaty, więc wewnętrzne
+		# warstwy (do osi) przy obrocie do środka idą w górę — przy kładzeniu na zewnątrz szły w dół, 0,2 m pod podłogę, a szata wychodziła
+		# 0,25 m poza hitbox. Przedmioty u pasa — w przód.
+		var out := g * _gp(root).origin - axis
+		out.y = 0.0
+		var dir := -out.normalized() if String(s[0]).begins_with("hem") and out.length() > 0.01 else fwd
 		for i in [root, end]:
 			var head := g * _gp(i).origin
 			var tip := g * _gp(end).origin if i == root else head + (head - g * _gp(root).origin).normalized() * float(s[5]) * g.basis.get_scale().x
@@ -3141,7 +3228,7 @@ func _chains_above_floor() -> void:
 			var d := tip - head
 			var l := d.length()
 			var drop := clampf(head.y - floor_y, 0.0, l)
-			var want := fwd * sqrt(l * l - drop * drop) + Vector3.DOWN * drop
+			var want := dir * sqrt(l * l - drop * drop) + Vector3.DOWN * drop
 			var q := Quaternion((g.basis.inverse() * d).normalized(), (g.basis.inverse() * want).normalized())
 			_set_global_basis(i, Basis(q) * _gp(i).basis)
 
