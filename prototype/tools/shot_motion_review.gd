@@ -3,13 +3,14 @@ extends SceneTree
 ## jak w grze — wzór `shot_stairs.gd`), wejście zapisane w scenariuszu, więc „przed” i „po” każdego etapu to ten sam przebieg.
 ## Klatki PNG (30 kl./s) w KATALOG/<ujęcie>/ i KATALOG/metrics.csv: stopy, biodra, kąt tułowia, a w każdej klatce strzału odległość widocznej
 ## lufy (`muzzle_px`) od wylotu rozgrywki (`aim_points` — stąd leci pocisk kontrolera broni).
-##   godot --path prototype --script tools/shot_motion_review.gd -- --out=C:/tmp/ruch [--char=male_scav] [--only=hit,turn] [--close] [--accent=0.5] [--transitions=0]
+##   godot --path prototype --script tools/shot_motion_review.gd -- --out=C:/tmp/ruch [--char=male_scav] [--only=hit,turn] [--close] [--accent=0.5] [--transitions=0] [--inertia=0]
 ##   ffmpeg -y -framerate 30 -i C:/tmp/ruch/hit/f_%03d.png -pix_fmt yuv420p hit.mp4
 ## Ujęcia: idle (postój), move (ruszanie → trucht → sprint → hamowanie), turn (a: celownik na drugą stronę na postoju i w biegu, ze strzałami),
 ## turnfree (a bez strzałów: zwrot na postoju i nawrót w biegu, A3a),
 ## back (b: odwrócenie kierunku biegu bez zmiany celowania), jump (skok i lądowanie), hit (cios z przodu, z tyłu, wybuch, kula, stłuczenie,
 ## sojusznik; potem to samo w serii strzałów), down (upadek i wstanie), heavy (strzał z ciężkiej broni — pod A4), wrist (zbliżenie nadgarstka
-## przy ±80° z M-83 i P-64 — pod A5), butcher (zapowiedź ciosu Rzeźnika pod ostrzałem — pod A6).
+## przy ±80° z M-83 i P-64 — pod A5), butcher (zapowiedź ciosu Rzeźnika pod ostrzałem — pod A6), interrupt (przerwany ruch: ruszenie
+## w połowie przysiadu po zatrzymaniu, zatrzymanie w połowie ruszania, krótkie kucnięcie — pod A3 pkt 5, `--inertia`).
 ## Skala gry: postać 145 px (zoom 6,6); `--close` — zbliżenie tułowia. Okno (render); override.cfg z custom_user_dir jak przy innych zrzutach.
 ## Działa też na starszym char3d.gd bez `hit()` (reakcja z `hit_t` tylko przy utracie serca) — do nagrania „przed”.
 const Char3D := preload("res://scripts/char3d.gd")
@@ -21,8 +22,8 @@ const H := 540
 const GRAVITY := 900.0
 const ACCEL := 1500.0                         ## px/s²: gra dochodzi do 95 px/s i hamuje w ok. 4 klatki
 const JUMP_VY := 300.0
-const SHOTS := ["idle", "move", "turn", "turnfree", "back", "jump", "hit", "down", "heavy", "wrist", "butcher"]
-const LEN := {"idle": 2.0, "move": 3.2, "turn": 4.0, "turnfree": 5.0, "back": 3.2, "jump": 1.8, "hit": 6.6, "down": 4.6, "heavy": 2.6, "wrist": 4.4, "butcher": 3.0}
+const SHOTS := ["idle", "move", "turn", "turnfree", "back", "jump", "hit", "down", "heavy", "wrist", "butcher", "interrupt"]
+const LEN := {"interrupt": 3.5, "idle": 2.0, "move": 3.2, "turn": 4.0, "turnfree": 5.0, "back": 3.2, "jump": 1.8, "hit": 6.6, "down": 4.6, "heavy": 2.6, "wrist": 4.4, "butcher": 3.0}
 ## ujęcie hit: [s, strona (+1 z przodu, −1 z tyłu, 0 z góry), rodzaj, czy zabiera serce (stary kod reagował tylko wtedy)]
 const HITS := [[0.3, 1, "melee", true], [1.0, -1, "melee", true], [1.7, 1, "blast", true], [2.3, -1, "blast", true], [2.9, 1, "bullet", true],
 	[3.3, 1, "chip", false], [3.7, -1, "ff", false],
@@ -76,6 +77,8 @@ func _initialize() -> void:
 			Char3D.accent = float(a.substr(9))           # A4: siła przesadzenia póz (0 = jak przed A4)
 		elif a.begins_with("--transitions="):
 			Char3D.transitions = float(a.substr(14))     # A3b: ruszanie i zatrzymanie z kodu (0 = bez)
+		elif a.begins_with("--inertia="):
+			Char3D.inertia = float(a.substr(10))         # A3 pkt 5: mieszanie z bezwładnością (0 = bez)
 	_queue = SHOTS.filter(func(s): return _only.is_empty() or s in _only)
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	root.size = Vector2i(W, H)
@@ -136,6 +139,16 @@ func _input(t: float) -> Array:
 			if t < 0.4: return [0, 0.0, 1.0, 0.0, false, false, ""]
 			if t < 1.4: return [1, 60.0, 1.0, 0.0, false, false, ""]
 			if t < 2.4: return [1, 95.0, 1.0, 0.0, false, false, ""]
+			return [0, 0.0, 1.0, 0.0, false, false, ""]
+		"interrupt":                                              # A3 pkt 5: przejścia przerwane w połowie
+			if t < 0.3: return [0, 0.0, 1.0, 0.0, false, false, ""]
+			if t < 1.0: return [1, 95.0, 1.0, 0.0, false, false, ""]
+			if t < 1.12: return [0, 0.0, 1.0, 0.0, false, false, ""]      # zatrzymanie…
+			if t < 1.7: return [1, 95.0, 1.0, 0.0, false, false, ""]      # …i ruszenie w połowie przysiadu
+			if t < 2.2: return [0, 0.0, 1.0, 0.0, false, false, ""]
+			if t < 2.27: return [1, 95.0, 1.0, 0.0, false, false, ""]     # ruszenie i zatrzymanie w połowie wypadu
+			if t < 2.8: return [0, 0.0, 1.0, 0.0, false, false, ""]
+			if t < 2.95: return [0, 0.0, 1.0, 0.0, false, false, "crouch"]  # krótkie kucnięcie
 			return [0, 0.0, 1.0, 0.0, false, false, ""]
 		"turn":                                                   # (a) kierunek patrzenia z celowania: model się obraca
 			var side := 1.0 if t < 0.5 or (t >= 1.5 and t < 2.4) else -1.0

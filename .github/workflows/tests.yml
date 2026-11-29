@@ -306,6 +306,11 @@ jobs:
           godot --headless --path prototype -s tools/test_start_stop.gd 2>&1 | tee start_stop.log
           grep -a "^\[START-STOP\] PASS$" start_stop.log
           ! grep -a "SCRIPT ERROR" start_stop.log
+      - name: Mieszanie z bezwładnością przy przerwanym ruchu (test_inertia.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_inertia.gd 2>&1 | tee inertia.log
+          grep -a "^\[INERTIA\] PASS$" inertia.log
+          ! grep -a "SCRIPT ERROR" inertia.log
       - name: Wrogowie w spoczynku — oddech, ciężar, tiki, pozy snu (test_idle_life.gd)
         run: |
           godot --headless --path prototype -s tools/test_idle_life.gd 2>&1 | tee idle_life.log

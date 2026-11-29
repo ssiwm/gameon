@@ -526,6 +526,21 @@ const BODY_YAW := -22.0                      ## °: tułów zwrócony ku kamerze
                                              ## dłonie i broń, a nie plecak. Poza nominalna (rozgrywka) liczy go zawsze jak dla zwrotu w prawo, żeby wylot
                                              ## był lustrzany; różnicę (bark ok. 0,18 m dalej w przód przy zwrocie w lewo) wybierają ręce (GUN_FOLLOW).
 const AW_RATE := 13.0                        ## 1/s: tempo mieszania póz bazowych (przejścia ~80 ms)
+## Mieszanie z bezwładnością (ANIM_QUALITY_PLAN.md A3 pkt 5): przy przerwanym przejściu między stanami na ziemi (nowy cel, gdy wagi
+## są jeszcze w drodze — ruszenie w połowie przysiadu, zatrzymanie w połowie wypadu, krótkie kucnięcie) wagi idą sprężyną krytycznie
+## tłumioną z zachowaną prędkością zamiast wykładniczo. Wykładnicze mieszanie przy zmianie celu odwraca prędkość wag w jednej klatce —
+## tułów szarpał (do 7,8°/klatkę²). Świeże przejście z pozy w spoczynku zostaje wykładnicze: zaczyna od razu, a poza często już się rusza
+## (hamowanie, A3b) — powolny start sprężyny dawał tam szarpnięcie. Wagi, nie kości: biodra, kręgosłup i cele stóp liczą się z wag, a nogi
+## i ręce kładzie potem IK — przesunięcie kości osobno walczyłoby z IK i z blokadą stóp (`_plant_foot` też czyta wagi). Skok, upadek
+## i reanimacja zostają przy mieszaniu wykładniczym. `inertia` = 0 wyłącza (filmy porównawcze).
+static var inertia := 1.0
+const INERTIA_OMEGA := 20.0                  ## rad/s sprężyny wag (95% przejścia w ok. 0,24 s)
+const INERTIA_STATES := ["idle", "run", "crouch", "crouch_walk"]
+var _aw_v := {}                              ## stan → prędkość wagi (1/s)
+var _aw_key := ""                            ## stan docelowy wag z poprzedniej klatki
+var _aw_spring := false                      ## przejście przerwane — wagi idą sprężyną aż do spokoju
+var _aw_key_t := 0.0                         ## s od ostatniej zmiany stanu docelowego
+const INERTIA_MIN_T := 0.06                  ## s: krótszy stan pośredni (np. jedna klatka postoju przy nawrocie w biegu) nie przerywa przejścia
 var _aw := {}                                ## wagi póz bazowych — płynne przejścia zamiast przeskoków
 var _down := 0.0                             ## 0..1 postęp upadku (rośnie przy „down”, maleje przy wstawaniu po reanimacji)
 ## Klipy animacji (char_clips.gd): drzewo daje ruch ciała w stanach, które mają klip (bieg); IK rąk i stóp liczymy na wierzchu.
@@ -2203,9 +2218,45 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		_aw[key] = 1.0
 	var kk := 1.0 - exp(-AW_RATE * delta)
 	var sum := 0.0
+	# nowy cel w trakcie przejścia (wagi jeszcze w drodze) → sprężyna z prędkością wag; świeże przejście z pozy w spoczynku zostaje
+	# wykładnicze, bo zaczyna od razu — wtedy poza często już się rusza (hamowanie, A3b) i powolny start sprężyny dawał szarpnięcie
+	var moving := false
 	for n in AW_STATES:
-		_aw[n] = lerpf(float(_aw.get(n, 0.0)), 1.0 if n == key else 0.0, kk)
-		sum += float(_aw[n])
+		var wn := float(_aw.get(n, 0.0))
+		if wn > 0.02 and wn < 0.98:
+			moving = true
+	if key != _aw_key and moving and not _aw_key.is_empty() and _aw_key_t >= INERTIA_MIN_T:
+		_aw_spring = true
+	elif not moving:
+		_aw_spring = false
+	_aw_key_t = 0.0 if key != _aw_key else _aw_key_t + delta
+	_aw_key = key
+	var spring := _aw_spring and inertia > 0.0 and INERTIA_STATES.has(key) and delta < 0.1
+	if spring:
+		for n in AW_STATES:                                       # z lotu, pchania albo reanimacji — dalej wykładniczo
+			if not INERTIA_STATES.has(n) and float(_aw.get(n, 0.0)) > 0.01:
+				spring = false
+	for n in AW_STATES:
+		var w0 := float(_aw.get(n, 0.0))
+		var tgt := 1.0 if n == key else 0.0
+		var w := w0
+		var v := float(_aw_v.get(n, 0.0))
+		if spring:
+			var om := INERTIA_OMEGA / maxf(inertia, 0.05)
+			var steps := ceili(delta / AIM_STEP)
+			var h := delta / float(maxi(steps, 1))
+			for i in steps:
+				v += ((tgt - w) * om * om - 2.0 * om * v) * h
+				w += v * h
+			if w < 0.0 or w > 1.0:
+				w = clampf(w, 0.0, 1.0)
+				v = 0.0
+		else:
+			w = lerpf(w0, tgt, kk)
+			v = (w - w0) / maxf(delta, 0.001)
+		_aw[n] = w
+		_aw_v[n] = v
+		sum += w
 	_stand_w = float(_aw["idle"]) / maxf(sum, 0.0001) * (1.0 - smoothstep(0.0, 0.12, _down)) * (1.0 - _grab_w) if not _climbing() else 0.0
 	var stand_offset := Vector3.ZERO
 	_cyc_rate = 0.0
