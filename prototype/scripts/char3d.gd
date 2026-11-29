@@ -314,6 +314,38 @@ var _hr_step_side := "Left"                  ## stopa, która robi krok
 var hit_count := 0                           ## ile reakcji przyjął model (testy)
 var land_t := -1.0                           ## 0..1 amortyzacji lądowania (ugięcie kolan), <0 = brak (player.gd)
 var land_str := 0.6                          ## siła lądowania 0..1 (z prędkości spadania)
+## Przesadzenie póz pod skalę gry (ANIM_QUALITY_PLAN.md A4): postać ma ok. 145 px na ekranie i subtelne pozy znikają. Siła
+## `accent` (0 = jak przed A4, 1 = pełne) mnoży: wybicie do skoku (wyprost tułowia i stóp w pierwszych 0,08 s lotu) i podkurczenie
+## kolan w apeksie, mocniejsze ugięcie przy lądowaniu z wybiegiem tułowia do przodu i odbiciem, odchylenie tułowia przeciw ruchowi przy
+## hamowaniu (sprężyna z lekkim wybiegiem do przodu po zatrzymaniu), wybieg tułowia po końcu zwrotu oraz przy strzale z ciężkiej broni
+## odchylenie barków i pół kroku tylnej stopy w tył. Sam widok: ruch barków z tych póz w strzale wybierają ręce (`_acc_dsr`), strzał
+## kasuje wybieg zwrotu, a stopa podporowa przy strzale stoi.
+static var accent := 1.0
+const ACC_LAUNCH_T := 0.08                   ## s wybicia do skoku
+const ACC_LAUNCH_RISE := 0.07                ## m wyprostu bioder przy wybiciu
+const ACC_LAUNCH_LEAN := -6.0                ## ° tułowia przy wybiciu (− = prościej, pierś do przodu i w górę)
+const ACC_LAUNCH_TOE := 12.0                 ## ° mocniej wyciągniętych palców stóp przy wybiciu (nogi i tak są proste — biodra ogranicza IK nóg)
+const ACC_TUCK := Vector2(0.07, 0.10)        ## m podkurczenia stopy przedniej w apeksie (przód, w górę); tylna połowa w przód, tyle samo w górę
+const ACC_LAND_DROP := 0.5                   ## × ugięcia lądowania
+const ACC_LAND_LEAN := 0.5                   ## × pochylenia lądowania
+const ACC_LAND_FOLLOW := 10.0                ## ° wybiegu tułowia do przodu po ugięciu (z odbiciem w tył)
+const ACC_BRAKE_LEAN := 12.0                 ## ° odchylenia tułowia przeciw ruchowi przy pełnym hamowaniu
+const ACC_BRAKE_DECEL := 1400.0              ## px/s² hamowania dającego pełne odchylenie (gra hamuje z 95 px/s w ok. 4 klatki)
+const ACC_SPRING := Vector2(16.0, 0.45)      ## sprężyna odchylenia przy hamowaniu: częstość (rad/s), tłumienie (< 1: wybieg do przodu po zatrzymaniu)
+const ACC_TURN_YAW := 18.0                   ## ° wybiegu tułowia po końcu zwrotu
+const ACC_TURN_T := 0.32                     ## s wybiegu z powrotem
+const ACC_HEAVY_LEAN := 8.0                  ## ° odchylenia barków przy strzale z ciężkiej broni
+const ACC_HEAVY_STEP := 0.15                 ## m pół kroku tylnej stopy w tył przy strzale z ciężkiej broni
+const ACC_HEAVY_LIFT := 0.035                ## m uniesienia stopy w tym kroku
+var _acc_brake := 0.0                        ## 0..1 bieżące hamowanie (opada w ok. 0,1 s)
+var _acc_lean := 0.0                         ## ° odchylenia ze sprężyny hamowania
+var _acc_lean_v := 0.0
+var _acc_turn_t := -1.0                      ## s od końca obrotu modelu (wybieg tułowia), <0 = brak
+var _acc_turning := false                    ## model obraca się (zwrot w toku)
+var _acc_step := 0.0                         ## 0..1 pół kroku tylnej stopy przy strzale z ciężkiej broni
+var _acc_step_side := ""                     ## stopa tylna w chwili strzału
+var _acc_dsr := Vector3.ZERO                 ## przesunięcie prawego barku od przesadzenia w tej klatce (`_pose_arms` odejmuje je w strzale)
+var _acc_dsl := Vector3.ZERO
 var back_run := false                        ## biegnie tyłem względem kierunku celowania: krok w przeciwną stronę, tułów odchylony
 var _back_w := 0.0                           ## 0..1 wygładzone `back_run` (klip „run_back” i odchylenie tułowia bez skoku przy zmianie kierunku)
 ## Oddech i rozglądanie się na postoju i w kucaniu (warstwa „żywe ciało” jak u wrogów, IDLE_PLAN.md; CHARACTER_QUALITY_PLAN.md Q2) —
@@ -1688,6 +1720,8 @@ func aim_points(aim: Vector2, side: float, crouching: bool, gun_key: String, fit
 ## żeby błysk i smuga z widocznej lufy (`muzzle_px`) wyszły tam, skąd leci pocisk (z pozy nominalnej po stronie patrzenia).
 func shot_fired() -> void:
 	_snap_turn = true
+	_acc_turn_t = -1.0                                            # A4: wybieg tułowia po zwrocie nie odciąga broni od linii strzału
+	_acc_turning = false
 
 ## Zwrot na postoju (ANIM_QUALITY_PLAN.md A3a): model obraca się o 180° w TURN_TIME (`model_yaw`), a stopy w tym czasie stoją w świecie
 ## w miejscu z chwili zwrotu (piętą / palcami obracają się z ciałem) — bez tego sunęły razem z modelem o ok. 8 px. Po obrocie stopy wracają
@@ -1759,6 +1793,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_travel += _v_skel * delta
 	# hamowanie: postać jeszcze w stanie kroku, ale zwalnia ku zatrzymaniu (gra hamuje z 95 px/s w ok. 4 klatki) — krok klipu nie nadąża
 	_braking = (anim == "run" or anim == "crouch_walk") and speed < _speed_was - 0.1 and speed < PLANT_BRAKE_V
+	_accent_motion(delta, anim, speed)
 	_speed_was = speed
 	for side in _plant_u:
 		if px_flip != flip_was or delta >= 0.1:
@@ -1776,6 +1811,16 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		_face = px_flip
 	_face = move_toward(_face, px_flip, delta * 2.0 / TURN_TIME) if _posed and delta < 0.1 else px_flip
 	_turn_step(delta, anim, speed, px_flip != flip_was)
+	if absf(_face - px_flip) > 0.001:
+		_acc_turning = true
+		_acc_turn_t = -1.0
+	elif _acc_turning:
+		_acc_turning = false
+		_acc_turn_t = 0.0                                         # A4: obrót modelu skończony — tułów biegnie dalej i wraca
+	elif _acc_turn_t >= 0.0:
+		_acc_turn_t += delta
+		if _acc_turn_t >= ACC_TURN_T:
+			_acc_turn_t = -1.0
 	_cam_c = sin(PI * 0.5 * _face)
 	model_yaw = -PI * 0.5 + PI * 0.5 * _cam_c
 	_work_w = move_toward(_work_w, work, delta / WORK_TIME) if delta < 0.1 else work
@@ -2252,6 +2297,28 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		var kl := (sin(PI * land_t) - 0.22 * sin(TAU * land_t) * land_t) * land_str
 		drop += 0.24 * kl
 		lean += 10.0 * kl
+	# przesadzenie póz (A4): osobno, bo ruch barków z niego wybierają w strzale ręce (`_acc_dsr`)
+	var acc_lean := 0.0
+	var acc_drop := 0.0
+	if accent > 0.0:
+		var w_air := (float(_aw["jump"]) + float(_aw["fall"])) / maxf(sum, 0.0001)
+		if w_air > 0.002:
+			var ap := _air_params()
+			# wybicie: biodra i pierś w górę od pierwszej klatki lotu (waga stanu „jump” dopiero rośnie, więc bez niej)
+			var k0 := 1.0 - smoothstep(0.0, ACC_LAUNCH_T, _air_t) if _air_t > 0.0 else 0.0
+			acc_lean += ACC_LAUNCH_LEAN * k0
+			acc_drop += -ACC_LAUNCH_RISE * k0 + 0.03 * float(ap["tuck"]) * w_air
+		if land_t >= 0.0:
+			var kl := (sin(PI * land_t) - 0.22 * sin(TAU * land_t) * land_t) * land_str
+			var follow := sin(PI * clampf((land_t - 0.12) / 0.55, 0.0, 1.0)) - 0.35 * sin(PI * clampf((land_t - 0.67) / 0.33, 0.0, 1.0))
+			acc_drop += 0.24 * kl * ACC_LAND_DROP
+			acc_lean += 10.0 * kl * ACC_LAND_LEAN + ACC_LAND_FOLLOW * follow * land_str
+		if fire_t >= 0.0 and fire_t < 0.3 and _heavy_gun() and swing_t < 0.0:
+			acc_lean -= ACC_HEAVY_LEAN * sin(PI * fire_t / 0.3)    # odrzut ciężkiej broni: barki w tył
+		acc_lean = acc_lean * accent + _acc_lean                 # sprężyna hamowania ma już siłę w sobie
+		acc_drop *= accent
+	lean += acc_lean
+	drop += acc_drop
 	var jit := Vector3.ZERO
 	if _grab_w > 0.001 and grab_ground:                           # chwycony spod ziemi: nogi w gruncie, tułów szarpie się w górę, by wyrwać nogę
 		lean += 9.0 * _grab_w + 5.0 * maxf(0.0, sin(_time * 6.0)) * _grab_w
@@ -2288,6 +2355,17 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	var fall_rot := -PI * 0.5 * pow(e, 1.3)                       # ciało przewraca się wokół bioder (opóźnione względem opadania bioder)
 	_move_global(hips, Vector3(lunge, -drop + bob + _clip_bounce, 0.0) + jit)                     # kucając biodra cofnięte za stopy
 	_rot_world(hips, Vector3.BACK, -deg_to_rad(lean) + fall_rot)
+	# A4: ruch barków od przesadzenia (obrót bioder o acc_lean i ugięcie acc_drop) — w strzale odejmuje go `_pose_arms`
+	_acc_dsr = Vector3.ZERO
+	_acc_dsl = Vector3.ZERO
+	if acc_lean != 0.0 or acc_drop != 0.0:
+		var hp := _gp(hips).origin
+		var undo := Basis(Vector3.BACK, deg_to_rad(acc_lean) * (1.0 - e))
+		var pivot := hp + Vector3(0.0, acc_drop * (1.0 - e), 0.0)
+		var sr_a := _gp(_b["RightArm"]).origin
+		var sl_a := _gp(_b["LeftArm"]).origin
+		_acc_dsr = sr_a - (pivot + undo * (sr_a - hp))
+		_acc_dsl = sl_a - (pivot + undo * (sl_a - hp))
 	if _grab_w > 0.001:
 		_rot_world(hips, Vector3.UP, deg_to_rad(7.0) * sin(_time * 11.0) * _grab_w)
 	if dying > 0.0:                                               # ostatnie sekundy: drgawki całego ciała, coraz słabsze przy zapadaniu
@@ -2300,8 +2378,11 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	# tułów zwraca się ku kamerze (broń po bliższej stronie) i pochyla się za celem
 	var aim_k := stand * (1.0 - _clip_arms)                       # klęczenie przy rannym: tułów nie celuje
 	_rot_world(_b["Spine"], Vector3.UP, deg_to_rad(BODY_YAW) * aim_k * _cam_c)
+	if _acc_turn_t >= 0.0:                                        # A4: wybieg tułowia po zwrocie (dalej w stronę obrotu i z powrotem)
+		_rot_world(_b["Spine"], Vector3.UP, px_flip * deg_to_rad(ACC_TURN_YAW) * accent * _acc_turn_curve() * aim_k)
 	for n in ["Spine", "Spine1", "Spine2"]:
-		_rot_world(_b[n], Vector3.BACK, (_spine_pitch(theta) + deg_to_rad(lean) * 0.12 - gun_extra * 0.06) * aim_k)
+		# przesadzenie (A4) pochyla tylko biodra: z kręgosłupem rósłby ruch barków, który w strzale wybierają ręce
+		_rot_world(_b[n], Vector3.BACK, (_spine_pitch(theta) + deg_to_rad(lean - acc_lean) * 0.12 - gun_extra * 0.06) * aim_k)
 	# trafienie (A1): tułów ze sprężyny na Spine1 / Spine2 i barkach; przesunięcie barków od reakcji (z ugięciem i biodrami) zapisane dla `_pose_arms`
 	var sr0 := _gp(_b["RightArm"]).origin
 	var sl0 := _gp(_b["LeftArm"]).origin
@@ -2405,6 +2486,48 @@ func _hit_step_off(side: String) -> Vector3:
 		k = 1.0 - smoothstep(0.0, 1.0, u)
 		lift = sin(PI * u)
 	return Vector3(_hr_step * k, HIT_STEP_LIFT * lift, 0.0)
+
+## Przesadzenie (A4) co klatkę, przed pozą: hamowanie (spadek prędkości) napina sprężynę odchylenia tułowia — po zatrzymaniu wraca
+## z lekkim wybiegiem do przodu; strzał z ciężkiej broni na postoju odsuwa tylną stopę o pół kroku, po ~0,36 s wraca.
+func _accent_motion(delta: float, anim: String, speed: float) -> void:
+	if delta >= 0.1 or accent <= 0.0 or not _posed:
+		_acc_brake = 0.0
+		_acc_lean = 0.0
+		_acc_lean_v = 0.0
+		_acc_step = 0.0
+		return
+	var decel := (_speed_was - speed) / maxf(delta, 0.001)
+	if _speed_was > 30.0 and decel > 0.0 and anim != "jump" and anim != "fall" and anim != "down":
+		_acc_brake = maxf(_acc_brake, clampf(decel / ACC_BRAKE_DECEL, 0.0, 1.0))
+	_acc_brake = move_toward(_acc_brake, 0.0, delta / 0.12)
+	var target := -ACC_BRAKE_LEAN * accent * _acc_brake
+	var steps := ceili(delta / AIM_STEP)
+	var h := delta / float(maxi(steps, 1))
+	for i in steps:
+		_acc_lean_v += ((target - _acc_lean) * ACC_SPRING.x * ACC_SPRING.x - _acc_lean_v * 2.0 * ACC_SPRING.y * ACC_SPRING.x) * h
+		_acc_lean += _acc_lean_v * h
+	var heavy := fire_t >= 0.0 and fire_t < 0.36 and _heavy_gun() and anim == "idle" and speed < 10.0 and _down < 0.01 \
+			and _grab_w < 0.01 and not _turn_on and work == 0.0
+	if heavy and _acc_step <= 0.0 and _foot_tgt.has("Left") and _foot_tgt.has("Right"):
+		_acc_step_side = "Left" if (_foot_tgt["Left"] as Vector3).x < (_foot_tgt["Right"] as Vector3).x else "Right"
+	_acc_step = move_toward(_acc_step, 1.0 if heavy else 0.0, delta / (0.12 if heavy else 0.22))
+
+## Broń z ciężkim odrzutem (klip `combat_fire_heavy`: strzelby, granatnik, szyna).
+func _heavy_gun() -> bool:
+	return Motion.fire_clip(_gun_key) == "combat_fire_heavy"
+
+## Pół kroku tylnej stopy przy strzale z ciężkiej broni (oś szkieletu, m): w tył z uniesieniem w ruchu, stoi, wraca.
+func _acc_step_off(side: String) -> Vector3:
+	if _acc_step <= 0.0 or side != _acc_step_side:
+		return Vector3.ZERO
+	return Vector3(-ACC_HEAVY_STEP * accent * smoothstep(0.0, 1.0, _acc_step), ACC_HEAVY_LIFT * accent * sin(PI * _acc_step), 0.0)
+
+## Wybieg tułowia po zwrocie: szybko dalej w stronę obrotu, wolniej z powrotem z małym odbiciem (0 na początku i końcu, ułamek ACC_TURN_YAW).
+func _acc_turn_curve() -> float:
+	if _acc_turn_t < 0.0:
+		return 0.0
+	var u := clampf(_acc_turn_t / ACC_TURN_T, 0.0, 1.0)
+	return sin(1.8 * PI * u) * exp(-2.2 * u) * (1.0 - u)
 
 ## Wejście z player.gd co klatkę przed update(): y stóp ciała 2D (px, świat) i sonda gruntu (pusta = w powietrzu, upadek).
 func terrain(body_y_px: float, probe: Callable) -> void:
@@ -2739,11 +2862,12 @@ func _leg_state(a: String, side: String) -> Array:
 			var ap := _air_params()
 			var front := sgn > 0.0
 			var base := Vector3(0.14 if front else -0.08, 0.14 if front else 0.20, 0.0)
-			var tucked := Vector3(0.30 if front else -0.14, 0.34 if front else 0.22, 0.0)
+			var tucked := Vector3(0.30 if front else -0.14, 0.34 if front else 0.22, 0.0) \
+					+ Vector3(ACC_TUCK.x * (1.0 if front else 0.5), ACC_TUCK.y, 0.0) * accent    # A4: kolana wyżej w apeksie
 			var reach := Vector3(0.12 if front else -0.10, 0.05, 0.0)
 			var launch := Vector3(-0.04 if front else -0.14, 0.0, 0.0)
 			off = base.lerp(tucked, float(ap["tuck"])).lerp(reach, float(ap["ext"])).lerp(launch, float(ap["tk"]))
-			tilt = deg_to_rad(-14.0) * (1.0 - float(ap["ext"])) + deg_to_rad(12.0) * float(ap["tk"])
+			tilt = deg_to_rad(-14.0) * (1.0 - float(ap["ext"])) + deg_to_rad(12.0 + ACC_LAUNCH_TOE * accent) * float(ap["tk"])
 		"crouch", "revive":
 			off = Vector3(0.10 if sgn > 0 else -0.10, 0.0, 0.0)
 		"push":                                                   # bez klipu: krótki krok, stopy za biodrami (ciało pochylone nad skrzynią)
@@ -2826,6 +2950,7 @@ func _pose_legs(e: float) -> void:
 		target = _turn_foot(side, target)                           # zwrot na postoju (A3a): stopy stoją w świecie, potem krok w miejscu
 		_foot_tgt[side] = target
 		target += _hit_step_off(side) * planted                     # krok ratunkowy po ciosie (A1) — tylko w postoju; druga stopa stoi
+		target += _acc_step_off(side) * planted                     # pół kroku tylnej stopy przy strzale z ciężkiej broni (A4)
 		if _terrain_w > 0.001:                                    # stopa na gruncie pod sobą (zbocze, stopień) z nachyleniem do skosu
 			target.y += float(_foot_g[side]) * _terrain_w
 			tilt += float(_foot_tilt[side]) * _terrain_w
@@ -2932,8 +3057,10 @@ func _pose_arms(theta: float) -> void:
 		var fol := float(wp.get("follow", GUN_FOLLOW))
 		# ruch barku od trafienia (A1) wybierają ręce: w strzale broń zostaje przy torze pocisku; poza strzałem wybuch szarpie bronią (`keep`)
 		var keep := 1.0 if (fire_t >= 0.0 and fire_t < 0.5) else _hr_keep
-		anchor = (base[0] as Vector3) + (sr - _hr_dsr * keep - (now[0] as Vector3)) * fol
-		anchor_l = (base[1] as Vector3) + (sl - _hr_dsl * keep - (now[1] as Vector3)) * fol
+		# przesadzenie póz (A4): w strzale broń zostaje na linii pocisku, poza nim idzie z barkami
+		var acc_k := 1.0 - smoothstep(0.35, 0.5, fire_t) if fire_t >= 0.0 else 0.0
+		anchor = (base[0] as Vector3) + (sr - _hr_dsr * keep - _acc_dsr * acc_k - (now[0] as Vector3)) * fol
+		anchor_l = (base[1] as Vector3) + (sl - _hr_dsl * keep - _acc_dsl * acc_k - (now[1] as Vector3)) * fol
 	# W przeładowaniu lewa dłoń opuszcza łoże: nominalny test tego chwytu cofał pistolet w tułów.
 	var rear := _gun_origin(anchor, anchor_l, hd, gun_b, radial, perp, _gun_info, wpa, two, _cam_c)
 	if reload_t >= 0.0:
