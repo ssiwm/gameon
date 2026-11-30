@@ -6,7 +6,8 @@ zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (�
 (wynik w A6); A6c w 1.7.722 — nowy Rzeźnik z Meshy, tasak w pazurach, fartuch na łuku sprężyn (wynik w A6). A4 w 1.7.723 —
 przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4). A3b w 1.7.724 — ruszanie i zatrzymanie z kodu
 (`Char3D.transitions`, wynik w A3 pkt 4). A3 pkt 5 w 1.7.725 — mieszanie z bezwładnością przy przerwanym ruchu
-(`Char3D.inertia`, wynik w A3 pkt 5).
+(`Char3D.inertia`, wynik w A3 pkt 5). A6d w 1.7.727 — nowa Żerca z Meshy, pazury pełzacza zginane z kodu
+(wynik w A6).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -465,6 +466,14 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
   limit kroku szarży 0,9 długości nogi; klucz ciosu 1,07 (zasięg ręki). Oczy jako lampka (`lamp_glow`) bez żaru shadera
   (maska ciepłych pikseli zapalała czerwoną skórę). Model nie jest zamknięty (krawędzie fartucha i ubrań) — `test_enemy_surface`
   sprawdza go bez budżetu krawędzi (Wołek dalej 0). Filmy `C:\deadair87\reports\rzeznik-v2\`.
+- **A6d (1.7.727) — Żerca v2 tą samą drogą** (po przeglądzie wrogów 2026-11-30: z elit tylko Żerca została przy modelu z TRELLIS-a,
+  palce zrośnięte z dłonią, 20k trójkątów). Z dwóch wariantów Meshy (meshy-7.1, A-poza, 30k, PBR 4K → 2048) wybrany ten z zamkniętą
+  siatką — drugi miał otwartą klatkę żeber i oderwane kawałki sznura przy stopach. Meshy z obrazu zgarbionego stwora zostawia
+  zgarbienie i ręce zwisające do ud, więc spoczynek nadaje się dla pełzacza bez zmian (`_pose_crawler` trzyma dłonie i stopy
+  w miejscach spoczynkowych). Rig: `--preset=crawler --joints` (auto-rig Meshy, 1,9 m) + `--claws` → 4 palce na dłoń, 16 kości.
+  Pazury zginał dotąd tylko `_pose_biped` — teraz także `_pose_crawler` (chód, zapowiedź, atak, zwis). Sznur u uda bez łańcucha:
+  ok. 5 px w skali gry i przywiązany do uda, idzie z nim. Podeszwy w audycie bliżej podłogi niż w starym modelu (chód −1,1 cm,
+  było −1,4; powrót −0,8, było −2,0). Zrzuty przed/po `C:\deadair87\reports\zerca-v2\`.
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
@@ -510,7 +519,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie (A3b **1.7.724**), bezwładność (**1.7.725**) | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz — **1.7.723** | 1 d | A0 |
-| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722** | 2–3 d | A1 (sprężyna trafienia) |
+| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722**, A6d Żerca v2 **1.7.727** | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu — **1.7.726** (łatki GLB zamiast przebudowy, zob. „Wynik” w A5) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba — **zamknięty 2026-11-29**, zostaje UAL (krok mocapu 5–9× za krótki na prędkość gry) | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |

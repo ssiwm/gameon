@@ -4,7 +4,8 @@ extends SceneTree
 ## łańcuchy się uspokajają; w niskiej jakości bez sprężyn. `SPRING_OFF=1` — te same łańcuchy bez sprężyn do porównania (sztywne:
 ## czaszka 10–12°, szata 6–7° od pionu, bez wahań). Rzeźnik v2 (A6c): fartuch to łuk 5 łańcuchów z przodu bioder, 20 pazurów, tasak
 ## zaciśnięty w prawej dłoni; w marszu dół fartucha nad podłogą, a tasak płazem do kamery (oś ostrza ≤ `death_blade.face` od płaszczyzny x–y,
-## inaczej chował się za pięścią). Klatki jak w grze
+## inaczej chował się za pięścią). Żerca v2 (A6d): 16 pazurów zginanych z kodu także w pozie pełzacza — w chodzie zgięte, w zapowiedzi
+## rozczapierzone (kość pazura obrócona względem spoczynku). Klatki jak w grze
 ## (SpringBoneSimulator3D działa przy aktualizacji szkieletu). Pozę po modyfikatorach daje tylko `skeleton_updated`, a ten przychodzi
 ## dwa razy na klatkę (drzewo klipów `advance(0)` też aktualizuje szkielet) — liczy się ostatni, czyli to, co idzie do renderu.
 ##   godot --headless --path prototype -s tools/test_enemy_springs.gd
@@ -31,6 +32,10 @@ var _rsk: Skeleton3D
 var _rfloor := INF                           ## najniższy koniec łańcucha fartucha nad podłogą (m świata)
 var _rface := 0.0                            ## największa składowa z osi ostrza (układ wroga) w marszu
 const R_SPEED := 60.0                        ## px/s — chód Rzeźnika (enemy_defs.gd)
+var _z: Node3D                               ## Żerca v2 (pełzacz): pazury w chodzie, potem w zapowiedzi
+var _z_walk := 0.0                           ## `_claw_k` Żercy na końcu marszu
+var _z_bend := 0.0                           ## kąt (°) pierwszego członu pazura od spoczynku na końcu marszu
+const Z_SPEED := 90.0                        ## px/s
 
 func _initialize() -> void:
 	if OS.get_environment("SPRING_OFF") != "":
@@ -88,6 +93,15 @@ func _initialize() -> void:
 	_check("Rzeźnik: tasak przypięty do prawej dłoni", not blade.is_empty() and _rsk.get_bone_name(int(blade[0])).ends_with("RightHand"))
 	for i in 5:
 		_check("Rzeźnik: kość łańcucha apron_%d_1 w modelu" % (i + 1), _rsk.find_bone("apron_%d_1" % (i + 1)) >= 0)
+	# Żerca v2 (A6d): pełzacz z pazurami z `rig_trellis.py --claws`
+	_z = Enemy3D.new()
+	root.add_child(_z)
+	if not _z.setup("zerca"):
+		_check("setup zerca", false)
+		return
+	_z.position.z = -3.0
+	var zclaws: Array = _z.get("_claws")
+	_check("Żerca: pazury: %d kości zginanych z kodu" % zclaws.size(), zclaws.size() == 16)
 
 ## Wierzchołki z wagą ręki albo dłoni i jednocześnie łańcucha: palce wiszące przy szacie przeszły kiedyś na dół szaty i kołysały się z nią.
 func _arm_on_chains(e: Node3D) -> int:
@@ -175,10 +189,18 @@ func _process(dt: float) -> bool:
 			_r.pose(d, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, R_SPEED)
 			if _frame > 20:
 				_rface = maxf(_rface, absf(_blade_axis().z))
+		if _z != null:
+			_z.position.x += Z_SPEED * Enemy3D.PX * d
+			_z.pose(d, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, Z_SPEED)
+			if _frame == 149:
+				_z_walk = float(_z.get("_claw_k"))
+				_z_bend = _claw_bend(_z)
 	else:
 		_e.pose(d, "idle", false, Color.WHITE)
 		if _r != null:
 			_r.pose(d, "idle", false, Color.WHITE)
+		if _z != null:
+			_z.pose(d, "windup", false, Color.WHITE)
 	if _frame == 300:
 		for b in CHAINS:
 			var lim: Array = CHAINS[b]
@@ -191,8 +213,19 @@ func _process(dt: float) -> bool:
 			_check("Rzeźnik: koniec fartucha nad podłogą w marszu (najniżej %.3f m)" % _rfloor, _rfloor > 0.0 and _rfloor < INF)
 			var face := float(_r.get("_spec")["death_blade"]["face"])
 			_check("Rzeźnik: tasak płazem do kamery w marszu (|oś z| najwyżej %.2f ≤ %.2f)" % [_rface, face], _rface <= face + 0.02)
+		if _z != null:
+			var rest_k := float(Enemy3D.CLAW_REST)
+			_check("Żerca: w marszu pazury zgięte (%.2f > %.2f rad, człon %.1f° od spoczynku)" % [_z_walk, rest_k, _z_bend], _z_walk > rest_k + 0.05 and _z_bend > 5.0)
+			var wind_k := float(_z.get("_claw_k"))
+			_check("Żerca: w zapowiedzi pazury rozczapierzone (%.2f < 0)" % wind_k, wind_k < 0.0)
 		_finish()
 	return false
+
+## Kąt (°) pierwszej kości pazura od jej obrotu spoczynkowego — czy zgięcie z kodu dociera do szkieletu.
+func _claw_bend(e: Node3D) -> float:
+	var c: Array = (e.get("_claws") as Array)[0]
+	var sk: Skeleton3D = e.get("_sk")
+	return rad_to_deg(sk.get_bone_pose_rotation(int(c[0])).angle_to(c[1] as Quaternion))
 
 func _check(label: String, ok: bool) -> void:
 	print("[ENEMY-SPRINGS] %s  %s" % ["PASS" if ok else "FAIL", label])
