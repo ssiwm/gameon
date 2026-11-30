@@ -2,7 +2,14 @@
 
 Plan z 2026-11-30, main 1.7.733. Prośba: „dodać czuwającym Trzoskom animację leżenia oraz jedzenia ciała”.
 Kontynuacja `IDLE_PLAN.md` (I2: siad i drzemka Trzoska; I5: scenka „padlina z watahą” odłożona do playtestu)
-i `ANIM_QUALITY_PLAN.md` (klipy wilka, A6). Nic z tego nie jest jeszcze wdrożone.
+i `ANIM_QUALITY_PLAN.md` (klipy wilka, A6).
+
+**Stan 2026-11-30.** Decyzje D1–D6 przyjęte z zaleceniami (b, a, a, a, a, c). T0: na stronie Quaterniusa nie ma listy klipów, a nasz
+`Wolf.glb` nie ma klipu leżenia, więc leżenie to pozy z kodu; klip `Eating` przeniesiony jako `eat` (`retarget_quad.py`).
+T1 (1.7.734): sfinks i zwinięty w `enemy3d.gd` (`_build_lie`), test `tools/test_trzosek_rest.gd`. Zmiana względem §4.1:
+zwinięty nie leży na boku (przechył korzenia o 70° z boku czytał się jak kula z łbem do góry nogami), tylko brzuchem do ziemi —
+tułów w łuk ku kamerze, łeb na ziemi zwrócony ku zadowi, ogon owinięty z przodu; drzemka w siadzie (`_build_sit(low)`) usunięta,
+jej miejsce zajęły oba warianty leżenia.
 
 ## 1. Stan dziś
 
@@ -109,7 +116,7 @@ i `ANIM_QUALITY_PLAN.md` (klipy wilka, A6). Nic z tego nie jest jeszcze wdrożon
 | Etap | Zakres | Sprawdzenie | Wersja |
 |---|---|---|---|
 | T0 | Źródła: przeszukanie Husky i drugiego Wolfa z poly.pizza (CC0) pod klip leżenia. Jeśli znajdzie się klip, zastępuje pozy z kodu w T1. Retarget `Eating` → `eat`, stykówka klipu na modelu Tripo (pysk przy ziemi, łapy na ziemi bez poślizgu, brak przenikania łba w grunt) | Stykówka `shot_trzosek.gd --anim=eat` do akceptacji | — (tylko asety na gałęzi) |
-| T1 | Leżenie: `_build_lie` (sfinks, zwinięty), wybór z ziarna, przejścia, oddech, tiki, nasłuch; `idle` → sfinks (D1 b) | `test_idle_life.gd`: leżący ≤ ½ wysokości hitboxa, kości w szerokości hitboxa, skóra (brzuch, łapy, łeb) nad podłogą ≤ 1 cm pod; to samo ziarno = ta sama poza; nasłuch nie wbija łba w ziemię. Stykówka `shot_sleep3d.gd --kinds=trzosek` z wariantami do akceptacji; `--enemytest`; `--perf` bez regresji | 1.7.734 |
+| T1 | Leżenie: `_build_lie` (sfinks, zwinięty), wybór z ziarna, przejścia, oddech, tiki, nasłuch; `idle` → sfinks (D1 b) | `test_trzosek_rest.gd` (zamiast `test_idle_life.gd`): leżący ≤ ½ wysokości hitboxa, skóra nad podłogą ≤ 4 cm pod (jak pozy snu I2; kości w szerokości hitboxa odpadają — leżący wilk, jak biegnący, jest dłuższy od hitboxa); to samo ziarno = ta sama poza; nasłuch nie wbija łba w ziemię. Stykówka `shot_sleep3d.gd --kinds=trzosek` z wariantami do akceptacji; `--enemytest`; `--perf` bez regresji | 1.7.734 |
 | T2 | Jedzenie: pary z danych mapy, pozycja i `_facing` na serwerze przy starcie i resecie, klip `eat`, krew pod ciałem, pysk, wstawanie | `--maptest`: pary tylko przy ciałach bez `mimic`, jeden jedzący na ciało, ten sam grunt, bez ściany. `--enemytest`: jedzący patrzy na ciało, wraca na miejsce po wipe'ie, budzi się w `alert`, ciało da się przeszukać po jego odejściu. Test widoku: pysk ≤ 8 cm od tułowia ciała, łapy na ziemi. Zrzuty z gry: 1.1 polana i sala, 1.2, 1.3 | 1.7.735 |
 | T3 | Dźwięk jedzenia (synteza), `voice.eat`, odstępy | Odsłuch do akceptacji; `test_audio_loops.gd`; klucze w banku; `--enemytest` (odgłos jedzącego, cisza po przebudzeniu) | 1.7.736 |
 | T4 | Po playteście: D2 b) i D4 b), jeśli okażą się potrzebne; ewentualnie D3 b) | Dziennik sesji: jak gracze mijają jedzących (budzenia, odległość) | — |
