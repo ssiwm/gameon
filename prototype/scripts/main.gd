@@ -717,6 +717,14 @@ func _hit_net_step() -> void:
 	if role == "joiner":
 		_hit_net_print(role + " pre", target)
 	if role == "host":
+		# Pierwszą wartość `hit_seq`, jaką host zobaczy z paczki klienta, `player.gd` `_track_hit` przyjmuje bez reakcji. Gdy klient wczytywał
+		# mapę dłużej niż do pierwszego trafienia (wolne CI), paczka niosła już seq=1 i wybuch ginął u hosta (reacts=2 zamiast 3) — czekamy
+		# na pierwszą paczkę postaci A i chwilę dłużej, aż klient na pewno ją rysuje.
+		for _i in 120:
+			if target._synced:
+				break
+			await get_tree().create_timer(0.25).timeout
+		await get_tree().create_timer(0.5).timeout
 		target.deliver_hit(1, target.global_position + Vector2(30.0, -6.0), "blast")
 		await get_tree().create_timer(1.0).timeout
 		target.deliver_chip(0.5, target.global_position + Vector2(-20.0, -6.0), "boulder")
