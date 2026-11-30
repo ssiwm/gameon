@@ -36,7 +36,8 @@ KINDS = {
     "kaplan": ("../../enemies_f4/kaplan_rig.glb", False, None, 30000, 2048),
     # Rzeźnik v2 (A6c): Meshy image-to-3D + auto-rig, tasak z osobnego modelu Meshy w pazurach prawej dłoni (`rig_trellis.py --attach`)
     "rzeznik": ("../../enemies_f4/rzeznik_rig.glb", False, None, 36000, 2048),
-    "zerca": ("../../enemies_f4/zerca_rig.glb", False, None, 20000, 2048),
+    # Żerca v2 (ANIM_QUALITY_PLAN.md A6d): Meshy image-to-3D + auto-rig → rig_trellis.py --preset=crawler --joints --claws (16 kości pazurów)
+    "zerca": ("../../enemies_f4/zerca_rig.glb", False, None, 30000, 2048),
     "slepiec": ("slepiec_01_rig.glb", False, None, 6000, 1024),
     "podsluchacz": ("podsluchacz_01_rig.glb", False, None, 6000, 1024),
     "stalker": ("stalker_01_rig.glb", False, None, 6000, 1024),

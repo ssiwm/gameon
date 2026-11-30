@@ -90,7 +90,8 @@ const SPEC := {
 		"idle": {"breath": 2.8, "tics": ["jerk", "shudder"], "rate": [4.0, 10.0]},
 		"death": {"dir": 1.0, "lean": 0.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
 	"skoczek": {"fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true},
-	# Żerca (F4e): model z TRELLIS-a szkieletowany `tools/rig_trellis.py` (art/enemy3d/zerca.glb)
+	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
+	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
 	"zerca": {"fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true},
 	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.55, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
@@ -2497,6 +2498,9 @@ func _pose_crawler(anim: String) -> void:
 				var lengths: Array = _arm_len[side] if limb == "arm" else _leg_len[side]
 				_two_bone(upper, middle, endpoint, lengths[0], lengths[1], target, Vector3(1.0, 0.2, 0.0))
 				_set_global_basis(endpoint, rest.basis)
+	# pazury Żercy v2 (A6d): zgięcie z kodu jak u dwunożnych — w chodzie lekko, w zapowiedzi i ataku rozczapierzone, w zwisie zaciśnięte
+	var walking := 1.0 if anim in ["walk", "run"] else 0.0
+	_curl_claws(_pose_dt, walking, 1.0 if anim == "windup" else 0.0, 1.0 if _clip == "attack" else 0.0, 1.0 if anim == "sleep" else 0.0)
 
 ## Parametry pozy bazowej dla animacji 2D (jak w wypieku `monster_tripo_bake.py`).
 func _biped_params(anim: String) -> Dictionary:

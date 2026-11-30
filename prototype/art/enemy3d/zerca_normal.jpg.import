@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://6f4vts64qcp3"
-path.s3tc="res://.godot/imported/zerca_Image_2.jpg-0ddbcce4939e80041873c5e808d34615.s3tc.ctex"
+uid="uid://cbukig4a0fhm8"
+path.s3tc="res://.godot/imported/zerca_normal.jpg-78f2474a67bccde875cc20f083b521f4.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "cccfea4979274d526a4e1a49c5fa2775"
+"md5": "d199626593d0ab38ae3f3288e8a4168b"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/zerca_Image_2.jpg"
-dest_files=["res://.godot/imported/zerca_Image_2.jpg-0ddbcce4939e80041873c5e808d34615.s3tc.ctex"]
+source_file="res://art/enemy3d/zerca_normal.jpg"
+dest_files=["res://.godot/imported/zerca_normal.jpg-78f2474a67bccde875cc20f083b521f4.s3tc.ctex"]
 
 [params]
 
