@@ -3,8 +3,12 @@ extends SceneTree
 ## (siad, sfinks, zwinięty — także w lustrze przy zwrocie w lewo), leżący niski (najwyżej połowa wysokości strefy trafień), skóra nie
 ## wchodzi w podłogę, ten sam wariant i ta sama poza w dwóch oknach, obudzony zrywa się w czasie reakcji „zauważył” (alert 0,4 s),
 ## czuwający bez celu kładzie się w sfinksa po REST_LIE_AFTER s, a z celem (bez `rest`) nie kładzie się wcale.
+## Jedzenie (T2, `_qeat`): na stanowisku przy zwłokach z obu stron pętla `eat` bez siadu, pysk sięga tułowia ciała (≤ FEED_REACH od odcinka
+## biodra–pierś w którejś chwili pętli), łapy na ziemi, skóra nie wchodzi w podłogę, pobudka zdejmuje jedzenie w czasie reakcji „zauważył”.
 ##   godot --headless --path prototype -s tools/test_trzosek_rest.gd
 const Enemy3D := preload("res://scripts/enemy3d.gd")
+const Corpse3D := preload("res://scripts/corpse3d.gd")
+const FEED_REACH := 0.08                     ## m: najbliżej pysk od tułowia ciała w pętli jedzenia
 const PX := 1.8 / 22.0
 const DT := 1.0 / 60.0
 ## ziarna z IdleLife.pick: 2 → 0,04 (siad), 13 → 0,51 (sfinks), 3 → 0,94 (zwinięty)
@@ -106,6 +110,51 @@ func _process(_delta: float) -> bool:
 		_run(e, "idle", after + 2.0)
 		_ok(float(e.get("_qlie")) < 0.01, "ziarno %d: z celem kładzie się (%.2f)" % [seed_value, float(e.get("_qlie"))])
 		e.free()
+	# 5) jedzenie przy zwłokach (T2): wilk z prawej (zwrot w lewo) i z lewej, ciało w pozie „back” jak 1.3 (głowa w −x)
+	for from_right in [true, false]:
+		var cp: Node3D = (Corpse3D as Script).new()
+		root.add_child(cp)
+		cp.position = Vector3(0.0, 0.0, -0.3)                      # view3d CORPSE_Z
+		cp.call("build", "patrol", "back", 11, 1.0, false)
+		var csk: Skeleton3D = cp.get("_sk")
+		var cb: Dictionary = cp.get("_b")
+		var hips := csk.global_transform * csk.get_bone_global_pose(int(cb.get("Hips", cb["Spine"]))).origin
+		var chest := csk.global_transform * csk.get_bone_global_pose(int(cb["Spine2"])).origin
+		var e := _make(13)
+		e.position = Vector3(-0.72 + (4.0 if from_right else -4.0) * PX, 0.0, 0.0)          # level.gd FEED_BELLY ± FEED_DX
+		e.motion_context({"feed": true, "fed": true, "grounded": true})
+		var near := INF
+		var low_min := INF
+		var low_at := ""
+		var qs_max := 0.0
+		for i in int(round(3.0 / DT)):
+			e.pose(DT, "sleep", from_right, Color.WHITE)
+			if i > int(round(1.0 / DT)):
+				var tip: Vector3 = e.muzzle_world()
+				near = minf(near, Geometry3D.get_closest_point_to_segment(tip, hips, chest).distance_to(tip))
+				qs_max = maxf(qs_max, float(e.get("_qs")))
+				if i % 20 == 0:
+					var lw: Array = _skin_low(e)
+					if float(lw[0]) < low_min:
+						low_min = float(lw[0])
+						low_at = String(lw[1])
+		var sk: Skeleton3D = e.get("_sk")
+		var paw := 0.0
+		for pre in ["tripo__0_Left", "tripo__0_Right", "tripo__1_Left", "tripo__1_Right"]:
+			paw = maxf(paw, (sk.global_transform * sk.get_bone_global_pose(sk.find_bone(pre + "_Limb_4")).origin).y - e.global_position.y)
+		var side := "z prawej" if from_right else "z lewej"
+		print("[TRZOSEK-REST] jedzenie %s: jedzenie %.2f, siad najwyżej %.2f, pysk najbliżej %.3f m od tułowia, łapa najwyżej %.3f m, skóra najniżej %.3f m (%s)" % [side,
+				float(e.get("_qeat")), qs_max, near, paw, low_min, low_at])
+		_ok(float(e.get("_qeat")) > 0.99 and qs_max < 0.01, "jedzenie %s: klip eat %.2f, siad %.2f" % [side, float(e.get("_qeat")), qs_max])
+		_ok(near <= FEED_REACH, "jedzenie %s: pysk nie sięga tułowia ciała (%.3f m > %.2f)" % [side, near, FEED_REACH])
+		_ok(paw < 0.08, "jedzenie %s: łapa w powietrzu (%.3f m)" % [side, paw])
+		_ok(low_min > -0.04, "jedzenie %s: skóra %.3f m pod podłogą (%s)" % [side, low_min, low_at])
+		e.motion_context({"feed": false, "fed": true, "grounded": true})
+		_run(e, "idle", 0.16, from_right)
+		_ok(float(e.get("_qeat")) < 0.01, "jedzenie %s: po 0,16 s pobudki dalej je (%.2f)" % [side, float(e.get("_qeat"))])
+		_ok(absf(float((e.get("_tilt") as Node3D).position.z)) < 0.001, "jedzenie %s: po pobudce model dalej w głębi" % side)
+		e.free()
+		cp.free()
 	print("[TRZOSEK-REST] %s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(0 if _fails == 0 else 1)
 	return true

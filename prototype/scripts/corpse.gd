@@ -45,6 +45,7 @@ var local_in_range := false          ## lokalny człowiek stoi w zasięgu (HUD p
 var force_loot := ""                 ## testy: wymuszony wynik losowania („none” albo rodzaj z LOOT_TABLE)
 var mimic: Node2D = null             ## Mimik leżący w tym miejscu (M5); null = prawdziwe zwłoki
 var y_body := false                  ## ciało Mimika `Y` z mapy (solo: leży w nim zamiast stać, enemy_mimic.gd `y_body`); nie gniazdo CORPSES
+var fed := false                     ## zjada je Trzosek (TRZOSEK_REST_PLAN.md T2, enemy.gd `set_feed`): widok kładzie świeżą kałużę krwi
 
 var _holding := false
 var _workers := {}

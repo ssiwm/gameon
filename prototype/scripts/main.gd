@@ -3439,6 +3439,12 @@ func _take_shot(path: String, col: int, delay: float = 1.5, depart := false, fli
 			var hp_p: Node2D = _players.get_node_or_null("1")
 			if hp_p != null:
 				hp_p.hp = int(sa.substr("--shothp=".length()))
+	if col >= 0 and "--shotsleep" in OS.get_cmdline_user_args():
+		# dev: --shotat=… --shotsleep — symulacja wrogów mapy zamrożona w stanie startowym (śpią mimo latarki i gracza obok, obraz dalej żyje):
+		# zrzuty śpiących i jedzących (TRZOSEK_REST_PLAN.md T2); `--shotmon` ma własne `--shotsleep` dla swoich wrogów
+		for sn in get_tree().get_nodes_in_group("enemies"):
+			if sn.get("kind") != null:
+				sn.set_physics_process(false)
 	for sa in OS.get_cmdline_user_args():
 		if sa.begins_with("--shotwake="):                 # dev: --shotwake=skoczek — budzi wszystkich wrogów danego rodzaju po 1 s (podgląd zejścia z sufitu)
 			for wn in get_tree().get_nodes_in_group("enemies"):
@@ -5136,6 +5142,44 @@ func _map_test_dig_zones(rows: Array) -> Array:
 			bad.append("%s: %d kafli pod najniższym wejściem przy szerokości %d — pułapka (reguła anty-pułapki: do 3 kafli albo szerokość ≥ 3)" % [tag, r1 - lowest, c1 - c0 + 1])
 	return bad
 
+## Jedzący Trzosek przy zwłokach (TRZOSEK_REST_PLAN.md T2, level.gd `feed_pairs`): tylko przy ciałach bez `mimic`, jeden na ciało, na tym samym
+## gruncie co ciało, bez bryły między nimi, łbem ku brzuchowi ciała; na mapach kampanii tyle par, ile miejsc w planie (1.1: 2, 1.2: 1, 1.3: 1).
+const FEEDERS_WANT := {"z1_m1": 2, "z1_m2": 1, "z1_m3": 1}
+func _map_test_feeders(id: String) -> int:
+	var bad: Array = []
+	var seen := {}
+	var n := 0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var cp: Node2D = e.get("feed_corpse")
+		if cp == null or not is_instance_valid(cp) or e.is_queued_for_deletion():
+			continue
+		n += 1
+		var ep := (e as Node2D).global_position
+		var cpos := cp.global_position
+		var flags: Dictionary = cp.flags
+		var r := int(cpos.y / level.TILE) - 1
+		var wall := false
+		for c in range(int(minf(ep.x, cpos.x) / level.TILE), int(maxf(ep.x, cpos.x) / level.TILE) + 1):
+			if level._is_solid(c, r) or not level._is_solid(c, r + 1):
+				wall = true
+		var face := float(e.get("_facing"))
+		print("[MAPTEST] %s: %s je %s (%.0f px od środka ciała, zwrot %+.0f)" % [id, e.name, cp.name, ep.x - cpos.x, face])
+		if bool(flags.get("mimic", false)):
+			bad.append("%s przy gnieździe Mimika %s" % [e.name, cp.name])
+		if seen.has(cp):
+			bad.append("dwóch jedzących przy %s" % cp.name)
+		seen[cp] = true
+		if absf(ep.y - cpos.y) > 0.5 or wall:
+			bad.append("%s nie na gruncie %s (dy %.1f, bryła lub dziura między nimi: %s)" % [e.name, cp.name, ep.y - cpos.y, wall])
+		var belly: float = cpos.x - level.FEED_BELLY * (-1.0 if bool(flags.get("flip", false)) else 1.0)
+		if absf(ep.x + face * level.FEED_DX - belly) > 0.5 or not bool(e.feeding()):
+			bad.append("%s nie stoi przy %s pyskiem w brzuchu (do brzucha %.1f px, zwrot %+.0f, je: %s)" % [e.name, cp.name, belly - ep.x, face, e.feeding()])
+	if FEEDERS_WANT.has(id) and n != int(FEEDERS_WANT[id]):
+		bad.append("jedzących %d, w planie %d" % [n, int(FEEDERS_WANT[id])])
+	for msg in bad:
+		print("[MAPTEST] %s: BŁĄD jedzący: %s" % [id, msg])
+	return bad.size()
+
 func _map_test() -> void:
 	var fails := 0
 	var original: String = level.map_id
@@ -5194,6 +5238,7 @@ func _map_test() -> void:
 		for msg in dig_bad:
 			print("[MAPTEST] %s: BŁĄD strefy wydobycia: %s" % [id, msg])
 		fails += dig_bad.size()
+		fails += _map_test_feeders(id)
 		# lokalna przebudowa nawigacji (nav.gd `rebuild_region`) daje ten sam graf co pełna budowa — losowe bryły i rozbite ściany
 		var t_full := Time.get_ticks_usec()
 		level.nav_diff_vs_full()
@@ -5229,7 +5274,7 @@ func _map_test() -> void:
 			points.append([String(n.name), n.global_position])
 		for e in get_tree().get_nodes_in_group("enemies"):
 			if not e.is_in_group("nests") and not e.is_in_group("boss") and str(e.get("kind")) not in ["skoczek", "cma", "<null>"]:
-				points.append([String(e.name), e.global_position])
+				points.append([String(e.name), e.global_position, 8.5 if e.get("feed_corpse") != null else 2.0])      # jedzący (T2) stoi przy ciele, nie na środku kafla
 		if level.stalker_home != Vector2.ZERO:
 			points.append(["dom Stalkera", level.stalker_home])
 		for k in level._map_items:

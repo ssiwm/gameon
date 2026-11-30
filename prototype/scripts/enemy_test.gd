@@ -93,6 +93,7 @@ func run(m: Node2D) -> void:
 	await _test_slepiec_step()
 	await _test_slepiec_shaft()
 	await _test_return_home_stuck()
+	await _test_trzosek_feed()
 	await _test_listener()
 	await _test_wolek_boulder()
 	await _test_ledge_fall()
@@ -3707,6 +3708,58 @@ func _test_slepiec_shaft() -> void:
 	await get_tree().physics_frame
 
 ## Dom, do którego nie da się dojść (wysoki mur), nie trzyma wroga obudzonego w nieskończoność: po RETURN_STUCK_TIME s bez ruchu dom przenosi się na miejsce postoju i wróg zasypia.
+## Jedzący Trzosek (TRZOSEK_REST_PLAN.md T2, enemy.gd `set_feed`): na stanowisku przy zwłokach je (`feeding`, view_info `feed` / `fed`), w symulacji
+## i w widoku patrzy na ciało; obudzony zrywa się w reakcji „zauważył” i przestaje jeść (krew na pysku zostaje); po wipe'ie wraca na stanowisko
+## ze zwrotem ku ciału; obudzony bez celu wraca do domu co do piksela i znów je; ciało dalej leży do przeszukania (bez kolizji, cel [E]).
+func _test_trzosek_feed() -> void:
+	var y := -12500.0
+	var strip := _floor(FAR_X + 25000.0, FAR_X + 25400.0, y)
+	var cp: Node2D = load("res://scripts/corpse.gd").new()
+	cp.name = "FeedTestCorpse"
+	cp.position = Vector2(FAR_X + 25200.0, y)
+	level.add_child(cp)
+	var spot := Vector2(FAR_X + 25200.0 - 4.8, y)
+	var e := _spawn("trzosek", Vector2(FAR_X + 25240.0, y))
+	e.set_feed(cp, spot, -1.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	check("jedzący: na stanowisku przy ciele, je", bool(e.feeding()) and absf(e.global_position.x - spot.x) < 0.5 and bool(cp.fed),
+		"Δx %.1f, je %s, ciało fed %s" % [e.global_position.x - spot.x, e.feeding(), cp.fed])
+	var vi: Dictionary = e.view_info()
+	check("jedzący: widok dostaje feed i fed, model patrzy na ciało", bool(vi.get("feed")) and bool(vi.get("fed")) and e._facing < 0.0 and e._view_facing < 0.0,
+		"feed %s, fed %s, zwrot %+.0f / widok %+.0f" % [vi.get("feed"), vi.get("fed"), e._facing, e._view_facing])
+	e._lead_at(e.global_position + Vector2(80.0, 0.0))            # hałas z drugiej strony niż ciało
+	e.wake()
+	await get_tree().physics_frame
+	vi = e.view_info()
+	check("jedzący: obudzony — alert, odwrócony ku hałasowi, przestaje jeść, krew na pysku zostaje", e.ai_name() == "alert" and e._facing > 0.0
+		and not bool(vi.get("feed")) and bool(vi.get("fed")), "%s, zwrot %+.0f, feed %s, fed %s" % [e.ai_name(), e._facing, vi.get("feed"), vi.get("fed")])
+	await get_tree().create_timer(1.0).timeout
+	check("jedzący: po reakcji odchodzi od ciała", absf(e.global_position.x - spot.x) > 4.0 and not bool(e.feeding()), "Δx %.1f" % (e.global_position.x - spot.x))
+	e._home = e.global_position                                      # dom przeniesiony (jak po utknięciu) — wipe i tak wraca do ciała
+	e.reset_enemy()
+	await get_tree().physics_frame
+	check("jedzący: wipe — znów na stanowisku, zwrot ku ciału, je", bool(e.feeding()) and e._facing < 0.0 and absf(e.global_position.x - spot.x) < 0.5,
+		"Δx %.1f, zwrot %+.0f, je %s" % [e.global_position.x - spot.x, e._facing, e.feeding()])
+	# obudzony bez celu, 11 px od stanowiska: dochodzi co do piksela i zasypia — znów je
+	e.global_position = spot + Vector2(11.0, 0.0)
+	e._remote_pos = e.global_position
+	e.active = true
+	e._has_lead = false
+	e._target = null
+	e._patrolled = true
+	var t := 0.0
+	while t < 6.0 and e.active:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	await get_tree().physics_frame
+	check("jedzący: wraca do domu i znów je, łbem ku ciału", not e.active and bool(e.feeding()) and e._facing < 0.0,
+		"aktywny %s po %.1f s, Δx %.1f, zwrot %+.0f" % [e.active, t, e.global_position.x - spot.x, e._facing])
+	check("jedzący: ciało dalej leży do przeszukania", bool(cp.present()) and not bool(cp.searched) and cp.is_in_group(load("res://scripts/interact.gd").GROUP))
+	for n in [e, cp, strip]:
+		n.queue_free()
+	await get_tree().physics_frame
+
 func _test_return_home_stuck() -> void:
 	var y := -11500.0
 	var strip := _floor(FAR_X + 24000.0, FAR_X + 24400.0, y)

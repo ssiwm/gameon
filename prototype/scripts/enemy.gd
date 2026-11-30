@@ -112,6 +112,11 @@ var burning := false          ## replikowane wizualnie przez RPC (_ignite_fx); l
 var _def: Dictionary
 var _hit_shape: RectangleShape2D
 var _home := Vector2.ZERO
+## Jedzący (TRZOSEK_REST_PLAN.md T2): zwłoki, przy których śpi, stanowisko obok nich i zwrot ku nim. Ustawia `set_feed` z danych mapy
+## (level.gd `feed_pairs`) na każdym peerze; wipe i powrót do domu wracają na stanowisko.
+var feed_corpse: Node2D = null
+var _feed_spot := Vector2.ZERO
+var _feed_dir := 1.0
 var _windup := 0.0
 var _windup_target: Node2D = null
 var _windup_wall: Node2D = null     ## zapowiedź ciosu w barykadę (`_barricade_tick`), nie w gracza
@@ -342,6 +347,9 @@ func reset_enemy() -> void:
 	_drop_t = 0.0
 	set_collision_mask_value(PLATFORM_BIT, true)
 	velocity = Vector2.ZERO
+	if feed_corpse != null:
+		_home = _feed_spot                     # dom mógł się przenieść (`_return_home`: utknięcie) — jedzący wraca do ciała
+		_facing = _feed_dir
 	global_position = _home
 	_remote_pos = _home
 	_set_alive(true)
@@ -1057,9 +1065,13 @@ func _return_home(speed: float, delta: float) -> void:
 	var d := _home - global_position
 	if absf(d.x) < 14.0 and absf(d.y) < 28.0:
 		velocity.x = 0.0
+		if feed_corpse != null:
+			velocity.x = clampf(d.x / maxf(delta, 0.001), -speed * 0.3, speed * 0.3)      # jedzący dochodzi na stanowisko co do piksela
 		_home_t += delta
 		if _home_t > HOME_SLEEP_TIME:
 			_home_t = 0.0
+			if feed_corpse != null:
+				_facing = _feed_dir
 			active = false
 			winding = false
 			_patrolled = false
@@ -1743,10 +1755,31 @@ func view_info() -> Dictionary:
 	d["grounded"] = is_on_floor() if NoiseMgr.is_server() else _view_grounded
 	d["heed"] = Vector3(_heed_pos.x - global_position.x, _heed_pos.y - global_position.y, 1.0 if _heed_t > 0.0 else 0.0)
 	d["rest"] = _ai == Ai.SLEEP or _ai == Ai.LISTEN or _ai == Ai.RETURN       # bez celu i śladu: widok może położyć czuwającego (TRZOSEK_REST_PLAN.md T1)
+	d["feed"] = feeding()                                                    # T2: klip `eat` zamiast siadu i leżenia
+	d["fed"] = feed_corpse != null                                           # krew na pysku (zostaje po przebudzeniu)
 	var srv := NoiseMgr.is_server()
 	d["hit_seq"] = hit_seq if srv else _view_hit_seq           # −1: klient przed pierwszą paczką (enemy3d.gd `track_hits`)
 	d["hit_from"] = hit_from if srv else _view_hit_from
 	return d
+
+## Rola jedzącego (TRZOSEK_REST_PLAN.md T2): stanowisko `spot` przy zwłokach `cp`, zwrot `dir` ku ich brzuchowi. Wołane z level.gd zaraz po
+## zbudowaniu mapy, przed pierwszym tikiem — także u klientów (ten sam wynik `feed_pairs`), więc pozycja i zwrot zgadzają się bez sieci.
+func set_feed(cp: Node2D, spot: Vector2, dir: float) -> void:
+	feed_corpse = cp
+	cp.set("fed", true)
+	_feed_spot = spot
+	_feed_dir = signf(dir) if dir != 0.0 else 1.0
+	_home = spot
+	global_position = spot
+	_remote_pos = spot
+	_last_x = spot.x
+	_phys_x = spot.x
+	_facing = _feed_dir
+	_view_facing = _feed_dir
+
+## Jedzący je: śpi (nieobudzony) na swoim stanowisku. Obudzony, w drodze do domu albo zepchnięty śpi zwyczajnie (siad, leżenie).
+func feeding() -> bool:
+	return feed_corpse != null and alive and not active and absf(global_position.x - _feed_spot.x) < 3.0 and absf(global_position.y - _feed_spot.y) < 6.0
 
 ## Głos gatunku dla zdarzenia (`enemy_defs.gd`: voice); gatunek bez wpisu milczy.
 func _voice(event: String) -> void:
@@ -1834,6 +1867,8 @@ func _update_sprite(delta: float) -> void:
 		var lface := _facing if NoiseMgr.is_server() else _net_face
 		if lface != 0.0:
 			_view_facing = signf(lface)
+	if feeding():
+		_view_facing = _feed_dir                  # jedzący patrzy na ciało (T2), także u klienta, zanim dostanie `_sync`
 	var anim := "sleep"
 	if active:
 		if winding:

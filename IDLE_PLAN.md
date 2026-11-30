@@ -115,7 +115,7 @@ Pozostałe przykłady z własnej znajomości gier.
   więc to główny sposób, żeby namierzyć śpiącego w ciemności. Synteza czy nagrania — D3.
 - **C2** Krótkie przechadzki 10–20% śpiących (1–3 m, powoli, powrót). Zmienia symulację: LOD śpiących (`_asleep_far_ok` wymaga
   zerowej prędkości), okna ciosu w plecy, ustawione trasy cichego przejścia (np. przepust pod watahą w 1.2) — wyłączone tam znacznikiem.
-- **C3** Scenki ze znaczników map (zwłoki z Rzeźnikiem, padlina z watahą, ołtarz z Kapłanem) jako rekwizyt + poza.
+- **C3** Scenki ze znaczników map (zwłoki z Rzeźnikiem, padlina z watahą, ołtarz z Kapłanem) jako rekwizyt + poza. Wataha przy zwłokach Patrolu: `TRZOSEK_REST_PLAN.md` T2 (1.7.735).
 
 ## 6. Decyzje
 

@@ -9030,7 +9030,7 @@ func _sync_corpses() -> void:
 			c.set_searched(bool(n.searched))
 			_set_layer(c, LAYER_WORLD)
 			_world.add_child(c)
-			_corpses[n.get_instance_id()] = [n, c, null if fake else _corpse_stain(at, fl)]       # Mimik-zwłoki bez plamy krwi (M5, sygnał 1)
+			_corpses[n.get_instance_id()] = [n, c, null if fake else _corpse_stain(at, fl, bool(n.get("fed")))]       # Mimik-zwłoki bez plamy krwi (M5, sygnał 1)
 	var cam_x := _cam_a.global_position.x
 	for id in _corpses.keys():
 		var pr: Array = _corpses[id]
@@ -9111,7 +9111,8 @@ func _sync_downed() -> void:
 			c.position.z = lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise))
 
 ## Zaschnięta krew pod tułowiem (shader kałuży, `wet` = 0: matowa i ciemna). W geometrii mapy, jak kałuże — znika z mapą.
-func _corpse_stain(at: Vector3, flip: float) -> MeshInstance3D:
+## `fed` (TRZOSEK_REST_PLAN.md T2): ciało je Trzosek — kałuża świeża (lśni), większa, pod brzuchem i bliżej płaszczyzny gry, w której stoi jedzący.
+func _corpse_stain(at: Vector3, flip: float, fed := false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(2.0, 2.0)
@@ -9122,14 +9123,14 @@ func _corpse_stain(at: Vector3, flip: float) -> MeshInstance3D:
 	var sm := ShaderMaterial.new()
 	sm.shader = _blood_shader
 	sm.set_shader_parameter("seed", fmod(at.x * 7.31, 40.0))
-	sm.set_shader_parameter("wet", 0.0)
+	sm.set_shader_parameter("wet", 0.8 if fed else 0.0)
 	sm.set_shader_parameter("fade", 0.8)
 	mi.material_override = sm
 	mi.layers = LAYER_WORLD
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.position = Vector3(at.x - 0.25 * flip, at.y + 0.008, CORPSE_Z + 0.1)      # pod klatką piersiową (głowa w stronę −x · flip)
+	mi.position = Vector3(at.x - (0.72 if fed else 0.25) * flip, at.y + 0.008, CORPSE_Z + (0.2 if fed else 0.1))      # pod udami, u jedzonego pod brzuchem (głowa w stronę −x · flip)
 	mi.rotation.y = fmod(at.x, TAU)
-	mi.scale = Vector3(CORPSE_STAIN_R * 1.4, 1.0, CORPSE_STAIN_R)
+	mi.scale = Vector3(CORPSE_STAIN_R * 1.4, 1.0, CORPSE_STAIN_R) * (1.35 if fed else 1.0)
 	_geo.add_child(mi)
 	return mi
 

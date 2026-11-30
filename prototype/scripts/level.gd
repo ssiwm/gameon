@@ -1065,6 +1065,11 @@ func _spawn_entities() -> void:
 			var mm: Node2D = get_node(mn)
 			mm._beh.become_corpse(cp)
 			cp.mimic = mm
+	for pr in feed_pairs(found["T"]):
+		var fe: Node2D = get_node_or_null("Trzosek%d" % (int(pr[1]) + 1))
+		var fc: Node2D = get_node_or_null("Corpse%d" % (int(pr[0]) + 1))
+		if fe != null and fc != null:
+			fe.call("set_feed", fc, Vector2(float(pr[2]), fc.position.y), float(pr[3]))
 	_add_y_bodies(found["Y"])
 	for i in found["D"].size():
 		var car: AnimatableBody2D = HANDCAR.new()
@@ -1347,6 +1352,47 @@ func _hang_pos(p: Vector2, body_h: float) -> Vector2:
 		if _is_solid(c, rr):
 			return Vector2(p.x, (rr + 1) * TILE + body_h)
 	return p
+
+## Trzoski przy zwłokach (TRZOSEK_REST_PLAN.md T2, D3 a): każde ciało z CORPSES bez flagi `mimic` (gniazdo Mimika-zwłok — wilk, który omija
+## akurat to ciało, zdradzałby przebranie) i bez `{"feed": false}` dostaje najbliższego wolnego Trzoska z mapy `T` w ≤ FEED_COLS kolumnach,
+## w tym samym rzędzie, z powietrzem i podłogą na każdym kaflu między nimi. Wynik: [indeks ciała, indeks Trzoska, x stanowiska, zwrot] — Trzosek
+## stoi FEED_DX px od brzucha ciała po swojej stronie, pyskiem w nim. Dane mapy są te same u każdego peera, więc pary też (bez RPC).
+const FEED_COLS := 4
+const FEED_DX := 4.0                      ## px od brzucha ciała do środka Trzoska (jedzący sięga pyskiem ok. 0,3 m przed siebie, klip `eat`)
+const FEED_BELLY := 0.72 / (1.8 / 22.0)   ## px: brzuch względem punktu ciała, w stronę głowy (corpse3d: punkt przy stopach, biodra 0,54 m, pierś 0,9 m)
+
+func feed_pairs(trz: Array) -> Array:
+	var out: Array = []
+	var taken := {}
+	for i in _corpses.size():
+		var cd: Array = _corpses[i]
+		var fl: Dictionary = (cd[4] as Dictionary) if cd.size() > 4 and cd[4] is Dictionary else {}
+		if bool(fl.get("mimic", false)) or not bool(fl.get("feed", true)):
+			continue
+		var cc := int(cd[0])
+		var cr := int(cd[1])
+		var best := -1
+		for j in trz.size():
+			var tp: Vector2 = trz[j]
+			var tc := int(tp.x / float(TILE))
+			if taken.has(j) or int(tp.y / float(TILE)) - 1 != cr or absi(tc - cc) > FEED_COLS or tc == cc:
+				continue
+			if best >= 0 and absi(tc - cc) >= absi(int((trz[best] as Vector2).x / float(TILE)) - cc):
+				continue
+			var clear := true
+			for c in range(mini(tc, cc), maxi(tc, cc) + 1):
+				if _is_solid(c, cr) or not _is_solid(c, cr + 1):
+					clear = false
+					break
+			if clear:
+				best = j
+		if best < 0:
+			continue
+		taken[best] = true
+		var side := signf(float(int((trz[best] as Vector2).x / float(TILE)) - cc))
+		var belly := (cc * TILE + TILE * 0.5) - FEED_BELLY * (-1.0 if bool(fl.get("flip", false)) else 1.0)     # głowa ciała w stronę −x · flip
+		out.append([i, best, belly + side * FEED_DX, -side])
+	return out
 
 func _add_enemy(n: String, kind: String, p: Vector2) -> void:
 	var e := ENEMY_SCENE.instantiate()
