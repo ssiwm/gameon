@@ -81,7 +81,7 @@ CAPTIONS = {
     "shell_ricochet": ["[Stone ricochet]", 1], "shell_crack": ["[Stone plate cracks]", 2], "lupacz_squeal": ["[Squeal]", 2],
     "claw_scrape": ["[Claws scraping rock]", 3], "mole_grab": ["[Ground bursts, something grabs]", 3],
     "shell_curl": ["[Stone plates grind shut]", 3], "shell_roll_loop": ["[Stone shell rumbling closer]", 3],
-    "wolek_sleep": ["[Snoring]", 0], "rzeznik_sleep": ["[Snoring, smacking lips]", 0], "trzosek_sleep": ["[Whimpering in sleep]", 0],
+    "wolek_sleep": ["[Snoring]", 0], "rzeznik_sleep": ["[Snoring, smacking lips]", 0], "trzosek_sleep": ["[Whimpering in sleep]", 0], "trzosek_eat": ["[Tearing flesh, chewing]", 0],
     "slepiec_sleep": ["[Wheezing breath]", 0], "kaplan_sleep": ["[Whispering]", 0],
     "amb_creak": ["[Creaking]", 1], "amb_thud": ["[Distant thud]", 1], "amb_gust": ["[Wind gust]", 0],
     "step_": ["[Footsteps]", 0], "player_hurt": ["[Cry of pain]", 2], "player_down": ["[Teammate down]", 3],

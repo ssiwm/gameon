@@ -179,6 +179,38 @@ func _test_sleep_sound() -> void:
 			"blisko %d, daleko+Mimik %d, obudzony %d, pierwsze %.2f / %.2f s" % [n_near, n_rest, n_awake, float(first[0]), float(first[1])])
 	for e in [near, far, mim]:
 		e.queue_free()
+	# jedzący (TRZOSEK_REST_PLAN.md T3): przy ciele gra `eat` zamiast snu, gęściej (EAT_SOUND_GAP), w tym samym kole; obudzony milknie
+	var man: Script = load("res://scripts/audio_manifest.gd")
+	var keys_ok := true
+	for i in 3:
+		keys_ok = keys_ok and (man.PATHS as Dictionary).has("trzosek_eat_%d" % (i + 1))
+	var voice: Array = load("res://scripts/enemy_defs.gd").voice("trzosek", "eat")
+	check("odgłos jedzenia: głos `eat` Trzoska i trzy warianty trzosek_eat w banku", keys_ok and voice.size() >= 2 and String(voice[0]) == "trzosek_eat" and int(voice[1]) == 3, str(voice))
+	var cp: Node2D = load("res://scripts/corpse.gd").new()
+	level.add_child(cp)
+	cp.global_position = ear + Vector2(Enemy.SLEEP_SOUND_R * 0.5, -4000.0)
+	var eater := _spawn("trzosek", ear + Vector2(Enemy.SLEEP_SOUND_R * 0.5 + 5.0, -4000.0))
+	eater.set_feed(cp, eater.global_position, -1.0)
+	await get_tree().physics_frame
+	eater.set_physics_process(false)                                             # tik odgłosu bez fizyki: tylko odległość od słuchacza
+	eater.global_position = ear + Vector2(Enemy.SLEEP_SOUND_R * 0.5 + 5.0, 0.0)
+	eater._feed_spot = eater.global_position
+	var s0 := Enemy.stat_sleep_sounds
+	var e0 := Enemy.stat_eat_sounds
+	eater._sleep_sound(0.0)
+	var first_gap: float = eater._sleep_snd_t
+	eater._sleep_sound(30.0)
+	var gap: float = eater._sleep_snd_t
+	eater._sleep_sound(30.0)
+	var n_eat := Enemy.stat_eat_sounds - e0
+	eater.active = true
+	eater._sleep_sound(30.0)
+	check("odgłos jedzenia: jedzący gra `eat` (nie sen), odstęp z EAT_SOUND_GAP, obudzony milknie",
+			n_eat == 2 and Enemy.stat_sleep_sounds == s0 and Enemy.stat_eat_sounds - e0 == 2 and first_gap <= Enemy.EAT_SOUND_GAP.y
+			and gap >= Enemy.EAT_SOUND_GAP.x and gap <= Enemy.EAT_SOUND_GAP.y and Enemy.EAT_SOUND_GAP.y < Enemy.SLEEP_SOUND_GAP.y,
+			"jedzenie %d, sen %d, odstęp %.2f s (pierwszy %.2f)" % [Enemy.stat_eat_sounds - e0, Enemy.stat_sleep_sounds - s0, gap, first_gap])
+	for e in [eater, cp]:
+		e.queue_free()
 
 # ---------------------------------------------------------------- rój ćm (od 1.7.442)
 

@@ -1215,6 +1215,18 @@
   "sfx/enemies/trzosek_death_2",
   0
  ],
+ "trzosek_eat_1": [
+  "sfx/enemies/trzosek_eat_1",
+  0
+ ],
+ "trzosek_eat_2": [
+  "sfx/enemies/trzosek_eat_2",
+  0
+ ],
+ "trzosek_eat_3": [
+  "sfx/enemies/trzosek_eat_3",
+  0
+ ],
  "trzosek_sleep_1": [
   "sfx/enemies/trzosek_sleep_1",
   0
