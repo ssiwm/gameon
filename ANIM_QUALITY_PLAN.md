@@ -7,7 +7,7 @@ zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (�
 przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4). A3b w 1.7.724 — ruszanie i zatrzymanie z kodu
 (`Char3D.transitions`, wynik w A3 pkt 4). A3 pkt 5 w 1.7.725 — mieszanie z bezwładnością przy przerwanym ruchu
 (`Char3D.inertia`, wynik w A3 pkt 5). A6d w 1.7.727 — nowa Żerca z Meshy, pazury pełzacza zginane z kodu
-(wynik w A6). A6e w 1.7.728 — nowy Ślepiec z Meshy, garb z profilu (wynik w A6). A6f w 1.7.729 — nowy Podsłuchacz z Meshy (wynik w A6).
+(wynik w A6). A6e w 1.7.728 — nowy Ślepiec z Meshy, garb z profilu (wynik w A6). A6f w 1.7.729 — nowy Podsłuchacz z Meshy (wynik w A6). A6g w 1.7.730 — nowy Stalker z Meshy, pochylenie z profilu (wynik w A6).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -489,6 +489,15 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
   (biodra i głowa w jednej pionie), więc bez `hunch`. Maska żaru oczu prawie pusta jak dotąd (stara tekstura 0 px, nowa ~0) —
   ruda błona uszu jej nie zapala, `eye_glow` bez zmian. Audyt: stopy 2–4 mm nad podłogą (było 3 mm).
   Zrzuty `C:\deadair87\reports\podsluchacz-v2\`.
+- **A6g (1.7.730) — Stalker v2.** Model z Tripo (6k, 1024 px, bez kości palców), bez obrazu-konceptu. 16 konceptów Flux schnell;
+  wybrany s44 z drugiej serii ("arms held clearly away from the torso", długie włosy na twarz): czarna mokra skóra, czerwone oczy,
+  przepaska. Z 2 wariantów Meshy wybrany ten z włosami do pasa (w drugim sięgały za kolana i ciągnęłyby się za nogami).
+  `--claws` z domyślnym progiem dał 4 pazury na lewej i 3 na prawej dłoni (czwarty palec 0,068–0,072 m, tuż przy progu) —
+  `--claw-min=0.03` daje symetrycznie po 5 (z kciukiem), 20 kości. Stary model miał w siatce stopy 0,29 m za biodrami
+  (całe ciało ok. 9° w przód) i ugięte kolana — profil `hunch` 9° i `crouch` 0,06 m odtwarza sylwetkę. Maska żaru oczu pusta
+  jak dotąd (czerwone oczy koncepcji są poza pasmem barwy maski). Tekstura ma podobną medianę jasności (0,137 wobec 0,12),
+  materiał wychodzi grafitowo, nie brązowo-błyszcząco; jaśniejsza jest przepaska. Audyt: stopy 2–6 mm nad podłogą (było 0–3 mm).
+  Zrzuty `C:\deadair87\reports\stalker-v2\` (`cmp_idle_big_h9.png`, `cmp_windup_h9.png`).
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
@@ -534,7 +543,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie (A3b **1.7.724**), bezwładność (**1.7.725**) | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz — **1.7.723** | 1 d | A0 |
-| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722**, A6d Żerca v2 **1.7.727**, A6e Ślepiec v2 **1.7.728**, A6f Podsłuchacz v2 **1.7.729** | 2–3 d | A1 (sprężyna trafienia) |
+| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722**, A6d Żerca v2 **1.7.727**, A6e Ślepiec v2 **1.7.728**, A6f Podsłuchacz v2 **1.7.729**, A6g Stalker v2 **1.7.730** | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu — **1.7.726** (łatki GLB zamiast przebudowy, zob. „Wynik” w A5) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba — **zamknięty 2026-11-29**, zostaje UAL (krok mocapu 5–9× za krótki na prędkość gry) | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |

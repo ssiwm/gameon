@@ -89,8 +89,11 @@ const SPEC := {
 		"sleep_pose": "kneel",
 		"idle": {"breath": 2.8, "tics": ["nod", "look"], "rate": [4.0, 10.0]},
 		"death": {"dir": 1.0, "lean": -4.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
+	# Stalker v2 (ANIM_QUALITY_PLAN.md A6g): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 20 kości pazurów (5 palców, `--claw-min=0.03`)
+	# z `tools/rig_trellis.py --joints --claws`. Stary model miał w siatce stopy 0,29 m za biodrami (całe ciało ok. 9° w przód) i ugięte kolana;
+	# nowy stoi prosto, więc pochylenie i przysiad daje profil `hunch` / `crouch`.
 	"stalker": {"fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1,
-		"prof": {"lean": 5.0, "lean_walk": 8.0, "hy": 0.42, "hz": 0.62, "stride": 0.28, "windup": "reach"}, "clips": true, "attack_kind": "grab", "walk_clip": "zombie",
+		"prof": {"lean": 5.0, "lean_walk": 8.0, "hy": 0.42, "hz": 0.62, "stride": 0.28, "windup": "reach", "hunch": 9.0, "crouch": 0.06}, "clips": true, "attack_kind": "grab", "walk_clip": "zombie",
 		"idle": {"breath": 2.8, "tics": ["jerk", "shudder"], "rate": [4.0, 10.0]},
 		"death": {"dir": 1.0, "lean": 0.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
 	"skoczek": {"fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true},

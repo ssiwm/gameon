@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dqykvmerwmnig"
-path.s3tc="res://.godot/imported/stalker_ORM_776220de-2ec4-46d5-a062-edba27bf3ee8.jpg-ea5a59731166b24d5cbcb85792dba742.s3tc.ctex"
+uid="uid://ct12s4vg0todh"
+path.s3tc="res://.godot/imported/stalker_Image_0.jpg-15f45e0d29fc525abb1b1655e2c07a17.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "6834067287f7be7dac388dcf325a6e55"
+"md5": "6377950fa0ddb078a7f7faa230c3554b"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/stalker_ORM_776220de-2ec4-46d5-a062-edba27bf3ee8.jpg"
-dest_files=["res://.godot/imported/stalker_ORM_776220de-2ec4-46d5-a062-edba27bf3ee8.jpg-ea5a59731166b24d5cbcb85792dba742.s3tc.ctex"]
+source_file="res://art/enemy3d/stalker_Image_0.jpg"
+dest_files=["res://.godot/imported/stalker_Image_0.jpg-15f45e0d29fc525abb1b1655e2c07a17.s3tc.ctex"]
 
 [params]
 
