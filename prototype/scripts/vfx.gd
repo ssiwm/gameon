@@ -247,6 +247,15 @@ static func splat(parent: Node, pos: Vector2, radius: float) -> void:
 	if view3d != null and is_instance_valid(view3d):
 		view3d.call("mirror_blood", hit["position"], radius)       # kałuża krwi w scenie 3D
 
+## Kałuża kwasu (wybuch gniazda, nest.gd): jak `splat`, ale tylko w scenie 3D — zielona, świeci i bąbluje, szybko paruje (view3d.gd `mirror_blood` z `acid`).
+static func acid_pool(parent: Node, pos: Vector2, radius: float) -> void:
+	if parent == null or not parent.is_inside_tree() or view3d == null or not is_instance_valid(view3d):
+		return
+	var space := (parent as Node2D).get_world_2d().direct_space_state
+	var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(pos + Vector2(0, -4), pos + Vector2(0, 40), 1 | 16))
+	if not hit.is_empty():
+		view3d.call("mirror_blood", hit["position"], radius, true)
+
 # ---------------------------------------------------------------- walka (1.6 — overhaul broni)
 
 static var _hit_snd_ms := 0

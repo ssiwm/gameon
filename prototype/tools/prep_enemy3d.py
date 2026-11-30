@@ -23,7 +23,7 @@ OUT = os.path.join(ROOT, "prototype", "art", "enemy3d")
 # rodzaj: (plik źródłowy, animacja z pliku, obrót wokół pionu dla modeli statycznych bez rigu lub None, liczba trójkątów, tekstura px)
 # Modele statyczne (Ćma, gniazdo, Żyła, Pijawka) są animowane deformacją wierzchołków w shaderze (`enemy3d.gd`), więc dostają układ jak w wypieku
 # `concept/static_tripo_bake.py`: obrót ROT_Z, postawienie na podłodze (z = 0) i wyśrodkowanie w x, y.
-UVKEEP = {"kaplan", "rzeznik", "zerca", "slepiec", "podsluchacz", "stalker"}           ## rodzaje z atlasem z TRELLIS-a lub Meshy: decymacja z `--uvkeep`
+UVKEEP = {"kaplan", "rzeznik", "zerca", "slepiec", "podsluchacz", "stalker", "nest"}         ## rodzaje z atlasem z TRELLIS-a lub Meshy: decymacja z `--uvkeep`
 # rodzaje z wtórnym ruchem (`rig_secondary.py`): wynik idzie do art_src/enemies_f4/<rodzaj>_base.glb, a łańcuchy dokłada rig_secondary.py
 SECONDARY = {"kaplan", "rzeznik"}
 SURFACE_WEIGHTS: set = set()                ## (Rzeźnik v1 z TRELLIS-a; v2 ma wagi z `rig_trellis.py`)
@@ -46,8 +46,11 @@ KINDS = {
     "stalker": ("../../enemies_f4/stalker_rig.glb", False, None, 30000, 2048),
     "skoczek": ("skoczek_01_rig.glb", False, None, 6000, 1024),
     "trzosek": ("trzosek_01_clips.glb", True, None, 6000, 1024),          # klipy wilka (retarget_quad.py) na rigu z Tripo
-    "cma": ("cma_01.glb", False, -90.0, 6000, 1024),
-    "nest": ("nest_01.glb", False, 0.0, 6000, 1024),
+    # Ćma: 14 cm rozpiętości, w grze kilka pikseli, a rój to do kilkudziesięciu sztuk — 1000 trójkątów i 512 px (było 6000 i 1024: koszt GPU
+    # roju ok. 3–4× większy przy tym samym obrazie, pomiar w ANIM_QUALITY_PLAN.md A6i)
+    "cma": ("cma_01.glb", False, -90.0, 1000, 512),
+    # Gniazdo v2 (ANIM_QUALITY_PLAN.md A6i): koncept Flux → Meshy image-to-3D (statyczne, bez rigu), pory z bursztynowym żarem
+    "nest": ("../meshy/nest_v2.glb", False, 0.0, 16000, 2048),
     "vein": ("vein_01.glb", False, -90.0, 14000, 2048),
     "leech": ("leech_01.glb", False, 0.0, 14000, 2048),
 }

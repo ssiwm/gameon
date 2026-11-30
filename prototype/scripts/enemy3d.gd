@@ -112,7 +112,8 @@ const SPEC := {
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
 	"cma": {"fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true},
-	"nest": {"fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 0.6},
+	# gniazdo: śmierć to wybuch kwasu (NEST_BURST_AT) — kikut z korzeniami dymi do końca `death_dur`, potem zapada się jak zwłoki
+	"nest": {"fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true},
 	"vein": {"fit": ["height", 66.0], "frame_h": 80.0, "deform": "vein", "clips": true, "death_dur": 1.8},
 	"leech": {"fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "death_dur": 1.4},
 }
@@ -135,6 +136,8 @@ uniform float sil = 0.06;              // słaba, chłodna sylwetka widoczna w c
 uniform float flare = 0.0;             // 0..1: ciepła obwódka ciała tuż przed ciosem (SPEC `flare`), czytelna także w ciemności
 uniform float lit = 0.0;               // ciało świeci własnym kolorem (Ćma w snopie latarki — pył na skrzydłach)
 uniform float raw = 0.0;               // 0..1: powierzchnia jako surowe, mokre ciało (rozbita płyta skorupy Łupacza, `_plate_mats`)
+uniform float char_amt = 0.0;          // 0..1: zwęglenie (płonące gniazdo, nest.gd `char`)
+uniform float ember = 0.0;             // żar w ciemnych szczelinach (płonące gniazdo; po zgaśnięciu słabo tli się w zwęglonym)
 //VERTEX
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -158,6 +161,15 @@ void fragment() {
 	EMISSION += vec3(1.0, 0.42, 0.12) * flare * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
 	EMISSION += c * lit;
 	ALBEDO = mix(ALBEDO, vec3(0.30, 0.06, 0.06) * (0.45 + 1.3 * dot(c, vec3(0.333))), raw);
+	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.20, 0.15, 0.12), char_amt);
+	if (ember > 0.0) {
+		// szczeliny = ciemniejsze od otoczenia (różnica z mipem ~32× mniejszym), nie cała ciemna tekstura; żar wędruje plamami
+		float lum = dot(c, vec3(0.333));
+		float crev = smoothstep(0.015, 0.06, dot(textureLod(albedo_tex, UV, 5.0).rgb, vec3(0.333)) - lum) * (1.0 - smoothstep(0.10, 0.16, lum));
+		float wander = 0.55 + 0.45 * sin(UV.x * 53.0 + TIME * 3.1) * sin(UV.y * 47.0 - TIME * 2.3);
+		EMISSION += vec3(1.0, 0.34, 0.07) * ember * crev * wander;
+	}
+	//FRAG
 	//ALPHA
 	if (has_normal) {
 		NORMAL_MAP = texture(normal_tex, UV).xyz;
@@ -173,9 +185,35 @@ void fragment() {
 		METALLIC = metallic_factor;
 	}
 	ROUGHNESS = mix(ROUGHNESS, 0.32, raw);
+	ROUGHNESS = mix(ROUGHNESS, 0.92, char_amt);
 	METALLIC *= 1.0 - raw;
 }
 """
+
+## Dopiski do `fragment()` modeli deformowanych (po kolorze i emisji, przed przezroczystością).
+const DEFORM_FRAG := {
+	"nest": """
+	vec3 acid_col = vec3(0.45, 1.0, 0.18);
+	float a_lum = dot(c, vec3(0.333));
+	float a_seam = smoothstep(0.015, 0.06, dot(textureLod(albedo_tex, UV, 5.0).rgb, vec3(0.333)) - a_lum);
+	if (burst > 0.0) {
+		// strzępy: drobne komórki (ok. 4% wysokości, w skośnej siatce — bez kratki) znikają losowo, wyżej wcześniej;
+		// brzeg kikuta poszarpany zębami wokół osi
+		vec3 q = mat3(vec3(0.80, 0.36, -0.48), vec3(-0.48, 0.80, -0.36), vec3(0.36, 0.48, 0.80)) * vb;
+		float n = fract(sin(dot(floor(q * 24.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+		float ang = atan(vb.y, vb.x);
+		float cut = stump + 0.055 * sin(ang * 5.0 + 1.3) + 0.035 * sin(ang * 13.0 + 0.4) + 0.03 * abs(sin(ang * 29.0));
+		if (vb.z > cut && n < burst * 1.9 - 0.3 + 0.8 * (vb.z - cut)) { discard; }
+		float rim = 1.0 - smoothstep(0.0, 0.025, abs(cut - vb.z));
+		EMISSION += acid_col * acid * rim * 1.2;
+	}
+	EMISSION += acid_col * acid * 1.4 * a_seam;
+	if (!FRONT_FACING) {                                  // wnętrze rozerwanego gniazda: mokre, ciemne, kwas na ściankach
+		ALBEDO *= vec3(0.35, 0.17, 0.13);
+		EMISSION = acid_col * acid * (0.03 + 0.15 * a_seam);
+	}
+""",
+}
 
 ## Deformacje wierzchołków (modele statyczne). Współrzędne liczone jak w wypieku Blendera: b = (x przód, y bok, z góra) = (VERTEX.x, −VERTEX.z, VERTEX.y);
 ## model jest ustawiony przez `prep_enemy3d.py` jak w wypieku (obrót, stopy na z = 0, środek w x, y).
@@ -205,9 +243,23 @@ void vertex() {
 """,
 	"nest": """
 uniform float pulse = 0.0;              // −1..1: puls gniazda (przekrój ±4%, wysokość ±6%)
+uniform float burst = 0.0;              // 0..1: rozerwanie (śmierć, A6i): góra rozchyla się płatami i rozpada w strzępy, zostaje kikut z korzeniami
+uniform float stump = 0.34;             // wysokość kikuta (część wysokości modelu)
+uniform float H = 1.0;                  // wysokość modelu w jednostkach siatki
+uniform float acid = 0.0;               // 0..1: kwas przebija spod skóry (napięcie przed wybuchem), potem dymi na brzegu rozdarcia i we wnętrzu
+varying vec3 vb;                        // pozycja w spoczynku / H (stałe komórki strzępów niezależnie od rozchylenia)
 void vertex() {
 	vec3 b = vec3(VERTEX.x, -VERTEX.z, VERTEX.y);
 	b = vec3(b.x * (1.0 + 0.04 * pulse), b.y * (1.0 + 0.04 * pulse), b.z * (1.0 + 0.06 * pulse));
+	vb = b / H;
+	if (burst > 0.0) {
+		float h = b.z / H;
+		float up = smoothstep(stump - 0.04, stump + 0.30, h);
+		vec2 rad = normalize(b.xy + vec2(1.0e-4, 0.0));
+		float tear = burst * up;
+		b.xy += rad * tear * H * (0.08 + 0.32 * max(h - stump, 0.0));     // płaty wywinięte na zewnątrz, wyższe dalej
+		b.z += tear * H * (0.12 * max(h - stump, 0.0) - 0.05 * burst);     // i w górę, potem opadają
+	}
 	VERTEX = vec3(b.x, b.z, -b.y);
 }
 """,
@@ -364,6 +416,14 @@ static var _shader_cache: Dictionary = {}
 ## czytał GLB z dysku od nowa.
 static var _scene_cache: Dictionary = {}
 var _vein_face := 0.0                        ## Żyła w hali (VEIN_PLAN.md §18a): −1…1 → obrót bryły o ±VEIN_FACE_YAW wokół pionu
+var _burn_on := false                        ## gniazdo płonie (nest.gd `view_info` „burn”, każdy peer)
+var _char_amt := 0.0                         ## 0..1: zwęglenie gniazda (nest.gd „char”)
+## Gniazdo v2 (ANIM_QUALITY_PLAN.md A6i): pory świecą maską żaru (`eye_glow`) i oddychają z pulsem, w trafieniu rozbłyskują; płonące — szczeliny
+## żarzą się i migoczą, a zwęglone po zgaśnięciu tli się słabo
+const NEST_GLOW_PULSE := 0.45                ## ± jasności porów z pulsem
+const NEST_HIT_GLOW := 3.5                   ## dodatkowa jasność porów w szczycie trafienia
+const NEST_EMBER := Vector2(1.4, 0.22)       ## żar szczelin: płonące, zwęglone po zgaśnięciu
+const NEST_BURST_AT := 0.28                  ## s od śmierci do pęknięcia (= nest.gd BURST_AT: wtedy bryzg kwasu, błysk i kałuża)
 const VEIN_FACE_YAW := 35.0                  ## °: nie pełny profil — paszcza ma zostać widoczna z kamery (D8)
 var _blade: Array = []                       ## SPEC `death_blade`: [kość dłoni, oś ostrza, jego szerokość] w przestrzeni kości
 
@@ -379,6 +439,8 @@ func motion_context(info: Dictionary) -> void:
 		_swipe_recovery = float(info.get("swipe_recovery", 0.0))
 		_grab_hold = bool(info.get("grab_hold", false))
 	_vein_face = float(info.get("face", 0.0))
+	_burn_on = bool(info.get("burn", false))
+	_char_amt = float(info.get("char", 0.0))
 	_disguised = bool(info.get("disguised", false))
 	_since_reveal = float(info.get("since_reveal", -1.0))
 	_lit_target = float(info.get("lit", 0.0)) if _disguised else 0.0
@@ -1310,12 +1372,14 @@ func _rest_dist(a: String, b: String) -> float:
 func _prepare_materials(translucent: bool) -> void:
 	var code := SHADER
 	code = code.replace("//VERTEX", String(DEFORM.get(String(_spec.get("deform", "")), "")))
+	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
 	code = code.replace("//ALPHA", "ALPHA = clamp(mod.a, 0.0, 1.0);" if translucent else "")
 	var shaders: Dictionary = {}
 	for i in _mesh.mesh.get_surface_count():
 		var src := _mesh.mesh.surface_get_material(i)
 		var cull := BaseMaterial3D.CULL_BACK
 		if src is StandardMaterial3D: cull = (src as StandardMaterial3D).cull_mode
+		if _spec.get("two_sided", false): cull = BaseMaterial3D.CULL_DISABLED      # gniazdo: po rozerwaniu widać wnętrze
 		if not shaders.has(cull):
 			var modes: Array[String] = []
 			if translucent: modes.append_array(["blend_mix", "depth_prepass_alpha"])
@@ -1677,6 +1741,8 @@ func revive() -> void:
 	finished = false
 	_tilt.basis = Basis.IDENTITY
 	_tilt.position = Vector3.ZERO
+	_burn_on = false
+	_char_amt = 0.0
 	if _spec.get("morph", false):
 		_morph_reset()
 
@@ -1755,7 +1821,20 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			_pivot.rotation = Vector3(PI * iw, 0.0, 0.0)
 			_pivot.position.y = lerpf(fh * 0.5 - _model_h * _scale * 0.5, fh, iw)
 		"nest":
-			prm["pulse"] = sin(ph * TAU)
+			var pulse := sin(ph * TAU)
+			prm["pulse"] = pulse
+			prm["char_amt"] = _char_amt
+			prm["burst"] = 0.0                                        # (śmierć ustawia w `_deform_overlay`; po wskrzeszeniu całe)
+			prm["acid"] = 0.0
+			prm["H"] = _model_h
+			var fade := 1.0 - smoothstep(0.0, 0.35, _dead_t) if _dead else 1.0
+			if not _dead:                                             # (martwe: oczy gasną w `pose`)
+				# pory oddychają z pulsem; zwęglone tracą żar porów (świeci już tylko tlący się węgiel)
+				prm["eye_glow"] = float(_spec.get("eye_glow", 1.4)) * (1.0 + NEST_GLOW_PULSE * pulse) * (1.0 - 0.6 * _char_amt)
+			if _burn_on:
+				prm["ember"] = NEST_EMBER.x * (1.0 + 0.4 * sin(_t * 13.0) + 0.25 * sin(_t * 31.0)) * fade
+			else:
+				prm["ember"] = NEST_EMBER.y * _char_amt * (0.85 + 0.15 * sin(_t * 1.7)) * fade
 		"vein":
 			_pivot.rotation.y = deg_to_rad(VEIN_FACE_YAW) * _vein_face      # obrót do celu (hala Żyły, E2b)
 			var k := sin(ph * TAU)
@@ -1831,11 +1910,19 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 				roll = TAU * 0.85 * minf(_dead_t / 0.55, 1.0)
 				prm["wing"] = 70.0 + 45.0 * sin(_dead_t * 32.0) * (1.0 - smoothstep(0.0, 0.7, u))
 			"nest":
-				var swell := smoothstep(0.0, 0.3, u)
-				var burst := smoothstep(0.3, 1.0, u)
-				sc = Vector3(1.0 + 0.22 * swell + 0.25 * burst, 1.0 + 0.10 * swell - 0.72 * burst, 1.0 + 0.22 * swell + 0.25 * burst)
-				off.x = sin(_dead_t * 70.0) * 0.03 * (1.0 - u)
-				prm["pulse"] = 1.0 * swell
+				# napięcie: nabrzmiewa, drży coraz mocniej, kwas przebija spod skóry i pory rozżarzają się; w NEST_BURST_AT pęka — góra
+				# rozchyla się płatami i rozpada w strzępy (shader `burst`), bryła odskakuje do zwykłej wielkości, kikut dymi kwasem i gaśnie
+				var swell := smoothstep(0.0, NEST_BURST_AT, _dead_t)
+				var burst := smoothstep(NEST_BURST_AT, NEST_BURST_AT + 0.22, _dead_t)
+				var tense := swell * (1.0 - burst)
+				sc = Vector3(1.0 + 0.16 * tense, 1.0 + 0.12 * tense, 1.0 + 0.16 * tense)
+				off.x = sin(_dead_t * 90.0) * 0.035 * tense
+				off.z = sin(_dead_t * 73.0 + 1.3) * 0.02 * tense
+				prm["pulse"] = tense
+				prm["burst"] = burst
+				prm["H"] = _model_h
+				prm["acid"] = swell * (1.0 - 0.75 * smoothstep(NEST_BURST_AT + 0.2, dd, _dead_t))
+				prm["eye_glow"] = (float(_spec.get("eye_glow", 1.4)) + 6.0 * tense) * (1.0 - burst)
 			"vein":
 				var sag := smoothstep(0.1, 1.0, u)
 				prm["jaw"] = 1.2
@@ -1851,8 +1938,11 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 				off.x = -0.12 * ms * k
 				roll = deg_to_rad(18.0) * k
 			"nest":
+				# wstrząs: spłaszcza się i rozlewa, pory rozbłyskują, a całość drży
 				prm["pulse"] = 0.9 * k
-				sc = Vector3(1.0 + 0.05 * k, 1.0 - 0.08 * k, 1.0 + 0.05 * k)
+				prm["eye_glow"] = float(prm.get("eye_glow", _spec.get("eye_glow", 1.4))) + NEST_HIT_GLOW * k
+				sc = Vector3(1.0 + 0.10 * k, 1.0 - 0.14 * k, 1.0 + 0.10 * k)
+				off.x = sin(_clip_t * 64.0) * 0.025 * k
 			"vein":
 				off.x = sin(_clip_t * 60.0) * 0.05 * k
 				sc.y = 1.0 - 0.04 * k

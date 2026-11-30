@@ -39,6 +39,11 @@ var _scorch_t := 0.0           ## s do następnego sparzenia graczy w zasięgu (
 var _fx_left := 0.0            ## s, przez które płomienie u wszystkich jeszcze się palą (serwer odnawia je przed końcem)
 var _glow: Lights.GameLight
 var _spr: Array = []
+## Widok płonięcia (każdy peer, ANIM_QUALITY_PLAN.md A6i): płomienie z `_ignite_fx` (RPC do wszystkich) i zwęglenie modelu 3D, które
+## narasta w czasie płonięcia i zostaje po zgaśnięciu; reset misji (pełne HP z `_sync`) je zdejmuje.
+const CHAR_TIME := 3.0         ## s płonięcia do pełnego zwęglenia
+var _fire_left := 0.0
+var _charred := 0.0
 
 func _ready() -> void:
 	add_to_group("enemies")
@@ -59,13 +64,15 @@ func is_threat() -> bool:
 
 ## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info.
 func view_info() -> Dictionary:
-	return {"kind": "nest", "alive": alive, "winding": false, "sp": 0, "flash": _flash > 0.0}
+	return {"kind": "nest", "alive": alive, "winding": false, "sp": 0, "flash": _flash > 0.0, "burn": _fire_left > 0.0, "char": _charred}
 
 ## Restart misji (wipe / nowa próba).
 func reset_enemy() -> void:
 	hp = MAX_HP
 	_burn = 0.0
 	_fx_left = 0.0
+	_fire_left = 0.0
+	_charred = 0.0
 	_set_alive(true)
 	_send_state(999.0)
 
@@ -130,6 +137,7 @@ func _scorch() -> void:
 @rpc("authority", "call_local", "reliable")
 func _ignite_fx(seconds: float) -> void:
 	Vfx.burning(self, seconds)
+	_fire_left = maxf(_fire_left, seconds)
 
 func take_bullet(_from_pos: Vector2, dmg: float = 8.0) -> void:
 	if not NoiseMgr.is_server() or not alive:
@@ -149,15 +157,42 @@ func _destroy() -> void:
 	_send_state(999.0)
 	destroyed.emit(self)
 
-## Efekty na KAŻDYM peerze (serwer wprost, klient po zmianie alive w _sync).
+## Efekty na KAŻDYM peerze (serwer wprost, klient po zmianie alive w _sync). Gniazdo wybucha kwasem (ANIM_QUALITY_PLAN.md A6i): model 3D przez
+## BURST_AT nabrzmiewa i drży (enemy3d.gd, śmierć „nest”), potem pęka — dopiero wtedy bryzg, opary, kałuże kwasu i zielony błysk.
+## Rozgrywka bez zwłoki: hałas, sygnał `destroyed` i strefa trafień idą od razu (_destroy).
+const BURST_AT := 0.28         ## s: = enemy3d.gd NEST_BURST_AT
+const ACID := Color(0.55, 1.0, 0.25)                                    # kolor kwasu w grze (Żyła, Pijawka — view3d.gd)
+
 func _destroy_fx() -> void:
-	Audio.play_at("flare_ignite", global_position, Audio.BUS_WORLD, -4.0, 0.7)
-	Audio.play_variant_at("impact_flesh", 3, global_position, Audio.BUS_WORLD, -2.0, 0.6)
+	Audio.play_variant_at("impact_flesh", 3, global_position, Audio.BUS_WORLD, -5.0, 0.5)        # mokre chrupnięcie: zaraz pęknie
+	get_tree().create_timer(BURST_AT).timeout.connect(_burst_fx)
+
+func _burst_fx() -> void:
+	if not is_inside_tree():
+		return
+	var c := global_position + Vector2(0, -12)
+	Audio.play_variant_at("step_water", 3, global_position, Audio.BUS_WORLD, 1.0, 0.5)          # chlust
+	Audio.play_variant_at("impact_flesh", 3, global_position, Audio.BUS_WORLD, -1.0, 0.45)
+	Audio.play_at("flare_ignite", global_position, Audio.BUS_WORLD, -3.0, 0.55)                  # syk kwasu
 	if _local_dist() < 240.0:
-		Feel.shake(2.5)
-	Vfx.gibs(get_parent(), global_position + Vector2(0, -8), Color(0.42, 0.14, 0.18), 9)
-	Vfx.burst_fx(global_position + Vector2(0, -8), {"color": Color(1.0, 0.55, 0.2), "amount": 40, "life": 0.9, "explosiveness": 0.9, "dir": Vector2(0, -1),
-		"spread": 60.0, "vmin": 40.0, "vmax": 130.0, "gravity": Vector2(0, -60), "smin": 1.0, "smax": 2.5})      # płonące strzępy unoszą się
+		Feel.shake(3.5)
+	Vfx.gibs(get_parent(), c, Color(0.42, 0.14, 0.18), 7)
+	Vfx.burst_fx(c, {"color": ACID, "amount": 56, "life": 1.0, "explosiveness": 0.95, "dir": Vector2(0, -1), "spread": 80.0,
+		"vmin": 70.0, "vmax": 210.0, "gravity": Vector2(0, 480), "smin": 0.8, "smax": 1.8})       # krople po łuku na boki i w górę, opadają
+	Vfx.burst_fx(c, {"color": Color(0.85, 1.0, 0.6), "amount": 18, "life": 0.35, "explosiveness": 1.0, "spread": 180.0,
+		"vmin": 30.0, "vmax": 90.0, "gravity": Vector2.ZERO, "smin": 2.0, "smax": 3.5})          # rozbłysk w środku
+	Vfx.burst_fx(global_position + Vector2(0, -6), {"color": Color(0.5, 0.75, 0.35, 0.35), "amount": 16, "life": 1.6, "explosiveness": 0.1,
+		"dir": Vector2(0, -1), "spread": 25.0, "vmin": 8.0, "vmax": 22.0, "gravity": Vector2(0, -20), "smin": 2.5, "smax": 4.5,
+		"fade": true, "shaded": true, "box": Vector2(8, 2)})                                    # opary z kikuta
+	Vfx.acid_pool(get_parent(), global_position, 16.0)
+	for i in 3:
+		Vfx.acid_pool(get_parent(), global_position + Vector2(randf_range(-34.0, 34.0), 0.0), randf_range(4.0, 7.0))     # rozbryźnięte krople
+	var flash := Lights.make_light(Lights.radial(), 5.0, ACID, 1.8, false)
+	get_parent().add_child(flash)
+	flash.global_position = c
+	var tw := flash.create_tween()
+	tw.tween_property(flash, "energy", 0.0, 0.6)
+	tw.tween_callback(flash.queue_free)
 
 func _local_dist() -> float:
 	for p in get_tree().get_nodes_in_group("players"):
@@ -186,6 +221,9 @@ func _send_state(delta: float) -> void:
 func _sync(new_hp: float, is_alive: bool) -> void:
 	if new_hp < hp - 0.01:
 		_flash = 0.08
+	elif new_hp > hp + 0.5:                                        # reset misji: nowe gniazdo bez śladów ognia
+		_fire_left = 0.0
+		_charred = 0.0
 	hp = new_hp
 	if alive and not is_alive:
 		_set_alive(false)
@@ -193,7 +231,10 @@ func _sync(new_hp: float, is_alive: bool) -> void:
 	elif not alive and is_alive:
 		_set_alive(true)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _fire_left > 0.0:
+		_fire_left = maxf(0.0, _fire_left - delta)
+		_charred = minf(1.0, _charred + delta / CHAR_TIME)
 	if visible:
 		queue_redraw()
 		_glow.energy = 0.5 + 0.3 * (0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 2.2 + position.x * 0.01))
