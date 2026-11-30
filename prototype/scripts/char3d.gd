@@ -271,6 +271,7 @@ var _foot_tgt := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}   ## cel stopy z 
 var _snap_turn := false                     ## strzał od ostatniej klatki (`shot_fired`): obrót modelu kończy się od razu
 var _cam_c := 1.0                            ## −1..1: po której stronie modelu jest kamera (+1 = +Z, prawy bok); przy obrocie przechodzi płynnie przez 0
 var _grip_depth_offset := 0.0                ## poprzednia korekta głębokości: wybiera ciągłą gałąź rozwiązania IK
+var _pose_dt := 0.0                           ## s ostatniego `update` (prędkość korekty głębokości chwytu, `_fit_weapon_grips`)
 var model_yaw := 0.0                         ## rad: obrót modelu wokół pionu w widoku 3D (czyta view3d.gd zamiast odbicia lustrzanego)
 var _vis_aim := NAN                          ## rad: kąt broni modelu (goni kąt celowania sprężyną — broń ma bezwładność); NAN = pierwsza klatka
 var _vis_vel := 0.0                          ## rad/s
@@ -533,6 +534,7 @@ const GUN_FOLLOW := 0.5                      ## ile ruchu barku względem pozy n
 const AIM_SPRING := 34.0                     ## 1/s: sztywność sprężyny, którą broń MODELU goni kierunek celowania (rozgrywka celuje od razu)
 const AIM_STEP := 1.0 / 120.0                ## s: najdłuższy krok całkowania tej sprężyny (dłuższa klatka dzieli się na podkroki)
 const MELEE_GUARD := 0.95                    ## rad: uniesienie ostrza w gardzie (broń biała w spoczynku)
+const GRIP_DEPTH_SPEED := 1.2                ## m/s: najszybsza zmiana korekty głębokości chwytu w trakcie zwrotu (`_fit_weapon_grips`) — bez przeskoku broni
 const TURN_TIME := 0.16                      ## s: obrót postaci przy zmianie kierunku (przodem do kamery)
 const TURN_STEP_T := 0.12                    ## s: krok jednej stopy po zwrocie na postoju (dwie stopy po kolei)
 const TURN_LIFT := 0.05                      ## m: uniesienie stopy w tym kroku
@@ -1924,6 +1926,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	if not ready_ok:
 		return
 	_time += delta
+	_pose_dt = delta
 	_sprite.flip_h = facing < 0.0
 	var flip_was := px_flip
 	px_flip = -1.0 if _sprite.flip_h else 1.0
@@ -3481,7 +3484,16 @@ func _fit_weapon_grips(gx: Transform3D, wp: Dictionary, pistol: bool, two: bool)
 				best = candidate
 		center = best.origin.z
 		span /= 8.0
+	# w trakcie obrotu modelu korekta głębokości zmienia się najwyżej z prędkością GRIP_DEPTH_SPEED (1.7.738): w połowie zwrotu bark
+	# cofał się tak, że dłoni brakowało 1 cm, a tani koszt głębokości (×0,001) przerzucał broń od razu o 6–12 cm w głąb (test_weapon_grips
+	# „turn”); resztę niedosięgu wyrównują przesunięcia rąk poniżej. Poza zwrotem bez limitu — przy przeciąganiu celownika szybka zmiana
+	# głębokości trzyma łokieć przed głową (limit dawał łokieć za głową i skok 0,47 m przy PELLET-8). Przeskok czasu — bez limitu.
+	var off := best.origin.z - original.z
+	if absf(_face - px_flip) > 0.001 and _pose_dt > 0.0 and _pose_dt < 0.1:
+		var lim := GRIP_DEPTH_SPEED * _pose_dt
+		off = clampf(off, _grip_depth_offset - lim, _grip_depth_offset + lim)
 	gx = best
+	gx.origin.z = original.z + off
 	# Pozostałą korektę rozdzielamy między obie ręce; długości kości pozostają stałe.
 	for iteration in 32:
 		var moved := false

@@ -202,6 +202,7 @@ func _station_end(saved: Dictionary) -> void:
 # ---------------------------------------------------------------- scenariusze
 
 func run_unit(m: Node2D) -> void:
+	TranslationServer.set_locale("en")       # teksty (np. „Healing…”) porównujemy po angielsku — bez tego test brał język z ustawień gracza
 	await wait(1.5)
 	await _setup(m)
 	_t_data()

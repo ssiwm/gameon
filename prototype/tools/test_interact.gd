@@ -52,6 +52,7 @@ func _add(script_path: String, n: String, x: float) -> Node2D:
 
 
 func _run() -> void:
+	TranslationServer.set_locale("en")       # teksty podpowiedzi porównujemy po angielsku — bez tego test brał język z ustawień gracza (np. pl)
 	I = load("res://scripts/interact.gd")
 	_root = Node2D.new()
 	root.add_child(_root)
