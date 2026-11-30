@@ -2544,7 +2544,7 @@ static func hit_kind_for(source: String, force := false) -> String:
 			return "blast"
 		"acid":
 			return "bullet"
-		"boulder", "nest_fire":
+		"boulder", "nest_fire", "nest_acid":
 			return "chip"
 	return "grab" if force and source != "test" else "melee"
 

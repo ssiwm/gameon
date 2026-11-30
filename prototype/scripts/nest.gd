@@ -28,6 +28,7 @@ const SCORCH_R := 26.0         ## px od środka gniazda (≈ 2,1 m; gniazdo ma o
 const SCORCH_CHIP := 0.5       ## pół serca za każde sparzenie
 const SCORCH_EVERY := 1.0      ## s między sparzeniami
 const SCORCH_UP := 15.0        ## px: środek gniazda nad jego podstawą (strefa trafień 20 × 30 px)
+const ACID_CHIP := 0.5         ## pół serca za bryzg kwasu przy pęknięciu (zasięg SCORCH_R, `_acid_splash`)
 
 var hp := MAX_HP
 var alive := true
@@ -125,13 +126,23 @@ func _tick_burn(delta: float) -> void:
 
 ## Sparzenie: każdy żywy gracz (człowiek i bot), którego środek jest w zasięgu SCORCH_R od środka gniazda.
 func _scorch() -> void:
+	_chip_near(SCORCH_CHIP, "nest_fire")
+
+func _chip_near(amount: float, source: String) -> void:
 	var c := global_position + Vector2(0.0, -SCORCH_UP)
 	for p in get_tree().get_nodes_in_group("players"):
 		var pp := p as Node2D
 		if pp == null or not is_instance_valid(pp) or bool(pp.get("dead")):
 			continue
 		if (pp.global_position + Vector2(0.0, -9.0)).distance_to(c) <= SCORCH_R:
-			pp.deliver_chip(SCORCH_CHIP, c, "nest_fire")
+			pp.deliver_chip(amount, c, source)
+
+## Bryzg kwasu przy pęknięciu (serwer, BURST_AT po zniszczeniu): kto stoi w zasięgu SCORCH_R, dostaje ACID_CHIP. Nabrzmiewanie modelu przez
+## BURST_AT to zapowiedź — kto od razu odskoczy, wychodzi cało. Reset misji w tym czasie (gniazdo znów żywe) odwołuje bryzg.
+func _acid_splash() -> void:
+	if not NoiseMgr.is_server() or alive or not is_inside_tree():
+		return
+	_chip_near(ACID_CHIP, "nest_acid")
 
 ## Płomienie na gnieździe — każdy peer (3D: view3d.gd `mirror_burning`, gasną same, gdy gniazdo pęknie).
 @rpc("authority", "call_local", "reliable")
@@ -154,6 +165,7 @@ func _destroy() -> void:
 	_set_alive(false)
 	NoiseMgr.add_noise(N_DESTROY, global_position, "nest")
 	_destroy_fx()
+	get_tree().create_timer(BURST_AT).timeout.connect(_acid_splash)
 	_send_state(999.0)
 	destroyed.emit(self)
 

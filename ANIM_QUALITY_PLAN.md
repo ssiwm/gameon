@@ -534,7 +534,9 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
     kikut z korzeniami i poszarpaną koroną świecącą kwasem, który gaśnie i zapada się jak zwłoki. Efekty (`nest.gd` `_burst_fx`, każdy
     peer, w chwili pęknięcia): bryzg kropli kwasu po łuku, rozbłysk, opary z kikuta, szczątki, zielony błysk światła, kałuże kwasu
     (`Vfx.acid_pool` → `view3d.mirror_blood(…, true)`: świecą i bąblują przez 7 s, parują po 16 s, nie zlewają się z krwią), chlust,
-    syk i wstrząs kamery. Rozgrywka bez zmian: hałas, sygnał `destroyed` i strefa trafień od razu.
+    syk i wstrząs kamery. Hałas, sygnał `destroyed` i strefa trafień od razu. Bryzg parzy (decyzja 2026-11-30): w chwili pęknięcia
+    serwer daje pół serca każdemu w zasięgu `SCORCH_R` (`_acid_splash`, źródło `nest_acid`); nabrzmiewanie to zapowiedź —
+    `--funtest` sprawdza, że gracz obok jest cały w chwili zniszczenia i traci pół serca po `BURST_AT`.
   - **Ćma** odchudzona (`prep_enemy3d.py`: 1000 trójkątów, 512 px). Pomiar czasu GPU (RTX 3080, 1920 × 1080, ćmy w locie w kadrze,
     ponad pustą scenę): 6000 trójkątów +0,26 ms przy 60 ćmach i +0,72 ms przy 200; 1500 — +0,08 / +0,22; 800 — ok. +0,13 / +0,16.
     W skali gry różnicy nie widać.

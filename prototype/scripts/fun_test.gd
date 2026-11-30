@@ -425,8 +425,20 @@ func _nest_respawn() -> void:
 	var nests := get_tree().get_nodes_in_group("nests")
 	var nest: Node2D = nests[nests.size() - 1]
 	var left0: int = mission.nests_left
+	var full: int = player.max_hp()
+	player.hp = full
+	player.chip = 0.0
+	_place_player(nest.global_position + Vector2(10, 0))
+	await _ticks(2)
 	nest.take_bullet(nest.global_position + Vector2(-10, 0), 999.0)
 	await _ticks(3)
+	var hurt0 := float(full - int(player.hp)) + float(player.chip)
+	await get_tree().create_timer(nest.BURST_AT + 0.1).timeout
+	var hurt := float(full - int(player.hp)) + float(player.chip)
+	check("1.3: gniazdo pęka z bryzgiem kwasu po %.2f s — gracz obok najpierw cały (%.1f), potem traci pół serca (%.1f)" % [nest.BURST_AT, hurt0, hurt],
+		hurt0 == 0.0 and absf(hurt - nest.ACID_CHIP) < 0.01)
+	player.hp = full
+	player.chip = 0.0
 	var d: float = player._spawn_point.distance_to(nest.global_position)
 	check("1.3: zniszczone gniazdo (zostało %d z %d) → odrodzenie po wykrwawieniu przy nim (%.0f px), nie na starcie mapy" % [mission.nests_left, left0, d],
 		mission.nests_left == left0 - 1 and mission.phase == Mission.Phase.OBJECTIVE and d < 2.0)
