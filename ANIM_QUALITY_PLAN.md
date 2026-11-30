@@ -7,7 +7,7 @@ zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (�
 przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4). A3b w 1.7.724 — ruszanie i zatrzymanie z kodu
 (`Char3D.transitions`, wynik w A3 pkt 4). A3 pkt 5 w 1.7.725 — mieszanie z bezwładnością przy przerwanym ruchu
 (`Char3D.inertia`, wynik w A3 pkt 5). A6d w 1.7.727 — nowa Żerca z Meshy, pazury pełzacza zginane z kodu
-(wynik w A6). A6e w 1.7.728 — nowy Ślepiec z Meshy, garb z profilu (wynik w A6). A6f w 1.7.729 — nowy Podsłuchacz z Meshy (wynik w A6). A6g w 1.7.730 — nowy Stalker z Meshy, pochylenie z profilu (wynik w A6).
+(wynik w A6). A6e w 1.7.728 — nowy Ślepiec z Meshy, garb z profilu (wynik w A6). A6f w 1.7.729 — nowy Podsłuchacz z Meshy (wynik w A6). A6g w 1.7.730 — nowy Stalker z Meshy, pochylenie z profilu (wynik w A6). Skoczek zostaje z Tripo (wynik w A6).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -498,6 +498,12 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
   jak dotąd (czerwone oczy koncepcji są poza pasmem barwy maski). Tekstura ma podobną medianę jasności (0,137 wobec 0,12),
   materiał wychodzi grafitowo, nie brązowo-błyszcząco; jaśniejsza jest przepaska. Audyt: stopy 2–6 mm nad podłogą (było 0–3 mm).
   Zrzuty `C:\deadair87\reports\stalker-v2\` (`cmp_idle_big_h9.png`, `cmp_windup_h9.png`).
+- **Skoczek — bez v2 (decyzja 2026-11-30).** Pełzacz: `_pose_crawler` trzyma dłonie i stopy w pozycjach spoczynkowych, więc poza
+  siatki jest pozą w grze, a Meshy dla stworów w przysiadzie ignoruje A-pozę. Przysiad „małpi” (udo pionowo, goleń po ziemi) rigował
+  się poprawnie, ale w grze dawał zwartą bryłę drepczącą na kolanach zamiast pajęczej sylwetki starego. Żabi przysiad (kolana wyżej
+  niż biodra) — auto-rig Meshy źle w 3/3 wariantach (dłonie i stopy na wysokości bioder), `rig_trellis.py` bez `--joints` też.
+  Skoczek ma w grze 17 px wysokości, 6k trójkątów z Tripo wystarcza — zostaje stary model bez kości pazurów. Gdyby wracać:
+  przysiad „małpi” + skrypt Blendera przestawiający spoczynek nóg przez IK. Próby w `C:\deadair87\meshy_out\skoczek_v2\`.
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
