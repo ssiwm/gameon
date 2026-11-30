@@ -10,6 +10,7 @@ T1 (1.7.734): sfinks i zwinięty w `enemy3d.gd` (`_build_lie`), test `tools/test
 zwinięty nie leży na boku (przechył korzenia o 70° z boku czytał się jak kula z łbem do góry nogami), tylko brzuchem do ziemi —
 tułów w łuk ku kamerze, łeb na ziemi zwrócony ku zadowi, ogon owinięty z przodu; drzemka w siadzie (`_build_sit(low)`) usunięta,
 jej miejsce zajęły oba warianty leżenia.
+T2 (1.7.735): jedzenie przy czterech ciałach z §1 (`level.gd feed_pairs`, `enemy.gd set_feed`, `enemy3d.gd _qeat`). Zmiany względem §4.2: punkt ciała z CORPSES leży przy stopach (pierś 0,9 m w stronę głowy), więc jedzący stoi 4 px od brzucha (0,72 m od punktu ciała), nie 10 px od środka, a zwrot ku brzuchowi przychodzi z danych pary; w widoku model przesunięty o 16 cm w głąb (`EAT_Z`), żeby pysk był nad zwłokami (§7, kadr 2D). Ciemny pysk to maska w shaderze wokół końca pyska (`gore`: wierzchołki najdalej w przód, kość Head_2 / Head_3), nie dekal; kałuża to istniejąca plama pod zwłokami, u jedzonego świeża, większa i pod brzuchem. Flaga `{"feed": true}` nie weszła — nie ma ciała, które by jej potrzebowało.
 
 ## 1. Stan dziś
 

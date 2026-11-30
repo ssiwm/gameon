@@ -138,6 +138,7 @@ uniform float lit = 0.0;               // ciało świeci własnym kolorem (Ćma 
 uniform float raw = 0.0;               // 0..1: powierzchnia jako surowe, mokre ciało (rozbita płyta skorupy Łupacza, `_plate_mats`)
 uniform float char_amt = 0.0;          // 0..1: zwęglenie (płonące gniazdo, nest.gd `char`)
 uniform float ember = 0.0;             // żar w ciemnych szczelinach (płonące gniazdo; po zgaśnięciu słabo tli się w zwęglonym)
+uniform vec4 gore = vec4(0.0);         // xyz: koniec pyska w świecie, w: promień (m) — krew na pysku jedzącego Trzoska (TRZOSEK_REST_PLAN.md T2); 0 = bez
 //VERTEX
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -162,6 +163,14 @@ void fragment() {
 	EMISSION += c * lit;
 	ALBEDO = mix(ALBEDO, vec3(0.30, 0.06, 0.06) * (0.45 + 1.3 * dot(c, vec3(0.333))), raw);
 	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.20, 0.15, 0.12), char_amt);
+	float gore_k = 0.0;
+	if (gore.w > 0.0) {
+		// krew na pysku: ciemnoczerwona, mokra, z poszarpanym brzegiem — najgęstsza na końcu pyska, rzednie ku oczom
+		vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		float gd = distance(wp, gore.xyz) / gore.w + 0.18 * sin(wp.x * 140.0 + wp.y * 97.0) * sin(wp.z * 121.0 - wp.y * 63.0);
+		gore_k = 1.0 - smoothstep(0.55, 1.0, gd);
+		ALBEDO = mix(ALBEDO, vec3(0.055, 0.004, 0.005) * (0.6 + 0.8 * dot(c, vec3(0.333))), gore_k * 0.95);
+	}
 	if (ember > 0.0) {
 		// szczeliny = ciemniejsze od otoczenia (różnica z mipem ~32× mniejszym), nie cała ciemna tekstura; żar wędruje plamami
 		float lum = dot(c, vec3(0.333));
@@ -186,6 +195,7 @@ void fragment() {
 	}
 	ROUGHNESS = mix(ROUGHNESS, 0.32, raw);
 	ROUGHNESS = mix(ROUGHNESS, 0.92, char_amt);
+	ROUGHNESS = mix(ROUGHNESS, 0.18, gore_k);
 	METALLIC *= 1.0 - raw;
 }
 """
@@ -440,6 +450,8 @@ func motion_context(info: Dictionary) -> void:
 		_grab_hold = bool(info.get("grab_hold", false))
 	_vein_face = float(info.get("face", 0.0))
 	_rest_ok = bool(info.get("rest", false))
+	_feed_on = bool(info.get("feed", false))
+	_fed = bool(info.get("fed", false))
 	_burn_on = bool(info.get("burn", false))
 	_char_amt = float(info.get("char", 0.0))
 	_disguised = bool(info.get("disguised", false))
@@ -2086,6 +2098,9 @@ var _qlie := 0.0                             ## 0..1: waga leżenia „sfinks”
 var _qcurl := 0.0                            ## 0..1: waga leżenia zwiniętego (łeb na ziemi, tułów w łuk)
 var _rest_t := 0.0                           ## s czuwania bez celu (idle przy `_rest_ok`) — po REST_LIE_AFTER kładzie się
 var _rest_ok := false                        ## z view_info["rest"]: obudzony bez celu i bez śladu (stan AI wraca do domu / nasłuchuje)
+var _feed_on := false                        ## z view_info["feed"]: śpi na stanowisku przy zwłokach — je (TRZOSEK_REST_PLAN.md T2)
+var _fed := false                            ## z view_info["fed"]: jedzący (krew na pysku także po przebudzeniu)
+var _qeat := 0.0                             ## 0..1: waga klipu `eat`
 
 func _qhas(clip: String) -> bool:
 	return _ap != null and _ap.has_animation(clip)
@@ -2254,6 +2269,7 @@ func _pose_quad(anim: String, delta: float) -> void:
 	var s_attack: Array = []
 	var s_hit: Array = []
 	var s_death: Array = []
+	var s_eat: Array = []
 	var attack_clip := false
 	if _ap != null and _ap_name != "":
 		if not _qsamp.has("idle"):
@@ -2284,15 +2300,22 @@ func _pose_quad(anim: String, delta: float) -> void:
 			s_hit = _sample_quad(clampf(_clip_t / clip_duration("hit"), 0.0, 1.0) * _qlen(hn), hn)
 		if _dead and _qhas("death"):
 			s_death = _sample_quad(clampf(_dead_t / _death_dur(), 0.0, 1.0) * _qlen("death"), "death")
+		# jedzenie (TRZOSEK_REST_PLAN.md T2): nieobudzony na stanowisku przy zwłokach — pętla `eat` zamiast siadu i leżenia
+		var want_eat := _feed_on and anim == "sleep" and not _dead and _clip == "" and _air_w < 0.01 and _qhas("eat")
+		_qeat = move_toward(_qeat, 1.0 if want_eat else 0.0, delta / (EAT_IN if want_eat else REST_LIE_OUT))
+		if _qeat > 0.001:
+			s_eat = _sample_quad(fposmod(_lt() + _eat_ph(), _qlen("eat")), "eat")
 		# idle i bieg mieszamy kość po kości (płynne wejście i wyjście z biegu, bez przeskoku nóg); chód → galop wraz z prędkością
 		_mix_quad(_qsamp["idle"], 1.0)
 		if not s_run.is_empty():
 			_mix_quad(s_run, _qw)
 		if not s_gallop.is_empty():
 			_mix_quad(s_gallop, _qw * _gallop_w)
+		if not s_eat.is_empty():
+			_mix_quad(s_eat, _qeat * _qeat * (3.0 - 2.0 * _qeat))
 	# siad: Trzosek nieobudzony (sleep — pozycja startowa na mapie) i obudzony czekający (idle) siedzi; wstaje do biegu, zapowiedzi ataku (windup), ciosu, trafienia i w locie
 	if _qsamp.has("idle"):
-		var want_sit := (anim == "idle" or anim == "sleep") and not _dead and _clip == "" and _air_w < 0.01 and not _no_sit
+		var want_sit := (anim == "idle" or anim == "sleep") and not _dead and _clip == "" and _air_w < 0.01 and not _no_sit and not (_feed_on and anim == "sleep" and _qhas("eat"))
 		_qs = move_toward(_qs, 1.0 if want_sit else 0.0, delta * (3.0 if want_sit else 7.0))
 		if _qs > 0.001:
 			var k := _qs * _qs * (3.0 - 2.0 * _qs)
@@ -2378,6 +2401,9 @@ func _pose_quad(anim: String, delta: float) -> void:
 	if not _dead:
 		_sink_y = 0.0
 	_tilt.position = Vector3(shift, lift + _sink_y, 0.0)
+	if _qeat > 0.0 and is_inside_tree():
+		# jedzący: w głąb sceny (−z świata), nad ciało — zwłoki leżą za płaszczyzną gry; model zwrócony w lewo jest obrócony, więc oś z świata
+		_tilt.position += global_transform.basis.inverse() * Vector3(0.0, 0.0, EAT_Z * _qeat * _qeat * (3.0 - 2.0 * _qeat))
 	var lying := _qs * maxf(_qlie, _qcurl)
 	if not _dead and _clip == "":
 		_apply_heed(_heed_w * _qs * (1.0 - _air_w) * (1.0 - 0.3 * _qs * _qcurl))     # zwinięty obraca łeb słabiej (leży na nim)
@@ -2387,10 +2413,13 @@ func _pose_quad(anim: String, delta: float) -> void:
 			if hb >= 0:
 				var side := (_gp(0).basis * _sk.get_bone_global_rest(0).basis.inverse()).orthonormalized() * Vector3.RIGHT     # oś poprzeczna tułowia (u zwiniętego skręcona)
 				_rot_world(hb, side, deg_to_rad(REST_TIC_DEG) * _life.tic_k * lying)
+	if _qeat > 0.001 and not _dead:
+		_eat_jerk()
 	if not _dead and not _airborne and lying < 0.5:
 		_quad_support()                           # leżący: łapy ułożone w próbce na ziemi, IK stojącego rozprostowałby je
 	else:
 		_foot_locks.clear()
+	_gore_update()
 
 ## Cztery łapy: cele w świecie i IK bez rozciągania kości, także podczas kłapnięcia pyskiem.
 func _quad_support() -> void:
@@ -2624,6 +2653,113 @@ func _build_lie(idle: Array, curl: float) -> Array:
 		rots.append(_sk.get_bone_pose_rotation(bi))
 		poss.append(_sk.get_bone_pose_position(bi))
 	return [rots, poss]
+
+## Jedzenie (TRZOSEK_REST_PLAN.md T2): klip `eat` (Eating z wilka Quaterniusa) w pętli, przesunięty w fazie z ziarna egzemplarza; co EAT_JERK_GAP s
+## szarpnięcie — łeb i szyja w górę i w bok na EAT_JERK_S, jak przy odrywaniu kęsa. Wstawanie jak z leżenia (REST_LIE_OUT).
+const EAT_IN := 0.5                           ## s przejścia do jedzenia
+const EAT_JERK_GAP := Vector2(1.5, 3.0)       ## s między szarpnięciami (z ziarna, osobno dla każdego)
+const EAT_JERK_S := 0.35
+const EAT_JERK_DEG := Vector2(11.0, 7.0)      ## ° w górę (wokół osi poprzecznej) i w bok (wokół pionu)
+const EAT_Z := -0.16                          ## m: jedzący przesunięty w głąb (tylko obraz) — pysk nad zwłokami (view3d CORPSE_Z −0,3)
+const GORE_R := 0.18                          ## m świata: promień krwi na pysku jedzącego (wokół końca pyska)
+
+func _eat_ph() -> float:
+	return _life.pick * 7.0 if _life != null else 0.0
+
+func _eat_jerk() -> void:
+	var t := _lt() + _eat_ph()
+	# kolejne szarpnięcia w odstępach z ziarna: numer szarpnięcia → odstęp (bez stanu, ten sam przebieg przy każdym FPS)
+	var gap_mid := (EAT_JERK_GAP.x + EAT_JERK_GAP.y) * 0.5
+	var n := floorf(t / gap_mid)
+	var off := (fposmod(sin(n * 12.9898 + _eat_ph() * 78.233) * 43758.5453, 1.0) - 0.5) * (EAT_JERK_GAP.y - EAT_JERK_GAP.x)
+	var u := (t - n * gap_mid - maxf(off, 0.0)) / EAT_JERK_S
+	if u < 0.0 or u > 1.0:
+		return
+	var k := sin(PI * u) * (1.0 - u * 0.4) * _qeat
+	var side := 1.0 if fposmod(n, 2.0) < 1.0 else -1.0
+	for spec in [["tripo__Spine_4", 0.6], ["tripo__Head_0", 0.4]]:
+		var hb := _sk.find_bone(String(spec[0]))
+		if hb >= 0:
+			_rot_world(hb, Vector3.RIGHT, deg_to_rad(EAT_JERK_DEG.x) * k * float(spec[1]))
+			_rot_world(hb, Vector3.UP, deg_to_rad(EAT_JERK_DEG.y) * k * float(spec[1]) * side)
+
+## Krew na pysku jedzącego (shader `gore`): koniec pyska z siatki (`_muzzle_rest`), co klatkę przez bieżącą pozę jego kości do świata.
+func _gore_update() -> void:
+	if not _fed or _sk == null:
+		return
+	var tip := muzzle_world()
+	if tip == Vector3.INF:
+		return
+	for m in _mats:
+		(m as ShaderMaterial).set_shader_parameter("gore", Vector4(tip.x, tip.y, tip.z, GORE_R))
+
+## Koniec pyska w świecie (krew na pysku, testy: pysk nad ciałem). INF, gdy model nie ma siatki ze skórą.
+func muzzle_world() -> Vector3:
+	if _sk == null:
+		return Vector3.INF
+	var mz: Array = _muzzle_rest()
+	if int(mz[0]) < 0:
+		return Vector3.INF
+	return _sk.global_transform * (_gp(int(mz[0])) * (mz[1] as Vector3))
+
+static var _muzzle_cache: Dictionary = {}
+
+## Koniec pyska: średnia MUZZLE_N wierzchołków siatki najdalej w przód (−Z szkieletu, głowa) w pozie spoczynkowej, zakotwiczona w kości,
+## która ma w nich największą wagę (u Trzoska Head_2 / Head_3 — nie Head_0, bo pysk sięga 0,5 m przed nią). [kość, punkt w przestrzeni kości].
+const MUZZLE_N := 8
+func _muzzle_rest() -> Array:
+	if _muzzle_cache.has(kind):
+		return _muzzle_cache[kind]
+	var pts: Array = []                          # [z, punkt, {kość: waga}]
+	for node in _model.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.skin == null or mi.mesh == null:
+			continue
+		var xf := _transform_under(_sk, _model).affine_inverse() * _transform_under(mi, _model)
+		for surface in mi.mesh.get_surface_count():
+			var arrays := mi.mesh.surface_get_arrays(surface)
+			if arrays[Mesh.ARRAY_BONES] == null:
+				continue
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+			var per := bones.size() / vertices.size()
+			for v in vertices.size():
+				var point := Vector3.ZERO
+				var bw := {}
+				for slot in per:
+					var idx := v * per + slot
+					var w := weights[idx]
+					if w < 0.0001:
+						continue
+					var bone := mi.skin.get_bind_bone(bones[idx])
+					if bone < 0:
+						bone = _sk.find_bone(mi.skin.get_bind_name(bones[idx]))
+					if bone < 0:
+						continue
+					point += _sk.get_bone_global_rest(bone) * mi.skin.get_bind_pose(bones[idx]) * (xf * vertices[v]) * w
+					bw[bone] = float(bw.get(bone, 0.0)) + w
+				if pts.size() < MUZZLE_N or point.z < float(pts[-1][0]):
+					pts.append([point.z, point, bw])
+					pts.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) < float(y[0]))
+					if pts.size() > MUZZLE_N:
+						pts.pop_back()
+	var out := [-1, Vector3.ZERO]
+	if not pts.is_empty():
+		var tot := {}
+		var c := Vector3.ZERO
+		for p in pts:
+			c += p[1] as Vector3
+			for bn in (p[2] as Dictionary):
+				tot[bn] = float(tot.get(bn, 0.0)) + float(p[2][bn])
+		c /= float(pts.size())
+		var best := -1
+		for bn in tot:
+			if best < 0 or float(tot[bn]) > float(tot[best]):
+				best = int(bn)
+		out = [best, _sk.get_bone_global_rest(best).affine_inverse() * c]
+	_muzzle_cache[kind] = out
+	return out
 
 var _sink_y := 0.0
 
