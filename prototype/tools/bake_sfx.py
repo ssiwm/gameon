@@ -427,6 +427,7 @@ def build_enemies() -> None:
 
     _build_shell()
     _build_sleep()
+    _build_eat()
     bake_hybrid.enemies()                                  # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
 
 
@@ -635,6 +636,80 @@ def _chew(r: Rng) -> np.ndarray:
     out = jaw * .8 + crackle * .9
     _put(out, lips, r.uniform(.085, .105), 1.4)
     return out
+
+
+def _tear(r: Rng, dur: float) -> np.ndarray:
+    """Szarpnięcie mięsa (TRZOSEK_REST_PLAN.md T3): mokry, włóknisty trzask rwanej tkanki — gęstniejące mikrokliki (pękające włókna)
+    w paśmie 0,7–3 kHz na mokrym szumie, który narasta z napięciem i urywa się, gdy kęs puszcza. Bez tonu."""
+    n = ms(dur * 1000)
+    T = n / SR
+    fib = np.zeros(n)
+    t = .02
+    while t < T - .01:
+        c = d.filt(d.white(ms(2.5), r), "bp", vary(r, 1500.0, .45), 1.4) * d.env_perc(ms(2.5), .00005, .0006)
+        _put(fib, c, t, r.uniform(.25, 1.0) * (0.4 + 0.6 * t / T))
+        t += r.uniform(.002, .014) * (1.0 - .6 * t / T)         # coraz gęściej — włókna puszczają jedno po drugim
+    grain = np.abs(_norm_std(d.lp(d.white(n, r), 28.0)))          # rwanie: szum szarpany nierówno (~10–30 Hz), nie równy syk
+    wet = d.lp(d.filt(d.colored(n, r, .9), "bp", vary(r, 800.0, .2), .9), 3000.0) * np.clip(grain, 0.0, 2.5)
+    rel = T * r.uniform(.78, .9)                                 # chwila zerwania
+    env = d.env_pts(n, [(0, 0), (T * .15, .35), (rel, 1.0), (rel + .012, .25), (T, 0)])
+    snap = d.filt(d.white(ms(18), r), "bp", vary(r, 1900.0, .2), .9) * d.env_perc(ms(18), .0001, .004)
+    out = (d.lp(fib, 4500.0) * 1.0 + wet * .35) * env
+    _put(out, snap, rel, 1.1)
+    return out
+
+
+def _crunch(r: Rng) -> np.ndarray:
+    """Chrupnięcie kości: ostry trzask (klik 1,5–3 kHz), seria drobnych pęknięć i głuche tąpnięcie szczęki z szumu < 250 Hz (nie sinus)."""
+    n = ms(200)
+    out = np.zeros(n)
+    _put(out, tick(r, vary(r, 2300.0, .25), 2.0, 10, .0025), 0.0, 1.0)
+    t = .008
+    for _k in range(int(r.integers(3, 7))):
+        _put(out, tick(r, vary(r, 3200.0, .3), 2.5, 6, .0012), t, r.uniform(.25, .6))
+        t += r.uniform(.006, .022)
+    jaw = d.lp(d.colored(n, r, 1.1), 250.0) * d.env_pts(n, [(0, 0), (.003, 1), (.05, .3), (.2, 0)])
+    return out + jaw * 1.3
+
+
+def _build_eat() -> None:
+    """Jedzący Trzosek (TRZOSEK_REST_PLAN.md T3, enemy.gd `_sleep_sound` dla jedzącego, głos `eat`): szarpanie mięsa, chrupnięcie
+    kości, mlaskanie i przełknięcie, pod szarpnięciem ciche warczenie przez zaciśnięte zęby. Trzy warianty po ok. 1,5–2,5 s,
+    ~−22 LUFS jak odgłosy snu (w grze ściszane z odległością w małym kole) — w ciemności po uchu namierza się go wcześniej, niż widać w latarce.
+    Bez sinusów o zmiennej wysokości: mlaskanie Rzeźnika z nimi brzmiało jak bąble (poprawka #705)."""
+    for i in range(3):
+        r = Rng(0xF900 + i * 3253)
+        n = ms(2900)                                      # zapas; ciszę na końcu przycina finalize
+        x = np.zeros(n)
+        t = .04
+        if i != 1:                                        # 1 i 3: zaczyna od szarpnięcia z warczeniem
+            td = r.uniform(.38, .52)
+            m = ms(td * 1000)
+            gr = _snore(m, r, 34.0 + 4 * i, (("gutt", 1.0), ("o", .4)), voiced=.8, breath_f=380.0, sharp=2.0)
+            _put(x, d.lp(gr, 900.0) * d.env_pts(m, [(0, 0), (td * .3, .8), (td * .85, 1.0), (td, 0)]), t, .45)
+            _put(x, _tear(r, td), t + .02, 1.0)
+            t += td + r.uniform(.08, .14)
+        for _c in range(2 + i):                           # żucie: mlaśnięcia, co drugie z chrupnięciem
+            _put(x, _chew(r), t, r.uniform(.7, 1.0))
+            if _c % 2 == (i % 2):
+                _put(x, _crunch(r), t + r.uniform(.02, .05), r.uniform(.6, .9))
+            t += r.uniform(.17, .26)
+        if i == 1:                                        # 2: krótsze szarpnięcie w środku, bez warczenia
+            td = r.uniform(.3, .4)
+            _put(x, _tear(r, td), t + .05, .9)
+            t += td + .15
+            for _c in range(2):
+                _put(x, _chew(r), t, r.uniform(.6, .9))
+                t += r.uniform(.18, .24)
+        g = ms(160)                                       # przełknięcie: „glk” krtani jak u Rzeźnika
+        glk = tick(r, vary(r, 600.0, .1), 2.5, 12, .004) * .5
+        glk = np.concatenate([glk, np.zeros(g - len(glk))])
+        glk = glk + d.lp(d.colored(g, r, 1.2), 300.0) * d.env_pts(g, [(0, 0), (.004, 1), (.05, .35), (.16, 0)]) * 1.6
+        _put(x, glk, t + .08, .8)
+        k = ms(380)                                       # wydech przez nos po kęsie
+        _put(x, d.lp(_puff(k, r, 800.0, .8), 1800.0) * d.env_pts(k, [(0, 0), (.03, .7), (.12, .25), (.38, 0)]), t + .3, .35)
+        x = d.lp(x, 6000.0)
+        finalize("trzosek_eat_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12, keep_len=True), lufs=-22.0, fade_out_ms=100)
 
 
 def _build_sleep() -> None:

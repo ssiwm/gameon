@@ -529,6 +529,46 @@
    "supplier": "Chris Skyes",
    "license": "sonniss-gdc-2.0"
   },
+  "gore_bite_juicy": {
+   "kind": "lib",
+   "file": "sonniss/2016/MatiasMacSD - INFECTED ZONE/BiteCreakBloodJuicy_002.wav",
+   "sha256": "e849ab6b06746bd302e60d25907defa84d2d45efdf4c895713905ea5a2ae7cee",
+   "pack": "Sonniss GDC 2016 — INFECTED ZONE",
+   "supplier": "MatiasMacSD",
+   "license": "sonniss-gdc-2.0"
+  },
+  "gore_bones_crush": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 1of8/Articulated Sounds - Bones & Blood - Gore Elements/GORE Crack bones crush and break with tension.wav",
+   "sha256": "0cdc7e63766c29406150e98f7edb808a32e0d3d8b55fdd6d7d0075c496b839e7",
+   "pack": "Sonniss GDC 2018 — Bones & Blood - Gore Elements",
+   "supplier": "Articulated Sounds",
+   "license": "sonniss-gdc-2.0"
+  },
+  "gore_crunch_rip": {
+   "kind": "lib",
+   "file": "sonniss/2016/SoundBits -  Just Gore _ Add On/Crunch_Rip_024.wav",
+   "sha256": "1ca46fa0ee7e644a4cdf0309290efd850ae2a07728ad02ab95febef775b3903a",
+   "pack": "Sonniss GDC 2016 — Just Gore _ Add On",
+   "supplier": "SoundBits",
+   "license": "sonniss-gdc-2.0"
+  },
+  "gore_flesh_rip": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 5of8/Sound Spark LLC – Gore/Attack_Gore_Flesh_Rip_01.wav",
+   "sha256": "0f3b45ec72f633cd046b4f96d25cda5eb944ffce40cbcfe54e6faaee1efc1c48",
+   "pack": "Sonniss GDC 2019 — Gore",
+   "supplier": "Sound Spark LLC",
+   "license": "sonniss-gdc-2.0"
+  },
+  "gore_skin_peel": {
+   "kind": "lib",
+   "file": "sonniss/2023/344 Audio - Flesh, Bones & Gore/Skin Peel 04.wav",
+   "sha256": "a9660a9e929ea885e1e07bf72f55884f8a40915d5367af4c25e47dc2d97c8da2",
+   "pack": "Sonniss GDC 2023 — Flesh, Bones & Gore",
+   "supplier": "344 Audio",
+   "license": "sonniss-gdc-2.0"
+  },
   "grenade_launcher_smoke": {
    "kind": "lib",
    "file": "sonniss/2023/BluezoneCorp - Detonation - Explosion/Bluezone_BC0277_weapon_smoke_grenade_launcher_003.wav",

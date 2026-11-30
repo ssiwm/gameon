@@ -42,6 +42,7 @@ Odsłuch 2026-11-15, z nagrań: cała pogoda (WEATHER_PLAN.md W2–W4) — tło 
 podmuch, świst w oknie, grzmot (trzask, toczenie, drżenie szyb).
 Odsłuch 2026-11-25, z nagrań: Łupacz w skorupie — shell_ricochet, shell_crack, lupacz_squeal, claw_scrape.
 Odsłuch 2026-11-26, z nagrań: pancerna kula Łupacza (LUPACZ_PLAN.md L4) — shell_curl, shell_roll_loop; chwyt spod ziemi (L2) — mole_grab.
+Odsłuch 2026-11-30, z nagrań: jedzący Trzosek (TRZOSEK_REST_PLAN.md T3) — trzosek_eat, wersja „warstwy” (rwanie, gryzienie, kość, warkot).
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
 dry_fire, hkm9_ignite, kilof_swing, slepiec_attack, zyla_growl. Po odsłuchu w grze
 wymienione: Trzosek (owadzi terkot był za wysoki → pies z warkotem ogara), lądowanie (upadek ciała → buty na obie stopy).
@@ -1206,6 +1207,7 @@ def enemies() -> None:
     bc.hybrid(_keys("claw_scrape", 3), _claw_scrape_bake, CLAW_SCRAPE_NEEDS)
     bc.hybrid(_keys("trzosek_attack", 3), _trzosek_attack_bake, TRZOSEK_NEEDS)
     bc.hybrid(_keys("trzosek_death", 2), _trzosek_death_bake, TRZOSEK_NEEDS)
+    bc.hybrid(_keys("trzosek_eat", 3), _eat_layers_bake, EAT_LAYER_NEEDS)
     bc.hybrid(_keys("wolek_attack", 2), _wolek_attack_bake, WOLEK_ATTACK_NEEDS)
     bc.hybrid(_keys("wolek_death", 2), _wolek_death_bake, WOLEK_DEATH_NEEDS)
     bc.hybrid(_keys("slepiec_death", 2), _slepiec_death_bake, SLEPIEC_DEATH_NEEDS)
@@ -1593,6 +1595,57 @@ def ui() -> None:
 
 # (nazwa wersji, funkcja piekąca, potrzebne źródła) — przed decyzją; build_alts() piecze je do katalogu z --alts.
 # Pusto: wszystkie dotychczasowe rodziny mają werdykt.
+# --- Jedzący Trzosek (TRZOSEK_REST_PLAN.md T3): synteza `trzosek_eat` brzmiała źle (odsłuch 2026-11-30); z trzech propozycji z nagrań
+# (zombie jedzący ofiarę, dinozaur jedzący mięso, warstwy) wybrane „warstwy” — rwanie skóry, mokre gryzienie, chrupnięcie kości
+# i cichy warkot wilkołaka pod spodem. Zero głosu (harmoniczność źródeł ≤ 0,13), więc nie brzmi jak człowiek.
+EAT_LAYER_NEEDS = ["gore_flesh_rip", "gore_skin_peel", "gore_crunch_rip", "gore_bite_juicy", "gore_bones_crush", "werewolf_growl_06"]
+EAT_LUFS = -22.0
+
+
+def _eat_growl(i: int, n: int, semis: float = -2.0) -> np.ndarray:
+    """Cichy warkot przez zaciśnięte zęby pod jedzeniem: wycinek warkotu wilkołaka, przyciemniony, z łagodnym wejściem i wyjściem."""
+    g = d.lp(d.repitch(bc.src("werewolf_growl_06", 0.4 + 1.6 * i, 2.6), semis), 1400.0)
+    g = _unit(g[:n]) if len(g) >= n else _unit(np.concatenate([g, np.zeros(n - len(g))]))
+    return g * d.env_pts(n, [(0, 0), (.25, 1), (n / d.SR - .35, .8), (n / d.SR, 0)])
+
+
+def _eat_finish(key: str, x: np.ndarray) -> None:
+    x = d.filt(x, "hp", 70.0, order=2)
+    x = d.compress(_unit(x), thresh_db=-16.0, ratio=2.5, attack_ms=4.0)
+    finalize(key, d.reverb(_unit(x), ir("close"), wet=.12, keep_len=True), lufs=EAT_LUFS, fade_out_ms=120)
+
+
+# warstwy: [rwanie (źródło, start, długość), okna gryzienia w gore_bite_juicy, okno chrupania w gore_bones_crush]
+_EAT_LAYERS = ((("gore_flesh_rip", 0.0, 0.62), (6.65, 5.25), 9.35),
+               (("gore_skin_peel", 0.30, 0.85), (0.0, 3.95), 7.20),
+               (("gore_crunch_rip", 0.30, 0.55), (5.25, 6.65, 2.75), 21.65))
+
+
+def _eat_layers_bake() -> None:
+    for i, (tear, chews, crunch) in enumerate(_EAT_LAYERS):
+        n = ms(2300)
+        x = np.zeros(n)
+        t = .05
+        tr = d.repitch(bc.src(tear[0], tear[1], tear[2]), -2.0)
+        tr = _unit(tr * d.env_pts(len(tr), [(0, 0), (.01, 1), (len(tr) / d.SR - .06, 1), (len(tr) / d.SR, 0)]))
+        x[ms(t * 1000):ms(t * 1000) + len(tr)] += tr[: n - ms(t * 1000)] * .9
+        t += len(tr) / d.SR + .08
+        for k, c0 in enumerate(chews):                                 # mokre gryzienie: krótsze wycinki, co drugi z chrupnięciem kości
+            c = d.repitch(bc.src("gore_bite_juicy", c0, 0.5), -3.0)
+            c = _unit(c * d.env_pts(len(c), [(0, 0), (.005, 1), (.38, .8), (len(c) / d.SR, 0)]))
+            a = ms(t * 1000)
+            if a < n:
+                x[a:a + len(c)] += c[: n - a] * .8
+            if k == 0:
+                b = _unit(d.repitch(bc.src("gore_bones_crush", crunch, 0.45), -2.0))
+                b = b * d.env_pts(len(b), [(0, 1), (.3, .6), (len(b) / d.SR, 0)])
+                a2 = ms((t + .06) * 1000)
+                if a2 < n:
+                    x[a2:a2 + len(b)] += b[: n - a2] * .55
+            t += .42
+        _eat_finish("trzosek_eat_%d" % (i + 1), d.mix([(x, 1.0), (_eat_growl(i, n), .18)], n))
+
+
 CANDIDATES: tuple = ()
 
 

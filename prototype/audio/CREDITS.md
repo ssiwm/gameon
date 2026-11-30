@@ -81,6 +81,11 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | glass_impact_break | nagranie | Sonniss GDC 2023 — Broken Glass | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0274_glass_impact_break_002.wav |
 | glass_shards_smash | nagranie | Sonniss GDC 2017 — Shards Broken Glass | Chris Skyes | sonniss-gdc-2.0 | Glass,Shards,Smash,Medium Impact,Lots of Large Shards.wav |
 | glass_window_break | nagranie | Sonniss GDC 2017 — Shards Broken Glass | Chris Skyes | sonniss-gdc-2.0 | Window,Small,Break,Medium Impact,Large Amount of Clinking Pieces.wav |
+| gore_bite_juicy | nagranie | Sonniss GDC 2016 — INFECTED ZONE | MatiasMacSD | sonniss-gdc-2.0 | BiteCreakBloodJuicy_002.wav |
+| gore_bones_crush | nagranie | Sonniss GDC 2018 — Bones & Blood - Gore Elements | Articulated Sounds | sonniss-gdc-2.0 | GORE Crack bones crush and break with tension.wav |
+| gore_crunch_rip | nagranie | Sonniss GDC 2016 — Just Gore _ Add On | SoundBits | sonniss-gdc-2.0 | Crunch_Rip_024.wav |
+| gore_flesh_rip | nagranie | Sonniss GDC 2019 — Gore | Sound Spark LLC | sonniss-gdc-2.0 | Attack_Gore_Flesh_Rip_01.wav |
+| gore_skin_peel | nagranie | Sonniss GDC 2023 — Flesh, Bones & Gore | 344 Audio | sonniss-gdc-2.0 | Skin Peel 04.wav |
 | grenade_launcher_smoke | nagranie | Sonniss GDC 2023 — Detonation - Explosion | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0277_weapon_smoke_grenade_launcher_003.wav |
 | heartbeat_stetho | nagranie | Sonniss GDC 2016 — STETHOSCOPE | ShapingWaves | sonniss-gdc-2.0 | SW002_Stethoscope_Chest_Heart_Heartbeat_Blood_Flow_A.wav |
 | hellhound_idle | nagranie | Sonniss GDC 2020 — Monsters | SmartSoundFX | sonniss-gdc-2.0 | HELLHOUND Idle Weak 03.wav |

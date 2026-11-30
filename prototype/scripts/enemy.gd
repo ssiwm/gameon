@@ -431,6 +431,10 @@ const SLEEP_SOUND_GAP := Vector2(4.5, 10.0)   ## s między odgłosami snu jedneg
 var _sleep_snd_t := -1.0                 ## s do następnego odgłosu snu (<0: rozlosować przy zaśnięciu)
 var _sleep_rng: RandomNumberGenerator
 static var stat_sleep_sounds := 0       ## licznik zagranych odgłosów snu (enemy_test)
+## Jedzący (TRZOSEK_REST_PLAN.md T3): odstęp między początkami odgłosów jedzenia (głos `eat`, 1,6–2,3 s) — gęściej niż sen, ale bez nakładania;
+## przerwy 1–3,5 s, więc przy ciele słychać prawie ciągłe szarpanie i mlaskanie.
+const EAT_SOUND_GAP := Vector2(3.0, 5.5)
+static var stat_eat_sounds := 0         ## licznik zagranych odgłosów jedzenia (enemy_test)
 const HEED_MULT := 1.6                   ## IDLE_PLAN.md A5: śpiący obraca głowę za hałasem za słabym albo za dalekim, żeby obudzić — do tylu × zasięgu słyszenia
 const HEED_HOLD := 2.0                   ## s patrzenia w stronę hałasu (potem głowa wraca)
 const HEED_RPC_GAP_MS := 350             ## serwer: najczęstsze powiadomienie klientów o tym samym wrogu (bieg gracza to hałas co 0,5 s)
@@ -1790,26 +1794,32 @@ func _voice(event: String) -> void:
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
 ## od słuchacza (latarka budzi, więc w ciemności to główny sposób, żeby namierzyć śpiącego). Lokalnie u każdego (bez sieci i bez hałasu
 ## w NoiseMgr — śpiący nie budzi sam siebie ani sąsiadów). Rodzaj bez „sleep" w `enemy_defs.gd: voice` śpi cicho.
+## Jedzący (T3) zamiast snu gra głos `eat` co EAT_SOUND_GAP — w tym samym kole SLEEP_SOUND_R, więc w ciemności słychać go wcześniej, niż widać.
 func _sleep_sound(delta: float) -> void:
 	if active or not alive or not visible:
 		_sleep_snd_t = -1.0
 		return
-	var v: Array = EnemyDefs.voice(kind, "sleep")
+	var eat := feeding()
+	var v: Array = EnemyDefs.voice(kind, "eat" if eat else "sleep")
 	if v.is_empty():
 		return
+	var gap: Vector2 = EAT_SOUND_GAP if eat else SLEEP_SOUND_GAP
 	if _sleep_rng == null:
 		_sleep_rng = RandomNumberGenerator.new()
 		_sleep_rng.seed = hash(String(name)) ^ 0x51ee9
 	if _sleep_snd_t < 0.0:
-		_sleep_snd_t = _sleep_rng.randf_range(1.0, SLEEP_SOUND_GAP.y)      # pierwszy odgłos rozrzucony, żeby wataha nie chrapała chórem
+		_sleep_snd_t = _sleep_rng.randf_range(1.0, gap.y)      # pierwszy odgłos rozrzucony, żeby wataha nie chrapała chórem
 	_sleep_snd_t -= delta
 	if _sleep_snd_t > 0.0:
 		return
-	_sleep_snd_t = _sleep_rng.randf_range(SLEEP_SOUND_GAP.x, SLEEP_SOUND_GAP.y)
+	_sleep_snd_t = _sleep_rng.randf_range(gap.x, gap.y)
 	var fade := sleep_fade_db(global_position.distance_to(Audio.listener_pos()))
 	if is_inf(fade):
 		return
-	stat_sleep_sounds += 1
+	if eat:
+		stat_eat_sounds += 1
+	else:
+		stat_sleep_sounds += 1
 	Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]) + fade, float(v[3]))
 
 ## Dodatkowe ściszenie odgłosu snu z odległości [dB]: 0 tuż przy wrogu, opada do zera na SLEEP_SOUND_R, dalej -INF (nie grać).
