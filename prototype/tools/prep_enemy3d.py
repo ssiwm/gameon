@@ -23,7 +23,7 @@ OUT = os.path.join(ROOT, "prototype", "art", "enemy3d")
 # rodzaj: (plik źródłowy, animacja z pliku, obrót wokół pionu dla modeli statycznych bez rigu lub None, liczba trójkątów, tekstura px)
 # Modele statyczne (Ćma, gniazdo, Żyła, Pijawka) są animowane deformacją wierzchołków w shaderze (`enemy3d.gd`), więc dostają układ jak w wypieku
 # `concept/static_tripo_bake.py`: obrót ROT_Z, postawienie na podłodze (z = 0) i wyśrodkowanie w x, y.
-UVKEEP = {"kaplan", "rzeznik", "zerca", "slepiec"}             ## rodzaje z atlasem z TRELLIS-a lub Meshy: decymacja z `--uvkeep`
+UVKEEP = {"kaplan", "rzeznik", "zerca", "slepiec", "podsluchacz"}           ## rodzaje z atlasem z TRELLIS-a lub Meshy: decymacja z `--uvkeep`
 # rodzaje z wtórnym ruchem (`rig_secondary.py`): wynik idzie do art_src/enemies_f4/<rodzaj>_base.glb, a łańcuchy dokłada rig_secondary.py
 SECONDARY = {"kaplan", "rzeznik"}
 SURFACE_WEIGHTS: set = set()                ## (Rzeźnik v1 z TRELLIS-a; v2 ma wagi z `rig_trellis.py`)
@@ -40,7 +40,8 @@ KINDS = {
     "zerca": ("../../enemies_f4/zerca_rig.glb", False, None, 30000, 2048),
     # Ślepiec v2 (ANIM_QUALITY_PLAN.md A6e): koncept Flux → Meshy image-to-3D + auto-rig → rig_trellis.py --joints --claws (16 kości pazurów)
     "slepiec": ("../../enemies_f4/slepiec_rig.glb", False, None, 30000, 2048),
-    "podsluchacz": ("podsluchacz_01_rig.glb", False, None, 6000, 1024),
+    # Podsłuchacz v2 (ANIM_QUALITY_PLAN.md A6f): koncept Flux → Meshy image-to-3D + auto-rig → rig_trellis.py --joints --claws (16 kości pazurów)
+    "podsluchacz": ("../../enemies_f4/podsluchacz_rig.glb", False, None, 30000, 2048),
     "stalker": ("stalker_01_rig.glb", False, None, 6000, 1024),
     "skoczek": ("skoczek_01_rig.glb", False, None, 6000, 1024),
     "trzosek": ("trzosek_01_clips.glb", True, None, 6000, 1024),          # klipy wilka (retarget_quad.py) na rigu z Tripo
