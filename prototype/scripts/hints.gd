@@ -48,6 +48,7 @@ const TIPS := [
 	["samples", "SAMPLES (from elites, bosses and side goals) go to the LAB bench here in the safe room ({interact}): they research parts for special weapons"],
 	["service_open", "Weapon wear is on: the MAINTENANCE table ({interact}) cleans your guns and swaps worn barrels and springs. Dirty guns jam"],
 	["lathe_open", "The LATHE downstairs is running ({interact}): it machines parts from schematics and sharpens blades"],
+	["dud", "Too close: the WRATH-4 fuze arms only after about 6 m of flight, so the grenade just bounces off. Up close, switch to buckshot ({ammo_type})"],
 	["magdrop", "A quick tap of {reload} drops the magazine with the rounds still in it — crouch ({crouch}) over it to get them back. Hold {reload} for a slower reload that keeps them"],
 ]
 
@@ -139,7 +140,8 @@ func _collect(p: Node) -> void:
 	_queue("dig_scanner", dig_near, false)
 	_queue("firemode", _session > 90.0 and p.weapons != null and p.weapons.cur().burst_size > 0, true)
 	_queue("jam", p.weapons != null and int(p.weapons.jam_count) > 0, true)                  # pierwsze zacięcie (etap 4a)
-	_queue("magdrop", p.weapons != null and int(p.weapons.dropped_mags) > 0, true)          # szybkie przeładowanie upuściło magazynek z nabojami (etap 3c)
+	_queue("magdrop", p.weapons != null and int(p.weapons.dropped_mags) > 0, true)
+	_queue("dud", p.weapons != null and int(p.weapons.duds) > 0, true)                       # niewypał WRATH-4 z bliska (1.7.737)          # szybkie przeładowanie upuściło magazynek z nabojami (etap 3c)
 	# chwilowe: gdy sytuacja minie, zanim przyjdzie kolej, podpowiedź przepada
 	_queue("uneasy", NoiseMgr.level >= NoiseMgr.UNEASY_THRESHOLD or NoiseMgr.stalker_awake, false)
 	var alone := p.get_tree().get_nodes_in_group("players").filter(func(q: Node) -> bool: return not q.is_queued_for_deletion()).size() == 1

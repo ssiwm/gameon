@@ -4,8 +4,8 @@ extends RefCounted
 ## pośrodku. Kamera trzyma oba pokłady w kadrze (CAM_LOCK): przy zbliżeniu NORMAL kadr ma 11,25 kafla, pas stropu do podłogi piwnicy — 11.
 ## PARTER (wiersz podłogi 9), od lewej w kolejności „co robi drużyna po powrocie”: śluza (dwa punkty startu S, szafki osobiste p: [E] perki
 ## i wygląd) → warsztat (stół konserwacji j: [E] czyszczenie i części eksploatacyjne; ława h: [E] panel broni, części i zaopatrzenia za złom)
-## → pion (kol. 21–26) → drzwi strzelnicy FPP (RANGE_DOOR) → zbrojownia (a, dwie gabloty g po cztery bronie: SPREAD-12, PELLET-8, LR-7,
-## HKM-9, WRATH-4, SPECTER-1, FALCON-6, SINEW-6, a) → radiostacja z prognozą pogody (R i okno, weather.gd) → odprawa następnej misji
+## → pion (kol. 21–26) → drzwi strzelnicy FPP (RANGE_DOOR) → zbrojownia (a, trzy gabloty g po trzy bronie: M-83, SPREAD-12, PELLET-8 | LR-7,
+## HKM-9, WRATH-4 | SPECTER-1, FALCON-6, SINEW-6, a) → radiostacja z prognozą pogody (R i okno, weather.gd) → odprawa następnej misji
 ## (tablica n) w strefie wyjścia (LAUNCH_ZONE).
 ## PIWNICA (wiersz podłogi 14): kwatery (skrytka H, ściana wyników v) → pracownia elektroniki i próbek (c: [E] badania części broni
 ## specjalnych) i tokarka ze szlifierką (d: [E] części ze schematów, ostrzenie broni białej) pod ławą → pion → prasa elaboracyjna
@@ -24,7 +24,9 @@ const OBJECTIVE := "hub"
 const ENEMY_HP := 1.0
 const UNDERGROUND_ROW := 99               ## poza mapą: bez „głębi" (ambient, straszaki)
 ## Broń w gablotach („g": CABINET_SLOTS sztuk na gablotę, od lewej gabloty i od górnego rzędu): drużyna wymienia ekwipunek przed misją.
-const WEAPONS := [Weapons.SPREAD12, Weapons.SRUT8, Weapons.LR7, Weapons.HKM9, Weapons.GNIEW4, Weapons.WIDMO1, Weapons.SOKOL6, Weapons.CIEGNO6]
+## Od 1.7.737 trzy gabloty po trzy: pierwsza ze zwykłą bronią palną (M-83 na górnym haku — wcześniej nie wisiał nigdzie, więc wymieniony na broń
+## specjalną przepadał po wyjściu na misję), dwie ze specjalną. Liczba broni = gabloty × CABINET_SLOTS (level.gd rozdaje haki modulo).
+const WEAPONS := [Weapons.M83, Weapons.SPREAD12, Weapons.SRUT8, Weapons.LR7, Weapons.HKM9, Weapons.GNIEW4, Weapons.WIDMO1, Weapons.SOKOL6, Weapons.CIEGNO6]
 const ACCENTS := []
 ## Strefa startu przed drzwiami wyjścia na prawym końcu parteru: [pierwsza kolumna, ostatnia kolumna, wiersz podłogi].
 const LAUNCH_ZONE := [46, 51, 9]
@@ -80,7 +82,7 @@ const ROOMS := [
 ## Tabliczka stanowiska stoi nad nim na ścianie tylnej; uśpione stanowisko (zużycie wyłączone, pracownia bez próbek, tokarka bez schematu) ma
 ## ją przygaszoną. Strzałki przy pionie: w dół na parterze, w górę w piwnicy.
 const SIGNS := [
-	[7, 9, "LOCKER", ""], [12, 9, "MAINTENANCE", ""], [16, 9, "WORKSHOP", ""], [35, 9, "ARMORY", ""], [43, 9, "RADIO", ""],
+	[7, 9, "LOCKER", ""], [12, 9, "MAINTENANCE", ""], [16, 9, "WORKSHOP", ""], [36, 9, "ARMORY", ""], [43, 9, "RADIO", ""],
 	[4, 14, "QUARTERS", ""], [12, 14, "LAB", ""], [17, 14, "LATHE", ""], [30, 14, "AMMO PRESS", ""], [36, 14, "PYROTECHNICS", ""],
 	[46, 14, "ENGINE ROOM", ""],
 	[23, 9, "BASEMENT", "down"], [25, 14, "GROUND FLOOR", "up"],
@@ -98,7 +100,7 @@ const FRONT_SKIP := []                     ## [c0, c1] bez pierwszego planu
 ## Radio: kolejne linie pokazuje HUD w pierwszych sekundach pobytu.
 const RADIO := ["...the transmitter is still humming. Whatever listens out there heard it too.", "Restock. Swap guns at the armory. Check the board for the next job."]
 const RACKS := true                       ## broń z „g" stoi w miejscu (ekspozycja)
-const CABINET_SLOTS := 4                  ## każde „g" to gablota na tyle broni (cabinet.gd)
+const CABINET_SLOTS := 3                  ## każde „g" to gablota na tyle broni (cabinet.gd); 3 gabloty × 3 = WEAPONS
 const AMBIENT := Color(0.15, 0.108, 0.075, 1.0)     ## cieplejsza i jaśniejsza ciemność: tu jest bezpiecznie
 const BRIEF := ""
 
@@ -111,7 +113,7 @@ const MAP := [
 	"CbbblbbbbbbbbblbbbbbbbblbbbbbbbblbbbbbbblbbbbbbblbbbC",
 	"CbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbC",
 	"CbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbC",
-	"CbSbSbbpbbbbjbbbhbbbbbbbbbbbbbbbabgbbgbabbRbbbbbbnbbC",
+	"CbSbSbbpbbbbjbbbhbbbbbbbbbbbbbbabgbbgbbgabRbbbbbbnbbC",
 	"CCCCCCCCCCCCCCCCCCCCC======CCCCCCCCCCCCCCCCCCCCCCCCCC",
 	"CbbblbbbbbbbbblbbbblbbbbbbbblbbbbbblbbbbbbblbbbbblbbC",
 	"Cbbbbbbbbbbbbbbbbbbbb===bbbbbbbbbbbbbbbbbbbbbbbbbbbbC",

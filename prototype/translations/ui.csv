@@ -842,6 +842,7 @@
 "Weapon handling","Obsługa broni"
 "REALISTIC","REALISTYCZNA"
 "A quick tap of {reload} drops the magazine with the rounds still in it — crouch ({crouch}) over it to get them back. Hold {reload} for a slower reload that keeps them","Stuknięcie {reload} wyrzuca magazynek z nabojami, które w nim zostały — kucnij ({crouch}) nad nim, żeby je odzyskać. Przytrzymanie {reload} to wolniejsze przeładowanie, które je zachowuje"
+"Too close: the WRATH-4 fuze arms only after about 6 m of flight, so the grenade just bounces off. Up close, switch to buckshot ({ammo_type})","Za blisko: zapalnik WRATH-4 uzbraja się dopiero po ok. 6 m lotu, więc granat tylko się odbija. Z bliska przełącz na kartacz ({ammo_type})"
 "Jammed! Tap {reload} to clear it. A dirty gun jams more often — clean it at the maintenance table in the safe room","Zacięcie! Stuknij {reload}, by je usunąć. Brudna broń zacina się częściej — wyczyść ją przy stole konserwacji w kryjówce"
 "Weapon reliability","Niezawodność broni"
 "STANDARD","STANDARD"

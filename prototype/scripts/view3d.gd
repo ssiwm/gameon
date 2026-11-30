@@ -3642,6 +3642,7 @@ const CAB_H := 2.1                          ## wysokość [m]
 const CAB_D := 0.42                         ## głębokość [m]
 const CAB_BACK_Z := -1.80                   ## plecy gabloty (jak deska stojaka)
 const CAB_ROWS := [1.74, 1.38, 1.02, 0.66]  ## wysokość osi broni w kolejnych rzędach od góry [m]
+const CAB_ROWS_3 := [1.68, 1.2, 0.72]       ## to samo dla gabloty na trzy bronie (kryjówka od 1.7.737): rzędy równo na tej samej wysokości, bez pustego dołu
 const CAB_SHELF_Y := 0.30                   ## półka na dole [m]
 const CAB_GUN_Z := 0.12                     ## oś broni przed tłem [m]
 const CAB_SEL_OUT := 0.13                   ## wybrana broń w oględzinach wysuwa się tyle ku szybie [m] (do 1.7.430: 0,07)
@@ -3885,7 +3886,7 @@ func _sync_guns() -> void:
 			# gablota: broń na haku w swoim rzędzie, na osi gabloty (meta „cab_x"), środek bryły na wysokości rzędu
 			var slot := int((g[0] as Node).get_meta("slot"))
 			var hh := float(g[13]) * 0.5
-			pv.position = Level3D.px_to_m(Vector2(float((g[0] as Node).get_meta("cab_x")), floor_px.y + 2.0)) 					+ Vector3(0.0, float(CAB_ROWS[mini(slot, CAB_ROWS.size() - 1)]) - hh, CAB_BACK_Z + CAB_GUN_Z + CAB_SEL_OUT * sway)
+			pv.position = Level3D.px_to_m(Vector2(float((g[0] as Node).get_meta("cab_x")), floor_px.y + 2.0)) 					+ Vector3(0.0, _cab_row(slot) - hh, CAB_BACK_Z + CAB_GUN_Z + CAB_SEL_OUT * sway)
 		else:
 			# stojak: broń na półce (podłoga = początek pickupu), stan blokady z warsztatu
 			pv.position = Level3D.px_to_m(floor_px) + Vector3(0.0, (RACK_UP_PX + RACK_SHELF_PX * RACK_SCALE - 2.6) * PX, float(g[3]))
@@ -4014,6 +4015,11 @@ func _local_cabinet_near() -> int:
 				return int(it.get_meta("cabinet"))
 	return -1
 
+## Wysokość osi broni w rzędzie `s` gabloty [m]: gabloty na trzy bronie (CABINET_SLOTS mapy = 3) mają rzędy CAB_ROWS_3, inne CAB_ROWS.
+func _cab_row(s: int) -> float:
+	var rows: Array = CAB_ROWS_3 if _level != null and int(_level.get("_cab_slots")) == 3 else CAB_ROWS
+	return float(rows[clampi(s, 0, rows.size() - 1)])
+
 func _build_cabinet(n: Node2D) -> Dictionary:
 	var root := Node3D.new()
 	root.name = "Cabinet%d" % int(n.get("index"))
@@ -4040,7 +4046,7 @@ func _build_cabinet(n: Node2D) -> Dictionary:
 	var slots := int(n.get("slots"))
 	for s in mini(slots, CAB_ROWS.size()):
 		for hx in [-0.2, 0.2]:
-			_cab_box(root, Vector3(0.018, 0.05, 0.1), Vector3(hx, float(CAB_ROWS[s]) - 0.11, -D + 0.07), hook)
+			_cab_box(root, Vector3(0.018, 0.05, 0.1), Vector3(hx, _cab_row(s) - 0.11, -D + 0.07), hook)
 	# ślady pustych haków: płaska, jaśniejsza sylwetka broni na filcu (widać, czego brakuje — broń jest w czyichś rękach)
 	var ghosts: Array = []
 	var weps: Array = _level.get("_weapons") if _level.get("_weapons") != null else []
@@ -4051,7 +4057,7 @@ func _build_cabinet(n: Node2D) -> Dictionary:
 		if wi < weps.size():
 			gh = _cab_gun(String(Weapons.def(int(weps[wi])).key))
 		if gh != null:
-			gh.position = Vector3(0.0, float(CAB_ROWS[s]), -D + 0.028)
+			gh.position = Vector3(0.0, _cab_row(s), -D + 0.028)
 			gh.scale = Vector3(1.0, 1.0, 0.04)
 			for m in gh.find_children("*", "MeshInstance3D", true, false):
 				(m as MeshInstance3D).material_override = ghost_m
@@ -6337,6 +6343,46 @@ func mirror_casing(body: RigidBody2D, big: bool) -> void:
 	if _casings.has(body.get_instance_id()) and is_instance_valid(_casings[body.get_instance_id()][1]):
 		(_casings[body.get_instance_id()][1] as Node).queue_free()       # ogólna bryłka z `mirror_debris`
 	_casings[body.get_instance_id()] = [body, mi, randf_range(-0.5, 0.5)]
+
+## Niewypał 40 mm (Vfx.dud): oliwkowy granat — walec 4 × 10 cm z mosiężnym denkiem, prowadzony przez ciało 2D jak łuska.
+func mirror_dud(body: RigidBody2D) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.02
+	cm.bottom_radius = 0.02
+	cm.height = 0.1
+	cm.radial_segments = 10
+	cm.rings = 0
+	mi.mesh = cm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.27, 0.3, 0.17)
+	m.metallic = 0.3
+	m.roughness = 0.55
+	mi.material_override = m
+	var base := MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.0205
+	bm.bottom_radius = 0.0205
+	bm.height = 0.03
+	bm.radial_segments = 10
+	bm.rings = 0
+	base.mesh = bm
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(0.72, 0.55, 0.25)
+	bmat.metallic = 0.85
+	bmat.roughness = 0.35
+	base.material_override = bmat
+	base.position = Vector3(0.0, -0.035, 0.0)
+	mi.add_child(base)
+	for g in [mi, base]:
+		(g as GeometryInstance3D).layers = LAYER_ACTORS
+		(g as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta("drop", 1.0 * PX - cm.top_radius)
+	_world.add_child(mi)
+	body.modulate = Color(1, 1, 1, 0)
+	if _casings.has(body.get_instance_id()) and is_instance_valid(_casings[body.get_instance_id()][1]):
+		(_casings[body.get_instance_id()][1] as Node).queue_free()       # ogólna bryłka z `mirror_debris`
+	_casings[body.get_instance_id()] = [body, mi, randf_range(-0.2, 0.2)]
 
 func _sync_casings() -> void:
 	for id in _casings.keys():
