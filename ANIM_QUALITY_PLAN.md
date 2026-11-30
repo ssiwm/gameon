@@ -7,7 +7,7 @@ zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (�
 przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4). A3b w 1.7.724 — ruszanie i zatrzymanie z kodu
 (`Char3D.transitions`, wynik w A3 pkt 4). A3 pkt 5 w 1.7.725 — mieszanie z bezwładnością przy przerwanym ruchu
 (`Char3D.inertia`, wynik w A3 pkt 5). A6d w 1.7.727 — nowa Żerca z Meshy, pazury pełzacza zginane z kodu
-(wynik w A6). A6e w 1.7.728 — nowy Ślepiec z Meshy, garb z profilu (wynik w A6). A6f w 1.7.729 — nowy Podsłuchacz z Meshy (wynik w A6). A6g w 1.7.730 — nowy Stalker z Meshy, pochylenie z profilu (wynik w A6). Skoczek zostaje z Tripo (wynik w A6).
+(wynik w A6). A6e w 1.7.728 — nowy Ślepiec z Meshy, garb z profilu (wynik w A6). A6f w 1.7.729 — nowy Podsłuchacz z Meshy (wynik w A6). A6g w 1.7.730 — nowy Stalker z Meshy, pochylenie z profilu (wynik w A6). Skoczek zostaje z Tripo (wynik w A6). A6h w 1.7.731 — reakcja Łupacza na trafienie; Łupacz i Trzosek bez nowych modeli (wynik w A6).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -504,6 +504,19 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
   niż biodra) — auto-rig Meshy źle w 3/3 wariantach (dłonie i stopy na wysokości bioder), `rig_trellis.py` bez `--joints` też.
   Skoczek ma w grze 17 px wysokości, 6k trójkątów z Tripo wystarcza — zostaje stary model bez kości pazurów. Gdyby wracać:
   przysiad „małpi” + skrypt Blendera przestawiający spoczynek nóg przez IK. Próby w `C:\deadair87\meshy_out\skoczek_v2\`.
+- **Łupacz i Trzosek — przegląd (2026-11-30).** Modele zostają. Łupacz ma model z Meshy z 25.11 (30k, 2048 px), własny rig
+  `rig_lupacz.py` (20 kości) i 7 własnych klipów; łapy-łopaty nie potrzebują kości palców. Trzosek (Tripo, 6k, 1024 px, klipy wilka
+  Quaterniusa z `retarget_quad.py`) ma w grze ok. 21 px długości — jak przy Skoczku, wyższa rozdzielczość nic nie da; wszystkie stany
+  mają klip (siad i drzemka z kodu), trafienie z klipu `hit_l` / `hit_r` na zmianę (kierunek „w stronę kamery / od niej” nie czytałby
+  się z boku). Luka: Łupacz w ogóle nie reagował na trafienie — brak klipu „hit”, a `_pose_burrower` pomijał reakcję.
+  Zrzuty `C:\deadair87\reports\lupacz-trzosek\` (`states.png`, `strip_*.png`, `closeup.png`).
+- **A6h (1.7.731) — reakcja Łupacza na trafienie.** Łupacz w `HIT_SPRING_KINDS` (licznik, seria, połowa siły w zapowiedzi jak w A6),
+  sprężynę nakłada `_burrow_hit` na pozę z klipu: przechył całego ciała od źródła (`BURROW_HIT.x` × kąt tułowia dwunożnych:
+  ok. 9° na trafienie, seria do 17,6°) wokół osi przy podłodze po drugiej stronie — nadgarstek tylnej łapy albo czubek przedniego
+  pazura (oś przy nadgarstku przedniej łapy wbijała pazury w podłogę) — odsunięcie od źródła, garb (Spine w górę, Chest w dół),
+  szarpnięcie łba. Ogon przy trafieniu z przodu zachowuje kierunek (za osią przechyłu schodził pod podłogę). W kuli (`curl`, toczenie,
+  na grzbiecie) bez reakcji i bez zaległej sprężyny. Test: `test_enemy_motion.gd` (`_burrow_hit_check`). Zrzut
+  `C:\deadair87\reports\lupacz-trzosek\hit_po.png`.
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
@@ -549,7 +562,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie (A3b **1.7.724**), bezwładność (**1.7.725**) | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz — **1.7.723** | 1 d | A0 |
-| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722**, A6d Żerca v2 **1.7.727**, A6e Ślepiec v2 **1.7.728**, A6f Podsłuchacz v2 **1.7.729**, A6g Stalker v2 **1.7.730** | 2–3 d | A1 (sprężyna trafienia) |
+| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722**, A6d Żerca v2 **1.7.727**, A6e Ślepiec v2 **1.7.728**, A6f Podsłuchacz v2 **1.7.729**, A6g Stalker v2 **1.7.730**, A6h Łupacz **1.7.731** | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu — **1.7.726** (łatki GLB zamiast przebudowy, zob. „Wynik” w A5) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba — **zamknięty 2026-11-29**, zostaje UAL (krok mocapu 5–9× za krótki na prędkość gry) | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |

@@ -946,7 +946,9 @@ const BLEND_RATE := 9.0                    ## 1/s: tempo przechodzenia między p
 ## Reakcja na trafienie z kodu (ANIM_QUALITY_PLAN.md A6): dwunożni bez klipu trafienia — sprężyna drugiego rzędu jak u graczy (char3d.gd A1,
 ## te same HIT_OMEGA i HIT_ZETA). Kolejne trafienia dodają się do trwającego ruchu, więc dwa trafienia w jednym błysku to dwa szarpnięcia.
 ## Wołek i czworonogi zostają przy klipie „hit” (CLIP_DUR); Stalker nie reaguje wcale — jest nieśmiertelny i nie podaje `hit_seq` ani błysku.
-const HIT_SPRING_KINDS := ["slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik"]
+## Łupacz (A6h) ma tę samą sprężynę, ale nakładaną na pozę z własnych klipów (`_burrow_hit`) — klipu trafienia nie ma, a `_pose_burrower`
+## nie pokazywał żadnej reakcji.
+const HIT_SPRING_KINDS := ["slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik", "lupacz"]
 ## Szczyt pojedynczego trafienia (× `clip_amp`): tułów (°, od źródła), ugięcie (m), ręce (m, dłonie odrzucone od źródła i w górę), biodra (m, od źródła)
 const HIT_REACT := Vector4(13.0, 0.04, 0.15, 0.035)
 const HIT_MAX := Vector4(22.0, 0.09, 0.26, 0.06)    ## limity serii trafień
@@ -2034,6 +2036,8 @@ func _pose_burrower(anim: String) -> void:
 	_tilt.basis = Basis.IDENTITY
 	_pivot.basis = Basis.from_scale(Vector3.ONE * _scale)
 	if _pose_ball():
+		_hr_x = Vector4.ZERO                                     # kula: płyty przyjmują kulę bez wzdrygnięcia (×0,15), po rozwinięciu bez zaległej reakcji
+		_hr_v = Vector4.ZERO
 		return
 	if _grab_hold:
 		clip = "attack"                                          # stoi dęba w dołku: przednie łapy trzymają nogę, ryj w górę, szarpie
@@ -2059,6 +2063,36 @@ func _pose_burrower(anim: String) -> void:
 		t = fposmod(_phase / TAU, 1.0) * _qlen(clip)
 	_ap.assigned_animation = clip
 	_ap.seek(t, true)
+	_burrow_hit()
+
+## Reakcja Łupacza na trafienie (ANIM_QUALITY_PLAN.md A6h): sprężyna `_hr_x` (jak u dwunożnych, `hit`) na pozie z klipu. Ciało przechyla się
+## od źródła wokół łap po drugiej stronie (z przodu — przód w górę wokół tylnych łap, z tyłu — zad w górę wokół przednich) i odsuwa się od
+## źródła, grzbiet garbi się jak na początku zwijania w kulę, łeb szarpie się od źródła. W zapowiedzi i w ciosie połowa siły (`hit`).
+const BURROW_HIT := Vector4(0.8, 2.5, 1.2, 2.0)   ## mnożniki sprężyny: przechył (× °), garb (rad / m ugięcia), łeb (rad / m), odsunięcie (×)
+## m modelu: oś przechyłu przy podłodze — x nadgarstka tylnej łapy i czubka pazura przedniej (rig_lupacz.py, wariant „shell”); z przodu
+## czubki pazurów, bo oś za nimi wbijała je w podłogę przy zadzie w górze
+const BURROW_HIT_PIVOT := Vector2(-0.30, 0.62)
+var _burrow_bones := PackedInt32Array()           ## Spine, Chest, Head, Tail (−1: brak kości)
+
+func _burrow_hit() -> void:
+	if _hr_x == Vector4.ZERO:
+		return
+	var lean := deg_to_rad(_hr_x.x * BURROW_HIT.x)                   # + = trafienie z przodu
+	var c := _tilt.transform * (_pivot.position + Vector3(BURROW_HIT_PIVOT.x if lean > 0.0 else BURROW_HIT_PIVOT.y, 0.0, 0.0) * _scale)
+	var r := Basis(Vector3.BACK, lean)
+	_tilt.basis = r * _tilt.basis
+	_tilt.position = r * (_tilt.position - c) + c + Vector3(-_hr_x.w * BURROW_HIT.w * _scale, 0.0, 0.0)
+	if _burrow_bones.is_empty():
+		for n in ["Spine", "Chest", "Head", "Tail"]:
+			_burrow_bones.append(_sk.find_bone(n))
+	if lean > 0.0 and _burrow_bones[3] >= 0:
+		_rot_world(_burrow_bones[3], Vector3.BACK, -lean)             # ogon za osią przechyłu zostaje poziomo, nie wchodzi w podłogę
+	var hunch := absf(_hr_x.y) * BURROW_HIT.y
+	if _burrow_bones[0] >= 0 and _burrow_bones[1] >= 0:
+		_rot_world(_burrow_bones[0], Vector3.BACK, hunch)             # grzbiet w górę od bioder
+		_rot_world(_burrow_bones[1], Vector3.BACK, -1.6 * hunch)      # i w dół ku barkom: garb, przednie łapy zostają przy ziemi
+	if _burrow_bones[2] >= 0:
+		_rot_world(_burrow_bones[2], Vector3.BACK, _hr_x.z * BURROW_HIT.z)
 
 ## Pancerna kula Łupacza (LUPACZ_PLAN.md L4): zwijanie — klip `curl` od zmiany fazy; toczenie — ostatnia klatka `curl` i obrót całego modelu
 ## wokół środka kłębka (SPEC `ball`) o drogę / promień (bez fizyki 3D); po zderzeniu przewraca się na grzbiet (oś SPEC `belly_y`) i młóci
