@@ -29,6 +29,7 @@ DST = os.path.join(ROOT, "art_src", "enemies", "tripo", "trzosek_01_clips.glb")
 CLIPS = {
     "gallop": "Gallop", "walk": "Walk", "idle": "Idle", "idle_low": "Idle_2_HeadLow", "attack": "Attack", "death": "Death",
     "hit_l": "Idle_HitReact_Left", "hit_r": "Idle_HitReact_Right", "jump": "Gallop_Jump", "land": "Jump_ToIdle",
+    "eat": "Eating",                                   # jedzenie ciała (TRZOSEK_REST_PLAN.md T2)
 }
 
 ## kość Trzoska → kość wilka, której zmianę obrotu przejmuje
