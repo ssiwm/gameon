@@ -564,7 +564,9 @@ func _process(_dt: float) -> bool:
 				e.trigger("attack")
 				for f in 12: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 				var p: Dictionary = e.get("_last_p")
-				check(kind + " attack lean", absf(float(p["lean"])) < 30.0)
+				# `hunch` (A6e) to garb, który model z Tripo miał w samej siatce — liczy się pochylenie z ciosu ponad niego
+				var hunch := float((Enemy.SPEC[kind].get("prof", {}) as Dictionary).get("hunch", 0.0))
+				check(kind + " attack lean " + str(float(p["lean"]) - hunch), absf(float(p["lean"]) - hunch) < 30.0)
 				for side in ["Right", "Left"]:
 					var hand: Transform3D = e.call("_gp", bones[side + "Hand"])
 					check(kind + " attack hand height", (sk.global_transform * hand.origin).y > 0.65 if kind == "stalker" else hand.origin.y > 0.75)

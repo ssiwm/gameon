@@ -7,7 +7,7 @@ zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (�
 przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4). A3b w 1.7.724 — ruszanie i zatrzymanie z kodu
 (`Char3D.transitions`, wynik w A3 pkt 4). A3 pkt 5 w 1.7.725 — mieszanie z bezwładnością przy przerwanym ruchu
 (`Char3D.inertia`, wynik w A3 pkt 5). A6d w 1.7.727 — nowa Żerca z Meshy, pazury pełzacza zginane z kodu
-(wynik w A6).
+(wynik w A6). A6e w 1.7.728 — nowy Ślepiec z Meshy, garb z profilu (wynik w A6).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -474,6 +474,14 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
   Pazury zginał dotąd tylko `_pose_biped` — teraz także `_pose_crawler` (chód, zapowiedź, atak, zwis). Sznur u uda bez łańcucha:
   ok. 5 px w skali gry i przywiązany do uda, idzie z nim. Podeszwy w audycie bliżej podłogi niż w starym modelu (chód −1,1 cm,
   było −1,4; powrót −0,8, było −2,0). Zrzuty przed/po `C:\deadair87\reports\zerca-v2\`.
+- **A6e (1.7.728) — Ślepiec v2.** Najczęstszy wróg miał model z Tripo (6k, 1024 px, bez kości palców) i nie miał obrazu-konceptu,
+  więc najpierw 8 konceptów Flux schnell (lokalny ComfyUI; Flux trzyma się żeber i oczu mimo opisu — wybrany koncept z ciemnymi
+  oczodołami i rękami odsuniętymi od ciała), potem 2 warianty Meshy. Wybrany ten z rękami w A-pozie z dala od tułowia i krótkimi
+  łachmanami na barkach (drugi miał płachtę do kolan tuż przy ręce). Rig `--preset=humanoid --joints --claws` → 16 pazurów.
+  Stary model miał garb ok. 21° i ugięte nogi w samej siatce, nowy stoi prosto — pozy z kodu wyglądały na wyprostowanego człowieka.
+  Profil `hunch` (°) i `crouch` (m) w SPEC dokłada garb i przysiad do każdej pozy poza snem, po zapowiedzi z `motion.tres`
+  (ta nadpisuje pochylenie). `test_enemy_motion` mierzy pochylenie ciosu ponad `hunch` (garb siatki też był poza pomiarem).
+  `eye_glow` 0 — maska ciepłych pikseli zapalała żółtawe zęby. Zrzuty `C:\deadair87\reports\slepiec-v2\` (`cmp_h18.png`).
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
@@ -519,7 +527,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie (A3b **1.7.724**), bezwładność (**1.7.725**) | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz — **1.7.723** | 1 d | A0 |
-| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722**, A6d Żerca v2 **1.7.727** | 2–3 d | A1 (sprężyna trafienia) |
+| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722**, A6d Żerca v2 **1.7.727**, A6e Ślepiec v2 **1.7.728** | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu — **1.7.726** (łatki GLB zamiast przebudowy, zob. „Wynik” w A5) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba — **zamknięty 2026-11-29**, zostaje UAL (krok mocapu 5–9× za krótki na prędkość gry) | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |

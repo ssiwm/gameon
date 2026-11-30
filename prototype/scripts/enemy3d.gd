@@ -63,7 +63,9 @@ const SPEC := {
 		"sleep_pose": "crouch",
 		"idle": {"breath": 3.0, "tics": ["heave", "look", "twitch"], "rate": [4.0, 9.0]},
 		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "sleep_dir": [1.0, 0.0, 0.25], "face": 0.35}},
-	"slepiec": {"fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw"}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie",
+	# Ślepiec v2 (ANIM_QUALITY_PLAN.md A6e): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
+	# `tools/rig_trellis.py --joints --claws`. `eye_glow` 0: jest ślepy — puste oczodoły, a maska ciepłych pikseli zapalała żółtawe zęby.
+	"slepiec": {"fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},
@@ -3159,6 +3161,14 @@ func _pose_biped(anim: String, delta: float) -> void:
 	if not _dead and not _motion_values.is_empty():
 		p = _authored_biped(p)
 		_cwalk *= 1.0 - _motion_weight
+	# `hunch` (°) i `crouch` (m modelu) z profilu (A6e): stały garb i ugięte kolana dla modeli wyprostowanych w spoczynku — Ślepiec z Tripo
+	# miał garb ok. 21° i ugięte nogi w samej siatce, a model z Meshy stoi prosto. Po zapowiedzi z `motion.tres` (ta nadpisuje pochylenie),
+	# poza snem (poza snu ma własny przysiad i mieści się w hitboxie).
+	var prof: Dictionary = _spec.get("prof", {})
+	if not _dead and prof.has("hunch"):
+		var awake := 1.0 - float(_w["sleep"]) / maxf(sum, 0.0001)
+		p["lean"] = float(p["lean"]) + float(prof["hunch"]) * awake
+		p["drop"] = float(p["drop"]) + float(prof.get("crouch", 0.0)) * awake
 	if not _dead and _landing_t < Motion.recovery("landing"):
 		var landing := Motion.sample("landing", _landing_t)
 		p["drop"] = float(p["drop"]) + float(landing.get("drop", 0.0)) * _landing_strength
