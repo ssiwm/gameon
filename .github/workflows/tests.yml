@@ -13,7 +13,7 @@ env:
 jobs:
   godot:
     runs-on: ubuntu-latest
-    timeout-minutes: 30                    # testy headless trwają 17–20 min; przy 20 min zadanie bywało przerywane po zielonych testach (#681, #682)
+    timeout-minutes: 45                    # testy headless trwają ok. 29 min (2026-11-30: #876 zmieścił się o włos, #877 przerwany przy 30 min po zielonych testach; wcześniej #681, #682 przy 20 min)
     steps:
       - uses: actions/checkout@v4
         with:
