@@ -8972,6 +8972,8 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx, d
 uniform float seed = 0.0;
 uniform float wet = 1.0;             // 1 = świeża (lśni), 0 = zaschnięta (matowa, ciemniejsza)
 uniform float fade = 1.0;
+uniform float acid = 0.0;            // kałuża kwasu (wybuch gniazda): świeżość 0..1 — świeci i bąbluje
+uniform bool is_acid = false;
 //COMMON
 void fragment() {
 	vec2 p = (UV - 0.5) * 2.0;
@@ -8986,11 +8988,21 @@ void fragment() {
 	ROUGHNESS = mix(0.8, 0.16, wet);
 	SPECULAR = mix(0.2, 0.6, wet);
 	ALPHA = a * mix(0.90, 0.98, thick) * fade;
+	if (is_acid) {
+		float bub = smoothstep(0.62, 0.9, vn(p * 9.0 + vec2(seed, TIME * 0.7))) * smoothstep(0.35, 0.8, vn(p * 4.0 - vec2(TIME * 0.4, seed)));
+		ALBEDO = mix(vec3(0.16, 0.30, 0.04), vec3(0.08, 0.16, 0.02), thick);
+		ROUGHNESS = 0.12;
+		SPECULAR = 0.6;
+		EMISSION = vec3(0.45, 1.0, 0.18) * acid * (0.35 + 0.5 * thick + 1.6 * bub);
+		ALPHA = a * mix(0.75, 0.92, thick) * fade;
+	}
 }
 """
 const BLOOD_MAX := 110                      ## limit kałuż i smug ciągnięcia (najstarsze znikają)
 const BLOOD_MERGE_M := 0.45                 ## bliższe plamy zlewają się w jedną, większą kałużę
 const BLOOD_MAX_R := 0.75                   ## największy promień kałuży [m]
+const ACID_GLOW_S := 7.0                    ## s: kałuża kwasu świeci i bąbluje coraz słabiej
+const ACID_LIFE_S := 16.0                   ## s: po tylu wyparowuje
 
 ## Zwłoki w świecie (MIMIC_PLAN.md M3–M4): model Corpse3D (strój i ułożenie z węzła corpse.gd, poza wypiekana raz) i zaschnięta plama
 ## pod tułowiem. Budowa jak modele wrogów: przy budowie mapy wszystkie, potem ENEMY_MODELS_PER_FRAME na klatkę. Ciało stoi, więc co klatkę
@@ -9123,14 +9135,15 @@ func _corpse_stain(at: Vector3, flip: float) -> MeshInstance3D:
 
 ## Wołane z `Vfx.splat` (szczątki, śmierć wroga) i `BloodDecals.add` (kapanie rannych): krew zbiera się w lśniące kałuże na gruncie.
 ## Plama blisko istniejącej ją powiększa (kałuża rośnie), nowa rozlewa się przez ok. 1,5 s; z czasem krew zasycha (matowieje) i znika.
-func mirror_blood(pos: Vector2, radius: float) -> void:
+## `acid`: kałuża kwasu (Vfx.acid_pool, wybuch gniazda) — nie zlewa się z krwią, świeci przez ACID_GLOW_S i paruje po ACID_LIFE_S.
+func mirror_blood(pos: Vector2, radius: float, acid := false) -> void:
 	if not _blood_supported(pos):
 		return                                                 # trafienie w ścianę wykopu albo w powietrze strefy: kałuża nie ma na czym leżeć
 	var at := Level3D.px_to_m(pos)
 	var want := clampf(radius * PX * 1.7, 0.10, BLOOD_MAX_R)
 	for b in _blood:
 		var mi_v = b[0]
-		if is_instance_valid(mi_v) and absf((mi_v as Node3D).position.x - at.x) < BLOOD_MERGE_M and absf((mi_v as Node3D).position.y - at.y) < 0.25:
+		if is_instance_valid(mi_v) and bool((mi_v as Node).get_meta("acid", false)) == acid and absf((mi_v as Node3D).position.x - at.x) < BLOOD_MERGE_M and absf((mi_v as Node3D).position.y - at.y) < 0.25:
 			b[1] = minf(sqrt(float(b[1]) * float(b[1]) + want * want * 0.6), BLOOD_MAX_R)      # sumowanie powierzchni
 			b[3] = 0.0                                                                         # znów świeża
 			return
@@ -9144,6 +9157,9 @@ func mirror_blood(pos: Vector2, radius: float) -> void:
 		_blood_shader.code = BLOOD_SHADER.replace("//COMMON", Level3D.PROP_COMMON)
 	sm.shader = _blood_shader
 	sm.set_shader_parameter("seed", randf() * 40.0)
+	sm.set_shader_parameter("is_acid", acid)
+	sm.set_shader_parameter("acid", 1.0 if acid else 0.0)
+	mi.set_meta("acid", acid)
 	mi.material_override = sm
 	mi.layers = LAYER_WORLD
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -9241,7 +9257,10 @@ func _sync_blood(delta: float) -> void:
 			mi.queue_free()                                    # grunt pod kałużą odkopany
 			_blood.remove_at(i)
 			continue
-		var fade := 1.0 - smoothstep(110.0, 130.0, float(b[3]))
+		var acid := bool(mi.get_meta("acid", false))
+		if acid:
+			sm.set_shader_parameter("acid", 1.0 - smoothstep(1.0, ACID_GLOW_S, float(b[3])))
+		var fade := 1.0 - (smoothstep(ACID_LIFE_S - 4.0, ACID_LIFE_S, float(b[3])) if acid else smoothstep(110.0, 130.0, float(b[3])))
 		sm.set_shader_parameter("fade", fade)
 		if fade <= 0.0:
 			mi.queue_free()

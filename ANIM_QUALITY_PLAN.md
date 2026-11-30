@@ -7,7 +7,7 @@ zwrot na postoju z kodu zamiast klipu (wynik w A3 pkt 3a). Wybór po pakiecie (�
 przesadzenie póz jedną siłą `Char3D.accent`, wybrana 0,5 (wynik w A4). A3b w 1.7.724 — ruszanie i zatrzymanie z kodu
 (`Char3D.transitions`, wynik w A3 pkt 4). A3 pkt 5 w 1.7.725 — mieszanie z bezwładnością przy przerwanym ruchu
 (`Char3D.inertia`, wynik w A3 pkt 5). A6d w 1.7.727 — nowa Żerca z Meshy, pazury pełzacza zginane z kodu
-(wynik w A6). A6e w 1.7.728 — nowy Ślepiec z Meshy, garb z profilu (wynik w A6). A6f w 1.7.729 — nowy Podsłuchacz z Meshy (wynik w A6). A6g w 1.7.730 — nowy Stalker z Meshy, pochylenie z profilu (wynik w A6). Skoczek zostaje z Tripo (wynik w A6). A6h w 1.7.731 — reakcja Łupacza na trafienie; Łupacz i Trzosek bez nowych modeli (wynik w A6).
+(wynik w A6). A6e w 1.7.728 — nowy Ślepiec z Meshy, garb z profilu (wynik w A6). A6f w 1.7.729 — nowy Podsłuchacz z Meshy (wynik w A6). A6g w 1.7.730 — nowy Stalker z Meshy, pochylenie z profilu (wynik w A6). Skoczek zostaje z Tripo (wynik w A6). A6h w 1.7.731 — reakcja Łupacza na trafienie; Łupacz i Trzosek bez nowych modeli (wynik w A6). A6i w 1.7.732 — gniazdo v2 z Meshy (puls porów, zwęglenie i żar, wybuch kwasu), Ćma odchudzona po pomiarze (wynik w A6).
 
 **v2 (2026-11-28)** — poprawki po przeglądzie planu, sprawdzone w kodzie `origin/main` 1.7.715:
 - stan trafienia ustawia właściciel postaci, nie serwer;
@@ -517,6 +517,30 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
   szarpnięcie łba. Ogon przy trafieniu z przodu zachowuje kierunek (za osią przechyłu schodził pod podłogę). W kuli (`curl`, toczenie,
   na grzbiecie) bez reakcji i bez zaległej sprężyny. Test: `test_enemy_motion.gd` (`_burrow_hit_check`). Zrzut
   `C:\deadair87\reports\lupacz-trzosek\hit_po.png`.
+- **A6i (1.7.732) — gniazdo v2 i Ćma.** Przegląd 2026-11-30: gniazdo (Tripo, 6k) było jednolitą bryłą bez czytelnych porów, puls tylko
+  skalą, płonące wyglądało jak niepalone, a śmierć (nabrzmienie i spłaszczenie) jak balon, z którego uszło powietrze; Ćma miała 6k
+  trójkątów i tekstury 1024 px przy rozpiętości 14 cm.
+  - **Model gniazda** z Meshy image-to-3D (koncept Flux, 31k → 16k trójkątów w grze, 2048 px; opis w `art_src/enemies/meshy/NEST_V2.md`):
+    worek z mięsa pod płytami skorupy z kolcami, bursztynowe pory i błony, korzenie-macki. Szerszy od starego (1,5 × 1,5 × 1,9 m);
+    strefa trafień 20 × 30 px bez zmian (`test_proportions.gd`).
+  - **Pory** świecą maską żaru shadera i oddychają z pulsem (`NEST_GLOW_PULSE` ± 45%), w trafieniu rozbłyskują (`NEST_HIT_GLOW`);
+    wstrząs trafienia mocniejszy (spłaszczenie 14%, rozlanie 10%, drżenie).
+  - **Płonięcie:** `nest.gd` podaje widokowi `burn` (płomienie z `_ignite_fx`, każdy peer) i `char` (narasta przez `CHAR_TIME` 3 s
+    płonięcia, zostaje; reset misji zdejmuje). Shader: `char_amt` przyciemnia i matowi, `ember` żarzy szczeliny (piksele ciemniejsze
+    od mipa ok. 32× mniejszego — sama jasność łapała całą ciemną teksturę) z wędrującym migotaniem; zwęglone po zgaśnięciu tli się słabo.
+  - **Śmierć = wybuch kwasu** (prośba z 2026-11-30: „wygląda jakby z nadmuchanego balonu uciekło powietrze”). Model (`death_dur` 1,6 s,
+    dwustronny): przez `NEST_BURST_AT` 0,28 s nabrzmiewa i drży coraz mocniej, kwas (zielony jak u Żyły i Pijawki) przebija szczelinami,
+    pory się rozżarzają; potem pęka zygzakiem — góra rozchyla się płatami i rozpada w strzępy (shader `burst`, `DEFORM_FRAG`), zostaje
+    kikut z korzeniami i poszarpaną koroną świecącą kwasem, który gaśnie i zapada się jak zwłoki. Efekty (`nest.gd` `_burst_fx`, każdy
+    peer, w chwili pęknięcia): bryzg kropli kwasu po łuku, rozbłysk, opary z kikuta, szczątki, zielony błysk światła, kałuże kwasu
+    (`Vfx.acid_pool` → `view3d.mirror_blood(…, true)`: świecą i bąblują przez 7 s, parują po 16 s, nie zlewają się z krwią), chlust,
+    syk i wstrząs kamery. Hałas, sygnał `destroyed` i strefa trafień od razu. Bryzg parzy (decyzja 2026-11-30): w chwili pęknięcia
+    serwer daje pół serca każdemu w zasięgu `SCORCH_R` (`_acid_splash`, źródło `nest_acid`); nabrzmiewanie to zapowiedź —
+    `--funtest` sprawdza, że gracz obok jest cały w chwili zniszczenia i traci pół serca po `BURST_AT`.
+  - **Ćma** odchudzona (`prep_enemy3d.py`: 1000 trójkątów, 512 px). Pomiar czasu GPU (RTX 3080, 1920 × 1080, ćmy w locie w kadrze,
+    ponad pustą scenę): 6000 trójkątów +0,26 ms przy 60 ćmach i +0,72 ms przy 200; 1500 — +0,08 / +0,22; 800 — ok. +0,13 / +0,16.
+    W skali gry różnicy nie widać.
+  - Zrzuty `C:\deadair87\reports\cma-gniazdo\` (`nest_v2_states*.png`, `nest_v2_death*.png`, `cma_lod_crop.png`).
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście
 
@@ -562,7 +586,7 @@ mrugania na nich nie widać; zbliżenia `shot_char_review.gd`; `test_corpses.gd`
 | 4 | **przegląd w skali gry** → wybór: A4, A6 albo A5 | — | A1, A3a |
 | 5 | A3 ruszanie, hamowanie (A3b **1.7.724**), bezwładność (**1.7.725**) | 1 d | A3a przyjęty |
 | 6 | A4 przesadzenie póz — **1.7.723** | 1 d | A0 |
-| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722**, A6d Żerca v2 **1.7.727**, A6e Ślepiec v2 **1.7.728**, A6f Podsłuchacz v2 **1.7.729**, A6g Stalker v2 **1.7.730**, A6h Łupacz **1.7.731** | 2–3 d | A1 (sprężyna trafienia) |
+| 7 | A6 wrogowie — pkt 1–2 **1.7.719**, A6b Kapłan **1.7.720**, A6c Kapłan v2 **1.7.721**, Rzeźnik v2 **1.7.722**, A6d Żerca v2 **1.7.727**, A6e Ślepiec v2 **1.7.728**, A6f Podsłuchacz v2 **1.7.729**, A6g Stalker v2 **1.7.730**, A6h Łupacz **1.7.731**, A6i gniazdo v2 i Ćma **1.7.732** | 2–3 d | A1 (sprężyna trafienia) |
 | 8 | A5 kości skrętu i sprężyny sprzętu — **1.7.726** (łatki GLB zamiast przebudowy, zob. „Wynik” w A5) | 2,5–3 d | A0 |
 | — | A2 bieg tyłem, jedna próba — **zamknięty 2026-11-29**, zostaje UAL (krok mocapu 5–9× za krótki na prędkość gry) | 0,5 d | po A0, niski priorytet (§6.3) |
 | — | A7 twarz | 2 d | po playteście |
