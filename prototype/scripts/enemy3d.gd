@@ -69,6 +69,8 @@ const SPEC := {
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},
+	# Podsłuchacz v2 (ANIM_QUALITY_PLAN.md A6f): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
+	# `tools/rig_trellis.py --joints --claws`. Bez `hunch`: stary model też stał prosto (biodra i głowa w jednej pionie).
 	"podsluchacz": {"fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},

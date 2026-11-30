@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c7exhkj0vjhfc"
-path.s3tc="res://.godot/imported/podsluchacz_ORM_fae3347f-d3c2-4a47-8ce5-1c64c691e91f.jpg-db4d8f0ebc70961599b56bbfa2182f65.s3tc.ctex"
+uid="uid://c7xa42c1k5d47"
+path.s3tc="res://.godot/imported/podsluchacz_Image_0.jpg-e6589914d35035d6ab55b3338a246c48.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "e473f8d90d6dbfa39eee506f6c191ecd"
+"md5": "4e5af89209442c73fc11fc353fda7deb"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/podsluchacz_ORM_fae3347f-d3c2-4a47-8ce5-1c64c691e91f.jpg"
-dest_files=["res://.godot/imported/podsluchacz_ORM_fae3347f-d3c2-4a47-8ce5-1c64c691e91f.jpg-db4d8f0ebc70961599b56bbfa2182f65.s3tc.ctex"]
+source_file="res://art/enemy3d/podsluchacz_Image_0.jpg"
+dest_files=["res://.godot/imported/podsluchacz_Image_0.jpg-e6589914d35035d6ab55b3338a246c48.s3tc.ctex"]
 
 [params]
 
