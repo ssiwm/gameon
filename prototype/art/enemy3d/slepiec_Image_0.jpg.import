@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bumvc2hfyj7nk"
-path.s3tc="res://.godot/imported/slepiec_ORM_5dfb9eca-dfba-4875-94ee-375440df36e2.jpg-25e4407b9e0e701a28ec2a76b009d7d1.s3tc.ctex"
+uid="uid://cd3clhgsjnyvf"
+path.s3tc="res://.godot/imported/slepiec_Image_0.jpg-53b235e2091a2abe607a0d702b2bf9a0.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "5c9b54f63223deee37037975f4fc56fb"
+"md5": "8d548656727a041325695702a35bfd74"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/slepiec_ORM_5dfb9eca-dfba-4875-94ee-375440df36e2.jpg"
-dest_files=["res://.godot/imported/slepiec_ORM_5dfb9eca-dfba-4875-94ee-375440df36e2.jpg-25e4407b9e0e701a28ec2a76b009d7d1.s3tc.ctex"]
+source_file="res://art/enemy3d/slepiec_Image_0.jpg"
+dest_files=["res://.godot/imported/slepiec_Image_0.jpg-53b235e2091a2abe607a0d702b2bf9a0.s3tc.ctex"]
 
 [params]
 

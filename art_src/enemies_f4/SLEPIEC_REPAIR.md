@@ -1,0 +1,28 @@
+# Źródło Ślepca (v2, ANIM_QUALITY_PLAN.md A6e, 1.7.728)
+
+Stary model z Tripo (`art_src/enemies/tripo/slepiec_01_rig.glb`, 6k, bez kości palców) nie miał obrazu-konceptu.
+`slepiec.png` to koncept Flux schnell (lokalny ComfyUI, `prototype/tools/comfy_gen.py` → `image_flux`, 832×1216, ziarno 31) z opisem:
+
+> full body character concept art of a blind ghoul creature standing in a relaxed A-pose, front view, symmetrical, gaunt sinewy
+> humanoid with wiry stringy muscles, body fully covered by thick wrinkled leathery pale grey-mauve skin, ribs not exposed, bald
+> elongated skull, small pointed ears, completely eyeless face: smooth skin grown over the eye sockets, no eyes at all, wide lipless
+> mouth with jagged teeth, very long thin arms hanging down with bony hands and long dark curved claws, fingers clearly separated,
+> short tattered grey cloth rags draped over the shoulders and a torn loincloth at the hips, arms bare, bare clawed feet, slightly
+> hunched posture, eastern european 1980s post-apocalyptic horror, photorealistic, detailed skin texture, studio lighting, plain
+> light grey background, whole figure visible from head to feet
+
+Z niego Meshy image-to-3D (meshy-7.1, A-poza, remesh quad 30k, PBR 4K) i auto-rig (`/openapi/v1/rigging`, wysokość 1,8 m).
+
+Pliki:
+- `slepiec_meshy_rig.glb` — wynik Meshy z auto-rigiem; stawy dla `--joints`.
+- `slepiec_rig.glb` — rig hybrydowy z `prototype/tools/rig_trellis.py`:
+
+```
+blender -b --factory-startup -P prototype/tools/rig_trellis.py -- art_src/enemies_f4/slepiec_meshy_rig.glb art_src/enemies_f4/slepiec_rig.glb \
+  --face=-y --preset=humanoid --joints=art_src/enemies_f4/slepiec_meshy_rig.glb --claws --images=AUTO
+```
+
+  Potem `python prototype/tools/prep_enemy3d.py --only=slepiec` (30k trójkątów, tekstury 2048 px); w Godocie import,
+  `tools/tex_vram.py` i znów import.
+
+Model stoi prosto (stary miał garb w siatce) — garb i przysiad daje profil `hunch` / `crouch` w `enemy3d.gd` SPEC.
