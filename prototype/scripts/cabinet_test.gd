@@ -73,14 +73,17 @@ func _unit() -> void:
 	Scrap.load_progress()
 	_drive_input = true
 	var cabinets := get_tree().get_nodes_in_group("cabinets")
-	check("dwie rzeczywiste gabloty po cztery rzędy", level.map_id == "z1_hub" and cabinets.size() == 2 and level.cabinet_rows(0).size() == 4 and level.cabinet_rows(1).size() == 4)
+	# od 1.7.737 trzy gabloty po trzy rzędy, M-83 na górnym haku pierwszej (wcześniej nie wisiał nigdzie i wymieniony przepadał)
+	check("trzy rzeczywiste gabloty po trzy rzędy, M-83 na górnym haku", level.map_id == "z1_hub" and cabinets.size() == 3
+		and level.cabinet_rows(0).size() == 3 and level.cabinet_rows(1).size() == 3 and level.cabinet_rows(2).size() == 3
+		and int(level.cabinet_rows(0)[0]["weapon"]) == Weapons.M83 and item(Weapons.M83) != null and not bool(level.cabinet_rows(0)[0]["locked"]))
 	for cabinet in cabinets:
 		for side in [-20, 20]:
 			player.global_position = cabinet.global_position + Vector2(side, -2)
 			wc.inspect_item = null
 			await pulse("inspect_weapon")
 			check("H otwiera gablotę %d z boku %d" % [cabinet.index, side], wc.inspect_item != null)
-			for row in 4:
+			for row in level.cabinet_rows(int(cabinet.index)).size():
 				wc.select_cabinet_slot(row)
 				await frames()
 				check("gablota %d bok %d rząd %d pozostaje w zasięgu" % [cabinet.index, side, row], wc.inspect_item != null and int(wc.inspect_item.get_meta("slot")) == row)
@@ -110,7 +113,7 @@ func _unit() -> void:
 	check("Esc / Start zamyka oględziny gabloty bez menu pauzy", wc.inspect_item == null and not bool(pm.get("_open")))
 	var cab: Node2D = cabinets[0]
 	player.global_position = cab.global_position + Vector2(-20, -2)
-	wc.inspect_item = item(Weapons.SPREAD12)
+	wc.inspect_item = item(Weapons.M83)
 	await pulse("menu_down")
 	check("akcja pada przechodzi do następnego rzędu", int(wc.inspect_item.get_meta("slot")) == 1)
 	await pulse("menu_up")
@@ -158,14 +161,14 @@ func _unit() -> void:
 	wc.loaded[Weapons.M83] = 1
 	wc.inspect_item = locked
 	wc.inspect_slot = 0
-	Scrap.unlocked.erase(Weapons.LR7)  # zapis gracza (headless czyta prawdziwy profil) może mieć LR-7 kupioną
+	Scrap.unlocked.erase(Weapons.SRUT8)  # od 1.7.737 w pierwszej gablocie (M-83, SPREAD-12, PELLET-8) do kupienia jest tylko PELLET-8
 	inspector.show_weapon(Weapons.SRUT8, "srut8", Weapons.M83, "", "", true, wc, locked)
 	check("porównanie uwzględnia specjalny nabój", inspector._comparison_def.damage == wc.def_of(Weapons.M83).damage and inspector._comparison_def.ammo == 1)
 	# wiersze (1.7.431): zablokowana z warunkiem (cena), wybrana z wyraźnym znacznikiem i własnym tłem
 	var row_txt: Array = inspector._rows.get_children().map(func(b: Node) -> String: return String((b as Button).text))
 	var sel_rows: Array = inspector._rows.get_children().filter(func(b: Node) -> bool: return (b as Button).has_theme_stylebox_override("normal"))
 	check("wiersze: zablokowana z ceną, jeden wybrany z tłem (%s)" % str(row_txt),
-		row_txt.any(func(t: String) -> bool: return t.contains(tr("Locked · %s") % tr("%d scrap at the workshop") % Scrap.price_of(Weapons.LR7))) and sel_rows.size() == 1 and String((sel_rows[0] as Button).text).begins_with("▶"))
+		row_txt.any(func(t: String) -> bool: return t.contains(tr("Locked · %s") % tr("%d scrap at the workshop") % Scrap.price_of(Weapons.SRUT8))) and sel_rows.size() == 1 and String((sel_rows[0] as Button).text).begins_with("▶"))
 	var expected: String = Codex._weapon_stats(wc.def_of(Weapons.M83))[0][1]
 	check("kolumna obrażeń pokazuje rzeczywistą wartość", inspector._grid.get_child(5).text == expected)
 	wc.loaded[Weapons.M83] = 0
@@ -179,6 +182,7 @@ func _unit() -> void:
 	check("przycisk myszy wybiera slot 2", wc.inspect_slot == 1)
 	inspector._rows.get_child(0).pressed.emit()
 	check("przycisk myszy wybiera rząd", int(wc.inspect_item.get_meta("slot")) == 0)
+	Scrap.unlocked[Weapons.SRUT8] = true
 	wc.inspect_item = locked
 	wc.mags[Weapons.SPREAD12] = 7
 	wc.loaded[Weapons.SPREAD12] = 1
@@ -191,7 +195,7 @@ func _unit() -> void:
 	check("pobranie przydziela rzeczywiste naboje przedmiotu", Arsenal.get_reserve(Weapons.SRUT8) == allotment)
 	check("magazynek starej broni wraca jako specjalna amunicja", Arsenal.get_reserve(Weapons.SPREAD12, 1) == 7 and Arsenal.get_reserve(Weapons.SPREAD12, 0) == allotment)
 	check("serwer odkłada jedną broń bez przydziału nabojów", loose(Weapons.SPREAD12).size() == 1 and item(Weapons.SPREAD12, false).rounds == 0)
-	check("wspólny rząd pamięta odbiorcę", level._cabinet_issued.get(locked_name, "") == "P1" and cab.issued.get(1, "") == "P1")
+	check("wspólny rząd pamięta odbiorcę", level._cabinet_issued.get(locked_name, "") == "P1" and cab.issued.get(2, "") == "P1")
 	level.request_weapon_pickup(locked_name, 1)
 	await frames()
 	check("duplikat nie zwiększa zapasu ani liczby porzuconych broni", Arsenal.get_reserve(Weapons.SRUT8) == allotment and loose(Weapons.SPREAD12).size() == 1)
@@ -218,7 +222,7 @@ func _unit() -> void:
 	check("restart przywraca wszystkie egzemplarze i czyści etykiety", level._cabinet_issued.is_empty() and cab.issued.is_empty() and item(Weapons.SRUT8) != null)
 	level._cabinet_state_rpc(snapshot)
 	await frames()
-	check("snapshot usuwa pobrany egzemplarz u dołączającego", item(Weapons.SRUT8) == null and cab.issued.get(1, "") == "P1")
+	check("snapshot usuwa pobrany egzemplarz u dołączającego", item(Weapons.SRUT8) == null and cab.issued.get(2, "") == "P1")
 	_drive_input = false
 	inspector.queue_free()
 	main._restart_mission(false)
@@ -251,9 +255,11 @@ func _hook_and_switch() -> void:
 			far = far and (n as Node2D).global_position.distance_to((c as Node2D).global_position) > Pickup.WEAPON_R
 	check("broń startowa oddana przy gablocie leży obok gablot, poza ich zasięgiem (%s)" % str(start_drop.map(func(n: Node) -> Vector2: return (n as Node2D).global_position)),
 		wc.loadout[0] == Weapons.SRUT8 and start_drop.size() == 1 and far and level.weapon_item_near(player.global_position + Vector2(0, -8)) != start_drop[0])
+	player.global_position = cab1.global_position + Vector2(-6, -2)     # od 1.7.737 LR-7 wisi w drugiej gablocie
 	wc.inspect_item = item(Weapons.LR7)
 	wc.inspect_slot = 0
 	await pulse("interact")
+	player.global_position = cab0.global_position + Vector2(-6, -2)
 	var back: Node2D = item(Weapons.SRUT8)
 	check("broń z gabloty wraca na swój hak przy zamianie (bez przydziału nabojów), rząd znów wolny",
 		wc.loadout[0] == Weapons.LR7 and back != null and int(back.rounds) == 0 and loose(Weapons.SRUT8).is_empty()
@@ -262,6 +268,7 @@ func _hook_and_switch() -> void:
 	await frames(2)
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN          # jak w grze: celownik zamiast kursora (weapon_view.gd)
 	wc.inspect_item = back
+	_drive_input = false             # oględziny prowadzi teraz sam gracz — dwa wywołania `_tick_inspect` w klatce liczyły [D] podwójnie (przy trzech gablotach 0 → 2)
 	player.process_mode = Node.PROCESS_MODE_INHERIT
 	await frames(4)
 	var hud: Node = main.get_node("UI").find_child("HUD", false, false)
@@ -271,6 +278,7 @@ func _hook_and_switch() -> void:
 	await pulse("move_left")
 	var back_left: bool = wc.inspect_item != null and int(wc.inspect_item.get_meta("cabinet")) == int(cab0.get("index"))
 	player.process_mode = Node.PROCESS_MODE_DISABLED
+	_drive_input = true
 	check("oględziny gabloty chowają kartę broni i cel misji (HUD %s)" % str(hud != null), hidden)
 	check("[D] przechodzi do sąsiedniej gabloty, [A] wraca", switched and back_left)
 	# 1.7.434: w oględzinach widać kursor myszy (wiersze i „Weź” klika się myszą), po zamknięciu wraca tryb gry (celownik zamiast kursora)
@@ -323,7 +331,7 @@ func _net_host() -> void:
 	check("autoryzowany zestaw po ponownej zamianie", remote != null and level.server_weapon_kit(remote).y == Weapons.SRUT8)
 	check("żadne żądanie nie utworzyło porzuconej LR-7", loose(Weapons.LR7).is_empty() and not Scrap.is_unlocked(Weapons.LR7))
 	check("specjalne naboje wróciły dokładnie raz", Arsenal.get_reserve(Weapons.SPREAD12, 1) == 7 and Arsenal.get_reserve(Weapons.SPREAD12, 0) == Weapons.def(Weapons.SRUT8).pickup_rounds)
-	check("wydanie rzędu widoczne na hoście", remote != null and level._cabinet_issued.get("MapGun1", "") == "P%d" % remote.display_id and item(Weapons.SRUT8) == null)
+	check("wydanie rzędu widoczne na hoście", remote != null and level._cabinet_issued.get("MapGun2", "") == "P%d" % remote.display_id and item(Weapons.SRUT8) == null)
 	check("kolejna zamiana odłożyła jedną pustą broń", loose(Weapons.SPREAD12).size() == 1 and item(Weapons.SPREAD12, false).rounds == 0)
 	main._restart_mission(true, "", true)
 	await wait(0.7)
@@ -356,7 +364,7 @@ func _net_client() -> void:
 	player.set_physics_process(false)
 	wc = player.weapons
 	await wait(0.5)
-	check("dołączenie nie odtwarza wcześniej pobranej broni", item(Weapons.SPREAD12) == null and level._cabinet_issued.get("MapGun0", "") == "P1")
+	check("dołączenie nie odtwarza wcześniej pobranej broni", item(Weapons.SPREAD12) == null and level._cabinet_issued.get("MapGun1", "") == "P1")
 	check("ENet: klient zna cel wyjścia i postęp kampanii hosta (%s, %s)" % [main.after_hub, str(Scrap.cleared.keys())], main.after_hub == "z1_m2" and Scrap.cleared.has("z1_m1"))
 	var board: Node2D = get_tree().get_first_node_in_group("board")
 	await _move_to(board.global_position + Vector2(0, -2), "board")

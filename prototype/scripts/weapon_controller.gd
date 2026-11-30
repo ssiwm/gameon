@@ -153,6 +153,7 @@ var _rl_out := -1.0               ## s do wyjęcia magazynka (< 0 — rozstrzygn
 var jams: Dictionary = {}         ## id broni → zacięcie czekające na usunięcie: "misfire" | "stovepipe" | "double"
 var sim_jam := ""                 ## testy: następna próba strzału kończy się tym zacięciem
 var jam_count := 0                ## ile zacięć miał gracz (podpowiedź)
+var duds := 0                     ## ile granatów WRATH-4 tego gracza trafiło przed uzbrojeniem zapalnika (level.gd `_dud_fx_rpc`; podpowiedź „dud”)
 var clearing := false             ## trwa usuwanie zacięcia (stan RELOAD)
 var _shots_mag: Dictionary = {}   ## id broni → strzały od ostatniego przeładowania
 var _last_jam_ms := -100000

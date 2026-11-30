@@ -490,10 +490,14 @@ func is_armed(at_dist := -1.0) -> bool:
 
 ## Granat trafił, zanim zapalnik się uzbroił: tępe uderzenie bez wybuchu i bez hałasu detonacji (trafiony wróg dostał już obrażenia
 ## i ogłuszenie samego pocisku w `_hit_target`). Jak prawdziwy granat 40 mm — strzał pod nogi nie rani strzelca.
+## Od 1.7.737 niewypał ma własny efekt u wszystkich (level.gd `dud_fx`: brzęk metalu, iskry, granat odbija się i leży) — wcześniej grał
+## tylko `impact_hard` jak zwykłe trafienie i gracz nie wiedział, czemu granat nie wybuchł. Kopia kosmetyczna klienta tylko znika.
 func _dud(at: Vector2) -> void:
 	if authoritative:
 		dud_count += 1
-	Audio.play_variant_at("impact_hard", 3, at, Audio.BUS_WORLD, -8.0, 0.7)
+		var lvl := get_tree().get_first_node_in_group("level")
+		if lvl != null and lvl.has_method("dud_fx"):
+			lvl.dud_fx(at, _vel.normalized() if _vel.length() > 1.0 else direction, shooter_id)
 	_finish(at)
 
 ## Ładunek naboju 40 mm bez wybuchu (`WeaponDef.payload`): serwer tworzy flarę na spadochronie albo chmurę dymu u wszystkich peerów

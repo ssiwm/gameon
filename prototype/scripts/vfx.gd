@@ -229,6 +229,18 @@ static func casing(parent: Node, pos: Vector2, aim: Vector2, big := false) -> vo
 	if body != null and view3d != null and is_instance_valid(view3d):
 		view3d.call("mirror_casing", body, big)           # łuska jako walec 3D podążający za ciałem fizycznym
 
+## Niewypał 40 mm (WRATH-4 przed uzbrojeniem zapalnika, level.gd `_dud_fx_rpc`): granat odbija się od celu do tyłu i w górę, stuka
+## o podłoże i leży, aż zgaśnie jak inne szczątki (DEBRIS_LIFE). Widok 3D: oliwkowy granat (`mirror_dud`).
+static func dud(parent: Node, pos: Vector2, dir: Vector2) -> void:
+	var back := -signf(dir.x) if absf(dir.x) > 0.1 else (1.0 if randf() < 0.5 else -1.0)
+	var v := Vector2(back * randf_range(45.0, 75.0), randf_range(-120.0, -80.0))
+	var body := debris(parent, pos + Vector2(back * 3.0, -2.0), v, Vector2(2.5, 2.0), Color(0.3, 0.33, 0.2), 0.4, 14.0,
+		func(b: RigidBody2D) -> void:
+			Audio.play_variant_at("shell", 3, b.global_position, Audio.BUS_WORLD, -14.0, 0.55),
+		_casing_visual(true) if Sprites.newitem else null)
+	if body != null and view3d != null and is_instance_valid(view3d):
+		view3d.call("mirror_dud", body)
+
 # ---------------------------------------------------------------- plamy
 
 ## Plama krwi na najbliższej powierzchni pod punktem (rysuje Decals w level.gd).

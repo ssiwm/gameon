@@ -1,6 +1,6 @@
 # Gablota na broń w kryjówce — projekt do akceptacji
 
-**Stan (2026-10-14):** przyjęty zgodnie z rekomendacjami (dwie gabloty po 4 broni, tło A grafit, wybór wg opcji 1, półka jako dekoracja, przed playtestem) i wdrożony w 1.7.219. Odstępstwo od §4 E1: bryła gabloty powstaje w Godocie z prostych brył i materiałów (`view3d.gd _build_cabinet`), nie skryptem w Blenderze — rzędy, światło i drzwi stroi się bez wypieku, wygląd jak na makiecie.
+**Od 1.7.737:** trzy gabloty po trzy bronie (doszedł M-83, który nie wisiał nigdzie). **Stan (2026-10-14):** przyjęty zgodnie z rekomendacjami (dwie gabloty po 4 broni, tło A grafit, wybór wg opcji 1, półka jako dekoracja, przed playtestem) i wdrożony w 1.7.219. Odstępstwo od §4 E1: bryła gabloty powstaje w Godocie z prostych brył i materiałów (`view3d.gd _build_cabinet`), nie skryptem w Blenderze — rzędy, światło i drzwi stroi się bez wypieku, wygląd jak na makiecie.
 
 Wzór: dwa zdjęcia od użytkownika (2026-10-14): szafa ze ścianą listwową (slatwall), broń zawieszona poziomo na hakach w rzędach, punkty LED w daszku
 rzucają na tło plamy światła i cienie broni, szklane drzwi, na dole półka z pistoletami i magazynkami. Makieta (Godot, modele broni z gry,

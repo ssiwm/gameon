@@ -1812,12 +1812,16 @@ func _t_realia_e0() -> void:
 	var side := await dummy(60.0)
 	NoiseMgr.calm()
 	var duds0 := Projectile.dud_count
+	var mine0: int = wc.duds
 	var gr := Projectile.new()
 	gr.launch(Weapons.GNIEW4, player.global_position + Vector2(8, -6), Vector2.RIGHT, 1, true)
 	get_tree().current_scene.add_child(gr)
 	await wait(0.4)
 	check("WRATH-4 z 30 px: bez wybuchu (uderzenie %.0f ≤ %.0f, sąsiad %.0f, Uwaga %.1f, nieuzbrojone +%d)" % [dealt(close), g.damage, dealt(side), NoiseMgr.level, Projectile.dud_count - duds0],
 		dealt(close) > 0.0 and dealt(close) <= g.damage + 0.1 and dealt(side) == 0.0 and NoiseMgr.level < 5.0 and Projectile.dud_count == duds0 + 1)
+	# 1.7.737: niewypał ma własny efekt (level.gd `dud_fx`) i trafia do licznika strzelca (porada „dud”)
+	check("WRATH-4: niewypał dociera do strzelca (%d → %d) i ma poradę w hints.gd" % [mine0, wc.duds],
+		wc.duds == mine0 + 1 and level.has_method("dud_fx"))
 	free_dummies()
 	await frames(2)
 	# granat w ziemię pod nogami też nie wybucha (strzelec cały)

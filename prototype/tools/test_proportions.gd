@@ -439,7 +439,7 @@ func _run() -> void:
 	var rows: Array = View3D.get("CAB_ROWS")
 	var longest := 0.0
 	var tallest := 0.0
-	for gk in ["spread12", "srut8", "lr7", "hkm9", "gniew4", "widmo1", "sokol6", "ciegno6"]:
+	for gk in ["m83", "spread12", "srut8", "lr7", "hkm9", "gniew4", "widmo1", "sokol6", "ciegno6"]:
 		var gs := _size("res://art/char3d/gun_%s.glb" % gk)
 		longest = maxf(longest, gs.x)
 		tallest = maxf(tallest, gs.y)

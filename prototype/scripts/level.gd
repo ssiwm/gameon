@@ -147,6 +147,8 @@ var rooms: Array = []                      ## ROOMS z danych mapy: [c0, c1, wier
 var no_decals: Array = []                  ## NO_DECALS z danych mapy: [c0, c1, r0, r1] — ściana tła bez grafiti i plam (view3d.gd `_decal_skip`)
 var signs: Array = []                      ## SIGNS z danych mapy: [kolumna, wiersz podłogi, tekst, strzałka] — tabliczki w świecie (view3d.gd)
 var _hub_props: Array = []                ## HUB_PROPS z danych mapy: [rodzaj, kolumna, wiersz podłogi, parametry] (hub_prop.gd)
+const DUD_VOL := -13.0                ## dB brzęku niewypału 40 mm (`door_metal_hit` to cios kilofem w blachę — tu ciszej i wyżej)
+const DUD_PITCH := 1.45
 const CABINET_DROP_GAP := 54.0         ## px od środka skrajnej gabloty: broń oddana przy gablocie leży poza zasięgiem jej [E] (26 px)
 var _cab_slots := 0                   ## CABINET_SLOTS z danych mapy: > 0 = każde „g" to gablota na tyle broni (cabinet.gd), 0 = stojaki
 var _gun_cab: Array = []              ## Vector2i(gablota, rząd) dla kolejnych przedmiotów broni z „g" (puste bez gablot)
@@ -2981,6 +2983,25 @@ func _cabinet_state_rpc(issued: Dictionary) -> void:
 				var item := get_node_or_null(String(row["name"]))
 				if item != null and not item.is_queued_for_deletion():
 					item.queue_free()
+
+## Serwer: niewypał granatu 40 mm (projectile.gd `_dud` — WRATH-4 trafił przed uzbrojeniem zapalnika) — efekt u wszystkich peerów.
+func dud_fx(at: Vector2, dir: Vector2, shooter: int) -> void:
+	if not NoiseMgr.is_server():
+		return
+	if NoiseMgr.has_network():
+		_dud_fx_rpc.rpc(at, dir, shooter)
+	else:
+		_dud_fx_rpc(at, dir, shooter)
+
+## Niewypał: iskry, brzęk metalu zamiast zwykłego trafienia, granat odbija się do tyłu i leży (Vfx.dud); strzelec liczy go do porady „dud”.
+@rpc("authority", "call_local", "unreliable")
+func _dud_fx_rpc(at: Vector2, dir: Vector2, shooter: int) -> void:
+	Vfx.sparks(self, at, dir)
+	Audio.play_variant_at("door_metal_hit", 3, at, Audio.BUS_WORLD, DUD_VOL, DUD_PITCH, 0.08)
+	Vfx.dud(self, at, dir)
+	for p in get_tree().get_nodes_in_group("players"):
+		if int(p.player_id) == shooter and not p.is_bot and p.is_multiplayer_authority() and p.weapons != null:
+			p.weapons.duds += 1
 
 ## Gracz porzuca zastąpioną broń (leży pod stopami) — przez serwer, żeby miała stałą nazwę.
 func request_drop(w: int, pos: Vector2) -> void:
