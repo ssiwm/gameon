@@ -17,6 +17,7 @@ const ELBOW_BACK_M := 0.12                   ## łokieć najwyżej tyle za środ
 const TWIST_SEG_DEG := 60.0                ## A5: skręt na odcinek ręki (łokieć, przedramię, nadgarstek) — więcej zwija siatkę jak cukierek
 const ELBOW_STEP_M := 0.05                   ## przeciąganie celownika ~3°/kl.: łokieć bez przeskoku (od 1.7.711 do ~0,03 m; przed 1.7.710 skok o ~0,43 m przy 50–70°, potem 0,12 m od skokowego cofania broni i kierunku łokcia)
 var c: GripChar
+var life_seed := 7                ## ziarno oddechu postaci; `-- --life-seed=N` sprawdza inne fazy
 var failures := 0
 var samples := 0
 var worst := {}
@@ -27,7 +28,12 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--looks="):
 			looks = Array(a.trim_prefix("--looks=").split(","))
+		elif a.begins_with("--life-seed="):
+			life_seed = int(a.trim_prefix("--life-seed="))
 	c = GripChar.new()
+	# stałe ziarno oddechu (char3d.gd `life_seed`): bez niego IdleLife brał id obiektu, które zależy od liczby wcześniej utworzonych obiektów —
+	# niezwiązana zmiana (wiersz tłumaczeń, nowy skrypt) przesuwała fazę oddechu i zmieniała wynik progu skoku broni przy zwrocie (1.7.737)
+	c.life_seed = life_seed
 	root.add_child(c)
 	if not c.setup("male_scav", "m83"):
 		quit(1)
