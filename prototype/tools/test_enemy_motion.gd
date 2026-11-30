@@ -439,6 +439,44 @@ func _hit_peak(kind: String, hits: Array, from_side: int, winding := false) -> f
 	e.free()
 	return peak
 
+## Łupacz (A6h, `_burrow_hit`): sprężyna na pozie z klipu — po trafieniu z przodu przód w górę, z tyłu zad w górę (przechył ciała ≥ 3°),
+## łapy i koniec ogona nie schodzą pod podłogę głębiej niż 3 cm modelu poniżej spoczynku, w kuli bez reakcji.
+func _burrow_hit_check(e: Node3D, sk: Skeleton3D) -> void:
+	var pts: Array = []
+	for n in ["Forepaw.L", "Forepaw.R", "Hindpaw.L", "Hindpaw.R", "TailEnd"]:
+		pts.append(sk.find_bone(n))
+	check("lupacz hit: paw and tail bones", not pts.has(-1))
+	if pts.has(-1):
+		return
+	var scale := float(e.get("_scale"))
+	var low := func() -> float:
+		var m := INF
+		for bi in pts:
+			m = minf(m, (sk.global_transform * (e.call("_gp", bi) as Transform3D).origin).y - e.global_position.y)
+		return m
+	for f in 90: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)        # bez zaległej reakcji z poprzednich sprawdzeń
+	var rest: float = low.call()
+	for side in [1.0, -1.0]:
+		var tilt := 0.0
+		var worst := INF
+		for f in 60:
+			if f in [0, 4, 8]:
+				e.call("hit", side)
+			e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+			var t: Node3D = e.get("_tilt")
+			var front := t.basis.x
+			tilt = maxf(tilt, rad_to_deg(atan2(front.y, front.x)) * side)
+			worst = minf(worst, low.call())
+		check("lupacz hit %+d: body pitches away from source, %.1f deg" % [int(side), tilt], tilt > 3.0)
+		check("lupacz hit %+d: paws and tail above floor, %.3f vs rest %.3f (model m)" % [int(side), worst / scale, rest / scale],
+			worst >= rest - 0.03 * scale)
+	for f in 60: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	e.call("motion_context", {"shell": 7})
+	e.call("hit", 1.0)
+	e.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, Defs.Mole.SP_CURL)
+	check("lupacz hit: curled ball no reaction", (e.get("_hr_x") as Vector4) == Vector4.ZERO and (e.get("_hr_v") as Vector4) == Vector4.ZERO)
+	e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+
 ## Reakcja na trafienie (ANIM_QUALITY_PLAN.md A6): licznik z kontraktu widoku, sprężyna dwunożnych, Stalker bez reakcji.
 func hit_react() -> void:
 	for kind in Enemy.SPEC:
@@ -453,14 +491,17 @@ func hit_react() -> void:
 		if spring:
 			check(kind + " hit: spring moves", (e.get("_hr_v") as Vector4) != Vector4.ZERO and String(e.get("_clip")) == "")
 			var sk: Skeleton3D = e.get("_sk")
-			var bones: Dictionary = e.get("_b")
-			var worst := 0.0
-			for f in 90:
-				e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
-				for side in ["Right", "Left"]:
-					var foot: Transform3D = e.call("_gp", bones[side + "Foot"])
-					worst = maxf(worst, absf(foot.origin.y - sk.get_bone_global_rest(bones[side + "Foot"]).origin.y))
-			check(kind + " hit: feet stay planted, error=" + str(worst), worst < 0.03)
+			if kind == "lupacz":
+				_burrow_hit_check(e, sk)
+			else:
+				var bones: Dictionary = e.get("_b")
+				var worst := 0.0
+				for f in 90:
+					e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+					for side in ["Right", "Left"]:
+						var foot: Transform3D = e.call("_gp", bones[side + "Foot"])
+						worst = maxf(worst, absf(foot.origin.y - sk.get_bone_global_rest(bones[side + "Foot"]).origin.y))
+				check(kind + " hit: feet stay planted, error=" + str(worst), worst < 0.03)
 			check(kind + " hit: spring settles", (e.get("_hr_x") as Vector4) == Vector4.ZERO)
 			for i in 12: e.call("hit", 1.0)
 			for f in 6:
