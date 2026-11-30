@@ -4,6 +4,7 @@ extends SceneTree
 ##   godot --path prototype --script res://tools/shot_trzosek.gd -- [--anim=idle|run|sleep|windup] [--flip] [--out=PLIK.png] [--wait=12]
 ##       [--speed=PX_S] (prędkość biegu: chód / galop) [--vy=PX_S] (lot: − wznosi się, + opada) [--die] (śmierć od 1. klatki)
 ##       [--hit=N] / [--attack=N] (trafienie / cios N klatek przed zrzutem; cios po pełnej zapowiedzi)
+##       [--seed=N] (ziarno egzemplarza: wariant spoczynku — 2 siad, 13 sfinks, 3 zwinięty) [--rest] (czuwający bez celu: po 4 s leży)
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 var _frames := 0
 var _wait := 12
@@ -17,6 +18,8 @@ var _vy := 0.0
 var _die := false
 var _hit := -1
 var _attack := -1
+var _seed := -1
+var _rest := false
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -29,6 +32,8 @@ func _initialize() -> void:
 		elif a == "--die": _die = true
 		elif a.begins_with("--hit="): _hit = int(a.substr(6))
 		elif a.begins_with("--attack="): _attack = int(a.substr(9))
+		elif a.begins_with("--seed="): _seed = int(a.substr(7))
+		elif a == "--rest": _rest = true
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	root.size = Vector2i(640, 640)
 	var bg := ColorRect.new()
@@ -56,6 +61,7 @@ func _initialize() -> void:
 	cam.look_at_from_position(Vector3(0.0, 0.75, 5.0), Vector3(0.0, 0.75, 0.0), Vector3.UP)
 	cam.current = true
 	_e = (Enemy3D as Script).new()
+	_e.set("life_seed", _seed)
 	root.add_child(_e)
 	if not _e.setup("trzosek"):
 		push_error("setup(trzosek) FAILED")
@@ -66,6 +72,7 @@ func _process(_d: float) -> bool:
 	_frames += 1
 	if _e != null and is_instance_valid(_e):
 		if _die and _frames == 1: _e.die()
+		if _rest: _e.motion_context({"rest": true, "grounded": true})
 		if _hit >= 0 and _frames == _wait - _hit: _e.trigger("hit")
 		if _attack >= 0 and _frames == _wait - _attack: _e.trigger("attack")
 		var anim := _anim

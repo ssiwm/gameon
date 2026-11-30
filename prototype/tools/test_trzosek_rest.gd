@@ -1,0 +1,153 @@
+extends SceneTree
+## Spoczynek Trzoska (TRZOSEK_REST_PLAN.md T1, enemy3d.gd `_rest_want` / `_build_lie`): wariant śpiącego stały z ziarna egzemplarza
+## (siad, sfinks, zwinięty — także w lustrze przy zwrocie w lewo), leżący niski (najwyżej połowa wysokości strefy trafień), skóra nie
+## wchodzi w podłogę, ten sam wariant i ta sama poza w dwóch oknach, obudzony zrywa się w czasie reakcji „zauważył” (alert 0,4 s),
+## czuwający bez celu kładzie się w sfinksa po REST_LIE_AFTER s, a z celem (bez `rest`) nie kładzie się wcale.
+##   godot --headless --path prototype -s tools/test_trzosek_rest.gd
+const Enemy3D := preload("res://scripts/enemy3d.gd")
+const PX := 1.8 / 22.0
+const DT := 1.0 / 60.0
+## ziarna z IdleLife.pick: 2 → 0,04 (siad), 13 → 0,51 (sfinks), 3 → 0,94 (zwinięty)
+const SEEDS := {"sit": 2, "lie": 13, "curl": 3}
+var EnemyDefs: GDScript                      ## enemy_defs.gd używa autoloadów: ładowany po pierwszej klatce
+var _fails := 0
+var _frames := 0
+
+func _ok(cond: bool, msg: String) -> void:
+	if not cond:
+		_fails += 1
+		print("[TRZOSEK-REST] FAIL ", msg)
+
+func _make(seed_value: int) -> Node3D:
+	var e: Node3D = Enemy3D.new()
+	root.add_child(e)
+	e.set("life_seed", seed_value)
+	if not e.setup("trzosek"):
+		_ok(false, "setup trzosek")
+	return e
+
+func _run(e: Node3D, anim: String, secs: float, flip := false) -> void:
+	for i in int(round(secs / DT)):
+		e.pose(DT, anim, flip, Color.WHITE)
+
+func _top(e: Node3D) -> float:
+	var sk: Skeleton3D = e.get("_sk")
+	var top := -INF
+	for i in sk.get_bone_count():
+		top = maxf(top, (sk.global_transform * sk.get_bone_global_pose(i).origin).y - e.global_position.y)
+	return top
+
+func _process(_delta: float) -> bool:
+	_frames += 1
+	if _frames < 2:
+		return false
+	EnemyDefs = load("res://scripts/enemy_defs.gd")
+	var d: Dictionary = EnemyDefs.DEFS["trzosek"]
+	var h := maxf(float(d.get("hurt_h", 0.0)), float((d["size"] as Vector2).y)) * PX
+	# 1) wariant z ziarna, wysokość i skóra
+	for want in ["sit", "lie", "curl"]:
+		for flip in [false, true]:
+			var e := _make(int(SEEDS[want]))
+			_run(e, "sleep", 3.0, flip)
+			var ql := float(e.get("_qlie"))
+			var qc := float(e.get("_qcurl"))
+			var got := "lie" if ql > 0.99 else ("curl" if qc > 0.99 else ("sit" if ql < 0.01 and qc < 0.01 else "?"))
+			var top := _top(e)
+			var low: Array = _skin_low(e)
+			print("[TRZOSEK-REST] ziarno %d%s: %s (sfinks %.2f, zwinięty %.2f), kości góra %.2f / %.2f m, skóra najniżej %.3f m (%s)" % [int(SEEDS[want]),
+					" lustro" if flip else "", got, ql, qc, top, h, float(low[0]), low[1]])
+			_ok(got == want, "ziarno %d: wariant %s, oczekiwany %s" % [int(SEEDS[want]), got, want])
+			if want != "sit":
+				_ok(top <= h * 0.5, "%s: leżący niski (góra %.2f m ≤ ½ z %.2f m)" % [want, top, h])
+			if want != "sit":                  # siad sprzed T1: kolano tylnej łapy ~5 cm w podłodze (IK podparcia), poza zakresem planu
+				_ok(float(low[0]) > -0.04, "%s%s: skóra %.3f m pod podłogą (%s)" % [want, " lustro" if flip else "", float(low[0]), low[1]])
+			e.free()
+	# 2) dwa okna: ten sam egzemplarz (ziarno) leży tak samo
+	for want in ["lie", "curl"]:
+		var a := _make(int(SEEDS[want]))
+		var b := _make(int(SEEDS[want]))
+		_run(a, "sleep", 2.0)
+		_run(b, "sleep", 2.5)
+		var ska: Skeleton3D = a.get("_sk")
+		var skb: Skeleton3D = b.get("_sk")
+		var dmax := 0.0
+		for i in ska.get_bone_count():
+			dmax = maxf(dmax, ska.get_bone_global_pose(i).origin.distance_to(skb.get_bone_global_pose(i).origin))
+		_ok(dmax < 0.03, "%s: dwa egzemplarze z tym samym ziarnem leżą inaczej (%.3f m)" % [want, dmax])
+		a.free()
+		b.free()
+	# 3) pobudka: po 0,4 s (alert) stoi w biegu, leżenie zeszło szybciej niż siad
+	for want in ["lie", "curl"]:
+		var e := _make(int(SEEDS[want]))
+		_run(e, "sleep", 3.0)
+		_run(e, "run", 0.16)
+		var lie_left := maxf(float(e.get("_qlie")), float(e.get("_qcurl")))
+		_run(e, "run", 0.24)
+		var qs := float(e.get("_qs"))
+		var top := _top(e)
+		print("[TRZOSEK-REST] %s pobudka: po 0,16 s leżenie %.2f, po 0,4 s siad %.2f, góra %.2f m" % [want, lie_left, qs, top])
+		_ok(lie_left < 0.01, "%s: po 0,16 s pobudki jeszcze leży (%.2f)" % [want, lie_left])
+		_ok(qs < 0.01 and top > h * 0.5, "%s: po 0,4 s pobudki nie stoi (siad %.2f, góra %.2f m)" % [want, qs, top])
+		e.free()
+	# 4) czuwający: bez celu kładzie się w sfinksa po REST_LIE_AFTER s (każde ziarno), z celem nie
+	var after := float(Enemy3D.REST_LIE_AFTER)
+	for seed_value in [2, 3]:
+		var e := _make(seed_value)
+		e.motion_context({"rest": true, "grounded": true})
+		_run(e, "idle", after - 0.5)
+		var early := float(e.get("_qlie"))
+		_run(e, "idle", 0.5 + float(Enemy3D.REST_LIE_IN) + 0.2)
+		var late := float(e.get("_qlie"))
+		_ok(early < 0.01, "ziarno %d czuwa bez celu: kładzie się przed %.1f s (%.2f)" % [seed_value, after, early])
+		_ok(late > 0.99 and float(e.get("_qcurl")) < 0.01, "ziarno %d czuwa bez celu: po %.1f s nie leży w sfinksie (%.2f)" % [seed_value, after, late])
+		e.motion_context({"rest": false, "grounded": true})
+		_run(e, "idle", 0.25)
+		_ok(float(e.get("_qlie")) < 0.01, "ziarno %d: cel (rest = false) — leży dalej" % seed_value)
+		_run(e, "idle", after + 2.0)
+		_ok(float(e.get("_qlie")) < 0.01, "ziarno %d: z celem kładzie się (%.2f)" % [seed_value, float(e.get("_qlie"))])
+		e.free()
+	print("[TRZOSEK-REST] %s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])
+	quit(0 if _fails == 0 else 1)
+	return true
+
+## Najniższy punkt skóry (co piąty wierzchołek, skinning na CPU) względem stóp modelu — jak test_idle_life.gd.
+func _skin_low(e: Node3D) -> Array:
+	var sk: Skeleton3D = e.get("_sk")
+	var low := INF
+	var at := ""
+	for node in e.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or mi.skin == null or not mi.visible:
+			continue
+		var xf := sk.global_transform.affine_inverse() * mi.global_transform
+		for surface in mi.mesh.get_surface_count():
+			var arrays := mi.mesh.surface_get_arrays(surface)
+			if arrays[Mesh.ARRAY_BONES] == null:
+				continue
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+			var per := bones.size() / verts.size()
+			for v in range(0, verts.size(), 5):
+				var pt := Vector3.ZERO
+				var main := ""
+				var main_w := 0.0
+				for slot in per:
+					var wt := weights[v * per + slot]
+					if wt <= 0.0:
+						continue
+					var bi := bones[v * per + slot]
+					var bone := mi.skin.get_bind_bone(bi)
+					if bone < 0:
+						bone = sk.find_bone(mi.skin.get_bind_name(bi))
+					if bone < 0:
+						continue
+					pt += sk.get_bone_global_pose(bone) * mi.skin.get_bind_pose(bi) * (xf * verts[v]) * wt
+					if wt > main_w:
+						main_w = wt
+						main = sk.get_bone_name(bone)
+				var y := (sk.global_transform * pt).y - e.global_position.y
+				if y < low:
+					low = y
+					at = "%s/%s" % [mi.name, main]
+	return [low if is_finite(low) else 0.0, at]

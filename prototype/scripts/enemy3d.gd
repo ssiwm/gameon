@@ -100,7 +100,7 @@ const SPEC := {
 	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
 	"zerca": {"fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true},
-	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.55, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0},
+	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.55, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
 	# (`DEFORM`), tak jak wypiek `concept/static_tripo_bake.py` — poza z numeru klatki sprite'a 2D (animacja idzie w tempie gry).
 	# Przebranie (MIMIC_PLAN.md M1–M2): `carry` — broń opuszczona lufą w dół w obu dłoniach, dopóki udaje; `eye_shine` — oczy tylko połyskują
@@ -439,6 +439,7 @@ func motion_context(info: Dictionary) -> void:
 		_swipe_recovery = float(info.get("swipe_recovery", 0.0))
 		_grab_hold = bool(info.get("grab_hold", false))
 	_vein_face = float(info.get("face", 0.0))
+	_rest_ok = bool(info.get("rest", false))
 	_burn_on = bool(info.get("burn", false))
 	_char_amt = float(info.get("char", 0.0))
 	_disguised = bool(info.get("disguised", false))
@@ -2081,7 +2082,10 @@ var _run_rate := 1.0                         ## prędkość / prędkość rodzaj
 var _gallop_on := false                      ## wybrany chód czworonoga z klipami (histereza QUAD_GAIT_PX)
 var _gallop_w := 0.0                         ## 0..1: waga galopu, dąży do `_gallop_on` w QUAD_GAIT_FADE
 var _hit_side := 0                           ## naprzemiennie hit_l / hit_r
-var _qlow := 0.0                             ## 0..1: waga drzemki w siadzie (łeb nisko)
+var _qlie := 0.0                             ## 0..1: waga leżenia „sfinks” (TRZOSEK_REST_PLAN.md T1)
+var _qcurl := 0.0                            ## 0..1: waga leżenia zwiniętego (łeb na ziemi, tułów w łuk)
+var _rest_t := 0.0                           ## s czuwania bez celu (idle przy `_rest_ok`) — po REST_LIE_AFTER kładzie się
+var _rest_ok := false                        ## z view_info["rest"]: obudzony bez celu i bez śladu (stan AI wraca do domu / nasłuchuje)
 
 func _qhas(clip: String) -> bool:
 	return _ap != null and _ap.has_animation(clip)
@@ -2291,33 +2295,22 @@ func _pose_quad(anim: String, delta: float) -> void:
 		var want_sit := (anim == "idle" or anim == "sleep") and not _dead and _clip == "" and _air_w < 0.01 and not _no_sit
 		_qs = move_toward(_qs, 1.0 if want_sit else 0.0, delta * (3.0 if want_sit else 7.0))
 		if _qs > 0.001:
-			if not _qsamp.has("sit"):
-				var keep_r := []
-				var keep_p := []
-				for bi in _sk.get_bone_count():
-					keep_r.append(_sk.get_bone_pose_rotation(bi))
-					keep_p.append(_sk.get_bone_pose_position(bi))
-				_qsamp["sit"] = _build_sit(_qsamp["idle"])
-				for bi in keep_r.size():
-					_sk.set_bone_pose_rotation(bi, keep_r[bi])
-					_sk.set_bone_pose_position(bi, keep_p[bi])
 			var k := _qs * _qs * (3.0 - 2.0 * _qs)
-			_mix_quad(_qsamp["sit"], k)
-			# śpiący drzemie z łbem opuszczonym ku łapom (IDLE_PLAN.md I2); co trzeci siedzi z łbem w górze i węszy (tik „look”)
-			var doze := anim == "sleep" and _life != null and _life.pick >= 1.0 / 3.0
-			_qlow = move_toward(_qlow, 1.0 if doze else 0.0, delta * (1.5 if doze else 7.0))
-			if _qlow > 0.001:
-				if not _qsamp.has("sit_low"):
-					var keep_r2 := []
-					var keep_p2 := []
-					for bi in _sk.get_bone_count():
-						keep_r2.append(_sk.get_bone_pose_rotation(bi))
-						keep_p2.append(_sk.get_bone_pose_position(bi))
-					_qsamp["sit_low"] = _build_sit(_qsamp["idle"], true)
-					for bi in keep_r2.size():
-						_sk.set_bone_pose_rotation(bi, keep_r2[bi])
-						_sk.set_bone_pose_position(bi, keep_p2[bi])
-				_mix_quad(_qsamp["sit_low"], k * _qlow * _qlow * (3.0 - 2.0 * _qlow))
+			_mix_quad(_rest_sample("sit"), k)
+			# spoczynek po siadzie (TRZOSEK_REST_PLAN.md T1): śpiący co trzeci siedzi z łbem w górze i węszy (tik „look”), reszta leży —
+			# sfinks albo zwinięty, wybór stały z ziarna egzemplarza; czuwający bez celu kładzie się w sfinksa po REST_LIE_AFTER s
+			var rest := _rest_want(anim)
+			_rest_t = _rest_t + delta if anim == "idle" and _rest_ok else 0.0
+			_qlie = move_toward(_qlie, 1.0 if rest == "lie" else 0.0, delta / (REST_LIE_IN if rest == "lie" else REST_LIE_OUT))
+			_qcurl = move_toward(_qcurl, 1.0 if rest == "curl" else 0.0, delta / (REST_LIE_IN if rest == "curl" else REST_LIE_OUT))
+			if _qlie > 0.001:
+				_mix_quad(_rest_sample("lie"), k * _qlie * _qlie * (3.0 - 2.0 * _qlie))
+			if _qcurl > 0.001:
+				# zwinięty leży brzuchem i łapami ku kamerze: przy obróconym modelu (zwrot w lewo) próbka lustrzana
+				_mix_quad(_rest_sample("curl" if _cam_c >= 0.0 else "curl_m"), k * _qcurl * _qcurl * (3.0 - 2.0 * _qcurl))
+		else:
+			_qlie = 0.0
+			_qcurl = 0.0
 	if not s_air.is_empty():
 		_mix_quad(s_air, _air_w)                  # lot: klip skoku (albo faza „wyciągnięta” chodu) po bazowej pozie idle / bieg
 	if attack_clip:
@@ -2385,10 +2378,17 @@ func _pose_quad(anim: String, delta: float) -> void:
 	if not _dead:
 		_sink_y = 0.0
 	_tilt.position = Vector3(shift, lift + _sink_y, 0.0)
+	var lying := _qs * maxf(_qlie, _qcurl)
 	if not _dead and _clip == "":
-		_apply_heed(_heed_w * _qs * (1.0 - _air_w))
-	if not _dead and not _airborne:
-		_quad_support()
+		_apply_heed(_heed_w * _qs * (1.0 - _air_w) * (1.0 - 0.3 * _qs * _qcurl))     # zwinięty obraca łeb słabiej (leży na nim)
+		if lying > 0.001 and _life != null and _life.tic != "":
+			# leżący co kilka sekund podrywa łeb (tik z IdleLife, rzadszy we śnie) — bez tego wygląda jak martwy
+			var hb := _sk.find_bone("tripo__Head_0")
+			if hb >= 0:
+				var side := (_gp(0).basis * _sk.get_bone_global_rest(0).basis.inverse()).orthonormalized() * Vector3.RIGHT     # oś poprzeczna tułowia (u zwiniętego skręcona)
+				_rot_world(hb, side, deg_to_rad(REST_TIC_DEG) * _life.tic_k * lying)
+	if not _dead and not _airborne and lying < 0.5:
+		_quad_support()                           # leżący: łapy ułożone w próbce na ziemi, IK stojącego rozprostowałby je
 	else:
 		_foot_locks.clear()
 
@@ -2444,8 +2444,7 @@ func _quad_support() -> void:
 ##  - tylne nogi złożone: kolano w przód przy brzuchu, staw skokowy na ziemi pod zadem, śródstopie płasko w przód,
 ##  - szyja i głowa odgięte z powrotem (pysk poziomo, czujnie), ogon położony na ziemi za psem.
 const SIT_ANGLE := 56.0
-## `low`: drzemka — szyja i łeb opuszczone ku łapom, przód niżej (przednie łapy bardziej ugięte); sylwetka niższa niż czuwającego.
-func _build_sit(idle: Array, low := false) -> Array:
+func _build_sit(idle: Array) -> Array:
 	var ri: Array = idle[0]
 	var pi_: Array = idle[1]
 	for bi in ri.size():
@@ -2475,15 +2474,10 @@ func _build_sit(idle: Array, low := false) -> Array:
 		var hb := _sk.find_bone(String(spec[0]))
 		if hb >= 0:
 			_rot_world(hb, Vector3.RIGHT, deg_to_rad(SIT_ANGLE) * float(spec[1]))
-	if low:
-		for spec in [["tripo__Spine_4", -26.0], ["tripo__Head_0", -24.0]]:
-			var hb2 := _sk.find_bone(String(spec[0]))
-			if hb2 >= 0:
-				_rot_world(hb2, Vector3.RIGHT, deg_to_rad(float(spec[1])))
 	# ogon: po ziemi do tyłu
 	var tb := _sk.find_bone("bone_31")
 	if tb >= 0:
-		_rot_world(tb, Vector3.RIGHT, deg_to_rad(-SIT_ANGLE - 18.0))
+		_rot_world(tb, Vector3.RIGHT, deg_to_rad(-SIT_ANGLE - 48.0))          # od 1.7.734 wyżej: koniec ogona był 16 cm pod ziemią
 	# przednie nogi: proste, łapy równo pod barkami
 	for pre in ["tripo__0_Left", "tripo__0_Right"]:
 		var a := _sk.find_bone(pre + "_Limb_0")
@@ -2491,7 +2485,7 @@ func _build_sit(idle: Array, low := false) -> Array:
 		var e := _sk.find_bone(pre + "_Limb_2")
 		var f := _sk.find_bone(pre + "_Limb_3")
 		var sh := _gp(a).origin
-		var wrist := Vector3(sh.x * 1.05, ground + (0.12 if low else 0.17), sh.z - (0.04 if low else 0.09))
+		var wrist := Vector3(sh.x * 1.05, ground + 0.17, sh.z - 0.09)
 		_two_bone(a, m, e, float(lens[pre][0]), float(lens[pre][1]), wrist, sh + Vector3(0.0, -0.2, 0.6))
 		_point_bone(e, f, _gp(e).origin + Vector3(0.0, -0.12, -0.035))
 	# tylne nogi: złożone pod zadem
@@ -2505,6 +2499,125 @@ func _build_sit(idle: Array, low := false) -> Array:
 		var hock := Vector3(hip.x + side * 0.06, ground + 0.07, hip.z + 0.10)
 		_two_bone(a2, m2, e2, float(lens[pre][0]), float(lens[pre][1]), hock, hip + Vector3(side * 0.12, 0.05, -0.6))
 		_point_bone(e2, f2, _gp(e2).origin + Vector3(side * 0.05, -0.015, -0.25))
+	var rots := []
+	var poss := []
+	for bi in _sk.get_bone_count():
+		rots.append(_sk.get_bone_pose_rotation(bi))
+		poss.append(_sk.get_bone_pose_position(bi))
+	return [rots, poss]
+
+## Spoczynek Trzoska (TRZOSEK_REST_PLAN.md T1): śpiący według `IdleLife.pick` egzemplarza — [0, ⅓) siad i węszenie, [⅓, ⅔) sfinks,
+## [⅔, 1) zwinięty; obudzony bez celu (`_rest_ok`: wraca do domu albo nasłuchuje) po REST_LIE_AFTER s kładzie się w sfinksa.
+## Leżenie mieszane po siadzie, więc wstawanie to zejście obu wag (REST_LIE_OUT i 1/7 s siadu) — mieści się w reakcji „zauważył”.
+const REST_LIE_AFTER := 4.0
+const REST_LIE_IN := 0.6                      ## s kładzenia się (po siadzie)
+const REST_LIE_OUT := 0.15                    ## s zrywania się
+const REST_TIC_DEG := 7.0                     ## ° poderwania łba w tiku leżącego
+const LIE_DROP := 0.42                        ## m szkieletu: o tyle niżej korzeń sfinksa (~55% wysokości barków)
+const CURL_BEND := 12.0                       ## ° łuku tułowia zwiniętego na kręg (3 kręgi)
+const CURL_DROP := 0.03                       ## m szkieletu: zwinięty niżej niż sfinks (brzuch rozpłaszczony)
+
+func _rest_want(anim: String) -> String:
+	if _life == null or _no_sit or not _spec.get("rest", false):
+		return ""
+	if anim == "sleep":
+		return "" if _life.pick < 1.0 / 3.0 else ("lie" if _life.pick < 2.0 / 3.0 else "curl")
+	return "lie" if anim == "idle" and _rest_t >= REST_LIE_AFTER else ""
+
+## Próbka spoczynku (siad, sfinks, zwinięty i jego lustro) budowana raz z pozy idle; budowa przestawia szkielet, więc poza bieżącej
+## klatki wraca na miejsce.
+func _rest_sample(n: String) -> Array:
+	if _qsamp.has(n):
+		return _qsamp[n]
+	var keep_r := []
+	var keep_p := []
+	for bi in _sk.get_bone_count():
+		keep_r.append(_sk.get_bone_pose_rotation(bi))
+		keep_p.append(_sk.get_bone_pose_position(bi))
+	match n:
+		"sit": _qsamp[n] = _build_sit(_qsamp["idle"])
+		"lie": _qsamp[n] = _build_lie(_qsamp["idle"], 0.0)
+		"curl": _qsamp[n] = _build_lie(_qsamp["idle"], 1.0)
+		_: _qsamp[n] = _build_lie(_qsamp["idle"], -1.0)
+	for bi in keep_r.size():
+		_sk.set_bone_pose_rotation(bi, keep_r[bi])
+		_sk.set_bone_pose_position(bi, keep_p[bi])
+	return _qsamp[n]
+
+## Leżenie czworonoga. Przestrzeń szkieletu jak w `_build_sit` (Y w górę, głowa w −Z, ogon w +Z; +X ku kamerze przy zwrocie w prawo).
+## `curl` = 0: sfinks — tułów obniżony o LIE_DROP, łokcie przy ziemi za barkami, przedramiona i łapy płasko w przód, tylne nogi
+## złożone (kolano w przód przy brzuchu, staw skokowy na ziemi, śródstopie płasko w przód), łeb w górze, ogon po ziemi.
+## `curl` = ±1: zwinięty — sfinks rozpłaszczony o CURL_DROP, tułów w łuk ku kamerze, łeb na łapach zwrócony ku zadowi, ogon
+## owinięty z przodu (−1: lustro dla modelu obróconego o 180°, łuk dalej ku kamerze). Zwinięcie na boku (przechył korzenia) z boku
+## czytało się jak kula z łbem do góry nogami — odrzucone przy T1.
+func _build_lie(idle: Array, curl: float) -> Array:
+	var ri: Array = idle[0]
+	var pi_: Array = idle[1]
+	for bi in ri.size():
+		_sk.set_bone_pose_rotation(bi, ri[bi])
+		_sk.set_bone_pose_position(bi, pi_[bi])
+	if _sk.find_bone("tripo__0_Left_Limb_0") < 0:
+		return idle
+	var ground := 1e9
+	var lens := {}
+	for pre in ["tripo__0_Left", "tripo__0_Right", "tripo__1_Left", "tripo__1_Right"]:
+		ground = minf(ground, _gp(_sk.find_bone(pre + "_Limb_4")).origin.y)
+		var b0 := _sk.find_bone(pre + "_Limb_0")
+		var b1 := _sk.find_bone(pre + "_Limb_1")
+		var b2 := _sk.find_bone(pre + "_Limb_2")
+		lens[pre] = [_gp(b0).origin.distance_to(_gp(b1).origin), _gp(b1).origin.distance_to(_gp(b2).origin)]
+	var tb := _sk.find_bone("bone_31")
+	# sfinks — także podstawa zwiniętego
+	_sk.set_bone_pose_position(0, _sk.get_bone_pose_position(0) + Vector3(0.0, -LIE_DROP, 0.0))
+	for spec in [["tripo__Spine_4", 10.0], ["tripo__Head_0", -6.0]]:          # łeb w górze, pysk poziomo
+		var hb := _sk.find_bone(String(spec[0]))
+		if hb >= 0:
+			_rot_world(hb, Vector3.RIGHT, deg_to_rad(float(spec[1])))
+	if tb >= 0:
+		_rot_world(tb, Vector3.RIGHT, deg_to_rad(-22.0))                       # ogon wyżej, żeby leżał na ziemi, nie pod nią
+	for pre in ["tripo__0_Left", "tripo__0_Right"]:
+		var a := _sk.find_bone(pre + "_Limb_0")
+		var m := _sk.find_bone(pre + "_Limb_1")
+		var e := _sk.find_bone(pre + "_Limb_2")
+		var f := _sk.find_bone(pre + "_Limb_3")
+		var sh := _gp(a).origin
+		var up := float(lens[pre][0])
+		var hgt := sh.y - (ground + 0.06)
+		var back := sqrt(maxf(up * up - hgt * hgt, 0.0))                           # łokieć na ziemi za barkiem
+		var wrist := Vector3(sh.x, ground + 0.06, sh.z + back - float(lens[pre][1]) * 0.97)
+		_two_bone(a, m, e, up, float(lens[pre][1]), wrist, sh + Vector3(0.0, -0.3, 0.8))
+		_point_bone(e, f, _gp(e).origin + Vector3(0.0, -0.01, -0.14))
+	for pre in ["tripo__1_Left", "tripo__1_Right"]:
+		var a2 := _sk.find_bone(pre + "_Limb_0")
+		var m2 := _sk.find_bone(pre + "_Limb_1")
+		var e2 := _sk.find_bone(pre + "_Limb_2")
+		var f2 := _sk.find_bone(pre + "_Limb_3")
+		var hip := _gp(a2).origin
+		var side := signf(hip.x)
+		var hock := Vector3(hip.x + side * 0.08, ground + 0.05, hip.z - 0.02)
+		_two_bone(a2, m2, e2, float(lens[pre][0]), float(lens[pre][1]), hock, hip + Vector3(side * 0.2, -0.1, -0.6))
+		_point_bone(e2, f2, _gp(e2).origin + Vector3(side * 0.03, -0.01, -0.24))
+	if curl != 0.0:
+		# zwinięty: z sfinksa tułów wygięty w łuk ku kamerze (obrót wokół pionu nie odrywa łap od ziemi), łeb opuszczony na łapy
+		# i zwrócony ku zadowi, ogon owinięty z przodu ciała; całość niżej o CURL_DROP
+		var s := signf(curl)
+		for nm in ["tripo__Spine_1", "tripo__Spine_2", "tripo__Spine_3"]:
+			var sb := _sk.find_bone(nm)
+			if sb >= 0:
+				_rot_world(sb, Vector3.UP, deg_to_rad(-CURL_BEND) * s)
+		for spec in [["tripo__Spine_4", -36.0, -40.0], ["tripo__Head_0", -12.0, -34.0]]:     # [pochylenie, skręt ku zadowi]
+			var hb2 := _sk.find_bone(String(spec[0]))
+			if hb2 >= 0:
+				_rot_world(hb2, Vector3.RIGHT, deg_to_rad(float(spec[1])))
+				_rot_world(hb2, Vector3.UP, deg_to_rad(float(spec[2])) * s)
+		if tb >= 0:
+			_rot_world(tb, Vector3.RIGHT, deg_to_rad(-12.0))
+			_rot_world(tb, Vector3.UP, deg_to_rad(55.0) * s)
+			for nm in ["tripo__Tail_0", "tripo__Tail_1", "tripo__Tail_2"]:
+				var tt := _sk.find_bone(nm)
+				if tt >= 0:
+					_rot_world(tt, Vector3.UP, deg_to_rad(30.0) * s)
+		_sk.set_bone_pose_position(0, _sk.get_bone_pose_position(0) + Vector3(0.0, -CURL_DROP, 0.0))
 	var rots := []
 	var poss := []
 	for bi in _sk.get_bone_count():

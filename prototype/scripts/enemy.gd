@@ -1742,6 +1742,7 @@ func view_info() -> Dictionary:
 	d["attack_action"] = visual_attack_action
 	d["grounded"] = is_on_floor() if NoiseMgr.is_server() else _view_grounded
 	d["heed"] = Vector3(_heed_pos.x - global_position.x, _heed_pos.y - global_position.y, 1.0 if _heed_t > 0.0 else 0.0)
+	d["rest"] = _ai == Ai.SLEEP or _ai == Ai.LISTEN or _ai == Ai.RETURN       # bez celu i śladu: widok może położyć czuwającego (TRZOSEK_REST_PLAN.md T1)
 	var srv := NoiseMgr.is_server()
 	d["hit_seq"] = hit_seq if srv else _view_hit_seq           # −1: klient przed pierwszą paczką (enemy3d.gd `track_hits`)
 	d["hit_from"] = hit_from if srv else _view_hit_from
