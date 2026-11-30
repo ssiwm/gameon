@@ -81,6 +81,7 @@ func _run() -> void:
 	_check("v3d: średnia na klatkę %s ms" % str(row.get("v3d")), absf(float(row.get("v3d", 0.0)) - 2.08) < 0.1)
 	_check("mysz: zdarzeń na sekundę %s" % str(row.get("mouse")), absi(int(row.get("mouse", 0)) - 30) <= 2)
 	_check("główny wątek: pola rcpu, proc, phys, steps", row.has("rcpu") and row.has("proc") and row.has("phys") and row.has("steps"))
+	_check("rozbicie GPU i sceny (1.7.733): gpu_w, gpu_a, gpu_ui, draws, prims, vram", row.has("gpu_w") and row.has("gpu_a") and row.has("gpu_ui") and row.has("draws") and row.has("prims") and row.has("vram"))
 	_check("liczniki wyzerowane po próbce", SessionLog.v3d_us == 0 and SessionLog.mouse_events == 0)
 
 	print("%s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])

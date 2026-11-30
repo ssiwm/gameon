@@ -10473,7 +10473,12 @@ func _build_dig_sign(z: Node2D, zf: float) -> void:
 			hint.rest = pick.transform
 			hint.tip = pick.transform * (pp["tip"] as Vector3)
 			hint.hand = pick.transform * (pp["end"] as Vector3)
-			hint.done = func() -> bool: return is_instance_valid(z) and int(z.get("digs")) > 0
+			# strefa po identyfikatorze, nie w przechwyceniu: przy zmianie mapy strefa znika przed znakiem, a wywołanie lambdy z przechwyconym
+			# zwolnionym obiektem sypało „Lambda capture at index 0 was freed” (2 razy przy każdym wejściu do kryjówki po misji)
+			var zid := z.get_instance_id()
+			hint.done = func() -> bool:
+				var zone := instance_from_id(zid)
+				return zone != null and int(zone.get("digs")) > 0
 			hint.add_child(pick)
 			root.add_child(hint)
 			_warm_destruction("hint")                              # wspólny shader ducha pod planszą (1.1 nie ma drzwi)

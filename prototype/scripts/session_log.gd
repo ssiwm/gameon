@@ -61,6 +61,9 @@ extends RefCounted
 ##                  Od 1.7.462 także główny wątek: v3d (ms skryptu widoku 3D), rcpu (ms CPU renderu), proc i phys (ms, średnie z sekundowych szczytów
 ##                  silnika — Performance.TIME_*), steps (kroki fizyki na klatkę; powyżej 1 gra nadrabia), mouse (zdarzenia ruchu myszy na sekundę);
 ##                  od 1.7.464 awake (średnio obudzonych wrogów, tylko host) i onscreen (średnio wrogów w kadrze)
+##                  Od 1.7.733 rozbicie GPU: gpu_w (świat), gpu_a (warstwa graczy) — razem `gpu` — i gpu_ui (okno: złożenie warstw,
+##                  efekty ekranu, interfejs; poza `gpu`), draws (wywołań rysowania na klatkę), prims (tys. prymitywów na klatkę), vram (MB w chwili
+##                  próbki). Skok `gpu` bez zmiany draws / prims / vram wskazuje obce obciążenie karty (inny program), nie scenę gry
 ##                  — próbka co PERF_EVERY s, także w kryjówce i u klienta (od 1.7.367): klient pisze własny plik z samymi wierszami system i perf,
 ##                  bo wydajność jest jego sprzętu, a reszta dziennika to symulacja hosta
 ## Wipe w kampanii kończy próbę wierszem mission_end, po którym idzie mission_start z kolejnym numerem próby.
@@ -107,6 +110,10 @@ static var _xp_by := {}                ## id gracza → XP za zabójstwa w tej p
 static var _build := ""
 static var _ft := PackedFloat32Array()  ## ms klatek od ostatniej próbki `perf`
 static var _gpu := 0.0                 ## suma ms GPU obserwowanych viewportów od ostatniej próbki
+static var _gpu_each := PackedFloat64Array()  ## suma ms GPU każdego obserwowanego viewportu osobno (gpu_w, gpu_a)
+static var _gpu_ui := 0.0              ## suma ms GPU okna (root: złożenie warstw, efekty ekranu, interfejs) od ostatniej próbki
+static var _draws := 0.0               ## suma wywołań rysowania po klatkach od ostatniej próbki
+static var _prims := 0.0               ## suma prymitywów po klatkach od ostatniej próbki
 static var _perf_t := 0.0
 static var _load_t := 0.0                ## s pod planszą wczytywania od ostatniej próbki `perf` (klatki budowy mapy nie są przycięciami gry)
 static var _frame_us := 0              ## Time.get_ticks_usec() poprzedniej klatki (frame): czas klatki z zegara, nie z `delta`
@@ -391,8 +398,18 @@ static func note_item(kind: String, p: Node2D) -> void:
 ## Viewporty, których czas GPU trafia do próbek `perf` (view3d.setup: świat i warstwa graczy); zastępuje poprzednią listę.
 static func watch_viewports(vps: Array) -> void:
 	_gpu_vps = vps
+	_gpu_each.resize(vps.size())
+	_gpu_each.fill(0.0)
 	for v in vps:
 		RenderingServer.viewport_set_measure_render_time((v as Viewport).get_viewport_rid(), true)
+	var w := _root_viewport()
+	if w != null:
+		RenderingServer.viewport_set_measure_render_time(w.get_viewport_rid(), true)
+
+## Okno gry (root drzewa sceny); null poza drzewem (narzędzia -s bez okna też mają root).
+static func _root_viewport() -> Viewport:
+	var tree := Engine.get_main_loop() as SceneTree
+	return tree.root if tree != null else null
 
 ## Co klatkę obrazu (view3d._process): czas klatki do próbki `perf`, zapis co PERF_EVERY s. Pisze każdy peer do własnego pliku.
 ## `loading`: klatka pod planszą wczytywania (budowa mapy po kroku na klatkę) — liczy się tylko do `load_s`. Do 1.7.448 te klatki
@@ -422,11 +439,21 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 	_ft.append(ms)
 	if ms > PERF_SPIKE_MS and OS.is_stdout_verbose():
 		print("[SPIKE-MARK] %.0f ms (%s)" % [ms, map_id])       # z --verbose: wiersze tuż nad znacznikiem mówią, co się wczytywało w tej klatce
-	for v in _gpu_vps:
+	if _gpu_each.size() != _gpu_vps.size():
+		_gpu_each.resize(_gpu_vps.size())
+	for i in _gpu_vps.size():
+		var v: Variant = _gpu_vps[i]
 		if is_instance_valid(v):
-			_gpu += RenderingServer.viewport_get_measured_render_time_gpu((v as Viewport).get_viewport_rid())
+			var g := RenderingServer.viewport_get_measured_render_time_gpu((v as Viewport).get_viewport_rid())
+			_gpu += g
+			_gpu_each[i] += g
 			_rcpu += RenderingServer.viewport_get_measured_render_time_cpu((v as Viewport).get_viewport_rid())
+	var root_vp := _root_viewport()
+	if root_vp != null:
+		_gpu_ui += RenderingServer.viewport_get_measured_render_time_gpu(root_vp.get_viewport_rid())
 	_rcpu += RenderingServer.get_frame_setup_time_cpu()
+	_draws += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+	_prims += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 	_proc += Performance.get_monitor(Performance.TIME_PROCESS)
 	_phys += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
 	_perf_t += ms / 1000.0
@@ -451,11 +478,19 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		"proc": snappedf(_proc * 1000.0 / float(n), 0.01), "phys": snappedf(_phys * 1000.0 / float(n), 0.01),
 		"steps": snappedf(float(steps) / float(n), 0.01), "mouse": roundi(float(mouse_events) / maxf(_perf_t - _load_t, 0.001)),
 		"awake": snappedf(float(awake_ticks) / float(maxi(steps, 1)), 0.1), "onscreen": snappedf(float(screen_enemies) / float(n), 0.1)})
+	row.merge({"gpu_w": snappedf(_gpu_each[0] / float(n), 0.01) if _gpu_each.size() > 0 else 0.0,
+		"gpu_a": snappedf(_gpu_each[1] / float(n), 0.01) if _gpu_each.size() > 1 else 0.0, "gpu_ui": snappedf(_gpu_ui / float(n), 0.01),
+		"draws": roundi(_draws / float(n)), "prims": roundi(_prims / float(n) / 1000.0),
+		"vram": roundi(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)})
 	if _load_t > 0.0:
 		row["load_s"] = snappedf(_load_t, 0.1)
 	_load_t = 0.0
 	_ft.clear()
 	_gpu = 0.0
+	_gpu_each.fill(0.0)
+	_gpu_ui = 0.0
+	_draws = 0.0
+	_prims = 0.0
 	_rcpu = 0.0
 	_proc = 0.0
 	_phys = 0.0
