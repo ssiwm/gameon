@@ -79,3 +79,10 @@ kurtki (M-65 / ratownik), nie sześć strojów; do decyzji po playteście.
 | 2 | Naszywki w świecie | **Usunąć** — perki w karcie, w świecie tylko kartka R4 |
 | 3 | Wybór stroju | **Lista + jeden podgląd** zamiast siatki 6 portretów |
 | 4 | Mundury na wieszakach | **Spike L3 po L0–L2**, decyzja po zrzutach |
+
+**Trzecia uwaga (2026-12-01): wieszaki wystawały ponad barki, rękawy wyglądały źle.** Rękawy obracane z A-pozy łamały się przy pasze,
+a wieszak leżał nad barkami (dokładany nad stójką). Teraz kurtki do szafki są szyte osobno na ciele z opuszczonymi rękami:
+`cloth_garments.py --hang=14` (ręce 14° od pionu, łokieć lekko ugięty, podwójny budżet trójkątów, tekstury 2K, bez skurczu mankietu — skracał rękaw
+do łokcia) → `art_src/clothes/<strój>_<ubranie>_hang.glb`. `hang_garments.py` bierze tę wersję bez symulacji (rękawy bez ręki w środku rozrywały się
+na szwie pachy), a wieszak buduje z profilu barków: ramiona 4,5 cm pod wierzchem tkaniny, kończą się 2 cm przed szwem rękawa — z kurtki wystaje
+tylko hak.

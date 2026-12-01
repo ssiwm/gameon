@@ -3,6 +3,8 @@ na wieszaku bez ciała. Korpus zostaje w kształcie z noszenia (przypięty w ca�
 (osobne panele siatki) obrócone z A-pozy w dół płynnie od szwu pachy i osiadają w krótkiej symulacji na bryle korpusu. Siatka podzielona
 przed symulacją (ok. 3 tys. wierzchołków dawało kanciaste fałdy), tkanina bez metalu. Wieszak (ciemne drewno, stalowy hak) i kurtka
 w jednym GLB, hak na górze w z = 0.
+Jeśli istnieje wersja uszyta na opuszczonych rękach (`<ubranie>_hang.glb`, `cloth_garments.py --hang=14`), ta jest brana zamiast A-pozy — bez
+symulacji, rękawy już wiszą wzdłuż boków. Wieszak z profilu barków (`shoulder_profile`): ramiona pod tkaniną, krótsze niż barki, widać tylko hak.
 
 Uruchomienie (z korzenia repo):
     blender -b --factory-startup -P prototype/tools/hang_garments.py -- [--only=male_scav_m65] [--frames=90]
@@ -28,8 +30,11 @@ SHOULDER_DROP = 0.06                                         # m od najwyższego
 SHOULDER_HALF = 0.16                                         # m — pół rozpiętości ramion wieszaka (węższe niż barki kurtki)
 WELD = 0.003                                                 # m — zgrzew wierzchołków na szwach paneli
 SLEEVE_HANG = 10.0                                           # ° od pionu — rękaw po opuszczeniu lekko odchylony od boku kurtki
+SLEEVE_HANG_SEWN = 6.0                                       # ° — rękaw uszyty na ręce 14° od pionu: bez ręki zwisa bliżej boku
 SLEEVE_BLEND = 0.13                                          # m od szwu pachy — na tej długości obrót rękawa narasta od zera
 SLEEVE_CX = 0.25                                             # m — wyspa siatki ze środkiem dalej od osi to rękaw (w A-pozie)
+SLEEVE_CX_HANG = 0.19                                        # m — to samo przy rękach opuszczonych (przód kurtki ma środek ok. 0,1 m)
+HANGER_IN = 0.045                                            # m — oś ramion wieszaka pod wierzchem barków (cały wieszak w kurtce)
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 ONLY = next((a.split("=", 1)[1].split(",") for a in args if a.startswith("--only=")), None)
@@ -44,7 +49,14 @@ def reset():
 
 
 def load(name):
-    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, name + ".glb"))
+    global SLEEVE_CX
+    src = os.path.join(SRC, name + "_hang.glb")                 # wersja uszyta na opuszczonych rękach (cloth_garments.py --hang)
+    if not os.path.exists(src):
+        src = os.path.join(SRC, name + ".glb")
+    else:
+        SLEEVE_CX = SLEEVE_CX_HANG
+    print("SRC", src)
+    bpy.ops.import_scene.gltf(filepath=src)
     obs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
     bpy.ops.object.select_all(action="DESELECT")
     for o in obs:
@@ -101,7 +113,7 @@ def load(name):
     ids = [v.index for v in ob.data.vertices if kd.find(v.co)[2] < WELD * 1.5]
     pin.add(ids, 1.0, "REPLACE")
     print("PIN", len(ids), "of", len(ob.data.vertices))
-    if SUBDIV > 0:                                              # gęstsza siatka: ok. 3 tys. wierzchołków dawało kanciaste fałdy rękawów
+    if SUBDIV > 0 and SLEEVE_CX != SLEEVE_CX_HANG:              # gęstsza siatka (wersja --hang ma już podwójny budżet): ok. 3 tys. wierzchołków dawało kanciaste fałdy rękawów
         sd = ob.modifiers.new("subdiv", "SUBSURF")              # (podział zachowuje UV i interpoluje grupę „pin”)
         sd.subdivision_type = "SIMPLE"
         sd.levels = SUBDIV
@@ -111,7 +123,7 @@ def load(name):
     return ob
 
 
-def lower_sleeves(ob, cx):
+def lower_sleeves(ob, cx, hang_deg):
     """Rękawy z A-pozy w dół jak przy opuszczonych rękach: obrót wokół środka pachy w płaszczyźnie barków, płynnie od szwu (waga rośnie
     z odległością od szwu do SLEEVE_BLEND) — rękaw zachowuje kształt rury z ciała; symulacja bez ręki w środku zgniatała go w szmatę."""
     gi = ob.vertex_groups["pin"].index
@@ -132,7 +144,7 @@ def lower_sleeves(ob, cx):
         far = [v.co for v in sl if (v.co - piv).length > 0.2]
         d = sum(far, Vector()) / len(far) - piv
         a0 = math.atan2(d.z, d.x)
-        a1 = math.atan2(-math.cos(math.radians(SLEEVE_HANG)), side * math.sin(math.radians(SLEEVE_HANG)))
+        a1 = math.atan2(-math.cos(math.radians(hang_deg)), side * math.sin(math.radians(hang_deg)))
         da = (a1 - a0 + math.pi) % (2.0 * math.pi) - math.pi
         print("SLEEVE", side, "z %.0f° -> %.0f°" % (math.degrees(a0), math.degrees(a1)))
         for v in sl:
@@ -165,8 +177,28 @@ def torso_collider(ob):
     return col
 
 
-def hanger(top_z, cx, cy):
-    """Drewniany wieszak: ramiona łukiem w dół do barków, poprzeczka, stalowy hak nad środkiem (hak na z = top_z + hak)."""
+def shoulder_profile(ob, cx, cy):
+    """Wierzch barków korpusu (wierzchołki „pin”) w pasie środka grubości: dla odległości od osi najwyższy punkt tkaniny. Kończy się
+    na szwie barku — tam, gdzie wierzch spada w rękaw. Pomija stójkę (środek do 0,13 m)."""
+    gi = ob.vertex_groups["pin"].index
+    pts = [v.co for v in ob.data.vertices if abs(v.co.y - cy) < 0.05 and any(g.group == gi and g.weight > 0.5 for g in v.groups)]
+    prof = []
+    for k in range(13, 32):                                     # od 0,13 m: stójka (promień dekoltu 0,085 m + kołnierz) wyżej od barków
+        xo = k * 0.01
+        zs = [p.z for p in pts if abs(abs(p.x - cx) - xo) < 0.008]
+        if not zs:
+            break
+        z = max(zs)
+        if prof and prof[-1][1] - z > 0.03:                     # szew barku: dalej już rękaw
+            break
+        prof.append((xo, z))
+    print("SHOULDER", " ".join("%.2f:%.3f" % p for p in prof))
+    return prof
+
+
+def hanger(prof, top_z, cx, cy):
+    """Drewniany wieszak pod barkami kurtki: ramiona idą wzdłuż wierzchu barków HANGER_IN pod tkaniną i kończą się przed szwem barku
+    (cały w środku kurtki, widać tylko stalowy hak nad stójką)."""
     wood = bpy.data.materials.new("hanger_wood")
     wood.use_nodes = True
     wood.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.13, 0.075, 0.04, 1)   # ciemny, olejowany buk
@@ -177,23 +209,30 @@ def hanger(top_z, cx, cy):
     p.inputs["Base Color"].default_value = (0.55, 0.55, 0.52, 1)
     p.inputs["Metallic"].default_value = 1.0
     p.inputs["Roughness"].default_value = 0.35
+    pts = [(0.0, prof[0][1] - HANGER_IN + 0.01)] + [(xo, z - HANGER_IN) for xo, z in prof]   # środek pod stójką nieco wyżej
+    pts[-1] = (pts[-1][0] - 0.02, pts[-1][1])                   # koniec ramienia 2 cm przed szwem rękawa
     parts = []
-    for s in (-1, 1):                                           # ramiona: lekko w dół ku końcom
-        bpy.ops.mesh.primitive_cube_add(size=1.0)
-        a = bpy.context.active_object
-        a.scale = (SHOULDER_HALF, 0.012, 0.014)
-        a.location = (cx + s * SHOULDER_HALF * 0.5, cy, top_z - 0.018)
-        a.rotation_euler = (0, s * math.radians(12.0), 0)
-        a.data.materials.append(wood)
-        parts.append(a)
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.022, minor_radius=0.0025, location=(cx, cy, top_z + 0.04), rotation=(math.radians(90), 0, 0))
-    hook = bpy.context.active_object
-    hook.data.materials.append(steel)
-    parts.append(hook)
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.0025, depth=0.03, location=(cx, cy, top_z + 0.004))
+    for s in (-1, 1):
+        for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+            a, b = Vector((cx + s * x0, cy, z0)), Vector((cx + s * x1, cy, z1))
+            d = b - a
+            bpy.ops.mesh.primitive_cube_add(size=1.0)
+            seg = bpy.context.active_object
+            seg.scale = (d.length + 0.004, 0.022, 0.018 if x1 > 0.06 else 0.022)
+            seg.location = (a + b) * 0.5
+            seg.rotation_euler = (0, -math.atan2(d.z, d.x), 0)
+            seg.data.materials.append(wood)
+            parts.append(seg)
+    zc = pts[0][1]
+    stem_top = top_z + 0.02
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.0025, depth=stem_top - zc, location=(cx, cy, (stem_top + zc) * 0.5))
     stem = bpy.context.active_object
     stem.data.materials.append(steel)
     parts.append(stem)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.022, minor_radius=0.0025, location=(cx, cy, stem_top + 0.02), rotation=(math.radians(90), 0, 0))
+    hook = bpy.context.active_object
+    hook.data.materials.append(steel)
+    parts.append(hook)
     return parts
 
 
@@ -207,31 +246,35 @@ def hang(name):
     cx = (min(xs) + max(xs)) * 0.5
     ys = [v.co.y for v in me.vertices]
     cy = (min(ys) + max(ys)) * 0.5
-    lower_sleeves(ob, cx)
-    col = torso_collider(ob)
-    bpy.context.view_layer.objects.active = ob
-    cl = ob.modifiers.new("cloth", "CLOTH")
-    st = cl.settings
-    st.quality = 10
-    st.mass = 0.35
-    st.tension_stiffness = st.compression_stiffness = 150.0
-    st.shear_stiffness = 60.0
-    st.bending_stiffness = 6.0
-    st.vertex_group_mass = "pin"
-    st.air_damping = 2.0
-    cs = cl.collision_settings
-    cs.collision_quality = 3
-    cs.distance_min = 0.004
-    cs.use_self_collision = False
-    sc = bpy.context.scene
-    sc.frame_start, sc.frame_end = 1, FRAMES
-    cl.point_cache.frame_start, cl.point_cache.frame_end = 1, FRAMES
-    for f in range(1, FRAMES + 1):
-        sc.frame_set(f)
-    bpy.context.view_layer.objects.active = ob
-    bpy.ops.object.modifier_apply(modifier=cl.name)
-    sc.frame_set(1)
-    bpy.data.objects.remove(col, do_unlink=True)
+    sewn = SLEEVE_CX == SLEEVE_CX_HANG
+    prof = shoulder_profile(ob, cx, cy)
+    if not sewn:                                                # kurtka z A-pozy: rękawy w dół i osiadanie w symulacji
+        lower_sleeves(ob, cx, SLEEVE_HANG)
+        col = torso_collider(ob)
+        bpy.context.view_layer.objects.active = ob
+        cl = ob.modifiers.new("cloth", "CLOTH")
+        st = cl.settings
+        st.quality = 10
+        st.mass = 0.35
+        st.tension_stiffness = st.compression_stiffness = 150.0
+        st.shear_stiffness = 60.0
+        st.bending_stiffness = 6.0
+        st.vertex_group_mass = "pin"
+        st.air_damping = 2.0
+        cs = cl.collision_settings
+        cs.collision_quality = 3
+        cs.distance_min = 0.004
+        cs.use_self_collision = False
+        sc = bpy.context.scene
+        sc.frame_start, sc.frame_end = 1, FRAMES
+        cl.point_cache.frame_start, cl.point_cache.frame_end = 1, FRAMES
+        for f in range(1, FRAMES + 1):
+            sc.frame_set(f)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.modifier_apply(modifier=cl.name)
+        sc.frame_set(1)
+        bpy.data.objects.remove(col, do_unlink=True)
+    # uszyta na rękach w dół (--hang): kształt z szycia bez symulacji — rękawy bez ręki w środku rozrywały się na szwie pachy
     if SMOOTH > 0:                                              # wygładzenie szumu zgnieceń bez kurczenia (Laplace z zachowaniem objętości)
         sm = ob.modifiers.new("smooth", "LAPLACIANSMOOTH")
         sm.iterations = SMOOTH
@@ -243,7 +286,7 @@ def hang(name):
     zs2 = [v.co.z for v in ob.data.vertices]
     print("SIM", name, "z %.3f..%.3f" % (min(zs2), max(zs2)))
     me.shade_smooth()
-    parts = hanger(zmax - 0.01, cx, cy)
+    parts = hanger(prof, zmax, cx, cy)
     bpy.ops.object.select_all(action="DESELECT")
     for o in parts + [ob]:
         o.select_set(True)

@@ -4,6 +4,7 @@ Uruchomienie (z korzenia repo; Blender z dodatkiem MPFB2, jak `char_mpfb.py`):
     blender -b -P prototype/tools/cloth_garments.py -- male_scav [female_medic male_medic male_hazmat | --all] [--stage=shell|sim|all] [--tex=2048]
     blender -b -P prototype/tools/cloth_garments.py -- male_medic female_medic --reuse-boots --tex=1024
     blender -b -P prototype/tools/cloth_garments.py -- male_scav --only=m65 --fp [--fp-tris=36000]   # same rękawy do widoku z oczu
+    blender -b -P prototype/tools/cloth_garments.py -- male_scav --only=m65 --reuse-boots --hang=14   # na wieszak w szafce (hang_garments.py)
 
 Zamiast gotowych ubrań z paczek MakeHuman, dla każdego stroju z tabeli WARDROBE (od warstwy spodniej do wierzchniej):
 1. Ciało z tabeli OUTFITS w `char_mpfb.py` (ten sam fenotyp, A-poza MPFB, przód −Y, góra +Z, przed skalowaniem do wzrostu) i buty /
@@ -47,6 +48,8 @@ VOXEL = float(arg("voxel", "0.011"))        # gęstość siatki symulacji (m)
 TEX = int(arg("tex", "2048"))
 FP = "--fp" in argv                         # wersja do widoku z oczu (strzelnica FPP, fp_arms.py): same rękawy kurtki, gęsta siatka, własne UV
 FP_TRIS = int(arg("fp-tris", "36000"))      # budżet obu rękawów w wersji FPP (gra: cała kurtka ok. 5 tys.)
+HANG = arg("hang")                          # wersja na wieszak (szafki, hang_garments.py): ręce opuszczone o tyle ° od pionu, szyta na nich
+HANG_TRIS = float(arg("hang-tris", "2.0"))  # mnożnik budżetu trójkątów wersji na wieszak (oglądana z bliska w szafce)
 
 ARMS = {"LeftArm", "LeftForeArm", "RightArm", "RightForeArm"}
 COLLIDE = ("boots", "shoes", "gloves")      # części paczek MPFB, o które opiera się tkanina (nogawki na butach, mankiety na rękawicach)
@@ -87,7 +90,11 @@ def make_body(spec, collide=COLLIDE):
     C._only(body)
     if body.data.shape_keys:
         bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
-    body.modifiers.remove(next(m for m in body.modifiers if m.type == "ARMATURE"))
+    if HANG:
+        lower_arms(rig, float(HANG))
+        bpy.ops.object.modifier_apply(modifier=next(m for m in body.modifiers if m.type == "ARMATURE").name)
+    else:
+        body.modifiers.remove(next(m for m in body.modifiers if m.type == "ARMATURE"))
     for m in [m for m in body.modifiers if m.type == "MASK"]:
         if m.name.startswith("Delete."):              # ciało pod butami / rękawicami zostaje: remesh bryły potrzebuje zamkniętej siatki
             body.modifiers.remove(m)
@@ -100,12 +107,43 @@ def make_body(spec, collide=COLLIDE):
         dom.append(best[1])
     obst = []
     for o in [o for o in rig.children if o.type == "MESH" and o != body]:
+        if HANG:                                       # rękawice idą za dłońmi opuszczonych rąk
+            C._only(o)
+            if o.data.shape_keys:
+                bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
+            for m in [m for m in o.modifiers if m.type == "ARMATURE"]:
+                bpy.ops.object.modifier_apply(modifier=m.name)
         for m in list(o.modifiers):
             o.modifiers.remove(m)
         o.name = o.name.split(".", 1)[-1]
         obst.append(o)
     bpy.context.view_layer.update()
     return rig, body, dom, obst
+
+
+def lower_arms(rig, deg):
+    """Ręce z A-pozy MPFB w dół: ramię obrócone wokół stawu barkowego tak, że łokieć leży `deg` od pionu w płaszczyźnie barków
+    (lekko od boku, żeby rękaw nie zrósł się z tułowiem w bryle), przedramię lekko ugięte do przodu jak u stojącego człowieka."""
+    bpy.context.view_layer.update()
+    mw = rig.matrix_world
+    for side, sx in (("Left", 1), ("Right", -1)):
+        for bone, child, tilt, fwd in ((side + "Arm", side + "ForeArm", deg, 0.0), (side + "ForeArm", side + "Hand", deg + 2.0, 12.0)):
+            pb, cb = rig.pose.bones["mixamorig:" + bone], rig.pose.bones["mixamorig:" + child]
+            h, t = mw @ pb.head, mw @ cb.head
+            a, f = math.radians(tilt), math.radians(fwd)
+            tgt = Vector((sx * math.sin(a) * math.cos(f), -math.sin(f), -math.cos(a) * math.cos(f))).normalized()
+            q = (t - h).normalized().rotation_difference(tgt)
+            R = Matrix.Translation(h) @ q.to_matrix().to_4x4() @ Matrix.Translation(-h)
+            pb.matrix = mw.inverted() @ R @ mw @ pb.matrix
+            bpy.context.view_layer.update()
+        print("ARM", side, "elbow", tuple(round(c, 3) for c in mw @ rig.pose.bones["mixamorig:" + side + "ForeArm"].head),
+              "wrist", tuple(round(c, 3) for c in mw @ rig.pose.bones["mixamorig:" + side + "Hand"].head))
+
+
+def _arm_up(d, sx):
+    """Wierzch ręki prostopadle do jej osi `d`: w A-pozie w górę, przy opuszczonych rękach na zewnątrz (spód rękawa od strony tułowia)."""
+    ref = Vector((sx * 1.0, 0.0, 1.0)).normalized() if HANG else Vector((0, 0, 1))
+    return (ref - d * ref.dot(d)).normalized()
 
 
 def landmarks(rig, body, obst):
@@ -303,6 +341,9 @@ def make_shell(rig, body, dom, look, name, obst=()):
         kill |= (dxy < look["neck_r"]) & (vco[:, 2] > neck[2] + look["neck_dz"] - look["neck_drop"] * front)
         for s, (w, d) in wr.items():
             near = np.linalg.norm(vco - w, axis=1) < 0.25                # płaszczyzna mankietu tylko przy dłoni (nie tnie nogawek)
+            if HANG:                                                   # ręka przy biodrze: tylko wokół osi przedramienia (nie tnie poły)
+                dn = d / np.linalg.norm(d)
+                near &= _seg_dist(vco, w - dn * 0.3, w + dn * 0.2) < 0.075
             kill |= ((vco - w) @ (d / np.linalg.norm(d)) > look["cuff_over"]) & near
     else:
         kill |= vco[:, 2] > look["top_z"]
@@ -733,7 +774,7 @@ def details_jacket(bvh, rig, ob, look, L, rims, body, dom):
             det.append(_snap(bvh, "snap_e%d" % sx, (x0 + sx * 0.02, a.y, 2.5), (0, 0, -1), r=0.007, lift=0.006))
         w, fa = P(rig, side + "Hand"), P(rig, side + "ForeArm")       # patka mankietu (rzep) na wierzchu przedramienia
         d = (w - fa).normalized()
-        up = (Vector(Z) - d * d.z).normalized()
+        up = _arm_up(d, sx)
         det.append(_patch(bvh, "cufftab%d" % sx, w - d * 0.05 + up * 0.3, up.cross(d), d, (0.03, 0.07), -up, 0.004, 0.003, res=(4, 6)))
     top = neck_front - 0.004                                           # listwa zapięcia (kryje zamek) z napami
     det.append(_patch(bvh, "placket", (look["placket_x"], -0.5, (hem + top) / 2), X, Z, (look["placket_w"], top - hem), FWD, 0.004, 0.003,
@@ -1355,7 +1396,7 @@ def unwrap_pieces(ob, rig, body, dom, kind, seam_z=None):
 
     def phi(c, s):          # kąt wokół osi ramienia; ±pi = spód rękawa
         a, d = arms[s]
-        e1 = (Vector((0, 0, 1)) - d * d.z).normalized()
+        e1 = _arm_up(d, 1 if s == "Left" else -1)
         e2 = d.cross(e1)
         r = c - a
         return math.atan2(r.dot(e2), r.dot(e1))
@@ -1817,7 +1858,10 @@ def build(outfit):
     only = arg("only")                                                # --only=boots: tylko wybrane ubrania (buty zawsze, to przeszkoda)
     items = [it for it in WARDROBE[outfit] if only is None or it[0] in only.split(",") or it[1]["kind"] == "boots"]
     own_boots = any(b["kind"] == "boots" for _, b in items)
-    rig, body, dom, obst = make_body(spec, ("gloves",) if own_boots else COLLIDE)    # własne buty zamiast butów z paczki MPFB
+    collide = ("gloves",) if own_boots else COLLIDE                  # własne buty zamiast butów z paczki MPFB
+    if HANG:                                                          # rękawice MPFB nie idą w całości za opuszczoną dłonią (sterczące palce)
+        collide = tuple(c for c in collide if c != "gloves")
+    rig, body, dom, obst = make_body(spec, collide)
     body.data.materials.clear()
     body.data.materials.append(_mat("skin", (0.62, 0.45, 0.36), 0.6))
     L = landmarks(rig, body, obst)
@@ -1842,6 +1886,11 @@ def build(outfit):
             lows.append(low)
             continue
         look = fit_look(base, L)
+        if HANG:                                                       # skurcz mankietu skraca też długość — przy rękach w dół wciągał rękaw do łokcia
+            look["cuff_shrink"] = 0.0
+        for kv in [a.split("=", 1)[1] for a in argv if a.startswith("--set=")]:     # nadpisanie kroju: --set=cuff_shrink:0
+            k, v = kv.split(":", 1)
+            look[k] = type(look[k])(v) if k in look and look[k] is not None else float(v)
         ob = make_shell(rig, body, dom, look, gname, obst)
         ob.data.materials.append(_mat("cloth", (0.29, 0.30, 0.20)))
         if STAGE == "shell":
@@ -1870,7 +1919,7 @@ def build(outfit):
             smooth_cuffs(low, yz)
             smooth_cuffs(hi, yz)
         else:
-            low = make_low(ob, collar, look["low_tris"], "%s_%s" % (outfit, gname))
+            low = make_low(ob, collar, int(look["low_tris"] * (HANG_TRIS if HANG else 1.0)), "%s_%s" % (outfit, gname))
         if FP:
             unwrap_fp(low, rig, body, dom, look["kind"], look["waist_z"])
         else:
@@ -1881,7 +1930,7 @@ def build(outfit):
             o.hide_render = True
         ob.hide_render = True
         os.makedirs(OUT, exist_ok=True)
-        dst = os.path.join(OUT, "%s_%s%s.glb" % (outfit, gname, "_fp" if FP else ""))
+        dst = os.path.join(OUT, "%s_%s%s.glb" % (outfit, gname, "_fp" if FP else "_hang" if HANG else ""))
         C._only(low)
         bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", use_selection=True, export_image_format="WEBP",
                                   export_image_quality=90, export_animations=False, export_apply=True)
