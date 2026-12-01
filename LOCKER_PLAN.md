@@ -57,8 +57,9 @@ W otwartej szafce wiszą stroje do wyboru (ubrania z `art_src/clothes` bez ciał
 **Wdrożone w 1.7.746 (kurtki na wieszakach).** Spike dał dobry wynik dla kurtek: `tools/hang_garments.py` (Blender, symulacja tkaniny) wiesza
 ubranie z `art_src/clothes` na drewnianym wieszaku — barki przypięte, szwy paneli zgrzane (inaczej luźne panele spadały), niewidoczny tors zamiast
 kolizji własnej (ta rozsadzała warstwy kieszeni). Kombinezon hazmat za długi na szafkę — pominięty. Pierwsza próba wypiekała kurtki w model szafki:
-w atlasie tekstura była rozmyta, a bokiem kurtka była nieczytelna — dlatego gra wiesza osobne GLB (`art/items3d/hung_*.glb`, pełna rozdzielczość)
-przodem do drzwi, zwężone do 0,42 m (`station_state3d.gd` `_hang_jackets`, poza `holder`). Otwarta szafka ma ciepłe światło pod półką (bez niego
+w atlasie tekstura była rozmyta — dlatego gra wiesza osobne GLB (`art/items3d/hung_*.glb`, pełna rozdzielczość; `station_state3d.gd` `_hang_jackets`,
+poza `holder`). Po uwagach (kurtka przodem, zwężona do 0,42 m, była za mała względem szafki i butów): jak w szafie — trzy kurtki na szafkę bokiem
+do drzwi, na zakładkę, długość prawdziwej kurtki (×1,2: modele gry mają ok. 0,6 m od barków), spłaszczone tylko w głąb i w grubości; drążek na środku głębi. Otwarta szafka ma ciepłe światło pod półką (bez niego
 wnętrze było czarne). Maski przeciwgazowe usunięte z wnętrz. Odstępstwo: bez podświetlania munduru przy wyborze stroju — w szafkach wiszą stałe
 kurtki (M-65 / ratownik), nie sześć strojów; do decyzji po playteście.
 

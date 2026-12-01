@@ -727,7 +727,7 @@ def build_locker_row():
         xm0, xm1 = xc - W * 0.5 + 0.014, xc + W * 0.5 - 0.014
         box("body", (xm1 - xm0, D - 0.03, 0.01), (xc, yb - D * 0.5 + 0.01, 1.52), inner, bevel=0.002)
         box("body", (xm1 - xm0, 0.012, 0.03), (xc, yf + 0.04, 1.505), inner, bevel=0.002)     # zagięta krawędź półki
-        cyl("body", 0.008, xm1 - xm0, (xc, yb - 0.2, 1.47), steel, rot=(0.0, 90.0, 0.0))
+        cyl("body", 0.008, xm1 - xm0, (xc, yb - D * 0.5, 1.47), steel, rot=(0.0, 90.0, 0.0))    # na środku głębi — kurtki bokiem (L3)
         for hx in (-0.13, 0.13):
             cyl("body", 0.005, 0.06, (xc + hx, yb - 0.035, 1.38), steel, rot=(90.0, 0.0, 0.0))
             cyl("body", 0.005, 0.025, (xc + hx, yb - 0.065, 1.39), steel)
