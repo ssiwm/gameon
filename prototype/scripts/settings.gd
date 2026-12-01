@@ -131,7 +131,20 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--brightness="):                 # dev: jasność bez zapisu (indeks BRIGHTNESS_EV, 4 = 0 EV) — zrzuty porównawcze
 			brightness_idx = clampi(int(a.substr("--brightness=".length())), 0, BRIGHTNESS_EV.size() - 1)
+	if is_test_run() and not "--nobot" in OS.get_cmdline_user_args():
+		override_ai_companion(true)                       # testy jak w CI: z AI towarzyszem, bez zapisu (--nobot wyłącza go w main.gd)
 	_apply_all()
+
+## Przebieg testowy (headless z flagą trybu `--…test` albo `--cabinetnet`): środowisko jak w CI, niezależne od ustawień gracza — język
+## angielski (chyba że `--lang=`) i AI towarzysz (chyba że `--nobot`), oba bez zapisu (1.7.738). Wcześniej lokalnie z polskim językiem
+## albo wyłączonym towarzyszem zawodziły m.in. `--bottest`, `--enemytest`, `--stalkertest` i `--destructiontest`, a w CI przechodziły.
+static func is_test_run() -> bool:
+	if DisplayServer.get_name() != "headless":
+		return false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--") and (a.contains("test") or a == "--cabinetnet"):
+			return true
+	return false
 
 func _exit_tree() -> void:
 	block_game_input(false)
@@ -373,7 +386,7 @@ func _unhandled_input(event: InputEvent) -> void:
 # ---------------------------------------------------------------- zastosowanie
 
 func _apply_all() -> void:
-	var loc: String = LOCALES[locale_idx]
+	var loc: String = "en" if is_test_run() else LOCALES[locale_idx]
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--lang="):
 			loc = a.substr("--lang=".length())             # dev: język bez zapisu (zrzuty, testy)
