@@ -858,9 +858,13 @@ func _vein_net_step() -> void:
 	host.global_position = level.vein_entry(0) + Vector2(48, 0)
 	host.velocity = Vector2.ZERO
 	await get_tree().create_timer(mission.ARENA_GATE_DELAY + 1.0).timeout
+	# klient A z przedsionka = człowiek z najniższym numerem (P2); B dołącza ok. 14 s i przy wolnym starcie bywa już na liście, zanim
+	# serwer go wciągnie — ostatni z listy dawał wtedy client_in=false
 	var cl_in := false
+	var cl_disp := 99
 	for c in _players.get_children():
-		if not c.is_bot and int(c.player_id) != 1:
+		if not c.is_bot and int(c.player_id) != 1 and int(c.display_id) < cl_disp:
+			cl_disp = int(c.display_id)
 			cl_in = level.in_vein_arena(c.global_position)
 	var b: Node = get_tree().get_first_node_in_group("boss")
 	print("[VEIN-NET] host gate=%s boss=%d client_in=%s" % [str(level.vein_gate_closed), int(b.state) if b != null else -1, str(cl_in)])

@@ -131,20 +131,17 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--brightness="):                 # dev: jasność bez zapisu (indeks BRIGHTNESS_EV, 4 = 0 EV) — zrzuty porównawcze
 			brightness_idx = clampi(int(a.substr("--brightness=".length())), 0, BRIGHTNESS_EV.size() - 1)
-	if is_test_run() and not "--nobot" in OS.get_cmdline_user_args():
-		override_ai_companion(true)                       # testy jak w CI: z AI towarzyszem, bez zapisu (--nobot wyłącza go w main.gd)
 	_apply_all()
 
-## Przebieg testowy (headless z flagą trybu `--…test` albo `--cabinetnet`): środowisko jak w CI, niezależne od ustawień gracza — język
-## angielski (chyba że `--lang=`) i AI towarzysz (chyba że `--nobot`), oba bez zapisu (1.7.738). Wcześniej lokalnie z polskim językiem
-## albo wyłączonym towarzyszem zawodziły m.in. `--bottest`, `--enemytest`, `--stalkertest` i `--destructiontest`, a w CI przechodziły.
+## Przebieg testowy: każde uruchomienie headless (gra nie ma serwera dedykowanego — bez okna chodzą tylko testy, skrypty sieciowe
+## `tools/test_*.sh` i narzędzia; profil i postać też nie zapisują się headless). Środowisko jak w CI, niezależne od ustawień gracza
+## (1.7.738): nie czyta `settings.cfg` (domyślne jak przy pierwszym starcie: AI towarzysz, klawisze, niezawodność broni, obsługa
+## CLASSIC), język angielski (chyba że `--lang=`) i nie zapisuje — porady (`mark_tip`) przepisywały wcześniej plik gracza w każdym
+## przebiegu, razem z flagami dev (`--camidx=`, `--renderscale=`, `--brightness=`). Lokalnie z polskim językiem albo wyłączonym
+## towarzyszem zawodziły m.in. `--bottest`, `--enemytest`, `--stalkertest`, `--destructiontest` i część `test_net_session.sh`
+## (host bez flagi trybu), a w CI przechodziły.
 static func is_test_run() -> bool:
-	if DisplayServer.get_name() != "headless":
-		return false
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--") and (a.contains("test") or a == "--cabinetnet"):
-			return true
-	return false
+	return DisplayServer.get_name() == "headless"
 
 func _exit_tree() -> void:
 	block_game_input(false)
@@ -603,7 +600,7 @@ func _save_player() -> void:
 
 func _load_global() -> void:
 	var cf := ConfigFile.new()
-	if cf.load(SAVE_PATH) != OK:
+	if is_test_run() or cf.load(SAVE_PATH) != OK:
 		locale_idx = system_locale_idx(OS.get_locale_language())
 		var gfx := first_run_graphics(RenderingServer.get_video_adapter_type())
 		quality_idx = int(gfx[0])
@@ -655,6 +652,8 @@ func _load_global() -> void:
 	Actions.load_from(cf)
 
 func _save() -> void:
+	if is_test_run():
+		return
 	var cf := ConfigFile.new()
 	cf.load(SAVE_PATH)
 	for kind in volume:

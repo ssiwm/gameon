@@ -300,7 +300,8 @@ func _strongbox() -> void:
 	var loot0: int = Scrap.loot
 	box.set_worker(int(player.player_id), true)
 	await get_tree().create_timer(box.PRY_TIME * 0.5).timeout
-	check("wyważanie trwa i hałasuje (postęp %.2f, Uwaga %.1f)" % [box.progress, NoiseMgr.level], box.progress > 0.3 and box.progress < 1.0 and NoiseMgr.level > 2.0)
+	# po 1,5 s: +3/s wyważania (porcjami po 0,5) − 1,5/s zaniku ≈ 2,0–2,25 zależnie od fazy porcji — próg 2,0 zawodził (1,9); bez hałasu byłoby 0
+	check("wyważanie trwa i hałasuje (postęp %.2f, Uwaga %.1f)" % [box.progress, NoiseMgr.level], box.progress > 0.3 and box.progress < 1.0 and NoiseMgr.level > 1.0)
 	box.set_worker(int(player.player_id), false)
 	var p_stop: float = box.progress
 	await get_tree().create_timer(0.6).timeout
