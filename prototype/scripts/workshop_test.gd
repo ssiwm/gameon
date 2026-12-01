@@ -75,6 +75,7 @@ func run(m: Node) -> void:
 	await _hub_log()
 	await _station_focus()
 	await _station_state()
+	await _worker_gun()
 	await _work_pose()
 	await _layout()                                  # na końcu: przegląda wszystkie stanowiska i kafle, zmienia wybory w panelu
 	print("[WORKSHOP-TEST] ==== %d/%d OK, błędów: %d ====" % [total - failed, total, failed])
@@ -1407,6 +1408,81 @@ func _mount_styles() -> void:
 	check("montaż wg gniazda (I4): %d przebiegów, style %s, taca w pełnej skali, z tacy do gniazda, dźwięki, pominięcie, Reduce effects%s"
 		% [runs, ",".join(styles.keys()), ("" if fails.is_empty() else " — " + "; ".join(fails.slice(0, 6)))],
 		runs >= 20 and styles.size() >= 4 and fails.is_empty())
+
+## Jedna broń na stole (WORKSHOP_HANDS_PLAN.md I1, station_state3d.gd): pracujący przy stole konserwacji ma swoją broń w kołysce, rozładowaną
+## (magazynek na płótnie przed nią, na wysokości spodu broni), przy czyszczeniu (`station_act` = "clean") także zamek odłożony; po zamknięciu
+## karty stół pusty; przy ławie broń w imadle z montażem gracza; bez pracującego ława wraca do stanu R4.
+func _worker_gun() -> void:
+	var SS := preload("res://scripts/station_state3d.gd")
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var fails: Array[String] = []
+	var svc := get_tree().get_first_node_in_group("service_bench") as Node2D
+	var bench := get_tree().get_first_node_in_group("workshop") as Node2D
+	var saved_rel: int = Settings.reliability_idx
+	Settings.reliability_idx = 2                                   # zużycie ON — stół konserwacji czynny
+	var roots: Array = []
+	var st := {}
+	for pair in [["service", svc], ["bench", bench]]:
+		var r := Node3D.new()
+		main.add_child(r)
+		roots.append(r)
+		st[pair[0]] = SS.new(String(pair[0]), r, (pair[1] as Node2D).get("models"), Callable(), pair[1])
+	var gun_of := func(s) -> Node3D:
+		return s.holder.find_child("WorkerGun", false, false) as Node3D if s.holder != null and is_instance_valid(s.holder) else null
+	player.weapon = Weapons.M83
+	Profile.cond["m83"] = 40.0
+	station("service_bench")
+	await frames(3)
+	ui.open("service")
+	await frames(3)
+	st["service"].sync(0.1)
+	var g: Node3D = gun_of.call(st["service"])
+	if String(player.station) != "service" or st["service"].worker() != player:
+		fails.append("pracujący przy stole konserwacji nie rozpoznany (%s)" % String(player.station))
+	if g == null:
+		fails.append("brak broni gracza w kołysce")
+	else:
+		var mag: Node3D = g.find_child("*__mag", false, false) as Node3D
+		var body := SS._bounds_in(g.find_child("gun_m83", false, false) as Node3D, g) if g.find_child("gun_m83", false, false) != null else AABB()
+		if mag == null or body.size == Vector3.ZERO:
+			fails.append("model M-83 bez magazynka albo korpusu")
+		else:
+			var mb := SS._bounds_in(mag, g)
+			if absf(mb.position.y - body.position.y) > 0.03 or mb.get_center().z < body.get_center().z + 0.1:
+				fails.append("magazynek nie leży na płótnie przed bronią (spód %.3f / %.3f, z %.2f)" % [mb.position.y, body.position.y, mb.get_center().z])
+		var bolt: Node3D = g.find_child("*__bolt", false, false) as Node3D
+		var bolt0 := bolt.position if bolt != null else Vector3.ZERO
+		ui._start_clean(Weapons.M83)
+		st["service"].sync(0.1)
+		var g2: Node3D = gun_of.call(st["service"])
+		var bolt2: Node3D = g2.find_child("*__bolt", false, false) as Node3D if g2 != null else null
+		if String(player.station_act) != "clean" or bolt2 == null or bolt2.position.distance_to(bolt0) < 0.05:
+			fails.append("czyszczenie nie odkłada zamka (act %s)" % String(player.station_act))
+		ui._stop_clean()
+		if String(player.station_act) != "":
+			fails.append("przerwanie nie czyści station_act")
+	ui.close()
+	await frames(2)
+	st["service"].sync(0.1)
+	if st["service"].count() != 0:
+		fails.append("po zamknięciu karty broń zostaje na stole konserwacji")
+	station("workshop")
+	await frames(3)
+	ui.open("bench")
+	await frames(3)
+	st["bench"].sync(0.1)
+	if gun_of.call(st["bench"]) == null:
+		fails.append("brak broni gracza w imadle ławy")
+	ui.close()
+	await frames(2)
+	st["bench"].sync(0.1)
+	if gun_of.call(st["bench"]) != null:
+		fails.append("broń pracującego zostaje w imadle po zamknięciu karty")
+	for r in roots:
+		(r as Node).queue_free()
+	Settings.reliability_idx = saved_rel
+	check("jedna broń na stole (I1): kołyska stołu konserwacji (rozładowana, przy czyszczeniu zamek na płótnie), imadło ławy, po zamknięciu pusto%s"
+		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
 
 ## Po jednej części z modelem na gniazdo — ta o najdłuższej bryle (bęben, długa lufa, tłumik): najtrudniejszy kadr.

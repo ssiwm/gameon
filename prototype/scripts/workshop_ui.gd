@@ -917,6 +917,13 @@ func _set_working(m: String) -> void:
 	var me := _local_player()
 	if me != null:
 		me.set("station", m)
+		me.set("station_act", "")
+
+## I1: czynność przy stanowisku ("clean" albo "") — koledzy widzą broń rozłożoną na stole (player.gd `station_act`, station_state3d.gd).
+func _set_act(a: String) -> void:
+	var me := _local_player()
+	if me != null:
+		me.set("station_act", a)
 
 ## Dźwięk stanowiska w świecie, słyszany przez całą drużynę (R2, player.gd `station_sound`); bez gracza — jak dawniej w interfejsie.
 func _station_sound(key: String, variants: int, vol_db := -6.0, pitch := 1.0) -> void:

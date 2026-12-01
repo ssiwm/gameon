@@ -8,9 +8,14 @@ extends RefCounted
 ## - ława: nowa, nieobejrzana część drużyny — broń gracza z jego montażem stoi w imadle, a część leży obok (`Profile.is_new("part:…")`);
 ## - szafka: lewe drzwi uchylają się i jest na nich kartka, gdy gracz ma odblokowany, nieobejrzany perk albo wolny slot i perk do założenia
 ##   (drzwi `locker_row` to osobne węzły `door_l` / `door_m` / `door_r` z początkiem w osi zawiasu, tools/station_furniture.py).
+## Jedna broń (WORKSHOP_HANDS_PLAN.md I1): gdy ktoś pracuje przy ławie albo stole konserwacji (`player.station`), na stole leży JEGO broń
+## z jego montażem (replikowane `weapon`, `fits`) — na stole konserwacji w kołysce, rozładowana (magazynek obok), a przy czyszczeniu
+## (`player.station_act` = "clean") także z zamkiem, celownikiem i wylotem odłożonymi na płótno; na ławie — w imadle. Postać w tym czasie
+## nie trzyma broni (char3d.gd), więc w świecie jest dokładnie jedna jej kopia. Stoły nie mają już wtopionej broni (station_furniture.py).
 ## Stan liczony co klatkę jako krótki podpis; przy zmianie rzeczy budują się od nowa (rzadko — zakup, misja, odbiór).
 
 const GunModel := preload("res://scripts/gun_model.gd")
+const Weapons := preload("res://scripts/weapons.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Perks := preload("res://scripts/perks.gd")
@@ -32,6 +37,13 @@ const LAB_STEP := 1.6
 const LAB_GEODE := Vector3(2.6, 9.9, 2.6)
 const BENCH_TOP := Vector3(-1.5, 13.1, 1.6)        ## gunsmith_bench: blat (wolny przód; imadło na x −6, karabin z modelu stoi w głębi na z −4)
 const BENCH_PART := Vector3(-8.0, 13.1, 3.0)
+const CLEAN_GUN := Vector3(-1.95, 9.56, -2.01)    ## clean_bench: podstawa broni w kołysce na płótnie (środek, spód bez magazynka) — generator `GX`, `TOP`
+## clean_bench: dokąd na płótno (m, względem miejsca w broni, potem w dół na płótno) idą odłożone podzespoły: magazynek zawsze, reszta przy czyszczeniu
+## (kolba i łoże z lufą odsuwają się wzdłuż broni i kładą płasko przed kołyską — jak rozbiórka w podglądzie I3)
+const CLEAN_DROP := {"feed": Vector3(0.05, 0.0, 0.19), "action": Vector3(0.22, 0.0, 0.23), "optic": Vector3(-0.08, 0.0, 0.21), "muzzle": Vector3(0.3, 0.0, 0.13),
+	"front": Vector3(0.12, 0.0, 0.1), "stock": Vector3(-0.1, 0.0, 0.1)}
+const DROP_KIND := {"mag": "feed", "tube": "feed", "tank": "feed", "feed": "feed", "bolt": "action", "pump": "action", "action": "action",
+	"optic": "optic", "muzzle": "muzzle", "tip": "muzzle", "front": "front", "barrel": "front", "stock": "stock", "grip": "stock"}
 const LOCKER_NOTE := Vector3(-5.4, 13.6, 2.1)     ## locker_row: lico lewych drzwi (z = 2,05) na wysokości oczu — prawe zasłania w kryjówce rura
 const LOCKER_AJAR := -0.38                         ## uchylenie lewych drzwi [rad] (lewy zawias: ujemny obrót otwiera ku kamerze)
 const DOOR_SPEED := 1.4                            ## rad/s ruchu drzwi
@@ -46,12 +58,47 @@ var item_model: Callable                     ## view3d.gd `_item_model` (strojen
 var door: Node3D                             ## szafka: węzeł lewych drzwi modelu (`door_l`) i kartka obracana razem z nim
 var door_note: Node3D
 var door_target := 0.0
+var node: Node2D                             ## węzeł stanowiska (kto przy nim pracuje — I1); null w testach bez stanowiska
 
-func _init(station_mode: String, props_root: Node3D, station_models: Array, loader := Callable()) -> void:
+func _init(station_mode: String, props_root: Node3D, station_models: Array, loader := Callable(), station_node: Node2D = null) -> void:
 	mode = station_mode
 	root = props_root
 	models = station_models
 	item_model = loader
+	node = station_node
+
+## Gracz pracujący przy tym stanowisku (`player.station`, R2) — pierwszy żywy człowiek; null, gdy nikt.
+func worker() -> Node2D:
+	if node == null or not is_instance_valid(node) or not node.is_inside_tree():
+		return null
+	for p in node.get_tree().get_nodes_in_group("players"):
+		if bool(p.get("is_bot")) or bool(p.get("dead")) or String(p.get("station")) == "":
+			continue
+		if p.has_method("work_station") and p.work_station() == node:
+			return p as Node2D
+	return null
+
+## Klucz broni i jej części w rękach gracza `p` (replikowane `weapon` i `fits`) — [klucz, ids] albo [] dla broni białej i bez modelu.
+static func worker_gun(p: Node2D) -> Array:
+	var w := int(p.get("weapon"))
+	if not Weapons.is_valid(w) or Weapons.def(w).is_melee():
+		return []
+	var key := String(Weapons.def(w).key)
+	if not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
+		return []
+	var fits: PackedInt32Array = p.get("fits")
+	var code := int(fits[w]) if w < fits.size() else 0
+	return [key, Parts.decode(key, code)]
+
+## Podpis pracującego: kto, jaka broń z jakimi częściami, co robi — zmiana przebudowuje stan stołu.
+func _worker_sig() -> String:
+	if mode != "bench" and mode != "service":
+		return ""
+	var p := worker()
+	if p == null:
+		return ""
+	var g := worker_gun(p)
+	return "%d|%s|%s|%s" % [p.get_instance_id(), String(g[0]) if not g.is_empty() else "-", ",".join(g[1]) if not g.is_empty() else "", String(p.get("station_act"))]
 
 ## Podpis stanu stanowiska `m` — zmienia się dokładnie wtedy, gdy w świecie ma się coś zmienić.
 static func signature(m: String) -> String:
@@ -100,7 +147,7 @@ static func locker_waiting() -> bool:
 func sync(delta: float) -> void:
 	if not is_instance_valid(root):
 		return
-	var s := signature(mode)
+	var s := signature(mode) + "#" + _worker_sig()
 	if s != sig:
 		sig = s
 		_rebuild()
@@ -131,7 +178,13 @@ func _rebuild() -> void:
 		"lab":
 			_build_lab()
 		"bench":
-			_build_bench()
+			var p := worker()
+			if p == null or not _build_worker_vise(p):
+				_build_bench()
+		"service":
+			var p := worker()
+			if p != null:
+				_build_service(p)
 		"locker":
 			_build_locker()
 
@@ -318,6 +371,84 @@ func _build_bench() -> void:
 		holder.add_child(pn)
 	else:                                                         # część bez modelu (mechanizm, dławik): zawiniątko w szmacie
 		_mesh(_cbox(Vector3(0.12, 0.04, 0.08)), _mat(Color(0.5, 0.44, 0.34), 0.95), _at(0, BENCH_PART) + Vector3(0.0, 0.02, 0.0))
+
+## I1: broń pracującego przy ławie w imadle (to samo miejsce co broń z nową częścią, R4). false — gracz ma broń białą, zostaje stan R4.
+func _build_worker_vise(p: Node2D) -> bool:
+	var g := worker_gun(p)
+	if g.is_empty():
+		return false
+	var gun := GunModel.build(String(g[0]), g[1], Char3D.gun_info(String(g[0]))["muzzle"])
+	if gun == null:
+		return false
+	var box := _bounds(gun)
+	var top := _at(0, BENCH_TOP)
+	gun.position = top - Vector3(box.get_center().x, box.position.y - 0.012, box.get_center().z)
+	gun.name = "WorkerGun"
+	holder.add_child(gun)
+	_mesh(_cbox(Vector3(0.05, 0.035, 0.06)), _mat(Color(0.2, 0.2, 0.19), 0.6, 0.7), top + Vector3(0.0, 0.0175, 0.0))
+	return true
+
+## Grupa odkładania podzespołu (DROP_KIND): nazwa po „__” albo gniazdo zamontowanej części; "" — zostaje w broni.
+static func _drop_kind(n: Node, ids: Array) -> String:
+	var name := String(n.name)
+	if name.begins_with("gunpart_"):
+		for id in ids:
+			if name.begins_with("gunpart_" + String(id)):
+				return String(DROP_KIND.get(String(Parts.get_part(String(id)).get("slot", "")), ""))
+		return ""
+	return String(DROP_KIND.get(name.get_slice("__", 1), "")) if name.contains("__") else ""
+
+## I1: broń pracującego na stole konserwacji — w kołysce na płótnie, bokiem do kamery, rozładowana (magazynek na płótnie przed nią); przy
+## czyszczeniu (`station_act` = "clean") także zamek, celownik i wylot leżą na płótnie (jak rozbiórka w podglądzie, gun_stage.gd I3).
+func _build_service(p: Node2D) -> void:
+	var g := worker_gun(p)
+	if g.is_empty():
+		return
+	var gun := GunModel.build(String(g[0]), g[1], Char3D.gun_info(String(g[0]))["muzzle"])
+	if gun == null:
+		return
+	gun.name = "WorkerGun"
+	var clean := String(p.get("station_act")) == "clean"
+	var moved: Array = []
+	for n in gun.get_children():
+		var k := _drop_kind(n, g[1])
+		if k == "feed" or (clean and k != ""):
+			moved.append([n, k])
+	var rest := AABB()
+	var first := true
+	for mi in gun.find_children("*", "MeshInstance3D", true, false):
+		if moved.any(func(m: Array) -> bool: return m[0] == mi or (m[0] as Node).is_ancestor_of(mi)):
+			continue
+		var b := _bounds_in(mi as Node3D, gun)
+		rest = b if first else rest.merge(b)
+		first = false
+	if first:
+		rest = _bounds(gun)
+	for m in moved:                                              # odłożone: przed bronią, opuszczone na płótno
+		var n: Node3D = m[0]
+		var nb := _bounds_in(n, gun)
+		n.position += (CLEAN_DROP[String(m[1])] as Vector3) + Vector3(0.0, rest.position.y - nb.position.y, 0.0)
+	gun.position = _at(0, CLEAN_GUN) - Vector3(rest.get_center().x, rest.position.y, rest.get_center().z)
+	holder.add_child(gun)
+
+## Obrys siatek węzła `n` w układzie przodka `root` (w tym transformacja samego `n`).
+static func _bounds_in(n: Node3D, root: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	for c in ([n] if n is MeshInstance3D else []) + n.find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var xf := Transform3D.IDENTITY
+		var q: Node = mi
+		while q != null and q != root:
+			if q is Node3D:
+				xf = (q as Node3D).transform * xf
+			q = q.get_parent()
+		var b: AABB = xf * mi.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
 
 ## Obrys siatek węzła w jego własnym układzie.
 static func _bounds(n: Node3D) -> AABB:

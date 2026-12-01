@@ -803,7 +803,7 @@ CLEAN_BACK = 0.52                                                # tył stołu (
 
 def build_clean_bench():
     """Stół konserwacji 1,75 m: dębowa rama na kantówkach, blat obity blachą z zagiętą krawędzią, półka z desek. Na blacie płótno
-    z rozłożonym M-83 (model broni z gry: karabin, obok magazynek i zamek), wyciory, szczotki, oliwiarki i puszki, narzędzia, imadło
+    z kołyską na broń (od I1 bez wtopionego karabinu — leży tam broń gracza, station_state3d.gd), wyciory, szczotki, oliwiarki i puszki, narzędzia, imadło
     i lampka na ramieniu; pod blatem skrzynka luf i kanister. Rekwizyty ze skanów Poly Haven w naturalnej skali."""
     oak = tile_mat("oak", "wood_table_worn", tile=1.3, tint=(0.56, 0.52, 0.47))
     plank = tile_mat("plank", "wood_table_worn", tile=0.9, tint=(0.62, 0.58, 0.52), rough_k=1.1)
@@ -841,8 +841,8 @@ def build_clean_bench():
         for sy in (-1, 1):                                        # policzki wycięcia V
             box("body", (0.05, 0.025, 0.035), (cx, yc + 0.02 + sy * 0.032, TOP + 0.004 + h - 0.004), plank, bevel=0.003,
                 rot=(sy * 30.0, 0.0, 0.0))
-    prop("body", "prototype/art/char3d/gun_m83.glb", None, (-0.16, yc + 0.02, TOP + 0.004), rot_z=0.0, faces=9000,
-         parts={"__mag": (0.05, -0.19), "__bolt": (0.22, -0.23)})
+    # Bez wtopionego karabinu (WORKSHOP_HANDS_PLAN.md I1): w kołysce leży broń gracza, który pracuje przy stole — z jego montażem,
+    # rozładowana, przy czyszczeniu rozłożona (station_state3d.gd `CLEAN_GUN`, `CLEAN_DROP`; podstawa broni w (−0,16, yc + 0,02, TOP + 0,004)).
     for k, (dx, ln, mat) in enumerate(((0.0, 0.92, steel), (0.03, 0.88, brass))):        # wyciory na płótnie
         cyl("body", 0.0042, ln, (0.12 + dx, yc - 0.2 + k * 0.02, TOP + 0.0045), mat, rot=(0.0, 90.0, 6.0), n=10, bevel=0.0)
     # puszka ze szczotkami i wyciorem: pionowe, czytelne z kamery na wysokości blatu
@@ -1296,7 +1296,7 @@ GS_BACK = 6.02 * PX
 
 def build_gunsmith_bench():
     """Ciężka ława rusznikarza 1,54 m (blat 1,07 m): nogi z kantówki, krzyżulce z pręta, gruby blat obity blachą. W głębi na filcu
-    leży Śrut-8 (model z gry), imadło (Poly Haven) na lewo, narzędzia po prawej; na półce skrzynka narzędziowa, skrzynka amunicyjna
+    pusty filc (od I1 bez wtopionego Śrutu-8), imadło (Poly Haven) na lewo, narzędzia po prawej; na półce skrzynka narzędziowa, skrzynka amunicyjna
     i pojemnik z częściami. Przedni pas zostaje wolny na broń i część R4 (`BENCH_TOP`, `BENCH_PART`)."""
     dark = tile_mat("dark", "wood_table_worn", tile=1.3, tint=(0.4, 0.33, 0.28))
     plank = tile_mat("plank", "wood_table_worn", tile=0.9, tint=(0.5, 0.43, 0.36), rough_k=1.1)
@@ -1320,7 +1320,7 @@ def build_gunsmith_bench():
     box("body", (W + 0.004, D + 0.004, 0.004), (0.0, yc, TOP - 0.002), plate, bevel=0.001, segs=1)
     box("body", (W + 0.004, 0.004, 0.05), (0.0, yc - D * 0.5 - 0.002, TOP - 0.025), plate, bevel=0.001, segs=1)
     box("body", (1.16, 0.26, 0.004), (0.1, yb - 0.17, TOP + 0.002), felt, bevel=0.0015, segs=2)
-    prop("body", "prototype/art/char3d/gun_srut8.glb", None, (0.1, yb - 0.17, TOP + 0.004), rot=(90.0, 0.0, 0.0), faces=8000)
+    # Bez wtopionego Śrutu-8 na filcu (I1): na ławie w imadle stoi broń pracującego gracza albo broń z nową częścią (station_state3d.gd).
     prop("body", PH + "bench_vice_01.glb", None, (-W * 0.5 + 0.17, yc + 0.1, TOP), rot_z=0.0, faces=4000)
     prop("body", PH + "cross_pein_hammer.glb", None, (0.6, yc + 0.0, TOP), rot=(90.0, 0.0, 0.0), rot_z=75.0, faces=1500)
     prop("body", PH + "adjustable_wrench.glb", None, (0.58, yc - 0.2, TOP), rot=(90.0, 0.0, 0.0), rot_z=100.0, faces=1500)

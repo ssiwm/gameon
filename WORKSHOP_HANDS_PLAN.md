@@ -1,6 +1,6 @@
 # Ręce przy stole — jedna broń, praca widoczna w świecie (stanowiska Kryjówki, etap 2)
 
-**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
+**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740, I1 w 1.7.741; kandydaci I7 do odsłuchu (`odsluch/warsztat_i7`, poza repo). Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
 (R0–R5 wdrożone, spike R3 przegrał — zostaje SubViewport) i `STATION_CARDS_PLAN.md`. Zmienia się **tylko prezentacja**: `Scrap.*`,
 `Profile.*`, czasy, ceny i rozstrzyganie przez serwer zostają (GDD §16.0a). Decyzje z §6 rozstrzygnięte wg rekomendacji (2026-12-01).
 
@@ -134,7 +134,9 @@ I7 wchodzi w jednym PR z I3 albo tuż przed nim — I3 i I4 bez tych dźwięków
 3. Lustro stanu z `station_act`: rozłożenie (te same pozycje płasko na płótnie, bez narzędzi), brud po fazie, nowa część po montażu.
 4. Broń z nową częścią w imadle (R4) zostaje — pokazuje się, gdy przy ławie nikt nie pracuje.
 
-**Testy:** `--workshoptest` — broń na blacie po otwarciu i w dłoniach po zamknięciu, ten sam montaż co w profilu; `test_net_session.sh`
+**Wdrożone w 1.7.741.** Odstępstwa: bez ruchu dłoni „kładzie / podnosi” (dojdzie z pętlami IK w I5 — broń w dłoniach postaci przy stole i tak znika, R2); lustro rozbiórki w świecie to stałe odłożenie podzespołów przed kołyską (magazynek zawsze, przy czyszczeniu też zamek, celownik, wylot, łoże z lufą i kolba), nie pełny układ z podglądu — bez narzędzi i brudu; na ławie broń w imadle bez rozbiórki (czyszczenie na ławie jest rzadkie). Test sieci bez nowego sprawdzenia: `station_act` idzie tym samym synchronizatorem co `station` (ON_CHANGE), a broń w świecie nie powstaje w headless.
+
+**Testy (plan):** `--workshoptest` — broń na blacie po otwarciu i w dłoniach po zamknięciu, ten sam montaż co w profilu; `test_net_session.sh`
 „praca przy stanowisku” — klient widzi broń hosta na ławie i jej rozłożenie, po rozłączeniu stół pusty; `test_front.gd` — nic przed
 płaszczyzną gry; zrzuty `--stateshots`.
 

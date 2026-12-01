@@ -202,6 +202,9 @@ var in_range := false                 ## na strzelnicy FPP (replikowane): posta�
 ## Ustawia właściciel (workshop_ui.gd przy otwarciu i zamknięciu karty), serwer tylko przekazuje — prezentacja: koledzy widzą pracującego
 ## przy stole i słyszą jego stanowisko (`station_sound`).
 var station := ""
+## Co robi przy stanowisku (WORKSHOP_HANDS_PLAN.md I1, replikowane jak `station`): "" albo "clean" — czyszczenie; broń na stole w świecie
+## (station_state3d.gd) leży wtedy rozłożona. Ustawia właściciel z panelu; prezentacja, serwer tylko przekazuje.
+var station_act := ""
 var _work_st: Node2D                     ## stanowisko z `station` (szukane raz na zmianę)
 var _work_key := ""
 var range_pose := Vector4.ZERO        ## strzelnica (replikowane): stanowisko, odchylenie, pochylenie z podrzutem (rad), przyklęk 0..1 — inni widzą
@@ -689,7 +692,7 @@ func _setup_sync() -> void:
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
 	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":is_bot", ":display_id"]:
 		cfg.property_set_spawn(path, true)
-	for path in [":prof_xp", ":callsign", ":bat_pct", ":station"]:
+	for path in [":prof_xp", ":callsign", ":bat_pct", ":station", ":station_act"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	sync.replication_config = cfg
