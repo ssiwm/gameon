@@ -13,6 +13,8 @@ signal slot_selected(slot: String)
 signal option_selected(index: int)
 signal inspect_requested
 signal save_requested
+## Dźwięk przedmiotu ze sceny ławy (gun_stage.gd `foley`) — panel stanowisk gra go w świecie przy stole.
+signal foley(key: String, variants: int, vol_db: float, pitch: float)
 
 var stage: GunStage
 var _rack: VBoxContainer
@@ -163,6 +165,7 @@ func _ready() -> void:
 	stage.custom_minimum_size.y = 104
 	middle.add_child(stage)
 	stage.slot_clicked.connect(func(slot: String): slot_selected.emit(slot))
+	stage.foley.connect(func(k: String, v: int, d: float, p: float): foley.emit(k, v, d, p))
 	_overlay = Anchors.new()
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

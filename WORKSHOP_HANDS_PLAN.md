@@ -1,6 +1,6 @@
 # Ręce przy stole — jedna broń, praca widoczna w świecie (stanowiska Kryjówki, etap 2)
 
-**Stan (2026-12-01):** plan przyjęty, nic nie wdrożone. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
+**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
 (R0–R5 wdrożone, spike R3 przegrał — zostaje SubViewport) i `STATION_CARDS_PLAN.md`. Zmienia się **tylko prezentacja**: `Scrap.*`,
 `Profile.*`, czasy, ceny i rozstrzyganie przez serwer zostają (GDD §16.0a). Decyzje z §6 rozstrzygnięte wg rekomendacji (2026-12-01).
 
@@ -82,7 +82,9 @@ Fazy wg ułamka czasu:
 - Broń biała (szlifierka) bez zmian w tym etapie.
 - „Reduce effects”: trzy nieruchome stany (rozłożona / czysta / złożona) cięciem, brud przenika.
 
-**Testy:** nowy `tools/test_clean_job.gd` (`[CLEAN-JOB] PASS`): dla każdej broni palnej fazy rosną monotonicznie, w t = 1 model jak przed
+**Wdrożone w 1.7.739.** Odstępstwa: sprawdzenia I3 siedzą w `--workshoptest` (`_clean_job`), nie w osobnym `tools/test_clean_job.gd` — `gun_stage.gd` korzysta z autoloadów (`Profile`), więc nie kompiluje się w skrypcie `-s`; płótno pod rozłożoną bronią tylko w podglądzie stołu konserwacji (ława ma matę); kadr rozłożonej broni liczony też na ławie (kamera ortogonalna). Przy okazji poprawiony stary test kadru — przechodził bez rozbiórki.
+
+**Testy (plan):** nowy `tools/test_clean_job.gd` (`[CLEAN-JOB] PASS`): dla każdej broni palnej fazy rosną monotonicznie, w t = 1 model jak przed
 rozbiórką (pozycje ±1 mm), w fazie rozbiórki żaden podzespół nie wisi (spód ≤ 2 mm nad płaszczyzną płótna), brud podzespołu po jego
 kroku czyszczenia = cel, a reszty bez zmian, rozłożona broń w kadrze (`FILL_W` × `FILL_H`), przerwanie wraca do złożonej w ≤ 0,4 s.
 `--workshoptest` bez zmian (czas, wynik, zapis). Zrzuty sekwencji: `workbench_qa.gd` dostaje `--qa-mode=service --qa-clean=0.1,0.4,0.9`.

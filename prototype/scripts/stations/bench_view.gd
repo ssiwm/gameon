@@ -93,6 +93,7 @@ func _build_detail() -> Control:
 	v.add_child(ui._blueprint)
 	ui._d_stage = GunStage.new()
 	ui._d_stage.custom_minimum_size = Vector2(0, 76)
+	ui._d_stage.foley.connect(ui._station_sound)                 # dźwięki rozbiórki i sprawdzenia zamka przy stole (I3)
 	v.add_child(ui._d_stage)
 	ui._d_title = _ink_heading()
 	v.add_child(ui._d_title)
@@ -1271,6 +1272,7 @@ func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:
 	ui._workbench.custom_minimum_size = Vector2(606, 240)
 	root.add_child(ui._workbench)
 	ui._workbench.visible = false
+	ui._workbench.foley.connect(ui._station_sound)
 	ui._workbench.weapon_selected.connect(ui._select)
 	ui._workbench.slot_selected.connect(ui._pick_slot)
 	ui._workbench.option_selected.connect(ui._pick_opt)
