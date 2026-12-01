@@ -2754,11 +2754,11 @@ func _sync_station_props() -> void:
 			root.add_child(m)
 		_station_props3d[n.get_instance_id()] = root
 		if String(n.get("mode")) in STATE_MODES:
-			_station_state[n.get_instance_id()] = StationState3D.new(String(n.get("mode")), root, n.get("station_props"), _item_model)
+			_station_state[n.get_instance_id()] = StationState3D.new(String(n.get("mode")), root, n.get("station_props"), _item_model, n as Node2D)
 
 ## Stan stanowisk w świecie (WORKSHOP_IMMERSION_PLAN.md R4, station_state3d.gd): pudełka na prasie, przedmiot w tokarce, słoje w pracowni,
 ## broń w imadle, kartka na szafce — przebudowa tylko przy zmianie `Scrap` / `Profile`, obrót wałka co klatkę.
-const STATE_MODES := ["press", "lathe", "lab", "bench", "locker"]
+const STATE_MODES := ["press", "lathe", "lab", "bench", "service", "locker"]      ## service — broń pracującego na stole (I1)
 var _station_state := {}                    ## id węzła stanowiska → StationState3D
 
 func _sync_station_state(delta: float) -> void:

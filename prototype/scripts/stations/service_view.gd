@@ -166,12 +166,15 @@ func _start_clean(w: int) -> void:
 	ui._clean_total = Profile.sharpen_time(String(Weapons.def(w).key)) if melee else Profile.clean_time(String(Weapons.def(w).key))
 	if melee:                                                # broń palna: dźwięki rozbiórki gra scena (gun_stage.gd `foley`, I3)
 		ui._station_sound("reload_bolt", 1, -8.0, 0.85)
+	else:
+		ui._set_act("clean")                                 # I1: broń na stole w świecie rozłożona — widzi drużyna
 	ui._say((tr("Sharpening the %s…") if melee else tr("Stripping the %s…")) % String(Weapons.def(w).name), UiTheme.TEXT)
 	ui._refresh()
 
 func _stop_clean() -> void:
 	ui._clean_w = -1
 	ui._clean_t = 0.0
+	ui._set_act("")
 
 ## Klatka czyszczenia (z `_process`; testy wołają ją ręcznie).
 func tick_clean(delta: float) -> void:
