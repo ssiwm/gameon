@@ -33,10 +33,11 @@ func _tick_wallet() -> void:
 		ui._wallet.text = "%d" % ui._bank_shown, float(from), float(target), 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 
 ## Udana operacja: potwierdzenie UI, dźwięk stanowiska (magazynek na ławie, łuski przy prasie, ogniwo w pracowni…) i krótki błysk wybranego kafla.
-func _success_fx(vol_db := -4.0) -> void:
+## `world` = false: dźwięk przedmiotu zagra animacja montażu na ławie (I4, gun_stage.gd `MOUNT_SOUNDS`) albo `_present_committed`.
+func _success_fx(vol_db := -4.0, world := true) -> void:
 	Audio.play("ui_confirm", Audio.BUS_UI, vol_db)
 	var snd: Array = ui.STATION_SOUNDS.get(ui._mode, [])
-	if not snd.is_empty():
+	if world and not snd.is_empty():
 		ui._station_sound(String(snd[0]), int(snd[1]), vol_db - 2.0)       # R2: w świecie, przy stanowisku — słyszy cała drużyna
 	ui._stamp()
 	if Settings.reduce_fx:

@@ -680,16 +680,29 @@ func _save_current_preset() -> void:
 		return
 	_save_preset()
 
+## Zatwierdzony montaż na ławie: animacja wg gniazda (I4). Dźwięk przedmiotu gra animacja; bez niej (Reduce effects, inna strona) — od razu.
+## Napis „Zamontowano” czeka do końca animacji (`mount_finished`, każdy klawisz ją kończy).
 func _present_committed(w: int, before: int) -> void:
 	var key := String(Weapons.def(w).key)
 	var after := Profile.fit_code(w)
+	var stage: GunStage = ui._workbench.stage
 	if ui._mode == "bench" and ui._page == 0 and int(ui.LIST[ui._sel]) == w:
 		ui._opt = -1
 		ui._refresh()
 		if before != after:
-			ui._workbench.stage.animate_mount(w, Parts.decode(key, before), Parts.decode(key, after))
+			stage.animate_mount(w, Parts.decode(key, before), Parts.decode(key, after))
 	else:
 		ui._refresh()
+	if not stage.is_mounting():
+		ui._station_sound("mech_mag_in", 3, -8.0)
+		return
+	var text: String = ui._msg.text
+	var col: Color = ui._msg.get_theme_color("font_color")
+	ui._msg.text = ""
+	var session: int = ui._session
+	stage.mount_finished.connect(func() -> void:
+		if ui._open and ui._session == session and text != "":
+			ui._say(text, col), CONNECT_ONE_SHOT)
 
 func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Array, next_rows: Array, ops: Array, selected: Dictionary) -> void:
 	var key := String(cur.key)
@@ -1110,7 +1123,7 @@ func _act() -> void:
 		else:
 			var before := Profile.fit_code(w)
 			var skipped := Profile.load_preset(key, pi)
-			ui._success_fx(-6.0)
+			ui._success_fx(-6.0, false)
 			ui._say((tr("Fitted set %d.") % (pi + 1)) if skipped == 0 else (tr("Fitted set %d — %d parts the squad no longer has stay as they were.") % [pi + 1, skipped]),
 				UiTheme.OK if skipped == 0 else UiTheme.MUTED)
 			ui._present_committed(w, before)
@@ -1164,7 +1177,7 @@ func _act() -> void:
 	elif Profile.fitted(key, String(o["slot"])) != id:
 		var before := Profile.fit_code(w)
 		Profile.set_fit(key, String(o["slot"]), id)
-		ui._success_fx(-6.0)
+		ui._success_fx(-6.0, false)
 		ui._say(tr("Fitted: %s.") % (tr(Parts.get_part(id)["name"]) if id != "" else tr("factory part")), UiTheme.OK)
 		ui._present_committed(w, before)
 
@@ -1213,7 +1226,7 @@ func _on_part_result(id: String, ok: bool, reason: String) -> void:
 			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
 			ui._say(tr("%s unlocked for the squad and fitted to your gun.") % nm, UiTheme.OK)
-			ui._success_fx()
+			ui._success_fx(-4.0, false)
 		"poor":
 			ui._drum.broke()
 			ui._say(tr("Not enough scrap (%d needed).") % Scrap.part_cost(id), UiTheme.DANGER)

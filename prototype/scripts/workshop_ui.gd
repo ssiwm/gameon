@@ -453,8 +453,8 @@ func _fill_dies() -> void:
 
 func _tick_wallet() -> void:
 	_v_fx._tick_wallet()
-func _success_fx(vol_db := -4.0) -> void:
-	_v_fx._success_fx(vol_db)
+func _success_fx(vol_db := -4.0, world := true) -> void:
+	_v_fx._success_fx(vol_db, world)
 func _hub_events() -> void:
 	_v_fx._hub_events()
 
@@ -746,6 +746,10 @@ func _spatial_step(tiles: Array, vis: Array, cur: int, step: int) -> int:
 	return StationKit.spatial_step(tiles, vis, cur, step)
 
 func _input(event: InputEvent) -> void:
+	# I4: każdy klawisz, przycisk pada albo klik kończy animację montażu od razu (zdarzenie idzie dalej do zwykłej obsługi)
+	var press := event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton
+	if _open and press and event.is_pressed() and not event.is_echo() and _workbench != null and _workbench.stage.is_mounting():
+		_workbench.stage.skip_mount()
 	if _open and _hold_clean and (event is InputEventKey or event is InputEventJoypadButton) and event.is_action_released("menu_accept"):
 		_hold_clean = false
 		if _clean_w >= 0:                                  # czynność w czasie trzymana klawiszem: puszczenie przerywa (ST-02)
