@@ -1533,6 +1533,17 @@ func _lockers() -> void:
 				extra += 1
 		if extra > 0 or r.find_child("Patches", false, false) != null:
 			fails.append("naszywki w świecie (%d) — miały zniknąć (L0)" % extra)
+		var hung := r.find_child("Hung", false, false)        # L3: kurtka na wieszaku w każdej szafce, wąsko w świetle wnętrza
+		if hung == null or hung.get_child_count() != 4:
+			fails.append("kurtki w szafkach: %d (L3)" % (hung.get_child_count() if hung != null else 0))
+		else:
+			for i in 4:
+				var j := hung.get_child(i) as Node3D
+				var cx := (SS.LOCKER_X0 + (float(i) + 0.5) * SS.LOCKER_W) * SS.PX
+				if absf(j.position.x - cx) > 0.01 or j.scale.x * float(SS.HUNG[i][1]) > SS.HUNG_W + 0.001:
+					fails.append("kurtka %d poza środkiem albo szersza od wnętrza" % i)
+		if sl.inner_lights.is_empty() or (sl.inner_lights[0] as OmniLight3D).light_energy <= 0.0:
+			fails.append("brak światła we wnętrzu otwartej szafki (L3)")
 	# L1: postać przodem do szafki (w lewo) i poza kadrem — pod kartą; szafka gracza w wolnym pasie
 	var band: Vector2 = ui.focus_band()
 	var fr: Dictionary = node.focus_frame(16.0 / 9.0, band)
@@ -1560,7 +1571,7 @@ func _lockers() -> void:
 	Profile.equipped = saved["eq"]
 	Profile.xp = saved["xp"]
 	r.queue_free()
-	check("szafki (I6, LOCKER_PLAN.md L0–L1): cztery drzwi, szafka P1 otwarta przy pracy, wizytówka, bez naszywek, postać przodem do szafki i pod kartą, po zamknięciu zamknięta%s"
+	check("szafki (I6, LOCKER_PLAN.md L0–L1, L3): cztery drzwi, szafka P1 otwarta przy pracy, wizytówka, bez naszywek, kurtki na wieszakach i światło wnętrza, postać przodem do szafki i pod kartą, po zamknięciu zamknięta%s"
 		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
 

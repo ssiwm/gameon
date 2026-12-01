@@ -1,0 +1,14 @@
+{
+ "male_scav_m65": {
+  "height": 0.6677,
+  "width": 0.5867
+ },
+ "male_medic_emt_jacket": {
+  "height": 0.6348,
+  "width": 0.6863
+ },
+ "female_medic_emt_jacket": {
+  "height": 0.5742,
+  "width": 0.6058
+ }
+}

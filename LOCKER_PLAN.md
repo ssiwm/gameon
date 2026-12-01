@@ -1,6 +1,6 @@
 # Szafka osobista — refaktoring po playteście (jedna postać, czytelny świat)
 
-**Stan (2026-12-01):** plan zatwierdzony wg rekomendacji (§5); L0–L2 wdrożone w 1.7.745, L3 (spike) czeka. Podstawa: 1.7.744 (`WORKSHOP_HANDS_PLAN.md` I6, PR #888). Kontynuuje I6
+**Stan (2026-12-01):** plan zatwierdzony wg rekomendacji (§5); L0–L2 wdrożone w 1.7.745, L3 w 1.7.746. Podstawa: 1.7.744 (`WORKSHOP_HANDS_PLAN.md` I6, PR #888). Kontynuuje I6
 z poprawkami po playteście 1.7.744. Tylko prezentacja — `Profile.*` (perki, wygląd), ceny i serwer bez zmian.
 
 ## 1. Diagnoza (playtest 2026-12-01)
@@ -53,6 +53,14 @@ kryptonimem i P1–P4 (`result_screen.gd` Portrait / DogTag); duży podgląd pos
 ### L3 — mundury na wieszakach (spike, po L0–L2)
 W otwartej szafce wiszą stroje do wyboru (ubrania z `art_src/clothes` bez ciała); wybór stroju podświetla mundur. Tylko jeśli zrzuty pokażą,
 że ubrania bez ciała wyglądają dobrze — inaczej zostaje bez.
+
+**Wdrożone w 1.7.746 (kurtki na wieszakach).** Spike dał dobry wynik dla kurtek: `tools/hang_garments.py` (Blender, symulacja tkaniny) wiesza
+ubranie z `art_src/clothes` na drewnianym wieszaku — barki przypięte, szwy paneli zgrzane (inaczej luźne panele spadały), niewidoczny tors zamiast
+kolizji własnej (ta rozsadzała warstwy kieszeni). Kombinezon hazmat za długi na szafkę — pominięty. Pierwsza próba wypiekała kurtki w model szafki:
+w atlasie tekstura była rozmyta, a bokiem kurtka była nieczytelna — dlatego gra wiesza osobne GLB (`art/items3d/hung_*.glb`, pełna rozdzielczość)
+przodem do drzwi, zwężone do 0,42 m (`station_state3d.gd` `_hang_jackets`, poza `holder`). Otwarta szafka ma ciepłe światło pod półką (bez niego
+wnętrze było czarne). Maski przeciwgazowe usunięte z wnętrz. Odstępstwo: bez podświetlania munduru przy wyborze stroju — w szafkach wiszą stałe
+kurtki (M-65 / ratownik), nie sześć strojów; do decyzji po playteście.
 
 ## 4. Testy
 `--workshoptest` (szafki: cztery drzwi, szafka gracza otwarta przy pracy, wizytówka, bez naszywek; R4 na drzwiach), `test_hub_camera.gd`
