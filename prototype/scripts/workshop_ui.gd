@@ -240,6 +240,10 @@ var _wallet_tween: Tween
 var _workbench: GunsmithPanel
 var _legacy_stage: GunStage
 var _shade: StationScrim              ## tło pod kartą: winieta z wolnym pasem na stół albo pełna zasłona (R1.3)
+## I2: przenikanie karty ławy ARMS pod koniec najazdu kamery na filc — od tej części StationShot.TIME karta zaczyna wchodzić
+const REVEAL_FROM := 0.6
+var _reveal_t := 0.0                  ## s od otwarcia (przenikanie karty ławy)
+var _reveal_cut := false              ## karta ławy wchodzi przenikaniem (bez „Reduce effects”)
 var _bench_slot := ""
 var _session := 0
 var _selection_revision := 0
@@ -562,6 +566,8 @@ func open(mode := "bench") -> void:
 	Scrap.note_station(_mode)                              # dziennik sesji: które stanowiska drużyna naprawdę otwiera (plan układu kryjówki E0)
 	_open_ms = Time.get_ticks_msec()
 	_first_act_ms = -1
+	_reveal_t = 0.0
+	_reveal_cut = _mode == "bench" and Settings.fx_mult() > 0.0
 	_session += 1
 	_lab_tall = 0.0
 	_bench_slot = ""
@@ -691,6 +697,11 @@ func _process(delta: float) -> void:
 	_shade.full = not aside or focus_band().y - focus_band().x < StationShot.MIN_BAND
 	_shade.card = Rect2(_card.position, _card.size * card_scale)
 	_shade.queue_redraw()
+	# I2: na ławie ARMS najpierw widać najazd kamery na prawdziwy filc ławy (z bronią gracza w imadle, I1), karta wchodzi pod koniec
+	_reveal_t += minf(delta, 1.0 / 30.0)              # przycięcie przy otwarciu (budowa podglądu) nie przeskakuje przejścia
+	var reveal := smoothstep(REVEAL_FROM, 1.0, _reveal_t / StationShot.TIME) if immersive and _reveal_cut else 1.0
+	_card.modulate.a = reveal
+	_shade.modulate.a = reveal
 
 func _exit_tree() -> void:
 	if _open:

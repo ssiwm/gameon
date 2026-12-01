@@ -11,7 +11,9 @@ const PX := 1.8 / 22.0                  ## m na px świata (Level3D.PX)
 ## eye_h — oko nad podłogą stanowiska [m], eye_z — oko przed płaszczyzną gry [m], fov — pionowy kąt widzenia [°],
 ## aim_h — punkt celowania nad podłogą (blat) [m], aim_v — gdzie ma wypaść w pionie (−1 dół … 1 góra ekranu),
 ## main — który model z `models` jest stołem (środek ujęcia).
-const DEFAULT := {"eye_h": 1.55, "eye_z": 2.1, "fov": 50.0, "aim_h": 0.95, "aim_v": -0.12, "main": 0}
+const DEFAULT := {"eye_h": 1.55, "eye_z": 2.1, "fov": 50.0, "aim_h": 0.95, "aim_v": -0.12, "main": 0, "top": false}
+## top — ujęcie z góry na blat (ława ARMS, I2): oko nad głową postaci (2,2–2,9 m nad podłogą) i bliżej płaszczyzny gry (≥ 0,4 m) niż ujęcia
+## na wysokości oczu; test_hub_camera.gd sprawdza je osobnymi granicami
 const TIME := 0.45                     ## s — najazd na stół i odjazd (plan R1: ≤ 0,45 s, przerywalny)
 const MIN_BAND := 0.18                  ## węższy wolny pas (ława ARMS na cały ekran) — stół na środku, i tak zakryty kartą
 

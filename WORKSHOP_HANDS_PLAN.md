@@ -1,6 +1,6 @@
 # Ręce przy stole — jedna broń, praca widoczna w świecie (stanowiska Kryjówki, etap 2)
 
-**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740, I1 w 1.7.741, I7 w 1.7.742 (odsłuch 2026-12-01: wszystkie nagrania przyjęte). **I5 (postać pracuje) usunięte z planu (decyzja 2026-12-01: postaci w tym planie nie ruszamy)** — także naszywki na postaci i przebieranie w I6. Zostały I2 i I6. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
+**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740, I1 w 1.7.741, I7 w 1.7.742 (odsłuch 2026-12-01: wszystkie nagrania przyjęte), I2 w 1.7.743. **I5 (postać pracuje) usunięte z planu (decyzja 2026-12-01: postaci w tym planie nie ruszamy)** — także naszywki na postaci i przebieranie w I6. Został I6. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
 (R0–R5 wdrożone, spike R3 przegrał — zostaje SubViewport) i `STATION_CARDS_PLAN.md`. Zmienia się **tylko prezentacja**: `Scrap.*`,
 `Profile.*`, czasy, ceny i rozstrzyganie przez serwer zostają (GDD §16.0a). Decyzje z §6 rozstrzygnięte wg rekomendacji (2026-12-01).
 
@@ -160,7 +160,12 @@ lustru broni na stole (I1).
 4. Render bez zmian (SubViewport) — to nie jest powrót do R3.
 5. „Reduce effects”: cięcie jak dziś.
 
-**Testy:** `test_hub_camera.gd` — prostokąt maty w ujęciu w trzech proporcjach i trzech zoomach; `--workshoptest` — [Esc] w trakcie
+**Wdrożone w 1.7.743.** Odstępstwa: bez dopasowania rogów maty do prostokąta podglądu (karta ławy i tak zakrywa prawie cały ekran) —
+kamera kończy najazd ujęciem z góry zza ramienia postaci na blat (`shot.top`: oko 2,55 m nad podłogą, 0,55 m przed płaszczyzną gry), a karta
+wchodzi przenikaniem w ostatnich 40 % najazdu; karty boczne nie wjeżdżają osobno. Zamknięcie bez przenikania (odjazd kamery jak dotąd).
+Krok czasu najazdu i przenikania ograniczony do 1/30 s, bo pierwsze otwarcie karty ma przycięcie (budowa podglądu) i przejście znikało.
+
+**Testy (plan):** `test_hub_camera.gd` — prostokąt maty w ujęciu w trzech proporcjach i trzech zoomach; `--workshoptest` — [Esc] w trakcie
 przejścia zamyka od razu; `--uifittest` — karty ławy mieszczą się po przesunięciu; pomiar `workbench_qa.gd --qa-perf=4` przed / po.
 
 ### I6 — szafka jako szafka (`station_furniture.py`, `station_state3d.gd`, `locker_view.gd`)
