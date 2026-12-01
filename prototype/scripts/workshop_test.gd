@@ -1533,6 +1533,30 @@ func _lockers() -> void:
 				extra += 1
 		if extra > 0 or r.find_child("Patches", false, false) != null:
 			fails.append("naszywki w świecie (%d) — miały zniknąć (L0)" % extra)
+		var hung := r.find_child("Hung", false, false)        # L3: kurtka na wieszaku w każdej szafce, wąsko w świetle wnętrza
+		var per: int = SS.HUNG_SLOTS.size()
+		var js: Array = []
+		if hung != null:
+			for gi in hung.get_child_count():
+				for j in hung.get_child(gi).get_children():
+					js.append([gi, j])
+		if js.size() != 4 * per:
+			fails.append("kurtki w szafkach: %d (L3)" % js.size())
+		else:
+			if not (hung.get_node("L0") as Node3D).visible or (hung.get_node("L1") as Node3D).visible:
+				fails.append("kurtki widoczne nie tylko w otwartej szafce P1")
+			for e in js:                                     # długość HUNG_H, w obrysie swojej szafki (szerokość i głębia)
+				var i: int = e[0]
+				var k: int = i * per
+				var j := e[1] as Node3D
+				var bb: AABB = j.transform * SS._mesh_box(j)
+				var x0 := (SS.LOCKER_X0 + float(i) * SS.LOCKER_W) * SS.PX
+				var zb := -(SS.LOCKER_BACK_PX) * SS.PX
+				if absf(bb.size.y - SS.HUNG_H) > 0.01 or bb.position.x < x0 + 0.008 or bb.end.x > x0 + SS.LOCKER_W * SS.PX - 0.008 						or bb.position.z < zb or bb.end.z > zb + 0.45:
+					fails.append("kurtka %d w szafce %d: długość %.2f, x %.3f–%.3f (szafka %.3f–%.3f), z %.3f–%.3f" % [k, i, bb.size.y,
+							bb.position.x, bb.end.x, x0, x0 + SS.LOCKER_W * SS.PX, bb.position.z, bb.end.z])
+		if sl.inner_lights.is_empty() or (sl.inner_lights[0] as OmniLight3D).light_energy <= 0.0:
+			fails.append("brak światła we wnętrzu otwartej szafki (L3)")
 	# L1: postać przodem do szafki (w lewo) i poza kadrem — pod kartą; szafka gracza w wolnym pasie
 	var band: Vector2 = ui.focus_band()
 	var fr: Dictionary = node.focus_frame(16.0 / 9.0, band)
@@ -1560,7 +1584,7 @@ func _lockers() -> void:
 	Profile.equipped = saved["eq"]
 	Profile.xp = saved["xp"]
 	r.queue_free()
-	check("szafki (I6, LOCKER_PLAN.md L0–L1): cztery drzwi, szafka P1 otwarta przy pracy, wizytówka, bez naszywek, postać przodem do szafki i pod kartą, po zamknięciu zamknięta%s"
+	check("szafki (I6, LOCKER_PLAN.md L0–L1, L3): cztery drzwi, szafka P1 otwarta przy pracy, wizytówka, bez naszywek, kurtki na wieszakach i światło wnętrza, postać przodem do szafki i pod kartą, po zamknięciu zamknięta%s"
 		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
 

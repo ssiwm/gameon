@@ -49,6 +49,16 @@ const DROP_KIND := {"mag": "feed", "tube": "feed", "tank": "feed", "feed": "feed
 const LOCKER_N := 4                                ## locker_row: szafek w rzędzie (station_furniture.py LOCKER_N)
 const LOCKER_W := 0.476 / PX                       ## szerokość szafki [px modelu] (LOCKER_W)
 const LOCKER_X0 := -LOCKER_N * LOCKER_W * 0.5      ## lewy brzeg rzędu [px modelu]
+## LOCKER_PLAN.md L3: kurtki na wieszakach w szafkach (art/items3d/hung_*.glb, tools/hang_garments.py — w metrach, hak w zerze).
+## Jak w szafie: wieszaki w poprzek drążka, kurtki bokiem do drzwi, trzy na szafkę jedna przy drugiej; wysokość w naturalnej skali (1:1),
+## długość wyrównana do HUNG_H, spłaszczone tylko w głąb szafki (rozpiętość barków → HUNG_DEPTH) i w grubości (→ HUNG_THICK) — z przodu tego nie widać, a nic nie wystaje.
+const HUNG_SET := ["male_scav_m65", "male_medic_emt_jacket", "female_medic_emt_jacket"]
+const HUNG_SLOTS := [-0.11, 0.0, 0.11]           ## m — haki wieszaków na drążku od środka szafki
+const HUNG_H := 0.8                                ## m — od haka do dołu poły (kurtka ratowniczki jest z mniejszego fenotypu MPFB — wyrównana)
+const HUNG_DEPTH := 0.40                           ## m — kurtka w głąb szafki (wnętrze 0,45 m)
+const HUNG_THICK := 0.19                           ## m — grubość kurtki bokiem (trzy w 0,45 m, lekko na zakładkę)
+const LOCKER_BACK_PX := 3.73                       ## tył rzędu szafek [px modelu, z = −3,73] (station_furniture.py LOCKER_BACK)
+const ROD := Vector2(17.93, -0.99)                 ## drążek [wysokość, głębia] w px modelu (station_furniture.py: z 1,47 m, środek głębi)
 const LOCKER_NOTE := Vector3(2.0, 13.6, 0.33)      ## kartka R4 na licu drzwi [px w układzie drzwi]: przy zamku, na wysokości oczu
 const DOOR_CARD := Vector3(2.695, 16.34, 0.36)     ## wizytówka na licu drzwi [px w układzie drzwi]
 const LOCKER_AJAR := -0.38                         ## uchylenie drzwi [rad] (lewy zawias: ujemny obrót otwiera ku kamerze)
@@ -68,6 +78,7 @@ var door_target := 0.0
 var doors: Array = []                        ## szafka: węzły `door_0` … `door_3`
 var door_targets: Array = [0.0, 0.0, 0.0, 0.0]
 var door_items: Array = []                   ## wizytówki i kartka R4 przypięte do drzwi (przebudowywane razem z `holder`)
+var inner_lights: Array = []                 ## szafka: ciepłe światło we wnętrzu każdej szafki — świeci, gdy drzwi są otwarte (LOCKER_PLAN.md L3)
 var node: Node2D                             ## węzeł stanowiska (kto przy nim pracuje — I1); null w testach bez stanowiska
 
 func _init(station_mode: String, props_root: Node3D, station_models: Array, loader := Callable(), station_node: Node2D = null) -> void:
@@ -529,6 +540,58 @@ func _find_doors() -> void:
 		if d == null:
 			break
 		doors.append(d)
+	if not doors.is_empty():
+		_hang_jackets()
+
+## Kurtki na wieszakach na drążkach szafek (L3) — raz, poza `holder` (count() liczy stan R4); pełna rozdzielczość tekstur zamiast atlasu szafki.
+func _hang_jackets() -> void:
+	if root.find_child("Hung", false, false) != null:
+		return
+	var hung := Node3D.new()
+	hung.name = "Hung"
+	root.add_child(hung)
+	var box := {}                                    # ubranie → AABB modelu (raz na ubranie)
+	for i in LOCKER_N:
+		var grp := Node3D.new()                         # kurtki szafki `i` — widoczne tylko przy otwartych drzwiach (_inner_light)
+		grp.name = "L%d" % i
+		grp.visible = false
+		hung.add_child(grp)
+		var rod := _at(0, Vector3(LOCKER_X0 + (float(i) + 0.5) * LOCKER_W, ROD.x, ROD.y))
+		for s in HUNG_SLOTS.size():
+			var g := String(HUNG_SET[(i + s) % HUNG_SET.size()])
+			var path := ITEMS % ("hung_" + g)
+			var ps := load(path) as PackedScene if ResourceLoader.exists(path) else null
+			if ps == null:
+				continue
+			var j := ps.instantiate() as Node3D
+			if not box.has(g):
+				box[g] = _mesh_box(j)
+			var bb: AABB = box[g]
+			# lokalnie x = rozpiętość barków, z = grubość (przód kurtki +z); obrót o ~90° kładzie barki w głąb szafki, przód w prawo
+			var sc := Vector3(minf(1.0, HUNG_DEPTH / maxf(bb.size.x, 0.01)), HUNG_H / maxf(bb.size.y, 0.01), minf(1.0, HUNG_THICK / maxf(bb.size.z, 0.01)))
+			var yaw := PI * 0.5 + 0.025 * float(((i * 3 + s) * 7) % 5 - 2)
+			var c := bb.get_center() * sc
+			j.scale = sc
+			j.rotation.y = yaw
+			j.position = rod + Vector3(float(HUNG_SLOTS[s]), 0.03, 0.0) - Basis(Vector3.UP, yaw) * Vector3(c.x, 0.0, c.z)    # hak na drążku, bryła na środku głębi
+			grp.add_child(j)
+
+## AABB siatek sceny w jej własnym układzie (bez skali i obrotu korzenia).
+static func _mesh_box(n: Node3D) -> AABB:
+	var bb := AABB()
+	var first := true
+	for m in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		var t := Transform3D.IDENTITY
+		var p: Node = mi
+		while p != null and p != n:
+			if p is Node3D:
+				t = (p as Node3D).transform * t
+			p = p.get_parent()
+		var a := t * mi.get_aabb()
+		bb = a if first else bb.merge(a)
+		first = false
+	return bb
 
 ## Ludzie w grze (bez botów), od P1.
 func _humans() -> Array:
@@ -571,7 +634,35 @@ func _sync_doors(delta: float) -> void:
 		var d: Node3D = doors[i]
 		if is_instance_valid(d) and d.rotation.y != float(want[i]):
 			d.rotation.y = move_toward(d.rotation.y, float(want[i]), DOOR_SPEED * delta)
+		_inner_light(i, absf(d.rotation.y) / absf(LOCKER_OPEN) if is_instance_valid(d) else 0.0)
 	door_target = float(want[li])
+
+## Światło wnętrza szafki `i` (LOCKER_PLAN.md L3): bez niego otwarta szafka była czarną dziurą w ujęciu; jasność rośnie z otwarciem drzwi.
+func _inner_light(i: int, open: float) -> void:
+	while inner_lights.size() <= i:
+		inner_lights.append(null)
+	var l: OmniLight3D = inner_lights[i]
+	var grp := root.get_node_or_null("Hung/L%d" % i) as Node3D
+	if grp != null:
+		grp.visible = open > 0.01                       # zamknięta szafka nie rysuje swoich kurtek (ok. 40 tys. trójkątów każda)
+	if open <= 0.01:
+		if l != null and is_instance_valid(l):
+			l.visible = false
+		return
+	if l == null or not is_instance_valid(l):
+		l = OmniLight3D.new()
+		l.light_color = Color(1.0, 0.86, 0.68)
+		l.omni_range = 1.3
+		l.omni_attenuation = 0.25                       # prawie płasko — kurtki są kilka cm od lampy, przy 1/d² przepalały się na szaro
+		l.shadow_enabled = true                         # cień kurtek na sobie i na plecach szafki — bez niego wisiały płasko, jak naklejone
+		l.shadow_bias = 0.02
+		l.shadow_normal_bias = 1.0
+		l.light_specular = 0.25                         # bez połysku na tkaninie (granat kurtek ratowników świecił na jasnoniebiesko)
+		l.position = _at(0, Vector3(LOCKER_X0 + (float(i) + 0.5) * LOCKER_W, 18.2, 1.7))      # pod półką, w świetle ramy drzwi
+		root.add_child(l)
+		inner_lights[i] = l
+	l.visible = true
+	l.light_energy = 0.35 * smoothstep(0.0, 1.0, open)
 
 ## Wizytówka z kryptonimem na drzwiach (Label3D w układzie drzwi, px modelu).
 func _plate(d: Node3D, callsign: String) -> void:

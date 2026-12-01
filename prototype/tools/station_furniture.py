@@ -684,6 +684,8 @@ def bake_and_export(name, objs):
 # ------------------------------------------------------------------ szafki osobiste
 
 LOCKER_BACK = 3.73 * PX                                          # tył rzędu szafek z Meshy (z = −3,73 px w Godocie)
+BOOTS_H = 0.21                                                   # m — para butów w szafce i pod ławką (model ciała MPFB 1,85 m dawał 0,26 m wys.
+                                                                 # i 0,30 m dł. — przy szafce wyglądały za duże; teraz ok. 0,25 m dł.)
 LOCKER_W, LOCKER_N = 0.476, 4                                    # szerokość szafki [m] i liczba szafek (I6: po jednej na gracza)
 
 
@@ -727,18 +729,18 @@ def build_locker_row():
         xm0, xm1 = xc - W * 0.5 + 0.014, xc + W * 0.5 - 0.014
         box("body", (xm1 - xm0, D - 0.03, 0.01), (xc, yb - D * 0.5 + 0.01, 1.52), inner, bevel=0.002)
         box("body", (xm1 - xm0, 0.012, 0.03), (xc, yf + 0.04, 1.505), inner, bevel=0.002)     # zagięta krawędź półki
-        cyl("body", 0.008, xm1 - xm0, (xc, yb - 0.2, 1.47), steel, rot=(0.0, 90.0, 0.0))
+        cyl("body", 0.008, xm1 - xm0, (xc, yb - D * 0.5, 1.47), steel, rot=(0.0, 90.0, 0.0))    # na środku głębi — kurtki bokiem (L3)
         for hx in (-0.13, 0.13):
             cyl("body", 0.005, 0.06, (xc + hx, yb - 0.035, 1.38), steel, rot=(90.0, 0.0, 0.0))
             cyl("body", 0.005, 0.025, (xc + hx, yb - 0.065, 1.39), steel)
     xc = [x0 + (i + 0.5) * W for i in range(N)]
     # LOCKER_PLAN.md L0: tylko skany Poly Haven i bryły — maska na półce w szafkach P1 i P3, buty na dnie w P2 i P4, zdjęcia na plecach
-    for i in (0, 2):
-        prop("body", "art_src/world/polyhaven/old_gas_mask.glb", 0.3, (xc[i] + 0.06, yb - 0.24, 1.53), rot_z=-90.0)
-    for i in (1, 3):
-        prop("body", "art_src/clothes/male_scav_boots.glb", 0.25, (xc[i] + 0.02, yb - 0.24, TOE + T), rot_z=-6.0, faces=6000, gap=0.03)
+    for i in range(N):                                              # buty na dnie każdej szafki (dolna połowa nie jest pusta)
+        prop("body", "art_src/clothes/male_scav_boots.glb", BOOTS_H, (xc[i] + 0.02 * (1 - 2 * (i % 2)), yb - 0.25, TOE + T), rot_z=-6.0 + 9.0 * (i % 2), faces=6000, gap=0.025)
     for i in range(N):
         box("body", (0.08, 0.002, 0.105), (xc[i] + 0.1 - 0.05 * (i % 2), yb - 0.0095, 1.2 + 0.03 * (i % 2)), photo, bevel=0.0, rot=(0.0, -4.0 + 7.0 * (i % 2), 0.0))
+    # LOCKER_PLAN.md L3: kurtki na wieszakach wstawia gra (station_state3d.gd `_hang_jackets`, art/items3d/hung_*.glb z tools/hang_garments.py) —
+    # w atlasie szafki tekstura kurtki była rozmyta; tu tylko drążek (wyżej), buty i zdjęcia
     # drzwi: płyta z zagiętymi brzegami, żaluzje u góry i u dołu, zamek, wizytówka, numer szablonem; lewy zawias, wszystkie zamknięte
     DW, DH, DT = W - 0.034, zh - zl - 0.006, 0.022
     for i in range(N):
@@ -787,7 +789,7 @@ def build_locker_bench():
     box("body", (L - 0.16, 0.03, 0.035), (0.0, yc + SD * 0.5 - 0.03, SH - 0.045), frame, bevel=0.002)
     for k in range(4):                                           # półka na buty z prętów
         cyl("body", 0.007, L - 0.19, (0.0, yc + (k - 1.5) * 0.08, 0.15), steel, rot=(0.0, 90.0, 0.0))
-    prop("body", "art_src/clothes/male_scav_boots.glb", 0.25, (0.3, yc - 0.02, 0.157), rot_z=8.0, faces=6000, gap=0.04)
+    prop("body", "art_src/clothes/male_scav_boots.glb", BOOTS_H, (0.3, yc - 0.02, 0.157), rot_z=8.0, faces=6000, gap=0.035)
     box("body", (0.34, 0.24, 0.035), (-0.32, yc - 0.01, SH + 0.0175), towel, bevel=0.012, segs=4)
     box("body", (0.33, 0.23, 0.03), (-0.315, yc - 0.005, SH + 0.05), towel, bevel=0.012, segs=4, rot=(0.0, 0.0, 4.0))
     prop("body", "art_src/gear/canteen.glb", 0.2, (0.05, yc + 0.05, SH), rot_z=-25.0)
