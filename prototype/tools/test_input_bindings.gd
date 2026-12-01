@@ -46,6 +46,7 @@ func _initialize() -> void:
 	call_deferred("run")
 
 func run() -> void:
+	TranslationServer.set_locale("en")       # ściągę („Z ammo”, „H inspect”) porównujemy po angielsku — bez tego test brał język z ustawień gracza
 	A.reset_defaults(false)
 	check("Classic bez konfliktów", P.conflicts(A._binds).is_empty())
 	check("Modern bez konfliktów", A.plan_preset("modern").ok)

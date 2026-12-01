@@ -271,6 +271,7 @@ var _foot_tgt := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}   ## cel stopy z 
 var _snap_turn := false                     ## strzał od ostatniej klatki (`shot_fired`): obrót modelu kończy się od razu
 var _cam_c := 1.0                            ## −1..1: po której stronie modelu jest kamera (+1 = +Z, prawy bok); przy obrocie przechodzi płynnie przez 0
 var _grip_depth_offset := 0.0                ## poprzednia korekta głębokości: wybiera ciągłą gałąź rozwiązania IK
+var _pose_dt := 0.0                           ## s ostatniego `update` (prędkość korekty głębokości chwytu, `_fit_weapon_grips`)
 var model_yaw := 0.0                         ## rad: obrót modelu wokół pionu w widoku 3D (czyta view3d.gd zamiast odbicia lustrzanego)
 var _vis_aim := NAN                          ## rad: kąt broni modelu (goni kąt celowania sprężyną — broń ma bezwładność); NAN = pierwsza klatka
 var _vis_vel := 0.0                          ## rad/s
@@ -382,6 +383,10 @@ var _back_w := 0.0                           ## 0..1 wygładzone `back_run` (kli
 ## Oddech i rozglądanie się na postoju i w kucaniu (warstwa „żywe ciało” jak u wrogów, IDLE_PLAN.md; CHARACTER_QUALITY_PLAN.md Q2) —
 ## na wierzchu klipu postoju, który sam niemal stoi w miejscu. Ziarno: `life_seed` (gracz: id peera), inaczej id obiektu.
 var life_seed := -1
+## licznik egzemplarzy bez ziarna (1.7.738): deterministyczne ziarno w narzędziach i testach jak w enemy3d.gd — do 1.7.737 brane z
+## `get_instance_id()`, które zależy od liczby wcześniej utworzonych obiektów, więc niezwiązana zmiana przesuwała fazę oddechu
+## i wynik progów (test_weapon_grips „turn” w CI #879). Gracze w grze mają ziarno z player.gd.
+static var _life_count := 0
 var _life: IdleLife
 const LIFE_PROFILE := {"breath": 3.4, "tics": ["look"], "rate": [6.0, 14.0]}
 const BREATH_CHEST := 2.2                    ## ° wychylenia klatki (Spine2; Spine1 połowa) między wydechem a wdechem
@@ -533,6 +538,7 @@ const GUN_FOLLOW := 0.5                      ## ile ruchu barku względem pozy n
 const AIM_SPRING := 34.0                     ## 1/s: sztywność sprężyny, którą broń MODELU goni kierunek celowania (rozgrywka celuje od razu)
 const AIM_STEP := 1.0 / 120.0                ## s: najdłuższy krok całkowania tej sprężyny (dłuższa klatka dzieli się na podkroki)
 const MELEE_GUARD := 0.95                    ## rad: uniesienie ostrza w gardzie (broń biała w spoczynku)
+const GRIP_DEPTH_SPEED := 1.2                ## m/s: najszybsza zmiana korekty głębokości chwytu w trakcie zwrotu (`_fit_weapon_grips`) — bez przeskoku broni
 const TURN_TIME := 0.16                      ## s: obrót postaci przy zmianie kierunku (przodem do kamery)
 const TURN_STEP_T := 0.12                    ## s: krok jednej stopy po zwrocie na postoju (dwie stopy po kolei)
 const TURN_LIFT := 0.05                      ## m: uniesienie stopy w tym kroku
@@ -1924,6 +1930,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	if not ready_ok:
 		return
 	_time += delta
+	_pose_dt = delta
 	_sprite.flip_h = facing < 0.0
 	var flip_was := px_flip
 	px_flip = -1.0 if _sprite.flip_h else 1.0
@@ -2527,7 +2534,9 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	if w_still > 0.01 and e < 0.5:
 		# oddech klatki i głowa „szuka”, co kilka sekund rozejrzenie się (tylko kręgosłup i głowa; broń bierze połowę ruchu barku)
 		if _life == null:
-			_life = IdleLife.new(life_seed if life_seed >= 0 else get_instance_id() & 0x7fffffff, LIFE_PROFILE)
+			if life_seed < 0:
+				_life_count += 1
+			_life = IdleLife.new(life_seed if life_seed >= 0 else (_life_count * 7919) & 0x7fffffff, LIFE_PROFILE)
 		_life.step(delta, false, w_idle > 0.5 and not hit_active())
 		var br: float = _life.breath() - 0.5
 		_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(BREATH_CHEST) * br * w_still)
@@ -3469,7 +3478,9 @@ func _fit_weapon_grips(gx: Transform3D, wp: Dictionary, pistol: bool, two: bool)
 	var reference := original.z + _grip_depth_offset * 0.9
 	var best := gx
 	var score := _grip_cost(gx, wp, pistol, sides) + pow(gx.origin.z - reference, 2.0) * 0.001
-	var center := original.z
+	# siatka zaczyna się od głębokości ciągłości (1.7.738): wyśrodkowana na `original` co 5 cm omijała wąski obszar, w którym ręce sięgają,
+	# blisko `reference` i przerzucała broń na dalsze rozwiązanie (HKM-9 przy przeciąganiu celownika: korekta 0,097 → 0,061 m, łokieć 5,8 cm)
+	var center := reference
 	var span := 0.4
 	for pass_index in 3:
 		for i in 17:
@@ -3481,7 +3492,16 @@ func _fit_weapon_grips(gx: Transform3D, wp: Dictionary, pistol: bool, two: bool)
 				best = candidate
 		center = best.origin.z
 		span /= 8.0
+	# w trakcie obrotu modelu korekta głębokości zmienia się najwyżej z prędkością GRIP_DEPTH_SPEED (1.7.738): w połowie zwrotu bark
+	# cofał się tak, że dłoni brakowało 1 cm, a tani koszt głębokości (×0,001) przerzucał broń od razu o 6–12 cm w głąb (test_weapon_grips
+	# „turn”); resztę niedosięgu wyrównują przesunięcia rąk poniżej. Poza zwrotem bez limitu — przy przeciąganiu celownika szybka zmiana
+	# głębokości trzyma łokieć przed głową (limit dawał łokieć za głową i skok 0,47 m przy PELLET-8). Przeskok czasu — bez limitu.
+	var off := best.origin.z - original.z
+	if absf(_face - px_flip) > 0.001 and _pose_dt > 0.0 and _pose_dt < 0.1:
+		var lim := GRIP_DEPTH_SPEED * _pose_dt
+		off = clampf(off, _grip_depth_offset - lim, _grip_depth_offset + lim)
 	gx = best
+	gx.origin.z = original.z + off
 	# Pozostałą korektę rozdzielamy między obie ręce; długości kości pozostają stałe.
 	for iteration in 32:
 		var moved := false

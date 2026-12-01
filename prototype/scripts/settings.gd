@@ -133,6 +133,16 @@ func _ready() -> void:
 			brightness_idx = clampi(int(a.substr("--brightness=".length())), 0, BRIGHTNESS_EV.size() - 1)
 	_apply_all()
 
+## Przebieg testowy: każde uruchomienie headless (gra nie ma serwera dedykowanego — bez okna chodzą tylko testy, skrypty sieciowe
+## `tools/test_*.sh` i narzędzia; profil i postać też nie zapisują się headless). Środowisko jak w CI, niezależne od ustawień gracza
+## (1.7.738): nie czyta `settings.cfg` (domyślne jak przy pierwszym starcie: AI towarzysz, klawisze, niezawodność broni, obsługa
+## CLASSIC), język angielski (chyba że `--lang=`) i nie zapisuje — porady (`mark_tip`) przepisywały wcześniej plik gracza w każdym
+## przebiegu, razem z flagami dev (`--camidx=`, `--renderscale=`, `--brightness=`). Lokalnie z polskim językiem albo wyłączonym
+## towarzyszem zawodziły m.in. `--bottest`, `--enemytest`, `--stalkertest`, `--destructiontest` i część `test_net_session.sh`
+## (host bez flagi trybu), a w CI przechodziły.
+static func is_test_run() -> bool:
+	return DisplayServer.get_name() == "headless"
+
 func _exit_tree() -> void:
 	block_game_input(false)
 
@@ -373,7 +383,7 @@ func _unhandled_input(event: InputEvent) -> void:
 # ---------------------------------------------------------------- zastosowanie
 
 func _apply_all() -> void:
-	var loc: String = LOCALES[locale_idx]
+	var loc: String = "en" if is_test_run() else LOCALES[locale_idx]
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--lang="):
 			loc = a.substr("--lang=".length())             # dev: język bez zapisu (zrzuty, testy)
@@ -590,7 +600,7 @@ func _save_player() -> void:
 
 func _load_global() -> void:
 	var cf := ConfigFile.new()
-	if cf.load(SAVE_PATH) != OK:
+	if is_test_run() or cf.load(SAVE_PATH) != OK:
 		locale_idx = system_locale_idx(OS.get_locale_language())
 		var gfx := first_run_graphics(RenderingServer.get_video_adapter_type())
 		quality_idx = int(gfx[0])
@@ -642,6 +652,8 @@ func _load_global() -> void:
 	Actions.load_from(cf)
 
 func _save() -> void:
+	if is_test_run():
+		return
 	var cf := ConfigFile.new()
 	cf.load(SAVE_PATH)
 	for kind in volume:

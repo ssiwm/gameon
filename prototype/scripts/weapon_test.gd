@@ -202,6 +202,7 @@ func _station_end(saved: Dictionary) -> void:
 # ---------------------------------------------------------------- scenariusze
 
 func run_unit(m: Node2D) -> void:
+	TranslationServer.set_locale("en")       # teksty (np. „Healing…”) porównujemy po angielsku — bez tego test brał język z ustawień gracza
 	await wait(1.5)
 	await _setup(m)
 	_t_data()
@@ -2787,7 +2788,7 @@ func _t_ammo_calibers() -> void:
 		and bought == Throwables.box_of("ammo_slug") and Arsenal.get_reserve(Weapons.SPREAD12, 1) == bought and Arsenal.get_reserve(Weapons.SRUT8, 1) == bought and Scrap.orders.is_empty())
 	ores.clear()
 	for i in Scrap.PRESS_SLOTS:
-		await wait(0.36)
+		await wait(0.5)                                            # > 350 ms (_permit_action liczy czas zegara, timer — czas klatek; 0,36 s zawodziło)
 		Scrap.request_order("ammo_slug")                          # 10 + 3 × 10 = 40 = max
 	Scrap.request_order("ammo_mag12")                              # prasa pełna
 	await frames(2)

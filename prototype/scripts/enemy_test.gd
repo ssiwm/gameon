@@ -2011,8 +2011,7 @@ func _test_mimic_grab() -> void:
 	check("Mimik/chwyt: śmierć Mimika puszcza chwyconego", not m.alive and not player.grabbed and b.grab_victim == null)
 	await get_tree().process_frame
 	var rows: Array = []
-	for line in FileAccess.get_file_as_string(SessionLog.path).split("
-"):
+	for line in FileAccess.get_file_as_string(SessionLog.path).split("\n"):
 		if line != "":
 			rows.append(JSON.parse_string(line))
 	var hows: Array = rows.filter(func(r: Dictionary) -> bool: return r["ev"] == "mimic_grab").map(func(r: Dictionary) -> String: return "%s:%s:%d" % [r["how"], r["freed"], int(r["dmg"])])
@@ -2077,8 +2076,7 @@ func _test_mimic_echo() -> void:
 	m.hear_scream(src)
 	check("Mimik/echo: obudzony słyszy krzyk jak każdy wróg (ślad, bez echa)", m._has_lead and b.echo_t < 0.0 and b.echoes == 1)
 	var rows: Array = []
-	for line in FileAccess.get_file_as_string(SessionLog.path).split("
-"):
+	for line in FileAccess.get_file_as_string(SessionLog.path).split("\n"):
 		if line != "":
 			rows.append(JSON.parse_string(line))
 	var ech: Array = rows.filter(func(r: Dictionary) -> bool: return r["ev"] == "mimic_echo")
