@@ -654,7 +654,7 @@ func _station_net_step() -> void:
 			other = c
 	var ows: Node2D = other.work_station() if other != null else null
 	print("[STATION-NET] %s sees %s at_table=%s" % ["host" if multiplayer.is_server() else "client", String(other.station) if other != null else "-",
-		str(ows != null and absf(other.global_position.x - float(ows.work_x())) < 3.0)])
+		str(ows != null and absf(other.global_position.x - float(ows.work_x(other))) < 3.0)])
 	if multiplayer.is_server():
 		await get_tree().create_timer(2.0).timeout
 		var snd: Vector2 = other.last_station_sound if other != null else Vector2.INF

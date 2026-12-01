@@ -76,6 +76,7 @@ func run(m: Node) -> void:
 	await _station_focus()
 	await _station_state()
 	await _worker_gun()
+	await _lockers()
 	await _work_pose()
 	await _layout()                                  # na końcu: przegląda wszystkie stanowiska i kafle, zmienia wybory w panelu
 	print("[WORKSHOP-TEST] ==== %d/%d OK, błędów: %d ====" % [total - failed, total, failed])
@@ -273,17 +274,17 @@ func _station_state() -> void:
 	var lm := (load("res://art/items3d/locker_row.glb") as PackedScene).instantiate() as Node3D
 	lm.scale = Vector3.ONE * SS.PX
 	lr.add_child(lm)
-	var doors_ok := lm.find_child("door_l", true, false) != null and lm.find_child("door_m", true, false) != null and lm.find_child("door_r", true, false) != null
+	var doors_ok := range(4).all(func(i: int) -> bool: return lm.find_child("door_%d" % i, true, false) != null)       # I6: cztery szafki
 	var sl = SS.new("locker", lr, [["locker_row", 0.0, 0.0]])
 	Profile.equipped = ["quiet_steps", ""]
 	for i in 12:
 		sl.sync(0.1)
 	var ajar: float = sl.door.rotation.y if sl.door != null else 0.0
 	var note_z := -1.0
-	if sl.door != null and sl.holder != null and sl.holder.get_child_count() > 0:
-		var paper := sl.holder.get_child(0).get_child(0) as Node3D
+	if sl.door != null and sl.door_note != null and is_instance_valid(sl.door_note):
+		var paper := sl.door_note.get_child(0) as Node3D
 		note_z = (sl.door.global_transform.affine_inverse() * paper.global_position).z       # w px modelu, lico drzwi ≈ 0,27
-	check("R4 szafka: drzwi door_l / door_m / door_r, lewe uchylone (%.2f rad), kartka na licu (z %.2f px)" % [ajar, note_z],
+	check("R4 szafka: drzwi door_0 … door_3, szafki gracza uchylone (%.2f rad), kartka na licu (z %.2f px)" % [ajar, note_z],
 		doors_ok and is_equal_approx(ajar, SS.LOCKER_AJAR) and note_z > 0.27 and note_z < 0.5)
 	Profile.equipped = ["quiet_steps", "blood_flow"]
 	for i in 12:
@@ -1485,6 +1486,80 @@ func _worker_gun() -> void:
 		(r as Node).queue_free()
 	Settings.reliability_idx = saved_rel
 	check("jedna broń na stole (I1): kołyska stołu konserwacji (rozładowana, przy czyszczeniu zamek na płótnie), imadło ławy, po zamknięciu pusto%s"
+		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
+
+## Szafki osobiste (WORKSHOP_HANDS_PLAN.md I6, station_state3d.gd): cztery drzwi w modelu, szafka P1 otwiera się, gdy gracz pracuje przy szafkach,
+## pozostałe zamknięte; wizytówka z kryptonimem na drzwiach; założone perki to naszywki na pasie rzepu na plecach szafki gracza, odblokowane
+## niezałożone — od wewnątrz jego drzwi; po zamknięciu karty drzwi wracają.
+func _lockers() -> void:
+	var SS := preload("res://scripts/station_state3d.gd")
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var node := get_tree().get_first_node_in_group("locker_station") as Node2D
+	var fails: Array[String] = []
+	var r := Node3D.new()
+	main.add_child(r)
+	var lm := (load("res://art/items3d/locker_row.glb") as PackedScene).instantiate() as Node3D
+	lm.scale = Vector3.ONE * SS.PX
+	r.add_child(lm)
+	var sl = SS.new("locker", r, [["locker_row", 0.0, 0.0]], Callable(), node)
+	var saved := {"cs": player.callsign, "perks": player.perks, "eq": Profile.equipped.duplicate(), "xp": Profile.xp, "id": player.display_id}
+	player.callsign = "SZCZUR"
+	player.display_id = 1
+	Profile.xp = Profile.xp_for_level(6)
+	Profile.equipped = ["quiet_steps", "blood_flow"]
+	player.perks = Vector2i(Perks.ORDER.find("quiet_steps"), Perks.ORDER.find("blood_flow"))
+	for id in Perks.ORDER:
+		Profile.mark_seen("perk:" + String(id))
+	station("locker_station")
+	await frames(3)
+	ui.open("locker")
+	await frames(2)
+	for i in 8:
+		sl.sync(0.1)
+	if sl.doors.size() != 4:
+		fails.append("drzwi w modelu: %d" % sl.doors.size())
+	else:
+		if not is_equal_approx((sl.doors[0] as Node3D).rotation.y, SS.LOCKER_OPEN):
+			fails.append("szafka P1 nie otwarta (%.2f)" % (sl.doors[0] as Node3D).rotation.y)
+		for i in range(1, 4):
+			if not is_zero_approx((sl.doors[i] as Node3D).rotation.y):
+				fails.append("szafka P%d otwarta bez właściciela" % (i + 1))
+		var plate := (sl.doors[0] as Node3D).find_children("*", "Label3D", false, false)
+		if plate.is_empty() or (plate[0] as Label3D).text != "SZCZUR":
+			fails.append("brak wizytówki z kryptonimem na drzwiach P1")
+		var unlocked := 0
+		for id in Perks.ORDER:
+			if Profile.is_unlocked(String(id)) and not Profile.has_perk(String(id)):
+				unlocked += 1
+		var on_door := 0
+		for c in (sl.doors[0] as Node3D).get_children():
+			if c is Node3D and not (c is Label3D) and c != sl.door_note and (c as Node3D).position.z < 0.0:
+				on_door += 1
+		if on_door != unlocked:
+			fails.append("naszywki od wewnątrz drzwi: %d, niezałożonych perków: %d" % [on_door, unlocked])
+	var patches := r.find_child("Patches", false, false) as Node3D
+	var x0: float = (SS.LOCKER_X0) * SS.PX
+	var x1: float = (SS.LOCKER_X0 + SS.LOCKER_W) * SS.PX
+	if patches == null or patches.get_child_count() != 2:
+		fails.append("naszywki założonych perków: %d (2)" % (patches.get_child_count() if patches != null else -1))
+	else:
+		for c in patches.get_children():
+			var x := (c as Node3D).position.x
+			if x < x0 or x > x1:
+				fails.append("naszywka poza szafką P1 (x %.2f, %.2f–%.2f)" % [x, x0, x1])
+	ui.close()
+	await frames(2)
+	for i in 8:
+		sl.sync(0.1)
+	if sl.doors.size() == 4 and not is_zero_approx((sl.doors[0] as Node3D).rotation.y):
+		fails.append("po zamknięciu karty drzwi P1 nie wracają (%.2f)" % (sl.doors[0] as Node3D).rotation.y)
+	player.callsign = saved["cs"]
+	player.perks = saved["perks"]
+	player.display_id = saved["id"]
+	Profile.equipped = saved["eq"]
+	Profile.xp = saved["xp"]
+	r.queue_free()
+	check("szafki (I6): cztery drzwi, szafka P1 otwarta przy pracy, wizytówka, naszywki na rzepie i na drzwiach, po zamknięciu zamknięta%s"
 		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
 
