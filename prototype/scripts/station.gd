@@ -76,6 +76,10 @@ func focus_target() -> Vector3:
 func work_x(_p: Node2D = null) -> float:
 	return global_position.x + _main_dx() + float(work.get("edge", -WORK_IN)) + WORK_IN
 
+## W którą stronę patrzy pracujący na swoim miejscu: +1 w prawo (stół na prawo od miejsca pracy), −1 w lewo (szafki, LOCKER_PLAN.md L1).
+func work_face(_p: Node2D = null) -> float:
+	return 1.0
+
 ## Dłonie na blacie względem stóp pracującego, w metrach i w osiach świata 3D (x w prawo, y w górę, z ku kamerze — z bezwzględne,
 ## płaszczyzna gry z = 0); y = 0 — bez dłoni na blacie. Czyta player.gd i przekazuje postaci 3D (char3d.gd `work_hand`).
 func work_hand() -> Vector3:

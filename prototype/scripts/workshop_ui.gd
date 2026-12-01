@@ -113,6 +113,7 @@ var _first_act_ms := -1              ## R5: chwila pierwszej akcji (zakup, monta
 var _reach_check := false            ## pierwsza klatka po otwarciu: sprawdzić, czy gracz w ogóle stoi w zasięgu stanowiska
 const SERVICE_IDS := ["clean", "barrel", "springs"]
 const CARD_MAX_W := 0.64               ## R1.4: karta przy stanowisku z ujęciem zajmuje najwyżej tyle szerokości ekranu (reszta — stół)
+const CARD_MAX_W_LOCKER := 0.46        ## LOCKER_PLAN.md L2: karta szafki węższa — szafka gracza w szerszym pasie (skala karty nie schodzi poniżej ×1)
 const CARD_EDGE := 24.0                ## odstęp karty z boku od krawędzi ekranu
 const StationShot := preload("res://scripts/station_shot.gd")
 var _title: Label
@@ -212,7 +213,8 @@ var _sparks: Control
 var _hold_clean := false              ## czyszczenie trzymane klawiszem: puszczenie przerywa
 var _perk_paper: PanelContainer       ## szafka: strona książeczki (SCRAWL) z opisem perka
 var _book_stamps: Control             ## szafka: pieczątki poziomów w książeczce
-var _book_photo: Control              ## szafka: zdjęcie przyklejone taśmą (portret założonego wyglądu)
+var _book_photo: Control              ## szafka: dawniej zdjęcie postaci w książeczce — od LOCKER_PLAN.md L2 null
+var _book_stamp: Label                ## szafka: pieczątka (numer szafki, kryptonim, P1–P4)
 var _p_vu: HBoxContainer              ## szafka: VU perka zmieniającego hałas (krzyk)
 var _p_vu_meter: VuMeter
 var _p_vu_text: Label
@@ -588,7 +590,7 @@ func open(mode := "bench") -> void:
 	_bind_station()
 	_set_working(_mode)
 	if _mode == "locker":
-		_station_sound("locker_open", 0, -4.0)            # I6: drzwi szafki gracza otwierają się w świecie (station_state3d.gd)
+		_station_sound("locker_open", 1, -4.0)            # I6: drzwi szafki gracza otwierają się w świecie (station_state3d.gd)
 	Settings.block_game_input(true)
 	_prev_mouse = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE            # w grze celownik zastępuje kursor; panel potrzebuje myszy
@@ -640,7 +642,7 @@ func close() -> void:
 		return
 	_unbind_station()
 	if _mode == "locker":
-		_station_sound("locker_close", 0, -4.0)           # przed `_set_working("")` — dźwięk jeszcze przy szafkach
+		_station_sound("locker_close", 1, -4.0)           # przed `_set_working("")` — dźwięk jeszcze przy szafkach
 	_set_working("")
 	# R5: ile gracz był przy stanowisku i po ilu sekundach zrobił pierwszą rzecz (-1 — nic) — czy zbliżenie kamery (R1) pomaga, czy spowalnia
 	Scrap.note_station_end(_mode, (Time.get_ticks_msec() - _open_ms) / 1000.0, (_first_act_ms - _open_ms) / 1000.0 if _first_act_ms >= 0 else -1.0)
@@ -679,7 +681,7 @@ func _process(delta: float) -> void:
 	# R1.4: przy stanowisku z ujęciem na stół karta stoi z boku (CARD_MAX_W szerokości ekranu), a w wolnym pasie kamera świata
 	# pokazuje stół (view3d.gd); ława ARMS wypełnia ekran jak dotąd. Skala nie schodzi poniżej ×1 (tekst ≥ 12 px, UI_PLAN.md).
 	var aside := not immersive and _station != null and _station.has_method("focus_frame")
-	var fit_w := size.x * CARD_MAX_W if aside else size.x - 48.0
+	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else CARD_MAX_W) if aside else size.x - 48.0
 	var card_scale := 1.4 if immersive else clampf(fit_w / maxf(1.0, _card.get_combined_minimum_size().x), 1.0, 1.4)
 	for body in [_arms_body, _sup_body, _perk_body, _look_body]:
 		var tall := clampf(size.y / card_scale - 156.0, 150.0, 400.0)      # 156: nagłówek z tabliczką, dźwignia, komunikat, taśma, odstępy

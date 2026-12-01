@@ -158,7 +158,7 @@ func _work_pose() -> void:
 		var hand_ok := hand.y == 0.0 if g[0] == "locker" else (hand.y > 0.6 and hand.y < 1.2 and hand.z < -0.4 and hand.x > 0.0)
 		check("R2 %s: station=%s, gracz przy lewym końcu stołu (%.1f / %.1f px), w zasięgu, zwrot ku stołowi, dłonie %s" % [g[0], String(player.station),
 			player.global_position.x, wx, str(hand)], ui.is_open() and String(player.station) == String(g[0]) and absf(player.global_position.x - wx) < 1.0
-			and absf(wx - st.global_position.x) <= float(st.reach.x) and player.aim_dir.x > 0.0 and hand_ok and player.work_station() == st)
+			and absf(wx - st.global_position.x) <= float(st.reach.x) and player.aim_dir.x * float(st.work_face(player)) > 0.0 and hand_ok and player.work_station() == st)
 		if g[0] == "press":
 			player.last_station_sound = Vector2.INF
 			ui._station_sound("reload_shell", 3, -6.0)
@@ -1527,26 +1527,27 @@ func _lockers() -> void:
 		var plate := (sl.doors[0] as Node3D).find_children("*", "Label3D", false, false)
 		if plate.is_empty() or (plate[0] as Label3D).text != "SZCZUR":
 			fails.append("brak wizytówki z kryptonimem na drzwiach P1")
-		var unlocked := 0
-		for id in Perks.ORDER:
-			if Profile.is_unlocked(String(id)) and not Profile.has_perk(String(id)):
-				unlocked += 1
-		var on_door := 0
+		var extra := 0                                            # LOCKER_PLAN.md L0: bez naszywek — na drzwiach tylko wizytówka (i kartka R4)
 		for c in (sl.doors[0] as Node3D).get_children():
-			if c is Node3D and not (c is Label3D) and c != sl.door_note and (c as Node3D).position.z < 0.0:
-				on_door += 1
-		if on_door != unlocked:
-			fails.append("naszywki od wewnątrz drzwi: %d, niezałożonych perków: %d" % [on_door, unlocked])
-	var patches := r.find_child("Patches", false, false) as Node3D
-	var x0: float = (SS.LOCKER_X0) * SS.PX
-	var x1: float = (SS.LOCKER_X0 + SS.LOCKER_W) * SS.PX
-	if patches == null or patches.get_child_count() != 2:
-		fails.append("naszywki założonych perków: %d (2)" % (patches.get_child_count() if patches != null else -1))
-	else:
-		for c in patches.get_children():
-			var x := (c as Node3D).position.x
-			if x < x0 or x > x1:
-				fails.append("naszywka poza szafką P1 (x %.2f, %.2f–%.2f)" % [x, x0, x1])
+			if c is Node3D and not (c is Label3D) and c != sl.door_note and not String(c.name).begins_with("door"):
+				extra += 1
+		if extra > 0 or r.find_child("Patches", false, false) != null:
+			fails.append("naszywki w świecie (%d) — miały zniknąć (L0)" % extra)
+	# L1: postać przodem do szafki (w lewo) i poza kadrem — pod kartą; szafka gracza w wolnym pasie
+	var band: Vector2 = ui.focus_band()
+	var fr: Dictionary = node.focus_frame(16.0 / 9.0, band)
+	var StationShot := preload("res://scripts/station_shot.gd")
+	var floor_y := -node.global_position.y * StationShot.PX
+	var pq := StationShot.project(Vector3(float(node.work_x(player)) * StationShot.PX, floor_y + 1.0, -0.2), fr, 16.0 / 9.0)
+	var lq := StationShot.project(node.focus_target(), fr, 16.0 / 9.0)
+	var pu := (pq.x + 1.0) * 0.5
+	var lu := (lq.x + 1.0) * 0.5
+	if float(node.work_face(player)) > 0.0:
+		fails.append("postać przy szafce nie patrzy na szafkę (w lewo)")
+	if not (pu > band.y + 0.02 or pq.z <= 0.0):
+		fails.append("postać w kadrze szafki (u %.2f, pas %.2f–%.2f)" % [pu, band.x, band.y])
+	if lu < band.x or lu > band.y:
+		fails.append("szafka gracza poza wolnym pasem (u %.2f)" % lu)
 	ui.close()
 	await frames(2)
 	for i in 8:
@@ -1559,7 +1560,7 @@ func _lockers() -> void:
 	Profile.equipped = saved["eq"]
 	Profile.xp = saved["xp"]
 	r.queue_free()
-	check("szafki (I6): cztery drzwi, szafka P1 otwarta przy pracy, wizytówka, naszywki na rzepie i na drzwiach, po zamknięciu zamknięta%s"
+	check("szafki (I6, LOCKER_PLAN.md L0–L1): cztery drzwi, szafka P1 otwarta przy pracy, wizytówka, bez naszywek, postać przodem do szafki i pod kartą, po zamknięciu zamknięta%s"
 		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
 
@@ -1729,7 +1730,8 @@ func _service_card() -> void:
 	ui._perk_sel = Perks.ORDER.find("quiet_steps")
 	ui._refresh()
 	var veteran = ui._perk_tiles[Perks.ORDER.find("veteran")]
-	check("szafka: pieczątki poziomów = poziom profilu (%d), zdjęcie wyglądu" % Profile.level(), ui._book_stamps.level == Profile.level() and ui._book_photo.tex != null)
+	check("szafka: pieczątki poziomów = poziom profilu (%d), pieczątka szafki zamiast zdjęcia (LOCKER_PLAN.md L2)" % Profile.level(),
+		ui._book_stamps.level == Profile.level() and ui._book_photo == null and ui._book_stamp != null and ui._book_stamp.text.contains("P"))
 	check("szafka: naszywki ze ściegiem, zablokowany perk w folii", ui._perk_tiles.all(func(t) -> bool: return t.has_meta("stitch"))
 		and bool(veteran.get_meta("stitch").foil) == not Profile.is_unlocked("veteran"))
 	var prow: Array = ui._p_stats.get_children().map(func(c: Node) -> String: return (c as Label).text if c is Label else "")

@@ -1,6 +1,6 @@
 # Ręce przy stole — jedna broń, praca widoczna w świecie (stanowiska Kryjówki, etap 2)
 
-**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740, I1 w 1.7.741, I7 w 1.7.742 (odsłuch 2026-12-01: wszystkie nagrania przyjęte), I2 w 1.7.743, I6 w 1.7.744 — plan wykonany. **I5 (postać pracuje) usunięte z planu (decyzja 2026-12-01: postaci w tym planie nie ruszamy)** — także naszywki na postaci i przebieranie w I6. Plan wykonany; dalej playtest. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
+**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740, I1 w 1.7.741, I7 w 1.7.742 (odsłuch 2026-12-01: wszystkie nagrania przyjęte), I2 w 1.7.743, I6 w 1.7.744 — plan wykonany; szafka poprawiona po playteście w `LOCKER_PLAN.md` (1.7.745). **I5 (postać pracuje) usunięte z planu (decyzja 2026-12-01: postaci w tym planie nie ruszamy)** — także naszywki na postaci i przebieranie w I6. Plan wykonany; dalej playtest. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
 (R0–R5 wdrożone, spike R3 przegrał — zostaje SubViewport) i `STATION_CARDS_PLAN.md`. Zmienia się **tylko prezentacja**: `Scrap.*`,
 `Profile.*`, czasy, ceny i rozstrzyganie przez serwer zostają (GDD §16.0a). Decyzje z §6 rozstrzygnięte wg rekomendacji (2026-12-01).
 

@@ -1,6 +1,6 @@
 # Szafka osobista — refaktoring po playteście (jedna postać, czytelny świat)
 
-**Stan (2026-12-01):** plan zatwierdzony wg rekomendacji (§5). Podstawa: 1.7.744 (`WORKSHOP_HANDS_PLAN.md` I6, PR #888). Kontynuuje I6
+**Stan (2026-12-01):** plan zatwierdzony wg rekomendacji (§5); L0–L2 wdrożone w 1.7.745, L3 (spike) czeka. Podstawa: 1.7.744 (`WORKSHOP_HANDS_PLAN.md` I6, PR #888). Kontynuuje I6
 z poprawkami po playteście 1.7.744. Tylko prezentacja — `Profile.*` (perki, wygląd), ceny i serwer bez zmian.
 
 ## 1. Diagnoza (playtest 2026-12-01)
@@ -42,6 +42,11 @@ Karta węższa, szafka gracza w wolnym pasie obok niej.
 - PERKI: książeczka bez zdjęcia; w nagłówku pieczątka szafki — numer, kryptonim, P1–P4.
 - Karta węższa (ok. 40 % ekranu), szafka gracza w wolnym pasie.
 - `--uifittest` EN/PL, pad i klawiatura bez myszy jak dziś.
+
+**Wdrożone w 1.7.745 (L0–L2).** Odstępstwa: postać poza kadrem to połączenie miejsca pracy pod kartą (`WORK_OUT` 19 px od szafki) i ukrycia
+modelu lokalnego gracza w ujęciu szafki (`view3d.gd` `hide_me`, jak w oględzinach broni) — stopy wystawały spod karty, a dalej od szafki gracz wyszedłby
+z zasięgu; koledzy dalej go widzą. Zakładka WYGLĄD zostawia siatkę 2 × 3 (kolumny = sylwetka M / K), ale kafle są tekstowe z paskiem koloru stroju — bez
+osobnego przełącznika M / K. Karta szafki ok. 48 % szerokości (skala karty nie schodzi poniżej ×1).
 
 ### L3 — mundury na wieszakach (spike, po L0–L2)
 W otwartej szafce wiszą stroje do wyboru (ubrania z `art_src/clothes` bez ciała); wybór stroju podświetla mundur. Tylko jeśli zrzuty pokażą,
