@@ -208,7 +208,8 @@ func _station_shots(rows: Array) -> void:
 						phi = phi.max(Vector2(q.x, q.y))
 					if Rect2(plo, phi - plo).has_point(Vector2(pt.x, pt.y)):
 						bad.append("%s: gracz zasłania blat" % tag)
-					if eye.z < 1.0 or eye.y - floor_y < 1.2 or eye.y - floor_y > 2.2:
+					var top := bool(StationShot.param(shot, "top"))            # I2: z góry na ławę — oko nad głową, bliżej płaszczyzny gry
+					if eye.z < (0.4 if top else 1.0) or eye.y - floor_y < (2.2 if top else 1.2) or eye.y - floor_y > (2.9 if top else 2.2):
 						bad.append("%s: oko %s" % [tag, str(eye)])
 	print("[STATION-SHOT] %d ujęć, najazd %.2f s" % [n, StationShot.TIME])
 	_check(n >= 7 * ASPECTS.size() * BANDS.size() and bad.is_empty(), "[STATION-SHOT] blat w wolnym pasie, stół w kadrze, gracz nie zasłania%s" % ("" if bad.is_empty() else " — " + "; ".join(bad.slice(0, 6))))

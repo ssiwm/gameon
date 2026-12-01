@@ -842,7 +842,7 @@ func _sync_camera() -> void:
 		_sp_station = ws_st
 		_sp_band = _ws_ui.call("focus_band")
 	var sp_want := 1.0 if ws_st != null else 0.0
-	_sp = StationShot.step(_sp, sp_want, get_process_delta_time(), Settings.fx_mult() <= 0.0)
+	_sp = StationShot.step(_sp, sp_want, minf(get_process_delta_time(), 1.0 / 30.0), Settings.fx_mult() <= 0.0)   # I2: przycięcie przy otwarciu nie przeskakuje najazdu
 	var se := smoothstep(0.0, 1.0, _sp)
 	if se > 0.0 and _sp_station != null and is_instance_valid(_sp_station):
 		var sf: Dictionary = _sp_station.call("focus_frame", win.x / maxf(win.y, 1.0), _sp_band)

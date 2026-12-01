@@ -25,6 +25,11 @@ const FILL_W := 0.92                          ## jaką część szerokości / wy
 const FILL_H := 0.86
 const PULL_M := 0.04                          ## o ile metrów (w skali broni) część pod kursorem wysuwa się z gniazda
 const LAMP := Color(1.0, 0.88, 0.74)
+## I2: na ławie mata i lampa jak w świecie — filc ławy (station_furniture.py `build_gunsmith_bench`, odcień felt) i lampa robocza stanowiska
+## (view3d.gd `_sp_light`), żeby przejście z najazdu kamery na kartę nie zmieniało koloru stołu
+const BENCH_FELT := Color(0.24, 0.29, 0.2)
+const BENCH_WOOD := Color(0.31, 0.24, 0.19)
+const LAMP_WORK := Color(1.0, 0.84, 0.62)
 ## poświata części pod kursorem: krawędzie (fresnel) świecą mocniej niż lico — tekstura części zostaje czytelna
 const GLOW_SHADER := """
 shader_type spatial;
@@ -209,7 +214,7 @@ func _ready() -> void:
 		cam.size = 2.0 * CAM_DIST * tan(deg_to_rad(CAM_FOV * 0.5))
 	_vp.add_child(cam)
 	_lamp = SpotLight3D.new()
-	_lamp.light_color = LAMP
+	_lamp.light_color = LAMP_WORK if bench_mode else LAMP
 	_lamp.spot_range = 9.0
 	_lamp.spot_angle = 40.0
 	_lamp.position = Vector3(0.4, 2.4, 2.4)
@@ -1056,8 +1061,8 @@ func _bench_rod(parent: Node3D, length: float, radius: float, at: Vector3, angle
 func _build_bench() -> void:
 	_table = Node3D.new()
 	_vp.add_child(_table)
-	var wood := _bench_material(Color("57402d"), true)
-	var mat := _bench_material(Color("344838"), true)
+	var wood := _bench_material(BENCH_WOOD, true)
+	var mat := _bench_material(BENCH_FELT, true)
 	var brass := _bench_material(Color("96784a"))
 	_bench_box(_table, Vector3(2.9, 1.55, 0.09), Vector3(0, 0, -0.52), wood)
 	_bench_box(_table, Vector3(2.33, 1.24, 0.014), Vector3(-0.05, 0.03, -0.465), mat)
