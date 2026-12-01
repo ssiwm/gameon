@@ -214,7 +214,8 @@ var _hold_clean := false              ## czyszczenie trzymane klawiszem: puszcze
 var _perk_paper: PanelContainer       ## szafka: strona książeczki (SCRAWL) z opisem perka
 var _book_stamps: Control             ## szafka: pieczątki poziomów w książeczce
 var _book_photo: Control              ## szafka: dawniej zdjęcie postaci w książeczce — od LOCKER_PLAN.md L2 null
-var _book_stamp: Label                ## szafka: pieczątka (numer szafki, kryptonim, P1–P4)
+var _book_stamp: Label                ## szafka: blaszka nieśmiertelnika (numer szafki, kryptonim, P1–P4)
+var _book_portrait: Control           ## szafka: portret ze stroju na nieśmiertelniku (result_screen.gd Portrait)
 var _p_vu: HBoxContainer              ## szafka: VU perka zmieniającego hałas (krzyk)
 var _p_vu_meter: VuMeter
 var _p_vu_text: Label

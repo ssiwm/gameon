@@ -1731,7 +1731,8 @@ func _service_card() -> void:
 	ui._refresh()
 	var veteran = ui._perk_tiles[Perks.ORDER.find("veteran")]
 	check("szafka: pieczątki poziomów = poziom profilu (%d), pieczątka szafki zamiast zdjęcia (LOCKER_PLAN.md L2)" % Profile.level(),
-		ui._book_stamps.level == Profile.level() and ui._book_photo == null and ui._book_stamp != null and ui._book_stamp.text.contains("P"))
+		ui._book_stamps.level == Profile.level() and ui._book_photo == null and ui._book_stamp != null and ui._book_stamp.text.contains("P")
+		and ui._book_portrait != null)
 	check("szafka: naszywki ze ściegiem, zablokowany perk w folii", ui._perk_tiles.all(func(t) -> bool: return t.has_meta("stitch"))
 		and bool(veteran.get_meta("stitch").foil) == not Profile.is_unlocked("veteran"))
 	var prow: Array = ui._p_stats.get_children().map(func(c: Node) -> String: return (c as Label).text if c is Label else "")

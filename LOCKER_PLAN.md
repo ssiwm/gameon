@@ -47,6 +47,8 @@ Karta węższa, szafka gracza w wolnym pasie obok niej.
 modelu lokalnego gracza w ujęciu szafki (`view3d.gd` `hide_me`, jak w oględzinach broni) — stopy wystawały spod karty, a dalej od szafki gracz wyszedłby
 z zasięgu; koledzy dalej go widzą. Zakładka WYGLĄD zostawia siatkę 2 × 3 (kolumny = sylwetka M / K), ale kafle są tekstowe z paskiem koloru stroju — bez
 osobnego przełącznika M / K. Karta szafki ok. 48 % szerokości (skala karty nie schodzi poniżej ×1).
+Po drugim playteście (2026-12-01): pieczątkę w książeczce zastąpił nieśmiertelnik — portret ze stroju i stalowa blaszka z numerem szafki,
+kryptonimem i P1–P4 (`result_screen.gd` Portrait / DogTag); duży podgląd postaci renderowany ostrzej (`ss` do 40) i bez obrysu z gry.
 
 ### L3 — mundury na wieszakach (spike, po L0–L2)
 W otwartej szafce wiszą stroje do wyboru (ubrania z `art_src/clothes` bez ciała); wybór stroju podświetla mundur. Tylko jeśli zrzuty pokażą,

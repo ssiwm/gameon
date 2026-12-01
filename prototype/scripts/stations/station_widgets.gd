@@ -259,7 +259,7 @@ class Look3DView extends Control:
 	func _want_ss() -> int:
 		var px_per_unit := get_global_transform().get_scale().x * float(get_window().size.y) / 360.0
 		var k := size.y * 0.92 / 22.0
-		return clampi(int(ceil(k * px_per_unit)), 6, 16)
+		return clampi(int(ceil(k * px_per_unit)), 6, 40)       # LOCKER_PLAN.md: przy 1440p i 4K ss 16 dawał rozmyty, powiększony render
 
 	func set_code(c: int) -> void:
 		code = c
