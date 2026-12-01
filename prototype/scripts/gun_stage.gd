@@ -81,6 +81,9 @@ const CLEAN_OIL := 0.83                       ## koniec oliwienia; dalej składa
 const CLEAN_BUILT := 0.9                      ## broń złożona; dalej sprawdzenie zamka
 const CLEAN_CHECK := [[0.91, "mech_bolt_back", 2, -9.0], [0.945, "mech_bolt_fwd", 3, -8.0], [0.975, "dry_fire", 0, -10.0]]
 const CLEAN_CANCEL := 0.4                     ## s — szybkie złożenie po przerwaniu
+## Dźwięki narzędzi czyszczenia (I7, nagrania z odsłuchu 2026-12-01): czynność → [klucz, warianty]
+const TOOL_SOUNDS := {"rod": ["clean_rod", 2], "brush": ["clean_brush", 3], "rag": ["clean_rag", 2]}
+const TOOL_GAP := 0.7
 const STRIP_GAP := 0.03                       ## m (skala broni) — odstęp podzespołów na płótnie
 ## Kolejność rozbiórki wg rodzaju podzespołu (nazwa po „__” albo gniazdo części): mniejsza — wcześniej. Spust zostaje w korpusie.
 const STRIP_RANK := {"feed": 0, "mag": 0, "tube": 0, "tank": 0, "action": 1, "bolt": 1, "pump": 1, "optic": 2, "muzzle": 3, "tip": 3,
@@ -157,6 +160,8 @@ var _clean := -1.0                            ## postęp czyszczenia 0..1 z pane
 var _cancel_t := 0.0                          ## postęp, przy którym przerwano czyszczenie
 var _cancel := 0.0                            ## 1 → 0 przez CLEAN_CANCEL s po przerwaniu: skala rozłożenia przy szybkim składaniu
 var _last_clean := -1.0                       ## postęp w poprzedniej klatce — przejścia progów dźwięków
+var _tool_last := 0                           ## ms — ostatni dźwięk narzędzia (TOOL_GAP)
+var tool_gap := TOOL_GAP                      ## s między dźwiękami narzędzi (testy ustawiają 0 — przebieg w jednej klatce)
 var _jobs: Array = []                         ## kolejne czynności czyszczenia: [{tool, target, box}] — target: indeks w _comps, −1 korpus, −2 nic
 var _mesh_target: Dictionary = {}             ## MeshInstance3D → indeks podzespołu w _comps (−1 korpus)
 var _mesh_dirt: Dictionary = {}               ## MeshInstance3D → [brud, olej] ustawione ostatnio (parametry instancji tylko przy zmianie)
@@ -270,14 +275,27 @@ func set_clean(t: float, dirt_end := -1.0) -> void:
 		_dirt_end = clampf(dirt_end, 0.0, 1.0)
 	# progi czasu od razu, nie w klatce: ostatni krok czyszczenia (t = 1) przychodzi tuż przed `set_strip(false)`
 	var m := _jobs.size()
-	for j in m:                                                  # sięgnięcie po narzędzie
-		var at := CLEAN_STRIP + float(j) * (CLEAN_SCRUB - CLEAN_STRIP) / float(maxi(m, 1))
-		if _last_clean < at and _clean >= at:
-			foley.emit("mech_regrip", 2, -18.0, 1.15)
+	for j in m:                                                  # praca narzędzia (I7): na początku i w połowie czynności, oliwienie — kropla
+		var span := (CLEAN_SCRUB - CLEAN_STRIP) / float(maxi(m, 1))
+		for q: float in [0.0, 0.5]:
+			var at: float = CLEAN_STRIP + (float(j) + q) * span
+			if _last_clean < at and _clean >= at:
+				_tool_sound(String(TOOL_SOUNDS.get(String(_jobs[j]["tool"]), ["", 0])[0]), int(TOOL_SOUNDS.get(String(_jobs[j]["tool"]), ["", 0])[1]))
+		var drop := CLEAN_SCRUB + (float(j) + 0.5) * (CLEAN_OIL - CLEAN_SCRUB) / float(maxi(m, 1))
+		if _last_clean < drop and _clean >= drop:
+			foley.emit("oil_drip", 2, -4.0, 1.0)
 	for chk in CLEAN_CHECK:                                      # sprawdzenie: zamek w tył, w przód, suchy strzał
 		if _last_clean < float(chk[0]) and _clean >= float(chk[0]):
 			foley.emit(String(chk[1]), int(chk[2]), float(chk[3]), 1.0)
 	_last_clean = _clean
+
+## Dźwięk narzędzia (I7) najwyżej raz na TOOL_GAP s czasu rzeczywistego — przy krótkim czyszczeniu czynności trwają ułamki sekundy.
+func _tool_sound(key: String, variants: int) -> void:
+	var now := Time.get_ticks_msec()
+	if key == "" or (now - _tool_last < int(tool_gap * 1000.0) and _tool_last > 0):
+		return
+	_tool_last = now
+	foley.emit(key, variants, -2.0, 1.0)
 
 ## Postęp czyszczenia widoczny teraz (−1 — nie czyścimy i nic się nie składa); dla testów.
 func clean_progress() -> float:
@@ -620,15 +638,15 @@ func _style_pose(item: Dictionary, u: float, out: bool) -> Array:
 	return [dir * 0.1 * smoothstep(0.0, 1.0, u), basis]
 
 ## Zdarzenia dźwiękowe stylu: [faza całego montażu 0..1, klucz, warianty, dB, wysokość]. Faza 0–0,38 zdejmowanie, 0,62 stara na tacy,
-## 0,55–1 zakładanie. Dźwięki szczotki gwintu i wybijaka dojdą w I7 — do tego czasu `mech_*` i suchy trzask.
+## 0,55–1 zakładanie. Od I7 gwint, dźwignia, wybijak i kliknięcia części z nagrań (bake_hybrid.workshop; synteza — wersja publiczna).
 const MOUNT_SOUNDS := {
 	"drop": [[0.0, "mech_mag_release", 2, -9.0, 1.0], [0.62, "mech_mag_out", 2, -12.0, 0.9], [0.98, "mech_mag_in", 3, -8.0, 1.0]],
-	"screw": [[0.0, "mech_regrip", 2, -12.0, 0.8], [0.2, "mech_regrip", 2, -14.0, 0.9], [0.62, "mech_regrip", 2, -14.0, 0.7],
-		[0.8, "mech_regrip", 2, -14.0, 1.0], [0.98, "mech_regrip", 2, -11.0, 1.25]],
-	"rail": [[0.0, "mech_mag_release", 2, -12.0, 1.35], [0.62, "mech_regrip", 2, -14.0, 0.7], [0.98, "mech_mag_release", 2, -11.0, 1.45]],
-	"punch": [[0.06, "dry_fire", 0, -9.0, 0.55], [0.13, "dry_fire", 0, -9.0, 0.6], [0.62, "mech_regrip", 2, -14.0, 0.7],
-		[0.86, "dry_fire", 0, -9.0, 0.55], [0.94, "dry_fire", 0, -9.0, 0.6]],
-	"default": [[0.0, "mech_regrip", 2, -12.0, 1.0], [0.62, "mech_regrip", 2, -14.0, 0.7], [0.98, "mech_regrip", 2, -11.0, 1.2]],
+	"screw": [[0.0, "thread_turn", 2, -4.0, 1.0], [0.62, "strip_click", 8, -8.0, 0.9], [0.75, "thread_turn", 2, -4.0, 1.05],
+		[0.98, "strip_click", 8, -6.0, 1.1]],
+	"rail": [[0.0, "lever_clamp", 2, -4.0, 1.0], [0.62, "strip_click", 8, -8.0, 0.9], [0.98, "lever_clamp", 2, -4.0, 1.05]],
+	"punch": [[0.06, "pin_punch", 3, -4.0, 1.0], [0.13, "pin_punch", 3, -5.0, 1.05], [0.62, "strip_click", 8, -8.0, 0.9],
+		[0.86, "pin_punch", 3, -4.0, 1.0], [0.94, "pin_punch", 3, -5.0, 1.05]],
+	"default": [[0.0, "strip_click", 8, -6.0, 1.0], [0.62, "strip_click", 8, -8.0, 0.9], [0.98, "strip_click", 8, -6.0, 1.1]],
 }
 
 ## Środek części leżącej na tacy (świat): pełna skala, prawy brzeg najwyżej przy prawym rancie tacy, na gumowym dnie.
@@ -1187,7 +1205,7 @@ func _strip_sound(kind: String, out: bool) -> void:
 	elif kind in STRIP_ACTION:
 		foley.emit("mech_bolt_back" if out else "mech_bolt_fwd", 2 if out else 3, -10.0, 1.0)
 	else:
-		foley.emit("mech_regrip", 2, -13.0, 0.9 if out else 1.05)
+		foley.emit("strip_click", 8, -6.0, 0.95 if out else 1.05)      # nagranie rozbiórki AK-74 (I7)
 
 ## Klatka czyszczenia: wagi rozłożenia, położenie podzespołów, brud i olej na siatkach, narzędzia, dźwięki przejść progów.
 func _tick_clean(delta: float) -> void:

@@ -1,6 +1,6 @@
 # Ręce przy stole — jedna broń, praca widoczna w świecie (stanowiska Kryjówki, etap 2)
 
-**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740, I1 w 1.7.741; kandydaci I7 do odsłuchu (`odsluch/warsztat_i7`, poza repo). Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
+**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740, I1 w 1.7.741, I7 w 1.7.742 (odsłuch 2026-12-01: wszystkie nagrania przyjęte). **I5 (postać pracuje) usunięte z planu (decyzja 2026-12-01: postaci w tym planie nie ruszamy)** — także naszywki na postaci i przebieranie w I6. Zostały I2 i I6. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
 (R0–R5 wdrożone, spike R3 przegrał — zostaje SubViewport) i `STATION_CARDS_PLAN.md`. Zmienia się **tylko prezentacja**: `Scrap.*`,
 `Profile.*`, czasy, ceny i rozstrzyganie przez serwer zostają (GDD §16.0a). Decyzje z §6 rozstrzygnięte wg rekomendacji (2026-12-01).
 
@@ -46,10 +46,8 @@ gun_stage.gd (podgląd, SubViewport — zostaje)
   ├─ animate_mount(w, before, after) → MOUNT_STYLE[slot]     ← I4: drop / screw / rail / punch / default; skip_mount()
   └─ signal foley(key, variants, vol_db, pitch)              ← I3/I4: panel → ui._station_sound (świat + RPC)
 
-player.gd: station (jest) + station_act: String (NOWE, replikowane ON_CHANGE)
-  "" | "strip" | "scrub" | "assemble" | "mount" | "inspect" | "locker" | "change"
-  ├─ char3d.gd: pętle IK rąk wg station_act                  ← I5
-  └─ station_state3d.gd: lustro broni gracza na blacie        ← I1 (GunModel.build + set_clean / dirt jak w podglądzie)
+player.gd: station (jest) + station_act: String (NOWE, replikowane ON_CHANGE): "" | "clean"
+  └─ station_state3d.gd: lustro broni gracza na blacie        ← I1 (GunModel.build, podzespoły odłożone na płótno)
 
 station_furniture.py: stoły bez wtopionej broni (I1), rząd 4 szafek, wszystkie zamknięte, drzwi węzłami (I6)
 ```
@@ -115,7 +113,15 @@ dla czterech stylów (M-83: `feed`, `muzzle`, `stock`; broń z optyką: `rail`).
 
 ### I7 — dźwięki pracy (`tools/bake_sfx.py`, `audio_manifest.gd`)
 
-Nowe klucze (warianty w nawiasie), generowane w `bake_sfx.py` (sekcja „stanowiska”) — zasada: edytujemy generator, nie pliki:
+**Wdrożone w 1.7.742.** Odsłuch kandydatów z biblioteki Sonniss (`odsluch/warsztat_i7`, poza repo — licencja) — przyjęte wszystkie;
+tam, gdzie były dwa, są wariantami jednego klucza. Klucze w `sfx/world/` (synteza `bake_sfx._build_workshop` — wersja publiczna, nagrania
+`bake_hybrid.workshop` → `audio_licensed/`): `strip_click` (8, rozbiórka AK-74), `clean_brush` (3), `clean_rod` (2), `clean_rag` (2),
+`oil_drip` (2), `thread_turn` (2), `lever_clamp` (2), `pin_punch` (3), `locker_open`, `locker_close`, `velcro` (2), `hanger` (1 — I6).
+Bez `part_drop` i `rail_slide` (zastępuje je `strip_click` i `lever_clamp`). Użycie: zdjęcie / założenie podzespołu bez magazynka i zamka
+→ `strip_click`; wycior / szczotka / szmatka na początku i w połowie czynności (najwyżej co 0,7 s), kropla w oliwieniu; montaż „screw”
+→ `thread_turn`, „rail” → `lever_clamp`, „punch” → `pin_punch`. Napisy w `bake_audio.py CAPTIONS`.
+
+Plan pierwotny — nowe klucze (warianty w nawiasie), generowane w `bake_sfx.py` (sekcja „stanowiska”) — zasada: edytujemy generator, nie pliki:
 `clean_rod` (3, przejście wycioru), `clean_brush` (3), `clean_rag` (2), `oil_drip` (2), `part_drop` (3, część na płótno / matę),
 `thread_turn` (2, gwint z zapadką), `rail_slide` (2), `lever_clamp` (2), `pin_punch` (2), `locker_open` (2), `locker_close` (2),
 `velcro` (3), `hanger` (2). Wszystkie w manifeście z napisami (`[Brushing]`, `[Velcro]` …) i wierszem PL w `ui.csv`.
@@ -134,28 +140,16 @@ I7 wchodzi w jednym PR z I3 albo tuż przed nim — I3 i I4 bez tych dźwięków
 3. Lustro stanu z `station_act`: rozłożenie (te same pozycje płasko na płótnie, bez narzędzi), brud po fazie, nowa część po montażu.
 4. Broń z nową częścią w imadle (R4) zostaje — pokazuje się, gdy przy ławie nikt nie pracuje.
 
-**Wdrożone w 1.7.741.** Odstępstwa: bez ruchu dłoni „kładzie / podnosi” (dojdzie z pętlami IK w I5 — broń w dłoniach postaci przy stole i tak znika, R2); lustro rozbiórki w świecie to stałe odłożenie podzespołów przed kołyską (magazynek zawsze, przy czyszczeniu też zamek, celownik, wylot, łoże z lufą i kolba), nie pełny układ z podglądu — bez narzędzi i brudu; na ławie broń w imadle bez rozbiórki (czyszczenie na ławie jest rzadkie). Test sieci bez nowego sprawdzenia: `station_act` idzie tym samym synchronizatorem co `station` (ON_CHANGE), a broń w świecie nie powstaje w headless.
+**Wdrożone w 1.7.741.** Odstępstwa: bez ruchu dłoni „kładzie / podnosi” (postać poza planem — broń w dłoniach postaci przy stole i tak znika, R2); lustro rozbiórki w świecie to stałe odłożenie podzespołów przed kołyską (magazynek zawsze, przy czyszczeniu też zamek, celownik, wylot, łoże z lufą i kolba), nie pełny układ z podglądu — bez narzędzi i brudu; na ławie broń w imadle bez rozbiórki (czyszczenie na ławie jest rzadkie). Test sieci bez nowego sprawdzenia: `station_act` idzie tym samym synchronizatorem co `station` (ON_CHANGE), a broń w świecie nie powstaje w headless.
 
 **Testy (plan):** `--workshoptest` — broń na blacie po otwarciu i w dłoniach po zamknięciu, ten sam montaż co w profilu; `test_net_session.sh`
 „praca przy stanowisku” — klient widzi broń hosta na ławie i jej rozłożenie, po rozłączeniu stół pusty; `test_front.gd` — nic przed
 płaszczyzną gry; zrzuty `--stateshots`.
 
-### I5 — postać pracuje (`char3d.gd`, `player.gd`)
+### I5 — postać pracuje — **usunięte z planu** (decyzja 2026-12-01)
 
-Pętle IK rąk na bazie `_pose_work_hands`, wybierane z `station_act`, z losową fazą (dwie postacie przy dwóch stołach nie ruszają się
-synchronicznie):
-- `strip` — dłonie ku sobie nad bronią, krótkie szarpnięcia (0,6 s);
-- `scrub` — posuwisty ruch dłoni wzdłuż blatu, cykl 1,2–1,5 s, druga dłoń przytrzymuje;
-- `assemble` / `mount` — skręt nadgarstka (kości skrętu z A5), jedna dłoń trzyma;
-- `inspect` — broń uniesiona do oczu (Oględziny na ławie);
-- przejścia przez `_work_w` jak dziś.
-
-Ujęcie: `shot` ławy i stołu konserwacji (i `work.edge`) dobrane tak, by dłonie i blat pod nimi były w kadrze przy 16:9, 21:9 i 16:10.
-
-Klip z mocapu / ActionForge dopiero, gdy playtest pokaże, że pętle IK czytają się źle (decyzja 4 z planu immersji — bez zmian).
-
-**Testy:** `--workshoptest` — dłonie w zasięgu blatu w każdej czynności, poza wraca po zamknięciu; `test_hub_camera.gd [STATION-SHOT]` —
-dłonie gracza w kadrze i poza prostokątem karty; `test_net_session.sh` — `station_act` u kolegi.
+Postaci w tym planie nie ruszamy: zostaje poza przy stole z R2 (dłonie na krawędzi blatu, broń odłożona). Pole `station_act` służy tylko
+lustru broni na stole (I1).
 
 ### I2 — przejście „w matę” na ławie ARMS (`station_shot.gd`, `workshop_ui.gd`, `bench_view.gd`)
 
@@ -169,7 +163,7 @@ dłonie gracza w kadrze i poza prostokątem karty; `test_net_session.sh` — `st
 **Testy:** `test_hub_camera.gd` — prostokąt maty w ujęciu w trzech proporcjach i trzech zoomach; `--workshoptest` — [Esc] w trakcie
 przejścia zamyka od razu; `--uifittest` — karty ławy mieszczą się po przesunięciu; pomiar `workbench_qa.gd --qa-perf=4` przed / po.
 
-### I6 — szafka jako szafka (`station_furniture.py`, `station_state3d.gd`, `locker_view.gd`, `char3d.gd`)
+### I6 — szafka jako szafka (`station_furniture.py`, `station_state3d.gd`, `locker_view.gd`)
 
 1. Generator `build_locker_row`: **cztery** szafki (po jednej na gracza, `06`–`09`), wszystkie zamknięte; środkowa zawartość
    (półka, plecak, maska, buty) w każdej; drzwi zostają osobnymi węzłami z osią zawiasu w początku układu. Tabliczka z kryptonimem
@@ -177,17 +171,15 @@ przejścia zamyka od razu; `--uifittest` — karty ławy mieszczą się po przes
 2. [E] otwiera **szafkę tego gracza** (drzwi na `door_*`, `locker_open` / `locker_close` przez `station_sound`), [Esc] zamyka; ujęcie
    na wprost otwartej szafki, postać przed nią.
 3. **Perki = naszywki na rzepy:** niezałożone przypięte na wewnętrznej stronie drzwi (ikony z `perk_icon.gd` jako tekstura na płytce 3D),
-   sloty = rzepy na rękawie kurtki wiszącej w szafce; założenie — naszywka przechodzi z drzwi na rękaw (`velcro`). Naszywki założonych
-   perków **widać na rękawie modelu postaci także na misji** (decyzja 2): `BoneAttachment3D` na ramieniu + płytka 3D, najwyżej 2,
-   ~5 cm, bez wpływu na strefę trafień.
-4. **Wygląd:** wybór w karcie jak dziś (podgląd przed wyborem), po założeniu postać na ~0,5 s chowa się za drzwiami szafki i wychodzi
-   w nowym stroju (`station_act = "change"`, wieszak `hanger`). „Reduce effects”: zmiana od razu.
+   sloty = rzepy na rękawie kurtki wiszącej w szafce; założenie — naszywka przechodzi z drzwi na rękaw (`velcro`). Tylko w szafce —
+   bez naszywek na modelu postaci (postać poza planem, 2026-12-01).
+4. **Wygląd:** wybór w karcie jak dziś (podgląd przed wyborem); przy zmianie stroju w szafce brzęk wieszaka (`hanger`). Postać się nie przebiera
+   w świecie ponad to, co robi dziś.
 5. Sygnał R4 („!” na kartce) zastąpiony stanem drzwi: niewydane perki = naszywki przypięte na drzwiach, drzwi uchylone.
 6. Karta (książeczka wojskowa) węższa, przy szafce; kafle perków zostają jako UI dostępności (pad, klawiatura, czytniki).
 
-**Testy:** `--workshoptest` — szafka właściciela otwiera się, inne nie; naszywki na drzwiach = niezałożone, na rękawie = założone;
-`test_proportions.gd` — naszywki w obrysie ramienia, nie zmieniają hitboxa; `test_net_session.sh` — naszywki kolegi widoczne u hosta
-i klienta, czterech graczy = cztery szafki; `--uifittest` — tabliczki z kryptonimem EN/PL mieszczą się; zrzuty `--stateshots`.
+**Testy:** `--workshoptest` — szafka właściciela otwiera się, inne nie; naszywki na drzwiach = niezałożone, na rękawie kurtki = założone;
+`test_net_session.sh` — czterech graczy = cztery szafki; `--uifittest` — tabliczki z kryptonimem EN/PL mieszczą się; zrzuty `--stateshots`.
 
 ## 5. Kolejność i koszt
 
@@ -197,12 +189,12 @@ i klienta, czterech graczy = cztery szafki; `--uifittest` — tabliczki z krypto
 | I4 montaż | 1 | mały–średni | style dla broni bez podzespołów gniazda (`_slot_anchor`) | — |
 | I7 dźwięki | 1 (z I3) | mały | jakość syntezy szczotki i rzepu — odsłuch | — |
 | I1 jedna broń | 2 | średni | przebudowa GLB stołów, VRAM, `test_front.gd` | `station_act` |
-| I5 postać | 3 | średni | pętle IK mogą wyglądać sztywno | `station_act` |
+| ~~I5 postać~~ | — | — | usunięte z planu (2026-12-01) | — |
 | I2 przejście | 4 | mały–średni | dopasowanie prostokąta maty przy 21:9 i CLOSE | — |
-| I6 szafka | 5 | duży | generator, naszywki na postaci, cztery szafki w kadrze | naszywki |
+| I6 szafka | 5 | średni–duży | generator, cztery szafki w kadrze | — |
 
 I3 + I4 + I7 są w całości w podglądzie (`gun_stage.gd`), bez sieci i bez nowych modeli — najmniejsze ryzyko i największa zmiana
-odczucia. I1 i I5 dzielą pole `station_act`; I1 wprowadza je w sieci, I5 tylko z niego czyta.
+odczucia. I1 wprowadza w sieci pole `station_act`.
 
 Testy na każdym etapie: `--workshoptest`, `tools/workbench_qa.gd`, `test_interact.gd`, `test_hub_camera.gd`, `--uifittest`,
 `test_weapons.sh`, `test_cabinets.sh`, `test_net_session.sh` (od I1).
@@ -211,7 +203,7 @@ Testy na każdym etapie: `--workshoptest`, `tools/workbench_qa.gd`, `test_intera
 
 | # | Decyzja | Wybór | Dlaczego |
 |---|---|---|---|
-| 1 | Ręce w podglądzie czy same narzędzia | **Same narzędzia** (wycior, szczotka, szmatka, wybijak) | Tanie i czytelne w małym podglądzie; ręce w rękawicach to model i animacje. Ręce widać w świecie (I5) |
-| 2 | Naszywki perków na postaci na misji | **Tak**, małe (≤ 2, ~5 cm, na ramieniu) | Drużyna widzi, kto co ma (co-op); tylko prezentacja, bez wpływu na hitbox |
+| 1 | Ręce w podglądzie czy same narzędzia | **Same narzędzia** (wycior, szczotka, szmatka, wybijak) | Tanie i czytelne w małym podglądzie; ręce w rękawicach to model i animacje |
+| 2 | Naszywki perków na postaci na misji | ~~Tak~~ → **Nie** (2026-12-01) | Postaci w tym planie nie ruszamy; naszywki tylko w szafce |
 | 3 | Przerwane czyszczenie | **Zeruje postęp jak dziś** | Zasada „tylko prezentacja” (§16.0a); animacja przerwania to szybkie złożenie |
-| 4 | Klipy postaci (I5) | **Pętle IK z istniejącej pozy**; mocap dopiero po playteście | Jak decyzja 4 w `WORKSHOP_IMMERSION_PLAN.md` |
+| 4 | Klipy postaci (I5) | **Nieaktualne** — I5 usunięte z planu (2026-12-01) | Postać zostaje z pozą z R2 |

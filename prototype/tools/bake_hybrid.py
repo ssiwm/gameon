@@ -1429,6 +1429,7 @@ def world() -> None:
     bc.hybrid(["radio_beep"], _radio_beep_bake, RADIO_BEEP_NEEDS)
     bc.hybrid(_keys("door", 2), _door_bake, DOOR_NEEDS)
     bc.hybrid(_keys("glass_break", 2), _glass_bake, GLASS_NEEDS)
+    workshop()                                                        # warsztat Kryjówki (I7)
     bc.hybrid(_keys("amb_creak", 3), _creak_bake, CREAK_NEEDS)
     bc.hybrid(_keys("amb_gust", 3), _gust_bake, GUST_NEEDS)
     bc.hybrid(_keys("amb_thud", 2), _thud_bake, THUD_NEEDS)
@@ -1653,3 +1654,79 @@ def build_alts() -> None:
     """Wersje alternatywne do następnego odsłuchu A/B (bc.alt): bake_audio.py --only alts --alts KATALOG."""
     for name, fn, needs in CANDIDATES:
         bc.alt(name, fn, needs)
+
+
+# ============================================================ WARSZTAT (bake_sfx._build_workshop, WORKSHOP_HANDS_PLAN.md I7)
+# Odsłuch 2026-12-01 (odsluch/warsztat_i7, poza repo): wszystkie kandydatki przyjęte — tam, gdzie były dwie, są wariantami jednego klucza.
+# Rozbiórka i składanie z nagrania rozbierania AK-74 (FLYSOUND), czyszczenie ze szczotki drucianej, szczotki w szklance i pocierania
+# bawełną, olej z kropli na sklejce, montaż z klucza nasadowego, grzechotki, dźwigni Latchlocker i młotka w dłuto, szafka z metalowej
+# szafy, rzepu i wieszaków. Głośność jak synteza (WS_LUFS).
+WS_STRIP_NEEDS = ["ws_ak74_strip"]
+WS_CLEAN_NEEDS = ["ws_wire_brush", "ws_glass_brush", "ws_cotton_rub", "ws_oil_drops"]
+WS_MOUNT_NEEDS = ["ws_socket_wrench", "ws_ratchet", "ws_latch_lever", "ws_chisel"]
+WS_LOCKER_NEEDS = ["ws_cabinet", "ws_velcro_rip", "ws_velcro_squeeze", "ws_hangers"]
+_AK_CLICKS = (1.96, 4.34, 10.13, 17.14, 40.04, 54.59, 56.90, 64.30)    # zatrzaski i zdjęcia podzespołów w ws_ak74_strip [s]
+_OIL_DROPS = (0.45, 1.09)                                            # pojedyncze krople w ws_oil_drops [s]
+_CHISEL_HITS = (3.41, 3.77, 10.55)                                   # pojedyncze uderzenia w ws_chisel [s]
+
+
+def _ws_lufs(key: str) -> float:
+    import bake_sfx
+    return bake_sfx.WS_LUFS[key]
+
+
+def _ws_tex(sid: str, t0: float, dur: float, semis: float = 0.0, lp: float = 0.0) -> np.ndarray:
+    """Wycinek faktury (bez szukania ataku), z łagodnym wejściem i wyjściem."""
+    x = d.repitch(bc.src(sid, t0, dur), semis) if semis else bc.src(sid, t0, dur)
+    if lp > 0.0:
+        x = d.lp(x, lp)
+    n = len(x)
+    return _unit(x * d.env_pts(n, [(0, 0), (.03, 1), (max(.06, n / d.SR - .08), 1), (n / d.SR, 0)]))
+
+
+def _ws_strip_bake() -> None:
+    for i, t0 in enumerate(_AK_CLICKS):
+        x = _clip("ws_ak74_strip", t0 - 0.04, 0.6, 0.0, 0.5, tail=.15)
+        finalize("strip_click_%d" % (i + 1), d.filt(x, "hp", 60.0, order=2), lufs=_ws_lufs("strip_click"))
+
+
+def _ws_clean_bake() -> None:
+    for i, (sid, t0, dur) in enumerate((("ws_wire_brush", 0.0, 1.25), ("ws_wire_brush", 1.25, 1.25), ("ws_glass_brush", 0.0, 1.7))):
+        finalize("clean_brush_%d" % (i + 1), d.filt(_ws_tex(sid, t0, dur), "hp", 120.0, order=2), lufs=_ws_lufs("clean_brush"), fade_out_ms=80)
+    for i, (sid, t0, dur, semis) in enumerate((("ws_glass_brush", 1.6, 1.8, -3.0), ("ws_wire_brush", 2.5, 1.5, -4.0))):
+        finalize("clean_rod_%d" % (i + 1), _ws_tex(sid, t0, dur, semis, 4000.0), lufs=_ws_lufs("clean_rod"), fade_out_ms=100)
+    for i, semis in enumerate((0.0, -2.5)):
+        finalize("clean_rag_%d" % (i + 1), _ws_tex("ws_cotton_rub", 0.0, 0.93, semis), lufs=_ws_lufs("clean_rag"), fade_out_ms=120)
+    for i, t0 in enumerate(_OIL_DROPS):
+        x = _clip("ws_oil_drops", t0 - 0.02, 0.3, -1.0, 0.25, tail=.08)
+        finalize("oil_drip_%d" % (i + 1), x, lufs=_ws_lufs("oil_drip"), fade_out_ms=60)
+
+
+def _ws_mount_bake() -> None:
+    for i, sid in enumerate(("ws_socket_wrench", "ws_ratchet")):
+        finalize("thread_turn_%d" % (i + 1), _clip(sid, 0.0, 1.2, 0.0, 0.9, tail=.15), lufs=_ws_lufs("thread_turn"), fade_out_ms=60)
+    for i, semis in enumerate((0.0, 1.5)):
+        finalize("lever_clamp_%d" % (i + 1), _clip("ws_latch_lever", 0.0, 1.4, semis, 1.2, tail=.3), lufs=_ws_lufs("lever_clamp"))
+    for i, t0 in enumerate(_CHISEL_HITS):
+        x = _clip("ws_chisel", t0 - 0.02, 0.35, 0.0, 0.3, tail=.1)
+        finalize("pin_punch_%d" % (i + 1), d.limiter(_unit(d.filt(x, "hp", 80.0, order=2)), -6.0, release_ms=8.0), lufs=_ws_lufs("pin_punch"))
+
+
+def _ws_locker_bake() -> None:
+    finalize("locker_open_1", _ws_tex("ws_cabinet", 0.40, 2.0), lufs=_ws_lufs("locker_open"), fade_out_ms=120)
+    finalize("locker_close_1", _clip("ws_cabinet", 3.30, 2.3, 0.0, 2.0, tail=.5), lufs=_ws_lufs("locker_close"), fade_out_ms=150)
+    finalize("velcro_1", _clip("ws_velcro_rip", 0.0, 0.45, 0.0, 0.45, tail=.08), lufs=_ws_lufs("velcro"))
+    finalize("velcro_2", _ws_tex("ws_velcro_squeeze", 0.0, 1.5), lufs=_ws_lufs("velcro"))
+    finalize("hanger_1", _ws_tex("ws_hangers", 0.0, 2.5), lufs=_ws_lufs("hanger"), fade_out_ms=80)
+
+
+def workshop() -> None:
+    """Wersje z nagrań dla warsztatu — wołane z world() (po bake_sfx._build_workshop)."""
+    import bake_sfx
+    c = bake_sfx.WS_COUNT
+    bc.hybrid(_keys("strip_click", c["strip_click"]), _ws_strip_bake, WS_STRIP_NEEDS)
+    bc.hybrid(_keys("clean_brush", c["clean_brush"]) + _keys("clean_rod", c["clean_rod"]) + _keys("clean_rag", c["clean_rag"])
+              + _keys("oil_drip", c["oil_drip"]), _ws_clean_bake, WS_CLEAN_NEEDS)
+    bc.hybrid(_keys("thread_turn", c["thread_turn"]) + _keys("lever_clamp", c["lever_clamp"]) + _keys("pin_punch", c["pin_punch"]),
+              _ws_mount_bake, WS_MOUNT_NEEDS)
+    bc.hybrid(["locker_open_1", "locker_close_1"] + _keys("velcro", c["velcro"]) + ["hanger_1"], _ws_locker_bake, WS_LOCKER_NEEDS)

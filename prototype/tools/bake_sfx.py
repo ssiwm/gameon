@@ -1165,6 +1165,7 @@ def build_world() -> None:
         slap = d.lp(d.white(ms(12), r) * d.env_perc(ms(12), .0001, .0018), 3800.0)
         x = d.mix([(slap, .45), (bub, 1.0, .0015), (tick(r, vary(r, 2600, .2), 2.0, 6, .0012), .2)], n)
         finalize("drip_%d" % (i + 1), d.reverb(x / (d.peak(x) + 1e-9), ir("cave"), wet=.28), lufs=-24.0, fade_out_ms=200)
+    _build_workshop()                                     # warsztat Kryjówki (WORKSHOP_HANDS_PLAN.md I7)
     bake_hybrid.world()                                   # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
 
 
@@ -1419,3 +1420,110 @@ def build_ui() -> None:
     x = d.mix([(key, .8), (tone / (d.peak(tone) + 1e-9), .55, .08), (hiss / (d.peak(hiss) + 1e-9), .12)], n)
     finalize("loot_story", d.reverb(d.lp(x, 4200.0), ir("room"), wet=.2), lufs=-22.0, fade_out_ms=150)
     bake_hybrid.ui()                                       # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
+
+
+# ============================================================ WARSZTAT (WORKSHOP_HANDS_PLAN.md I7)
+# Praca przy stole w Kryjówce: rozbiórka i składanie broni (gun_stage.gd `foley`), czyszczenie (wycior, szczotka, szmatka, olej),
+# montaż (gwint, dźwignia szyny, wybijak) i szafka osobista (drzwi, rzep naszywki, wieszak — I6). Synteza to wersja publiczna;
+# wersje z nagrań (odsłuch 2026-12-01: wszystkie kandydatki przyjęte) piecze bake_hybrid.workshop(). Bez pogłosu — dokłada go silnik.
+WS_LUFS = {"strip_click": -22.0, "clean_brush": -27.0, "clean_rod": -28.0, "clean_rag": -30.0, "oil_drip": -30.0, "thread_turn": -24.0,
+           "lever_clamp": -22.0, "pin_punch": -20.0, "locker_open": -22.0, "locker_close": -20.0, "velcro": -24.0, "hanger": -28.0}
+WS_COUNT = {"strip_click": 8, "clean_brush": 3, "clean_rod": 2, "clean_rag": 2, "oil_drip": 2, "thread_turn": 2, "lever_clamp": 2,
+            "pin_punch": 3, "locker_open": 1, "locker_close": 1, "velcro": 2, "hanger": 1}
+
+
+def _ws_strokes(n: int, rate: float, sharp: float = 2.0) -> np.ndarray:
+    """Obwiednia ruchów narzędzia tam i z powrotem: |sin|^sharp z `rate` pociągnięciami na sekundę."""
+    t = np.arange(n) / SR
+    return np.abs(np.sin(np.pi * rate * t)) ** sharp
+
+
+def _ws_clicks(n: int, r: Rng, rate: float, f: float, jitter: float = .2) -> np.ndarray:
+    """Seria krótkich kliknięć (zapadka, rzep): `rate` na sekundę, losowe odstępy i głośność."""
+    x = np.zeros(n)
+    t = r.uniform(.0, .02)
+    while t < n / SR - .01:
+        k = tick(r, vary(r, f, .15), 2.5, 6, .0012) * r.uniform(.4, 1.0)
+        a = ms(t * 1000)
+        x[a:a + len(k)] += k[: n - a]
+        t += (1.0 / rate) * (1.0 + r.bipolar(jitter))
+    return x
+
+
+def _build_workshop() -> None:
+    for i in range(WS_COUNT["strip_click"]):                     # zatrzask / zdjęcie podzespołu: klik stali i krótki dźwięk części
+        r = Rng(0xE700 + i * 911)
+        n = ms(260)
+        body = ring(r, [vary(r, 1800, .12), vary(r, 3900, .1), vary(r, 6100, .1)], [.06, .04, .02], [1.0, .5, .3], dur=.22, jitter=.01)
+        x = d.mix([(tick(r, vary(r, 3600, .2), 1.6, 8, .0015), 1.0), (body, .35), (thump(.08, vary(r, 260, .1), 120, .01, .02), .35)], n)
+        finalize("strip_click_%d" % (i + 1), x, lufs=WS_LUFS["strip_click"])
+    for i in range(WS_COUNT["clean_brush"]):                     # szczotka: szum pasmowy w rytmie pociągnięć, drobne trzaski włosia
+        r = Rng(0xE720 + i * 577)
+        n = ms(1250)
+        hiss = d.filt(d.white(n, r), "bp", vary(r, 4200, .15), .8) * _ws_strokes(n, vary(r, 4.2, .1))
+        x = d.mix([(hiss, 1.0), (_ws_clicks(n, r, 60.0, 5200.0) * _ws_strokes(n, 4.2), .25)], n)
+        finalize("clean_brush_%d" % (i + 1), x, lufs=WS_LUFS["clean_brush"], fade_out_ms=80)
+    for i in range(WS_COUNT["clean_rod"]):                       # wycior: głuchsze tarcie w przewodzie, tam i z powrotem
+        r = Rng(0xE740 + i * 613)
+        n = ms(1600)
+        fr = d.filt(d.colored(n, r, 1.0), "bp", vary(r, 1400, .1), .7) * _ws_strokes(n, vary(r, 1.6, .1), 1.2)
+        x = d.mix([(fr, 1.0), (d.lp(d.colored(n, r, 2.0), 300.0) * _ws_strokes(n, 1.6), .4)], n)
+        finalize("clean_rod_%d" % (i + 1), x, lufs=WS_LUFS["clean_rod"], fade_out_ms=100)
+    for i in range(WS_COUNT["clean_rag"]):                       # szmatka: miękki szum w kółko
+        r = Rng(0xE760 + i * 389)
+        n = ms(1200)
+        x = d.lp(d.colored(n, r, 1.0), vary(r, 1600, .1)) * (0.35 + 0.65 * _ws_strokes(n, vary(r, 2.2, .1), 1.0))
+        finalize("clean_rag_%d" % (i + 1), x, lufs=WS_LUFS["clean_rag"], fade_out_ms=120)
+    for i in range(WS_COUNT["oil_drip"]):                        # kropla oleju na metal: krótki, gęsty plusk
+        r = Rng(0xE780 + i * 251)
+        n = ms(300)
+        nb = ms(70)
+        f0 = vary(r, 900, .1)
+        bub = d.osc("sine", d.glide_exp(f0, f0 * 1.4, nb, .02), nb) * d.env_perc(nb, .0004, .02)
+        x = d.mix([(d.lp(d.white(ms(10), r) * d.env_perc(ms(10), .0001, .0015), 3000.0), .5), (bub, 1.0, .001)], n)
+        finalize("oil_drip_%d" % (i + 1), x, lufs=WS_LUFS["oil_drip"], fade_out_ms=60)
+    for i in range(WS_COUNT["thread_turn"]):                     # gwint z zapadką: gęsta seria kliknięć z lekkim metalicznym dźwiękiem
+        r = Rng(0xE7A0 + i * 733)
+        n = ms(900)
+        x = _ws_clicks(n, r, vary(r, 22.0, .1), vary(r, 3000, .1), .1) * d.env_pts(n, [(0, .6), (.4, 1.0), (.9, .7)])
+        finalize("thread_turn_%d" % (i + 1), x, lufs=WS_LUFS["thread_turn"], fade_out_ms=60)
+    for i in range(WS_COUNT["lever_clamp"]):                     # dźwignia szyny: dwa kliknięcia i krótki dźwięk stali
+        r = Rng(0xE7C0 + i * 419)
+        n = ms(500)
+        x = np.zeros(n)
+        for t0 in (.0, vary(r, .16, .2)):
+            a = ms(t0 * 1000)
+            k = d.mix([(tick(r, vary(r, 2800, .15), 1.8, 8, .0015), 1.0),
+                       (ring(r, [vary(r, 2100, .1), vary(r, 5300, .1)], [.05, .03], [1.0, .4], dur=.15), .3)])
+            x[a:a + len(k)] += k[: n - a]
+        finalize("lever_clamp_%d" % (i + 1), x, lufs=WS_LUFS["lever_clamp"])
+    for i in range(WS_COUNT["pin_punch"]):                       # wybijak: młotek w trzpień, wysoki dźwięk stali
+        r = Rng(0xE7E0 + i * 547)
+        n = ms(320)
+        clink = ring(r, [vary(r, 2200, .06), vary(r, 5100, .06), vary(r, 8000, .06)], [.09, .05, .03], [1.0, .6, .3], dur=.3, jitter=.005)
+        x = d.mix([(tick(r, 3400, 1.3, 10, .002), 1.0), (clink, .6), (thump(.1, 200, 90, .012, .03), .5)], n)
+        finalize("pin_punch_%d" % (i + 1), x, lufs=WS_LUFS["pin_punch"])
+    r = Rng(0xE800)                                              # drzwi szafki: zawias, zatrzask; zamknięcie — blacha i zatrzask
+    n = ms(1300)
+    t = np.arange(n) / SR
+    creak = d.filt(d.osc("saw", 520.0 * (1 + .03 * np.sin(TAU * 6.0 * t)), n), "bp", 1600.0, 1.0) * d.env_pts(n, [(0, 0), (.2, .5), (.8, .6), (1.1, 0)])
+    latch = d.mix([(tick(r, 2400, 1.5, 12, .004), 1.0), (ring(r, [vary(r, 380, .1), vary(r, 1150, .1)], [.25, .14], [1.0, .5], dur=.4), .6)])
+    finalize("locker_open_1", d.mix([(latch, 1.0), (creak, .25, .1)], n), lufs=WS_LUFS["locker_open"], fade_out_ms=120)
+    n = ms(1000)
+    sheet = ring(r, [vary(r, 210, .1), vary(r, 530, .1), vary(r, 1240, .1), vary(r, 2700, .1)], [.4, .25, .15, .08], [1.0, .6, .4, .2], dur=.9, jitter=.02)
+    x = d.mix([(thump(.2, 140, 60, .03, .06), 1.0), (sheet, .7), (tick(r, 2600, 1.4, 12, .003), .8, .02)], n)
+    finalize("locker_close_1", x, lufs=WS_LUFS["locker_close"], fade_out_ms=150)
+    for i in range(WS_COUNT["velcro"]):                          # rzep: gęsty trzask włókien; drugi — wolniejsze dociśnięcie
+        r = Rng(0xE820 + i * 307)
+        n = ms(450 if i == 0 else 800)
+        x = d.filt(_ws_clicks(n, r, 900.0 if i == 0 else 260.0, 4200.0, .5) + .3 * d.white(n, r), "bp", 3800.0, .6)
+        x *= d.env_pts(n, [(0, 0), (.02, 1.0), (n / SR - .05, .8), (n / SR, 0)])
+        finalize("velcro_%d" % (i + 1), x, lufs=WS_LUFS["velcro"])
+    r = Rng(0xE840)                                              # wieszaki: kilka cienkich brzęknięć drutu
+    n = ms(900)
+    x = np.zeros(n)
+    for _ in range(5):
+        a = ms(r.uniform(0, 600))
+        k = ring(r, [vary(r, 3400, .1), vary(r, 6900, .1)], [.12, .07], [1.0, .5], dur=.25)
+        x[a:a + len(k)] += k[: n - a] * r.uniform(.4, 1.0)
+    finalize("hanger_1", x, lufs=WS_LUFS["hanger"], fade_out_ms=80)
