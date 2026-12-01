@@ -70,6 +70,7 @@ func run(m: Node) -> void:
 	await _immersive()
 	await _progression()
 	await _strip_frame()
+	await _clean_job()
 	await _hub_log()
 	await _station_focus()
 	await _station_state()
@@ -1189,6 +1190,7 @@ func _strip_frame() -> void:
 				stage.set_strip(false)
 				stage.show_gun(w, ids, "", "", false)
 				stage.set_strip(true)
+				stage.set_clean(0.5)                          # I3: w połowie czyszczenia wszystko leży na płótnie
 				await get_tree().create_timer(0.9).timeout
 				stage.set("_idle", 3.0)
 				for a in GunStage.STRIP_POSES:
@@ -1202,6 +1204,117 @@ func _strip_frame() -> void:
 						worst = "%s %s %s" % [key, ",".join(ids), str(aspect_size)]
 	check("rozłożona broń w kadrze czyszczenia (%d ujęć; najgorsze %.1f px poza: %s)" % [cases, worst_px, worst if worst != "" else "—"], cases > 0 and worst_px <= 1.0)
 	stage.queue_free()
+## Czyszczenie w fazach (WORKSHOP_HANDS_PLAN.md I3, gun_stage.gd): dla każdej broni palnej z modelem, w podglądzie stołu konserwacji i na ławie —
+## rozbiórka po kolei na płótno (płasko, bez nachodzenia na siebie i na korpus), w kadrze, brud schodzi z podzespołu po podzespole, narzędzie
+## tylko w fazie pracy, w t = 1 broń złożona, dźwięki zdjęcia i sprawdzenia zamka; przerwanie składa w CLEAN_CANCEL; „Reduce effects” bez narzędzi.
+func _clean_job() -> void:
+	var fails: Array[String] = []
+	var guns := 0
+	for bench in [false, true]:
+		var stage: Control = GunStage.new()
+		stage.set("bench_mode", bench)
+		get_tree().root.add_child(stage)
+		stage.size = Vector2(600, 225)
+		var heard: Array[String] = []
+		stage.foley.connect(func(k: String, _v: int, _d: float, _p: float) -> void: heard.append(k))
+		await frames(2)
+		for w in Weapons.COUNT:
+			var key := String(Weapons.def(w).key)
+			if Weapons.def(w).is_melee() or not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
+				continue
+			var tag := "%s%s" % [key, " (ława)" if bench else ""]
+			stage.set_strip(false)
+			stage.show_gun(w, [], "", "", false)
+			stage.set_dirt(0.8)
+			var nodes: Array = stage.strip_nodes()
+			if nodes.is_empty():
+				fails.append(tag + ": brak podzespołów")
+				continue
+			guns += 1
+			var base: Array = nodes.map(func(n: Node3D) -> Vector3: return n.position)
+			heard.clear()
+			stage.set_strip(true)
+			var mid_mixed := false
+			var tools := {}
+			var steps := 240
+			for i in steps + 1:
+				var t := float(i) / float(steps)
+				stage.set_clean(t, 0.1)
+				stage._process(1.0 / 60.0)
+				var tool: String = stage.active_tool()
+				if tool != "":
+					tools[tool] = true
+				if (t < GunStage.CLEAN_STRIP or t >= GunStage.CLEAN_OIL) and tool != "":
+					fails.append("%s: narzędzie %s poza fazą pracy (t=%.2f)" % [tag, tool, t])
+					break
+				var dirts: Array = []
+				for mi in (stage.get("_mesh_target") as Dictionary):
+					dirts.append(stage.mesh_dirt(mi))
+				if absf(t - GunStage.CLEAN_STRIP - 0.01) < 0.5 / steps and dirts.any(func(d: float) -> bool: return absf(d - 0.8) > 0.01):
+					fails.append("%s: brud zszedł przed pracą narzędzi" % tag)
+				if t > GunStage.CLEAN_STRIP and t < GunStage.CLEAN_SCRUB:              # gdzieś w pracy: jeden podzespół już czysty, inny jeszcze brudny
+					mid_mixed = mid_mixed or (dirts.any(func(d: float) -> bool: return d < 0.12) and dirts.any(func(d: float) -> bool: return d > 0.78))
+				if absf(t - 0.5) < 0.5 / steps:
+					var comps: Array = stage.get("_comps")
+					var boxes: Array = []
+					for c in comps:
+						var n: Node3D = c["node"]
+						var want: Vector3 = (c["base"] as Vector3) + (c["local"] as Vector3)
+						if n.position.distance_to(want) > 0.001 or absf((c["local"] as Vector3).z) > 0.001:
+							fails.append("%s: %s nie leży płasko na swoim miejscu" % [tag, n.name])
+						var b: AABB = c["box"]
+						b.position += c["delta"]
+						boxes.append(b)
+					var jobs: Array = stage.get("_jobs")
+					boxes.append(jobs.back().get("box", AABB()))
+					for a in boxes.size():
+						for bb in range(a + 1, boxes.size()):
+							var ia: AABB = boxes[a]
+							var ib: AABB = boxes[bb]
+							var ov := Vector2(minf(ia.end.x, ib.end.x) - maxf(ia.position.x, ib.position.x), minf(ia.end.y, ib.end.y) - maxf(ia.position.y, ib.position.y))
+							if ov.x > 0.002 and ov.y > 0.002:
+								fails.append("%s: podzespoły nachodzą na siebie na płótnie (%d/%d)" % [tag, a, bb])
+					stage.set("_idle", 3.0)
+					stage.set("_yaw", 0.0)
+					stage.set("_pitch", 0.0)
+					stage._process(0.0)
+					var out := _outside_px(stage)
+					if out > 1.0:
+						fails.append("%s: rozłożona broń %.1f px poza kadrem" % [tag, out])
+			if nodes.size() + 1 >= 2 and not mid_mixed:
+				fails.append("%s: brud schodzi naraz, nie po kolei" % tag)
+			if not tools.has("rag") or not tools.has("rod") or not tools.has("oiler"):
+				fails.append("%s: brak narzędzi %s" % [tag, str(tools.keys())])
+			for i in nodes.size():
+				if (nodes[i] as Node3D).position.distance_to(base[i]) > 0.001:
+					fails.append("%s: po czyszczeniu %s nie wrócił na miejsce" % [tag, (nodes[i] as Node3D).name])
+			for k in ["dry_fire", "mech_bolt_back", "mech_bolt_fwd"]:
+				if not heard.has(k):
+					fails.append("%s: bez dźwięku %s" % [tag, k])
+			stage.set_strip(false)
+			# przerwanie w połowie: szybkie złożenie
+			stage.set_strip(true)
+			stage.set_clean(0.5)
+			stage._process(1.0 / 60.0)
+			stage.set_strip(false)
+			for i in 10:
+				stage._process(GunStage.CLEAN_CANCEL / 9.0)
+			if stage.clean_progress() >= 0.0 or nodes.any(func(n: Node3D) -> bool: return n.position.distance_to(base[nodes.find(n)]) > 0.001):
+				fails.append("%s: przerwane czyszczenie nie złożyło broni w %.1f s" % [tag, GunStage.CLEAN_CANCEL])
+			# „Reduce effects”: rozłożona bez narzędzi, złożona po CLEAN_OIL
+			stage.set_reduced_motion(true)
+			stage.set_strip(true)
+			stage.set_clean(0.5)
+			stage._process(1.0 / 60.0)
+			var laid: bool = (stage.get("_comps") as Array).all(func(c: Dictionary) -> bool: return (c["node"] as Node3D).position.distance_to((c["base"] as Vector3) + (c["local"] as Vector3)) < 0.001)
+			if stage.active_tool() != "" or not laid:
+				fails.append("%s: „Reduce effects” — narzędzie %s, rozłożona %s" % [tag, stage.active_tool(), laid])
+			stage.set_strip(false)
+			stage.set_reduced_motion(false)
+		stage.queue_free()
+	check("czyszczenie w fazach (I3): %d przebiegów, rozbiórka płasko na płótnie, brud po kolei, narzędzia, dźwięki, przerwanie, Reduce effects%s"
+		% [guns, ("" if fails.is_empty() else " — " + "; ".join(fails.slice(0, 6)))], guns >= 18 and fails.is_empty())
+
 
 ## Po jednej części z modelem na gniazdo — ta o najdłuższej bryle (bęben, długa lufa, tłumik): najtrudniejszy kadr.
 func _longest_parts(key: String) -> Array:

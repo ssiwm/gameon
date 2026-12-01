@@ -2,6 +2,8 @@ extends Control
 ## Scena broni 3D: zwarty podgląd stanowisk albo pełna ława z matą, tacą, projekcją gniazd i montażem po zatwierdzeniu.
 ## Te same modele i części co w dłoniach postaci (GunModel). Podświetlenie nie przebudowuje broni.
 ## Efekt montażu pokazuje migawkę sprzed zmiany, odkłada część na tacę i osadza nową; nie zmienia stanu gry.
+## Czyszczenie (WORKSHOP_HANDS_PLAN.md I3) to choreografia wg postępu 0..1 z panelu: rozbiórka na płótno, wycior / szczotka / szmatka
+## po kolejnych podzespołach (brud schodzi z każdego osobno), oliwienie, składanie i sprawdzenie zamka. Dźwięki idą sygnałem `foley`.
 
 const Weapons := preload("res://scripts/weapons.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
@@ -10,6 +12,8 @@ const Char3D := preload("res://scripts/char3d.gd")
 
 signal mount_finished
 signal slot_clicked(slot: String)
+## Dźwięk przedmiotu przy stole (zdjęcie podzespołu, zamek, suchy strzał): panel kieruje go do `_station_sound` — w świecie, słyszy drużyna.
+signal foley(key: String, variants: int, vol_db: float, pitch: float)
 var bench_mode := false
 var reduced_motion := false
 static var _bounds_cache: Dictionary = {}
@@ -33,10 +37,11 @@ void fragment() {
 }
 """
 ## Brud i nagar (WORKSHOP_PLAN.md W2, od 1.7.350): nakładka mnożąca kolor w plamach z szumu w układzie modelu; `amount` = 1 − stan broni.
+## Od I3 `amount` jest parametrem instancji — każdy podzespół ma własny brud (czyszczenie po kolei); jeden materiał na wszystkie siatki.
 const DIRT_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_mul, depth_draw_never, cull_back;
-uniform float amount = 0.0;
+instance uniform float amount : instance_index(0) = 0.0;
 varying vec3 p;
 void vertex() {
 	p = VERTEX;
@@ -58,7 +63,32 @@ void fragment() {
 	ALBEDO = mix(vec3(1.0), vec3(0.42, 0.37, 0.3), d);
 }
 """
-const STRIP_M := 0.13                         ## o ile metrów (w skali broni) rozjeżdżają się podzespoły rozłożonej broni (czyszczenie)
+## Połysk oleju (I3): druga przepustka nakładki brudu — ciepłe krawędzie na podzespole po oliwieniu, wygasa po czyszczeniu.
+const OIL_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_back;
+instance uniform float oil : instance_index(1) = 0.0;
+void fragment() {
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	ALBEDO = vec3(0.5, 0.4, 0.16) * oil * (0.04 + 0.55 * rim);
+}
+"""
+
+## Czyszczenie w fazach (I3): granice w ułamku całego czasu czyszczenia (`Profile.clean_time` — bez zmian).
+const CLEAN_STRIP := 0.15                     ## koniec rozbiórki
+const CLEAN_SCRUB := 0.75                     ## koniec pracy wyciorem, szczotką i szmatką
+const CLEAN_OIL := 0.83                       ## koniec oliwienia; dalej składanie w odwrotnej kolejności
+const CLEAN_BUILT := 0.9                      ## broń złożona; dalej sprawdzenie zamka
+const CLEAN_CHECK := [[0.91, "mech_bolt_back", 2, -9.0], [0.945, "mech_bolt_fwd", 3, -8.0], [0.975, "dry_fire", 0, -10.0]]
+const CLEAN_CANCEL := 0.4                     ## s — szybkie złożenie po przerwaniu
+const STRIP_GAP := 0.03                       ## m (skala broni) — odstęp podzespołów na płótnie
+## Kolejność rozbiórki wg rodzaju podzespołu (nazwa po „__” albo gniazdo części): mniejsza — wcześniej. Spust zostaje w korpusie.
+const STRIP_RANK := {"feed": 0, "mag": 0, "tube": 0, "tank": 0, "action": 1, "bolt": 1, "pump": 1, "optic": 2, "muzzle": 3, "tip": 3,
+	"barrel": 4, "front": 4, "special": 5, "saddle": 5, "stock": 6, "grip": 6}
+## Podzespoły na osi broni: odsuwają się wzdłuż niej od korpusu; reszta ląduje w rzędzie pod korpusem.
+const STRIP_AXIAL := ["muzzle", "tip", "barrel", "front", "stock", "grip", "tube"]
+const STRIP_FEED := ["feed", "mag", "tube", "tank"]
+const STRIP_ACTION := ["action", "bolt", "pump"]
 
 ## kierunek zdejmowania części z gniazda (układ broni: x wzdłuż lufy, y w górę)
 const PULL_DIR := {
@@ -113,11 +143,28 @@ var _yaw := 0.0
 var _pitch := 0.0
 var _idle := 9.0
 var _dirt: ShaderMaterial
-var _dirt_amount := 0.0
-var _strip_target := 0.0                     ## 1 — broń rozłożona na podzespoły (czyszczenie przy stole konserwacji)
-var _strip := 0.0
-var _comps: Array = []                        ## [{node, base, dir}] — podzespoły i części modelu do rozłożenia
-var _strip_box := AABB()                      ## obrys bieżącego modelu rozłożonego do końca (układ modelu); pusty — brak podzespołów
+var _oil_mat: ShaderMaterial
+var _dirt_amount := 0.0                       ## brud broni przed czyszczeniem (1 − stan / 100)
+var _dirt_end := 0.0                          ## brud po czyszczeniu (1 − limit sprężyn / 100)
+var _strip := 0.0                             ## ile broń jest rozłożona (największa waga podzespołu) — kadr i kołysanie
+var _comps: Array = []                        ## podzespoły do rozbiórki w kolejności: [{node, base, delta, kind, box, hl, w}] (I3)
+var _strip_box := AABB()                      ## obrys broni rozłożonej na płótnie (układ modelu); pusty — brak podzespołów
+var _clean := -1.0                            ## postęp czyszczenia 0..1 z panelu; −1 — broń nie jest czyszczona
+var _cancel_t := 0.0                          ## postęp, przy którym przerwano czyszczenie
+var _cancel := 0.0                            ## 1 → 0 przez CLEAN_CANCEL s po przerwaniu: skala rozłożenia przy szybkim składaniu
+var _last_clean := -1.0                       ## postęp w poprzedniej klatce — przejścia progów dźwięków
+var _jobs: Array = []                         ## kolejne czynności czyszczenia: [{tool, target, box}] — target: indeks w _comps, −1 korpus, −2 nic
+var _mesh_target: Dictionary = {}             ## MeshInstance3D → indeks podzespołu w _comps (−1 korpus)
+var _mesh_dirt: Dictionary = {}               ## MeshInstance3D → [brud, olej] ustawione ostatnio (parametry instancji tylko przy zmianie)
+var _muzzle := Vector3.ZERO                   ## wylot lufy w układzie modelu (wycior)
+var _fwd := 1.0                               ## kierunek wylotu wzdłuż x
+var _oil_fade := 0.0                          ## połysk oleju po czyszczeniu: 1 → 0
+var _tools: Node3D                            ## narzędzia i płótno w układzie modelu (kopiuje transformację _model)
+var _rod: Node3D
+var _brush: Node3D
+var _rag: Node3D
+var _oiler: Node3D
+var _cloth: MeshInstance3D
 var _strip_k := 1.0                           ## kadr rozłożonej broni: skala i środek; między nim a kadrem złożonej przechodzimy płynnie z _strip
 var _strip_c := Vector3.ZERO
 
@@ -179,17 +226,95 @@ func _ready() -> void:
 	dsh.code = DIRT_SHADER
 	_dirt = ShaderMaterial.new()                             # brud: nakładka na resztę broni
 	_dirt.shader = dsh
+	var osh := Shader.new()
+	osh.code = OIL_SHADER
+	_oil_mat = ShaderMaterial.new()                          # połysk oleju: druga przepustka tej samej nakładki
+	_oil_mat.shader = osh
+	_dirt.next_pass = _oil_mat
+	_build_tools()
 	if bench_mode:
 		_build_bench()
 
-## Brud na broni: 0 — czysta, 1 — zaniedbana (stan 0 %).
+## Brud na broni: 0 — czysta, 1 — zaniedbana (stan 0 %). W czasie czyszczenia to brud przed nim (podzespoły schodzą do `set_clean`).
 func set_dirt(x: float) -> void:
 	_dirt_amount = clampf(x, 0.0, 1.0)
-	_dirt.set_shader_parameter("amount", _dirt_amount)
 
-## Rozłożenie broni na podzespoły (`on`) albo złożenie z powrotem — płynnie, w _process.
+## Czyszczenie trwa (`on`) albo nie. Wyłączenie przed końcem (przerwanie, odejście) składa broń w CLEAN_CANCEL s. Broń biała się nie rozkłada.
 func set_strip(on: bool) -> void:
-	_strip_target = 1.0 if on else 0.0
+	if on:
+		if _clean < 0.0 and not _comps.is_empty():
+			_clean = 0.0
+			_last_clean = 0.0
+			_cancel = 0.0
+		return
+	if _clean < 0.0:
+		return
+	if _clean < CLEAN_BUILT:
+		_cancel_t = _clean
+		_cancel = 1.0
+		foley.emit("mech_regrip", 2, -14.0, 1.0)
+	_oil_fade = 1.0 if _clean >= CLEAN_OIL else 0.0
+	_clean = -1.0
+
+## Postęp czyszczenia 0..1 (`ui._clean_t / ui._clean_total`); `dirt_end` — brud po czyszczeniu. Działa tylko po `set_strip(true)`.
+func set_clean(t: float, dirt_end := -1.0) -> void:
+	if _clean < 0.0:
+		return
+	_clean = clampf(t, 0.0, 1.0)
+	if dirt_end >= 0.0:
+		_dirt_end = clampf(dirt_end, 0.0, 1.0)
+	# progi czasu od razu, nie w klatce: ostatni krok czyszczenia (t = 1) przychodzi tuż przed `set_strip(false)`
+	var m := _jobs.size()
+	for j in m:                                                  # sięgnięcie po narzędzie
+		var at := CLEAN_STRIP + float(j) * (CLEAN_SCRUB - CLEAN_STRIP) / float(maxi(m, 1))
+		if _last_clean < at and _clean >= at:
+			foley.emit("mech_regrip", 2, -18.0, 1.15)
+	for chk in CLEAN_CHECK:                                      # sprawdzenie: zamek w tył, w przód, suchy strzał
+		if _last_clean < float(chk[0]) and _clean >= float(chk[0]):
+			foley.emit(String(chk[1]), int(chk[2]), float(chk[3]), 1.0)
+	_last_clean = _clean
+
+## Postęp czyszczenia widoczny teraz (−1 — nie czyścimy i nic się nie składa); dla testów.
+func clean_progress() -> float:
+	return _clean
+
+## Waga rozłożenia podzespołu (0 — w broni, 1 — na płótnie) o miejscu `r` z `n` w kolejności rozbiórki przy postępie `t`.
+## Rozbiórka po kolei w CLEAN_STRIP, składanie w odwrotnej kolejności od CLEAN_OIL do CLEAN_BUILT.
+static func strip_weight(t: float, r: int, n: int) -> float:
+	if t < 0.0 or n <= 0:
+		return 0.0
+	if t < CLEAN_OIL:
+		var s := 0.6 * float(r) / float(n)
+		return smoothstep(s, s + 0.4, clampf(t / CLEAN_STRIP, 0.0, 1.0))
+	var rs := 0.6 * float(n - 1 - r) / float(n)
+	return 1.0 - smoothstep(rs, rs + 0.4, clampf((t - CLEAN_OIL) / (CLEAN_BUILT - CLEAN_OIL), 0.0, 1.0))
+
+## Postęp czynności `j` z `m` w fazie od `a` do `b` przy postępie `t`: 0 — przed nią, 1 — po niej.
+static func job_progress(t: float, j: int, m: int, a: float, b: float) -> float:
+	if m <= 0:
+		return 1.0 if t >= b else 0.0
+	var len := (b - a) / float(m)
+	return clampf((t - a - float(j) * len) / len, 0.0, 1.0)
+
+## Brud podzespołu `i` (−1 korpus) przy postępie `t`: przed jego czynnością — brud sprzed czyszczenia, po niej — brud po czyszczeniu.
+func comp_dirt(i: int, t: float) -> float:
+	if t < 0.0:
+		return _dirt_amount
+	var q := 0.0
+	for j in _jobs.size():
+		if int(_jobs[j]["target"]) == i:
+			q = maxf(q, job_progress(t, j, _jobs.size(), CLEAN_STRIP, CLEAN_SCRUB))
+	if reduced_motion:
+		q = smoothstep(CLEAN_STRIP, CLEAN_SCRUB, t)
+	return lerpf(_dirt_amount, minf(_dirt_amount, _dirt_end), smoothstep(0.1, 0.9, q))
+
+## Liczba podzespołów do rozbiórki i ich węzły w kolejności (testy).
+func strip_nodes() -> Array:
+	return _comps.map(func(c: Dictionary) -> Node3D: return c["node"])
+
+## Brud ustawiony teraz na siatce (parametr instancji); dla testów.
+func mesh_dirt(mi: MeshInstance3D) -> float:
+	return float(_mesh_dirt.get(mi, [-1.0, 0.0])[0])
 
 ## Pokazuje broń `w` z częściami `ids` (Parts.decode). `hl_part` = id części do podświetlenia, `hl_slot` = gniazdo (gdy kursor stoi na elemencie
 ## fabrycznym — świecą fabryczne podzespoły tego gniazda). `locked` = broń niekupiona (półmrok, czerwona kontra).
@@ -213,6 +338,13 @@ func show_gun(w: int, ids: Array, hl_part: String, hl_slot: String, locked: bool
 			_pivot.remove_child(_model)
 			_model.queue_free()
 		_model = null
+		_comps.clear()
+		_jobs.clear()
+		_mesh_target.clear()
+		_mesh_dirt.clear()
+		_clean = -1.0
+		_cancel = 0.0
+		_strip = 0.0
 		if key == "" or not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
 			_hl.clear()
 			return
@@ -220,7 +352,8 @@ func show_gun(w: int, ids: Array, hl_part: String, hl_slot: String, locked: bool
 		_model = GunModel.build(key, ids, bm, nt, deep)
 		_anchors.clear()
 		_pivot.add_child(_model)
-		_collect_comps()
+		_muzzle = GunModel.barrel_muzzle(bm, ids)
+		_plan_strip(Weapons.def(w).is_melee())
 		_place()
 	# Zmiana podświetlenia nie przebudowuje modelu ani nie zostawia wysuniętego podzespołu.
 	for c in _comps:
@@ -430,39 +563,138 @@ func cancel_mount() -> void:
 	_outgoing = null
 	_mount_time = -1.0
 
-## Podzespoły do rozłożenia: węzły „…__<podzespół>” i części; kierunek = od środka broni do środka podzespołu (głównie w górę/dół i wzdłuż lufy).
-func _collect_comps() -> void:
+## Rodzaj podzespołu: nazwa po „__” (`gun_m83__mag` → „mag”) albo gniazdo zamontowanej części (`gunpart_<id>`).
+func _comp_kind(n: Node) -> String:
+	var name := String(n.name)
+	if name.begins_with("gunpart_"):
+		for id in _ids:
+			if name.begins_with("gunpart_" + String(id)):
+				return String(Parts.get_part(String(id)).get("slot", "special"))
+		return "special"
+	return name.get_slice("__", 1)
+
+## Obrys siatek węzła `n` w układzie modelu.
+func _box_in_model(n: Node) -> AABB:
+	var box := AABB()
+	var first := true
+	for mi in ([n] if n is MeshInstance3D else []) + n.find_children("*", "MeshInstance3D", true, false):
+		var b: AABB = GunModel._xf_in(mi as Node3D, _model) * (mi as MeshInstance3D).get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+## Plan rozbiórki (I3): podzespoły (węzły „…__<rodzaj>” i części) w kolejności STRIP_RANK, ich miejsce na płótnie i czynności czyszczenia.
+## Podzespoły z osi broni (lufa z łożem, wylot, kolba) odsuwają się wzdłuż niej od korpusu, reszta leży w rzędzie pod nim — jak broń
+## rozłożona na zdjęciu z instrukcji, w płaszczyźnie broni (bez wiszenia nad płótnem). Spust zostaje w korpusie. Broń biała — bez rozbiórki.
+func _plan_strip(melee: bool) -> void:
 	_comps.clear()
-	var nodes: Array = _model.find_children("*__*", "MeshInstance3D", true, false)
-	for n in _model.get_children():
-		if String(n.name).begins_with("gunpart_"):
-			nodes.append(n)
-	if nodes.is_empty():
+	_jobs.clear()
+	_mesh_target.clear()
+	_strip_box = AABB()
+	var nodes: Array = []
+	if not melee:
+		for n in _model.get_children():
+			var name := String(n.name)
+			if name.begins_with("gunpart_") or (n is MeshInstance3D and name.contains("__")):
+				var kind := _comp_kind(n)
+				if kind != "trigger":
+					nodes.append({"node": n, "kind": kind, "rank": int(STRIP_RANK.get(kind, 5))})
+	nodes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["rank"]) < int(b["rank"]))
+	for c in nodes:
+		var n: Node3D = c["node"]
+		_comps.append({"node": n, "base": n.position, "kind": c["kind"], "box": _box_in_model(n), "delta": Vector3.ZERO, "hl": false, "w": 0.0})
+	for i in _comps.size():
+		for mi in ([_comps[i]["node"]] if _comps[i]["node"] is MeshInstance3D else []) + (_comps[i]["node"] as Node).find_children("*", "MeshInstance3D", true, false):
+			_mesh_target[mi] = i
+	var frame := AABB()
+	var first := true
+	for mi in _model.find_children("*", "MeshInstance3D", true, false):
+		if not _mesh_target.has(mi):
+			_mesh_target[mi] = -1
+			var b: AABB = GunModel._xf_in(mi as Node3D, _model) * (mi as MeshInstance3D).get_aabb()
+			frame = b if first else frame.merge(b)
+			first = false
+	if _comps.is_empty():
 		return
-	var inv := _model.global_transform.affine_inverse()
-	var centers := []
-	var sum := Vector3.ZERO
-	for n in nodes:
-		var c := Vector3.ZERO
-		var cnt := 0
-		for mi in ([n] if n is MeshInstance3D else []) + (n as Node).find_children("*", "MeshInstance3D", true, false):
-			c += inv * ((mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb().get_center())
-			cnt += 1
-		c = c / float(maxi(cnt, 1))
-		centers.append(c)
-		sum += c
-	var mid := sum / float(nodes.size())
-	for i in nodes.size():
-		var dv: Vector3 = (centers[i] as Vector3) - mid
-		dv.z = 0.0
-		var dir := dv.normalized() if dv.length() > 0.001 else Vector3.UP
-		_comps.append({"node": nodes[i], "base": (nodes[i] as Node3D).position, "dir": dir, "hl": false})
-	# Obrys rozłożonej broni: podzespoły na chwilę w końcowym położeniu (zagnieżdżone sumują przesunięcia jak w _process).
+	if first:
+		frame = model_bounds(_model)
+	var whole := model_bounds(_model)
+	_fwd = 1.0 if _muzzle.x >= frame.get_center().x else -1.0
+	# oś broni: po obu stronach korpusu podzespoły jeden za drugim, z odstępem
+	var right: Array = []
+	var left: Array = []
+	var below: Array = []
 	for c in _comps:
-		(c["node"] as Node3D).position = (c["base"] as Vector3) + (c["dir"] as Vector3) * STRIP_M
-	_strip_box = model_bounds(_model)
+		var box: AABB = c["box"]
+		if String(c["kind"]) in STRIP_AXIAL:
+			(right if box.get_center().x >= frame.get_center().x else left).append(c)
+		else:
+			below.append(c)
+	right.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a["box"] as AABB).position.x < (b["box"] as AABB).position.x)
+	left.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a["box"] as AABB).end.x > (b["box"] as AABB).end.x)
+	var cur := frame.end.x + STRIP_GAP
+	for c in right:
+		var box: AABB = c["box"]
+		var dx := maxf(STRIP_GAP, cur - box.position.x)
+		c["delta"] = Vector3(dx, 0.0, 0.0)
+		cur = box.end.x + dx + STRIP_GAP
+	cur = frame.position.x - STRIP_GAP
+	for c in left:
+		var box: AABB = c["box"]
+		var dx := minf(-STRIP_GAP, cur - box.end.x)
+		c["delta"] = Vector3(dx, 0.0, 0.0)
+		cur = box.position.x + dx - STRIP_GAP
+	# rząd pod korpusem: od lewej w kolejności rozbiórki, zawijany przy szerokości broni
+	var top := frame.position.y
+	for c in right + left:
+		top = minf(top, (c["box"] as AABB).position.y)
+	top -= STRIP_GAP
+	var limit := maxf(whole.size.x, 0.25)
+	var rows: Array = [[]]
+	var width := 0.0
+	for c in below:
+		var wc := (c["box"] as AABB).size.x
+		if not (rows.back() as Array).is_empty() and width + STRIP_GAP + wc > limit:
+			rows.append([])
+			width = 0.0
+		width += (STRIP_GAP if not (rows.back() as Array).is_empty() else 0.0) + wc
+		(rows.back() as Array).append(c)
+	for row in rows:
+		var rw := -STRIP_GAP
+		var rh := 0.0
+		for c in row:
+			rw += (c["box"] as AABB).size.x + STRIP_GAP
+			rh = maxf(rh, (c["box"] as AABB).size.y)
+		var x := frame.get_center().x - rw * 0.5
+		for c in row:
+			var box: AABB = c["box"]
+			var to := Vector3(x + box.size.x * 0.5, top - box.size.y * 0.5, box.get_center().z)
+			c["delta"] = to - box.get_center()
+			x += box.size.x + STRIP_GAP
+		top -= rh + STRIP_GAP
+	_strip_box = frame
 	for c in _comps:
-		(c["node"] as Node3D).position = c["base"]
+		var n: Node3D = c["node"]
+		var parent := n.get_parent() as Node3D
+		if parent != null and parent != _model:                  # przesunięcie w układzie rodzica węzła
+			c["local"] = GunModel._xf_in(parent, _model).basis.inverse() * (c["delta"] as Vector3)
+		else:
+			c["local"] = c["delta"]
+		var moved: AABB = c["box"]
+		moved.position += c["delta"]
+		_strip_box = _strip_box.merge(moved)
+	# czynności: wycior w lufie (łoże z lufą albo przewód w korpusie), szczotka po zdjętych podzespołach, szmatka po korpusie
+	var bore := -2
+	for i in _comps.size():
+		if String(_comps[i]["kind"]) in ["front", "barrel"]:
+			bore = i
+			break
+	_jobs.append({"tool": "rod", "target": bore})
+	for i in _comps.size():
+		if i != bore:
+			_jobs.append({"tool": "brush", "target": i})
+	_jobs.append({"tool": "rag", "target": -1, "box": frame})
+	_fit_cloth()
 
 ## Kadr broni: skala i środek z obrysu broni fabrycznej i każdej jej części z modelem (z zapasem na wysunięcie), więc żadna część — także długi
 ## tłumik — nie wychodzi poza ławę, a kadr nie skacze przy zmianie części. Broń leży bokiem, więc mieści się długością (x) w szerokości kadru
@@ -482,10 +714,14 @@ func _place() -> void:
 		_fit_c = box.get_center()
 	_strip_k = _fit_k
 	_strip_c = _fit_c
-	if not bench_mode and _strip_box.has_volume():
+	if _strip_box.has_volume():
 		var sbox := _strip_box.grow(PULL_M)
 		_strip_c = sbox.get_center()
-		_strip_k = _sway_fit(sbox, aspect, _fit_k)
+		if bench_mode:                                           # ława: kamera ortogonalna — wystarczy obrys w kadrze
+			var vis_w := 2.0 * CAM_DIST * tan(deg_to_rad(CAM_FOV * 0.5))
+			_strip_k = minf(_fit_k, minf(FILL_W * vis_w / maxf(sbox.size.x, 0.001), FILL_H * vis_w / aspect / maxf(sbox.size.y, 0.001)))
+		else:
+			_strip_k = _sway_fit(sbox, aspect, _fit_k)
 	_apply_fit()
 	if bench_mode and is_instance_valid(_table):
 		var vis_w := 2.0 * CAM_DIST * tan(deg_to_rad(CAM_FOV * 0.5))
@@ -758,17 +994,8 @@ func _process(delta: float) -> void:
 		var n: Node3D = h["node"]
 		if is_instance_valid(n):
 			n.position = (h["base"] as Vector3) + off
-	# rozłożona broń (czyszczenie): podzespoły odjeżdżają od środka; podświetlony dostaje to samo przesunięcie do swojego wysunięcia
-	_strip = move_toward(_strip, _strip_target, delta * 1.6)
-	if not bench_mode:
-		_apply_fit()
-	var k := STRIP_M * ease(_strip, -1.8)
-	for c in _comps:
-		var cn: Node3D = c["node"]
-		if not is_instance_valid(cn):
-			continue
-		var so: Vector3 = (c["dir"] as Vector3) * k
-		cn.position = (cn.position + so) if bool(c["hl"]) else ((c["base"] as Vector3) + so)
+	# czyszczenie (I3): podzespoły na płótno i z powrotem; podświetlony dostaje to samo przesunięcie do swojego wysunięcia
+	_tick_clean(delta)
 	if _mount_time >= 0.0:
 		_mount_time += delta
 		var phase := clampf(_mount_time / 0.8, 0.0, 1.0)
@@ -796,3 +1023,178 @@ func _process(delta: float) -> void:
 	_lamp.light_energy = 1.3 if _locked and bench_mode else (2.5 if _locked or bench_mode else 5.0)
 	_rim.light_color = Color(0.9, 0.12, 0.08) if _locked else Color(0.45, 0.6, 0.9)
 	_rim.light_energy = 1.6 if _locked else 1.0
+
+
+# ---------------------------------------------------------------- czyszczenie (WORKSHOP_HANDS_PLAN.md I3)
+
+## Dźwięk zdjęcia (`out`) albo założenia podzespołu danego rodzaju.
+func _strip_sound(kind: String, out: bool) -> void:
+	if kind in STRIP_FEED:
+		foley.emit("mech_mag_release" if out else "mech_mag_in", 2 if out else 3, -10.0, 1.0)
+	elif kind in STRIP_ACTION:
+		foley.emit("mech_bolt_back" if out else "mech_bolt_fwd", 2 if out else 3, -10.0, 1.0)
+	else:
+		foley.emit("mech_regrip", 2, -13.0, 0.9 if out else 1.05)
+
+## Klatka czyszczenia: wagi rozłożenia, położenie podzespołów, brud i olej na siatkach, narzędzia, dźwięki przejść progów.
+func _tick_clean(delta: float) -> void:
+	if _clean < 0.0:
+		_cancel = maxf(0.0, _cancel - delta / CLEAN_CANCEL)
+		_oil_fade = maxf(0.0, _oil_fade - delta / 1.5)
+	var n := _comps.size()
+	_strip = 0.0
+	for r in n:
+		var c: Dictionary = _comps[r]
+		var w := 0.0
+		if _clean >= 0.0:
+			w = strip_weight(_clean, r, n)
+			if reduced_motion:                                   # „Reduce effects”: rozłożona albo złożona, bez lotu części
+				w = 1.0 if _clean > 0.0 and _clean < CLEAN_OIL else 0.0
+		elif _cancel > 0.0 and not reduced_motion:
+			w = strip_weight(_cancel_t, r, n) * smoothstep(0.0, 1.0, _cancel)
+		var prev := float(c["w"])
+		c["w"] = w
+		_strip = maxf(_strip, w)
+		if _clean >= 0.0:
+			if prev < 0.05 and w >= 0.05 and _clean < CLEAN_OIL:
+				_strip_sound(String(c["kind"]), true)
+			elif prev >= 0.05 and w < 0.05 and _clean >= CLEAN_OIL:
+				_strip_sound(String(c["kind"]), false)
+		var cn: Node3D = c["node"]
+		if not is_instance_valid(cn):
+			continue
+		# łuk: podzespół unosi się nad płótno (ku kamerze) i opada na swoje miejsce
+		var off: Vector3 = (c["local"] as Vector3) * w + Vector3(0.0, 0.3, 1.0) * 0.035 * sin(PI * w)
+		cn.position = (cn.position + off) if bool(c["hl"]) else ((c["base"] as Vector3) + off)
+	_apply_fit()
+	_apply_dirt()
+	_tick_tools()
+
+## Brud i olej podzespołów jako parametry instancji siatek — tylko przy zmianie.
+func _apply_dirt() -> void:
+	for mi in _mesh_target:
+		if not is_instance_valid(mi):
+			continue
+		var i := int(_mesh_target[mi])
+		var d := comp_dirt(i, _clean)
+		var o := _oil_fade
+		if _clean >= CLEAN_SCRUB:
+			for j in _jobs.size():
+				if int(_jobs[j]["target"]) == i:
+					o = smoothstep(0.3, 0.7, job_progress(_clean, j, _jobs.size(), CLEAN_SCRUB, CLEAN_OIL))
+		var last: Array = _mesh_dirt.get(mi, [-1.0, -1.0])
+		if absf(float(last[0]) - d) > 0.002 or absf(float(last[1]) - o) > 0.002:
+			(mi as MeshInstance3D).set_instance_shader_parameter("amount", d)
+			(mi as MeshInstance3D).set_instance_shader_parameter("oil", o)
+			_mesh_dirt[mi] = [d, o]
+
+## Obrys celu czynności w układzie modelu teraz: podzespół na swoim miejscu na płótnie albo korpus.
+func _job_box(target: int, job: Dictionary) -> AABB:
+	if target >= 0 and target < _comps.size():
+		var c: Dictionary = _comps[target]
+		var box: AABB = c["box"]
+		box.position += (c["delta"] as Vector3) * float(c["w"])
+		return box
+	return job.get("box", _strip_box)
+
+## Narzędzia w dłoni niewidocznego czyściciela: wycior w lufie, szczotka po podzespole, szmatka po korpusie, oliwiarka nad każdym.
+func _tick_tools() -> void:
+	_tools.visible = is_instance_valid(_model)
+	if not _tools.visible:
+		return
+	_tools.transform = _model.transform
+	_cloth.visible = not bench_mode and _strip > 0.01 and _strip_box.has_volume()
+	if _cloth.visible:                                           # płótno rozwija się od środka z pierwszym zdjętym podzespołem
+		_cloth.scale = Vector3(1.0, maxf(0.01, smoothstep(0.0, 0.6, _strip)), 1.0)
+	for tool in [_rod, _brush, _rag, _oiler]:
+		(tool as Node3D).visible = false
+	if _clean < CLEAN_STRIP or _clean >= CLEAN_OIL or reduced_motion or _jobs.is_empty():
+		return
+	var m := _jobs.size()
+	var scrub := _clean < CLEAN_SCRUB
+	var a := CLEAN_STRIP if scrub else CLEAN_SCRUB
+	var b := CLEAN_SCRUB if scrub else CLEAN_OIL
+	var j := clampi(int((_clean - a) / (b - a) * float(m)), 0, m - 1)
+	var job: Dictionary = _jobs[j]
+	var q := job_progress(_clean, j, m, a, b)
+	var target := int(job["target"])
+	var box := _job_box(target, job)
+	var c := box.get_center()
+	var s := box.size
+	var pop := smoothstep(0.0, 0.08, q) * (1.0 - smoothstep(0.92, 1.0, q))
+	var tool: Node3D
+	if not scrub:
+		tool = _oiler
+		tool.position = Vector3(c.x + (q - 0.5) * 0.5 * s.x, box.end.y + 0.03, c.z)
+		tool.rotation = Vector3(0.0, 0.0, -0.7 * sin(PI * q))
+	elif String(job["tool"]) == "rod":
+		tool = _rod
+		var axis := _muzzle
+		if target >= 0:
+			axis += (_comps[target]["delta"] as Vector3) * float(_comps[target]["w"])
+		var depth := (s.x if target >= 0 else _strip_box.size.x * 0.4) * 0.85
+		var passes := maxf(1.0, ceilf(4.0 * _dirt_amount))
+		var d := 0.5 - 0.5 * cos(TAU * q * passes)
+		tool.position = axis - Vector3(_fwd * depth * d, 0.0, 0.0)
+		tool.rotation = Vector3(0.0, 0.0 if _fwd > 0.0 else PI, 0.0)
+	elif String(job["tool"]) == "brush":
+		tool = _brush
+		var strokes := 3.0 + roundf(3.0 * _dirt_amount)
+		tool.position = Vector3(c.x + 0.35 * s.x * sin(TAU * q * strokes), c.y + 0.2 * s.y * sin(TAU * q * strokes * 0.5 + 1.0), box.end.z + 0.012)
+		tool.rotation = Vector3(0.0, 0.0, 0.25 * sin(TAU * q * strokes))
+	else:
+		tool = _rag
+		tool.position = Vector3(c.x + 0.3 * s.x * cos(TAU * q * 2.5), c.y + 0.25 * s.y * sin(TAU * q * 2.5), box.end.z + 0.006)
+		tool.rotation = Vector3(0.0, 0.0, PI * q)
+	tool.visible = pop > 0.01
+	tool.scale = Vector3.ONE * maxf(pop, 0.01)
+
+## Narzędzie aktywne teraz („rod”, „brush”, „rag”, „oiler”) albo „” — dla testów.
+func active_tool() -> String:
+	for pair in [["rod", _rod], ["brush", _brush], ["rag", _rag], ["oiler", _oiler]]:
+		if (pair[1] as Node3D).visible:
+			return String(pair[0])
+	return ""
+
+## Narzędzia (wycior, szczotka, szmatka, oliwiarka) i płótno pod rozłożoną bronią — bryły 3D w kolorach rekwizytów stołu konserwacji.
+func _build_tools() -> void:
+	_tools = Node3D.new()
+	_pivot.add_child(_tools)
+	var steel := _bench_metal(Color("a9aea6"), 0.3)
+	var brass := _bench_metal(Color("b08a4c"), 0.4)
+	var wood := _bench_material(Color("7a3424"))
+	_rod = Node3D.new()                                        # początek w końcu wycioru (szczotka mosiężna), pręt wychodzi wylotem
+	_tools.add_child(_rod)
+	_bench_rod(_rod, 0.32, 0.0045, Vector3(0.17, 0.0, 0.0), 0.0, steel)
+	_bench_rod(_rod, 0.03, 0.0065, Vector3(0.015, 0.0, 0.0), 0.0, brass)
+	_bench_rod(_rod, 0.07, 0.009, Vector3(0.365, 0.0, 0.0), 0.0, wood)
+	_brush = Node3D.new()                                      # włosie w początku, trzonek w bok
+	_tools.add_child(_brush)
+	_bench_box(_brush, Vector3(0.034, 0.012, 0.014), Vector3.ZERO, _bench_material(Color("2c2a26")))
+	_bench_rod(_brush, 0.11, 0.0045, Vector3(0.07, 0.004, 0.0), 8.0, wood)
+	_rag = Node3D.new()
+	_tools.add_child(_rag)
+	_bench_box(_rag, Vector3(0.07, 0.05, 0.004), Vector3.ZERO, _bench_material(Color("b3a787")))
+	_bench_box(_rag, Vector3(0.05, 0.035, 0.005), Vector3(0.012, 0.008, 0.002), _bench_material(Color("8c7f63")))
+	_oiler = Node3D.new()                                      # początek w czubku dzióbka
+	_tools.add_child(_oiler)
+	var body := _bench_rod(_oiler, 0.05, 0.022, Vector3(0.045, 0.055, 0.0), 0.0, _bench_metal(Color("5a6638"), 0.45))
+	body.rotation = Vector3.ZERO                                 # puszka stoi pionowo
+	_bench_rod(_oiler, 0.065, 0.003, Vector3(0.02, 0.024, 0.0), 50.0, brass)
+	_cloth = MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(1.0, 1.0, 0.004)
+	_cloth.mesh = cm
+	_cloth.material_override = _bench_material(Color("3a3529"), true)   # płótno z fakturą, ciemne — lampa podglądu nie robi z niego plamy
+	_cloth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_tools.add_child(_cloth)
+	for t in [_rod, _brush, _rag, _oiler, _cloth]:
+		(t as Node3D).visible = false
+
+## Płótno pod rozłożoną bronią (podgląd stołu konserwacji; ława ma matę): obrys rozłożonej broni z zapasem, tuż za nią.
+func _fit_cloth() -> void:
+	if _cloth == null or not _strip_box.has_volume():
+		return
+	var box := _strip_box.grow(0.035)
+	(_cloth.mesh as BoxMesh).size = Vector3(box.size.x, box.size.y, 0.004)
+	_cloth.position = Vector3(box.get_center().x, box.get_center().y, _strip_box.position.z - 0.008)
