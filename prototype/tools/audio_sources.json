@@ -1441,6 +1441,110 @@
    "supplier": "David Dumais Audio",
    "license": "sonniss-gdc-2.0"
   },
+  "ws_ak74_strip": {
+   "kind": "lib",
+   "file": "sonniss/2020/FLYSOUND - AK-74/AK0709 AK-74 assemble disassemble.wav",
+   "sha256": "7e43fd3bcf01eac4d3117460999125f8c266c343abbebaf48501b236b5bd44b9",
+   "pack": "Sonniss GDC 2020 — AK-74",
+   "supplier": "FLYSOUND",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_cabinet": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 6of8/Tone Manufacture - MicroTone Filing Cabinets/TM_MTFILCAB_Filing cabinet, metal, close, slow open and shut, bottom.wav",
+   "sha256": "2708f7628757e7862bf3b1b94bf2d1145240c38515d1b53e23320c289cfce932",
+   "pack": "Sonniss GDC 2018 — MicroTone Filing Cabinets",
+   "supplier": "Tone Manufacture",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_chisel": {
+   "kind": "lib",
+   "file": "sonniss/2023/344 Audio - Nuts And Bolts/Hitting Chisel With Hammer Close.wav",
+   "sha256": "5bd9a416f47b8d29cb302d9d425252b595a8682e51f2af0ab09ecba75402795d",
+   "pack": "Sonniss GDC 2023 — Nuts And Bolts",
+   "supplier": "344 Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_cotton_rub": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 3of9/Eiravaein Sound - Parched/Parched,drawing,dense,paper,cotton,eraser,rubbing,short,smooth,alt2.wav",
+   "sha256": "59958873b7455751ef9afea5b96f905872f0cb597c90902cd749682f6b9d7b37",
+   "pack": "Sonniss GDC 2017 — Parched",
+   "supplier": "Eiravaein Sound",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_glass_brush": {
+   "kind": "lib",
+   "file": "sonniss/2024/UberDuo - The Kitchen Sink Audio Playset/FOODKware_Kitchen, Sink, Cup, Wash, Glass Brush_UberDuo_SINK.wav",
+   "sha256": "fb91f2eefb415267abdfa07bd71b9a891bac9fa9f9125b46da88c97528a179ae",
+   "pack": "Sonniss GDC 2024 — The Kitchen Sink Audio Playset",
+   "supplier": "UberDuo",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_hangers": {
+   "kind": "lib",
+   "file": "sonniss/2016/3maze -  The Closet/moving_metal_hangers_002.wav",
+   "sha256": "1df1e0a4f8a6322c63df55f750a769c19fae3454e9470bf90cebfc196fd9360e",
+   "pack": "Sonniss GDC 2016 — The Closet",
+   "supplier": "3maze",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_latch_lever": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 3of9/Eiravaein Sound - Latchlocker/Latchlocker,steel,lever,small,close,release,squeak,snap,ring.wav",
+   "sha256": "3bcc579e3dea67741cdf3bb4a05bd865beae8c791c34967f77637283546e922b",
+   "pack": "Sonniss GDC 2017 — Latchlocker",
+   "supplier": "Eiravaein Sound",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_oil_drops": {
+   "kind": "lib",
+   "file": "sonniss/2016/Game Audio Factory - GAFSFX04 - Liquids Materials/GAF SFX04 - LIQUIDS - Drops on plywood fast light 05.wav",
+   "sha256": "c8549a3b96c7ff7293dfba04b31182bac0958dac9b697f18ce373af24d92e7d6",
+   "pack": "Sonniss GDC 2016 — GAFSFX04 - Liquids Materials",
+   "supplier": "Game Audio Factory",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_ratchet": {
+   "kind": "lib",
+   "file": "sonniss/2023/344 Audio - Nuts And Bolts/Ratchet Clicking, Spin Once To Slow, Spin Twice To Slow, Spin Intermittent.wav",
+   "sha256": "75ac19ff7b0d24fb00a8aae6d8b0620a5f0ffa1df89cb28ffc3515d1bda0ac31",
+   "pack": "Sonniss GDC 2023 — Nuts And Bolts",
+   "supplier": "344 Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_socket_wrench": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 2of8/Cfry – Hand Tools/socket wrench 5.wav",
+   "sha256": "b779ebc8e0987cc27b5d687ee98a03ac19656c23cc099ba884f1060a4dfdaf38",
+   "pack": "Sonniss GDC 2019 — Hand Tools",
+   "supplier": "Cfry",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_velcro_rip": {
+   "kind": "lib",
+   "file": "sonniss/2026/InMotionAudio - Velcro/OBJTape_VelcroRip29_InMotionAudio_Velcro.wav",
+   "sha256": "49da8da82cc2a80ed523972d0cbf0924ca93e66efd7a8987b2e9702b795af76b",
+   "pack": "Sonniss GDC 2026 — Velcro",
+   "supplier": "InMotionAudio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_velcro_squeeze": {
+   "kind": "lib",
+   "file": "sonniss/2026/InMotionAudio - Velcro/OBJTape_VelcroSqueeze01_InMotionAudio_Velcro.wav",
+   "sha256": "b5a007a0ef0f6aca20fe598287106305a6a8748af0d3ab1e794d18b2690f4da6",
+   "pack": "Sonniss GDC 2026 — Velcro",
+   "supplier": "InMotionAudio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_wire_brush": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 2of8/Cfry – Hand Tools/wire brush 1.wav",
+   "sha256": "40864b7beeac4d8b3c2d545334f4bcba2dbce126dcb34468e19cc1a5a9679693",
+   "pack": "Sonniss GDC 2019 — Hand Tools",
+   "supplier": "Cfry",
+   "license": "sonniss-gdc-2.0"
+  },
   "yeti_grumble_02": {
    "kind": "lib",
    "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 1of8/Articulated Sounds - Yeti Monster/MONSTER Yeti grumble 02.wav",

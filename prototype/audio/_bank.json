@@ -115,6 +115,34 @@
   "sfx/enemies/claw_scrape_3",
   0
  ],
+ "clean_brush_1": [
+  "sfx/world/clean_brush_1",
+  0
+ ],
+ "clean_brush_2": [
+  "sfx/world/clean_brush_2",
+  0
+ ],
+ "clean_brush_3": [
+  "sfx/world/clean_brush_3",
+  0
+ ],
+ "clean_rag_1": [
+  "sfx/world/clean_rag_1",
+  0
+ ],
+ "clean_rag_2": [
+  "sfx/world/clean_rag_2",
+  0
+ ],
+ "clean_rod_1": [
+  "sfx/world/clean_rod_1",
+  0
+ ],
+ "clean_rod_2": [
+  "sfx/world/clean_rod_2",
+  0
+ ],
  "collapse": [
   "sfx/world/collapse",
   0
@@ -291,6 +319,10 @@
   "sfx/world/hammer_nail_3",
   0
  ],
+ "hanger_1": [
+  "sfx/world/hanger_1",
+  0
+ ],
  "heart_fast_loop": [
   "sfx/player/heart_fast_loop",
   1
@@ -397,6 +429,22 @@
  ],
  "leech_shriek_2": [
   "sfx/enemies/leech_shriek_2",
+  0
+ ],
+ "lever_clamp_1": [
+  "sfx/world/lever_clamp_1",
+  0
+ ],
+ "lever_clamp_2": [
+  "sfx/world/lever_clamp_2",
+  0
+ ],
+ "locker_close_1": [
+  "sfx/world/locker_close_1",
+  0
+ ],
+ "locker_open_1": [
+  "sfx/world/locker_open_1",
   0
  ],
  "loot_rare": [
@@ -659,6 +707,14 @@
   "sfx/ui/oc_load",
   0
  ],
+ "oil_drip_1": [
+  "sfx/world/oil_drip_1",
+  0
+ ],
+ "oil_drip_2": [
+  "sfx/world/oil_drip_2",
+  0
+ ],
  "p64_far_1": [
   "sfx/weapons/p64_far_1",
   0
@@ -681,6 +737,18 @@
  ],
  "p64_shot_4": [
   "sfx/weapons/p64_shot_4",
+  0
+ ],
+ "pin_punch_1": [
+  "sfx/world/pin_punch_1",
+  0
+ ],
+ "pin_punch_2": [
+  "sfx/world/pin_punch_2",
+  0
+ ],
+ "pin_punch_3": [
+  "sfx/world/pin_punch_3",
   0
  ],
  "plate_fall_1": [
@@ -1143,12 +1211,52 @@
   "music/sting_tension",
   0
  ],
+ "strip_click_1": [
+  "sfx/world/strip_click_1",
+  0
+ ],
+ "strip_click_2": [
+  "sfx/world/strip_click_2",
+  0
+ ],
+ "strip_click_3": [
+  "sfx/world/strip_click_3",
+  0
+ ],
+ "strip_click_4": [
+  "sfx/world/strip_click_4",
+  0
+ ],
+ "strip_click_5": [
+  "sfx/world/strip_click_5",
+  0
+ ],
+ "strip_click_6": [
+  "sfx/world/strip_click_6",
+  0
+ ],
+ "strip_click_7": [
+  "sfx/world/strip_click_7",
+  0
+ ],
+ "strip_click_8": [
+  "sfx/world/strip_click_8",
+  0
+ ],
  "tag_pickup": [
   "sfx/weapons/tag_pickup",
   0
  ],
  "tape_stop": [
   "sfx/world/tape_stop",
+  0
+ ],
+ "thread_turn_1": [
+  "sfx/world/thread_turn_1",
+  0
+ ],
+ "thread_turn_2": [
+  "sfx/world/thread_turn_2",
   0
  ],
  "thunder_crack_1": [
@@ -1269,6 +1377,14 @@
  ],
  "ui_type": [
   "sfx/ui/ui_type",
+  0
+ ],
+ "velcro_1": [
+  "sfx/world/velcro_1",
+  0
+ ],
+ "velcro_2": [
+  "sfx/world/velcro_2",
   0
  ],
  "warn_pulse": [

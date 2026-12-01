@@ -1219,6 +1219,7 @@ func _clean_job() -> void:
 		stage.size = Vector2(600, 225)
 		var heard: Array[String] = []
 		stage.foley.connect(func(k: String, _v: int, _d: float, _p: float) -> void: heard.append(k))
+		stage.set("tool_gap", 0.0)                                 # cały przebieg w jednej klatce — bez odstępu dźwięków narzędzi
 		await frames(2)
 		for w in Weapons.COUNT:
 			var key := String(Weapons.def(w).key)
@@ -1290,7 +1291,9 @@ func _clean_job() -> void:
 			for i in nodes.size():
 				if (nodes[i] as Node3D).position.distance_to(base[i]) > 0.001:
 					fails.append("%s: po czyszczeniu %s nie wrócił na miejsce" % [tag, (nodes[i] as Node3D).name])
-			for k in ["dry_fire", "mech_bolt_back", "mech_bolt_fwd"]:
+			var others := (stage.get("_comps") as Array).any(func(c: Dictionary) -> bool:
+				return not (String(c["kind"]) in GunStage.STRIP_FEED or String(c["kind"]) in GunStage.STRIP_ACTION))
+			for k in ["dry_fire", "mech_bolt_back", "mech_bolt_fwd", "clean_rod", "clean_rag", "oil_drip"] + (["strip_click"] if others else []):
 				if not heard.has(k):
 					fails.append("%s: bez dźwięku %s" % [tag, k])
 			stage.set_strip(false)
