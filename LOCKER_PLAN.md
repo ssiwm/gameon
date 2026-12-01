@@ -59,7 +59,11 @@ ubranie z `art_src/clothes` na drewnianym wieszaku — barki przypięte, szwy pa
 kolizji własnej (ta rozsadzała warstwy kieszeni). Kombinezon hazmat za długi na szafkę — pominięty. Pierwsza próba wypiekała kurtki w model szafki:
 w atlasie tekstura była rozmyta — dlatego gra wiesza osobne GLB (`art/items3d/hung_*.glb`, pełna rozdzielczość; `station_state3d.gd` `_hang_jackets`,
 poza `holder`). Po uwagach (kurtka przodem, zwężona do 0,42 m, była za mała względem szafki i butów): jak w szafie — trzy kurtki na szafkę bokiem
-do drzwi, na zakładkę, długość prawdziwej kurtki (×1,2: modele gry mają ok. 0,6 m od barków), spłaszczone tylko w głąb i w grubości; drążek na środku głębi. Otwarta szafka ma ciepłe światło pod półką (bez niego
+do drzwi, na zakładkę, długość 0,8 m od haka, spłaszczone tylko w głąb i w grubości; drążek na środku głębi. Po drugiej uwadze (ułożenie dobre,
+jakość za słaba): spadek pod ciężarem zgniatał korpus i rękawy w poszarpane fałdy — teraz korpus zostaje w kształcie z noszenia, a rękawy są
+obrócone z A-pozy w dół od szwu pachy (kształt rury) i osadzone krótką symulacją; siatka podzielona przed symulacją; tkanina bez metalu
+(metaliczny połysk z mapy ORM medyków); światło wnętrza z cieniem; kurtki zamkniętych szafek nie są rysowane. Granica jakości: modele ubrań
+gry (ok. 3 tys. wierzchołków, tekstury medyków 1K) — ostrzejsze z bliska wymagałyby osobnego wypieku ubrań w wyższej rozdzielczości. Otwarta szafka ma ciepłe światło pod półką (bez niego
 wnętrze było czarne). Maski przeciwgazowe usunięte z wnętrz. Odstępstwo: bez podświetlania munduru przy wyborze stroju — w szafkach wiszą stałe
 kurtki (M-65 / ratownik), nie sześć strojów; do decyzji po playteście.
 

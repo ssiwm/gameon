@@ -1535,17 +1535,25 @@ func _lockers() -> void:
 			fails.append("naszywki w świecie (%d) — miały zniknąć (L0)" % extra)
 		var hung := r.find_child("Hung", false, false)        # L3: kurtka na wieszaku w każdej szafce, wąsko w świetle wnętrza
 		var per: int = SS.HUNG_SLOTS.size()
-		if hung == null or hung.get_child_count() != 4 * per:
-			fails.append("kurtki w szafkach: %d (L3)" % (hung.get_child_count() if hung != null else 0))
+		var js: Array = []
+		if hung != null:
+			for gi in hung.get_child_count():
+				for j in hung.get_child(gi).get_children():
+					js.append([gi, j])
+		if js.size() != 4 * per:
+			fails.append("kurtki w szafkach: %d (L3)" % js.size())
 		else:
-			for k in hung.get_child_count():                 # naturalna wysokość, w obrysie swojej szafki (szerokość i głębia)
-				var j := hung.get_child(k) as Node3D
-				var i := k / per
+			if not (hung.get_node("L0") as Node3D).visible or (hung.get_node("L1") as Node3D).visible:
+				fails.append("kurtki widoczne nie tylko w otwartej szafce P1")
+			for e in js:                                     # długość HUNG_H, w obrysie swojej szafki (szerokość i głębia)
+				var i: int = e[0]
+				var k: int = i * per
+				var j := e[1] as Node3D
 				var bb: AABB = j.transform * SS._mesh_box(j)
 				var x0 := (SS.LOCKER_X0 + float(i) * SS.LOCKER_W) * SS.PX
 				var zb := -(SS.LOCKER_BACK_PX) * SS.PX
-				if not is_equal_approx(j.scale.y, SS.HUNG_LEN) or bb.position.x < x0 + 0.008 or bb.end.x > x0 + SS.LOCKER_W * SS.PX - 0.008 						or bb.position.z < zb or bb.end.z > zb + 0.45:
-					fails.append("kurtka %d w szafce %d: skala %.2f, x %.3f–%.3f (szafka %.3f–%.3f), z %.3f–%.3f" % [k, i, j.scale.y,
+				if absf(bb.size.y - SS.HUNG_H) > 0.01 or bb.position.x < x0 + 0.008 or bb.end.x > x0 + SS.LOCKER_W * SS.PX - 0.008 						or bb.position.z < zb or bb.end.z > zb + 0.45:
+					fails.append("kurtka %d w szafce %d: długość %.2f, x %.3f–%.3f (szafka %.3f–%.3f), z %.3f–%.3f" % [k, i, bb.size.y,
 							bb.position.x, bb.end.x, x0, x0 + SS.LOCKER_W * SS.PX, bb.position.z, bb.end.z])
 		if sl.inner_lights.is_empty() or (sl.inner_lights[0] as OmniLight3D).light_energy <= 0.0:
 			fails.append("brak światła we wnętrzu otwartej szafki (L3)")
