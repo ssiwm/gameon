@@ -1,0 +1,61 @@
+# Szafka osobista — refaktoring po playteście (jedna postać, czytelny świat)
+
+**Stan (2026-12-01):** plan zatwierdzony wg rekomendacji (§5). Podstawa: 1.7.744 (`WORKSHOP_HANDS_PLAN.md` I6, PR #888). Kontynuuje I6
+z poprawkami po playteście 1.7.744. Tylko prezentacja — `Profile.*` (perki, wygląd), ceny i serwer bez zmian.
+
+## 1. Diagnoza (playtest 2026-12-01)
+
+| # | Co | Problem | Gdzie |
+|---|---|---|---|
+| 1 | Naszywki od wewnątrz drzwi | 5 cm kwadraty pod ostrym kątem, bez ikon — nieczytelne; dublują kafle perków z karty | `station_state3d.gd` `_patch`, `_build_locker` |
+| 2 | Plecak, saszetka, manierka w szafkach | Modele koncepcyjne z `art_src/gear` — w zbliżeniu R1 widać niską jakość | `station_furniture.py build_locker_row` |
+| 3 | Postać przy szafce | Model rozgrywki z bliska wygląda słabo; stoi przed sąsiednią szafką bokiem / tyłem do swojej (I6 przesunął miejsce pracy, zwrot został) | `locker_station.gd work_x`, `char3d.gd WORK_YAW` |
+| 4 | 6 kafli z portretami w zakładce WYGLĄD | Ta sama postać sześć razy | `stations/locker_view.gd _build_look` |
+| 5 | Duży podgląd 3D | Potrzebny — ale ma być jedyną kopią postaci na ekranie | `Look3DView` |
+| 6 | Zdjęcie w książeczce (PERKI) | Czwarta kopia postaci | `stations/locker_view.gd` `_book_photo` |
+| 7 | Dźwięki drzwi i wieszaka nie grały | `locker_open` / `locker_close` / `hanger` wołane bez wariantu — w banku są `…_1` | `workshop_ui.gd`, `locker_view.gd` |
+
+Wizualizacja (przed / po, makieta karty) — w rozmowie z 2026-12-01; skrypt makiety poza repo.
+
+## 2. Cel
+
+Na ekranie jest jedna postać — podgląd w karcie. Szafka w świecie pokazuje tylko szafkę: otwarte drzwi, wnętrze ze skanów, kartkę R4.
+Karta węższa, szafka gracza w wolnym pasie obok niej.
+
+## 3. Etapy
+
+### L0 — sprzątanie świata (mały)
+- Bez naszywek: usunięte `_patch`, pas rzepu z generatora i naszywki z drzwi (perki tylko w karcie).
+- Wnętrza szafek bez plecaka, saszetki i manierki; zostają maska (skan Poly Haven), buty, półka, drążek, haczyki, grafik i zdjęcie.
+  Model przebudowany (`tex_vram.py`).
+- Dźwięki: `locker_open` / `locker_close` / `hanger` z wariantem (`…_1`).
+- Zostaje: cztery szafki, drzwi otwierane w świecie, wizytówki z kryptonimem, kartka R4.
+
+### L1 — postać i kadr (mały–średni)
+- Postać staje przodem do swojej szafki i poza kadrem ujęcia (miejsce pracy po prawej, za brzegiem kadru; zwrot ku ścianie).
+- Ujęcie szafki ciaśniej na otwartą szafkę gracza (drzwi i wnętrze w kadrze).
+- Test kamery: dla każdej szafki P1–P4 postać poza kadrem, szafka w wolnym pasie.
+
+### L2 — karta bez duplikatów (średni)
+- WYGLĄD: lista strojów (nazwa, stan: założone / dostępne / poziom) zamiast siatki 6 portretów; przełącznik sylwetki M / K; kolory jak dziś;
+  jeden duży podgląd — jedyna kopia postaci.
+- PERKI: książeczka bez zdjęcia; w nagłówku pieczątka szafki — numer, kryptonim, P1–P4.
+- Karta węższa (ok. 40 % ekranu), szafka gracza w wolnym pasie.
+- `--uifittest` EN/PL, pad i klawiatura bez myszy jak dziś.
+
+### L3 — mundury na wieszakach (spike, po L0–L2)
+W otwartej szafce wiszą stroje do wyboru (ubrania z `art_src/clothes` bez ciała); wybór stroju podświetla mundur. Tylko jeśli zrzuty pokażą,
+że ubrania bez ciała wyglądają dobrze — inaczej zostaje bez.
+
+## 4. Testy
+`--workshoptest` (szafki: cztery drzwi, szafka gracza otwarta przy pracy, wizytówka, bez naszywek; R4 na drzwiach), `test_hub_camera.gd`
+(postać poza kadrem szafki), `--uifittest`, `test_interact.gd`, `test_front.gd`, `test_net_session.sh` (praca przy stanowisku).
+
+## 5. Decyzje (zatwierdzone 2026-12-01 wg rekomendacji)
+
+| # | Decyzja | Wybór |
+|---|---|---|
+| 1 | Postać w kadrze szafki | **Poza kadrem** — model rozgrywki nie znosi zbliżeń; „przymierzalnia” wymagałaby lepszego modelu postaci |
+| 2 | Naszywki w świecie | **Usunąć** — perki w karcie, w świecie tylko kartka R4 |
+| 3 | Wybór stroju | **Lista + jeden podgląd** zamiast siatki 6 portretów |
+| 4 | Mundury na wieszakach | **Spike L3 po L0–L2**, decyzja po zrzutach |
