@@ -71,6 +71,7 @@ func run(m: Node) -> void:
 	await _progression()
 	await _strip_frame()
 	await _clean_job()
+	await _mount_styles()
 	await _hub_log()
 	await _station_focus()
 	await _station_state()
@@ -1093,15 +1094,15 @@ func _immersive() -> void:
 	var after: int = Profile.fit_code(Weapons.M83)
 	check("udany zakup rozlicza raz i rozpoczyna prezentację dopiero po wyniku", ui._pending_part.is_empty() and Scrap.bank == bank - Scrap.part_cost("m83_short") and after != fit and ui._d_stage._mount_time == 0)
 	var paid: int = Scrap.bank
-	ui._d_stage._process(0.56)
+	ui._d_stage._process(GunStage.MOUNT_TIME * 0.7)       # I4: stara część w pełnej skali już na tacy
 	var on_tray := false
 	for item in ui._d_stage._mount_nodes:
 		if bool(item["old"]):
 			var center: Vector3 = (item["node"] as Node3D).to_global(item["center"])
-			on_tray = on_tray or ui._d_stage._table.to_local(center).distance_to(Vector3(0.69, -0.47, -0.32)) < 0.03
+			on_tray = on_tray or center.distance_to(ui._d_stage._tray_rest(item)) < 0.03
 	check("animacja odkłada stary podzespół na fizyczną tacę", on_tray and Profile.fit_code(Weapons.M83) == after and Scrap.bank == paid)
 	ui._d_stage._process(1.0)
-	check("koniec animacji nie zapisuje ani nie rozlicza operacji ponownie", Profile.fit_code(Weapons.M83) == after and Scrap.bank == paid and ui._d_stage._mount_time < 0 and ui._d_stage._outgoing == null)
+	check("koniec animacji nie zapisuje ani nie rozlicza operacji ponownie (stara część zostaje na tacy)", Profile.fit_code(Weapons.M83) == after and Scrap.bank == paid and ui._d_stage._mount_time < 0 and ui._d_stage._outgoing != null)
 	ui._pick_slot("preset")
 	ui._save_current_preset()
 	check("zestawy zapisują aktualny montaż, nie podgląd", Profile.is_preset_fitted(key, 0))
@@ -1314,6 +1315,98 @@ func _clean_job() -> void:
 		stage.queue_free()
 	check("czyszczenie w fazach (I3): %d przebiegów, rozbiórka płasko na płótnie, brud po kolei, narzędzia, dźwięki, przerwanie, Reduce effects%s"
 		% [guns, ("" if fails.is_empty() else " — " + "; ".join(fails.slice(0, 6)))], guns >= 18 and fails.is_empty())
+
+## Montaż wg gniazda (WORKSHOP_HANDS_PLAN.md I4, gun_stage.gd `MOUNT_STYLE`): dla każdej broni z modelem i każdego gniazda z częścią z modelem —
+## styl gniazda, stara część bez kurczenia ląduje na tacy, nowa przychodzi z tacy i kończy w gnieździe z obrotem jak przed, `mount_finished` raz,
+## dźwięki stylu (pierwszy klucz z MOUNT_SOUNDS), czas ≤ 1,2 s; `skip_mount` kończy w tej samej klatce; „Reduce effects” — bez animacji.
+func _mount_styles() -> void:
+	var stage: Control = GunStage.new()
+	stage.set("bench_mode", true)
+	get_tree().root.add_child(stage)
+	stage.size = Vector2(600, 225)
+	await frames(2)
+	var heard: Array[String] = []
+	var finished := [0]
+	stage.foley.connect(func(k: String, _v: int, _d: float, _p: float) -> void: heard.append(k))
+	stage.mount_finished.connect(func() -> void: finished[0] += 1)
+	var fails: Array[String] = []
+	var runs := 0
+	var styles := {}
+	var table: Node3D = stage.get("_table")
+	for w in Weapons.COUNT:
+		var key := String(Weapons.def(w).key)
+		if not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
+			continue
+		for part in Parts.of(key):
+			var id := String(part["id"])
+			if not GunModel.has_model(id):
+				continue
+			var slot := String(part["slot"])
+			var style := String(GunStage.MOUNT_STYLE.get(slot, "default"))
+			var tag := "%s %s (%s)" % [key, id, style]
+			stage.show_gun(w, [id], "", "", false)
+			heard.clear()
+			finished[0] = 0
+			stage.animate_mount(w, [], [id])
+			if not stage.is_mounting():
+				fails.append(tag + ": brak animacji")
+				continue
+			runs += 1
+			styles[style] = true
+			var items: Array = (stage.get("_mount_nodes") as Array).duplicate()
+			var t := 0.0
+			var moved_new := false
+			var shrunk := false
+			while stage.is_mounting() and t < GunStage.MOUNT_TIME + 0.2:
+				stage._process(1.0 / 30.0)
+				t += 1.0 / 30.0
+				for item in items:
+					var n: Node3D = item["node"]
+					if not is_instance_valid(n):
+						continue
+					if bool(item["old"]) and absf(n.basis.get_scale().x - (item["basis"] as Basis).get_scale().x) > 0.001:
+						shrunk = true
+					if not bool(item["old"]) and t < 0.3 * GunStage.MOUNT_TIME and n.position.distance_to(item["base"]) > 0.01:
+						moved_new = true
+			if stage.is_mounting() or finished[0] != 1:
+				fails.append("%s: koniec po %.2f s, mount_finished ×%d" % [tag, t, finished[0]])
+			if not moved_new:
+				fails.append(tag + ": nowa część nie przyszła z tacy")
+			if shrunk:
+				fails.append(tag + ": stara część się kurczy")
+			var first := String((GunStage.MOUNT_SOUNDS[style] as Array)[0][1])
+			if not heard.has(first):
+				fails.append("%s: bez dźwięku %s (%s)" % [tag, first, str(heard)])
+			for item in items:
+				var n: Node3D = item["node"]
+				if not is_instance_valid(n):
+					continue
+				if bool(item["old"]):
+					var c: Vector3 = n.global_transform * (item["center"] as Vector3)
+					var right := table.to_global(Vector3(1.04, -0.47, -0.42)).x
+					var tray := table.to_global(Vector3(0.81, -0.47, -0.42))
+					if c.x > right - float(item["w"]) * 0.5 + 0.01 or absf(c.y - tray.y) > 0.01 or c.z < tray.z:
+						fails.append("%s: stara część nie leży na tacy (%s)" % [tag, str(c)])
+				elif n.position.distance_to(item["base"]) > 0.0005 or not n.basis.is_equal_approx(item["basis"]):
+					fails.append(tag + ": nowa część nie siedzi w gnieździe")
+			# pominięcie: każdy klawisz kończy od razu
+			stage.show_gun(w, [], "", "", false)
+			finished[0] = 0
+			stage.animate_mount(w, [id], [])
+			stage._process(0.1)
+			stage.skip_mount()
+			if stage.is_mounting() or finished[0] != 1:
+				fails.append(tag + ": skip_mount nie kończy od razu")
+			stage.cancel_mount()
+	stage.set_reduced_motion(true)
+	stage.show_gun(Weapons.M83, ["m83_drum75"], "", "", false)
+	stage.animate_mount(Weapons.M83, [], ["m83_drum75"])
+	if stage.is_mounting():
+		fails.append("Reduce effects: animacja montażu mimo wyłączenia")
+	stage.queue_free()
+	check("montaż wg gniazda (I4): %d przebiegów, style %s, taca w pełnej skali, z tacy do gniazda, dźwięki, pominięcie, Reduce effects%s"
+		% [runs, ",".join(styles.keys()), ("" if fails.is_empty() else " — " + "; ".join(fails.slice(0, 6)))],
+		runs >= 20 and styles.size() >= 4 and fails.is_empty())
 
 
 ## Po jednej części z modelem na gniazdo — ta o najdłuższej bryle (bęben, długa lufa, tłumik): najtrudniejszy kadr.

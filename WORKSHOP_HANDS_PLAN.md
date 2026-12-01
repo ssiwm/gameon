@@ -1,6 +1,6 @@
 # Ręce przy stole — jedna broń, praca widoczna w świecie (stanowiska Kryjówki, etap 2)
 
-**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
+**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
 (R0–R5 wdrożone, spike R3 przegrał — zostaje SubViewport) i `STATION_CARDS_PLAN.md`. Zmienia się **tylko prezentacja**: `Scrap.*`,
 `Profile.*`, czasy, ceny i rozstrzyganie przez serwer zostają (GDD §16.0a). Decyzje z §6 rozstrzygnięte wg rekomendacji (2026-12-01).
 
@@ -107,7 +107,9 @@ kroku czyszczenia = cel, a reszty bez zmian, rozłożona broń w kadrze (`FILL_W
 - Napis „Zamontowano: …” i pieczątka dopiero w `mount_finished` (w headless i przy „Reduce effects” od razu, jak dziś).
 - Dźwięki przez sygnał `foley` → `ui._station_sound` (koniec `Audio.play(..., BUS_UI)` w `gun_stage.gd`).
 
-**Testy:** `--workshoptest`: po montażu stan profilu natychmiast (animacja nie opóźnia zapisu), `skip_mount` kończy w tej samej klatce,
+**Wdrożone w 1.7.740.** Odstępstwa: stara część leży na tacy (nie obok niej) z prawym brzegiem przy prawym rancie — obok tacy wchodziła pod zwisające części broni; zostaje tam do następnego podglądu części (wtedy taca pokazuje nową). Nowa część przychodzi z tacy (tam leżała w podglądzie). Dźwięki gwintu, szyny i wybijaka to na razie `mech_*` i suchy trzask — właściwe dojdą w I7. Wybijak pochylony ku górze kadru, bo z góry widać by tylko jego czoło.
+
+**Testy (plan):** `--workshoptest`: po montażu stan profilu natychmiast (animacja nie opóźnia zapisu), `skip_mount` kończy w tej samej klatce,
 napis po `mount_finished`, dźwięk montażu w `BUS_WORLD` przy stole (jak sprawdzenia R2). `workbench_qa.gd --qa-mount` — klatki co 0,12 s
 dla czterech stylów (M-83: `feed`, `muzzle`, `stock`; broń z optyką: `rail`).
 

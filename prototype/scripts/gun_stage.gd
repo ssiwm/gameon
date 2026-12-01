@@ -89,6 +89,9 @@ const STRIP_RANK := {"feed": 0, "mag": 0, "tube": 0, "tank": 0, "action": 1, "bo
 const STRIP_AXIAL := ["muzzle", "tip", "barrel", "front", "stock", "grip", "tube"]
 const STRIP_FEED := ["feed", "mag", "tube", "tank"]
 const STRIP_ACTION := ["action", "bolt", "pump"]
+## Montaż wg gniazda (I4): magazynek wypada i wchodzi z zakołysaniem, lufa i wylot się wykręcają, celownik zsuwa po szynie, kolbę zdejmuje wybijak.
+const MOUNT_STYLE := {"feed": "drop", "barrel": "screw", "muzzle": "screw", "optic": "rail", "stock": "punch"}
+const MOUNT_TIME := 1.2                       ## s — cały montaż (zdjęcie, wymiana przez tacę, założenie); każdy klawisz kończy od razu
 
 ## kierunek zdejmowania części z gniazda (układ broni: x wzdłuż lufy, y w górę)
 const PULL_DIR := {
@@ -123,6 +126,7 @@ var _drag_distance := 0.0
 var _outgoing: Node3D
 var _mount_nodes: Array = []
 var _mount_time := -1.0
+var _mount_last := -1.0                       ## faza montażu w poprzedniej klatce — zdarzenia dźwiękowe stylu
 var _view: TextureRect
 var _pivot: Node3D
 var _model: Node3D
@@ -165,6 +169,7 @@ var _brush: Node3D
 var _rag: Node3D
 var _oiler: Node3D
 var _cloth: MeshInstance3D
+var _punch: Node3D                            ## wybijak (montaż kolby, I4) — w układzie modelu jak narzędzia czyszczenia
 var _strip_k := 1.0                           ## kadr rozłożonej broni: skala i środek; między nim a kadrem złożonej przechodzimy płynnie z _strip
 var _strip_c := Vector3.ZERO
 
@@ -519,6 +524,8 @@ func set_reduced_motion(on: bool) -> void:
 		_camera.position = Vector3(0, 0, CAM_DIST)
 
 ## Wyłącznie efekt po zatwierdzonym montażu. Nigdy nie zapisuje profilu ani nie obciąża banku.
+## Od I4 (WORKSHOP_HANDS_PLAN.md) ruch zależy od gniazda (MOUNT_STYLE): magazynek wypada i wchodzi z zakołysaniem, lufa i wylot się
+## wykręcają, celownik zsuwa po szynie, kolbę zdejmuje wybijak. Stara część w pełnej skali ląduje na tacy, nowa przychodzi z tacy.
 func animate_mount(w: int, before: Array, after: Array) -> void:
 	cancel_mount()
 	if reduced_motion or not is_visible_in_tree() or w != _weapon or not is_instance_valid(_model):
@@ -534,34 +541,199 @@ func animate_mount(w: int, before: Array, after: Array) -> void:
 		var new_id := _slot_id(after, String(slot))
 		if old_id == new_id:
 			continue
-		for node in _slot_targets(_outgoing, key, old_id, String(slot)):
-			old_targets.append(node)
-			var center := Vector3.ZERO
-			var count := 0
-			for mesh in ([node] if node is MeshInstance3D else []) + node.find_children("*", "MeshInstance3D", true, false):
-				center += (mesh as Node3D).global_transform * (mesh as MeshInstance3D).get_aabb().get_center()
-				count += 1
-			center /= float(maxi(1, count))
-			_mount_nodes.append({"node": node, "base": node.position, "scale": node.scale,
-				"center": node.global_transform.affine_inverse() * center, "dir": PULL_DIR.get(slot, Vector3.UP), "old": true})
-		for node in _slot_targets(_model, key, new_id, String(slot)):
-			_mount_nodes.append({"node": node, "base": node.position, "dir": PULL_DIR.get(slot, Vector3.UP), "old": false})
+		var style := String(MOUNT_STYLE.get(String(slot), "default"))
+		for pair in [[_outgoing, old_id, true], [_model, new_id, false]]:
+			for node in _slot_targets(pair[0], key, String(pair[1]), String(slot)):
+				if bool(pair[2]):
+					old_targets.append(node)
+				_mount_nodes.append(_mount_item(node, String(slot), style, bool(pair[2])))
 	for mesh in _outgoing.find_children("*", "MeshInstance3D", true, false):
 		mesh.visible = old_targets.any(func(target: Node) -> bool: return target == mesh or target.is_ancestor_of(mesh))
+	if _mount_nodes.is_empty():
+		cancel_mount()
+		return
 	_mount_time = 0.0
-	if DisplayServer.get_name() != "headless":
-		Audio.play("mech_mag_out_1" if _slot_id(before, "feed") != _slot_id(after, "feed") else "mech_regrip_1", Audio.BUS_UI, -13.0)
+	_mount_last = -1.0
+
+## Wpis ruchu montażu dla węzła części: położenie i obrót wyjściowy, środek siatek w układzie węzła, szerokość i połowa grubości w świecie.
+func _mount_item(node: Node3D, slot: String, style: String, old: bool) -> Dictionary:
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	for mesh in ([node] if node is MeshInstance3D else []) + node.find_children("*", "MeshInstance3D", true, false):
+		var box: AABB = (mesh as MeshInstance3D).get_aabb()
+		for i in 8:
+			var p: Vector3 = (mesh as Node3D).global_transform * box.get_endpoint(i)
+			lo = lo.min(p)
+			hi = hi.max(p)
+	var center := (lo + hi) * 0.5 if lo.x < INF else node.global_position
+	return {"node": node, "base": node.position, "basis": node.basis, "center": node.global_transform.affine_inverse() * center,
+		"dir": PULL_DIR.get(slot, Vector3.UP), "slot": slot, "style": style, "old": old,
+		"w": (hi.x - lo.x) if lo.x < INF else 0.1, "half": (hi.z - lo.z) * 0.5 if lo.x < INF else 0.02}
 
 func cancel_mount() -> void:
 	for item in _mount_nodes:
 		if not bool(item["old"]) and is_instance_valid(item["node"]):
 			(item["node"] as Node3D).position = item["base"]
+			(item["node"] as Node3D).basis = item["basis"]
 	_mount_nodes.clear()
 	if is_instance_valid(_outgoing):
 		_outgoing.get_parent().remove_child(_outgoing)
 		_outgoing.queue_free()
 	_outgoing = null
 	_mount_time = -1.0
+	if _punch != null:
+		_punch.visible = false
+
+## Montaż trwa (animacja części); panel wstrzymuje do jego końca napis „Zamontowano”.
+func is_mounting() -> bool:
+	return _mount_time >= 0.0
+
+## Koniec animacji montażu od razu (dowolny klawisz albo klik w trakcie): stara część na tacy, nowa w gnieździe, `mount_finished`.
+func skip_mount() -> void:
+	if _mount_time < 0.0:
+		return
+	_mount_time = MOUNT_TIME
+	_tick_mount(0.0)
+
+## Przesunięcie (układ rodzica węzła) i obrót części w stylu `style` przy postępie `u` (0 — w gnieździe, 1 — zdjęta, gotowa do drogi).
+## Ten sam ruch od tyłu zakłada nową część. `item["dir"]` — kierunek zdejmowania z gniazda (PULL_DIR).
+func _style_pose(item: Dictionary, u: float, out: bool) -> Array:
+	var dir: Vector3 = item["dir"]
+	var basis: Basis = item["basis"]
+	match String(item["style"]):
+		"drop":                                             # zatrzask, magazynek opada; zakładany wchodzi przechylony i dokołysuje się
+			if out:
+				var nudge := dir * 0.004 * sin(PI * clampf(u / 0.25, 0.0, 1.0))
+				var fall := clampf((u - 0.25) / 0.75, 0.0, 1.0)
+				return [nudge + dir * 0.09 * fall * fall, basis * Basis(Vector3.BACK, 0.25 * fall)]
+			var slide := 1.0 - smoothstep(0.0, 0.6, 1.0 - u)
+			var rock := 1.0 - smoothstep(0.5, 1.0, 1.0 - u)
+			return [dir * 0.07 * slide, basis * Basis(Vector3.BACK, 0.26 * rock)]
+		"screw":                                            # dwa obroty wokół osi przewodu przy wysuwaniu z gwintu
+			return [dir * 0.05 * u, basis * Basis(Vector3.RIGHT, (-1.0 if out else 1.0) * TAU * 2.0 * u)]
+		"rail":                                             # dźwignia, zsunięcie po szynie ku tyłowi, uniesienie
+			var jolt := Vector3.UP * 0.004 * sin(PI * clampf(u / 0.2, 0.0, 1.0))
+			var e := smoothstep(0.2, 0.85, u)
+			return [jolt + Vector3(-_fwd * 0.08 * e, 0.025 * smoothstep(0.7, 1.0, u), 0.0), basis]
+		"punch":                                            # wybijak wybija kołek (pierwsze 45 %), kolba zsuwa się wzdłuż broni
+			return [dir * 0.09 * smoothstep(0.45, 1.0, u), basis]
+	return [dir * 0.1 * smoothstep(0.0, 1.0, u), basis]
+
+## Zdarzenia dźwiękowe stylu: [faza całego montażu 0..1, klucz, warianty, dB, wysokość]. Faza 0–0,38 zdejmowanie, 0,62 stara na tacy,
+## 0,55–1 zakładanie. Dźwięki szczotki gwintu i wybijaka dojdą w I7 — do tego czasu `mech_*` i suchy trzask.
+const MOUNT_SOUNDS := {
+	"drop": [[0.0, "mech_mag_release", 2, -9.0, 1.0], [0.62, "mech_mag_out", 2, -12.0, 0.9], [0.98, "mech_mag_in", 3, -8.0, 1.0]],
+	"screw": [[0.0, "mech_regrip", 2, -12.0, 0.8], [0.2, "mech_regrip", 2, -14.0, 0.9], [0.62, "mech_regrip", 2, -14.0, 0.7],
+		[0.8, "mech_regrip", 2, -14.0, 1.0], [0.98, "mech_regrip", 2, -11.0, 1.25]],
+	"rail": [[0.0, "mech_mag_release", 2, -12.0, 1.35], [0.62, "mech_regrip", 2, -14.0, 0.7], [0.98, "mech_mag_release", 2, -11.0, 1.45]],
+	"punch": [[0.06, "dry_fire", 0, -9.0, 0.55], [0.13, "dry_fire", 0, -9.0, 0.6], [0.62, "mech_regrip", 2, -14.0, 0.7],
+		[0.86, "dry_fire", 0, -9.0, 0.55], [0.94, "dry_fire", 0, -9.0, 0.6]],
+	"default": [[0.0, "mech_regrip", 2, -12.0, 1.0], [0.62, "mech_regrip", 2, -14.0, 0.7], [0.98, "mech_regrip", 2, -11.0, 1.2]],
+}
+
+## Środek części leżącej na tacy (świat): pełna skala, prawy brzeg najwyżej przy prawym rancie tacy, na gumowym dnie.
+func _tray_rest(item: Dictionary) -> Vector3:
+	var rest := _table.to_global(Vector3(0.81, -0.47, -0.42))
+	var right := _table.to_global(Vector3(1.04, -0.47, -0.42)).x
+	rest.x = minf(rest.x, right - float(item["w"]) * 0.5)
+	rest.z += float(item["half"]) + 0.002
+	return rest
+
+## Położenie węzła (układ rodzica), przy którym środek jego siatek wypada w punkcie świata `world`.
+func _node_at(item: Dictionary, world: Vector3, basis: Basis) -> Vector3:
+	var node: Node3D = item["node"]
+	return (node.get_parent() as Node3D).to_local(world) - basis * (item["center"] as Vector3)
+
+## Klatka montażu: zdejmowanie wg stylu, droga starej części na tacę i nowej z tacy (łuk ku kamerze), zakładanie, dźwięki, wybijak.
+func _tick_mount(delta: float) -> void:
+	if _mount_time < 0.0:
+		return
+	_mount_time += delta
+	var phase := clampf(_mount_time / MOUNT_TIME, 0.0, 1.0)
+	var styles := {}
+	if _punch != null:
+		_punch.visible = false
+	for item in _mount_nodes:
+		var node: Node3D = item["node"]
+		if not is_instance_valid(node):
+			continue
+		styles[String(item["style"])] = true
+		var base: Vector3 = item["base"]
+		var old := bool(item["old"])
+		if old:
+			var u := clampf(phase / 0.38, 0.0, 1.0)
+			var pose: Array = _style_pose(item, u, true)
+			var detached: Vector3 = base + (pose[0] as Vector3)
+			if not bench_mode:                                   # podgląd bez tacy: zdjęta część znika
+				node.position = detached
+				node.basis = pose[1]
+				node.visible = phase < 0.38
+				continue
+			var s := smoothstep(0.38, 0.62, phase)
+			var from := (node.get_parent() as Node3D).to_global(detached + (pose[1] as Basis) * (item["center"] as Vector3))
+			var rest := _tray_rest(item)
+			var bounce := 0.012 * absf(sin(PI * 2.0 * clampf((phase - 0.62) / 0.12, 0.0, 1.0))) * (1.0 - clampf((phase - 0.62) / 0.12, 0.0, 1.0))
+			var world := from.lerp(rest, s) + Vector3(0.0, 0.0, 0.22 * sin(PI * s) + bounce)
+			var basis: Basis = _blend_basis(pose[1], item["basis"], s)
+			node.basis = basis
+			node.position = _node_at(item, world, basis)
+		else:
+			var u := clampf((1.0 - phase) / 0.45, 0.0, 1.0)  # 1 przy fazie 0,55 (zdjęta), 0 przy 1 (w gnieździe)
+			var pose: Array = _style_pose(item, u, false)
+			var start: Vector3 = base + (pose[0] as Vector3)
+			if bench_mode and phase < 0.55:                      # z tacy do gniazda
+				var s := smoothstep(0.3, 0.55, phase)
+				var tray := _tray_rest(item)
+				var to := (node.get_parent() as Node3D).to_global(start + (pose[1] as Basis) * (item["center"] as Vector3))
+				var world := tray.lerp(to, s) + Vector3(0.0, 0.0, 0.22 * sin(PI * s))
+				node.basis = pose[1]
+				node.position = _node_at(item, world, pose[1])
+			else:
+				node.basis = pose[1]
+				node.position = start
+				node.visible = bench_mode or phase >= 0.55
+		if String(item["style"]) == "punch" and _punch != null and ((old and phase < 0.2) or (not old and phase > 0.8)):
+			_place_punch(item, phase)
+	for st in styles:                                          # dźwięki stylu raz na montaż
+		for ev in MOUNT_SOUNDS.get(st, []):
+			if _mount_last < float(ev[0]) and phase >= float(ev[0]):
+				foley.emit(String(ev[1]), int(ev[2]), float(ev[3]), float(ev[4]))
+	_mount_last = phase
+	if phase >= 1.0:
+		for item in _mount_nodes:                               # nowa część dokładnie w gnieździe; stara zostaje na tacy
+			if not bool(item["old"]) and is_instance_valid(item["node"]):
+				(item["node"] as Node3D).position = item["base"]
+				(item["node"] as Node3D).basis = item["basis"]
+				(item["node"] as Node3D).visible = true
+		_mount_nodes = _mount_nodes.filter(func(i: Dictionary) -> bool: return bool(i["old"]) and bench_mode)
+		_mount_time = -1.0
+		if _punch != null:
+			_punch.visible = false
+		if not bench_mode and is_instance_valid(_outgoing):
+			_outgoing.get_parent().remove_child(_outgoing)
+			_outgoing.queue_free()
+			_outgoing = null
+		mount_finished.emit()
+
+## Wybijak (styl „punch”): przed złączem kolby z korpusem, dwa stuknięcia przy zdejmowaniu (faza 0–0,2) i przy zakładaniu (0,8–1).
+func _place_punch(item: Dictionary, phase: float) -> void:
+	var node: Node3D = item["node"]
+	var model: Node3D = node.get_parent() as Node3D
+	while model != null and model != _model and model != _outgoing:
+		model = model.get_parent() as Node3D
+	if model == null:
+		return
+	var local := model.to_local(node.global_transform * (item["center"] as Vector3))
+	var half := float(item["w"]) * 0.5 / maxf(0.001, model.scale.x)    # przedni koniec kolby — złącze z korpusem
+	var joint := Vector3(local.x + _fwd * half, local.y, local.z)
+	var u := clampf(phase / 0.2, 0.0, 1.0) if phase < 0.2 else clampf((phase - 0.8) / 0.2, 0.0, 1.0)
+	_punch.visible = true
+	_punch.position = joint + Vector3(0.0, 0.0, 0.03 + 0.025 * absf(sin(TAU * 2.0 * u)))
+	_punch.rotation = Vector3(-0.6, 0.0, 0.0)
+
+## Obrót pośredni dwóch baz z zachowaniem skali (węzły z GLB mogą mieć skalę w bazie, a `Basis.slerp` wymaga ortonormalnej).
+static func _blend_basis(a: Basis, b: Basis, s: float) -> Basis:
+	return Basis(a.get_rotation_quaternion().slerp(b.get_rotation_quaternion(), s)) * Basis.from_scale(a.get_scale().lerp(b.get_scale(), s))
 
 ## Rodzaj podzespołu: nazwa po „__” (`gun_m83__mag` → „mag”) albo gniazdo zamontowanej części (`gunpart_<id>`).
 func _comp_kind(n: Node) -> String:
@@ -909,6 +1081,8 @@ func _show_tray(id: String, slot: String) -> void:
 	if sig == _tray_sig:
 		return
 	_tray_sig = sig
+	if id != "" and not is_mounting() and is_instance_valid(_outgoing):
+		cancel_mount()                                           # stara część z ostatniego montażu schodzi z tacy przed podglądem następnej
 	if is_instance_valid(_tray_model):
 		_table.remove_child(_tray_model)
 		_tray_model.queue_free()
@@ -996,28 +1170,7 @@ func _process(delta: float) -> void:
 			n.position = (h["base"] as Vector3) + off
 	# czyszczenie (I3): podzespoły na płótno i z powrotem; podświetlony dostaje to samo przesunięcie do swojego wysunięcia
 	_tick_clean(delta)
-	if _mount_time >= 0.0:
-		_mount_time += delta
-		var phase := clampf(_mount_time / 0.8, 0.0, 1.0)
-		for item in _mount_nodes:
-			if not is_instance_valid(item["node"]):
-				continue
-			var node: Node3D = item["node"]
-			if bool(item["old"]) and bench_mode:
-				var transfer := smoothstep(0.25, 0.7, phase)
-				node.scale = (item["scale"] as Vector3).lerp((item["scale"] as Vector3) * 0.45, transfer)
-				var tray := (node.get_parent() as Node3D).to_local(_table.to_global(Vector3(0.69, -0.47, -0.32)))
-				var target := tray - node.basis * (item["center"] as Vector3)
-				var removed: Vector3 = item["base"] + item["dir"] * smoothstep(0.0, 0.3, phase) * 0.14
-				node.position = removed.lerp(target, transfer)
-			else:
-				var amount := smoothstep(0.0, 0.55, phase) if bool(item["old"]) else 1.0 - smoothstep(0.55, 1.0, phase)
-				node.position = (item["base"] as Vector3) + (item["dir"] as Vector3) * amount * 0.14
-		if phase >= 1.0:
-			cancel_mount()
-			if DisplayServer.get_name() != "headless":
-				Audio.play("mech_mag_in_1", Audio.BUS_UI, -12.0)
-			mount_finished.emit()
+	_tick_mount(delta)                                       # montaż wg gniazda (I4)
 	_glow.set_shader_parameter("strength", 0.65 if bench_mode or reduced_motion else 0.6 + 0.4 * sin(_t * 4.0))
 	_view.modulate = Color(0.42, 0.46, 0.52) if _locked else Color.WHITE
 	_lamp.light_energy = 1.3 if _locked and bench_mode else (2.5 if _locked or bench_mode else 5.0)
@@ -1188,7 +1341,11 @@ func _build_tools() -> void:
 	_cloth.material_override = _bench_material(Color("3a3529"), true)   # płótno z fakturą, ciemne — lampa podglądu nie robi z niego plamy
 	_cloth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_tools.add_child(_cloth)
-	for t in [_rod, _brush, _rag, _oiler, _cloth]:
+	_punch = Node3D.new()                                      # początek w czubku, trzpień ku kamerze
+	_tools.add_child(_punch)
+	_bench_rod(_punch, 0.08, 0.005, Vector3(0.0, 0.0, 0.04), 0.0, steel, true)
+	_bench_rod(_punch, 0.014, 0.01, Vector3(0.0, 0.0, 0.087), 0.0, steel, true)
+	for t in [_rod, _brush, _rag, _oiler, _cloth, _punch]:
 		(t as Node3D).visible = false
 
 ## Płótno pod rozłożoną bronią (podgląd stołu konserwacji; ława ma matę): obrys rozłożonej broni z zapasem, tuż za nią.
