@@ -71,8 +71,9 @@ func focus_frame(aspect: float, band: Vector2) -> Dictionary:
 func focus_target() -> Vector3:
 	return StationShot.target(global_position, models, shot)
 
-## Gdzie stoi pracujący (x w px świata) — przy lewym końcu stołu; bez `work` — znacznik stanowiska.
-func work_x() -> float:
+## Gdzie stoi pracujący (x w px świata) — przy lewym końcu stołu; bez `work` — znacznik stanowiska. `_p` — który gracz (szafki: każdy
+## przy swojej, locker_station.gd); null — gracz lokalny.
+func work_x(_p: Node2D = null) -> float:
 	return global_position.x + _main_dx() + float(work.get("edge", -WORK_IN)) + WORK_IN
 
 ## Dłonie na blacie względem stóp pracującego, w metrach i w osiach świata 3D (x w prawo, y w górę, z ku kamerze — z bezwzględne,

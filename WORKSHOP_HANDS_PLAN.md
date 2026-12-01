@@ -1,6 +1,6 @@
 # Ręce przy stole — jedna broń, praca widoczna w świecie (stanowiska Kryjówki, etap 2)
 
-**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740, I1 w 1.7.741, I7 w 1.7.742 (odsłuch 2026-12-01: wszystkie nagrania przyjęte), I2 w 1.7.743. **I5 (postać pracuje) usunięte z planu (decyzja 2026-12-01: postaci w tym planie nie ruszamy)** — także naszywki na postaci i przebieranie w I6. Został I6. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
+**Stan (2026-12-01):** plan przyjęty; I3 wdrożone w 1.7.739, I4 w 1.7.740, I1 w 1.7.741, I7 w 1.7.742 (odsłuch 2026-12-01: wszystkie nagrania przyjęte), I2 w 1.7.743, I6 w 1.7.744 — plan wykonany. **I5 (postać pracuje) usunięte z planu (decyzja 2026-12-01: postaci w tym planie nie ruszamy)** — także naszywki na postaci i przebieranie w I6. Plan wykonany; dalej playtest. Podstawa: 1.7.738 (`25763058`). Kontynuuje `WORKSHOP_IMMERSION_PLAN.md`
 (R0–R5 wdrożone, spike R3 przegrał — zostaje SubViewport) i `STATION_CARDS_PLAN.md`. Zmienia się **tylko prezentacja**: `Scrap.*`,
 `Profile.*`, czasy, ceny i rozstrzyganie przez serwer zostają (GDD §16.0a). Decyzje z §6 rozstrzygnięte wg rekomendacji (2026-12-01).
 
@@ -183,7 +183,13 @@ przejścia zamyka od razu; `--uifittest` — karty ławy mieszczą się po przes
 5. Sygnał R4 („!” na kartce) zastąpiony stanem drzwi: niewydane perki = naszywki przypięte na drzwiach, drzwi uchylone.
 6. Karta (książeczka wojskowa) węższa, przy szafce; kafle perków zostają jako UI dostępności (pad, klawiatura, czytniki).
 
-**Testy:** `--workshoptest` — szafka właściciela otwiera się, inne nie; naszywki na drzwiach = niezałożone, na rękawie kurtki = założone;
+**Wdrożone w 1.7.744.** Odstępstwa: kryptonim na wizytówce to `Label3D` na drzwiach (nie tekstura z kartek w świecie); pas rzepu na plecach
+szafki zamiast rękawa kurtki (w szafkach nie ma modelu kurtki — naszywki na rzepie czytają się tak samo); naszywki to kwadraty w kolorze perku
+z obszyciem i paskiem, bez rysunku ikony (ikona perku jest rysowana w 2D, a tekstura z niej wymagałaby podglądu na każdy perk); pracujący staje
+przed sąsiednią szafką (`locker_station.gd work_x(p)`), bo przed własną zasłaniał wnętrze plecakiem; kartka R4 zostaje (na drzwiach szafki
+lokalnego gracza) obok uchylenia; karta książeczki bez zmian szerokości. Model 4 szafek: 44,8 tys. trójkątów.
+
+**Testy (plan):** `--workshoptest` — szafka właściciela otwiera się, inne nie; naszywki na drzwiach = niezałożone, na rękawie kurtki = założone;
 `test_net_session.sh` — czterech graczy = cztery szafki; `--uifittest` — tabliczki z kryptonimem EN/PL mieszczą się; zrzuty `--stateshots`.
 
 ## 5. Kolejność i koszt

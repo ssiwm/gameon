@@ -111,7 +111,8 @@ func _act_look() -> void:
 	if Profile.look == c:
 		ui._say(tr("Already wearing %s.") % Look.display_name(c), UiTheme.MUTED)
 	elif Profile.set_look(c):
-		ui._success_fx()
+		ui._success_fx(-4.0, false)
+		ui._station_sound("hanger", 0, -4.0)                 # I6: zmiana stroju — brzęk wieszaka w szafce
 		ui._say(tr("%s (%s) equipped.") % [Look.display_name(c), tr(Look.gender_id(c).capitalize())], UiTheme.OK)
 	else:
 		ui._say(tr("Unlocks at level %d.") % Look.unlock_level(c), UiTheme.DANGER)

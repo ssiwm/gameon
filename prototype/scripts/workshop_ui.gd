@@ -67,7 +67,7 @@ const AMMO_FIELDS := {
 }
 ## Dźwięk udanej operacji przy stanowisku (obok potwierdzenia UI): [nagranie, liczba wariantów; 0 = jedno bez numeru].
 const STATION_SOUNDS := {"bench": ["mech_mag_in", 3], "service": ["mech_bolt_fwd", 3], "press": ["reload_shell", 3], "pyro": ["item_pickup", 0],
-	"lab": ["reload_cell", 2], "lathe": ["mech_bolt_back", 2], "locker": ["item_pickup", 0]}
+	"lab": ["reload_cell", 2], "lathe": ["mech_bolt_back", 2], "locker": ["velcro", 2]}     # szafka: naszywka na rzep (I6)
 const FUSE_NAMES := ["SHORT", "MID", "LONG"]                 ## „MEDIUM” ma już tłumaczenie żeńskie (jakość efektów) — zapalnik jest męski
 ## Pracownia i tokarka: droga części broni specjalnej od próbek do montażu.
 const LAB_STEPS := ["SAMPLES", "RESEARCH", "SCHEMATIC", "LATHE", "BENCH"]
@@ -587,6 +587,8 @@ func open(mode := "bench") -> void:
 		_sup_sel = int(allowed[0])
 	_bind_station()
 	_set_working(_mode)
+	if _mode == "locker":
+		_station_sound("locker_open", 0, -4.0)            # I6: drzwi szafki gracza otwierają się w świecie (station_state3d.gd)
 	Settings.block_game_input(true)
 	_prev_mouse = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE            # w grze celownik zastępuje kursor; panel potrzebuje myszy
@@ -637,6 +639,8 @@ func close() -> void:
 	if not _open:
 		return
 	_unbind_station()
+	if _mode == "locker":
+		_station_sound("locker_close", 0, -4.0)           # przed `_set_working("")` — dźwięk jeszcze przy szafkach
 	_set_working("")
 	# R5: ile gracz był przy stanowisku i po ilu sekundach zrobił pierwszą rzecz (-1 — nic) — czy zbliżenie kamery (R1) pomaga, czy spowalnia
 	Scrap.note_station_end(_mode, (Time.get_ticks_msec() - _open_ms) / 1000.0, (_first_act_ms - _open_ms) / 1000.0 if _first_act_ms >= 0 else -1.0)

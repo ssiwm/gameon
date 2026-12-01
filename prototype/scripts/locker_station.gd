@@ -5,8 +5,8 @@ extends "res://scripts/station.gd"
 
 const REACH_X := 40.0
 const REACH_Y := 40.0
-## Modele 3D stanowiska (view3d.gd, grupa „station_props”; źródła: Meshy — rząd trzech szafek z otwartą środkową (kurtka, hełm, zdjęcia,
-## buty) i ławka szatniowa; `tools/prep_items3d.py`): [model z art/items3d/, przesunięcie x w pikselach świata, głębia z w m].
+## Modele 3D stanowiska (view3d.gd, grupa „station_props”; tools/station_furniture.py — od I6 rząd czterech zamkniętych szafek, po jednej
+## na gracza, i ławka szatniowa): [model z art/items3d/, przesunięcie x w pikselach świata, głębia z w m].
 ## Szafki stoją trochę na prawo od znacznika, żeby gracz przy [E] nie zasłaniał otwartej, ławka po lewej — dalej polowe łóżko i krzesło
 ## świetlicy. Bez modeli: trzy szafki z przedmiotów HD (`props`).
 const MODELS := [["locker_row", 8.0, -1.1], ["locker_bench", -15.0, -0.6]]
@@ -21,6 +21,43 @@ func _init() -> void:
 	model_check = MODEL_CHECK
 	props = [["locker", -0.9], ["locker", 0.0], ["locker", 0.9]]   # zapas, gdy brak modeli 3D
 	key_box = Rect2(-16.0, -36.0, 32.0, 36.0)
+
+## I6 (WORKSHOP_HANDS_PLAN.md): cztery szafki, szafka i = gracz P(i+1) (`display_id`) — kamera R1 celuje w szafkę lokalnego gracza, a każdy
+## pracujący staje tuż na prawo od swojej (drzwi na lewym zawiasie otwierają się w lewo, wnętrze zostaje odsłonięte).
+const LOCKER_N := 4
+const LOCKER_W := 0.476 / 0.082                    ## szerokość szafki [px] (station_furniture.py LOCKER_W)
+const LOCKER_X0 := -LOCKER_N * LOCKER_W * 0.5      ## lewy brzeg rzędu względem środka modelu [px]
+
+static func locker_of(p: Node2D) -> int:
+	return clampi(int(p.get("display_id")) - 1, 0, LOCKER_N - 1) if p != null else 0
+
+func _local_index() -> int:
+	if not is_inside_tree():
+		return 0
+	for p in get_tree().get_nodes_in_group("players"):
+		if not bool(p.get("is_bot")) and (p as Node).is_multiplayer_authority():
+			return locker_of(p as Node2D)
+	return 0
+
+## Środek szafki `i` względem środka modelu rzędu [px].
+static func locker_dx(i: int) -> float:
+	return LOCKER_X0 + (float(i) + 0.5) * LOCKER_W
+
+func _models_at(i: int) -> Array:
+	var m := models.duplicate(true)
+	if not m.is_empty():
+		m[0][1] = float(m[0][1]) + locker_dx(i)
+	return m
+
+func focus_frame(aspect: float, band: Vector2) -> Dictionary:
+	return StationShot.frame(global_position, _models_at(_local_index()), shot, aspect, band)
+
+func focus_target() -> Vector3:
+	return StationShot.target(global_position, _models_at(_local_index()), shot)
+
+func work_x(p: Node2D = null) -> float:
+	var i := locker_of(p) if p != null else _local_index()
+	return global_position.x + _main_dx() + locker_dx(i) + LOCKER_W * 0.5 + 9.0   # przed sąsiednią szafką: plecak nie zasłania wnętrza
 
 ## Podpowiedź paska akcji, gdy szafka jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
 func interact_hint(_me: Node2D) -> Dictionary:

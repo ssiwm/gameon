@@ -619,7 +619,7 @@ func _update_char3d() -> void:
 		_c3_probe = _foot_probe
 	c3d.terrain(global_position.y, _c3_probe if grounded and not dead and not _no_terrain else Callable())
 	var ws := work_station()
-	var working := ws != null and not dead and absf(global_position.x - float(ws.work_x())) < 3.0
+	var working := ws != null and not dead and absf(global_position.x - float(ws.work_x(self))) < 3.0
 	c3d.work = 1.0 if working else 0.0
 	if ws != null:
 		c3d.work_hand = ws.work_hand()
@@ -667,7 +667,7 @@ func _station_sound_play(key: String, variants: int, vol_db: float, pitch: float
 	var ws := work_station()
 	if ws == null and st_key != "":
 		ws = Station.find(get_tree(), st_key, global_position)    # karta już zamknięta (`station` pusty), dźwięk z chwili pracy
-	var at := ws.global_position + Vector2(float(ws.work_x()) - ws.global_position.x + 8.0, -14.0) if ws != null else global_position + Vector2(0.0, -14.0)
+	var at := ws.global_position + Vector2(float(ws.work_x(self)) - ws.global_position.x + 8.0, -14.0) if ws != null else global_position + Vector2(0.0, -14.0)
 	last_station_sound = at
 	if variants > 0:
 		Audio.play_variant_at(key, variants, at, Audio.BUS_WORLD, vol_db, pitch)
@@ -1167,7 +1167,7 @@ func work_station() -> Node2D:
 func _work_brain(delta: float) -> void:
 	is_reviving = false
 	crouching = false
-	var dx := float(_work_st.work_x()) - global_position.x
+	var dx := float(_work_st.work_x(self)) - global_position.x
 	velocity.x = clampf(dx / maxf(delta, 0.001), -WORK_WALK, WORK_WALK) if absf(dx) > 0.5 else 0.0
 	aim_dir = Vector2(1.0, 0.35).normalized()              # stół leży na prawo od miejsca pracy: zwrot w prawo, wzrok na blat
 	_run_vx = velocity.x
