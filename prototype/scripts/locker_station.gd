@@ -21,12 +21,17 @@ func _init() -> void:
 	model_check = MODEL_CHECK
 	props = [["locker", -0.9], ["locker", 0.0], ["locker", 0.9]]   # zapas, gdy brak modeli 3D
 	key_box = Rect2(-16.0, -36.0, 32.0, 36.0)
+	shot = SHOT
 
-## I6 (WORKSHOP_HANDS_PLAN.md): cztery szafki, szafka i = gracz P(i+1) (`display_id`) — kamera R1 celuje w szafkę lokalnego gracza, a każdy
-## pracujący staje tuż na prawo od swojej (drzwi na lewym zawiasie otwierają się w lewo, wnętrze zostaje odsłonięte).
+## I6 (WORKSHOP_HANDS_PLAN.md): cztery szafki, szafka i = gracz P(i+1) (`display_id`) — kamera R1 celuje w szafkę lokalnego gracza.
+## LOCKER_PLAN.md L1: pracujący staje na prawo od swojej szafki, przodem do niej (`work_face` = −1) i poza kadrem ujęcia — pod kartą
+## (model rozgrywki nie znosi zbliżeń); ujęcie ciasno na otwartą szafkę (drzwi na lewym zawiasie otwierają się w lewo).
 const LOCKER_N := 4
 const LOCKER_W := 0.476 / 0.082                    ## szerokość szafki [px] (station_furniture.py LOCKER_W)
 const LOCKER_X0 := -LOCKER_N * LOCKER_W * 0.5      ## lewy brzeg rzędu względem środka modelu [px]
+const WORK_OUT := 19.0                             ## px od prawego brzegu szafki do miejsca pracy — postać poza kadrem ujęcia (pod kartą)
+## Ujęcie (station_shot.gd): ciasno na otwartą szafkę — cała wysokość szafki, oko na wysokości oczu przed rzędem
+const SHOT := {"eye_h": 1.45, "eye_z": 1.75, "fov": 50.0, "aim_h": 0.98, "aim_v": 0.0}
 
 static func locker_of(p: Node2D) -> int:
 	return clampi(int(p.get("display_id")) - 1, 0, LOCKER_N - 1) if p != null else 0
@@ -57,7 +62,10 @@ func focus_target() -> Vector3:
 
 func work_x(p: Node2D = null) -> float:
 	var i := locker_of(p) if p != null else _local_index()
-	return global_position.x + _main_dx() + locker_dx(i) + LOCKER_W * 0.5 + 9.0   # przed sąsiednią szafką: plecak nie zasłania wnętrza
+	return global_position.x + _main_dx() + locker_dx(i) + LOCKER_W * 0.5 + WORK_OUT
+
+func work_face(_p: Node2D = null) -> float:
+	return -1.0                                            # szafka na lewo od miejsca pracy
 
 ## Podpowiedź paska akcji, gdy szafka jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
 func interact_hint(_me: Node2D) -> Dictionary:

@@ -1169,7 +1169,7 @@ func _work_brain(delta: float) -> void:
 	crouching = false
 	var dx := float(_work_st.work_x(self)) - global_position.x
 	velocity.x = clampf(dx / maxf(delta, 0.001), -WORK_WALK, WORK_WALK) if absf(dx) > 0.5 else 0.0
-	aim_dir = Vector2(1.0, 0.35).normalized()              # stół leży na prawo od miejsca pracy: zwrot w prawo, wzrok na blat
+	aim_dir = Vector2(float(_work_st.work_face(self)), 0.35).normalized()   # zwrot ku stołowi (zwykle na prawo; szafki — na lewo), wzrok na blat
 	_run_vx = velocity.x
 	_kick = 0.0
 	if not is_on_floor():

@@ -685,13 +685,12 @@ def bake_and_export(name, objs):
 
 LOCKER_BACK = 3.73 * PX                                          # tył rzędu szafek z Meshy (z = −3,73 px w Godocie)
 LOCKER_W, LOCKER_N = 0.476, 4                                    # szerokość szafki [m] i liczba szafek (I6: po jednej na gracza)
-LOCKER_VELCRO_Z = 1.15                                           # wysokość pasa rzepu na plecach szafki [m] (station_state3d.gd)
 
 
 def build_locker_row():
     """Rząd czterech szafek wojskowych 1,9 × 1,85 m z blachy malowanej na oliwkowo (WORKSHOP_HANDS_PLAN.md I6: po jednej na gracza P1–P4):
     żaluzje, zamki, wizytówki z numerami 06–09 (kryptonim gracza dokłada gra, station_state3d.gd). Wszystkie zamknięte — gra otwiera szafkę
-    gracza, który przy niej pracuje. W każdej półka, drążek, haczyki, pas rzepu na plecach (założone perki-naszywki) i drobiazgi.
+    gracza, który przy niej pracuje. W każdej półka, drążek i haczyki; drobiazgi tylko ze skanów (LOCKER_PLAN.md L0: bez modeli z art_src/gear).
     Drzwi to osobne węzły `door_0` … `door_3`, wszystkie na lewym zawiasie."""
     paint = tile_mat("paint", "green_metal_rust", tile=1.1, tint=(0.82, 0.84, 0.74), rough_k=1.1)
     inner = tile_mat("inner", "green_metal_rust", tile=0.8, tint=(0.74, 0.76, 0.66), rough_k=1.2)
@@ -702,7 +701,6 @@ def build_locker_row():
     sheet = paper_mat("sheet", (0.44, 0.42, 0.36), lines=44.0)
     photo = cmat("photo", (0.24, 0.21, 0.18), 0.5)
     plinth = cmat("plinth", (0.05, 0.05, 0.045), 0.85)
-    velcro = cmat("velcro", (0.07, 0.07, 0.065), 0.97)
     W, H, D, N = LOCKER_W, 1.85, 0.45, LOCKER_N
     TOE, T = 0.10, 0.012                                           # cokół, grubość blachy korpusu
     yb = LOCKER_BACK
@@ -722,7 +720,7 @@ def build_locker_row():
         sw = 0.028 if 0 < i < N else 0.022
         sx = x0 + i * W + (sw * 0.5 if i == 0 else -sw * 0.5 if i == N else 0.0)
         box("body", (sw, 0.02, H - TOE), (sx, yf + 0.01, TOE + (H - TOE) * 0.5), paint)
-    # wnętrza: półka na czapkę, drążek, haczyki, pas rzepu na plecach (LOCKER_VELCRO_Z — naszywki założonych perków), po drobiazgu
+    # wnętrza: półka na czapkę, drążek, haczyki; drobiazgi ze skanów
     zl, zh = TOE + RAIL + 0.01, H - 0.014 - RAIL                  # światło otworu drzwi
     for i in range(N):
         xc = x0 + (i + 0.5) * W
@@ -733,14 +731,14 @@ def build_locker_row():
         for hx in (-0.13, 0.13):
             cyl("body", 0.005, 0.06, (xc + hx, yb - 0.035, 1.38), steel, rot=(90.0, 0.0, 0.0))
             cyl("body", 0.005, 0.025, (xc + hx, yb - 0.065, 1.39), steel)
-        box("body", (0.3, 0.006, 0.13), (xc, yb - 0.011, LOCKER_VELCRO_Z), velcro, bevel=0.0015)
     xc = [x0 + (i + 0.5) * W for i in range(N)]
-    prop("body", "art_src/gear/backpack.glb", 0.56, (xc[0] - 0.03, yb - 0.17, 0.4), rot_z=180.0, faces=5000)
-    prop("body", "art_src/world/polyhaven/old_gas_mask.glb", 0.42, (xc[1] + 0.13, yb - 0.26, 0.6), rot_z=-90.0)
-    prop("body", "art_src/gear/canteen.glb", 0.2, (xc[1] + 0.11, yb - 0.2, 1.525), rot_z=20.0)
-    prop("body", "art_src/clothes/male_scav_boots.glb", 0.25, (xc[2] + 0.02, yb - 0.24, TOE + T), rot_z=-6.0, faces=6000, gap=0.03)
-    prop("body", "art_src/gear/pouch.glb", 0.12, (xc[3] - 0.12, yb - 0.15, 1.525), rot_z=-10.0)
-    box("body", (0.08, 0.002, 0.105), (xc[1] + 0.1, yb - 0.0095, 1.36), photo, bevel=0.0, rot=(0.0, -4.0, 0.0))
+    # LOCKER_PLAN.md L0: tylko skany Poly Haven i bryły — maska na półce w szafkach P1 i P3, buty na dnie w P2 i P4, zdjęcia na plecach
+    for i in (0, 2):
+        prop("body", "art_src/world/polyhaven/old_gas_mask.glb", 0.3, (xc[i] + 0.06, yb - 0.24, 1.53), rot_z=-90.0)
+    for i in (1, 3):
+        prop("body", "art_src/clothes/male_scav_boots.glb", 0.25, (xc[i] + 0.02, yb - 0.24, TOE + T), rot_z=-6.0, faces=6000, gap=0.03)
+    for i in range(N):
+        box("body", (0.08, 0.002, 0.105), (xc[i] + 0.1 - 0.05 * (i % 2), yb - 0.0095, 1.2 + 0.03 * (i % 2)), photo, bevel=0.0, rot=(0.0, -4.0 + 7.0 * (i % 2), 0.0))
     # drzwi: płyta z zagiętymi brzegami, żaluzje u góry i u dołu, zamek, wizytówka, numer szablonem; lewy zawias, wszystkie zamknięte
     DW, DH, DT = W - 0.034, zh - zl - 0.006, 0.022
     for i in range(N):
@@ -749,7 +747,7 @@ def build_locker_row():
         pivot(g, (hx, yf - 0.002, zl + 0.003), 0.0)
         cx, fy = DW * 0.5, -DT * 0.5                                 # środek płyty w układzie zawiasu; lico na y = −DT
         box(g, (DW, DT, DH), (cx, fy, DH * 0.5), paint, bevel=0.004)
-        box(g, (DW - 0.06, 0.012, DH - 0.06), (cx, 0.006, DH * 0.5), inner, bevel=0.002)     # od wewnątrz: płaszcz (naszywki perków)
+        box(g, (DW - 0.06, 0.012, DH - 0.06), (cx, 0.006, DH * 0.5), inner, bevel=0.002)     # od wewnątrz: płaszcz
         box(g, (0.05, 0.016, DH - 0.12), (DW - 0.06, 0.015, DH * 0.5), inner, bevel=0.002)   # usztywnienie przy zamku
         for zc in (DH - 0.17, 0.17):                                # żaluzje: ciemne szczeliny pod skośnymi listkami
             for k in range(6):
@@ -765,7 +763,8 @@ def build_locker_row():
         box(g, (0.11, 0.004, 0.06), (cx, -DT - 0.002, DH - 0.31), steel, bevel=0.0015)            # ramka wizytówki
         box(g, (0.096, 0.002, 0.046), (cx, -DT - 0.0045, DH - 0.31), card, bevel=0.0)
         text(g, num, 0.075, (cx, -DT - 0.0006, DH - 0.43), stencil)
-    box("door_1", (0.21, 0.002, 0.29), (DW * 0.5, 0.0135, DH * 0.78), sheet, bevel=0.0)      # grafik od wewnątrz drzwi P2, nad naszywkami
+    for i in range(N):                                              # grafik od wewnątrz drzwi każdej szafki
+        box("door_%d" % i, (0.21, 0.002, 0.29), (DW * 0.5, 0.0135, DH * 0.7), sheet, bevel=0.0, rot=(0.0, 2.0 - 4.0 * (i % 2), 0.0))
     return [_join(g) for g in ["body"] + ["door_%d" % i for i in range(N)]]
 
 

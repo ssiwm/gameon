@@ -806,7 +806,8 @@ func setup(char_name := DEFAULT_CHAR, gun_key := DEFAULT_GUN) -> bool:
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
 	mat.set_shader_parameter("width", 0.5 * _ss_now)      # obrys 0,5 piksela świata niezależnie od ss
-	_sprite.material = mat
+	if not preview:
+		_sprite.material = mat                             # podgląd w karcie (szafka) bez obrysu — w powiększeniu był grubą obwódką
 	add_child(_sprite)
 	# poza ekranem nie renderujemy viewportu (koszt rośnie z liczbą postaci, a zdalni gracze bywają daleko)
 	_notifier = VisibleOnScreenNotifier2D.new()
@@ -1976,7 +1977,8 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	if wk > 0.0:
 		model_yaw += px_flip * WORK_YAW * wk                       # półbokiem do ściany (ku stołowi za płaszczyzną gry)
 	work_z_m = work_z * wk
-	(_sprite.material as ShaderMaterial).set_shader_parameter("flip_n", _sprite.flip_h)
+	if _sprite.material != null:                              # podgląd w karcie nie ma materiału obrysu
+		(_sprite.material as ShaderMaterial).set_shader_parameter("flip_n", _sprite.flip_h)
 	_sprite.modulate = tint
 	if not _on_screen:
 		return                                                    # poza ekranem nic nie rysujemy (viewport wyłączony), pozę nadrobi pierwsza klatka po wejściu

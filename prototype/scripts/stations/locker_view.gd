@@ -13,6 +13,9 @@ const StationNoise := preload("res://scripts/station_noise.gd")
 const VuMeter := preload("res://scripts/vu_meter.gd")
 const NotePaletteRef := preload("res://scripts/note_palette.gd")
 const ServiceArt := preload("res://scripts/station_service_art.gd")
+const ResultScreen := preload("res://scripts/result_screen.gd")
+## Kolor paska kafla stroju (LOCKER_PLAN.md L2): oliwka, żółć ochronna, granat medyka
+const OUTFIT_TINT := {"scavenger": Color(0.42, 0.47, 0.3), "hazmat": Color(0.78, 0.66, 0.2), "medic": Color(0.2, 0.26, 0.42)}
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 
@@ -27,7 +30,7 @@ func _look_code(i: int) -> int:
 func _build_look() -> HBoxContainer:
 	var body = HBoxContainer.new()
 	body.add_theme_constant_override("separation", 12)
-	body.custom_minimum_size = Vector2(0, 6.0 * (ui.TILE_H + 6.0))
+	body.custom_minimum_size = Vector2(0, 3.0 * (ui.TILE_H + 6.0) + 20.0)
 	var left = VBoxContainer.new()
 	left.add_theme_constant_override("separation", 6)
 	left.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -49,11 +52,16 @@ func _build_look() -> HBoxContainer:
 	for i in Look.GENDERS.size() * Look.OUTFITS.size():
 		var t = ui.LookTile.new()
 		t.code = _look_code(i)
-		t.custom_minimum_size = Vector2(ui.TILE_W, ui.TILE_H * 1.5)
-		var portrait = "res://art/portraits/look_%s_%s.png" % [Look.gender_id(t.code), Look.outfit_id(t.code)]
-		t.view = ui.LookPortrait.new() if ResourceLoader.exists(portrait) else ui.LookView.new()       # render 3D jak duży podgląd; bez niego stary arkusz
-		t.view.call("set_code", t.code)
+		t.custom_minimum_size = Vector2(ui.TILE_W, ui.TILE_H)
+		# LOCKER_PLAN.md L2: bez portretu na kaflu — postać tylko w dużym podglądzie; pasek w kolorze stroju zamiast miniatury
+		var stripe = ColorRect.new()
+		stripe.color = OUTFIT_TINT.get(Look.outfit_id(t.code), Color(0.4, 0.4, 0.35))
+		stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		t.view = stripe
 		ui._dress_tile(t, t.view, Look.display_name(t.code))
+		stripe.size = Vector2(6, t.custom_minimum_size.y - 10.0)
+		t.name_label.position.x = 18.0
+		t.state_label.position.x = 18.0
 		t.pressed.connect(_select_look.bind(i))
 		grid.add_child(t)
 		ui._look_tiles.append(t)
@@ -112,7 +120,7 @@ func _act_look() -> void:
 		ui._say(tr("Already wearing %s.") % Look.display_name(c), UiTheme.MUTED)
 	elif Profile.set_look(c):
 		ui._success_fx(-4.0, false)
-		ui._station_sound("hanger", 0, -4.0)                 # I6: zmiana stroju — brzęk wieszaka w szafce
+		ui._station_sound("hanger", 1, -4.0)                 # I6: zmiana stroju — brzęk wieszaka w szafce
 		ui._say(tr("%s (%s) equipped.") % [Look.display_name(c), tr(Look.gender_id(c).capitalize())], UiTheme.OK)
 	else:
 		ui._say(tr("Unlocks at level %d.") % Look.unlock_level(c), UiTheme.DANGER)
@@ -183,19 +191,26 @@ func _build_perks() -> HBoxContainer:
 	var top = HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	left.add_child(top)
-	var photo = PanelContainer.new()                      # zdjęcie przyklejone taśmą: portret założonego wyglądu
-	var pb = StyleBoxFlat.new()
-	pb.bg_color = Color("1a1c17")
-	pb.border_color = Color("8a8574")
-	pb.set_border_width_all(2)
-	pb.border_width_bottom = 6
-	photo.add_theme_stylebox_override("panel", pb)
-	photo.rotation_degrees = 2.5
-	var lp = ui.LookPortrait.new()
-	lp.custom_minimum_size = Vector2(40, 52)
-	photo.add_child(lp)
-	ui._book_photo = lp
-	top.add_child(photo)
+	# LOCKER_PLAN.md L2: nieśmiertelnik zamiast zdjęcia — portret ze stroju i stalowa blaszka z numerem szafki, kryptonimem i P1–P4
+	# (te same klasy co w raporcie po akcji, result_screen.gd Portrait / DogTag)
+	var idc = VBoxContainer.new()
+	idc.add_theme_constant_override("separation", 3)
+	idc.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	idc.rotation_degrees = -2.0
+	var por = ResultScreen.Portrait.new(null, ResultScreen.SLOT_COLORS[0], 48.0, false)
+	por.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	idc.add_child(por)
+	var tag = ResultScreen.DogTag.new()
+	var sl = UiTheme.mono(UiTheme.label("", 8, ResultScreen.EMBOSS))
+	sl.add_theme_color_override("font_shadow_color", Color(1, 1, 1, 0.38))     # wytłoczenie: jasny cień pod spodem
+	sl.add_theme_constant_override("shadow_offset_x", 0)
+	sl.add_theme_constant_override("shadow_offset_y", 1)
+	tag.add_child(sl)
+	idc.add_child(tag)
+	ui._book_photo = null
+	ui._book_portrait = por
+	ui._book_stamp = sl
+	top.add_child(idc)
 	var book = ServiceArt.Scrawl.new()                     # książeczka wojskowa (SCRAWL): poziom, XP, pieczątki poziomów
 	book.stains = false
 	book.rotation_degrees = 0.0
@@ -367,7 +382,16 @@ func _refresh_perks() -> void:
 	ui._xp_label.text = "%d / %d XP" % [int(lp[0]), int(lp[1])]
 	(ui._book_stamps as ServiceArt.LevelStamps).level = Profile.level()
 	ui._book_stamps.queue_redraw()
-	(ui._book_photo).set_code(Look.base(Profile.look))
+	if ui._book_stamp != null:                            # nieśmiertelnik: numer szafki, kryptonim, P1–P4 i portret stroju (LOCKER_PLAN.md L2)
+		var me = ui._local_player()
+		var pid := clampi(int(me.get("display_id")) if me != null else 1, 1, 4)
+		ui._book_stamp.text = "%02d %s\nP%d" % [5 + pid, (String(me.get("callsign")) if me != null else "").to_upper().left(8), pid]
+		var por = ui._book_portrait
+		if por != null:
+			var path := ResultScreen.LOOK_PORTRAIT % [Look.gender_id(Profile.look), Look.outfit_id(Profile.look)]
+			por.tex = load(path) as Texture2D if ResourceLoader.exists(path) else null
+			por.slot_col = ResultScreen.SLOT_COLORS[pid - 1]
+			por.queue_redraw()
 	if ui._perk_slot >= maxi(1, Profile.slots()):
 		ui._perk_slot = 0
 	Profile.mark_seen("perk:" + String(Perks.ORDER[ui._perk_sel]))       # perk pod kursorem jest obejrzany — kropka „nowe” gaśnie

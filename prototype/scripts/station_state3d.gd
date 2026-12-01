@@ -8,9 +8,8 @@ extends RefCounted
 ## - ława: nowa, nieobejrzana część drużyny — broń gracza z jego montażem stoi w imadle, a część leży obok (`Profile.is_new("part:…")`);
 ## - szafka: drzwi szafki lokalnego gracza uchylają się i jest na nich kartka, gdy ma odblokowany, nieobejrzany perk albo wolny slot i perk
 ##   do założenia (drzwi `locker_row` to osobne węzły `door_0` … `door_3` z początkiem w osi zawiasu, tools/station_furniture.py).
-## Szafka osobista (WORKSHOP_HANDS_PLAN.md I6): cztery szafki, szafka i = gracz P(i+1) (`display_id`); wizytówka z kryptonimem (`callsign`), drzwi
-## otwarte, gdy właściciel pracuje przy szafkach (`station`); założone perki to naszywki na pasie rzepu na plecach szafki (`perks`, replikowane),
-## a odblokowane niezałożone perki lokalnego gracza — naszywki od wewnątrz jego drzwi. Bez postaci (decyzja 2026-12-01).
+## Szafka osobista (WORKSHOP_HANDS_PLAN.md I6, LOCKER_PLAN.md): cztery szafki, szafka i = gracz P(i+1) (`display_id`); wizytówka z kryptonimem
+## (`callsign`), drzwi otwarte, gdy właściciel pracuje przy szafkach (`station`). Perki tylko w karcie — bez naszywek w świecie (L0).
 ## Jedna broń (WORKSHOP_HANDS_PLAN.md I1): gdy ktoś pracuje przy ławie albo stole konserwacji (`player.station`), na stole leży JEGO broń
 ## z jego montażem (replikowane `weapon`, `fits`) — na stole konserwacji w kołysce, rozładowana (magazynek obok), a przy czyszczeniu
 ## (`player.station_act` = "clean") także z zamkiem, celownikiem i wylotem odłożonymi na płótno; na ławie — w imadle. Postać w tym czasie
@@ -50,11 +49,8 @@ const DROP_KIND := {"mag": "feed", "tube": "feed", "tank": "feed", "feed": "feed
 const LOCKER_N := 4                                ## locker_row: szafek w rzędzie (station_furniture.py LOCKER_N)
 const LOCKER_W := 0.476 / PX                       ## szerokość szafki [px modelu] (LOCKER_W)
 const LOCKER_X0 := -LOCKER_N * LOCKER_W * 0.5      ## lewy brzeg rzędu [px modelu]
-const LOCKER_VELCRO := Vector2(14.02, -3.5)        ## pas rzepu na plecach szafki: wysokość i lico [px modelu] (LOCKER_VELCRO_Z, LOCKER_BACK)
 const LOCKER_NOTE := Vector3(2.0, 13.6, 0.33)      ## kartka R4 na licu drzwi [px w układzie drzwi]: przy zamku, na wysokości oczu
 const DOOR_CARD := Vector3(2.695, 16.34, 0.36)     ## wizytówka na licu drzwi [px w układzie drzwi]
-const DOOR_PATCH_Z := -0.19                        ## naszywki od wewnątrz drzwi [px w układzie drzwi]
-const PATCH := 0.05                                ## m — bok naszywki
 const LOCKER_AJAR := -0.38                         ## uchylenie drzwi [rad] (lewy zawias: ujemny obrót otwiera ku kamerze)
 const LOCKER_OPEN := -1.95                         ## drzwi otwarte, gdy właściciel pracuje przy szafkach [rad]
 const DOOR_SPEED := 4.0                            ## rad/s ruchu drzwi
@@ -71,7 +67,7 @@ var door_note: Node3D
 var door_target := 0.0
 var doors: Array = []                        ## szafka: węzły `door_0` … `door_3`
 var door_targets: Array = [0.0, 0.0, 0.0, 0.0]
-var door_items: Array = []                   ## wizytówki i naszywki przypięte do drzwi (przebudowywane razem z `holder`)
+var door_items: Array = []                   ## wizytówki i kartka R4 przypięte do drzwi (przebudowywane razem z `holder`)
 var node: Node2D                             ## węzeł stanowiska (kto przy nim pracuje — I1); null w testach bez stanowiska
 
 func _init(station_mode: String, props_root: Node3D, station_models: Array, loader := Callable(), station_node: Node2D = null) -> void:
@@ -486,7 +482,7 @@ static func _bounds(n: Node3D) -> AABB:
 
 # ---------------------------------------------------------------- szafka
 
-## Szafki (I6): wizytówki z kryptonimami, naszywki założonych perków na rzepie i niezałożonych od wewnątrz drzwi lokalnego gracza; R4 —
+## Szafki (I6, LOCKER_PLAN.md): wizytówki z kryptonimami; R4 —
 ## drzwi szafki lokalnego gracza uchylone i kartka przyklejona do nich taśmą (jasny papier z czerwonym wykrzyknikiem), obracana z drzwiami.
 func _build_locker() -> void:
 	_find_doors()
@@ -498,29 +494,10 @@ func _build_locker() -> void:
 	door = doors[li] if li < doors.size() else null
 	door_note = null
 	var waiting := locker_waiting()
-	var extra := Node3D.new()                                    # naszywki na rzepie: poza `holder` (count() liczy tylko stan R4)
-	extra.name = "Patches"
-	root.add_child(extra)
-	door_items.append(extra)
-	# wizytówki i naszywki (I6)
-	for p in _humans():
+	for p in _humans():                                         # wizytówki z kryptonimem
 		var i := clampi(int(p.get("display_id")) - 1, 0, LOCKER_N - 1)
 		if i < doors.size():
 			_plate(doors[i], String(p.get("callsign")))
-		var pv: Vector2i = p.get("perks")
-		var on: Array = []
-		for k in [pv.x, pv.y]:
-			if k >= 0 and k < Perks.ORDER.size():
-				on.append(String(Perks.ORDER[k]))
-		for s in on.size():                                      # założone: na pasie rzepu na plecach szafki
-			var at := _at(0, Vector3(LOCKER_X0 + (i + 0.5) * LOCKER_W + (s - 0.5 * (on.size() - 1)) * 1.1, LOCKER_VELCRO.x, LOCKER_VELCRO.y + 0.06))
-			_patch(extra, String(on[s]), at, 1.0)
-		if p.is_multiplayer_authority() and i < doors.size():  # odblokowane niezałożone lokalnego gracza: od wewnątrz jego drzwi
-			var n := 0
-			for id in Perks.ORDER:
-				if Profile.is_unlocked(String(id)) and not Profile.has_perk(String(id)):
-					_patch(doors[i], String(id), Vector3(1.83 + 1.71 * (n % 2), 11.6 - 1.46 * (n / 2), DOOR_PATCH_Z), 1.0 / PX)
-					n += 1
 	if not waiting:
 		return
 	door_note = Node3D.new()                                     # kartka R4 przypięta do drzwi szafki lokalnego gracza
@@ -571,17 +548,12 @@ func _local_locker() -> int:
 			return clampi(int(p.get("display_id")) - 1, 0, LOCKER_N - 1)
 	return 0
 
-## Podpis szafek: właściciele z kryptonimami i perkami, kto pracuje, perki odblokowane lokalnego gracza.
+## Podpis szafek: właściciele z kryptonimami (wizytówki).
 func _locker_sig() -> String:
 	var parts: Array = []
 	for p in _humans():
-		var pv: Vector2i = p.get("perks")
-		parts.append("%d:%s:%d,%d" % [int(p.get("display_id")), String(p.get("callsign")), pv.x, pv.y])
-	var un: Array = []
-	for id in Perks.ORDER:
-		if Profile.is_unlocked(String(id)):
-			un.append(String(id))
-	return "%s|%s|%s" % [";".join(parts), ",".join(un), ",".join(Profile.equipped)]
+		parts.append("%d:%s" % [int(p.get("display_id")), String(p.get("callsign"))])
+	return ";".join(parts)
 
 ## Drzwi co klatkę: otwarte, gdy właściciel pracuje przy szafkach; szafka lokalnego gracza uchylona przy kartce R4; inaczej zamknięte.
 func _sync_doors(delta: float) -> void:
@@ -616,17 +588,3 @@ func _plate(d: Node3D, callsign: String) -> void:
 	l.position = DOOR_CARD
 	d.add_child(l)
 	door_items.append(l)
-
-## Naszywka perku `id`: kwadrat w kolorze perku z ciemnym obszyciem; `k` — skala układu rodzica (1 w metrach, 1/PX w px drzwi).
-func _patch(parent: Node3D, id: String, at: Vector3, k: float) -> void:
-	var col: Color = Perks.PERKS[id]["color"] if Perks.PERKS.has(id) else Color(0.6, 0.6, 0.5)
-	var p := Node3D.new()
-	p.position = at
-	if parent in doors:
-		p.rotation.y = PI                                        # od wewnątrz drzwi lico naszywki patrzy w −z drzwi
-	parent.add_child(p)
-	door_items.append(p)
-	_mesh(_cbox(Vector3(PATCH, PATCH, 0.003) * k), _mat(col.darkened(0.25), 0.95, 0.0, 0.18), Vector3.ZERO, p)   # lekko świeci — wnętrze szafki jest w cieniu
-	_mesh(_cbox(Vector3(PATCH + 0.008, PATCH + 0.008, 0.002) * k), _mat(Color(0.12, 0.11, 0.09), 0.95), Vector3(0.0, 0.0, -0.002 * k), p)
-	_mesh(_cbox(Vector3(PATCH * 0.45, PATCH * 0.12, 0.001) * k), _mat(col.lightened(0.35), 0.8, 0.0, 0.3), Vector3(0.0, 0.0, 0.002 * k), p)    # znak perku
-
