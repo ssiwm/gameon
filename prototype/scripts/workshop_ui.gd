@@ -1371,6 +1371,7 @@ func _world_preview(on: bool) -> void:
 	# karteczka zmian przy części na filcu
 	var pn: Node3D = st.preview_node() if st != null and id != "" else null
 	_world_tag.visible = pn != null and _world_slots.visible
+	_workbench.felt_tag = _world_tag.visible                 # BENCH_CLARITY_PLAN.md C5: bez karteczki zmiany stoją przy etykiecie gniazda
 	if not _world_tag.visible:
 		return
 	var rec := {}
