@@ -1,7 +1,7 @@
 # Ława w świecie — warsztat ARMS wokół ujęcia imadła (stanowiska Kryjówki, etap 4)
 
 **Stan (2026-12-02):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione); B0 zrobione — czytelność przyjęta, D5 zmienione
-po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 wdrożone w 1.7.753, B1b w 1.7.754. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
+po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 wdrożone w 1.7.753, B1b w 1.7.754, B2 w 1.7.755. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
 Kontynuuje `WORKSHOP_IMMERSION_PLAN.md` (R1 najazd kamery, R3 spike „ława w świecie” przegrany 2026-11-28), `WORKSHOP_HANDS_PLAN.md`
 (I1 broń w imadle, I2 przejście w matę, I4 montaż wg gniazda) i `SERVICE_WORK_PLAN.md` (E1–E5). Zmienia się **tylko prezentacja i obsługa
 karty ARMS**: `Scrap.*`, `Profile.*` (montaż, zestawy), ceny, zakupy przez serwer i wynik montażu zostają (GDD §16.0a).
@@ -149,6 +149,12 @@ nic nie zasłania broni). `test_proportions.gd`: wymiary tablicy i imadła, mode
 
 **Testy:** `--workshoptest`: część na filcu = wybrana opcja, w obrysie filcu, nad blatem; zmiana wyboru jej nie dubluje; montaż zaczyna od
 leżącej części; zamknięcie karty sprząta filc.
+
+**Wdrożone w 1.7.755.** `station_state3d.gd` `set_bench_preview` (część bokiem, długością wzdłuż blatu, bliższym brzegiem w MOUNT_NEW —
+skąd podnosi ją montaż; część bez modelu — zawiniątko), `workshop_ui.gd` `_world_preview` (część z karty niezamontowana, wysunięcie
+obecnej części gniazda o 2,5 cm w kierunku zdejmowania, karteczka zmian na papierze: nazwa, stan, dwie główne zmiany ▲▼, klawisz
+montażu). Odstępstwa: bez krótkiego zdjęcia i odłożenia przy zmianie wyboru (część zmienia się od razu); część niekupiona leży jak
+kupiona — cenę i stan mówi karteczka.
 
 ### B3 — oględziny w świecie (średni)
 

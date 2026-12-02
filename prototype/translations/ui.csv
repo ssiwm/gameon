@@ -1476,6 +1476,7 @@
 "Swap","Wymiana"
 "Fitting","Zakładanie"
 "any key: skip","dowolny klawisz: pomiń"
+"[%s] fit","[%s] zamontuj"
 "%s stop","%s przerwij"
 "release %s to stop","puść %s, żeby przerwać"
 "%s gun   ·   %s instrument   ·   %s hold: clean / replace   ·   %s close   ·   or click","%s broń   ·   %s przyrząd   ·   %s przytrzymaj: czyść / wymień   ·   %s zamknij   ·   albo kliknij"

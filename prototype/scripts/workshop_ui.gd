@@ -190,6 +190,9 @@ var _world_slots: Control             ## B1: nakładka etykiet gniazd broni w im
 var _head: HBoxContainer              ## nagłówek karty: tabliczka, zakładki, złom
 var _head2: HBoxContainer             ## B1: zakładki i złom pod tabliczką — karta ARMS z boku jest węższa niż nagłówek w jednym wierszu
 var _glow_nodes: Array = []           ## B1: siatki wybranego gniazda na broni w imadle z poświatą
+var _pulled: Dictionary = {}          ## B2: węzeł gniazda broni w imadle → położenie w gnieździe (część wysunięta przy przymiarce)
+var _world_tag: PanelContainer        ## B2: karteczka zmian przy części na filcu
+var _world_tag_text: RichTextLabel
 var _glow_mat: ShaderMaterial
 var _mount_t := 0.0                   ## s od startu montażu w świecie
 var _mount_msg: Array = []            ## [tekst, kolor] komunikatu montażu — pokazany, gdy karta wróci
@@ -388,6 +391,21 @@ func _ready() -> void:
 	_world_slots.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_world_slots.visible = false
 	add_child(_world_slots)
+	_world_tag = PanelContainer.new()                        # B2: karteczka zmian przy części leżącej na filcu
+	_world_tag.add_theme_stylebox_override("panel", UiTheme.paper_box())
+	_world_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_world_tag_text = RichTextLabel.new()
+	_world_tag_text.bbcode_enabled = true
+	_world_tag_text.fit_content = true
+	_world_tag_text.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_world_tag_text.scroll_active = false
+	_world_tag_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_world_tag_text.add_theme_font_size_override("normal_font_size", 13)
+	_world_tag_text.add_theme_color_override("default_color", UiTheme.INK)
+	_world_tag.add_child(_world_tag_text)
+	_world_tag.rotation_degrees = -2.0
+	_world_tag.visible = false
+	_world_slots.add_child(_world_tag)
 	_knock_label = UiTheme.label("", 12, UiTheme.DANGER)
 	_knock_label.modulate.a = 0.0
 	add_child(_knock_label)
@@ -824,6 +842,7 @@ func _process(delta: float) -> void:
 	_shade.modulate.a = reveal * (1.0 - _slide)
 	_world_slots.visible = immersive and _workbench.world and not work_mode() and reveal > 0.98
 	_world_glow(immersive and not work_mode())
+	_world_preview(immersive and not work_mode())
 
 func _exit_tree() -> void:
 	if _open:
@@ -1273,3 +1292,76 @@ func _header_rows(two: bool) -> void:
 			to.add_child(n)
 	_head2.visible = two
 	_hint.custom_minimum_size.x = 460.0 if two else 606.0      # taśma sterowania zawija się w wąskiej karcie (szerokość panelu ławy)
+
+## Stan stanowiska ławy w świecie (station_state3d.gd) albo null.
+func _bench_state() -> Variant:
+	if _station == null or not is_instance_valid(_station) or not _station.has_meta("state3d"):
+		return null
+	return _station.get_meta("state3d")
+
+## B2: część pod kursorem karty — id części (z modelem albo bez) wybranej w zamówieniu, która nie jest teraz zamontowana; "" — nic.
+func _preview_part() -> String:
+	var w := int(LIST[_sel])
+	if not Weapons.is_valid(w) or _opt < 0:
+		return ""
+	var ops := _options(w)
+	if _opt >= ops.size():
+		return ""
+	var o: Dictionary = ops[_opt]
+	var slot := String(o["slot"])
+	var id := String(o["id"])
+	if id == "" or slot in ["preset", "service"] or Profile.fitted(String(Weapons.def(w).key), slot) == id:
+		return ""
+	return id
+
+## B2: przymiarka na ławie — wybrana część leży na filcu z karteczką zmian, obecna część gniazda wysuwa się lekko z broni.
+func _world_preview(on: bool) -> void:
+	var st = _bench_state()
+	var id := _preview_part() if on and _workbench.world else ""
+	if st != null:
+		st.set_bench_preview(id)
+	# wysunięcie obecnej części gniazda (jak PULL_M w podglądzie)
+	var want := {}
+	if id != "":
+		var dir: Vector3 = MountJob.PULL_DIR.get(_bench_slot, Vector3.UP)
+		for node in _world_slot_nodes(_bench_slot)[1]:
+			want[node] = dir * 0.025
+	for node in _pulled.keys():
+		if not want.has(node):
+			if is_instance_valid(node):
+				(node as Node3D).position = _pulled[node]
+			_pulled.erase(node)
+	for node in want:
+		if not is_instance_valid(node):
+			continue
+		if not _pulled.has(node):
+			_pulled[node] = (node as Node3D).position
+		(node as Node3D).position = (_pulled[node] as Vector3) + (want[node] as Vector3)
+	# karteczka zmian przy części na filcu
+	var pn: Node3D = st.preview_node() if st != null and id != "" else null
+	_world_tag.visible = pn != null and _world_slots.visible
+	if not _world_tag.visible:
+		return
+	var rec := {}
+	for r in (_workbench._payload.get("options", []) as Array):
+		if int(r["index"]) == _opt:
+			rec = r
+	var lines: Array = ["[b]%s[/b]   %s" % [String(rec.get("name", id)), String(rec.get("status", ""))]]
+	for d in (rec.get("delta", []) as Array).slice(0, 2):
+		var up := int(d[2]) > 0
+		lines.append("[color=#%s]%s %s → %s[/color]" % [(UiTheme.INK_GAIN if up else UiTheme.INK_COST).to_html(false), "▲" if up else "▼", d[0], d[1]])
+	lines.append("[color=#%s]%s[/color]" % [UiTheme.INK_MUTED.to_html(false), tr("[%s] fit") % Actions.key("menu_accept")])
+	_world_tag_text.text = "\n".join(lines)
+	var box := AABB()
+	var first := true
+	for mi in pn.find_children("*", "MeshInstance3D", true, false) + ([pn] if pn is MeshInstance3D else []):
+		var b: AABB = (mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	var aspect := size.x / maxf(size.y, 1.0)
+	var fr: Dictionary = _station.focus_frame(aspect, focus_band(), 0.0)
+	var q := StationShot.project(box.get_center() + Vector3(0.0, 0.0, box.size.z * 0.5), fr, aspect)
+	var at := Vector2((q.x + 1.0) * 0.5 * size.x, (1.0 - q.y) * 0.5 * size.y)
+	_world_tag.reset_size()
+	_world_tag.position = Vector2(clampf(at.x - _world_tag.size.x * 0.5, 6.0, focus_band().y * size.x - _world_tag.size.x - 6.0),
+		clampf(at.y + 26.0, 6.0, size.y - _world_tag.size.y - 6.0))
