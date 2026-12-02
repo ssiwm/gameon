@@ -1845,6 +1845,9 @@ func _bench_world() -> void:
 			glowing = glowing or (mi as MeshInstance3D).material_overlay != null
 	if not glowing:
 		fails.append("wybrane gniazdo nie świeci na broni w imadle")
+	# etykiety gniazd i karteczka są dopiero po przenikaniu karty (reveal > 0,98); jego czas liczy się z prawdziwych klatek (≤ 1/30 s),
+	# a w CI klatki headless bywają tak krótkie, że ~35 klatek od otwarcia nie wystarcza na StationShot.TIME — kończymy przenikanie
+	ui._reveal_t = StationShot.TIME * 2.0
 	# B2: przymiarka — wybrana część leży na filcu (nad blatem, przed bronią, w obrysie ławy), obecna część gniazda wysunięta; część
 	# zamontowana albo fabryczna — nic na filcu; montaż zabiera część z filcu
 	Scrap.parts["m83_drum75"] = true
