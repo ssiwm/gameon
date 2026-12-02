@@ -80,6 +80,7 @@ func run(m: Node) -> void:
 	await _station_state()
 	await _worker_gun()
 	await _world_mount()
+	await _bench_world()
 	await _lockers()
 	await _work_pose()
 	await _layout()                                  # na końcu: przegląda wszystkie stanowiska i kafle, zmienia wybory w panelu
@@ -140,7 +141,10 @@ func _station_focus() -> void:
 	ui.open("bench")
 	for i in 3:
 		await get_tree().process_frame
-	check("ława ARMS na cały ekran: bez wolnego pasa, pełna zasłona", ui.focus_band() == Vector2.ZERO and ui._shade.full)
+	var bb: Vector2 = ui.focus_band()                       # BENCH_WORLD_PLAN.md B1: karta ARMS z boku, broń w imadle w pasie obok
+	check("ława ARMS z boku (B1): wolny pas %.2f–%.2f na broń w imadle, zasłona tylko pod kartą, podgląd bez renderu, nagłówek w dwóch wierszach"
+		% [bb.x, bb.y], bb.x == 0.0 and bb.y > 0.5 and bb.y < 0.72 and not ui._shade.full and ui._workbench.world and not ui._workbench.stage.visible
+		and ui._workbench.stage._vp.render_target_update_mode == SubViewport.UPDATE_DISABLED and ui._head2.visible)
 	ui.close()
 
 ## Praca przy stole (WORKSHOP_IMMERSION_PLAN.md R2): otwarta karta ustawia replikowane `player.station`, postać podchodzi do lewego końca stołu
@@ -923,8 +927,8 @@ func _service_layout(bad: Array) -> void:
 						for f in 3:
 							await get_tree().process_frame
 						_layout_check(ui, "%s %s skala %d #%d" % [loc, pair[1], si, i], bad)
-						if pair[1] == "bench" and ui._workbench.get_child(2).size.x > 190.0:
-							bad.append("%s ława skala %d #%d: karta ewidencyjna rozepchnięta do %.0f" % [loc, si, i, ui._workbench.get_child(2).size.x])
+						if pair[1] == "bench" and ui._card.size.x * ui._card.scale.x > ui.size.x * 0.5:     # B1: karta ARMS z boku, nie na pół ekranu
+							bad.append("%s ława skala %d #%d: karta ARMS szersza niż pół ekranu (%.0f z %.0f)" % [loc, si, i, ui._card.size.x * ui._card.scale.x, ui.size.x])
 				ui.close()
 	Settings.ui_idx = keep_idx
 	Settings.changed.emit()
@@ -1773,6 +1777,96 @@ func _world_mount() -> void:
 	Scrap.parts = saved_parts
 	check("montaż na ławie w świecie (E5): tryb pracy i station_act, broń w imadle z nową częścią, stara na filcu, dźwięki stylu, pominięcie klawiszem, dołączający od upływu czasu, Reduce effects%s"
 		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
+
+## Ława w świecie (BENCH_WORLD_PLAN.md B1): karta ARMS z boku, broń wybrana na karcie w imadle (także biała), dla każdej broni z modelem
+## kadr mieści broń w wolnym pasie (z jej najdłuższymi częściami) i zajmuje go w ≥ 55 %, etykieta każdego gniazda w pasie i w kadrze,
+## klik w etykietę wybiera gniazdo, wybrane gniazdo świeci na broni w imadle, w trybie pracy (montaż) etykiet nie ma.
+func _bench_world() -> void:
+	var SS := preload("res://scripts/station_state3d.gd")
+	var StationShot := preload("res://scripts/station_shot.gd")
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var bench := get_tree().get_first_node_in_group("workshop") as Node2D
+	var fails: Array[String] = []
+	var r := Node3D.new()
+	main.add_child(r)
+	r.position = Vector3(bench.global_position.x * StationShot.PX, -bench.global_position.y * StationShot.PX, 0.0)   # jak view3d.gd StationProps_*
+	var st = SS.new("bench", r, bench.get("models"), Callable(), bench)
+	var saved_parts: Dictionary = Scrap.parts.duplicate()
+	var saved_unlocked: Dictionary = Scrap.unlocked.duplicate()
+	for w in Weapons.COUNT:
+		Scrap.unlocked[w] = true
+	station("workshop")
+	await frames(3)
+	ui.open("bench")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var runs := 0
+	for w in Weapons.COUNT:
+		var key := String(Weapons.def(w).key)
+		var idx: int = ui.LIST.find(w)
+		if idx < 0 or not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
+			continue
+		ui._select(idx)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		st.sync(0.0)
+		var gun: Node3D = st.bench_gun_node()
+		if gun == null or gun.find_child("gun_" + key, false, false) == null:
+			fails.append("%s: w imadle nie ta broń" % key)
+			continue
+		runs += 1
+		var band: Vector2 = ui.focus_band()
+		var aspect: float = ui.size.x / ui.size.y
+		var fr: Dictionary = bench.focus_frame(aspect, band, 0.0)
+		var box: AABB = GunStage.stable_bounds(key)
+		box.position += gun.global_position
+		var lo := INF
+		var hi := -INF
+		for i in 8:
+			var q := StationShot.project(box.get_endpoint(i), fr, aspect)
+			lo = minf(lo, (q.x + 1.0) * 0.5)
+			hi = maxf(hi, (q.x + 1.0) * 0.5)
+		if lo < band.x - 0.01 or hi > band.y + 0.01 or (hi - lo) < 0.55 * (band.y - band.x):
+			fails.append("%s: kadr %.2f–%.2f w pasie %.2f–%.2f" % [key, lo, hi, band.x, band.y])
+		for slot in Parts.slots_of(key):
+			var a: Vector2 = ui._world_anchor(String(slot))
+			if not a.is_finite() or a.x < 0.0 or a.x > band.y * ui.size.x + 4.0 or a.y < 0.0 or a.y > ui.size.y:
+				fails.append("%s %s: etykieta poza pasem (%s)" % [key, String(slot), str(a)])
+	# klik w etykietę nad bronią wybiera gniazdo; wybrane gniazdo świeci na broni w imadle
+	ui._select(ui.LIST.find(Weapons.M83))
+	ui._pick_slot("feed")
+	for i in 3:
+		await get_tree().process_frame
+	st.sync(0.0)
+	ui._process(0.0)
+	var hot: Array = ui._workbench._hotspots.filter(func(h: Dictionary) -> bool: return String(h["slot"]) == "barrel")
+	if hot.is_empty() or (hot[0]["button"] as Button).get_parent() != ui._workbench._overlay or ui._workbench._overlay.get_parent() != ui._world_slots:
+		fails.append("etykiety gniazd nie na nakładce świata")
+	else:
+		(hot[0]["button"] as Button).pressed.emit()
+		await get_tree().process_frame
+		if ui._bench_slot != "barrel":
+			fails.append("klik w etykietę nie wybiera gniazda (%s)" % ui._bench_slot)
+	ui._process(0.0)
+	var glowing := false
+	for node in ui._world_slot_nodes(ui._bench_slot)[1]:
+		for mi in ([node] if node is MeshInstance3D else []) + (node as Node).find_children("*", "MeshInstance3D", true, false):
+			glowing = glowing or (mi as MeshInstance3D).material_overlay != null
+	if not glowing:
+		fails.append("wybrane gniazdo nie świeci na broni w imadle")
+	ui._mount_w = Weapons.M83                                  # tryb pracy (montaż): bez etykiet
+	ui._mount_t = -1.0e9
+	ui._process(0.0)
+	if ui._world_slots.visible:
+		fails.append("etykiety widoczne w trybie pracy")
+	ui._mount_w = -1
+	ui.close()
+	await frames(2)
+	r.queue_free()
+	Scrap.parts = saved_parts
+	Scrap.unlocked = saved_unlocked
+	check("ława w świecie (B1): %d broni w imadle (także biała), kadr w pasie obok karty, etykiety gniazd w pasie, klik w etykietę, poświata gniazda, bez etykiet przy montażu%s"
+		% [runs, "" if fails.is_empty() else " — " + "; ".join(fails.slice(0, 6))], runs >= 10 and fails.is_empty())
 
 ## Szafki osobiste (WORKSHOP_HANDS_PLAN.md I6, station_state3d.gd): cztery drzwi w modelu, szafka P1 otwiera się, gdy gracz pracuje przy szafkach,
 ## pozostałe zamknięte; wizytówka z kryptonimem na drzwiach; założone perki to naszywki na pasie rzepu na plecach szafki gracza, odblokowane

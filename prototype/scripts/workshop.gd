@@ -2,6 +2,9 @@ extends "res://scripts/station.gd"
 ## Warsztat w kryjówce (znacznik „h"): ława z imadłem, kowadłem i skrzynką na złom. Gdy lokalny gracz stoi przy niej,
 ## HUD podpowiada [E]; naciśnięcie otwiera panel warsztatu w trybie „bench" (workshop_ui.gd): bronie, części, czyszczenie i zaopatrzenie za złom.
 
+const GunStage := preload("res://scripts/gun_stage.gd")
+const Weapons := preload("res://scripts/weapons.gd")
+
 const REACH_X := 44.0
 const REACH_Y := 40.0
 ## Modele 3D stanowiska (view3d.gd, grupa „station_props”; źródła: Meshy — ciężka ława rusznikarza z karabinem w imadle i skrzynkami
@@ -43,6 +46,52 @@ func _build_props(has_models: bool) -> void:
 			tw.position = Vector2(4.4 * 0.8, -26.0)
 	if not has_models:
 		ItemsHd.make("workshop", self)
+
+## Ujęcie ARMS (BENCH_WORLD_PLAN.md B1): kamera świata w 3/4 na broń w imadle, kadr dopasowany do broni ze wszystkimi jej częściami
+## (`GunStage.stable_bounds` — kadr nie skacze przy zmianie części, tylko przy zmianie broni): broń zajmuje FIT_FILL wolnego pasa obok karty.
+const FIT_FILL := 0.86
+const FIT_FOV := 28.0
+const FIT_MIN := 0.6                    ## m — kamera nie bliżej broni (pistolet)
+const FIT_TILT := 0.22                  ## oko wyżej niż broń o tyle × odległość — z lekka z góry, przy krótkiej broni nie z lotu ptaka
+const GUN_X := -1.5                     ## środek broni w imadle wzdłuż ławy [px modelu] (station_state3d.gd BENCH_TOP)
+const GUN_Z := 1.6
+const TOP_M := 1.07                     ## wierzch blatu [m]
+
+## Broń karty ARMS (do kadru) albo "" — strona ARMS nieotwarta.
+func _arms_key() -> String:
+	var ui := get_tree().get_first_node_in_group("workshop_ui") if is_inside_tree() else null
+	if ui == null or not bool(ui.get("_open")) or String(ui.get("_mode")) != "bench" or int(ui.get("_page")) != 0:
+		return ""
+	var w := int(ui.LIST[int(ui.get("_sel"))])
+	return String(Weapons.def(w).key) if Weapons.is_valid(w) else ""
+
+## Ujęcie 3/4 na broń `key` w imadle dla pasa `band` (od–do szerokości ekranu).
+func arms_shot(key: String, aspect: float, band: Vector2) -> Dictionary:
+	var box: AABB = GunStage.stable_bounds(key)
+	var frac := maxf(0.2, band.y - band.x) if band.y > band.x else 1.0
+	var th := tan(deg_to_rad(FIT_FOV * 0.5))
+	var dist := maxf(FIT_MIN, box.size.x / (FIT_FILL * frac * 2.0 * th * aspect))
+	var aim := TOP_M + 0.012 + box.size.y * 0.5
+	return {"eye_h": aim + FIT_TILT * dist, "eye_z": float(MODELS[0][2]) + GUN_Z * StationShot.PX + dist, "fov": FIT_FOV, "aim_h": aim,
+		"aim_v": 0.0, "aim_x": GUN_X}
+
+## Kadr: na stronie ARMS — ujęcie broni w imadle (B1), w trybie pracy (montaż) to samo ujęcie na cały ekran; ZAOPATRZENIE — jak dotąd.
+func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
+	var key := _arms_key()
+	if key == "":
+		return super(aspect, band, work_w)
+	var fr := StationShot.frame(global_position, models, arms_shot(key, aspect, band), aspect, band)
+	if work_w <= 0.0:
+		return fr
+	return StationShot.blend(fr, StationShot.frame(global_position, models, arms_shot(key, aspect, Vector2(0.0, 1.0)), aspect, Vector2(0.0, 1.0)), work_w)
+
+## Punkt celowania (lampa robocza): na stronie ARMS — broń w imadle.
+func focus_target() -> Vector3:
+	var key := _arms_key()
+	if key == "":
+		return super()
+	var box: AABB = GunStage.stable_bounds(key)
+	return StationShot.target(global_position, models, {"aim_h": TOP_M + 0.012 + box.size.y * 0.5, "aim_x": GUN_X})
 
 ## Podpowiedź paska akcji, gdy warsztat jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
 func interact_hint(_me: Node2D) -> Dictionary:

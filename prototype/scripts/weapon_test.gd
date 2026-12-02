@@ -2857,8 +2857,9 @@ func _t_ammo_calibers() -> void:
 		st._process(0.5)
 		var hl_names: Array = st._hl.map(func(h: Dictionary) -> String: return String((h["node"] as Node).name))
 		var pulled: bool = not st._hl.is_empty() and ((st._hl[0]["node"] as Node3D).position - (st._hl[0]["base"] as Vector3)).x > 0.01
-		check("ława 3D: M-83 z tłumikiem spod kursora, tłumik świeci i wysuwa się do przodu (%s)" % str(hl_names),
-			st._model != null and hl_names.size() == 1 and String(hl_names[0]).begins_with("gunpart_m83_pbs1") and pulled)
+		# BENCH_WORLD_PLAN.md B1: podgląd schowany (broń w imadle w świecie) — wysunięcie części wraca na ławie w B2; wybór części dalej świeci
+		check("ława 3D: M-83 z tłumikiem spod kursora, tłumik świeci (wysuwa się w podglądzie, gdy podgląd widoczny) (%s)" % str(hl_names),
+			st._model != null and hl_names.size() == 1 and String(hl_names[0]).begins_with("gunpart_m83_pbs1") and (pulled or wui._workbench.world))
 		wui._opt = ops.find({"slot": "muzzle", "id": ""})
 		wui._refresh()
 		hl_names = st._hl.map(func(h: Dictionary) -> String: return String((h["node"] as Node).name))

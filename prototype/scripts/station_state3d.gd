@@ -99,6 +99,8 @@ func _init(station_mode: String, props_root: Node3D, station_models: Array, load
 	models = station_models
 	item_model = loader
 	node = station_node
+	if node != null:
+		node.set_meta("state3d", self)                     # BENCH_WORLD_PLAN.md B1: karta ARMS rzutuje gniazda broni w imadle (workshop_ui.gd)
 
 ## Gracz pracujący przy tym stanowisku (`player.station`, R2) — pierwszy żywy człowiek; null, gdy nikt.
 func worker() -> Node2D:
@@ -115,9 +117,9 @@ func worker() -> Node2D:
 static func worker_gun(p: Node2D) -> Array:
 	return gun_of(p, int(p.get("weapon")))
 
-## Klucz broni `w` gracza `p` i jej części — [klucz, ids] albo [].
-static func gun_of(p: Node2D, w: int) -> Array:
-	if not Weapons.is_valid(w) or Weapons.def(w).is_melee():
+## Klucz broni `w` gracza `p` i jej części — [klucz, ids] albo []. `melee` — także broń biała (ława ARMS, BENCH_WORLD_PLAN.md B1).
+static func gun_of(p: Node2D, w: int, melee := false) -> Array:
+	if not Weapons.is_valid(w) or (Weapons.def(w).is_melee() and not melee):
 		return []
 	var key := String(Weapons.def(w).key)
 	if not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
@@ -155,8 +157,21 @@ static func bench_gun(p: Node2D) -> Array:
 	if not m.is_empty():
 		var g := gun_of(p, int(m["weapon"]))
 		return [] if g.is_empty() else [g[0], Parts.decode(String(g[0]), int(m["after"]))]
-	var w := CleanJob.parse_gun(act)
-	return gun_of(p, w if w >= 0 else int(p.get("weapon")))
+	var w := bench_weapon(act)
+	return gun_of(p, w if w >= 0 else int(p.get("weapon")), true)
+
+## Broń wybrana na karcie ARMS z `station_act` („gun|broń” — także broń biała, B1) albo −1.
+static func bench_weapon(act: String) -> int:
+	var p := act.left(64).split("|")
+	if p.size() != 2 or p[0] != "gun" or not Weapons.is_valid(int(p[1])):
+		return -1
+	return int(p[1])
+
+## Broń w imadle ławy (węzeł `WorkerGun`) albo null.
+func bench_gun_node() -> Node3D:
+	if mode != "bench" or holder == null or not is_instance_valid(holder):
+		return null
+	return holder.find_child("WorkerGun", false, false) as Node3D
 
 ## Podpis stanu stanowiska `m` — zmienia się dokładnie wtedy, gdy w świecie ma się coś zmienić.
 static func signature(m: String) -> String:

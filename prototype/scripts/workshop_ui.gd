@@ -113,6 +113,7 @@ var _first_act_ms := -1              ## R5: chwila pierwszej akcji (zakup, monta
 var _reach_check := false            ## pierwsza klatka po otwarciu: sprawdzić, czy gracz w ogóle stoi w zasięgu stanowiska
 const SERVICE_IDS := ["clean", "barrel", "springs"]
 const CARD_MAX_W := 0.64               ## R1.4: karta przy stanowisku z ujęciem zajmuje najwyżej tyle szerokości ekranu (reszta — stół)
+const CARD_MAX_W_BENCH := 0.4          ## BENCH_WORLD_PLAN.md B1: karta ARMS z boku — broń w imadle w szerszym pasie obok
 const CARD_MAX_W_LOCKER := 0.46        ## LOCKER_PLAN.md L2: karta szafki węższa — szafka gracza w szerszym pasie (skala karty nie schodzi poniżej ×1)
 const CARD_EDGE := 24.0                ## odstęp karty z boku od krawędzi ekranu
 const StationShot := preload("res://scripts/station_shot.gd")
@@ -185,6 +186,11 @@ var _clean_w := -1                    ## broń czyszczona teraz przy ławie (-1 
 var _clean_t := 0.0                   ## s od początku czyszczenia
 var _clean_total := 0.0               ## s potrzebne na całe czyszczenie (Profile.clean_time w chwili startu)
 var _mount_w := -1                    ## broń, w której ława w świecie montuje teraz część (SERVICE_WORK_PLAN.md E5); −1 — żadna
+var _world_slots: Control             ## B1: nakładka etykiet gniazd broni w imadle
+var _head: HBoxContainer              ## nagłówek karty: tabliczka, zakładki, złom
+var _head2: HBoxContainer             ## B1: zakładki i złom pod tabliczką — karta ARMS z boku jest węższa niż nagłówek w jednym wierszu
+var _glow_nodes: Array = []           ## B1: siatki wybranego gniazda na broni w imadle z poświatą
+var _glow_mat: ShaderMaterial
 var _mount_t := 0.0                   ## s od startu montażu w świecie
 var _mount_msg: Array = []            ## [tekst, kolor] komunikatu montażu — pokazany, gdy karta wróci
 var _prev_mouse := Input.MOUSE_MODE_VISIBLE
@@ -323,6 +329,11 @@ func _ready() -> void:
 	_drum_plate = StationKit.ScrapPlate.new(_drum)
 	head.add_child(_drum_plate)
 	root.add_child(head)
+	_head = head
+	_head2 = HBoxContainer.new()                             # B1: drugi wiersz nagłówka (zakładki i złom) przy wąskiej karcie ARMS
+	_head2.alignment = BoxContainer.ALIGNMENT_END
+	_head2.visible = false
+	root.add_child(_head2)
 	root.add_child(_rule())
 	# korpus: siatka broni | szczegóły
 	var body := HBoxContainer.new()
@@ -371,6 +382,12 @@ func _ready() -> void:
 	_work_bar = WorkBar.new()
 	_work_bar.stop_pressed.connect(_interrupt_clean)
 	add_child(_work_bar)
+	_world_slots = Control.new()                             # B1: etykiety gniazd nad bronią w imadle (nakładka pełnego ekranu, bez skali karty)
+	_world_slots.name = "WorldSlots"
+	_world_slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_world_slots.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_world_slots.visible = false
+	add_child(_world_slots)
 	_knock_label = UiTheme.label("", 12, UiTheme.DANGER)
 	_knock_label.modulate.a = 0.0
 	add_child(_knock_label)
@@ -650,7 +667,7 @@ func focus_station() -> Node2D:
 
 ## Wolny od karty pas ekranu (od–do w ułamku szerokości): tam kamera świata stawia stół. Ława ARMS (karta na cały ekran) — pusty pas.
 func focus_band() -> Vector2:
-	if not _open or (_mode == "bench" and _page == 0) or size.x <= 0.0:
+	if not _open or size.x <= 0.0:
 		return Vector2.ZERO
 	var r := Rect2(_card_rest, _card.size * _card.scale)
 	return Vector2(0.0, clampf(r.position.x / size.x, 0.0, 1.0)) if _card_right() else Vector2(clampf(r.end.x / size.x, 0.0, 1.0), 1.0)
@@ -767,10 +784,11 @@ func _process(delta: float) -> void:
 	# w ~46% szerokości ekranu). Wysokość przewijanej treści liczona już w jednostkach skali, żeby karta nie wyszła poza ekran.
 	var immersive := _mode == "bench" and _page == 0
 	# R1.4: przy stanowisku z ujęciem na stół karta stoi z boku (CARD_MAX_W szerokości ekranu), a w wolnym pasie kamera świata
-	# pokazuje stół (view3d.gd); ława ARMS wypełnia ekran jak dotąd. Skala nie schodzi poniżej ×1 (tekst ≥ 12 px, UI_PLAN.md).
-	var aside := not immersive and _station != null and _station.has_method("focus_frame")
-	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else CARD_MAX_W) if aside else size.x - 48.0
-	var card_scale := 1.4 if immersive else clampf(fit_w / maxf(1.0, _card.get_combined_minimum_size().x), 1.0, 1.4)
+	# pokazuje stół (view3d.gd); od B1 (BENCH_WORLD_PLAN.md) także ława ARMS — broń w imadle zamiast podglądu. Skala nie schodzi poniżej ×1
+	# (tekst ≥ 12 px, UI_PLAN.md).
+	var aside := _station != null and _station.has_method("focus_frame")
+	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else (CARD_MAX_W_BENCH if immersive else CARD_MAX_W)) if aside else size.x - 48.0
+	var card_scale := clampf(fit_w / maxf(1.0, _card.get_combined_minimum_size().x), 1.0, 1.4)
 	for body in [_arms_body, _sup_body, _perk_body, _look_body]:
 		var tall := clampf(size.y / card_scale - 156.0, 150.0, 400.0)      # 156: nagłówek z tabliczką, dźwignia, komunikat, taśma, odstępy
 		if _mode in ["lab", "service"] and body == _arms_body:
@@ -778,7 +796,8 @@ func _process(delta: float) -> void:
 			tall = minf(tall, maxf(150.0, _lab_tall))     # pracownia i konserwacja: karta na wysokość treści (dawniej ~1/4 pustego pasa nad przyciskiem)
 		(body.get_parent() as ScrollContainer).custom_minimum_size.y = tall
 	var overhead := maxf(118.0, _card.size.y - _workbench.size.y)
-	_workbench.custom_minimum_size = Vector2(clampf(size.x / card_scale - 34.0, 606.0, 1050.0), clampf(size.y / card_scale - overhead - 14.0, 190.0, 620.0))
+	var bench_h := clampf(size.y / card_scale - overhead - 14.0, 190.0, 620.0)
+	_workbench.custom_minimum_size = Vector2(440.0, bench_h) if _workbench.world else Vector2(clampf(size.x / card_scale - 34.0, 606.0, 1050.0), bench_h)
 	_card.scale = Vector2.ONE * card_scale
 	# Kontener sam się nie kurczy: po wyższej stronie (zaopatrzenie, inne stanowisko) karta ławy ×1,4 wychodziła poza ekran.
 	if not _card.size.is_equal_approx(_card.get_combined_minimum_size()):
@@ -803,6 +822,8 @@ func _process(delta: float) -> void:
 	var reveal := smoothstep(REVEAL_FROM, 1.0, _reveal_t / StationShot.TIME) if immersive and _reveal_cut else 1.0
 	_card.modulate.a = reveal
 	_shade.modulate.a = reveal * (1.0 - _slide)
+	_world_slots.visible = immersive and _workbench.world and not work_mode() and reveal > 0.98
+	_world_glow(immersive and not work_mode())
 
 func _exit_tree() -> void:
 	if _open:
@@ -1108,7 +1129,10 @@ func _refresh_body() -> void:
 	_shade.visible = true                              # każde stanowisko przygasza scenę jak ława — uwaga na panelu
 	_d_stage = _workbench.stage if immersive else _legacy_stage
 	_legacy_stage.set_rendering(_page == 0 and not immersive and _mode != "service")      # konserwacja: broń leży na stole w świecie
-	_workbench.stage.set_rendering(immersive)
+	if immersive and not _workbench.world:
+		_workbench.set_world(true, _world_slots, _world_anchor)        # B1: broń w imadle zamiast podglądu
+	_header_rows(immersive and _workbench.world)
+	_workbench.stage.set_rendering(immersive and not _workbench.world)
 	_hint.text = StationKit.tape_text(_controls_hint())
 	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())
 	if _drum_plate.plated != _clipboard():
@@ -1160,3 +1184,92 @@ func _inspect() -> void:
 	_workbench.stage.cancel_mount()
 	_refresh()
 
+# ---------------------------------------------------------------- B1: broń w imadle zamiast podglądu (BENCH_WORLD_PLAN.md)
+
+## Broń w imadle ławy w świecie (station_state3d.gd przypięty do węzła ławy) albo null (headless, brak modeli).
+func _bench_world_gun() -> Node3D:
+	if _station == null or not is_instance_valid(_station) or not _station.has_meta("state3d"):
+		return null
+	var st = _station.get_meta("state3d")
+	return st.bench_gun_node() if st != null and st.has_method("bench_gun_node") else null
+
+## Węzły gniazda `slot` w broni w imadle (części zamontowane w profilu) — [broń, węzły].
+func _world_slot_nodes(slot: String) -> Array:
+	var gun := _bench_world_gun()
+	var w := int(LIST[_sel])
+	if gun == null or not Weapons.is_valid(w):
+		return [null, []]
+	var key := String(Weapons.def(w).key)
+	var ids := Parts.decode(key, Profile.fit_code(w))
+	return [gun, MountJob.slot_targets(gun, key, MountJob.slot_id(ids, slot), slot)]
+
+## Punkt ekranu (układ panelu) gniazda `slot` broni w imadle z rzutu bieżącego kadru kamery świata; INF — poza kadrem albo brak broni.
+func _world_anchor(slot: String) -> Vector2:
+	var pair := _world_slot_nodes(slot)
+	var gun: Node3D = pair[0]
+	if gun == null or size.y <= 0.0:
+		return Vector2(INF, INF)
+	var p := Vector3.ZERO
+	var n := 0
+	for node in pair[1]:
+		for mi in ([node] if node is MeshInstance3D else []) + (node as Node).find_children("*", "MeshInstance3D", true, false):
+			p += (mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb().get_center()
+			n += 1
+	if n > 0:
+		p /= float(n)
+	else:                                                   # gniazdo bez podzespołu (mechanizm): punkt na długości broni (lufa w prawo)
+		var box := AABB()
+		var first := true
+		for mi in gun.find_children("*", "MeshInstance3D", true, false):
+			var b: AABB = (mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb()
+			box = b if first else box.merge(b)
+			first = false
+		var along := float(GunStage.SLOT_ALONG.get(slot, 0.5))
+		p = Vector3(box.position.x + box.size.x * along, box.get_center().y, box.get_center().z)
+	var aspect := size.x / size.y
+	var fr: Dictionary = _station.focus_frame(aspect, focus_band(), 0.0)
+	var q := StationShot.project(p, fr, aspect)
+	if q.z <= 0.0:
+		return Vector2(INF, INF)
+	return Vector2((q.x + 1.0) * 0.5 * size.x, (1.0 - q.y) * 0.5 * size.y)
+
+## Poświata wybranego gniazda na broni w imadle (jak w podglądzie: krawędzie świecą, tekstura czytelna); `on` = false — zdejmuje.
+func _world_glow(on: bool) -> void:
+	var want: Array = []
+	if on and _workbench.world:
+		want = _world_slot_nodes(_bench_slot)[1]
+	var same := want.size() == _glow_nodes.size()
+	if same:
+		for i in want.size():
+			same = same and want[i] == _glow_nodes[i]
+	if same:
+		return
+	for node in _glow_nodes:
+		if is_instance_valid(node):
+			for mi in ([node] if node is MeshInstance3D else []) + (node as Node).find_children("*", "MeshInstance3D", true, false):
+				(mi as MeshInstance3D).material_overlay = null
+	_glow_nodes = want
+	if want.is_empty():
+		return
+	if _glow_mat == null:
+		var sh := Shader.new()
+		sh.code = GunStage.GLOW_SHADER
+		_glow_mat = ShaderMaterial.new()
+		_glow_mat.shader = sh
+		_glow_mat.set_shader_parameter("strength", 0.3)        # pod ciepłą lampą ławy duża część (bęben) świeciła na biało
+	for node in want:
+		for mi in ([node] if node is MeshInstance3D else []) + (node as Node).find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).material_overlay = _glow_mat
+
+## Nagłówek w dwóch wierszach (B1, wąska karta ARMS): zakładki i licznik złomu schodzą pod tabliczkę; inne stanowiska — jeden wiersz.
+func _header_rows(two: bool) -> void:
+	if _head2.visible == two:
+		return
+	var from := _head if two else _head2
+	var to := _head2 if two else _head
+	for n in _page_btns + [_wallet, _drum_plate]:
+		if n.get_parent() == from:
+			from.remove_child(n)
+			to.add_child(n)
+	_head2.visible = two
+	_hint.custom_minimum_size.x = 460.0 if two else 606.0      # taśma sterowania zawija się w wąskiej karcie (szerokość panelu ławy)

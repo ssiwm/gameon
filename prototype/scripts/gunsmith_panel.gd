@@ -43,6 +43,12 @@ var _inspect: Button
 var _save: Button
 var _overlay: Control
 var _hotspots: Array = []
+## BENCH_WORLD_PLAN.md B1: broń w imadle na ławie w świecie zamiast podglądu — podgląd schowany i nie renderuje, etykiety gniazd na
+## nakładce pełnego ekranu nad bronią z rzutu kamery świata (`anchor_of(gniazdo) → punkt ekranu`, INF — nie widać).
+var world := false
+var anchor_of: Callable
+var _middle: VBoxContainer             ## kolumna: nagłówek, podgląd, gniazda, zamówienie
+var _paper: PanelContainer             ## karta ewidencyjna broni — w trybie świata pod zamówieniem (wąska karta, B1)
 var _payload: Dictionary = {}
 var _rack_signature := ""
 var _slot_signature := ""
@@ -94,10 +100,11 @@ class MasteryRings extends Control:
 
 class Anchors extends Control:
 	var lines: Array = []
+	var thick := 0.6                                       ## B1: nad bronią w świecie (nakładka bez skali karty) — grubiej
 	func _draw() -> void:
 		for ln in lines:
-			draw_line(ln[0], ln[1], Color(0.77, 0.69, 0.44, 0.65), 0.6, true)
-			draw_circle(ln[0], 2.0, Color(0.93, 0.69, 0.3))
+			draw_line(ln[0], ln[1], Color(0.77, 0.69, 0.44, 0.65), thick, true)
+			draw_circle(ln[0], 2.0 * maxf(1.0, thick), Color(0.93, 0.69, 0.3))
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 7)
@@ -120,6 +127,7 @@ func _ready() -> void:
 	_rack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rack_scroll.add_child(_rack)
 	var middle := VBoxContainer.new()
+	_middle = middle
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle.add_theme_constant_override("separation", 4)
 	add_child(middle)
@@ -165,6 +173,7 @@ func _ready() -> void:
 	_parts.add_theme_constant_override("separation", 0)
 	_part_scroll.add_child(_parts)
 	var paper := PanelContainer.new()
+	_paper = paper
 	paper.custom_minimum_size.x = 165
 	paper.add_theme_stylebox_override("panel", _paper_box())
 	add_child(paper)
@@ -231,6 +240,25 @@ func _ready() -> void:
 	visibility_changed.connect(_visibility)
 	stage.set_reduced_motion(Settings.reduce_fx)
 	_motion.text = tr("Animations: off") if stage.reduced_motion else tr("Animations: on")
+
+## Tryb świata (B1): podgląd schowany, etykiety gniazd przenoszą się na `overlay_parent` (pełny ekran, poza skalowaną kartą).
+func set_world(on: bool, overlay_parent: Control, anchors: Callable) -> void:
+	world = on
+	anchor_of = anchors
+	stage.visible = not on
+	var parent: Node = overlay_parent if on else stage
+	if _overlay.get_parent() != parent:
+		_overlay.get_parent().remove_child(_overlay)
+		parent.add_child(_overlay)
+		_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.thick = 1.6 if on else 0.6
+	var host: Node = _middle if on else self                 # karta ewidencyjna pod zamówieniem — części mają całą szerokość kolumny
+	if _paper.get_parent() != host:
+		_paper.get_parent().remove_child(_paper)
+		host.add_child(_paper)
+	_paper.size_flags_vertical = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
+	_slot_signature = ""
+	_visibility()
 
 ## Pieczątka po montażu — w wolnym miejscu przy zabójstwach, nie na wpisach.
 func stamp_fitted() -> void:
@@ -410,6 +438,8 @@ func _present_slots() -> void:
 		var hotspot := _button("%d %s" % [i + 1, String(slot["short"]).to_upper()], func(): slot_selected.emit(String(slot["id"])))
 		hotspot.custom_minimum_size = Vector2(20, 18)
 		_as_stencil(hotspot, selected)                                # gniazdo jako szablon na macie (ST-01)
+		if world:
+			hotspot.add_theme_font_size_override("font_size", 15)     # nad bronią w świecie — nakładka bez skali karty
 		hotspot.tooltip_text = b.tooltip_text
 		hotspot.add_theme_color_override("font_color", UiTheme.ACCENT if selected else UiTheme.TEXT)
 		_overlay.add_child(hotspot)
@@ -527,7 +557,7 @@ func _toggle_motion() -> void:
 	_motion.text = tr("Animations: off") if stage.reduced_motion else tr("Animations: on")
 
 func _visibility() -> void:
-	stage.set_rendering(is_visible_in_tree())
+	stage.set_rendering(is_visible_in_tree() and not world)
 	if not is_visible_in_tree():
 		stage.cancel_mount()
 		_scroll_fraction = 0.0
@@ -543,6 +573,9 @@ func _process(delta: float) -> void:
 		_scroll_fraction -= step
 	else:
 		_scroll_fraction = 0.0
+	if world:
+		_world_hotspots()
+		return
 	var lines: Array = []
 	var lanes: Array = [[], []]
 	for item in _hotspots:
@@ -569,5 +602,40 @@ func _process(delta: float) -> void:
 		for item in lanes[lane]:
 			var b: Button = item["button"]
 			lines.append([item["anchor"], b.position + Vector2(10, 9)])
+	_overlay.lines = lines
+	_overlay.queue_redraw()
+
+## Etykiety gniazd nad bronią w imadle (B1): rząd nad bronią i rząd pod nią (magazynek, mechanizm), z linią do gniazda; etykiety nie
+## nachodzą na siebie, nie wychodzą poza nakładkę.
+func _world_hotspots() -> void:
+	var lines: Array = []
+	var lanes: Array = [[], []]
+	var top := INF
+	var bottom := -INF
+	for item in _hotspots:
+		var b: Button = item["button"]
+		var anchor: Vector2 = anchor_of.call(String(item["slot"])) if anchor_of.is_valid() else Vector2(INF, INF)
+		b.visible = anchor.is_finite() and _overlay.is_visible_in_tree()
+		if not b.visible:
+			continue
+		top = minf(top, anchor.y)
+		bottom = maxf(bottom, anchor.y)
+		var lower: bool = String(item["slot"]) in ["feed", "special", "head"]
+		lanes[1 if lower else 0].append({"button": b, "anchor": anchor})
+	var area := _overlay.size
+	for lane in 2:
+		lanes[lane].sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a["anchor"] as Vector2).x < (b["anchor"] as Vector2).x)
+		var y := clampf(top - 64.0, 8.0, area.y - 40.0) if lane == 0 else clampf(bottom + 40.0, 8.0, area.y - 40.0)
+		var previous := -INF
+		for item in lanes[lane]:
+			var b: Button = item["button"]
+			var w := b.get_combined_minimum_size().x
+			var x := clampf(maxf((item["anchor"] as Vector2).x - w * 0.5, previous + 8.0), 4.0, area.x - w - 4.0)
+			b.size = b.get_combined_minimum_size()
+			b.position = Vector2(x, y)
+			previous = x + w
+		for item in lanes[lane]:
+			var b: Button = item["button"]
+			lines.append([item["anchor"], b.position + Vector2(b.size.x * 0.5, b.size.y if lane == 0 else 0.0)])
 	_overlay.lines = lines
 	_overlay.queue_redraw()

@@ -559,7 +559,11 @@ Zakup nadal rozstrzyga `Scrap`, montaż posiadanej części `Profile`. Animacja 
 (`shot.work` ławy), w imadle stoi broń wybrana na karcie już z nową częścią, stara schodzi z gniazda w stylu gniazda i ląduje na filcu bokiem, nowa podnosi się
 z filcu i wchodzi do gniazda; 2,8 s z dojazdem kamery, pasek faz „Zdejmowanie / Wymiana / Zakładanie”, dowolny klawisz albo klik pomija, karta wraca z pieczątką
 „ZAMONTOWANO”. Koledzy widzą to samo z `station_act` („mount|broń|przed|po”, potem „gun|broń”). Broń biała, „Reduce effects” i wyłączone animacje karty —
-podgląd jak dotąd; lokalny gracz znika z ujęcia pracy ławy (stałby przed imadłem). W toku żądania drugie działanie jest blokowane. Zmiana wyboru lub zamknięcie panelu nie cofa zatwierdzonego zakupu, ale usuwa jego spóźnioną prezentację. Ukryte viewporty nie renderują. Pozostałe sześć stanowisk zachowuje dotychczasowy układ i zasady.
+podgląd jak dotąd; lokalny gracz znika z ujęcia pracy ławy (stałby przed imadłem). Od 1.7.753 (`BENCH_WORLD_PLAN.md` B1) cała karta ARMS
+stoi z boku (ok. 40 % ekranu, nagłówek w dwóch wierszach, karta ewidencyjna pod zamówieniem części), a broń wybrana na karcie — także
+biała — stoi w imadle na ławie w świecie zamiast w podglądzie: kamera w 3/4 z kadrem dopasowanym do broni ze wszystkimi częściami
+(`workshop.gd` `arms_shot`), etykiety gniazd wiszą nad bronią z rzutu kamery świata i są klikalne, wybrane gniazdo świeci na broni,
+lokalny gracz znika z ujęcia. Podgląd w karcie nie renderuje. W toku żądania drugie działanie jest blokowane. Zmiana wyboru lub zamknięcie panelu nie cofa zatwierdzonego zakupu, ale usuwa jego spóźnioną prezentację. Ukryte viewporty nie renderują. Pozostałe sześć stanowisk zachowuje dotychczasowy układ i zasady.
 
 Kod: `scripts/gunsmith_panel.gd`, `workshop_ui.gd`, `gun_stage.gd`. Test: `--host --workshoptest --autoquit=60`; pełne regresje `tools/test_weapons.sh` sprawdzają też prawdziwy zakup klienta ENet. Render wymaga uruchomienia bez `--headless`.
 
