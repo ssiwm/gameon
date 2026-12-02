@@ -886,7 +886,8 @@ func _layout_check(ui: Control, what: String, bad: Array) -> void:
 				bad.append(key)
 			return
 
-## Karta konserwacji (E2) przy wszystkich rozmiarach interfejsu po angielsku i po polsku: mieści się, nic nie wystaje z podkładki.
+## Druk na podkładce (konserwacja E2, ława ARMS i pracownia E4) przy wszystkich rozmiarach interfejsu po angielsku i po polsku: mieści się,
+## nic nie wystaje z podkładki; na ławie także z podglądem części (najdłuższe wpisy karty ewidencyjnej).
 func _service_layout(bad: Array) -> void:
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
 	var keep := TranslationServer.get_locale()
@@ -905,6 +906,22 @@ func _service_layout(bad: Array) -> void:
 					await get_tree().process_frame
 				_layout_check(ui, "%s konserwacja skala %d #%d" % [loc, si, i], bad)
 			ui.close()
+			for pair: Array in [["workshop", "bench"], ["lab_bench", "lab"]]:
+				station(pair[0])
+				await frames()
+				ui.open(pair[1])
+				for i in ui._arms_list().slice(0, 4):
+					ui._select(int(i))
+					var ops: Array = ui._options(int(ui.LIST[int(i)]))
+					for o in [ui._opt, ops.size() / 2]:
+						if int(o) >= 0 and int(o) < ops.size():
+							ui._pick_opt(int(o))
+						for f in 3:
+							await get_tree().process_frame
+						_layout_check(ui, "%s %s skala %d #%d" % [loc, pair[1], si, i], bad)
+						if pair[1] == "bench" and ui._workbench.get_child(2).size.x > 190.0:
+							bad.append("%s ława skala %d #%d: karta ewidencyjna rozepchnięta do %.0f" % [loc, si, i, ui._workbench.get_child(2).size.x])
+				ui.close()
 	Settings.ui_idx = keep_idx
 	Settings.changed.emit()
 	TranslationServer.set_locale(keep)
@@ -1787,9 +1804,28 @@ func _bench_record() -> void:
 	var wb = ui._workbench
 	check("ława: metryka z numerem, zabójstwami i wprawą", wb._serial.text.contains("86-") and wb._tally.count == Profile.kills("m83") and wb._mastery.level == Profile.mastery_level("m83"))
 	check("ława: VU magazynka — tłumik ścisza, cień = obecny montaż", wb._vu.visible and wb._vu_meter.ghost > wb._vu_meter.value and wb._vu_meter.value > 0.0)
-	var tags_ok: bool = wb._rack.get_children().all(func(c: Node) -> bool: return c.has_meta("tag")) and wb._parts.get_children().all(func(c: Node) -> bool: return c.has_meta("tag"))
-	check("ława: bronie i części jako zawieszki", tags_ok and wb._rack.get_child_count() > 0 and wb._parts.get_child_count() > 0)
+	var tags_ok: bool = wb._rack.get_children().all(func(c: Node) -> bool: return c.has_meta("tab")) and wb._parts.get_children().all(func(c: Node) -> bool: return c is Widgets.OrderRow)
+	check("ława: bronie jako zakładki kartoteki, części jako wiersze zamówienia (E4)", tags_ok and wb._order_head.title.text == tr("PARTS ORDER") and wb._rack.get_child_count() > 0 and wb._parts.get_child_count() > 0)
 	check("ława: gniazda jako szablony z nazwą na przyciemnionej macie", wb._hotspots.size() > 0 and String(wb._hotspots[0]["button"].text).length() > 2 and wb.stage.modulate.r < 1.0)
+	# E4: pieczątka „ZAMONTOWANO” dopiero po włożeniu części; pracownia jako dziennik z nagłówkiem druku
+	var had: bool = Scrap.parts.has("m83_pbs1")
+	var keep_fit := Profile.fitted("m83", "muzzle")
+	Scrap.parts["m83_pbs1"] = true
+	ui._refresh()
+	ui._act()
+	var early: String = wb.stamp.text
+	wb.stage.skip_mount()
+	await frames(2)
+	check("ława: pieczątka „%s” po montażu, karta i zamówienie na podkładce" % wb.stamp.text, Profile.fitted("m83", "muzzle") == "m83_pbs1" and early == ""
+		and wb.stamp.text == tr("FITTED") and ui._clipboard())
+	Profile.set_fit("m83", "muzzle", keep_fit)
+	if not had:
+		Scrap.parts.erase("m83_pbs1")
+	ui.close()
+	station("lab_bench")
+	ui.open("lab")
+	await frames(2)
+	check("pracownia: dziennik laboratoryjny na podkładce", ui._svc_head.is_visible_in_tree() and ui._svc_head.title.text == tr("LABORATORY LOG") and ui._clipboard())
 	ui.close()
 
 func _service_card() -> void:

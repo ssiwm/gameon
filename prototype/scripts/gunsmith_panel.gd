@@ -7,6 +7,7 @@ const Actions := preload("res://scripts/actions.gd")
 const VuMeter := preload("res://scripts/vu_meter.gd")
 const StationNoise := preload("res://scripts/station_noise.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
+const Widgets := preload("res://scripts/stations/station_widgets.gd")
 
 signal weapon_selected(index: int)
 signal slot_selected(slot: String)
@@ -16,13 +17,17 @@ signal save_requested
 ## Dźwięk przedmiotu ze sceny ławy (gun_stage.gd `foley`) — panel stanowisk gra go w świecie przy stole.
 signal foley(key: String, variants: int, vol_db: float, pitch: float)
 
+const CARD_ROW_W := 139.0              ## szerokość wiersza karty ewidencyjnej (karta bez marginesu na suwak)
+
 var stage: GunStage
 var _rack: VBoxContainer
 var _rack_scroll: ScrollContainer
 var _rack_all: Button
 var _rack_carried: Button
 var _slots: HBoxContainer
-var _parts: HBoxContainer
+var _parts: VBoxContainer
+var _order_head: Widgets.FormHead      ## druk zamówienia części (SERVICE_WORK_PLAN.md E4): tytuł i gniazdo
+var stamp: StationKit.Stamp            ## pieczątka karty ewidencyjnej („ZAMONTOWANO” po montażu)
 var _part_scroll: ScrollContainer
 var _title: Label
 var _meta: Label
@@ -44,7 +49,7 @@ var _slot_signature := ""
 var _part_signature := ""
 var _show_all := false
 var _show_details := false
-var _serial: Label                     ## metryka (E5): „METRYKA BRONI · NR 86-…”
+var _serial: Label                     ## karta ewidencyjna: numer broni „nr 86-…”
 var _vu: HBoxContainer                 ## metryka: VU — Uwaga po magazynku od ciszy (cień = obecny montaż przy podglądzie)
 var _vu_meter: VuMeter
 var _vu_text: Label
@@ -52,36 +57,6 @@ var _tally: Control                    ## metryka: zabójstwa kreskami po pięć
 var _tally_cap: Label
 var _mastery: Control                  ## metryka: wprawa kółkami (stopnie 1–5)
 var _mastery_cap: Label
-
-## Zawieszka (ława, ST-01): kartonik na sznurku — broń na haku stojaka (`point` = "left") albo część na listwie pod matą („up”).
-## Papier w palecie nocnej; wybrana w świetle lampy. Rysowana pod napisami przycisku.
-class Tag extends Control:
-	var point := "left"
-	var lit := false
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		var pts: PackedVector2Array
-		var hole: Vector2
-		if point == "left":
-			pts = PackedVector2Array([Vector2(10, 0), Vector2(w, 0), Vector2(w, h), Vector2(10, h), Vector2(0, h * 0.5)])
-			hole = Vector2(8, h * 0.5)
-			draw_line(hole, Vector2(-8, h * 0.5 - 6), Color(0.6, 0.58, 0.5, 0.8), 1.0)           # sznurek do haka
-		else:
-			pts = PackedVector2Array([Vector2(0, 8), Vector2(w * 0.5, 0), Vector2(w, 8), Vector2(w, h), Vector2(0, h)])
-			hole = Vector2(w * 0.5, 6)
-			draw_line(hole, Vector2(w * 0.5, -6), Color(0.6, 0.58, 0.5, 0.8), 1.0)
-		if lit:
-			draw_texture_rect(UiTheme.lamp_pool(), Rect2(Vector2(-w * 0.25, -h * 0.4), Vector2(w * 1.5, h * 1.8)), false)
-		var shadow := PackedVector2Array()
-		for q in pts:
-			shadow.append(q + Vector2(2, 3))
-		draw_colored_polygon(shadow, Color(0, 0, 0, 0.45))
-		draw_colored_polygon(pts, UiTheme.PAPER_SEL if lit else UiTheme.PAPER.darkened(0.12))
-		draw_polyline(pts + PackedVector2Array([pts[0]]), UiTheme.PAPER_EDGE, 1.0)
-		draw_circle(hole, 2.2, Color("1a1712"))
 
 ## Zabójstwa kreskami po pięć (cztery pionowe i skos), najwyżej 40 kresek, reszta jako „+N”.
 class Tally extends Control:
@@ -173,12 +148,21 @@ func _ready() -> void:
 	_slots = HBoxContainer.new()
 	_slots.add_theme_constant_override("separation", 2)
 	middle.add_child(_slots)
-	_part_scroll = ScrollContainer.new()
-	_part_scroll.custom_minimum_size.y = 77
-	_part_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	middle.add_child(_part_scroll)
-	_parts = HBoxContainer.new()
-	_parts.add_theme_constant_override("separation", 4)
+	var order := PanelContainer.new()                     # druk zamówienia: wiersze części wybranego gniazda
+	order.add_theme_stylebox_override("panel", _paper_box())
+	order.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	order.size_flags_stretch_ratio = 0.45
+	middle.add_child(order)
+	var ov := VBoxContainer.new()
+	ov.add_theme_constant_override("separation", 2)
+	order.add_child(ov)
+	_order_head = Widgets.FormHead.new(9, 8)
+	ov.add_child(_order_head)
+	_part_scroll = _scroll(ov)
+	_part_scroll.custom_minimum_size.y = 48
+	_parts = VBoxContainer.new()
+	_parts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_parts.add_theme_constant_override("separation", 0)
 	_part_scroll.add_child(_parts)
 	var paper := PanelContainer.new()
 	paper.custom_minimum_size.x = 165
@@ -187,15 +171,20 @@ func _ready() -> void:
 	var card := VBoxContainer.new()
 	card.add_theme_constant_override("separation", 4)
 	paper.add_child(card)
-	_serial = UiTheme.mono(_ink("", 7))                    # metryka broni (ST-01): akta, nie karta sklepu
-	_serial.add_theme_color_override("font_color", UiTheme.INK_MUTED)
+	var head2 := Widgets.Pen.typed("WEAPON RECORD CARD", 9)      # karta ewidencyjna broni (ST-01, E4): druk, wpisy odręczne
+	card.add_child(head2)
+	_serial = Widgets.Pen.typed("", 8, UiTheme.INK_MUTED)
 	card.add_child(_serial)
+	stamp = StationKit.Stamp.new()
+	paper.add_child(stamp)
 	_state = _ink("", 9)
 	card.add_child(_state)
 	_part_title = _ink("", 12)
 	_part_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	card.add_child(_part_title)
+	_state.add_theme_font_override("font", UiTheme.whisper_font())
 	_meta = _ink("", 8)
+	_meta.add_theme_font_override("font", UiTheme.whisper_font())
 	_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_meta.max_lines_visible = 3
 	card.add_child(_meta)
@@ -224,10 +213,14 @@ func _ready() -> void:
 	card.add_child(_mastery)
 	var content := _scroll(card)
 	_summary_scroll = content
+	var pad := MarginContainer.new()                        # wpisy nie wchodzą pod suwak
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pad.add_theme_constant_override("margin_right", 10)
+	content.add_child(pad)
 	_summary = VBoxContainer.new()
 	_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary.add_theme_constant_override("separation", 4)
-	content.add_child(_summary)
+	pad.add_child(_summary)
 	_details = _button(tr("All parameters"), _toggle_details)
 	card.add_child(_details)
 	_scroll_hint = _ink("", 7)
@@ -239,17 +232,19 @@ func _ready() -> void:
 	stage.set_reduced_motion(Settings.reduce_fx)
 	_motion.text = tr("Animations: off") if stage.reduced_motion else tr("Animations: on")
 
-## Przycisk jako zawieszka: tło rysuje Tag (pod napisami), styl przycisku przezroczysty.
-func _as_tag(b: Button, point: String, lit: bool) -> void:
+## Pieczątka po montażu — w wolnym miejscu przy zabójstwach, nie na wpisach.
+func stamp_fitted() -> void:
+	stamp.top = _tally.position.y + 4.0
+	stamp.play(tr("FITTED"))
+
+## Przycisk jako boczna zakładka kartoteki: tło rysuje SideTab (pod napisami), styl przycisku przezroczysty.
+func _as_tab(b: Button, lit: bool) -> void:
 	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
 		b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
-	var tag := Tag.new()
-	tag.point = point
-	tag.lit = lit
-	tag.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	b.add_child(tag)
-	b.move_child(tag, 0)
-	b.set_meta("tag", tag)
+	var tab := Widgets.SideTab.new(lit)
+	b.add_child(tab)
+	b.move_child(tab, 0)
+	b.set_meta("tab", tab)
 
 ## Napis gniazda na macie jak szablon malarski: ciemne pole z jasną ramką, wybrane w kolorze lampy.
 func _as_stencil(b: Button, selected: bool) -> void:
@@ -329,7 +324,7 @@ func present(data: Dictionary) -> void:
 
 ## Metryka broni (ST-01): numer, VU magazynka (§5a), zabójstwa kreskami, wprawa kółkami.
 func _present_record() -> void:
-	_serial.text = tr("WEAPON RECORD · No. %s") % String(_payload.get("serial", "86-0000"))
+	_serial.text = tr("No. %s") % String(_payload.get("serial", "86-0000"))
 	var nz: Array = _payload.get("noise", [-1.0, -1.0])
 	var now := float(nz[0])
 	var nxt := float(nz[1])
@@ -367,7 +362,7 @@ func _present_rack() -> void:
 		var b := _button("", func(): weapon_selected.emit(int(record["index"])))
 		b.custom_minimum_size = Vector2(94, 50)                       # podpis stanu nie dotyka dolnej ramki
 		b.tooltip_text = String(record["name"]) + " · " + String(record["status"])
-		_as_tag(b, "left", bool(record["selected"]))                  # zawieszka na haku stojaka (ST-01)
+		_as_tab(b, bool(record["selected"]))                          # zakładka kartoteki (E4; dawniej zawieszka na haku)
 		var icon := GunIcon.new()
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		icon.position = Vector2(4, 4)
@@ -421,41 +416,25 @@ func _present_slots() -> void:
 func _present_parts() -> void:
 	var records: Array = _payload["options"]
 	var sig := str(records) + str(_payload["option"])
+	var slot: Array = (_payload["slots"] as Array).filter(func(s: Dictionary) -> bool: return String(s["id"]) == String(_payload["slot"]))
+	_order_head.put(tr("PARTS ORDER"), String(slot[0]["name"]) if not slot.is_empty() else "")
 	if sig == _part_signature:
 		return
 	_part_signature = sig
 	_clear(_parts)
 	for record in records:
-		var b := _button("", func(): option_selected.emit(int(record["index"])))
-		b.custom_minimum_size = Vector2(83, 66)
-		_as_tag(b, "up", int(record["index"]) == int(_payload["option"]))     # zawieszka części na listwie pod matą
-		b.tooltip_text = String(record["name"]) + " · " + String(record["status"])
-		var box := VBoxContainer.new()
-		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		box.offset_left = 5
-		box.offset_right = -5
-		box.offset_top = 10
-		box.add_theme_constant_override("separation", 2)
-		b.add_child(box)
-		var nm := UiTheme.ink(String(record["name"]), 9, UiTheme.INK)
-		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		nm.custom_minimum_size.x = 73
-		nm.max_lines_visible = 2
-		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		box.add_child(nm)
-		box.add_child(UiTheme.ink(String(record["status"]), 8, UiTheme.INK_GAIN if bool(record["fitted"]) else UiTheme.INK_MUTED))
+		var notes: Array = []
 		for delta in record.get("delta", []):
 			# główne zmiany tej części względem obecnego montażu (korzyść i kompromis): znak ▲▼, parametr i nowa wartość; kolor wzmacnia ocenę
 			var sign := "▲ " if int(delta[2]) > 0 else ("▼ " if int(delta[2]) < 0 else "")
-			var dl := UiTheme.ink(sign + "%s → %s" % [delta[0], delta[1]], 7, UiTheme.INK_GAIN if int(delta[2]) > 0 else (UiTheme.INK_COST if int(delta[2]) < 0 else UiTheme.INK_MUTED))
-			dl.clip_text = true
-			dl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			dl.custom_minimum_size.x = 73
-			dl.tooltip_text = dl.text
-			box.add_child(dl)
+			notes.append([sign + "%s → %s" % [delta[0], delta[1]],
+				UiTheme.INK_GAIN if int(delta[2]) > 0 else (UiTheme.INK_COST if int(delta[2]) < 0 else UiTheme.INK_MUTED)])
+		var b := Widgets.OrderRow.new(_parts.get_child_count() + 1, String(record["name"]), notes, String(record["status"]),
+			UiTheme.INK_GAIN if bool(record["fitted"]) else UiTheme.INK_MUTED, int(record["index"]) == int(_payload["option"]))
+		b.tooltip_text = " · ".join([String(record["name"]), String(record["status"])] + notes.map(func(nt: Array) -> String: return String(nt[0])))
+		b.pressed.connect(func(): option_selected.emit(int(record["index"])))
 		if bool(record.get("new", false)):
-			b.add_child(_new_dot(Vector2(b.custom_minimum_size.x - 10.0, 3.0)))
+			b.add_child(_new_dot(Vector2(14.0, 2.0)))
 		_parts.add_child(b)
 	call_deferred("_reveal_part")
 
@@ -481,33 +460,44 @@ func _present_summary() -> void:
 		if String(row[1]) != String(row[2]) and kind != 0:
 			caption += " · " + (tr("Gain") if kind > 0 else tr("Cost"))
 		var changed := String(row[1]) != String(row[2])
-		var value := UiTheme.num_text(String(row[1]))
-		if changed:
-			value = ("[%s] → [%s]" if value.contains("→") or String(row[2]).contains("→") else "%s → %s") % [UiTheme.num_text(String(row[1])), UiTheme.num_text(String(row[2]))]
-		var value_label := _ink(value, 10)
+		var col := UiTheme.INK
 		if changed and kind != 0:
-			value_label.add_theme_color_override("font_color", UiTheme.INK_GAIN if kind > 0 else UiTheme.INK_COST)
-		var line: BoxContainer = VBoxContainer.new() if changed else HBoxContainer.new()
-		line.add_theme_constant_override("separation", 0 if changed else 4)
-		var caption_label := _ink(caption, 8)
-		if not changed:
-			caption_label.custom_minimum_size.x = 0                       # _ink daje pełną szerokość karty — w wierszu dzielą ją dwa napisy
-			value_label.custom_minimum_size.x = 0
-			caption_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			caption_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			col = UiTheme.INK_GAIN if kind > 0 else UiTheme.INK_COST
+		if changed:                                                    # zmiana: stary wpis przekreślony, nowy obok
+			var cap := Widgets.Pen.typed(caption, 8)
+			cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			cap.custom_minimum_size.x = CARD_ROW_W
+			_summary.add_child(cap)
+			var entry := Widgets.FormRow.new("", UiTheme.num_text(String(row[2])), col, UiTheme.num_text(String(row[1])))
+			if entry.get_combined_minimum_size().x <= CARD_ROW_W:
+				_summary.add_child(entry)
+				continue
+			entry.free()                                                # długie wpisy („+0,6 → +1,5 na strzał”): stary i nowy w osobnych wierszach
+			var old_row := Widgets.FormRow.new("", "", col, UiTheme.num_text(String(row[1])))
+			old_row.value.visible = false
+			_summary.add_child(old_row)
+			_summary.add_child(Widgets.FormRow.new("", UiTheme.num_text(String(row[2])), col))
+			continue
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 4)
+		var caption_label := Widgets.Pen.typed(caption, 8, UiTheme.INK_MUTED)
+		caption_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		caption_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.add_child(caption_label)
-		line.add_child(value_label)
+		line.add_child(Widgets.Pen.hand(UiTheme.num_text(String(row[1])), 10, col))
 		_summary.add_child(line)
 	if not _show_details and changes.size() > 4:
 		var more := changes.size() - 4
 		_summary.add_child(_ink(tr_n("%d more change in parameters", "%d more changes in parameters", more) % more, 8))      # formy mnogie: translations/plural.csv
 	var desc := _ink(String(_payload["description"]), 8)
+	desc.add_theme_font_override("font", UiTheme.whisper_font())
+	desc.custom_minimum_size.x = CARD_ROW_W
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_summary.add_child(desc)
 	var scope := _ink(tr("Configuration only. Handling also depends on the edge and mastery.") if bool(_payload.get("melee", false))
 		else tr("Configuration + loaded ammo. Handling also depends on wear, heat and mastery."), 7)
 	scope.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	scope.custom_minimum_size.x = CARD_ROW_W
 	_summary.add_child(scope)
 	_details.text = (tr("Main changes") if _show_details else tr("All parameters")) + " · " + Actions.text("menu_details")
 	_scroll_hint.text = tr("Scroll card: %s") % Actions.cluster(["menu_scroll_up", "menu_scroll_down"], " / ")

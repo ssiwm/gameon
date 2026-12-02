@@ -9,6 +9,7 @@ const Parts := preload("res://scripts/parts.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const NotePaletteRef := preload("res://scripts/note_palette.gd")
 const ServiceArt := preload("res://scripts/station_service_art.gd")
+const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 const Actions := preload("res://scripts/actions.gd")
 
@@ -83,11 +84,11 @@ func _build_lab_lathe(left: VBoxContainer, body: HBoxContainer) -> void:
 	ui._grinder.visible = false
 	left.add_child(ui._grinder)
 	ui._lab_board = PanelContainer.new()                     # tablica PROJEKTY pod kaflami (od 1.7.460 — dawniej puste pół karty)
-	ui._lab_board.add_theme_stylebox_override("panel", UiTheme.panel_box())
+	ui._lab_board.add_theme_stylebox_override("panel", UiTheme.paper_box())      # kartka dziennika (SERVICE_WORK_PLAN.md E4)
 	var lb = VBoxContainer.new()
 	lb.add_theme_constant_override("separation", 4)
 	ui._lab_board.add_child(lb)
-	ui._lab_board_cap = UiTheme.mono(UiTheme.label("", 8, UiTheme.MUTED))
+	ui._lab_board_cap = Widgets.Pen.typed("", 9)
 	lb.add_child(ui._lab_board_cap)
 	ui._lab_board_rows = VBoxContainer.new()
 	ui._lab_board_rows.add_theme_constant_override("separation", 3)
@@ -132,6 +133,8 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 			ui._arms_detail.move_child(ui._d_stats, ui._d_panel.get_index() + 1)
 		return
 	if lab:
+		for c in ui._d_tiers.get_children():                 # spis części dziennika maszynopisem (E4)
+			(c as Control).add_theme_font_override("font", UiTheme.whisper_font())
 		ui._dossier_head.text = "ОБЪЕКТ 86  ·  ОТДЕЛ 3  ·  " + tr("FILE %s") % String(base.name)
 		(ui._redacted as LabArt.Redacted).text = tr("Recovered from █ — do not point at █.")
 		ui._redacted.queue_redraw()
@@ -155,7 +158,7 @@ func _fill_lab_board() -> void:
 	if Scrap.geodes > 0:                                   # geody z żyły (DIG_LOOT_PLAN.md K4): otwiera się je tutaj, jedna na raz
 		var gr = HBoxContainer.new()
 		gr.add_theme_constant_override("separation", 8)
-		var gl = UiTheme.label(tr("GEODES  ·  %d") % Scrap.geodes, 9, ui.GOLD)
+		var gl = Widgets.Pen.hand(tr("GEODES  ·  %d") % Scrap.geodes, 9, UiTheme.INK_PRICE)
 		gl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		gr.add_child(gl)
 		var gb = Button.new()
@@ -172,9 +175,9 @@ func _fill_lab_board() -> void:
 			var id = String(Scrap.research[i])
 			var pd = Parts.get_part(id)
 			var wd = Weapons.base_def(Weapons.index_of(String(pd.get("weapon", ""))))
-			row = UiTheme.label(tr("%d. %s (%s) — after the mission") % [i + 1, tr(String(pd.get("name", id))), String(wd.name)], 9, UiTheme.TEXT)
+			row = Widgets.Pen.hand(tr("%d. %s (%s) — after the mission") % [i + 1, tr(String(pd.get("name", id))), String(wd.name)], 9, UiTheme.INK)
 		else:
-			row = UiTheme.label(tr("%d. free bench") % (i + 1), 9, UiTheme.MUTED)
+			row = Widgets.Pen.hand(tr("%d. free bench") % (i + 1), 9, UiTheme.INK_MUTED)
 		_wrap(row)
 		ui._lab_board_rows.add_child(row)
 	var waiting: Array = []
@@ -182,7 +185,7 @@ func _fill_lab_board() -> void:
 		if not Scrap.lathe.has(id):
 			waiting.append(tr(String(Parts.get_part(String(id)).get("name", id))))
 	if not waiting.is_empty():
-		var sl = UiTheme.label(tr("Schematics for the lathe: %s") % ", ".join(waiting), 9, UiTheme.TEXT)
+		var sl = Widgets.Pen.hand(tr("Schematics for the lathe: %s") % ", ".join(waiting), 9, UiTheme.INK)
 		_wrap(sl)
 		ui._lab_board_rows.add_child(sl)
 	var any = false
@@ -202,14 +205,14 @@ func _fill_lab_board() -> void:
 		var name = String(Weapons.base_def(w).name)
 		var wl: Label
 		if left_n == 0:
-			wl = UiTheme.label(tr("%s: everything researched") % name, 9, UiTheme.MUTED)
+			wl = Widgets.Pen.hand(tr("%s: everything researched") % name, 9, UiTheme.INK_MUTED)
 		else:
-			wl = UiTheme.label(tr_n("%s: %d part to research · %s", "%s: %d parts to research · %s", left_n) % [name, left_n, ui._samples_text(need)], 9,
-				UiTheme.TEXT if Scrap.samples >= need else UiTheme.MUTED)
+			wl = Widgets.Pen.hand(tr_n("%s: %d part to research · %s", "%s: %d parts to research · %s", left_n) % [name, left_n, ui._samples_text(need)], 9,
+				UiTheme.INK if Scrap.samples >= need else UiTheme.INK_MUTED)
 		_wrap(wl)
 		ui._lab_board_rows.add_child(wl)
 	if not any:
-		var nl = UiTheme.label(tr("Buy a special weapon at the workshop bench first — the lab researches only its parts."), 9, UiTheme.MUTED)
+		var nl = Widgets.Pen.hand(tr("Buy a special weapon at the workshop bench first — the lab researches only its parts."), 9, UiTheme.INK_MUTED)
 		_wrap(nl)
 		ui._lab_board_rows.add_child(nl)
 
@@ -315,7 +318,7 @@ func _fill_lab_chain(key: String, slot: String, id: String) -> void:
 		ck.step = step
 		ck.busy = busy
 		ck.queue_redraw()
-		var nl = UiTheme.ink(note, 8)
+		var nl = Widgets.Pen.hand(note, 10)                      # dziennik: wniosek odręcznie (E4)
 		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		nl.custom_minimum_size.x = ui.DETAIL_W
 		ui._d_panel.add_child(nl)

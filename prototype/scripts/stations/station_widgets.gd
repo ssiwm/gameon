@@ -567,6 +567,85 @@ class Pen:
 		l.add_theme_font_override("font", UiTheme.note_font(UiTheme.Note.SCRAWL))
 		return l
 
+## Nagłówek druku: nazwa formularza maszynopisem i numer po prawej (`title`, `code` — etykiety).
+class FormHead extends HBoxContainer:
+	var title: Label
+	var code: Label
+	func _init(title_size := 11, code_size := 7) -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title = Pen.typed("", title_size)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_child(title)
+		code = Pen.typed("", code_size, UiTheme.INK_MUTED)
+		add_child(code)
+	func put(t: String, c: String) -> void:
+		title.text = t
+		code.text = c
+
+## Boczna zakładka kartoteki (E4): broń na ławie — wybrana w kolorze kartki i wysunięta, pozostałe ciemniejsze. Rysowana pod napisami
+## przycisku.
+class SideTab extends Control:
+	var lit := false
+	func _init(on := false) -> void:
+		lit = on
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	func _draw() -> void:
+		var b := StyleBoxFlat.new()
+		b.bg_color = UiTheme.PAPER_SEL if lit else TAB_PAPER
+		b.border_color = UiTheme.PAPER_EDGE
+		b.set_border_width_all(1)
+		b.corner_radius_top_left = 6
+		b.corner_radius_bottom_left = 6
+		b.shadow_color = Color(0, 0, 0, 0.35)
+		b.shadow_size = 2
+		b.shadow_offset = Vector2(1, 2)
+		draw_style_box(b, Rect2(0.0 if lit else 6.0, 0.0, size.x - (0.0 if lit else 6.0), size.y))
+		if lit:                                                   # znacznik wyboru poza kolorem
+			draw_rect(Rect2(3.0, 6.0, 1.5, size.y - 12.0), UiTheme.INK)
+
+## Wiersz druku zamówienia (E4): pozycja i nazwa maszynopisem, zmiany odręcznie [[tekst, kolor]], stan albo cena po prawej; wybrany ma pasek
+## i „»”.
+class OrderRow extends Button:
+	var lit := false
+	func _init(pos: int, name: String, notes: Array, status: String, status_col: Color, on: bool) -> void:
+		lit = on
+		focus_mode = Control.FOCUS_NONE
+		custom_minimum_size = Vector2(0, 19)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+			var b := StyleBoxFlat.new()
+			b.bg_color = UiTheme.PAPER_SEL if on else Color(UiTheme.PAPER_SEL, 0.55 if st == "hover" else 0.0)
+			b.border_color = Color(UiTheme.PAPER_EDGE, 0.7)
+			b.border_width_bottom = 1
+			add_theme_stylebox_override(st, b)
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 6)
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 3
+		row.offset_right = -3
+		add_child(row)
+		var no := Pen.typed("»" if on else "%d." % pos, 8, UiTheme.INK if on else UiTheme.INK_MUTED)
+		no.custom_minimum_size.x = 12
+		row.add_child(no)
+		var nm := Pen.typed(name, 8)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm.size_flags_stretch_ratio = 1.1
+		nm.clip_text = true
+		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.add_child(nm)
+		for nt: Array in notes:
+			var l := Pen.hand(String(nt[0]), 8, nt[1])
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			l.clip_text = true
+			l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			row.add_child(l)
+		row.add_child(Pen.typed(status, 8, status_col))
+		for l in row.get_children():
+			(l as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			(l as Label).size_flags_vertical = Control.SIZE_FILL
+
 ## Żółta kartka „do zrobienia” przypięta pinezką do podkładki.
 class StickyNote extends PanelContainer:
 	func _init() -> void:

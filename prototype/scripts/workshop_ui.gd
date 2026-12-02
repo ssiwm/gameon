@@ -191,7 +191,7 @@ var _arms_paper: PanelContainer       ## karta szczegółów broni (na stole kon
 var _gauges := {}                     ## stół konserwacji: przyrządy „clean” / „barrel” / „springs” (Widgets.PaperGauge)
 var _arms_col: VBoxContainer          ## kolumna karty broni: zakładki teczki (konserwacja) i kartka
 var _svc_tabs: HFlowContainer         ## stół konserwacji: zakładki teczki — bronie (W / S)
-var _svc_head: HBoxContainer          ## stół konserwacji: nagłówek druku (nazwa formularza, numer)
+var _svc_head: Widgets.FormHead       ## nagłówek druku karty (konserwacja, pracownia)
 var _svc_old := {}                    ## stół konserwacji: klucz broni → stan sprzed czyszczenia (przekreślony wpis), do zamknięcia karty
 var _arms_left: VBoxContainer         ## lewa kolumna zakładki broni (kafle, kartka, rulony schematów, szlifierka)
 var _arms_side: VBoxContainer         ## prawa kolumna pracowni / tokarki (słoje i odczyt / zlecenie)
@@ -281,7 +281,7 @@ func _ready() -> void:
 	_card.add_theme_stylebox_override("panel", UiTheme.station_box())
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_card.draw.connect(func() -> void:
-		if _mode == "service":
+		if _clipboard():
 			Widgets.draw_clipboard(_card))
 	add_child(_card)
 	var root := VBoxContainer.new()
@@ -988,6 +988,10 @@ func _set_act(a: String) -> void:
 	if me != null:
 		me.set("station_act", a)
 
+## Karta jako druk na podkładce (SERVICE_WORK_PLAN.md E2, E4): konserwacja, pracownia i strona ARMS ławy.
+func _clipboard() -> bool:
+	return _mode in ["service", "lab"] or (_mode == "bench" and _page == 0)
+
 ## Ktoś dołączył (player.gd `_on_synced`): trwające czyszczenie broni palnej idzie jeszcze raz, z tym, ile już minęło.
 func resend_act() -> void:
 	if work_mode() and not Weapons.def(_clean_w).is_melee():
@@ -1047,7 +1051,7 @@ func _refresh_body() -> void:
 	_legacy_stage.set_rendering(_page == 0 and not immersive and _mode != "service")      # konserwacja: broń leży na stole w świecie
 	_workbench.stage.set_rendering(immersive)
 	_hint.text = StationKit.tape_text(_controls_hint())
-	_card.add_theme_stylebox_override("panel", UiTheme.panel_box() if immersive else (Widgets.clipboard_box() if _mode == "service" else UiTheme.station_box()))
+	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())
 	_arms_body.visible = _page == 0 and not immersive
 	_sup_body.visible = _page == 1
 	_perk_body.visible = _page == 2

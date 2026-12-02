@@ -158,15 +158,23 @@ func build_tabs(col: Control) -> void:
 		t.pressed.connect(ui._select.bind(i))
 		ui._svc_tabs.add_child(t)
 
-## Nagłówek druku: nazwa formularza i numer ewidencyjny stanowiska (jak na tabliczce).
+## Nagłówek druku na karcie (konserwacja i pracownia, E4).
 func build_head(v: Control) -> void:
-	ui._svc_head = HBoxContainer.new()
+	ui._svc_head = Widgets.FormHead.new()
 	ui._svc_head.visible = false
-	var name := Widgets.Pen.typed("WEAPON MAINTENANCE CARD", 11)
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ui._svc_head.add_child(name)
-	ui._svc_head.add_child(Widgets.Pen.typed("ST-02 · 86/0102", 7, UiTheme.INK_MUTED))
 	v.add_child(ui._svc_head)
+
+## Krój druku karty: formularz konserwacji i dziennik pracowni (E4) — nagłówek formularza, opisy maszynopisem. Pozostałe stanowiska bez zmian.
+func _print_skin() -> void:
+	var form: Array = {"service": ["WEAPON MAINTENANCE CARD", "ST-02 · 86/0102"], "lab": ["LABORATORY LOG", "ST-05 · 86/0105"]}.get(ui._mode, [])
+	ui._svc_head.visible = not form.is_empty()
+	if not form.is_empty():
+		ui._svc_head.put(tr(String(form[0])), String(form[1]))
+	for l: Label in [ui._d_tag, ui._d_text]:
+		if not form.is_empty():
+			l.add_theme_font_override("font", UiTheme.whisper_font())
+		else:
+			l.remove_theme_font_override("font")
 
 ## Zakładki: widoczne bronie stanowiska, wybrana, stan i czerwony róg przy pilnej; broń z karty leży na stole w świecie.
 func sync_tabs() -> void:
@@ -190,6 +198,7 @@ func sync_tabs() -> void:
 ## Stół konserwacji (ST-02, E2): formularz na podkładce — zakładki zamiast kafli, żółta kartka po prawej, bez podglądu 3D (broń leży na
 ## stole w świecie), czynność wybiera się skalą (strzałki w lewo / w prawo albo klik). Pozostałe stanowiska: karta jak dotąd.
 func _service_skin(on: bool) -> void:
+	_print_skin()
 	if on:
 		ui._legacy_stage.visible = false
 	if ui._arms_paper.get_meta("service", false) == on:
@@ -197,16 +206,10 @@ func _service_skin(on: bool) -> void:
 	ui._arms_paper.set_meta("service", on)
 	ui._legacy_stage.visible = not on
 	ui._svc_tabs.visible = on
-	ui._svc_head.visible = on
 	(ui._arms_left.get_child(0) as Control).visible = not on
 	ui._arms_left.get_parent().move_child(ui._arms_left, 1 if on else 0)
 	ui._arms_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
-	for l: Label in [ui._d_tag, ui._d_text]:
-		if on:
-			l.add_theme_font_override("font", UiTheme.whisper_font())
-		else:
-			l.remove_theme_font_override("font")
-	var st := ui._arms_paper.get_meta("stamp") as StationKit.Stamp
+	var st := ui._arms_paper.get_meta("stamp") as StationKit.Stamp      # pracownia ustawia `top` przy stemplu (bench_view.gd `_stamp`)
 	st.top = 62.0 if on else 26.0
 	st.font_size = 20 if on else 15
 	ui._d_tiers.visible = not on
