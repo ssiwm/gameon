@@ -484,11 +484,10 @@ func _tick_service(delta: float) -> void:
 		if a.is_empty():
 			job.stop()
 		else:
-			_act_t = float(a["elapsed"])
+			# od chwili odbioru (E3): stół zbudowany albo przebudowany później nie zaczyna od początku
+			_act_t = float(a["elapsed"]) + (Time.get_ticks_msec() - int(p.get("station_act_ms"))) / 1000.0
 			_act_total = float(a["total"])
-			if job.active():
-				job.progress(_act_t / _act_total)
-			else:
+			if not job.active():
 				job.start(float(a["d0"]), float(a["d1"]), _act_t / _act_total)
 	if job.active():
 		_act_t += delta

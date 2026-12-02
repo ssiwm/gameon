@@ -202,9 +202,15 @@ var in_range := false                 ## na strzelnicy FPP (replikowane): posta�
 ## Ustawia właściciel (workshop_ui.gd przy otwarciu i zamknięciu karty), serwer tylko przekazuje — prezentacja: koledzy widzą pracującego
 ## przy stole i słyszą jego stanowisko (`station_sound`).
 var station := ""
-## Co robi przy stanowisku (WORKSHOP_HANDS_PLAN.md I1, replikowane jak `station`): "" albo "clean" — czyszczenie; broń na stole w świecie
-## (station_state3d.gd) leży wtedy rozłożona. Ustawia właściciel z panelu; prezentacja, serwer tylko przekazuje.
-var station_act := ""
+## Co robi przy stanowisku (WORKSHOP_HANDS_PLAN.md I1, replikowane jak `station`; zapis w clean_job.gd): "" — nic, „gun|…” — broń na stole,
+## „clean|…” — czyszczenie; stół w świecie (station_state3d.gd) liczy fazy od chwili odbioru. Ustawia właściciel z panelu; prezentacja,
+## serwer tylko przekazuje.
+var station_act := "":
+	set(v):
+		if v != station_act:
+			station_act_ms = Time.get_ticks_msec()
+		station_act = v
+var station_act_ms := 0                  ## kiedy ostatnio przyszła nowa wartość `station_act` (zegar lokalny, SERVICE_WORK_PLAN.md E3)
 var _work_st: Node2D                     ## stanowisko z `station` (szukane raz na zmianę)
 var _work_key := ""
 var range_pose := Vector4.ZERO        ## strzelnica (replikowane): stanowisko, odchylenie, pochylenie z podrzutem (rad), przyklęk 0..1 — inni widzą
@@ -696,8 +702,17 @@ func _setup_sync() -> void:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	sync.replication_config = cfg
-	sync.synchronized.connect(func() -> void: _synced = true)
+	sync.synchronized.connect(_on_synced)
 	add_child(sync)
+
+## Pierwsza paczka stanu zdalnego gracza = jest już w grze: kto właśnie czyści broń, wysyła bieżący postęp — `station_act` z chwili startu
+## zaczynałby u dołączającego czyszczenie od zera (SERVICE_WORK_PLAN.md E3).
+func _on_synced() -> void:
+	if _synced:
+		return
+	_synced = true
+	if not is_bot and not is_multiplayer_authority():
+		get_tree().call_group("workshop_ui", "resend_act")
 
 func _setup_local() -> void:
 	if not is_inside_tree():

@@ -988,6 +988,11 @@ func _set_act(a: String) -> void:
 	if me != null:
 		me.set("station_act", a)
 
+## Ktoś dołączył (player.gd `_on_synced`): trwające czyszczenie broni palnej idzie jeszcze raz, z tym, ile już minęło.
+func resend_act() -> void:
+	if work_mode() and not Weapons.def(_clean_w).is_melee():
+		_v_service._send_act()
+
 ## Dźwięk stanowiska w świecie, słyszany przez całą drużynę (R2, player.gd `station_sound`); bez gracza — jak dawniej w interfejsie.
 func _station_sound(key: String, variants: int, vol_db := -6.0, pitch := 1.0) -> void:
 	var me := _local_player()

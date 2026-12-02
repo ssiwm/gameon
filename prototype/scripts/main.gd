@@ -667,6 +667,91 @@ func _station_net_step() -> void:
 		await get_tree().create_timer(0.3).timeout
 		ui.close()
 
+## Test sieci czyszczenia na stole (--cleannet=work|watch, tools/test_net_session.sh, SERVICE_WORK_PLAN.md E3): `work` po 4 s czyści M-83 przy
+## stole konserwacji (20 s, przerwane po 12 s), `watch` — host i dołączający w trakcie — liczy stan stołu jak widok 3D i wypisuje postęp
+## z czasem zegara (wspólnego dla procesów testu), fazy, narzędzia, liczbę zmian `station_act` i czy broń złożyła się po przerwaniu.
+func _clean_net_step(role: String) -> void:
+	var svc: Node2D = null
+	if role == "work":
+		await get_tree().create_timer(4.0).timeout
+		var me: Node2D = _players.get_node_or_null(str(multiplayer.get_unique_id()))
+		var ui := get_tree().get_first_node_in_group("workshop_ui")
+		svc = get_tree().get_first_node_in_group("service_bench") as Node2D
+		if me == null or svc == null or ui == null:
+			print("[CLEAN-NET] work: brak gracza, stołu albo panelu")
+			return
+		Profile.persist = false
+		Settings.reliability_idx = 2
+		Profile.cond["m83"] = 40.0
+		me.global_position = svc.global_position + Vector2(0.0, -2.0)
+		await get_tree().physics_frame
+		ui.open("service")
+		ui._select(ui.LIST.find(Weapons.M83))
+		await get_tree().create_timer(1.0).timeout
+		ui._start_clean(Weapons.M83)
+		ui._clean_total = 20.0
+		ui._v_service._send_act()
+		print("[CLEAN-NET] work start=%.3f total=%.1f" % [Time.get_unix_time_from_system(), ui._clean_total])
+		await get_tree().create_timer(12.0).timeout
+		print("[CLEAN-NET] work stop f=%.2f open=%s" % [ui.clean_frac(), str(ui._open)])
+		ui._stop_clean()
+		await get_tree().create_timer(2.0).timeout
+		ui.close()
+		return
+	var root := Node3D.new()
+	add_child(root)
+	var st = null
+	var began := 0
+	var sampled := false
+	var phases := {}
+	var used := {}
+	var acts := 0
+	var act := ""
+	var canvas := 0.0
+	while is_inside_tree() and multiplayer.has_multiplayer_peer():
+		await get_tree().process_frame
+		if st == null or not is_instance_valid(st.node):
+			svc = get_tree().get_first_node_in_group("service_bench") as Node2D
+			if svc == null:
+				continue
+			st = preload("res://scripts/station_state3d.gd").new("service", root, svc.get("models"), Callable(), svc)
+		st.sync(get_process_delta_time())
+		var worker: Node2D = st.worker()
+		if worker == null or st.table == null:
+			if began > 0:
+				break
+			continue
+		var job = st.table.job
+		if String(worker.station_act) != act:
+			act = String(worker.station_act)
+			if began > 0 or act.begins_with("clean|"):
+				acts += 1
+		if act.begins_with("clean|") and job.active():
+			if began == 0:
+				began = Time.get_ticks_msec()
+			phases[preload("res://scripts/clean_job.gd").phase(job.t)] = true
+			var tw: Dictionary = job.work()
+			if String(tw.get("tool", "")) != "":
+				used[String(tw["tool"])] = true
+			for v in job.w:
+				canvas = maxf(canvas, float(v))
+			if not sampled and Time.get_ticks_msec() - began > 1000:
+				sampled = true
+				print("[CLEAN-NET] watch now=%.3f t=%.3f" % [Time.get_unix_time_from_system(), job.t])
+		elif began > 0:
+			break
+	if began == 0:
+		print("[CLEAN-NET] watch: nic nie widać")
+		return
+	for i in 40:                                                    # po przerwaniu: szybkie złożenie (CLEAN_CANCEL)
+		await get_tree().process_frame
+		st.sync(0.025)
+	var left := 0.0
+	for v in (st.table.job.w if st.table != null else []):
+		left = maxf(left, float(v))
+	print("[CLEAN-NET] watch end phases=%s tools=%s canvas=%.2f acts=%d left=%.2f settled=%s" % [",".join(phases.keys().map(func(k: int) -> String: return str(k))),
+		",".join(used.keys()), canvas, acts, left, str(st.table != null and st.table.job.settled())])
+
 ## Test sieci baterii 4,5 V (--batterynet=N, tools/test_net_session.sh, BATTERY_PLAN.md B1): klient po N s ma 20% baterii; host po N + 1 s
 ## kładzie baterię przy postaci klienta (rozstrzyga serwer po replikowanym `bat_pct`, dolicza właściciel przez RPC). Po chwili obie strony
 ## wypisują, co widzą: host — `bat_pct` klienta i czy bateria zniknęła; klient — własną baterię.
@@ -1304,6 +1389,8 @@ func _handle_cmdline() -> void:
 			_destruction_net(float(sa.substr("--dignet=".length())), "t_dig")
 		if sa.begins_with("--stationnet="):                # test sieci: praca przy stanowisku warsztatu (R2) — `station` i dźwięk u kolegi
 			get_tree().create_timer(float(sa.substr("--stationnet=".length()))).timeout.connect(_station_net_step)
+		if sa.begins_with("--cleannet="):                  # test sieci: fazy czyszczenia na stole u kolegów i dołączającego (SERVICE_WORK_PLAN.md E3)
+			_clean_net_step(sa.substr("--cleannet=".length()))
 		if sa.begins_with("--batterynet="):                # test sieci: bateria 4,5 V — klient słaby, serwer daje mu baterię z ziemi
 			get_tree().create_timer(float(sa.substr("--batterynet=".length()))).timeout.connect(_battery_net_step)
 		if sa.begins_with("--hitnet="):                    # test sieci: trafienia dla reakcji modelu 3D (A1) — hit_seq / hit_from / hit_kind u wszystkich
