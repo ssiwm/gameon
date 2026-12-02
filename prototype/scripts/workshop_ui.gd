@@ -1375,10 +1375,12 @@ func _world_preview(on: bool) -> void:
 	for r in (_workbench._payload.get("options", []) as Array):
 		if int(r["index"]) == _opt:
 			rec = r
-	var lines: Array = ["[b]%s[/b]   %s" % [String(rec.get("name", id)), String(rec.get("status", ""))]]
+	var role := String(rec.get("role", ""))
+	var lines: Array = ["[b]%s[/b]%s   %s" % [String(rec.get("name", id)), ("  [color=#%s]%s[/color]" % [UiTheme.INK_MUTED.to_html(false), role]) if role != "" else "", String(rec.get("status", ""))]]
 	for d in (rec.get("delta", []) as Array).slice(0, 2):
-		var up := int(d[2]) > 0
-		lines.append("[color=#%s]%s %s → %s[/color]" % [(UiTheme.INK_GAIN if up else UiTheme.INK_COST).to_html(false), "▲" if up else "▼", d[0], d[1]])
+		var k := int(d[2])                                   # różnica względem obecnego montażu (BENCH_CLARITY_PLAN.md C1); 0 — zmiana bez oceny
+		var col: Color = UiTheme.INK_GAIN if k > 0 else (UiTheme.INK_COST if k < 0 else UiTheme.INK_MUTED)
+		lines.append("[color=#%s]%s%s %s[/color]" % [col.to_html(false), "▲ " if k > 0 else ("▼ " if k < 0 else ""), d[0], d[1]])
 	lines.append("[color=#%s]%s[/color]" % [UiTheme.INK_MUTED.to_html(false), tr("[%s] fit") % Actions.key("menu_accept")])
 	_world_tag_text.text = "\n".join(lines)
 	var box := AABB()

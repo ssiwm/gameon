@@ -18,6 +18,8 @@ signal save_requested
 signal foley(key: String, variants: int, vol_db: float, pitch: float)
 
 const CARD_ROW_W := 139.0              ## szerokość wiersza karty ewidencyjnej (karta bez marginesu na suwak)
+const ORDER_ROW_H := 19.0              ## wysokość wiersza zamówienia (Widgets.OrderRow)
+const ORDER_ROWS := 5                  ## BENCH_CLARITY_PLAN.md C2: tyle wierszy zamówienia bez przewijania; zamówienie nie rośnie ponad treść
 
 var stage: GunStage
 var _rack: VBoxContainer
@@ -157,8 +159,7 @@ func _ready() -> void:
 	middle.add_child(_slots)
 	var order := PanelContainer.new()                     # druk zamówienia: wiersze części wybranego gniazda
 	order.add_theme_stylebox_override("panel", _paper_box())
-	order.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	order.size_flags_stretch_ratio = 0.45
+	order.size_flags_vertical = Control.SIZE_FILL         # C2: wysokość wg liczby wierszy (_present_parts), resztę dostaje karta
 	middle.add_child(order)
 	var ov := VBoxContainer.new()
 	ov.add_theme_constant_override("separation", 2)
@@ -166,7 +167,7 @@ func _ready() -> void:
 	_order_head = Widgets.FormHead.new(9, 8)
 	ov.add_child(_order_head)
 	_part_scroll = _scroll(ov)
-	_part_scroll.custom_minimum_size.y = 48
+	_part_scroll.custom_minimum_size.y = ORDER_ROW_H
 	_parts = VBoxContainer.new()
 	_parts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_parts.add_theme_constant_override("separation", 0)
@@ -216,6 +217,7 @@ func _ready() -> void:
 	card.add_child(_tally)
 	_mastery_cap = UiTheme.mono(_ink("", 7))
 	_mastery_cap.add_theme_color_override("font_color", UiTheme.INK_MUTED)
+	_mastery_cap.mouse_filter = Control.MOUSE_FILTER_PASS                       # podpowiedź: co daje stopień wprawy (C2)
 	card.add_child(_mastery_cap)
 	_mastery = MasteryRings.new()
 	card.add_child(_mastery)
@@ -233,7 +235,9 @@ func _ready() -> void:
 	card.add_child(_details)
 	_scroll_hint = _ink("", 7)
 	_scroll_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_scroll_hint.visible = false
 	card.add_child(_scroll_hint)
+	content.get_v_scroll_bar().changed.connect(_update_scroll_hint)
 	_save = _button(tr("Save current set"), func(): save_requested.emit())
 	card.add_child(_save)
 	visibility_changed.connect(_visibility)
@@ -341,7 +345,9 @@ func present(data: Dictionary) -> void:
 	_title.text = String(data["name"])
 	_meta.text = String(data["meta"])
 	_meta.tooltip_text = String(data["tag"])
-	_state.text = tr("AWAITING CONFIRMATION") if bool(data["pending"]) else (tr("LOCKED WEAPON") if not bool(data["unlocked"]) else (tr("PREVIEW · NOT FITTED") if bool(data["preview"]) else tr("CURRENT FIT")))
+	# C2: „AKTUALNY MONTAŻ” znika (mówi to pieczątka „na broni” w zamówieniu); stan zostaje dla podglądu, blokady i oczekiwania
+	_state.text = tr("AWAITING CONFIRMATION") if bool(data["pending"]) else (tr("LOCKED WEAPON") if not bool(data["unlocked"]) else (tr("PREVIEW · NOT FITTED") if bool(data["preview"]) else ""))
+	_state.visible = _state.text != ""
 	_part_title.text = String(data["part_name"]) if int(data["option"]) >= 0 else tr("Gunsmith's card")
 	_save.disabled = not bool(data["unlocked"]) or bool(data["pending"])
 	_inspect.disabled = int(data["option"]) < 0 and not world      # B3: na ławie w świecie oględziny są zawsze (broń z imadła przed kamerę)
@@ -370,6 +376,7 @@ func _present_record() -> void:
 	_tally.queue_redraw()
 	var ml := int(_payload.get("mastery", 0))
 	_mastery_cap.text = tr("MASTERY %s · %d / %d") % [["0", "I", "II", "III", "IV", "V"][clampi(ml, 0, 5)], int(_payload.get("mastery_points", 0)), int(_payload.get("mastery_next", 0))]
+	_mastery_cap.tooltip_text = tr("Each mastery level: reload, draw and recoil −2%%. Now: −%d%%.") % int(_payload.get("mastery_bonus", 0))
 	(_mastery as MasteryRings).level = ml
 	_mastery.queue_redraw()
 
@@ -453,16 +460,20 @@ func _present_parts() -> void:
 		return
 	_part_signature = sig
 	_clear(_parts)
+	_part_scroll.custom_minimum_size.y = ORDER_ROW_H * clampi(records.size(), 1, ORDER_ROWS)
 	for record in records:
 		var notes: Array = []
-		for delta in record.get("delta", []):
-			# główne zmiany tej części względem obecnego montażu (korzyść i kompromis): znak ▲▼, parametr i nowa wartość; kolor wzmacnia ocenę
+		for delta in record.get("traits", []):
+			# co część robi sama — największy zysk i koszt względem fabrycznej broni (BENCH_CLARITY_PLAN.md C1): znak ▲▼, parametr
+			# i różnica; kolor wzmacnia ocenę. Zmianę względem obecnego montażu pokazuje karta (wpisy przekreślone). Liczba przed nazwą
+			# parametru („▼ +0,10 s Przeładowanie”) — przy wąskim wierszu wielokropek obcina nazwę, a nie wartość
 			var sign := "▲ " if int(delta[2]) > 0 else ("▼ " if int(delta[2]) < 0 else "")
-			notes.append([sign + "%s → %s" % [delta[0], delta[1]],
+			notes.append([sign + "%s %s" % [delta[1], delta[0]],
 				UiTheme.INK_GAIN if int(delta[2]) > 0 else (UiTheme.INK_COST if int(delta[2]) < 0 else UiTheme.INK_MUTED)])
 		var b := Widgets.OrderRow.new(_parts.get_child_count() + 1, String(record["name"]), notes, String(record["status"]),
-			UiTheme.INK_GAIN if bool(record["fitted"]) else UiTheme.INK_MUTED, int(record["index"]) == int(_payload["option"]))
-		b.tooltip_text = " · ".join([String(record["name"]), String(record["status"])] + notes.map(func(nt: Array) -> String: return String(nt[0])))
+			UiTheme.INK_GAIN if bool(record["fitted"]) else UiTheme.INK_MUTED, int(record["index"]) == int(_payload["option"]), String(record.get("role", "")))
+		b.tooltip_text = " · ".join([String(record["name"])] + ([String(record["role"])] if String(record.get("role", "")) != "" else [])
+			+ [String(record["status"])] + notes.map(func(nt: Array) -> String: return String(nt[0])))
 		b.pressed.connect(func(): option_selected.emit(int(record["index"])))
 		if bool(record.get("new", false)):
 			b.add_child(_new_dot(Vector2(14.0, 2.0)))
@@ -532,6 +543,12 @@ func _present_summary() -> void:
 	_summary.add_child(scope)
 	_details.text = (tr("Main changes") if _show_details else tr("All parameters")) + " · " + Actions.text("menu_details")
 	_scroll_hint.text = tr("Scroll card: %s") % Actions.cluster(["menu_scroll_up", "menu_scroll_down"], " / ")
+
+## Podpowiedź o przewijaniu karty tylko wtedy, gdy karta się przewija (C2). Pokazana zabiera wysokość, więc przewijanie trwa dalej;
+## schowana tylko bez przepełnienia — bez migania na granicy.
+func _update_scroll_hint() -> void:
+	var bar := _summary_scroll.get_v_scroll_bar()
+	_scroll_hint.visible = bar.max_value - bar.page > 0.5
 
 func _set_rack(all: bool) -> void:
 	if all == _show_all:

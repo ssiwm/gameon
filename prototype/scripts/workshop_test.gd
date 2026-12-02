@@ -70,6 +70,7 @@ func run(m: Node) -> void:
 	await _service_card()
 	await _lab_lathe()
 	await _bench_record()
+	await _bench_clarity()
 	await _immersive()
 	await _progression()
 	_clean_table()
@@ -2136,6 +2137,51 @@ func _lab_lathe() -> void:
 	check("ława: bez kolumny pracowni i z listą części na karcie", not ui._arms_side.visible or ui._page != 0)
 	ui.close()
 	Scrap.samples = samples0
+
+## BENCH_CLARITY_PLAN.md C1–C2 (P-83 z Długą lufą, gniazdo Lufa): warianty gniazda mają różne zmiany (największy zysk i koszt, różnica
+## zamiast wartości), część ma rolę, karta bez powtórzeń wprawy i zabójstw, bez „AKTUALNY MONTAŻ” i przycisku przy zamontowanej części.
+func _bench_clarity() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	station("workshop")
+	var keep_fit := Profile.fitted("p64", "barrel")
+	var had: bool = Scrap.parts.has("p64_long")
+	Scrap.parts["p64_long"] = true
+	Profile.set_fit("p64", "barrel", "p64_long")
+	ui.open("bench")
+	ui._select(ui.LIST.find(Weapons.P64))
+	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_long"}))
+	await frames(3)
+	var wb = ui._workbench
+	var by := {}
+	for r in (wb._payload["options"] as Array):
+		by[String(r["name"])] = r
+	var fac: Dictionary = by.get(tr("Factory"), {})
+	var mat: Dictionary = by.get(tr("Match barrel"), {})
+	var lng: Dictionary = by.get(tr("Long barrel"), {})
+	var md: Array = mat.get("traits", [])
+	check("C1: wiersze mówią, co robi sama część — Lufa wyborowa i Długa lufa różne, fabryczna bez cech: %s / %s" % [str(md), str(lng.get("traits"))],
+		not md.is_empty() and str(md) != str(lng.get("traits", [])) and (fac.get("traits", [1]) as Array).is_empty())
+	check("C1: Lufa wyborowa — największy zysk „Rozrzut −40%%”, koszt z różnicą: %s" % str(md), md.size() == 2 and String(md[0][0]) == tr("Spread")
+		and String(md[0][1]).contains("40") and int(md[0][2]) == 1 and int(md[1][2]) == -1 and not String(md[1][1]).contains("→"))
+	check("C1: karteczka na filcu — zmiana względem obecnego montażu (zdjęcie Długiej lufy): %s" % str(fac.get("delta")),
+		not (fac.get("delta", []) as Array).is_empty() and String(fac["delta"][0][1]).begins_with("−"))
+	check("C1: role — Lufa wyborowa %s, Długa lufa %s, fabryczna bez roli" % [mat.get("role"), lng.get("role")], String(mat.get("role", "")) == tr("accuracy").to_upper()
+		and String(lng.get("role", "")) == tr("range").to_upper() and String(fac.get("role", "x")) == "")
+	var row: Widgets.OrderRow = wb._parts.get_child((wb._payload["options"] as Array).find(mat))
+	check("C1: wiersz zamówienia z ramką roli", row.role_tag != null and row.role_tag.text == tr("accuracy").to_upper())
+	var k := Profile.kills("p64")
+	check("C2: meta bez wprawy i zabójstw (są kółka i kreski): %s" % wb._meta.text, not wb._meta.text.contains(tr_n("%d kill", "%d kills", k) % k)
+		and not wb._meta.text.contains(tr("Mastery %s") % "") and wb._mastery_cap.tooltip_text != "")
+	check("C2: zamontowana część — bez „AKTUALNY MONTAŻ” i bez przycisku „Zamontowana”", not wb._state.visible and ui._action.modulate.a < 0.01)
+	check("C2: zamówienie wg liczby wierszy (%d)" % (wb._payload["options"] as Array).size(),
+		is_equal_approx(wb._part_scroll.custom_minimum_size.y, wb.ORDER_ROW_H * mini((wb._payload["options"] as Array).size(), wb.ORDER_ROWS)))
+	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_match"}))
+	await frames(2)
+	check("C2: podgląd innej części — napis stanu i przycisk wracają", wb._state.visible and wb._state.text == tr("PREVIEW · NOT FITTED") and ui._action.modulate.a > 0.99)
+	ui.close()
+	Profile.set_fit("p64", "barrel", keep_fit)
+	if not had:
+		Scrap.parts.erase("p64_long")
 
 ## Ława (STATION_CARDS_PLAN.md E5, ST-01): metryka broni z VU magazynka (cień = obecny montaż przy podglądzie tłumika), zabójstwa kreskami,
 ## wprawa kółkami; bronie i części jako zawieszki, gniazda jako szablony na przyciemnionej macie.
