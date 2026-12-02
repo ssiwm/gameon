@@ -9,12 +9,11 @@ const REACH_X := 44.0
 const REACH_Y := 40.0
 ## Modele 3D stanowiska (view3d.gd, grupa „station_props”; źródła: Meshy — ciężka ława rusznikarza z karabinem w imadle i skrzynkami
 ## części pod blatem oraz wózek na złom; `tools/prep_items3d.py`): [model z art/items3d/, przesunięcie x w pikselach świata, głębia z w m].
-## Na lewo stoi szafka stołu konserwacji (do ok. −26 px), na prawo filar (ok. +30 px). Narzędzia na ścianie zostają w obu wersjach.
-const MODELS := [["gunsmith_bench", 8.0, -1.0], ["scrap_bin", 24.0, -0.7]]
+## Na lewo stoi szafka stołu konserwacji (do ok. −26 px), na prawo filar (ok. +30 px). Od BENCH_WORLD_PLAN.md B1b imadło i tablica narzędzi
+## na ścianie (skany Poly Haven w naturalnej wielkości) to osobne modele z generatora w układzie ławy (to samo przesunięcie) — własne atlasy,
+## ostre w ujęciu ławy z bliska; ława (indeks 0) zostaje pierwsza (station_state3d.gd `_at(0, …)`).
+const MODELS := [["gunsmith_bench", 8.0, -1.0], ["bench_vice", 8.0, -1.0], ["tool_pegboard", 8.0, -1.0], ["scrap_bin", 24.0, -0.7]]
 const MODEL_CHECK := "res://art/items3d/gunsmith_bench.glb"
-## Tablica z narzędziami nad ławą z modeli: w naturalnej wielkości (ok. 1,1 × 0,95 m — źródło ma 30 × 26 px świata) i wyśrodkowana
-## nad ławą, dolną krawędzią ok. 35 cm nad blatem (blat 0,99 m) — [skala, x, y stopy w pikselach świata]
-const TOOLS_WALL := [0.45, 8.0, -16.5]
 
 var _hd := false
 
@@ -35,17 +34,15 @@ func _init() -> void:
 func _build_props(has_models: bool) -> void:
 	if not (Sprites.newitem and ItemsHd.has("workshop")):
 		return
-	# HD: ława z imadłem, kowadłem i skrzynką na złom (Tripo) oraz narzędzia na ścianie nad nią (młotek, klucz, piła, lampka)
+	# HD (bez modeli 3D): ława z imadłem, kowadłem i skrzynką na złom (Tripo) oraz narzędzia na ścianie nad nią; z modelami tablicę
+	# narzędzi daje model `tool_pegboard` (B1b) — koncepcyjny `tools_wall` miał narzędzia kilka razy za duże
 	_hd = true
+	if has_models:
+		return
 	if ItemsHd.has("tools_wall"):
-		if has_models:
-			var tw := ItemsHd.make("tools_wall", self, float(TOOLS_WALL[0]))
-			tw.position = Vector2(float(TOOLS_WALL[1]), float(TOOLS_WALL[2]))
-		else:
-			var tw := ItemsHd.make("tools_wall", self, 0.8)
-			tw.position = Vector2(4.4 * 0.8, -26.0)
-	if not has_models:
-		ItemsHd.make("workshop", self)
+		var tw := ItemsHd.make("tools_wall", self, 0.8)
+		tw.position = Vector2(4.4 * 0.8, -26.0)
+	ItemsHd.make("workshop", self)
 
 ## Ujęcie ARMS (BENCH_WORLD_PLAN.md B1): kamera świata w 3/4 na broń w imadle, kadr dopasowany do broni ze wszystkimi jej częściami
 ## (`GunStage.stable_bounds` — kadr nie skacze przy zmianie części, tylko przy zmianie broni): broń zajmuje FIT_FILL wolnego pasa obok karty.

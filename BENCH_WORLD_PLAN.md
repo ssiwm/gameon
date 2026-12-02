@@ -1,7 +1,7 @@
 # Ława w świecie — warsztat ARMS wokół ujęcia imadła (stanowiska Kryjówki, etap 4)
 
 **Stan (2026-12-02):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione); B0 zrobione — czytelność przyjęta, D5 zmienione
-po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 wdrożone w 1.7.753. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
+po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 wdrożone w 1.7.753, B1b w 1.7.754. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
 Kontynuuje `WORKSHOP_IMMERSION_PLAN.md` (R1 najazd kamery, R3 spike „ława w świecie” przegrany 2026-11-28), `WORKSHOP_HANDS_PLAN.md`
 (I1 broń w imadle, I2 przejście w matę, I4 montaż wg gniazda) i `SERVICE_WORK_PLAN.md` (E1–E5). Zmienia się **tylko prezentacja i obsługa
 karty ARMS**: `Scrap.*`, `Profile.*` (montaż, zestawy), ceny, zakupy przez serwer i wynik montażu zostają (GDD §16.0a).
@@ -132,6 +132,13 @@ W ujęciu ławy z bliska widać to, co dotąd stało tylko w tle przekroju:
 
 **Testy:** `test_proportions.gd` (meble i znajdźki w naturalnej skali): każde narzędzie tablicy i blatu ławy w zakresie prawdziwych
 wymiarów, tablica bez skalowania całości; `tex_vram.py --check`; zrzuty `bench_world_qa.gd` P-83, M-83 i LR-7 do akceptacji.
+
+**Wdrożone w 1.7.754.** Tablica `tool_pegboard` (płyta perforowana 1,2 × 0,62 m w ramie z listew, 1,30–1,92 m nad podłogą): piłka do metalu,
+młotek ślusarski, klucz do rur, nastawny i płasko-oczkowy, szczypce nastawne, komplet wkrętaków na kołkach i półeczka z puszką oleju
+i sprayem — skany w skali źródła, bez upraszczania siatki, własny atlas 2K. Imadło `bench_vice` — osobny model z własnym atlasem w tym
+samym miejscu. Blat ławy bez narzędzi (zostaje filc); puszka z blatu odpadła. Oba modele w układzie ławy (to samo przesunięcie w
+`workshop.gd` `MODELS`). Odstępstwo: zamiast osobnych modeli rzeczy z blatu — blat czysty, narzędzia na tablicy (mniej rzeczy w kadrze,
+nic nie zasłania broni). `test_proportions.gd`: wymiary tablicy i imadła, modele ławy osobno.
 
 ### B2 — część pod kursorem na filcu, przymiarka (średni)
 

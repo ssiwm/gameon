@@ -449,6 +449,15 @@ func _run() -> void:
 	_check(float(View3D.get("CAB_H")) <= 2.3, "gablota: wysokość %.2f m (postać 1,8 m)" % float(View3D.get("CAB_H")))
 	var fence := _size("res://art/items3d/fence.glb").y * PX * float(View3D.DECO_MODELS[6][1])
 	_check(fence <= 2.5, "płot (dekoracja): wysokość %.2f m (granica 2,50)" % fence)
+	# ława w świecie (BENCH_WORLD_PLAN.md B1b): tablica narzędzi i imadło ze skanów w naturalnej wielkości, osobne modele przy ławie
+	var peg := _size("res://art/items3d/tool_pegboard.glb") * PX
+	_check(peg.x >= 1.15 and peg.x <= 1.35 and peg.y >= 0.55 and peg.y <= 0.75, "tablica narzędzi ławy: %.2f × %.2f m (płyta 1,2 × 0,62 m z ramą)" % [peg.x, peg.y])
+	var vice := _size("res://art/items3d/bench_vice.glb") * PX
+	var vl := maxf(vice.x, maxf(vice.y, vice.z))
+	_check(vl >= 0.3 and vl <= 0.45, "imadło ławy: najdłuższy bok %.2f m (skan 0,40 m)" % vl)
+	var wm: Array = (load("res://scripts/workshop.gd") as GDScript).get_script_constant_map()["MODELS"]
+	var names := wm.map(func(e: Array) -> String: return String(e[0]))
+	_check(names.has("tool_pegboard") and names.has("bench_vice") and names[0] == "gunsmith_bench", "ława: modele %s — tablica i imadło osobno, ława pierwsza" % str(names))
 	_anatomy()
 
 ## (6) postacie MPFB: proporcje dorosłego człowieka liczone ze szkieletu (H = wzrost modelu: 1,8 m mężczyzna, 1,7 m kobieta).

@@ -1335,12 +1335,9 @@ def build_gunsmith_bench():
     box("body", (W + 0.004, 0.004, 0.05), (0.0, yc - D * 0.5 - 0.002, TOP - 0.025), plate, bevel=0.001, segs=1)
     box("body", (1.16, 0.26, 0.004), (0.1, yb - 0.17, TOP + 0.002), felt, bevel=0.0015, segs=2)
     # Bez wtopionego Śrutu-8 na filcu (I1): na ławie w imadle stoi broń pracującego gracza albo broń z nową częścią (station_state3d.gd).
-    prop("body", PH + "bench_vice_01.glb", None, (-W * 0.5 + 0.17, yc + 0.1, TOP), rot_z=0.0, faces=4000)
-    prop("body", PH + "cross_pein_hammer.glb", None, (0.6, yc + 0.0, TOP), rot=(90.0, 0.0, 0.0), rot_z=75.0, faces=1500)
-    prop("body", PH + "adjustable_wrench.glb", None, (0.58, yc - 0.2, TOP), rot=(90.0, 0.0, 0.0), rot_z=100.0, faces=1500)
-    prop("body", PH + "combination_wrench.glb", None, (0.68, yc - 0.12, TOP), rot_z=20.0, faces=1200)
-    prop("body", PH + "rusted_hacksaw.glb", None, (0.16, yc + 0.06, TOP), rot=(90.0, 0.0, 0.0), rot_z=4.0, faces=2000)
-    prop("body", PH + "can_rusted.glb", None, (W * 0.5 - 0.1, yb - 0.1, TOP), rot_z=15.0, faces=1500)
+    # BENCH_WORLD_PLAN.md B1b: blat bez narzędzi — w ujęciu ławy z bliska wypiekane w atlas całej ławy (2K na 1,5 m mebla, siatki ścięte do
+    # 1,5–4 tys. ścian) były rozmyte i kanciaste, a piłka przy imadle zasłaniała pistolet. Narzędzia wiszą na tablicy (`tool_pegboard`),
+    # imadło to osobny model z własnym atlasem (`bench_vice`).
     # półka: skrzynka narzędziowa, skrzynka amunicyjna, otwarty pojemnik z częściami, wiertarka ręczna
     SH = 0.227
     prop("body", PH + "metal_toolbox.glb", None, (-0.45, yc, SH), rot_z=0.0, faces=4000)
@@ -1361,6 +1358,96 @@ def build_gunsmith_bench():
             cyl("body", rng.uniform(0.005, 0.012), rng.uniform(0.04, 0.1), p, steel, rot=r, n=10)
     box("body", (bw - 0.02, bd - 0.02, 0.01), (bx, by, SH + 0.07), binm, bevel=0.0)
     prop("body", PH + "vintage_hand_drill.glb", None, (0.62, yc - 0.05, SH), rot=(0.0, 90.0, 0.0), rot_z=80.0, faces=2500)
+    return [_join("body")]
+
+
+GS_W, GS_D = 1.54, 0.80                                        # ława rusznikarza: szerokość i głębia [m]
+
+
+def build_bench_vice():
+    """Imadło ławy rusznikarza (skan Poly Haven, naturalna wielkość, bez upraszczania siatki) w tym samym miejscu co dawniej w modelu ławy —
+    osobny model z własnym atlasem (BENCH_WORLD_PLAN.md B1b): w ujęciu ławy jest tuż przy broni. Ustawiany w grze z przesunięciem ławy."""
+    yc = GS_BACK - 0.01 - GS_D * 0.5
+    prop("body", PH + "bench_vice_01.glb", None, (-GS_W * 0.5 + 0.17, yc + 0.1, 13.1 * PX), rot_z=0.0, faces=60000)
+    return [_join("body")]
+
+
+def pegboard_mat(name):
+    """Płyta pilśniowa perforowana: brąz z otworami co 25 mm (siatka na mapie UV „tile” w metrach), lekki szum."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    b = nt.nodes["Principled BSDF"]
+    uv = nt.nodes.new("ShaderNodeUVMap")
+    uv.uv_map = "tile"
+    sc = nt.nodes.new("ShaderNodeVectorMath")
+    sc.operation = "SCALE"
+    sc.inputs["Scale"].default_value = 40.0
+    nt.links.new(uv.outputs["UV"], sc.inputs[0])
+    fr = nt.nodes.new("ShaderNodeVectorMath")
+    fr.operation = "FRACTION"
+    nt.links.new(sc.outputs["Vector"], fr.inputs[0])
+    sub = nt.nodes.new("ShaderNodeVectorMath")
+    sub.operation = "SUBTRACT"
+    sub.inputs[1].default_value = (0.5, 0.5, 0.0)
+    nt.links.new(fr.outputs["Vector"], sub.inputs[0])
+    ln = nt.nodes.new("ShaderNodeVectorMath")
+    ln.operation = "LENGTH"
+    nt.links.new(sub.outputs["Vector"], ln.inputs[0])
+    nz = nt.nodes.new("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = 30.0
+    nt.links.new(uv.outputs["UV"], nz.inputs["Vector"])
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.17
+    ramp.color_ramp.elements[0].color = (0.03, 0.025, 0.02, 1.0)
+    ramp.color_ramp.elements[1].position = 0.2
+    ramp.color_ramp.elements[1].color = (0.17, 0.11, 0.065, 1.0)      # ciemny brąz pilśni — pod lampą roboczą jasny świecił na żółto
+    nt.links.new(ln.outputs["Value"], ramp.inputs["Fac"])
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 0.35
+    nt.links.new(ramp.outputs["Color"], mix.inputs[6])
+    nt.links.new(nz.outputs["Color"], mix.inputs[7])
+    nt.links.new(mix.outputs[2], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = 0.85
+    m["metal"] = 0.0
+    return m
+
+
+def build_tool_pegboard():
+    """Tablica narzędzi nad ławą rusznikarza (BENCH_WORLD_PLAN.md B1b): płyta perforowana w drewnianej ramie na ścianie, na kołkach narzędzia
+    ze skanów Poly Haven w naturalnej wielkości (bez skalowania i bez upraszczania siatki): piłka do metalu (0,50 m) u góry, młotek
+    ślusarski (0,30 m), klucz do rur (0,41 m), klucz nastawny (0,25 m), płasko-oczkowy (0,34 m), szczypce nastawne (0,24 m), komplet
+    wkrętaków, a z prawej półeczka z puszką oleju i sprayem. Zastępuje model koncepcyjny `tools_wall` (narzędzia kilka razy za duże).
+    Ustawiana w grze z przesunięciem ławy (ten sam początek układu)."""
+    board = pegboard_mat("pegboard")
+    wood = tile_mat("frame", "wood_table_worn", tile=0.6, tint=(0.42, 0.34, 0.26))
+    steel = cmat("peg", (0.5, 0.5, 0.48), 0.4, 0.9)
+    BW, BH, Z0 = 1.2, 0.62, 1.30
+    Y = GS_BACK + 0.03                                              # lico płyty tuż za tylną krawędzią ławy, przy ścianie
+    box("body", (BW, 0.008, BH), (0.0, Y + 0.004, Z0 + BH * 0.5), board, bevel=0.001, segs=1)
+    for sz in (-1, 1):                                              # rama z listew
+        box("body", (BW + 0.04, 0.02, 0.03), (0.0, Y - 0.002, Z0 + BH * 0.5 + sz * (BH * 0.5 + 0.005)), wood, bevel=0.003)
+    for sx in (-1, 1):
+        box("body", (0.03, 0.02, BH + 0.04), (sx * (BW * 0.5 + 0.005), Y - 0.002, Z0 + BH * 0.5), wood, bevel=0.003)
+    F = Y - 0.002                                                   # przód płyty
+    tools = [                                                       # [plik, x środka, z spodu, obrót przed pomiarem, grubość w y]
+        ["rusted_hacksaw", -0.25, 1.78, None, 0.033],
+        ["cross_pein_hammer", -0.49, 1.36, None, 0.024],
+        ["pipe_wrench", -0.35, 1.34, None, 0.034],
+        ["adjustable_wrench", -0.21, 1.40, None, 0.031],
+        ["combination_wrench", -0.08, 1.36, (90.0, 0.0, 0.0), 0.022],
+        ["tongue_groove_pliers", 0.05, 1.38, (90.0, 0.0, 0.0), 0.014],
+        ["screwdrivers_02", 0.2, 1.36, (90.0, 0.0, 0.0), 0.027],
+    ]
+    for t in tools:
+        prop("body", PH + t[0] + ".glb", None, (t[1], F - float(t[4]) * 0.5 - 0.004, t[2]), rot=t[3], faces=60000)
+    for x, z in [(-0.49, 1.67), (-0.35, 1.75), (-0.21, 1.66), (-0.08, 1.70), (0.05, 1.63), (0.2, 1.64), (-0.42, 1.90), (-0.08, 1.90)]:
+        cyl("body", 0.0028, 0.05, (x, F - 0.025, z), steel, rot=(90.0, 0.0, 0.0), n=8, bevel=0.0)    # kołki
+    box("body", (0.28, 0.11, 0.014), (0.42, F - 0.055, 1.45), wood, bevel=0.002)                  # półeczka
+    prop("body", PH + "oil_tin.glb", None, (0.36, F - 0.06, 1.457), rot_z=-20.0, faces=60000)
+    prop("body", PH + "lubricant_spray.glb", None, (0.49, F - 0.055, 1.457), rot_z=30.0, faces=60000)
     return [_join("body")]
 
 
@@ -1490,6 +1577,8 @@ MODELS = {
     "lab_desk": build_lab_desk,
     "specimen_case": build_specimen_case,
     "gunsmith_bench": build_gunsmith_bench,
+    "bench_vice": build_bench_vice,
+    "tool_pegboard": build_tool_pegboard,
     "scrap_bin": build_scrap_bin,
     "parts_cabinet": build_parts_cabinet,
 }
