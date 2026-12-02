@@ -3,7 +3,10 @@
 **Stan (2026-12-02):** plan przyjęty (PR #892); E1 wdrożone w 1.7.747 (podgląd karty nie liczy faz — w trybie pracy karty nie widać, więc choreografia została
 wyjęta z `gun_stage.gd` w całości, a podgląd pokazuje tylko brud). E2 wdrożone w 1.7.748 (stan na zakładce tylko przy niewyczyszczonych — wszystkie mieszczą się w jednym rzędzie; mieszczenie karty
 sprawdza `--workshoptest`, nie `--uifittest`). E3 wdrożone w 1.7.749 (dołączający: właściciel
-wysyła postęp po pierwszej paczce stanu nowego gracza). E4 wdrożone w 1.7.750 — plan zakończony. Decyzje §3 rozstrzygnięte przez użytkownika po wizualizacji propozycji
+wysyła postęp po pierwszej paczce stanu nowego gracza). E4 wdrożone w 1.7.750; domknięcie w 1.7.751 (pracownia na papierze,
+tabliczka złomu, pieczątki w wolnym miejscu, opcje `--qa-mode` / `--qa-clean`). Układ sprawdza `--workshoptest` (potrzebuje sesji i stanowisk,
+których `--uifittest` nie ma): przy rozciąganiu „keep” ekran logiczny jest w każdej rozdzielczości ten sam, więc pełny przebieg EN/PL × skale UI
+jest jeden, a cztery okna sprawdzają tylko stół konserwacji i stałość ekranu. Odczyt części w pracowni zostaje wydrukiem z drukarki. Plan zakończony. Decyzje §3 rozstrzygnięte przez użytkownika po wizualizacji propozycji
 (zrzuty z gry 1.7.746 z naniesionymi fazami i makietą karty). Podstawa: 1.7.746 (`86768c09`). Kontynuuje `WORKSHOP_HANDS_PLAN.md`
 (I1 — broń gracza na stole, I3 — czyszczenie w fazach, I7 — dźwięki pracy). Zmienia się **tylko prezentacja**: `Profile.*`, `Scrap.*`,
 czas i wynik czyszczenia, koszty i rozstrzyganie przez serwer zostają (GDD §16.0a).

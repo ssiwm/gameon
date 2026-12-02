@@ -879,7 +879,9 @@ func _layout_check(ui: Control, what: String, bad: Array) -> void:
 				break
 			pa = pa.get_parent()
 		var r := c.get_global_rect()
-		if r.end.x > clip.end.x + 1.0 or r.position.x < clip.position.x - 1.0:
+		# w pionie tylko to, czego nie przewija kontener (nagłówek, akcja, taśma, stała część ławy)
+		var tall_out := clip == card.get_global_rect() and (r.end.y > clip.end.y + 1.0 or r.position.y < clip.position.y - 1.0)
+		if r.end.x > clip.end.x + 1.0 or r.position.x < clip.position.x - 1.0 or tall_out:
 			var label := (c as Label).text.left(30) if c is Label else ((c as Button).text.left(30) if c is Button else c.get_class())
 			var key := "%s: %s" % [what.split(" #")[0], label]
 			if not bad.has(key):
@@ -925,6 +927,43 @@ func _service_layout(bad: Array) -> void:
 	Settings.ui_idx = keep_idx
 	Settings.changed.emit()
 	TranslationServer.set_locale(keep)
+	# cztery rozdzielczości okna: rozciąganie „keep” daje kartom zawsze ten sam ekran logiczny, więc powyższe układy są te same w każdej
+	var win := get_tree().root
+	var keep_size := win.size
+	var rects: Array = []
+	for sz: Vector2i in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(1280, 800)]:
+		win.size = sz
+		await frames(2)
+		rects.append(ui.get_viewport_rect().size)
+		station("service_bench")
+		await frames()
+		ui.open("service")
+		for f in 3:
+			await get_tree().process_frame
+		_layout_check(ui, "okno %dx%d konserwacja" % [sz.x, sz.y], bad)
+		ui.close()
+	win.size = keep_size
+	await frames(2)
+	if rects.any(func(v: Vector2) -> bool: return v != rects[0]):
+		bad.append("ekran logiczny zależy od okna: %s" % str(rects))
+
+## Pieczątka `st` na kartce nie zachodzi na napisy (szerokość samego tekstu) ani na `solid`: [] albo nazwa pierwszego zasłoniętego.
+func _stamp_hits(st: Control, root: Control, solid: Array = []) -> Array:
+	var b: Rect2 = st.call("bounds")
+	var k := st.get_global_transform().get_scale()
+	b.position += st.global_position / k
+	for n in root.find_children("*", "Label", true, false):
+		var l := n as Label
+		if not l.is_visible_in_tree() or l.text == "" or l.get_line_count() > 1:
+			continue
+		var w := minf(l.size.x, l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x)
+		var x := l.size.x - w if l.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT else 0.0
+		if Rect2(l.global_position / k + Vector2(x, 2.0), Vector2(w, l.size.y - 4.0)).intersects(b):
+			return [l.text]
+	for c: Control in solid:
+		if Rect2(c.global_position / k, c.size).intersects(b):
+			return [c.get_class()]
+	return []
 
 ## Rzeczywista konfiguracja, operacje serwera i sceny 3D — bez osobnego kalkulatora w makiecie.
 func _immersive() -> void:
@@ -1417,6 +1456,7 @@ func _work_mode() -> void:
 	var row: Node = ui._d_panel.get_children().filter(func(c: Node) -> bool: return c is GridContainer)[0].get_child(0)
 	check("druk: po czyszczeniu pieczątka „%s”, stary stan przekreślony (%s → %s)" % [stamp.text, row.old.text if row.old != null else "—", row.value.text],
 		stamp.text == tr("SERVICEABLE") and row.old != null and row.old.text == "50%" and row.value.text == "%d%%" % int(Profile.condition("m83")))
+	check("druk: pieczątka nie zachodzi na wpisy ani skale %s" % str(_stamp_hits(stamp, ui._arms_paper, ui._gauges.values())), _stamp_hits(stamp, ui._arms_paper, ui._gauges.values()).is_empty())
 	# E2: zakładki = lista broni stanowiska, wybór zmienia broń na stole w świecie (stara schodzi, nowa wchodzi w 0,25 s)
 	var shown: Array = []
 	for i in ui._svc_tabs.get_child_count():
@@ -1816,6 +1856,12 @@ func _bench_record() -> void:
 	var early: String = wb.stamp.text
 	wb.stage.skip_mount()
 	await frames(2)
+	var fitted_text: String = wb.stamp.text
+	var hits := _stamp_hits(wb.stamp, wb.stamp.get_parent())
+	wb.stamp.text = "ZAMONTOWANO"                            # szerszy napis polski
+	hits.append_array(_stamp_hits(wb.stamp, wb.stamp.get_parent()))
+	wb.stamp.text = fitted_text
+	check("ława: pieczątka (EN i PL) nie zachodzi na wpisy karty %s" % str(hits), hits.is_empty())
 	check("ława: pieczątka „%s” po montażu, karta i zamówienie na podkładce" % wb.stamp.text, Profile.fitted("m83", "muzzle") == "m83_pbs1" and early == ""
 		and wb.stamp.text == tr("FITTED") and ui._clipboard())
 	Profile.set_fit("m83", "muzzle", keep_fit)
@@ -1825,7 +1871,25 @@ func _bench_record() -> void:
 	station("lab_bench")
 	ui.open("lab")
 	await frames(2)
-	check("pracownia: dziennik laboratoryjny na podkładce", ui._svc_head.is_visible_in_tree() and ui._svc_head.title.text == tr("LABORATORY LOG") and ui._clipboard())
+	check("pracownia: dziennik laboratoryjny na podkładce, nagłówek nad tablicą korkową", ui._svc_head.is_visible_in_tree() and ui._svc_head.title.text == tr("LABORATORY LOG")
+		and ui._clipboard() and ui._svc_head.get_index() < ui._cork.get_index() and ui._drum_plate.plated)
+	check("pracownia: bronie jako fiszki na papierze, próbki w rejestrze", ui._tiles.filter(func(t: Control) -> bool: return t.visible).all(func(t) -> bool: return t.paper and not t.icon_node.plate and t.bar.inked)
+		and ui._jars.paper and ui._jars_cap.text == tr("SAMPLE REGISTER") and ui._jars_rows.get_child(0).value.text == str(Scrap.samples))
+	var keep_loc := TranslationServer.get_locale()
+	for loc in ["en", "pl"]:
+		TranslationServer.set_locale(loc)
+		ui._refresh()
+		ui._on_research_result("lr7_lens", true, "ok")
+		await frames(3)
+		var lst: Control = ui._arms_paper.get_meta("stamp")
+		check("pracownia (%s): po przyjętym badaniu pieczątka „%s”, nie zachodzi na wpisy %s" % [loc, lst.text, str(_stamp_hits(lst, ui._arms_paper, [ui._cork]))],
+			lst.text == tr("RESEARCHED") and _stamp_hits(lst, ui._arms_paper, [ui._cork]).is_empty())
+	TranslationServer.set_locale(keep_loc)
+	ui.close()
+	station("lathe_bench")
+	ui.open("lathe")
+	await frames(2)
+	check("tokarka: kafle i licznik złomu bez papieru i blachy", ui._tiles.all(func(t) -> bool: return not t.paper) and not ui._drum_plate.plated)
 	ui.close()
 
 func _service_card() -> void:

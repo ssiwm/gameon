@@ -34,12 +34,18 @@ class TierBar extends Control:
 	var level := 0                ## odblokowane części broni
 	var total := 3                ## wszystkie części broni (parts.gd)
 	var maxed := false
+	var inked := false            ## kropki atramentem (kafel na papierze, pracownia)
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(26, 7)
 	func _draw() -> void:
 		for i in total:
 			var r := Rect2(float(i) * 9.0, 0, 7, 7)
+			if inked:
+				draw_arc(r.get_center(), 3.0, 0.0, TAU, 16, UiTheme.INK, 1.0, true)
+				if i < level:
+					draw_circle(r.get_center(), 2.2, UiTheme.INK_GAIN if maxed else UiTheme.INK)
+				continue
 			if i < level:
 				var fc := Color(0.45, 1.0, 0.55) if maxed else Color(1.0, 0.72, 0.28)
 				if UiTheme.hd_on():
@@ -103,9 +109,33 @@ class CardTile extends Button:
 		for st in ["normal", "pressed", "focus"]:
 			add_theme_stylebox_override(st, sbox)
 		if icon_node != null:
-			icon_node.self_modulate = Color.WHITE if on else Color(0.6, 0.58, 0.55)
+			icon_node.self_modulate = Color.WHITE if on or paper else Color(0.6, 0.58, 0.55)
 		queue_redraw()
+	## Kafel jako fiszka kartoteki na papierze (pracownia, E4): wybrana w kolorze kartki z kreską atramentu po lewej; false — zwykły kafel.
+	var paper := false
+	func set_paper(on: bool) -> void:
+		if on == paper:
+			return
+		paper = on
+		box_normal = Pen.index_card(TAB_PAPER) if on else null
+		box_lit = Pen.index_card(UiTheme.PAPER_SEL) if on else null
+		var hov: StyleBox = Pen.index_card(TAB_PAPER.lightened(0.12)) if on else UiTheme.tile_box("hover")
+		add_theme_stylebox_override("hover", hov)
+		if icon_node != null:
+			icon_node.queue_redraw()
+		for l: Label in [name_label, state_label]:
+			if not l.has_meta("outline"):
+				l.set_meta("outline", l.get_theme_constant("outline_size"))
+			l.add_theme_constant_override("outline_size", 0 if on else int(l.get_meta("outline")))
+			if on:
+				l.add_theme_font_override("font", UiTheme.whisper_font())
+			else:
+				l.remove_theme_font_override("font")
 	func _draw() -> void:
+		if paper:
+			if lit:                                               # znacznik wyboru poza kolorem
+				draw_rect(Rect2(3.0, 6.0, 1.5, size.y - 12.0), UiTheme.INK)
+			return
 		if lit:
 			draw_texture_rect(UiTheme.lamp_pool(), Rect2(Vector2(-size.x * 0.12, -size.y * 0.55), Vector2(size.x * 0.75, size.y * 1.9)), false)
 	## Kropka „nowe” w prawym górnym rogu kafla.
@@ -566,6 +596,15 @@ class Pen:
 		var l := UiTheme.ink(text, UiTheme.note_size(UiTheme.Note.SCRAWL, size), color)
 		l.add_theme_font_override("font", UiTheme.note_font(UiTheme.Note.SCRAWL))
 		return l
+	## Tło fiszki kartoteki (kafel broni na papierze, pracownia).
+	static func index_card(col: Color) -> StyleBoxFlat:
+		var b := StyleBoxFlat.new()
+		b.bg_color = col
+		b.border_color = UiTheme.PAPER_EDGE
+		b.set_border_width_all(1)
+		b.border_width_bottom = 2
+		b.set_corner_radius_all(2)
+		return b
 
 ## Nagłówek druku: nazwa formularza maszynopisem i numer po prawej (`title`, `code` — etykiety).
 class FormHead extends HBoxContainer:

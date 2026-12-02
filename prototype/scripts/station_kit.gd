@@ -154,12 +154,48 @@ class DrumCounter extends HBoxContainer:
 			for dx in [3.0, -3.0, 2.0, -1.0, 0.0]:
 				sh.tween_property(self, "position:x", x + dx, 0.04)
 
+## Tabliczka licznika złomu na podkładce (SERVICE_WORK_PLAN.md E2): nitowana blacha jak `StationPlate`; `plated` = false — sam licznik.
+class ScrapPlate extends PanelContainer:
+	var plated := false:
+		set(v):
+			plated = v
+			var b: StyleBox = StyleBoxEmpty.new()
+			if v:
+				var p := StyleBoxFlat.new()
+				p.bg_color = STEEL
+				p.border_color = STEEL_LO
+				p.set_border_width_all(1)
+				p.border_width_bottom = 2
+				p.set_corner_radius_all(2)
+				p.content_margin_left = 14
+				p.content_margin_right = 14
+				p.content_margin_top = 5
+				p.content_margin_bottom = 5
+				b = p
+			add_theme_stylebox_override("panel", b)
+			queue_redraw()
+	func _init(drum: Control) -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		add_child(drum)
+		plated = false
+	func _draw() -> void:
+		if not plated:
+			return
+		draw_rect(Rect2(2, 1, size.x - 4, 1), STEEL_HI)
+		for x: float in [6.0, size.x - 6.0]:                             # nity po bokach
+			draw_circle(Vector2(x + 0.5, size.y * 0.5 + 0.8), 2.4, Color(0, 0, 0, 0.5))
+			draw_circle(Vector2(x, size.y * 0.5), 2.2, STEEL_HI)
+			draw_circle(Vector2(x - 0.6, size.y * 0.5 - 0.6), 0.9, Color(1, 1, 1, 0.18))
+
 ## Pieczątka skutku akcji na karcie (ZAMÓWIONO, WYDANO, ZBADANO…): fioletowy tusz, przechylona, uderza i blednie.
 ## Nakładka na papier karty — nie przyjmuje myszy, nie zmienia układu. „Reduce effects” — bez uderzenia, samo pojawienie się.
 class Stamp extends Control:
 	var text := ""
 	var top := 26.0                       ## środek pieczątki od góry kartki
+	var place := Callable()               ## środek od góry liczony przy rysowaniu (karta układa się dopiero po odświeżeniu); pusty — `top`
 	var font_size := 15
+	var tilt := -9.0                      ## przechył [°]
 	var _a := 0.0
 	var _k := 1.0
 	var _tw: Tween
@@ -173,6 +209,16 @@ class Stamp extends Control:
 		_a = 1.0 if t != "" else 0.0
 		_k = 1.0
 		queue_redraw()
+	func _box() -> Vector2:
+		return Vector2(UiTheme.heading_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 14.0, font_size + 8.0)
+	func _centre(w: float) -> Vector2:
+		return Vector2(size.x - w * 0.5 - 10.0, float(place.call()) if place.is_valid() else top)
+	## Prostokąt zajęty przez odbitą, przechyloną pieczątkę w układzie kartki (testy: nie zachodzi na treść).
+	func bounds() -> Rect2:
+		var b := _box()
+		var a := absf(deg_to_rad(tilt))
+		var s := Vector2(b.x * cos(a) + b.y * sin(a), b.x * sin(a) + b.y * cos(a))
+		return Rect2(_centre(b.x) - s * 0.5, s)
 	func play(t: String) -> void:
 		text = t
 		if _tw != null and _tw.is_running():
@@ -198,10 +244,10 @@ class Stamp extends Control:
 			return
 		var font := UiTheme.heading_font()
 		var fs := font_size
-		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 14.0
-		var h := fs + 8.0
-		var centre := Vector2(size.x - w * 0.5 - 10.0, top)
-		draw_set_transform(centre, deg_to_rad(-9.0), Vector2.ONE * _k)
+		var box := _box()
+		var w := box.x
+		var h := box.y
+		draw_set_transform(_centre(w), deg_to_rad(tilt), Vector2.ONE * _k)
 		var ink := Color(STAMP_INK, 0.88 * _a)
 		var r := Rect2(-w * 0.5, -h * 0.5, w, h)
 		draw_rect(r, ink, false, 2.0)

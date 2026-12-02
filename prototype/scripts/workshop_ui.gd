@@ -201,6 +201,7 @@ var _dossier_head: Label              ## pracownia: nagłówek akt Obiektu 86
 var _redacted: Control                ## pracownia: linia akt z zaczernieniami
 var _jars: Control                    ## pracownia: słoje z próbkami (D2a)
 var _jars_cap: Label
+var _jars_rows: VBoxContainer         ## pracownia: wpisy rejestru próbek pod słojami (E4)
 var _lab_board: PanelContainer        ## pracownia: tablica PROJEKTY pod kaflami (miejsca badań, schematy, co zostało na każdą broń)
 var _lab_board_cap: Label
 var _lab_board_rows: VBoxContainer
@@ -235,6 +236,7 @@ var _action: Button
 var _msg: Label
 var _hint: RichTextLabel              ## taśma z klawiszami pod kartą (StationKit.tape_text)
 var _plate: StationKit.StationPlate   ## tabliczka znamionowa stanowiska w nagłówku (tytuł `_title` w środku)
+var _drum_plate: StationKit.ScrapPlate  ## blacha licznika złomu (tylko na podkładce)
 var _drum: StationKit.DrumCounter     ## licznik złomu z bębnami (`_wallet` zostaje jako ukryta etykieta z kwotą)
 var _papers: Array = []               ## karty papierowe (PanelContainer) — pieczątka trafia na widoczną
 var _s_vu: HBoxContainer              ## karta zaopatrzenia: VU-metr hałasu z podpisem (§5a)
@@ -312,7 +314,8 @@ func _ready() -> void:
 	head.add_child(_wallet)
 	_drum = StationKit.DrumCounter.new()
 	_drum.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(_drum)
+	_drum_plate = StationKit.ScrapPlate.new(_drum)
+	head.add_child(_drum_plate)
 	root.add_child(head)
 	root.add_child(_rule())
 	# korpus: siatka broni | szczegóły
@@ -1052,6 +1055,8 @@ func _refresh_body() -> void:
 	_workbench.stage.set_rendering(immersive)
 	_hint.text = StationKit.tape_text(_controls_hint())
 	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())
+	if _drum_plate.plated != _clipboard():
+		_drum_plate.plated = _clipboard()
 	_arms_body.visible = _page == 0 and not immersive
 	_sup_body.visible = _page == 1
 	_perk_body.visible = _page == 2

@@ -26,14 +26,19 @@ func _build_lab_lathe(left: VBoxContainer, body: HBoxContainer) -> void:
 	ui._arms_side.visible = false
 	body.add_child(ui._arms_side)
 	var jp = PanelContainer.new()
-	jp.add_theme_stylebox_override("panel", UiTheme.panel_box())
+	jp.add_theme_stylebox_override("panel", UiTheme.paper_box())      # rejestr próbek: kartka dziennika z ryciną słojów (E4)
 	var jv = VBoxContainer.new()
-	jv.add_theme_constant_override("separation", 4)
+	jv.add_theme_constant_override("separation", 3)
 	jp.add_child(jv)
-	ui._jars_cap = UiTheme.mono(UiTheme.label("", 8, UiTheme.MUTED))
+	ui._jars_cap = Widgets.Pen.typed("", 9)
 	jv.add_child(ui._jars_cap)
 	ui._jars = LabArt.Jars.new()
+	ui._jars.paper = true
+	ui._jars.custom_minimum_size.y = 116
 	jv.add_child(ui._jars)
+	ui._jars_rows = VBoxContainer.new()
+	ui._jars_rows.add_theme_constant_override("separation", 0)
+	jv.add_child(ui._jars_rows)
 	ui._arms_side.add_child(jp)
 	jp.set_meta("lab", true)
 	ui._printout = PanelContainer.new()                      # odczyt części: wydruk z perforacją
@@ -138,7 +143,11 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 		ui._dossier_head.text = "ОБЪЕКТ 86  ·  ОТДЕЛ 3  ·  " + tr("FILE %s") % String(base.name)
 		(ui._redacted as LabArt.Redacted).text = tr("Recovered from █ — do not point at █.")
 		ui._redacted.queue_redraw()
-		ui._jars_cap.text = tr("SAMPLES  ·  %d") % Scrap.samples
+		ui._jars_cap.text = tr("SAMPLE REGISTER")
+		ui._clear_children(ui._jars_rows)
+		ui._jars_rows.add_child(Widgets.FormRow.new(tr("In jars"), str(Scrap.samples)))
+		if Scrap.samples_loot > 0:
+			ui._jars_rows.add_child(Widgets.FormRow.new(tr("This mission"), "+%d" % Scrap.samples_loot))
 		(ui._jars as LabArt.Jars).count = mini(Scrap.samples, 6)
 		# odczyt części na wydruku: porównanie przenosi się z karty na wydruk (kolory wydruku)
 		var body: VBoxContainer = ui._printout.get_meta("body")
