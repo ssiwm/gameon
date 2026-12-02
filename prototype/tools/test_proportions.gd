@@ -32,6 +32,32 @@ func _check(ok: bool, msg: String) -> void:
 	if not ok:
 		_fail += 1
 
+## Oparcie modelu: szerokość i głębia wierzchołków do 1 cm nad najniższym punktem (x, z) i wysokość spodu (y) [jednostki modelu].
+func _foot(path: String) -> Vector3:
+	var inst: Node = (load(path) as PackedScene).instantiate()
+	var pts := PackedVector3Array()
+	for m in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		var xf := Transform3D.IDENTITY
+		var p: Node = mi
+		while p != inst:
+			xf = (p as Node3D).transform * xf
+			p = p.get_parent()
+		for v in mi.mesh.get_faces():
+			pts.append(xf * v)
+	inst.free()
+	var lo := INF
+	for v in pts:
+		lo = minf(lo, v.y)
+	var box := AABB()
+	var first := true
+	for v in pts:
+		if v.y > lo + 0.01 / PX:
+			continue
+		box = AABB(v, Vector3.ZERO) if first else box.expand(v)
+		first = false
+	return Vector3(box.size.x, lo, box.size.z)
+
 func _size(path: String) -> Vector3:
 	var inst: Node = (load(path) as PackedScene).instantiate()
 	var acc := AABB()
@@ -455,6 +481,8 @@ func _run() -> void:
 	var vice := _size("res://art/items3d/bench_vice.glb") * PX
 	var vl := maxf(vice.x, maxf(vice.y, vice.z))
 	_check(vl >= 0.3 and vl <= 0.45, "imadło ławy: najdłuższy bok %.2f m (skan 0,40 m)" % vl)
+	var foot := _foot("res://art/items3d/bench_vice.glb") * PX
+	_check(absf(foot.y - 1.07) <= 0.01 and foot.x >= 0.18 and foot.z >= 0.18, "imadło stoi podstawą na blacie: spód %.2f m (blat 1,07), oparcie %.2f × %.2f m" % [foot.y, foot.x, foot.z])
 	var wm: Array = (load("res://scripts/workshop.gd") as GDScript).get_script_constant_map()["MODELS"]
 	var names := wm.map(func(e: Array) -> String: return String(e[0]))
 	_check(names.has("tool_pegboard") and names.has("bench_vice") and names[0] == "gunsmith_bench", "ława: modele %s — tablica i imadło osobno, ława pierwsza" % str(names))
