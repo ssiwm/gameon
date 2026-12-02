@@ -648,6 +648,7 @@ func _refresh_detail(w: int) -> void:
 			_act_state(ui._action, "wait", 0)
 		else:
 			ui._action.text = "Fit to my gun" if id2 != "" else "Fit the factory part"
+	ui._action.modulate.a = 1.0                          # _present_bench chowa przycisk przy zamontowanej części (C2)
 	if ui._mode == "bench":
 		_present_bench(w, cur, preview, now_rows, next_rows, ops, o)
 	ui._dress_lab_lathe(w, o)
@@ -742,7 +743,8 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		if id != "" and id == _first_pick():
 			status = tr("RECOMMENDED · %d") % Scrap.part_cost(id)           # krótko: karta części jest wąska, pełna cena stoi na przycisku
 		var delta := _part_delta(w, cur, String(op["slot"]), id) if String(op["slot"]) != "preset" and not fitted else []
-		records.append({"index": i, "name": name, "status": status, "fitted": fitted,
+		var tr_info := _part_traits(w, key, String(op["slot"]), id) if String(op["slot"]) != "preset" else {"traits": [], "role": ""}
+		records.append({"index": i, "name": name, "status": status, "fitted": fitted, "role": tr_info["role"], "traits": tr_info["traits"],
 			"new": id != "" and String(op["slot"]) != "preset" and Profile.is_new("part:" + id), "delta": delta})
 	var weapons: Array = []
 	var wc = ui._local_wc()
@@ -783,12 +785,15 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 				ui._action.disabled = Scrap.bank < Scrap.part_cost(id)
 		else:
 			ui._action.disabled = Profile.fitted(key, String(selected["slot"])) == id
+			# C2: przy zamontowanej części bez przycisku „Zamontowana” (mówi to pieczątka w zamówieniu); miejsce zostaje — karta nie skacze
+			if ui._action.disabled:
+				ui._action.modulate.a = 0.0
+	# BENCH_CLARITY_PLAN.md C2: wprawa i zabójstwa stoją na karcie raz (kółka i kreski z podpisem) — meta to stan i nabój
 	var meta := tr("Condition %d%%") % int(Profile.condition(key)) if not cur.is_melee() else tr("Edge %d%%") % int(Profile.edge_of(key))
 	var kills := Profile.kills(key)
-	meta += " · " + tr("Mastery %s") % ["0", "I", "II", "III", "IV", "V"][Profile.mastery_level(key)] + " · " + tr_n("%d kill", "%d kills", kills) % kills
 	var ammo_name := Ammo.name_of(String(cur.caliber), wc.ammo_of(w) if wc != null else 0) if cur.uses_ammo() else ""
 	if ammo_name != "":
-		meta += "\n" + tr(ammo_name)
+		meta += " · " + tr(ammo_name)
 	var description = ui._d_text.text
 	if id != "" and String(selected.get("slot", "")) != "preset" and not GunStage.GunModel.has_model(id):
 		description += "\n" + tr("Internal modification · compare its effects on the card.")
@@ -799,44 +804,150 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 	var noise_new := StationNoise.mag_level(preview) if preview != null and cur.uses_ammo() else -1.0
 	ui._workbench.present({"name": String(cur.name), "meta": meta, "tag": ui._d_tag.text, "preview": preview != null,
 		"serial": "86-%04d" % (absi(hash(key)) % 10000), "kills": kills, "mastery": ml, "mastery_points": mp,
-		"mastery_next": int(Profile.MASTERY_XP[mini(ml + 1, Profile.MASTERY_XP.size() - 1)]), "ammo": ammo_name, "noise": [noise_now, noise_new],
+		"mastery_next": int(Profile.MASTERY_XP[mini(ml + 1, Profile.MASTERY_XP.size() - 1)]), "mastery_bonus": roundi(Controller.MASTERY_STEP * ml * 100.0), "ammo": ammo_name, "noise": [noise_now, noise_new],
 		"pending": pending, "part_name": part_name, "option": ui._opt, "unlocked": unlocked, "slot": ui._bench_slot,
 		"weapons": weapons, "slots": slots, "options": records, "rows": rows, "description": description, "melee": cur.is_melee()})
 
-## Główne zmiany po zamontowaniu części `id` w gnieździe `slot` broni `w` (kafel części na ławie): do dwóch wierszy [parametr, nowa wartość,
-## ocena −1 / 0 / 1] — pierwsza korzyść i pierwszy kompromis (albo zmiana bez oceny); [] — bez zmian w liczbach (część o samym opisie).
+## Pola porównania części (BENCH_CLARITY_PLAN.md C1): pole → [etykieta, zapis różnicy, rola przy zysku]. Zapis: "pct" — zmiana względna,
+## "s" — sekundy, "kg", "n" — sztuki, "m" — metry z pikseli (÷16), "m1" — metry, "rate" — tempo ognia z `cooldown`, "bool" — bez oceny.
+## Pola spoza tabeli bierzemy z `ui.PART_METRICS` (zapis z formatu: „ s” → s, „ m” → m, „%d” → n, inaczej pct; rola „special”).
+## `dmg` i `range` to pola złożone: obrażenia z pociskami / wybuchem, zasięg z `range_m()` (u broni białej — `reach`).
+const DELTA_FIELDS := {
+	"dmg": ["Damage", "pct", "power"], "cooldown": ["Fire rate", "rate", "fire rate"], "mag": ["Magazine", "n", "capacity"],
+	"range": ["Range", "m1", "range"], "falloff_start": ["Full-damage range", "m", "range"], "speed": ["Projectile speed", "pct", "range"],
+	"jitter_deg": ["Spread", "pct", "accuracy"], "spread_deg": ["Spread", "pct", "accuracy"], "bloom_per_shot": ["Bloom", "pct", "accuracy"],
+	"bloom_max": ["Bloom", "pct", "accuracy"], "cam_kick": ["Recoil", "pct", "control"], "shake": ["Camera shake", "pct", "control"],
+	"n_max": ["Noise", "pct", "stealth"], "n_min": ["Noise", "pct", "stealth"], "flash_size": ["Flash radius", "pct", "stealth"],
+	"flash_light": ["Flash radius", "pct", "stealth"], "draw_time": ["Draw", "s", "speed"], "reload_time": ["Reload", "s", "speed"],
+	"charge_time": ["Charge time", "s", "speed"], "mass": ["Mass", "kg", "speed"], "pierce": ["Penetration", "n", "piercing"],
+	"wall_pierce": ["Wall penetration", "m", "piercing"], "heat_gain": ["Heating", "pct", "special"], "barrel_heat": ["Heating", "pct", "special"],
+	"stun": ["Stun duration", "s", "power"], "knock": ["Impact push speed", "pct", "power"], "ignite": ["Burn duration", "s", "power"],
+	"blast_radius": ["Blast radius", "pct", "power"], "cluster": ["Cluster bomblets", "n", "power"], "auto": ["Automatic fire", "bool", ""],
+}
+## Pola bez własnego wiersza: liczą się w polu złożonym (`dmg`, `range`) albo w innym wierszu (tłumik → hałas).
+const DELTA_SKIP := ["suppressor"]
+const DELTA_DMG := ["damage", "pellets", "blast_damage"]
+const DELTA_RANGE := ["range_px", "reach"]
+
+## Zmiany między definicjami `before` i `after` na polach części broni `key` (+ masa, obrażenia, zasięg): lista {field, label, text,
+## kind (−1 / 0 / 1), size (względna wielkość 0..1), role}, malejąco wg wielkości; jedna pozycja na etykietę — większa zmiana wygrywa.
+func _field_changes(key: String, before: RefCounted, after: RefCounted) -> Array:
+	var fields := {"dmg": true, "range": true, "mass": true}
+	for part in Parts.of(key):
+		for modifier in part.get("mods", []):
+			var f := String(modifier[0])
+			if DELTA_RANGE.has(f):
+				f = "range"
+			elif DELTA_DMG.has(f):
+				f = "dmg"
+			if not DELTA_SKIP.has(f):
+				fields[f] = true
+	var by_label := {}
+	for f: String in fields:
+		var spec: Array = DELTA_FIELDS.get(f, [])
+		if spec.is_empty():
+			if not ui.PART_METRICS.has(f) or String(ui.PART_METRICS[f][1]) == "bool":
+				continue
+			var fmt := String(ui.PART_METRICS[f][1])
+			spec = [String(ui.PART_METRICS[f][0]), "s" if fmt.ends_with(" s") else ("m" if fmt.ends_with(" m") else ("n" if fmt == "%d" else "pct")), "special"]
+		var a := _field_value(before, f)
+		var b := _field_value(after, f)
+		if is_equal_approx(a, b):
+			continue
+		var how := String(spec[1])
+		var kind := 0
+		if how != "bool":
+			var lower_better: bool = Parts.LOWER_IS_BETTER.has(f) or f == "ammo_per_shot"
+			kind = int(signf((b - a) * (-1.0 if lower_better else 1.0)))
+		var size := minf(absf(b - a) / maxf(absf(a), 0.0001), 1.0)
+		if how == "rate":
+			size = minf(absf(a / maxf(b, 0.0001) - 1.0), 1.0)
+		var label := tr(String(spec[0]))
+		if f == "range" and before.is_melee():
+			label = tr("Reach")
+		var row := {"field": f, "label": label, "text": _delta_text(how, a, b), "kind": kind, "size": size, "role": String(spec[2])}
+		if not by_label.has(label) or float(by_label[label]["size"]) < size:
+			by_label[label] = row
+	var out: Array = by_label.values()
+	out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return float(x["size"]) > float(y["size"]))
+	return out
+
+## Wartość pola `f` definicji `d` (pola złożone `dmg`, `range`; tryb ognia jako 0 / 1).
+func _field_value(d: RefCounted, f: String) -> float:
+	match f:
+		"dmg":
+			return float(d.blast_damage) if d.kind == WeaponDefinition.Kind.LAUNCHER else float(d.damage) * float(maxi(int(d.pellets), 1))
+		"range":
+			return float(d.range_m())
+		"auto":
+			return 1.0 if d.get("auto") else 0.0
+	return float(d.get(f))
+
+## Różnica z `a` do `b` jako tekst karty: „−40%”, „+0,10 s”, „−0,15 kg”, „+2”, „−3 m”, „Tak” (liczby przez `UiTheme.num_text`).
+func _delta_text(how: String, a: float, b: float) -> String:
+	var d := b - a
+	var text := ""
+	match how:
+		"pct":
+			text = ("%+d%%" % roundi((b / a - 1.0) * 100.0)) if absf(a) > 0.0001 else "%+.2f" % d
+		"rate":
+			text = "%+d%%" % roundi((a / maxf(b, 0.0001) - 1.0) * 100.0)
+		"s":
+			text = "%+.2f s" % d
+		"kg":
+			text = "%+.2f kg" % d
+		"n":
+			text = "%+d" % roundi(d)
+		"m":
+			text = "%+.2f m" % (d / 16.0)
+		"m1":
+			text = ("%+d m" % roundi(d)) if absf(d - roundf(d)) < 0.05 else "%+.1f m" % d
+		"bool":
+			text = tr("Yes") if b != 0.0 else tr("No")
+	return UiTheme.num_text(text.replace("-", "−"))
+
+## Główne zmiany po zamontowaniu części `id` w gnieździe `slot` broni `w` (karteczka przy części na filcu): do dwóch wierszy
+## [parametr, różnica, ocena −1 / 0 / 1] — największy zysk i największy koszt względem obecnego montażu; [] — bez zmian w liczbach.
 func _part_delta(w: int, cur: RefCounted, slot: String, id: String) -> Array:
 	var key := String(cur.key)
 	var choice := {}
 	for s in Parts.slots_of(key):
 		choice[s] = Profile.fitted(key, String(s))
 	choice[slot] = id
+	return _top_changes(_field_changes(key, cur, _built_with(w, key, choice)))
+
+## Największy zysk i największy koszt z listy `_field_changes` jako [parametr, różnica, ocena]; bez ocen — pierwsza zmiana.
+func _top_changes(changes: Array) -> Array:
+	var out: Array = []
+	for kind in [1, -1]:
+		for c: Dictionary in changes:
+			if int(c["kind"]) == kind:
+				out.append([String(c["label"]), String(c["text"]), kind])
+				break
+	if out.is_empty() and not changes.is_empty():
+		out.append([String(changes[0]["label"]), String(changes[0]["text"]), 0])
+	return out
+
+## Cecha części `id` (wiersz zamówienia, C1): co część robi sama, względem fabrycznej broni — {traits: największy zysk i koszt jak
+## `_part_delta`, role: jedno słowo z największej korzyści (CELNOŚĆ, ZASIĘG…) wielkimi literami}. Względem obecnego montażu warianty
+## jednego gniazda wyglądały tak samo (dominowało „zdjęcie” zamontowanej części), dlatego wiersz mówi o samej części, a zmianę
+## po zamianie pokazują karta i karteczka na filcu. Fabryczna: brak cech i roli.
+func _part_traits(w: int, key: String, slot: String, id: String) -> Dictionary:
+	if id == "":
+		return {"traits": [], "role": ""}
+	var changes := _field_changes(key, _built_with(w, key, {}), _built_with(w, key, {slot: id}))
+	var role := ""
+	for c: Dictionary in changes:
+		if int(c["kind"]) > 0 and String(c["role"]) != "":
+			role = tr(String(c["role"])).to_upper()
+			break
+	return {"traits": _top_changes(changes), "role": role}
+
+## Definicja broni `w` z częściami `choice` (gniazdo → id) i obecnym nabojem gracza.
+func _built_with(w: int, key: String, choice: Dictionary) -> RefCounted:
 	var wc = ui._local_wc()
 	var ammo_type: int = wc.ammo_of(w) if wc != null else 0
-	var after: RefCounted = Weapons.def_build(w, Weapons.build_of(ammo_type, Parts.encode(key, choice)))
-	var before_rows := _comparison_rows(cur)
-	var after_rows := _comparison_rows(after)
-	var gain: Array = []
-	var cost: Array = []
-	var neutral: Array = []
-	for i in mini(before_rows.size(), after_rows.size()):
-		if String(before_rows[i][1]) == String(after_rows[i][1]):
-			continue
-		var kind := _change_kind(String(before_rows[i][0]), cur, after)
-		var row := [String(before_rows[i][0]), UiTheme.num_text(String(after_rows[i][1])), kind]
-		if kind > 0 and gain.is_empty():
-			gain = row
-		elif kind < 0 and cost.is_empty():
-			cost = row
-		elif kind == 0 and neutral.is_empty():
-			neutral = row
-	var out: Array = []
-	for r in [gain, cost]:
-		if not r.is_empty():
-			out.append(r)
-	if out.is_empty() and not neutral.is_empty():
-		out.append(neutral)
-	return out
+	return Weapons.def_build(w, Weapons.build_of(ammo_type, Parts.encode(key, choice)))
 
 ## Kolor jest pomocniczy: korzyści i kompromisy mają również podpis. Mieszane zmiany pozostają neutralne.
 func _change_kind(metric: String, before: RefCounted, after: RefCounted) -> int:

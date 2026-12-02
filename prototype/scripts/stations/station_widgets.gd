@@ -647,7 +647,8 @@ class SideTab extends Control:
 ## i „»”.
 class OrderRow extends Button:
 	var lit := false
-	func _init(pos: int, name: String, notes: Array, status: String, status_col: Color, on: bool) -> void:
+	var role_tag: Label                                     ## rola części (BENCH_CLARITY_PLAN.md C1): „CELNOŚĆ” w ramce obok nazwy; null — bez roli
+	func _init(pos: int, name: String, notes: Array, status: String, status_col: Color, on: bool, role := "") -> void:
 		lit = on
 		focus_mode = Control.FOCUS_NONE
 		custom_minimum_size = Vector2(0, 19)
@@ -674,6 +675,17 @@ class OrderRow extends Button:
 		nm.clip_text = true
 		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		row.add_child(nm)
+		if role != "":
+			role_tag = Pen.typed(role, 7, UiTheme.INK_MUTED)
+			role_tag.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED     # już przetłumaczone („RANGE” to też klucz „STRZELNICA”)
+			var frame := StyleBoxFlat.new()
+			frame.bg_color = Color(0, 0, 0, 0)
+			frame.border_color = Color(UiTheme.INK_MUTED, 0.8)
+			frame.set_border_width_all(1)
+			frame.content_margin_left = 3
+			frame.content_margin_right = 3
+			role_tag.add_theme_stylebox_override("normal", frame)
+			row.add_child(role_tag)
 		for nt: Array in notes:
 			var l := Pen.hand(String(nt[0]), 8, nt[1])
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -683,7 +695,7 @@ class OrderRow extends Button:
 		row.add_child(Pen.typed(status, 8, status_col))
 		for l in row.get_children():
 			(l as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			(l as Label).size_flags_vertical = Control.SIZE_FILL
+			(l as Label).size_flags_vertical = Control.SIZE_SHRINK_CENTER if l == role_tag else Control.SIZE_FILL
 
 ## Żółta kartka „do zrobienia” przypięta pinezką do podkładki.
 class StickyNote extends PanelContainer:
