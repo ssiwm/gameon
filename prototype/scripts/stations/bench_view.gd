@@ -820,6 +820,8 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 	elif unlocked and Profile.fit_code(w) != 0:
 		bars = _field_changes(key, _built_with(w, key, {}), cur)
 		legend = [tr("factory gun"), tr("your gun")]
+	# C5: zmiany przymierzanej części przy etykiecie gniazda nad bronią — panel pokazuje je tylko bez karteczki B2 na filcu (`felt_tag`)
+	var chips: Array = _part_delta(w, cur, part_slot, id) if preview != null and id != "" and part_slot != "preset" and part_slot != "service" else []
 	var buy_note: bool = unlocked and id != "" and part_slot != "preset" and part_slot != "service" and not Scrap.has_part(id) \
 		and not Scrap.found.has(id) and not Scrap.is_lab_part(id)
 	# metryka broni (E5, ST-01): numer, zabójstwa, wprawa i hałas magazynka od ciszy (§5a; cień = obecny montaż przy podglądzie)
@@ -832,7 +834,7 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		"mastery_next": int(Profile.MASTERY_XP[mini(ml + 1, Profile.MASTERY_XP.size() - 1)]), "mastery_bonus": roundi(Controller.MASTERY_STEP * ml * 100.0), "ammo": ammo_name, "noise": [noise_now, noise_new],
 		"pending": pending, "part_name": part_name, "option": ui._opt, "unlocked": unlocked, "slot": ui._bench_slot,
 		"weapons": weapons, "slots": slots, "options": records, "rows": rows, "description": description, "melee": cur.is_melee(),
-		"description_full": description_full, "bars": bars, "legend": legend, "buy_note": buy_note})
+		"description_full": description_full, "bars": bars, "legend": legend, "buy_note": buy_note, "chips": chips})
 
 ## Pola porównania części (BENCH_CLARITY_PLAN.md C1): pole → [etykieta, zapis różnicy, rola przy zysku]. Zapis: "pct" — zmiana względna,
 ## "s" — sekundy, "kg", "n" — sztuki, "m" — metry z pikseli (÷16), "m1" — metry, "rate" — tempo ognia z `cooldown`, "bool" — bez oceny.

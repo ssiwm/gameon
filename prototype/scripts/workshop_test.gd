@@ -2230,6 +2230,34 @@ func _bench_clarity() -> void:
 	wb.slot_selected.emit("preset")
 	await frames(2)
 	check("C4: przycisk „Zestawy” otwiera zestawy", ui._bench_slot == "preset")
+	# C5: kropka „nowe” na etykiecie gniazda nad bronią; znaczniki zmian przy etykiecie tylko bez karteczki na filcu
+	var seen_long: bool = Profile.seen.has("part:p64_long")
+	Profile.seen.erase("part:p64_long")
+	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_match"}))
+	await frames(3)
+	var hb: Button = null
+	for item in wb._hotspots:
+		if String(item["slot"]) == "barrel":
+			hb = item["button"]
+	check("C5: etykieta Lufy nad bronią z kropką „nowe” (Długa lufa nieoglądana)", hb != null and hb.get_node_or_null("NewDot") != null)
+	var chips: Array = wb._payload.get("chips", [])
+	var match_name := tr("Match barrel")
+	var match_rec: Array = (wb._payload["options"] as Array).filter(func(r: Dictionary) -> bool: return String(r["name"]) == match_name)
+	check("C5: znaczniki = zmiany względem obecnego montażu (%s)" % str(chips), wb.world and not chips.is_empty() and str(chips) == str(match_rec[0]["delta"]))
+	wb.felt_tag = true
+	wb._world_hotspots()
+	var hidden_with_tag: bool = not wb._chips.visible
+	wb.felt_tag = false
+	wb._world_hotspots()
+	var clash := false
+	for item in wb._hotspots:
+		var ob: Button = item["button"]
+		if ob.visible and Rect2(ob.position, ob.size).intersects(Rect2(wb._chips.position, wb._chips.size)):
+			clash = true
+	check("C5: z karteczką na filcu bez znaczników; bez niej przy etykiecie Lufy, nie na innych etykietach (%s)" % [wb._chips.position],
+		hidden_with_tag and (not hb.visible or (wb._chips.visible and not clash and wb._chips.get_child_count() == chips.size())))
+	if seen_long:
+		Profile.seen["part:p64_long"] = true
 	ui.close()
 	Profile.set_fit("p64", "barrel", keep_fit)
 	if not had:

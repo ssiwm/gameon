@@ -48,6 +48,11 @@ var _ident: HBoxContainer              ## C4: pasek identyfikacji pod nazwą —
 var _save: Button
 var _overlay: Control
 var _hotspots: Array = []
+## BENCH_CLARITY_PLAN.md C5: znaczniki zmian przy etykiecie gniazda nad bronią w imadle — zastępstwo karteczki B2, gdy przymierzanej
+## części nie ma na filcu (modyfikacja wewnętrzna bez modelu i bez klocka); najwyżej zysk i koszt względem obecnego montażu.
+var _chips: VBoxContainer
+var felt_tag := false                  ## C5: karteczka B2 przy części na filcu widoczna (workshop_ui.gd `_world_preview`) — znaczniki zbędne
+var _chips_want := false               ## C5: są zmiany do pokazania (widoczność zależy jeszcze od etykiety gniazda w kadrze)
 ## BENCH_WORLD_PLAN.md B1: broń w imadle na ławie w świecie zamiast podglądu — podgląd schowany i nie renderuje, etykiety gniazd na
 ## nakładce pełnego ekranu nad bronią z rzutu kamery świata (`anchor_of(gniazdo) → punkt ekranu`, INF — nie widać).
 var world := false
@@ -381,6 +386,7 @@ func present(data: Dictionary) -> void:
 	_inspect.disabled = int(data["option"]) < 0 and not world      # B3: na ławie w świecie oględziny są zawsze (broń z imadła przed kamerę)
 	_present_rack()
 	_present_slots()
+	_present_chips()
 	_present_parts()
 	_present_summary()
 	_present_record()
@@ -455,6 +461,7 @@ func _present_slots() -> void:
 	_clear(_slots)
 	_clear(_overlay)
 	_hotspots.clear()
+	_chips = null                                                     # była w nakładce — zbuduje ją `_present_chips`
 	_sets.visible = slots.any(func(s: Dictionary) -> bool: return String(s["id"]) == "preset")
 	for i in slots.size():
 		var slot: Dictionary = slots[i]
@@ -472,8 +479,40 @@ func _present_slots() -> void:
 			hotspot.add_theme_font_size_override("font_size", 15)     # nad bronią w świecie — nakładka bez skali karty
 		hotspot.tooltip_text = b.tooltip_text
 		hotspot.add_theme_color_override("font_color", UiTheme.ACCENT if selected else UiTheme.TEXT)
+		if bool(slot.get("new", false)):                              # C5: kropka „nowe” także na etykiecie gniazda nad bronią
+			var dot := Widgets.NewDot.new()
+			dot.name = "NewDot"
+			dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+			dot.position = Vector2(-4.0, -3.0)
+			hotspot.add_child(dot)
 		_overlay.add_child(hotspot)
 		_hotspots.append({"button": hotspot, "slot": slot["id"], "index": i})
+
+## Znaczniki zmian przy etykiecie wybranego gniazda (C5; dane `chips` z bench_view): ciemne pola z ramką w kolorze oceny, jak etykiety.
+func _present_chips() -> void:
+	var chips: Array = _payload.get("chips", []) if world else []
+	if _chips == null or not is_instance_valid(_chips):
+		_chips = VBoxContainer.new()
+		_chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_chips.add_theme_constant_override("separation", 3)
+		_overlay.add_child(_chips)
+	_clear(_chips)
+	_chips_want = not chips.is_empty()
+	_chips.visible = _chips_want
+	for d: Array in chips:
+		var k := int(d[2])
+		var col: Color = UiTheme.OK if k > 0 else (UiTheme.DANGER if k < 0 else UiTheme.TEXT)
+		var l := UiTheme.ink(("▲ " if k > 0 else ("▼ " if k < 0 else "")) + "%s %s" % [d[1], d[0]], 13, col)
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.02, 0.02, 0.02, 0.8)
+		sb.border_color = col
+		sb.set_border_width_all(1)
+		sb.content_margin_left = 5
+		sb.content_margin_right = 5
+		l.add_theme_stylebox_override("normal", sb)
+		_chips.add_child(l)
+	_chips.reset_size()
 
 ## Kafel gniazda (C4): numer i nazwa, pod spodem zamontowana część, w rogu „kupione / wszystkie” albo kropka „nowe”.
 func _slot_tile(i: int, slot: Dictionary, selected: bool) -> Button:
@@ -758,5 +797,33 @@ func _world_hotspots() -> void:
 		for item in lanes[lane]:
 			var b: Button = item["button"]
 			lines.append([item["anchor"], b.position + Vector2(b.size.x * 0.5, b.size.y if lane == 0 else 0.0)])
+	_place_chips(area)
 	_overlay.lines = lines
 	_overlay.queue_redraw()
+
+## Znaczniki zmian (C5) obok etykiety wybranego gniazda, w tym samym rzędzie; przy prawej krawędzi nakładki — po lewej stronie etykiety.
+func _place_chips(area: Vector2) -> void:
+	if _chips == null or not is_instance_valid(_chips):
+		return
+	_chips.visible = false
+	if not _chips_want or felt_tag:
+		return
+	for item in _hotspots:
+		var b: Button = item["button"]
+		if String(item["slot"]) != String(_payload.get("slot", "")) or not b.visible:
+			continue
+		var sz := _chips.get_combined_minimum_size()
+		_chips.size = sz
+		# obok etykiety w tym samym rzędzie; gdy zachodzi na inną etykietę albo wychodzi poza nakładkę — pod etykietą (nad linią do gniazda)
+		var at := Vector2(b.position.x + b.size.x + 8.0, b.position.y)
+		var box := Rect2(at, sz)
+		var clash := at.x + sz.x > area.x - 4.0
+		for other in _hotspots:
+			var ob: Button = other["button"]
+			if ob != b and ob.visible and Rect2(ob.position, ob.size).grow(4.0).intersects(box):
+				clash = true
+		if clash:
+			at = Vector2(b.position.x, b.position.y + b.size.y + 6.0)
+		_chips.position = Vector2(clampf(at.x, 4.0, maxf(4.0, area.x - sz.x - 4.0)), clampf(at.y, 4.0, maxf(4.0, area.y - sz.y - 4.0)))
+		_chips.visible = true
+		return

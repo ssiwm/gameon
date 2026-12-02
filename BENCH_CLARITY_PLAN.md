@@ -1,6 +1,6 @@
 # Ława ARMS — przejrzystość karty i zachęta do modyfikacji
 
-**Stan (2026-12-02):** plan zatwierdzony wg rekomendacji. C1 i C2 wdrożone w 1.7.759 (PR #907), C3 w 1.7.760 (PR #908), C4 w 1.7.761, C5 czeka.
+**Stan (2026-12-02):** plan zatwierdzony wg rekomendacji. C1 i C2 wdrożone w 1.7.759 (PR #907), C3 w 1.7.760 (PR #908), C4 w 1.7.761 (PR #909), C5 w 1.7.762 — plan zakończony.
 Podstawa: 1.7.758 (`BENCH_WORLD_PLAN.md` zakończony, broń w imadle na ławie w świecie). Zmienia się **tylko prezentacja** karty
 ARMS (`gunsmith_panel.gd`, `bench_view.gd`). Ceny, zakupy przez serwer, montaż i `Profile.*` zostają.
 
@@ -76,7 +76,15 @@ tle), więc pieczątka „ZAMONTOWANO” stoi przy VU. Taśma: część, gniazdo
 - Pasek klawiszy według kontekstu (4–5 akcji). „Animacje” przechodzą do ustawień (już działa przez „Reduce effects”), a „Zestawy”
   do małego przycisku przy nazwie broni.
 
-### C5 — w świecie
+### C5 — w świecie (1.7.762)
+
+Wdrożone po sprawdzeniu, co już robi B2 (`BENCH_WORLD_PLAN.md`): przymierzana część leży na filcu z karteczką zmian (nazwa, rola, zysk
+i koszt, [ENTER]), a obecna część gniazda wysuwa się z broni — to już pokazuje, co zostanie zdjęte. Dlatego:
+- **Kropka „nowe”** na etykiecie gniazda nad bronią (`gunsmith_panel.gd` `_present_slots`) — wdrożona.
+- **Znaczniki zmian** przy etykiecie gniazda (`_present_chips`, `_place_chips`) tylko jako zastępstwo, gdy karteczki na filcu nie ma
+  (`felt_tag` z `workshop_ui.gd` `_world_preview`); obok etykiety, a gdy zachodzą na inną etykietę albo wychodzą poza nakładkę — pod nią.
+  Przy karteczce byłyby powtórzeniem (render 1.7.762: nawet Lufa wyborowa bez modelu leży na filcu jako klocek z karteczką).
+- **Kontur zdejmowanej części** — nie robimy: wysunięcie części z B2 pełni tę rolę.
 
 - Chipy zmian (najwyżej 2) pod etykietą gniazda nad bronią w imadle.
 - Kontur zdejmowanej części, gdy przymierzana jest krótsza.
