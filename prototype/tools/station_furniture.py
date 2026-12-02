@@ -339,12 +339,13 @@ def text(group, body, size, loc, mat, rot=(90.0, 0.0, 0.0), depth=0.0004):
     return _obj(group, me, loc, mat, rot, 0.0, 1)
 
 
-def prop(group, path, height, loc, rot_z=0.0, fit="z", tint=None, faces=3000, gap=None, rot=None, parts=None):
+def prop(group, path, height, loc, rot_z=0.0, fit="z", tint=None, faces=3000, gap=None, rot=None, parts=None, turn=None):
     """Rekwizyt z GLB: złączony, przeskalowany do `height` (m) wzdłuż osi `fit` (None — skala źródła: skany Poly Haven i bronie gry
     są w metrach), podstawą (środek x/y, dół z) w `loc`, uproszczony do ok. `faces` ścian. Jego własne UV staje się mapą „tile”
     (tekstura rekwizytu idzie do wypieku bez zmian).
     `rot` (stopnie x, y, z): obrót źródła przed pomiarem (np. karabin położony na boku). `parts`: {fragment nazwy węzła: (dx, dy)} —
     część rozłożonej broni odsunięta o tyle metrów po obrocie i opuszczona na wspólny spód (magazynek, zamek obok karabinu).
+    `turn`: {fragment nazwy węzła: (punkt, oś, stopnie)} — część obrócona wokół punktu źródła (pokrętło imadła).
     `gap` (m): para (buty z pozy postaci stoją w rozkroku) — lewa i prawa połowa dosunięte do siebie na ten odstęp."""
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, path))
@@ -360,6 +361,10 @@ def prop(group, path, height, loc, rot_z=0.0, fit="z", tint=None, faces=3000, ga
     for o in meshes:
         me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
         me.transform(pre @ o.matrix_world)
+        tu = next((v for key, v in (turn or {}).items() if key in o.name), None)
+        if tu is not None:
+            at = Matrix.Translation(tu[0])
+            me.transform(at @ Matrix.Rotation(math.radians(tu[2]), 4, tu[1]) @ at.inverted())
         if me.uv_layers:
             me.uv_layers[0].name = "tile"
             while len(me.uv_layers) > 1:
@@ -423,6 +428,16 @@ def prop(group, path, height, loc, rot_z=0.0, fit="z", tint=None, faces=3000, ga
         dec = ob.modifiers.new("dec", "DECIMATE")
         dec.ratio = faces / float(len(me.polygons))
     GROUPS.setdefault(group, []).append(ob)
+    return ob
+
+
+def vice(loc, faces):
+    """Imadło (skan Poly Haven) podstawą na blacie. W skanie drążek pokrętła zwisa 8,6 cm poniżej podstawy (imadło na krawędzi stołu) —
+    postawione najniższym punktem wisiało nad blatem. Drążek odchylony w lewo (70° od pionu), środek podstawy w `loc` x."""
+    ob = prop("body", "art_src/world/polyhaven/bench_vice_01.glb", None, loc, faces=faces,
+              turn={"vice_bar": ((-0.002, 0.0, 0.0775), "Y", 70.0)})
+    base = [v.co.x for v in ob.data.vertices if v.co.z < 0.01]
+    ob.location.x -= (min(base) + max(base)) * 0.5
     return ob
 
 
@@ -876,7 +891,7 @@ def build_clean_bench():
     prop("body", "art_src/world/polyhaven/screwdrivers_02.glb", None, (0.66, yc - 0.24, TOP), rot_z=80.0, faces=3000)
     prop("body", "art_src/world/polyhaven/tongue_groove_pliers.glb", None, (0.78, yc - 0.12, TOP), rot_z=-30.0, faces=2500)
     prop("body", "art_src/world/polyhaven/measuring_tape_01.glb", None, (0.25, yb - 0.12, TOP), rot_z=15.0, faces=1500)
-    prop("body", "art_src/world/polyhaven/bench_vice_01.glb", None, (-W * 0.5 + 0.17, yc - 0.12, TOP), rot_z=0.0, faces=5000)
+    vice((-W * 0.5 + 0.17, yc - 0.12, TOP), 5000)
     prop("body", "art_src/world/polyhaven/desk_lamp_arm_01.glb", None, (-0.62, yb - 0.08, TOP), rot_z=200.0, faces=4000,
          tint=(0.22, 0.27, 0.2))                                                          # lampka w oliwkowym lakierze, nie pomarańczowa
     box("body", (0.2, 0.16, 0.03), (0.86, yc + 0.06, TOP + 0.015), rag, bevel=0.012, segs=4, rot=(0.0, 0.0, 22.0))      # szmaty
@@ -1368,7 +1383,7 @@ def build_bench_vice():
     """Imadło ławy rusznikarza (skan Poly Haven, naturalna wielkość, bez upraszczania siatki) w tym samym miejscu co dawniej w modelu ławy —
     osobny model z własnym atlasem (BENCH_WORLD_PLAN.md B1b): w ujęciu ławy jest tuż przy broni. Ustawiany w grze z przesunięciem ławy."""
     yc = GS_BACK - 0.01 - GS_D * 0.5
-    prop("body", PH + "bench_vice_01.glb", None, (-GS_W * 0.5 + 0.17, yc + 0.1, 13.1 * PX), rot_z=0.0, faces=60000)
+    vice((-GS_W * 0.5 + 0.17, yc + 0.1, 13.1 * PX), 60000)
     return [_join("body")]
 
 

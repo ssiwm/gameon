@@ -459,7 +459,6 @@ func _build_bench() -> void:
 	var top := _at(0, BENCH_TOP)
 	gun.position = top - Vector3(box.get_center().x, box.position.y - 0.012, box.get_center().z)     # najniższy punkt (magazynek, kolba) na blacie
 	holder.add_child(gun)
-	_mesh(_cbox(Vector3(0.05, 0.035, 0.06)), _mat(Color(0.2, 0.2, 0.19), 0.6, 0.7), top + Vector3(0.0, 0.0175, 0.0))   # klocek imadła pod bronią
 	if GunModel.has_model(id):
 		var pn := GunModel.scene(GunModel.DIR + "gunpart_%s.glb" % id).instantiate() as Node3D
 		var pb := _bounds(pn)
@@ -484,8 +483,6 @@ func _build_worker_vise(p: Node2D) -> bool:
 	gun.position = top - Vector3(box.get_center().x, box.position.y - 0.012, box.get_center().z)
 	gun.name = "WorkerGun"
 	holder.add_child(gun)
-	if not VISE_FLIP.has(String(g[0])):                          # trzonek kilofa trzymają szczęki wysoko nad blatem — klocek nic by nie podpierał
-		_mesh(_cbox(Vector3(0.05, 0.035, 0.06)), _mat(Color(0.2, 0.2, 0.19), 0.6, 0.7), top + Vector3(0.0, 0.0175, 0.0))
 	_start_mount(p, gun, String(g[0]))
 	_place_preview()
 	return true
