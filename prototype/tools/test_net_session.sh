@@ -6,6 +6,8 @@
 # 4. Bez AI towarzysza (NOBOT_PLAN.md): host z --nobot, klient dostaje ustawienie hosta, przy dwóch ludziach nie ma bota.
 # 5. Raport po akcji (RESULTS_PLAN.md): gotowość klienta dochodzi do hosta, poziomy z misji i rozbicie złomu do wszystkich.
 # 11. Praca przy stanowisku (WORKSHOP_IMMERSION_PLAN.md R2): kolega widzi `station` i stoi przy stole, dźwięk stanowiska przez RPC.
+# 13. Czyszczenie na stole (SERVICE_WORK_PLAN.md E3): fazy czyszczącego klienta u hosta, dołączający w trakcie w tej samej fazie, przerwanie
+#     składa broń, `station_act` tylko na start, przy dołączeniu i na koniec.
 # 6. Bateria 4,5 V (BATTERY_PLAN.md): klient z 20% baterii bierze baterię z ziemi — rozstrzyga serwer, dolicza właściciel.
 # 12. Trafienia (ANIM_QUALITY_PLAN.md A1): hit_seq, hit_from i hit_kind u hosta, klienta i dołączającego; seria sojusznika = jedna reakcja,
 #     dołączający bez reakcji na trafienia sprzed wejścia.
@@ -147,6 +149,29 @@ wait $HOST
 grep -a -q "\[STATION-NET\] host sees press at_table=true" "$LOG/station_host.log" && ok "host widzi klienta przy prasie" || fail "host: $(grep -a "\[STATION-NET\]" "$LOG/station_host.log")"
 grep -a -q "\[STATION-NET\] client sees bench at_table=true" "$LOG/station_client.log" && ok "klient widzi hosta przy ławie" || fail "klient: $(grep -a "\[STATION-NET\]" "$LOG/station_client.log")"
 grep -a -q "\[STATION-NET\] host after_close= sound_at_press=true" "$LOG/station_host.log" && ok "dźwięk prasy klienta u hosta przy prasie, po zamknięciu karty pusto" || fail "host: $(grep -a "\[STATION-NET\]" "$LOG/station_host.log")"
+
+echo "== czyszczenie na stole =="
+# SERVICE_WORK_PLAN.md E3: klient A czyści M-83 (20 s, przerwane po 12 s); host i dołączający w trakcie B liczą stan stołu z `station_act`
+godot --headless --path . -- --host --nobot --mission=z1_hub --port=8981 --cleannet=watch --autoquit=34 >"$LOG/clean_host.log" 2>&1 &
+HOST=$!
+sleep 3
+godot --headless --path . -- --join=127.0.0.1 --port=8981 --cleannet=work --autoquit=26 >"$LOG/clean_a.log" 2>&1 &
+CA=$!
+sleep 9                                                         # log procesu jest buforowany, więc stały odstęp: A czyści od ~5 s
+godot --headless --path . -- --join=127.0.0.1 --port=8981 --cleannet=watch --autoquit=18 >"$LOG/clean_b.log" 2>&1
+wait $CA $HOST
+START="$(grep -a -o "work start=[0-9.]*" "$LOG/clean_a.log" | head -1 | cut -d= -f2)"
+# postęp u patrzącego kontra zegar czyszczącego (ta sama maszyna): różnica do 4% z 20 s; $2 — najmniejszy postęp próbki
+clean_sync() {
+	grep -a -o "watch now=[0-9.]* t=[0-9.]*" "$1" | head -1 | awk -v s="${START:-0}" -v m="$2" '{ n = 1; split($2, a, "="); split($3, b, "=")
+		d = b[2] - (a[2] - s) / 20.0; if (d < 0) d = -d; ok = (s > 0 && d < 0.04 && b[2] > m) } END { exit !(n && ok) }'
+}
+clean_sync "$LOG/clean_host.log" 0.02 && ok "host: postęp czyszczenia klienta z własnego zegara" || fail "host: $(grep -a "CLEAN-NET" "$LOG/clean_host.log") start=$START"
+clean_sync "$LOG/clean_b.log" 0.08 && ok "dołączający w trakcie zaczyna od bieżącego postępu" || fail "dołączający: $(grep -a "CLEAN-NET" "$LOG/clean_b.log") start=$START"
+grep -a -q -E "watch end phases=0,1.* tools=.*(rod|brush).* canvas=1.00 acts=3 left=0.00 settled=true" "$LOG/clean_host.log" \
+	&& ok "host: rozbiórka i narzędzia, po przerwaniu broń złożona, station_act tylko na start, przy dołączeniu i na koniec" || fail "host: $(grep -a "CLEAN-NET" "$LOG/clean_host.log")"
+grep -a -q -E "watch end phases=.* canvas=1.00 acts=[23] left=0.00 settled=true" "$LOG/clean_b.log" \
+	&& ok "dołączający: części na płótnie, po przerwaniu broń złożona" || fail "dołączający: $(grep -a "CLEAN-NET" "$LOG/clean_b.log")"
 
 echo "== bateria 4,5 V =="
 # BATTERY_PLAN.md B1: serwer rozstrzyga podniesienie po replikowanym `bat_pct` klienta, a baterię dolicza właściciel postaci (RPC apply_battery)
