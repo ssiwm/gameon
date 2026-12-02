@@ -33,6 +33,7 @@ var _frame := AABB()                          ## korpus w układzie broni
 var _muzzle := Vector3.ZERO
 var _fwd := 1.0
 var _origin := Vector3.ZERO
+var _rest_y := 0.0                            ## wysokość broni w kołysce (układ holdera)
 var _drop: MeshInstance3D                     ## kropla oleju pod dzióbkiem
 var _tool_now := ""
 
@@ -54,6 +55,7 @@ func build(holder: Node3D, origin: Vector3, gun_key: String, part_ids: Array, mo
 		if not bool(c["feed"]):
 			body = body.merge(c["box"])
 	gun.position = origin + Vector3(GUN_X, CANVAS_Y, GUN_Z) - Vector3(body.get_center().x, body.position.y, body.get_center().z)
+	_rest_y = gun.position.y
 	_lay_out()
 	holder.add_child(gun)
 	var dirt := ShaderMaterial.new()
@@ -89,6 +91,10 @@ func build(holder: Node3D, origin: Vector3, gun_key: String, part_ids: Array, mo
 	job.setup(comps.map(func(c: Dictionary) -> String: return String(c["kind"])))
 	tick(0.0)
 	return true
+
+## Uniesienie broni nad stołem (podmiana broni na karcie); nic, gdy trwa czyszczenie.
+func set_lift(h: float) -> void:
+	gun.position.y = _rest_y + (h if job.settled() else 0.0)
 
 ## Odkłada narzędzia na miejsca (przed usunięciem broni ze stołu).
 func dispose() -> void:

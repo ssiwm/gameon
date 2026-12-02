@@ -353,3 +353,236 @@ class StationScrim extends Control:
 		else:
 			_band(Rect2(size.x - ew, 0, ew, size.y), clear, dark, true)
 			_band(Rect2(card.end.x, 0, ew * 0.6, size.y), dark, clear, true)
+
+# ---------------------------------------------------------------- druk na podkładce (SERVICE_WORK_PLAN.md E2)
+
+const FIBRE := Color("4b3b27")            ## płyta pilśniowa podkładki
+const FIBRE_EDGE := Color("241a10")
+const TAB_PAPER := preload("res://scripts/note_palette.gd").STATION_TAB         ## zakładka teczki, która nie jest wybrana (ciemniejszy papier)
+const STICKY := preload("res://scripts/note_palette.gd").STATION_STICKY            ## żółta kartka w palecie nocnej (luminancja ≤ 0,3)
+
+## Podkładka z klipsem: płyta pilśniowa zamiast ciemnego panelu stanowiska.
+static func clipboard_box() -> StyleBoxFlat:
+	var b := StyleBoxFlat.new()
+	b.bg_color = FIBRE
+	b.border_color = FIBRE_EDGE
+	b.set_border_width_all(2)
+	b.border_width_bottom = 4
+	b.set_corner_radius_all(6)
+	b.content_margin_left = 12
+	b.content_margin_right = 12
+	b.content_margin_top = 14
+	b.content_margin_bottom = 8
+	return b
+
+## Włókna płyty i metalowy klips u góry — rysowane na panelu karty pod jej treścią (`_card.draw`, workshop_ui.gd).
+static func draw_clipboard(ci: Control) -> void:
+	var s := ci.size
+	for i in 46:                                                  # włókna: krótkie kreski ze stałego ziarna (bez migotania)
+		var x := fmod(float(i) * 137.31, maxf(1.0, s.x - 30.0)) + 10.0
+		var y := fmod(float(i) * 83.77, maxf(1.0, s.y - 16.0)) + 8.0
+		var dark := i % 2 == 0
+		ci.draw_line(Vector2(x, y), Vector2(x + 5.0 + float(i % 5) * 3.0, y + float(i % 3) - 1.0), Color(0, 0, 0, 0.16) if dark else Color(1, 0.9, 0.7, 0.05), 1.0)
+	var w := minf(150.0, s.x * 0.3)
+	var r := Rect2(s.x * 0.5 - w * 0.5, -7.0, w, 16.0)
+	ci.draw_rect(Rect2(r.position + Vector2(1.0, 3.0), r.size), Color(0, 0, 0, 0.45))
+	ci.draw_rect(r, Color("55564e"))
+	ci.draw_rect(Rect2(r.position, Vector2(w, 3.0)), Color("83847a"))
+	ci.draw_rect(Rect2(r.position + Vector2(0.0, 13.0), Vector2(w, 3.0)), Color("2c2d28"))
+	for cx in [r.position.x + 10.0, r.end.x - 10.0]:
+		ci.draw_circle(Vector2(cx, 1.5), 3.0, Color("2c2d28"))
+		ci.draw_circle(Vector2(cx - 0.6, 0.9), 1.6, Color("8f9086"))
+
+## Zakładka teczki z bronią: nazwa i krótki stan; wybrana ma kolor kartki i wchodzi w nią, pilna — czerwony róg.
+class FolderTab extends Button:
+	var weapon := 0
+	var urgent := false
+	var lit := false
+	func _init() -> void:
+		focus_mode = Control.FOCUS_NONE
+		add_theme_font_override("font", UiTheme.whisper_font())
+		add_theme_font_size_override("font_size", 8)
+		add_theme_constant_override("outline_size", 0)
+		custom_minimum_size = Vector2(60, 20)
+	func set_lit(on: bool) -> void:
+		lit = on
+		for st in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
+			var b := StyleBoxFlat.new()
+			b.bg_color = UiTheme.PAPER if on else (TAB_PAPER.lightened(0.12) if st == "hover" else TAB_PAPER)
+			b.border_color = UiTheme.PAPER_EDGE
+			b.border_width_left = 1
+			b.border_width_right = 1
+			b.border_width_top = 1
+			b.border_width_bottom = 0 if on else 1
+			b.corner_radius_top_left = 5
+			b.corner_radius_top_right = 5
+			b.content_margin_left = 8
+			b.content_margin_right = 8
+			b.content_margin_top = 3
+			b.content_margin_bottom = 2
+			add_theme_stylebox_override(st, b)
+		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+			add_theme_color_override(c, UiTheme.INK)
+		queue_redraw()
+	func _draw() -> void:
+		if urgent:                                                # czerwony róg jak naklejka „pilne”
+			draw_colored_polygon(PackedVector2Array([Vector2(size.x - 9.0, 1.0), Vector2(size.x - 1.0, 1.0), Vector2(size.x - 1.0, 9.0)]), UiTheme.INK_COST)
+		if lit:                                                   # znacznik wyboru poza kolorem
+			draw_rect(Rect2(7.0, size.y - 3.0, size.x - 14.0, 1.5), UiTheme.INK)
+
+## Skala wydrukowana na papierze: łuk z podziałką, strefy [[od, do, kolor]] kreskowane ołówkiem, wskazówka `value` (płynnie) jak kreska
+## ołówkiem, cień `ghost` (dokąd dojdzie, < 0 — bez), ptaszek `mark` (granica, np. limit czyszczenia; < 0 — bez). `lit` — wybrana.
+class PaperDial extends Control:
+	var value := 0.0
+	var ghost := -1.0
+	var mark := -1.0
+	var zones: Array = []
+	var lit := false
+	var _shown := -1.0
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(112, 58)
+	func _process(delta: float) -> void:
+		var prev := _shown
+		_shown = value if _shown < 0.0 or Settings.fx_mult() <= 0.0 else lerpf(_shown, value, minf(1.0, delta * 8.0))
+		if not is_equal_approx(prev, _shown):
+			queue_redraw()
+	func _ang(f: float) -> float:
+		return lerpf(PI, TAU, clampf(f, 0.0, 1.0))
+	func _draw() -> void:
+		var c := Vector2(size.x * 0.5, size.y - 5.0)
+		var r := minf(size.x * 0.5 - 6.0, size.y - 12.0)
+		for z in zones:                                           # strefa: krótkie skośne kreski między łukami
+			var a0 := _ang(float(z[0]))
+			var a1 := _ang(float(z[1]))
+			var n := maxi(1, int((a1 - a0) / 0.09))
+			for i in n + 1:
+				var a := lerpf(a0, a1, float(i) / float(n))
+				draw_line(c + Vector2(cos(a), sin(a)) * (r - 8.0), c + Vector2(cos(a + 0.05), sin(a + 0.05)) * r, z[2], 1.4, true)
+		draw_arc(c, r, PI, TAU, 40, UiTheme.INK, 1.4, true)
+		draw_arc(c, r - 8.0, PI, TAU, 40, Color(UiTheme.INK, 0.45), 0.8, true)
+		for i in 11:
+			var a := _ang(float(i) / 10.0)
+			var d := Vector2(cos(a), sin(a))
+			draw_line(c + d * r, c + d * (r - (8.0 if i % 5 == 0 else 5.0)), Color(UiTheme.INK, 0.85 if i % 5 == 0 else 0.55), 1.2 if i % 5 == 0 else 0.8, true)
+		if mark >= 0.0:
+			var ma := _ang(mark)
+			var md := Vector2(cos(ma), sin(ma))
+			draw_colored_polygon(PackedVector2Array([c + md * (r + 1.0), c + md * (r + 6.0) + md.orthogonal() * 3.0, c + md * (r + 6.0) - md.orthogonal() * 3.0]), UiTheme.INK_PRICE)
+		if ghost >= 0.0 and absf(ghost - value) > 0.005:
+			var ga := _ang(ghost)
+			draw_dashed_line(c, c + Vector2(cos(ga), sin(ga)) * (r - 9.0), Color(UiTheme.INK, 0.5), 1.2, 4.0, true, true)
+		var na := _ang(_shown if _shown >= 0.0 else value)
+		var tip := c + Vector2(cos(na), sin(na)) * (r - 4.0)
+		var side := (tip - c).orthogonal().normalized()
+		draw_line(c, tip, Color("2a2521"), 2.0, true)             # ołówek: kreska i druga, lekko obok
+		draw_line(c + side * 0.9, tip - side * 0.5, Color(Color("2a2521"), 0.45), 1.0, true)
+		draw_circle(c, 2.6, Color("2a2521"))
+
+## Przyrząd karty konserwacji na papierze: skala, nazwa czynności i liczba (czas albo cena). Wybrany — obwiedziony ołówkiem.
+class PaperGauge extends PanelContainer:
+	var dial: PaperDial
+	var title: Label
+	var right: Label
+	var job := ""
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		custom_minimum_size = Vector2(124, 0)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 1)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(v)
+		dial = PaperDial.new()
+		v.add_child(dial)
+		var h := HBoxContainer.new()
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(h)
+		title = UiTheme.ink("", 9)
+		title.add_theme_font_override("font", UiTheme.whisper_font())
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(title)
+		right = UiTheme.ink("", 8, UiTheme.INK_PRICE, HORIZONTAL_ALIGNMENT_RIGHT)
+		right.add_theme_font_override("font", UiTheme.whisper_font())
+		h.add_child(right)
+		set_lit(false)
+	func set_lit(on: bool) -> void:
+		dial.lit = on
+		var b := StyleBoxFlat.new()
+		b.bg_color = UiTheme.PAPER_SEL if on else Color(UiTheme.PAPER, 0.0)
+		b.set_content_margin_all(5)
+		b.content_margin_left = 10
+		b.content_margin_right = 10
+		b.content_margin_bottom = 7
+		add_theme_stylebox_override("panel", b)
+		queue_redraw()
+	func _draw() -> void:
+		if not dial.lit:
+			draw_rect(Rect2(Vector2.ONE, size - Vector2(2, 2)), Color(UiTheme.INK, 0.25), false, 1.0)
+			return
+		var pts := PackedVector2Array()                           # obwódka ołówkiem: zaokrąglony prostokąt z lekkim drżeniem ręki
+		var hs := size * 0.5 - Vector2(2, 2)
+		for i in 49:
+			var a := TAU * float(i) / 48.0 + 0.4
+			var p := Vector2(cos(a), sin(a))
+			var k := pow(pow(absf(p.x), 6.0) + pow(absf(p.y), 6.0), -1.0 / 6.0)
+			pts.append(size * 0.5 + Vector2(p.x * hs.x, p.y * hs.y) * k + Vector2(sin(a * 5.0), cos(a * 4.0)) * 0.7)
+		draw_polyline(pts, Color("2a2521"), 1.8, true)
+
+## Wiersz formularza: wydrukowana etykieta, kropkowana linia i wpis odręczny; `old` — poprzedni wpis, przekreślony.
+class FormRow extends HBoxContainer:
+	var value: Label
+	var old: Label
+	func _init(label: String, text: String, color := UiTheme.INK, was := "") -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_theme_constant_override("separation", 4)
+		add_child(Pen.typed(label, 8, UiTheme.INK_MUTED))
+		var dots := Control.new()
+		dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dots.custom_minimum_size = Vector2(10, 0)
+		dots.draw.connect(func() -> void:
+			var x := 0.0
+			while x < dots.size.x:
+				dots.draw_rect(Rect2(x, dots.size.y - 5.0, 1.0, 1.0), Color(UiTheme.INK, 0.6))
+				x += 3.0)
+		add_child(dots)
+		if was != "":
+			old = Pen.hand(was, 10, UiTheme.INK_MUTED)
+			old.draw.connect(func() -> void:
+				old.draw_line(Vector2(-2.0, old.size.y * 0.6), Vector2(old.size.x + 2.0, old.size.y * 0.45), UiTheme.INK_COST, 1.4, true))
+			add_child(old)
+		value = Pen.hand(text, 10, color)
+		add_child(value)
+
+## Krój druku (maszynopis Special Elite) i wpisu odręcznego (Caveat, `size` jak maszynopisu) atramentem na papierze.
+class Pen:
+	static func typed(text: String, size: int, color := UiTheme.INK) -> Label:
+		var l := UiTheme.ink(text, size, color)
+		l.add_theme_font_override("font", UiTheme.whisper_font())
+		return l
+	static func hand(text: String, size: int, color := UiTheme.INK) -> Label:
+		var l := UiTheme.ink(text, UiTheme.note_size(UiTheme.Note.SCRAWL, size), color)
+		l.add_theme_font_override("font", UiTheme.note_font(UiTheme.Note.SCRAWL))
+		return l
+
+## Żółta kartka „do zrobienia” przypięta pinezką do podkładki.
+class StickyNote extends PanelContainer:
+	func _init() -> void:
+		var b := StyleBoxFlat.new()
+		b.bg_color = STICKY
+		b.border_color = STICKY.darkened(0.35)
+		b.border_width_bottom = 2
+		b.shadow_color = Color(0, 0, 0, 0.4)
+		b.shadow_size = 3
+		b.shadow_offset = Vector2(1, 2)
+		b.content_margin_left = 9
+		b.content_margin_right = 9
+		b.content_margin_top = 16
+		b.content_margin_bottom = 9
+		add_theme_stylebox_override("panel", b)
+	func _draw() -> void:
+		draw_circle(Vector2(size.x * 0.5 + 1.0, 8.0), 4.0, Color(0, 0, 0, 0.4))
+		draw_circle(Vector2(size.x * 0.5, 6.5), 4.0, Color("7a1c14"))
+		draw_circle(Vector2(size.x * 0.5 - 1.2, 5.2), 1.4, Color(1, 0.8, 0.75, 0.6))

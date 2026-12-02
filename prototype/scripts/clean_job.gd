@@ -283,6 +283,17 @@ func _tool_sound(key: String, variants: int) -> void:
 static func act_string(weapon: int, total: float, elapsed: float, d0: float, d1: float) -> String:
 	return "clean|%d|%.2f|%.2f|%.2f|%.2f" % [weapon, total, elapsed, d0, d1]
 
+## Broń `weapon` wybrana na karcie konserwacji leży na stole (bez czyszczenia): „gun|<broń>”.
+static func gun_act(weapon: int) -> String:
+	return "gun|%d" % weapon
+
+## Broń z `gun_act` albo −1.
+static func parse_gun(act: String) -> int:
+	var p := act.left(64).split("|")
+	if p.size() != 2 or p[0] != "gun" or not Weapons.is_valid(int(p[1])) or Weapons.def(int(p[1])).is_melee():
+		return -1
+	return int(p[1])
+
 ## Czynność z `station_act`: {weapon, total, elapsed, d0, d1}; {} — nic się nie dzieje albo zapis nie ma sensu (pole ustawia właściciel).
 static func parse_act(act: String) -> Dictionary:
 	var p := act.left(64).split("|")

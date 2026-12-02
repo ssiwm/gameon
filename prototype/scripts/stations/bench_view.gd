@@ -22,7 +22,6 @@ const Weapons := preload("res://scripts/weapons.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const GunsmithPanel := preload("res://scripts/gunsmith_panel.gd")
 const NotePaletteRef := preload("res://scripts/note_palette.gd")
-const ServiceArt := preload("res://scripts/station_service_art.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 
@@ -91,6 +90,7 @@ func _build_detail() -> Control:
 	ui._blueprint = LabArt.Blueprint.new()                   # tokarka (ST-06): rysunek części z drukarki zamiast sceny z bronią
 	ui._blueprint.visible = false
 	v.add_child(ui._blueprint)
+	ui._v_service.build_head(v)
 	ui._d_stage = GunStage.new()
 	ui._d_stage.custom_minimum_size = Vector2(0, 76)
 	ui._d_stage.foley.connect(ui._station_sound)                 # dźwięki montażu (I4)
@@ -360,6 +360,7 @@ func _refresh_tile(t: Widgets.Tile, selected: bool) -> void:
 
 func _refresh_detail(w: int) -> void:
 	ui._service_skin(ui._mode == "service")
+	ui._v_service.sync_tabs()
 	ui._action.disabled = false
 	_act_state(ui._action, "", 0)
 	var base: RefCounted = Weapons.base_def(w)
@@ -902,11 +903,11 @@ func _paper(inner: Control) -> PanelContainer:
 	return paper
 
 ## Pieczątka na widocznej karcie po udanej operacji stanowiska (ZAMÓWIONO, WYDANO, ZBADANO…).
-func _stamp() -> void:
+func _stamp(text := "") -> void:
 	for p in ui._papers:
 		var pc := p as PanelContainer
 		if pc.is_visible_in_tree():
-			(pc.get_meta("stamp") as StationKit.Stamp).play(tr(String(StationKit.STAMPS.get(ui._mode, "DONE"))))
+			(pc.get_meta("stamp") as StationKit.Stamp).play(tr(text if text != "" else String(StationKit.STAMPS.get(ui._mode, "DONE"))))
 			return
 
 func _paper_rule() -> ColorRect:
@@ -1264,20 +1265,24 @@ func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:
 		ui._tiles.append(t)
 	ui._svc_todo = UiTheme.label("", 9, UiTheme.MUTED)                   # stół konserwacji: lista „do zrobienia” pod kaflami (puste miejsce przy kilku broniach)
 	ui._svc_todo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui._svc_todo.custom_minimum_size.x = ui.COLS * ui.TILE_W - 24.0
+	ui._svc_todo.custom_minimum_size.x = 124.0
 	ui._svc_todo.visible = false
-	var scrawl := NotePaletteRef.palette(NotePaletteRef.Note.SCRAWL)
 	ui._svc_todo.add_theme_font_override("font", UiTheme.note_font(NotePaletteRef.Note.SCRAWL))   # kartka odręczna (ST-02): Caveat, atrament kartki
 	ui._svc_todo.add_theme_font_size_override("font_size", UiTheme.note_size(NotePaletteRef.Note.SCRAWL, 10))
-	ui._svc_todo.add_theme_color_override("font_color", scrawl["ink"])
+	ui._svc_todo.add_theme_color_override("font_color", UiTheme.INK)
 	ui._svc_todo.add_theme_constant_override("outline_size", 0)
-	ui._svc_note = ServiceArt.Scrawl.new()
+	ui._svc_note = Widgets.StickyNote.new()
 	ui._svc_note.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	ui._svc_note.visible = false
 	ui._svc_note.add_child(ui._svc_todo)
 	left.add_child(ui._svc_note)
 	ui._arms_paper = ui._paper(ui._build_detail())
-	body.add_child(ui._arms_paper)
+	ui._arms_paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ui._arms_col = VBoxContainer.new()
+	ui._arms_col.add_theme_constant_override("separation", 0)
+	body.add_child(ui._arms_col)
+	ui._v_service.build_tabs(ui._arms_col)
+	ui._arms_col.add_child(ui._arms_paper)
 	ui._build_lab_lathe(left, body)
 	ui._legacy_stage = ui._d_stage as GunStage
 	ui._workbench = GunsmithPanel.new()

@@ -11,7 +11,7 @@ const CleanJob := preload("res://scripts/clean_job.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const SupplyArtRef := preload("res://scripts/station_supply_art.gd")
-const ServiceArtRef := preload("res://scripts/station_service_art.gd")
+const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const Perks := preload("res://scripts/perks.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 var total := 0
@@ -857,6 +857,7 @@ func _layout() -> void:
 					_layout_check(ui, "%s %s/%d #%d" % [loc, mode, page, i], bad)
 			ui.close()
 	TranslationServer.set_locale(keep)
+	await _service_layout(bad)
 	check("układ stanowisk po angielsku i po polsku: karta na ekranie, nic nie wystaje%s" % ("" if bad.is_empty() else " — " + "; ".join(bad.slice(0, 6))), bad.is_empty())
 
 func _layout_check(ui: Control, what: String, bad: Array) -> void:
@@ -884,6 +885,29 @@ func _layout_check(ui: Control, what: String, bad: Array) -> void:
 			if not bad.has(key):
 				bad.append(key)
 			return
+
+## Karta konserwacji (E2) przy wszystkich rozmiarach interfejsu po angielsku i po polsku: mieści się, nic nie wystaje z podkładki.
+func _service_layout(bad: Array) -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep := TranslationServer.get_locale()
+	var keep_idx: int = Settings.ui_idx
+	for loc in ["en", "pl"]:
+		TranslationServer.set_locale(loc)
+		for si in Settings.UI_MULT.size():
+			Settings.ui_idx = si
+			Settings.changed.emit()
+			station("service_bench")
+			await frames()
+			ui.open("service")
+			for i in ui._arms_list():
+				ui._select(int(i))
+				for f in 3:
+					await get_tree().process_frame
+				_layout_check(ui, "%s konserwacja skala %d #%d" % [loc, si, i], bad)
+			ui.close()
+	Settings.ui_idx = keep_idx
+	Settings.changed.emit()
+	TranslationServer.set_locale(keep)
 
 ## Rzeczywista konfiguracja, operacje serwera i sceny 3D — bez osobnego kalkulatora w makiecie.
 func _immersive() -> void:
@@ -1360,7 +1384,7 @@ func _work_mode() -> void:
 	ui._process(ui.SLIDE_TIME * 2.0)
 	check("tryb pracy: [ESC] przerywa — panel otwarty, karta na miejscu, stan broni bez zmian, station_act pusty",
 		ui._open and not ui.work_mode() and ui._card.position == ui._card_rest and not bar.visible and is_equal_approx(Profile.condition("m83"), 50.0)
-		and String(player.station_act) == "" and ui.clean_frac() < 0.0)
+		and CleanJob.parse_act(String(player.station_act)).is_empty() and ui.clean_frac() < 0.0)
 	Settings.reduce_fx = true
 	ui._start_clean(Weapons.M83)
 	ui._process(0.001)
@@ -1372,6 +1396,35 @@ func _work_mode() -> void:
 	ui._start_clean(Weapons.M83)
 	ui.tick_clean(ui._clean_total + 0.1)
 	check("tryb pracy: pełne czyszczenie %.0f%% i powrót karty" % Profile.condition("m83"), not ui.work_mode() and Profile.condition("m83") >= Profile.clean_cap("m83") - 0.5)
+	var stamp: Control = ui._arms_paper.get_meta("stamp")
+	var row: Node = ui._d_panel.get_children().filter(func(c: Node) -> bool: return c is GridContainer)[0].get_child(0)
+	check("druk: po czyszczeniu pieczątka „%s”, stary stan przekreślony (%s → %s)" % [stamp.text, row.old.text if row.old != null else "—", row.value.text],
+		stamp.text == tr("SERVICEABLE") and row.old != null and row.old.text == "50%" and row.value.text == "%d%%" % int(Profile.condition("m83")))
+	# E2: zakładki = lista broni stanowiska, wybór zmienia broń na stole w świecie (stara schodzi, nowa wchodzi w 0,25 s)
+	var shown: Array = []
+	for i in ui._svc_tabs.get_child_count():
+		if (ui._svc_tabs.get_child(i) as Control).visible:
+			shown.append(i)
+	check("druk: zakładki teczki = bronie stanowiska (%d), wybrana jedna" % shown.size(), shown == ui._arms_list() and shown.size() >= 2
+		and ui._svc_tabs.get_children().filter(func(t: Control) -> bool: return t.visible and t.lit).size() == 1)
+	var root := Node3D.new()
+	main.add_child(root)
+	var svc := get_tree().get_first_node_in_group("service_bench") as Node2D
+	var st = preload("res://scripts/station_state3d.gd").new("service", root, svc.get("models"), Callable(), svc)
+	st.sync(0.1)
+	var before := String(st.table.key) if st.table != null else ""
+	var other: int = int(shown[1]) if int(shown[0]) == ui._sel else int(shown[0])
+	ui._svc_tabs.get_child(other).pressed.emit()
+	var want := String(Weapons.base_def(int(ui.LIST[other])).key)
+	st.sync(0.06)
+	var lifting: bool = String(st.table.key) == before and st.table.gun.position.y > st.table._rest_y + 0.01
+	st.sync(0.1)
+	var swapped := String(st.table.key)
+	for i in 4:
+		st.sync(0.05)
+	check("druk: zakładka podmienia broń na stole (%s → %s)" % [before, swapped], before != "" and lifting and swapped == want and ui._sel == other
+		and is_equal_approx(st.table.gun.position.y, st.table._rest_y))
+	root.queue_free()
 	Profile.cond = {}
 	ui.close()
 	Settings.reliability_idx = saved_rel
@@ -1493,6 +1546,7 @@ func _worker_gun() -> void:
 	station("service_bench")
 	await frames(3)
 	ui.open("service")
+	ui._select(ui.LIST.find(Weapons.M83))
 	await frames(3)
 	st["service"].sync(0.1)
 	var g: Node3D = gun_of.call(st["service"])
@@ -1760,12 +1814,13 @@ func _service_card() -> void:
 	ui._pick_opt(ops.find({"slot": "service", "id": "barrel"}))
 	check("lufa zużyta w 10%%: przycisk wygaszony z progiem: %s" % ui._action.text, ui._action.disabled and ui._action.text.contains(str(int(Profile.SERVICE_DUE))))
 	# E3 (ST-02): karta znika, trzy przyrządy z manometrem, kartka do zrobienia, w lewo / w prawo = przyrząd, przytrzymanie czyszczenia
-	check("konserwacja: trzy przyrządy, wybrany pod lampą, karta bez papieru", ui._gauges.size() == 3 and ui._gauges["barrel"].dial.lit
+	check("konserwacja: trzy skale druku, wybrana obwiedziona, formularz bez podglądu 3D", ui._gauges.size() == 3 and not ui._legacy_stage.is_visible_in_tree()
+		and ui._svc_head.is_visible_in_tree() and ui._gauges["barrel"].dial.lit
 		and not ui._gauges["clean"].dial.lit and bool(ui._arms_paper.get_meta("service", false)) and not ui._d_tiers.visible)
 	check("konserwacja: stan 90%% na tarczy, cień do limitu %d%%, kropka lampy na limicie" % int(Profile.clean_cap("m83")),
 		is_equal_approx(ui._gauges["clean"].dial.value, 0.9) and is_equal_approx(ui._gauges["clean"].dial.mark, Profile.clean_cap("m83") / 100.0)
 		and is_equal_approx(ui._gauges["springs"].dial.value, 0.65) and ui._gauges["springs"].dial.ghost == 0.0)
-	check("konserwacja: lista do zrobienia na kartce odręcznej", ui._svc_note.visible and ui._svc_note is ServiceArtRef.Scrawl)
+	check("konserwacja: lista do zrobienia na kartce odręcznej", ui._svc_note.visible and ui._svc_note is Widgets.StickyNote)
 	var left_ev := _key_event("menu_left", true)
 	var opt0: int = ui._opt
 	ui._input(left_ev)

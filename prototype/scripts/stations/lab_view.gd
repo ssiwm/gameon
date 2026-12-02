@@ -113,7 +113,7 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 	ui._cork.visible = lab and part
 	ui._dossier_head.visible = lab
 	ui._redacted.visible = lab
-	ui._legacy_stage.visible = not ((lab and part) or (lathe and part))
+	ui._legacy_stage.visible = ui._mode != "service" and not ((lab and part) or (lathe and part))
 	ui._blueprint.visible = lathe and part
 	ui._grinder.visible = lathe and base.is_melee()
 	# rulony schematów (tokarka): lista części przy kaflach zamiast na rysunku

@@ -1,13 +1,16 @@
 extends RefCounted
-## Stół konserwacji (ST-02): zalecenia, lista do zrobienia, przyrządy z manometrem, blat zamiast karty.
+## Stół konserwacji (ST-02): zalecenia, lista do zrobienia, karta jako druk na podkładce (SERVICE_WORK_PLAN.md E2).
 ## Wydzielone z workshop_ui.gd (STATION_CARDS_PLAN.md E1 — podział na widoki stanowisk). Stan panelu (kafle, etykiety, wybór) zostaje
 ## w workshop_ui.gd, tu jest budowa i wypełnianie; `ui` to panel. workshop_ui woła te funkcje przez funkcje o tych samych nazwach.
 
 const Controller := preload("res://scripts/weapon_controller.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Weapons := preload("res://scripts/weapons.gd")
-const ServiceArt := preload("res://scripts/station_service_art.gd")
+const Widgets := preload("res://scripts/stations/station_widgets.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
+
+const RED := preload("res://scripts/note_palette.gd").STATION_RED               ## czerwony ołówek: zalecenie i ostrzeżenia (pismo odręczne, duże)
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 
@@ -81,9 +84,8 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 		ui._paper_bar(tr("Edge"), edge / 100.0, "%d%%" % int(edge), UiTheme.INK_GAIN if edge >= 95.0 else UiTheme.INK)
 		return
 	var adv = _service_advice(int(ui.LIST[ui._sel]))
-	if not adv.is_empty():
-		var lv = int(adv["level"])
-		var al = UiTheme.ink(String(adv["text"]), 10, [UiTheme.OK, UiTheme.TEXT, UiTheme.ACCENT, UiTheme.DANGER][clampi(lv + 1, 0, 3)] if ui._mode == "service" else ui._advice_ink(lv))
+	if not adv.is_empty():                                   # zalecenie odręcznie, od „warto” czerwonym ołówkiem
+		var al := Widgets.Pen.hand(String(adv["text"]), 11, RED if int(adv["level"]) >= 1 else UiTheme.INK)
 		al.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		al.custom_minimum_size.x = ui.DETAIL_W
 		ui._d_panel.add_child(al)
@@ -92,28 +94,29 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 	var bw = Profile.part_wear(key, "barrel")
 	var spread = int(round(Controller.BARREL_SPREAD * pow(bw / 100.0, 2.0) * 100.0))
 	var sw = Profile.part_wear(key, "springs")
-	# trzy przyrządy z manometrem (ST-02): czyszczenie — stan, czerwona strefa zacięć poniżej JAM_FROM, kropka lampy na limicie sprężyn,
-	# cień wskazówki = dokąd dojdzie czyszczenie; lufa i sprężyny — zużycie ze strefą wymiany i pilną, cień = po wymianie
+	# trzy skale druku (ST-02): czyszczenie — stan, czerwony zakres zacięć poniżej JAM_FROM, ptaszek na limicie sprężyn,
+	# przerywana kreska = dokąd dojdzie czyszczenie; lufa i sprężyny — zużycie z zakresem wymiany i pilnym, kreska = po wymianie
 	var ops = ui._options(int(ui.LIST[ui._sel]))
 	var cur_id = String(ops[ui._opt]["id"]) if ui._opt >= 0 and ui._opt < ops.size() else ""
 	var row = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 6)
 	ui._d_panel.add_child(row)
 	ui._gauges.clear()
 	var due = Profile.SERVICE_DUE / 100.0
 	var urgent = Profile.SERVICE_URGENT / 100.0
 	var ctime = Profile.clean_time(key)
+	var worn := [[due, urgent, Color(UiTheme.INK_PRICE, 0.55)], [urgent, 1.0, RED]]
 	var specs = [
 		["clean", tr("CLEANING"), tr("%d s") % ceili(ctime) if ctime > 0.0 else "—", cond / 100.0, cap / 100.0 if cond < cap - 0.5 else -1.0, cap / 100.0 if cap < 99.5 else -1.0,
-			[[0.0, Controller.JAM_FROM / 100.0, Color(UiTheme.DANGER, 0.75)]],
-			(tr("condition %d%% → %d%%") % [int(cond), int(cap)] if cond < cap - 0.5 else tr("condition %d%%") % int(cond)) + (" · " + tr("jams") if cond < Controller.JAM_FROM else "")],
-		["barrel", tr("BARREL"), "%d" % int(Scrap.SERVICE_COST["barrel"]), bw / 100.0, 0.0 if Profile.service_due(key, "barrel") else -1.0, -1.0,
-			[[due, urgent, Color(UiTheme.ACCENT, 0.6)], [urgent, 1.0, Color(UiTheme.DANGER, 0.75)]], tr("wear %d%% · spread +%d%%") % [int(bw), spread]],
-		["springs", tr("SPRINGS"), "%d" % int(Scrap.SERVICE_COST["springs"]), sw / 100.0, 0.0 if Profile.service_due(key, "springs") else -1.0, -1.0,
-			[[due, urgent, Color(UiTheme.ACCENT, 0.6)], [urgent, 1.0, Color(UiTheme.DANGER, 0.75)]], tr("wear %d%% · cleans to %d%%") % [int(sw), int(cap)]],
+			[[0.0, Controller.JAM_FROM / 100.0, RED]]],
+		["barrel", tr("BARREL"), tr("%d scrap") % int(Scrap.SERVICE_COST["barrel"]), bw / 100.0, 0.0 if Profile.service_due(key, "barrel") else -1.0, -1.0, worn],
+		["springs", tr("SPRINGS"), tr("%d scrap") % int(Scrap.SERVICE_COST["springs"]), sw / 100.0, 0.0 if Profile.service_due(key, "springs") else -1.0, -1.0, worn],
 	]
 	for s in specs:
-		var g = ServiceArt.Gauge.new()
+		var oi = ops.find({"slot": "service", "id": String(s[0])})
+		if oi < 0 and String(s[0]) != "clean":               # broń energetyczna: bez lufy i sprężyn (WeaponDef.fault)
+			continue
+		var g = Widgets.PaperGauge.new()
 		g.job = String(s[0])
 		g.title.text = String(s[1])
 		g.right.text = String(s[2])
@@ -121,9 +124,7 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 		g.dial.ghost = float(s[4])
 		g.dial.mark = float(s[5])
 		g.dial.zones = s[6]
-		g.sub.text = UiTheme.num_text(String(s[7]))
 		g.set_lit(cur_id == g.job)
-		var oi = ops.find({"slot": "service", "id": g.job})
 		g.gui_input.connect(func(ev: InputEvent) -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and oi >= 0:
 				ui._pick_opt(oi))
@@ -131,31 +132,84 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 		ui._gauges[g.job] = g
 	var wc = ui._local_wc()
 	var jam: float = wc.jam_chance(cur) if wc != null else 0.0
-	var grid = GridContainer.new()
+	var grid = GridContainer.new()                           # wiersze formularza: wydrukowana nazwa, wpis odręczny
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 1)
-	var deck = ui._mode == "service"                         # na blacie stołu konserwacji kolory blatu, nie atramentu
-	grid.add_child(UiTheme.ink(tr("Jam chance"), 9, UiTheme.MUTED if deck else UiTheme.INK_MUTED))
-	grid.add_child(UiTheme.ink(tr("none") if jam <= 0.0 else tr("1 in %d shots") % maxi(1, roundi(1.0 / jam)), 9,
-		(UiTheme.DANGER if jam > 0.0 else UiTheme.OK) if deck else (UiTheme.INK_COST if jam > 0.0 else UiTheme.INK_GAIN)))
-	ui._d_panel.add_child(grid)                              # czas czyszczenia stoi w wierszu „Czyszczenie” i na przycisku — nie trzeci raz tutaj
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 0)
+	var was := "%d%%" % int(ui._svc_old[key]) if ui._svc_old.has(key) and int(ui._svc_old[key]) != int(cond) else ""
+	grid.add_child(Widgets.FormRow.new(tr("Condition"), "%d%%" % int(cond), RED if cond < Controller.JAM_FROM else UiTheme.INK, was))
+	grid.add_child(Widgets.FormRow.new(tr("Jam chance"), tr("none") if jam <= 0.0 else tr("1 in %d shots") % maxi(1, roundi(1.0 / jam)), RED if jam > 0.0 else UiTheme.INK))
+	if base.can_jam():
+		grid.add_child(Widgets.FormRow.new(tr("Barrel wear"), tr("%d%% · spread +%d%%") % [int(bw), spread], RED if bw >= Profile.SERVICE_URGENT else UiTheme.INK))
+		grid.add_child(Widgets.FormRow.new(tr("Spring wear"), tr("%d%% · cleans to %d%%") % [int(sw), int(cap)], RED if sw >= Profile.SERVICE_URGENT else UiTheme.INK))
+	ui._d_panel.add_child(grid)                              # czas czyszczenia stoi przy skali i na przycisku — nie trzeci raz tutaj
 
-## Stół konserwacji (ST-02): karta znika — rozłożona broń na płótnie i przyrządy stoją na ciemnym blacie, napisy w kolorach blatu,
-## lista części zastąpiona wyborem przyrządu (strzałki w lewo / w prawo albo klik). Pozostałe stanowiska: karta na papierze.
+## Zakładki teczki nad kartką (E2): każda broń z listy stanowiska, klik albo W / S; kolejność jak w `_arms_list`.
+func build_tabs(col: Control) -> void:
+	ui._svc_tabs = HFlowContainer.new()
+	ui._svc_tabs.add_theme_constant_override("h_separation", 2)
+	ui._svc_tabs.add_theme_constant_override("v_separation", 0)
+	ui._svc_tabs.visible = false
+	col.add_child(ui._svc_tabs)
+	for i in ui.LIST.size():
+		var t := Widgets.FolderTab.new()
+		t.weapon = int(ui.LIST[i])
+		t.pressed.connect(ui._select.bind(i))
+		ui._svc_tabs.add_child(t)
+
+## Nagłówek druku: nazwa formularza i numer ewidencyjny stanowiska (jak na tabliczce).
+func build_head(v: Control) -> void:
+	ui._svc_head = HBoxContainer.new()
+	ui._svc_head.visible = false
+	var name := Widgets.Pen.typed("WEAPON MAINTENANCE CARD", 11)
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui._svc_head.add_child(name)
+	ui._svc_head.add_child(Widgets.Pen.typed("ST-02 · 86/0102", 7, UiTheme.INK_MUTED))
+	v.add_child(ui._svc_head)
+
+## Zakładki: widoczne bronie stanowiska, wybrana, stan i czerwony róg przy pilnej; broń z karty leży na stole w świecie.
+func sync_tabs() -> void:
+	if ui._mode != "service":
+		return
+	var arms: Array = ui._arms_list()
+	for i in ui._svc_tabs.get_child_count():
+		var t := ui._svc_tabs.get_child(i) as Widgets.FolderTab
+		t.visible = arms.has(i)
+		if not t.visible:
+			continue
+		var key := String(Weapons.base_def(t.weapon).key)
+		var adv := _service_advice(t.weapon)
+		var name := String(Weapons.base_def(t.weapon).name)
+		t.text = name if Profile.condition(key) >= 95.0 else "%s  %d%%" % [name, int(Profile.condition(key))]
+		t.urgent = int(adv.get("level", -1)) >= 2
+		t.set_lit(i == ui._sel)
+	if ui._clean_w < 0 and not arms.is_empty():
+		ui._set_act(CleanJob.gun_act(int(ui.LIST[ui._sel])))
+
+## Stół konserwacji (ST-02, E2): formularz na podkładce — zakładki zamiast kafli, żółta kartka po prawej, bez podglądu 3D (broń leży na
+## stole w świecie), czynność wybiera się skalą (strzałki w lewo / w prawo albo klik). Pozostałe stanowiska: karta jak dotąd.
 func _service_skin(on: bool) -> void:
+	if on:
+		ui._legacy_stage.visible = false
 	if ui._arms_paper.get_meta("service", false) == on:
 		return
 	ui._arms_paper.set_meta("service", on)
-	var deck = StyleBoxFlat.new()
-	deck.bg_color = Color(0, 0, 0, 0)
-	deck.set_content_margin_all(2)
-	ui._arms_paper.add_theme_stylebox_override("panel", deck if on else UiTheme.paper_box())
-	ui._d_title.add_theme_color_override("font_color", UiTheme.TEXT if on else UiTheme.INK)
-	ui._d_tag.add_theme_color_override("font_color", UiTheme.MUTED if on else UiTheme.INK_MUTED)
-	ui._d_text.add_theme_color_override("font_color", UiTheme.MUTED if on else UiTheme.INK)
+	ui._legacy_stage.visible = not on
+	ui._svc_tabs.visible = on
+	ui._svc_head.visible = on
+	(ui._arms_left.get_child(0) as Control).visible = not on
+	ui._arms_left.get_parent().move_child(ui._arms_left, 1 if on else 0)
+	ui._arms_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
+	for l: Label in [ui._d_tag, ui._d_text]:
+		if on:
+			l.add_theme_font_override("font", UiTheme.whisper_font())
+		else:
+			l.remove_theme_font_override("font")
+	var st := ui._arms_paper.get_meta("stamp") as StationKit.Stamp
+	st.top = 62.0 if on else 26.0
+	st.font_size = 20 if on else 15
 	ui._d_tiers.visible = not on
-	ui._legacy_stage.modulate = Color(0.78, 0.76, 0.72) if on else Color.WHITE  # płótno z rozłożoną bronią przyciemnione — światło na przyrządach
 
 ## Czyszczenie przy ławie (stan siedzi w profilu gracza, więc serwer nie bierze udziału): trwa Profile.clean_time, panel musi zostać
 ## otwarty, a gracz przy ławie — odejście, zmiana broni albo ponowne [E] przerywa i trzeba zacząć od nowa.
@@ -196,8 +250,8 @@ func tick_clean(delta: float) -> void:
 			ui._dress_action(ui._action)
 		if not melee:
 			var c0 := Profile.condition(ck)
-			if ui._gauges.has("clean") and is_instance_valid(ui._gauges["clean"]):            # przyrząd czyszczenia: wskazówka idzie do limitu
-				(ui._gauges["clean"] as ServiceArt.Gauge).dial.value = lerpf(c0, Profile.clean_cap(ck), f) / 100.0
+			if ui._gauges.has("clean") and is_instance_valid(ui._gauges["clean"]):            # skala czyszczenia: wskazówka idzie do limitu
+				(ui._gauges["clean"] as Widgets.PaperGauge).dial.value = lerpf(c0, Profile.clean_cap(ck), f) / 100.0
 		return
 	var w = ui._clean_w
 	_stop_clean()
@@ -208,8 +262,9 @@ func tick_clean(delta: float) -> void:
 		ui._station_sound("reload_bolt", 1, -6.0, 1.3)
 		ui._refresh()
 		return
+	ui._svc_old[ck] = int(Profile.condition(ck))
 	Profile.clean(ck)
-	ui._stamp()
+	ui._stamp("SERVICEABLE" if Profile.condition(ck) >= Controller.JAM_FROM else "")
 	ui._say(tr("%s stripped and cleaned — condition %d%%.") % [String(Weapons.def(w).name), int(Profile.condition(ck))], UiTheme.OK)
 	ui._refresh()                                           # sprawdzenie zamka i suchy strzał zagrał już stół (CleanJob.CLEAN_CHECK)
 
