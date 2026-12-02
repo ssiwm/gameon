@@ -2,6 +2,8 @@ extends SceneTree
 ## Render rzeczywistej ławy, opcjonalnie pomiar klatek, bez zapisu profilu i postępu.
 ## godot --path prototype --resolution 1280x720 --script tools/workbench_qa.gd -- --host --mission=z1_hub --qa-out=bench.png --qa-locale=pl
 ## --qa-part=m83_drum75 --qa-fit=m83_rpkbar,m83_pbs1 --qa-weapon=0..11 --qa-mount --qa-perf=4
+## --qa-mode=bench|service|lab (pracownia: --qa-mount = badanie), --qa-clean=0.1,0.4,0.8 — konserwacja: zrzuty trybu pracy przy tych postępach
+## (PLIK_cNN.png), potem karta po czyszczeniu (PLIK.png) (SERVICE_WORK_PLAN.md E1)
 ## --qa-legacy=ŚCIEŻKA ładuje wcześniejszy WorkshopUI wyłącznie do porównania prezentacji.
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -17,6 +19,8 @@ var _mount := false
 var _large_ui := false
 var _pad := false
 var _details := false
+var _mode := "bench"
+var _clean: Array[float] = []
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -34,6 +38,12 @@ func _initialize() -> void:
 			_legacy = arg.trim_prefix("--qa-legacy=")
 		elif arg.begins_with("--qa-perf="):
 			_perf = maxf(0.0, float(arg.trim_prefix("--qa-perf=")))
+		elif arg.begins_with("--qa-mode="):
+			_mode = arg.trim_prefix("--qa-mode=")
+		elif arg.begins_with("--qa-clean="):
+			for q in arg.trim_prefix("--qa-clean=").split_floats(",", false):
+				_clean.append(clampf(q, 0.0, 0.99))
+			_mode = "service"
 		elif arg == "--qa-mount":
 			_mount = true
 		elif arg == "--qa-large-ui":
@@ -68,6 +78,12 @@ func _run() -> void:
 	scrap.persist = false
 	profile.reset_for_test()
 	scrap.bank = 480
+	scrap.samples = 4
+	scrap.geodes = 1
+	if _mode == "service":
+		settings.reliability_idx = 2
+		for k in ["m83", "spread12", "p64"]:
+			profile.cond[k] = 35.0
 	for w in 12:
 		scrap.unlocked[w] = true
 	for id in ["m83_rpk40", "m83_rpkbar"] + Array(_fit.split(",", false)):
@@ -89,7 +105,7 @@ func _run() -> void:
 		root.get_node("Audio").quit_game(1)
 		return
 	player.set_physics_process(false)
-	var bench := get_first_node_in_group("workshop") as Node2D
+	var bench := get_first_node_in_group({"service": "service_bench", "lab": "lab_bench"}.get(_mode, "workshop")) as Node2D
 	if bench == null:
 		push_error("Brak ławy QA; uruchom --mission=z1_hub.")
 		root.get_node("Audio").quit_game(1)
@@ -103,8 +119,9 @@ func _run() -> void:
 		await process_frame
 		ui = (load(_legacy) as GDScript).new()
 		hud.add_child(ui)
-	ui.open("bench")
-	ui._select(_weapon)
+	ui.open(_mode)
+	if _mode == "bench" or ui._arms_list().has(_weapon):      # pracownia bez jawnej broni: pierwsza z listy stanowiska
+		ui._select(_weapon)
 	if _part != "":
 		var ops: Array = ui._options(int(ui.LIST[_weapon]))
 		var found := false
@@ -169,9 +186,21 @@ func _run() -> void:
 		result["gpu_p95_ms"] = gpu_samples[mini(gpu_samples.size() - 1, int(gpu_samples.size() * 0.95))]
 		result["render_cpu_ms"] = render_cpu / maxf(1, samples.size())
 		result["stage_gpu_ms"] = stage_gpu / maxf(1, samples.size())
+	if not _clean.is_empty():
+		ui._start_clean(int(ui.LIST[ui._sel]))
+		_clean.sort()
+		for q in _clean:
+			while ui.clean_frac() >= 0.0 and ui.clean_frac() < q:      # przewijamy tylko do 6% przed ujęciem — ruch narzędzi jak w grze
+				if ui.clean_frac() < q - 0.06:
+					ui._clean_t += ui._clean_total * 0.005
+				await process_frame
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png("%s_c%02d.png" % [_out.get_basename(), int(round(q * 100.0))])
+		ui.tick_clean(ui._clean_total)
+		await create_timer(0.8).timeout
 	if _mount:
 		ui._act()
-		await create_timer(0.3).timeout
+		await create_timer(0.3 if _mode == "bench" else 0.8).timeout
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	var error := image.save_png(_out)

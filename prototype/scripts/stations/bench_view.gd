@@ -77,10 +77,10 @@ func _build_detail() -> Control:
 	v.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
 	v.add_theme_constant_override("separation", 4)
 	ui._arms_detail = v
+	ui._v_service.build_head(v)
 	ui._cork = LabArt.CorkChain.new()                        # pracownia (ST-05): tablica korkowa z łańcuchem kroków
 	ui._cork.visible = false
 	v.add_child(ui._cork)
-	ui._v_service.build_head(v)
 	ui._dossier_head = UiTheme.mono(UiTheme.ink("", 7, UiTheme.INK_MUTED))       # akta Obiektu 86 (sprzęt bunkra — cyrylica, D1a)
 	ui._dossier_head.visible = false
 	v.add_child(ui._dossier_head)
@@ -308,15 +308,20 @@ func _preset_summary(key: String, i: int) -> String:
 
 func _refresh_tile(t: Widgets.Tile, selected: bool) -> void:
 	var w := t.weapon
+	var paper: bool = ui._mode == "lab"                      # pracownia: fiszki kartoteki na papierze (E4)
+	t.set_paper(paper)
+	(t.icon_node as GunIcon).plate = not paper
+	t.bar.set("inked", paper)
 	t.set_lit(selected)
 	var unlocked := Scrap.is_unlocked(w)
 	var later := Scrap.is_later(w)
 	(t.icon_node as GunIcon).set_gun(int(Weapons.base_def(w).gun_row), Weapons.base_def(w).tracer_color, Color.WHITE if unlocked else Color(0.45, 0.5, 0.55))
-	t.name_label.add_theme_color_override("font_color", UiTheme.ACCENT if selected else (UiTheme.TEXT if unlocked else UiTheme.MUTED))
+	t.name_label.add_theme_color_override("font_color", (UiTheme.INK if unlocked else UiTheme.INK_MUTED) if paper
+		else (UiTheme.ACCENT if selected else (UiTheme.TEXT if unlocked else UiTheme.MUTED)))
 	t.bar.visible = false
 	if t.marks != null:
 		t.marks.visible = false                       # ikonki wymian tylko na stole konserwacji (włącza je gałąź „service” niżej)
-	t.state_label.add_theme_color_override("font_color", UiTheme.MUTED)
+	t.state_label.add_theme_color_override("font_color", UiTheme.INK_MUTED if paper else UiTheme.MUTED)
 	# Kafle są tylko na stanowiskach pomocniczych (ława ma własny stojak): broń kupuje się wyłącznie przy ławie, więc bez ceny.
 	# Linia stanu mówi to, co liczy się PRZY TYM stanowisku: stół konserwacji — stan, szlifierka — ostrze, reszta — odblokowane części.
 	if unlocked:
@@ -913,10 +918,22 @@ func _stamp(text := "") -> void:
 		var pc := p as PanelContainer
 		if pc.is_visible_in_tree():
 			var st := pc.get_meta("stamp") as StationKit.Stamp
-			if ui._mode != "service":                            # pracownia: pod tablicą korkową, obok nazwy broni (E4)
-				st.top = ui._d_title.position.y + 8.0 if ui._mode == "lab" else 26.0
+			_place_stamp(st)
 			st.play(tr(text if text != "" else String(StationKit.STAMPS.get(ui._mode, "DONE"))))
 			return
+
+## Miejsce pieczątki: konserwacja — nad skalami, pracownia — w wierszu nazwy broni (wyższym, żeby się mieściła), reszta — róg kartki.
+func _place_stamp(st: StationKit.Stamp) -> void:
+	st.place = Callable()
+	st.top = 26.0
+	st.font_size = {"service": 16, "lab": 12}.get(ui._mode, 15)
+	st.tilt = -5.0 if ui._mode in ["service", "lab"] else -9.0
+	if ui._mode == "lab":
+		st.place = func() -> float: return ui._d_title.position.y + ui._d_title.size.y * 0.5
+	elif ui._mode == "service":
+		st.place = func() -> float:
+			var g = ui._gauges.get("clean")
+			return ui._d_panel.position.y + (g.get_parent() as Control).position.y - 18.0 if g != null and is_instance_valid(g) else 62.0
 
 func _paper_rule() -> ColorRect:
 	var r := ColorRect.new()

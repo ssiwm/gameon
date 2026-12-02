@@ -234,7 +234,9 @@ func _ready() -> void:
 
 ## Pieczątka po montażu — w wolnym miejscu przy zabójstwach, nie na wpisach.
 func stamp_fitted() -> void:
-	stamp.top = _tally.position.y + 4.0
+	stamp.place = func() -> float: return _tally.position.y + _tally.size.y * 0.5 - 3.0
+	stamp.font_size = 11
+	stamp.tilt = -5.0
 	stamp.play(tr("FITTED"))
 
 ## Przycisk jako boczna zakładka kartoteki: tło rysuje SideTab (pod napisami), styl przycisku przezroczysty.

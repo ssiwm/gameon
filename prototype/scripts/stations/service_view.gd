@@ -168,6 +168,8 @@ func build_head(v: Control) -> void:
 func _print_skin() -> void:
 	var form: Array = {"service": ["WEAPON MAINTENANCE CARD", "ST-02 · 86/0102"], "lab": ["LABORATORY LOG", "ST-05 · 86/0105"]}.get(ui._mode, [])
 	ui._svc_head.visible = not form.is_empty()
+	ui._d_title.custom_minimum_size.y = 32.0 if ui._mode == "lab" else 0.0      # miejsce na pieczątkę „ZBADANO” obok nazwy
+	ui._d_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if not form.is_empty():
 		ui._svc_head.put(tr(String(form[0])), String(form[1]))
 	for l: Label in [ui._d_tag, ui._d_text]:
@@ -209,9 +211,6 @@ func _service_skin(on: bool) -> void:
 	(ui._arms_left.get_child(0) as Control).visible = not on
 	ui._arms_left.get_parent().move_child(ui._arms_left, 1 if on else 0)
 	ui._arms_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
-	var st := ui._arms_paper.get_meta("stamp") as StationKit.Stamp      # pracownia ustawia `top` przy stemplu (bench_view.gd `_stamp`)
-	st.top = 62.0 if on else 26.0
-	st.font_size = 20 if on else 15
 	ui._d_tiers.visible = not on
 
 ## Czyszczenie przy ławie (stan siedzi w profilu gracza, więc serwer nie bierze udziału): trwa Profile.clean_time, panel musi zostać

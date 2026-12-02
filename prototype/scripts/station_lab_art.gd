@@ -61,6 +61,7 @@ class Jars extends Control:
 	const SHADE := Color("6f6450")
 	var count := 0
 	var slots := 6
+	var paper := false                        ## rycina na kartce rejestru (E4): szkło obrysem atramentu, bez ciemnego tła
 	var _look := 0.0
 	var _target := 0.0
 	var _hold := 0.0
@@ -92,7 +93,8 @@ class Jars extends Control:
 			var full := i < count
 			draw_rect(Rect2(r.position + Vector2(2.0, 0.0), Vector2(r.size.x - 4.0, 6.0)), Color("2a2a26"))      # zakrętka
 			var glass := Rect2(r.position + Vector2(0, 6.0), r.size - Vector2(0, 6.0))
-			draw_rect(glass, Color("141613"))
+			if not paper:
+				draw_rect(glass, Color("141613"))
 			if full:
 				var liquid := Rect2(glass.position + Vector2(1.0, glass.size.y * 0.14), Vector2(glass.size.x - 2.0, glass.size.y * 0.86 - 1.0))
 				draw_rect(liquid, LIQUID)
@@ -108,7 +110,7 @@ class Jars extends Control:
 				draw_rect(tag, Color("cfc4a4"))                                 # etykieta na szkle
 				draw_line(tag.position + Vector2(3, tag.size.y * 0.4), tag.position + Vector2(tag.size.x * 0.7, tag.size.y * 0.4), Color("5a5040"), 1.0)
 				draw_line(tag.position + Vector2(3, tag.size.y * 0.72), tag.position + Vector2(tag.size.x * 0.45, tag.size.y * 0.72), Color("5a5040"), 1.0)
-			draw_rect(glass, Color(1, 1, 1, 0.08), false, 1.0)
+			draw_rect(glass, Color(UiTheme.INK, 0.75 if full else 0.4) if paper else Color(1, 1, 1, 0.08), false, 1.0)
 			draw_rect(Rect2(glass.position + Vector2(3, 3), Vector2(3, glass.size.y - 8)), Color(1, 1, 1, 0.07 if full else 0.04))   # odblask
 	## Preparat `kind` o promieniu `rad` w bieżącej transformacji (środek słoja): 0 zarodek, 1 macka, 2 narząd, 3 oko (źrenica za dźwiękiem).
 	func _specimen(kind: int, rad: float) -> void:
