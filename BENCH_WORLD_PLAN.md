@@ -87,7 +87,8 @@ bieżący kadr kamery → pozycja etykiety w UI. Klik: najbliższa etykieta albo
 Uwagi dla B1: P-83 fabryczny z bliska (`MIN_DIST` 0,7 m) — piłka do metalu z modelu ławy leży obok i jest większa niż pistolet → generator odsuwa
 narzędzia z filcu w głąb (pkt ryzyka); kamera patrzy za bardzo z góry przy pistolecie (blat zajmuje dół kadru) — oko niżej dla krótkich broni;
 jasne kropki świateł innych stanowisk w kadrze (srut8) — wyłączyć w ujęciu ławy; broń biała jeszcze nie leży w imadle (pokazuje broń
-z rąk) — B4. Ocena czytelności części: użytkownik, na stykówkach z tego przebiegu.
+z rąk) — B4. Narzędzia w kadrze (tablica na ścianie i rzeczy na blacie) wyglądają słabo z bliska i mają złe proporcje — osobny etap B1b
+(uwaga użytkownika po B0). Ocena czytelności części: użytkownik, na stykówkach z tego przebiegu.
 
 ### B1 — ARMS w ujęciu ławy, karta z boku (duży)
 
@@ -104,6 +105,24 @@ z rąk) — B4. Ocena czytelności części: użytkownik, na stykówkach z tego 
 **Testy:** `--workshoptest`: ARMS bez renderu podglądu, kamera w ujęciu ławy, broń z karty w imadle, rzut każdego gniazda w pasie ekranu
 dla każdej broni z modelem, klik w etykietę wybiera gniazdo, klawisze bez zmian; `test_hub_camera.gd`: kadr ławy mieści broń
 z najdłuższą częścią przy 16:9, 21:9, 16:10; `--uifittest` / `_layout`: karta mieści się EN/PL w skalach UI.
+
+### B1b — narzędzia w kadrze ławy: jakość i właściwe proporcje (średni, uwaga po B0)
+
+W ujęciu ławy z bliska widać to, co dotąd stało tylko w tle przekroju:
+- **Tablica narzędzi nad ławą** (`tools_wall`, model koncepcyjny z `prep_items3d.py`, ok. 9 tys. ścian, skalowany jako całość ×0,45 w
+  `workshop.gd` `TOOLS_WALL`): klucze, piła i szczypce są kilka razy większe niż prawdziwe, a w zbliżeniu rozmyte. Zamiast niej perforowana
+  płyta z narzędziami ze skanów Poly Haven, które już mamy (`art_src/world/polyhaven/`: młotek ślusarski, klucz nastawny, płasko-oczkowy
+  i do rur, piłka do metalu, wkrętaki, szczypce nastawne, miarka), każde w naturalnej wielkości, budowana generatorem
+  (`station_furniture.py`, nowy model `tool_pegboard`), bez skalowania całości w grze.
+- **Rzeczy na blacie ławy** (imadło, młotek, klucze, piłka do metalu, puszka — wypiekane w model `gunsmith_bench` z redukcją do 1,2–4 tys.
+  ścian i w jego atlasie tekstur): w zbliżeniu kanciaste i rozmyte (jak kurtki w atlasie szafki, `LOCKER_PLAN.md` L3). Narzędzia, które wchodzą
+  w kadr ujęcia ławy, jako osobne modele w pełnej rozdzielczości tekstur i z większym budżetem ścian (wzór: `hung_*.glb` w szafkach),
+  ułożone poza pasem broni i filcu (piłka nie leży przy imadle, gdzie przy pistolecie zasłaniała pół kadru).
+- **Proporcje:** wymiary każdego narzędzia sprawdzone z typowymi prawdziwymi (np. młotek ślusarski 0,3 m, piłka do metalu ok. 0,45 m,
+  klucz nastawny 0,2–0,3 m, imadło ok. 0,3 m szerokości szczęk z korpusem) i względem broni w imadle (M-83 ok. 0,9 m, P-83 ok. 0,16 m).
+
+**Testy:** `test_proportions.gd` (meble i znajdźki w naturalnej skali): każde narzędzie tablicy i blatu ławy w zakresie prawdziwych
+wymiarów, tablica bez skalowania całości; `tex_vram.py --check`; zrzuty `bench_world_qa.gd` P-83, M-83 i LR-7 do akceptacji.
 
 ### B2 — część pod kursorem na filcu, przymiarka (średni)
 
@@ -136,7 +155,7 @@ leżącej części; zamknięcie karty sprząta filc.
 | Ryzyko | Co robimy |
 |---|---|
 | Czytelność części pod ciepłą lampą Kryjówki (R3) | B0 przed wszystkim; własna lampa ujęcia i winieta (D5); decyzja stop po B0 |
-| Narzędzia z modelu ławy (piłka, puszka, pilnik) w kadrze | B0 ocenia; w razie potrzeby `station_furniture.py` odsuwa je w głąb blatu poza pas broni i filcu |
+| Narzędzia z modelu ławy i tablica na ścianie w kadrze — słaba jakość z bliska, złe proporcje | B1b: tablica ze skanów w naturalnej wielkości, narzędzia z kadru jako osobne modele w pełnej rozdzielczości, poza pasem broni; test proporcji |
 | Małe bronie (P-83) i drobne części w kadrze | Kadr wg obrysu broni (B1); etykiety zawsze w pasie ekranu, przy kolizji odsuwane |
 | Celowanie myszą w gniazdo w perspektywie | Klik w etykietę zawsze działa; prostokąt rzutu siatek tylko jako dodatek |
 | Kolega stoi przy ławie i zasłania kadr | Ujęcie przed płaszczyzną gry (jak dziś); w razie potrzeby przezroczystość kolegów w ujęciu |
@@ -149,6 +168,7 @@ leżącej części; zamknięcie karty sprząta filc.
 |---|---|---|---|
 | B0 | 1 | mały | `tools/workbench_qa.gd`, notatka z wynikiem w tym planie |
 | B1 | 1 | duży | `bench_table.gd` (nowy), `station_state3d.gd`, `gunsmith_panel.gd`, `workshop_ui.gd`, `workshop.gd`, `view3d.gd` |
+| B1b | 1 | średni | `station_furniture.py` (tablica `tool_pegboard`, blat ławy), `workshop.gd`, `station_state3d.gd`, `tools/test_proportions.gd` |
 | B2 | 1 | średni | `bench_table.gd`, `gunsmith_panel.gd`, `bench_view.gd` |
 | B3 | 1 | średni | `bench_table.gd`, `workshop_ui.gd` |
 | B4 | 1 | średni | `station_state3d.gd`, `mount_table.gd`, `gun_stage.gd` |
