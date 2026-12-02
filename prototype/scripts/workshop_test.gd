@@ -2181,6 +2181,34 @@ func _bench_clarity() -> void:
 	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_match"}))
 	await frames(2)
 	check("C2: podgląd innej części — napis stanu i przycisk wracają", wb._state.visible and wb._state.text == tr("PREVIEW · NOT FITTED") and ui._action.modulate.a > 0.99)
+	# C3: słupki „teraz / po zamianie”, jedno zdanie opisu, nota o darmowej wymianie, brakujący złom z paskiem postępu
+	var rows_c3: Array = wb._summary.get_children().filter(func(c: Node) -> bool: return c is Widgets.CompareRow)
+	var bars: Array = wb._payload.get("bars", [])
+	check("C3: słupki zmian (%d z %d), najwyżej %d, legenda „teraz / po zamianie”" % [rows_c3.size(), bars.size(), wb.BARS], rows_c3.size() == mini(bars.size(), wb.BARS)
+		and rows_c3.size() > 0 and wb._payload["legend"] == [tr("now"), tr("after the swap")])
+	var spread_row: Array = rows_c3.filter(func(r) -> bool: return r.value.text.contains("40"))
+	check("C3: rozrzut −40%% — zysk, słupek po dłuższy niż przed", spread_row.size() == 1 and spread_row[0].bar.after > spread_row[0].bar.before and spread_row[0].bar.col.g > spread_row[0].bar.col.r)
+	var fr: Vector2 = wb.bar_fracs(0.35, 0.2, true)
+	var fr2: Vector2 = wb.bar_fracs(16.0, 13.0, false)
+	check("C3: dłuższy = lepiej dla „mniej = lepiej” i „więcej = lepiej”: %s %s" % [fr, fr2], fr.y > fr.x and fr2.x > fr2.y and is_equal_approx(maxf(fr.x, fr.y), 0.85))
+	var full_desc := String(wb._payload["description_full"])
+	var desc_c3: Label = wb._summary.get_children().filter(func(c: Node) -> bool: return c is Label and (c as Label).tooltip_text == full_desc)[0]
+	check("C3: jedno zdanie opisu części, pełny w podpowiedzi: %s" % desc_c3.text, desc_c3.text.contains(" — ") and desc_c3.text.split("\n")[0].length() < full_desc.length())
+	var note_txt := tr("Bought parts stay yours: swapping back later is free.")
+	var has_note: bool = wb._summary.get_children().any(func(c: Node) -> bool: return c is Label and (c as Label).text == note_txt)
+	check("C3: nota o darmowej wymianie przy niekupionej części", bool(wb._payload["buy_note"]) and has_note)
+	var bank0 := Scrap.bank
+	Scrap.bank = 30
+	ui._refresh()
+	await frames(2)
+	var prog: Control = ui._action.get_node_or_null("ScrapProgress")
+	check("C3: za mało złomu — ile brakuje i pasek postępu: %s" % ui._action.text, ui._action.disabled and ui._action.text.contains(str(Scrap.part_cost("p64_match") - 30))
+		and prog != null and prog.visible and absf(prog.anchor_right - 30.0 / Scrap.part_cost("p64_match")) < 0.01)
+	Scrap.bank = bank0
+	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_long"}))
+	await frames(2)
+	check("C3: bez podglądu — słupki „fabryczna / twoja broń”, bez paska postępu i noty", wb._payload["legend"] == [tr("factory gun"), tr("your gun")]
+		and not (wb._payload["bars"] as Array).is_empty() and not bool(wb._payload["buy_note"]) and (prog == null or not prog.visible))
 	ui.close()
 	Profile.set_fit("p64", "barrel", keep_fit)
 	if not had:

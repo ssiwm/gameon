@@ -19,6 +19,7 @@ signal foley(key: String, variants: int, vol_db: float, pitch: float)
 
 const CARD_ROW_W := 139.0              ## szerokość wiersza karty ewidencyjnej (karta bez marginesu na suwak)
 const ORDER_ROW_H := 19.0              ## wysokość wiersza zamówienia (Widgets.OrderRow)
+const BARS := 4                        ## C3: tyle słupków porównania na karcie; reszta pod [V]
 const ORDER_ROWS := 5                  ## BENCH_CLARITY_PLAN.md C2: tyle wierszy zamówienia bez przewijania; zamówienie nie rośnie ponad treść
 
 var stage: GunStage
@@ -197,9 +198,15 @@ func _ready() -> void:
 	_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_meta.max_lines_visible = 3
 	card.add_child(_meta)
+	# C3: metryka w jednym rzędzie (VU, zabójstwa, wprawa), na wąskiej karcie zawija się — słupki porównania mieszczą się bez przewijania
+	var record := HFlowContainer.new()
+	record.add_theme_constant_override("h_separation", 14)
+	record.add_theme_constant_override("v_separation", 4)
+	card.add_child(record)
 	_vu = HBoxContainer.new()
 	_vu.add_theme_constant_override("separation", 6)
-	card.add_child(_vu)
+	_vu.custom_minimum_size.x = 150
+	record.add_child(_vu)
 	_vu_meter = VuMeter.new()
 	_vu_meter.custom_minimum_size = Vector2(52, 31)
 	_vu_meter.ticks = StationNoise.ticks()
@@ -210,17 +217,27 @@ func _ready() -> void:
 	_vu_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_vu_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_vu.add_child(_vu_text)
+	var kills_box := VBoxContainer.new()
+	kills_box.add_theme_constant_override("separation", 2)
+	record.add_child(kills_box)
 	_tally_cap = UiTheme.mono(_ink("", 7))
+	_tally_cap.custom_minimum_size.x = 0
 	_tally_cap.add_theme_color_override("font_color", UiTheme.INK_MUTED)
-	card.add_child(_tally_cap)
+	kills_box.add_child(_tally_cap)
 	_tally = Tally.new()
-	card.add_child(_tally)
+	_tally.custom_minimum_size.x = 120
+	kills_box.add_child(_tally)
+	var mastery_box := VBoxContainer.new()
+	mastery_box.add_theme_constant_override("separation", 2)
+	record.add_child(mastery_box)
 	_mastery_cap = UiTheme.mono(_ink("", 7))
+	_mastery_cap.custom_minimum_size.x = 0
 	_mastery_cap.add_theme_color_override("font_color", UiTheme.INK_MUTED)
 	_mastery_cap.mouse_filter = Control.MOUSE_FILTER_PASS                       # podpowiedź: co daje stopień wprawy (C2)
-	card.add_child(_mastery_cap)
+	mastery_box.add_child(_mastery_cap)
 	_mastery = MasteryRings.new()
-	card.add_child(_mastery)
+	_mastery.custom_minimum_size.x = 92
+	mastery_box.add_child(_mastery)
 	var content := _scroll(card)
 	_summary_scroll = content
 	var pad := MarginContainer.new()                        # wpisy nie wchodzą pod suwak
@@ -265,7 +282,9 @@ func set_world(on: bool, overlay_parent: Control, anchors: Callable) -> void:
 
 ## Pieczątka po montażu — w wolnym miejscu przy zabójstwach, nie na wpisach.
 func stamp_fitted() -> void:
-	stamp.place = func() -> float: return _tally.position.y + _tally.size.y * 0.5 - 3.0
+	stamp.place = func() -> float:                    # zabójstwa siedzą w rzędzie metryki (C3) — środek w układzie karty pieczątki
+		var host := stamp.get_parent() as Control
+		return (host.get_global_transform().affine_inverse() * _tally.get_global_rect().get_center()).y - 3.0
 	stamp.font_size = 11
 	stamp.tilt = -5.0
 	stamp.play(tr("FITTED"))
@@ -492,6 +511,61 @@ func _reveal_part() -> void:
 
 func _present_summary() -> void:
 	_clear(_summary)
+	var bars: Array = _payload.get("bars", [])
+	if not _show_details and not bars.is_empty():
+		_present_bars(bars)
+	else:
+		_present_rows()
+	var desc := _ink(String(_payload["description"]), 8)
+	desc.add_theme_font_override("font", UiTheme.whisper_font())
+	desc.custom_minimum_size.x = CARD_ROW_W
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.mouse_filter = Control.MOUSE_FILTER_PASS
+	desc.tooltip_text = String(_payload.get("description_full", ""))             # C3: na karcie jedno zdanie, pełny opis w podpowiedzi
+	_summary.add_child(desc)
+	if bool(_payload.get("buy_note", false)):                                   # C3: eksperyment nic nie kosztuje — kupiona część zostaje
+		var note := _ink(tr("Bought parts stay yours: swapping back later is free."), 7)
+		note.add_theme_color_override("font_color", UiTheme.INK_GAIN)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		note.custom_minimum_size.x = CARD_ROW_W
+		_summary.add_child(note)
+	_details.text = (tr("Main changes") if _show_details else tr("All parameters")) + " · " + Actions.text("menu_details")
+	_details.tooltip_text = tr("Configuration only. Handling also depends on the edge and mastery.") if bool(_payload.get("melee", false)) \
+		else tr("Configuration + loaded ammo. Handling also depends on wear, heat and mastery.")
+	_scroll_hint.text = tr("Scroll card: %s") % Actions.cluster(["menu_scroll_up", "menu_scroll_down"], " / ")
+
+## Słupki porównania (BENCH_CLARITY_PLAN.md C3): najwyżej BARS zmian największych, znacznik = przed (teraz / fabryczna), wypełnienie = po
+## (po zamianie / twoja broń), zawsze „dłuższy = lepiej”; zmiana bez kierunku (tryb ognia) jako wpis tekstowy.
+func _present_bars(bars: Array) -> void:
+	var legend: Array = _payload.get("legend", ["", ""])
+	var key := Widgets.Pen.typed("│ %s   ▬ %s   · %s" % [legend[0], legend[1], tr("longer = better")], 7, UiTheme.INK_MUTED)
+	key.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_summary.add_child(key)
+	for c: Dictionary in bars.slice(0, BARS):
+		var col := UiTheme.INK_GAIN if int(c["kind"]) > 0 else (UiTheme.INK_COST if int(c["kind"]) < 0 else UiTheme.INK)
+		if bool(c.get("bool", false)):
+			_summary.add_child(Widgets.FormRow.new(String(c["label"]), String(c["text"]), col))
+			continue
+		var fr := bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
+		_summary.add_child(Widgets.CompareRow.new(String(c["label"]), fr.x, fr.y, String(c["text"]), col))
+	if bars.size() > BARS:
+		_summary.add_child(_ink(tr("+%d more · %s all") % [bars.size() - BARS, Actions.text("menu_details")], 7))
+
+## Długości słupka przed / po (0..0.85, lepsza wartość = 0.85): „dłuższy = lepiej” także dla pól, w których mniej znaczy lepiej.
+static func bar_fracs(a: float, b: float, lower: bool) -> Vector2:
+	const TOP := 0.85
+	if lower:
+		var m := minf(a, b)
+		var fa := TOP if a <= 0.0001 else TOP * maxf(m, 0.0) / a
+		var fb := TOP if b <= 0.0001 else TOP * maxf(m, 0.0) / b
+		return Vector2(maxf(fa, 0.06), maxf(fb, 0.06))
+	var hi := maxf(a, b)
+	if hi <= 0.0001:
+		return Vector2(0.06, 0.06)
+	return Vector2(maxf(TOP * maxf(a, 0.0) / hi, 0.06), maxf(TOP * maxf(b, 0.0) / hi, 0.06))
+
+## Wpisy karty jak dawniej: pełna tabela [V] albo podstawowe parametry broni bez części (stary wpis przekreślony przy zmianie).
+func _present_rows() -> void:
 	var rows: Array = _payload["rows"]
 	var changes: Array = rows.filter(func(row: Array) -> bool: return String(row[1]) != String(row[2]))
 	var shown: Array = rows if _show_details else (changes if not changes.is_empty() else rows)
@@ -531,18 +605,6 @@ func _present_summary() -> void:
 	if not _show_details and changes.size() > 4:
 		var more := changes.size() - 4
 		_summary.add_child(_ink(tr_n("%d more change in parameters", "%d more changes in parameters", more) % more, 8))      # formy mnogie: translations/plural.csv
-	var desc := _ink(String(_payload["description"]), 8)
-	desc.add_theme_font_override("font", UiTheme.whisper_font())
-	desc.custom_minimum_size.x = CARD_ROW_W
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_summary.add_child(desc)
-	var scope := _ink(tr("Configuration only. Handling also depends on the edge and mastery.") if bool(_payload.get("melee", false))
-		else tr("Configuration + loaded ammo. Handling also depends on wear, heat and mastery."), 7)
-	scope.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	scope.custom_minimum_size.x = CARD_ROW_W
-	_summary.add_child(scope)
-	_details.text = (tr("Main changes") if _show_details else tr("All parameters")) + " · " + Actions.text("menu_details")
-	_scroll_hint.text = tr("Scroll card: %s") % Actions.cluster(["menu_scroll_up", "menu_scroll_down"], " / ")
 
 ## Podpowiedź o przewijaniu karty tylko wtedy, gdy karta się przewija (C2). Pokazana zabiera wysokość, więc przewijanie trwa dalej;
 ## schowana tylko bez przepełnienia — bez migania na granicy.

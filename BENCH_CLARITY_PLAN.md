@@ -1,6 +1,6 @@
 # Ława ARMS — przejrzystość karty i zachęta do modyfikacji
 
-**Stan (2026-12-02):** plan zatwierdzony wg rekomendacji. Etapy C1 i C2 są wdrożone w 1.7.759, C3–C5 czekają.
+**Stan (2026-12-02):** plan zatwierdzony wg rekomendacji. C1 i C2 wdrożone w 1.7.759 (PR #907), C3 w 1.7.760, C4–C5 czekają.
 Podstawa: 1.7.758 (`BENCH_WORLD_PLAN.md` zakończony, broń w imadle na ławie w świecie). Zmienia się **tylko prezentacja** karty
 ARMS (`gunsmith_panel.gd`, `bench_view.gd`). Ceny, zakupy przez serwer, montaż i `Profile.*` zostają.
 
@@ -51,7 +51,13 @@ Makieta (zrzut 1.7.758 obok proponowanej karty i chipów w świecie) powstała w
 - Zamówienie części ma wysokość według liczby wierszy (najwyżej 5 bez przewijania), a resztę miejsca dostaje karta. Podpowiedź o
   przewijaniu karty pojawia się tylko wtedy, gdy karta faktycznie się przewija.
 
-### C3 — słupki „teraz / po zamianie” i przycisk z postępem
+### C3 — słupki „teraz / po zamianie” i przycisk z postępem (1.7.760)
+
+Wdrożone: `gunsmith_panel.gd` `_present_bars` / `bar_fracs`, `station_widgets.gd` `CompareRow`, `bench_view.gd` `_lead`,
+`_scrap_progress`. Bez podglądu części słupki porównują fabryczną broń z obecną („fabryczna / twoja broń”), a broń bez części pokazuje
+dawne cztery wpisy. Odstępstwo od planu: pełna tabela [V] zostaje na karcie (z przewijaniem), bez osobnej nakładki — słupki i rząd
+metryki (VU, zabójstwa, wprawa obok siebie) wystarczyły, żeby karta w zwykłym widoku nie przewijała się. Zdanie zakresu („Konfiguracja
++ załadowany nabój…”) przeszło do podpowiedzi przycisku [V].
 
 - Karta zamiast listy liczb pokazuje najwyżej 4 zmieniające się parametry jako słupki (znacznik „teraz”, wypełnienie „po zamianie”,
   zawsze „dłuższy = lepiej”). Pełna tabela [V] jako nakładka bez przewijania.

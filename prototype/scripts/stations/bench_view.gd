@@ -649,6 +649,7 @@ func _refresh_detail(w: int) -> void:
 		else:
 			ui._action.text = "Fit to my gun" if id2 != "" else "Fit the factory part"
 	ui._action.modulate.a = 1.0                          # _present_bench chowa przycisk przy zamontowanej części (C2)
+	_scrap_progress(ui._action, -1.0)                    # i pokazuje postęp złomu przy brakującym (C3)
 	if ui._mode == "bench":
 		_present_bench(w, cur, preview, now_rows, next_rows, ops, o)
 	ui._dress_lab_lathe(w, o)
@@ -780,9 +781,13 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 				ui._action.text = tr("Research and make it at the lab / lathe")
 				ui._action.disabled = true
 			else:
-				ui._action.text = tr("Unlock & fit · %d scrap") % Scrap.part_cost(id)
-				_act_state(ui._action, "ready", Scrap.part_cost(id))
-				ui._action.disabled = Scrap.bank < Scrap.part_cost(id)
+				var cost := Scrap.part_cost(id)
+				ui._action.text = tr("Unlock & fit · %d scrap") % cost
+				_act_state(ui._action, "ready", cost)
+				ui._action.disabled = Scrap.bank < cost
+				if ui._action.disabled and Scrap.enabled():               # C3: cel zamiast martwego przycisku — ile brakuje i pasek postępu
+					ui._action.text = tr("Unlock & fit · %d scrap · %d missing") % [cost, cost - Scrap.bank]
+					_scrap_progress(ui._action, float(Scrap.bank) / float(maxi(cost, 1)))
 		else:
 			ui._action.disabled = Profile.fitted(key, String(selected["slot"])) == id
 			# C2: przy zamontowanej części bez przycisku „Zamontowana” (mówi to pieczątka w zamówieniu); miejsce zostaje — karta nie skacze
@@ -795,8 +800,23 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 	if ammo_name != "":
 		meta += " · " + tr(ammo_name)
 	var description = ui._d_text.text
-	if id != "" and String(selected.get("slot", "")) != "preset" and not GunStage.GunModel.has_model(id):
+	var description_full := String(description)
+	var part_slot := String(selected.get("slot", ""))
+	if id != "" and part_slot != "preset" and part_slot != "service":
+		description = _lead(description)                                  # C3: jedno zdanie z opisu części (pełny w podpowiedzi)
+	if id != "" and part_slot != "preset" and not GunStage.GunModel.has_model(id):
 		description += "\n" + tr("Internal modification · compare its effects on the card.")
+	# C3: słupki „teraz / po zamianie” (podgląd części) albo „fabryczna / twoja broń” (bez podglądu, broń z częściami)
+	var bars: Array = []
+	var legend: Array = []
+	if preview != null:
+		bars = _field_changes(key, cur, preview)
+		legend = [tr("now"), tr("after the swap")]
+	elif unlocked and Profile.fit_code(w) != 0:
+		bars = _field_changes(key, _built_with(w, key, {}), cur)
+		legend = [tr("factory gun"), tr("your gun")]
+	var buy_note: bool = unlocked and id != "" and part_slot != "preset" and part_slot != "service" and not Scrap.has_part(id) \
+		and not Scrap.found.has(id) and not Scrap.is_lab_part(id)
 	# metryka broni (E5, ST-01): numer, zabójstwa, wprawa i hałas magazynka od ciszy (§5a; cień = obecny montaż przy podglądzie)
 	var mp := Profile.mastery_points(key)
 	var ml := Profile.mastery_level(key)
@@ -806,7 +826,8 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		"serial": "86-%04d" % (absi(hash(key)) % 10000), "kills": kills, "mastery": ml, "mastery_points": mp,
 		"mastery_next": int(Profile.MASTERY_XP[mini(ml + 1, Profile.MASTERY_XP.size() - 1)]), "mastery_bonus": roundi(Controller.MASTERY_STEP * ml * 100.0), "ammo": ammo_name, "noise": [noise_now, noise_new],
 		"pending": pending, "part_name": part_name, "option": ui._opt, "unlocked": unlocked, "slot": ui._bench_slot,
-		"weapons": weapons, "slots": slots, "options": records, "rows": rows, "description": description, "melee": cur.is_melee()})
+		"weapons": weapons, "slots": slots, "options": records, "rows": rows, "description": description, "melee": cur.is_melee(),
+		"description_full": description_full, "bars": bars, "legend": legend, "buy_note": buy_note})
 
 ## Pola porównania części (BENCH_CLARITY_PLAN.md C1): pole → [etykieta, zapis różnicy, rola przy zysku]. Zapis: "pct" — zmiana względna,
 ## "s" — sekundy, "kg", "n" — sztuki, "m" — metry z pikseli (÷16), "m1" — metry, "rate" — tempo ognia z `cooldown`, "bool" — bez oceny.
@@ -830,7 +851,8 @@ const DELTA_DMG := ["damage", "pellets", "blast_damage"]
 const DELTA_RANGE := ["range_px", "reach"]
 
 ## Zmiany między definicjami `before` i `after` na polach części broni `key` (+ masa, obrażenia, zasięg): lista {field, label, text,
-## kind (−1 / 0 / 1), size (względna wielkość 0..1), role}, malejąco wg wielkości; jedna pozycja na etykietę — większa zmiana wygrywa.
+## kind (−1 / 0 / 1), size (względna wielkość 0..1), role, a / b (wartości przed i po), lower (mniej = lepiej), bool}, malejąco wg
+## wielkości; jedna pozycja na etykietę — większa zmiana wygrywa.
 func _field_changes(key: String, before: RefCounted, after: RefCounted) -> Array:
 	var fields := {"dmg": true, "range": true, "mass": true}
 	for part in Parts.of(key):
@@ -857,15 +879,16 @@ func _field_changes(key: String, before: RefCounted, after: RefCounted) -> Array
 		var how := String(spec[1])
 		var kind := 0
 		if how != "bool":
-			var lower_better: bool = Parts.LOWER_IS_BETTER.has(f) or f == "ammo_per_shot"
-			kind = int(signf((b - a) * (-1.0 if lower_better else 1.0)))
+			kind = int(signf((b - a) * (-1.0 if Parts.LOWER_IS_BETTER.has(f) or f == "ammo_per_shot" else 1.0)))
 		var size := minf(absf(b - a) / maxf(absf(a), 0.0001), 1.0)
 		if how == "rate":
 			size = minf(absf(a / maxf(b, 0.0001) - 1.0), 1.0)
 		var label := tr(String(spec[0]))
 		if f == "range" and before.is_melee():
 			label = tr("Reach")
-		var row := {"field": f, "label": label, "text": _delta_text(how, a, b), "kind": kind, "size": size, "role": String(spec[2])}
+		var lower: bool = Parts.LOWER_IS_BETTER.has(f) or f == "ammo_per_shot"
+		var row := {"field": f, "label": label, "text": _delta_text(how, a, b), "kind": kind, "size": size, "role": String(spec[2]),
+			"a": a, "b": b, "lower": lower, "bool": how == "bool"}
 		if not by_label.has(label) or float(by_label[label]["size"]) < size:
 			by_label[label] = row
 	var out: Array = by_label.values()
@@ -948,6 +971,39 @@ func _built_with(w: int, key: String, choice: Dictionary) -> RefCounted:
 	var wc = ui._local_wc()
 	var ammo_type: int = wc.ammo_of(w) if wc != null else 0
 	return Weapons.def_build(w, Weapons.build_of(ammo_type, Parts.encode(key, choice)))
+
+## Jedno zdanie z opisu części (C3): nagłówek przed „:” i kompromis po ostatnim „;” („Dłuższa lufa — pistolet nie mieści się już
+## w kaburze (+0,15 s dobycia)”); bez „:” — pierwsze zdanie. Liczby pokazują słupki, pełny opis jest w podpowiedzi.
+static func _lead(desc: String) -> String:
+	var colon := desc.find(": ")
+	if colon > 0:
+		var rest := desc.substr(colon + 2)
+		var semi := rest.rfind("; ")
+		return desc.substr(0, colon) + (" — " + rest.substr(semi + 2) if semi >= 0 else "")
+	var dot := desc.find(". ")
+	return desc.substr(0, dot + 1) if dot > 0 else desc
+
+## Pasek postępu złomu na dole przycisku akcji (C3): `frac` 0..1 — ile ceny już jest w banku; < 0 — schowany.
+func _scrap_progress(b: Button, frac: float) -> void:
+	var bar: ColorRect = b.get_node_or_null("ScrapProgress")
+	if bar == null:
+		if frac < 0.0:
+			return
+		bar = ColorRect.new()
+		bar.name = "ScrapProgress"
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.color = UiTheme.ACCENT
+		b.add_child(bar)
+	bar.visible = frac >= 0.0
+	if bar.visible:
+		bar.anchor_left = 0.0
+		bar.anchor_top = 1.0
+		bar.anchor_bottom = 1.0
+		bar.anchor_right = clampf(frac, 0.0, 1.0)
+		bar.offset_left = 2.0
+		bar.offset_right = 0.0
+		bar.offset_top = -4.0
+		bar.offset_bottom = -2.0
 
 ## Kolor jest pomocniczy: korzyści i kompromisy mają również podpis. Mieszane zmiany pozostają neutralne.
 func _change_kind(metric: String, before: RefCounted, after: RefCounted) -> int:
