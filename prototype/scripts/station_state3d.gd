@@ -12,7 +12,7 @@ extends RefCounted
 ## (`callsign`), drzwi otwarte, gdy właściciel pracuje przy szafkach (`station`). Perki tylko w karcie — bez naszywek w świecie (L0).
 ## Jedna broń (WORKSHOP_HANDS_PLAN.md I1): gdy ktoś pracuje przy ławie albo stole konserwacji (`player.station`), na stole leży JEGO broń
 ## z jego montażem (replikowane `weapon`, `fits`) — na stole konserwacji w kołysce, rozładowana (magazynek obok), a przy czyszczeniu
-## (`player.station_act` = "clean") także z zamkiem, celownikiem i wylotem odłożonymi na płótno; na ławie — w imadle. Postać w tym czasie
+## (`player.station_act`, SERVICE_WORK_PLAN.md E1) rozkładana w fazach z narzędziami (clean_table.gd); na ławie — w imadle. Postać w tym czasie
 ## nie trzyma broni (char3d.gd), więc w świecie jest dokładnie jedna jej kopia. Stoły nie mają już wtopionej broni (station_furniture.py).
 ## Stan liczony co klatkę jako krótki podpis; przy zmianie rzeczy budują się od nowa (rzadko — zakup, misja, odbiór).
 
@@ -22,6 +22,8 @@ const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Perks := preload("res://scripts/perks.gd")
 const Level3D := preload("res://scripts/level3d.gd")
+const CleanTable := preload("res://scripts/clean_table.gd")
+const CleanJob := preload("res://scripts/clean_job.gd")
 
 const PX := Level3D.PX
 const ITEMS := "res://art/items3d/%s.glb"
@@ -39,13 +41,6 @@ const LAB_STEP := 1.6
 const LAB_GEODE := Vector3(2.6, 9.9, 2.6)
 const BENCH_TOP := Vector3(-1.5, 13.1, 1.6)        ## gunsmith_bench: blat (wolny przód; imadło na x −6, karabin z modelu stoi w głębi na z −4)
 const BENCH_PART := Vector3(-8.0, 13.1, 3.0)
-const CLEAN_GUN := Vector3(-1.95, 9.56, -2.01)    ## clean_bench: podstawa broni w kołysce na płótnie (środek, spód bez magazynka) — generator `GX`, `TOP`
-## clean_bench: dokąd na płótno (m, względem miejsca w broni, potem w dół na płótno) idą odłożone podzespoły: magazynek zawsze, reszta przy czyszczeniu
-## (kolba i łoże z lufą odsuwają się wzdłuż broni i kładą płasko przed kołyską — jak rozbiórka w podglądzie I3)
-const CLEAN_DROP := {"feed": Vector3(0.05, 0.0, 0.19), "action": Vector3(0.22, 0.0, 0.23), "optic": Vector3(-0.08, 0.0, 0.21), "muzzle": Vector3(0.3, 0.0, 0.13),
-	"front": Vector3(0.12, 0.0, 0.1), "stock": Vector3(-0.1, 0.0, 0.1)}
-const DROP_KIND := {"mag": "feed", "tube": "feed", "tank": "feed", "feed": "feed", "bolt": "action", "pump": "action", "action": "action",
-	"optic": "optic", "muzzle": "muzzle", "tip": "muzzle", "front": "front", "barrel": "front", "stock": "stock", "grip": "stock"}
 const LOCKER_N := 4                                ## locker_row: szafek w rzędzie (station_furniture.py LOCKER_N)
 const LOCKER_W := 0.476 / PX                       ## szerokość szafki [px modelu] (LOCKER_W)
 const LOCKER_X0 := -LOCKER_N * LOCKER_W * 0.5      ## lewy brzeg rzędu [px modelu]
@@ -79,6 +74,11 @@ var doors: Array = []                        ## szafka: węzły `door_0` … `do
 var door_targets: Array = [0.0, 0.0, 0.0, 0.0]
 var door_items: Array = []                   ## wizytówki i kartka R4 przypięte do drzwi (przebudowywane razem z `holder`)
 var inner_lights: Array = []                 ## szafka: ciepłe światło we wnętrzu każdej szafki — świeci, gdy drzwi są otwarte (LOCKER_PLAN.md L3)
+var table: CleanTable                        ## stół konserwacji: broń pracującego na blacie (przebudowywana z `holder`)
+var _act := ""                               ## `station_act` pracującego widziany ostatnio
+var _act_t := 0.0                            ## s od startu czyszczenia (własny zegar — u innych graczy)
+var _act_total := 1.0
+var _act_weapon := -1                        ## broń na stole, póki czyszczenie (albo składanie po przerwaniu) się nie skończy
 var node: Node2D                             ## węzeł stanowiska (kto przy nim pracuje — I1); null w testach bez stanowiska
 
 func _init(station_mode: String, props_root: Node3D, station_models: Array, loader := Callable(), station_node: Node2D = null) -> void:
@@ -101,7 +101,10 @@ func worker() -> Node2D:
 
 ## Klucz broni i jej części w rękach gracza `p` (replikowane `weapon` i `fits`) — [klucz, ids] albo [] dla broni białej i bez modelu.
 static func worker_gun(p: Node2D) -> Array:
-	var w := int(p.get("weapon"))
+	return gun_of(p, int(p.get("weapon")))
+
+## Klucz broni `w` gracza `p` i jej części — [klucz, ids] albo [].
+static func gun_of(p: Node2D, w: int) -> Array:
 	if not Weapons.is_valid(w) or Weapons.def(w).is_melee():
 		return []
 	var key := String(Weapons.def(w).key)
@@ -120,8 +123,17 @@ func _worker_sig() -> String:
 	var p := worker()
 	if p == null:
 		return ""
-	var g := worker_gun(p)
-	return "%d|%s|%s|%s" % [p.get_instance_id(), String(g[0]) if not g.is_empty() else "-", ",".join(g[1]) if not g.is_empty() else "", String(p.get("station_act"))]
+	var g := table_gun(p) if mode == "service" else worker_gun(p)
+	return "%d|%s|%s" % [p.get_instance_id(), String(g[0]) if not g.is_empty() else "-", ",".join(g[1]) if not g.is_empty() else ""]
+
+## Broń leżąca na stole konserwacji: czyszczona (z `station_act`), póki się nie złoży, inaczej ta w rękach gracza.
+func table_gun(p: Node2D) -> Array:
+	var a := CleanJob.parse_act(String(p.get("station_act")))
+	if not a.is_empty():
+		_act_weapon = int(a["weapon"])
+	elif table == null or table.job.settled():
+		_act_weapon = -1
+	return gun_of(p, _act_weapon if _act_weapon >= 0 else int(p.get("weapon")))
 
 ## Podpis stanu stanowiska `m` — zmienia się dokładnie wtedy, gdy w świecie ma się coś zmienić.
 static func signature(m: String) -> String:
@@ -178,6 +190,8 @@ func sync(delta: float) -> void:
 		spin.rotate_x(TAU * SPIN * delta)
 	if mode == "locker":
 		_sync_doors(delta)
+	if mode == "service" and table != null:
+		_tick_service(delta)
 
 ## Liczba rzeczy stanu (testy): węzły-dzieci `holder`.
 func count() -> int:
@@ -185,6 +199,9 @@ func count() -> int:
 	return n + (1 if door_note != null and is_instance_valid(door_note) else 0)       # kartka R4 wisi na drzwiach szafki
 
 func _rebuild() -> void:
+	if table != null:
+		table.dispose()                                          # narzędzia z powrotem na blat
+		table = null
 	if holder != null and is_instance_valid(holder):
 		holder.queue_free()
 		root.remove_child(holder)
@@ -410,48 +427,58 @@ func _build_worker_vise(p: Node2D) -> bool:
 	_mesh(_cbox(Vector3(0.05, 0.035, 0.06)), _mat(Color(0.2, 0.2, 0.19), 0.6, 0.7), top + Vector3(0.0, 0.0175, 0.0))
 	return true
 
-## Grupa odkładania podzespołu (DROP_KIND): nazwa po „__” albo gniazdo zamontowanej części; "" — zostaje w broni.
-static func _drop_kind(n: Node, ids: Array) -> String:
-	var name := String(n.name)
-	if name.begins_with("gunpart_"):
-		for id in ids:
-			if name.begins_with("gunpart_" + String(id)):
-				return String(DROP_KIND.get(String(Parts.get_part(String(id)).get("slot", "")), ""))
-		return ""
-	return String(DROP_KIND.get(name.get_slice("__", 1), "")) if name.contains("__") else ""
-
-## I1: broń pracującego na stole konserwacji — w kołysce na płótnie, bokiem do kamery, rozładowana (magazynek na płótnie przed nią); przy
-## czyszczeniu (`station_act` = "clean") także zamek, celownik i wylot leżą na płótnie (jak rozbiórka w podglądzie, gun_stage.gd I3).
+## I1 / SERVICE_WORK_PLAN.md E1: broń pracującego na stole konserwacji (clean_table.gd) — w kołysce na płótnie, rozładowana; czyszczona
+## w fazach, gdy `station_act` niesie czyszczenie (także dla dołączającego w trakcie — start od `elapsed`).
 func _build_service(p: Node2D) -> void:
-	var g := worker_gun(p)
+	var g := table_gun(p)
 	if g.is_empty():
 		return
-	var gun := GunModel.build(String(g[0]), g[1], Char3D.gun_info(String(g[0]))["muzzle"])
-	if gun == null:
+	var t := CleanTable.new()
+	var model := root.get_child(0) as Node3D if root.get_child_count() > 1 else null      # pierwszy model stanowiska (holder jest ostatni)
+	if not t.build(holder, _at(0, Vector3.ZERO), String(g[0]), g[1], model, root):
 		return
-	gun.name = "WorkerGun"
-	var clean := String(p.get("station_act")) == "clean"
-	var moved: Array = []
-	for n in gun.get_children():
-		var k := _drop_kind(n, g[1])
-		if k == "feed" or (clean and k != ""):
-			moved.append([n, k])
-	var rest := AABB()
-	var first := true
-	for mi in gun.find_children("*", "MeshInstance3D", true, false):
-		if moved.any(func(m: Array) -> bool: return m[0] == mi or (m[0] as Node).is_ancestor_of(mi)):
-			continue
-		var b := _bounds_in(mi as Node3D, gun)
-		rest = b if first else rest.merge(b)
-		first = false
-	if first:
-		rest = _bounds(gun)
-	for m in moved:                                              # odłożone: przed bronią, opuszczone na płótno
-		var n: Node3D = m[0]
-		var nb := _bounds_in(n, gun)
-		n.position += (CLEAN_DROP[String(m[1])] as Vector3) + Vector3(0.0, rest.position.y - nb.position.y, 0.0)
-	gun.position = _at(0, CLEAN_GUN) - Vector3(rest.get_center().x, rest.position.y, rest.get_center().z)
-	holder.add_child(gun)
+	table = t
+	_act = ""
+	t.job.foley.connect(func(k: String, v: int, d: float, pitch: float) -> void:
+		var ui := _worker_ui()
+		if ui != null:                                           # dźwięki tylko u czyszczącego — `_station_sound` niesie je drużynie
+			ui._station_sound(k, v, d, pitch))
+
+## Panel stanowisk, gdy pracuje przy nim lokalny gracz (postęp czyszczenia i dźwięki); u innych null.
+func _worker_ui() -> Node:
+	var p := worker()
+	if p == null or not p.is_multiplayer_authority():
+		return null
+	return p.get_tree().get_first_node_in_group("workshop_ui")
+
+## Klatka stołu konserwacji: start i koniec czyszczenia z `station_act`, postęp — u czyszczącego z panelu, u innych z własnego zegara.
+func _tick_service(delta: float) -> void:
+	var p := worker()
+	if p == null:
+		return
+	var job := table.job
+	job.reduced = Settings.fx_mult() <= 0.0
+	var ui := _worker_ui()
+	var act := String(p.get("station_act"))
+	if act != _act:
+		_act = act
+		var a := CleanJob.parse_act(act)
+		if a.is_empty():
+			job.stop()
+		else:
+			_act_t = float(a["elapsed"])
+			_act_total = float(a["total"])
+			if job.active():
+				job.progress(_act_t / _act_total)
+			else:
+				job.start(float(a["d0"]), float(a["d1"]), _act_t / _act_total)
+	if job.active():
+		_act_t += delta
+		var f: float = ui.clean_frac() if ui != null else -1.0
+		job.progress(f if f >= 0.0 else _act_t / _act_total)
+	elif ui != null and job.settled():
+		job.dirt0 = clampf(1.0 - Profile.condition(table.key) / 100.0, 0.0, 1.0)      # stan broni zna tylko jej właściciel
+	table.tick(delta)
 
 ## Obrys siatek węzła `n` w układzie przodka `root` (w tym transformacja samego `n`).
 static func _bounds_in(n: Node3D, root: Node3D) -> AABB:

@@ -235,6 +235,7 @@ var _fp_lights: Array = []               ## światło kluczowe i kontra oględzi
 var _sp := 0.0                           ## 0..1: najazd kamery na stół stanowiska warsztatu (R1, WORKSHOP_IMMERSION_PLAN.md)
 var _sp_station: Node2D                  ## stanowisko otwartego panelu albo ostatnie (kamera z niego odjeżdża po zamknięciu)
 var _sp_band := Vector2.ZERO             ## pas ekranu wolny od karty (workshop_ui.gd `focus_band`), zapamiętany na odjazd
+var _sp_work := 0.0                      ## 0..1: ujęcie trybu pracy (czyszczenie na stole konserwacji, SERVICE_WORK_PLAN.md E1)
 var _sp_light: SpotLight3D               ## lampa robocza nad stołem — zapala się z najazdem
 var _ws_ui: Node                         ## panel stanowisk (grupa „workshop_ui”)
 const SP_LIGHT := 0.8                    ## jasność lampy roboczej przy pełnym najeździe
@@ -848,9 +849,11 @@ func _sync_camera() -> void:
 		_sp_band = _ws_ui.call("focus_band")
 	var sp_want := 1.0 if ws_st != null else 0.0
 	_sp = StationShot.step(_sp, sp_want, minf(get_process_delta_time(), 1.0 / 30.0), Settings.fx_mult() <= 0.0)   # I2: przycięcie przy otwarciu nie przeskakuje najazdu
+	_sp_work = StationShot.step(_sp_work, 1.0 if ws_st != null and bool(_ws_ui.call("work_mode")) else 0.0,
+		minf(get_process_delta_time(), 1.0 / 30.0), Settings.fx_mult() <= 0.0)
 	var se := smoothstep(0.0, 1.0, _sp)
 	if se > 0.0 and _sp_station != null and is_instance_valid(_sp_station):
-		var sf: Dictionary = _sp_station.call("focus_frame", win.x / maxf(win.y, 1.0), _sp_band)
+		var sf: Dictionary = _sp_station.call("focus_frame", win.x / maxf(win.y, 1.0), _sp_band, smoothstep(0.0, 1.0, _sp_work))
 		var sp_eye: Vector3 = sf["eye"]
 		var fr := _focus_shot(xf, dist, foff, near, sp_eye, sp_eye.z, float(sf["fov"]), se, sf["basis"])
 		xf = fr.xf

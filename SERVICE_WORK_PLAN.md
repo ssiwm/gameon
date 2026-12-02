@@ -1,6 +1,7 @@
 # Konserwacja na stole — praca w świecie, karta jako druk (stanowiska Kryjówki, etap 3)
 
-**Stan (2026-12-02):** plan przyjęty, nic nie wdrożone. Decyzje §3 rozstrzygnięte przez użytkownika po wizualizacji propozycji
+**Stan (2026-12-02):** plan przyjęty (PR #892); E1 wdrożone w 1.7.747 (podgląd karty nie liczy faz — w trybie pracy karty nie widać, więc choreografia została
+wyjęta z `gun_stage.gd` w całości, a podgląd pokazuje tylko brud). E2–E4 przed nami. Decyzje §3 rozstrzygnięte przez użytkownika po wizualizacji propozycji
 (zrzuty z gry 1.7.746 z naniesionymi fazami i makietą karty). Podstawa: 1.7.746 (`86768c09`). Kontynuuje `WORKSHOP_HANDS_PLAN.md`
 (I1 — broń gracza na stole, I3 — czyszczenie w fazach, I7 — dźwięki pracy). Zmienia się **tylko prezentacja**: `Profile.*`, `Scrap.*`,
 czas i wynik czyszczenia, koszty i rozstrzyganie przez serwer zostają (GDD §16.0a).

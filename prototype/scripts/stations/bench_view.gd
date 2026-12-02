@@ -93,7 +93,7 @@ func _build_detail() -> Control:
 	v.add_child(ui._blueprint)
 	ui._d_stage = GunStage.new()
 	ui._d_stage.custom_minimum_size = Vector2(0, 76)
-	ui._d_stage.foley.connect(ui._station_sound)                 # dźwięki rozbiórki i sprawdzenia zamka przy stole (I3)
+	ui._d_stage.foley.connect(ui._station_sound)                 # dźwięki montażu (I4)
 	v.add_child(ui._d_stage)
 	ui._d_title = _ink_heading()
 	v.add_child(ui._d_title)
@@ -398,7 +398,6 @@ func _refresh_detail(w: int) -> void:
 	var hl_slot := String(o.get("slot", "")) if hl_part else ("barrel" if unlocked and not o.is_empty() and String(o["id"]) == "barrel" else "")
 	(ui._d_stage as GunStage).show_gun(w, Parts.decode(key, pv_code), String(o.get("id", "")) if hl_part else "", hl_slot, not unlocked)
 	(ui._d_stage as GunStage).set_dirt((1.0 - Profile.condition(key) / 100.0) if unlocked and not base.is_melee() else 0.0)   # brud wg stanu broni (W2)
-	(ui._d_stage as GunStage).set_strip(ui._clean_w == w)
 	ui._d_title.text = String(base.name)
 	var tag := tr(Codex._slot_name(base))
 	if unlocked and not Parts.of(key).is_empty():

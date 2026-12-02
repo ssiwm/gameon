@@ -18,6 +18,8 @@ func _init() -> void:
 	reach = Vector2(REACH_X, REACH_Y)
 	models = MODELS
 	work = {"edge": -10.7, "top": 9.7, "front": 6.0, "lean": 26.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
+	# tryb pracy (SERVICE_WORK_PLAN.md D1): 3/4 z wysokości oczu, cały blat w kadrze; między kartą a pracą kamera przechodzi płynnie
+	shot = {"work": {"eye_h": 1.6, "eye_z": 0.75, "fov": 32.0, "aim_h": 0.82, "aim_v": 0.02}}
 	model_check = MODEL_CHECK
 	props = [["table", 0.0], ["stool", 1.4]]   # zapas, gdy brak modeli 3D
 	key_box = Rect2(-14.0, -24.0, 28.0, 24.0)

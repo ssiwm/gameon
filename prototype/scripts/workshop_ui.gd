@@ -116,6 +116,7 @@ const CARD_MAX_W := 0.64               ## R1.4: karta przy stanowisku z ujęciem
 const CARD_MAX_W_LOCKER := 0.46        ## LOCKER_PLAN.md L2: karta szafki węższa — szafka gracza w szerszym pasie (skala karty nie schodzi poniżej ×1)
 const CARD_EDGE := 24.0                ## odstęp karty z boku od krawędzi ekranu
 const StationShot := preload("res://scripts/station_shot.gd")
+const WorkBar := preload("res://scripts/stations/work_bar.gd")
 var _title: Label
 var _sup_sel := 0
 var _arms_body: HBoxContainer
@@ -247,6 +248,11 @@ var _shade: StationScrim              ## tło pod kartą: winieta z wolnym pasem
 const REVEAL_FROM := 0.6
 var _reveal_t := 0.0                  ## s od otwarcia (przenikanie karty ławy)
 var _reveal_cut := false              ## karta ławy wchodzi przenikaniem (bez „Reduce effects”)
+## Tryb pracy (SERVICE_WORK_PLAN.md E1): na czas czyszczenia karta zjeżdża za krawędź, kamera pokazuje stół, a na ekranie zostaje pasek faz
+const SLIDE_TIME := 0.25
+var _slide := 0.0                     ## 0 — karta na miejscu, 1 — za krawędzią
+var _card_rest := Vector2.ZERO        ## miejsce karty bez wysunięcia (pas kamery `focus_band` nie jedzie za kartą)
+var _work_bar: WorkBar
 var _bench_slot := ""
 var _session := 0
 var _selection_revision := 0
@@ -346,6 +352,9 @@ func _ready() -> void:
 	_hint.add_theme_color_override("default_color", UiTheme.TEXT.darkened(0.08))
 	_hint.text = StationKit.tape_text(_controls_hint())
 	tape.add_child(_hint)
+	_work_bar = WorkBar.new()
+	_work_bar.stop_pressed.connect(_interrupt_clean)
+	add_child(_work_bar)
 	_knock_label = UiTheme.label("", 12, UiTheme.DANGER)
 	_knock_label.modulate.a = 0.0
 	add_child(_knock_label)
@@ -588,6 +597,7 @@ func open(mode := "bench") -> void:
 	var allowed := _sup_list()
 	if not allowed.has(_sup_sel) and not allowed.is_empty():
 		_sup_sel = int(allowed[0])
+	_slide = 0.0
 	_bind_station()
 	_set_working(_mode)
 	if _mode == "locker":
@@ -626,8 +636,25 @@ func focus_station() -> Node2D:
 func focus_band() -> Vector2:
 	if not _open or (_mode == "bench" and _page == 0) or size.x <= 0.0:
 		return Vector2.ZERO
-	var r := Rect2(_card.position, _card.size * _card.scale)
+	var r := Rect2(_card_rest, _card.size * _card.scale)
 	return Vector2(0.0, clampf(r.position.x / size.x, 0.0, 1.0)) if _card_right() else Vector2(clampf(r.end.x / size.x, 0.0, 1.0), 1.0)
+
+## Trwa czyszczenie na stole konserwacji: kamera w ujęciu pracy, karta zjechała, widać tylko pasek faz (D3).
+func work_mode() -> bool:
+	return _open and _mode == "service" and _clean_w >= 0
+
+## Postęp czyszczenia 0..1 (−1 — nie czyścimy): stół w świecie u czyszczącego idzie z panelem klatka w klatkę (station_state3d.gd).
+func clean_frac() -> float:
+	return clampf(_clean_t / maxf(_clean_total, 0.001), 0.0, 1.0) if _clean_w >= 0 else -1.0
+
+## Przerwanie czyszczenia ([ENTER], [ESC], klik w pasek faz): broń się składa, karta wraca, postęp przepada.
+func _interrupt_clean() -> void:
+	if _clean_w < 0:
+		return
+	_hold_clean = false
+	_stop_clean()
+	_say(tr("Interrupted — start again to finish."), UiTheme.MUTED)
+	_refresh()
 
 ## Strona karty przy stanowisku z ujęciem: z danych stanowiska (`shot.card`: „left” / „right”), domyślnie po prawej.
 func _card_right() -> bool:
@@ -700,7 +727,11 @@ func _process(delta: float) -> void:
 	if aside:
 		var cw := _card.size.x * card_scale
 		centered.x = roundf(size.x - cw - CARD_EDGE) if _card_right() else CARD_EDGE
-	_card.position = centered
+	_card_rest = centered
+	_slide = move_toward(_slide, 1.0 if work_mode() else 0.0, 1.0 if Settings.fx_mult() <= 0.0 else delta / SLIDE_TIME)
+	var out := (size.x - centered.x + 12.0) if _card_right() else -(centered.x + _card.size.x * card_scale + 12.0)
+	_card.position = centered + Vector2(roundf(out * ease(_slide, 2.2)), 0.0)
+	_work_bar.show_progress(clean_frac() if work_mode() else -1.0, size, _hold_clean)
 	_shade.full = not aside or focus_band().y - focus_band().x < StationShot.MIN_BAND
 	_shade.card = Rect2(_card.position, _card.size * card_scale)
 	_shade.queue_redraw()
@@ -708,7 +739,7 @@ func _process(delta: float) -> void:
 	_reveal_t += minf(delta, 1.0 / 30.0)              # przycięcie przy otwarciu (budowa podglądu) nie przeskakuje przejścia
 	var reveal := smoothstep(REVEAL_FROM, 1.0, _reveal_t / StationShot.TIME) if immersive and _reveal_cut else 1.0
 	_card.modulate.a = reveal
-	_shade.modulate.a = reveal
+	_shade.modulate.a = reveal * (1.0 - _slide)
 
 func _exit_tree() -> void:
 	if _open:
@@ -786,6 +817,11 @@ func _input(event: InputEvent) -> void:
 	var step := _nav_step(event)
 	var accept := event.is_action_pressed("menu_accept")
 	var back := event.is_action_pressed("menu_back")
+	if work_mode():                                        # w trybie pracy karty nie widać: [ENTER] i [ESC] przerywają, reszta nic nie robi
+		if accept or back:
+			_interrupt_clean()
+		get_viewport().set_input_as_handled()
+		return
 	if _mode == "bench" and _page == 0:
 		if event.is_action_pressed("menu_up") or event.is_action_pressed("menu_down"):
 			_move(-1 if event.is_action_pressed("menu_up") else 1)

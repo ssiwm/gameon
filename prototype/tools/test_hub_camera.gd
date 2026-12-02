@@ -12,10 +12,11 @@ extends SceneTree
 ## (5) [STATION-SHOT] ujęcie kamery na stół stanowiska (WORKSHOP_IMMERSION_PLAN.md R1, station_shot.gd) dla każdego stanowiska kryjówki,
 ##     proporcji 16:9, 21:9, 16:10 i szerokości karty (wolny pas 36% i 50% ekranu): blat w środku wolnego pasa i w kadrze w pionie,
 ##     bryła stołu przed kamerą i w kadrze w pionie, gracz przy znaczniku nie zasłania blatu, oko przed płaszczyzną gry na wysokości
-##     stojącego; najazd ≤ 0,45 s i przerywalny, „Reduce effects” — cięcie (StationShot.step). Zbliżenie gry (Settings.CAM_ZOOM) nie zmienia ujęcia — kamera jedzie do stałego kadru.
+##     stojącego; tryb pracy stołu konserwacji (SERVICE_WORK_PLAN.md D1): płótno w kadrze, oko stojącego; najazd ≤ 0,45 s i przerywalny, „Reduce effects” — cięcie (StationShot.step). Zbliżenie gry (Settings.CAM_ZOOM) nie zmienia ujęcia — kamera jedzie do stałego kadru.
 ## godot --headless --path prototype -s tools/test_hub_camera.gd   → ma wypisać PASS
 const SectionCamera := preload("res://scripts/section_camera.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
+const CleanTable := preload("res://scripts/clean_table.gd")
 ## Stanowiska kryjówki: znak mapy → skrypt (jak tools/test_interact.gd)
 const STATIONS := {"p": "res://scripts/locker_station.gd", "j": "res://scripts/service_bench.gd", "h": "res://scripts/workshop.gd",
 	"x": "res://scripts/press_bench.gd", "z": "res://scripts/pyro_bench.gd", "c": "res://scripts/lab_bench.gd", "d": "res://scripts/lathe_bench.gd"}
@@ -213,6 +214,7 @@ func _station_shots(rows: Array) -> void:
 						bad.append("%s: oko %s" % [tag, str(eye)])
 	print("[STATION-SHOT] %d ujęć, najazd %.2f s" % [n, StationShot.TIME])
 	_check(n >= 7 * ASPECTS.size() * BANDS.size() and bad.is_empty(), "[STATION-SHOT] blat w wolnym pasie, stół w kadrze, gracz nie zasłania%s" % ("" if bad.is_empty() else " — " + "; ".join(bad.slice(0, 6))))
+	_work_shot(rows)
 	# waga najazdu z kroków 60 kl./s: pełny najazd w ≤ 0,45 s, odwrót od bieżącej wagi, „Reduce effects” — cięcie
 	var w := 0.0
 	var t_in := 0.0
@@ -227,6 +229,46 @@ func _station_shots(rows: Array) -> void:
 	_check(StationShot.step(0.0, 1.0, 1.0 / 60.0, true) == 1.0 and StationShot.step(1.0, 0.0, 1.0 / 60.0, true) == 0.0, "[STATION-SHOT] Reduce effects — cięcie zamiast najazdu")
 
 ## Tablica stałej z settings.gd (autoload — skrypt `-s` go nie skompiluje, więc czytamy tekst źródła).
+## (5) Tryb pracy stołu konserwacji (SERVICE_WORK_PLAN.md D1, `shot.work`): oko na wysokości oczu, całe płótno z kołyską w kadrze nad paskiem
+## faz (dolne 15% ekranu), szerokość płótna ≥ 45% ekranu; przejście z ujęcia karty (`blend`) zaczyna i kończy dokładnie w obu kadrach.
+func _work_shot(rows: Array) -> void:
+	var bad: Array = []
+	var n := 0
+	for r in rows.size():
+		var c := String(rows[r]).find("j")
+		if c < 0:
+			continue
+		var st: Node2D = load(STATIONS["j"]).new()
+		var marker := Vector2(c * TILE + TILE * 0.5, (r + 1) * TILE)
+		var models: Array = st.get("models")
+		var shot: Dictionary = st.get("shot")
+		st.free()
+		var work: Dictionary = shot.get("work", {})
+		var o := Vector3((marker.x + float(models[0][1])) * PX, -marker.y * PX, float(models[0][2]))
+		for an in ASPECTS:
+			n += 1
+			var asp: float = ASPECTS[an]
+			var fr := StationShot.frame(marker, models, work, asp, Vector2(0.0, 1.0))
+			var lo := Vector2(INF, INF)
+			var hi := Vector2(-INF, -INF)
+			for x in [CleanTable.CANVAS_X.x, CleanTable.CANVAS_X.y]:
+				for z in [CleanTable.CANVAS_Z.x, CleanTable.CANVAS_Z.y]:
+					var q := StationShot.project(o + Vector3(x, CleanTable.CANVAS_Y, z), fr, asp)
+					lo = lo.min(Vector2(q.x, q.y))
+					hi = hi.max(Vector2(q.x, q.y))
+					if q.z <= 0.0:
+						bad.append("%s: płótno za kamerą" % an)
+			var eye_h: float = (fr["eye"] as Vector3).y + marker.y * PX
+			if lo.x < -0.97 or hi.x > 0.97 or lo.y < -0.7 or hi.y > 0.9 or (an == "16:9" and hi.x - lo.x < 0.9):
+				bad.append("%s: płótno %s–%s" % [an, str(lo), str(hi)])
+			if eye_h < 1.45 or eye_h > 1.75 or (fr["eye"] as Vector3).z < 0.3:
+				bad.append("%s: oko %.2f m, z %.2f" % [an, eye_h, (fr["eye"] as Vector3).z])
+			var card := StationShot.frame(marker, models, shot, asp, BANDS[0])
+			if StationShot.blend(card, fr, 0.0) != card or StationShot.blend(card, fr, 1.0) != fr:
+				bad.append("%s: przejście nie kończy w kadrach" % an)
+			print("[STATION-SHOT] praca %s: płótno x %.2f…%.2f, y %.2f…%.2f" % [an, lo.x, hi.x, lo.y, hi.y])
+	_check(n == ASPECTS.size() and bad.is_empty(), "[STATION-SHOT] tryb pracy stołu konserwacji: płótno w kadrze, oko stojącego%s" % ("" if bad.is_empty() else " — " + "; ".join(bad)))
+
 func _settings_array(cname: String) -> Array:
 	var src := FileAccess.get_file_as_string("res://scripts/settings.gd")
 	var re := RegEx.create_from_string("const " + cname + r" := (\[[^\]]*\])")
