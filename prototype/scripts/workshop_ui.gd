@@ -192,6 +192,15 @@ var _head2: HBoxContainer             ## B1: zakładki i złom pod tabliczką �
 var _glow_nodes: Array = []           ## B1: siatki wybranego gniazda na broni w imadle z poświatą
 var _pulled: Dictionary = {}          ## B2: węzeł gniazda broni w imadle → położenie w gnieździe (część wysunięta przy przymiarce)
 var _world_tag: PanelContainer        ## B2: karteczka zmian przy części na filcu
+var _insp_on := false                 ## B3: oględziny w świecie — broń z imadła przed kamerą
+var _insp_k := 0.0                    ## 0 — broń w imadle, 1 — przed kamerą
+var _insp_yaw := 0.0
+var _insp_pitch := 0.0
+var _insp_gun: Node3D                 ## broń, dla której zapamiętano położenie w imadle
+var _insp_base := Transform3D()
+var _insp_center := Vector3.ZERO      ## środek obrysu broni w jej układzie
+const INSP_TIME := 0.3                ## s — wyjęcie z imadła i odłożenie
+const INSP_FILL := 0.92               ## oglądana broń zajmuje tyle szerokości wolnego pasa (obrócona — mniej)
 var _world_tag_text: RichTextLabel
 var _glow_mat: ShaderMaterial
 var _mount_t := 0.0                   ## s od startu montażu w świecie
@@ -771,6 +780,10 @@ func close() -> void:
 	_session += 1
 	_workbench.stage.cancel_mount()
 	_end_mount(true)
+	_insp_on = false
+	_insp_k = 0.0
+	if _insp_gun != null and is_instance_valid(_insp_gun):
+		_insp_gun.transform = _insp_base                        # B3: broń wraca do imadła od razu
 	_workbench.stage.set_rendering(false)
 	_legacy_stage.set_rendering(false)
 	_stop_clean()
@@ -841,8 +854,10 @@ func _process(delta: float) -> void:
 	_card.modulate.a = reveal
 	_shade.modulate.a = reveal * (1.0 - _slide)
 	_world_slots.visible = immersive and _workbench.world and not work_mode() and reveal > 0.98
-	_world_glow(immersive and not work_mode())
-	_world_preview(immersive and not work_mode())
+	_world_inspect(delta, immersive and not work_mode())
+	_world_slots.visible = _world_slots.visible and _insp_k <= 0.0
+	_world_glow(immersive and not work_mode() and _insp_k <= 0.0)
+	_world_preview(immersive and not work_mode() and _insp_k <= 0.0)
 
 func _exit_tree() -> void:
 	if _open:
@@ -906,6 +921,13 @@ func _input(event: InputEvent) -> void:
 		_end_mount()                                       # E5: montaż w świecie — karta wraca; klawisz nic więcej nie robi (karty nie widać)
 		get_viewport().set_input_as_handled()
 		return
+	if _open and _insp_on and event is InputEventMouseMotion and ((event as InputEventMouseMotion).button_mask & MOUSE_BUTTON_MASK_LEFT) != 0 \
+			and get_local_mouse_position().x < focus_band().y * size.x:       # B3: przeciąganie po ławie obraca oglądaną broń
+		var rel := (event as InputEventMouseMotion).relative
+		_insp_yaw = wrapf(_insp_yaw + rel.x * 0.01, -PI, PI)
+		_insp_pitch = clampf(_insp_pitch + rel.y * 0.008, -1.0, 1.0)
+		get_viewport().set_input_as_handled()
+		return
 	if _open and _hold_clean and (event is InputEventKey or event is InputEventJoypadButton) and event.is_action_released("menu_accept"):
 		_hold_clean = false
 		if _clean_w >= 0:                                  # czynność w czasie trzymana klawiszem: puszczenie przerywa (ST-02)
@@ -945,7 +967,10 @@ func _input(event: InputEvent) -> void:
 		elif accept:
 			_act()
 		elif back:
-			close()
+			if _insp_on:
+				_insp_on = false                                     # B3: [ESC] odkłada broń do imadła, drugi zamyka kartę
+			else:
+				close()
 	elif _page == 3:
 		if step != 0 and _look_sel + step >= 0 and _look_sel + step < Look.GENDERS.size() * Look.OUTFITS.size():
 			_look_sel += step
@@ -1198,9 +1223,14 @@ func _connection_lost() -> void:
 		close()
 
 func _inspect() -> void:
+	var was := _opt
 	_opt = -1
 	_selection_revision += 1
 	_workbench.stage.cancel_mount()
+	if _workbench.world and _mode == "bench" and _page == 0:      # B3: oględziny w świecie — [C] wyjmuje broń z imadła i odkłada
+		_insp_on = not _insp_on or was >= 0
+		_insp_yaw = 0.35
+		_insp_pitch = 0.12
 	_refresh()
 
 # ---------------------------------------------------------------- B1: broń w imadle zamiast podglądu (BENCH_WORLD_PLAN.md)
@@ -1365,3 +1395,53 @@ func _world_preview(on: bool) -> void:
 	_world_tag.reset_size()
 	_world_tag.position = Vector2(clampf(at.x - _world_tag.size.x * 0.5, 6.0, focus_band().y * size.x - _world_tag.size.x - 6.0),
 		clampf(at.y + 26.0, 6.0, size.y - _world_tag.size.y - 6.0))
+
+## B3: oględziny w świecie — broń wychodzi z imadła i unosi się przed kamerę (INSP_TIME), mysz (przeciąganie po ławie) i prawa gałka pada
+## obracają ją wokół środka; [C] albo [ESC] odkłada. Wybór części kończy oględziny. Przy „Reduce effects” bez przejścia.
+func _world_inspect(delta: float, on: bool) -> void:
+	var gun := _bench_world_gun()
+	if gun != _insp_gun:                                    # nowa broń w imadle (zmiana wyboru, przebudowa stołu)
+		_insp_gun = gun
+		_insp_k = 0.0
+		if gun != null:
+			_insp_base = gun.transform
+			var box := AABB()
+			var first := true
+			for mi in gun.find_children("*", "MeshInstance3D", true, false):
+				var b: AABB = GunModel._xf_in(mi as Node3D, gun) * (mi as MeshInstance3D).get_aabb()
+				box = b if first else box.merge(b)
+				first = false
+			_insp_center = box.get_center()
+	if _opt >= 0:
+		_insp_on = false
+	var want := 1.0 if _insp_on and on and gun != null else 0.0
+	var k0 := _insp_k
+	_insp_k = want if Settings.fx_mult() <= 0.0 else move_toward(_insp_k, want, delta / INSP_TIME)
+	if gun == null or not is_instance_valid(gun):
+		return
+	if _insp_k <= 0.0:
+		if k0 > 0.0:
+			gun.transform = _insp_base
+		return
+	var pad := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if pad.length() > 0.25:
+		_insp_yaw = wrapf(_insp_yaw + pad.x * 2.2 * delta, -PI, PI)
+		_insp_pitch = clampf(_insp_pitch + pad.y * 1.6 * delta, -1.0, 1.0)
+	var aspect := size.x / maxf(size.y, 1.0)
+	var fr: Dictionary = _station.focus_frame(aspect, focus_band(), 0.0)
+	var eye: Vector3 = fr["eye"]
+	var cam: Basis = fr["basis"]
+	var parent := gun.get_parent() as Node3D
+	var band := focus_band()
+	var th := tan(deg_to_rad(float(fr["fov"]) * 0.5))
+	var u := (band.x + band.y) - 1.0                        # środek wolnego pasa w −1…1 — broń nie wchodzi pod kartę
+	var frac := maxf(0.2, band.y - band.x)
+	var length: float = GunStage.stable_bounds(String(Weapons.def(int(LIST[_sel])).key)).size.x
+	var dist := maxf(0.35, length / (INSP_FILL * frac * 2.0 * th * aspect))
+	var target := eye + cam * Vector3(u * th * aspect * dist, 0.0, -dist)
+	var turn := Basis(Vector3.UP, _insp_yaw) * Basis(Vector3.RIGHT, _insp_pitch)
+	var b := turn * _insp_base.basis
+	var world := Transform3D(b, target - b * _insp_center)
+	var local := parent.global_transform.affine_inverse() * world
+	var s := smoothstep(0.0, 1.0, _insp_k)
+	gun.transform = Transform3D(_insp_base.basis.slerp(local.basis, s), _insp_base.origin.lerp(local.origin, s))

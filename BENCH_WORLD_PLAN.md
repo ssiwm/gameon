@@ -1,7 +1,7 @@
 # Ława w świecie — warsztat ARMS wokół ujęcia imadła (stanowiska Kryjówki, etap 4)
 
 **Stan (2026-12-02):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione); B0 zrobione — czytelność przyjęta, D5 zmienione
-po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 wdrożone w 1.7.753, B1b w 1.7.754, B2 w 1.7.755. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
+po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 wdrożone w 1.7.753, B1b w 1.7.754, B2 w 1.7.755, B3 w 1.7.756. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
 Kontynuuje `WORKSHOP_IMMERSION_PLAN.md` (R1 najazd kamery, R3 spike „ława w świecie” przegrany 2026-11-28), `WORKSHOP_HANDS_PLAN.md`
 (I1 broń w imadle, I2 przejście w matę, I4 montaż wg gniazda) i `SERVICE_WORK_PLAN.md` (E1–E5). Zmienia się **tylko prezentacja i obsługa
 karty ARMS**: `Scrap.*`, `Profile.*` (montaż, zestawy), ceny, zakupy przez serwer i wynik montażu zostają (GDD §16.0a).
@@ -162,6 +162,11 @@ kupiona — cenę i stan mówi karteczka.
   (zakres jak dziś w podglądzie), [C] / [ESC] odkłada do imadła. Karta zostaje, część na filcu znika na czas oględzin.
 
 **Testy:** `--workshoptest`: oględziny wchodzą i wychodzą, broń wraca dokładnie do imadła, obrót w zakresie, broń nie wchodzi w blat.
+
+**Wdrożone w 1.7.756.** `workshop_ui.gd` `_world_inspect`: broń z imadła (0,3 s) w środek wolnego pasa, w odległości, przy której zajmuje
+92 % jego szerokości; przeciąganie myszą po ławie i prawa gałka obracają ją wokół środka obrysu (pochylenie ±1 rad); [C] albo [ESC] odkłada
+(drugie [ESC] zamyka kartę), wybór części i zamknięcie karty też; przycisk „Oględziny” w karcie zawsze czynny. Na czas oględzin bez etykiet
+gniazd, poświaty i części na filcu. Odstępstwo: bez sprawdzania blatu — broń przed kamerą wisi nad ławą w pasie, obrót wokół jej środka.
 
 ### B4 — broń biała w imadle, koniec podglądu (średni)
 

@@ -1892,6 +1892,37 @@ func _bench_world() -> void:
 		fails.append("przymiarka: część zostaje na filcu po zatwierdzeniu montażu")
 	ui._end_mount()
 	Profile.set_fit("m83", "feed", "")
+	# B3: oględziny — [C] wyjmuje broń z imadła (przed kamerę, w wolnym pasie), obrót, [C] odkłada dokładnie w imadło; wybór części kończy
+	ui._process(0.0)
+	st.sync(0.0)
+	ui._process(0.0)
+	var g3: Node3D = st.bench_gun_node()
+	var home: Transform3D = g3.transform if g3 != null else Transform3D()
+	ui._inspect()
+	for i in 12:
+		ui._process(0.05)
+	var aspect3: float = ui.size.x / ui.size.y
+	var fr3: Dictionary = bench.focus_frame(aspect3, ui.focus_band(), 0.0)
+	var c3 := StationShot.project(g3.global_transform * ui._insp_center, fr3, aspect3) if g3 != null else Vector3.ZERO
+	var u3 := (c3.x + 1.0) * 0.5
+	if g3 == null or not ui._insp_on or ui._insp_k < 1.0 or g3.transform.origin.distance_to(home.origin) < 0.05 or u3 < ui.focus_band().x or u3 > ui.focus_band().y or ui._world_slots.visible:
+		fails.append("oględziny: broń nie wyszła z imadła w wolny pas (u %.2f, k %.2f)" % [u3, ui._insp_k])
+	ui._insp_yaw = 1.2
+	ui._process(0.05)
+	var turned := g3 != null and not g3.transform.basis.is_equal_approx(home.basis)
+	ui._inspect()
+	for i in 12:
+		ui._process(0.05)
+	if not turned or g3 == null or ui._insp_on or not g3.transform.is_equal_approx(home):
+		fails.append("oględziny: obrót albo powrót do imadła (obrót %s)" % str(turned))
+	ui._inspect()
+	ui._process(0.05)
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
+	for i in 12:
+		ui._process(0.05)
+	if ui._insp_on or (g3 != null and not g3.transform.is_equal_approx(home)):
+		fails.append("oględziny: wybór części nie odkłada broni")
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": ""}))
 	ui._mount_w = Weapons.M83                                  # tryb pracy (montaż): bez etykiet
 	ui._mount_t = -1.0e9
 	ui._process(0.0)
@@ -1903,7 +1934,7 @@ func _bench_world() -> void:
 	r.queue_free()
 	Scrap.parts = saved_parts
 	Scrap.unlocked = saved_unlocked
-	check("ława w świecie (B1, B2): %d broni w imadle (także biała), kadr w pasie obok karty, etykiety gniazd w pasie, klik w etykietę, poświata gniazda, przymiarka (część na filcu, wysunięta część gniazda, karteczka, fabryczna — nic, montaż zabiera część), bez etykiet przy montażu%s"
+	check("ława w świecie (B1–B3): %d broni w imadle (także biała), kadr w pasie obok karty, etykiety gniazd w pasie, klik w etykietę, poświata gniazda, przymiarka (część na filcu, wysunięta część gniazda, karteczka, fabryczna — nic, montaż zabiera część), oględziny B3 (broń z imadła w pas, obrót, powrót, wybór części odkłada), bez etykiet przy montażu%s"
 		% [runs, "" if fails.is_empty() else " — " + "; ".join(fails.slice(0, 6))], runs >= 10 and fails.is_empty())
 
 ## Szafki osobiste (WORKSHOP_HANDS_PLAN.md I6, station_state3d.gd): cztery drzwi w modelu, szafka P1 otwiera się, gdy gracz pracuje przy szafkach,
