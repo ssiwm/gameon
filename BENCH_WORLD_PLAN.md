@@ -1,7 +1,7 @@
 # Ława w świecie — warsztat ARMS wokół ujęcia imadła (stanowiska Kryjówki, etap 4)
 
 **Stan (2026-12-02):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione); B0 zrobione — czytelność przyjęta, D5 zmienione
-po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 wdrożone w 1.7.753, B1b w 1.7.754, B2 w 1.7.755, B3 w 1.7.756. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
+po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 wdrożone w 1.7.753, B1b w 1.7.754, B2 w 1.7.755, B3 w 1.7.756, B4 w 1.7.757 — plan zakończony. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
 Kontynuuje `WORKSHOP_IMMERSION_PLAN.md` (R1 najazd kamery, R3 spike „ława w świecie” przegrany 2026-11-28), `WORKSHOP_HANDS_PLAN.md`
 (I1 broń w imadle, I2 przejście w matę, I4 montaż wg gniazda) i `SERVICE_WORK_PLAN.md` (E1–E5). Zmienia się **tylko prezentacja i obsługa
 karty ARMS**: `Scrap.*`, `Profile.*` (montaż, zestawy), ceny, zakupy przez serwer i wynik montażu zostają (GDD §16.0a).
@@ -176,6 +176,13 @@ gniazd, poświaty i części na filcu. Odstępstwo: bez sprawdzania blatu — br
 
 **Testy:** `--workshoptest`: broń biała w imadle i montaż ostrza, Reduce effects — części od razu na miejscach, brak `bench_mode`;
 `test_weapons.sh` (montaż po odpowiedzi hosta).
+
+**Wdrożone w 1.7.757.** Maczeta i kilof montują się na ławie tak jak broń palna (`world_mount_ok`, `MountJob.parse_act`, także u kolegów).
+Kilof stoi w imadle odwrócony (`VISE_FLIP`) — w swoim układzie ma głowicę w dół i stał na niej na blacie; jego części schodzą w górę, nie
+w blat, a kadr oddala się do wysokości głowicy (`FIT_TALL`). Przy krótkiej broni stara część ląduje najdalej przy jej lewym końcu (rękojeść
+maczety wychodziła poza ekran). „Reduce effects” i wyłączone animacje: broń w imadle od razu z nową częścią, dźwięk i pieczątka od razu.
+`gun_stage.gd` bez `bench_mode`, tacy, maty i `animate_mount` (ok. 360 linii mniej). Odstępstwo: panel ławy trzyma ukryty, nierenderujący
+`GunStage` jako wybór gniazd (`slot_at`, `_hl`) — zostaje też dla pracowni i tokarki.
 
 ## 6. Ryzyka
 

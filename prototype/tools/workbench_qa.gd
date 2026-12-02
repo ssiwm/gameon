@@ -210,7 +210,7 @@ func _run() -> void:
 	result["viewport_rect"] = str(root.get_visible_rect())
 	result["layout_ok"] = root.get_visible_rect().grow(1).encloses(card_rect) and root.get_visible_rect().grow(1).encloses(ui._action.get_global_rect())
 	result["stage_pixels"] = [ui._d_stage._vp.size.x, ui._d_stage._vp.size.y]
-	result["mount_time"] = ui._d_stage._mount_time
+	result["mount_world"] = ui._mount_w                  # BENCH_WORLD_PLAN.md B4: montaż gra na ławie w świecie
 	var file := FileAccess.open(_out.get_basename() + ".json", FileAccess.WRITE)
 	file.store_string(JSON.stringify(result, "\t"))
 	file.close()

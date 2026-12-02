@@ -24,7 +24,7 @@ func _init() -> void:
 	models = MODELS
 	work = {"edge": -9.5, "top": 13.1, "front": 4.3, "lean": 22.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	# I2 (WORKSHOP_HANDS_PLAN.md): najazd prawie z góry na filc ławy (blat 1,07 m) — na końcu karta ARMS wchodzi przenikaniem
-	# (workshop_ui.gd `_reveal`), a mata podglądu ma kolor filcu i lampy roboczej (gun_stage.gd BENCH_FELT, LAMP_WORK)
+	# (workshop_ui.gd `_reveal`); od BENCH_WORLD_PLAN.md B1 strona ARMS ma własne ujęcie 3/4 na broń w imadle (`arms_shot`)
 	shot = {"eye_h": 2.55, "eye_z": 0.55, "aim_h": 1.07, "aim_v": 0.0, "fov": 46.0, "top": true,
 		# montaż w świecie (SERVICE_WORK_PLAN.md E5): karta zjeżdża, kamera schodzi z góry do 3/4 na broń w imadle i filc obok
 		"work": {"eye_h": 1.5, "eye_z": 0.55, "fov": 28.0, "aim_h": 1.1, "aim_v": 0.0, "aim_x": -1.5}}
@@ -47,6 +47,7 @@ func _build_props(has_models: bool) -> void:
 ## Ujęcie ARMS (BENCH_WORLD_PLAN.md B1): kamera świata w 3/4 na broń w imadle, kadr dopasowany do broni ze wszystkimi jej częściami
 ## (`GunStage.stable_bounds` — kadr nie skacze przy zmianie części, tylko przy zmianie broni): broń zajmuje FIT_FILL wolnego pasa obok karty.
 const FIT_FILL := 0.86
+const FIT_TALL := 0.55                   ## wysoka broń (kilof): najwyżej tyle wysokości kadru — nad głowicą miejsce na zdejmowanie
 const FIT_FOV := 28.0
 const FIT_MIN := 0.6                    ## m — kamera nie bliżej broni (pistolet)
 const FIT_TILT := 0.22                  ## oko wyżej niż broń o tyle × odległość — z lekka z góry, przy krótkiej broni nie z lotu ptaka
@@ -67,7 +68,7 @@ func arms_shot(key: String, aspect: float, band: Vector2) -> Dictionary:
 	var box: AABB = GunStage.stable_bounds(key)
 	var frac := maxf(0.2, band.y - band.x) if band.y > band.x else 1.0
 	var th := tan(deg_to_rad(FIT_FOV * 0.5))
-	var dist := maxf(FIT_MIN, box.size.x / (FIT_FILL * frac * 2.0 * th * aspect))
+	var dist := maxf(maxf(FIT_MIN, box.size.x / (FIT_FILL * frac * 2.0 * th * aspect)), box.size.y / (FIT_TALL * 2.0 * th))
 	var aim := TOP_M + 0.012 + box.size.y * 0.5
 	return {"eye_h": aim + FIT_TILT * dist, "eye_z": float(MODELS[0][2]) + GUN_Z * StationShot.PX + dist, "fov": FIT_FOV, "aim_h": aim,
 		"aim_v": 0.0, "aim_x": GUN_X}

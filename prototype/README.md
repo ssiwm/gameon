@@ -548,18 +548,18 @@ Testy obejmują rzeczywiste gabloty, odległość, blokady, klawiaturę/akcje pa
 
 ### Immersyjna ława ARMS od 1.7.385
 
-Duży model broni leży na macie 3D; wybrana część ma osobny podgląd na stalowej tacy. Boczny stojak przełącza noszoną broń i pełną zbrojownię. Kliknięcie powierzchni części, numeru gniazda lub przycisku pod modelem wybiera to samo gniazdo. Przeciągnięcie obraca broń; nieruchome oględziny i ograniczenie ruchu ułatwiają pracę.
+Broń stoi w imadle na ławie w świecie (od 1.7.753; do 1.7.752 leżała na macie w podglądzie karty), a wybrana część leży przed nią na filcu. Boczny stojak przełącza noszoną broń i pełną zbrojownię. Kliknięcie powierzchni części, numeru gniazda lub przycisku pod modelem wybiera to samo gniazdo. Przeciągnięcie obraca broń; nieruchome oględziny i ograniczenie ruchu ułatwiają pracę.
 
 Oględziny pokazują faktyczny montaż. Wybór wariantu tworzy jawny podgląd bez zmiany profilu, nabojów i portfela. Papierowa karta pokazuje cztery główne zmiany z podpisami „Korzyść” / „Kompromis”, a wszystkie parametry są dostępne osobno. Porównanie korzysta z pełnej konfiguracji i aktualnie załadowanej amunicji; zużycie, temperatura, wprawa i sytuacja podczas strzelania nadal należą do kontrolera broni.
 
 Góra / dół wybiera broń, lewo / prawo gniazdo, 1 / 2 wariant; Enter zatwierdza, C przywraca oględziny, R wybiera miejsce zapisu / zapisuje aktualny zestaw. V przełącza pełne parametry, PageUp / PageDown przewijają kartę. Pad: D-pad, X / Y, A, R3 / L3, Back do parametrów, oś pionowa prawego drążka do przewijania oraz barki do zakładek. Etykiety korzystają z rejestru `actions.gd`. Koszt i główna akcja pozostają poza przewijaną treścią. EN i PL.
 
-Zakup nadal rozstrzyga `Scrap`, montaż posiadanej części `Profile`. Animacja ze zrzutu konfiguracji sprzed operacji rusza po powodzeniu, nigdy nie zatwierdza ponownie ani nie dodaje kosztu. Od 1.7.740 (`WORKSHOP_HANDS_PLAN.md` I4, `gun_stage.gd` `MOUNT_STYLE`) ruch zależy od gniazda: magazynek wypada i wchodzi z zakołysaniem, lufa i wylot się wykręcają, celownik zsuwa po szynie, kolbę wybija wybijak; stara część w pełnej skali ląduje na tacy i tam zostaje, nowa przychodzi z tacy; 1,2 s, dowolny klawisz albo klik kończy od razu, napis „Zamontowano” po animacji, dźwięki przy stole w świecie. Od 1.7.752 (`SERVICE_WORK_PLAN.md` E5,
+Zakup nadal rozstrzyga `Scrap`, montaż posiadanej części `Profile`. Animacja ze zrzutu konfiguracji sprzed operacji rusza po powodzeniu, nigdy nie zatwierdza ponownie ani nie dodaje kosztu. Od 1.7.740 (`WORKSHOP_HANDS_PLAN.md` I4, dziś `mount_job.gd` `MOUNT_STYLE`) ruch zależy od gniazda: magazynek wypada i wchodzi z zakołysaniem, lufa i wylot się wykręcają, celownik zsuwa po szynie, kolbę wybija wybijak; stara część w pełnej skali ląduje na tacy i tam zostaje, nowa przychodzi z tacy; 1,2 s, dowolny klawisz albo klik kończy od razu, napis „Zamontowano” po animacji, dźwięki przy stole w świecie. Od 1.7.752 (`SERVICE_WORK_PLAN.md` E5,
 `mount_job.gd`, `mount_table.gd`) broń palna montuje się na ławie w świecie: karta zjeżdża (tryb pracy jak przy czyszczeniu), kamera schodzi z góry do 3/4 na imadło
 (`shot.work` ławy), w imadle stoi broń wybrana na karcie już z nową częścią, stara schodzi z gniazda w stylu gniazda i ląduje na filcu bokiem, nowa podnosi się
 z filcu i wchodzi do gniazda; 2,8 s z dojazdem kamery, pasek faz „Zdejmowanie / Wymiana / Zakładanie”, dowolny klawisz albo klik pomija, karta wraca z pieczątką
-„ZAMONTOWANO”. Koledzy widzą to samo z `station_act` („mount|broń|przed|po”, potem „gun|broń”). Broń biała, „Reduce effects” i wyłączone animacje karty —
-podgląd jak dotąd; lokalny gracz znika z ujęcia pracy ławy (stałby przed imadłem). Od 1.7.753 (`BENCH_WORLD_PLAN.md` B1) cała karta ARMS
+„ZAMONTOWANO”. Koledzy widzą to samo z `station_act` („mount|broń|przed|po”, potem „gun|broń”). Od 1.7.757 (`BENCH_WORLD_PLAN.md` B4) także
+broń biała (kilof w imadle głowicą nad blatem); przy „Reduce effects” i wyłączonych animacjach karty broń w imadle ma nową część od razu, bez ruchu; lokalny gracz znika z ujęcia pracy ławy (stałby przed imadłem). Od 1.7.753 (`BENCH_WORLD_PLAN.md` B1) cała karta ARMS
 stoi z boku (ok. 40 % ekranu, nagłówek w dwóch wierszach, karta ewidencyjna pod zamówieniem części), a broń wybrana na karcie — także
 biała — stoi w imadle na ławie w świecie zamiast w podglądzie: kamera w 3/4 z kadrem dopasowanym do broni ze wszystkimi częściami
 (`workshop.gd` `arms_shot`), etykiety gniazd wiszą nad bronią z rzutu kamery świata i są klikalne, wybrane gniazdo świeci na broni,

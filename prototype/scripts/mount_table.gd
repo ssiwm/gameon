@@ -46,6 +46,9 @@ func build(holder: Node3D, gun_node: Node3D, gun_key: String, before: Array, aft
 		for pair in [[outgoing, String(ch[1]), true], [gun, String(ch[2]), false]]:
 			for node in MountJob.slot_targets(pair[0], gun_key, String(pair[1]), slot):
 				var it := MountJob.mount_item(node as Node3D, slot, style, bool(pair[2]))
+				var dir_w: Vector3 = (node as Node3D).get_parent().global_transform.basis * (it["dir"] as Vector3)
+				if style != "drop" and dir_w.normalized().y < -0.5:     # broń odwrócona w imadle (kilof, B4): zdejmowanie w górę, nie w blat
+					it["dir"] = -(it["dir"] as Vector3)
 				if bool(pair[2]):
 					olds.append(node)
 				items.append(it)
