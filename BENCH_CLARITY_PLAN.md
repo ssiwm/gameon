@@ -1,6 +1,6 @@
 # Ława ARMS — przejrzystość karty i zachęta do modyfikacji
 
-**Stan (2026-12-02):** plan zatwierdzony wg rekomendacji. C1 i C2 wdrożone w 1.7.759 (PR #907), C3 w 1.7.760, C4–C5 czekają.
+**Stan (2026-12-02):** plan zatwierdzony wg rekomendacji. C1 i C2 wdrożone w 1.7.759 (PR #907), C3 w 1.7.760 (PR #908), C4 w 1.7.761, C5 czeka.
 Podstawa: 1.7.758 (`BENCH_WORLD_PLAN.md` zakończony, broń w imadle na ławie w świecie). Zmienia się **tylko prezentacja** karty
 ARMS (`gunsmith_panel.gd`, `bench_view.gd`). Ceny, zakupy przez serwer, montaż i `Profile.*` zostają.
 
@@ -65,7 +65,11 @@ metryki (VU, zabójstwa, wprawa obok siebie) wystarczyły, żeby karta w zwykły
 - Przycisk z ceną. Przy braku złomu pasek „57 / 95, brakuje 38” zamiast martwego przycisku. Zdanie „Kupione części zostają —
   wymiana kupionej jest za darmo”.
 
-### C4 — gniazda i klawisze
+### C4 — gniazda i klawisze (1.7.761)
+
+Wdrożone: `gunsmith_panel.gd` `_ident`, `_slot_tile`, `_sets`; `bench_view.gd` `hint` i dane kafli (`owned`, `total`, `new`);
+`workshop_ui.gd` `_refresh` odświeża taśmę ławy. Zabójstwa i wprawa przeszły z karty do paska identyfikacji (jasny atrament na ciemnym
+tle), więc pieczątka „ZAMONTOWANO” stoi przy VU. Taśma: część, gniazdo, montaż (tylko gdy przycisk akcji jest czynny), broń, wyjście.
 
 - Kafle gniazd z zamontowaną częścią i licznikiem „kupione / wszystkie” oraz kropką „nowe”.
 - Pasek identyfikacji broni w nagłówku: nazwa, stan, wprawa, zabójstwa.

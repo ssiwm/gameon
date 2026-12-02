@@ -1158,6 +1158,8 @@ func _refresh() -> void:
 	if _open:
 		for b in [_action, _s_action, _p_action, _l_action]:
 			_dress_action(b)
+		if _mode == "bench" and _page == 0:                  # BENCH_CLARITY_PLAN.md C4: taśma ławy zależy od tego, czy montaż jest możliwy
+			_hint.text = StationKit.tape_text(_controls_hint())
 
 func _refresh_body() -> void:
 	if not _open:
