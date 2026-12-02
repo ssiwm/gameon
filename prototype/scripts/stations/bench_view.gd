@@ -719,8 +719,13 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		var fitted := Profile.fitted(key, String(slot))
 		var name := tr("Sets") if slot == "preset" else _slot_label(key, String(slot))
 		var short_name: String = name if ui.SLOT_LABELS.has("%s:%s" % [key, slot]) else {"stock": tr("Grip") if cur.is_melee() else tr("Stock"), "optic": tr("Sight"), "preset": tr("Sets")}.get(slot, name)
+		# C4: kafel gniazda — ile części kupionych (fabryczna się liczy) na ile wszystkich, kropka „nowe” przy nieoglądanej części
+		var in_slot: Array = Parts.in_slot(key, String(slot)) if slot != "preset" else []
+		var owned := 1 + in_slot.filter(func(pp: Dictionary) -> bool: return Scrap.has_part(String(pp["id"]))).size()
 		slots.append({"id": slot, "name": name, "short": short_name,
-			"fitted": tr("Factory") if fitted == "" else tr(String(Parts.get_part(fitted)["name"]))})
+			"fitted": tr("Factory") if fitted == "" else tr(String(Parts.get_part(fitted)["name"])),
+			"owned": owned if slot != "preset" else 0, "total": in_slot.size() + 1 if slot != "preset" else 0,
+			"new": in_slot.any(func(pp: Dictionary) -> bool: return Profile.is_new("part:" + String(pp["id"])))})
 	if ui._bench_slot == "" and not slots.is_empty():
 		ui._bench_slot = String(slots[0]["id"])
 	var records: Array = []
@@ -1427,12 +1432,16 @@ func _on_part_result(id: String, ok: bool, reason: String) -> void:
 	else:
 		ui._refresh()
 
-## Taśma sterowania ławy ARMS (workshop_ui.gd `_controls_hint` wybiera widok stanowiska).
+## Taśma sterowania ławy ARMS (workshop_ui.gd `_controls_hint` wybiera widok stanowiska). C4: tylko akcje, które teraz coś robią —
+## część, gniazdo, montaż (gdy przycisk akcji jest czynny), broń, wyjście; oględziny i zakładki mają własne przyciski na karcie.
 func hint(pad: bool) -> String:
-	return tr("%s weapon · %s slot · %s / %s part · %s fit · %s inspect · %s tabs · %s close") % [
-		ui._cap("menu_up", pad) + "/" + ui._cap("menu_down", pad), ui._cap("menu_left", pad) + "/" + ui._cap("menu_right", pad),
-		ui._cap("menu_slot_1", pad), ui._cap("menu_slot_2", pad), ui._cap("menu_accept", pad), ui._cap("menu_inspect", pad),
-		ui._cap("menu_tab", pad), ui._cap("menu_back", pad)]
+	var parts: Array = [tr("%s part") % (ui._cap("menu_slot_1", pad) + " / " + ui._cap("menu_slot_2", pad)),
+		tr("%s slot") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))]
+	if ui._action != null and ui._action.visible and not ui._action.disabled and ui._action.modulate.a > 0.5:
+		parts.append(tr("%s fit") % ui._cap("menu_accept", pad))
+	parts.append(tr("%s weapon") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
+	parts.append(tr("%s close") % ui._cap("menu_back", pad))
+	return " · ".join(parts)
 
 ## Zakładka ARMS: siatka broni, kartka „do zrobienia” stołu konserwacji, karta szczegółów, pracownia / tokarka i ława rusznikarza.
 func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:

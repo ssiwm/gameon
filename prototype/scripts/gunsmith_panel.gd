@@ -19,6 +19,7 @@ signal foley(key: String, variants: int, vol_db: float, pitch: float)
 
 const CARD_ROW_W := 139.0              ## szerokość wiersza karty ewidencyjnej (karta bez marginesu na suwak)
 const ORDER_ROW_H := 19.0              ## wysokość wiersza zamówienia (Widgets.OrderRow)
+const SLOT_TILE_H := 28.0             ## C4: kafel gniazda — nazwa i zamontowana część w dwóch wierszach
 const BARS := 4                        ## C3: tyle słupków porównania na karcie; reszta pod [V]
 const ORDER_ROWS := 5                  ## BENCH_CLARITY_PLAN.md C2: tyle wierszy zamówienia bez przewijania; zamówienie nie rośnie ponad treść
 
@@ -41,8 +42,9 @@ var _summary_scroll: ScrollContainer
 var _scroll_fraction := 0.0
 var _details: Button
 var _scroll_hint: Label
-var _motion: Button
 var _inspect: Button
+var _sets: Button                      ## BENCH_CLARITY_PLAN.md C4: „Zestawy” przy nazwie broni (dawniej piąta zakładka gniazd)
+var _ident: HBoxContainer              ## C4: pasek identyfikacji pod nazwą — stan i nabój, zabójstwa, wprawa (każde raz)
 var _save: Button
 var _overlay: Control
 var _hotspots: Array = []
@@ -70,6 +72,7 @@ var _mastery_cap: Label
 ## Zabójstwa kreskami po pięć (cztery pionowe i skos), najwyżej 40 kresek, reszta jako „+N”.
 class Tally extends Control:
 	var count := 0
+	var ink := UiTheme.INK                                   ## C4: w nagłówku na ciemnym tle — jasny atrament
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(0, 16)
@@ -79,25 +82,26 @@ class Tally extends Control:
 		for g in range(0, n, 5):
 			var k := mini(5, n - g)
 			for i in mini(k, 4):
-				draw_line(Vector2(x + i * 4.0, 2), Vector2(x + i * 4.0 - 1.0, 14), UiTheme.INK, 1.6)
+				draw_line(Vector2(x + i * 4.0, 2), Vector2(x + i * 4.0 - 1.0, 14), ink, 1.6)
 			if k == 5:
-				draw_line(Vector2(x - 3.0, 12), Vector2(x + 15.0, 4), UiTheme.INK, 1.6)
+				draw_line(Vector2(x - 3.0, 12), Vector2(x + 15.0, 4), ink, 1.6)
 			x += 24.0
 		if count > 40:
-			draw_string(UiTheme.mono_font(), Vector2(x, 13), "+%d" % (count - 40), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UiTheme.INK)
+			draw_string(UiTheme.mono_font(), Vector2(x, 13), "+%d" % (count - 40), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, ink)
 		if count == 0:
-			draw_string(UiTheme.mono_font(), Vector2(2, 12), "—", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UiTheme.INK_MUTED)
+			draw_string(UiTheme.mono_font(), Vector2(2, 12), "—", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(ink, 0.6))
 
 ## Wprawa: pięć kółek, wypełnione do osiągniętego stopnia (fioletowy tusz jak pieczątki).
 class MasteryRings extends Control:
 	var level := 0
+	var empty := UiTheme.INK_MUTED                          ## C4: puste kółko na ciemnym tle nagłówka
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(0, 16)
 	func _draw() -> void:
 		for i in 5:
 			var c := Vector2(8.0 + i * 18.0, 8.0)
-			draw_arc(c, 6.5, 0, TAU, 18, Color(StationKit.STAMP_INK, 0.9) if i < level else UiTheme.INK_MUTED, 1.5, true)
+			draw_arc(c, 6.5, 0, TAU, 18, Color(StationKit.STAMP_INK, 0.9) if i < level else empty, 1.5, true)
 			if i < level:
 				draw_circle(c, 4.0, Color(StationKit.STAMP_INK, 0.85))
 
@@ -138,12 +142,17 @@ func _ready() -> void:
 	_title = UiTheme.heading("", 17, UiTheme.ACCENT)
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title)
+	_sets = _button(tr("Sets"), func(): slot_selected.emit("preset"))
+	_sets.tooltip_text = tr("Your saved sets of parts for this gun.")
+	_sets.visible = false
+	head.add_child(_sets)
 	_inspect = _button(tr("Inspect"), func(): inspect_requested.emit())
 	head.add_child(_inspect)
-	_motion = _button(tr("Animations: on"), _toggle_motion)
-	_motion.tooltip_text = tr("Part pull-out, camera drift and the mount animation on the bench (reduced motion turns them off).")
-	head.add_child(_motion)
+	# C4: „Animacje” wyłączają ustawienia („Reduce effects”), nie przycisk przy ławie
 	middle.add_child(head)
+	_ident = HBoxContainer.new()
+	_ident.add_theme_constant_override("separation", 14)
+	middle.add_child(_ident)
 	stage = GunStage.new()
 	stage.modulate = Color(0.86, 0.85, 0.8)               # mata przyciemniona — światło lampy pada na metrykę i zawieszki (ST-01)
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -193,11 +202,9 @@ func _ready() -> void:
 	_part_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	card.add_child(_part_title)
 	_state.add_theme_font_override("font", UiTheme.whisper_font())
-	_meta = _ink("", 8)
-	_meta.add_theme_font_override("font", UiTheme.whisper_font())
-	_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_meta.max_lines_visible = 3
-	card.add_child(_meta)
+	_meta = UiTheme.ink("", 8, UiTheme.TEXT)                 # C4: stan i nabój w pasku identyfikacji (jasno na ciemnym tle)
+	_meta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ident.add_child(_meta)
 	# C3: metryka w jednym rzędzie (VU, zabójstwa, wprawa), na wąskiej karcie zawija się — słupki porównania mieszczą się bez przewijania
 	var record := HFlowContainer.new()
 	record.add_theme_constant_override("h_separation", 14)
@@ -217,26 +224,28 @@ func _ready() -> void:
 	_vu_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_vu_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_vu.add_child(_vu_text)
-	var kills_box := VBoxContainer.new()
-	kills_box.add_theme_constant_override("separation", 2)
-	record.add_child(kills_box)
-	_tally_cap = UiTheme.mono(_ink("", 7))
-	_tally_cap.custom_minimum_size.x = 0
-	_tally_cap.add_theme_color_override("font_color", UiTheme.INK_MUTED)
+	var kills_box := HBoxContainer.new()                     # C4: zabójstwa i wprawa w pasku identyfikacji (nie na karcie części)
+	kills_box.add_theme_constant_override("separation", 5)
+	_ident.add_child(kills_box)
+	_tally_cap = UiTheme.mono(UiTheme.ink("", 7, UiTheme.MUTED))
+	_tally_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	kills_box.add_child(_tally_cap)
 	_tally = Tally.new()
-	_tally.custom_minimum_size.x = 120
+	_tally.ink = UiTheme.TEXT
+	_tally.custom_minimum_size.x = 48
+	_tally.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	kills_box.add_child(_tally)
-	var mastery_box := VBoxContainer.new()
-	mastery_box.add_theme_constant_override("separation", 2)
-	record.add_child(mastery_box)
-	_mastery_cap = UiTheme.mono(_ink("", 7))
-	_mastery_cap.custom_minimum_size.x = 0
-	_mastery_cap.add_theme_color_override("font_color", UiTheme.INK_MUTED)
+	var mastery_box := HBoxContainer.new()
+	mastery_box.add_theme_constant_override("separation", 5)
+	_ident.add_child(mastery_box)
+	_mastery_cap = UiTheme.mono(UiTheme.ink("", 7, UiTheme.MUTED))
+	_mastery_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_mastery_cap.mouse_filter = Control.MOUSE_FILTER_PASS                       # podpowiedź: co daje stopień wprawy (C2)
 	mastery_box.add_child(_mastery_cap)
 	_mastery = MasteryRings.new()
+	_mastery.empty = UiTheme.MUTED
 	_mastery.custom_minimum_size.x = 92
+	_mastery.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mastery_box.add_child(_mastery)
 	var content := _scroll(card)
 	_summary_scroll = content
@@ -259,7 +268,6 @@ func _ready() -> void:
 	card.add_child(_save)
 	visibility_changed.connect(_visibility)
 	stage.set_reduced_motion(Settings.reduce_fx)
-	_motion.text = tr("Animations: off") if stage.reduced_motion else tr("Animations: on")
 
 ## Tryb świata (B1): podgląd schowany, etykiety gniazd przenoszą się na `overlay_parent` (pełny ekran, poza skalowaną kartą).
 func set_world(on: bool, overlay_parent: Control, anchors: Callable) -> void:
@@ -282,9 +290,10 @@ func set_world(on: bool, overlay_parent: Control, anchors: Callable) -> void:
 
 ## Pieczątka po montażu — w wolnym miejscu przy zabójstwach, nie na wpisach.
 func stamp_fitted() -> void:
-	stamp.place = func() -> float:                    # zabójstwa siedzą w rzędzie metryki (C3) — środek w układzie karty pieczątki
+	stamp.place = func() -> float:                    # C4: zabójstwa są w nagłówku — pieczątka przy VU (albo nazwie części) na karcie
 		var host := stamp.get_parent() as Control
-		return (host.get_global_transform().affine_inverse() * _tally.get_global_rect().get_center()).y - 3.0
+		var at: Control = _vu if _vu.visible else _part_title
+		return (host.get_global_transform().affine_inverse() * at.get_global_rect().get_center()).y - 3.0
 	stamp.font_size = 11
 	stamp.tilt = -5.0
 	stamp.play(tr("FITTED"))
@@ -392,6 +401,7 @@ func _present_record() -> void:
 	var k := int(_payload.get("kills", 0))
 	_tally_cap.text = tr("KILLS · %d") % k
 	(_tally as Tally).count = k
+	_tally.custom_minimum_size.x = maxf(20.0, ceilf(mini(k, 40) / 5.0) * 24.0 + (30.0 if k > 40 else 0.0))     # C4: kreski w nagłówku zajmują tyle, ile rysują
 	_tally.queue_redraw()
 	var ml := int(_payload.get("mastery", 0))
 	_mastery_cap.text = tr("MASTERY %s · %d / %d") % [["0", "I", "II", "III", "IV", "V"][clampi(ml, 0, 5)], int(_payload.get("mastery_points", 0)), int(_payload.get("mastery_next", 0))]
@@ -445,21 +455,16 @@ func _present_slots() -> void:
 	_clear(_slots)
 	_clear(_overlay)
 	_hotspots.clear()
+	_sets.visible = slots.any(func(s: Dictionary) -> bool: return String(s["id"]) == "preset")
 	for i in slots.size():
 		var slot: Dictionary = slots[i]
 		var selected := String(slot["id"]) == String(_payload["slot"])
 		var preset := String(slot["id"]) == "preset"
-		if preset:
-			var gap := Control.new()
-			gap.custom_minimum_size.x = 8
-			_slots.add_child(gap)
-		var b := _button(String(slot["short"]) if preset else "%d %s" % [i + 1, slot["short"]], func(): slot_selected.emit(String(slot["id"])))
-		b.tooltip_text = String(slot["name"]) + " · " + String(slot["fitted"])
-		b.size_flags_horizontal = Control.SIZE_FILL if preset else Control.SIZE_EXPAND_FILL
-		b.add_theme_color_override("font_color", UiTheme.ACCENT if selected else UiTheme.TEXT)
-		_slots.add_child(b)
-		if preset:
+		if preset:                                                    # C4: zestawy to przycisk przy nazwie broni, nie kafel gniazda
+			_sets.add_theme_color_override("font_color", UiTheme.ACCENT if selected else UiTheme.TEXT)
 			continue
+		var b := _slot_tile(i, slot, selected)
+		_slots.add_child(b)
 		var hotspot := _button("%d %s" % [i + 1, String(slot["short"]).to_upper()], func(): slot_selected.emit(String(slot["id"])))
 		hotspot.custom_minimum_size = Vector2(20, 18)
 		_as_stencil(hotspot, selected)                                # gniazdo jako szablon na macie (ST-01)
@@ -469,6 +474,49 @@ func _present_slots() -> void:
 		hotspot.add_theme_color_override("font_color", UiTheme.ACCENT if selected else UiTheme.TEXT)
 		_overlay.add_child(hotspot)
 		_hotspots.append({"button": hotspot, "slot": slot["id"], "index": i})
+
+## Kafel gniazda (C4): numer i nazwa, pod spodem zamontowana część, w rogu „kupione / wszystkie” albo kropka „nowe”.
+func _slot_tile(i: int, slot: Dictionary, selected: bool) -> Button:
+	var b := _button("", func(): slot_selected.emit(String(slot["id"])))
+	b.tooltip_text = String(slot["name"]) + " · " + String(slot["fitted"])
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size.y = SLOT_TILE_H
+	b.clip_contents = true
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 5
+	box.offset_top = 2
+	box.offset_right = -5
+	box.add_theme_constant_override("separation", -1)
+	b.add_child(box)
+	var head := HBoxContainer.new()
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(head)
+	var nm := UiTheme.ink("%d %s" % [i + 1, String(slot["short"]).to_upper()], 8, UiTheme.ACCENT if selected else UiTheme.TEXT)
+	nm.add_theme_font_override("font", UiTheme.heading_font())
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nm.clip_text = true
+	nm.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	head.add_child(nm)
+	var corner := UiTheme.ink(tr("new") if bool(slot.get("new", false)) else "%d/%d" % [int(slot.get("owned", 0)), int(slot.get("total", 0))], 7,
+		UiTheme.ACCENT if bool(slot.get("new", false)) else UiTheme.MUTED)
+	corner.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	corner.tooltip_text = tr("Parts bought / all parts for this slot")
+	head.add_child(corner)
+	var fit := UiTheme.ink(String(slot["fitted"]), 7, UiTheme.MUTED)
+	fit.clip_text = true
+	fit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	fit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	box.add_child(fit)
+	b.set_meta("fitted", fit)
+	b.set_meta("corner", corner)
+	if selected:
+		var sb: StyleBoxFlat = (b.get_theme_stylebox("normal") as StyleBoxFlat).duplicate()
+		sb.border_color = UiTheme.ACCENT
+		b.add_theme_stylebox_override("normal", sb)
+		b.add_theme_stylebox_override("hover", sb)
+	return b
 
 func _present_parts() -> void:
 	var records: Array = _payload["options"]
@@ -629,10 +677,6 @@ func _set_rack(all: bool) -> void:
 func _toggle_details() -> void:
 	_show_details = not _show_details
 	_present_summary()
-
-func _toggle_motion() -> void:
-	stage.set_reduced_motion(not stage.reduced_motion)
-	_motion.text = tr("Animations: off") if stage.reduced_motion else tr("Animations: on")
 
 func _visibility() -> void:
 	stage.set_rendering(is_visible_in_tree() and not world)

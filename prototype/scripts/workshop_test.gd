@@ -2209,6 +2209,27 @@ func _bench_clarity() -> void:
 	await frames(2)
 	check("C3: bez podglądu — słupki „fabryczna / twoja broń”, bez paska postępu i noty", wb._payload["legend"] == [tr("factory gun"), tr("your gun")]
 		and not (wb._payload["bars"] as Array).is_empty() and not bool(wb._payload["buy_note"]) and (prog == null or not prog.visible))
+	# C4: pasek identyfikacji w nagłówku, kafle gniazd z zamontowaną częścią i licznikiem, zestawy przy nazwie, taśma wg kontekstu
+	check("C4: stan, zabójstwa i wprawa w pasku identyfikacji pod nazwą broni, nie na karcie", wb._meta.get_parent() == wb._ident and wb._tally.get_parent().get_parent() == wb._ident
+		and wb._mastery.get_parent().get_parent() == wb._ident and not wb._paper.is_ancestor_of(wb._tally) and wb._meta.text.contains("%"))
+	var tile: Button = null
+	for t in wb._slots.get_children():
+		if (t as Button).tooltip_text.begins_with(tr("Barrel")) or (t as Button).tooltip_text.contains(tr("Long barrel")):
+			tile = t
+	var n_barrel: int = Parts.in_slot("p64", "barrel").size() + 1
+	check("C4: kafel Lufy — zamontowana Długa lufa i licznik kupionych (%s)" % (tile.get_meta("corner").text if tile != null else "?"), tile != null
+		and tile.get_meta("fitted").text == tr("Long barrel") and (tile.get_meta("corner").text == tr("new") or tile.get_meta("corner").text.ends_with("/%d" % n_barrel)))
+	check("C4: zestawy jako przycisk przy nazwie broni, nie kafel; bez przycisku „Animacje”", wb._sets.visible and wb._slots.get_child_count() == Parts.slots_of("p64").size()
+		and not wb._middle.find_children("*", "Button", true, false).any(func(b: Node) -> bool: return (b as Button).text.begins_with(tr("Animations: on")) or (b as Button).text.begins_with(tr("Animations: off"))))
+	var tape_fitted: String = ui._controls_hint()
+	ui._pick_opt(ui._options(Weapons.P64).find({"slot": "barrel", "id": "p64_match"}))
+	await frames(2)
+	var tape_buy: String = ui._controls_hint()
+	check("C4: taśma bez oględzin i zakładek, montaż tylko gdy możliwy: „%s” / „%s”" % [tape_fitted, tape_buy], not tape_buy.contains(ui._cap("menu_tab", false))
+		and not tape_buy.contains(ui._cap("menu_inspect", false)) and tape_buy.contains(ui._cap("menu_accept", false)) and not tape_fitted.contains(ui._cap("menu_accept", false)))
+	wb.slot_selected.emit("preset")
+	await frames(2)
+	check("C4: przycisk „Zestawy” otwiera zestawy", ui._bench_slot == "preset")
 	ui.close()
 	Profile.set_fit("p64", "barrel", keep_fit)
 	if not had:
