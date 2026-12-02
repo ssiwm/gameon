@@ -7,6 +7,8 @@ const Ammo := preload("res://scripts/ammo.gd")
 const Controller := preload("res://scripts/weapon_controller.gd")
 const GunStage := preload("res://scripts/gun_stage.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
+const CleanJob := preload("res://scripts/clean_job.gd")
+const CleanTable := preload("res://scripts/clean_table.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const SupplyArtRef := preload("res://scripts/station_supply_art.gd")
 const ServiceArtRef := preload("res://scripts/station_service_art.gd")
@@ -69,8 +71,8 @@ func run(m: Node) -> void:
 	await _bench_record()
 	await _immersive()
 	await _progression()
-	await _strip_frame()
-	await _clean_job()
+	_clean_table()
+	await _work_mode()
 	await _mount_styles()
 	await _hub_log()
 	await _station_focus()
@@ -1175,151 +1177,204 @@ func _progression() -> void:
 	Scrap.unlocked.clear()
 	check("broń specjalna do badań: po zakupie LR-7 tak (%s), bez zakupów nie (%s)" % [had_lab, Scrap.has_lab_weapon()], had_lab and not Scrap.has_lab_weapon())
 
-## Czyszczenie przy stole konserwacji: rozłożona broń (GunStage.set_strip) mieści się w podglądzie — każda broń z modelem, fabryczna i z najdłuższą
-## częścią w każdym gnieździe, w dwóch proporcjach podglądu, po wygaśnięciu kołysania (dawniej bęben M-83 wychodził dołem, tłumik bokiem).
-func _strip_frame() -> void:
-	var stage: Control = GunStage.new()
-	get_tree().root.add_child(stage)
-	var worst := ""
-	var worst_px := 0.0
-	var cases := 0
-	for aspect_size in [Vector2(600, 225), Vector2(640, 200)]:
-		stage.size = aspect_size
-		for w in Weapons.COUNT:
-			var key := String(Weapons.def(w).key)
-			if not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
-				continue
-			for ids in [[], _longest_parts(key)]:
-				stage.set_strip(false)
-				stage.show_gun(w, ids, "", "", false)
-				stage.set_strip(true)
-				stage.set_clean(0.5)                          # I3: w połowie czyszczenia wszystko leży na płótnie
-				await get_tree().create_timer(0.9).timeout
-				stage.set("_idle", 3.0)
-				for a in GunStage.STRIP_POSES:
-					stage.set("_yaw", (a as Vector2).x)
-					stage.set("_pitch", (a as Vector2).y)
-					stage._process(0.0)
-					var out := _outside_px(stage)
-					cases += 1
-					if out > worst_px:
-						worst_px = out
-						worst = "%s %s %s" % [key, ",".join(ids), str(aspect_size)]
-	check("rozłożona broń w kadrze czyszczenia (%d ujęć; najgorsze %.1f px poza: %s)" % [cases, worst_px, worst if worst != "" else "—"], cases > 0 and worst_px <= 1.0)
-	stage.queue_free()
-## Czyszczenie w fazach (WORKSHOP_HANDS_PLAN.md I3, gun_stage.gd): dla każdej broni palnej z modelem, w podglądzie stołu konserwacji i na ławie —
-## rozbiórka po kolei na płótno (płasko, bez nachodzenia na siebie i na korpus), w kadrze, brud schodzi z podzespołu po podzespole, narzędzie
-## tylko w fazie pracy, w t = 1 broń złożona, dźwięki zdjęcia i sprawdzenia zamka; przerwanie składa w CLEAN_CANCEL; „Reduce effects” bez narzędzi.
-func _clean_job() -> void:
+## Czyszczenie na stole w świecie (SERVICE_WORK_PLAN.md E1, clean_job.gd + clean_table.gd): dla każdej broni palnej z modelem, fabrycznej
+## i z najdłuższą częścią w każdym gnieździe — podzespoły na płótnie (w jego obrysie, nad blatem, płasko, bez nachodzenia na siebie), fazy
+## i postęp monotoniczne, narzędzie tylko w fazie pracy, brud schodzi z podzespołu po podzespole, w t = 1 broń złożona (magazynek na
+## płótnie), narzędzia na blacie, dźwięki; przerwanie składa w CLEAN_CANCEL s; „Reduce effects” bez narzędzi.
+func _clean_table() -> void:
 	var fails: Array[String] = []
-	var guns := 0
-	for bench in [false, true]:
-		var stage: Control = GunStage.new()
-		stage.set("bench_mode", bench)
-		get_tree().root.add_child(stage)
-		stage.size = Vector2(600, 225)
-		var heard: Array[String] = []
-		stage.foley.connect(func(k: String, _v: int, _d: float, _p: float) -> void: heard.append(k))
-		stage.set("tool_gap", 0.0)                                 # cały przebieg w jednej klatce — bez odstępu dźwięków narzędzi
-		await frames(2)
-		for w in Weapons.COUNT:
-			var key := String(Weapons.def(w).key)
-			if Weapons.def(w).is_melee() or not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
-				continue
-			var tag := "%s%s" % [key, " (ława)" if bench else ""]
-			stage.set_strip(false)
-			stage.show_gun(w, [], "", "", false)
-			stage.set_dirt(0.8)
-			var nodes: Array = stage.strip_nodes()
-			if nodes.is_empty():
+	var runs := 0
+	var model: Node3D = (load("res://art/items3d/clean_bench.glb") as PackedScene).instantiate()
+	var root := Node3D.new()
+	main.add_child(root)
+	root.add_child(model)
+	var holder := Node3D.new()
+	root.add_child(holder)
+	for n in CleanTable.TOOLS:
+		if model.find_child("tool_" + String(n), true, false) == null:
+			fails.append("model stołu bez narzędzia tool_%s" % n)
+	for w in Weapons.COUNT:
+		var key := String(Weapons.def(w).key)
+		if Weapons.def(w).is_melee() or not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
+			continue
+		for ids in [[], _longest_parts(key)]:
+			var tag := "%s [%s]" % [key, ",".join(ids)]
+			var table := CleanTable.new()
+			if not table.build(holder, Vector3.ZERO, key, ids, model, root) or table.comps.is_empty():
 				fails.append(tag + ": brak podzespołów")
 				continue
-			guns += 1
-			var base: Array = nodes.map(func(n: Node3D) -> Vector3: return n.position)
-			heard.clear()
-			stage.set_strip(true)
-			var mid_mixed := false
-			var tools := {}
-			var steps := 240
-			for i in steps + 1:
-				var t := float(i) / float(steps)
-				stage.set_clean(t, 0.1)
-				stage._process(1.0 / 60.0)
-				var tool: String = stage.active_tool()
-				if tool != "":
-					tools[tool] = true
-				if (t < GunStage.CLEAN_STRIP or t >= GunStage.CLEAN_OIL) and tool != "":
-					fails.append("%s: narzędzie %s poza fazą pracy (t=%.2f)" % [tag, tool, t])
-					break
-				var dirts: Array = []
-				for mi in (stage.get("_mesh_target") as Dictionary):
-					dirts.append(stage.mesh_dirt(mi))
-				if absf(t - GunStage.CLEAN_STRIP - 0.01) < 0.5 / steps and dirts.any(func(d: float) -> bool: return absf(d - 0.8) > 0.01):
-					fails.append("%s: brud zszedł przed pracą narzędzi" % tag)
-				if t > GunStage.CLEAN_STRIP and t < GunStage.CLEAN_SCRUB:              # gdzieś w pracy: jeden podzespół już czysty, inny jeszcze brudny
-					mid_mixed = mid_mixed or (dirts.any(func(d: float) -> bool: return d < 0.12) and dirts.any(func(d: float) -> bool: return d > 0.78))
-				if absf(t - 0.5) < 0.5 / steps:
-					var comps: Array = stage.get("_comps")
-					var boxes: Array = []
-					for c in comps:
-						var n: Node3D = c["node"]
-						var want: Vector3 = (c["base"] as Vector3) + (c["local"] as Vector3)
-						if n.position.distance_to(want) > 0.001 or absf((c["local"] as Vector3).z) > 0.001:
-							fails.append("%s: %s nie leży płasko na swoim miejscu" % [tag, n.name])
-						var b: AABB = c["box"]
-						b.position += c["delta"]
-						boxes.append(b)
-					var jobs: Array = stage.get("_jobs")
-					boxes.append(jobs.back().get("box", AABB()))
-					for a in boxes.size():
-						for bb in range(a + 1, boxes.size()):
-							var ia: AABB = boxes[a]
-							var ib: AABB = boxes[bb]
-							var ov := Vector2(minf(ia.end.x, ib.end.x) - maxf(ia.position.x, ib.position.x), minf(ia.end.y, ib.end.y) - maxf(ia.position.y, ib.position.y))
-							if ov.x > 0.002 and ov.y > 0.002:
-								fails.append("%s: podzespoły nachodzą na siebie na płótnie (%d/%d)" % [tag, a, bb])
-					stage.set("_idle", 3.0)
-					stage.set("_yaw", 0.0)
-					stage.set("_pitch", 0.0)
-					stage._process(0.0)
-					var out := _outside_px(stage)
-					if out > 1.0:
-						fails.append("%s: rozłożona broń %.1f px poza kadrem" % [tag, out])
-			if nodes.size() + 1 >= 2 and not mid_mixed:
-				fails.append("%s: brud schodzi naraz, nie po kolei" % tag)
-			if not tools.has("rag") or not tools.has("rod") or not tools.has("oiler"):
-				fails.append("%s: brak narzędzi %s" % [tag, str(tools.keys())])
-			for i in nodes.size():
-				if (nodes[i] as Node3D).position.distance_to(base[i]) > 0.001:
-					fails.append("%s: po czyszczeniu %s nie wrócił na miejsce" % [tag, (nodes[i] as Node3D).name])
-			var others := (stage.get("_comps") as Array).any(func(c: Dictionary) -> bool:
-				return not (String(c["kind"]) in GunStage.STRIP_FEED or String(c["kind"]) in GunStage.STRIP_ACTION))
-			for k in ["dry_fire", "mech_bolt_back", "mech_bolt_fwd", "clean_rod", "clean_rag", "oil_drip"] + (["strip_click"] if others else []):
-				if not heard.has(k):
-					fails.append("%s: bez dźwięku %s" % [tag, k])
-			stage.set_strip(false)
-			# przerwanie w połowie: szybkie złożenie
-			stage.set_strip(true)
-			stage.set_clean(0.5)
-			stage._process(1.0 / 60.0)
-			stage.set_strip(false)
+			runs += 1
+			_clean_layout(table, tag, fails)
+			_clean_run(table, root, tag, fails)
+			# przerwanie w połowie: szybkie złożenie, postęp przepada
+			var job := table.job
+			job.start(0.8, 0.0)
+			job.progress(0.5)
+			table.tick(1.0 / 60.0)
+			job.stop()
 			for i in 10:
-				stage._process(GunStage.CLEAN_CANCEL / 9.0)
-			if stage.clean_progress() >= 0.0 or nodes.any(func(n: Node3D) -> bool: return n.position.distance_to(base[nodes.find(n)]) > 0.001):
-				fails.append("%s: przerwane czyszczenie nie złożyło broni w %.1f s" % [tag, GunStage.CLEAN_CANCEL])
+				table.tick(CleanJob.CLEAN_CANCEL / 10.0 + 0.001)
+			if not job.settled() or not _assembled(table) or table.active_tool() != "" or not is_equal_approx(job.dirt0, 0.8):
+				fails.append("%s: przerwane czyszczenie nie złożyło broni w %.1f s" % [tag, CleanJob.CLEAN_CANCEL])
 			# „Reduce effects”: rozłożona bez narzędzi, złożona po CLEAN_OIL
-			stage.set_reduced_motion(true)
-			stage.set_strip(true)
-			stage.set_clean(0.5)
-			stage._process(1.0 / 60.0)
-			var laid: bool = (stage.get("_comps") as Array).all(func(c: Dictionary) -> bool: return (c["node"] as Node3D).position.distance_to((c["base"] as Vector3) + (c["local"] as Vector3)) < 0.001)
-			if stage.active_tool() != "" or not laid:
-				fails.append("%s: „Reduce effects” — narzędzie %s, rozłożona %s" % [tag, stage.active_tool(), laid])
-			stage.set_strip(false)
-			stage.set_reduced_motion(false)
-		stage.queue_free()
-	check("czyszczenie w fazach (I3): %d przebiegów, rozbiórka płasko na płótnie, brud po kolei, narzędzia, dźwięki, przerwanie, Reduce effects%s"
-		% [guns, ("" if fails.is_empty() else " — " + "; ".join(fails.slice(0, 6)))], guns >= 18 and fails.is_empty())
+			job.reduced = true
+			job.start(0.8, 0.0)
+			job.progress(0.5)
+			table.tick(1.0 / 60.0)
+			var laid: bool = job.w.all(func(v: float) -> bool: return v == 1.0)
+			var tool := table.active_tool()
+			job.progress(0.95)
+			table.tick(1.0 / 60.0)
+			if tool != "" or not laid or not _assembled(table):
+				fails.append("%s: „Reduce effects” — narzędzie %s, rozłożona %s" % [tag, tool, laid])
+			table.dispose()
+			holder.remove_child(table.gun)
+			table.gun.free()
+	root.queue_free()
+	check("czyszczenie na stole (E1): %d przebiegów, rozłożenie na płótnie, fazy, narzędzia, brud po kolei, dźwięki, przerwanie, Reduce effects%s"
+		% [runs, ("" if fails.is_empty() else " — %d: " % fails.size() + "; ".join(fails.slice(0, 12)))], runs >= 18 and fails.is_empty())
+	var a := CleanJob.parse_act(CleanJob.act_string(Weapons.M83, 12.0, 3.5, 0.6, 0.35))
+	check("station_act czyszczenia: zapis i odczyt, śmieci i broń biała odrzucone", int(a.get("weapon", -1)) == Weapons.M83 and is_equal_approx(a["total"], 12.0)
+		and is_equal_approx(a["elapsed"], 3.5) and is_equal_approx(a["d0"], 0.6) and is_equal_approx(a["d1"], 0.35) and CleanJob.parse_act("").is_empty()
+		and CleanJob.parse_act("clean").is_empty() and CleanJob.parse_act("clean|999|1|0|0|0").is_empty())
+
+## Broń złożona: wszystko poza magazynkiem w broni (magazynek leży na płótnie — broń na stole jest rozładowana).
+func _assembled(table: CleanTable) -> bool:
+	return table.comps.all(func(c: Dictionary) -> bool:
+		return (c["node"] as Node3D).transform.is_equal_approx(c["rest"] if bool(c["feed"]) else c["base"]))
+
+## Podzespoły leżące na płótnie: w obrysie, nad blatem, bez nachodzenia na siebie.
+func _clean_layout(table: CleanTable, tag: String, fails: Array[String]) -> void:
+	var boxes: Array = []
+	for i in table.comps.size():
+		var b := table.rest_box(i)
+		var name := String((table.comps[i]["node"] as Node).name)
+		if b.position.x < CleanTable.CANVAS_X.x - 0.001 or b.end.x > CleanTable.CANVAS_X.y + 0.001 \
+				or b.position.z < CleanTable.CANVAS_Z.x - 0.001 or b.end.z > CleanTable.CANVAS_Z.y + 0.001:
+			fails.append("%s: %s poza płótnem (x %.2f–%.2f, z %.2f–%.2f)" % [tag, name, b.position.x, b.end.x, b.position.z, b.end.z])
+		if b.position.y < CleanTable.CANVAS_Y or b.position.y > CleanTable.CANVAS_Y + 0.01:
+			fails.append("%s: %s nie leży na płótnie (y %.3f)" % [tag, name, b.position.y])
+		for o in boxes:
+			var ov: AABB = b.intersection(o)
+			if ov.size.x > 0.002 and ov.size.z > 0.002:
+				fails.append("%s: %s nachodzi na inny podzespół" % [tag, name])
+		boxes.append(b)
+
+## Cały przebieg czyszczenia 0 → 1.
+func _clean_run(table: CleanTable, root: Node3D, tag: String, fails: Array[String]) -> void:
+	var heard: Array[String] = []
+	var job := table.job
+	var on_foley := func(k: String, _v: int, _d: float, _p: float) -> void: heard.append(k)
+	job.foley.connect(on_foley)
+	job.tool_gap = 0.0                                             # cały przebieg w jednej klatce — bez odstępu dźwięków narzędzi
+	job.start(0.8, 0.05)
+	var tools := {}
+	var mixed := false
+	var ph := 0
+	var last := {}
+	var steps := 240
+	for i in steps + 1:
+		var t := float(i) / float(steps)
+		job.progress(t)
+		table.tick(1.0 / 60.0)
+		if CleanJob.phase(t) < ph:
+			fails.append("%s: faza cofa się przy t=%.2f" % [tag, t])
+		ph = CleanJob.phase(t)
+		var tool := table.active_tool()
+		if tool != "":
+			tools[tool] = true
+			var y: float = GunModel._xf_in(table.tools[tool]["node"], root).origin.y
+			if y < CleanTable.CANVAS_Y - 0.02:
+				fails.append("%s: narzędzie %s pod blatem (t=%.2f, y %.3f)" % [tag, tool, t, y])
+		if (t < CleanJob.CLEAN_STRIP or t >= CleanJob.CLEAN_OIL) and tool != "":
+			fails.append("%s: narzędzie %s poza fazą pracy (t=%.2f)" % [tag, tool, t])
+			break
+		var dirts: Array = table.meshes().map(func(mi: MeshInstance3D) -> float: return table.mesh_dirt(mi))
+		if t < CleanJob.CLEAN_STRIP and dirts.any(func(d: float) -> bool: return absf(d - 0.8) > 0.01):
+			fails.append("%s: brud zszedł przed pracą narzędzi" % tag)
+			break
+		mixed = mixed or (dirts.any(func(d: float) -> bool: return d < 0.12) and dirts.any(func(d: float) -> bool: return d > 0.78))
+		for mi in table.meshes():
+			if float(last.get(mi, 1.0)) < table.mesh_dirt(mi) - 0.001:
+				fails.append("%s: brud wraca (t=%.2f)" % [tag, t])
+			last[mi] = table.mesh_dirt(mi)
+		if i == steps / 2 and not job.w.all(func(v: float) -> bool: return v == 1.0):
+			fails.append(tag + ": w połowie nie wszystko leży na płótnie")
+	if not mixed:
+		fails.append(tag + ": brud schodzi naraz, nie po kolei")
+	if last.values().any(func(d: float) -> bool: return d > 0.06):
+		fails.append(tag + ": po czyszczeniu został brud")
+	for k in ["rod", "rag", "oiler"]:
+		if not tools.has(k):
+			fails.append("%s: brak narzędzia %s" % [tag, k])
+	if not _assembled(table):
+		fails.append(tag + ": po czyszczeniu broń niezłożona")
+	for n in table.tools:
+		if not (table.tools[n]["node"] as Node3D).transform.is_equal_approx(table.tools[n]["local"]):
+			fails.append("%s: narzędzie %s nie wróciło na blat" % [tag, n])
+	var others := table.comps.any(func(c: Dictionary) -> bool:
+		return not (String(c["kind"]) in CleanJob.STRIP_FEED or String(c["kind"]) in CleanJob.STRIP_ACTION))
+	for k in ["dry_fire", "mech_bolt_back", "mech_bolt_fwd", "clean_rod", "clean_rag", "oil_drip"] + (["strip_click"] if others else []):
+		if not heard.has(k):
+			fails.append("%s: bez dźwięku %s" % [tag, k])
+	job.foley.disconnect(on_foley)
+	job.stop()
+	for i in 4:
+		table.tick(1.0)
+
+## Tryb pracy stołu konserwacji (SERVICE_WORK_PLAN.md E1, D1, D3): czyszczenie wysuwa kartę za krawędź, zostaje pasek faz, pas kamery stoi,
+## klawisze poza [ENTER] / [ESC] nic nie robią, przerwanie wraca kartę bez zmiany stanu broni; „Reduce effects” — cięcie.
+func _work_mode() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var saved_rel: int = Settings.reliability_idx
+	var saved_fx: bool = Settings.reduce_fx
+	Settings.reliability_idx = 2
+	Settings.reduce_fx = false
+	station("service_bench")
+	await frames(3)
+	Profile.cond = {"m83": 50.0}
+	ui.open("service")
+	ui._sel = ui.LIST.find(Weapons.M83)
+	ui._refresh()
+	for i in 3:
+		await get_tree().process_frame
+	var band0: Vector2 = ui.focus_band()
+	var rest: Vector2 = ui._card.position
+	check("konserwacja: przed czyszczeniem karta na miejscu, bez paska faz", not ui.work_mode() and not ui._work_bar.visible and ui._card.position == ui._card_rest)
+	ui._start_clean(Weapons.M83)
+	ui._process(ui.SLIDE_TIME * 0.5)
+	var mid: float = ui._card.position.x
+	ui._process(ui.SLIDE_TIME)
+	var bar: Control = ui._work_bar
+	check("tryb pracy: karta za krawędzią (w połowie %.0f, na końcu %.0f, ekran %.0f), pasek faz w ekranie, pas kamery stoi" % [mid, ui._card.position.x, ui.size.x],
+		ui.work_mode() and mid > rest.x and mid < ui.size.x and ui._card.position.x >= ui.size.x and bar.visible
+		and Rect2(Vector2.ZERO, ui.size).encloses(bar.get_rect()) and ui.focus_band().is_equal_approx(band0))
+	ui.tick_clean(ui._clean_total * 0.4)
+	ui._process(0.0)
+	check("tryb pracy: postęp %.2f na pasku — rozbiórka pełna, czyszczenie w toku, oliwienie puste" % ui.clean_frac(),
+		ui.clean_frac() > 0.35 and bar._bars[0].size.x == bar.SEG.x and bar._bars[1].size.x > 0.0 and bar._bars[1].size.x < bar.SEG.x and bar._bars[2].size.x == 0.0)
+	var sel0: int = ui._sel
+	ui._input(_key_event("menu_down", true))
+	check("tryb pracy: strzałka nie zmienia broni ani nie przerywa", ui._sel == sel0 and ui.work_mode())
+	ui._input(_key_event("menu_back", true))
+	ui._process(ui.SLIDE_TIME * 2.0)
+	check("tryb pracy: [ESC] przerywa — panel otwarty, karta na miejscu, stan broni bez zmian, station_act pusty",
+		ui._open and not ui.work_mode() and ui._card.position == ui._card_rest and not bar.visible and is_equal_approx(Profile.condition("m83"), 50.0)
+		and String(player.station_act) == "" and ui.clean_frac() < 0.0)
+	Settings.reduce_fx = true
+	ui._start_clean(Weapons.M83)
+	ui._process(0.001)
+	var cut: bool = ui._card.position.x >= ui.size.x
+	ui._work_bar.stop_pressed.emit()
+	ui._process(0.001)
+	check("tryb pracy: „Reduce effects” — cięcie w obie strony, klik w pasek przerywa", cut and ui._card.position == ui._card_rest and not ui.work_mode())
+	Settings.reduce_fx = saved_fx
+	ui._start_clean(Weapons.M83)
+	ui.tick_clean(ui._clean_total + 0.1)
+	check("tryb pracy: pełne czyszczenie %.0f%% i powrót karty" % Profile.condition("m83"), not ui.work_mode() and Profile.condition("m83") >= Profile.clean_cap("m83") - 0.5)
+	Profile.cond = {}
+	ui.close()
+	Settings.reliability_idx = saved_rel
 
 ## Montaż wg gniazda (WORKSHOP_HANDS_PLAN.md I4, gun_stage.gd `MOUNT_STYLE`): dla każdej broni z modelem i każdego gniazda z częścią z modelem —
 ## styl gniazda, stara część bez kurczenia ląduje na tacy, nowa przychodzi z tacy i kończy w gnieździe z obrotem jak przed, `mount_finished` raz,
@@ -1414,7 +1469,7 @@ func _mount_styles() -> void:
 		runs >= 20 and styles.size() >= 4 and fails.is_empty())
 
 ## Jedna broń na stole (WORKSHOP_HANDS_PLAN.md I1, station_state3d.gd): pracujący przy stole konserwacji ma swoją broń w kołysce, rozładowaną
-## (magazynek na płótnie przed nią, na wysokości spodu broni), przy czyszczeniu (`station_act` = "clean") także zamek odłożony; po zamknięciu
+## (magazynek na płótnie przed nią), przy czyszczeniu (`station_act`, clean_job.gd) także zamek odłożony; po zamknięciu
 ## karty stół pusty; przy ławie broń w imadle z montażem gracza; bez pracującego ława wraca do stanu R4.
 func _worker_gun() -> void:
 	var SS := preload("res://scripts/station_state3d.gd")
@@ -1452,15 +1507,18 @@ func _worker_gun() -> void:
 			fails.append("model M-83 bez magazynka albo korpusu")
 		else:
 			var mb := SS._bounds_in(mag, g)
-			if absf(mb.position.y - body.position.y) > 0.03 or mb.get_center().z < body.get_center().z + 0.1:
-				fails.append("magazynek nie leży na płótnie przed bronią (spód %.3f / %.3f, z %.2f)" % [mb.position.y, body.position.y, mb.get_center().z])
+			var mag_y: float = mb.position.y + g.position.y
+			if absf(mag_y - CleanTable.CANVAS_Y) > 0.01 or mb.get_center().z < body.get_center().z + 0.1:
+				fails.append("magazynek nie leży na płótnie przed bronią (spód %.3f, płótno %.3f, z %.2f)" % [mag_y, CleanTable.CANVAS_Y, mb.get_center().z])
 		var bolt: Node3D = g.find_child("*__bolt", false, false) as Node3D
 		var bolt0 := bolt.position if bolt != null else Vector3.ZERO
 		ui._start_clean(Weapons.M83)
 		st["service"].sync(0.1)
+		ui.tick_clean(ui._clean_total * 0.4)
+		st["service"].sync(0.1)
 		var g2: Node3D = gun_of.call(st["service"])
 		var bolt2: Node3D = g2.find_child("*__bolt", false, false) as Node3D if g2 != null else null
-		if String(player.station_act) != "clean" or bolt2 == null or bolt2.position.distance_to(bolt0) < 0.05:
+		if CleanJob.parse_act(String(player.station_act)).is_empty() or bolt2 == null or bolt2.position.distance_to(bolt0) < 0.05:
 			fails.append("czyszczenie nie odkłada zamka (act %s)" % String(player.station_act))
 		ui._stop_clean()
 		if String(player.station_act) != "":
@@ -1605,24 +1663,6 @@ func _longest_parts(key: String) -> Array:
 	for slot in best:
 		ids.append(best[slot][0])
 	return ids
-
-## Ile pikseli podglądu (najwięcej) wystaje któryś wierzchołek obrysu siatek modelu poza obraz SubViewport.
-func _outside_px(stage: Control) -> float:
-	var model: Node3D = stage.get("_model")
-	var cam: Camera3D = stage.get("_camera")
-	var vp: SubViewport = stage.get("_vp")
-	if model == null or cam == null:
-		return 0.0
-	var size := Vector2(vp.size)
-	var out := 0.0
-	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		if not (mi as MeshInstance3D).is_visible_in_tree():
-			continue
-		var box: AABB = (mi as MeshInstance3D).get_aabb()
-		for i in 8:
-			var p := cam.unproject_position((mi as Node3D).global_transform * box.get_endpoint(i))
-			out = maxf(out, maxf(maxf(-p.x, p.x - size.x), maxf(-p.y, p.y - size.y)))
-	return out
 
 ## Stół konserwacji (K3, 1.7.413): zalecenie na górze karty i kursor na zalecanym wierszu, lista „do zrobienia” pod kaflami, ikonki wymian
 ## na kafelku, skutek wymiany na przycisku, wygaszony przycisk poniżej progu.

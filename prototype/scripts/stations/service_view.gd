@@ -7,7 +7,7 @@ const Controller := preload("res://scripts/weapon_controller.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const ServiceArt := preload("res://scripts/station_service_art.gd")
-const GunStage := preload("res://scripts/gun_stage.gd")
+const CleanJob := preload("res://scripts/clean_job.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 
@@ -164,12 +164,17 @@ func _start_clean(w: int) -> void:
 	ui._clean_t = 0.0
 	var melee := Weapons.def(w).is_melee()
 	ui._clean_total = Profile.sharpen_time(String(Weapons.def(w).key)) if melee else Profile.clean_time(String(Weapons.def(w).key))
-	if melee:                                                # broń palna: dźwięki rozbiórki gra scena (gun_stage.gd `foley`, I3)
+	if melee:                                                # broń palna: dźwięki rozbiórki gra stół w świecie (clean_table.gd, E1)
 		ui._station_sound("reload_bolt", 1, -8.0, 0.85)
 	else:
-		ui._set_act("clean")                                 # I1: broń na stole w świecie rozłożona — widzi drużyna
+		_send_act()                                          # broń na stole w świecie rozkłada się w fazach — widzi drużyna
 	ui._say((tr("Sharpening the %s…") if melee else tr("Stripping the %s…")) % String(Weapons.def(w).name), UiTheme.TEXT)
 	ui._refresh()
+
+## `station_act` czyszczenia: broń, czas, ile już minęło, brud przed i po — odbiorca liczy postęp własnym zegarem (clean_job.gd).
+func _send_act() -> void:
+	var k := String(Weapons.def(ui._clean_w).key)
+	ui._set_act(CleanJob.act_string(ui._clean_w, ui._clean_total, ui._clean_t, 1.0 - Profile.condition(k) / 100.0, 1.0 - Profile.clean_cap(k) / 100.0))
 
 func _stop_clean() -> void:
 	ui._clean_w = -1
@@ -190,14 +195,11 @@ func tick_clean(delta: float) -> void:
 			ui._act_state(ui._action, "busy", 0)
 			ui._dress_action(ui._action)
 		if not melee:
-			var c0 := Profile.condition(ck)                 # scena: rozbiórka, narzędzia, brud schodzi z podzespołu po podzespole (I3)
-			(ui._d_stage as GunStage).set_clean(f, 1.0 - Profile.clean_cap(ck) / 100.0)
+			var c0 := Profile.condition(ck)
 			if ui._gauges.has("clean") and is_instance_valid(ui._gauges["clean"]):            # przyrząd czyszczenia: wskazówka idzie do limitu
 				(ui._gauges["clean"] as ServiceArt.Gauge).dial.value = lerpf(c0, Profile.clean_cap(ck), f) / 100.0
 		return
 	var w = ui._clean_w
-	if not melee:
-		(ui._d_stage as GunStage).set_clean(1.0)             # domknięcie progów sceny (sprawdzenie zamka) przed zakończeniem
 	_stop_clean()
 	if melee:
 		Profile.sharpen(ck)                                 # szlifierka (W6b)
@@ -209,15 +211,15 @@ func tick_clean(delta: float) -> void:
 	Profile.clean(ck)
 	ui._stamp()
 	ui._say(tr("%s stripped and cleaned — condition %d%%.") % [String(Weapons.def(w).name), int(Profile.condition(ck))], UiTheme.OK)
-	ui._refresh()                                           # sprawdzenie zamka i suchy strzał zagrała już scena (CLEAN_CHECK)
+	ui._refresh()                                           # sprawdzenie zamka i suchy strzał zagrał już stół (CleanJob.CLEAN_CHECK)
 
-## Napis przycisku w fazie czyszczenia `f` (0..1, granice jak w gun_stage.gd); do `tr()` z `%d` postępu.
+## Napis przycisku w fazie czyszczenia `f` (0..1, granice jak w clean_job.gd); do `tr()` z `%d` postępu.
 static func _clean_phase_text(f: float) -> String:
-	if f < GunStage.CLEAN_STRIP:
+	if f < CleanJob.CLEAN_STRIP:
 		return "Stripping…  %d%%  (again to stop)"
-	if f < GunStage.CLEAN_SCRUB:
+	if f < CleanJob.CLEAN_SCRUB:
 		return "Cleaning…  %d%%  (again to stop)"
-	if f < GunStage.CLEAN_OIL:
+	if f < CleanJob.CLEAN_OIL:
 		return "Oiling…  %d%%  (again to stop)"
 	return "Assembling…  %d%%  (again to stop)"
 

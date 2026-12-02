@@ -54,7 +54,7 @@ func _models_at(i: int) -> Array:
 		m[0][1] = float(m[0][1]) + locker_dx(i)
 	return m
 
-func focus_frame(aspect: float, band: Vector2) -> Dictionary:
+func focus_frame(aspect: float, band: Vector2, _work_w := 0.0) -> Dictionary:
 	return StationShot.frame(global_position, _models_at(_local_index()), shot, aspect, band)
 
 func focus_target() -> Vector3:

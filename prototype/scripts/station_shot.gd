@@ -58,6 +58,15 @@ static func frame(marker: Vector2, models: Array, shot: Dictionary, aspect: floa
 	eye.x = t.x - u * depth * th * aspect
 	return {"eye": eye, "basis": basis, "fov": fov}
 
+## Ujęcie pośrednie między kadrami `a` i `b` (0..1): tryb pracy stołu konserwacji (SERVICE_WORK_PLAN.md E1, `shot.work`).
+static func blend(a: Dictionary, b: Dictionary, w: float) -> Dictionary:
+	if w <= 0.0:
+		return a
+	if w >= 1.0:
+		return b
+	return {"eye": (a["eye"] as Vector3).lerp(b["eye"], w), "basis": (a["basis"] as Basis).slerp(b["basis"], w),
+		"fov": lerpf(float(a["fov"]), float(b["fov"]), w)}
+
 ## Rzut punktu świata na ekran w kadrze `fr` (frame): Vector2 w zakresie −1…1 (x w prawo, y w górę); z < 0 — punkt za kamerą.
 static func project(p: Vector3, fr: Dictionary, aspect: float) -> Vector3:
 	var b: Basis = fr["basis"]

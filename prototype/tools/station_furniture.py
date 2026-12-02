@@ -808,7 +808,7 @@ def build_clean_bench():
     oak = tile_mat("oak", "wood_table_worn", tile=1.3, tint=(0.56, 0.52, 0.47))
     plank = tile_mat("plank", "wood_table_worn", tile=0.9, tint=(0.62, 0.58, 0.52), rough_k=1.1)
     sheet = tile_mat("sheet", "rusty_metal_sheet", tile=0.8, tint=(0.48, 0.48, 0.46), rough_k=0.9)
-    canvas = tile_mat("canvas", "denim_fabric", tile=0.3, tint=(0.95, 0.86, 0.64), nor=0.7, mono=True)
+    canvas = tile_mat("canvas", "denim_fabric", tile=0.3, tint=(0.3, 0.29, 0.24), nor=0.7, mono=True)
     rag = tile_mat("rag", "denim_fabric", tile=0.2, tint=(1.3, 1.25, 1.1), nor=0.9, mono=True)
     steel = cmat("steel", (0.45, 0.44, 0.42), 0.38, 0.9)
     brass = cmat("brass", (0.6, 0.45, 0.22), 0.35, 0.9)
@@ -832,7 +832,8 @@ def build_clean_bench():
     box("body", (W + 0.006, 0.003, 0.05), (0.0, yc - D * 0.5 - 0.003, TOP - 0.025), sheet, bevel=0.0008, segs=1)   # zagięcie blachy na froncie
     box("body", (W - 0.1, 0.03, 0.03), (0.0, yb - 0.03, TOP + 0.015), steel, bevel=0.002)                      # listwa z tyłu (wyciory nie spadają)
     # płótno i stojak do czyszczenia z dwóch klocków z wycięciem: karabin bokiem do kamery nad blatem, obok magazynek i zamek
-    box("body", (0.98, 0.42, 0.004), (-0.18, yc - 0.03, TOP + 0.002), canvas, bevel=0.0015, segs=2, rot=(0.0, 0.0, -2.0))
+    # (płótno sięga od imadła po szczotki: na nim leżą rozłożone podzespoły, clean_table.gd `CANVAS`)
+    box("body", (1.02, 0.52, 0.004), (-0.09, yc - 0.07, TOP + 0.002), canvas, bevel=0.0015, segs=2)
     # karabin (model z gry, x od −0,35 do 0,53 m) chwytem na płótnie, kolba i łoże na klockach; magazynek i zamek obok
     GX = -0.25                                                    # przesunięcie: x świata = x broni − 0,09 − 0,16
     for gx, h in ((-0.29, 0.028), (0.27, 0.092)):                 # spód kolby i łoża nad spodem chwytu
@@ -842,9 +843,23 @@ def build_clean_bench():
             box("body", (0.05, 0.025, 0.035), (cx, yc + 0.02 + sy * 0.032, TOP + 0.004 + h - 0.004), plank, bevel=0.003,
                 rot=(sy * 30.0, 0.0, 0.0))
     # Bez wtopionego karabinu (WORKSHOP_HANDS_PLAN.md I1): w kołysce leży broń gracza, który pracuje przy stole — z jego montażem,
-    # rozładowana, przy czyszczeniu rozłożona (station_state3d.gd `CLEAN_GUN`, `CLEAN_DROP`; podstawa broni w (−0,16, yc + 0,02, TOP + 0,004)).
-    for k, (dx, ln, mat) in enumerate(((0.0, 0.92, steel), (0.03, 0.88, brass))):        # wyciory na płótnie
-        cyl("body", 0.0042, ln, (0.12 + dx, yc - 0.2 + k * 0.02, TOP + 0.0045), mat, rot=(0.0, 90.0, 6.0), n=10, bevel=0.0)
+    # rozładowana, przy czyszczeniu rozłożona (clean_table.gd; podstawa broni w (−0,16, yc + 0,02, TOP + 0,004)).
+    # narzędzia czyszczenia — osobne węzły, które clean_table.gd podnosi z blatu (SERVICE_WORK_PLAN.md E1); początek węzła w roboczym końcu
+    # (wycior: czubek z mosiężną szczotką, szczotka: włosie, szmatka: środek spodu, oliwiarka: środek podstawy, dzióbek w −x), trzonki w +x
+    yf = yc - D * 0.5
+    pivot("tool_rod", (-0.2, yf + 0.04, TOP + 0.0075))
+    cyl("tool_rod", 0.0045, 0.5, (0.27, 0.0, 0.0), steel, rot=(0.0, 90.0, 0.0), n=12, bevel=0.0)
+    cyl("tool_rod", 0.0075, 0.045, (0.0225, 0.0, 0.0), brass, rot=(0.0, 90.0, 0.0), n=14, bevel=0.0015)
+    cyl("tool_rod", 0.0125, 0.1, (0.57, 0.0, 0.0), plank, rot=(0.0, 90.0, 0.0), n=14, bevel=0.004)
+    pivot("tool_brush", (0.52, yc - 0.08, TOP + 0.008))
+    box("tool_brush", (0.042, 0.016, 0.016), (0.0, 0.0, 0.0), bristle, bevel=0.002)
+    box("tool_brush", (0.17, 0.014, 0.008), (0.065, 0.0, 0.01), plank, bevel=0.003)
+    pivot("tool_rag", (0.5, yc - 0.18, TOP))
+    box("tool_rag", (0.12, 0.085, 0.012), (0.0, 0.0, 0.006), rag, bevel=0.005, segs=4, rot=(0.0, 0.0, 8.0))
+    box("tool_rag", (0.085, 0.07, 0.01), (0.008, 0.006, 0.016), rag, bevel=0.004, segs=4, rot=(0.0, 2.0, -14.0))
+    pivot("tool_oiler", (0.68, yc + 0.03, TOP))
+    prop("tool_oiler", "art_src/world/polyhaven/small_oil_can_01.glb", None, (0.0, 0.0, 0.0), rot_z=180.0, faces=2500)
+    cyl("body", 0.0042, 0.62, (0.2, yf + 0.018, TOP + 0.0045), brass, rot=(0.0, 90.0, 0.0), n=10, bevel=0.0)          # zapasowy wycior przy krawędzi
     # puszka ze szczotkami i wyciorem: pionowe, czytelne z kamery na wysokości blatu
     cyl("body", 0.045, 0.13, (0.58, yb - 0.3, TOP + 0.065), sheet, n=20, bevel=0.002)
     cyl("body", 0.041, 0.004, (0.58, yb - 0.3, TOP + 0.12), bristle, n=20, bevel=0.0)
@@ -856,11 +871,10 @@ def build_clean_bench():
         else:
             cyl("body", 0.004, 0.5, (0.58 + dx + math.sin(a) * 0.25, yb - 0.3 + dy, TOP + 0.13 + 0.24), steel, rot=(0.0, tilt, 0.0), n=8, bevel=0.0)
     prop("body", "art_src/world/polyhaven/oil_tin.glb", None, (0.52, yb - 0.16, TOP), rot_z=20.0, faces=2500)
-    prop("body", "art_src/world/polyhaven/small_oil_can_01.glb", None, (0.66, yb - 0.24, TOP), rot_z=-60.0, faces=2500)
     prop("body", "art_src/world/polyhaven/lubricant_spray.glb", None, (0.4, yb - 0.12, TOP), rot_z=0.0, faces=2500, tint=(0.55, 0.52, 0.42))
     prop("body", "art_src/world/polyhaven/cleaner_tin_01.glb", None, (0.75, yb - 0.12, TOP), rot_z=35.0, faces=2500)
-    prop("body", "art_src/world/polyhaven/screwdrivers_02.glb", None, (0.42, yc - 0.27, TOP), rot_z=80.0, faces=3000)
-    prop("body", "art_src/world/polyhaven/tongue_groove_pliers.glb", None, (0.62, yc - 0.05, TOP), rot_z=-30.0, faces=2500)
+    prop("body", "art_src/world/polyhaven/screwdrivers_02.glb", None, (0.66, yc - 0.24, TOP), rot_z=80.0, faces=3000)
+    prop("body", "art_src/world/polyhaven/tongue_groove_pliers.glb", None, (0.78, yc - 0.12, TOP), rot_z=-30.0, faces=2500)
     prop("body", "art_src/world/polyhaven/measuring_tape_01.glb", None, (0.25, yb - 0.12, TOP), rot_z=15.0, faces=1500)
     prop("body", "art_src/world/polyhaven/bench_vice_01.glb", None, (-W * 0.5 + 0.17, yc - 0.12, TOP), rot_z=0.0, faces=5000)
     prop("body", "art_src/world/polyhaven/desk_lamp_arm_01.glb", None, (-0.62, yb - 0.08, TOP), rot_z=200.0, faces=4000,
@@ -871,7 +885,7 @@ def build_clean_bench():
     prop("body", "art_src/world/polyhaven/wooden_military_crate.glb", 0.7, (-0.35, yc + 0.02, 0.252), fit="x", rot_z=0.0, faces=3000)
     prop("body", "art_src/world/polyhaven/metal_jerrycan.glb", None, (0.45, yc + 0.03, 0.252), rot_z=-90.0, faces=3000,
          tint=(0.42, 0.5, 0.3))
-    return [_join("body")]
+    return [_join(g) for g in ("body", "tool_rod", "tool_brush", "tool_rag", "tool_oiler")]
 
 
 PH = "art_src/world/polyhaven/"

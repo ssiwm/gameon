@@ -63,9 +63,13 @@ func _build_props(has_models: bool) -> void:
 func is_awake() -> bool:
 	return not (has_method("dormant") and call("dormant"))
 
-## Kadr kamery świata na stół stanowiska (R1): {eye, basis, fov} dla proporcji ekranu i pasa wolnego od karty (view3d.gd).
-func focus_frame(aspect: float, band: Vector2) -> Dictionary:
-	return StationShot.frame(global_position, models, shot, aspect, band)
+## Kadr kamery świata na stół stanowiska (R1): {eye, basis, fov} dla proporcji ekranu i pasa wolnego od karty (view3d.gd). `work` 0..1 —
+## przejście w ujęcie trybu pracy (`shot.work`, cały ekran bez pasa na kartę; SERVICE_WORK_PLAN.md D1).
+func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
+	var fr := StationShot.frame(global_position, models, shot, aspect, band)
+	if work_w <= 0.0 or not shot.has("work"):
+		return fr
+	return StationShot.blend(fr, StationShot.frame(global_position, models, shot["work"], aspect, Vector2(0.0, 1.0)), work_w)
 
 ## Punkt celowania ujęcia (blat stołu) w świecie 3D [m] — tu stoi lampa robocza.
 func focus_target() -> Vector3:
