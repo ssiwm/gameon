@@ -1161,14 +1161,14 @@ func _immersive() -> void:
 	ui._select(ui.LIST.find(Weapons.SPREAD12))
 	Scrap.parts["m83_pbs1"] = true
 	Scrap._part_done("m83_pbs1", "ok")
-	check("opóźniony wynik nie animuje ani nie przekłada części nowo oglądanej broni", ui._pending_part.is_empty() and ui._d_stage._weapon == Weapons.SPREAD12 and ui._d_stage._mount_time < 0 and ui._mount_w < 0 and Profile.fitted(key, "muzzle") == "m83_pbs1")
+	check("opóźniony wynik nie animuje ani nie przekłada części nowo oglądanej broni", ui._pending_part.is_empty() and ui._d_stage._weapon == Weapons.SPREAD12 and ui._mount_w < 0 and Profile.fitted(key, "muzzle") == "m83_pbs1")
 	ui._select(0)
 	ui._pending_part = {"id": "m83_hider", "w": Weapons.M83, "fit": Profile.fit_code(Weapons.M83), "session": ui._session, "revision": ui._selection_revision}
 	ui.close()
 	ui.open("bench")
 	Scrap.parts["m83_hider"] = true
 	Scrap._part_done("m83_hider", "ok")
-	check("zamknięcie i ponowne otwarcie nie odtwarza spóźnionej animacji", ui._pending_part.is_empty() and ui._d_stage._mount_time < 0 and ui._mount_w < 0 and Profile.fitted(key, "muzzle") == "m83_hider")
+	check("zamknięcie i ponowne otwarcie nie odtwarza spóźnionej animacji", ui._pending_part.is_empty() and ui._mount_w < 0 and Profile.fitted(key, "muzzle") == "m83_hider")
 	ui._select(0)
 	ui._inspect()
 	Scrap.parts.erase("m83_short")
@@ -1177,7 +1177,7 @@ func _immersive() -> void:
 	fit = Profile.fit_code(Weapons.M83)
 	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "barrel", "id": "m83_short"}))
 	ui._act()
-	check("odmowa serwera usuwa oczekiwanie bez montażu i animacji", ui._pending_part.is_empty() and Profile.fit_code(Weapons.M83) == fit and ui._d_stage._mount_time < 0 and ui._mount_w < 0 and ui._action.disabled)
+	check("odmowa serwera usuwa oczekiwanie bez montażu i animacji", ui._pending_part.is_empty() and Profile.fit_code(Weapons.M83) == fit and ui._mount_w < 0 and ui._action.disabled)
 	Scrap.bank = 4000
 	bank = Scrap.bank
 	ui._act()
@@ -1185,7 +1185,7 @@ func _immersive() -> void:
 	# SERVICE_WORK_PLAN.md E5: broń palna montuje się w świecie (ława w imadle) — karta zjeżdża, `station_act` niesie montaż drużynie
 	var m := MountJob.parse_act(String(player.station_act))
 	check("udany zakup rozlicza raz i rozpoczyna prezentację dopiero po wyniku — montaż w świecie (E5)", ui._pending_part.is_empty() and Scrap.bank == bank - Scrap.part_cost("m83_short")
-		and after != fit and ui._mount_w == Weapons.M83 and ui.work_mode() and ui._d_stage._mount_time < 0 and int(m.get("before", -1)) == fit and int(m.get("after", -1)) == after)
+		and after != fit and ui._mount_w == Weapons.M83 and ui.work_mode() and int(m.get("before", -1)) == fit and int(m.get("after", -1)) == after)
 	var paid: int = Scrap.bank
 	ui._tick_mount(MountJob.WORLD_TIME)
 	check("koniec montażu w świecie nie zapisuje ani nie rozlicza operacji ponownie, broń zostaje w imadle (gun|…)", Profile.fit_code(Weapons.M83) == after and Scrap.bank == paid
@@ -1198,7 +1198,7 @@ func _immersive() -> void:
 	check("montaż posiadanej / fabrycznej części uruchamia tę samą prezentację", ui._mount_w == Weapons.M83 and Scrap.bank == paid and Profile.fitted(key, "barrel") == "")
 	ui._end_mount()
 	ui.close()
-	check("zamknięcie przerywa efekt i wyłącza ukryte viewporty", ui._workbench.stage._outgoing == null and ui._workbench.stage._vp.render_target_update_mode == SubViewport.UPDATE_DISABLED and ui._legacy_stage._vp.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	check("zamknięcie przerywa efekt i wyłącza ukryte viewporty", ui._workbench.stage._vp.render_target_update_mode == SubViewport.UPDATE_DISABLED and ui._legacy_stage._vp.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	await frames(3) # obsługa odroczonego przewijania po wymianie i usunięciu wierszy
 
 func _preview_choice(key: String, slot: String, id: String) -> Dictionary:
@@ -1490,23 +1490,20 @@ func _work_mode() -> void:
 	ui.close()
 	Settings.reliability_idx = saved_rel
 
-## Montaż wg gniazda (WORKSHOP_HANDS_PLAN.md I4, gun_stage.gd `MOUNT_STYLE`): dla każdej broni z modelem i każdego gniazda z częścią z modelem —
-## styl gniazda, stara część bez kurczenia ląduje na tacy, nowa przychodzi z tacy i kończy w gnieździe z obrotem jak przed, `mount_finished` raz,
-## dźwięki stylu (pierwszy klucz z MOUNT_SOUNDS), czas ≤ 1,2 s; `skip_mount` kończy w tej samej klatce; „Reduce effects” — bez animacji.
+## Montaż wg gniazda na ławie w świecie (WORKSHOP_HANDS_PLAN.md I4 → BENCH_WORLD_PLAN.md B4, mount_table.gd): dla każdej broni z modelem (także
+## białej) i każdego gniazda z częścią z modelem — styl gniazda, stara część bez kurczenia ląduje na filcu (nad blatem), nowa zaczyna z filcu
+## i kończy w gnieździe z obrotem jak przed, dźwięki stylu (pierwszy klucz z MountJob.MOUNT_SOUNDS), czas WORLD_TIME; `finish` kończy od razu.
 func _mount_styles() -> void:
-	var stage: Control = GunStage.new()
-	stage.set("bench_mode", true)
-	get_tree().root.add_child(stage)
-	stage.size = Vector2(600, 225)
-	await frames(2)
-	var heard: Array[String] = []
-	var finished := [0]
-	stage.foley.connect(func(k: String, _v: int, _d: float, _p: float) -> void: heard.append(k))
-	stage.mount_finished.connect(func() -> void: finished[0] += 1)
+	var MountTable := preload("res://scripts/mount_table.gd")
+	var r := Node3D.new()
+	main.add_child(r)
+	var top_y := 1.07
+	var new_at := Vector3(0.25, top_y, 0.35)
+	var old_at := Vector3(-0.55, top_y, 0.35)
 	var fails: Array[String] = []
 	var runs := 0
 	var styles := {}
-	var table: Node3D = stage.get("_table")
+	var heard: Array[String] = []
 	for w in Weapons.COUNT:
 		var key := String(Weapons.def(w).key)
 		if not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
@@ -1516,69 +1513,62 @@ func _mount_styles() -> void:
 			if not GunModel.has_model(id):
 				continue
 			var slot := String(part["slot"])
-			var style := String(GunStage.MOUNT_STYLE.get(slot, "default"))
+			var style := String(MountJob.MOUNT_STYLE.get(slot, "default"))
 			var tag := "%s %s (%s)" % [key, id, style]
-			stage.show_gun(w, [id], "", "", false)
+			var gun := GunModel.build(key, [id], Char3D.gun_info(key)["muzzle"])
+			r.add_child(gun)
+			gun.position = Vector3(0.0, top_y + 0.15, 0.0)
+			var mt := MountTable.new()
 			heard.clear()
-			finished[0] = 0
-			stage.animate_mount(w, [], [id])
-			if not stage.is_mounting():
-				fails.append(tag + ": brak animacji")
+			mt.foley.connect(func(k: String, _v: int, _d: float, _p: float) -> void: heard.append(k))
+			if not mt.build(r, gun, key, [], [id], new_at, old_at):
+				fails.append(tag + ": brak montażu")
+				gun.queue_free()
 				continue
 			runs += 1
 			styles[style] = true
-			var items: Array = (stage.get("_mount_nodes") as Array).duplicate()
 			var t := 0.0
-			var moved_new := false
+			var from_felt := false
 			var shrunk := false
-			while stage.is_mounting() and t < GunStage.MOUNT_TIME + 0.2:
-				stage._process(1.0 / 30.0)
+			while not mt.done() and t < MountJob.WORLD_TIME + 0.3:
+				mt.tick(1.0 / 30.0)
 				t += 1.0 / 30.0
-				for item in items:
-					var n: Node3D = item["node"]
-					if not is_instance_valid(n):
-						continue
-					if bool(item["old"]) and absf(n.basis.get_scale().x - (item["basis"] as Basis).get_scale().x) > 0.001:
+				for i in mt.items.size():
+					var it: Dictionary = mt.items[i]
+					var n: Node3D = it["node"]
+					if bool(it["old"]) and absf(n.basis.get_scale().x - (it["basis"] as Basis).get_scale().x) > 0.001:
 						shrunk = true
-					if not bool(item["old"]) and t < 0.3 * GunStage.MOUNT_TIME and n.position.distance_to(item["base"]) > 0.01:
-						moved_new = true
-			if stage.is_mounting() or finished[0] != 1:
-				fails.append("%s: koniec po %.2f s, mount_finished ×%d" % [tag, t, finished[0]])
-			if not moved_new:
-				fails.append(tag + ": nowa część nie przyszła z tacy")
+					if not bool(it["old"]) and mt.phase() < MountJob.ON_FROM and mt.item_center(i).distance_to(it["rest"]) < 0.01:
+						from_felt = true
+			if not mt.done() or t > MountJob.WORLD_TIME + 0.1:
+				fails.append("%s: koniec po %.2f s" % [tag, t])
+			if not from_felt:
+				fails.append(tag + ": nowa część nie zaczyna z filcu")
 			if shrunk:
 				fails.append(tag + ": stara część się kurczy")
-			var first := String((GunStage.MOUNT_SOUNDS[style] as Array)[0][1])
+			var first := String((MountJob.MOUNT_SOUNDS[style] as Array)[0][1])
 			if not heard.has(first):
 				fails.append("%s: bez dźwięku %s (%s)" % [tag, first, str(heard)])
-			for item in items:
-				var n: Node3D = item["node"]
-				if not is_instance_valid(n):
-					continue
-				if bool(item["old"]):
-					var c: Vector3 = n.global_transform * (item["center"] as Vector3)
-					var right := table.to_global(Vector3(1.04, -0.47, -0.42)).x
-					var tray := table.to_global(Vector3(0.81, -0.47, -0.42))
-					if c.x > right - float(item["w"]) * 0.5 + 0.01 or absf(c.y - tray.y) > 0.01 or c.z < tray.z:
-						fails.append("%s: stara część nie leży na tacy (%s)" % [tag, str(c)])
-				elif n.position.distance_to(item["base"]) > 0.0005 or not n.basis.is_equal_approx(item["basis"]):
+			for i in mt.items.size():
+				var it: Dictionary = mt.items[i]
+				if bool(it["old"]):
+					var c := mt.item_center(i)
+					if absf(c.y - (top_y + float(it["half"]) + MountTable.GAP)) > 0.01:
+						fails.append("%s: stara część nie leży na filcu (y %.3f)" % [tag, c.y])
+				elif (it["node"] as Node3D).position.distance_to(it["base"]) > 0.0005 or not (it["node"] as Node3D).basis.is_equal_approx(it["basis"]):
 					fails.append(tag + ": nowa część nie siedzi w gnieździe")
-			# pominięcie: każdy klawisz kończy od razu
-			stage.show_gun(w, [], "", "", false)
-			finished[0] = 0
-			stage.animate_mount(w, [id], [])
-			stage._process(0.1)
-			stage.skip_mount()
-			if stage.is_mounting() or finished[0] != 1:
-				fails.append(tag + ": skip_mount nie kończy od razu")
-			stage.cancel_mount()
-	stage.set_reduced_motion(true)
-	stage.show_gun(Weapons.M83, ["m83_drum75"], "", "", false)
-	stage.animate_mount(Weapons.M83, [], ["m83_drum75"])
-	if stage.is_mounting():
-		fails.append("Reduce effects: animacja montażu mimo wyłączenia")
-	stage.queue_free()
-	check("montaż wg gniazda (I4): %d przebiegów, style %s, taca w pełnej skali, z tacy do gniazda, dźwięki, pominięcie, Reduce effects%s"
+			mt.dispose()
+			# pominięcie (klawisz / koniec czynności u kolegów): od razu do końca
+			var mt2 := MountTable.new()
+			if mt2.build(r, gun, key, [id], [], new_at, old_at):
+				mt2.tick(0.6)
+				mt2.finish()
+				if not mt2.done() or (mt2.items as Array).any(func(it: Dictionary) -> bool: return not bool(it["old"]) and (it["node"] as Node3D).position.distance_to(it["base"]) > 0.0005):
+					fails.append(tag + ": finish nie kończy od razu")
+				mt2.dispose()
+			gun.queue_free()
+	r.queue_free()
+	check("montaż wg gniazda na ławie w świecie (I4, B4): %d przebiegów, style %s, stara część na filcu w pełnej skali, nowa z filcu do gniazda, dźwięki, pominięcie%s"
 		% [runs, ",".join(styles.keys()), ("" if fails.is_empty() else " — " + "; ".join(fails.slice(0, 6)))],
 		runs >= 20 and styles.size() >= 4 and fails.is_empty())
 
@@ -1923,6 +1913,39 @@ func _bench_world() -> void:
 	if ui._insp_on or (g3 != null and not g3.transform.is_equal_approx(home)):
 		fails.append("oględziny: wybór części nie odkłada broni")
 	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": ""}))
+	# B4: broń biała — kilof stoi w imadle głowicą nad blatem, montaż głowicy gra na ławie; „Reduce effects” — cięcie: część od razu
+	var kw := 0
+	while kw < Weapons.COUNT and String(Weapons.def(kw).key) != "kilof":
+		kw += 1
+	Scrap.parts["kf_heavy"] = true
+	ui._select(ui.LIST.find(kw))
+	var kslot := ""
+	for op in ui._options(kw):
+		if String(op["id"]) == "kf_heavy":
+			kslot = String(op["slot"])
+	Profile.set_fit("kilof", kslot, "")
+	st.sync(0.0)
+	var kg: Node3D = st.bench_gun_node()
+	if kg == null or SS._bounds_in(kg, st.holder).position.y < top_y:
+		fails.append("kilof w imadle wchodzi w blat")
+	ui._pick_slot(kslot)
+	ui._pick_opt(ui._options(kw).find({"slot": kslot, "id": "kf_heavy"}))
+	ui._act()
+	st.sync(0.0)
+	if ui._mount_w != kw or Profile.fitted("kilof", kslot) != "kf_heavy" or st.mount == null or st.mount.items.is_empty():
+		fails.append("kilof: montaż głowicy nie gra na ławie")
+	ui._end_mount()
+	Profile.set_fit("kilof", kslot, "")
+	ui._refresh()
+	Settings.reduce_fx = true
+	ui._pick_opt(ui._options(kw).find({"slot": kslot, "id": "kf_heavy"}))
+	ui._act()
+	st.sync(0.0)
+	if ui._mount_w >= 0 or Profile.fitted("kilof", kslot) != "kf_heavy" or not ui._workbench.stamp.visible or (st.mount != null and not st.mount.done()):
+		fails.append("Reduce effects: montaż nie jest cięciem (broń od razu z częścią, pieczątka)")
+	Settings.reduce_fx = false
+	Profile.set_fit("kilof", kslot, "")
+	ui._select(ui.LIST.find(Weapons.M83))
 	ui._mount_w = Weapons.M83                                  # tryb pracy (montaż): bez etykiet
 	ui._mount_t = -1.0e9
 	ui._process(0.0)
@@ -1934,7 +1957,7 @@ func _bench_world() -> void:
 	r.queue_free()
 	Scrap.parts = saved_parts
 	Scrap.unlocked = saved_unlocked
-	check("ława w świecie (B1–B3): %d broni w imadle (także biała), kadr w pasie obok karty, etykiety gniazd w pasie, klik w etykietę, poświata gniazda, przymiarka (część na filcu, wysunięta część gniazda, karteczka, fabryczna — nic, montaż zabiera część), oględziny B3 (broń z imadła w pas, obrót, powrót, wybór części odkłada), bez etykiet przy montażu%s"
+	check("ława w świecie (B1–B4): %d broni w imadle (także biała), kadr w pasie obok karty, etykiety gniazd w pasie, klik w etykietę, poświata gniazda, przymiarka (część na filcu, wysunięta część gniazda, karteczka, fabryczna — nic, montaż zabiera część), oględziny B3 (broń z imadła w pas, obrót, powrót, wybór części odkłada), broń biała w imadle i jej montaż, cięcie przy „Reduce effects” (B4), bez etykiet przy montażu%s"
 		% [runs, "" if fails.is_empty() else " — " + "; ".join(fails.slice(0, 6))], runs >= 10 and fails.is_empty())
 
 ## Szafki osobiste (WORKSHOP_HANDS_PLAN.md I6, station_state3d.gd): cztery drzwi w modelu, szafka P1 otwiera się, gdy gracz pracuje przy szafkach,
@@ -2136,7 +2159,6 @@ func _bench_record() -> void:
 	ui._refresh()
 	ui._act()
 	var early: String = wb.stamp.text
-	wb.stage.skip_mount()
 	ui._end_mount()                                          # E5: montaż w świecie — pieczątka, gdy karta wraca
 	await frames(2)
 	var fitted_text: String = wb.stamp.text

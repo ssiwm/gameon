@@ -43,6 +43,8 @@ const LAB_STEP := 1.6
 const LAB_GEODE := Vector3(2.6, 9.9, 2.6)
 const BENCH_TOP := Vector3(-1.5, 13.1, 1.6)        ## gunsmith_bench: blat (wolny przód; imadło na x −6, karabin z modelu stoi w głębi na z −4)
 const BENCH_PART := Vector3(-8.0, 13.1, 3.0)
+## BENCH_WORLD_PLAN.md B4: broń biała w imadle głowicą do góry (kilof w układzie broni ma głowicę w dół — stał na niej na blacie)
+const VISE_FLIP := ["kilof"]
 ## gunsmith_bench (E5): bliższy kamerze brzeg części na filcu przed bronią — nowa czeka na prawo od gniazda magazynka, stara ląduje na lewo
 ## (pod kolbą); przednia krawędź blatu na z 4,3 px
 const MOUNT_NEW := Vector3(1.2, 13.1, 3.7)
@@ -157,7 +159,7 @@ static func bench_gun(p: Node2D) -> Array:
 	var act := String(p.get("station_act"))
 	var m := MountJob.parse_act(act)
 	if not m.is_empty():
-		var g := gun_of(p, int(m["weapon"]))
+		var g := gun_of(p, int(m["weapon"]), true)
 		return [] if g.is_empty() else [g[0], Parts.decode(String(g[0]), int(m["after"]))]
 	var w := bench_weapon(act)
 	return gun_of(p, w if w >= 0 else int(p.get("weapon")), true)
@@ -468,7 +470,7 @@ func _build_bench() -> void:
 	else:                                                         # część bez modelu (mechanizm, dławik): zawiniątko w szmacie
 		_mesh(_cbox(Vector3(0.12, 0.04, 0.08)), _mat(Color(0.5, 0.44, 0.34), 0.95), _at(0, BENCH_PART) + Vector3(0.0, 0.02, 0.0))
 
-## I1: broń pracującego przy ławie w imadle (to samo miejsce co broń z nową częścią, R4). false — gracz ma broń białą, zostaje stan R4.
+## I1: broń pracującego przy ławie w imadle (to samo miejsce co broń z nową częścią, R4; od B4 także biała). false — bez modelu, zostaje stan R4.
 func _build_worker_vise(p: Node2D) -> bool:
 	var g := bench_gun(p)
 	if g.is_empty():
@@ -476,12 +478,14 @@ func _build_worker_vise(p: Node2D) -> bool:
 	var gun := GunModel.build(String(g[0]), g[1], Char3D.gun_info(String(g[0]))["muzzle"])
 	if gun == null:
 		return false
-	var box := _bounds(gun)
+	gun.basis = Basis(Vector3.RIGHT, PI) if VISE_FLIP.has(String(g[0])) else Basis.IDENTITY
+	var box := Transform3D(gun.basis, Vector3.ZERO) * _bounds(gun)
 	var top := _at(0, BENCH_TOP)
 	gun.position = top - Vector3(box.get_center().x, box.position.y - 0.012, box.get_center().z)
 	gun.name = "WorkerGun"
 	holder.add_child(gun)
-	_mesh(_cbox(Vector3(0.05, 0.035, 0.06)), _mat(Color(0.2, 0.2, 0.19), 0.6, 0.7), top + Vector3(0.0, 0.0175, 0.0))
+	if not VISE_FLIP.has(String(g[0])):                          # trzonek kilofa trzymają szczęki wysoko nad blatem — klocek nic by nie podpierał
+		_mesh(_cbox(Vector3(0.05, 0.035, 0.06)), _mat(Color(0.2, 0.2, 0.19), 0.6, 0.7), top + Vector3(0.0, 0.0175, 0.0))
 	_start_mount(p, gun, String(g[0]))
 	_place_preview()
 	return true
@@ -532,7 +536,10 @@ func _start_mount(p: Node2D, gun: Node3D, key: String) -> void:
 		return
 	var mt := MountTable.new()
 	var elapsed := (Time.get_ticks_msec() - int(p.get("station_act_ms"))) / 1000.0
-	if not mt.build(holder, gun, key, Parts.decode(key, int(m["before"])), Parts.decode(key, int(m["after"])), holder.to_global(_at(0, MOUNT_NEW)), holder.to_global(_at(0, MOUNT_OLD)),
+	# krótka broń ma bliższy kadr: stara część ląduje najdalej przy lewym końcu broni (rękojeść maczety wychodziła poza ekran)
+	var old_at := _at(0, MOUNT_OLD)
+	old_at.x = maxf(old_at.x, _bounds_in(gun, holder).position.x)
+	if not mt.build(holder, gun, key, Parts.decode(key, int(m["before"])), Parts.decode(key, int(m["after"])), holder.to_global(_at(0, MOUNT_NEW)), holder.to_global(old_at),
 			elapsed if elapsed > 0.1 else 0.0):
 		return
 	mount = mt
