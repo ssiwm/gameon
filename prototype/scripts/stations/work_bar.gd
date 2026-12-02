@@ -1,6 +1,7 @@
 extends PanelContainer
-## Pasek faz trybu pracy stołu konserwacji (SERVICE_WORK_PLAN.md E1, D3): cztery fazy z postępem i klawisz przerwania — nic więcej.
-## Karta jest wtedy za krawędzią ekranu; klik w pasek przerywa czyszczenie jak [ENTER] (kto zaczął myszą, nie musi sięgać do klawiatury).
+## Pasek faz trybu pracy (SERVICE_WORK_PLAN.md E1, D3): przy czyszczeniu cztery fazy z postępem i klawisz przerwania, przy montażu na ławie
+## (E5) trzy fazy i „dowolny klawisz: pomiń” — nic więcej. Karta jest wtedy za krawędzią ekranu; klik w pasek przerywa czyszczenie jak
+## [ENTER] (kto zaczął myszą, nie musi sięgać do klawiatury), a montaż pomija.
 
 const CleanJob := preload("res://scripts/clean_job.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
@@ -10,6 +11,8 @@ const Actions := preload("res://scripts/actions.gd")
 signal stop_pressed
 
 const PHASES := ["Strip", "Clean", "Oil", "Assemble"]
+const MOUNT_PHASES := ["Removal", "Swap", "Fitting"]
+const MOUNT_ENDS := [0.38, 0.62, 1.0]          ## granice faz montażu (mount_job.gd OFF_END, LAND)
 const SEG := Vector2(98.0, 4.0)         ## segment paska
 const BOTTOM := 16.0                    ## odstęp od dołu ekranu
 
@@ -18,6 +21,8 @@ var _bars: Array = []                   ## ColorRect wypełnienia segmentów
 var _hint: RichTextLabel
 var _last := -1.0
 var _last_hold := false
+var _kind := ""                         ## „clean” / „mount” — zestaw faz pokazany teraz
+var _cols: Array = []                   ## kolumny faz (montaż chowa czwartą)
 
 func _init() -> void:
 	visible = false
@@ -33,6 +38,7 @@ func _init() -> void:
 		var col := VBoxContainer.new()
 		col.add_theme_constant_override("separation", 2)
 		row.add_child(col)
+		_cols.append(col)
 		var l := UiTheme.label("", 10, UiTheme.MUTED)
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(l)
@@ -64,23 +70,43 @@ func _gui_input(event: InputEvent) -> void:
 		stop_pressed.emit()
 		accept_event()
 
-## Postęp `f` 0..1 (−1 — pasek schowany), `hold` — czynność trzymana klawiszem (podpowiedź „puść”).
-func show_progress(f: float, screen: Vector2, hold: bool) -> void:
+## Postęp `f` 0..1 (−1 — pasek schowany), `hold` — czynność trzymana klawiszem (podpowiedź „puść”), `kind` — „clean” albo „mount”.
+func show_progress(f: float, screen: Vector2, hold: bool, kind := "clean") -> void:
 	visible = f >= 0.0
 	if not visible:
 		_last = -1.0
 		return
-	var ph := CleanJob.phase(f)
-	if _last < 0.0 or CleanJob.phase(_last) != ph or hold != _last_hold:
+	var mount := kind == "mount"
+	var names: Array = MOUNT_PHASES if mount else PHASES
+	var ph := _phase(f, mount)
+	if _last < 0.0 or _phase(_last, mount) != ph or hold != _last_hold or kind != _kind:
 		for i in PHASES.size():
+			(_cols[i] as Control).visible = i < names.size()
+			if i >= names.size():
+				continue
 			var l: Label = _labels[i]
-			l.text = "%d  %s" % [i + 1, tr(PHASES[i])]
+			l.text = "%d  %s" % [i + 1, tr(names[i])]
 			l.add_theme_color_override("font_color", UiTheme.ACCENT if i == ph else (UiTheme.TEXT if i < ph else UiTheme.MUTED))
-		var k := StationKit.KEY_OPEN + Actions.text("menu_accept", true, Actions.DEV_PAD if Actions.pad_mode else Actions.DEV_KEY).to_upper() + StationKit.KEY_CLOSE
-		_hint.text = StationKit.tape_text((tr("release %s to stop") if hold else tr("%s stop")) % k)
-	for i in _bars.size():
-		(_bars[i] as ColorRect).size = Vector2(SEG.x * CleanJob.phase_progress(i, f), SEG.y)
+		if mount:
+			_hint.text = StationKit.tape_text(tr("any key: skip"))
+		else:
+			var k := StationKit.KEY_OPEN + Actions.text("menu_accept", true, Actions.DEV_PAD if Actions.pad_mode else Actions.DEV_KEY).to_upper() + StationKit.KEY_CLOSE
+			_hint.text = StationKit.tape_text((tr("release %s to stop") if hold else tr("%s stop")) % k)
+	for i in names.size():
+		var a := 0.0 if i == 0 else (float(MOUNT_ENDS[i - 1]) if mount else 0.0)
+		var p := clampf((f - a) / (float(MOUNT_ENDS[i]) - a), 0.0, 1.0) if mount else CleanJob.phase_progress(i, f)
+		(_bars[i] as ColorRect).size = Vector2(SEG.x * p, SEG.y)
 	_last = f
 	_last_hold = hold
+	_kind = kind
 	reset_size()
 	position = Vector2(roundf((screen.x - size.x) * 0.5), screen.y - size.y - BOTTOM)
+
+## Faza (indeks) przy postępie `f`: czyszczenie — clean_job.gd, montaż — MOUNT_ENDS.
+static func _phase(f: float, mount: bool) -> int:
+	if not mount:
+		return CleanJob.phase(f)
+	for i in MOUNT_ENDS.size():
+		if f < float(MOUNT_ENDS[i]):
+			return i
+	return MOUNT_ENDS.size() - 1

@@ -7,7 +7,8 @@
 # 5. Raport po akcji (RESULTS_PLAN.md): gotowość klienta dochodzi do hosta, poziomy z misji i rozbicie złomu do wszystkich.
 # 11. Praca przy stanowisku (WORKSHOP_IMMERSION_PLAN.md R2): kolega widzi `station` i stoi przy stole, dźwięk stanowiska przez RPC.
 # 13. Czyszczenie na stole (SERVICE_WORK_PLAN.md E3): fazy czyszczącego klienta u hosta, dołączający w trakcie w tej samej fazie, przerwanie
-#     składa broń, `station_act` tylko na start, przy dołączeniu i na koniec.
+#     składa broń, `station_act` tylko na start, przy dołączeniu i na koniec; montaż na ławie (SERVICE_WORK_PLAN.md E5): montaż klienta
+#     u hosta z własnego zegara, nowa część w gnieździe, stara na filcu.
 # 6. Bateria 4,5 V (BATTERY_PLAN.md): klient z 20% baterii bierze baterię z ziemi — rozstrzyga serwer, dolicza właściciel.
 # 12. Trafienia (ANIM_QUALITY_PLAN.md A1): hit_seq, hit_from i hit_kind u hosta, klienta i dołączającego; seria sojusznika = jedna reakcja,
 #     dołączający bez reakcji na trafienia sprzed wejścia.
@@ -172,6 +173,16 @@ grep -a -q -E "watch end phases=0,1.* tools=.*(rod|brush).* canvas=1.00 acts=3 l
 	&& ok "host: rozbiórka i narzędzia, po przerwaniu broń złożona, station_act tylko na start, przy dołączeniu i na koniec" || fail "host: $(grep -a "CLEAN-NET" "$LOG/clean_host.log")"
 grep -a -q -E "watch end phases=.* canvas=1.00 acts=[23] left=0.00 settled=true" "$LOG/clean_b.log" \
 	&& ok "dołączający: części na płótnie, po przerwaniu broń złożona" || fail "dołączający: $(grep -a "CLEAN-NET" "$LOG/clean_b.log")"
+
+echo "== montaż na ławie =="
+# SERVICE_WORK_PLAN.md E5: klient montuje bęben w M-83 na ławie; host liczy ławę w świecie z `station_act` (start, postęp z własnego zegara,
+# koniec z nową częścią w gnieździe i starą na filcu, `station_act` tylko na start i na koniec)
+godot --headless --path . -- --host --nobot --mission=z1_hub --port=8982 --mountnet=watch --autoquit=16 >"$LOG/mount_host.log" 2>&1 &
+HOST=$!
+sleep 3
+godot --headless --path . -- --join=127.0.0.1 --port=8982 --mountnet=work --autoquit=13 >"$LOG/mount_a.log" 2>&1
+wait $HOST
+grep -a -q -E "watch end phase1s=0\.[1-4][0-9] done=true seated=true felt=true acts=2 same=true" "$LOG/mount_host.log" 	&& ok "host: montaż klienta na ławie w świecie — postęp z własnego zegara, nowa część w gnieździe, stara na filcu, station_act na start i koniec" 	|| fail "host: $(grep -a "MOUNT-NET" "$LOG/mount_host.log") / klient: $(grep -a "MOUNT-NET" "$LOG/mount_a.log")"
 
 echo "== bateria 4,5 V =="
 # BATTERY_PLAN.md B1: serwer rozstrzyga podniesienie po replikowanym `bat_pct` klienta, a baterię dolicza właściciel postaci (RPC apply_battery)

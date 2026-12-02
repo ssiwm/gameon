@@ -24,6 +24,8 @@ const Perks := preload("res://scripts/perks.gd")
 const Level3D := preload("res://scripts/level3d.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
+const MountJob := preload("res://scripts/mount_job.gd")
+const MountTable := preload("res://scripts/mount_table.gd")
 
 const PX := Level3D.PX
 const ITEMS := "res://art/items3d/%s.glb"
@@ -41,6 +43,10 @@ const LAB_STEP := 1.6
 const LAB_GEODE := Vector3(2.6, 9.9, 2.6)
 const BENCH_TOP := Vector3(-1.5, 13.1, 1.6)        ## gunsmith_bench: blat (wolny przód; imadło na x −6, karabin z modelu stoi w głębi na z −4)
 const BENCH_PART := Vector3(-8.0, 13.1, 3.0)
+## gunsmith_bench (E5): bliższy kamerze brzeg części na filcu przed bronią — nowa czeka na prawo od gniazda magazynka, stara ląduje na lewo
+## (pod kolbą); przednia krawędź blatu na z 4,3 px
+const MOUNT_NEW := Vector3(1.2, 13.1, 3.7)
+const MOUNT_OLD := Vector3(-6.0, 13.1, 3.7)
 const LOCKER_N := 4                                ## locker_row: szafek w rzędzie (station_furniture.py LOCKER_N)
 const LOCKER_W := 0.476 / PX                       ## szerokość szafki [px modelu] (LOCKER_W)
 const LOCKER_X0 := -LOCKER_N * LOCKER_W * 0.5      ## lewy brzeg rzędu [px modelu]
@@ -75,6 +81,8 @@ var door_targets: Array = [0.0, 0.0, 0.0, 0.0]
 var door_items: Array = []                   ## wizytówki i kartka R4 przypięte do drzwi (przebudowywane razem z `holder`)
 var inner_lights: Array = []                 ## szafka: ciepłe światło we wnętrzu każdej szafki — świeci, gdy drzwi są otwarte (LOCKER_PLAN.md L3)
 var table: CleanTable                        ## stół konserwacji: broń pracującego na blacie (przebudowywana z `holder`)
+var mount: MountTable                        ## ława: montaż części w broni w imadle (SERVICE_WORK_PLAN.md E5), póki stara część leży na filcu
+var _mount_act := ""                         ## `station_act` montażu, z którego zbudowano `mount`
 var _act := ""                               ## `station_act` pracującego widziany ostatnio
 const SWAP_TIME := 0.25                      ## s — zdjęcie starej i odłożenie nowej broni na stole konserwacji (E2)
 const SWAP_LIFT := 0.07                      ## m
@@ -127,7 +135,7 @@ func _worker_sig() -> String:
 	var p := worker()
 	if p == null:
 		return ""
-	var g := table_gun(p) if mode == "service" else worker_gun(p)
+	var g := table_gun(p) if mode == "service" else bench_gun(p)
 	return "%d|%s|%s" % [p.get_instance_id(), String(g[0]) if not g.is_empty() else "-", ",".join(g[1]) if not g.is_empty() else ""]
 
 ## Broń leżąca na stole konserwacji: czyszczona (z `station_act`), póki się nie złoży, potem wybrana na karcie, inaczej ta w rękach gracza.
@@ -138,6 +146,17 @@ func table_gun(p: Node2D) -> Array:
 	elif table == null or table.job.settled():
 		_act_weapon = CleanJob.parse_gun(String(p.get("station_act")))      # broń wybrana na karcie (E2); −1 — ta w rękach
 	return gun_of(p, _act_weapon if _act_weapon >= 0 else int(p.get("weapon")))
+
+## Broń w imadle ławy (E5): montowana (z częściami po montażu z `station_act` — nie czeka na replikację `fits`), wybrana na karcie ARMS,
+## inaczej ta w rękach gracza.
+static func bench_gun(p: Node2D) -> Array:
+	var act := String(p.get("station_act"))
+	var m := MountJob.parse_act(act)
+	if not m.is_empty():
+		var g := gun_of(p, int(m["weapon"]))
+		return [] if g.is_empty() else [g[0], Parts.decode(String(g[0]), int(m["after"]))]
+	var w := CleanJob.parse_gun(act)
+	return gun_of(p, w if w >= 0 else int(p.get("weapon")))
 
 ## Podpis stanu stanowiska `m` — zmienia się dokładnie wtedy, gdy w świecie ma się coś zmienić.
 static func signature(m: String) -> String:
@@ -198,6 +217,8 @@ func sync(delta: float) -> void:
 		_sync_doors(delta)
 	if mode == "service" and table != null:
 		_tick_service(delta)
+	if mode == "bench" and mount != null:
+		_tick_mount(delta)
 
 ## Podmiana broni na stole (E2): stara unosi się przez SWAP_TIME / 2, dopiero potem wchodzi nowa. Zwraca true, póki stara jeszcze schodzi.
 func _lift_old(delta: float) -> bool:
@@ -215,6 +236,9 @@ func count() -> int:
 	return n + (1 if door_note != null and is_instance_valid(door_note) else 0)       # kartka R4 wisi na drzwiach szafki
 
 func _rebuild() -> void:
+	if mount != null:
+		mount.dispose()
+		mount = null
 	if table != null:
 		table.dispose()                                          # narzędzia z powrotem na blat
 		table = null
@@ -429,7 +453,7 @@ func _build_bench() -> void:
 
 ## I1: broń pracującego przy ławie w imadle (to samo miejsce co broń z nową częścią, R4). false — gracz ma broń białą, zostaje stan R4.
 func _build_worker_vise(p: Node2D) -> bool:
-	var g := worker_gun(p)
+	var g := bench_gun(p)
 	if g.is_empty():
 		return false
 	var gun := GunModel.build(String(g[0]), g[1], Char3D.gun_info(String(g[0]))["muzzle"])
@@ -441,7 +465,36 @@ func _build_worker_vise(p: Node2D) -> bool:
 	gun.name = "WorkerGun"
 	holder.add_child(gun)
 	_mesh(_cbox(Vector3(0.05, 0.035, 0.06)), _mat(Color(0.2, 0.2, 0.19), 0.6, 0.7), top + Vector3(0.0, 0.0175, 0.0))
+	_start_mount(p, gun, String(g[0]))
 	return true
+
+## E5: montaż z `station_act` w broni w imadle — od chwili odbioru (stół przebudowany w trakcie nie zaczyna od początku); „Reduce effects”
+## — bez ruchu, broń od razu z nową częścią.
+func _start_mount(p: Node2D, gun: Node3D, key: String) -> void:
+	var act := String(p.get("station_act"))
+	var m := MountJob.parse_act(act)
+	_mount_act = act
+	if m.is_empty() or Settings.fx_mult() <= 0.0:
+		return
+	var mt := MountTable.new()
+	var elapsed := (Time.get_ticks_msec() - int(p.get("station_act_ms"))) / 1000.0
+	if not mt.build(holder, gun, key, Parts.decode(key, int(m["before"])), Parts.decode(key, int(m["after"])), holder.to_global(_at(0, MOUNT_NEW)), holder.to_global(_at(0, MOUNT_OLD)),
+			elapsed if elapsed > 0.1 else 0.0):
+		return
+	mount = mt
+	mt.foley.connect(func(k: String, v: int, d: float, pitch: float) -> void:
+		var ui := _worker_ui()
+		if ui != null:                                           # dźwięki tylko u montującego — `_station_sound` niesie je drużynie
+			ui._station_sound(k, v, d, pitch))
+
+## Klatka montażu na ławie: własny zegar; koniec czynności (`gun|…` — montujący skończył albo pominął) kładzie wszystko na miejsca.
+func _tick_mount(delta: float) -> void:
+	var p := worker()
+	if p == null:
+		return
+	if String(p.get("station_act")) != _mount_act and not mount.done():
+		mount.finish()
+	mount.tick(delta)
 
 ## I1 / SERVICE_WORK_PLAN.md E1: broń pracującego na stole konserwacji (clean_table.gd) — w kołysce na płótnie, rozładowana; czyszczona
 ## w fazach, gdy `station_act` niesie czyszczenie (także dla dołączającego w trakcie — start od `elapsed`).

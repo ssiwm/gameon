@@ -9,6 +9,7 @@ const GunModel := preload("res://scripts/gun_model.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
+const MountJob := preload("res://scripts/mount_job.gd")
 
 signal mount_finished
 signal slot_clicked(slot: String)
@@ -41,22 +42,12 @@ void fragment() {
 	ALBEDO = glow_color * strength * (0.12 + 0.9 * rim);
 }
 """
-## Montaż wg gniazda (I4): magazynek wypada i wchodzi z zakołysaniem, lufa i wylot się wykręcają, celownik zsuwa po szynie, kolbę zdejmuje wybijak.
-const MOUNT_STYLE := {"feed": "drop", "barrel": "screw", "muzzle": "screw", "optic": "rail", "stock": "punch"}
-const MOUNT_TIME := 1.2                       ## s — cały montaż (zdjęcie, wymiana przez tacę, założenie); każdy klawisz kończy od razu
-
-## kierunek zdejmowania części z gniazda (układ broni: x wzdłuż lufy, y w górę)
-const PULL_DIR := {
-	"feed": Vector3(0.0, -1.0, 0.0), "barrel": Vector3(1.0, 0.0, 0.0), "muzzle": Vector3(1.0, 0.0, 0.0), "action": Vector3(0.0, 1.0, 0.0),
-	"stock": Vector3(-1.0, 0.0, 0.0), "optic": Vector3(0.0, 1.0, 0.0), "edge": Vector3(0.0, 1.0, 0.0), "head": Vector3(0.0, 1.0, 0.0),
-	"special": Vector3(0.0, -1.0, 0.0),
-}
-## Fabryczne podzespoły typowe dla gniazda, gdy żadna jego część nie ma `hides` (P-83: magazynek, PELLET-8: czółenko). Pomijane, jeśli
-## podzespół należy już do innego gniazda tej broni (kilof: głowica to gniazdo „head”, nie „edge”).
-const SLOT_COMPS := {
-	"feed": ["mag", "tube", "tank"], "barrel": ["front", "barrel"], "muzzle": ["muzzle"], "action": ["bolt", "pump"],
-	"stock": ["stock", "grip", "saddle"], "optic": ["optic"], "edge": ["blade"], "head": ["head"],
-}
+## Montaż wg gniazda (I4): styl, czas, dźwięki i gniazda wspólne z ławą w świecie (mount_job.gd, SERVICE_WORK_PLAN.md E5).
+const MOUNT_STYLE := MountJob.MOUNT_STYLE
+const MOUNT_TIME := MountJob.MOUNT_TIME
+const MOUNT_SOUNDS := MountJob.MOUNT_SOUNDS
+## kierunek zdejmowania części z gniazda (wysunięcie części pod kursorem)
+const PULL_DIR := MountJob.PULL_DIR
 ## Gniazdo bez żadnego podzespołu (mechanizm, lufa w osłonie): punkt na długości broni, 0 = tył, 1 = wylot. Lufa i wylot leżą na osi
 ## przewodu, reszta w środku przekroju bryły w tym miejscu — nie w środku obrysu, który u SPREAD-12 wypada w bębnie.
 const SLOT_ALONG := {
@@ -229,34 +220,9 @@ func show_gun(w: int, ids: Array, hl_part: String, hl_slot: String, locked: bool
 		_idle = 9.0
 		_camera.position = Vector3(0, 0, CAM_DIST)
 
-## Gniazda z istniejących części i metadanych hides, także gdy zamontowana część ukryła fabryczny mesh.
+## Gniazda z istniejących części i metadanych hides, także gdy zamontowana część ukryła fabryczny mesh (mount_job.gd).
 func _slot_targets(root: Node3D, key: String, id: String, slot: String) -> Array:
-	var targets: Array = []
-	if id != "" and GunModel.has_model(id):
-		for child in root.get_children():
-			if String(child.name).begins_with("gunpart_" + id):
-				targets.append(child)
-	elif slot != "":
-		var names := {}
-		for part in Parts.in_slot(key, slot):
-			for hidden in GunModel.part_info(String(part["id"])).get("hides", []):
-				names[String(hidden)] = true
-		for mesh in root.find_children("*__*", "MeshInstance3D", true, false):
-			if names.has(String(mesh.name).get_slice("__", 1)):
-				targets.append(mesh)
-		if names.is_empty():
-			var claimed := {}
-			for part in Parts.of(key):
-				for hidden in GunModel.part_info(String(part["id"])).get("hides", []):
-					claimed[String(hidden)] = true
-			var typical := {}
-			for comp in SLOT_COMPS.get(slot, []):
-				if not claimed.has(comp):
-					typical[comp] = true
-			for mesh in root.find_children("*__*", "MeshInstance3D", true, false):
-				if typical.has(String(mesh.name).get_slice("__", 1)):
-					targets.append(mesh)
-	return targets
+	return MountJob.slot_targets(root, key, id, slot)
 
 ## Punkt gniazda bez podzespołu w układzie modelu: przekrój bryły w miejscu z SLOT_ALONG (lufa i wylot na osi przewodu).
 func _slot_anchor(slot: String) -> Vector3:
@@ -304,10 +270,7 @@ func _slot_anchor(slot: String) -> Vector3:
 	return anchor
 
 func _slot_id(ids: Array, slot: String) -> String:
-	for id in ids:
-		if String(Parts.get_part(String(id)).get("slot", "")) == slot:
-			return String(id)
-	return ""
+	return MountJob.slot_id(ids, slot)
 
 func slot_screen_position(slot: String) -> Vector2:
 	if not is_instance_valid(_model) or _weapon < 0:
@@ -396,20 +359,8 @@ func animate_mount(w: int, before: Array, after: Array) -> void:
 	_mount_time = 0.0
 	_mount_last = -1.0
 
-## Wpis ruchu montażu dla węzła części: położenie i obrót wyjściowy, środek siatek w układzie węzła, szerokość i połowa grubości w świecie.
 func _mount_item(node: Node3D, slot: String, style: String, old: bool) -> Dictionary:
-	var lo := Vector3.INF
-	var hi := -Vector3.INF
-	for mesh in ([node] if node is MeshInstance3D else []) + node.find_children("*", "MeshInstance3D", true, false):
-		var box: AABB = (mesh as MeshInstance3D).get_aabb()
-		for i in 8:
-			var p: Vector3 = (mesh as Node3D).global_transform * box.get_endpoint(i)
-			lo = lo.min(p)
-			hi = hi.max(p)
-	var center := (lo + hi) * 0.5 if lo.x < INF else node.global_position
-	return {"node": node, "base": node.position, "basis": node.basis, "center": node.global_transform.affine_inverse() * center,
-		"dir": PULL_DIR.get(slot, Vector3.UP), "slot": slot, "style": style, "old": old,
-		"w": (hi.x - lo.x) if lo.x < INF else 0.1, "half": (hi.z - lo.z) * 0.5 if lo.x < INF else 0.02}
+	return MountJob.mount_item(node, slot, style, old)
 
 func cancel_mount() -> void:
 	for item in _mount_nodes:
@@ -436,41 +387,8 @@ func skip_mount() -> void:
 	_mount_time = MOUNT_TIME
 	_tick_mount(0.0)
 
-## Przesunięcie (układ rodzica węzła) i obrót części w stylu `style` przy postępie `u` (0 — w gnieździe, 1 — zdjęta, gotowa do drogi).
-## Ten sam ruch od tyłu zakłada nową część. `item["dir"]` — kierunek zdejmowania z gniazda (PULL_DIR).
 func _style_pose(item: Dictionary, u: float, out: bool) -> Array:
-	var dir: Vector3 = item["dir"]
-	var basis: Basis = item["basis"]
-	match String(item["style"]):
-		"drop":                                             # zatrzask, magazynek opada; zakładany wchodzi przechylony i dokołysuje się
-			if out:
-				var nudge := dir * 0.004 * sin(PI * clampf(u / 0.25, 0.0, 1.0))
-				var fall := clampf((u - 0.25) / 0.75, 0.0, 1.0)
-				return [nudge + dir * 0.09 * fall * fall, basis * Basis(Vector3.BACK, 0.25 * fall)]
-			var slide := 1.0 - smoothstep(0.0, 0.6, 1.0 - u)
-			var rock := 1.0 - smoothstep(0.5, 1.0, 1.0 - u)
-			return [dir * 0.07 * slide, basis * Basis(Vector3.BACK, 0.26 * rock)]
-		"screw":                                            # dwa obroty wokół osi przewodu przy wysuwaniu z gwintu
-			return [dir * 0.05 * u, basis * Basis(Vector3.RIGHT, (-1.0 if out else 1.0) * TAU * 2.0 * u)]
-		"rail":                                             # dźwignia, zsunięcie po szynie ku tyłowi, uniesienie
-			var jolt := Vector3.UP * 0.004 * sin(PI * clampf(u / 0.2, 0.0, 1.0))
-			var e := smoothstep(0.2, 0.85, u)
-			return [jolt + Vector3(-_fwd * 0.08 * e, 0.025 * smoothstep(0.7, 1.0, u), 0.0), basis]
-		"punch":                                            # wybijak wybija kołek (pierwsze 45 %), kolba zsuwa się wzdłuż broni
-			return [dir * 0.09 * smoothstep(0.45, 1.0, u), basis]
-	return [dir * 0.1 * smoothstep(0.0, 1.0, u), basis]
-
-## Zdarzenia dźwiękowe stylu: [faza całego montażu 0..1, klucz, warianty, dB, wysokość]. Faza 0–0,38 zdejmowanie, 0,62 stara na tacy,
-## 0,55–1 zakładanie. Od I7 gwint, dźwignia, wybijak i kliknięcia części z nagrań (bake_hybrid.workshop; synteza — wersja publiczna).
-const MOUNT_SOUNDS := {
-	"drop": [[0.0, "mech_mag_release", 2, -9.0, 1.0], [0.62, "mech_mag_out", 2, -12.0, 0.9], [0.98, "mech_mag_in", 3, -8.0, 1.0]],
-	"screw": [[0.0, "thread_turn", 2, -4.0, 1.0], [0.62, "strip_click", 8, -8.0, 0.9], [0.75, "thread_turn", 2, -4.0, 1.05],
-		[0.98, "strip_click", 8, -6.0, 1.1]],
-	"rail": [[0.0, "lever_clamp", 2, -4.0, 1.0], [0.62, "strip_click", 8, -8.0, 0.9], [0.98, "lever_clamp", 2, -4.0, 1.05]],
-	"punch": [[0.06, "pin_punch", 3, -4.0, 1.0], [0.13, "pin_punch", 3, -5.0, 1.05], [0.62, "strip_click", 8, -8.0, 0.9],
-		[0.86, "pin_punch", 3, -4.0, 1.0], [0.94, "pin_punch", 3, -5.0, 1.05]],
-	"default": [[0.0, "strip_click", 8, -6.0, 1.0], [0.62, "strip_click", 8, -8.0, 0.9], [0.98, "strip_click", 8, -6.0, 1.1]],
-}
+	return MountJob.style_pose(item, u, out, _fwd)
 
 ## Środek części leżącej na tacy (świat): pełna skala, prawy brzeg najwyżej przy prawym rancie tacy, na gumowym dnie.
 func _tray_rest(item: Dictionary) -> Vector3:
@@ -535,10 +453,8 @@ func _tick_mount(delta: float) -> void:
 				node.visible = bench_mode or phase >= 0.55
 		if String(item["style"]) == "punch" and _punch != null and ((old and phase < 0.2) or (not old and phase > 0.8)):
 			_place_punch(item, phase)
-	for st in styles:                                          # dźwięki stylu raz na montaż
-		for ev in MOUNT_SOUNDS.get(st, []):
-			if _mount_last < float(ev[0]) and phase >= float(ev[0]):
-				foley.emit(String(ev[1]), int(ev[2]), float(ev[3]), float(ev[4]))
+	for ev in MountJob.sounds(styles.keys(), _mount_last, phase):  # dźwięki stylu raz na montaż
+		foley.emit(String(ev[0]), int(ev[1]), float(ev[2]), float(ev[3]))
 	_mount_last = phase
 	if phase >= 1.0:
 		for item in _mount_nodes:                               # nowa część dokładnie w gnieździe; stara zostaje na tacy
@@ -572,9 +488,8 @@ func _place_punch(item: Dictionary, phase: float) -> void:
 	_punch.position = joint + Vector3(0.0, 0.0, 0.03 + 0.025 * absf(sin(TAU * 2.0 * u)))
 	_punch.rotation = Vector3(-0.6, 0.0, 0.0)
 
-## Obrót pośredni dwóch baz z zachowaniem skali (węzły z GLB mogą mieć skalę w bazie, a `Basis.slerp` wymaga ortonormalnej).
 static func _blend_basis(a: Basis, b: Basis, s: float) -> Basis:
-	return Basis(a.get_rotation_quaternion().slerp(b.get_rotation_quaternion(), s)) * Basis.from_scale(a.get_scale().lerp(b.get_scale(), s))
+	return MountJob.blend_basis(a, b, s)
 
 ## Kadr broni: skala i środek z obrysu broni fabrycznej i każdej jej części z modelem (z zapasem na wysunięcie), więc żadna część — także długi
 ## tłumik — nie wychodzi poza ławę, a kadr nie skacze przy zmianie części. Broń leży bokiem, więc mieści się długością (x) w szerokości kadru

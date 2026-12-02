@@ -712,8 +712,9 @@ func _tick(delta: float) -> void:
 		hide_me = _rigs[_fp_last].get("actor") as Node3D
 	elif _rp > 0.35 and _rp_player != null and is_instance_valid(_rp_player) and _rigs.has(_rp_player):
 		hide_me = _rigs[_rp_player].get("actor") as Node3D          # najazd na drzwi strzelnicy: kamera przechodzi przez miejsce postaci
-	elif _sp > 0.35 and _sp_station != null and is_instance_valid(_sp_station) and String(_sp_station.get("mode")) == "locker":
-		# szafka (LOCKER_PLAN.md L1): jedyna postać na ekranie to podgląd w karcie — lokalny gracz znika z ujęcia szafki (koledzy go widzą)
+	elif _sp > 0.35 and _sp_station != null and is_instance_valid(_sp_station) and (String(_sp_station.get("mode")) == "locker" 			or (_sp_work > 0.35 and String(_sp_station.get("mode")) == "bench")):
+		# szafka (LOCKER_PLAN.md L1): jedyna postać na ekranie to podgląd w karcie — lokalny gracz znika z ujęcia szafki (koledzy go widzą);
+		# montaż na ławie (SERVICE_WORK_PLAN.md E5): ujęcie 3/4 na imadło przechodzi przez miejsce pracy — postać zasłaniała broń
 		for p in _rigs.keys():
 			if is_instance_valid(p) and p.get("is_bot") == false and (p as Node).is_multiplayer_authority():
 				hide_me = _rigs[p].get("actor") as Node3D

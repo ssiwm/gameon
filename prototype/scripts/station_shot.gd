@@ -10,8 +10,8 @@ const PX := 1.8 / 22.0                  ## m na px świata (Level3D.PX)
 ## Domyślne ujęcie; stanowisko może nadpisać pola w `shot` (station.gd).
 ## eye_h — oko nad podłogą stanowiska [m], eye_z — oko przed płaszczyzną gry [m], fov — pionowy kąt widzenia [°],
 ## aim_h — punkt celowania nad podłogą (blat) [m], aim_v — gdzie ma wypaść w pionie (−1 dół … 1 góra ekranu),
-## main — który model z `models` jest stołem (środek ujęcia).
-const DEFAULT := {"eye_h": 1.55, "eye_z": 2.1, "fov": 50.0, "aim_h": 0.95, "aim_v": -0.12, "main": 0, "top": false}
+## main — który model z `models` jest stołem (środek ujęcia), aim_x — punkt celowania wzdłuż stołu od jego środka [px świata].
+const DEFAULT := {"eye_h": 1.55, "eye_z": 2.1, "fov": 50.0, "aim_h": 0.95, "aim_v": -0.12, "main": 0, "top": false, "aim_x": 0.0}
 ## top — ujęcie z góry na blat (ława ARMS, I2): oko nad głową postaci (2,2–2,9 m nad podłogą) i bliżej płaszczyzny gry (≥ 0,4 m) niż ujęcia
 ## na wysokości oczu; test_hub_camera.gd sprawdza je osobnymi granicami
 const TIME := 0.45                     ## s — najazd na stół i odjazd (plan R1: ≤ 0,45 s, przerywalny)
@@ -34,7 +34,7 @@ static func target(marker: Vector2, models: Array, shot: Dictionary) -> Vector3:
 	if i >= 0 and i < models.size():
 		dx = float(models[i][1])
 		z = float(models[i][2])
-	return Vector3((marker.x + dx) * PX, -marker.y * PX + float(param(shot, "aim_h")), z)
+	return Vector3((marker.x + dx + float(param(shot, "aim_x"))) * PX, -marker.y * PX + float(param(shot, "aim_h")), z)
 
 ## Środek wolnego pasa ekranu w ułamku szerokości (0 lewa krawędź, 1 prawa); wąski pas — środek ekranu.
 static func band_center(band: Vector2) -> float:

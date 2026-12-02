@@ -117,6 +117,9 @@ const CARD_MAX_W_LOCKER := 0.46        ## LOCKER_PLAN.md L2: karta szafki wężs
 const CARD_EDGE := 24.0                ## odstęp karty z boku od krawędzi ekranu
 const StationShot := preload("res://scripts/station_shot.gd")
 const WorkBar := preload("res://scripts/stations/work_bar.gd")
+const MountJob := preload("res://scripts/mount_job.gd")
+const CleanJob := preload("res://scripts/clean_job.gd")
+const GunModel := preload("res://scripts/gun_model.gd")
 var _title: Label
 var _sup_sel := 0
 var _arms_body: HBoxContainer
@@ -181,6 +184,9 @@ var _opt := 0                         ## kursor części w szczegółach broni (
 var _clean_w := -1                    ## broń czyszczona teraz przy ławie (-1 — żadna); od 1.7.347 czyszczenie kosztuje czas, nie złom
 var _clean_t := 0.0                   ## s od początku czyszczenia
 var _clean_total := 0.0               ## s potrzebne na całe czyszczenie (Profile.clean_time w chwili startu)
+var _mount_w := -1                    ## broń, w której ława w świecie montuje teraz część (SERVICE_WORK_PLAN.md E5); −1 — żadna
+var _mount_t := 0.0                   ## s od startu montażu w świecie
+var _mount_msg: Array = []            ## [tekst, kolor] komunikatu montażu — pokazany, gdy karta wróci
 var _prev_mouse := Input.MOUSE_MODE_VISIBLE
 var _card: PanelContainer
 var _wallet: Label
@@ -649,9 +655,50 @@ func focus_band() -> Vector2:
 	var r := Rect2(_card_rest, _card.size * _card.scale)
 	return Vector2(0.0, clampf(r.position.x / size.x, 0.0, 1.0)) if _card_right() else Vector2(clampf(r.end.x / size.x, 0.0, 1.0), 1.0)
 
-## Trwa czyszczenie na stole konserwacji: kamera w ujęciu pracy, karta zjechała, widać tylko pasek faz (D3).
+## Trwa praca w świecie — czyszczenie na stole konserwacji albo montaż na ławie (E5): kamera w ujęciu pracy, karta zjechała, widać tylko
+## pasek faz (D3).
 func work_mode() -> bool:
-	return _open and _mode == "service" and _clean_w >= 0
+	return _open and ((_mode == "service" and _clean_w >= 0) or (_mode == "bench" and _mount_w >= 0))
+
+## E5: montaż pokazuje ława w świecie — broń palna z modelem, stanowisko z ujęciem pracy (`shot.work`), ruch włączony (także przełącznik
+## „Animacje” karty ARMS); inaczej podgląd w karcie jak dotąd (I4: broń biała, „Reduce effects”, animacje wyłączone — cięcie).
+func world_mount_ok(w: int) -> bool:
+	return Settings.fx_mult() > 0.0 and not (_workbench != null and _workbench.stage.reduced_motion) and _station != null and is_instance_valid(_station) and (_station.get("shot") as Dictionary).has("work") 		and Weapons.is_valid(w) and not Weapons.def(w).is_melee() and ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % String(Weapons.def(w).key)) 		and _local_player() != null
+
+## Montaż zatwierdzony (stan profilu już zapisany): karta zjeżdża, kamera dojeżdża do imadła, ława w świecie zdejmuje starą część
+## i osadza nową (station_state3d.gd, mount_table.gd); koledzy widzą to samo z `station_act`. Komunikat i pieczątka — po powrocie karty.
+func _start_mount(w: int, before: int, after: int) -> void:
+	_mount_w = w
+	_mount_t = 0.0
+	_mount_msg = [_msg.text, _msg.get_theme_color("font_color")]
+	_msg.text = ""
+	_set_act(MountJob.act_string(w, before, after))
+
+## Postęp montażu w świecie 0..1 (−1 — nie montujemy) — pasek faz.
+func mount_frac() -> float:
+	return MountJob.world_phase(_mount_t) if _mount_w >= 0 else -1.0
+
+func _tick_mount(delta: float) -> void:
+	if _mount_w < 0:
+		return
+	_mount_t += delta
+	if _mount_t >= MountJob.WORLD_TIME:
+		_end_mount()
+
+## Koniec montażu (czas minął albo dowolny klawisz): ława kładzie części na miejsca (`gun|…`), karta wraca z pieczątką „ZAMONTOWANO”.
+## `quiet` — zamknięcie panelu w trakcie: bez pieczątki i komunikatu.
+func _end_mount(quiet := false) -> void:
+	if _mount_w < 0:
+		return
+	var w := _mount_w
+	_mount_w = -1
+	_set_act(CleanJob.gun_act(w))
+	if quiet:
+		return
+	_workbench.stamp_fitted()
+	if not _mount_msg.is_empty() and String(_mount_msg[0]) != "":
+		_say(String(_mount_msg[0]), _mount_msg[1])
+	_refresh()
 
 ## Postęp czyszczenia 0..1 (−1 — nie czyścimy): stół w świecie u czyszczącego idzie z panelem klatka w klatkę (station_state3d.gd).
 func clean_frac() -> float:
@@ -688,6 +735,7 @@ func close() -> void:
 	_svc_old.clear()
 	_session += 1
 	_workbench.stage.cancel_mount()
+	_end_mount(true)
 	_workbench.stage.set_rendering(false)
 	_legacy_stage.set_rendering(false)
 	_stop_clean()
@@ -710,6 +758,7 @@ func _process(delta: float) -> void:
 		return
 	_reach_check = false
 	tick_clean(delta)
+	_tick_mount(delta)
 	_hub_events()
 	var hud := get_parent() as Control
 	if hud != null:
@@ -742,7 +791,10 @@ func _process(delta: float) -> void:
 	_slide = move_toward(_slide, 1.0 if work_mode() else 0.0, 1.0 if Settings.fx_mult() <= 0.0 else delta / SLIDE_TIME)
 	var out := (size.x - centered.x + 12.0) if _card_right() else -(centered.x + _card.size.x * card_scale + 12.0)
 	_card.position = centered + Vector2(roundf(out * ease(_slide, 2.2)), 0.0)
-	_work_bar.show_progress(clean_frac() if work_mode() else -1.0, size, _hold_clean)
+	if _mount_w >= 0 and work_mode():
+		_work_bar.show_progress(mount_frac(), size, false, "mount")
+	else:
+		_work_bar.show_progress(clean_frac() if work_mode() else -1.0, size, _hold_clean)
 	_shade.full = not aside or focus_band().y - focus_band().x < StationShot.MIN_BAND
 	_shade.card = Rect2(_card.position, _card.size * card_scale)
 	_shade.queue_redraw()
@@ -810,6 +862,10 @@ func _input(event: InputEvent) -> void:
 	var press := event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton
 	if _open and press and event.is_pressed() and not event.is_echo() and _workbench != null and _workbench.stage.is_mounting():
 		_workbench.stage.skip_mount()
+	if _open and press and event.is_pressed() and not event.is_echo() and _mount_w >= 0:
+		_end_mount()                                       # E5: montaż w świecie — karta wraca; klawisz nic więcej nie robi (karty nie widać)
+		get_viewport().set_input_as_handled()
+		return
 	if _open and _hold_clean and (event is InputEventKey or event is InputEventJoypadButton) and event.is_action_released("menu_accept"):
 		_hold_clean = false
 		if _clean_w >= 0:                                  # czynność w czasie trzymana klawiszem: puszczenie przerywa (ST-02)
@@ -997,7 +1053,7 @@ func _clipboard() -> bool:
 
 ## Ktoś dołączył (player.gd `_on_synced`): trwające czyszczenie broni palnej idzie jeszcze raz, z tym, ile już minęło.
 func resend_act() -> void:
-	if work_mode() and not Weapons.def(_clean_w).is_melee():
+	if _clean_w >= 0 and work_mode() and not Weapons.def(_clean_w).is_melee():
 		_v_service._send_act()
 
 ## Dźwięk stanowiska w świecie, słyszany przez całą drużynę (R2, player.gd `station_sound`); bez gracza — jak dawniej w interfejsie.
