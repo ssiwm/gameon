@@ -74,6 +74,49 @@ class PaperBar extends Control:
 			var x := clampf(size.x * cap, 1.0, size.x - 1.0)
 			draw_rect(Rect2(x - 0.75, -2.0, 1.5, size.y + 4.0), UiTheme.INK_COST)
 
+## Słupek porównania na karcie ławy (BENCH_CLARITY_PLAN.md C3): wypełnienie = wartość po (kolor zysku / kosztu), pionowy znacznik
+## atramentem = wartość przed; długości 0..1 liczy panel tak, że dłuższy = lepiej.
+class CompareBar extends Control:
+	var before := 0.0
+	var after := 0.0
+	var col := UiTheme.INK
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(40, 10)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	func _draw() -> void:
+		var y := (size.y - 6.0) * 0.5
+		draw_rect(Rect2(0, y, size.x, 6.0), UiTheme.PAPER_SEL)
+		draw_rect(Rect2(0, y + 1.0, roundf(size.x * clampf(after, 0.0, 1.0)), 4.0), col)
+		var x := clampf(size.x * before, 1.0, size.x - 1.0)
+		draw_rect(Rect2(x - 0.75, 0.0, 1.5, size.y), UiTheme.INK)
+
+## Wiersz słupka porównania: parametr, słupek, różnica odręcznie w kolorze oceny.
+class CompareRow extends HBoxContainer:
+	var bar: CompareBar
+	var value: Label
+	func _init(label: String, before: float, after: float, text: String, color: Color) -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_theme_constant_override("separation", 6)
+		var l := Pen.typed(label, 8, UiTheme.INK_MUTED)
+		l.custom_minimum_size.x = 58
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.size_flags_stretch_ratio = 0.9
+		add_child(l)
+		bar = CompareBar.new()
+		bar.before = before
+		bar.after = after
+		bar.col = color
+		add_child(bar)
+		value = Pen.hand(text, 10, color)
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		value.custom_minimum_size.x = 44
+		add_child(value)
+
 ## Kropka „nowe” (perk właśnie odblokowany, część, której gracz jeszcze nie oglądał) — kolor lampy z ciemnym obrysem.
 class NewDot extends Control:
 	func _init() -> void:
