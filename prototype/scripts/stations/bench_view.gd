@@ -330,12 +330,10 @@ func _refresh_tile(t: Widgets.Tile, selected: bool) -> void:
 		var melee: bool = Weapons.base_def(w).is_melee()
 		var total := Parts.of(key).size()
 		var owned := Scrap.parts_owned(w)
-		t.tooltip_text = tr("Unlocked parts: %d / %d. Equipment is chosen separately.") % [owned, total]
 		if ui._mode == "service" and not melee:
 			var cond := Profile.condition(key)
 			t.state_label.text = (tr("Condition %d%%") % int(cond)).to_upper()
 			t.state_label.add_theme_color_override("font_color", UiTheme.DANGER if cond < 70.0 else (ui.GOLD if cond < 95.0 else UiTheme.OK))
-			t.tooltip_text = tr("Below 70% a gun starts to jam.")
 			# ikonki części do wymiany (lufa, sprężyny) w miejscu kropek części — na stole konserwacji kropek nie ma
 			var tile := t as Widgets.Tile
 			if tile != null:

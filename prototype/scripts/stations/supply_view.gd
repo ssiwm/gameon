@@ -555,7 +555,6 @@ func _refresh_supplies() -> void:
 			t.price_label.add_theme_constant_override("outline_size", 0)
 			t.state_label.text = "%d/%d" % [Throwables.units(k, have), t.bar.maxn]
 			t.state_label.add_theme_color_override("font_color", UiTheme.TEXT if have > 0 else UiTheme.MUTED)
-		t.tooltip_text = tr("The squad carries %d of %d.") % [have, int(Throwables.KINDS[k]["max"])]
 	ui._sup_note.text = tr("Grenades, mines and 40 mm rounds are at the pyrotechnics table, special ammo at the reloading press.") if ui._mode == "bench" else ""
 	ui._sup_note.visible = ui._sup_note.text != ""
 	var k2 = String(kinds[ui._sup_sel])

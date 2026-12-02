@@ -1534,7 +1534,6 @@ func _drive_noise() -> void:
 	var gk := Arsenal.selected_throwable()
 	var gn := Arsenal.get_throwable(gk)
 	_gren_name.text = str(gn)
-	_gren_name.tooltip_text = "%s  —  %s" % [Throwables.KINDS[gk]["name"], tr("%s switches item") % Actions.key("throw_next")]
 	_gren_name.add_theme_color_override("font_color", UiTheme.TEXT if gn > 0 else UiTheme.DANGER)
 	_a_icon.set_key(String(gk), Color.WHITE if gn > 0 else Color(1, 1, 1, 0.28))
 
@@ -1623,11 +1622,6 @@ func _drive_status() -> void:
 func _drive_weapons() -> void:
 	var wc: Node = _player.weapons
 	var cur: RefCounted = wc.cur()
-	var names: Array = []
-	for i in 3:
-		names.append(wc.def_of_slot(i).name)
-	names.append(Weapons.def(wc.melee_id).name)
-	names.append(Weapons.def(Weapons.TOOL).name)
 	for i in _slots.size():
 		var swing: int = wc.swing_id if wc.state == wc.State.MELEE else -1
 		var sel: bool = (i == wc.slot) if i < 3 else (swing == (Weapons.TOOL if i == 4 else wc.melee_id))
@@ -1635,7 +1629,6 @@ func _drive_weapons() -> void:
 		_slot_labels[i].text = key
 		var d: RefCounted = wc.def_of_slot(i) if i < 3 else Weapons.def(Weapons.TOOL if i == 4 else wc.melee_id)
 		_slot_icons[i].set_weapon(String(d.key), wc.fit_of(d.id), wc.notches_of(d.id), Color.WHITE if sel else Color(1, 1, 1, 0.45))
-		_slots[i].tooltip_text = names[i]
 		_slot_labels[i].add_theme_color_override("font_color", UiTheme.ACCENT if sel else UiTheme.MUTED)
 	_ammo_name.text = cur.name
 	var mode_tag := "BURST" if wc.is_burst(cur) else ("AUTO" if cur.burst_size > 0 else "")

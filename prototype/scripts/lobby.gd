@@ -159,7 +159,6 @@ func _build_multiplayer(box: VBoxContainer) -> void:
 	_ip = LineEdit.new()
 	_ip.text = "127.0.0.1"
 	_ip.placeholder_text = tr("host IP, e.g. 192.168.0.12")
-	_ip.tooltip_text = tr("LAN / direct: the host's IP address (port 8910)")
 	W.style_edit(_ip)
 	_ip.text_submitted.connect(func(t: String) -> void: join_requested.emit(t.strip_edges()))
 	var join := Button.new()
@@ -198,20 +197,19 @@ func _connect_row(left: Button, field: LineEdit, right: Button) -> HBoxContainer
 ## Trudność, mikrofon (VAD, opt-in) i tryb startu. Trudność i tryb wybiera host.
 func _build_options(box: VBoxContainer) -> void:
 	box.add_child(W.section(tr("OPTIONS")))
-	_diff = _seg_row(box, tr("Difficulty"), Difficulty.NAMES, tr("Chosen by the host. Applies to enemies, the stalker, the boss, noise and drops."))
+	_diff = _seg_row(box, tr("Difficulty"), Difficulty.NAMES)
 	_diff.selected.connect(func(i: int) -> void:
 		Difficulty.choose(i)
 		Audio.play("ui_click", Audio.BUS_UI, -10.0))
 	Difficulty.changed.connect(func(_l: int) -> void: _diff.set_index(Difficulty.level))
 	_diff.set_index(Difficulty.level)
-	_mode = _seg_row(box, tr("Mode"), MODE_NAMES, tr("Chosen by the host. Click to cycle: campaign, safe room, night shift."))
+	_mode = _seg_row(box, tr("Mode"), MODE_NAMES)
 	_mode.selected.connect(func(i: int) -> void:
 		mode = i
 		NightShift.selected = mode == Mode.NIGHT_SHIFT
 		_refresh_mode()
 		Audio.play("ui_click", Audio.BUS_UI, -10.0))
-	_bot = _seg_row(box, tr("AI companion"), ["ON", "OFF"],
-		tr("Chosen by the host. ON: a bot fills the squad when you play alone or in two. OFF: no bot — alone, a fall is a bleed-out back to the start, a second fall loses the attempt."))
+	_bot = _seg_row(box, tr("AI companion"), ["ON", "OFF"])
 	_bot.selected.connect(func(i: int) -> void:
 		Settings.set_ai_companion(i == 0)
 		Audio.play("ui_click", Audio.BUS_UI, -10.0))
@@ -219,8 +217,7 @@ func _build_options(box: VBoxContainer) -> void:
 		if not _bot.locked:
 			_bot.set_index(0 if Settings.ai_companion else 1))
 	_bot.set_index(0 if Settings.ai_companion else 1)
-	_mic = _seg_row(box, tr("Microphone scream"), ["OFF", "LOW", "MED", "HIGH"],
-		tr("Shout into the microphone to scream (same as G). Processed locally, never recorded. Click: OFF > LOW > MED > HIGH sensitivity."))
+	_mic = _seg_row(box, tr("Microphone scream"), ["OFF", "LOW", "MED", "HIGH"])
 	_mic.selected.connect(func(i: int) -> void:
 		for _k in 4:
 			if _mic_idx() == i:
@@ -234,7 +231,7 @@ func _build_options(box: VBoxContainer) -> void:
 func _mic_idx() -> int:
 	return (1 + Voice.sens) if Voice.enabled else 0
 
-func _seg_row(box: VBoxContainer, label: String, options: Array, tip: String) -> W.Segmented:
+func _seg_row(box: VBoxContainer, label: String, options: Array) -> W.Segmented:
 	var r := HBoxContainer.new()
 	r.custom_minimum_size = Vector2(0, 30)
 	var l := W.body(label, 16, UiTheme.TEXT)
@@ -246,7 +243,6 @@ func _seg_row(box: VBoxContainer, label: String, options: Array, tip: String) ->
 		names.append(tr(String(o)))
 	var s := W.Segmented.new()
 	s.setup(names)
-	s.tooltip_text = tip
 	r.add_child(s)
 	box.add_child(r)
 	return s
@@ -355,9 +351,6 @@ func set_status(text: String, is_error: bool = false) -> void:
 
 ## Przyciski Steam działają tylko z wtyczką GodotSteam i uruchomionym klientem Steam.
 func set_steam_available(on: bool) -> void:
-	var tip := tr("Steam lobby + invites (App ID 480 test)") if on else tr("Needs the GodotSteam addon and the Steam client — see README")
-	for c in [_steam_host, _steam_join, _steam_id]:
-		c.tooltip_text = tip
 	_steam_host.disabled = not on
 	_steam_join.disabled = not on
 	_steam_id.editable = on
