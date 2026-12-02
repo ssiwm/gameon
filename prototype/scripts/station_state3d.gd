@@ -82,6 +82,8 @@ var door_items: Array = []                   ## wizytówki i kartka R4 przypięt
 var inner_lights: Array = []                 ## szafka: ciepłe światło we wnętrzu każdej szafki — świeci, gdy drzwi są otwarte (LOCKER_PLAN.md L3)
 var table: CleanTable                        ## stół konserwacji: broń pracującego na blacie (przebudowywana z `holder`)
 var mount: MountTable                        ## ława: montaż części w broni w imadle (SERVICE_WORK_PLAN.md E5), póki stara część leży na filcu
+var bench_preview := ""                      ## BENCH_WORLD_PLAN.md B2: część pod kursorem karty ARMS leży na filcu (tylko u pracującego lokalnie, D4)
+var _preview_node: Node3D
 var _mount_act := ""                         ## `station_act` montażu, z którego zbudowano `mount`
 var _act := ""                               ## `station_act` pracującego widziany ostatnio
 const SWAP_TIME := 0.25                      ## s — zdjęcie starej i odłożenie nowej broni na stole konserwacji (E2)
@@ -481,7 +483,44 @@ func _build_worker_vise(p: Node2D) -> bool:
 	holder.add_child(gun)
 	_mesh(_cbox(Vector3(0.05, 0.035, 0.06)), _mat(Color(0.2, 0.2, 0.19), 0.6, 0.7), top + Vector3(0.0, 0.0175, 0.0))
 	_start_mount(p, gun, String(g[0]))
+	_place_preview()
 	return true
+
+## B2: część `id` z karty ARMS na filcu przed bronią ("" — nic); karta woła co klatkę, przebudowa tylko przy zmianie.
+func set_bench_preview(id: String) -> void:
+	if id == bench_preview and (id == "" or (_preview_node != null and is_instance_valid(_preview_node))):
+		return
+	bench_preview = id
+	_place_preview()
+
+## Część pod kursorem leży bokiem na filcu (długością wzdłuż blatu, jak części odkładane przy montażu, mount_table.gd), bliższym kamerze
+## brzegiem w MOUNT_NEW — skąd montaż (E5) ją podnosi. Część bez modelu (mechanizm, dławik) — zawiniątko w szmacie.
+func _place_preview() -> void:
+	if _preview_node != null and is_instance_valid(_preview_node):
+		_preview_node.queue_free()
+		if _preview_node.get_parent() != null:
+			_preview_node.get_parent().remove_child(_preview_node)
+	_preview_node = null
+	if bench_preview == "" or mode != "bench" or bench_gun_node() == null or (mount != null and not mount.done()):
+		return
+	var n: Node3D
+	if GunModel.has_model(bench_preview):
+		n = GunModel.scene(GunModel.DIR + "gunpart_%s.glb" % bench_preview).instantiate() as Node3D
+	else:
+		n = Node3D.new()
+		_mesh(_cbox(Vector3(0.12, 0.04, 0.08)), _mat(Color(0.5, 0.44, 0.34), 0.95), Vector3(0.0, 0.02, 0.0), n)
+	n.name = "PreviewPart"
+	holder.add_child(n)
+	if GunModel.has_model(bench_preview):
+		n.basis = Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, -PI * 0.5)
+	var b := _bounds_in(n, holder)
+	var spot := _at(0, MOUNT_NEW)
+	n.position += Vector3(spot.x - b.position.x, spot.y + 0.004 - b.position.y, spot.z - b.end.z)
+	_preview_node = n
+
+## Część pod kursorem na filcu (testy, karteczka zmian w workshop_ui.gd) albo null.
+func preview_node() -> Node3D:
+	return _preview_node if _preview_node != null and is_instance_valid(_preview_node) else null
 
 ## E5: montaż z `station_act` w broni w imadle — od chwili odbioru (stół przebudowany w trakcie nie zaczyna od początku); „Reduce effects”
 ## — bez ruchu, broń od razu z nową częścią.

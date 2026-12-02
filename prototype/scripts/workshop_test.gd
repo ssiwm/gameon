@@ -1854,6 +1854,44 @@ func _bench_world() -> void:
 			glowing = glowing or (mi as MeshInstance3D).material_overlay != null
 	if not glowing:
 		fails.append("wybrane gniazdo nie świeci na broni w imadle")
+	# B2: przymiarka — wybrana część leży na filcu (nad blatem, przed bronią, w obrysie ławy), obecna część gniazda wysunięta; część
+	# zamontowana albo fabryczna — nic na filcu; montaż zabiera część z filcu
+	Scrap.parts["m83_drum75"] = true
+	Profile.set_fit("m83", "feed", "")
+	ui._pick_slot("feed")
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
+	ui._process(0.0)
+	st.sync(0.0)
+	ui._process(0.0)
+	var pn: Node3D = st.preview_node()
+	var top_y: float = st._at(0, SS.BENCH_TOP).y
+	if pn == null or not String(pn.scene_file_path).contains("m83_drum75"):
+		fails.append("przymiarka: brak części na filcu")
+	else:
+		var pb: AABB = SS._bounds_in(pn, st.holder)
+		var gb: AABB = SS._bounds_in(st.bench_gun_node(), st.holder)
+		if absf(pb.position.y - top_y) > 0.01 or pb.end.z <= gb.get_center().z or absf(pb.get_center().x - st._at(0, Vector3.ZERO).x) > 0.75:
+			fails.append("przymiarka: część nie leży na filcu przed bronią (%s)" % str(pb))
+	var pulled := false
+	for node in ui._world_slot_nodes("feed")[1]:
+		pulled = pulled or (ui._pulled.has(node) and (node as Node3D).position.distance_to(ui._pulled[node]) > 0.01)
+	if not pulled:
+		fails.append("przymiarka: obecny magazynek nie wysunięty z gniazda")
+	if not ui._world_tag.visible:
+		fails.append("przymiarka: brak karteczki zmian przy części")
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": ""}))
+	ui._process(0.0)
+	if st.preview_node() != null or not ui._pulled.is_empty():
+		fails.append("część fabryczna (zamontowana): na filcu coś leży albo część gniazda wysunięta")
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
+	ui._process(0.0)
+	ui._act()                                                     # montaż: część z filcu wchodzi do broni, filc pusty
+	ui._process(0.0)
+	st.sync(0.0)
+	if st.preview_node() != null:
+		fails.append("przymiarka: część zostaje na filcu po zatwierdzeniu montażu")
+	ui._end_mount()
+	Profile.set_fit("m83", "feed", "")
 	ui._mount_w = Weapons.M83                                  # tryb pracy (montaż): bez etykiet
 	ui._mount_t = -1.0e9
 	ui._process(0.0)
@@ -1865,7 +1903,7 @@ func _bench_world() -> void:
 	r.queue_free()
 	Scrap.parts = saved_parts
 	Scrap.unlocked = saved_unlocked
-	check("ława w świecie (B1): %d broni w imadle (także biała), kadr w pasie obok karty, etykiety gniazd w pasie, klik w etykietę, poświata gniazda, bez etykiet przy montażu%s"
+	check("ława w świecie (B1, B2): %d broni w imadle (także biała), kadr w pasie obok karty, etykiety gniazd w pasie, klik w etykietę, poświata gniazda, przymiarka (część na filcu, wysunięta część gniazda, karteczka, fabryczna — nic, montaż zabiera część), bez etykiet przy montażu%s"
 		% [runs, "" if fails.is_empty() else " — " + "; ".join(fails.slice(0, 6))], runs >= 10 and fails.is_empty())
 
 ## Szafki osobiste (WORKSHOP_HANDS_PLAN.md I6, station_state3d.gd): cztery drzwi w modelu, szafka P1 otwiera się, gdy gracz pracuje przy szafkach,
