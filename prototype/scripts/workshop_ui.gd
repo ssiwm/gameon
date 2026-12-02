@@ -186,9 +186,13 @@ var _card: PanelContainer
 var _wallet: Label
 var _tiles: Array = []
 var _svc_todo: Label                  ## stół konserwacji: co zrobić z każdą bronią (lewa kolumna pod kaflami)
-var _svc_note: Control                ## kartka (SCRAWL) z listą do zrobienia, przypięta taśmą
-var _arms_paper: PanelContainer       ## karta szczegółów broni (na stole konserwacji bez papieru — przyrządy na blacie)
-var _gauges := {}                     ## stół konserwacji: przyrządy „clean” / „barrel” / „springs” (ServiceArt.Gauge)
+var _svc_note: Control                ## żółta kartka z listą do zrobienia, przypięta do podkładki
+var _arms_paper: PanelContainer       ## karta szczegółów broni (na stole konserwacji formularz na podkładce)
+var _gauges := {}                     ## stół konserwacji: przyrządy „clean” / „barrel” / „springs” (Widgets.PaperGauge)
+var _arms_col: VBoxContainer          ## kolumna karty broni: zakładki teczki (konserwacja) i kartka
+var _svc_tabs: HFlowContainer         ## stół konserwacji: zakładki teczki — bronie (W / S)
+var _svc_head: HBoxContainer          ## stół konserwacji: nagłówek druku (nazwa formularza, numer)
+var _svc_old := {}                    ## stół konserwacji: klucz broni → stan sprzed czyszczenia (przekreślony wpis), do zamknięcia karty
 var _arms_left: VBoxContainer         ## lewa kolumna zakładki broni (kafle, kartka, rulony schematów, szlifierka)
 var _arms_side: VBoxContainer         ## prawa kolumna pracowni / tokarki (słoje i odczyt / zlecenie)
 var _arms_detail: VBoxContainer       ## zawartość karty broni (kolejność: akta, scena, tytuł…)
@@ -200,7 +204,7 @@ var _jars_cap: Label
 var _lab_board: PanelContainer        ## pracownia: tablica PROJEKTY pod kaflami (miejsca badań, schematy, co zostało na każdą broń)
 var _lab_board_cap: Label
 var _lab_board_rows: VBoxContainer
-var _lab_tall := 0.0                  ## pracownia: największa wysokość treści od otwarcia panelu (karta nie skacze przy zmianie broni)
+var _lab_tall := 0.0                  ## pracownia i konserwacja: największa wysokość treści od otwarcia panelu (karta nie skacze przy zmianie broni)
 var _printout: PanelContainer         ## pracownia: odczyt części na wydruku (PRINTOUT)
 var _printout_head: Label
 var _blueprint: Control               ## tokarka: rysunek części z drukarki
@@ -276,6 +280,9 @@ func _ready() -> void:
 	_card = PanelContainer.new()
 	_card.add_theme_stylebox_override("panel", UiTheme.station_box())
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_card.draw.connect(func() -> void:
+		if _mode == "service":
+			Widgets.draw_clipboard(_card))
 	add_child(_card)
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 6)
@@ -554,8 +561,8 @@ func _dress_action(b: Button) -> void:
 	_v_bench._dress_action(b)
 func _paper(inner: Control) -> PanelContainer:
 	return _v_bench._paper(inner)
-func _stamp() -> void:
-	_v_bench._stamp()
+func _stamp(text := "") -> void:
+	_v_bench._stamp(text)
 func _paper_rule() -> ColorRect:
 	return _v_bench._paper_rule()
 func _ink_heading() -> Label:
@@ -675,6 +682,7 @@ func close() -> void:
 	# R5: ile gracz był przy stanowisku i po ilu sekundach zrobił pierwszą rzecz (-1 — nic) — czy zbliżenie kamery (R1) pomaga, czy spowalnia
 	Scrap.note_station_end(_mode, (Time.get_ticks_msec() - _open_ms) / 1000.0, (_first_act_ms - _open_ms) / 1000.0 if _first_act_ms >= 0 else -1.0)
 	_remembered[_mode] = _sel
+	_svc_old.clear()
 	_session += 1
 	_workbench.stage.cancel_mount()
 	_workbench.stage.set_rendering(false)
@@ -713,9 +721,9 @@ func _process(delta: float) -> void:
 	var card_scale := 1.4 if immersive else clampf(fit_w / maxf(1.0, _card.get_combined_minimum_size().x), 1.0, 1.4)
 	for body in [_arms_body, _sup_body, _perk_body, _look_body]:
 		var tall := clampf(size.y / card_scale - 156.0, 150.0, 400.0)      # 156: nagłówek z tabliczką, dźwignia, komunikat, taśma, odstępy
-		if _mode == "lab" and body == _arms_body:
+		if _mode in ["lab", "service"] and body == _arms_body:
 			_lab_tall = maxf(_lab_tall, body.get_combined_minimum_size().y)
-			tall = minf(tall, maxf(150.0, _lab_tall))     # pracownia: karta na wysokość treści (dawniej ~1/4 pustego pasa nad przyciskiem)
+			tall = minf(tall, maxf(150.0, _lab_tall))     # pracownia i konserwacja: karta na wysokość treści (dawniej ~1/4 pustego pasa nad przyciskiem)
 		(body.get_parent() as ScrollContainer).custom_minimum_size.y = tall
 	var overhead := maxf(118.0, _card.size.y - _workbench.size.y)
 	_workbench.custom_minimum_size = Vector2(clampf(size.x / card_scale - 34.0, 606.0, 1050.0), clampf(size.y / card_scale - overhead - 14.0, 190.0, 620.0))
@@ -973,7 +981,8 @@ func _set_working(m: String) -> void:
 		me.set("station", m)
 		me.set("station_act", "")
 
-## I1: czynność przy stanowisku ("clean" albo "") — koledzy widzą broń rozłożoną na stole (player.gd `station_act`, station_state3d.gd).
+## I1: czynność przy stanowisku — czyszczenie albo broń wybrana na stole konserwacji (clean_job.gd `act_string`, `gun_act`), "" — nic;
+## koledzy widzą ją na stole (player.gd `station_act`, station_state3d.gd).
 func _set_act(a: String) -> void:
 	var me := _local_player()
 	if me != null:
@@ -1030,10 +1039,10 @@ func _refresh_body() -> void:
 	_workbench.visible = immersive
 	_shade.visible = true                              # każde stanowisko przygasza scenę jak ława — uwaga na panelu
 	_d_stage = _workbench.stage if immersive else _legacy_stage
-	_legacy_stage.set_rendering(_page == 0 and not immersive)
+	_legacy_stage.set_rendering(_page == 0 and not immersive and _mode != "service")      # konserwacja: broń leży na stole w świecie
 	_workbench.stage.set_rendering(immersive)
 	_hint.text = StationKit.tape_text(_controls_hint())
-	_card.add_theme_stylebox_override("panel", UiTheme.panel_box() if immersive else UiTheme.station_box())
+	_card.add_theme_stylebox_override("panel", UiTheme.panel_box() if immersive else (Widgets.clipboard_box() if _mode == "service" else UiTheme.station_box()))
 	_arms_body.visible = _page == 0 and not immersive
 	_sup_body.visible = _page == 1
 	_perk_body.visible = _page == 2

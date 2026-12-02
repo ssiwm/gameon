@@ -158,6 +158,8 @@ class DrumCounter extends HBoxContainer:
 ## Nakładka na papier karty — nie przyjmuje myszy, nie zmienia układu. „Reduce effects” — bez uderzenia, samo pojawienie się.
 class Stamp extends Control:
 	var text := ""
+	var top := 26.0                       ## środek pieczątki od góry kartki
+	var font_size := 15
 	var _a := 0.0
 	var _k := 1.0
 	var _tw: Tween
@@ -195,10 +197,10 @@ class Stamp extends Control:
 		if _a <= 0.0 or text == "":
 			return
 		var font := UiTheme.heading_font()
-		var fs := 15
+		var fs := font_size
 		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 14.0
 		var h := fs + 8.0
-		var centre := Vector2(size.x - w * 0.5 - 10.0, 26.0)
+		var centre := Vector2(size.x - w * 0.5 - 10.0, top)
 		draw_set_transform(centre, deg_to_rad(-9.0), Vector2.ONE * _k)
 		var ink := Color(STAMP_INK, 0.88 * _a)
 		var r := Rect2(-w * 0.5, -h * 0.5, w, h)

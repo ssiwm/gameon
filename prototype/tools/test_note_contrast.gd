@@ -54,5 +54,10 @@ func _init() -> void:
 		for ink_name in inks:
 			var ink: Color = inks[ink_name]
 			_check("karta stanowiska: %s na %s %.1f:1 >= %.1f" % [ink_name, bg_name, _ratio(ink, bg), MIN_TEXT], _ratio(ink, bg) >= MIN_TEXT)
+	# druk na podkładce (SERVICE_WORK_PLAN.md E2): czerwony ołówek na papierze i kartce (pismo odręczne, duże — 3:1), atrament na zakładce i kartce
+	for pen: Array in [["czerwony ołówek na papierze", NotePalette.STATION_RED, NotePalette.STATION_PAPER, MIN_LARGE],
+		["atrament na zakładce", NotePalette.STATION_INK, NotePalette.STATION_TAB, MIN_TEXT], ["atrament na żółtej kartce", NotePalette.STATION_INK, NotePalette.STATION_STICKY, MIN_TEXT]]:
+		_check("druk: %s %.1f:1 >= %.1f" % [pen[0], _ratio(pen[1], pen[2]), pen[3]], _ratio(pen[1], pen[2]) >= pen[3])
+	_check("druk: luminancja żółtej kartki %.2f <= %.2f" % [_lum(NotePalette.STATION_STICKY), MAX_BG_LUMINANCE], _lum(NotePalette.STATION_STICKY) <= MAX_BG_LUMINANCE)
 	print("PASS" if _fails == 0 else "FAIL (%d)" % _fails)
 	quit(0 if _fails == 0 else 1)

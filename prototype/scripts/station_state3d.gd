@@ -76,6 +76,10 @@ var door_items: Array = []                   ## wizytówki i kartka R4 przypięt
 var inner_lights: Array = []                 ## szafka: ciepłe światło we wnętrzu każdej szafki — świeci, gdy drzwi są otwarte (LOCKER_PLAN.md L3)
 var table: CleanTable                        ## stół konserwacji: broń pracującego na blacie (przebudowywana z `holder`)
 var _act := ""                               ## `station_act` pracującego widziany ostatnio
+const SWAP_TIME := 0.25                      ## s — zdjęcie starej i odłożenie nowej broni na stole konserwacji (E2)
+const SWAP_LIFT := 0.07                      ## m
+var _swap := 0.0                             ## s od początku podmiany (stara broń schodzi)
+var _drop := 0.0                             ## s do odłożenia nowej broni
 var _act_t := 0.0                            ## s od startu czyszczenia (własny zegar — u innych graczy)
 var _act_total := 1.0
 var _act_weapon := -1                        ## broń na stole, póki czyszczenie (albo składanie po przerwaniu) się nie skończy
@@ -126,13 +130,13 @@ func _worker_sig() -> String:
 	var g := table_gun(p) if mode == "service" else worker_gun(p)
 	return "%d|%s|%s" % [p.get_instance_id(), String(g[0]) if not g.is_empty() else "-", ",".join(g[1]) if not g.is_empty() else ""]
 
-## Broń leżąca na stole konserwacji: czyszczona (z `station_act`), póki się nie złoży, inaczej ta w rękach gracza.
+## Broń leżąca na stole konserwacji: czyszczona (z `station_act`), póki się nie złoży, potem wybrana na karcie, inaczej ta w rękach gracza.
 func table_gun(p: Node2D) -> Array:
 	var a := CleanJob.parse_act(String(p.get("station_act")))
 	if not a.is_empty():
 		_act_weapon = int(a["weapon"])
 	elif table == null or table.job.settled():
-		_act_weapon = -1
+		_act_weapon = CleanJob.parse_gun(String(p.get("station_act")))      # broń wybrana na karcie (E2); −1 — ta w rękach
 	return gun_of(p, _act_weapon if _act_weapon >= 0 else int(p.get("weapon")))
 
 ## Podpis stanu stanowiska `m` — zmienia się dokładnie wtedy, gdy w świecie ma się coś zmienić.
@@ -183,7 +187,9 @@ func sync(delta: float) -> void:
 	if not is_instance_valid(root):
 		return
 	var s := signature(mode) + "#" + _worker_sig()
-	if s != sig:
+	if s == sig:
+		_swap = 0.0
+	elif not _lift_old(delta):
 		sig = s
 		_rebuild()
 	if spin != null and is_instance_valid(spin):
@@ -192,6 +198,16 @@ func sync(delta: float) -> void:
 		_sync_doors(delta)
 	if mode == "service" and table != null:
 		_tick_service(delta)
+
+## Podmiana broni na stole (E2): stara unosi się przez SWAP_TIME / 2, dopiero potem wchodzi nowa. Zwraca true, póki stara jeszcze schodzi.
+func _lift_old(delta: float) -> bool:
+	if mode != "service" or table == null or worker() == null or Settings.fx_mult() <= 0.0:
+		return false
+	_swap += delta
+	if _swap >= SWAP_TIME * 0.5:
+		return false
+	table.set_lift(SWAP_LIFT * smoothstep(0.0, SWAP_TIME * 0.5, _swap))
+	return true
 
 ## Liczba rzeczy stanu (testy): węzły-dzieci `holder`.
 func count() -> int:
@@ -439,6 +455,8 @@ func _build_service(p: Node2D) -> void:
 		return
 	table = t
 	_act = ""
+	_drop = SWAP_TIME * 0.5 if _swap > 0.0 and Settings.fx_mult() > 0.0 else 0.0
+	_swap = 0.0
 	t.job.foley.connect(func(k: String, v: int, d: float, pitch: float) -> void:
 		var ui := _worker_ui()
 		if ui != null:                                           # dźwięki tylko u czyszczącego — `_station_sound` niesie je drużynie
@@ -478,6 +496,9 @@ func _tick_service(delta: float) -> void:
 		job.progress(f if f >= 0.0 else _act_t / _act_total)
 	elif ui != null and job.settled():
 		job.dirt0 = clampf(1.0 - Profile.condition(table.key) / 100.0, 0.0, 1.0)      # stan broni zna tylko jej właściciel
+	if _swap <= 0.0:
+		_drop = maxf(0.0, _drop - delta)
+		table.set_lift(SWAP_LIFT * smoothstep(0.0, SWAP_TIME * 0.5, _drop))
 	table.tick(delta)
 
 ## Obrys siatek węzła `n` w układzie przodka `root` (w tym transformacja samego `n`).

@@ -1,101 +1,10 @@
 extends RefCounted
-## Stół konserwacji i szafka osobista (STATION_CARDS_PLAN.md E3, §6 ST-02 / ST-07): trzy przyrządy z manometrem zamiast karty,
-## lista do zrobienia na kartce, drzwi szafki z naszywkami perków, paskami rzepu na sloty, zdjęciem i książeczką wojskową z pieczątkami
+## Szafka osobista (STATION_CARDS_PLAN.md E3, §6 ST-07) i kartka odręczna: drzwi szafki z naszywkami perków, paskami rzepu na sloty, zdjęciem i książeczką wojskową z pieczątkami
 ## poziomów. Tylko prezentacja (workshop_ui.gd wypełnia dane).
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const NotePalette := preload("res://scripts/note_palette.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
-
-## Tarcza manometru: skala 0–1 na łuku, strefy [[od, do, kolor]], wskazówka `value` (płynnie), cień `ghost` (dokąd dojdzie, < 0 — bez),
-## kropka lampy `mark` (granica, np. limit czyszczenia; < 0 — bez). `lit` — przyrząd pod lampą (wybrany).
-class Dial extends Control:
-	var value := 0.0
-	var ghost := -1.0
-	var mark := -1.0
-	var zones: Array = []
-	var lit := false
-	var _shown := -1.0
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(120, 64)
-	func _process(delta: float) -> void:
-		if _shown < 0.0 or Settings.fx_mult() <= 0.0:
-			_shown = value
-		else:
-			_shown = lerpf(_shown, value, minf(1.0, delta * 8.0))
-		queue_redraw()
-	func _ang(f: float) -> float:
-		return lerpf(PI, TAU, clampf(f, 0.0, 1.0))
-	func _draw() -> void:
-		var c := Vector2(size.x * 0.5, size.y - 6.0)
-		var r := minf(size.x * 0.5 - 6.0, size.y - 12.0)
-		if lit:
-			draw_texture_rect(UiTheme.lamp_pool(), Rect2(c - Vector2(r * 1.3, r * 1.25), Vector2(r * 2.6, r * 1.9)), false)
-		draw_arc(c, r, PI, TAU, 40, Color(0, 0, 0, 0.6), 9.0, true)
-		draw_arc(c, r, PI, TAU, 40, Color("2b2a25"), 6.0, true)
-		for z in zones:
-			draw_arc(c, r, _ang(float(z[0])), _ang(float(z[1])), 20, z[2], 6.0, true)
-		for i in 11:
-			var a := _ang(float(i) / 10.0)
-			var d := Vector2(cos(a), sin(a))
-			draw_line(c + d * (r - 9.0), c + d * (r - (15.0 if i % 5 == 0 else 12.0)), Color(UiTheme.TEXT, 0.6 if i % 5 == 0 else 0.35), 1.5 if i % 5 == 0 else 1.0)
-		if mark >= 0.0:
-			var ma := _ang(mark)
-			draw_circle(c + Vector2(cos(ma), sin(ma)) * r, 4.0, UiTheme.ACCENT)
-		if ghost >= 0.0 and absf(ghost - value) > 0.005:
-			var ga := _ang(ghost)
-			var gp := c + Vector2(cos(ga), sin(ga)) * (r - 10.0)
-			var steps := 9
-			for i in steps:
-				if i % 2 == 0:
-					draw_line(c.lerp(gp, float(i) / steps), c.lerp(gp, float(i + 1) / steps), Color(UiTheme.TEXT, 0.55), 1.5)
-		var na := _ang(_shown if _shown >= 0.0 else value)
-		var tip := c + Vector2(cos(na), sin(na)) * (r - 8.0)
-		draw_line(c, tip, Color(0, 0, 0, 0.6), 4.0, true)
-		draw_line(c, tip, UiTheme.WARM if lit else UiTheme.BONE_DIM, 2.0, true)
-		draw_circle(c, 6.0, Color("3d3a30"))
-		draw_circle(c, 3.0, UiTheme.BONE_DIM)
-
-## Przyrząd stołu konserwacji (ST-02): tarcza, nazwa czynności, liczba po prawej (czas albo cena), podpis stanu. Wybrany — w świetle lampy.
-class Gauge extends PanelContainer:
-	var dial: Dial
-	var title: Label
-	var right: Label
-	var sub: Label
-	var job := ""
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		custom_minimum_size = Vector2(124, 0)
-		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", 1)
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(v)
-		dial = Dial.new()
-		v.add_child(dial)
-		var h := HBoxContainer.new()
-		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_child(h)
-		title = UiTheme.heading("", 11, UiTheme.TEXT)
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(title)
-		right = UiTheme.mono(UiTheme.label("", 8, UiTheme.ACCENT, HORIZONTAL_ALIGNMENT_RIGHT))
-		h.add_child(right)
-		sub = UiTheme.mono(UiTheme.label("", 7, UiTheme.MUTED))
-		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		sub.custom_minimum_size.x = 112
-		v.add_child(sub)
-		set_lit(false)
-	func set_lit(on: bool) -> void:
-		dial.lit = on
-		var b := StyleBoxFlat.new()
-		b.bg_color = Color("1c1a14") if on else Color("101110")
-		b.border_color = UiTheme.LAMP_LINE if on else UiTheme.LINE
-		b.set_border_width_all(1)
-		b.border_width_bottom = 2 if on else 1
-		b.set_content_margin_all(6)
-		add_theme_stylebox_override("panel", b)
-		title.add_theme_color_override("font_color", UiTheme.WARM if on else UiTheme.BONE_DIM)
 
 ## Kartka odręczna (`SCRAWL`) przypięta taśmą: tło z palety nocnej, plamy oleju, pasek taśmy u góry.
 class Scrawl extends PanelContainer:

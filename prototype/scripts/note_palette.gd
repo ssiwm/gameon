@@ -22,6 +22,9 @@ const STATION_INK_MUTED := Color("271f13")
 const STATION_INK_GAIN := Color("0b2210")
 const STATION_INK_COST := Color("3f1104")
 const STATION_INK_PRICE := Color("2e1e08")
+const STATION_RED := Color("5a0d08")       ## czerwony ołówek (SERVICE_WORK_PLAN.md E2): pismo odręczne, duże
+const STATION_TAB := Color("8d7a55")       ## zakładka teczki, która nie jest wybrana
+const STATION_STICKY := Color("a58d38")    ## żółta kartka „do zrobienia”
 
 static func palette(mat: int) -> Dictionary:
 	return PALETTES[clampi(mat, 0, PALETTES.size() - 1)]
