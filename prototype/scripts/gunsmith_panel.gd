@@ -345,7 +345,7 @@ func present(data: Dictionary) -> void:
 	_state.text = tr("AWAITING CONFIRMATION") if bool(data["pending"]) else (tr("LOCKED WEAPON") if not bool(data["unlocked"]) else (tr("PREVIEW · NOT FITTED") if bool(data["preview"]) else tr("CURRENT FIT")))
 	_part_title.text = String(data["part_name"]) if int(data["option"]) >= 0 else tr("Gunsmith's card")
 	_save.disabled = not bool(data["unlocked"]) or bool(data["pending"])
-	_inspect.disabled = int(data["option"]) < 0
+	_inspect.disabled = int(data["option"]) < 0 and not world      # B3: na ławie w świecie oględziny są zawsze (broń z imadła przed kamerę)
 	_present_rack()
 	_present_slots()
 	_present_parts()
