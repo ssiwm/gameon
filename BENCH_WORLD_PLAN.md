@@ -1,6 +1,7 @@
 # Ława w świecie — warsztat ARMS wokół ujęcia imadła (stanowiska Kryjówki, etap 4)
 
-**Stan (2026-12-02):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione); B0 w toku. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
+**Stan (2026-12-02):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione); B0 zrobione — czytelność przyjęta, D5 zmienione
+po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 w toku. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
 Kontynuuje `WORKSHOP_IMMERSION_PLAN.md` (R1 najazd kamery, R3 spike „ława w świecie” przegrany 2026-11-28), `WORKSHOP_HANDS_PLAN.md`
 (I1 broń w imadle, I2 przejście w matę, I4 montaż wg gniazda) i `SERVICE_WORK_PLAN.md` (E1–E5). Zmienia się **tylko prezentacja i obsługa
 karty ARMS**: `Scrap.*`, `Profile.*` (montaż, zestawy), ceny, zakupy przez serwer i wynik montażu zostają (GDD §16.0a).
@@ -42,7 +43,7 @@ kartoteka broni, zamówienie części, karta ewidencyjna. Gniazda, część pod 
 | D2 | Miejsce karty | (a) **z prawej, ok. 30–34 % szerokości, zakładki broni u góry karty**; (b) zakładki pionowo z lewej, karta z prawej | (a) — lewa część kadru zostaje dla kolby i imadła (makieta) |
 | D3 | Podgląd SubViewport | (a) **usunąć po B4** (broń biała też w imadle); (b) zostawić na „Reduce effects” | (a) — jedna ścieżka kodu, `gun_stage.gd` tylko dla innych stanowisk |
 | D4 | Co widzą koledzy | (a) **broń w imadle i montaż**; (b) także część pod kursorem na filcu | (a) — przeglądanie jest prywatne, mniej ruchu w sieci |
-| D5 | Światło ujęcia | (a) **własna lampa ujęcia (z boku, chłodniejsza) + winieta tła**; (b) lampa robocza jak dziś | (a) — ocena w B0 na zrzutach |
+| D5 | Światło ujęcia | (a) własna lampa ujęcia (z boku, chłodniejsza) + winieta tła; (b) **lampa robocza jak dziś** | po B0 użytkownik wybrał (b) — bez dodatkowej lampy |
 | D6 | Zakładka ZAOPATRZENIE | (a) **bez zmian (karta jak dziś, z pasem na ławę)**; (b) narzędzia na półce ławy w świecie | (a) — osobny temat |
 
 ## 4. Architektura
