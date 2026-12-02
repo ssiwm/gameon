@@ -723,8 +723,8 @@ func _present_committed(w: int, before: int) -> void:
 
 func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Array, next_rows: Array, ops: Array, selected: Dictionary) -> void:
 	var key := String(cur.key)
-	if ui._mount_w < 0 and ui._page == 0:                    # E5: broń wybrana na karcie stoi w imadle (jak na stole konserwacji, E2)
-		ui._set_act(CleanJob.gun_act(w) if Scrap.is_unlocked(w) and not Weapons.def(w).is_melee() else "")
+	if ui._mount_w < 0 and ui._page == 0:                    # E5 / B1: broń wybrana na karcie stoi w imadle (także biała i niekupiona)
+		ui._set_act(CleanJob.gun_act(w))
 	var unlocked := Scrap.is_unlocked(w)
 	var slots: Array = []
 	for slot in _bench_slots():

@@ -1,7 +1,7 @@
 # Ława w świecie — warsztat ARMS wokół ujęcia imadła (stanowiska Kryjówki, etap 4)
 
 **Stan (2026-12-02):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione); B0 zrobione — czytelność przyjęta, D5 zmienione
-po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 w toku. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
+po zrzutach na „bez dodatkowej lampy” (lampa robocza jak dziś); B1 wdrożone w 1.7.753. Podstawa: 1.7.752 (PR #898, `SERVICE_WORK_PLAN.md` E5 — montaż części na ławie w świecie).
 Kontynuuje `WORKSHOP_IMMERSION_PLAN.md` (R1 najazd kamery, R3 spike „ława w świecie” przegrany 2026-11-28), `WORKSHOP_HANDS_PLAN.md`
 (I1 broń w imadle, I2 przejście w matę, I4 montaż wg gniazda) i `SERVICE_WORK_PLAN.md` (E1–E5). Zmienia się **tylko prezentacja i obsługa
 karty ARMS**: `Scrap.*`, `Profile.*` (montaż, zestawy), ceny, zakupy przez serwer i wynik montażu zostają (GDD §16.0a).
@@ -102,6 +102,14 @@ z rąk) — B4. Narzędzia w kadrze (tablica na ścianie i rzeczy na blacie) wyg
 - Wybór broni podmienia broń w imadle (E2: zdjęcie i odłożenie w 0,25 s); broń zablokowana (niekupiona) w imadle przygaszona, z czerwoną
   kontrą lampy jak dziś w podglądzie.
 - Lokalny gracz ukryty przez całe ARMS; światło ujęcia (D5) zapala się z najazdem.
+
+**Wdrożone w 1.7.753.** Odstępstwa: karta ok. 40 % szerokości (nie 30–34 %) — w wąskiej karcie nagłówek schodzi do dwóch wierszy (zakładki
+i złom pod tabliczką), taśma sterowania się zawija, a karta ewidencyjna stoi pod zamówieniem części (inaczej nazwy części się ucinały).
+Zakładki broni zostają pionowo z lewej (kartoteka). Broń biała już w imadle (maczeta, kilof — ułożenie poprawi B4), podgląd w karcie nie
+renderuje; montaż broni białej i przy „Reduce effects” / wyłączonych animacjach nie ma na razie ruchu (podgląd schowany) — wraca w B4.
+Kadr: `workshop.gd` `arms_shot` (obrys broni ze wszystkimi częściami, 86 % wolnego pasa, oko 0,22 × odległości nad bronią), etykiety
+gniazd z rzutu tym samym kadrem (`workshop_ui.gd` `_world_anchor`), poświata gniazda słabsza niż w podglądzie (pod ciepłą lampą bęben
+świecił na biało). Bez winiety i dodatkowej lampy (D5).
 
 **Testy:** `--workshoptest`: ARMS bez renderu podglądu, kamera w ujęciu ławy, broń z karty w imadle, rzut każdego gniazda w pasie ekranu
 dla każdej broni z modelem, klik w etykietę wybiera gniazdo, klawisze bez zmian; `test_hub_camera.gd`: kadr ławy mieści broń
