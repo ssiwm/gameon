@@ -67,13 +67,27 @@ bieżący kadr kamery → pozycja etykiety w UI. Klik: najbliższa etykieta albo
 
 ### B0 — spike czytelności (bez zmian w grze)
 
-- `tools/workbench_qa.gd --qa-mode=benchworld`: zrzut ujęcia ławy dla każdej z 12 broni (fabrycznej i z najdłuższą częścią), z dzisiejszą
+- `tools/bench_world_qa.gd`: zrzut ujęcia ławy dla każdej z 12 broni (fabrycznej i z najdłuższą częścią), z dzisiejszą
   lampą i z lampą ujęcia (D5), przy 16:9, 21:9 i 16:10 z pasem na kartę.
 - Pomiar GPU: ujęcie ławy bez podglądu kontra dziś (karta + podgląd), `--qa-perf`.
 - Kryteria: każda część gniazda rozpoznawalna na zrzucie w 1920×1080 (ocena użytkownika), pistolet P-83 zajmuje ≥ 35 % szerokości pasa,
   GPU nie gorzej niż dziś.
 
 **Decyzja po B0:** jeśli czytelność przegrywa jak w R3 — plan stop, zostaje karta z podglądem i montaż w świecie (1.7.752).
+
+**Wynik B0 (2026-12-02, `tools/bench_world_qa.gd`, RTX 3080, okno 1920×1080 przy skali ekranu 200% — render 3840×2160).**
+
+| | dziś (karta ARMS z podglądem) | ława w świecie (karta schowana, bez podglądu) |
+|---|---|---|
+| GPU całej klatki | 14,76 ms | 14,17 ms (−0,6 ms) |
+| czytelność — lampa robocza jak dziś | — | broń czytelna, ale wszystko w pomarańczu; narzędzia na ścianie (żółte, czerwone) konkurują z bronią |
+| czytelność — lampa ujęcia (D5) | — | klucz z lewej z przodu (neutralny, 1,2), chłodna kontra z prawej z tyłu (1,4), lampa robocza bielsza, winieta pasa: stal i drewno mają własne barwy (niebieskawa stal SPREAD-12, ciemna kolba), ściana przygaszona — **lepiej** |
+| kadr wg długości broni | — | broń na 90% pasa (karta 34% z prawej) przy 16:9, 21:9 i 16:10 — mieści się; kadr przy dłuższej konfiguracji (tłumik, długa lufa) oddala się |
+
+Uwagi dla B1: P-83 fabryczny z bliska (`MIN_DIST` 0,7 m) — piłka do metalu z modelu ławy leży obok i jest większa niż pistolet → generator odsuwa
+narzędzia z filcu w głąb (pkt ryzyka); kamera patrzy za bardzo z góry przy pistolecie (blat zajmuje dół kadru) — oko niżej dla krótkich broni;
+jasne kropki świateł innych stanowisk w kadrze (srut8) — wyłączyć w ujęciu ławy; broń biała jeszcze nie leży w imadle (pokazuje broń
+z rąk) — B4. Ocena czytelności części: użytkownik, na stykówkach z tego przebiegu.
 
 ### B1 — ARMS w ujęciu ławy, karta z boku (duży)
 
