@@ -6,7 +6,8 @@ sprawdza `--workshoptest`, nie `--uifittest`). E3 wdrożone w 1.7.749 (dołącza
 wysyła postęp po pierwszej paczce stanu nowego gracza). E4 wdrożone w 1.7.750; domknięcie w 1.7.751 (pracownia na papierze,
 tabliczka złomu, pieczątki w wolnym miejscu, opcje `--qa-mode` / `--qa-clean`). Układ sprawdza `--workshoptest` (potrzebuje sesji i stanowisk,
 których `--uifittest` nie ma): przy rozciąganiu „keep” ekran logiczny jest w każdej rozdzielczości ten sam, więc pełny przebieg EN/PL × skale UI
-jest jeden, a cztery okna sprawdzają tylko stół konserwacji i stałość ekranu. Odczyt części w pracowni zostaje wydrukiem z drukarki. Plan zakończony. Decyzje §3 rozstrzygnięte przez użytkownika po wizualizacji propozycji
+jest jeden, a cztery okna sprawdzają tylko stół konserwacji i stałość ekranu. Odczyt części w pracowni zostaje wydrukiem z drukarki. E5 (montaż na ławie w świecie,
+odłożony w E4) wdrożone w 1.7.752. Plan zakończony. Decyzje §3 rozstrzygnięte przez użytkownika po wizualizacji propozycji
 (zrzuty z gry 1.7.746 z naniesionymi fazami i makietą karty). Podstawa: 1.7.746 (`86768c09`). Kontynuuje `WORKSHOP_HANDS_PLAN.md`
 (I1 — broń gracza na stole, I3 — czyszczenie w fazach, I7 — dźwięki pracy). Zmienia się **tylko prezentacja**: `Profile.*`, `Scrap.*`,
 czas i wynik czyszczenia, koszty i rozstrzyganie przez serwer zostają (GDD §16.0a).
@@ -116,6 +117,26 @@ przerwanie składa broń u wszystkich, brak wiadomości poza startem i końcem.
 - Montaż I4 zostaje w podglądzie ławy; przeniesienie montażu na stół w świecie to osobna decyzja po E1–E3.
 
 **Testy:** `--uifittest` dla ławy i pracowni (EN/PL), `--workshoptest` bez zmian w wynikach zakupów i montażu.
+
+### E5 — montaż na ławie w świecie (po E1–E4, 1.7.752)
+
+Montaż I4 grał w podglądzie karty ARMS (1,2 s, taca), a broń w imadle w świecie stała bez ruchu. Teraz jak czyszczenie w E1:
+- `mount_job.gd` (nowy, bez węzłów): styl gniazda, kierunki zdejmowania, poza części przy postępie, dźwięki stylu, fabryczne podzespoły gniazda,
+  zapis `station_act` „mount|broń|kod przed|kod po”; `gun_stage.gd` korzysta z tych samych danych.
+- `mount_table.gd` (nowy): broń w imadle już z nową częścią, kopia sprzed montażu oddaje starą część; stara schodzi w stylu gniazda i ląduje bokiem
+  na filcu (długością wzdłuż blatu — końcem do kamery czytała się jak klocek), nowa leży na filcu przed bronią, podnosi się i wchodzi do gniazda;
+  wybijak przy kolbie. Czas: 0,45 s dojazdu kamery, 2 s ruchu, 0,35 s na nową część w gnieździe; dźwięki od początku ruchu.
+- Karta ARMS: wybrana broń stoi w imadle (`gun|broń`, jak na stole konserwacji), zatwierdzenie części broni palnej uruchamia tryb pracy — karta
+  zjeżdża, pasek faz „Zdejmowanie / Wymiana / Zakładanie” z „dowolny klawisz: pomiń”, potem pieczątka „ZAMONTOWANO” i komunikat. Stan profilu
+  i rozliczenie bez zmian — zapis przed ruchem.
+- Kamera: `shot.work` ławy — z góry (I2) do 3/4 na imadło (oko 1,5 m, 0,55 m przed płaszczyzną gry, 28°); `station_shot.gd` dostaje `aim_x`
+  (punkt celowania wzdłuż stołu). Lokalny gracz znika z ujęcia pracy ławy — ujęcie przechodzi przez miejsce pracy, postać zasłaniała broń.
+- Koledzy: montaż z `station_act` własnym zegarem; stół przebudowany w trakcie zaczyna od upływu czasu; koniec (albo pominięcie) przychodzi jako `gun|…`
+  i kładzie części na miejsca. Montaż trwa 2,8 s, więc dołączający w trakcie nie dostaje osobnej wysyłki — widzi broń już po montażu.
+- Zostaje w podglądzie: broń biała, „Reduce effects”, wyłączone animacje karty („Animacje”) — cięcie bez trybu pracy.
+
+**Testy:** `--workshoptest` (`_world_mount`, przerobione sprawdzenia karty ARMS), `test_net_session.sh` („montaż na ławie” — montaż klienta u hosta),
+`test_weapons.sh` (montaż po odpowiedzi hosta), `test_hub_camera.gd`, `--uifittest`. Zrzuty: przebieg montażu magazynka, kolby, tłumika i lufy M-83.
 
 ## 6. Ryzyka
 

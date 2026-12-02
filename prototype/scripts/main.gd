@@ -752,6 +752,80 @@ func _clean_net_step(role: String) -> void:
 	print("[CLEAN-NET] watch end phases=%s tools=%s canvas=%.2f acts=%d left=%.2f settled=%s" % [",".join(phases.keys().map(func(k: int) -> String: return str(k))),
 		",".join(used.keys()), canvas, acts, left, str(st.table != null and st.table.job.settled())])
 
+## Test sieci montażu na ławie (--mountnet=work|watch, tools/test_net_session.sh, SERVICE_WORK_PLAN.md E5): `work` po 4 s montuje bęben
+## w M-83 przy ławie (sam przebieg prezentacji — stan profilu i tak zapisuje się od razu), `watch` (host) liczy ławę jak widok 3D z `station_act`:
+## czy montaż ruszył, postęp po ~1 s, czy skończył się z nową częścią w gnieździe i starą na filcu, ile razy zmienił się `station_act`.
+func _mount_net_step(role: String) -> void:
+	const MountJob := preload("res://scripts/mount_job.gd")
+	if role == "work":
+		await get_tree().create_timer(4.0).timeout
+		var me: Node2D = _players.get_node_or_null(str(multiplayer.get_unique_id()))
+		var ui := get_tree().get_first_node_in_group("workshop_ui")
+		var bench := get_tree().get_first_node_in_group("workshop") as Node2D
+		if me == null or bench == null or ui == null:
+			print("[MOUNT-NET] work: brak gracza, ławy albo panelu")
+			return
+		Profile.persist = false
+		me.global_position = bench.global_position + Vector2(0.0, -2.0)
+		await get_tree().physics_frame
+		ui.open("bench")
+		ui._select(ui.LIST.find(Weapons.M83))
+		await get_tree().create_timer(1.0).timeout
+		var before := Profile.fit_code(Weapons.M83)
+		Scrap.parts["m83_drum75"] = true                   # jak po zakupie: profil zapisany przed ruchem (`fits` idzie do hosta)
+		Profile.set_fit("m83", "feed", "m83_drum75")
+		ui._start_mount(Weapons.M83, before, Profile.fit_code(Weapons.M83))
+		print("[MOUNT-NET] work start=%.3f act=%s" % [Time.get_unix_time_from_system(), String(me.get("station_act"))])
+		await get_tree().create_timer(MountJob.WORLD_TIME + 1.5).timeout
+		print("[MOUNT-NET] work end act=%s" % String(me.get("station_act")))
+		ui.close()
+		return
+	var root := Node3D.new()
+	add_child(root)
+	var st = null
+	var began := 0
+	var sampled := -1.0
+	var acts := 0
+	var act := ""
+	var mt = null
+	while is_inside_tree() and multiplayer.has_multiplayer_peer():
+		await get_tree().process_frame
+		if st == null:
+			var bench := get_tree().get_first_node_in_group("workshop") as Node2D
+			if bench == null:
+				continue
+			st = preload("res://scripts/station_state3d.gd").new("bench", root, bench.get("models"), Callable(), bench)
+		st.sync(get_process_delta_time())
+		var worker: Node2D = st.worker()
+		if worker == null:
+			if began > 0:
+				break
+			continue
+		if String(worker.station_act) != act:
+			act = String(worker.station_act)
+			if began > 0 or act.begins_with("mount|"):
+				acts += 1
+		if st.mount != null and mt == null:
+			mt = st.mount
+			began = Time.get_ticks_msec()
+		if mt != null and sampled < 0.0 and Time.get_ticks_msec() - began > 1000:
+			sampled = mt.phase()
+		if mt != null and mt.done() and not act.begins_with("mount|"):
+			break
+	if mt == null:
+		print("[MOUNT-NET] watch: nic nie widać")
+		return
+	var seated := true
+	var on_felt := true
+	for i in mt.items.size():
+		var it: Dictionary = mt.items[i]
+		if bool(it["old"]):
+			on_felt = on_felt and mt.item_center(i).distance_to(it["rest"]) < 0.01
+		else:
+			seated = seated and (it["node"] as Node3D).position.distance_to(it["base"]) < 0.001
+	print("[MOUNT-NET] watch end phase1s=%.2f done=%s seated=%s felt=%s acts=%d same=%s" % [sampled, str(mt.done()), str(seated), str(on_felt), acts,
+		str(st.mount == mt)])
+
 ## Test sieci baterii 4,5 V (--batterynet=N, tools/test_net_session.sh, BATTERY_PLAN.md B1): klient po N s ma 20% baterii; host po N + 1 s
 ## kładzie baterię przy postaci klienta (rozstrzyga serwer po replikowanym `bat_pct`, dolicza właściciel przez RPC). Po chwili obie strony
 ## wypisują, co widzą: host — `bat_pct` klienta i czy bateria zniknęła; klient — własną baterię.
@@ -1391,6 +1465,8 @@ func _handle_cmdline() -> void:
 			get_tree().create_timer(float(sa.substr("--stationnet=".length()))).timeout.connect(_station_net_step)
 		if sa.begins_with("--cleannet="):                  # test sieci: fazy czyszczenia na stole u kolegów i dołączającego (SERVICE_WORK_PLAN.md E3)
 			_clean_net_step(sa.substr("--cleannet=".length()))
+		if sa.begins_with("--mountnet="):                  # test sieci: montaż części na ławie w świecie u kolegi (SERVICE_WORK_PLAN.md E5)
+			_mount_net_step(sa.substr("--mountnet=".length()))
 		if sa.begins_with("--batterynet="):                # test sieci: bateria 4,5 V — klient słaby, serwer daje mu baterię z ziemi
 			get_tree().create_timer(float(sa.substr("--batterynet=".length()))).timeout.connect(_battery_net_step)
 		if sa.begins_with("--hitnet="):                    # test sieci: trafienia dla reakcji modelu 3D (A1) — hit_seq / hit_from / hit_kind u wszystkich

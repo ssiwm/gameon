@@ -23,7 +23,9 @@ func _init() -> void:
 	work = {"edge": -9.5, "top": 13.1, "front": 4.3, "lean": 22.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	# I2 (WORKSHOP_HANDS_PLAN.md): najazd prawie z góry na filc ławy (blat 1,07 m) — na końcu karta ARMS wchodzi przenikaniem
 	# (workshop_ui.gd `_reveal`), a mata podglądu ma kolor filcu i lampy roboczej (gun_stage.gd BENCH_FELT, LAMP_WORK)
-	shot = {"eye_h": 2.55, "eye_z": 0.55, "aim_h": 1.07, "aim_v": 0.0, "fov": 46.0, "top": true}
+	shot = {"eye_h": 2.55, "eye_z": 0.55, "aim_h": 1.07, "aim_v": 0.0, "fov": 46.0, "top": true,
+		# montaż w świecie (SERVICE_WORK_PLAN.md E5): karta zjeżdża, kamera schodzi z góry do 3/4 na broń w imadle i filc obok
+		"work": {"eye_h": 1.5, "eye_z": 0.55, "fov": 28.0, "aim_h": 1.1, "aim_v": 0.0, "aim_x": -1.5}}
 	model_check = MODEL_CHECK
 	key_box = Rect2(-22.0, -26.0, 44.0, 26.0)
 

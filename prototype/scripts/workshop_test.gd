@@ -9,6 +9,7 @@ const GunStage := preload("res://scripts/gun_stage.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
+const MountJob := preload("res://scripts/mount_job.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const SupplyArtRef := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
@@ -78,6 +79,7 @@ func run(m: Node) -> void:
 	await _station_focus()
 	await _station_state()
 	await _worker_gun()
+	await _world_mount()
 	await _lockers()
 	await _work_pose()
 	await _layout()                                  # na końcu: przegląda wszystkie stanowiska i kafle, zmienia wybory w panelu
@@ -1155,14 +1157,14 @@ func _immersive() -> void:
 	ui._select(ui.LIST.find(Weapons.SPREAD12))
 	Scrap.parts["m83_pbs1"] = true
 	Scrap._part_done("m83_pbs1", "ok")
-	check("opóźniony wynik nie animuje ani nie przekłada części nowo oglądanej broni", ui._pending_part.is_empty() and ui._d_stage._weapon == Weapons.SPREAD12 and ui._d_stage._mount_time < 0 and Profile.fitted(key, "muzzle") == "m83_pbs1")
+	check("opóźniony wynik nie animuje ani nie przekłada części nowo oglądanej broni", ui._pending_part.is_empty() and ui._d_stage._weapon == Weapons.SPREAD12 and ui._d_stage._mount_time < 0 and ui._mount_w < 0 and Profile.fitted(key, "muzzle") == "m83_pbs1")
 	ui._select(0)
 	ui._pending_part = {"id": "m83_hider", "w": Weapons.M83, "fit": Profile.fit_code(Weapons.M83), "session": ui._session, "revision": ui._selection_revision}
 	ui.close()
 	ui.open("bench")
 	Scrap.parts["m83_hider"] = true
 	Scrap._part_done("m83_hider", "ok")
-	check("zamknięcie i ponowne otwarcie nie odtwarza spóźnionej animacji", ui._pending_part.is_empty() and ui._d_stage._mount_time < 0 and Profile.fitted(key, "muzzle") == "m83_hider")
+	check("zamknięcie i ponowne otwarcie nie odtwarza spóźnionej animacji", ui._pending_part.is_empty() and ui._d_stage._mount_time < 0 and ui._mount_w < 0 and Profile.fitted(key, "muzzle") == "m83_hider")
 	ui._select(0)
 	ui._inspect()
 	Scrap.parts.erase("m83_short")
@@ -1171,28 +1173,26 @@ func _immersive() -> void:
 	fit = Profile.fit_code(Weapons.M83)
 	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "barrel", "id": "m83_short"}))
 	ui._act()
-	check("odmowa serwera usuwa oczekiwanie bez montażu i animacji", ui._pending_part.is_empty() and Profile.fit_code(Weapons.M83) == fit and ui._d_stage._mount_time < 0 and ui._action.disabled)
+	check("odmowa serwera usuwa oczekiwanie bez montażu i animacji", ui._pending_part.is_empty() and Profile.fit_code(Weapons.M83) == fit and ui._d_stage._mount_time < 0 and ui._mount_w < 0 and ui._action.disabled)
 	Scrap.bank = 4000
 	bank = Scrap.bank
 	ui._act()
 	var after: int = Profile.fit_code(Weapons.M83)
-	check("udany zakup rozlicza raz i rozpoczyna prezentację dopiero po wyniku", ui._pending_part.is_empty() and Scrap.bank == bank - Scrap.part_cost("m83_short") and after != fit and ui._d_stage._mount_time == 0)
+	# SERVICE_WORK_PLAN.md E5: broń palna montuje się w świecie (ława w imadle) — karta zjeżdża, `station_act` niesie montaż drużynie
+	var m := MountJob.parse_act(String(player.station_act))
+	check("udany zakup rozlicza raz i rozpoczyna prezentację dopiero po wyniku — montaż w świecie (E5)", ui._pending_part.is_empty() and Scrap.bank == bank - Scrap.part_cost("m83_short")
+		and after != fit and ui._mount_w == Weapons.M83 and ui.work_mode() and ui._d_stage._mount_time < 0 and int(m.get("before", -1)) == fit and int(m.get("after", -1)) == after)
 	var paid: int = Scrap.bank
-	ui._d_stage._process(GunStage.MOUNT_TIME * 0.7)       # I4: stara część w pełnej skali już na tacy
-	var on_tray := false
-	for item in ui._d_stage._mount_nodes:
-		if bool(item["old"]):
-			var center: Vector3 = (item["node"] as Node3D).to_global(item["center"])
-			on_tray = on_tray or center.distance_to(ui._d_stage._tray_rest(item)) < 0.03
-	check("animacja odkłada stary podzespół na fizyczną tacę", on_tray and Profile.fit_code(Weapons.M83) == after and Scrap.bank == paid)
-	ui._d_stage._process(1.0)
-	check("koniec animacji nie zapisuje ani nie rozlicza operacji ponownie (stara część zostaje na tacy)", Profile.fit_code(Weapons.M83) == after and Scrap.bank == paid and ui._d_stage._mount_time < 0 and ui._d_stage._outgoing != null)
+	ui._tick_mount(MountJob.WORLD_TIME)
+	check("koniec montażu w świecie nie zapisuje ani nie rozlicza operacji ponownie, broń zostaje w imadle (gun|…)", Profile.fit_code(Weapons.M83) == after and Scrap.bank == paid
+		and ui._mount_w < 0 and not ui.work_mode() and CleanJob.parse_gun(String(player.station_act)) == Weapons.M83)
 	ui._pick_slot("preset")
 	ui._save_current_preset()
 	check("zestawy zapisują aktualny montaż, nie podgląd", Profile.is_preset_fitted(key, 0))
 	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "barrel", "id": ""}))
 	ui._act()
-	check("montaż posiadanej / fabrycznej części uruchamia tę samą prezentację", ui._d_stage._mount_time == 0 and Scrap.bank == paid and Profile.fitted(key, "barrel") == "")
+	check("montaż posiadanej / fabrycznej części uruchamia tę samą prezentację", ui._mount_w == Weapons.M83 and Scrap.bank == paid and Profile.fitted(key, "barrel") == "")
+	ui._end_mount()
 	ui.close()
 	check("zamknięcie przerywa efekt i wyłącza ukryte viewporty", ui._workbench.stage._outgoing == null and ui._workbench.stage._vp.render_target_update_mode == SubViewport.UPDATE_DISABLED and ui._legacy_stage._vp.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	await frames(3) # obsługa odroczonego przewijania po wymianie i usunięciu wierszy
@@ -1657,6 +1657,123 @@ func _worker_gun() -> void:
 	check("jedna broń na stole (I1): kołyska stołu konserwacji (rozładowana, przy czyszczeniu zamek na płótnie), imadło ławy, po zamknięciu pusto%s"
 		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
+## Montaż w świecie (SERVICE_WORK_PLAN.md E5, mount_table.gd): po zatwierdzeniu części na karcie ARMS karta zjeżdża (tryb pracy), `station_act`
+## niesie „mount|…”, w imadle stoi broń już z nową częścią, a stara wychodzi z kopii sprzed montażu; w trakcie stara część zdjęta, nowa
+## w drodze, dźwięki stylu (zatrzask magazynka), na końcu nowa w gnieździe, stara leży na filcu (nad blatem, w obrysie ławy, przed bronią),
+## karta wraca, `gun|…`; dowolny klawisz pomija — ława kładzie części na miejsca od razu; kolega (sam `station_act`) widzi ten sam przebieg;
+## „Reduce effects” i wyłączone animacje karty — bez trybu pracy (podgląd); stół przebudowany w trakcie zaczyna od upływu czasu.
+func _world_mount() -> void:
+	var SS := preload("res://scripts/station_state3d.gd")
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var bench := get_tree().get_first_node_in_group("workshop") as Node2D
+	var fails: Array[String] = []
+	var r := Node3D.new()
+	main.add_child(r)
+	var st = SS.new("bench", r, bench.get("models"), Callable(), bench)
+	var saved_fit: Dictionary = Profile.fits.duplicate(true)
+	var saved_parts: Dictionary = Scrap.parts.duplicate()
+	for id in ["m83_drum75", "m83_pbs1"]:
+		Scrap.parts[id] = true
+	Profile.set_fit("m83", "feed", "")
+	Profile.set_fit("m83", "muzzle", "")
+	Settings.reduce_fx = false
+	player.weapon = Weapons.M83
+	station("workshop")
+	await frames(3)
+	ui.open("bench")
+	ui._select(ui.LIST.find(Weapons.M83))
+	await frames(2)
+	st.sync(0.1)
+	var heard: Array[String] = []
+	var before := Profile.fit_code(Weapons.M83)
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": "m83_drum75"}))
+	ui._act()
+	var m := MountJob.parse_act(String(player.station_act))
+	if ui._mount_w != Weapons.M83 or not ui.work_mode() or m.is_empty() or int(m["before"]) != before or int(m["after"]) != Profile.fit_code(Weapons.M83):
+		fails.append("start: tryb pracy %s, act %s" % [str(ui.work_mode()), String(player.station_act)])
+	if Profile.fitted("m83", "feed") != "m83_drum75":
+		fails.append("stan profilu nie zapisany przed ruchem")
+	st.sync(0.0)
+	var mt = st.mount
+	if mt == null:
+		fails.append("ława nie zaczęła montażu z station_act")
+	else:
+		mt.foley.connect(func(k: String, _v: int, _d: float, _p: float) -> void: heard.append(k))
+		var gun: Node3D = st.holder.find_child("WorkerGun", false, false) as Node3D
+		if gun == null or gun.find_child("gunpart_m83_drum75*", false, false) == null:
+			fails.append("w imadle nie stoi broń z nową częścią")
+		var top_y: float = st._at(0, SS.BENCH_TOP).y
+		var bench_x: float = st._at(0, Vector3.ZERO).x
+		var front_z: float = st._at(0, Vector3(0.0, 0.0, 4.3)).z
+		var mid_ok := false
+		var mid_seen := false
+		var t := 0.0
+		while ui._mount_w >= 0 and t < MountJob.WORLD_TIME + 0.5:
+			ui._tick_mount(1.0 / 30.0)
+			st.sync(1.0 / 30.0)
+			t += 1.0 / 30.0
+			if not mid_seen and mt.phase() >= 0.45:
+				mid_seen = true
+				mid_ok = true
+				for i in mt.items.size():                             # w trakcie zamiany: stara zdjęta (daleko od gniazda), nowa w drodze z filcu
+					var it: Dictionary = mt.items[i]
+					var c: Vector3 = mt.item_center(i)
+					var home: Vector3 = ((it["node"] as Node3D).get_parent() as Node3D).to_global(it["base"] + (it["basis"] as Basis) * (it["center"] as Vector3))
+					mid_ok = mid_ok and c.distance_to(home) > 0.03
+		if not mid_ok:
+			fails.append("w połowie montażu części nie są w drodze")
+		if ui._mount_w >= 0 or t > MountJob.WORLD_TIME + 0.1:
+			fails.append("montaż nie skończył się po %.2f s" % t)
+		st.sync(0.0)
+		if CleanJob.parse_gun(String(player.station_act)) != Weapons.M83 or not mt.done():
+			fails.append("koniec: act %s, done %s" % [String(player.station_act), str(mt.done())])
+		for i in mt.items.size():
+			var it: Dictionary = mt.items[i]
+			var c: Vector3 = mt.item_center(i)
+			if bool(it["old"]):
+				if absf(c.y - (top_y + float(it["half"]))) > 0.02 or absf(c.x - bench_x) > 0.75 or c.z > front_z:
+					fails.append("stara część nie leży na filcu (%s, blat %.2f, przód %.2f)" % [str(c), top_y, front_z])
+			elif (it["node"] as Node3D).position.distance_to(it["base"]) > 0.0005:
+				fails.append("nowa część nie siedzi w gnieździe")
+		if not heard.has("mech_mag_release") or not heard.has("mech_mag_in"):
+			fails.append("dźwięki stylu magazynka: %s" % str(heard))
+		if st.mount != mt:
+			fails.append("koniec montażu przebudował stół (stara część znika z filcu)")
+	# pominięcie klawiszem: karta wraca od razu, ława kładzie części na miejsca
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "muzzle", "id": "m83_pbs1"}))
+	ui._act()
+	st.sync(0.0)
+	ui._tick_mount(0.6)
+	st.sync(0.6)
+	ui._input(_key_event("menu_left", true))
+	st.sync(0.0)
+	if ui._mount_w >= 0 or ui.work_mode() or st.mount == null or not st.mount.done():
+		fails.append("klawisz nie kończy montażu od razu")
+	elif (st.mount.items as Array).any(func(it: Dictionary) -> bool: return not bool(it["old"]) and (it["node"] as Node3D).position.distance_to(it["base"]) > 0.0005):
+		fails.append("po pominięciu nowa część poza gniazdem")
+	# kolega i stół przebudowany w trakcie: sam `station_act` sprzed 1 s — montaż od upływu czasu, nie od zera
+	player.station_act = MountJob.act_string(Weapons.M83, Parts.encode_ids("m83", ["m83_drum75", "m83_pbs1"]), Parts.encode_ids("m83", ["m83_drum75"]))
+	player.station_act_ms = Time.get_ticks_msec() - 1000
+	st.sync(0.0)
+	if st.mount == null or absf(st.mount.t - 1.0) > 0.1:
+		fails.append("przebudowany stół nie zaczyna od upływu czasu (t %s)" % (str(st.mount.t) if st.mount != null else "—"))
+	player.station_act = CleanJob.gun_act(Weapons.M83)
+	# „Reduce effects”: bez trybu pracy
+	Settings.reduce_fx = true
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "muzzle", "id": "m83_pbs1"}))
+	ui._act()
+	if ui._mount_w >= 0 or ui.work_mode():
+		fails.append("Reduce effects: tryb pracy montażu mimo wyłączenia")
+	Settings.reduce_fx = false
+	ui._msg.text = ""
+	ui.close()
+	await frames(2)
+	r.queue_free()
+	Profile.fits = saved_fit
+	Scrap.parts = saved_parts
+	check("montaż na ławie w świecie (E5): tryb pracy i station_act, broń w imadle z nową częścią, stara na filcu, dźwięki stylu, pominięcie klawiszem, dołączający od upływu czasu, Reduce effects%s"
+		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
+
 ## Szafki osobiste (WORKSHOP_HANDS_PLAN.md I6, station_state3d.gd): cztery drzwi w modelu, szafka P1 otwiera się, gdy gracz pracuje przy szafkach,
 ## pozostałe zamknięte; wizytówka z kryptonimem na drzwiach; założone perki to naszywki na pasie rzepu na plecach szafki gracza, odblokowane
 ## niezałożone — od wewnątrz jego drzwi; po zamknięciu karty drzwi wracają.
@@ -1683,6 +1800,8 @@ func _lockers() -> void:
 	await frames(3)
 	ui.open("locker")
 	await frames(2)
+	await get_tree().process_frame                          # układ karty liczy `_process` — po cięższym teście kilka klatek fizyki
+	await get_tree().process_frame                          # wpada w jedną klatkę procesu
 	for i in 8:
 		sl.sync(0.1)
 	if sl.doors.size() != 4:
@@ -1855,6 +1974,7 @@ func _bench_record() -> void:
 	ui._act()
 	var early: String = wb.stamp.text
 	wb.stage.skip_mount()
+	ui._end_mount()                                          # E5: montaż w świecie — pieczątka, gdy karta wraca
 	await frames(2)
 	var fitted_text: String = wb.stamp.text
 	var hits := _stamp_hits(wb.stamp, wb.stamp.get_parent())

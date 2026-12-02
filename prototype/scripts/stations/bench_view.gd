@@ -11,6 +11,7 @@ const Codex := preload("res://scripts/codex.gd")
 const Controller := preload("res://scripts/weapon_controller.gd")
 const GunIcon := preload("res://scripts/gun_icon.gd")
 const GunStage := preload("res://scripts/gun_stage.gd")
+const CleanJob := preload("res://scripts/clean_job.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 const Parts := preload("res://scripts/parts.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
@@ -685,12 +686,18 @@ func _save_current_preset() -> void:
 		return
 	_save_preset()
 
-## Zatwierdzony montaż na ławie: animacja wg gniazda (I4). Dźwięk przedmiotu gra animacja; bez niej (Reduce effects, inna strona) — od razu.
-## Napis „Zamontowano” czeka do końca animacji (`mount_finished`, każdy klawisz ją kończy).
+## Zatwierdzony montaż na ławie: broń palna — w świecie, w broni w imadle (SERVICE_WORK_PLAN.md E5, workshop_ui.gd `_start_mount`); broń
+## biała i „Reduce effects” — animacja wg gniazda w podglądzie (I4). Dźwięk przedmiotu gra animacja; bez niej (inna strona) — od razu.
+## Napis „Zamontowano” i pieczątka czekają do końca montażu (każdy klawisz go kończy).
 func _present_committed(w: int, before: int) -> void:
 	var key := String(Weapons.def(w).key)
 	var after := Profile.fit_code(w)
 	var stage: GunStage = ui._workbench.stage
+	if before != after and ui._mode == "bench" and ui._page == 0 and int(ui.LIST[ui._sel]) == w and ui.world_mount_ok(w):
+		ui._opt = -1
+		ui._refresh()
+		ui._start_mount(w, before, after)
+		return
 	if ui._mode == "bench" and ui._page == 0 and int(ui.LIST[ui._sel]) == w:
 		ui._opt = -1
 		ui._refresh()
@@ -716,6 +723,8 @@ func _present_committed(w: int, before: int) -> void:
 
 func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Array, next_rows: Array, ops: Array, selected: Dictionary) -> void:
 	var key := String(cur.key)
+	if ui._mount_w < 0 and ui._page == 0:                    # E5: broń wybrana na karcie stoi w imadle (jak na stole konserwacji, E2)
+		ui._set_act(CleanJob.gun_act(w) if Scrap.is_unlocked(w) and not Weapons.def(w).is_melee() else "")
 	var unlocked := Scrap.is_unlocked(w)
 	var slots: Array = []
 	for slot in _bench_slots():
