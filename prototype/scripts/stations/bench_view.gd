@@ -80,6 +80,7 @@ func _build_detail() -> Control:
 	ui._cork = LabArt.CorkChain.new()                        # pracownia (ST-05): tablica korkowa z łańcuchem kroków
 	ui._cork.visible = false
 	v.add_child(ui._cork)
+	ui._v_service.build_head(v)
 	ui._dossier_head = UiTheme.mono(UiTheme.ink("", 7, UiTheme.INK_MUTED))       # akta Obiektu 86 (sprzęt bunkra — cyrylica, D1a)
 	ui._dossier_head.visible = false
 	v.add_child(ui._dossier_head)
@@ -90,7 +91,6 @@ func _build_detail() -> Control:
 	ui._blueprint = LabArt.Blueprint.new()                   # tokarka (ST-06): rysunek części z drukarki zamiast sceny z bronią
 	ui._blueprint.visible = false
 	v.add_child(ui._blueprint)
-	ui._v_service.build_head(v)
 	ui._d_stage = GunStage.new()
 	ui._d_stage.custom_minimum_size = Vector2(0, 76)
 	ui._d_stage.foley.connect(ui._station_sound)                 # dźwięki montażu (I4)
@@ -693,14 +693,19 @@ func _present_committed(w: int, before: int) -> void:
 			stage.animate_mount(w, Parts.decode(key, before), Parts.decode(key, after))
 	else:
 		ui._refresh()
+	var fitted: bool = before != after and ui._mode == "bench" and ui._page == 0
 	if not stage.is_mounting():
 		ui._station_sound("mech_mag_in", 3, -8.0)
+		if fitted:
+			ui._workbench.stamp_fitted()
 		return
 	var text: String = ui._msg.text
 	var col: Color = ui._msg.get_theme_color("font_color")
 	ui._msg.text = ""
 	var session: int = ui._session
 	stage.mount_finished.connect(func() -> void:
+		if fitted and ui._open and ui._session == session:          # pieczątka karty ewidencyjnej (E4) po włożeniu części
+			ui._workbench.stamp_fitted()
 		if ui._open and ui._session == session and text != "":
 			ui._say(text, col), CONNECT_ONE_SHOT)
 
@@ -907,7 +912,10 @@ func _stamp(text := "") -> void:
 	for p in ui._papers:
 		var pc := p as PanelContainer
 		if pc.is_visible_in_tree():
-			(pc.get_meta("stamp") as StationKit.Stamp).play(tr(text if text != "" else String(StationKit.STAMPS.get(ui._mode, "DONE"))))
+			var st := pc.get_meta("stamp") as StationKit.Stamp
+			if ui._mode != "service":                            # pracownia: pod tablicą korkową, obok nazwy broni (E4)
+				st.top = ui._d_title.position.y + 8.0 if ui._mode == "lab" else 26.0
+			st.play(tr(text if text != "" else String(StationKit.STAMPS.get(ui._mode, "DONE"))))
 			return
 
 func _paper_rule() -> ColorRect:
