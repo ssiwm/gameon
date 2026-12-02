@@ -1,7 +1,7 @@
 extends RefCounted
 ## Montaż części broni wg gniazda (WORKSHOP_HANDS_PLAN.md I4, SERVICE_WORK_PLAN.md E5) — wspólne dane i ruch bez węzłów sceny: styl gniazda,
 ## kierunek zdejmowania, poza części przy postępie, dźwięki stylu, fabryczne podzespoły gniazda i zapis czynności dla drużyny.
-## Rysują: podgląd ławy (gun_stage.gd — broń biała i „Reduce effects”) i ława w świecie (mount_table.gd — broń palna w imadle).
+## Rysuje ława w świecie (mount_table.gd — każda broń w imadle, od BENCH_WORLD_PLAN.md B4 także biała).
 ## Montaż to tylko prezentacja: stan profilu jest zapisany, zanim ruch się zacznie.
 
 const Parts := preload("res://scripts/parts.gd")
@@ -10,7 +10,7 @@ const Weapons := preload("res://scripts/weapons.gd")
 
 ## Styl ruchu wg gniazda: magazynek wypada i wchodzi z zakołysaniem, lufa i wylot się wykręcają, celownik zsuwa po szynie, kolbę zdejmuje wybijak.
 const MOUNT_STYLE := {"feed": "drop", "barrel": "screw", "muzzle": "screw", "optic": "rail", "stock": "punch"}
-const MOUNT_TIME := 1.2                       ## s — cały montaż w podglądzie (zdjęcie, wymiana przez tacę, założenie)
+const MOUNT_TIME := 1.2                       ## s — sam ruch montażu (zdjęcie, wymiana, założenie)
 ## Ława w świecie (E5): najpierw kamera dojeżdża do imadła (LEAD), potem ten sam przebieg co w podglądzie, wolniej (SPAN) — z odległości
 ## ujęcia pracy 1,2 s było nieczytelne; na końcu krótka chwila na nową część w gnieździe, zanim karta wróci (HOLD).
 const WORLD_LEAD := 0.45
@@ -163,6 +163,6 @@ static func act_string(weapon: int, before: int, after: int) -> String:
 ## Montaż z `station_act`: {weapon, before, after}; {} — to nie montaż albo zapis bez sensu (pole ustawia właściciel).
 static func parse_act(act: String) -> Dictionary:
 	var p := act.left(64).split("|")
-	if p.size() != 4 or p[0] != "mount" or not Weapons.is_valid(int(p[1])) or Weapons.def(int(p[1])).is_melee():
+	if p.size() != 4 or p[0] != "mount" or not Weapons.is_valid(int(p[1])):
 		return {}
 	return {"weapon": int(p[1]), "before": int(p[2]), "after": int(p[3])}

@@ -698,28 +698,14 @@ func _present_committed(w: int, before: int) -> void:
 		ui._refresh()
 		ui._start_mount(w, before, after)
 		return
+	# B4: bez ruchu („Reduce effects”, wyłączone animacje, inna strona karty) — cięcie: broń w imadle od razu z nową częścią
+	# (station_state3d.gd przebudowuje ją po zmianie montażu), dźwięk i pieczątka od razu
 	if ui._mode == "bench" and ui._page == 0 and int(ui.LIST[ui._sel]) == w:
 		ui._opt = -1
-		ui._refresh()
-		if before != after:
-			stage.animate_mount(w, Parts.decode(key, before), Parts.decode(key, after))
-	else:
-		ui._refresh()
-	var fitted: bool = before != after and ui._mode == "bench" and ui._page == 0
-	if not stage.is_mounting():
-		ui._station_sound("mech_mag_in", 3, -8.0)
-		if fitted:
-			ui._workbench.stamp_fitted()
-		return
-	var text: String = ui._msg.text
-	var col: Color = ui._msg.get_theme_color("font_color")
-	ui._msg.text = ""
-	var session: int = ui._session
-	stage.mount_finished.connect(func() -> void:
-		if fitted and ui._open and ui._session == session:          # pieczątka karty ewidencyjnej (E4) po włożeniu części
-			ui._workbench.stamp_fitted()
-		if ui._open and ui._session == session and text != "":
-			ui._say(text, col), CONNECT_ONE_SHOT)
+	ui._refresh()
+	ui._station_sound("mech_mag_in", 3, -8.0)
+	if before != after and ui._mode == "bench" and ui._page == 0:
+		ui._workbench.stamp_fitted()
 
 func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Array, next_rows: Array, ops: Array, selected: Dictionary) -> void:
 	var key := String(cur.key)
@@ -1037,7 +1023,6 @@ func _pick_opt(i: int) -> void:
 	ui._selection_revision += 1
 	if ui._mode == "bench":
 		ui._bench_slot = String(ops[i]["slot"])
-		ui._workbench.stage.cancel_mount()
 	ui._refresh()
 	_reveal_option()
 

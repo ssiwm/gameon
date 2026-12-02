@@ -4193,7 +4193,7 @@ func _net_shop_phase() -> void:
 	ui._act()                                  # UI blokuje duplikat przed odpowiedzią z prawdziwego hosta
 	check("sieć: klient czeka na wynik zakupu bez przedwczesnego montażu", not ui._pending_part.is_empty() and Profile.fit_code(Weapons.M83) == fit_before)
 	await wait(0.4)
-	check("sieć: odpowiedź hosta zatwierdza montaż i uruchamia efekt klienta", ui._pending_part.is_empty() and Profile.fitted("m83", "feed") == "m83_rpk40" and (ui._mount_w >= 0 or ui._d_stage._mount_time >= 0))
+	check("sieć: odpowiedź hosta zatwierdza montaż i uruchamia efekt klienta", ui._pending_part.is_empty() and Profile.fitted("m83", "feed") == "m83_rpk40" and ui._mount_w >= 0)
 	ui.close()
 	Scrap.request_part("m83_rpk40")              # powtórzenie normalnego RPC nadal nie pobiera drugiej opłaty
 	_station_move("press_bench")

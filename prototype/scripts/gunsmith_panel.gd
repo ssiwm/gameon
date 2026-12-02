@@ -142,7 +142,6 @@ func _ready() -> void:
 	head.add_child(_motion)
 	middle.add_child(head)
 	stage = GunStage.new()
-	stage.bench_mode = true
 	stage.modulate = Color(0.86, 0.85, 0.8)               # mata przyciemniona — światło lampy pada na metrykę i zawieszki (ST-01)
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.custom_minimum_size.y = 104
@@ -559,7 +558,6 @@ func _toggle_motion() -> void:
 func _visibility() -> void:
 	stage.set_rendering(is_visible_in_tree() and not world)
 	if not is_visible_in_tree():
-		stage.cancel_mount()
 		_scroll_fraction = 0.0
 
 func _process(delta: float) -> void:

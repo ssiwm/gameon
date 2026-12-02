@@ -704,10 +704,10 @@ func focus_band() -> Vector2:
 func work_mode() -> bool:
 	return _open and ((_mode == "service" and _clean_w >= 0) or (_mode == "bench" and _mount_w >= 0))
 
-## E5: montaż pokazuje ława w świecie — broń palna z modelem, stanowisko z ujęciem pracy (`shot.work`), ruch włączony (także przełącznik
-## „Animacje” karty ARMS); inaczej podgląd w karcie jak dotąd (I4: broń biała, „Reduce effects”, animacje wyłączone — cięcie).
+## E5: montaż pokazuje ława w świecie — broń z modelem (od B4 także biała), stanowisko z ujęciem pracy (`shot.work`), ruch włączony (także przełącznik
+## „Animacje” karty ARMS); inaczej cięcie (B4): broń w imadle od razu z nową częścią.
 func world_mount_ok(w: int) -> bool:
-	return Settings.fx_mult() > 0.0 and not (_workbench != null and _workbench.stage.reduced_motion) and _station != null and is_instance_valid(_station) and (_station.get("shot") as Dictionary).has("work") 		and Weapons.is_valid(w) and not Weapons.def(w).is_melee() and ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % String(Weapons.def(w).key)) 		and _local_player() != null
+	return Settings.fx_mult() > 0.0 and not (_workbench != null and _workbench.stage.reduced_motion) and _station != null and is_instance_valid(_station) and (_station.get("shot") as Dictionary).has("work") 		and Weapons.is_valid(w) and ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % String(Weapons.def(w).key)) 		and _local_player() != null
 
 ## Montaż zatwierdzony (stan profilu już zapisany): karta zjeżdża, kamera dojeżdża do imadła, ława w świecie zdejmuje starą część
 ## i osadza nową (station_state3d.gd, mount_table.gd); koledzy widzą to samo z `station_act`. Komunikat i pieczątka — po powrocie karty.
@@ -778,7 +778,6 @@ func close() -> void:
 	_remembered[_mode] = _sel
 	_svc_old.clear()
 	_session += 1
-	_workbench.stage.cancel_mount()
 	_end_mount(true)
 	_insp_on = false
 	_insp_k = 0.0
@@ -913,10 +912,8 @@ func _spatial_step(tiles: Array, vis: Array, cur: int, step: int) -> int:
 	return StationKit.spatial_step(tiles, vis, cur, step)
 
 func _input(event: InputEvent) -> void:
-	# I4: każdy klawisz, przycisk pada albo klik kończy animację montażu od razu (zdarzenie idzie dalej do zwykłej obsługi)
+	# I4: każdy klawisz, przycisk pada albo klik kończy montaż na ławie od razu
 	var press := event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton
-	if _open and press and event.is_pressed() and not event.is_echo() and _workbench != null and _workbench.stage.is_mounting():
-		_workbench.stage.skip_mount()
 	if _open and press and event.is_pressed() and not event.is_echo() and _mount_w >= 0:
 		_end_mount()                                       # E5: montaż w świecie — karta wraca; klawisz nic więcej nie robi (karty nie widać)
 		get_viewport().set_input_as_handled()
@@ -1226,7 +1223,6 @@ func _inspect() -> void:
 	var was := _opt
 	_opt = -1
 	_selection_revision += 1
-	_workbench.stage.cancel_mount()
 	if _workbench.world and _mode == "bench" and _page == 0:      # B3: oględziny w świecie — [C] wyjmuje broń z imadła i odkłada
 		_insp_on = not _insp_on or was >= 0
 		_insp_yaw = 0.35
@@ -1355,7 +1351,10 @@ func _world_preview(on: bool) -> void:
 	if id != "":
 		var dir: Vector3 = MountJob.PULL_DIR.get(_bench_slot, Vector3.UP)
 		for node in _world_slot_nodes(_bench_slot)[1]:
-			want[node] = dir * 0.025
+			var d := dir
+			if _bench_slot != "feed" and ((node as Node3D).get_parent().global_transform.basis * d).normalized().y < -0.5:
+				d = -d                                           # broń odwrócona w imadle (B4): wysuwa się w górę
+			want[node] = d * 0.025
 	for node in _pulled.keys():
 		if not want.has(node):
 			if is_instance_valid(node):
