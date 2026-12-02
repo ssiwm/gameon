@@ -2193,8 +2193,7 @@ func _bench_clarity() -> void:
 	check("C3: dłuższy = lepiej dla „mniej = lepiej” i „więcej = lepiej”: %s %s" % [fr, fr2], fr.y > fr.x and fr2.x > fr2.y and is_equal_approx(maxf(fr.x, fr.y), 0.85))
 	var full_desc := String(wb._payload["description_full"])
 	var desc_c3: Label = wb._summary.get_children().filter(func(c: Node) -> bool: return c is Label and (c as Label).tooltip_text == full_desc)[0]
-	check("C3: jedno zdanie opisu części, pełny w podpowiedzi: %s" % desc_c3.text, desc_c3.text.contains(" — ") and desc_c3.text.split("
-")[0].length() < full_desc.length())
+	check("C3: jedno zdanie opisu części, pełny w podpowiedzi: %s" % desc_c3.text, desc_c3.text.contains(" — ") and desc_c3.text.split("\n")[0].length() < full_desc.length())
 	var note_txt := tr("Bought parts stay yours: swapping back later is free.")
 	var has_note: bool = wb._summary.get_children().any(func(c: Node) -> bool: return c is Label and (c as Label).text == note_txt)
 	check("C3: nota o darmowej wymianie przy niekupionej części", bool(wb._payload["buy_note"]) and has_note)
