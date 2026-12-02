@@ -2210,7 +2210,7 @@ func _bench_clarity() -> void:
 	check("C3: bez podglądu — słupki „fabryczna / twoja broń”, bez paska postępu i noty", wb._payload["legend"] == [tr("factory gun"), tr("your gun")]
 		and not (wb._payload["bars"] as Array).is_empty() and not bool(wb._payload["buy_note"]) and (prog == null or not prog.visible))
 	# C4: pasek identyfikacji w nagłówku, kafle gniazd z zamontowaną częścią i licznikiem, zestawy przy nazwie, taśma wg kontekstu
-	check("C4: stan, zabójstwa i wprawa w pasku identyfikacji pod nazwą broni, nie na karcie", wb._meta.get_parent() == wb._ident and wb._tally.get_parent().get_parent() == wb._ident
+	check("C4: stan obok nazwy broni, zabójstwa i wprawa w pasku identyfikacji pod nią, nie na karcie", wb._meta.get_parent() == wb._title.get_parent() and wb._tally.get_parent().get_parent() == wb._ident
 		and wb._mastery.get_parent().get_parent() == wb._ident and not wb._paper.is_ancestor_of(wb._tally) and wb._meta.text.contains("%"))
 	var tile: Button = null
 	for t in wb._slots.get_children():
@@ -2258,6 +2258,26 @@ func _bench_clarity() -> void:
 		hidden_with_tag and (not hb.visible or (wb._chips.visible and not clash and wb._chips.get_child_count() == chips.size())))
 	if seen_long:
 		Profile.seen["part:p64_long"] = true
+	# stała szerokość karty ARMS: ta sama dla każdej broni (po angielsku i po polsku), treść mieści się w BENCH_CARD_W
+	var widths := {}
+	var widest := 0.0
+	var keep_loc := TranslationServer.get_locale()
+	for pass_i in 4:                                           # EN i PL, stojak NOSZONE i WSZYSTKIE (suwak stojaka nie poszerza karty)
+		TranslationServer.set_locale(["en", "pl"][pass_i % 2])
+		wb._set_rack(pass_i >= 2)
+		for i in ui.LIST.size():
+			ui._select(i)
+			await frames(2)
+			ui._card.custom_minimum_size.x = 0.0
+			widest = maxf(widest, ui._card.get_combined_minimum_size().x)
+			ui._process(0.0)
+			await get_tree().process_frame
+			ui._process(0.0)
+			widths[snappedf(ui._card.size.x, 0.5)] = true
+	TranslationServer.set_locale(keep_loc)
+	wb._set_rack(false)
+	check("karta ARMS o stałej szerokości dla każdej broni (EN, PL, stojak noszone i wszystkie): %s, najszersza treść %.0f ≤ %.0f" % [str(widths.keys()), widest, ui.BENCH_CARD_W],
+		widths.size() == 1 and widest <= ui.BENCH_CARD_W)
 	ui.close()
 	Profile.set_fit("p64", "barrel", keep_fit)
 	if not had:

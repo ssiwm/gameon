@@ -114,6 +114,7 @@ var _reach_check := false            ## pierwsza klatka po otwarciu: sprawdzić,
 const SERVICE_IDS := ["clean", "barrel", "springs"]
 const CARD_MAX_W := 0.64               ## R1.4: karta przy stanowisku z ujęciem zajmuje najwyżej tyle szerokości ekranu (reszta — stół)
 const CARD_MAX_W_BENCH := 0.4          ## BENCH_WORLD_PLAN.md B1: karta ARMS z boku — broń w imadle w szerszym pasie obok
+const BENCH_CARD_W := 570.0            ## stała szerokość karty ARMS (przed skalą): ta sama dla każdej broni, treść się w niej mieści
 const CARD_MAX_W_LOCKER := 0.46        ## LOCKER_PLAN.md L2: karta szafki węższa — szafka gracza w szerszym pasie (skala karty nie schodzi poniżej ×1)
 const CARD_EDGE := 24.0                ## odstęp karty z boku od krawędzi ekranu
 const StationShot := preload("res://scripts/station_shot.gd")
@@ -818,6 +819,8 @@ func _process(delta: float) -> void:
 	# (tekst ≥ 12 px, UI_PLAN.md).
 	var aside := _station != null and _station.has_method("focus_frame")
 	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else (CARD_MAX_W_BENCH if immersive else CARD_MAX_W)) if aside else size.x - 48.0
+	# karta ARMS ma jedną szerokość dla każdej broni (dawniej rosła z treścią — M-83 z długim nabojem i kreskami szersza od reszty)
+	_card.custom_minimum_size.x = BENCH_CARD_W if immersive else 0.0
 	var card_scale := clampf(fit_w / maxf(1.0, _card.get_combined_minimum_size().x), 1.0, 1.4)
 	for body in [_arms_body, _sup_body, _perk_body, _look_body]:
 		var tall := clampf(size.y / card_scale - 156.0, 150.0, 400.0)      # 156: nagłówek z tabliczką, dźwignia, komunikat, taśma, odstępy
