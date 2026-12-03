@@ -9,10 +9,28 @@ const Weapons := preload("res://scripts/weapons.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
+const CleanTable := preload("res://scripts/clean_table.gd")
+const GunStage := preload("res://scripts/gun_stage.gd")
+const StationShot := preload("res://scripts/station_shot.gd")
+const GunModel := preload("res://scripts/gun_model.gd")
+const Parts := preload("res://scripts/parts.gd")
+const Char3D := preload("res://scripts/char3d.gd")
 
 const RED := preload("res://scripts/note_palette.gd").STATION_RED               ## czerwony ołówek: zalecenie i ostrzeżenia (pismo odręczne, duże)
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
+
+## K5 (SERVICE_CLARITY_PLAN.md): etykiety czynności nad bronią na płótnie — nakładka pełnego ekranu (bez skali karty), jak etykiety gniazd ławy.
+## Miejsce na długości broni (0 — kolba, 1 — wylot): sprężyny w komorze zamkowej, czyszczenie przy zamku / komorze, lufa przy wylocie.
+## Zapas, gdy model nie ma podzespołu danego rodzaju.
+const LABEL_ALONG := {"springs": 0.42, "clean": 0.56, "barrel": 0.84, "sharpen": 0.72}
+## Podzespoły modelu (`clean_job.gd` `comp_kind`), na które wskazuje etykieta; sprężyny — korpus (komora zamkowa, siatki spoza podzespołów).
+const LABEL_KINDS := {"clean": ["bolt", "action", "pump"], "barrel": ["barrel", "front"], "springs": []}
+var _anchor_cache := {}                  ## "klucz|montaż" → {"body": AABB, "pts": {id: Vector3}} w układzie modelu broni
+var labels: Control                      ## nakładka etykiet (dziecko panelu)
+var label_btns := {}                     ## id czynności → Button
+var _label_sig := ""
+var _label_lines: Array = []             ## [[punkt na broni, dół etykiety]]
 
 func _init(panel: Control) -> void:
 	ui = panel
@@ -374,6 +392,208 @@ func _on_service_result(w: int, part: String, ok: bool, reason: String) -> void:
 		_:
 			ui._say("Cannot do that.", UiTheme.DANGER)
 	ui._refresh()
+
+## K5: nakładka etykiet czynności nad bronią na płótnie (budowana raz, z panelem).
+func build_labels() -> void:
+	labels = Control.new()
+	labels.name = "ServiceLabels"
+	labels.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	labels.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	labels.visible = false
+	labels.draw.connect(func() -> void:
+		for l: Array in _label_lines:
+			labels.draw_line(l[0], l[1], Color(UiTheme.TEXT, 0.55), 1.0, true)
+			labels.draw_circle(l[0], 2.5, Color(UiTheme.TEXT, 0.8)))
+	ui.add_child(labels)
+
+func hide_labels() -> void:
+	if labels != null:
+		labels.visible = false
+
+## Punkty czynności na modelu broni `w` z jej montażem (jak leży na stole: `clean_table.gd` — bez magazynka w podstawie): środek
+## podzespołu z LABEL_KINDS, sprężyny — środek korpusu; bez podzespołu — punkt na długości podstawy (LABEL_ALONG). Liczone raz na montaż.
+func _model_points(w: int) -> Dictionary:
+	var key := String(Weapons.def(w).key)
+	var ids: Array = Parts.decode(key, Profile.fit_code(w))
+	var ck := "%s|%s" % [key, str(ids)]
+	if _anchor_cache.has(ck):
+		return _anchor_cache[ck]
+	var out := {}
+	if ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
+		var gun := GunModel.build(key, ids, Char3D.gun_info(key)["muzzle"])
+		var kinds := {}
+		var frame := AABB()
+		var body := AABB()
+		var has_frame := false
+		var has_body := false
+		var in_comp := {}
+		for e in CleanJob.strip_order(gun, ids):
+			var b := GunStage.model_bounds_of(e[0] as Node3D, gun)
+			for mi in ((e[0] as Node).find_children("*", "MeshInstance3D", true, false) + ([e[0]] if e[0] is MeshInstance3D else [])):
+				in_comp[mi] = true
+			kinds[String(e[1])] = b if not kinds.has(String(e[1])) else (kinds[String(e[1])] as AABB).merge(b)
+			if not String(e[1]) in CleanJob.STRIP_FEED:
+				body = b if not has_body else body.merge(b)
+				has_body = true
+		for mi in gun.find_children("*", "MeshInstance3D", true, false):
+			if not in_comp.has(mi):
+				var b := GunStage.model_bounds_of(mi as Node3D, gun)
+				frame = b if not has_frame else frame.merge(b)
+				has_frame = true
+		if has_frame:
+			body = frame if not has_body else body.merge(frame)
+			has_body = true
+		if has_body:
+			var pts := {}
+			for id in LABEL_ALONG:
+				var hit := AABB()
+				var found := false
+				for k in LABEL_KINDS.get(id, []):
+					if kinds.has(k):
+						hit = kinds[k] if not found else hit.merge(kinds[k])
+						found = true
+				if id == "springs" and has_frame:
+					hit = frame
+					found = true
+				var c := hit.get_center() if found else _along(body, kinds.values() + ([frame] if has_frame else []), float(LABEL_ALONG[id]))
+				pts[id] = c
+			out = {"body": body, "pts": pts}
+		gun.free()
+	_anchor_cache[ck] = out
+	return out
+
+## Punkt na długości podstawy `body` (0 — kolba, 1 — wylot) na wysokości najwyższej bryły, która w tym miejscu jest (pistolet: lufa
+## w zamku-zamku ślizgowym, nie pod nim na płótnie).
+static func _along(body: AABB, boxes: Array, f: float) -> Vector3:
+	var x := body.position.x + body.size.x * f
+	var y := body.get_center().y
+	var z := body.get_center().z
+	var best := -INF
+	for b: AABB in boxes:
+		if x >= b.position.x and x <= b.end.x and b.get_center().y > best:
+			best = b.get_center().y
+			y = best
+			z = b.get_center().z
+	return Vector3(x, y, z)
+
+## Punkt czynności `id` na broni leżącej na płótnie, na ekranie (rzut kamerą świata w ujęciu karty, `service_bench.gd` `focus_frame`).
+## Broń leży w kołysce stołu jak w `clean_table.gd` (środek podstawy w GUN_X / GUN_Z, spód na wierzchu płótna CANVAS_Y), lufą w prawo;
+## bez modelu (broń biała) — punkt na obrysie `stable_bounds`. INF — poza kadrem.
+func anchor(id: String) -> Vector2:
+	var st: Node2D = ui._station
+	if st == null or not is_instance_valid(st) or not st.has_method("focus_frame") or ui.size.y <= 0.0:
+		return Vector2(INF, INF)
+	var w := int(ui.LIST[ui._sel])
+	var origin: Vector3 = StationShot.target(st.global_position, st.get("models"), {"aim_h": 0.0, "aim_x": 0.0})
+	var mp := _model_points(w)
+	var p: Vector3
+	if not mp.is_empty():
+		var body: AABB = mp["body"]
+		p = origin + Vector3(CleanTable.GUN_X, CleanTable.CANVAS_Y, CleanTable.GUN_Z) - Vector3(body.get_center().x, body.position.y, body.get_center().z) + (mp["pts"][id] as Vector3)
+	else:
+		var box: AABB = GunStage.stable_bounds(String(Weapons.def(w).key))
+		p = origin + Vector3(CleanTable.GUN_X + box.size.x * (float(LABEL_ALONG.get(id, 0.5)) - 0.5), CleanTable.CANVAS_Y + 0.03, CleanTable.GUN_Z)
+	var aspect: float = ui.size.x / ui.size.y
+	var q: Vector3 = StationShot.project(p, st.focus_frame(aspect, ui.focus_band(), 0.0), aspect)
+	if q.z <= 0.0:
+		return Vector2(INF, INF)
+	return Vector2((q.x + 1.0) * 0.5 * ui.size.x, (1.0 - q.y) * 0.5 * ui.size.y)
+
+## Czy czynność `id` jest pilna (czerwona kropka): broń zacina się, część od SERVICE_URGENT.
+func _urgent(key: String, id: String) -> bool:
+	if id == "clean":
+		return Profile.condition(key) < Controller.JAM_FROM
+	if id in Profile.WEAR_PARTS:
+		return Profile.part_wear(key, id) >= Profile.SERVICE_URGENT
+	return false
+
+## K5: etykiety nad bronią — nazwa czynności i sprawność, czerwona kropka przy pilnej, wybrana świeci (kolor lampy), klik wybiera wiersz
+## karty. Tylko przy karcie na miejscu (w trybie pracy i w czasie zjazdu karty — nie). Rząd nad bronią, etykiety nie nachodzą na siebie
+## i nie wchodzą pod kartę; linia do miejsca na broni.
+func sync_labels() -> void:
+	if labels == null:
+		return
+	var w := int(ui.LIST[ui._sel])
+	labels.visible = ui._open and ui._mode == "service" and ui._page == 0 and not ui.work_mode() and ui._slide <= 0.0 \
+		and not ui._jobs.is_empty() and Scrap.is_unlocked(w)
+	if not labels.visible:
+		return
+	var key := String(Weapons.def(w).key)
+	var ops: Array = ui._options(w)
+	var sig := ""
+	for id in ui._jobs:
+		var r = ui._jobs[id]
+		sig += "%s|%s|%s|%s|%s;" % [id, r.title.text, r.value.text, r.lit, _urgent(key, id)]
+	if sig != _label_sig:
+		_label_sig = sig
+		for b in label_btns.values():
+			(b as Node).queue_free()
+		label_btns.clear()
+		for id in ui._jobs:
+			var r = ui._jobs[id]
+			var now := int(round(r.bar.value * 100.0))
+			var b := Button.new()
+			b.focus_mode = Control.FOCUS_NONE
+			b.text = "%s  %d%%" % [r.title.text, now]
+			b.add_theme_font_override("font", UiTheme.heading_font())
+			b.add_theme_font_size_override("font_size", 15)
+			for s in ["normal", "hover", "pressed", "focus"]:
+				var sb := StyleBoxFlat.new()
+				sb.bg_color = Color(0.02, 0.02, 0.02, 0.62 if s != "hover" else 0.78)
+				sb.border_color = UiTheme.ACCENT if r.lit else Color(UiTheme.TEXT, 0.7)
+				sb.set_border_width_all(2 if r.lit else 1)
+				sb.content_margin_left = 6
+				sb.content_margin_right = 6
+				b.add_theme_stylebox_override(s, sb)
+			for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+				b.add_theme_color_override(c, UiTheme.ACCENT if r.lit else UiTheme.TEXT)
+			b.set_meta("lit", r.lit)
+			b.set_meta("urgent", _urgent(key, id))
+			if bool(b.get_meta("urgent")):                       # czerwona kropka przy pilnej (jak róg zakładki)
+				var dot := Control.new()
+				dot.name = "UrgentDot"
+				dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				dot.draw.connect(func() -> void:
+					dot.draw_circle(Vector2.ZERO, 5.0, Color(0, 0, 0, 0.7))
+					dot.draw_circle(Vector2.ZERO, 3.8, UiTheme.DANGER))
+				b.add_child(dot)
+			var oi: int = ops.find({"slot": "service", "id": id})
+			if oi >= 0:
+				b.pressed.connect(ui._pick_opt.bind(oi))
+			labels.add_child(b)
+			label_btns[id] = b
+	# rząd nad bronią: wg położenia na broni, bez nachodzenia, w pasie obok karty
+	var items: Array = []
+	var top := INF
+	for id in label_btns:
+		var a := anchor(String(id))
+		var b: Button = label_btns[id]
+		b.visible = a.is_finite()
+		if b.visible:
+			items.append({"b": b, "a": a})
+			top = minf(top, a.y)
+	items.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return (x["a"] as Vector2).x < (y["a"] as Vector2).x)
+	var right: float = ui.focus_band().y * ui.size.x - 8.0
+	var y := clampf(top - 70.0, 8.0, ui.size.y - 40.0)
+	var prev := -INF
+	for it in items:
+		var b: Button = it["b"]
+		b.size = b.get_combined_minimum_size()
+		var dot := b.get_node_or_null("UrgentDot") as Control
+		if dot != null:
+			dot.position = Vector2(b.size.x - 1.0, 1.0)              # na prawym górnym rogu etykiety
+		var x := clampf(maxf((it["a"] as Vector2).x - b.size.x * 0.5, prev + 10.0), 8.0, maxf(8.0, right - b.size.x))
+		b.position = Vector2(x, y)
+		prev = x + b.size.x
+	for i in range(items.size() - 2, -1, -1):                    # przy prawej krawędzi pasa: cofnij w lewo, żeby nie nachodziły
+		var b: Button = items[i]["b"]
+		var nb: Button = items[i + 1]["b"]
+		b.position.x = maxf(8.0, minf(b.position.x, nb.position.x - b.size.x - 10.0))
+	_label_lines.clear()
+	for it in items:
+		var b: Button = it["b"]
+		_label_lines.append([it["a"], b.position + Vector2(b.size.x * 0.5, b.size.y)])
+	labels.queue_redraw()
 
 ## Taśma sterowania stołu konserwacji (workshop_ui.gd `_controls_hint` wybiera widok stanowiska). K4 (SERVICE_CLARITY_PLAN.md): tylko
 ## klawisze, które teraz coś robią — broń zawsze; czynność, gdy jest więcej niż jedna do wyboru; [ENTER] z nazwą czynności tylko, gdy

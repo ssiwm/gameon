@@ -2453,6 +2453,52 @@ func _service_clarity() -> void:
 	check("K4: brak złomu na wymianę — taśma bez ENTER", not ui._controls_hint().contains(enter))
 	Scrap.bank = bank0
 	Profile.worn = {}
+	# K5: etykiety czynności nad bronią na płótnie — w kadrze, obok karty, wybrana świeci, klik wybiera, w trybie pracy niewidoczne
+	var sv = ui._v_service
+	Profile.cond = {"m83": 35.0}
+	Profile.worn = {"m83": {"springs": 75.0}}
+	ui._select(ui.LIST.find(Weapons.M83))
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "service", "id": "barrel"}))
+	ui._process(0.0)
+	var right_edge: float = ui.focus_band().y * ui.size.x
+	var bad: Array = []
+	for id in ["clean", "barrel", "springs"]:
+		var lb: Button = sv.label_btns.get(id)
+		if lb == null or not lb.is_visible_in_tree() or lb.position.x < 0.0 or lb.position.x + lb.size.x > right_edge + 0.5 or lb.position.y < 0.0 \
+				or not lb.text.begins_with(ui._jobs[id].title.text) or not sv.anchor(id).is_finite() or sv.anchor(id).x > right_edge:
+			bad.append(id)
+	var boxes: Array = sv.label_btns.values().map(func(x: Button) -> Rect2: return Rect2(x.position, x.size))
+	var overlap := false
+	for i in boxes.size():
+		for j in range(i + 1, boxes.size()):
+			overlap = overlap or (boxes[i] as Rect2).intersects(boxes[j])
+	check("K5: trzy etykiety nad M-83 w pasie obok karty (do x %.0f), bez nachodzenia %s" % [right_edge, str(bad)],
+		sv.labels.visible and sv.label_btns.size() == 3 and bad.is_empty() and not overlap)
+	check("K5: wybrana czynność świeci, czerwona kropka przy pilnej (czyszczenie 35%, sprężyny 75%), lufa bez",
+		bool(sv.label_btns["barrel"].get_meta("lit")) and not bool(sv.label_btns["clean"].get_meta("lit"))
+		and sv.label_btns["clean"].has_node("UrgentDot") and sv.label_btns["springs"].has_node("UrgentDot") and not sv.label_btns["barrel"].has_node("UrgentDot")
+		and sv.label_btns["clean"].text.ends_with("35%"))
+	check("K5: kolejność na broni — sprężyny, czyszczenie, lufa od kolby do wylotu",
+		sv.anchor("springs").x < sv.anchor("clean").x and sv.anchor("clean").x < sv.anchor("barrel").x)
+	sv.label_btns["springs"].pressed.emit()
+	ui._process(0.0)
+	check("K5: klik w etykietę wybiera wiersz karty (sprężyny)", String(ui._options(Weapons.M83)[ui._opt]["id"]) == "springs" and ui._jobs["springs"].lit
+		and bool(sv.label_btns["springs"].get_meta("lit")))
+	var kinds: Array = []
+	for i in ui._arms_list():
+		ui._select(int(i))
+		ui._process(0.0)
+		var d := Weapons.def(int(ui.LIST[int(i)]))
+		if sv.label_btns.keys() != ui._jobs.keys() or not sv.labels.visible:
+			kinds.append("%s %s" % [d.key, str(sv.label_btns.keys())])
+	check("K5: etykiety = wiersze karty dla każdej broni (biała OSTRZE, energetyczna samo czyszczenie) %s" % str(kinds), kinds.is_empty())
+	ui._select(ui.LIST.find(Weapons.M83))
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "service", "id": "clean"}))
+	ui._start_clean(Weapons.M83)
+	ui._process(0.0)
+	check("K5: w trybie pracy etykiet nie ma", ui.work_mode() and not sv.labels.visible)
+	ui._interrupt_clean()
+	Profile.worn = {}
 	ui.close()
 	Profile.cond = {}
 	Settings.reliability_idx = saved_rel
