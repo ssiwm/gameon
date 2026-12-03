@@ -16,6 +16,7 @@ Przy okazji: dwie różne „apteczki” wyglądają identycznie (§5, etapy A1�
 - A1 — znajdźka „+1 serce” to opatrunek ИПП-1 z bandażem (model proceduralny — Tripo bez kredytów), czerwona poświata, kodeks „Zrzuca opatrunki” (1.7.775) (1.7.775).
 - A2 — szablon „АПТЕЧКА” na prawym boku apteczki (`prep_items3d.py` `SIDE_STENCIL`), render karty z tego samego modelu (1.7.776) (1.7.776).
 - Z5b — ZAOPATRZENIE od frontu jak broń w ARMS: własne niskie ujęcie na rząd przedmiotów, każdy frontem do oka kamery, SOWA nie bokiem (1.7.777).
+- A3 — nowe modele SOWY (skaner z ekranem radaru) i zestawu czyszczącego (skrzynka z otwartym wiekiem) z Meshy; na ławie naturalne wymiary, broń z imadła schowana przy przedmiotach (1.7.778).
 
 Makieta (render 1.7.769 ławy z kartą ZAOPATRZENIE z boku, przedmiotami na blacie i trzema stanami karty) powstała w rozmowie
 z 2026-12-03 i leży poza repo.

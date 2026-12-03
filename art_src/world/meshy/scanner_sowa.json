@@ -1,0 +1,8 @@
+{
+ "task": "01a23e14-f79c-775b-a8f2-3b9d3ee0dd2a",
+ "ai_model": "latest",
+ "geometry_resolution": "standard",
+ "texture_resolution": "2k",
+ "source_image": "scanner_sowa_source.png",
+ "credits": 30
+}

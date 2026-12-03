@@ -1,0 +1,8 @@
+{
+ "task": "01a23e14-f79c-76be-81e9-345e49a983f9",
+ "ai_model": "latest",
+ "geometry_resolution": "standard",
+ "texture_resolution": "2k",
+ "source_image": "cleankit_box_source.png",
+ "credits": 30
+}
