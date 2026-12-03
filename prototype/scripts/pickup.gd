@@ -43,7 +43,7 @@ const CAB_H_PX := 25.7            ## wysokość gabloty w px świata (2,1 m — 
 const FALL_G := 700.0
 
 const GLOW := {
-	"health": Color(0.4, 1.0, 0.5),
+	"health": Color(1.0, 0.38, 0.3),          # opatrunek (+1 serce od razu): ciepła czerwień serca HUD — nie zielona apteczka zapasu (SUPPLY_CLARITY_PLAN.md A1)
 	"ammo": Color(1.0, 0.78, 0.3),
 	"weapon": Color(0.5, 0.85, 1.0),
 	"cache": Color(1.0, 0.78, 0.3),
@@ -227,7 +227,7 @@ func _physics_process(delta: float) -> void:
 ## Nazwa przedmiotu HD (art/items/) dla rodzaju albo "" (broń ma własny tor: sprite broni HD).
 func _hd_name() -> String:
 	match kind:
-		"health": return "medkit"
+		"health": return "dressing"            # A1: opatrunek osobisty — płaski, podłużny; apteczka zapasu drużyny to osobny przedmiot
 		"flares": return "flare_box"
 		"supply": return "ammo" if Throwables.is_ammo(_supply_kind()) else _supply_kind()        # pudełko amunicji specjalnej = model skrzynki amunicji
 		"stash": return "stash"

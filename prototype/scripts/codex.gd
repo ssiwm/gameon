@@ -33,7 +33,7 @@ const ENEMIES := [
 		"Continuous fire or the machete. Kill the leader first and the pack scatters."],
 	["wolek", "wolek", "idle", "BULLOCK", "Bruiser",
 		"Slow, huge and hard to kill. Winds up a charge that smashes crates and barrels — and stuns itself against a wall. Also hurls loose crates from a distance.",
-		"Sidestep the charge and let it hit a wall, then shoot. Its hide is armored: weak bullets and pellets lose damage, heavy hits do not. A shot to the head hurts more. Drops medkits."],
+		"Sidestep the charge and let it hit a wall, then shoot. Its hide is armored: weak bullets and pellets lose damage, heavy hits do not. A shot to the head hurts more. Drops field dressings."],
 	["skoczek", "skoczek", "idle", "LEAPER", "Ambusher",
 		"Hangs from the ceiling above a passage and drops on whoever walks under it.",
 		"Look up before you cross a gap, and keep moving."],
