@@ -1,6 +1,6 @@
 # Stół konserwacji — broń w kadrze i karta bez powtórzeń (pakiet ławy dla ST-02)
 
-**Stan (2026-12-03):** plan zatwierdzony wg rekomendacji (§3, D1–D4 — wybory pogrubione). K1 wdrożone w 1.7.765 (żółta kartka znika już w K1 — nie mieści się obok formularza w stałej szerokości karty). Podstawa: 1.7.764 (PR #912). Przenosi na stół
+**Stan (2026-12-03):** plan zatwierdzony wg rekomendacji (§3, D1–D4 — wybory pogrubione). K1 wdrożone w 1.7.765 (żółta kartka znika już w K1 — nie mieści się obok formularza w stałej szerokości karty), K2 w 1.7.766. Podstawa: 1.7.764 (PR #912). Przenosi na stół
 konserwacji to, co ława ARMS dostała w `BENCH_WORLD_PLAN.md` (broń w świecie, karta z boku), `BENCH_CLARITY_PLAN.md` (C1–C5: każda
 informacja raz, porównanie „teraz / po”, klawisze wg kontekstu, znaczniki w świecie), 1.7.763 (stała szerokość karty) i 1.7.764 (bez
 dymków). Zmienia się **tylko prezentacja** karty konserwacji (`service_view.gd`, `workshop_ui.gd`, `station_widgets.gd`) i ujęcie kamery:
@@ -62,6 +62,8 @@ broń na płótnie w kadrze, nie pod kartą (rzut obrysu broni kamerą świata).
 - Żółta kartka „do zrobienia” znika (D2) — zrobione w K1.
 - Gdy nic do zrobienia: tylko pieczątka „SPRAWNA”; bez wpisu „Sprawna — nic do zrobienia” i bez przycisku (miejsce zostaje, żeby karta
   nie skakała). Zalecenie odręczne zostaje tylko wtedy, gdy jest co robić (jedna linia czerwonym ołówkiem).
+- Wdrożone (1.7.766): `service_view.gd` `_name_row` (nazwa + „Stan” z przekreślonym starym wpisem), `present` (stała pieczątka w linii
+  zalecenia — linia ma wysokość pieczątki, więc karta tej samej wysokości; przycisk `modulate.a = 0` jak C2 ławy), `Stamp.held`.
 
 **Testy:** `--workshoptest`: brak mety ławy, numer tylko na tabliczce, zakładki bez „%”, brak kartki, przy broni czystej pieczątka bez
 przycisku i bez wpisu, wysokość karty ta sama przy broni czystej i brudnej.

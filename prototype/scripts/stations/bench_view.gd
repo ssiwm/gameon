@@ -22,7 +22,6 @@ const WeaponDefinition := preload("res://scripts/weapon_def.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const GunsmithPanel := preload("res://scripts/gunsmith_panel.gd")
-const NotePaletteRef := preload("res://scripts/note_palette.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 
@@ -648,6 +647,7 @@ func _refresh_detail(w: int) -> void:
 			ui._action.text = "Fit to my gun" if id2 != "" else "Fit the factory part"
 	ui._action.modulate.a = 1.0                          # _present_bench chowa przycisk przy zamontowanej części (C2)
 	_scrap_progress(ui._action, -1.0)                    # i pokazuje postęp złomu przy brakującym (C3)
+	ui._v_service.present(w)                             # konserwacja: sprawna broń — pieczątka bez przycisku (SERVICE_CLARITY_PLAN.md K2)
 	if ui._mode == "bench":
 		_present_bench(w, cur, preview, now_rows, next_rows, ops, o)
 	ui._dress_lab_lathe(w, o)
@@ -1089,7 +1089,7 @@ func _stamp(text := "") -> void:
 			st.play(tr(text if text != "" else String(StationKit.STAMPS.get(ui._mode, "DONE"))))
 			return
 
-## Miejsce pieczątki: konserwacja — nad skalami, pracownia — w wierszu nazwy broni (wyższym, żeby się mieściła), reszta — róg kartki.
+## Miejsce pieczątki: konserwacja — w linii zalecenia nad skalami, pracownia — w wierszu nazwy broni (wyższym, żeby się mieściła), reszta — róg kartki.
 func _place_stamp(st: StationKit.Stamp) -> void:
 	st.place = Callable()
 	st.top = 26.0
@@ -1099,6 +1099,9 @@ func _place_stamp(st: StationKit.Stamp) -> void:
 		st.place = func() -> float: return ui._d_title.position.y + ui._d_title.size.y * 0.5
 	elif ui._mode == "service":
 		st.place = func() -> float:
+			for c in ui._d_panel.get_children():                     # K2: w linii zalecenia (pusta przy sprawnej broni)
+				if c.has_meta("advice") and c.is_visible_in_tree():
+					return ui._d_panel.position.y + (c as Control).position.y + (c as Control).size.y * 0.5
 			var g = ui._gauges.get("clean")
 			return ui._d_panel.position.y + (g.get_parent() as Control).position.y - 18.0 if g != null and is_instance_valid(g) else 62.0
 

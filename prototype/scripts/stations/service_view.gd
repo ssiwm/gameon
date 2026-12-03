@@ -61,13 +61,19 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 		var edge = Profile.edge_of(key)
 		ui._paper_bar(tr("Edge"), edge / 100.0, "%d%%" % int(edge), UiTheme.INK_GAIN if edge >= 95.0 else UiTheme.INK)
 		return
+	var cond = Profile.condition(key)
+	if ui._mode == "service":
+		_name_row(base, cond)
 	var adv = _service_advice(int(ui.LIST[ui._sel]))
 	if not adv.is_empty():                                   # zalecenie odręcznie, od „warto” czerwonym ołówkiem
-		var al := Widgets.Pen.hand(String(adv["text"]), 11, RED if int(adv["level"]) >= 1 else UiTheme.INK)
+		# K2: przy sprawnej broni bez wpisu (mówi to pieczątka „SPRAWNA”); pusta linia trzyma miejsce — karta nie skacze
+		var idle := int(adv["level"]) < 0
+		var al := Widgets.Pen.hand(" " if idle else String(adv["text"]), 11, RED if int(adv["level"]) >= 1 else UiTheme.INK)
 		al.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		al.custom_minimum_size.x = ui.DETAIL_W
+		al.custom_minimum_size = Vector2(ui.DETAIL_W, 34.0)    # wysokość odbitej pieczątki „SPRAWNA” — stoi w tej linii
+		al.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		al.set_meta("advice", true)
 		ui._d_panel.add_child(al)
-	var cond = Profile.condition(key)
 	var cap = Profile.clean_cap(key)
 	var bw = Profile.part_wear(key, "barrel")
 	var spread = int(round(Controller.BARREL_SPREAD * pow(bw / 100.0, 2.0) * 100.0))
@@ -115,13 +121,45 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 0)
-	var was := "%d%%" % int(ui._svc_old[key]) if ui._svc_old.has(key) and int(ui._svc_old[key]) != int(cond) else ""
-	grid.add_child(Widgets.FormRow.new(tr("Condition"), "%d%%" % int(cond), RED if cond < Controller.JAM_FROM else UiTheme.INK, was))
 	grid.add_child(Widgets.FormRow.new(tr("Jam chance"), tr("none") if jam <= 0.0 else tr("1 in %d shots") % maxi(1, roundi(1.0 / jam)), RED if jam > 0.0 else UiTheme.INK))
 	if base.can_jam():
 		grid.add_child(Widgets.FormRow.new(tr("Barrel wear"), tr("%d%% · spread +%d%%") % [int(bw), spread], RED if bw >= Profile.SERVICE_URGENT else UiTheme.INK))
 		grid.add_child(Widgets.FormRow.new(tr("Spring wear"), tr("%d%% · cleans to %d%%") % [int(sw), int(cap)], RED if sw >= Profile.SERVICE_URGENT else UiTheme.INK))
 	ui._d_panel.add_child(grid)                              # czas czyszczenia stoi przy skali i na przycisku — nie trzeci raz tutaj
+
+## K2 (SERVICE_CLARITY_PLAN.md): nazwa broni i jej stan w jednym wierszu — stan pada na karcie raz (czerwonym poniżej progu zacięć,
+## po czyszczeniu z przekreślonym starym wpisem). Zastępuje tytuł karty i wiersz meta ławy; broń biała — sama nazwa (ostrze ma pasek).
+func _name_row(base: RefCounted, cond: float) -> void:
+	ui._d_title.visible = false
+	var key := String(base.key)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var nm := UiTheme.heading(String(base.name), 16, UiTheme.INK)
+	nm.add_theme_constant_override("outline_size", 0)
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(nm)
+	row.set_meta("name", nm)
+	if not base.is_melee():
+		var was := "%d%%" % int(ui._svc_old[key]) if ui._svc_old.has(key) and int(ui._svc_old[key]) != int(cond) else ""
+		var fr := Widgets.FormRow.new(tr("Condition"), "%d%%" % int(cond), RED if cond < Controller.JAM_FROM else UiTheme.INK, was)
+		fr.size_flags_horizontal = Control.SIZE_SHRINK_END
+		fr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(fr)
+		row.set_meta("cond", fr)
+	ui._d_panel.add_child(row)
+
+## K2: sprawna broń (nic do zrobienia) — sama pieczątka „SPRAWNA”, stała, i bez przycisku (miejsce zostaje, karta nie skacze).
+## Gdy jest co robić, stała pieczątka schodzi (odbita na chwilę po czyszczeniu gaśnie sama).
+func present(w: int) -> void:
+	var st := ui._arms_paper.get_meta("stamp") as StationKit.Stamp
+	var idle: bool = ui._mode == "service" and ui._clean_w < 0 and Scrap.is_unlocked(w) and int(_service_advice(w).get("level", 0)) == -1
+	if idle:
+		ui._v_bench._place_stamp(st)
+		st.hold(tr("SERVICEABLE"))
+		ui._action.modulate.a = 0.0
+	elif st.held:
+		st.hold("")
 
 ## Zakładki teczki nad kartką (E2): każda broń z listy stanowiska, klik albo W / S; kolejność jak w `_arms_list`.
 func build_tabs(col: Control) -> void:
@@ -144,7 +182,8 @@ func build_head(v: Control) -> void:
 
 ## Krój druku karty: formularz konserwacji i dziennik pracowni (E4) — nagłówek formularza, opisy maszynopisem. Pozostałe stanowiska bez zmian.
 func _print_skin() -> void:
-	var form: Array = {"service": ["WEAPON MAINTENANCE CARD", "ST-02 · 86/0102"], "lab": ["LABORATORY LOG", "ST-05 · 86/0105"]}.get(ui._mode, [])
+	# K2: karta konserwacji bez numeru ewidencyjnego — stoi na tabliczce stanowiska
+	var form: Array = {"service": ["WEAPON MAINTENANCE CARD", ""], "lab": ["LABORATORY LOG", "ST-05 · 86/0105"]}.get(ui._mode, [])
 	ui._svc_head.visible = not form.is_empty()
 	ui._d_title.custom_minimum_size.y = 32.0 if ui._mode == "lab" else 0.0      # miejsce na pieczątkę „ZBADANO” obok nazwy
 	ui._d_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -166,10 +205,8 @@ func sync_tabs() -> void:
 		t.visible = arms.has(i)
 		if not t.visible:
 			continue
-		var key := String(Weapons.base_def(t.weapon).key)
 		var adv := _service_advice(t.weapon)
-		var name := String(Weapons.base_def(t.weapon).name)
-		t.text = name if Profile.condition(key) >= 95.0 else "%s  %d%%" % [name, int(Profile.condition(key))]
+		t.text = String(Weapons.base_def(t.weapon).name)     # K2: stan stoi w wierszu nazwy na karcie; zakładka — sama nazwa i czerwony róg
 		t.urgent = int(adv.get("level", -1)) >= 2
 		t.set_lit(i == ui._sel)
 	if ui._clean_w < 0 and not arms.is_empty():
@@ -182,6 +219,8 @@ func _service_skin(on: bool) -> void:
 	_print_skin()
 	if on:
 		ui._legacy_stage.visible = false
+	ui._d_tag.visible = not on                               # K2: bez wiersza meta ławy (części, zabójstwa, wprawa, nabój)
+	ui._d_title.visible = true                               # konserwacja chowa go w `_name_row`
 	if ui._arms_paper.get_meta("service", false) == on:
 		return
 	ui._arms_paper.set_meta("service", on)
