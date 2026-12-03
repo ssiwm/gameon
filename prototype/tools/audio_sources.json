@@ -1449,14 +1449,6 @@
    "supplier": "FLYSOUND",
    "license": "sonniss-gdc-2.0"
   },
-  "ws_cabinet": {
-   "kind": "lib",
-   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 6of8/Tone Manufacture - MicroTone Filing Cabinets/TM_MTFILCAB_Filing cabinet, metal, close, slow open and shut, bottom.wav",
-   "sha256": "2708f7628757e7862bf3b1b94bf2d1145240c38515d1b53e23320c289cfce932",
-   "pack": "Sonniss GDC 2018 — MicroTone Filing Cabinets",
-   "supplier": "Tone Manufacture",
-   "license": "sonniss-gdc-2.0"
-  },
   "ws_chisel": {
    "kind": "lib",
    "file": "sonniss/2023/344 Audio - Nuts And Bolts/Hitting Chisel With Hammer Close.wav",
@@ -1489,12 +1481,36 @@
    "supplier": "3maze",
    "license": "sonniss-gdc-2.0"
   },
+  "ws_latch_click": {
+   "kind": "lib",
+   "file": "sonniss/2026/Epic Stock Media - HD Lock And Mechanism Sound Design Kit/MECHLtch_Click Deep Mechanism Latch Button Nearfield Thunk 02_ESM_HDLM.wav",
+   "sha256": "5f356988a83acf9f320e72ad31f08a80668f9bf0474658fb50f76d5cc3b8ca10",
+   "pack": "Sonniss GDC 2026 — HD Lock And Mechanism Sound Design Kit",
+   "supplier": "Epic Stock Media",
+   "license": "sonniss-gdc-2.0"
+  },
   "ws_latch_lever": {
    "kind": "lib",
    "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 3of9/Eiravaein Sound - Latchlocker/Latchlocker,steel,lever,small,close,release,squeak,snap,ring.wav",
    "sha256": "3bcc579e3dea67741cdf3bb4a05bd865beae8c791c34967f77637283546e922b",
    "pack": "Sonniss GDC 2017 — Latchlocker",
    "supplier": "Eiravaein Sound",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_locker_hinge": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 8of9/SoundBits - Unsettling Creaks and Squeaks/Metal_Door_Squeak_Creak_03.wav",
+   "sha256": "644da1f2f0f4a9581cbb9caf5ba9ff9c081040751686825794692ed7cbc59caf",
+   "pack": "Sonniss GDC 2017 — Unsettling Creaks and Squeaks",
+   "supplier": "SoundBits",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ws_locker_slam": {
+   "kind": "lib",
+   "file": "sonniss/2020/344 Audio - Practical Doors/Exterior Metal Door Gate Close, Rattle 2.wav",
+   "sha256": "4421812853768ae495fbc3f2a612101c8e066dda4a71649b51ae4f4b4a67d283",
+   "pack": "Sonniss GDC 2020 — Practical Doors",
+   "supplier": "344 Audio",
    "license": "sonniss-gdc-2.0"
   },
   "ws_oil_drops": {

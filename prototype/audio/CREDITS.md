@@ -196,12 +196,14 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | wood_crash_13 | nagranie | Sonniss GDC 2024 — Explosion SFX Pack | DavidDumais | sonniss-gdc-2.0 | WOODCrsh_Designed Wood Crash And Debris 13_DDUMAIS_NONE.wav |
 | wood_impact_23 | nagranie | Sonniss GDC 2023 — Melee Weapons Sound Effects Pack 1 | David Dumais Audio | sonniss-gdc-2.0 | WOODImpt_Impact Wood 23_DDUMAIS_NONE.wav |
 | ws_ak74_strip | nagranie | Sonniss GDC 2020 — AK-74 | FLYSOUND | sonniss-gdc-2.0 | AK0709 AK-74 assemble disassemble.wav |
-| ws_cabinet | nagranie | Sonniss GDC 2018 — MicroTone Filing Cabinets | Tone Manufacture | sonniss-gdc-2.0 | TM_MTFILCAB_Filing cabinet, metal, close, slow open and shut, bottom.wav |
 | ws_chisel | nagranie | Sonniss GDC 2023 — Nuts And Bolts | 344 Audio | sonniss-gdc-2.0 | Hitting Chisel With Hammer Close.wav |
 | ws_cotton_rub | nagranie | Sonniss GDC 2017 — Parched | Eiravaein Sound | sonniss-gdc-2.0 | Parched,drawing,dense,paper,cotton,eraser,rubbing,short,smooth,alt2.wav |
 | ws_glass_brush | nagranie | Sonniss GDC 2024 — The Kitchen Sink Audio Playset | UberDuo | sonniss-gdc-2.0 | FOODKware_Kitchen, Sink, Cup, Wash, Glass Brush_UberDuo_SINK.wav |
 | ws_hangers | nagranie | Sonniss GDC 2016 — The Closet | 3maze | sonniss-gdc-2.0 | moving_metal_hangers_002.wav |
+| ws_latch_click | nagranie | Sonniss GDC 2026 — HD Lock And Mechanism Sound Design Kit | Epic Stock Media | sonniss-gdc-2.0 | MECHLtch_Click Deep Mechanism Latch Button Nearfield Thunk 02_ESM_HDLM.wav |
 | ws_latch_lever | nagranie | Sonniss GDC 2017 — Latchlocker | Eiravaein Sound | sonniss-gdc-2.0 | Latchlocker,steel,lever,small,close,release,squeak,snap,ring.wav |
+| ws_locker_hinge | nagranie | Sonniss GDC 2017 — Unsettling Creaks and Squeaks | SoundBits | sonniss-gdc-2.0 | Metal_Door_Squeak_Creak_03.wav |
+| ws_locker_slam | nagranie | Sonniss GDC 2020 — Practical Doors | 344 Audio | sonniss-gdc-2.0 | Exterior Metal Door Gate Close, Rattle 2.wav |
 | ws_oil_drops | nagranie | Sonniss GDC 2016 — GAFSFX04 - Liquids Materials | Game Audio Factory | sonniss-gdc-2.0 | GAF SFX04 - LIQUIDS - Drops on plywood fast light 05.wav |
 | ws_ratchet | nagranie | Sonniss GDC 2023 — Nuts And Bolts | 344 Audio | sonniss-gdc-2.0 | Ratchet Clicking, Spin Once To Slow, Spin Twice To Slow, Spin Intermittent.wav |
 | ws_socket_wrench | nagranie | Sonniss GDC 2019 — Hand Tools | Cfry | sonniss-gdc-2.0 | socket wrench 5.wav |
