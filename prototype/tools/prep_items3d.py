@@ -172,6 +172,8 @@ EMISSIVE = {"mine": "led", "charge": "led", "defib": "led", "scanner": "led", "l
 # modele stanowisk Kryjówki (WORKSHOP_IMMERSION_PLAN.md R1: kamera na blat, mebel na pół wysokości ekranu): tekstury 2K i gęstsza siatka
 # (30–60 tys. trójkątów; Godot liczy LOD-y przy imporcie). Przy 1K i 6–14 tys. z ok. 1,2 mln trójkątów źródła Meshy z bliska widać było
 # płaskie ścianki („zmięta folia”) i rozmyte tekstury (2026-11-28, STATION_ASSETS_PLAN.md).
+## SUPPLY_CLARITY_PLAN.md A2: szablon na boku bryły z Tripo (napis, kolor liniowy) — apteczka zapasu drużyny różni się od opatrunku (A1)
+SIDE_STENCIL = {"medkit": ("АПТЕЧКА", (0.42, 0.035, 0.03))}
 STATION_2K = {"lathe", "bench_grinder", "lathe_cart", "drill_chest"}
 # przedmioty proceduralne o większej teksturze (duże bryły blisko kamery)
 BIG = {"generator", "handcar", "shelf", "locker", "table", "cot", "results_board", "board", "rack", "tools_wall"}
@@ -580,7 +582,46 @@ def build_tripo(name, fname, cam, width_wp, faces, height_wp=None, stretch=False
             m.node_tree.links.new(t.outputs["Color"], bsdf.inputs["Emission Color"])
             bsdf.inputs["Emission Strength"].default_value = 1.0
             print("EMI", name, int(mask.sum()), "px")
+    if name in SIDE_STENCIL:
+        obj = side_stencil(obj, *SIDE_STENCIL[name])
     export_glb(obj, name)
+
+
+def side_stencil(obj, text, rgb):
+    """Napis szablonem na prawym boku bryły (+X — strona widoczna na renderach kart `bake_items.gd` i na blacie ławy): punkt na powierzchni
+    z promienia od środka bryły, tekst na płasko w płaszczyźnie YZ czołem w +X, lekko wytłoczony, z własnym materiałem; łączony z bryłą."""
+    lo, hi = _bounds(obj)
+    zc = lo[2] + (hi[2] - lo[2]) * 0.4
+    depth = hi[1] - lo[1]
+    x = -1e9                                                    # bok bywa wypukły: najdalszy punkt powierzchni na długości napisu
+    for t in np.linspace(-0.3, 0.3, 9):
+        for dz in (-0.04, 0.0, 0.04):
+            hit, loc, _n, _i = obj.ray_cast(Vector((hi[0] + 1.0, t * depth, zc + dz * (hi[2] - lo[2]))), Vector((-1.0, 0.0, 0.0)))
+            if hit:
+                x = max(x, loc.x)
+    x = x if x > -1e8 else hi[0]
+    cu = bpy.data.curves.new("stencil", "FONT")
+    cu.body = text
+    cu.size = 0.5 * depth / (0.62 * len(text))                          # napis na ok. połowę głębokości boku — z dala od zaokrąglonych krawędzi
+    cu.align_x = "CENTER"
+    cu.align_y = "CENTER"
+    cu.extrude = 0.02
+    txt = bpy.data.objects.new("stencil", cu)
+    bpy.context.scene.collection.objects.link(txt)
+    txt.location = (x + 0.035, 0.0, zc)
+    txt.rotation_euler = (math.radians(90), 0.0, math.radians(90))     # płaszczyzna YZ, czołem w +X, czytany od lewej do prawej
+    m = bpy.data.materials.new("stencil_" + text)
+    m.use_nodes = True
+    bsdf = next(nd for nd in m.node_tree.nodes if nd.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.75
+    cu.materials.append(m)
+    bpy.ops.object.select_all(action="DESELECT")
+    txt.select_set(True)
+    bpy.context.view_layer.objects.active = txt
+    bpy.ops.object.convert(target="MESH")
+    txt = bpy.context.view_layer.objects.active
+    return _join([obj, txt])
 
 
 def main():
