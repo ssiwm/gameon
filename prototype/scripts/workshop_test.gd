@@ -1311,7 +1311,8 @@ func _supply_world() -> void:
 			bad += " %s: brak" % k
 			continue
 		var b: AABB = SS._bounds_in(n, st.holder)
-		var longest := maxf(b.size.x, maxf(b.size.y, b.size.z))
+		var own: AABB = SS._bounds_in(n, n)                       # Z5b: wielkość bez obrotu frontem do kamery
+		var longest := maxf(own.size.x, maxf(own.size.y, own.size.z))
 		xs.append(b.get_center().x)
 		if absf(b.position.y - top_y) > 0.01 or absf(longest - float(SS.ITEM_SIZE.get(k, 0.25))) > 0.01:
 			bad += " %s: %s" % [k, str(b)]
@@ -1330,6 +1331,25 @@ func _supply_world() -> void:
 				return true
 		return false
 	check("Z5: wybrany przedmiot świeci, reszta nie", glow.call("medkit") and not glow.call("scanner"))
+	# Z5b: ujęcie od frontu jak ARMS — kamera z lekka z góry, przód (+z) każdego przedmiotu ku kamerze, przedmioty w pasie obok karty
+	var asp: float = ui.size.x / maxf(ui.size.y, 1.0)
+	var fr: Dictionary = bench.focus_frame(asp, ui.focus_band(), 0.0)
+	var fwd: Vector3 = -(fr["basis"] as Basis).z
+	var pitch := rad_to_deg(asin(clampf(-fwd.y, -1.0, 1.0)))
+	var facing := ""
+	for k in want:
+		var n: Node3D = st.item_node(k)
+		if n == null:
+			continue
+		var to_eye: Vector3 = (fr["eye"] as Vector3) - n.global_position
+		to_eye.y = 0.0
+		if n.global_basis.z.normalized().dot(to_eye.normalized()) < 0.97:
+			facing += " " + k
+		var q: Vector3 = StationShot.project(n.global_position, fr, asp)
+		var sx := (q.x + 1.0) * 0.5
+		if sx < ui.focus_band().x or sx > ui.focus_band().y:
+			facing += " %s poza pasem" % k
+	check("Z5b: ZAOPATRZENIE od frontu jak ARMS (pochylenie %.0f°)%s" % [pitch, facing], pitch < 20.0 and facing == "")
 	var labels: Control = ui._v_supply.item_labels
 	var btns: Dictionary = ui._v_supply.item_btns
 	var band: Vector2 = ui.focus_band()

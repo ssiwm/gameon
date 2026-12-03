@@ -15,6 +15,7 @@ Przy okazji: dwie różne „apteczki” wyglądają identycznie (§5, etapy A1�
 - Z5 — przedmioty na blacie przed imadłem (kolejność listy, naturalna wielkość, wybrany świeci), etykiety „NAZWA  zapas / max” z kropką przy 0 i klikiem; wspólny szablon etykiet w świecie dla ARMS, konserwacji i zaopatrzenia (1.7.774) (1.7.774).
 - A1 — znajdźka „+1 serce” to opatrunek ИПП-1 z bandażem (model proceduralny — Tripo bez kredytów), czerwona poświata, kodeks „Zrzuca opatrunki” (1.7.775) (1.7.775).
 - A2 — szablon „АПТЕЧКА” na prawym boku apteczki (`prep_items3d.py` `SIDE_STENCIL`), render karty z tego samego modelu (1.7.776) (1.7.776).
+- Z5b — ZAOPATRZENIE od frontu jak broń w ARMS: własne niskie ujęcie na rząd przedmiotów, każdy frontem do oka kamery, SOWA nie bokiem (1.7.777).
 
 Makieta (render 1.7.769 ławy z kartą ZAOPATRZENIE z boku, przedmiotami na blacie i trzema stanami karty) powstała w rozmowie
 z 2026-12-03 i leży poza repo.
@@ -129,6 +130,8 @@ nadal przez serwer (`request_buy_supply`), wynik „ok” odświeża kartę na �
 - Przedmioty w naturalnej skali względem broni w imadle (apteczka ok. 30 cm, SOWA ok. 20 cm, zestaw ok. 25 cm; `ITEM_SCALE` jak
   w świecie misji, sprawdza `test_proportions.gd`).
 - „Reduce effects”: bez poświaty.
+- Z5b (po playteście): ujęcie jak ARMS — kamera nisko, z lekka z góry na rząd przedmiotów (`workshop.gd` `supply_shot`), każdy
+  przedmiot frontem (+z modelu) do oka kamery (`station_state3d.gd` `face_items`), bez obracania dłuższym bokiem wzdłuż blatu.
 
 **Testy:** trzy etykiety w pasie obok karty bez nachodzenia, kolejność jak lista, klik wybiera, kropka przy 0, wybrany świeci;
 przy ARMS przedmiotów i etykiet nie ma. Zrzut `workbench_qa.gd --qa-page=1` APTECZKA / SOWA / ZESTAW.
