@@ -16,6 +16,10 @@ const SupplyArt := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
+var role: Label                          ## Z2: ława — jedno zdanie, co przedmiot robi (pod tytułem karty)
+var form: VBoxContainer                  ## Z2: ława — wiersze formularza (zapas drużyny, na misję, użycie, hałas)
+var stock_bar                            ## Z2: kropki zapasu z kropką „po zakupie” w wierszu ZAPAS DRUŻYNY
+var text_rule: Control                   ## kreska nad opisem — na ławie znika razem z opisem
 
 func _init(panel: Control) -> void:
 	ui = panel
@@ -120,7 +124,7 @@ func _arrange_supplies() -> void:
 	ui._notch.visible = press
 	ui._crate.visible = pyro
 	ui._dies.visible = press
-	ui._s_icon.visible = not (press or pyro)                # prasa i skrzynia pokazują przedmiot na regale / w przegrodzie
+	ui._s_icon.visible = false                             # Z2: miniatura jest w zakładce (ława), na regale i w przegrodzie
 	ui._lid.add_theme_stylebox_override("panel", SupplyArt.wood_box(6) if pyro else StyleBoxEmpty.new())
 	var body = ui._sup_left.get_parent()
 	if press and ui._lid.get_parent() != ui._sup_left:
@@ -201,6 +205,13 @@ func _build_supply_detail() -> Control:
 	v.add_child(ui._s_title)
 	ui._s_tag = UiTheme.ink("", 8, UiTheme.INK_MUTED)
 	v.add_child(ui._s_tag)
+	role = UiTheme.ink("", 9)
+	role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	role.custom_minimum_size.x = ui.DETAIL_W
+	v.add_child(role)
+	form = VBoxContainer.new()
+	form.add_theme_constant_override("separation", 2)
+	v.add_child(form)
 	ui._s_stats = GridContainer.new()
 	ui._s_stats.columns = 3
 	ui._s_stats.add_theme_constant_override("h_separation", 10)
@@ -226,7 +237,8 @@ func _build_supply_detail() -> Control:
 	ui._s_blast = SupplyArt.BlastDiagram.new()               # pirotechnika: schemat działania w skali (za zapalnikiem)
 	v.add_child(ui._s_blast)
 	v.move_child(ui._s_blast, ui._s_fuse.get_index() + 1)
-	v.add_child(ui._paper_rule())
+	text_rule = ui._paper_rule()
+	v.add_child(text_rule)
 	ui._s_text = UiTheme.ink("", 8)
 	ui._s_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ui._s_text.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
@@ -462,6 +474,54 @@ func _fill_fuse(k: String) -> void:
 	note.custom_minimum_size.x = ui.DETAIL_W
 	ui._s_fuse.add_child(note)
 
+## Z2: karta ławy — każda informacja raz. Pod tytułem rola (`role` w throwables.gd), formularz: ZAPAS DRUŻYNY „teraz → po zakupie”
+## z kropkami, NA MISJĘ (darmowy przydział słowami), UŻYCIE (klawisz z rejestru akcji i czas), HAŁAS — tylko przedmiot, który hałasuje
+## (SOWA). Bez miniatury (jest w zakładce), bez „nazwa · rodzaj” i bez długiego opisu (zostaje w kodeksie). Prasa i pirotechnika bez zmian.
+func _fill_bench_form(k: String) -> void:
+	var bench = ui._mode == "bench"
+	ui._clear_children(form)
+	stock_bar = null
+	role.visible = bench
+	form.visible = bench
+	ui._s_tag.visible = not bench
+	ui._s_stats.visible = not bench
+	ui._s_text.visible = not bench
+	text_rule.visible = not bench
+	if not bench:
+		return
+	var d: Dictionary = Throwables.KINDS[k]
+	role.text = tr(String(d.get("role", d.get("full", ""))))
+	var have = Arsenal.get_throwable(k)
+	var maxn = int(d["max"])
+	var after = mini(maxn, have + 1)
+	var stock_text = ("%d → %d / %d" % [have, after, maxn]) if have < maxn else ("%d / %d" % [have, maxn])
+	var row = Widgets.FormRow.new("SQUAD STOCK", UiTheme.num_text(stock_text))
+	stock_bar = Widgets.StockBar.new()
+	stock_bar.maxn = maxn
+	stock_bar.have = have
+	stock_bar.after = after if have < maxn else -1
+	stock_bar.custom_minimum_size.x = float(maxn) * 9.0 - 2.0
+	stock_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(stock_bar)
+	row.move_child(stock_bar, 1)                              # kropki zaraz za etykietą, liczby na końcu wiersza
+	row.set_meta("key", "stock")
+	form.add_child(row)
+	var issue = int(d["issue"])
+	var free = Widgets.FormRow.new("PER MISSION", tr("%d free every mission") % issue if issue > 0 else tr("nothing free — purchase only"))
+	free.set_meta("key", "issue")
+	form.add_child(free)
+	var key = "[%s]" % Throwables.key_name().to_upper()
+	var t = float(d.get("time", 0.0))
+	var secs = ("%d s" % roundi(t)) if is_equal_approx(t, roundf(t)) else ("%.1f s" % t)
+	var use_text = tr("%s · scans for %s") % [key, secs] if k == "scanner" else tr("hold %s · %s") % [key, secs]
+	var use = Widgets.FormRow.new("USE", UiTheme.num_text(use_text))
+	use.set_meta("key", "use")
+	form.add_child(use)
+	if d.has("noise"):
+		var noise = Widgets.FormRow.new("NOISE", UiTheme.num_text(Codex.noise_text(k)))
+		noise.set_meta("key", "noise")
+		form.add_child(noise)
+
 ## Prasa: co nabój zmienia względem zwykłego tego kalibru (modyfikatory ammo.gd) — wartość i ocena słowem, kolor tylko ją wzmacnia.
 func _fill_ammo_cmp(k: String) -> void:
 	ui._clear_children(ui._s_cmp)
@@ -629,6 +689,7 @@ func _refresh_supplies() -> void:
 		ui._s_stats.add_child(UiTheme.ink(UiTheme.num_text(tr(String(r[1]))), 9))
 		ui._s_stats.add_child(Control.new())
 	_fill_noise(k2)
+	_fill_bench_form(k2)
 	_fill_fuse(k2)
 	_fill_blast(k2)
 	_fill_ammo_cmp(k2)

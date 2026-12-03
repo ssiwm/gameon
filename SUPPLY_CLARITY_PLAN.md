@@ -9,6 +9,7 @@ Przy okazji: dwie różne „apteczki” wyglądają identycznie (§5, etapy A1�
 
 **Wdrożenie:**
 - Z1 — karta z boku o szerokości i miejscu karty ARMS, to samo ujęcie, zakładki kartoteki, dwa wiersze podpisu (1.7.770).
+- Z2 — rola jednym zdaniem, formularz zapasu „teraz → po”, darmowy przydział słowami, klawisz użycia; bez miniatury, podtytułu i opisu (1.7.771).
 
 Makieta (render 1.7.769 ławy z kartą ZAOPATRZENIE z boku, przedmiotami na blacie i trzema stanami karty) powstała w rozmowie
 z 2026-12-03 i leży poza repo.
