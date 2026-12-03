@@ -1458,19 +1458,6 @@ func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:
 		var t = ui._make_tile(int(ui.LIST[i]), i)
 		grid.add_child(t)
 		ui._tiles.append(t)
-	ui._svc_todo = UiTheme.label("", 9, UiTheme.MUTED)                   # stół konserwacji: lista „do zrobienia” pod kaflami (puste miejsce przy kilku broniach)
-	ui._svc_todo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui._svc_todo.custom_minimum_size.x = 124.0
-	ui._svc_todo.visible = false
-	ui._svc_todo.add_theme_font_override("font", UiTheme.note_font(NotePaletteRef.Note.SCRAWL))   # kartka odręczna (ST-02): Caveat, atrament kartki
-	ui._svc_todo.add_theme_font_size_override("font_size", UiTheme.note_size(NotePaletteRef.Note.SCRAWL, 10))
-	ui._svc_todo.add_theme_color_override("font_color", UiTheme.INK)
-	ui._svc_todo.add_theme_constant_override("outline_size", 0)
-	ui._svc_note = Widgets.StickyNote.new()
-	ui._svc_note.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	ui._svc_note.visible = false
-	ui._svc_note.add_child(ui._svc_todo)
-	left.add_child(ui._svc_note)
 	ui._arms_paper = ui._paper(ui._build_detail())
 	ui._arms_paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ui._arms_col = VBoxContainer.new()

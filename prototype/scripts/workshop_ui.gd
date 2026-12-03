@@ -210,8 +210,6 @@ var _prev_mouse := Input.MOUSE_MODE_VISIBLE
 var _card: PanelContainer
 var _wallet: Label
 var _tiles: Array = []
-var _svc_todo: Label                  ## stół konserwacji: co zrobić z każdą bronią (lewa kolumna pod kaflami)
-var _svc_note: Control                ## żółta kartka z listą do zrobienia, przypięta do podkładki
 var _arms_paper: PanelContainer       ## karta szczegółów broni (na stole konserwacji formularz na podkładce)
 var _gauges := {}                     ## stół konserwacji: przyrządy „clean” / „barrel” / „springs” (Widgets.PaperGauge)
 var _arms_col: VBoxContainer          ## kolumna karty broni: zakładki teczki (konserwacja) i kartka
@@ -818,9 +816,11 @@ func _process(delta: float) -> void:
 	# pokazuje stół (view3d.gd); od B1 (BENCH_WORLD_PLAN.md) także ława ARMS — broń w imadle zamiast podglądu. Skala nie schodzi poniżej ×1
 	# (tekst ≥ 12 px, UI_PLAN.md).
 	var aside := _station != null and _station.has_method("focus_frame")
-	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else (CARD_MAX_W_BENCH if immersive else CARD_MAX_W)) if aside else size.x - 48.0
+	# SERVICE_CLARITY_PLAN.md K1: stół konserwacji jak ława — karta z boku tej samej szerokości, broń na płótnie w szerszym pasie obok
+	var side := immersive or (_mode == "service" and _page == 0)
+	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else (CARD_MAX_W_BENCH if side else CARD_MAX_W)) if aside else size.x - 48.0
 	# karta ARMS ma jedną szerokość dla każdej broni (dawniej rosła z treścią — M-83 z długim nabojem i kreskami szersza od reszty)
-	_card.custom_minimum_size.x = BENCH_CARD_W if immersive else 0.0
+	_card.custom_minimum_size.x = BENCH_CARD_W if side else 0.0
 	var card_scale := clampf(fit_w / maxf(1.0, _card.get_combined_minimum_size().x), 1.0, 1.4)
 	for body in [_arms_body, _sup_body, _perk_body, _look_body]:
 		var tall := clampf(size.y / card_scale - 156.0, 150.0, 400.0)      # 156: nagłówek z tabliczką, dźwignia, komunikat, taśma, odstępy
@@ -1055,8 +1055,6 @@ func _service_advice(w: int) -> Dictionary:
 static func _advice_ink(level: int) -> Color:
 	return [UiTheme.INK_GAIN, UiTheme.INK, UiTheme.INK_PRICE, UiTheme.INK_COST][clampi(level + 1, 0, 3)]
 
-func _refresh_service_todo() -> void:
-	_v_service._refresh_service_todo()
 func _wear_ink(wear: float) -> Color:
 	return _v_service._wear_ink(wear)
 func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
@@ -1178,6 +1176,8 @@ func _refresh_body() -> void:
 	if immersive and not _workbench.world:
 		_workbench.set_world(true, _world_slots, _world_anchor)        # B1: broń w imadle zamiast podglądu
 	_header_rows(immersive and _workbench.world)
+	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka) i konserwacja (K1) mają szerokość karty ARMS
+	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode == "service" and _page == 0) else 606.0
 	_workbench.stage.set_rendering(immersive and not _workbench.world)
 	_hint.text = StationKit.tape_text(_controls_hint())
 	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())
@@ -1211,7 +1211,6 @@ func _refresh_body() -> void:
 	for i in _tiles.size():
 		(_tiles[i] as Tile).visible = arms.has(i)
 		_refresh_tile(_tiles[i] as Tile, i == _sel)
-	_refresh_service_todo()
 	_refresh_detail(int(LIST[_sel]))
 
 func _refresh_supplies() -> void:
@@ -1322,7 +1321,6 @@ func _header_rows(two: bool) -> void:
 			from.remove_child(n)
 			to.add_child(n)
 	_head2.visible = two
-	_hint.custom_minimum_size.x = 460.0 if two else 606.0      # taśma sterowania zawija się w wąskiej karcie (szerokość panelu ławy)
 
 ## Stan stanowiska ławy w świecie (station_state3d.gd) albo null.
 func _bench_state() -> Variant:

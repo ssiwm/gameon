@@ -1,6 +1,6 @@
 # Stół konserwacji — broń w kadrze i karta bez powtórzeń (pakiet ławy dla ST-02)
 
-**Stan (2026-12-03):** plan zatwierdzony wg rekomendacji (§3, D1–D4 — wybory pogrubione). Podstawa: 1.7.764 (PR #912). Przenosi na stół
+**Stan (2026-12-03):** plan zatwierdzony wg rekomendacji (§3, D1–D4 — wybory pogrubione). K1 wdrożone w 1.7.765 (żółta kartka znika już w K1 — nie mieści się obok formularza w stałej szerokości karty). Podstawa: 1.7.764 (PR #912). Przenosi na stół
 konserwacji to, co ława ARMS dostała w `BENCH_WORLD_PLAN.md` (broń w świecie, karta z boku), `BENCH_CLARITY_PLAN.md` (C1–C5: każda
 informacja raz, porównanie „teraz / po”, klawisze wg kontekstu, znaczniki w świecie), 1.7.763 (stała szerokość karty) i 1.7.764 (bez
 dymków). Zmienia się **tylko prezentacja** karty konserwacji (`service_view.gd`, `workshop_ui.gd`, `station_widgets.gd`) i ujęcie kamery:
@@ -44,6 +44,8 @@ z 2026-12-03 i leży poza repo.
 
 - Stół konserwacji jak ława: karta z prawej, szerokość `BENCH_CARD_W` (ta sama skala co karta ARMS), stała dla każdej broni (także białej
   i energetycznej); zakładki broni w jednym rzędzie bez zawijania (same nazwy, K2).
+- Wdrożone (1.7.765): `service_bench.gd` `card_shot` / `focus_frame` / `focus_target`, `workshop_ui.gd` (`side`, taśma 460 px),
+  `view3d.gd` (lokalny gracz ukryty w ujęciu konserwacji). Żółta kartka (D2) znika już tu: obok formularza w 570 px się nie mieści.
 - `service_bench.gd`: ujęcie karty (`shot` poza trybem pracy) 3/4 na płótno z kadrem wg długości broni (`StationShot.frame` jak `fit`
   ławy), pas pod kartę; tryb pracy (`shot.work`, pasek faz) bez zmian. Lokalny gracz nie zasłania płótna (jak przy ławie).
 - „Reduce effects”: cięcie do ujęcia bez najazdu (jak R1).
@@ -57,7 +59,7 @@ broń na płótnie w kadrze, nie pod kartą (rzut obrysu broni kamerą świata).
 - Bez wiersza meta z ławy (odblokowane, zamontowane, zabójstwa, wprawa, nabój).
 - Nagłówek druku bez numeru ewidencyjnego (jest na tabliczce stanowiska).
 - Stan broni raz: w wierszu nazwy („Stan 35%”, czerwonym poniżej `JAM_FROM`); zakładki bez procentów — czerwony róg przy pilnej.
-- Żółta kartka „do zrobienia” znika (D2).
+- Żółta kartka „do zrobienia” znika (D2) — zrobione w K1.
 - Gdy nic do zrobienia: tylko pieczątka „SPRAWNA”; bez wpisu „Sprawna — nic do zrobienia” i bez przycisku (miejsce zostaje, żeby karta
   nie skakała). Zalecenie odręczne zostaje tylko wtedy, gdy jest co robić (jedna linia czerwonym ołówkiem).
 
