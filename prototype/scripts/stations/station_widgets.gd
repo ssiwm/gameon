@@ -230,6 +230,7 @@ class ServiceMarks extends Control:
 class StockBar extends Control:
 	var have := 0
 	var maxn := 3
+	var after := -1                       ## SUPPLY_CLARITY_PLAN.md Z2: zapas po zakupie — kropki od `have` do `after` obwiedzione w kolorze lampy
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(36, 7)
@@ -242,6 +243,9 @@ class StockBar extends Control:
 					UiTheme.pill(self, r, fc, true)
 				else:
 					draw_rect(r, fc)
+			elif i < after:                                       # kupiona sztuka: wypełnienie w połowie, obwódka w kolorze lampy
+				draw_rect(r, Color(UiTheme.ACCENT, 0.45))
+				draw_rect(r, UiTheme.ACCENT, false, 1.0)
 			elif UiTheme.hd_on():
 				UiTheme.pill(self, r, Color(UiTheme.BONE_DIM, 0.8), false)
 			else:

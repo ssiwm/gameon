@@ -78,6 +78,7 @@ func run(m: Node) -> void:
 	await _bench_clarity()
 	await _service_clarity()
 	await _supply_clarity()
+	await _supply_form()
 	await _immersive()
 	await _progression()
 	_clean_table()
@@ -1051,6 +1052,63 @@ func _supply_clarity() -> void:
 	check("Z1: powrót TAB do ARMS — ujęcie i karta bez zmian", ui.focus_band().distance_to(arms_band) < 0.002 and absf(ui._card.position.x - arms_rect.position.x) < 1.0)
 	ui.close()
 	Settings.reliability_idx = saved_rel
+
+## Wiersz formularza karty ławy (Z2) o kluczu `key` albo null.
+func _form_row(ui: Control, key: String) -> Widgets.FormRow:
+	for r in ui._v_supply.form.get_children():
+		if String(r.get_meta("key", "")) == key:
+			return r
+	return null
+
+## Ława ZAOPATRZENIE (SUPPLY_CLARITY_PLAN.md Z2): każda informacja raz — nazwa tylko w tytule, bez dużej miniatury i „nazwa · rodzaj”, rola
+## jednym zdaniem, zapas „teraz → po zakupie” z kropką, darmowy przydział słowami, klawisz użycia z rejestru akcji, hałas tylko przy SOWIE.
+func _supply_form() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep_stock: Dictionary = Arsenal.stock.duplicate()
+	station("workshop")
+	await frames(2)
+	ui.open("bench")
+	ui._set_page(1)
+	var kinds: Array = ui._supply_kinds()
+	ui._select_supply(kinds.find("medkit"))
+	Arsenal.stock["medkit"] = 2
+	ui._refresh()
+	await _settle(ui, 2)
+	var name_l := String(tr("MEDKIT")).to_lower()
+	var named: Array = ui._sup_paper.find_children("*", "Label", true, false).filter(func(l: Label) -> bool:
+		return l.is_visible_in_tree() and String(l.text).to_lower().contains(name_l)).map(func(l: Label) -> String: return l.text)
+	check("Z2: nazwa przedmiotu na karcie raz (tytuł) %s, bez dużej miniatury, bez „nazwa · rodzaj” i bez długiego opisu" % str(named),
+		named.size() == 1 and named[0] == ui._s_title.text and not ui._s_icon.is_visible_in_tree() and not ui._s_tag.is_visible_in_tree()
+		and not ui._s_text.is_visible_in_tree() and not ui._s_stats.is_visible_in_tree())
+	check("Z2: pod tytułem rola jednym zdaniem: „%s”" % ui._v_supply.role.text, ui._v_supply.role.is_visible_in_tree()
+		and ui._v_supply.role.text == tr(String(Throwables.KINDS["medkit"]["role"])))
+	var stock := _form_row(ui, "stock")
+	check("Z2: ZAPAS DRUŻYNY przy 2/3 — „%s”, kropka „po zakupie”" % (stock.value.text if stock != null else "—"),
+		stock != null and stock.value.text == "2 → 3 / 3" and ui._v_supply.stock_bar.have == 2 and ui._v_supply.stock_bar.after == 3)
+	Arsenal.stock["medkit"] = 3
+	ui._refresh()
+	stock = _form_row(ui, "stock")
+	check("Z2: ZAPAS DRUŻYNY przy komplecie — „%s”, bez kropki „po zakupie”" % (stock.value.text if stock != null else "—"),
+		stock != null and stock.value.text == "3 / 3" and ui._v_supply.stock_bar.after == -1)
+	var issue := _form_row(ui, "issue")
+	var use := _form_row(ui, "use")
+	check("Z2: NA MISJĘ dla apteczki (przydział 1) — „%s”; UŻYCIE z klawiszem z rejestru akcji — „%s”" % [issue.value.text if issue != null else "—", use.value.text if use != null else "—"],
+		issue != null and issue.value.text == tr("%d free every mission") % 1 and use != null and use.value.text.contains("[%s]" % Actions.key("throw").to_upper())
+		and use.value.text.contains("5 s") and _form_row(ui, "noise") == null)
+	ui._select_supply(kinds.find("scanner"))
+	await _settle(ui, 2)
+	issue = _form_row(ui, "issue")
+	check("Z2: SOWA — NA MISJĘ „%s” (przydział 0), HAŁAS tylko tutaj" % (issue.value.text if issue != null else "—"),
+		issue != null and issue.value.text == tr("nothing free — purchase only") and _form_row(ui, "noise") != null and _form_row(ui, "use").value.text.contains("10 s"))
+	ui.close()
+	station("pyro_bench")
+	await frames(2)
+	ui.open("pyro")
+	await frames(2)
+	check("Z2: pirotechnika bez zmian — podtytuł i tabela, bez formularza ławy", ui._s_tag.is_visible_in_tree() and ui._s_stats.visible and not ui._v_supply.form.visible)
+	ui.close()
+	Arsenal.stock = keep_stock
+	Arsenal.stock_changed.emit()
 
 ## Pieczątka `st` na kartce nie zachodzi na napisy (szerokość samego tekstu) ani na `solid`: [] albo nazwa pierwszego zasłoniętego.
 func _stamp_hits(st: Control, root: Control, solid: Array = []) -> Array:

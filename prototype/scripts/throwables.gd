@@ -58,16 +58,19 @@ const KINDS := {
 	"medkit": {
 		"mode": "use", "name": "MEDKIT", "full": "Medkit", "issue": 1, "price": 70, "max": 3, "time": 5.0, "range": 36.0,
 		"color": Color(0.4, 1.0, 0.5),
+		"role": "+1 heart for a wounded teammate or yourself.",           # SUPPLY_CLARITY_PLAN.md Z2: jedno zdanie pod tytułem karty ławy
 		"note": "Hold the item key (L-Alt / L-Cmd) for 5 s next to a wounded teammate (or yourself): +1 heart. Damage interrupts it.",
 	},
 	"cleankit": {                       # zestaw do czyszczenia broni (GUNSMITH_PLAN §6.3, od 1.7.329): stan trzymanej broni +40 %, usuwa zacięcie
 		"mode": "use", "name": "CLEAN KIT", "full": "Cleaning kit", "issue": 1, "price": 50, "max": 2, "time": 6.0, "restore": 40.0,
 		"color": Color(0.85, 0.72, 0.42),
+		"role": "Cleans the gun in your hands in the field: +40% condition, clears a jam.",
 		"note": "Hold the item key (L-Alt / L-Cmd) for 6 s: strip and clean the gun in your hands — +40% condition and any jam cleared. Quiet; damage interrupts it.",
 	},
 	"defib": {
 		"mode": "use", "name": "DEFIB", "full": "Defibrillator", "issue": 1, "price": 0, "max": 1, "time": 1.5, "range": 160.0,
 		"color": Color(0.5, 0.85, 1.0),
+		"role": "Revives a downed teammate up to 10 m away.",
 		"note": "Hold the item key (L-Alt / L-Cmd) for 1.5 s: revives a downed teammate up to 10 m away in line of sight. One per mission.",
 	},
 	"ammo_us": {
@@ -123,6 +126,7 @@ const KINDS := {
 	"scanner": {
 		"mode": "use", "name": "OWL", "full": "Motion scanner (Owl)", "issue": 0, "price": 120, "max": 3, "time": 10.0, "range": 183.0, "noise": 1.0,      # 183 px = 15 m (GDD §6.6; do 1.7.565 — 240 px ≈ 19,6 m)
 		"color": Color(0.9, 0.9, 0.5),
+		"role": "Shows enemies through walls and metal in the rock within 15 m.",
 		"note": "10 s: shows enemy silhouettes through walls and metal buried in dig sites within 15 m. Emits 1 noise per second.",
 	},
 }
