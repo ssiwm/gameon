@@ -891,12 +891,12 @@ func _hit_net_step() -> void:
 			await get_tree().create_timer(0.25).timeout
 		await get_tree().create_timer(0.5).timeout
 		target.deliver_hit(1, target.global_position + Vector2(30.0, -6.0), "blast")
-		await get_tree().create_timer(1.0).timeout
+		await _hit_net_seen(target, 1)
 		target.deliver_chip(0.5, target.global_position + Vector2(-20.0, -6.0), "boulder")
-		await get_tree().create_timer(1.0).timeout
+		await _hit_net_seen(target, 2)
 		for _k in 3:
 			target.deliver_ff(target.global_position + Vector2(-40.0, -6.0), 1)
-		await get_tree().create_timer(1.0).timeout
+		await _hit_net_seen(target, 3)
 		_hit_net_print("host mid", target)
 		for _i in 60:                                           # dołączający B
 			var humans := 0
@@ -908,7 +908,7 @@ func _hit_net_step() -> void:
 			await get_tree().create_timer(0.25).timeout
 		await get_tree().create_timer(4.0).timeout
 		target.deliver_hit(1, target.global_position + Vector2(25.0, -6.0), "stalker")
-		await get_tree().create_timer(1.0).timeout
+		await _hit_net_seen(target, 4)
 		_hit_net_print("host post", target)
 		return
 	for _i in 60:
@@ -924,6 +924,18 @@ func _hit_net_step() -> void:
 		await get_tree().create_timer(0.25).timeout
 	await get_tree().create_timer(0.4).timeout
 	_hit_net_print(role + " post", target)
+
+## Host czeka, aż paczka stanu klienta przyniesie trafienie nr `n`, i chwilę dłużej (`_track_hit` liczy reakcję w `_process`), zanim zada
+## następne — ale nie krócej niż 1 s od zadania (po trafieniu klient jest chwilę nietykalny i odrzuciłby następne). Sam stały odstęp 1 s
+## nie wystarczał: gdy proces klienta na wolnym CI stanął dłużej, dwa trafienia szły do hosta w jednej paczce (hit_seq skakał o 2) i host
+## pokazywał jedną reakcję zamiast dwóch (reacts=2 zamiast 3).
+func _hit_net_seen(p: Node2D, n: int) -> void:
+	var t0 := Time.get_ticks_msec()
+	for _i in 80:
+		if int(p.hit_seq) >= n:
+			break
+		await get_tree().create_timer(0.1).timeout
+	await get_tree().create_timer(maxf(0.4, 1.0 - (Time.get_ticks_msec() - t0) / 1000.0)).timeout
 
 ## Postać klienta A: człowiek P2 (host z --nobot — dołączył pierwszy).
 func _hit_net_target(_me: int) -> Node2D:
