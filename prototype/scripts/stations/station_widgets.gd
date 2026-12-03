@@ -502,104 +502,123 @@ class FolderTab extends Button:
 		if lit:                                                   # znacznik wyboru poza kolorem
 			draw_rect(Rect2(7.0, size.y - 3.0, size.x - 14.0, 1.5), UiTheme.INK)
 
-## Skala wydrukowana na papierze: łuk z podziałką, strefy [[od, do, kolor]] kreskowane ołówkiem, wskazówka `value` (płynnie) jak kreska
-## ołówkiem, cień `ghost` (dokąd dojdzie, < 0 — bez), ptaszek `mark` (granica, np. limit czyszczenia; < 0 — bez). `lit` — wybrana.
-class PaperDial extends Control:
-	var value := 0.0
-	var ghost := -1.0
-	var mark := -1.0
+## Pasek sprawności na papierze (SERVICE_CLARITY_PLAN.md K3): dłuższy = lepiej. `value` — teraz (wypełnienie, płynnie), `after` — po
+## czynności (kreskowanie od `value` do `after`; < 0 — bez), `zones` [[od, do, kolor]] — zły zakres kreskowany pod paskiem (zacięcia,
+## część pilna), `mark` — kreska progu (wymiana poniżej 60%, limit czyszczenia; < 0 — bez).
+class HealthBar extends Control:
+	var value := 1.0
+	var after := -1.0
 	var zones: Array = []
-	var lit := false
+	var mark := -1.0
+	var col := UiTheme.INK
 	var _shown := -1.0
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(112, 58)
+		custom_minimum_size = Vector2(120, 14)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	func _process(delta: float) -> void:
 		var prev := _shown
 		_shown = value if _shown < 0.0 or Settings.fx_mult() <= 0.0 else lerpf(_shown, value, minf(1.0, delta * 8.0))
 		if not is_equal_approx(prev, _shown):
 			queue_redraw()
-	func _ang(f: float) -> float:
-		return lerpf(PI, TAU, clampf(f, 0.0, 1.0))
+	static func _hatch(ci: CanvasItem, x0: float, x1: float, y: float, h: float, c: Color) -> void:
+		var x := x0
+		while x < x1:
+			ci.draw_line(Vector2(x, y + h), Vector2(minf(x + 3.0, x1), y), c, 1.0, true)
+			x += 3.5
 	func _draw() -> void:
-		var c := Vector2(size.x * 0.5, size.y - 5.0)
-		var r := minf(size.x * 0.5 - 6.0, size.y - 12.0)
-		for z in zones:                                           # strefa: krótkie skośne kreski między łukami
-			var a0 := _ang(float(z[0]))
-			var a1 := _ang(float(z[1]))
-			var n := maxi(1, int((a1 - a0) / 0.09))
-			for i in n + 1:
-				var a := lerpf(a0, a1, float(i) / float(n))
-				draw_line(c + Vector2(cos(a), sin(a)) * (r - 8.0), c + Vector2(cos(a + 0.05), sin(a + 0.05)) * r, z[2], 1.4, true)
-		draw_arc(c, r, PI, TAU, 40, UiTheme.INK, 1.4, true)
-		draw_arc(c, r - 8.0, PI, TAU, 40, Color(UiTheme.INK, 0.45), 0.8, true)
-		for i in 11:
-			var a := _ang(float(i) / 10.0)
-			var d := Vector2(cos(a), sin(a))
-			draw_line(c + d * r, c + d * (r - (8.0 if i % 5 == 0 else 5.0)), Color(UiTheme.INK, 0.85 if i % 5 == 0 else 0.55), 1.2 if i % 5 == 0 else 0.8, true)
+		var h := 8.0
+		var y := (size.y - h) * 0.5
+		draw_rect(Rect2(0, y, size.x, h), UiTheme.PAPER_SEL)
+		for z in zones:
+			_hatch(self, size.x * float(z[0]), size.x * float(z[1]), y, h, Color(z[2], 0.6))
+		var v := clampf(_shown if _shown >= 0.0 else value, 0.0, 1.0)
+		draw_rect(Rect2(0, y + 1.0, roundf(size.x * v), h - 2.0), Color(col, 0.72))     # atrament, nie smoła — strefy prześwitują
+		if after > v + 0.005:
+			var xa := size.x * v
+			var xb := size.x * clampf(after, 0.0, 1.0)
+			draw_rect(Rect2(xa, y + 1.0, xb - xa, h - 2.0), Color(col, 0.15))
+			_hatch(self, xa, xb, y + 1.0, h - 2.0, Color(col, 0.7))
+			draw_rect(Rect2(xb - 0.75, y - 1.0, 1.5, h + 2.0), Color(col, 0.75))
+		draw_rect(Rect2(0, y, size.x, h), Color(UiTheme.INK, 0.55), false, 1.0)
 		if mark >= 0.0:
-			var ma := _ang(mark)
-			var md := Vector2(cos(ma), sin(ma))
-			draw_colored_polygon(PackedVector2Array([c + md * (r + 1.0), c + md * (r + 6.0) + md.orthogonal() * 3.0, c + md * (r + 6.0) - md.orthogonal() * 3.0]), UiTheme.INK_PRICE)
-		if ghost >= 0.0 and absf(ghost - value) > 0.005:
-			var ga := _ang(ghost)
-			draw_dashed_line(c, c + Vector2(cos(ga), sin(ga)) * (r - 9.0), Color(UiTheme.INK, 0.5), 1.2, 4.0, true, true)
-		var na := _ang(_shown if _shown >= 0.0 else value)
-		var tip := c + Vector2(cos(na), sin(na)) * (r - 4.0)
-		var side := (tip - c).orthogonal().normalized()
-		draw_line(c, tip, Color("2a2521"), 2.0, true)             # ołówek: kreska i druga, lekko obok
-		draw_line(c + side * 0.9, tip - side * 0.5, Color(Color("2a2521"), 0.45), 1.0, true)
-		draw_circle(c, 2.6, Color("2a2521"))
+			var xm := clampf(size.x * mark, 1.0, size.x - 1.0)
+			draw_rect(Rect2(xm - 0.75, y - 3.0, 1.5, h + 6.0), UiTheme.INK_PRICE)
 
-## Przyrząd karty konserwacji na papierze: skala, nazwa czynności i liczba (czas albo cena). Wybrany — obwiedziony ołówkiem.
-class PaperGauge extends PanelContainer:
-	var dial: PaperDial
-	var title: Label
-	var right: Label
+## Wiersz czynności karty konserwacji (K3): nazwa, pasek sprawności „teraz → po” z liczbami, pod spodem skutek w języku gry i czynność
+## (czas, cena albo próg, od którego się da). Wybrany — obwiedziony ołówkiem; klik wybiera.
+class JobRow extends PanelContainer:
 	var job := ""
+	var lit := false
+	var title: Label
+	var bar: HealthBar
+	var value: Label
+	var effect: Label
+	var action: Label
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
-		custom_minimum_size = Vector2(124, 0)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", 1)
+		v.add_theme_constant_override("separation", 0)
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(v)
-		dial = PaperDial.new()
-		v.add_child(dial)
-		var h := HBoxContainer.new()
-		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_child(h)
-		title = UiTheme.ink("", 9)
-		title.add_theme_font_override("font", UiTheme.whisper_font())
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(title)
-		right = UiTheme.ink("", 8, UiTheme.INK_PRICE, HORIZONTAL_ALIGNMENT_RIGHT)
-		right.add_theme_font_override("font", UiTheme.whisper_font())
-		h.add_child(right)
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 8)
+		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(top)
+		title = Pen.typed("", 9)
+		title.custom_minimum_size.x = 100
+		top.add_child(title)
+		bar = HealthBar.new()
+		top.add_child(bar)
+		value = Pen.hand("", 10)
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		value.custom_minimum_size.x = 78
+		top.add_child(value)
+		var low := HBoxContainer.new()
+		low.add_theme_constant_override("separation", 8)
+		low.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(low)
+		effect = Pen.typed("", 8, UiTheme.INK_MUTED)
+		effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		effect.custom_minimum_size.x = 100
+		effect.clip_text = true
+		effect.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		low.add_child(effect)
+		action = Pen.typed("", 8, UiTheme.INK_PRICE)
+		action.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		low.add_child(action)
 		set_lit(false)
+	## Strzałka „→” nie ma kroju odręcznego — krój zastępczy podnosi linię; każdy wiersz trzyma wysokość linii ze strzałką (karta nie skacze).
+	func _ready() -> void:
+		for l: Label in [value, effect]:
+			var t := l.text
+			l.text = "0% → 0%"
+			l.custom_minimum_size.y = l.get_minimum_size().y
+			l.text = t
 	func set_lit(on: bool) -> void:
-		dial.lit = on
+		lit = on
 		var b := StyleBoxFlat.new()
 		b.bg_color = UiTheme.PAPER_SEL if on else Color(UiTheme.PAPER, 0.0)
-		b.set_content_margin_all(5)
+		b.set_content_margin_all(4)
 		b.content_margin_left = 10
 		b.content_margin_right = 10
-		b.content_margin_bottom = 7
 		add_theme_stylebox_override("panel", b)
 		queue_redraw()
 	func _draw() -> void:
-		if not dial.lit:
-			draw_rect(Rect2(Vector2.ONE, size - Vector2(2, 2)), Color(UiTheme.INK, 0.25), false, 1.0)
-			return
-		var pts := PackedVector2Array()                           # obwódka ołówkiem: zaokrąglony prostokąt z lekkim drżeniem ręki
+		if lit:
+			pencil_box(self, size)
+	## Obwódka ołówkiem wybranego elementu kartki: zaokrąglony prostokąt z lekkim drżeniem ręki.
+	static func pencil_box(ci: CanvasItem, size: Vector2) -> void:
+		var pts := PackedVector2Array()
 		var hs := size * 0.5 - Vector2(2, 2)
 		for i in 49:
 			var a := TAU * float(i) / 48.0 + 0.4
 			var p := Vector2(cos(a), sin(a))
 			var k := pow(pow(absf(p.x), 6.0) + pow(absf(p.y), 6.0), -1.0 / 6.0)
 			pts.append(size * 0.5 + Vector2(p.x * hs.x, p.y * hs.y) * k + Vector2(sin(a * 5.0), cos(a * 4.0)) * 0.7)
-		draw_polyline(pts, Color("2a2521"), 1.8, true)
+		ci.draw_polyline(pts, Color("2a2521"), 1.8, true)
 
 ## Wiersz formularza: wydrukowana etykieta, kropkowana linia i wpis odręczny; `old` — poprzedni wpis, przekreślony.
 class FormRow extends HBoxContainer:

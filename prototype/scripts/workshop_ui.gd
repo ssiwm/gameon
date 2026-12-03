@@ -211,7 +211,7 @@ var _card: PanelContainer
 var _wallet: Label
 var _tiles: Array = []
 var _arms_paper: PanelContainer       ## karta szczegółów broni (na stole konserwacji formularz na podkładce)
-var _gauges := {}                     ## stół konserwacji: przyrządy „clean” / „barrel” / „springs” (Widgets.PaperGauge)
+var _jobs := {}                       ## stół konserwacji: wiersze czynności „clean” / „barrel” / „springs” / „sharpen” (Widgets.JobRow, K3)
 var _arms_col: VBoxContainer          ## kolumna karty broni: zakładki teczki (konserwacja) i kartka
 var _svc_tabs: HFlowContainer         ## stół konserwacji: zakładki teczki — bronie (W / S)
 var _svc_head: Widgets.FormHead       ## nagłówek druku karty (konserwacja, pracownia)

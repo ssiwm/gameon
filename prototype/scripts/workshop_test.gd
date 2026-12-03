@@ -16,6 +16,7 @@ const SupplyArtRef := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const ServiceView := preload("res://scripts/stations/service_view.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
+const UiTheme := preload("res://scripts/ui_theme.gd")
 const Perks := preload("res://scripts/perks.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 var total := 0
@@ -1465,7 +1466,7 @@ func _work_mode() -> void:
 	var row: Node = ui._d_panel.get_child(0).get_meta("cond")             # K2: stan w wierszu nazwy
 	check("druk: po czyszczeniu pieczątka „%s”, stary stan przekreślony (%s → %s)" % [stamp.text, row.old.text if row.old != null else "—", row.value.text],
 		stamp.text == tr("SERVICEABLE") and row.old != null and row.old.text == "50%" and row.value.text == "%d%%" % int(Profile.condition("m83")))
-	check("druk: pieczątka nie zachodzi na wpisy ani skale %s" % str(_stamp_hits(stamp, ui._arms_paper, ui._gauges.values())), _stamp_hits(stamp, ui._arms_paper, ui._gauges.values()).is_empty())
+	check("druk: pieczątka nie zachodzi na wpisy ani skale %s" % str(_stamp_hits(stamp, ui._arms_paper, ui._jobs.values())), _stamp_hits(stamp, ui._arms_paper, ui._jobs.values()).is_empty())
 	# E2: zakładki = lista broni stanowiska, wybór zmienia broń na stole w świecie (stara schodzi, nowa wchodzi w 0,25 s)
 	var shown: Array = []
 	for i in ui._svc_tabs.get_child_count():
@@ -2385,10 +2386,43 @@ func _service_clarity() -> void:
 	check("K2: sprawna broń — sama pieczątka „%s”, bez wpisu i bez przycisku" % st.text,
 		st.held and st.text == tr("SERVICEABLE") and adv_line.text.strip_edges() == "" and ui._action.modulate.a == 0.0)
 	check("K2: karta tej samej wysokości przy broni czystej i brudnej (%.0f / %.0f)" % [clean_h, dirty_h], absf(clean_h - dirty_h) < 0.5)
-	check("K2: pieczątka nie zachodzi na wpisy ani skale %s" % str(_stamp_hits(st, ui._arms_paper, ui._gauges.values())), _stamp_hits(st, ui._arms_paper, ui._gauges.values()).is_empty())
+	check("K2: pieczątka nie zachodzi na wpisy ani skale %s" % str(_stamp_hits(st, ui._arms_paper, ui._jobs.values())), _stamp_hits(st, ui._arms_paper, ui._jobs.values()).is_empty())
 	Profile.cond = {"m83": 35.0}
 	ui._refresh()
 	check("K2: broń znów brudna — stała pieczątka schodzi, przycisk wraca", not st.held and ui._action.modulate.a > 0.5)
+	# K3: wiersze „teraz → po” zgodne z Profile; broń palna — trzy, biała — jeden (OSTRZE), energetyczna — samo czyszczenie
+	var rc = ui._jobs["clean"]
+	var ct := Profile.clean_time("m83")
+	check("K3: czyszczenie M-83 — %s · %s · %s" % [rc.value.text, rc.effect.text, rc.action.text],
+		rc.value.text == "35%% → %d%%" % int(Profile.clean_cap("m83")) and is_equal_approx(rc.bar.value, 0.35) and is_equal_approx(rc.bar.after, Profile.clean_cap("m83") / 100.0)
+		and rc.effect.text.ends_with("→ " + tr("none")) and rc.action.text == tr("%d s · no scrap") % ceili(ct)
+		and ui._d_panel.find_children("*", "Control", true, false).all(func(c: Node) -> bool: return not c.has_method("_ang")))
+	var counts: Array = []
+	for i in ui._arms_list():
+		ui._select(int(i))
+		var d := Weapons.def(int(ui.LIST[int(i)]))
+		var want: Array = ["sharpen"] if d.is_melee() else (["clean", "barrel", "springs"] if d.can_jam() else ["clean"])
+		if ui._jobs.keys() != want:
+			counts.append("%s %s" % [d.key, str(ui._jobs.keys())])
+	check("K3: wiersze wg rodzaju broni (palna 3, biała OSTRZE, energetyczna 1) %s" % str(counts), counts.is_empty())
+	ui._select(ui.LIST.find(Weapons.M83))
+	var saved_bank: int = Scrap.bank
+	Profile.worn = {"m83": {"springs": 65.0, "barrel": 10.0}}
+	Scrap.bank = 5
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "service", "id": "springs"}))
+	var prog: Control = ui._action.get_node_or_null("ScrapProgress")
+	var cost := int(Scrap.SERVICE_COST["springs"])
+	check("K3: brak złomu — przycisk mówi, ile brakuje, pasek złomu %s: %s" % [str(prog.anchor_right) if prog != null else "—", ui._action.text],
+		ui._action.text == tr("Replace springs  ·  %d scrap  ·  %d missing") % [cost, cost - 5] and prog != null and prog.visible
+		and is_equal_approx(prog.anchor_right, 5.0 / cost) and ui._jobs["springs"].action.get_theme_color("font_color") == UiTheme.INK_COST)
+	Scrap.bank = saved_bank
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	ui._jobs["clean"].gui_input.emit(click)
+	check("K3: klik w wiersz wybiera czynność (czyszczenie obwiedzione, przycisk „%s”)" % ui._action.text,
+		String(ui._options(Weapons.M83)[ui._opt]["id"]) == "clean" and ui._jobs["clean"].lit and not ui._jobs["springs"].lit and ui._action.modulate.a > 0.5)
+	Profile.worn = {}
 	ui.close()
 	Profile.cond = {}
 	Settings.reliability_idx = saved_rel
@@ -2471,16 +2505,20 @@ func _service_card() -> void:
 		int(adv.get("level", -9)) == 2 and String(adv.get("id", "")) == "springs" and String(ops[ui._opt]["id"]) == "springs" and top != null and top.text == String(adv["text"]))
 	var tile = ui._tiles[ui._sel]
 	check("kafel M-83: ikonka sprężyn zapalona, lufy nie", tile.marks != null and tile.marks.visible and tile.marks.springs == 1 and tile.marks.barrel == 0)
-	check("przycisk wymiany sprężyn podaje skutek: %s" % ui._action.text, not ui._action.disabled and ui._action.text.contains("→ 100%"))
+	check("K3: wymiana sprężyn — skutek w wierszu (%s), przycisk z ceną: %s" % [ui._jobs["springs"].effect.text, ui._action.text], not ui._action.disabled
+		and ui._jobs["springs"].effect.text.ends_with("→ 100%") and ui._action.text.begins_with(tr("Replace springs  ·  %d scrap") % int(Scrap.SERVICE_COST["springs"])))
 	ui._pick_opt(ops.find({"slot": "service", "id": "barrel"}))
-	check("lufa zużyta w 10%%: przycisk wygaszony z progiem: %s" % ui._action.text, ui._action.disabled and ui._action.text.contains(str(int(Profile.SERVICE_DUE))))
+	check("K3: lufa zużyta w 10%% — bez przycisku, w wierszu próg wymiany szarym drukiem: %s" % ui._jobs["barrel"].action.text, ui._action.modulate.a == 0.0
+		and ui._jobs["barrel"].action.text == tr("replace below %d%%") % int(100.0 - Profile.SERVICE_DUE)
+		and ui._jobs["barrel"].action.get_theme_color("font_color") == UiTheme.INK_MUTED and ui._jobs["barrel"].bar.after < 0.0)
 	# E3 (ST-02): karta znika, trzy przyrządy z manometrem, kartka do zrobienia, w lewo / w prawo = przyrząd, przytrzymanie czyszczenia
-	check("konserwacja: trzy skale druku, wybrana obwiedziona, formularz bez podglądu 3D", ui._gauges.size() == 3 and not ui._legacy_stage.is_visible_in_tree()
-		and ui._svc_head.is_visible_in_tree() and ui._gauges["barrel"].dial.lit
-		and not ui._gauges["clean"].dial.lit and bool(ui._arms_paper.get_meta("service", false)) and not ui._d_tiers.visible)
-	check("konserwacja: stan 90%% na tarczy, cień do limitu %d%%, kropka lampy na limicie" % int(Profile.clean_cap("m83")),
-		is_equal_approx(ui._gauges["clean"].dial.value, 0.9) and is_equal_approx(ui._gauges["clean"].dial.mark, Profile.clean_cap("m83") / 100.0)
-		and is_equal_approx(ui._gauges["springs"].dial.value, 0.65) and ui._gauges["springs"].dial.ghost == 0.0)
+	check("K3: trzy wiersze czynności, wybrany obwiedziony, formularz bez podglądu 3D", ui._jobs.size() == 3 and not ui._legacy_stage.is_visible_in_tree()
+		and ui._svc_head.is_visible_in_tree() and ui._jobs["barrel"].lit
+		and not ui._jobs["clean"].lit and bool(ui._arms_paper.get_meta("service", false)) and not ui._d_tiers.visible)
+	check("K3: stan 90%% (czyszczenie nic nie da — limit sprężyn %d%% na kresce), sprężyny 35%% → 100%%" % int(Profile.clean_cap("m83")),
+		is_equal_approx(ui._jobs["clean"].bar.value, 0.9) and is_equal_approx(ui._jobs["clean"].bar.mark, Profile.clean_cap("m83") / 100.0)
+		and ui._jobs["clean"].bar.after < 0.0 and is_equal_approx(ui._jobs["springs"].bar.value, 0.35) and ui._jobs["springs"].bar.after == 1.0
+		and ui._jobs["springs"].value.text == "35% → 100%")
 	var m83_tab := ui._svc_tabs.get_child(ui._sel) as Widgets.FolderTab
 	check("K1: bez żółtej kartki — pilną broń wskazuje czerwony róg zakładki", m83_tab.urgent and not ui._arms_left.is_visible_in_tree())
 	var left_ev := _key_event("menu_left", true)
@@ -2496,9 +2534,9 @@ func _service_card() -> void:
 		ui._input(acc_down)
 		var started: bool = ui._clean_w == Weapons.M83 and ui._hold_clean
 		ui.tick_clean(0.5)
-		var moved: bool = ui._gauges["clean"].dial.value > 0.5
+		var moved: bool = ui._jobs["clean"].bar.value > 0.5 and ui._jobs["clean"].value.text.ends_with("→ %d%%" % int(Profile.clean_cap("m83")))
 		ui._input(acc_up)
-		check("konserwacja: przytrzymanie czyści (wskazówka idzie), puszczenie przerywa", started and moved and ui._clean_w < 0 and not ui._hold_clean and is_equal_approx(Profile.condition("m83"), 50.0))
+		check("konserwacja: przytrzymanie czyści (pasek idzie), puszczenie przerywa", started and moved and ui._clean_w < 0 and not ui._hold_clean and is_equal_approx(Profile.condition("m83"), 50.0))
 	Profile.cond = {}
 	Profile.worn = {}
 	ui._refresh()
