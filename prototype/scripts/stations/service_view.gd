@@ -49,28 +49,6 @@ func _service_advice(w: int) -> Dictionary:
 		return {"level": 0, "id": "clean", "short": tr("clean (%d%%)") % int(cond), "text": tr("Clean it when you can (%d s) — condition %d%%.") % [ceili(ct), int(cond)]}
 	return {"level": -1, "id": "clean", "short": "", "text": tr("In good order — nothing to do.")}
 
-## Lewa kolumna stołu konserwacji: co zrobić z całym ekwipunkiem — jedna linia na broń, która czegoś potrzebuje (pilne pierwsze).
-func _refresh_service_todo() -> void:
-	ui._svc_todo.visible = ui._mode == "service" and ui._page == 0
-	ui._svc_note.visible = ui._svc_todo.visible
-	if not ui._svc_todo.visible:
-		return
-	var rows: Array = []
-	for i in ui._arms_list():
-		var w = int(ui.LIST[int(i)])
-		if not Scrap.is_unlocked(w):
-			continue
-		var adv = _service_advice(w)
-		if not adv.is_empty() and int(adv["level"]) >= 0:
-			rows.append([int(adv["level"]), "%s — %s" % [String(Weapons.base_def(w).name), String(adv["short"])]])
-	rows.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) > int(b[0]))
-	var lines: Array[String] = [tr("To do:")]
-	for r in rows:
-		lines.append(("! " if int(r[0]) >= 2 else "· ") + String(r[1]))
-	if rows.is_empty():
-		lines.append(tr("All guns in good order."))
-	ui._svc_todo.text = "\n".join(lines)
-
 ## Kolor zużycia części eksploatacyjnej: zwykły poniżej progu wymiany, cena od Profile.SERVICE_DUE, koszt (pilne) od SERVICE_URGENT.
 func _wear_ink(wear: float) -> Color:
 	return UiTheme.INK_COST if wear >= Profile.SERVICE_URGENT else (UiTheme.INK_PRICE if wear >= Profile.SERVICE_DUE else UiTheme.INK)
@@ -197,8 +175,9 @@ func sync_tabs() -> void:
 	if ui._clean_w < 0 and not arms.is_empty():
 		ui._set_act(CleanJob.gun_act(int(ui.LIST[ui._sel])))
 
-## Stół konserwacji (ST-02, E2): formularz na podkładce — zakładki zamiast kafli, żółta kartka po prawej, bez podglądu 3D (broń leży na
-## stole w świecie), czynność wybiera się skalą (strzałki w lewo / w prawo albo klik). Pozostałe stanowiska: karta jak dotąd.
+## Stół konserwacji (ST-02, E2): formularz na podkładce — zakładki zamiast kafli, bez podglądu 3D (broń leży na stole w świecie), czynność
+## wybiera się skalą (strzałki w lewo / w prawo albo klik). Od K1 (SERVICE_CLARITY_PLAN.md) bez żółtej kartki „do zrobienia” — nie mieści się
+## obok kartki w stałej szerokości karty, a zakładki z czerwonym rogiem mówią, które bronie czekają. Pozostałe stanowiska: karta jak dotąd.
 func _service_skin(on: bool) -> void:
 	_print_skin()
 	if on:
@@ -206,10 +185,11 @@ func _service_skin(on: bool) -> void:
 	if ui._arms_paper.get_meta("service", false) == on:
 		return
 	ui._arms_paper.set_meta("service", on)
+	# K1: karta konserwacji ma szerokość karty ARMS (`BENCH_CARD_W`) — treść bez kafli broni nie trzyma szerokości siatki kafli
+	(ui._arms_body.get_parent() as Control).custom_minimum_size.x = 0.0 if on else ui.TILE_W * ui.COLS + ui.DETAIL_W + 50.0
 	ui._legacy_stage.visible = not on
 	ui._svc_tabs.visible = on
-	(ui._arms_left.get_child(0) as Control).visible = not on
-	ui._arms_left.get_parent().move_child(ui._arms_left, 1 if on else 0)
+	ui._arms_left.visible = not on                          # kafle broni i kolumna pracowni / tokarki — konserwacja ma zakładki
 	ui._arms_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
 	ui._d_tiers.visible = not on
 

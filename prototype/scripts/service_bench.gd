@@ -3,6 +3,10 @@ extends "res://scripts/station.gd"
 ## gracz stoi przy nim, HUD podpowiada [E]; naciśnięcie otwiera panel warsztatu w trybie „service" (workshop_ui.gd) — czyszczenie broni
 ## (rozłożonej na ławie 3D) i wymiana części eksploatacyjnych: lufy i sprężyn (Profile.WEAR_PARTS, Scrap.SERVICE_COST).
 
+const GunStage := preload("res://scripts/gun_stage.gd")
+const CleanTable := preload("res://scripts/clean_table.gd")
+const Weapons := preload("res://scripts/weapons.gd")
+
 const REACH_X := 18.0                   ## węższy niż ława (44 px) — stoją 4 kafle od siebie i zasięgi nie mogą się nakładać
 const REACH_Y := 40.0
 ## Modele 3D stanowiska (view3d.gd, grupa „station_props”; źródła: Meshy — stół rusznikarza z rozłożonym karabinem i szafka na drobne
@@ -23,6 +27,51 @@ func _init() -> void:
 	model_check = MODEL_CHECK
 	props = [["table", 0.0], ["stool", 1.4]]   # zapas, gdy brak modeli 3D
 	key_box = Rect2(-14.0, -24.0, 28.0, 24.0)
+
+## Ujęcie karty (SERVICE_CLARITY_PLAN.md K1): kamera świata w 3/4 na broń na płótnie, kadr wg długości broni (`GunStage.stable_bounds`, jak
+## ujęcie ARMS ławy, workshop.gd `arms_shot`) — broń zajmuje FIT_FILL wolnego pasa obok karty. Broń leży niżej niż w imadle ławy, więc oko
+## stoi wyżej nad nią (FIT_TILT), żeby było widać też płótno.
+const FIT_FILL := 0.84
+const FIT_TALL := 0.5
+const FIT_FOV := 30.0
+const FIT_MIN := 0.85                   ## m — kamera nie bliżej broni: pistolet z kawałkiem płótna, nie na cały pas
+const FIT_TILT := 0.42                  ## oko wyżej niż broń o tyle × odległość — z góry na płótno, bez lotu ptaka
+
+## Broń karty konserwacji (do kadru) albo "" — karta nieotwarta.
+func _card_key() -> String:
+	var ui := get_tree().get_first_node_in_group("workshop_ui") if is_inside_tree() else null
+	if ui == null or not bool(ui.get("_open")) or String(ui.get("_mode")) != "service":
+		return ""
+	var w := int(ui.LIST[int(ui.get("_sel"))])
+	return String(Weapons.def(w).key) if Weapons.is_valid(w) else ""
+
+## Ujęcie 3/4 na broń `key` w kołysce na płótnie dla pasa `band` (od–do szerokości ekranu).
+func card_shot(key: String, aspect: float, band: Vector2) -> Dictionary:
+	var box: AABB = GunStage.stable_bounds(key)
+	var frac := maxf(0.2, band.y - band.x) if band.y > band.x else 1.0
+	var th := tan(deg_to_rad(FIT_FOV * 0.5))
+	var dist := maxf(maxf(FIT_MIN, box.size.x / (FIT_FILL * frac * 2.0 * th * aspect)), box.size.y / (FIT_TALL * 2.0 * th))
+	var aim := CleanTable.CANVAS_Y + box.size.y * 0.5
+	return {"eye_h": aim + FIT_TILT * dist, "eye_z": float(MODELS[0][2]) + CleanTable.GUN_Z + dist, "fov": FIT_FOV, "aim_h": aim,
+		"aim_v": 0.0, "aim_x": CleanTable.GUN_X / StationShot.PX}
+
+## Kadr: przy otwartej karcie — ujęcie broni na płótnie (K1), w trybie pracy przejście do `shot.work` (cały blat, SERVICE_WORK_PLAN.md D1).
+func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
+	var key := _card_key()
+	if key == "":
+		return super(aspect, band, work_w)
+	var fr := StationShot.frame(global_position, models, card_shot(key, aspect, band), aspect, band)
+	if work_w <= 0.0:
+		return fr
+	return StationShot.blend(fr, StationShot.frame(global_position, models, shot["work"], aspect, Vector2(0.0, 1.0)), work_w)
+
+## Punkt celowania (lampa robocza): przy otwartej karcie — broń na płótnie.
+func focus_target() -> Vector3:
+	var key := _card_key()
+	if key == "":
+		return super()
+	var box: AABB = GunStage.stable_bounds(key)
+	return StationShot.target(global_position, models, {"aim_h": CleanTable.CANVAS_Y + box.size.y * 0.5, "aim_x": CleanTable.GUN_X / StationShot.PX})
 
 ## Uśpione stanowisko (HUB_LAYOUT_PLAN.md E4): zużycie broni wyłączone — [E] nic nie robi, a widok 3D gasi lampę nad nim, nakrywa je plandeką
 ## i przygasza tabliczkę (view3d.gd `_sync_dormant`).
