@@ -413,7 +413,7 @@ func _present_record() -> void:
 		_vu_meter.value = (nxt if changed else now) / 100.0
 		_vu_meter.ghost = now / 100.0 if changed else -1.0
 		_vu_meter.fill = (UiTheme.OK if nxt < now else UiTheme.DANGER) if changed else UiTheme.TEXT
-		_vu_text.text = (tr("One magazine: %d%% → %d%% noise") % [roundi(now), roundi(nxt)]) if changed else tr("One magazine: %d%% noise, from silence") % roundi(now)
+		_vu_text.text = (tr("Full-magazine burst: Attention %d%% → %d%%") % [roundi(now), roundi(nxt)]) if changed else tr("A full-magazine burst raises Attention to %d%%") % roundi(now)
 	var k := int(_payload.get("kills", 0))
 	_tally_cap.text = tr("KILLS · %d") % k
 	(_tally as Tally).count = k
