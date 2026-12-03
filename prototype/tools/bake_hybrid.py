@@ -1664,7 +1664,7 @@ def build_alts() -> None:
 WS_STRIP_NEEDS = ["ws_ak74_strip"]
 WS_CLEAN_NEEDS = ["ws_wire_brush", "ws_glass_brush", "ws_cotton_rub", "ws_oil_drops"]
 WS_MOUNT_NEEDS = ["ws_socket_wrench", "ws_ratchet", "ws_latch_lever", "ws_chisel"]
-WS_LOCKER_NEEDS = ["ws_cabinet", "ws_velcro_rip", "ws_velcro_squeeze", "ws_hangers"]
+WS_LOCKER_NEEDS = ["ws_latch_lever", "ws_locker_hinge", "ws_locker_slam", "ws_latch_click", "ws_velcro_rip", "ws_velcro_squeeze", "ws_hangers"]
 _AK_CLICKS = (1.96, 4.34, 10.13, 17.14, 40.04, 54.59, 56.90, 64.30)    # zatrzaski i zdjęcia podzespołów w ws_ak74_strip [s]
 _OIL_DROPS = (0.45, 1.09)                                            # pojedyncze krople w ws_oil_drops [s]
 _CHISEL_HITS = (3.41, 3.77, 10.55)                                   # pojedyncze uderzenia w ws_chisel [s]
@@ -1712,9 +1712,26 @@ def _ws_mount_bake() -> None:
         finalize("pin_punch_%d" % (i + 1), d.limiter(_unit(d.filt(x, "hp", 80.0, order=2)), -6.0, release_ms=8.0), lufs=_ws_lufs("pin_punch"))
 
 
+def _ws_layer(sid: str, t0: float, dur: float, fade_in: float, fade_out: float, db: float) -> np.ndarray:
+    """Warstwa szafki: wycinek z wejściem i wyjściem, poziom wg RMS części głośnej (ramki 50 ms ≥ 10% szczytu) + `db`."""
+    x = bc.src(sid, t0, dur)
+    n = len(x)
+    x = x * d.env_pts(n, [(0, 0), (fade_in, 1), (max(fade_in + .01, n / d.SR - fade_out), 1), (n / d.SR, 0)])
+    hop = d.sec(.05)
+    frames = np.sqrt(np.mean(x[:n // hop * hop].reshape(-1, hop) ** 2, axis=1) + 1e-12)
+    loud = frames[frames > frames.max() * .1]
+    return x / (np.sqrt(np.mean(loud ** 2)) + 1e-9) * 10 ** (db / 20)
+
+
 def _ws_locker_bake() -> None:
-    finalize("locker_open_1", _ws_tex("ws_cabinet", 0.40, 2.0), lufs=_ws_lufs("locker_open"), fade_out_ms=120)
-    finalize("locker_close_1", _clip("ws_cabinet", 3.30, 2.3, 0.0, 2.0, tail=.5), lufs=_ws_lufs("locker_close"), fade_out_ms=150)
+    # Szafka osobista to stalowe drzwiczki na zawiasach z zatrzaskiem dźwigni (do 1.7.769: szuflada szafy na akta na prowadnicach).
+    # Otwarcie: zwolnienie zatrzasku i krótki skrzyp zawiasu; zamknięcie: trzask lekkich metalowych drzwi z grzechotem blachy i klik.
+    opened = d.mix([(_ws_layer("ws_latch_lever", 0.40, 0.70, .005, .15, 0.0), 1.0),
+                    (_ws_layer("ws_locker_hinge", 0.30, 1.00, .08, .30, -8.0), 1.0, 0.18)])
+    closed = d.mix([(_ws_layer("ws_locker_slam", 0.0, 1.20, .005, .25, 0.0), 1.0),
+                    (_ws_layer("ws_latch_click", 0.0, 0.35, .005, .08, -9.0), 1.0, 0.02)])
+    finalize("locker_open_1", _unit(opened), lufs=_ws_lufs("locker_open"), fade_out_ms=120)
+    finalize("locker_close_1", _unit(closed), lufs=_ws_lufs("locker_close"), fade_out_ms=150)
     finalize("velcro_1", _clip("ws_velcro_rip", 0.0, 0.45, 0.0, 0.45, tail=.08), lufs=_ws_lufs("velcro"))
     finalize("velcro_2", _ws_tex("ws_velcro_squeeze", 0.0, 1.5), lufs=_ws_lufs("velcro"))
     finalize("hanger_1", _ws_tex("ws_hangers", 0.0, 2.5), lufs=_ws_lufs("hanger"), fade_out_ms=80)
