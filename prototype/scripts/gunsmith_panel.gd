@@ -76,13 +76,15 @@ var _mastery_cap: Label
 
 ## Zabójstwa kreskami po pięć (cztery pionowe i skos), najwyżej 40 kresek, reszta jako „+N”.
 class Tally extends Control:
+	const MAX := 20                                          ## kreski najwyżej za tyle zabójstw, resztę „+N” — stała szerokość paska identyfikacji
+	const W := 4 * 24.0 + 26.0                               ## szerokość: cztery pęczki i „+N”
 	var count := 0
 	var ink := UiTheme.INK                                   ## C4: w nagłówku na ciemnym tle — jasny atrament
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(0, 16)
 	func _draw() -> void:
-		var n := mini(count, 40)
+		var n := mini(count, MAX)
 		var x := 2.0
 		for g in range(0, n, 5):
 			var k := mini(5, n - g)
@@ -91,8 +93,8 @@ class Tally extends Control:
 			if k == 5:
 				draw_line(Vector2(x - 3.0, 12), Vector2(x + 15.0, 4), ink, 1.6)
 			x += 24.0
-		if count > 40:
-			draw_string(UiTheme.mono_font(), Vector2(x, 13), "+%d" % (count - 40), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, ink)
+		if count > MAX:
+			draw_string(UiTheme.mono_font(), Vector2(x, 13), "+%d" % (count - MAX), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, ink)
 		if count == 0:
 			draw_string(UiTheme.mono_font(), Vector2(2, 12), "—", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(ink, 0.6))
 
@@ -138,6 +140,8 @@ func _ready() -> void:
 	_rack.add_theme_constant_override("separation", 3)
 	_rack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rack_scroll.add_child(_rack)
+	# miejsce na suwak stojaka zarezerwowane zawsze — przy pełnej zbrojowni (WSZYSTKIE) karta nie poszerza się o suwak
+	rack_box.custom_minimum_size.x = maxf(98.0, 94.0 + _rack_scroll.get_v_scroll_bar().get_combined_minimum_size().x + 2.0)
 	var middle := VBoxContainer.new()
 	_middle = middle
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -145,7 +149,6 @@ func _ready() -> void:
 	add_child(middle)
 	var head := HBoxContainer.new()
 	_title = UiTheme.heading("", 17, UiTheme.ACCENT)
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title)
 	_sets = _button(tr("Sets"), func(): slot_selected.emit("preset"))
 	_sets.tooltip_text = tr("Your saved sets of parts for this gun.")
@@ -209,7 +212,18 @@ func _ready() -> void:
 	_state.add_theme_font_override("font", UiTheme.whisper_font())
 	_meta = UiTheme.ink("", 8, UiTheme.TEXT)                 # C4: stan i nabój w pasku identyfikacji (jasno na ciemnym tle)
 	_meta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_ident.add_child(_meta)
+	# stała szerokość karty: stan i nabój w wierszu nazwy broni (obok niej jest miejsce), pasek identyfikacji ma tylko zabójstwa i wprawę;
+	# bardzo długi nabój tnie się z wielokropkiem (pełny w podpowiedzi), zamiast poszerzać kartę
+	_meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_meta.clip_text = true
+	_meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_meta.custom_minimum_size.x = 60
+	var meta_pad := StyleBoxEmpty.new()                     # odstęp od nazwy broni
+	meta_pad.content_margin_left = 10
+	_meta.add_theme_stylebox_override("normal", meta_pad)
+	_meta.mouse_filter = Control.MOUSE_FILTER_PASS
+	head.add_child(_meta)
+	head.move_child(_meta, _title.get_index() + 1)
 	# C3: metryka w jednym rzędzie (VU, zabójstwa, wprawa), na wąskiej karcie zawija się — słupki porównania mieszczą się bez przewijania
 	var record := HFlowContainer.new()
 	record.add_theme_constant_override("h_separation", 14)
@@ -232,12 +246,15 @@ func _ready() -> void:
 	var kills_box := HBoxContainer.new()                     # C4: zabójstwa i wprawa w pasku identyfikacji (nie na karcie części)
 	kills_box.add_theme_constant_override("separation", 5)
 	_ident.add_child(kills_box)
+	var ident_gap := Control.new()                     # wprawa przy prawej krawędzi — to samo miejsce przy każdej broni
+	ident_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ident.add_child(ident_gap)
 	_tally_cap = UiTheme.mono(UiTheme.ink("", 7, UiTheme.MUTED))
 	_tally_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	kills_box.add_child(_tally_cap)
 	_tally = Tally.new()
 	_tally.ink = UiTheme.TEXT
-	_tally.custom_minimum_size.x = 48
+	_tally.custom_minimum_size.x = Tally.W
 	_tally.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	kills_box.add_child(_tally)
 	var mastery_box := HBoxContainer.new()
@@ -377,7 +394,7 @@ func present(data: Dictionary) -> void:
 	_payload = data
 	_title.text = String(data["name"])
 	_meta.text = String(data["meta"])
-	_meta.tooltip_text = String(data["tag"])
+	_meta.tooltip_text = "\n".join([String(data["meta"]), String(data["tag"])].filter(func(t: String) -> bool: return t != ""))
 	# C2: „AKTUALNY MONTAŻ” znika (mówi to pieczątka „na broni” w zamówieniu); stan zostaje dla podglądu, blokady i oczekiwania
 	_state.text = tr("AWAITING CONFIRMATION") if bool(data["pending"]) else (tr("LOCKED WEAPON") if not bool(data["unlocked"]) else (tr("PREVIEW · NOT FITTED") if bool(data["preview"]) else ""))
 	_state.visible = _state.text != ""
@@ -407,7 +424,6 @@ func _present_record() -> void:
 	var k := int(_payload.get("kills", 0))
 	_tally_cap.text = tr("KILLS · %d") % k
 	(_tally as Tally).count = k
-	_tally.custom_minimum_size.x = maxf(20.0, ceilf(mini(k, 40) / 5.0) * 24.0 + (30.0 if k > 40 else 0.0))     # C4: kreski w nagłówku zajmują tyle, ile rysują
 	_tally.queue_redraw()
 	var ml := int(_payload.get("mastery", 0))
 	_mastery_cap.text = tr("MASTERY %s · %d / %d") % [["0", "I", "II", "III", "IV", "V"][clampi(ml, 0, 5)], int(_payload.get("mastery_points", 0)), int(_payload.get("mastery_next", 0))]
