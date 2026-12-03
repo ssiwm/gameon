@@ -846,13 +846,36 @@ func _on_supply_result(kind: String, ok: bool, reason: String) -> void:
 			ui._say("Cannot do that.", UiTheme.DANGER)
 	ui._refresh()
 
-## Taśma sterowania prasy, pirotechniki i zaopatrzenia ławy (workshop_ui.gd `_controls_hint` wybiera widok stanowiska).
+## Taśma sterowania prasy, pirotechniki i zaopatrzenia ławy (workshop_ui.gd `_controls_hint` wybiera widok stanowiska). Z4 (jak C4 / K4):
+## tylko klawisze, które teraz coś robią — [ENTER] z nazwą czynności, gdy pasek akcji jest czynny (nie przy komplecie, braku złomu, pełnej
+## prasie), „1 / 2 zapalnik” tylko przy przedmiocie z zapalnikiem; ława ma „W / S przedmiot” i „TAB broń”.
 func hint(pad: bool) -> String:
-	var nav = ui._nav_cap(pad)
-	if ui._mode == "press":
-		return tr("%s select   ·   %s order a batch   ·   %s close   ·   or click") % [nav, ui._cap("menu_accept", pad), ui._cap("menu_back", pad)]
-	if ui._mode == "pyro":
-		return tr("%s select   ·   %s / %s fuse   ·   %s buy / order   ·   %s close   ·   or click") % [
-			nav, ui._cap("menu_slot_1", pad), ui._cap("menu_slot_2", pad), ui._cap("menu_accept", pad), ui._cap("menu_back", pad)]
-	return tr("%s select   ·   %s buy   ·   %s arms / supplies   ·   %s close   ·   or click") % [
-		nav, ui._cap("menu_accept", pad), ui._cap("menu_tab", pad), ui._cap("menu_back", pad)]
+	var parts: Array = []
+	var bench = ui._mode == "bench"
+	var kinds = ui._supply_kinds()
+	var k = String(kinds[ui._sup_sel]) if ui._sup_sel >= 0 and ui._sup_sel < kinds.size() else ""
+	if bench:
+		parts.append(tr("%s item") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
+	else:
+		parts.append(tr("%s select") % ui._nav_cap(pad))
+	if ui._mode == "pyro" and Throwables.FUSES.has(k):
+		parts.append(tr("%s fuse") % (ui._cap("menu_slot_1", pad) + " / " + ui._cap("menu_slot_2", pad)))
+	var verb = _accept_verb(k)
+	if verb != "":
+		parts.append(verb % ui._cap("menu_accept", pad))
+	if bench:
+		parts.append(tr("%s arms") % ui._cap("menu_tab", pad))
+	parts.append(tr("%s close") % ui._cap("menu_back", pad))
+	return " · ".join(parts)
+
+## Co zrobi [ENTER] przy wybranym przedmiocie („%s kup +1”, „%s zamów partię”, „%s odbierz”); "" — nic (pasek ukryty albo wyłączony,
+## za mało złomu).
+func _accept_verb(k: String) -> String:
+	var act: Button = ui._action
+	if k == "" or act == null or not act.visible or act.disabled or act.modulate.a < 0.5:
+		return ""
+	if int(Scrap.deliveries.get(k, 0)) > 0:
+		return tr("%s collect")
+	if Scrap.enabled() and ui._sup_price(k) > Scrap.bank:
+		return ""
+	return tr("%s order a batch") if Throwables.is_ammo(k) else tr("%s buy +1")

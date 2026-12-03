@@ -1168,8 +1168,9 @@ func _refresh() -> void:
 	if _open:
 		for b in [_action, _p_action, _l_action]:
 			_dress_action(b)
-		# BENCH_CLARITY_PLAN.md C4 / SERVICE_CLARITY_PLAN.md K4: taśma ławy i konserwacji zależy od tego, czy czynność jest możliwa
-		if (_mode == "bench" and _page == 0) or _mode == "service":
+		# BENCH_CLARITY_PLAN.md C4 / SERVICE_CLARITY_PLAN.md K4 / SUPPLY_CLARITY_PLAN.md Z4: taśma ławy, konserwacji i zaopatrzenia zależy od
+		# tego, czy czynność jest możliwa — odświeżana razem z kartą (po pasku akcji)
+		if (_mode == "bench" and _page == 0) or _mode == "service" or _page == 1:
 			_hint.text = StationKit.tape_text(_controls_hint())
 
 func _refresh_body() -> void:
