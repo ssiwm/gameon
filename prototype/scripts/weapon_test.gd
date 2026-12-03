@@ -2821,9 +2821,9 @@ func _t_ammo_calibers() -> void:
 		var tile = wui._sup_tiles[wui._sup_sel]
 		var vis_n: int = wui._sup_tiles.filter(func(t: Control) -> bool: return t.visible).size()
 		var press_page: int = wui._page
-		ui_info = "%d widocznych kafli, przycisk '%s', pasek %d/%d" % [vis_n, wui._s_action.text, tile.bar.have, tile.bar.maxn]
+		ui_info = "%d widocznych kafli, przycisk '%s', pasek %d/%d" % [vis_n, wui._action.text, tile.bar.have, tile.bar.maxn]
 		var forty: int = Throwables.AMMO_ORDER.filter(func(k: String) -> bool: return String(Ammo.from_kind(k).get("cal", "")) == "40mm").size()
-		ui_ok = vis_n == Throwables.AMMO_ORDER.size() - forty and press_page == 1 and wui._s_action.text.contains(str(Scrap.press_price("ammo_slug"))) and tile.bar.have == 1 and tile.bar.maxn == 4
+		ui_ok = vis_n == Throwables.AMMO_ORDER.size() - forty and press_page == 1 and wui._action.text.contains(str(Scrap.press_price("ammo_slug"))) and tile.bar.have == 1 and tile.bar.maxn == 4
 		wui.close()
 		# stół pirotechniczny (1.7.355): granaty, miny, ładunki i 40 mm; ława — same narzędzia
 		wui.open("pyro")

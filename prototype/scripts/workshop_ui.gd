@@ -146,7 +146,6 @@ var _s_title: Label
 var _s_tag: Label
 var _s_stats: GridContainer
 var _s_text: Label
-var _s_action: Button
 var _sup_note: Label                  ## podpowiedź pod siatką zaopatrzenia ławy: gdzie kupić granaty, miny i amunicję
 var _s_fuse: VBoxContainer            ## stół pirotechniczny: przełącznik krótki / średni / długi zapalnik (ustawienie drużyny)
 var _s_cmp: VBoxContainer             ## prasa: porównanie naboju z nabojem zwykłym
@@ -365,9 +364,7 @@ func _ready() -> void:
 	_look_body.visible = false
 	_build_arms(root, body)
 	# Główna akcja zawsze pod ręką; przewija się treść, nie przycisk zakupu/montażu/odbioru.
-	_action.reparent(root)
-	_s_action.reparent(root)
-	_s_action.visible = false
+	_action.reparent(root)                                   # SUPPLY_CLARITY_PLAN.md Z3: ten sam pasek akcji dla ARMS i zaopatrzenia
 	for extra in [_p_action, _l_action]:
 		extra.reparent(root)
 		extra.visible = false
@@ -1052,6 +1049,9 @@ func _arms_list() -> Array:
 func _initial_selection() -> int:
 	return _v_bench._initial_selection()
 func _act() -> void:
+	if _page == 1:
+		_buy_selected_supply()                              # Z3: pasek akcji na zakładce zaopatrzenia kupuje / zamawia / odbiera
+		return
 	_v_bench._act()
 func _on_result(w: int, ok: bool, reason: String) -> void:
 	_v_bench._on_result(w, ok, reason)
@@ -1166,7 +1166,7 @@ func _say(text: String, col: Color) -> void:
 func _refresh() -> void:
 	_refresh_body()
 	if _open:
-		for b in [_action, _s_action, _p_action, _l_action]:
+		for b in [_action, _p_action, _l_action]:
 			_dress_action(b)
 		# BENCH_CLARITY_PLAN.md C4 / SERVICE_CLARITY_PLAN.md K4: taśma ławy i konserwacji zależy od tego, czy czynność jest możliwa
 		if (_mode == "bench" and _page == 0) or _mode == "service":
@@ -1197,8 +1197,7 @@ func _refresh_body() -> void:
 	_sup_body.visible = _page == 1
 	_perk_body.visible = _page == 2
 	_look_body.visible = _page == 3
-	_action.visible = _page == 0
-	_s_action.visible = _page == 1
+	_action.visible = _page == 0 or _page == 1              # Z3: zakup zaopatrzenia z tego samego paska co ARMS (miejsce i wysokość)
 	_p_action.visible = _page == 2
 	_l_action.visible = _page == 3
 	for body in [_arms_body, _sup_body, _perk_body, _look_body]:

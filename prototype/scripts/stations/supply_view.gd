@@ -14,6 +14,7 @@ const StationNoise := preload("res://scripts/station_noise.gd")
 const VuMeter := preload("res://scripts/vu_meter.gd")
 const SupplyArt := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 var role: Label                          ## Z2: ława — jedno zdanie, co przedmiot robi (pod tytułem karty)
@@ -243,11 +244,6 @@ func _build_supply_detail() -> Control:
 	ui._s_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ui._s_text.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
 	v.add_child(ui._s_text)
-	ui._s_action = Button.new()
-	ui._s_action.focus_mode = Control.FOCUS_NONE
-	ui._s_action.add_theme_font_size_override("font_size", 10)
-	ui._s_action.pressed.connect(ui._buy_selected_supply)
-	v.add_child(ui._s_action)
 	ui._s_main = v
 	var cols = HBoxContainer.new()                       # druga kolumna tylko na etykiecie partii (prasa): porównanie i hałas
 	cols.add_theme_constant_override("separation", 14)
@@ -506,6 +502,11 @@ func _fill_bench_form(k: String) -> void:
 	row.move_child(stock_bar, 1)                              # kropki zaraz za etykietą, liczby na końcu wiersza
 	row.set_meta("key", "stock")
 	form.add_child(row)
+	var queued = Scrap.ordered(k) * Throwables.box_of(k) + int(Scrap.deliveries.get(k, 0))
+	if have + queued >= maxn:                                   # Z3 (D3): komplet — słowami pod zapasem, pieczątka KOMPLET na karcie
+		var full = Widgets.Pen.hand(tr("the squad cannot carry more"), 10, UiTheme.INK_MUTED)
+		full.set_meta("key", "full")
+		form.add_child(full)
 	var issue = int(d["issue"])
 	var free = Widgets.FormRow.new("PER MISSION", tr("%d free every mission") % issue if issue > 0 else tr("nothing free — purchase only"))
 	free.set_meta("key", "issue")
@@ -521,6 +522,13 @@ func _fill_bench_form(k: String) -> void:
 		var noise = Widgets.FormRow.new("NOISE", UiTheme.num_text(Codex.noise_text(k)))
 		noise.set_meta("key", "noise")
 		form.add_child(noise)
+	if Scrap.enabled() and have + queued < maxn:                # Z3: złom „teraz → po zakupie”; za mało — ile brakuje
+		var price = ui._sup_price(k)
+		var short = price - Scrap.bank
+		var scrap = Widgets.FormRow.new("SCRAP", UiTheme.num_text(tr("%d · %d missing") % [Scrap.bank, short] if short > 0 else "%d → %d" % [Scrap.bank, Scrap.bank - price]),
+			UiTheme.INK_COST if short > 0 else UiTheme.INK)
+		scrap.set_meta("key", "scrap")
+		form.add_child(scrap)
 
 ## Prasa: co nabój zmienia względem zwykłego tego kalibru (modyfikatory ammo.gd) — wartość i ocena słowem, kolor tylko ją wzmacnia.
 func _fill_ammo_cmp(k: String) -> void:
@@ -701,26 +709,55 @@ func _refresh_supplies() -> void:
 		ui._s_text.text += "\n\n" + summary
 	if Throwables.is_ammo(k2):
 		ui._s_text.text += "\n" + tr("[%s] in the field picks the ammo type for the next magazine.") % Actions.key("ammo_type")
-	var price2 = ui._sup_price(k2)
-	var queued = Scrap.ordered(k2) * Throwables.box_of(k2) + int(Scrap.deliveries.get(k2, 0))
-	ui._act_state(ui._s_action, "", 0)
-	ui._s_action.disabled = have2 + queued >= maxn or not Scrap.enabled()
+	_present_action(k2)
+
+## Z3: zakup z dolnego paska akcji jak w ARMS (to samo miejsce i ta sama wysokość) — cena w przycisku; brak złomu: ile brakuje i pasek postępu
+## złomu (C3); komplet: pasek ukryty (miejsce zostaje, karta nie skacze), na ławie pieczątka KOMPLET i „drużyna nie uniesie więcej” (D3),
+## przy prasie i stole pirotechnicznym zdanie na karcie (D4). Prasa pełna — przycisk mówi dlaczego.
+func _present_action(k: String) -> void:
+	var d: Dictionary = Throwables.KINDS[k]
+	var act: Button = ui._action
+	var have = Arsenal.get_throwable(k)
+	var maxn = int(d["max"])
+	var price = ui._sup_price(k)
+	var queued = Scrap.ordered(k) * Throwables.box_of(k) + int(Scrap.deliveries.get(k, 0))
+	var full = have + queued >= maxn and Scrap.enabled() and int(Scrap.deliveries.get(k, 0)) <= 0
+	act.disabled = false
+	act.modulate.a = 1.0
+	ui._v_bench._scrap_progress(act, -1.0)
+	ui._act_state(act, "", 0)
+	var st: StationKit.Stamp = ui._sup_paper.get_meta("stamp")
+	if full and ui._mode == "bench":
+		ui._v_bench._place_stamp(st)
+		st.hold(tr("FULL KIT"))
+	elif st.held:
+		st.hold("")
 	if not Scrap.enabled():
-		ui._s_action.text = "No scrap in this mode"
-	elif int(Scrap.deliveries.get(k2, 0)) > 0:
-		ui._s_action.disabled = have2 >= maxn
-		ui._s_action.text = tr("Collect ready delivery · %d rounds") % int(Scrap.deliveries[k2])
-		ui._act_state(ui._s_action, "collect", 0)
-	elif have2 + queued >= maxn:
-		ui._s_action.text = "The squad is carrying the maximum"
-	elif Throwables.is_ammo(k2) and Scrap.orders.size() >= Scrap.PRESS_SLOTS:
-		ui._s_action.text = tr("The press is full — %d batches per mission") % Scrap.PRESS_SLOTS
-	elif Throwables.is_ammo(k2):
-		ui._s_action.text = tr("Order a batch  ·  %d scrap  ·  ready after the mission") % price2
-		ui._act_state(ui._s_action, "ready", price2)
+		act.text = "No scrap in this mode"
+		act.disabled = true
+	elif int(Scrap.deliveries.get(k, 0)) > 0:
+		act.disabled = have >= maxn
+		act.text = tr("Collect ready delivery · %d rounds") % int(Scrap.deliveries[k])
+		ui._act_state(act, "collect", 0)
+	elif full:
+		act.text = ""
+		act.disabled = true
+		act.modulate.a = 0.0
+		if ui._mode != "bench":
+			ui._s_text.text = tr("The squad cannot carry more %s.") % tr(String(d["name"])) + "\n\n" + ui._s_text.text
+	elif Throwables.is_ammo(k) and Scrap.orders.size() >= Scrap.PRESS_SLOTS:
+		act.text = tr("The press is full — %d batches per mission") % Scrap.PRESS_SLOTS
+		act.disabled = true
+		ui._act_state(act, "busy", 0)
 	else:
-		ui._s_action.text = (tr("Buy a box  ·  %d scrap") % price2) if Throwables.is_ammo(k2) else (tr("Buy +1  ·  %d scrap") % price2)
-		ui._act_state(ui._s_action, "ready", price2)
+		var missing = price - Scrap.bank
+		if Throwables.is_ammo(k):
+			act.text = tr("Order a batch  ·  %d scrap  ·  %d missing") % [price, missing] if missing > 0 else tr("Order a batch  ·  %d scrap  ·  ready after the mission") % price
+		else:
+			act.text = tr("Buy +1  ·  %d scrap  ·  %d missing") % [price, missing] if missing > 0 else tr("Buy +1  ·  %d scrap") % price
+		if missing > 0:
+			ui._v_bench._scrap_progress(act, float(Scrap.bank) / float(maxi(1, price)))
+		ui._act_state(act, "ready", price)
 
 func _buy_selected_supply() -> void:
 	ui._note_act()
