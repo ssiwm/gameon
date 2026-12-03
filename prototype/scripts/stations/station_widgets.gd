@@ -432,7 +432,6 @@ class StationScrim extends Control:
 const FIBRE := Color("4b3b27")            ## płyta pilśniowa podkładki
 const FIBRE_EDGE := Color("241a10")
 const TAB_PAPER := preload("res://scripts/note_palette.gd").STATION_TAB         ## zakładka teczki, która nie jest wybrana (ciemniejszy papier)
-const STICKY := preload("res://scripts/note_palette.gd").STATION_STICKY            ## żółta kartka w palecie nocnej (luminancja ≤ 0,3)
 
 ## Podkładka z klipsem: płyta pilśniowa zamiast ciemnego panelu stanowiska.
 static func clipboard_box() -> StyleBoxFlat:
@@ -739,23 +738,3 @@ class OrderRow extends Button:
 		for l in row.get_children():
 			(l as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			(l as Label).size_flags_vertical = Control.SIZE_SHRINK_CENTER if l == role_tag else Control.SIZE_FILL
-
-## Żółta kartka „do zrobienia” przypięta pinezką do podkładki.
-class StickyNote extends PanelContainer:
-	func _init() -> void:
-		var b := StyleBoxFlat.new()
-		b.bg_color = STICKY
-		b.border_color = STICKY.darkened(0.35)
-		b.border_width_bottom = 2
-		b.shadow_color = Color(0, 0, 0, 0.4)
-		b.shadow_size = 3
-		b.shadow_offset = Vector2(1, 2)
-		b.content_margin_left = 9
-		b.content_margin_right = 9
-		b.content_margin_top = 16
-		b.content_margin_bottom = 9
-		add_theme_stylebox_override("panel", b)
-	func _draw() -> void:
-		draw_circle(Vector2(size.x * 0.5 + 1.0, 8.0), 4.0, Color(0, 0, 0, 0.4))
-		draw_circle(Vector2(size.x * 0.5, 6.5), 4.0, Color("7a1c14"))
-		draw_circle(Vector2(size.x * 0.5 - 1.2, 5.2), 1.4, Color(1, 0.8, 0.75, 0.6))

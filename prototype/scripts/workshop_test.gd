@@ -6,6 +6,7 @@ const Throwables := preload("res://scripts/throwables.gd")
 const Ammo := preload("res://scripts/ammo.gd")
 const Controller := preload("res://scripts/weapon_controller.gd")
 const GunStage := preload("res://scripts/gun_stage.gd")
+const StationShot := preload("res://scripts/station_shot.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
@@ -71,6 +72,7 @@ func run(m: Node) -> void:
 	await _lab_lathe()
 	await _bench_record()
 	await _bench_clarity()
+	await _service_clarity()
 	await _immersive()
 	await _progression()
 	_clean_table()
@@ -2303,6 +2305,64 @@ func _bench_clarity() -> void:
 	if not had:
 		Scrap.parts.erase("p64_long")
 
+## Stół konserwacji (SERVICE_CLARITY_PLAN.md): K1 — karta z boku o stałej szerokości karty ARMS, kadr 3/4 na broń na płótnie w pasie obok karty.
+func _service_clarity() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var saved_rel: int = Settings.reliability_idx
+	Settings.reliability_idx = 2
+	station("service_bench")
+	await frames(3)
+	Profile.cond = {"m83": 35.0}
+	ui.open("service")
+	var widths := {}
+	var widest := 0.0
+	var keep_loc := TranslationServer.get_locale()
+	for loc in ["en", "pl"]:
+		TranslationServer.set_locale(loc)
+		for i in ui._arms_list():
+			ui._select(int(i))
+			await frames(2)
+			ui._card.custom_minimum_size.x = 0.0
+			widest = maxf(widest, ui._card.get_combined_minimum_size().x)
+			ui._process(0.0)
+			await get_tree().process_frame
+			ui._process(0.0)
+			widths[snappedf(ui._card.size.x, 0.5)] = true
+	TranslationServer.set_locale(keep_loc)
+	check("K1: karta konserwacji o stałej szerokości dla każdej broni (EN, PL): %s, najszersza treść %.0f ≤ %.0f" % [str(widths.keys()), widest, ui.BENCH_CARD_W],
+		widths.size() == 1 and widest <= ui.BENCH_CARD_W and is_equal_approx(float(widths.keys()[0]), ui.BENCH_CARD_W))
+	# kadr: broń na płótnie w wolnym pasie obok karty i duża (≥ 60% pasa) — od pistoletu po karabin
+	var svc := get_tree().get_first_node_in_group("service_bench") as Node2D
+	var band: Vector2 = ui.focus_band()
+	var card_w: float = ui.size.x * (1.0 - band.y)              # karta z odstępem od krawędzi (ta sama w każdych proporcjach przy tej wysokości)
+	var framing: Array = []
+	for aspect: float in [16.0 / 9.0, 21.0 / 9.0, 16.0 / 10.0]:
+		var bd := Vector2(0.0, 1.0 - card_w / (ui.size.y * aspect))
+		for i in ui._arms_list():
+			ui._select(int(i))
+			var w := int(ui.LIST[int(i)])
+			if Weapons.def(w).is_melee():
+				continue
+			var key := String(Weapons.def(w).key)
+			var box: AABB = GunStage.stable_bounds(key)
+			var t: Vector3 = StationShot.target(svc.global_position, svc.get("models"), {"aim_h": CleanTable.CANVAS_Y + box.size.y * 0.5, "aim_x": CleanTable.GUN_X / StationShot.PX})
+			var fr: Dictionary = svc.focus_frame(aspect, bd, 0.0)
+			var a: Vector3 = StationShot.project(t + Vector3(-box.size.x * 0.5, 0.0, CleanTable.GUN_Z), fr, aspect)
+			var b: Vector3 = StationShot.project(t + Vector3(box.size.x * 0.5, 0.0, CleanTable.GUN_Z), fr, aspect)
+			var x0 := (a.x + 1.0) * 0.5
+			var x1 := (b.x + 1.0) * 0.5
+			# pistolet zostaje mniejszy (FIT_MIN — z kawałkiem płótna), reszta ≥ 55% pasa
+			var small := box.size.x < 0.3
+			if x0 < bd.x - 0.01 or x1 > bd.y + 0.01 or (not small and x1 - x0 < 0.55 * (bd.y - bd.x)) or absf(a.y) > 0.6:
+				framing.append("%.2f %s %.2f–%.2f y %.2f" % [aspect, key, x0, x1, a.y])
+	check("K1: broń na płótnie w pasie obok karty (16:9, 21:9, 16:10; pas %.2f–%.2f przy tym oknie), karabin ≥ 55%% pasa %s" % [band.x, band.y, str(framing)],
+		framing.is_empty() and band.y - band.x > 0.4)
+	ui.close()
+	Profile.cond = {}
+	Settings.reliability_idx = saved_rel
+	station("workshop")                                       # następny test otwiera ławę: gracz już w jej zasięgu
+	await frames(3)
+
 ## Ława (STATION_CARDS_PLAN.md E5, ST-01): metryka broni z VU magazynka (cień = obecny montaż przy podglądzie tłumika), zabójstwa kreskami,
 ## wprawa kółkami; bronie i części jako zawieszki, gniazda jako szablony na przyciemnionej macie.
 func _bench_record() -> void:
@@ -2379,8 +2439,6 @@ func _service_card() -> void:
 		int(adv.get("level", -9)) == 2 and String(adv.get("id", "")) == "springs" and String(ops[ui._opt]["id"]) == "springs" and top != null and top.text == String(adv["text"]))
 	var tile = ui._tiles[ui._sel]
 	check("kafel M-83: ikonka sprężyn zapalona, lufy nie", tile.marks != null and tile.marks.visible and tile.marks.springs == 1 and tile.marks.barrel == 0)
-	check("lista do zrobienia pod kaflami wymienia M-83: %s" % ui._svc_todo.text.replace("\n", " / "),
-		ui._svc_todo.visible and ui._svc_todo.text.contains("M-83 — " + tr("replace springs")))
 	check("przycisk wymiany sprężyn podaje skutek: %s" % ui._action.text, not ui._action.disabled and ui._action.text.contains("→ 100%"))
 	ui._pick_opt(ops.find({"slot": "service", "id": "barrel"}))
 	check("lufa zużyta w 10%%: przycisk wygaszony z progiem: %s" % ui._action.text, ui._action.disabled and ui._action.text.contains(str(int(Profile.SERVICE_DUE))))
@@ -2391,7 +2449,8 @@ func _service_card() -> void:
 	check("konserwacja: stan 90%% na tarczy, cień do limitu %d%%, kropka lampy na limicie" % int(Profile.clean_cap("m83")),
 		is_equal_approx(ui._gauges["clean"].dial.value, 0.9) and is_equal_approx(ui._gauges["clean"].dial.mark, Profile.clean_cap("m83") / 100.0)
 		and is_equal_approx(ui._gauges["springs"].dial.value, 0.65) and ui._gauges["springs"].dial.ghost == 0.0)
-	check("konserwacja: lista do zrobienia na kartce odręcznej", ui._svc_note.visible and ui._svc_note is Widgets.StickyNote)
+	var m83_tab := ui._svc_tabs.get_child(ui._sel) as Widgets.FolderTab
+	check("K1: bez żółtej kartki — pilną broń wskazuje czerwony róg zakładki", m83_tab.urgent and not ui._arms_left.is_visible_in_tree())
 	var left_ev := _key_event("menu_left", true)
 	var opt0: int = ui._opt
 	ui._input(left_ev)
@@ -2411,9 +2470,8 @@ func _service_card() -> void:
 	Profile.cond = {}
 	Profile.worn = {}
 	ui._refresh()
-	check("broń sprawna: zalecenie bez pracy, lista pusta", int(ui._service_advice(Weapons.M83)["level"]) == -1 and ui._svc_todo.text.contains(tr("All guns in good order.")))
+	check("broń sprawna: zalecenie bez pracy, zakładka bez czerwonego rogu", int(ui._service_advice(Weapons.M83)["level"]) == -1 and not m83_tab.urgent)
 	ui.close()
-	check("lista do zrobienia tylko na stole konserwacji", not ui._svc_todo.visible or not ui._open)
 	# E3 (ST-07): szafka — drzwi, książeczka z pieczątkami poziomów, zdjęcie, naszywki ze ściegiem, zablokowany perk w folii, rzepy
 	station("locker_station")
 	ui.open("locker")
