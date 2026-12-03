@@ -1,6 +1,6 @@
 # Stół konserwacji — broń w kadrze i karta bez powtórzeń (pakiet ławy dla ST-02)
 
-**Stan (2026-12-03):** plan zatwierdzony wg rekomendacji (§3, D1–D4 — wybory pogrubione). K1 wdrożone w 1.7.765 (żółta kartka znika już w K1 — nie mieści się obok formularza w stałej szerokości karty), K2 w 1.7.766, K3 w 1.7.767. Podstawa: 1.7.764 (PR #912). Przenosi na stół
+**Stan (2026-12-03):** plan zatwierdzony wg rekomendacji (§3, D1–D4 — wybory pogrubione). K1 wdrożone w 1.7.765 (żółta kartka znika już w K1 — nie mieści się obok formularza w stałej szerokości karty), K2 w 1.7.766, K3 w 1.7.767, K4 w 1.7.768. Podstawa: 1.7.764 (PR #912). Przenosi na stół
 konserwacji to, co ława ARMS dostała w `BENCH_WORLD_PLAN.md` (broń w świecie, karta z boku), `BENCH_CLARITY_PLAN.md` (C1–C5: każda
 informacja raz, porównanie „teraz / po”, klawisze wg kontekstu, znaczniki w świecie), 1.7.763 (stała szerokość karty) i 1.7.764 (bez
 dymków). Zmienia się **tylko prezentacja** karty konserwacji (`service_view.gd`, `workshop_ui.gd`, `station_widgets.gd`) i ujęcie kamery:
@@ -94,6 +94,10 @@ kwotą; czas i wynik czyszczenia jak dziś; tryb pracy rusza z przycisku i z wie
 
 - Taśma: „W S broń” zawsze; „A D czynność” tylko przy więcej niż jednej czynności możliwej do wyboru; „ENTER przytrzymaj: wyczyść /
   wymień / naostrz” tylko gdy wybrana czynność jest wykonalna (nazwa czynności zamiast „czyść / wymień”); „ESC zamknij”.
+
+- Wdrożone (1.7.768): `service_view.gd` `hint` / `_doable` / `_accept_verb`; wymiana działa na naciśnięcie, więc „ENTER wymień lufę”
+  (bez „przytrzymaj”), czyszczenie — „ENTER przytrzymaj: wyczyść”. Brak złomu też zdejmuje ENTER. `workshop_ui.gd` `_refresh` odświeża
+  taśmę konserwacji razem z kartą (jak C4 ławy).
 
 **Testy:** `--workshoptest`: taśma przy broni czystej bez ENTER i A / D, przy brudnej z „wyczyść”, przy wymianie przed progiem bez ENTER.
 
