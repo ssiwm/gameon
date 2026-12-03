@@ -13,30 +13,32 @@ const Ammo := preload("res://scripts/ammo.gd")
 const StationNoise := preload("res://scripts/station_noise.gd")
 const VuMeter := preload("res://scripts/vu_meter.gd")
 const SupplyArt := preload("res://scripts/station_supply_art.gd")
+const Widgets := preload("res://scripts/stations/station_widgets.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 
 func _init(panel: Control) -> void:
 	ui = panel
 
-## Zakładka SUPPLIES: ten sam układ co ARMS — siatka kafli po lewej (miniatura, nazwa, cena, zapas), szczegóły po prawej.
+## Zakładka SUPPLIES: ten sam układ co ARMS — na ławie kolumna zakładek kartoteki po lewej (miniatura, nazwa, zapas; SUPPLY_CLARITY_PLAN.md
+## Z1), karta po prawej; prasa — regał, pirotechnika — skrzynia.
 func _build_supplies() -> HBoxContainer:
 	var body = HBoxContainer.new()
 	body.add_theme_constant_override("separation", 12)
 	body.custom_minimum_size = Vector2(0, 6.0 * (ui.TILE_H + 6.0))            # tyle co ARMS — karta nie skacze przy przełączaniu
-	var grid = GridContainer.new()
-	grid.columns = ui.COLS
+	var grid = GridContainer.new()                        # ława: jedna kolumna zakładek jak lista broni ARMS (odstęp jak `_rack`)
+	grid.columns = 1
 	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
+	grid.add_theme_constant_override("v_separation", 3)
 	var left = VBoxContainer.new()
 	left.add_theme_constant_override("separation", 8)
 	left.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	body.add_child(left)
 	left.add_child(grid)
 	# pusty stan: na ławie zostały same narzędzia — reszta zaopatrzenia ma własne stanowiska
-	ui._sup_note = UiTheme.label("", 8, UiTheme.MUTED)
+	ui._sup_note = UiTheme.label("", 8, UiTheme.TEXT.darkened(0.2))
 	ui._sup_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui._sup_note.custom_minimum_size.x = ui.TILE_W * ui.COLS + 6.0
+	ui._sup_note.custom_minimum_size.x = Widgets.TAB_SIZE.x
 	left.add_child(ui._sup_note)
 	# prasa (ST-03): regał — półka na kaliber, pudełka na deskach; pod regałem etykieta partii z ząbkiem, matryce w kolumnie po prawej
 	ui._shelves = VBoxContainer.new()
@@ -137,23 +139,53 @@ func _arrange_supplies() -> void:
 				ui._s_main.move_child(n, ui._s_stats.get_index() + (1 if n == ui._s_vu else 3))
 	ui._s_text.custom_minimum_size.x = 230.0 if press else ui.DETAIL_W
 	ui._s_main.custom_minimum_size.x = 230.0 if press else ui.DETAIL_W
+	# Z1: na ławie karta ma szerokość karty ARMS (`BENCH_CARD_W`) — korpus nie trzyma szerokości siatki kafli, karta wypełnia resztę
+	var bench = not (press or pyro)
+	(ui._sup_body.get_parent() as Control).custom_minimum_size.x = 0.0 if bench else ui.TILE_W * ui.COLS + ui.DETAIL_W + 50.0
+	# kolumna zakładek tej samej szerokości co stojak ARMS (z miejscem na suwak) — zakładki tej samej szerokości co broń na liście
+	ui._sup_left.custom_minimum_size.x = (ui._workbench._rack_scroll.get_parent() as Control).custom_minimum_size.x if bench else 0.0
+	ui._lid.size_flags_horizontal = Control.SIZE_EXPAND_FILL if bench else Control.SIZE_FILL
 
 func _make_supply_tile(kd: String, idx: int):
 	if _is_press_kind(kd):
 		return _make_box_tile(kd, idx)
 	if _is_pyro_kind(kd):
 		return _make_bay_tile(kd, idx)
+	return _make_tab_tile(kd, idx)
+
+## Ława (Z1, D2): przedmiot jako boczna zakładka kartoteki — ten sam szablon i wymiary co broń na liście ARMS (`Widgets.side_tab`,
+## TAB_*): miniatura, nazwa atramentem, zapas w linii stanu. Cena jest w pasku akcji; kropki zapasu i moneta zostają ukryte dla kodu odświeżania.
+func _make_tab_tile(kd: String, idx: int):
 	var data: Dictionary = Throwables.KINDS[kd]
 	var t = ui.SupplyTile.new()
 	t.kind = kd
+	t.custom_minimum_size = Widgets.TAB_SIZE
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL          # na szerokość kolumny jak zakładki stojaka ARMS
+	Widgets.side_tab(t, false)
+	t.box_normal = StyleBoxEmpty.new()
+	t.box_lit = StyleBoxEmpty.new()
+	t.paper = true                                           # bez plamy lampy i bez przygaszania miniatury — wybór pokazuje zakładka
 	var ic = ItemIcon.new()
 	ic.k = 1.0
+	ic.plate = false
 	ic.set_item(kd, Color.WHITE)
-	ui._dress_tile(t, ic, String(data["name"]))
+	ic.position = Widgets.TAB_ICON.position
+	ic.size = Widgets.TAB_ICON.size
+	t.add_child(ic)
+	t.icon_node = ic
+	t.name_label = UiTheme.ink(String(data["name"]), 9, UiTheme.INK)
+	t.name_label.position = Widgets.TAB_NAME
+	t.add_child(t.name_label)
+	t.state_label = UiTheme.ink("", 7, UiTheme.INK_MUTED)
+	t.state_label.position = Widgets.TAB_STATE
+	t.add_child(t.state_label)
 	ui._add_price(t)
+	t.coin.visible = false
+	t.price_label.visible = false
 	var bar = ui.StockBar.new()
-	bar.maxn = Throwables.units(kd, int(data["max"]))        # amunicja: w pudełkach
+	bar.maxn = Throwables.units(kd, int(data["max"]))
 	ui._add_bar(t, bar)
+	bar.visible = false
 	t.pressed.connect(ui._select_supply.bind(idx))
 	return t
 
@@ -545,7 +577,15 @@ func _refresh_supplies() -> void:
 		t.price_label.add_theme_color_override("font_color", ui.GOLD if Scrap.bank >= price else UiTheme.DANGER)
 		t.bar.have = Throwables.units(k, have)
 		t.bar.queue_redraw()
-		if t.icon_node is SupplyArt.BoxFace:                 # pudełko na półce: okienka = pudełka przy sobie, cena na desce
+		if t.has_meta("tab"):                                # ława: zakładka kartoteki — wybrana wysunięta, zapas w linii stanu
+			var tab: Widgets.SideTab = t.get_meta("tab")
+			if tab.lit != sel:
+				tab.lit = sel
+				tab.queue_redraw()
+			t.name_label.add_theme_color_override("font_color", UiTheme.INK)
+			t.state_label.text = "%d / %d" % [t.bar.have, t.bar.maxn]
+			t.state_label.add_theme_color_override("font_color", UiTheme.INK_COST if have <= 0 else UiTheme.INK_MUTED)
+		elif t.icon_node is SupplyArt.BoxFace:                 # pudełko na półce: okienka = pudełka przy sobie, cena na desce
 			(t.icon_node as SupplyArt.BoxFace).stock = t.bar.have
 			t.icon_node.queue_redraw()
 		elif _is_pyro_kind(k):                               # przegroda skrzyni: napis atramentem na pasku, licznik w rogu
@@ -555,7 +595,8 @@ func _refresh_supplies() -> void:
 			t.price_label.add_theme_constant_override("outline_size", 0)
 			t.state_label.text = "%d/%d" % [Throwables.units(k, have), t.bar.maxn]
 			t.state_label.add_theme_color_override("font_color", UiTheme.TEXT if have > 0 else UiTheme.MUTED)
-	ui._sup_note.text = tr("Grenades, mines and 40 mm rounds are at the pyrotechnics table, special ammo at the reloading press.") if ui._mode == "bench" else ""
+	# Z1: dwa krótkie wiersze pod listą zamiast akapitu
+	ui._sup_note.text = (tr("Grenades, mines, 40 mm → pyrotechnics table") + "\n" + tr("Special ammo → reloading press")) if ui._mode == "bench" else ""
 	ui._sup_note.visible = ui._sup_note.text != ""
 	var k2 = String(kinds[ui._sup_sel])
 	var d: Dictionary = Throwables.KINDS[k2]

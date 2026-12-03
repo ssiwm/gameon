@@ -819,7 +819,9 @@ func _process(delta: float) -> void:
 	# (tekst ≥ 12 px, UI_PLAN.md).
 	var aside := _station != null and _station.has_method("focus_frame")
 	# SERVICE_CLARITY_PLAN.md K1: stół konserwacji jak ława — karta z boku tej samej szerokości, broń na płótnie w szerszym pasie obok
-	var side := immersive or (_mode == "service" and _page == 0)
+	# SUPPLY_CLARITY_PLAN.md Z1: zakładka ZAOPATRZENIE ławy też — ta sama karta i to samo ujęcie co ARMS (TAB nie rusza kamery)
+	var sup_side := _mode == "bench" and _page == 1
+	var side := immersive or (_mode == "service" and _page == 0) or sup_side
 	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else (CARD_MAX_W_BENCH if side else CARD_MAX_W)) if aside else size.x - 48.0
 	# karta ARMS ma jedną szerokość dla każdej broni (dawniej rosła z treścią — M-83 z długim nabojem i kreskami szersza od reszty)
 	_card.custom_minimum_size.x = BENCH_CARD_W if side else 0.0
@@ -829,6 +831,10 @@ func _process(delta: float) -> void:
 		if _mode in ["lab", "service"] and body == _arms_body:
 			_lab_tall = maxf(_lab_tall, body.get_combined_minimum_size().y)
 			tall = minf(tall, maxf(150.0, _lab_tall))     # pracownia i konserwacja: karta na wysokość treści (dawniej ~1/4 pustego pasa nad przyciskiem)
+		elif sup_side and body == _sup_body:
+			# Z1: karta zaopatrzenia ma wysokość karty ARMS (ten sam wzór co `bench_h`) — góra karty i pasek akcji nie skaczą przy TAB
+			var sup_over := maxf(118.0, _card.size.y - (body.get_parent() as Control).size.y)
+			tall = clampf(size.y / card_scale - sup_over - 14.0, 150.0, 620.0)
 		(body.get_parent() as ScrollContainer).custom_minimum_size.y = tall
 	var overhead := maxf(118.0, _card.size.y - _workbench.size.y)
 	var bench_h := clampf(size.y / card_scale - overhead - 14.0, 190.0, 620.0)
@@ -1115,7 +1121,7 @@ func _set_act(a: String) -> void:
 
 ## Karta jako druk na podkładce (SERVICE_WORK_PLAN.md E2, E4): konserwacja, pracownia i strona ARMS ławy.
 func _clipboard() -> bool:
-	return _mode in ["service", "lab"] or (_mode == "bench" and _page == 0)
+	return _mode in ["service", "lab", "bench"]                  # Z1: ZAOPATRZENIE ławy na tej samej podkładce co ARMS
 
 ## Ktoś dołączył (player.gd `_on_synced`): trwające czyszczenie broni palnej idzie jeszcze raz, z tym, ile już minęło.
 func resend_act() -> void:
@@ -1179,7 +1185,7 @@ func _refresh_body() -> void:
 	_legacy_stage.set_rendering(_page == 0 and not immersive and _mode != "service")      # konserwacja: broń leży na stole w świecie
 	if immersive and not _workbench.world:
 		_workbench.set_world(true, _world_slots, _world_anchor)        # B1: broń w imadle zamiast podglądu
-	_header_rows(immersive and _workbench.world)
+	_header_rows(_mode == "bench" and _workbench.world)          # Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze)
 	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka) i konserwacja (K1) mają szerokość karty ARMS
 	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode == "service" and _page == 0) else 606.0
 	_workbench.stage.set_rendering(immersive and not _workbench.world)

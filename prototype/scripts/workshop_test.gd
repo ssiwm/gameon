@@ -77,6 +77,7 @@ func run(m: Node) -> void:
 	await _bench_record()
 	await _bench_clarity()
 	await _service_clarity()
+	await _supply_clarity()
 	await _immersive()
 	await _progression()
 	_clean_table()
@@ -955,10 +956,101 @@ func _service_layout(bad: Array) -> void:
 			await get_tree().process_frame
 		_layout_check(ui, "okno %dx%d konserwacja" % [sz.x, sz.y], bad)
 		ui.close()
+		station("workshop")                                    # SUPPLY_CLARITY_PLAN.md Z1: karta ZAOPATRZENIE ławy z boku
+		await frames()
+		ui.open("bench")
+		ui._set_page(1)
+		for f in 3:
+			ui._process(0.0)
+			await get_tree().process_frame
+		_layout_check(ui, "okno %dx%d zaopatrzenie ławy" % [sz.x, sz.y], bad)
+		ui.close()
 	win.size = keep_size
 	await frames(2)
 	if rects.any(func(v: Vector2) -> bool: return v != rects[0]):
 		bad.append("ekran logiczny zależy od okna: %s" % str(rects))
+
+## Kilka klatek układu panelu (w teście `_process` panelu wołamy sami): karta dochodzi do stałej szerokości i wysokości.
+func _settle(ui: Control, n := 4) -> void:
+	for f in n:
+		ui._process(0.0)
+		await get_tree().process_frame
+
+## Ława ZAOPATRZENIE (SUPPLY_CLARITY_PLAN.md): Z1 — karta z boku o szerokości i miejscu karty ARMS, to samo ujęcie (TAB nie rusza kamery),
+## lista przedmiotów jako zakładki kartoteki w wymiarach listy broni, bez nakładek ARMS, dwa wiersze podpisu pod listą.
+func _supply_clarity() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var saved_rel: int = Settings.reliability_idx
+	Settings.reliability_idx = 2                                  # zestaw do czyszczenia w sklepie — trzy przedmioty na liście
+	station("workshop")
+	await frames(2)
+	ui.open("bench")
+	await _settle(ui)
+	var arms_rect := Rect2(ui._card.position, ui._card.size * ui._card.scale)
+	var arms_band: Vector2 = ui.focus_band()
+	var arms_tab: Button = ui._workbench._rack.get_child(0)
+	ui._set_page(1)
+	await _settle(ui)
+	var sup_rect := Rect2(ui._card.position, ui._card.size * ui._card.scale)
+	var sup_band: Vector2 = ui.focus_band()
+	check("Z1: karta ZAOPATRZENIE = karta ARMS (szerokość %.0f / %.0f, lewa krawędź %.0f / %.0f, góra %.0f / %.0f, przed skalą %.0f)" % [sup_rect.size.x, arms_rect.size.x,
+		sup_rect.position.x, arms_rect.position.x, sup_rect.position.y, arms_rect.position.y, ui._card.size.x],
+		absf(sup_rect.size.x - arms_rect.size.x) < 1.0 and absf(sup_rect.position.x - arms_rect.position.x) < 1.0
+		and absf(sup_rect.position.y - arms_rect.position.y) < 2.0 and is_equal_approx(ui._card.size.x, ui.BENCH_CARD_W))
+	check("Z1: TAB ARMS → ZAOPATRZENIE nie zmienia ujęcia ławy (wolny pas %s / %s), stanowisko z ujęciem" % [str(sup_band), str(arms_band)],
+		sup_band.distance_to(arms_band) < 0.002 and ui.focus_station() != null and sup_band.y - sup_band.x > 0.4)
+	check("Z1: bez nakładek ARMS w zaopatrzeniu (etykiety gniazd, karteczka na filcu, poświata, oględziny)",
+		not ui._world_slots.visible and not ui._world_tag.visible and ui._glow_nodes.is_empty() and ui._insp_k <= 0.0 and not ui._workbench.visible)
+	check("Z1: nagłówek i podkładka jak w ARMS (dwa wiersze, licznik złomu na blasze)", ui._head2.visible and ui._drum_plate.plated and ui._clipboard())
+	# zakładki kartoteki: te same wymiary i położenie miniatury i napisów co lista broni, kolumna w kolejności listy, wybrana wysunięta
+	var arms_icon: Control = arms_tab.get_child(1)
+	var arms_name: Label = arms_tab.get_child(2)
+	var arms_state: Label = arms_tab.get_child(3)
+	var tabs: Array = ui._sup_list().map(func(i: int) -> Button: return ui._sup_tiles[i])
+	var odd: Array = []
+	var prev_y := -INF
+	for t: Button in tabs:
+		var ic: Control = t.icon_node
+		if t.size != arms_tab.size or Rect2(ic.position, ic.size) != Rect2(arms_icon.position, arms_icon.size) or t.name_label.position != arms_name.position \
+				or t.state_label.position != arms_state.position or not t.has_meta("tab") or t.name_label.get_theme_font_size("font_size") != arms_name.get_theme_font_size("font_size") \
+				or t.state_label.get_theme_font_size("font_size") != arms_state.get_theme_font_size("font_size"):
+			odd.append("%s %s ikona %s" % [t.kind, str(t.size), str(Rect2(ic.position, ic.size))])
+		if t.global_position.y <= prev_y or absf(t.global_position.x - (tabs[0] as Button).global_position.x) > 0.5:
+			odd.append("%s poza kolumną" % t.kind)
+		prev_y = t.global_position.y
+	check("Z1: lista przedmiotów = zakładki listy broni (%s, ikona %s, nazwa %s, stan %s) w jednej kolumnie %s" % [str(arms_tab.size), str(Rect2(arms_icon.position, arms_icon.size)),
+		str(arms_name.position), str(arms_state.position), str(odd)], odd.is_empty() and tabs.size() == 3 and arms_tab.custom_minimum_size == Widgets.TAB_SIZE)
+	var lit: Array = tabs.filter(func(t: Button) -> bool: return (t.get_meta("tab") as Widgets.SideTab).lit)
+	var medkit: Button = ui._sup_tiles[ui._supply_kinds().find("medkit")]
+	ui._select_supply(ui._supply_kinds().find("medkit"))
+	await _settle(ui, 2)
+	check("Z1: wybrana zakładka wysunięta (jedna), zapas w linii stanu „%s”" % medkit.state_label.text,
+		lit.size() == 1 and (medkit.get_meta("tab") as Widgets.SideTab).lit and medkit.state_label.text == "%d / %d" % [Arsenal.get_throwable("medkit"), int(Throwables.KINDS["medkit"]["max"])]
+		and not medkit.price_label.visible and not medkit.bar.visible)
+	var note: PackedStringArray = ui._sup_note.text.split("\n")
+	check("Z1: pod listą dwa krótkie wiersze — granaty i miny na stole pirotechnicznym, amunicja w prasie: %s" % str(note),
+		ui._sup_note.is_visible_in_tree() and note.size() == 2 and note[0] == tr("Grenades, mines, 40 mm → pyrotechnics table") and note[1] == tr("Special ammo → reloading press"))
+	# stała szerokość karty dla każdego przedmiotu po angielsku i po polsku
+	var widths := {}
+	var widest := 0.0
+	var keep_loc := TranslationServer.get_locale()
+	for loc in ["en", "pl"]:
+		TranslationServer.set_locale(loc)
+		for i in ui._sup_list():
+			ui._select_supply(int(i))
+			await frames(2)
+			ui._card.custom_minimum_size.x = 0.0
+			widest = maxf(widest, ui._card.get_combined_minimum_size().x)
+			await _settle(ui, 2)
+			widths[snappedf(ui._card.size.x, 0.5)] = true
+	TranslationServer.set_locale(keep_loc)
+	check("Z1: karta ZAOPATRZENIE o stałej szerokości dla każdego przedmiotu (EN, PL): %s, najszersza treść %.0f ≤ %.0f" % [str(widths.keys()), widest, ui.BENCH_CARD_W],
+		widths.size() == 1 and widest <= ui.BENCH_CARD_W and is_equal_approx(float(widths.keys()[0]), ui.BENCH_CARD_W))
+	ui._set_page(0)
+	await _settle(ui)
+	check("Z1: powrót TAB do ARMS — ujęcie i karta bez zmian", ui.focus_band().distance_to(arms_band) < 0.002 and absf(ui._card.position.x - arms_rect.position.x) < 1.0)
+	ui.close()
+	Settings.reliability_idx = saved_rel
 
 ## Pieczątka `st` na kartce nie zachodzi na napisy (szerokość samego tekstu) ani na `solid`: [] albo nazwa pierwszego zasłoniętego.
 func _stamp_hits(st: Control, root: Control, solid: Array = []) -> Array:
