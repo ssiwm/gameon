@@ -17,6 +17,7 @@ const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const ServiceView := preload("res://scripts/stations/service_view.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const Actions := preload("res://scripts/actions.gd")
 const Perks := preload("res://scripts/perks.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 var total := 0
@@ -2422,6 +2423,35 @@ func _service_clarity() -> void:
 	ui._jobs["clean"].gui_input.emit(click)
 	check("K3: klik w wiersz wybiera czynność (czyszczenie obwiedzione, przycisk „%s”)" % ui._action.text,
 		String(ui._options(Weapons.M83)[ui._opt]["id"]) == "clean" and ui._jobs["clean"].lit and not ui._jobs["springs"].lit and ui._action.modulate.a > 0.5)
+	Profile.worn = {}
+	# K4: taśma tylko z klawiszami, które teraz coś robią
+	var pad := Actions.pad_mode
+	var enter: String = ui._cap("menu_accept", pad)
+	var job_keys: String = tr("%s job") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))
+	var ops3: Array = ui._options(Weapons.M83)
+	ui._pick_opt(ops3.find({"slot": "service", "id": "clean"}))
+	var tape: String = ui._controls_hint()
+	check("K4: brudna broń — taśma „%s”: ENTER z nazwą czynności, bez A / D (jedna czynność do zrobienia)" % tape.replace(StationKit.KEY_OPEN, "[").replace(StationKit.KEY_CLOSE, "]"),
+		tape.contains(tr("%s hold: clean") % enter) and not tape.contains(job_keys) and ui._hint.text == StationKit.tape_text(tape))
+	Profile.cond = {}
+	ui._refresh()
+	tape = ui._controls_hint()
+	check("K4: czysta broń — taśma bez ENTER i bez A / D", not tape.contains(enter) and not tape.contains(job_keys) and tape.contains(tr("%s close") % ui._cap("menu_back", pad)))
+	Profile.cond = {"m83": 35.0}
+	Profile.worn = {"m83": {"barrel": 10.0}}
+	ui._pick_opt(ops3.find({"slot": "service", "id": "barrel"}))
+	tape = ui._controls_hint()
+	check("K4: wymiana przed progiem — taśma bez ENTER", not tape.contains(enter) and ui._action.modulate.a == 0.0)
+	Profile.worn = {"m83": {"springs": 65.0}}
+	var bank0: int = Scrap.bank
+	Scrap.bank = 999
+	ui._pick_opt(ops3.find({"slot": "service", "id": "springs"}))
+	tape = ui._controls_hint()
+	check("K4: sprężyny do wymiany i brudna broń — A / D i „%s”" % (tr("%s replace springs") % "ENTER"), tape.contains(job_keys) and tape.contains(tr("%s replace springs") % enter))
+	Scrap.bank = 5
+	ui._refresh()
+	check("K4: brak złomu na wymianę — taśma bez ENTER", not ui._controls_hint().contains(enter))
+	Scrap.bank = bank0
 	Profile.worn = {}
 	ui.close()
 	Profile.cond = {}

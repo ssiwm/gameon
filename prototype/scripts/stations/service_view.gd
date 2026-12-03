@@ -375,7 +375,33 @@ func _on_service_result(w: int, part: String, ok: bool, reason: String) -> void:
 			ui._say("Cannot do that.", UiTheme.DANGER)
 	ui._refresh()
 
-## Taśma sterowania stołu konserwacji (workshop_ui.gd `_controls_hint` wybiera widok stanowiska).
+## Taśma sterowania stołu konserwacji (workshop_ui.gd `_controls_hint` wybiera widok stanowiska). K4 (SERVICE_CLARITY_PLAN.md): tylko
+## klawisze, które teraz coś robią — broń zawsze; czynność, gdy jest więcej niż jedna do wyboru; [ENTER] z nazwą czynności tylko, gdy
+## wybraną da się wykonać (przycisk widoczny, złomu dość); wyjście.
 func hint(pad: bool) -> String:
-	return tr("%s gun   ·   %s instrument   ·   %s hold: clean / replace   ·   %s close   ·   or click") % [
-		ui._cap("menu_up", pad) + " " + ui._cap("menu_down", pad), ui._cap("menu_left", pad) + " " + ui._cap("menu_right", pad), ui._cap("menu_accept", pad), ui._cap("menu_back", pad)]
+	var parts: Array = [tr("%s weapon") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))]
+	var w := int(ui.LIST[ui._sel])
+	var ops: Array = ui._options(w)
+	if ops.filter(func(o: Dictionary) -> bool: return _doable(w, String(o["id"]))).size() > 1:
+		parts.append(tr("%s job") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad)))
+	var verb := _accept_verb(ops)
+	if verb != "":
+		parts.append(verb % ui._cap("menu_accept", pad))
+	parts.append(tr("%s close") % ui._cap("menu_back", pad))
+	return " · ".join(parts)
+
+## Czy czynność `id` przy broni `w` ma teraz sens: czyszczenie — broń brudna (albo już się czyści), część — od progu wymiany.
+func _doable(w: int, id: String) -> bool:
+	var key := String(Weapons.def(w).key)
+	if id == "clean":
+		return Profile.clean_time(key) > 0.0 or ui._clean_w == w
+	return id in Profile.WEAR_PARTS and Profile.service_due(key, id)
+
+## Co zrobi [ENTER] przy wybranym wierszu („%s przytrzymaj: wyczyść”, „%s wymień lufę”); "" — nic (przycisk schowany, brak złomu).
+func _accept_verb(ops: Array) -> String:
+	if ui._action == null or ui._action.modulate.a < 0.5 or ui._action.disabled or ui._opt < 0 or ui._opt >= ops.size():
+		return ""
+	var id := String(ops[ui._opt]["id"])
+	if id in Profile.WEAR_PARTS and Scrap.enabled() and Scrap.bank < int(Scrap.SERVICE_COST[id]):
+		return ""
+	return {"clean": tr("%s hold: clean"), "barrel": tr("%s replace barrel"), "springs": tr("%s replace springs")}.get(id, "")
