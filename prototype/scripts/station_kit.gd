@@ -196,6 +196,7 @@ class Stamp extends Control:
 	var place := Callable()               ## środek od góry liczony przy rysowaniu (karta układa się dopiero po odświeżeniu); pusty — `top`
 	var font_size := 15
 	var tilt := -9.0                      ## przechył [°]
+	var held := false                     ## pieczątka stała (`hold`), nie odbita na chwilę (`play`)
 	var _a := 0.0
 	var _k := 1.0
 	var _tw: Tween
@@ -206,6 +207,7 @@ class Stamp extends Control:
 		if _tw != null and _tw.is_running():
 			_tw.kill()
 		text = t
+		held = t != ""
 		_a = 1.0 if t != "" else 0.0
 		_k = 1.0
 		queue_redraw()
@@ -221,6 +223,7 @@ class Stamp extends Control:
 		return Rect2(_centre(b.x) - s * 0.5, s)
 	func play(t: String) -> void:
 		text = t
+		held = false
 		if _tw != null and _tw.is_running():
 			_tw.kill()
 		_tw = create_tween()

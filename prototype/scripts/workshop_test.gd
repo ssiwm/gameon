@@ -14,6 +14,8 @@ const MountJob := preload("res://scripts/mount_job.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const SupplyArtRef := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
+const ServiceView := preload("res://scripts/stations/service_view.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 const Perks := preload("res://scripts/perks.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 var total := 0
@@ -1460,7 +1462,7 @@ func _work_mode() -> void:
 	ui.tick_clean(ui._clean_total + 0.1)
 	check("tryb pracy: pełne czyszczenie %.0f%% i powrót karty" % Profile.condition("m83"), not ui.work_mode() and Profile.condition("m83") >= Profile.clean_cap("m83") - 0.5)
 	var stamp: Control = ui._arms_paper.get_meta("stamp")
-	var row: Node = ui._d_panel.get_children().filter(func(c: Node) -> bool: return c is GridContainer)[0].get_child(0)
+	var row: Node = ui._d_panel.get_child(0).get_meta("cond")             # K2: stan w wierszu nazwy
 	check("druk: po czyszczeniu pieczątka „%s”, stary stan przekreślony (%s → %s)" % [stamp.text, row.old.text if row.old != null else "—", row.value.text],
 		stamp.text == tr("SERVICEABLE") and row.old != null and row.old.text == "50%" and row.value.text == "%d%%" % int(Profile.condition("m83")))
 	check("druk: pieczątka nie zachodzi na wpisy ani skale %s" % str(_stamp_hits(stamp, ui._arms_paper, ui._gauges.values())), _stamp_hits(stamp, ui._arms_paper, ui._gauges.values()).is_empty())
@@ -2357,6 +2359,36 @@ func _service_clarity() -> void:
 				framing.append("%.2f %s %.2f–%.2f y %.2f" % [aspect, key, x0, x1, a.y])
 	check("K1: broń na płótnie w pasie obok karty (16:9, 21:9, 16:10; pas %.2f–%.2f przy tym oknie), karabin ≥ 55%% pasa %s" % [band.x, band.y, str(framing)],
 		framing.is_empty() and band.y - band.x > 0.4)
+	# K2: każda informacja raz — bez mety ławy, numer tylko na tabliczce, stan w wierszu nazwy, zakładki bez „%”
+	ui._select(ui.LIST.find(Weapons.M83))
+	ui._pick_opt(0)
+	await frames(2)
+	var nrow: Node = ui._d_panel.get_child(0)
+	var cond_row = nrow.get_meta("cond", null)
+	check("K2: bez mety ławy i tytułu karty — nazwa i stan w jednym wierszu (%s · %s)" % [nrow.get_meta("name").text if nrow.has_meta("name") else "—", cond_row.value.text if cond_row != null else "—"],
+		not ui._d_tag.is_visible_in_tree() and not ui._d_title.is_visible_in_tree() and nrow.has_meta("name") and nrow.get_meta("name").text == "M-83"
+		and cond_row != null and cond_row.value.text == "35%" and cond_row.value.get_theme_color("font_color") == ServiceView.RED)
+	check("K2: stan raz — bez wiersza „Condition” w formularzu", ui._d_panel.get_children().filter(func(c: Node) -> bool: return c is GridContainer)
+		.all(func(g: Node) -> bool: return g.get_children().all(func(r: Node) -> bool: return not (r is Widgets.FormRow and (r.get_child(0) as Label).text == tr("Condition")))))
+	check("K2: nagłówek druku bez numeru ewidencyjnego („%s”)" % ui._svc_head.code.text, ui._svc_head.code.text == "" and ui._svc_head.title.text == tr("WEAPON MAINTENANCE CARD"))
+	var pct: Array = ui._svc_tabs.get_children().filter(func(t: Control) -> bool: return t.visible and (t as Button).text.contains("%")).map(func(t: Button) -> String: return t.text)
+	check("K2: zakładki bez procentów %s, pilna M-83 z czerwonym rogiem" % str(pct), pct.is_empty() and (ui._svc_tabs.get_child(ui._sel) as Widgets.FolderTab).urgent)
+	var st: StationKit.Stamp = ui._arms_paper.get_meta("stamp")
+	var adv_line: Label = ui._d_panel.get_children().filter(func(c: Node) -> bool: return c.has_meta("advice"))[0]
+	var dirty_h: float = ui._arms_paper.get_combined_minimum_size().y
+	check("K2: brudna broń — wpis zalecenia, przycisk, bez stałej pieczątki", adv_line.text.strip_edges() != "" and ui._action.modulate.a > 0.5 and not st.held)
+	Profile.cond = {}
+	ui._refresh()
+	await frames(2)
+	adv_line = ui._d_panel.get_children().filter(func(c: Node) -> bool: return c.has_meta("advice"))[0]
+	var clean_h: float = ui._arms_paper.get_combined_minimum_size().y
+	check("K2: sprawna broń — sama pieczątka „%s”, bez wpisu i bez przycisku" % st.text,
+		st.held and st.text == tr("SERVICEABLE") and adv_line.text.strip_edges() == "" and ui._action.modulate.a == 0.0)
+	check("K2: karta tej samej wysokości przy broni czystej i brudnej (%.0f / %.0f)" % [clean_h, dirty_h], absf(clean_h - dirty_h) < 0.5)
+	check("K2: pieczątka nie zachodzi na wpisy ani skale %s" % str(_stamp_hits(st, ui._arms_paper, ui._gauges.values())), _stamp_hits(st, ui._arms_paper, ui._gauges.values()).is_empty())
+	Profile.cond = {"m83": 35.0}
+	ui._refresh()
+	check("K2: broń znów brudna — stała pieczątka schodzi, przycisk wraca", not st.held and ui._action.modulate.a > 0.5)
 	ui.close()
 	Profile.cond = {}
 	Settings.reliability_idx = saved_rel
@@ -2434,7 +2466,7 @@ func _service_card() -> void:
 	ui._refresh()
 	var adv: Dictionary = ui._service_advice(Weapons.M83)
 	var ops: Array = ui._options(Weapons.M83)
-	var top: Label = ui._d_panel.get_child(0) as Label
+	var top: Label = ui._d_panel.get_children().filter(func(c: Node) -> bool: return c.has_meta("advice"))[0] as Label
 	check("zalecenie: zmęczone sprężyny (czyszczenie do 67%%) są pilne, kursor na ich wierszu: %s" % str(adv),
 		int(adv.get("level", -9)) == 2 and String(adv.get("id", "")) == "springs" and String(ops[ui._opt]["id"]) == "springs" and top != null and top.text == String(adv["text"]))
 	var tile = ui._tiles[ui._sel]
