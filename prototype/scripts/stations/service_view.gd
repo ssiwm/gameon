@@ -402,8 +402,7 @@ func build_labels() -> void:
 	labels.visible = false
 	labels.draw.connect(func() -> void:
 		for l: Array in _label_lines:
-			labels.draw_line(l[0], l[1], Color(UiTheme.TEXT, 0.55), 1.0, true)
-			labels.draw_circle(l[0], 2.5, Color(UiTheme.TEXT, 0.8)))
+			Widgets.draw_label_line(labels, l[0], l[1]))             # Z5: wspólny szablon etykiet w świecie
 	ui.add_child(labels)
 
 func hide_labels() -> void:
@@ -535,28 +534,11 @@ func sync_labels() -> void:
 			var b := Button.new()
 			b.focus_mode = Control.FOCUS_NONE
 			b.text = "%s  %d%%" % [r.title.text, now]
-			b.add_theme_font_override("font", UiTheme.heading_font())
-			b.add_theme_font_size_override("font_size", 15)
-			for s in ["normal", "hover", "pressed", "focus"]:
-				var sb := StyleBoxFlat.new()
-				sb.bg_color = Color(0.02, 0.02, 0.02, 0.62 if s != "hover" else 0.78)
-				sb.border_color = UiTheme.ACCENT if r.lit else Color(UiTheme.TEXT, 0.7)
-				sb.set_border_width_all(2 if r.lit else 1)
-				sb.content_margin_left = 6
-				sb.content_margin_right = 6
-				b.add_theme_stylebox_override(s, sb)
-			for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-				b.add_theme_color_override(c, UiTheme.ACCENT if r.lit else UiTheme.TEXT)
-			b.set_meta("lit", r.lit)
+			Widgets.world_label(b, r.lit)                        # Z5: wspólny szablon etykiet w świecie (ARMS, konserwacja, zaopatrzenie)
+			b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
 			b.set_meta("urgent", _urgent(key, id))
 			if bool(b.get_meta("urgent")):                       # czerwona kropka przy pilnej (jak róg zakładki)
-				var dot := Control.new()
-				dot.name = "UrgentDot"
-				dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				dot.draw.connect(func() -> void:
-					dot.draw_circle(Vector2.ZERO, 5.0, Color(0, 0, 0, 0.7))
-					dot.draw_circle(Vector2.ZERO, 3.8, UiTheme.DANGER))
-				b.add_child(dot)
+				Widgets.label_dot(b, true, "UrgentDot")
 			var oi: int = ops.find({"slot": "service", "id": id})
 			if oi >= 0:
 				b.pressed.connect(ui._pick_opt.bind(oi))

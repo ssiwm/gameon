@@ -49,6 +49,13 @@ const VISE_FLIP := ["kilof"]
 ## (pod kolbą); przednia krawędź blatu na z 4,3 px
 const MOUNT_NEW := Vector3(1.2, 13.1, 3.7)
 const MOUNT_OLD := Vector3(-6.0, 13.1, 3.7)
+## SUPPLY_CLARITY_PLAN.md Z5: przedmioty zaopatrzenia leżą rzędem na blacie przed imadłem (bliższym kamerze brzegiem w ITEMS_FRONT, środek rzędu
+## w ITEMS_X) w naturalnej wielkości — najdłuższy wymiar w metrach (apteczka ok. 30 cm, SOWA ok. 20 cm, zestaw ok. 25 cm)
+const ITEMS_X := -1.5
+const ITEMS_FRONT := Vector3(0.0, 13.1, 4.0)
+const ITEMS_GAP := 0.07                            ## m między przedmiotami
+const ITEM_SIZE := {"medkit": 0.30, "scanner": 0.20, "cleankit": 0.25, "defib": 0.28}
+const ITEM_MODELS := {"medkit": "medkit", "scanner": "scanner", "cleankit": "cleankit", "defib": "defib"}
 const LOCKER_N := 4                                ## locker_row: szafek w rzędzie (station_furniture.py LOCKER_N)
 const LOCKER_W := 0.476 / PX                       ## szerokość szafki [px modelu] (LOCKER_W)
 const LOCKER_X0 := -LOCKER_N * LOCKER_W * 0.5      ## lewy brzeg rzędu [px modelu]
@@ -84,6 +91,11 @@ var door_items: Array = []                   ## wizytówki i kartka R4 przypięt
 var inner_lights: Array = []                 ## szafka: ciepłe światło we wnętrzu każdej szafki — świeci, gdy drzwi są otwarte (LOCKER_PLAN.md L3)
 var table: CleanTable                        ## stół konserwacji: broń pracującego na blacie (przebudowywana z `holder`)
 var mount: MountTable                        ## ława: montaż części w broni w imadle (SERVICE_WORK_PLAN.md E5), póki stara część leży na filcu
+var bench_items: Array = []                  ## SUPPLY_CLARITY_PLAN.md Z5: przedmioty zaopatrzenia na blacie (zakładka ZAOPATRZENIE u pracującego lokalnie)
+var bench_item_sel := ""                     ## Z5: wybrany przedmiot (poświata, jak gniazdo w ARMS)
+var bench_item_glow := true                  ## Z5: „Reduce effects” — bez poświaty
+var _item_nodes := {}                        ## Z5: rodzaj → węzeł przedmiotu na blacie
+var _item_glow: ShaderMaterial
 var bench_preview := ""                      ## BENCH_WORLD_PLAN.md B2: część pod kursorem karty ARMS leży na filcu (tylko u pracującego lokalnie, D4)
 var _preview_node: Node3D
 var _mount_act := ""                         ## `station_act` montażu, z którego zbudowano `mount`
@@ -279,6 +291,7 @@ func _rebuild() -> void:
 			var p := worker()
 			if p == null or not _build_worker_vise(p):
 				_build_bench()
+			_place_items()                                       # Z5: przedmioty zakładki ZAOPATRZENIE na blacie
 		"service":
 			var p := worker()
 			if p != null:
@@ -518,6 +531,78 @@ func _place_preview() -> void:
 	var spot := _at(0, MOUNT_NEW)
 	n.position += Vector3(spot.x - b.position.x, spot.y + 0.004 - b.position.y, spot.z - b.end.z)
 	_preview_node = n
+
+## Z5: przedmioty `kinds` z zakładki ZAOPATRZENIE na blacie ([] — zabiera), `sel` świeci (gdy `glow`); karta woła co klatkę, przebudowa tylko
+## przy zmianie listy, poświata przy zmianie wyboru.
+func set_bench_items(kinds: Array, sel: String, glow := true) -> void:
+	if kinds != bench_items or (not kinds.is_empty() and _item_nodes.values().any(func(n) -> bool: return not is_instance_valid(n))):
+		bench_items = kinds.duplicate()
+		bench_item_sel = sel
+		bench_item_glow = glow
+		_place_items()
+		return
+	if sel != bench_item_sel or glow != bench_item_glow:
+		bench_item_sel = sel
+		bench_item_glow = glow
+		_glow_items()
+
+## Przedmioty rzędem na blacie przed imadłem w kolejności listy karty, każdy dłuższym bokiem wzdłuż blatu, w naturalnej wielkości.
+func _place_items() -> void:
+	for n in _item_nodes.values():
+		if is_instance_valid(n):
+			(n as Node).queue_free()
+			if (n as Node).get_parent() != null:
+				(n as Node).get_parent().remove_child(n)
+	_item_nodes.clear()
+	if bench_items.is_empty() or mode != "bench" or holder == null or not is_instance_valid(holder):
+		return
+	var nodes: Array = []
+	var total := 0.0
+	for k in bench_items:
+		var m := _model(String(ITEM_MODELS.get(String(k), String(k))))
+		if m == null:
+			continue
+		holder.add_child(m)
+		var b := _bounds_in(m, holder)
+		if b.size.z > b.size.x:                                    # dłuższym bokiem wzdłuż blatu (do kamery szerszy profil)
+			m.rotation.y = PI * 0.5
+			b = _bounds_in(m, holder)
+		var longest := maxf(b.size.x, maxf(b.size.y, b.size.z))
+		m.scale *= float(ITEM_SIZE.get(String(k), 0.25)) / maxf(longest, 0.001)
+		m.name = "Supply_%s" % String(k)
+		nodes.append([String(k), m])
+		total += _bounds_in(m, holder).size.x
+	total += ITEMS_GAP * maxf(0.0, nodes.size() - 1.0)
+	var front := _at(0, ITEMS_FRONT)
+	var x := _at(0, Vector3(ITEMS_X, 0.0, 0.0)).x - total * 0.5
+	for e in nodes:
+		var m: Node3D = e[1]
+		var b := _bounds_in(m, holder)
+		m.position += Vector3(x - b.position.x, front.y + 0.003 - b.position.y, front.z - b.end.z)
+		x += b.size.x + ITEMS_GAP
+		_item_nodes[e[0]] = m
+	_glow_items()
+
+## Poświata wybranego przedmiotu (shader gniazd ARMS, GunStage.GLOW_SHADER); „Reduce effects” — bez.
+func _glow_items() -> void:
+	if _item_glow == null:
+		var sh := Shader.new()
+		sh.code = preload("res://scripts/gun_stage.gd").GLOW_SHADER
+		_item_glow = ShaderMaterial.new()
+		_item_glow.shader = sh
+		_item_glow.set_shader_parameter("strength", 0.3)
+	for k in _item_nodes:
+		var n: Node3D = _item_nodes[k]
+		if not is_instance_valid(n):
+			continue
+		var on := bench_item_glow and String(k) == bench_item_sel
+		for mi in n.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).material_overlay = _item_glow if on else null
+
+## Z5: węzeł przedmiotu `kind` na blacie (etykiety karty, testy) albo null.
+func item_node(kind: String) -> Node3D:
+	var n = _item_nodes.get(kind)
+	return n if n != null and is_instance_valid(n) else null
 
 ## Część pod kursorem na filcu (testy, karteczka zmian w workshop_ui.gd) albo null.
 func preview_node() -> Node3D:

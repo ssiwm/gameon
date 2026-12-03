@@ -397,6 +397,7 @@ func _ready() -> void:
 	_world_slots.visible = false
 	add_child(_world_slots)
 	_v_service.build_labels()                                # K5: etykiety czynności nad bronią na stole konserwacji
+	_v_supply.build_item_labels()                            # Z5: etykiety przedmiotów zaopatrzenia na blacie ławy
 	_world_tag = PanelContainer.new()                        # B2: karteczka zmian przy części leżącej na filcu
 	_world_tag.add_theme_stylebox_override("panel", UiTheme.paper_box())
 	_world_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -767,6 +768,7 @@ func close() -> void:
 	if not _open:
 		return
 	_v_service.hide_labels()
+	_v_supply.hide_items()                                   # Z5: blat ławy bez przedmiotów zaopatrzenia
 	_unbind_station()
 	if _mode == "locker":
 		_station_sound("locker_close", 1, -4.0)           # przed `_set_working("")` — dźwięk jeszcze przy szafkach
@@ -866,6 +868,7 @@ func _process(delta: float) -> void:
 	_world_glow(immersive and not work_mode() and _insp_k <= 0.0)
 	_world_preview(immersive and not work_mode() and _insp_k <= 0.0)
 	_v_service.sync_labels()
+	_v_supply.sync_items()
 
 func _exit_tree() -> void:
 	if _open:

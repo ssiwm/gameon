@@ -12,6 +12,7 @@ Przy okazji: dwie różne „apteczki” wyglądają identycznie (§5, etapy A1�
 - Z2 — rola jednym zdaniem, formularz zapasu „teraz → po”, darmowy przydział słowami, klawisz użycia; bez miniatury, podtytułu i opisu (1.7.771).
 - Z3 — zakup z paska akcji ARMS, ZŁOM „teraz → po”, KOMPLET bez martwego przycisku, brakująca kwota z postępem; prasa i pirotechnika ten sam pasek (1.7.772).
 - Z4 — taśma tylko z klawiszami, które teraz coś robią: [ENTER] z czynnością przy czynnym pasku, zapalnik przy granatach, „W / S przedmiot” i „TAB broń” na ławie (1.7.773) (1.7.773).
+- Z5 — przedmioty na blacie przed imadłem (kolejność listy, naturalna wielkość, wybrany świeci), etykiety „NAZWA  zapas / max” z kropką przy 0 i klikiem; wspólny szablon etykiet w świecie dla ARMS, konserwacji i zaopatrzenia (1.7.774) (1.7.774).
 
 Makieta (render 1.7.769 ławy z kartą ZAOPATRZENIE z boku, przedmiotami na blacie i trzema stanami karty) powstała w rozmowie
 z 2026-12-03 i leży poza repo.
