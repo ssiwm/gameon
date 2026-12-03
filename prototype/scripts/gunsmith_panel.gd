@@ -129,9 +129,7 @@ func _ready() -> void:
 	rack_modes.add_theme_constant_override("separation", 2)
 	rack_box.add_child(rack_modes)
 	_rack_carried = _button(tr("CARRIED"), func(): _set_rack(false))
-	_rack_carried.tooltip_text = tr("Weapons you carry.")
 	_rack_all = _button(tr("ALL"), func(): _set_rack(true))
-	_rack_all.tooltip_text = tr("The full armoury, including weapons you do not carry.")
 	for b in [_rack_carried, _rack_all]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rack_modes.add_child(b)
@@ -151,7 +149,6 @@ func _ready() -> void:
 	_title = UiTheme.heading("", 17, UiTheme.ACCENT)
 	head.add_child(_title)
 	_sets = _button(tr("Sets"), func(): slot_selected.emit("preset"))
-	_sets.tooltip_text = tr("Your saved sets of parts for this gun.")
 	_sets.visible = false
 	head.add_child(_sets)
 	_inspect = _button(tr("Inspect"), func(): inspect_requested.emit())
@@ -213,7 +210,7 @@ func _ready() -> void:
 	_meta = UiTheme.ink("", 8, UiTheme.TEXT)                 # C4: stan i nabój w pasku identyfikacji (jasno na ciemnym tle)
 	_meta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	# stała szerokość karty: stan i nabój w wierszu nazwy broni (obok niej jest miejsce), pasek identyfikacji ma tylko zabójstwa i wprawę;
-	# bardzo długi nabój tnie się z wielokropkiem (pełny w podpowiedzi), zamiast poszerzać kartę
+	# bardzo długi nabój tnie się z wielokropkiem, zamiast poszerzać kartę
 	_meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_meta.clip_text = true
 	_meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -221,7 +218,6 @@ func _ready() -> void:
 	var meta_pad := StyleBoxEmpty.new()                     # odstęp od nazwy broni
 	meta_pad.content_margin_left = 10
 	_meta.add_theme_stylebox_override("normal", meta_pad)
-	_meta.mouse_filter = Control.MOUSE_FILTER_PASS
 	head.add_child(_meta)
 	head.move_child(_meta, _title.get_index() + 1)
 	# C3: metryka w jednym rzędzie (VU, zabójstwa, wprawa), na wąskiej karcie zawija się — słupki porównania mieszczą się bez przewijania
@@ -262,7 +258,6 @@ func _ready() -> void:
 	_ident.add_child(mastery_box)
 	_mastery_cap = UiTheme.mono(UiTheme.ink("", 7, UiTheme.MUTED))
 	_mastery_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_mastery_cap.mouse_filter = Control.MOUSE_FILTER_PASS                       # podpowiedź: co daje stopień wprawy (C2)
 	mastery_box.add_child(_mastery_cap)
 	_mastery = MasteryRings.new()
 	_mastery.empty = UiTheme.MUTED
@@ -382,7 +377,6 @@ func _new_dot(at: Vector2) -> Control:
 	d.color = UiTheme.ACCENT
 	d.position = at
 	d.size = Vector2(6, 6)
-	d.tooltip_text = tr("New")
 	return d
 
 func _clear(node: Node) -> void:
@@ -394,7 +388,6 @@ func present(data: Dictionary) -> void:
 	_payload = data
 	_title.text = String(data["name"])
 	_meta.text = String(data["meta"])
-	_meta.tooltip_text = "\n".join([String(data["meta"]), String(data["tag"])].filter(func(t: String) -> bool: return t != ""))
 	# C2: „AKTUALNY MONTAŻ” znika (mówi to pieczątka „na broni” w zamówieniu); stan zostaje dla podglądu, blokady i oczekiwania
 	_state.text = tr("AWAITING CONFIRMATION") if bool(data["pending"]) else (tr("LOCKED WEAPON") if not bool(data["unlocked"]) else (tr("PREVIEW · NOT FITTED") if bool(data["preview"]) else ""))
 	_state.visible = _state.text != ""
@@ -420,14 +413,13 @@ func _present_record() -> void:
 		_vu_meter.value = (nxt if changed else now) / 100.0
 		_vu_meter.ghost = now / 100.0 if changed else -1.0
 		_vu_meter.fill = (UiTheme.OK if nxt < now else UiTheme.DANGER) if changed else UiTheme.TEXT
-		_vu_text.text = (tr("One magazine: %d%% → %d%% noise") % [roundi(now), roundi(nxt)]) if changed else tr("One magazine: %d%% noise, from silence") % roundi(now)
+		_vu_text.text = (tr("Full-magazine burst: Attention %d%% → %d%%") % [roundi(now), roundi(nxt)]) if changed else tr("A full-magazine burst raises Attention to %d%%") % roundi(now)
 	var k := int(_payload.get("kills", 0))
 	_tally_cap.text = tr("KILLS · %d") % k
 	(_tally as Tally).count = k
 	_tally.queue_redraw()
 	var ml := int(_payload.get("mastery", 0))
 	_mastery_cap.text = tr("MASTERY %s · %d / %d") % [["0", "I", "II", "III", "IV", "V"][clampi(ml, 0, 5)], int(_payload.get("mastery_points", 0)), int(_payload.get("mastery_next", 0))]
-	_mastery_cap.tooltip_text = tr("Each mastery level: reload, draw and recoil −2%%. Now: −%d%%.") % int(_payload.get("mastery_bonus", 0))
 	(_mastery as MasteryRings).level = ml
 	_mastery.queue_redraw()
 
@@ -448,7 +440,6 @@ func _present_rack() -> void:
 			continue
 		var b := _button("", func(): weapon_selected.emit(int(record["index"])))
 		b.custom_minimum_size = Vector2(94, 50)                       # podpis stanu nie dotyka dolnej ramki
-		b.tooltip_text = String(record["name"]) + " · " + String(record["status"])
 		_as_tab(b, bool(record["selected"]))                          # zakładka kartoteki (E4; dawniej zawieszka na haku)
 		var icon := GunIcon.new()
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -493,7 +484,6 @@ func _present_slots() -> void:
 		_as_stencil(hotspot, selected)                                # gniazdo jako szablon na macie (ST-01)
 		if world:
 			hotspot.add_theme_font_size_override("font_size", 15)     # nad bronią w świecie — nakładka bez skali karty
-		hotspot.tooltip_text = b.tooltip_text
 		hotspot.add_theme_color_override("font_color", UiTheme.ACCENT if selected else UiTheme.TEXT)
 		if bool(slot.get("new", false)):                              # C5: kropka „nowe” także na etykiecie gniazda nad bronią
 			var dot := Widgets.NewDot.new()
@@ -533,7 +523,6 @@ func _present_chips() -> void:
 ## Kafel gniazda (C4): numer i nazwa, pod spodem zamontowana część, w rogu „kupione / wszystkie” albo kropka „nowe”.
 func _slot_tile(i: int, slot: Dictionary, selected: bool) -> Button:
 	var b := _button("", func(): slot_selected.emit(String(slot["id"])))
-	b.tooltip_text = String(slot["name"]) + " · " + String(slot["fitted"])
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.custom_minimum_size.y = SLOT_TILE_H
 	b.clip_contents = true
@@ -557,7 +546,6 @@ func _slot_tile(i: int, slot: Dictionary, selected: bool) -> Button:
 	var corner := UiTheme.ink(tr("new") if bool(slot.get("new", false)) else "%d/%d" % [int(slot.get("owned", 0)), int(slot.get("total", 0))], 7,
 		UiTheme.ACCENT if bool(slot.get("new", false)) else UiTheme.MUTED)
 	corner.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	corner.tooltip_text = tr("Parts bought / all parts for this slot")
 	head.add_child(corner)
 	var fit := UiTheme.ink(String(slot["fitted"]), 7, UiTheme.MUTED)
 	fit.clip_text = true
@@ -594,8 +582,6 @@ func _present_parts() -> void:
 				UiTheme.INK_GAIN if int(delta[2]) > 0 else (UiTheme.INK_COST if int(delta[2]) < 0 else UiTheme.INK_MUTED)])
 		var b := Widgets.OrderRow.new(_parts.get_child_count() + 1, String(record["name"]), notes, String(record["status"]),
 			UiTheme.INK_GAIN if bool(record["fitted"]) else UiTheme.INK_MUTED, int(record["index"]) == int(_payload["option"]), String(record.get("role", "")))
-		b.tooltip_text = " · ".join([String(record["name"])] + ([String(record["role"])] if String(record.get("role", "")) != "" else [])
-			+ [String(record["status"])] + notes.map(func(nt: Array) -> String: return String(nt[0])))
 		b.pressed.connect(func(): option_selected.emit(int(record["index"])))
 		if bool(record.get("new", false)):
 			b.add_child(_new_dot(Vector2(14.0, 2.0)))
@@ -619,12 +605,10 @@ func _present_summary() -> void:
 		_present_bars(bars)
 	else:
 		_present_rows()
-	var desc := _ink(String(_payload["description"]), 8)
+	var desc := _ink(String(_payload.get("description_full", _payload["description"]) if _show_details else _payload["description"]), 8)
 	desc.add_theme_font_override("font", UiTheme.whisper_font())
 	desc.custom_minimum_size.x = CARD_ROW_W
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.mouse_filter = Control.MOUSE_FILTER_PASS
-	desc.tooltip_text = String(_payload.get("description_full", ""))             # C3: na karcie jedno zdanie, pełny opis w podpowiedzi
 	_summary.add_child(desc)
 	if bool(_payload.get("buy_note", false)):                                   # C3: eksperyment nic nie kosztuje — kupiona część zostaje
 		var note := _ink(tr("Bought parts stay yours: swapping back later is free."), 7)
@@ -632,9 +616,21 @@ func _present_summary() -> void:
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		note.custom_minimum_size.x = CARD_ROW_W
 		_summary.add_child(note)
+	if _show_details:                                                           # to, co dawniej było w dymkach: skąd liczby i premia wprawy
+		var melee := bool(_payload.get("melee", false))
+		var how := _ink(tr("Configuration only. Handling also depends on the edge and mastery.") if melee
+			else tr("Configuration + loaded ammo. Handling also depends on wear, heat and mastery."), 7)
+		how.add_theme_color_override("font_color", UiTheme.INK_MUTED)
+		how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		how.custom_minimum_size.x = CARD_ROW_W
+		_summary.add_child(how)
+		if int(_payload.get("mastery", 0)) > 0:
+			var mb := _ink(tr("Each mastery level: reload, draw and recoil −2%%. Now: −%d%%.") % int(_payload.get("mastery_bonus", 0)), 7)
+			mb.add_theme_color_override("font_color", UiTheme.INK_MUTED)
+			mb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			mb.custom_minimum_size.x = CARD_ROW_W
+			_summary.add_child(mb)
 	_details.text = (tr("Main changes") if _show_details else tr("All parameters")) + " · " + Actions.text("menu_details")
-	_details.tooltip_text = tr("Configuration only. Handling also depends on the edge and mastery.") if bool(_payload.get("melee", false)) \
-		else tr("Configuration + loaded ammo. Handling also depends on wear, heat and mastery.")
 	_scroll_hint.text = tr("Scroll card: %s") % Actions.cluster(["menu_scroll_up", "menu_scroll_down"], " / ")
 
 ## Słupki porównania (BENCH_CLARITY_PLAN.md C3): najwyżej BARS zmian największych, znacznik = przed (teraz / fabryczna), wypełnienie = po

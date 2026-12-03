@@ -85,7 +85,6 @@ func _build_look() -> HBoxContainer:
 		var pb = Button.new()
 		pb.focus_mode = Control.FOCUS_NONE
 		pb.custom_minimum_size = Vector2(20, 14)
-		pb.tooltip_text = Look.palette_name(pi)
 		pb.pressed.connect(_select_palette.bind(pi))
 		ui._pal_row.add_child(pb)
 		ui._pal_btns.append(pb)
@@ -161,7 +160,6 @@ func _refresh_look() -> void:
 		pb.add_theme_font_size_override("font_size", 7)
 		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			pb.add_theme_color_override(fc, UiTheme.TEXT)
-		pb.tooltip_text = Look.palette_name(pi) + ((" · " + tr("Locked — level %d") % int(d["level"])) if locked else "")
 	var c = Look.with_palette(_look_code(ui._look_sel), ui._look_pal)
 	vw.call("set_code", c)
 	vw.modulate = Color.WHITE if Look.is_unlocked(c, lvl) else Color(0.35, 0.4, 0.45)

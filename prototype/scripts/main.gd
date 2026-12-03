@@ -874,6 +874,12 @@ func _hit_net_step() -> void:
 	if role == "client" and int(target.player_id) != me_id:
 		role = "joiner"
 	if role == "joiner":
+		# Węzeł postaci A powstaje przed pierwszą paczką jej stanu — wtedy ma jeszcze wartości domyślne (seq=0, melee); na wolnym CI
+		# „pre” łapało ten moment. Czekamy na pierwszą paczkę, tak jak host wyżej.
+		for _i in 120:
+			if target._synced:
+				break
+			await get_tree().create_timer(0.25).timeout
 		_hit_net_print(role + " pre", target)
 	if role == "host":
 		# Pierwszą wartość `hit_seq`, jaką host zobaczy z paczki klienta, `player.gd` `_track_hit` przyjmuje bez reakcji. Gdy klient wczytywał

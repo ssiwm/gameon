@@ -452,7 +452,6 @@ func _build_footer() -> Control:
 	_copy_id = Button.new()
 	_copy_id.text = tr("COPY LOBBY ID")
 	W.style_button(_copy_id, "secondary", 20)
-	_copy_id.tooltip_text = tr("Copies the Steam lobby ID to the clipboard — send it to friends (they paste it and press STEAM JOIN)")
 	_copy_id.pressed.connect(func() -> void:
 		var sn := _steam_net()
 		if sn != null and int(sn.get("lobby_id")) != 0:
@@ -463,7 +462,6 @@ func _build_footer() -> Control:
 	_leave = Button.new()
 	_leave.text = tr("LEAVE SESSION")
 	W.style_button(_leave, "secondary", 22)
-	_leave.tooltip_text = tr("Back to the start screen (the host's squad keeps playing if you are a client)")
 	_leave.pressed.connect(func() -> void:
 		close()
 		leave_requested.emit())
@@ -477,7 +475,6 @@ func _build_footer() -> Control:
 	_quit = Button.new()
 	_quit.text = tr("QUIT GAME")
 	W.style_button(_quit, "danger", 22)
-	_quit.tooltip_text = tr("Closes the game (your squad keeps playing if you are the client)")
 	_quit.pressed.connect(_on_quit)
 	f.add_child(_quit)
 	return m
@@ -551,18 +548,15 @@ func _binding_cell(id: String, dev: int, width: float) -> Control:
 	col.add_theme_constant_override("separation", 1)
 	if dev == Actions.DEV_PAD and not Actions.pad_rebindable(id):
 		var axes := UiTheme.label(Actions.text(id, false, dev), 7, UiTheme.MUTED)
-		axes.tooltip_text = tr("Fixed axes")
 		col.add_child(axes)
 		return col
 	if id == "pause" and dev == Actions.DEV_KEY:
 		var escape := UiTheme.label("Esc", 8, UiTheme.MUTED)
-		escape.tooltip_text = tr("Esc is reserved for cancel and pause.")
 		col.add_child(escape)
 	var slots := Actions.editable_slots(id, dev)
 	var add := Button.new()
 	_compact(add)
 	add.text = "+"
-	add.tooltip_text = tr("Add binding")
 	add.custom_minimum_size.x = 18.0
 	add.pressed.connect(_start_capture.bind(id, dev, add, -1))
 	for slot in slots:
@@ -572,7 +566,6 @@ func _binding_cell(id: String, dev: int, width: float) -> Control:
 		var remove := Button.new()
 		_compact(remove)
 		remove.text = "×"
-		remove.tooltip_text = tr("Remove binding")
 		remove.custom_minimum_size.x = 18.0
 		remove.pressed.connect(_request_remove.bind(id, slot))
 		row.add_child(remove)
@@ -589,7 +582,6 @@ func _rebind_button(id: String, dev: int, width: float, slot := -2) -> Button:
 	button.custom_minimum_size.x = width
 	button.clip_text = true
 	button.text = Actions.binding_name(id, slot) if slot >= 0 else Actions.text(id, false, dev)
-	button.tooltip_text = button.text + " · " + tr("Click, then press the new %s") % (tr("key or mouse button") if dev == Actions.DEV_KEY else tr("pad button"))
 	button.pressed.connect(_start_capture.bind(id, dev, button, slot))
 	return button
 

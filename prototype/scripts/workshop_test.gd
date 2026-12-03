@@ -2174,7 +2174,7 @@ func _bench_clarity() -> void:
 	check("C1: wiersz zamówienia z ramką roli", row.role_tag != null and row.role_tag.text == tr("accuracy").to_upper())
 	var k := Profile.kills("p64")
 	check("C2: meta bez wprawy i zabójstw (są kółka i kreski): %s" % wb._meta.text, not wb._meta.text.contains(tr_n("%d kill", "%d kills", k) % k)
-		and not wb._meta.text.contains(tr("Mastery %s") % "") and wb._mastery_cap.tooltip_text != "")
+		and not wb._meta.text.contains(tr("Mastery %s") % ""))
 	check("C2: zamontowana część — bez „AKTUALNY MONTAŻ” i bez przycisku „Zamontowana”", not wb._state.visible and ui._action.modulate.a < 0.01)
 	check("C2: zamówienie wg liczby wierszy (%d)" % (wb._payload["options"] as Array).size(),
 		is_equal_approx(wb._part_scroll.custom_minimum_size.y, wb.ORDER_ROW_H * mini((wb._payload["options"] as Array).size(), wb.ORDER_ROWS)))
@@ -2192,8 +2192,17 @@ func _bench_clarity() -> void:
 	var fr2: Vector2 = wb.bar_fracs(16.0, 13.0, false)
 	check("C3: dłuższy = lepiej dla „mniej = lepiej” i „więcej = lepiej”: %s %s" % [fr, fr2], fr.y > fr.x and fr2.x > fr2.y and is_equal_approx(maxf(fr.x, fr.y), 0.85))
 	var full_desc := String(wb._payload["description_full"])
-	var desc_c3: Label = wb._summary.get_children().filter(func(c: Node) -> bool: return c is Label and (c as Label).tooltip_text == full_desc)[0]
-	check("C3: jedno zdanie opisu części, pełny w podpowiedzi: %s" % desc_c3.text, desc_c3.text.contains(" — ") and desc_c3.text.split("\n")[0].length() < full_desc.length())
+	var lead := String(wb._payload["description"])
+	var desc_c3: Label = wb._summary.get_children().filter(func(c: Node) -> bool: return c is Label and (c as Label).text == lead)[0]
+	check("C3: jedno zdanie opisu części: %s" % desc_c3.text, desc_c3.text.contains(" — ") and desc_c3.text.split("\n")[0].length() < full_desc.length())
+	# bez dymków: pełny opis i skąd liczby — w widoku „Wszystkie parametry”
+	wb._show_details = true
+	wb._present_summary()
+	var how := tr("Configuration + loaded ammo. Handling also depends on wear, heat and mastery.")
+	var in_details: Array = wb._summary.get_children().filter(func(c: Node) -> bool: return c is Label and ((c as Label).text == full_desc or (c as Label).text == how))
+	check("„Wszystkie parametry”: pełny opis części i objaśnienie liczb (dawniej w dymkach)", in_details.size() == 2)
+	wb._show_details = false
+	wb._present_summary()
 	var note_txt := tr("Bought parts stay yours: swapping back later is free.")
 	var has_note: bool = wb._summary.get_children().any(func(c: Node) -> bool: return c is Label and (c as Label).text == note_txt)
 	check("C3: nota o darmowej wymianie przy niekupionej części", bool(wb._payload["buy_note"]) and has_note)
@@ -2213,9 +2222,9 @@ func _bench_clarity() -> void:
 	check("C4: stan obok nazwy broni, zabójstwa i wprawa w pasku identyfikacji pod nią, nie na karcie", wb._meta.get_parent() == wb._title.get_parent() and wb._tally.get_parent().get_parent() == wb._ident
 		and wb._mastery.get_parent().get_parent() == wb._ident and not wb._paper.is_ancestor_of(wb._tally) and wb._meta.text.contains("%"))
 	var tile: Button = null
-	for t in wb._slots.get_children():
-		if (t as Button).tooltip_text.begins_with(tr("Barrel")) or (t as Button).tooltip_text.contains(tr("Long barrel")):
-			tile = t
+	var barrel_i := Parts.slots_of("p64").find("barrel")
+	if barrel_i >= 0 and barrel_i < wb._slots.get_child_count():
+		tile = wb._slots.get_child(barrel_i)
 	var n_barrel: int = Parts.in_slot("p64", "barrel").size() + 1
 	check("C4: kafel Lufy — zamontowana Długa lufa i licznik kupionych (%s)" % (tile.get_meta("corner").text if tile != null else "?"), tile != null
 		and tile.get_meta("fitted").text == tr("Long barrel") and (tile.get_meta("corner").text == tr("new") or tile.get_meta("corner").text.ends_with("/%d" % n_barrel)))
@@ -2258,6 +2267,17 @@ func _bench_clarity() -> void:
 		hidden_with_tag and (not hb.visible or (wb._chips.visible and not clash and wb._chips.get_child_count() == chips.size())))
 	if seen_long:
 		Profile.seen["part:p64_long"] = true
+	# bez dymków w grze: żaden skrypt nie ustawia podpowiedzi (tooltip_text)
+	var with_tips: Array[String] = []
+	var dirs: Array[String] = ["res://scripts"]
+	while not dirs.is_empty():
+		var dir_path: String = dirs.pop_back()
+		for sub in DirAccess.get_directories_at(dir_path):
+			dirs.append(dir_path.path_join(sub))
+		for f in DirAccess.get_files_at(dir_path):
+			if f.ends_with(".gd") and f != "workshop_test.gd" and FileAccess.get_file_as_string(dir_path.path_join(f)).contains("tooltip" + "_text"):
+				with_tips.append(f)
+	check("bez dymków: żaden skrypt nie ustawia podpowiedzi %s" % str(with_tips), with_tips.is_empty())
 	# stała szerokość karty ARMS: ta sama dla każdej broni (po angielsku i po polsku), treść mieści się w BENCH_CARD_W
 	var widths := {}
 	var widest := 0.0
