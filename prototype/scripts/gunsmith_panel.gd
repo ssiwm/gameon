@@ -317,12 +317,7 @@ func stamp_fitted() -> void:
 
 ## Przycisk jako boczna zakładka kartoteki: tło rysuje SideTab (pod napisami), styl przycisku przezroczysty.
 func _as_tab(b: Button, lit: bool) -> void:
-	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
-		b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
-	var tab := Widgets.SideTab.new(lit)
-	b.add_child(tab)
-	b.move_child(tab, 0)
-	b.set_meta("tab", tab)
+	Widgets.side_tab(b, lit)                                       # ten sam szablon co lista przedmiotów zaopatrzenia (SUPPLY_CLARITY_PLAN.md §2a)
 
 ## Napis gniazda na macie jak szablon malarski: ciemne pole z jasną ramką, wybrane w kolorze lampy.
 func _as_stencil(b: Button, selected: bool) -> void:
@@ -439,7 +434,7 @@ func _present_rack() -> void:
 		if not _show_all and not bool(record["carried"]):
 			continue
 		var b := _button("", func(): weapon_selected.emit(int(record["index"])))
-		b.custom_minimum_size = Vector2(94, 50)                       # podpis stanu nie dotyka dolnej ramki
+		b.custom_minimum_size = Widgets.TAB_SIZE                      # podpis stanu nie dotyka dolnej ramki
 		_as_tab(b, bool(record["selected"]))                          # zakładka kartoteki (E4; dawniej zawieszka na haku)
 		var icon := GunIcon.new()
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -448,13 +443,13 @@ func _present_rack() -> void:
 		icon.set_gun(int(record["row"]), record["color"], Color.WHITE)
 		b.add_child(icon)
 		var label := UiTheme.ink(String(record["name"]), 9, UiTheme.INK)
-		label.position = Vector2(14, 26)
+		label.position = Widgets.TAB_NAME
 		b.add_child(label)
 		var status := UiTheme.ink(String(record["status"]), 7, UiTheme.INK_MUTED)
-		status.position = Vector2(14, 37)
+		status.position = Widgets.TAB_STATE
 		b.add_child(status)
-		icon.position = Vector2(14, 4)
-		icon.size = Vector2(76, 22)
+		icon.position = Widgets.TAB_ICON.position
+		icon.size = Widgets.TAB_ICON.size
 		if bool(record.get("new", false)):
 			b.add_child(_new_dot(Vector2(b.custom_minimum_size.x - 10.0, 3.0)))       # broń ma część, której gracz jeszcze nie oglądał
 		_rack.add_child(b)

@@ -682,6 +682,22 @@ class FormHead extends HBoxContainer:
 		title.text = t
 		code.text = c
 
+## Wymiary bocznej zakładki kartoteki (przed skalą UI) — lista broni ARMS i lista przedmiotów zaopatrzenia ławy (SUPPLY_CLARITY_PLAN.md §2a).
+const TAB_SIZE := Vector2(94, 50)            ## przycisk zakładki; podpis stanu nie dotyka dolnej ramki
+const TAB_ICON := Rect2(14, 4, 76, 22)       ## miniatura (broń, przedmiot)
+const TAB_NAME := Vector2(14, 26)            ## nazwa — atrament 9
+const TAB_STATE := Vector2(14, 37)           ## stan — atrament 7
+
+## Przycisk jako boczna zakładka kartoteki: tło rysuje SideTab (pod napisami), styl przycisku przezroczysty. Zwraca tło (meta „tab”).
+static func side_tab(b: Button, lit: bool) -> SideTab:
+	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+		b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	var tab := SideTab.new(lit)
+	b.add_child(tab)
+	b.move_child(tab, 0)
+	b.set_meta("tab", tab)
+	return tab
+
 ## Boczna zakładka kartoteki (E4): broń na ławie — wybrana w kolorze kartki i wysunięta, pozostałe ciemniejsze. Rysowana pod napisami
 ## przycisku.
 class SideTab extends Control:

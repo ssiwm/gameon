@@ -7,6 +7,9 @@ ujęcie ławy): ceny `Throwables`, limity `max` / `issue`, zakup przez serwer (`
 zostają. Prasa (ST-03) i stół pirotechniczny (ST-04) mają własne układy (regał, skrzynia) — dostają tylko wspólne poprawki (D4).
 Przy okazji: dwie różne „apteczki” wyglądają identycznie (§5, etapy A1–A2).
 
+**Wdrożenie:**
+- Z1 — karta z boku o szerokości i miejscu karty ARMS, to samo ujęcie, zakładki kartoteki, dwa wiersze podpisu (1.7.770).
+
 Makieta (render 1.7.769 ławy z kartą ZAOPATRZENIE z boku, przedmiotami na blacie i trzema stanami karty) powstała w rozmowie
 z 2026-12-03 i leży poza repo.
 

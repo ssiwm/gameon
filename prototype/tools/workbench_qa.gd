@@ -20,6 +20,8 @@ var _large_ui := false
 var _pad := false
 var _details := false
 var _mode := "bench"
+var _page := -1
+var _sup := -1
 var _clean: Array[float] = []
 
 func _initialize() -> void:
@@ -38,6 +40,10 @@ func _initialize() -> void:
 			_legacy = arg.trim_prefix("--qa-legacy=")
 		elif arg.begins_with("--qa-perf="):
 			_perf = maxf(0.0, float(arg.trim_prefix("--qa-perf=")))
+		elif arg.begins_with("--qa-page="):
+			_page = int(arg.trim_prefix("--qa-page="))
+		elif arg.begins_with("--qa-sup="):
+			_sup = int(arg.trim_prefix("--qa-sup="))
 		elif arg.begins_with("--qa-mode="):
 			_mode = arg.trim_prefix("--qa-mode=")
 		elif arg.begins_with("--qa-clean="):
@@ -105,7 +111,7 @@ func _run() -> void:
 		root.get_node("Audio").quit_game(1)
 		return
 	player.set_physics_process(false)
-	var bench := get_first_node_in_group({"service": "service_bench", "lab": "lab_bench"}.get(_mode, "workshop")) as Node2D
+	var bench := get_first_node_in_group({"service": "service_bench", "lab": "lab_bench", "press": "press_bench", "pyro": "pyro_bench"}.get(_mode, "workshop")) as Node2D
 	if bench == null:
 		push_error("Brak ławy QA; uruchom --mission=z1_hub.")
 		root.get_node("Audio").quit_game(1)
@@ -122,6 +128,10 @@ func _run() -> void:
 	ui.open(_mode)
 	if _mode == "bench" or ui._arms_list().has(_weapon):      # pracownia bez jawnej broni: pierwsza z listy stanowiska
 		ui._select(_weapon)
+	if _page >= 0:
+		ui._set_page(_page)
+	if _sup >= 0:
+		ui._select_supply(_sup)
 	if _part != "":
 		var ops: Array = ui._options(int(ui.LIST[_weapon]))
 		var found := false
@@ -201,6 +211,10 @@ func _run() -> void:
 	if _mount:
 		ui._act()
 		await create_timer(0.3 if _mode == "bench" else 0.8).timeout
+	if "--qa-nolabels" in OS.get_cmdline_user_args():
+		ui.set_process(false)
+		ui._world_slots.visible = false
+		await process_frame
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	var error := image.save_png(_out)
