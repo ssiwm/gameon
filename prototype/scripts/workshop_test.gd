@@ -80,6 +80,7 @@ func run(m: Node) -> void:
 	await _supply_clarity()
 	await _supply_form()
 	await _supply_action()
+	await _supply_tape()
 	await _immersive()
 	await _progression()
 	_clean_table()
@@ -1193,6 +1194,74 @@ func _supply_action() -> void:
 	await frames(2)
 	check("Z3: pirotechnika przy komplecie — bez martwego przycisku, zdanie na karcie: „%s”" % ui._s_text.text.get_slice("\n", 0),
 		ui._action.modulate.a == 0.0 and ui._s_text.text.begins_with(tr("The squad cannot carry more %s.") % tr("FRAG")))
+	ui.close()
+	Arsenal.stock = keep_stock
+	Arsenal.stock_changed.emit()
+	Scrap.bank = keep_bank
+
+## Ława ZAOPATRZENIE (SUPPLY_CLARITY_PLAN.md Z4): taśma z klawiszami, które teraz coś robią — [ENTER] tylko przy możliwym zakupie (nie przy
+## komplecie i braku złomu), „W / S przedmiot” i „TAB broń” na ławie, zapalnik przy pirotechnice tylko przy przedmiocie z zapalnikiem,
+## prasa bez [ENTER] przy pełnej prasie; taśma odświeża się razem z kartą.
+func _supply_tape() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep_stock: Dictionary = Arsenal.stock.duplicate()
+	var keep_bank: int = Scrap.bank
+	var pad: bool = Actions.pad_mode
+	var accept: String = ui._cap("menu_accept", pad)
+	station("workshop")
+	await frames(2)
+	ui.open("bench")
+	ui._set_page(1)
+	var kinds: Array = ui._supply_kinds()
+	ui._select_supply(kinds.find("medkit"))
+	Arsenal.stock["medkit"] = 2
+	Scrap.bank = 4000
+	ui._refresh()
+	var buy: String = ui._controls_hint()
+	check("Z4: zakup możliwy — „kup +1”, „W / S przedmiot”, „TAB broń”: %s" % buy, buy.contains(tr("%s buy +1") % accept)
+		and buy.contains(tr("%s item") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))) and buy.contains(tr("%s arms") % ui._cap("menu_tab", pad))
+		and ui._hint.text == StationKit.tape_text(buy))
+	Arsenal.stock["medkit"] = 3
+	ui._refresh()
+	var full: String = ui._controls_hint()
+	Arsenal.stock["medkit"] = 2
+	Scrap.bank = 10
+	ui._refresh()
+	var broke: String = ui._controls_hint()
+	check("Z4: komplet i brak złomu bez [ENTER]: %s / %s; taśma z kartą" % [full, broke], not full.contains(accept) and not broke.contains(accept) and ui._hint.text == StationKit.tape_text(broke))
+	ui.close()
+	Scrap.bank = 4000
+	station("pyro_bench")
+	await frames(2)
+	ui.open("pyro")
+	var fuse_cap: String = ui._cap("menu_slot_1", pad)
+	ui._sup_sel = kinds.find("mine")
+	Arsenal.stock["mine"] = 0
+	ui._refresh()
+	var mine: String = ui._controls_hint()
+	ui._sup_sel = kinds.find("frag")
+	Arsenal.stock["frag"] = 0
+	ui._refresh()
+	var frag: String = ui._controls_hint()
+	check("Z4: pirotechnika — mina bez „zapalnik”, granat z nim: %s / %s" % [mine, frag], not mine.contains(fuse_cap) and frag.contains(tr("%s fuse") % (fuse_cap + " / " + ui._cap("menu_slot_2", pad)))
+		and frag.contains(tr("%s buy +1") % accept))
+	ui.close()
+	var keep_orders: Array = Scrap.orders.duplicate()
+	station("press_bench")
+	await frames(2)
+	ui.open("press")
+	ui._sup_sel = kinds.find("ammo_us")
+	Arsenal.stock["ammo_us"] = 0
+	Scrap.orders.clear()
+	ui._refresh()
+	var free: String = ui._controls_hint()
+	for i in Scrap.PRESS_SLOTS:
+		Scrap.orders.append("ammo_slug")
+	ui._refresh()
+	var busy: String = ui._controls_hint()
+	check("Z4: prasa — „zamów partię” przy wolnej matrycy, bez [ENTER] przy pełnej: %s / %s" % [free, busy], free.contains(tr("%s order a batch") % accept) and not busy.contains(accept))
+	Scrap.orders.clear()
+	Scrap.orders.append_array(keep_orders)
 	ui.close()
 	Arsenal.stock = keep_stock
 	Arsenal.stock_changed.emit()
