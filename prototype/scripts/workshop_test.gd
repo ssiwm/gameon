@@ -79,6 +79,7 @@ func run(m: Node) -> void:
 	await _service_clarity()
 	await _supply_clarity()
 	await _supply_form()
+	await _supply_action()
 	await _immersive()
 	await _progression()
 	_clean_table()
@@ -741,7 +742,7 @@ func _ui() -> void:
 	ui.open("press")
 	ui._sup_sel = ui._supply_kinds().find("ammo_slug")
 	ui._refresh()
-	check("prasa pokazuje odbiór już opłaconej dostawy", ui._s_action.text == tr("Collect ready delivery · %d rounds") % 5)
+	check("prasa pokazuje odbiór już opłaconej dostawy", ui._action.text == tr("Collect ready delivery · %d rounds") % 5)
 	ui.close()
 	# rendery modeli 3D zamiast ikon (STATION_CARDS_PLAN.md E0): każdy rodzaj z modelem ma wypalony render, 40 mm zostaje przy ikonie (D3a)
 	var ItemIcon := preload("res://scripts/item_icon.gd")
@@ -763,10 +764,10 @@ func _ui() -> void:
 	var bank0 := Scrap.bank
 	Scrap.bank = 0
 	ui._refresh()
-	check("dźwignia akcji bez złomu: stan „brak złomu”", String(ui._s_action.get_meta("dressed", "")) == "broke")
+	check("dźwignia akcji bez złomu: stan „brak złomu”", String(ui._action.get_meta("dressed", "")) == "broke")
 	Scrap.bank = 100000
 	ui._refresh()
-	check("dźwignia akcji ze złomem: stan „gotowe” (lampa)", String(ui._s_action.get_meta("dressed", "")) == "ready")
+	check("dźwignia akcji ze złomem: stan „gotowe” (lampa)", String(ui._action.get_meta("dressed", "")) == "ready")
 	Scrap.bank = bank0
 	ui.close()
 	var StationNoise := preload("res://scripts/station_noise.gd")
@@ -1054,7 +1055,7 @@ func _supply_clarity() -> void:
 	Settings.reliability_idx = saved_rel
 
 ## Wiersz formularza karty ławy (Z2) o kluczu `key` albo null.
-func _form_row(ui: Control, key: String) -> Widgets.FormRow:
+func _form_row(ui: Control, key: String) -> Control:
 	for r in ui._v_supply.form.get_children():
 		if String(r.get_meta("key", "")) == key:
 			return r
@@ -1082,7 +1083,7 @@ func _supply_form() -> void:
 		and not ui._s_text.is_visible_in_tree() and not ui._s_stats.is_visible_in_tree())
 	check("Z2: pod tytułem rola jednym zdaniem: „%s”" % ui._v_supply.role.text, ui._v_supply.role.is_visible_in_tree()
 		and ui._v_supply.role.text == tr(String(Throwables.KINDS["medkit"]["role"])))
-	var stock := _form_row(ui, "stock")
+	var stock = _form_row(ui, "stock")
 	check("Z2: ZAPAS DRUŻYNY przy 2/3 — „%s”, kropka „po zakupie”" % (stock.value.text if stock != null else "—"),
 		stock != null and stock.value.text == "2 → 3 / 3" and ui._v_supply.stock_bar.have == 2 and ui._v_supply.stock_bar.after == 3)
 	Arsenal.stock["medkit"] = 3
@@ -1090,8 +1091,8 @@ func _supply_form() -> void:
 	stock = _form_row(ui, "stock")
 	check("Z2: ZAPAS DRUŻYNY przy komplecie — „%s”, bez kropki „po zakupie”" % (stock.value.text if stock != null else "—"),
 		stock != null and stock.value.text == "3 / 3" and ui._v_supply.stock_bar.after == -1)
-	var issue := _form_row(ui, "issue")
-	var use := _form_row(ui, "use")
+	var issue = _form_row(ui, "issue")
+	var use = _form_row(ui, "use")
 	check("Z2: NA MISJĘ dla apteczki (przydział 1) — „%s”; UŻYCIE z klawiszem z rejestru akcji — „%s”" % [issue.value.text if issue != null else "—", use.value.text if use != null else "—"],
 		issue != null and issue.value.text == tr("%d free every mission") % 1 and use != null and use.value.text.contains("[%s]" % Actions.key("throw").to_upper())
 		and use.value.text.contains("5 s") and _form_row(ui, "noise") == null)
@@ -1109,6 +1110,93 @@ func _supply_form() -> void:
 	ui.close()
 	Arsenal.stock = keep_stock
 	Arsenal.stock_changed.emit()
+
+## Ława ZAOPATRZENIE (SUPPLY_CLARITY_PLAN.md Z3): zakup z paska akcji ARMS (to samo miejsce i wysokość), cena w przycisku i wiersz ZŁOM
+## „teraz → po”; komplet — pasek ukryty z zachowanym miejscem, pieczątka KOMPLET; brak złomu — ile brakuje i pasek postępu; zakup przez serwer.
+## Prasa i pirotechnika: pełna prasa mówi dlaczego, komplet bez martwego przycisku.
+func _supply_action() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep_stock: Dictionary = Arsenal.stock.duplicate()
+	var keep_bank: int = Scrap.bank
+	station("workshop")
+	await frames(2)
+	ui.open("bench")
+	await _settle(ui)
+	var arms_act: Rect2 = ui._action.get_global_rect()
+	ui._set_page(1)
+	var kinds: Array = ui._supply_kinds()
+	ui._select_supply(kinds.find("medkit"))
+	Arsenal.stock["medkit"] = 2
+	Scrap.bank = 4000
+	ui._refresh()
+	await _settle(ui)
+	var price := Throwables.price_of("medkit")
+	var sup_act: Rect2 = ui._action.get_global_rect()
+	var scrap = _form_row(ui, "scrap")
+	var st: StationKit.Stamp = ui._sup_paper.get_meta("stamp")
+	check("Z3: pasek akcji zaopatrzenia = pasek ARMS (%s / %s), cena w przycisku „%s”, ZŁOM „%s”" % [str(sup_act), str(arms_act), ui._action.text, scrap.value.text if scrap != null else "—"],
+		ui._action.is_visible_in_tree() and absf(sup_act.position.y - arms_act.position.y) < 1.5 and absf(sup_act.size.y - arms_act.size.y) < 0.5
+		and absf(sup_act.position.x - arms_act.position.x) < 1.0 and ui._action.text == tr("Buy +1  ·  %d scrap") % price
+		and scrap != null and scrap.value.text == "%d → %d" % [4000, 4000 - price] and not st.held and ui._action.modulate.a > 0.5)
+	var h_buy: float = ui._card.size.y
+	Arsenal.stock["medkit"] = 3
+	ui._refresh()
+	await _settle(ui)
+	check("Z3: komplet — pasek ukryty (miejsce zostaje, karta %.0f / %.0f), pieczątka „%s”, „drużyna nie uniesie więcej”, bez wiersza ZŁOM" % [ui._card.size.y, h_buy, st.text],
+		ui._action.modulate.a == 0.0 and ui._action.disabled and ui._action.visible and absf(ui._card.size.y - h_buy) < 0.5
+		and st.held and st.text == tr("FULL KIT") and _form_row(ui, "full") != null and _form_row(ui, "scrap") == null
+		and _stamp_hits(st, ui._sup_paper).is_empty())
+	Arsenal.stock["medkit"] = 2
+	Scrap.bank = 57
+	ui._refresh()
+	await _settle(ui, 2)
+	var prog: Control = ui._action.get_node_or_null("ScrapProgress")
+	scrap = _form_row(ui, "scrap")
+	check("Z3: brak złomu — „%s”, pasek postępu %s, ZŁOM „%s”" % [ui._action.text, str(prog.anchor_right) if prog != null else "—", scrap.value.text if scrap != null else "—"],
+		ui._action.text == tr("Buy +1  ·  %d scrap  ·  %d missing") % [price, price - 57] and prog != null and prog.visible and is_equal_approx(prog.anchor_right, 57.0 / price)
+		and scrap != null and scrap.value.text == tr("%d · %d missing") % [57, price - 57] and not st.held)
+	Scrap.bank = 4000
+	ui._refresh()
+	ui._act()                                                  # klik paska akcji: zakup przez serwer, wynik odświeża kartę
+	await frames(4)
+	await _settle(ui, 2)
+	var stock = _form_row(ui, "stock")
+	check("Z3: zakup z paska akcji przez serwer — zapas 3, karta „%s”, pieczątka KOMPLET, złom −%d" % [stock.value.text if stock != null else "—", 4000 - Scrap.bank],
+		Arsenal.get_throwable("medkit") == 3 and Scrap.bank == 4000 - price and stock != null and stock.value.text == "3 / 3" and st.held)
+	ui._set_page(0)
+	await _settle(ui, 2)
+	check("Z3: powrót do ARMS — pasek widoczny, bez pieczątki zaopatrzenia na karcie broni", ui._action.modulate.a > 0.5 and ui._action.is_visible_in_tree())
+	ui.close()
+	# prasa: pełna prasa mówi dlaczego; pirotechnika: komplet bez martwego przycisku, zdanie na karcie
+	var keep_orders: Array = Scrap.orders.duplicate()
+	station("press_bench")
+	await frames(2)
+	ui.open("press")
+	ui._sup_sel = kinds.find("ammo_us")
+	Arsenal.stock["ammo_us"] = 0
+	Scrap.orders.clear()
+	for i in Scrap.PRESS_SLOTS:
+		Scrap.orders.append("ammo_slug")
+	ui._refresh()
+	await frames(2)
+	check("Z3: prasa pełna — przycisk mówi dlaczego: „%s”" % ui._action.text, ui._action.text == tr("The press is full — %d batches per mission") % Scrap.PRESS_SLOTS
+		and ui._action.disabled and ui._action.modulate.a > 0.5 and ui._action.is_visible_in_tree())
+	Scrap.orders.clear()
+	Scrap.orders.append_array(keep_orders)
+	ui.close()
+	station("pyro_bench")
+	await frames(2)
+	ui.open("pyro")
+	ui._sup_sel = kinds.find("frag")
+	Arsenal.stock["frag"] = int(Throwables.KINDS["frag"]["max"])
+	ui._refresh()
+	await frames(2)
+	check("Z3: pirotechnika przy komplecie — bez martwego przycisku, zdanie na karcie: „%s”" % ui._s_text.text.get_slice("\n", 0),
+		ui._action.modulate.a == 0.0 and ui._s_text.text.begins_with(tr("The squad cannot carry more %s.") % tr("FRAG")))
+	ui.close()
+	Arsenal.stock = keep_stock
+	Arsenal.stock_changed.emit()
+	Scrap.bank = keep_bank
 
 ## Pieczątka `st` na kartce nie zachodzi na napisy (szerokość samego tekstu) ani na `solid`: [] albo nazwa pierwszego zasłoniętego.
 func _stamp_hits(st: Control, root: Control, solid: Array = []) -> Array:
