@@ -341,6 +341,21 @@ static func stable_bounds(key: String) -> AABB:
 	_bounds_cache[key] = box
 	return box
 
+## Obrys węzła `n` (z dziećmi) w układzie `root` — podzespół modelu broni (etykiety czynności stołu konserwacji, K5).
+static func model_bounds_of(n: Node3D, root: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	for mesh in ([n] if n is MeshInstance3D else []) + n.find_children("*", "MeshInstance3D", true, false):
+		var transform: Transform3D = (mesh as Node3D).transform
+		var up: Node = (mesh as Node).get_parent()
+		while up != root and up is Node3D:
+			transform = (up as Node3D).transform * transform
+			up = up.get_parent()
+		var bound: AABB = transform * (mesh as MeshInstance3D).get_aabb()
+		box = bound if first else box.merge(bound)
+		first = false
+	return box
+
 static func model_bounds(root: Node3D) -> AABB:
 	var box := AABB()
 	var first := true

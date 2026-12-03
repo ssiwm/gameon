@@ -1,6 +1,6 @@
 # Stół konserwacji — broń w kadrze i karta bez powtórzeń (pakiet ławy dla ST-02)
 
-**Stan (2026-12-03):** plan zatwierdzony wg rekomendacji (§3, D1–D4 — wybory pogrubione). K1 wdrożone w 1.7.765 (żółta kartka znika już w K1 — nie mieści się obok formularza w stałej szerokości karty), K2 w 1.7.766, K3 w 1.7.767, K4 w 1.7.768. Podstawa: 1.7.764 (PR #912). Przenosi na stół
+**Stan (2026-12-03):** plan zatwierdzony wg rekomendacji (§3, D1–D4 — wybory pogrubione). K1 wdrożone w 1.7.765 (żółta kartka znika już w K1 — nie mieści się obok formularza w stałej szerokości karty), K2 w 1.7.766, K3 w 1.7.767, K4 w 1.7.768, K5 w 1.7.769 — plan wdrożony. Podstawa: 1.7.764 (PR #912). Przenosi na stół
 konserwacji to, co ława ARMS dostała w `BENCH_WORLD_PLAN.md` (broń w świecie, karta z boku), `BENCH_CLARITY_PLAN.md` (C1–C5: każda
 informacja raz, porównanie „teraz / po”, klawisze wg kontekstu, znaczniki w świecie), 1.7.763 (stała szerokość karty) i 1.7.764 (bez
 dymków). Zmienia się **tylko prezentacja** karty konserwacji (`service_view.gd`, `workshop_ui.gd`, `station_widgets.gd`) i ujęcie kamery:
@@ -108,6 +108,12 @@ kwotą; czas i wynik czyszczenia jak dziś; tryb pracy rusza z przycisku i z wie
   czerwona kropka przy pilnej, wybrana czynność świeci, klik wybiera wiersz. Punkty zaczepienia z modelu broni (te same znaczniki co
   części czyszczenia w `clean_job.gd` / obrysy z `station_state3d.gd`).
 - Ukryte w trybie pracy i przy „Reduce effects” bez zmian (etykiety statyczne zostają).
+
+- Wdrożone (1.7.769): `service_view.gd` `build_labels` / `sync_labels` / `anchor` / `_model_points`, `gun_stage.gd` `model_bounds_of`.
+  Punkty z modelu broni z montażem gracza (budowany raz na montaż, ułożony jak w `clean_table.gd`): CZYSZCZENIE — zamek (`bolt` / `action` /
+  `pump`), LUFA — przód z lufą (`barrel` / `front`), SPRĘŻYNY — korpus; bez podzespołu — punkt na długości broni na wysokości bryły, która
+  tam jest (pistolet: lufa w zamku ślizgowym). Broń bez modelu (biała) — obrys `stable_bounds`. Zrzut HKM-9 zamiast „ze sprężynami do
+  wymiany”: HKM-9 jest bronią energetyczną (samo czyszczenie) — sprężyny pokazuje M-83 i P-83.
 
 **Testy:** `--workshoptest`: trzy etykiety dla broni palnej (jedna dla białej, bez lufy i sprężyn dla energetycznej), w kadrze i poza
 kartą, wybór wiersza podświetla etykietę, klik w etykietę zmienia wiersz, w trybie pracy niewidoczne. Zrzuty: M-83 przy 35% i HKM-9
