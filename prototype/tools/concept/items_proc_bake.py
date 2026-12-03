@@ -485,6 +485,23 @@ def m_medkit(P):
     box((0, -3.05, 0.9), (13.0, 0.2, 0.4), P["steel_d"], 0.06)
 
 
+def m_dressing(P):
+    """Opatrunek osobisty (znajdźka „+1 serce”, SUPPLY_CLARITY_PLAN.md A1): płaska paczka w gumowanej powłoce khaki z czerwonym krzyżem
+    i szablonem ИПП-1, obok zwinięty bandaż czołem do kamery i jego koniec rozwinięty na ziemi — sylwetka niska i podłużna (apteczka
+    jest wysoka i prostokątna)."""
+    box((-2.0, 0, 1.5), (13.0, 7.0, 3.0), P["khaki"], 0.95)
+    for x in (-8.55, 4.55):                                                      # zgrzane końce powłoki
+        box((x, 0, 1.5), (0.6, 5.8, 1.1), P["olive_d"], 0.15)
+    box((-5.6, -3.55, 1.5), (2.8, 0.3, 0.9), P["red"], 0.1)                     # czerwony krzyż na froncie
+    box((-5.6, -3.55, 1.5), (0.9, 0.3, 2.5), P["red"], 0.1)
+    box((-2.0, 0.0, 3.04), (3.0, 1.0, 0.16), P["red"], 0.05)                    # krzyż na wierzchu (kamera z góry)
+    box((-2.0, 0.0, 3.04), (1.0, 3.0, 0.16), P["red"], 0.05)
+    stencil("ИПП-1", (0.3, -3.62, 1.45), 1.35, P["ink"])
+    cyl((7.6, -0.6, 1.85), 1.85, 4.4, P["white"], axis="Y", bevel=0.3)          # zwinięty bandaż: z przodu koło
+    cyl((7.6, -0.62, 1.85), 0.6, 4.46, P["paper"], axis="Y", bevel=0.05)        # tekturowy rdzeń
+    box((11.4, -0.4, 0.12), (5.2, 3.6, 0.24), P["white"], 0.06)                 # koniec rozwinięty na ziemi
+
+
 def m_defib(P):
     box((0, 0, 4.6), (14.0, 5.6, 9.0), P["black"], 0.55)
     box((0, -2.8, 1.0), (13.4, 0.5, 1.4), P["yellow"], 0.2)
@@ -1121,7 +1138,7 @@ def m_cot(P):
 # nazwa → (budowniczy, px na piksel świata)
 MODELS = {
     "frag": (m_frag, 32), "phos": (m_phos, 32), "smoke": (m_smoke, 32), "mine": (m_mine, 32), "charge": (m_charge, 32),
-    "medkit": (m_medkit, 32), "defib": (m_defib, 32), "scanner": (m_scanner, 32),
+    "medkit": (m_medkit, 32), "dressing": (m_dressing, 32), "defib": (m_defib, 32), "scanner": (m_scanner, 32),
     "flare": (m_flare, 32), "flare_stuck": (lambda P: m_flare(P, True), 32), "flare_box": (m_flare_box, 32), "stake": (m_stake, 48),
     "supply": (m_supply, 32), "ammo": (m_ammo, 32), "cache": (m_cache, 32), "stash": (m_stash, 32), "tag": (m_tag, 32), "battery": (m_battery, 32), "tape": (m_tape, 32), "charger": (m_charger, 32),
     "bones": (m_bones, 32), "reeds": (m_reeds, 32), "board": (m_board, 16), "results_board": (m_results_board, 12), "range_target": (m_range_target, 24), "range_sign": (m_range_sign, 24), "handcar": (m_handcar, 12), "handcar_wheel": (m_handcar_wheel, 64), "handcar_lever": (m_handcar_lever, 24), "generator": (m_generator, 28), "generator": (m_generator, 40), "crate": (m_crate, 24), "barrel": (m_barrel, 24), "rack": (m_rack, 16), "tools_wall": (m_tools_wall, 20), "lamp": (m_lamp, 24),

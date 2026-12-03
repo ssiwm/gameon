@@ -9399,7 +9399,7 @@ const ITEM3D_DIR := "res://art/items3d/"
 ## których się staje — ich skala zostaje. Sprawdza tools/test_proportions.gd.
 const ITEM_SCALE := {
 	"table": 0.78, "chair": 0.73, "stool": 0.76, "cot": 0.76, "workshop": 0.9, "locker": 0.73, "shelf": 0.8, "radio_set": 0.5, "lamp": 0.5,
-	"frag": 0.37, "smoke": 0.5, "phos": 0.35, "flare": 0.6, "mine": 0.6, "ammo": 0.7, "medkit": 0.6, "charge": 0.65, "defib": 0.6,
+	"frag": 0.37, "smoke": 0.5, "phos": 0.35, "flare": 0.6, "mine": 0.6, "ammo": 0.7, "medkit": 0.6, "dressing": 0.42, "charge": 0.65, "defib": 0.6,
 	"scanner": 0.45, "tag": 0.6, "padlock": 0.4, "battery": 0.28, "tape": 0.4, "charger": 1.0,
 }
 const ITEM_BACK := ["shelf", "table", "chair", "locker", "cot", "stool", "board", "results_board", "workshop", "tools_wall", "rack"]
