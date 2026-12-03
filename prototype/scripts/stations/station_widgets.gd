@@ -686,6 +686,48 @@ class FormHead extends HBoxContainer:
 		title.text = t
 		code.text = c
 
+## Etykieta w świecie (SUPPLY_CLARITY_PLAN.md §2a, Z5) — jeden szablon dla gniazd broni w imadle (ARMS), czynności na stole konserwacji (K5)
+## i przedmiotów na blacie ławy (zaopatrzenie): ciemne pole z ramką 1 px, wybrana w kolorze lampy, krój nagłówków; linia do punktu na
+## modelu z kropką; czerwona kropka alarmu w prawym górnym rogu (pilna czynność, zapas 0).
+const LABEL_FONT := 15                       ## rozmiar napisu etykiety nad modelem (nakładka bez skali karty)
+const LABEL_LINE := Color(0.77, 0.69, 0.44, 0.65)
+const LABEL_PIN := Color(0.93, 0.69, 0.3)
+const LABEL_THICK := 1.6
+
+static func world_label(b: Button, selected: bool) -> void:
+	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.02, 0.02, 0.02, 0.78 if st == "hover" else 0.62)
+		sb.border_color = UiTheme.ACCENT if selected else Color(UiTheme.TEXT, 0.7)
+		sb.set_border_width_all(1)
+		sb.content_margin_left = 5
+		sb.content_margin_right = 5
+		b.add_theme_stylebox_override(st, sb)
+	b.add_theme_font_override("font", UiTheme.heading_font())
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, UiTheme.ACCENT if selected else UiTheme.TEXT)
+	b.set_meta("lit", selected)
+
+## Czerwona kropka alarmu na etykiecie w świecie (węzeł `node_name`); `on` = false chowa. Położenie: prawy górny róg (`place_dot`).
+static func label_dot(b: Button, on: bool, node_name := "AlertDot") -> void:
+	var dot := b.get_node_or_null(node_name) as Control
+	if dot == null and on:
+		dot = Control.new()
+		dot.name = node_name
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.draw.connect(func() -> void:
+			dot.draw_circle(Vector2.ZERO, 5.0, Color(0, 0, 0, 0.7))
+			dot.draw_circle(Vector2.ZERO, 3.8, UiTheme.DANGER))
+		b.add_child(dot)
+	if dot != null:
+		dot.visible = on
+		dot.position = Vector2(b.size.x - 1.0, 1.0)
+
+## Linia od etykiety (`to`) do punktu na modelu (`anchor`) z kropką w punkcie.
+static func draw_label_line(ci: CanvasItem, anchor: Vector2, to: Vector2, thick := LABEL_THICK) -> void:
+	ci.draw_line(anchor, to, LABEL_LINE, thick, true)
+	ci.draw_circle(anchor, 2.0 * maxf(1.0, thick), LABEL_PIN)
+
 ## Wymiary bocznej zakładki kartoteki (przed skalą UI) — lista broni ARMS i lista przedmiotów zaopatrzenia ławy (SUPPLY_CLARITY_PLAN.md §2a).
 const TAB_SIZE := Vector2(94, 50)            ## przycisk zakładki; podpis stanu nie dotyka dolnej ramki
 const TAB_ICON := Rect2(14, 4, 76, 22)       ## miniatura (broń, przedmiot)

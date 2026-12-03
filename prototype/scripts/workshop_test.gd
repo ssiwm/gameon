@@ -81,6 +81,7 @@ func run(m: Node) -> void:
 	await _supply_form()
 	await _supply_action()
 	await _supply_tape()
+	await _supply_world()
 	await _immersive()
 	await _progression()
 	_clean_table()
@@ -1266,6 +1267,121 @@ func _supply_tape() -> void:
 	Arsenal.stock = keep_stock
 	Arsenal.stock_changed.emit()
 	Scrap.bank = keep_bank
+
+## Ława ZAOPATRZENIE (SUPPLY_CLARITY_PLAN.md Z5): przedmioty zakładki leżą na blacie przed imadłem w kolejności listy i w naturalnej wielkości,
+## wybrany świeci (bez poświaty przy „Reduce effects”); etykiety „NAZWA  zapas / max” we wspólnym stylu etykiet w świecie, w pasie obok karty
+## bez nachodzenia, w kolejności blatu, klik wybiera wiersz karty, czerwona kropka przy zapasie 0; przy ARMS i po zamknięciu blat pusty.
+func _supply_world() -> void:
+	var SS := preload("res://scripts/station_state3d.gd")
+	var StationShot := preload("res://scripts/station_shot.gd")
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var bench := get_tree().get_first_node_in_group("workshop") as Node2D
+	var prev_state = bench.get_meta("state3d") if bench.has_meta("state3d") else null
+	var keep_stock: Dictionary = Arsenal.stock.duplicate()
+	var keep_fx: bool = Settings.reduce_fx
+	Settings.reduce_fx = false
+	var r := Node3D.new()
+	main.add_child(r)
+	r.position = Vector3(bench.global_position.x * StationShot.PX, -bench.global_position.y * StationShot.PX, 0.0)   # jak view3d.gd StationProps_*
+	var st = SS.new("bench", r, bench.get("models"), Callable(), bench)
+	station("workshop")
+	await frames(3)
+	ui.open("bench")
+	st.sync(0.0)
+	await _settle(ui)
+	check("Z5: przy ARMS blat bez przedmiotów zaopatrzenia i bez etykiet", st.bench_items.is_empty() and st.item_node("medkit") == null
+		and not ui._v_supply.item_labels.visible)
+	ui._set_page(1)
+	var kinds: Array = ui._supply_kinds()
+	var want: Array = []
+	for i in ui._sup_list():
+		want.append(String(kinds[i]))
+	ui._select_supply(kinds.find("medkit"))
+	Arsenal.stock["medkit"] = 2
+	Arsenal.stock["scanner"] = 0
+	ui._refresh()
+	await _settle(ui, 6)
+	var top_y: float = st._at(0, SS.BENCH_TOP).y
+	var bench_box: AABB = SS._bounds_in(st.bench_gun_node(), st.holder) if st.bench_gun_node() != null else AABB()
+	var xs: Array = []
+	var bad := ""
+	for k in want:
+		var n: Node3D = st.item_node(k)
+		if n == null:
+			bad += " %s: brak" % k
+			continue
+		var b: AABB = SS._bounds_in(n, st.holder)
+		var longest := maxf(b.size.x, maxf(b.size.y, b.size.z))
+		xs.append(b.get_center().x)
+		if absf(b.position.y - top_y) > 0.01 or absf(longest - float(SS.ITEM_SIZE.get(k, 0.25))) > 0.01:
+			bad += " %s: %s" % [k, str(b)]
+		if bench_box.size != Vector3.ZERO and b.end.z < bench_box.get_center().z:
+			bad += " %s: za bronią" % k
+	var ordered := true
+	for i in range(1, xs.size()):
+		ordered = ordered and xs[i] > xs[i - 1]
+	check("Z5: przedmioty na blacie przed imadłem (%s), naturalna wielkość, kolejność listy%s" % [", ".join(want), bad], bad == "" and ordered and xs.size() == want.size())
+	var glow := func(k: String) -> bool:
+		var n: Node3D = st.item_node(k)
+		if n == null:
+			return false
+		for mi in n.find_children("*", "MeshInstance3D", true, false):
+			if (mi as MeshInstance3D).material_overlay != null:
+				return true
+		return false
+	check("Z5: wybrany przedmiot świeci, reszta nie", glow.call("medkit") and not glow.call("scanner"))
+	var labels: Control = ui._v_supply.item_labels
+	var btns: Dictionary = ui._v_supply.item_btns
+	var band: Vector2 = ui.focus_band()
+	var rects: Array = []
+	var in_band := true
+	for k in want:
+		var b: Button = btns.get(k)
+		if b == null or not b.visible:
+			in_band = false
+			continue
+		var rc := Rect2(b.position, b.size)
+		in_band = in_band and rc.position.x >= band.x * ui.size.x - 0.5 and rc.end.x <= band.y * ui.size.x + 0.5 and rc.position.y >= 0.0
+		rects.append(rc)
+	var overlap := false
+	for i in rects.size():
+		for j in range(i + 1, rects.size()):
+			overlap = overlap or (rects[i] as Rect2).intersects(rects[j])
+	var lx: Array = rects.map(func(rc: Rect2) -> float: return rc.position.x)
+	var lorder := true
+	for i in range(1, lx.size()):
+		lorder = lorder and lx[i] > lx[i - 1]
+	check("Z5: etykiety w pasie obok karty (%d), bez nachodzenia, w kolejności blatu" % rects.size(), labels.visible and rects.size() == want.size() and in_band and not overlap and lorder)
+	var med: Button = btns.get("medkit")
+	var owl: Button = btns.get("scanner")
+	var dot_ok: bool = owl != null and owl.has_node("AlertDot") and (owl.get_node("AlertDot") as Control).visible and med != null and not (med.has_node("AlertDot") and (med.get_node("AlertDot") as Control).visible)
+	check("Z5: etykieta „%s” wybrana (styl etykiet w świecie), kropka przy SOWIE 0 / %d" % [med.text if med != null else "—", int(Throwables.KINDS["scanner"]["max"])],
+		med != null and bool(med.get_meta("lit")) and med.text == "%s  %d / %d" % [tr("MEDKIT"), 2, 3] and owl != null and not bool(owl.get_meta("lit")) and dot_ok
+		and med.get_theme_font_size("font_size") == Widgets.LABEL_FONT)
+	if owl != null:
+		owl.pressed.emit()
+	await _settle(ui, 2)
+	check("Z5: klik w etykietę SOWA wybiera wiersz karty, SOWA świeci", String(kinds[ui._sup_sel]) == "scanner" and glow.call("scanner") and not glow.call("medkit")
+		and ui._v_supply.item_btns.has("scanner") and bool((ui._v_supply.item_btns["scanner"] as Button).get_meta("lit")))
+	Settings.reduce_fx = true
+	await _settle(ui, 2)
+	check("Z5: „Reduce effects” — bez poświaty", not glow.call("scanner"))
+	Settings.reduce_fx = false
+	ui._set_page(0)
+	await _settle(ui, 2)
+	var arms_clear: bool = st.item_node("scanner") == null and not labels.visible
+	ui._set_page(1)
+	await _settle(ui, 2)
+	ui.close()
+	check("Z5: TAB do ARMS i zamknięcie zabierają przedmioty z blatu", arms_clear and st.item_node("scanner") == null and st.bench_items.is_empty() and not labels.visible)
+	Arsenal.stock = keep_stock
+	Arsenal.stock_changed.emit()
+	Settings.reduce_fx = keep_fx
+	r.queue_free()
+	if prev_state != null:
+		bench.set_meta("state3d", prev_state)
+	else:
+		bench.remove_meta("state3d")
 
 ## Pieczątka `st` na kartce nie zachodzi na napisy (szerokość samego tekstu) ani na `solid`: [] albo nazwa pierwszego zasłoniętego.
 func _stamp_hits(st: Control, root: Control, solid: Array = []) -> Array:

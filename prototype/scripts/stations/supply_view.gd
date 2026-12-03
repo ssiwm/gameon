@@ -15,12 +15,17 @@ const VuMeter := preload("res://scripts/vu_meter.gd")
 const SupplyArt := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
+const StationShot := preload("res://scripts/station_shot.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 var role: Label                          ## Z2: ława — jedno zdanie, co przedmiot robi (pod tytułem karty)
 var form: VBoxContainer                  ## Z2: ława — wiersze formularza (zapas drużyny, na misję, użycie, hałas)
 var stock_bar                            ## Z2: kropki zapasu z kropką „po zakupie” w wierszu ZAPAS DRUŻYNY
 var text_rule: Control                   ## kreska nad opisem — na ławie znika razem z opisem
+var item_labels: Control                 ## Z5: nakładka etykiet przedmiotów na blacie ławy (pełny ekran, bez skali karty)
+var item_btns := {}                      ## Z5: rodzaj → etykieta nad przedmiotem
+var _item_lines: Array = []              ## Z5: [[punkt na przedmiocie, dół etykiety]]
+var _item_sig := ""
 
 func _init(panel: Control) -> void:
 	ui = panel
@@ -845,6 +850,121 @@ func _on_supply_result(kind: String, ok: bool, reason: String) -> void:
 		_:
 			ui._say("Cannot do that.", UiTheme.DANGER)
 	ui._refresh()
+
+# ---------------------------------------------------------------- Z5: przedmioty na blacie ławy
+
+## Nakładka etykiet przedmiotów zaopatrzenia na blacie (budowana raz, z panelem; jak etykiety czynności konserwacji, K5).
+func build_item_labels() -> void:
+	item_labels = Control.new()
+	item_labels.name = "SupplyLabels"
+	item_labels.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	item_labels.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	item_labels.visible = false
+	item_labels.draw.connect(func() -> void:
+		for l: Array in _item_lines:
+			Widgets.draw_label_line(item_labels, l[0], l[1]))
+	ui.add_child(item_labels)
+
+## Z5 (co klatkę, workshop_ui.gd `_process`): przedmioty zakładki ZAOPATRZENIE ławy na blacie przed imadłem (wybrany świeci, bez poświaty
+## przy „Reduce effects”), nad nimi etykiety „NAZWA  zapas / max” — wybrana w kolorze lampy, czerwona kropka przy zapasie 0, klik wybiera
+## wiersz karty. Poza zakładką (ARMS, inne stanowisko, zamknięty panel) — blat pusty, etykiet nie ma; w czasie zjazdu karty też bez etykiet.
+func sync_items() -> void:
+	var st = ui._bench_state() if ui._open and ui._mode == "bench" else null
+	var on: bool = st != null and ui._page == 1 and not ui.work_mode()
+	var kinds: Array = []
+	if on:
+		var all = ui._supply_kinds()
+		for i in _sup_list():
+			kinds.append(String(all[i]))
+	var all_k = ui._supply_kinds()
+	var sel := String(all_k[ui._sup_sel]) if ui._sup_sel >= 0 and ui._sup_sel < all_k.size() else ""
+	if st != null:
+		st.set_bench_items(kinds, sel, Settings.fx_mult() > 0.0)
+	if item_labels == null:
+		return
+	item_labels.visible = on and ui._slide <= 0.0 and ui._card.modulate.a > 0.98
+	if not item_labels.visible:
+		return
+	var sig := sel
+	for k in kinds:
+		sig += "|%s:%d" % [k, Arsenal.get_throwable(k)]
+	if sig != _item_sig:
+		_item_sig = sig
+		for b in item_btns.values():
+			(b as Node).queue_free()
+		item_btns.clear()
+		for k in kinds:
+			var have := Arsenal.get_throwable(k)
+			var b := Button.new()
+			b.focus_mode = Control.FOCUS_NONE
+			b.text = "%s  %d / %d" % [tr(String(Throwables.KINDS[k]["name"])), Throwables.units(k, have), Throwables.units(k, int(Throwables.KINDS[k]["max"]))]
+			Widgets.world_label(b, k == sel)
+			b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
+			Widgets.label_dot(b, have <= 0)
+			b.set_meta("kind", k)
+			b.pressed.connect(ui._select_supply.bind(all_k.find(k)))
+			item_labels.add_child(b)
+			item_btns[k] = b
+	# etykiety w rzędzie nad przedmiotami, w kolejności blatu (= kolejność listy), bez nachodzenia, w pasie obok karty
+	var items: Array = []
+	var top := INF
+	for k in item_btns:
+		var a := item_anchor(String(k))
+		var b: Button = item_btns[k]
+		b.visible = a.is_finite()
+		if b.visible:
+			items.append({"b": b, "a": a})
+			top = minf(top, a.y)
+	items.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return (x["a"] as Vector2).x < (y["a"] as Vector2).x)
+	var band: Vector2 = ui.focus_band()
+	var left: float = band.x * ui.size.x + 8.0
+	var right: float = band.y * ui.size.x - 8.0
+	var y := clampf(top - 64.0, 8.0, ui.size.y - 40.0)
+	var prev := -INF
+	for it in items:
+		var b: Button = it["b"]
+		b.size = b.get_combined_minimum_size()
+		Widgets.label_dot(b, b.has_node("AlertDot") and b.get_node("AlertDot").visible)     # kropka na prawym górnym rogu po zmianie rozmiaru
+		var x := clampf(maxf((it["a"] as Vector2).x - b.size.x * 0.5, prev + 10.0), left, maxf(left, right - b.size.x))
+		b.position = Vector2(x, y)
+		prev = x + b.size.x
+	for i in range(items.size() - 2, -1, -1):                    # przy prawej krawędzi pasa: cofnij w lewo, żeby nie nachodziły
+		var b: Button = items[i]["b"]
+		var nb: Button = items[i + 1]["b"]
+		b.position.x = maxf(left, minf(b.position.x, nb.position.x - b.size.x - 10.0))
+	_item_lines.clear()
+	for it in items:
+		var b: Button = it["b"]
+		_item_lines.append([it["a"], b.position + Vector2(b.size.x * 0.5, b.size.y)])
+	item_labels.queue_redraw()
+
+func hide_items() -> void:
+	if item_labels != null:
+		item_labels.visible = false
+	var st = ui._bench_state()
+	if st != null:
+		st.set_bench_items([], "")
+
+## Punkt ekranu (układ panelu) na wierzchu przedmiotu `k` na blacie z rzutu kadru kamery świata; INF — brak przedmiotu albo poza kadrem.
+func item_anchor(k: String) -> Vector2:
+	var st = ui._bench_state()
+	var n: Node3D = st.item_node(k) if st != null else null
+	if n == null or ui.size.y <= 0.0:
+		return Vector2(INF, INF)
+	var box := AABB()
+	var first := true
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var b: AABB = (mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	if first:
+		return Vector2(INF, INF)
+	var p := Vector3(box.get_center().x, box.end.y, box.get_center().z)
+	var aspect: float = ui.size.x / ui.size.y
+	var q: Vector3 = StationShot.project(p, ui._station.focus_frame(aspect, ui.focus_band(), 0.0), aspect)
+	if q.z <= 0.0:
+		return Vector2(INF, INF)
+	return Vector2((q.x + 1.0) * 0.5 * ui.size.x, (1.0 - q.y) * 0.5 * ui.size.y)
 
 ## Taśma sterowania prasy, pirotechniki i zaopatrzenia ławy (workshop_ui.gd `_controls_hint` wybiera widok stanowiska). Z4 (jak C4 / K4):
 ## tylko klawisze, które teraz coś robią — [ENTER] z nazwą czynności, gdy pasek akcji jest czynny (nie przy komplecie, braku złomu, pełnej

@@ -117,8 +117,7 @@ class Anchors extends Control:
 	var thick := 0.6                                       ## B1: nad bronią w świecie (nakładka bez skali karty) — grubiej
 	func _draw() -> void:
 		for ln in lines:
-			draw_line(ln[0], ln[1], Color(0.77, 0.69, 0.44, 0.65), thick, true)
-			draw_circle(ln[0], 2.0 * maxf(1.0, thick), Color(0.93, 0.69, 0.3))
+			Widgets.draw_label_line(self, ln[0], ln[1], thick)
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 7)
@@ -296,7 +295,7 @@ func set_world(on: bool, overlay_parent: Control, anchors: Callable) -> void:
 		_overlay.get_parent().remove_child(_overlay)
 		parent.add_child(_overlay)
 		_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_overlay.thick = 1.6 if on else 0.6
+	_overlay.thick = Widgets.LABEL_THICK if on else 0.6
 	var host: Node = _middle if on else self                 # karta ewidencyjna pod zamówieniem — części mają całą szerokość kolumny
 	if _paper.get_parent() != host:
 		_paper.get_parent().remove_child(_paper)
@@ -321,15 +320,7 @@ func _as_tab(b: Button, lit: bool) -> void:
 
 ## Napis gniazda na macie jak szablon malarski: ciemne pole z jasną ramką, wybrane w kolorze lampy.
 func _as_stencil(b: Button, selected: bool) -> void:
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.02, 0.02, 0.02, 0.62 if st != "hover" else 0.78)
-		sb.border_color = UiTheme.ACCENT if selected else Color(UiTheme.TEXT, 0.7)
-		sb.set_border_width_all(1)
-		sb.content_margin_left = 4
-		sb.content_margin_right = 4
-		b.add_theme_stylebox_override(st, sb)
-	b.add_theme_font_override("font", UiTheme.heading_font())
+	Widgets.world_label(b, selected)                               # SUPPLY_CLARITY_PLAN.md Z5: ten sam szablon co konserwacja i zaopatrzenie
 
 func _scroll(parent: Control) -> ScrollContainer:
 	var scroll := ScrollContainer.new()
@@ -478,7 +469,7 @@ func _present_slots() -> void:
 		hotspot.custom_minimum_size = Vector2(20, 18)
 		_as_stencil(hotspot, selected)                                # gniazdo jako szablon na macie (ST-01)
 		if world:
-			hotspot.add_theme_font_size_override("font_size", 15)     # nad bronią w świecie — nakładka bez skali karty
+			hotspot.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)     # nad bronią w świecie — nakładka bez skali karty
 		hotspot.add_theme_color_override("font_color", UiTheme.ACCENT if selected else UiTheme.TEXT)
 		if bool(slot.get("new", false)):                              # C5: kropka „nowe” także na etykiecie gniazda nad bronią
 			var dot := Widgets.NewDot.new()
