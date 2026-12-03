@@ -1,6 +1,6 @@
 # Stół konserwacji — broń w kadrze i karta bez powtórzeń (pakiet ławy dla ST-02)
 
-**Stan (2026-12-03):** plan zatwierdzony wg rekomendacji (§3, D1–D4 — wybory pogrubione). K1 wdrożone w 1.7.765 (żółta kartka znika już w K1 — nie mieści się obok formularza w stałej szerokości karty), K2 w 1.7.766. Podstawa: 1.7.764 (PR #912). Przenosi na stół
+**Stan (2026-12-03):** plan zatwierdzony wg rekomendacji (§3, D1–D4 — wybory pogrubione). K1 wdrożone w 1.7.765 (żółta kartka znika już w K1 — nie mieści się obok formularza w stałej szerokości karty), K2 w 1.7.766, K3 w 1.7.767. Podstawa: 1.7.764 (PR #912). Przenosi na stół
 konserwacji to, co ława ARMS dostała w `BENCH_WORLD_PLAN.md` (broń w świecie, karta z boku), `BENCH_CLARITY_PLAN.md` (C1–C5: każda
 informacja raz, porównanie „teraz / po”, klawisze wg kontekstu, znaczniki w świecie), 1.7.763 (stała szerokość karty) i 1.7.764 (bez
 dymków). Zmienia się **tylko prezentacja** karty konserwacji (`service_view.gd`, `workshop_ui.gd`, `station_widgets.gd`) i ujęcie kamery:
@@ -81,6 +81,10 @@ przycisku i bez wpisu, wysokość karty ta sama przy broni czystej i brudnej.
   (`bench_view.gd` `_scrap_progress` — wspólna funkcja).
 - Broń biała: jeden wiersz OSTRZE („62% → 100%”, czas ostrzenia), ta sama szerokość karty.
 - Po czyszczeniu: przekreślony stary stan obok nowego zostaje (E2), pieczątka „SPRAWNA” jak dziś.
+- Wdrożone (1.7.767): `station_widgets.gd` `JobRow` / `HealthBar` (zastępują `PaperGauge` / `PaperDial`), `service_view.gd`
+  `_fill_service_panel` / `_job`, `present` (bez przycisku przy czynności, której nie ma po co robić; pasek złomu), `ui._jobs`. Skutek
+  czyszczenia broni eksperymentalnej to awarie (`fault`, ta sama krzywa co zacięcia). Wiersze trzymają wysokość linii ze strzałką „→”
+  (krój odręczny jej nie ma), więc karta nie skacze między „35% → 100%” a „100%”.
 
 **Testy:** `--workshoptest`: trzy wiersze dla broni palnej, jeden dla białej, bez `PaperGauge` w konserwacji; wartości „teraz / po” zgodne
 z `Profile` (stan → `clean_cap`, sprężyny → 100%); wymiana przed `SERVICE_DUE` wyszarzona z progiem; brak złomu → pasek z brakującą

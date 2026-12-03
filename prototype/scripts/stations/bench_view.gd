@@ -539,13 +539,13 @@ func _refresh_detail(w: int) -> void:
 		desc = tr("Your saved sets of parts for this gun (only yours — the squad shares the unlocks, not the build). %s fits the set, %s saves your current fit over it.") % [
 			ui._menu_key("menu_accept", Actions.pad_mode), ui._menu_key("menu_alt", Actions.pad_mode)]
 	elif unlocked and not o.is_empty() and String(o["slot"]) == "service" and String(o["id"]) == "barrel":
-		desc = tr("Every shot wears the bore, a hot one three times faster; a worn barrel spreads wider (up to +60%%). Replace from %d%% wear for %d scrap.") % [int(Profile.SERVICE_DUE), int(Scrap.SERVICE_COST["barrel"])]
+		desc = tr("Every shot wears the bore, a hot one three times faster — a worn barrel spreads wider.")     # K3: jedno zdanie; liczby stoją w wierszu
 	elif unlocked and not o.is_empty() and String(o["slot"]) == "service" and String(o["id"]) == "sharpen":
-		desc = tr("Every swing dulls the edge a little. A dull blade hurts less — down to %d%% damage when fully blunt. Sharpening costs no scrap, only time at the grinder.") % int(Profile.EDGE_MIN * 100.0)
+		desc = tr("Every swing dulls the edge; a dull blade hurts less.")
 	elif unlocked and not o.is_empty() and String(o["slot"]) == "service" and String(o["id"]) == "springs":
-		desc = tr("Springs tire with every shot; tired ones keep cleaning from restoring the gun fully (100 − half the wear). Replace from %d%% wear for %d scrap.") % [int(Profile.SERVICE_DUE), int(Scrap.SERVICE_COST["springs"])]
+		desc = tr("Springs tire with every shot; tired ones keep cleaning from restoring the gun fully.")
 	elif unlocked and not o.is_empty() and String(o["slot"]) == "service":
-		desc = tr("Strip and clean the gun: no scrap, only time — the dirtier, the longer. Every shot fouls it (faster hot or suppressed); below 70% it starts to jam.")
+		desc = tr("No scrap, only time. Every shot fouls the gun — faster when hot or suppressed.")
 	elif unlocked and not o.is_empty() and String(o["id"]) != "":
 		desc = tr(String(Parts.get_part(String(o["id"]))["desc"]))
 	elif unlocked and not o.is_empty():
@@ -585,12 +585,14 @@ func _refresh_detail(w: int) -> void:
 			ui._action.text = tr("Like new") if pw2 < 0.5 else tr("Still serviceable  ·  replace from %d%% wear") % int(Profile.SERVICE_DUE)
 			_act_state(ui._action, "wait", 0)
 			ui._action.disabled = true
-		elif sid2 == "barrel":
-			ui._action.text = tr("Replace barrel  ·  %d scrap  ·  spread +%d%% → +0%%") % [int(Scrap.SERVICE_COST[sid2]), int(round(Controller.BARREL_SPREAD * pow(pw2 / 100.0, 2.0) * 100.0))]
-			_act_state(ui._action, "ready", int(Scrap.SERVICE_COST[sid2]))
 		else:
-			ui._action.text = tr("Replace springs  ·  %d scrap  ·  cleans to %d%% → 100%%") % [int(Scrap.SERVICE_COST[sid2]), int(Profile.clean_cap(key))]
-			_act_state(ui._action, "ready", int(Scrap.SERVICE_COST[sid2]))
+			# K3: skutek stoi w wierszu czynności — przycisk mówi, co zrobi i ile kosztuje; przy braku złomu ile brakuje (pasek: `present`)
+			var cost2 := int(Scrap.SERVICE_COST[sid2])
+			if Scrap.enabled() and Scrap.bank < cost2:
+				ui._action.text = (tr("Replace barrel  ·  %d scrap  ·  %d missing") if sid2 == "barrel" else tr("Replace springs  ·  %d scrap  ·  %d missing")) % [cost2, cost2 - Scrap.bank]
+			else:
+				ui._action.text = (tr("Replace barrel  ·  %d scrap") if sid2 == "barrel" else tr("Replace springs  ·  %d scrap")) % cost2
+			_act_state(ui._action, "ready", cost2)
 	elif String(o["slot"]) == "service":
 		var ctime := Profile.clean_time(key)
 		if ui._clean_w == w:
@@ -1102,8 +1104,8 @@ func _place_stamp(st: StationKit.Stamp) -> void:
 			for c in ui._d_panel.get_children():                     # K2: w linii zalecenia (pusta przy sprawnej broni)
 				if c.has_meta("advice") and c.is_visible_in_tree():
 					return ui._d_panel.position.y + (c as Control).position.y + (c as Control).size.y * 0.5
-			var g = ui._gauges.get("clean")
-			return ui._d_panel.position.y + (g.get_parent() as Control).position.y - 18.0 if g != null and is_instance_valid(g) else 62.0
+			var g = ui._jobs.get("clean", ui._jobs.get("sharpen"))
+			return ui._d_panel.position.y + (g as Control).position.y - 18.0 if g != null and is_instance_valid(g) else 62.0
 
 func _paper_rule() -> ColorRect:
 	var r := ColorRect.new()

@@ -53,17 +53,42 @@ func _service_advice(w: int) -> Dictionary:
 func _wear_ink(wear: float) -> Color:
 	return UiTheme.INK_COST if wear >= Profile.SERVICE_URGENT else (UiTheme.INK_PRICE if wear >= Profile.SERVICE_DUE else UiTheme.INK)
 
-## Stół konserwacji: stan broni, zużycie lufy i sprężyn ze skutkami (rozrzut, granica czyszczenia), szansa zacięcia i czas czyszczenia.
-## Kreska na paskach zużycia = próg, od którego część da się wymienić.
+## Szansa zacięcia (broń palna) albo awarii (eksperymentalna) na strzał przy stanie `c` — ta sama krzywa co `weapon_controller.gd`.
+static func _odds(c: float) -> float:
+	return clampf((Controller.JAM_FROM - c) / Controller.JAM_SPAN, 0.0, 1.75) / Controller.JAM_ODDS * Settings.reliability_mult()
+
+func _odds_text(j: float) -> String:
+	return tr("none") if j <= 0.0 else tr("1 in %d shots") % maxi(1, roundi(1.0 / j))
+
+## „35%” albo „35% → 92%”.
+static func _now_after(now: float, after: float) -> String:
+	return "%d%%" % int(now) if after < 0.0 or int(after) == int(now) else "%d%% → %d%%" % [int(now), int(after)]
+
+## Stół konserwacji (SERVICE_CLARITY_PLAN.md K3): wiersz nazwy ze stanem (K2), zalecenie odręcznie i wiersze czynności „teraz → po” —
+## czyszczenie (stan; czerwone poniżej progu zacięć, kreska = limit sprężyn), lufa i sprężyny (sprawność = 100 − zużycie; czerwone od
+## SERVICE_URGENT, kreska = próg wymiany). Pod paskiem skutek w języku gry i czynność: czas, cena albo próg, od którego wymiana działa.
 func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 	var key = String(base.key)
-	if base.is_melee():
-		var edge = Profile.edge_of(key)
-		ui._paper_bar(tr("Edge"), edge / 100.0, "%d%%" % int(edge), UiTheme.INK_GAIN if edge >= 95.0 else UiTheme.INK)
-		return
 	var cond = Profile.condition(key)
 	if ui._mode == "service":
 		_name_row(base, cond)
+	ui._jobs.clear()
+	var ops = ui._options(int(ui.LIST[ui._sel]))
+	var cur_id = String(ops[ui._opt]["id"]) if ui._opt >= 0 and ui._opt < ops.size() else ""
+	if base.is_melee():                                      # broń biała: jeden wiersz OSTRZE (szlifierka przy tokarce)
+		var edge = Profile.edge_of(key)
+		var stime = Profile.sharpen_time(key)
+		var r := _job("sharpen", tr("EDGE"), edge / 100.0, 1.0 if stime > 0.0 else -1.0, [], -1.0, cur_id, ops)
+		r.value.text = _now_after(edge, 100.0 if stime > 0.0 else -1.0)
+		var dmg := int(round(Profile.edge_mult(edge) * 100.0))
+		r.effect.text = tr("damage %d%%") % dmg + (" → 100%" if dmg < 100 else "")
+		if stime <= 0.0:
+			_quiet(r.action, tr("sharp"))
+		elif ui._mode == "lathe":
+			r.action.text = tr("%d s · no scrap") % ceili(stime)
+		else:
+			_quiet(r.action, tr("at the lathe grinder"))
+		return
 	var adv = _service_advice(int(ui.LIST[ui._sel]))
 	if not adv.is_empty():                                   # zalecenie odręcznie, od „warto” czerwonym ołówkiem
 		# K2: przy sprawnej broni bez wpisu (mówi to pieczątka „SPRAWNA”); pusta linia trzyma miejsce — karta nie skacze
@@ -75,57 +100,71 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 		al.set_meta("advice", true)
 		ui._d_panel.add_child(al)
 	var cap = Profile.clean_cap(key)
+	var ct = Profile.clean_time(key)
 	var bw = Profile.part_wear(key, "barrel")
-	var spread = int(round(Controller.BARREL_SPREAD * pow(bw / 100.0, 2.0) * 100.0))
 	var sw = Profile.part_wear(key, "springs")
-	# trzy skale druku (ST-02): czyszczenie — stan, czerwony zakres zacięć poniżej JAM_FROM, ptaszek na limicie sprężyn,
-	# przerywana kreska = dokąd dojdzie czyszczenie; lufa i sprężyny — zużycie z zakresem wymiany i pilnym, kreska = po wymianie
-	var ops = ui._options(int(ui.LIST[ui._sel]))
-	var cur_id = String(ops[ui._opt]["id"]) if ui._opt >= 0 and ui._opt < ops.size() else ""
-	var row = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	ui._d_panel.add_child(row)
-	ui._gauges.clear()
-	var due = Profile.SERVICE_DUE / 100.0
-	var urgent = Profile.SERVICE_URGENT / 100.0
-	var ctime = Profile.clean_time(key)
-	var worn := [[due, urgent, Color(UiTheme.INK_PRICE, 0.55)], [urgent, 1.0, RED]]
-	var specs = [
-		["clean", tr("CLEANING"), tr("%d s") % ceili(ctime) if ctime > 0.0 else "—", cond / 100.0, cap / 100.0 if cond < cap - 0.5 else -1.0, cap / 100.0 if cap < 99.5 else -1.0,
-			[[0.0, Controller.JAM_FROM / 100.0, RED]]],
-		["barrel", tr("BARREL"), tr("%d scrap") % int(Scrap.SERVICE_COST["barrel"]), bw / 100.0, 0.0 if Profile.service_due(key, "barrel") else -1.0, -1.0, worn],
-		["springs", tr("SPRINGS"), tr("%d scrap") % int(Scrap.SERVICE_COST["springs"]), sw / 100.0, 0.0 if Profile.service_due(key, "springs") else -1.0, -1.0, worn],
-	]
-	for s in specs:
-		var oi = ops.find({"slot": "service", "id": String(s[0])})
-		if oi < 0 and String(s[0]) != "clean":               # broń energetyczna: bez lufy i sprężyn (WeaponDef.fault)
-			continue
-		var g = Widgets.PaperGauge.new()
-		g.job = String(s[0])
-		g.title.text = String(s[1])
-		g.right.text = String(s[2])
-		g.dial.value = float(s[3])
-		g.dial.ghost = float(s[4])
-		g.dial.mark = float(s[5])
-		g.dial.zones = s[6]
-		g.set_lit(cur_id == g.job)
-		g.gui_input.connect(func(ev: InputEvent) -> void:
-			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and oi >= 0:
-				ui._pick_opt(oi))
-		row.add_child(g)
-		ui._gauges[g.job] = g
-	var wc = ui._local_wc()
-	var jam: float = wc.jam_chance(cur) if wc != null else 0.0
-	var grid = GridContainer.new()                           # wiersze formularza: wydrukowana nazwa, wpis odręczny
-	grid.columns = 2
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 0)
-	grid.add_child(Widgets.FormRow.new(tr("Jam chance"), tr("none") if jam <= 0.0 else tr("1 in %d shots") % maxi(1, roundi(1.0 / jam)), RED if jam > 0.0 else UiTheme.INK))
-	if base.can_jam():
-		grid.add_child(Widgets.FormRow.new(tr("Barrel wear"), tr("%d%% · spread +%d%%") % [int(bw), spread], RED if bw >= Profile.SERVICE_URGENT else UiTheme.INK))
-		grid.add_child(Widgets.FormRow.new(tr("Spring wear"), tr("%d%% · cleans to %d%%") % [int(sw), int(cap)], RED if sw >= Profile.SERVICE_URGENT else UiTheme.INK))
-	ui._d_panel.add_child(grid)                              # czas czyszczenia stoi przy skali i na przycisku — nie trzeci raz tutaj
+	var due_h = 1.0 - Profile.SERVICE_DUE / 100.0             # kreska progu wymiany na pasku sprawności (60%)
+	var urgent = [[0.0, 1.0 - Profile.SERVICE_URGENT / 100.0, RED]]
+	# czyszczenie: stan teraz → po (limit sprężyn), skutek — zacięcia (broń eksperymentalna: awarie)
+	var after_c = cap if ct > 0.0 and cond < cap - 0.5 else -1.0
+	var jams: bool = base.can_jam()
+	var rc := _job("clean", tr("CLEANING"), cond / 100.0, after_c / 100.0 if after_c >= 0.0 else -1.0,
+		[[0.0, Controller.JAM_FROM / 100.0, RED]], cap / 100.0 if cap < 99.5 else -1.0, cur_id, ops)
+	rc.value.text = _now_after(cond, after_c)
+	var j0 := _odds(cond)
+	var j1 := _odds(after_c) if after_c >= 0.0 else j0
+	rc.effect.text = (tr("jams %s") if jams else tr("faults %s")) % (_odds_text(j0) + (" → " + _odds_text(j1) if j1 != j0 else ""))
+	if j0 > 0.0:
+		rc.effect.add_theme_color_override("font_color", RED)
+	if ct > 0.0:
+		rc.action.text = tr("%d s · no scrap") % ceili(ct)
+	else:
+		_quiet(rc.action, tr("clean"))
+	if not jams:                                              # broń energetyczna: bez lufy i sprężyn (WeaponDef.fault)
+		return
+	for part in ["barrel", "springs"]:
+		var wear: float = bw if part == "barrel" else sw
+		var due := Profile.service_due(key, part)
+		var r := _job(part, tr("BARREL") if part == "barrel" else tr("SPRINGS"), 1.0 - wear / 100.0, 1.0 if due else -1.0, urgent, due_h, cur_id, ops)
+		r.value.text = _now_after(100.0 - wear, 100.0 if due else -1.0)
+		if part == "barrel":
+			var spread := int(round(Controller.BARREL_SPREAD * pow(wear / 100.0, 2.0) * 100.0))
+			r.effect.text = tr("spread +%d%%") % spread + (" → +0%" if due and spread > 0 else "")
+		else:
+			r.effect.text = tr("cleans to %d%%") % int(cap) + (" → 100%" if due and cap < 99.5 else "")
+		if wear >= Profile.SERVICE_URGENT:
+			r.effect.add_theme_color_override("font_color", RED)
+		if due:
+			var cost := int(Scrap.SERVICE_COST[part])
+			r.action.text = tr("%d scrap") % cost
+			if Scrap.enabled() and Scrap.bank < cost:
+				r.action.add_theme_color_override("font_color", UiTheme.INK_COST)
+		else:
+			_quiet(r.action, tr("replace below %d%%") % int(round(due_h * 100.0)))   # K5: bez prób, które serwer odrzuci jako „early”
+
+## Czynność, której teraz nie ma po co robić (czysta, ostra, część przed progiem): szary druk.
+func _quiet(l: Label, text: String) -> void:
+	l.text = text
+	l.add_theme_color_override("font_color", UiTheme.INK_MUTED)
+
+## Wiersz czynności `id` na karcie: pasek „teraz → po”, wybrany obwiedziony, klik wybiera (`_pick_opt`).
+func _job(id: String, title: String, now: float, after: float, zones: Array, mark: float, cur_id: String, ops: Array) -> Widgets.JobRow:
+	var r := Widgets.JobRow.new()
+	r.job = id
+	r.title.text = title
+	r.bar.value = now
+	r.bar.after = after
+	r.bar.zones = zones
+	r.bar.mark = mark
+	r.bar.col = RED if (id == "clean" and now * 100.0 < Controller.JAM_FROM) else UiTheme.INK
+	r.set_lit(cur_id == id)
+	var oi: int = ops.find({"slot": "service", "id": id})
+	r.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and oi >= 0:
+			ui._pick_opt(oi))
+	ui._d_panel.add_child(r)
+	ui._jobs[id] = r
+	return r
 
 ## K2 (SERVICE_CLARITY_PLAN.md): nazwa broni i jej stan w jednym wierszu — stan pada na karcie raz (czerwonym poniżej progu zacięć,
 ## po czyszczeniu z przekreślonym starym wpisem). Zastępuje tytuł karty i wiersz meta ławy; broń biała — sama nazwa (ostrze ma pasek).
@@ -160,6 +199,18 @@ func present(w: int) -> void:
 		ui._action.modulate.a = 0.0
 	elif st.held:
 		st.hold("")
+	if ui._mode != "service" or idle or not Scrap.is_unlocked(w):
+		return
+	# K3: wybrany wiersz, którego nie ma po co robić (czysta, część przed progiem, broń biała — szlifierka przy tokarce), nie ma przycisku —
+	# mówi to szary druk wiersza; przy braku złomu na wymianę przycisk ma pasek postępu złomu jak na ławie (C3)
+	var ops: Array = ui._options(w)
+	var o: Dictionary = ops[ui._opt] if ui._opt >= 0 and ui._opt < ops.size() else {}
+	var id := String(o.get("id", ""))
+	var key := String(Weapons.def(w).key)
+	if o.is_empty() or (id in Profile.WEAR_PARTS and not Profile.service_due(key, id)) or (id == "clean" and Profile.clean_time(key) <= 0.0 and ui._clean_w != w):
+		ui._action.modulate.a = 0.0
+	elif id in Profile.WEAR_PARTS and Scrap.enabled() and Scrap.bank < int(Scrap.SERVICE_COST[id]):
+		ui._v_bench._scrap_progress(ui._action, float(Scrap.bank) / float(maxi(1, int(Scrap.SERVICE_COST[id]))))
 
 ## Zakładki teczki nad kartką (E2): każda broń z listy stanowiska, klik albo W / S; kolejność jak w `_arms_list`.
 func build_tabs(col: Control) -> void:
@@ -213,7 +264,7 @@ func sync_tabs() -> void:
 		ui._set_act(CleanJob.gun_act(int(ui.LIST[ui._sel])))
 
 ## Stół konserwacji (ST-02, E2): formularz na podkładce — zakładki zamiast kafli, bez podglądu 3D (broń leży na stole w świecie), czynność
-## wybiera się skalą (strzałki w lewo / w prawo albo klik). Od K1 (SERVICE_CLARITY_PLAN.md) bez żółtej kartki „do zrobienia” — nie mieści się
+## wybiera się wierszem (strzałki w lewo / w prawo albo klik). Od K1 (SERVICE_CLARITY_PLAN.md) bez żółtej kartki „do zrobienia” — nie mieści się
 ## obok kartki w stałej szerokości karty, a zakładki z czerwonym rogiem mówią, które bronie czekają. Pozostałe stanowiska: karta jak dotąd.
 func _service_skin(on: bool) -> void:
 	_print_skin()
@@ -271,8 +322,11 @@ func tick_clean(delta: float) -> void:
 			ui._dress_action(ui._action)
 		if not melee:
 			var c0 := Profile.condition(ck)
-			if ui._gauges.has("clean") and is_instance_valid(ui._gauges["clean"]):            # skala czyszczenia: wskazówka idzie do limitu
-				(ui._gauges["clean"] as Widgets.PaperGauge).dial.value = lerpf(c0, Profile.clean_cap(ck), f) / 100.0
+			if ui._jobs.has("clean") and is_instance_valid(ui._jobs["clean"]):                # pasek czyszczenia jedzie do limitu
+				var rc := ui._jobs["clean"] as Widgets.JobRow
+				var now := lerpf(c0, Profile.clean_cap(ck), f)
+				rc.bar.value = now / 100.0
+				rc.value.text = _now_after(now, Profile.clean_cap(ck))
 		return
 	var w = ui._clean_w
 	_stop_clean()
