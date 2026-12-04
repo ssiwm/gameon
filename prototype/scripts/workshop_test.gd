@@ -2673,6 +2673,17 @@ func _lab_lathe() -> void:
 	check("szlifierka (L4): ostrzenie w trybie pracy — station_act %s, pasek „sharpen”, kamera na tarczę, ostrze przy tarczy (pracujący: %s)"
 		% [String(player.station_act), str(lst3.worker() != null)], ui.work_mode() and String(player.station_act) == "grind|%d" % gw
 		and ui._work_bar._kind == "sharpen" and str(fa) != str(fw) and blade_ok)
+	if lst3.grind_blade != null:
+		var fx_was := Settings.reduce_fx
+		Settings.reduce_fx = false
+		var spin0: bool = lst3.grind_sparks == null or not lst3.grind_sparks.emitting
+		var p0: Vector3 = lst3.grind_blade.position
+		lst3.sync(lst3.GRIND_SPINUP + 0.2)
+		var spin1: bool = lst3.grind_sparks == null or lst3.grind_sparks.emitting
+		check("szlifierka (dźwięk): rozruch %.1f s — bez iskier i ruchu, potem iskry i ruch głowni (pętla grind_loop w banku)" % lst3.GRIND_SPINUP,
+			spin0 and spin1 and lst3.grind_blade.position.distance_to(p0) > 0.001 and Audio.stream("grind_loop") != null
+			and Audio.stream("grind_start") != null and Audio.stream("grind_stop") != null)
+		Settings.reduce_fx = fx_was
 	ui._stop_clean()
 	lst3.sync(0.1)
 	check("szlifierka (L4): przerwanie — act pusty, karta wraca, ostrze zdjęte z tarczy", String(player.station_act) == "" and not ui.work_mode() and lst3.grind_blade == null)

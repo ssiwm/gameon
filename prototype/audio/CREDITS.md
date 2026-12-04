@@ -199,6 +199,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | ws_chisel | nagranie | Sonniss GDC 2023 — Nuts And Bolts | 344 Audio | sonniss-gdc-2.0 | Hitting Chisel With Hammer Close.wav |
 | ws_cotton_rub | nagranie | Sonniss GDC 2017 — Parched | Eiravaein Sound | sonniss-gdc-2.0 | Parched,drawing,dense,paper,cotton,eraser,rubbing,short,smooth,alt2.wav |
 | ws_glass_brush | nagranie | Sonniss GDC 2024 — The Kitchen Sink Audio Playset | UberDuo | sonniss-gdc-2.0 | FOODKware_Kitchen, Sink, Cup, Wash, Glass Brush_UberDuo_SINK.wav |
+| ws_grind_lathe | nagranie | Sonniss GDC 2020 — Electro-mechanics Toolkit 2 | SoundBits | sonniss-gdc-2.0 | Grinding-Lathe_01_ST_8.wav |
 | ws_hangers | nagranie | Sonniss GDC 2016 — The Closet | 3maze | sonniss-gdc-2.0 | moving_metal_hangers_002.wav |
 | ws_latch_click | nagranie | Sonniss GDC 2026 — HD Lock And Mechanism Sound Design Kit | Epic Stock Media | sonniss-gdc-2.0 | MECHLtch_Click Deep Mechanism Latch Button Nearfield Thunk 02_ESM_HDLM.wav |
 | ws_latch_lever | nagranie | Sonniss GDC 2017 — Latchlocker | Eiravaein Sound | sonniss-gdc-2.0 | Latchlocker,steel,lever,small,close,release,squeak,snap,ring.wav |

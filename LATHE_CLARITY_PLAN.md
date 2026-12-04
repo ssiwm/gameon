@@ -71,7 +71,10 @@ SZLIFIERKA) powstała w rozmowie z 2026-12-04 i leży poza repo.
   *Zrobione (1.7.781):* etykieta OSTRZE NN% nad prawą tarczą (czerwona kropka, gdy tępe); [E] na karcie OSTRZENIA zaczyna tryb pracy
   (`workshop_ui.gd` `work_mode`, kamera `GRIND_WORK` na tarczę, pasek faz „Szlifowanie → Wygładzanie”); `station_act` „grind|broń” —
   maczeta / kilof przy kamieniu z iskrami 3D (`_build_grind`, `_tick_grind`) widzi cała drużyna; „Reduce effects” — ostrze stoi, bez iskier.
-  Dźwięku szlifierki nie ma w banku — zostaje `reload_bolt` na start.
+  Dźwięk (1.7.782, odsłuch 2026-12-04 — sześć scen i sześć wersji Stable Audio, wybrana hybryda F): `grind_start` (rozruch silnika
+  `GRIND_SPINUP` 0,9 s — ostrze już przy tarczy, iskry i ruch głowni dopiero po nim), pętla `grind_loop` (4 pociągnięcia w rytmie
+  `GRIND_RATE`, silnik zwalnia pod naciskiem) i `grind_stop` (wybieg); gra je stan stanowiska w świecie, więc słyszy cała drużyna.
+  Silnik i iskry z syntezy, styk z nagrania SoundBits „Grinding-Lathe” (`audio_licensed/`); bez nagrań — sama synteza.
 - **L5 — testy i dokumenty.** `--workshoptest`: postać ukryta przy tokarce, tokarka w pasie, karta stałej szerokości, każda informacja raz
   (brak schematu jeden raz), zakładki tylko dla broni z czynnością, pręt w uchwycie i etykieta po zleceniu, szlifierka — ujęcie i ostrzenie;
   zrzuty `workbench_qa.gd --qa-mode=lathe` (tryb dodany przy tym planie); CHANGELOG, README / GDD, jeśli opisują tokarkę.

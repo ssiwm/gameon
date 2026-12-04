@@ -43,6 +43,8 @@ podmuch, świst w oknie, grzmot (trzask, toczenie, drżenie szyb).
 Odsłuch 2026-11-25, z nagrań: Łupacz w skorupie — shell_ricochet, shell_crack, lupacz_squeal, claw_scrape.
 Odsłuch 2026-11-26, z nagrań: pancerna kula Łupacza (LUPACZ_PLAN.md L4) — shell_curl, shell_roll_loop; chwyt spod ziemi (L2) — mole_grab.
 Odsłuch 2026-11-30, z nagrań: jedzący Trzosek (TRZOSEK_REST_PLAN.md T3) — trzosek_eat, wersja „warstwy” (rwanie, gryzienie, kość, warkot).
+Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
+i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
 dry_fire, hkm9_ignite, kilof_swing, slepiec_attack, zyla_growl. Po odsłuchu w grze
 wymienione: Trzosek (owadzi terkot był za wysoki → pies z warkotem ogara), lądowanie (upadek ciała → buty na obie stopy).
@@ -1737,6 +1739,27 @@ def _ws_locker_bake() -> None:
     finalize("hanger_1", _ws_tex("ws_hangers", 0.0, 2.5), lufs=_ws_lufs("hanger"), fade_out_ms=80)
 
 
+# Szlifierka (odsłuch 2026-12-04, wybór F): styk z nagrania SoundBits „Grinding-Lathe” (środek nagrania, zapętlony z przenikaniem),
+# silnik i trzaski iskier z syntezy (bake_sfx.grind_parts) — nagrany silnik zmieniał ton w pętli.
+WS_GRIND_NEEDS = ["ws_grind_lathe"]
+
+
+def _ws_grind_bake() -> None:
+    import bake_sfx
+    xf = d.sec(0.25)
+    body = d.filt(bc.src("ws_grind_lathe", 0.35, 2.8), "hp", 120.0, order=2)
+
+    def contact(n: int) -> np.ndarray:
+        th = np.linspace(0.0, 1.0, xf, endpoint=False) + 0.5 / xf
+        fin, fout = np.sin(th * np.pi / 2), np.cos(th * np.pi / 2)
+        x = body.copy()
+        while len(x) < n + xf:                                 # krótszy fragment: kolejne kopie z przenikaniem (prawo mocy)
+            x = np.concatenate([x[:-xf], x[-xf:] * fout + body[:xf] * fin, body[xf:]])
+        return _unit(d.seam_xfade(x[: n + xf], xf))
+
+    bake_sfx.grind_parts(contact)
+
+
 def workshop() -> None:
     """Wersje z nagrań dla warsztatu — wołane z world() (po bake_sfx._build_workshop)."""
     import bake_sfx
@@ -1747,3 +1770,4 @@ def workshop() -> None:
     bc.hybrid(_keys("thread_turn", c["thread_turn"]) + _keys("lever_clamp", c["lever_clamp"]) + _keys("pin_punch", c["pin_punch"]),
               _ws_mount_bake, WS_MOUNT_NEEDS)
     bc.hybrid(["locker_open_1", "locker_close_1"] + _keys("velcro", c["velcro"]) + ["hanger_1"], _ws_locker_bake, WS_LOCKER_NEEDS)
+    bc.hybrid(["grind_start", "grind_loop", "grind_stop"], _ws_grind_bake, WS_GRIND_NEEDS)

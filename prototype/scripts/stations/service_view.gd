@@ -346,9 +346,8 @@ func _start_clean(w: int) -> void:
 	ui._clean_t = 0.0
 	var melee := Weapons.def(w).is_melee()
 	ui._clean_total = Profile.sharpen_time(String(Weapons.def(w).key)) if melee else Profile.clean_time(String(Weapons.def(w).key))
-	if melee:                                                # broń palna: dźwięki rozbiórki gra stół w świecie (clean_table.gd, E1)
-		ui._station_sound("reload_bolt", 1, -8.0, 0.85)
-	_send_act()                                              # broń na stole rozkłada się w fazach, ostrze trafia na tarczę (L4) — widzi drużyna
+	_send_act()                                              # broń na stole rozkłada się w fazach, ostrze trafia na tarczę (L4) — widzi i słyszy drużyna
+	# szlifierka: rozruch, pętla i wybieg gra stan stanowiska w świecie (station_state3d.gd `_tick_grind`), broń palna — stół (clean_table.gd, E1)
 	ui._say((tr("Sharpening the %s…") if melee else tr("Stripping the %s…")) % tr(String(Weapons.def(w).name)), UiTheme.TEXT)
 	ui._refresh()
 
