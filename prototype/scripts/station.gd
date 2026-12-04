@@ -75,6 +75,14 @@ func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
 func focus_target() -> Vector3:
 	return StationShot.target(global_position, models, shot)
 
+## Mnożnik jasności lampy roboczej (view3d.gd `_place_work_light`) — stanowisko może ją przygasić pod jasne przedmioty.
+func work_light() -> float:
+	return 1.0
+
+## Mnożnik ekspozycji obrazu przy pełnym najeździe na stanowisko (view3d.gd `_station_exposure`); 1 — bez zmian.
+func shot_exposure() -> float:
+	return 1.0
+
 ## Gdzie stoi pracujący (x w px świata) — przy lewym końcu stołu; bez `work` — znacznik stanowiska. `_p` — który gracz (szafki: każdy
 ## przy swojej, locker_station.gd); null — gracz lokalny.
 func work_x(_p: Node2D = null) -> float:

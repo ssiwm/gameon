@@ -235,6 +235,7 @@ var _fp_lights: Array = []               ## światło kluczowe i kontra oględzi
 var _sp := 0.0                           ## 0..1: najazd kamery na stół stanowiska warsztatu (R1, WORKSHOP_IMMERSION_PLAN.md)
 var _sp_station: Node2D                  ## stanowisko otwartego panelu albo ostatnie (kamera z niego odjeżdża po zamknięciu)
 var _sp_band := Vector2.ZERO             ## pas ekranu wolny od karty (workshop_ui.gd `focus_band`), zapamiętany na odjazd
+var _sp_expo := 1.0                      ## bieżący mnożnik ekspozycji zbliżenia stanowiska (`_station_exposure`)
 var _sp_work := 0.0                      ## 0..1: ujęcie trybu pracy (czyszczenie na stole konserwacji, SERVICE_WORK_PLAN.md E1)
 var _sp_light: SpotLight3D               ## lampa robocza nad stołem — zapala się z najazdem
 var _ws_ui: Node                         ## panel stanowisk (grupa „workshop_ui”)
@@ -862,7 +863,9 @@ func _sync_camera() -> void:
 		dist = fr.dist
 		fsize = fr.fsize
 		foff = fr.foff
-	_place_work_light(_sp_station.call("focus_target") if _sp_station != null and is_instance_valid(_sp_station) else Vector3.ZERO, se)
+	var sp_ok := _sp_station != null and is_instance_valid(_sp_station)
+	_station_exposure(float(_sp_station.call("shot_exposure")) if sp_ok and _sp_station.has_method("shot_exposure") else 1.0, se)
+	_place_work_light(_sp_station.call("focus_target") if sp_ok else Vector3.ZERO, se * (float(_sp_station.call("work_light")) if sp_ok and _sp_station.has_method("work_light") else 1.0))
 	var hide_2d := maxf(maxf(fe, re), se)
 	label_fade = 1.0 - hide_2d
 	for ci in [_level, _players]:                              # etykiety i paski 2D nad postaciami nie pasują do widoku z oczu — gasną
@@ -935,11 +938,21 @@ func _sync_camera() -> void:
 	_spr_bg.region_rect = Rect2(0.0, float(_fog_top), float(sz.x), float(sz.y))
 
 ## Jasność z ustawień (ekran kalibracji): ta sama ekspozycja dla świata i warstwy graczy, inaczej postacie odklejałyby się od tła.
+## Zbliżenie stanowiska może ją przygasić (`_sp_expo`, `_station_exposure`).
 func _apply_brightness() -> void:
 	for cam in [_cam_a, _cam_b]:
 		var env := (cam as Camera3D).environment
 		if env != null:
-			env.tonemap_exposure = Settings.exposure_mult()
+			env.tonemap_exposure = Settings.exposure_mult() * _sp_expo
+
+## Ekspozycja zbliżenia stanowiska: `want` przy pełnym najeździe `k`, płynnie (zmiana zakładki bez skoku jasności); bez zmiany — nic.
+func _station_exposure(want: float, k: float) -> void:
+	var target := lerpf(1.0, want, k)
+	var e := move_toward(_sp_expo, target, get_process_delta_time() * 1.5)
+	if absf(e - _sp_expo) < 0.0001:
+		return
+	_sp_expo = e
+	_apply_brightness()
 
 # ---------------------------------------------------------------- świat statyczny
 

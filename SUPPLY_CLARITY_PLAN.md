@@ -17,6 +17,7 @@ Przy okazji: dwie różne „apteczki” wyglądają identycznie (§5, etapy A1�
 - A2 — szablon „АПТЕЧКА” na prawym boku apteczki (`prep_items3d.py` `SIDE_STENCIL`), render karty z tego samego modelu (1.7.776) (1.7.776).
 - Z5b — ZAOPATRZENIE od frontu jak broń w ARMS: własne niskie ujęcie na rząd przedmiotów, każdy frontem do oka kamery, SOWA nie bokiem (1.7.777).
 - A3 — nowe modele SOWY (skaner z ekranem radaru) i zestawu czyszczącego (skrzynka z otwartym wiekiem) z Meshy; na ławie naturalne wymiary, broń z imadła schowana przy przedmiotach (1.7.778).
+- Z5c — po playteście: SOWA 20 cm (była za duża obok apteczki), zbliżenie ZAOPATRZENIE ciemniejsze — lampa robocza nad przedmiotami z 30% mocy, ekspozycja 0,72 (1.7.779).
 
 Makieta (render 1.7.769 ławy z kartą ZAOPATRZENIE z boku, przedmiotami na blacie i trzema stanami karty) powstała w rozmowie
 z 2026-12-03 i leży poza repo.
@@ -133,6 +134,10 @@ nadal przez serwer (`request_buy_supply`), wynik „ok” odświeża kartę na �
 - „Reduce effects”: bez poświaty.
 - Z5b (po playteście): ujęcie jak ARMS — kamera nisko, z lekka z góry na rząd przedmiotów (`workshop.gd` `supply_shot`), każdy
   przedmiot frontem (+z modelu) do oka kamery (`station_state3d.gd` `face_items`), bez obracania dłuższym bokiem wzdłuż blatu.
+- Z5c (po playteście): SOWA 20 cm (`ITEM_SIZE`), na zbliżeniu dorównywała apteczce. Scena była za jasna: lampa nad regałem (spot 9)
+  i lampa pokoju plus lampa robocza celująca w imadło tuż przed przedmiotami. Na stronie ZAOPATRZENIE lampa robocza świeci na środek
+  rzędu z 30% mocy (`work_light`), ekspozycja zbliżenia 0,72 (`shot_exposure`, `view3d.gd` `_station_exposure` — płynnie, ARMS 1,0),
+  poświata wybranego 0,2.
 
 **Testy:** trzy etykiety w pasie obok karty bez nachodzenia, kolejność jak lista, klik wybiera, kropka przy 0, wybrany świeci;
 przy ARMS przedmiotów i etykiet nie ma. Zrzut `workbench_qa.gd --qa-page=1` APTECZKA / SOWA / ZESTAW.

@@ -55,7 +55,7 @@ const MOUNT_OLD := Vector3(-6.0, 13.1, 3.7)
 const ITEMS_X := -1.5
 const ITEMS_FRONT := Vector3(0.0, 13.1, 4.0)
 const ITEMS_GAP := 0.09                            ## m między przedmiotami
-const ITEM_SIZE := {"medkit": 0.30, "scanner": 0.26, "cleankit": 0.27, "defib": 0.28}
+const ITEM_SIZE := {"medkit": 0.30, "scanner": 0.20, "cleankit": 0.27, "defib": 0.28}
 const ITEM_MODELS := {"medkit": "medkit", "scanner": "scanner", "cleankit": "cleankit", "defib": "defib"}
 const LOCKER_N := 4                                ## locker_row: szafek w rzędzie (station_furniture.py LOCKER_N)
 const LOCKER_W := 0.476 / PX                       ## szerokość szafki [px modelu] (LOCKER_W)
@@ -619,7 +619,7 @@ func _glow_items() -> void:
 		sh.code = preload("res://scripts/gun_stage.gd").GLOW_SHADER
 		_item_glow = ShaderMaterial.new()
 		_item_glow.shader = sh
-		_item_glow.set_shader_parameter("strength", 0.3)
+		_item_glow.set_shader_parameter("strength", 0.2)
 	for k in _item_nodes:
 		var n: Node3D = _item_nodes[k]
 		if not is_instance_valid(n):

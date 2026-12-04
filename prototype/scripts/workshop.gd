@@ -77,6 +77,8 @@ func arms_shot(key: String, aspect: float, band: Vector2) -> Dictionary:
 ## `items_box`); przedmioty zajmują SUP_FILL wolnego pasa, nad nimi miejsce na etykiety. {} — przedmiotów jeszcze nie ma (kadr ogólny).
 const SUP_FILL := 0.7
 const SUP_TALL := 0.4
+const SUP_LAMP := 0.3                ## jasność lampy roboczej na stronie ZAOPATRZENIE (× SP_LIGHT)
+const SUP_EXPOSURE := 0.72           ## ekspozycja zbliżenia ZAOPATRZENIE (× ustawienie jasności): lampa nad regałem i lampa pokoju przepalały jasne przedmioty
 const SUP_AIM_V := -0.18                ## rząd przedmiotów poniżej środka kadru — wyżej etykiety
 
 func supply_shot(aspect: float, band: Vector2) -> Dictionary:
@@ -92,6 +94,15 @@ func supply_shot(aspect: float, band: Vector2) -> Dictionary:
 	var dx := float(MODELS[0][1])
 	return {"eye_h": c.y - floor_y + FIT_TILT * dist, "eye_z": box.end.z + dist, "fov": FIT_FOV, "aim_h": c.y - floor_y,
 		"aim_v": SUP_AIM_V, "aim_x": c.x / StationShot.PX - global_position.x - dx}
+
+## Lampa robocza: na stronie ZAOPATRZENIE przygaszona — jasne przedmioty (biała apteczka, beżowa SOWA) stoją bliżej lampy niż broń w imadle
+## i przepalały się razem z tablicą narzędzi za nimi.
+func work_light() -> float:
+	return SUP_LAMP if _supply_open() else 1.0
+
+## Ekspozycja zbliżenia (view3d.gd `_station_exposure`): na stronie ZAOPATRZENIE ciemniej.
+func shot_exposure() -> float:
+	return SUP_EXPOSURE if _supply_open() else 1.0
 
 ## Strona ZAOPATRZENIE ławy otwarta.
 func _supply_open() -> bool:
@@ -116,7 +127,9 @@ func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
 func focus_target() -> Vector3:
 	var key := _arms_key()
 	if key == "":
-		return super()
+		var st = get_meta("state3d") if has_meta("state3d") and _supply_open() else null
+		var box: AABB = st.items_box() if st != null and st.has_method("items_box") else AABB()
+		return box.get_center() if box.size != Vector3.ZERO else super()
 	var box: AABB = GunStage.stable_bounds(key)
 	return StationShot.target(global_position, models, {"aim_h": TOP_M + 0.012 + box.size.y * 0.5, "aim_x": GUN_X})
 
