@@ -129,13 +129,7 @@ func _options(w: int) -> Array:
 	var key := String(Weapons.def(w).key)
 	var out: Array = []
 	if ui._mode == "lathe":
-		if Scrap.is_unlocked(w) and Weapons.def(w).is_melee() and Settings.reliability_mult() > 0.0:
-			out.append({"slot": "service", "id": "sharpen"})        # szlifierka: ostrze broni białej
-		elif key in Scrap.LAB_WEAPONS:
-			for s in Parts.slots_of(key):
-				for p in Parts.in_slot(key, String(s)):
-					out.append({"slot": s, "id": String(p["id"])})
-		return out
+		return _lathe_ops(w, ui._grind)
 	if ui._mode == "lab":
 		if key in Scrap.LAB_WEAPONS:
 			for s in Parts.slots_of(key):
@@ -160,6 +154,41 @@ func _options(w: int) -> Array:
 	return out
 
 ## Stan wspólnej pracy, także gdy panel pokazuje inną broń.
+## Tokarka (LATHE_CLARITY_PLAN.md D1–D2): zakładka SZLIFIERKA — ostrze kupionej broni białej (przy włączonym zużyciu); TOKARKA — części
+## kupionej broni specjalnej. Niekupione bronie nie mają zakładki — liczy je jedna linijka pod wierszami części (`_lathe_more`).
+func _lathe_ops(w: int, grind: bool) -> Array:
+	var out: Array = []
+	var key := String(Weapons.def(w).key)
+	if not Scrap.is_unlocked(w):
+		return out
+	if grind:
+		if Weapons.def(w).is_melee() and Settings.reliability_mult() > 0.0:
+			out.append({"slot": "service", "id": "sharpen"})
+	elif key in Scrap.LAB_WEAPONS:
+		for s in Parts.slots_of(key):
+			for p in Parts.in_slot(key, String(s)):
+				out.append({"slot": s, "id": String(p["id"])})
+	return out
+
+## D2: „+2 w późniejszej strefie · +1 do kupienia przy ławie” — bronie specjalne bez zakładki na tokarce; "" — wszystkie mają zakładkę.
+func _lathe_more() -> String:
+	var later := 0
+	var buy := 0
+	for k in Scrap.LAB_WEAPONS:
+		var w := Weapons.index_of(String(k))
+		if w < 0 or Scrap.is_unlocked(w) or not ui.LIST.has(w):
+			continue
+		if Scrap.is_later(w):
+			later += 1
+		else:
+			buy += 1
+	var bits: Array = []
+	if later > 0:
+		bits.append(tr("+%d in a later zone") % later)
+	if buy > 0:
+		bits.append(tr("+%d to buy at the bench") % buy)
+	return "  ·  ".join(bits)
+
 func _queue_summary(skip_batches := false) -> String:
 	var lines: Array[String] = []
 	for entry in [[tr("Research"), Scrap.research], [tr("Machining"), Scrap.lathe]]:
@@ -362,7 +391,7 @@ func _refresh_tile(t: Widgets.Tile, selected: bool) -> void:
 		t.state_label.text = tr("BUY AT THE BENCH")
 
 func _refresh_detail(w: int) -> void:
-	ui._service_skin(ui._mode == "service")
+	ui._service_skin(ui._mode in ["service", "lathe"])
 	ui._v_service.sync_tabs()
 	ui._action.disabled = false
 	_act_state(ui._action, "", 0)
@@ -484,7 +513,7 @@ func _refresh_detail(w: int) -> void:
 	for i in ops.size():
 		var op: Dictionary = ops[i]
 		var slot := String(op["slot"])
-		if slot != last_slot:
+		if slot != last_slot and ui._mode != "lathe":         # L2: tokarka — gniazdo w wierszu części (karta krótsza o nagłówki)
 			last_slot = slot
 			var head_txt := tr("Service") if slot == "service" else (tr("Sets") if slot == "preset" else _slot_label(String(Weapons.def(int(ui.LIST[ui._sel])).key), slot))
 			ui._d_tiers.add_child(UiTheme.ink(head_txt.to_upper(), 7, UiTheme.INK_MUTED))
@@ -518,21 +547,28 @@ func _refresh_detail(w: int) -> void:
 		var owned := id == "" or Scrap.has_part(id)
 		var nm := tr("Factory") if id == "" else tr(String(Parts.get_part(id)["name"]))
 		var tail := tr("fitted") if fitted else ("" if id == "" else (tr("owned") if owned else (tr("found — extract") if Scrap.found.has(id) else tr("%d scrap") % Scrap.part_cost(id))))
+		if ui._mode == "lathe":
+			# L2: jeden stan na wiersz — co z tą częścią teraz (wykonana, na tokarce, schemat z ceną, badanie, brak schematu z kosztem badania)
+			var lt := _lathe_tail(key, slot, id)
+			_tier_row(i, "%s: %s" % [_slot_label(key, slot), nm], String(lt[0]), lt[1])
+			continue
 		if id != "" and not owned and not Scrap.found.has(id) and Scrap.is_lab_part(id):
 			var rc := Scrap.research_cost(id)
 			if Scrap.lathe.has(id):
 				tail = tr("on the lathe")
 			elif Scrap.schematics.has(id):
-				tail = (tr("%d scrap") % Scrap.machine_price(id)) if ui._mode == "lathe" else tr("schematic")
+				tail = tr("schematic")
 			elif Scrap.research.has(id):
 				tail = tr("researching")
 			elif ui._mode == "lab":
 				tail = tr("%s · %d scrap") % [ui._samples_text(rc.x), rc.y]
 			else:
-				tail = tr("no schematic") if ui._mode == "lathe" else tr("lab")
-		elif (ui._mode == "lab" or ui._mode == "lathe") and owned:
-			tail = tr("known") if ui._mode == "lab" else tr("made")
+				tail = tr("lab")
+		elif ui._mode == "lab" and owned:
+			tail = tr("known")
 		_tier_row(i, nm, tail, UiTheme.INK_GAIN if fitted else (UiTheme.INK if owned else UiTheme.INK_PRICE))
+	if ui._mode == "lathe" and not ui._grind and _lathe_more() != "":
+		ui._d_tiers.add_child(UiTheme.ink(_lathe_more(), 7, UiTheme.INK_MUTED))
 	var notes: Array = Codex.WEAPON_TEXT.get(key, ["", ""])
 	var desc := Actions.fmt(tr(String(notes[0])))
 	if unlocked and not o.is_empty() and String(o["slot"]) == "preset":
@@ -609,7 +645,7 @@ func _refresh_detail(w: int) -> void:
 				_act_state(ui._action, "wait", 0)
 			elif Scrap.lathe.has(id2):
 				ui._action.text = tr("On the lathe  ·  ready after the mission")
-				_act_state(ui._action, "busy", 0)
+				_act_state(ui._action, "wait", 0)                  # L2: mówi to pieczątka PRZYJĘTO i wiersz części — bez przycisku
 			elif not Scrap.schematics.has(id2):
 				ui._action.text = tr("No schematic  ·  research it at the lab")
 				_act_state(ui._action, "wait", 0)
@@ -1095,9 +1131,9 @@ func _stamp(text := "") -> void:
 func _place_stamp(st: StationKit.Stamp) -> void:
 	st.place = Callable()
 	st.top = 26.0
-	st.font_size = {"service": 16, "lab": 12}.get(ui._mode, 15)
-	st.tilt = -5.0 if ui._mode in ["service", "lab"] else -9.0
-	if ui._mode == "lab":
+	st.font_size = {"service": 16, "lab": 12, "lathe": 12}.get(ui._mode, 15)
+	st.tilt = -5.0 if ui._mode in ["service", "lab", "lathe"] else -9.0
+	if ui._mode in ["lab", "lathe"]:
 		st.place = func() -> float: return ui._d_title.position.y + ui._d_title.size.y * 0.5
 	elif ui._mode == "service":
 		st.place = func() -> float:
@@ -1120,6 +1156,22 @@ func _ink_heading() -> Label:
 	l.add_theme_constant_override("outline_size", 0)
 	return l
 
+## Stan części na tokarce w wierszu (LATHE_CLARITY_PLAN.md L2): [tekst, kolor].
+func _lathe_tail(key: String, slot: String, id: String) -> Array:
+	if Profile.fitted(key, slot) == id:
+		return [tr("fitted"), UiTheme.INK_GAIN]
+	if Scrap.has_part(id):
+		return [tr("made · fit it at the bench"), UiTheme.INK_GAIN]
+	if Scrap.lathe.has(id):
+		return [tr("on the lathe · after the mission"), UiTheme.INK]
+	if Scrap.schematics.has(id):
+		return [tr("schematic ✓ · %d scrap") % Scrap.machine_price(id), UiTheme.INK_PRICE]
+	if Scrap.research.has(id):
+		return [tr("researching · after the mission"), UiTheme.INK_MUTED]
+	if Scrap.found.has(id):
+		return [tr("found — extract"), UiTheme.INK_MUTED]
+	return [tr("no schematic · lab, %s") % ui._samples_text(Scrap.research_cost(id).x), UiTheme.INK_MUTED]
+
 ## Wiersz listy części / czynności na papierze. Zaznaczony ma ciemniejszy pasek i znacznik „»” (nie tylko inny kolor), stan w nawiasie.
 func _tier_row(i: int, text: String, tail: String, col: Color) -> void:
 	var sel = i == ui._opt
@@ -1133,25 +1185,9 @@ func _tier_row(i: int, text: String, tail: String, col: Color) -> void:
 		b.add_theme_color_override(c, col)
 	b.text = ("%s %s   [%s]" % ["»" if sel else " ", text, tail]) if tail != "" else ("%s %s" % ["»" if sel else " ", text])
 	b.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
-	if ui._mode == "lathe":                                  # tokarka (ST-06): schematy jako rulony przy kaflach — kolory blatu
-		b.flat = false
-		var light := {UiTheme.INK: UiTheme.TEXT, UiTheme.INK_MUTED: UiTheme.MUTED, UiTheme.INK_GAIN: UiTheme.OK, UiTheme.INK_COST: UiTheme.DANGER, UiTheme.INK_PRICE: UiTheme.ACCENT}
-		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			b.add_theme_color_override(c, light.get(col, UiTheme.TEXT))
-		b.custom_minimum_size = Vector2(ui.COLS * ui.TILE_W, 22)
-		for st in ["normal", "hover", "pressed", "focus"]:
-			var roll := StyleBoxFlat.new()
-			roll.bg_color = Color("2a2216") if sel else (Color("1b1c18") if st != "hover" else Color("23241f"))
-			roll.border_color = UiTheme.LAMP_LINE if sel else UiTheme.LINE
-			roll.set_border_width_all(1)
-			roll.set_corner_radius_all(9)
-			roll.content_margin_left = 12.0
-			roll.content_margin_top = 2.0
-			roll.content_margin_bottom = 2.0
-			b.add_theme_stylebox_override(st, roll)
-		b.pressed.connect(ui._pick_opt.bind(i))
-		ui._d_tiers.add_child(b)
-		return
+	if ui._mode == "lathe":                                  # L2: wiersz części tokarki — większy druk, zakreślony wybrany (jak w konserwacji)
+		b.add_theme_font_size_override("font_size", 9)
+		b.text = ("%s   —   %s" % [text, tail]) if tail != "" else text
 	for st in ["normal", "hover", "pressed", "focus"]:
 		var sb: StyleBox = StyleBoxEmpty.new()
 		if sel or st == "hover":

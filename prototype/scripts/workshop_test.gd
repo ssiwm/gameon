@@ -2577,20 +2577,59 @@ func _lab_lathe() -> void:
 	Settings.reduce_fx = fx0
 	ui.close()
 	Scrap.schematics["lr7_lens"] = true
+	var lr7_had := Scrap.unlocked.has(Weapons.LR7)
+	Scrap.unlocked[Weapons.LR7] = true                             # D2: tokarka ma zakładki tylko kupionych broni specjalnych
+	var lens_had := Scrap.parts.has("lr7_lens")                     # wcześniejsze kroki (tokarka daje część) zostawiają soczewkę wykonaną
+	var lens_fit := Profile.fitted("lr7", "muzzle")
+	Scrap.parts.erase("lr7_lens")
+	Profile.set_fit("lr7", "muzzle", "")
 	station("lathe_bench")
 	ui.open("lathe")
 	ui._select(ui.LIST.find(Weapons.LR7))
 	ui._pick_opt(ui._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_lens"}))
 	await frames(2)
-	check("tokarka: rysunek części z drukarki zamiast sceny, szablon soczewki", ui._blueprint.visible and ui._blueprint.slot == "muzzle" and ui._blueprint.has_schematic and not ui._legacy_stage.visible)
-	check("tokarka: zlecenie na szpikulcu z częścią i kosztem", ui._order.visible and ui._order_box.get_children().any(func(c: Node) -> bool: return c is Label and (c as Label).text == tr("Focusing lens")))
-	check("tokarka: schematy jako rulony przy kaflach", ui._d_tiers.get_parent() == ui._arms_left)
+	check("tokarka (L2, D3): rysunek części tuszem na karcie zlecenia, szablon soczewki", ui._blueprint.visible and ui._blueprint.slot == "muzzle" and ui._blueprint.has_schematic
+		and ui._blueprint.paper and not ui._legacy_stage.visible)
+	check("tokarka (L2): zakładki broni zamiast kafli, bez kolumny ze zleceniem na szpikulcu i bez szlifierki 2D",
+		ui._svc_tabs.visible and not ui._arms_left.visible and not ui._arms_side.visible and not ui._grinder.visible)
+	check("tokarka (L2): bez wiersza ławy, wiersze części pod nazwą broni, rysunek pod nimi", not ui._d_tag.visible and ui._d_tiers.get_parent() == ui._arms_detail
+		and ui._d_tiers.get_index() == ui._d_title.get_index() + 1 and ui._blueprint.get_index() == ui._d_tiers.get_index() + 1)
+	check("tokarka (L1): karta stałej szerokości z boku jak ława ARMS", is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75)
+	check("tokarka (L2): nagłówek KARTA ZLECENIA z zajętymi pozycjami tokarki", ui._svc_head.visible and ui._svc_head.title.text == tr("WORK ORDER CARD")
+		and ui._svc_head.code.text == tr("Lathe %d / %d") % [0, Scrap.LATHE_SLOTS])
+	check("tokarka (L2): schemat gotowy — przycisk z ceną", ui._action.modulate.a > 0.5 and String(ui._action.get_meta("st", "")) == "ready")
 	Scrap.lathe = ["lr7_lens"]
 	ui._refresh()
-	check("tokarka: część na tokarce — pieczątka PRZYJĘTO na zleceniu", ui._order_stamp.text == tr("ACCEPTED"))
+	var lst: Control = ui._arms_paper.get_meta("stamp")
+	check("tokarka (L2): część na tokarce — pieczątka PRZYJĘTO na karcie, bez przycisku", lst.text == tr("ACCEPTED") and lst.held and ui._action.modulate.a < 0.1)
 	Scrap.lathe = []
 	Scrap.schematics.erase("lr7_lens")
+	ui._refresh()
+	var no_schem := 0
+	for n in ui._arms_paper.find_children("*", "Control", true, false):
+		if (n is Label or n is Button) and (n as Control).is_visible_in_tree() and (n as Control).modulate.a > 0.5 and String(n.get("text")).contains(tr("Focusing lens")) \
+				and String(n.get("text")).contains(tr("no schematic · lab, %s") % ui._samples_text(Scrap.research_cost("lr7_lens").x)):
+			no_schem += 1
+	check("tokarka (L4 diagnozy): brak schematu raz — w wierszu części; bez przycisku, rysunek bez napisu: %d" % no_schem,
+		no_schem == 1 and ui._action.modulate.a < 0.1 and not ui._blueprint.has_schematic)
+	var rel0 := Settings.reliability_idx
+	Settings.reliability_idx = 2                                  # szlifierka: ostrze tylko przy włączonym zużyciu
+	var lathe_st: Node = get_tree().get_first_node_in_group("lathe_bench")
+	var shot_a: Vector3 = lathe_st.focus_target()
+	ui._set_grind(true)
+	await frames(2)
+	var arms_g: Array = ui._arms_list().map(func(i: int) -> int: return int(ui.LIST[i]))
+	check("szlifierka (D1): zakładka tylko z bronią białą, karta OSTRZENIA z paskiem ostrza: %s" % str(arms_g),
+		not arms_g.is_empty() and arms_g.all(func(w: int) -> bool: return Weapons.def(w).is_melee()) and ui._svc_head.title.text == tr("SHARPENING CARD")
+		and ui._jobs.has("sharpen") and not ui._d_tiers.visible and not ui._blueprint.visible)
+	check("szlifierka (D1): kamera i lampa na szlifierce", lathe_st.focus_target().distance_to(shot_a) > 0.1 and ui._page_btns[1].button_pressed)
 	ui.close()
+	Settings.reliability_idx = rel0
+	if not lr7_had:
+		Scrap.unlocked.erase(Weapons.LR7)
+	if lens_had:
+		Scrap.parts["lr7_lens"] = true
+	Profile.set_fit("lr7", "muzzle", lens_fit)
 	ui.open("bench")
 	check("ława: bez kolumny pracowni i z listą części na karcie", not ui._arms_side.visible or ui._page != 0)
 	ui.close()
@@ -3011,7 +3050,7 @@ func _bench_record() -> void:
 	station("lathe_bench")
 	ui.open("lathe")
 	await frames(2)
-	check("tokarka: kafle i licznik złomu bez papieru i blachy", ui._tiles.all(func(t) -> bool: return not t.paper) and not ui._drum_plate.plated)
+	check("tokarka (L2): karta zlecenia na podkładce jak konserwacja, licznik złomu na blasze", ui._clipboard() and ui._drum_plate.plated)
 	ui.close()
 
 func _service_card() -> void:

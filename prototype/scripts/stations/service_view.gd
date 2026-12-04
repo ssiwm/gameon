@@ -217,6 +217,9 @@ func present(w: int) -> void:
 		ui._action.modulate.a = 0.0
 	elif st.held:
 		st.hold("")
+	if ui._mode == "lathe":
+		_present_lathe(w)
+		return
 	if ui._mode != "service" or idle or not Scrap.is_unlocked(w):
 		return
 	# K3: wybrany wiersz, którego nie ma po co robić (czysta, część przed progiem, broń biała — szlifierka przy tokarce), nie ma przycisku —
@@ -229,6 +232,25 @@ func present(w: int) -> void:
 		ui._action.modulate.a = 0.0
 	elif id in Profile.WEAR_PARTS and Scrap.enabled() and Scrap.bank < int(Scrap.SERVICE_COST[id]):
 		ui._v_bench._scrap_progress(ui._action, float(Scrap.bank) / float(maxi(1, int(Scrap.SERVICE_COST[id]))))
+
+## Tokarka (LATHE_CLARITY_PLAN.md L2): część na tokarce — stała pieczątka PRZYJĘTO w wierszu nazwy broni; przycisk tylko przy czynności,
+## którą da się wykonać (zlecenie, ostrzenie, zajęta tokarka) — dlaczego nie da się, mówi wiersz części; brak złomu — pasek jak na ławie (C3).
+func _present_lathe(w: int) -> void:
+	var st := ui._arms_paper.get_meta("stamp") as StationKit.Stamp
+	var ops: Array = ui._options(w)
+	var o: Dictionary = ops[ui._opt] if ui._opt >= 0 and ui._opt < ops.size() else {}
+	var id := String(o.get("id", ""))
+	if id != "" and String(o.get("slot", "")) != "service" and Scrap.lathe.has(id) and Scrap.is_unlocked(w):
+		ui._v_bench._place_stamp(st)
+		if not st.held or st.text != tr("ACCEPTED"):
+			st.hold(tr("ACCEPTED"))
+	elif st.held:
+		st.hold("")
+	var state := String(ui._action.get_meta("st", ""))
+	if o.is_empty() or state == "wait":
+		ui._action.modulate.a = 0.0
+	elif state == "ready" and Scrap.enabled() and Scrap.bank < int(ui._action.get_meta("price", 0)):
+		ui._v_bench._scrap_progress(ui._action, float(Scrap.bank) / float(maxi(1, int(ui._action.get_meta("price", 0)))))
 
 ## Zakładki teczki nad kartką (E2): każda broń z listy stanowiska, klik albo W / S; kolejność jak w `_arms_list`.
 func build_tabs(col: Control) -> void:
@@ -252,9 +274,12 @@ func build_head(v: Control) -> void:
 ## Krój druku karty: formularz konserwacji i dziennik pracowni (E4) — nagłówek formularza, opisy maszynopisem. Pozostałe stanowiska bez zmian.
 func _print_skin() -> void:
 	# K2: karta konserwacji bez numeru ewidencyjnego — stoi na tabliczce stanowiska
-	var form: Array = {"service": ["WEAPON MAINTENANCE CARD", ""], "lab": ["LABORATORY LOG", "ST-05 · 86/0105"]}.get(ui._mode, [])
+	# L2: karta zlecenia tokarki — w rogu zajęte pozycje tokarki; szlifierka — karta ostrzenia
+	var lathe_n := tr("Lathe %d / %d") % [Scrap.lathe.size(), Scrap.LATHE_SLOTS]
+	var form: Array = {"service": ["WEAPON MAINTENANCE CARD", ""], "lab": ["LABORATORY LOG", "ST-05 · 86/0105"],
+		"lathe": ["SHARPENING CARD", ""] if ui._grind else ["WORK ORDER CARD", lathe_n]}.get(ui._mode, [])
 	ui._svc_head.visible = not form.is_empty()
-	ui._d_title.custom_minimum_size.y = 32.0 if ui._mode == "lab" else 0.0      # miejsce na pieczątkę „ZBADANO” obok nazwy
+	ui._d_title.custom_minimum_size.y = 32.0 if ui._mode in ["lab", "lathe"] else 0.0      # miejsce na pieczątkę „ZBADANO” / „PRZYJĘTO” obok nazwy
 	ui._d_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if not form.is_empty():
 		ui._svc_head.put(tr(String(form[0])), String(form[1]))
@@ -266,7 +291,7 @@ func _print_skin() -> void:
 
 ## Zakładki: widoczne bronie stanowiska, wybrana, stan i czerwony róg przy pilnej; broń z karty leży na stole w świecie.
 func sync_tabs() -> void:
-	if ui._mode != "service":
+	if ui._mode != "service" and ui._mode != "lathe":
 		return
 	var arms: Array = ui._arms_list()
 	for i in ui._svc_tabs.get_child_count():
@@ -274,12 +299,25 @@ func sync_tabs() -> void:
 		t.visible = arms.has(i)
 		if not t.visible:
 			continue
-		var adv := _service_advice(t.weapon)
 		t.text = String(Weapons.base_def(t.weapon).name)     # K2: stan stoi w wierszu nazwy na karcie; zakładka — sama nazwa i czerwony róg
-		t.urgent = int(adv.get("level", -1)) >= 2
+		# tokarka (L2): czerwony róg przy broni ze schematem czekającym na tokarkę; szlifierka — przy tępym ostrzu
+		t.urgent = _lathe_urgent(t.weapon) if ui._mode == "lathe" else int(_service_advice(t.weapon).get("level", -1)) >= 2
 		t.set_lit(i == ui._sel)
+	if ui._mode == "lathe":
+		return
 	if ui._clean_w < 0 and not arms.is_empty():
 		ui._set_act(CleanJob.gun_act(int(ui.LIST[ui._sel])))
+
+## Zakładka tokarki z czerwonym rogiem: szlifierka — ostrze do naostrzenia; tokarka — schemat części tej broni czeka na zlecenie.
+func _lathe_urgent(w: int) -> bool:
+	var key := String(Weapons.def(w).key)
+	if ui._grind:
+		return Profile.sharpen_time(key) > 0.0
+	for p in Parts.of(key):
+		var id := String(p["id"])
+		if Scrap.schematics.has(id) and not Scrap.lathe.has(id) and not Scrap.has_part(id):
+			return true
+	return false
 
 ## Stół konserwacji (ST-02, E2): formularz na podkładce — zakładki zamiast kafli, bez podglądu 3D (broń leży na stole w świecie), czynność
 ## wybiera się wierszem (strzałki w lewo / w prawo albo klik). Od K1 (SERVICE_CLARITY_PLAN.md) bez żółtej kartki „do zrobienia” — nie mieści się
@@ -290,6 +328,7 @@ func _service_skin(on: bool) -> void:
 		ui._legacy_stage.visible = false
 	ui._d_tag.visible = not on                               # K2: bez wiersza meta ławy (części, zabójstwa, wprawa, nabój)
 	ui._d_title.visible = true                               # konserwacja chowa go w `_name_row`
+	ui._d_tiers.visible = not on or (ui._mode == "lathe" and not ui._grind)     # L2: tokarka — wiersze części; szlifierka — pasek ostrza
 	if ui._arms_paper.get_meta("service", false) == on:
 		return
 	ui._arms_paper.set_meta("service", on)
@@ -299,7 +338,6 @@ func _service_skin(on: bool) -> void:
 	ui._svc_tabs.visible = on
 	ui._arms_left.visible = not on                          # kafle broni i kolumna pracowni / tokarki — konserwacja ma zakładki
 	ui._arms_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
-	ui._d_tiers.visible = not on
 
 ## Czyszczenie przy ławie (stan siedzi w profilu gracza, więc serwer nie bierze udziału): trwa Profile.clean_time, panel musi zostać
 ## otwarty, a gracz przy ławie — odejście, zmiana broni albo ponowne [E] przerywa i trzeba zacząć od nowa.
