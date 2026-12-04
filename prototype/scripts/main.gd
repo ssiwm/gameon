@@ -757,6 +757,79 @@ func _clean_net_step(role: String) -> void:
 	print("[CLEAN-NET] watch end phases=%s tools=%s canvas=%.2f acts=%d left=%.2f settled=%s" % [",".join(phases.keys().map(func(k: int) -> String: return str(k))),
 		",".join(used.keys()), canvas, acts, left, str(st.table != null and st.table.job.settled())])
 
+## Test sieci ostrzenia na szlifierce (--grindnet=work|watch, tools/test_net_session.sh, LATHE_CLARITY_PLAN.md L4): `work` po 4 s ostrzy
+## tępą maczetę przy tokarce (10 s, przerwane po 9 s), `watch` — host i dołączający w trakcie — liczy stan tokarki jak widok 3D i wypisuje, czy widział głownię
+## na tarczy, iskry po rozruchu i pętlę dźwięku przy tarczy, ile razy zmienił się `station_act` i czy po przerwaniu wszystko zgasło.
+func _grind_net_step(role: String) -> void:
+	if role == "work":
+		await get_tree().create_timer(4.0).timeout
+		var me: Node2D = _players.get_node_or_null(str(multiplayer.get_unique_id()))
+		var ui := get_tree().get_first_node_in_group("workshop_ui")
+		var lathe := get_tree().get_first_node_in_group("lathe_bench") as Node2D
+		if me == null or lathe == null or ui == null:
+			print("[GRIND-NET] work: brak gracza, tokarki albo panelu")
+			return
+		Profile.persist = false
+		Settings.reliability_idx = 2
+		Profile.edge["maczeta"] = 0.0                   # ostrzenie 10 s — przerwane po 9 s
+		me.global_position = lathe.global_position + Vector2(0.0, -2.0)
+		await get_tree().physics_frame
+		ui.open("lathe")
+		ui._set_grind(true)
+		ui._select(ui.LIST.find(Weapons.MACZETA))
+		await get_tree().create_timer(1.0).timeout
+		ui._start_clean(Weapons.MACZETA)
+		print("[GRIND-NET] work start act=%s" % String(me.station_act))
+		await get_tree().create_timer(9.0).timeout
+		print("[GRIND-NET] work stop grind=%s" % str(ui.work_mode()))
+		ui._stop_clean()
+		await get_tree().create_timer(2.0).timeout
+		ui.close()
+		return
+	var root := Node3D.new()
+	add_child(root)
+	var st = null
+	var lathe: Node2D = null
+	var began := false
+	var blade := false
+	var sparks := false
+	var loop := false
+	var at_wheel := false
+	var acts := 0
+	var act := ""
+	while is_inside_tree() and multiplayer.has_multiplayer_peer():
+		await get_tree().process_frame
+		if st == null or not is_instance_valid(st.node):
+			lathe = get_tree().get_first_node_in_group("lathe_bench") as Node2D
+			if lathe == null:
+				continue
+			st = preload("res://scripts/station_state3d.gd").new("lathe", root, lathe.get("models"), Callable(), lathe)
+		st.sync(get_process_delta_time())
+		var worker: Node2D = st.worker()
+		var now := String(worker.station_act) if worker != null else ""
+		if now != act:
+			act = now
+			if began or act.begins_with("grind|"):
+				acts += 1
+		if act.begins_with("grind|"):
+			began = true
+			blade = blade or st.grind_blade != null
+			sparks = sparks or (st.grind_sparks != null and st.grind_sparks.emitting)
+			var p = Audio._pos_loops.get(st._grind_loop_id())
+			if p != null:
+				loop = true
+				at_wheel = (p as Node).get_parent() == st._grind_sound_at()
+		elif began:
+			break
+	if not began:
+		print("[GRIND-NET] watch: nic nie widać")
+		return
+	for i in 10:
+		await get_tree().process_frame
+		st.sync(0.025)
+	var cleared: bool = st.grind_blade == null and not Audio._pos_loops.has(st._grind_loop_id())
+	print("[GRIND-NET] watch end blade=%s sparks=%s loop=%s at_wheel=%s acts=%d cleared=%s" % [str(blade), str(sparks), str(loop), str(at_wheel), acts, str(cleared)])
+
 ## Test sieci montażu na ławie (--mountnet=work|watch, tools/test_net_session.sh, SERVICE_WORK_PLAN.md E5): `work` po 4 s montuje bęben
 ## w M-83 przy ławie (sam przebieg prezentacji — stan profilu i tak zapisuje się od razu), `watch` (host) liczy ławę jak widok 3D z `station_act`:
 ## czy montaż ruszył, postęp po ~1 s, czy skończył się z nową częścią w gnieździe i starą na filcu, ile razy zmienił się `station_act`.
@@ -1488,6 +1561,8 @@ func _handle_cmdline() -> void:
 			get_tree().create_timer(float(sa.substr("--stationnet=".length()))).timeout.connect(_station_net_step)
 		if sa.begins_with("--cleannet="):                  # test sieci: fazy czyszczenia na stole u kolegów i dołączającego (SERVICE_WORK_PLAN.md E3)
 			_clean_net_step(sa.substr("--cleannet=".length()))
+		if sa.begins_with("--grindnet="):                  # test sieci: ostrzenie na szlifierce u kolegów i dołączającego (LATHE_CLARITY_PLAN.md L4)
+			_grind_net_step(sa.substr("--grindnet=".length()))
 		if sa.begins_with("--mountnet="):                  # test sieci: montaż części na ławie w świecie u kolegi (SERVICE_WORK_PLAN.md E5)
 			_mount_net_step(sa.substr("--mountnet=".length()))
 		if sa.begins_with("--batterynet="):                # test sieci: bateria 4,5 V — klient słaby, serwer daje mu baterię z ziemi
