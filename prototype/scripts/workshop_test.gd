@@ -1352,6 +1352,9 @@ func _supply_world() -> void:
 		if sx < ui.focus_band().x or sx > ui.focus_band().y:
 			facing += " %s poza pasem" % k
 	check("Z5b: ZAOPATRZENIE od frontu jak ARMS (pochylenie %.0f°)%s" % [pitch, facing], pitch < 20.0 and facing == "")
+	var ibox: AABB = st.items_box()
+	check("Z5c: lampa robocza nad przedmiotami i przygaszona (%.2f), ekspozycja zbliżenia %.2f" % [bench.work_light(), bench.shot_exposure()],
+		bench.focus_target().distance_to(ibox.get_center()) < 0.01 and bench.work_light() < 0.5 and bench.shot_exposure() < 0.9)
 	var labels: Control = ui._v_supply.item_labels
 	var btns: Dictionary = ui._v_supply.item_btns
 	var band: Vector2 = ui.focus_band()
@@ -1392,6 +1395,7 @@ func _supply_world() -> void:
 	ui._set_page(0)
 	await _settle(ui, 2)
 	var arms_clear: bool = st.item_node("scanner") == null and not labels.visible and (st.bench_gun_node() == null or st.bench_gun_node().visible)
+	check("Z5c: na ARMS lampa i ekspozycja bez zmian", is_equal_approx(bench.work_light(), 1.0) and is_equal_approx(bench.shot_exposure(), 1.0))
 	ui._set_page(1)
 	await _settle(ui, 2)
 	ui.close()
