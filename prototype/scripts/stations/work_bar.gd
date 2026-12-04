@@ -13,6 +13,8 @@ signal stop_pressed
 const PHASES := ["Strip", "Clean", "Oil", "Assemble"]
 const MOUNT_PHASES := ["Removal", "Swap", "Fitting"]
 const MOUNT_ENDS := [0.38, 0.62, 1.0]          ## granice faz montażu (mount_job.gd OFF_END, LAND)
+const SHARPEN_PHASES := ["Grind", "Hone"]      ## LATHE_CLARITY_PLAN.md L4: ostrzenie przy tarczy — zgrubnie, potem wygładzanie
+const SHARPEN_ENDS := [0.7, 1.0]
 const SEG := Vector2(98.0, 4.0)         ## segment paska
 const BOTTOM := 16.0                    ## odstęp od dołu ekranu
 
@@ -77,9 +79,10 @@ func show_progress(f: float, screen: Vector2, hold: bool, kind := "clean") -> vo
 		_last = -1.0
 		return
 	var mount := kind == "mount"
-	var names: Array = MOUNT_PHASES if mount else PHASES
-	var ph := _phase(f, mount)
-	if _last < 0.0 or _phase(_last, mount) != ph or hold != _last_hold or kind != _kind:
+	var ends: Array = MOUNT_ENDS if mount else (SHARPEN_ENDS if kind == "sharpen" else [])
+	var names: Array = MOUNT_PHASES if mount else (SHARPEN_PHASES if kind == "sharpen" else PHASES)
+	var ph := _phase_of(f, ends)
+	if _last < 0.0 or _phase_of(_last, ends) != ph or hold != _last_hold or kind != _kind:
 		for i in PHASES.size():
 			(_cols[i] as Control).visible = i < names.size()
 			if i >= names.size():
@@ -93,8 +96,8 @@ func show_progress(f: float, screen: Vector2, hold: bool, kind := "clean") -> vo
 			var k := StationKit.KEY_OPEN + Actions.text("menu_accept", true, Actions.DEV_PAD if Actions.pad_mode else Actions.DEV_KEY).to_upper() + StationKit.KEY_CLOSE
 			_hint.text = StationKit.tape_text((tr("release %s to stop") if hold else tr("%s stop")) % k)
 	for i in names.size():
-		var a := 0.0 if i == 0 else (float(MOUNT_ENDS[i - 1]) if mount else 0.0)
-		var p := clampf((f - a) / (float(MOUNT_ENDS[i]) - a), 0.0, 1.0) if mount else CleanJob.phase_progress(i, f)
+		var a := 0.0 if i == 0 or ends.is_empty() else float(ends[i - 1])
+		var p := clampf((f - a) / (float(ends[i]) - a), 0.0, 1.0) if not ends.is_empty() else CleanJob.phase_progress(i, f)
 		(_bars[i] as ColorRect).size = Vector2(SEG.x * p, SEG.y)
 	_last = f
 	_last_hold = hold
@@ -104,9 +107,13 @@ func show_progress(f: float, screen: Vector2, hold: bool, kind := "clean") -> vo
 
 ## Faza (indeks) przy postępie `f`: czyszczenie — clean_job.gd, montaż — MOUNT_ENDS.
 static func _phase(f: float, mount: bool) -> int:
-	if not mount:
+	return _phase_of(f, MOUNT_ENDS if mount else [])
+
+## Faza przy postępie `f` wg granic `ends` (puste — fazy czyszczenia, clean_job.gd).
+static func _phase_of(f: float, ends: Array) -> int:
+	if ends.is_empty():
 		return CleanJob.phase(f)
-	for i in MOUNT_ENDS.size():
-		if f < float(MOUNT_ENDS[i]):
+	for i in ends.size():
+		if f < float(ends[i]):
 			return i
-	return MOUNT_ENDS.size() - 1
+	return ends.size() - 1

@@ -1931,3 +1931,7 @@
 "%s hold: sharpen","%s przytrzymaj: naostrz"
 "%s lathe","%s tokarka"
 "%s grinder","%s szlifierka"
+"LATHE %d / %d","TOKARKA %d / %d"
+"%s · after the mission","%s · po misji"
+"Grind","Szlifowanie"
+"Hone","Wygładzanie"

@@ -18,6 +18,9 @@ const Building3D := preload("res://scripts/building3d.gd")
 const DamageMask := preload("res://scripts/damage_mask.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const Lights := preload("res://scripts/lights.gd")
+## Stanowiska, przy których lokalny gracz znika z ujęcia zbliżenia (szafka, ława, konserwacja; LATHE_CLARITY_PLAN.md D6: tokarka, pracownia,
+## prasa, pirotechnika) — kamera przechodzi przez miejsce pracy, postać zasłaniała maszynę.
+const HIDE_ME_MODES := ["locker", "bench", "service", "lathe", "lab", "press", "pyro"]
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const DigZone := preload("res://scripts/dig_zone.gd")
 const DigGround := preload("res://scripts/dig_ground.gd")
@@ -713,7 +716,7 @@ func _tick(delta: float) -> void:
 		hide_me = _rigs[_fp_last].get("actor") as Node3D
 	elif _rp > 0.35 and _rp_player != null and is_instance_valid(_rp_player) and _rigs.has(_rp_player):
 		hide_me = _rigs[_rp_player].get("actor") as Node3D          # najazd na drzwi strzelnicy: kamera przechodzi przez miejsce postaci
-	elif _sp > 0.35 and _sp_station != null and is_instance_valid(_sp_station) and String(_sp_station.get("mode")) in ["locker", "bench", "service", "lathe", "lab", "press", "pyro"]:
+	elif _sp > 0.35 and _sp_station != null and is_instance_valid(_sp_station) and String(_sp_station.get("mode")) in HIDE_ME_MODES:
 		# szafka (LOCKER_PLAN.md L1): jedyna postać na ekranie to podgląd w karcie — lokalny gracz znika z ujęcia szafki (koledzy go widzą);
 		# montaż na ławie (SERVICE_WORK_PLAN.md E5): ujęcie 3/4 na imadło przechodzi przez miejsce pracy — postać zasłaniała broń;
 		# stół konserwacji (SERVICE_CLARITY_PLAN.md K1): ujęcie karty 3/4 na płótno — tak samo; tokarka, pracownia, prasa i pirotechnika
@@ -3297,28 +3300,74 @@ func _sign_station(col: int, fr: int) -> Node2D:
 				return n
 	return null
 
+const TARP_H := 1.08                        ## m — wierzch plandeki nad niskimi meblami (stół, ława)
+const TARP_CLEAR := 0.09                    ## m brezentu nad najwyższym punktem mebla (więcej niż zagięcia TARP_WRINKLE)
+const TARP_WRINKLE := 0.06                  ## m — zagięcia brezentu na wierzchu (szum w górę i w dół)
+const TARP_SAG := 1.2                       ## spadek brezentu od wyższego mebla (m w pionie na m w poziomie)
+const TARP_ROUND := 0.2                     ## m — zaokrąglenie brezentu na krawędzi mebla (spadek rośnie od zera)
+const TARP_EDGE := 0.08                     ## m zapasu brezentu za skrajnym meblem
+
+## Wierzch plandeki w punkcie x (m względem węzła stanowiska): co najmniej TARP_H, nad wyższym meblem jego wierzch z zapasem,
+## obok niego brezent opada (TARP_SAG, zaokrąglony na krawędzi). `spans` — [x0, x1, wysokość] mebli w m (`_tarp_spans`).
+static func tarp_top(spans: Array, x: float) -> float:
+	var h := TARP_H
+	for s in spans:
+		var d := maxf(maxf(float(s[0]) - x, x - float(s[1])), 0.0)
+		h = maxf(h, float(s[2]) + TARP_CLEAR - TARP_SAG * d * d / (d + TARP_ROUND))
+	return h
+
+## Obrys mebli stanowiska pod plandeką: [x0, x1, wysokość] w m względem węzła, z brył modeli `station_props` (model bez pliku — 22 px
+## szerokości i wysokość TARP_H).
+func _tarp_spans(props: Array) -> Array:
+	var out := []
+	for pr in props:
+		var cx := float(pr[1]) * PX
+		var span := [cx - 11.0 * PX, cx + 11.0 * PX, TARP_H - TARP_CLEAR]
+		var ps := _item_scene(String(pr[0]))
+		if ps != null:
+			var m := ps.instantiate() as Node3D
+			var box := AABB()
+			var first := true
+			for mn in m.find_children("*", "MeshInstance3D", true, false):
+				var mi := mn as MeshInstance3D
+				if mi.mesh == null:
+					continue
+				var ab: AABB = _local_xf(mi, m) * mi.mesh.get_aabb()
+				box = ab if first else box.merge(ab)
+				first = false
+			m.free()
+			if not first:
+				span = [cx + box.position.x * PX, cx + box.end.x * PX, box.end.y * PX]
+		out.append(span)
+	return out
+
 ## Plandeka na meblach uśpionego stanowiska: zszarzały brezent narzucony na zakres `station_props` (od skrajnego modelu do skrajnego,
-## z zapasem), z rozchodzącymi się bokami i zagięciami — podzielony prostopadłościan przesunięty szumem.
+## z zapasem), z rozchodzącymi się bokami i zagięciami — podzielony prostopadłościan przesunięty szumem. Wierzch idzie za obrysem
+## mebli (`tarp_top`): nad niskimi TARP_H, wyższe (tokarka, wiertarka na skrzyni) okrywa, brezent opada między nimi.
 func _build_tarp(n: Node2D) -> Node3D:
 	var props: Array = n.get("station_props") if n.get("station_props") != null else []
-	var x0 := -14.0
-	var x1 := 14.0
+	var x0 := -14.0 * PX
+	var x1 := 14.0 * PX
 	var z0 := -1.5
 	var z1 := -0.6
+	var spans := _tarp_spans(props)
 	if not props.is_empty():
 		x0 = INF
 		x1 = -INF
-		for pr in props:
-			x0 = minf(x0, float(pr[1]) - 11.0)
-			x1 = maxf(x1, float(pr[1]) + 11.0)
-			z0 = minf(z0, float(pr[2]) - 0.5)
-			z1 = maxf(z1, float(pr[2]) + 0.35)
-	var wx := (x1 - x0) * PX
-	var hy := 1.08
+		for i in props.size():
+			x0 = minf(x0, float(spans[i][0]) - TARP_EDGE)
+			x1 = maxf(x1, float(spans[i][1]) + TARP_EDGE)
+			z0 = minf(z0, float(props[i][2]) - 0.5)
+			z1 = maxf(z1, float(props[i][2]) + 0.35)
+	var wx := x1 - x0
+	var cx := (x0 + x1) * 0.5
+	var hy := TARP_H
+	for i in 65:
+		hy = maxf(hy, tarp_top(spans, lerpf(x0, x1, float(i) / 64.0)))
 	var dz := z1 - z0
 	var bm := BoxMesh.new()
 	bm.size = Vector3(wx, hy, dz)
-	bm.subdivide_width = 18
+	bm.subdivide_width = maxi(18, int(wx / 0.1))
 	bm.subdivide_height = 6
 	bm.subdivide_depth = 6
 	var arr := bm.get_mesh_arrays()
@@ -3329,8 +3378,9 @@ func _build_tarp(n: Node2D) -> Node3D:
 	for i in verts.size():
 		var v := verts[i]
 		var up := (v.y + hy * 0.5) / hy                              # 0 u dołu, 1 na wierzchu
+		v.y = -hy * 0.5 + up * tarp_top(spans, cx + v.x)             # wierzch za obrysem mebli
 		var k := noise.get_noise_3d(v.x, v.y, v.z)
-		v.y += k * 0.06 * up
+		v.y += k * TARP_WRINKLE * up
 		var flare := 1.0 + 0.06 * (1.0 - up)                       # brezent rozchodzi się u dołu
 		v.x = v.x * flare + k * 0.03
 		v.z *= flare
@@ -3350,7 +3400,7 @@ func _build_tarp(n: Node2D) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Tarp"
 	_geo.add_child(root)
-	root.position = Level3D.px_to_m(n.global_position) + Vector3((x0 + x1) * 0.5 * PX, hy * 0.5 - 0.02, (z0 + z1) * 0.5)
+	root.position = Level3D.px_to_m(n.global_position) + Vector3(cx, hy * 0.5 - 0.02, (z0 + z1) * 0.5)
 	root.add_child(mi)
 	return root
 

@@ -18,7 +18,7 @@ func _init() -> void:
 	group = "lathe_bench"
 	reach = Vector2(REACH_X, REACH_Y)
 	models = MODELS
-	work = {"edge": -6.8, "top": 13.3, "front": 3.2, "lean": 12.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
+	work = {"edge": -6.8, "top": 10.8, "front": 1.5, "lean": 12.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	model_check = MODEL_CHECK
 	shot = LATHE_SHOT
 	props = PROPS
@@ -32,7 +32,10 @@ const LAMP := 0.55
 const EXPOSURE := 0.8
 ## Ujęcie zakładki SZLIFIERKA (D1): blisko na szlifierkę stołową (`MODELS[2]`).
 const GRIND_SHOT := {"main": 2, "eye_h": 1.4, "eye_z": 1.85, "fov": 38.0, "aim_h": 0.7, "aim_v": 0.0}
+## Ujęcie trybu pracy przy szlifierce (L4, D5): karta zjeżdża, kamera bliżej na prawą tarczę i ostrze, cały ekran.
+const GRIND_WORK := {"main": 2, "eye_h": 1.15, "eye_z": 1.25, "fov": 34.0, "aim_h": 0.6, "aim_v": 0.0, "aim_x": 2.0}
 var _grind_w := 0.0                       ## 0 — ujęcie tokarki, 1 — szlifierki; przejście w StationShot.TIME przy zmianie zakładki
+var _grind_frame := -1                    ## klatka ostatniego kroku `_grind_w` (kadr czytają też etykiety — krok raz na klatkę)
 
 ## Zakładka SZLIFIERKA otwartej karty tokarki (workshop_ui.gd `_grind`).
 func _grinder_open() -> bool:
@@ -41,13 +44,17 @@ func _grinder_open() -> bool:
 
 ## Kadr: tokarka albo szlifierka wg zakładki karty, płynnie przy zmianie (cięcie przy „Reduce effects”).
 func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
-	var dt := minf(get_process_delta_time(), 1.0 / 30.0) if is_inside_tree() else 1.0
-	_grind_w = StationShot.step(_grind_w, 1.0 if _grinder_open() else 0.0, dt, Settings.fx_mult() <= 0.0)
-	var a := StationShot.frame(global_position, models, LATHE_SHOT, aspect, band)
-	if _grind_w <= 0.0:
-		return a
-	var b := StationShot.frame(global_position, models, GRIND_SHOT, aspect, band)
-	return b if _grind_w >= 1.0 else StationShot.blend(a, b, smoothstep(0.0, 1.0, _grind_w))
+	if Engine.get_process_frames() != _grind_frame:
+		_grind_frame = Engine.get_process_frames()
+		var dt := minf(get_process_delta_time(), 1.0 / 30.0) if is_inside_tree() else 1.0
+		_grind_w = StationShot.step(_grind_w, 1.0 if _grinder_open() else 0.0, dt, Settings.fx_mult() <= 0.0)
+	var fr := StationShot.frame(global_position, models, LATHE_SHOT, aspect, band)
+	if _grind_w > 0.0:
+		var b := StationShot.frame(global_position, models, GRIND_SHOT, aspect, band)
+		fr = b if _grind_w >= 1.0 else StationShot.blend(fr, b, smoothstep(0.0, 1.0, _grind_w))
+	if work_w <= 0.0:
+		return fr
+	return StationShot.blend(fr, StationShot.frame(global_position, models, GRIND_WORK, aspect, Vector2(0.0, 1.0)), work_w)
 
 func work_light() -> float:
 	return LAMP
