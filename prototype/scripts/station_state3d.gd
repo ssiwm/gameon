@@ -50,11 +50,12 @@ const VISE_FLIP := ["kilof"]
 const MOUNT_NEW := Vector3(1.2, 13.1, 3.7)
 const MOUNT_OLD := Vector3(-6.0, 13.1, 3.7)
 ## SUPPLY_CLARITY_PLAN.md Z5: przedmioty zaopatrzenia leżą rzędem na blacie przed imadłem (bliższym kamerze brzegiem w ITEMS_FRONT, środek rzędu
-## w ITEMS_X) w naturalnej wielkości — najdłuższy wymiar w metrach (apteczka ok. 30 cm, SOWA ok. 20 cm, zestaw ok. 25 cm)
+## w ITEMS_X) w naturalnej wielkości — najdłuższy wymiar w metrach (apteczka ok. 30 cm; od A3 SOWA 26 cm z anteną — obudowa ok. 20 × 14 cm,
+## zestaw 27 cm — skrzynka ok. 24 cm z otwartym wiekiem); broń z imadła schowana, póki przedmioty leżą na blacie
 const ITEMS_X := -1.5
 const ITEMS_FRONT := Vector3(0.0, 13.1, 4.0)
 const ITEMS_GAP := 0.09                            ## m między przedmiotami
-const ITEM_SIZE := {"medkit": 0.30, "scanner": 0.20, "cleankit": 0.25, "defib": 0.28}
+const ITEM_SIZE := {"medkit": 0.30, "scanner": 0.26, "cleankit": 0.27, "defib": 0.28}
 const ITEM_MODELS := {"medkit": "medkit", "scanner": "scanner", "cleankit": "cleankit", "defib": "defib"}
 const LOCKER_N := 4                                ## locker_row: szafek w rzędzie (station_furniture.py LOCKER_N)
 const LOCKER_W := 0.476 / PX                       ## szerokość szafki [px modelu] (LOCKER_W)
@@ -546,7 +547,7 @@ func set_bench_items(kinds: Array, sel: String, glow := true) -> void:
 		bench_item_glow = glow
 		_glow_items()
 
-## Przedmioty rzędem na blacie przed imadłem w kolejności listy karty, frontem modelu (+z) do kamery jak broń w imadle bokiem
+## Przedmioty rzędem na blacie przed imadłem w kolejności listy karty (broń z imadła schowana), frontem modelu (+z) do kamery jak broń w imadle bokiem
 ## (ujęcie ZAOPATRZENIE, workshop.gd `supply_shot`), w naturalnej wielkości.
 func _place_items() -> void:
 	for n in _item_nodes.values():
@@ -555,10 +556,14 @@ func _place_items() -> void:
 			if (n as Node).get_parent() != null:
 				(n as Node).get_parent().remove_child(n)
 	_item_nodes.clear()
+	var gun := bench_gun_node()                                    # A3: przy przedmiotach imadło puste — blat w całej głębi dla przedmiotów
+	if gun != null:                                                # w naturalnej wielkości (zestaw z otwartym wiekiem wchodził w broń)
+		gun.visible = bench_items.is_empty()
 	if bench_items.is_empty() or mode != "bench" or holder == null or not is_instance_valid(holder):
 		return
 	var nodes: Array = []
 	var total := 0.0
+	var front := _at(0, ITEMS_FRONT)
 	for k in bench_items:
 		var m := _model(String(ITEM_MODELS.get(String(k), String(k))))
 		if m == null:
@@ -571,7 +576,6 @@ func _place_items() -> void:
 		nodes.append([String(k), m])
 		total += _bounds_in(m, holder).size.x
 	total += ITEMS_GAP * maxf(0.0, nodes.size() - 1.0)
-	var front := _at(0, ITEMS_FRONT)
 	var x := _at(0, Vector3(ITEMS_X, 0.0, 0.0)).x - total * 0.5
 	for e in nodes:
 		var m: Node3D = e[1]
@@ -586,6 +590,7 @@ func _place_items() -> void:
 		holder.remove_child(m)
 		piv.add_child(m)
 		m.position -= piv.position
+		piv.set_meta("base", piv.position)
 		_item_nodes[e[0]] = piv
 	_glow_items()
 
@@ -598,10 +603,14 @@ func face_items(eye: Vector3) -> void:
 	for n in _item_nodes.values():
 		if not is_instance_valid(n):
 			continue
-		var to: Vector3 = e - (n as Node3D).position
+		var piv := n as Node3D
+		var base: Vector3 = piv.get_meta("base", piv.position)
+		var to: Vector3 = e - base
 		var yaw := atan2(to.x, to.z)
-		if absf(angle_difference((n as Node3D).rotation.y, yaw)) > 0.002:
-			(n as Node3D).rotation.y = yaw
+		if absf(angle_difference(piv.rotation.y, yaw)) <= 0.002:
+			continue
+		piv.rotation.y = yaw
+		piv.position = base
 
 ## Poświata wybranego przedmiotu (shader gniazd ARMS, GunStage.GLOW_SHADER); „Reduce effects” — bez.
 func _glow_items() -> void:

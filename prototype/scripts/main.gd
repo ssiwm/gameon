@@ -707,6 +707,7 @@ func _clean_net_step(role: String) -> void:
 	var used := {}
 	var acts := 0
 	var act := ""
+	var changed := 0
 	var canvas := 0.0
 	while is_inside_tree() and multiplayer.has_multiplayer_peer():
 		await get_tree().process_frame
@@ -724,6 +725,7 @@ func _clean_net_step(role: String) -> void:
 		var job = st.table.job
 		if String(worker.station_act) != act:
 			act = String(worker.station_act)
+			changed = Time.get_ticks_msec()
 			if began > 0 or act.begins_with("clean|"):
 				acts += 1
 		if act.begins_with("clean|") and job.active():
@@ -735,7 +737,10 @@ func _clean_net_step(role: String) -> void:
 				used[String(tw["tool"])] = true
 			for v in job.w:
 				canvas = maxf(canvas, float(v))
-			if not sampled and Time.get_ticks_msec() - began > 1000:
+			# próbka po ponownym wysłaniu z postępem (dołączający najpierw dostaje zapis ze startu — „0 s minęło” — a wysłanie
+			# czyszczącego przy dołączeniu dochodzi później, na obciążonym CI ponad 1 s) albo gdy zapis stoi 2,5 s bez zmian
+			var quiet := Time.get_ticks_msec() - changed
+			if not sampled and Time.get_ticks_msec() - began > 1000 and ((acts >= 2 and quiet > 500) or quiet > 2500):
 				sampled = true
 				print("[CLEAN-NET] watch now=%.3f t=%.3f" % [Time.get_unix_time_from_system(), job.t])
 		elif began > 0:

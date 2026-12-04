@@ -1317,11 +1317,13 @@ func _supply_world() -> void:
 		if absf(b.position.y - top_y) > 0.01 or absf(longest - float(SS.ITEM_SIZE.get(k, 0.25))) > 0.01:
 			bad += " %s: %s" % [k, str(b)]
 		if bench_box.size != Vector3.ZERO and b.end.z < bench_box.get_center().z:
-			bad += " %s: za bronią" % k
+			bad += " %s: za imadłem" % k
 	var ordered := true
 	for i in range(1, xs.size()):
 		ordered = ordered and xs[i] > xs[i - 1]
-	check("Z5: przedmioty na blacie przed imadłem (%s), naturalna wielkość, kolejność listy%s" % [", ".join(want), bad], bad == "" and ordered and xs.size() == want.size())
+	var gun_hidden: bool = st.bench_gun_node() == null or not st.bench_gun_node().visible
+	check("Z5: przedmioty na blacie przed imadłem (%s), naturalna wielkość, kolejność listy; A3: broń z imadła schowana%s" % [", ".join(want), bad],
+		bad == "" and ordered and xs.size() == want.size() and gun_hidden)
 	var glow := func(k: String) -> bool:
 		var n: Node3D = st.item_node(k)
 		if n == null:
@@ -1389,11 +1391,11 @@ func _supply_world() -> void:
 	Settings.reduce_fx = false
 	ui._set_page(0)
 	await _settle(ui, 2)
-	var arms_clear: bool = st.item_node("scanner") == null and not labels.visible
+	var arms_clear: bool = st.item_node("scanner") == null and not labels.visible and (st.bench_gun_node() == null or st.bench_gun_node().visible)
 	ui._set_page(1)
 	await _settle(ui, 2)
 	ui.close()
-	check("Z5: TAB do ARMS i zamknięcie zabierają przedmioty z blatu", arms_clear and st.item_node("scanner") == null and st.bench_items.is_empty() and not labels.visible)
+	check("Z5: TAB do ARMS i zamknięcie zabierają przedmioty z blatu, broń wraca do imadła", arms_clear and st.item_node("scanner") == null and st.bench_items.is_empty() and not labels.visible)
 	Arsenal.stock = keep_stock
 	Arsenal.stock_changed.emit()
 	Settings.reduce_fx = keep_fx

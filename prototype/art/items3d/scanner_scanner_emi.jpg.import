@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ds43tfp73y3ap"
+uid="uid://c8k4mbel5jq5"
 path.s3tc="res://.godot/imported/scanner_scanner_emi.jpg-569843e07a414e399c580097a8943e25.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "b1bdecd3d0cbbab7841b5489aa0c2e9c"
+"md5": "53934b5eb277a6f55cd5c3ae94e9ccc2"
 }
 
 [deps]

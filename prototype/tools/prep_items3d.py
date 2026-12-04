@@ -63,7 +63,10 @@ TRIPO_MODELS = {
     "mine": ("mine.glb", "+X", 15.7, 4000, 9.4),
     "charge": ("charge.glb", "+X", 13.0, 4000, 8.5),
     "defib": ("defib.glb", "+X", 17.3, 5000, 10.3),
-    "scanner": ("scanner.glb", "+X", 9.6, 4000, 14.9),
+    # SOWA i zestaw czyszczący (SUPPLY_CLARITY_PLAN.md A3, 2026-12-03): z Meshy (obraz z Flux → image-to-3D, art_src/world/meshy/) — stoją
+    # frontem do kamery na ławie ZAOPATRZENIE, blisko obiektywu: gęstsza siatka i tekstury 2K (BENCH_2K)
+    "scanner": ("../meshy/scanner_sowa.glb", "-Y", 9.6, 14000, 14.9),
+    "cleankit": ("../meshy/cleankit_box.glb", "-Y", 14.0, 16000, 14.0),
     "range_target": ("range_target.glb", "+X", 16.0, 5000, 35.0),
     "range_sign": ("range_sign.glb", "+X", 34.0, 4000, 34.5),
     "tag": ("tag.glb", "+X", 6.8, 3000, 8.7),
@@ -168,13 +171,14 @@ TRIPO_MODELS = {
 # podłoga chropowatości rekwizytów z Tripo: ich ORM bywa gładki jak lakier (beczka 0,24, flara 0,16, fosfor 0,05) — w snopie latarki
 # z mapą normalnych dawało to migające „światełka” (aliasing odblasku); r' = lo + r·(1 − lo) zachowuje wzór, podnosi dół skali
 ROUGH_FLOOR = {"barrel": 0.5, "ammo": 0.4, "flare": 0.35, "phos": 0.35}
-EMISSIVE = {"mine": "led", "charge": "led", "defib": "led", "scanner": "led", "lamp": "bulb", "stake": "led"}
+EMISSIVE = {"mine": "led", "charge": "led", "defib": "led", "scanner": "screen", "lamp": "bulb", "stake": "led"}   # screen: zielony luminofor ekranu SOWY (A3)
 # modele stanowisk Kryjówki (WORKSHOP_IMMERSION_PLAN.md R1: kamera na blat, mebel na pół wysokości ekranu): tekstury 2K i gęstsza siatka
 # (30–60 tys. trójkątów; Godot liczy LOD-y przy imporcie). Przy 1K i 6–14 tys. z ok. 1,2 mln trójkątów źródła Meshy z bliska widać było
 # płaskie ścianki („zmięta folia”) i rozmyte tekstury (2026-11-28, STATION_ASSETS_PLAN.md).
 ## SUPPLY_CLARITY_PLAN.md A2: szablon na boku bryły z Tripo (napis, kolor liniowy) — apteczka zapasu drużyny różni się od opatrunku (A1)
 SIDE_STENCIL = {"medkit": ("АПТЕЧКА", (0.42, 0.035, 0.03))}
 STATION_2K = {"lathe", "bench_grinder", "lathe_cart", "drill_chest"}
+BENCH_2K = {"scanner", "cleankit"}                              # przedmioty ławy ZAOPATRZENIE (A3): z bliska jak meble stanowisk
 # przedmioty proceduralne o większej teksturze (duże bryły blisko kamery)
 BIG = {"generator", "handcar", "shelf", "locker", "table", "cot", "results_board", "board", "rack", "tools_wall"}
 
@@ -525,7 +529,7 @@ def build_tripo(name, fname, cam, width_wp, faces, height_wp=None, stretch=False
                 if nd.type == "NORMAL_MAP":
                     nd.inputs["Strength"].default_value = 0.55
     for img in bpy.data.images:
-        lim = 2048 if name.startswith("ph_pine") or name in STATION_2K else TEX   # sosna pierwszego planu: kora 2K i atlas igliwia 2048 (kafle 680 px)
+        lim = 2048 if name.startswith("ph_pine") or name in STATION_2K or name in BENCH_2K else TEX   # sosna pierwszego planu: kora 2K i atlas igliwia 2048 (kafle 680 px)
         if name.startswith(("tree_pine", "tree_spruce")) and "needles" not in img.name:
             lim = 512                                               # las w głębi: pień ma kilka pikseli szerokości, atlas igliwia zostaje 1024
         if img.size[0] > lim:
@@ -569,6 +573,8 @@ def build_tripo(name, fname, cam, width_wp, faces, height_wp=None, stretch=False
             sat = (v - rgb.min(axis=1)) / np.maximum(v, 1e-6)
             if EMISSIVE[name] == "bulb":
                 mask = (v > 0.72) & (sat < 0.3)
+            elif EMISSIVE[name] == "screen":                         # luminofor: zieleń wyraźnie ponad czerwienią i błękitem (oliwka ma r ≈ g)
+                mask = (rgb[:, 1] > 0.18) & (rgb[:, 1] > rgb[:, 0] * 1.6) & (rgb[:, 1] > rgb[:, 2] * 1.5)
             else:
                 mask = (v > 0.55) & (sat > 0.62) & ~((rgb[:, 1] > rgb[:, 2] * 1.1) & (rgb[:, 0] > rgb[:, 2] * 1.1) & (sat < 0.8))     # bez żółci i oliwki
             out = np.zeros_like(px)

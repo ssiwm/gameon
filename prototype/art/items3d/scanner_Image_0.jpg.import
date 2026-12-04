@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://xhviua3ru8li"
-path.s3tc="res://.godot/imported/scanner_ORM_5cb1b38b-592f-4037-bbb8-5b8f5043bbd7.jpg-e55124c49785b7225f2063c352eb9d62.s3tc.ctex"
+uid="uid://bvw7j1tg6umxa"
+path.s3tc="res://.godot/imported/scanner_Image_0.jpg-838afdf366d30bb8c7905ab3190af144.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "03387789a979ceceb86a8462e76b4eca"
+"md5": "556d62617d7b8f771018f948cb72ad32"
 }
 
 [deps]
 
-source_file="res://art/items3d/scanner_ORM_5cb1b38b-592f-4037-bbb8-5b8f5043bbd7.jpg"
-dest_files=["res://.godot/imported/scanner_ORM_5cb1b38b-592f-4037-bbb8-5b8f5043bbd7.jpg-e55124c49785b7225f2063c352eb9d62.s3tc.ctex"]
+source_file="res://art/items3d/scanner_Image_0.jpg"
+dest_files=["res://.godot/imported/scanner_Image_0.jpg-838afdf366d30bb8c7905ab3190af144.s3tc.ctex"]
 
 [params]
 
