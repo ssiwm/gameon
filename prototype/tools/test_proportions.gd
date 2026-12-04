@@ -59,6 +59,9 @@ func _foot(path: String) -> Vector3:
 	return Vector3(box.size.x, lo, box.size.z)
 
 func _size(path: String) -> Vector3:
+	return _box(path).size
+
+func _box(path: String) -> AABB:
 	var inst: Node = (load(path) as PackedScene).instantiate()
 	var acc := AABB()
 	var first := true
@@ -73,7 +76,7 @@ func _size(path: String) -> Vector3:
 		acc = a if first else acc.merge(a)
 		first = false
 	inst.free()
-	return acc.size
+	return acc
 
 var _dummy: Node2D
 var _hc: Node2D                              ## postać 3D do sprawdzenia dłoni (_hands)
@@ -475,6 +478,23 @@ func _run() -> void:
 	_check(float(View3D.get("CAB_H")) <= 2.3, "gablota: wysokość %.2f m (postać 1,8 m)" % float(View3D.get("CAB_H")))
 	var fence := _size("res://art/items3d/fence.glb").y * PX * float(View3D.DECO_MODELS[6][1])
 	_check(fence <= 2.5, "płot (dekoracja): wysokość %.2f m (granica 2,50)" % fence)
+	# plandeka uśpionego stanowiska (view3d.gd `tarp_top`): żaden mebel nie wystaje ponad brezent — także z zagięciami w dół
+	for sp in ["service_bench", "lab_bench", "lathe_bench"]:
+		var models: Array = load("res://scripts/%s.gd" % sp).get("MODELS")
+		var spans := []
+		for e in models:
+			var bb := _box("res://art/items3d/%s.glb" % String(e[0]))
+			spans.append([float(e[1]) * PX + bb.position.x * PX, float(e[1]) * PX + bb.end.x * PX, bb.end.y * PX])
+		var worst := INF
+		var worst_at := ""
+		for i in models.size():
+			for k in 13:
+				var x := lerpf(float(spans[i][0]), float(spans[i][1]), float(k) / 12.0)
+				var over := float(View3D.tarp_top(spans, x)) - float(View3D.TARP_WRINKLE) - float(spans[i][2])
+				if over < worst:
+					worst = over
+					worst_at = String(models[i][0])
+		_check(worst >= 0.0, "%s: plandeka nad meblami (najmniej %.2f m nad %s)" % [sp, worst, worst_at])
 	# ława w świecie (BENCH_WORLD_PLAN.md B1b): tablica narzędzi i imadło ze skanów w naturalnej wielkości, osobne modele przy ławie
 	var peg := _size("res://art/items3d/tool_pegboard.glb") * PX
 	_check(peg.x >= 1.15 and peg.x <= 1.35 and peg.y >= 0.55 and peg.y <= 0.75, "tablica narzędzi ławy: %.2f × %.2f m (płyta 1,2 × 0,62 m z ramą)" % [peg.x, peg.y])

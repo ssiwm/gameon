@@ -2590,8 +2590,8 @@ func _lab_lathe() -> void:
 	await frames(2)
 	check("tokarka (L2, D3): rysunek części tuszem na karcie zlecenia, szablon soczewki", ui._blueprint.visible and ui._blueprint.slot == "muzzle" and ui._blueprint.has_schematic
 		and ui._blueprint.paper and not ui._legacy_stage.visible)
-	check("tokarka (L2): zakładki broni zamiast kafli, bez kolumny ze zleceniem na szpikulcu i bez szlifierki 2D",
-		ui._svc_tabs.visible and not ui._arms_left.visible and not ui._arms_side.visible and not ui._grinder.visible)
+	check("tokarka (L2): zakładki broni zamiast kafli, bez kolumny ze zleceniem na szpikulcu",
+		ui._svc_tabs.visible and not ui._arms_left.visible and not ui._arms_side.visible)
 	check("tokarka (L2): bez wiersza ławy, wiersze części pod nazwą broni, rysunek pod nimi", not ui._d_tag.visible and ui._d_tiers.get_parent() == ui._arms_detail
 		and ui._d_tiers.get_index() == ui._d_title.get_index() + 1 and ui._blueprint.get_index() == ui._d_tiers.get_index() + 1)
 	check("tokarka (L1): karta stałej szerokości z boku jak ława ARMS", is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75)

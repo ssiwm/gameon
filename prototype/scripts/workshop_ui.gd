@@ -232,13 +232,6 @@ var _grind := false                   ## tokarka: zakładka SZLIFIERKA (LATHE_CL
 var _printout: PanelContainer         ## pracownia: odczyt części na wydruku (PRINTOUT)
 var _printout_head: Label
 var _blueprint: Control               ## tokarka: rysunek części z drukarki
-var _order: Control                   ## tokarka: zlecenie na szpikulcu (SCRAWL)
-var _order_box: VBoxContainer
-var _order_stamp: Control
-var _grinder: PanelContainer          ## tokarka: szlifierka (ostrze broni białej, iskry w trakcie)
-var _grinder_text: Label
-var _grinder_bar: ColorRect
-var _sparks: Control
 var _hold_clean := false              ## czyszczenie trzymane klawiszem: puszczenie przerywa
 var _perk_paper: PanelContainer       ## szafka: strona książeczki (SCRAWL) z opisem perka
 var _book_stamps: Control             ## szafka: pieczątki poziomów w książeczce

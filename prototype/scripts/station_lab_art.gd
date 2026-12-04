@@ -291,32 +291,3 @@ class Blueprint extends Control:
 				draw_line(a.lerp(b, float(k) / n), a.lerp(b, float(k + 1) / n), col, 1.0)
 	func _dotted_rect(r: Rect2, col: Color) -> void:
 		_outline(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]), col)
-
-## Szpikulec nad zleceniem (kartka odręczna nabita na pręt).
-class Spike extends Control:
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(0, 8)
-	func _draw() -> void:
-		draw_line(Vector2(size.x * 0.5, -18.0), Vector2(size.x * 0.5, size.y + 10.0), Color("8a8a84"), 2.0)
-		draw_circle(Vector2(size.x * 0.5, size.y + 10.0), 3.0, Color("4a4a44"))
-
-## Szlifierka: iskry tylko w trakcie ostrzenia (`active`), bez nich przy „Reduce effects”.
-class Sparks extends Control:
-	var active := false
-	var _t := 0.0
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(0, 14)
-	func _process(delta: float) -> void:
-		_t += delta
-		if active:
-			queue_redraw()
-	func _draw() -> void:
-		if not active or Settings.fx_mult() <= 0.0:
-			return
-		var rng := RandomNumberGenerator.new()
-		rng.seed = int(_t * 30.0)
-		for i in 9:
-			var sp := Vector2(size.x * 0.85 + rng.randf_range(-6, 6), rng.randf_range(0, size.y))
-			draw_line(sp, sp + Vector2(rng.randf_range(-12, -3), rng.randf_range(-4, 4)), Color(1.0, 0.78, 0.35, rng.randf_range(0.4, 0.9)), 1.2)
