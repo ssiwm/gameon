@@ -57,7 +57,8 @@ func _initialize() -> void:
 		elif arg.begins_with("--qa-clean="):
 			for q in arg.trim_prefix("--qa-clean=").split_floats(",", false):
 				_clean.append(clampf(q, 0.0, 0.99))
-			_mode = "service"
+			if _mode != "lathe":
+				_mode = "service"                        # tokarka: --qa-mode=lathe przed --qa-clean — ostrzenie (L4)
 		elif arg == "--qa-mount":
 			_mount = true
 		elif arg == "--qa-large-ui":
@@ -212,6 +213,8 @@ func _run() -> void:
 		result["stage_gpu_ms"] = stage_gpu / maxf(1, samples.size())
 	if not _clean.is_empty():
 		ui._start_clean(int(ui.LIST[ui._sel]))
+		if _mode == "lathe":
+			await create_timer(0.6).timeout                   # L4: kamera dojeżdża do tarczy
 		_clean.sort()
 		for q in _clean:
 			while ui.clean_frac() >= 0.0 and ui.clean_frac() < q:      # przewijamy tylko do 6% przed ujęciem — ruch narzędzi jak w grze

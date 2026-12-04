@@ -3,7 +3,8 @@ extends RefCounted
 ## (drużyna, zapis u hosta, replikowany) i `Profile` (lokalny gracz); nic tu nie zmienia gry. Rzeczy stoją na meblach stanowiska
 ## (`station_props`, view3d.gd `_sync_station_props`) w miejscach zmierzonych na modelach (wierzch blatu, półka, uchwyt tokarki):
 ## - prasa: pudełka zamówionych partii na blacie (`Scrap.orders`), partie gotowe do odbioru na dolnej półce (`Scrap.deliveries`);
-## - tokarka: przedmiot w uchwycie kręci się, gdy jest zlecenie (`Scrap.lathe`);
+## - tokarka: przedmiot w uchwycie kręci się, gdy jest zlecenie (`Scrap.lathe`); każde następne zlecenie to wałek czekający na łożu
+##   przed konikiem (LATHE_CLARITY_PLAN.md L3, D4) — zajęte pozycje tokarki widać w świecie, także u kolegów;
 ## - pracownia: słoje z próbkami wg banku (`Scrap.samples`), geoda na blacie (`Scrap.geodes`);
 ## - ława: nowa, nieobejrzana część drużyny — broń gracza z jego montażem stoi w imadle, a część leży obok (`Profile.is_new("part:…")`);
 ## - szafka: drzwi szafki lokalnego gracza uchylają się i jest na nich kartka, gdy ma odblokowany, nieobejrzany perk albo wolny slot i perk
@@ -36,8 +37,14 @@ const SPIN := 1.6                            ## obr./s przedmiotu w uchwycie tok
 const PRESS_TOP := Vector3(-5.0, 12.2, 3.0)       ## reload_bench: przedni pas blatu (wolny od x −6 do 7)
 const PRESS_STEP := 2.6
 const PRESS_SHELF := Vector3(-5.0, 2.8, 2.6)      ## reload_bench: dolna półka, przód (słoje fabryczne stoją od x 0 w głąb)
-const LATHE_AXIS := Vector3(-3.0, 15.3, 0.3)      ## lathe: oś wrzeciona przy uchwycie (wrzeciennik do x −3, łoże 13,6, konik od x 6)
+const LATHE_AXIS := Vector3(-3.4, 13.25, -0.45)   ## lathe: oś wrzeciona w tarczy uchwytu (lico tarczy x −2,9, łoże 11,0, suport od x 0,5, konik od x 3)
 const LATHE_LEN := 3.6
+const LATHE_BED := 11.0                           ## lathe: wierzch prowadnic łoża (wióry)
+const LATHE_REST := Vector3(-1.2, 11.5, 0.35)     ## lathe: wałek następnego zlecenia leży na przedniej prowadnicy łoża między uchwytem a suportem
+## bench_grinder (`MODELS[2]` tokarki): przód prawej tarczy na wysokości osi — tu ostrze dotyka kamienia (LATHE_CLARITY_PLAN.md L4, D5)
+const GRIND_AT := Vector3(4.1, 7.2, 2.8)
+const GRIND_STROKE := 0.05                        ## m — ostrze przesuwa się wzdłuż tarczy tam i z powrotem
+const GRIND_RATE := 1.3                           ## przesunięć na sekundę
 const LAB_TOP := Vector3(-5.6, 9.9, 3.4)          ## lab_desk: przedni pas blatu (mikroskop i papiery dalej w głębi)
 const LAB_STEP := 1.6
 const LAB_GEODE := Vector3(2.6, 9.9, 2.6)
@@ -82,6 +89,11 @@ var models: Array = []                       ## [model, przesunięcie x w px, g�
 var sig := "?"                               ## podpis zbudowanego stanu
 var holder: Node3D                           ## rzeczy stanu (przebudowywane)
 var spin: Node3D                             ## tokarka: obracany przedmiot
+var lathe_rods: Array = []                   ## tokarka: wałki zleceń w kolejności `Scrap.lathe` (pierwszy w uchwycie, następne na łożu)
+var grind_blade: Node3D                      ## szlifierka (L4): broń biała pracującego przy tarczy, póki ostrzy (`station_act` „grind|broń”)
+var grind_sparks: CPUParticles3D             ## iskry spod ostrza (bez nich przy „Reduce effects”)
+var _grind_t := 0.0
+var _grind_base := Vector3.ZERO
 var item_model: Callable                     ## view3d.gd `_item_model` (strojenie materiałów); pusty — zwykłe wczytanie
 var door: Node3D                             ## szafka: drzwi szafki lokalnego gracza (kartka R4 obraca się razem z nimi)
 var door_note: Node3D
@@ -149,6 +161,9 @@ static func gun_of(p: Node2D, w: int, melee := false) -> Array:
 func _worker_sig() -> String:
 	if mode == "locker":
 		return _locker_sig()
+	if mode == "lathe":
+		var gp := worker()
+		return "grind:%d" % grind_weapon(String(gp.get("station_act"))) if gp != null else ""
 	if mode != "bench" and mode != "service":
 		return ""
 	var p := worker()
@@ -201,7 +216,7 @@ static func signature(m: String) -> String:
 			d.sort()
 			return "%s/%s" % [",".join(Scrap.orders), ",".join(d)]
 		"lathe":
-			return "1" if not Scrap.lathe.is_empty() else ""
+			return str(Scrap.lathe.size()) if not Scrap.lathe.is_empty() else ""
 		"lab":
 			return "%d/%d" % [mini(Scrap.samples, MAX_JARS), mini(Scrap.geodes, 1)]
 		"bench":
@@ -245,6 +260,8 @@ func sync(delta: float) -> void:
 		_rebuild()
 	if spin != null and is_instance_valid(spin):
 		spin.rotate_x(TAU * SPIN * delta)
+	if grind_blade != null and is_instance_valid(grind_blade):
+		_tick_grind(delta)
 	if mode == "locker":
 		_sync_doors(delta)
 	if mode == "service" and table != null:
@@ -278,6 +295,9 @@ func _rebuild() -> void:
 		holder.queue_free()
 		root.remove_child(holder)
 	spin = null
+	lathe_rods.clear()
+	grind_blade = null
+	grind_sparks = null
 	holder = Node3D.new()
 	holder.name = "State"
 	root.add_child(holder)
@@ -286,6 +306,9 @@ func _rebuild() -> void:
 			_build_press()
 		"lathe":
 			_build_lathe()
+			var gp := worker()
+			if gp != null:
+				_build_grind(gp)
 		"lab":
 			_build_lab()
 		"bench":
@@ -365,6 +388,7 @@ func _build_press() -> void:
 # ---------------------------------------------------------------- tokarka
 
 ## Przedmiot w uchwycie: stalowy wałek z kołnierzem i rowkiem (siedmiokąt — obrót widać na krawędziach), szczęki uchwytu przy wrzecienniku.
+## Następne zlecenia (D4): surowe wałki bez kołnierza na przednim pasie łoża, czekają na uchwyt.
 func _build_lathe() -> void:
 	if Scrap.lathe.is_empty():
 		return
@@ -372,34 +396,123 @@ func _build_lathe() -> void:
 	spin = Node3D.new()
 	spin.position = axis
 	holder.add_child(spin)
-	var steel := _mat(Color(0.72, 0.72, 0.7), 0.3, 0.9)
+	var steel := _mat(Color(0.56, 0.56, 0.55), 0.35, 0.9)              # L3: pod lampą stanowiska jaśniejsza stal przepalała się na biało
 	var cut := _mat(Color(0.86, 0.84, 0.8), 0.18, 1.0)
 	var len := LATHE_LEN * PX
 	var r := 0.5 * PX
+	_rod(spin, steel, len, r, true)
+	lathe_rods.append(spin)
+	for i in range(1, Scrap.lathe.size()):
+		var rest := Node3D.new()
+		rest.position = _at(0, LATHE_REST) + Vector3(0.0, 0.0, -1.3 * PX * float(i - 1))
+		holder.add_child(rest)
+		_rod(rest, _mat(Color(0.38, 0.36, 0.34), 0.6, 0.85), len * 0.85, r, false)       # surowy pręt: ciemniejszy, matowy
+		rest.position.x -= len * 0.85 * 0.5
+		lathe_rods.append(rest)
+	for j in 3:                                                    # szczęki uchwytu: wystają z lica tarczy (0,5 px za początkiem wałka)
+		var jaw := _mesh(_cbox(Vector3(0.5 * PX, 0.55 * PX, 0.35 * PX)), _mat(Color(0.25, 0.25, 0.24), 0.5, 0.8),
+			Vector3(0.7 * PX, 0.0, 0.0), spin)
+		jaw.rotation.x = TAU * j / 3.0
+		jaw.position += Vector3(0.0, cos(TAU * j / 3.0), sin(TAU * j / 3.0)) * r * 1.3
+	var chips := Node3D.new()                                       # wióry na łożu pod przedmiotem (nie kręcą się)
+	chips.name = "Chips"
+	holder.add_child(chips)
+	for j in 5:
+		var w := _mesh(_cbox(Vector3(0.012, 0.004, 0.02)), cut, axis + Vector3(len * (0.25 + 0.12 * j), (LATHE_BED - LATHE_AXIS.y + 0.05) * PX, 0.02 * float(j % 3 - 1)), chips)
+		w.rotation.y = 0.7 * j
+
+## Wałek wzdłuż osi x od `parent` (siedmiokąt), z kołnierzem toczonym (`collar`).
+func _rod(parent: Node3D, mat: Material, len: float, r: float, collar: bool) -> void:
 	var shaft := CylinderMesh.new()
 	shaft.top_radius = r
 	shaft.bottom_radius = r
 	shaft.height = len
 	shaft.radial_segments = 7
-	var s := _mesh(shaft, steel, Vector3(len * 0.5, 0.0, 0.0), spin)
+	var s := _mesh(shaft, mat, Vector3(len * 0.5, 0.0, 0.0), parent)
 	s.rotation.z = PI * 0.5
-	var collar := CylinderMesh.new()
-	collar.top_radius = r * 1.45
-	collar.bottom_radius = r * 1.45
-	collar.height = 0.5 * PX
-	collar.radial_segments = 7
-	var c := _mesh(collar, cut, Vector3(len * 0.62, 0.0, 0.0), spin)
+	if not collar:
+		return
+	var cm := CylinderMesh.new()
+	cm.top_radius = r * 1.45
+	cm.bottom_radius = r * 1.45
+	cm.height = 0.5 * PX
+	cm.radial_segments = 7
+	var c := _mesh(cm, _mat(Color(0.86, 0.84, 0.8), 0.18, 1.0), Vector3(len * 0.62, 0.0, 0.0), parent)
 	c.rotation.z = PI * 0.5
-	for j in 3:                                                    # szczęki uchwytu
-		var jaw := _mesh(_cbox(Vector3(0.5 * PX, 0.55 * PX, 0.35 * PX)), _mat(Color(0.25, 0.25, 0.24), 0.5, 0.8),
-			Vector3(0.25 * PX, 0.0, 0.0), spin)
-		jaw.rotation.x = TAU * j / 3.0
-		jaw.position += Vector3(0.0, cos(TAU * j / 3.0), sin(TAU * j / 3.0)) * r * 1.3
-	var chips := Node3D.new()                                       # wióry na łożu pod przedmiotem (nie kręcą się)
-	holder.add_child(chips)
-	for j in 5:
-		var w := _mesh(_cbox(Vector3(0.012, 0.004, 0.02)), cut, axis + Vector3(len * (0.25 + 0.12 * j), -1.65 * PX, 0.02 * float(j % 3 - 1)), chips)
-		w.rotation.y = 0.7 * j
+
+## Broń ostrzona przy szlifierce z `station_act` („grind|broń”, service_view.gd `_send_act`) albo −1.
+static func grind_weapon(act: String) -> int:
+	var p := act.left(32).split("|")
+	if p.size() != 2 or p[0] != "grind" or not Weapons.is_valid(int(p[1])) or not Weapons.def(int(p[1])).is_melee():
+		return -1
+	return int(p[1])
+
+## L4 (D5): broń biała pracującego przy prawej tarczy szlifierki — płazem do kamery, ostrzem przy kamieniu, rękojeścią na zewnątrz; iskry
+## lecą w dół i do przodu spod ostrza. Koledzy widzą to samo (replikowane `station_act`).
+func _build_grind(p: Node2D) -> void:
+	var w := grind_weapon(String(p.get("station_act")))
+	if w < 0:
+		return
+	var key := String(Weapons.def(w).key)
+	if not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
+		return
+	var blade := GunModel.build(key, [], Char3D.gun_info(key)["muzzle"])
+	if blade == null:
+		return
+	blade.basis = Basis(Vector3.UP, PI) * (Basis(Vector3.RIGHT, PI) if VISE_FLIP.has(key) else Basis.IDENTITY)   # czubek ku tarczy, rękojeść na zewnątrz
+	blade.rotate_z(deg_to_rad(5.0))                                # czubek lekko w dół, ku tarczy
+	var box := Transform3D(blade.basis, Vector3.ZERO) * _bounds(blade)
+	var at := _at(2, GRIND_AT)
+	# głownia na tarczy ćwierć długości od czubka (czubek nie wchodzi na korpus silnika), dolna krawędź na wysokości osi
+	_grind_base = at - Vector3(box.position.x + box.size.x * 0.25, box.position.y, box.get_center().z)
+	blade.position = _grind_base
+	blade.name = "GrindBlade"
+	holder.add_child(blade)
+	grind_blade = blade
+	_grind_t = 0.0
+	if Settings.fx_mult() <= 0.0:
+		return
+	var sp := CPUParticles3D.new()
+	sp.name = "GrindSparks"
+	sp.position = at
+	sp.amount = 48
+	sp.lifetime = 0.35
+	sp.explosiveness = 0.0
+	sp.direction = Vector3(0.0, -0.55, 1.0)
+	sp.spread = 28.0
+	sp.initial_velocity_min = 1.2
+	sp.initial_velocity_max = 2.6
+	sp.gravity = Vector3(0.0, -6.0, 0.0)
+	sp.scale_amount_min = 0.5
+	sp.scale_amount_max = 1.0
+	var q := BoxMesh.new()
+	q.size = Vector3(0.004, 0.004, 0.018)
+	q.material = _mat(Color(1.0, 0.62, 0.22), 1.0, 0.0, 6.0)
+	sp.mesh = q
+	sp.particle_flag_align_y = true
+	holder.add_child(sp)
+	grind_sparks = sp
+
+## Klatka ostrzenia: ostrze sunie wzdłuż tarczy; iskry tylko w ruchu (przy „Reduce effects” ostrze stoi).
+func _tick_grind(delta: float) -> void:
+	if Settings.fx_mult() <= 0.0:
+		grind_blade.position = _grind_base
+		return
+	_grind_t += delta
+	grind_blade.position = _grind_base + Vector3(sin(TAU * GRIND_RATE * _grind_t) * GRIND_STROKE, 0.0, 0.0)
+
+## Punkty etykiet tokarki w świecie 3D (L3): {"chuck": nad uchwytem, "rods": [środek wałka każdego zlecenia]}; {} — poza drzewem.
+func lathe_anchors() -> Dictionary:
+	if mode != "lathe" or root == null or not is_instance_valid(root) or not root.is_inside_tree():
+		return {}
+	var len := LATHE_LEN * PX
+	var rods: Array = []
+	for i in lathe_rods.size():
+		var n := lathe_rods[i] as Node3D
+		if n != null and is_instance_valid(n):
+			rods.append(n.global_position + Vector3(len * (0.5 if i == 0 else 0.42), 0.0, 0.0))
+	return {"chuck": root.to_global(_at(0, LATHE_AXIS) + Vector3(-0.5 * PX, 3.2 * PX, 0.0)), "rods": rods,
+		"wheel": root.to_global(_at(2, GRIND_AT + Vector3(0.0, 2.6, -1.4)))}                  # L4: nad prawą tarczą szlifierki
 
 # ---------------------------------------------------------------- pracownia
 

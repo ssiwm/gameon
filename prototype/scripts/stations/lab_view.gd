@@ -12,9 +12,17 @@ const ServiceArt := preload("res://scripts/station_service_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 const Actions := preload("res://scripts/actions.gd")
+const StationShot := preload("res://scripts/station_shot.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 const LATHE_STATS := 3                   ## tokarka: tyle wierszy „teraz → po” na karcie zlecenia
+
+## L3 (LATHE_CLARITY_PLAN.md): etykiety tokarki w świecie — „TOKARKA n / 2” nad uchwytem i nazwa części z terminem odbioru przy każdym wałku
+## zlecenia (station_state3d.gd `lathe_anchors`). Nakładka pełnego ekranu jak etykiety konserwacji (K5) i zaopatrzenia (Z5).
+var lathe_labels: Control
+var lathe_btns: Array = []               ## [Button, klucz punktu: "chuck" albo indeks wałka]
+var _lathe_sig := ""
+var _lathe_lines: Array = []
 
 func _init(panel: Control) -> void:
 	ui = panel
@@ -426,6 +434,130 @@ func _on_geode_opened(res: Dictionary) -> void:
 			_:
 				ui._say("Cannot do that.", UiTheme.DANGER)
 	ui._refresh()
+
+## L3: nakładka etykiet tokarki (budowana raz, z panelem).
+func build_lathe_labels() -> void:
+	lathe_labels = Control.new()
+	lathe_labels.name = "LatheLabels"
+	lathe_labels.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lathe_labels.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	lathe_labels.visible = false
+	lathe_labels.draw.connect(func() -> void:
+		for l: Array in _lathe_lines:
+			Widgets.draw_label_line(lathe_labels, l[0], l[1]))
+	ui.add_child(lathe_labels)
+
+## Część pod kursorem karty tokarki ("" — szlifierka albo brak).
+func _lathe_pick() -> String:
+	if ui._grind:
+		return ""
+	var ops: Array = ui._options(int(ui.LIST[ui._sel]))
+	return String(ops[ui._opt].get("id", "")) if ui._opt >= 0 and ui._opt < ops.size() else ""
+
+## L3: etykiety nad tokarką (co klatkę z workshop_ui.gd, jak `sync_labels` konserwacji): tylko zakładka TOKARKA, karta na miejscu.
+func sync_lathe_labels() -> void:
+	if lathe_labels == null:
+		return
+	var st = ui._station.get_meta("state3d") if ui._open and ui._mode == "lathe" and ui._station != null and is_instance_valid(ui._station) \
+		and ui._station.has_meta("state3d") else null
+	var anchors: Dictionary = st.lathe_anchors() if st != null else {}
+	lathe_labels.visible = not anchors.is_empty() and ui._slide <= 0.0 and ui._card.modulate.a > 0.98 and ui.size.y > 0.0
+	if not lathe_labels.visible:
+		return
+	var gw: int = int(ui.LIST[ui._sel]) if ui._grind else -1
+	var gk := String(Weapons.def(gw).key) if gw >= 0 else ""
+	var sig := "%d|%s|%s|%s|%d" % [Scrap.lathe.size(), ",".join(Scrap.lathe), _lathe_pick(), gk, int(Profile.edge_of(gk)) if gk != "" else -1]
+	if sig != _lathe_sig:
+		_lathe_sig = sig
+		for e in lathe_btns:
+			(e[0] as Node).queue_free()
+		lathe_btns.clear()
+		_lathe_build(gk)
+	_lathe_place(anchors)
+
+## L3–L4: etykiety — szlifierka: ostrze wybranej broni nad tarczą (czerwona kropka, gdy tępe); tokarka: zajęte pozycje i zlecenia.
+func _lathe_build(gk: String) -> void:
+	var pick := _lathe_pick()
+	if gk != "":
+		var eb := Button.new()
+		eb.focus_mode = Control.FOCUS_NONE
+		eb.text = "%s  %d%%" % [tr("EDGE"), int(Profile.edge_of(gk))]
+		Widgets.world_label(eb, true)
+		eb.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
+		Widgets.label_dot(eb, Profile.sharpen_time(gk) > 0.0)
+		lathe_labels.add_child(eb)
+		lathe_btns.append([eb, "wheel"])
+		return
+	var head := Button.new()
+	head.focus_mode = Control.FOCUS_NONE
+	head.text = tr("LATHE %d / %d") % [Scrap.lathe.size(), Scrap.LATHE_SLOTS]
+	Widgets.world_label(head, false)
+	head.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
+	lathe_labels.add_child(head)
+	lathe_btns.append([head, "chuck"])
+	for i in Scrap.lathe.size():
+		var id := String(Scrap.lathe[i])
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.text = tr("%s · after the mission") % tr(String(Parts.get_part(id).get("name", id)))
+		Widgets.world_label(b, id == pick)
+		b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
+		b.pressed.connect(_pick_lathe_job.bind(id))
+		lathe_labels.add_child(b)
+		lathe_btns.append([b, i])
+
+## Rząd etykiet nad punktami w świecie (jak etykiety konserwacji K5): bez nachodzenia, w pasie obok karty, linie do punktów.
+func _lathe_place(anchors: Dictionary) -> void:
+	var aspect: float = ui.size.x / ui.size.y
+	var fr: Dictionary = ui._station.focus_frame(aspect, ui.focus_band(), 0.0)
+	var items: Array = []
+	var top := INF
+	for e in lathe_btns:
+		var rods: Array = anchors["rods"]
+		var p = anchors.get(String(e[1])) if e[1] is String else (rods[int(e[1])] if int(e[1]) < rods.size() else null)
+		var b: Button = e[0]
+		b.visible = p != null
+		if p == null:
+			continue
+		var q: Vector3 = StationShot.project(p, fr, aspect)
+		b.visible = q.z > 0.0
+		if not b.visible:
+			continue
+		var a := Vector2((q.x + 1.0) * 0.5 * ui.size.x, (1.0 - q.y) * 0.5 * ui.size.y)
+		items.append({"b": b, "a": a})
+		top = minf(top, a.y)
+	items.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return (x["a"] as Vector2).x < (y["a"] as Vector2).x)
+	var right: float = ui.focus_band().y * ui.size.x - 8.0
+	var y := clampf(top - 90.0, 8.0, ui.size.y - 40.0)
+	var prev := -INF
+	for it in items:
+		var b: Button = it["b"]
+		b.size = b.get_combined_minimum_size()
+		if b.has_node("AlertDot"):
+			Widgets.label_dot(b, b.get_node("AlertDot").visible)     # kropka na prawym górnym rogu po zmianie rozmiaru
+		var x := clampf(maxf((it["a"] as Vector2).x - b.size.x * 0.5, prev + 10.0), 8.0, maxf(8.0, right - b.size.x))
+		b.position = Vector2(x, y)
+		prev = x + b.size.x
+	for i in range(items.size() - 2, -1, -1):                    # przy prawej krawędzi pasa: cofnij w lewo, żeby nie nachodziły
+		var b: Button = items[i]["b"]
+		var nb: Button = items[i + 1]["b"]
+		b.position.x = maxf(8.0, minf(b.position.x, nb.position.x - b.size.x - 10.0))
+	_lathe_lines.clear()
+	for it in items:
+		var b: Button = it["b"]
+		_lathe_lines.append([it["a"], b.position + Vector2(b.size.x * 0.5, b.size.y)])
+	lathe_labels.queue_redraw()
+
+## Klik w etykietę zlecenia: karta pokazuje tę część (jej broń i wiersz).
+func _pick_lathe_job(id: String) -> void:
+	var w := Weapons.index_of(String(Parts.get_part(id).get("weapon", "")))
+	var i: int = ui.LIST.find(w)
+	if i < 0 or not ui._arms_list().has(i):
+		return
+	ui._select(i)
+	var oi: int = ui._options(w).find({"slot": String(Parts.get_part(id).get("slot", "")), "id": id})
+	if oi >= 0:
+		ui._pick_opt(oi)
 
 ## Taśma tokarki (LATHE_CLARITY_PLAN.md L2, L8): wg zakładki i stanu — wykonanie tylko przy czynnym przycisku, TAB tylko przy dwóch zakładkach.
 func _lathe_hint(pad: bool) -> String:

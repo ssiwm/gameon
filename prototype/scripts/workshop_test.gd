@@ -2602,6 +2602,24 @@ func _lab_lathe() -> void:
 	ui._refresh()
 	var lst: Control = ui._arms_paper.get_meta("stamp")
 	check("tokarka (L2): część na tokarce — pieczątka PRZYJĘTO na karcie, bez przycisku", lst.text == tr("ACCEPTED") and lst.held and ui._action.modulate.a < 0.1)
+	# L3: zlecenia w świecie — wałek w uchwycie, następny na łożu, etykiety „TOKARKA n / 2” i nazwy części (stan 3D jak w widoku)
+	var lathe_st: Node = get_tree().get_first_node_in_group("lathe_bench")
+	var meta0 = lathe_st.get_meta("state3d") if lathe_st.has_meta("state3d") else null
+	var lroot := Node3D.new()
+	main.add_child(lroot)
+	var lst3 = preload("res://scripts/station_state3d.gd").new("lathe", lroot, lathe_st.get("models"), Callable(), lathe_st)
+	Scrap.lathe = ["lr7_lens", "lr7_coil"]
+	lst3.sync(0.1)
+	var anc: Dictionary = lst3.lathe_anchors()
+	var rods3: Array = anc.get("rods", [])
+	check("tokarka (L3, D4): dwa zlecenia — wałek w uchwycie i drugi na łożu, punkty etykiet: %s" % str(anc.keys()),
+		lst3.lathe_rods.size() == 2 and rods3.size() == 2 and anc.has("chuck") and anc.has("wheel") and (rods3[1] as Vector3).distance_to(rods3[0]) > 0.1)
+	ui._refresh()
+	await frames(40)
+	var lbtn: Array = ui._v_lab.lathe_btns
+	var coil := tr("%s · after the mission") % tr(String(Parts.get_part("lr7_coil").get("name", "")))
+	check("tokarka (L3): etykiety w świecie — nagłówek TOKARKA 2 / 2 i dwa zlecenia (%d)" % lbtn.size(), ui._v_lab.lathe_labels.visible and lbtn.size() == 3
+		and (lbtn[0][0] as Button).text == tr("LATHE %d / %d") % [2, Scrap.LATHE_SLOTS] and lbtn.any(func(e: Array) -> bool: return (e[0] as Button).text == coil))
 	Scrap.lathe = []
 	Scrap.schematics.erase("lr7_lens")
 	ui._refresh()
@@ -2614,7 +2632,6 @@ func _lab_lathe() -> void:
 		no_schem == 1 and ui._action.modulate.a < 0.1 and not ui._blueprint.has_schematic)
 	var rel0 := Settings.reliability_idx
 	Settings.reliability_idx = 2                                  # szlifierka: ostrze tylko przy włączonym zużyciu
-	var lathe_st: Node = get_tree().get_first_node_in_group("lathe_bench")
 	var shot_a: Vector3 = lathe_st.focus_target()
 	ui._set_grind(true)
 	await frames(2)
@@ -2623,6 +2640,40 @@ func _lab_lathe() -> void:
 		not arms_g.is_empty() and arms_g.all(func(w: int) -> bool: return Weapons.def(w).is_melee()) and ui._svc_head.title.text == tr("SHARPENING CARD")
 		and ui._jobs.has("sharpen") and not ui._d_tiers.visible and not ui._blueprint.visible)
 	check("szlifierka (D1): kamera i lampa na szlifierce", lathe_st.focus_target().distance_to(shot_a) > 0.1 and ui._page_btns[1].button_pressed)
+	# L4: ostrze w świecie — etykieta stanu nad tarczą, ostrzenie w trybie pracy (karta zjeżdża), broń na tarczy u drużyny
+	var gw := int(ui.LIST[ui._sel])
+	var gkey := String(Weapons.def(gw).key)
+	var edge0 = Profile.edge.get(gkey)
+	Profile.edge[gkey] = 40.0
+	ui._refresh()
+	await frames(10)
+	lbtn = ui._v_lab.lathe_btns
+	check("szlifierka (L4): etykieta OSTRZE 40%% nad tarczą z czerwoną kropką (%d)" % lbtn.size(), ui._v_lab.lathe_labels.visible and lbtn.size() == 1
+		and String(lbtn[0][1]) == "wheel" and (lbtn[0][0] as Button).text.contains(tr("EDGE")) and (lbtn[0][0] as Button).text.contains("40"))
+	var SS3 := preload("res://scripts/station_state3d.gd")
+	check("szlifierka (L4): `grind|broń` w station_act — odczyt i odrzucenie śmieci", SS3.grind_weapon("grind|%d" % gw) == gw and SS3.grind_weapon("") == -1
+		and SS3.grind_weapon("gun|3") == -1)
+	ui._start_clean(gw)
+	await frames(3)
+	lst3.sync(0.1)
+	var fa: Dictionary = lathe_st.focus_frame(16.0 / 9.0, ui.focus_band(), 0.0)
+	var fw: Dictionary = lathe_st.focus_frame(16.0 / 9.0, ui.focus_band(), 1.0)
+	var blade_ok: bool = lst3.worker() == null or not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % gkey) or lst3.grind_blade != null
+	check("szlifierka (L4): ostrzenie w trybie pracy — station_act %s, pasek „sharpen”, kamera na tarczę, ostrze przy tarczy (pracujący: %s)"
+		% [String(player.station_act), str(lst3.worker() != null)], ui.work_mode() and String(player.station_act) == "grind|%d" % gw
+		and ui._work_bar._kind == "sharpen" and str(fa) != str(fw) and blade_ok)
+	ui._stop_clean()
+	lst3.sync(0.1)
+	check("szlifierka (L4): przerwanie — act pusty, karta wraca, ostrze zdjęte z tarczy", String(player.station_act) == "" and not ui.work_mode() and lst3.grind_blade == null)
+	if edge0 == null:
+		Profile.edge.erase(gkey)
+	else:
+		Profile.edge[gkey] = edge0
+	if meta0 != null:
+		lathe_st.set_meta("state3d", meta0)
+	else:
+		lathe_st.remove_meta("state3d")
+	lroot.queue_free()
 	ui.close()
 	Settings.reliability_idx = rel0
 	if not lr7_had:

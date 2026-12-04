@@ -170,7 +170,7 @@ TRIPO_MODELS = {
 # modele z Tripo ze świecącymi elementami (diody, ekrany, żarówka): emisja = jasne, nasycone piksele koloru (żarówka: jasne, blade)
 # podłoga chropowatości rekwizytów z Tripo: ich ORM bywa gładki jak lakier (beczka 0,24, flara 0,16, fosfor 0,05) — w snopie latarki
 # z mapą normalnych dawało to migające „światełka” (aliasing odblasku); r' = lo + r·(1 − lo) zachowuje wzór, podnosi dół skali
-ROUGH_FLOOR = {"barrel": 0.5, "ammo": 0.4, "flare": 0.35, "phos": 0.35}
+ROUGH_FLOOR = {"barrel": 0.5, "ammo": 0.4, "flare": 0.35, "phos": 0.35, "lathe": 0.3}   # tokarka z Meshy (2026-12): chromowane gałki suportu przepalały się w lampie stanowiska
 EMISSIVE = {"mine": "led", "charge": "led", "defib": "led", "scanner": "screen", "lamp": "bulb", "stake": "led"}   # screen: zielony luminofor ekranu SOWY (A3)
 # modele stanowisk Kryjówki (WORKSHOP_IMMERSION_PLAN.md R1: kamera na blat, mebel na pół wysokości ekranu): tekstury 2K i gęstsza siatka
 # (30–60 tys. trójkątów; Godot liczy LOD-y przy imporcie). Przy 1K i 6–14 tys. z ok. 1,2 mln trójkątów źródła Meshy z bliska widać było

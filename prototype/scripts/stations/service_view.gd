@@ -348,13 +348,15 @@ func _start_clean(w: int) -> void:
 	ui._clean_total = Profile.sharpen_time(String(Weapons.def(w).key)) if melee else Profile.clean_time(String(Weapons.def(w).key))
 	if melee:                                                # broń palna: dźwięki rozbiórki gra stół w świecie (clean_table.gd, E1)
 		ui._station_sound("reload_bolt", 1, -8.0, 0.85)
-	else:
-		_send_act()                                          # broń na stole w świecie rozkłada się w fazach — widzi drużyna
-	ui._say((tr("Sharpening the %s…") if melee else tr("Stripping the %s…")) % String(Weapons.def(w).name), UiTheme.TEXT)
+	_send_act()                                              # broń na stole rozkłada się w fazach, ostrze trafia na tarczę (L4) — widzi drużyna
+	ui._say((tr("Sharpening the %s…") if melee else tr("Stripping the %s…")) % tr(String(Weapons.def(w).name)), UiTheme.TEXT)
 	ui._refresh()
 
 ## `station_act` czyszczenia: broń, czas, ile już minęło, brud przed i po — odbiorca liczy postęp własnym zegarem (clean_job.gd).
 func _send_act() -> void:
+	if Weapons.def(ui._clean_w).is_melee():
+		ui._set_act("grind|%d" % ui._clean_w)                # LATHE_CLARITY_PLAN.md L4: ostrze przy tarczy szlifierki (station_state3d.gd `_build_grind`)
+		return
 	var k := String(Weapons.def(ui._clean_w).key)
 	ui._set_act(CleanJob.act_string(ui._clean_w, ui._clean_total, ui._clean_t, 1.0 - Profile.condition(k) / 100.0, 1.0 - Profile.clean_cap(k) / 100.0))
 
@@ -389,14 +391,14 @@ func tick_clean(delta: float) -> void:
 	if melee:
 		Profile.sharpen(ck)                                 # szlifierka (W6b)
 		ui._stamp()
-		ui._say(tr("%s sharpened — edge 100%%.") % String(Weapons.def(w).name), UiTheme.OK)
+		ui._say(tr("%s sharpened — edge 100%%.") % tr(String(Weapons.def(w).name)), UiTheme.OK)
 		ui._station_sound("reload_bolt", 1, -6.0, 1.3)
 		ui._refresh()
 		return
 	ui._svc_old[ck] = int(Profile.condition(ck))
 	Profile.clean(ck)
 	ui._stamp("SERVICEABLE" if Profile.condition(ck) >= Controller.JAM_FROM else "")
-	ui._say(tr("%s stripped and cleaned — condition %d%%.") % [String(Weapons.def(w).name), int(Profile.condition(ck))], UiTheme.OK)
+	ui._say(tr("%s stripped and cleaned — condition %d%%.") % [tr(String(Weapons.def(w).name)), int(Profile.condition(ck))], UiTheme.OK)
 	ui._refresh()                                           # sprawdzenie zamka i suchy strzał zagrał już stół (CleanJob.CLEAN_CHECK)
 
 ## Napis przycisku w fazie czyszczenia `f` (0..1, granice jak w clean_job.gd); do `tr()` z `%d` postępu.
@@ -422,7 +424,7 @@ func _on_service_result(w: int, part: String, ok: bool, reason: String) -> void:
 		"early":
 			ui._say(tr("Still serviceable — replace from %d%% wear.") % int(Profile.SERVICE_DUE), UiTheme.MUTED)
 		"ok":
-			ui._say((tr("New barrel in the %s.") if part == "barrel" else tr("New springs in the %s.")) % String(Weapons.def(w).name), UiTheme.OK)
+			ui._say((tr("New barrel in the %s.") if part == "barrel" else tr("New springs in the %s.")) % tr(String(Weapons.def(w).name)), UiTheme.OK)
 			ui._station_sound("reload_bolt", 1, -6.0, 1.1)
 		"poor":
 			ui._drum.broke()

@@ -399,6 +399,7 @@ func _ready() -> void:
 	add_child(_world_slots)
 	_v_service.build_labels()                                # K5: etykiety czynności nad bronią na stole konserwacji
 	_v_supply.build_item_labels()                            # Z5: etykiety przedmiotów zaopatrzenia na blacie ławy
+	_v_lab.build_lathe_labels()                              # LATHE_CLARITY_PLAN.md L3: „TOKARKA n / 2” i zlecenia przy wałkach
 	_world_tag = PanelContainer.new()                        # B2: karteczka zmian przy części leżącej na filcu
 	_world_tag.add_theme_stylebox_override("panel", UiTheme.paper_box())
 	_world_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -744,7 +745,7 @@ func focus_band() -> Vector2:
 ## Trwa praca w świecie — czyszczenie na stole konserwacji albo montaż na ławie (E5): kamera w ujęciu pracy, karta zjechała, widać tylko
 ## pasek faz (D3).
 func work_mode() -> bool:
-	return _open and ((_mode == "service" and _clean_w >= 0) or (_mode == "bench" and _mount_w >= 0))
+	return _open and ((_mode in ["service", "lathe"] and _clean_w >= 0) or (_mode == "bench" and _mount_w >= 0))   # L4: ostrzenie przy tarczy
 
 ## E5: montaż pokazuje ława w świecie — broń z modelem (od B4 także biała), stanowisko z ujęciem pracy (`shot.work`), ruch włączony (także przełącznik
 ## „Animacje” karty ARMS); inaczej cięcie (B4): broń w imadle od razu z nową częścią.
@@ -898,7 +899,7 @@ func _process(delta: float) -> void:
 	if _mount_w >= 0 and work_mode():
 		_work_bar.show_progress(mount_frac(), size, false, "mount")
 	else:
-		_work_bar.show_progress(clean_frac() if work_mode() else -1.0, size, _hold_clean)
+		_work_bar.show_progress(clean_frac() if work_mode() else -1.0, size, _hold_clean, "sharpen" if _mode == "lathe" else "clean")
 	_shade.full = not aside or focus_band().y - focus_band().x < StationShot.MIN_BAND
 	_shade.card = Rect2(_card.position, _card.size * card_scale)
 	_shade.queue_redraw()
@@ -914,6 +915,7 @@ func _process(delta: float) -> void:
 	_world_preview(immersive and not work_mode() and _insp_k <= 0.0)
 	_v_service.sync_labels()
 	_v_supply.sync_items()
+	_v_lab.sync_lathe_labels()
 
 func _exit_tree() -> void:
 	if _open:
@@ -1176,7 +1178,7 @@ func _clipboard() -> bool:
 
 ## Ktoś dołączył (player.gd `_on_synced`): trwające czyszczenie broni palnej idzie jeszcze raz, z tym, ile już minęło.
 func resend_act() -> void:
-	if _clean_w >= 0 and work_mode() and not Weapons.def(_clean_w).is_melee():
+	if _clean_w >= 0 and work_mode():
 		_v_service._send_act()
 
 ## Dźwięk stanowiska w świecie, słyszany przez całą drużynę (R2, player.gd `station_sound`); bez gracza — jak dawniej w interfejsie.

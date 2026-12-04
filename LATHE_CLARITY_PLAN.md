@@ -1,6 +1,6 @@
 # Tokarka — od frontu, bez postaci, karta jak ława i konserwacja (pakiet ławy dla ST-06)
 
-**Stan (2026-12-04):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione); L1–L2 zrobione w 1.7.780. Podstawa: 1.7.779 (PR #931 — Z5c, mniejsza
+**Stan (2026-12-04):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione); L1–L2 zrobione w 1.7.780, L3–L5 w 1.7.781 (z nowym modelem tokarki z Meshy). Podstawa: 1.7.779 (PR #931 — Z5c, mniejsza
 SOWA i ciemniejsze zbliżenie ZAOPATRZENIE). Przenosi na tokarkę to, co ława dostała w `BENCH_WORLD_PLAN.md` / `BENCH_CLARITY_PLAN.md` / `SUPPLY_CLARITY_PLAN.md`
 i stół konserwacji w `SERVICE_CLARITY_PLAN.md`: maszyna od frontu w wolnym pasie, karta o stałej szerokości z boku, każda informacja raz,
 etykiety w świecie, postać poza kadrem. Zmienia się **prezentacja** (`lathe_bench.gd` `shot`, `stations/lab_view.gd`, `workshop_ui.gd`,
@@ -60,12 +60,23 @@ SZLIFIERKA) powstała w rozmowie z 2026-12-04 i leży poza repo.
   `LATHE_STATS`), `station_lab_art.gd` `Blueprint.paper`. Klawisze: W / S — broń, A / D — część (jak konserwacja; makieta miała A / D — broń).
 - **L3 — stan w świecie.** Etykieta `TOKARKA n / 2` nad uchwytem (`Widgets.WorldLabel`), pręt w uchwycie dla każdej części w `Scrap.lathe`
   (D4), etykieta części z terminem odbioru; synchronizacja przez istniejący stan `Scrap.lathe` (u hosta zapis, u klientów ten sam widok).
+  *Zrobione (1.7.781):* `station_state3d.gd` — pierwsze zlecenie to wałek w uchwycie (kręci się), następne leży na przedniej prowadnicy
+  łoża (`LATHE_REST`); `lathe_anchors()` daje punkty etykiet. `lab_view.gd` `sync_lathe_labels` — rząd etykiet nad maszyną jak K5 / Z5,
+  linie do punktów, klik w zlecenie wybiera jego broń i wiersz. Nowy model tokarki (Meshy z obrazu Flux, 1,6 × 1,26 m, dwie szafki,
+  suport, konik): stary był za wysoki, z krótkim łożem i „wyświetlaczem” na wrzecienniku; miary uchwytu i łoża zmierzone na siatce.
 - **L4 — szlifierka.** Ujęcie na szlifierkę (`main` = `bench_grinder`), etykieta ostrza nad tarczą, karta OSTRZENIA (pasek ostrza
   „teraz → po”, obrażenia ×0,89 → ×1,00, czas, bez złomu), ostrzenie jako tryb pracy (D5): maczeta / kilof przy kamieniu, iskry 3D,
   pasek, „Reduce effects” — cięcie. Taśma klawiszy wg zakładki i stanu (L8).
+  *Zrobione (1.7.781):* etykieta OSTRZE NN% nad prawą tarczą (czerwona kropka, gdy tępe); [E] na karcie OSTRZENIA zaczyna tryb pracy
+  (`workshop_ui.gd` `work_mode`, kamera `GRIND_WORK` na tarczę, pasek faz „Szlifowanie → Wygładzanie”); `station_act` „grind|broń” —
+  maczeta / kilof przy kamieniu z iskrami 3D (`_build_grind`, `_tick_grind`) widzi cała drużyna; „Reduce effects” — ostrze stoi, bez iskier.
+  Dźwięku szlifierki nie ma w banku — zostaje `reload_bolt` na start.
 - **L5 — testy i dokumenty.** `--workshoptest`: postać ukryta przy tokarce, tokarka w pasie, karta stałej szerokości, każda informacja raz
   (brak schematu jeden raz), zakładki tylko dla broni z czynnością, pręt w uchwycie i etykieta po zleceniu, szlifierka — ujęcie i ostrzenie;
   zrzuty `workbench_qa.gd --qa-mode=lathe` (tryb dodany przy tym planie); CHANGELOG, README / GDD, jeśli opisują tokarkę.
+  *Zrobione (1.7.781):* `--workshoptest` sprawdza wałki dwóch zleceń i punkty etykiet, etykiety TOKARKA 2 / 2 i zleceń, etykietę ostrza,
+  odczyt `grind|broń`, tryb pracy ostrzenia (pasek „sharpen”, kadr na tarczę, ostrze przy tarczy) i przerwanie; `workbench_qa.gd`
+  `--qa-mode=lathe --qa-page=1 --qa-clean=…` — zrzut ostrzenia.
 
 ## 5. Poza zakresem
 
