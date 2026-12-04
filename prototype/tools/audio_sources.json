@@ -1473,6 +1473,14 @@
    "supplier": "UberDuo",
    "license": "sonniss-gdc-2.0"
   },
+  "ws_grind_lathe": {
+   "kind": "lib",
+   "file": "sonniss/2020/SoundBits - Electro-mechanics Toolkit 2/Grinding-Lathe_01_ST_8.wav",
+   "sha256": "4a317afbd0ccc6b2525b845dc6957f0f3059c87b02891a7743ee2991c300fb81",
+   "pack": "Sonniss GDC 2020 — Electro-mechanics Toolkit 2",
+   "supplier": "SoundBits",
+   "license": "sonniss-gdc-2.0"
+  },
   "ws_hangers": {
    "kind": "lib",
    "file": "sonniss/2016/3maze -  The Closet/moving_metal_hangers_002.wav",

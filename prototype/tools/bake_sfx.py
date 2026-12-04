@@ -1450,6 +1450,72 @@ def _ws_clicks(n: int, r: Rng, rate: float, f: float, jitter: float = .2) -> np.
     return x
 
 
+# Szlifierka (LATHE_CLARITY_PLAN.md L4, odsłuch 2026-12-04: wybrana hybryda F — silnik z syntezy, styk z nagrania, iskry z syntezy).
+# Trzy klucze jak scena z odsłuchu: rozruch silnika (GRIND_SPINUP, ostrze już przy tarczy, iskry dopiero po nim — station_state3d.gd),
+# pętla ostrzenia (4 pociągnięcia głowni wzdłuż tarczy w rytmie GRIND_RATE, silnik zwalnia pod naciskiem) i wybieg po odjęciu ostrza.
+GRIND_RATE = 1.3                     # pociągnięcia na sekundę — station_state3d.gd GRIND_RATE
+GRIND_SPINUP = 0.9                   # s rozruchu przed stykiem — station_state3d.gd GRIND_SPINUP
+GRIND_HZ = 47.5                      # obroty silnika szlifierki ~2850 / min
+GRIND_LUFS = {"grind_start": -24.0, "grind_loop": -21.0, "grind_stop": -24.0}
+
+
+def grind_stroke(n: int, depth: float = 0.45) -> np.ndarray:
+    """Nacisk głowni na tarczę: głownia sunie tam i z powrotem (GRIND_RATE), nacisk rośnie i słabnie; okresowe w pętli."""
+    t = np.arange(n) / SR
+    return 1.0 - depth * 0.5 * (1.0 + np.cos(TAU * GRIND_RATE * t))
+
+
+def grind_motor(rate: np.ndarray, r: Rng, cycles: int | None = None) -> np.ndarray:
+    """Silnik szlifierki z syntezy: harmoniczne obrotów, buczenie 100 Hz, szum wentylacji, pisk tarczy. `rate` — prędkość 0..1
+    w czasie (rozruch, wybieg, zwolnienie pod naciskiem). `cycles` — pętla: liczba obrotów w buforze całkowita (bez szwu)."""
+    n = len(rate)
+    f0 = GRIND_HZ if cycles is None else cycles / (np.sum(rate) / SR)
+    ph = TAU * np.cumsum(f0 * rate) / SR
+    tone = sum(a * np.sin(k * ph) for k, a in ((1, .5), (2, .35), (3, .2), (4, .12), (6, .08), (8, .05)))
+    hum = .25 * np.sin(2.0 * ph * 100.0 / GRIND_HZ)
+    whine = .05 * np.sin(24.0 * ph)
+    air = d.circ_filter(d.pink(n, r), lambda z: d.bp(z, 900.0, .8)) * .5 * rate
+    return tone + hum + whine + air
+
+
+def grind_sparks(n: int, r: Rng, density: float = 900.0) -> np.ndarray:
+    """Trzaski iskier: rzadkie impulsy w górze pasma (okresowe — circ_filter)."""
+    clicks = np.zeros(n)
+    idx = np.where(r.uniform(0, 1, n) < density / SR)[0]
+    clicks[idx] = r.uniform(-1, 1, len(idx))
+    return d.circ_filter(clicks, lambda z: d.hp(z, 4500.0)) * 2.2
+
+
+def grind_grit(n: int, r: Rng) -> np.ndarray:
+    """Styk stali z tarczą z syntezy (wersja publiczna): szum 2–7 kHz z ziarnem i nierównym dociskiem."""
+    grit = d.circ_filter(d.white(n, r), lambda z: d.bp(z, 3800.0, .9)) + .6 * d.circ_filter(d.white(n, r), lambda z: d.bp(z, 6500.0, 1.4))
+    micro = .7 + .3 * d.circ_filter(r.uniform(-1, 1, n), lambda z: d.lp(z, 35.0)) * 6.0
+    return grit * np.clip(micro, .2, 1.4)
+
+
+def grind_parts(contact_loop) -> None:
+    """Rozruch, pętla i wybieg szlifierki; `contact_loop(n)` — styk na długość pętli (synteza albo nagranie z bake_hybrid)."""
+    r = Rng(0xE900)
+    n = ms(GRIND_SPINUP * 1000 + 150)
+    t = np.arange(n) / SR
+    up = 1.0 - np.exp(-t / .28)
+    x = grind_motor(up, r) * np.clip(up * 1.2, 0, 1)
+    finalize("grind_start", x, lufs=GRIND_LUFS["grind_start"], fade_out_ms=150, trim=False)
+    n = int(round(SR * 4.0 / GRIND_RATE))                     # cztery pociągnięcia — pętla bez szwu w rytmie ruchu głowni
+    press = grind_stroke(n)
+    load = 1.0 - .035 * press                                 # silnik zwalnia pod naciskiem
+    motor = grind_motor(load, r.fork(1), cycles=int(round(GRIND_HZ * n / SR)))
+    contact = contact_loop(n) * press
+    x = d.mix([(motor, .5), (contact, .85), (grind_sparks(n, r.fork(2)) * press, .35)], n)
+    finalize("grind_loop", x, loop=True, lufs=GRIND_LUFS["grind_loop"])
+    n = ms(1700)
+    t = np.arange(n) / SR
+    down = np.exp(-t / .55)
+    tail = contact_loop(ms(120))[: ms(120)] * np.linspace(1.0, 0.0, ms(120)) ** 2      # odjęcie ostrza: styk gaśnie
+    x = d.mix([(grind_motor(down, r.fork(3)) * np.exp(-t / .5), .5), (tail, .85)], n)
+    finalize("grind_stop", x, lufs=GRIND_LUFS["grind_stop"], fade_out_ms=200, trim=False)
+
+
 def _build_workshop() -> None:
     for i in range(WS_COUNT["strip_click"]):                     # zatrzask / zdjęcie podzespołu: klik stali i krótki dźwięk części
         r = Rng(0xE700 + i * 911)
@@ -1527,3 +1593,6 @@ def _build_workshop() -> None:
         k = ring(r, [vary(r, 3400, .1), vary(r, 6900, .1)], [.12, .07], [1.0, .5], dur=.25)
         x[a:a + len(k)] += k[: n - a] * r.uniform(.4, 1.0)
     finalize("hanger_1", x, lufs=WS_LUFS["hanger"], fade_out_ms=80)
+    asset("grind_loop", "sfx/world/grind_loop", loop=True)
+    gr = Rng(0xE950)
+    grind_parts(lambda n: grind_grit(n, gr.fork(n)))

@@ -9,6 +9,8 @@
 # 13. Czyszczenie na stole (SERVICE_WORK_PLAN.md E3): fazy czyszczącego klienta u hosta, dołączający w trakcie w tej samej fazie, przerwanie
 #     składa broń, `station_act` tylko na start, przy dołączeniu i na koniec; montaż na ławie (SERVICE_WORK_PLAN.md E5): montaż klienta
 #     u hosta z własnego zegara, nowa część w gnieździe, stara na filcu.
+#     Ostrzenie na szlifierce (LATHE_CLARITY_PLAN.md L4): maczeta klienta na tarczy u hosta i dołączającego, iskry po rozruchu, pętla
+#     dźwięku przy tarczy, po przerwaniu cisza.
 # 6. Bateria 4,5 V (BATTERY_PLAN.md): klient z 20% baterii bierze baterię z ziemi — rozstrzyga serwer, dolicza właściciel.
 # 12. Trafienia (ANIM_QUALITY_PLAN.md A1): hit_seq, hit_from i hit_kind u hosta, klienta i dołączającego; seria sojusznika = jedna reakcja,
 #     dołączający bez reakcji na trafienia sprzed wejścia.
@@ -173,6 +175,23 @@ grep -a -q -E "watch end phases=0,1.* tools=.*(rod|brush).* canvas=1.00 acts=3 l
 	&& ok "host: rozbiórka i narzędzia, po przerwaniu broń złożona, station_act tylko na start, przy dołączeniu i na koniec" || fail "host: $(grep -a "CLEAN-NET" "$LOG/clean_host.log")"
 grep -a -q -E "watch end phases=.* canvas=1.00 acts=[23] left=0.00 settled=true" "$LOG/clean_b.log" \
 	&& ok "dołączający: części na płótnie, po przerwaniu broń złożona" || fail "dołączający: $(grep -a "CLEAN-NET" "$LOG/clean_b.log")"
+
+echo "== ostrzenie na szlifierce =="
+# LATHE_CLARITY_PLAN.md L4: klient A ostrzy tępą maczetę przy tokarce (10 s, przerwane po 9 s); host i dołączający w trakcie B liczą stan tokarki
+# z `station_act` — głownia na tarczy, iskry po rozruchu, pętla dźwięku przy tarczy, po przerwaniu wszystko gaśnie
+godot --headless --path . -- --host --nobot --mission=z1_hub --port=8982 --grindnet=watch --autoquit=34 >"$LOG/grind_host.log" 2>&1 &
+HOST=$!
+sleep 3
+godot --headless --path . -- --join=127.0.0.1 --port=8982 --grindnet=work --autoquit=26 >"$LOG/grind_a.log" 2>&1 &
+GA=$!
+sleep 8                                                         # A ostrzy od ~7 do ~16 s po starcie — B dołącza w trakcie
+godot --headless --path . -- --join=127.0.0.1 --port=8982 --grindnet=watch --autoquit=14 >"$LOG/grind_b.log" 2>&1
+wait $GA $HOST
+grep -a -q -E "watch end blade=true sparks=true loop=true at_wheel=true acts=2 cleared=true" "$LOG/grind_host.log" \
+	&& ok "host: maczeta klienta na tarczy, iskry po rozruchu, pętla przy tarczy, po przerwaniu cisza; station_act na start i koniec" \
+	|| fail "host: $(grep -a "GRIND-NET" "$LOG/grind_host.log") / klient: $(grep -a "GRIND-NET" "$LOG/grind_a.log")"
+grep -a -q -E "watch end blade=true sparks=true loop=true at_wheel=true acts=[23] cleared=true" "$LOG/grind_b.log" \
+	&& ok "dołączający w trakcie: głownia, iskry i pętla przy tarczy, po przerwaniu cisza" || fail "dołączający: $(grep -a "GRIND-NET" "$LOG/grind_b.log")"
 
 echo "== montaż na ławie =="
 # SERVICE_WORK_PLAN.md E5: klient montuje bęben w M-83 na ławie; host liczy ławę w świecie z `station_act` (start, postęp z własnego zegara,

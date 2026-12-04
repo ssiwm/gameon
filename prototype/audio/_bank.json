@@ -307,6 +307,18 @@
   "sfx/weapons/gniew4_shot_2",
   0
  ],
+ "grind_loop": [
+  "sfx/world/grind_loop",
+  1
+ ],
+ "grind_start": [
+  "sfx/world/grind_start",
+  0
+ ],
+ "grind_stop": [
+  "sfx/world/grind_stop",
+  0
+ ],
  "hammer_nail_1": [
   "sfx/world/hammer_nail_1",
   0

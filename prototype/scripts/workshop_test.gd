@@ -2673,6 +2673,24 @@ func _lab_lathe() -> void:
 	check("szlifierka (L4): ostrzenie w trybie pracy — station_act %s, pasek „sharpen”, kamera na tarczę, ostrze przy tarczy (pracujący: %s)"
 		% [String(player.station_act), str(lst3.worker() != null)], ui.work_mode() and String(player.station_act) == "grind|%d" % gw
 		and ui._work_bar._kind == "sharpen" and str(fa) != str(fw) and blade_ok)
+	if lst3.grind_blade != null:
+		var fx_was := Settings.reduce_fx
+		Settings.reduce_fx = false
+		var spin0: bool = lst3.grind_sparks == null or not lst3.grind_sparks.emitting
+		var p0: Vector3 = lst3.grind_blade.position
+		lst3.sync(lst3.GRIND_SPINUP + 0.2)
+		var spin1: bool = lst3.grind_sparks == null or lst3.grind_sparks.emitting
+		check("szlifierka (dźwięk): rozruch %.1f s — bez iskier i ruchu, potem iskry i ruch głowni (pętla grind_loop w banku)" % lst3.GRIND_SPINUP,
+			spin0 and spin1 and lst3.grind_blade.position.distance_to(p0) > 0.001 and Audio.stream("grind_loop") != null
+			and Audio.stream("grind_start") != null and Audio.stream("grind_stop") != null)
+		var snd: Node2D = lst3._grind_sound_at()
+		var want_x: float = lathe_st.global_position.x + float(lathe_st.MODELS[2][1]) + lst3.GRIND_AT.x
+		var loop_p = Audio._pos_loops.get(lst3._grind_loop_id())
+		check("szlifierka (dźwięk): źródło przy tarczy, nie w środku tokarki (x %.0f, tarcza %.0f, węzeł %.0f px; pętla %s)"
+			% [snd.global_position.x, want_x, lathe_st.global_position.x, "przy tarczy" if loop_p != null else "wyłączona"],
+			absf(snd.global_position.x - want_x) < 0.5 and absf(snd.global_position.x - lathe_st.global_position.x) > 15.0
+			and (loop_p == null or (loop_p as Node).get_parent() == snd))
+		Settings.reduce_fx = fx_was
 	ui._stop_clean()
 	lst3.sync(0.1)
 	check("szlifierka (L4): przerwanie — act pusty, karta wraca, ostrze zdjęte z tarczy", String(player.station_act) == "" and not ui.work_mode() and lst3.grind_blade == null)

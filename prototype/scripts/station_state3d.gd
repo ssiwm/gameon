@@ -44,7 +44,9 @@ const LATHE_REST := Vector3(-1.2, 11.5, 0.35)     ## lathe: wałek następnego z
 ## bench_grinder (`MODELS[2]` tokarki): przód prawej tarczy na wysokości osi — tu ostrze dotyka kamienia (LATHE_CLARITY_PLAN.md L4, D5)
 const GRIND_AT := Vector3(4.1, 7.2, 2.8)
 const GRIND_STROKE := 0.05                        ## m — ostrze przesuwa się wzdłuż tarczy tam i z powrotem
-const GRIND_RATE := 1.3                           ## przesunięć na sekundę
+const GRIND_RATE := 1.3                           ## przesunięć na sekundę (tools/bake_sfx.py GRIND_RATE — pętla dźwięku ma 4 przesunięcia)
+const GRIND_SPINUP := 0.9                         ## s rozruchu silnika: ostrze już przy tarczy, styk, iskry i pętla dźwięku po nim (bake_sfx.py)
+const GRIND_VOL := -4.0                           ## dB pętli i rozruchu w świecie
 const LAB_TOP := Vector3(-5.6, 9.9, 3.4)          ## lab_desk: przedni pas blatu (mikroskop i papiery dalej w głębi)
 const LAB_STEP := 1.6
 const LAB_GEODE := Vector3(2.6, 9.9, 2.6)
@@ -296,6 +298,7 @@ func _rebuild() -> void:
 		root.remove_child(holder)
 	spin = null
 	lathe_rods.clear()
+	var was_grinding := grind_blade != null and is_instance_valid(grind_blade)
 	grind_blade = null
 	grind_sparks = null
 	holder = Node3D.new()
@@ -308,7 +311,9 @@ func _rebuild() -> void:
 			_build_lathe()
 			var gp := worker()
 			if gp != null:
-				_build_grind(gp)
+				_build_grind(gp, was_grinding)
+			if was_grinding and grind_blade == null:
+				_grind_audio_stop()
 		"lab":
 			_build_lab()
 		"bench":
@@ -449,7 +454,7 @@ static func grind_weapon(act: String) -> int:
 
 ## L4 (D5): broń biała pracującego przy prawej tarczy szlifierki — płazem do kamery, ostrzem przy kamieniu, rękojeścią na zewnątrz; iskry
 ## lecą w dół i do przodu spod ostrza. Koledzy widzą to samo (replikowane `station_act`).
-func _build_grind(p: Node2D) -> void:
+func _build_grind(p: Node2D, going := false) -> void:
 	var w := grind_weapon(String(p.get("station_act")))
 	if w < 0:
 		return
@@ -469,7 +474,10 @@ func _build_grind(p: Node2D) -> void:
 	blade.name = "GrindBlade"
 	holder.add_child(blade)
 	grind_blade = blade
-	_grind_t = 0.0
+	if not going:                                                  # przebudowa w trakcie (np. nowe zlecenie tokarki) nie zaczyna od rozruchu
+		_grind_t = 0.0
+		if node != null and is_instance_valid(node):
+			Audio.play_at("grind_start", _grind_sound_at().global_position, Audio.BUS_WORLD, GRIND_VOL)
 	if Settings.fx_mult() <= 0.0:
 		return
 	var sp := CPUParticles3D.new()
@@ -490,16 +498,46 @@ func _build_grind(p: Node2D) -> void:
 	q.material = _mat(Color(1.0, 0.62, 0.22), 1.0, 0.0, 6.0)
 	sp.mesh = q
 	sp.particle_flag_align_y = true
+	sp.emitting = _grind_t >= GRIND_SPINUP                        # iskry dopiero po rozruchu silnika (`_tick_grind`)
 	holder.add_child(sp)
 	grind_sparks = sp
 
-## Klatka ostrzenia: ostrze sunie wzdłuż tarczy; iskry tylko w ruchu (przy „Reduce effects” ostrze stoi).
+## Klatka ostrzenia: po rozruchu silnika (GRIND_SPINUP) ostrze sunie wzdłuż tarczy, sypią się iskry i gra pętla szlifowania
+## (przy „Reduce effects” ostrze stoi i nie ma iskier — dźwięk zostaje).
 func _tick_grind(delta: float) -> void:
-	if Settings.fx_mult() <= 0.0:
+	var was := _grind_t
+	_grind_t += delta
+	var on := _grind_t >= GRIND_SPINUP
+	if on and was < GRIND_SPINUP and node != null and is_instance_valid(node):
+		Audio.start_loop_at("grind_loop", _grind_sound_at(), Audio.BUS_WORLD, GRIND_VOL, true, _grind_loop_id())
+	if grind_sparks != null and is_instance_valid(grind_sparks):
+		grind_sparks.emitting = on
+	if Settings.fx_mult() <= 0.0 or not on:
 		grind_blade.position = _grind_base
 		return
-	_grind_t += delta
-	grind_blade.position = _grind_base + Vector3(sin(TAU * GRIND_RATE * _grind_t) * GRIND_STROKE, 0.0, 0.0)
+	grind_blade.position = _grind_base + Vector3(sin(TAU * GRIND_RATE * (_grind_t - GRIND_SPINUP)) * GRIND_STROKE, 0.0, 0.0)
+
+## Źródło dźwięku szlifierki w świecie 2D: przy tarczy (`MODELS[2]` + GRIND_AT), nie w środku stanowiska — szlifierka stoi ~2 m w lewo
+## od węzła tokarki, więc panorama i odległość słuchacza idą za tarczą.
+func _grind_sound_at() -> Node2D:
+	var n := node.get_node_or_null("GrindSound") as Node2D
+	if n == null:
+		n = Node2D.new()
+		n.name = "GrindSound"
+		var e: Array = models[2] if models.size() > 2 else [0, 0.0, 0.0]
+		n.position = Vector2(float(e[1]) + GRIND_AT.x, -GRIND_AT.y)
+		node.add_child(n)
+	return n
+
+func _grind_loop_id() -> String:
+	return "grind_%d" % node.get_instance_id()
+
+## Koniec ostrzenia (ostrze zdjęte z tarczy): pętla gaśnie, silnik wybiega.
+func _grind_audio_stop() -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	Audio.stop_loop(_grind_loop_id())
+	Audio.play_at("grind_stop", _grind_sound_at().global_position, Audio.BUS_WORLD, GRIND_VOL)
 
 ## Punkty etykiet tokarki w świecie 3D (L3): {"chuck": nad uchwytem, "rods": [środek wałka każdego zlecenia]}; {} — poza drzewem.
 func lathe_anchors() -> Dictionary:
