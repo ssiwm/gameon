@@ -1,14 +1,12 @@
 extends RefCounted
-## Pracownia i tokarka (ST-05, ST-06): korek z łańcuchem, słoje, akta, wydruk; rysunek, zlecenie, rulony, szlifierka.
+## Pracownia i tokarka (ST-05, ST-06): korek z łańcuchem, słoje, akta, wydruk; rysunek części na karcie tokarki.
 ## Wydzielone z workshop_ui.gd (STATION_CARDS_PLAN.md E1 — podział na widoki stanowisk). Stan panelu (kafle, etykiety, wybór) zostaje
 ## w workshop_ui.gd, tu jest budowa i wypełnianie; `ui` to panel. workshop_ui woła te funkcje przez funkcje o tych samych nazwach.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
-const StationKit := preload("res://scripts/station_kit.gd")
 const NotePaletteRef := preload("res://scripts/note_palette.gd")
-const ServiceArt := preload("res://scripts/station_service_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 const Actions := preload("res://scripts/actions.gd")
@@ -63,40 +61,6 @@ func _build_lab_lathe(left: VBoxContainer, body: HBoxContainer) -> void:
 	ui._printout.set_meta("body", pv)
 	ui._printout.set_meta("lab", true)
 	ui._arms_side.add_child(ui._printout)
-	ui._order = ServiceArt.Scrawl.new()                      # zlecenie odręczne nabite na szpikulec
-	(ui._order as ServiceArt.Scrawl).stains = false
-	ui._order.rotation_degrees = 1.5
-	ui._order.custom_minimum_size.x = 150
-	ui._order_box = VBoxContainer.new()
-	ui._order_box.add_theme_constant_override("separation", 1)
-	ui._order.add_child(ui._order_box)
-	ui._order_stamp = StationKit.Stamp.new()
-	ui._order.add_child(ui._order_stamp)
-	var spike = LabArt.Spike.new()
-	ui._arms_side.add_child(spike)
-	spike.set_meta("lathe", true)
-	ui._arms_side.add_child(ui._order)
-	ui._order.set_meta("lathe", true)
-	ui._grinder = PanelContainer.new()                       # szlifierka: ostrze broni białej, iskry tylko w trakcie
-	ui._grinder.add_theme_stylebox_override("panel", UiTheme.panel_box())
-	var gv = VBoxContainer.new()
-	gv.add_theme_constant_override("separation", 3)
-	ui._grinder.add_child(gv)
-	gv.add_child(UiTheme.mono(UiTheme.label(tr("GRINDER"), 8, UiTheme.MUTED)))
-	ui._grinder_text = UiTheme.label("", 9, UiTheme.TEXT)
-	gv.add_child(ui._grinder_text)
-	var track = ColorRect.new()
-	track.color = Color("23221d")
-	track.custom_minimum_size = Vector2(ui.COLS * ui.TILE_W - 30.0, 5)
-	gv.add_child(track)
-	ui._grinder_bar = ColorRect.new()
-	ui._grinder_bar.color = UiTheme.BONE_DIM
-	ui._grinder_bar.size = Vector2(0, 5)
-	track.add_child(ui._grinder_bar)
-	ui._sparks = LabArt.Sparks.new()
-	gv.add_child(ui._sparks)
-	ui._grinder.visible = false
-	left.add_child(ui._grinder)
 	ui._lab_board = PanelContainer.new()                     # tablica PROJEKTY pod kaflami (od 1.7.460 — dawniej puste pół karty)
 	ui._lab_board.add_theme_stylebox_override("panel", UiTheme.paper_box())      # kartka dziennika (SERVICE_WORK_PLAN.md E4)
 	var lb = VBoxContainer.new()
@@ -111,7 +75,7 @@ func _build_lab_lathe(left: VBoxContainer, body: HBoxContainer) -> void:
 	ui._lab_board.visible = false
 	left.add_child(ui._lab_board)
 
-## Pracownia i tokarka: akta z zaczernieniami i korek (pracownia), rysunek, zlecenie, rulony schematów i szlifierka (tokarka), wydruk
+## Pracownia i tokarka: akta z zaczernieniami i korek (pracownia), rysunek części (tokarka), wydruk
 ## odczytu w prawej kolumnie. Wołane z `_refresh_detail` po wypełnieniu karty.
 func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 	var lab = ui._mode == "lab"
@@ -130,7 +94,6 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 	ui._redacted.visible = lab
 	ui._legacy_stage.visible = ui._mode not in ["service", "lathe"] and not (lab and part)
 	ui._blueprint.visible = lathe and part
-	ui._grinder.visible = false                            # L2: ostrzenie ma zakładkę SZLIFIERKA (pasek ostrza na karcie, kamera na tarczy)
 	_lathe_layout(lathe)
 	if not lab:
 		if ui._d_stats.get_parent() != ui._arms_detail:
