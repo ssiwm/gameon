@@ -3133,12 +3133,18 @@ func _t_research() -> void:
 	var lt_info := "brak panelu"
 	if wui != null:
 		wui.open("lathe")
-		var lm: Array = wui._options(Weapons.MACZETA).map(func(o: Dictionary) -> String: return String(o["id"]))
-		var ll: Array = wui._options(Weapons.LR7).map(func(o: Dictionary) -> String: return String(o["id"]))
+		# LATHE_CLARITY_PLAN.md D1–D2: ostrzenie na zakładce SZLIFIERKA, części tylko kupionej broni specjalnej na zakładce TOKARKA
+		var lr7_had := Scrap.unlocked.has(Weapons.LR7)
+		Scrap.unlocked[Weapons.LR7] = true
+		var lm: Array = wui._v_bench._lathe_ops(Weapons.MACZETA, true).map(func(o: Dictionary) -> String: return String(o["id"]))
+		var ll: Array = wui._v_bench._lathe_ops(Weapons.LR7, false).map(func(o: Dictionary) -> String: return String(o["id"]))
+		var no_mix: bool = wui._v_bench._lathe_ops(Weapons.MACZETA, false).is_empty() and wui._v_bench._lathe_ops(Weapons.LR7, true).is_empty()
+		if not lr7_had:
+			Scrap.unlocked.erase(Weapons.LR7)
 		wui._start_clean(Weapons.MACZETA)
 		wui.tick_clean(st + 0.1)
 		lt_info = "maczeta %s, LR-7 %d części, ostrze po szlifierce %.0f %%" % [str(lm), ll.size(), Profile.edge_of("maczeta")]
-		lt_ok = lm == ["sharpen"] and ll.size() == Parts.of("lr7").size() and Profile.edge_of("maczeta") == 100.0
+		lt_ok = lm == ["sharpen"] and ll.size() == Parts.of("lr7").size() and no_mix and Profile.edge_of("maczeta") == 100.0
 		wui.close()
 	check("ostrze: zamach −%.1f %% (%.1f), tępa maczeta rani ×%.2f, ostrzenie %.0f s (%s)" % [Profile.EDGE_WEAR, after_swing, Profile.edge_mult(0.0), st, lt_info],
 		is_equal_approx(after_swing, 100.0 - Profile.EDGE_WEAR) and is_equal_approx(Profile.edge_mult(0.0), Profile.EDGE_MIN) and Profile.edge_mult(100.0) == 1.0
