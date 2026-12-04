@@ -73,10 +73,39 @@ func arms_shot(key: String, aspect: float, band: Vector2) -> Dictionary:
 	return {"eye_h": aim + FIT_TILT * dist, "eye_z": float(MODELS[0][2]) + GUN_Z * StationShot.PX + dist, "fov": FIT_FOV, "aim_h": aim,
 		"aim_v": 0.0, "aim_x": GUN_X}
 
-## Kadr: na stronie ARMS — ujęcie broni w imadle (B1), w trybie pracy (montaż) to samo ujęcie na cały ekran; ZAOPATRZENIE — jak dotąd.
+## Ujęcie ZAOPATRZENIE (SUPPLY_CLARITY_PLAN.md Z5b): jak ARMS — od frontu, z lekka z góry, na rząd przedmiotów na blacie (station_state3d.gd
+## `items_box`); przedmioty zajmują SUP_FILL wolnego pasa, nad nimi miejsce na etykiety. {} — przedmiotów jeszcze nie ma (kadr ogólny).
+const SUP_FILL := 0.7
+const SUP_TALL := 0.4
+const SUP_AIM_V := -0.18                ## rząd przedmiotów poniżej środka kadru — wyżej etykiety
+
+func supply_shot(aspect: float, band: Vector2) -> Dictionary:
+	var st = get_meta("state3d") if has_meta("state3d") else null
+	var box: AABB = st.items_box() if st != null and st.has_method("items_box") else AABB()
+	if box.size == Vector3.ZERO:
+		return {}
+	var frac := maxf(0.2, band.y - band.x) if band.y > band.x else 1.0
+	var th := tan(deg_to_rad(FIT_FOV * 0.5))
+	var dist := maxf(maxf(FIT_MIN, box.size.x / (SUP_FILL * frac * 2.0 * th * aspect)), box.size.y / (SUP_TALL * 2.0 * th))
+	var c := box.get_center()
+	var floor_y := -global_position.y * StationShot.PX
+	var dx := float(MODELS[0][1])
+	return {"eye_h": c.y - floor_y + FIT_TILT * dist, "eye_z": box.end.z + dist, "fov": FIT_FOV, "aim_h": c.y - floor_y,
+		"aim_v": SUP_AIM_V, "aim_x": c.x / StationShot.PX - global_position.x - dx}
+
+## Strona ZAOPATRZENIE ławy otwarta.
+func _supply_open() -> bool:
+	var ui := get_tree().get_first_node_in_group("workshop_ui") if is_inside_tree() else null
+	return ui != null and bool(ui.get("_open")) and String(ui.get("_mode")) == "bench" and int(ui.get("_page")) == 1
+
+## Kadr: na stronie ARMS — ujęcie broni w imadle (B1), w trybie pracy (montaż) to samo ujęcie na cały ekran; ZAOPATRZENIE — od frontu na
+## przedmioty na blacie (Z5b).
 func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
 	var key := _arms_key()
 	if key == "":
+		var sup := supply_shot(aspect, band) if _supply_open() else {}
+		if not sup.is_empty():
+			return StationShot.frame(global_position, models, sup, aspect, band)
 		return super(aspect, band, work_w)
 	var fr := StationShot.frame(global_position, models, arms_shot(key, aspect, band), aspect, band)
 	if work_w <= 0.0:

@@ -53,7 +53,7 @@ const MOUNT_OLD := Vector3(-6.0, 13.1, 3.7)
 ## w ITEMS_X) w naturalnej wielkości — najdłuższy wymiar w metrach (apteczka ok. 30 cm, SOWA ok. 20 cm, zestaw ok. 25 cm)
 const ITEMS_X := -1.5
 const ITEMS_FRONT := Vector3(0.0, 13.1, 4.0)
-const ITEMS_GAP := 0.07                            ## m między przedmiotami
+const ITEMS_GAP := 0.09                            ## m między przedmiotami
 const ITEM_SIZE := {"medkit": 0.30, "scanner": 0.20, "cleankit": 0.25, "defib": 0.28}
 const ITEM_MODELS := {"medkit": "medkit", "scanner": "scanner", "cleankit": "cleankit", "defib": "defib"}
 const LOCKER_N := 4                                ## locker_row: szafek w rzędzie (station_furniture.py LOCKER_N)
@@ -546,7 +546,8 @@ func set_bench_items(kinds: Array, sel: String, glow := true) -> void:
 		bench_item_glow = glow
 		_glow_items()
 
-## Przedmioty rzędem na blacie przed imadłem w kolejności listy karty, każdy dłuższym bokiem wzdłuż blatu, w naturalnej wielkości.
+## Przedmioty rzędem na blacie przed imadłem w kolejności listy karty, frontem modelu (+z) do kamery jak broń w imadle bokiem
+## (ujęcie ZAOPATRZENIE, workshop.gd `supply_shot`), w naturalnej wielkości.
 func _place_items() -> void:
 	for n in _item_nodes.values():
 		if is_instance_valid(n):
@@ -564,9 +565,6 @@ func _place_items() -> void:
 			continue
 		holder.add_child(m)
 		var b := _bounds_in(m, holder)
-		if b.size.z > b.size.x:                                    # dłuższym bokiem wzdłuż blatu (do kamery szerszy profil)
-			m.rotation.y = PI * 0.5
-			b = _bounds_in(m, holder)
 		var longest := maxf(b.size.x, maxf(b.size.y, b.size.z))
 		m.scale *= float(ITEM_SIZE.get(String(k), 0.25)) / maxf(longest, 0.001)
 		m.name = "Supply_%s" % String(k)
@@ -580,8 +578,30 @@ func _place_items() -> void:
 		var b := _bounds_in(m, holder)
 		m.position += Vector3(x - b.position.x, front.y + 0.003 - b.position.y, front.z - b.end.z)
 		x += b.size.x + ITEMS_GAP
-		_item_nodes[e[0]] = m
+		var piv := Node3D.new()                                    # Z5b: obrót frontem do oka kamery wokół środka podstawy (`face_items`)
+		piv.name = m.name
+		m.name = "Model"
+		holder.add_child(piv)
+		piv.position = Vector3(x - ITEMS_GAP - b.size.x * 0.5, front.y + 0.003, front.z - b.size.z * 0.5)
+		holder.remove_child(m)
+		piv.add_child(m)
+		m.position -= piv.position
+		_item_nodes[e[0]] = piv
 	_glow_items()
+
+## Z5b (co klatkę, supply_view.gd `sync_items`): każdy przedmiot obrócony w poziomie frontem (+z) do oka kamery `eye` (świat 3D) — oko stoi
+## z boku rzędu, żeby przedmioty trafiły w pas obok karty, a ma widzieć je od frontu jak broń w imadle bokiem.
+func face_items(eye: Vector3) -> void:
+	if holder == null or not is_instance_valid(holder):
+		return
+	var e := holder.to_local(eye)
+	for n in _item_nodes.values():
+		if not is_instance_valid(n):
+			continue
+		var to: Vector3 = e - (n as Node3D).position
+		var yaw := atan2(to.x, to.z)
+		if absf(angle_difference((n as Node3D).rotation.y, yaw)) > 0.002:
+			(n as Node3D).rotation.y = yaw
 
 ## Poświata wybranego przedmiotu (shader gniazd ARMS, GunStage.GLOW_SHADER); „Reduce effects” — bez.
 func _glow_items() -> void:
@@ -598,6 +618,19 @@ func _glow_items() -> void:
 		var on := bench_item_glow and String(k) == bench_item_sel
 		for mi in n.find_children("*", "MeshInstance3D", true, false):
 			(mi as MeshInstance3D).material_overlay = _item_glow if on else null
+
+## Z5b: bryła wszystkich przedmiotów na blacie w świecie 3D [m] (kadr ujęcia ZAOPATRZENIE, workshop.gd `supply_shot`); pusta — blat bez przedmiotów.
+func items_box() -> AABB:
+	var box := AABB()
+	var first := true
+	for n in _item_nodes.values():
+		if not is_instance_valid(n):
+			continue
+		for mi in (n as Node3D).find_children("*", "MeshInstance3D", true, false):
+			var b: AABB = (mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb()
+			box = b if first else box.merge(b)
+			first = false
+	return box
 
 ## Z5: węzeł przedmiotu `kind` na blacie (etykiety karty, testy) albo null.
 func item_node(kind: String) -> Node3D:

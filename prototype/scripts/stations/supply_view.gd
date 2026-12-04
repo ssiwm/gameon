@@ -880,6 +880,8 @@ func sync_items() -> void:
 	var sel := String(all_k[ui._sup_sel]) if ui._sup_sel >= 0 and ui._sup_sel < all_k.size() else ""
 	if st != null:
 		st.set_bench_items(kinds, sel, Settings.fx_mult() > 0.0)
+		if on and ui.size.y > 0.0 and ui._station != null and ui._station.has_method("focus_frame"):
+			st.face_items(ui._station.focus_frame(ui.size.x / ui.size.y, ui.focus_band(), 0.0)["eye"])     # Z5b: frontem do kamery
 	if item_labels == null:
 		return
 	item_labels.visible = on and ui._slide <= 0.0 and ui._card.modulate.a > 0.98
