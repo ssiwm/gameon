@@ -2,7 +2,7 @@ extends SceneTree
 ## Render rzeczywistej ławy, opcjonalnie pomiar klatek, bez zapisu profilu i postępu.
 ## godot --path prototype --resolution 1280x720 --script tools/workbench_qa.gd -- --host --mission=z1_hub --qa-out=bench.png --qa-locale=pl
 ## --qa-part=m83_drum75 --qa-fit=m83_rpkbar,m83_pbs1 --qa-weapon=0..11 --qa-mount --qa-perf=4
-## --qa-mode=bench|service|lab (pracownia: --qa-mount = badanie), --qa-clean=0.1,0.4,0.8 — konserwacja: zrzuty trybu pracy przy tych postępach
+## --qa-mode=bench|service|lab|lathe (pracownia: --qa-mount = badanie), --qa-clean=0.1,0.4,0.8 — konserwacja: zrzuty trybu pracy przy tych postępach
 ## (PLIK_cNN.png), potem karta po czyszczeniu (PLIK.png) (SERVICE_WORK_PLAN.md E1)
 ## --qa-legacy=ŚCIEŻKA ładuje wcześniejszy WorkshopUI wyłącznie do porównania prezentacji.
 const Weapons := preload("res://scripts/weapons.gd")
@@ -86,7 +86,7 @@ func _run() -> void:
 	scrap.bank = 480
 	scrap.samples = 4
 	scrap.geodes = 1
-	if _mode == "service":
+	if _mode == "service" or _mode == "lathe":
 		settings.reliability_idx = 2
 		for k in ["m83", "spread12", "p64"]:
 			profile.cond[k] = 35.0
@@ -111,7 +111,7 @@ func _run() -> void:
 		root.get_node("Audio").quit_game(1)
 		return
 	player.set_physics_process(false)
-	var bench := get_first_node_in_group({"service": "service_bench", "lab": "lab_bench", "press": "press_bench", "pyro": "pyro_bench"}.get(_mode, "workshop")) as Node2D
+	var bench := get_first_node_in_group({"service": "service_bench", "lab": "lab_bench", "press": "press_bench", "pyro": "pyro_bench", "lathe": "lathe_bench"}.get(_mode, "workshop")) as Node2D
 	if bench == null:
 		push_error("Brak ławy QA; uruchom --mission=z1_hub.")
 		root.get_node("Audio").quit_game(1)
