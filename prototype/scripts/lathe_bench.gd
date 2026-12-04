@@ -20,8 +20,44 @@ func _init() -> void:
 	models = MODELS
 	work = {"edge": -6.8, "top": 13.3, "front": 3.2, "lean": 12.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	model_check = MODEL_CHECK
-	shot = {"eye_z": 2.7}                     # tokarka to wysoka maszyna — dalej, żeby zmieściła się w wolnym pasie
+	shot = LATHE_SHOT
 	props = PROPS
+
+## Ujęcie zakładki TOKARKA (LATHE_CLARITY_PLAN.md L1): od frontu na tokarkę, ok. 70% szerokości wolnego pasa obok karty (dawniej `eye_z` 2,7
+## z boku — tokarka ucięta przy lewej krawędzi).
+const LATHE_SHOT := {"eye_h": 1.45, "eye_z": 2.35, "fov": 40.0, "aim_h": 0.85, "aim_v": 0.05}
+## Zbliżenie przygaszone jak zaopatrzenie ławy (SUPPLY_CLARITY_PLAN.md Z5c): jasnozielona tokarka pod lampą stanowiska i lampą roboczą
+## przepalała się na biało.
+const LAMP := 0.55
+const EXPOSURE := 0.8
+## Ujęcie zakładki SZLIFIERKA (D1): blisko na szlifierkę stołową (`MODELS[2]`).
+const GRIND_SHOT := {"main": 2, "eye_h": 1.4, "eye_z": 1.85, "fov": 38.0, "aim_h": 0.7, "aim_v": 0.0}
+var _grind_w := 0.0                       ## 0 — ujęcie tokarki, 1 — szlifierki; przejście w StationShot.TIME przy zmianie zakładki
+
+## Zakładka SZLIFIERKA otwartej karty tokarki (workshop_ui.gd `_grind`).
+func _grinder_open() -> bool:
+	var ui := get_tree().get_first_node_in_group("workshop_ui") if is_inside_tree() else null
+	return ui != null and bool(ui.get("_open")) and String(ui.get("_mode")) == "lathe" and bool(ui.get("_grind"))
+
+## Kadr: tokarka albo szlifierka wg zakładki karty, płynnie przy zmianie (cięcie przy „Reduce effects”).
+func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
+	var dt := minf(get_process_delta_time(), 1.0 / 30.0) if is_inside_tree() else 1.0
+	_grind_w = StationShot.step(_grind_w, 1.0 if _grinder_open() else 0.0, dt, Settings.fx_mult() <= 0.0)
+	var a := StationShot.frame(global_position, models, LATHE_SHOT, aspect, band)
+	if _grind_w <= 0.0:
+		return a
+	var b := StationShot.frame(global_position, models, GRIND_SHOT, aspect, band)
+	return b if _grind_w >= 1.0 else StationShot.blend(a, b, smoothstep(0.0, 1.0, _grind_w))
+
+func work_light() -> float:
+	return LAMP
+
+func shot_exposure() -> float:
+	return EXPOSURE
+
+## Punkt celowania (lampa robocza): uchwyt tokarki albo tarcza szlifierki.
+func focus_target() -> Vector3:
+	return StationShot.target(global_position, models, GRIND_SHOT if _grinder_open() else LATHE_SHOT)
 
 ## Uśpione stanowisko (HUB_LAYOUT_PLAN.md E4): tokarka bez schematu i bez zużycia — [E] nic nie robi, a widok 3D gasi lampę nad nim, nakrywa je plandeką
 ## i przygasza tabliczkę (view3d.gd `_sync_dormant`).

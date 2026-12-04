@@ -4,6 +4,8 @@ extends SceneTree
 ## --qa-part=m83_drum75 --qa-fit=m83_rpkbar,m83_pbs1 --qa-weapon=0..11 --qa-mount --qa-perf=4
 ## --qa-mode=bench|service|lab|lathe (pracownia: --qa-mount = badanie), --qa-clean=0.1,0.4,0.8 — konserwacja: zrzuty trybu pracy przy tych postępach
 ## (PLIK_cNN.png), potem karta po czyszczeniu (PLIK.png) (SERVICE_WORK_PLAN.md E1)
+## --qa-schem=lr7_coil,… — gotowe schematy, --qa-lathe=lr7_lens,… — zlecenia na tokarce (LATHE_CLARITY_PLAN.md; tokarka: --qa-page=1 — szlifierka,
+## ostrza broni białej tępe)
 ## --qa-legacy=ŚCIEŻKA ładuje wcześniejszy WorkshopUI wyłącznie do porównania prezentacji.
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -23,6 +25,8 @@ var _mode := "bench"
 var _page := -1
 var _sup := -1
 var _clean: Array[float] = []
+var _schem := ""
+var _lathe := ""
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -44,6 +48,10 @@ func _initialize() -> void:
 			_page = int(arg.trim_prefix("--qa-page="))
 		elif arg.begins_with("--qa-sup="):
 			_sup = int(arg.trim_prefix("--qa-sup="))
+		elif arg.begins_with("--qa-schem="):
+			_schem = arg.trim_prefix("--qa-schem=")
+		elif arg.begins_with("--qa-lathe="):
+			_lathe = arg.trim_prefix("--qa-lathe=")
 		elif arg.begins_with("--qa-mode="):
 			_mode = arg.trim_prefix("--qa-mode=")
 		elif arg.begins_with("--qa-clean="):
@@ -90,6 +98,12 @@ func _run() -> void:
 		settings.reliability_idx = 2
 		for k in ["m83", "spread12", "p64"]:
 			profile.cond[k] = 35.0
+		for k in ["maczeta", "kilof"]:
+			profile.edge[k] = 62.0
+	for id in _schem.split(",", false):
+		scrap.schematics[String(id)] = true
+	for id in _lathe.split(",", false):
+		scrap.lathe.append(String(id))
 	for w in 12:
 		scrap.unlocked[w] = true
 	for id in ["m83_rpk40", "m83_rpkbar"] + Array(_fit.split(",", false)):

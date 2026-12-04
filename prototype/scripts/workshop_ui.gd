@@ -228,6 +228,7 @@ var _lab_board: PanelContainer        ## pracownia: tablica PROJEKTY pod kaflami
 var _lab_board_cap: Label
 var _lab_board_rows: VBoxContainer
 var _lab_tall := 0.0                  ## pracownia i konserwacja: największa wysokość treści od otwarcia panelu (karta nie skacze przy zmianie broni)
+var _grind := false                   ## tokarka: zakładka SZLIFIERKA (LATHE_CLARITY_PLAN.md D1) — ostrze broni białej, kamera na szlifierce
 var _printout: PanelContainer         ## pracownia: odczyt części na wydruku (PRINTOUT)
 var _printout_head: Label
 var _blueprint: Control               ## tokarka: rysunek części z drukarki
@@ -550,10 +551,50 @@ func _supply_kinds() -> Array:
 	return out
 
 func _set_page(p: int) -> void:
+	if _mode == "lathe":
+		_set_grind(p == 1)
+		return
 	if p == _page:
 		_page_btns[p].set_pressed_no_signal(true)
 		return
 	_page = p
+	Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)
+	_refresh()
+
+## Tokarka (LATHE_CLARITY_PLAN.md D1): zakładki TOKARKA / SZLIFIERKA na przyciskach stron 0 i 1 — tylko te, na których jest broń z czynnością
+## (D2); na start TOKARKA, gdy czeka schemat albo zlecenie, inaczej SZLIFIERKA, gdy któreś ostrze jest tępe.
+func _lathe_tabs() -> void:
+	var has_lathe := _lathe_has(false)
+	var has_grind := _lathe_has(true)
+	var both := has_lathe and has_grind
+	for pi in 2:
+		(_page_btns[pi] as Button).visible = both
+		(_page_btns[pi] as Button).text = ["LATHE", "GRINDER"][pi]
+	var dull := false
+	for w in LIST:
+		if not _v_bench._lathe_ops(int(w), true).is_empty() and Profile.sharpen_time(String(Weapons.def(int(w)).key)) > 0.0:
+			dull = true
+	var jobs := not Scrap.schematics.is_empty() or not Scrap.lathe.is_empty()
+	_grind = has_grind and (not has_lathe or (dull and not jobs))
+
+## Czy zakładka tokarki (`grind` — szlifierki) ma choć jedną broń.
+func _lathe_has(grind: bool) -> bool:
+	for w in LIST:
+		if not _v_bench._lathe_ops(int(w), grind).is_empty():
+			return true
+	return false
+
+## Zmiana zakładki tokarki: przerwane ostrzenie, wybór od nowa (lista broni jest inna), karta mierzy wysokość od nowa.
+func _set_grind(g: bool) -> void:
+	if g == _grind or not _lathe_has(g):
+		_refresh()
+		return
+	_stop_clean()
+	_hold_clean = false
+	_grind = g
+	_lab_tall = 0.0
+	_sel = _initial_selection()
+	_opt = _first_part_opt()
 	Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)
 	_refresh()
 
@@ -646,6 +687,9 @@ func open(mode := "bench") -> void:
 	_arrange_supplies()
 	for pi in _page_btns.size():
 		(_page_btns[pi] as Button).visible = (MODE_PAGES[_mode] as Array).has(pi) and (MODE_PAGES[_mode] as Array).size() > 1
+		(_page_btns[pi] as Button).text = ["ARMS", "SUPPLIES", "PERKS", "LOOK"][pi]
+	if _mode == "lathe":
+		_lathe_tabs()
 	_msg.text = ""
 	_hint.text = StationKit.tape_text(_controls_hint())
 	_sel = _initial_selection()
@@ -820,14 +864,15 @@ func _process(delta: float) -> void:
 	# SERVICE_CLARITY_PLAN.md K1: stół konserwacji jak ława — karta z boku tej samej szerokości, broń na płótnie w szerszym pasie obok
 	# SUPPLY_CLARITY_PLAN.md Z1: zakładka ZAOPATRZENIE ławy też — ta sama karta i to samo ujęcie co ARMS (TAB nie rusza kamery)
 	var sup_side := _mode == "bench" and _page == 1
-	var side := immersive or (_mode == "service" and _page == 0) or sup_side
+	# LATHE_CLARITY_PLAN.md L1: tokarka też — tokarka (szlifierka) od frontu w szerszym pasie obok karty
+	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode == "lathe"
 	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else (CARD_MAX_W_BENCH if side else CARD_MAX_W)) if aside else size.x - 48.0
 	# karta ARMS ma jedną szerokość dla każdej broni (dawniej rosła z treścią — M-83 z długim nabojem i kreskami szersza od reszty)
 	_card.custom_minimum_size.x = BENCH_CARD_W if side else 0.0
 	var card_scale := clampf(fit_w / maxf(1.0, _card.get_combined_minimum_size().x), 1.0, 1.4)
 	for body in [_arms_body, _sup_body, _perk_body, _look_body]:
 		var tall := clampf(size.y / card_scale - 156.0, 150.0, 400.0)      # 156: nagłówek z tabliczką, dźwignia, komunikat, taśma, odstępy
-		if _mode in ["lab", "service"] and body == _arms_body:
+		if _mode in ["lab", "service", "lathe"] and body == _arms_body:
 			_lab_tall = maxf(_lab_tall, body.get_combined_minimum_size().y)
 			tall = minf(tall, maxf(150.0, _lab_tall))     # pracownia i konserwacja: karta na wysokość treści (dawniej ~1/4 pustego pasa nad przyciskiem)
 		elif sup_side and body == _sup_body:
@@ -949,7 +994,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("menu_tab") or event.is_action_pressed("menu_tab_prev"):
 		var pages: Array = MODE_PAGES[_mode]
-		_set_page(int(pages[posmod(pages.find(_page) + (1 if event.is_action_pressed("menu_tab") else -1), pages.size())]))
+		if _mode == "lathe":
+			_set_grind(not _grind)                                # D1: TAB przełącza TOKARKA / SZLIFIERKA
+		else:
+			_set_page(int(pages[posmod(pages.find(_page) + (1 if event.is_action_pressed("menu_tab") else -1), pages.size())]))
 		get_viewport().set_input_as_handled()
 		return
 	var step := _nav_step(event)
@@ -1014,8 +1062,8 @@ func _input(event: InputEvent) -> void:
 			_buy_selected_supply()
 		elif back:
 			close()
-	elif _mode == "service" and step != 0:
-		# stół konserwacji (ST-02): w górę / w dół — broń, w lewo / w prawo — przyrząd
+	elif _mode in ["service", "lathe"] and step != 0:
+		# stół konserwacji (ST-02) i tokarka (LATHE_CLARITY_PLAN.md L2): w górę / w dół — broń, w lewo / w prawo — przyrząd / część
 		if absi(step) == 1:
 			_move_opt(step)
 		else:
@@ -1124,7 +1172,7 @@ func _set_act(a: String) -> void:
 
 ## Karta jako druk na podkładce (SERVICE_WORK_PLAN.md E2, E4): konserwacja, pracownia i strona ARMS ławy.
 func _clipboard() -> bool:
-	return _mode in ["service", "lab", "bench"]                  # Z1: ZAOPATRZENIE ławy na tej samej podkładce co ARMS
+	return _mode in ["service", "lab", "bench", "lathe"]         # Z1: ZAOPATRZENIE ławy na tej samej podkładce co ARMS; L2: karta zlecenia tokarki
 
 ## Ktoś dołączył (player.gd `_on_synced`): trwające czyszczenie broni palnej idzie jeszcze raz, z tym, ile już minęło.
 func resend_act() -> void:
@@ -1173,7 +1221,7 @@ func _refresh() -> void:
 			_dress_action(b)
 		# BENCH_CLARITY_PLAN.md C4 / SERVICE_CLARITY_PLAN.md K4 / SUPPLY_CLARITY_PLAN.md Z4: taśma ławy, konserwacji i zaopatrzenia zależy od
 		# tego, czy czynność jest możliwa — odświeżana razem z kartą (po pasku akcji)
-		if (_mode == "bench" and _page == 0) or _mode == "service" or _page == 1:
+		if (_mode == "bench" and _page == 0) or _mode in ["service", "lathe"] or _page == 1:
 			_hint.text = StationKit.tape_text(_controls_hint())
 
 func _refresh_body() -> void:
@@ -1181,7 +1229,7 @@ func _refresh_body() -> void:
 		return
 	_tick_wallet()
 	for pi in _page_btns.size():
-		_page_btns[pi].set_pressed_no_signal(pi == _page)
+		_page_btns[pi].set_pressed_no_signal(pi == (int(_grind) if _mode == "lathe" else _page))
 	var immersive := _mode == "bench" and _page == 0
 	_workbench.visible = immersive
 	_shade.visible = true                              # każde stanowisko przygasza scenę jak ława — uwaga na panelu
@@ -1189,8 +1237,9 @@ func _refresh_body() -> void:
 	_legacy_stage.set_rendering(_page == 0 and not immersive and _mode != "service")      # konserwacja: broń leży na stole w świecie
 	if immersive and not _workbench.world:
 		_workbench.set_world(true, _world_slots, _world_anchor)        # B1: broń w imadle zamiast podglądu
-	_header_rows(_mode == "bench" and _workbench.world)          # Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze)
-	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka) i konserwacja (K1) mają szerokość karty ARMS
+	# Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze); tokarka (L2) — zakładki TOKARKA / SZLIFIERKA pod tabliczką
+	_header_rows((_mode == "bench" and _workbench.world) or _mode == "lathe")
+	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka), konserwacja (K1) i tokarka mają szerokość karty ARMS
 	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode == "service" and _page == 0) else 606.0
 	_workbench.stage.set_rendering(immersive and not _workbench.world)
 	_hint.text = StationKit.tape_text(_controls_hint())

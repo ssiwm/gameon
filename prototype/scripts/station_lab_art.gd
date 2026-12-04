@@ -189,29 +189,45 @@ class Blueprint extends Control:
 	var line2 := ""
 	var dims := Vector2(42, 18)
 	var has_schematic := true
+	## Tusz na karcie zlecenia tokarki (LATHE_CLARITY_PLAN.md D3): bez arkusza wydruku i perforacji, niższy; rysunek na lewo od tabliczki
+	## rysunkowej (L9 — tytuł części nachodził na liczbę wymiaru). Bez schematu — sam blady zarys części, bez wymiarów (brak schematu mówi wiersz części).
+	var paper := false
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(0, 206)
+	func set_paper(on: bool) -> void:
+		if paper == on:
+			return
+		paper = on
+		custom_minimum_size.y = 104.0 if on else 206.0
+		queue_redraw()
 	func _draw() -> void:
 		var p: Dictionary = NotePalette.palette(NotePalette.Note.PRINTOUT)
-		var ink: Color = p["ink"]
-		var dim: Color = p["dim"]
+		var ink: Color = UiTheme.INK if paper else p["ink"]
+		var dim: Color = UiTheme.INK_MUTED if paper else p["dim"]
 		var mono := UiTheme.mono_font()
-		draw_rect(Rect2(Vector2.ZERO, size), p["bg"])                    # własny arkusz wydruku (zielony na ciemnym), z perforacją
-		draw_rect(Rect2(Vector2.ZERO, size), p["edge"], false, 1.0)
-		var hy := 8.0
-		while hy < size.y - 4.0:
-			draw_circle(Vector2(6.0, hy), 2.2, Color(0, 0, 0, 0.7))
-			draw_circle(Vector2(size.x - 6.0, hy), 2.2, Color(0, 0, 0, 0.7))
-			hy += 14.0
-		var frame := Rect2(Vector2(16, 6), size - Vector2(32, 12))
+		var frame := Rect2(Vector2(2, 4), size - Vector2(4, 8))
+		if not paper:
+			draw_rect(Rect2(Vector2.ZERO, size), p["bg"])                    # własny arkusz wydruku (zielony na ciemnym), z perforacją
+			draw_rect(Rect2(Vector2.ZERO, size), p["edge"], false, 1.0)
+			var hy := 8.0
+			while hy < size.y - 4.0:
+				draw_circle(Vector2(6.0, hy), 2.2, Color(0, 0, 0, 0.7))
+				draw_circle(Vector2(size.x - 6.0, hy), 2.2, Color(0, 0, 0, 0.7))
+				hy += 14.0
+			frame = Rect2(Vector2(16, 6), size - Vector2(32, 12))
 		_dotted_rect(frame, Color(dim, 0.8))
-		if not has_schematic:
+		if not has_schematic and not paper:
 			draw_string(mono, Vector2(frame.position.x, frame.get_center().y), tr("NO SCHEMATIC — RESEARCH IT AT THE LAB"), HORIZONTAL_ALIGNMENT_CENTER, frame.size.x, 9, dim)
 			return
-		var c := Vector2(frame.position.x + frame.size.x * 0.3, frame.position.y + frame.size.y * 0.4)
-		var hh := frame.size.y * 0.27
+		var tb := Rect2(frame.end - Vector2(196, 58), Vector2(192, 54))
+		# rysunek: na papierze w polu na lewo od tabliczki (L9), na wydruku jak dawniej
+		var area := Rect2(frame.position, Vector2(tb.position.x - frame.position.x - 8.0, frame.size.y)) if paper else frame
+		var c := Vector2(area.position.x + area.size.x * (0.34 if paper else 0.3), area.position.y + area.size.y * 0.4)
+		var hh := area.size.y * (0.25 if paper else 0.27)
 		var hw := hh * dims.y / maxf(1.0, dims.x)
+		if not has_schematic:
+			ink = Color(dim, 0.45)                                     # bez schematu: blady zarys, bez wymiarów
 		_dash_line(Vector2(c.x - hw * 3.0, c.y), Vector2(c.x + hw * 3.0, c.y), Color(dim, 0.8))          # linia osiowa
 		_dash_line(Vector2(c.x, c.y - hh * 1.2), Vector2(c.x, c.y + hh * 1.2), Color(dim, 0.5))
 		match slot:
@@ -228,6 +244,9 @@ class Blueprint extends Control:
 			_:
 				_outline(PackedVector2Array([c + Vector2(-hw, -hh), c + Vector2(hw, -hh), c + Vector2(hw, hh), c + Vector2(-hw, hh), c + Vector2(-hw, -hh)]), ink)
 				draw_arc(c, hw * 0.3, 0, TAU, 16, ink, 1.0, true)
+		if not has_schematic:
+			_title_block(tb, Color(dim, 0.6), dim, mono)
+			return
 		# wymiary: średnica / wysokość po prawej, szerokość pod spodem
 		var xr := c.x + hw + 26.0
 		draw_line(Vector2(xr, c.y - hh), Vector2(xr, c.y + hh), ink, 1.0)
@@ -237,8 +256,9 @@ class Blueprint extends Control:
 		var yb := c.y + hh + 14.0
 		draw_line(Vector2(c.x - hw, yb), Vector2(c.x + hw, yb), ink, 1.0)
 		draw_string(mono, Vector2(c.x - 30.0, yb + 12.0), "%d" % int(dims.y), HORIZONTAL_ALIGNMENT_CENTER, 60.0, 9, ink)
-		# tabliczka rysunkowa (prawy dolny róg)
-		var tb := Rect2(frame.end - Vector2(196, 58), Vector2(192, 54))
+		_title_block(tb, ink, dim, mono)
+	## Tabliczka rysunkowa (prawy dolny róg): nazwa części, broń i gniazdo, pracownia i arkusz.
+	func _title_block(tb: Rect2, ink: Color, dim: Color, mono: Font) -> void:
 		_dotted_rect(tb, ink)
 		draw_line(Vector2(tb.position.x, tb.position.y + 20), Vector2(tb.end.x, tb.position.y + 20), Color(ink, 0.6), 1.0)
 		draw_line(Vector2(tb.position.x, tb.position.y + 37), Vector2(tb.end.x, tb.position.y + 37), Color(ink, 0.6), 1.0)

@@ -1,6 +1,6 @@
 # Tokarka — od frontu, bez postaci, karta jak ława i konserwacja (pakiet ławy dla ST-06)
 
-**Stan (2026-12-04):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione). Podstawa: 1.7.779 (PR #931 — Z5c, mniejsza
+**Stan (2026-12-04):** plan zatwierdzony wg rekomendacji (§3, D1–D6 — wybory pogrubione); L1–L2 zrobione w 1.7.780. Podstawa: 1.7.779 (PR #931 — Z5c, mniejsza
 SOWA i ciemniejsze zbliżenie ZAOPATRZENIE). Przenosi na tokarkę to, co ława dostała w `BENCH_WORLD_PLAN.md` / `BENCH_CLARITY_PLAN.md` / `SUPPLY_CLARITY_PLAN.md`
 i stół konserwacji w `SERVICE_CLARITY_PLAN.md`: maszyna od frontu w wolnym pasie, karta o stałej szerokości z boku, każda informacja raz,
 etykiety w świecie, postać poza kadrem. Zmienia się **prezentacja** (`lathe_bench.gd` `shot`, `stations/lab_view.gd`, `workshop_ui.gd`,
@@ -53,6 +53,11 @@ SZLIFIERKA) powstała w rozmowie z 2026-12-04 i leży poza repo.
   po misji / brak schematu · badanie N próbek / po poprzedniej części), zakreślony wybrany; rysunek tuszem z tabliczką (D3, bez L9);
   droga PRÓBKI › BADANIE › SCHEMAT › TOKARKA › ŁAWA; słupki „teraz → po” jak C3 ławy; jeden przycisk z ceną albo z powodem; pieczątka
   PRZYJĘTO po zleceniu. Bez wiersza ławy i bez osobnego zlecenia na szpikulcu.
+  *Zrobione (1.7.780):* `view3d.gd` chowa postać przy `lathe`, `lab`, `press`, `pyro`; `lathe_bench.gd` `LATHE_SHOT` (`eye_z` 2,35 — przy 2,1
+  tokarka wypełniała cały pas) i `GRIND_SHOT` (szlifierka, przejście w `StationShot.TIME`), lampa 0,55 i ekspozycja 0,8. Zakładki na przyciskach
+  stron karty (`workshop_ui.gd` `_grind`, `_lathe_tabs`), karta w skórce konserwacji (`service_view.gd` `_service_skin`, `_present_lathe`),
+  wiersze części `bench_view.gd` `_lathe_tail` z gniazdem w wierszu (bez nagłówków gniazd), porównanie do trzech wierszy (`lab_view.gd`
+  `LATHE_STATS`), `station_lab_art.gd` `Blueprint.paper`. Klawisze: W / S — broń, A / D — część (jak konserwacja; makieta miała A / D — broń).
 - **L3 — stan w świecie.** Etykieta `TOKARKA n / 2` nad uchwytem (`Widgets.WorldLabel`), pręt w uchwycie dla każdej części w `Scrap.lathe`
   (D4), etykieta części z terminem odbioru; synchronizacja przez istniejący stan `Scrap.lathe` (u hosta zapis, u klientów ten sam widok).
 - **L4 — szlifierka.** Ujęcie na szlifierkę (`main` = `bench_grinder`), etykieta ostrza nad tarczą, karta OSTRZENIA (pasek ostrza

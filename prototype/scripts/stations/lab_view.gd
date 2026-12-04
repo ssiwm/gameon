@@ -14,6 +14,7 @@ const LabArt := preload("res://scripts/station_lab_art.gd")
 const Actions := preload("res://scripts/actions.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
+const LATHE_STATS := 3                   ## tokarka: tyle wierszy „teraz → po” na karcie zlecenia
 
 func _init(panel: Control) -> void:
 	ui = panel
@@ -110,32 +111,24 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 	var base: RefCounted = Weapons.base_def(w)
 	var key = String(base.key)
 	var part = not o.is_empty() and String(o.get("slot", "")) != "service" and String(o.get("id", "")) != ""
-	ui._arms_side.visible = lab or lathe
+	ui._arms_side.visible = lab                              # L2: tokarka bez kolumny (zlecenie na szpikulcu stało się kartą)
 	ui._lab_board.visible = lab
 	if lab:
 		_fill_lab_board()
 	for c in ui._arms_side.get_children():
-		c.visible = (lab and c.has_meta("lab")) or (lathe and c.has_meta("lathe") and part)
+		c.visible = lab and c.has_meta("lab")
 	ui._cork.visible = lab and part
 	ui._dossier_head.visible = lab
 	ui._redacted.visible = lab
-	ui._legacy_stage.visible = ui._mode != "service" and not ((lab and part) or (lathe and part))
+	ui._legacy_stage.visible = ui._mode not in ["service", "lathe"] and not (lab and part)
 	ui._blueprint.visible = lathe and part
-	ui._grinder.visible = lathe and base.is_melee()
-	# rulony schematów (tokarka): lista części przy kaflach zamiast na rysunku
-	var want: Control = ui._arms_left if lathe else ui._arms_detail
-	if ui._d_tiers.get_parent() != want:
-		ui._d_tiers.reparent(want)
-		if not lathe:
-			ui._arms_detail.move_child(ui._d_tiers, ui._d_text.get_index())
-	if lathe:                                              # nagłówki gniazd przy rulonach w kolorach blatu
-		for c in ui._d_tiers.get_children():
-			if c is Label:
-				(c as Label).add_theme_color_override("font_color", UiTheme.MUTED)
-	if not (lab or lathe):
+	ui._grinder.visible = false                            # L2: ostrzenie ma zakładkę SZLIFIERKA (pasek ostrza na karcie, kamera na tarczy)
+	_lathe_layout(lathe)
+	if not lab:
 		if ui._d_stats.get_parent() != ui._arms_detail:
 			ui._d_stats.reparent(ui._arms_detail)
-			ui._arms_detail.move_child(ui._d_stats, ui._d_panel.get_index() + 1)
+		ui._arms_detail.move_child(ui._d_stats, ui._d_panel.get_index() + 1)
+	if not (lab or lathe):
 		return
 	if lab:
 		for c in ui._d_tiers.get_children():                 # spis części dziennika maszynopisem (E4)
@@ -158,6 +151,24 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 		_recolor_printout(ui._printout)
 	if lathe:
 		_dress_lathe(w, o, key, part)
+		# L2: „teraz → po” — trzy pierwsze zmiany (karta zlecenia mieści się bez przewijania); pełne porównanie zostaje na ławie
+		var cells: Array = ui._d_stats.get_children()
+		for i in range(ui._d_stats.columns * LATHE_STATS, cells.size()):
+			ui._d_stats.remove_child(cells[i])
+			cells[i].free()
+
+## Kolejność karty zlecenia tokarki (LATHE_CLARITY_PLAN.md L2): nazwa broni, wiersze części, rysunek wybranej, droga i zdanie, „teraz → po”,
+## opis, przycisk; inne stanowiska — kolejność karty ławy (rysunek nad nazwą, wiersze części nad opisem).
+func _lathe_layout(on: bool) -> void:
+	var d: VBoxContainer = ui._arms_detail
+	if ui._d_tiers.get_parent() != d:
+		ui._d_tiers.reparent(d)
+	if on:
+		d.move_child(ui._d_tiers, ui._d_title.get_index() + 1)
+		d.move_child(ui._blueprint, ui._d_tiers.get_index() + 1)
+	else:
+		d.move_child(ui._blueprint, ui._redacted.get_index() + 1)
+		d.move_child(ui._d_tiers, ui._d_text.get_index())
 
 ## Tablica PROJEKTY (pracownia): miejsca badań (LAB_SLOTS) z badaną częścią albo wolne, schematy czekające na tokarkę i dla każdej
 ## kupionej broni specjalnej, ile części zostało do zbadania i za ile próbek — plan na kilka misji bez przeglądania każdej broni.
@@ -236,19 +247,16 @@ func _wrap(l: Label) -> void:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = ui.COLS * ui.TILE_W - 24.0
 
-## Tokarka: rysunek części (szablon wg gniazda), zlecenie odręczne z pieczątką PRZYJĘTO, gdy część jest na tokarce, szlifierka.
+## Tokarka: rysunek części tuszem na karcie zlecenia (szablon wg gniazda, tabliczka rysunkowa; LATHE_CLARITY_PLAN.md D3). Pieczątkę PRZYJĘTO
+## stawia `service_view.gd` `_present_lathe` w wierszu nazwy broni.
 func _dress_lathe(w: int, o: Dictionary, key: String, part: bool) -> void:
 	var base: RefCounted = Weapons.base_def(w)
-	if base.is_melee():
-		var edge = Profile.edge_of(key)
-		ui._grinder_text.text = UiTheme.num_text("%s · %s %d%%" % [String(base.name), tr("edge"), int(edge)])
-		ui._grinder_bar.size.x = (ui._grinder_bar.get_parent() as Control).custom_minimum_size.x * edge / 100.0
-		(ui._sparks as LabArt.Sparks).active = ui._clean_w == w
 	if not part:
 		return
 	var id = String(o["id"])
 	var pd = Parts.get_part(id)
 	var bp := ui._blueprint as LabArt.Blueprint
+	bp.set_paper(true)
 	bp.slot = String(o["slot"])
 	bp.title = tr(String(pd.get("name", id))).to_upper()
 	bp.line2 = "%s · %s · %s" % [String(base.name), ui._slot_label(key, String(o["slot"])).to_upper(), tr("1 PC.")]
@@ -256,26 +264,6 @@ func _dress_lathe(w: int, o: Dictionary, key: String, part: bool) -> void:
 	bp.dims = Vector2(30 + hsh % 30, 12 + (hsh / 31) % 20)
 	bp.has_schematic = Scrap.schematics.has(id) or Scrap.lathe.has(id) or Scrap.has_part(id)
 	bp.queue_redraw()
-	ui._clear_children(ui._order_box)
-	var pal = NotePaletteRef.palette(NotePaletteRef.Note.SCRAWL)
-	var hand = UiTheme.note_font(NotePaletteRef.Note.SCRAWL)
-	ui._order_box.add_child(UiTheme.mono(UiTheme.ink(tr("WORK ORDER No. %04d") % (417 + hsh % 400), 7, pal["dim"])))
-	var nm = UiTheme.ink(tr(String(pd.get("name", id))), 12, pal["ink"])
-	nm.add_theme_font_override("font", hand)
-	ui._order_box.add_child(nm)
-	for r in [[tr("For"), String(base.name)], [tr("Cost"), "%d" % Scrap.machine_price(id)], [tr("Lathe"), "%d / %d" % [Scrap.lathe.size(), Scrap.LATHE_SLOTS]]]:
-		var h = HBoxContainer.new()
-		var a = UiTheme.ink(String(r[0]), 8, pal["dim"])
-		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(a)
-		h.add_child(UiTheme.ink(String(r[1]), 8, pal["ink"]))
-		ui._order_box.add_child(h)
-	ui._order_box.add_child(UiTheme.ink(tr("Collect after a successful mission"), 7, pal["dim"]))
-	var st := ui._order_stamp as StationKit.Stamp
-	if Scrap.lathe.has(id):
-		st.hold(tr("ACCEPTED"))
-	else:
-		st.hold("")
 
 ## Napisy pod wydrukiem / rysunkiem: kolory atramentu na papierze zamienione na kolory wydruku (zielony na ciemnym).
 func _recolor_printout(root: Node) -> void:
@@ -348,7 +336,7 @@ func _fill_lab_chain(key: String, slot: String, id: String) -> void:
 		cell.add_child(UiTheme.ink(tr(ui.LAB_STEPS[i]) + ("…" if busy and i == step else ""), 8, UiTheme.INK_GAIN if done else (UiTheme.INK if i == step else UiTheme.INK_MUTED)))
 		row.add_child(cell)
 	ui._d_panel.add_child(row)
-	var l = UiTheme.ink(note, 8)
+	var l = Widgets.Pen.hand(note, 10) if ui._mode == "lathe" else UiTheme.ink(note, 8)      # L2: tokarka — jedno zdanie odręcznie, co teraz
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = ui.DETAIL_W
 	ui._d_panel.add_child(l)
@@ -439,11 +427,25 @@ func _on_geode_opened(res: Dictionary) -> void:
 				ui._say("Cannot do that.", UiTheme.DANGER)
 	ui._refresh()
 
+## Taśma tokarki (LATHE_CLARITY_PLAN.md L2, L8): wg zakładki i stanu — wykonanie tylko przy czynnym przycisku, TAB tylko przy dwóch zakładkach.
+func _lathe_hint(pad: bool) -> String:
+	var parts: Array = []
+	if not ui._grind:
+		parts.append(tr("%s part") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad)))
+	var act_ok: bool = ui._action != null and ui._action.visible and not ui._action.disabled and ui._action.modulate.a > 0.5 \
+		and String(ui._action.get_meta("st", "")) in ["ready", "busy"]
+	if act_ok:
+		parts.append((tr("%s hold: sharpen") if ui._grind else tr("%s machine")) % ui._cap("menu_accept", pad))
+	parts.append(tr("%s weapon") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
+	if ui._page_btns[0].visible:
+		parts.append((tr("%s lathe") if ui._grind else tr("%s grinder")) % ui._cap("menu_tab", pad))
+	parts.append(tr("%s close") % ui._cap("menu_back", pad))
+	return " · ".join(parts)
+
 ## Taśma sterowania pracowni i tokarki (workshop_ui.gd `_controls_hint` wybiera widok stanowiska).
 func hint(pad: bool) -> String:
 	var nav = ui._nav_cap(pad)
 	if ui._mode == "lathe":
-		return tr("%s select   ·   %s / %s job   ·   %s machine / sharpen   ·   %s close   ·   or click") % [
-			nav, ui._cap("menu_slot_1", pad), ui._cap("menu_slot_2", pad), ui._cap("menu_accept", pad), ui._cap("menu_back", pad)]
+		return _lathe_hint(pad)
 	return tr("%s select   ·   %s / %s part   ·   %s research   ·   %s close   ·   or click") % [
 		nav, ui._cap("menu_slot_1", pad), ui._cap("menu_slot_2", pad), ui._cap("menu_accept", pad), ui._cap("menu_back", pad)]
