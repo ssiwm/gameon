@@ -18,6 +18,9 @@ const Building3D := preload("res://scripts/building3d.gd")
 const DamageMask := preload("res://scripts/damage_mask.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const Lights := preload("res://scripts/lights.gd")
+## Stanowiska, przy których lokalny gracz znika z ujęcia zbliżenia (szafka, ława, konserwacja; LATHE_CLARITY_PLAN.md D6: tokarka, pracownia,
+## prasa, pirotechnika) — kamera przechodzi przez miejsce pracy, postać zasłaniała maszynę.
+const HIDE_ME_MODES := ["locker", "bench", "service", "lathe", "lab", "press", "pyro"]
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const DigZone := preload("res://scripts/dig_zone.gd")
 const DigGround := preload("res://scripts/dig_ground.gd")
@@ -713,7 +716,7 @@ func _tick(delta: float) -> void:
 		hide_me = _rigs[_fp_last].get("actor") as Node3D
 	elif _rp > 0.35 and _rp_player != null and is_instance_valid(_rp_player) and _rigs.has(_rp_player):
 		hide_me = _rigs[_rp_player].get("actor") as Node3D          # najazd na drzwi strzelnicy: kamera przechodzi przez miejsce postaci
-	elif _sp > 0.35 and _sp_station != null and is_instance_valid(_sp_station) and String(_sp_station.get("mode")) in ["locker", "bench", "service", "lathe", "lab", "press", "pyro"]:
+	elif _sp > 0.35 and _sp_station != null and is_instance_valid(_sp_station) and String(_sp_station.get("mode")) in HIDE_ME_MODES:
 		# szafka (LOCKER_PLAN.md L1): jedyna postać na ekranie to podgląd w karcie — lokalny gracz znika z ujęcia szafki (koledzy go widzą);
 		# montaż na ławie (SERVICE_WORK_PLAN.md E5): ujęcie 3/4 na imadło przechodzi przez miejsce pracy — postać zasłaniała broń;
 		# stół konserwacji (SERVICE_CLARITY_PLAN.md K1): ujęcie karty 3/4 na płótno — tak samo; tokarka, pracownia, prasa i pirotechnika

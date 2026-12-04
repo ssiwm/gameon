@@ -58,6 +58,7 @@ SZLIFIERKA) powstała w rozmowie z 2026-12-04 i leży poza repo.
   stron karty (`workshop_ui.gd` `_grind`, `_lathe_tabs`), karta w skórce konserwacji (`service_view.gd` `_service_skin`, `_present_lathe`),
   wiersze części `bench_view.gd` `_lathe_tail` z gniazdem w wierszu (bez nagłówków gniazd), porównanie do trzech wierszy (`lab_view.gd`
   `LATHE_STATS`), `station_lab_art.gd` `Blueprint.paper`. Klawisze: W / S — broń, A / D — część (jak konserwacja; makieta miała A / D — broń).
+  W 1.7.781 porównanie „teraz → po” jako słupki C3 ławy (`bench_view.gd` `_lathe_bars`, najwyżej `LATHE_BARS` = 3; w 1.7.780 była tabela).
 - **L3 — stan w świecie.** Etykieta `TOKARKA n / 2` nad uchwytem (`Widgets.WorldLabel`), pręt w uchwycie dla każdej części w `Scrap.lathe`
   (D4), etykieta części z terminem odbioru; synchronizacja przez istniejący stan `Scrap.lathe` (u hosta zapis, u klientów ten sam widok).
   *Zrobione (1.7.781):* `station_state3d.gd` — pierwsze zlecenie to wałek w uchwycie (kręci się), następne leży na przedniej prowadnicy
@@ -74,7 +75,8 @@ SZLIFIERKA) powstała w rozmowie z 2026-12-04 i leży poza repo.
 - **L5 — testy i dokumenty.** `--workshoptest`: postać ukryta przy tokarce, tokarka w pasie, karta stałej szerokości, każda informacja raz
   (brak schematu jeden raz), zakładki tylko dla broni z czynnością, pręt w uchwycie i etykieta po zleceniu, szlifierka — ujęcie i ostrzenie;
   zrzuty `workbench_qa.gd --qa-mode=lathe` (tryb dodany przy tym planie); CHANGELOG, README / GDD, jeśli opisują tokarkę.
-  *Zrobione (1.7.781):* `--workshoptest` sprawdza wałki dwóch zleceń i punkty etykiet, etykiety TOKARKA 2 / 2 i zleceń, etykietę ostrza,
+  *Zrobione (1.7.781):* `--workshoptest` sprawdza postać chowaną przy tokarce, pracowni, prasie i pirotechnice (`view3d.gd` `HIDE_ME_MODES`),
+  tokarkę w wolnym pasie kadru, słupki „teraz → po” na karcie zlecenia, wałki dwóch zleceń i punkty etykiet, etykiety TOKARKA 2 / 2 i zleceń, etykietę ostrza,
   odczyt `grind|broń`, tryb pracy ostrzenia (pasek „sharpen”, kadr na tarczę, ostrze przy tarczy) i przerwanie; `workbench_qa.gd`
   `--qa-mode=lathe --qa-page=1 --qa-clean=…` — zrzut ostrzenia.
 

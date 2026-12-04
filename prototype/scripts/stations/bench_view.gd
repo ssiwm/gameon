@@ -21,6 +21,7 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const WeaponDefinition := preload("res://scripts/weapon_def.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
+const LATHE_BARS := 3                    ## tokarka (L2): tyle słupków „teraz → po” na karcie zlecenia
 const GunsmithPanel := preload("res://scripts/gunsmith_panel.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
@@ -169,6 +170,26 @@ func _lathe_ops(w: int, grind: bool) -> Array:
 			for p in Parts.in_slot(key, String(s)):
 				out.append({"slot": s, "id": String(p["id"])})
 	return out
+
+## LATHE_CLARITY_PLAN.md L2: „teraz → po” na karcie zlecenia jako słupki C3 ławy (`gunsmith_panel.gd` `_present_bars`) — najwyżej
+## LATHE_BARS największych zmian, „dłuższy = lepiej”; zmiana bez kierunku (tryb ognia) wpisem. Pełne porównanie zostaje na ławie.
+func _lathe_bars(bars: Array) -> void:
+	for ch in ui._d_stats.get_children():
+		ui._d_stats.remove_child(ch)
+		ch.free()
+	ui._d_stats.columns = 1
+	if bars.is_empty():
+		return
+	var legend := Widgets.Pen.typed("│ %s   ▬ %s   · %s" % [tr("now"), tr("after the swap"), tr("longer = better")], 7, UiTheme.INK_MUTED)
+	legend.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	ui._d_stats.add_child(legend)
+	for c: Dictionary in bars.slice(0, LATHE_BARS):
+		var col := UiTheme.INK_GAIN if int(c["kind"]) > 0 else (UiTheme.INK_COST if int(c["kind"]) < 0 else UiTheme.INK)
+		if bool(c.get("bool", false)):
+			ui._d_stats.add_child(Widgets.FormRow.new(String(c["label"]), String(c["text"]), col))
+			continue
+		var fr: Vector2 = ui._workbench.bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
+		ui._d_stats.add_child(Widgets.CompareRow.new(String(c["label"]), fr.x, fr.y, String(c["text"]), col))
 
 ## D2: „+2 w późniejszej strefie · +1 do kupienia przy ławie” — bronie specjalne bez zakładki na tokarce; "" — wszystkie mają zakładkę.
 func _lathe_more() -> String:
@@ -499,6 +520,9 @@ func _refresh_detail(w: int) -> void:
 		var col := UiTheme.INK_GAIN if kind > 0 else (UiTheme.INK_COST if kind < 0 else UiTheme.INK)
 		ui._d_stats.add_child(UiTheme.ink(UiTheme.num_text(nv), 9, col))
 		ui._d_stats.add_child(UiTheme.ink(verdict.to_lower(), 7, col))
+	ui._d_stats.columns = 4
+	if ui._mode == "lathe" and preview != null and not base.is_melee():
+		_lathe_bars(_field_changes(key, cur, preview))
 	ui._clear_children(ui._d_panel)
 	if unlocked and (ui._mode == "service" or (ui._mode == "lathe" and base.is_melee())):          # szlifierka: pasek ostrza
 		ui._clear_children(ui._d_stats)                         # przy czyszczeniu liczy się stan i zużycie, nie 22 parametry balistyczne

@@ -2598,6 +2598,17 @@ func _lab_lathe() -> void:
 	check("tokarka (L2): nagłówek KARTA ZLECENIA z zajętymi pozycjami tokarki", ui._svc_head.visible and ui._svc_head.title.text == tr("WORK ORDER CARD")
 		and ui._svc_head.code.text == tr("Lathe %d / %d") % [0, Scrap.LATHE_SLOTS])
 	check("tokarka (L2): schemat gotowy — przycisk z ceną", ui._action.modulate.a > 0.5 and String(ui._action.get_meta("st", "")) == "ready")
+	var cmp: Array = ui._d_stats.get_children().filter(func(c: Node) -> bool: return c is HBoxContainer and c.get("bar") != null)
+	check("tokarka (L2): „teraz → po” jako słupki C3 ławy, najwyżej %d (%d)" % [ui._v_bench.LATHE_BARS, cmp.size()],
+		ui._d_stats.columns == 1 and cmp.size() >= 1 and cmp.size() <= ui._v_bench.LATHE_BARS)
+	var V3D := preload("res://scripts/view3d.gd")
+	var lathe_n: Node = get_tree().get_first_node_in_group("lathe_bench")
+	var band: Vector2 = ui.focus_band()
+	var frl: Dictionary = lathe_n.focus_frame(16.0 / 9.0, band, 0.0)
+	var ql: Vector3 = preload("res://scripts/station_shot.gd").project(lathe_n.focus_target(), frl, 16.0 / 9.0)
+	var qx := (ql.x + 1.0) * 0.5
+	check("tokarka (L1, D6): postać chowa się przy tokarce, pracowni, prasie i pirotechnice; tokarka w wolnym pasie (x %.2f w %s)" % [qx, str(band)],
+		["lathe", "lab", "press", "pyro"].all(func(m: String) -> bool: return V3D.HIDE_ME_MODES.has(m)) and ql.z > 0.0 and qx > band.x and qx < band.y)
 	Scrap.lathe = ["lr7_lens"]
 	ui._refresh()
 	var lst: Control = ui._arms_paper.get_meta("stamp")

@@ -159,11 +159,13 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 		_recolor_printout(ui._printout)
 	if lathe:
 		_dress_lathe(w, o, key, part)
-		# L2: „teraz → po” — trzy pierwsze zmiany (karta zlecenia mieści się bez przewijania); pełne porównanie zostaje na ławie
-		var cells: Array = ui._d_stats.get_children()
-		for i in range(ui._d_stats.columns * LATHE_STATS, cells.size()):
-			ui._d_stats.remove_child(cells[i])
-			cells[i].free()
+		# L2: „teraz → po” to słupki (bench_view.gd `_lathe_bars`); bez podglądu (część już zamontowana) tabela — trzy pierwsze wiersze,
+		# żeby karta zlecenia mieściła się bez przewijania; pełne porównanie zostaje na ławie
+		if ui._d_stats.columns > 1:
+			var cells: Array = ui._d_stats.get_children()
+			for i in range(ui._d_stats.columns * LATHE_STATS, cells.size()):
+				ui._d_stats.remove_child(cells[i])
+				cells[i].free()
 
 ## Kolejność karty zlecenia tokarki (LATHE_CLARITY_PLAN.md L2): nazwa broni, wiersze części, rysunek wybranej, droga i zdanie, „teraz → po”,
 ## opis, przycisk; inne stanowiska — kolejność karty ławy (rysunek nad nazwą, wiersze części nad opisem).
