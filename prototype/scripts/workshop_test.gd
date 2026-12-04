@@ -2683,6 +2683,13 @@ func _lab_lathe() -> void:
 		check("szlifierka (dźwięk): rozruch %.1f s — bez iskier i ruchu, potem iskry i ruch głowni (pętla grind_loop w banku)" % lst3.GRIND_SPINUP,
 			spin0 and spin1 and lst3.grind_blade.position.distance_to(p0) > 0.001 and Audio.stream("grind_loop") != null
 			and Audio.stream("grind_start") != null and Audio.stream("grind_stop") != null)
+		var snd: Node2D = lst3._grind_sound_at()
+		var want_x: float = lathe_st.global_position.x + float(lathe_st.MODELS[2][1]) + lst3.GRIND_AT.x
+		var loop_p = Audio._pos_loops.get(lst3._grind_loop_id())
+		check("szlifierka (dźwięk): źródło przy tarczy, nie w środku tokarki (x %.0f, tarcza %.0f, węzeł %.0f px; pętla %s)"
+			% [snd.global_position.x, want_x, lathe_st.global_position.x, "przy tarczy" if loop_p != null else "wyłączona"],
+			absf(snd.global_position.x - want_x) < 0.5 and absf(snd.global_position.x - lathe_st.global_position.x) > 15.0
+			and (loop_p == null or (loop_p as Node).get_parent() == snd))
 		Settings.reduce_fx = fx_was
 	ui._stop_clean()
 	lst3.sync(0.1)

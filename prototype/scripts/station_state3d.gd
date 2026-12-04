@@ -477,7 +477,7 @@ func _build_grind(p: Node2D, going := false) -> void:
 	if not going:                                                  # przebudowa w trakcie (np. nowe zlecenie tokarki) nie zaczyna od rozruchu
 		_grind_t = 0.0
 		if node != null and is_instance_valid(node):
-			Audio.play_at("grind_start", node.global_position, Audio.BUS_WORLD, GRIND_VOL)
+			Audio.play_at("grind_start", _grind_sound_at().global_position, Audio.BUS_WORLD, GRIND_VOL)
 	if Settings.fx_mult() <= 0.0:
 		return
 	var sp := CPUParticles3D.new()
@@ -509,13 +509,25 @@ func _tick_grind(delta: float) -> void:
 	_grind_t += delta
 	var on := _grind_t >= GRIND_SPINUP
 	if on and was < GRIND_SPINUP and node != null and is_instance_valid(node):
-		Audio.start_loop_at("grind_loop", node, Audio.BUS_WORLD, GRIND_VOL, true, _grind_loop_id())
+		Audio.start_loop_at("grind_loop", _grind_sound_at(), Audio.BUS_WORLD, GRIND_VOL, true, _grind_loop_id())
 	if grind_sparks != null and is_instance_valid(grind_sparks):
 		grind_sparks.emitting = on
 	if Settings.fx_mult() <= 0.0 or not on:
 		grind_blade.position = _grind_base
 		return
 	grind_blade.position = _grind_base + Vector3(sin(TAU * GRIND_RATE * (_grind_t - GRIND_SPINUP)) * GRIND_STROKE, 0.0, 0.0)
+
+## Źródło dźwięku szlifierki w świecie 2D: przy tarczy (`MODELS[2]` + GRIND_AT), nie w środku stanowiska — szlifierka stoi ~2 m w lewo
+## od węzła tokarki, więc panorama i odległość słuchacza idą za tarczą.
+func _grind_sound_at() -> Node2D:
+	var n := node.get_node_or_null("GrindSound") as Node2D
+	if n == null:
+		n = Node2D.new()
+		n.name = "GrindSound"
+		var e: Array = models[2] if models.size() > 2 else [0, 0.0, 0.0]
+		n.position = Vector2(float(e[1]) + GRIND_AT.x, -GRIND_AT.y)
+		node.add_child(n)
+	return n
 
 func _grind_loop_id() -> String:
 	return "grind_%d" % node.get_instance_id()
@@ -525,7 +537,7 @@ func _grind_audio_stop() -> void:
 	if node == null or not is_instance_valid(node):
 		return
 	Audio.stop_loop(_grind_loop_id())
-	Audio.play_at("grind_stop", node.global_position, Audio.BUS_WORLD, GRIND_VOL)
+	Audio.play_at("grind_stop", _grind_sound_at().global_position, Audio.BUS_WORLD, GRIND_VOL)
 
 ## Punkty etykiet tokarki w świecie 3D (L3): {"chuck": nad uchwytem, "rods": [środek wałka każdego zlecenia]}; {} — poza drzewem.
 func lathe_anchors() -> Dictionary:
