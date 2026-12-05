@@ -11,6 +11,7 @@ const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 const Actions := preload("res://scripts/actions.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
+const Throwables := preload("res://scripts/throwables.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 const LATHE_STATS := 3                   ## tokarka: tyle wierszy „teraz → po” na karcie zlecenia
@@ -368,18 +369,23 @@ func sync_lathe_labels() -> void:
 	if lathe_labels == null:
 		return
 	var lab: bool = ui._mode == "lab"
-	var st = ui._station.get_meta("state3d") if ui._open and ui._mode in ["lathe", "lab"] and ui._station != null and is_instance_valid(ui._station) \
-		and ui._station.has_meta("state3d") else null
+	var press: bool = ui._mode == "press"                  # PRESS_CLARITY_PLAN.md D6–D7: etykiety prasy tym samym rzędem
+	var st = ui._station.get_meta("state3d") if ui._open and ui._mode in ["lathe", "lab", "press"] and ui._station != null \
+		and is_instance_valid(ui._station) and ui._station.has_meta("state3d") else null
 	if st != null and lab:
 		st.set_lab_pick(_lab_pick())
-	var anchors: Dictionary = (st.lab_anchors() if lab else st.lathe_anchors()) if st != null else {}
+	if st != null and press:
+		st.set_press_pick(_press_pick())
+	var anchors: Dictionary = (st.press_anchors() if press else (st.lab_anchors() if lab else st.lathe_anchors())) if st != null else {}
 	lathe_labels.visible = not anchors.is_empty() and ui._slide <= 0.0 and ui._card.modulate.a > 0.98 and ui.size.y > 0.0
 	if not lathe_labels.visible:
 		return
-	var gw: int = int(ui.LIST[ui._sel]) if ui._grind and not lab else -1
+	var gw: int = int(ui.LIST[ui._sel]) if ui._grind and not lab and not press else -1
 	var gk := String(Weapons.def(gw).key) if gw >= 0 else ""
-	var jobs: Array = Scrap.research if lab else Scrap.lathe
-	var sig := "%s|%d|%s|%s|%s|%d|%d" % [ui._mode, jobs.size(), ",".join(jobs), _lathe_pick(), gk, int(Profile.edge_of(gk)) if gk != "" else -1, Scrap.samples]
+	var jobs: Array = Scrap.research if lab else (Scrap.orders if press else Scrap.lathe)
+	var pick := _press_sel() if press else _lathe_pick()
+	var sig := "%s|%d|%s|%s|%s|%d|%d|%s" % [ui._mode, jobs.size(), ",".join(jobs), pick, gk, int(Profile.edge_of(gk)) if gk != "" else -1, Scrap.samples,
+		str(Scrap.deliveries) if press else ""]
 	if sig != _lathe_sig:
 		_lathe_sig = sig
 		for e in lathe_btns:
@@ -387,6 +393,8 @@ func sync_lathe_labels() -> void:
 		lathe_btns.clear()
 		if lab:
 			_lab_build()
+		elif press:
+			_press_build()
 		else:
 			_lathe_build(gk)
 	_lathe_place(anchors)
@@ -397,6 +405,50 @@ func _lab_pick() -> String:
 	if id == "" or Scrap.research.has(id) or Scrap.schematics.has(id) or Scrap.lathe.has(id) or Scrap.has_part(id):
 		return ""
 	return id
+
+## Nabój wybrany na karcie prasy ("" — poza prasą).
+func _press_sel() -> String:
+	var kinds: Array = ui._supply_kinds()
+	return String(kinds[ui._sup_sel]) if ui._mode == "press" and ui._sup_sel >= 0 and ui._sup_sel < kinds.size() else ""
+
+## PRESS_CLARITY_PLAN.md D7: nabój z karty bez partii w prasie i bez dostawy — leży przygaszony obok partii; "" inaczej.
+func _press_pick() -> String:
+	var k := _press_sel()
+	if k == "" or Scrap.ordered(k) > 0 or int(Scrap.deliveries.get(k, 0)) > 0:
+		return ""
+	return k
+
+## D6–D7: etykiety prasy — zajęte miejsca nad prasą, każda partia z terminem, każde gotowe pudełko z liczbą naboi (kolejność jak
+## `press_items` w station_state3d.gd); wybrana na karcie w kolorze lampy, klik wybiera wiersz.
+func _press_build() -> void:
+	var sel := _press_sel()
+	var head := Button.new()
+	head.focus_mode = Control.FOCUS_NONE
+	head.text = tr("PRESS %d / %d") % [Scrap.orders.size(), Scrap.PRESS_SLOTS]
+	Widgets.world_label(head, false)
+	head.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
+	lathe_labels.add_child(head)
+	lathe_btns.append([head, "press"])
+	var items: Array = []                                   # [rodzaj, liczba naboi do odbioru; 0 — partia w prasie]
+	for k in Scrap.orders:
+		items.append([String(k), 0])
+	var kinds: Array = Scrap.deliveries.keys()
+	kinds.sort()
+	for k in kinds:
+		if int(Scrap.deliveries[k]) > 0 and items.size() < Scrap.orders.size() + 3:
+			items.append([String(k), int(Scrap.deliveries[k])])
+	var all: Array = ui._supply_kinds()
+	for i in items.size():
+		var k := String(items[i][0])
+		var nm := String(Throwables.KINDS[k]["name"])
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.text = tr("%s · collect %d rounds") % [nm, int(items[i][1])] if int(items[i][1]) > 0 else tr("%s · after the mission") % nm
+		Widgets.world_label(b, k == sel)
+		b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
+		b.pressed.connect(ui._select_supply.bind(all.find(k)))
+		lathe_labels.add_child(b)
+		lathe_btns.append([b, i])
 
 ## P3–P4: etykiety pracowni — próbki nad słojami, zajęte stanowiska nad tacą, każda badana część z terminem.
 func _lab_build() -> void:

@@ -1,0 +1,8 @@
+{
+ "task": "01a24741-94f2-7564-bb51-4a0db4d42988",
+ "ai_model": "latest",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
+ "source_image": "press_box_12_source.png",
+ "credits": 35
+}

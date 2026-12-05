@@ -20,7 +20,21 @@ func _init() -> void:
 	models = MODELS
 	work = {"edge": -7.9, "top": 12.2, "front": 4.4, "lean": 20.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	model_check = MODEL_CHECK
+	shot = PRESS_SHOT
 	props = PROPS
+
+## Ujęcie karty prasy (PRESS_CLARITY_PLAN.md P1): od frontu na stół z prasą, partie na blacie i pudełka na półce, jak pracownia i tokarka
+## (dawniej domyślne ujęcie z boku — stół ucięty przy lewej krawędzi). Blat prasy jest wyżej niż biurko pracowni (1,0 m).
+const PRESS_SHOT := {"eye_h": 1.45, "eye_z": 1.85, "fov": 40.0, "aim_h": 0.78, "aim_v": 0.05}
+## Zbliżenie przygaszone jak tokarka i pracownia (lampa stanowiska i robocza przepalały blat).
+const LAMP := 0.55
+const EXPOSURE := 0.8
+
+func work_light() -> float:
+	return LAMP
+
+func shot_exposure() -> float:
+	return EXPOSURE
 
 ## Podpowiedź paska akcji, gdy prasa jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
 func interact_hint(_me: Node2D) -> Dictionary:

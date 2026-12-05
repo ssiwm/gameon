@@ -672,6 +672,7 @@ func open(mode := "bench") -> void:
 	_reveal_cut = _mode == "bench" and Settings.fx_mult() > 0.0
 	_session += 1
 	_lab_tall = 0.0
+	_v_supply.press_tall = 0.0
 	_bench_slot = ""
 	_title.text = {"locker": tr("LOCKER"), "service": tr("MAINTENANCE"), "press": tr("RELOADING PRESS"), "pyro": tr("PYROTECHNICS"), "lab": tr("LAB"), "lathe": tr("LATHE")}.get(_mode, tr("WORKSHOP"))
 	_plate.set_station(_mode)
@@ -856,8 +857,8 @@ func _process(delta: float) -> void:
 	# SUPPLY_CLARITY_PLAN.md Z1: zakładka ZAOPATRZENIE ławy też — ta sama karta i to samo ujęcie co ARMS (TAB nie rusza kamery)
 	var sup_side := _mode == "bench" and _page == 1
 	# LATHE_CLARITY_PLAN.md L1: tokarka też — tokarka (szlifierka) od frontu w szerszym pasie obok karty
-	# LAB_CLARITY_PLAN.md P1: pracownia jak tokarka — biurko od frontu obok karty
-	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode in ["lathe", "lab"]
+	# LAB_CLARITY_PLAN.md P1: pracownia jak tokarka — biurko od frontu obok karty; PRESS_CLARITY_PLAN.md P1: prasa tak samo
+	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode in ["lathe", "lab", "press"]
 	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else (CARD_MAX_W_BENCH if side else CARD_MAX_W)) if aside else size.x - 48.0
 	# karta ARMS ma jedną szerokość dla każdej broni (dawniej rosła z treścią — M-83 z długim nabojem i kreskami szersza od reszty)
 	_card.custom_minimum_size.x = BENCH_CARD_W if side else 0.0
@@ -871,6 +872,10 @@ func _process(delta: float) -> void:
 			# Z1: karta zaopatrzenia ma wysokość karty ARMS (ten sam wzór co `bench_h`) — góra karty i pasek akcji nie skaczą przy TAB
 			var sup_over := maxf(118.0, _card.size.y - (body.get_parent() as Control).size.y)
 			tall = clampf(size.y / card_scale - sup_over - 14.0, 150.0, 620.0)
+		elif _mode == "press" and body == _sup_body:
+			# PRESS_CLARITY_PLAN.md P1: karta zamówienia na wysokość treści (jak pracownia), bez skoku przy zmianie kalibru
+			_v_supply.press_tall = maxf(_v_supply.press_tall, body.get_combined_minimum_size().y)
+			tall = minf(tall, maxf(150.0, _v_supply.press_tall))
 		(body.get_parent() as ScrollContainer).custom_minimum_size.y = tall
 	var overhead := maxf(118.0, _card.size.y - _workbench.size.y)
 	var bench_h := clampf(size.y / card_scale - overhead - 14.0, 190.0, 620.0)
@@ -1044,8 +1049,10 @@ func _input(event: InputEvent) -> void:
 		elif back:
 			close()
 	elif _page == 1:
-		var nxt := _spatial_step(_sup_tiles, _sup_list(), _sup_sel, step) if step != 0 else -1
-		if nxt >= 0:
+		var nxt := _spatial_step(_sup_tiles, _sup_list(), _sup_sel, step) if step != 0 and _mode != "press" else -1
+		if _mode == "press" and step != 0:
+			_v_supply.press_step(step)                            # PRESS_CLARITY_PLAN.md P1: w lewo / w prawo — nabój, w górę / w dół — kaliber
+		elif nxt >= 0:
 			_sup_sel = nxt
 			Audio.play("ui_click", Audio.BUS_UI, -14.0)
 			_refresh()
@@ -1165,7 +1172,8 @@ func _set_act(a: String) -> void:
 
 ## Karta jako druk na podkładce (SERVICE_WORK_PLAN.md E2, E4): konserwacja, pracownia i strona ARMS ławy.
 func _clipboard() -> bool:
-	return _mode in ["service", "lab", "bench", "lathe"]         # Z1: ZAOPATRZENIE ławy na tej samej podkładce co ARMS; L2: karta zlecenia tokarki
+	# Z1: ZAOPATRZENIE ławy na tej samej podkładce co ARMS; L2: karta zlecenia tokarki; PRESS_CLARITY_PLAN.md P1: karta zamówienia prasy
+	return _mode in ["service", "lab", "bench", "lathe", "press"]
 
 ## Ktoś dołączył (player.gd `_on_synced`): trwające czyszczenie broni palnej idzie jeszcze raz, z tym, ile już minęło.
 func resend_act() -> void:
@@ -1233,7 +1241,7 @@ func _refresh_body() -> void:
 	# Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze); tokarka (L2) — zakładki TOKARKA / SZLIFIERKA pod tabliczką
 	_header_rows((_mode == "bench" and _workbench.world) or _mode == "lathe")
 	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka), konserwacja (K1) i tokarka mają szerokość karty ARMS
-	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) else 606.0
+	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) or _mode == "press" else 606.0
 	_workbench.stage.set_rendering(immersive and not _workbench.world)
 	_hint.text = StationKit.tape_text(_controls_hint())
 	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())

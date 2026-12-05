@@ -847,28 +847,114 @@ func _ui() -> void:
 	WeatherRef.forecast = fc0
 	check("burza: karta stanowiska nie przygasa razem z lampą generatora", steady)
 	ui.close()
+	# prasa (PRESS_CLARITY_PLAN.md P1, P4): karta zamówienia stałej szerokości z boku, zakładki kalibrów kupionej broni, wiersz na nabój
+	# z jednym stanem, stan prasy raz w nagłówku, najwyżej 3 słupki; bez regału, matryc, wskaźnika hałasu i spisu kolejek warsztatu
+	var keep_orders: Array = Scrap.orders.duplicate()
+	var keep_deliv: Dictionary = Scrap.deliveries.duplicate()
+	var keep_coil = Scrap.schematics.get("lr7_coil")
+	Scrap.orders.clear()
+	Scrap.deliveries.clear()
+	Scrap.schematics["lr7_coil"] = true                                 # spis kolejek warsztatu miałby wiersz schematu — na prasie go nie ma
 	station("press_bench")
+	await frames(2)
 	ui.open("press")
-	ui._sup_sel = ui._supply_kinds().find("ammo_us")
-	ui._refresh()
-	check("VU prasy: nabój poddźwiękowy ciszej niż zwykły (cień = zwykły)", ui._s_vu_meter.visible and ui._s_vu_meter.ghost > ui._s_vu_meter.value and ui._s_vu_meter.value > 0.0)
-	ui._sup_sel = ui._supply_kinds().find("ammo_slug")
-	ui._refresh()
-	check("VU prasy: nabój bez zmiany hałasu — sam napis, bez miernika", ui._s_vu.visible and not ui._s_vu_meter.visible and ui._s_vu_text.text == tr("Shot noise unchanged."))
-	check("taśma sterowania: klawisze w ramkach z rejestru akcji", ui._hint.text.contains("[bgcolor=") and ui._hint.text.contains(ui._menu_key("menu_back", false)))
-	# prasa (STATION_CARDS_PLAN.md E2, ST-03): regał z półką na kaliber, etykieta partii z ząbkiem pod wybranym pudełkiem, matryce po prawej
+	ui._select_supply(ui._supply_kinds().find("ammo_us"))
 	await frames(3)
-	var press_tiles: Array = ui._sup_list().map(func(i: int) -> Control: return ui._sup_tiles[i])
-	check("prasa: pudełka stoją na regale, półka na kaliber", ui._shelves.visible and ui._shelves.get_child_count() == 2
-		and press_tiles.all(func(c: Control) -> bool: return ui._shelves.is_ancestor_of(c)) and not ui._sup_grid.visible and not ui._crate.visible)
-	check("prasa: etykieta partii pod regałem, ząbek pod wybranym pudełkiem", ui._lid.get_parent() == ui._sup_left and ui._notch.target == ui._sup_tiles[ui._sup_sel] and ui._s_side.visible)
-	check("prasa: matryce = miejsca na partie (%d), zajęte jak zamówienia" % Scrap.PRESS_SLOTS, ui._dies.visible and ui._dies_list.get_child_count() == Scrap.PRESS_SLOTS + 1 and not ui._s_queue.visible)
-	var us: int = ui._supply_kinds().find("ammo_us")
-	var hot: int = ui._supply_kinds().find("ammo_hot762")
-	var slug: int = ui._supply_kinds().find("ammo_slug")
-	check("prasa: strzałka w dół z 7.62 US na półkę 12/70 pod spodem", ui._spatial_step(ui._sup_tiles, ui._sup_list(), us, ui.COLS) == slug)
-	check("prasa: strzałka w prawo z końca półki przechodzi na następną", ui._spatial_step(ui._sup_tiles, ui._sup_list(), hot, 1) == slug)
+	var sv = ui._v_supply
+	check("prasa (P1, D1): karta stałej szerokości z boku, kartka zamiast regału, matryc i wskaźnika hałasu",
+		is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75 and sv.press_col.is_visible_in_tree()
+		and not ui._shelves.is_visible_in_tree() and not ui._dies.is_visible_in_tree() and not ui._s_vu.is_visible_in_tree() and not ui._s_side.is_visible_in_tree())
+	var seen: Array = []
+	for n in ui._card.find_children("*", "Control", true, false):
+		if (n is Label or n is Button) and (n as Control).is_visible_in_tree():
+			seen.append(String(n.get("text")))
+	var heads: int = seen.filter(func(t: String) -> bool: return t == tr("Press %d / %d") % [0, Scrap.PRESS_SLOTS]).size()
+	check("prasa (P4, D3): stan prasy raz w nagłówku KARTA ZAMÓWIENIA AMUNICJI (%d), bez obcego wiersza schematu" % heads,
+		sv.press_head.title.text == tr("AMMUNITION ORDER CARD") and heads == 1
+		and not seen.any(func(t: String) -> bool: return t.contains(tr("Schematic: %s — take to the lathe").get_slice("%s", 0).strip_edges())))
+	var rows: Array = sv.press_rows.get_children()
+	var row_of := func(k: String) -> String:                           # tekst wiersza naboju `k` na kartce prasy ("" — brak wiersza)
+		for b in sv.press_rows.get_children():
+			if String(b.get_meta("kind")) == k:
+				return String(b.text)
+		return ""
+	var cal := String(Ammo.from_kind("ammo_us")["cal"])
+	check("prasa (P1, D5): wiersz na nabój kalibru (%d), wybrany 7.62 US, jeden stan „zamów · cena”" % rows.size(),
+		rows.size() == sv.press_kinds(cal).size() and String(row_of.call("ammo_us")).ends_with(tr("order · %d scrap") % Scrap.press_price("ammo_us")))
+	var bars: Array = ui._s_cmp.get_children().filter(func(c: Node) -> bool: return c is Widgets.CompareRow or c is Widgets.FormRow)
+	check("prasa (D4): najwyżej %d zmiany względem zwykłego naboju (%d)" % [sv.PRESS_BARS, bars.size()], bars.size() >= 1 and bars.size() <= sv.PRESS_BARS)
+	var mag: Array = sv._press_pick_bars(sv.press_cmp("ammo_mag12")).map(func(c: Dictionary) -> String: return String(c["label"]))
+	check("prasa (D4): magnum 12/70 — obrażenia wśród słupków obok kosztu: %s" % str(mag), mag.size() <= sv.PRESS_BARS and mag.has(tr("Damage")))
+	var free_hint: String = ui._controls_hint()
+	check("prasa (P9): taśma „nabój”, [ENTER] przy działającym przycisku: %s" % free_hint,
+		free_hint.contains(tr("%s round") % (ui._cap("menu_left", false) + " / " + ui._cap("menu_right", false))) and free_hint.contains(ui._cap("menu_accept", false)))
+	ui._v_supply.press_step(1)
+	await frames(1)
+	var k2 := String(ui._supply_kinds()[ui._sup_sel])
+	check("prasa: krok w prawo — następny nabój tego samego kalibru (%s)" % k2, k2 != "ammo_us" and String(Ammo.from_kind(k2)["cal"]) == cal)
+	# D2: zakładki tylko kalibrów kupionej broni albo z partią / dostawą (SPREAD-12 i M-83 są od startu — obie zakładki zawsze widać)
+	var tabs: Array = sv.press_tabs.get_children().filter(func(t: Control) -> bool: return t.visible).map(func(t: Control) -> String: return String(t.get_meta("cal")))
+	var owned_ok: bool = tabs.all(func(c: String) -> bool: return not sv._cal_users(c).is_empty() or sv.press_kinds(c).any(func(k: String) -> bool: return Scrap.ordered(k) > 0 or int(Scrap.deliveries.get(k, 0)) > 0))
+	check("prasa (D2): zakładki %s = kalibry kupionej broni %s" % [str(tabs), str(sv.press_shown_cals())], tabs == sv.press_shown_cals() and owned_ok and tabs.has(cal))
+	# stan prasy: ZAMÓWIONO, „Prasa 1 / 3”, dostawa — czerwony róg zakładki i zielony odbiór
+	ui._select_supply(ui._supply_kinds().find("ammo_us"))
+	Arsenal.stock["ammo_us"] = 0
+	Scrap.request_order("ammo_us")
+	ui._refresh()
+	await frames(2)
+	var pst: Control = ui._sup_paper.get_meta("stamp")
+	check("prasa: zamówiona partia — pieczątka ZAMÓWIONO, nagłówek Prasa 1 / %d, wiersz „w prasie”" % Scrap.PRESS_SLOTS,
+		pst != null and pst.text == tr("ORDERED") and pst.held and sv.press_head.code.text == tr("Press %d / %d") % [1, Scrap.PRESS_SLOTS]
+		and String(row_of.call("ammo_us")).ends_with(tr("in the press · after the mission")))
+	Scrap.deliveries["ammo_hot762"] = 30
+	ui._refresh()
+	await frames(1)
+	var tab762: Control = null
+	for t in sv.press_tabs.get_children():
+		if String(t.get_meta("cal")) == cal:
+			tab762 = t
+	check("prasa: gotowa dostawa — czerwony róg zakładki kalibru, wiersz „gotowa · odbierz 30 nab.”", tab762 != null and tab762.urgent
+		and String(row_of.call("ammo_hot762")).ends_with(tr("ready · collect %d rounds") % 30))
+	# P3 (D6–D7): partie i pudełka w świecie z modeli Meshy, przygaszony wybór, etykiety „PRASA n / 3”
+	var press_st: Node = get_tree().get_first_node_in_group("press_bench")
+	var pmeta0 = press_st.get_meta("state3d") if press_st.has_meta("state3d") else null
+	var proot := Node3D.new()
+	main.add_child(proot)
+	var pst3 = preload("res://scripts/station_state3d.gd").new("press", proot, press_st.get("models"), Callable(), press_st)
+	Scrap.orders.append("ammo_slug")
+	pst3.set_press_pick("ammo_mag12")
+	pst3.sync(0.1)
+	var names: Array = pst3.press_items.map(func(n: Node3D) -> String: return "PressBatch" if String(n.name).contains("PressBatch") else ("PressBox" if String(n.name).contains("PressBox") else String(n.name)))
+	var tipped: bool = pst3.press_items.all(func(n: Node3D) -> bool: return n.has_node("TipBand") and n.get_child_count() >= 2)
+	var anc: Dictionary = pst3.press_anchors()
+	check("prasa (P3, D6–D7): dwie partie na blacie i pudełko na półce z modeli, pasek koloru naboju: %s" % str(names),
+		names == ["PressBatch", "PressBatch", "PressBox"] and tipped and (anc.get("rods", []) as Array).size() == 3 and anc.has("press")
+		and pst3.press_items[2].position.y < pst3.press_items[0].position.y - 0.5)
+	var pick3: Node3D = pst3.get("_press_pick_node")
+	check("prasa (D7): nabój wybrany na karcie leży przygaszony obok partii", pick3 != null and is_instance_valid(pick3) and String(pick3.name) == "PressPick")
+	pst3.set_press_pick("ammo_us")
+	pst3.sync(0.1)
+	check("prasa (D7): nabój z partią w prasie bez przygaszonej kopii", pst3.get("_press_pick_node") == null or not is_instance_valid(pst3.get("_press_pick_node")))
+	ui._refresh()
+	await frames(40)
+	var pbtn: Array = ui._v_lab.lathe_btns
+	var ptexts: Array = pbtn.map(func(e: Array) -> String: return (e[0] as Button).text)
+	check("prasa (P3): etykiety w świecie — PRASA 2 / %d, partie „po misji” i dostawa „odbierz 30 nab.”: %s" % [Scrap.PRESS_SLOTS, str(ptexts)],
+		ui._v_lab.lathe_labels.visible and pbtn.size() == 4 and ptexts[0] == tr("PRESS %d / %d") % [2, Scrap.PRESS_SLOTS]
+		and ptexts.has(tr("%s · after the mission") % String(Throwables.KINDS["ammo_us"]["name"]))
+		and ptexts.has(tr("%s · collect %d rounds") % [String(Throwables.KINDS["ammo_hot762"]["name"]), 30]))
+	if pbtn.size() > 3:
+		(pbtn[3][0] as Button).pressed.emit()
+	await frames(1)
+	check("prasa (P3): klik w etykietę dostawy wybiera jej wiersz na karcie", String(ui._supply_kinds()[ui._sup_sel]) == "ammo_hot762")
 	ui.close()
+	proot.queue_free()
+	if pmeta0 != null:
+		press_st.set_meta("state3d", pmeta0)
+	Scrap.orders.assign(keep_orders)
+	Scrap.deliveries = keep_deliv
+	if keep_coil == null:
+		Scrap.schematics.erase("lr7_coil")
 	# stół pirotechniczny (E2, ST-04): skrzynia z przegrodami 4 × 2, karta w wieku, pokrętło zapalnika, lont, schemat działania w skali
 	station("pyro_bench")
 	ui.open("pyro")
@@ -1215,7 +1301,7 @@ func _supply_action() -> void:
 	await _settle(ui, 2)
 	check("Z3: powrót do ARMS — pasek widoczny, bez pieczątki zaopatrzenia na karcie broni", ui._action.modulate.a > 0.5 and ui._action.is_visible_in_tree())
 	ui.close()
-	# prasa: pełna prasa mówi dlaczego; pirotechnika: komplet bez martwego przycisku, zdanie na karcie
+	# prasa: pełna prasa — powód w wierszu naboju (PRESS_CLARITY_PLAN.md P1); pirotechnika: komplet bez martwego przycisku, zdanie na karcie
 	var keep_orders: Array = Scrap.orders.duplicate()
 	station("press_bench")
 	await frames(2)
@@ -1227,8 +1313,9 @@ func _supply_action() -> void:
 		Scrap.orders.append("ammo_slug")
 	ui._refresh()
 	await frames(2)
-	check("Z3: prasa pełna — przycisk mówi dlaczego: „%s”" % ui._action.text, ui._action.text == tr("The press is full — %d batches per mission") % Scrap.PRESS_SLOTS
-		and ui._action.disabled and ui._action.modulate.a > 0.5 and ui._action.is_visible_in_tree())
+	var us_row: Array = ui._v_supply.press_rows.get_children().filter(func(b: Button) -> bool: return String(b.get_meta("kind")) == "ammo_us")
+	check("Z3: prasa pełna — bez martwego przycisku, wiersz naboju mówi dlaczego: „%s”" % (us_row[0].text if not us_row.is_empty() else "—"),
+		ui._action.modulate.a == 0.0 and us_row.size() == 1 and us_row[0].text.ends_with(tr("the press is full · %d / %d") % [Scrap.PRESS_SLOTS, Scrap.PRESS_SLOTS]))
 	Scrap.orders.clear()
 	Scrap.orders.append_array(keep_orders)
 	ui.close()
