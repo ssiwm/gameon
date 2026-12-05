@@ -1,7 +1,8 @@
 extends SceneTree
 ## Test pętli dźwięku: każda pętla z manifestu ma się zapętlać na całej swojej długości — także po imporcie z kompresją
 ## (QOA), gdzie rozmiar danych nie jest liczbą klatek, i w Ogg Vorbis (muzyka, ambient). Sprawdza wersję, którą gra
-## faktycznie gra (z nagrań, jeśli jest).
+## faktycznie gra (z nagrań, jeśli jest). Pętla WAV nie może być w QOA — zwolnienie grającej pętli QOA wieszało Godota 4.7.2
+## (zmiana mapy z grającym szeptem Stalkera); import PCM ustawia tools/bake_audio.py (`write_loop_imports`).
 ##   godot --headless --path prototype -s tools/test_audio_loops.gd     → ostatni wiersz: [AUDIOLOOPS] PASS / FAIL
 
 const Manifest := preload("res://scripts/audio_manifest.gd")
@@ -29,6 +30,9 @@ func _initialize() -> void:
 			print("[AUDIOLOOPS] ", key, ": nie załadował się jako AudioStreamWAV ani AudioStreamOggVorbis")
 			fails += 1
 			continue
+		if s.format == AudioStreamWAV.FORMAT_QOA:
+			print("[AUDIOLOOPS] ", key, ": pętla WAV w QOA (", s.resource_path, ") — potrzebny import PCM, tools/bake_audio.py")
+			fails += 1
 		var frames := int(round(s.get_length() * s.mix_rate))
 		if s.loop_mode != AudioStreamWAV.LOOP_FORWARD or s.loop_begin != 0 or s.loop_end != frames or frames <= 0:
 			print("[AUDIOLOOPS] ", key, ": pętla ", s.loop_begin, "–", s.loop_end, " z ", frames, " klatek (format ", s.format, ")")
