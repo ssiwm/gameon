@@ -41,8 +41,9 @@ const LATHE_AXIS := Vector3(-3.4, 13.25, -0.45)   ## lathe: oś wrzeciona w tarc
 const LATHE_LEN := 3.6
 const LATHE_BED := 11.0                           ## lathe: wierzch prowadnic łoża (wióry)
 const LATHE_REST := Vector3(-1.2, 11.5, 0.35)     ## lathe: wałek następnego zlecenia leży na przedniej prowadnicy łoża między uchwytem a suportem
-## bench_grinder (`MODELS[2]` tokarki): przód prawej tarczy na wysokości osi — tu ostrze dotyka kamienia (LATHE_CLARITY_PLAN.md L4, D5)
-const GRIND_AT := Vector3(4.1, 7.2, 2.8)
+## bench_grinder (`MODELS[2]` tokarki): przód prawej tarczy na wysokości osi — tu ostrze dotyka kamienia (LATHE_CLARITY_PLAN.md L4, D5).
+## Model z 2026-12-05: tarcze 0,44 m (promień 2,7 px), oś na 11,9 px (0,97 m), kamień prawej tarczy od x 3 do 5
+const GRIND_AT := Vector3(4.1, 11.9, 2.75)
 const GRIND_STROKE := 0.05                        ## m — ostrze przesuwa się wzdłuż tarczy tam i z powrotem
 const GRIND_RATE := 1.3                           ## przesunięć na sekundę (tools/bake_sfx.py GRIND_RATE — pętla dźwięku ma 4 przesunięcia)
 const GRIND_SPINUP := 0.9                         ## s rozruchu silnika: ostrze już przy tarczy, styk, iskry i pętla dźwięku po nim (bake_sfx.py)
@@ -550,7 +551,7 @@ func lathe_anchors() -> Dictionary:
 		if n != null and is_instance_valid(n):
 			rods.append(n.global_position + Vector3(len * (0.5 if i == 0 else 0.42), 0.0, 0.0))
 	return {"chuck": root.to_global(_at(0, LATHE_AXIS) + Vector3(-0.5 * PX, 3.2 * PX, 0.0)), "rods": rods,
-		"wheel": root.to_global(_at(2, GRIND_AT + Vector3(0.0, 2.6, -1.4)))}                  # L4: nad prawą tarczą szlifierki
+		"wheel": root.to_global(_at(2, GRIND_AT + Vector3(0.0, 3.0, -1.4)))}                  # L4: nad prawą tarczą szlifierki
 
 # ---------------------------------------------------------------- pracownia
 
