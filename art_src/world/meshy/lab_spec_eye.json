@@ -1,0 +1,8 @@
+{
+ "task": "01a246ae-ca26-7378-8cd1-32b23f864254",
+ "ai_model": "latest",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
+ "source_image": "lab_spec_eye_source.png",
+ "credits": 35
+}

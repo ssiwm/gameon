@@ -15,8 +15,9 @@ const PLATES := {
 	"lathe": ["06", "ТОКАРНЫЙ СТАНОК 1К62 · ИНВ. № 86/0106"],
 	"locker": ["07", ""],
 }
-## Napis pieczątki po udanej operacji (fioletowy tusz na karcie).
-const STAMPS := {"bench": "FITTED", "service": "SERVICED", "press": "ORDERED", "pyro": "ISSUED", "lab": "RESEARCHED", "lathe": "ACCEPTED",
+## Napis pieczątki po udanej operacji (fioletowy tusz na karcie). Pracownia: badanie przyjęte (gotowe po misji) — PRZYJĘTO jak zlecenie
+## tokarki; ZBADANO stoi przy części już zbadanej (LAB_CLARITY_PLAN.md P1, `service_view.gd` `_present_lathe`).
+const STAMPS := {"bench": "FITTED", "service": "SERVICED", "press": "ORDERED", "pyro": "ISSUED", "lab": "ACCEPTED", "lathe": "ACCEPTED",
 	"locker": "ENTERED"}
 const STEEL := Color("34352f")
 const STEEL_HI := Color("4a4b43")

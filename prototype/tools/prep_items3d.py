@@ -161,6 +161,20 @@ TRIPO_MODELS = {
     # i ławy (`reload_bench`, `ammo_shelf`, `pyro_bench`, `expl_locker`, `lab_desk`, `specimen_case`, `clean_bench`, `parts_cabinet`,
     # `locker_row`, `locker_bench`, `gunsmith_bench`, `scrap_bin`) od 1.7.716 buduje tools/station_furniture.py (STATION_ASSETS_PLAN.md);
     # źródła z Meshy zostają w art_src/world/meshy/ — prasa i aparatura pracowni są z nich wycinane.
+    # pracownia (LAB_CLARITY_PLAN.md P2, 2026-12-05): preparaty do słojów (6–9 cm, rodzaj wg numeru słoja) i części badane na tacy bez modelu
+    # broni (cewka LR-7, kanister HKM-9, głowice WRATH-4, moduł SPECTER-1) — Meshy jak szlifierka; station_state3d.gd dopasowuje skalę do słoja
+    # i tacy, tu tylko rząd wielkości i budżet trójkątów (małe przedmioty z bliska pod lampą biurka)
+    "lab_spec_embryo": ("../meshy/lab_spec_embryo.glb", "-Y", 0.9, 8000),
+    "lab_spec_tentacle": ("../meshy/lab_spec_tentacle.glb", "-Y", 0.9, 8000),
+    "lab_spec_organ": ("../meshy/lab_spec_organ.glb", "-Y", 0.9, 8000),
+    "lab_spec_eye": ("../meshy/lab_spec_eye.glb", "-Y", 0.9, 8000),
+    "lab_spec_claw": ("../meshy/lab_spec_claw.glb", "-Y", 0.9, 8000),
+    "lab_spec_root": ("../meshy/lab_spec_root.glb", "-Y", 0.9, 8000),
+    "lab_part_lr7_coil": ("../meshy/lab_part_lr7_coil.glb", "-Y", 1.3, 8000),
+    "lab_part_hkm_mix": ("../meshy/lab_part_hkm_mix.glb", "-Y", 1.0, 8000),
+    "lab_part_g4_heavy": ("../meshy/lab_part_g4_heavy.glb", "-Y", 1.4, 8000),
+    "lab_part_g4_cluster": ("../meshy/lab_part_g4_cluster.glb", "-Y", 1.4, 8000),
+    "lab_part_w1_over": ("../meshy/lab_part_w1_over.glb", "-Y", 1.5, 8000),
     "stool_metal": ("../polyhaven/metal_stool_02.glb", "-Y", 5.5, 2500),
     "pyro_ext": ("../polyhaven/korean_fire_extinguisher_01.glb", "-Y", 3.4, 3000),
     "barrel_n": ("../polyhaven/barrel_03.glb", "-Y", 7.75, 2500, 11.4),

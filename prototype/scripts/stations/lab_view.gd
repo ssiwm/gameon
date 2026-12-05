@@ -25,29 +25,13 @@ var _lathe_lines: Array = []
 func _init(panel: Control) -> void:
 	ui = panel
 
-## Pracownia i tokarka (ST-05, ST-06): prawa kolumna (słoje z próbkami i odczyt części / zlecenie na szpikulcu) i szlifierka pod kaflami.
+## Pracownia i tokarka (ST-05, ST-06): prawa kolumna (odczyt części; od LAB_CLARITY_PLAN.md P1 ukryta) i tablica pod kaflami.
 func _build_lab_lathe(left: VBoxContainer, body: HBoxContainer) -> void:
 	ui._arms_side = VBoxContainer.new()
 	ui._arms_side.add_theme_constant_override("separation", 10)
 	ui._arms_side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	ui._arms_side.visible = false
 	body.add_child(ui._arms_side)
-	var jp = PanelContainer.new()
-	jp.add_theme_stylebox_override("panel", UiTheme.paper_box())      # rejestr próbek: kartka dziennika z ryciną słojów (E4)
-	var jv = VBoxContainer.new()
-	jv.add_theme_constant_override("separation", 3)
-	jp.add_child(jv)
-	ui._jars_cap = Widgets.Pen.typed("", 9)
-	jv.add_child(ui._jars_cap)
-	ui._jars = LabArt.Jars.new()
-	ui._jars.paper = true
-	ui._jars.custom_minimum_size.y = 116
-	jv.add_child(ui._jars)
-	ui._jars_rows = VBoxContainer.new()
-	ui._jars_rows.add_theme_constant_override("separation", 0)
-	jv.add_child(ui._jars_rows)
-	ui._arms_side.add_child(jp)
-	jp.set_meta("lab", true)
 	ui._printout = PanelContainer.new()                      # odczyt części: wydruk z perforacją
 	ui._printout.add_theme_stylebox_override("panel", LabArt.printout_box())
 	ui._printout.add_child(LabArt.Perforation.new())
@@ -314,7 +298,7 @@ func _on_research_result(id: String, ok: bool, reason: String) -> void:
 		"ok":
 			ui._say(tr("%s: research started — ready after the next mission.") % nm, UiTheme.OK)
 			ui._success_fx()
-			(ui._jars as LabArt.Jars).hear(1.0 if randf() < 0.5 else -1.0)  # D2a: próbki „słyszą” pracę pracowni
+			_hear_jars()                                            # D2a: preparaty w słojach „słyszą” pracę pracowni (P3)
 		"samples":
 			ui._say(tr("Not enough samples (%d needed) — elites and bosses drop them.") % cost.x, UiTheme.DANGER)
 		"poor":
@@ -332,6 +316,12 @@ func _on_research_result(id: String, ok: bool, reason: String) -> void:
 			ui._say("Cannot do that.", UiTheme.DANGER)
 	ui._refresh()
 
+## Preparaty w słojach na biurku (station_state3d.gd `hear`) zwracają się w losową stronę — pracownia coś zrobiła.
+func _hear_jars() -> void:
+	var st = ui._station.get_meta("state3d") if ui._station != null and is_instance_valid(ui._station) and ui._station.has_meta("state3d") else null
+	if st != null:
+		st.hear(1.0 if randf() < 0.5 else -1.0)
+
 ## Geoda otwarta (Scrap.geode_opened, u każdego peera): otwierający widzi wynik na karcie, reszta tylko odświeża tablicę.
 func _on_geode_opened(res: Dictionary) -> void:
 	if not ui._open:
@@ -341,7 +331,7 @@ func _on_geode_opened(res: Dictionary) -> void:
 			"ok":
 				ui._say(tr("Geode cracked open") + " — " + Scrap.geode_text(res), UiTheme.OK)
 				ui._success_fx()
-				(ui._jars as LabArt.Jars).hear(1.0 if randf() < 0.5 else -1.0)
+				_hear_jars()
 			"none":
 				ui._say(tr("No geodes — dig them out of ore veins."), UiTheme.MUTED)
 			"station":
@@ -366,31 +356,75 @@ func build_lathe_labels() -> void:
 
 ## Część pod kursorem karty tokarki ("" — szlifierka albo brak).
 func _lathe_pick() -> String:
-	if ui._grind:
+	if ui._grind and ui._mode == "lathe":
 		return ""
 	var ops: Array = ui._options(int(ui.LIST[ui._sel]))
 	return String(ops[ui._opt].get("id", "")) if ui._opt >= 0 and ui._opt < ops.size() else ""
 
 ## L3: etykiety nad tokarką (co klatkę z workshop_ui.gd, jak `sync_labels` konserwacji): tylko zakładka TOKARKA, karta na miejscu.
+## Pracownia (LAB_CLARITY_PLAN.md P3–P4) tak samo: „PRÓBKI n” nad słojami, „PRACOWNIA n / 2” nad tacą i badane części; część spod kursora
+## karty leży przygaszona obok tacy.
 func sync_lathe_labels() -> void:
 	if lathe_labels == null:
 		return
-	var st = ui._station.get_meta("state3d") if ui._open and ui._mode == "lathe" and ui._station != null and is_instance_valid(ui._station) \
+	var lab: bool = ui._mode == "lab"
+	var st = ui._station.get_meta("state3d") if ui._open and ui._mode in ["lathe", "lab"] and ui._station != null and is_instance_valid(ui._station) \
 		and ui._station.has_meta("state3d") else null
-	var anchors: Dictionary = st.lathe_anchors() if st != null else {}
+	if st != null and lab:
+		st.set_lab_pick(_lab_pick())
+	var anchors: Dictionary = (st.lab_anchors() if lab else st.lathe_anchors()) if st != null else {}
 	lathe_labels.visible = not anchors.is_empty() and ui._slide <= 0.0 and ui._card.modulate.a > 0.98 and ui.size.y > 0.0
 	if not lathe_labels.visible:
 		return
-	var gw: int = int(ui.LIST[ui._sel]) if ui._grind else -1
+	var gw: int = int(ui.LIST[ui._sel]) if ui._grind and not lab else -1
 	var gk := String(Weapons.def(gw).key) if gw >= 0 else ""
-	var sig := "%d|%s|%s|%s|%d" % [Scrap.lathe.size(), ",".join(Scrap.lathe), _lathe_pick(), gk, int(Profile.edge_of(gk)) if gk != "" else -1]
+	var jobs: Array = Scrap.research if lab else Scrap.lathe
+	var sig := "%s|%d|%s|%s|%s|%d|%d" % [ui._mode, jobs.size(), ",".join(jobs), _lathe_pick(), gk, int(Profile.edge_of(gk)) if gk != "" else -1, Scrap.samples]
 	if sig != _lathe_sig:
 		_lathe_sig = sig
 		for e in lathe_btns:
 			(e[0] as Node).queue_free()
 		lathe_btns.clear()
-		_lathe_build(gk)
+		if lab:
+			_lab_build()
+		else:
+			_lathe_build(gk)
 	_lathe_place(anchors)
+
+## Część spod kursora karty pracowni, której jeszcze nie ma (bez badania, schematu, zlecenia i wykonania) — "" inaczej.
+func _lab_pick() -> String:
+	var id := _lathe_pick()
+	if id == "" or Scrap.research.has(id) or Scrap.schematics.has(id) or Scrap.lathe.has(id) or Scrap.has_part(id):
+		return ""
+	return id
+
+## P3–P4: etykiety pracowni — próbki nad słojami, zajęte stanowiska nad tacą, każda badana część z terminem.
+func _lab_build() -> void:
+	var pick := _lathe_pick()
+	var sb := Button.new()
+	sb.focus_mode = Control.FOCUS_NONE
+	sb.text = tr("SAMPLES %d") % Scrap.samples
+	Widgets.world_label(sb, false)
+	sb.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
+	lathe_labels.add_child(sb)
+	lathe_btns.append([sb, "jars"])
+	var head := Button.new()
+	head.focus_mode = Control.FOCUS_NONE
+	head.text = tr("LAB %d / %d") % [Scrap.research.size(), Scrap.LAB_SLOTS]
+	Widgets.world_label(head, false)
+	head.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
+	lathe_labels.add_child(head)
+	lathe_btns.append([head, "tray"])
+	for i in Scrap.research.size():
+		var id := String(Scrap.research[i])
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.text = tr("%s · after the mission") % tr(String(Parts.get_part(id).get("name", id)))
+		Widgets.world_label(b, id == pick)
+		b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
+		b.pressed.connect(_pick_lathe_job.bind(id))
+		lathe_labels.add_child(b)
+		lathe_btns.append([b, i])
 
 ## L3–L4: etykiety — szlifierka: ostrze wybranej broni nad tarczą (czerwona kropka, gdy tępe); tokarka: zajęte pozycje i zlecenia.
 func _lathe_build(gk: String) -> void:

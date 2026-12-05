@@ -221,9 +221,6 @@ var _arms_detail: VBoxContainer       ## zawartość karty broni (kolejność: a
 var _cork: Control                    ## pracownia: tablica korkowa z łańcuchem kroków
 var _dossier_head: Label              ## pracownia: nagłówek akt Obiektu 86
 var _redacted: Control                ## pracownia: linia akt z zaczernieniami
-var _jars: Control                    ## pracownia: słoje z próbkami (D2a)
-var _jars_cap: Label
-var _jars_rows: VBoxContainer         ## pracownia: wpisy rejestru próbek pod słojami (E4)
 var _lab_board: PanelContainer        ## pracownia: tablica PROJEKTY pod kaflami (miejsca badań, schematy, co zostało na każdą broń)
 var _lab_board_cap: Label
 var _lab_board_rows: VBoxContainer
