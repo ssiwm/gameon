@@ -1,6 +1,6 @@
 # Pracownia — od frontu, karta jak tokarka, próbki i badane części w świecie z Meshy (pakiet ławy dla ST-05)
 
-**Stan (2026-12-05):** plan do zatwierdzenia (§3, D1–D8 — rekomendacje pogrubione). Podstawa: 1.7.784 (PR #937 — nowa szlifierka).
+**Stan (2026-12-05):** plan zatwierdzony wg rekomendacji (§3, D1–D8 — wybory pogrubione). Podstawa: 1.7.784 (PR #937 — nowa szlifierka).
 Przenosi na pracownię to, co dostały ława (`BENCH_WORLD_PLAN.md`, `BENCH_CLARITY_PLAN.md`, `SUPPLY_CLARITY_PLAN.md`), stół konserwacji
 (`SERVICE_CLARITY_PLAN.md`) i tokarka (`LATHE_CLARITY_PLAN.md`): stanowisko od frontu w wolnym pasie, papierowa karta stałej szerokości
 z boku, każda informacja raz, porównanie słupkami, etykiety i stan w świecie, postać poza kadrem. Do tego modele z Meshy: preparaty
@@ -34,9 +34,9 @@ geody i rozstrzyganie przez serwer zostają.
 4. Stan pracowni widać w świecie, także u kolegów: słoje z preparatami (liczba próbek), część na tacy przy każdym zajętym stanowisku badań.
 5. W świecie tylko 3D: preparaty i części jako modele, bez znaczków rysowanych w 2D.
 
-## 3. Decyzje (rekomendacje pogrubione)
+## 3. Decyzje (zatwierdzone 2026-12-05 wg rekomendacji — pogrubione)
 
-| # | Pytanie | Opcje | Rekomendacja |
+| # | Pytanie | Opcje | Decyzja |
 |---|---|---|---|
 | D1 | Karta | (a) **papierowa karta stałej szerokości z boku (skórka konserwacji i tokarki), zakładki broni, wiersz na część**; (b) kafle jak dziś | (a) |
 | D2 | Bronie bez czynności | (a) **zakładki tylko dla kupionych broni specjalnych; reszta jedną linijką „+3 kup przy ławie · +2 w późniejszej strefie”**; (b) wszystkie zakładki, niedostępne przygaszone | (a) |
