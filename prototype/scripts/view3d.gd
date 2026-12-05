@@ -2785,7 +2785,7 @@ func _sync_station_props() -> void:
 
 ## Stan stanowisk w świecie (WORKSHOP_IMMERSION_PLAN.md R4, station_state3d.gd): pudełka na prasie, przedmiot w tokarce, słoje w pracowni,
 ## broń w imadle, kartka na szafce — przebudowa tylko przy zmianie `Scrap` / `Profile`, obrót wałka co klatkę.
-const STATE_MODES := ["press", "lathe", "lab", "bench", "service", "locker"]      ## service — broń pracującego na stole (I1)
+const STATE_MODES := ["press", "lathe", "lab", "bench", "service", "locker", "pyro"]      ## service — broń pracującego na stole (I1); pyro — przedmioty karty (PYRO_CLARITY_PLAN.md D6)
 var _station_state := {}                    ## id węzła stanowiska → StationState3D
 
 func _sync_station_state(delta: float) -> void:

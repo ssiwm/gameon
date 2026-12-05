@@ -1,0 +1,8 @@
+{
+ "task": "01a247ba-065f-75a6-9d99-b1d0f7c3323a",
+ "ai_model": "latest",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
+ "source_image": "pyro_40mm_source.png",
+ "credits": 35
+}

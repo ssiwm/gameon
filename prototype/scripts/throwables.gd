@@ -29,30 +29,35 @@ const KINDS := {
 		"mode": "throw", "name": "FRAG", "full": "Fragmentation grenade", "issue": 1, "price": 100, "max": 4, "fuse": 1.8,
 		"radius": 64.0, "damage": 90.0,                      # 4 m, 90 w środku (spadek do 50% na brzegu — Combat.BLAST_EDGE)
 		"color": Color(0.5, 0.72, 0.4),
+		"role": "Shrapnel for a group of enemies at close range.",  # PYRO_CLARITY_PLAN.md D5: jedno zdanie pod nazwą na karcie (liczby są na schemacie)
 		"note": "Blast 4 m, 90 damage. Fuse 1.8 s. Hurts the squad too.",
 	},
 	"phos": {
 		"mode": "throw", "name": "PHOS", "full": "Phosphorus grenade", "issue": 0, "price": 150, "max": 3, "fuse": 1.3,
 		"field_life": 15.0, "field_patches": 3, "noise": 3.0,   # pole ognia 15 s (3 plamy obok siebie) — mur dla Trzosków, Ślepców i Skoczków
 		"color": Color(1.0, 0.85, 0.5),
+		"role": "A wall of fire: burns enemies and keeps shy ones back.",
 		"note": "A field of fire for 15 s. Burns enemies, blocks shy ones, does not hurt the squad.",
 	},
 	"smoke": {
 		"mode": "throw", "name": "SMOKE", "full": "Smoke grenade", "issue": 0, "price": 80, "max": 3, "fuse": 1.0,
 		"cloud_life": 12.0, "noise": 2.0,                      # chmura 12 s: wrogowie nie widzą przez nią celu (enemy.gd `_clear_line`)
 		"color": Color(0.7, 0.72, 0.75),
+		"role": "Cover for a retreat or a revive.",
 		"note": "A cloud for 12 s. Enemies cannot see through it. Sound still carries.",
 	},
 	"mine": {
 		"mode": "place", "name": "MINE", "full": "Directional mine", "issue": 0, "price": 140, "max": 3,
 		"arm": 1.0, "range": 84.0, "half_deg": 38.0, "damage": 120.0, "noise": 10.0,
 		"color": Color(0.9, 0.35, 0.3),
+		"role": "Guards a door or a corridor — fires at the first awake enemy.",
 		"note": "Placed facing your aim. Arms in 1 s, fires 120 damage in a 76° cone at the first awake enemy. Spares the squad.",
 	},
 	"charge": {
 		"mode": "place", "name": "CHARGE", "full": "Demolition charge", "issue": 0, "price": 250, "max": 2, "fuse": 4.0,
 		"radius": 80.0, "damage": 150.0, "noise": 20.0,
 		"color": Color(1.0, 0.7, 0.25),
+		"role": "Breaks brick walls and wounds a boss.",
 		"note": "Fuse 4 s, blast 5 m, 150 damage. Breaks brick walls, wounds a boss. Loudest item. Hurts the squad.",
 	},
 	"medkit": {

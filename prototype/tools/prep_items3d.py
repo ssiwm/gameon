@@ -47,9 +47,11 @@ TRIPO_MODELS = {
     "ammo": ("ammo.glb", "+X", 10.4, 4000, 8.6),
     "supply": ("supply.glb", "+X", 16.8, 5000, 10.5),
     "flare_box": ("flare_box.glb", "+X", 14.4, 5000, 12.8),
-    "frag": ("frag.glb", "+X", 5.8, 3000, 7.2),
-    "phos": ("phos.glb", "+X", 5.6, 3000, 11.6),
-    "smoke": ("smoke.glb", "+X", 5.6, 3000, 11.6),
+    # granaty od PYRO_CLARITY_PLAN.md P2 (2026-12-05): TRELLIS 2 lokalnie z obrazów Flux (art_src/world/trellis/*_source.png) zamiast
+    # pierwszej partii Tripo — z bliska na stole pirotechnicznym i w ręku; ta sama ramka w świecie
+    "frag": ("../trellis/pyro_frag.glb", "-Y", 5.8, 6000, 7.2),
+    "phos": ("../trellis/pyro_phos.glb", "-Y", 5.6, 6000, 11.6),
+    "smoke": ("../trellis/pyro_smoke.glb", "-Y", 5.6, 6000, 8.4),        # TRELLIS: wyższy niż Tripo — ramka wysokości (test_proportions)
     "stool": ("stool.glb", "-Y", 9.6, 5000, 10.5),
     "bones": ("bones.glb", "-Y", 17.7, 5000, 8.0),
     "flare": ("flare.glb", "-Y", 3.4, 2000, 15.8),
@@ -60,8 +62,8 @@ TRIPO_MODELS = {
     "board": ("board.glb", "+X", 60.0, 5000, 40.0),
     "results_board": ("results_board.glb", "+X", 116.0, 5000, 66.0, True, 5.0),
     "lamp": ("lamp.glb", "-Y", 9.5, 4000, 11.7),
-    "mine": ("mine.glb", "+X", 15.7, 4000, 9.4),
-    "charge": ("charge.glb", "+X", 13.0, 4000, 8.5),
+    "mine": ("../trellis/pyro_mine.glb", "-Y", 15.7, 8000, 9.4),           # PYRO_CLARITY_PLAN.md P2: TRELLIS 2 (jak granaty)
+    "charge": ("../trellis/pyro_charge.glb", "-Y", 9.0, 8000, 8.5),        # po poziomowaniu (LEVEL) długość wzdłuż X
     "defib": ("defib.glb", "+X", 17.3, 5000, 10.3),
     # SOWA i zestaw czyszczący (SUPPLY_CLARITY_PLAN.md A3, 2026-12-03): z Meshy (obraz z Flux → image-to-3D, art_src/world/meshy/) — stoją
     # frontem do kamery na ławie ZAOPATRZENIE, blisko obiektywu: gęstsza siatka i tekstury 2K (BENCH_2K)
@@ -182,6 +184,9 @@ TRIPO_MODELS = {
     "press_box_12": ("../meshy/press_box_12.glb", "-Y", 1.3, 6000),
     "press_block_762": ("../meshy/press_block_762.glb", "-Y", 1.6, 10000),
     "press_tray_12": ("../meshy/press_tray_12.glb", "-Y", 1.8, 12000),
+    # stół pirotechniczny (PYRO_CLARITY_PLAN.md D7): nabój 40 mm z Meshy (obraz Flux skrócony do proporcji 40×46 mm) — jeden model dla śrutu,
+    # flary i dymu, pasek rodzaju dokłada station_state3d.gd; skalę dopasowuje PYRO_SIZE
+    "pyro_40mm": ("../meshy/pyro_40mm.glb", "-Y", 0.55, 6000),
     "stool_metal": ("../polyhaven/metal_stool_02.glb", "-Y", 5.5, 2500),
     "pyro_ext": ("../polyhaven/korean_fire_extinguisher_01.glb", "-Y", 3.4, 3000),
     "barrel_n": ("../polyhaven/barrel_03.glb", "-Y", 7.75, 2500, 11.4),
@@ -192,12 +197,16 @@ TRIPO_MODELS = {
 # podłoga chropowatości rekwizytów z Tripo: ich ORM bywa gładki jak lakier (beczka 0,24, flara 0,16, fosfor 0,05) — w snopie latarki
 # z mapą normalnych dawało to migające „światełka” (aliasing odblasku); r' = lo + r·(1 − lo) zachowuje wzór, podnosi dół skali
 ROUGH_FLOOR = {"barrel": 0.5, "ammo": 0.4, "flare": 0.35, "phos": 0.35, "lathe": 0.3}   # tokarka z Meshy (2026-12): chromowane gałki suportu przepalały się w lampie stanowiska
-EMISSIVE = {"mine": "led", "charge": "led", "defib": "led", "scanner": "screen", "lamp": "bulb", "stake": "led"}   # screen: zielony luminofor ekranu SOWY (A3)
+# mina i ładunek od PYRO_CLARITY_PLAN.md P2 bez diod w modelu (dioda miny to kropka w view3d.gd) — brązowy papier ładunku świeciłby jak dioda
+EMISSIVE = {"defib": "led", "scanner": "screen", "lamp": "bulb", "stake": "led"}   # screen: zielony luminofor ekranu SOWY (A3)
 # modele stanowisk Kryjówki (WORKSHOP_IMMERSION_PLAN.md R1: kamera na blat, mebel na pół wysokości ekranu): tekstury 2K i gęstsza siatka
 # (30–60 tys. trójkątów; Godot liczy LOD-y przy imporcie). Przy 1K i 6–14 tys. z ok. 1,2 mln trójkątów źródła Meshy z bliska widać było
 # płaskie ścianki („zmięta folia”) i rozmyte tekstury (2026-11-28, STATION_ASSETS_PLAN.md).
 ## SUPPLY_CLARITY_PLAN.md A2: szablon na boku bryły z Tripo (napis, kolor liniowy) — apteczka zapasu drużyny różni się od opatrunku (A1)
 SIDE_STENCIL = {"medkit": ("АПТЕЧКА", (0.42, 0.035, 0.03))}
+## Źródła przechylone przez TRELLIS (wzniesienie kamery konceptu odtworzone jako przechył bryły): poziomowanie po osiach głównych siatki —
+## najkrótsza oś w górę, najdłuższa wzdłuż X; wartość = dodatkowy obrót wokół Z w stopniach (strona z zapalnikiem ku kamerze).
+LEVEL = {"charge": 0.0}
 STATION_2K = {"lathe", "bench_grinder", "lathe_cart", "drill_chest"}
 # kolor podstawowy razy tyle (liniowo): jasnoszary lakier szlifierki z Meshy (2026-12-05) pod lampą tokarki z bliska wychodził prawie biały
 ALBEDO_GAIN = {"bench_grinder": 0.62}
@@ -480,6 +489,19 @@ def _bounds(obj):
     return vs.min(axis=0), vs.max(axis=0)
 
 
+def _level_matrix(me):
+    """Obrót kładący bryłę płasko: osie główne siatki (PCA wierzchołków) → najdłuższa na X, najkrótsza na Z (zwrot w górę jak w źródle)."""
+    vs = np.array([v.co[:] for v in me.vertices])
+    w, v = np.linalg.eigh(np.cov((vs - vs.mean(axis=0)).T))
+    small, large = v[:, 0], v[:, 2]
+    if small[2] < 0:
+        small = -small
+    if large[0] < 0:
+        large = -large
+    mid = np.cross(small, large)
+    return Matrix((tuple(large) + (0.0,), tuple(mid) + (0.0,), tuple(small) + (0.0,), (0.0, 0.0, 0.0, 1.0)))
+
+
 def build_tripo(name, fname, cam, width_wp, faces, height_wp=None, stretch=False, depth_wp=None):
     # fname może być listą plików: kolejne bryły stoją na poprzedniej (np. radio na biurku), środkiem w osi X, przy tylnej krawędzi
     srcs = [os.path.join(TRIPO, f) for f in (fname if isinstance(fname, (list, tuple)) else [fname])]
@@ -499,9 +521,12 @@ def build_tripo(name, fname, cam, width_wp, faces, height_wp=None, stretch=False
                                                     hi0[1] - hi[1] - 0.08 * (hi0[1] - lo0[1]), hi0[2] - lo[2])))
         parts.append(part)
     obj = _join(parts)
+    me = obj.data
+    if name in LEVEL:
+        me.transform(_level_matrix(me))
+        me.transform(Matrix.Rotation(math.radians(LEVEL[name]), 4, "Z"))
     # strona, z której patrzy wypiek 2D, ma trafić na −Y (ku kamerze gry)
     rot = {"-Y": 0.0, "+Y": 180.0, "+X": -90.0, "-X": 90.0}[cam]
-    me = obj.data
     me.transform(Matrix.Rotation(math.radians(rot), 4, "Z"))
     if name == "handcar":
         reshape_handcar(obj)

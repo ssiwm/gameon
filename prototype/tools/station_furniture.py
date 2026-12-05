@@ -933,7 +933,7 @@ PYRO_BACK = 6.18 * PX                                            # osłona w pł
 def build_pyro_bench():
     """Stół pirotechnika 1,22 m: blat z blachy na ramie z kątowników, półka, z tyłu osłona przeciwodłamkowa z pasem ostrzegawczym
     na przedłużonych nogach. Na blacie szpula lontu na stojaku, tacki z granatami (modele z gry), spłonki na filcu, puszki prochu,
-    granat trzonkowy, lupa, kombinerki i lampka; na półce skrzynki amunicyjne i skrzynia (Poly Haven)."""
+    granat trzonkowy, kombinerki i lampka (przedni pas filcu wolny — przedmioty karty, PYRO_CLARITY_PLAN.md D6); na półce skrzynki amunicyjne i skrzynia (Poly Haven)."""
     plate = tile_mat("plate", "metal_plate", tile=0.9, tint=(1.15, 1.15, 1.1), metal=0.85)
     frame = tile_mat("frame", "green_metal_rust", tile=0.9, tint=(0.36, 0.38, 0.35), rough_k=1.1, mono=True)
     shield = tile_mat("shield", "rusty_metal_sheet", tile=1.0, tint=(0.5, 0.5, 0.48), rough_k=0.95)
@@ -964,7 +964,9 @@ def build_pyro_bench():
         box("body", (W - 0.09, 0.008, 0.028), (cx, ys - 0.007, z), frame, bevel=0.002)
         for k in range(7):
             cyl("body", 0.006, 0.006, (cx - W * 0.42 + k * W * 0.14, ys - 0.012, z), steel, rot=(90.0, 0.0, 0.0), n=10, bevel=0.0015)
-    box("body", (0.62, 0.34, 0.004), (cx - 0.1, yc - 0.07, TOP + 0.002), felt, bevel=0.0015, segs=2, rot=(0.0, 0.0, 2.0))
+    # filc wysunięty do przodu: na nim leżą przedmioty zakładki karty (PYRO_CLARITY_PLAN.md D6, station_state3d.gd PYRO_FRONT — przedni pas
+    # blatu wolny od rekwizytów od x −0,2 do 0,45 m)
+    box("body", (0.66, 0.3, 0.004), (cx - 0.04, yc - 0.15, TOP + 0.002), felt, bevel=0.0015, segs=2, rot=(0.0, 0.0, 1.0))
     # szpula lontu na stojaku z desek, odcinek lontu na blacie
     xs, ysp = cx - W * 0.5 + 0.17, yb - 0.15
     box("body", (0.24, 0.12, 0.016), (xs, ysp, TOP + 0.008), wood, bevel=0.003)
@@ -992,12 +994,12 @@ def build_pyro_bench():
                      rot_z=rz + 37.0 * (i + 2 * j), faces=700)
     tray(cx + 0.02, yc + 0.03, 4, 2, 0.085, "frag", 0.1)
     tray(cx + 0.36, yb - 0.17, 3, 2, 0.1, "smoke", 0.12, rz=15.0)
-    for k in range(6):                                             # spłonki na filcu
-        cyl("body", 0.0036, 0.045, (cx - 0.34 + k * 0.02, yc - 0.12, TOP + 0.0076), copper, rot=(90.0, 0.0, 0.0), n=10, bevel=0.0)
+    for k in range(6):                                             # spłonki na filcu, za rzędem przedmiotów
+        cyl("body", 0.0036, 0.045, (cx - 0.3 + k * 0.02, yc - 0.02, TOP + 0.0076), copper, rot=(90.0, 0.0, 0.0), n=10, bevel=0.0)
     prop("body", PH + "can_rusted.glb", None, (cx + W * 0.5 - 0.1, yc - 0.12, TOP), rot_z=40.0, faces=1500)
     prop("body", PH + "can_rusted.glb", 0.11, (cx + W * 0.5 - 0.24, yc - 0.2, TOP), rot_z=-70.0, faces=1500)
-    prop("body", PH + "stick_grenade.glb", None, (cx - 0.16, yc - 0.21, TOP), rot=(0.0, 90.0, 0.0), rot_z=6.0, faces=1500)
-    prop("body", PH + "magnifying_glass_01.glb", None, (cx + 0.2, yc - 0.22, TOP), rot=(90.0, 0.0, 0.0), rot_z=-30.0, faces=1500)
+    # granat trzonkowy z przedniego pasa przeniesiony za tackę z granatami, lupa zdjęta (pas dla przedmiotów karty)
+    prop("body", PH + "stick_grenade.glb", None, (cx - 0.12, yb - 0.08, TOP), rot=(0.0, 90.0, 0.0), rot_z=4.0, faces=1500)
     prop("body", PH + "tongue_groove_pliers.glb", None, (cx - W * 0.5 + 0.12, yc - 0.18, TOP), rot_z=60.0, faces=2000)
     prop("body", PH + "desk_lamp_arm_01.glb", None, (cx + W * 0.5 - 0.09, yb - 0.07, TOP), rot_z=160.0, faces=4000, tint=(0.22, 0.27, 0.2))
     # półka: skrzynki amunicyjne, skrzynia, puszka

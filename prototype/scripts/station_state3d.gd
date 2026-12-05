@@ -6,6 +6,7 @@ extends RefCounted
 ## - tokarka: przedmiot w uchwycie kręci się, gdy jest zlecenie (`Scrap.lathe`); każde następne zlecenie to wałek czekający na łożu
 ##   przed konikiem (LATHE_CLARITY_PLAN.md L3, D4) — zajęte pozycje tokarki widać w świecie, także u kolegów;
 ## - pracownia: słoje z próbkami wg banku (`Scrap.samples`), geoda na blacie (`Scrap.geodes`);
+## - stół pirotechniczny (PYRO_CLARITY_PLAN.md D6): przedmioty zakładki karty u pracującego lokalnie na przednim pasie blatu, jak ława Z5;
 ## - ława: nowa, nieobejrzana część drużyny — broń gracza z jego montażem stoi w imadle, a część leży obok (`Profile.is_new("part:…")`);
 ## - szafka: drzwi szafki lokalnego gracza uchylają się i jest na nich kartka, gdy ma odblokowany, nieobejrzany perk albo wolny slot i perk
 ##   do założenia (drzwi `locker_row` to osobne węzły `door_0` … `door_3` z początkiem w osi zawiasu, tools/station_furniture.py).
@@ -29,6 +30,7 @@ const MountJob := preload("res://scripts/mount_job.gd")
 const MountTable := preload("res://scripts/mount_table.gd")
 const Ammo := preload("res://scripts/ammo.gd")
 const SupplyArt := preload("res://scripts/station_supply_art.gd")
+const Throwables := preload("res://scripts/throwables.gd")
 
 const PX := Level3D.PX
 const ITEMS := "res://art/items3d/%s.glb"
@@ -85,7 +87,18 @@ const ITEMS_X := -1.5
 const ITEMS_FRONT := Vector3(0.0, 13.1, 4.0)
 const ITEMS_GAP := 0.09                            ## m między przedmiotami
 const ITEM_SIZE := {"medkit": 0.30, "scanner": 0.20, "cleankit": 0.27, "defib": 0.28}
-const ITEM_MODELS := {"medkit": "medkit", "scanner": "scanner", "cleankit": "cleankit", "defib": "defib"}
+const ITEM_MODELS := {"medkit": "medkit", "scanner": "scanner", "cleankit": "cleankit", "defib": "defib",
+	"ammo_40buck": "pyro_40mm", "ammo_40illum": "pyro_40mm", "ammo_40smoke": "pyro_40mm"}
+## PYRO_CLARITY_PLAN.md D6: przedmioty zakładki stołu pirotechnicznego leżą rzędem na przednim pasie blatu (pyro_bench, station_furniture.py:
+## blat 0,72 m, przednia krawędź z 1,99 px, filc do z 1,5 px; środek rzędu na x PYRO_ITEMS_X) w naturalnej wielkości, odrobinę ponad naturę
+## (czytelne z kadru) — najdłuższy wymiar w metrach; przedmiot bez zapasu przygaszony; nabój 40 mm z paskiem w kolorze rodzaju (D7)
+const PYRO_ITEMS_X := 1.0
+const PYRO_FRONT := Vector3(0.0, 8.83, 1.6)
+const PYRO_SIZE := {"frag": 0.12, "phos": 0.14, "smoke": 0.14, "mine": 0.22, "charge": 0.21, "ammo_40buck": 0.11, "ammo_40illum": 0.11,
+	"ammo_40smoke": 0.11}
+const PYRO_GAP := 0.07
+const PYRO_DIM := 0.42                             ## jasność przedmiotu bez zapasu (nakładka mnożąca; przezroczystość robiła z małych brył szkło)
+const BAND_AT := 0.6                               ## wysokość paska na naboju 40 mm (ułamek wysokości — na głowicy nad łuską)
 const LOCKER_N := 4                                ## locker_row: szafek w rzędzie (station_furniture.py LOCKER_N)
 const LOCKER_W := 0.476 / PX                       ## szerokość szafki [px modelu] (LOCKER_W)
 const LOCKER_X0 := -LOCKER_N * LOCKER_W * 0.5      ## lewy brzeg rzędu [px modelu]
@@ -131,6 +144,8 @@ var bench_item_sel := ""                     ## Z5: wybrany przedmiot (poświata
 var bench_item_glow := true                  ## Z5: „Reduce effects” — bez poświaty
 var _item_nodes := {}                        ## Z5: rodzaj → węzeł przedmiotu na blacie
 var _item_glow: ShaderMaterial
+var _item_dim: StandardMaterial3D            ## D6: nakładka przygaszenia przedmiotu bez zapasu
+var bench_item_dim: Array = []               ## D6: rodzaje bez zapasu na stole pirotechnicznym (przygaszone)
 var bench_preview := ""                      ## BENCH_WORLD_PLAN.md B2: część pod kursorem karty ARMS leży na filcu (tylko u pracującego lokalnie, D4)
 var _preview_node: Node3D
 var _mount_act := ""                         ## `station_act` montażu, z którego zbudowano `mount`
@@ -359,6 +374,8 @@ func _rebuild() -> void:
 			if p == null or not _build_worker_vise(p):
 				_build_bench()
 			_place_items()                                       # Z5: przedmioty zakładki ZAOPATRZENIE na blacie
+		"pyro":
+			_place_items()                                       # PYRO_CLARITY_PLAN.md D6: przedmioty zakładki karty na blacie
 		"service":
 			var p := worker()
 			if p != null:
@@ -930,6 +947,10 @@ func _place_preview() -> void:
 ## Z5: przedmioty `kinds` z zakładki ZAOPATRZENIE na blacie ([] — zabiera), `sel` świeci (gdy `glow`); karta woła co klatkę, przebudowa tylko
 ## przy zmianie listy, poświata przy zmianie wyboru.
 func set_bench_items(kinds: Array, sel: String, glow := true) -> void:
+	var dim: Array = kinds.filter(func(k: String) -> bool: return mode == "pyro" and Arsenal.get_throwable(k) <= 0)
+	if dim != bench_item_dim:
+		bench_item_dim = dim
+		_dim_items()
 	if kinds != bench_items or (not kinds.is_empty() and _item_nodes.values().any(func(n) -> bool: return not is_instance_valid(n))):
 		bench_items = kinds.duplicate()
 		bench_item_sel = sel
@@ -953,11 +974,13 @@ func _place_items() -> void:
 	var gun := bench_gun_node()                                    # A3: przy przedmiotach imadło puste — blat w całej głębi dla przedmiotów
 	if gun != null:                                                # w naturalnej wielkości (zestaw z otwartym wiekiem wchodził w broń)
 		gun.visible = bench_items.is_empty()
-	if bench_items.is_empty() or mode != "bench" or holder == null or not is_instance_valid(holder):
+	if bench_items.is_empty() or mode not in ["bench", "pyro"] or holder == null or not is_instance_valid(holder):
 		return
+	var pyro := mode == "pyro"
+	var gap := PYRO_GAP if pyro else ITEMS_GAP
 	var nodes: Array = []
 	var total := 0.0
-	var front := _at(0, ITEMS_FRONT)
+	var front := _at(0, PYRO_FRONT if pyro else ITEMS_FRONT)
 	for k in bench_items:
 		var m := _model(String(ITEM_MODELS.get(String(k), String(k))))
 		if m == null:
@@ -965,28 +988,63 @@ func _place_items() -> void:
 		holder.add_child(m)
 		var b := _bounds_in(m, holder)
 		var longest := maxf(b.size.x, maxf(b.size.y, b.size.z))
-		m.scale *= float(ITEM_SIZE.get(String(k), 0.25)) / maxf(longest, 0.001)
+		m.scale *= float((PYRO_SIZE if pyro else ITEM_SIZE).get(String(k), 0.25)) / maxf(longest, 0.001)
 		m.name = "Supply_%s" % String(k)
 		nodes.append([String(k), m])
 		total += _bounds_in(m, holder).size.x
-	total += ITEMS_GAP * maxf(0.0, nodes.size() - 1.0)
-	var x := _at(0, Vector3(ITEMS_X, 0.0, 0.0)).x - total * 0.5
+	total += gap * maxf(0.0, nodes.size() - 1.0)
+	var x := _at(0, Vector3(PYRO_ITEMS_X if pyro else ITEMS_X, 0.0, 0.0)).x - total * 0.5
 	for e in nodes:
 		var m: Node3D = e[1]
 		var b := _bounds_in(m, holder)
 		m.position += Vector3(x - b.position.x, front.y + 0.003 - b.position.y, front.z - b.end.z)
-		x += b.size.x + ITEMS_GAP
+		x += b.size.x + gap
 		var piv := Node3D.new()                                    # Z5b: obrót frontem do oka kamery wokół środka podstawy (`face_items`)
 		piv.name = m.name
 		m.name = "Model"
 		holder.add_child(piv)
-		piv.position = Vector3(x - ITEMS_GAP - b.size.x * 0.5, front.y + 0.003, front.z - b.size.z * 0.5)
+		piv.position = Vector3(x - gap - b.size.x * 0.5, front.y + 0.003, front.z - b.size.z * 0.5)
 		holder.remove_child(m)
 		piv.add_child(m)
 		m.position -= piv.position
 		piv.set_meta("base", piv.position)
 		_item_nodes[e[0]] = piv
+		if SupplyArt.TIPS.has(String(e[0])) and Throwables.is_ammo(String(e[0])):
+			_band(piv, m, (SupplyArt.TIPS[String(e[0])] as Array)[1] as Color)
 	_glow_items()
+	_dim_items()
+
+## D7: pasek w kolorze rodzaju naboju 40 mm na głowicy (jeden model z Meshy dla śrutu, flary i dymu) — pierścień tuż nad powierzchnią.
+func _band(piv: Node3D, m: Node3D, col: Color) -> void:
+	var b := _bounds_in(m, piv)
+	var ring := CylinderMesh.new()
+	var r := maxf(b.size.x, b.size.z) * 0.5 * 1.03
+	ring.top_radius = r
+	ring.bottom_radius = r
+	ring.height = maxf(0.006, b.size.y * 0.08)
+	ring.radial_segments = 24
+	var band := _mesh(ring, _mat(col, 0.75), Vector3(b.get_center().x, b.position.y + b.size.y * BAND_AT, b.get_center().z), piv)
+	band.name = "TipBand"
+
+## D6: przedmiot bez zapasu przygaszony (do kupienia), reszta pełna — nakładka mnożąca zamiast przezroczystości (mały granat czy nabój
+## półprzezroczysty wyglądał jak szklany); wybrany przedmiot zamiast niej dostaje poświatę (`_glow_items`).
+func _dim_items() -> void:
+	_glow_items()
+
+func _dim_mat() -> StandardMaterial3D:
+	if _item_dim == null:
+		_item_dim = StandardMaterial3D.new()
+		_item_dim.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_item_dim.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+		_item_dim.albedo_color = Color(PYRO_DIM, PYRO_DIM, PYRO_DIM)
+	return _item_dim
+
+## D6: czy przedmiot leży przygaszony (test `--workshoptest`).
+func item_dimmed(k: String) -> bool:
+	var n := item_node(k)
+	if n == null or _item_dim == null:
+		return false
+	return n.find_children("*", "MeshInstance3D", true, false).all(func(mi: MeshInstance3D) -> bool: return mi.material_overlay == _item_dim)
 
 ## Z5b (co klatkę, supply_view.gd `sync_items`): każdy przedmiot obrócony w poziomie frontem (+z) do oka kamery `eye` (świat 3D) — oko stoi
 ## z boku rzędu, żeby przedmioty trafiły w pas obok karty, a ma widzieć je od frontu jak broń w imadle bokiem.
@@ -1019,8 +1077,9 @@ func _glow_items() -> void:
 		if not is_instance_valid(n):
 			continue
 		var on := bench_item_glow and String(k) == bench_item_sel
+		var ov: Material = _item_glow if on else (_dim_mat() if bench_item_dim.has(String(k)) else null)    # wybrany świeci nawet bez zapasu
 		for mi in n.find_children("*", "MeshInstance3D", true, false):
-			(mi as MeshInstance3D).material_overlay = _item_glow if on else null
+			(mi as MeshInstance3D).material_overlay = ov
 
 ## Z5b: bryła wszystkich przedmiotów na blacie w świecie 3D [m] (kadr ujęcia ZAOPATRZENIE, workshop.gd `supply_shot`); pusta — blat bez przedmiotów.
 func items_box() -> AABB:
