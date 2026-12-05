@@ -711,12 +711,19 @@ func _ui() -> void:
 	station("lab_bench")
 	ui.open("lab")
 	check("pracownia wybiera obsługiwaną broń", ui._sel > 0 and int(ui.LIST[ui._sel]) == Weapons.LR7)
-	check("pracownia ukrywa broń bez operacji", ui._tiles.filter(func(t: Control) -> bool: return t.visible).size() == Scrap.LAB_WEAPONS.size() and not ui._tiles[0].visible)
+	var g4_had := Scrap.unlocked.has(Weapons.GNIEW4)
+	Scrap.unlocked[Weapons.GNIEW4] = true                  # LAB_CLARITY_PLAN.md D2: zakładki tylko kupionych broni specjalnych
+	ui._refresh()
+	var lab_n := Scrap.LAB_WEAPONS.filter(func(k) -> bool: return Scrap.is_unlocked(Weapons.index_of(String(k)))).size()
+	check("pracownia ukrywa broń bez operacji (zakładki %d = kupione specjalne %d)" % [ui._tiles.filter(func(t: Control) -> bool: return t.visible).size(), lab_n],
+		ui._tiles.filter(func(t: Control) -> bool: return t.visible).size() == lab_n and not ui._tiles[0].visible)
 	ui._select(ui.LIST.find(Weapons.GNIEW4))
 	ui.close()
 	ui.open("lab")
 	check("wybór zapamiętany osobno dla stanowiska", int(ui.LIST[ui._sel]) == Weapons.GNIEW4)
 	ui.close()
+	if not g4_had:
+		Scrap.unlocked.erase(Weapons.GNIEW4)
 	Scrap.schematics["lr7_coil"] = true
 	station("lathe_bench")
 	ui.open("lathe")
@@ -2556,29 +2563,45 @@ func _lab_lathe() -> void:
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
 	var samples0 := Scrap.samples
 	Scrap.samples = 4
+	var lr7_had := Scrap.unlocked.has(Weapons.LR7)
+	Scrap.unlocked[Weapons.LR7] = true                             # D2: pracownia i tokarka mają zakładki tylko kupionych broni specjalnych
+	var lab_res := Scrap.research.duplicate()
+	Scrap.research.clear()
 	station("lab_bench")
 	ui.open("lab")
 	ui._select(ui.LIST.find(Weapons.LR7))
-	ui._pick_opt(ui._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_lens"}))
+	ui._pick_opt(ui._options(Weapons.LR7).find({"slot": "muzzle", "id": "lr7_diffuser"}))       # soczewkę wykonały wcześniejsze kroki
 	await frames(2)
 	check("pracownia: łańcuch kroków na korku, 5 kartek", ui._cork.visible and ui._cork.steps.size() == ui.LAB_STEPS.size())
-	check("pracownia: akta Obiektu 86 z zaczernieniem i teczką broni", ui._dossier_head.visible and ui._dossier_head.text.contains("LR-7") and ui._redacted.text.contains("█"))
-	check("pracownia: słoje = próbki (4 z 6), odczyt części na wydruku", ui._jars.count == 4 and ui._printout.visible and ui._printout.is_ancestor_of(ui._d_stats))
-	var fx0 := Settings.reduce_fx
-	Settings.reduce_fx = false
-	ui._jars.hear(1.0)
-	await frames(30)
-	var turned: float = ui._jars.looking()
-	check("pracownia: kształty w słojach obracają się w stronę dźwięku (D2a): %.2f" % turned, turned > 0.1)
-	Settings.reduce_fx = true
-	ui._jars.hear(-1.0)
-	await frames(10)
-	check("pracownia: „Reduce effects” — słoje nie reagują na nowy dźwięk", ui._jars.looking() > 0.0)          # dźwięk z lewej zignorowany
-	Settings.reduce_fx = fx0
+	check("pracownia (P1, D8): jedna linijka akt pod nazwą broni", not ui._dossier_head.visible and ui._redacted.visible and ui._redacted.text.contains("LR-7")
+		and ui._redacted.text.contains("█") and ui._redacted.get_index() == ui._d_title.get_index() + 1)
+	check("pracownia (P1, D1): karta stałej szerokości z boku, zakładki broni zamiast kafli, bez wiersza ławy (%s)" % str([ui._card.custom_minimum_size.x, ui.focus_band(),
+		ui._svc_tabs.visible, ui._arms_left.visible, ui._d_tag.visible, ui._d_tiers.get_index(), ui._redacted.get_index()]),
+		is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75 and ui._svc_tabs.visible and not ui._arms_left.visible
+		and not ui._d_tag.visible and ui._d_tiers.get_index() == ui._redacted.get_index() + 1)
+	var lab_tabs: Array = ui._svc_tabs.get_children().filter(func(t: Control) -> bool: return t.visible)
+	check("pracownia (D2): zakładki tylko kupionych broni specjalnych (%d)" % lab_tabs.size(), not lab_tabs.is_empty()
+		and lab_tabs.all(func(t) -> bool: return Scrap.is_unlocked(t.weapon) and String(Weapons.def(t.weapon).key) in Scrap.LAB_WEAPONS))
+	check("pracownia (D3–D4): bez słojów i wydruku w karcie, słupki „teraz → po” najwyżej trzy", not ui._arms_side.visible and not ui._printout.is_visible_in_tree()
+		and ui._d_stats.get_parent() == ui._arms_detail and ui._d_stats.columns == 1 and ui._d_stats.get_child_count() <= 4)
+	check("pracownia (D3): próbki w nagłówku dziennika", ui._svc_head.code.text == tr("Samples %d · lab %d / %d") % [4, 0, Scrap.LAB_SLOTS])
+	var rc_lens := Scrap.research_cost("lr7_diffuser")
+	check("pracownia (P1, P11): część do zbadania — przycisk z ceną, [%s] na taśmie" % Actions.key("menu_accept"),
+		String(ui._action.get_meta("st", "")) == "ready" and ui._action.modulate.a > 0.5 and ui._hint.text.contains(tr("%s research").replace("%s", "").strip_edges()))
+	Scrap.samples = rc_lens.x - 1
+	ui._refresh()
+	await frames(2)
+	var lens_row := ""
+	for b in ui._d_tiers.get_children():
+		if b is Button and String(b.text).contains(tr(String(Parts.get_part("lr7_diffuser")["name"]))):
+			lens_row = String(b.text)
+	check("pracownia (P1, P11): za mało próbek — powód w wierszu „%s”, bez przycisku i bez [%s] na taśmie" % [lens_row, Actions.key("menu_accept")],
+		lens_row.contains(tr("too few samples · %s (you have %d)").split(" ·")[0]) and ui._action.modulate.a < 0.5
+		and not ui._hint.text.contains(tr("%s research").replace("%s", "").strip_edges()))
+	Scrap.samples = 4
 	ui.close()
+	Scrap.research = lab_res
 	Scrap.schematics["lr7_lens"] = true
-	var lr7_had := Scrap.unlocked.has(Weapons.LR7)
-	Scrap.unlocked[Weapons.LR7] = true                             # D2: tokarka ma zakładki tylko kupionych broni specjalnych
 	var lens_had := Scrap.parts.has("lr7_lens")                     # wcześniejsze kroki (tokarka daje część) zostawiają soczewkę wykonaną
 	var lens_fit := Profile.fitted("lr7", "muzzle")
 	Scrap.parts.erase("lr7_lens")
@@ -3114,8 +3137,6 @@ func _bench_record() -> void:
 	await frames(2)
 	check("pracownia: dziennik laboratoryjny na podkładce, nagłówek nad tablicą korkową", ui._svc_head.is_visible_in_tree() and ui._svc_head.title.text == tr("LABORATORY LOG")
 		and ui._clipboard() and ui._svc_head.get_index() < ui._cork.get_index() and ui._drum_plate.plated)
-	check("pracownia: bronie jako fiszki na papierze, próbki w rejestrze", ui._tiles.filter(func(t: Control) -> bool: return t.visible).all(func(t) -> bool: return t.paper and not t.icon_node.plate and t.bar.inked)
-		and ui._jars.paper and ui._jars_cap.text == tr("SAMPLE REGISTER") and ui._jars_rows.get_child(0).value.text == str(Scrap.samples))
 	var keep_loc := TranslationServer.get_locale()
 	for loc in ["en", "pl"]:
 		TranslationServer.set_locale(loc)

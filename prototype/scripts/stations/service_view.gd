@@ -217,7 +217,7 @@ func present(w: int) -> void:
 		ui._action.modulate.a = 0.0
 	elif st.held:
 		st.hold("")
-	if ui._mode == "lathe":
+	if ui._mode in ["lathe", "lab"]:
 		_present_lathe(w)
 		return
 	if ui._mode != "service" or idle or not Scrap.is_unlocked(w):
@@ -235,15 +235,19 @@ func present(w: int) -> void:
 
 ## Tokarka (LATHE_CLARITY_PLAN.md L2): część na tokarce — stała pieczątka PRZYJĘTO w wierszu nazwy broni; przycisk tylko przy czynności,
 ## którą da się wykonać (zlecenie, ostrzenie, zajęta tokarka) — dlaczego nie da się, mówi wiersz części; brak złomu — pasek jak na ławie (C3).
+## Pracownia (LAB_CLARITY_PLAN.md P1) tak samo — stała pieczątka ZBADANO przy części ze schematem, na tokarce albo wykonanej.
 func _present_lathe(w: int) -> void:
 	var st := ui._arms_paper.get_meta("stamp") as StationKit.Stamp
 	var ops: Array = ui._options(w)
 	var o: Dictionary = ops[ui._opt] if ui._opt >= 0 and ui._opt < ops.size() else {}
 	var id := String(o.get("id", ""))
-	if id != "" and String(o.get("slot", "")) != "service" and Scrap.lathe.has(id) and Scrap.is_unlocked(w):
+	var lab: bool = ui._mode == "lab"
+	var done := Scrap.lathe.has(id) if not lab else (Scrap.schematics.has(id) or Scrap.lathe.has(id) or Scrap.has_part(id))
+	var word := tr("RESEARCHED") if lab else tr("ACCEPTED")
+	if id != "" and String(o.get("slot", "")) != "service" and done and Scrap.is_unlocked(w):
 		ui._v_bench._place_stamp(st)
-		if not st.held or st.text != tr("ACCEPTED"):
-			st.hold(tr("ACCEPTED"))
+		if not st.held or st.text != word:
+			st.hold(word)
 	elif st.held:
 		st.hold("")
 	var state := String(ui._action.get_meta("st", ""))
@@ -276,7 +280,9 @@ func _print_skin() -> void:
 	# K2: karta konserwacji bez numeru ewidencyjnego — stoi na tabliczce stanowiska
 	# L2: karta zlecenia tokarki — w rogu zajęte pozycje tokarki; szlifierka — karta ostrzenia
 	var lathe_n := tr("Lathe %d / %d") % [Scrap.lathe.size(), Scrap.LATHE_SLOTS]
-	var form: Array = {"service": ["WEAPON MAINTENANCE CARD", ""], "lab": ["LABORATORY LOG", "ST-05 · 86/0105"],
+	# LAB_CLARITY_PLAN.md D3: dziennik pracowni — w rogu próbki (jedyne miejsce w karcie poza kosztem) i zajęte stanowiska badań
+	var lab_n := tr("Samples %d · lab %d / %d") % [Scrap.samples, Scrap.research.size(), Scrap.LAB_SLOTS]
+	var form: Array = {"service": ["WEAPON MAINTENANCE CARD", ""], "lab": ["LABORATORY LOG", lab_n],
 		"lathe": ["SHARPENING CARD", ""] if ui._grind else ["WORK ORDER CARD", lathe_n]}.get(ui._mode, [])
 	ui._svc_head.visible = not form.is_empty()
 	ui._d_title.custom_minimum_size.y = 32.0 if ui._mode in ["lab", "lathe"] else 0.0      # miejsce na pieczątkę „ZBADANO” / „PRZYJĘTO” obok nazwy
@@ -291,7 +297,7 @@ func _print_skin() -> void:
 
 ## Zakładki: widoczne bronie stanowiska, wybrana, stan i czerwony róg przy pilnej; broń z karty leży na stole w świecie.
 func sync_tabs() -> void:
-	if ui._mode != "service" and ui._mode != "lathe":
+	if ui._mode not in ["service", "lathe", "lab"]:
 		return
 	var arms: Array = ui._arms_list()
 	for i in ui._svc_tabs.get_child_count():
@@ -301,16 +307,25 @@ func sync_tabs() -> void:
 			continue
 		t.text = String(Weapons.base_def(t.weapon).name)     # K2: stan stoi w wierszu nazwy na karcie; zakładka — sama nazwa i czerwony róg
 		# tokarka (L2): czerwony róg przy broni ze schematem czekającym na tokarkę; szlifierka — przy tępym ostrzu
-		t.urgent = _lathe_urgent(t.weapon) if ui._mode == "lathe" else int(_service_advice(t.weapon).get("level", -1)) >= 2
+		t.urgent = _lathe_urgent(t.weapon) if ui._mode in ["lathe", "lab"] else int(_service_advice(t.weapon).get("level", -1)) >= 2
 		t.set_lit(i == ui._sel)
-	if ui._mode == "lathe":
+	if ui._mode != "service":
 		return
 	if ui._clean_w < 0 and not arms.is_empty():
 		ui._set_act(CleanJob.gun_act(int(ui.LIST[ui._sel])))
 
 ## Zakładka tokarki z czerwonym rogiem: szlifierka — ostrze do naostrzenia; tokarka — schemat części tej broni czeka na zlecenie.
+## Pracownia (LAB_CLARITY_PLAN.md P1): część, którą da się zbadać teraz (próbek dość, wolne stanowisko).
 func _lathe_urgent(w: int) -> bool:
 	var key := String(Weapons.def(w).key)
+	if ui._mode == "lab":
+		if Scrap.research.size() >= Scrap.LAB_SLOTS:
+			return false
+		for p in Parts.of(key):
+			var pid := String(p["id"])
+			if not (Scrap.has_part(pid) or Scrap.schematics.has(pid) or Scrap.research.has(pid) or Scrap.lathe.has(pid) or Scrap.found.has(pid)) 					and Scrap.samples >= Scrap.research_cost(pid).x:
+				return true
+		return false
 	if ui._grind:
 		return Profile.sharpen_time(key) > 0.0
 	for p in Parts.of(key):
@@ -328,7 +343,7 @@ func _service_skin(on: bool) -> void:
 		ui._legacy_stage.visible = false
 	ui._d_tag.visible = not on                               # K2: bez wiersza meta ławy (części, zabójstwa, wprawa, nabój)
 	ui._d_title.visible = true                               # konserwacja chowa go w `_name_row`
-	ui._d_tiers.visible = not on or (ui._mode == "lathe" and not ui._grind)     # L2: tokarka — wiersze części; szlifierka — pasek ostrza
+	ui._d_tiers.visible = not on or ui._mode == "lab" or (ui._mode == "lathe" and not ui._grind)     # L2: tokarka i pracownia — wiersze części; szlifierka — pasek ostrza
 	if ui._arms_paper.get_meta("service", false) == on:
 		return
 	ui._arms_paper.set_meta("service", on)

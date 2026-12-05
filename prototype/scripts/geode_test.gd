@@ -180,7 +180,7 @@ func _card() -> void:
 	wui.open("lab")
 	await _frames(0.2)
 	var btn: Button = wui._lab_board_rows.find_child("CrackGeode", true, false)
-	check("tablica PROJEKTY: wiersz GEODY · 2 z przyciskiem", wui._lab_board.visible and btn != null and btn.visible)
+	check("karta pracowni (LAB_CLARITY_PLAN.md P1): wiersz GEODY · 2 z przyciskiem", wui._lab_board.visible and btn != null and btn.visible)
 	var smp0 := Scrap.samples
 	Scrap.geode_roll = 0.1
 	Scrap._action_at.clear()

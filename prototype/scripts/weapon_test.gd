@@ -3098,19 +3098,21 @@ func _t_research() -> void:
 		wui.close()
 		ui_info = "LR-7 %s, M-83 %d, tytuł %s" % [str(lr), m83.size(), title]
 		ui_ok = lr.size() == Parts.of("lr7").size() and not lr.has("") and m83.is_empty() and title == tr("LAB")
-		# tablica PROJEKTY (od 1.7.460): miejsca badań z badaną częścią, wolne miejsce, wiersz LR-7 z liczbą części i próbek
+		# stan badań (LAB_CLARITY_PLAN.md P1, dawniej tablica PROJEKTY): nagłówek dziennika z próbkami i zajętymi stanowiskami, badana część
+		# w swoim wierszu jednym stanem
 		var res_b: Array = Scrap.research.duplicate()
-		Scrap.research = ["lr7_lens"]
+		Scrap.research = ["lr7_diffuser"]                         # soczewka już wykonana (tokarka wyżej)
 		wui.open("lab")
-		var rows: Array = wui._lab_board_rows.get_children().map(func(n: Node) -> String: return String((n as Label).text))
-		var board_ok: bool = wui._lab_board.visible and wui._lab_board_cap.text == tr("PROJECTS  ·  %d / %d") % [1, Scrap.LAB_SLOTS] 			and rows.size() >= Scrap.LAB_SLOTS + 1 and String(rows[0]).contains(tr("Focusing lens")) and rows.any(func(t: String) -> bool: return t.begins_with("LR-7"))
+		wui._select(wui.LIST.find(Weapons.LR7))
+		var rows: Array = wui._d_tiers.get_children().filter(func(n: Node) -> bool: return n is Button).map(func(n: Node) -> String: return String((n as Button).text))
+		var board_ok: bool = wui._svc_head.code.text == tr("Samples %d · lab %d / %d") % [Scrap.samples, 1, Scrap.LAB_SLOTS] 			and rows.any(func(t: String) -> bool: return t.contains(tr(String(Parts.get_part("lr7_diffuser")["name"]))) and t.contains(tr("researching · after the mission")))
 		var loc0 := TranslationServer.get_locale()
 		TranslationServer.set_locale("pl")                       # odmiana: 1 próbka / 2 próbki / 5 próbek (dawniej „5 próbki”)
 		var plural_ok: bool = wui._samples_text(1) == "1 próbka" and wui._samples_text(2) == "2 próbki" and wui._samples_text(5) == "5 próbek"
 		TranslationServer.set_locale(loc0)
 		wui.close()
 		Scrap.research = res_b
-		check("pracownia: tablica PROJEKTY (%s), liczba próbek w tekście" % str(rows), board_ok and plural_ok)
+		check("pracownia: stan badań w nagłówku i wierszu części (%s), liczba próbek w tekście" % str(rows), board_ok and plural_ok)
 	check("pracownia: panel (%s)" % ui_info, ui_ok)
 	Scrap.bank = bank0
 	Scrap.loot = loot0

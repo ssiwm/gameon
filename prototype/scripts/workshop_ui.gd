@@ -859,7 +859,8 @@ func _process(delta: float) -> void:
 	# SUPPLY_CLARITY_PLAN.md Z1: zakładka ZAOPATRZENIE ławy też — ta sama karta i to samo ujęcie co ARMS (TAB nie rusza kamery)
 	var sup_side := _mode == "bench" and _page == 1
 	# LATHE_CLARITY_PLAN.md L1: tokarka też — tokarka (szlifierka) od frontu w szerszym pasie obok karty
-	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode == "lathe"
+	# LAB_CLARITY_PLAN.md P1: pracownia jak tokarka — biurko od frontu obok karty
+	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode in ["lathe", "lab"]
 	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else (CARD_MAX_W_BENCH if side else CARD_MAX_W)) if aside else size.x - 48.0
 	# karta ARMS ma jedną szerokość dla każdej broni (dawniej rosła z treścią — M-83 z długim nabojem i kreskami szersza od reszty)
 	_card.custom_minimum_size.x = BENCH_CARD_W if side else 0.0
@@ -1057,7 +1058,7 @@ func _input(event: InputEvent) -> void:
 			_buy_selected_supply()
 		elif back:
 			close()
-	elif _mode in ["service", "lathe"] and step != 0:
+	elif _mode in ["service", "lathe", "lab"] and step != 0:
 		# stół konserwacji (ST-02) i tokarka (LATHE_CLARITY_PLAN.md L2): w górę / w dół — broń, w lewo / w prawo — przyrząd / część
 		if absi(step) == 1:
 			_move_opt(step)
@@ -1216,7 +1217,7 @@ func _refresh() -> void:
 			_dress_action(b)
 		# BENCH_CLARITY_PLAN.md C4 / SERVICE_CLARITY_PLAN.md K4 / SUPPLY_CLARITY_PLAN.md Z4: taśma ławy, konserwacji i zaopatrzenia zależy od
 		# tego, czy czynność jest możliwa — odświeżana razem z kartą (po pasku akcji)
-		if (_mode == "bench" and _page == 0) or _mode in ["service", "lathe"] or _page == 1:
+		if (_mode == "bench" and _page == 0) or _mode in ["service", "lathe", "lab"] or _page == 1:
 			_hint.text = StationKit.tape_text(_controls_hint())
 
 func _refresh_body() -> void:
@@ -1235,7 +1236,7 @@ func _refresh_body() -> void:
 	# Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze); tokarka (L2) — zakładki TOKARKA / SZLIFIERKA pod tabliczką
 	_header_rows((_mode == "bench" and _workbench.world) or _mode == "lathe")
 	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka), konserwacja (K1) i tokarka mają szerokość karty ARMS
-	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode == "service" and _page == 0) else 606.0
+	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) else 606.0
 	_workbench.stage.set_rendering(immersive and not _workbench.world)
 	_hint.text = StationKit.tape_text(_controls_hint())
 	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())

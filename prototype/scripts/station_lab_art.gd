@@ -45,8 +45,12 @@ class CorkChain extends Control:
 			if i == step:
 				draw_texture_rect(UiTheme.lamp_pool(), r.grow(14.0), false)
 			draw_rect(r, (pal["bg"] as Color).lightened(0.06) if i == step else (pal["bg"] as Color).darkened(0.12 if i > step else 0.0))
-			var t := String(steps[i][0]) + (" ✓" if i < step else ("…" if busy and i == step else ""))
+			# LAB_CLARITY_PLAN.md P7: ptaszek osobno w rogu kartki — doklejony do nazwy był ucinany przy dłuższych słowach (SCHEMAT, TOKARKA)
+			var t := String(steps[i][0]) + ("…" if busy and i == step else "")
 			draw_string(font, Vector2(r.position.x, -2.0), t, HORIZONTAL_ALIGNMENT_CENTER, cw, 10, pal["ink"])
+			if i < step:
+				var k := Vector2(r.end.x - 9.0, r.position.y + 6.0)
+				draw_polyline(PackedVector2Array([k + Vector2(-4, 0), k + Vector2(-1, 3), k + Vector2(4, -4)]), UiTheme.INK_GAIN, 1.8, true)
 			draw_string(mono, Vector2(r.position.x, 11.0), String(steps[i][1]), HORIZONTAL_ALIGNMENT_CENTER, cw, 6, pal["dim"])
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			draw_circle(c, 4.0, Color("b3261e"))
