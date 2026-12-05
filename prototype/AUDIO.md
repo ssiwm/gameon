@@ -111,7 +111,7 @@ Koszt (pomiar orientacyjny na mapach strefy I, 2000 losowych par punktów): budo
 droga średnio ok. 0,1 ms, najgorsza ok. 1,5 ms; wynik — także „brak drogi” — jest pamiętany.
 
 Pętle: `godot --headless --path . -s tools/test_audio_loops.gd` — każda pętla z manifestu ma się zapętlać na całej długości,
-także po imporcie z kompresją QOA (koniec pętli liczony z długości strumienia, nie z rozmiaru danych).
+a pętla WAV nie może być w QOA (koniec pętli liczony z długości strumienia, nie z rozmiaru danych).
 
 Testy: `godot --headless --path . -s tools/test_sound_grid.gd` (siatka na małej mapie), `--maptest` (dźwięk ma drogę wszędzie,
 dokąd dochodzi postać). Dev: `--nosoundpath` wyłącza drogę — do porównania w grze. **Strojone liczbami, nie uchem**: wagi
@@ -136,7 +136,8 @@ Podnoszenie przedmiotów: dźwięk zależy od rodzaju (`level.gd: PICKUP_SOUND`)
 
 ### 3.6 Format wydania
 
-Efekty (`audio/sfx/**`) to WAV-y importowane z kompresją QOA. Muzyka i ambient (`audio/music/`, `audio/amb/`) grają z plików
+Efekty (`audio/sfx/**`) to WAV-y importowane z kompresją QOA, poza pętlami. Te idą jako PCM, bo zatrzymanie
+grającej pętli QOA potrafiło zawiesić Godota 4.7.2. Import ustawia `bake_audio.py` (`write_loop_imports`). Muzyka i ambient (`audio/music/`, `audio/amb/`) grają z plików
 Ogg Vorbis, które `bake_audio.py` koduje z WAV-ów (potrzebny `ffmpeg` w PATH); WAV-y tych dwóch grup są plikami wzorcowymi
 z importem „skip” — Godot ich nie importuje ani nie eksportuje. Manifest wskazuje właściwe rozszerzenie, a pętlę włącza
 `audio_director.gd: stream()` dla obu rodzajów strumieni. Zaimportowane audio waży ok. 8 MB zamiast 53 MB.
