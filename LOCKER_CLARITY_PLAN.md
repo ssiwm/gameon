@@ -1,6 +1,6 @@
 # Szafka osobista — karta jak prasa i pirotechnika (perki i wygląd bez powtórzeń)
 
-**Stan (2026-12-05):** projekt do decyzji (§3, rekomendacje pogrubione) na prośbę „w starym stylu mamy jeszcze menu szafki, przygotuj plan
+**Stan:** przyjęty wg rekomendacji 2026-12-05 i wdrożony w 1.7.788 (PR #943, K1–K5, odstępstwa w §6). Projekt powstał na prośbę „w starym stylu mamy jeszcze menu szafki, przygotuj plan
 ulepszeń” (zrzut gracza 1.7.787: PERKI, LV 7, Ciche kroki wybrane, Weteran i Druga szansa założone). Podstawa: 1.7.787 (PR #942 —
 pirotechnika). Przenosi na szafkę to, co dostały ława (`SUPPLY_CLARITY_PLAN.md`, `BENCH_WORLD_PLAN.md`), tokarka (`LATHE_CLARITY_PLAN.md`),
 pracownia (`LAB_CLARITY_PLAN.md`), prasa (`PRESS_CLARITY_PLAN.md`) i stół pirotechniczny (`PYRO_CLARITY_PLAN.md`): papierowa karta stałej
@@ -33,7 +33,7 @@ poziomy odblokowania, perki i serwer zostają.
 3. Szafka jest głównym obrazem: otwarta szafka gracza w wolnym pasie, karta z boku jak na prasie i pirotechnice.
 4. W świecie tylko 3D: to, co założone, wisi albo leży w szafce; etykiety nad tym, co da się wybrać (jak ława Z5).
 
-## 3. Decyzje (do zatwierdzenia — rekomendacje pogrubione)
+## 3. Decyzje (przyjęte rekomendacje pogrubione)
 
 | # | Pytanie | Opcje | Rekomendacja |
 |---|---|---|---|
@@ -69,3 +69,14 @@ poziomy odblokowania, perki i serwer zostają.
 
 Nowe perki, poziomy i ceny; zmiana mechaniki slotów; postać w kadrze szafki (decyzja L1 — model rozgrywki nie znosi zbliżeń); szafki
 kolegów (zamknięte, z wizytówkami).
+
+## 6. Wdrożenie (1.7.788) — odstępstwa od planu
+
+- **Kurtki (D8):** szabrownik wisi jako M-65 w obu sylwetkach — brak źródła kurtki kobiecej; medyk ma kurtkę EMT sylwetki gracza.
+- **Klawisz sylwetki (D9):** 1 / 2 (`menu_slot_1` / `menu_slot_2`) na WYGLĄDZIE zamiast nowej akcji w `actions.gd` — na tej zakładce nie ma slotów.
+- **Poświata (D7):** wybrany strój bez poświaty — rim kurtki pod lampą wnętrza bielał w plamy na kapturze i dole; wybór widać po przygaszeniu reszty
+  i etykiecie z nazwą stroju. Poświatę (słabszą niż na ławie, `LOCKER_GLOW`) ma tylko wybrana naszywka.
+- **Kadr:** drzwi szafki otwarte szerzej (`LOCKER_OPEN` −2,25 rad), oko 1,68 m (`locker_station.gd` `SHOT`) — z 1,45 m półka była widziana od spodu.
+- **Hazmat (D8):** pierwsze źródło Flux (duża maska na kombinezonie) TRELLIS 2 rozumiał jako samą maskę, w trzech ziarnach; nowe źródło — stos
+  kombinezonu z małą maską na ciemnym tle.
+- **Usunięte:** `station_service_art.gd` (drzwi 2D, rzepy, pieczątki poziomów, naszywki ze ściegiem) — nic innego go nie używało.

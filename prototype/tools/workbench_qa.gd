@@ -2,6 +2,7 @@ extends SceneTree
 ## Render rzeczywistej ławy, opcjonalnie pomiar klatek, bez zapisu profilu i postępu.
 ## godot --path prototype --resolution 1280x720 --script tools/workbench_qa.gd -- --host --mission=z1_hub --qa-out=bench.png --qa-locale=pl
 ## --qa-part=m83_drum75 --qa-fit=m83_rpkbar,m83_pbs1 --qa-weapon=0..11 --qa-mount --qa-perf=4
+## --qa-mode=locker --qa-xp=2000 --qa-perks=veteran,second_chance --qa-page=2|3 — szafka z poziomem i perkami (LOCKER_CLARITY_PLAN.md)
 ## --qa-mode=bench|service|lab|lathe (pracownia: --qa-mount = badanie), --qa-clean=0.1,0.4,0.8 — konserwacja: zrzuty trybu pracy przy tych postępach
 ## (PLIK_cNN.png), potem karta po czyszczeniu (PLIK.png) (SERVICE_WORK_PLAN.md E1)
 ## --qa-schem=lr7_coil,… — gotowe schematy, --qa-lathe=lr7_lens,… — zlecenia na tokarce (LATHE_CLARITY_PLAN.md; tokarka: --qa-page=1 — szlifierka,
@@ -24,6 +25,8 @@ var _pad := false
 var _details := false
 var _mode := "bench"
 var _page := -1
+var _xp := -1                                ## szafka (LOCKER_CLARITY_PLAN.md): XP profilu QA przed otwarciem
+var _perks: PackedStringArray = []           ## szafka: perki w slotach 1–2 („-” — pusty)
 var _sup := -1
 var _kind := ""                         ## zaopatrzenie / prasa: wybrany rodzaj po nazwie (`--qa-kind=ammo_slug`)
 var _clean: Array[float] = []
@@ -48,6 +51,10 @@ func _initialize() -> void:
 			_legacy = arg.trim_prefix("--qa-legacy=")
 		elif arg.begins_with("--qa-perf="):
 			_perf = maxf(0.0, float(arg.trim_prefix("--qa-perf=")))
+		elif arg.begins_with("--qa-xp="):
+			_xp = int(arg.trim_prefix("--qa-xp="))
+		elif arg.begins_with("--qa-perks="):
+			_perks = arg.trim_prefix("--qa-perks=").split(",")
 		elif arg.begins_with("--qa-page="):
 			_page = int(arg.trim_prefix("--qa-page="))
 		elif arg.begins_with("--qa-sup="):
@@ -141,7 +148,7 @@ func _run() -> void:
 		root.get_node("Audio").quit_game(1)
 		return
 	player.set_physics_process(false)
-	var bench := get_first_node_in_group({"service": "service_bench", "lab": "lab_bench", "press": "press_bench", "pyro": "pyro_bench", "lathe": "lathe_bench"}.get(_mode, "workshop")) as Node2D
+	var bench := get_first_node_in_group({"service": "service_bench", "lab": "lab_bench", "press": "press_bench", "pyro": "pyro_bench", "lathe": "lathe_bench", "locker": "locker_station"}.get(_mode, "workshop")) as Node2D
 	if bench == null:
 		push_error("Brak ławy QA; uruchom --mission=z1_hub.")
 		root.get_node("Audio").quit_game(1)
@@ -155,6 +162,13 @@ func _run() -> void:
 		await process_frame
 		ui = (load(_legacy) as GDScript).new()
 		hud.add_child(ui)
+	var prof := root.get_node("Profile")
+	if _xp >= 0:
+		prof.reset_for_test()
+		prof.add_xp(_xp, "qa")
+	for si in _perks.size():
+		if _perks[si] != "-":
+			prof.equip(si, _perks[si])
 	ui.open(_mode)
 	if _mode == "bench" or ui._arms_list().has(_weapon):      # pracownia bez jawnej broni: pierwsza z listy stanowiska
 		ui._select(_weapon)

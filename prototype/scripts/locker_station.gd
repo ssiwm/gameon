@@ -30,8 +30,9 @@ const LOCKER_N := 4
 const LOCKER_W := 0.476 / 0.082                    ## szerokość szafki [px] (station_furniture.py LOCKER_W)
 const LOCKER_X0 := -LOCKER_N * LOCKER_W * 0.5      ## lewy brzeg rzędu względem środka modelu [px]
 const WORK_OUT := 19.0                             ## px od prawego brzegu szafki do miejsca pracy — postać poza kadrem ujęcia (pod kartą)
-## Ujęcie (station_shot.gd): ciasno na otwartą szafkę — cała wysokość szafki, oko na wysokości oczu przed rzędem
-const SHOT := {"eye_h": 1.45, "eye_z": 1.75, "fov": 50.0, "aim_h": 0.98, "aim_v": 0.0}
+## Ujęcie (station_shot.gd): ciasno na otwartą szafkę — cała wysokość szafki, oko na wysokości oczu przed rzędem; LOCKER_CLARITY_PLAN.md K3:
+## oko 1,68 m (dawniej 1,45) — wierzch półki ze złożonym hazmatem (1,52 m) widać z góry, a nie od spodu
+const SHOT := {"eye_h": 1.68, "eye_z": 1.75, "fov": 50.0, "aim_h": 0.98, "aim_v": 0.0}
 
 static func locker_of(p: Node2D) -> int:
 	return clampi(int(p.get("display_id")) - 1, 0, LOCKER_N - 1) if p != null else 0

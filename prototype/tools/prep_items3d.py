@@ -65,6 +65,10 @@ TRIPO_MODELS = {
     "mine": ("../trellis/pyro_mine.glb", "-Y", 15.7, 8000, 9.4),           # PYRO_CLARITY_PLAN.md P2: TRELLIS 2 (jak granaty)
     "charge": ("../trellis/pyro_charge.glb", "-Y", 9.0, 8000, 8.5),        # po poziomowaniu (LEVEL) długość wzdłuż X
     "defib": ("defib.glb", "+X", 17.3, 5000, 10.3),
+    # szafka osobista (LOCKER_CLARITY_PLAN.md D8, 2026-12-05): TRELLIS 2 z obrazów Flux — nieśmiertelnik z łańcuszkiem na haczyku drzwi
+    # i złożony kombinezon hazmat z maską na półce (gra skaluje je do TAG_SIZE / HAZMAT_SIZE, station_state3d.gd)
+    "locker_dogtag": ("../trellis/locker_dogtag.glb", "-Y", 0.9, 4000),
+    "locker_hazmat_folded": ("../trellis/locker_hazmat_folded.glb", "-Y", 3.9, 12000),
     # SOWA i zestaw czyszczący (SUPPLY_CLARITY_PLAN.md A3, 2026-12-03): z Meshy (obraz z Flux → image-to-3D, art_src/world/meshy/) — stoją
     # frontem do kamery na ławie ZAOPATRZENIE, blisko obiektywu: gęstsza siatka i tekstury 2K (BENCH_2K)
     "scanner": ("../meshy/scanner_sowa.glb", "-Y", 9.6, 14000, 14.9),
@@ -206,7 +210,7 @@ EMISSIVE = {"defib": "led", "scanner": "screen", "lamp": "bulb", "stake": "led"}
 SIDE_STENCIL = {"medkit": ("АПТЕЧКА", (0.42, 0.035, 0.03))}
 ## Źródła przechylone przez TRELLIS (wzniesienie kamery konceptu odtworzone jako przechył bryły): poziomowanie po osiach głównych siatki —
 ## najkrótsza oś w górę, najdłuższa wzdłuż X; wartość = dodatkowy obrót wokół Z w stopniach (strona z zapalnikiem ku kamerze).
-LEVEL = {"charge": 0.0}
+LEVEL = {"charge": 0.0, "locker_hazmat_folded": 0.0}
 STATION_2K = {"lathe", "bench_grinder", "lathe_cart", "drill_chest"}
 # kolor podstawowy razy tyle (liniowo): jasnoszary lakier szlifierki z Meshy (2026-12-05) pod lampą tokarki z bliska wychodził prawie biały
 ALBEDO_GAIN = {"bench_grinder": 0.62}
