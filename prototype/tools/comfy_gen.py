@@ -15,6 +15,10 @@ Model 3D powstaje z szablonu ComfyUI `3d_pixal3d_trellis2_image_to_model.json` (
 usuwa tło z obrazu, generuje kształt i teksturę, upraszcza siatkę, rozwija UV i wypala kolor, metal/chropowatość, okluzję i normalne.
 Model odwzorowuje obraz dosłownie — obraz ma pokazywać jeden obiekt w całości, na jednolitym tle, w równym świetle.
 Czasy (RTX 3080 10 GB): obraz ok. 20–40 s, model ok. 4 min.
+
+Po każdym zadaniu skrypt zwalnia modele z pamięci wideo (`/free`): Flux i TRELLIS zostają w VRAM (ok. 6–7 GB) i gra uruchomiona
+obok nie mieści się w 10 GB karty — kryjówka spada do ok. 10 kl./s. Serię zadań puszczaj z `--keep` (przed nazwą zadania), na końcu
+    python prototype/tools/comfy_gen.py free
 """
 import argparse
 import glob
@@ -59,6 +63,18 @@ def _run(prompt, timeout=1800):
             return h[pid].get("outputs", {}), time.time() - t0
         time.sleep(3)
     sys.exit("przekroczono czas oczekiwania")
+
+
+def free_vram():
+    """Zwalnia modele i pamięć wideo ComfyUI (POST /free). Flux / TRELLIS zostają w VRAM po zadaniu (ok. 6–7 GB); gra na karcie 10 GB
+    nie mieści się wtedy w pamięci wideo i kryjówka spada do ok. 10 kl./s (GPU świata 110 ms zamiast 13 ms, zmierzone 2026-12-05)."""
+    req = urllib.request.Request(HOST + "/free", data=json.dumps({"unload_models": True, "free_memory": True}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req, timeout=60).read()
+        print("ComfyUI: modele zwolnione z pamięci wideo")
+    except Exception as e:                                  # brak zwolnienia nie psuje wyniku zadania — tylko ostrzeżenie
+        print("ComfyUI: nie udało się zwolnić pamięci wideo (%s) — przed grą: python tools/comfy_gen.py free" % e)
 
 
 def _newest(pattern, since):
@@ -222,7 +238,9 @@ def model(image_path, out, faces=60000, tex=2048, seed=42):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--keep", action="store_true", help="nie zwalniaj modeli z VRAM po zadaniu (seria zadań jedno po drugim; na końcu `free`)")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("free", help="zwolnij modele i pamięć wideo ComfyUI (przed grą albo pomiarem FPS)")
     i = sub.add_parser("image")
     i.add_argument("prompt")
     i.add_argument("--out", required=True)
@@ -254,6 +272,9 @@ def main():
         _get("/system_stats")
     except Exception:
         sys.exit("ComfyUI nie odpowiada na %s — uruchom Comfy Desktop." % HOST)
+    if a.cmd == "free":
+        free_vram()
+        return
     if a.cmd == "image":
         if a.flux:
             image_flux(a.prompt, a.out, a.seed)
@@ -266,6 +287,8 @@ def main():
     else:
         image(a.prompt, a.out + ".png", a.seed, a.neg)
         model(a.out + ".png", a.out + ".glb", a.faces, a.tex)
+    if not a.keep:
+        free_vram()
 
 
 if __name__ == "__main__":
