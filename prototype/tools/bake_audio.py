@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -156,6 +157,39 @@ def write_ogg() -> int:
             with open(idx_path, "w", encoding="utf-8") as f:
                 json.dump(new, f, indent=1, sort_keys=True)
                 f.write("\n")
+    return done
+
+
+# Pętle WAV (poza grupami Ogg) importujemy bez kompresji. Zwolnienie grającej pętli QOA potrafiło zawiesić Godota 4.7.2
+# w środku klatki — główny wątek na 100% CPU, na każdym API graficznym i bez sterownika dźwięku. Tak było przy zmianie
+# mapy z grającym szeptem Stalkera (stalker_whisper_loop z nagrań, 7 s). Jako PCM ta sama pętla nie wiesza gry. Pętle WAV
+# są krótkie (1–7 s), więc bez QOA zajmują łącznie kilka MB więcej. Pilnuje tego tools/test_audio_loops.gd.
+LOOP_COMPRESS = "compress/mode=0"
+
+
+def write_loop_imports() -> int:
+    """WAV-om pętli spoza OGG_GROUPS — w audio/ i (jeśli są) w audio_licensed/ — ustawia import PCM (LOOP_COMPRESS).
+    Brak *.import: zapisuje szkielet, a Godot przy imporcie dopisze resztę. Zwraca liczbę zmienionych plików."""
+    done = 0
+    for key, (rel, loop) in sorted(bc.REG.items()):
+        if not loop or is_ogg(rel):
+            continue
+        for root in (AUDIO, bc.LICENSED):
+            wav = os.path.join(root, rel + ".wav")
+            if not os.path.exists(wav):
+                continue
+            imp = wav + ".import"
+            old = open(imp, encoding="utf-8", newline="").read() if os.path.exists(imp) else ""
+            if re.search(r"^compress/mode=", old, re.M):
+                new = re.sub(r"^compress/mode=\d+", LOOP_COMPRESS, old, flags=re.M)
+            elif "[params]" in old:
+                new = old.rstrip("\r\n") + "\n" + LOOP_COMPRESS + "\n"
+            else:
+                new = '[remap]\n\nimporter="wav"\ntype="AudioStreamWAV"\n\n[params]\n\n' + LOOP_COMPRESS + "\n"
+            if new != old:
+                with open(imp, "w", encoding="utf-8", newline="") as f:
+                    f.write(new)
+                done += 1
     return done
 
 
@@ -285,6 +319,7 @@ def main() -> int:
     except (OSError, subprocess.CalledProcessError) as e:
         print("  ! Ogg Vorbis dla muzyki i ambientu nie powstał (potrzebny ffmpeg w PATH): %s" % e)
         return 1
+    n_pcm = write_loop_imports()
     missing = [k for k, (p, _) in bc.REG.items() if not os.path.exists(os.path.join(AUDIO, p + ".wav"))]
     print("-" * 56)
     print("manifest: %s" % MANIFEST)
@@ -303,6 +338,8 @@ def main() -> int:
     print("pamięć audio: %.1f MB WAV" % (total / 1048576.0))
     ogg_total = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(AUDIO) for f in fs if f.endswith(".ogg"))
     print("muzyka i ambient w Ogg Vorbis: %.1f MB (zakodowano teraz: %d)" % (ogg_total / 1048576.0, n_ogg))
+    if n_pcm:
+        print("pętle WAV przestawione na import PCM: %d" % n_pcm)
     print("NASTĘPNY KROK: godot --headless --path . --import  (inaczej grają stare sample'e)")
     return 1 if missing else 0
 

@@ -259,7 +259,9 @@ QOA dla efektów, Ogg Vorbis dla muzyki i długich pętli ambientu.
 szkło, strzały, szept): „bez różnicy” we wszystkich. Stan:
 
 - **Efekty** (`audio/sfx/**`, 183 pliki): WAV importowany z kompresją QOA (`compress/mode=2` w `*.wav.import`; nowe pliki dostają ją
-  w Godocie 4.7 domyślnie).
+  w Godocie 4.7 domyślnie). Wyjątek od 1.7.783: pętle WAV (tu i w `audio_licensed/`) idą jako PCM (`compress/mode=0`). Zatrzymanie
+  albo zwolnienie grającej pętli QOA potrafiło zawiesić Godota 4.7.2. `bake_audio.py` ustawia ten import przy każdym wypieku,
+  a `tools/test_audio_loops.gd` odrzuca pętlę w QOA.
 - **Muzyka i ambient** (`audio/music/`, `audio/amb/`, 13 plików): gra ładuje bliźniaczy plik Ogg Vorbis (jakość 6, ok. 190 kb/s),
   który `bake_audio.py` koduje z WAV-u przez ffmpeg — deterministycznie, tylko gdy WAV się zmienił (`audio/_ogg.json`). WAV zostaje
   plikiem wzorcowym (audyt, odsłuch), ale ma import „skip”, więc Godot go nie importuje i nie eksportuje. To samo dzieje się lokalnie
