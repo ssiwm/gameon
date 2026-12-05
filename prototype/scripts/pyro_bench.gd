@@ -27,7 +27,7 @@ func _init() -> void:
 
 ## Ujęcie karty stołu (PYRO_CLARITY_PLAN.md P1): od frontu na blat z przedmiotami zakładki, jak prasa (dawniej domyślne ujęcie z boku —
 ## stół za skrzynią karty). Blat stołu pirotechnicznego jest niższy (0,72 m) niż blat prasy (1,0 m).
-const PYRO_SHOT := {"eye_h": 1.5, "eye_z": 1.6, "fov": 30.0, "aim_h": 0.74, "aim_v": -0.05, "aim_x": 1.6}
+const PYRO_SHOT := {"eye_h": 1.5, "eye_z": 1.6, "fov": 32.0, "aim_h": 0.74, "aim_v": 0.18, "aim_x": 1.6}
 ## Zbliżenie przygaszone jak prasa, tokarka i pracownia (lampa stanowiska i robocza przepalały blachę blatu).
 const LAMP := 0.55
 const EXPOSURE := 0.8
