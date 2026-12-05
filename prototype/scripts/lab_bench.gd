@@ -21,7 +21,21 @@ func _init() -> void:
 	models = MODELS
 	work = {"edge": -6.5, "top": 9.9, "front": 5.4, "lean": 26.0}   # miejsce pracy (R2, station.gd `work`) — zmierzone na modelu
 	model_check = MODEL_CHECK
+	shot = LAB_SHOT
 	props = PROPS
+
+## Ujęcie karty pracowni (LAB_CLARITY_PLAN.md P1): od frontu na biurko z aparaturą i słoje, jak tokarka (dawniej domyślne ujęcie z boku —
+## biurko ucięte przy lewej krawędzi, gablota poza kadrem).
+const LAB_SHOT := {"eye_h": 1.45, "eye_z": 2.3, "fov": 40.0, "aim_h": 0.85, "aim_v": 0.05}
+## Zbliżenie przygaszone jak tokarka (lampa stanowiska i robocza przepalały blat).
+const LAMP := 0.55
+const EXPOSURE := 0.8
+
+func work_light() -> float:
+	return LAMP
+
+func shot_exposure() -> float:
+	return EXPOSURE
 
 ## Uśpione stanowisko (HUB_LAYOUT_PLAN.md E4): pracownia bez próbek, badań i części — [E] nic nie robi, a widok 3D gasi lampę nad nim, nakrywa je plandeką
 ## i przygasza tabliczkę (view3d.gd `_sync_dormant`).

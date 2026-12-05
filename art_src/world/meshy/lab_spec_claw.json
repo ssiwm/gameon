@@ -1,0 +1,8 @@
+{
+ "task": "01a246af-e317-722f-91c9-6b745aad6dce",
+ "ai_model": "latest",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
+ "source_image": "lab_spec_claw_source.png",
+ "credits": 35
+}

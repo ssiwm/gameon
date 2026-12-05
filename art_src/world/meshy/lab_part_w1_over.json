@@ -1,0 +1,8 @@
+{
+ "task": "01a246b6-fcf3-7488-b456-72fb59a5c6c3",
+ "ai_model": "latest",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
+ "source_image": "lab_part_w1_over_source.png",
+ "credits": 35
+}

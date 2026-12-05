@@ -1,0 +1,8 @@
+{
+ "task": "01a246b3-624d-72e7-8ce8-7ed3e08f24ee",
+ "ai_model": "latest",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
+ "source_image": "lab_part_hkm_mix_source.png",
+ "credits": 35
+}

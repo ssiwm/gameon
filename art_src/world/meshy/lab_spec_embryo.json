@@ -1,0 +1,8 @@
+{
+ "task": "01a246aa-d1db-7603-9861-a515ece9b8ee",
+ "ai_model": "latest",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
+ "source_image": "lab_spec_embryo_source.png",
+ "credits": 35
+}

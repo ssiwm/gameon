@@ -51,6 +51,18 @@ const GRIND_VOL := -4.0                           ## dB pętli i rozruchu w świ
 const LAB_TOP := Vector3(-5.6, 9.9, 3.4)          ## lab_desk: przedni pas blatu (mikroskop i papiery dalej w głębi)
 const LAB_STEP := 1.6
 const LAB_GEODE := Vector3(2.6, 9.9, 2.6)
+## LAB_CLARITY_PLAN.md P3: preparaty w słojach (art/items3d/lab_spec_*.glb, Meshy) — rodzaj wg numeru słoja; najdłuższy wymiar preparatu
+## w metrach (słój ma 15,5 cm, płyn ok. 10 cm, szkło 10 cm średnicy)
+const SPECIMENS := ["lab_spec_embryo", "lab_spec_tentacle", "lab_spec_organ", "lab_spec_eye", "lab_spec_claw", "lab_spec_root"]
+const SPECIMEN_SIZE := 0.075
+const SPEC_SWAY := 0.12                           ## rad — kołysanie preparatu w płynie (wolne, różna faza w każdym słoju)
+const SPEC_HEAR := 0.9                            ## rad — zwrot ku dźwiękowi (D2a: preparaty „słyszą” stukanie w karcie)
+## P4: emaliowana taca pod lampą biurka (na prawo od geody, przed papierami) z częściami badanymi (`Scrap.research`), po jednej na stanowisko
+## badań; część wybrana w karcie (bez badania) leży przygaszona obok tacy. Części bez modelu broni — art/items3d/lab_part_<id>.glb (Meshy).
+const LAB_TRAY := Vector3(5.6, 9.9, 2.9)
+const LAB_TRAY_SIZE := Vector3(3.6, 0.14, 2.0)    ## px modelu (ok. 29 × 16 cm)
+const LAB_PART_SIZE := 0.13                       ## m — najdłuższy wymiar części na tacy (głowice 40 mm, cewka, kanister)
+const LAB_PICK := Vector3(8.2, 9.9, 3.1)          ## część wybrana w karcie — obok tacy, bliżej kamery
 const BENCH_TOP := Vector3(-1.5, 13.1, 1.6)        ## gunsmith_bench: blat (wolny przód; imadło na x −6, karabin z modelu stoi w głębi na z −4)
 const BENCH_PART := Vector3(-8.0, 13.1, 3.0)
 ## BENCH_WORLD_PLAN.md B4: broń biała w imadle głowicą do góry (kilof w układzie broni ma głowicę w dół — stał na niej na blacie)
@@ -123,6 +135,14 @@ var _drop := 0.0                             ## s do odłożenia nowej broni
 var _act_t := 0.0                            ## s od startu czyszczenia (własny zegar — u innych graczy)
 var _act_total := 1.0
 var _act_weapon := -1                        ## broń na stole, póki czyszczenie (albo składanie po przerwaniu) się nie skończy
+var lab_specs: Array = []                   ## pracownia (P3): [węzeł preparatu, faza kołysania] w kolejności słojów
+var lab_parts: Array = []                    ## pracownia (P4): węzły części na tacy w kolejności `Scrap.research`
+var lab_pick := ""                           ## P4: część pod kursorem karty pracowni (przygaszona obok tacy; "" — brak)
+var _lab_pick_node: Node3D
+var _hear := 0.0                             ## kierunek ostatniego dźwięku (−1 lewo, 1 prawo), gaśnie do 0
+var _hear_hold := 0.0
+var _hear_look := 0.0
+var _lab_t := 0.0
 var node: Node2D                             ## węzeł stanowiska (kto przy nim pracuje — I1); null w testach bez stanowiska
 
 func _init(station_mode: String, props_root: Node3D, station_models: Array, loader := Callable(), station_node: Node2D = null) -> void:
@@ -221,7 +241,7 @@ static func signature(m: String) -> String:
 		"lathe":
 			return str(Scrap.lathe.size()) if not Scrap.lathe.is_empty() else ""
 		"lab":
-			return "%d/%d" % [mini(Scrap.samples, MAX_JARS), mini(Scrap.geodes, 1)]
+			return "%d/%d/%s" % [mini(Scrap.samples, MAX_JARS), mini(Scrap.geodes, 1), ",".join(Scrap.research)]
 		"bench":
 			return bench_part()
 		"locker":
@@ -271,6 +291,8 @@ func sync(delta: float) -> void:
 		_tick_service(delta)
 	if mode == "bench" and mount != null:
 		_tick_mount(delta)
+	if mode == "lab":
+		_tick_lab(delta)
 
 ## Podmiana broni na stole (E2): stara unosi się przez SWAP_TIME / 2, dopiero potem wchodzi nowa. Zwraca true, póki stara jeszcze schodzi.
 func _lift_old(delta: float) -> bool:
@@ -299,6 +321,9 @@ func _rebuild() -> void:
 		root.remove_child(holder)
 	spin = null
 	lathe_rods.clear()
+	lab_specs.clear()
+	lab_parts.clear()
+	_lab_pick_node = null
 	var was_grinding := grind_blade != null and is_instance_valid(grind_blade)
 	grind_blade = null
 	grind_sparks = null
@@ -555,7 +580,8 @@ func lathe_anchors() -> Dictionary:
 
 # ---------------------------------------------------------------- pracownia
 
-## Słój z próbką: szklany walec, mętny płyn z lekką poświatą (widać go w półmroku kryjówki), blady kształt w środku i ciemne wieko.
+## Słój z próbką: szklany walec, mętny płyn z lekką poświatą (widać go w półmroku kryjówki), preparat w środku (P3: model z Meshy wg numeru
+## słoja, bez modelu — blady kształt) i ciemne wieko.
 func _jar(at: Vector3, seed: int) -> void:
 	var h := 1.9 * PX
 	var r := 0.6 * PX
@@ -570,28 +596,56 @@ func _jar(at: Vector3, seed: int) -> void:
 	g.height = h
 	g.radial_segments = 14
 	_mesh(g, glass, at + Vector3(0.0, h * 0.5, 0.0))
-	var fill := 0.62 + 0.08 * float(seed % 3)
+	var fill := 0.74 + 0.06 * float(seed % 3)
 	var lq := CylinderMesh.new()
 	lq.top_radius = r * 0.9
 	lq.bottom_radius = r * 0.9
 	lq.height = h * fill
 	lq.radial_segments = 14
-	var tint := [Color(0.3, 0.32, 0.12, 0.8), Color(0.36, 0.27, 0.1, 0.8), Color(0.22, 0.3, 0.17, 0.8)][seed % 3] as Color
-	var lm := _mat(tint, 0.2, 0.0, 0.05)                          # mętny płyn: półprzezroczysty, ciemny — kształt w środku prześwituje
+	var tint := [Color(0.3, 0.32, 0.12, 0.55), Color(0.36, 0.27, 0.1, 0.55), Color(0.22, 0.3, 0.17, 0.55)][seed % 3] as Color
+	var lm := _mat(tint, 0.2, 0.0, 0.05)                          # mętny płyn: półprzezroczysty, preparat w środku prześwituje
 	lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_mesh(lq, lm, at + Vector3(0.0, h * fill * 0.5, 0.0))
-	var blob := SphereMesh.new()
-	blob.radius = r * 0.45
-	blob.height = r * (1.1 + 0.15 * float(seed % 2))
-	blob.radial_segments = 8
-	blob.rings = 5
-	_mesh(blob, _mat(Color(0.86, 0.8, 0.68), 0.6), at + Vector3(0.05 * r * float(seed % 3 - 1), h * fill * 0.45, 0.0))
+	var mid := at + Vector3(0.0, h * fill * 0.5, 0.0)
+	var spec := _specimen(seed)
+	if spec != null:
+		var pivot := Node3D.new()
+		pivot.name = "Specimen%d" % seed
+		pivot.position = mid
+		holder.add_child(pivot)
+		pivot.add_child(spec)
+		lab_specs.append([pivot, 1.7 * float(seed)])
 	var lid := CylinderMesh.new()
 	lid.top_radius = r * 1.04
 	lid.bottom_radius = r * 1.04
 	lid.height = 0.22 * PX
 	lid.radial_segments = 14
 	_mesh(lid, _mat(Color(0.18, 0.17, 0.15), 0.6, 0.5), at + Vector3(0.0, h + 0.11 * PX, 0.0))
+
+## Preparat słoja `seed` (rodzaj wg numeru, SPECIMENS) w naturalnej wielkości, środek bryły w zerze; bez modelu — blady kształt.
+func _specimen(seed: int) -> Node3D:
+	var n := _model(String(SPECIMENS[seed % SPECIMENS.size()]))
+	if n == null:
+		n = Node3D.new()
+		var blob := SphereMesh.new()
+		blob.radius = 0.27 * PX
+		blob.height = 0.6 * PX
+		blob.radial_segments = 8
+		blob.rings = 5
+		_mesh(blob, _mat(Color(0.86, 0.8, 0.68), 0.6), Vector3.ZERO, n)
+		return n
+	_fit(n, SPECIMEN_SIZE)
+	return n
+
+## Skala `n` tak, żeby najdłuższy wymiar bryły miał `size` m, i środek bryły w zerze węzła.
+static func _fit(n: Node3D, size: float) -> void:
+	var b := _bounds(n)
+	var big := maxf(b.size.x, maxf(b.size.y, b.size.z))
+	if big <= 0.0:
+		return
+	var k := size / big
+	n.scale *= k
+	n.position -= (b.position + b.size * 0.5) * k
 
 func _build_lab() -> void:
 	for i in mini(Scrap.samples, MAX_JARS):
@@ -604,6 +658,114 @@ func _build_lab() -> void:
 		geo.rings = 4
 		var gm := _mesh(geo, _mat(Color(0.36, 0.34, 0.32), 0.95), _at(0, LAB_GEODE) + Vector3(0.0, 0.62 * PX, 0.0))
 		gm.rotation = Vector3(0.3, 0.8, 0.2)
+	_build_tray()
+	_place_lab_pick()
+
+## P4: emaliowana taca (biała emalia z ciemnym brzegiem) i na niej po części z każdego badania.
+func _build_tray() -> void:
+	if Scrap.research.is_empty():                                   # pusta taca nie stoi (stanowisko bez badań — puste)
+		return
+	var at := _at(0, LAB_TRAY)
+	var sz := LAB_TRAY_SIZE * PX
+	_mesh(_cbox(sz), _mat(Color(0.8, 0.79, 0.74), 0.35, 0.1), at + Vector3(0.0, sz.y * 0.5, 0.0))
+	var rim := _mat(Color(0.16, 0.2, 0.26), 0.4, 0.2)                # granatowy brzeg emalii
+	for side in [-1.0, 1.0]:
+		_mesh(_cbox(Vector3(sz.x, sz.y * 1.6, 0.006)), rim, at + Vector3(0.0, sz.y * 0.8, side * sz.z * 0.5))
+		_mesh(_cbox(Vector3(0.006, sz.y * 1.6, sz.z)), rim, at + Vector3(side * sz.x * 0.5, sz.y * 0.8, 0.0))
+	var n := Scrap.research.size()
+	for i in n:
+		var part := _lab_part(String(Scrap.research[i]))
+		holder.add_child(part)
+		var b := _bounds_in(part, holder)
+		var x := sz.x * ((float(i) + 0.5) / float(maxi(n, 1)) - 0.5) if n > 1 else 0.0
+		var spot := at + Vector3(x, sz.y, 0.0)
+		part.position += Vector3(spot.x - (b.position.x + b.size.x * 0.5), spot.y + 0.002 - b.position.y, spot.z - (b.position.z + b.size.z * 0.5))
+		lab_parts.append(part)
+
+## Model części broni specjalnej w naturalnej wielkości, leżący: z modelem broni — `gunpart_*` (bokiem, jak na filcu ławy), bez —
+## `lab_part_<id>` z Meshy (P2), bez obu — zawiniątko w szmacie.
+func _lab_part(id: String) -> Node3D:
+	var n := _model("lab_part_" + id)
+	if n != null:
+		var w := Node3D.new()
+		w.add_child(n)
+		_fit(n, LAB_PART_SIZE)
+		return w
+	if GunModel.has_model(id):
+		var g := GunModel.scene(GunModel.DIR + "gunpart_%s.glb" % id).instantiate() as Node3D
+		var w := Node3D.new()
+		w.add_child(g)
+		g.basis = Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, -PI * 0.5)
+		return w
+	var r := Node3D.new()
+	_mesh(_cbox(Vector3(0.1, 0.035, 0.07)), _mat(Color(0.5, 0.44, 0.34), 0.95), Vector3(0.0, 0.0175, 0.0), r)
+	return r
+
+## P4: część spod kursora karty pracowni (bez badania, schematu i wykonania) leży przygaszona obok tacy; "" zabiera.
+func set_lab_pick(id: String) -> void:
+	if id == lab_pick and (id == "" or (_lab_pick_node != null and is_instance_valid(_lab_pick_node))):
+		return
+	lab_pick = id
+	_place_lab_pick()
+
+func _place_lab_pick() -> void:
+	if _lab_pick_node != null and is_instance_valid(_lab_pick_node):
+		_lab_pick_node.queue_free()
+		if _lab_pick_node.get_parent() != null:
+			_lab_pick_node.get_parent().remove_child(_lab_pick_node)
+	_lab_pick_node = null
+	if lab_pick == "" or mode != "lab" or holder == null or not is_instance_valid(holder) or Scrap.research.has(lab_pick):
+		return
+	var n := _lab_part(lab_pick)
+	n.name = "LabPick"
+	holder.add_child(n)
+	for m in n.find_children("*", "GeometryInstance3D", true, false):
+		(m as GeometryInstance3D).transparency = 0.45             # przygaszona: dopiero do zbadania
+	var b := _bounds_in(n, holder)
+	var spot := _at(0, LAB_PICK)
+	n.position += Vector3(spot.x - (b.position.x + b.size.x * 0.5), spot.y + 0.002 - b.position.y, spot.z - (b.position.z + b.size.z * 0.5))
+	_lab_pick_node = n
+
+## Dźwięk z kierunku `dir` (−1 lewo, 1 prawo): preparaty w słojach zwracają się ku niemu (D2a, dawniej rysunek słojów w karcie).
+func hear(dir: float) -> void:
+	if mode != "lab" or Settings.fx_mult() <= 0.0:
+		return
+	_hear = clampf(dir, -1.0, 1.0)
+	_hear_hold = 2.5
+
+## Zwrot preparatów ku dźwiękowi (−1…1), do testów.
+func looking() -> float:
+	return _hear_look
+
+## P3: preparaty kołyszą się wolno w płynie (faza wg słoja) i zwracają ku dźwiękowi; „Reduce effects” — bez ruchu.
+func _tick_lab(delta: float) -> void:
+	if Settings.fx_mult() <= 0.0:
+		return
+	_lab_t += delta
+	_hear_hold = maxf(0.0, _hear_hold - delta)
+	if _hear_hold <= 0.0:
+		_hear = 0.0
+	_hear_look = move_toward(_hear_look, _hear, delta * 0.6)        # powoli — jak coś, co słucha
+	for e: Array in lab_specs:
+		var p := e[0] as Node3D
+		if p == null or not is_instance_valid(p):
+			continue
+		var ph := float(e[1])
+		p.rotation = Vector3(SPEC_SWAY * 0.4 * sin(_lab_t * 0.7 + ph), SPEC_SWAY * sin(_lab_t * 0.45 + ph) + SPEC_HEAR * _hear_look,
+			SPEC_SWAY * 0.5 * sin(_lab_t * 0.6 + ph * 1.3))
+
+## Punkty etykiet pracowni w świecie (P3–P4): {"jars": nad słojami, "tray": nad tacą, "rods": [środek każdej części na tacy]}; {} — poza drzewem.
+func lab_anchors() -> Dictionary:
+	if mode != "lab" or root == null or not is_instance_valid(root) or not root.is_inside_tree():
+		return {}
+	var parts: Array = []
+	for n in lab_parts:
+		if n != null and is_instance_valid(n):
+			var b := _bounds_in(n, holder)
+			parts.append(holder.to_global(b.position + b.size * Vector3(0.5, 1.0, 0.5)))
+	var jars := mini(Scrap.samples, MAX_JARS)
+	var mid := LAB_TOP + Vector3(LAB_STEP * float(maxi(jars, 1) - 1) * 0.5, 2.6, 0.0)
+	return {"jars": root.to_global(_at(0, mid)), "tray": root.to_global(_at(0, LAB_TRAY + Vector3(0.0, 1.2, 0.0))), "rods": parts}
 
 # ---------------------------------------------------------------- ława
 

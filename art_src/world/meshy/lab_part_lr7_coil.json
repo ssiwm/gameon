@@ -1,0 +1,8 @@
+{
+ "task": "01a246b2-15f9-77c7-b7ef-898c1dfad9a8",
+ "ai_model": "latest",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
+ "source_image": "lab_part_lr7_coil_source.png",
+ "credits": 35
+}

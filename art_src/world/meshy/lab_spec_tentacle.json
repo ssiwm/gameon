@@ -1,0 +1,8 @@
+{
+ "task": "01a246ac-4d88-74be-9d77-a8a46168f66e",
+ "ai_model": "latest",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
+ "source_image": "lab_spec_tentacle_source.png",
+ "credits": 35
+}

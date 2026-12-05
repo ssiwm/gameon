@@ -1,0 +1,8 @@
+{
+ "task": "01a246ad-994c-750a-98cf-ec70eb62cad1",
+ "ai_model": "latest",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
+ "source_image": "lab_spec_organ_source.png",
+ "credits": 35
+}
