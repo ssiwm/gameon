@@ -1,8 +1,8 @@
 {
- "task": "01a1649c-0472-7202-93d6-e320e534512a",
+ "task": "01a24627-c354-7232-829d-57853da19390",
  "ai_model": "latest",
- "geometry_resolution": "standard",
- "texture_resolution": "2k",
+ "geometry_resolution": "2k",
+ "texture_resolution": "4k",
  "source_image": "bench_grinder_source.png",
- "credits": 30
+ "credits": 35
 }

@@ -152,9 +152,9 @@ TRIPO_MODELS = {
     "cart": ("../polyhaven/industrial_storage_cart.glb", "-Y", 19.6, 5000, 16.8),
     # stanowisko tokarki i szlifierki (WORKSHOP_PLAN.md, pilot assetów stanowisk, 2026-10-22): maszyny z Meshy (obraz z Flux → image-to-3D,
     # tools/meshy_prop.py, źródła i parametry w art_src/world/meshy/), wyposażenie z Poly Haven. Szerokości w naturalnej skali (1 px = 0,082 m):
-    # tokarka TUR-50 1,6 m, szlifierka na kolumnie 0,82 m, wózek-stół 1,27 m z imadłem, skrzynia narzędziowa 0,69 m z wiertarką stołową.
+    # tokarka TUR-50 1,6 m, szlifierka na kolumnie 0,82 m (1,19 m wysokości, tarcze 0,44 m, jak 3Б634), wózek-stół 1,27 m z imadłem, skrzynia narzędziowa 0,69 m z wiertarką stołową.
     "lathe": ("../meshy/lathe.glb", "-Y", 19.6, 60000),
-    "bench_grinder": ("../meshy/bench_grinder.glb", "-Y", 10.0, 30000),
+    "bench_grinder": ("../meshy/bench_grinder.glb", "-X", 10.0, 30000),   # Meshy 2026-12-05: model leży wzdłuż osi Y, przód na -X
     "lathe_cart": (["../polyhaven/tool_cart.glb", "../polyhaven/bench_vice_01.glb"], "-Y", 15.6, 30000),
     "drill_chest": (["../polyhaven/metal_tool_chest.glb", "../polyhaven/old_drill_press.glb"], "-Y", 8.4, 30000),
     # taboret 0,45 m (Poly Haven) i gaśnica 0,28 m przy stole pirotechnika. Same meble prasy, pirotechniki, pracowni, konserwacji, szafek
@@ -178,6 +178,8 @@ EMISSIVE = {"mine": "led", "charge": "led", "defib": "led", "scanner": "screen",
 ## SUPPLY_CLARITY_PLAN.md A2: szablon na boku bryły z Tripo (napis, kolor liniowy) — apteczka zapasu drużyny różni się od opatrunku (A1)
 SIDE_STENCIL = {"medkit": ("АПТЕЧКА", (0.42, 0.035, 0.03))}
 STATION_2K = {"lathe", "bench_grinder", "lathe_cart", "drill_chest"}
+# kolor podstawowy razy tyle (liniowo): jasnoszary lakier szlifierki z Meshy (2026-12-05) pod lampą tokarki z bliska wychodził prawie biały
+ALBEDO_GAIN = {"bench_grinder": 0.62}
 BENCH_2K = {"scanner", "cleankit"}                              # przedmioty ławy ZAOPATRZENIE (A3): z bliska jak meble stanowisk
 # przedmioty proceduralne o większej teksturze (duże bryły blisko kamery)
 BIG = {"generator", "handcar", "shelf", "locker", "table", "cot", "results_board", "board", "rack", "tools_wall"}
@@ -534,6 +536,20 @@ def build_tripo(name, fname, cam, width_wp, faces, height_wp=None, stretch=False
             lim = 512                                               # las w głębi: pień ma kilka pikseli szerokości, atlas igliwia zostaje 1024
         if img.size[0] > lim:
             img.scale(lim, lim)
+    if name in ALBEDO_GAIN:
+        done = set()
+        for m in bpy.data.materials:
+            bsdf = next((nd for nd in m.node_tree.nodes if nd.type == "BSDF_PRINCIPLED"), None) if m.node_tree else None
+            src = bsdf.inputs["Base Color"].links[0].from_node if bsdf is not None and bsdf.inputs["Base Color"].links else None
+            img = getattr(src, "image", None)
+            if img is None or img.name in done:
+                continue
+            done.add(img.name)
+            px = np.array(img.pixels[:], dtype=np.float32).reshape(-1, 4)
+            px[:, :3] *= ALBEDO_GAIN[name]                              # piksele obrazu sRGB Blender trzyma liniowo
+            img.pixels[:] = px.reshape(-1)
+            img.pack()
+            print("ALBEDO", name, img.name, ALBEDO_GAIN[name])
     if name in ROUGH_FLOOR:
         lo = ROUGH_FLOOR[name]
         done = set()
