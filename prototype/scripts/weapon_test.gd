@@ -2825,7 +2825,7 @@ func _t_ammo_calibers() -> void:
 		var forty: int = Throwables.AMMO_ORDER.filter(func(k: String) -> bool: return String(Ammo.from_kind(k).get("cal", "")) == "40mm").size()
 		ui_ok = vis_n == Throwables.AMMO_ORDER.size() - forty and press_page == 1 and wui._action.text.contains(str(Scrap.press_price("ammo_slug"))) and tile.bar.have == 1 and tile.bar.maxn == 4
 		wui.close()
-		# stół pirotechniczny (1.7.355): granaty, miny, ładunki i 40 mm; ława — same narzędzia
+		# stół pirotechniczny (1.7.355): granaty, miny, ładunki i 40 mm (od PYRO_CLARITY_PLAN.md tylko z WRATH-4); ława — same narzędzia
 		wui.open("pyro")
 		var pyro_kinds: Array = wui._sup_list().map(func(i: int) -> String: return String(wui._supply_kinds()[i]))
 		wui.close()
@@ -2835,7 +2835,8 @@ func _t_ammo_calibers() -> void:
 		var bench_kinds: Array = wui._sup_list().map(func(i: int) -> String: return String(wui._supply_kinds()[i]))
 		var bench_vis: Array = wui._sup_tiles.filter(func(t: Control) -> bool: return t.visible)
 		ui_info += ", pirotechnika %s, ława %s" % [str(pyro_kinds), str(bench_kinds)]
-		ui_ok = ui_ok and pyro_kinds.has("frag") and pyro_kinds.has("mine") and pyro_kinds.has("charge") and pyro_kinds.has("ammo_40buck") and not pyro_kinds.has("ammo_slug")
+		ui_ok = ui_ok and pyro_kinds.has("frag") and pyro_kinds.has("mine") and pyro_kinds.has("charge") and not pyro_kinds.has("ammo_slug")
+		ui_ok = ui_ok and pyro_kinds.has("ammo_40buck") == Scrap.is_unlocked(Weapons.GNIEW4)     # PYRO_CLARITY_PLAN.md D2: 40 mm z wyrzutnią
 		ui_ok = ui_ok and bench_vis.size() == bench_kinds.size() and bench_kinds.all(func(k: String) -> bool: return String(Throwables.KINDS[k]["mode"]) == "use")
 		ui_ok = ui_ok and bench_kinds.has("medkit") and bench_kinds.has(String(wui._supply_kinds()[wui._sup_sel]))
 		# zakładka ARMS: kliknięcie wiersza części (sygnał pressed) przebudowuje listę, w tym kliknięty wiersz — bez zwalniania go w trakcie sygnału

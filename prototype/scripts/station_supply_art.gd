@@ -19,6 +19,10 @@ const TIPS := {
 	"ammo_inc": [Color("4c241c"), Color("c86a2a"), Color("c86a2a")],
 	"ammo_rub": [Color("23383a"), Color("5fa3a0"), Color("5fa3a0")],
 	"ammo_mag12": [Color("4a2420"), Color("8c8a84"), Color("8c8a84")],
+	# PYRO_CLARITY_PLAN.md D7: pasek na głowicy naboju 40 mm (jak oznaczenia NATO: śrut — czarny, flara — biały, dym — jasnozielony)
+	"ammo_40buck": [Color("3f4229"), Color("161614"), Color("161614")],
+	"ammo_40illum": [Color("3f4229"), Color("e4dfcf"), Color("e4dfcf")],
+	"ammo_40smoke": [Color("3f4229"), Color("8fb86a"), Color("8fb86a")],
 }
 const LABEL_PAPER := Color("8f7d5a")         ## etykieta na pudełku (nocna, jak papier stanowisk)
 const WOOD := Color("3a2c1c")
@@ -129,28 +133,6 @@ class FuseDial extends Control:
 		draw_line(c, c + Vector2(cos(pa), sin(pa)) * (r * 0.62), UiTheme.ACCENT, 3.0, true)
 		draw_circle(c, 3.0, UiTheme.ACCENT)
 
-## Lont zapalnika: długość = czas (pełna szerokość = `max_s`), iskra na końcu.
-class FuseCord extends Control:
-	var seconds := 1.8
-	var max_s := 3.0
-	var _t := 0.0
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(0, 10)
-	func _process(delta: float) -> void:
-		_t += delta
-		queue_redraw()
-	func _draw() -> void:
-		var len := size.x * clampf(seconds / maxf(0.1, max_s), 0.05, 1.0)
-		var y := size.y * 0.5
-		var x := 0.0
-		while x < len:
-			draw_line(Vector2(x, y), Vector2(minf(x + 4.0, len), y), UiTheme.INK, 2.0)
-			x += 6.0
-		var flick := 1.0 if Settings.fx_mult() <= 0.0 else 0.8 + 0.2 * sin(_t * 23.0)
-		draw_circle(Vector2(len, y), 4.5 * flick, Color(UiTheme.ACCENT, 0.35))
-		draw_circle(Vector2(len, y), 2.2, UiTheme.ACCENT)
-
 ## Schemat działania przedmiotu w skali (1 m = `px_m`): wybuch — półkole promienia, mina — stożek, fosfor — pole ognia, dym — chmura;
 ## sylwetka kolegi stoi w środku zasięgu (rani albo nie, z danych) i druga poza nim — granat rani drużynę, więc widać, gdzie stać.
 class BlastDiagram extends Control:
@@ -225,18 +207,7 @@ class BlastDiagram extends Control:
 				draw_string(font, Vector2(near - 104.0, ground + 9.0), String(lines[1]), HORIZONTAL_ALIGNMENT_RIGHT, 108.0, 7, UiTheme.INK_COST if hurt else UiTheme.INK_MUTED)
 				draw_string(font, Vector2(far - 4.0, ground + 9.0), String(lines[2]), HORIZONTAL_ALIGNMENT_LEFT, size.x - far, 7, UiTheme.INK_MUTED)
 
-## Drewno skrzyni saperskiej i wieka (ramka karty na stole pirotechnicznym).
-static func wood_box(margin := 6) -> StyleBoxFlat:
-	var b := StyleBoxFlat.new()
-	b.bg_color = WOOD
-	b.border_color = WOOD_LO
-	b.set_border_width_all(2)
-	b.border_width_bottom = 3
-	b.set_corner_radius_all(2)
-	b.set_content_margin_all(margin)
-	return b
-
-## Przegroda skrzyni: ciemne wnętrze, krawędź deski.
+## Przegroda skrzyni: ciemne wnętrze, krawędź deski (kafle pirotechniki — od PYRO_CLARITY_PLAN.md ukryte, zostają dla kodu odświeżania).
 static func bay_box() -> StyleBoxFlat:
 	var b := StyleBoxFlat.new()
 	b.bg_color = Color("14120d")

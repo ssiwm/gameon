@@ -68,7 +68,6 @@ const AMMO_FIELDS := {
 ## Dźwięk udanej operacji przy stanowisku (obok potwierdzenia UI): [nagranie, liczba wariantów; 0 = jedno bez numeru].
 const STATION_SOUNDS := {"bench": ["mech_mag_in", 3], "service": ["mech_bolt_fwd", 3], "press": ["reload_shell", 3], "pyro": ["item_pickup", 0],
 	"lab": ["reload_cell", 2], "lathe": ["mech_bolt_back", 2], "locker": ["velcro", 2]}     # szafka: naszywka na rzep (I6)
-const FUSE_NAMES := ["SHORT", "MID", "LONG"]                 ## „MEDIUM” ma już tłumaczenie żeńskie (jakość efektów) — zapalnik jest męski
 ## Pracownia i tokarka: droga części broni specjalnej od próbek do montażu.
 const LAB_STEPS := ["SAMPLES", "RESEARCH", "SCHEMATIC", "LATHE", "BENCH"]
 ## Gniazdo nazwane inaczej niż wspólne SLOT_NAMES, bo jego części siedzą gdzie indziej (PELLET-8: ładownica na komorze w gnieździe „stock”).
@@ -858,7 +857,8 @@ func _process(delta: float) -> void:
 	var sup_side := _mode == "bench" and _page == 1
 	# LATHE_CLARITY_PLAN.md L1: tokarka też — tokarka (szlifierka) od frontu w szerszym pasie obok karty
 	# LAB_CLARITY_PLAN.md P1: pracownia jak tokarka — biurko od frontu obok karty; PRESS_CLARITY_PLAN.md P1: prasa tak samo
-	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode in ["lathe", "lab", "press"]
+	# PYRO_CLARITY_PLAN.md P1: stół pirotechniczny jak prasa
+	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode in ["lathe", "lab", "press", "pyro"]
 	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else (CARD_MAX_W_BENCH if side else CARD_MAX_W)) if aside else size.x - 48.0
 	# karta ARMS ma jedną szerokość dla każdej broni (dawniej rosła z treścią — M-83 z długim nabojem i kreskami szersza od reszty)
 	_card.custom_minimum_size.x = BENCH_CARD_W if side else 0.0
@@ -872,7 +872,7 @@ func _process(delta: float) -> void:
 			# Z1: karta zaopatrzenia ma wysokość karty ARMS (ten sam wzór co `bench_h`) — góra karty i pasek akcji nie skaczą przy TAB
 			var sup_over := maxf(118.0, _card.size.y - (body.get_parent() as Control).size.y)
 			tall = clampf(size.y / card_scale - sup_over - 14.0, 150.0, 620.0)
-		elif _mode == "press" and body == _sup_body:
+		elif _mode in ["press", "pyro"] and body == _sup_body:
 			# PRESS_CLARITY_PLAN.md P1: karta zamówienia na wysokość treści (jak pracownia), bez skoku przy zmianie kalibru
 			_v_supply.press_tall = maxf(_v_supply.press_tall, body.get_combined_minimum_size().y)
 			tall = minf(tall, maxf(150.0, _v_supply.press_tall))
@@ -1049,9 +1049,11 @@ func _input(event: InputEvent) -> void:
 		elif back:
 			close()
 	elif _page == 1:
-		var nxt := _spatial_step(_sup_tiles, _sup_list(), _sup_sel, step) if step != 0 and _mode != "press" else -1
+		var nxt := _spatial_step(_sup_tiles, _sup_list(), _sup_sel, step) if step != 0 and _mode not in ["press", "pyro"] else -1
 		if _mode == "press" and step != 0:
 			_v_supply.press_step(step)                            # PRESS_CLARITY_PLAN.md P1: w lewo / w prawo — nabój, w górę / w dół — kaliber
+		elif _mode == "pyro" and step != 0:
+			_v_supply.pyro_step(step)                             # PYRO_CLARITY_PLAN.md P1: w lewo / w prawo — przedmiot, w górę / w dół — grupa
 		elif nxt >= 0:
 			_sup_sel = nxt
 			Audio.play("ui_click", Audio.BUS_UI, -14.0)
@@ -1173,7 +1175,7 @@ func _set_act(a: String) -> void:
 ## Karta jako druk na podkładce (SERVICE_WORK_PLAN.md E2, E4): konserwacja, pracownia i strona ARMS ławy.
 func _clipboard() -> bool:
 	# Z1: ZAOPATRZENIE ławy na tej samej podkładce co ARMS; L2: karta zlecenia tokarki; PRESS_CLARITY_PLAN.md P1: karta zamówienia prasy
-	return _mode in ["service", "lab", "bench", "lathe", "press"]
+	return _mode in ["service", "lab", "bench", "lathe", "press", "pyro"]       # PYRO_CLARITY_PLAN.md P1: karta wydania pirotechniki
 
 ## Ktoś dołączył (player.gd `_on_synced`): trwające czyszczenie broni palnej idzie jeszcze raz, z tym, ile już minęło.
 func resend_act() -> void:
@@ -1241,7 +1243,7 @@ func _refresh_body() -> void:
 	# Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze); tokarka (L2) — zakładki TOKARKA / SZLIFIERKA pod tabliczką
 	_header_rows((_mode == "bench" and _workbench.world) or _mode == "lathe")
 	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka), konserwacja (K1) i tokarka mają szerokość karty ARMS
-	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) or _mode == "press" else 606.0
+	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) or _mode in ["press", "pyro"] else 606.0
 	_workbench.stage.set_rendering(immersive and not _workbench.world)
 	_hint.text = StationKit.tape_text(_controls_hint())
 	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())

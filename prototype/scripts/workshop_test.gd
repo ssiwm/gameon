@@ -20,6 +20,7 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
 const Perks := preload("res://scripts/perks.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
+const Codex := preload("res://scripts/codex.gd")
 var total := 0
 var failed := 0
 var main: Node
@@ -803,12 +804,12 @@ func _ui() -> void:
 	station("pyro_bench")
 	ui.open("pyro")
 	var frag_tile: Control = ui._sup_tiles[ui._supply_kinds().find("frag")]
-	check("kafel pirotechniki rysuje render modelu", ItemIcon.render_of(String(frag_tile.icon_node.kind)) != null and frag_tile.visible)
+	check("granat odłamkowy ma render modelu (kafel zostaje dla kodu odświeżania)", ItemIcon.render_of(String(frag_tile.icon_node.kind)) != null and frag_tile.visible)
 	# korpus kart (STATION_CARDS_PLAN.md E1): tabliczka, światło jako kursor, VU w skali HUD, stany dźwigni akcji
 	check("tabliczka stanowiska: numer i radziecki numer inwentarzowy", ui._plate.code.text == "04" and ui._plate.sub.text.contains("86/0104") and ui._title.text == tr("PYROTECHNICS"))
-	check("światło jako kursor: wybrany kafel w snopie lampy, reszta przygaszona", frag_tile.lit and frag_tile.icon_node.self_modulate == Color.WHITE
-		and ui._sup_tiles.filter(func(t: Control) -> bool: return t.visible and t != frag_tile).all(func(t: Control) -> bool: return not t.lit and t.icon_node.self_modulate != Color.WHITE))
-	check("VU granatu: +15 od ciszy, 3 naraz do niepokoju", ui._s_vu.visible and is_equal_approx(ui._s_vu_meter.value, NoiseMgr.N_GRENADE / 100.0) and ui._s_vu_text.text.contains(tr("%d at once = unease") % 3))
+	var noise_row := _form_row(ui, "noise")
+	check("pirotechnika (PYRO_CLARITY_PLAN.md D5): hałas granatu wierszem HAŁAS „%s”, bez VU" % (noise_row.value.text if noise_row != null else "—"),
+		noise_row != null and noise_row.value.text == UiTheme.num_text(Codex.noise_text("frag")) and not ui._s_vu.is_visible_in_tree())
 	var bank0 := Scrap.bank
 	Scrap.bank = 0
 	ui._refresh()
@@ -955,25 +956,102 @@ func _ui() -> void:
 	Scrap.deliveries = keep_deliv
 	if keep_coil == null:
 		Scrap.schematics.erase("lr7_coil")
-	# stół pirotechniczny (E2, ST-04): skrzynia z przegrodami 4 × 2, karta w wieku, pokrętło zapalnika, lont, schemat działania w skali
+	# stół pirotechniczny (PYRO_CLARITY_PLAN.md P1, D1–D7): karta wydania stałej szerokości z boku, zakładki grup, wiersz na przedmiot z jednym
+	# stanem, zapalnik jednym wierszem, schemat raz; bez skrzyni, VU, tabeli zapasu, opisu z liczbami i spisu kolejek warsztatu; przedmioty
+	# zakładki na blacie, przygaszone bez zapasu, nabój 40 mm z paskiem rodzaju
+	var keep_ps: Dictionary = Arsenal.stock.duplicate()
+	var keep_pbank: int = Scrap.bank
+	var keep_punl: Dictionary = Scrap.unlocked.duplicate()
+	Scrap.bank = 100000
+	Arsenal.stock["frag"] = 1
+	Arsenal.stock["phos"] = 0
+	Arsenal.stock["smoke"] = int(Throwables.KINDS["smoke"]["max"])
 	station("pyro_bench")
+	await frames(2)
 	ui.open("pyro")
-	ui._sup_sel = ui._supply_kinds().find("frag")
-	ui._refresh()
+	ui._select_supply(ui._supply_kinds().find("frag"))
 	await frames(3)
-	var pyro_tiles: Array = ui._sup_list().map(func(i: int) -> Control: return ui._sup_tiles[i])
-	check("pirotechnika: przedmioty w przegrodach skrzyni (4 w rzędzie), karta w wieku", ui._crate.visible and ui._crate_grid.columns == 4
-		and pyro_tiles.all(func(c: Control) -> bool: return ui._crate_grid.is_ancestor_of(c)) and ui._lid.get_parent() != ui._sup_left and not ui._s_icon.visible)
-	var dials: Array = ui._s_fuse.find_children("*", "Control", true, false).filter(func(c: Node) -> bool: return c.get_script() == SupplyArtRef.FuseDial)
-	check("pirotechnika: pokrętło zapalnika na pozycji drużyny, lont o długości czasu", dials.size() == 1 and int(dials[0].index) == Scrap.fuse_index("frag")
-		and ui._s_fuse.find_children("*", "Control", true, false).any(func(c: Node) -> bool: return c.get_script() == SupplyArtRef.FuseCord and is_equal_approx(float(c.seconds), Scrap.fuse_of("frag"))))
-	check("pirotechnika: schemat wybuchu w skali z kolegą w zasięgu", ui._s_blast.visible and ui._s_blast.kind == "frag" and String(ui._s_blast.lines[1]) == tr("squad mate: hurt"))
-	var charge: int = ui._supply_kinds().find("charge")
-	check("pirotechnika: strzałka w dół z granatu na przegrodę pod nim", ui._spatial_step(ui._sup_tiles, ui._sup_list(), ui._sup_sel, ui.COLS) == charge)
-	ui._sup_sel = ui._supply_kinds().find("ammo_40buck")
+	var pv = ui._v_supply
+	check("pirotechnika (P1, D1): karta stałej szerokości z boku, zakładki grup nad kartką, bez skrzyni, VU, „nazwa · rodzaj” i tabeli zapasu",
+		is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75 and pv.pyro_tabs.is_visible_in_tree()
+		and not pv.press_tabs.is_visible_in_tree() and not ui._crate.is_visible_in_tree() and not ui._s_vu.is_visible_in_tree()
+		and not ui._s_stats.is_visible_in_tree() and not ui._s_tag.is_visible_in_tree() and not ui._s_icon.visible)
+	var prows: Array = pv.press_rows.get_children()
+	var row_end := func(k: String, tail: String) -> bool: return prows.any(func(b: Button) -> bool: return String(b.get_meta("kind")) == k and b.text.ends_with(tail))
+	check("pirotechnika (D1, D3): nagłówek KARTA WYDANIA, wiersz na granat (%d) z jednym stanem — kup / komplet" % prows.size(),
+		pv.press_head.title.text == tr("PYROTECHNICS ISSUE CARD") and prows.size() == pv.pyro_kinds("grenades").size()
+		and row_end.call("frag", tr("buy +1 · %d scrap") % Throwables.price_of("frag")) and row_end.call("smoke", tr("full · the squad cannot carry more")))
+	var fz: Array = ui._s_fuse.find_children("*", "Button", true, false)
+	check("pirotechnika (D4): zapalnik jednym wierszem — %d czasy, wybrany = ustawienie drużyny, bez pokrętła" % fz.size(),
+		fz.size() == (Throwables.FUSES["frag"] as Array).size() and bool(fz[Scrap.fuse_index("frag")].get_meta("sel"))
+		and not ui._s_fuse.find_children("*", "Control", true, false).any(func(c: Node) -> bool: return c.get_script() == SupplyArtRef.FuseDial))
+	check("pirotechnika (D5): schemat wybuchu raz, pod nazwą zdanie roli, bez opisu z liczbami",
+		ui._s_blast.visible and ui._s_blast.kind == "frag" and String(ui._s_blast.lines[1]) == tr("squad mate: hurt")
+		and pv.press_sub.text == tr(String(Throwables.KINDS["frag"]["role"])) and not ui._s_text.is_visible_in_tree())
+	var fhint: String = ui._controls_hint()
+	check("pirotechnika (P10): taśma „przedmiot · grupa · zapalnik · kup” — %s" % fhint, fhint.contains(tr("%s item") % (ui._cap("menu_left", false) + " / " + ui._cap("menu_right", false)))
+		and fhint.contains(tr("%s group") % (ui._cap("menu_up", false) + " / " + ui._cap("menu_down", false))) and fhint.contains(ui._cap("menu_accept", false)))
+	pv.pyro_step(1)
+	await frames(1)
+	check("pirotechnika: krok w prawo — następny granat (%s)" % String(ui._supply_kinds()[ui._sup_sel]), String(ui._supply_kinds()[ui._sup_sel]) == "phos")
+	pv.pyro_step(2)
+	await frames(1)
+	check("pirotechnika: krok w dół — zakładka ładunków (%s)" % String(ui._supply_kinds()[ui._sup_sel]), pv.pyro_group(String(ui._supply_kinds()[ui._sup_sel])) == "charges")
+	# D2: bez wyrzutni zakładki 40 MM nie ma — jedna linijka; z wyrzutnią naboje jak w prasie (stan prasy w nagłówku, bez schematu)
+	for id in ui.LIST:
+		if String(Weapons.base_def(int(id)).caliber) == "40mm":
+			Scrap.unlocked.erase(int(id))
 	ui._refresh()
-	check("pirotechnika: 40 mm bez schematu wybuchu (inny ładunek)", not ui._s_blast.visible)
+	await frames(1)
+	var gtabs: Array = pv.pyro_tabs.get_children().filter(func(t: Control) -> bool: return t.visible).map(func(t: Control) -> String: return String(t.get_meta("group")))
+	check("pirotechnika (D2): bez WRATH-4 zakładki %s bez 40 MM, linijka „%s”" % [str(gtabs), pv.press_more.text],
+		gtabs == ["grenades", "charges"] and pv.press_more.visible and pv.press_more.text.contains("40 mm") and not ui._sup_list().has(ui._supply_kinds().find("ammo_40buck")))
+	Scrap.unlocked = keep_punl.duplicate()
+	for id in ui.LIST:
+		if String(Weapons.base_def(int(id)).caliber) == "40mm":
+			Scrap.unlocked[int(id)] = true
+	ui._refresh()
+	pv.pick_group("40mm")
+	await frames(2)
+	check("pirotechnika (D2–D3): zakładka 40 MM — „Prasa n / 3”, „Do WRATH-4 …”, bez schematu, opis naboju",
+		String(ui._supply_kinds()[ui._sup_sel]) == "ammo_40buck" and pv.press_head.code.text == tr("Press %d / %d") % [Scrap.orders.size(), Scrap.PRESS_SLOTS]
+		and pv.press_sub.text.contains("WRATH-4") and not ui._s_blast.visible and ui._s_text.is_visible_in_tree())
+	# D6–D7: przedmioty zakładki na blacie (u pracującego lokalnie), przygaszone bez zapasu, etykiety; nabój 40 mm z paskiem rodzaju
+	var pyst = ui._bench_state()
+	var pyroot: Node3D = null
+	var pymeta = null
+	var pyro_st: Node = get_tree().get_first_node_in_group("pyro_bench")
+	if pyst == null and pyro_st != null:                                  # bez widoku 3D (headless) — własny stan stołu, jak test prasy
+		pymeta = pyro_st.get_meta("state3d") if pyro_st.has_meta("state3d") else null
+		pyroot = Node3D.new()
+		main.add_child(pyroot)
+		pyst = preload("res://scripts/station_state3d.gd").new("pyro", pyroot, pyro_st.get("models"), Callable(), pyro_st)
+		pyst.sync(0.1)
+	if pyst != null:
+		await frames(30)
+		var b40: Node3D = pyst.item_node("ammo_40buck")
+		check("pirotechnika (D7): naboje 40 mm na blacie z paskiem rodzaju (%d)" % pv.pyro_kinds("40mm").size(),
+			b40 != null and b40.has_node("TipBand") and pv.pyro_kinds("40mm").all(func(k: String) -> bool: return pyst.item_node(k) != null))
+		pv.pick_group("grenades")
+		await frames(30)
+		var dimmed := func(k: String) -> bool: return pyst.item_dimmed(k)
+		var plabels: Array = pv.item_btns.values().map(func(b: Button) -> String: return b.text)
+		check("pirotechnika (D6): granaty na blacie, FOS bez zapasu przygaszony, etykiety %s" % str(plabels),
+			pyst.item_node("frag") != null and pyst.item_node("charge") == null and dimmed.call("phos") and not dimmed.call("frag")
+			and pv.item_labels.visible and plabels.has("%s  %d / %d" % [tr("FRAG"), 1, int(Throwables.KINDS["frag"]["max"])]))
+	else:
+		check("pirotechnika (D6): stan stołu w świecie (view3d)", false)
 	ui.close()
+	if pyroot != null:
+		pyroot.queue_free()
+		if pymeta != null:
+			pyro_st.set_meta("state3d", pymeta)
+		else:
+			pyro_st.remove_meta("state3d")
+	Arsenal.stock = keep_ps
+	Arsenal.stock_changed.emit()
+	Scrap.bank = keep_pbank
+	Scrap.unlocked = keep_punl
 
 ## Układ każdego stanowiska i zakładki po angielsku i po polsku (etap 4 przeglądu UI, 1.7.409): karta na ekranie, żadna widoczna kontrolka
 ## nie wystaje w poziomie poza przodka, który ją przycina (przewijany korpus, karta) — dla każdego kafla, bo opisy i porównania zmieniają szerokość.
@@ -1240,7 +1318,8 @@ func _supply_form() -> void:
 	await frames(2)
 	ui.open("pyro")
 	await frames(2)
-	check("Z2: pirotechnika bez zmian — podtytuł i tabela, bez formularza ławy", ui._s_tag.is_visible_in_tree() and ui._s_stats.visible and not ui._v_supply.form.visible)
+	check("Z2 (PYRO_CLARITY_PLAN.md D5): pirotechnika — NA MISJĘ i HAŁAS wierszami, bez podtytułu i tabeli", not ui._s_tag.is_visible_in_tree()
+		and not ui._s_stats.is_visible_in_tree() and ui._v_supply.form.visible and _form_row(ui, "issue") != null and _form_row(ui, "noise") != null)
 	ui.close()
 	Arsenal.stock = keep_stock
 	Arsenal.stock_changed.emit()
@@ -1326,8 +1405,10 @@ func _supply_action() -> void:
 	Arsenal.stock["frag"] = int(Throwables.KINDS["frag"]["max"])
 	ui._refresh()
 	await frames(2)
-	check("Z3: pirotechnika przy komplecie — bez martwego przycisku, zdanie na karcie: „%s”" % ui._s_text.text.get_slice("\n", 0),
-		ui._action.modulate.a == 0.0 and ui._s_text.text.begins_with(tr("The squad cannot carry more %s.") % tr("FRAG")))
+	var fst: Control = ui._sup_paper.get_meta("stamp") if ui._sup_paper.has_meta("stamp") else null
+	check("Z3: pirotechnika przy komplecie — bez martwego przycisku, pieczątka KOMPLET, wiersz „komplet”",
+		ui._action.modulate.a == 0.0 and fst != null and fst.held and fst.text == tr("FULL KIT")
+		and ui._v_supply.press_rows.get_children().any(func(b: Button) -> bool: return String(b.get_meta("kind")) == "frag" and b.text.ends_with(tr("full · the squad cannot carry more"))))
 	ui.close()
 	Arsenal.stock = keep_stock
 	Arsenal.stock_changed.emit()
