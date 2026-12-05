@@ -708,6 +708,7 @@ func _clean_net_step(role: String) -> void:
 	var acts := 0
 	var act := ""
 	var changed := 0
+	var idle_seen := false
 	var canvas := 0.0
 	while is_inside_tree() and multiplayer.has_multiplayer_peer():
 		await get_tree().process_frame
@@ -728,6 +729,8 @@ func _clean_net_step(role: String) -> void:
 			changed = Time.get_ticks_msec()
 			if began > 0 or act.begins_with("clean|"):
 				acts += 1
+		if began == 0 and not act.begins_with("clean|"):
+			idle_seen = true                                        # przy stole przed czyszczeniem: start widziany na żywo
 		if act.begins_with("clean|") and job.active():
 			if began == 0:
 				began = Time.get_ticks_msec()
@@ -737,10 +740,12 @@ func _clean_net_step(role: String) -> void:
 				used[String(tw["tool"])] = true
 			for v in job.w:
 				canvas = maxf(canvas, float(v))
-			# próbka po ponownym wysłaniu z postępem (dołączający najpierw dostaje zapis ze startu — „0 s minęło” — a wysłanie
-			# czyszczącego przy dołączeniu dochodzi później, na obciążonym CI ponad 1 s) albo gdy zapis stoi 2,5 s bez zmian
+			# próbka 0,3 s po zapisie, który niesie bieżący postęp: z ponownego wysłania (upłynęło > 0) albo ze startu, który
+			# patrzący widział na żywo (wcześniej przy stole był inny zapis). Dołączający dostaje najpierw zapis ze startu —
+			# „0 s minęło” — a wysłanie czyszczącego przy dołączeniu dochodzi później, na obciążonym CI nawet po 2,5 s i dłużej
 			var quiet := Time.get_ticks_msec() - changed
-			if not sampled and Time.get_ticks_msec() - began > 1000 and ((acts >= 2 and quiet > 500) or quiet > 2500):
+			var live: bool = idle_seen or float(preload("res://scripts/clean_job.gd").parse_act(act).get("elapsed", 0.0)) > 0.0
+			if not sampled and Time.get_ticks_msec() - began > 1000 and quiet > 300 and live:
 				sampled = true
 				print("[CLEAN-NET] watch now=%.3f t=%.3f" % [Time.get_unix_time_from_system(), job.t])
 		elif began > 0:
