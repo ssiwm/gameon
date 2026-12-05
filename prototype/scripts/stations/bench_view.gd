@@ -1157,10 +1157,12 @@ func _stamp(text := "") -> void:
 func _place_stamp(st: StationKit.Stamp) -> void:
 	st.place = Callable()
 	st.top = 26.0
-	st.font_size = {"service": 16, "lab": 12, "lathe": 12}.get(ui._mode, 15)
-	st.tilt = -5.0 if ui._mode in ["service", "lab", "lathe"] else -9.0
+	st.font_size = {"service": 16, "lab": 12, "lathe": 12, "press": 12}.get(ui._mode, 15)
+	st.tilt = -5.0 if ui._mode in ["service", "lab", "lathe", "press"] else -9.0
 	if ui._mode in ["lab", "lathe"]:
 		st.place = func() -> float: return ui._d_title.position.y + ui._d_title.size.y * 0.5
+	elif ui._mode == "press":                                      # PRESS_CLARITY_PLAN.md P1: w wierszu nazwy kalibru (pod nagłówkiem druku)
+		st.place = func() -> float: return (ui._s_title.get_global_rect().get_center().y - st.global_position.y) / maxf(0.01, st.get_global_transform().get_scale().y)
 	elif ui._mode == "service":
 		st.place = func() -> float:
 			for c in ui._d_panel.get_children():                     # K2: w linii zalecenia (pusta przy sprawnej broni)

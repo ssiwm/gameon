@@ -6,6 +6,7 @@ extends SceneTree
 ## (PLIK_cNN.png), potem karta po czyszczeniu (PLIK.png) (SERVICE_WORK_PLAN.md E1)
 ## --qa-schem=lr7_coil,… — gotowe schematy, --qa-lathe=lr7_lens,… — zlecenia na tokarce (LATHE_CLARITY_PLAN.md; tokarka: --qa-page=1 — szlifierka,
 ## ostrza broni białej tępe)
+## --qa-mode=press --qa-kind=ammo_slug --qa-orders=ammo_us,ammo_slug --qa-deliv=ammo_hot762:30 — prasa z partiami i dostawą (PRESS_CLARITY_PLAN.md)
 ## --qa-legacy=ŚCIEŻKA ładuje wcześniejszy WorkshopUI wyłącznie do porównania prezentacji.
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -24,9 +25,12 @@ var _details := false
 var _mode := "bench"
 var _page := -1
 var _sup := -1
+var _kind := ""                         ## zaopatrzenie / prasa: wybrany rodzaj po nazwie (`--qa-kind=ammo_slug`)
 var _clean: Array[float] = []
 var _schem := ""
 var _lathe := ""
+var _orders := ""                       ## prasa: partie w prasie (rodzaje naboi po przecinku)
+var _deliv := ""                        ## prasa: gotowe dostawy „rodzaj:naboje,…”
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -52,6 +56,12 @@ func _initialize() -> void:
 			_schem = arg.trim_prefix("--qa-schem=")
 		elif arg.begins_with("--qa-lathe="):
 			_lathe = arg.trim_prefix("--qa-lathe=")
+		elif arg.begins_with("--qa-kind="):
+			_kind = arg.trim_prefix("--qa-kind=")
+		elif arg.begins_with("--qa-orders="):
+			_orders = arg.trim_prefix("--qa-orders=")
+		elif arg.begins_with("--qa-deliv="):
+			_deliv = arg.trim_prefix("--qa-deliv=")
 		elif arg.begins_with("--qa-mode="):
 			_mode = arg.trim_prefix("--qa-mode=")
 		elif arg.begins_with("--qa-clean="):
@@ -105,6 +115,11 @@ func _run() -> void:
 		scrap.schematics[String(id)] = true
 	for id in _lathe.split(",", false):
 		scrap.lathe.append(String(id))
+	for k in _orders.split(",", false):                    # prasa (PRESS_CLARITY_PLAN.md): partie w prasie
+		scrap.orders.append(String(k))
+	for e in _deliv.split(",", false):                     # prasa: gotowe dostawy „rodzaj:naboje”
+		var kv := String(e).split(":")
+		scrap.deliveries[kv[0]] = int(kv[1]) if kv.size() > 1 else 30
 	for w in 12:
 		scrap.unlocked[w] = true
 	for id in ["m83_rpk40", "m83_rpkbar"] + Array(_fit.split(",", false)):
@@ -145,6 +160,8 @@ func _run() -> void:
 		ui._select(_weapon)
 	if _page >= 0:
 		ui._set_page(_page)
+	if _kind != "":
+		_sup = ui._supply_kinds().find(_kind)
 	if _sup >= 0:
 		ui._select_supply(_sup)
 	if _part != "":

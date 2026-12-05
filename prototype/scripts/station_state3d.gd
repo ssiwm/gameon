@@ -27,6 +27,8 @@ const CleanTable := preload("res://scripts/clean_table.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
 const MountTable := preload("res://scripts/mount_table.gd")
+const Ammo := preload("res://scripts/ammo.gd")
+const SupplyArt := preload("res://scripts/station_supply_art.gd")
 
 const PX := Level3D.PX
 const ITEMS := "res://art/items3d/%s.glb"
@@ -36,7 +38,12 @@ const SPIN := 1.6                            ## obr./s przedmiotu w uchwycie tok
 ## Miejsca na meblach w pikselach modelu (x w prawo, y w górę od podłogi, z ku kamerze), zmierzone promieniem w dół w siatkę modelu.
 const PRESS_TOP := Vector3(-5.0, 12.2, 3.0)       ## reload_bench: przedni pas blatu (wolny od x −6 do 7)
 const PRESS_STEP := 2.6
-const PRESS_SHELF := Vector3(-5.0, 2.8, 2.6)      ## reload_bench: dolna półka, przód (słoje fabryczne stoją od x 0 w głąb)
+const PRESS_SHELF := Vector3(1.0, 2.8, 2.6)       ## reload_bench: dolna półka, przód przed słojami fabrycznymi (przy x −5 zasłaniał je taboret)
+const PRESS_PICK := Vector3(3.4, 12.2, 3.1)       ## PRESS_CLARITY_PLAN.md D7: nabój wybrany na karcie (bez partii) — przygaszone pudełko za partiami
+## D6–D7: modele kalibru z Meshy (P2) — [partia w prasie, gotowe pudełko]; bez modelu — skrzynka `ammo` jak dawniej
+const PRESS_MODELS := {"762": ["press_block_762", "press_box_762"], "12g": ["press_tray_12", "press_box_12"]}
+## najdłuższy wymiar w m: blok na 30 naboi, tacka na łuski, paczka 30 naboi w papierze, pudełko 10 łusek (trochę ponad naturę — czytelne z kadru)
+const PRESS_SIZE := {"press_block_762": 0.18, "press_tray_12": 0.19, "press_box_762": 0.14, "press_box_12": 0.13}
 const LATHE_AXIS := Vector3(-3.4, 13.25, -0.45)   ## lathe: oś wrzeciona w tarczy uchwytu (lico tarczy x −2,9, łoże 11,0, suport od x 0,5, konik od x 3)
 const LATHE_LEN := 3.6
 const LATHE_BED := 11.0                           ## lathe: wierzch prowadnic łoża (wióry)
@@ -139,6 +146,9 @@ var lab_specs: Array = []                   ## pracownia (P3): [węzeł preparat
 var lab_parts: Array = []                    ## pracownia (P4): węzły części na tacy w kolejności `Scrap.research`
 var lab_pick := ""                           ## P4: część pod kursorem karty pracowni (przygaszona obok tacy; "" — brak)
 var _lab_pick_node: Node3D
+var press_items: Array = []                  ## prasa (D6–D7): partie na blacie (kolejność `Scrap.orders`), potem gotowe pudełka na półce
+var press_pick := ""                         ## D7: nabój pod kursorem karty prasy bez partii i dostawy (przygaszony obok partii; "" — brak)
+var _press_pick_node: Node3D
 var _hear := 0.0                             ## kierunek ostatniego dźwięku (−1 lewo, 1 prawo), gaśnie do 0
 var _hear_hold := 0.0
 var _hear_look := 0.0
@@ -324,6 +334,8 @@ func _rebuild() -> void:
 	lab_specs.clear()
 	lab_parts.clear()
 	_lab_pick_node = null
+	press_items.clear()
+	_press_pick_node = null
 	var was_grinding := grind_blade != null and is_instance_valid(grind_blade)
 	grind_blade = null
 	grind_sparks = null
@@ -404,17 +416,85 @@ static func _cbox(size: Vector3) -> BoxMesh:
 	b.size = size
 	return b
 
+## PRESS_CLARITY_PLAN.md D6–D7: partia w prasie — blok z nabojami 7,62 albo tacka z łuskami 12/70 na przednim pasie blatu, gotowa dostawa —
+## zamknięte pudełko kalibru na dolnej półce; pasek w kolorze naboju na froncie (jak oznaczenie czubka). Stan z replikowanego `Scrap.orders`
+## i `Scrap.deliveries` — u kolegów to samo.
 func _build_press() -> void:
 	for i in Scrap.orders.size():
-		_box(_at(0, PRESS_TOP + Vector3(PRESS_STEP * i, 0.0, 0.0)), true)
+		press_items.append(_press_put(String(Scrap.orders[i]), false, _at(0, PRESS_TOP + Vector3(PRESS_STEP * i, 0.0, 0.0))))
 	var n := 0
 	var kinds: Array = Scrap.deliveries.keys()
 	kinds.sort()
 	for k in kinds:
 		if int(Scrap.deliveries[k]) <= 0 or n >= 3:
 			continue
-		_box(_at(0, PRESS_SHELF + Vector3(2.2 * n, 0.0, 0.0)), false)
+		press_items.append(_press_put(String(k), true, _at(0, PRESS_SHELF + Vector3(2.2 * n, 0.0, 0.0))))
 		n += 1
+	_place_press_pick()
+
+## Partia (`boxed` = false) albo pudełko naboju `kind` w węźle na `spot` (środek podstawy) — model kalibru z Meshy, bez niego skrzynka `ammo`.
+func _press_put(kind: String, boxed: bool, spot: Vector3) -> Node3D:
+	var w := Node3D.new()
+	w.name = ("PressBox" if boxed else "PressBatch") + str(press_items.size())     # numer: rodzeństwo o tej samej nazwie dostałoby @Node3D@
+	w.position = spot
+	holder.add_child(w)
+	var cal := String(Ammo.from_kind(kind).get("cal", ""))
+	var mid := String((PRESS_MODELS.get(cal, ["", ""]) as Array)[1 if boxed else 0])
+	var m := _model(mid) if mid != "" else null
+	if m == null:
+		m = _model("ammo")
+		if m == null:
+			_mesh(_cbox(Vector3(0.16, 0.1, 0.12)), _mat(Color(0.45, 0.33, 0.2)), Vector3(0.0, 0.05, 0.0), w)
+			return w
+		m.scale = Vector3.ONE * PX * 0.2
+		m.rotation.y = 0.18 if not boxed else -0.12
+		w.add_child(m)
+		return w
+	w.add_child(m)
+	_fit(m, float(PRESS_SIZE.get(mid, 0.12)))
+	m.rotation.y = -0.1 if boxed else 0.08
+	var b := _bounds_in(m, w)
+	m.position += Vector3(-(b.position.x + b.size.x * 0.5), 0.002 - b.position.y, -(b.position.z + b.size.z * 0.5))
+	b = _bounds_in(m, w)
+	var tip: Array = SupplyArt.TIPS.get(kind, [Color.GRAY, Color.GRAY, Color.GRAY])
+	var band := _mesh(_cbox(Vector3(b.size.x * 0.5, maxf(0.008, b.size.y * 0.14), 0.002)), _mat(tip[1] as Color, 0.8),
+		Vector3(b.position.x + b.size.x * 0.5, b.position.y + b.size.y * (0.22 if not boxed else 0.3), b.end.z + 0.002), w)
+	band.name = "TipBand"                                          # pasek w kolorze naboju (jak oznaczenie czubka na karcie)
+	return w
+
+## D7: nabój spod kursora karty prasy (bez partii i dostawy) — przygaszone pudełko kalibru za partiami; "" zabiera.
+func set_press_pick(kind: String) -> void:
+	if kind == press_pick and (kind == "" or (_press_pick_node != null and is_instance_valid(_press_pick_node))):
+		return
+	press_pick = kind
+	_place_press_pick()
+
+func _place_press_pick() -> void:
+	if _press_pick_node != null and is_instance_valid(_press_pick_node):
+		_press_pick_node.queue_free()
+		if _press_pick_node.get_parent() != null:
+			_press_pick_node.get_parent().remove_child(_press_pick_node)
+	_press_pick_node = null
+	if press_pick == "" or mode != "press" or holder == null or not is_instance_valid(holder) or Scrap.ordered(press_pick) > 0 \
+		or int(Scrap.deliveries.get(press_pick, 0)) > 0:
+		return
+	var n := _press_put(press_pick, true, _at(0, PRESS_PICK))
+	n.name = "PressPick"
+	for g in n.find_children("*", "GeometryInstance3D", true, false):
+		(g as GeometryInstance3D).transparency = 0.45                  # przygaszone: dopiero do zamówienia
+	_press_pick_node = n
+
+## Punkty etykiet prasy w świecie (supply_view.gd `sync_press_labels`): „press” nad prasą, „rods” — wierzch każdej partii i pudełka
+## w kolejności `press_items`, „pick” — przygaszone pudełko.
+func press_anchors() -> Dictionary:
+	if mode != "press" or root == null or not is_instance_valid(root) or not root.is_inside_tree():
+		return {}
+	var tops: Array = []
+	for n in press_items:
+		if n != null and is_instance_valid(n):
+			var b := _bounds_in(n, holder)
+			tops.append(holder.to_global(b.position + b.size * Vector3(0.5, 1.0, 0.5)))
+	return {"press": root.to_global(_at(0, PRESS_TOP + Vector3(2.0, 4.6, -3.0))), "rods": tops}       # nad głowicą prasy
 
 # ---------------------------------------------------------------- tokarka
 

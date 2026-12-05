@@ -175,6 +175,13 @@ TRIPO_MODELS = {
     "lab_part_g4_heavy": ("../meshy/lab_part_g4_heavy.glb", "-Y", 1.4, 8000),
     "lab_part_g4_cluster": ("../meshy/lab_part_g4_cluster.glb", "-Y", 1.4, 8000),
     "lab_part_w1_over": ("../meshy/lab_part_w1_over.glb", "-Y", 1.5, 8000),
+    # prasa (PRESS_CLARITY_PLAN.md P2, 2026-12-05): paczka 7,62×39 w papierze i pudełko 12/70 (gotowa dostawa na półce stołu, wybrany nabój
+    # przygaszony), blok elaboracyjny z nabojami 7,62 i tacka z łuskami 12/70 (partia w prasie na blacie) — Meshy jak pracownia;
+    # station_state3d.gd dopasowuje skalę (PRESS_SIZE), tu rząd wielkości i budżet trójkątów
+    "press_box_762": ("../meshy/press_box_762.glb", "-Y", 1.4, 6000),
+    "press_box_12": ("../meshy/press_box_12.glb", "-Y", 1.3, 6000),
+    "press_block_762": ("../meshy/press_block_762.glb", "-Y", 1.6, 10000),
+    "press_tray_12": ("../meshy/press_tray_12.glb", "-Y", 1.8, 12000),
     "stool_metal": ("../polyhaven/metal_stool_02.glb", "-Y", 5.5, 2500),
     "pyro_ext": ("../polyhaven/korean_fire_extinguisher_01.glb", "-Y", 3.4, 3000),
     "barrel_n": ("../polyhaven/barrel_03.glb", "-Y", 7.75, 2500, 11.4),
