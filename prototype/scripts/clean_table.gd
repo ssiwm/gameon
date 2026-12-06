@@ -134,12 +134,37 @@ func _box(n: Node3D) -> AABB:
 	return out
 
 ## Miejsca na płótnie: każdy podzespół położony bokiem do góry (góra broni ku ścianie), w rzędach od kołyski ku kamerze; w rzędzie wg miejsca
-## w broni (kolba po lewej, lufa po prawej). Nowy rząd, gdy zabrakło szerokości płótna; rząd wyśrodkowany pod bronią.
+## w broni (kolba po lewej, lufa po prawej). Nowy rząd, gdy zabrakło szerokości płótna; rząd wyśrodkowany pod bronią. Gdy rzędy w kolejności
+## rozbiórki wychodzą za płótno (wysokie części, np. kolba AKMS z RPK-40), rzędy układane od najwyższych / najszerszych — pierwszy układ,
+## który się mieści, albo najpłytszy.
 func _lay_out() -> void:
+	var orders: Array = [comps.duplicate()]
+	var by_h := comps.duplicate()
+	by_h.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a["box"] as AABB).size.y > (b["box"] as AABB).size.y)
+	orders.append(by_h)
+	var by_w := comps.duplicate()
+	by_w.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a["box"] as AABB).size.x > (b["box"] as AABB).size.x)
+	orders.append(by_w)
+	var best := {}
+	var best_z := INF
+	for order in orders:
+		var rests := _rows(order)
+		if float(rests["z"]) <= CANVAS_Z.y - GAP * 0.5:
+			best = rests
+			break
+		if float(rests["z"]) < best_z:
+			best_z = float(rests["z"])
+			best = rests
+	for c in comps:
+		c["rest"] = best[c]
+
+## Rzędy podzespołów w kolejności `order`: {podzespół → miejsce na płótnie, "z" → najdalszy brzeg ku kamerze}.
+func _rows(order: Array) -> Dictionary:
+	var out := {}
 	var rows: Array = [[]]
 	var width := -GAP
 	var limit := CANVAS_X.y - CANVAS_X.x - 2.0 * GAP
-	for c in comps:
+	for c in order:
 		var wc := (c["box"] as AABB).size.x
 		if not (rows.back() as Array).is_empty() and width + GAP + wc > limit:
 			rows.append([])
@@ -147,24 +172,48 @@ func _lay_out() -> void:
 		(rows.back() as Array).append(c)
 		width += GAP + wc
 	var placed: Array = []                                        # [x od, x do, z do] — kolejny rząd podchodzi pod krótsze podzespoły
+	var z_end := -INF
 	for row in rows:
 		(row as Array).sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a["box"] as AABB).get_center().x < (b["box"] as AABB).get_center().x)
 		var rw := -GAP
 		for c in row:
 			rw += (c["box"] as AABB).size.x + GAP
-		var x := clampf(GUN_X - rw * 0.5, CANVAS_X.x + GAP, maxf(CANVAS_X.x + GAP, CANVAS_X.y - GAP - rw))
-		var prev := placed.duplicate()
-		for c in row:
+		var lo := CANVAS_X.x + GAP
+		var hi := maxf(lo, CANVAS_X.y - GAP - rw)
+		# rząd pod bronią; dalsze rzędy mogą przesunąć się w lewo albo w prawo, gdzie leżą niższe podzespoły
+		var pick: Array = []
+		for x0 in ([clampf(GUN_X - rw * 0.5, lo, hi)] + ([lo, hi] if not placed.is_empty() else [])):
+			var cand := _row_at(row, x0, placed)
+			if pick.is_empty() or float(cand[1]) < float(pick[1]) - 0.001:
+				pick = cand
+		for e in pick[0]:
+			var c: Dictionary = e[0]
 			var b: AABB = c["box"]
-			var z := ROWS_Z
-			for p in prev:
-				if x < float(p[1]) + GAP and x + b.size.x > float(p[0]) - GAP:
-					z = maxf(z, float(p[2]) + GAP)
+			var x: float = e[1]
+			var z: float = e[2]
 			placed.append([x, x + b.size.x, z + b.size.y])
+			z_end = maxf(z_end, z + b.size.y)
 			var to := _origin + Vector3(x + b.size.x * 0.5, CANVAS_Y + b.size.z * 0.5 + 0.001, z + b.size.y * 0.5) - gun.position
 			var flat := Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3.ZERO)
-			c["rest"] = Transform3D(Basis.IDENTITY, to) * flat * Transform3D(Basis.IDENTITY, -b.get_center()) * (c["base"] as Transform3D)
-			x += b.size.x + GAP
+			out[c] = Transform3D(Basis.IDENTITY, to) * flat * Transform3D(Basis.IDENTITY, -b.get_center()) * (c["base"] as Transform3D)
+	out["z"] = z_end
+	return out
+
+## Rząd od `x0` nad podzespołami `placed`: [[podzespół, x, z]…], najdalszy brzeg ku kamerze].
+func _row_at(row: Array, x0: float, placed: Array) -> Array:
+	var at: Array = []
+	var far := -INF
+	var x := x0
+	for c in row:
+		var b: AABB = c["box"]
+		var z := ROWS_Z
+		for p in placed:
+			if x < float(p[1]) + GAP and x + b.size.x > float(p[0]) - GAP:
+				z = maxf(z, float(p[2]) + GAP)
+		at.append([c, x, z])
+		far = maxf(far, z + b.size.y)
+		x += b.size.x + GAP
+	return [at, far]
 
 ## Obrys podzespołu leżącego na płótnie, w metrach od początku modelu stołu (testy: w obrysie płótna, nad blatem).
 func rest_box(i: int) -> AABB:
