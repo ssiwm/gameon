@@ -164,24 +164,40 @@ func _unit() -> void:
 	Scrap.unlocked.erase(Weapons.SRUT8)  # od 1.7.737 w pierwszej gablocie (M-83, SPREAD-12, PELLET-8) do kupienia jest tylko PELLET-8
 	inspector.show_weapon(Weapons.SRUT8, "srut8", Weapons.M83, "", "", true, wc, locked)
 	check("porównanie uwzględnia specjalny nabój", inspector._comparison_def.damage == wc.def_of(Weapons.M83).damage and inspector._comparison_def.ammo == 1)
-	# wiersze (1.7.431): zablokowana z warunkiem (cena), wybrana z wyraźnym znacznikiem i własnym tłem
-	var row_txt: Array = inspector._rows.get_children().map(func(b: Node) -> String: return String((b as Button).text))
-	var sel_rows: Array = inspector._rows.get_children().filter(func(b: Node) -> bool: return (b as Button).has_theme_stylebox_override("normal"))
-	check("wiersze: zablokowana z ceną, jeden wybrany z tłem (%s)" % str(row_txt),
-		row_txt.any(func(t: String) -> bool: return t.contains(tr("Locked · %s") % tr("%d scrap at the workshop") % Scrap.price_of(Weapons.SRUT8))) and sel_rows.size() == 1 and String((sel_rows[0] as Button).text).begins_with("▶"))
-	var expected: String = Codex._weapon_stats(wc.def_of(Weapons.M83))[0][1]
-	check("kolumna obrażeń pokazuje rzeczywistą wartość", inspector._grid.get_child(5).text == expected)
+	# karta zbrojowni (ARMORY_CLARITY_PLAN.md Z1): wiersz = nazwa i jeden stan, wybrany z tłem i kreską atramentu, bez „▶”
+	var card = inspector.card
+	var row_txt: Array = card.rows.get_children().map(func(b: Node) -> String: return String((b as Button).text) + " | " + String((b.get_node("State") as Label).text))
+	var sel_rows: Array = card.rows.get_children().filter(func(b: Node) -> bool:
+		var sb = (b as Button).get_theme_stylebox("normal")
+		return sb is StyleBoxFlat and int((sb as StyleBoxFlat).border_width_left) == 3)
+	check("wiersze: w ręku ze slotem, zablokowana z ceną, jeden wybrany, bez „▶” (%s)" % str(row_txt),
+		row_txt.any(func(t: String) -> bool: return t.contains(tr("%d scrap · workshop") % Scrap.price_of(Weapons.SRUT8)))
+		and row_txt.any(func(t: String) -> bool: return t.begins_with("M-83") and t.contains(tr("in hand · slot %d") % 1))
+		and sel_rows.size() == 1 and not row_txt.any(func(t: String) -> bool: return t.contains("▶")))
+	check("zakładki trzech gablot, pierwsza wybrana; karta stałej szerokości", card.tabs.size() == 3 and card.tabs[0].lit and not card.tabs[1].lit
+		and is_equal_approx(card.custom_minimum_size.x, card.CARD_W))
+	check("porównanie obrażeń z rzeczywistą bronią w slocie (%s)" % str(card.cmp_values.get("Damage")),
+		is_equal_approx(float(card.cmp_values["Damage"][1]), float(wc.def_of(Weapons.M83).damage) * wc.def_of(Weapons.M83).pellets))
+	check("dwa cele na pasku akcji z nazwami broni w slotach", card.take_btns[0].visible and card.take_btns[1].visible
+		and String(card.take_btns[0].text).contains("M-83") and String(card.take_btns[1].text).contains("SPREAD-12") and not card.take.visible)
+	var dmg_before := float(card.cmp_values["Damage"][1])
 	wc.loaded[Weapons.M83] = 0
 	inspector.show_weapon(Weapons.SRUT8, "srut8", Weapons.M83, "", "", true, wc, locked)
-	check("zmiana amunicji odświeża porównanie bez zmiany rzędu", inspector._grid.get_child(5).text == Codex._weapon_stats(wc.def_of(Weapons.M83))[0][1])
+	check("zmiana amunicji odświeża porównanie bez zmiany rzędu", is_equal_approx(float(card.cmp_values["Damage"][1]), float(wc.def_of(Weapons.M83).damage) * wc.def_of(Weapons.M83).pellets)
+		and not is_equal_approx(dmg_before, float(card.cmp_values["Damage"][1])))
 	Scrap.parts["m83_rpk40"] = true
 	Profile.set_fit("m83", "feed", "m83_rpk40")
 	inspector.show_weapon(Weapons.SRUT8, "srut8", Weapons.M83, "", "", true, wc, locked)
 	check("zmiana części odświeża konfigurację porównywanej broni", inspector._comparison_def.fit == wc.fit_of(Weapons.M83) and inspector._comparison_def.mag == wc.def_of(Weapons.M83).mag)
-	inspector._slot_buttons.get_child(1).pressed.emit()
-	check("przycisk myszy wybiera slot 2", wc.inspect_slot == 1)
-	inspector._rows.get_child(0).pressed.emit()
+	card.take_btns[1].pressed.emit()
+	check("przycisk celu wybiera slot 2, zablokowanej nie bierze", wc.inspect_slot == 1 and wc.loadout == kit)
+	card.rows.get_child(0).pressed.emit()
 	check("przycisk myszy wybiera rząd", int(wc.inspect_item.get_meta("slot")) == 0)
+	# zakładka teczki (D2): klik przechodzi do gabloty jak [D] — postać staje przed nią; potem powrót na miejsce testu
+	var stand := player.global_position
+	card.tabs[1].pressed.emit()
+	check("zakładka II przechodzi do gabloty II", wc.inspect_item != null and int(wc.inspect_item.get_meta("cabinet")) == 1)
+	player.global_position = stand
 	Scrap.unlocked[Weapons.SRUT8] = true
 	wc.inspect_item = locked
 	wc.mags[Weapons.SPREAD12] = 7
@@ -202,7 +218,7 @@ func _unit() -> void:
 	var dropped: Node2D = item(Weapons.SPREAD12, false)
 	player.global_position = dropped.global_position + Vector2(0, -2)
 	wc.inspect_item = dropped
-	inspector._take.pressed.emit()
+	card.take_btns[1].pressed.emit()
 	await frames()
 	check("przycisk pobrania zwraca porzuconą broń bez świeżych nabojów", wc.loadout[1] == Weapons.SPREAD12 and Arsenal.get_reserve(Weapons.SPREAD12, 1) == 7 and Arsenal.get_reserve(Weapons.SPREAD12, 0) == allotment)
 	for i in 3:

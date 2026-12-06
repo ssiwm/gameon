@@ -826,6 +826,12 @@ func _sync_camera() -> void:
 		dist = fr.dist
 		fsize = fr.fsize
 		foff = fr.foff
+		if _fp_item != null and is_instance_valid(_fp_item) and _fp_item.has_meta("cab_x"):
+			# ARMORY_CLARITY_PLAN.md D10 / S6: karta zbrojowni stoi z prawej — przesunięcie obiektywu (bez obrotu, gablota dalej na wprost)
+			# stawia gablotę na środku wolnego pasa z lewej, a tablica pogody obok gabloty III wypada poza kadr
+			var wi := get_tree().get_first_node_in_group("weapon_inspect")
+			var band: float = float(wi.call("free_band")) if wi != null else 1.0
+			foff.x += (0.5 - band * 0.5) * fsize * (win.x / maxf(win.y, 1.0)) * fe
 	# strzelnica FPP (range_door.gd, range_view.gd): lokalny gracz wchodzi do tunelu — kamera najeżdża na drzwi na wysokości oczu, a obraz
 	# tunelu wyłania się z czerni; przy wyjściu odjeżdża od drzwi z powrotem do kadru gry
 	var in_range := false
@@ -3720,10 +3726,10 @@ const CAB_ROWS_3 := [1.68, 1.2, 0.72]       ## to samo dla gabloty na trzy broni
 const CAB_SHELF_Y := 0.30                   ## półka na dole [m]
 const CAB_GUN_Z := 0.12                     ## oś broni przed tłem [m]
 const CAB_SEL_OUT := 0.13                   ## wybrana broń w oględzinach wysuwa się tyle ku szybie [m] (do 1.7.430: 0,07)
-const CAB_SEL_PLATE := Color(2.2, 1.7, 0.9) ## jasność tabliczki wybranej broni (HDR — świeci przy poświacie)
 const CAB_FELT := Color(0.09, 0.095, 0.1)   ## tło: grafitowy filc (wariant A z projektu)
 const CAB_LED := Color(1.0, 0.84, 0.62)     ## punkty LED ok. 3000 K
 const CAB_ROMAN := ["I", "II", "III", "IV"]
+const ArmoryView := preload("res://scripts/stations/armory_view.gd")   ## grupy gablot i krótkie stany blokady (D2, D6)
 const CAB_NEAR_OPEN := 0.16                 ## lokalny gracz w zasięgu [E]: drzwi uchylają się do tej części pełnego otwarcia (1.7.433)
 const RACK_LAMP_PX := 32.0                  ## spód lampy nad podłogą [px świata] (stojak kończy się ok. 24 px nad podłogą)
 
@@ -3874,16 +3880,10 @@ func _sync_guns() -> void:
 		var label: Label3D = null
 		var cab := on_rack and n.has_meta("cabinet")
 		if cab:
-			# gablota: broń wisi na hakach; zamknięta dostaje czerwoną plombę na kabłąku zamiast kłódki
-			lock = _cab_box(pivot, Vector3(0.03, 0.05, 0.02), Vector3(0.06, box.size.y * k * 0.35, 0.05), _cab_mat(Color(0.6, 0.05, 0.04), 0.5))
-		if on_rack and not cab:
-			model.rotation.x = deg_to_rad(-7.0)                   # oparta o deskę
-			lock = _item_model("padlock")
-			if lock != null:
-				lock.scale = Vector3(PX, PX, PX) * 0.75 * float(ITEM_SCALE["padlock"])
-				lock.position = Vector3(0.0, box.size.y * k * 0.5 - 3.4 * PX, 0.10)
-				lock.rotation.z = deg_to_rad(6.0)
-				pivot.add_child(lock)
+			# gablota (D6): zamknięta broń wisi na stalowej lince z kłódką i papierową metką z ceną albo warunkiem; broń w ręku lokalnego
+			# gracza dostaje zawieszkę z kryptonimem i slotem (D7)
+			lock = _cab_lock(pivot, box.size.x * k, box.size.y * k)
+			pivot.set_meta("dogtag", _cab_dogtag(pivot, box.size.x * k))
 		if on_rack:
 			plate = Node3D.new()
 			pivot.add_child(plate)
@@ -3923,7 +3923,7 @@ func _sync_guns() -> void:
 			if cab:                                                # gablota: mała tabliczka pod bronią, na filcu (ok. 26 × 9 cm)
 				plate.position = Vector3(0.0, -0.06, -CAB_GUN_Z + 0.035)
 				plate.scale = Vector3.ONE * 0.35
-		_guns[id] = [n, pivot, spr, RACK_GUN_Z if on_rack else -0.25, on_rack, model, lock, plate, label, -1, null, model.position, k, box.size.y * k]
+		_guns[id] = [n, pivot, spr, RACK_GUN_Z if on_rack else -0.25, on_rack, model, lock, plate, label, -1000, null, model.position, k, box.size.y * k]     # -1000: stan „jeszcze nie ustawiony” (cena -1 to „później”)
 	for id in _guns.keys():
 		var g: Array = _guns[id]
 		if not is_instance_valid(g[0]) or (g[0] as Node).is_queued_for_deletion() or not is_instance_valid(g[2]):
@@ -3937,11 +3937,7 @@ func _sync_guns() -> void:
 		if not bool(g[4]):
 			pv.position = Level3D.px_to_m(sp.global_position) + Vector3(0.0, 0.0, float(g[3]))
 			continue
-		# lampa nad stojakiem należy do geometrii mapy, a ta bywa budowana od nowa (wejście do kryjówki po misji, zmiana mapy) —
-		# gdy lampy nie ma, stawiamy ją ponownie (wcześniej powstawała raz i znikała przy przebudowie)
-		var in_cab := (g[0] as Node).has_meta("cabinet")         # broń w gablocie świeci LED-ami gabloty, bez lampy wiszącej
-		if not in_cab and _geo_key != "" and (g[10] == null or not is_instance_valid(g[10])):
-			g[10] = _add_rack_lamp(g[0] as Node2D)
+		var in_cab := (g[0] as Node).has_meta("cabinet")         # broń w gablocie świeci LED-ami gabloty (stojaki z lampą usunięte — D12)
 		if _geo_key != "" and (_rack_probe == null or not is_instance_valid(_rack_probe)):
 			_rack_probe = _add_rack_probe()
 		# oględziny: oglądana broń kołysze się wokół pionu i lekko pochyla — odblaski wędrują po stali; reszta leży oparta o deskę
@@ -3964,20 +3960,27 @@ func _sync_guns() -> void:
 		else:
 			# stojak: broń na półce (podłoga = początek pickupu), stan blokady z warsztatu
 			pv.position = Level3D.px_to_m(floor_px) + Vector3(0.0, (RACK_UP_PX + RACK_SHELF_PX * RACK_SCALE - 2.6) * PX, float(g[3]))
-		if in_cab and g[8] != null:
-			# wybrana broń w oględzinach gabloty: tabliczka pod nią rozjaśnia się (1.7.431 — wcześniej wybór widać było tylko po 7 cm wysunięcia)
-			(g[8] as Label3D).modulate = Color(1.0, 1.0, 1.0).lerp(CAB_SEL_PLATE, sway)
+		if in_cab:
+			# D7: wybraną broń wyróżnia wysunięcie ku szybie, nie świecąca tabliczka (HDR przepalał cyfry); zawieszka broni w ręku lokalnego gracza
+			var dt = pv.get_meta("dogtag", null)
+			if dt != null:
+				var tag_txt := _cab_dogtag_text(int((g[0] as Node).get("arg")))
+				(dt as Node3D).visible = tag_txt != ""
+				if tag_txt != "":
+					((dt as Node3D).get_meta("label") as Label3D).text = tag_txt
 		var arg = (g[0] as Node).get("arg")
 		var locked := not Scrap.is_unlocked(arg)
 		var price := int(Scrap.price_of(arg))
 		var state := (price if locked else -2)
 		if state != int(g[9]):
 			g[9] = state
-			_tint_model(g[5], Color(0.34, 0.36, 0.42) if locked else Color.WHITE)
+			_tint_model(g[5], Color(0.34, 0.36, 0.42) if locked and not in_cab else Color.WHITE)     # gablota (D6): broń w pełnym świetle
 			if g[6] != null:
 				(g[6] as Node3D).visible = locked
-			(g[7] as Node3D).visible = locked or in_cab            # gablota: tabliczka pod każdą bronią — cena albo nazwa
-			(g[8] as Label3D).text = (("%d" % price) if price > 0 else "SOON") if locked else String(Weapons.def(int(arg)).name)
+				if in_cab and (g[6] as Node3D).has_meta("tag"):
+					((g[6] as Node3D).get_meta("tag") as Label3D).text = ArmoryView.lock_short(int(arg)).to_upper()
+			(g[7] as Node3D).visible = locked or in_cab            # gablota: tabliczka pod każdą bronią — zawsze nazwa (D7)
+			(g[8] as Label3D).text = String(Weapons.def(int(arg)).name) if in_cab or not locked else (("%d" % price) if price > 0 else "SOON")
 
 # ---------------------------------------------------------------- gablota na broń (kryjówka)
 
@@ -4076,9 +4079,34 @@ func _sync_cabinets(delta: float) -> void:
 		c["open"] = move_toward(float(c["open"]), 1.0 if looking == idx else (CAB_NEAR_OPEN if near == idx else 0.0), delta * 2.2)
 		(c["door"] as Node3D).rotation.y = deg_to_rad(-105.0) * smoothstep(0.0, 1.0, float(c["open"]))
 		var ghosts: Array = c["ghosts"]
+		var rows: Array = _level.cabinet_rows(idx) if _level != null and _level.has_method("cabinet_rows") else []
 		for s in ghosts.size():
+			var empty := not held.has("%d:%d" % [idx, s])
 			if ghosts[s] != null:
-				(ghosts[s] as Node3D).visible = not held.has("%d:%d" % [idx, s])
+				(ghosts[s] as Node3D).visible = empty
+			# D7: pusty hak z metką „WYDANA · ISKRA” — kto ma broń z tego rzędu
+			var tag: Node3D = (c["tags"] as Array)[s] if s < (c["tags"] as Array).size() else null
+			if tag != null:
+				var who := String((rows[s] as Dictionary).get("issued", "")) if s < rows.size() else ""
+				tag.visible = empty and who != ""
+				if tag.visible:
+					(tag.get_meta("label") as Label3D).text = tr("ISSUED · %s") % who.to_upper()
+		# D8: szuflada AMUNICJA wysuwa się, gdy lokalny gracz ogląda w tej gablocie broń, którą ma w ręku (odbiór amunicji)
+		var collect: bool = looking == idx and _fp_item.get("arg") != null and _fp_player.weapons.carries(int(_fp_item.get("arg")))
+		c["out"] = move_toward(float(c["out"]), 1.0 if collect else 0.0, delta * 3.0)
+		(c["drawer"] as Node3D).position.z = 0.12 * smoothstep(0.0, 1.0, float(c["out"]))
+
+## Zawieszka broni `w` w gablocie (D7): „GROT · 1”, gdy lokalny gracz ma tę broń w slocie 1 albo 2; "" — bez zawieszki.
+func _cab_dogtag_text(w: int) -> String:
+	for p in _rigs.keys():
+		if is_instance_valid(p) and p.get("is_bot") == false and (p as Node).is_multiplayer_authority() and p.get("weapons") != null:
+			var lo: Array = p.weapons.loadout
+			var at := lo.find(w)
+			if at < 0 or at > 1:
+				return ""
+			var cs := String(p.get("callsign")) if p.get("callsign") != null else ""
+			return "%s · %d" % [cs.to_upper() if cs != "" else "P%d" % int(p.get("display_id")), at + 1]
+	return ""
 
 ## Indeks gabloty, w której zasięgu [E] stoi lokalny gracz (poza oględzinami), albo -1.
 func _local_cabinet_near() -> int:
@@ -4096,7 +4124,8 @@ func _cab_row(s: int) -> float:
 
 func _build_cabinet(n: Node2D) -> Dictionary:
 	var root := Node3D.new()
-	root.name = "Cabinet%d" % int(n.get("index"))
+	var idx := int(n.get("index"))
+	root.name = "Cabinet%d" % idx
 	_world.add_child(root)
 	root.position = Level3D.px_to_m(n.global_position) + Vector3(0.0, 0.0, CAB_BACK_Z + CAB_D)
 	var W := CAB_W
@@ -4105,7 +4134,7 @@ func _build_cabinet(n: Node2D) -> Dictionary:
 	var steel := _cab_mat(Color(0.045, 0.045, 0.05), 0.5, 0.35)
 	var felt := _cab_mat(CAB_FELT, 0.92)
 	var slat := _cab_mat(CAB_FELT.darkened(0.6), 0.95)
-	var hook := _cab_mat(Color(0.02, 0.02, 0.02), 0.35, 0.7)
+	var hook := _cab_mat(Color(0.06, 0.06, 0.06), 0.35, 0.7)
 	# korpus: boki, cokół, daszek z listwą LED, plecy z filcu, poziome rowki ściany listwowej co 10 cm
 	_cab_box(root, Vector3(0.05, H, D), Vector3(-W * 0.5 + 0.025, H * 0.5, -D * 0.5), steel)
 	_cab_box(root, Vector3(0.05, H, D), Vector3(W * 0.5 - 0.025, H * 0.5, -D * 0.5), steel)
@@ -4116,63 +4145,113 @@ func _build_cabinet(n: Node2D) -> Dictionary:
 	while y < H - 0.18:
 		_cab_box(root, Vector3(W - 0.1, 0.012, 0.012), Vector3(0.0, y, -D + 0.026), slat)
 		y += 0.1
-	# haki pod każdym rzędem broni
+	# rzędy: ślad pustego haka (płaska, jaśniejsza sylwetka broni na filcu — broń jest w czyichś rękach), metka „WYDANA” przy śladzie (D7)
+	# i haki tam, gdzie broń naprawdę leży: pod kolbą i pod łożem, z najniższego punktu bryły w tym miejscu (D8 — dawniej stałe ±0,2 m)
 	var slots := int(n.get("slots"))
-	for s in mini(slots, CAB_ROWS.size()):
-		for hx in [-0.2, 0.2]:
-			_cab_box(root, Vector3(0.018, 0.05, 0.1), Vector3(hx, _cab_row(s) - 0.11, -D + 0.07), hook)
-	# ślady pustych haków: płaska, jaśniejsza sylwetka broni na filcu (widać, czego brakuje — broń jest w czyichś rękach)
 	var ghosts: Array = []
+	var tags: Array = []
 	var weps: Array = _level.get("_weapons") if _level.get("_weapons") != null else []
 	var ghost_m := _cab_mat(CAB_FELT.lightened(0.16), 0.95)
+	var cab_weps: Array = []
 	for s in mini(slots, CAB_ROWS.size()):
-		var wi := int(n.get("index")) * slots + s
+		var wi := idx * slots + s
 		var gh: Node3D = null
 		if wi < weps.size():
+			cab_weps.append(int(weps[wi]))
 			gh = _cab_gun(String(Weapons.def(int(weps[wi])).key))
+		var hooks: Array = [Vector2(-0.2, -0.09), Vector2(0.2, -0.09)]
 		if gh != null:
+			var gk := _cab_gun_k(gh)
+			hooks = _cab_hook_points(gh, gk)
 			gh.position = Vector3(0.0, _cab_row(s), -D + 0.028)
-			gh.scale = Vector3(1.0, 1.0, 0.04)
+			gh.scale = Vector3(gk, gk, 0.04)
 			for m in gh.find_children("*", "MeshInstance3D", true, false):
 				(m as MeshInstance3D).material_override = ghost_m
 				(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			gh.visible = false
 			root.add_child(gh)
 		ghosts.append(gh)
-	# półka: pistolet P-83, cztery magazynki, skrzynka amunicji (dekoracja, jak na zdjęciu-wzorze)
+		for hp: Vector2 in hooks:
+			_cab_hook(root, Vector2(hp.x, _cab_row(s) + hp.y), D, hook)
+		var tag := _cab_tag(root, Vector3(0.42, _cab_row(s) - 0.05, -D + 0.035), -4.0)
+		tag.visible = false
+		tags.append(tag)
+	# dół (D8, D9): półka z P-83, magazynkami z modeli broni tej gabloty (podzespół `__mag`) i pudełkami amunicji z prasy, pod nią szuflada
+	# AMUNICJA — wysuwa się, gdy lokalny gracz odbiera amunicję do broni z tej gabloty (`_sync_cabinets`)
 	_cab_box(root, Vector3(W - 0.1, 0.025, D - 0.08), Vector3(0.0, CAB_SHELF_Y, -D * 0.5 - 0.02), steel)
 	var p64 := _cab_gun("p64")
 	if p64 != null:
-		p64.position = Vector3(-0.45, CAB_SHELF_Y + 0.075, -D * 0.5 - 0.02)
+		p64.position = Vector3(-0.55, CAB_SHELF_Y + 0.075, -D * 0.5 - 0.02)
 		root.add_child(p64)
-	var mag_m := _cab_mat(Color(0.1, 0.09, 0.08), 0.55, 0.3)
-	for i in 4:
-		_cab_box(root, Vector3(0.035, 0.15, 0.028), Vector3(-0.17 + i * 0.065, CAB_SHELF_Y + 0.088, -D * 0.5 - 0.05), mag_m)
-	_cab_box(root, Vector3(0.28, 0.17, 0.14), Vector3(0.45, CAB_SHELF_Y + 0.098, -D * 0.5 - 0.02), _cab_mat(Color(0.2, 0.22, 0.12), 0.7))
-	# daszek: trzy punkty LED (świecące krążki + reflektory z cieniem — plamy światła i cienie broni na filcu) i napis szablonem
-	for lx in [-0.5, 0.0, 0.5]:
-		var led := _cab_box(root, Vector3(0.07, 0.01, 0.07), Vector3(lx, H - 0.165, -D * 0.5), _cab_mat(CAB_LED))
-		var lm := led.material_override as StandardMaterial3D
-		lm.emission_enabled = true
-		lm.emission = CAB_LED
-		lm.emission_energy_multiplier = 6.0
+	var mx := -0.3
+	for w: int in cab_weps:
+		var mag := _cab_mag(String(Weapons.def(w).key))
+		if mag != null:
+			mag.position = Vector3(mx, CAB_SHELF_Y + 0.013, -D * 0.5 - 0.03)
+			root.add_child(mag)
+			mx += 0.13
+	var bx := 0.32
+	var boxes := {}
+	for w: int in cab_weps:
+		var bn := String(CAB_AMMO_BOX.get(String(Weapons.def(w).caliber), ""))
+		if bn == "" or boxes.has(bn):
+			continue
+		boxes[bn] = true
+		var bxm := _cab_prop(bn, 0.15)
+		if bxm != null:
+			bxm.position = Vector3(bx, CAB_SHELF_Y + 0.013, -D * 0.5 - 0.02)
+			bxm.rotation.y = deg_to_rad(-8.0 + 14.0 * boxes.size())
+			root.add_child(bxm)
+			bx += 0.2
+	var drawer := Node3D.new()
+	drawer.name = "AmmoDrawer"
+	root.add_child(drawer)
+	_cab_box(drawer, Vector3(W - 0.14, 0.15, D - 0.1), Vector3(0.0, 0.205, -D * 0.5 - 0.01), _cab_mat(Color(0.07, 0.072, 0.07), 0.55, 0.4))
+	_cab_box(drawer, Vector3(W - 0.12, 0.155, 0.015), Vector3(0.0, 0.205, -0.045), _cab_mat(Color(0.11, 0.115, 0.1), 0.5, 0.45))
+	_cab_box(drawer, Vector3(0.24, 0.018, 0.022), Vector3(0.0, 0.17, -0.03), _cab_mat(Color(0.5, 0.48, 0.44), 0.3, 0.9))     # uchwyt
+	var dl := _cab_tag(drawer, Vector3(0.0, 0.232, -0.036), 0.0, Vector2(0.36, 0.06), 0.0008)
+	(dl.get_meta("label") as Label3D).text = tr("AMMUNITION")
+	# daszek (D8): listwa LED na całą szerokość zamiast trzech prześwietlonych krążków — dwa szersze, słabsze reflektory z cieniem i po jednym
+	# miękkim wypełnieniu na rząd (dolny rząd i górny pod daszkiem nie toną w cieniu, tabliczki nie przepalają się)
+	var strip := _cab_box(root, Vector3(W - 0.16, 0.012, 0.03), Vector3(0.0, H - 0.165, -0.07), _cab_mat(CAB_LED))
+	var lm := strip.material_override as StandardMaterial3D
+	lm.emission_enabled = true
+	lm.emission = CAB_LED
+	lm.emission_energy_multiplier = 1.7
+	strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for lx in [-0.42, 0.42]:
 		var sl := SpotLight3D.new()
-		sl.position = Vector3(lx, H - 0.18, -D * 0.5)
-		sl.basis = Basis.looking_at(Vector3(0.0, -1.0, -0.18), Vector3.FORWARD)
-		sl.spot_angle = 38.0
-		sl.spot_range = 2.6
-		sl.spot_attenuation = 0.8
-		sl.light_energy = 3.0
+		sl.position = Vector3(lx, H - 0.18, -0.08)
+		sl.basis = Basis.looking_at(Vector3(0.0, -1.0, -0.22), Vector3.FORWARD)
+		sl.spot_angle = 52.0
+		sl.spot_range = 2.4
+		sl.spot_attenuation = 1.0
+		sl.light_energy = 1.15
+		sl.light_specular = 0.45
 		sl.light_color = CAB_LED
 		sl.shadow_enabled = true
 		sl.light_volumetric_fog_energy = 0.0                       # bez mgły w gablocie: wnętrze za szybą było mleczne
 		sl.layers = LAYER_WORLD | LAYER_ACTORS
 		root.add_child(sl)
+	for s in mini(slots, CAB_ROWS.size()):
+		var fill := OmniLight3D.new()
+		fill.position = Vector3(0.0, _cab_row(s) + 0.16, -0.06)
+		fill.omni_range = 0.85
+		fill.omni_attenuation = 1.4
+		fill.light_energy = [0.1, 0.28, 0.4][mini(s, 2)]
+		fill.light_color = CAB_LED
+		fill.shadow_enabled = false
+		fill.light_specular = 0.0                         # bez odblasku na komorze (SPREAD-12 świecił plamą)
+		fill.light_volumetric_fog_energy = 0.0
+		fill.layers = LAYER_WORLD | LAYER_ACTORS
+		root.add_child(fill)
+	# szyld na daszku (D10): numer i grupa — z widoku gry wiadomo, co wisi w której gablocie
+	var group: Array = ArmoryView.GROUPS[idx] if idx < ArmoryView.GROUPS.size() else ["", ""]
 	var title := Label3D.new()
-	title.text = tr("ARMORY · %s") % CAB_ROMAN[int(n.get("index")) % CAB_ROMAN.size()]     # po polsku „ZBROJOWNIA · I” (1.7.432)
+	title.text = tr("ARMORY · %s") % CAB_ROMAN[idx % CAB_ROMAN.size()] + (("  ·  " + tr(String(group[1]))) if String(group[1]) != "" else "")
 	title.font = UiTheme.display_font(700)
 	title.font_size = 64
-	title.pixel_size = 0.0011
+	title.pixel_size = 0.0015
 	title.modulate = Color(0.85, 0.8, 0.65)
 	title.outline_size = 0
 	title.shaded = true
@@ -4190,13 +4269,210 @@ func _build_cabinet(n: Node2D) -> Dictionary:
 	var door := Node3D.new()
 	door.position = Vector3(-W * 0.5 + 0.05, 0.0, -0.005)
 	root.add_child(door)
-	var glass := _cab_mat(Color(0.75, 0.85, 0.9, 0.04), 0.04)
+	var glass := _cab_mat(Color(0.75, 0.85, 0.9, 0.03), 0.04)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var pane := _cab_box(door, Vector3(W - 0.1, H - 0.28, 0.008), Vector3((W - 0.1) * 0.5, 0.12 + (H - 0.28) * 0.5, 0.0), glass)
 	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for fx in [0.0, W - 0.1]:
 		_cab_box(door, Vector3(0.02, H - 0.28, 0.02), Vector3(fx, 0.12 + (H - 0.28) * 0.5, 0.0), steel)
-	return {"node": n, "root": root, "door": door, "ghosts": ghosts, "open": 0.0}
+	return {"node": n, "root": root, "door": door, "ghosts": ghosts, "tags": tags, "drawer": drawer, "open": 0.0, "out": 0.0}
+
+## Skala broni w gablocie jak w `_sync_guns` (najkrótsza broń nie mniejsza niż RACK_MIN_M) — ślad i haki pasują do wiszącej broni.
+func _cab_gun_k(holder: Node3D) -> float:
+	var box := AABB()
+	var first := true
+	for m in holder.find_children("*", "MeshInstance3D", true, false):
+		var bb := _local_xf(m as MeshInstance3D, holder) * (m as MeshInstance3D).get_aabb()
+		box = bb if first else box.merge(bb)
+		first = false
+	return maxf(1.0, RACK_MIN_M / maxf(box.size.x, 0.001))
+
+## Punkty podparcia broni (D8): pod kolbą (26% długości) i pod łożem (70%) — najniższy wierzchołek bryły w wąskim pasie wokół tego miejsca,
+## względem środka bryły (broń w gablocie wisi środkiem na wysokości rzędu). Liczone raz przy budowie gabloty.
+func _cab_hook_points(holder: Node3D, k: float) -> Array:
+	var pts := PackedVector3Array()
+	for m in holder.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var xf := _local_xf(mi, holder)
+		var faces := mi.mesh.get_faces()
+		var step := maxi(1, faces.size() / 8000)
+		for i in range(0, faces.size(), step):
+			pts.append(xf * faces[i])
+	if pts.is_empty():
+		return [Vector2(-0.2, -0.09), Vector2(0.2, -0.09)]
+	var lo := INF
+	var hi := -INF
+	for p in pts:
+		lo = minf(lo, p.x)
+		hi = maxf(hi, p.x)
+	var out: Array = []
+	for f in [0.26, 0.7]:
+		var x := lerpf(lo, hi, f)
+		var band := maxf((hi - lo) * 0.03, 0.01)
+		var low := INF
+		for p in pts:
+			if absf(p.x - x) < band:
+				low = minf(low, p.y)
+		out.append(Vector2(x * k, (low if low < INF else -0.09) * k))
+	return out
+
+## Hak ściany listwowej: płytka na filcu, ramię do osi broni i zadarty koniec; `p` — miejsce podparcia (x, spód broni) w układzie gabloty.
+func _cab_hook(root: Node3D, p: Vector2, D: float, m: Material) -> void:
+	var y := p.y - 0.008
+	_cab_box(root, Vector3(0.024, 0.06, 0.012), Vector3(p.x, y - 0.012, -D + 0.026), m)
+	_cab_box(root, Vector3(0.014, 0.014, 0.13), Vector3(p.x, y, -D + 0.095), m)
+	_cab_box(root, Vector3(0.014, 0.034, 0.014), Vector3(p.x, y + 0.014, -D + 0.155), m)
+
+## Papierowa metka z dziurką (D6, D7): cena / warunek blokady, „WYDANA · ISKRA”, napis szuflady. Napis w meta „label”.
+func _cab_tag(parent: Node3D, pos: Vector3, tilt_deg: float, size := Vector2(0.17, 0.05), text_px := 0.0003) -> Node3D:
+	var t := Node3D.new()
+	t.position = pos
+	t.rotation.z = deg_to_rad(tilt_deg)
+	parent.add_child(t)
+	var paper := _cab_box(t, Vector3(size.x, size.y, 0.003), Vector3.ZERO, _cab_mat(Color(0.5, 0.46, 0.36), 1.0))
+	paper.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cab_box(t, Vector3(0.008, 0.008, 0.004), Vector3(-size.x * 0.5 + 0.012, 0.0, 0.0005), _cab_mat(Color(0.08, 0.07, 0.06)))
+	var l := Label3D.new()
+	l.font = UiTheme.whisper_font()
+	l.font_size = 48
+	l.pixel_size = text_px
+	l.width = (size.x - 0.03) / l.pixel_size
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.modulate = Color(0.16, 0.12, 0.08)
+	l.outline_size = 0
+	l.shaded = true
+	l.double_sided = false
+	l.layers = LAYER_WORLD
+	l.position = Vector3(0.008, 0.0, 0.002)
+	t.add_child(l)
+	t.set_meta("label", l)
+	return t
+
+## Pudełka amunicji z prasy na półce gabloty (D9): kaliber broni → model z art/items3d.
+const CAB_AMMO_BOX := {"762": "press_box_762", "12g": "press_box_12"}
+
+## Rekwizyt z art/items3d przeskalowany tak, by najdłuższy bok miał `size_m`, stopy w (0, 0, 0).
+func _cab_prop(name: String, size_m: float) -> Node3D:
+	var m := _item_model(name)
+	if m == null:
+		return null
+	var box := AABB()
+	var first := true
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		var bb := _local_xf(mi as MeshInstance3D, m) * (mi as MeshInstance3D).get_aabb()
+		box = bb if first else box.merge(bb)
+		first = false
+	var k := size_m / maxf(0.001, maxf(box.size.x, maxf(box.size.y, box.size.z)))
+	var holder := Node3D.new()
+	holder.add_child(m)
+	m.scale = Vector3.ONE * k
+	m.position = Vector3(-box.get_center().x * k, -box.position.y * k, -box.get_center().z * k)
+	return holder
+
+## Magazynek broni na półce (D9): z modelu broni zostaje tylko podzespół `__mag` (jak upuszczony magazynek), stoi pionowo na półce.
+func _cab_mag(key: String) -> Node3D:
+	var path := GUN_DIR + "gun_%s.glb" % key
+	if not ResourceLoader.exists(path):
+		return null
+	var model := GunModel.scene(path).instantiate() as Node3D
+	var kept := 0
+	for mn in model.find_children("*", "MeshInstance3D", true, false):
+		if not String(mn.name).ends_with("__mag"):
+			mn.get_parent().remove_child(mn)
+			mn.free()
+		else:
+			(mn as MeshInstance3D).layers = LAYER_WORLD
+			kept += 1
+	if kept == 0:
+		model.free()
+		return null
+	var box := AABB()
+	var first := true
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var bb := _local_xf(mi as MeshInstance3D, model) * (mi as MeshInstance3D).get_aabb()
+		box = bb if first else box.merge(bb)
+		first = false
+	var holder := Node3D.new()
+	holder.add_child(model)
+	model.position = Vector3(-box.get_center().x, -box.position.y, -box.get_center().z)
+	return holder
+
+## Blokada w gablocie (D6): stalowa linka od zaczepu na filcu przez kabłąk do kłódki i papierowa metka z ceną albo warunkiem. Broń zostaje
+## w pełnym świetle (bez przyciemnienia). `w` — długość broni, `h` — wysokość [m] w układzie osi broni (spód w 0, środek długości w 0).
+func _cab_lock(pivot: Node3D, w: float, h: float) -> Node3D:
+	var lock := Node3D.new()
+	pivot.add_child(lock)
+	var cable := _cab_mat(Color(0.2, 0.2, 0.19), 0.55, 0.6)
+	var pad_at := Vector3(0.17, -0.075, 0.05)
+	_cab_rod(lock, Vector3(-w * 0.38, h * 0.95, -0.11), Vector3(-0.03, h * 0.3, 0.035), 0.004, cable)
+	_cab_rod(lock, Vector3(-0.03, h * 0.3, 0.035), pad_at + Vector3(0.0, 0.03, 0.0), 0.004, cable)
+	_cab_rod(lock, Vector3(0.1, h * 0.35, 0.03), pad_at + Vector3(0.012, 0.03, 0.0), 0.004, cable)
+	var pad := _cab_prop("padlock", 0.06)
+	if pad != null:
+		pad.position = pad_at - Vector3(0.0, 0.03, 0.0)
+		pad.rotation.z = deg_to_rad(5.0)
+		lock.add_child(pad)
+	var tag := _cab_tag(lock, pad_at + Vector3(0.13, -0.03, 0.008), -7.0)
+	lock.set_meta("tag", tag.get_meta("label"))
+	return lock
+
+## Zawieszka z kryptonimem i slotem (D7) przy tabliczce broni, którą lokalny gracz ma w ręku: „GROT · 1” — nieśmiertelnik na szpilce
+## w filcu, na lewo od tabliczki z nazwą (pod kolbą wisiał w powietrzu: spód bryły to magazynek, nie kolba).
+func _cab_dogtag(pivot: Node3D, _w: float) -> Node3D:
+	var t := Node3D.new()
+	t.position = Vector3(-0.2, -0.032, -CAB_GUN_Z + 0.03)
+	t.rotation.z = deg_to_rad(6.0)
+	pivot.add_child(t)
+	var metal := _cab_mat(Color(0.55, 0.55, 0.52), 0.35, 0.85)
+	_cab_box(t, Vector3(0.006, 0.006, 0.012), Vector3(0.0, 0.002, -0.004), _cab_mat(Color(0.1, 0.1, 0.1), 0.4, 0.6))     # szpilka
+	var plate := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.04
+	cm.bottom_radius = 0.04
+	cm.height = 0.002
+	plate.mesh = cm
+	plate.material_override = metal
+	plate.rotation.x = PI * 0.5
+	plate.scale = Vector3(1.0, 1.0, 0.55)
+	plate.position = Vector3(0.0, -0.02, 0.0)
+	plate.layers = LAYER_WORLD
+	t.add_child(plate)
+	var l := Label3D.new()
+	l.font = UiTheme.mono_font()
+	l.font_size = 32
+	l.pixel_size = 0.0006
+	l.modulate = Color(0.12, 0.12, 0.11)
+	l.outline_size = 0
+	l.shaded = true
+	l.double_sided = false
+	l.layers = LAYER_WORLD
+	l.position = Vector3(0.0, -0.02, 0.0015)
+	t.add_child(l)
+	t.set_meta("label", l)
+	return t
+
+## Pręt / linka między dwoma punktami (walec o promieniu `r`).
+func _cab_rod(parent: Node3D, a: Vector3, b: Vector3, r: float, m: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = maxf(0.001, a.distance_to(b))
+	cm.radial_segments = 6
+	cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = m
+	mi.layers = LAYER_WORLD
+	var dir := (b - a).normalized()
+	var side := dir.cross(Vector3.FORWARD)
+	if side.length() < 0.01:
+		side = dir.cross(Vector3.RIGHT)
+	side = side.normalized()
+	mi.basis = Basis(side, dir, side.cross(dir))
+	mi.position = (a + b) * 0.5
+	parent.add_child(mi)
 
 ## „Niebo" warstwy graczy: nie jest rysowane (tło warstwy jest przezroczyste), daje tylko otoczenie do odbić. Bez niego stal trzymanej broni nie
 ## miała czego odbijać i wyglądała jak tworzywo. To prawdziwa panorama HDRI z Poly Haven (CC0; `tools/polyhaven_fetch.py --hdri`): w misjach noc
@@ -9518,9 +9794,6 @@ func _sync_items() -> void:
 				(it[1] as Node3D).position.y -= Level3D.TRENCH_D
 			(it[1] as Node3D).rotation = Vector3(0.0, 0.0, -xf.get_rotation())
 			(it[1] as Node3D).scale = Vector3(k * fl, k, k * (0.7 if nm3 == "handcar" else 1.0))      # korpus drezyny węższy — mieści się w korycie
-			if nm3 == "rack":                                      # stojak: mniejszy niż sprite 2D, zawieszony na ścianie, plecami do muru
-				(it[1] as Node3D).scale = Vector3(k * fl, k, k) * RACK_SCALE
-				(it[1] as Node3D).position = Level3D.px_to_m(feet) + Vector3(0.0, RACK_UP_PX * PX, RACK_Z)
 			continue
 		var ts := ItemsHd.frame_px(String(sp.hd_name))
 		var centre := xf * sp.offset
@@ -9962,8 +10235,6 @@ func _make_item(sp: ItemsHd.ItemMark) -> void:
 		if name == "lamp":                                     # klosz i oprawa tuż nad żarówką: z cieniem własnego światła kładłyby wielką czarną plamę na ścianę
 			for n in model.find_children("*", "MeshInstance3D", true, false):
 				(n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if name == "rack":                                     # drewno z generatora jest jaskrawopomarańczowe w ciepłym świetle lamp — tonujemy
-			_tint_model(model, Color(0.56, 0.5, 0.46))
 		if sp.offset == Vector2.ZERO:
 			# sprite obracany wokół środka (koło, dźwignia drezyny): model wisi na przegubie w swoim środku, żeby obrót szedł wokół osi
 			var box := AABB()

@@ -1756,10 +1756,14 @@ func _tick_inspect() -> void:
 		elif Input.is_action_just_pressed("move_right"):
 			_switch_cabinet(1)
 	if inspect_item != null:
-		if Input.is_action_just_pressed("menu_slot_1"):
-			inspect_slot = 0
-		elif Input.is_action_just_pressed("menu_slot_2"):
-			inspect_slot = 1
+		# [1] / [2] na karcie zbrojowni (ARMORY_CLARITY_PLAN.md D5): „[1] Weź za M-83” — broń do wzięcia trafia od razu do tego slotu;
+		# przy broni w ręku, zablokowanej albo nie-głównej klawisz tylko wybiera slot celu jak dotąd
+		var key_slot := 0 if Input.is_action_just_pressed("menu_slot_1") else (1 if Input.is_action_just_pressed("menu_slot_2") else -1)
+		if key_slot >= 0:
+			inspect_slot = key_slot
+			if _slot_key_takes(inspect_item):
+				_try_pickup(inspect_item)
+				return
 	# [E] dotyczy broni tylko wtedy, gdy broń jest celem interakcji (interact.gd): ratowanie kolegi i drezyna mają pierwszeństwo,
 	# a stanowiska i prace w misji ustępują broni
 	var tgt := Interact.target(player)
@@ -1796,6 +1800,13 @@ func _tick_inspect() -> void:
 			Audio.play("ui_click", Audio.BUS_UI, -16.0)
 		else:
 			_try_pickup(inspect_item)
+
+## Czy [1] / [2] w oględzinach od razu bierze `it` (D5): broń główna, odblokowana, której gracz jeszcze nie ma.
+func _slot_key_takes(it: Node2D) -> bool:
+	if it == null or not is_instance_valid(it) or it.is_queued_for_deletion() or not Weapons.is_valid(int(it.arg)):
+		return false
+	var lvl := get_tree().get_first_node_in_group("level")
+	return (lvl == null or not lvl.is_locked_item(it)) and Weapons.def(int(it.arg)).slot == Weapons.Slot.PRIMARY and not carries(int(it.arg))
 
 ## Przytrzymanie [B] przy broni na padzie Classic (oględziny przytrzymaniem, Actions.inspect_by_hold): 0..1 z Actions.INSPECT_HOLD_S,
 ## −1 — nie trzymane. Czyta je znacznik celu (interact_mark3d.gd: drut kolczasty wokół [B], INTERACT_KEY_PLAN.md).

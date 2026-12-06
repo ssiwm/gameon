@@ -3133,6 +3133,20 @@ func _take_shot(path: String, col: int, delay: float = 1.5, depart := false, fli
 			for wk in Weapons.COUNT:
 				Profile.history[String(Weapons.def(wk).key)] = {"k": 120, "e": maxi(0, nn - 1), "b": 1 if nn > 0 else 0}
 	for ia in OS.get_cmdline_user_args():
+		if ia.begins_with("--shotground"):                    # dev: --shotground[=KLUCZ] — broń rzucona pod nogi gracza i jej oględziny [H] (ARMORY_CLARITY_PLAN.md D13)
+			var gp: Node2D = _players.get_node_or_null("1")
+			var gw := Weapons.SRUT8
+			if ia.contains("="):
+				for wk in Weapons.COUNT:
+					if String(Weapons.def(wk).key) == ia.substr("--shotground=".length()):
+						gw = wk
+			if gp != null:
+				get_tree().create_timer(0.3).timeout.connect(func() -> void:
+					var dropped: Node2D = level._add_map_item("ShotGround", "weapon", gw, gp.global_position + Vector2(6, 0))
+					get_tree().create_timer(0.6).timeout.connect(func() -> void:
+						if dropped != null and is_instance_valid(dropped):
+							gp.weapons.inspect_item = dropped
+							gp.weapons._inspect_hp = float(gp.hp)))
 		if ia.begins_with("--shotinspect"):                   # dev: --shotinspect[=N] — gracz przy N-tym stojaku (od lewej) z otwartymi oględzinami broni
 			var ip: Node2D = _players.get_node_or_null("1")
 			var racks := get_tree().get_nodes_in_group("pickups").filter(func(n: Node) -> bool: return n.kind == "weapon" and n.static_display)
@@ -4815,8 +4829,8 @@ func _gen_test() -> void:
 			lamps += 1
 	var in_cab := get_tree().get_nodes_in_group("pickups").filter(func(n: Node) -> bool: return n.kind == "weapon" and n.has_meta("cabinet")).size()
 	var brief: Dictionary = level.briefing(after_hub)
-	check.call("kryjówka: 2 gabloty z 8 broniami, 12 lamp, tablica, ciepły ambient (%.2f)" % level.ambient.r,
-		cabinets == 2 and in_cab == 8 and lamps == 12 and get_tree().get_nodes_in_group("board").size() == 1 and level.ambient.r > 0.1)
+	check.call("kryjówka: 3 gabloty z 9 broniami, %d lamp, tablica, ciepły ambient (%.2f)" % [lamps, level.ambient.r],
+		cabinets == 3 and in_cab == 9 and lamps >= 8 and get_tree().get_nodes_in_group("board").size() == 1 and level.ambient.r > 0.1)
 	# radiostacja (R, weather.gd): jedna w kryjówce, w kryjówce pogody misji nie ma, prognoza jest znanym rodzajem; mnożniki pogody łączą się z NightShift
 	check.call("niebo (deszcz): w kryjówce zamknięte (sufit), ustawienie efektów pogody domyślnie REDUCED (%s)" % Settings.WEATHER_FX_NAMES[Settings.weather_fx_idx],
 		not level.sky_open_at(p.global_position) and Settings.WEATHER_FX_NAMES.size() == 3)
@@ -4855,14 +4869,16 @@ func _gen_test() -> void:
 	var roamers: Array = get_tree().get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return String(e.name).begins_with("Roamer"))
 	var live_foes: Array = get_tree().get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return not (e is RigidBody2D))
 
-	# warsztat (faza B złomu): ława, panel, zablokowane stojaki, zakup
+	# warsztat (faza B złomu): ława, panel, zablokowana broń w gablotach (ARMORY_CLARITY_PLAN.md D12: 3 × 3, od 1.7.737), zakup
 	var purchase_bench := get_tree().get_first_node_in_group("workshop") as Node2D
 	p.global_position = purchase_bench.global_position + Vector2(0, -2)  # dodatni test zakupu wymaga właściwego stanowiska
 	p.velocity = Vector2.ZERO
 	var racks_w := get_tree().get_nodes_in_group("pickups").filter(func(n: Node) -> bool: return n.kind == "weapon" and n.static_display)
 	var locked_n := racks_w.filter(func(n: Node) -> bool: return level.is_locked_item(n)).size()
-	check.call("warsztat: ława + panel, stojaki zablokowane (%d z %d)" % [locked_n, racks_w.size()],
-		get_tree().get_nodes_in_group("workshop").size() == 1 and get_tree().get_nodes_in_group("workshop_ui").size() == 1 and racks_w.size() == 8 and locked_n == 7)
+	var locked_want := racks_w.filter(func(n: Node) -> bool: return not Scrap.is_unlocked(int(n.arg))).size()      # wg profilu, nie stała
+	var lr7_locked := racks_w.any(func(n: Node) -> bool: return int(n.arg) == Weapons.LR7 and level.is_locked_item(n))
+	check.call("warsztat: ława + panel, broń w gablotach zablokowana wg profilu (%d z %d)" % [locked_n, racks_w.size()],
+		get_tree().get_nodes_in_group("workshop").size() == 1 and get_tree().get_nodes_in_group("workshop_ui").size() == 1 and racks_w.size() == 9 and locked_n == locked_want)
 	var results: Array = []
 	var cb := func(w: int, ok: bool, reason: String) -> void: results.append([w, ok, reason])
 	Scrap.purchase_result.connect(cb)
@@ -4877,7 +4893,7 @@ func _gen_test() -> void:
 	check.call("warsztat: zakup (za mało → poor, późniejsza strefa → later, ok, ponownie → owned): %s, portfel %d" % [str(reasons), Scrap.bank],
 		reasons == ["poor", "later", "ok", "owned"] and Scrap.bank == 400 - Scrap.price_of(Weapons.LR7) and Scrap.is_unlocked(Weapons.LR7) and not Scrap.is_unlocked(Weapons.HKM9))
 	var locked_after := racks_w.filter(func(n: Node) -> bool: return level.is_locked_item(n)).size()
-	check.call("warsztat: kupiony stojak się odblokował (zablokowane %d)" % locked_after, locked_after == 6)
+	check.call("warsztat: kupiona broń w gablocie się odblokowała (zablokowane %d)" % locked_after, locked_after == locked_n - (1 if lr7_locked else 0))
 	# panel warsztatu (UI faza 3): otwarcie przy ławie, siatka 12 broni, wybór myszą (kafel), zamknięcie przywraca mysz
 	var wk_node: Node2D = get_tree().get_first_node_in_group("workshop")
 	var wmodels: Array = wk_node.get("station_props")

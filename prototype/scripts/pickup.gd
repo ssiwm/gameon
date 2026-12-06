@@ -215,6 +215,8 @@ func _physics_process(delta: float) -> void:
 	if _glow != null:
 		var pu: Array = RARITY_PULSE[rarity]                   # K6: puls wg klasy rzadkości
 		_glow.energy = (0.9 + 0.5 * sin(_t * 6.0)) if kind == "power" else (float(pu[0]) + float(pu[1]) * sin(_t * float(pu[2])))
+		if kind == "cache" and NoiseMgr.safe_zone:
+			_glow.energy = 0.0                                  # ARMORY_CLARITY_PLAN.md D10: skrzynki amunicji kryjówki to wyposażenie, nie łup — bez poświaty
 	if _landed and NoiseMgr.is_server():
 		_try_pickup()
 		if kind == "mag" and rounds <= 0 and _t > MAG_EMPTY_LIFE and not is_queued_for_deletion():

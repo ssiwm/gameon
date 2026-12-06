@@ -521,9 +521,9 @@ func add_cleared(map_id: String) -> void:
 ## Czemu stojak jest zablokowany (HUD, katalog, warsztat).
 func lock_text(w: int) -> String:
 	if is_gated(w):
-		return "reward for the Leech"
+		return tr("reward for the Leech")
 	var price := price_of(w)
-	return (tr("%d scrap at the workshop") % price) if price > 0 else "available in a later zone"
+	return (tr("%d scrap at the workshop") % price) if price > 0 else tr("available in a later zone")     # S8: tłumaczone tu, nie u wołającego
 
 ## Czy broń z kryjówki jest dostępna (stojak odblokowany).
 func is_unlocked(w: int) -> bool:

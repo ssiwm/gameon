@@ -1,6 +1,6 @@
 # Zbrojownia — gabloty i szafa strzelnicy jak stanowiska (karta z boku, stan broni w świecie)
 
-**Stan:** przyjęty zgodnie z rekomendacjami 2026-12-06 (D1–D13 = wszystkie opcje (a)); wdrożenie w osobnym PR. Prośba: „przygotuj plan i wizualizację redesignu gablot” (zrzut gracza 1.7.789, gablota I,
+**Stan:** przyjęty zgodnie z rekomendacjami 2026-12-06 (D1–D13 = wszystkie opcje (a)); gabloty (Z1–Z3, Z5–Z6) wdrożone w 1.7.790, szafa strzelnicy (Z4) — osobny PR. Prośba: „przygotuj plan i wizualizację redesignu gablot” (zrzut gracza 1.7.789, gablota I,
 oględziny M-83), uzupełniona o „uwzględnij w planie wszystkie gabloty / szafki z bronią”. Podstawa: 1.7.789 (PR #944).
 Wizualizacja z makietą karty i zmian 3D: https://claude.ai/artifact/15Hd5YxquVjc3JmWZ6xAu6 (zrzuty dziś, trzy stany makiety, decyzje, etapy).
 
@@ -94,3 +94,21 @@ nad istniejącym stanem (`issued`, blokady, `inspect_slot`).
 Nowe bronie, ceny i warunki odblokowania; zmiana przydziału broni do gablot; mechanika wspólnych egzemplarzy (`issued`) i zwrotu na hak;
 przycisk pada dla [H] (zostaje jak w #529 — brak wolnego przycisku); nowe modele z Meshy (D9 b — po odnowieniu kredytów, jeśli rekwizyty z kodu
 nie wystarczą).
+
+## 6. Wdrożenie gablot (1.7.790) i odstępstwa
+
+- **D1:** karta nie mieszka w `workshop_ui.gd`, tylko w `weapon_inspect.gd` (`stations/armory_view.gd` — te same widżety: `StationKit.StationPlate`,
+  `Widgets.FolderTab`, papier, `Widgets.FormHead`, `Widgets.CompareRow`, `StationKit.action_boxes`, taśma). Panel stanowisk jest związany ze stanowiskiem
+  w świecie (`focus_frame`, najazd kamery, zasięg, praca w trybie pracy) — gablota ma własną kamerę i sterowanie w `weapon_controller.gd`, więc karta
+  podpina się tam, gdzie był stary panel. Szerokość `ArmoryView.CARD_W` = 470 (×0,8–1,4 jak inne karty z boku), nie `BENCH_CARD_W` — trzy wiersze
+  i siedem pasków mieszczą się bez pustego pola.
+- **D5:** [1] / [2] przy broni do wzięcia biorą od razu do tego slotu (napis „[1] Weź za M-83” mówi prawdę); przy broni w ręku, zablokowanej albo
+  nie-głównej tylko wybierają slot jak dotąd (test „wybór slotu 2 nie zmienia broni w ręku” bez zmian).
+- **D4:** paski w skali wszystkich broni gry (pierwiastek), nie tylko pary — broń w ręku też ma czytelne paski; ciągły ogień i magazynek bez końca — pełny pasek.
+- **D7:** nieśmiertelnik wisi na szpilce przy tabliczce, nie na kolbie — najniższy punkt bryły to magazynek, więc „pod kolbą” wisiał w powietrzu.
+- **D10:** tablica pogody przy gablocie III wychodzi z kadru za kartą (przesunięcie obiektywu `frustum_offset`, gablota dalej na wprost);
+  w rogu nad kartą widać jej skraj.
+- **S2 (przyczyna):** tabliczki FALCON-6 i SINEW-6 były puste, bo stan „bez ceny” (−1) równał się wartości początkowej rekordu broni — naprawione.
+- **Z6:** zamiast osobnego `tools/armory_qa.gd` — flaga `--shotground[=KLUCZ]` (broń na ziemi) obok `--shotinspect=N` (gablota); stany wydanej broni
+  sprawdza `test_cabinets.sh` (logika), obraz metki „WYDANA” — tylko w grze sieciowej.
+
