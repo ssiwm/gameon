@@ -1339,6 +1339,7 @@ static func gun_info(key: String) -> Dictionary:
 			o["slide"] = float(d["slide"])                                 # skok zamka / suwadła (m)
 		if d.has("sight_optic"):
 			o["sight_optic"] = String(d["sight_optic"])                    # optyka na linii przyrządów: "dot" kolimator, "nv" noktowizor (strzelnica FPP)
+	o["butt"] = (o["muzzle"] as Vector3).x - float(o["length"])        # stopka kolby wzdłuż lufy względem początku układu (info_with zmienia wylot, nie stopkę)
 	if not o.has("grip"):                                         # stary plik bez punktów chwytu: przybliżenie z punktów nadgarstków
 		o["grip"] = (o["rear"] as Vector3) + Vector3(0.0, 0.06, 0.0)
 	if not o.has("hold"):
@@ -1736,8 +1737,8 @@ func _left_hold(gx: Transform3D, info: Dictionary, wp: Dictionary) -> Transform3
 func _gun_origin(sr: Vector3, sl: Vector3, hd: float, gun_b: Basis, radial: float, perp: float, info: Dictionary, wp: Dictionary, two: bool, cam := 1.0) -> Vector3:
 	var reach_l: float = (float(_arm_len["Left"][0]) + float(_arm_len["Left"][1])) * 0.97
 	if bool(wp.get("shoulder", false)):
-		# Q6: stopka kolby (tył broni: wylot − długość) tuż przed barkiem, chwyt wyżej; za daleko dla lewej dłoni → pętla niżej cofa broń
-		radial = maxf(radial, float(info["length"]) - (info["muzzle"] as Vector3).x + SHOULDER_POCKET)
+		# Q6: stopka kolby (`butt` — z modelu bazowego, krótsza lufa jej nie przesuwa) tuż przed barkiem, chwyt wyżej; za daleko dla lewej dłoni → pętla niżej cofa broń
+		radial = maxf(radial, -float(info.get("butt", (info["muzzle"] as Vector3).x - float(info["length"]))) + SHOULDER_POCKET)
 		perp = SHOULDER_PERP
 	var side_z := float(wp.get("side", -0.13))
 	# celowanie w dół: broń wysuwa się ku kamerze, żeby nie chować się za tułowiem (z=+ to bliższa strona)

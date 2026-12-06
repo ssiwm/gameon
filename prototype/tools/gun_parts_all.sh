@@ -33,6 +33,9 @@ for id in "${ids[@]}"; do
     kf_*) key=kilof ;;
     *) echo "nieznana broń części $id"; exit 1 ;;
   esac
+  if [ -z "${FORCE_PROC:-}" ] && [ -f "art_src/weapons/meshy/$key.glb" ]; then   # broń z Meshy: części buduje tools/gun_meshy_all.sh
+    echo "SKIP $id (Meshy: prototype/tools/gun_meshy_all.sh $key; wymuszenie FORCE_PROC=1)"; continue
+  fi
   out=$("$BL" -b --factory-startup -P prototype/tools/gun_proc.py -- "$key" "prototype/art/char3d/gunpart_$id.glb" --part="$id" "${opts[@]}" 2>&1) || { echo "$out" | tail -20; exit 1; }
   if echo "$out" | grep -qE "Traceback|Error:"; then echo "$out" | grep -E -A8 "Traceback|Error:"; exit 1; fi
   echo "$out" | grep -E "^(TRIS|OK)"

@@ -5,9 +5,10 @@
   "front"
  ],
  "muzzle_add": 0.0,
+ "source": "meshy",
  "muzzle": [
-  0.65,
+  0.7172,
   0.0,
-  0.14
+  0.142
  ]
 }

@@ -1,0 +1,773 @@
+"""Broń 3D z modelu Meshy (image-to-3D, ok. 0,5 mln trójkątów z teksturami 4K PBR) w układzie gun_proc.py (WEAPON_ASSETS_PLAN.md).
+
+Szkielet zostaje z gun_proc.py: oś lufy w +X, góra +Z, lewa strona broni +Y, początek układu w nadgarstku pod chwytem (`rear`), podzespoły jako
+osobne węzły `gun_<klucz>__<podzespół>` (gra chowa je, gdy część je zastępuje), obok GLB plik .json z punktami dłoni, wylotu i przyrządów. Z Meshy
+pochodzi bryła i powierzchnia: model jest ustawiany i skalowany do długości broni, zmniejszany (decymacja), cięty płaszczyznami na podzespoły
+(cięcia zamknięte denkami), rozkładany na UV i wypiekany z oryginału (kolor, ORM z AO, normalne w przestrzeni stycznej).
+
+Uruchomienie (z korzenia repo; źródła Meshy w art_src/weapons/meshy/):
+    blender -b --factory-startup -P prototype/tools/gun_meshy.py -- m83 prototype/art/char3d/gun_m83.glb [--tex=2048] [--tris=45000]
+    blender -b --factory-startup -P prototype/tools/gun_meshy.py -- m83 prototype/art/char3d/gunpart_m83_pbs1.glb --part=m83_pbs1
+    blender -b --factory-startup -P prototype/tools/gun_meshy.py -- m83 KATALOG --probe      # rzuty z siatką mm do ustalenia punktów i cięć
+    --fp=ŚCIEŻKA zapisuje obok tę samą broń z teksturami --fptex (domyślnie 4096) — strzelnica FPP i ława (art/char3d/fp/).
+Całość: tools/gun_meshy_all.sh. Po zmianie: godot --headless --import, python tools/tex_vram.py, jeszcze raz import (CLAUDE.md).
+
+Układ pracy: milimetry, x = 0 na tylnej krawędzi stopki kolby, z = 0 i y = 0 na osi lufy. Punkty i bryły cięć w GUNS są w tym układzie.
+Część z innego modelu („variant”: ta sama broń z inną kolbą / lufą) jest dopasowywana do bazy (skala + przesunięcie, potem ICP na wspólnych
+bryłach), a część samodzielna („solo”: magazynek, tłumik) — do prostopadłościanu docelowego w układzie bazy.
+"""
+import json
+import math
+import os
+import sys
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector, kdtree
+
+argv = sys.argv[sys.argv.index("--") + 1:]
+KEY, DST = argv[0], argv[1]
+
+
+def _opt(name, default, cast):
+    return cast(next((a.split("=", 1)[1] for a in argv if a.startswith("--%s=" % name)), default))
+
+
+TEX = _opt("tex", 2048, int)
+FP = _opt("fp", "", str)
+FPTEX = _opt("fptex", 4096, int)
+TRIS = _opt("tris", 0, int)
+PART = _opt("part", "", str)
+PROBE = "--probe" in argv
+SAMPLES = _opt("samples", 16, int)
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+SRC = os.path.join(REPO, "art_src", "weapons", "meshy")
+
+# ---------------------------------------------------------------- konfiguracja broni
+# box = (x0, x1, y0, y1, z0, z1) w mm. comps: podzespół → lista brył (ściana należy do podzespołu, gdy jej środek leży w którejś bryle;
+# kolejność = pierwszeństwo). cuts: płaszczyzny cięcia (oś, wartość) — siatka jest przecinana wzdłuż nich, żeby granice podzespołów były proste.
+INF = 1e5
+GUNS = {
+    "m83": {
+        "src": "m83.glb", "length": 880.0, "tris": 46000,
+        "brake": 39.0,                       # długość skośnego kompensatora (podzespół „muzzle”, gra przesuwa go na koniec innej lufy)
+        "cuts": [("x", 242.0), ("x", 535.0), ("x", 841.0), ("z", -31.0)],
+        "comps": [
+            ("muzzle", [(841.0, INF, -INF, INF, -INF, INF)]),
+            ("trigger", [(313.0, 337.0, -6.0, 6.0, -62.0, -33.0)]),
+            ("bolt", [(452.0, 482.0, -INF, -14.0, -8.0, 25.0)]),
+            ("mag", [(374.0, 545.0, -INF, INF, -INF, -31.0)]),
+            ("stock", [(-INF, 242.0, -INF, INF, -INF, INF)]),
+            ("front", [(535.0, 841.0, -INF, INF, -INF, INF)]),
+        ],
+        # wspólne bryły wariantów do dopasowania (komora z chwytem, bez magazynka, kolby i przodu)
+        "keep": [(245.0, 530.0, -40.0, 40.0, -60.0, 50.0)],
+        # punkty (mm): jak w gun_proc.py — rear = nadgarstek pod chwytem (początek układu), grip = środek chwytu, hold = spód łoża,
+        # trigger = nasada języka spustu (oś obrotu na strzelnicy FPP)
+        "points": {"rear": (276.0, 0.0, -142.0), "grip": (268.0, 0.0, -85.0), "fore": (600.0, 0.0, -111.0), "hold": (600.0, 0.0, -22.0),
+                   "trigger": (320.0, 0.0, -34.0)},
+        "sights": {"rear": (463.0, 0.0, 49.0), "front": (827.0, 0.0, 48.0)},
+        "hands": 2,
+    },
+}
+# Części: base = broń, kind = solo | variant, src = model Meshy, comp = podzespół wycinany z wariantu, hides = podzespoły bazy, które zastępuje.
+# solo: rot = obroty źródła przed dopasowaniem (rot_matrix), stretch = skala osi, fit = (oś, długość w mm), at = punkt bazowy (mm), anchor = który punkt bryły
+# części trafia w `at` ("top" — środek górnej krawędzi, "rear" — środek tylnej ściany).
+PARTS = {
+    "m83_rpk40": {"base": "m83", "kind": "solo", "src": "m83_rpk40.glb", "hides": ["mag"], "mount": "frame", "tris": 9000,
+                  "rot": [("z", 90.0), ("x", 90.0), ("y", -25.0)], "stretch": (0.8, 0.6, 1.0), "fit": ("z", 235.0), "at": (428.0, 0.0, -31.0), "anchor": "top"},
+    "m83_drum75": {"base": "m83", "kind": "solo", "src": "m83_drum75.glb", "hides": ["mag"], "mount": "frame", "tris": 12000,
+                   # wg obrazu referencyjnego: bęben ok. 140 mm prosto pod gniazdem, góra tuż pod komorą, wieża schowana w gnieździe
+                   "stretch": (1.0, 2.2, 1.0), "fit": ("x", 140.0), "at": (430.0, 0.0, -170.0), "anchor": "bottom"},
+    "m83_pbs1": {"base": "m83", "kind": "solo", "src": "m83_pbs1.glb", "hides": ["muzzle"], "mount": "muzzle", "tris": 6000,
+                 "stretch": (1.0, 0.85, 0.85), "fit": ("x", 205.0), "at": (841.0, 0.0, 0.0), "anchor": "rear"},
+    "m83_hider": {"base": "m83", "kind": "solo", "src": "m83_hider.glb", "hides": ["muzzle"], "mount": "muzzle", "tris": 3000,
+                  "stretch": (1.0, 1.35, 1.35), "fit": ("x", 56.0), "at": (841.0, 0.0, 0.0), "anchor": "rear"},
+    "m83_akms": {"base": "m83", "kind": "variant", "src": "m83_akms.glb", "comp": "stock", "hides": ["stock"], "mount": "frame"},
+    "m83_short": {"base": "m83", "kind": "variant", "src": "m83_short.glb", "comp": "front", "hides": ["front"], "mount": "frame"},
+    "m83_rpkbar": {"base": "m83", "kind": "variant", "src": "m83_rpkbar.glb", "comp": "front", "hides": ["front"], "mount": "frame"},
+}
+
+# ---------------------------------------------------------------- wczytanie i ustawienie modelu
+
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def load(path, name):
+    """GLB z Meshy → jeden obiekt siatki w skali „jak w pliku”, z materiałami. Zwraca obiekt."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    obs = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
+    for o in bpy.data.objects:
+        o.select_set(o in obs)
+    bpy.context.view_layer.objects.active = obs[0]
+    if len(obs) > 1:
+        bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active
+    ob.parent = None
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for o in list(bpy.data.objects):
+        if o not in before and o != ob:
+            bpy.data.objects.remove(o, do_unlink=True)
+    ob.name = name
+    return ob
+
+
+def verts(ob):
+    a = np.empty(len(ob.data.vertices) * 3, dtype=np.float64)
+    ob.data.vertices.foreach_get("co", a)
+    return a.reshape(-1, 3)
+
+
+def apply_np(ob, m):
+    ob.data.transform(Matrix(m.tolist()))
+    ob.data.update()
+
+
+def rot_matrix(steps):
+    """Obroty po kolei: [("z", 90), ("x", 90), …] (stopnie, osie świata)."""
+    r = Matrix.Identity(4)
+    for axis, deg in steps:
+        r = Matrix.Rotation(math.radians(deg), 4, axis.upper()) @ r
+    return np.array(r)
+
+
+def normalize_gun(ob, length):
+    """Broń: najdłuższa oś → X, wylot w +X (koniec o mniejszym przekroju), skala do `length` mm, x = 0 na stopce kolby, oś lufy (najcieńszy
+    plaster w ostatnich 12% długości — goła lufa) w y = z = 0."""
+    v = verts(ob)
+    ext = v.max(0) - v.min(0)
+    ax = int(np.argmax(ext))
+    if ax == 1:
+        apply_np(ob, np.array(Matrix.Rotation(math.radians(-90), 4, "Z")))
+    elif ax == 2:
+        apply_np(ob, np.array(Matrix.Rotation(math.radians(90), 4, "Y")))
+    v = verts(ob)
+    lo, hi = v[:, 0].min(), v[:, 0].max()
+    L = hi - lo
+    h = lambda m: np.ptp(v[m][:, 2]) if m.any() else 0.0
+    if h(v[:, 0] < lo + 0.04 * L) < h(v[:, 0] > hi - 0.04 * L):          # cieńszy koniec to wylot
+        apply_np(ob, np.array(Matrix.Rotation(math.pi, 4, "Z")))
+        v = verts(ob)
+        lo, hi = v[:, 0].min(), v[:, 0].max()
+    s = length / (hi - lo)
+    m = np.eye(4)
+    m[:3, :3] *= s
+    m[:3, 3] = -lo * s * np.array([1.0, 0.0, 0.0])
+    apply_np(ob, m)
+    bore = barrel_axis(verts(ob), length)
+    t = np.eye(4)
+    t[1, 3], t[2, 3] = -bore[0], -bore[1]
+    apply_np(ob, t)
+
+
+def barrel_axis(v, length):
+    """(y, z) środka najcieńszego plastra 3 mm w ostatnich 12% długości (goła lufa za kompensatorem i muszką)."""
+    best = None
+    for x0 in np.arange(length * 0.88, length - 6.0, 3.0):
+        p = v[(v[:, 0] >= x0) & (v[:, 0] < x0 + 3.0)]
+        if len(p) < 12:
+            continue
+        hz = np.ptp(p[:, 2])
+        if best is None or hz < best[0]:
+            best = (hz, (p[:, 1].max() + p[:, 1].min()) * 0.5, (p[:, 2].max() + p[:, 2].min()) * 0.5)
+    return best[1], best[2]
+
+
+def sample(v, n, seed=1):
+    rng = np.random.default_rng(seed)
+    return v[rng.choice(len(v), size=min(n, len(v)), replace=False)]
+
+
+def in_boxes(p, boxes):
+    m = np.zeros(len(p), dtype=bool)
+    for b in boxes:
+        m |= (p[:, 0] >= b[0]) & (p[:, 0] < b[1]) & (p[:, 1] >= b[2]) & (p[:, 1] < b[3]) & (p[:, 2] >= b[4]) & (p[:, 2] < b[5])
+    return m
+
+
+def align_variant(ob, base_pts, keep_boxes):
+    """Wariant broni na bazę: przeszukanie skali i przesunięcia w x (oś lufy już wspólna), potem ICP z podobieństwem (Umeyama) na punktach
+    wariantu leżących w `keep_boxes` (bryły wspólne — komora, chwyt), z odrzuceniem 30% najdalszych par."""
+    kd = kdtree.KDTree(len(base_pts))
+    for i, p in enumerate(base_pts):
+        kd.insert(p, i)
+    kd.balance()
+    v = sample(verts(ob), 4000)
+
+    def cost(pts):
+        d = np.array([kd.find(p)[2] for p in pts])
+        return np.median(d)
+
+    best = (1e9, 1.0, 0.0)
+    for s in np.arange(0.80, 1.21, 0.02):
+        for dx in np.arange(-150.0, 151.0, 10.0):
+            q = v[:600] * s + np.array([dx, 0.0, 0.0])
+            q = q[in_boxes(q, keep_boxes)]
+            if len(q) < 80:
+                continue
+            c = cost(q)
+            if c < best[0]:
+                best = (c, s, dx)
+    m = np.eye(4)
+    m[:3, :3] *= best[1]
+    m[0, 3] = best[2]
+    apply_np(ob, m)
+    print("ALIGN coarse", best)
+    for it in range(40):
+        v = sample(verts(ob), 5000, seed=it + 2)
+        v = v[in_boxes(v, keep_boxes)]
+        tgt = np.array([kd.find(p)[0] for p in v])
+        d = np.linalg.norm(tgt - v, axis=1)
+        k = d <= np.quantile(d, 0.7)
+        a, b = v[k], tgt[k]
+        ma, mb = a.mean(0), b.mean(0)
+        A, B = a - ma, b - mb
+        U, S, Vt = np.linalg.svd(B.T @ A / len(a))
+        D = np.eye(3)
+        if np.linalg.det(U @ Vt) < 0:
+            D[2, 2] = -1
+        R = U @ D @ Vt
+        s = np.trace(np.diag(S) @ D) / (A ** 2).sum(1).mean()
+        t = mb - s * R @ ma
+        m = np.eye(4)
+        m[:3, :3] = s * R
+        m[:3, 3] = t
+        apply_np(ob, m)
+        if it % 10 == 9:
+            print("ICP", it, "median mm", round(float(np.median(d)), 3), "scale", round(float(s), 5))
+
+
+def fit_solo(ob, spec):
+    """Część samodzielna: obrót `rot`, skala tak, by rozmiar wzdłuż osi `fit` = długość, punkt `anchor` bryły w `at`."""
+    apply_np(ob, rot_matrix(spec.get("rot", [])))
+    v = verts(ob)
+    ax = "xyz".index(spec["fit"][0])
+    s = spec["fit"][1] / np.ptp(v[:, ax])
+    m = np.eye(4)
+    m[:3, :3] = np.diag(np.array(spec.get("stretch", (1.0, 1.0, 1.0))) * s)    # stretch — poprawka proporcji Meshy (np. za cienki bęben)
+    apply_np(ob, m)
+    v = verts(ob)
+    lo, hi = v.min(0), v.max(0)
+    if spec["anchor"] == "top":
+        top = v[v[:, 2] > hi[2] - 4.0]
+        p = np.array([(top[:, 0].min() + top[:, 0].max()) * 0.5, (lo[1] + hi[1]) * 0.5, hi[2]])
+        p[0] = top[:, 0].max()                     # przednia krawędź górnej części (zaczep przy gnieździe)
+    elif spec["anchor"] == "bottom":                # środek dołu bryły (bęben: wieża w górę, schowana w gnieździe)
+        p = np.array([(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, lo[2]])
+    else:
+        p = np.array([lo[0], (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5])
+    t = np.eye(4)
+    t[:3, 3] = np.array(spec["at"]) - p + np.array(spec.get("offset", (0.0, 0.0, 0.0)))   # offset — np. wieża bębna wsunięta w gniazdo
+    apply_np(ob, t)
+
+
+# ---------------------------------------------------------------- siatka robocza: decymacja, cięcia, podzespoły, denka
+
+
+def low_copy(high, tris):
+    me = high.data.copy()
+    ob = bpy.data.objects.new(high.name + "_low", me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.data.materials.clear()
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.02)
+    bm.to_mesh(me)
+    bm.free()
+    n = len(me.polygons)
+    if tris and n > tris:
+        mod = ob.modifiers.new("dec", "DECIMATE")
+        mod.ratio = tris / n
+        mod.use_collapse_triangulate = True
+        bpy.context.view_layer.objects.active = ob
+        for o in bpy.context.scene.objects:
+            o.select_set(o == ob)
+        bpy.ops.object.modifier_apply(modifier="dec")
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    return ob
+
+
+def cut_planes(ob, cuts):
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    for axis, val in cuts:
+        no = Vector((1, 0, 0)) if axis == "x" else Vector((0, 1, 0)) if axis == "y" else Vector((0, 0, 1))
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-4, plane_co=no * val, plane_no=no)
+    bm.to_mesh(ob.data)
+    bm.free()
+
+
+def classify(ob, comps):
+    """Atrybut ścian „comp” = indeks podzespołu (0 = korpus); zwraca listę nazw."""
+    names = ["body"] + [c[0] for c in comps]
+    n = len(ob.data.polygons)
+    cen = np.empty(n * 3)
+    ob.data.polygons.foreach_get("center", cen)
+    cen = cen.reshape(-1, 3)
+    lab = np.zeros(n, dtype=np.int32)
+    for i in range(len(comps) - 1, -1, -1):           # pierwszy na liście wygrywa
+        lab[in_boxes(cen, comps[i][1])] = i + 1
+    at = ob.data.attributes.new("comp", "INT", "FACE")
+    at.data.foreach_set("value", lab)
+    return names, lab
+
+
+def keep_only(ob, lab, idx):
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if lab[f.index] not in idx], context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+
+
+def seal(ob):
+    """Rozdziela krawędzie między podzespołami i zamyka otwory denkami (podzespół schowany albo leżący osobno nie jest pusty w środku)."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    lay = bm.faces.layers.int.get("comp")
+    seam = [e for e in bm.edges if len(e.link_faces) == 2 and e.link_faces[0][lay] != e.link_faces[1][lay]]
+    bmesh.ops.split_edges(bm, edges=seam)
+    bound = [e for e in bm.edges if e.is_boundary]
+    res = bmesh.ops.holes_fill(bm, edges=bound, sides=0)
+    for f in res["faces"]:
+        nb = [g for e in f.edges for g in e.link_faces if g is not f]
+        f[lay] = nb[0][lay] if nb else 0
+        f.smooth = False
+    bmesh.ops.triangulate(bm, faces=res["faces"])
+    bm.to_mesh(ob.data)
+    bm.free()
+    return len(res["faces"])
+
+
+# ---------------------------------------------------------------- UV i wypiek z oryginału
+
+
+def uv_fill(ob):
+    """Część kwadratu UV pokryta ścianami (0..1)."""
+    me = ob.data
+    n = len(me.loops)
+    uv = np.empty(n * 2)
+    me.uv_layers.active.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    tot = 0.0
+    for p in me.polygons:
+        s = p.loop_start
+        q = uv[s:s + p.loop_total]
+        x, y = q[:, 0], q[:, 1]
+        tot += abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) * 0.5
+    return tot
+
+
+def unwrap(ob, size):
+    """Smart UV z kilkoma kątami — upakowanie Blendera bywa kapryśne (ta sama siatka: 0,2–0,6 kwadratu), zostaje najlepsze. Odstęp wysp
+    ok. 2,5 px tekstury `size` (margines wypieku i tak wypełnia przerwy)."""
+    for o in bpy.context.scene.objects:
+        o.select_set(o == ob)
+    bpy.context.view_layer.objects.active = ob
+    margin = 2.5 / size
+    best = (-1.0, None, 0.0)
+    for angle in (60.0, 57.0, 63.0, 66.0, 54.0):
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=margin, area_weight=1.0, correct_aspect=True, scale_to_bounds=False)
+        bpy.ops.uv.select_all(action="SELECT")
+        bpy.ops.uv.pack_islands(rotate=True, rotate_method="ANY", margin=margin, shape_method="CONCAVE")
+        bpy.ops.object.mode_set(mode="OBJECT")
+        f = uv_fill(ob)
+        if f > best[0]:
+            uv = np.empty(len(ob.data.loops) * 2)
+            ob.data.uv_layers.active.data.foreach_get("uv", uv)
+            best = (f, uv, angle)
+    ob.data.uv_layers.active.data.foreach_set("uv", best[1])
+    ob.data.update()
+    print("UV fill", round(best[0], 3), "angle", best[2])
+
+
+def cycles():
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.samples = SAMPLES
+    sc.cycles.device = "CPU"
+    try:
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        for kind in ("OPTIX", "CUDA"):
+            prefs.compute_device_type = kind
+            prefs.get_devices()
+            if any(d.type == kind for d in prefs.devices):
+                for d in prefs.devices:
+                    d.use = d.type == kind
+                sc.cycles.device = "GPU"
+                break
+    except Exception as e:
+        print("GPU niedostępne:", e)
+
+
+def _src_socket(nt, bsdf, name):
+    """Gniazdo, które zasila wejście `name` Principled BSDF (albo None — wtedy stała)."""
+    inp = bsdf.inputs[name]
+    return inp.links[0].from_socket if inp.is_linked else None
+
+
+def prep_high(high):
+    """Materiały oryginału: węzeł emisji, który wypiek „EMIT” przełącza na kolor / chropowatość / metal."""
+    out = []
+    for m in high.data.materials:
+        if m is None or not m.use_nodes:
+            continue
+        nt = m.node_tree
+        bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        mo = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
+        if bsdf is None or mo is None:
+            continue
+        emi = nt.nodes.new("ShaderNodeEmission")
+        rgb = nt.nodes.new("ShaderNodeRGB")
+        out.append({"nt": nt, "bsdf": bsdf, "out": mo, "emi": emi, "rgb": rgb,
+                    "color": (_src_socket(nt, bsdf, "Base Color"), tuple(bsdf.inputs["Base Color"].default_value)),
+                    "rough": (_src_socket(nt, bsdf, "Roughness"), bsdf.inputs["Roughness"].default_value),
+                    "metal": (_src_socket(nt, bsdf, "Metallic"), bsdf.inputs["Metallic"].default_value)})
+    return out
+
+
+def _route(mats, which):
+    for d in mats:
+        nt = d["nt"]
+        for l in list(d["out"].inputs["Surface"].links):
+            nt.links.remove(l)
+        if which == "normal":
+            nt.links.new(d["bsdf"].outputs[0], d["out"].inputs["Surface"])
+            continue
+        for l in list(d["emi"].inputs["Color"].links):
+            nt.links.remove(l)
+        sock, val = d[which]
+        if sock is not None:
+            nt.links.new(sock, d["emi"].inputs["Color"])
+        else:
+            v = val if isinstance(val, tuple) else (val, val, val, 1.0)
+            d["rgb"].outputs[0].default_value = v
+            nt.links.new(d["rgb"].outputs[0], d["emi"].inputs["Color"])
+        nt.links.new(d["emi"].outputs[0], d["out"].inputs["Surface"])
+
+
+def bake(low, high, size):
+    """Kolor, chropowatość, metal i normalne z `high` na `low` (wybrane → aktywny) + AO samego `low`; ORM składany z AO, chropowatości, metalu."""
+    cycles()
+    sc = bpy.context.scene
+    mats = prep_high(high)
+    lm = bpy.data.materials.new("bake_low")
+    lm.use_nodes = True
+    tex = lm.node_tree.nodes.new("ShaderNodeTexImage")
+    lm.node_tree.nodes.active = tex
+    low.data.materials.clear()
+    low.data.materials.append(lm)
+    span = max(np.ptp(verts(low), 0))
+    ext, ray = span * 0.004, span * 0.012
+    imgs = {}
+    for which, cs in (("color", "sRGB"), ("rough", "Non-Color"), ("metal", "Non-Color"), ("normal", "Non-Color"), ("ao", "Non-Color")):
+        img = bpy.data.images.new(which, size, size, alpha=False)
+        img.colorspace_settings.name = cs
+        tex.image = img
+        for o in sc.objects:
+            o.select_set(False)
+        low.select_set(True)
+        bpy.context.view_layer.objects.active = low
+        if which == "ao":
+            high.hide_render = True
+            bpy.ops.object.bake(type="AO", margin=8, use_clear=True)
+            high.hide_render = False
+        else:
+            _route(mats, which)
+            high.select_set(True)
+            bpy.context.view_layer.objects.active = low
+            kw = dict(use_selected_to_active=True, cage_extrusion=ext, max_ray_distance=ray, margin=8, use_clear=True)
+            if which == "normal":
+                bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", **kw)
+            else:
+                bpy.ops.object.bake(type="EMIT", **kw)
+        imgs[which] = img
+        print("BAKE", which, size)
+    px = lambda im: np.array(im.pixels[:]).reshape(size, size, 4)
+    ao, ro, me = px(imgs["ao"]), px(imgs["rough"]), px(imgs["metal"])
+    orm = bpy.data.images.new("ORM", size, size, alpha=False)
+    orm.colorspace_settings.name = "Non-Color"
+    o = np.ones((size, size, 4))
+    o[..., 0] = 0.35 + 0.65 * ao[..., 0]                       # AO złagodzone — gra ma własne SSAO, pełny wypiek przyciemniał wnęki dwa razy
+    o[..., 1] = ro[..., 0]
+    o[..., 2] = me[..., 0]
+    orm.pixels[:] = o.ravel()
+    imgs["color"].name, imgs["normal"].name = "BaseColor", "Normal"
+    for im in (imgs["color"], imgs["normal"], orm):
+        im.pack()
+    return {"color": imgs["color"], "orm": orm, "normal": imgs["normal"]}
+
+
+def export_material(ob, name, imgs):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(bsdf.outputs[0], out.inputs["Surface"])
+    tc = nt.nodes.new("ShaderNodeTexImage")
+    tc.image = imgs["color"]
+    nt.links.new(tc.outputs["Color"], bsdf.inputs["Base Color"])
+    to = nt.nodes.new("ShaderNodeTexImage")
+    to.image = imgs["orm"]
+    sep = nt.nodes.new("ShaderNodeSeparateColor")
+    nt.links.new(to.outputs["Color"], sep.inputs[0])
+    nt.links.new(sep.outputs[1], bsdf.inputs["Roughness"])
+    nt.links.new(sep.outputs[2], bsdf.inputs["Metallic"])
+    grp = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+    grp.interface.new_socket("Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    gn = nt.nodes.new("ShaderNodeGroup")
+    gn.node_tree = grp
+    nt.links.new(sep.outputs[0], gn.inputs[0])
+    tn = nt.nodes.new("ShaderNodeTexImage")
+    tn.image = imgs["normal"]
+    nm = nt.nodes.new("ShaderNodeNormalMap")
+    nt.links.new(tn.outputs["Color"], nm.inputs["Color"])
+    nt.links.new(nm.outputs[0], bsdf.inputs["Normal"])
+    ob.data.materials.clear()
+    ob.data.materials.append(m)
+
+
+def split_comps(ob, names):
+    """Ściany podzespołów (poza „body”) do osobnych obiektów `<nazwa>__<podzespół>` — jak gun_proc.split_comps (bmesh, bez trybu edycji)."""
+    at = ob.data.attributes.get("comp")
+    if at is None:
+        return
+    vals = np.empty(len(ob.data.polygons), dtype=np.int32)
+    at.data.foreach_get("value", vals)
+
+    def keep(me, idx):
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        lay = bm.faces.layers.int.get("comp")
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f[lay] in idx) is False], context="FACES")
+        bm.to_mesh(me)
+        bm.free()
+
+    for idx, cname in enumerate(names):
+        if idx == 0 or idx not in vals:
+            continue
+        me = ob.data.copy()
+        keep(me, {idx})
+        part = bpy.data.objects.new(ob.name + "__" + cname, me)
+        me.name = part.name
+        bpy.context.scene.collection.objects.link(part)
+    keep(ob.data, {0} | {i for i in range(len(names)) if i not in vals})
+    for o in bpy.context.scene.objects:
+        if o.type == "MESH" and o.data.attributes.get("comp") is not None:
+            o.data.attributes.remove(o.data.attributes["comp"])
+
+
+def export(objs, path, size_imgs, quality=95):
+    for o in bpy.context.scene.objects:
+        o.select_set(o in objs)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_image_format="JPEG", export_jpeg_quality=quality,
+                              export_animations=False)
+
+
+def resized(imgs, size):
+    out = {}
+    for k, im in imgs.items():
+        c = im.copy()
+        c.scale(size, size)
+        c.name = im.name
+        c.pack()
+        out[k] = c
+    return out
+
+
+# ---------------------------------------------------------------- tryby
+
+
+def place(objs, origin):
+    """Milimetry w układzie roboczym → metry względem `origin` (mm)."""
+    m = Matrix.Scale(0.001, 4) @ Matrix.Translation(-Vector(origin))
+    for o in objs:
+        o.data.transform(m)
+        o.data.update()
+
+
+def rel(p, origin):
+    return [round((p[i] - origin[i]) * 0.001, 4) for i in range(3)]
+
+
+def base_high(key):
+    g = GUNS[key]
+    high = load(os.path.join(SRC, g["src"]), "high")
+    normalize_gun(high, g["length"])
+    return high
+
+
+def build_gun():
+    g = GUNS[KEY]
+    reset()
+    high = base_high(KEY)
+    low = low_copy(high, TRIS or g["tris"])
+    cut_planes(low, g["cuts"])
+    names, lab = classify(low, g["comps"])
+    caps = seal(low)
+    print("CAPS", caps, "TRIS", len(low.data.polygons))
+    unwrap(low, max(TEX, FPTEX if FP else TEX))
+    big = bake(low, high, max(TEX, FPTEX if FP else TEX))
+    bpy.data.objects.remove(high, do_unlink=True)
+    rear = g["points"]["rear"]
+    place([low], rear)
+    low.name = low.data.name = "gun_" + KEY
+    split_comps(low, names)
+    objs = [o for o in bpy.context.scene.objects if o.name.startswith("gun_" + KEY)]
+    outs = [(DST, TEX)] + ([(FP, FPTEX)] if FP else [])
+    for path, size in outs:
+        im = big if size == big["color"].size[0] else resized(big, size)
+        for o in objs:
+            export_material(o, "gun_" + KEY, im)
+        export(objs, path, size)
+        write_json(path, g, rear)
+    print("OK", DST)
+
+
+def write_json(path, g, rear):
+    pts = g["points"]
+    muzzle = (g["length"], 0.0, 0.0)
+    info = {"hands": g["hands"], "length": round(g["length"] * 0.001, 4), "rear": [0.0, 0.0, 0.0], "fore": rel(pts["fore"], rear),
+            "muzzle": rel(muzzle, rear), "grip": rel(pts["grip"], rear), "hold": rel(pts["hold"], rear)}
+    if "trigger" in pts:
+        info["trigger"] = rel(pts["trigger"], rear)
+    if "sights" in g:
+        info["sight_rear"], info["sight_front"] = rel(g["sights"]["rear"], rear), rel(g["sights"]["front"], rear)
+    info["source"] = "meshy"
+    with open(path.rsplit(".", 1)[0] + ".json", "w") as f:
+        json.dump(info, f, indent=1)
+
+
+def build_part():
+    p = PARTS[PART]
+    g = GUNS[p["base"]]
+    reset()
+    rear = g["points"]["rear"]
+    muzzle = (g["length"], 0.0, 0.0)
+    info = {"weapon": p["base"], "mount": p["mount"], "hides": p["hides"], "muzzle_add": 0.0, "source": "meshy"}
+    if p["kind"] == "solo":
+        high = load(os.path.join(SRC, p["src"]), "high")
+        fit_solo(high, p)
+        low = low_copy(high, p["tris"])
+        names = ["body"]
+    else:
+        base = base_high(p["base"])
+        bpts = sample(verts(base), 60000)
+        bpy.data.objects.remove(base, do_unlink=True)
+        high = load(os.path.join(SRC, p["src"]), "high")
+        normalize_gun(high, g["length"])
+        comps = dict(g["comps"])
+        # wspólne bryły do dopasowania: komora z chwytem (bez podzespołów wymienianych przez warianty)
+        keep = g["keep"]
+        align_variant(high, bpts, keep)
+        vv = verts(high)
+        low = low_copy(high, int(g["tris"] * 1.15))
+        cuts = list(g["cuts"])
+        boxes = comps[p["comp"]]
+        if p["comp"] == "front":
+            # przód wariantu kończy się przed jego własnym kompensatorem; fabryczny „muzzle” bazy gra przesuwa na nowy wylot
+            nose = vv[(np.abs(vv[:, 1]) < 15.0) & (np.abs(vv[:, 2]) < 15.0)][:, 0].max()
+            end = nose - g["brake"]
+            cuts.append(("x", end))
+            boxes = [(comps["front"][0][0], end, -INF, INF, -INF, INF)]
+            info["muzzle"] = rel((nose, 0.0, 0.0), rear)
+            print("FRONT nose", round(float(nose), 1), "muzzle", info["muzzle"])
+        cut_planes(low, cuts)
+        names, lab = classify(low, [(p["comp"], boxes)])
+        keep_only(low, lab, {1})
+        names = ["body"]
+        low.data.attributes.remove(low.data.attributes["comp"])
+    low.data.attributes.new("comp", "INT", "FACE")
+    caps = seal(low)
+    print("CAPS", caps, "TRIS", len(low.data.polygons))
+    unwrap(low, TEX)
+    imgs = bake(low, high, TEX)
+    vmax = verts(low)[:, 0].max()
+    bpy.data.objects.remove(high, do_unlink=True)
+    origin = rear if p["mount"] == "frame" else muzzle
+    if p["mount"] == "muzzle":
+        info["muzzle_add"] = round(float(vmax - muzzle[0]) * 0.001, 4)
+    place([low], origin)
+    low.data.attributes.remove(low.data.attributes["comp"])
+    low.name = low.data.name = "gunpart_" + PART
+    export_material(low, "gunpart_" + PART, imgs)
+    export([low], DST, TEX)
+    with open(DST.rsplit(".", 1)[0] + ".json", "w") as f:
+        json.dump(info, f, indent=1)
+    print("OK", DST, info)
+
+
+def probe():
+    """Rzuty ortogonalne (bok z obu stron, góra, przód) w układzie roboczym z siatką co 10 mm — do ustalenia punktów i brył cięć."""
+    reset()
+    if PART:
+        p = PARTS[PART]
+        g = GUNS[p["base"]]
+        base = base_high(p["base"])
+        high = load(os.path.join(SRC, p["src"]), "high")
+        if p["kind"] == "solo":
+            fit_solo(high, p)
+        else:
+            normalize_gun(high, g["length"])
+            align_variant(high, sample(verts(base), 60000), g["keep"])
+        # baza bez podzespołów, które część zastępuje — część widać na swoim miejscu
+        bm = bmesh.new()
+        bm.from_mesh(base.data)
+        boxes = [b for c, bx in g["comps"] if c in p["hides"] for b in bx]
+        if p["kind"] == "variant":
+            t = np.eye(4)
+            t[2, 3] = -280.0                                            # wariant pod bazą — porównanie z boku
+            apply_np(high, t)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if in_boxes(np.array([f.calc_center_median()]), boxes)[0]], context="FACES")
+        bm.to_mesh(base.data)
+        bm.free()
+    else:
+        high = base_high(KEY)
+    v = np.concatenate([verts(o) for o in bpy.context.scene.objects if o.type == "MESH"])
+    lo, hi = v.min(0), v.max(0)
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"
+    sc.display.shading.color_type = "TEXTURE"
+    sc.render.resolution_x, sc.render.resolution_y = 3000, 1100
+    cam_d = bpy.data.cameras.new("c")
+    cam_d.type = "ORTHO"
+    cam = bpy.data.objects.new("c", cam_d)
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    x0, x1 = min(lo[0], 0.0) - 20.0, hi[0] + 20.0
+    cx, cz = (x0 + x1) * 0.5, (lo[2] + hi[2]) * 0.5
+    cam_d.ortho_scale = x1 - x0
+    meta = {"x0": x0, "x1": x1, "cz": cz, "w": 3000, "h": 1100}
+    os.makedirs(DST, exist_ok=True)
+    tag = PART or KEY
+    for name, loc, rot in (("left", (cx, 2000.0, cz), (math.pi / 2, 0, math.pi)), ("right", (cx, -2000.0, cz), (math.pi / 2, 0, 0)),
+                           ("top", (cx, 0.0, 2000.0), (0, 0, 0))):
+        cam.location = loc
+        cam.rotation_euler = rot
+        cam_d.clip_end = 5000.0
+        sc.render.filepath = os.path.join(DST, "%s_%s.png" % (tag, name))
+        bpy.ops.render.render(write_still=True)
+    with open(os.path.join(DST, "%s_probe.json" % tag), "w") as f:
+        json.dump(meta, f)
+    print("PROBE", tag, "bbox", lo.round(1).tolist(), hi.round(1).tolist())
+
+
+if PROBE:
+    probe()
+elif PART:
+    build_part()
+else:
+    build_gun()
