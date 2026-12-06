@@ -12,6 +12,7 @@ const LabArt := preload("res://scripts/station_lab_art.gd")
 const Actions := preload("res://scripts/actions.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const Throwables := preload("res://scripts/throwables.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 const LATHE_STATS := 3                   ## tokarka: tyle wierszy „teraz → po” na karcie zlecenia
@@ -195,26 +196,23 @@ func _fill_lab_chain(key: String, slot: String, id: String) -> void:
 	var rc = Scrap.research_cost(id)
 	var step = 0
 	var busy = false
-	var note = ""
 	if Scrap.has_part(id):
 		step = 5 if Profile.fitted(key, slot) == id else 4
-		note = tr("Fitted to your gun.") if step == 5 else tr("Part made — fit it at the workshop bench.")
 	elif Scrap.lathe.has(id):
 		step = 3
 		busy = true
-		note = tr("On the lathe — ready after a successful mission.")
 	elif Scrap.schematics.has(id):
 		step = 3
-		note = tr("Schematic ready — make the part on the lathe.")
 	elif Scrap.research.has(id):
 		step = 1
 		busy = true
-		note = tr("Being researched — ready after a successful mission.")
 	elif Scrap.samples >= rc.x:
 		step = 1
-		note = tr("You have %s — enough to research it at the lab.") % ui._samples_text(Scrap.samples)
-	else:
-		note = tr("Research needs %s, you have %d. Elites, bosses and side goals drop samples.") % [ui._samples_text(rc.x), Scrap.samples]
+	# E2 (UPGRADES_CLARITY_PLAN.md P2): zdanie pod łańcuchem to etap i następny krok ze słownika `Upgrades` — te same słowa co w teczce
+	var ps := Upgrades.state(id)
+	var note := "%s — %s" % [Upgrades.stage_word(int(ps["stage"])), String(ps["next"])]
+	if int(ps["short_samples"]) > 0:
+		note += "  " + tr("Elites, bosses and side goals drop samples.")
 	if ui._mode == "lab":                                     # tablica korkowa (ST-05): kartki kroków na pinezkach, czerwona nić
 		var subs = [tr("in jars"), tr("here"), tr("printout"), "ST-06", tr("fitting")]     # P4: liczba próbek tylko w nagłówku i w koszcie
 		var steps: Array = []

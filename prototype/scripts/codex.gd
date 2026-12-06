@@ -398,7 +398,7 @@ static func weapon_entry(id: int) -> Dictionary:
 				var pid := String(p["id"])
 				var state := 0 if Profile.fitted(key, String(s)) == pid else (1 if Scrap.has_part(pid) else 2)      # 0 zamontowana, 1 odblokowana, 2 do kupienia
 				tiers.append({"head": "%s  %s" % [TranslationServer.translate(Parts.slot_name(key, String(s))).to_upper(), TranslationServer.translate(p["name"])],
-					"desc": TranslationServer.translate(p["desc"]), "cost": Scrap.part_cost(pid), "state": state})
+					"desc": TranslationServer.translate(p["desc"]), "cost": Scrap.part_cost(pid), "state": state, "id": pid})
 	return {"title": base.name, "tag": tag, "accent": base.tracer_color, "portrait": {"type": "gun", "row": base.gun_row, "color": base.tracer_color},
 		"stats": _weapon_stats(d), "text": notes[0], "tip": notes[1], "weapon_id": id, "tiers": tiers, "access": access,
 		"group": {WeaponDef.Slot.PRIMARY: "PRIMARY WEAPONS", WeaponDef.Slot.SIDEARM: "SIDEARMS"}.get(d.slot, "MELEE")}

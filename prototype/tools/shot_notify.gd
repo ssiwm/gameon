@@ -10,6 +10,7 @@ extends Node
 const Messages := preload("res://scripts/messages.gd")
 const Actions := preload("res://scripts/actions.gd")
 const Hints := preload("res://scripts/hints.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 const S := Messages.Style
 
 var dir := ""
@@ -41,9 +42,9 @@ func _toast(id: String, text: String, o: Dictionary) -> void:
 func _toasts() -> Array:
 	var part := "kf_seismic"
 	return [
-		["find", tr("Found: %s") % tr("Seismic head"), {"sub": tr("The squad gets it after extraction"), "style": S.SUCCESS, "icon": "part:" + part}],
-		["banked", tr("%s unlocked for the squad") % tr("RPK drum"), {"sub": tr("Mount new parts at the workbench"), "style": S.SUCCESS, "icon": "part:m83_drum75", "badge": "check"}],
-		["learned", tr("Schematic ready: %s") % tr("Suppressor"), {"sub": tr("Make it on the lathe"), "style": S.SUCCESS, "icon": "part:p64_supp"}],
+		["find", tr("Found: %s") % tr("Seismic head"), {"sub": Upgrades.stage_line(part, Upgrades.Stage.FOUND), "style": S.SUCCESS, "icon": "part:" + part}],
+		["banked", tr("%s unlocked for the squad") % tr("RPK drum"), {"sub": Upgrades.stage_line("m83_drum75", Upgrades.Stage.OWNED), "style": S.SUCCESS, "icon": "part:m83_drum75", "badge": "check"}],
+		["learned", tr("Schematic ready: %s") % tr("Suppressor"), {"sub": Upgrades.stage_line("p64_supp", Upgrades.Stage.SCHEMATIC), "style": S.SUCCESS, "icon": "part:p64_supp"}],
 		["sample", tr("Sample taken (+%d)") % 1, {"style": S.SUCCESS, "icon": "hud:specimen"}],
 		["geode", tr("Geode taken (+%d)") % 1, {"sub": tr("Crack it open at the LAB bench in the safe room"), "style": S.SUCCESS, "icon": "hud:geode"}],
 		["geode_open", tr("Geode cracked open"), {"style": S.SUCCESS, "icon": "hud:geode", "badge": "crack"}],

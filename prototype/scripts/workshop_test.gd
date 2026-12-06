@@ -81,6 +81,7 @@ func run(m: Node) -> void:
 	await _bench_record()
 	await _bench_clarity()
 	await _dev_board()
+	await _stage_words()
 	await _service_clarity()
 	await _supply_clarity()
 	await _supply_form()
@@ -240,6 +241,130 @@ func _upgrades_core() -> void:
 	Scrap.trophies = keep["trophies"]
 	Profile.fits = keep["fits"]
 	Profile.equipped = keep["equipped"]
+
+## E2 (UPGRADES_CLARITY_PLAN.md P2): ta sama część w każdym etapie — ten sam napis na karcie ławy, w pracowni, w teczce ROZWÓJ i w toastach;
+## klasa wymiany i drobne minusy na karcie ławy (D11).
+func _stage_words() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep := {"parts": Scrap.parts.duplicate(), "bank": Scrap.bank, "samples": Scrap.samples, "unlocked": Scrap.unlocked.duplicate(),
+		"fits": Profile.fits.duplicate(true), "research": Scrap.research.duplicate(), "schematics": Scrap.schematics.duplicate(),
+		"lathe": Scrap.lathe.duplicate(), "found": Scrap.found.duplicate()}
+	Scrap.unlocked[Weapons.LR7] = true
+	# ława: Bęben RPK — do kupienia, brakuje, znaleziona, gotowa, zamontowana
+	var drum := "m83_drum75"
+	var bench_bad: Array = []
+	for step in ["buy", "short", "found", "owned", "fitted"]:
+		Scrap.parts.erase(drum)
+		Scrap.found.erase(drum)
+		Profile.fits["m83"] = {"feed": ""}
+		Scrap.bank = 4000 if step != "short" else 10
+		match step:
+			"found":
+				Scrap.found[drum] = true
+			"owned":
+				Scrap.parts[drum] = true
+			"fitted":
+				Scrap.parts[drum] = true
+				Profile.fits["m83"] = {"feed": drum}
+		Scrap.changed.emit()
+		station("workshop")
+		await frames()
+		ui.open("bench")
+		ui._select(ui.LIST.find(Weapons.M83))
+		ui._set_page(0)
+		ui._bench_slot = "feed"
+		ui._refresh()
+		await frames(2)
+		var word := Upgrades.stage_word(Upgrades.stage(drum))
+		var status := ""
+		for r: Dictionary in (ui._workbench._payload.get("options", []) as Array):
+			if String(r["name"]) == tr(String(Parts.get_part(drum)["name"])):
+				status = String(r["status"])
+		var dev_label := String(Upgrades.state(drum)["label"])
+		if not (status.contains(word) or status.begins_with(tr("RECOMMENDED · %d").split(" ·")[0])) or word.to_upper() != dev_label.to_upper():
+			bench_bad.append("%s: „%s” / „%s”" % [step, status, word])
+		ui.close()
+	check("E2: ława — wiersz Bębna RPK mówi etap słowem teczki w 5 etapach %s" % str(bench_bad), bench_bad.is_empty())
+	# pracownia: soczewka skupiająca — do zlecenia, brakuje próbek, w badaniu, schemat, na tokarce, gotowa
+	var lens := "lr7_lens"
+	var lab_bad: Array = []
+	for step in ["order", "short", "research", "schematic", "machining", "owned"]:
+		for coll in [Scrap.parts, Scrap.schematics, Scrap.found]:
+			coll.erase(lens)
+		Scrap.research.erase(lens)
+		Scrap.lathe.erase(lens)
+		Scrap.bank = 4000
+		Scrap.samples = 9 if step != "short" else 0
+		match step:
+			"research":
+				Scrap.research.append(lens)
+			"schematic":
+				Scrap.schematics[lens] = true
+			"machining":
+				Scrap.lathe.append(lens)
+			"owned":
+				Scrap.parts[lens] = true
+		Scrap.changed.emit()
+		station("lab_bench")
+		await frames()
+		ui.open("lab")
+		ui._select(ui.LIST.find(Weapons.LR7))
+		ui._refresh()
+		await frames(2)
+		var tag := Upgrades.tag(lens)
+		var row := ""
+		for b in ui._d_tiers.get_children():
+			if b is Button and String(b.text).contains(tr(String(Parts.get_part(lens)["name"]))):
+				row = String(b.text)
+		if not row.contains(tag):
+			lab_bad.append("%s: „%s” / „%s”" % [step, row, tag])
+		ui.close()
+	check("E2: pracownia — wiersz soczewki = `Upgrades.tag` w 6 etapach %s" % str(lab_bad), lab_bad.is_empty())
+	# toasty: znaleziona / gotowa / schemat mówią etapem i następnym krokiem
+	Scrap._found_rpc(lens)
+	Scrap._banked_rpc([drum])
+	Scrap._learned_rpc([lens])
+	var t_found := String(Msg.live("find.%s" % lens).get("sub", ""))
+	var t_bank := String(Msg.live("banked.%s" % drum).get("sub", ""))
+	var t_learn := String(Msg.live("learned.%s" % lens).get("sub", ""))
+	check("E2: toasty — „%s” / „%s” / „%s”" % [t_found, t_bank, t_learn],
+		t_found == Upgrades.stage_line(lens, Upgrades.Stage.FOUND) and t_found.contains(tr("Schematic after extraction"))
+		and t_bank.begins_with(Upgrades.stage_word(Upgrades.Stage.OWNED)) and t_learn.begins_with(Upgrades.stage_word(Upgrades.Stage.SCHEMATIC)))
+	# karta ławy (D11): klasa wymiany nad zdaniem opisu; drobne minusy zwinięte w wierszu „drobne”, poza słupkami
+	Scrap.parts.erase(drum)
+	Profile.fits["m83"] = {"feed": ""}
+	Scrap.bank = 4000
+	station("workshop")
+	await frames()
+	ui.open("bench")
+	ui._select(ui.LIST.find(Weapons.M83))
+	ui._set_page(0)
+	ui._bench_slot = "feed"
+	ui._refresh()
+	for i in (ui._options(Weapons.M83) as Array).size():
+		if String(ui._options(Weapons.M83)[i].get("id", "")) == drum:
+			ui._opt = i
+	ui._refresh()
+	await frames(2)
+	var pay: Dictionary = ui._workbench._payload
+	var desc := String(pay.get("description", ""))
+	var bars: Array = pay.get("bars", [])
+	var trivial_in_bars := bars.any(func(c: Dictionary) -> bool: return Upgrades.is_trivial(c))
+	check("E2 (D11): karta ławy — Bęben RPK „%s”, drobne poza słupkami (%d słupków)" % [desc.replace("
+", " / "), bars.size()],
+		desc.begins_with(Upgrades.trade_label(Upgrades.Trade.HEAVY)) and desc.contains(tr("minor: %s") % Upgrades.trivial_text(Upgrades.part_changes(drum)))
+		and not bars.is_empty() and not trivial_in_bars)
+	ui.close()
+	Scrap.parts = keep["parts"]
+	Scrap.bank = keep["bank"]
+	Scrap.samples = keep["samples"]
+	Scrap.unlocked = keep["unlocked"]
+	Profile.fits = keep["fits"]
+	Scrap.research = keep["research"]
+	Scrap.schematics = keep["schematics"]
+	Scrap.lathe = keep["lathe"]
+	Scrap.found = keep["found"]
+	Scrap.changed.emit()
 
 ## Teczka ROZWÓJ (UPGRADES_CLARITY_PLAN.md E1, stations/dev_board.gd): strona 4 na ławie, w pracowni i przy tokarce, 12 wierszy broni
 ## w dwóch podzakładkach, liczniki zgodne z Scrap.parts, węzły w etapach upgrades.gd, akcja Kup = dzisiejszy zakup części, [TAB] z pracowni
@@ -3097,7 +3222,7 @@ func _lab_lathe() -> void:
 		if b is Button and String(b.text).contains(tr(String(Parts.get_part("lr7_diffuser")["name"]))):
 			lens_row = String(b.text)
 	check("pracownia (P1, P11): za mało próbek — powód w wierszu „%s”, bez przycisku i bez [%s] na taśmie" % [lens_row, Actions.key("menu_accept")],
-		lens_row.contains(tr("too few samples · %s (you have %d)").split(" ·")[0]) and ui._action.modulate.a < 0.5
+		lens_row.contains(Upgrades.tag("lr7_diffuser")) and Upgrades.stage("lr7_diffuser") == Upgrades.Stage.SHORT and ui._action.modulate.a < 0.5
 		and not ui._hint.text.contains(tr("%s research").replace("%s", "").strip_edges()))
 	Scrap.samples = 4
 	ui.close()
@@ -3161,7 +3286,7 @@ func _lab_lathe() -> void:
 	var no_schem := 0
 	for n in ui._arms_paper.find_children("*", "Control", true, false):
 		if (n is Label or n is Button) and (n as Control).is_visible_in_tree() and (n as Control).modulate.a > 0.5 and String(n.get("text")).contains(tr("Focusing lens")) \
-				and String(n.get("text")).contains(tr("no schematic · lab, %s") % ui._samples_text(Scrap.research_cost("lr7_lens").x)):
+				and String(n.get("text")).contains(Upgrades.tag("lr7_lens")):
 			no_schem += 1
 	check("tokarka (L4 diagnozy): brak schematu raz — w wierszu części; bez przycisku, rysunek bez napisu: %d" % no_schem,
 		no_schem == 1 and ui._action.modulate.a < 0.1 and not ui._blueprint.has_schematic)
@@ -3262,8 +3387,9 @@ func _bench_clarity() -> void:
 	var md: Array = mat.get("traits", [])
 	check("C1: wiersze mówią, co robi sama część — Lufa wyborowa i Długa lufa różne, fabryczna bez cech: %s / %s" % [str(md), str(lng.get("traits"))],
 		not md.is_empty() and str(md) != str(lng.get("traits", [])) and (fac.get("traits", [1]) as Array).is_empty())
-	check("C1: Lufa wyborowa — największy zysk „Rozrzut −40%%”, koszt z różnicą: %s" % str(md), md.size() == 2 and String(md[0][0]) == tr("Spread")
-		and String(md[0][1]).contains("40") and int(md[0][2]) == 1 and int(md[1][2]) == -1 and not String(md[1][1]).contains("→"))
+	# E2 (D11): Lufa wyborowa ma tylko drobny minus (dobycie) — zwinięty, wiersz pokazuje sam zysk
+	check("C1: Lufa wyborowa — największy zysk „Rozrzut −40%%”, drobny minus zwinięty (LEKKI KOSZT): %s" % str(md), md.size() == 1 and String(md[0][0]) == tr("Spread")
+		and String(md[0][1]).contains("40") and int(md[0][2]) == 1 and Upgrades.trade_class("p64_match") == Upgrades.Trade.LIGHT)
 	check("C1: karteczka na filcu — zmiana względem obecnego montażu (zdjęcie Długiej lufy): %s" % str(fac.get("delta")),
 		not (fac.get("delta", []) as Array).is_empty() and String(fac["delta"][0][1]).begins_with("−"))
 	check("C1: role — Lufa wyborowa %s, Długa lufa %s, fabryczna bez roli" % [mat.get("role"), lng.get("role")], String(mat.get("role", "")) == tr("accuracy").to_upper()
