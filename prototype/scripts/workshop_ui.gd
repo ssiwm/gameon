@@ -35,6 +35,7 @@ const LabView := preload("res://scripts/stations/lab_view.gd")
 const LockerView := preload("res://scripts/stations/locker_view.gd")
 const CardFx := preload("res://scripts/stations/card_fx.gd")
 const BenchView := preload("res://scripts/stations/bench_view.gd")
+const DevBoard := preload("res://scripts/stations/dev_board.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 
 const GOLD := Color(0.95, 0.8, 0.4)
@@ -94,7 +95,7 @@ const SupplyTile := Widgets.SupplyTile
 const StationScrim := Widgets.StationScrim
 
 var _open := false
-var _page := 0                        ## 0 = ARMS (bronie i ulepszenia), 1 = SUPPLIES (granaty, miny, narzędzia), 2 = PERKS, 3 = LOOK
+var _page := 0                        ## 0 = ARMS (bronie i ulepszenia), 1 = SUPPLIES (granaty, miny, narzędzia), 2 = PERKS, 3 = LOOK, 4 = DEVELOPMENT (teczka ROZWÓJ)
 var _mode := "bench"                  ## „bench" — ława (ARMS, SUPPLIES), „locker" — szafki osobiste (PERKS, LOOK); od 1.7.349, WORKSHOP_PLAN.md W1
 ## „service" — stół konserwacji (od 1.7.350, W2): zakładka ARMS bez części i zestawów, tylko czyszczenie i części eksploatacyjne broni
 ## „press" — prasa elaboracyjna (od 1.7.354, W4): zakładka SUPPLIES z samą amunicją specjalną, zamówienia zamiast zakupu (Scrap.request_order)
@@ -102,7 +103,9 @@ var _mode := "bench"                  ## „bench" — ława (ARMS, SUPPLIES), �
 ## „lab" — pracownia elektroniki i próbek (od 1.7.357, W6a): zakładka ARMS z samymi częściami broni specjalnych do zbadania (Scrap.request_research)
 ## „lathe" — tokarka i szlifierka (od 1.7.358, W6b): części broni specjalnych ze schematów (Scrap.request_machining) i ostrzenie broni białej
 const FIRST_PICK := "m83_drum75"        ## pierwszy zakup na ławie: po udanej 1.1 stać na niego, a M-83 ma każdy nowy gracz
-const MODE_PAGES := {"bench": [0, 1], "locker": [2, 3], "service": [0], "press": [1], "pyro": [1], "lab": [0], "lathe": [0]}
+## UPGRADES_CLARITY_PLAN.md E1: teczka ROZWÓJ (strona 4) na ławie, w pracowni i przy tokarce
+const MODE_PAGES := {"bench": [0, 1, 4], "locker": [2, 3], "service": [0], "press": [1], "pyro": [1], "lab": [0, 4], "lathe": [0, 4]}
+const PAGE_NAMES := ["ARMS", "SUPPLIES", "PERKS", "LOOK", "DEVELOPMENT"]
 const MODE_GROUP := {"bench": "workshop", "locker": "locker_station", "service": "service_bench", "press": "press_bench", "pyro": "pyro_bench", "lab": "lab_bench",
 	"lathe": "lathe_bench"}      ## grupa stanowiska: panel wiąże się przy otwarciu z jego węzłem i zamyka na `left_range` (station.gd)
 var _station: Node2D                 ## stanowisko otwartego panelu (station.gd); jego `left_range` zamyka panel
@@ -261,6 +264,9 @@ var _v_service = ServiceView.new(self)          # widok stanowiska (stations/ser
 var _v_lab = LabView.new(self)          # widok stanowiska (stations/lab_view.gd)
 var _v_locker = LockerView.new(self)          # widok stanowiska (stations/locker_view.gd)
 var _v_bench = BenchView.new(self)          # widok stanowiska (stations/bench_view.gd)
+var _v_dev = DevBoard.new(self)          # teczka ROZWÓJ (stations/dev_board.gd, UPGRADES_CLARITY_PLAN.md E1)
+var _dev_body: VBoxContainer
+var _dev_tall := 0.0                  ## teczka: największa wysokość treści od otwarcia (karta nie skacze przy zmianie podzakładki)
 var _v_fx = CardFx.new(self)          # efekty karty: portfel, udana operacja, pukanie (stations/card_fx.gd)
 
 func _ready() -> void:
@@ -288,9 +294,9 @@ func _ready() -> void:
 	var fill := Control.new()
 	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(fill)
-	for pi in 4:
-		var pb := Button.new()                                 # zakładki ARMS / SUPPLIES / PERKS / LOOK (Tab przełącza)
-		pb.text = ["ARMS", "SUPPLIES", "PERKS", "LOOK"][pi]
+	for pi in PAGE_NAMES.size():
+		var pb := Button.new()                                 # zakładki ARMS / SUPPLIES / PERKS / LOOK / DEVELOPMENT (Tab przełącza)
+		pb.text = PAGE_NAMES[pi]
 		pb.toggle_mode = true
 		pb.focus_mode = Control.FOCUS_NONE
 		pb.add_theme_font_size_override("font_size", 9)
@@ -331,6 +337,10 @@ func _ready() -> void:
 	root.add_child(_scroll_body(_look_body))
 	_look_body.get_parent().visible = false
 	_look_body.visible = false
+	_dev_body = _v_dev.build()
+	root.add_child(_scroll_body(_dev_body))
+	_dev_body.get_parent().visible = false
+	_dev_body.visible = false
 	_build_arms(root, body)
 	# Główna akcja zawsze pod ręką; przewija się treść, nie przycisk zakupu/montażu/odbioru.
 	_action.reparent(root)                                   # SUPPLY_CLARITY_PLAN.md Z3: ten sam pasek akcji dla ARMS i zaopatrzenia
@@ -515,15 +525,41 @@ func _supply_kinds() -> Array:
 	return out
 
 func _set_page(p: int) -> void:
-	if _mode == "lathe":
-		_set_grind(p == 1)
+	if _mode == "lathe" and p != 4:
+		var from_dev := _page == 4
+		_page = 0
+		if _lathe_has(false) and _lathe_has(true):
+			_set_grind(p == 1)
+		elif from_dev:
+			Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)
+			_refresh()
 		return
 	if p == _page:
 		_page_btns[p].set_pressed_no_signal(true)
 		return
 	_page = p
+	if p == 4:
+		_v_dev.enter()
 	Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)
 	_refresh()
+
+## [TAB] przy tokarce: TOKARKA → SZLIFIERKA (gdy obie mają broń) → ROZWÓJ i z powrotem.
+func _lathe_cycle(d: int) -> void:
+	var seq: Array = []
+	if _lathe_has(false):
+		seq.append("lathe")
+	if _lathe_has(true):
+		seq.append("grind")
+	seq.append("dev")
+	var cur := "dev" if _page == 4 else ("grind" if _grind else "lathe")
+	var nxt := String(seq[posmod(maxi(0, seq.find(cur)) + d, seq.size())])
+	if nxt == "dev":
+		_set_page(4)
+	elif nxt == cur:
+		_refresh()
+	else:
+		_page = 0
+		_set_grind(nxt == "grind")
 
 ## Tokarka (LATHE_CLARITY_PLAN.md D1): zakładki TOKARKA / SZLIFIERKA na przyciskach stron 0 i 1 — tylko te, na których jest broń z czynnością
 ## (D2); na start TOKARKA, gdy czeka schemat albo zlecenie, inaczej SZLIFIERKA, gdy któreś ostrze jest tępe.
@@ -532,8 +568,8 @@ func _lathe_tabs() -> void:
 	var has_grind := _lathe_has(true)
 	var both := has_lathe and has_grind
 	for pi in 2:
-		(_page_btns[pi] as Button).visible = both
-		(_page_btns[pi] as Button).text = ["LATHE", "GRINDER"][pi]
+		(_page_btns[pi] as Button).visible = both or (pi == 0 and (has_lathe or has_grind))      # E1: obok zakładki ROZWÓJ zawsze jedna zakładka tokarki
+		(_page_btns[pi] as Button).text = ["LATHE", "GRINDER"][pi] if both else ("LATHE" if has_lathe else "GRINDER")
 	var dull := false
 	for w in LIST:
 		if not _v_bench._lathe_ops(int(w), true).is_empty() and Profile.sharpen_time(String(Weapons.def(int(w)).key)) > 0.0:
@@ -646,13 +682,14 @@ func open(mode := "bench") -> void:
 	_session += 1
 	_lab_tall = 0.0
 	_v_supply.press_tall = 0.0
+	_dev_tall = 0.0
 	_bench_slot = ""
 	_title.text = {"locker": tr("LOCKER"), "service": tr("MAINTENANCE"), "press": tr("RELOADING PRESS"), "pyro": tr("PYROTECHNICS"), "lab": tr("LAB"), "lathe": tr("LATHE")}.get(_mode, tr("WORKSHOP"))
 	_plate.set_station(_mode)
 	_arrange_supplies()
 	for pi in _page_btns.size():
 		(_page_btns[pi] as Button).visible = (MODE_PAGES[_mode] as Array).has(pi) and (MODE_PAGES[_mode] as Array).size() > 1 and _mode != "locker"
-		(_page_btns[pi] as Button).text = ["ARMS", "SUPPLIES", "PERKS", "LOOK"][pi]
+		(_page_btns[pi] as Button).text = PAGE_NAMES[pi] if not (pi == 0 and _mode == "lab") else "LAB"
 	_drum_plate.visible = _mode != "locker"                # LOCKER_CLARITY_PLAN.md D1: na szafce nic nie kosztuje złomu
 	_v_locker.tall = 0.0
 	if _mode == "lathe":
@@ -836,16 +873,20 @@ func _process(delta: float) -> void:
 	# LAB_CLARITY_PLAN.md P1: pracownia jak tokarka — biurko od frontu obok karty; PRESS_CLARITY_PLAN.md P1: prasa tak samo
 	# PYRO_CLARITY_PLAN.md P1: stół pirotechniczny jak prasa
 	# LOCKER_CLARITY_PLAN.md K1: szafka też — otwarta szafka gracza w szerszym pasie obok karty
-	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode in ["lathe", "lab", "press", "pyro", "locker"]
+	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode in ["lathe", "lab", "press", "pyro", "locker"] or _page == 4
 	var fit_w := size.x * (CARD_MAX_W_BENCH if side else CARD_MAX_W) if aside else size.x - 48.0
 	# karta ARMS ma jedną szerokość dla każdej broni (dawniej rosła z treścią — M-83 z długim nabojem i kreskami szersza od reszty)
 	_card.custom_minimum_size.x = BENCH_CARD_W if side else 0.0
 	var card_scale := clampf(fit_w / maxf(1.0, _card.get_combined_minimum_size().x), 1.0, 1.4)
-	for body in [_arms_body, _sup_body, _perk_body, _look_body]:
+	for body in [_arms_body, _sup_body, _perk_body, _look_body, _dev_body]:
 		var tall := clampf(size.y / card_scale - 156.0, 150.0, 400.0)      # 156: nagłówek z tabliczką, dźwignia, komunikat, taśma, odstępy
 		if _mode in ["lab", "service", "lathe"] and body == _arms_body:
 			_lab_tall = maxf(_lab_tall, body.get_combined_minimum_size().y)
 			tall = minf(tall, maxf(150.0, _lab_tall))     # pracownia i konserwacja: karta na wysokość treści (dawniej ~1/4 pustego pasa nad przyciskiem)
+		elif body == _dev_body and body.visible:
+			# E1: teczka bez przewijania — karta na wysokość treści (największa od otwarcia), w granicach ekranu
+			_dev_tall = maxf(_dev_tall, body.get_combined_minimum_size().y)
+			tall = clampf(_dev_tall, 150.0, maxf(150.0, size.y / card_scale - 120.0))
 		elif sup_side and body == _sup_body:
 			# Z1: karta zaopatrzenia ma wysokość karty ARMS (ten sam wzór co `bench_h`) — góra karty i pasek akcji nie skaczą przy TAB
 			var sup_over := maxf(118.0, _card.size.y - (body.get_parent() as Control).size.y)
@@ -909,6 +950,8 @@ func _controls_hint() -> String:
 
 ## Widok, który opisuje sterowanie bieżącego stanowiska i zakładki.
 func _hint_view() -> RefCounted:
+	if _page == 4:
+		return _v_dev
 	match _mode:
 		"bench":
 			return _v_bench if _page == 0 else _v_supply
@@ -976,7 +1019,7 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("menu_tab") or event.is_action_pressed("menu_tab_prev"):
 		var pages: Array = MODE_PAGES[_mode]
 		if _mode == "lathe":
-			_set_grind(not _grind)                                # D1: TAB przełącza TOKARKA / SZLIFIERKA
+			_lathe_cycle(1 if event.is_action_pressed("menu_tab") else -1)       # D1: TAB przełącza TOKARKA / SZLIFIERKA, E1: i ROZWÓJ
 		else:
 			_set_page(int(pages[posmod(pages.find(_page) + (1 if event.is_action_pressed("menu_tab") else -1), pages.size())]))
 		get_viewport().set_input_as_handled()
@@ -987,6 +1030,16 @@ func _input(event: InputEvent) -> void:
 	if work_mode():                                        # w trybie pracy karty nie widać: [ENTER] i [ESC] przerywają, reszta nic nie robi
 		if accept or back:
 			_interrupt_clean()
+		get_viewport().set_input_as_handled()
+		return
+	if _page == 4:
+		# E1: teczka ROZWÓJ — w górę / w dół broń, w lewo / w prawo część, 1 / 2 podzakładka, [ENTER] akcja przy tym stanowisku
+		if _v_dev.key(event):
+			pass
+		elif accept:
+			_v_dev.act()
+		elif back:
+			close()
 		get_viewport().set_input_as_handled()
 		return
 	if _mode == "bench" and _page == 0:
@@ -1202,7 +1255,7 @@ func _refresh() -> void:
 			_dress_action(b)
 		# BENCH_CLARITY_PLAN.md C4 / SERVICE_CLARITY_PLAN.md K4 / SUPPLY_CLARITY_PLAN.md Z4: taśma ławy, konserwacji i zaopatrzenia zależy od
 		# tego, czy czynność jest możliwa — odświeżana razem z kartą (po pasku akcji)
-		if (_mode == "bench" and _page == 0) or _mode in ["service", "lathe", "lab", "locker"] or _page == 1:
+		if (_mode == "bench" and _page == 0) or _mode in ["service", "lathe", "lab", "locker"] or _page == 1 or _page == 4:
 			_hint.text = StationKit.tape_text(_controls_hint())
 
 func _refresh_body() -> void:
@@ -1210,7 +1263,10 @@ func _refresh_body() -> void:
 		return
 	_tick_wallet()
 	for pi in _page_btns.size():
-		_page_btns[pi].set_pressed_no_signal(pi == (int(_grind) if _mode == "lathe" else _page))
+		var on_page := _page
+		if _mode == "lathe" and _page != 4:
+			on_page = int(_grind) if _lathe_has(false) and _lathe_has(true) else 0
+		_page_btns[pi].set_pressed_no_signal(pi == on_page)
 	var immersive := _mode == "bench" and _page == 0
 	_workbench.visible = immersive
 	_shade.visible = true                              # każde stanowisko przygasza scenę jak ława — uwaga na panelu
@@ -1221,7 +1277,7 @@ func _refresh_body() -> void:
 	# Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze); tokarka (L2) — zakładki TOKARKA / SZLIFIERKA pod tabliczką
 	_header_rows((_mode == "bench" and _workbench.world) or _mode == "lathe")
 	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka), konserwacja (K1) i tokarka mają szerokość karty ARMS
-	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) or _mode in ["press", "pyro", "locker"] else 606.0
+	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) or _mode in ["press", "pyro", "locker"] or _page == 4 else 606.0
 	_workbench.stage.set_rendering(immersive and not _workbench.world)
 	_hint.text = StationKit.tape_text(_controls_hint())
 	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())
@@ -1231,11 +1287,16 @@ func _refresh_body() -> void:
 	_sup_body.visible = _page == 1
 	_perk_body.visible = _page == 2
 	_look_body.visible = _page == 3
+	_dev_body.visible = _page == 4
 	_action.visible = _page == 0 or _page == 1              # Z3: zakup zaopatrzenia z tego samego paska co ARMS (miejsce i wysokość)
 	_p_action.visible = _page == 2
 	_l_action.visible = _page == 3
-	for body in [_arms_body, _sup_body, _perk_body, _look_body]:
+	for body in [_arms_body, _sup_body, _perk_body, _look_body, _dev_body]:
 		body.get_parent().visible = body.visible
+	if _page == 4:
+		_v_dev.refresh()
+		_card.reset_size()
+		return
 	if _page == 3:
 		_refresh_look()
 		_card.reset_size()
