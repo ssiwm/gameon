@@ -566,31 +566,14 @@ func _refresh_detail(w: int) -> void:
 				_tier_row(i, tr("%s  ·  worn %d%%") % [pname, int(pw)], ptail, pcol)
 			continue
 		var id := String(op["id"])
-		var fitted := Profile.fitted(key, slot) == id
-		var owned := id == "" or Scrap.has_part(id)
 		var nm := tr("Factory") if id == "" else tr(String(Parts.get_part(id)["name"]))
-		var tail := tr("fitted") if fitted else ("" if id == "" else (tr("owned") if owned else (tr("found — extract") if Scrap.found.has(id) else tr("%d scrap") % Scrap.part_cost(id))))
+		# E2 (UPGRADES_CLARITY_PLAN.md P2): jeden stan na wiersz z `Upgrades` — ten sam napis etapu na ławie, w pracowni, przy tokarce,
+		# w teczce ROZWÓJ i w szafie strzelnicy (dawniej każde stanowisko miało własne słowa: „researched · on the lathe”, „lab”, „known”)
+		var tl := _stage_tail(key, slot, id)
 		if ui._mode in ["lathe", "lab"]:
-			# L2: jeden stan na wiersz — co z tą częścią teraz (wykonana, na tokarce, schemat z ceną, badanie, brak schematu z kosztem badania);
-			# pracownia (LAB_CLARITY_PLAN.md P1) — to samo z kosztem badania i brakiem próbek
-			var lt := _lathe_tail(key, slot, id) if ui._mode == "lathe" else _lab_tail(key, slot, id)
-			_tier_row(i, "%s: %s" % [_slot_label(key, slot), nm], String(lt[0]), lt[1])
+			_tier_row(i, "%s: %s" % [_slot_label(key, slot), nm], String(tl[0]), tl[1])
 			continue
-		if id != "" and not owned and not Scrap.found.has(id) and Scrap.is_lab_part(id):
-			var rc := Scrap.research_cost(id)
-			if Scrap.lathe.has(id):
-				tail = tr("on the lathe")
-			elif Scrap.schematics.has(id):
-				tail = tr("schematic")
-			elif Scrap.research.has(id):
-				tail = tr("researching")
-			elif ui._mode == "lab":
-				tail = tr("%s · %d scrap") % [ui._samples_text(rc.x), rc.y]
-			else:
-				tail = tr("lab")
-		elif ui._mode == "lab" and owned:
-			tail = tr("known")
-		_tier_row(i, nm, tail, UiTheme.INK_GAIN if fitted else (UiTheme.INK if owned else UiTheme.INK_PRICE))
+		_tier_row(i, nm, String(tl[0]), tl[1])
 	if (ui._mode == "lab" or (ui._mode == "lathe" and not ui._grind)) and _lathe_more() != "":
 		ui._d_tiers.add_child(UiTheme.ink(_lathe_more(), 7, UiTheme.INK_MUTED))
 	var notes: Array = Codex.WEAPON_TEXT.get(key, ["", ""])
@@ -799,16 +782,11 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		var id := String(op["id"])
 		var name := tr("Factory") if id == "" else tr(String(Parts.get_part(id).get("name", id)))
 		var fitted := Profile.fitted(key, String(op["slot"])) == id
-		var status := tr("fitted") if fitted else (tr("owned") if id == "" or Scrap.has_part(id) else tr("%d scrap") % Scrap.part_cost(id))
+		var status := String(_stage_tail(key, String(op["slot"]), id)[0]) if String(op["slot"]) != "preset" else ""
 		if String(op["slot"]) == "preset":
 			name = tr("Set %d") % (int(id) + 1)
 			fitted = Profile.is_preset_fitted(key, int(id))
 			status = tr("empty") if Profile.preset(key, int(id)).is_empty() else (tr("fitted") if fitted else tr("saved"))
-		elif id != "" and not Scrap.has_part(id):
-			if Scrap.found.has(id):
-				status = tr("found — extract")
-			elif Scrap.is_lab_part(id):
-				status = tr("on the lathe") if Scrap.lathe.has(id) else (tr("schematic") if Scrap.schematics.has(id) else (tr("researching") if Scrap.research.has(id) else tr("lab")))
 		if id != "" and id == _first_pick():
 			status = tr("RECOMMENDED · %d") % Scrap.part_cost(id)           # krótko: karta części jest wąska, pełna cena stoi na przycisku
 		var delta := _part_delta(w, cur, String(op["slot"]), id) if String(op["slot"]) != "preset" and not fitted else []
@@ -842,11 +820,9 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		ui._action.text = tr("Inspecting · choose a slot or a part")
 	elif unlocked and String(selected.get("slot", "")) != "preset":
 		if id != "" and not Scrap.has_part(id):
-			if Scrap.found.has(id):
-				ui._action.text = tr("Found · schematic after extraction") if Scrap.is_lab_part(id) else tr("Found · extract to unlock")
-				ui._action.disabled = true
-			elif Scrap.is_lab_part(id):
-				ui._action.text = tr("Research and make it at the lab / lathe")
+			if Scrap.found.has(id) or Scrap.is_lab_part(id):
+				var ps := Upgrades.state(id)                           # E2: następny krok ze słownika etapów („Zleć w pracowni · 2 próbki …”)
+				ui._action.text = "%s  ·  %s" % [Upgrades.stage_word(int(ps["stage"])), String(ps["next"])]
 				ui._action.disabled = true
 			else:
 				var cost := Scrap.part_cost(id)
@@ -872,13 +848,17 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 	var part_slot := String(selected.get("slot", ""))
 	if id != "" and part_slot != "preset" and part_slot != "service":
 		description = _lead(description)                                  # C3: jedno zdanie z opisu części (pełny w podpowiedzi)
+		# D11 (UPGRADES_CLARITY_PLAN.md E2): klasa wymiany nad zdaniem, drobne minusy (masa, dobycie) zwinięte w jednym wierszu
+		var minor := Upgrades.trivial_text(Upgrades.part_changes(id))
+		description = Upgrades.trade_label(Upgrades.trade_class(id)) + (("  ·  " + tr("minor: %s") % minor) if minor != "" else "") + "
+" + description
 	if id != "" and part_slot != "preset" and not GunStage.GunModel.has_model(id):
 		description += "\n" + tr("Internal modification · compare its effects on the card.")
 	# C3: słupki „teraz / po zamianie” (podgląd części) albo „fabryczna / twoja broń” (bez podglądu, broń z częściami)
 	var bars: Array = []
 	var legend: Array = []
 	if preview != null:
-		bars = _field_changes(key, cur, preview)
+		bars = Upgrades.without_trivial(_field_changes(key, cur, preview))      # D11: drobne minusy w wierszu „drobne” nad opisem
 		legend = [tr("now"), tr("after the swap")]
 	elif unlocked and Profile.fit_code(w) != 0:
 		bars = _field_changes(key, _built_with(w, key, {}), cur)
@@ -922,7 +902,7 @@ func _part_delta(w: int, cur: RefCounted, slot: String, id: String) -> Array:
 	for s in Parts.slots_of(key):
 		choice[s] = Profile.fitted(key, String(s))
 	choice[slot] = id
-	return _top_changes(_field_changes(key, cur, _built_with(w, key, choice)))
+	return _top_changes(Upgrades.without_trivial(_field_changes(key, cur, _built_with(w, key, choice))))      # D11: drobne minusy zwinięte
 
 ## Największy zysk i największy koszt z listy `_field_changes` jako [parametr, różnica, ocena]; bez ocen — pierwsza zmiana.
 func _top_changes(changes: Array) -> Array:
@@ -949,7 +929,7 @@ func _part_traits(w: int, key: String, slot: String, id: String) -> Dictionary:
 		if int(c["kind"]) > 0 and String(c["role"]) != "":
 			role = tr(String(c["role"])).to_upper()
 			break
-	return {"traits": _top_changes(changes), "role": role}
+	return {"traits": _top_changes(Upgrades.without_trivial(changes)), "role": role}
 
 ## Definicja broni `w` z częściami `choice` (gniazdo → id) i obecnym nabojem gracza.
 func _built_with(w: int, key: String, choice: Dictionary) -> RefCounted:
@@ -1100,40 +1080,12 @@ func _ink_heading() -> Label:
 	l.add_theme_constant_override("outline_size", 0)
 	return l
 
-## Stan części na tokarce w wierszu (LATHE_CLARITY_PLAN.md L2): [tekst, kolor].
-func _lathe_tail(key: String, slot: String, id: String) -> Array:
-	if Profile.fitted(key, slot) == id:
-		return [tr("fitted"), UiTheme.INK_GAIN]
-	if Scrap.has_part(id):
-		return [tr("made · fit it at the bench"), UiTheme.INK_GAIN]
-	if Scrap.lathe.has(id):
-		return [tr("on the lathe · after the mission"), UiTheme.INK]
-	if Scrap.schematics.has(id):
-		return [tr("schematic ✓ · %d scrap") % Scrap.machine_price(id), UiTheme.INK_PRICE]
-	if Scrap.research.has(id):
-		return [tr("researching · after the mission"), UiTheme.INK_MUTED]
-	if Scrap.found.has(id):
-		return [tr("found — extract"), UiTheme.INK_MUTED]
-	return [tr("no schematic · lab, %s") % ui._samples_text(Scrap.research_cost(id).x), UiTheme.INK_MUTED]
-
-## Stan części w pracowni w wierszu (LAB_CLARITY_PLAN.md P1): [tekst, kolor] — jeden stan, z kosztem badania albo brakiem próbek.
-func _lab_tail(key: String, slot: String, id: String) -> Array:
-	if Profile.fitted(key, slot) == id:
-		return [tr("researched · fitted"), UiTheme.INK_GAIN]
-	if Scrap.has_part(id):
-		return [tr("researched · fit it at the bench"), UiTheme.INK_GAIN]
-	if Scrap.lathe.has(id):
-		return [tr("researched · on the lathe"), UiTheme.INK]
-	if Scrap.schematics.has(id):
-		return [tr("schematic · take it to the lathe"), UiTheme.INK]
-	if Scrap.research.has(id):
-		return [tr("researching · after the mission"), UiTheme.INK]
-	if Scrap.found.has(id):
-		return [tr("found — extract"), UiTheme.INK_MUTED]
-	var rc := Scrap.research_cost(id)
-	if Scrap.samples < rc.x:
-		return [tr("too few samples · %s (you have %d)") % [ui._samples_text(rc.x), Scrap.samples], UiTheme.INK_MUTED]
-	return [tr("research · %s · %d scrap") % [ui._samples_text(rc.x), rc.y], UiTheme.INK_PRICE]
+## Stan części w wierszu listy (E2, `Upgrades.tag`): [tekst, kolor] — ten sam na ławie, w pracowni i przy tokarce; fabryczna — zamontowana
+## albo nic.
+func _stage_tail(key: String, slot: String, id: String) -> Array:
+	if id == "":
+		return [Upgrades.stage_word(Upgrades.Stage.FITTED), UiTheme.INK_GAIN] if Profile.fitted(key, slot) == "" else ["", UiTheme.INK_MUTED]
+	return [Upgrades.tag(id), Upgrades.ink_of(Upgrades.stage(id))]
 
 ## Wiersz listy części / czynności na papierze. Zaznaczony ma ciemniejszy pasek i znacznik „»” (nie tylko inny kolor), stan w nawiasie.
 func _tier_row(i: int, text: String, tail: String, col: Color) -> void:

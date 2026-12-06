@@ -27,6 +27,7 @@ const RangeView := preload("res://scripts/range3d/range_view.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const RangeTargets := preload("res://scripts/range3d/range_targets.gd")
 const RangeLocker := preload("res://scripts/range3d/range_locker.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
 
 var main: Node2D
@@ -645,6 +646,14 @@ func _t_locker() -> void:
 	fp.locker_slot = slots.find("feed")
 	while String(fp.locker_choice.get("feed", "")) != "m83_drum75":
 		fp.locker_cycle(1)
+	# E2 (UPGRADES_CLARITY_PLAN.md P2): wiersz gniazda w szafie mówi etap części tym samym słowem co teczka i ława
+	var lk_rows: Array = RangeLocker.card_info(fp).get("rows", [])
+	var lk_muzzle := ""
+	for r: Dictionary in lk_rows:
+		if int(r["slot"]) == slots.find("muzzle"):
+			lk_muzzle = String((r["state"] as Array)[0])
+	check("E2: szafa — gniazdo wylotu „%s” z etapem PBS-1 „%s”" % [lk_muzzle, Upgrades.stage_word(Upgrades.stage("m83_pbs1"))],
+		lk_muzzle.contains(TranslationServer.translate("trial")) and lk_muzzle.contains(Upgrades.stage_word(Upgrades.stage("m83_pbs1"))))
 	Input.action_press("menu_accept")
 	await _frames(2)
 	Input.action_release("menu_accept")
