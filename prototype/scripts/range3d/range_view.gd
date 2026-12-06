@@ -82,7 +82,7 @@ var _fx: Node3D                               ## łuski i dym w świecie tunelu 
 var _spec: Node3D                             ## obraz broni specjalnych: pociski w locie, wybuchy, szyna, promień, płomień (range_special.gd)
 var _plate_mats: Array = []                   ## materiał tarczy każdej blachy (żar od promienia i płomienia)
 var _targets: Node3D                          ## papierowa tarcza i ruchomy cel (range_targets.gd)
-var _locker: Node3D                           ## szafa z bronią: stojak w tunelu i lista na ekranie (range_locker.gd)
+var _locker: Node3D                           ## szafa z bronią: stojak w tunelu, karta zbrojowni i kamera przy szafie (range_locker.gd)
 var _others: Node3D                           ## inni gracze na sąsiednich stanowiskach (range_others.gd)
 enum Phase { IN, TUNNEL, OUT, BACK }
 const IN_T := 0.55                            ## s — najazd kamery kryjówki na drzwi (view3d.RP_TIME), ostatnie FADE_T to ściemnienie
@@ -379,10 +379,17 @@ func _process(delta: float) -> void:
 		return
 	_fit_viewport()
 	_cam.fov = Settings.fp_fov()                                  # kąt widzenia tunelu z ustawień (menu pauzy w trakcie strzelania); ręce mają stały VM_FOV
-	_cam.transform = Transform3D(fp.view_basis(), fp.eye())
+	# otwarta szafa (ARMORY_CLARITY_PLAN.md D11): widok obraca się do szafy znad przegrody, szafa w wolnym pasie obok karty
+	_cam.transform = _locker.cam(Transform3D(fp.view_basis(), fp.eye()), _cam.fov, float(_vp.size.x) / maxf(1.0, float(_vp.size.y)))
 	_cam_vm.global_transform = _cam.global_transform
 	_sync_gun()
 	_pose_gun(delta)
+	var la: float = _locker.amount                               # przy otwartej karcie bez broni w rękach, celownika i paska strzelnicy
+	_vm_screen.modulate.a *= 1.0 - la
+	_dot.modulate.a = 1.0 - la
+	_hint.modulate.a = 1.0 - la
+	_board.visible = la < 0.5                                    # tablica ćwiczenia i rekordów prześwitywała nad kartą
+	_targets.show_labels(la < 0.5)
 	_vm_layers(_cam)
 	for i in _pivots.size():
 		var down: bool = fp.sim.plates[i]["down"]
@@ -395,7 +402,7 @@ func _process(delta: float) -> void:
 		_fx.barrel_smoke(_cam.global_transform * _vm_to_cam(_gun_xf * (_info.get("muzzle", Vector3(0.6, 0.1, 0.0)) as Vector3)), float(wc.barrel_of(wc.cur().id)))
 	_spec.tick(delta, muzzle_world(), -_cam.global_transform.basis.z)
 	_targets.tick(delta)
-	_locker.tick()
+	_locker.tick(delta)
 	_others.tick(delta)
 	_flash.light_energy = 6.0 * (_flash_t / 0.05)
 	_flash_mesh.visible = _flash_t > 0.02

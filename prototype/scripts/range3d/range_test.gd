@@ -14,7 +14,8 @@ extends Node
 ## 7. Etap 2: przyrządy z modelu (gun_proc.py → sight_rear / sight_front) leżą w osi kamery przy celowaniu, ćwiczenie z przeładowaniem
 ##    (4 blachy, 2 naboje w magazynku, wynik z przeładowaniem na osobnej części tablicy), rekordy osobiste broni w profilu (czas, grupa),
 ##    porównanie dwóch ostatnich grup na papierze z warunkami serii (obsługa, lufa, oparcie).
-## 8. Szafa z bronią: każda broń palna do ręki na strzelnicy, przy wyjściu wraca zestaw z wejścia (bronie, magazynki, lufa).
+## 8. Szafa z bronią: każda broń palna do ręki na strzelnicy, przy wyjściu wraca zestaw z wejścia (bronie, magazynki, lufa); karta zbrojowni
+##    (ARMORY_CLARITY_PLAN.md Z4): zakładki BROŃ / CZĘŚCI, wiersze, akcje i taśma z klawiszami z rejestru, kamera nad przegrodą.
 ## Wynik: linie [RANGE-TEST] i kod wyjścia (0 = OK).
 
 const RangeDoor := preload("res://scripts/range3d/range_door.gd")
@@ -25,6 +26,8 @@ const Actions := preload("res://scripts/actions.gd")
 const RangeView := preload("res://scripts/range3d/range_view.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const RangeTargets := preload("res://scripts/range3d/range_targets.gd")
+const RangeLocker := preload("res://scripts/range3d/range_locker.gd")
+const ArmoryView := preload("res://scripts/stations/armory_view.gd")
 
 var main: Node2D
 var player: CharacterBody2D
@@ -531,6 +534,52 @@ func _t_compare() -> void:
 
 ## Szafa z bronią: [F] otwiera listę (broń nie strzela, [E] zamyka szafę zamiast wychodzić, Enter nie zgłasza gotowości do misji), wybór daje broń
 ## z pełnym magazynkiem w miejsce trzymanej długiej, własny pistolet tylko się dobywa; wyjście przywraca zestaw z wejścia.
+## Karta szafy (ARMORY_CLARITY_PLAN.md Z4 / D11) — treść z `RangeLocker.card_info` w tej samej karcie co gabloty (headless: bez obrazu,
+## ale z węzłami karty) i ustawienie kamery przy szafie (`RangeLocker.locker_cam`).
+func _t_locker_card(fp: Node, ids: Array) -> void:
+	var cv := ArmoryView.new()
+	add_child(cv)
+	cv.fill(RangeLocker.card_info(fp))                           # gniazda M-83: PBS-1 z zestawu 1, zasilanie zmienione ręcznie
+	var slots: Array = Parts.slots_of("m83")
+	var noise: Array = cv.cmp_values.get("Noise", [0.0, 0.0])
+	var parts_ok: bool = cv.tabs.size() == 2 and bool(cv.tabs[1].lit) and not bool(cv.tabs[0].lit) and cv.rows.get_child_count() == slots.size() \
+		and cv.take_btns[0].visible and String(cv.take_btns[0].text).contains("[%s]" % Actions.key("menu_accept")) and not cv.take.visible
+	check("karta szafy, CZĘŚCI: zakładka zapalona, %d gniazd, „%s”, hałas z tłumikiem %.1f < fabryczny %.1f" % [cv.rows.get_child_count(),
+		String(cv.take_btns[0].text), float(noise[0]), float(noise[1])], parts_ok and float(noise[0]) < float(noise[1]))
+	var tape_p := String(cv.tape.text)
+	fp.locker_parts = false
+	fp.locker_sel = ids.find(Weapons.HKM9)
+	cv.fill(RangeLocker.card_info(fp))
+	var tape_w := String(cv.tape.text)
+	var hk := String(Weapons.def(Weapons.HKM9).name)
+	check("karta szafy, BROŃ: %d wierszy, zaznaczona HKM-9, „%s”, zakładka BROŃ zapalona" % [cv.rows.get_child_count(), String(cv.take_btns[0].text)],
+		cv.rows.get_child_count() == ids.size() and bool(cv.tabs[0].lit) and String(cv.take_btns[0].text).contains(hk)
+		and String(cv.take_btns[0].text).contains("[%s]" % Actions.key("menu_accept")) and String(cv.name_label.text) == hk)
+	var keys_ok := true
+	for a in ["menu_up", "menu_down", "menu_accept", "range_locker"]:
+		keys_ok = keys_ok and tape_w.contains(Actions.key(a))
+	for a in ["menu_left", "menu_right", "interact"]:
+		keys_ok = keys_ok and tape_p.contains(Actions.key(a))
+	check("karta szafy: taśma z klawiszami z rejestru (bez „W/S”, „ENTER” na sztywno)", keys_ok and not tape_w.contains("W/S") and not tape_p.contains("W/S"))
+	cv.queue_free()
+	# kamera przy szafie: oko nad przegrodą (albo poza nią), cała szafa w kadrze w wolnym pasie po lewej od karty
+	var fov := Settings.fp_fov()
+	var asp := 16.0 / 9.0
+	var cam := RangeLocker.locker_cam(0.0, 0.55, fov, asp)
+	var inv := cam.affine_inverse()
+	var tx := tan(deg_to_rad(fov) * 0.5)
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for sz in [-1.0, 1.0]:
+		for y in [RangeLocker.SHELF_Y, RangeLocker.SIZE.y]:
+			var p := inv * (RangeLocker.POS + Vector3(RangeLocker.SIZE.x * 0.5, y, sz * RangeLocker.SIZE.z * 0.5))
+			var ndc := Vector2(p.x / (-p.z * tx * asp), p.y / (-p.z * tx))
+			lo = Vector2(minf(lo.x, ndc.x), minf(lo.y, ndc.y))
+			hi = Vector2(maxf(hi.x, ndc.x), maxf(hi.y, ndc.y))
+	var above: bool = cam.origin.y > float(RangeSim.DIVIDER_Y.y) + 0.2 or cam.origin.x < float(RangeSim.DIVIDERS[0])
+	check("kamera szafy: oko %.2f m nad podłogą (przegroda %.2f), szafa w kadrze x %.2f…%.2f (karta od 0,10), y %.2f…%.2f" % [cam.origin.y,
+		float(RangeSim.DIVIDER_Y.y), lo.x, hi.x, lo.y, hi.y], above and lo.x > -1.0 and hi.x < 0.1 and lo.y > -1.0 and hi.y < 1.0)
+
 func _t_locker() -> void:
 	var wc = player.weapons
 	if int(wc.cur().id) != Weapons.M83:
@@ -623,6 +672,7 @@ func _t_locker() -> void:
 		p_first == 0 and String(first["feed"]) == "m83_drum75" and String(first["muzzle"]) == "m83_pbs1" and p_second == 2 and second_ok and fp.locker_preset == 0)
 	fp.locker_cycle(1)
 	check("szafa: ręczna zmiana części kasuje wskazanie zestawu (%d)" % fp.locker_preset, fp.locker_preset == -1)
+	_t_locker_card(fp, ids)
 	fp.locker_open = false
 	fp.locker_parts = false
 	Profile.presets = presets0

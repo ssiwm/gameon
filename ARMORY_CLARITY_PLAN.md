@@ -1,6 +1,6 @@
 # Zbrojownia — gabloty i szafa strzelnicy jak stanowiska (karta z boku, stan broni w świecie)
 
-**Stan:** przyjęty zgodnie z rekomendacjami 2026-12-06 (D1–D13 = wszystkie opcje (a)); gabloty (Z1–Z3, Z5–Z6) wdrożone w 1.7.790, szafa strzelnicy (Z4) — osobny PR. Prośba: „przygotuj plan i wizualizację redesignu gablot” (zrzut gracza 1.7.789, gablota I,
+**Stan:** przyjęty zgodnie z rekomendacjami 2026-12-06 (D1–D13 = wszystkie opcje (a)); gabloty (Z1–Z3, Z5–Z6) wdrożone w 1.7.790, szafa strzelnicy (Z4) w 1.7.791 — plan zakończony. Prośba: „przygotuj plan i wizualizację redesignu gablot” (zrzut gracza 1.7.789, gablota I,
 oględziny M-83), uzupełniona o „uwzględnij w planie wszystkie gabloty / szafki z bronią”. Podstawa: 1.7.789 (PR #944).
 Wizualizacja z makietą karty i zmian 3D: https://claude.ai/artifact/15Hd5YxquVjc3JmWZ6xAu6 (zrzuty dziś, trzy stany makiety, decyzje, etapy).
 
@@ -111,4 +111,13 @@ nie wystarczą).
 - **S2 (przyczyna):** tabliczki FALCON-6 i SINEW-6 były puste, bo stan „bez ceny” (−1) równał się wartości początkowej rekordu broni — naprawione.
 - **Z6:** zamiast osobnego `tools/armory_qa.gd` — flaga `--shotground[=KLUCZ]` (broń na ziemi) obok `--shotinspect=N` (gablota); stany wydanej broni
   sprawdza `test_cabinets.sh` (logika), obraz metki „WYDANA” — tylko w grze sieciowej.
+
+## 7. Wdrożenie szafy strzelnicy (1.7.791) i odstępstwa
+
+- **D11:** karta to `ArmoryView` z nadpisaniami (`plate`, `tabs`, `form`, `note`, `buttons`, `tape`), treść z `RangeLocker.card_info(fp)`;
+  kamerę przy szafie liczy `range_locker.gd` (`cam`, `locker_cam`), a nie `fp_mode.gd` — logika wyboru w `fp_mode.gd` bez zmian.
+- Kamera nie „patrzy znad przegrody” z własnego stanowiska, tylko przechodzi nad przegrodą do oka nad stanowiskiem 0 (x −1,05 m, 1,9 m) —
+  z tego miejsca cała szafa mieści się w wolnym pasie obok karty.
+- Karta z 10 wierszami jest wyższa niż gablota — zostawia u dołu pas na ikony wyposażenia HUD (`HUD_FOOT`).
+- W zakładce CZĘŚCI paski porównują broń z częściami z bronią fabryczną (nie z bronią w ręku); wybrany zestaw w nagłówku porównania.
 

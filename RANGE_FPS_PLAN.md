@@ -254,3 +254,11 @@ Dev: `--rangeparts` (szafa w gniazdach M-83 z PBS-1). Test `--rangetest` 77/77: 
 bez zmian, po wyjściu fit jak przed wejściem.
 Od 1.7.353 w gniazdach [R] (lewa gałka pada, akcja `menu_alt`) wczytuje kolejny zapisany zestaw gracza tej broni (`Profile.presets`, ława
 warsztatu; pusty pomija, w kółko) — także z częściami, których drużyna nie ma; ręczna zmiana części kasuje wskazanie zestawu (`fp.locker_preset`).
+
+### 13.2 Karta zbrojowni (1.7.791, `ARMORY_CLARITY_PLAN.md` Z4)
+
+Lista na ekranie zastąpiona kartą zbrojowni z boku (`stations/armory_view.gd`, ta sama co przy gablotach) z zakładkami BROŃ / CZĘŚCI — sterowanie
+bez zmian (`fp_mode.gd`), klik: zaznaczenie wiersza, drugi klik w zaznaczony bierze broń albo zmienia część, zakładki i przyciski myszą. Treść karty
+składa `RangeLocker.card_info(fp)` (sprawdza ją też `--rangetest` bez obrazu). Kamera przy otwartej karcie: `RangeLocker.locker_cam` — oko nad
+przegrodą stanowiska 0, szafa w wolnym pasie obok karty; wybrana broń wysuwa się ze stojaka, w zakładce CZĘŚCI broń leży na wysuwanej półce z filcem
+z przymierzanymi częściami. Broń w rękach, celownik, pasek strzelnicy i napisy tablic chowają się przy otwartej karcie.
