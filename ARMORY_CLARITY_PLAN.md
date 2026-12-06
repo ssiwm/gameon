@@ -1,6 +1,6 @@
 # Zbrojownia — gabloty i szafa strzelnicy jak stanowiska (karta z boku, stan broni w świecie)
 
-**Stan:** projekt do akceptacji (2026-12-06). Prośba: „przygotuj plan i wizualizację redesignu gablot” (zrzut gracza 1.7.789, gablota I,
+**Stan:** przyjęty zgodnie z rekomendacjami 2026-12-06 (D1–D13 = wszystkie opcje (a)); wdrożenie w osobnym PR. Prośba: „przygotuj plan i wizualizację redesignu gablot” (zrzut gracza 1.7.789, gablota I,
 oględziny M-83), uzupełniona o „uwzględnij w planie wszystkie gabloty / szafki z bronią”. Podstawa: 1.7.789 (PR #944).
 Wizualizacja z makietą karty i zmian 3D: https://claude.ai/artifact/15Hd5YxquVjc3JmWZ6xAu6 (zrzuty dziś, trzy stany makiety, decyzje, etapy).
 
@@ -45,7 +45,7 @@ Zmienia się **prezentacja**; zamiana broni, blokady za złom, wspólne egzempla
 4. Świat mówi to samo co karta: nazwa na tabliczce, blokada jako przedmiot (linka, kłódka, metka), broń w ręku jako zawieszka z kryptonimem,
    wydana koledze jako pusty hak ze śladem i metką.
 
-## 3. Decyzje (rekomendacje pogrubione)
+## 3. Decyzje (przyjęte rekomendacje pogrubione)
 
 | # | Pytanie | Opcje | Rekomendacja |
 |---|---|---|---|
