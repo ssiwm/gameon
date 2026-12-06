@@ -29,6 +29,8 @@ const CAP_GLB := "res://art/world3d/interact/key_cap.glb"   ## model nakładki z
 const TINT := Color(1.0, 0.72, 0.30)          ## bursztyn podpowiedzi (jak door_hint3d.gd TINT)
 const TINT_HOT := Color(1.0, 0.22, 0.08)      ## czerwień pełnego przytrzymania
 const TINT_MUTED := Color(0.62, 0.6, 0.55)
+const TINT_GOAL := Color(1.0, 0.86, 0.38)     ## złoto celu ulepszeń (UPGRADES_CLARITY_PLAN.md E4): stanowisko, które teraz posuwa cel gracza
+const GOAL_GLOW := 0.95                       ## mocniejsza, stała poświata klawisza celu (bez pulsowania — mruganie)
 const TINT_GLITCH := Color(1.0, 0.2, 0.1)
 const LETTER := Color(0.93, 0.87, 0.74)
 const LETTER_HOT := Color(1.6, 0.62, 0.26)    ## rozżarzona litera (HDR — łapie poświatę środowiska)
@@ -419,7 +421,7 @@ func tick(delta: float, node: Node, offer: Dictionary, show: bool, calm: bool, f
 	var u := clampf(_shown_t / APPEAR_S, 0.0, 1.0)
 	var pop := 1.0 if calm else 0.6 + 0.4 * (1.0 + 2.2 * pow(u - 1.0, 3.0) + 1.2 * pow(u - 1.0, 2.0))
 	scale = Vector3.ONE * pop
-	_tick_key(keys[0], delta, calm, bool(offer.get("muted", false)), prog, press_e, glitch_e)
+	_tick_key(keys[0], delta, calm, bool(offer.get("muted", false)), prog, press_e, glitch_e, bool(offer.get("goal", false)))
 	if pair:
 		# [H]: oględziny są dozwolone także przy broni zablokowanej — klawisz zostaje aktywny
 		_tick_key(keys[1], delta, calm, false, -1.0, pressed_alt, false)
@@ -427,7 +429,7 @@ func tick(delta: float, node: Node, offer: Dictionary, show: bool, calm: bool, f
 
 ## Stan jednego klawisza: `muted` — oferta niemożliwa, `prog` — drut 0..1 (< 0 — bez przytrzymania), `press` — wciśnięcie w tej klatce,
 ## `glitch` — naciśnięcie przy niemożliwej.
-func _tick_key(k: MarkKey, delta: float, calm: bool, muted: bool, prog: float, press: bool, glitch: bool) -> void:
+func _tick_key(k: MarkKey, delta: float, calm: bool, muted: bool, prog: float, press: bool, glitch: bool, goal := false) -> void:
 	var holding := prog > 0.0                       # zwłoki i sejf podają 0, zanim ktoś zacznie trzymać
 	if glitch:
 		k.glitch = GLITCH_S
@@ -438,7 +440,7 @@ func _tick_key(k: MarkKey, delta: float, calm: bool, muted: bool, prog: float, p
 	k.glitch = maxf(0.0, k.glitch - delta)
 	k.press = maxf(0.0, k.press - delta)
 	k.heat = move_toward(k.heat, clampf(prog, 0.0, 1.0) if holding else 0.0, delta * 4.0)
-	k.state = "muted" if muted else ("hold" if holding else "ok")
+	k.state = "muted" if muted else ("hold" if holding else ("goal" if goal else "ok"))
 	var dip := 1.0 - 0.14 * sin(PI * (1.0 - k.press / PRESS_S)) if k.press > 0.0 else 1.0
 	k.pivot.scale = Vector3.ONE * KEY_PX * Level3D.PX * dip
 	k.pivot.position.z = -0.25 * KEY_PX * Level3D.PX * (1.0 - dip) / 0.14
@@ -450,10 +452,10 @@ func _tick_key(k: MarkKey, delta: float, calm: bool, muted: bool, prog: float, p
 		smm.set_shader_parameter("glitch", gl)
 		smm.set_shader_parameter("heat", k.heat)
 		smm.set_shader_parameter("t", _t)
-	var col := TINT_MUTED if muted else TINT.lerp(TINT_HOT, smoothstep(0.15, 0.95, k.heat))
+	var col := TINT_MUTED if muted else (TINT_GOAL if goal else TINT).lerp(TINT_HOT, smoothstep(0.15, 0.95, k.heat))
 	var gm := k.glow.material_override as ShaderMaterial
 	gm.set_shader_parameter("tint", TINT_GLITCH if k.glitch > 0.0 else col)
-	gm.set_shader_parameter("k", alpha * (0.0 if muted and k.glitch <= 0.0 else (0.45 + 0.6 * k.heat)))   # stała poświata — bez pulsowania
+	gm.set_shader_parameter("k", alpha * (0.0 if muted and k.glitch <= 0.0 else ((GOAL_GLOW if goal else 0.45) + 0.6 * k.heat)))   # stała poświata — bez pulsowania
 	var rm := k.ring.material_override as ShaderMaterial
 	k.ring.visible = holding
 	rm.set_shader_parameter("prog", clampf(prog, 0.0, 1.0))

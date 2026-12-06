@@ -65,6 +65,8 @@ const BONUS_SILENT := 30              ## cichy cel: Uwaga nie przekroczyła 60 p
 const ELITE_PART_DROP := 0.3
 ## Do 1.7.453 każda skrytka miała część: dwie skrytki 1.1 były warte więcej niż złom z całej misji, a kupowanie na ławie traciło sens.
 const STASH_PART_CHANCE := 0.35
+var target_roll := -1.0              ## testy: wymuszony wynik losowania „z celu” w pick_find (0..1); < 0 — randf()
+const TARGET_FIND_CHANCE := 0.5       ## D5 (UPGRADES_CLARITY_PLAN.md E4): tyle losowań znajdźki / geody idzie w broń z celów graczy w sesji
 var stash_part_roll := -1.0          ## testy: wymuszony wynik losowania skrytki (0..1); < 0 — randf()
 
 ## Warsztat (faza B): ceny broni z kryjówki. Broń spoza tej tabeli i spoza LATER jest odblokowana od początku (M-83, SPREAD-12, P-83, maczeta).
@@ -445,7 +447,35 @@ func restore_checkpoint_loot() -> void:
 ## i nieznaleziona w tej misji; "" — wszystko już jest.
 func pick_find() -> String:
 	var pool := find_candidates()
-	return "" if pool.is_empty() else String(pool[randi() % pool.size()])
+	if pool.is_empty():
+		return ""
+	# D5: połowa losowań z broni celów ludzi w sesji (sam cel, jeśli brakuje, albo inna brakująca część tej broni) — wybór gracza zamiast
+	# rozmywania; bez celów albo bez brakujących części tych broni — cała pula
+	var aimed := target_pool(pool)
+	var roll := target_roll if target_roll >= 0.0 else randf()
+	if not aimed.is_empty() and roll < TARGET_FIND_CHANCE:
+		return String(aimed[randi() % aimed.size()])
+	return String(pool[randi() % pool.size()])
+
+## Cele ulepszeń ludzi w sesji (player.gd `target`, replikowane; lokalny Profile.target zawsze — także bez węzłów graczy w testach).
+func session_targets() -> Array:
+	var out: Array = []
+	if Profile.target != "":
+		out.append(Profile.target)
+	if is_inside_tree():
+		for p in get_tree().get_nodes_in_group("players"):
+			var t := String(p.get("target")) if p.get("target") != null else ""
+			if t != "" and not bool(p.get("is_bot")) and not out.has(t):
+				out.append(t)
+	return out
+
+## Część puli `pool` z broni celów ludzi w sesji.
+func target_pool(pool: Array) -> Array:
+	var weapons: Array = []
+	for t in session_targets():
+		if Parts.is_valid(String(t)):
+			weapons.append(String(Parts.get_part(String(t))["weapon"]))
+	return pool.filter(func(id) -> bool: return weapons.has(String(Parts.get_part(String(id))["weapon"])))
 
 ## Część ze skrytki (STASH_PART_CHANCE): "" — skrytka ma tylko złom albo wszystko już jest.
 func pick_stash_find() -> String:

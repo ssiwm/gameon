@@ -237,6 +237,47 @@ static func ink_of(st: int) -> Color:
 static func without_trivial(rows: Array) -> Array:
 	return rows.filter(func(c: Dictionary) -> bool: return not is_trivial(c))
 
+## Grupa stanowiska kryjówki, przy którym cel `id` można teraz posunąć (E4, P4: bursztynowy klawisz [E] i podpis paska akcji):
+## "workshop" (kup / zamontuj), "lab_bench" (zleć), "lathe_bench" (toczenie ze schematu, gdy stać); "" — nic do zrobienia (brakuje, w toku).
+static func goal_station(id: String, peer_id := -1) -> String:
+	if id == "" or not Parts.is_valid(id):
+		return ""
+	match stage(id, peer_id):
+		Stage.BUY, Stage.OWNED:
+			return "workshop"
+		Stage.ORDER:
+			return "lab_bench"
+		Stage.SCHEMATIC:
+			return "lathe_bench" if Scrap.bank >= Scrap.machine_price(id, peer_id) else ""
+	return ""
+
+## Podpis paska akcji przy stanowisku celu („CEL · Soczewka skupiająca — zleć tutaj”); "" — cel nie posuwa się przy tym stanowisku.
+static func goal_caption(id: String, group: String) -> String:
+	if group == "" or goal_station(id) != group:
+		return ""
+	var verb := ""
+	match stage(id):
+		Stage.BUY:
+			verb = _tr("buy it here")
+		Stage.OWNED:
+			verb = _tr("fit it here")
+		Stage.ORDER:
+			verb = _tr("order it here")
+		Stage.SCHEMATIC:
+			verb = _tr("machine it here")
+	return _tr("TARGET  ·  %s  —  %s") % [part_name(id), verb]
+
+## Wiersz odprawy (karta tytułowa misji, E4): cel i to, czego mu brakuje albo co go czeka („CEL — Soczewka: Brakuje: 1 próbka · próbki dają
+## elity, bossowie i cele poboczne”).
+static func briefing_line(id: String) -> String:
+	if id == "" or not Parts.is_valid(id):
+		return ""
+	var s := state(id)
+	var line := _tr("TARGET — %s: %s") % [part_name(id), String(s["next"])]
+	if int(s["short_samples"]) > 0 and int(s["stage"]) == Stage.SHORT:
+		line += "  ·  " + _tr("Elites, bosses and side goals drop samples.")
+	return line
+
 ## Podsumowanie broni `key` (wiersz teczki, kafel): {owned (drużyna ma), fitted (u mnie), total, can_now (stać cię teraz: BUY / ORDER /
 ## SCHEMATIC przy dość złomu), busy (w toku), locked_reason ("" — dostępna)}.
 static func weapon_summary(key: String, peer_id := -1) -> Dictionary:

@@ -20,6 +20,7 @@ extends Control
 ## Adaptive music and the warning sting are driven from here (GDD §13).
 
 const WeaponInspect := preload("res://scripts/weapon_inspect.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Mission := preload("res://scripts/mission.gd")
 const Level3D := preload("res://scripts/level3d.gd")
@@ -2396,6 +2397,12 @@ func _prompt_candidates() -> Array:
 		var h: Dictionary = tgt.interact_hint(_player)
 		if not h.is_empty():
 			add.call(String(h["text"]), float(h.get("prog", -1.0)), h.get("col", UiTheme.ACCENT), tgt as Node2D if bool(h.get("station", false)) else null)
+		if Profile.target != "":                                       # E4 (UPGRADES_CLARITY_PLAN.md P4): stanowisko posuwa cel — „CEL · … — zleć tutaj”
+			for g in ["workshop", "lab_bench", "lathe_bench"]:
+				if tgt.is_in_group(g):
+					var gcap := Upgrades.goal_caption(Profile.target, g)
+					if gcap != "":
+						add.call(gcap, -1.0, UiTheme.ACCENT, null)
 	var tz := _dig_tape_zone()
 	if tz != null and _player != null:
 		# K4b: taśma odsłonięta w ścianie — dłońmi, bo kilof ją zniszczy (stempel czeka, aż taśma wyjdzie)
@@ -2480,6 +2487,8 @@ func _post_title(m: Node) -> void:
 				lines.append(tr(String(rl)))
 	if not NightShift.active and Weather.active_id() != "":
 		lines.append(tr("WEATHER — %s: %s") % [tr(Weather.name_of(Weather.active_id())), tr(Weather.text_of(Weather.active_id()))])     # złożony wiersz: etykieta sama go nie przetłumaczy
+	if Profile.target != "" and Scrap.enabled():
+		lines.append(Upgrades.briefing_line(Profile.target))     # E4: odprawa — cel ulepszeń i czego mu brakuje
 	var code := map_code(String(lvl.get("map_id")) if lvl != null else "")
 	Msg.hold("hud.title", Msg.Ch.TITLE, head, {"sub": "\n".join(lines), "kicker": kicker, "style": Msg.Style.DANGER, "prio": 50, "log": true,
 		"icon": ("code:" + code) if code != "" else "glyph:radio"})

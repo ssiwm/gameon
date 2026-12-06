@@ -213,12 +213,14 @@ func _lathe_more() -> String:
 
 func _queue_summary(skip_batches := false) -> String:
 	var lines: Array[String] = []
+	if Profile.target != "":                                     # E4: cel postaci pierwszym wierszem tablicy zadań
+		lines.append(Upgrades.briefing_line(Profile.target))
 	for entry in [[tr("Research"), Scrap.research], [tr("Machining"), Scrap.lathe]]:
 		for id in entry[1]:
 			lines.append(tr("%s: %s — after a successful mission") % [String(entry[0]), tr(String(Parts.get_part(String(id)).get("name", id)))])
 	for id in Scrap.schematics:
-		if not Scrap.lathe.has(id):
-			lines.append(tr("Schematic: %s — take to the lathe") % tr(String(Parts.get_part(String(id)).get("name", id))))
+		if not Scrap.lathe.has(id):                               # E2/E3: schemat ręczny albo w kolejce tokarki — etap ze słownika
+			lines.append("%s: %s" % [tr(String(Parts.get_part(String(id)).get("name", id))), Upgrades.stage_line(String(id), Upgrades.stage(String(id)))])
 	for kind in ([] if skip_batches else Scrap.orders):          # prasa pokazuje partie w swoich miejscach (_fill_press_queue)
 		lines.append(tr("Batch: %s — after a successful mission") % tr(String(Throwables.KINDS[String(kind)]["name"])))
 	for kind in Scrap.deliveries:
