@@ -197,6 +197,33 @@ func _log_station(peer_id: int, mode: String) -> void:
 			SessionLog.hub_note("hub_station", {"who": "P%d" % int(p.display_id), "station": mode})
 			return
 
+## Zdarzenia ulepszeń w dzienniku sesji (UPGRADES_CLARITY_PLAN.md §9): `dev_open` {from} — teczka ROZWÓJ otwarta przy stanowisku,
+## `target_set` {id} — cel gracza. Czysta telemetria jak `note_station`: klient zgłasza hostowi, pisze serwer.
+const UPGRADE_EVENTS := ["dev_open", "target_set"]
+func note_upgrade(event: String, data: Dictionary) -> void:
+	if not NoiseMgr.has_network() or NoiseMgr.is_server():
+		_log_upgrade(NoiseMgr.local_id(), event, data)
+	else:
+		_upgrade_rpc.rpc_id(1, event, data)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _upgrade_rpc(event: String, data: Dictionary) -> void:
+	if NoiseMgr.is_server():
+		_log_upgrade(multiplayer.get_remote_sender_id(), event, data)
+
+func _log_upgrade(peer_id: int, event: String, data: Dictionary) -> void:
+	if not UPGRADE_EVENTS.has(event) or not SessionLog.hub_recording():
+		return
+	var row := {}
+	for k in ["from", "id"]:
+		if data.has(k):
+			row[k] = String(data[k]).left(24)
+	for p in get_tree().get_nodes_in_group("players"):
+		if not p.is_bot and int(p.player_id) == peer_id:
+			row["who"] = "P%d" % int(p.display_id)
+			SessionLog.hub_note(event, row)
+			return
+
 ## Dziennik sesji: rozstrzygnięta operacja warsztatu (PROGRESSION_PLAN.md P0.4). Bez odmów „station”, „repeat” i „off”
 ## (gracz poza stanowiskiem, podwójne kliknięcie, Nocny Dyżur) — nie mówią nic o ekonomii.
 func _log_buy(kind: String, id: String, cost: int, reason: String, peer_id: int, extra := {}) -> void:

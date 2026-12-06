@@ -80,6 +80,7 @@ func run(m: Node) -> void:
 	await _lab_lathe()
 	await _bench_record()
 	await _bench_clarity()
+	await _dev_board()
 	await _service_clarity()
 	await _supply_clarity()
 	await _supply_form()
@@ -239,6 +240,131 @@ func _upgrades_core() -> void:
 	Scrap.trophies = keep["trophies"]
 	Profile.fits = keep["fits"]
 	Profile.equipped = keep["equipped"]
+
+## Teczka ROZWÓJ (UPGRADES_CLARITY_PLAN.md E1, stations/dev_board.gd): strona 4 na ławie, w pracowni i przy tokarce, 12 wierszy broni
+## w dwóch podzakładkach, liczniki zgodne z Scrap.parts, węzły w etapach upgrades.gd, akcja Kup = dzisiejszy zakup części, [TAB] z pracowni
+## i tokarki, teczka bez przewijania po angielsku i po polsku.
+func _dev_board() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep := {"parts": Scrap.parts.duplicate(), "bank": Scrap.bank, "samples": Scrap.samples, "unlocked": Scrap.unlocked.duplicate(),
+		"fits": Profile.fits.duplicate(true), "research": Scrap.research.duplicate(), "schematics": Scrap.schematics.duplicate()}
+	Scrap.unlocked[Weapons.LR7] = true
+	Scrap.parts.erase("m83_hider")
+	Scrap.bank = 4000
+	station("workshop")
+	await frames()
+	ui.open("bench")
+	ui._select(ui.LIST.find(Weapons.M83))
+	ui._set_page(4)
+	await frames(3)
+	var dev = ui._v_dev
+	check("E1: ława — strona ROZWÓJ widoczna, zakładka „%s”, podzakładka ŁAWA z M-83" % ui._page_btns[4].text, ui._page == 4 and ui._dev_body.is_visible_in_tree()
+		and ui._page_btns[4].visible and dev.sub == 0 and String(dev.keys()[dev.row]) == "m83" and not ui._workbench.visible)
+	var rows := 0
+	var bad: Array[String] = []
+	for sub_i in 2:
+		dev.set_sub(sub_i)
+		await frames(1)
+		for r in dev._rows:
+			rows += 1
+			var key := String(r["key"])
+			var w := Weapons.index_of(key)
+			var nodes: Array = r["nodes"]
+			if Scrap.is_unlocked(w) and nodes.size() != Parts.of(key).size():
+				bad.append("%s: %d węzłów" % [key, nodes.size()])
+			if not Scrap.is_unlocked(w) and not nodes.is_empty():
+				bad.append("%s zablokowana z węzłami" % key)
+			if int(Upgrades.weapon_summary(key)["owned"]) != Scrap.parts_owned(w):
+				bad.append("%s: licznik" % key)
+			for n in nodes:
+				if n.stage != Upgrades.stage(n.id) or n.text != Upgrades.short_name(n.id):
+					bad.append("%s: węzeł %s" % [key, n.id])
+	check("E1: 12 wierszy broni, węzeł na każdą część odblokowanej broni, liczniki = Scrap.parts%s" % ("" if bad.is_empty() else ": " + ", ".join(bad.slice(0, 5))),
+		rows == 12 and bad.is_empty())
+	# akcja Kup z teczki = dzisiejszy zakup na ławie (serwer, złom, montaż u kupującego)
+	dev.set_sub(0)
+	dev.row = dev.keys().find("m83")
+	dev.col = dev._ids("m83").find("m83_hider")
+	ui._refresh()
+	var bank0 := Scrap.bank
+	var verb: String = dev.action_text("m83_hider")
+	ui._input(_key_event("menu_accept", true))
+	await frames(3)
+	check("E1: [ENTER] „%s” kupuje część jak ława: %d → %d złomu, zamontowana, węzeł ZAMONTOWANA" % [verb, bank0, Scrap.bank], Scrap.parts.has("m83_hider")
+		and Scrap.bank == bank0 - Scrap.part_cost("m83_hider") and Profile.fitted("m83", "muzzle") == "m83_hider"
+		and Upgrades.stage("m83_hider") == Upgrades.Stage.FITTED and dev._s_stage.text == tr("MOUNTED"))
+	# pas wybranej części: etap, rola z klasą wymiany, następny krok; strzałki
+	ui._input(_key_event("menu_down", true))
+	await frames(1)
+	check("E1: [S] — następna broń (%s), pas części: „%s” / „%s”" % [dev.keys()[dev.row], dev._s_role.text, dev._s_next.text], String(dev.keys()[dev.row]) == "p64"
+		and dev._s_role.text.contains(Upgrades.trade_label(Upgrades.trade_class(dev.selected()))) and dev._s_next.text != "")
+	ui._input(_key_event("menu_slot_2", true))
+	await frames(1)
+	check("E1: [2] — podzakładka PRACOWNIA (LR-7 … SINEW-6)", dev.sub == 1 and dev.keys()[0] == "lr7")
+	ui._input(_key_event("menu_tab", true))
+	await frames(1)
+	check("E1: [TAB] z ROZWOJU wraca na ARMS", ui._page == 0)
+	ui.close()
+	# pracownia: [TAB] otwiera teczkę na podzakładce PRACOWNIA, akcja = badanie
+	Scrap.samples = 5
+	for coll in [Scrap.parts, Scrap.schematics]:
+		coll.erase("lr7_coil")
+	Scrap.research.erase("lr7_coil")
+	Scrap.lathe.erase("lr7_coil")
+	station("lab_bench")
+	await frames()
+	ui.open("lab")
+	ui._input(_key_event("menu_tab", true))
+	await frames(2)
+	dev.row = dev.keys().find("lr7")
+	dev.col = dev._ids("lr7").find("lr7_coil")
+	ui._refresh()
+	var lab_verb: String = dev.action_text("lr7_coil")
+	check("E1: pracownia — [TAB] → ROZWÓJ (PRACOWNIA), akcja „%s” (etap %s)" % [lab_verb, Upgrades.STAGE_IDS[Upgrades.stage("lr7_coil")]], ui._page == 4 and dev.sub == 1 and Upgrades.stage("lr7_coil") == Upgrades.Stage.ORDER
+		and lab_verb != "")
+	ui.close()
+	# tokarka: [TAB] dochodzi do teczki
+	Scrap.schematics["lr7_lens"] = true
+	station("lathe_bench")
+	await frames()
+	ui.open("lathe")
+	var seen := []
+	for i in 3:
+		seen.append(ui._page)
+		ui._input(_key_event("menu_tab", true))
+		await frames(1)
+	check("E1: tokarka — [TAB] przechodzi przez ROZWÓJ (%s)" % str(seen), seen.has(4) or ui._page == 4)
+	ui.close()
+	# bez przewijania po angielsku i po polsku (obie podzakładki)
+	var keep_loc := TranslationServer.get_locale()
+	var fit_bad: Array[String] = []
+	station("workshop")
+	await frames()
+	for loc in ["en", "pl"]:
+		TranslationServer.set_locale(loc)
+		ui.open("bench")
+		ui._set_page(4)
+		for sub_i in 2:
+			dev.set_sub(sub_i)
+			for f in 4:
+				await get_tree().process_frame
+			var sc := ui._dev_body.get_parent() as ScrollContainer
+			var need: float = ui._dev_body.get_combined_minimum_size().y
+			if need > sc.size.y + 1.0:
+				fit_bad.append("%s/%d: %.0f > %.0f" % [loc, sub_i, need, sc.size.y])
+			var cr: Rect2 = ui._card.get_global_rect()
+			if not Rect2(Vector2.ZERO, ui.get_viewport_rect().size).grow(1.0).encloses(cr):
+				fit_bad.append("%s/%d: karta %s" % [loc, sub_i, cr])
+		ui.close()
+	TranslationServer.set_locale(keep_loc)
+	check("E1: teczka mieści się bez przewijania EN/PL%s" % ("" if fit_bad.is_empty() else ": " + ", ".join(fit_bad)), fit_bad.is_empty())
+	Scrap.parts = keep["parts"]
+	Scrap.bank = int(keep["bank"])
+	Scrap.samples = int(keep["samples"])
+	Scrap.unlocked = keep["unlocked"]
+	Scrap.research = keep["research"]
+	Scrap.schematics = keep["schematics"]
+	Profile.fits = keep["fits"]
 
 ## Kamera na stół stanowiska (WORKSHOP_IMMERSION_PLAN.md R1): panel podaje stanowisko i wolny pas, karta stoi z prawej, winieta zamiast
 ## zasłony, HUD gaśnie zamiast ściemniać świat; ława ARMS na cały ekran zostaje przy zasłonie. Widok 3D (gdy jest): najazd w SP_TIME,
@@ -1209,6 +1335,13 @@ func _layout() -> void:
 				if String(mode) == "bench" and int(page) == 0:
 					continue                                     # ława 3D: osobna kontrola w _immersive
 				ui._set_page(int(page))
+				if int(page) == 4:
+					for sub_i in 2:                                  # E1: teczka ROZWÓJ — obie podzakładki
+						ui._v_dev.set_sub(sub_i)
+						for f in 3:
+							await get_tree().process_frame
+						_layout_check(ui, "%s %s/4 sub %d" % [loc, mode, sub_i], bad)
+					continue
 				var count: int = {0: ui._tiles.size(), 1: ui._sup_tiles.size(), 2: ui._perk_tiles.size(), 3: ui._look_tiles.size()}[int(page)]
 				for i in count:
 					var tiles: Array = [ui._tiles, ui._sup_tiles, ui._perk_tiles, ui._look_tiles][int(page)]
