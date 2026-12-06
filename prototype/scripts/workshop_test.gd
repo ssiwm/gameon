@@ -67,7 +67,6 @@ func run(m: Node) -> void:
 	Scrap.load_progress()
 	Scrap.bank = 4000
 	Scrap.samples = 20
-	Profile.mark_seen(Upgrades.GUIDE_KEY)            # E7: karta pierwszej wizyty sprawdzana osobno (_upgrade_guide), tu nie zasłania ławy
 	Settings.reliability_idx = 1
 	_upgrades_core()
 	await _first_steps()
@@ -1196,7 +1195,6 @@ func _target_goal() -> void:
 	Scrap.bank = 4000
 	Scrap.samples = 9
 	Profile.target = ""
-	Profile.mark_seen(Upgrades.GUIDE_KEY)            # E7: wcześniejsze wczytania profilu kasują znacznik — karta nie zasłania teczki
 	station("workshop")
 	await frames()
 	ui.open("bench")
@@ -3700,6 +3698,8 @@ func _upgrade_guide() -> void:
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
 	var keep := {"samples": Scrap.samples, "parts": Scrap.parts.duplicate(), "found": Scrap.found.duplicate(),
 		"research": Scrap.research.duplicate(), "schematics": Scrap.schematics.duplicate()}
+	check("E7: test headless bez flagi — karta nie jest należna (nie zasłania innych testów)", not Upgrades.guide_due())
+	Upgrades.guide_in_tests = true
 	Profile.seen.erase(Upgrades.GUIDE_KEY)
 	Scrap.samples = 0
 	Scrap.found.clear()
@@ -3741,6 +3741,7 @@ func _upgrade_guide() -> void:
 	var e: Dictionary = Codex.arsenal()[0]
 	check("E7: kodeks — pierwszy wpis arsenału to „%s” z drogami i słownikiem" % e.get("title", "?"), bool(e.get("guide", false))
 		and String(e["text"]).contains(Upgrades.stage_word(Upgrades.Stage.MACHINING)) and String(e["group"]) == "GUIDE")
+	Upgrades.guide_in_tests = false
 	Scrap.samples = keep["samples"]
 	Scrap.parts = keep["parts"]
 	Scrap.found = keep["found"]

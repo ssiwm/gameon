@@ -541,6 +541,9 @@ static func build_info(key: String, i: int) -> Dictionary:
 
 ## Znacznik w Profile.seen: karta „Jak ulepszać broń” była już pokazana tej postaci.
 const GUIDE_KEY := "guide:upgrades"
+## Testy headless (Profile.persist == false) nie dostają karty pierwszej wizyty — zasłaniałaby ławę i pracownię w testach,
+## które jej nie dotyczą (geody, broń, zrzuty). Test karty (`workshop_test._upgrade_guide`) włącza ją tą flagą.
+static var guide_in_tests := false
 ## Krótki opis etapu (słownik karty i kodeksu), w kolejności Stage.
 const STAGE_HELP := ["the weapon itself is locked — unlock it at the bench first", "pay scrap at the bench — the part is the squad's at once",
 	"the lab can study it: samples and scrap, then the lathe", "not enough scrap or samples yet", "brought back from a mission — the lab can study it",
@@ -552,7 +555,7 @@ const GUIDE_ORDER := [Stage.BUY, Stage.ORDER, Stage.FOUND, Stage.RESEARCH, Stage
 
 ## Czy pokazać kartę pierwszej wizyty: jeszcze jej nie było, a drużyna ma próbkę w banku albo część z pracowni (gotową, znalezioną, w toku).
 static func guide_due() -> bool:
-	if Profile.seen.has(GUIDE_KEY):
+	if Profile.seen.has(GUIDE_KEY) or (not Profile.persist and not guide_in_tests):
 		return false
 	if Scrap.samples > 0 or not Scrap.found.is_empty() or not Scrap.research.is_empty() or not Scrap.schematics.is_empty():
 		return true
