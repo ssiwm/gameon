@@ -2125,19 +2125,9 @@ func _drive_cards() -> void:
 		if nd.slot != Weapons.Slot.MELEE and nd.slot != Weapons.Slot.TOOL and wc.carries(wid):
 			hand = wc.loadout[wc.slot]
 		var gk = it.get("_hd_gun")
-		# Esc / Start też zamyka (pause_menu.gd → close_inspect, 1.7.431); części stopki tłumaczone osobno
-		var close_txt := Actions.fmt(tr("[{inspect_weapon}] [{pause}]  Close"))
-		var foot := close_txt if locked else Actions.fmt(tr("[{interact}]  Take")) + "   ·   " + close_txt
-		if not locked and wc.carries(wid):
-			foot = Actions.fmt(tr("[{interact}]  Collect ammo")) + "   ·   " + close_txt
-		elif nd.slot == Weapons.Slot.PRIMARY:
-			foot = Actions.fmt(tr("[{menu_slot_1}] [{menu_slot_2}]  Target slot")) + "   ·   " + foot
+		# klawisze (z Esc / Start — pause_menu.gd → close_inspect, 1.7.431) stoją na taśmie karty zbrojowni (armory_view.gd, Z1)
 		var cab := it.has_meta("cabinet")                     # gablota: kamera patrzy na gablotę, ↑ / ↓ wybiera broń
-		if cab:
-			foot = Actions.fmt(tr("[{move_up}] [{move_down}]  Select")) + "   ·   " + foot
-			if wc.cabinet_count() > 1:
-				foot = Actions.fmt(tr("[{move_left}] [{move_right}]  Cabinet")) + "   ·   " + foot
-		_inspect.show_weapon(wid, String(gk) if gk != null and String(gk) != "" else String(nd.key), hand, Scrap.lock_text(wid) if locked else "", foot, cab, wc, it)
+		_inspect.show_weapon(wid, String(gk) if gk != null and String(gk) != "" else String(nd.key), hand, Scrap.lock_text(wid) if locked else "", "", cab, wc, it)
 	else:
 		_inspect.close()
 	# --- odprawa przy tablicy

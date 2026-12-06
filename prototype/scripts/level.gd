@@ -19,7 +19,7 @@ extends Node2D
 ##   S  start  E  wyjście  T  Trzosek  W  Wołek  N  gniazdo  X  dom Stalkera  G  generator radiostacji
 ##   D  drezyna (stacja startowa; tor kończy się przy wyjściu E)
 ##   n  tablica z odprawą (kryjówka)   l  lampa pod sufitem (kryjówka)   I  lampa misji do zestrzelenia (gaśnie, sypie szkłem)
-##   |  okno ze szkłem w ścianie (pionowy ciąg kafli; rama zatrzymuje ruch, szybę tłucze kula)   — przy RACKS=true każde „g" dostaje stojak
+##   |  okno ze szkłem w ścianie (pionowy ciąg kafli; rama zatrzymuje ruch, szybę tłucze kula)   — przy RACKS=true i CABINET_SLOTS każde „g" to gablota
 ##   q  zamurowane przejście   %  deski / barykada   +  zardzewiała kratka wentylacji — od znacznika w górę do sufitu (breakable.gd)
 ##   :  pusty otwór — na starcie wolny, gracze zabijają go deskami jak rozbite `%` (barricade_spot.gd, DESTRUCTION_PLAN.md D2b)
 ##   ^  strefa zawału — od znacznika w górę do stropu; na starcie wolna, zapada się gruzem po złamaniu stempla „!” obok (D3)
@@ -73,7 +73,6 @@ const CHARGER := preload("res://scripts/charger.gd")
 const STRONGBOX := preload("res://scripts/strongbox.gd")
 const CORPSE := preload("res://scripts/corpse.gd")
 const HANDCAR := preload("res://scripts/handcar.gd")
-const RACK := preload("res://scripts/rack.gd")
 const CABINET := preload("res://scripts/cabinet.gd")
 const LAMP := preload("res://scripts/lamp.gd")
 const WINDOW := preload("res://scripts/window_glass.gd")
@@ -1177,12 +1176,6 @@ func _spawn_entities() -> void:
 				guns_at.append((found["g"][i] as Vector2) + Vector2(float(CABINET.SLOT_DX[k]), 0.0))
 				_gun_cab.append(Vector2i(i, k))
 				_gun_cab_x.append(float((found["g"][i] as Vector2).x))
-	elif _racks:
-		for i in found["g"].size():
-			var rk: Node2D = RACK.new()
-			rk.name = "Rack%d" % (i + 1)
-			rk.position = found["g"][i]
-			add_child(rk)
 	for k in [["k", "Crate", "crate"], ["o", "Barrel", "barrel"]]:
 		for i in found[k[0]].size():
 			var pr: RigidBody2D = PROP.new()
