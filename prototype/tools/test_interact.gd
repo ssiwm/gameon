@@ -294,6 +294,10 @@ func _mark_checks(M: GDScript) -> void:
 	run.call(30, base)
 	run.call(1, base, true)
 	_check("naciśnięcie przy możliwej: wciśnięcie bez zakłócenia", float(k0.press) > 0.0 and float(k0.glitch) <= 0.0)
+	run.call(30, base.merged({"goal": true}, true))
+	_check("stanowisko celu ulepszeń (UPGRADES_CLARITY_PLAN.md E4): stan „goal”, złoty klawisz", String(mk.state) == "goal" and M.TINT_GOAL.r > M.TINT_GOAL.b + 0.4)
+	run.call(3, base.merged({"goal": true, "muted": true}, true))
+	_check("cel przy niemożliwej ofercie: „muted” wygrywa z „goal”", String(mk.state) == "muted")
 	run.call(60, base)
 	run.call(3, base.merged({"kind": 1, "prog": 0.0}, true))
 	_check("oferta przytrzymania z postępem 0 (zwłoki, sejf przed [E]): stan „ok”, bez drutu",

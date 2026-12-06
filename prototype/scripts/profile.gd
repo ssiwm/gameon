@@ -40,6 +40,7 @@ var completed: Dictionary = {}                ## id misji → true (pierwsze uko
 var look := 0                                 ## wygląd (Look.code): płeć × strój; kosmetyka, odblokowywana poziomem
 var equipped: Array = ["", ""]                ## id perków w slotach 0–1 ("" = pusty)
 var fits: Dictionary = {}                     ## klucz broni → {gniazdo: id części | "" (fabryczny)}; brak wpisu = pierwsza odblokowana część (parts.gd)
+var target := ""                             ## cel ulepszeń (UPGRADES_CLARITY_PLAN.md E4, D4): id jednej części albo "" — per postać, znika, gdy część jest gotowa
 var presets: Dictionary = {}                  ## klucz broni → [PRESETS × {gniazdo: id części | ""}] — zapisane zestawy części (WORKSHOP_PLAN.md U6, od 1.7.349); {} = pusty
 const PRESETS := 3                            ## tyle zestawów na broń
 var cond: Dictionary = {}                     ## klucz broni → stan techniczny 0..100 % (GUNSMITH_PLAN §6, od 1.7.328); brak wpisu = 100
@@ -91,6 +92,28 @@ var persist := DisplayServer.get_name() != "headless"      ## testy headless nie
 func _ready() -> void:
 	if persist:
 		load_from(save_path())
+	Scrap.changed.connect(_check_target)
+
+## Ustawia cel ulepszeń (E4): ta sama część drugi raz — zdejmuje cel. Część już gotowa nie może być celem. Zapis profilu i dziennik `target_set`.
+func set_target(id: String, from := "") -> void:
+	var next := "" if id == target or not Parts.is_valid(id) or Scrap.has_part(id) else id
+	if next == target:
+		return
+	target = next
+	save()
+	Scrap.note_upgrade("target_set", {"id": target, "from": from})
+	changed.emit()
+
+## Cel gotowy (część w Scrap.parts, także u klienta po synchronizacji): cel znika z toastem „Cel gotowy — zamontuj na ławie”.
+func _check_target() -> void:
+	if target == "" or not Scrap.has_part(target):
+		return
+	var done := target
+	target = ""
+	save()
+	Msg.post("target.done", Msg.Ch.TOAST, tr("Target ready: %s") % tr(String(Parts.get_part(done).get("name", done))),
+		{"sub": tr("Fit it at the bench for free"), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 72, "icon": "part:%s" % done, "badge": "check"})
+	changed.emit()
 
 # ---------------------------------------------------------------- poziomy
 
@@ -706,6 +729,7 @@ func save_to(path: String) -> void:
 	cfg.set_value("profile", "fits", fits)
 	cfg.set_value("profile", "fits_version", 1)
 	cfg.set_value("profile", "presets", presets)
+	cfg.set_value("profile", "target", target)
 	cfg.set_value("profile", "cond", cond)
 	cfg.set_value("profile", "worn", worn)
 	cfg.set_value("profile", "edge", edge)
@@ -738,6 +762,9 @@ func load_from(path: String) -> void:
 		if Perks.is_valid(id):
 			equipped[i] = id
 	fits = (cfg.get_value("profile", "fits", {}) as Dictionary).duplicate(true)
+	target = String(cfg.get_value("profile", "target", ""))
+	if not Parts.is_valid(target):
+		target = ""
 	if int(cfg.get_value("profile", "fits_version", 0)) < 1:
 		migrate_fits()
 		# Zapis wersji od razu: ponowny start nie powtarza migracji po nowych zakupach drużyny.
@@ -830,6 +857,7 @@ func reset_for_test() -> void:
 	completed.clear()
 	equipped = ["", ""]
 	fits = {}
+	target = ""
 	presets = {}
 	worn = {}
 	edge = {}
