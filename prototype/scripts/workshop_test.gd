@@ -75,6 +75,7 @@ func run(m: Node) -> void:
 	await _delivery_wipe()
 	await _migration()
 	await _jobs_deliveries()
+	await _chain_order()
 	await _ui()
 	await _service_card()
 	await _lab_lathe()
@@ -1053,6 +1054,124 @@ func _jobs_deliveries() -> void:
 	var stock: Dictionary = Arsenal.stock.duplicate()
 	Scrap._sync(Scrap.bank, Scrap.loot, Scrap.last_gain, Scrap.unlocked.keys(), Scrap.parts.keys(), Scrap.trophies.keys(), [], [], {}, Scrap.samples, 0, [], Scrap.schematics.keys(), [], {"ammo_slug": 5})
 	check("snapshot dla ponownie dołączającego zawiera dostawy", int(Scrap.deliveries.get("ammo_slug", 0)) == 5 and Arsenal.stock == stock)
+
+## E3 (UPGRADES_CLARITY_PLAN.md P3, D3): zlecenie łączone — płatność raz (badanie + toczenie), po pierwszej udanej misji schemat sam na
+## tokarkę, po drugiej część; wipe nie rusza; pełna tokarka → CZEKA NA TOKARKĘ; znaleziony schemat w trakcie zwraca badanie; zapis i stary zapis.
+func _chain_order() -> void:
+	var keep := {"parts": Scrap.parts.duplicate(), "bank": Scrap.bank, "samples": Scrap.samples, "unlocked": Scrap.unlocked.duplicate(),
+		"research": Scrap.research.duplicate(), "schematics": Scrap.schematics.duplicate(), "lathe": Scrap.lathe.duplicate(),
+		"found": Scrap.found.duplicate(), "chain": Scrap.chain.duplicate(), "paid": Scrap.job_paid.duplicate()}
+	Scrap.unlocked[Weapons.LR7] = true
+	for id in ["lr7_coil", "lr7_diffuser", "lr7_cell", "lr7_lens"]:
+		Scrap.parts.erase(id)
+		Scrap.schematics.erase(id)
+		Scrap.found.erase(id)
+	Scrap.research = []
+	Scrap.lathe = []
+	Scrap.chain = {}
+	Scrap.bank = 2000
+	Scrap.samples = 9
+	var coil := "lr7_coil"
+	var rc: Vector2i = Scrap.research_cost(coil)
+	var total: int = Scrap.chain_price(coil)
+	var c0 := Upgrades.total_cost(coil)
+	station("lab_bench")
+	Scrap.order_chain(coil)
+	check("E3: zlecenie łączone — płatność raz %d złomu (= badanie %d + toczenie %d = koszt teczki %d) i %d próbek, etap W BADANIU" % [
+		2000 - Scrap.bank, rc.y, Scrap.machine_price(coil), int(c0["scrap"]), 9 - Scrap.samples],
+		Scrap.bank == 2000 - total and total == int(c0["scrap"]) and Scrap.samples == 9 - rc.x and Scrap.research.has(coil) and Scrap.chain.has(coil)
+		and Upgrades.stage(coil) == Upgrades.Stage.RESEARCH and int(Scrap.job_paid.get("chain:" + coil, 0)) == Scrap.machine_price(coil))
+	var bank_after := Scrap.bank
+	Scrap.reset_loot()                                                 # wipe: zlecenia zostają
+	check("E3: wipe nie rusza zlecenia", Scrap.research.has(coil) and Scrap.chain.has(coil) and Scrap.bank == bank_after)
+	Scrap.bank_loot(0)
+	check("E3: po 1. udanej misji schemat sam na tokarce bez drugiej płatności (etap NA TOKARCE, bank %d → %d)" % [bank_after, Scrap.bank],
+		Scrap.lathe.has(coil) and Scrap.schematics.has(coil) and not Scrap.chain.has(coil) and Scrap.bank == bank_after
+		and Upgrades.stage(coil) == Upgrades.Stage.MACHINING and int(Scrap.job_paid.get("lathe:" + coil, 0)) == Scrap.machine_price(coil))
+	Scrap.bank_loot(0)
+	check("E3: po 2. udanej misji część gotowa dla drużyny", Scrap.has_part(coil) and Scrap.lathe.is_empty() and not Scrap.schematics.has(coil)
+		and not Scrap.job_paid.has("lathe:" + coil) and not Scrap.job_paid.has("chain:" + coil))
+	# pełna tokarka: zlecenie czeka w kolejce (CZEKA NA TOKARKĘ) i wchodzi na pierwsze wolne miejsce przy następnej udanej misji
+	Scrap.lathe = ["lr7_cell", "lr7_lens"]
+	Scrap.schematics["lr7_cell"] = true
+	Scrap.schematics["lr7_lens"] = true
+	var dif := "lr7_diffuser"
+	Scrap.order_chain(dif)
+	Scrap.bank_loot(0)
+	var q_ok := Scrap.schematics.has(dif) and Scrap.chain.has(dif) and not Scrap.lathe.has(dif) and Upgrades.stage(dif) == Upgrades.Stage.QUEUED
+	var lathe_now: Array = Scrap.lathe.duplicate()
+	check("E3: tokarka zwalnia się przy ekstrakcji — zlecenie z badania od razu na nią (%s), tokarka %s" % [Upgrades.stage_word(Upgrades.stage(dif)), str(lathe_now)],
+		Scrap.has_part("lr7_cell") and Scrap.has_part("lr7_lens") and (q_ok or lathe_now.has(dif)))
+	# bank_loot zwalnia tokarkę przed _fill_lathe — kolejka wchodzi w tej samej misji, gdy coś zeszło
+	check("E3: kolejka wchodzi na zwolnione miejsce w tej samej ekstrakcji", lathe_now.has(dif) and not Scrap.chain.has(dif))
+	Scrap.bank_loot(0)
+	check("E3: część z kolejki gotowa", Scrap.has_part(dif))
+	# naprawdę pełna tokarka przy ekstrakcji: dwa zlecenia na tokarce dopiero co weszły — trzecie czeka
+	for id in [coil, dif, "lr7_cell", "lr7_lens"]:
+		Scrap.parts.erase(id)
+		Scrap.schematics.erase(id)
+	Scrap.lathe = []
+	Scrap.chain = {}
+	Scrap.research = []
+	Scrap.samples = 9
+	Scrap.bank = 4000
+	Scrap.order_chain(coil)
+	Scrap.order_chain(dif)
+	Scrap.bank_loot(0)                                                  # oba na tokarkę
+	Scrap.schematics["lr7_cell"] = true                                 # znaleziony schemat bez łańcucha
+	station("lathe_bench")
+	var b0 := Scrap.bank
+	Scrap.request_machining("lr7_cell")
+	check("E3: tokarka pełna — toczenie znalezionego schematu opłacone i w kolejce (bank −%d), etap CZEKA NA TOKARKĘ" % (b0 - Scrap.bank),
+		b0 - Scrap.bank == Scrap.machine_price("lr7_cell") and Scrap.chain.has("lr7_cell") and Upgrades.stage("lr7_cell") == Upgrades.Stage.QUEUED)
+	Scrap.bank_loot(0)
+	check("E3: kolejka po ekstrakcji — na tokarce", Scrap.lathe.has("lr7_cell") and Scrap.has_part(coil) and Scrap.has_part(dif))
+	Scrap.bank_loot(0)
+	# znaleziony schemat w trakcie badania z łańcucha: badanie wraca (złom i próbki), toczenie zostaje — schemat od razu na tokarkę
+	Scrap.parts.erase("lr7_lens")
+	Scrap.schematics.erase("lr7_lens")
+	Scrap.lathe = []
+	station("lab_bench")
+	Scrap.order_chain("lr7_lens")
+	var rl: Vector2i = Scrap.research_cost("lr7_lens")
+	var b1 := Scrap.bank
+	var s1 := Scrap.samples
+	Scrap.found["lr7_lens"] = true
+	Scrap.bank_loot(0)
+	check("E3: znaleziony schemat w trakcie zlecenia — zwrot badania (+%d złomu, +%d próbek), toczenie w toku" % [Scrap.bank - b1, Scrap.samples - s1],
+		Scrap.bank == b1 + rl.y and Scrap.samples == s1 + rl.x and Scrap.lathe.has("lr7_lens") and not Scrap.chain.has("lr7_lens"))
+	# zapis i odczyt: łańcuch w progress.cfg; stary zapis bez klucza — schemat czeka na ręczne toczenie
+	Scrap.lathe = []
+	Scrap.parts.erase("lr7_lens")
+	Scrap.schematics["lr7_lens"] = true
+	Scrap.chain = {"lr7_lens": true}
+	Scrap.job_paid["chain:lr7_lens"] = 33
+	Scrap.persist = true
+	var path := "user://chain_progress_test.cfg"
+	Scrap.save_progress(path)
+	Scrap.chain = {}
+	Scrap.load_progress(path)
+	var saved_ok := Scrap.chain.has("lr7_lens") and int(Scrap.job_paid.get("chain:lr7_lens", 0)) == 33 and Upgrades.stage("lr7_lens") == Upgrades.Stage.QUEUED
+	var cfg := ConfigFile.new()
+	cfg.load(path)
+	cfg.erase_section_key("workshop", "chain")
+	cfg.save(path)
+	Scrap.load_progress(path)
+	Scrap.persist = false
+	check("E3: zapis — kolejka przechodzi zapis i odczyt (%s); stary zapis bez `chain` → SCHEMAT do ręcznego toczenia (%s)" % [saved_ok, Upgrades.stage_word(Upgrades.stage("lr7_lens"))],
+		saved_ok and Scrap.chain.is_empty() and Upgrades.stage("lr7_lens") == Upgrades.Stage.SCHEMATIC)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	Scrap.parts = keep["parts"]
+	Scrap.bank = keep["bank"]
+	Scrap.samples = keep["samples"]
+	Scrap.unlocked = keep["unlocked"]
+	Scrap.research = keep["research"]
+	Scrap.schematics = keep["schematics"]
+	Scrap.lathe = keep["lathe"]
+	Scrap.found = keep["found"]
+	Scrap.chain = keep["chain"]
+	Scrap.job_paid = keep["paid"]
+	Scrap.changed.emit()
 
 ## Pierwsze kroki nowego gracza (WORKSHOP_PLAN.md §6): stół konserwacji przy wyłączonym zużyciu, odsłanianie pracowni i tokarki, polecany zakup.
 func _first_steps() -> void:
@@ -3212,8 +3331,8 @@ func _lab_lathe() -> void:
 		and ui._d_stats.get_parent() == ui._arms_detail and ui._d_stats.columns == 1 and ui._d_stats.get_child_count() <= 4)
 	check("pracownia (D3): próbki w nagłówku dziennika", ui._svc_head.code.text == tr("Samples %d · lab %d / %d") % [4, 0, Scrap.LAB_SLOTS])
 	var rc_lens := Scrap.research_cost("lr7_diffuser")
-	check("pracownia (P1, P11): część do zbadania — przycisk z ceną, [%s] na taśmie" % Actions.key("menu_accept"),
-		String(ui._action.get_meta("st", "")) == "ready" and ui._action.modulate.a > 0.5 and ui._hint.text.contains(tr("%s research").replace("%s", "").strip_edges()))
+	check("pracownia (P1, P11): część do zlecenia — przycisk z ceną „%s” (bank %d), [%s] na taśmie" % [ui._action.text, Scrap.bank, Actions.key("menu_accept")],
+		String(ui._action.get_meta("st", "")) == "ready" and ui._action.modulate.a > 0.5 and ui._hint.text.contains(tr("%s order").replace("%s", "").strip_edges()))
 	Scrap.samples = rc_lens.x - 1
 	ui._refresh()
 	await frames(2)
@@ -3223,7 +3342,7 @@ func _lab_lathe() -> void:
 			lens_row = String(b.text)
 	check("pracownia (P1, P11): za mało próbek — powód w wierszu „%s”, bez przycisku i bez [%s] na taśmie" % [lens_row, Actions.key("menu_accept")],
 		lens_row.contains(Upgrades.tag("lr7_diffuser")) and Upgrades.stage("lr7_diffuser") == Upgrades.Stage.SHORT and ui._action.modulate.a < 0.5
-		and not ui._hint.text.contains(tr("%s research").replace("%s", "").strip_edges()))
+		and not ui._hint.text.contains(tr("%s order").replace("%s", "").strip_edges()))
 	Scrap.samples = 4
 	ui.close()
 	Scrap.research = lab_res
