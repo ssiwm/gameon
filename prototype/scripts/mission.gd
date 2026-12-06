@@ -86,7 +86,7 @@ var start_via := ""
 var stalker_woke := false      ## Stalker obudził się w tej próbie (serwer; replikowane z player_stats — wyróżnienie GHOST w pojedynkę)
 ## Raport po akcji (RESULTS_PLAN.md, result_screen.gd). Serwer liczy przy sukcesie i wysyła razem ze statystykami (`_recv_stats`):
 ## {"gain": złom do banku, "bonus": [[id premii, złom]], "finds": {"parts": [id części], "samples": n, "trophy": bool},
-##  "timeline": [[s, rodzaj, gracz]]}. Pusty = raport jeszcze nie dostał danych.
+##  "timeline": [[s, rodzaj, gracz]], "jobs": Scrap.last_jobs}. Pusty = raport jeszcze nie dostał danych.
 var result_info := {}
 var result_ready := {}         ## peer id → true: gracz przeczytał raport i czeka (informacja dla hosta — decyduje i tak host)
 var result_levels := {}        ## peer id → [poziom przed, poziom po] z misji — awans kolegi na jego karcie w raporcie
@@ -640,7 +640,8 @@ func _success() -> void:
 				Scrap.add_trophy(String(cl.map_id))        # pokonany boss odblokowuje broń-trofeum w warsztacie (SPECTER-1)
 	_record_result()
 	if kind != "hub":
-		result_info = {"gain": Scrap.last_gain if Scrap.enabled() else 0, "bonus": bonus_rows(), "finds": finds, "timeline": timeline.duplicate(true)}
+		result_info = {"gain": Scrap.last_gain if Scrap.enabled() else 0, "bonus": bonus_rows(), "finds": finds, "timeline": timeline.duplicate(true),
+			"jobs": Scrap.last_jobs.duplicate(true) if Scrap.enabled() else {}}     # E5: sekcja WARSZTAT raportu
 		var xl := get_tree().get_first_node_in_group("level")
 		Profile.server_award_mission(String(xl.map_id) if xl != null else "", side_done(), downs == 0, kind == "boss", elapsed)      # XP profili ludzi
 	if NightShift.active:

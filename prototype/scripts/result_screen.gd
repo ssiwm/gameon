@@ -30,6 +30,7 @@ const Parts := preload("res://scripts/parts.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Codex := preload("res://scripts/codex.gd")
 const Look := preload("res://scripts/look.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 
 ## Czasy sekwencji (s od otwarcia) — wszystkie w jednym miejscu (RESULTS_PLAN.md §4).
 const T_TITLE := 0.25
@@ -566,7 +567,7 @@ func refresh(delta: float) -> void:
 	_animate()
 
 func _sig_of(ctx: Dictionary) -> String:
-	return str([ctx["players"], ctx["xp"]["ready"], ctx["xp"]["end"], ctx["scrap_info"], ctx["levels"], ctx["record"], ctx["gains"], Actions.pad_mode,
+	return str([ctx["players"], ctx["xp"]["ready"], ctx["xp"]["end"], ctx["scrap_info"], ctx["levels"], ctx["record"], ctx["gains"], ctx.get("target", {}), Actions.pad_mode,
 		TranslationServer.get_locale()])
 
 # ---------------------------------------------------------------- dane
@@ -613,6 +614,7 @@ func collect(m: Node) -> Dictionary:
 		"companion": main == null or main.get("companion_on") != false, "server": not multiplayer.has_multiplayer_peer() or multiplayer.is_server(),
 		"local_ready": bool((m.result_ready as Dictionary).get(NoiseMgr.local_id(), false)), "demo_last": demo_last,
 		"stalker_woke": bool(m.stalker_woke),
+		"target": {"id": Profile.target, "done": Profile.target_done if Profile.target_done_ms >= 0 and Profile.target_done_ms >= _open_ms() - 30000 else ""},
 	}
 
 func _open_ms() -> int:
@@ -839,6 +841,7 @@ static func build_model(ctx: Dictionary) -> Dictionary:
 	for i in finds.size():
 		(finds[i] as Dictionary)["t"] = T_FINDS + FIND_GAP * float(i)
 	md["finds"] = finds
+	md["workshop"] = workshop_model(ctx, finds.size())                 # E5: sekcja WARSZTAT
 	# --- przebieg misji (Szczegóły, D2)
 	var marks: Array = ctx["timeline"]
 	md["timeline"] = {"show": success and not bool(night["active"]) and not marks.is_empty(), "len": float(ctx["elapsed"]), "marks": marks}
@@ -884,10 +887,70 @@ static func build_model(ctx: Dictionary) -> Dictionary:
 			end = maxf(end, float((a as Dictionary)["t"]) + STAMP_DUR)
 	for f in finds:
 		end = maxf(end, float((f as Dictionary)["t"]) + STAMP_DUR)
+	for i in int(md["workshop"]["short_n"]):
+		end = maxf(end, float((md["workshop"]["rows"][i] as Dictionary)["t"]) + STAMP_DUR)
 	for lv in Array(xp["levels"]):
 		end = maxf(end, float((lv as Dictionary)["t"]) + 0.5)
 	md["end_t"] = end
 	return md
+
+## Sekcja WARSZTAT (UPGRADES_CLARITY_PLAN.md E5, P5, D9): zlecenia rozstrzygnięte przy tej ekstrakcji (gotowe części, nowe schematy — na tokarce,
+## w kolejce albo do ręcznego toczenia) i cel gracza, słowami etapów z `upgrades.gd`. {"rows": [{id, stage, text (skrót), full (Szczegóły),
+## tgt, icon, color, t}], "short_n": tyle wierszy w skrócie, "unlocks_short": odblokowań awansu w skrócie}. Skrót przy 3–4 graczach bierze
+## jeden wiersz i jedno odblokowanie mniej — limit słów RESULTS_PLAN.md §15 zostaje.
+static func workshop_model(ctx: Dictionary, after: int) -> Dictionary:
+	var out := {"rows": [], "short_n": 0, "unlocks_short": UNLOCKS_SHORT}
+	if not bool(ctx["success"]) or bool((ctx["night"] as Dictionary)["active"]) or not bool(ctx["scrap_enabled"]):
+		return out
+	var jobs: Dictionary = (ctx["scrap_info"] as Dictionary).get("jobs", {})
+	var tg: Dictionary = ctx.get("target", {})
+	var tgt := String(tg.get("id", ""))
+	var done := String(tg.get("done", ""))
+	var rows: Array = []
+	var ids: Array = []
+	for id in Array(jobs.get("machined", [])):
+		var st := Upgrades.Stage.OWNED
+		if Parts.is_valid(String(id)) and Upgrades.stage(String(id)) == Upgrades.Stage.FITTED:
+			st = Upgrades.Stage.FITTED                                  # pusty slot: gotowa część sama w broni (Profile.fitted)
+		rows.append(_job_row(String(id), st, String(id) == done or String(id) == tgt))
+		ids.append(String(id))
+	for id in Array(jobs.get("learned", [])):
+		var st := Upgrades.Stage.SCHEMATIC
+		if Array(jobs.get("lathe", [])).has(id):
+			st = Upgrades.Stage.MACHINING
+		elif Array(jobs.get("queued", [])).has(id):
+			st = Upgrades.Stage.QUEUED
+		rows.append(_job_row(String(id), st, String(id) == tgt))
+		ids.append(String(id))
+	if done != "" and not ids.has(done) and Parts.is_valid(done):        # cel gotowy inną drogą (znaleziona część)
+		rows.append(_job_row(done, Upgrades.Stage.OWNED, true))
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return bool(a["tgt"]) and not bool(b["tgt"]))
+	var shown := rows.size()
+	if tgt != "" and not ids.has(tgt) and Parts.is_valid(tgt):           # cel bez zmian w tej misji — tylko w Szczegółach
+		rows.append({"id": tgt, "stage": Upgrades.stage(tgt), "text": "", "full": Upgrades.briefing_line(tgt), "tgt": true, "icon": "",
+			"color": UiTheme.ACCENT, "t": 0.0})
+	var crowded := (ctx["players"] as Array).size() >= 3
+	out["rows"] = rows
+	out["short_n"] = mini(shown, 1 if crowded else 2)
+	if crowded and int(out["short_n"]) > 0:
+		out["unlocks_short"] = 1
+	for i in int(out["short_n"]):
+		(rows[i] as Dictionary)["t"] = T_FINDS + FIND_GAP * float(after + i)
+	return out
+
+## Wiersz sekcji WARSZTAT: skrót „Cewka · Część gotowa” (cel: „Cel gotowy: Cewka”) i pełny wiersz Szczegółów ze słownika etapów.
+static func _job_row(id: String, st: int, tgt: bool) -> Dictionary:
+	var ok := Parts.is_valid(id)
+	var nm := Upgrades.short_name(id) if ok else id
+	var text := "%s · %s" % [nm, Upgrades.stage_word(st)]
+	if tgt and (st == Upgrades.Stage.OWNED or st == Upgrades.Stage.FITTED):
+		text = _tr("Target ready: %s") % nm
+	var full := "%s — %s" % [Upgrades.part_name(id) if ok else id, Upgrades.stage_line(id, st) if ok else Upgrades.stage_word(st)]
+	if tgt:
+		full = _tr("TARGET") + "  ·  " + full
+	var ico := PART_ICON % id
+	return {"id": id, "stage": st, "text": text, "full": full, "tgt": tgt, "icon": ico if ResourceLoader.exists(ico) else "",
+		"color": UiTheme.ACCENT if tgt else Upgrades.color_of(st), "t": 0.0}
 
 ## Portret gracza na nieśmiertelniku: render jego stroju; nieznany wygląd → domyślny wg numeru gracza (jak player._look_code).
 static func portrait_of(look_c: int, slot: int) -> String:
@@ -1274,7 +1337,7 @@ func _build_loot(box: VBoxContainer) -> void:
 			lt.add_child(UiTheme.heading(tr("LEVEL UP · LEVEL %d") % int(ld["lv"]), _f(9), UiTheme.WARM))
 			var un: Array = ld["unlocks"]
 			if not un.is_empty():                   # skrót: najwyżej UNLOCKS_SHORT pozycji i „+N”; pełna lista w Szczegółach
-				var short: Array = un.slice(0, UNLOCKS_SHORT)
+				var short: Array = un.slice(0, int(model["workshop"]["unlocks_short"]))     # E5: przy wierszu WARSZTAT w tłoku — jedno
 				var more := un.size() - short.size()
 				lt.add_child(UiTheme.label(", ".join(short) + ("  +%d" % more if more > 0 else ""), _f(8), UiTheme.BONE_DIM))
 			lr.add_child(lt)
@@ -1335,6 +1398,28 @@ func _build_loot(box: VBoxContainer) -> void:
 				_anim(n, float(fd["t"]), "fade")
 			flow.add_child(n)
 		box.add_child(flow)
+	var wk: Dictionary = model["workshop"]
+	if int(wk["short_n"]) > 0:                                    # E5: WARSZTAT — najwyżej 2 wiersze (tłok: 1), reszta w Szczegółach
+		if finds.is_empty():
+			box.add_child(_rule())
+		for i in int(wk["short_n"]):
+			var wd: Dictionary = wk["rows"][i]
+			var hb := HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 5)
+			if String(wd["icon"]) != "":
+				var ti := TextureRect.new()
+				ti.texture = load(String(wd["icon"]))
+				ti.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				ti.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				ti.custom_minimum_size = Vector2(_f(44), _f(15))
+				ti.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				ti.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				hb.add_child(ti)
+			var wl := UiTheme.label(("" if String(wd["icon"]) != "" else "◆ ") + String(wd["text"]), _f(8), Color(wd["color"]))
+			wl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			hb.add_child(wl)
+			box.add_child(hb)
+			_anim(hb, float(wd["t"]), "fade")
 
 ## Warstwa Szczegóły: pełne rozbicie złomu i XP | wyróżnienia z uzasadnieniem; pod spodem przebieg misji z legendą.
 func _build_details() -> Control:
@@ -1364,6 +1449,14 @@ func _build_details() -> Control:
 				for u in un:
 					ug.add_child(UiTheme.label(String(u), _f(8), UiTheme.BONE_DIM))
 				left.add_child(ug)
+	var wrows: Array = model["workshop"]["rows"]
+	if not wrows.is_empty():                                     # E5: WARSZTAT — pełne wiersze zleceń i cel
+		left.add_child(_det_head(tr("WORKSHOP"), "", UiTheme.ACCENT))
+		for r in wrows:
+			var rd: Dictionary = r
+			var wl := UiTheme.label(String(rd["full"]), _f(8), Color(rd["color"]) if bool(rd["tgt"]) else UiTheme.BONE_DIM)
+			wl.clip_text = true
+			left.add_child(wl)
 	if left.get_child_count() > 0:
 		hb.add_child(left)
 	else:

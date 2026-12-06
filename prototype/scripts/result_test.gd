@@ -23,6 +23,8 @@ extends Node
 
 const Mission := preload("res://scripts/mission.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
+const Parts := preload("res://scripts/parts.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const LOG_DIR := "user://test_result_sessions"
 const WORDS_MAX := 100                ## skrót raportu przy 4 graczach (RESULTS_PLAN.md §15.1; przed 1.7.695 ok. 184 słowa)
@@ -46,6 +48,7 @@ func run(m: Node) -> void:
 	await get_tree().create_timer(1.0).timeout
 	check("mapa 1.1 (nieśmiertelniki)", m.mission.kind == "tags")
 	_model_checks()
+	_workshop_checks()
 	_record_checks()
 	await _live_checks()
 	await _sequence_checks()
@@ -372,6 +375,8 @@ func _fit_checks() -> void:
 			"downs": i, "revived": 0, "revives": i, "escapes": i, "lures": 1, "noise": 10.0 * i}
 	var keep_loc := TranslationServer.get_locale()
 	var keep_ui: int = Settings.ui_idx
+	var keep_info: Dictionary = (m.result_info as Dictionary).duplicate(true)
+	m.result_info["jobs"] = {"machined": ["lr7_coil"], "learned": ["lr7_lens", "lr7_cell"], "lathe": ["lr7_lens"], "queued": ["lr7_cell"]}   # E5: z sekcją WARSZTAT
 	var hud: Node = rs.get_parent()
 	for ui in Settings.UI_MULT.size():
 		Settings.ui_idx = ui                       # skala UI: SMALL / NORMAL / LARGE (logiczny ekran ma zawsze 640×360)
@@ -391,6 +396,7 @@ func _fit_checks() -> void:
 	TranslationServer.set_locale(keep_loc)
 	Settings.ui_idx = keep_ui
 	hud._apply_scale()
+	m.result_info = keep_info
 	m.player_stats = keep_stats
 	rs.open(m)
 
@@ -415,6 +421,51 @@ func _fit_one(rs: Node, what: String) -> void:
 			break
 	check("mieszczenie %s: panel na ekranie (%s w %s), %d wystających" % [what, pr, vp.size, bad.size()] + ("" if bad.is_empty() else " — " + ", ".join(bad.slice(0, 3))),
 		on_screen and bad.is_empty())
+
+## Sekcja WARSZTAT (UPGRADES_CLARITY_PLAN.md E5): zlecenia z ekstrakcji, cel gracza, limit skrótu przy tłoku, warianty bez sekcji.
+func _workshop_checks() -> void:
+	var jobs := {"machined": ["lr7_coil"], "learned": ["lr7_lens", "lr7_cell", "lr7_diffuser"], "lathe": ["lr7_lens"], "queued": ["lr7_cell"]}
+	var info: Dictionary = (_ctx()["scrap_info"] as Dictionary).duplicate(true)
+	info["jobs"] = jobs
+	var md: Dictionary = ResultScreen.build_model(_ctx({"scrap_info": info, "target": {"id": "lr7_lens", "done": ""}}))
+	var wk: Dictionary = md["workshop"]
+	var rows: Array = wk["rows"]
+	var by := {}
+	for r in rows:
+		by[String(r["id"])] = int(r["stage"])
+	check("WARSZTAT: 4 wiersze zleceń — gotowa, na tokarce, w kolejce, schemat (%s)" % str(by), rows.size() == 4
+		and by.get("lr7_coil", -1) in [Upgrades.Stage.OWNED, Upgrades.Stage.FITTED] and by.get("lr7_lens", -1) == Upgrades.Stage.MACHINING
+		and by.get("lr7_cell", -1) == Upgrades.Stage.QUEUED and by.get("lr7_diffuser", -1) == Upgrades.Stage.SCHEMATIC)
+	var r0: Dictionary = rows[0]
+	check("WARSZTAT: cel pierwszy (%s), skrót „%s”, Szczegóły „%s”" % [r0["id"], r0["text"], r0["full"]], String(r0["id"]) == "lr7_lens" and bool(r0["tgt"])
+		and String(r0["text"]).contains(Upgrades.stage_word(Upgrades.Stage.MACHINING)) and String(r0["full"]).contains(Upgrades.stage_line("lr7_lens", Upgrades.Stage.MACHINING)))
+	check("WARSZTAT: solo — 2 wiersze w skrócie, pełna lista odblokowań, wiersze po znaleziskach (t %.2f ≥ %.2f), koniec sekwencji po nich",
+		int(wk["short_n"]) == 2 and int(wk["unlocks_short"]) == ResultScreen.UNLOCKS_SHORT
+		and float(r0["t"]) >= float(((md["finds"] as Array).back() as Dictionary)["t"]) and float(md["end_t"]) >= float((rows[1] as Dictionary)["t"]))
+	var md2: Dictionary = ResultScreen.build_model(_ctx({"scrap_info": info, "target": {"id": "", "done": "lr7_coil"}}))
+	var t0: Dictionary = md2["workshop"]["rows"][0]
+	check("WARSZTAT: cel gotowy „%s”" % t0["text"], String(t0["id"]) == "lr7_coil" and String(t0["text"]) == tr("Target ready: %s") % Upgrades.short_name("lr7_coil"))
+	var other := ""
+	for id in Parts.all_ids():
+		if not String(id).begins_with("lr7") and not Scrap.has_part(String(id)):
+			other = String(id)
+			break
+	var md3: Dictionary = ResultScreen.build_model(_ctx({"scrap_info": info, "target": {"id": other, "done": ""}}))
+	var w3: Dictionary = md3["workshop"]
+	var last: Dictionary = (w3["rows"] as Array).back()
+	check("WARSZTAT: cel bez zmian w misji (%s) tylko w Szczegółach: „%s”" % [other, last["full"]], other != "" and String(last["id"]) == other
+		and String(last["text"]) == "" and String(last["full"]) == Upgrades.briefing_line(other) and int(w3["short_n"]) == 2 and (w3["rows"] as Array).size() == 5)
+	var four: Array = []
+	for i in 4:
+		four.append({"id": i + 1, "call": "P%d" % (i + 1), "slot": i, "kills": 1, "downs": 0, "revives": 0, "me": i == 0, "host": i == 0, "ready": false, "gone": false})
+	var w4: Dictionary = ResultScreen.build_model(_ctx({"scrap_info": info, "players": four}))["workshop"]
+	check("WARSZTAT: 4 graczy — 1 wiersz i 1 odblokowanie awansu w skrócie", int(w4["short_n"]) == 1 and int(w4["unlocks_short"]) == 1)
+	var none: Dictionary = ResultScreen.build_model(_ctx())["workshop"]
+	var fail_ctx := _ctx({"scrap_info": info, "success": false})
+	var night := _ctx({"scrap_info": info})
+	night["night"] = {"active": true, "stage": 2, "missions": 5, "cleared": 2, "time": 600.0, "downs": 0, "record": false, "complete": false, "best_c": 0, "best_t": 0.0}
+	check("WARSZTAT: bez zleceń, porażka i Nocny Dyżur — bez sekcji", (none["rows"] as Array).is_empty()
+		and (ResultScreen.build_model(fail_ctx)["workshop"]["rows"] as Array).is_empty() and (ResultScreen.build_model(night)["workshop"]["rows"] as Array).is_empty())
 
 # ---------------------------------------------------------------- 8. skrót i Szczegóły
 
@@ -460,6 +511,8 @@ func _layer_checks() -> void:
 		3: {"name": "P3", "call": "Kos", "kills": 9, "downs": 0, "revived": 0, "revives": 0, "escapes": 3, "lures": 0, "noise": 40.0},
 		4: {"name": "P4", "call": "Sowa", "kills": 14, "downs": 0, "revived": 0, "revives": 2, "escapes": 0, "lures": 0, "noise": 30.0}}
 	ResultScreen.details_pref = false
+	var keep_info: Dictionary = (m.result_info as Dictionary).duplicate(true)
+	m.result_info["jobs"] = {"machined": ["lr7_coil"], "learned": ["lr7_lens", "lr7_cell"], "lathe": ["lr7_lens"], "queued": ["lr7_cell"]}   # E5: WARSZTAT w skrócie
 	for loc in ["en", "pl"]:
 		TranslationServer.set_locale(loc)
 		rs.open(m)
@@ -474,14 +527,23 @@ func _layer_checks() -> void:
 			print("[RESULT-TEST] napisy skrótu: %s" % " | ".join(_texts(rs)))
 		check("skrót %s: %d słów ≤ %d (4 graczy, %d wyróżnień, %d znalezisk)" % [loc, w, WORDS_MAX, aws, (rs.model["finds"] as Array).size()],
 			w <= WORDS_MAX and aws >= 3)
+		var wk0: Dictionary = rs.model["workshop"]
+		var stx: Array = _texts(rs)
+		check("skrót %s: WARSZTAT — %d wiersz przy 4 graczach („%s”), reszta w Szczegółach" % [loc, int(wk0["short_n"]), wk0["rows"][0]["text"]], int(wk0["short_n"]) == 1
+			and stx.any(func(s: String) -> bool: return s.contains(String(wk0["rows"][0]["text"]))) and not stx.any(func(s: String) -> bool: return s.contains(String(wk0["rows"][1]["text"]))))
 		rs._age = 1.0
 		rs.press("details")
 		await get_tree().process_frame
 		rs._animate()
 		var wd: int = _words(rs)
 		check("Szczegóły %s: więcej treści niż skrót (%d > %d słów)" % [loc, wd, w], wd > w)
+		var wrow: Dictionary = rs.model["workshop"]["rows"][0]
+		var dtx: Array = _texts(rs)
+		check("Szczegóły %s: sekcja WARSZTAT z %d wierszami („%s”)" % [loc, (rs.model["workshop"]["rows"] as Array).size(), wrow["full"]], dtx.has(tr("WORKSHOP"))
+			and (rs.model["workshop"]["rows"] as Array).all(func(r: Dictionary) -> bool: return dtx.has(String(r["full"]))))
 		ResultScreen.details_pref = false
 	TranslationServer.set_locale(keep_loc)
+	m.result_info = keep_info
 	rs.open(m)
 	rs._age = 1.0
 	check("[Szczegóły] w trakcie sekwencji pomija ją, warstwa zostaje skrótem", rs.press("details") == "skipped" and rs.is_done() and not rs.details_shown())
