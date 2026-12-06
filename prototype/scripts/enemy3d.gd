@@ -3192,8 +3192,12 @@ func _place_carry() -> void:
 	if up.length() < 0.01:
 		up = Vector3.BACK
 	up = up.normalized()
-	var b := Basis(x, up, x.cross(up)).scaled(Vector3.ONE * _scale)
-	var rear: Vector3 = Char3D.gun_info(String(_spec["carry"]))["rear"]
+	var info: Dictionary = Char3D.gun_info(String(_spec["carry"]))
+	var rear: Vector3 = info["rear"]
+	# linia chwyt → łoże (nie oś lufy: w modelach z Meshy łoże leży wyżej niż chwyt) od prawej dłoni ku lewej
+	var hold := (info["fore"] as Vector3) - rear
+	var tilt := Basis(Vector3.BACK, -atan2(hold.y, hold.x))
+	var b := (Basis(x, up, x.cross(up)) * tilt).scaled(Vector3.ONE * _scale)
 	_carry_gun.global_transform = Transform3D(b, pr - b * rear)
 	_carry_gun.visible = true
 

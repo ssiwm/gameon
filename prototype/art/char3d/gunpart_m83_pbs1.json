@@ -4,5 +4,6 @@
  "hides": [
   "muzzle"
  ],
- "muzzle_add": 0.166
+ "muzzle_add": 0.166,
+ "source": "meshy"
 }

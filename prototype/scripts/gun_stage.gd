@@ -160,7 +160,7 @@ func show_gun(w: int, ids: Array, hl_part: String, hl_slot: String, locked: bool
 		if key == "" or not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
 			return
 		var bm: Vector3 = Char3D.gun_info(key)["muzzle"]
-		_model = GunModel.build(key, ids, bm, nt, deep)
+		_model = GunModel.build(key, ids, bm, nt, deep, Char3D.DIR + "fp/")   # ława z bliska: tekstury 4K, jeśli są (WEAPON_ASSETS_PLAN.md D3)
 		_anchors.clear()
 		_pivot.add_child(_model)
 		_muzzle = GunModel.barrel_muzzle(bm, ids)
