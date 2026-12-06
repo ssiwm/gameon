@@ -250,6 +250,8 @@ func refresh() -> void:
 		busy += int(s["busy"])
 	_head.put(tr("DEVELOPMENT FILE"), tr("PARTS %d / %d") % [all_owned, all_total])
 	_summary.text = tr("Ready to buy or order: %d  ·  in progress: %d") % [can_now, busy]
+	if Profile.target != "":                                    # E4: cel postaci w nagłówku teczki
+		_summary.text += "  ·  " + tr("target: %s") % Upgrades.short_name(Profile.target)
 	_build_rows()
 	_fill_strip()
 
@@ -293,7 +295,7 @@ func _build_rows() -> void:
 					var n := PartNode.new()
 					n.id = id
 					n.text = Upgrades.short_name(id)
-					n.dress(Upgrades.stage(id), ri == row and id == sel_id, false)
+					n.dress(Upgrades.stage(id), ri == row and id == sel_id, id == Profile.target)
 					n.pressed.connect(_pick.bind(ri, ids.find(id)))
 					grp.add_child(n)
 					nodes.append(n)
@@ -327,7 +329,7 @@ func _fill_strip() -> void:
 		_dress_act("", false)
 		return
 	var st := Upgrades.state(id)
-	_s_name.text = Upgrades.part_name(id)
+	_s_name.text = Upgrades.part_name(id) + (("  ·  " + tr("TARGET")) if id == Profile.target else "")
 	_dress_chip(int(st["stage"]), String(st["label"]))
 	var rows := Upgrades.part_changes(id)
 	var role := ""
@@ -440,7 +442,24 @@ func key(event: InputEvent) -> bool:
 	if event.is_action_pressed("menu_slot_1") or event.is_action_pressed("menu_slot_2"):
 		set_sub(0 if event.is_action_pressed("menu_slot_1") else 1)
 		return true
+	if event.is_action_pressed("menu_inspect"):
+		toggle_target()
+		return true
 	return false
+
+## Cel ulepszeń (E4, D4): wybrana część staje się celem postaci albo przestaje nim być; gotowa część i broń zablokowana — bez zmiany.
+func toggle_target() -> void:
+	var id := selected()
+	if id == "" or Scrap.has_part(id) or _locked(String(keys()[row])):
+		return
+	Profile.set_target(id, String(ui._mode))
+	Audio.play("ui_click", Audio.BUS_UI, -10.0)
+	ui._refresh()
+
+## Czy wybraną część można ustawić jako cel (taśma sterowania).
+func can_target() -> bool:
+	var id := selected()
+	return id != "" and not Scrap.has_part(id) and not _locked(String(keys()[row]))
 
 ## Taśma sterowania teczki.
 func hint(pad: bool) -> String:
@@ -451,6 +470,8 @@ func hint(pad: bool) -> String:
 	var id := selected()
 	if id != "" and action_text(id) != "":
 		parts.append(tr("%s act") % ui._cap("menu_accept", pad))
+	if can_target():
+		parts.append((tr("%s clear target") if id == Profile.target else tr("%s set target")) % ui._cap("menu_inspect", pad))
 	parts.append(tr("%s tabs") % ui._cap("menu_tab", pad))
 	parts.append(tr("%s close") % ui._cap("menu_back", pad))
 	return " · ".join(parts)

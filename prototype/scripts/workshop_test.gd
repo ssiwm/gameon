@@ -76,6 +76,7 @@ func run(m: Node) -> void:
 	await _migration()
 	await _jobs_deliveries()
 	await _chain_order()
+	await _target_goal()
 	await _ui()
 	await _service_card()
 	await _lab_lathe()
@@ -1173,6 +1174,137 @@ func _chain_order() -> void:
 	Scrap.job_paid = keep["paid"]
 	Scrap.changed.emit()
 
+## Cel ulepszeń (UPGRADES_CLARITY_PLAN.md E4, P4 / D4 / D5): [C] w teczce ustawia i zdejmuje cel, stanowisko celu, odprawa, tablica zadań,
+## połowa znajdziek z broni celu, cel znika z toastem, gdy część gotowa, zapis profilu.
+func _target_goal() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep := {"parts": Scrap.parts.duplicate(), "bank": Scrap.bank, "samples": Scrap.samples, "unlocked": Scrap.unlocked.duplicate(),
+		"research": Scrap.research.duplicate(), "schematics": Scrap.schematics.duplicate(), "lathe": Scrap.lathe.duplicate(),
+		"found": Scrap.found.duplicate(), "chain": Scrap.chain.duplicate(), "paid": Scrap.job_paid.duplicate()}
+	Scrap.unlocked[Weapons.LR7] = true
+	var coil := "lr7_coil"
+	for id in ["lr7_coil", "lr7_diffuser", "lr7_cell", "lr7_lens"]:
+		Scrap.parts.erase(id)
+		Scrap.schematics.erase(id)
+		Scrap.found.erase(id)
+	Scrap.research = []
+	Scrap.lathe = []
+	Scrap.chain = {}
+	Scrap.bank = 4000
+	Scrap.samples = 9
+	Profile.target = ""
+	station("workshop")
+	await frames()
+	ui.open("bench")
+	ui._set_page(4)
+	await frames(2)
+	var dev = ui._v_dev
+	dev.set_sub(1)
+	dev.row = dev.keys().find("lr7")
+	dev.col = dev._ids("lr7").find(coil)
+	ui._refresh()
+	await frames(1)
+	var hint0: String = dev.hint(false)
+	ui._input(_key_event("menu_inspect", true))
+	await frames(1)
+	var hint1: String = dev.hint(false)
+	check("E4: [C] w teczce — cel %s, pas „%s”, taśma „… ustaw cel” → „… zdejmij cel”, nagłówek „%s”" % [Profile.target, dev._s_name.text, dev._summary.text],
+		Profile.target == coil and dev._s_name.text.contains(tr("TARGET")) and hint0.contains(tr("%s set target") % ui._cap("menu_inspect", false))
+		and hint1.contains(tr("%s clear target") % ui._cap("menu_inspect", false)) and dev._summary.text.contains(tr("target: %s") % Upgrades.short_name(coil))
+		and String(player.get("target")) == coil)
+	ui._input(_key_event("menu_inspect", true))
+	await frames(1)
+	var cleared := Profile.target == ""
+	ui._input(_key_event("menu_inspect", true))
+	await frames(1)
+	check("E4: [C] drugi raz zdejmuje cel, trzeci znów ustawia (jeden cel na postać)", cleared and Profile.target == coil)
+	dev.col = dev._ids("lr7").find("lr7_lens")
+	ui._input(_key_event("menu_inspect", true))
+	await frames(1)
+	check("E4: [C] na innej części przenosi cel (lr7_lens)", Profile.target == "lr7_lens")
+	Profile.set_target(coil)
+	ui.close()
+	# stanowisko celu i podpis paska akcji
+	var lab_cap := Upgrades.goal_caption(coil, "lab_bench")
+	check("E4: etap ZLEĆ → stanowisko pracownia, podpis „%s”, przy ławie i tokarce pusto" % lab_cap, Upgrades.goal_station(coil) == "lab_bench"
+		and lab_cap.contains(tr("order it here")) and lab_cap.contains(Upgrades.part_name(coil)) and Upgrades.goal_caption(coil, "workshop") == ""
+		and Upgrades.goal_caption(coil, "lathe_bench") == "")
+	Scrap.schematics[coil] = true
+	var lathe_ok := Upgrades.goal_station(coil) == "lathe_bench" and Upgrades.goal_caption(coil, "lathe_bench").contains(tr("machine it here"))
+	Scrap.bank = 0
+	var poor_ok := Upgrades.goal_station(coil) == ""
+	Scrap.bank = 4000
+	Scrap.schematics.erase(coil)
+	Scrap.research = [coil]
+	var busy_ok := Upgrades.goal_station(coil) == ""
+	Scrap.research = []
+	Scrap.parts.erase("m83_hider")
+	var buy_ok := Upgrades.goal_station("m83_hider") == "workshop" and Upgrades.goal_caption("m83_hider", "workshop").contains(tr("buy it here"))
+	check("E4: SCHEMAT → tokarka (bez złomu — nic), W BADANIU — nic, KUP → ława", lathe_ok and poor_ok and busy_ok and buy_ok)
+	# odprawa i tablica zadań
+	var brief := Upgrades.briefing_line(coil)
+	Scrap.samples = 0
+	var brief_short := Upgrades.briefing_line(coil)
+	Scrap.samples = 9
+	check("E4: wiersz odprawy „%s”; brak próbek dopisuje, skąd je wziąć" % brief_short, brief.begins_with(tr("TARGET — %s: %s") % [Upgrades.part_name(coil), ""])
+		and Upgrades.stage(coil) == Upgrades.Stage.ORDER and brief_short.contains(tr("Elites, bosses and side goals drop samples.")) and Upgrades.briefing_line("") == "")
+	var qs: String = ui._queue_summary()
+	check("E4: tablica zadań zaczyna się od celu", qs.begins_with(Upgrades.briefing_line(coil)))
+	# D5: połowa losowań znajdziek z broni celu
+	var pool: Array = Scrap.find_candidates()
+	var lr7_in := pool.filter(func(id) -> bool: return String(Parts.get_part(String(id))["weapon"]) == "lr7")
+	Scrap.target_roll = 0.0
+	var hits := 0
+	for i in 40:
+		if String(Parts.get_part(Scrap.pick_find())["weapon"]) == "lr7":
+			hits += 1
+	Scrap.target_roll = 0.9
+	var other := 0
+	for i in 60:
+		if String(Parts.get_part(Scrap.pick_find())["weapon"]) != "lr7":
+			other += 1
+	Scrap.target_roll = -1.0
+	check("E4 (D5): losowanie < 50%% — %d/40 z broni celu (LR-7); ≥ 50%% — cała pula (%d/60 spoza LR-7, pula %d, LR-7 %d); cele sesji %s" % [hits, other, pool.size(), lr7_in.size(), str(Scrap.session_targets())],
+		not lr7_in.is_empty() and hits == 40 and (other > 0 or pool.size() == lr7_in.size()) and Scrap.session_targets() == [coil])
+	Profile.set_target(coil)                                          # ten sam id zdejmuje cel
+	check("E4: bez celu — pula bez filtra", Profile.target == "" and Scrap.target_pool(pool).is_empty())
+	Profile.set_target(coil)
+	# gotowa część: cel znika z toastem; gotowej nie da się ustawić
+	Scrap.parts[coil] = true
+	Scrap.changed.emit()
+	await frames(1)
+	var toast := Msg.live("target.done")
+	check("E4: część gotowa — cel znika, toast „%s” / „%s”" % [String(toast.get("text", "")), String(toast.get("sub", ""))], Profile.target == ""
+		and String(toast.get("text", "")) == tr("Target ready: %s") % tr(String(Parts.get_part(coil)["name"])))
+	Profile.set_target(coil)
+	check("E4: gotowej części nie da się ustawić jako celu", Profile.target == "")
+	# zapis profilu
+	Profile.target = "lr7_lens"
+	var path := "user://target_profile_test.cfg"
+	Profile.save_to(path)
+	Profile.target = ""
+	Profile.load_from(path)
+	var saved_ok := Profile.target == "lr7_lens"
+	var cfg := ConfigFile.new()
+	cfg.load(path)
+	cfg.set_value("profile", "target", "nie_ma_takiej")
+	cfg.save(path)
+	Profile.load_from(path)
+	check("E4: cel w zapisie profilu (%s), nieznany id → bez celu" % saved_ok, saved_ok and Profile.target == "")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	Profile.target = ""
+	Scrap.parts = keep["parts"]
+	Scrap.bank = keep["bank"]
+	Scrap.samples = keep["samples"]
+	Scrap.unlocked = keep["unlocked"]
+	Scrap.research = keep["research"]
+	Scrap.schematics = keep["schematics"]
+	Scrap.lathe = keep["lathe"]
+	Scrap.found = keep["found"]
+	Scrap.chain = keep["chain"]
+	Scrap.job_paid = keep["paid"]
+	Scrap.changed.emit()
+
 ## Pierwsze kroki nowego gracza (WORKSHOP_PLAN.md §6): stół konserwacji przy wyłączonym zużyciu, odsłanianie pracowni i tokarki, polecany zakup.
 func _first_steps() -> void:
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
@@ -1278,7 +1410,7 @@ func _ui() -> void:
 	station("lathe_bench")
 	ui.open("lathe")
 	check("tokarka wybiera broń z gotowym schematem", int(ui.LIST[ui._sel]) == Weapons.LR7)
-	check("podsumowanie pokazuje schemat i miejsce odbioru dostawy", ui._queue_summary().contains(tr("RELOADING PRESS")) and ui._queue_summary().contains(tr("Schematic: %s — take to the lathe") % tr(String(Parts.get_part("lr7_coil")["name"]))))
+	check("podsumowanie pokazuje schemat i miejsce odbioru dostawy", ui._queue_summary().contains(tr("RELOADING PRESS")) and ui._queue_summary().contains("%s: %s" % [tr(String(Parts.get_part("lr7_coil")["name"])), Upgrades.stage_line("lr7_coil", Upgrades.stage("lr7_coil"))]))
 	ui.close()
 	station("workshop")
 	ui.open("bench")
@@ -1382,7 +1514,7 @@ func _ui() -> void:
 	var heads: int = seen.filter(func(t: String) -> bool: return t == tr("Press %d / %d") % [0, Scrap.PRESS_SLOTS]).size()
 	check("prasa (P4, D3): stan prasy raz w nagłówku KARTA ZAMÓWIENIA AMUNICJI (%d), bez obcego wiersza schematu" % heads,
 		sv.press_head.title.text == tr("AMMUNITION ORDER CARD") and heads == 1
-		and not seen.any(func(t: String) -> bool: return t.contains(tr("Schematic: %s — take to the lathe").get_slice("%s", 0).strip_edges())))
+		and not seen.any(func(t: String) -> bool: return t.contains(Upgrades.stage_word(Upgrades.Stage.SCHEMATIC) + "  ·  ")))
 	var rows: Array = sv.press_rows.get_children()
 	var row_of := func(k: String) -> String:                           # tekst wiersza naboju `k` na kartce prasy ("" — brak wiersza)
 		for b in sv.press_rows.get_children():

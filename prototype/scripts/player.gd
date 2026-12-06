@@ -173,6 +173,7 @@ var notches := 0                      ## nacięcia na kolbie trzymanej broni (n 
 var w_hot := 0.0                       ## temperatura lufy trzymanej broni 0..1 (weapon_controller.barrel_of) — dym i falowanie powietrza w view3d u wszystkich
 ## Założone perki jako indeksy z `Perks.ORDER` (-1 = pusty slot); replikowane, ustawia je właściciel z lokalnego profilu.
 var perks := Vector2i(-1, -1)
+var target := ""                          ## cel ulepszeń właściciela (Profile.target, UPGRADES_CLARITY_PLAN.md E4) — host losuje z niego znajdźki (D5); boty bez celu
 var fits := PackedInt32Array()          ## id broni → kod zamontowanych części (Profile.fit_code); replikowane od właściciela, boty = fabryczne
 ## Wygląd (Look.code), replikowany; −1 = jeszcze nieznany. Ustawia właściciel z lokalnego profilu; kosmetyka — serwer niczego z niego nie liczy.
 var look := -1
@@ -693,7 +694,7 @@ func _setup_sync() -> void:
 	sync.replication_interval = 0.05
 	sync.delta_interval = 0.05
 	var cfg := SceneReplicationConfig.new()
-	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind"]:
+	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":target", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
 	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":is_bot", ":display_id"]:
@@ -749,6 +750,7 @@ func _sync_perks() -> void:
 	look = Profile.look
 	prof_xp = Profile.xp
 	callsign = Characters.callsign()
+	target = Profile.target
 	var f := PackedInt32Array()
 	for w in Weapons.COUNT:
 		f.append(Profile.fit_code(w))
