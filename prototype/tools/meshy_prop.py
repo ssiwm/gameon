@@ -1,188 +1,152 @@
 #!/usr/bin/env python3
-"""Rekwizyt 3D z obrazu przez Meshy API (image-to-3D z teksturą PBR, bez rigu) — źródło dla `prep_items3d.py`.
-
-Do maszyn, których nie ma w bibliotekach CC0 (tokarka, szlifierka, prasa…): obraz wejściowy robi `comfy_gen.py image --flux`
-(pojedynczy obiekt, ujęcie 3/4, jasne tło), a wynik ląduje w art_src/world/meshy/<nazwa>.glb obok obrazu i pliku .json z parametrami.
-
-Klucz API: zmienna MESHY_API_KEY albo plik wskazany przez --key-file (domyślnie C:/deadair87/.meshy_key — poza repo; nigdy go nie
-commitujemy ani nie wypisujemy). Koszt (cennik API z 10.2026): ok. 30 kredytów za obraz → model z teksturą 2K, +5 przy geometrii 2K/4K.
+"""Rekwizyt 3D z obrazu przez Meshy API v2, na potrzeby prep_items3d.py.
 
     python prototype/tools/meshy_prop.py balance
-    python prototype/tools/meshy_prop.py make OBRAZ.png --name lathe [--geo standard] [--texture 2k] [--dry-run]
-    python prototype/tools/meshy_prop.py remesh --name ammo_shelf [--polycount 30000]   # retopologia gęstego wyniku (ok. 5 kredytów)
+    python prototype/tools/meshy_prop.py make obraz.png --name lathe
+    python prototype/tools/meshy_prop.py remesh --name ammo_shelf --polycount 30000
+
+Klucz pochodzi z MESHY_API_KEY lub --key-file. Domyślne wyjście to art_src/world/meshy.
 """
+
+from __future__ import annotations
+
 import argparse
-import base64
 import json
-import os
 import shutil
 import sys
-import time
-import urllib.error
-import urllib.request
+from pathlib import Path
 
-API = "https://api.meshy.ai"
-HERE = os.path.dirname(os.path.abspath(__file__))
-OUT_DIR = os.path.abspath(os.path.join(HERE, "..", "..", "art_src", "world", "meshy"))
-DEFAULT_KEY_FILE = "C:/deadair87/.meshy_key"
+from meshy_api import (
+    MeshyError,
+    api_request,
+    create_from_glb,
+    create_task,
+    data_uri,
+    download,
+    glb_url,
+    poll_task,
+    resolve_key,
+)
 
-try:                                                             # polskie znaki i strzałki w konsoli Windows (cp1250)
+REPO = Path(__file__).resolve().parents[2]
+OUT_DIR = REPO / "art_src" / "world" / "meshy"
+DEFAULT_KEY_FILE = REPO.parent / ".meshy_key"
+IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+
+try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-except Exception:
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except AttributeError:
     pass
 
 
-def _key(path):
-    k = os.environ.get("MESHY_API_KEY", "").strip()
-    if not k and os.path.isfile(path):
-        for line in open(path, encoding="utf-8"):
-            line = line.strip()
-            if line and not line.startswith("#"):
-                k = line.split("=", 1)[1].strip().strip('"\'') if "=" in line else line
-                break
-    if not k:
-        sys.exit("Brak klucza Meshy: ustaw MESHY_API_KEY albo podaj --key-file.")
-    return k
+def cost(geo: str, texture: str) -> int:
+    return (35 if texture == "8k" else 30) + (5 if geo in {"2k", "4k"} else 0)
 
 
-def _req(method, path, key, payload=None, timeout=60):
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Authorization": "Bearer " + key, "Accept": "application/json"}
-    if data is not None:
-        headers["Content-Type"] = "application/json"
-    delay = 2.0
-    for attempt in range(4):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(API + path, data=data, headers=headers, method=method), timeout=timeout) as r:
-                body = r.read().decode("utf-8", "replace")
-                return json.loads(body) if body.strip() else {}
-        except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", "replace")
-            if e.code in (429, 500, 502, 503, 504) and attempt < 3:
-                time.sleep(delay)
-                delay *= 2
-                continue
-            sys.exit("Meshy HTTP %d: %s" % (e.code, body[:300]))
-
-
-def cost(geo, texture):
-    return (35 if texture == "8k" else 30) + (5 if geo in ("2k", "4k") else 0)
-
-
-def make(image, name, key, geo="standard", texture="2k", dry=False):
-    ext = os.path.splitext(image)[1].lower()
-    mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(ext)
+def make(image: Path, name: str, key: str, geo: str, texture: str, out: Path, dry: bool):
+    mime = IMAGE_MIME.get(image.suffix.lower())
     if mime is None:
-        sys.exit("Obraz musi być png / jpg / webp.")
+        raise MeshyError(0, "Obraz musi być w formacie PNG, JPEG albo WebP.")
     payload = {
-        "image_url": "data:%s;base64,%s" % (mime, base64.b64encode(open(image, "rb").read()).decode()),
+        "image_url": data_uri(image, mime, 20 * 1024 * 1024),
         "ai_model": "latest",
         "geometry_resolution": geo,
         "should_texture": True,
+        "texture_model": "meshy-7",
         "enable_pbr": True,
         "texture_resolution": texture,
         "target_formats": ["glb"],
     }
-    print("Meshy image-to-3D: %s → %s.glb, ok. %d kredytów" % (os.path.basename(image), name, cost(geo, texture)))
+    estimate = cost(geo, texture)
+    print(f"POST /openapi/v2/image-to-3d: {image.name} → {name}.glb, ok. {estimate} kredytów")
     if dry:
-        print("(dry run — nic nie wysłano)")
         return
-    tid = _req("POST", "/openapi/v1/image-to-3d", key, payload).get("result")
-    if not tid:
-        sys.exit("Meshy nie zwróciło id zadania.")
-    t0 = time.time()
-    while True:
-        task = _req("GET", "/openapi/v1/image-to-3d/" + tid, key)
-        st = (task.get("status") or "").upper()
-        sys.stdout.write("\r  %s %3s%%  %4.0f s" % (st, task.get("progress", 0), time.time() - t0))
-        sys.stdout.flush()
-        if st in ("SUCCEEDED", "FAILED", "CANCELED", "EXPIRED"):
-            print()
-            break
-        if time.time() - t0 > 1800:
-            sys.exit("\nMeshy: przekroczony czas (zadanie %s)." % tid)
-        time.sleep(6)
-    if st != "SUCCEEDED":
-        sys.exit("Meshy: zadanie %s — %s %s" % (tid, st, (task.get("task_error") or {}).get("message", "")))
-    url = (task.get("model_urls") or {}).get("glb")
-    if not url:
-        sys.exit("Meshy: brak pliku GLB w wyniku.")
-    os.makedirs(OUT_DIR, exist_ok=True)
-    dest = os.path.join(OUT_DIR, name + ".glb")
-    with urllib.request.urlopen(urllib.request.Request(url), timeout=300) as r, open(dest, "wb") as f:
-        shutil.copyfileobj(r, f, 1 << 18)
-    shutil.copy(image, os.path.join(OUT_DIR, name + "_source" + ext))
-    with open(os.path.join(OUT_DIR, name + ".json"), "w", encoding="utf-8") as f:
-        json.dump({"task": tid, "ai_model": "latest", "geometry_resolution": geo, "texture_resolution": texture,
-                   "source_image": name + "_source" + ext, "credits": cost(geo, texture)}, f, indent=1)
-    print("OK %s (%.1f MB, %.0f s)" % (dest, os.path.getsize(dest) / 1e6, time.time() - t0))
+
+    submission = create_task("image-to-3d", payload, key)
+    print(f"  Zadanie {submission.id}", flush=True)
+    task = poll_task(submission, key, "model", timeout_min=30)
+    dest = download(glb_url(task), out / f"{name}.glb")
+    source = out / f"{name}_source{image.suffix.lower()}"
+    if image.resolve() != source.resolve():
+        shutil.copyfile(image, source)
+    meta = {
+        "task": submission.id,
+        "api_version": "v2",
+        "ai_model": payload["ai_model"],
+        "geometry_resolution": geo,
+        "texture_model": payload["texture_model"],
+        "texture_resolution": texture,
+        "source_image": source.name,
+        "credits": task.get("consumed_credits"),
+    }
+    (out / f"{name}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    print(f"OK {dest} ({dest.stat().st_size / 1e6:.1f} MB)")
 
 
-def _wait(path, tid, key):
-    t0 = time.time()
-    while True:
-        task = _req("GET", path + tid, key)
-        st = (task.get("status") or "").upper()
-        sys.stdout.write("\r  %s %3s%%  %4.0f s" % (st, task.get("progress", 0), time.time() - t0))
-        sys.stdout.flush()
-        if st in ("SUCCEEDED", "FAILED", "CANCELED", "EXPIRED"):
-            print()
-            return task, st, time.time() - t0
-        if time.time() - t0 > 1800:
-            sys.exit("\nMeshy: przekroczony czas (zadanie %s)." % tid)
-        time.sleep(6)
-
-
-def remesh(name, key, polycount=30000, dry=False):
-    """Retopologia po stronie Meshy dla gęstych modeli z wieloma drobnymi bryłami (regał pełen puszek): lokalne upraszczanie
-    w `prep_items3d.py` rwie je na strzępy albo rozmywa UV. Wynik zastępuje <nazwa>.glb, zadanie trafia do <nazwa>.json."""
-    meta_path = os.path.join(OUT_DIR, name + ".json")
-    meta = json.load(open(meta_path, encoding="utf-8"))
-    print("Meshy remesh: %s (zadanie %s) → %d trójkątów, ok. 5 kredytów" % (name, meta["task"], polycount))
+def remesh(name: str, key: str, polycount: int, out: Path, dry: bool):
+    if not 100 <= polycount <= 300000:
+        raise MeshyError(0, "--polycount musi być w zakresie 100–300000.")
+    meta_path = out / f"{name}.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+    dest = out / f"{name}.glb"
+    print(f"POST /openapi/v2/remesh: {name} → {polycount} trójkątów, ok. 5 kredytów")
     if dry:
-        print("(dry run — nic nie wysłano)")
         return
-    tid = _req("POST", "/openapi/v1/remesh", key, {"input_task_id": meta["task"], "target_formats": ["glb"],
-                                                   "topology": "triangle", "target_polycount": polycount}).get("result")
-    if not tid:
-        sys.exit("Meshy nie zwróciło id zadania.")
-    task, st, dt = _wait("/openapi/v1/remesh/", tid, key)
-    if st != "SUCCEEDED":
-        sys.exit("Meshy: zadanie %s — %s %s" % (tid, st, (task.get("task_error") or {}).get("message", "")))
-    dest = os.path.join(OUT_DIR, name + ".glb")
-    with urllib.request.urlopen(urllib.request.Request(task["model_urls"]["glb"]), timeout=300) as r, open(dest, "wb") as f:
-        shutil.copyfileobj(r, f, 1 << 18)
+
+    payload = {"target_formats": ["glb"], "topology": "triangle", "target_polycount": polycount}
+    submission, input_task_id = create_from_glb("remesh", payload, key, meta.get("task"), dest)
+
+    print(f"  Zadanie {submission.id}", flush=True)
+    task = poll_task(submission, key, "remesh", timeout_min=30)
+    download(glb_url(task), dest)
     meta.pop("note", None)
-    meta["remesh"] = {"task": tid, "target_polycount": polycount, "credits": task.get("consumed_credits")}
-    json.dump(meta, open(meta_path, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
-    print("OK %s (%.1f MB, %.0f s, %s kredytów)" % (dest, os.path.getsize(dest) / 1e6, dt, task.get("consumed_credits")))
+    meta["remesh"] = {
+        "task": submission.id,
+        "api_version": "v2",
+        "target_polycount": polycount,
+        "input_task_id": input_task_id,
+        "credits": task.get("consumed_credits"),
+    }
+    meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"OK {dest} ({dest.stat().st_size / 1e6:.1f} MB, {task.get('consumed_credits')} kredytów)")
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--key-file", default=DEFAULT_KEY_FILE)
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("balance")
-    m = sub.add_parser("make")
-    m.add_argument("image")
-    m.add_argument("--name", required=True)
-    m.add_argument("--geo", default="standard", choices=["standard", "2k", "4k"])
-    m.add_argument("--texture", default="2k", choices=["2k", "4k", "8k"])
-    m.add_argument("--dry-run", action="store_true")
-    r = sub.add_parser("remesh")
-    r.add_argument("--name", required=True)
-    r.add_argument("--polycount", type=int, default=30000)
-    r.add_argument("--dry-run", action="store_true")
-    a = ap.parse_args()
-    key = _key(a.key_file)
-    if a.cmd == "balance":
-        b = _req("GET", "/openapi/v1/balance", key)
-        print("Meshy: %s kredytów" % b.get("balance"))
-    elif a.cmd == "remesh":
-        remesh(a.name, key, a.polycount, a.dry_run)
-    else:
-        make(a.image, a.name, key, a.geo, a.texture, a.dry_run)
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--key-file", type=Path, default=DEFAULT_KEY_FILE)
+    commands = parser.add_subparsers(dest="cmd", required=True)
+    commands.add_parser("balance")
+    make_parser = commands.add_parser("make")
+    make_parser.add_argument("image", type=Path)
+    make_parser.add_argument("--geo", default="standard", choices=["standard", "2k", "4k"])
+    make_parser.add_argument("--texture", default="2k", choices=["2k", "4k", "8k"])
+    remesh_parser = commands.add_parser("remesh")
+    remesh_parser.add_argument("--polycount", type=int, default=30000)
+    for command in (make_parser, remesh_parser):
+        command.add_argument("--name", required=True)
+        command.add_argument("--out", type=Path, default=OUT_DIR)
+        command.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+
+    try:
+        if args.cmd != "balance" and (args.name in {"", ".", ".."} or Path(args.name).name != args.name):
+            raise MeshyError(0, "--name musi być samą nazwą pliku.")
+        dry = getattr(args, "dry_run", False)
+        key = "" if dry else resolve_key(key_files=(args.key_file,))
+        if not dry and not key:
+            raise MeshyError(0, "Ustaw MESHY_API_KEY albo podaj --key-file.")
+        if args.cmd == "balance":
+            print(f"Meshy v2: {api_request('GET', '/balance', key)['balance']} kredytów")
+        elif args.cmd == "remesh":
+            remesh(args.name, key, args.polycount, args.out, dry)
+        else:
+            make(args.image, args.name, key, args.geo, args.texture, args.out, dry)
+    except (MeshyError, OSError, ValueError) as error:
+        print(f"BŁĄD: {error}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
