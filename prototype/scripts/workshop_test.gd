@@ -3476,8 +3476,21 @@ func _service_card() -> void:
 	check("szafka K2: WYGLĄD — 3 stroje, sylwetka M/K, próbki kolorów; karta tej samej szerokości (%.0f / %.0f)" % [w_perks, ui._card.size.x],
 		lv.outfit_rows.size() == Look.OUTFITS.size() and lv.build_btns.size() == 2 and lv.pal_btns.size() > 1 and absf(ui._card.size.x - w_perks) < 1.0)
 	var hint_l: String = ui._controls_hint()
-	check("szafka K2 (D9): noszony strój bez „załóż”, taśma: %s" % hint_l, not lv.look_can_act() and not ui._l_action.visible
+	check("szafka K2 (D9): noszony strój bez „załóż”, taśma: %s" % hint_l, not lv.look_can_act() and ui._l_action.modulate.a == 0.0
+		and ui._l_action.mouse_filter == Control.MOUSE_FILTER_IGNORE
 		and not hint_l.contains(tr("%s wear") % ui._cap("menu_accept", false)) and hint_l.contains(tr("%s perks") % ui._cap("menu_tab", false)))
+	var worn_sel: int = ui._look_sel
+	lv._select_look(Look.OUTFITS.find("hazmat") * ui.COLS + 1)  # zgłoszenie z gry: kobieta / technik hazmat / kolor standardowy
+	for i in 4:                                                 # układ karty liczy `_process`
+		await get_tree().process_frame
+	var h_pick: float = ui._card.size.y
+	var can_pick: bool = lv.look_can_act() and ui._l_action.modulate.a == 1.0
+	lv._select_look(worn_sel)                                   # noszony strój: bez „Załóż”, ale pasek trzyma miejsce
+	for i in 4:
+		await get_tree().process_frame
+	check("szafka K2: noszony strój i strój do założenia — karta tej samej wysokości (%.0f / %.0f), pasek „Załóż” tylko przy drugim" % [ui._card.size.y, h_pick],
+		absf(ui._card.size.y - h_pick) < 1.0 and can_pick and not lv.look_can_act())
+	await frames(20)                                            # szafka w świecie przebudowuje się po wyborze stroju — niech skończy przed pracownią
 	check("szafka K3: pieczątka „PUT ON” i nakładka etykiet w świecie", StationKit.STAMPS.get("locker", "") == "PUT ON" and lv.world_labels != null)
 	ui.close()
 	check("szafka K3: po zamknięciu karty etykiety świata ukryte", not lv.world_labels.visible)

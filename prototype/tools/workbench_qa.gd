@@ -25,6 +25,7 @@ var _pad := false
 var _details := false
 var _mode := "bench"
 var _page := -1
+var _look := -1                                   ## --qa-look=N — szafka: indeks wyglądu (strój × 2 + płeć, LOCKER_CLARITY_PLAN.md)
 var _xp := -1                                ## szafka (LOCKER_CLARITY_PLAN.md): XP profilu QA przed otwarciem
 var _perks: PackedStringArray = []           ## szafka: perki w slotach 1–2 („-” — pusty)
 var _sup := -1
@@ -57,6 +58,8 @@ func _initialize() -> void:
 			_perks = arg.trim_prefix("--qa-perks=").split(",")
 		elif arg.begins_with("--qa-page="):
 			_page = int(arg.trim_prefix("--qa-page="))
+		elif arg.begins_with("--qa-look="):
+			_look = int(arg.trim_prefix("--qa-look="))
 		elif arg.begins_with("--qa-sup="):
 			_sup = int(arg.trim_prefix("--qa-sup="))
 		elif arg.begins_with("--qa-schem="):
@@ -174,6 +177,8 @@ func _run() -> void:
 		ui._select(_weapon)
 	if _page >= 0:
 		ui._set_page(_page)
+	if _look >= 0:
+		ui._v_locker._select_look(_look)
 	if _kind != "":
 		_sup = ui._supply_kinds().find(_kind)
 	if _sup >= 0:
@@ -196,7 +201,7 @@ func _run() -> void:
 	if _details and _legacy == "":
 		ui._workbench._toggle_details()
 	await create_timer(2.0).timeout
-	var result := {"locale": _locale, "weapon": _weapon, "part": _part, "legacy": _legacy != ""}
+	var result := {"locale": _locale, "weapon": _weapon, "part": _part, "legacy": _legacy != "", "card": [ui._card.position, ui._card.size, ui._card.scale]}
 	if _perf > 0:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0

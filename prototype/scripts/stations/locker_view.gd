@@ -531,7 +531,7 @@ func _refresh_perks() -> void:
 		effects.add_child(fr)
 	var at := _perk_slot_of(id2)
 	var can := perk_can_act()
-	ui._p_action.visible = can                                 # D4: zablokowany perk albo zamknięty slot — bez przycisku, powód w wierszu
+	_hold_place(ui._p_action, can)                            # D4: zablokowany perk albo zamknięty slot — bez przycisku, powód w wierszu
 	if at >= 0:
 		ui._p_action.text = tr("Remove from slot %d") % (at + 1)
 	else:
@@ -587,12 +587,19 @@ func _refresh_look() -> void:
 	if not _look_ok(c2):
 		look_text.text += "  " + tr("Unlocks at level %d.") % _look_level(c2)
 	var can := look_can_act()
-	ui._l_action.visible = can                                # noszony albo zablokowany — bez przycisku (stan w wierszu)
+	_hold_place(ui._l_action, can)                            # noszony albo zablokowany — bez przycisku (stan w wierszu)
 	ui._l_action.disabled = not can
 	ui._l_action.text = tr("Equip")
 	_sync_tabs()
 
 ## Przełącznik na papierze (SYLWETKA): wybrany w ramce atramentu.
+## Pasek akcji szafki: niemożliwa czynność chowa przycisk, ale zostawia jego miejsce — karta nie zmienia wysokości przy wyborze
+## noszonego stroju albo zablokowanego perku (wysokość `tall` rośnie tylko przy pierwszym pokazaniu paska).
+static func _hold_place(b: Button, on: bool) -> void:
+	b.visible = true
+	b.modulate.a = 1.0 if on else 0.0
+	b.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
+
 static func _dress_toggle(b: Button, on: bool) -> void:
 	for st in ["normal", "hover", "pressed", "focus"]:
 		var sb := StyleBoxFlat.new()
