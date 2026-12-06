@@ -33,7 +33,7 @@ func show_card(close_key: String) -> void:
 	for p: Array in paths:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
-		var tag := UiTheme.mono(UiTheme.ink(String(p[0]), 9, UiTheme.ACCENT))
+		var tag := UiTheme.mono(UiTheme.ink(String(p[0]), 9, UiTheme.ACCENT.darkened(0.45)))
 		tag.custom_minimum_size.x = 64.0
 		tag.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		row.add_child(tag)
@@ -51,18 +51,11 @@ func show_card(close_key: String) -> void:
 	_body.add_child(UiTheme.mono(UiTheme.ink(tr("STAGES OF A PART"), 8, UiTheme.INK_MUTED)))
 	stages = Upgrades.guide_stages()
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 2)
 	for s: Array in stages:
-		var dot := ColorRect.new()
-		dot.color = s[1]
-		dot.custom_minimum_size = Vector2(6, 6)
-		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		grid.add_child(dot)
-		var word := UiTheme.ink(String(s[0]), 8, s[1])
-		word.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		grid.add_child(word)
+		grid.add_child(_chip(String(s[0]), s[1]))
 		var help := UiTheme.ink(String(s[2]), 8, UiTheme.INK)
 		help.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -78,6 +71,26 @@ func show_card(close_key: String) -> void:
 	visible = true
 	reset_size()
 	Profile.mark_seen(Upgrades.GUIDE_KEY)
+
+## Plakietka etapu jak w teczce ROZWÓJ: tło w kolorze etapu, napis ciemny albo jasny wg jasności tła (czytelny na papierze).
+static func _chip(text: String, col: Color) -> PanelContainer:
+	var box := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.border_color = col.darkened(0.35)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 5
+	sb.content_margin_right = 5
+	sb.content_margin_top = 0
+	sb.content_margin_bottom = 0
+	box.add_theme_stylebox_override("panel", sb)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var lab := UiTheme.ink(text, 8, Color("15100a") if col.get_luminance() > 0.35 else Color("efe6d2"))
+	lab.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	box.add_child(lab)
+	return box
 
 func dismiss() -> void:
 	visible = false

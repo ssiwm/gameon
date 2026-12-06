@@ -92,6 +92,29 @@ class PartNode extends Button:
 		if picked:
 			draw_rect(Rect2(3.0, size.y + 1.5, size.x - 6.0, 2.0), UiTheme.INK)
 
+## „i” w rzędzie zakładek teczki: okrągły znak instrukcji w kolorze akcentu; otwiera kartę „Jak ulepszać broń”.
+class InfoButton extends Button:
+	func _init() -> void:
+		focus_mode = Control.FOCUS_NONE
+		text = ""
+		custom_minimum_size = Vector2(18, 18)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		for s in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
+			add_theme_stylebox_override(s, StyleBoxEmpty.new())
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 1.0
+		var col := UiTheme.ACCENT.lightened(0.15) if is_hovered() else UiTheme.ACCENT
+		draw_circle(c, r, col)
+		draw_arc(c, r, 0.0, TAU, 24, col.darkened(0.4), 1.0, true)
+		var ink := Color("15100a")
+		draw_circle(c + Vector2(0, -r * 0.45), maxf(1.2, r * 0.16), ink)
+		draw_rect(Rect2(c.x - r * 0.12, c.y - r * 0.15, r * 0.24, r * 0.72), ink)
+	func _notification(what: int) -> void:
+		if what in [NOTIFICATION_MOUSE_ENTER, NOTIFICATION_MOUSE_EXIT]:
+			queue_redraw()
+
 var ui
 var body: VBoxContainer
 var sub := 0                          ## 0 — ŁAWA, 1 — PRACOWNIA
@@ -111,6 +134,8 @@ var _s_minus: Label
 var _s_minor: Label
 var _s_next: Label
 var _act: Button
+var _strip: VBoxContainer             ## pas wybranej części (miękkie przejście przy zmianie części)
+var _info: Button                     ## „i” — karta „Jak ulepszać broń” (Upgrades.guide_*; to samo [V])
 
 func _init(panel) -> void:
 	ui = panel
@@ -132,6 +157,9 @@ func build() -> VBoxContainer:
 	var fill := Control.new()
 	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.add_child(fill)
+	_info = InfoButton.new()
+	_info.pressed.connect(func() -> void: ui.show_guide())
+	tabs.add_child(_info)
 	body.add_child(tabs)
 	var inner := VBoxContainer.new()
 	inner.add_theme_constant_override("separation", 3)
@@ -145,6 +173,7 @@ func build() -> VBoxContainer:
 	inner.add_child(_rows_box)
 	inner.add_child(ui._paper_rule())
 	var strip := VBoxContainer.new()                          # pas wybranej części
+	_strip = strip
 	strip.add_theme_constant_override("separation", 1)
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 8)
@@ -175,12 +204,18 @@ func build() -> VBoxContainer:
 	_s_next.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	strip.add_child(_s_next)
 	inner.add_child(strip)
+	var push := Control.new()                                 # na ławie kartka ma wysokość karty BROŃ — akcja na dole, jak pasek akcji ARMS
+	push.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inner.add_child(push)
 	_act = Button.new()
 	_act.focus_mode = Control.FOCUS_NONE
 	_act.add_theme_font_size_override("font_size", 10)
 	_act.pressed.connect(act)
 	inner.add_child(_act)
-	body.add_child(ui._paper(inner))
+	var paper: Control = ui._paper(inner)
+	paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(paper)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL       # korpus wypełnia przewijany pas (ScrollContainer rozciąga tylko EXPAND)
 	return body
 
 ## Wejście do teczki (strona 4): podzakładka stanowiska, wiersz broni wybranej na karcie broni, węzeł pierwszej części, którą da się teraz
@@ -220,6 +255,8 @@ func set_sub(i: int) -> void:
 	col = _best_col(String(keys()[0]))
 	Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)
 	ui._refresh()
+	ui.soften(_rows_box)
+	ui.soften(_strip)
 
 ## Wybrana część ("" — wiersz bez węzłów: broń zablokowana).
 func selected() -> String:
@@ -311,6 +348,7 @@ func _pick(r: int, c: int) -> void:
 	col = c
 	Audio.play("ui_click", Audio.BUS_UI, -14.0)
 	ui._refresh()
+	ui.soften(_strip)
 
 ## Pas wybranej części (P1): nazwa, etap, rola i klasa wymiany, plusy, prawdziwe minusy, zwinięte drobne, następny krok, akcja.
 func _fill_strip() -> void:
@@ -430,6 +468,7 @@ func key(event: InputEvent) -> bool:
 		col = clampi(col, 0, maxi(0, _ids(String(keys()[row])).size() - 1))
 		Audio.play("ui_click", Audio.BUS_UI, -14.0)
 		ui._refresh()
+		ui.soften(_strip)
 		return true
 	if event.is_action_pressed("menu_left") or event.is_action_pressed("menu_right"):
 		var ids := _ids(String(keys()[row]))
@@ -438,6 +477,7 @@ func key(event: InputEvent) -> bool:
 		col = posmod(col + (-1 if event.is_action_pressed("menu_left") else 1), ids.size())
 		Audio.play("ui_click", Audio.BUS_UI, -14.0)
 		ui._refresh()
+		ui.soften(_strip)
 		return true
 	if event.is_action_pressed("menu_slot_1") or event.is_action_pressed("menu_slot_2"):
 		set_sub(0 if event.is_action_pressed("menu_slot_1") else 1)
@@ -472,6 +512,7 @@ func hint(pad: bool) -> String:
 		parts.append(tr("%s act") % ui._cap("menu_accept", pad))
 	if can_target():
 		parts.append((tr("%s clear target") if id == Profile.target else tr("%s set target")) % ui._cap("menu_inspect", pad))
+	parts.append(tr("%s guide") % ui._cap("menu_details", pad))
 	parts.append(tr("%s tabs") % ui._cap("menu_tab", pad))
 	parts.append(tr("%s close") % ui._cap("menu_back", pad))
 	return " · ".join(parts)
