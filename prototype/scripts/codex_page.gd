@@ -7,6 +7,7 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const Portrait := preload("res://scripts/codex_portrait.gd")
 const Codex := preload("res://scripts/codex.gd")
 const Actions := preload("res://scripts/actions.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 
 const LIST_W := 128.0
 const DETAIL_W := 240.0                    ## najmniejsza szerokość szczegółów; rozciągają się na resztę strony
@@ -210,7 +211,8 @@ func select(i: int) -> void:
 		for t in tiers:
 			var st := int(t["state"])
 			var col: Color = UiTheme.OK if st == 0 else (Color(0.95, 0.8, 0.4) if st == 1 else UiTheme.MUTED)
-			var tail := tr("fitted") if st == 0 else (tr("owned") if st == 1 else tr("%d scrap") % int(t["cost"]))
+			# E2 (UPGRADES_CLARITY_PLAN.md P2): etap części słowem teczki ROZWÓJ i stanowisk („Do kupienia · 160 złomu”, „W badaniu”)
+			var tail := Upgrades.tag(String(t["id"])) if String(t.get("id", "")) != "" else (tr("fitted") if st == 0 else (tr("owned") if st == 1 else tr("%d scrap") % int(t["cost"])))
 			var l := UiTheme.label("%s  —  %s   [%s]" % [t["head"], t["desc"], tail], 8, col)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_tiers.add_child(l)
