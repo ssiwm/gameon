@@ -3,6 +3,8 @@
 **Stan (2026-10-22):** przegląd broni, ulepszeń i warsztatu na main 1.7.345 (raport: artefakt „Warsztat Stacji Dead Air”).
 Użytkownik przyjął rekomendacje z §6 i kazał zacząć od etapów W0 i W1. Kontynuacja `GUNSMITH_PLAN.md` (etapy 0–5 w main).
 
+**Aktualizacja (1.7.799):** obecny przepływ ulepszeń (słownik etapów, teczka ROZWÓJ, cel, raport WARSZTAT, zalecane zestawy, karta pierwszej wizyty i poradnik w kodeksie) opisuje `UPGRADES_CLARITY_PLAN.md` (etapy E0–E7) i `GDD.md` — ten plan jest historią.
+
 ## 1. Wnioski z przeglądu
 
 | Ustalenie | Dane |

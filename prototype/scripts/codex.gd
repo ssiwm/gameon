@@ -11,6 +11,7 @@ const Leech := preload("res://scripts/leech.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Perks := preload("res://scripts/perks.gd")
@@ -351,12 +352,27 @@ static func noise_text(k: String) -> String:
 	return (_t("+%d / s") if k == "scanner" else _t("+%d of 100")) % int(round(float(d["noise"])))
 
 static func arsenal() -> Array:
-	var out: Array = []
+	var out: Array = [guide_entry()]                     # E7: rozdział „Jak ulepszać broń” na początku arsenału
 	for slot in [WeaponDef.Slot.PRIMARY, WeaponDef.Slot.SIDEARM, WeaponDef.Slot.MELEE, WeaponDef.Slot.TOOL]:
 		for d: WeaponDef in Weapons.defs():
 			if d.slot == slot:
 				out.append(weapon_entry(d.id))
 	return out
+
+## Rozdział „Jak ulepszać broń” (UPGRADES_CLARITY_PLAN.md E7, P7, D10): ten sam schemat co karta pierwszej wizyty na ławie —
+## dwie drogi części i słownik etapów. Liczony świeżo (język, przypisane klawisze).
+static func guide_entry() -> Dictionary:
+	var lines: Array[String] = []
+	for p: Array in Upgrades.guide_paths():
+		lines.append("%s — %s" % [p[0], p[1]])
+	lines.append("")
+	lines.append(_t("STAGES OF A PART"))
+	for s: Array in Upgrades.guide_stages():
+		lines.append("• %s — %s" % [s[0], s[2]])
+	return {"title": "How to upgrade weapons", "tag": "Guide — bench, lab and lathe", "accent": Upgrades.UiTheme.ACCENT,
+		"portrait": {"type": "item", "kind": "scrap"}, "stats": [], "text": "\n".join(lines),
+		"tip": "Mark a part as your goal in DEVELOPMENT: its station is marked in the hideout and the after-action report tracks it.",
+		"guide": true, "group": "GUIDE"}
 
 ## Paski porównawcze karty broni: [etykieta, ułamek 0..1 względem najlepszej broni arsenału, napis, ułamek broni przy sobie z tego slotu
 ## albo −1]. `carried` — id broni lokalnego gracza w tym samym slocie (−1: brak albo to ta sama broń). Normalizacja po broniach fabrycznych.

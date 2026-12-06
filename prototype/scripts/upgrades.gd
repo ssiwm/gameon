@@ -536,3 +536,39 @@ static func build_info(key: String, i: int) -> Dictionary:
 			fitted = false
 	return {"ids": ids, "name": build_name(key, i), "owned": owned, "missing": missing, "scrap": scrap, "samples": samples,
 		"fitted": fitted, "complete": missing.is_empty()}
+
+# ---------------------------------------------------------------- pierwsza wizyta i kodeks (E7, P7, D10)
+
+## Znacznik w Profile.seen: karta „Jak ulepszać broń” była już pokazana tej postaci.
+const GUIDE_KEY := "guide:upgrades"
+## Krótki opis etapu (słownik karty i kodeksu), w kolejności Stage.
+const STAGE_HELP := ["the weapon itself is locked — unlock it at the bench first", "pay scrap at the bench — the part is the squad's at once",
+	"the lab can study it: samples and scrap, then the lathe", "not enough scrap or samples yet", "brought back from a mission — the lab can study it",
+	"the lab studies it during the next mission", "the lathe takes it by itself after the research", "a drawing for the lathe — pay scrap to make it",
+	"the lathe makes it during the next mission", "ready — fit it at the bench", "on your weapon"]
+## Kolejność słownika: droga części od zakupu do montażu, na końcu stany „nie teraz”.
+const GUIDE_ORDER := [Stage.BUY, Stage.ORDER, Stage.FOUND, Stage.RESEARCH, Stage.QUEUED, Stage.SCHEMATIC, Stage.MACHINING, Stage.OWNED, Stage.FITTED,
+	Stage.SHORT, Stage.LOCKED]
+
+## Czy pokazać kartę pierwszej wizyty: jeszcze jej nie było, a drużyna ma próbkę w banku albo część z pracowni (gotową, znalezioną, w toku).
+static func guide_due() -> bool:
+	if Profile.seen.has(GUIDE_KEY):
+		return false
+	if Scrap.samples > 0 or not Scrap.found.is_empty() or not Scrap.research.is_empty() or not Scrap.schematics.is_empty():
+		return true
+	for id in Scrap.parts:
+		if Scrap.is_lab_part(String(id)):
+			return true
+	return false
+
+## Dwie drogi części (karta i kodeks): [nagłówek, kroki], przetłumaczone.
+static func guide_paths() -> Array:
+	return [[_tr("BUY"), _tr("Bench: pay scrap, the part is the squad's at once — fit it.")],
+		[_tr("ORDER"), _tr("Lab: samples + scrap → research during a mission → the lathe makes it by itself → bench: fit it.")]]
+
+## Słownik etapów: [słowo etapu, kolor, opis] w kolejności GUIDE_ORDER, przetłumaczone.
+static func guide_stages() -> Array:
+	var out: Array = []
+	for st: int in GUIDE_ORDER:
+		out.append([stage_word(st), color_of(st), _tr(String(STAGE_HELP[st]))])
+	return out

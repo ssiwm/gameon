@@ -1,5 +1,7 @@
 extends Control
 const Controller := preload("res://scripts/weapon_controller.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
+const UpgradeGuide := preload("res://scripts/stations/upgrade_guide.gd")
 ## Wspólny panel siedmiu stanowisk: broń i części, konserwacja, prasa, pirotechnika, pracownia, tokarka oraz szafki.
 ## Lista broni odpowiada operacjom stanowiska; szczegóły porównują bieżący montaż z podglądem i pokazują pracę drużyny.
 ## Odblokowania i złom są wspólne, montaż prywatny; zakupy i dostawy rozstrzyga serwer (scrap.gd).
@@ -110,6 +112,7 @@ const MODE_GROUP := {"bench": "workshop", "locker": "locker_station", "service":
 	"lathe": "lathe_bench"}      ## grupa stanowiska: panel wiąże się przy otwarciu z jego węzłem i zamyka na `left_range` (station.gd)
 var _station: Node2D                 ## stanowisko otwartego panelu (station.gd); jego `left_range` zamyka panel
 var _open_ms := 0                    ## R5: chwila otwarcia panelu (Time.get_ticks_msec) — czas przy stanowisku do dziennika sesji
+var _guide: Control                   ## E7 (UPGRADES_CLARITY_PLAN.md P7): karta „Jak ulepszać broń” przy pierwszej wizycie
 var _first_act_ms := -1              ## R5: chwila pierwszej akcji (zakup, montaż, zamówienie, czyszczenie, perk, wygląd); -1 — jeszcze żadnej
 var _reach_check := false            ## pierwsza klatka po otwarciu: sprawdzić, czy gracz w ogóle stoi w zasięgu stanowiska
 const SERVICE_IDS := ["clean", "barrel", "springs"]
@@ -369,6 +372,8 @@ func _ready() -> void:
 	_work_bar = WorkBar.new()
 	_work_bar.stop_pressed.connect(_interrupt_clean)
 	add_child(_work_bar)
+	_guide = UpgradeGuide.new()
+	add_child(_guide)
 	_world_slots = Control.new()                             # B1: etykiety gniazd nad bronią w imadle (nakładka pełnego ekranu, bez skali karty)
 	_world_slots.name = "WorldSlots"
 	_world_slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -715,6 +720,16 @@ func open(mode := "bench") -> void:
 	_refresh()
 	if _first_pick() != "" and _opt >= 0:
 		_say(tr("Good first upgrade: 45 more rounds before you have to reload."), UiTheme.OK)
+	if (_mode == "bench" or _mode == "lab") and Upgrades.guide_due():
+		_guide.show_card(_menu_key("menu_accept", Actions.pad_mode))    # E7: raz na postać — pierwsza część z pracowni albo próbka
+		_place_guide()
+
+## E7: karta „Jak ulepszać broń” na środku, w skali karty stanowiska, ale zawsze cała na ekranie (od razu przy otwarciu i co klatkę).
+func _place_guide() -> void:
+	_guide.reset_size()
+	var gs := minf(maxf(1.0, _card.scale.x), minf((size.x - 24.0) / maxf(1.0, _guide.size.x), (size.y - 24.0) / maxf(1.0, _guide.size.y)))
+	_guide.scale = Vector2.ONE * gs
+	_guide.position = ((size - _guide.size * gs) * 0.5).round()
 
 ## Wiąże panel ze stanowiskiem trybu (R0.2, K4): odejście od niego, śmierć albo uśpienie stanowiska wysyła `left_range` i panel się
 ## zamyka. Gracz poza zasięgiem w pierwszej klatce po otwarciu — panel zamyka się od razu, jak dawniej (`_reach_check`).
@@ -816,6 +831,7 @@ func close() -> void:
 	if not _open:
 		return
 	_v_service.hide_labels()
+	_guide.dismiss()
 	_v_supply.hide_items()                                   # Z5: blat ławy bez przedmiotów zaopatrzenia
 	_v_locker.hide_world()                                   # K3: szafka pokazuje to, co gracz nosi
 	_unbind_station()
@@ -912,6 +928,8 @@ func _process(delta: float) -> void:
 		var cw := _card.size.x * card_scale
 		centered.x = roundf(size.x - cw - CARD_EDGE) if _card_right() else CARD_EDGE
 	_card_rest = centered
+	if _guide.visible:
+		_place_guide()
 	_slide = move_toward(_slide, 1.0 if work_mode() else 0.0, 1.0 if Settings.fx_mult() <= 0.0 else delta / SLIDE_TIME)
 	var out := (size.x - centered.x + 12.0) if _card_right() else -(centered.x + _card.size.x * card_scale + 12.0)
 	_card.position = centered + Vector2(roundf(out * ease(_slide, 2.2)), 0.0)
@@ -995,6 +1013,11 @@ func _spatial_step(tiles: Array, vis: Array, cur: int, step: int) -> int:
 func _input(event: InputEvent) -> void:
 	# I4: każdy klawisz, przycisk pada albo klik kończy montaż na ławie od razu
 	var press := event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton
+	if _open and press and event.is_pressed() and not event.is_echo() and _guide.visible:
+		if event is InputEventMouseButton or event.is_action_pressed("menu_accept") or event.is_action_pressed("menu_back"):
+			_guide.dismiss()                               # E7: [ENTER] / [ESC] / klik zamyka kartę „Jak ulepszać broń”, reszta czeka
+		get_viewport().set_input_as_handled()
+		return
 	if _open and press and event.is_pressed() and not event.is_echo() and _mount_w >= 0:
 		_end_mount()                                       # E5: montaż w świecie — karta wraca; klawisz nic więcej nie robi (karty nie widać)
 		get_viewport().set_input_as_handled()
