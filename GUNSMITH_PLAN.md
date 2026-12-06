@@ -3,6 +3,8 @@
 Stan wyjściowy: `main` cc178a6 (1.7.313). Dokument to **propozycja**; wdrożone są **etap 0** (1.7.316, `prototype/WEAPONS.md` §14) i główna część **etapu 1** (1.7.317, §15).
 Zasada nadrzędna: broń zachowuje się jak prawdziwa, ale tempo gry zostaje jak w Contrze (misja 8–15 min, filar 7 „czucie przed zawartością”).
 
+**Aktualizacja (1.7.799):** obecny przepływ ulepszeń (słownik etapów, teczka ROZWÓJ, cel, raport WARSZTAT, zalecane zestawy, karta pierwszej wizyty i poradnik w kodeksie) opisuje `UPGRADES_CLARITY_PLAN.md` (etapy E0–E7) i `GDD.md` — ten plan jest historią.
+
 ---
 
 ## 1. Co jest teraz

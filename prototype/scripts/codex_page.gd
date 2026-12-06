@@ -146,6 +146,8 @@ func _group_header(g: String, first: bool) -> Control:
 ## Wpis tak, jak go widzi gracz teraz: świeże statystyki broni i perków, zakryty albo odsłonięty wpis bestiariusza.
 func _view(i: int) -> Dictionary:
 	var e: Dictionary = _entries[i]
+	if e.has("guide"):
+		return Codex.guide_entry()                              # E7: rozdział „Jak ulepszać broń” w bieżącym języku
 	if e.has("weapon_id"):
 		return Codex.weapon_entry(int(e["weapon_id"]))          # świeże statystyki / poziomy ulepszeń
 	if e.has("perk_id"):

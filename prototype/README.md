@@ -79,6 +79,9 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
   Plan pokazuje wszystkie zmieniane akcje przed zatwierdzeniem; zamiana jest atomowa i sprawdzana w kontekstach misji,
   strzelnicy i menu. Niebezpieczny konflikt jest odrzucany. Esc zawsze anuluje/zamyka/pauzuje; osie ruchu są stałe.
   APPLY CLASSIC / APPLY MODERN wymagają świadomego zatwierdzenia. Zapis w sekcji `keys` pliku ustawień). Dane i teksty: `codex.gd`, widok: `codex_page.gd`.
+  Arsenał zaczyna się od poradnika „Jak ulepszać broń” (`Codex.guide_entry`, od 1.7.799): dwie drogi części i słownik etapów z
+  `Upgrades.guide_paths` / `guide_stages` — ten sam, który ława i pracownia pokazują raz na postać jako kartę
+  (`stations/upgrade_guide.gd`, znacznik `guide:upgrades` w `Profile.seen`, warunek `Upgrades.guide_due`).
 - **Podpowiedzi** (`hints.gd`): krótkie, jednorazowe wskazówki w chwili, gdy mechanika się przydaje (pierwszy ruch, pierwszy
   hałas, „SOMETHING IS LISTENING", leżący kolega, latarka, flara, kryjówka). Zapamiętane — weteran ich nie zobaczy; wyłącznik w menu.
   Teksty używają znaczników `{id}` (np. `{interact}`) — klawisz bierze się z rejestru akcji, więc zmiana przypisania zmienia podpowiedź.

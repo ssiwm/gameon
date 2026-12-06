@@ -83,6 +83,7 @@ func run(m: Node) -> void:
 	await _bench_record()
 	await _bench_clarity()
 	await _builds_card()
+	await _upgrade_guide()
 	await _dev_board()
 	await _stage_words()
 	await _service_clarity()
@@ -3689,6 +3690,63 @@ func _builds_card() -> void:
 	Profile.fits = keep["fits"]
 	Profile.target = keep["target"]
 	Scrap.bank = keep["bank"]
+	Scrap.changed.emit()
+
+## Pierwsza wizyta E7 (UPGRADES_CLARITY_PLAN.md P7, D10): karta „Jak ulepszać broń” raz na postać — przy otwarciu ławy z próbką w banku,
+## dwie drogi i słownik etapów, [ENTER] zamyka, drugi raz nie wraca; bez próbek i części z pracowni nie wychodzi; ten sam schemat w kodeksie.
+func _upgrade_guide() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep := {"samples": Scrap.samples, "parts": Scrap.parts.duplicate(), "found": Scrap.found.duplicate(),
+		"research": Scrap.research.duplicate(), "schematics": Scrap.schematics.duplicate()}
+	check("E7: test headless bez flagi — karta nie jest należna (nie zasłania innych testów)", not Upgrades.guide_due())
+	Upgrades.guide_in_tests = true
+	Profile.seen.erase(Upgrades.GUIDE_KEY)
+	Scrap.samples = 0
+	Scrap.found.clear()
+	Scrap.research.clear()
+	Scrap.schematics.clear()
+	for id in Scrap.parts.keys():
+		if Scrap.is_lab_part(String(id)):
+			Scrap.parts.erase(id)
+	check("E7: bez próbek i części z pracowni karta nie jest należna", not Upgrades.guide_due())
+	station("workshop")
+	await frames()
+	ui.open("bench")
+	await frames(2)
+	check("E7: ława bez próbek — bez karty", not ui._guide.visible)
+	ui.close()
+	Scrap.samples = 1
+	check("E7: pierwsza próbka w banku — karta należna", Upgrades.guide_due())
+	ui.open("bench")
+	await frames(3)
+	var g = ui._guide
+	var heads: Array = (g.paths as Array).map(func(p: Array) -> String: return String(p[0]))
+	var words: Array = (g.stages as Array).map(func(s: Array) -> String: return String(s[0]))
+	check("E7: karta „Jak ulepszać broń” na ławie — drogi %s, %d etapów" % [str(heads), words.size()], g.visible and heads.size() == 2
+		and words.size() == Upgrades.Stage.size() and words.has(Upgrades.stage_word(Upgrades.Stage.BUY)) and words.has(Upgrades.stage_word(Upgrades.Stage.FITTED)))
+	var r: Rect2 = g.get_global_rect()
+	var vp := Rect2(Vector2.ZERO, ui.get_viewport_rect().size)
+	check("E7: karta na środku ekranu i w nim mieści się (%s w %s)" % [r, vp], vp.encloses(r.grow(-1.0)) and absf(r.get_center().x - vp.get_center().x) < 4.0)
+	check("E7: znacznik w profilu ustawiony przy pokazaniu", Profile.seen.has(Upgrades.GUIDE_KEY) and not Upgrades.guide_due())
+	var sel_before: int = ui._sel
+	ui._input(_key_event("menu_down", true))
+	check("E7: inny klawisz przy karcie nic nie robi (wybór %d → %d)" % [sel_before, ui._sel], g.visible and ui._sel == sel_before)
+	ui._input(_key_event("menu_accept", true))
+	check("E7: [ENTER] zamyka kartę, panel zostaje", not g.visible and ui._open)
+	ui.close()
+	ui.open("lab")
+	await frames(2)
+	check("E7: drugi raz (pracownia) karta nie wraca", not ui._guide.visible)
+	ui.close()
+	var e: Dictionary = Codex.arsenal()[0]
+	check("E7: kodeks — pierwszy wpis arsenału to „%s” z drogami i słownikiem" % e.get("title", "?"), bool(e.get("guide", false))
+		and String(e["text"]).contains(Upgrades.stage_word(Upgrades.Stage.MACHINING)) and String(e["group"]) == "GUIDE")
+	Upgrades.guide_in_tests = false
+	Scrap.samples = keep["samples"]
+	Scrap.parts = keep["parts"]
+	Scrap.found = keep["found"]
+	Scrap.research = keep["research"]
+	Scrap.schematics = keep["schematics"]
 	Scrap.changed.emit()
 
 func _bench_clarity() -> void:
