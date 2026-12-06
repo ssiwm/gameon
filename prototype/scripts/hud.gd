@@ -1774,6 +1774,9 @@ func _drive_warning() -> void:
 func _cabinet_view() -> bool:
 	if _player == null or _player.weapons == null:
 		return false
+	var fpm = _player.get("fp")                       # szafa strzelnicy (range_locker.gd): ta sama karta zbrojowni z boku
+	if fpm != null and is_instance_valid(fpm) and bool(fpm.get("locker_open")):
+		return true
 	var it = _player.weapons.inspect_item
 	return it != null and is_instance_valid(it) and (it as Node).has_meta("cabinet")
 

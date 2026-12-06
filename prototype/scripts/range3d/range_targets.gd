@@ -238,6 +238,12 @@ func _on_mover_hit() -> void:
 	view._burst(p + Vector3(0, 0, 0.01), Vector3(0, 0, 1), Color(1.0, 0.72, 0.3), 14, 3.5)
 	view._play3d("plate_ring", 4, p, 0.0, 0.05)
 
+## Napisy tablic (papier, ruchomy cel, porównanie grup) — chowane przy otwartej karcie szafy (range_view.gd, ARMORY_CLARITY_PLAN.md D11).
+func show_labels(on: bool) -> void:
+	for l in [_paper_lbl, _mover_lbl, _cmp_lbl]:
+		if l != null:
+			(l as Label3D).visible = on
+
 func _label(pos: Vector3, size: int) -> Label3D:
 	var l := Label3D.new()
 	l.font_size = size

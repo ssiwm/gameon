@@ -2,7 +2,8 @@ extends PanelContainer
 ## Karta zbrojowni (ARMORY_CLARITY_PLAN.md Z1, D1–D5, D13): ta sama karta co stanowiska Kryjówki — tabliczka znamionowa, zakładki teczki,
 ## papierowa KSIĄŻKA WYDAŃ BRONI, wiersz na broń z jednym stanem, paski porównania z bronią, którą zastąpisz, pasek akcji z dwoma celami
 ## i taśma z klawiszami. Gablota (`cabinet`) — zakładki I · II · III i trzy wiersze; broń na ziemi ([H], D13) — sama broń, bez zakładek
-## i wierszy. Tylko obraz: wybór rzędu, gabloty i slotu oraz wzięcie idą jak dotąd przez weapon_controller.gd (sygnały niżej łapie
+## i wierszy; szafa strzelnicy (D11, range3d/range_locker.gd) — własne zakładki BROŃ / CZĘŚCI, wiersze i przyciski przez klucze `plate`, `tabs`,
+## `form`, `note`, `buttons`, `tape` (niżej w `fill`). Tylko obraz: wybór rzędu, gabloty i slotu oraz wzięcie idą jak dotąd przez weapon_controller.gd (sygnały niżej łapie
 ## weapon_inspect.gd). Karta mieszka w weapon_inspect.gd, nie w workshop_ui.gd (odstępstwo od D1 — plan §6).
 
 signal row_picked(row: int)
@@ -252,14 +253,21 @@ static func cap(id: String) -> String:
 # ---------------------------------------------------------------- wypełnianie
 
 ## `info`: słownik z weapon_inspect.gd — wid, def, hand, cmp_def, locked, carried, rows, row, cabinet, cabinets, target, loadout, rounds,
-## who, issued_to.
+## who, issued_to. Szafa strzelnicy nadpisuje części karty: `plate` [kod, tytuł, podpis], `tabs` (nazwy zakładek) + `tab` (zapalona)
+## + `tab_off` (wyszarzone), `form` (tytuł formularza), wiersze z `text` / `state` [tekst, kolor], `note`, `cmp_head` + `force_vs`
+## (porównanie z `cmp_def` mimo tej samej broni), `buttons` [{text, style, disabled}] zamiast przycisków wzięcia i `tape` (kawałki taśmy).
 func fill(info: Dictionary) -> void:
 	var cab := int(info.get("cabinet", -1))
 	var in_cab := cab >= 0
 	var d: WeaponDef = info["def"]
 	var wid := int(info["wid"])
 	# tabliczka: numer gabloty, ZBROJOWNIA, grupa · gablota n z N; broń na ziemi — oględziny polowe
-	if in_cab:
+	if info.has("plate"):
+		var pl: Array = info["plate"]
+		plate.code.text = String(pl[0])
+		title.text = String(pl[1])
+		plate.sub.text = String(pl[2])
+	elif in_cab:
 		var g: Array = GROUPS[cab] if cab < GROUPS.size() else ["", ""]
 		plate.code.text = ROMAN[cab % ROMAN.size()]
 		title.text = tr("ARMORY")
@@ -269,26 +277,34 @@ func fill(info: Dictionary) -> void:
 		title.text = tr("FIELD INSPECTION")
 		plate.sub.text = tr("FOUND ON THE GROUND")
 	plate.sub.visible = plate.sub.text != ""
-	# zakładki gablot
-	var n_cab := int(info.get("cabinets", 0)) if in_cab else 0
-	if tabs.size() != n_cab:
+	# zakładki: gablot (I · KARABINY …) albo własne (szafa strzelnicy: BROŃ / CZĘŚCI)
+	var names: Array = info.get("tabs", [])
+	var lit := int(info.get("tab", cab))
+	if names.is_empty() and in_cab:
+		for i in int(info.get("cabinets", 0)):
+			var g2: Array = GROUPS[i] if i < GROUPS.size() else ["", ""]
+			names.append(ROMAN[i % ROMAN.size()] + ("  ·  " + tr(String(g2[0])) if String(g2[0]) != "" else ""))
+	if tabs.size() != names.size():
 		for t in tabs:
 			(t as Node).queue_free()
 		tabs.clear()
-		for i in n_cab:
+		for i in names.size():
 			var tab := Widgets.FolderTab.new()
 			tab.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			tab.focus_mode = Control.FOCUS_NONE
 			tab.pressed.connect(func() -> void: tab_picked.emit(i))
 			tab_row.add_child(tab)
 			tabs.append(tab)
+	var off: Array = info.get("tab_off", [])
 	for i in tabs.size():
-		var g2: Array = GROUPS[i] if i < GROUPS.size() else ["", ""]
-		(tabs[i] as Button).text = ROMAN[i % ROMAN.size()] + ("  ·  " + tr(String(g2[0])) if String(g2[0]) != "" else "")
-		(tabs[i] as Widgets.FolderTab).set_lit(i == cab)
-	tab_row.visible = in_cab
-	form.put(tr("WEAPON ISSUE BOOK") if in_cab else tr("FIELD INSPECTION CARD"), String(info.get("who", "")))
+		(tabs[i] as Button).text = String(names[i])
+		(tabs[i] as Button).disabled = i < off.size() and bool(off[i])
+		(tabs[i] as Button).modulate.a = 0.45 if (tabs[i] as Button).disabled else 1.0      # broń bez części: zakładka CZĘŚCI wyszarzona
+		(tabs[i] as Widgets.FolderTab).set_lit(i == lit)
+	tab_row.visible = not names.is_empty()
+	form.put(String(info["form"]) if info.has("form") else (tr("WEAPON ISSUE BOOK") if in_cab else tr("FIELD INSPECTION CARD")), String(info.get("who", "")))
 	_fill_rows(info.get("rows", []), int(info.get("row", -1)), info)
-	rows.visible = in_cab
+	rows.visible = rows.get_child_count() > 0
 	# broń: nazwa, rodzaj i kaliber w jednej linii, jedno zdanie
 	name_label.text = String(d.name)
 	var kind := tr(Codex._slot_name(d))
@@ -296,7 +312,7 @@ func fill(info: Dictionary) -> void:
 		kind += "  ·  " + tr(Ammo.name_of(String(d.caliber), int(d.ammo)))
 	kind_label.text = kind
 	var notes: Array = Codex.WEAPON_TEXT.get(String(d.key), ["", ""])
-	note.text = sentence(String(notes[0]))
+	note.text = String(info["note"]) if info.has("note") else sentence(String(notes[0]))
 	note.visible = note.text != ""
 	var condition := Profile.condition(String(d.key))
 	warn.text = tr("Condition %d%% — it will jam. Service it at the cleaning table.") % int(condition) \
@@ -304,12 +320,14 @@ func fill(info: Dictionary) -> void:
 	warn.visible = warn.text != ""
 	_fill_compare(info)
 	_fill_actions(info)
-	tape.text = StationKit.tape_text(_tape_text(info))
+	tape.text = StationKit.tape_text("   ·   ".join(info["tape"]) if info.has("tape") else _tape_text(info))
 
 func _row_state(r: Dictionary, info: Dictionary) -> Array:
+	if r.has("state"):
+		return r["state"]
 	var w := int(r["weapon"])
 	var loadout: Array = info.get("loadout", [])
-	if String(r["issued"]) != "":
+	if String(r.get("issued", "")) != "":
 		return [tr("with %s · back after the mission") % String(r["issued"]), UiTheme.INK_MUTED]
 	if bool(r["locked"]):
 		return [lock_short(w), UiTheme.INK_PRICE if not Scrap.is_later(w) else UiTheme.INK_MUTED]
@@ -350,9 +368,9 @@ func _fill_rows(list: Array, selected: int, info: Dictionary) -> void:
 		var b := rows.get_child(i) as Button
 		b.set_meta("row", int(r["slot"]))
 		var sel := int(r["slot"]) == selected
-		var issued := String(r["issued"]) != ""
+		var issued := String(r.get("issued", "")) != ""
 		var state := _row_state(r, info)
-		b.text = String(Weapons.def(int(r["weapon"])).name)
+		b.text = String(r["text"]) if r.has("text") else String(Weapons.def(int(r["weapon"])).name)
 		b.disabled = issued
 		var col := UiTheme.INK_MUTED if issued else UiTheme.INK
 		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
@@ -382,7 +400,10 @@ func _fill_compare(info: Dictionary) -> void:
 	var other: WeaponDef = info.get("cmp_def")
 	var hand := int(info.get("hand", -1))
 	var vs := other != null and Weapons.is_valid(hand) and hand != int(info["wid"]) and not bool(info.get("carried", false))
-	if vs:
+	vs = vs or (other != null and bool(info.get("force_vs", false)))
+	if info.has("cmp_head"):
+		cmp_head.text = String(info["cmp_head"])
+	elif vs:
 		var target := int(info.get("target", 0))
 		var at := (info.get("loadout", []) as Array).find(hand)
 		cmp_head.text = tr("COMPARED WITH %s · SLOT %d") % [String(other.name), (at if at >= 0 else target) + 1] \
@@ -409,6 +430,18 @@ func _fill_compare(info: Dictionary) -> void:
 		compare.add_child(Widgets.CompareRow.new(tr(String(s[0])), fb, fa, String(s[2]), col))
 
 func _fill_actions(info: Dictionary) -> void:
+	if info.has("buttons"):                              # szafa strzelnicy: własne akcje (sygnał take_picked z indeksem przycisku)
+		var bl: Array = info["buttons"]
+		for i in 2:
+			var b := take_btns[i] as Button
+			b.visible = i < bl.size()
+			if b.visible:
+				var bd: Dictionary = bl[i]
+				b.text = String(bd["text"])
+				b.disabled = bool(bd.get("disabled", false))
+				dress_action(b, String(bd.get("style", "ready")))
+		take.visible = false
+		return
 	var d: WeaponDef = info["def"]
 	var wid := int(info["wid"])
 	var loadout: Array = info.get("loadout", [])

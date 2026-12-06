@@ -319,7 +319,7 @@ godot --headless --path . -- --host --enemytest --autoquit=150
 
 # strzelnica FPP (RANGE_FPS_PLAN.md): drzwi w kryjówce i parkowanie postaci, blachy przez kontroler broni, podrzut, amunicja ćwiczebna,
 # oparcie przy ławie, wynik na tablicy drużyny przez serwer (odrzuca niewiarygodne), przyrządy z modelu w osi kamery, ćwiczenie z przeładowaniem,
-# rekordy osobiste, porównanie grup na papierze, szafa z bronią, wyjście (linie [RANGE-TEST], kod wyjścia 0 = OK, ~30 s)
+# rekordy osobiste, porównanie grup na papierze, szafa z bronią (karta zbrojowni BROŃ / CZĘŚCI, kamera szafy), wyjście (linie [RANGE-TEST], kod wyjścia 0 = OK, ~30 s)
 godot --headless --path . -- --host --rangetest --autoquit=60
 
 # test wipe: wszyscy padają → restart misji po 3 s (działa też z klientem)
