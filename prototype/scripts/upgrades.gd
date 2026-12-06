@@ -45,7 +45,7 @@ const DELTA_FIELDS := {
 	"charge_time": ["Charge time", "s", "speed"], "mass": ["Mass", "kg", "speed"], "pierce": ["Penetration", "n", "piercing"],
 	"wall_pierce": ["Wall penetration", "m", "piercing"], "heat_gain": ["Heating", "pct", "special"], "barrel_heat": ["Heating", "pct", "special"],
 	"stun": ["Stun duration", "s", "power"], "knock": ["Impact push speed", "pct", "power"], "ignite": ["Burn duration", "s", "power"],
-	"blast_radius": ["Blast radius", "pct", "power"], "cluster": ["Cluster bomblets", "n", "power"], "auto": ["Automatic fire", "bool", ""],
+	"blast_radius": ["Blast radius", "pct", "power"], "arc_deg": ["Swing half arc", "pct", "range"], "cluster": ["Cluster bomblets", "n", "power"], "auto": ["Automatic fire", "bool", ""],
 }
 ## Pola bez własnego wiersza: liczą się w polu złożonym (`dmg`, `range`) albo w innym wierszu (tłumik → hałas).
 const DELTA_SKIP := ["suppressor"]
@@ -477,3 +477,62 @@ static func trivial_text(rows: Array) -> String:
 		if is_trivial(c):
 			bits.append("%s %s" % [String(c["label"]).to_lower(), String(c["text"])])
 	return ", ".join(bits)
+
+# ---------------------------------------------------------------- zalecane zestawy (E6, D6)
+
+## Zmiany zestawu `ids` broni `key` względem fabrycznej (Upgrades.changes; nabój standardowy).
+static func build_changes(key: String, ids: Array) -> Array:
+	var w := Weapons.index_of(key)
+	if w < 0:
+		return []
+	var before := Weapons.def_build(w, Weapons.build_of(0, Parts.encode(key, {})))
+	var after := Weapons.def_build(w, Weapons.build_of(0, Parts.encode_ids(key, ids)))
+	return changes(key, before, after)
+
+## Słowa roli zestawu w kolejności zysków (bez powtórzeń, nieprzetłumaczone).
+static func build_roles(key: String, ids: Array) -> Array:
+	var out: Array = []
+	for c: Dictionary in build_changes(key, ids):
+		var r := String(c["role"])
+		if int(c["kind"]) > 0 and r != "" and r != "special" and not out.has(r):
+			out.append(r)
+	return out
+
+## Nazwa zalecanego zestawu `i` broni `key`: słowo roli z największego zysku (CELNOŚĆ, CISZA…), wielkimi literami; drugi zestaw
+## bierze następne słowo, gdy pierwsze powtarza nazwę pierwszego zestawu.
+static func build_name(key: String, i: int) -> String:
+	var bl := Parts.builds_of(key)
+	if i < 0 or i >= bl.size():
+		return ""
+	var roles := build_roles(key, bl[i])
+	if i == 1 and not roles.is_empty() and bl.size() > 1:
+		var first := build_roles(key, bl[0])
+		if not first.is_empty() and String(roles[0]) == String(first[0]) and roles.size() > 1:
+			roles.pop_front()
+	return _tr(String(roles[0])).to_upper() if not roles.is_empty() else _tr("Set %d") % (i + 1)
+
+## Stan zalecanego zestawu `i` broni `key`: {ids, name, owned (drużyna ma), missing, scrap / samples (łączny koszt brakujących),
+## fitted (cały zestaw zamontowany u mnie), complete (drużyna ma wszystko)}.
+static func build_info(key: String, i: int) -> Dictionary:
+	var bl := Parts.builds_of(key)
+	if i < 0 or i >= bl.size():
+		return {}
+	var ids: Array = bl[i]
+	var owned: Array = []
+	var missing: Array = []
+	var scrap := 0
+	var samples := 0
+	var fitted := true
+	for id in ids:
+		var sid := String(id)
+		if Scrap.has_part(sid):
+			owned.append(sid)
+		else:
+			missing.append(sid)
+			var c := total_cost(sid)
+			scrap += int(c["scrap"])
+			samples += int(c["samples"])
+		if Profile.fitted(key, String(Parts.get_part(sid)["slot"])) != sid:
+			fitted = false
+	return {"ids": ids, "name": build_name(key, i), "owned": owned, "missing": missing, "scrap": scrap, "samples": samples,
+		"fitted": fitted, "complete": missing.is_empty()}

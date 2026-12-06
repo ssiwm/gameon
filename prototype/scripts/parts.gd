@@ -234,6 +234,27 @@ static func short_of(id: String) -> String:
 	var p := get_part(id)
 	return String(p.get("short", p.get("name", id)))
 
+## Zalecane zestawy (UPGRADES_CLARITY_PLAN.md E6, D6; wzór presetów Tarkova): dwa na broń, każdy z części tej broni, gniazdo raz.
+## Nazwa nie jest zapisana — to słowo roli z największego zysku zestawu względem fabrycznej broni (`Upgrades.build_name`).
+const BUILDS := {
+	"m83": [["m83_pbs1", "m83_rpk40", "m83_akms"], ["m83_drum75", "m83_rpkbar", "m83_hider"]],
+	"p64": [["p64_supp", "p64_match", "p64_ext"], ["p64_long", "p64_stock"]],
+	"spread12": [["sp12_drum30", "sp12_sawn", "sp12_ported"], ["sp12_choke", "sp12_box8"]],
+	"srut8": [["s8_slam", "s8_tube", "s8_carrier"], ["s8_pump", "s8_long"]],
+	"lr7": [["lr7_lens", "lr7_coil"], ["lr7_diffuser", "lr7_cell"]],
+	"hkm9": [["hkm_nozzle", "hkm_tank"], ["hkm_gel", "hkm_mix"]],
+	"gniew4": [["g4_heavy", "g4_loader"], ["g4_cluster", "g4_short"]],
+	"sokol6": [["f6_salvo", "f6_belt"], ["f6_seeker", "f6_belt"]],
+	"widmo1": [["w1_fast", "w1_cap"], ["w1_over", "w1_rails"]],
+	"ciegno6": [["c6_twin", "c6_bands"], ["c6_tether", "c6_bands"]],
+	"maczeta": [["mc_long", "mc_honed"], ["mc_short", "mc_exec"]],
+	"kilof": [["kf_heavy", "kf_sharp"], ["kf_seismic", "kf_sharp"]],
+}
+
+## Zalecane zestawy broni `key`: [[id części]] (puste — broń bez zestawów).
+static func builds_of(key: String) -> Array:
+	return BUILDS.get(key, []) as Array
+
 static func is_valid(id: String) -> bool:
 	return not get_part(id).is_empty()
 
@@ -443,4 +464,33 @@ static func validate(defs: Array) -> Array:
 				errs.append("części: %s nie ma kosztu (żaden modyfikator nie pogarsza broni)" % id)
 			if int(p.get("cost", 0)) <= 0:
 				errs.append("części: %s bez ceny" % id)
+	# zalecane zestawy (E6, D6): dwa na każdą broń z co najmniej dwoma gniazdami, tylko części tej broni, gniazdo raz, zestawy różne
+	for k in PARTS:
+		var bl := builds_of(String(k))
+		if slots_of(String(k)).size() >= 2 and bl.size() != 2:
+			errs.append("zestawy: %s ma %d zalecane zestawy zamiast 2" % [k, bl.size()])
+		if bl.size() == 2 and str(bl[0]) == str(bl[1]):
+			errs.append("zestawy: %s — oba zestawy takie same" % k)
+	errs.append_array(validate_builds(BUILDS))
+	return errs
+
+## Zestawy `builds` (jak BUILDS): znana broń, co najmniej 2 części tej broni, gniazdo raz.
+static func validate_builds(builds: Dictionary) -> Array:
+	var errs: Array = []
+	for k in builds:
+		if not PARTS.has(k):
+			errs.append("zestawy: nieznana broń '%s'" % k)
+			continue
+		for b in builds[k]:
+			var used := {}
+			if (b as Array).size() < 2:
+				errs.append("zestawy: %s — zestaw %s ma mniej niż 2 części" % [k, str(b)])
+			for id in b:
+				var p := get_part(String(id))
+				if p.is_empty() or String(p["weapon"]) != String(k):
+					errs.append("zestawy: %s — część '%s' nie jest częścią tej broni" % [k, id])
+					continue
+				if used.has(String(p["slot"])):
+					errs.append("zestawy: %s — gniazdo %s dwa razy w %s" % [k, p["slot"], str(b)])
+				used[String(p["slot"])] = true
 	return errs
