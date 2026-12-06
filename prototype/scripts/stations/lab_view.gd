@@ -265,7 +265,10 @@ func _on_machining_result(id: String, ok: bool, reason: String) -> void:
 		"serviced":
 			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
-			ui._say(tr("%s on the lathe — ready after the next mission.") % nm, UiTheme.OK)
+			if Scrap.chain_has(id):                                  # E3: pełna tokarka — schemat w kolejce, toczenie opłacone
+				ui._say(tr("%s queued — the lathe takes it when a slot is free.") % nm, UiTheme.OK)
+			else:
+				ui._say(tr("%s on the lathe — ready after the next mission.") % nm, UiTheme.OK)
 			ui._success_fx()
 		"poor":
 			ui._drum.broke()
@@ -295,14 +298,14 @@ func _on_research_result(id: String, ok: bool, reason: String) -> void:
 		"serviced":
 			ui._say(tr("This part was already replaced during this visit."), UiTheme.MUTED)
 		"ok":
-			ui._say(tr("%s: research started — ready after the next mission.") % nm, UiTheme.OK)
+			ui._say(tr("%s ordered — schematic after the next mission, part after the one after.") % nm, UiTheme.OK)
 			ui._success_fx()
 			_hear_jars()                                            # D2a: preparaty w słojach „słyszą” pracę pracowni (P3)
 		"samples":
 			ui._say(tr("Not enough samples (%d needed) — elites and bosses drop them.") % cost.x, UiTheme.DANGER)
 		"poor":
 			ui._drum.broke()
-			ui._say(tr("Not enough scrap (%d needed).") % cost.y, UiTheme.DANGER)
+			ui._say(tr("Not enough scrap (%d needed).") % Scrap.chain_price(id), UiTheme.DANGER)
 		"busy":
 			ui._say(tr_n("The lab is busy — %d project per mission.", "The lab is busy — %d projects per mission.", Scrap.LAB_SLOTS) % Scrap.LAB_SLOTS, UiTheme.MUTED)
 		"locked":
@@ -586,7 +589,7 @@ func hint(pad: bool) -> String:
 func _lab_hint(pad: bool, _nav: String) -> String:
 	var parts: Array = [tr("%s part") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))]
 	if ui._action != null and ui._action.visible and not ui._action.disabled and ui._action.modulate.a > 0.5 and String(ui._action.get_meta("st", "")) == "ready":
-		parts.append(tr("%s research") % ui._cap("menu_accept", pad))
+		parts.append(tr("%s order") % ui._cap("menu_accept", pad))
 	if ui._arms_list().size() > 1:
 		parts.append(tr("%s weapon") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
 	if Scrap.geodes > 0:
