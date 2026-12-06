@@ -35,7 +35,6 @@ const LabView := preload("res://scripts/stations/lab_view.gd")
 const LockerView := preload("res://scripts/stations/locker_view.gd")
 const CardFx := preload("res://scripts/stations/card_fx.gd")
 const BenchView := preload("res://scripts/stations/bench_view.gd")
-const ServiceArt := preload("res://scripts/station_service_art.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 
 const GOLD := Color(0.95, 0.8, 0.4)
@@ -114,7 +113,6 @@ const SERVICE_IDS := ["clean", "barrel", "springs"]
 const CARD_MAX_W := 0.64               ## R1.4: karta przy stanowisku z ujęciem zajmuje najwyżej tyle szerokości ekranu (reszta — stół)
 const CARD_MAX_W_BENCH := 0.4          ## BENCH_WORLD_PLAN.md B1: karta ARMS z boku — broń w imadle w szerszym pasie obok
 const BENCH_CARD_W := 570.0            ## stała szerokość karty ARMS (przed skalą): ta sama dla każdej broni, treść się w niej mieści
-const CARD_MAX_W_LOCKER := 0.46        ## LOCKER_PLAN.md L2: karta szafki węższa — szafka gracza w szerszym pasie (skala karty nie schodzi poniżej ×1)
 const CARD_EDGE := 24.0                ## odstęp karty z boku od krawędzi ekranu
 const StationShot := preload("res://scripts/station_shot.gd")
 const WorkBar := preload("res://scripts/stations/work_bar.gd")
@@ -155,27 +153,15 @@ var _look_sel := 0
 var _look_pal := 0                          ## wybrana paleta kolorów (Look.PALETTES) w zakładce LOOK
 var _pal_row: HBoxContainer
 var _pal_btns: Array = []
-var _look_tiles: Array = []
+var _look_tiles: Array = []           ## szafka: wiersze strojów na kartce (locker_view.gd `outfit_rows`)
 var _l_view: Control                  ## LookView (arkusz 2D)
 var _l_view3: Control                 ## Look3DView (model 3D na żywo) — tworzony przy pierwszym użyciu
 var _l_box: VBoxContainer
-var _l_title: Label
-var _l_tag: Label
-var _l_text: Label
 var _l_action: Button
 var _perk_body: HBoxContainer
 var _perk_sel := 0
 var _perk_slot := 0
-var _perk_tiles: Array = []
-var _slot_chips: Array = []           ## [{root, icon, name, sub}] dla dwóch slotów
-var _lvl_label: Label
-var _lvl_bar: LevelBar
-var _xp_label: Label
-var _p_icon: PerkIcon
-var _p_title: Label
-var _p_tag: Label
-var _p_stats: GridContainer
-var _p_text: Label
+var _perk_tiles: Array = []           ## szafka: wiersze perków na kartce (locker_view.gd `perk_rows`)
 var _p_action: Button
 var _remembered: Dictionary = {}      ## osobny wybór broni dla każdego stanowiska
 var _claiming := false
@@ -229,14 +215,7 @@ var _printout: PanelContainer         ## pracownia: odczyt części na wydruku (
 var _printout_head: Label
 var _blueprint: Control               ## tokarka: rysunek części z drukarki
 var _hold_clean := false              ## czyszczenie trzymane klawiszem: puszczenie przerywa
-var _perk_paper: PanelContainer       ## szafka: strona książeczki (SCRAWL) z opisem perka
-var _book_stamps: Control             ## szafka: pieczątki poziomów w książeczce
-var _book_photo: Control              ## szafka: dawniej zdjęcie postaci w książeczce — od LOCKER_PLAN.md L2 null
-var _book_stamp: Label                ## szafka: blaszka nieśmiertelnika (numer szafki, kryptonim, P1–P4)
-var _book_portrait: Control           ## szafka: portret ze stroju na nieśmiertelniku (result_screen.gd Portrait)
-var _p_vu: HBoxContainer              ## szafka: VU perka zmieniającego hałas (krzyk)
-var _p_vu_meter: VuMeter
-var _p_vu_text: Label
+var _perk_paper: PanelContainer       ## szafka: kartka KSIĄŻECZKI WOJSKOWEJ (zakładka PERKI, LOCKER_CLARITY_PLAN.md K1)
 var _d_stage: Control                 ## ława 3D: wybrana broń z częściami, część spod kursora świeci i wysuwa się z gniazda (gun_stage.gd)
 var _d_title: Label
 var _d_tag: Label
@@ -388,6 +367,7 @@ func _ready() -> void:
 	add_child(_world_slots)
 	_v_service.build_labels()                                # K5: etykiety czynności nad bronią na stole konserwacji
 	_v_supply.build_item_labels()                            # Z5: etykiety przedmiotów zaopatrzenia na blacie ławy
+	_v_locker.build_world_labels()                           # LOCKER_CLARITY_PLAN.md K3: etykiety naszywek i stroju w szafce
 	_v_lab.build_lathe_labels()                              # LATHE_CLARITY_PLAN.md L3: „TOKARKA n / 2” i zlecenia przy wałkach
 	_world_tag = PanelContainer.new()                        # B2: karteczka zmian przy części leżącej na filcu
 	_world_tag.add_theme_stylebox_override("panel", UiTheme.paper_box())
@@ -461,12 +441,6 @@ func _refresh_look() -> void:
 	_v_locker._refresh_look()
 func _build_perks() -> HBoxContainer:
 	return _v_locker._build_perks()
-func _make_perk_tile(id: String, idx: int) -> PerkTile:
-	return _v_locker._make_perk_tile(id, idx)
-func _make_slot_chip(si: int) -> Control:
-	return _v_locker._make_slot_chip(si)
-func _build_perk_detail() -> Control:
-	return _v_locker._build_perk_detail()
 func _select_perk(i: int) -> void:
 	_v_locker._select_perk(i)
 func _perk_slot_of(id: String) -> int:
@@ -677,8 +651,10 @@ func open(mode := "bench") -> void:
 	_plate.set_station(_mode)
 	_arrange_supplies()
 	for pi in _page_btns.size():
-		(_page_btns[pi] as Button).visible = (MODE_PAGES[_mode] as Array).has(pi) and (MODE_PAGES[_mode] as Array).size() > 1
+		(_page_btns[pi] as Button).visible = (MODE_PAGES[_mode] as Array).has(pi) and (MODE_PAGES[_mode] as Array).size() > 1 and _mode != "locker"
 		(_page_btns[pi] as Button).text = ["ARMS", "SUPPLIES", "PERKS", "LOOK"][pi]
+	_drum_plate.visible = _mode != "locker"                # LOCKER_CLARITY_PLAN.md D1: na szafce nic nie kosztuje złomu
+	_v_locker.tall = 0.0
 	if _mode == "lathe":
 		_lathe_tabs()
 	_msg.text = ""
@@ -804,6 +780,7 @@ func close() -> void:
 		return
 	_v_service.hide_labels()
 	_v_supply.hide_items()                                   # Z5: blat ławy bez przedmiotów zaopatrzenia
+	_v_locker.hide_world()                                   # K3: szafka pokazuje to, co gracz nosi
 	_unbind_station()
 	if _mode == "locker":
 		_station_sound("locker_close", 1, -4.0)           # przed `_set_working("")` — dźwięk jeszcze przy szafkach
@@ -858,8 +835,9 @@ func _process(delta: float) -> void:
 	# LATHE_CLARITY_PLAN.md L1: tokarka też — tokarka (szlifierka) od frontu w szerszym pasie obok karty
 	# LAB_CLARITY_PLAN.md P1: pracownia jak tokarka — biurko od frontu obok karty; PRESS_CLARITY_PLAN.md P1: prasa tak samo
 	# PYRO_CLARITY_PLAN.md P1: stół pirotechniczny jak prasa
-	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode in ["lathe", "lab", "press", "pyro"]
-	var fit_w := size.x * (CARD_MAX_W_LOCKER if _mode == "locker" else (CARD_MAX_W_BENCH if side else CARD_MAX_W)) if aside else size.x - 48.0
+	# LOCKER_CLARITY_PLAN.md K1: szafka też — otwarta szafka gracza w szerszym pasie obok karty
+	var side := immersive or (_mode == "service" and _page == 0) or sup_side or _mode in ["lathe", "lab", "press", "pyro", "locker"]
+	var fit_w := size.x * (CARD_MAX_W_BENCH if side else CARD_MAX_W) if aside else size.x - 48.0
 	# karta ARMS ma jedną szerokość dla każdej broni (dawniej rosła z treścią — M-83 z długim nabojem i kreskami szersza od reszty)
 	_card.custom_minimum_size.x = BENCH_CARD_W if side else 0.0
 	var card_scale := clampf(fit_w / maxf(1.0, _card.get_combined_minimum_size().x), 1.0, 1.4)
@@ -876,6 +854,10 @@ func _process(delta: float) -> void:
 			# PRESS_CLARITY_PLAN.md P1: karta zamówienia na wysokość treści (jak pracownia), bez skoku przy zmianie kalibru
 			_v_supply.press_tall = maxf(_v_supply.press_tall, body.get_combined_minimum_size().y)
 			tall = minf(tall, maxf(150.0, _v_supply.press_tall))
+		elif _mode == "locker" and body in [_perk_body, _look_body] and body.visible:
+			# K1: karta szafki na wysokość treści — największa z obu zakładek (TAB nie przesuwa paska akcji)
+			_v_locker.tall = maxf(_v_locker.tall, body.get_combined_minimum_size().y)
+			tall = minf(tall, maxf(150.0, _v_locker.tall))
 		(body.get_parent() as ScrollContainer).custom_minimum_size.y = tall
 	var overhead := maxf(118.0, _card.size.y - _workbench.size.y)
 	var bench_h := clampf(size.y / card_scale - overhead - 14.0, 190.0, 620.0)
@@ -911,6 +893,7 @@ func _process(delta: float) -> void:
 	_world_preview(immersive and not work_mode() and _insp_k <= 0.0)
 	_v_service.sync_labels()
 	_v_supply.sync_items()
+	_v_locker.sync_world()
 	_v_lab.sync_lathe_labels()
 
 func _exit_tree() -> void:
@@ -1027,23 +1010,18 @@ func _input(event: InputEvent) -> void:
 			else:
 				close()
 	elif _page == 3:
-		if step != 0 and _look_sel + step >= 0 and _look_sel + step < Look.GENDERS.size() * Look.OUTFITS.size():
-			_look_sel += step
-			Audio.play("ui_click", Audio.BUS_UI, -14.0)
-			_refresh()
+		# LOCKER_CLARITY_PLAN.md D9: W / S strój, A / D kolor, 1 / 2 sylwetka
+		if _v_locker.look_key(event):
+			pass
 		elif accept:
-			_act_look()
+			if _v_locker.look_can_act():
+				_act_look()
 		elif back:
 			close()
 	elif _page == 2:
-		if step != 0 and _perk_sel + step >= 0 and _perk_sel + step < Perks.ORDER.size():
-			_perk_sel += step
-			Audio.play("ui_click", Audio.BUS_UI, -14.0)
-			_refresh()
-		elif event.is_action_pressed("menu_slot_1") or event.is_action_pressed("menu_slot_2"):
-			_perk_slot = 0 if event.is_action_pressed("menu_slot_1") else 1
-			Audio.play("ui_click", Audio.BUS_UI, -14.0)
-			_refresh()
+		# D9: W / S perk, 1 / 2 slot
+		if _v_locker.perk_key(event):
+			pass
 		elif accept:
 			_act_perk()
 		elif back:
@@ -1175,7 +1153,7 @@ func _set_act(a: String) -> void:
 ## Karta jako druk na podkładce (SERVICE_WORK_PLAN.md E2, E4): konserwacja, pracownia i strona ARMS ławy.
 func _clipboard() -> bool:
 	# Z1: ZAOPATRZENIE ławy na tej samej podkładce co ARMS; L2: karta zlecenia tokarki; PRESS_CLARITY_PLAN.md P1: karta zamówienia prasy
-	return _mode in ["service", "lab", "bench", "lathe", "press", "pyro"]       # PYRO_CLARITY_PLAN.md P1: karta wydania pirotechniki
+	return _mode in ["service", "lab", "bench", "lathe", "press", "pyro", "locker"]       # PYRO_CLARITY_PLAN.md P1; LOCKER_CLARITY_PLAN.md D1
 
 ## Ktoś dołączył (player.gd `_on_synced`): trwające czyszczenie broni palnej idzie jeszcze raz, z tym, ile już minęło.
 func resend_act() -> void:
@@ -1224,7 +1202,7 @@ func _refresh() -> void:
 			_dress_action(b)
 		# BENCH_CLARITY_PLAN.md C4 / SERVICE_CLARITY_PLAN.md K4 / SUPPLY_CLARITY_PLAN.md Z4: taśma ławy, konserwacji i zaopatrzenia zależy od
 		# tego, czy czynność jest możliwa — odświeżana razem z kartą (po pasku akcji)
-		if (_mode == "bench" and _page == 0) or _mode in ["service", "lathe", "lab"] or _page == 1:
+		if (_mode == "bench" and _page == 0) or _mode in ["service", "lathe", "lab", "locker"] or _page == 1:
 			_hint.text = StationKit.tape_text(_controls_hint())
 
 func _refresh_body() -> void:
@@ -1243,7 +1221,7 @@ func _refresh_body() -> void:
 	# Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze); tokarka (L2) — zakładki TOKARKA / SZLIFIERKA pod tabliczką
 	_header_rows((_mode == "bench" and _workbench.world) or _mode == "lathe")
 	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka), konserwacja (K1) i tokarka mają szerokość karty ARMS
-	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) or _mode in ["press", "pyro"] else 606.0
+	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) or _mode in ["press", "pyro", "locker"] else 606.0
 	_workbench.stage.set_rendering(immersive and not _workbench.world)
 	_hint.text = StationKit.tape_text(_controls_hint())
 	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())

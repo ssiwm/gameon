@@ -19,6 +19,7 @@ const StationKit := preload("res://scripts/station_kit.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
 const Perks := preload("res://scripts/perks.gd")
+const Look := preload("res://scripts/look.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const Codex := preload("res://scripts/codex.gd")
 var total := 0
@@ -2674,34 +2675,54 @@ func _lockers() -> void:
 		var plate := (sl.doors[0] as Node3D).find_children("*", "Label3D", false, false)
 		if plate.is_empty() or (plate[0] as Label3D).text != "SZCZUR":
 			fails.append("brak wizytówki z kryptonimem na drzwiach P1")
-		var extra := 0                                            # LOCKER_PLAN.md L0: bez naszywek — na drzwiach tylko wizytówka (i kartka R4)
+		var extra := 0                                            # na drzwiach: wizytówka, kartka R4 i zestaw K3 („Kit”) — nic więcej
 		for c in (sl.doors[0] as Node3D).get_children():
-			if c is Node3D and not (c is Label3D) and c != sl.door_note and not String(c.name).begins_with("door"):
+			if c is Node3D and not (c is Label3D) and c != sl.door_note and not String(c.name).begins_with("door") and String(c.name) != "Kit":
 				extra += 1
 		if extra > 0 or r.find_child("Patches", false, false) != null:
-			fails.append("naszywki w świecie (%d) — miały zniknąć (L0)" % extra)
-		var hung := r.find_child("Hung", false, false)        # L3: kurtka na wieszaku w każdej szafce, wąsko w świetle wnętrza
-		var per: int = SS.HUNG_SLOTS.size()
+			fails.append("obce węzły na drzwiach P1 (%d)" % extra)
+		var kit := (sl.doors[0] as Node3D).get_node_or_null("Kit") as Node3D   # LOCKER_CLARITY_PLAN.md K3 (D6): naszywki założonych perków, nieśmiertelnik
+		if kit == null or kit.get_node_or_null("Patch0") == null or kit.get_node_or_null("Patch1") == null or kit.get_node_or_null("Velcro0") == null:
+			fails.append("brak naszywek założonych perków na drzwiach P1 (K3)")
+		var tag := kit.find_child("TagText", true, false) as Label3D if kit != null else null
+		if tag == null or tag.text != "SZCZUR":
+			fails.append("brak nieśmiertelnika z kryptonimem na drzwiach P1 (K3)")
+		for i in range(1, 4):
+			var k2 := (sl.doors[i] as Node3D).get_node_or_null("Kit") as Node3D
+			if k2 != null and k2.get_child_count() > 0:
+				fails.append("naszywki albo nieśmiertelnik w pustej szafce P%d" % (i + 1))
+		var hung := r.find_child("Hung", false, false)        # L3 / K3: dwie kurtki na drążku (noszona z przodu), hazmat złożony na półce
 		var js: Array = []
+		var hz: Array = []
 		if hung != null:
 			for gi in hung.get_child_count():
 				for j in hung.get_child(gi).get_children():
-					js.append([gi, j])
-		if js.size() != 4 * per:
-			fails.append("kurtki w szafkach: %d (L3)" % js.size())
+					(hz if String(j.name) == "Outfit_hazmat" else js).append([gi, j])
+		if js.size() != 4 * SS.HUNG_SLOTS.size() or hz.size() != 4:
+			fails.append("kurtki w szafkach: %d, hazmaty: %d (K3)" % [js.size(), hz.size()])
 		else:
 			if not (hung.get_node("L0") as Node3D).visible or (hung.get_node("L1") as Node3D).visible:
 				fails.append("kurtki widoczne nie tylko w otwartej szafce P1")
+			var worn := Look.outfit_id(Profile.look)
+			var g0 := hung.get_node("L0")
+			if worn != "hazmat" and (g0.get_node("Outfit_" + worn) as Node3D).position.x < (g0.get_node("Outfit_" + ("medic" if worn == "scavenger" else "scavenger")) as Node3D).position.x:
+				fails.append("noszony strój (%s) nie wisi z przodu (K3)" % worn)
 			for e in js:                                     # długość HUNG_H, w obrysie swojej szafki (szerokość i głębia)
 				var i: int = e[0]
-				var k: int = i * per
 				var j := e[1] as Node3D
 				var bb: AABB = j.transform * SS._mesh_box(j)
 				var x0 := (SS.LOCKER_X0 + float(i) * SS.LOCKER_W) * SS.PX
 				var zb := -(SS.LOCKER_BACK_PX) * SS.PX
 				if absf(bb.size.y - SS.HUNG_H) > 0.01 or bb.position.x < x0 + 0.008 or bb.end.x > x0 + SS.LOCKER_W * SS.PX - 0.008 						or bb.position.z < zb or bb.end.z > zb + 0.45:
-					fails.append("kurtka %d w szafce %d: długość %.2f, x %.3f–%.3f (szafka %.3f–%.3f), z %.3f–%.3f" % [k, i, bb.size.y,
+					fails.append("%s w szafce %d: długość %.2f, x %.3f–%.3f (szafka %.3f–%.3f), z %.3f–%.3f" % [j.name, i, bb.size.y,
 							bb.position.x, bb.end.x, x0, x0 + SS.LOCKER_W * SS.PX, bb.position.z, bb.end.z])
+			for e in hz:                                     # na półce: spód na wierzchu półki, w obrysie szafki
+				var i: int = e[0]
+				var h := e[1] as Node3D
+				var bb := SS._bounds_in(h, h.get_parent() as Node3D)
+				var x0 := (SS.LOCKER_X0 + float(i) * SS.LOCKER_W) * SS.PX
+				if absf(bb.position.y - SS.SHELF_Y * SS.PX) > 0.01 or bb.position.x < x0 or bb.end.x > x0 + SS.LOCKER_W * SS.PX:
+					fails.append("hazmat w szafce %d: spód %.3f (półka %.3f), x %.3f–%.3f" % [i, bb.position.y, SS.SHELF_Y * SS.PX, bb.position.x, bb.end.x])
 		if sl.inner_lights.is_empty() or (sl.inner_lights[0] as OmniLight3D).light_energy <= 0.0:
 			fails.append("brak światła we wnętrzu otwartej szafki (L3)")
 	# L1: postać przodem do szafki (w lewo) i poza kadrem — pod kartą; szafka gracza w wolnym pasie
@@ -2731,7 +2752,7 @@ func _lockers() -> void:
 	Profile.equipped = saved["eq"]
 	Profile.xp = saved["xp"]
 	r.queue_free()
-	check("szafki (I6, LOCKER_PLAN.md L0–L1, L3): cztery drzwi, szafka P1 otwarta przy pracy, wizytówka, bez naszywek, kurtki na wieszakach i światło wnętrza, postać przodem do szafki i pod kartą, po zamknięciu zamknięta%s"
+	check("szafki (I6, LOCKER_PLAN.md L1, L3, LOCKER_CLARITY_PLAN.md K3): cztery drzwi, szafka P1 otwarta przy pracy, wizytówka, naszywki i nieśmiertelnik na drzwiach, kurtki na wieszakach (noszona z przodu), hazmat na półce, światło wnętrza, postać przodem do szafki i pod kartą, po zamknięciu zamknięta%s"
 		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
 
@@ -3415,21 +3436,50 @@ func _service_card() -> void:
 	ui._refresh()
 	check("broń sprawna: zalecenie bez pracy, zakładka bez czerwonego rogu", int(ui._service_advice(Weapons.M83)["level"]) == -1 and not m83_tab.urgent)
 	ui.close()
-	# E3 (ST-07): szafka — drzwi, książeczka z pieczątkami poziomów, zdjęcie, naszywki ze ściegiem, zablokowany perk w folii, rzepy
+	# LOCKER_CLARITY_PLAN.md K1–K2, K5: szafka jako karta formularza — zakładki teczki, stała szerokość, bez licznika złomu, jeden stan na wiersz
 	station("locker_station")
+	var keep_eq: Array = Profile.equipped.duplicate()
+	var keep_xp: int = Profile.xp
+	Profile.xp = Profile.xp_for_level(7)
+	Profile.equipped = ["veteran", ""]
 	ui.open("locker")
+	var lv = ui._v_locker
 	ui._perk_sel = Perks.ORDER.find("quiet_steps")
+	ui._perk_slot = 1
 	ui._refresh()
-	var veteran = ui._perk_tiles[Perks.ORDER.find("veteran")]
-	check("szafka: pieczątki poziomów = poziom profilu (%d), pieczątka szafki zamiast zdjęcia (LOCKER_PLAN.md L2)" % Profile.level(),
-		ui._book_stamps.level == Profile.level() and ui._book_photo == null and ui._book_stamp != null and ui._book_stamp.text.contains("P")
-		and ui._book_portrait != null)
-	check("szafka: naszywki ze ściegiem, zablokowany perk w folii", ui._perk_tiles.all(func(t) -> bool: return t.has_meta("stitch"))
-		and bool(veteran.get_meta("stitch").foil) == not Profile.is_unlocked("veteran"))
-	var prow: Array = ui._p_stats.get_children().map(func(c: Node) -> String: return (c as Label).text if c is Label else "")
-	check("szafka: Ciche kroki — wiersz biegu z mnożnikiem, bez VU (bieg nie przebija wygaszania)", prow.has(tr("Running")) and prow.any(func(s: String) -> bool: return s.contains("×0")) and not ui._p_vu.visible)
+	await frames(2)
+	var w_perks: float = ui._card.size.x
+	check("szafka K1: zakładki teczki PERKI / WYGLĄD (pierwsza zapalona), przyciski stron ukryte, bez licznika złomu",
+		lv.tabs.size() >= 2 and lv.tabs.all(func(t) -> bool: return t is Widgets.FolderTab) and ui._page == 2
+		and not ui._drum_plate.visible and ui._page_btns.all(func(b: Control) -> bool: return not b.visible))
+	var states: Array = Perks.ORDER.map(func(id) -> String: return String(lv.perk_state(String(id))[0]))
+	check("szafka K1 (D1): 8 wierszy perków, jeden stan w wierszu — Weteran „założony · slot 1”: %s" % ", ".join(states),
+		lv.perk_rows.size() == Perks.ORDER.size() and states[Perks.ORDER.find("veteran")] == tr("equipped · slot %d") % 1
+		and states[Perks.ORDER.find("quiet_steps")] == tr("available"))
+	check("szafka K1 (D3): slot 2 wolny i wybrany, slot 1 z Weteranem",
+		String(lv.slot_text(1)[0]).ends_with(tr("empty slot")) and String(lv.slot_text(0)[0]).ends_with(tr(Perks.display_name("veteran"))))
+	var eff: Array = lv.effects.get_children().map(func(c: Node) -> String: return (c as Widgets.FormRow).value.text if c is Widgets.FormRow else "")
+	check("szafka K1 (D3): Ciche kroki — rola bez liczb, jeden wiersz skutku z mnożnikiem: %s" % ", ".join(eff),
+		eff.size() == 1 and String(eff[0]).contains("×") and lv.role.text != "" and not lv.role.text.contains("×"))
+	check("szafka K1 (D4): pasek akcji „Załóż w slocie 2” pod kartą", ui._p_action.visible and ui._p_action.text == tr("Equip in slot %d") % 2)
+	var hint_p: String = ui._controls_hint()
+	check("szafka K1 (D9): taśma PERKI — perk, slot, załóż, wygląd: %s" % hint_p, hint_p.contains(tr("%s perk slot") % (ui._cap("menu_slot_1", false) + " / " + ui._cap("menu_slot_2", false)))
+		and hint_p.contains(tr("%s equip") % ui._cap("menu_accept", false)) and hint_p.contains(tr("%s look") % ui._cap("menu_tab", false)))
 	ui._perk_sel = Perks.ORDER.find("cold_blood")
 	ui._refresh()
-	check("szafka: Zimna krew — VU krzyku %d%% → %d%% (cień = bez perka)" % [int(NoiseMgr.N_SCREAM), int(Perks.PERKS["cold_blood"]["params"]["scream_cap"])],
-		ui._p_vu.visible and is_equal_approx(ui._p_vu_meter.ghost, NoiseMgr.N_SCREAM / 100.0) and ui._p_vu_meter.value < ui._p_vu_meter.ghost)
+	eff = lv.effects.get_children().map(func(c: Node) -> String: return (c as Widgets.FormRow).value.text if c is Widgets.FormRow else "")
+	check("szafka K1: Zimna krew — skutek z liczbami Uwagi (%d zamiast %d), bez VU" % [int(Perks.PERKS["cold_blood"]["params"]["scream_cap"]), int(NoiseMgr.N_SCREAM)],
+		eff.size() == 1 and String(eff[0]).contains(str(int(Perks.PERKS["cold_blood"]["params"]["scream_cap"]))) and String(eff[0]).contains(str(int(NoiseMgr.N_SCREAM))))
+	ui._set_page(3)
+	ui._refresh()
+	await frames(2)
+	check("szafka K2: WYGLĄD — 3 stroje, sylwetka M/K, próbki kolorów; karta tej samej szerokości (%.0f / %.0f)" % [w_perks, ui._card.size.x],
+		lv.outfit_rows.size() == Look.OUTFITS.size() and lv.build_btns.size() == 2 and lv.pal_btns.size() > 1 and absf(ui._card.size.x - w_perks) < 1.0)
+	var hint_l: String = ui._controls_hint()
+	check("szafka K2 (D9): noszony strój bez „załóż”, taśma: %s" % hint_l, not lv.look_can_act() and not ui._l_action.visible
+		and not hint_l.contains(tr("%s wear") % ui._cap("menu_accept", false)) and hint_l.contains(tr("%s perks") % ui._cap("menu_tab", false)))
+	check("szafka K3: pieczątka „PUT ON” i nakładka etykiet w świecie", StationKit.STAMPS.get("locker", "") == "PUT ON" and lv.world_labels != null)
 	ui.close()
+	check("szafka K3: po zamknięciu karty etykiety świata ukryte", not lv.world_labels.visible)
+	Profile.equipped = keep_eq
+	Profile.xp = keep_xp

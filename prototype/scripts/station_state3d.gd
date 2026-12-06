@@ -11,7 +11,9 @@ extends RefCounted
 ## - szafka: drzwi szafki lokalnego gracza uchylają się i jest na nich kartka, gdy ma odblokowany, nieobejrzany perk albo wolny slot i perk
 ##   do założenia (drzwi `locker_row` to osobne węzły `door_0` … `door_3` z początkiem w osi zawiasu, tools/station_furniture.py).
 ## Szafka osobista (WORKSHOP_HANDS_PLAN.md I6, LOCKER_PLAN.md): cztery szafki, szafka i = gracz P(i+1) (`display_id`); wizytówka z kryptonimem
-## (`callsign`), drzwi otwarte, gdy właściciel pracuje przy szafkach (`station`). Perki tylko w karcie — bez naszywek w świecie (L0).
+## (`callsign`), drzwi otwarte, gdy właściciel pracuje przy szafkach (`station`). Od LOCKER_CLARITY_PLAN.md K3 (D6–D7) w każdej szafce to, co
+## właściciel nosi: założone perki jako naszywki z ikoną na rzepie wewnątrz drzwi, nieśmiertelnik z kryptonimem na haczyku, kurtki stroju na
+## drążku (noszony z przodu), złożony hazmat z maską na półce; przy karcie lokalnego gracza wybrany strój i wybrany slot świecą, reszta przygasa.
 ## Jedna broń (WORKSHOP_HANDS_PLAN.md I1): gdy ktoś pracuje przy ławie albo stole konserwacji (`player.station`), na stole leży JEGO broń
 ## z jego montażem (replikowane `weapon`, `fits`) — na stole konserwacji w kołysce, rozładowana (magazynek obok), a przy czyszczeniu
 ## (`player.station_act`, SERVICE_WORK_PLAN.md E1) rozkładana w fazach z narzędziami (clean_table.gd); na ławie — w imadle. Postać w tym czasie
@@ -31,6 +33,8 @@ const MountTable := preload("res://scripts/mount_table.gd")
 const Ammo := preload("res://scripts/ammo.gd")
 const SupplyArt := preload("res://scripts/station_supply_art.gd")
 const Throwables := preload("res://scripts/throwables.gd")
+const PerkIcon := preload("res://scripts/perk_icon.gd")
+const Look := preload("res://scripts/look.gd")
 
 const PX := Level3D.PX
 const ITEMS := "res://art/items3d/%s.glb"
@@ -103,10 +107,24 @@ const LOCKER_N := 4                                ## locker_row: szafek w rzęd
 const LOCKER_W := 0.476 / PX                       ## szerokość szafki [px modelu] (LOCKER_W)
 const LOCKER_X0 := -LOCKER_N * LOCKER_W * 0.5      ## lewy brzeg rzędu [px modelu]
 ## LOCKER_PLAN.md L3: kurtki na wieszakach w szafkach (art/items3d/hung_*.glb, tools/hang_garments.py — w metrach, hak w zerze).
-## Jak w szafie: wieszaki w poprzek drążka, kurtki bokiem do drzwi, trzy na szafkę jedna przy drugiej; wysokość w naturalnej skali (1:1),
+## Jak w szafie: wieszaki w poprzek drążka, kurtki bokiem do drzwi; wysokość w naturalnej skali (1:1),
 ## długość wyrównana do HUNG_H, spłaszczone tylko w głąb szafki (rozpiętość barków → HUNG_DEPTH) i w grubości (→ HUNG_THICK) — z przodu tego nie widać, a nic nie wystaje.
-const HUNG_SET := ["male_scav_m65", "male_medic_emt_jacket", "female_medic_emt_jacket"]
-const HUNG_SLOTS := [-0.11, 0.0, 0.11]           ## m — haki wieszaków na drążku od środka szafki
+## K3 (D7): dwie kurtki strojów właściciela — szabrownik (M-65; kurtki kobiecej nie ma, wisi ta sama) i medyk (kurtka ratownika wg sylwetki);
+## noszony (przy karcie: wybrany) strój wisi z przodu (przodem kurtki do drzwi, nic go nie zasłania), drugi za nim; hazmat — złożony na półce.
+const HUNG_JACKET := {"scavenger": "male_scav_m65", "medic": "%s_medic_emt_jacket"}
+const HUNG_SLOTS := [-0.07, 0.08]                ## m — haki wieszaków na drążku od środka szafki: [z tyłu, z przodu]
+const HAZMAT_MODEL := "locker_hazmat_folded"       ## złożony kombinezon z maską (TRELLIS 2, D8)
+const HAZMAT_SIZE := 0.32                          ## m — najdłuższy wymiar złożonego kombinezonu z maską
+const SHELF_Y := 1.525 / PX                        ## wierzch półki [px modelu] (station_furniture.py: półka na 1,52 m)
+## D6: naszywki perków na rzepie wewnątrz drzwi [m w układzie drzwi: x od zawiasu, y od dołu drzwi] — slot 1 nad slotem 2, pod grafikiem
+const PATCH := Vector2(0.09, 0.06)                 ## m — naszywka (czytelna w zbliżeniu; L0 miał 5 cm bez ikon)
+const VELCRO := Vector2(0.10, 0.07)                ## m — pasek rzepu pod naszywką (wolny slot — sam rzep)
+const PATCH_AT := [Vector2(0.17, 0.91), Vector2(0.17, 0.82)]
+const DOOR_IN := -0.0135                           ## m — wewnętrzne lico drzwi (płaszcz, station_furniture.py)
+const PATCH_PX := Vector2i(180, 120)               ## tekstura naszywki (PerkIcon w SubViewport, raz na perk)
+const TAG_MODEL := "locker_dogtag"                 ## nieśmiertelnik z łańcuszkiem (TRELLIS 2, D8)
+const TAG_HOOK := Vector2(0.33, 0.95)              ## m w układzie drzwi — haczyk nieśmiertelnika na prawo od naszywek
+const TAG_SIZE := 0.075                            ## m — nieśmiertelnik z łańcuszkiem (najdłuższy wymiar)
 const HUNG_H := 0.8                                ## m — od haka do dołu poły (kurtka ratowniczki jest z mniejszego fenotypu MPFB — wyrównana)
 const HUNG_DEPTH := 0.40                           ## m — kurtka w głąb szafki (wnętrze 0,45 m)
 const HUNG_THICK := 0.19                           ## m — grubość kurtki bokiem (trzy w 0,45 m, lekko na zakładkę)
@@ -115,7 +133,8 @@ const ROD := Vector2(17.93, -0.99)                 ## drążek [wysokość, gł�
 const LOCKER_NOTE := Vector3(2.0, 13.6, 0.33)      ## kartka R4 na licu drzwi [px w układzie drzwi]: przy zamku, na wysokości oczu
 const DOOR_CARD := Vector3(2.695, 16.34, 0.36)     ## wizytówka na licu drzwi [px w układzie drzwi]
 const LOCKER_AJAR := -0.38                         ## uchylenie drzwi [rad] (lewy zawias: ujemny obrót otwiera ku kamerze)
-const LOCKER_OPEN := -1.95                         ## drzwi otwarte, gdy właściciel pracuje przy szafkach [rad]
+const LOCKER_OPEN := -2.25                         ## drzwi otwarte, gdy właściciel pracuje przy szafkach [rad] — K3: szerzej (dawniej −1,95), żeby
+                                                   ## wnętrze drzwi z naszywkami patrzyło w kamerę, a nie bokiem
 const DOOR_SPEED := 4.0                            ## rad/s ruchu drzwi
 
 var mode := ""
@@ -137,6 +156,16 @@ var doors: Array = []                        ## szafka: węzły `door_0` … `do
 var door_targets: Array = [0.0, 0.0, 0.0, 0.0]
 var door_items: Array = []                   ## wizytówki i kartka R4 przypięte do drzwi (przebudowywane razem z `holder`)
 var inner_lights: Array = []                 ## szafka: ciepłe światło we wnętrzu każdej szafki — świeci, gdy drzwi są otwarte (LOCKER_PLAN.md L3)
+var locker_pick := -1                        ## K3: kod wyglądu wybrany w karcie lokalnego gracza (−1 — karta zamknięta: to, co nosi)
+var locker_slot := -1                        ## K3: slot wybrany w karcie (zakładka PERKI; −1 — żaden)
+var locker_glow := true                      ## K3: „Reduce effects” — bez poświaty
+var _locker_sigs: Array = ["", "", "", ""]   ## podpis zawartości każdej szafki (przebudowa tylko po zmianie)
+var _kits: Array = [null, null, null, null]  ## szafka i → węzeł zawartości drzwi (naszywki, nieśmiertelnik) w układzie drzwi
+var _patches: Array = [null, null]           ## naszywki (albo sam rzep) slotów szafki lokalnego gracza — etykiety karty
+var _outfit_sel: Node3D                      ## wybrany strój w szafce lokalnego gracza (kurtka albo złożony hazmat)
+var _patch_tex := {}                         ## perk → [SubViewport, tekstura]
+var _locker_glow: ShaderMaterial             ## K3: poświata wybranej naszywki — słabsza niż na blacie
+const LOCKER_GLOW := 0.07
 var table: CleanTable                        ## stół konserwacji: broń pracującego na blacie (przebudowywana z `holder`)
 var mount: MountTable                        ## ława: montaż części w broni w imadle (SERVICE_WORK_PLAN.md E5), póki stara część leży na filcu
 var bench_items: Array = []                  ## SUPPLY_CLARITY_PLAN.md Z5: przedmioty zaopatrzenia na blacie (zakładka ZAOPATRZENIE u pracującego lokalnie)
@@ -1066,12 +1095,7 @@ func face_items(eye: Vector3) -> void:
 
 ## Poświata wybranego przedmiotu (shader gniazd ARMS, GunStage.GLOW_SHADER); „Reduce effects” — bez.
 func _glow_items() -> void:
-	if _item_glow == null:
-		var sh := Shader.new()
-		sh.code = preload("res://scripts/gun_stage.gd").GLOW_SHADER
-		_item_glow = ShaderMaterial.new()
-		_item_glow.shader = sh
-		_item_glow.set_shader_parameter("strength", 0.2)
+	_glow_mat()
 	for k in _item_nodes:
 		var n: Node3D = _item_nodes[k]
 		if not is_instance_valid(n):
@@ -1278,41 +1302,244 @@ func _find_doors() -> void:
 		if d == null:
 			break
 		doors.append(d)
-	if not doors.is_empty():
-		_hang_jackets()
 
-## Kurtki na wieszakach na drążkach szafek (L3) — raz, poza `holder` (count() liczy stan R4); pełna rozdzielczość tekstur zamiast atlasu szafki.
-func _hang_jackets() -> void:
-	if root.find_child("Hung", false, false) != null:
-		return
-	var hung := Node3D.new()
-	hung.name = "Hung"
-	root.add_child(hung)
-	var box := {}                                    # ubranie → AABB modelu (raz na ubranie)
+## Kurtki na wieszakach na drążkach szafek (L3) poza `holder` (count() liczy stan R4); pełna rozdzielczość tekstur zamiast atlasu szafki.
+## K3: zawartość każdej szafki wg właściciela (`_locker_data`) — przebudowa tylko po zmianie podpisu (strój, sylwetka, perki, wybór karty).
+func _fill_lockers() -> void:
+	var hung := root.get_node_or_null("Hung") as Node3D
+	if hung == null:
+		hung = Node3D.new()
+		hung.name = "Hung"
+		root.add_child(hung)
 	for i in LOCKER_N:
-		var grp := Node3D.new()                         # kurtki szafki `i` — widoczne tylko przy otwartych drzwiach (_inner_light)
+		var d := _locker_data(i)
+		var sig := str(d)
+		var grp := hung.get_node_or_null("L%d" % i) as Node3D
+		if grp != null and sig == String(_locker_sigs[i]) and (_kits[i] == null or is_instance_valid(_kits[i])):
+			continue
+		_locker_sigs[i] = sig
+		var vis := grp.visible if grp != null else false
+		if grp != null:
+			hung.remove_child(grp)
+			grp.queue_free()
+		grp = Node3D.new()                              # zawartość szafki `i` — widoczna tylko przy otwartych drzwiach (_inner_light)
 		grp.name = "L%d" % i
-		grp.visible = false
+		grp.visible = vis
 		hung.add_child(grp)
-		var rod := _at(0, Vector3(LOCKER_X0 + (float(i) + 0.5) * LOCKER_W, ROD.x, ROD.y))
-		for s in HUNG_SLOTS.size():
-			var g := String(HUNG_SET[(i + s) % HUNG_SET.size()])
-			var path := ITEMS % ("hung_" + g)
-			var ps := load(path) as PackedScene if ResourceLoader.exists(path) else null
-			if ps == null:
-				continue
-			var j := ps.instantiate() as Node3D
-			if not box.has(g):
-				box[g] = _mesh_box(j)
-			var bb: AABB = box[g]
-			# lokalnie x = rozpiętość barków, z = grubość (przód kurtki +z); obrót o ~90° kładzie barki w głąb szafki, przód w prawo
-			var sc := Vector3(minf(1.0, HUNG_DEPTH / maxf(bb.size.x, 0.01)), HUNG_H / maxf(bb.size.y, 0.01), minf(1.0, HUNG_THICK / maxf(bb.size.z, 0.01)))
-			var yaw := PI * 0.5 + 0.025 * float(((i * 3 + s) * 7) % 5 - 2)
-			var c := bb.get_center() * sc
-			j.scale = sc
-			j.rotation.y = yaw
-			j.position = rod + Vector3(float(HUNG_SLOTS[s]), 0.03, 0.0) - Basis(Vector3.UP, yaw) * Vector3(c.x, 0.0, c.z)    # hak na drążku, bryła na środku głębi
-			grp.add_child(j)
+		_fill_locker(i, grp, d)
+
+## Dane szafki `i`: wygląd (przy karcie lokalnego gracza — wybrany), perki w slotach, otwarte sloty, kryptonim, czy to szafka lokalnego gracza
+## z otwartą kartą (`pick`) i wybrany slot. Szafka bez właściciela: domyślny strój, bez naszywek i nieśmiertelnika.
+func _locker_data(i: int) -> Dictionary:
+	var li := _local_locker()
+	var owner: Node = null
+	for p in _humans():
+		if clampi(int(p.get("display_id")) - 1, 0, LOCKER_N - 1) == i:
+			owner = p
+	var local := i == li and (owner == null or owner.is_multiplayer_authority())
+	if local:
+		var c := locker_pick if locker_pick >= 0 else Profile.look
+		return {"look": c & 0xF, "perks": Profile.equipped.duplicate(), "slots": Profile.slots(), "cs": String(owner.get("callsign")) if owner != null else "",
+			"pick": locker_pick >= 0, "slot": locker_slot, "glow": locker_glow, "local": true}
+	if owner == null:
+		return {"look": Look.DEFAULT, "perks": ["", ""], "slots": 0, "cs": "", "pick": false, "slot": -1, "glow": false, "local": false}
+	var pv: Vector2i = owner.get("perks")
+	var lk := int(owner.get("look"))
+	return {"look": (lk if Look.is_valid(lk) else Look.DEFAULT) & 0xF, "perks": [Perks.ORDER[pv.x] if pv.x >= 0 and pv.x < Perks.ORDER.size() else "",
+		Perks.ORDER[pv.y] if pv.y >= 0 and pv.y < Perks.ORDER.size() else ""], "slots": 2, "cs": String(owner.get("callsign")), "pick": false,
+		"slot": -1, "glow": false, "local": false}
+
+func _fill_locker(i: int, grp: Node3D, d: Dictionary) -> void:
+	var c := int(d["look"])
+	var outfit := Look.outfit_id(c)
+	var gender := Look.gender_id(c)
+	var pick := bool(d["pick"])
+	var sel: Node3D = null
+	var others: Array = []
+	var rod := _at(0, Vector3(LOCKER_X0 + (float(i) + 0.5) * LOCKER_W, ROD.x, ROD.y))
+	# kurtki: noszony / wybrany strój z przodu (HUNG_SLOTS[1]), drugi z tyłu; przy hazmacie obie kurtki z tyłu
+	var order: Array = ["medic", "scavenger"] if outfit == "scavenger" else ["scavenger", "medic"]
+	for s in order.size():
+		var o := String(order[s])
+		var g := String(HUNG_JACKET[o]) % gender if o == "medic" else String(HUNG_JACKET[o])
+		var j := _hung(g)
+		if j == null:
+			continue
+		var bb := _mesh_box(j)
+		# lokalnie x = rozpiętość barków, z = grubość (przód kurtki +z); obrót o ~90° kładzie barki w głąb szafki, przód w prawo
+		var sc := Vector3(minf(1.0, HUNG_DEPTH / maxf(bb.size.x, 0.01)), HUNG_H / maxf(bb.size.y, 0.01), minf(1.0, HUNG_THICK / maxf(bb.size.z, 0.01)))
+		var yaw := PI * 0.5 + 0.025 * float(((i * 3 + s) * 7) % 5 - 2)
+		var cc := bb.get_center() * sc
+		j.scale = sc
+		j.rotation.y = yaw
+		j.position = rod + Vector3(float(HUNG_SLOTS[s]), 0.03, 0.0) - Basis(Vector3.UP, yaw) * Vector3(cc.x, 0.0, cc.z)    # hak na drążku, bryła na środku głębi
+		j.name = "Outfit_" + o
+		grp.add_child(j)
+		if o == outfit:
+			sel = j
+		else:
+			others.append(j)
+	var hz := _model(HAZMAT_MODEL)                       # D7: hazmat złożony na półce (kombinezon za długi na wieszak, L3)
+	if hz != null:
+		grp.add_child(hz)
+		var b := _bounds_in(hz, grp)
+		hz.scale *= HAZMAT_SIZE / maxf(0.001, maxf(b.size.x, maxf(b.size.y, b.size.z)))
+		b = _bounds_in(hz, grp)
+		var top := _at(0, Vector3(LOCKER_X0 + (float(i) + 0.5) * LOCKER_W, SHELF_Y, ROD.y))
+		hz.position += Vector3(top.x - b.get_center().x, top.y + 0.002 - b.position.y, top.z - b.get_center().z)
+		hz.name = "Outfit_hazmat"
+		if outfit == "hazmat":
+			sel = hz
+		else:
+			others.append(hz)
+	if bool(d["local"]):
+		_outfit_sel = sel
+	for n in others:                                     # przy karcie: reszta przygaszona (nakładka mnożąca, jak pirotechnika D6)
+		_overlay(n as Node3D, _dim_mat() if pick else null)
+	_overlay(sel, null)                                  # wybrany strój bez poświaty: rim na kapturze i dole kurtki bielał w plamy (QA K3)
+	_door_kit(i, d)
+
+## Kurtka `g` z art/items3d/hung_<g>.glb (null — brak modelu).
+func _hung(g: String) -> Node3D:
+	var path := ITEMS % ("hung_" + g)
+	var ps := load(path) as PackedScene if ResourceLoader.exists(path) else null
+	return ps.instantiate() as Node3D if ps != null else null
+
+static func _overlay(n: Node3D, m: Material) -> void:
+	if n == null:
+		return
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_overlay = m
+
+## D6: wnętrze drzwi szafki `i` — rzep na każdy otwarty slot, na nim naszywka założonego perku (ikona z PerkIcon), nieśmiertelnik z kryptonimem
+## na haczyku. Węzeł w układzie drzwi (px modelu), obraca się z nimi.
+func _door_kit(i: int, d: Dictionary) -> void:
+	if _kits[i] != null and is_instance_valid(_kits[i]):
+		(_kits[i] as Node).queue_free()
+	_kits[i] = null
+	if bool(d["local"]):
+		_patches = [null, null]
+	if i >= doors.size() or not is_instance_valid(doors[i]):
+		return
+	var kit := Node3D.new()
+	kit.name = "Kit"
+	kit.scale = Vector3.ONE / PX                         # zawartość w metrach, drzwi są w px modelu
+	(doors[i] as Node3D).add_child(kit)
+	_kits[i] = kit
+	var perks: Array = d["perks"]
+	for si in mini(int(d["slots"]), 2):
+		var at: Vector2 = PATCH_AT[si]
+		var velcro := _mesh(_cbox(Vector3(VELCRO.x, VELCRO.y, 0.002)), _mat(Color(0.14, 0.15, 0.11), 1.0), Vector3(at.x, at.y, DOOR_IN - 0.001), kit)
+		velcro.name = "Velcro%d" % si
+		var node: Node3D = velcro
+		var id := String(perks[si]) if si < perks.size() else ""
+		if Perks.is_valid(id):
+			node = _patch(kit, id, Vector3(at.x, at.y, DOOR_IN - 0.0035))
+			node.name = "Patch%d" % si
+		if bool(d["local"]):
+			_patches[si] = node
+			_overlay(node, _locker_glow_mat() if bool(d["pick"]) and bool(d["glow"]) and int(d["slot"]) == si else null)
+	if String(d["cs"]) != "":
+		_dogtag(kit, String(d["cs"]))
+
+## Naszywka perku `id`: obszycie w kolorze perku i ikona (tekstura z PerkIcon) zwrócona do wnętrza szafki.
+func _patch(kit: Node3D, id: String, at: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = at
+	kit.add_child(n)
+	var edge := (Perks.color_of(id) as Color).darkened(0.45)
+	_mesh(_cbox(Vector3(PATCH.x, PATCH.y, 0.003)), _mat(edge, 0.95), Vector3.ZERO, n)
+	var q := QuadMesh.new()
+	q.size = PATCH - Vector2(0.008, 0.008)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _patch_texture(id)
+	m.roughness = 0.95
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	var face := _mesh(q, m, Vector3(0.0, 0.0, -0.0016), n)
+	face.rotation.y = PI                                 # QuadMesh patrzy w +z; wnętrze drzwi patrzy w −z
+	return n
+
+## Tekstura naszywki: PerkIcon w SubViewport wyrenderowany raz na perk (bez okna — pusty, kolor obszycia zostaje).
+func _patch_texture(id: String) -> Texture2D:
+	var e: Array = _patch_tex.get(id, [])
+	if not e.is_empty() and is_instance_valid(e[0]):
+		return e[1]
+	var vp := SubViewport.new()
+	vp.name = "PatchTex_" + id
+	vp.size = PATCH_PX
+	vp.disable_3d = true
+	vp.transparent_bg = false
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var ic := PerkIcon.new()
+	ic.k = 4.0
+	ic.position = Vector2.ZERO
+	ic.size = Vector2(PATCH_PX)
+	ic.set_perk(id, Color.WHITE)
+	vp.add_child(ic)
+	root.add_child(vp)
+	_patch_tex[id] = [vp, vp.get_texture()]
+	return vp.get_texture()
+
+## Nieśmiertelnik z łańcuszkiem na haczyku wnętrza drzwi, kryptonim wytłoczony na blaszce.
+func _dogtag(kit: Node3D, callsign: String) -> void:
+	var hook := _mesh(_cbox(Vector3(0.006, 0.006, 0.014)), _mat(Color(0.42, 0.41, 0.38), 0.42, 0.9), Vector3(TAG_HOOK.x, TAG_HOOK.y, DOOR_IN - 0.007), kit)
+	hook.name = "TagHook"
+	var tag := _model(TAG_MODEL)
+	var face_y := TAG_HOOK.y - TAG_SIZE * 0.62
+	if tag != null:
+		kit.add_child(tag)
+		tag.rotation.y = PI                              # przód modelu (+z) do wnętrza szafki
+		var b := _bounds_in(tag, kit)
+		tag.scale *= TAG_SIZE / maxf(0.001, maxf(b.size.x, maxf(b.size.y, b.size.z)))
+		b = _bounds_in(tag, kit)
+		tag.position += Vector3(TAG_HOOK.x - b.get_center().x, TAG_HOOK.y - b.end.y, DOOR_IN - 0.003 - b.end.z)
+		tag.name = "DogTag"
+	else:                                                # bez modelu: sama blaszka
+		var plate := _mesh(_cbox(Vector3(0.028, 0.05, 0.0015)), _mat(Color(0.62, 0.61, 0.58), 0.35, 0.9), Vector3(TAG_HOOK.x, face_y, DOOR_IN - 0.004), kit)
+		plate.name = "DogTag"
+	var l := Label3D.new()
+	l.name = "TagText"
+	l.text = callsign.to_upper().left(8)
+	l.font_size = 32
+	l.pixel_size = 0.00016                               # ok. 5 mm wysokości liter
+	l.modulate = Color(0.2, 0.2, 0.19)
+	l.outline_size = 0
+	l.shaded = true
+	l.double_sided = false
+	l.rotation.y = PI
+	l.position = Vector3(TAG_HOOK.x, face_y, DOOR_IN - 0.0065)
+	kit.add_child(l)
+
+## Poświata wybranego (shader gniazd ARMS, GunStage.GLOW_SHADER) — wspólna dla przedmiotów na blacie i szafki.
+func _glow_mat() -> ShaderMaterial:
+	if _item_glow == null:
+		var sh := Shader.new()
+		sh.code = preload("res://scripts/gun_stage.gd").GLOW_SHADER
+		_item_glow = ShaderMaterial.new()
+		_item_glow.shader = sh
+		_item_glow.set_shader_parameter("strength", 0.2)
+	return _item_glow
+
+func _locker_glow_mat() -> ShaderMaterial:
+	if _locker_glow == null:
+		_locker_glow = _glow_mat().duplicate() as ShaderMaterial
+		_locker_glow.set_shader_parameter("strength", LOCKER_GLOW)
+	return _locker_glow
+
+## K3: wybór karty lokalnego gracza (co klatkę, locker_view.gd `sync_world`): kod wyglądu (−1 — karta zamknięta), slot (−1 — żaden), poświata.
+func set_locker_pick(code: int, slot: int, glow: bool) -> void:
+	locker_pick = code
+	locker_slot = slot
+	locker_glow = glow
+
+## Naszywka (albo sam rzep) slotu `si` w szafce lokalnego gracza — etykieta karty; null — slot zamknięty.
+func patch_node(si: int) -> Node3D:
+	var n = _patches[si] if si >= 0 and si < _patches.size() else null
+	return n if n != null and is_instance_valid(n) else null
+
+## Wybrany (noszony) strój w szafce lokalnego gracza — etykieta karty na zakładce WYGLĄD.
+func outfit_node() -> Node3D:
+	return _outfit_sel if _outfit_sel != null and is_instance_valid(_outfit_sel) else null
 
 ## AABB siatek sceny w jej własnym układzie (bez skali i obrotu korzenia).
 static func _mesh_box(n: Node3D) -> AABB:
@@ -1359,6 +1586,7 @@ func _locker_sig() -> String:
 ## Drzwi co klatkę: otwarte, gdy właściciel pracuje przy szafkach; szafka lokalnego gracza uchylona przy kartce R4; inaczej zamknięte.
 func _sync_doors(delta: float) -> void:
 	_find_doors()
+	_fill_lockers()
 	var want := [0.0, 0.0, 0.0, 0.0]
 	var li := _local_locker()
 	if locker_waiting():

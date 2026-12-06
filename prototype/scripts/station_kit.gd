@@ -18,7 +18,7 @@ const PLATES := {
 ## Napis pieczątki po udanej operacji (fioletowy tusz na karcie). Pracownia: badanie przyjęte (gotowe po misji) — PRZYJĘTO jak zlecenie
 ## tokarki; ZBADANO stoi przy części już zbadanej (LAB_CLARITY_PLAN.md P1, `service_view.gd` `_present_lathe`).
 const STAMPS := {"bench": "FITTED", "service": "SERVICED", "press": "ORDERED", "pyro": "ISSUED", "lab": "ACCEPTED", "lathe": "ACCEPTED",
-	"locker": "ENTERED"}
+	"locker": "PUT ON"}
 const STEEL := Color("34352f")
 const STEEL_HI := Color("4a4b43")
 const STEEL_LO := Color("1b1c18")

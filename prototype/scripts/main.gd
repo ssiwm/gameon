@@ -4953,7 +4953,12 @@ func _gen_test() -> void:
 		zmodels.size() == 4 and zmodels.all(func(e: Array) -> bool: return ResourceLoader.exists("res://art/items3d/%s.glb" % String(e[0]))))
 	wui.open("locker")
 	await get_tree().create_timer(0.1).timeout
-	var locker_tabs: Array = wui._page_btns.filter(func(b: Button) -> bool: return b.visible).map(func(b: Button) -> String: return b.text)
+	var locker_tabs: Array = []                                        # LOCKER_CLARITY_PLAN.md K1: zakładki teczki zamiast przycisków stron
+	for t in wui._v_locker.tabs:
+		if not locker_tabs.has((t as Button).text):
+			locker_tabs.append((t as Button).text)
+	if wui._page_btns.any(func(b: Button) -> bool: return b.visible):
+		locker_tabs.append("page buttons")
 	check.call("szafki osobiste: %d w kryjówce, gracz przy nich (%s), panel LOCKER otwarty na PERKS (%d), zakładki %s" % [lockers.size(), str(lk_ok), wui._page, str(locker_tabs)],
 		lockers.size() == 1 and lk_ok and wui.is_open() and wui._page == 2 and locker_tabs == ["PERKS", "LOOK"] and wui._title.text == tr("LOCKER"))
 	var kmodels: Array = lockers[0].get("station_props") if lockers.size() == 1 else []

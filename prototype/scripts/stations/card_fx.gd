@@ -47,10 +47,8 @@ func _success_fx(vol_db := -4.0, world := true) -> void:
 			tile = ui._tiles[ui._sel] if not (ui._mode == "bench") else null      # ława 3D ma własną animację montażu
 		1:
 			tile = ui._sup_tiles[ui._sup_sel]
-		2:
-			tile = ui._perk_tiles[ui._perk_sel]
-		3:
-			tile = ui._look_tiles[ui._look_sel]
+		2, 3:
+			tile = ui._v_locker.sel_row()                       # LOCKER_CLARITY_PLAN.md K1: wiersz na kartce szafki
 	if tile == null or not tile.is_visible_in_tree():
 		return
 	tile.modulate = Color(1.55, 1.4, 0.95)
