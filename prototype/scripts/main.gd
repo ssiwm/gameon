@@ -5061,7 +5061,7 @@ func _gen_test() -> void:
 	r_ev.pressed = true
 	wui._input(r_ev)                                                  # R = menu_alt: zapis bieżącego montażu do zestawu 3
 	check.call("panel: wiersze zestawów (%d), pusty zestaw '%s', [R] zapisuje zestaw 3 (%s)" % [pops.filter(func(o: Dictionary) -> bool: return o["slot"] == "preset").size(), empty_txt, str(not Profile.preset("m83", 2).is_empty())],
-		pops.filter(func(o: Dictionary) -> bool: return o["slot"] == "preset").size() == Profile.PRESETS and empty_txt == tr("Save current fit as set %d") % 3
+		pops.filter(func(o: Dictionary) -> bool: return o["slot"] == "preset").size() == Profile.PRESETS + Weapons.Parts.builds_of("m83").size() and empty_txt == tr("Save current fit as set %d") % 3
 		and Profile.is_preset_fitted("m83", 2))
 	wui.close()
 	Profile.load_preset("m83", 0)                                    # montaż sprzed testu zestawów (katalog niżej go sprawdza)

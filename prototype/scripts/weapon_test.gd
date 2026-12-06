@@ -260,6 +260,23 @@ func _t_data() -> void:
 	check("tabele broni spójne (validate)", errs.is_empty(), "; ".join(errs))
 	var perrs := Parts.validate(Weapons.defs())
 	check("katalog części spójny: %d broni, każda część ma koszt (minus), żadna nie jest zdominowana, pola istnieją" % Parts.PARTS.size(), perrs.is_empty() and Parts.PARTS.size() == Weapons.COUNT, "; ".join(perrs))
+	# E6 (UPGRADES_CLARITY_PLAN.md D6): zalecane zestawy — validate sprawdza części i gniazda; nazwy ze słów roli zysków zestawu, różne w broni
+	var bnames: Array = []
+	var bbad: Array = []
+	for bk in Parts.BUILDS:
+		var n0 := Upgrades.build_name(String(bk), 0)
+		var n1 := Upgrades.build_name(String(bk), 1)
+		bnames.append("%s: %s / %s" % [bk, n0, n1])
+		for bi in 2:
+			var roles: Array = Upgrades.build_roles(String(bk), Parts.builds_of(String(bk))[bi])
+			if roles.is_empty():
+				bbad.append("%s#%d bez zysku" % [bk, bi])
+		if n0 == n1:
+			bbad.append("%s: obie nazwy %s" % [bk, n0])
+	print("[WTEST] zalecane zestawy: %s" % ", ".join(bnames))
+	check("zalecane zestawy: %d broni po 2, nazwy ze słów roli zysków, różne w broni" % Parts.BUILDS.size(), Parts.BUILDS.size() == Weapons.COUNT and bbad.is_empty(), ", ".join(bbad))
+	var bad_builds := {"m83": [["m83_pbs1", "m83_hider"], ["p64_supp", "m83_akms"]]}
+	check("validate wykrywa zestaw z gniazdem dwa razy i część innej broni", Parts.validate_builds(bad_builds).size() >= 2)
 	# dawny tłumik płomienia przy PBS-1 (sprzed 1.7.454 bez masy i dobycia): większy błysk i mocniejsze kopnięcie — zdominowany
 	var m83 := Weapons.def(Weapons.M83)
 	var old_hider := {"mods": [["flash_size", "mul", 0.35], ["cam_kick", "mul", 1.15]]}

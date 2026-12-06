@@ -153,6 +153,65 @@ func _options(w: int) -> Array:
 	if Scrap.is_unlocked(w) and not Parts.slots_of(key).is_empty():
 		for i in Profile.PRESETS:
 			out.append({"slot": "preset", "id": str(i)})       # zestawy części gracza (WORKSHOP_PLAN.md U6)
+		for i in Parts.builds_of(key).size():
+			out.append({"slot": "preset", "id": "b%d" % i})    # zalecane zestawy (UPGRADES_CLARITY_PLAN.md E6, D6)
+	return out
+
+## Zalecany zestaw pod opcją `o` (E6, D6: id „b0” / „b1” w wierszach zestawów); -1 — zestaw gracza albo inna opcja.
+static func build_index(o: Dictionary) -> int:
+	var id := String(o.get("id", ""))
+	return int(id.substr(1)) if String(o.get("slot", "")) == "preset" and id.begins_with("b") else -1
+
+## Wiersz zalecanego zestawu: „ZALECANY · CISZA  ·  PBS-1, Magazynek RPK, Kolba AKMS” i stan (zamontowany / komplet / 2/3 · brakuje …).
+func _build_row(key: String, bi: int) -> Array:
+	var info := Upgrades.build_info(key, bi)
+	var names: Array = (info["ids"] as Array).map(func(x) -> String: return Upgrades.short_name(String(x)))
+	var text := tr("Recommended · %s") % String(info["name"]) + "  ·  " + ", ".join(names)
+	if bool(info["fitted"]):
+		return [text, tr("fitted"), UiTheme.INK_GAIN]
+	if bool(info["complete"]):
+		return [text, tr("complete"), UiTheme.INK_GAIN]
+	return [text, "%d/%d  ·  %s" % [(info["owned"] as Array).size(), (info["ids"] as Array).size(),
+		Upgrades.cost_text({"scrap": int(info["scrap"]), "samples": int(info["samples"])})], UiTheme.INK_PRICE]
+
+## Zalecany zestaw: montuje części, które drużyna ma; pierwsza brakująca staje się celem postaci (E4) — jeden klawisz.
+func _fit_build(w: int, key: String, bi: int) -> void:
+	var info := Upgrades.build_info(key, bi)
+	if bool(info["fitted"]) and bool(info["complete"]):
+		ui._say(tr("Set %s is already fitted.") % String(info["name"]), UiTheme.MUTED)
+		return
+	var before := Profile.fit_code(w)
+	for id in info["owned"]:
+		var slot := String(Parts.get_part(String(id))["slot"])
+		if Profile.fitted(key, slot) != String(id):
+			Profile.set_fit(key, slot, String(id))
+	var missing: Array = info["missing"]
+	if not missing.is_empty() and Profile.target != String(missing[0]):
+		Profile.set_target(String(missing[0]), "build")
+	if missing.is_empty():
+		ui._say(tr("Fitted set %s.") % String(info["name"]), UiTheme.OK)
+	else:
+		ui._say(tr("Fitted what the squad has · target: %s") % Upgrades.part_name(String(missing[0])), UiTheme.OK)
+	ui._success_fx(-6.0, false)
+	if Profile.fit_code(w) != before:
+		ui._present_committed(w, before)
+	else:
+		ui._refresh()
+
+## Słowo roli zamontowanego zestawu (nagłówek karty, E6 / P6): największy zysk względem fabrycznej broni; fabryczna — „fabryczna”.
+func _fit_role(w: int, key: String, cur: RefCounted) -> String:
+	if Profile.fit_code(w) == 0:
+		return tr("factory")
+	for c: Dictionary in _field_changes(key, _built_with(w, key, {}), cur):
+		if int(c["kind"]) > 0 and String(c["role"]) != "" and String(c["role"]) != "special":
+			return tr(String(c["role"])).to_upper()
+	return ""
+
+## Węzły opcji gniazda (E6, D7, wzór DRG): etap każdej opcji — fabryczna jako zamontowana albo gotowa, potem części gniazda.
+func _slot_nodes(key: String, slot: String) -> Array:
+	var out: Array = [Upgrades.Stage.FITTED if Profile.fitted(key, slot) == "" else Upgrades.Stage.OWNED]
+	for p in Parts.in_slot(key, slot):
+		out.append(Upgrades.stage(String(p["id"])))
 	return out
 
 ## Stan wspólnej pracy, także gdy panel pokazuje inną broń.
@@ -339,7 +398,7 @@ func _save_preset() -> void:
 	if ops.is_empty():
 		return
 	var o: Dictionary = ops[clampi(ui._opt, 0, ops.size() - 1)]
-	if String(o["slot"]) != "preset":
+	if String(o["slot"]) != "preset" or build_index(o) >= 0:
 		return
 	Profile.save_preset(String(Weapons.def(w).key), int(o["id"]))
 	ui._success_fx(-6.0)
@@ -440,7 +499,10 @@ func _refresh_detail(w: int) -> void:
 		var choice := {}
 		for s in Parts.slots_of(key):
 			choice[s] = Profile.fitted(key, String(s))
-		if String(o["slot"]) == "preset":                      # zestaw: cała broń z tym zestawem (części, których drużyna nie ma, zostają jak są)
+		if build_index(o) >= 0:                                # zalecany zestaw: podgląd z częściami, które drużyna ma
+			for bid in Upgrades.build_info(key, build_index(o))["owned"]:
+				choice[String(Parts.get_part(String(bid))["slot"])] = String(bid)
+		elif String(o["slot"]) == "preset":                      # zestaw: cała broń z tym zestawem (części, których drużyna nie ma, zostają jak są)
 			var pset := Profile.preset(key, int(o["id"]))
 			for s in pset:
 				if String(pset[s]) == "" or Scrap.has_part(String(pset[s])):
@@ -542,6 +604,10 @@ func _refresh_detail(w: int) -> void:
 			last_slot = slot
 			var head_txt := tr("Service") if slot == "service" else (tr("Sets") if slot == "preset" else _slot_label(String(Weapons.def(int(ui.LIST[ui._sel])).key), slot))
 			ui._d_tiers.add_child(UiTheme.ink(head_txt.to_upper(), 7, UiTheme.INK_MUTED))
+		if build_index(op) >= 0:
+			var brow := _build_row(key, build_index(op))
+			_tier_row(i, String(brow[0]), String(brow[1]), brow[2])
+			continue
 		if slot == "preset":
 			var pi := int(op["id"])
 			var pfit := Profile.is_preset_fitted(key, pi)
@@ -580,7 +646,10 @@ func _refresh_detail(w: int) -> void:
 		ui._d_tiers.add_child(UiTheme.ink(_lathe_more(), 7, UiTheme.INK_MUTED))
 	var notes: Array = Codex.WEAPON_TEXT.get(key, ["", ""])
 	var desc := Actions.fmt(tr(String(notes[0])))
-	if unlocked and not o.is_empty() and String(o["slot"]) == "preset":
+	if unlocked and not o.is_empty() and build_index(o) >= 0:
+		desc = tr("Recommended set: one role word, parts that work together. %s fits what the squad has; the first missing part becomes your target.") % \
+			ui._menu_key("menu_accept", Actions.pad_mode)
+	elif unlocked and not o.is_empty() and String(o["slot"]) == "preset":
 		desc = tr("Your saved sets of parts for this gun (only yours — the squad shares the unlocks, not the build). %s fits the set, %s saves your current fit over it.") % [
 			ui._menu_key("menu_accept", Actions.pad_mode), ui._menu_key("menu_alt", Actions.pad_mode)]
 	elif unlocked and not o.is_empty() and String(o["slot"]) == "service" and String(o["id"]) == "barrel":
@@ -606,6 +675,18 @@ func _refresh_detail(w: int) -> void:
 	elif o.is_empty():
 		ui._action.text = tr("Nothing to service") if ui._mode == "service" else (tr("Nothing to research — not a special weapon") if ui._mode == "lab" else (tr("Nothing for the lathe") if ui._mode == "lathe" else "No parts for this weapon"))
 		_act_state(ui._action, "wait", 0)
+	elif build_index(o) >= 0:
+		var binfo := Upgrades.build_info(key, build_index(o))
+		var bmiss: Array = binfo["missing"]
+		if bool(binfo["fitted"]) and bmiss.is_empty():
+			ui._action.text = tr("Set %s fitted") % String(binfo["name"])
+			ui._action.disabled = true
+		elif bmiss.is_empty():
+			ui._action.text = tr("Fit set %s") % String(binfo["name"])
+			_act_state(ui._action, "ready", 0)
+		else:
+			ui._action.text = tr("Fit what you have · target: %s") % Upgrades.short_name(String(bmiss[0]))
+			_act_state(ui._action, "ready", 0)
 	elif String(o["slot"]) == "preset":
 		var api := int(o["id"])
 		if Profile.preset(key, api).is_empty():
@@ -771,7 +852,8 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		slots.append({"id": slot, "name": name, "short": short_name,
 			"fitted": tr("Factory") if fitted == "" else tr(String(Parts.get_part(fitted)["name"])),
 			"owned": owned if slot != "preset" else 0, "total": in_slot.size() + 1 if slot != "preset" else 0,
-			"new": in_slot.any(func(pp: Dictionary) -> bool: return Profile.is_new("part:" + String(pp["id"])))})
+			"new": in_slot.any(func(pp: Dictionary) -> bool: return Profile.is_new("part:" + String(pp["id"]))),
+			"nodes": _slot_nodes(key, String(slot)) if slot != "preset" else []})
 	if ui._bench_slot == "" and not slots.is_empty():
 		ui._bench_slot = String(slots[0]["id"])
 	var records: Array = []
@@ -783,7 +865,12 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		var name := tr("Factory") if id == "" else tr(String(Parts.get_part(id).get("name", id)))
 		var fitted := Profile.fitted(key, String(op["slot"])) == id
 		var status := String(_stage_tail(key, String(op["slot"]), id)[0]) if String(op["slot"]) != "preset" else ""
-		if String(op["slot"]) == "preset":
+		if build_index(op) >= 0:
+			var bif := Upgrades.build_info(key, build_index(op))
+			name = tr("Recommended · %s") % String(bif["name"])
+			fitted = bool(bif["fitted"]) and bool(bif["complete"])
+			status = String(_build_row(key, build_index(op))[1])
+		elif String(op["slot"]) == "preset":
 			name = tr("Set %d") % (int(id) + 1)
 			fitted = Profile.is_preset_fitted(key, int(id))
 			status = tr("empty") if Profile.preset(key, int(id)).is_empty() else (tr("fitted") if fitted else tr("saved"))
@@ -810,7 +897,10 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 	var part_name := ""
 	var id := String(selected.get("id", ""))
 	if not selected.is_empty():
-		part_name = tr("Set %d") % (int(id) + 1) if String(selected["slot"]) == "preset" else (tr("Factory") if id == "" else tr(String(Parts.get_part(id).get("name", id))))
+		if build_index(selected) >= 0:
+			part_name = tr("Recommended · %s") % Upgrades.build_name(key, build_index(selected))
+		else:
+			part_name = tr("Set %d") % (int(id) + 1) if String(selected["slot"]) == "preset" else (tr("Factory") if id == "" else tr(String(Parts.get_part(id).get("name", id))))
 	var pending = not ui._pending_part.is_empty() or ui._buying >= 0
 	ui._action.disabled = pending or (unlocked and selected.is_empty()) or (not unlocked and (Scrap.is_later(w) or Scrap.bank < Scrap.price_of(w)))
 	if pending:
@@ -837,6 +927,9 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 			# C2: przy zamontowanej części bez przycisku „Zamontowana” (mówi to pieczątka w zamówieniu); miejsce zostaje — karta nie skacze
 			if ui._action.disabled:
 				ui._action.modulate.a = 0.0
+	elif unlocked and build_index(selected) >= 0:                     # E6: zalecany zestaw cały na broni — nic do zrobienia
+		var sel_info := Upgrades.build_info(key, build_index(selected))
+		ui._action.disabled = bool(sel_info["fitted"]) and bool(sel_info["complete"])
 	# BENCH_CLARITY_PLAN.md C2: wprawa i zabójstwa stoją na karcie raz (kółka i kreski z podpisem) — meta to stan i nabój
 	var meta := tr("Condition %d%%") % int(Profile.condition(key)) if not cur.is_melee() else tr("Edge %d%%") % int(Profile.edge_of(key))
 	var kills := Profile.kills(key)
@@ -872,7 +965,7 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 	var ml := Profile.mastery_level(key)
 	var noise_now := StationNoise.mag_level(cur) if cur.uses_ammo() else -1.0
 	var noise_new := StationNoise.mag_level(preview) if preview != null and cur.uses_ammo() else -1.0
-	ui._workbench.present({"name": String(cur.name), "meta": meta, "tag": ui._d_tag.text, "preview": preview != null,
+	ui._workbench.present({"name": String(cur.name), "meta": meta, "role": _fit_role(w, key, cur) if unlocked else "", "tag": ui._d_tag.text, "preview": preview != null,
 		"serial": "86-%04d" % (absi(hash(key)) % 10000), "kills": kills, "mastery": ml, "mastery_points": mp,
 		"mastery_next": int(Profile.MASTERY_XP[mini(ml + 1, Profile.MASTERY_XP.size() - 1)]), "mastery_bonus": roundi(Controller.MASTERY_STEP * ml * 100.0), "ammo": ammo_name, "noise": [noise_now, noise_new],
 		"pending": pending, "part_name": part_name, "option": ui._opt, "unlocked": unlocked, "slot": ui._bench_slot,
@@ -1261,6 +1354,9 @@ func _act() -> void:
 	var o: Dictionary = ops[clampi(ui._opt, 0, ops.size() - 1)]
 	var key := String(Weapons.def(w).key)
 	var id := String(o["id"])
+	if build_index(o) >= 0:
+		_fit_build(w, key, build_index(o))
+		return
 	if String(o["slot"]) == "preset":
 		var pi := int(o["id"])
 		if Profile.preset(key, pi).is_empty():

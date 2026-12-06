@@ -8,6 +8,7 @@ const VuMeter := preload("res://scripts/vu_meter.gd")
 const StationNoise := preload("res://scripts/station_noise.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 
 signal weapon_selected(index: int)
 signal slot_selected(slot: String)
@@ -44,7 +45,10 @@ var _details: Button
 var _scroll_hint: Label
 var _inspect: Button
 var _sets: Button                      ## BENCH_CLARITY_PLAN.md C4: „Zestawy” przy nazwie broni (dawniej piąta zakładka gniazd)
-var _ident: HBoxContainer              ## C4: pasek identyfikacji pod nazwą — stan i nabój, zabójstwa, wprawa (każde raz)
+var _ident: HBoxContainer              ## C4: pasek identyfikacji pod nazwą — stan i nabój, zabójstwa, wprawa (każde raz); od E6 zakładka KARTA
+var _role: Label                       ## E6 (P6): słowo roli zamontowanego zestawu obok nazwy broni
+var _card_btn: Button                  ## E6 (D7): zakładka KARTA — stan, nabój, zabójstwa i wprawa (dawniej stale pod nazwą)
+var card_open := false
 var _save: Button
 var _overlay: Control
 var _hotspots: Array = []
@@ -73,6 +77,26 @@ var _tally: Control                    ## metryka: zabójstwa kreskami po pięć
 var _tally_cap: Label
 var _mastery: Control                  ## metryka: wprawa kółkami (stopnie 1–5)
 var _mastery_cap: Label
+
+## Węzły opcji gniazda (UPGRADES_CLARITY_PLAN.md E6, D7, wzór DRG): kwadrat na opcję (fabryczna, potem części) w kolorze etapu z teczki —
+## zamontowana wypełniona, reszta obrysem. Zastępuje licznik „kupione / wszystkie”.
+class SlotNodes extends Control:
+	const SIDE := 6.0
+	const GAP := 3.0
+	var stages: Array = []
+	func set_stages(st: Array) -> void:
+		stages = st
+		custom_minimum_size = Vector2(maxf(0.0, stages.size() * (SIDE + GAP) - GAP), SIDE + 2.0)
+		queue_redraw()
+	func _draw() -> void:
+		for i in stages.size():
+			var st := int(stages[i])
+			var r := Rect2(Vector2(i * (SIDE + GAP), 1.0), Vector2(SIDE, SIDE))
+			var col: Color = Upgrades.color_of(st)
+			if st == Upgrades.Stage.FITTED:
+				draw_rect(r, col, true)
+			else:
+				draw_rect(r.grow(-0.5), col, false, 1.0)
 
 ## Zabójstwa kreskami po pięć (cztery pionowe i skos), najwyżej 40 kresek, reszta jako „+N”.
 class Tally extends Control:
@@ -147,15 +171,25 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	_title = UiTheme.heading("", 17, UiTheme.ACCENT)
 	head.add_child(_title)
+	_role = UiTheme.mono(UiTheme.ink("", 8, UiTheme.ACCENT))
+	_role.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_role.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	head.add_child(_role)
+	var head_gap := Control.new()
+	head_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(head_gap)
 	_sets = _button(tr("Sets"), func(): slot_selected.emit("preset"))
 	_sets.visible = false
 	head.add_child(_sets)
+	_card_btn = _button(tr("Card"), toggle_card)
+	head.add_child(_card_btn)
 	_inspect = _button(tr("Inspect"), func(): inspect_requested.emit())
 	head.add_child(_inspect)
 	# C4: „Animacje” wyłączają ustawienia („Reduce effects”), nie przycisk przy ławie
 	middle.add_child(head)
 	_ident = HBoxContainer.new()
 	_ident.add_theme_constant_override("separation", 14)
+	_ident.visible = false                                 # E6: tylko na zakładce KARTA
 	middle.add_child(_ident)
 	stage = GunStage.new()
 	stage.modulate = Color(0.86, 0.85, 0.8)               # mata przyciemniona — światło lampy pada na metrykę i zawieszki (ST-01)
@@ -217,8 +251,8 @@ func _ready() -> void:
 	var meta_pad := StyleBoxEmpty.new()                     # odstęp od nazwy broni
 	meta_pad.content_margin_left = 10
 	_meta.add_theme_stylebox_override("normal", meta_pad)
-	head.add_child(_meta)
-	head.move_child(_meta, _title.get_index() + 1)
+	_ident.add_child(_meta)                                 # E6: stan i nabój na zakładce KARTA
+	_ident.move_child(_meta, 0)
 	# C3: metryka w jednym rzędzie (VU, zabójstwa, wprawa), na wąskiej karcie zawija się — słupki porównania mieszczą się bez przewijania
 	var record := HFlowContainer.new()
 	record.add_theme_constant_override("h_separation", 14)
@@ -284,6 +318,12 @@ func _ready() -> void:
 	card.add_child(_save)
 	visibility_changed.connect(_visibility)
 	stage.set_reduced_motion(Settings.reduce_fx)
+
+## Zakładka KARTA (E6, D7): stan, nabój, zabójstwa i wprawa pod nazwą broni; drugi raz — z powrotem same części.
+func toggle_card() -> void:
+	card_open = not card_open
+	_ident.visible = card_open
+	_card_btn.add_theme_color_override("font_color", UiTheme.ACCENT if card_open else UiTheme.TEXT)
 
 ## Tryb świata (B1): podgląd schowany, etykiety gniazd przenoszą się na `overlay_parent` (pełny ekran, poza skalowaną kartą).
 func set_world(on: bool, overlay_parent: Control, anchors: Callable) -> void:
@@ -374,6 +414,8 @@ func present(data: Dictionary) -> void:
 	_payload = data
 	_title.text = String(data["name"])
 	_meta.text = String(data["meta"])
+	_role.text = String(data.get("role", ""))
+	_role.visible = _role.text != ""
 	# C2: „AKTUALNY MONTAŻ” znika (mówi to pieczątka „na broni” w zamówieniu); stan zostaje dla podglądu, blokady i oczekiwania
 	_state.text = tr("AWAITING CONFIRMATION") if bool(data["pending"]) else (tr("LOCKED WEAPON") if not bool(data["unlocked"]) else (tr("PREVIEW · NOT FITTED") if bool(data["preview"]) else ""))
 	_state.visible = _state.text != ""
@@ -529,10 +571,16 @@ func _slot_tile(i: int, slot: Dictionary, selected: bool) -> Button:
 	nm.clip_text = true
 	nm.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	head.add_child(nm)
-	var corner := UiTheme.ink(tr("new") if bool(slot.get("new", false)) else "%d/%d" % [int(slot.get("owned", 0)), int(slot.get("total", 0))], 7,
-		UiTheme.ACCENT if bool(slot.get("new", false)) else UiTheme.MUTED)
+	var corner := UiTheme.ink(tr("new") if bool(slot.get("new", false)) else "", 7, UiTheme.ACCENT)
 	corner.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	corner.visible = corner.text != ""
 	head.add_child(corner)
+	var nodes := SlotNodes.new()                           # E6: węzły opcji w kolorach etapów zamiast „kupione / wszystkie”
+	nodes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nodes.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	nodes.set_stages(slot.get("nodes", []))
+	head.add_child(nodes)
+	b.set_meta("nodes", nodes)
 	var fit := UiTheme.ink(String(slot["fitted"]), 7, UiTheme.MUTED)
 	fit.clip_text = true
 	fit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

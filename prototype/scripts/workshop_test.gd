@@ -82,6 +82,7 @@ func run(m: Node) -> void:
 	await _lab_lathe()
 	await _bench_record()
 	await _bench_clarity()
+	await _builds_card()
 	await _dev_board()
 	await _stage_words()
 	await _service_clarity()
@@ -3617,6 +3618,79 @@ func _lab_lathe() -> void:
 
 ## BENCH_CLARITY_PLAN.md C1–C2 (P-83 z Długą lufą, gniazdo Lufa): warianty gniazda mają różne zmiany (największy zysk i koszt, różnica
 ## zamiast wartości), część ma rolę, karta bez powtórzeń wprawy i zabójstw, bez „AKTUALNY MONTAŻ” i przycisku przy zamontowanej części.
+## Karta ławy E6 (UPGRADES_CLARITY_PLAN.md P6, D6, D7): zalecane zestawy w ZESTAWACH (montaż tego, co jest, brakująca część celem),
+## węzły etapów w kaflach gniazd, słowo roli w nagłówku, zakładka KARTA ze stanem, zabójstwami i wprawą.
+func _builds_card() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep := {"parts": Scrap.parts.duplicate(), "fits": Profile.fits.duplicate(true), "target": Profile.target, "bank": Scrap.bank}
+	var b0: Array = Parts.builds_of("m83")[0]
+	for id in Parts.of("m83"):
+		Scrap.parts.erase(String(id["id"]))
+	Scrap.parts[String(b0[0])] = true
+	Scrap.parts[String(b0[1])] = true
+	Profile.fits["m83"] = {"feed": "", "barrel": "", "muzzle": "", "stock": ""}
+	Profile.target = ""
+	station("workshop")
+	await frames()
+	ui.open("bench")
+	ui._select(ui.LIST.find(Weapons.M83))
+	await frames(2)
+	var ops: Array = ui._options(Weapons.M83)
+	var bi: int = ops.find({"slot": "preset", "id": "b0"})
+	check("E6: ZESTAWY — po %d zestawach gracza dwa zalecane (b0, b1)" % Profile.PRESETS, bi == ops.find({"slot": "preset", "id": str(Profile.PRESETS - 1)}) + 1
+		and ops.has({"slot": "preset", "id": "b1"}))
+	ui._pick_opt(bi)
+	await frames(2)
+	var wb = ui._workbench
+	var name0 := Upgrades.build_name("m83", 0)
+	var rec: Dictionary = (wb._payload["options"] as Array).filter(func(r: Dictionary) -> bool: return String(r["name"]) == tr("Recommended · %s") % name0).front() \
+		if (wb._payload["options"] as Array).any(func(r: Dictionary) -> bool: return String(r["name"]) == tr("Recommended · %s") % name0) else {}
+	var miss := String(b0[2])
+	check("E6: wiersz „%s” — %s; przycisk „%s”" % [tr("Recommended · %s") % name0, rec.get("status", "?"), ui._action.text], not rec.is_empty()
+		and String(rec["status"]).begins_with("2/3") and ui._action.text == tr("Fit what you have · target: %s") % Upgrades.short_name(miss) and not ui._action.disabled)
+	ui._act()
+	await frames(2)
+	var fitted_two := Profile.fitted("m83", String(Parts.get_part(String(b0[0]))["slot"])) == String(b0[0]) \
+		and Profile.fitted("m83", String(Parts.get_part(String(b0[1]))["slot"])) == String(b0[1])
+	check("E6: jeden klawisz — zamontowane %s i %s, cel: %s" % [b0[0], b0[1], Profile.target], fitted_two and Profile.target == miss)
+	Scrap.parts[miss] = true
+	Scrap.changed.emit()
+	await frames(2)
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "preset", "id": "b0"}))
+	await frames(2)
+	var act_full: String = ui._action.text
+	ui._act()
+	await frames(2)
+	var info := Upgrades.build_info("m83", 0)
+	check("E6: komplet — „%s” montuje cały zestaw (cel zdjęty po gotowej części: „%s”)" % [act_full, Profile.target], act_full == tr("Fit set %s") % name0
+		and bool(info["fitted"]) and bool(info["complete"]) and Profile.target == "")
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "preset", "id": "b0"}))
+	await frames(2)
+	check("E6: zamontowany zestaw — przycisk nieczynny „%s”" % ui._action.text, ui._action.text == tr("Set %s fitted") % name0 and ui._action.disabled)
+	# nagłówek: słowo roli; kafle gniazd: węzły etapów; KARTA
+	check("E6: nagłówek — słowo roli zamontowanego zestawu „%s”" % wb._role.text, wb._role.visible
+		and Upgrades.build_roles("m83", b0).map(func(r) -> String: return tr(String(r)).to_upper()).has(wb._role.text))
+	var feed_i := Parts.slots_of("m83").find("feed")
+	var tile: Button = wb._slots.get_child(feed_i)
+	var nodes = tile.get_meta("nodes")
+	var want: Array = [Upgrades.Stage.OWNED]
+	for p in Parts.in_slot("m83", "feed"):
+		want.append(Upgrades.stage(String(p["id"])))
+	check("E6: kafel Magazynka — węzły etapów %s (fabryczna + %d części)" % [str(nodes.stages), Parts.in_slot("m83", "feed").size()], nodes.stages == want
+		and nodes.stages.has(Upgrades.Stage.FITTED) and nodes.custom_minimum_size.x > 0.0)
+	var closed: bool = not wb._ident.visible and wb._meta.get_parent() == wb._ident
+	wb.toggle_card()
+	await frames(1)
+	check("E6: zakładka KARTA — stan, nabój, zabójstwa i wprawa schowane do kliknięcia, po nim widać („%s”)" % wb._meta.text, closed and wb._ident.visible
+		and wb._meta.is_visible_in_tree() and wb._tally.is_visible_in_tree() and wb._mastery.is_visible_in_tree())
+	wb.toggle_card()
+	ui.close()
+	Scrap.parts = keep["parts"]
+	Profile.fits = keep["fits"]
+	Profile.target = keep["target"]
+	Scrap.bank = keep["bank"]
+	Scrap.changed.emit()
+
 func _bench_clarity() -> void:
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
 	station("workshop")
@@ -3694,15 +3768,15 @@ func _bench_clarity() -> void:
 	check("C3: bez podglądu — słupki „fabryczna / twoja broń”, bez paska postępu i noty", wb._payload["legend"] == [tr("factory gun"), tr("your gun")]
 		and not (wb._payload["bars"] as Array).is_empty() and not bool(wb._payload["buy_note"]) and (prog == null or not prog.visible))
 	# C4: pasek identyfikacji w nagłówku, kafle gniazd z zamontowaną częścią i licznikiem, zestawy przy nazwie, taśma wg kontekstu
-	check("C4: stan obok nazwy broni, zabójstwa i wprawa w pasku identyfikacji pod nią, nie na karcie", wb._meta.get_parent() == wb._title.get_parent() and wb._tally.get_parent().get_parent() == wb._ident
+	check("C4: stan, zabójstwa i wprawa w pasku identyfikacji pod nazwą (od E6 zakładka KARTA), nie na karcie", wb._meta.get_parent() == wb._ident and wb._tally.get_parent().get_parent() == wb._ident
 		and wb._mastery.get_parent().get_parent() == wb._ident and not wb._paper.is_ancestor_of(wb._tally) and wb._meta.text.contains("%"))
 	var tile: Button = null
 	var barrel_i := Parts.slots_of("p64").find("barrel")
 	if barrel_i >= 0 and barrel_i < wb._slots.get_child_count():
 		tile = wb._slots.get_child(barrel_i)
 	var n_barrel: int = Parts.in_slot("p64", "barrel").size() + 1
-	check("C4: kafel Lufy — zamontowana Długa lufa i licznik kupionych (%s)" % (tile.get_meta("corner").text if tile != null else "?"), tile != null
-		and tile.get_meta("fitted").text == tr("Long barrel") and (tile.get_meta("corner").text == tr("new") or tile.get_meta("corner").text.ends_with("/%d" % n_barrel)))
+	check("C4: kafel Lufy — zamontowana Długa lufa i węzły opcji (E6) (%s)" % (str(tile.get_meta("nodes").stages) if tile != null else "?"), tile != null
+		and tile.get_meta("fitted").text == tr("Long barrel") and (tile.get_meta("nodes").stages as Array).size() == n_barrel)
 	check("C4: zestawy jako przycisk przy nazwie broni, nie kafel; bez przycisku „Animacje”", wb._sets.visible and wb._slots.get_child_count() == Parts.slots_of("p64").size()
 		and not wb._middle.find_children("*", "Button", true, false).any(func(b: Node) -> bool: return (b as Button).text.begins_with(tr("Animations: on")) or (b as Button).text.begins_with(tr("Animations: off"))))
 	var tape_fitted: String = ui._controls_hint()
