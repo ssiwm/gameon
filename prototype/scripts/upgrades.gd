@@ -1,0 +1,393 @@
+extends RefCounted
+## Jeden słownik ulepszeń broni (UPGRADES_CLARITY_PLAN.md §6.1, E0): etap części, tekst, kolor, stanowisko i łączny koszt w jednym
+## miejscu — ława, pracownia, tokarka, szafa strzelnicy, raport i teczka ROZWÓJ biorą napis stąd, więc ten sam stan części ma wszędzie
+## tę samą nazwę. Statyczny, bez własnego stanu: czyta Scrap (drużyna: odblokowania, zlecenia, bank, próbki), Profile (mój montaż)
+## i Parts (katalog). Teksty po angielsku, tłumaczenie przez TranslationServer (ui.csv / plural.csv).
+##
+## Klasa wymiany (D11, wzór DRG): część zawsze ma minus, ale karta mówi jednym słowem, czy koszt jest lekki, czy ciężki. Drobny minus
+## (masa < 0,5 kg, czas < 0,2 s) nie liczy się; każdy inny = 1 punkt, +1 przy ≥ 30%, ≥ 0,5 s, ≥ 3 m albo ≥ 1,5 kg. 0 pkt — LEKKI,
+## 1–2 — WYRAŹNY, 3+ — CIĘŻKI. Zmiany pól liczy `changes` — ta sama tabela, z której rysuje karta ławy (bench_view.gd).
+
+const Parts := preload("res://scripts/parts.gd")
+const Weapons := preload("res://scripts/weapons.gd")
+const UiTheme := preload("res://scripts/ui_theme.gd")
+const WeaponDefinition := preload("res://scripts/weapon_def.gd")
+
+enum Stage { LOCKED, BUY, ORDER, SHORT, FOUND, RESEARCH, QUEUED, SCHEMATIC, MACHINING, OWNED, FITTED }
+enum Trade { LIGHT, MARKED, HEAVY }
+
+## Nazwy etapów (dziennik, testy) w kolejności Stage.
+const STAGE_IDS := ["locked", "buy", "order", "short", "found", "research", "queued", "schematic", "machining", "owned", "fitted"]
+## Napis etapu (wielkie litery, jak tabliczki kart).
+const STAGE_LABELS := ["WEAPON LOCKED", "TO BUY", "TO ORDER", "NOT ENOUGH", "FOUND", "IN RESEARCH", "WAITING FOR THE LATHE", "SCHEMATIC",
+	"ON THE LATHE", "PART READY", "MOUNTED"]
+## Ikona etapu (klucz dla widoków; kształt odróżnia etapy także bez koloru — ryzyko „za dużo kolorów” w §6.3).
+const STAGE_ICONS := ["lock", "coin", "coin", "dash", "star", "clock", "clock", "sheet", "clock", "ring", "dot"]
+const TRADE_LABELS := ["LIGHT COST", "MARKED COST", "HEAVY COST"]
+## Progi klasy wymiany (D11): drobny minus poniżej `trivial_*`, dodatkowy punkt od `big_*`.
+const TRADE_LIMITS := {"trivial_kg": 0.5, "trivial_s": 0.2, "big_pct": 30.0, "big_s": 0.5, "big_m": 3.0, "big_kg": 1.5, "marked": 1, "heavy": 3}
+## Udanych misji od zlecenia części broni specjalnej do gotowej: badanie + toczenie.
+const LAB_MISSIONS := 2
+## Nazwy stanowisk w tekstach „następnego kroku”.
+const STATIONS := {"bench": "BENCH", "lab": "LAB", "lathe": "LATHE"}
+
+## Pola porównania części (BENCH_CLARITY_PLAN.md C1): pole → [etykieta, zapis różnicy, rola przy zysku]. Zapis: "pct" — zmiana względna,
+## "s" — sekundy, "kg", "n" — sztuki, "m" — metry z pikseli (÷16), "m1" — metry, "rate" — tempo ognia z `cooldown`, "bool" — bez oceny.
+## Pola spoza tabeli bierzemy z `workshop_ui.PART_METRICS` (zapis z formatu: „ s” → s, „ m” → m, „%d” → n, inaczej pct; rola „special”).
+## `dmg` i `range` to pola złożone: obrażenia z pociskami / wybuchem, zasięg z `range_m()` (u broni białej — `reach`).
+const DELTA_FIELDS := {
+	"dmg": ["Damage", "pct", "power"], "cooldown": ["Fire rate", "rate", "fire rate"], "mag": ["Magazine", "n", "capacity"],
+	"range": ["Range", "m1", "range"], "falloff_start": ["Full-damage range", "m", "range"], "speed": ["Projectile speed", "pct", "range"],
+	"jitter_deg": ["Spread", "pct", "accuracy"], "spread_deg": ["Spread", "pct", "accuracy"], "bloom_per_shot": ["Bloom", "pct", "accuracy"],
+	"bloom_max": ["Bloom", "pct", "accuracy"], "cam_kick": ["Recoil", "pct", "control"], "shake": ["Camera shake", "pct", "control"],
+	"n_max": ["Noise", "pct", "stealth"], "n_min": ["Noise", "pct", "stealth"], "flash_size": ["Flash radius", "pct", "stealth"],
+	"flash_light": ["Flash radius", "pct", "stealth"], "draw_time": ["Draw", "s", "speed"], "reload_time": ["Reload", "s", "speed"],
+	"charge_time": ["Charge time", "s", "speed"], "mass": ["Mass", "kg", "speed"], "pierce": ["Penetration", "n", "piercing"],
+	"wall_pierce": ["Wall penetration", "m", "piercing"], "heat_gain": ["Heating", "pct", "special"], "barrel_heat": ["Heating", "pct", "special"],
+	"stun": ["Stun duration", "s", "power"], "knock": ["Impact push speed", "pct", "power"], "ignite": ["Burn duration", "s", "power"],
+	"blast_radius": ["Blast radius", "pct", "power"], "cluster": ["Cluster bomblets", "n", "power"], "auto": ["Automatic fire", "bool", ""],
+}
+## Pola bez własnego wiersza: liczą się w polu złożonym (`dmg`, `range`) albo w innym wierszu (tłumik → hałas).
+const DELTA_SKIP := ["suppressor"]
+const DELTA_DMG := ["damage", "pellets", "blast_damage"]
+const DELTA_RANGE := ["range_px", "reach"]
+
+static var _metrics: Dictionary = {}
+static var _trade_cache: Dictionary = {}
+
+static func _tr(s: String) -> String:
+	return String(TranslationServer.translate(s))
+
+static func _trn(one: String, many: String, n: int) -> String:
+	return String(TranslationServer.translate_plural(one, many, n)) % n
+
+## Broń części `id` (indeks Weapons; -1 — nieznana).
+static func weapon_of(id: String) -> int:
+	return Weapons.index_of(String(Parts.get_part(id).get("weapon", "")))
+
+## Krótka nazwa części do węzłów i list (pole `short`, ≤ 16 znaków po angielsku i po polsku; bez pola — pełna nazwa), przetłumaczona.
+static func short_name(id: String) -> String:
+	var p := Parts.get_part(id)
+	return _tr(String(p.get("short", p.get("name", id))))
+
+## Pełna nazwa części, przetłumaczona.
+static func part_name(id: String) -> String:
+	return _tr(String(Parts.get_part(id).get("name", id)))
+
+## Łączny koszt drogi części dla `peer_id` (perk Kowala jak dziś): {scrap, samples, missions}. Ława — cena części; broń specjalna —
+## badanie + toczenie (próbki, ½ + ¼ ceny, 2 misje); znaleziony schemat — samo toczenie.
+static func total_cost(id: String, peer_id := -1) -> Dictionary:
+	if not Scrap.is_lab_part(id):
+		return {"scrap": Scrap.part_cost(id, peer_id), "samples": 0, "missions": 0}
+	if Scrap.schematics.has(id):
+		return {"scrap": Scrap.machine_price(id, peer_id), "samples": 0, "missions": 1}
+	var rc: Vector2i = Scrap.research_cost(id, peer_id)
+	return {"scrap": rc.y + Scrap.machine_price(id, peer_id), "samples": rc.x, "missions": LAB_MISSIONS}
+
+## Etap części `id` dla gracza `peer_id` (-1 — lokalny; montaż zawsze lokalny — Profile.fits). Pierwszy pasujący od najdalszego:
+## zamontowana > gotowa > na tokarce > czeka na tokarkę > schemat > badanie > znaleziona > zablokowana broń > stać cię / brakuje.
+static func stage(id: String, peer_id := -1) -> int:
+	var p := Parts.get_part(id)
+	if p.is_empty():
+		return Stage.LOCKED
+	var key := String(p["weapon"])
+	if Scrap.has_part(id):
+		return Stage.FITTED if Profile.fitted(key, String(p["slot"])) == id else Stage.OWNED
+	if Scrap.lathe.has(id):
+		return Stage.MACHINING
+	if Scrap.schematics.has(id):
+		return Stage.QUEUED if _chained(id) else Stage.SCHEMATIC
+	if Scrap.research.has(id):
+		return Stage.RESEARCH
+	if Scrap.found.has(id):
+		return Stage.FOUND
+	var w := weapon_of(id)
+	if w < 0 or not Scrap.is_unlocked(w):
+		return Stage.LOCKED
+	var c := total_cost(id, peer_id)
+	if Scrap.bank < int(c["scrap"]) or Scrap.samples < int(c["samples"]):
+		return Stage.SHORT
+	return Stage.ORDER if Scrap.is_lab_part(id) else Stage.BUY
+
+## Czy schemat `id` należy do zlecenia łączonego (E3: tokarka bierze go sama). Do E3 — zawsze nie.
+static func _chained(id: String) -> bool:
+	var chain = Scrap.get("chain")
+	return chain is Dictionary and (chain as Dictionary).has(id)
+
+## Stanowisko następnego kroku części w etapie `st`: "bench" / "lab" / "lathe" / "" (misja, nic do zrobienia).
+static func station_of(id: String, st: int) -> String:
+	match st:
+		Stage.BUY, Stage.OWNED, Stage.FITTED, Stage.LOCKED:
+			return "bench"
+		Stage.ORDER, Stage.RESEARCH:
+			return "lab"
+		Stage.SCHEMATIC, Stage.QUEUED, Stage.MACHINING:
+			return "lathe"
+		Stage.SHORT:
+			return "lab" if Scrap.is_lab_part(id) else "bench"
+	return ""
+
+## Kolor etapu (UiTheme; na papierze stanowiska): zielony — mam, bursztyn — mogę teraz, mgła — w toku, wyblakły tusz — brakuje / zablokowane.
+static func color_of(st: int) -> Color:
+	match st:
+		Stage.FITTED, Stage.OWNED:
+			return UiTheme.INK_GAIN
+		Stage.BUY, Stage.ORDER, Stage.FOUND, Stage.SCHEMATIC:
+			return UiTheme.ACCENT
+		Stage.RESEARCH, Stage.QUEUED, Stage.MACHINING:
+			return UiTheme.CALM
+	return UiTheme.INK_MUTED
+
+## Koszt jako tekst: „2 próbki · 200 złomu · 2 misje” (pomija zera).
+static func cost_text(c: Dictionary) -> String:
+	var bits: Array[String] = []
+	if int(c.get("samples", 0)) > 0:
+		bits.append(_trn("%d sample", "%d samples", int(c["samples"])))
+	bits.append(_tr("%d scrap") % int(c.get("scrap", 0)))
+	if int(c.get("missions", 0)) > 0:
+		bits.append(_trn("%d mission", "%d missions", int(c["missions"])))
+	return "  ·  ".join(bits)
+
+## Czego brakuje: „20 złomu i 1 próbki” — tylko brakujące waluty.
+static func short_text(short_scrap: int, short_samples: int) -> String:
+	if short_scrap > 0 and short_samples > 0:
+		return _tr("%s and %s") % [_tr("%d scrap") % short_scrap, _trn("%d sample", "%d samples", short_samples)]
+	if short_samples > 0:
+		return _trn("%d sample", "%d samples", short_samples)
+	return _tr("%d scrap") % short_scrap
+
+## Pełny stan części `id` dla `peer_id`: {stage, id (nazwa etapu), station, scrap, samples, missions (łączny koszt drogi), short_scrap,
+## short_samples, label (napis etapu), next (następny krok z miejscem i ceną), color, icon}.
+static func state(id: String, peer_id := -1) -> Dictionary:
+	var st := stage(id, peer_id)
+	var c := total_cost(id, peer_id) if Parts.is_valid(id) else {"scrap": 0, "samples": 0, "missions": 0}
+	var short_scrap := maxi(0, int(c["scrap"]) - Scrap.bank)
+	var short_samples := maxi(0, int(c["samples"]) - Scrap.samples)
+	var next := ""
+	match st:
+		Stage.LOCKED:
+			var w := weapon_of(id)
+			next = Scrap.lock_text(w) if w >= 0 else ""
+		Stage.BUY:
+			next = _tr("Buy at the bench  ·  %s") % cost_text(c)
+		Stage.ORDER:
+			next = _tr("Order at the lab  ·  %s") % cost_text(c)
+		Stage.SHORT:
+			next = _tr("Missing: %s") % short_text(short_scrap, short_samples)
+		Stage.FOUND:
+			next = _tr("Yours after extraction")
+		Stage.RESEARCH:
+			next = _tr("Schematic after the mission")
+		Stage.QUEUED:
+			next = _tr("The lathe takes it when a slot is free")
+		Stage.SCHEMATIC:
+			next = _tr("Order machining at the lathe  ·  %s") % (_tr("%d scrap") % int(c["scrap"]))
+		Stage.MACHINING:
+			next = _tr("Ready after the mission")
+		Stage.OWNED:
+			next = _tr("Fit it at the bench for free")
+		Stage.FITTED:
+			next = _tr("On your weapon")
+	return {"stage": st, "id": String(STAGE_IDS[st]), "station": station_of(id, st), "scrap": int(c["scrap"]), "samples": int(c["samples"]),
+		"missions": int(c["missions"]), "short_scrap": short_scrap, "short_samples": short_samples, "label": _tr(String(STAGE_LABELS[st])),
+		"next": next, "color": color_of(st), "icon": String(STAGE_ICONS[st])}
+
+## Podsumowanie broni `key` (wiersz teczki, kafel): {owned (drużyna ma), fitted (u mnie), total, can_now (stać cię teraz: BUY / ORDER /
+## SCHEMATIC przy dość złomu), busy (w toku), locked_reason ("" — dostępna)}.
+static func weapon_summary(key: String, peer_id := -1) -> Dictionary:
+	var out := {"owned": 0, "fitted": 0, "total": 0, "can_now": 0, "busy": 0, "locked_reason": ""}
+	var w := Weapons.index_of(key)
+	if w >= 0 and not Scrap.is_unlocked(w):
+		out["locked_reason"] = Scrap.lock_text(w)
+	for p in Parts.of(key):
+		var id := String(p["id"])
+		var st := stage(id, peer_id)
+		out["total"] = int(out["total"]) + 1
+		if st == Stage.OWNED or st == Stage.FITTED:
+			out["owned"] = int(out["owned"]) + 1
+		if st == Stage.FITTED:
+			out["fitted"] = int(out["fitted"]) + 1
+		if st == Stage.BUY or st == Stage.ORDER or (st == Stage.SCHEMATIC and Scrap.bank >= int(total_cost(id, peer_id)["scrap"])):
+			out["can_now"] = int(out["can_now"]) + 1
+		if st == Stage.RESEARCH or st == Stage.QUEUED or st == Stage.MACHINING:
+			out["busy"] = int(out["busy"]) + 1
+	return out
+
+## Postęp celu (P4): {scrap: [mam, trzeba], samples: [mam, trzeba], ready (stać na następny krok albo już w drodze / gotowa)}.
+static func target_progress(id: String, peer_id := -1) -> Dictionary:
+	var c := total_cost(id, peer_id)
+	var st := stage(id, peer_id)
+	var done := st in [Stage.FOUND, Stage.RESEARCH, Stage.QUEUED, Stage.MACHINING, Stage.OWNED, Stage.FITTED]
+	return {"scrap": [mini(Scrap.bank, int(c["scrap"])), int(c["scrap"])], "samples": [mini(Scrap.samples, int(c["samples"])), int(c["samples"])],
+		"ready": done or st in [Stage.BUY, Stage.ORDER] or (st == Stage.SCHEMATIC and Scrap.bank >= int(c["scrap"])), "stage": st}
+
+# ---------------------------------------------------------------- zmiany pól i klasa wymiany (D11)
+
+static func _part_metrics() -> Dictionary:
+	if _metrics.is_empty():
+		_metrics = load("res://scripts/workshop_ui.gd").PART_METRICS      # load, nie preload: workshop_ui wciąga panele, które wołają Upgrades
+	return _metrics
+
+## Zmiany między definicjami `before` i `after` na polach części broni `key` (+ masa, obrażenia, zasięg): lista {field, label, text,
+## kind (−1 / 0 / 1), size (względna wielkość 0..1), role, a / b (wartości przed i po), lower (mniej = lepiej), bool, how (zapis)},
+## malejąco wg wielkości; jedna pozycja na etykietę — większa zmiana wygrywa.
+static func changes(key: String, before: RefCounted, after: RefCounted) -> Array:
+	var metrics := _part_metrics()
+	var fields := {"dmg": true, "range": true, "mass": true}
+	for part in Parts.of(key):
+		for modifier in part.get("mods", []):
+			var f := String(modifier[0])
+			if DELTA_RANGE.has(f):
+				f = "range"
+			elif DELTA_DMG.has(f):
+				f = "dmg"
+			if not DELTA_SKIP.has(f):
+				fields[f] = true
+	var by_label := {}
+	for f: String in fields:
+		var spec: Array = DELTA_FIELDS.get(f, [])
+		if spec.is_empty():
+			if not metrics.has(f) or String(metrics[f][1]) == "bool":
+				continue
+			var fmt := String(metrics[f][1])
+			spec = [String(metrics[f][0]), "s" if fmt.ends_with(" s") else ("m" if fmt.ends_with(" m") else ("n" if fmt == "%d" else "pct")), "special"]
+		var a := field_value(before, f)
+		var b := field_value(after, f)
+		if is_equal_approx(a, b):
+			continue
+		var how := String(spec[1])
+		var lower: bool = Parts.LOWER_IS_BETTER.has(f) or f == "ammo_per_shot"
+		var kind := 0
+		if how != "bool":
+			kind = int(signf((b - a) * (-1.0 if lower else 1.0)))
+		var size := minf(absf(b - a) / maxf(absf(a), 0.0001), 1.0)
+		if how == "rate":
+			size = minf(absf(a / maxf(b, 0.0001) - 1.0), 1.0)
+		var label := _tr(String(spec[0]))
+		if f == "range" and before.is_melee():
+			label = _tr("Reach")
+		var row := {"field": f, "label": label, "text": delta_text(how, a, b), "kind": kind, "size": size, "role": String(spec[2]),
+			"a": a, "b": b, "lower": lower, "bool": how == "bool", "how": how}
+		if not by_label.has(label) or float(by_label[label]["size"]) < size:
+			by_label[label] = row
+	var out: Array = by_label.values()
+	out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return float(x["size"]) > float(y["size"]))
+	return out
+
+## Wartość pola `f` definicji `d` (pola złożone `dmg`, `range`; tryb ognia jako 0 / 1).
+static func field_value(d: RefCounted, f: String) -> float:
+	match f:
+		"dmg":
+			return float(d.blast_damage) if d.kind == WeaponDefinition.Kind.LAUNCHER else float(d.damage) * float(maxi(int(d.pellets), 1))
+		"range":
+			return float(d.range_m())
+		"auto":
+			return 1.0 if d.get("auto") else 0.0
+	return float(d.get(f))
+
+## Różnica z `a` do `b` jako tekst karty: „−40%”, „+0,10 s”, „−0,15 kg”, „+2”, „−3 m”, „Tak” (liczby przez `UiTheme.num_text`).
+static func delta_text(how: String, a: float, b: float) -> String:
+	var d := b - a
+	var text := ""
+	match how:
+		"pct":
+			text = ("%+d%%" % roundi((b / a - 1.0) * 100.0)) if absf(a) > 0.0001 else "%+.2f" % d
+		"rate":
+			text = "%+d%%" % roundi((a / maxf(b, 0.0001) - 1.0) * 100.0)
+		"s":
+			text = "%+.2f s" % d
+		"kg":
+			text = "%+.2f kg" % d
+		"n":
+			text = "%+d" % roundi(d)
+		"m":
+			text = "%+.2f m" % (d / 16.0)
+		"m1":
+			text = ("%+d m" % roundi(d)) if absf(d - roundf(d)) < 0.05 else "%+.1f m" % d
+		"bool":
+			text = _tr("Yes") if b != 0.0 else _tr("No")
+	return UiTheme.num_text(text.replace("-", "−"))
+
+## Wielkość minusa w jednostce zapisu: [wartość, jednostka "pct" / "s" / "m" / "kg" / ""] (do progów D11).
+static func _minus_size(c: Dictionary) -> Array:
+	var a := float(c["a"])
+	var b := float(c["b"])
+	match String(c["how"]):
+		"pct":
+			return [absf(b / a - 1.0) * 100.0, "pct"] if absf(a) > 0.0001 else [absf(b - a), ""]
+		"rate":
+			return [absf(a / maxf(b, 0.0001) - 1.0) * 100.0, "pct"]
+		"s":
+			return [absf(b - a), "s"]
+		"kg":
+			return [absf(b - a), "kg"]
+		"m":
+			return [absf(b - a) / 16.0, "m"]
+		"m1":
+			return [absf(b - a), "m"]
+	return [absf(b - a), ""]
+
+## Czy minus `c` (wiersz `changes`) jest drobny: masa < 0,5 kg albo czas < 0,2 s.
+static func is_trivial(c: Dictionary) -> bool:
+	if int(c["kind"]) >= 0:
+		return false
+	var sz := _minus_size(c)
+	return (String(sz[1]) == "kg" and float(sz[0]) < float(TRADE_LIMITS["trivial_kg"])) or (String(sz[1]) == "s" and float(sz[0]) < float(TRADE_LIMITS["trivial_s"]))
+
+## Punkty kosztu listy zmian (D11): każdy niedrobny minus 1, +1 przy dużym.
+static func trade_points(rows: Array) -> int:
+	var pts := 0
+	for c: Dictionary in rows:
+		if int(c["kind"]) >= 0 or is_trivial(c):
+			continue
+		var sz := _minus_size(c)
+		var v := float(sz[0])
+		var big := false
+		match String(sz[1]):
+			"pct":
+				big = v >= float(TRADE_LIMITS["big_pct"]) - 0.001
+			"s":
+				big = v >= float(TRADE_LIMITS["big_s"]) - 0.001
+			"m":
+				big = v >= float(TRADE_LIMITS["big_m"]) - 0.001
+			"kg":
+				big = v >= float(TRADE_LIMITS["big_kg"]) - 0.001
+		pts += 2 if big else 1
+	return pts
+
+## Zmiany samej części `id` względem fabrycznej broni (naboje zwykłe) — podstawa klasy wymiany i roli.
+static func part_changes(id: String) -> Array:
+	var p := Parts.get_part(id)
+	var w := weapon_of(id)
+	if p.is_empty() or w < 0:
+		return []
+	var key := String(p["weapon"])
+	var before := Weapons.def_build(w, Weapons.build_of(0, Parts.encode(key, {})))
+	var after := Weapons.def_build(w, Weapons.build_of(0, Parts.encode(key, {String(p["slot"]): id})))
+	return changes(key, before, after)
+
+## Klasa wymiany części `id` (Trade.LIGHT / MARKED / HEAVY).
+static func trade_class(id: String) -> int:
+	if _trade_cache.has(id):
+		return int(_trade_cache[id])
+	var pts := trade_points(part_changes(id))
+	var cls := Trade.LIGHT if pts < int(TRADE_LIMITS["marked"]) else (Trade.MARKED if pts < int(TRADE_LIMITS["heavy"]) else Trade.HEAVY)
+	_trade_cache[id] = cls
+	return cls
+
+## Napis klasy wymiany („LEKKI KOSZT”).
+static func trade_label(cls: int) -> String:
+	return _tr(String(TRADE_LABELS[clampi(cls, 0, TRADE_LABELS.size() - 1)]))
+
+## Kolor klasy wymiany na papierze: lekki — zysk, wyraźny — cena, ciężki — koszt.
+static func trade_color(cls: int) -> Color:
+	var inks: Array[Color] = [UiTheme.INK_GAIN, UiTheme.INK_PRICE, UiTheme.INK_COST]
+	return inks[clampi(cls, 0, 2)]
+
+## Drobne minusy listy zmian jako jeden wiersz: „masa +0,45 kg, dobycie +0,05 s” ("" — brak).
+static func trivial_text(rows: Array) -> String:
+	var bits: Array[String] = []
+	for c: Dictionary in rows:
+		if is_trivial(c):
+			bits.append("%s %s" % [String(c["label"]).to_lower(), String(c["text"])])
+	return ", ".join(bits)
