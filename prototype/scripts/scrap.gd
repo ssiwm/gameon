@@ -65,6 +65,9 @@ const BONUS_SILENT := 30              ## cichy cel: Uwaga nie przekroczyła 60 p
 const ELITE_PART_DROP := 0.3
 ## Do 1.7.453 każda skrytka miała część: dwie skrytki 1.1 były warte więcej niż złom z całej misji, a kupowanie na ławie traciło sens.
 const STASH_PART_CHANCE := 0.35
+## Zlecenia rozstrzygnięte w ostatnim bank_loot (UPGRADES_CLARITY_PLAN.md E5, sekcja WARSZTAT raportu): {"machined": [id gotowych części],
+## "learned": [id nowych schematów], "lathe": [id schematów, które od razu weszły na tokarkę], "queued": [id czekających na tokarkę]}.
+var last_jobs := {}
 var target_roll := -1.0              ## testy: wymuszony wynik losowania „z celu” w pick_find (0..1); < 0 — randf()
 const TARGET_FIND_CHANCE := 0.5       ## D5 (UPGRADES_CLARITY_PLAN.md E4): tyle losowań znajdźki / geody idzie w broń z celów graczy w sesji
 var stash_part_roll := -1.0          ## testy: wymuszony wynik losowania skrytki (0..1); < 0 — randf()
@@ -294,6 +297,8 @@ func bank_loot(bonus: int) -> int:
 		job_paid.erase("lathe:" + String(id))
 	lathe.clear()
 	var queued_now := _fill_lathe()                                   # E3: zlecenia łączone — schemat od razu na tokarkę (gotowa po następnej misji)
+	last_jobs = {"machined": machined.duplicate(), "learned": learned.duplicate(), "lathe": queued_now.duplicate(),
+		"queued": learned.filter(func(x) -> bool: return chain.has(x))}
 	var done: Array = orders.duplicate()
 	for k in done:
 		deliveries[String(k)] = int(deliveries.get(String(k), 0)) + Throwables.box_of(String(k))

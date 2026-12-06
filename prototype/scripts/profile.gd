@@ -40,6 +40,8 @@ var completed: Dictionary = {}                ## id misji → true (pierwsze uko
 var look := 0                                 ## wygląd (Look.code): płeć × strój; kosmetyka, odblokowywana poziomem
 var equipped: Array = ["", ""]                ## id perków w slotach 0–1 ("" = pusty)
 var fits: Dictionary = {}                     ## klucz broni → {gniazdo: id części | "" (fabryczny)}; brak wpisu = pierwsza odblokowana część (parts.gd)
+var target_done := ""                        ## ostatni cel, który stał się gotowy (raport po misji, E5); target_done_ms — kiedy
+var target_done_ms := -1
 var target := ""                             ## cel ulepszeń (UPGRADES_CLARITY_PLAN.md E4, D4): id jednej części albo "" — per postać, znika, gdy część jest gotowa
 var presets: Dictionary = {}                  ## klucz broni → [PRESETS × {gniazdo: id części | ""}] — zapisane zestawy części (WORKSHOP_PLAN.md U6, od 1.7.349); {} = pusty
 const PRESETS := 3                            ## tyle zestawów na broń
@@ -110,6 +112,8 @@ func _check_target() -> void:
 		return
 	var done := target
 	target = ""
+	target_done = done
+	target_done_ms = Time.get_ticks_msec()
 	save()
 	Msg.post("target.done", Msg.Ch.TOAST, tr("Target ready: %s") % tr(String(Parts.get_part(done).get("name", done))),
 		{"sub": tr("Fit it at the bench for free"), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 72, "icon": "part:%s" % done, "badge": "check"})
@@ -858,6 +862,8 @@ func reset_for_test() -> void:
 	equipped = ["", ""]
 	fits = {}
 	target = ""
+	target_done = ""
+	target_done_ms = -1
 	presets = {}
 	worn = {}
 	edge = {}
