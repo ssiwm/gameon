@@ -3619,6 +3619,11 @@ func _take_shot(path: String, col: int, delay: float = 1.5, depart := false, fli
 				if sa.begins_with("--shotwsopt="):          # --shotwsopt=N: kursor na N-tej opcji części wybranej broni (domyślnie kafel 0, M-83)
 					wui._opt = int(sa.substr("--shotwsopt=".length()))
 					wui._refresh()
+			if "--shotdev" in OS.get_cmdline_user_args() or "--shotdevlab" in OS.get_cmdline_user_args():
+				wui._set_page(4)                     # --shotdev / --shotdevlab: teczka ROZWÓJ (UPGRADES_CLARITY_PLAN.md E1), podzakładka ŁAWA albo PRACOWNIA
+				if "--shotdevlab" in OS.get_cmdline_user_args():
+					wui._v_dev.set_sub(1)
+					wui._refresh()
 			if "--shotclean" in OS.get_cmdline_user_args():
 				Profile.persist = false              # --shotclean: M-83 w stanie 55 % w trakcie czyszczenia przy stole konserwacji (bez zapisu profilu)
 				wui.close()
