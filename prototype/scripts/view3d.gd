@@ -41,6 +41,7 @@ const Parts := preload("res://scripts/parts.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Interact := preload("res://scripts/interact.gd")
 const InteractMark := preload("res://scripts/interact_mark3d.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 const HubSigns := preload("res://scripts/hub_signs.gd")
 const Weather := preload("res://scripts/weather.gd")
 const WeatherClock := preload("res://scripts/weather_clock.gd")
@@ -9835,6 +9836,11 @@ func _sync_interact_mark(delta: float) -> void:
 	var pressed_alt := Input.is_action_just_pressed(&"inspect_weapon") and tgt != null
 	var me := Interact.local_player(get_tree())
 	var look: float = me.weapons.pad_look_progress() if me != null and me.get("weapons") != null else -1.0
+	if tgt != null and Profile.target != "":
+		var gs := Upgrades.goal_station(Profile.target)     # E4 (UPGRADES_CLARITY_PLAN.md P4): stanowisko, które teraz posuwa cel — złoty klawisz
+		if gs != "" and tgt.is_in_group(gs):
+			off = off.duplicate()
+			off["goal"] = true
 	if not ekey_force.is_empty() and tgt != null:
 		off = off.duplicate()                                  # dev (--ekeyshots, tools/shot_interact_key.gd): wymuszony stan oferty
 		for k in ekey_force:
