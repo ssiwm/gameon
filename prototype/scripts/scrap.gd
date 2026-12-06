@@ -83,6 +83,7 @@ var samples_loot := 0                 ## próbki zebrane w tej misji — do bank
 var geodes := 0                       ## geody z żyły w banku drużyny — otwierane w pracowni (DIG_LOOT_PLAN.md K4, zapis u hosta)
 var geodes_loot := 0                  ## geody wykopane w tej misji — do banku po ekstrakcji, wipe je zabiera
 var geode_roll := -1.0                ## testy: wymuszony wynik losowania geody (0..1); < 0 — randf()
+var chain: Dictionary = {}           ## id części → true: zlecenie łączone (UPGRADES_CLARITY_PLAN.md E3, D3) — opłacone z góry toczenie; schemat sam idzie na tokarkę, gdy jest wolne miejsce (zapis u hosta)
 var schematics: Dictionary = {}      ## id części → true: schemat z pracowni, czeka na tokarkę (zapis u hosta)
 var lathe: Array = []                 ## tokarka: wykonywane części (id), gotowe po udanej misji (zapis u hosta)
 var research: Array = []              ## pracownia: badane części (id z parts.gd), gotowe po udanej misji (zapis u hosta)
@@ -116,7 +117,7 @@ func _ready() -> void:
 	load_progress()
 	multiplayer.peer_connected.connect(func(id: int) -> void:
 		if NoiseMgr.is_server():
-			_sync.rpc_id(id, bank, loot, last_gain, unlocked.keys(), parts.keys(), trophies.keys(), found.keys(), orders, fuses, samples, samples_loot, research, schematics.keys(), lathe, deliveries, cleared.keys(), dig_pools, geodes, geodes_loot))
+			_sync.rpc_id(id, bank, loot, last_gain, unlocked.keys(), parts.keys(), trophies.keys(), found.keys(), orders, fuses, samples, samples_loot, research, schematics.keys(), lathe, deliveries, cleared.keys(), dig_pools, geodes, geodes_loot, chain.keys()))
 
 ## Złom nie obowiązuje w Nocnym Dyżurze (osobna seria z własnymi zasadami).
 func enabled() -> bool:
@@ -290,6 +291,7 @@ func bank_loot(bonus: int) -> int:
 		schematics.erase(String(id))
 		job_paid.erase("lathe:" + String(id))
 	lathe.clear()
+	var queued_now := _fill_lathe()                                   # E3: zlecenia łączone — schemat od razu na tokarkę (gotowa po następnej misji)
 	var done: Array = orders.duplicate()
 	for k in done:
 		deliveries[String(k)] = int(deliveries.get(String(k), 0)) + Throwables.box_of(String(k))
@@ -315,10 +317,11 @@ func bank_loot(bonus: int) -> int:
 		else:
 			_delivered_rpc(done)
 	if not learned.is_empty():
+		var on_lathe: Array = learned.filter(func(x) -> bool: return queued_now.has(x))
 		if NoiseMgr.has_network():
-			_learned_rpc.rpc(learned)
+			_learned_rpc.rpc(learned, on_lathe, chain.keys())
 		else:
-			_learned_rpc(learned)
+			_learned_rpc(learned, on_lathe, chain.keys())
 	if not machined.is_empty():
 		if NoiseMgr.has_network():
 			_machined_rpc.rpc(machined)
@@ -836,10 +839,11 @@ func has_lab_weapon() -> bool:
 	return false
 
 @rpc("authority", "call_local", "reliable")
-func _learned_rpc(ids: Array) -> void:
+func _learned_rpc(ids: Array, on_lathe: Array = [], queued: Array = []) -> void:
 	for id in ids:
+		var st: int = Upgrades.Stage.MACHINING if on_lathe.has(id) else (Upgrades.Stage.QUEUED if queued.has(id) else Upgrades.Stage.SCHEMATIC)
 		Msg.post("learned.%s" % id, Msg.Ch.TOAST, tr("Schematic ready: %s") % tr(String(Parts.get_part(String(id)).get("name", id))),
-			{"sub": Upgrades.stage_line(String(id), Upgrades.Stage.QUEUED if chain_has(String(id)) else Upgrades.Stage.SCHEMATIC), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id})
+			{"sub": Upgrades.stage_line(String(id), st), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id})
 
 @rpc("authority", "call_local", "reliable")
 func _machined_rpc(ids: Array) -> void:
@@ -847,9 +851,32 @@ func _machined_rpc(ids: Array) -> void:
 		Msg.post("machined.%s" % id, Msg.Ch.TOAST, tr("%s machined — unlocked for the squad") % tr(String(Parts.get_part(String(id)).get("name", id))),
 			{"sub": Upgrades.stage_line(String(id), Upgrades.Stage.OWNED), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id, "badge": "check"})
 
-## Czy schemat `id` należy do zlecenia łączonego (E3; do E3 — nigdy).
-func chain_has(_id: String) -> bool:
-	return false
+## Czy schemat `id` należy do zlecenia łączonego (E3): tokarka weźmie go sama, toczenie opłacone.
+func chain_has(id: String) -> bool:
+	return chain.has(id)
+
+## Zlecenie łączone w pracowni (E3, D3): badanie + toczenie płacone raz — część gotowa po dwóch udanych misjach. To samo co
+## `request_research` (dawne „Zbadaj” zostało zastąpione zleceniem całości).
+func order_chain(id: String) -> void:
+	request_research(id)
+
+## Łączny złom zlecenia łączonego `id` dla `peer_id` (badanie + toczenie, perk Kowala).
+func chain_price(id: String, peer_id := -1) -> int:
+	return research_cost(id, peer_id).y + machine_price(id, peer_id)
+
+## Schematy zleceń łączonych na wolne miejsca tokarki (kolejność zleceń); opłata toczenia przechodzi z `chain:` na `lathe:`.
+func _fill_lathe() -> Array:
+	var moved: Array = []
+	for id in chain.keys():
+		if lathe.size() >= LATHE_SLOTS:
+			break
+		var sid := String(id)
+		if schematics.has(sid) and not lathe.has(sid) and not parts.has(sid):
+			lathe.append(sid)
+			job_paid["lathe:" + sid] = _paid("chain:" + sid, machine_price(sid, 0))
+			chain.erase(sid)
+			moved.append(sid)
+	return moved
 
 ## Cena materiału na tokarce dla części `id` i `peer_id` (perk Smith).
 func machine_price(id: String, peer_id := -1) -> int:
@@ -877,16 +904,19 @@ func _machining_server(id: String, peer_id: int) -> void:
 		reason = "locked"
 	elif not enabled():
 		reason = "off"
-	elif found.has(id) or parts.has(id) or lathe.has(id):
+	elif found.has(id) or parts.has(id) or lathe.has(id) or chain.has(id):
 		reason = "owned"
 	elif not schematics.has(id):
 		reason = "noschem"
-	elif lathe.size() >= LATHE_SLOTS:
-		reason = "busy"
 	elif bank >= machine_price(id, peer_id) and not _permit_action(peer_id, "machine:" + id):
 		reason = "repeat"
 	elif not spend(machine_price(id, peer_id)):
 		reason = "poor"
+	elif lathe.size() >= LATHE_SLOTS:
+		chain[id] = true                                              # E3: pełna tokarka — toczenie opłacone, schemat czeka w kolejce
+		job_paid["chain:" + id] = machine_price(id, peer_id)
+		save_progress()
+		_push()
 	else:
 		lathe.append(id)
 		job_paid["lathe:" + id] = machine_price(id, peer_id)
@@ -918,6 +948,7 @@ func _research_server(id: String, peer_id: int) -> void:
 	var reason := station_reason(peer_id, "lab_bench")
 	var w := Weapons.index_of(String(Parts.get_part(id).get("weapon", "")))
 	var cost := research_cost(id, peer_id)
+	var total := cost.y + machine_price(id, peer_id) if Parts.is_valid(id) else cost.y      # E3: zlecenie łączone — badanie + toczenie
 	if reason != "ok":
 		pass
 	elif Parts.get_part(id).is_empty() or w < 0 or not is_lab_part(id):
@@ -932,17 +963,19 @@ func _research_server(id: String, peer_id: int) -> void:
 		reason = "busy"
 	elif samples < cost.x:
 		reason = "samples"
-	elif bank >= cost.y and not _permit_action(peer_id, "research:" + id):
+	elif bank >= total and not _permit_action(peer_id, "research:" + id):
 		reason = "repeat"
-	elif not spend(cost.y):
+	elif not spend(total):
 		reason = "poor"
 	else:
 		samples -= cost.x
 		research.append(id)
+		chain[id] = true
 		job_paid["research:" + id] = cost.y
+		job_paid["chain:" + id] = total - cost.y
 		save_progress()
 		_push()
-	_log_buy("research", id, cost.y, reason, peer_id, {"samples": cost.x})
+	_log_buy("research", id, total, reason, peer_id, {"samples": cost.x, "chain": true})
 	if not NoiseMgr.has_network() or peer_id == NoiseMgr.local_id():
 		research_result.emit(id, reason == "ok", reason)
 	else:
@@ -1136,12 +1169,15 @@ func _part_done(id: String, reason: String) -> void:
 func _push() -> void:
 	changed.emit()
 	if NoiseMgr.has_network() and NoiseMgr.is_server():
-		_sync.rpc(bank, loot, last_gain, unlocked.keys(), parts.keys(), trophies.keys(), found.keys(), orders, fuses, samples, samples_loot, research, schematics.keys(), lathe, deliveries, cleared.keys(), dig_pools, geodes, geodes_loot)
+		_sync.rpc(bank, loot, last_gain, unlocked.keys(), parts.keys(), trophies.keys(), found.keys(), orders, fuses, samples, samples_loot, research, schematics.keys(), lathe, deliveries, cleared.keys(), dig_pools, geodes, geodes_loot, chain.keys())
 
 @rpc("authority", "call_remote", "reliable")
 func _sync(b: int, l: int, g: int, unl: Array, pts: Array, tro: Array, fnd: Array = [], ord: Array = [], fz: Dictionary = {},
-		smp: int = 0, smp_l: int = 0, res: Array = [], sch: Array = [], lth: Array = [], rdy: Dictionary = {}, clr: Array = [], dig: Dictionary = {}, geo: int = 0, geo_l: int = 0) -> void:
+		smp: int = 0, smp_l: int = 0, res: Array = [], sch: Array = [], lth: Array = [], rdy: Dictionary = {}, clr: Array = [], dig: Dictionary = {}, geo: int = 0, geo_l: int = 0, chn: Array = []) -> void:
 	dig_pools = _clean_pools(dig)
+	chain.clear()
+	for id in chn:
+		chain[String(id)] = true
 	geodes = geo
 	geodes_loot = geo_l
 	cleared.clear()
@@ -1199,6 +1235,12 @@ func _reconcile_jobs() -> void:
 		else:
 			keep.append(id)
 	research = keep
+	for id in chain.keys():                                          # E3: zlecenie łączone bez badania i schematu albo z gotową częścią — zwrot toczenia
+		var sid := String(id)
+		if not Parts.is_valid(sid) or not is_lab_part(sid) or parts.has(sid) or lathe.has(sid) \
+				or not (research.has(sid) or schematics.has(sid)):
+			bank += _paid("chain:" + sid, machine_price(sid, 0) if Parts.is_valid(sid) else 0)
+			chain.erase(id)
 
 ## Zapłacony złom za etap `key` (i zapomina go); brak wpisu (zapis sprzed 1.7.455) — `fallback`, cena bez perku.
 func _paid(key: String, fallback: int) -> int:
@@ -1282,6 +1324,7 @@ func load_progress(path := "") -> void:
 	fuses.clear()
 	research.clear()
 	schematics.clear()
+	chain.clear()
 	lathe.clear()
 	job_paid.clear()
 	samples = 0
@@ -1310,6 +1353,9 @@ func load_progress(path := "") -> void:
 		var paid_in := cfg.get_value("workshop", "job_paid", {}) as Dictionary
 		for k in paid_in:
 			job_paid[String(k)] = maxi(0, int(paid_in[k]))
+		for id in Array(cfg.get_value("workshop", "chain", [])):           # E3; starszy zapis bez klucza — schematy czekają na ręczne toczenie
+			if Parts.is_valid(String(id)):
+				chain[String(id)] = true
 		var fz_in := cfg.get_value("workshop", "fuses", {}) as Dictionary
 		for k in fz_in:
 			if Throwables.FUSES.has(String(k)):
@@ -1370,6 +1416,7 @@ func save_progress(path := "") -> void:
 	cfg.set_value("workshop", "geodes", geodes)
 	cfg.set_value("workshop", "research", research)
 	cfg.set_value("workshop", "schematics", schematics.keys())
+	cfg.set_value("workshop", "chain", chain.keys())
 	cfg.set_value("workshop", "lathe", lathe)
 	cfg.set_value("workshop", "job_paid", job_paid)
 	cfg.set_value("dig", "pools", dig_pools)
