@@ -301,7 +301,7 @@ static func card_info(f: Node) -> Dictionary:
 			var nm: String = TranslationServer.translate("Factory") if id == "" else TranslationServer.translate(String(Parts.get_part(id)["name"]))
 			var tag: String = "" if id == "" else (TranslationServer.translate("yours") if Scrap.has_part(id) else TranslationServer.translate("trial"))
 			var txt: String = "‹ %s ›" % nm + (("  ·  " + tag) if tag != "" else "")
-			rows.append({"slot": i, "weapon": w, "text": TranslationServer.translate(String(Parts.SLOT_NAMES[s])),
+			rows.append({"slot": i, "weapon": w, "text": TranslationServer.translate(Parts.slot_name(key, s)),
 				"state": [txt, UiTheme.INK_GAIN if tag == TranslationServer.translate("trial") else UiTheme.INK]})
 		info["row"] = cur_slot
 		var code := Parts.encode(key, choice)

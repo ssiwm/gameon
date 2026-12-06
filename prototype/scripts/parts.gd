@@ -20,6 +20,13 @@ const SLOT_NAMES := {
 	"edge": "Edge", "head": "Head", "special": "Special",
 }
 const MAX_PER_SLOT := 3
+## Nazwa gniazda „feed” zależna od broni (UPGRADES_CLARITY_PLAN.md D8): klucz zostaje wspólny, a gracz widzi, co się zmienia.
+const FEED_NAMES := {"m83": "Magazine", "p64": "Magazine", "spread12": "Magazine", "srut8": "Magazine", "lr7": "Cell", "hkm9": "Tank",
+	"widmo1": "Capacitor", "sokol6": "Belt", "ciegno6": "Bolts", "gniew4": "Loading"}
+## Gniazdo nazwane inaczej niż wspólne SLOT_NAMES, bo jego części siedzą gdzie indziej (PELLET-8: ładownica na komorze w gnieździe „stock”).
+const SLOT_LABELS := {"srut8:stock": "Carrier"}
+## Najdłuższa nazwa w węźle teczki ROZWÓJ (pole `short`, po angielsku i po polsku).
+const SHORT_MAX := 16
 
 ## klucz broni → części (kolejność w gnieździe = kolejność na liście; pierwsza odblokowana montuje się sama)
 const PARTS := {
@@ -42,12 +49,12 @@ const PARTS := {
 		{"id": "m83_hider", "slot": "muzzle", "cost": 50, "name": "Flash hider",
 			"desc": "A slotted flash hider: the least flash of any muzzle device (a quarter of the factory flash), no fouling and no extra length — but the shot is as loud as ever and, without the slant brake, the camera kicks harder (+15%)",
 			"mods": [["flash_size", "mul", 0.25], ["flash_light", "mul", 0.25], ["cam_kick", "mul", 1.15], ["mass", "add", -0.05]]},
-		{"id": "m83_akms", "slot": "stock", "cost": 60, "name": "AKMS folding stock",
+		{"id": "m83_akms", "slot": "stock", "cost": 60, "name": "AKMS folding stock", "short": "AKMS stock",
 			"desc": "Folding stock: draws 20% faster, but the gun climbs more (bloom per shot +15%, camera kick +25%)",
 			"mods": [["draw_time", "mul", 0.8], ["bloom_per_shot", "mul", 1.15], ["cam_kick", "mul", 1.25], ["mass", "add", -0.2]]},
 	],
 	"p64": [
-		{"id": "p64_ext", "slot": "feed", "tier": 1, "cost": 50, "name": "Magazine extension",
+		{"id": "p64_ext", "slot": "feed", "tier": 1, "cost": 50, "name": "Magazine extension", "short": "Mag extension",
 			"desc": "+2 rounds per magazine (extended base plate); it snags the holster (+0.03 s draw)",
 			"mods": [["mag", "add", 2], ["draw_time", "add", 0.03], ["mass", "add", 0.03]]},
 		{"id": "p64_match", "slot": "barrel", "tier": 2, "cost": 95, "name": "Match barrel",
@@ -67,13 +74,13 @@ const PARTS := {
 		{"id": "sp12_drum30", "slot": "feed", "tier": 1, "cost": 60, "name": "Extended drum",
 			"desc": "+5 shells per drum; heavier and slower to swap (+0.3 s reload, +0.05 s draw)",
 			"mods": [["mag", "add", 5], ["reload_time", "add", 0.3], ["draw_time", "add", 0.05], ["mass", "add", 0.4]]},
-		{"id": "sp12_box8", "slot": "feed", "cost": 50, "name": "8-round box magazine",
+		{"id": "sp12_box8", "slot": "feed", "cost": 50, "name": "8-round box magazine", "short": "8-round box",
 			"desc": "Short box magazine: only 8 shells, but swapped 40% faster and the gun draws faster",
 			"mods": [["mag", "set", 8], ["reload_time", "mul", 0.6], ["draw_time", "mul", 0.85], ["mass", "add", -0.9]]},
 		{"id": "sp12_choke", "slot": "barrel", "tier": 2, "cost": 120, "name": "Choke",
 			"desc": "Pattern 20% tighter: more pellets on target and lethal a little farther out, but a narrower cone up close",
 			"mods": [["spread_deg", "mul", 0.8], ["falloff_start", "add", 15.0], ["mass", "add", 0.05]]},
-		{"id": "sp12_ported", "slot": "muzzle", "tier": 3, "cost": 220, "name": "Ported barrel",
+		{"id": "sp12_ported", "slot": "muzzle", "tier": 3, "cost": 220, "name": "Ported barrel", "short": "Gas ports",
 			"desc": "Gas ports tame the kick: camera kick −35%, shake −30%; the shot is a little louder (+10%)",
 			"mods": [["cam_kick", "mul", 0.65], ["shake", "mul", 0.7], ["n_min", "mul", 1.1], ["n_max", "mul", 1.1], ["mass", "add", 0.1]]},
 		{"id": "sp12_sawn", "slot": "barrel", "cost": 70, "name": "Sawn-off barrel",
@@ -81,16 +88,16 @@ const PARTS := {
 			"mods": [["spread_deg", "mul", 1.35], ["draw_time", "mul", 0.75], ["range_px", "mul", 0.8], ["falloff_start", "add", -10.0], ["mass", "add", -0.5]]},
 	],
 	"srut8": [
-		{"id": "s8_tube", "slot": "feed", "tier": 1, "cost": 70, "name": "Magazine tube extension",
+		{"id": "s8_tube", "slot": "feed", "tier": 1, "cost": 70, "name": "Magazine tube extension", "short": "Tube extension",
 			"desc": "+2 shells in the tube; a longer, front-heavy gun (+0.08 s draw)",
 			"mods": [["mag", "add", 2], ["draw_time", "add", 0.08], ["mass", "add", 0.25]]},
-		{"id": "s8_pump", "slot": "action", "tier": 2, "cost": 145, "name": "Slick pump, recoil pad",
+		{"id": "s8_pump", "slot": "action", "tier": 2, "cost": 145, "name": "Slick pump, recoil pad", "short": "Slick pump",
 			"desc": "12% faster pump cycling, camera kick −25%; hurried follow-ups are less precise (spread +10%)",
 			"mods": [["cooldown", "mul", 0.88], ["cam_kick", "mul", 0.75], ["jitter_deg", "mul", 1.1]]},
-		{"id": "s8_carrier", "slot": "stock", "tier": 3, "cost": 265, "name": "Shell carrier",
+		{"id": "s8_carrier", "slot": "stock", "tier": 3, "cost": 265, "name": "Shell carrier", "short": "Carrier",
 			"desc": "Shells strapped to the receiver: loading each shell 25% faster; a heavier gun (+0.05 s draw)",
 			"mods": [["reload_time", "mul", 0.75], ["draw_time", "add", 0.05], ["mass", "add", 0.35]]},
-		{"id": "s8_slam", "slot": "action", "cost": 130, "name": "Slam-fire action",
+		{"id": "s8_slam", "slot": "action", "cost": 130, "name": "Slam-fire action", "short": "Slam-fire",
 			"desc": "No trigger disconnector: hold the trigger and every pump fires — 30% faster follow-ups, but hurried shots kick harder (+30%) and stray wider (+25%)",
 			"mods": [["auto", "set", 1.0], ["cooldown", "mul", 0.7], ["jitter_deg", "mul", 1.25], ["cam_kick", "mul", 1.3]]},
 		{"id": "s8_long", "slot": "barrel", "cost": 110, "name": "Long barrel",
@@ -98,21 +105,21 @@ const PARTS := {
 			"mods": [["spread_deg", "mul", 0.85], ["falloff_start", "add", 20.0], ["draw_time", "add", 0.08], ["mass", "add", 0.3]]},
 	],
 	"lr7": [
-		{"id": "lr7_cell", "slot": "feed", "tier": 1, "cost": 70, "name": "Extended cell",
+		{"id": "lr7_cell", "slot": "feed", "tier": 1, "cost": 70, "name": "Extended cell", "short": "Big cell",
 			"desc": "+20 charge per cell; a bigger cell swaps slower (+0.4 s) and weighs more (+0.05 s draw)",
 			"mods": [["mag", "add", 20], ["reload_time", "add", 0.4], ["draw_time", "add", 0.05], ["mass", "add", 0.6]]},
-		{"id": "lr7_coil", "slot": "action", "tier": 2, "cost": 145, "name": "Overdrive coil",
+		{"id": "lr7_coil", "slot": "action", "tier": 2, "cost": 145, "name": "Overdrive coil", "short": "Coil",
 			"desc": "+20% beam damage; the emitter heats 40% faster, so a long burn gets loud sooner",
 			"mods": [["damage", "mul", 1.2], ["heat_gain", "mul", 1.4], ["mass", "add", 0.3]]},
-		{"id": "lr7_lens", "slot": "muzzle", "tier": 3, "cost": 265, "name": "Focusing lens",
+		{"id": "lr7_lens", "slot": "muzzle", "tier": 3, "cost": 265, "name": "Focusing lens", "short": "Focusing",
 			"desc": "The beam pierces one more target; the hotter focus heats the emitter 20% faster",
 			"mods": [["pierce", "add", 1], ["heat_gain", "mul", 1.2], ["mass", "add", 0.1]]},
-		{"id": "lr7_diffuser", "slot": "muzzle", "cost": 120, "name": "Diffuser lens",
+		{"id": "lr7_diffuser", "slot": "muzzle", "cost": 120, "name": "Diffuser lens", "short": "Diffuser",
 			"desc": "Fans the beam out: it passes through two more targets — good against a pack in a corridor — but reaches only 60% as far and burns 15% weaker",
 			"mods": [["pierce", "add", 2], ["range_px", "mul", 0.6], ["damage", "mul", 0.85], ["mass", "add", 0.1]]},
 	],
 	"hkm9": [
-		{"id": "hkm_tank", "slot": "feed", "tier": 1, "cost": 70, "name": "Extended tank",
+		{"id": "hkm_tank", "slot": "feed", "tier": 1, "cost": 70, "name": "Extended tank", "short": "Big tank",
 			"desc": "+20 fuel per tank; heavier to carry and swap (+0.1 s draw, +0.3 s reload)",
 			"mods": [["mag", "add", 20], ["draw_time", "add", 0.1], ["reload_time", "add", 0.3], ["mass", "add", 1.5]]},
 		{"id": "hkm_mix", "slot": "action", "tier": 2, "cost": 145, "name": "Hot mix",
@@ -140,10 +147,10 @@ const PARTS := {
 			"mods": [["draw_time", "mul", 0.7], ["speed", "mul", 0.85], ["mass", "add", -0.6]]},
 	],
 	"sokol6": [
-		{"id": "f6_belt", "slot": "feed", "tier": 1, "cost": 80, "name": "Extended belt",
+		{"id": "f6_belt", "slot": "feed", "tier": 1, "cost": 80, "name": "Extended belt", "short": "Long belt",
 			"desc": "+20 rockets per belt; a longer belt to feed (+0.4 s reload, +0.08 s draw)",
 			"mods": [["mag", "add", 20], ["reload_time", "add", 0.4], ["draw_time", "add", 0.08], ["mass", "add", 0.8]]},
-		{"id": "f6_seeker", "slot": "optic", "tier": 2, "cost": 155, "name": "Sharper seeker",
+		{"id": "f6_seeker", "slot": "optic", "tier": 2, "cost": 155, "name": "Sharper seeker", "short": "Sharp seeker",
 			"desc": "+40% turn rate, +30% lock range; the narrower seeker looks only 80% as wide",
 			"mods": [["homing", "mul", 1.4], ["homing_range", "mul", 1.3], ["homing_cone", "mul", 0.8]]},
 		{"id": "f6_salvo", "slot": "action", "tier": 3, "cost": 285, "name": "Triple salvo",
@@ -151,16 +158,16 @@ const PARTS := {
 			"mods": [["pellets", "add", 2], ["spread_deg", "add", 8.0], ["ammo_per_shot", "add", 1], ["damage", "mul", 0.8], ["cooldown", "mul", 1.5], ["mass", "add", 0.4]]},
 	],
 	"widmo1": [
-		{"id": "w1_cap", "slot": "feed", "tier": 1, "cost": 100, "name": "Extended capacitor",
+		{"id": "w1_cap", "slot": "feed", "tier": 1, "cost": 100, "name": "Extended capacitor", "short": "Big capacitor",
 			"desc": "+2 rounds per magazine; a bigger bank swaps slower (+0.4 s reload)",
 			"mods": [["mag", "add", 2], ["reload_time", "add", 0.4], ["mass", "add", 0.5]]},
-		{"id": "w1_fast", "slot": "action", "tier": 2, "cost": 205, "name": "Fast capacitor",
+		{"id": "w1_fast", "slot": "action", "tier": 2, "cost": 205, "name": "Fast capacitor", "short": "Fast cap",
 			"desc": "Charges 30% faster, 15% faster reload; the coils whine louder (+10% noise)",
 			"mods": [["charge_time", "mul", 0.7], ["reload_time", "mul", 0.85], ["n_min", "mul", 1.1], ["n_max", "mul", 1.1]]},
 		{"id": "w1_rails", "slot": "barrel", "tier": 3, "cost": 375, "name": "Hardened rails",
 			"desc": "The slug passes through one layer of wall; heavier rails slow it a little (−10% damage)",
 			"mods": [["wall_pierce", "add", 24.0], ["damage", "mul", 0.9], ["mass", "add", 0.6]]},
-		{"id": "w1_over", "slot": "action", "cost": 240, "name": "Overcharge capacitor",
+		{"id": "w1_over", "slot": "action", "cost": 240, "name": "Overcharge capacitor", "short": "Overcharge",
 			"desc": "Dumps the whole bank into one slug: +30% damage, but the charge takes 35% longer and the coils scream (+15% noise)",
 			"mods": [["damage", "mul", 1.3], ["charge_time", "mul", 1.35], ["n_min", "mul", 1.15], ["n_max", "mul", 1.15], ["mass", "add", 0.4]]},
 	],
@@ -176,7 +183,7 @@ const PARTS := {
 			"mods": [["pierce", "add", 1], ["stun", "add", 0.4], ["damage", "mul", 1.2], ["pull", "add", 260.0], ["speed", "mul", 0.85], ["mass", "add", 0.2]]},
 	],
 	"maczeta": [
-		{"id": "mc_honed", "slot": "edge", "tier": 1, "cost": 50, "name": "Honed edge",
+		{"id": "mc_honed", "slot": "edge", "tier": 1, "cost": 50, "name": "Honed edge", "short": "Honed",
 			"desc": "+20% damage; the thin edge bites in instead of shoving (knock-back −20%)",
 			"mods": [["damage", "mul", 1.2], ["knock", "mul", 0.8]]},
 		{"id": "mc_long", "slot": "stock", "tier": 2, "cost": 95, "name": "Long grip",
@@ -196,7 +203,7 @@ const PARTS := {
 		{"id": "kf_heavy", "slot": "head", "tier": 2, "cost": 95, "name": "Heavy head",
 			"desc": "+0.6 s stun, +30% knock-back; a slower swing (+12%)",
 			"mods": [["stun", "add", 0.6], ["knock", "mul", 1.3], ["cooldown", "mul", 1.12], ["mass", "add", 0.6]]},
-		{"id": "kf_seismic", "slot": "head", "tier": 3, "cost": 175, "name": "Seismic head",
+		{"id": "kf_seismic", "slot": "head", "tier": 3, "cost": 175, "name": "Seismic head", "short": "Seismic",
 			"desc": "A wider arc (+60%) and a longer stun (+0.8 s); slower (+15%) and louder (+30% noise)",
 			"mods": [["arc_deg", "mul", 1.6], ["stun", "add", 0.8], ["cooldown", "mul", 1.15], ["n_min", "mul", 1.3], ["n_max", "mul", 1.3], ["mass", "add", 0.8]]},
 	],
@@ -213,6 +220,19 @@ static func get_part(id: String) -> Dictionary:
 				e["weapon"] = k
 				_by_id[String(p["id"])] = e
 	return _by_id.get(id, {})
+
+## Nazwa gniazda `slot` broni `key` do tłumaczenia (D8: „feed” to Magazynek / Ogniwo / Taśma…).
+static func slot_name(key: String, slot: String) -> String:
+	if SLOT_LABELS.has("%s:%s" % [key, slot]):
+		return String(SLOT_LABELS["%s:%s" % [key, slot]])
+	if slot == "feed" and FEED_NAMES.has(key):
+		return String(FEED_NAMES[key])
+	return String(SLOT_NAMES.get(slot, slot))
+
+## Krótka nazwa części do tłumaczenia (pole `short`; bez niego — pełna nazwa).
+static func short_of(id: String) -> String:
+	var p := get_part(id)
+	return String(p.get("short", p.get("name", id)))
 
 static func is_valid(id: String) -> bool:
 	return not get_part(id).is_empty()
