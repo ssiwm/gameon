@@ -15,6 +15,7 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
 const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Parts := preload("res://scripts/parts.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
 const InteractMark3D := preload("res://scripts/interact_mark3d.gd")
 
@@ -299,10 +300,13 @@ static func card_info(f: Node) -> Dictionary:
 			var s := String(slots[i])
 			var id := String(choice.get(s, ""))
 			var nm: String = TranslationServer.translate("Factory") if id == "" else TranslationServer.translate(String(Parts.get_part(id)["name"]))
-			var tag: String = "" if id == "" else (TranslationServer.translate("yours") if Scrap.has_part(id) else TranslationServer.translate("trial"))
+			# E2 (UPGRADES_CLARITY_PLAN.md P2): etap części z `Upgrades` jak w teczce ROZWÓJ i na ławie („Zamontowana”, „próba · Do kupienia”)
+			var trial: bool = id != "" and not Scrap.has_part(id)
+			var tag: String = "" if id == "" else ((TranslationServer.translate("trial") + "  ·  " + Upgrades.stage_word(Upgrades.stage(id))) if trial
+				else Upgrades.stage_word(Upgrades.stage(id)))
 			var txt: String = "‹ %s ›" % nm + (("  ·  " + tag) if tag != "" else "")
 			rows.append({"slot": i, "weapon": w, "text": TranslationServer.translate(Parts.slot_name(key, s)),
-				"state": [txt, UiTheme.INK_GAIN if tag == TranslationServer.translate("trial") else UiTheme.INK]})
+				"state": [txt, UiTheme.INK_GAIN if trial else UiTheme.INK]})
 		info["row"] = cur_slot
 		var code := Parts.encode(key, choice)
 		info["def"] = Weapons.def_build(w, Weapons.build_of(0, code))

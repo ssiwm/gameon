@@ -163,34 +163,79 @@ static func state(id: String, peer_id := -1) -> Dictionary:
 	var c := total_cost(id, peer_id) if Parts.is_valid(id) else {"scrap": 0, "samples": 0, "missions": 0}
 	var short_scrap := maxi(0, int(c["scrap"]) - Scrap.bank)
 	var short_samples := maxi(0, int(c["samples"]) - Scrap.samples)
-	var next := ""
-	match st:
-		Stage.LOCKED:
-			var w := weapon_of(id)
-			next = Scrap.lock_text(w) if w >= 0 else ""
-		Stage.BUY:
-			next = _tr("Buy at the bench  ·  %s") % cost_text(c)
-		Stage.ORDER:
-			next = _tr("Order at the lab  ·  %s") % cost_text(c)
-		Stage.SHORT:
-			next = _tr("Missing: %s") % short_text(short_scrap, short_samples)
-		Stage.FOUND:
-			next = _tr("Yours after extraction")
-		Stage.RESEARCH:
-			next = _tr("Schematic after the mission")
-		Stage.QUEUED:
-			next = _tr("The lathe takes it when a slot is free")
-		Stage.SCHEMATIC:
-			next = _tr("Order machining at the lathe  ·  %s") % (_tr("%d scrap") % int(c["scrap"]))
-		Stage.MACHINING:
-			next = _tr("Ready after the mission")
-		Stage.OWNED:
-			next = _tr("Fit it at the bench for free")
-		Stage.FITTED:
-			next = _tr("On your weapon")
+	var next := next_text(id, st, peer_id)
 	return {"stage": st, "id": String(STAGE_IDS[st]), "station": station_of(id, st), "scrap": int(c["scrap"]), "samples": int(c["samples"]),
 		"missions": int(c["missions"]), "short_scrap": short_scrap, "short_samples": short_samples, "label": _tr(String(STAGE_LABELS[st])),
 		"next": next, "color": color_of(st), "icon": String(STAGE_ICONS[st])}
+
+## Następny krok części `id` w etapie `st` (z miejscem i ceną; `state` dla etapu bieżącego). Toasty podają etap jawnie — u klienta
+## stan banku może dojść po komunikacie.
+static func next_text(id: String, st: int, peer_id := -1) -> String:
+	var c := total_cost(id, peer_id) if Parts.is_valid(id) else {"scrap": 0, "samples": 0, "missions": 0}
+	match st:
+		Stage.LOCKED:
+			var w := weapon_of(id)
+			return Scrap.lock_text(w) if w >= 0 else ""
+		Stage.BUY:
+			return _tr("Buy at the bench  ·  %s") % cost_text(c)
+		Stage.ORDER:
+			return _tr("Order at the lab  ·  %s") % cost_text(c)
+		Stage.SHORT:
+			return _tr("Missing: %s") % short_text(maxi(0, int(c["scrap"]) - Scrap.bank), maxi(0, int(c["samples"]) - Scrap.samples))
+		Stage.FOUND:
+			return _tr("Schematic after extraction") if Scrap.is_lab_part(id) else _tr("Yours after extraction")
+		Stage.RESEARCH:
+			return _tr("Schematic after the mission")
+		Stage.QUEUED:
+			return _tr("The lathe takes it when a slot is free")
+		Stage.SCHEMATIC:
+			return _tr("Order machining at the lathe  ·  %s") % (_tr("%d scrap") % Scrap.machine_price(id, peer_id))
+		Stage.MACHINING:
+			return _tr("Ready after the mission")
+		Stage.OWNED:
+			return _tr("Fit it at the bench for free")
+		Stage.FITTED:
+			return _tr("On your weapon")
+	return ""
+
+## Etap i następny krok jednym wierszem („Znaleziona · Schemat po ekstrakcji”) — podpisy toastów części.
+static func stage_line(id: String, st: int) -> String:
+	return "%s  ·  %s" % [stage_word(st), next_text(id, st)]
+
+## Napis etapu `st` w zdaniu („Na tokarce”) — listy stanowisk, szafa strzelnicy i toasty mówią tym samym słowem co teczka (E2).
+static func stage_word(st: int) -> String:
+	var s := _tr(String(STAGE_LABELS[clampi(st, 0, STAGE_LABELS.size() - 1)])).to_lower()
+	return s.left(1).to_upper() + s.substr(1)
+
+## Krótki stan części `id` w wierszu listy (E2): napis etapu, a gdy jest co zapłacić — koszt („Do kupienia · 160 złomu”,
+## „Do zlecenia · 2 próbki · 200 złomu”, „Schemat · 65 złomu”, „Brakuje · 20 złomu”).
+static func tag(id: String, peer_id := -1) -> String:
+	var s := state(id, peer_id)
+	var st := int(s["stage"])
+	var word := stage_word(st)
+	match st:
+		Stage.BUY, Stage.SCHEMATIC:
+			return "%s  ·  %s" % [word, _tr("%d scrap") % int(s["scrap"])]
+		Stage.ORDER:
+			return "%s  ·  %s" % [word, cost_text({"samples": int(s["samples"]), "scrap": int(s["scrap"])})]
+		Stage.SHORT:
+			return "%s  ·  %s" % [word, short_text(int(s["short_scrap"]), int(s["short_samples"]))]
+	return word
+
+## Kolor tekstu etapu na papierze stanowiska (tusz, nie farba z teczki): mam — zysk, mogę teraz — cena, w toku — tusz, reszta — wyblakły.
+static func ink_of(st: int) -> Color:
+	match st:
+		Stage.FITTED, Stage.OWNED:
+			return UiTheme.INK_GAIN
+		Stage.BUY, Stage.ORDER, Stage.SCHEMATIC, Stage.FOUND:
+			return UiTheme.INK_PRICE
+		Stage.RESEARCH, Stage.QUEUED, Stage.MACHINING:
+			return UiTheme.INK
+	return UiTheme.INK_MUTED
+
+## Zmiany listy `rows` bez drobnych minusów (D11: karta pokazuje je zwinięte w jednym wierszu „drobne: …”).
+static func without_trivial(rows: Array) -> Array:
+	return rows.filter(func(c: Dictionary) -> bool: return not is_trivial(c))
 
 ## Podsumowanie broni `key` (wiersz teczki, kafel): {owned (drużyna ma), fitted (u mnie), total, can_now (stać cię teraz: BUY / ORDER /
 ## SCHEMATIC przy dość złomu), busy (w toku), locked_reason ("" — dostępna)}.

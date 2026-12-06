@@ -1,5 +1,6 @@
 extends Node
 const Ammo := preload("res://scripts/ammo.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 ## Autoload „Scrap": złom — waluta drużyny (GDD §10.1). Portfel jest WSPÓLNY, autorytet ma serwer, klienci dostają stan przez sync.
 ##
 ## Dwa stany: `loot` to złom zebrany w TEJ misji (jeszcze nie bezpieczny) i `bank` — portfel, z którego płaci się w warsztacie.
@@ -477,7 +478,7 @@ func find_part(id: String) -> bool:
 @rpc("authority", "call_local", "reliable")
 func _found_rpc(id: String) -> void:
 	part_found.emit(id)
-	var sub := tr("After extraction: a schematic for the lathe") if is_lab_part(id) else tr("The squad gets it after extraction")
+	var sub := Upgrades.stage_line(id, Upgrades.Stage.FOUND)      # E2: etap i następny krok z `Upgrades` (jak teczka ROZWÓJ)
 	Msg.post("find.%s" % id, Msg.Ch.TOAST, tr("Found: %s") % tr(String(Parts.get_part(id).get("name", id))),
 		{"sub": sub, "style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 75, "icon": "part:%s" % id})
 	Audio.play("weapon_pickup", Audio.BUS_UI, -8.0)
@@ -486,7 +487,7 @@ func _found_rpc(id: String) -> void:
 func _banked_rpc(ids: Array) -> void:
 	for id in ids:
 		Msg.post("banked.%s" % id, Msg.Ch.TOAST, tr("%s unlocked for the squad") % tr(String(Parts.get_part(String(id)).get("name", id))),
-			{"sub": tr("Mount new parts at the workbench"), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id, "badge": "check"})
+			{"sub": Upgrades.stage_line(String(id), Upgrades.Stage.OWNED), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id, "badge": "check"})
 
 ## Wydatek z banku (warsztat, faza B). false = za mało.
 ## Serwer: wydatek z łupu bieżącej misji (barykada bez desek, DESTRUCTION_PLAN.md D2b) — złom, który drużyna niesie, nie bank kryjówki.
@@ -838,13 +839,17 @@ func has_lab_weapon() -> bool:
 func _learned_rpc(ids: Array) -> void:
 	for id in ids:
 		Msg.post("learned.%s" % id, Msg.Ch.TOAST, tr("Schematic ready: %s") % tr(String(Parts.get_part(String(id)).get("name", id))),
-			{"sub": tr("Make it on the lathe"), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id})
+			{"sub": Upgrades.stage_line(String(id), Upgrades.Stage.QUEUED if chain_has(String(id)) else Upgrades.Stage.SCHEMATIC), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id})
 
 @rpc("authority", "call_local", "reliable")
 func _machined_rpc(ids: Array) -> void:
 	for id in ids:
 		Msg.post("machined.%s" % id, Msg.Ch.TOAST, tr("%s machined — unlocked for the squad") % tr(String(Parts.get_part(String(id)).get("name", id))),
-			{"style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id, "badge": "check"})
+			{"sub": Upgrades.stage_line(String(id), Upgrades.Stage.OWNED), "style": Msg.Style.SUCCESS, "ttl": 6.0, "prio": 70, "icon": "part:%s" % id, "badge": "check"})
+
+## Czy schemat `id` należy do zlecenia łączonego (E3; do E3 — nigdy).
+func chain_has(_id: String) -> bool:
+	return false
 
 ## Cena materiału na tokarce dla części `id` i `peer_id` (perk Smith).
 func machine_price(id: String, peer_id := -1) -> int:
