@@ -253,6 +253,9 @@ var _reveal_t := 0.0                  ## s od otwarcia (przenikanie karty ławy)
 var _reveal_cut := false              ## karta ławy wchodzi przenikaniem (bez „Reduce effects”)
 ## Tryb pracy (SERVICE_WORK_PLAN.md E1): na czas czyszczenia karta zjeżdża za krawędź, kamera pokazuje stół, a na ekranie zostaje pasek faz
 const SLIDE_TIME := 0.25
+const FADE_TIME := 0.18                ## miękkie przejście treści karty (zmiana zakładki, broni, podzakładki teczki)
+const FADE_FROM := 0.12                ## alfa, od której nowa treść wchodzi (nie od zera — bez mignięcia pustej karty)
+var _fades := {}                       ## węzeł → Tween przejścia (nowe przejście tego samego węzła przerywa poprzednie)
 var _slide := 0.0                     ## 0 — karta na miejscu, 1 — za krawędzią
 var _card_rest := Vector2.ZERO        ## miejsce karty bez wysunięcia (pas kamery `focus_band` nie jedzie za kartą)
 var _work_bar: WorkBar
@@ -342,6 +345,7 @@ func _ready() -> void:
 	_look_body.visible = false
 	_dev_body = _v_dev.build()
 	root.add_child(_scroll_body(_dev_body))
+	(_dev_body.get_parent() as Control).custom_minimum_size.x = 0.0     # teczka w szerokości karty ARMS (BENCH_CARD_W), nie siatki kafli
 	_dev_body.get_parent().visible = false
 	_dev_body.visible = false
 	_build_arms(root, body)
@@ -547,6 +551,36 @@ func _set_page(p: int) -> void:
 		_v_dev.enter()
 	Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)
 	_refresh()
+	soften(_page_content())
+
+## Miękkie przejście: świeża treść karty wchodzi z niemal przezroczystej do pełnej w FADE_TIME (wygaszanie z „Reduce effects” —
+## od razu). Nowe przejście tego samego węzła przerywa poprzednie; kolor modulacji zostaje, zmienia się tylko alfa.
+func soften(node: CanvasItem) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	var old: Tween = _fades.get(node)
+	if old != null and old.is_valid():
+		old.kill()
+	if Settings.fx_mult() <= 0.0:
+		node.modulate.a = 1.0
+		return
+	node.modulate.a = FADE_FROM
+	var tw := create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(node, "modulate:a", 1.0, FADE_TIME)
+	_fades[node] = tw
+
+## Treść bieżącej strony karty (to, co podmienia [TAB]): ława ARMS — kolumna broni obok stojaka, pozostałe — przewijany korpus strony.
+func _page_content() -> CanvasItem:
+	if _page == 0 and _mode == "bench" and _workbench.world:
+		return _workbench._middle
+	var body: Control = [_arms_body, _sup_body, _perk_body, _look_body, _dev_body][clampi(_page, 0, 4)]
+	return body.get_parent() as CanvasItem
+
+## Karta „Jak ulepszać broń” na żądanie (przycisk „i” teczki ROZWÓJ albo [V]); zamyka ją [ENTER], [ESC] albo klik jak przy pierwszej wizycie.
+func show_guide() -> void:
+	_guide.show_card(_menu_key("menu_accept", Actions.pad_mode))
+	_place_guide()
+	Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)
 
 ## [TAB] przy tokarce: TOKARKA → SZLIFIERKA (gdy obie mają broń) → ROZWÓJ i z powrotem.
 func _lathe_cycle(d: int) -> void:
@@ -903,6 +937,10 @@ func _process(delta: float) -> void:
 			# E1: teczka bez przewijania — karta na wysokość treści (największa od otwarcia), w granicach ekranu
 			_dev_tall = maxf(_dev_tall, body.get_combined_minimum_size().y)
 			tall = clampf(_dev_tall, 150.0, maxf(150.0, size.y / card_scale - 120.0))
+			if _mode == "bench":
+				# na ławie teczka ma wysokość karty BROŃ i ZAOPATRZENIA (wzór `bench_h`) — [TAB] nie zmienia rozmiaru karty
+				var dev_over := maxf(60.0, _card.size.y - (body.get_parent() as Control).size.y)
+				tall = clampf(size.y / card_scale - dev_over - 14.0, 150.0, 620.0)
 		elif sup_side and body == _sup_body:
 			# Z1: karta zaopatrzenia ma wysokość karty ARMS (ten sam wzór co `bench_h`) — góra karty i pasek akcji nie skaczą przy TAB
 			var sup_over := maxf(118.0, _card.size.y - (body.get_parent() as Control).size.y)
@@ -1059,6 +1097,8 @@ func _input(event: InputEvent) -> void:
 		# E1: teczka ROZWÓJ — w górę / w dół broń, w lewo / w prawo część, 1 / 2 podzakładka, [ENTER] akcja przy tym stanowisku
 		if _v_dev.key(event):
 			pass
+		elif event.is_action_pressed("menu_details"):
+			show_guide()                                   # [V] — instrukcja ulepszeń (to samo co przycisk „i”)
 		elif accept:
 			_v_dev.act()
 		elif back:

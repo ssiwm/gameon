@@ -3624,6 +3624,8 @@ func _take_shot(path: String, col: int, delay: float = 1.5, depart := false, fli
 				if "--shotdevlab" in OS.get_cmdline_user_args():
 					wui._v_dev.set_sub(1)
 					wui._refresh()
+				if "--shotguide" in OS.get_cmdline_user_args():
+					wui.show_guide()                 # --shotguide: karta „Jak ulepszać broń” nad teczką (przycisk „i” / [V])
 			if "--shotclean" in OS.get_cmdline_user_args():
 				Profile.persist = false              # --shotclean: M-83 w stanie 55 % w trakcie czyszczenia przy stole konserwacji (bez zapisu profilu)
 				wui.close()

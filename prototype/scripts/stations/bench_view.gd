@@ -1295,6 +1295,9 @@ func _select(i: int) -> void:
 		ui._bench_slot = ""
 		(ui._arms_body.get_parent() as ScrollContainer).scroll_vertical = 0
 		ui._opt = ui._first_part_opt()
+		ui._refresh()
+		ui.soften(ui._workbench._middle if ui._workbench.world else ui._arms_detail)     # miękkie przejście do nowej broni
+		return
 	ui._refresh()
 
 ## Kursor na pierwszej części (nie na elemencie fabrycznym) — po wyborze broni widać od razu, co można kupić.

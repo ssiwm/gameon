@@ -84,6 +84,7 @@ func run(m: Node) -> void:
 	await _bench_clarity()
 	await _builds_card()
 	await _upgrade_guide()
+	await _card_polish()
 	await _dev_board()
 	await _stage_words()
 	await _service_clarity()
@@ -3748,6 +3749,57 @@ func _upgrade_guide() -> void:
 	Scrap.research = keep["research"]
 	Scrap.schematics = keep["schematics"]
 	Scrap.changed.emit()
+
+## Karta ławy po poprawkach z playtestu: BROŃ, ZAOPATRZENIE i ROZWÓJ mają ten sam rozmiar karty; zmiana zakładki, broni i części teczki
+## wchodzi miękko (alfa od FADE_FROM do 1 w FADE_TIME); „i” i [V] w teczce otwierają kartę „Jak ulepszać broń”, [ENTER] ją zamyka.
+func _card_polish() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	station("workshop")
+	await frames()
+	ui.open("bench")
+	await frames(2)
+	var sizes: Array = []
+	for pg in [0, 1, 4]:
+		ui._set_page(pg)
+		for _i in 4:
+			await get_tree().process_frame
+		sizes.append(ui._card.size * ui._card.scale)
+	check("karta ławy: BROŃ, ZAOPATRZENIE i ROZWÓJ tej samej wielkości (%s)" % str(sizes),
+		(sizes[1] as Vector2).distance_to(sizes[0]) < 1.5 and (sizes[2] as Vector2).distance_to(sizes[0]) < 1.5)
+	var fx_on: bool = Settings.fx_mult() > 0.0
+	ui._set_page(1)
+	var sup_c: CanvasItem = ui._page_content()
+	var a0: float = sup_c.modulate.a
+	for _i in 30:
+		await get_tree().process_frame
+	check("[TAB]: nowa zakładka wchodzi miękko (alfa %.2f → %.2f)" % [a0, sup_c.modulate.a],
+		(a0 < 0.5 if fx_on else is_equal_approx(a0, 1.0)) and is_equal_approx(sup_c.modulate.a, 1.0))
+	ui._set_page(0)
+	await frames(2)
+	var arms: Array = ui._arms_list()
+	var other := int(arms[(arms.find(ui._sel) + 1) % arms.size()])
+	ui._select(other)
+	var mid: CanvasItem = ui._workbench._middle
+	var b0: float = mid.modulate.a
+	for _i in 30:
+		await get_tree().process_frame
+	check("zmiana broni: karta broni wchodzi miękko (alfa %.2f → %.2f)" % [b0, mid.modulate.a],
+		(b0 < 0.5 if fx_on else is_equal_approx(b0, 1.0)) and is_equal_approx(mid.modulate.a, 1.0))
+	ui._set_page(4)
+	await frames(2)
+	var dev = ui._v_dev
+	check("teczka: przycisk „i” w rzędzie zakładek", dev._info != null and dev._info.is_visible_in_tree())
+	dev._info.pressed.emit()
+	await frames(2)
+	check("„i” otwiera kartę „Jak ulepszać broń” na środku", ui._guide.visible)
+	ui._input(_key_event("menu_accept", true))
+	check("[ENTER] zamyka instrukcję, teczka zostaje", not ui._guide.visible and ui._open and ui._page == 4)
+	ui._input(_key_event("menu_details", true))
+	check("[V] w teczce otwiera instrukcję, taśma ją podpowiada („%s”)" % dev.hint(false),
+		ui._guide.visible and dev.hint(false).contains(tr("%s guide") % ui._cap("menu_details", false)))
+	ui._input(_key_event("menu_back", true))
+	check("[ESC] zamyka instrukcję, nie kartę", not ui._guide.visible and ui._open)
+	ui.close()
 
 func _bench_clarity() -> void:
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
