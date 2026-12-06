@@ -653,35 +653,33 @@ func _refresh_detail(w: int) -> void:
 			elif Scrap.lathe.has(id2):
 				ui._action.text = tr("On the lathe  ·  ready after the mission")
 				_act_state(ui._action, "wait", 0)                  # L2: mówi to pieczątka PRZYJĘTO i wiersz części — bez przycisku
+			elif Scrap.chain_has(id2) or Scrap.research.has(id2):
+				var qs := Upgrades.state(id2)                        # E3: zlecenie łączone w toku — tokarka weźmie schemat sama
+				ui._action.text = "%s  ·  %s" % [Upgrades.stage_word(int(qs["stage"])), String(qs["next"])]
+				_act_state(ui._action, "wait", 0)
 			elif not Scrap.schematics.has(id2):
-				ui._action.text = tr("No schematic  ·  research it at the lab")
+				ui._action.text = tr("No schematic  ·  order it at the lab")
 				_act_state(ui._action, "wait", 0)
 			elif Scrap.lathe.size() >= Scrap.LATHE_SLOTS:
-				ui._action.text = tr_n("The lathe is busy  ·  %d job per mission", "The lathe is busy  ·  %d jobs per mission", Scrap.LATHE_SLOTS) % Scrap.LATHE_SLOTS
-				_act_state(ui._action, "busy", 0)
+				ui._action.text = tr("Queue for the lathe  ·  %d scrap") % Scrap.machine_price(id2)      # E3: pełna tokarka — kolejka opłacona z góry
+				_act_state(ui._action, "ready", Scrap.machine_price(id2))
 			else:
 				ui._action.text = tr("Machine  ·  %d scrap  ·  ready after the mission") % Scrap.machine_price(id2)
 				_act_state(ui._action, "ready", Scrap.machine_price(id2))
 		elif ui._mode == "lab":
-			var rc2 := Scrap.research_cost(id2)
-			if Scrap.schematics.has(id2) or Scrap.lathe.has(id2):
-				ui._action.text = tr("Researched  ·  make it on the lathe")
-				_act_state(ui._action, "wait", 0)
-			elif Scrap.has_part(id2):
-				ui._action.text = tr("Known  ·  fit it at the bench")
-				_act_state(ui._action, "wait", 0)
-			elif Scrap.research.has(id2):
-				ui._action.text = tr("Researching  ·  ready after the mission")
-				_act_state(ui._action, "wait", 0)                  # P1: mówi to wiersz części i taca w świecie — bez przycisku
-			elif Scrap.samples < rc2.x:
-				ui._action.text = tr("Not enough samples  ·  %d / %d") % [Scrap.samples, rc2.x]
-				_act_state(ui._action, "wait", 0)
-			elif Scrap.research.size() >= Scrap.LAB_SLOTS:
+			# E3 (UPGRADES_CLARITY_PLAN.md P3, D3): jedno zlecenie całości — badanie i toczenie płacone raz, część po dwóch misjach; poza
+			# etapem DO ZLECENIA przycisk mówi etap i następny krok ze słownika (P1: bez przycisku, mówi to wiersz części i taca w świecie)
+			var ls := Upgrades.state(id2)
+			var lst := int(ls["stage"])
+			if lst == Upgrades.Stage.ORDER and Scrap.research.size() >= Scrap.LAB_SLOTS:
 				ui._action.text = tr_n("The lab is busy  ·  %d project per mission", "The lab is busy  ·  %d projects per mission", Scrap.LAB_SLOTS) % Scrap.LAB_SLOTS
 				_act_state(ui._action, "busy", 0)
+			elif lst == Upgrades.Stage.ORDER:
+				ui._action.text = tr("Order the part  ·  %s") % Upgrades.cost_text(Upgrades.total_cost(id2))
+				_act_state(ui._action, "ready", int(ls["scrap"]))
 			else:
-				ui._action.text = tr("Research  ·  %s  ·  %d scrap") % [ui._samples_text(rc2.x), rc2.y]
-				_act_state(ui._action, "ready", rc2.y)
+				ui._action.text = "%s  ·  %s" % [Upgrades.stage_word(lst), String(ls["next"])]
+				_act_state(ui._action, "wait", 0)
 		elif id2 != "" and not Scrap.has_part(id2) and Scrap.is_lab_part(id2) and not Scrap.found.has(id2):
 			ui._action.text = tr("Research it at the lab")
 			_act_state(ui._action, "wait", 0)

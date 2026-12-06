@@ -3037,10 +3037,13 @@ func _t_research() -> void:
 	await frames(2)
 	Scrap.request_research("lr7_coil")                             # próbek już nie ma
 	Scrap.research_result.disconnect(rcb)
-	check("pracownia: badanie soczewki LR-7 za %d próbki i %d złomu (%s), czeka do misji (%s), po udanej misji schemat (%s), część jeszcze nie (%s); bank %d → %d, próbki %d" % [
-		lc.x, lc.y, str(rres), str(queued), str(Scrap.schematics.has("lr7_lens")), str(Scrap.has_part("lr7_lens")), bank1, Scrap.bank, Scrap.samples],
-		rres == ["ok", "samples", "invalid", "locked", "samples"] and queued and Scrap.schematics.has("lr7_lens") and not Scrap.has_part("lr7_lens") and Scrap.research.is_empty()
-		and Scrap.samples == 2 - lc.x and Scrap.bank == bank1 - lc.y and lc.x == 2)
+	# E3 (UPGRADES_CLARITY_PLAN.md D3): zlecenie łączone — badanie + toczenie płacone raz, po udanej misji schemat sam na tokarce
+	check("pracownia: zlecenie soczewki LR-7 za %d próbki i %d złomu (%s), czeka do misji (%s), po udanej misji schemat na tokarce (%s), część jeszcze nie (%s); bank %d → %d, próbki %d" % [
+		lc.x, Scrap.chain_price("lr7_lens"), str(rres), str(queued), str(Scrap.lathe.has("lr7_lens")), str(Scrap.has_part("lr7_lens")), bank1, Scrap.bank, Scrap.samples],
+		rres == ["ok", "samples", "invalid", "locked", "samples"] and queued and Scrap.schematics.has("lr7_lens") and Scrap.lathe.has("lr7_lens")
+		and not Scrap.has_part("lr7_lens") and Scrap.research.is_empty() and Scrap.samples == 2 - lc.x and Scrap.bank == bank1 - Scrap.chain_price("lr7_lens") and lc.x == 2)
+	Scrap.lathe = []                                               # dalej tokarka ręcznie: soczewka jako zwykły schemat (np. znaleziony)
+	Scrap.job_paid.erase("lathe:lr7_lens")
 	# koszt próbek (od 1.7.459): część do SAMPLE_CHEAP_MAX złomu za 1, droższa za 2 — strefa 1 (LR-7, HKM-9, WRATH-4, SPECTER-1) razem 20
 	var z1_samples := 0
 	var max_samples := 0
@@ -3075,19 +3078,23 @@ func _t_research() -> void:
 	Scrap.request_machining("lr7_lens")
 	Scrap.request_machining("lr7_cell")                            # drugie miejsce na tokarce
 	Scrap.schematics["lr7_coil"] = true
-	Scrap.request_machining("lr7_coil")                            # tokarka zajęta
+	Scrap.request_machining("lr7_coil")                            # tokarka zajęta — E3: toczenie opłacone, schemat w kolejce
 	var on_lathe: bool = Scrap.lathe == ["lr7_lens", "lr7_cell"] and not Scrap.has_part("lr7_lens")
-	var paid_lathe: int = Scrap.machine_price("lr7_lens") + Scrap.machine_price("lr7_cell")
+	var paid_lathe: int = Scrap.machine_price("lr7_lens") + Scrap.machine_price("lr7_cell") + Scrap.machine_price("lr7_coil")
+	var coil_queued: bool = Scrap.chain_has("lr7_coil") and not Scrap.lathe.has("lr7_coil")
 	Scrap.bank_loot(0)
 	await frames(2)
 	Scrap.request_machining("lr7_lens")                            # już zrobiona
 	Scrap.machining_result.disconnect(mcb)
 	check("tokarka: soczewka ze schematu za %d złomu (%s), na tokarce do misji (%s), po misji odblokowana i schemat zużyty (%s, %s)" % [
 		Scrap.machine_price("lr7_lens"), str(mres), str(on_lathe), str(Scrap.has_part("lr7_lens")), str(not Scrap.schematics.has("lr7_lens"))],
-		mres == ["noschem", "ok", "ok", "busy", "owned"] and on_lathe and Scrap.has_part("lr7_lens") and Scrap.has_part("lr7_cell") and not Scrap.schematics.has("lr7_lens")
-		and Scrap.lathe.is_empty() and Scrap.bank == bank2 - paid_lathe and Scrap.schematics.has("lr7_coil") and Scrap.job_paid.is_empty())
+		mres == ["noschem", "ok", "ok", "ok", "owned"] and on_lathe and coil_queued and Scrap.has_part("lr7_lens") and Scrap.has_part("lr7_cell")
+		and not Scrap.schematics.has("lr7_lens") and Scrap.lathe == ["lr7_coil"] and Scrap.bank == bank2 - paid_lathe and Scrap.schematics.has("lr7_coil")
+		and Scrap.job_paid.keys() == ["lathe:lr7_coil"] and Scrap.chain.is_empty())
 	Scrap.parts.erase("lr7_cell")
 	Scrap.schematics.clear()
+	Scrap.lathe = []
+	Scrap.job_paid.clear()
 	# panel pracowni: same części broni specjalnej, M-83 bez badań
 	var wui := get_tree().get_first_node_in_group("workshop_ui")
 	var ui_ok := false
@@ -3990,14 +3997,15 @@ func run_net_host(m: Node2D) -> void:
 	Scrap.deliveries["ammo_slug"] = 5
 	Arsenal.stock["ammo_slug"] = 0
 	Scrap._push()
-	var cost := Scrap.part_cost("m83_rpk40", cid) + Scrap.press_price("ammo_slug") + int(Scrap.SERVICE_COST["barrel"]) + Scrap.research_cost("lr7_lens", cid).y          # cena klienta: host może mieć Kowala
+	var cost := Scrap.part_cost("m83_rpk40", cid) + Scrap.press_price("ammo_slug") + int(Scrap.SERVICE_COST["barrel"]) + Scrap.chain_price("lr7_lens", cid)          # cena klienta: host może mieć Kowala; E3: zlecenie łączone (badanie + toczenie)
 	var host_fit := Profile.fit_code(Weapons.M83)
 	_net_shop_phase.rpc_id(cid)
 	var shop_wait := 0.0
 	while not _net_shop_finished and shop_wait < 20.0:
 		await wait(0.2)
 		shop_wait += 0.2
-	check("sieć: zdalny gracz kupuje i bada przy właściwych stanowiskach", _net_shop_finished and Scrap.has_part("m83_rpk40") and Scrap.research == ["lr7_lens"] and Scrap.orders == ["ammo_slug"] and Scrap.bank == 1000 - cost)
+	check("sieć: zdalny gracz kupuje i zleca (zlecenie łączone E3) przy właściwych stanowiskach", _net_shop_finished and Scrap.has_part("m83_rpk40") and Scrap.research == ["lr7_lens"]
+		and Scrap.chain_has("lr7_lens") and Scrap.orders == ["ammo_slug"] and Scrap.bank == 1000 - cost)
 	check("sieć: zdalny odbiór dostawy i jego duplikat zachowują naboje", Arsenal.get_throwable("ammo_slug") == 5 and not Scrap.deliveries.has("ammo_slug") and Scrap.fuse_index("frag") == 0)
 	check("sieć: zakup w panelu klienta nie zmienia osobistego montażu hosta", Profile.fit_code(Weapons.M83) == host_fit)
 	print("[WTEST] ==== sieć: %d/%d OK ====" % [total - failed, total])
@@ -4224,8 +4232,10 @@ func _net_shop_phase() -> void:
 	Scrap.request_fuse("frag", 0)
 	_station_move("lab_bench")
 	await wait(0.4)
-	Scrap.request_research("lr7_lens")
+	Scrap.order_chain("lr7_lens")
 	await wait(0.4)
+	check("sieć: klient widzi swoje zlecenie łączone u siebie — %s" % Upgrades.stage_word(Upgrades.stage("lr7_lens")),
+		Scrap.research.has("lr7_lens") and Scrap.chain_has("lr7_lens") and Upgrades.stage("lr7_lens") == Upgrades.Stage.RESEARCH)
 	check("sieć: tylko kupujący montuje część i dostaje wymianę lufy", Profile.fitted("m83", "feed") == "m83_rpk40" and Profile.part_wear("m83", "barrel") == 0.0)
 	player.set_physics_process(true)
 	_net_shop_ack.rpc_id(1)

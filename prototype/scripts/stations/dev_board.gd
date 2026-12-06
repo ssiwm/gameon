@@ -379,12 +379,11 @@ func action_text(id: String) -> String:
 				Upgrades.Stage.FITTED:
 					return tr("Show on the gun")
 		"lab":
-			if st == Upgrades.Stage.ORDER:
-				var rc: Vector2i = Scrap.research_cost(id)
-				return tr("Research  ·  %s") % ("%s  ·  %s" % [ui._samples_text(rc.x), tr("%d scrap") % rc.y])
+			if st == Upgrades.Stage.ORDER:                                # E3: zlecenie łączone — badanie + toczenie jedną płatnością
+				return tr("Order the part  ·  %s") % Upgrades.cost_text(Upgrades.total_cost(id))
 		"lathe":
 			if st == Upgrades.Stage.SCHEMATIC and Scrap.bank >= Scrap.machine_price(id):
-				return tr("Machine  ·  %d scrap") % Scrap.machine_price(id)
+				return (tr("Queue for the lathe  ·  %d scrap") if Scrap.lathe.size() >= Scrap.LATHE_SLOTS else tr("Machine  ·  %d scrap")) % Scrap.machine_price(id)
 	return ""
 
 func _dress_act(verb: String, ok: bool) -> void:
