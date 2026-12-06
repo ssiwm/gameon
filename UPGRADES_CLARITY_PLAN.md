@@ -1,6 +1,6 @@
 # Ulepszenia broni — jedna ścieżka, jedna mapa, jeden cel
 
-**Stan:** propozycja 2026-12-06 (wersja 2, dopracowana), czeka na decyzje D1–D11. Prośba: „system upgradu broni jest nieprzejrzysty, zbyt
+**Stan:** przyjęty 2026-12-06 zgodnie z rekomendacjami (D1–D11 opcja (a)); wdrażany etapami E0–E7 (osobne PR-y). Prośba: „system upgradu broni jest nieprzejrzysty, zbyt
 mało czytelny, przeanalizuj jak to wygląda w innych popularnych grach, zaplanuj i zaproponuj modyfikacje mające na celu usprawnić
 i rozjaśnić graczom ten system… przygotuj plan + wizualizację”, potem „dopracuj ten plan i wizualizację”. Podstawa: main 1.7.791 (PR #947).
 Wizualizacja (droga części, dane z dziennika, makieta teczki ROZWÓJ na tle kryjówki z symulacją misji, karta ławy z prawdziwymi
