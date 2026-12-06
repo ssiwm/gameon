@@ -22,6 +22,7 @@ const Perks := preload("res://scripts/perks.gd")
 const Look := preload("res://scripts/look.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const Codex := preload("res://scripts/codex.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 var total := 0
 var failed := 0
 var main: Node
@@ -67,6 +68,7 @@ func run(m: Node) -> void:
 	Scrap.bank = 4000
 	Scrap.samples = 20
 	Settings.reliability_idx = 1
+	_upgrades_core()
 	await _first_steps()
 	await _authorization()
 	await _magazines()
@@ -100,6 +102,143 @@ func run(m: Node) -> void:
 	await _layout()                                  # na końcu: przegląda wszystkie stanowiska i kafle, zmienia wybory w panelu
 	print("[WORKSHOP-TEST] ==== %d/%d OK, błędów: %d ====" % [total - failed, total, failed])
 	Audio.quit_game(1 if failed else 0)
+
+## Jeden słownik ulepszeń (UPGRADES_CLARITY_PLAN.md E0, upgrades.gd): każda z 51 części ma etap, napis i następny krok w każdym stanie,
+## łączny koszt broni specjalnej = badanie + toczenie (także z perkiem Kowala), krótkie nazwy ≤ 16 znaków po angielsku i po polsku,
+## nazwy gniazd per broń, klasa wymiany każdej części (D11).
+func _upgrades_core() -> void:
+	var keep := {"parts": Scrap.parts.duplicate(), "found": Scrap.found.duplicate(), "research": Scrap.research.duplicate(),
+		"schematics": Scrap.schematics.duplicate(), "lathe": Scrap.lathe.duplicate(), "bank": Scrap.bank, "samples": Scrap.samples,
+		"unlocked": Scrap.unlocked.duplicate(), "trophies": Scrap.trophies.duplicate(), "fits": Profile.fits.duplicate(true), "equipped": Profile.equipped.duplicate()}
+	for w in Scrap.PRICES:
+		Scrap.unlocked[w] = true
+	for m in Scrap.REWARDS.values():
+		Scrap.trophies[String(m)] = true
+	var ids := Parts.all_ids()
+	var bad: Array[String] = []
+	var seen_stages := {}
+	for id: String in ids:
+		var p := Parts.get_part(id)
+		var key := String(p["weapon"])
+		var w := Weapons.index_of(key)
+		var lab := Scrap.is_lab_part(id)
+		Scrap.parts.erase(id)
+		Scrap.found.erase(id)
+		Scrap.research.erase(id)
+		Scrap.schematics.erase(id)
+		Scrap.lathe.erase(id)
+		Scrap.bank = 4000
+		Scrap.samples = 20
+		var expect: Array[int] = []
+		if Scrap.is_unlocked(w):
+			expect.append(Upgrades.Stage.ORDER if lab else Upgrades.Stage.BUY)
+			expect.append(Upgrades.Stage.SHORT)
+		else:
+			expect.append(Upgrades.Stage.LOCKED)
+		expect.append(Upgrades.Stage.FOUND)
+		if lab:
+			expect.append_array([Upgrades.Stage.RESEARCH, Upgrades.Stage.SCHEMATIC, Upgrades.Stage.MACHINING])
+		expect.append_array([Upgrades.Stage.OWNED, Upgrades.Stage.FITTED])
+		for st: int in expect:
+			Scrap.parts.erase(id)
+			Scrap.found.erase(id)
+			Scrap.research.erase(id)
+			Scrap.schematics.erase(id)
+			Scrap.lathe.erase(id)
+			Scrap.bank = 4000
+			match st:
+				Upgrades.Stage.SHORT:
+					Scrap.bank = 0
+				Upgrades.Stage.FOUND:
+					Scrap.found[id] = true
+				Upgrades.Stage.RESEARCH:
+					Scrap.research.append(id)
+				Upgrades.Stage.SCHEMATIC:
+					Scrap.schematics[id] = true
+				Upgrades.Stage.MACHINING:
+					Scrap.lathe.append(id)
+				Upgrades.Stage.OWNED, Upgrades.Stage.FITTED:
+					Scrap.parts[id] = true
+					Profile.set_fit(key, String(p["slot"]), id if st == Upgrades.Stage.FITTED else "")
+			var s := Upgrades.state(id)
+			seen_stages[st] = true
+			if int(s["stage"]) != st or String(s["label"]) == "" or String(s["next"]) == "" or String(s["station"]) == "" and st != Upgrades.Stage.FOUND:
+				bad.append("%s %s≠%s '%s' '%s'" % [id, Upgrades.STAGE_IDS[int(s["stage"])], Upgrades.STAGE_IDS[st], s["label"], s["next"]])
+			if st == Upgrades.Stage.SHORT and int(s["short_scrap"]) <= 0:
+				bad.append("%s: brak złomu bez short_scrap" % id)
+		Scrap.parts.erase(id)
+		Scrap.lathe.erase(id)
+		Scrap.schematics.erase(id)
+		Scrap.research.erase(id)
+		Scrap.found.erase(id)
+	check("E0: każda z %d części ma etap, napis, następny krok i stanowisko w każdym stanie (%d etapów)%s" % [ids.size(), seen_stages.size(),
+		"" if bad.is_empty() else ": " + ", ".join(bad.slice(0, 6))], ids.size() == 51 and bad.is_empty() and seen_stages.size() == 10)
+	# łączny koszt: badanie + toczenie, z perkiem Kowala tak samo jak cena każdego etapu osobno
+	var cost_bad: Array[String] = []
+	for smith in [false, true]:
+		Profile.equipped = ["smith", ""] if smith else ["", ""]
+		for id: String in ids:
+			var c := Upgrades.total_cost(id)
+			if Scrap.is_lab_part(id):
+				var rc := Scrap.research_cost(id)
+				if int(c["scrap"]) != rc.y + Scrap.machine_price(id) or int(c["samples"]) != rc.x or int(c["missions"]) != 2:
+					cost_bad.append("%s%s" % [id, " (Kowal)" if smith else ""])
+			elif int(c["scrap"]) != Scrap.part_cost(id) or int(c["samples"]) != 0:
+				cost_bad.append(id)
+	Profile.equipped = ["smith", ""]
+	var lens := Upgrades.total_cost("lr7_lens")
+	Profile.equipped = ["", ""]
+	var lens_plain := Upgrades.total_cost("lr7_lens")
+	check("E0: łączny koszt = badanie + toczenie (Soczewka skupiająca %d → z Kowalem %d złomu, %d próbki)%s" % [int(lens_plain["scrap"]), int(lens["scrap"]),
+		int(lens["samples"]), "" if cost_bad.is_empty() else ": " + ", ".join(cost_bad)], cost_bad.is_empty() and int(lens["scrap"]) < int(lens_plain["scrap"])
+		and int(lens_plain["scrap"]) == 200 and int(lens["samples"]) == 2)
+	# krótkie nazwy i nazwy gniazd
+	var long_names: Array[String] = []
+	var keep_loc := TranslationServer.get_locale()
+	for loc in ["en", "pl"]:
+		TranslationServer.set_locale(loc)
+		for id: String in ids:
+			if Upgrades.short_name(id).length() > Parts.SHORT_MAX:
+				long_names.append("%s %s" % [loc, Upgrades.short_name(id)])
+	TranslationServer.set_locale("pl")
+	var pl_feed := [tr(Parts.slot_name("lr7", "feed")), tr(Parts.slot_name("m83", "feed")), tr(Parts.slot_name("srut8", "stock")), tr(Parts.slot_name("m83", "barrel"))]
+	var pl_short := Upgrades.short_name("s8_tube")
+	TranslationServer.set_locale(keep_loc)
+	check("E0: krótkie nazwy ≤ %d znaków EN/PL (%s), gniazda per broń %s%s" % [Parts.SHORT_MAX, pl_short, str(pl_feed), "" if long_names.is_empty() else ": " + ", ".join(long_names)],
+		long_names.is_empty() and pl_short == "Przedłużka" and pl_feed == ["Ogniwo", "Magazynek", "Ładownica", "Lufa"])
+	# klasa wymiany (D11)
+	var counts := [0, 0, 0]
+	for id: String in ids:
+		counts[Upgrades.trade_class(id)] += 1
+	var samples := {"m83_rpk40": Upgrades.Trade.LIGHT, "m83_pbs1": Upgrades.Trade.MARKED, "m83_drum75": Upgrades.Trade.HEAVY, "m83_short": Upgrades.Trade.HEAVY}
+	var cls_bad: Array[String] = []
+	for id: String in samples:
+		if Upgrades.trade_class(id) != int(samples[id]):
+			cls_bad.append("%s=%s" % [id, Upgrades.TRADE_LABELS[Upgrades.trade_class(id)]])
+	var triv := Upgrades.trivial_text(Upgrades.part_changes("m83_pbs1"))
+	check("E0: klasa wymiany każdej części (lekkie %d, wyraźne %d, ciężkie %d), drobne minusy PBS-1: „%s”%s" % [counts[0], counts[1], counts[2], triv,
+		"" if cls_bad.is_empty() else ": " + ", ".join(cls_bad)], cls_bad.is_empty() and counts[0] + counts[1] + counts[2] == ids.size()
+		and counts[0] > 0 and counts[2] > 0 and (triv.contains("0,45") or triv.contains("0.45")))
+	# podsumowanie broni i postęp celu
+	Scrap.bank = 100
+	Scrap.samples = 1
+	var sum := Upgrades.weapon_summary("m83")
+	var locked := Upgrades.weapon_summary("sokol6")
+	var tp := Upgrades.target_progress("lr7_lens")
+	check("E0: podsumowanie broni (M-83 %s; FALCON-6 „%s”) i postęp celu (%s)" % [str(sum), locked["locked_reason"], str(tp)],
+		int(sum["total"]) == 7 and int(sum["owned"]) == Scrap.parts_owned(Weapons.index_of("m83")) and String(locked["locked_reason"]) != ""
+		and tp["scrap"] == [100, 200] and tp["samples"] == [1, 2] and not bool(tp["ready"]))
+	Scrap.parts = keep["parts"]
+	Scrap.found = keep["found"]
+	Scrap.research = keep["research"]
+	Scrap.schematics = keep["schematics"]
+	Scrap.lathe = keep["lathe"]
+	Scrap.bank = int(keep["bank"])
+	Scrap.samples = int(keep["samples"])
+	Scrap.unlocked = keep["unlocked"]
+	Scrap.trophies = keep["trophies"]
+	Profile.fits = keep["fits"]
+	Profile.equipped = keep["equipped"]
 
 ## Kamera na stół stanowiska (WORKSHOP_IMMERSION_PLAN.md R1): panel podaje stanowisko i wolny pas, karta stoi z prawej, winieta zamiast
 ## zasłony, HUD gaśnie zamiast ściemniać świat; ława ARMS na cały ekran zostaje przy zasłonie. Widok 3D (gdy jest): najazd w SP_TIME,

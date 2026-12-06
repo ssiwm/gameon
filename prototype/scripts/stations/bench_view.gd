@@ -18,6 +18,7 @@ const StationKit := preload("res://scripts/station_kit.gd")
 const StationNoise := preload("res://scripts/station_noise.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 const WeaponDefinition := preload("res://scripts/weapon_def.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
@@ -226,7 +227,7 @@ func _queue_summary(skip_batches := false) -> String:
 	return "\n".join(lines)
 
 func _slot_label(key: String, slot: String) -> String:
-	return tr(String(ui.SLOT_LABELS.get("%s:%s" % [key, slot], Parts.SLOT_NAMES[slot])))
+	return tr(Parts.slot_name(key, slot))
 
 ## Te same dane broni dla obu kolumn; porównanie nie zakłada naboju standardowego.
 func _comparison_rows(d: RefCounted) -> Array:
@@ -780,7 +781,7 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 	for slot in _bench_slots():
 		var fitted := Profile.fitted(key, String(slot))
 		var name := tr("Sets") if slot == "preset" else _slot_label(key, String(slot))
-		var short_name: String = name if ui.SLOT_LABELS.has("%s:%s" % [key, slot]) else {"stock": tr("Grip") if cur.is_melee() else tr("Stock"), "optic": tr("Sight"), "preset": tr("Sets")}.get(slot, name)
+		var short_name: String = name if Parts.SLOT_LABELS.has("%s:%s" % [key, slot]) or slot == "feed" else {"stock": tr("Grip") if cur.is_melee() else tr("Stock"), "optic": tr("Sight"), "preset": tr("Sets")}.get(slot, name)
 		# C4: kafel gniazda — ile części kupionych (fabryczna się liczy) na ile wszystkich, kropka „nowe” przy nieoglądanej części
 		var in_slot: Array = Parts.in_slot(key, String(slot)) if slot != "preset" else []
 		var owned := 1 + in_slot.filter(func(pp: Dictionary) -> bool: return Scrap.has_part(String(pp["id"]))).size()
@@ -898,105 +899,20 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		"weapons": weapons, "slots": slots, "options": records, "rows": rows, "description": description, "melee": cur.is_melee(),
 		"description_full": description_full, "bars": bars, "legend": legend, "buy_note": buy_note, "chips": chips})
 
-## Pola porównania części (BENCH_CLARITY_PLAN.md C1): pole → [etykieta, zapis różnicy, rola przy zysku]. Zapis: "pct" — zmiana względna,
-## "s" — sekundy, "kg", "n" — sztuki, "m" — metry z pikseli (÷16), "m1" — metry, "rate" — tempo ognia z `cooldown`, "bool" — bez oceny.
-## Pola spoza tabeli bierzemy z `ui.PART_METRICS` (zapis z formatu: „ s” → s, „ m” → m, „%d” → n, inaczej pct; rola „special”).
-## `dmg` i `range` to pola złożone: obrażenia z pociskami / wybuchem, zasięg z `range_m()` (u broni białej — `reach`).
-const DELTA_FIELDS := {
-	"dmg": ["Damage", "pct", "power"], "cooldown": ["Fire rate", "rate", "fire rate"], "mag": ["Magazine", "n", "capacity"],
-	"range": ["Range", "m1", "range"], "falloff_start": ["Full-damage range", "m", "range"], "speed": ["Projectile speed", "pct", "range"],
-	"jitter_deg": ["Spread", "pct", "accuracy"], "spread_deg": ["Spread", "pct", "accuracy"], "bloom_per_shot": ["Bloom", "pct", "accuracy"],
-	"bloom_max": ["Bloom", "pct", "accuracy"], "cam_kick": ["Recoil", "pct", "control"], "shake": ["Camera shake", "pct", "control"],
-	"n_max": ["Noise", "pct", "stealth"], "n_min": ["Noise", "pct", "stealth"], "flash_size": ["Flash radius", "pct", "stealth"],
-	"flash_light": ["Flash radius", "pct", "stealth"], "draw_time": ["Draw", "s", "speed"], "reload_time": ["Reload", "s", "speed"],
-	"charge_time": ["Charge time", "s", "speed"], "mass": ["Mass", "kg", "speed"], "pierce": ["Penetration", "n", "piercing"],
-	"wall_pierce": ["Wall penetration", "m", "piercing"], "heat_gain": ["Heating", "pct", "special"], "barrel_heat": ["Heating", "pct", "special"],
-	"stun": ["Stun duration", "s", "power"], "knock": ["Impact push speed", "pct", "power"], "ignite": ["Burn duration", "s", "power"],
-	"blast_radius": ["Blast radius", "pct", "power"], "cluster": ["Cluster bomblets", "n", "power"], "auto": ["Automatic fire", "bool", ""],
-}
-## Pola bez własnego wiersza: liczą się w polu złożonym (`dmg`, `range`) albo w innym wierszu (tłumik → hałas).
-const DELTA_SKIP := ["suppressor"]
-const DELTA_DMG := ["damage", "pellets", "blast_damage"]
-const DELTA_RANGE := ["range_px", "reach"]
+## Pola porównania części, ich zmiany i zapis różnicy — od E0 planu ulepszeń w upgrades.gd (jeden słownik dla ławy, teczki i szafy strzelnicy).
+const DELTA_FIELDS := Upgrades.DELTA_FIELDS
 
-## Zmiany między definicjami `before` i `after` na polach części broni `key` (+ masa, obrażenia, zasięg): lista {field, label, text,
-## kind (−1 / 0 / 1), size (względna wielkość 0..1), role, a / b (wartości przed i po), lower (mniej = lepiej), bool}, malejąco wg
-## wielkości; jedna pozycja na etykietę — większa zmiana wygrywa.
+## Zmiany między definicjami `before` i `after` na polach części broni `key` (Upgrades.changes).
 func _field_changes(key: String, before: RefCounted, after: RefCounted) -> Array:
-	var fields := {"dmg": true, "range": true, "mass": true}
-	for part in Parts.of(key):
-		for modifier in part.get("mods", []):
-			var f := String(modifier[0])
-			if DELTA_RANGE.has(f):
-				f = "range"
-			elif DELTA_DMG.has(f):
-				f = "dmg"
-			if not DELTA_SKIP.has(f):
-				fields[f] = true
-	var by_label := {}
-	for f: String in fields:
-		var spec: Array = DELTA_FIELDS.get(f, [])
-		if spec.is_empty():
-			if not ui.PART_METRICS.has(f) or String(ui.PART_METRICS[f][1]) == "bool":
-				continue
-			var fmt := String(ui.PART_METRICS[f][1])
-			spec = [String(ui.PART_METRICS[f][0]), "s" if fmt.ends_with(" s") else ("m" if fmt.ends_with(" m") else ("n" if fmt == "%d" else "pct")), "special"]
-		var a := _field_value(before, f)
-		var b := _field_value(after, f)
-		if is_equal_approx(a, b):
-			continue
-		var how := String(spec[1])
-		var kind := 0
-		if how != "bool":
-			kind = int(signf((b - a) * (-1.0 if Parts.LOWER_IS_BETTER.has(f) or f == "ammo_per_shot" else 1.0)))
-		var size := minf(absf(b - a) / maxf(absf(a), 0.0001), 1.0)
-		if how == "rate":
-			size = minf(absf(a / maxf(b, 0.0001) - 1.0), 1.0)
-		var label := tr(String(spec[0]))
-		if f == "range" and before.is_melee():
-			label = tr("Reach")
-		var lower: bool = Parts.LOWER_IS_BETTER.has(f) or f == "ammo_per_shot"
-		var row := {"field": f, "label": label, "text": _delta_text(how, a, b), "kind": kind, "size": size, "role": String(spec[2]),
-			"a": a, "b": b, "lower": lower, "bool": how == "bool"}
-		if not by_label.has(label) or float(by_label[label]["size"]) < size:
-			by_label[label] = row
-	var out: Array = by_label.values()
-	out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return float(x["size"]) > float(y["size"]))
-	return out
+	return Upgrades.changes(key, before, after)
 
-## Wartość pola `f` definicji `d` (pola złożone `dmg`, `range`; tryb ognia jako 0 / 1).
+## Wartość pola `f` definicji `d` (Upgrades.field_value).
 func _field_value(d: RefCounted, f: String) -> float:
-	match f:
-		"dmg":
-			return float(d.blast_damage) if d.kind == WeaponDefinition.Kind.LAUNCHER else float(d.damage) * float(maxi(int(d.pellets), 1))
-		"range":
-			return float(d.range_m())
-		"auto":
-			return 1.0 if d.get("auto") else 0.0
-	return float(d.get(f))
+	return Upgrades.field_value(d, f)
 
-## Różnica z `a` do `b` jako tekst karty: „−40%”, „+0,10 s”, „−0,15 kg”, „+2”, „−3 m”, „Tak” (liczby przez `UiTheme.num_text`).
+## Różnica z `a` do `b` jako tekst karty (Upgrades.delta_text).
 func _delta_text(how: String, a: float, b: float) -> String:
-	var d := b - a
-	var text := ""
-	match how:
-		"pct":
-			text = ("%+d%%" % roundi((b / a - 1.0) * 100.0)) if absf(a) > 0.0001 else "%+.2f" % d
-		"rate":
-			text = "%+d%%" % roundi((a / maxf(b, 0.0001) - 1.0) * 100.0)
-		"s":
-			text = "%+.2f s" % d
-		"kg":
-			text = "%+.2f kg" % d
-		"n":
-			text = "%+d" % roundi(d)
-		"m":
-			text = "%+.2f m" % (d / 16.0)
-		"m1":
-			text = ("%+d m" % roundi(d)) if absf(d - roundf(d)) < 0.05 else "%+.1f m" % d
-		"bool":
-			text = tr("Yes") if b != 0.0 else tr("No")
-	return UiTheme.num_text(text.replace("-", "−"))
+	return Upgrades.delta_text(how, a, b)
 
 ## Główne zmiany po zamontowaniu części `id` w gnieździe `slot` broni `w` (karteczka przy części na filcu): do dwóch wierszy
 ## [parametr, różnica, ocena −1 / 0 / 1] — największy zysk i największy koszt względem obecnego montażu; [] — bez zmian w liczbach.

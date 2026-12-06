@@ -69,8 +69,8 @@ const STATION_SOUNDS := {"bench": ["mech_mag_in", 3], "service": ["mech_bolt_fwd
 	"lab": ["reload_cell", 2], "lathe": ["mech_bolt_back", 2], "locker": ["velcro", 2]}     # szafka: naszywka na rzep (I6)
 ## Pracownia i tokarka: droga części broni specjalnej od próbek do montażu.
 const LAB_STEPS := ["SAMPLES", "RESEARCH", "SCHEMATIC", "LATHE", "BENCH"]
-## Gniazdo nazwane inaczej niż wspólne SLOT_NAMES, bo jego części siedzą gdzie indziej (PELLET-8: ładownica na komorze w gnieździe „stock”).
-const SLOT_LABELS := {"srut8:stock": "Carrier"}
+## Gniazda nazwane inaczej niż wspólne SLOT_NAMES — od E0 planu ulepszeń w parts.gd (Parts.slot_name).
+const SLOT_LABELS := Parts.SLOT_LABELS
 ## Kolejność siatki: bronie od początku, potem do kupienia za złom, na końcu zablokowane do późniejszych stref.
 const LIST := [Weapons.M83, Weapons.SPREAD12, Weapons.P64, Weapons.LR7, Weapons.HKM9, Weapons.SRUT8, Weapons.GNIEW4, Weapons.WIDMO1, Weapons.SOKOL6, Weapons.CIEGNO6, Weapons.MACZETA, Weapons.KILOF]
 
