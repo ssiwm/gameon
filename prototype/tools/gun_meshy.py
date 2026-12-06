@@ -78,8 +78,10 @@ PARTS = {
     "m83_rpk40": {"base": "m83", "kind": "solo", "src": "m83_rpk40.glb", "hides": ["mag"], "mount": "frame", "tris": 9000,
                   "rot": [("z", 90.0), ("x", 90.0), ("y", -25.0)], "stretch": (0.8, 0.6, 1.0), "fit": ("z", 235.0), "at": (428.0, 0.0, -31.0), "anchor": "top"},
     "m83_drum75": {"base": "m83", "kind": "solo", "src": "m83_drum75.glb", "hides": ["mag"], "mount": "frame", "tris": 12000,
-                   # wg obrazu referencyjnego: bęben ok. 140 mm prosto pod gniazdem, góra tuż pod komorą, wieża schowana w gnieździe
-                   "stretch": (1.0, 2.2, 1.0), "fit": ("x", 140.0), "at": (430.0, 0.0, -170.0), "anchor": "bottom"},
+                   # jak w RPK (opis od użytkownika 2026-12-06): oś bębna równoległa do lufy — płaski walec poprzecznie, czoło z kluczem
+                   # do przodu; od przodu pionowo i symetrycznie (bez przechyłu na bok); pochylony dołem do przodu o 17° (ok. 73° do lufy);
+                   # Ø ok. 175 mm, grubość ok. 80 mm, tuż przed kabłąkiem, wieża schowana w gnieździe
+                   "pre_stretch": (1.0, 3.4, 1.0), "rot": [("z", 90.0), ("y", -17.0)], "fit": ("z", 200.0), "at": (465.0, 0.0, -196.0), "anchor": "bottom"},
     "m83_pbs1": {"base": "m83", "kind": "solo", "src": "m83_pbs1.glb", "hides": ["muzzle"], "mount": "muzzle", "tris": 6000,
                  "stretch": (1.0, 0.85, 0.85), "fit": ("x", 205.0), "at": (841.0, 0.0, 0.0), "anchor": "rear"},
     "m83_hider": {"base": "m83", "kind": "solo", "src": "m83_hider.glb", "hides": ["muzzle"], "mount": "muzzle", "tris": 3000,
@@ -243,6 +245,8 @@ def align_variant(ob, base_pts, keep_boxes):
 
 def fit_solo(ob, spec):
     """Część samodzielna: obrót `rot`, skala tak, by rozmiar wzdłuż osi `fit` = długość, punkt `anchor` bryły w `at`."""
+    if "pre_stretch" in spec:                       # proporcje źródła przed obrotem (osie modelu Meshy, np. grubość bębna)
+        apply_np(ob, np.diag(list(spec["pre_stretch"]) + [1.0]))
     apply_np(ob, rot_matrix(spec.get("rot", [])))
     v = verts(ob)
     ax = "xyz".index(spec["fit"][0])
