@@ -246,7 +246,7 @@ def add_claws(body, arm, H, min_len=0.04, max_n=5):
     najdalszych, każdy lokalny szczyt zaczyna składową, a składowa ginie przy złączeniu ze starszą. Palec to składowa dłuższa od `min_len` H
     (garby na grzbiecie dłoni giną od razu); poziom złączenia to kłykieć. Wierzchołki palca przechodzą na jego kości z miękkim przejściem
     przy kłykciu i w połowie. Oś X kości (`roll`) to oś zginania: obrót o dodatni kąt wokół lokalnego X zgina pazur do wnętrza dłoni
-    (`enemy3d.gd`, `claws`). Wnętrze dłoni: strona wklęsła pazurów (cięciwa kontra środek), bez wyraźnego łuku — ku osi ciała."""
+    (`enemy3d.gd`, `claws`; kciuk — palec o nasadzie odsuniętej od reszty — gra zgina wokół własnej osi ku pięści, `_find_thumbs`). Wnętrze dłoni: strona wklęsła pazurów (cięciwa kontra środek), bez wyraźnego łuku — ku osi ciała."""
     import heapq
     mw = body.matrix_world
     pts = np.array([(mw @ v.co)[:] for v in body.data.vertices])

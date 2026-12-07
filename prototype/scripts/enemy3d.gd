@@ -1108,7 +1108,13 @@ const CLAW_DEAD := 1.15                    ## pośmiertny przykurcz
 ## (`rig_trellis.py --attach` kładzie ją tam, gdzie zamyka się pięść). Przy trafieniu zacisk mocniej, drganie słabsze niż w wolnej dłoni.
 const CLAW_GRIP := [1.4, 1.1]
 const CLAW_GRIP_HIT := 0.12
-var _claws: Array = []                     ## [indeks kości, obrót spoczynkowy, palec, człon, strona ±1]
+## Kciuk (`_find_thumbs`): nasada odsunięta od reszty i obrócona w bok, więc obrót wokół X kości wyginał go w bok albo na zewnątrz pięści —
+## zgina się wokół własnej osi ku środkowym stawom palców zgiętych jak w pięści (kciuk na palcach). Mnożniki `_claw_k` na człon;
+## pierwszy człon najwyżej THUMB_REACH kąta do pięści. Dłoń z rękojeścią: kciuk zamyka się na niej (THUMB_GRIP, rad).
+const THUMB_CURL := [0.7, 0.6]
+const THUMB_GRIP := [0.75, 0.6]
+const THUMB_REACH := 0.85
+var _claws: Array = []                     ## [indeks kości, obrót spoczynkowy, palec, człon, strona ±1, oś zgięcia, limit zgięcia (rad; INF), kciuk]
 var _claw_k := CLAW_REST
 
 ## Łańcuchy wtórnego ruchu: `springs` i pierścień `skirt` rozpisany na łańcuchy (te same pola co w `springs`).
@@ -1177,7 +1183,67 @@ func _find_claws() -> void:
 		var parts := n.substr(at + 4).split("_")
 		if parts.size() != 2:
 			continue
-		_claws.append([bi, _sk.get_bone_rest(bi).basis.get_rotation_quaternion(), int(parts[0]), int(parts[1]), 1.0 if n.contains("Left") else -1.0])
+		_claws.append([bi, _sk.get_bone_rest(bi).basis.get_rotation_quaternion(), int(parts[0]), int(parts[1]), 1.0 if n.contains("Left") else -1.0,
+			Vector3.RIGHT, INF, false])
+	_find_thumbs()
+
+## Kciuk dłoni: palec, którego nasada leży najdalej od średniej nasad pozostałych (numer zależy od modelu: Rzeźnik 5, Ślepiec 4,
+## lewa dłoń Podsłuchacza 3). Oś zgięcia z pozy spoczynkowej: kierunek pierwszego członu × kierunek do pięści — środka drugich
+## stawów pozostałych palców zgiętych w pierwszym stawie o CLAW_GRIP[0]; ta sama oś w świecie dla obu członów (zgięcie w jednej
+## płaszczyźnie), w układzie każdej kości.
+func _find_thumbs() -> void:
+	for side in [1.0, -1.0]:
+		var fingers := {}                              # palec → [indeks w _claws członu 1, członu 2]
+		for i in _claws.size():
+			var c: Array = _claws[i]
+			if float(c[4]) != side:
+				continue
+			if not fingers.has(int(c[2])):
+				fingers[int(c[2])] = [-1, -1]
+			fingers[int(c[2])][int(c[3]) - 1] = i
+		var ok := {}
+		for f in fingers:
+			if int(fingers[f][0]) >= 0 and int(fingers[f][1]) >= 0:
+				ok[f] = fingers[f]
+		if ok.size() < 3:
+			continue
+		var base := {}
+		for f in ok:
+			base[f] = _sk.get_bone_global_rest(int(_claws[ok[f][0]][0])).origin
+		var thumb := -1
+		var far := -1.0
+		for f in ok:
+			var rest := Vector3.ZERO
+			for g in ok:
+				if g != f:
+					rest += base[g]
+			var d: float = (base[f] - rest / float(ok.size() - 1)).length()
+			if d > far:
+				far = d
+				thumb = f
+		var fist := Vector3.ZERO
+		for f in ok:
+			if f == thumb:
+				continue
+			var gf := _sk.get_bone_global_rest(int(_claws[ok[f][0]][0]))
+			var mid := _sk.get_bone_rest(int(_claws[ok[f][1]][0])).origin
+			fist += gf.origin + gf.basis.orthonormalized() * (Basis(Vector3.RIGHT, float(CLAW_GRIP[0])) * mid)
+		fist /= float(ok.size() - 1)
+		var t1: Array = _claws[ok[thumb][0]]
+		var t2: Array = _claws[ok[thumb][1]]
+		var g1 := _sk.get_bone_global_rest(int(t1[0]))
+		var g2 := _sk.get_bone_global_rest(int(t2[0]))
+		var dir := g2.origin - g1.origin
+		var to := fist - g1.origin
+		var axis := dir.cross(to)
+		if axis.length() < 1e-6:
+			continue
+		axis = axis.normalized()
+		for pair in [[t1, g1], [t2, g2]]:
+			var c: Array = pair[0]
+			c[5] = ((pair[1] as Transform3D).basis.orthonormalized().inverse() * axis).normalized()
+			c[7] = true
+		t1[6] = dir.angle_to(to) * THUMB_REACH
 
 ## Zgięcie pazurów po pozie (po `reset_bone_poses`, więc co klatkę od spoczynku). Cel z wag póz i klipów, pościg wykładniczy — odruch
 ## przy trafieniu szybciej niż powrót.
@@ -1206,10 +1272,11 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 		var finger := float(c[2])
 		var seg := float(c[3])
 		var wave := sin(_t * (1.1 + 0.23 * finger) + finger * 1.9 + float(c[4]) * 0.8 + seg * 0.6)
-		var ang := _claw_k * (0.8 + 0.35 * (seg - 1.0)) + live * 0.07 * wave
+		var thumb := bool(c[7])
+		var ang := _claw_k * (float(THUMB_CURL[int(seg) - 1]) if thumb else 0.8 + 0.35 * (seg - 1.0)) + live * (0.04 if thumb else 0.07) * wave
 		if float(c[4]) == grip:
-			ang = float(CLAW_GRIP[int(seg) - 1]) + squeeze + live * 0.02 * wave
-		_sk.set_bone_pose_rotation(int(c[0]), (c[1] as Quaternion) * Quaternion(Vector3.RIGHT, ang))
+			ang = float((THUMB_GRIP if thumb else CLAW_GRIP)[int(seg) - 1]) + squeeze + live * 0.02 * wave
+		_sk.set_bone_pose_rotation(int(c[0]), (c[1] as Quaternion) * Quaternion(c[5] as Vector3, minf(ang, float(c[6]))))
 
 static func has_model(k: String) -> bool:
 	return SPEC.has(k) and ResourceLoader.exists(String((SPEC[k] as Dictionary).get("model", DIR + k + ".glb")))
