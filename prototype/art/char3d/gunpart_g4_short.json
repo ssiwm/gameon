@@ -2,12 +2,13 @@
  "weapon": "gniew4",
  "mount": "frame",
  "hides": [
-  "front"
+  "tube"
  ],
  "muzzle_add": 0.0,
+ "source": "meshy",
  "muzzle": [
-  0.3058,
+  0.408,
   0.0,
-  0.1819
+  0.14
  ]
 }

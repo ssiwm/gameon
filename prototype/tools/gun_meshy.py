@@ -209,6 +209,25 @@ GUNS = {
                    "trigger": (401.0, 0.0, -62.0)},
         "hands": 2,
     },
+    "gniew4": {
+        # GNIEW-4 (WRATH-4): rewolwerowy granatnik 40 mm w układzie MGL — bęben z osią wzdłuż lufy (z boku poziomy walec), kolimator, pionowy chwyt
+        # przedni; koncept lufą w prawo (prawy bok). Przyrządy na osi kolimatora, optyka „dot” (jak w modelu z gun_proc.py)
+        "src": "gniew4.glb", "length": 770.0, "tris": 46000,
+        "cuts": [("x", 520.0), ("x", 585.0), ("x", 665.0), ("z", -37.0), ("z", -31.5)],
+        "comps": [
+            ("trigger", [(318.0, 342.0, -6.0, 6.0, -90.0, -52.0)]),
+            # lufa z pasem, pierścieniem i muszką (krótki tubus ją zastępuje); spód żebrowania i pierścienia sięga −35,4 mm, nad obejmą
+            # chwytu przedniego granica wyżej — obejma zostaje z chwytem
+            ("tube", [(520.0, 585.0, -INF, INF, -37.0, INF), (585.0, 665.0, -INF, INF, -31.5, INF), (665.0, INF, -INF, INF, -37.0, INF)]),
+        ],
+        # dopasowanie: kolba, chwyt, rama z bębnem i kolimatorem, chwyt przedni (lufa i miejsce szybkoładowacza poza)
+        "keep": [(0.0, 515.0, -60.0, 60.0, -170.0, 160.0), (585.0, 670.0, -30.0, 30.0, -170.0, -36.0)],
+        "points": {"rear": (262.0, 0.0, -140.0), "grip": (275.0, 0.0, -100.0), "fore": (626.0, 0.0, -180.0), "hold": (626.0, 0.0, -98.0),
+                   "trigger": (330.0, 0.0, -68.0)},                    # hold_v: hold = środek pionowego chwytu przedniego
+        "sights": {"rear": (350.0, 0.0, 109.0), "front": (495.0, 0.0, 109.0), "optic": "dot"},
+        "hold_v": True,
+        "hands": 2,
+    },
 }
 # Części: base = broń, kind = solo | variant, src = model Meshy, comp = podzespół wycinany z wariantu, hides = podzespoły bazy, które zastępuje.
 # solo: rot = obroty źródła przed dopasowaniem (rot_matrix), stretch = skala osi, fit = (oś, długość w mm), at = punkt bazowy (mm), anchor = który punkt bryły
@@ -287,6 +306,13 @@ PARTS = {
     "w1_rails": {"base": "widmo1", "kind": "variant", "src": "w1_rails.glb", "comp": "rails", "hides": [], "mount": "frame",
                  "boxes": [(630.0, 1065.0, -INF, -40.0, -INF, INF), (630.0, 1065.0, 40.0, INF, -INF, INF)],
                  "cut": [("y", -40.0), ("y", 40.0), ("x", 630.0), ("x", 1065.0)]},
+    # GNIEW-4: szybkoładowacz w szczelinie między ramą a chwytem przednim (dodatek — zakłada się go razem z krótkim tubusem), krótki tubus
+    "g4_loader": {"base": "gniew4", "kind": "variant", "src": "g4_loader.glb", "comp": "loader", "hides": [], "mount": "frame",
+                  "boxes": [(521.0, 601.0, -INF, INF, -120.0, -36.0)], "cut": [("x", 521.0), ("x", 601.0), ("z", -120.0), ("z", -36.0)]},
+    # krótki tubus z bazy: Meshy nie skrócił lufy w wariancie (obraz i2i tej samej długości), więc 100 mm gładkiej rury między żebrowaniem
+    # a żółtym pasem wycięte (`splice`) — wylot na x 670, tuż przed chwytem przednim
+    "g4_short": {"base": "gniew4", "kind": "variant", "src": "gniew4.glb", "comp": "tube", "hides": ["tube"], "mount": "frame", "nose": "front",
+                 "splice": (588.0, 100.0)},
 }
 
 # ---------------------------------------------------------------- wczytanie i ustawienie modelu
@@ -852,6 +878,8 @@ def write_json(path, g, rear):
         info["sight_rear"], info["sight_front"] = rel(g["sights"]["rear"], rear), rel(g["sights"]["front"], rear)
         if g["sights"].get("optic"):
             info["sight_optic"] = g["sights"]["optic"]              # "dot" — nakładka kolimatora na strzelnicy FPP (range_optic.gd)
+    if g.get("hold_v"):
+        info["hold_v"] = True                                       # pionowy chwyt przedni (char3d.gd — dłoń przednia pionowo)
     info["source"] = "meshy"
     with open(path.rsplit(".", 1)[0] + ".json", "w") as f:
         json.dump(info, f, indent=1)
@@ -891,6 +919,21 @@ def build_part():
             m[0, 0] = k
             m[0, 3] = x0 * (1.0 - k)
             apply_np(high, m)
+        if "splice" in p:
+            # krótsza lufa z bazy (Meshy nie skraca jej w wariancie): odcinek gładkiej rury (a, a + d) wycięty, przód z pasem, pierścieniem
+            # i muszką przesunięty o d do tyłu — styk w x = a
+            a, d = p["splice"]
+            cut_planes(high, [("x", a), ("x", a + d)])
+            bm = bmesh.new()
+            bm.from_mesh(high.data)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if a < f.calc_center_median().x < a + d], context="FACES")
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+            for v in bm.verts:
+                if v.co.x > a + d - 0.01:
+                    v.co.x -= d
+            bmesh.ops.remove_doubles(bm, verts=[v for v in bm.verts if abs(v.co.x - a) < 0.02], dist=0.05)
+            bm.to_mesh(high.data)
+            bm.free()
         vv = verts(high)
         low = low_copy(high, int(g["tris"] * 1.15))
         cuts = list(g["cuts"]) + list(p.get("cut", []))
