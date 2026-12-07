@@ -1,8 +1,14 @@
 {
  "weapon": "lr7",
- "mount": "muzzle",
+ "mount": "frame",
  "hides": [
   "muzzle"
  ],
- "muzzle_add": 0.0
+ "muzzle_add": 0.0,
+ "source": "meshy",
+ "muzzle": [
+  0.5935,
+  0.0,
+  0.145
+ ]
 }

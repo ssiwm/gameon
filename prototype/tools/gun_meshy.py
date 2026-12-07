@@ -124,6 +124,21 @@ GUNS = {
                    "trigger": (392.0, 0.0, -52.0)},
         "sights": {"rear": (416.0, 0.0, 34.0), "front": (1017.0, 0.0, 38.0)},
         "hands": 2,
+    },    "lr7": {
+        # LR-7: laser impulsowy na komorze AK; koncept w ujęciu 3/4, lufą w prawo (prawy bok). Przyrządy = oś lunety z Meshy (duża — linia
+        # nad modelem patrzyła w okular), optyka „dot”: przy pełnym celowaniu model gaśnie, wchodzi nakładka (range_optic.gd)
+        "src": "lr7.glb", "length": 900.0, "tris": 46000,
+        "cuts": [("x", 771.0), ("z", -35.0), ("z", -88.0)],
+        "comps": [
+            ("muzzle", [(771.0, INF, -INF, INF, -45.0, INF)]),            # ekspander z obiektywem (części zastępują cały przód)
+            ("trigger", [(330.0, 360.0, -6.0, 6.0, -72.0, -38.0)]),
+            ("mag", [(395.0, 545.0, -INF, INF, -INF, -35.0), (500.0, 800.0, -INF, INF, -INF, -88.0)]),   # zasobnik z przewodem spiralnym
+        ],
+        "keep": [(240.0, 570.0, -25.0, 25.0, -35.0, 50.0), (575.0, 745.0, -40.0, 40.0, -30.0, 40.0)],
+        "points": {"rear": (290.0, 0.0, -145.0), "grip": (283.0, 0.0, -90.0), "fore": (620.0, 0.0, -174.0), "hold": (620.0, 0.0, -84.0),
+                   "trigger": (342.0, 0.0, -40.0)},
+        "sights": {"rear": (290.0, 0.0, 87.0), "front": (490.0, 0.0, 87.0), "optic": "dot"},
+        "hands": 2,
     },
 }
 # Części: base = broń, kind = solo | variant, src = model Meshy, comp = podzespół wycinany z wariantu, hides = podzespoły bazy, które zastępuje.
@@ -170,6 +185,12 @@ PARTS = {
     "s8_long": {"base": "srut8", "kind": "variant", "src": "s8_long.glb", "comp": "barrel", "hides": ["muzzle"], "mount": "frame",
                 "boxes": [(1057.0, INF, -INF, INF, -15.0, INF)], "nose": True,
                 "stretch_x": (1.5, 1057.0)},                     # z Meshy +37 mm za hamulcem — wydłużona do ok. +80 mm jak dawna część
+    # LR-7: części z obrazów wariantów konceptu; soczewki zastępują cały przód (ekspander z obiektywem), wylot na ich końcu
+    "lr7_cell": {"base": "lr7", "kind": "variant", "src": "lr7_cell.glb", "comp": "mag", "hides": ["mag"], "mount": "frame",
+                 "boxes": [(395.0, 560.0, -INF, INF, -INF, -35.0), (500.0, 800.0, -INF, INF, -INF, -88.0)]},
+    "lr7_lens": {"base": "lr7", "kind": "variant", "src": "lr7_lens.glb", "comp": "muzzle", "hides": ["muzzle"], "mount": "frame", "nose": "front"},
+    "lr7_diffuser": {"base": "lr7", "kind": "variant", "src": "lr7_diffuser.glb", "comp": "muzzle", "hides": ["muzzle"], "mount": "frame",
+                     "nose": "front"},
 }
 
 # ---------------------------------------------------------------- wczytanie i ustawienie modelu
@@ -733,6 +754,8 @@ def write_json(path, g, rear):
         info["slide"] = round(g["slide"] * 0.001, 4)
     if "sights" in g:
         info["sight_rear"], info["sight_front"] = rel(g["sights"]["rear"], rear), rel(g["sights"]["front"], rear)
+        if g["sights"].get("optic"):
+            info["sight_optic"] = g["sights"]["optic"]              # "dot" — nakładka kolimatora na strzelnicy FPP (range_optic.gd)
     info["source"] = "meshy"
     with open(path.rsplit(".", 1)[0] + ".json", "w") as f:
         json.dump(info, f, indent=1)
@@ -789,7 +812,9 @@ def build_part():
             info["muzzle"] = rel((nose, 0.0, 0.0), rear)
             print("FRONT nose", round(float(nose), 1), "muzzle", info["muzzle"])
         elif p.get("nose"):                                             # dłuższa lufa bez kompensatora: nowy wylot na jej końcu
-            nose = vv[(np.abs(vv[:, 1]) < 8.0) & (np.abs(vv[:, 2]) < 8.0)][:, 0].max()
+            # "front" — przednia krawędź oprawy (soczewka LR-7 siedzi w głębi osłony), inaczej koniec przy osi
+            near = vv if p["nose"] == "front" else vv[(np.abs(vv[:, 1]) < 8.0) & (np.abs(vv[:, 2]) < 8.0)]
+            nose = near[:, 0].max()
             info["muzzle"] = rel((nose, 0.0, 0.0), rear)
             print("NOSE", round(float(nose), 1), "muzzle", info["muzzle"])
         cut_planes(low, cuts)

@@ -113,7 +113,7 @@ func _t_static() -> void:
 func _t_sights() -> void:
 	var bad := PackedStringArray()
 	var n := 0
-	for key in ["m83", "spread12", "p64", "sokol6", "gniew4", "srut8", "ciegno6"]:
+	for key in ["m83", "spread12", "p64", "sokol6", "gniew4", "srut8", "ciegno6", "lr7"]:
 		var inf: Dictionary = Char3D.gun_info(key)
 		if not inf.has("sight_rear") or not inf.has("sight_front"):
 			bad.append("%s: brak punktów" % key)
@@ -127,12 +127,13 @@ func _t_sights() -> void:
 		if off > 0.0005 or not (pf.z < pr.z and pr.z < 0.0):
 			bad.append("%s: odchyłka %.1f mm, z %.3f / %.3f" % [key, off * 1000.0, pr.z, pf.z])
 		n += 1
-	check("przyrządy z modelu w osi kamery przy celowaniu (%d broni)%s" % [n, (": " + ", ".join(bad)) if not bad.is_empty() else ""], bad.is_empty() and n == 7)
+	check("przyrządy z modelu w osi kamery przy celowaniu (%d broni)%s" % [n, (": " + ", ".join(bad)) if not bad.is_empty() else ""], bad.is_empty() and n == 8)
 	var opt := [String(Char3D.gun_info("gniew4").get("sight_optic", "")), String(Char3D.gun_info("sokol6").get("sight_optic", "")),
-		String(Char3D.gun_info("m83").get("sight_optic", ""))]
-	check("optyka na linii przyrządów: WRATH-4 %s, FALCON-6 %s (noktowizor zasłania szczerbinkę), M-83 bez (%s)" % opt, opt == ["dot", "nv", ""])
-	var lr: Dictionary = Char3D.gun_info("lr7")
-	check("broń bez przyrządów (LR-7): linia nad modelem, bez pochylenia", not lr.has("sight_rear") and float(RangeView.ads_pose(lr, 0.1, RangeView.ADS_GRIP_Z)[1]) == 0.0)
+		String(Char3D.gun_info("lr7").get("sight_optic", "")), String(Char3D.gun_info("m83").get("sight_optic", ""))]
+	check("optyka na linii przyrządów: WRATH-4 %s, FALCON-6 %s (noktowizor zasłania szczerbinkę), LR-7 %s (luneta z Meshy), M-83 bez (%s)" % opt,
+		opt == ["dot", "nv", "dot", ""])
+	var hk: Dictionary = Char3D.gun_info("hkm9")
+	check("broń bez przyrządów (HKM-9): linia nad modelem, bez pochylenia", not hk.has("sight_rear") and float(RangeView.ads_pose(hk, 0.1, RangeView.ADS_GRIP_Z)[1]) == 0.0)
 
 ## Rekordy osobiste w profilu (bez zapisu do pliku w headless): mniej = lepiej, gorszy wynik nie nadpisuje, ćwiczenia i bronie osobno.
 func _t_records() -> void:
