@@ -2,5 +2,6 @@
  "weapon": "p64",
  "mount": "muzzle",
  "hides": [],
- "muzzle_add": 0.1422
+ "muzzle_add": 0.1395,
+ "source": "meshy"
 }
