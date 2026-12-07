@@ -192,6 +192,23 @@ GUNS = {
         "sights": {"rear": (300.0, 0.0, 50.0), "front": (990.0, 0.0, 50.0)},   # 50 mm: kamera celowania stoi za stopką kolby w linii harpuna
         "hands": 2,
     },
+    "widmo1": {
+        # WIDMO-1 (SPECTER-1): karabin cewkowy — siedem uzwojeń na rurze z tekstolitu, bateria kondensatorów pod komorą, tarcza wylotowa;
+        # koncept lufą w prawo (prawy bok). Bez przyrządów (jak w modelu z gun_proc.py)
+        "src": "widmo1.glb", "length": 1150.0, "tris": 46000,
+        "cuts": [("z", -66.0), ("x", 430.0), ("x", 625.0), ("z", -40.0), ("x", 630.0), ("x", 1050.0)],
+        "comps": [
+            ("trigger", [(388.0, 414.0, -6.0, 6.0, -78.0, -46.0)]),
+            ("mag", [(430.0, 625.0, -INF, INF, -INF, -66.0)]),               # bateria kondensatorów w korytku
+            ("coils", [(630.0, 1050.0, -INF, INF, -40.0, INF)]),             # uzwojenia z rurą, modułami i szynami zbiorczymi
+        ],
+        # dopasowanie wariantów bez baterii i cewek: kolba, chwyt, komora, łoże, tarcza i wylot
+        "keep": [(0.0, 430.0, -45.0, 45.0, -170.0, 60.0), (430.0, 620.0, -30.0, 30.0, -66.0, 60.0), (670.0, 880.0, -30.0, 30.0, -90.0, -42.0),
+                 (1055.0, 1160.0, -80.0, 80.0, -80.0, 80.0)],
+        "points": {"rear": (322.0, 0.0, -145.0), "grip": (335.0, 0.0, -95.0), "fore": (770.0, 0.0, -152.0), "hold": (770.0, 0.0, -62.0),
+                   "trigger": (401.0, 0.0, -62.0)},
+        "hands": 2,
+    },
 }
 # Części: base = broń, kind = solo | variant, src = model Meshy, comp = podzespół wycinany z wariantu, hides = podzespoły bazy, które zastępuje.
 # solo: rot = obroty źródła przed dopasowaniem (rot_matrix), stretch = skala osi, fit = (oś, długość w mm), at = punkt bazowy (mm), anchor = który punkt bryły
@@ -263,6 +280,13 @@ PARTS = {
                 "cut": [("y", -14.0), ("y", 14.0), ("z", -56.0), ("x", 1000.0), ("y", -35.0), ("y", 15.0), ("z", -50.0)]},
     "c6_bands": {"base": "ciegno6", "kind": "variant", "src": "c6_bands.glb", "comp": "bands", "hides": ["bands"], "mount": "frame"},
     "c6_tether": {"base": "ciegno6", "kind": "variant", "src": "c6_tether.glb", "comp": "tip", "hides": ["tip"], "mount": "frame", "nose": "front"},
+    # WIDMO-1: wyższe puszki kondensatorów, żeberka chłodzące na uzwojeniach, utwardzone szyny wzdłuż rury
+    "w1_cap": {"base": "widmo1", "kind": "variant", "src": "w1_cap.glb", "comp": "mag", "hides": ["mag"], "mount": "frame"},
+    "w1_fast": {"base": "widmo1", "kind": "variant", "src": "w1_fast.glb", "comp": "coils", "hides": ["coils"], "mount": "frame"},
+    # szyny to dodatek (osobne gniazdo niż żeberka — obie części naraz): z wariantu tylko listwy klatki po bokach, poza promieniem uzwojeń
+    "w1_rails": {"base": "widmo1", "kind": "variant", "src": "w1_rails.glb", "comp": "rails", "hides": [], "mount": "frame",
+                 "boxes": [(630.0, 1065.0, -INF, -40.0, -INF, INF), (630.0, 1065.0, 40.0, INF, -INF, INF)],
+                 "cut": [("y", -40.0), ("y", 40.0), ("x", 630.0), ("x", 1065.0)]},
 }
 
 # ---------------------------------------------------------------- wczytanie i ustawienie modelu
