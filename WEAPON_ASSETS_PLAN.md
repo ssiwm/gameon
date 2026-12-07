@@ -1,6 +1,6 @@
 # Bronie z Meshy — plan jakości modeli broni
 
-Stan: M-83 z 7 częściami w `main` (1.7.801); P1: P-83 i SPREAD-12 (1.7.802), dalej karabiny (ŚRUT-8, LR-7, HKM-9, SOKÓŁ-6, CIĘGNO-6, WIDMO-1, GNIEW-4) i broń biała. Analiza 2026-12-06 (12 broni, 42 części z `gun_proc.py`).
+Stan: M-83 z 7 częściami w `main` (1.7.801); P1: P-83 i SPREAD-12 (1.7.802), ŚRUT-8 (1.7.803), dalej (LR-7, HKM-9, SOKÓŁ-6, CIĘGNO-6, WIDMO-1, GNIEW-4) i broń biała. Analiza 2026-12-06 (12 broni, 42 części z `gun_proc.py`).
 
 ## Problem
 
