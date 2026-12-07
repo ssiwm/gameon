@@ -17,8 +17,17 @@ blender -b --factory-startup -P prototype/tools/rig_trellis.py -- art_src/enemie
 
   Stawy z auto-rigu Meshy, wagi nasze, 20 kości pazurów (`--claw-min=0.03`: serdeczny i kciuk lewej dłoni mają
   0,033–0,037 H), tasak zaciśnięty w prawej pięści, ostrzem w przód i w dół.
+  Chwyt (1.7.811): rękojeść leży na osi kanału pięści — okręgów przez kłykieć, staw i czubek palców zgiętych jak w grze
+  (`GRIP_CURL` = 1,4 / 1,1 rad) — i jest odsunięta od skóry dłoni do styku (ok. 3,9 cm), ostrze po stronie palca wskazującego,
+  głowica z łańcuszkiem pod małym palcem. `--attach-forward` w dłoni z pazurami nie działa (zostaje w poleceniu bez skutku);
+  `--attach-edge` ustawia krawędź tnącą. Kość `mixamorig:RightGrip` (oś rękojeści) czyta `enemy3d.gd`: `_fit_grip` zgina każdy
+  pazur do styku z rękojeścią, a `_aim_blade` obraca dłoń, żeby ostrze w spoczynku szło w `death_blade.rest_dir` (kierunek sprzed
+  1.7.811 — klipy i zamach się nie zmieniają). Wcześniej rękojeść leżała o 35° ukośnie i 4 cm od kanału pięści: dwa palce
+  przechodziły przez nią, dwa zamykały się obok. Chwyt sprawdza `prototype/tools/test_enemy_springs.gd`.
 - `rzeznik_base.glb` — wynik `prototype/tools/prep_enemy3d.py --only=rzeznik` przed łańcuchami; prep sam uruchamia
   `rig_secondary.py rzeznik` (fartuch: łuk 5 łańcuchów z przodu bioder) i zapisuje `prototype/art/enemy3d/rzeznik.glb`.
+  Potem import headless, `python tools/tex_vram.py` (z `prototype/`) i import jeszcze raz. Cały ciąg daje za każdym razem
+  te same bajty.
 
 Siatka z Meshy nie jest zamknięta (brzegi fartucha i ubrań), więc `test_enemy_surface.gd` sprawdza Rzeźnika
 bez budżetu otwartych krawędzi; rozchodzenie się szwów w pozach dalej musi być 0.

@@ -1,12 +1,17 @@
 """Szkieletuje statyczny model humanoida z TRELLIS-a (comfy_gen.py model) szkieletem Mixamo (`mixamorig:*`), tak jak modele wrogów z Tripo, żeby `enemy3d.gd` mógł nim
 poruszać (IK nóg i rąk, klipy). Blender headless:
 
-    blender -b --factory-startup -P prototype/tools/rig_trellis.py -- SRC.glb DST_rig.glb [--face=-y] [--height=1.8] [--preset=humanoid|brute|crawler] [--joints=RIG.glb] [--claws [--claw-min=0.04]] [--images=JPEG|AUTO] [--preview=PREFIX] [--attach=PROP.glb --attach-bone=RightHand --attach-length=0.8 --attach-handle=auto|lo|hi --attach-forward=0.12,0,-1 --attach-grip-along=0.15 --attach-grip-palm=0.75 --attach-edge=X,Y,Z]
+    blender -b --factory-startup -P prototype/tools/rig_trellis.py -- SRC.glb DST_rig.glb [--face=-y] [--height=1.8] [--preset=humanoid|brute|crawler] [--joints=RIG.glb] [--claws [--claw-min=0.04]] [--images=JPEG|AUTO] [--preview=PREFIX] [--attach=PROP.glb --attach-bone=RightHand --attach-length=0.8 --attach-handle=auto|lo|hi --attach-forward=0.12,0,-1 --attach-edge=X,Y,Z]
 
 Co robi: scala siatki, obraca model przodem do +X (jak modele Tripo w grze), skaluje do `--height` m i stawia stopami na z = 0; wykrywa punkty orientacyjne ciała na przekrojach siatki
 (biodra, kolana, kostki, barki, nadgarstki z skrajnych punktów rąk), buduje 23 kości Mixamo w tych punktach, scala geometryczne szwy
 i liczy wagi przez odległość po powierzchni. `--preview=PREFIX` zapisuje trzy renderowane pozy (spoczynek, krok, ręka w górze) do oceny wag.
 Gra liczy pozę przez IK po długościach kości i pozycjach spoczynkowych (nie po osiach lokalnych), więc dokładne role kości nie mają znaczenia.
+
+`--attach` w dłoni z pazurami (`--claws`, 1.7.811): rękojeść leży na osi kanału pięści — okręgów przez kłykieć, staw i czubek każdego palca
+zgiętego jak w grze (`GRIP_CURL`, `fist_channel`) — odsunięta od skóry dłoni do styku, ostrze po stronie palca wskazującego; `--attach-forward`
+działa już tylko w dłoni bez pazurów. Dochodzi kość `mixamorig:<Strona>Grip` (dziecko dłoni, bez wag, oś Y wzdłuż rękojeści ku ostrzu), z której
+`enemy3d.gd` `_fit_grip` zamyka pazury na rękojeści.
 """
 import math
 import sys
@@ -479,9 +484,58 @@ def skin_by_distance(body, arm, H):
     print("WEIGHTS(distance) groups", len(groups), "unweighted", unweighted, "of", len(pts))
 
 
+GRIP_CURL = (1.4, 1.1)          ## = `enemy3d.gd` CLAW_GRIP: zgięcie pierwszego i drugiego członu pazurów dłoni z rękojeścią (rad)
+
+
+def _circle(a, b, c):
+    """Środek i promień okręgu przez trzy punkty (numpy)."""
+    ab, ac = b - a, c - a
+    n = np.cross(ab, ac)
+    if float(n @ n) < 1e-12:
+        return (a + c) / 2.0, float(np.linalg.norm(c - a)) / 2.0
+    cc = (np.cross(n, ab) * float(ac @ ac) + np.cross(ac, n) * float(ab @ ab)) / (2.0 * float(n @ n))
+    return a + cc, float(np.linalg.norm(cc))
+
+
+def fist_channel(arm, side, curl=GRIP_CURL):
+    """Kanał pięści dłoni z pazurami: pazury zgięte jak w grze (obrót wokół lokalnego X kości o `curl`, po pozie spoczynkowej), dla każdego
+    palca poza kciukiem okrąg przez kłykieć, staw i czubek — środki okręgów leżą na osi, wokół której zamykają się palce. Kciuk jak
+    w `enemy3d.gd` `_find_thumbs`: nasada najdalej od średniej pozostałych. Zwraca (środek, oś od małego palca ku wskazującemu, opis palców)
+    w przestrzeni świata albo None, gdy pazurów mniej niż trzy."""
+    mw = arm.matrix_world
+    bones = arm.data.bones
+    F = {}
+    for b in bones:
+        if b.name.startswith("mixamorig:%sClaw" % side) and b.name.endswith("_1"):
+            b2 = bones.get(b.name[:-2] + "_2")
+            if b2 is None:
+                continue
+            r1, r2 = mw @ b.matrix_local, mw @ b2.matrix_local
+            rel = r1.inverted() @ r2
+            j = r1 @ Matrix.Rotation(curl[0], 4, "X") @ rel
+            tip = j @ Matrix.Rotation(curl[1], 4, "X") @ Vector((0.0, b2.length, 0.0))
+            F[b.name[:-2]] = [np.array(r1.translation[:]), np.array(j.translation[:]), np.array(tip[:])]
+    if len(F) < 3:
+        return None
+    base = {n: F[n][0] for n in F}
+    thumb = max(F, key=lambda n: float(np.linalg.norm(base[n] - np.mean([base[m] for m in F if m != n], axis=0))))
+    others = [n for n in F if n != thumb]
+    cent = {n: _circle(*F[n]) for n in others}
+    pts = np.array([cent[n][0] for n in others])
+    cc = pts.mean(axis=0)
+    _, _, vt = np.linalg.svd(pts - cc, full_matrices=False)
+    ca = vt[0]
+    index = min(others, key=lambda n: float(np.linalg.norm(base[n] - base[thumb])))
+    pinky = max(others, key=lambda n: float(np.linalg.norm(base[n] - base[thumb])))
+    if float((cent[index][0] - cent[pinky][0]) @ ca) < 0.0:
+        ca = -ca
+    return cc, ca, {"thumb": thumb, "index": index, "pinky": pinky, "fingers": F, "circles": cent}
+
+
 def attach_prop(body, arm, L, H, path, bone, length, forward, handle="auto"):
     """Dołącza rekwizyt (np. tasak z osobnego modelu) do kości dłoni: siatka rekwizytu dostaje wagę 1 na tej kości i zostaje scalona z ciałem (jedna siatka, wiele materiałów).
-    Uchwyt = węższy koniec modelu (większy rozrzut przekroju na drugim końcu); rekwizyt celuje ostrzem pionowo w dół (lekko do przodu, +X), a cały uchwyt chowa się w pięści."""
+    Uchwyt = węższy koniec modelu (większy rozrzut przekroju na drugim końcu); rekwizyt celuje ostrzem pionowo w dół (lekko do przodu, +X), a cały uchwyt chowa się w pięści.
+    W dłoni z pazurami rękojeść idzie na oś kanału pięści (`fist_channel`) zamiast kierunku `forward` i dochodzi kość `<Strona>Grip`."""
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=path)
     new = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
@@ -570,21 +624,77 @@ def attach_prop(body, arm, L, H, path, bone, length, forward, handle="auto"):
     wrist = L[bone]
     fist = wrist + Vector((0.02 * H, 0.0, -0.07 * H))        # dół pięści: tu ostrze wychodzi z dłoni
     side = bone.replace("Hand", "")
-    claws = [b for b in arm.data.bones if b.name.startswith("mixamorig:%sClaw" % side) and b.name.endswith("_1")]
-    if claws:
-        # dłoń z pazurami (`--claws`, Rzeźnik v2): środek rękojeści w miejscu, które obejmują pazury zgięte o ok. 90° w pierwszym stawie
-        # (`enemy3d.gd` `grip`) — od linii kłykci o 0,35 członu wzdłuż palców i o 0,6 członu ku wnętrzu dłoni (lokalne Z kości pazura)
-        mw = arm.matrix_world
-        heads = [mw @ b.head_local for b in claws]
-        tails = [mw @ b.tail_local for b in claws]
-        knuckle = sum(heads, Vector()) / len(heads)
-        along = (sum(tails, Vector()) / len(tails) - knuckle)
-        seg = along.length
-        palm = sum(((mw.to_3x3() @ b.matrix_local.to_3x3()).col[2] for b in claws), Vector()).normalized()
-        fist = knuckle + along.normalized() * float(arg("--attach-grip-along", 0.15)) * seg + palm * float(arg("--attach-grip-palm", 0.75)) * seg
-        # środek rękojeści (oś rękojeści nie pokrywa się z osią całego modelu — tasak ma ją przy grzbiecie ostrza)
-        grip = Vector(handle_c) if handle_c is not None else Vector(handle_pt) + Vector(d) * 0.18 * span
-        print("ATTACH claw grip", tuple(round(c, 3) for c in fist), "segment", round(seg, 3))
+    ch = fist_channel(arm, side) if handle_c is not None else None
+    if ch is not None:
+        # dłoń z pazurami (`--claws`, Rzeźnik v2): rękojeść na osi kanału pięści (`fist_channel`, pazury zgięte jak w grze), środek rękojeści
+        # w środku kanału, ostrze po stronie palca wskazującego. Wcześniej punkt pięści był stałym ułamkiem członu od linii kłykci, a kierunek
+        # z `--attach-forward`: rękojeść leżała o 35° ukośnie i 4 cm od kanału — dwa palce przechodziły przez nią, dwa zamykały się obok.
+        cc, ca, info = ch
+        hp = pts[hmask]
+        hc = hp.mean(axis=0)
+        _, _, hv = np.linalg.svd(hp - hc, full_matrices=False)
+        ha = hv[0] if float(hv[0] @ d) > 0.0 else -hv[0]               # oś rękojeści ku ostrzu
+        axis = Vector(ca)
+        rot = Vector(ha).rotation_difference(axis).to_matrix()
+        # obrót wokół osi rękojeści: krawędź tnąca jak `--attach-edge` (rękojeść przy grzbiecie, więc środek ostrza odsunięty od osi
+        # rękojeści wskazuje krawędź), bez niej płaz ku ±Y (do kamery gry)
+        if edge:
+            off = pts[tt > 0.5].mean(axis=0) - hc
+            have = rot @ Vector(off - ha * float(off @ ha))
+            want = Vector(tuple(float(x) for x in edge.split(",")))
+        else:
+            have = rot @ Vector(vt[1])
+            want = Vector((0.0, 0.0, 1.0)) if abs(axis.z) < 0.9 else Vector((1.0, 0.0, 0.0))
+        have = (have - axis * have.dot(axis)).normalized()
+        want = (want - axis * want.dot(axis)).normalized()
+        roll = math.atan2(axis.dot(have.cross(want)), have.dot(want))
+        rot = Matrix.Rotation(roll, 3, axis) @ rot
+        grip = Vector(hc)
+        hr = float(np.median(np.linalg.norm((hp - hc) - np.outer((hp - hc) @ ha, ha), axis=1))) * k
+        hl = float(np.ptp((hp - hc) @ ha)) * k
+        # pazury zginają się w kłykciu przy błonie między palcami, więc środek kanału leży bliżej wnętrza dłoni niż w prawdziwej pięści:
+        # rękojeść o promieniu hr weszłaby w dłoń na ok. 2,4 cm. Odsunięcie prostopadle do osi, od skóry dłoni (wierzchołki bez wag pazurów
+        # w zasięgu rękojeści) aż do styku; pazury zamyka na rękojeści gra (`enemy3d.gd` `_fit_grip`).
+        bw = body.matrix_world
+        claw_g = {g.index for g in body.vertex_groups if "Claw" in g.name}
+        skin = []
+        for v in body.data.vertices:
+            tot = sum(g.weight for g in v.groups)
+            if tot > 0.0 and sum(g.weight for g in v.groups if g.group in claw_g) < 0.5 * tot:
+                skin.append((bw @ v.co)[:])
+        A = np.array(axis[:])
+        q = np.array(skin) - cc
+        al = q @ A
+        q = q[np.abs(al) < hl / 2.0 + 0.01 * H]
+        q = q - np.outer(q @ A, A)
+        near = np.linalg.norm(q, axis=1) < hr + 0.015 * H
+        shift = 0.0
+        u = np.zeros(3)
+        if near.any():
+            u = -q[near].mean(axis=0)
+            u = u - A * float(u @ A)
+            u = u / np.linalg.norm(u)
+            depth0 = float((hr - np.linalg.norm(q, axis=1)).max())
+            while shift < 0.05 * H and float((hr - np.linalg.norm(q - u * shift, axis=1)).max()) > 0.0008 * H:
+                shift += 0.0005 * H
+            print("ATTACH palm: skin inside handle %.4f -> shift %.4f off the palm" % (depth0, shift))
+        fist = Vector(cc + u * shift)
+        print("ATTACH fist channel", tuple(round(float(c), 3) for c in cc), "axis", tuple(round(float(c), 3) for c in ca))
+        print("ATTACH handle radius %.4f length %.3f, curl circles %s (thumb %s, index %s, pinky %s)" % (
+            hr, hl, {n.split("Claw")[1]: round(r, 4) for n, (c_, r) in info["circles"].items()}, info["thumb"], info["index"], info["pinky"]))
+        # kość `<Strona>Grip` (bez wag, dziecko dłoni): głowa w środku rękojeści, oś Y wzdłuż rękojeści ku ostrzu, Z ku krawędzi —
+        # gra bierze z niej położenie rękojeści przy zamykaniu pazurów (`_fit_grip`)
+        bpy.context.view_layer.objects.active = arm
+        bpy.ops.object.mode_set(mode="EDIT")
+        eb = arm.data.edit_bones
+        inv = arm.matrix_world.inverted()
+        gb = eb.new("mixamorig:%sGrip" % side)
+        gb.head, gb.tail = inv @ fist, inv @ (fist + axis * hl)
+        gb.align_roll(inv.to_3x3() @ want)
+        gb.parent = eb["mixamorig:" + bone]
+        bpy.ops.object.mode_set(mode="OBJECT")
+    elif any(b.name.startswith("mixamorig:%sClaw" % side) for b in arm.data.bones):
+        raise SystemExit("ATTACH: dłoń z pazurami bez wykrytej rękojeści albo z mniej niż trzema pazurami — nie wiem, gdzie położyć uchwyt")
     for v in prop.data.vertices:
         p = rot @ ((Vector(v.co) - grip) * k)
         v.co = p + fist
