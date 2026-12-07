@@ -49,6 +49,7 @@ SRC = os.path.join(REPO, "art_src", "weapons", "meshy")
 # kolejność = pierwszeństwo). cuts: płaszczyzny cięcia (oś, wartość) — siatka jest przecinana wzdłuż nich, żeby granice podzespołów były proste.
 INF = 1e5
 HKM_FRONT = [(495.0, 785.0, -INF, INF, -24.5, INF), (785.0, 838.0, -INF, INF, -12.0, INF), (838.0, INF, -INF, INF, -INF, INF)]
+C6_BANDS = [(600.0, 1000.0, -INF, -26.0, -INF, INF), (600.0, 1000.0, 26.0, INF, -INF, INF), (600.0, 1000.0, -INF, INF, -INF, -51.0)]
 GUNS = {
     "m83": {
         "src": "m83.glb", "length": 880.0, "tris": 46000,
@@ -174,6 +175,23 @@ GUNS = {
         "sights": {"rear": (230.0, 0.0, 117.0), "front": (490.0, 0.0, 117.0), "optic": "nv"},
         "hands": 2,
     },
+    "ciegno6": {
+        # CIĘGNO-6 (SINEW-6): tekowa kusza podwodna na lateksowych cięgnach; koncept grotem w prawo (prawy bok). Oś = harpun nad belką,
+        # wylot na grocie. Bez wieżyczki przyrządów w Meshy — linia 50 mm nad harpunem, ponad stopką kolby
+        "src": "ciegno6.glb", "length": 1110.0, "tris": 46000,
+        "cuts": [("x", 1040.0), ("x", 600.0), ("y", -26.0), ("y", 26.0), ("z", -51.0)],
+        "comps": [
+            ("tip", [(1040.0, INF, -INF, INF, -INF, INF)]),                  # grot z zadziorem (grot z hakami go zastępuje)
+            ("trigger", [(228.0, 252.0, -6.0, 6.0, -88.0, -50.0)]),
+            ("bands", C6_BANDS),                                              # cięgna z zaczepami po bokach i pod belką
+        ],
+        # belka to jednolity drąg (ICP ślizga się po nim) — dopasowanie trzyma się stopki, chwytu, spustu i kołowrotka
+        "keep": [(0.0, 380.0, -45.0, 45.0, -170.0, 25.0), (380.0, 600.0, -24.0, 24.0, -50.0, 20.0), (600.0, 940.0, -22.0, 22.0, -48.0, 10.0)],
+        "points": {"rear": (170.0, 0.0, -150.0), "grip": (165.0, 0.0, -95.0), "fore": (480.0, 0.0, -142.0), "hold": (480.0, 0.0, -52.0),
+                   "trigger": (240.0, 0.0, -60.0)},
+        "sights": {"rear": (300.0, 0.0, 50.0), "front": (990.0, 0.0, 50.0)},   # 50 mm: kamera celowania stoi za stopką kolby w linii harpuna
+        "hands": 2,
+    },
 }
 # Części: base = broń, kind = solo | variant, src = model Meshy, comp = podzespół wycinany z wariantu, hides = podzespoły bazy, które zastępuje.
 # solo: rot = obroty źródła przed dopasowaniem (rot_matrix), stretch = skala osi, fit = (oś, długość w mm), at = punkt bazowy (mm), anchor = który punkt bryły
@@ -239,6 +257,12 @@ PARTS = {
                   "scale": (0.7, (400.0, 0.0, 47.0)), "boxes": [(150.0, 505.0, -INF, INF, 47.0, INF), (505.0, 700.0, -INF, INF, 62.0, INF)],
                   "cut": [("z", 62.0)]},
     "f6_salvo": {"base": "sokol6", "kind": "variant", "src": "f6_salvo.glb", "comp": "muzzle", "hides": ["muzzle"], "mount": "frame", "nose": "front"},
+    # CIĘGNO-6: zapasowy harpun w zaczepach pod belką, druga para cięgien, grot z dwoma zadziorami (wylot na czubku)
+    "c6_twin": {"base": "ciegno6", "kind": "variant", "src": "c6_twin.glb", "comp": "spare", "hides": [], "mount": "frame",
+                "boxes": [(380.0, 1000.0, -14.0, 14.0, -95.0, -56.0), (1000.0, INF, -35.0, 15.0, -95.0, -50.0)],
+                "cut": [("y", -14.0), ("y", 14.0), ("z", -56.0), ("x", 1000.0), ("y", -35.0), ("y", 15.0), ("z", -50.0)]},
+    "c6_bands": {"base": "ciegno6", "kind": "variant", "src": "c6_bands.glb", "comp": "bands", "hides": ["bands"], "mount": "frame"},
+    "c6_tether": {"base": "ciegno6", "kind": "variant", "src": "c6_tether.glb", "comp": "tip", "hides": ["tip"], "mount": "frame", "nose": "front"},
 }
 
 # ---------------------------------------------------------------- wczytanie i ustawienie modelu
