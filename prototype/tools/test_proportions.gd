@@ -473,8 +473,10 @@ func _run() -> void:
 		longest = maxf(longest, gs.x)
 		tallest = maxf(tallest, gs.y)
 	_check(longest <= cab_w - 0.25, "gablota %.2f m: najdłuższa broń %.2f m mieści się z zapasem" % [cab_w, longest])
-	var gap := absf(float(rows[0]) - float(rows[1]))
-	_check(tallest <= gap, "rzędy co %.2f m: najwyższa broń %.2f m nie nachodzi na sąsiedni rząd" % [gap, tallest])
+	for rr: Array in [rows, View3D.get("CAB_ROWS_3")]:
+		var gap := absf(float(rr[0]) - float(rr[1]))
+		_check(tallest <= gap, "rzędy co %.2f m: najwyższa broń %.2f m nie nachodzi na sąsiedni rząd" % [gap, tallest])
+	_check(float(rows[rows.size() - 1]) - tallest * 0.5 >= float(View3D.get("CAB_SHELF_Y")), "dolny rząd: najwyższa broń nad półką")
 	_check(float(View3D.get("CAB_H")) <= 2.3, "gablota: wysokość %.2f m (postać 1,8 m)" % float(View3D.get("CAB_H")))
 	var fence := _size("res://art/items3d/fence.glb").y * PX * float(View3D.DECO_MODELS[6][1])
 	_check(fence <= 2.5, "płot (dekoracja): wysokość %.2f m (granica 2,50)" % fence)

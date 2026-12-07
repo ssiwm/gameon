@@ -157,6 +157,23 @@ GUNS = {
                    "trigger": (370.0, 0.0, -48.0)},
         "hands": 2,
     },
+    "sokol6": {
+        # SOKÓŁ-6 (FALCON-6): mikrorakiety na komorze AK; koncept lufą w prawo (prawy bok). Bęben jak w RPK — oś wzdłuż lufy, z boku krawędzią.
+        # Przyrządy = oś celownika noktowizyjnego, optyka „nv” (jak w modelu z gun_proc.py)
+        "src": "sokol6.glb", "length": 950.0, "tris": 46000,
+        "cuts": [("x", 848.0), ("z", -32.0), ("z", 47.0), ("x", 505.0)],
+        "comps": [
+            ("muzzle", [(848.0, INF, -INF, INF, -INF, INF)]),               # nasadka wylotowa (potrójna salwa ją zastępuje)
+            ("trigger", [(375.0, 402.0, -6.0, 6.0, -75.0, -32.0)]),
+            ("mag", [(398.0, 512.0, -INF, INF, -INF, -32.0)]),              # bęben
+            ("optic", [(150.0, 505.0, -INF, INF, 47.0, INF)]),              # celownik z montażem i reflektorem
+        ],
+        "keep": [(20.0, 395.0, -30.0, 30.0, -35.0, 45.0), (545.0, 800.0, -30.0, 30.0, -28.0, 28.0)],
+        "points": {"rear": (290.0, 0.0, -150.0), "grip": (283.0, 0.0, -95.0), "fore": (640.0, 0.0, -138.0), "hold": (640.0, 0.0, -48.0),
+                   "trigger": (390.0, 0.0, -50.0)},
+        "sights": {"rear": (230.0, 0.0, 117.0), "front": (490.0, 0.0, 117.0), "optic": "nv"},
+        "hands": 2,
+    },
 }
 # Części: base = broń, kind = solo | variant, src = model Meshy, comp = podzespół wycinany z wariantu, hides = podzespoły bazy, które zastępuje.
 # solo: rot = obroty źródła przed dopasowaniem (rot_matrix), stretch = skala osi, fit = (oś, długość w mm), at = punkt bazowy (mm), anchor = który punkt bryły
@@ -214,6 +231,14 @@ PARTS = {
                    "boxes": HKM_FRONT, "nose": "front"},
     "hkm_gel": {"base": "hkm9", "kind": "variant", "src": "hkm_gel.glb", "comp": "nozzle", "hides": ["front"], "mount": "frame",
                 "boxes": HKM_FRONT, "nose": "front"},
+    # SOKÓŁ-6: większy bęben (dalej krawędzią, oś wzdłuż lufy), dłuższy celownik nad szczerbinką, potrójna głowica salwy (rury puste — wylot z przodu).
+    # Bęben i celownik z Meshy ok. 2× za duże (Ø 37 cm, celownik 54 cm) — zmniejszone wokół szyjki gniazda i montażu do ok. 1,2× i 1,3× bazy
+    "f6_belt": {"base": "sokol6", "kind": "variant", "src": "f6_belt.glb", "comp": "mag", "hides": ["mag"], "mount": "frame",
+                "scale": (0.6, (470.0, 0.0, -32.0)), "boxes": [(396.0, 540.0, -INF, INF, -INF, -32.0)]},
+    "f6_seeker": {"base": "sokol6", "kind": "variant", "src": "f6_seeker.glb", "comp": "optic", "hides": ["optic"], "mount": "frame",
+                  "scale": (0.7, (400.0, 0.0, 47.0)), "boxes": [(150.0, 505.0, -INF, INF, 47.0, INF), (505.0, 700.0, -INF, INF, 62.0, INF)],
+                  "cut": [("z", 62.0)]},
+    "f6_salvo": {"base": "sokol6", "kind": "variant", "src": "f6_salvo.glb", "comp": "muzzle", "hides": ["muzzle"], "mount": "frame", "nose": "front"},
 }
 
 # ---------------------------------------------------------------- wczytanie i ustawienie modelu
