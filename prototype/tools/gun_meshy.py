@@ -48,6 +48,7 @@ SRC = os.path.join(REPO, "art_src", "weapons", "meshy")
 # box = (x0, x1, y0, y1, z0, z1) w mm. comps: podzespół → lista brył (ściana należy do podzespołu, gdy jej środek leży w którejś bryle;
 # kolejność = pierwszeństwo). cuts: płaszczyzny cięcia (oś, wartość) — siatka jest przecinana wzdłuż nich, żeby granice podzespołów były proste.
 INF = 1e5
+HKM_FRONT = [(495.0, 785.0, -INF, INF, -24.5, INF), (785.0, 838.0, -INF, INF, -12.0, INF), (838.0, INF, -INF, INF, -INF, INF)]
 GUNS = {
     "m83": {
         "src": "m83.glb", "length": 880.0, "tris": 46000,
@@ -140,6 +141,22 @@ GUNS = {
         "sights": {"rear": (290.0, 0.0, 87.0), "front": (490.0, 0.0, 87.0), "optic": "dot"},
         "hands": 2,
     },
+    "hkm9": {
+        # HKM-9: miotacz na komorze AK z drewnianą kolbą; koncept lufą w prawo (prawy bok). Zbiornik pod osłoną lufy, dysza z trzema
+        # zapalnikami (łuski) na przodzie. Bez przyrządów — na strzelnicy linia nad modelem (range_test: broń bez przyrządów)
+        "src": "hkm9.glb", "length": 1000.0, "tris": 46000,
+        "cuts": [("z", -24.5), ("z", -12.0), ("x", 481.0), ("x", 495.0), ("x", 785.0), ("x", 838.0)],
+        "comps": [
+            ("trigger", [(355.0, 390.0, -6.0, 6.0, -90.0, -40.0)]),
+            # zbiornik z obejmami i manometrem (manometr sięga pod osłonę — od x 785 cięcie wyżej)
+            ("tank", [(481.0, 785.0, -INF, INF, -INF, -24.5), (785.0, 838.0, -INF, INF, -INF, -12.0)]),
+            ("front", HKM_FRONT),                                                # osłona, dysza, zapalniki
+        ],
+        "keep": [(60.0, 470.0, -30.0, 30.0, -45.0, 40.0), (505.0, 820.0, -30.0, 30.0, -22.0, 30.0)],
+        "points": {"rear": (270.0, 0.0, -160.0), "grip": (277.0, 0.0, -100.0), "fore": (580.0, 0.0, -223.0), "hold": (580.0, 0.0, -133.0),
+                   "trigger": (370.0, 0.0, -48.0)},
+        "hands": 2,
+    },
 }
 # Części: base = broń, kind = solo | variant, src = model Meshy, comp = podzespół wycinany z wariantu, hides = podzespoły bazy, które zastępuje.
 # solo: rot = obroty źródła przed dopasowaniem (rot_matrix), stretch = skala osi, fit = (oś, długość w mm), at = punkt bazowy (mm), anchor = który punkt bryły
@@ -191,6 +208,12 @@ PARTS = {
     "lr7_lens": {"base": "lr7", "kind": "variant", "src": "lr7_lens.glb", "comp": "muzzle", "hides": ["muzzle"], "mount": "frame", "nose": "front"},
     "lr7_diffuser": {"base": "lr7", "kind": "variant", "src": "lr7_diffuser.glb", "comp": "muzzle", "hides": ["muzzle"], "mount": "frame",
                      "nose": "front"},
+    # HKM-9: dysze zastępują cały przód (osłona, dysza, zapalniki) — wylot na przedniej krawędzi dyszy (przy osi tylko wnętrze rury)
+    "hkm_tank": {"base": "hkm9", "kind": "variant", "src": "hkm_tank.glb", "comp": "tank", "hides": ["tank"], "mount": "frame"},
+    "hkm_nozzle": {"base": "hkm9", "kind": "variant", "src": "hkm_nozzle.glb", "comp": "nozzle", "hides": ["front"], "mount": "frame",
+                   "boxes": HKM_FRONT, "nose": "front"},
+    "hkm_gel": {"base": "hkm9", "kind": "variant", "src": "hkm_gel.glb", "comp": "nozzle", "hides": ["front"], "mount": "frame",
+                "boxes": HKM_FRONT, "nose": "front"},
 }
 
 # ---------------------------------------------------------------- wczytanie i ustawienie modelu
