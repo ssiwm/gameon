@@ -360,7 +360,7 @@ jobs:
 
   weapons:
     runs-on: ubuntu-latest
-    timeout-minutes: 30                    # ok. 19 min od 2026-12-06 (#959); main po #959 i #960 przerwane przy 20 min po zielonych testach
+    timeout-minutes: 45                    # ok. 30 min od 2026-12-07 (import ~13 min z nowymi modelami broni, sieć ~13 min); #967 przerwany przy 30 min w test_net_session; wcześniej #959 i #960 przy 20 min
     steps:
       - uses: actions/checkout@v4
         with:
