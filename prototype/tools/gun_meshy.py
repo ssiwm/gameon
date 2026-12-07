@@ -228,6 +228,27 @@ GUNS = {
         "hold_v": True,
         "hands": 2,
     },
+    "maczeta": {
+        # maczeta: sztych w prawo, ostrze w dół; oś = rękojeść (nity na x 33, 88, 145), jelec 170–177 zostaje w bazie
+        "src": "maczeta.glb", "length": 600.0, "tris": 30000, "axis_x": (40.0, 120.0),
+        "cuts": [("x", 168.0), ("x", 178.0)],
+        "comps": [
+            ("grip", [(-INF, 168.0, -INF, INF, -INF, INF)]),                # rękojeść z okładzinami (długa i krótka ją zastępują)
+            ("blade", [(178.0, INF, -INF, INF, -INF, INF)]),                # głownia (ciężka głownia kata ją zastępuje)
+        ],
+        "keep": [(0.0, 178.0, -40.0, 40.0, -60.0, 40.0)],                  # rękojeść z jelcem
+        "points": {"rear": (88.0, 0.0, -85.0), "grip": (88.0, 0.0, 0.0), "muzzle": (600.0, 0.0, 8.0)},
+        "hands": 1,
+    },
+    "kilof": {
+        # kilof: trzonek wzdłuż X, głowica z przodu (grubszy koniec), szpice w pionie do z = ±218; oś = trzonek
+        "src": "kilof.glb", "length": 720.0, "tris": 30000, "front": "thick", "axis_x": (100.0, 500.0),
+        "cuts": [("x", 625.0)],
+        "comps": [("head", [(625.0, INF, -INF, INF, -INF, INF)])],         # głowica z oczkiem i końcem trzonka
+        "keep": [(0.0, 620.0, -40.0, 40.0, -40.0, 40.0)],                  # trzonek ze stopką
+        "points": {"rear": (150.0, 0.0, -85.0), "grip": (150.0, 0.0, 0.0), "muzzle": (643.0, 0.0, 218.0)},
+        "hands": 1,
+    },
 }
 # Części: base = broń, kind = solo | variant, src = model Meshy, comp = podzespół wycinany z wariantu, hides = podzespoły bazy, które zastępuje.
 # solo: rot = obroty źródła przed dopasowaniem (rot_matrix), stretch = skala osi, fit = (oś, długość w mm), at = punkt bazowy (mm), anchor = który punkt bryły
@@ -313,6 +334,16 @@ PARTS = {
     # a żółtym pasem wycięte (`splice`) — wylot na x 670, tuż przed chwytem przednim
     "g4_short": {"base": "gniew4", "kind": "variant", "src": "gniew4.glb", "comp": "tube", "hides": ["tube"], "mount": "frame", "nose": "front",
                  "splice": (588.0, 100.0)},
+    # maczeta: ciężka głownia kata z Meshy; długa i krótka rękojeść z bazy (Meshy nie zmienia długości): odcinki między nitami rozciągnięte
+    # o 30 mm każdy (`warp_x`, razem +60 jak w gun_proc.py) albo 40 mm ze środkowym nitem wycięte (`splice` od tyłu — dwa nity)
+    "mc_exec": {"base": "maczeta", "kind": "variant", "src": "mc_exec.glb", "comp": "blade", "hides": ["blade"], "mount": "frame"},
+    "mc_long": {"base": "maczeta", "kind": "variant", "src": "maczeta.glb", "comp": "grip", "hides": ["grip"], "mount": "frame",
+                "warp_x": [(40.0, 82.0, 72.0), (94.0, 139.0, 75.0)]},
+    "mc_short": {"base": "maczeta", "kind": "variant", "src": "maczeta.glb", "comp": "grip", "hides": ["grip"], "mount": "frame",
+                 "splice": (55.0, 40.0), "splice_side": "rear"},
+    # kilof: ciężka głowica i głowica sejsmiczna (szpic w górę, młot z żebrami w dół) z Meshy
+    "kf_heavy": {"base": "kilof", "kind": "variant", "src": "kf_heavy.glb", "comp": "head", "hides": ["head"], "mount": "frame"},
+    "kf_seismic": {"base": "kilof", "kind": "variant", "src": "kf_seismic.glb", "comp": "head", "hides": ["head"], "mount": "frame"},
 }
 
 # ---------------------------------------------------------------- wczytanie i ustawienie modelu
@@ -361,9 +392,11 @@ def rot_matrix(steps):
     return np.array(r)
 
 
-def normalize_gun(ob, length):
+def normalize_gun(ob, length, g=None):
     """Broń: najdłuższa oś → X, wylot w +X (koniec o mniejszym przekroju), skala do `length` mm, x = 0 na stopce kolby, oś lufy (najcieńszy
-    plaster w ostatnich 12% długości — goła lufa) w y = z = 0."""
+    plaster w ostatnich 12% długości — goła lufa) w y = z = 0. Broń biała (`g`): "front": "thick" — z przodu grubszy koniec (głowica kilofa),
+    "axis_x": (x0, x1) — oś z najcieńszego plastra w tym zakresie (rękojeść, trzonek)."""
+    g = g or {}
     v = verts(ob)
     ext = v.max(0) - v.min(0)
     ax = int(np.argmax(ext))
@@ -375,7 +408,7 @@ def normalize_gun(ob, length):
     lo, hi = v[:, 0].min(), v[:, 0].max()
     L = hi - lo
     h = lambda m: np.ptp(v[m][:, 2]) if m.any() else 0.0
-    if h(v[:, 0] < lo + 0.04 * L) < h(v[:, 0] > hi - 0.04 * L):          # cieńszy koniec to wylot
+    if (h(v[:, 0] < lo + 0.04 * L) < h(v[:, 0] > hi - 0.04 * L)) != (g.get("front") == "thick"):   # cieńszy koniec to wylot
         apply_np(ob, np.array(Matrix.Rotation(math.pi, 4, "Z")))
         v = verts(ob)
         lo, hi = v[:, 0].min(), v[:, 0].max()
@@ -384,16 +417,16 @@ def normalize_gun(ob, length):
     m[:3, :3] *= s
     m[:3, 3] = -lo * s * np.array([1.0, 0.0, 0.0])
     apply_np(ob, m)
-    bore = barrel_axis(verts(ob), length)
+    bore = barrel_axis(verts(ob), length, g.get("axis_x"))
     t = np.eye(4)
     t[1, 3], t[2, 3] = -bore[0], -bore[1]
     apply_np(ob, t)
 
 
-def barrel_axis(v, length):
-    """(y, z) środka najcieńszego plastra 3 mm w ostatnich 12% długości (goła lufa za kompensatorem i muszką)."""
+def barrel_axis(v, length, span=None):
+    """(y, z) środka najcieńszego plastra 3 mm w ostatnich 12% długości (goła lufa za kompensatorem i muszką) albo w zakresie `span` (mm)."""
     best = None
-    for x0 in np.arange(length * 0.88, length - 6.0, 3.0):
+    for x0 in np.arange(*(span or (length * 0.88, length - 6.0)), 3.0):
         p = v[(v[:, 0] >= x0) & (v[:, 0] < x0 + 3.0)]
         if len(p) < 12:
             continue
@@ -833,7 +866,7 @@ def rel(p, origin):
 def base_high(key):
     g = GUNS[key]
     high = load(os.path.join(SRC, g["src"]), "high")
-    normalize_gun(high, g["length"])
+    normalize_gun(high, g["length"], g)
     return high
 
 
@@ -866,7 +899,7 @@ def build_gun():
 
 def write_json(path, g, rear):
     pts = g["points"]
-    muzzle = (g["length"], 0.0, 0.0)
+    muzzle = pts.get("muzzle", (g["length"], 0.0, 0.0))                # broń biała: sztych / szpic poza osią
     info = {"hands": g["hands"], "length": round(g["length"] * 0.001, 4), "rear": [0.0, 0.0, 0.0], "fore": rel(pts.get("fore", rear), rear),
             "muzzle": rel(muzzle, rear), "grip": rel(pts["grip"], rear)}
     for k in ("hold", "trigger", "trigger_pad"):                # pistolet: bez „hold”, z „trigger_pad” i skokiem zamka
@@ -902,7 +935,7 @@ def build_part():
         bpts = sample(verts(base), 60000)
         bpy.data.objects.remove(base, do_unlink=True)
         high = load(os.path.join(SRC, p["src"]), "high")
-        normalize_gun(high, g["length"])
+        normalize_gun(high, g["length"], g)
         comps = dict(g["comps"])
         if p["src"] != g["src"]:
             # wspólne bryły do dopasowania: komora z chwytem (bez podzespołów wymienianych przez warianty)
@@ -922,18 +955,31 @@ def build_part():
         if "splice" in p:
             # krótsza lufa z bazy (Meshy nie skraca jej w wariancie): odcinek gładkiej rury (a, a + d) wycięty, przód z pasem, pierścieniem
             # i muszką przesunięty o d do tyłu — styk w x = a
+            # "splice_side": "rear" — tył (x < a) przesunięty o d do przodu, styk w x = a + d (krótsza rękojeść maczety)
             a, d = p["splice"]
+            rear_side = p.get("splice_side") == "rear"
             cut_planes(high, [("x", a), ("x", a + d)])
             bm = bmesh.new()
             bm.from_mesh(high.data)
             bmesh.ops.delete(bm, geom=[f for f in bm.faces if a < f.calc_center_median().x < a + d], context="FACES")
             bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
             for v in bm.verts:
-                if v.co.x > a + d - 0.01:
+                if rear_side and v.co.x < a + 0.01:
+                    v.co.x += d
+                elif not rear_side and v.co.x > a + d - 0.01:
                     v.co.x -= d
-            bmesh.ops.remove_doubles(bm, verts=[v for v in bm.verts if abs(v.co.x - a) < 0.02], dist=0.05)
+            seam = a + d if rear_side else a
+            bmesh.ops.remove_doubles(bm, verts=[v for v in bm.verts if abs(v.co.x - seam) < 0.02], dist=0.05)
             bm.to_mesh(high.data)
             bm.free()
+        for a0, a1, n in p.get("warp_x", []):
+            # dłuższa rękojeść: odcinek [a0, a1] rozciągnięty do długości n (koniec a1 w miejscu), wszystko za nim cofnięte — bez rozdarcia siatki
+            vv = verts(high)
+            x = vv[:, 0]
+            k = n / (a1 - a0)
+            vv[:, 0] = np.where(x < a0, x - (n - (a1 - a0)), np.where(x < a1, a1 - (a1 - x) * k, x))
+            high.data.vertices.foreach_set("co", vv.ravel())
+            high.data.update()
         vv = verts(high)
         low = low_copy(high, int(g["tris"] * 1.15))
         cuts = list(g["cuts"]) + list(p.get("cut", []))
@@ -992,7 +1038,7 @@ def probe():
         if p["kind"] == "solo":
             fit_solo(high, p)
         else:
-            normalize_gun(high, g["length"])
+            normalize_gun(high, g["length"], g)
             align_variant(high, sample(verts(base), 60000), g["keep"], p.get("s_range", (0.80, 1.21)), p.get("dx_range", (-150.0, 151.0)))
         # baza bez podzespołów, które część zastępuje — część widać na swoim miejscu
         bm = bmesh.new()
