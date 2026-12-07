@@ -33,7 +33,7 @@ for id in "${ids[@]}"; do
     kf_*) key=kilof ;;
     *) echo "nieznana broń części $id"; exit 1 ;;
   esac
-  if [ -z "${FORCE_PROC:-}" ] && [ -f "art_src/weapons/meshy/$key.glb" ]; then   # broń z Meshy: części buduje tools/gun_meshy_all.sh
+  if [ -z "${FORCE_PROC:-}" ] && grep -q "^    \"$id\": {" prototype/tools/gun_meshy.py; then   # część z Meshy (PARTS w gun_meshy.py): buduje ją tools/gun_meshy_all.sh; drobne części (np. sp12_ported) zostają tutaj
     echo "SKIP $id (Meshy: prototype/tools/gun_meshy_all.sh $key; wymuszenie FORCE_PROC=1)"; continue
   fi
   out=$("$BL" -b --factory-startup -P prototype/tools/gun_proc.py -- "$key" "prototype/art/char3d/gunpart_$id.glb" --part="$id" "${opts[@]}" 2>&1) || { echo "$out" | tail -20; exit 1; }

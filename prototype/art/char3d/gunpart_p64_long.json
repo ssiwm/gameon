@@ -3,9 +3,10 @@
  "mount": "frame",
  "hides": [],
  "muzzle_add": 0.0,
+ "source": "meshy",
  "muzzle": [
-  0.2024,
+  0.1706,
   0.0,
-  0.1768
+  0.167
  ]
 }

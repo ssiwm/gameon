@@ -70,6 +70,43 @@ GUNS = {
         "sights": {"rear": (463.0, 0.0, 49.0), "front": (827.0, 0.0, 48.0)},
         "hands": 2,
     },
+    "p64": {
+        # P-83 Wanad: x = 0 na ostrodze kurka, oś lufy na wysokości środka czoła zamka; wymiary w skali gry (190 mm jak w gun_proc.py)
+        "src": "p64.glb", "length": 190.0, "tris": 30000,
+        "cuts": [("z", -8.5), ("x", 157.0), ("z", -105.0)],
+        "comps": [
+            ("trigger", [(86.0, 116.0, -5.0, 5.0, -48.0, -20.0)]),
+            # zamek z przyrządami (strzelnica FPP cofa go przy strzale): nad szyną szkieletu, z przodu do dołu czoła
+            ("bolt", [(21.0, INF, -INF, INF, -8.5, INF), (157.0, INF, -INF, INF, -19.0, -8.5)]),
+            ("mag", [(10.0, 70.0, -INF, INF, -INF, -105.0)]),       # stopka magazynka pod chwytem
+        ],
+        "keep": [(0.0, 157.0, -25.0, 25.0, -90.0, 25.0)],
+        # punkty jak w gun_proc.py (build_p83) przeniesione na ten model: rear — nadgarstek pod chwytem, trigger — nasada języka spustu,
+        # trigger_pad — przód języka pod opuszkę, slide — skok zamka (mm)
+        "points": {"rear": (38.0, 0.0, -167.0), "grip": (42.0, 0.0, -55.0), "trigger": (93.0, 0.0, -25.0), "trigger_pad": (102.0, 0.0, -38.0)},
+        "slide": 52.5,
+        "sights": {"rear": (35.0, 0.0, 21.0), "front": (176.0, 0.0, 21.0)},
+        "hands": 1,
+    },
+    "spread12": {
+        # SPREAD-12 na komorze AK; bęben jak w RPK — oś wzdłuż lufy (decyzja użytkownika 2026-12-07, nie obracać)
+        "src": "spread12.glb", "length": 1000.0, "tris": 46000,
+        "brake": 55.0,                       # dławik (podzespół „muzzle”)
+        "cuts": [("x", 254.0), ("x", 522.0), ("x", 945.0), ("z", -35.0)],
+        "comps": [
+            ("muzzle", [(945.0, INF, -INF, INF, -INF, INF)]),
+            ("trigger", [(328.0, 364.0, -5.0, 5.0, -64.0, -30.0)]),
+            ("bolt", [(488.0, 506.0, -INF, -22.0, 0.0, 28.0)]),
+            ("mag", [(398.0, 512.0, -INF, INF, -INF, -35.0)]),
+            ("stock", [(-INF, 254.0, -INF, INF, -INF, INF)]),
+            ("front", [(522.0, 945.0, -INF, INF, -60.0, INF)]),      # tylko łoże i lufa (bez bębna wariantu, który sięga do x 522)
+        ],
+        "keep": [(258.0, 518.0, -40.0, 40.0, -34.0, 50.0), (262.0, 330.0, -25.0, 25.0, -140.0, -34.0)],
+        "points": {"rear": (303.0, 0.0, -142.0), "grip": (295.0, 0.0, -85.0), "fore": (605.0, 0.0, -118.0), "hold": (605.0, 0.0, -29.0),
+                   "trigger": (345.0, 0.0, -33.0)},
+        "sights": {"rear": (505.0, 0.0, 47.0), "front": (918.0, 0.0, 52.0)},
+        "hands": 2,
+    },
 }
 # Części: base = broń, kind = solo | variant, src = model Meshy, comp = podzespół wycinany z wariantu, hides = podzespoły bazy, które zastępuje.
 # solo: rot = obroty źródła przed dopasowaniem (rot_matrix), stretch = skala osi, fit = (oś, długość w mm), at = punkt bazowy (mm), anchor = który punkt bryły
@@ -89,6 +126,23 @@ PARTS = {
     "m83_akms": {"base": "m83", "kind": "variant", "src": "m83_akms.glb", "comp": "stock", "hides": ["stock"], "mount": "frame"},
     "m83_short": {"base": "m83", "kind": "variant", "src": "m83_short.glb", "comp": "front", "hides": ["front"], "mount": "frame"},
     "m83_rpkbar": {"base": "m83", "kind": "variant", "src": "m83_rpkbar.glb", "comp": "front", "hides": ["front"], "mount": "frame"},
+    # P-83: warianty z tego samego konceptu; `boxes` — bryły części w wariancie (inne niż podzespół bazy), `cut` — dodatkowe płaszczyzny cięcia
+    "p64_ext": {"base": "p64", "kind": "variant", "src": "p64_ext.glb", "comp": "mag", "hides": ["mag"], "mount": "frame"},
+    "p64_long": {"base": "p64", "kind": "variant", "src": "p64_long.glb", "comp": "barrel", "hides": [], "mount": "frame",
+                 "boxes": [(189.0, INF, -INF, INF, -INF, INF)], "cut": [("x", 189.0)], "nose": True, "s_range": (0.95, 1.45)},
+    "p64_supp": {"base": "p64", "kind": "variant", "src": "p64_supp.glb", "comp": "supp", "hides": [], "mount": "muzzle",
+                 "boxes": [(189.0, INF, -INF, INF, -INF, INF)], "cut": [("x", 189.0)], "s_range": (1.3, 2.2), "dx_range": (-60.0, 61.0),
+                 "stretch_x": (1.9, 190.0)},                       # z Meshy 7 cm — wydłużony do ok. 14 cm jak dawny tłumik i prawdziwe pistoletowe
+    "p64_stock": {"base": "p64", "kind": "variant", "src": "p64_stock.glb", "comp": "stock", "hides": [], "mount": "frame",
+                  "boxes": [(-INF, 3.0, -INF, INF, -INF, INF), (-INF, 24.0, -INF, INF, -INF, -100.0)], "cut": [("x", 3.0)],
+                  "s_range": (1.5, 3.0), "dx_range": (-450.0, 1.0)},
+    # SPREAD-12: bęben 30 = bęben bazy powiększony o 15% wokół szyjki (ta sama orientacja co w bazie)
+    "sp12_drum30": {"base": "spread12", "kind": "variant", "src": "spread12.glb", "comp": "mag", "hides": ["mag"], "mount": "frame",
+                    "scale": (1.15, (455.0, 0.0, -35.0)), "boxes": [(388.0, 522.0, -INF, INF, -INF, -35.0)]},
+    "sp12_box8": {"base": "spread12", "kind": "variant", "src": "sp12_box8.glb", "comp": "mag", "hides": ["mag"], "mount": "frame"},
+    "sp12_choke": {"base": "spread12", "kind": "variant", "src": "sp12_choke.glb", "comp": "front", "hides": ["front"], "mount": "frame"},
+    # obrzyn z lufy bazy: ucięta przed muszką (x 850), dławik bazy gra przesuwa na nowy wylot
+    "sp12_sawn": {"base": "spread12", "kind": "variant", "src": "spread12.glb", "comp": "front", "hides": ["front"], "mount": "frame", "trim": 850.0},
 }
 
 # ---------------------------------------------------------------- wczytanie i ustawienie modelu
@@ -191,7 +245,7 @@ def in_boxes(p, boxes):
     return m
 
 
-def align_variant(ob, base_pts, keep_boxes):
+def align_variant(ob, base_pts, keep_boxes, s_range=(0.80, 1.21), dx_range=(-150.0, 151.0)):
     """Wariant broni na bazę: przeszukanie skali i przesunięcia w x (oś lufy już wspólna), potem ICP z podobieństwem (Umeyama) na punktach
     wariantu leżących w `keep_boxes` (bryły wspólne — komora, chwyt), z odrzuceniem 30% najdalszych par."""
     kd = kdtree.KDTree(len(base_pts))
@@ -205,8 +259,8 @@ def align_variant(ob, base_pts, keep_boxes):
         return np.median(d)
 
     best = (1e9, 1.0, 0.0)
-    for s in np.arange(0.80, 1.21, 0.02):
-        for dx in np.arange(-150.0, 151.0, 10.0):
+    for s in np.arange(s_range[0], s_range[1], 0.02):              # wariant dużo dłuższy od bazy (pistolet z tłumikiem / kolbą): szerszy zakres
+        for dx in np.arange(dx_range[0], dx_range[1], 10.0):
             q = v[:600] * s + np.array([dx, 0.0, 0.0])
             q = q[in_boxes(q, keep_boxes)]
             if len(q) < 80:
@@ -643,10 +697,13 @@ def build_gun():
 def write_json(path, g, rear):
     pts = g["points"]
     muzzle = (g["length"], 0.0, 0.0)
-    info = {"hands": g["hands"], "length": round(g["length"] * 0.001, 4), "rear": [0.0, 0.0, 0.0], "fore": rel(pts["fore"], rear),
-            "muzzle": rel(muzzle, rear), "grip": rel(pts["grip"], rear), "hold": rel(pts["hold"], rear)}
-    if "trigger" in pts:
-        info["trigger"] = rel(pts["trigger"], rear)
+    info = {"hands": g["hands"], "length": round(g["length"] * 0.001, 4), "rear": [0.0, 0.0, 0.0], "fore": rel(pts.get("fore", rear), rear),
+            "muzzle": rel(muzzle, rear), "grip": rel(pts["grip"], rear)}
+    for k in ("hold", "trigger", "trigger_pad"):                # pistolet: bez „hold”, z „trigger_pad” i skokiem zamka
+        if k in pts:
+            info[k] = rel(pts[k], rear)
+    if "slide" in g:
+        info["slide"] = round(g["slide"] * 0.001, 4)
     if "sights" in g:
         info["sight_rear"], info["sight_front"] = rel(g["sights"]["rear"], rear), rel(g["sights"]["front"], rear)
     info["source"] = "meshy"
@@ -673,21 +730,41 @@ def build_part():
         high = load(os.path.join(SRC, p["src"]), "high")
         normalize_gun(high, g["length"])
         comps = dict(g["comps"])
-        # wspólne bryły do dopasowania: komora z chwytem (bez podzespołów wymienianych przez warianty)
-        keep = g["keep"]
-        align_variant(high, bpts, keep)
+        if p["src"] != g["src"]:
+            # wspólne bryły do dopasowania: komora z chwytem (bez podzespołów wymienianych przez warianty)
+            align_variant(high, bpts, g["keep"], p.get("s_range", (0.80, 1.21)), p.get("dx_range", (-150.0, 151.0)))
+        if "scale" in p:                                                # powiększony podzespół bazy (np. większy bęben)
+            k, piv = p["scale"]
+            m = np.eye(4)
+            m[:3, :3] *= k
+            m[:3, 3] = np.array(piv) * (1.0 - k)
+            apply_np(high, m)
+        if "stretch_x" in p:                                            # wydłużenie wzdłuż osi od płaszczyzny x0 (tłumik krótszy niż w koncepcie)
+            k, x0 = p["stretch_x"]
+            m = np.eye(4)
+            m[0, 0] = k
+            m[0, 3] = x0 * (1.0 - k)
+            apply_np(high, m)
         vv = verts(high)
         low = low_copy(high, int(g["tris"] * 1.15))
-        cuts = list(g["cuts"])
-        boxes = comps[p["comp"]]
+        cuts = list(g["cuts"]) + list(p.get("cut", []))
+        boxes = p.get("boxes") or comps[p["comp"]]
         if p["comp"] == "front":
             # przód wariantu kończy się przed jego własnym kompensatorem; fabryczny „muzzle” bazy gra przesuwa na nowy wylot
             nose = vv[(np.abs(vv[:, 1]) < 15.0) & (np.abs(vv[:, 2]) < 15.0)][:, 0].max()
             end = nose - g["brake"]
+            if "trim" in p:                                             # lufa bazy ucięta w x = trim
+                end = p["trim"]
+                nose = end + g["brake"]
             cuts.append(("x", end))
-            boxes = [(comps["front"][0][0], end, -INF, INF, -INF, INF)]
+            f0 = comps["front"][0]
+            boxes = [(f0[0], end, f0[2], f0[3], f0[4], f0[5])]
             info["muzzle"] = rel((nose, 0.0, 0.0), rear)
             print("FRONT nose", round(float(nose), 1), "muzzle", info["muzzle"])
+        elif p.get("nose"):                                             # dłuższa lufa bez kompensatora: nowy wylot na jej końcu
+            nose = vv[(np.abs(vv[:, 1]) < 8.0) & (np.abs(vv[:, 2]) < 8.0)][:, 0].max()
+            info["muzzle"] = rel((nose, 0.0, 0.0), rear)
+            print("NOSE", round(float(nose), 1), "muzzle", info["muzzle"])
         cut_planes(low, cuts)
         names, lab = classify(low, [(p["comp"], boxes)])
         keep_only(low, lab, {1})
@@ -725,7 +802,7 @@ def probe():
             fit_solo(high, p)
         else:
             normalize_gun(high, g["length"])
-            align_variant(high, sample(verts(base), 60000), g["keep"])
+            align_variant(high, sample(verts(base), 60000), g["keep"], p.get("s_range", (0.80, 1.21)), p.get("dx_range", (-150.0, 151.0)))
         # baza bez podzespołów, które część zastępuje — część widać na swoim miejscu
         bm = bmesh.new()
         bm.from_mesh(base.data)
@@ -753,6 +830,8 @@ def probe():
     sc.camera = cam
     x0, x1 = min(lo[0], 0.0) - 20.0, hi[0] + 20.0
     cx, cz = (x0 + x1) * 0.5, (lo[2] + hi[2]) * 0.5
+    span = max(x1 - x0, (hi[2] - lo[2] + 40.0) * 3000.0 / 1100.0)  # pistolet: kadr wg wysokości
+    x0, x1 = cx - span * 0.5, cx + span * 0.5
     cam_d.ortho_scale = x1 - x0
     meta = {"x0": x0, "x1": x1, "cz": cz, "w": 3000, "h": 1100}
     os.makedirs(DST, exist_ok=True)

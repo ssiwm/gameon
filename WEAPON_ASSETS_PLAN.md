@@ -1,6 +1,6 @@
 # Bronie z Meshy — plan jakości modeli broni
 
-Stan: pilot M-83 (baza + 7 części) w PR, reszta broni po akceptacji pilota. Analiza 2026-12-06 (12 broni, 42 części z `gun_proc.py`).
+Stan: M-83 z 7 częściami w `main` (1.7.801); P1: P-83 i SPREAD-12 (1.7.802), dalej karabiny (ŚRUT-8, LR-7, HKM-9, SOKÓŁ-6, CIĘGNO-6, WIDMO-1, GNIEW-4) i broń biała. Analiza 2026-12-06 (12 broni, 42 części z `gun_proc.py`).
 
 ## Problem
 
@@ -46,5 +46,8 @@ Koncept text-to-image (nano-banana-2-1) 4 kr., image-to-3D 7.5 z 4K 35 kr. Pilot
 ## Etapy
 
 - **P0 — pilot M-83** (ten PR): narzędzie, baza 2K + 4K, 7 części, ława z `fp/`, zrzuty ławy i strzelnicy.
-- **P1 — karabiny i pistolety** z kolejki: koncept → 3D → `GUNS` / `PARTS` → zrzuty.
+- **P1 — karabiny i pistolety** z kolejki: koncept → 3D → `GUNS` / `PARTS` → zrzuty. Części najlepiej jako warianty z tego samego konceptu
+  (image-to-image, potem image-to-3D) — dopasowanie do bazy jest automatyczne; część z bazy (powiększony bęben, obrzyn) nie kosztuje kredytów.
+  Bęben SPREAD-12 jak w RPK: oś wzdłuż lufy (decyzja użytkownika 2026-12-07) — w konceptach i wariantach nie obracać.
+  Po każdej broni: `--workshoptest` (płótno stołu konserwacji, kadr ławy z najdłuższymi częściami), `test_mimic3d.gd`, `test_aim_points.gd`.
 - **P2 — miniatury i ikony** z nowych modeli (`tools/concept/weapons_hd_bake.py`), jeśli odstają.
