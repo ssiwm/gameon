@@ -393,7 +393,7 @@ jobs:
 
   shots:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30                    # ok. 17 min; #964 przerwany przy 20 min (przygotowanie 7 min przy nowych plikach LFS, zrzuty 12,5 min)
     steps:
       - uses: actions/checkout@v4
         with:
