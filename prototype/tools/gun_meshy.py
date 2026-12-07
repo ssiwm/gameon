@@ -107,6 +107,24 @@ GUNS = {
         "sights": {"rear": (505.0, 0.0, 47.0), "front": (918.0, 0.0, 52.0)},
         "hands": 2,
     },
+    "srut8": {
+        # ŚRUT-8 (PELLET-8): pompka z osłoną lufy; koncept z lufą w prawo = prawy bok, więc ładownica na prawym boku (−Y), widać ją na ławie
+        "src": "srut8.glb", "length": 1100.0, "tris": 46000,
+        "cuts": [("x", 1057.0), ("z", -15.0), ("x", 667.0), ("x", 896.0), ("x", 24.0)],
+        "comps": [
+            ("muzzle", [(1057.0, INF, -INF, INF, -15.0, INF)]),            # hamulec wylotowy
+            ("trigger", [(370.0, 402.0, -6.0, 6.0, -82.0, -42.0)]),
+            ("pump", [(667.0, 896.0, -INF, INF, -70.0, -15.0)]),          # czółenko z rurą pod nim
+            ("saddle", [(380.0, 545.0, -INF, -19.0, -60.0, 25.0)]),       # ładownica z nabojami
+            ("tube", [(568.0, 1057.0, -INF, INF, -60.0, -15.0)]),         # magazynek rurowy z nakrętką
+            ("pad", [(-INF, 24.0, -INF, INF, -INF, INF)]),                 # gumowa stopka (część s8_pump ją zastępuje)
+        ],
+        "keep": [(340.0, 565.0, -18.0, 18.0, -45.0, 22.0), (600.0, 1000.0, -20.0, 20.0, -12.0, 22.0)],
+        "points": {"rear": (320.0, 0.0, -136.0), "grip": (318.0, 0.0, -58.0), "fore": (745.0, 0.0, -128.0), "hold": (745.0, 0.0, -62.0),
+                   "trigger": (392.0, 0.0, -52.0)},
+        "sights": {"rear": (416.0, 0.0, 34.0), "front": (1017.0, 0.0, 38.0)},
+        "hands": 2,
+    },
 }
 # Części: base = broń, kind = solo | variant, src = model Meshy, comp = podzespół wycinany z wariantu, hides = podzespoły bazy, które zastępuje.
 # solo: rot = obroty źródła przed dopasowaniem (rot_matrix), stretch = skala osi, fit = (oś, długość w mm), at = punkt bazowy (mm), anchor = który punkt bryły
@@ -143,6 +161,15 @@ PARTS = {
     "sp12_choke": {"base": "spread12", "kind": "variant", "src": "sp12_choke.glb", "comp": "front", "hides": ["front"], "mount": "frame"},
     # obrzyn z lufy bazy: ucięta przed muszką (x 850), dławik bazy gra przesuwa na nowy wylot
     "sp12_sawn": {"base": "spread12", "kind": "variant", "src": "spread12.glb", "comp": "front", "hides": ["front"], "mount": "frame", "trim": 850.0},
+    # ŚRUT-8: dłuższa rura = rura bazy wydłużona o ok. 32 mm do przodu (Meshy pominęło zmianę w obrazie wariantu)
+    "s8_tube": {"base": "srut8", "kind": "variant", "src": "srut8.glb", "comp": "tube", "hides": ["tube"], "mount": "frame",
+                "stretch_x": (1.067, 568.0)},
+    "s8_carrier": {"base": "srut8", "kind": "variant", "src": "s8_carrier.glb", "comp": "saddle", "hides": ["saddle"], "mount": "frame",
+                   "boxes": [(370.0, 570.0, -INF, -19.0, -64.0, 28.0)]},
+    "s8_pump": {"base": "srut8", "kind": "variant", "src": "s8_pump.glb", "comp": "pad", "hides": ["pad"], "mount": "frame"},
+    "s8_long": {"base": "srut8", "kind": "variant", "src": "s8_long.glb", "comp": "barrel", "hides": ["muzzle"], "mount": "frame",
+                "boxes": [(1057.0, INF, -INF, INF, -15.0, INF)], "nose": True,
+                "stretch_x": (1.5, 1057.0)},                     # z Meshy +37 mm za hamulcem — wydłużona do ok. +80 mm jak dawna część
 }
 
 # ---------------------------------------------------------------- wczytanie i ustawienie modelu
