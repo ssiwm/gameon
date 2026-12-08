@@ -114,6 +114,7 @@ var _boss: Node = null
 var _checkpoint := {}
 const CHECKPOINT_GRACE := 2.5         ## s od powrotu do punktu kontrolnego do przebudzenia bossa
 var _dead_cp := {}                     ## serwer: nazwy wrogów martwych w chwili zapisu punktu kontrolnego — restart ich nie wskrzesza
+var _cp_phase := 0                     ## serwer, misja „boss” (B1): faza Pijawki zapisana w punkcie kontrolnym (0 = brak; GATE0_PLAN.md E4 K1)
 ## Hala Żyły (`VEIN_PLAN.md` §6.3, mapa z `VEIN_ARENA`): walka rusza z wejściem człowieka do hali, brama z korzeni zamyka się
 ## ARENA_GATE_DELAY s później albo od razu, gdy w hali są wszyscy żywi ludzie.
 const ARENA_GATE_DELAY := 4.0
@@ -151,6 +152,7 @@ func rebind() -> void:
 	kind = String(lvl.objective) if lvl != null else "nests"
 	_boss = get_tree().get_first_node_in_group("boss")
 	_checkpoint.clear()
+	_cp_phase = 0
 	_tags_taken = 0
 	stashes_found = 0
 	_clear_report()
@@ -158,6 +160,8 @@ func rebind() -> void:
 		Profile.begin_mission()                    # migawka wprawy i bestiariusza: raport pokaże, co przybyło w tej misji
 	if _boss != null and not _boss.died.is_connected(_on_boss_died):
 		_boss.died.connect(_on_boss_died)
+	if _boss != null and _boss.has_signal("phase_changed") and not _boss.phase_changed.is_connected(_on_boss_phase):
+		_boss.phase_changed.connect(_on_boss_phase)
 	# cele są w scenie (ta sama ścieżka na każdym peerze)
 	for n in get_tree().get_nodes_in_group("nests"):
 		if not n.destroyed.is_connected(_on_nest_destroyed):
@@ -439,6 +443,15 @@ func _start_boss() -> void:
 		_tick_arena(0.0)
 	print("[MISSION] gniazda zniszczone -> Żyła")
 
+## Serwer: Pijawka weszła w fazę 2 / 3 (misja „boss”, B1) — punkt kontrolny fazy (GATE0_PLAN.md E4 K1). Wipe wraca na start mapy,
+## a Pijawka budzi się od początku tej fazy, z HP na jej progu; wcześniej wipe w fazie 3 zaczynał walkę od pełnego HP.
+func _on_boss_phase(ph: int) -> void:
+	if not NoiseMgr.is_server() or kind != "boss" or phase != Phase.BOSS or ph <= _cp_phase:
+		return
+	_cp_phase = ph
+	_save_checkpoint()
+	SessionLog.event("checkpoint", {"phase": ph})
+
 ## Czy ta misja ma halę Żyły (`VEIN_ARENA` w danych mapy).
 func _arena() -> bool:
 	var lvl := get_tree().get_first_node_in_group("level")
@@ -525,13 +538,14 @@ func _save_checkpoint() -> void:
 	for p in get_tree().get_nodes_in_group("players"):
 		if not p.is_queued_for_deletion():
 			# hala Żyły: stały punkt w przedsionku (VEIN_PLAN.md §6.3); inne mapy — gdzie kto stał przy przebudzeniu
-			_checkpoint[p.name] = lvl.vein_checkpoint(i) if _arena() else (p as Node2D).global_position
+			# Pijawka (B1): start mapy (Vector2.INF) — w chwili zmiany fazy ktoś może stać w wodzie albo w uchwycie
+			_checkpoint[p.name] = lvl.vein_checkpoint(i) if _arena() else (Vector2.INF if kind == "boss" else (p as Node2D).global_position)
 			i += 1
 	for p in get_tree().get_nodes_in_group("players"):
 		if not p.is_queued_for_deletion():
 			p.deliver_spawn(checkpoint_pos(p))       # wykrwawienie w walce odradza przy arenie, nie na starcie mapy
 	if NoiseMgr.has_network():
-		_event.rpc("checkpoint")
+		_event.rpc("phase_checkpoint" if kind == "boss" else "checkpoint")
 
 ## Czy wipe ma wrócić do punktu kontrolnego (tylko w trakcie walki z bossem).
 func has_checkpoint() -> bool:
@@ -557,7 +571,7 @@ func on_checkpoint() -> void:
 	_arena_engaged = false
 	_arena_t = -1.0
 	_count_goal()
-	log_start("boss")
+	log_start("phase%d" % _cp_phase if kind == "boss" and _cp_phase > 0 else "boss")
 	_broadcast()
 
 ## Serwer: boss budzi się po CHECKPOINT_GRACE s od powrotu do punktu kontrolnego (drużyna zdąży stanąć na nogi).
@@ -568,6 +582,10 @@ func wake_boss_after_checkpoint() -> void:
 	var att := attempts
 	await get_tree().create_timer(CHECKPOINT_GRACE).timeout
 	if att == attempts and phase == Phase.BOSS and _boss != null and is_instance_valid(_boss):
+		if kind == "boss":
+			_boss.awaken()
+			_boss.resume_phase(_cp_phase)           # Pijawka: od początku zapisanej fazy, HP na jej progu (E4 K1)
+			return
 		_boss.nests_left = 0
 		_boss.awaken()
 
@@ -1124,6 +1142,7 @@ func on_restart(new_run: bool) -> void:
 	batteries = 0
 	_checkpoint.clear()
 	_dead_cp.clear()
+	_cp_phase = 0
 	_arena_engaged = false
 	_arena_t = -1.0
 	_boss_wait = 0.0
@@ -1204,6 +1223,10 @@ func _event(kind: String) -> void:
 			if not NoiseMgr.is_server():
 				_checkpoint = {"remote": Vector2.INF}     # klient nie zna pozycji, tylko to, że wipe w tej walce wraca do punktu kontrolnego (HUD)
 			Msg.post("mission.checkpoint", Msg.Ch.TOAST, tr("CHECKPOINT"), {"sub": tr("A wipe now restarts this fight, not the mission"), "style": Msg.Style.SUCCESS, "ttl": 4.0, "prio": 50, "icon": "glyph:flag"})
+		"phase_checkpoint":
+			if not NoiseMgr.is_server():
+				_checkpoint = {"remote": Vector2.INF}
+			Msg.post("mission.checkpoint", Msg.Ch.TOAST, tr("CHECKPOINT"), {"sub": tr("A wipe now restarts the fight from this phase"), "style": Msg.Style.SUCCESS, "ttl": 4.0, "prio": 50, "icon": "glyph:flag"})
 
 # ---------------------------------------------------------------- HUD
 

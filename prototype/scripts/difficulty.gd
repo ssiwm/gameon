@@ -22,7 +22,7 @@ const SAVE_FILE := "player.cfg"                ## rzecz gracza: plik aktywnej po
 ##   stalker_dmg              serca, które zabiera trafienie Stalkera (GATE0_PLAN.md E1 S3)
 ##   stalker_lunge            mnożnik wypadu w ciosie Stalkera (stalker.gd LUNGE, E1 S1)
 ##   boss_hp / boss_cd        HP bossów (Żyła, Pijawka) oraz mnożnik ich przerw i zapowiedzi
-##   boss_regen               Pijawka: mnożnik regeneracji w ciemności (leech.gd)
+##   boss_regen               Pijawka: mnożnik regeneracji w ciemności (leech.gd); EASY 0 — bez leczenia pod wodą (od 1.7.815, GATE0_PLAN.md E4 K2)
 ##   boss_adds                Pijawka: mnożnik liczby i tempa Trzosków z brzegów
 ##   boss_tide                Pijawka: mnożnik odstępów i zapowiedzi fali przypływu (mniej = częściej i krócej ostrzega)
 ##   noise                    mnożnik dodatniego hałasu (łatwiej / trudniej się zdradzić)
@@ -33,7 +33,7 @@ const TABLE := [
 	{
 		"enemy_hp": 0.7, "enemy_speed": 0.85, "enemy_windup": 1.3, "enemy_cd": 1.3, "enemy_hear": 0.8,
 		"enemy_damage": 0.5, "stalker_speed": 0.85, "stalker_windup": 1.3, "stalker_cd": 1.3, "stalker_dmg": 1.0, "stalker_lunge": 0.5,
-		"boss_hp": 0.7, "boss_cd": 1.3, "boss_regen": 0.5, "boss_adds": 0.6, "boss_tide": 1.35, "noise": 0.75, "drops": 1.5, "bleed": 1.5, "revive": 0.75, "dread": 0.6,
+		"boss_hp": 0.7, "boss_cd": 1.3, "boss_regen": 0.0, "boss_adds": 0.6, "boss_tide": 1.35, "noise": 0.75, "drops": 1.5, "bleed": 1.5, "revive": 0.75, "dread": 0.6,
 	},
 	{
 		"enemy_hp": 1.0, "enemy_speed": 1.0, "enemy_windup": 1.0, "enemy_cd": 1.0, "enemy_hear": 1.0,

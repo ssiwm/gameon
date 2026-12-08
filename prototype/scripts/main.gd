@@ -4175,6 +4175,9 @@ func _leech_test() -> void:
 	var minions3: int = spawns_now.call().size()
 	check.call("fazy: po -40%% HP faza %d (Trzoski z brzegów: %d), po -70%% HP faza %d (krzyk: Uwaga %.0f, Trzoski łącznie %d)" % [ph2, minions2, ph3, NoiseMgr.level, minions3],
 		ph2 == 2 and minions2 >= 2 and ph3 == 3 and NoiseMgr.level >= NoiseMgr.MAX_LEVEL - 1.0 and minions3 >= minions2 + 3)
+	# punkt kontrolny fazy (GATE0_PLAN.md E4 K1): każde wejście w fazę 2 / 3 zapisuje go; wipe wraca na start mapy, nie do pełnego HP
+	check.call("punkt kontrolny fazy: zapisany po fazie %d (wipe = punkt kontrolny %s, pozycje: start mapy %s)" % [mission._cp_phase, str(mission.has_checkpoint()), str(mission._checkpoint.values())],
+		mission._cp_phase == 3 and mission.has_checkpoint() and mission._checkpoint.values().all(func(v: Vector2) -> bool: return v == Vector2.INF))
 	for mn in spawns_now.call():
 		mn.set_physics_process(false)
 		mn.set_process(false)
@@ -4313,11 +4316,26 @@ func _leech_test() -> void:
 	var dh: Dictionary = dstats[Difficulty.Level.HARD]
 	check.call("poziomy trudności: HP %.0f / %.0f / %.0f (EASY/NORMAL/HARD, z 2 ludźmi %.0f / %.0f / %.0f), Trzoski maks. %d / %d / %d, przerwy ×%.2f / ×%.2f / ×%.2f" % [de["hp"], dn["hp"], dh["hp"], de["hp2"], dn["hp2"], dh["hp2"], de["adds"], dn["adds"], dh["adds"], de["cd"], dn["cd"], dh["cd"]],
 		float(de["hp"]) < float(dn["hp"]) and float(dn["hp"]) < float(dh["hp"]) and absf(float(dn["hp"]) - lc.BASE_HP) < 0.5 and float(dh["hp"]) >= lc.BASE_HP * 1.3
-		and float(de["regen"]) < float(dn["regen"]) and float(dn["regen"]) < float(dh["regen"])
+		and float(de["regen"]) == 0.0 and float(dn["regen"]) < float(dh["regen"])       # EASY bez leczenia pod wodą (E4 K2)
 		and int(de["adds"]) < int(dn["adds"]) and int(dn["adds"]) < int(dh["adds"])
 		and float(de["tide"]) > float(dn["tide"]) and float(dn["tide"]) > float(dh["tide"])
 		and float(de["cd"]) > float(dn["cd"]) and float(dn["cd"]) > float(dh["cd"])
 		and float(dh["every"]) < float(dn["every"]) and float(dn["every"]) < float(de["every"]))
+	# wipe w fazie 3 → punkt kontrolny fazy: start mapy, Pijawka budzi się po CHECKPOINT_GRACE od fazy 3 z HP na jej progu (E4 K1)
+	var att0: int = mission.attempts
+	_restart_from_checkpoint()
+	await get_tree().create_timer(mission.CHECKPOINT_GRACE + 0.6).timeout
+	var cp_frac: float = lc.hp / maxf(1.0, lc.max_hp)
+	check.call("wipe w fazie 3: próba %d → %d, Pijawka obudzona w fazie %d z HP %.0f%% (próg %.0f%%), faza misji BOSS, gracz na starcie (%.0f, %.0f)" % [att0, mission.attempts, lc.phase, cp_frac * 100.0, lc.PHASE_HP[2] * 100.0, p.global_position.x, p.global_position.y],
+		mission.attempts == att0 + 1 and lc.state == lc.State.AWAKE and lc.phase == 3 and absf(cp_frac - float(lc.PHASE_HP[2])) < 0.02
+		and mission.phase == MISSION_SCRIPT.Phase.BOSS and mission.has_checkpoint() and p.global_position.x < lc.pool_x0)
+	for mn in spawns_now.call():
+		mn.set_physics_process(false)
+		mn.set_process(false)
+	lc._surge_cd = 99999.0
+	lc._cd = 99.0
+	p.dead = false
+	p.hp = 3
 	# skrzynka z flarami
 	NoiseMgr.flares = 1
 	var boxes := get_tree().get_nodes_in_group("pickups").filter(func(n: Node) -> bool: return n.kind == "flares")

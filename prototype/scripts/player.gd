@@ -101,7 +101,8 @@ const BATTERY_RECHARGE := 0.25
 ## podejścia do bossa bez latarki). Pełny reset (`full_reset`) daje pełną baterię, odrodzenie po wykrwawieniu — co najmniej tyle.
 const BATTERY_RESPAWN := 0.5
 ## Bateria 4,5 V do znalezienia (BATTERY_PLAN.md B1, pickup.gd „battery”): tyle sekund świecenia; bierze ją tylko ktoś poniżej BATTERY_TAKE_BELOW.
-const BATTERY_PICKUP := 90.0
+## 60 (do 1.7.814: 90) — w dziennikach latarka prawie nigdy nie gasła, ładowarka nie miała sensu (GATE0_PLAN.md E4 K4).
+const BATTERY_PICKUP := 60.0
 const BATTERY_TAKE_BELOW := 0.9
 ## Słaba bateria (BATTERY_PLAN.md B2): poniżej BATTERY_LOW snop co BATTERY_FLICKER_EVERY s przygasa na chwilę (dwa szarpnięcia), a przy
 ## przejściu progu właściciel słyszy cichy klik — bez patrzenia na HUD wiadomo, że czas szukać baterii. Widzą to wszyscy (z `bat_pct`).
