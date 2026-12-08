@@ -116,7 +116,7 @@ func _close_call(ground: Dictionary) -> void:
 	var before: int = stalker.close_calls
 	var esc0: int = int(_stats()["escapes"])
 	Feel.close_call = 0.0
-	var reach: float = stalker.REACH_STAND + stalker.REACH_SLACK
+	var reach: float = stalker.REACH_STAND + stalker.REACH_SLACK + stalker.LUNGE * Difficulty.m("stalker_lunge")   # od 1.7.813 cios z wypadem (E1 S1)
 	await _swing_at(reach + 8.0)
 	check("chybienie tuż obok = ucieczka o włos (licznik %d → %d)" % [before, stalker.close_calls], stalker.close_calls == before + 1)
 	check("ucieczka na koncie gracza (escapes %d → %d)" % [esc0, int(_stats()["escapes"])], int(_stats()["escapes"]) == esc0 + 1)

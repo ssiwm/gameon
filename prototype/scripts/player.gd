@@ -77,6 +77,8 @@ const BOT_REVIVE_DY := 12.0     ## bot podnosi leżącego tylko z tej samej kła
 const BOT_SELF_DEFENSE := 70.0  ## w tym promieniu strzela zawsze — obrona własna
 const BOT_SELF_DEFENSE_STEALTH := 36.0   ## … a gdy dowódca się skrada — dopiero wróg na wyciągnięcie ręki
 const BOT_Q_HOLD := 8.0         ## po Q wstrzymuje ogień, żeby nie nadpisać celu stalkera
+const BOT_BAIT_PX := 120.0      ## Stalker zapowiada cios w człowieka tak blisko bota → bot używa Q (GATE0_PLAN.md E1 S6)
+const BOT_BAIT_CHARGES := 2     ## …tylko gdy drużyna ma co najmniej tyle ładunków (bot nie wydaje ostatniego)
 const BOT_FIRE_PAST := 16.0     ## px: tor strzału sprawdzany kawałek za wroga
 const BOT_FIRE_HALF := 3.0      ## px: połowa szerokości toru przy końcu promienia (skrajne promienie)
 const BOT_FIRE_CONE := 1.5      ## °: rozchylenie skrajnych promieni (rozrzut M-83 bota 0,8° + zapas)
@@ -2139,6 +2141,7 @@ func _bot_brain(delta: float) -> void:
 	is_reviving = reviving
 	reviving = _bot_gear(delta, downed) or reviving
 	_bot_dodge_acid()
+	_bot_bait_stalker()
 
 	# ruch w stronę celu (poziomo), skok przy przeszkodzie lub celu wyżej
 	# bot naśladuje skradanie dowódcy — inaczej drużyna nie może grać cicho
@@ -2277,6 +2280,21 @@ func _bot_chop_wall(leader: Node2D) -> Node2D:
 		if lgap >= -2.0 and lgap < 30.0 and gap >= -2.0 and gap < BOT_CHOP_R:
 			return b
 	return null
+
+## Bot uczy Q przykładem (GATE0_PLAN.md E1 S6): Stalker zapowiada cios w człowieka w BOT_BAIT_PX od bota, a drużyna ma co najmniej
+## BOT_BAIT_CHARGES ładunków — bot przesterowuje u siebie. Udane Q przerywa zapowiedź (stalker._on_lure_used), więc raz na cios.
+func _bot_bait_stalker() -> void:
+	if dead or NoiseMgr.overcharge_charges < BOT_BAIT_CHARGES or NoiseMgr.lure_left > 0.0:
+		return
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not (e.has_method("is_stalker") and e.is_stalker()) or not e.has_method("windup_target"):
+			continue
+		var tgt: Node2D = e.windup_target()
+		if tgt == null or tgt == self or bool(tgt.get("is_bot")) or bool(tgt.get("dead")):
+			continue
+		if global_position.distance_to(tgt.global_position) <= BOT_BAIT_PX:
+			NoiseMgr.use_overcharge(global_position, self)
+		return
 
 ## Dyscyplina ognia bota (filar 2). Strzał to hałas, a każdy nowy hałas
 ## przekierowuje stalkera — bot strzelający „bo widzi wroga" kasował Q drużyny

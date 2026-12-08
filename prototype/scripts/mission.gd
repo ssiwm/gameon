@@ -886,7 +886,7 @@ func bonus_rows() -> Array:
 func _stat(p: Node) -> Dictionary:
 	var id := int(p.player_id)
 	if not player_stats.has(id):
-		player_stats[id] = {"name": "P%d" % int(p.display_id), "call": p.label(), "kills": 0, "downs": 0, "revived": 0, "revives": 0, "escapes": 0, "lures": 0, "noise": 0.0}
+		player_stats[id] = {"name": "P%d" % int(p.display_id), "call": p.label(), "kills": 0, "downs": 0, "revived": 0, "revives": 0, "escapes": 0, "lures": 0, "saves": 0, "noise": 0.0}
 	return player_stats[id]
 
 func _live() -> bool:
@@ -897,6 +897,12 @@ func note_escape(p: Node) -> void:
 	if NoiseMgr.is_server() and kind != "hub" and _live() and not p.is_bot:
 		_stat(p)["escapes"] += 1
 		mark("escape", p)
+
+## Serwer: Q gracza `by` przerwało zapowiedź ciosu Stalkera w kogoś innego (stalker._on_lure_used, GATE0_PLAN.md E1 S2) —
+## `player_stats[id].saves`, w dzienniku `mission_end.players[id].saves`.
+func note_save(by: Node) -> void:
+	if NoiseMgr.is_server() and kind != "hub" and _live() and by != null and is_instance_valid(by) and not by.is_bot:
+		_stat(by)["saves"] += 1
 
 ## Serwer: udane Q (nie „zwietrzałe”) — wyróżnienie BAIT (FUN_PLAN.md P0.5).
 func _on_lure_used(by: Node) -> void:
