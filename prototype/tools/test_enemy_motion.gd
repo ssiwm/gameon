@@ -150,6 +150,7 @@ func heavy_body(kind: String) -> void:
 		var peak_clearance := -INF
 		var reach_error := 0.0
 		var blade: Array[Vector3] = []
+		var blade_axis := Vector3.ZERO
 		var bind := Transform3D.IDENTITY
 		if kind == "rzeznik":
 			var mesh: MeshInstance3D = e.get("_mesh")
@@ -162,8 +163,9 @@ func heavy_body(kind: String) -> void:
 			for v in vertices:
 				if v.y > top.y: top = v
 				if v.y < bottom.y: bottom = v
-			blade.assign([top, bottom])
+			blade.assign([top, bottom])                  # tylko do sprawdzenia długości: oś ostrza jak w grze (`_blade`: od dłoni do czubka)
 			bind = mesh.skin.get_bind_pose(indices[0])
+			blade_axis = (e.get("_blade") as Array)[1]
 			for vertex in vertices.size():
 				check("cleaver rigid grip", weights[vertex * 4] > 0.999 and String(mesh.skin.get_bind_name(indices[vertex * 4])).ends_with("RightHand"))
 		var blade_up := -1.0
@@ -183,8 +185,7 @@ func heavy_body(kind: String) -> void:
 			var p: Dictionary = e.get("_last_p")
 			reach_error = maxf(reach_error, hand.origin.distance_to(p["hR"]))
 			if not blade.is_empty():
-				var direction := ((hand * bind * blade[1]) - (hand * bind * blade[0])).normalized()
-				blade_up = maxf(blade_up, direction.y)
+				blade_up = maxf(blade_up, (hand.basis.orthonormalized() * blade_axis).normalized().y)
 			geometry(e, kind)
 		check(kind + " hands rise above head at " + str(fps), peak_clearance > 0.08)
 		check(kind + " authored arm goals reachable error=" + str(reach_error), reach_error < 0.045)
@@ -203,9 +204,11 @@ func heavy_body(kind: String) -> void:
 			check("wolek smash strikes down, not a shove=" + str(hand.origin.y), hand.origin.y < 0.7 * hips.origin.y and hand.origin.x > hips.origin.x + 0.4)
 		if not blade.is_empty():
 			var hand := sk.get_bone_global_pose(bones["RightHand"])
-			var direction := ((hand * bind * blade[1]) - (hand * bind * blade[0])).normalized()
-			check("cleaver lifts blade before contact", blade_up > 0.35)
-			check("cleaver edge swings forward at contact", direction.x > 0.7)
+			var direction := (hand.basis.orthonormalized() * blade_axis).normalized()
+			# oś ostrza jak w grze (od dłoni do czubka); dawna oś od najwyższego do najniższego wierzchołka w spoczynku dawała 0,35+, ale po
+			# rękojeści na osi pięści (1.7.811) wskazywała łańcuszek przy głowicy — ten sam ruch w tej mierze to ok. 0,29
+			check("cleaver lifts blade before contact blade_up=" + str(blade_up), blade_up > 0.25)
+			check("cleaver edge swings forward at contact x=" + str(direction.x), direction.x > 0.7)
 			check("cleaver preserves length", absf((hand * bind * blade[1]).distance_to(hand * bind * blade[0]) - blade[0].distance_to(blade[1])) < 0.001)
 		e.free()
 

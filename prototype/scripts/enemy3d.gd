@@ -57,12 +57,14 @@ const SPEC := {
 	# v2 (ANIM_QUALITY_PLAN.md A6c): model z Meshy, pazury (`grip`: prawa dłoń zaciśnięta na rękojeści tasaka, `_curl_claws`), fartuch na
 	# łuku 5 łańcuchów (`skirt`, `rig_secondary.py` kind `skirt` z `arc`) z kapsułami nóg, oczy z żarem jak u Wołka i Kapłana (koncept ma
 	# pomarańczowe oczy) — dotąd w ciemności zapowiedź ciosu niosła sama sylwetka.
+	# Chwyt (1.7.811): rękojeść na osi kości `RightGrip` z `rig_trellis.py --attach`, pazury prawej dłoni zgięte do styku z nią (`_fit_grip`);
+	# `death_blade.rest_dir` — kierunek ostrza w spoczynku sprzed tej zmiany, pod który ułożono klipy i zamach (`_aim_blade`).
 	"rzeznik": {"skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
 		"eyes": true, "eye_off": [0.339, 0.146, 0.06], "eye_r": 0.016, "eye_lamp": true, "lamp_glow": 1.4, "flare": 0.6,
 		"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.44, "prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "walk_clip": "human", "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 3.0, "tics": ["heave", "look", "twitch"], "rate": [4.0, 9.0]},
-		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "sleep_dir": [1.0, 0.0, 0.25], "face": 0.35}},
+		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "sleep_dir": [1.0, 0.0, 0.25], "face": 0.35, "rest_dir": [0.743, -0.668, -0.035]}},
 	# Ślepiec v2 (ANIM_QUALITY_PLAN.md A6e): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --joints --claws`. `eye_glow` 0: jest ślepy — puste oczodoły, a maska ciepłych pikseli zapalała żółtawe zęby.
 	"slepiec": {"fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
@@ -436,6 +438,7 @@ const NEST_EMBER := Vector2(1.4, 0.22)       ## żar szczelin: płonące, zwęgl
 const NEST_BURST_AT := 0.28                  ## s od śmierci do pęknięcia (= nest.gd BURST_AT: wtedy bryzg kwasu, błysk i kałuża)
 const VEIN_FACE_YAW := 35.0                  ## °: nie pełny profil — paszcza ma zostać widoczna z kamery (D8)
 var _blade: Array = []                       ## SPEC `death_blade`: [kość dłoni, oś ostrza, jego szerokość] w przestrzeni kości
+var _blade_fix := Basis.IDENTITY             ## stały obrót lokalny dłoni z bronią do kierunku `death_blade.rest_dir` (`_aim_blade`)
 
 ## Migawka zapowiedzi z symulacji. Zegar modelu nie rozstrzyga trafień.
 func motion_context(info: Dictionary) -> void:
@@ -865,6 +868,22 @@ func _prepare_blade() -> void:
 	var axis := (bind.basis * along).normalized()
 	var width := bind.basis * side
 	_blade = [bone, axis, (width - axis * width.dot(axis)).normalized()]
+	var spec_blade: Dictionary = _spec["death_blade"]
+	if spec_blade.has("rest_dir"):
+		var hb := _sk.get_bone_global_rest(bone).basis.orthonormalized()
+		var want := Vector3(float(spec_blade["rest_dir"][0]), float(spec_blade["rest_dir"][1]), float(spec_blade["rest_dir"][2])).normalized()
+		var turn := Basis(Quaternion((hb * axis).normalized(), want))
+		_blade_fix = hb.inverse() * turn * hb
+
+## Klipy i ruch `cleave` (kąty `wristR`) ułożono pod tasak, którego oś w pozie spoczynkowej szła w kierunku `death_blade.rest_dir`
+## (przestrzeń szkieletu: +x przód, +y góra, +z kamera). Rękojeść na osi pięści (`rig_trellis.py --attach`, 1.7.811) obróciła ostrze
+## względem dłoni o ok. 30° — na końcu ciosu celowało w górę, a zamach unosił je słabiej. Dłoń z bronią dostaje stały obrót lokalny
+## (najkrótszy od osi ostrza w spoczynku do `rest_dir`) we wszystkich stanach, przed `_face_blade` i `_lay_blade`: ostrze idzie
+## względem przedramienia jak przy starym chwycie, a pięść zgina się w nadgarstku.
+func _aim_blade() -> void:
+	if _blade.is_empty() or _blade_fix == Basis.IDENTITY: return
+	var hand: int = _blade[0]
+	_set_global_basis(hand, _gp(hand).basis * _blade_fix)
 
 ## Dłoń obraca broń tak, by leżała płasko (szerokością poziomo) w kierunku `dir` (układ wroga: +x przód, +z strona kamery) —
 ## w przewrocie nie podpiera zwłok ostrzem (`death_blade.dir`), we śnie leży przed przykucniętym zamiast wbijać się w podłogę (`sleep_dir`).
@@ -1108,7 +1127,19 @@ const CLAW_DEAD := 1.15                    ## pośmiertny przykurcz
 ## (`rig_trellis.py --attach` kładzie ją tam, gdzie zamyka się pięść). Przy trafieniu zacisk mocniej, drganie słabsze niż w wolnej dłoni.
 const CLAW_GRIP := [1.4, 1.1]
 const CLAW_GRIP_HIT := 0.12
-var _claws: Array = []                     ## [indeks kości, obrót spoczynkowy, palec, człon, strona ±1]
+## Kciuk (`_find_thumbs`): nasada odsunięta od reszty i obrócona w bok, więc obrót wokół X kości wyginał go w bok albo na zewnątrz pięści —
+## zgina się wokół własnej osi ku środkowym stawom palców zgiętych jak w pięści (kciuk na palcach). Mnożniki `_claw_k` na człon;
+## pierwszy człon najwyżej THUMB_REACH kąta do pięści. Dłoń z rękojeścią: kciuk zamyka się na niej (THUMB_GRIP, rad).
+const THUMB_CURL := [0.7, 0.6]
+const THUMB_GRIP := [0.75, 0.6]
+const THUMB_REACH := 0.85
+## Pazury na rękojeści (`_fit_grip`): zgięcie każdego członu dobrane tak, by skóra pazura dotknęła rękojeści z luzem GRIP_CLEAR (m modelu);
+## pazur zgina się najwyżej do GRIP_MAX (rad), kciuk najwyżej do THUMB_GRIP. Drganie dopasowanych pazurów tylko na zewnątrz (GRIP_WAVE).
+const GRIP_CLEAR := 0.0015
+const GRIP_MAX := 1.9
+const GRIP_WAVE := 0.012
+static var _grip_cache: Dictionary = {}     ## rodzaj + model → {indeks kości pazura: zgięcie (rad)}
+var _claws: Array = []                     ## [indeks kości, obrót spoczynkowy, palec, człon, strona ±1, oś zgięcia, limit zgięcia (rad; INF), kciuk, zgięcie na rękojeści (rad; < 0 — brak)]
 var _claw_k := CLAW_REST
 
 ## Łańcuchy wtórnego ruchu: `springs` i pierścień `skirt` rozpisany na łańcuchy (te same pola co w `springs`).
@@ -1177,7 +1208,230 @@ func _find_claws() -> void:
 		var parts := n.substr(at + 4).split("_")
 		if parts.size() != 2:
 			continue
-		_claws.append([bi, _sk.get_bone_rest(bi).basis.get_rotation_quaternion(), int(parts[0]), int(parts[1]), 1.0 if n.contains("Left") else -1.0])
+		_claws.append([bi, _sk.get_bone_rest(bi).basis.get_rotation_quaternion(), int(parts[0]), int(parts[1]), 1.0 if n.contains("Left") else -1.0,
+			Vector3.RIGHT, INF, false, -1.0])
+	_find_thumbs()
+
+## Kciuk dłoni: palec, którego nasada leży najdalej od średniej nasad pozostałych (numer zależy od modelu: Rzeźnik 5, Ślepiec 4,
+## lewa dłoń Podsłuchacza 3). Oś zgięcia z pozy spoczynkowej: kierunek pierwszego członu × kierunek do pięści — środka drugich
+## stawów pozostałych palców zgiętych w pierwszym stawie o CLAW_GRIP[0]; ta sama oś w świecie dla obu członów (zgięcie w jednej
+## płaszczyźnie), w układzie każdej kości.
+func _find_thumbs() -> void:
+	for side in [1.0, -1.0]:
+		var fingers := {}                              # palec → [indeks w _claws członu 1, członu 2]
+		for i in _claws.size():
+			var c: Array = _claws[i]
+			if float(c[4]) != side:
+				continue
+			if not fingers.has(int(c[2])):
+				fingers[int(c[2])] = [-1, -1]
+			fingers[int(c[2])][int(c[3]) - 1] = i
+		var ok := {}
+		for f in fingers:
+			if int(fingers[f][0]) >= 0 and int(fingers[f][1]) >= 0:
+				ok[f] = fingers[f]
+		if ok.size() < 3:
+			continue
+		var base := {}
+		for f in ok:
+			base[f] = _sk.get_bone_global_rest(int(_claws[ok[f][0]][0])).origin
+		var thumb := -1
+		var far := -1.0
+		for f in ok:
+			var rest := Vector3.ZERO
+			for g in ok:
+				if g != f:
+					rest += base[g]
+			var d: float = (base[f] - rest / float(ok.size() - 1)).length()
+			if d > far:
+				far = d
+				thumb = f
+		var fist := Vector3.ZERO
+		for f in ok:
+			if f == thumb:
+				continue
+			var gf := _sk.get_bone_global_rest(int(_claws[ok[f][0]][0]))
+			var mid := _sk.get_bone_rest(int(_claws[ok[f][1]][0])).origin
+			fist += gf.origin + gf.basis.orthonormalized() * (Basis(Vector3.RIGHT, float(CLAW_GRIP[0])) * mid)
+		fist /= float(ok.size() - 1)
+		var t1: Array = _claws[ok[thumb][0]]
+		var t2: Array = _claws[ok[thumb][1]]
+		var g1 := _sk.get_bone_global_rest(int(t1[0]))
+		var g2 := _sk.get_bone_global_rest(int(t2[0]))
+		var dir := g2.origin - g1.origin
+		var to := fist - g1.origin
+		var axis := dir.cross(to)
+		if axis.length() < 1e-6:
+			continue
+		axis = axis.normalized()
+		for pair in [[t1, g1], [t2, g2]]:
+			var c: Array = pair[0]
+			c[5] = ((pair[1] as Transform3D).basis.orthonormalized().inverse() * axis).normalized()
+			c[7] = true
+		t1[6] = dir.angle_to(to) * THUMB_REACH
+
+## Dłoń z rękojeścią (SPEC `grip`) i kością `<Strona>Grip` z `rig_trellis.py --attach` (głowa w środku rękojeści, oś Y wzdłuż niej): stałe
+## CLAW_GRIP zamykały pazury Rzeźnika v2 obok rękojeści albo przez nią (krótsze palce głębiej, dłuższe luźno). Każdy pazur zgina się, aż
+## jego skóra (wierzchołki z wagą pazura, skinning jak w grze) dotknie walca rękojeści: najpierw oba człony w proporcji CLAW_GRIP
+## (THUMB_GRIP dla kciuka), potem sam drugi, potem sam pierwszy. Promień i zasięg walca z wierzchołków broni (`death_blade.surface`).
+## Liczone raz na rodzaj przy budowie modelu; bez kości `Grip` albo przy kolizji już w spoczynku pazur zostaje przy CLAW_GRIP.
+func _fit_grip() -> void:
+	var side := String(_spec.get("grip", ""))
+	var key := kind + model_path
+	if not _grip_cache.has(key):
+		_grip_cache[key] = _solve_grip(side, 1.0 if side == "Left" else -1.0)
+	var fits: Dictionary = _grip_cache[key]
+	for c in _claws:
+		c[8] = float(fits.get(int(c[0]), -1.0))
+
+func _solve_grip(side: String, sgn: float) -> Dictionary:
+	var res := {}
+	var hand := _sk.find_bone(PRE + side + "Hand")
+	var gb := _sk.find_bone(PRE + side + "Grip")
+	if hand < 0 or gb < 0 or not _spec.has("death_blade"):
+		return res
+	var to_hand := _sk.get_bone_global_rest(hand).affine_inverse()
+	var g := to_hand * _sk.get_bone_global_rest(gb)
+	var o := g.origin
+	var a := g.basis.y.normalized()
+	var xf := _transform_under(_sk, _model).affine_inverse() * _transform_under(_mesh, _model)
+	var skin := _mesh.skin
+	var bind_bone := PackedInt32Array()
+	for b in skin.get_bind_count():
+		var bone := skin.get_bind_bone(b)
+		bind_bone.append(bone if bone >= 0 else _sk.find_bone(skin.get_bind_name(b)))
+	# pazury tej dłoni: palec → [wpis członu 1, wpis członu 2]
+	var fingers := {}
+	var seg_of := {}                                   # indeks kości → [palec, człon]
+	for c in _claws:
+		if float(c[4]) != sgn: continue
+		if not fingers.has(int(c[2])): fingers[int(c[2])] = [null, null]
+		fingers[int(c[2])][int(c[3]) - 1] = c
+		seg_of[int(c[0])] = [int(c[2]), int(c[3])]
+	# rękojeść: zasięg kłykci palców wzdłuż osi, w nim mediana odległości wierzchołków broni od osi = promień
+	var k_lo := INF
+	var k_hi := -INF
+	for f in fingers:
+		if fingers[f][0] == null or bool(fingers[f][0][7]): continue
+		var t := (_sk.get_bone_rest(int(fingers[f][0][0])).origin - o).dot(a)
+		k_lo = minf(k_lo, t)
+		k_hi = maxf(k_hi, t)
+	var arr := _mesh.mesh.surface_get_arrays(int(_spec["death_blade"]["surface"]))
+	var bv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var bb: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var blade_xf := to_hand * _sk.get_bone_global_rest(bind_bone[bb[0]]) * skin.get_bind_pose(bb[0]) * xf
+	var radial := PackedFloat32Array()
+	var along := PackedFloat32Array()
+	for v in bv:
+		var p := blade_xf * v - o
+		var t := p.dot(a)
+		along.append(t)
+		radial.append((p - a * t).length())
+	var inside := PackedFloat32Array()
+	for i in bv.size():
+		if along[i] >= k_lo and along[i] <= k_hi: inside.append(radial[i])
+	if inside.size() < 8:
+		return res
+	inside.sort()
+	var hr := inside[inside.size() / 2]
+	var h_lo := INF
+	var h_hi := -INF
+	for i in bv.size():
+		if radial[i] < hr * 1.3:
+			h_lo = minf(h_lo, along[i])
+			h_hi = maxf(h_hi, along[i])
+	# próbki skóry pazurów: [palec, [[człon 0 = kość stała | 1 | 2, punkt w przestrzeni kości (stałej: dłoni), waga], …]]
+	var samples := {}
+	for s in _mesh.mesh.get_surface_count():
+		if s == int(_spec["death_blade"]["surface"]): continue
+		var sa := _mesh.mesh.surface_get_arrays(s)
+		if sa[Mesh.ARRAY_BONES] == null: continue
+		var vs: PackedVector3Array = sa[Mesh.ARRAY_VERTEX]
+		var bs: PackedInt32Array = sa[Mesh.ARRAY_BONES]
+		var ws: PackedFloat32Array = sa[Mesh.ARRAY_WEIGHTS]
+		var per := bs.size() / vs.size()
+		for vi in vs.size():
+			var finger := -1
+			var claw_w := 0.0
+			for slot in per:
+				var bone := bind_bone[bs[vi * per + slot]]
+				if seg_of.has(bone) and ws[vi * per + slot] > 0.0001:
+					claw_w += ws[vi * per + slot]
+					finger = int(seg_of[bone][0])
+			if claw_w < 0.5: continue
+			var terms := []
+			for slot in per:
+				var w := ws[vi * per + slot]
+				if w < 0.0001: continue
+				var bone := bind_bone[bs[vi * per + slot]]
+				var local := skin.get_bind_pose(bs[vi * per + slot]) * (xf * vs[vi])
+				if seg_of.has(bone) and int(seg_of[bone][0]) == finger:
+					terms.append([int(seg_of[bone][1]), local, w])
+				else:
+					terms.append([0, to_hand * _sk.get_bone_global_rest(bone) * local, w])
+			if not samples.has(finger): samples[finger] = []
+			samples[finger].append(terms)
+	for f in fingers:
+		var c1 = fingers[f][0]
+		var c2 = fingers[f][1]
+		if c1 == null or c2 == null or not samples.has(f) or _sk.get_bone_parent(int(c1[0])) != hand: continue
+		var thumb := bool(c1[7])
+		var top1 := minf(float(THUMB_GRIP[0]), float(c1[6])) if thumb else GRIP_MAX
+		var top2 := float(THUMB_GRIP[1]) if thumb else GRIP_MAX
+		var ratio := float(THUMB_GRIP[1]) / float(THUMB_GRIP[0]) if thumb else float(CLAW_GRIP[1]) / float(CLAW_GRIP[0])
+		var ctx := [c1, c2, samples[f], o, a, hr + GRIP_CLEAR, h_lo, h_hi]
+		if not _grip_free(ctx, 0.0, 0.0):
+			continue
+		# 1: oba człony w proporcji; 2: sam drugi; 3: sam pierwszy — za każdym razem do pierwszego styku
+		var a1 := _grip_close(ctx, func(x: float) -> Vector2: return Vector2(x, x * ratio), minf(top1, top2 / ratio))
+		var a2 := a1 * ratio
+		a2 = _grip_close(ctx, func(x: float) -> Vector2: return Vector2(a1, a2 + x), top2 - a2) + a2
+		a1 = _grip_close(ctx, func(x: float) -> Vector2: return Vector2(a1 + x, a2), top1 - a1) + a1
+		res[int(c1[0])] = a1
+		res[int(c2[0])] = a2
+	return res
+
+## Największy parametr x z [0, top], przy którym pazur jeszcze nie wchodzi w rękojeść (krok 0,1 rad, potem połowienie przedziału).
+func _grip_close(ctx: Array, angles: Callable, top: float) -> float:
+	if top <= 0.0:
+		return 0.0
+	var x := 0.0
+	while x < top:
+		var nx := minf(x + 0.1, top)
+		var ang: Vector2 = angles.call(nx)
+		if not _grip_free(ctx, ang.x, ang.y):
+			var hi := nx
+			for _i in 7:
+				var mid := (x + hi) * 0.5
+				var am: Vector2 = angles.call(mid)
+				if _grip_free(ctx, am.x, am.y): x = mid
+				else: hi = mid
+			return x
+		x = nx
+	return top
+
+## Czy skóra pazura przy zgięciu członów (a1, a2) leży poza walcem rękojeści (promień z luzem, tylko w jej zasięgu wzdłuż osi).
+func _grip_free(ctx: Array, a1: float, a2: float) -> bool:
+	var c1: Array = ctx[0]
+	var c2: Array = ctx[1]
+	var t1 := Transform3D(Basis(c1[1] as Quaternion) * Basis(c1[5] as Vector3, a1), _sk.get_bone_rest(int(c1[0])).origin)
+	var t2 := t1 * Transform3D(Basis(c2[1] as Quaternion) * Basis(c2[5] as Vector3, a2), _sk.get_bone_rest(int(c2[0])).origin)
+	var o: Vector3 = ctx[3]
+	var a: Vector3 = ctx[4]
+	var r: float = ctx[5]
+	for terms in ctx[2]:
+		var p := Vector3.ZERO
+		for term in terms:
+			match int(term[0]):
+				0: p += (term[1] as Vector3) * float(term[2])
+				1: p += (t1 * (term[1] as Vector3)) * float(term[2])
+				_: p += (t2 * (term[1] as Vector3)) * float(term[2])
+		var q := p - o
+		var t := q.dot(a)
+		if t < float(ctx[6]) or t > float(ctx[7]): continue
+		if (q - a * t).length() < r:
+			return false
+	return true
 
 ## Zgięcie pazurów po pozie (po `reset_bone_poses`, więc co klatkę od spoczynku). Cel z wag póz i klipów, pościg wykładniczy — odruch
 ## przy trafieniu szybciej niż powrót.
@@ -1206,10 +1460,13 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 		var finger := float(c[2])
 		var seg := float(c[3])
 		var wave := sin(_t * (1.1 + 0.23 * finger) + finger * 1.9 + float(c[4]) * 0.8 + seg * 0.6)
-		var ang := _claw_k * (0.8 + 0.35 * (seg - 1.0)) + live * 0.07 * wave
-		if float(c[4]) == grip:
-			ang = float(CLAW_GRIP[int(seg) - 1]) + squeeze + live * 0.02 * wave
-		_sk.set_bone_pose_rotation(int(c[0]), (c[1] as Quaternion) * Quaternion(Vector3.RIGHT, ang))
+		var thumb := bool(c[7])
+		var ang := _claw_k * (float(THUMB_CURL[int(seg) - 1]) if thumb else 0.8 + 0.35 * (seg - 1.0)) + live * (0.04 if thumb else 0.07) * wave
+		if float(c[4]) == grip and float(c[8]) >= 0.0:
+			ang = float(c[8]) + live * GRIP_WAVE * (wave - 1.0)        # dopasowany do rękojeści: bez zacisku i drgań w głąb (`_fit_grip`)
+		elif float(c[4]) == grip:
+			ang = float((THUMB_GRIP if thumb else CLAW_GRIP)[int(seg) - 1]) + squeeze + live * 0.02 * wave
+		_sk.set_bone_pose_rotation(int(c[0]), (c[1] as Quaternion) * Quaternion(c[5] as Vector3, minf(ang, float(c[6]))))
 
 static func has_model(k: String) -> bool:
 	return SPEC.has(k) and ResourceLoader.exists(String((SPEC[k] as Dictionary).get("model", DIR + k + ".glb")))
@@ -1315,6 +1572,8 @@ func setup(k: String, translucent := false) -> bool:
 		_prepare_hull()                           # przy budowie modelu, jak podeszwy — nie przycina gry w chwili pierwszej śmierci
 	if _spec.has("death_blade"):
 		_prepare_blade()
+	if _spec.has("grip") and not _claws.is_empty():
+		_fit_grip()
 	if _spec.get("eyes", false):
 		var radius := float(_spec.get("eye_r", 0.012))
 		var lamp := bool(_spec.get("eye_lamp", false))
@@ -3668,6 +3927,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 	_place_carry()
 	_curl_claws(delta, float(_w["walk"]) / maxf(sum, 0.0001), float(_w["windup"]) / maxf(sum, 0.0001), 1.0 if _clip == "attack" else 0.0,
 			float(_w["sleep"]) / maxf(sum, 0.0001))
+	if _spec.has("death_blade"):
+		_aim_blade()
 	if not _dead and _spec.has("death_blade"):
 		_face_blade(1.0 - float(_w["sleep"]) / maxf(sum, 0.0001))
 	if not _dead and _spec.has("death_blade") and (_spec["death_blade"] as Dictionary).has("sleep_dir"):

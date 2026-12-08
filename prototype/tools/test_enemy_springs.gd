@@ -5,7 +5,8 @@ extends SceneTree
 ## czaszka 10–12°, szata 6–7° od pionu, bez wahań). Rzeźnik v2 (A6c): fartuch to łuk 5 łańcuchów z przodu bioder, 20 pazurów, tasak
 ## zaciśnięty w prawej dłoni; w marszu dół fartucha nad podłogą, a tasak płazem do kamery (oś ostrza ≤ `death_blade.face` od płaszczyzny x–y,
 ## inaczej chował się za pięścią). Żerca v2 (A6d): 16 pazurów zginanych z kodu także w pozie pełzacza — w chodzie zgięte, w zapowiedzi
-## rozczapierzone (kość pazura obrócona względem spoczynku). Klatki jak w grze
+## rozczapierzone (kość pazura obrócona względem spoczynku). Kciuk (1.7.811, `_find_thumbs`) u Kapłana, Rzeźnika i Żercy zgina się ku pięści
+## — przy zacisku bliżej jej środka, przy rozczapierzeniu dalej, w dłoni z tasakiem zamknięty na rękojeści. Klatki jak w grze
 ## (SpringBoneSimulator3D działa przy aktualizacji szkieletu). Pozę po modyfikatorach daje tylko `skeleton_updated`, a ten przychodzi
 ## dwa razy na klatkę (drzewo klipów `advance(0)` też aktualizuje szkielet) — liczy się ostatni, czyli to, co idzie do renderu.
 ##   godot --headless --path prototype -s tools/test_enemy_springs.gd
@@ -55,6 +56,7 @@ func _initialize() -> void:
 	# pazury (A6c, `rig_trellis.py --claws`): 4 palce × 2 człony na dłoń, zginane z kodu (`_curl_claws`)
 	var claws: Array = _e.get("_claws")
 	_check("pazury: %d kości zginanych z kodu" % claws.size(), claws.size() == 16)
+	_check_thumbs(_e, "Kapłan", 4)
 	for b in CHAINS:
 		_check("kość łańcucha %s w modelu" % b, _sk.find_bone(b) >= 0)
 		_lo[b] = INF
@@ -89,6 +91,8 @@ func _initialize() -> void:
 	_check("Rzeźnik: ręce, dłonie i pazury bez wag łańcuchów (wierzchołki: %d)" % _arm_on_chains(_r), _arm_on_chains(_r) == 0)
 	var rclaws: Array = _r.get("_claws")
 	_check("Rzeźnik: pazury: %d kości zginanych z kodu" % rclaws.size(), rclaws.size() == 20)
+	_check_thumbs(_r, "Rzeźnik", 5)
+	_check_grip(_r, "Rzeźnik")
 	var blade: Array = _r.get("_blade")
 	_check("Rzeźnik: tasak przypięty do prawej dłoni", not blade.is_empty() and _rsk.get_bone_name(int(blade[0])).ends_with("RightHand"))
 	for i in 5:
@@ -102,6 +106,190 @@ func _initialize() -> void:
 	_z.position.z = -3.0
 	var zclaws: Array = _z.get("_claws")
 	_check("Żerca: pazury: %d kości zginanych z kodu" % zclaws.size(), zclaws.size() == 16)
+	_check_thumbs(_z, "Żerca", 4)
+
+## Kciuk (enemy3d.gd `_find_thumbs`): w każdej dłoni jeden palec — ten o nasadzie odsuniętej od reszty — zgina się ku pięści, nie wokół
+## osi X kości jak pazury (wyginał się w bok albo hakiem na zewnątrz). Przy zacisku czubek bliżej środka pięści niż luźno, przy
+## rozczapierzeniu dalej; dłoń z rękojeścią (`grip`) zamyka kciuk na niej — bliżej pięści niż prosty kciuk.
+func _check_thumbs(e: Node3D, label: String, finger: int) -> void:
+	var sk: Skeleton3D = e.get("_sk")
+	var claws: Array = e.get("_claws")
+	var grip := String((e.get("_spec") as Dictionary).get("grip", ""))
+	for side in [1.0, -1.0]:
+		var hand := "Left" if side > 0.0 else "Right"
+		var th: Array = claws.filter(func(c: Array) -> bool: return float(c[4]) == side and bool(c[7]))
+		_check("%s: %s — kciuk to palec %d (%s)" % [label, hand, finger, ", ".join(th.map(func(c: Array) -> String: return "%d_%d" % [c[2], c[3]]))],
+			th.size() == 2 and int(th[0][2]) == finger and int(th[1][2]) == finger)
+		if th.size() != 2:
+			continue
+		var gap := {}
+		for st in [["rest", Enemy3D.CLAW_REST], ["clench", Enemy3D.CLAW_DEAD], ["spread", Enemy3D.CLAW_SPREAD]]:
+			e.set("_claw_k", float(st[1]))
+			e.call("_curl_claws", 0.0, 0.0, 0.0, 0.0, 0.0)
+			gap[st[0]] = _thumb_gap(sk, claws, side)
+		for c in th:
+			sk.set_bone_pose_rotation(int(c[0]), c[1] as Quaternion)
+		gap["open"] = _thumb_gap(sk, claws, side)
+		e.set("_claw_k", Enemy3D.CLAW_REST)
+		if grip == hand:
+			_check("%s: %s z rękojeścią — kciuk zamknięty na niej (%.3f < 0,8 × %.3f prosty)" % [label, hand, gap["rest"], gap["open"]],
+				float(gap["rest"]) < 0.8 * float(gap["open"]))
+		else:
+			_check("%s: %s — kciuk przy zacisku ku pięści (%.3f < 0,8 × %.3f luźno), rozczapierzony od niej (%.3f > %.3f)" % [label, hand,
+				gap["clench"], gap["rest"], gap["spread"], gap["rest"]], float(gap["clench"]) < 0.8 * float(gap["rest"]) and float(gap["spread"]) > float(gap["rest"]))
+
+## Chwyt tasaka (1.7.811, `rig_trellis.py --attach` + enemy3d.gd `_fit_grip`, `_aim_blade`): kość `RightGrip` (dziecko dłoni) leży na osi
+## rękojeści, każdy pazur prawej dłoni ma zgięcie dopasowane do rękojeści; w pozie chwytu skóra pazurów nie wchodzi w rękojeść, palce
+## poza kciukiem jej dotykają, wnętrze dłoni nie przechodzi przez nią. Dawniej rękojeść leżała o 35° ukośnie i 4 cm od kanału pięści:
+## dwa palce przechodziły przez nią, dwa zamykały się obok. Ostrze w spoczynku po stałym obrocie dłoni idzie w `death_blade.rest_dir`.
+func _check_grip(e: Node3D, label: String) -> void:
+	var sk: Skeleton3D = e.get("_sk")
+	var hand := sk.find_bone(Enemy3D.PRE + "RightHand")
+	var gb := sk.find_bone(Enemy3D.PRE + "RightGrip")
+	_check("%s: kość RightGrip w prawej dłoni" % label, gb >= 0 and sk.get_bone_parent(gb) == hand)
+	if gb < 0:
+		return
+	var claws: Array = e.get("_claws")
+	var right: Array = claws.filter(func(c: Array) -> bool: return float(c[4]) < 0.0)
+	var fitted: Array = right.filter(func(c: Array) -> bool: return float(c[8]) >= 0.0)
+	_check("%s: zgięcie dopasowane do rękojeści — %d z %d pazurów" % [label, fitted.size(), right.size()], fitted.size() == right.size() and right.size() > 0)
+	var blade: Array = e.get("_blade")
+	var spec_dir: Array = (e.get("_spec") as Dictionary)["death_blade"]["rest_dir"]
+	var rest_blade := (sk.get_bone_global_rest(hand).basis.orthonormalized() * (e.get("_blade_fix") as Basis) * (blade[1] as Vector3)).normalized()
+	var want := Vector3(float(spec_dir[0]), float(spec_dir[1]), float(spec_dir[2])).normalized()
+	_check("%s: ostrze w spoczynku w kierunku rest_dir (%.1f°)" % [label, rad_to_deg(rest_blade.angle_to(want))], rest_blade.angle_to(want) < deg_to_rad(1.0))
+	e.call("_curl_claws", 0.0, 0.0, 0.0, 0.0, 0.0)
+	var poses := {}
+	for i in sk.get_bone_count():
+		poses[i] = _pose_g(sk, i)
+	var hi: Transform3D = (poses[hand] as Transform3D).affine_inverse()
+	var g: Transform3D = hi * (poses[gb] as Transform3D)
+	var o := g.origin
+	var a := g.basis.y.normalized()
+	var mi: MeshInstance3D = e.get("_mesh")
+	var model: Node3D = e.get("_model")
+	var xf: Transform3D = (e.call("_transform_under", sk, model) as Transform3D).affine_inverse() * (e.call("_transform_under", mi, model) as Transform3D)
+	var bind_bone := PackedInt32Array()
+	for b in mi.skin.get_bind_count():
+		var bone := mi.skin.get_bind_bone(b)
+		bind_bone.append(bone if bone >= 0 else sk.find_bone(mi.skin.get_bind_name(b)))
+	var claw_of := {}                                    # kość pazura prawej dłoni → wpis
+	for c in right:
+		claw_of[int(c[0])] = c
+	var span := Vector2(INF, -INF)                       # kłykcie palców (bez kciuka) wzdłuż osi rękojeści
+	for c in right:
+		if int(c[3]) == 1 and not bool(c[7]):
+			var t := ((hi * (poses[int(c[0])] as Transform3D)).origin - o).dot(a)
+			span = Vector2(minf(span.x, t), maxf(span.y, t))
+	# rękojeść: wierzchołki broni w zasięgu kłykci — mediana odległości od osi (promień) i średnie przesunięcie od osi
+	var blade_surface := int((e.get("_spec") as Dictionary)["death_blade"]["surface"])
+	var radii := PackedFloat32Array()
+	var offset := Vector3.ZERO
+	for p in _skinned(mi, blade_surface, bind_bone, poses, hi, xf, -1, {}):
+		var q: Vector3 = p[0] - o
+		var t := q.dot(a)
+		if t >= span.x and t <= span.y:
+			radii.append((q - a * t).length())
+			offset += q - a * t
+	radii.sort()
+	var hr := radii[radii.size() / 2] if radii.size() > 0 else 0.0
+	offset /= maxf(radii.size(), 1)
+	_check("%s: rękojeść na osi RightGrip (promień %.4f, środek %.4f od osi)" % [label, hr, offset.length()], hr > 0.01 and offset.length() < 0.15 * hr)
+	# skóra: pazury (dominująca waga) i wnętrze dłoni (bez wag pazurów) w zasięgu rękojeści
+	var deepest := 0.0
+	var palm_deepest := 0.0
+	var gap := {}                                        # palec (bez kciuka) → najmniejsza odległość skóry od powierzchni rękojeści
+	for p in _skinned(mi, -blade_surface - 1, bind_bone, poses, hi, xf, hand, claw_of):
+		var q: Vector3 = p[0] - o
+		var t := q.dot(a)
+		if t < span.x - 0.03 or t > span.y + 0.03:
+			continue
+		var depth: float = hr - (q - a * t).length()
+		var c = p[1]
+		if c == null:
+			palm_deepest = maxf(palm_deepest, depth)
+			continue
+		deepest = maxf(deepest, depth)
+		if not bool(c[7]):
+			gap[int(c[2])] = minf(float(gap.get(int(c[2]), INF)), -depth)
+	_check("%s: pazury nie wchodzą w rękojeść (najgłębiej %.4f ≤ 0,0015)" % [label, deepest], deepest <= 0.0015)
+	_check("%s: wnętrze dłoni nie przechodzi przez rękojeść (najgłębiej %.4f ≤ 0,003)" % [label, palm_deepest], palm_deepest <= 0.003)
+	var far := INF if gap.is_empty() else -INF
+	for v in gap.values():
+		far = maxf(far, float(v))
+	_check("%s: palce dotykają rękojeści (palców: %d, największa szczelina %.4f ≤ 0,006)" % [label, gap.size(), far], gap.size() >= 3 and far <= 0.006)
+
+## Wierzchołki siatki po skinningu z póz `poses`, w przestrzeni dłoni (`hi`): powierzchnia `surface` (≥ 0) albo wszystkie poza −surface−1.
+## Z `hand` ≥ 0 tylko wierzchołki z wagą dłoni i pazurów (`claws`: kość → wpis) ≥ ½, z wpisem pazura o największej wadze, gdy pazury
+## mają ≥ ½ (inaczej null — wnętrze dłoni). Zwraca [[punkt, wpis pazura albo null], ...].
+func _skinned(mi: MeshInstance3D, surface: int, bind_bone: PackedInt32Array, poses: Dictionary, hi: Transform3D, xf: Transform3D,
+		hand: int, claws: Dictionary) -> Array:
+	var out := []
+	for s in mi.mesh.get_surface_count():
+		if (surface >= 0 and s != surface) or (surface < 0 and s == -surface - 1):
+			continue
+		var arr := mi.mesh.surface_get_arrays(s)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var bs: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+		var ws: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+		var per := bs.size() / vs.size()
+		for vi in vs.size():
+			var claw = null
+			if hand >= 0:
+				var own := 0.0
+				var clawed := 0.0
+				var top := 0.0
+				for k in per:
+					var w := ws[vi * per + k]
+					var bone := bind_bone[bs[vi * per + k]]
+					if bone == hand:
+						own += w
+					elif claws.has(bone):
+						own += w
+						clawed += w
+						if w > top:
+							top = w
+							claw = claws[bone]
+				if own < 0.5:
+					continue
+				if clawed < 0.5:
+					claw = null
+			var p := Vector3.ZERO
+			for k in per:
+				var w := ws[vi * per + k]
+				if w <= 0.0:
+					continue
+				var b := bs[vi * per + k]
+				p += w * ((poses[bind_bone[b]] as Transform3D) * (mi.skin.get_bind_pose(b) * (xf * vs[vi])))
+			out.append([hi * p, claw])
+	return out
+
+## Odległość czubka kciuka (drugi człon przedłużony o długość pierwszego) od środka pięści — średniej drugich stawów pozostałych palców.
+## Pozycje z lokalnych póz od korzenia (`_pose_g`): przed pierwszą klatką `get_bone_global_pose` zwraca jeszcze stare pozy.
+func _thumb_gap(sk: Skeleton3D, claws: Array, side: float) -> float:
+	var t := [-1, -1]
+	var fist := Vector3.ZERO
+	var n := 0
+	for c in claws:
+		if float(c[4]) != side:
+			continue
+		if bool(c[7]):
+			t[int(c[3]) - 1] = int(c[0])
+		elif int(c[3]) == 2:
+			fist += _pose_g(sk, int(c[0])).origin
+			n += 1
+	var a := _pose_g(sk, int(t[0])).origin
+	var b := _pose_g(sk, int(t[1]))
+	var tip := b.origin + b.basis.y.normalized() * (b.origin - a).length()
+	return (tip - fist / maxf(n, 1)).length()
+
+func _pose_g(sk: Skeleton3D, i: int) -> Transform3D:
+	var t := sk.get_bone_pose(i)
+	var p := sk.get_bone_parent(i)
+	while p >= 0:
+		t = sk.get_bone_pose(p) * t
+		p = sk.get_bone_parent(p)
+	return t
 
 ## Wierzchołki z wagą ręki albo dłoni i jednocześnie łańcucha: palce wiszące przy szacie przeszły kiedyś na dół szaty i kołysały się z nią.
 func _arm_on_chains(e: Node3D) -> int:
