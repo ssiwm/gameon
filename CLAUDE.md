@@ -4,6 +4,11 @@ Co-op horror run-and-gun (retro Contra), Godot **4.7.2**, GDScript, symulacja 2D
 
 ## Zasady
 
+- **Zamrożenie zawartości do playtestu (`GATE0_PLAN.md` R0).** Dopóki GDD §23.3 nie ma wpisów z co najmniej 5 sesji z osobami z zewnątrz
+  (etap E6), PR może: naprawiać błędy, stroić rdzeń (Uwaga, Stalker, broń, baterie, mapy kampanii), poprawiać wydajność, przygotowywać
+  playtest i demo, porządkować repozytorium. Nie dodaje stanowisk, broni, modeli, wrogów, map, trybów ani warstw warsztatu i nie przebudowuje
+  kart stanowisk. Prośba o taką zmianę → przypomnij tę regułę i zapytaj, czy ją zawiesić; wyjątek tylko z wpisem w §23.3, który go uzasadnia.
+  Postęp: `python tools/fun_report.py --gate0 --by-map` (z `prototype/`).
 - **Tylko 3D.** Wszystko, co widać w świecie gry, robimy w 3D: modele, światła, cząsteczki, ogień, dym, krew, pociski, efekty. Nie dodawaj nowych elementów rysowanych w 2D (`_draw`, `Sprite2D`, `CPUParticles2D`, `PointLight2D`) nałożonych na scenę 3D; istniejące zastępuj odpowiednikami 3D, gdy ich dotykasz. Wyjątek: interfejs (HUD, menu, celownik, etykiety i paski nad postaciami). Symulacja (fizyka, AI, sieć) zostaje 2D.
   Jedyny wyjątek od symulacji 2D: strzelnica FPP (`scripts/range3d/`, `RANGE_FPS_PLAN.md`) — tunel i cele liczone analitycznie (promień kontra
   proste bryły), bez fizyki 3D; broń strzela tym samym `weapon_controller.gd` co na misji (`range_sink`).
