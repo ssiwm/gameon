@@ -14,8 +14,15 @@ pierwszy build z pakietem P0). Dla każdej grupy liczy to, co FUN_PLAN.md §1 zm
 
 Pola P0 są w dzienniku od 1.7.401, P1 od 1.7.402, P2 od 1.7.403 — starsze próby dają tylko część raportu (puste pola = brak danych).
 
+GATE0_PLAN.md E0 (od 1.7.812):
+  --by-map   to samo dla każdej mapy kampanii osobno (1.1 ma Stalkera przechodzącego i zaciemnia średnie): wyniki i w/s, Q na próbę,
+             przebudzenia Stalkera, trafione zamachy, udział Stalkera w upadkach, udział broni w obrażeniach (`mission_end.players[].dmg` —
+             zabójstwa zawyża rój ćm), złom na minutę udanej próby, najniższa bateria i puste baterie
+  --gate0    karta celów z GATE0_PLAN.md §2 z PASS / FAIL (grupa „po” — `--split` albo `--since` wyznacza, od którego buildu liczymy);
+             mniej niż MIN_N prób na miarę = „mało danych”. Płynność ocenia osobno `tools/session_perf.py`.
+
 Użycie (z prototype/): python tools/fun_report.py [--dir KATALOG] [--split 1.7.401] [--since 2026-10-27] [--difficulty NORMAL]
-                                                  [--min-humans 1] [--min-time 60] [--json PLIK]
+                                                  [--min-humans 1] [--min-time 60] [--json PLIK] [--by-map] [--gate0]
   --split        pierwszy build grupy „po” (porównanie numerów wersji, część po „+” pomijana)
   --min-time     pomija próby krótsze niż tyle sekund (testy, natychmiastowe wyjścia)
 """
@@ -178,6 +185,7 @@ def group_report(attempts, n_sessions):
     top = wk.most_common(1)[0] if wk else None
     power = [e for a in attempts for e in a["events"] if e.get("ev") == "power"]
     r["weapons"] = {"top": "%s %d%%" % (top[0], round(100 * top[1] / kills)) if top and kills else None,
+                    "dmg_share": dmg_share(attempts),
                     "power_pickups": len(power), "power_by_weapon": dict(Counter(e.get("weapon") for e in power))}
     # --- nagrody
     silent = defaultdict(lambda: [0, 0])
@@ -219,6 +227,140 @@ def group_report(attempts, n_sessions):
     return r
 
 
+MIN_N = 5                                                 # tyle prób na miarę, zanim karta Gate 0 wyda werdykt
+CAMPAIGN = ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]           # level.gd CAMPAIGN
+MELEE_KEY = "maczeta"
+
+
+def dmg_share(attempts, top=4):
+    """Udział broni w obrażeniach zadanych przez graczy (`mission_end.players[].dmg`) — {broń: ułamek}, największe najpierw."""
+    d = Counter()
+    for a in attempts:
+        for p in (a["end"].get("players") or {}).values():
+            for w, v in (p.get("dmg") or {}).items():
+                d[w] += float(v)
+    tot = sum(d.values())
+    if not tot:
+        return {}
+    return {w: round(v / tot, 2) for w, v in d.most_common(top if top else None)}
+
+
+def map_report(attempts):
+    """Miary GATE0_PLAN.md §2 dla prób jednej mapy."""
+    n = len(attempts)
+    res = Counter(a["end"].get("result") for a in attempts)
+    ev = lambda name, what=None: [e for a in attempts for e in a["events"] if e.get("ev") == name and (what is None or e.get("what") in what)]
+    swings = [e for e in ev("stalker", ("swing_hit", "swing_miss")) if not e.get("bot")]
+    downs = [e for e in ev("down") if not e.get("bot")]
+    succ = [a for a in attempts if a["end"].get("result") == "success"]
+    per_min = []
+    for a in succ:
+        sc, t = a["end"].get("scrap"), float(a["end"].get("time", 0))
+        if sc and t > 0:
+            per_min.append((int(sc.get("loot", 0)) + int(sc.get("bonus", 0))) / (t / 60.0))
+    mins, empty, bat_n = [], 0, 0
+    for a in attempts:
+        lo = {}
+        for e in a["events"]:
+            if e.get("ev") != "pos":
+                continue
+            for q in e.get("p", []):
+                if not q.get("bot") and "bat" in q:
+                    lo[q.get("who")] = min(lo.get(q.get("who"), 100), int(q["bat"]))
+        mins.extend(lo.values())
+        if "battery" in a["end"]:
+            bat_n += 1
+            empty += int(a["end"]["battery"].get("empty", 0))
+    shares = dmg_share(attempts, 0)
+    return {"attempts": n, "success": res["success"], "wipe": res["wipe"], "quit": res["quit"],
+            "wipe_per_success": rate(res["wipe"], res["success"]) if res["success"] else (None if not res["wipe"] else float("inf")),
+            "q_per_attempt": rate(len(ev("overcharge")), n), "stalker_awake_per_attempt": rate(len(ev("stalker", ("awake",))), n),
+            "swings": len(swings), "hit_rate": rate(sum(1 for s in swings if s.get("what") == "swing_hit"), len(swings)),
+            "baited": len(ev("stalker", ("baited",))),
+            "human_downs": len(downs), "stalker_downs": sum(1 for d in downs if d.get("source") == "stalker"),
+            "stalker_down_share": rate(sum(1 for d in downs if d.get("source") == "stalker"), len(downs)),
+            "dmg_share": dict(list(shares.items())[:4]), "melee_dmg_share": shares.get(MELEE_KEY, 0.0) if shares else None,
+            "scrap_per_min_median": med(per_min), "success_time_median_s": med([float(a["end"].get("time", 0)) for a in succ]),
+            "battery_min_median": med(mins) if mins else None, "battery_empty_per_attempt": rate(empty, bat_n)}
+
+
+def by_map(attempts):
+    groups = defaultdict(list)
+    for a in attempts:
+        groups[a["start"].get("map")].append(a)
+    return {m: map_report(groups[m]) for m in CAMPAIGN if groups.get(m)}
+
+
+def gate0(attempts, sessions_coop):
+    """Karta celów GATE0_PLAN.md §2: [(miara, wartość, cel, n, werdykt)]."""
+    m = by_map(attempts)
+    rows = []
+
+    def check(name, value, ok, target, n):
+        if value is None or n < MIN_N:
+            verdict = "mało danych"
+        else:
+            verdict = "PASS" if ok(value) else "FAIL"
+        rows.append((name, value, target, n, verdict))
+
+    for k in ("z1_m2", "z1_m3"):
+        r = m.get(k, {})
+        check("Q na próbę %s" % k, r.get("q_per_attempt"), lambda v: v >= 0.5, "≥ 0,5", r.get("attempts", 0))
+    sd = [m.get(k, {}) for k in ("z1_m2", "z1_m3")]
+    downs, st = sum(r.get("human_downs", 0) for r in sd), sum(r.get("stalker_downs", 0) for r in sd)
+    check("Udział Stalkera w upadkach 1.2+1.3", rate(st, downs), lambda v: 0.15 <= v <= 0.30, "15–30%", downs)
+    r2 = m.get("z1_m2", {})
+    check("Trafione zamachy Stalkera z1_m2", r2.get("hit_rate"), lambda v: 0.20 <= v <= 0.35, "20–35%", r2.get("swings", 0))
+    check("Wipe'y na sukces z1_m2 (bezpiecznik)", r2.get("wipe_per_success"), lambda v: v <= 0.6, "≤ 0,6", r2.get("attempts", 0))
+    for k in ("z1_m1", "z1_m2", "z1_m3"):
+        r = m.get(k, {})
+        check("Udział maczety w obrażeniach %s" % k, r.get("melee_dmg_share"), lambda v: v <= 0.25, "≤ 25%", r.get("attempts", 0))
+    r1 = m.get("z1_m1", {})
+    check("Wipe'y na sukces z1_m1 (bezpiecznik)", r1.get("wipe_per_success"), lambda v: v <= 0.15, "≤ 0,15", r1.get("attempts", 0))
+    rb = m.get("z1_b1", {})
+    check("Wipe'y na sukces z1_b1", rb.get("wipe_per_success"), lambda v: v <= 1.5, "≤ 1,5", rb.get("attempts", 0))
+    check("Czas udanej walki z1_b1 (s)", rb.get("success_time_median_s"), lambda v: 180 <= v <= 300, "180–300", rb.get("success", 0))
+    check("Złom na minutę z1_m2", r2.get("scrap_per_min_median"), lambda v: v >= 26, "≥ 26", r2.get("success", 0))
+    camp = [a for a in attempts if a["start"].get("map") in ("z1_m1", "z1_m2", "z1_m3")]
+    cr = map_report(camp) if camp else {}
+    check("Najniższa bateria w próbie (mediana %)", cr.get("battery_min_median"), lambda v: 25 <= v <= 40, "25–40", len(camp))
+    check("Puste baterie na próbę", cr.get("battery_empty_per_attempt"), lambda v: v <= 0.3, "≤ 0,3", len(camp))
+    rows.append(("Sesje co-op (≥ 2 ludzi) w dziennikach", sessions_coop["coop"], "≥ 3 (+ wpisy w GDD §23.3)", sessions_coop["coop"],
+                 "PASS" if sessions_coop["coop"] >= 3 else "FAIL"))
+    rows.append(("Sesje czteroosobowe", sessions_coop["four"], "≥ 1", sessions_coop["four"], "PASS" if sessions_coop["four"] >= 1 else "FAIL"))
+    return rows
+
+
+def coop_sessions(sessions):
+    coop = four = 0
+    for s in sessions:
+        h = max(int(a["start"].get("humans", 1)) for a in s["attempts"])
+        coop += 1 if h >= 2 else 0
+        four += 1 if h >= 4 else 0
+    return {"coop": coop, "four": four}
+
+
+def pct(v):
+    return None if v is None else "%d%%" % round(100 * v)
+
+
+def print_by_map(rows):
+    print("\n== Wg mapy (GATE0_PLAN.md E0)")
+    print("   %-6s %5s %5s %5s %6s %6s %6s %7s %6s %7s %6s %7s %6s %6s" % ("mapa", "prób", "sukc", "wipe", "w/s", "Q/pr", "St/pr", "zamachy", "traf", "upadki", "St%", "macz.%", "zł/min", "bat%"))
+    for m, r in rows.items():
+        print("   %-6s %5d %5d %5d %6s %6s %6s %7d %6s %7d %6s %7s %6s %6s" % (
+            m, r["attempts"], r["success"], r["wipe"], r["wipe_per_success"], r["q_per_attempt"], r["stalker_awake_per_attempt"], r["swings"],
+            pct(r["hit_rate"]), r["human_downs"], pct(r["stalker_down_share"]), pct(r["melee_dmg_share"]), r["scrap_per_min_median"], r["battery_min_median"]))
+        print("          obrażenia wg broni %s;  Q przerwało cios %d×" % ({w: pct(v) for w, v in r["dmg_share"].items()}, r["baited"]))
+
+
+def print_gate0(rows):
+    print("\n== Karta Gate 0 (GATE0_PLAN.md §2; płynność: tools/session_perf.py)")
+    for name, value, target, n, verdict in rows:
+        v = "—" if value is None else (round(value, 2) if isinstance(value, float) else value)
+        print("   %-44s %10s   cel %-26s n=%-4s %s" % (name, v, target, n, verdict))
+
+
 def report(sessions, split):
     groups = {"before": ([], set()), "after": ([], set())}
     for s in sessions:
@@ -250,7 +392,8 @@ def print_report(rep):
               % (rs["attempts_per_session"], rs["checkpoint_attempts"], rs["checkpoint_success"], rs["direct_next"]))
         if rs["boss_hp_left_pct"]:
             print("           HP bossa przy nieudanej próbie: %s" % rs["boss_hp_left_pct"])
-        print("   broń: największy udział %s;  skrzynie mocy %d %s" % (wp["top"], wp["power_pickups"], wp["power_by_weapon"] or ""))
+        print("   broń: największy udział %s;  obrażenia wg broni %s;  skrzynie mocy %d %s"
+              % (wp["top"], {w: pct(v) for w, v in (wp.get("dmg_share") or {}).items()}, wp["power_pickups"], wp["power_by_weapon"] or ""))
         bt = r.get("battery") or {}
         if bt.get("attempts_with_data"):
             print("   latarka: świeci %s czasu, poniżej 20%% %s;  najniższa bateria (mediana) %s%%;  puste na próbę %s;  baterie zebrane %d, wypadło %d;  ładowarka %d× (prób z danymi %d)"
@@ -269,6 +412,8 @@ def main(argv=None):
     ap.add_argument("--min-humans", type=int, default=1)
     ap.add_argument("--min-time", type=float, default=60.0)
     ap.add_argument("--json", default="")
+    ap.add_argument("--by-map", action="store_true")
+    ap.add_argument("--gate0", action="store_true")
     args = ap.parse_args(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) nie zna „≥”
@@ -277,8 +422,19 @@ def main(argv=None):
     if not os.path.isdir(args.dir):
         print("Brak katalogu z dziennikami: %s" % args.dir, file=sys.stderr)
         return 1
-    rep = report(load(args), ver(args.split))
+    sessions = load(args)
+    split = ver(args.split)
+    rep = report(sessions, split)
     print_report(rep)
+    after = [a for s in sessions for a in s["attempts"] if ver(a["start"].get("build", "")) >= split]
+    if args.by_map:
+        rep["by_map"] = by_map(after)
+        print_by_map(rep["by_map"])
+    if args.gate0:
+        later = [{"file": s["file"], "attempts": [a for a in s["attempts"] if ver(a["start"].get("build", "")) >= split]} for s in sessions]
+        rows = gate0(after, coop_sessions([s for s in later if s["attempts"]]))
+        rep["gate0"] = [{"name": r[0], "value": r[1], "target": r[2], "n": r[3], "verdict": r[4]} for r in rows]
+        print_gate0(rows)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(rep, f, ensure_ascii=False, indent=1)

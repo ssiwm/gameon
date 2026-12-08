@@ -7,7 +7,8 @@ extends RefCounted
 ##
 ## Zdarzenia (`ev`), każde z `t` = sekundy od startu misji:
 ##   mission_start  build, audio, map, kind, difficulty, mode, attempt, humans, bots, weather, equipment (ludzie: who, kit, fits, mass, a od 1.7.391
-##                  także xp, level, perks, look — profil właściciela replikowany przez player.prof_xp), workshop (stan zapisu hosta), hub_seconds
+##                  także xp, level, perks, look — profil właściciela replikowany przez player.prof_xp), workshop (stan zapisu hosta), hub_seconds,
+##                  mic (od 1.7.812, GATE0_PLAN.md E0: OFF / LOW / MED / HIGH / NO MIC — mikrofon hosta; ten sam klucz ma wiersz `system`)
 ##   phase          phase (OBJECTIVE / BOSS / EXTRACT / SUCCESS / FAILED)
 ##   down           who, bot, source (rodzaj wroga / stalker / vein / leech / acid / blast / prop), noise, weapon, pos, phase
 ##   revive         who, bot, after (s leżenia)
@@ -167,7 +168,8 @@ static func _open() -> bool:
 		"cpu": OS.get_processor_name(), "threads": OS.get_processor_count(), "ram_gb": snappedf(float(mem.get("physical", 0)) / 1073741824.0, 0.1),
 		"os": OS.get_name(), "screen": xy(Vector2(DisplayServer.screen_get_size())), "window": xy(Vector2(DisplayServer.window_get_size())),
 		"fullscreen": Settings.fullscreen, "quality": Settings.QUALITY_NAMES[Settings.quality_idx], "render_scale": Settings.render_scale(), "vsync": Settings.VSYNC_NAMES[Settings.vsync_idx],
-		"fps_cap": Settings.FPS_LIST[Settings.fps_idx], "char": Characters.active_id}       # anonimowy id postaci (PROFILES_PLAN.md D2), nie kryptonim
+		"fps_cap": Settings.FPS_LIST[Settings.fps_idx], "char": Characters.active_id,       # anonimowy id postaci (PROFILES_PLAN.md D2), nie kryptonim
+		"mic": Voice.log_state()}                                                            # GATE0_PLAN.md E0: kto grał z mikrofonem
 	_file.store_line(JSON.stringify(row))
 	return true
 
@@ -188,7 +190,7 @@ static func _write(ev: String, data: Dictionary) -> void:
 static func mission_start(data: Dictionary) -> void:
 	if not active():
 		return
-	var row := {"clock": Time.get_datetime_string_from_system(), "build": build()}      # build() pyta gita — przed startem zegara
+	var row := {"clock": Time.get_datetime_string_from_system(), "build": build(), "mic": Voice.log_state()}      # build() pyta gita — przed startem zegara
 	_in_mission = true
 	_hub_t0 = -1
 	_t0 = Time.get_ticks_msec()

@@ -75,6 +75,12 @@ func label() -> String:
 		return "MIC: %s" % status
 	return "MIC: ON · %s" % SENS_NAMES[sens]
 
+## Stan mikrofonu do dziennika sesji (GATE0_PLAN.md E0): OFF, LOW / MED / HIGH (czułość przy działającym mikrofonie) albo NO MIC.
+func log_state() -> String:
+	if not enabled:
+		return "OFF"
+	return SENS_NAMES[sens] if status == "ON" else status
+
 func threshold_db() -> float:
 	var cfg: Array = SENS[sens]
 	return maxf(float(cfg[0]), floor_db + float(cfg[1]))
