@@ -52,6 +52,7 @@ const DREAD := preload("res://scripts/dread.gd")
 const STEAM_NET := preload("res://scripts/steam_net.gd")
 const PAUSE_MENU := preload("res://scripts/pause_menu.gd")
 const BRIGHTNESS_SCREEN := preload("res://scripts/brightness_screen.gd")
+const MIC_SCREEN := preload("res://scripts/mic_screen.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const Weather := preload("res://scripts/weather.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -2153,6 +2154,15 @@ func _setup_main_menu(pause_menu: Control) -> void:
 		var bs: Control = BRIGHTNESS_SCREEN.new()       # pierwszy start: kalibracja jasności przed menu (potem tylko z ustawień)
 		bs.setup(true)
 		$UI.add_child(bs)
+		bs.closed.connect(_ask_mic_first_run)
+	else:
+		_ask_mic_first_run()
+
+## Pierwszy start: pytanie o mikrofon po kalibracji jasności (GATE0_PLAN.md E5 P1, mic_screen.gd); raz, potem tylko lobby.
+func _ask_mic_first_run() -> void:
+	if Voice.asked or Settings.is_test_run() or not is_inside_tree():
+		return
+	$UI.add_child(MIC_SCREEN.new())
 
 ## Wyjście z sesji (host i klient) do ekranu startowego: wyłącza dźwięk, zamyka połączenie i lobby Steam i ładuje scenę od nowa,
 ## więc misja, wrogowie i gracze zaczynają od czystego stanu (profil i zapis złomu zostają).

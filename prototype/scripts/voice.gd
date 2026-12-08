@@ -12,6 +12,9 @@ extends Node
 ## Prywatność: dźwięk jest przetwarzany tylko lokalnie (poziom RMS z bufora przechwytującego),
 ## nie jest nagrywany ani wysyłany — przez sieć idzie wyłącznie zdarzenie „krzyk" i jego głośność.
 ## Wymaga `audio/driver/enable_input=true` w project.godot; w headless wyłączony.
+##
+## Pierwszy start (od 1.7.816, GATE0_PLAN.md E5 P1): menu główne pyta wprost, czy włączyć mikrofon (mic_screen.gd) — z miernikiem
+## i próbnym krzykiem. Odpowiedź zapamiętuje `asked`; kto już ustawił mikrofon w lobby (jest klucz `voice/mic`), nie jest pytany.
 
 signal changed
 
@@ -26,6 +29,7 @@ const BUS := "Mic"
 const SAVE_PATH := "user://settings.cfg"
 
 var enabled := false
+var asked := false                   ## gracz odpowiedział na pytanie o mikrofon przy pierwszym starcie (mic_screen.gd)
 var sens := 1
 var status := "OFF"                  ## OFF | ON | NO MIC
 var level_db := -80.0                ## wygładzony poziom mikrofonu
@@ -57,6 +61,7 @@ func cycle() -> void:
 	else:
 		sens = s
 		set_enabled(true)
+	asked = true                      # wybór w lobby to też odpowiedź — pierwszy start już nie pyta
 	_save()
 	changed.emit()
 
@@ -81,6 +86,19 @@ func log_state() -> String:
 		return "OFF"
 	return SENS_NAMES[sens] if status == "ON" else status
 
+## Odpowiedź z ekranu pierwszego startu (mic_screen.gd): mikrofon włączony z czułością `s` albo wyłączony; zapis i koniec pytania.
+func answer(on: bool, s := 1) -> void:
+	sens = clampi(s, 0, 2)
+	asked = true
+	set_enabled(on)
+	if not Settings.is_test_run():
+		_save()
+
+## Ustawia czułość bez przełączania mikrofonu (ekran kalibracji); próg liczy się od nowa.
+func set_sens(s: int) -> void:
+	sens = clampi(s, 0, 2)
+	changed.emit()
+
 func threshold_db() -> float:
 	var cfg: Array = SENS[sens]
 	return maxf(float(cfg[0]), floor_db + float(cfg[1]))
@@ -90,12 +108,14 @@ func _load() -> void:
 	if cf.load(SAVE_PATH) == OK:
 		enabled = bool(cf.get_value("voice", "mic", false))
 		sens = clampi(int(cf.get_value("voice", "sens", 1)), 0, 2)
+		asked = bool(cf.get_value("voice", "asked", cf.has_section_key("voice", "mic")))
 
 func _save() -> void:
 	var cf := ConfigFile.new()
 	cf.load(SAVE_PATH)
 	cf.set_value("voice", "mic", enabled)
 	cf.set_value("voice", "sens", sens)
+	cf.set_value("voice", "asked", asked)
 	cf.save(SAVE_PATH)
 
 # ---------------------------------------------------------------- mikrofon

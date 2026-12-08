@@ -352,6 +352,7 @@ względem tabel powyżej — **wartości z kodu są nadrzędne** (`scripts/weapo
 
 ### 8.2 Mikrofon (Voice Activity Detection)
 - Opcjonalny: lobby „Microphone scream” OFF / LOW / MED / HIGH. **Domyślnie wyłączony** (prywatność — gra nie włącza mikrofonu bez zgody); od 1.7.423 podpowiedź w misji uczy krzyku klawiszem G i mówi, gdzie włączyć mikrofon, a PLAYTEST.md każe włączyć go testerom.
+- **Pytanie przy pierwszym starcie** (od 1.7.816, `GATE0_PLAN.md` E5 P1): po kalibracji jasności ekran MICROPHONE pyta wprost, czy włączyć mikrofon. Mikrofon rusza dopiero po TURN ON (wcześniej nic nie nasłuchuje); potem miernik z kreską progu krzyku, czułość i próbny krzyk („SCREAM HEARD”). Odpowiedź zapamiętuje `voice/asked`; kto już ustawił mikrofon w lobby, nie jest pytany. Stan mikrofonu w dzienniku sesji (`mic`) od 1.7.812.
 - **Krzyk** = Uwaga +20 i przyciągnięcie wrogów w promieniu 25 m. Wideo-reakcje = marketing.
 - **Szept** (niski wolumen) — działa jak interkom, nie generuje hałasu.
 - **Ślepcy** w misji 4.2 reagują na mikrofon gracza, nie tylko postać.

@@ -10,6 +10,7 @@ const Tapes := preload("res://scripts/tapes.gd")
 const OperatorsScreen := preload("res://scripts/operators_screen.gd")
 const Codex := preload("res://scripts/codex.gd")
 const MainMenu := preload("res://scripts/main_menu.gd")
+const MicScreen := preload("res://scripts/mic_screen.gd")
 const Hud := preload("res://scripts/hud.gd")
 const HubSigns := preload("res://scripts/hub_signs.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
@@ -100,6 +101,7 @@ func run(host: Node) -> int:
 		await tree.process_frame
 	await _operators_checks(host)
 	await _main_menu_checks(host)
+	await _mic_screen_checks(host)
 	await _hud_controls_checks(host)
 	_hub_signs_checks()
 	TranslationServer.set_locale(keep)
@@ -386,6 +388,49 @@ func _main_menu_checks(host: Node) -> void:
 	Characters._override_name = keep_name
 	if _fails == before:
 		print("[UI-FIT] PASS  menu główne: EN/PL × 1280×720, 1920×1080, 2560×1440, 1280×800 — tekst w kartach, ekran, strefy, ≥ %d px" % MENU_MIN_PX)
+
+
+## Pytanie o mikrofon przy pierwszym starcie (GATE0_PLAN.md E5 P1): oba kroki (pytanie, kalibracja z komunikatem o braku wejścia)
+## mieszczą się na ekranie 1280×720 i 1280×800 po angielsku i po polsku; odpowiedź zapisuje `Voice.asked`, czułość i stan mikrofonu.
+func _mic_screen_checks(host: Node) -> void:
+	var tree := host.get_tree()
+	var before := _fails
+	for loc in LOCALES:
+		TranslationServer.set_locale(loc)
+		for sz in [MENU_SIZES[0], MENU_SIZES[3]]:
+			var svp := SubViewport.new()
+			svp.size = sz
+			host.add_child(svp)
+			var ms: Control = MicScreen.new()
+			svp.add_child(ms)
+			for step in 2:
+				if step == 1:
+					ms._ask.visible = false                    # krok 2 bez włączania mikrofonu: najdłuższy wariant (z komunikatem o braku wejścia)
+					ms._cal.visible = true
+					ms._no_mic.visible = true
+				for _f in 3:
+					await tree.process_frame
+				var vp := Rect2(Vector2.ZERO, Vector2(sz))
+				for n in ms.find_children("*", "Control", true, false):
+					var c := n as Control
+					if c.is_visible_in_tree() and not (c is ColorRect or c is CenterContainer) and not vp.encloses(c.get_global_rect().grow(-SLACK)):
+						_fail("%s %dx%d ekran mikrofonu, krok %d: %s %s poza ekranem" % [loc, sz.x, sz.y, step + 1, _desc(c), c.get_global_rect()])
+						break
+			svp.queue_free()
+			await tree.process_frame
+	var keep := [Voice.enabled, Voice.sens, Voice.asked]
+	Voice.answer(false, 2)
+	var off_ok: bool = Voice.asked and not Voice.enabled and Voice.sens == 2
+	Voice.asked = false
+	Voice.answer(true, 0)
+	var on_ok: bool = Voice.asked and Voice.enabled and Voice.sens == 0
+	Voice.set_enabled(bool(keep[0]))
+	Voice.sens = int(keep[1])
+	Voice.asked = bool(keep[2])
+	if not off_ok or not on_ok:
+		_fail("ekran mikrofonu: odpowiedź nie zapisuje stanu (wyłącz %s, włącz %s)" % [str(off_ok), str(on_ok)])
+	if _fails == before:
+		print("[UI-FIT] PASS  ekran mikrofonu (pierwszy start): EN/PL × 1280×720, 1280×800, pytanie i kalibracja na ekranie, odpowiedź zapisana")
 
 
 func _menu_name(n: Control) -> String:
