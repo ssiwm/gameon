@@ -16,18 +16,22 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       odrzuca dołączenie z innym buildem (komunikat w lobby) — wszyscy muszą mieć tę samą paczkę.
 - [ ] Poziom trudności: nowy gracz (bez zapisanego wyboru) zaczyna od 1.7.423 na **EASY**. Gra zapamiętuje ostatni wybór,
       więc na komputerze, na którym ktoś już grał, sprawdź poziom w menu głównym hosta.
-- [ ] **Mikrofon:** w lobby „Microphone scream” ustaw MED (domyślnie OFF — gra nie włącza mikrofonu sama). Bez tego nikt nie sprawdzi
-      krzyku, a to hak gry (GDD §8.2). Jeśli tester odmówi — zanotuj; krzyk działa też klawiszem G (od 1.7.423 uczy go podpowiedź).
+- [ ] **Mikrofon:** od 1.7.816 gra przy pierwszym starcie sama pyta o mikrofon (ekran MICROPHONE po kalibracji jasności: pytanie,
+      po TURN ON miernik z progiem, czułość i próbny krzyk). **Nie podpowiadaj odpowiedzi** — wybór to wynik testu (dziennik: `mic`
+      w wierszach `system` i `mission_start`, od 1.7.812). Na komputerze, na którym ktoś już grał, pytanie się nie pojawi — wtedy
+      sprawdź stan w lobby („Microphone scream”). Krzyk działa też klawiszem G (od 1.7.423 uczy go podpowiedź).
 - [ ] Język: przy pierwszym starcie gra bierze język systemu (od 1.7.397: polski Windows → POLSKI). Zanotuj, w jakim języku grał tester.
-- [ ] Zakres: kampania to 1.1 → 1.2 → 1.3 → boss B1. Do 1.7.397 **B1 Pijawka nie została pokonana w żadnej sesji autora** (13 podejść,
+- [ ] Zakres: kampania to 1.1 → 1.2 → 1.3 → boss B1. Od 1.7.815 B1 ma punkt kontrolny co fazę (wipe → Pijawka od początku fazy, z HP
+      na jej progu), a na EASY nie leczy się pod wodą. Do 1.7.397 **B1 Pijawka nie została pokonana w żadnej sesji autora** (13 podejść,
       także na EASY); od 1.7.398 ma 2000 HP zamiast 5000, a od 1.7.423 — po kolejnych 6 przegranych próbach EASY — 1300 (EASY 910;
       symulacja przy 20 DPS: EASY ok. 1,5 min, NORMAL ok. 1,8 min, realnie ok. 2× dłużej). Zanotuj czas walki i liczbę podejść;
       dziennik zapisuje HP bossa przy każdym wipe'ie (`mission_end.boss`, raport `fun_report.py`).
 - [ ] Nowy gracz (bez zapisu ustawień) zaczyna od obsługi broni CLASSIC i bez zacięć (od 1.7.398, GDD §16.0a). Gdy tester sam włączy
       REALISTIC albo zacięcia w ustawieniach — zanotuj kiedy i dlaczego. Na zintegrowanej karcie gra startuje w MEDIUM i 75%.
 - [ ] Gracze mają słuchawki. Bez nich cały filar „dźwięk jako groza" przepada.
-- [ ] Dziennik sesji pisze się sam u hosta (`%APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\sessions\`). Po sesji skopiuj
-      ten katalog razem z nagraniem — jest w nim źródło każdego upadku, Uwaga, zamachy Stalkera i statystyki broni (README, „Dziennik sesji”).
+- [ ] Dziennik sesji pisze się sam (`%APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\sessions\`). Po sesji skopiuj ten katalog
+      **od wszystkich uczestników**, nie tylko od hosta: host ma przebieg misji, a każdy egzemplarz (także klient) zapisuje `system`
+      i `perf` — wydajność na sprzęcie testera (`GATE0_PLAN.md` E3 W4; raport `python tools/session_perf.py`). Dołącz nagranie — jest w nim źródło każdego upadku, Uwaga, zamachy Stalkera i statystyki broni (README, „Dziennik sesji”).
       Od 1.7.397 dziennik zapisuje też misje przerwane wyjściem z gry (`"result":"quit"`) i każde friendly fire ze strzelcem (`"ev":"ff"`),
       a od 1.7.467 zużyte przedmioty (`"ev":"item"`: flary, granaty, miny, apteczki, skaner).
       Raport: `python tools/session_progress.py --dir KATALOG --since RRRR-MM-DD` (mapy, przerwane próby, kryjówka, perki, broń).
@@ -40,6 +44,9 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
   solo **bez bota** (lobby → AI companion: OFF) — porównanie strachu i trudności; dziennik i raport rozdzielają wyniki „z botem / bez bota”.
 - Po sesji 5 pytań, bez sugerowania odpowiedzi: (1) co było najstraszniejsze? (2) kiedy się nudziłeś? (3) co Cię
   zdziwiło / nie zrozumiałeś? (4) dlaczego zginąłeś? (5) zagrałbyś jeszcze raz — i dlaczego tak/nie?
+- Potem 4 pytania o zmiany z `GATE0_PLAN.md` (1.7.813–1.7.816), też bez sugerowania: (6) czy bałeś się ciosu Stalkera — co robiłeś,
+  gdy brał zamach? (7) kiedy użyłeś Q (Przesterowania) i po co? (8) czym walczyłeś najczęściej i dlaczego — strzelaniem czy maczetą?
+  (9) czy włączyłeś mikrofon — dlaczego tak / nie, i czy krzyk zadziałał, kiedy chciałeś?
 
 ## 3. Co obserwować (znacznik czasu przy każdej uwadze)
 
@@ -51,6 +58,10 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 | Momenty bezruchu / szukania drogi > 20 s | Mapa i znaczniki |
 | Zgony: gdzie, od czego, czy gracz rozumiał dlaczego | Uczciwość trudności |
 | Reakcje na głos / śmiech / krzyk do mikrofonu | Czy VAD działa u kogoś innego niż my? |
+| Odpowiedź na pytanie o mikrofon przy pierwszym starcie; czy próbny krzyk przeszedł kreskę | Czy pytanie wprost działa (E5 P1)? |
+| Zamach Stalkera na gracza z ładunkiem Q: czy gracz wcisnął Q („He's about to strike!”), czy uciekał | Czy Q jako ratunek jest odkrywalne (E1)? |
+| Ile walki maczetą, a ile bronią palną; czy gracz zakrada się do śpiących | Czy maczeta została narzędziem (E2)? |
+| B1: ile podejść, w której fazie wipe'y, czy punkt kontrolny fazy zostaje zauważony (toast CHECKPOINT) | Krzywa trudności bossa (E4) |
 | Ile powtórek bez znudzenia | Powtarzalność mapy (GDD §16.0) |
 
 ## 3b. Misja 1.2 „Przerwa w Nadawaniu" (druga misja kampanii; pierwsza to 1.1 — zbieranie, Stalker tylko przechodzi za hałas)
@@ -86,7 +97,8 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       krokami (najdłuższa klatka ok. 1–2 s na i9 + RTX 3080 zamiast 4–8 s), więc „Nie odpowiada” nie powinno się już pojawić.
 - [ ] Menu pauzy (Esc / P): ustawienia zapisują się po restarcie; Esc w lobby nic nie robi; w solo gra się zatrzymuje,
       w koopie idzie dalej.
-- [ ] Mikrofon: czułość LOW/MED/HIGH u kogoś z innym mikrofonem; „NO MIC" gdy brak urządzenia.
+- [ ] Mikrofon: czułość LOW/MED/HIGH u kogoś z innym mikrofonem; „NO MIC" gdy brak urządzenia (ekran pierwszego startu pokazuje wtedy
+      komunikat i zostawia mikrofon wyłączony). Czy zwykła rozmowa zostaje pod kreską na mierniku?
 - [ ] Wyłączone podpowiedzi i SCREEN SHAKE: OFF działają.
 
 ## 6. Strona Steam (potrzebna do publikacji dema)
@@ -103,4 +115,5 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 
 Wypełnij tabelę w GDD §23.3 (data, osoby, moment nudy, moment strachu, wniosek → zmiana) i dopiero wtedy zaplanuj kolejne prace.
 Do wniosków dołącz liczby z dziennika sesji: trafienia Stalkera w ludzi na misję, źródła upadków, czas faz, użycia Q, udział broni
-w obrażeniach i w Uwadze. Pytania, na które sesja ma odpowiedzieć, są w `REVIEW_PLAN.md` (etap R6).
+w obrażeniach i w Uwadze. Karta celów Gate 0: `python tools/fun_report.py --dir KATALOG --gate0 --by-map` (z `prototype/`, katalog
+z dziennikami od wszystkich uczestników) — PASS / FAIL dla każdego celu z `GATE0_PLAN.md` §2. Pytania, na które sesja ma odpowiedzieć, są w `REVIEW_PLAN.md` (etap R6).
