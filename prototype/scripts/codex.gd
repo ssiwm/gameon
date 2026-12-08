@@ -332,9 +332,9 @@ static func gear() -> Array:
 static func flashlight_entry() -> Dictionary:
 	return {"title": "FLASHLIGHT", "tag": TranslationServer.translate("Always carried") + "  ·  " + TranslationServer.translate("Tool"),
 		"accent": Color(1.0, 0.92, 0.66), "portrait": {"type": "item", "kind": "battery"}, "group": "TOOLS",
-		"stats": [["Battery", "180 s"], ["Recharge", "0.25 s per second, light off"], ["4.5 V battery", "+90 s below 90%"], ["Noise", "+1 per 10 s"]],
+		"stats": [["Battery", "180 s"], ["Recharge", "0.25 s per second, light off"], ["4.5 V battery", "+60 s below 90%"], ["Noise", "+1 per 10 s"]],
 		"text": "{flashlight} toggles an 8 m cone of light. A full battery lasts 180 s; switched off, it slowly recharges. Light wakes the enemies it touches, draws the Stalker and moths, and adds noise. Below 20% the beam starts to stutter.",
-		"tip": "Flat 4.5 V batteries give +90 s: they lie around the maps, drop from enemies (Blind Ones most often) and always from a smashed moth nest or a patrol strongbox. Whoever is lowest picks it up — the AI companion leaves it for you. A charger refills the light fast, but it hums."}
+		"tip": "Flat 4.5 V batteries give +60 s: they lie around the maps, drop from enemies (Blind Ones most often) and always from a smashed moth nest or a patrol strongbox. Whoever is lowest picks it up — the AI companion leaves it for you. A charger refills the light fast, but it hums."}
 
 ## Ładowarka (BATTERY_PLAN.md B3): karta w grupie TOOLS za LATARKĄ. Liczby jak w charger.gd (CHARGE_PER_S, HUM_NOISE, HUM_INTERVAL).
 static func charger_entry() -> Dictionary:

@@ -50,6 +50,7 @@ const FURY_TIMING := 0.7                  ## mnożnik zapowiedzi i przerw w furi
 ## potem fala: wszyscy poniżej SURGE_H w strefie dostają 1 obrażenie i tracą flary zalane wodą; przez SURGE_ON s woda stoi wysoko, a potem opada.
 ## Bezpieczne są wysokie kładki (64 px) — gdzie sięga kwas. Odstępy i zapowiedź skaluje Difficulty „boss_tide”.
 const SURGE_EVERY := [0.0, 25.0, 20.0]
+const PHASE_HP := [1.0, 0.66, 0.33]       ## próg HP (× max_hp) wejścia w fazę 1 / 2 / 3 — punkt kontrolny fazy wraca z HP na progu (GATE0_PLAN.md E4 K1)
 const SURGE_FIRST := 14.0                 ## pierwsza fala po tylu s od wejścia w fazę 2
 const SURGE_WARN := 2.2
 const SURGE_ON := 4.5
@@ -211,6 +212,20 @@ func awaken() -> void:
 	NoiseMgr.add_noise(6.0, global_position, "boss")
 	print("[BOSS] Pijawka budzi się, HP=%.0f" % max_hp)
 	_event.rpc("awaken")
+	_send_state(true)
+
+## Serwer, po `awaken` przy powrocie do punktu kontrolnego fazy (mission.wake_boss_after_checkpoint, E4 K1): faza `ph` od jej początku —
+## HP na progu fazy, przywołani i fala jak przy wejściu w fazę. Bez krzyku fazy 3 (Uwaga po wipe'ie zaczyna od zera).
+func resume_phase(ph: int) -> void:
+	if not NoiseMgr.is_server() or state != State.AWAKE or ph < 2:
+		return
+	phase = clampi(ph, 2, 3)
+	hp = minf(hp, max_hp * float(PHASE_HP[phase - 1]))
+	_minion_t = _minion_every(phase - 1)
+	_surge_cd = SURGE_FIRST * Difficulty.m("boss_tide")
+	_spawn_minions(phase)
+	_event.rpc("phase%d" % phase)
+	print("[BOSS] Pijawka od fazy %d, HP=%.0f/%.0f" % [phase, hp, max_hp])
 	_send_state(true)
 
 func on_nest_lost(_left: int) -> void:
@@ -693,12 +708,14 @@ func _hit(dmg: float, surfaced: bool) -> void:
 		_surge_cd = SURGE_FIRST * Difficulty.m("boss_tide")
 		_spawn_minions(2)
 		_event.rpc("phase2")
+		phase_changed.emit(2)
 	if phase == 2 and hp <= max_hp * 0.33:
 		phase = 3
 		_minion_t = _minion_every(2)
 		NoiseMgr.add_noise(NoiseMgr.MAX_LEVEL, global_position, "boss")       # krzyk: Uwaga na maksimum
 		_spawn_minions(3)
 		_event.rpc("phase3")
+		phase_changed.emit(3)
 	if hp <= 0.0:
 		_die()
 	else:

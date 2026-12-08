@@ -43,6 +43,9 @@ const VAULT_SIGN := {280: "SIGNALS"}
 ## Sejfy (FUN_PLAN.md P2.2): [kolumna, rząd, złom] — wyważanie trzymanym [E] jest głośne; tuż obok Podsłuchacza przy generatorze.
 ## Kolumna 103, nie 100: w kolumnie 100 stoi słup budynku stacji, który w widoku 3D zasłaniał skrzynię (skrytka „u” jest w kolumnie 101).
 const STRONGBOXES := [[103, 25, 40]]
+## Stos złomu przy drezynie (GATE0_PLAN.md E4 K3, od 1.7.815): [kolumna, rząd, złom] — nagroda na drodze powrotnej; 1.2 dawała najmniej złomu
+## na minutę z kampanii (D8: 24,2/min przy 36,9 na 1.1; mediana udanej próby 560 s, z tego ok. 110 s powrotu po ostatnim generatorze).
+const SCRAP_PILES := [[268, 50, 60]]
 ## Zwłoki (MIMIC_PLAN.md M3–M4, corpse.gd): [kolumna, rząd, ułożenie, strój, flagi] — obsługa radiostacji (`tech`) przy stanowiskach
 ## i patrol w drodze; jedno ciało w tunelu pod stacją. Przeszukanie trzymanym [E] daje drobny łup (D3).
 const CORPSES := [[30, 25, "back", "patrol", {}], [80, 25, "side", "tech", {"mimic": true}], [144, 25, "curl", "patrol", {"flip": true}],
@@ -149,7 +152,7 @@ const MAP := [
 	"############################################################bb====bbbbb###############################################################################Cb====bbbbbb===============bbbbbbbbbbbbb===============bbbb====bCCCCCCCC##################################################====bb##########",
 	"############################################################bbbbbbbbbbb########################################################################bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbCbbbbbbC##################################################bbbbbb##########",
 	"############################################################====bb%bbbb########################################################################bbbbbbbbbbb====bbbbbb====bbbbbbbbbbbbbbbbbbbb====bbbbbbbbbbbbbbb====bbbbbbbbbbC##################################################bb====##########",
-	"###################################################################====########################################################################bbubaubqbybbbbbabbbbubbTbbTbbbLbbbbbbGbbkkbWbbbbbbbbTbbbbabbXbbubbbbbbb+bbauybC##################################################bbbbbb##########",
+	"###################################################################====########################################################################bbubaubqbybbbbbabbbbubbTbbTbbbLbbbbbbGbbkkbWbbbbbbbbTbbbbabbXbbubbbbbbb+bbaubbC##################################################bbbbbb##########",
 	"###################################################################bbbb###############################################################################CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC==CCCCC##################################################====bb##########",
 	"############################################################bbbbbbb====bbbbbbbb###################################################bbbbbbbbbbbbbbbbbbbbb#################################################bbbbbbbbbbbbbbbbb#######################################################bbbbbb##########",
 	"############################################################bbbbbbbbbbbbbbbbbbb###################################################bbbbbbbbbbbbbbbbbbbbb#################################################bbbbbbbbbbbbb====#######################################################bb====##########",

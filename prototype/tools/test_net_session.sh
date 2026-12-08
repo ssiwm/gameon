@@ -204,14 +204,15 @@ wait $HOST
 grep -a -q -E "watch end phase1s=0\.[1-4][0-9] done=true seated=true felt=true acts=2 same=true" "$LOG/mount_host.log" 	&& ok "host: montaż klienta na ławie w świecie — postęp z własnego zegara, nowa część w gnieździe, stara na filcu, station_act na start i koniec" 	|| fail "host: $(grep -a "MOUNT-NET" "$LOG/mount_host.log") / klient: $(grep -a "MOUNT-NET" "$LOG/mount_a.log")"
 
 echo "== bateria 4,5 V =="
-# BATTERY_PLAN.md B1: serwer rozstrzyga podniesienie po replikowanym `bat_pct` klienta, a baterię dolicza właściciel postaci (RPC apply_battery)
+# BATTERY_PLAN.md B1: serwer rozstrzyga podniesienie po replikowanym `bat_pct` klienta, a baterię dolicza właściciel postaci (RPC apply_battery);
+# od 1.7.815 bateria z ziemi daje +60 s (player.gd BATTERY_PICKUP): 20% z 180 s = 36 s → 96 s ≈ 53%
 godot --headless --path . -- --host --mission=z1_m1 --port=8967 --batterynet=9 --autoquit=16 >"$LOG/battery_host.log" 2>&1 &
 HOST=$!
 sleep 3
 godot --headless --path . -- --join=127.0.0.1 --port=8967 --batterynet=5 --autoquit=12 >"$LOG/battery_client.log" 2>&1
 wait $HOST
-grep -a -q "\[BATTERY-NET\] host client_pct=\(6[89]\|7[0-9]\) taken=true" "$LOG/battery_host.log" && ok "host: klient z 20% wziął baterię, bat_pct po replikacji ok. 70%" || fail "host: $(grep -a "\[BATTERY-NET\]" "$LOG/battery_host.log")"
-grep -a -q "\[BATTERY-NET\] client battery=12[0-9] pct=\(6[89]\|7[0-9]\)" "$LOG/battery_client.log" && ok "klient: +90 s baterii od serwera" || fail "klient: $(grep -a "\[BATTERY-NET\]" "$LOG/battery_client.log")"
+grep -a -q "\[BATTERY-NET\] host client_pct=5[1-6] taken=true" "$LOG/battery_host.log" && ok "host: klient z 20% wziął baterię, bat_pct po replikacji ok. 53%" || fail "host: $(grep -a "\[BATTERY-NET\]" "$LOG/battery_host.log")"
+grep -a -q "\[BATTERY-NET\] client battery=9[0-9] pct=5[1-6]" "$LOG/battery_client.log" && ok "klient: +60 s baterii od serwera (36 + 60 = 96 s)" || fail "klient: $(grep -a "\[BATTERY-NET\]" "$LOG/battery_client.log")"
 
 echo "== trafienia (reakcja 3D) =="
 # ANIM_QUALITY_PLAN.md A1: hit_seq / hit_from / hit_kind ustawia właściciel po przyjęciu trafienia (apply_*), synchronizator rozsyła je u hosta,

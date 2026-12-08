@@ -124,3 +124,10 @@ nowego kodu.
 
 Poza zakresem: perk na większą baterię (np. „Zapasowe ogniwo”), ulepszenie latarki w warsztacie, baterie jako towar w
 zaopatrzeniu — wrócić po B4, jeśli dane pokażą, że baterii nadal brakuje.
+
+## Strojenie po Gate 0 (1.7.815, `GATE0_PLAN.md` E4 K4)
+
+Dzienniki do 1.7.811 (D9): latarka świeciła 70% czasu, mediana najniższej baterii w próbie 59%, pusta 0,08 na próbę, ładowarka
+użyta 0 razy — oszczędzanie światła nie miało znaczenia. Bateria z ziemi daje **+60 s** (`player.BATTERY_PICKUP`, było 90 s), a 1.1 i 1.2 mają po
+**3 znaczniki `y`** zamiast 4 (usunięte te, które leżały obok innych łupów: 1.1 kol. 254 w. 42, 1.2 kol. 219 w. 39). Bateria z sejfu,
+gniazda ćm i wrogów bez zmian. Cel (§2 planu Gate 0): mediana najniższej baterii 25–40%, pusta latarka ≤ 0,3 na próbę.

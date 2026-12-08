@@ -76,7 +76,8 @@ extends RefCounted
 ## `mission_end.items` (od 1.7.467): rodzaj przedmiotu → liczba użyć w tej próbie (te same rodzaje co zdarzenie `item`).
 ## `mission_start.elites` i `mission_end.elites` (od 1.7.466): [{kind, src, pos, hp, max_hp, woke}] — elity na mapie, także przeżyłe.
 ## `mission_end.director` (od 1.7.466): run (s fazy celu), relax, breath, stress, groups (s blokady odliczania, mogą się nakładać), open (s odliczania), spawns, no_spot.
-## `mission_start.checkpoint` = "boss": próba od punktu kontrolnego walki z bossem (FUN_PLAN.md P0.3); `mission_start.via` = "direct" (od 1.7.404):
+## `mission_start.checkpoint` = "boss": próba od punktu kontrolnego walki z bossem (FUN_PLAN.md P0.3), na B1 od 1.7.815 "phase2" / "phase3"
+## (punkt kontrolny fazy Pijawki, zdarzenie `checkpoint` {phase}; GATE0_PLAN.md E4 K1); `mission_start.via` = "direct" (od 1.7.404):
 ## próba wybrana na karcie wyniku jako „od razu następna misja”, bez kryjówki (P0.4). Raport przed / po: `tools/fun_report.py`.
 ## `scrap` (od 1.7.347, strojenie ekonomii warsztatu): {dropped — złom, który wypadł z wrogów i bossa w tej próbie, loot — zebrany łup,
 ## bonus — premia za misję (0 przy wipe)}; do banku trafia loot + bonus, tylko przy sukcesie.

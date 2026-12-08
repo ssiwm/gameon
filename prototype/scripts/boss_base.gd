@@ -4,6 +4,7 @@ extends CharacterBody2D
 ## Reszta — ataki, okna obrażeń, replikacja stanu, rysowanie — jest własna dla każdego bossa. Symulacja TYLKO na serwerze.
 
 signal died
+signal phase_changed(ph: int)          ## serwer: boss wszedł w fazę 2 / 3 (Pijawka: punkt kontrolny fazy, GATE0_PLAN.md E4 K1)
 
 const NightShift := preload("res://scripts/night_shift.gd")
 const SUMMON_SCENE := preload("res://scenes/enemy.tscn")

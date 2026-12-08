@@ -199,6 +199,7 @@ var _power_crates: Array = []             ## POWER_CRATES z danych mapy: [kolumn
 ## "scrap" + wartość, "supply" + przedmiot z Throwables.ORDER — leżą od początku (widać je w przekroju); "part" — część broni, którą serwer
 ## losuje dopiero przy wysadzeniu drzwi (`Scrap.pick_find`, bez brakujących — złom VAULT_PART_SCRAP).
 var vault_loot := {}
+var scrap_piles: Array = []                 ## SCRAP_PILES mapy: [kolumna, rząd, złom] — stos złomu leżący od początku (GATE0_PLAN.md E4 K3)
 var vault_sign := {}                       ## VAULT_SIGN z danych mapy: kolumna drzwi zbrojonych → napis szablonem na tylnej ścianie pomieszczenia (tr)
 var _vaults_opened := {}                   ## serwer: kolumny drzwi zbrojonych, których łup „part” już wypadł w tej próbie
 const VAULT_PART_SCRAP := 20
@@ -327,6 +328,7 @@ func _load(id: String) -> void:
 	streams = ((m as GDScript).get_script_constant_map().get("STREAMS", []) as Array).duplicate()
 	_power_crates = ((m as GDScript).get_script_constant_map().get("POWER_CRATES", []) as Array).duplicate()
 	vault_loot = ((m as GDScript).get_script_constant_map().get("VAULT_LOOT", {}) as Dictionary).duplicate(true)
+	scrap_piles = ((m as GDScript).get_script_constant_map().get("SCRAP_PILES", []) as Array).duplicate(true)
 	vault_sign = ((m as GDScript).get_script_constant_map().get("VAULT_SIGN", {}) as Dictionary).duplicate()
 	_vaults_opened.clear()
 	_strongboxes = ((m as GDScript).get_script_constant_map().get("STRONGBOXES", []) as Array).duplicate()
@@ -1444,6 +1446,10 @@ func _spawn_map_items() -> void:
 						_add_map_item("MapVault%d_%d" % [int(vc), i], "scrap", 0, at, int(v[3]))
 				"supply":
 					_add_map_item("MapVault%d_%d" % [int(vc), i], "supply", Throwables.ORDER.find(String(v[3])), at)
+	if Scrap.enabled():
+		for i in scrap_piles.size():                          # stos złomu z danych mapy (1.2: przy drezynie, na drodze powrotnej)
+			var sp: Array = scrap_piles[i]
+			_add_map_item("MapPile%d" % i, "scrap", 0, Vector2(int(sp[0]) * TILE + TILE * 0.5, (int(sp[1]) + 1) * TILE), int(sp[2]))
 	var flare_boxes: Array = _map_items.get("f", [])
 	for i in flare_boxes.size():
 		_add_map_item("MapFlares%d" % i, "flares", 0, flare_boxes[i], 2)
