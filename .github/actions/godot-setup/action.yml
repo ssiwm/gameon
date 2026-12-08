@@ -45,9 +45,17 @@ runs:
         rm godot.zip
         godot --version
     # Import: .godot/ z poprzedniego przebiegu. Godot porównuje czas i md5 źródła z zapisanym przy imporcie, więc zmienione zasoby importuje
-    # od nowa, a resztę bierze z cache (pełny import ok. 2 min). Klucz z listy LFS i plików .import — inny klucz i tak przywraca najbliższy cache.
+    # od nowa, a resztę bierze z cache. Klucz z listy LFS i plików .import — inny klucz i tak przywraca najbliższy cache.
+    # Od 2026-12-08 zapis osobno (cache/restore + cache/save), bo zwykłe actions/cache zapisywało tylko po udanym zadaniu:
+    # - zapis zaraz po imporcie — przebieg przerwany limitem czasu też zostawia cache (push #969 na main importował od zera
+    #   ok. 25 min, przekroczył limit i nic nie zapisał, więc następny znowu zaczynał od zera);
+    # - zapis z main — cache PR-a (1,6–2,1 GB) widzi tylko ten PR, a kilka takich wypychało z limitu repo (10 GB) cache main,
+    #   z którego korzystają wszystkie PR-y (restore-keys sięga do gałęzi domyślnej);
+    # - PR zapisuje tylko wtedy, gdy nie przywrócił niczego (nie ma cache main ani własnego) — wtedy nie ma czego wypchnąć, a ponowne
+    #   uruchomienie tego PR-a nie importuje znowu od zera (bez cache 20–35 min).
     - name: Cache importu (.godot/)
-      uses: actions/cache@v4
+      id: import-cache
+      uses: actions/cache/restore@v4
       with:
         path: prototype/.godot
         key: godot-import-${{ inputs.godot-version }}-${{ hashFiles('.lfs-ids', 'prototype/**/*.import', 'prototype/project.godot') }}
@@ -55,3 +63,10 @@ runs:
     - name: Import zasobów
       shell: bash
       run: godot --headless --path prototype --import
+    - name: Zapis cache importu (main albo brak jakiegokolwiek cache)
+      if: steps.import-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || steps.import-cache.outputs.cache-matched-key == '')
+      uses: actions/cache/save@v4
+      continue-on-error: true                # trzy zadania zapisują ten sam klucz naraz — wygrywa jedno, reszta dostaje ostrzeżenie
+      with:
+        path: prototype/.godot
+        key: ${{ steps.import-cache.outputs.cache-primary-key }}

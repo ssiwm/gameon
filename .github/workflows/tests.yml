@@ -13,7 +13,7 @@ env:
 jobs:
   godot:
     runs-on: ubuntu-latest
-    timeout-minutes: 45                    # testy headless trwają ok. 29 min (2026-11-30: #876 zmieścił się o włos, #877 przerwany przy 30 min po zielonych testach; wcześniej #681, #682 przy 20 min)
+    timeout-minutes: 75                    # ok. 25–29 min z cache importu, bez niego do ok. 57 (2026-12-08: import od zera 20–35 min przy ośmiu przebiegach naraz, gdy cache main wypadł z limitu; 2026-11-30: #876 zmieścił się o włos, #877 przerwany przy 30 min po zielonych testach; wcześniej #681, #682 przy 20 min)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -360,7 +360,7 @@ jobs:
 
   weapons:
     runs-on: ubuntu-latest
-    timeout-minutes: 45                    # ok. 30 min od 2026-12-07 (import ~13 min z nowymi modelami broni, sieć ~13 min); #967 przerwany przy 30 min w test_net_session; wcześniej #959 i #960 przy 20 min
+    timeout-minutes: 70                    # ok. 20–30 min z cache importu, bez niego do ok. 52 (import od zera 20–35 min, sieć ~13 min); #967 przerwany przy 30 min w test_net_session; wcześniej #959 i #960 przy 20 min
     steps:
       - uses: actions/checkout@v4
         with:
@@ -393,7 +393,7 @@ jobs:
 
   shots:
     runs-on: ubuntu-latest
-    timeout-minutes: 30                    # ok. 17 min; #964 przerwany przy 20 min (przygotowanie 7 min przy nowych plikach LFS, zrzuty 12,5 min)
+    timeout-minutes: 60                    # ok. 14–17 min z cache importu, bez niego do ok. 50 (2026-12-08: #972 i #977 przerwane przy 45 po 35 min importu); #964 przerwany przy 20 min (przygotowanie 7 min przy nowych plikach LFS, zrzuty 12,5 min)
     steps:
       - uses: actions/checkout@v4
         with:
