@@ -9,6 +9,10 @@ Cel: dojść do pierwszych zewnętrznych playtestów (GDD §16.0 pkt 2) z rdzeni
 Zakres zgodny z §16.0a: plan stroi rdzeń, wydajność i krzywą, przygotowuje playtest i decyzje po nim. Nie dodaje stanowisk, broni, wrogów,
 map ani warstw warsztatu — część rzeczy chowa (profil demo), niczego nie kasuje.
 
+**Stan (2026-12-08):** E0 (1.7.812, zamrożenie i `fun_report.py --gate0`), E1 (1.7.813), E2 (1.7.814), E4 (1.7.815) i E5 P1 / P4 (1.7.816)
+wdrożone w stosie PR-ów; H1, H2, H4 w PR-ze higieny, H3 w PR-ze `ci/import-cache` na spodzie stosu. Czekają: E3 (pomiar
+wydajności na GPU, w oknie), E5 P2 / P3 / P5 (dogfooding, build, App ID), E6 (playtesty) i E7.
+
 ## 1. Stan wyjściowy
 
 | # | Obserwacja | Liczby |
@@ -160,7 +164,10 @@ kontrolne), §7.4, `BATTERY_PLAN.md`.
 - **H2:** zamknięte plany (wszystkie etapy ✅) z katalogu głównego do `docs/plans/` (`git mv`, poprawione odnośniki); w katalogu głównym
   tylko plany w toku.
 - **H3:** CI — cache katalogu importu (`.godot/imported`) z kluczem z hashy plików `*.import` i wersji Godota; import trwa ok. 13 min
-  z ok. 30 min całego przebiegu, a limity były już przekraczane.
+  z ok. 30 min całego przebiegu, a limity były już przekraczane. *Stan:* cache `prototype/.godot` był (`.github/actions/godot-setup`),
+  ale nie działał: `actions/cache` zapisuje tylko po udanym zadaniu, a cache PR-ów (po 1,6–2,1 GB) wypychały z limitu 10 GB cache
+  `main`. Bez niego import trwał ok. 25 min, przebiegi przekraczały limit czasu i nic nie zapisywały. Naprawa (`ci/import-cache`): zapis
+  zaraz po imporcie — z `main`, a z PR-a tylko przy braku jakiegokolwiek cache — i limity 75 / 70 / 60 min.
 - **H4:** CHANGELOG (850 KB) — starsze wiersze do `docs/CHANGELOG-1.x.md`, w głównym ostatnie ~200 wersji.
 
 ## 4. Kolejność i orientacyjny kalendarz

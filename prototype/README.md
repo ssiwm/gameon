@@ -263,7 +263,7 @@ mapy; brak przypisania na padzie pokazują jako —. Oznaczenia Xbox / PlayStati
 przez sterownik (Steam Input może zgłaszać wirtualny Xbox). Na strzelnicy osobne **Range brace key: HOLD / TOGGLE**
 steruje podparciem broni; zmiana stanowiska lub otwarcie nakładki wyłącza przełączone podparcie.
 
-**Cel interakcji (od 1.7.691, [`INTERACT_PLAN.md`](../INTERACT_PLAN.md)):** [E] / [B] dotyczy jednego obiektu naraz — wybiera go
+**Cel interakcji (od 1.7.691, [`INTERACT_PLAN.md`](../docs/plans/INTERACT_PLAN.md)):** [E] / [B] dotyczy jednego obiektu naraz — wybiera go
 `scripts/interact.gd` z ofert obiektów (`interact_offer`, grupa `interactables`) wg priorytetu i odległości; trzymane [E] zostaje przy
 zaczętej akcji. HUD pokazuje podpowiedź tylko dla celu, a widok 3D kładzie na jego wierzchu klawisz (`interact_mark3d.gd`, opcja
 „Interaction highlight”; od 1.7.699 zamiast narożników, [`INTERACT_KEY_PLAN.md`](../INTERACT_KEY_PLAN.md)): model nakładki z Meshy
