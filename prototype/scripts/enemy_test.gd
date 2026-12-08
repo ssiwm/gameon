@@ -2389,11 +2389,16 @@ func _test_facing() -> void:
 	# cios w plecy: atakujący stoi za wrogiem (cios leci w tę samą stronę, w którą wróg patrzy)
 	check("cios w plecy: z tyłu (kierunek zgodny ze zwrotem)", e._is_behind(Vector2.LEFT))
 	check("cios w plecy: z przodu (kierunek przeciwny do zwrotu)", not e._is_behind(Vector2.RIGHT))
-	e.active = true                                       # aktywny: bez „śpi” maczeta bije tylko od tyłu
+	e.active = true                                       # świadomy: cios w plecy ×1,5, bez natychmiastowego zabicia (GATE0_PLAN.md E2 M3, od 1.7.814)
 	var front: Dictionary = e.take_hit({"amount": 1.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": int(player.player_id), "type": "melee", "backstab": true})
-	check("maczeta: cios z przodu aktywnego wroga nie zabija", e.alive and not bool(front.get("killed", false)))
+	check("maczeta: cios z przodu świadomego wroga — zwykłe obrażenia, głośno", e.alive and not bool(front.get("killed", false))
+		and absf(float(front.get("dealt", 0.0)) - 1.0) < 0.01 and not bool(front.get("silent", true)), str(front))
 	var back: Dictionary = e.take_hit({"amount": 1.0, "dir": Vector2.LEFT, "pos": e.global_position, "shooter": int(player.player_id), "type": "melee", "backstab": true})
-	check("maczeta: cios w plecy aktywnego wroga zabija", bool(back.get("killed", false)) and not e.alive)
+	check("maczeta: cios w plecy świadomego wroga ×%.1f, nie zabija" % e.BACKSTAB_AWARE_MULT, e.alive and not bool(back.get("killed", false))
+		and absf(float(back.get("dealt", 0.0)) - e.BACKSTAB_AWARE_MULT) < 0.01, str(back))
+	e.active = false                                      # nieświadomy (śpi albo jeszcze nie zauważył): jedno ciche cięcie, z każdej strony
+	var asleep: Dictionary = e.take_hit({"amount": 1.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": int(player.player_id), "type": "melee", "backstab": true})
+	check("maczeta: cios w nieświadomego wroga (także z przodu) zabija po cichu", bool(asleep.get("killed", false)) and not e.alive and bool(asleep.get("silent", false)), str(asleep))
 	e.queue_free()
 	await get_tree().physics_frame
 

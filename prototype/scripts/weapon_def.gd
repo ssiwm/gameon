@@ -58,6 +58,7 @@ var breaks_walls := false     ## MELEE (kilof): rozbija zamurowane przejścia (b
 var cluster := 0              ## LAUNCHER (ulepszenie): ile bomb kasetowych rozsypuje się po wybuchu
 var payload := ""             ## ładunek naboju 40 mm zamiast wybuchu (ammo.gd): "illum" — flara na spadochronie w szczycie toru, "smoke" — chmura dymu przy trafieniu
 var execute_frac := 0.0       ## MELEE (ulepszenie): cios dobija wroga poniżej tego ułamka maks. HP
+var struct_damage := 0.0      ## MELEE: obrażenia elementom otoczenia (deski, drzwi, skrzynie); 0 = `damage`. Maczeta 30 — E2 M1 osłabia ją na wrogów, nie na drzwi
 
 # --- celność
 var spread_deg := 0.0         ## rozstaw śrutu (±, rozłożony równo)
@@ -94,6 +95,7 @@ var n_max := 1.5
 var heat_gain := 0.1
 var heat_decay := 1.2         ## /s
 var n_extra := 0.0            ## hałas stały zdarzenia (np. detonacja granatu)
+var hit_noise := 0.0          ## MELEE: hałas trafienia w ciało (głośny cios, nie zamach); cichy cios w plecy śpiącego go nie robi (GATE0_PLAN.md E2 M2)
 var suppressor := 0.0         ## > 0: tłumik na lufie (ulepszenie) — nabój poddźwiękowy jest wtedy naprawdę cichy (Ammo.SUBSONIC_SUPPRESSED)
 
 # --- przebijalność (GUNSMITH_PLAN.md §5.7, od 1.7.327): energia przebicia kuli; każda przeszkoda zabiera część (Projectile.PEN_COST),
@@ -168,6 +170,10 @@ static func make(wid: int, data: Dictionary) -> RefCounted:
 
 func is_continuous() -> bool:
 	return kind == Kind.BEAM or kind == Kind.FLAME
+
+## Obrażenia ciosu w element otoczenia (breakable.gd i pokrewne) — `struct_damage` albo zwykłe `damage`.
+func world_damage() -> float:
+	return struct_damage if struct_damage > 0.0 else damage
 
 func is_melee() -> bool:
 	return kind == Kind.MELEE

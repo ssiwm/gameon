@@ -280,7 +280,7 @@ static func _weapon(key: String) -> Dictionary:
 		_weapons[key] = {"shots": 0, "noise": 0.0, "dmg": 0.0, "kills": 0}
 	return _weapons[key]
 
-## Uwaga dodana przez źródło `tag` (noise_manager._apply). Strzały przychodzą jako "shot:<klucz broni>".
+## Uwaga dodana przez źródło `tag` (noise_manager._apply). Strzały przychodzą jako "shot:<klucz broni>", trafienia bronią białą jako "melee_hit:<klucz>".
 static func note_noise(tag: String, amount: float) -> void:
 	if not active() or not _in_mission:
 		return
@@ -290,6 +290,11 @@ static func note_noise(tag: String, amount: float) -> void:
 		w["shots"] = int(w["shots"]) + 1
 		w["noise"] = float(w["noise"]) + amount
 		src = "shot"
+	elif src.begins_with("melee_hit:"):
+		# głośny cios w ciało (od 1.7.814, GATE0_PLAN.md E2 M2): hałas broni bez liczenia zamachu drugi raz
+		var mw := _weapon(src.substr(10))
+		mw["noise"] = float(mw["noise"]) + amount
+		src = "melee_hit"
 	if not _noise.has(src):
 		_noise[src] = [0, 0.0]
 	_noise[src][0] = int(_noise[src][0]) + 1

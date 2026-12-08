@@ -1697,17 +1697,26 @@ func _server_melee(origin: Vector2, dir: Vector2, w: int, shooter: int, e: float
 	var d := server_def(w)                                      # części gracza, ale tylko odblokowane przez drużynę
 	# tępe ostrze rani słabiej (W6b; niezawodność OFF — bez). Definicja z rejestru jest wspólna (Weapons.def_build), więc tylko kopia lokalna:
 	# do 1.7.470 `d.damage *=` mnożyło ją trwale i każdy kolejny cios (też bota i drugiego gracza) był słabszy
-	var dmg := d.damage * (Profile.edge_mult(e) if Settings.reliability_mult() > 0.0 else 1.0)
+	var edge := Profile.edge_mult(e) if Settings.reliability_mult() > 0.0 else 1.0
+	var dmg := d.damage * edge
+	var dmg_world := d.world_damage() * edge                   # deski, drzwi, skrzynie: osobne obrażenia (maczeta 30, E2 M1)
 	var space := player.get_world_2d().direct_space_state
 	var hit_any := false
+	var loud_at := Vector2.INF                                  # pierwsze głośne trafienie w ciało (hit_noise, E2 M2)
 	for t in Combat.in_cone(get_tree(), space, origin, dir, d.reach, d.arc_deg):
 		var c := Combat.center_of(t)
-		var info := Combat.make_info(w, dmg, c, dir, shooter, "melee", d.build)
+		var info := Combat.make_info(w, dmg if t.is_in_group("enemies") else dmg_world, c, dir, shooter, "melee", d.build)
 		info["backstab"] = d.key == "maczeta"
 		info["heavy"] = dmg >= 50.0
 		var res := Combat.apply(t, info)
 		Combat.report(info, res)
 		hit_any = hit_any or bool(res["hit"])
+		if bool(res["hit"]) and t.is_in_group("enemies") and not bool(res.get("silent", false)) and int(res.get("mat", 0)) == Arsenal.Mat.FLESH \
+				and loud_at == Vector2.INF:
+			loud_at = c
+	if d.hit_noise > 0.0 and loud_at != Vector2.INF:
+		# cios w ciało słychać (jeden hałas na zamach, nawet przy kilku trafionych); zamach w powietrze, deski i cichy cios w plecy — bez
+		NoiseMgr.add_noise(d.hit_noise, loud_at, "melee_hit:" + d.key)
 	if not hit_any:
 		# strefa wydobycia (dig_zone.gd, D5): kilof kopie każdy materiał, broń biała tylko ziemię i żwir (wolniej i ciszej)
 		var tool: int = DigMats.Tool.PICK if d.breaks_walls else DigMats.Tool.BLADE

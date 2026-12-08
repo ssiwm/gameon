@@ -83,7 +83,7 @@ Wartości domyślne z `weapons.gd`; DPS = pełne trafienie, bez krytyków i spad
 | 8 | **FALCON-6** | mikrorakiety naprowadzane (10 dmg) | Same dochodzą do celu poza osią i **wolą cele trudne do trafienia**: ćmę, skoczka, podsłuchacza; od 1.7.316 jak Gyrojet **rozpędzają się** (60 → 300 px/s w 0,25 s), więc z bliska są słabe (30% obrażeń przy wylocie) |
 | 9 | **SPECTER-1** | szyna, ładowanie 1,2 s | 150 dmg przez wszystkich; **najgłośniejsza** (14 Uwagi); puszczenie przed końcem anuluje |
 | 10 | **SINEW-6** | kusza, bełt do odzysku; od 1.7.313 zasięg 200 px (krótszy niż M-83) i bełt opada z prawdziwym g (120 px/s² ≈ 9,8 m/s²) | **Cicha** (0,08); bełt zostaje w świecie jako skrzynka z 1 nabojem |
-| 11 | **Maczeta** | melee | 30 dmg, cisza; **zabija śpiącego lub odwróconego plecami natychmiast** i bez hałasu |
+| 11 | **Maczeta** | melee | 22 dmg (deski i drzwi 30; do 1.7.813 30 wszystko), cichy zamach, trafienie w ciało 0,6; **zabija śpiącego lub nieświadomego natychmiast** i bez hałasu; świadomy od tyłu ×1,5 (§38) |
 | 12 | **Kilof** | narzędzie (od 1.7.495 ma je każdy, `Slot.TOOL`) | 55 dmg, ogłusza (1,2 s), odrzut, hałas 0,8; cios przy murze, kratce, gruzie i stemplu sam go bierze (`melee_for_target`), klawisz C — zawsze |
 
 ### Profil liczbowy (wygenerowany przez `--weapontest`)
@@ -104,7 +104,7 @@ bez spadku obrażeń z dystansu.
 | FALCON-6 | 300 | 50.0 | 40 | 2.70s | 10.5 | 0.60s | 2.80s |
 | SPECTER-1 | 67 | 71.4 | 5 | 3.30s | 6.7 | 0.42s | 1.96s |
 | SINEW-6 | 75 | 56.2 | 1 | 1.50s | 0.1 | 0.53s | 2.49s |
-| MACHETE | 143 | 71.4 | — | — | 0.0 | 0.42s | 1.96s |
+| MACHETE | 143 | 52.4 | — | — | 0.0 (trafienia w ciało 1.4) | 0.57s | 2.67s |
 | PICKAXE | 67 | 61.1 | — | — | 0.9 | 0.49s | 2.29s |
 
 Nazwy w HUD są ASCII (interfejs EN); GDD zostaje przy nazwach z diakrytykami.
@@ -741,3 +741,23 @@ ARMS używa `gunsmith_panel.gd`: stojak noszonej broni / pełna lista, model na 
 Obwiednia kadru obejmuje części na ramie i wszystkie pary lufa + wylot, ponieważ wylot przesuwa się wraz z lufą. Podświetlenie nie przebudowuje modelu. Przeciągnięcie ma próg oddzielający obrót od kliknięcia powierzchni. Ograniczony ruch usuwa kołysanie, wysuwanie i animację montażu, a ukryta scena ma `UPDATE_DISABLED`. Osobne tryby konserwacji, pracowni, tokarki i zaopatrzenia nie zmieniają ekonomii ani swojego podziału.
 
 Pełna karta uzupełnia wspólne parametry o pola faktycznie modyfikowane przez części danej broni, m.in. błysk, działanie pocisku, naprowadzanie i efekty broni białej. Długości w pikselach symulacji przelicza przez 16 px/m; współczynnik hałasu pozostaje współczynnikiem. V / Back przełącza kartę, PageUp / PageDown lub oś pionowa prawego drążka ją przewija. Przy obrocie model jest unoszony nad matę, aby lufa i kolba nie wchodziły w blat.
+
+## 38. Maczeta jako narzędzie (1.7.814, `GATE0_PLAN.md` E2)
+
+Dzienniki sesji do 1.7.811 (`GATE0_PLAN.md` D5): maczeta — 55% zabójstw i 34% obrażeń (mapa 1.1: 45%, 1.3: 42%); cicha,
+bez amunicji, z DPS jak M-83 i natychmiastowym zabiciem każdego wroga odwróconego plecami. Broń palna i Uwaga przestawały mieć znaczenie.
+
+| Zmiana | Przed | Po | Gdzie |
+|---|---|---|---|
+| Obrażenia (M1) | 30 (DPS 71) | 22 (DPS 52): Trzosek 30 HP na dwa cięcia, ćma dalej jedno | `weapons.gd` `damage` |
+| Deski, drzwi, skrzynie | 30 | 30 — tyle samo ciosów co wcześniej | `weapons.gd` `struct_damage`, `WeaponDef.world_damage()` |
+| Hałas trafienia (M2) | 0 | 0,6 na cios w ciało wroga (jeden na zamach), jak zimny strzał M-83 — powyżej progu budzenia 0,5 | `hit_noise`, `weapon_controller._server_melee` |
+| Cios w plecy (M3) | zabija śpiącego i każdego odwróconego | zabija (cicho) tylko `not active` — śpiącego albo nieświadomego; świadomy od tyłu ×1,5 i trafienie krytyczne | `enemy.gd` `BACKSTAB_AWARE_MULT` |
+| Części (M4) | — | bez zmian: ostrze +20% → 26,4 < 30, „Executioner” działa poniżej 35% HP, więc pełny zestaw nie wraca do jednego cięcia na Trzoska | `parts.gd` |
+
+Zamach w powietrze, cios w deski i cichy cios w plecy śpiącego dalej nie robią hałasu. Dziennik sesji liczy hałas trafienia
+jako `melee_hit` (źródło) i dolicza go do hałasu maczety w `weapons`, bez liczenia zamachu drugi raz.
+
+Testy: `--weapontest` (22 obrażenia, hałas trafienia raz na cios, zamach w powietrze cichy, plecy świadomego ×1,5,
+pełny zestaw części), `--enemytest` (cios w plecy tylko nieświadomego, `silent` w wyniku trafienia), `--destructiontest`
+(deski i drzwi liczone z `world_damage()`).
