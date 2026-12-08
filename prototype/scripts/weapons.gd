@@ -197,8 +197,10 @@ static func _table() -> Array:
 		{
 			"key": "maczeta", "mass": 0.7, "name": "MACHETE", "slot": Slot.MELEE, "kind": Kind.MELEE,
 			"auto": false, "cooldown": 0.42, "draw_time": 0.2,
-			"damage": 30.0, "knock": 60.0, "reach": 22.0, "arc_deg": 60.0,
-			"n_min": 0.0, "n_max": 0.0, "mag": 0, "infinite": true,
+			# 22 (do 1.7.813: 30): Trzosek (30 HP) na dwa cięcia — maczeta to narzędzie, nie główna broń (GATE0_PLAN.md E2 M1);
+			# deski i drzwi dalej 30 (tyle samo ciosów co wcześniej); zamach cichy, trafienie w ciało 0,6 jak zimny strzał M-83 (M2)
+			"damage": 22.0, "knock": 60.0, "reach": 22.0, "arc_deg": 60.0,
+			"struct_damage": 30.0, "n_min": 0.0, "n_max": 0.0, "hit_noise": 0.6, "mag": 0, "infinite": true,
 			"shake": 0.8, "recoil": 0.0, "flash_size": 0.0, "flash_light": 0.0, "casing": 0,
 			"gun_len": 13.0, "gun_row": 10, "sfx": "maczeta", "sfx_count": 2, "sfx_vol": -6.0,
 		},

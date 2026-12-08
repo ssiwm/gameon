@@ -29,6 +29,7 @@ const MAX_FALL := 620.0
 ## Kroki (0,25 na tick) nie budzą; każdy strzał tak — także pierwszy z zimnej
 ## lufy M-83 (0,6). Przy progu 1,0 pojedyncze strzały M-83 były dla wrogów nieme.
 const MIN_WAKE_NOISE := 0.5
+const BACKSTAB_AWARE_MULT := 1.5     ## maczeta w plecy świadomego wroga (GATE0_PLAN.md E2 M3); śpiący i nieświadomy giną od jednego cięcia
 const SIBLING_WAKE_RADIUS := 140.0
 const DEATH_FX_COLOR_VAR := 0.15
 const BURN_DPS := 8.0
@@ -1482,7 +1483,8 @@ func _is_behind(dir: Vector2) -> bool:
 	return signf(dir.x) != 0.0 and signf(dir.x) == _facing
 
 ## Obrażenia z broni (serwer). Zwraca {hit, dealt, killed, mat}.
-## Maczeta zabija śpiącego albo odwróconego plecami wroga natychmiast i po cichu.
+## Maczeta zabija śpiącego albo nieświadomego wroga (`not active`) natychmiast i po cichu; świadomego od tyłu rani ×1,5 (od 1.7.814).
+## `silent` w wyniku: cichy cios (bez hałasu trafienia, weapon_controller._server_melee).
 func take_hit(info: Dictionary) -> Dictionary:
 	if not NoiseMgr.is_server() or not alive:
 		return {}
@@ -1496,10 +1498,14 @@ func take_hit(info: Dictionary) -> Dictionary:
 	_alert_cd = ALERT_COOLDOWN
 	_beh.on_damaged()
 	_last_attacker = int(info.get("shooter", _last_attacker))          # kto dobił (też od podpalenia) dostaje XP w _die
-	if info.get("backstab", false) and (not active or _is_behind(info["dir"])):
-		dmg = maxf(dmg, hp + 1.0)
-		silent = true
-		info["crit"] = true
+	if info.get("backstab", false):
+		if not active:
+			dmg = maxf(dmg, hp + 1.0)    # śpiący / nieświadomy: jedno ciche cięcie
+			silent = true
+			info["crit"] = true
+		elif _is_behind(info["dir"]):
+			dmg *= BACKSTAB_AWARE_MULT   # świadomy odwrócony plecami: mocniej, ale nie natychmiast (do 1.7.813 też zabijało)
+			info["crit"] = true
 	var exec: float = info.get("execute", 0.0)
 	if exec > 0.0 and hp <= _max_hp * exec:
 		dmg = maxf(dmg, hp + 1.0)        # dobicie: maczeta z ulepszeniem „Executioner”
@@ -1549,7 +1555,7 @@ func take_hit(info: Dictionary) -> Dictionary:
 		_die()
 	else:
 		_beh.on_hit(silent)
-	return {"hit": true, "dealt": dmg, "killed": dead, "mat": mat}
+	return {"hit": true, "dealt": dmg, "killed": dead, "mat": mat, "silent": silent}
 
 # ---------------------------------------------------------------- ogień
 

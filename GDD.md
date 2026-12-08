@@ -167,7 +167,7 @@ Na plecach (widok 3D) wisi przypięty do plecaka; masa (2,6 kg) liczy się w zes
 
 | Broń | Dmg | Szybkość | Hałas | Uwagi |
 |------|-----|----------|-------|-------|
-| **Maczeta** | 30 | szybka | 0 | Ciche zabójstwo od tyłu (instant), rąbie zabite deskami przejścia (2 ciosy; pierwszy wyrąbuje dziurę, przez którą widać) |
+| **Maczeta** | 22 (deski i drzwi 30) | szybka | 0 zamach, 0,6 trafienie w ciało | Ciche zabójstwo śpiącego lub nieświadomego wroga (instant); świadomy od tyłu ×1,5, bez natychmiastowego zabicia. Rąbie zabite deskami przejścia (2 ciosy; pierwszy wyrąbuje dziurę, przez którą widać). Od 1.7.814 (`GATE0_PLAN.md` E2): narzędzie, nie główna broń — w dziennikach 55% zabójstw i 34% obrażeń (1.1: 45%, 1.3: 42%) |
 | **Kilof** (narzędzie, ma każdy) | 55 | wolna | 1 / 2 m | Otwiera zamurowane przejścia, deski i zardzewiałe kratki wentylacji (kratkę bierze też jeden granat, gruz dwa — od 1.7.494), odkopuje gruz zawału (od 1.7.492), ogłusza elitki |
 
 ### 6.4 Ulepszenia broni (przykłady)

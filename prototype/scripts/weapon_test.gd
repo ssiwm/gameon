@@ -1496,6 +1496,10 @@ func _t_upgrades() -> void:
 	lo.hp = 30.0
 	var r_lo := Combat.apply(lo, Combat.make_info(Weapons.MACZETA, mz.damage, lo.global_position, Vector2.RIGHT, 1, "melee", mb))
 	check("MACZETA: wróg na 50% HP dostaje zwykły cios, na 30% ginie od razu", not bool(r_hi["killed"]) and bool(r_lo["killed"]), "50%%: %s, 30%%: %s" % [str(r_hi["killed"]), str(r_lo["killed"])])
+	# E2 M4: pełny zestaw (ostrze + chwyt + kat) nie wraca do jednego cięcia na Trzoska (30 HP, pełne zdrowie powyżej progu dobicia)
+	var full := Weapons.def_build(Weapons.MACZETA, bld(Weapons.MACZETA, ["mc_honed", "mc_long", "mc_exec"]))
+	var trz_hp: float = EnemyDefs.value("trzosek", "hp")
+	check("MACZETA: pełny zestaw części — Trzosek dalej na dwa cięcia (%.1f < %.0f HP)" % [full.damage, trz_hp], full.damage < trz_hp and full.execute_frac < 1.0)
 	free_dummies()
 	await frames(2)
 
@@ -3501,6 +3505,12 @@ func _t_bolt() -> void:
 	await frames(2)
 
 func _t_melee() -> void:
+	var mach: float = Weapons.def(Weapons.MACZETA).damage
+	var hits: Array = []                   # hałas trafienia bronią białą (GATE0_PLAN.md E2 M2)
+	var on_noise := func(amount: float, _pos: Vector2, tag: String) -> void:
+		if tag.begins_with("melee_hit:") and amount > 0.0:
+			hits.append(NoiseMgr.last_noise_amount)      # surowa głośność (bez mnożników trudności) — ustawiona tuż przed sygnałem
+	NoiseMgr.noise_added.connect(on_noise)
 	NoiseMgr.calm()
 	var e := await dummy(14.0, 30.0, "trzosek")
 	e.active = false
@@ -3511,17 +3521,20 @@ func _t_melee() -> void:
 	wc.try_melee()
 	await wait(0.6)
 	check("MACZETA: cios w śpiącego zabija natychmiast", not e.alive)
-	check("MACZETA: zabójstwo ciche (0 Uwagi)", NoiseMgr.level <= lvl_before + 0.01, "uwaga %.2f→%.2f" % [lvl_before, NoiseMgr.level])
+	check("MACZETA: zabójstwo ciche (0 Uwagi, bez hałasu trafienia)", NoiseMgr.level <= lvl_before + 0.01 and hits.is_empty(), "uwaga %.2f→%.2f, trafienia %s" % [lvl_before, NoiseMgr.level, str(hits)])
 	free_dummies()
 	await frames(2)
-	# żywy, zwrócony twarzą do gracza — zwykłe 30
+	# żywy, zwrócony twarzą do gracza — zwykłe obrażenia (22 od 1.7.814, E2 M1) i głośne trafienie
+	check("MACZETA: obrażenia 22 — Trzosek (30 HP) na dwa cięcia", is_equal_approx(mach, 22.0) and mach < EnemyDefs.value("trzosek", "hp"), "%.1f" % mach)
 	var f := await dummy(14.0, 100000.0, "trzosek")
 	f.active = true
 	f._facing = -1.0                       # patrzy na gracza (celujemy w prawo)
 	wc.state = Controller.State.READY
 	wc.try_melee()
 	await wait(0.6)
-	check("MACZETA: cios z przodu w czujnego zadaje 30", absf(dealt(f) - 30.0) < 0.5, "%.1f" % dealt(f))
+	check("MACZETA: cios z przodu w czujnego zadaje %.0f" % mach, absf(dealt(f) - mach) < 0.5, "%.1f" % dealt(f))
+	check("MACZETA: trafienie w ciało hałasuje %.1f (jeden hałas na cios)" % Weapons.def(Weapons.MACZETA).hit_noise,
+		hits.size() == 1 and is_equal_approx(float(hits[0]), 0.6), str(hits))
 	free_dummies()
 	await frames(2)
 	var g := await dummy(14.0, 100000.0, "trzosek")
@@ -3530,9 +3543,15 @@ func _t_melee() -> void:
 	wc.state = Controller.State.READY
 	wc.try_melee()
 	await wait(0.6)
-	check("MACZETA: cios w plecy czujnego = zabójstwo", dealt(g) >= 100000.0 - 0.5 or not g.alive)
+	check("MACZETA: cios w plecy czujnego ×%.1f, bez zabójstwa (od 1.7.814)" % g.BACKSTAB_AWARE_MULT, g.alive and absf(dealt(g) - mach * g.BACKSTAB_AWARE_MULT) < 0.5, "%.1f" % dealt(g))
 	free_dummies()
 	await frames(2)
+	hits.clear()
+	wc.state = Controller.State.READY
+	wc.try_melee()                         # zamach w powietrze: bez hałasu trafienia
+	await wait(0.6)
+	check("MACZETA: zamach w powietrze nie robi hałasu trafienia", hits.is_empty(), str(hits))
+	NoiseMgr.noise_added.disconnect(on_noise)
 	# W6b: tępe ostrze liczy obrażenia lokalnie. Do 1.7.470 serwer mnożył wspólną definicję z rejestru (Weapons.def_build), więc każdy
 	# kolejny cios był słabszy, a naostrzenie nie wracało do 30.
 	var rel0: int = Settings.reliability_idx
@@ -3548,10 +3567,10 @@ func _t_melee() -> void:
 		per_hit.append(snappedf(hp0 - h.hp, 0.01))
 		await wait(0.3)
 	Settings.reliability_idx = rel0
-	var dull := 30.0 * Profile.edge_mult(50.0)
-	check("MACZETA: ostrze 50%% — trzy ciosy po %.1f, naostrzona znów 30, definicja w rejestrze 30 (%s, def %.2f)" % [dull, str(per_hit), Weapons.def(Weapons.MACZETA).damage],
-		absf(float(per_hit[0]) - dull) < 0.1 and absf(float(per_hit[2]) - dull) < 0.1 and absf(float(per_hit[3]) - 30.0) < 0.1
-		and Weapons.def(Weapons.MACZETA).damage == 30.0)
+	var dull := mach * Profile.edge_mult(50.0)
+	check("MACZETA: ostrze 50%% — trzy ciosy po %.1f, naostrzona znów %.0f, definicja w rejestrze %.0f (%s, def %.2f)" % [dull, mach, mach, str(per_hit), Weapons.def(Weapons.MACZETA).damage],
+		absf(float(per_hit[0]) - dull) < 0.1 and absf(float(per_hit[2]) - dull) < 0.1 and absf(float(per_hit[3]) - mach) < 0.1
+		and Weapons.def(Weapons.MACZETA).damage == mach)
 	free_dummies()
 	await frames(2)
 
@@ -4130,6 +4149,11 @@ func _net_invalid_requests(cp: CharacterBody2D, cid: int, e: Node) -> void:
 	e._facing = -1.0                       # twarzą do klienta — bez ciosu w plecy
 	var hp0: float = e.hp
 	var shots0 := int(cp.weapons.srv_shots)
+	var mhits: Array = []                  # hałas trafienia maczetą liczy serwer także dla ciosu klienta (GATE0_PLAN.md E2 M2)
+	var on_mh := func(amount: float, _pos: Vector2, tag: String) -> void:
+		if tag == "melee_hit:maczeta":
+			mhits.append(amount)
+	NoiseMgr.noise_added.connect(on_mh)
 	_net_invalid_stage = 0
 	_net_invalid_phase.rpc_id(cid)
 	var w8 := 0.0
@@ -4144,6 +4168,7 @@ func _net_invalid_requests(cp: CharacterBody2D, cid: int, e: Node) -> void:
 		w8 += 0.1
 	await wait(0.3)
 	var mach_dmg: float = hp1 - e.hp
+	NoiseMgr.noise_added.disconnect(on_mh)
 	var bad_proj := 0
 	for b in get_tree().current_scene.get_children():
 		if b is Projectile and not (b as Node2D).global_position.is_finite():
@@ -4160,6 +4185,7 @@ func _net_invalid_requests(cp: CharacterBody2D, cid: int, e: Node) -> void:
 		_net_invalid_stage >= 1 and pick_dmg >= pick * 0.69 and pick_dmg <= pick * 2.0 + 0.5)
 	check("sieć: seria 6 ciosów maczetą — serwer przyjmuje 1–2 (obrażenia %.1f, cios %.0f)" % [mach_dmg, mach],
 		mach_dmg >= mach * 0.69 and mach_dmg <= mach * 2.0 + 0.5)
+	check("sieć: cios maczetą klienta w czujnego wroga hałasuje na serwerze — raz na przyjęty cios (%d)" % mhits.size(), mhits.size() >= 1 and mhits.size() <= 2, str(mhits))
 	check("sieć: strzały z wylotem NaN, kierunkiem NaN / zerowym i rozrzutem INF odrzucone (przyjęte %d, pociski z NaN %d), prawidłowy po nich przyjęty (%d)" % [shots_bad, bad_proj, shots_ok],
 		shots_bad == 0 and bad_proj == 0 and shots_ok == 1)
 

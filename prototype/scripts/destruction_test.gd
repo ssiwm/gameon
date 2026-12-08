@@ -705,7 +705,7 @@ func _barriers() -> void:
 		and space.intersect_ray(PhysicsRayQueryParameters2D.create(a, b, 1 | 256)).is_empty() and not level._is_sound_solid(cell.x, cell.y) and level.sound_grid._open(cell))
 	var h0 := float(gr.hp)
 	var rb := _hit(gr, Weapons.P64, 20.0, "bullet", mid)
-	var rm := _hit(gr, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).damage, "melee", mid)
+	var rm := _hit(gr, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).world_damage(), "melee", mid)
 	check("kratka: kula i maczeta odbijają się bez obrażeń", not bool(rb.get("hit")) and not bool(rm.get("hit")) and float(gr.hp) == h0)
 	var swings := 0
 	while is_instance_valid(gr) and not gr.is_queued_for_deletion() and swings < 5:
@@ -741,7 +741,7 @@ func _barriers() -> void:
 	pl = _barrier("DPlanks2", base)
 	swings = 0
 	while is_instance_valid(pl) and not pl.is_queued_for_deletion() and swings < 5:
-		_hit(pl, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).damage, "melee", pm)
+		_hit(pl, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).world_damage(), "melee", pm)
 		swings += 1
 	check("deski: maczeta rozbija (%d ciosy, cicho jak cios)" % swings, swings == 2)
 	await _frames(0.15)
@@ -907,7 +907,7 @@ func _holes() -> void:
 	if is_instance_valid(p2):
 		p2.queue_free()
 	var p3 := _barrier("DHoles3", base)
-	_hit(p3, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).damage, "melee", Vector2(base.x, base.y - 40.0))
+	_hit(p3, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).world_damage(), "melee", Vector2(base.x, base.y - 40.0))
 	await _frames(Breakable.SPLAT_GAP + 0.05)
 	check("dziury: maczeta wyrąbuje dziurę (%d)" % int(p3.hole_total), int(p3.hole_total) == 1)
 	p3.queue_free()
@@ -1301,7 +1301,7 @@ func _swings(w: Node2D, wid: int, cap: int) -> int:
 	var n := 0
 	var at: Vector2 = w.call("body_center")
 	while not _gone(w) and n < cap:
-		_hit(w, wid, Weapons.def(wid).damage, "melee", at)
+		_hit(w, wid, Weapons.def(wid).world_damage(), "melee", at)      # jak _server_melee: w element otoczenia `world_damage` (E2)
 		n += 1
 	return n
 
@@ -1392,7 +1392,7 @@ func _doors() -> void:
 	# metalowe: maczeta i kule bez ubytku, komunikat o kilofie; kilof rozbija, jeden granat też
 	var mc: Vector2 = dm.call("body_center")
 	var hp0 := float(dm.hp)
-	var rmz := _hit(dm, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).damage, "melee", mc)
+	var rmz := _hit(dm, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).world_damage(), "melee", mc)
 	_hit(dm, Weapons.M83, 20.0, "bullet", mc)
 	_hit(dm, Weapons.SRUT8, 10.0, "bullet", mc)
 	var txt := String(Msg.live("barrier.Door3").get("text", ""))
@@ -1457,7 +1457,7 @@ func _doors() -> void:
 	dw = level.get_node_or_null("Door1")
 	var full := (1 << 4) - 1
 	var low := Vector2(float(cw) * 16.0 + 8.0, float(rb_w) * 16.0 + 8.0)
-	_hit(dw, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).damage, "melee", low)
+	_hit(dw, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).world_damage(), "melee", low)
 	await _frames(0.1)
 	var bm := int(dw.call("band_mask"))
 	check("drewniana brama: cios maczety w dolny pas go odłupuje (maska %s z %s), ruch zamknięty, dźwięk przez szczelinę" % [String.num_int64(bm, 2), String.num_int64(full, 2)],
@@ -1465,7 +1465,7 @@ func _doors() -> void:
 	level.reset_breakables()
 	await _frames(0.1)
 	dw = level.get_node_or_null("Door1")
-	var mwant := ceili(90.0 / Weapons.def(Weapons.MACZETA).damage)
+	var mwant := ceili(90.0 / Weapons.def(Weapons.MACZETA).world_damage())
 	var msw := _swings(dw, Weapons.MACZETA, 10)
 	await _frames(0.15)
 	check("drewniana brama: maczeta wyważa (%d ciosów, oczekiwane %d), przejście otwarte" % [msw, mwant],
@@ -1483,7 +1483,7 @@ func _doors() -> void:
 	if ds != null:
 		var sc: Vector2 = ds.call("body_center")
 		var rpk := _hit(ds, Weapons.KILOF, Weapons.def(Weapons.KILOF).damage, "melee", sc)
-		_hit(ds, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).damage, "melee", sc)
+		_hit(ds, Weapons.MACZETA, Weapons.def(Weapons.MACZETA).world_damage(), "melee", sc)
 		_hit(ds, Weapons.M83, 20.0, "bullet", sc)
 		var stxt := String(Msg.live("barrier.Door2").get("text", ""))
 		check("zbrojone: kilof, maczeta i kula bez ubytku (%.0f / 400 HP), komunikat „%s”" % [float(ds.hp), stxt],
