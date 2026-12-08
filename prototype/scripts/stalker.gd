@@ -47,6 +47,15 @@ const REACH_SLACK := 6.0       ## o tyle gracz może się wycofać w trakcie zap
 const MISS_COOLDOWN := 1.5     ## = ATTACK_COOLDOWN: unik nie może dawać szybszego kolejnego ciosu niż trafienie (FUN_PLAN.md D4)
 const CLOSE_CALL_R := 22.0     ## px ponad zasięg ciosu (z tolerancją): tak blisko chybiony człowiek „uciekł o włos" (FUN_PLAN.md P0.1)
 const CLOSE_CALL_GAP := 5.0    ## s: seria pudeł w jednego gracza to jedna ucieczka
+## Wypad w ciosie (GATE0_PLAN.md E1 S1): po zapowiedzi doskakuje do celu o LUNGE px (× `Difficulty` „stalker_lunge”) — w dziennikach
+## 1.2 trafiał 10% zamachów, bo przez 0,55 s zapowiedzi gracz odchodził o ~52 px przy zasięgu 14 + 6. Teraz ratuje ucieczka zaczęta
+## z początkiem zapowiedzi, przysiad poza zasięgiem albo Q (S2), a nie krok w ostatniej chwili.
+const LUNGE := 16.0
+const LUNGE_DY := 20.0          ## px: wypad tylko do celu na tym samym poziomie
+const LUNGE_GAP := 4.0          ## px: zatrzymuje się tyle przed celem
+const WALL_MASK := 1            ## Combat.LAYER_WORLD — wypad nie przechodzi przez ścianę ani deski
+## Cios przerwany przez Q (GATE0_PLAN.md E1 S2): tyle s cofa się i nie zaczyna nowej zapowiedzi.
+const BAIT_RETREAT := 1.0
 ## Trafienie: spowolnienie na HIT_SLOW_TIME s zawsze, zatrzymanie na HIT_STAGGER s najwyżej raz na STAGGER_COOLDOWN s.
 ## Bez tego limitu strzał co 0,6 s trzymał go w miejscu bez końca (test `--stalkertest`: 1 px z 200 w 10 s).
 const HIT_SLOW_TIME := 1.2
@@ -95,6 +104,8 @@ var awake := false
 var target_pos := Vector2.ZERO
 ## Ucieczki o włos od wczytania mapy (serwer; licznik dla `--stalkertest`).
 var close_calls := 0
+## Ciosy przerwane przez Q od wczytania mapy (serwer; licznik dla `--stalkertest`, GATE0_PLAN.md E1 S2).
+var baits := 0
 ## Zapowiedź ataku trwa (synchronizowane, żeby klient grał sygnał i rysował błysk)
 var winding := false
 var visual_attack_seq := 0
@@ -163,6 +174,7 @@ func _ready() -> void:
 		_x_max = lvl.bounds.end.x - 40.0
 	visible = false
 	_last_aud_pos = global_position
+	NoiseMgr.lure_used.connect(_on_lure_used)                # serwer: Q w trakcie zapowiedzi przerywa cios (S2)
 	if Sprites.has(Sprites.enemy_sheet("stalker")):
 		_spr = Sprites.attach(self, Sprites.enemy_sheet("stalker"))
 	_overlay = Lights.add_overlay(self)
@@ -645,13 +657,14 @@ func _tick_windup(delta: float) -> void:
 	if NoiseMgr.has_network() and NoiseMgr.is_server():
 		_visual_attack.rpc(visual_attack_seq, _visual_target_y, _grab_face)
 	_windup_target = null
-	# cios trafia tylko jeśli gracz nie zdążył odejść poza zasięg (+ mała tolerancja)
+	_lunge(pp)
+	# cios trafia tylko jeśli gracz nie zdążył odejść poza zasięg (+ mała tolerancja) — po wypadzie (S1)
 	if pp != null and is_instance_valid(pp) and not pp.dead \
 			and global_position.distance_to(pp.global_position) <= _reach_for(pp) + REACH_SLACK:
 		print("[STALKER] attack player %d (noise NOT raised)" % pp.display_id)
 		SessionLog.event("stalker", {"what": "swing_hit", "noise": roundi(NoiseMgr.level), "target": "P%d" % int(pp.display_id), "bot": bool(pp.is_bot)})
-		# Atak nie podnosi hałasu (GDD §8.5). Obrażenia idą do właściciela postaci.
-		pp.deliver_hit(1, global_position, "stalker")
+		# Atak nie podnosi hałasu (GDD §8.5). Obrażenia idą do właściciela postaci; serca wg trudności (S3: EASY 1, NORMAL 2, HARD 3).
+		pp.deliver_hit(hit_damage(), global_position, "stalker")
 		# cofnij się, dając graczowi okno na decyzję
 		_retreat_timer = 0.8
 		var away := (global_position - pp.global_position).normalized()
@@ -668,6 +681,61 @@ func _tick_windup(delta: float) -> void:
 		if pp != null and is_instance_valid(pp) and not pp.is_bot and not pp.dead \
 				and global_position.distance_to(pp.global_position) <= _reach_for(pp) + REACH_SLACK + CLOSE_CALL_R:
 			_close_call(pp)
+
+## Cel trwającej zapowiedzi ciosu (serwer; null bez zapowiedzi) — bot z Q (player._bot_bait_stalker, E1 S6).
+func windup_target() -> Node2D:
+	return _windup_target if _windup > 0.0 and _windup_target != null and is_instance_valid(_windup_target) else null
+
+## Serca, które zabiera trafienie (GATE0_PLAN.md E1 S3): w dziennikach Stalker dawał 5% upadków — cios za jedno serce nic nie kosztował.
+func hit_damage() -> int:
+	return maxi(1, roundi(Difficulty.m("stalker_dmg")))
+
+## Wypad w ciosie (S1, serwer): doskok w poziomie w stronę celu o LUNGE px × trudność, tylko na tym samym poziomie, nie dalej niż
+## LUNGE_GAP przed celem i nie przez ścianę albo deski (promień po warstwie świata). Klient dostaje nową pozycję w zwykłej synchronizacji.
+func _lunge(pp: Node2D) -> void:
+	var reach := LUNGE * Difficulty.m("stalker_lunge")
+	if reach <= 0.0 or pp == null or not is_instance_valid(pp) or pp.dead:
+		return
+	var d := pp.global_position - global_position
+	if absf(d.y) > LUNGE_DY or absf(d.x) <= LUNGE_GAP:
+		return
+	var dir := signf(d.x)
+	var to_x := global_position.x + dir * minf(reach, absf(d.x) - LUNGE_GAP)
+	var eye := Vector2(0.0, -15.0)
+	var q := PhysicsRayQueryParameters2D.create(global_position + eye, Vector2(to_x, global_position.y) + eye, WALL_MASK)
+	var hit := get_world_2d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		to_x = float((hit["position"] as Vector2).x) - dir * 8.0
+		if signf(to_x - global_position.x) != dir:
+			return
+	global_position.x = clampf(to_x, _x_min, _x_max)
+
+## Q przerywa zapowiedź (S2, serwer): udane Przesterowanie (nie „zwietrzałe” — tylko ono emituje `lure_used`) w trakcie zapowiedzi
+## odwołuje cios — sprzężenie w eterze go płoszy. Cofa się, przez BAIT_RETREAT s nie zaczyna nowej zapowiedzi, a potem idzie na wabik
+## (przytrzymanie `NoiseMgr.LURE_LOCK` w `_physics_process`). Q kolegi daleko — Stalker odchodzi od celu; Q celu — zostaje na miejscu
+## wabika, a cel ma czas uciec. Dziennik `stalker` `baited` (target, by), `player_stats[by].saves`, gdy uratował kogoś innego.
+func _on_lure_used(by: Node) -> void:
+	if not NoiseMgr.is_server() or _windup <= 0.0:
+		return
+	var pp := _windup_target
+	_windup = 0.0
+	_windup_target = null
+	winding = false
+	_attack_timer = ATTACK_COOLDOWN * Difficulty.m("stalker_cd")
+	_retreat_timer = BAIT_RETREAT
+	baits += 1
+	var row := {"what": "baited", "noise": roundi(NoiseMgr.level)}
+	if pp != null and is_instance_valid(pp):
+		global_position += (global_position - pp.global_position).normalized() * RETREAT_DIST
+		row["target"] = "P%d" % int(pp.display_id)
+		row["bot"] = bool(pp.is_bot)
+	if by != null and is_instance_valid(by) and by.get("display_id") != null:
+		row["by"] = "P%d" % int(by.display_id)
+	print("[STALKER] swing baited off by overcharge")
+	SessionLog.event("stalker", row)
+	var m: Node = get_tree().current_scene.get("mission") if get_tree().current_scene else null
+	if m != null and m.has_method("note_save") and pp != null and is_instance_valid(pp) and by != null and by != pp:
+		m.note_save(by)
 
 ## Ucieczka o włos (serwer): człowiek wyszedł z zasięgu w ostatniej chwili. Efekt u niego (player.deliver_close_call), licznik na karcie wyniku.
 var _close_at := {}                ## nazwa gracza → czas ostatniej ucieczki (s, zegar silnika)

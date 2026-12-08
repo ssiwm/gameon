@@ -198,7 +198,7 @@ def group_report(attempts, n_sessions):
     pl = Counter()
     for a in attempts:
         for p in (a["end"].get("players") or {}).values():
-            for k in ("escapes", "lures", "revives"):
+            for k in ("escapes", "lures", "revives", "saves"):
                 pl[k] += int(p.get(k, 0))
     r["rewards"] = {"silent_kept": {m: "%d/%d" % (v[1], v[0]) for m, v in sorted(silent.items())},
                     "strongboxes": boxes, "strongboxes_per_attempt": rate(boxes, len(attempts)), "players": dict(pl)}

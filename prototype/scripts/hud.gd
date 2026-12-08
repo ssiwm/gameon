@@ -1752,14 +1752,29 @@ func _teammate_hunted() -> String:
 			return p.label()
 	return ""
 
+## Stalker zapowiada cios w lokalnego gracza, a drużyna ma ładunek Q (GATE0_PLAN.md E1 S4): Q przerywa zapowiedź (stalker._on_lure_used).
+## Klient nie zna celu zapowiedzi, więc „we mnie” = zapowiedź trwa, a ja stoję w zasięgu ciosu z wypadem (STRIKE_ON_ME_PX).
+const STRIKE_ON_ME_PX := 44.0
+func _strike_on_me() -> bool:
+	if _player == null or _player.dead or NoiseMgr.overcharge_charges <= 0:
+		return false
+	var st := _stalker()
+	if st == null or not st.visible or not bool(st.get("winding")):
+		return false
+	var d: Vector2 = _player.global_position - st.global_position
+	return absf(d.x) <= STRIKE_ON_ME_PX and absf(d.y) <= 24.0
+
 ## Ostrzeżenie przed karą (GDD §8.1): niepokój ZANIM ON się obudzi.
 func _drive_warning() -> void:
 	var awake: bool = NoiseMgr.stalker_awake
 	var uneasy: bool = (not awake) and NoiseMgr.level >= NoiseMgr.UNEASY_THRESHOLD
 	var hunted := _teammate_hunted() if awake else ""
-	if awake and NoiseMgr.lure_left > 0.0:
+	if _strike_on_me():
+		Msg.hold("hud.noise.strike", Msg.Ch.ALERT, tr("He's about to strike!"),
+			{"sub": Actions.fmt(tr("{overcharge} now — the lure breaks his swing")), "style": Msg.Style.DANGER, "prio": 80, "icon": "beast:stalker"})
+	elif awake and NoiseMgr.lure_left > 0.0:
 		Msg.hold("hud.noise.lured", Msg.Ch.ALERT, tr("He's chasing the lure · %d s") % ceili(NoiseMgr.lure_left),
-			{"sub": tr("Move now — new noise won't turn him until the lure runs out"), "style": Msg.Style.SUCCESS, "prio": 62, "icon": "hud:lure"})
+			{"sub": tr("New noise won't turn him until the lure runs out — shoot now, or move"), "style": Msg.Style.SUCCESS, "prio": 62, "icon": "hud:lure"})
 	elif hunted != "":
 		Msg.hold("hud.noise.hunted", Msg.Ch.ALERT, tr("He's on %s!") % hunted,
 			{"sub": Actions.fmt(tr("{overcharge} lures him away from them")), "style": Msg.Style.DANGER, "prio": 70, "icon": "beast:stalker"})

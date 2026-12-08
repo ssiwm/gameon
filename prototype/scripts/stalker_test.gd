@@ -7,6 +7,10 @@ extends Node
 ## 2. Teren: na zwykłym gruncie, w wodzie i w błocie biegnący gracz jest szybszy od Stalkera.
 ## 3. Po ciosie: o ile się cofa i po jakim czasie zamachuje się znowu (pomiar, bez progu — pytanie do playtestu).
 ## 4. Bot: zapowiedź zamachu wystarcza mu na odskok — nie stoi w zasięgu ciosu jak cel (GDD §16.3 „reaguje na stalkera”).
+## 5. Wypad (GATE0_PLAN.md E1 S1): krok poza zasięg w ostatniej chwili już nie ratuje, ucieczka z początku zapowiedzi tak;
+##    trafienie zabiera serca wg trudności (S3).
+## 6. Q przerywa zapowiedź (S2): udane Q odwołuje cios, gracz cały, licznik `baits`; „zwietrzałe” Q nie przerywa.
+## 7. Bot z Q (S6): Stalker zapowiada cios w człowieka obok bota, drużyna ma 2 ładunki — bot przesterowuje i cios przepada.
 ##
 ## Mapa 1.3 (ma Stalkera, długi pas wody i błoto). Zwykli wrogowie i gniazda są usuwani, bot i Dyrektor grozy stoją —
 ## każdy obcy hałas zmieniłby cel Stalkera. Wynik: linie [STALKER-TEST] i kod wyjścia (0 = OK) — nadaje się do CI.
@@ -50,6 +54,9 @@ func run(m: Node2D) -> void:
 	if int(ground.get("len", 0)) >= 16:
 		await _measure_fire(ground)
 		await _measure_after_hit(ground)
+		await _measure_lunge(ground)
+		await _measure_bait(ground)
+		await _measure_bot_bait(ground)
 		await _measure_bot_dodge(ground)
 	await _measure_terrain(ground)
 	_finish()
@@ -104,6 +111,8 @@ func _walkable(c: int, r: int, surfaces: Array) -> bool:
 	return true
 
 func _place_player(pos: Vector2) -> void:
+	if player.dead:
+		player._do_revive()                            # cios za 2 serca (E1 S3) potrafi położyć gracza w poprzednim pomiarze
 	player.global_position = pos
 	player.velocity = Vector2.ZERO
 
@@ -129,6 +138,9 @@ func _wake(target: Vector2) -> void:
 
 func _sleep() -> void:
 	NoiseMgr.level = 0.0
+	NoiseMgr.lure_left = 0.0                         # wabik z pomiaru 6 nie może trzymać Stalkera w następnych
+	NoiseMgr._q_log.clear()
+	NoiseMgr.overcharge_charges = 2
 	NoiseMgr.stalker_awake = false
 	stalker.awake = false
 
@@ -159,6 +171,7 @@ func _measure_fire(ground: Dictionary) -> void:
 	_place_player(p0)
 	_place_stalker(s0)
 	_wake(p0)
+	player.hp = 6                                     # serca ponad MAX_HP (apteczki, STACK_HP): dwa ciosy po 2 serca (E1 S3) nie kładą gracza
 	var hp0: int = player.hp
 	var noise0 := NoiseMgr.level
 	var st := {"next": 0.0, "windups": 0, "was": false}
@@ -241,6 +254,119 @@ func _measure_after_hit(ground: Dictionary) -> void:
 	if float(st["hit_t"]) >= 0.0:
 		info("po ciosie: cofnięcie %.0f px, odstęp od gracza %.0f px, następny zamach po %s" % [
 			float(st["retreat"]), float(st["gap"]), ("%.1f s" % (float(st["next_t"]) - float(st["hit_t"]))) if float(st["next_t"]) >= 0.0 else "ponad %.0f s" % (8.0 - float(st["hit_t"]))])
+	_sleep()
+	await _frames(0.2)
+
+# ---------------------------------------------------------------- 5. wypad i obrażenia (GATE0_PLAN.md E1 S1, S3)
+
+## Zapowiedź w gracza stojącego tuż przy Stalkerze; tuż przed ciosem gracz „robi krok” na `step_to` px od Stalkera.
+## Zwraca {hit, hp_lost, lunge} — o ile Stalker doskoczył w ciosie.
+func _strike_at(ground: Dictionary, step_to: float, step_left := 0.08) -> Dictionary:
+	var s0: Vector2 = (ground["a"] as Vector2) + Vector2(60, 0)
+	_place_player(s0 + Vector2(10, 0))
+	await _frames(0.2)
+	player.hp = player.max_hp()
+	player._invuln = 0.0
+	_place_stalker(s0)
+	_wake(s0 + Vector2(10, 0))
+	var st := {"hp": int(player.hp), "stepped": false, "from": Vector2.ZERO, "lunge": 0.0, "done": false}
+	await _frames(2.0, func(_t: float, _dt: float) -> void:
+		if bool(st["done"]):
+			return
+		if stalker.winding and not bool(st["stepped"]) and float(stalker._windup) <= step_left:
+			st["stepped"] = true
+			st["from"] = stalker.global_position
+			_place_player(stalker.global_position + Vector2(step_to, 0))
+		elif bool(st["stepped"]) and not stalker.winding:
+			st["done"] = true
+			st["lunge"] = absf(stalker.global_position.x - (st["from"] as Vector2).x))
+	_sleep()
+	await _frames(0.2)
+	return {"hit": int(player.hp) < int(st["hp"]), "hp_lost": int(st["hp"]) - int(player.hp), "lunge": float(st["lunge"]), "stepped": bool(st["stepped"])}
+
+func _measure_lunge(ground: Dictionary) -> void:
+	var reach: float = stalker.REACH_STAND + stalker.REACH_SLACK
+	var late: Dictionary = await _strike_at(ground, reach + stalker.LUNGE - 6.0)
+	check("wypad: krok na %.0f px w ostatniej chwili nie ratuje (bez wypadu zasięg %.0f px) — doskok %.0f px, trafiony %s" % [
+		reach + stalker.LUNGE - 6.0, reach, float(late["lunge"]), late["hit"]], bool(late["stepped"]) and bool(late["hit"]))
+	check("trafienie Stalkera na NORMAL zabiera %d serca (stracił %d)" % [stalker.hit_damage(), int(late["hp_lost"])],
+		stalker.hit_damage() == 2 and int(late["hp_lost"]) == 2)
+	var early: Dictionary = await _strike_at(ground, reach + stalker.LUNGE + 14.0)
+	check("wypad: ucieczka na %.0f px chybia (trafiony %s)" % [reach + stalker.LUNGE + 14.0, early["hit"]], bool(early["stepped"]) and not bool(early["hit"]))
+	var lvl := Difficulty.level
+	var dmg := []
+	for l in [Difficulty.Level.EASY, Difficulty.Level.NORMAL, Difficulty.Level.HARD]:
+		Difficulty.level = l
+		dmg.append(stalker.hit_damage())
+	Difficulty.level = lvl
+	check("serca za trafienie wg trudności EASY / NORMAL / HARD = %s" % str(dmg), dmg == [1, 2, 3])
+
+# ---------------------------------------------------------------- 6. Q przerywa zapowiedź (S2)
+
+## Zapowiedź w gracza; w jej połowie Q daleko od Stalkera. `stale` — drugie Q w tym samym miejscu (zwietrzałe) nie przerywa.
+func _bait_once(ground: Dictionary, q_at: Vector2) -> Dictionary:
+	var s0: Vector2 = (ground["a"] as Vector2) + Vector2(60, 0)
+	_place_player(s0 + Vector2(10, 0))
+	await _frames(0.2)
+	player.hp = player.max_hp()
+	player._invuln = 0.0
+	_place_stalker(s0)
+	_wake(s0 + Vector2(10, 0))
+	var baits0: int = stalker.baits
+	var st := {"hp": int(player.hp), "q": false, "winding_after": true, "ok": false}
+	await _frames(2.0, func(_t: float, _dt: float) -> void:
+		if stalker.winding and not bool(st["q"]) and float(stalker._windup) <= float(stalker._windup_duration) * 0.5:
+			st["q"] = true
+			st["ok"] = NoiseMgr.use_overcharge(q_at, player)
+			st["winding_after"] = stalker.winding)
+	var out := {"q": bool(st["q"]) and bool(st["ok"]), "cancelled": not bool(st["winding_after"]), "hit": int(player.hp) < int(st["hp"]),
+		"baits": int(stalker.baits) - baits0, "lure": NoiseMgr.lure_left}
+	return out
+
+func _measure_bait(ground: Dictionary) -> void:
+	var far: Vector2 = (ground["b"] as Vector2)
+	var r: Dictionary = await _bait_once(ground, far)
+	check("Q w połowie zapowiedzi przerywa cios: przerwany %s, gracz trafiony %s, licznik +%d, wabik %.0f s" % [
+		r["cancelled"], r["hit"], int(r["baits"]), float(r["lure"])], bool(r["q"]) and bool(r["cancelled"]) and not bool(r["hit"]) and int(r["baits"]) == 1)
+	NoiseMgr.lure_left = 0.0                          # drugie Q w tym samym miejscu — zwietrzałe (`_q_log` zostaje)
+	NoiseMgr.overcharge_charges = 2
+	var s: Dictionary = await _bait_once(ground, far)
+	check("„zwietrzałe” Q nie przerywa ciosu: przerwany %s, trafiony %s" % [s["cancelled"], s["hit"]], bool(s["q"]) and not bool(s["cancelled"]) and bool(s["hit"]))
+	_sleep()
+	await _frames(0.2)
+
+# ---------------------------------------------------------------- 7. bot z Q (S6)
+
+func _measure_bot_bait(ground: Dictionary) -> void:
+	var bot: CharacterBody2D = null
+	for p in get_tree().get_nodes_in_group("players"):
+		if p.is_bot:
+			bot = p
+	if bot == null:
+		check("bot w drużynie do testu Q", false)
+		return
+	var s0: Vector2 = (ground["a"] as Vector2) + Vector2(60, 0)
+	_place_player(s0 + Vector2(10, 0))
+	await _frames(0.2)
+	player.hp = player.max_hp()
+	player._invuln = 0.0
+	bot.global_position = s0 + Vector2(10.0 + player.BOT_BAIT_PX * 0.5, 0)
+	bot.velocity = Vector2.ZERO
+	bot.set_physics_process(true)
+	bot.set_process(true)
+	NoiseMgr.overcharge_charges = 2
+	var charges0 := NoiseMgr.overcharge_charges
+	_place_stalker(s0)
+	_wake(s0 + Vector2(10, 0))
+	var baits0: int = stalker.baits
+	var hp0: int = player.hp
+	await _frames(1.5)
+	check("bot przesterowuje, gdy Stalker zapowiada cios w człowieka obok: przerwane %d, ładunki %d → %d, gracz stracił %d" % [
+		int(stalker.baits) - baits0, charges0, NoiseMgr.overcharge_charges, hp0 - int(player.hp)],
+		int(stalker.baits) - baits0 >= 1 and NoiseMgr.overcharge_charges < charges0 and int(player.hp) == hp0)
+	bot.set_physics_process(false)
+	bot.set_process(false)
+	bot.global_position = Vector2(-4000, -4000)
 	_sleep()
 	await _frames(0.2)
 

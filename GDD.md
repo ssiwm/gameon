@@ -286,6 +286,10 @@ względem tabel powyżej — **wartości z kodu są nadrzędne** (`scripts/weapo
 
 - **Nie da się go zabić.** HP ∞. Trafienie spowalnia go na 1,2 s (do 40% prędkości) i zatrzymuje na 0,7 s, ale zatrzymanie działa najwyżej raz na 3 s — ostrzałem kupuje się czas, nie unieruchamia go.
 - Aktywuje się, gdy Poziom Uwagi misji przekroczy próg (start: 60/100).
+- **Cios kosztuje (od 1.7.813, `GATE0_PLAN.md` E1):** zapowiedź 0,55 s, potem **wypad** — doskok do celu o 16 px (EASY ×0,5, HARD ×1,3), w poziomie,
+  na tym samym poziomie i nie przez ścianę ani deski. Krok poza zasięg w ostatniej chwili już nie ratuje; ratuje ucieczka zaczęta z początkiem
+  zapowiedzi, przysiad poza zasięgiem albo **Q, które przerywa zapowiedź** (§8.4). Trafienie zabiera **serca wg trudności: EASY 1, NORMAL 2,
+  HARD 3**. Powód: w dziennikach 1.2 trafiał 10% zamachów za jedno serce i dawał 5% upadków — nie było po co wydawać hałasu.
 - Porusza się poza kadrem (dźwięk z głośników 3D), atakuje znienacka.
 - **Mechanika tropu:** idzie do ostatniego głośnego punktu. Udane przesterowanie (§8.4) przyciąga go do miejsca aktywacji przez maksymalnie 15 s (`NoiseMgr.LURE_LOCK`). W tym czasie ignoruje nowy hałas. Wykrycie światła przerywa działanie wabika, a kolejny udany wabik przenosi źródło dźwięku. Po upływie czasu nasłuchuje przy wabiku do następnego hałasu.
 - **Światło go przyciąga** (latarka na wrogu = śmierć). Ciemność i kucanie = szansa ucieczki. Od 1.7.487 widzi też gracza stojącego w świetle zapalonej lampy misji (znacznik `I`, do 8 m od żarówki, z 12 m, bez ściany) — lampę można zestrzelić: gaśnie, sypie szkłem, hałas mały.
@@ -371,6 +375,11 @@ Sedno poprawki. Problem: pierwotna wersja traktowała hałas jako coś, czego si
 
 - **Ładunek przesterowania:** misja startuje z 2. Regeneracja: +1 co 45 s (albo natychmiast przy wykonaniu celu głównego). Max 3.
 - **Efekt taktyczny:** jeśli Stalker właśnie poluje na kolegę, gracz używa Q *daleko od niego* i Stalker przekierowuje się na gracza-innego-człowieka (albo na podstawiony Wabik). Drużyna zyskuje 20 s.
+- **Q przerywa cios (od 1.7.813, `GATE0_PLAN.md` E1 S2):** udane (nie „zwietrzałe”) Q w trakcie zapowiedzi ciosu odwołuje cios — Stalker się cofa, przez 1 s
+  nie zaczyna nowej zapowiedzi i idzie na wabik. Q kolegi daleko odciąga go od celu, Q samego celu zostawia go na miejscu wabika, a cel ma czas
+  uciec. HUD celu: „He's about to strike! — {overcharge} now”, gdy drużyna ma ładunek; w czasie przytrzymania na wabiku: „shoot now, or move”
+  (nowy hałas go wtedy nie zawraca — okno na strzelanie). Bot przy 2+ ładunkach sam używa Q, gdy Stalker zapowiada cios w człowieka w 120 px od niego.
+  Dziennik: `stalker` `baited` (target, by), `mission_end.players[id].saves`.
 - **Widać, że zadziałało (od 1.7.401, `FUN_PLAN.md` P0.2):** w dziennikach Q użyto 8 razy na 129 misji — skutku nie było widać, a następny strzał kolegi i tak zawracał Stalkera. Teraz udane Q przytrzymuje go 15 s (§7.3), HUD pokazuje „HE TAKES THE BAIT” i odliczanie zamiast „He hears you…”, słychać jego zawracający warkot, a gdy Stalker poluje tuż przy koledze, a gracz ma ładunek, HUD podpowiada „He's on P2! [Q] lures him away from them”. Udane wabiki gracza liczy wyróżnienie BAIT na karcie wyniku.
 - **Dlaczego to jest hook, a nie nerf:** aktywne „przesterowanie" brzmi jak coś, co *ty* robisz celowo — sygnał dla streamera „spróbujcie tego", zamiast statystyki, której się unika.
 
