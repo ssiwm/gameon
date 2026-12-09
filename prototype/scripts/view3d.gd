@@ -5878,7 +5878,10 @@ func _sync_fires() -> void:
 							fr[3] = top
 						fire.position = tube.global_transform * Vector3(0.0, float(fr[3]), 0.0)
 						break
-			var a := clampf(float(src.get("life")) / 3.0, 0.0, 1.0)             # ostatnie 3 s: płomień przygasa
+			# ostatnie 3 s: płomień przygasa. Grupa „flares” jest dla AI tylko źródłem światła (ćma, Pijawka, boss) — `life` ma flara z flare.gd,
+			# a np. flara z --enemytest to goły Node2D: float(null) sypał błędem skryptu co klatkę i przerywał resztę `_sync_fires`
+			var life_v = src.get("life")
+			var a := clampf(float(life_v) / 3.0, 0.0, 1.0) if life_v != null else 1.0
 			fire.scale = Vector3.ONE * lerpf(0.35, 1.0, a)
 			fire.visible = src.is_visible_in_tree()
 		else:
