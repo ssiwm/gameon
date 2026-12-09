@@ -53,6 +53,21 @@ static func set_area(body: Node, size: Vector2, on: bool) -> void:
 	cs.position = Vector2(0.0, -size.y * 0.5)
 	cs.set_deferred("disabled", not on)
 
+## Wysokość strefy trafień (px nad stopami), szerokość i włączenie bez zmian — schylony wysoki wróg pod niską kratą (CLEARANCE_PLAN.md D4,
+## enemy.gd `_squeeze_tick`). Nic nie robi, gdy ciało nie ma strefy albo wysokość już jest taka.
+static func set_height(body: Node, height: float) -> void:
+	if not body.has_meta("hurt_shape"):
+		return
+	var s = body.get_meta("hurt_shape")
+	if not is_instance_valid(s):
+		return
+	var cs := s as CollisionShape2D
+	var r := cs.shape as RectangleShape2D
+	if is_equal_approx(r.size.y, height):
+		return
+	r.size = Vector2(r.size.x, height)
+	cs.position = Vector2(0.0, -height * 0.5)
+
 ## Wyłączenia zapytania: do RID-ów ciał dokłada RID-y ich stref (wróg już przebity albo przewinięty nie trafia drugi raz strefą).
 static func with_areas(ex: Array[RID]) -> Array[RID]:
 	if _area_of.is_empty():

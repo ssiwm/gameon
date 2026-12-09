@@ -19,6 +19,8 @@ extends RefCounted
 ##   claw_barricade  obrażenia ciosu w barykadę (DESTRUCTION_PLAN.md D2): wróg, którego cel albo ślad jest za deskami, podchodzi i bije w nie (`enemy.gd: _barricade_tick`)
 ##   charge    parametry szarży bruisera {min, max, windup, time, mult, cd, crash_stun, damage}; brak = stałe Wołka (enemy_bruiser.gd)
 ##   elite     true = elita (GDD §7.2): pasek HP nad głową od początku spotkania, Dyrektor wypuszcza najwyżej jedną naraz (F4)
+##   tall    model wyższy niż prześwit pod niską kładką (CLEARANCE_PLAN.md): „avoid” omija niższe miejsca, „squeeze” schyla się w nich
+##           (strefa trafień = prześwit, szarża w nie ogłusza); potrzebna wysokość = `hurt_h` (`tall_need`)
 ##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0).
 ##             sound = [rodzina, warianty, dB, wysokość]; pollen = ile cząstek pyłku (Vfx.pollen) zamiast szczątków
 ##   hit_mat  „dust” = trafienie bez krwi, z pyłkiem (Arsenal.Mat.DUST; nie liczy się do wprawy w broni); brak = ciało (FLESH)
@@ -100,6 +102,7 @@ const DEFS := {
 	},
 	# Podsłuchacz (GDD §7.1): stoi nieruchomo i nasłuchuje; zobaczy albo usłyszy — krzyczy i ściąga hordę.
 	"podsluchacz": {
+		"tall": "squeeze",
 		"behavior": "listener",
 		"hp": 35.0, "speed": 0.0, "damage": 0, "windup": 0.9, "reach": 0.0,
 		"cooldown": 6.0, "leap": false, "hear": 170.0, "wake_near": 0.0, "sight": 240.0,
@@ -111,6 +114,7 @@ const DEFS := {
 		"xp": 4, "scrap": 4, "supply": 0.15, "battery": 0.1, "ammo": 0.15, "voice": {"death": ["slepiec_death", 2, -4.0, 1.35], "sleep": ["slepiec_sleep", 3, -6.0, 1.25]},
 	},
 	"wolek": {
+		"tall": "squeeze",
 		"hp": 140.0, "speed": 36.0, "damage": 2, "windup": 0.6, "reach": 20.0,
 		"cooldown": 1.6, "leap": false, "hear": 150.0, "wake_near": 70.0, "sight": 200.0,
 		"behavior": "bruiser", "armor": 3.0, "charge_breaks": ["planks", "door_wood"], "claw_barricade": 20.0,
@@ -125,11 +129,11 @@ const DEFS := {
 	# heal_every s, hold px (tak blisko podchodzi i staje, gdy krzyk jest w przerwie), close px (tak blisko podchodzi, gdy krzyk jest gotowy — w pole `trigger`),
 	# slack px zapasu: stojący rusza dopiero, gdy cel odejdzie dalej niż próg + slack (bez kroku i postoju na zmianę co tik), noise hałas krzyku; po śmierci Trzoski w pobliżu tracą morale jak po śmierci kolegi (pack). `ring_r` skala pierścienia 3D.
 	# `sheet`: zegar animacji Ślepca, bo ma `walk` — arkusz Podsłuchacza (stoi w miejscu) nie ma chodu, więc `Sprites.play` dawał „idle” i model 3D sunął w pozie spoczynku.
-	# `headroom` px: tyle wolnego miejsca nad stopami potrzebuje model 3D (= jego wysokość, enemy3d.gd SPEC `fit`). Ciało ma 32 px, więc nawigacja wpuszczała go pod kładki
-	# 2 kafle nad podłogą (spód 29 px) i deski szły modelowi 3,6 m przez pierś — teraz taka kolumna działa na niego jak ściana (enemy.gd `_headroom_guard`),
-	# Dyrektor nie stawia go tam (director.gd `room_ok`), a pod niższym stropem niż gest widok opuszcza mu dłonie (enemy3d.gd `_cap_hand`).
+	# `tall` (CLEARANCE_PLAN.md): model wyższy niż prześwit pod kładką 2 kafle nad podłogą (29 px) — `tall_need` = `hurt_h` = wysokość modelu. Kapłan „avoid”:
+	# ciało ma 32 px, więc nawigacja wpuszczała go pod kładki i deski szły modelowi 3,6 m przez pierś — niższa kolumna działa na niego jak ściana
+	# (enemy.gd `_headroom_guard`), Dyrektor nie stawia go tam (director.gd `room_ok`). Pozostali wysocy „squeeze” — schylają się (enemy3d.gd `_squeeze_pose`).
 	"kaplan": {
-		"headroom": 44.0,
+		"tall": "avoid",
 		"hp": 350.0, "speed": 42.0, "damage": 1, "windup": 0.5, "reach": 16.0,
 		"cooldown": 1.8, "leap": false, "hear": 220.0, "wake_near": 80.0, "sight": 260.0,
 		"behavior": "priest", "elite": true, "armor": 2.0, "stun_resist": true, "sheet": "slepiec", "ring_r": 102.0, "alert": 0.5,
@@ -143,6 +147,7 @@ const DEFS := {
 	# Rzeźnik (GDD §7.2, F4c): miniboss — ten sam kod co Wołek (zachowanie bruiser) z innymi danymi: cięższa szarża (`charge`: min/max px, windup, time, mult, cd, crash_stun, damage)
 	# przebija zamurowania i deski (`breaks_barricades`; kratka go zatrzymuje), nie rzuca (`throws: false`), nie chwieje się od trafień i ogłuszeń (`stun_resist`), ledwo odrzucany.
 	"rzeznik": {
+		"tall": "squeeze",
 		"hp": 400.0, "speed": 60.0, "damage": 2, "windup": 0.8, "reach": 18.0,
 		"cooldown": 1.8, "leap": false, "hear": 180.0, "wake_near": 70.0, "sight": 240.0,
 		"behavior": "bruiser", "elite": true, "armor": 4.0, "stun_resist": true, "throws": false, "breaks_barricades": true, "claw_barricade": 30.0, "climbs_out": true, "sheet": "wolek",
@@ -154,6 +159,7 @@ const DEFS := {
 	# (`carry_speed`) do swojego domu. Po `devour.time` s od porwania „zjada": gracz wraca na start misji z wyposażeniem początkowym (nie ginie na stałe, GDD §4).
 	# Zabity w tym czasie puszcza ofiarę (min. 3 s do wykrwawienia, można ją podnieść normalnie). Przy żywych graczach bije jak Skoczek.
 	"zerca": {
+		"tall": "squeeze",
 		"hp": 300.0, "speed": 95.0, "damage": 1, "windup": 0.4, "reach": 13.0,
 		"cooldown": 1.1, "leap": true, "hear": 240.0, "wake_near": 60.0, "sight": 280.0,
 		"behavior": "devourer", "elite": true, "fire_shy": true, "stun_resist": true, "sheet": "skoczek", "ring_r": 60.0,
@@ -162,6 +168,15 @@ const DEFS := {
 		"xp": 30, "scrap": 20, "supply": 0.3, "battery": 0.3, "ammo": 0.3, "health": 0.5, "hear_error": 64.0, "voice": {"attack": ["trzosek_attack", 3, -4.0, 0.7], "scream": ["zerca_grab", 2, -2.0, 1.0], "warn": ["zerca_warn", 1, -4.0, 1.0], "death": ["slepiec_death", 2, -2.0, 0.7]},
 	},
 }
+
+## Wysoki wróg (CLEARANCE_PLAN.md): „avoid” — niższe miejsce działa na niego jak ściana (Kapłan), „squeeze” — schyla się w nim i obniża
+## strefę trafień do prześwitu, „” — mieści się wszędzie. Stalker (stalker.gd) jest poza tym: jako jedyny przenika przeszkody (enemy3d.gd `phase`).
+static func tall_mode(kind: String) -> String:
+	return String((DEFS.get(kind, {}) as Dictionary).get("tall", ""))
+
+## Ile miejsca nad stopami (px) potrzebuje wysoki wróg: wysokość modelu, czyli `hurt_h` (pilnuje tego test_proportions.gd); 0 — nie jest wysoki.
+static func tall_need(kind: String) -> float:
+	return value(kind, "hurt_h") if tall_mode(kind) != "" else 0.0
 
 ## Zawartość dla rodzaju nieznanego (np. gniazdo, boss) — puste zamiast błędu.
 static func has(kind: String) -> bool:

@@ -1612,8 +1612,16 @@ func _sync_enemies(delta: float) -> void:
 				e.free()
 				_enemies[id] = [n, null]                  # bez modelu nic nie widać (wszystkie rodzaje mają modele)
 				continue
-			if n.has_method("headroom_at") and float((EnemyDefs.DEFS.get(k, {}) as Dictionary).get("headroom", 0.0)) > 0.0:
-				e.ceiling = Callable(n, "headroom_at")    # wysoki wróg: uniesione ręce pod stropem, nie przez niego (enemy3d `_cap_hand`)
+			# świat wokół modelu (CLEARANCE_PLAN.md): dłonie pod stropem i przed ścianą, schylanie wysokich (enemy3d `_cap_hand`, `_clamp_reach`,
+			# `_squeeze_pose`); Stalker przenika przeszkody — dostaje zajętość kafli do krawędzi przenikania (`cells`, `_phase_update`)
+			if n.has_method("headroom_at"):
+				e.ceiling = Callable(n, "headroom_at")
+			if n.has_method("wall_at"):
+				e.wall = Callable(n, "wall_at")
+			if EnemyDefs.DEFS.has(k):
+				e.body_half = ((EnemyDefs.DEFS[k] as Dictionary).get("size", Vector2(16, 16)) as Vector2).x * 0.5
+			if k == "stalker" and _level != null and _level.has_method("cell_shape"):
+				e.cells = Callable(_level, "cell_shape")
 			_set_layer(e, LAYER_WORLD)
 			_world.add_child(e)
 			_enemies[id] = [n, e]

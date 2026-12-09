@@ -975,10 +975,38 @@ func _deck_thickness(c: int, r: int) -> float:
 	return float(Level3D.DECK_H.get(_ch(c, r), 0.0)) if _is_platform_cell(c, r) else 0.0
 
 ## Wolne miejsce nad stopami (px) w kolumnie punktu `x`: od `feet_y` w górę do spodu pierwszej bryły albo pomostu nad głową, najwyżej `limit`.
-## Kafle bieżące — przegroda, strefa wydobycia i zawał liczą się jak bryła (`_is_solid`). Wysoki wróg (`headroom` w enemy_defs) nie wchodzi
-## tam, gdzie jest mniej miejsca niż jego model (enemy.gd `_headroom_guard`, director.gd `room_ok`), a widok 3D przycina mu nim gest (enemy3d.gd `_cap_hand`).
+## Kafle bieżące — przegroda, strefa wydobycia i zawał liczą się jak bryła (`_is_solid`). Wysoki wróg (`tall` w enemy_defs, CLEARANCE_PLAN.md)
+## omija miejsca niższe niż jego model (enemy.gd `_headroom_guard`, director.gd `room_ok`) albo się w nich schyla i obniża strefę trafień
+## (enemy.gd `_squeeze_tick`); widok 3D przycina nim gest i schyla model (enemy3d.gd `_cap_hand`, `_squeeze_pose`).
 func headroom(x: float, feet_y: float, limit: float) -> float:
 	return room_above(int(floor(x / TILE)), feet_y, limit, _is_solid, _deck_thickness)
+
+## Odległość (px) od `x` do lica pierwszej litej kolumny w stronę `dir` (±1), sprawdzanej w pasie `h0…h1` px nad stopami `feet_y`; własna
+## kolumna się nie liczy (stoi w niej ciało, a strop nad nim to `headroom`), pomosty też nie (cienkie i poziome). Najwyżej `limit`.
+## Widok 3D cofa nią dłonie, głowę i tasak wroga przed ścianą (enemy3d.gd `_wall_shift`: `_arm_off_wall`, `_clamp_head`, `_clamp_blade`).
+func wall_dist(x: float, feet_y: float, h0: float, h1: float, dir: float, limit: float) -> float:
+	return wall_scan(x, feet_y, h0, h1, dir, limit, _is_solid)
+
+## `wall_dist` dla dowolnej siatki (`solid` (c, r) → bryła).
+static func wall_scan(x: float, feet_y: float, h0: float, h1: float, dir: float, limit: float, solid: Callable) -> float:
+	var r_top := int(floor((feet_y - h1) / TILE))
+	var r_bot := int(floor((feet_y - maxf(h0, 0.5)) / TILE))          # wiersz podłogi (stopy na jej wierzchu) się nie liczy
+	var step := 1 if dir > 0.0 else -1
+	var c := int(floor(x / TILE)) + step
+	while true:
+		var face := float(c) * TILE - x if step > 0 else x - float(c + 1) * TILE
+		if face >= limit:
+			return limit
+		for r in range(r_top, r_bot + 1):
+			if solid.call(c, r):
+				return maxf(face, 0.0)
+		c += step
+	return limit
+
+## Kształt kafla (c, r) dla obrazu: 1 — bryła, ułamek 0…1 — pomost tej grubości pod wierzchem kafla (Level3D.DECK_H), 0 — pusto.
+## Efekt przenikania Stalkera (enemy3d.gd `phase`) buduje z niego teksturę zajętości kafli wokół modelu.
+func cell_shape(c: int, r: int) -> float:
+	return 1.0 if _is_solid(c, r) else _deck_thickness(c, r)
 
 ## `headroom` dla dowolnej siatki: `solid` (c, r) → bryła, `deck` (c, r) → grubość pomostu w kaflach (0 = brak). Pomost, na którym stoją stopy, się nie liczy.
 static func room_above(c: int, feet_y: float, limit: float, solid: Callable, deck: Callable) -> float:

@@ -557,6 +557,7 @@ func ai_name() -> String:
 
 ## Jeden tik symulacji serwera: percepcja, decyzja, ruch (stan AI liczy `_phys_tick` po nim).
 func _tick_server(delta: float) -> void:
+	_squeeze_tick()
 	_record_history()
 	_update_facing()
 	_cd = maxf(0.0, _cd - delta)
@@ -636,11 +637,14 @@ func _tick_server(delta: float) -> void:
 	_beh.after_slide()
 	_send_state(delta)
 
-## Wysoki wróg (`headroom` w enemy_defs: px wolnego miejsca, jakiego potrzebuje jego model 3D) nie wchodzi pod niższą kładkę ani strop — kolumna z mniejszym
-## prześwitem działa na niego jak ściana (Kapłan 3,6 m wchodził pod kładki 2 kafle nad podłogą i deski szły mu przez pierś). Blokuje tylko wejście:
-## stojący już pod niską kładką (spadł z półki, odrzut) wychodzi swobodnie. Cel i ślad zostają — stoi na skraju i dalej leczy, krzyczy i wzywa.
+## Wysoki wróg, który omija niskie miejsca (`tall: "avoid"` w enemy_defs; potrzebuje `hurt_h` px — wysokości modelu 3D), nie wchodzi pod niższą kładkę ani
+## strop — kolumna z mniejszym prześwitem działa na niego jak ściana (Kapłan 3,6 m wchodził pod kładki 2 kafle nad podłogą i deski szły mu przez pierś).
+## Blokuje tylko wejście: stojący już pod niską kładką (spadł z półki, odrzut) wychodzi swobodnie. Cel i ślad zostają — stoi na skraju i dalej leczy,
+## krzyczy i wzywa. Rodzaje „squeeze” wchodzą i się schylają (`_squeeze_tick`, enemy3d.gd `_squeeze_pose`).
 func _headroom_guard(delta: float) -> void:
-	var need := float(_def.get("headroom", 0.0))
+	if String(_def.get("tall", "")) != "avoid":
+		return
+	var need := EnemyDefs.tall_need(kind)
 	if need <= 0.0 or absf(velocity.x) < 0.01 or not is_on_floor():
 		return
 	if headroom_at(0.0, need) < need:
@@ -656,6 +660,27 @@ func headroom_at(dx: float, limit: float) -> float:
 	if lvl == null or not lvl.has_method("headroom"):
 		return limit
 	return float(lvl.headroom(global_position.x + dx, global_position.y, limit))
+
+## Odległość (px, najwyżej `limit`) od osi ciała do pierwszej litej kolumny w stronę `dir`, w pasie `h0`…`h1` px nad stopami (level.gd `wall_dist`;
+## pomosty się nie liczą). Widok 3D cofa nią ręce, głowę i tasak sprzed ściany (enemy3d.gd `wall`, `_clamp_reach`).
+func wall_at(dir: float, h0: float, h1: float, limit: float) -> float:
+	var lvl := get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	if lvl == null or not lvl.has_method("wall_dist"):
+		return limit
+	return float(lvl.wall_dist(global_position.x, global_position.y, h0, h1, dir, limit))
+
+## Najmniejszy prześwit (px, najwyżej `limit`) nad całą szerokością ciała: obie krawędzie i środek (kolumny mają 16 px, ciało najwyżej 26).
+func room_over_body(limit: float) -> float:
+	var half := (_def["size"] as Vector2).x * 0.5 - 0.5
+	return minf(headroom_at(0.0, limit), minf(headroom_at(-half, limit), headroom_at(half, limit)))
+
+## Schylony wysoki wróg (`tall: "squeeze"`, CLEARANCE_PLAN.md D4): strefa trafień sięga tylko do najniższego stropu nad ciałem, żeby kule nie trafiały
+## w powietrze nad schylonym modelem; po wyjściu wraca do `hurt_h`. Ciało ruchu i prędkość bez zmian. Tylko serwer (strefa żyje tylko tam).
+func _squeeze_tick() -> void:
+	if String(_def.get("tall", "")) != "squeeze" or not alive:
+		return
+	var need := EnemyDefs.tall_need(kind)
+	Hurtbox.set_height(self, maxf(room_over_body(need), (_def["size"] as Vector2).y))
 
 ## Czas zapowiedzi zwykłego ciosu po trudności: `base` × mnożnik, ale nie krócej niż MIN_WINDUP (F3.6b) — Trzosek na trudnym (0,28 × 0,8 = 0,22 s) był poniżej ludzkiej reakcji.
 static func windup_time(base: float, mult: float) -> float:
