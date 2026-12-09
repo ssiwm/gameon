@@ -1037,7 +1037,7 @@ func _hit_net_print(tag: String, p: Node2D) -> void:
 ## zapisuje co klatkę pozycję postaci hosta z sieci i widoczną, potem wypisuje: w jakiej części klatek ruchu obraz się przesunął (`moved`),
 ## 95. centyl prędkości obrazu (`p95`, skok co paczkę daje setki px/s), średnie opóźnienie obrazu za pozycją z sieci (`lag`, px) i to samo
 ## dla pozycji z sieci (`raw_*`, dla porównania). Host sprawdza, że jego postać nie ma przesunięcia widoku.
-## `--smoothnet=ride` (z1_m2): host jedzie drezyną i pompuje — patrz `_smooth_net_ride`.
+## `--smoothnet=ride` (z1_m2): host jedzie drezyną i pompuje — patrz `_smooth_net_ride`; `--smoothnet=enemy`: wróg — `_smooth_net_enemy`.
 func _smooth_net_step(mode := "") -> void:
 	var server := false
 	var p: Node2D = null
@@ -1059,6 +1059,9 @@ func _smooth_net_step(mode := "") -> void:
 		return
 	if mode == "ride":
 		await _smooth_net_ride(p, server)
+		return
+	if mode == "enemy":
+		await _smooth_net_enemy(server)
 		return
 	if server:
 		await get_tree().create_timer(2.0).timeout              # klient wczytuje mapę i dostaje pierwsze paczki
@@ -1120,6 +1123,94 @@ func _smooth_net_step(mode := "") -> void:
 	var ok := mv >= 0.9 and p95 <= vmax * 1.3 and lag > 0.0 and lag < vmax * 0.25 + 2.0
 	print("[SMOOTH-NET] client ok=%s frames=%d moved=%.2f p95=%.0f max=%.0f spikes=%d vmax=%.0f lag=%.1f delay=%.3f raw_moved=%.2f raw_p95=%.0f" % [
 		str(ok), n, mv, p95, float(sp[sp.size() - 1]), spikes, vmax, lag, float(p.call("net_delay")), float(raw_moved) / n, raw_p95])
+
+const SMOOTH_ENEMY_V := 100.0           ## px/s: prędkość wroga prowadzonego przez test `--smoothnet=enemy`
+
+## `--smoothnet=enemy` (z1_m1): host wyłącza AI jednego wroga (pierwszy po nazwie) i prowadzi go skryptem 3,5 s w prawo po SMOOTH_ENEMY_V,
+## a stan wysyła jak w grze (`_send_state`: co 0,05 s, ze znacznikiem `LagComp.snap_t()`). Klient przez 2 s ruchu zapisuje co klatkę fizyki
+## pozycję wroga z sieci (`_remote_pos`) i widoczną (net_snaps.gd). Obraz ma iść równo: 5. i 95. centyl prędkości z klatki na klatkę
+## w 0,8–1,2 × SMOOTH_ENEMY_V, opóźnienie za paczką do ćwierć sekundy drogi. Dla porównania test liczy to samo dla dawnego przyciągania
+## do paczki (0,35 na tik, `old_*`: ok. 0,5–1,7). Na końcu drogi host zabija wroga w biegu: zwłoki u klienta mają leżeć w miejscu śmierci
+## (`dead_off` < 0,5 px; przewidywanie ruchu po ostatniej paczce przesuwało je o drogę z 0,1 s). Host podaje opóźnienie obrazu zgłoszone
+## przez klienta w `_pong` i cofnięcie kompensacji strzału.
+func _smooth_net_enemy(server: bool) -> void:
+	var names: Array = []
+	for n in get_tree().get_nodes_in_group("enemies"):
+		if n.has_method("lag_rect") and n.get("_snaps") != null and bool(n.get("alive")) and str(n.get("kind")) != "cma":
+			names.append(String(n.name))
+	names.sort()
+	var e: Node2D = null
+	for n in get_tree().get_nodes_in_group("enemies"):
+		if not names.is_empty() and String(n.name) == String(names[0]):
+			e = n
+	if e == null:
+		print("[SMOOTH-NET] enemy %s: brak wroga" % ("host" if server else "client"))
+		return
+	var v := SMOOTH_ENEMY_V
+	if server:
+		await get_tree().create_timer(2.0).timeout              # klient wczytuje mapę i dostaje pierwsze paczki
+		e.set_physics_process(false)
+		var t := 0.0
+		while t < 3.5:
+			await get_tree().physics_frame
+			var dt := get_physics_process_delta_time()
+			t += dt
+			e.global_position.x += v * dt
+			e._send_state(dt)
+		e._die()                                                # w biegu: ostatnia paczka niesie śmierć
+		await get_tree().create_timer(1.6).timeout              # ping co 0,5 s: klient zdąży podać opóźnienie obrazu
+		var peers := multiplayer.get_peers()
+		var peer := int(peers[0]) if not peers.is_empty() else -1
+		var lag := LagComp.view_lag_of(peer)
+		var rtt := LagComp.rtt_ms(peer) / 1000.0
+		var rew := LagComp.rewind_for(peer)
+		var ok := lag >= 0.04 and lag <= LagComp.VIEW_DELAY.y and absf(rew - minf(rtt + lag, LagComp.MAX_REWIND)) < 0.002
+		print("[SMOOTH-NET] enemy host ok=%s name=%s view_lag=%.3f rtt=%.3f rewind=%.3f" % [str(ok), e.name, lag, rtt, rew])
+		return
+	var x0 := float(e.get("_remote_pos").x)
+	for _i in 600:                                              # host rusza wroga
+		await get_tree().physics_frame
+		if float(e.get("_remote_pos").x) - x0 > 5.0:
+			break
+	for _i in 24:                                               # 0,4 s: obraz rusza po opóźnieniu
+		await get_tree().physics_frame
+	var rows: Array = []                                        # [x widoczny, x z sieci, x dawnego przyciągania]
+	var old := e.global_position.x
+	for _i in 120:
+		await get_tree().physics_frame
+		var raw_x := float(e.get("_remote_pos").x)
+		old = lerpf(old, raw_x, 0.35)
+		rows.append([e.global_position.x, raw_x, old])
+	var sp: Array = []
+	var old_sp: Array = []
+	var moved := 0
+	var lag := 0.0
+	var hz := float(Engine.physics_ticks_per_second)
+	for i in range(1, rows.size()):
+		var d := float(rows[i][0]) - float(rows[i - 1][0])
+		if absf(d) > 0.001:
+			moved += 1
+		sp.append(d * hz)
+		old_sp.append((float(rows[i][2]) - float(rows[i - 1][2])) * hz)
+		lag += float(rows[i][1]) - float(rows[i][0])
+	var n := sp.size()
+	sp.sort()
+	old_sp.sort()
+	lag /= n
+	var p5 := float(sp[int(n * 0.05)])
+	var p95 := float(sp[int(n * 0.95)])
+	var delay := LagComp.view_delay()
+	var view_lag := LagComp.view_lag()
+	for _i in 600:                                              # host zabija wroga na końcu drogi
+		await get_tree().physics_frame
+		if not bool(e.get("alive")):
+			break
+	for _i in 30:
+		await get_tree().physics_frame
+	var dead_off := absf(e.global_position.x - float(e.get("_remote_pos").x)) if not bool(e.get("alive")) else INF
+	var ok := float(moved) / n >= 0.95 and p5 >= v * 0.8 and p95 <= v * 1.2 and lag > 0.0 and lag < v * 0.25 + 2.0 and dead_off < 0.5
+	print("[SMOOTH-NET] enemy client ok=%s name=%s frames=%d moved=%.2f p5=%.0f p95=%.0f v=%.0f lag=%.1f dead_off=%.2f delay=%.3f view_lag=%.3f old_p5=%.0f old_p95=%.0f" % [
+		str(ok), e.name, n, float(moved) / n, p5, p95, v, lag, dead_off, delay, view_lag, float(old_sp[int(n * 0.05)]), float(old_sp[int(n * 0.95)])])
 
 ## `--smoothnet=ride` (z1_m2): host staje na drezynie i pompuje (wrogowie zamrożeni). Drezyna u klienta jedzie „na teraz” (handcar.gd
 ## `_client_tick`), a obraz kolegi jest spóźniony o `net_delay()` — bez poprawki pasażer stał za pokładem o prędkość × opóźnienie. Klient

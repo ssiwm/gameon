@@ -15,6 +15,7 @@ const Sprites := preload("res://scripts/sprites.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
+const NetSnaps := preload("res://scripts/net_snaps.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const Combat := preload("res://scripts/combat.gd")
@@ -49,6 +50,7 @@ var _prev_speed := 0.0
 var _net_t := 0.0
 var _remote_pos := Vector2.ZERO
 var _remote_rot := 0.0
+var _snaps := NetSnaps.new()           ## klient: stany z serwera do płynnego obrazu (`_physics_process`)
 var _push_t := 0.0
 var _spr: Array = []
 var _reset_pending := false
@@ -147,8 +149,8 @@ func _physics_process(delta: float) -> void:
 	if not exploded and freeze != (not NoiseMgr.is_server()):
 		_apply_authority()
 	if not NoiseMgr.is_server():
-		global_position = global_position.lerp(_remote_pos, 0.4)
-		rotation = lerp_angle(rotation, _remote_rot, 0.4)
+		global_position = _snaps.pos(_remote_pos, _remote_rot)        # droga z bufora stanów (net_snaps.gd); przyciąganie 0,4 na tik szło zrywami
+		rotation = _snaps.rot(_remote_pos, _remote_rot)
 		return
 	_prev_speed = linear_velocity.length()
 	if thrown_t > 0.0:
@@ -161,12 +163,13 @@ func _physics_process(delta: float) -> void:
 	_net_t -= delta
 	if _net_t <= 0.0 and NoiseMgr.has_network() and not exploded:
 		_net_t = SYNC_DT
-		_sync.rpc(global_position, rotation)
+		_sync.rpc(global_position, rotation, LagComp.snap_t())
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync(pos: Vector2, rot: float) -> void:
+func _sync(pos: Vector2, rot: float, t := -1.0) -> void:
 	_remote_pos = pos
 	_remote_rot = rot
+	_snaps.push(t, pos, rot)
 
 # ---------------------------------------------------------------- popychanie
 

@@ -33,6 +33,7 @@ const Lights := preload("res://scripts/lights.gd")
 const Sight := preload("res://scripts/sight.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Vfx := preload("res://scripts/vfx.gd")
+const NetSnaps := preload("res://scripts/net_snaps.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 
 enum Atk { NONE, LASH, SPIT, SWEEP }
@@ -155,6 +156,7 @@ var _pain: Array = []                 ## serwer: [czas ms, obrażenia] z ostatni
 var _dmg_by: Array = []               ## serwer: [czas ms, id strzelca, obrażenia] z ostatnich DMG_WINDOW s
 var _camp := {}                       ## serwer: nazwa gracza → [punkt zakotwiczenia, od kiedy tam stoi (ms)]
 var _remote_pos := Vector2.ZERO
+var _snaps := NetSnaps.new()          ## klient: stany z serwera do płynnego obrazu (`_physics_process`)
 var _fx_t := 0.0
 var _emerge_reason := "cycle"
 var hump_lit := false                 ## garb w przejściu oświetlony latarką albo flarą — da się go trafić (synchronizowane)
@@ -384,7 +386,7 @@ func _physics_process(delta: float) -> void:
 	_flash = maxf(0.0, _flash - delta)
 	_flinch = maxf(0.0, _flinch - delta)
 	if not NoiseMgr.is_server():
-		position = position.lerp(_remote_pos, 0.25)
+		position = _snaps.pos(_remote_pos)                   # droga z bufora stanów (net_snaps.gd)
 		_sink_vis = move_toward(_sink_vis, sink, delta * SINK_VIS_RATE)
 		_face_vis = move_toward(_face_vis, face, delta * 2.0 / TURN_T)
 		return
@@ -1029,15 +1031,16 @@ func _send_state(now: bool) -> void:
 	if not now and _net_t > 0.0:
 		return
 	_net_t = 0.1
-	_sync.rpc(state, hp, max_hp, atk, maw_open, stunned, phase, nests_left, spit_mark, position, move, sink, emerge_mark, face, hump_lit)
+	_sync.rpc(state, hp, max_hp, atk, maw_open, stunned, phase, nests_left, spit_mark, position, move, sink, emerge_mark, face, hump_lit, LagComp.snap_t())
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl: int, sm := Vector2.INF, pos := Vector2.INF,
-		mv := 0, sk := 0.0, em := Vector2.INF, fc := 0.0, hl := false) -> void:
+		mv := 0, sk := 0.0, em := Vector2.INF, fc := 0.0, hl := false, t := -1.0) -> void:
 	if pos.is_finite():
 		if _remote_pos.distance_to(pos) > 200.0:
 			position = pos                       # dołączający / restart: bez przeciągania przez halę
 		_remote_pos = pos
+		_snaps.push(t, pos)
 	move = mv
 	sink = sk
 	emerge_mark = em
