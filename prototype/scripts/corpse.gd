@@ -89,7 +89,9 @@ func interact_hint(_me: Node2D) -> Dictionary:
 func interact_offer(me: Node2D) -> Dictionary:
 	if searched or me.dead or not present() or not _in_reach(me.global_position):
 		return {}
-	return Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_SEARCH, true, Rect2(global_position + Vector2(-14.0, -9.0), Vector2(28.0, 9.0)), progress)
+	var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_SEARCH, true, Rect2(global_position + Vector2(-14.0, -9.0), Vector2(28.0, 9.0)), progress)
+	o["pose"] = "kneel"                                    # przeszukujący klęka przy ciele (player.gd `work_pose`)
+	return o
 
 func _in_reach(p: Vector2, mult := 1.0) -> bool:
 	return absf(p.x - global_position.x) <= REACH_X * mult and absf(p.y - global_position.y) <= REACH_Y * mult

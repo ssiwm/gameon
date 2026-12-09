@@ -472,7 +472,7 @@ const WORK_TIME := 0.35                      ## s: wejście w pozę pracy i wyj�
 const WORK_YAW := deg_to_rad(58.0)           ## obrót od boku ku ścianie (półbokiem do kamery — widać twarz z profilu i dłonie na blacie)
 const WORK_SPREAD := 0.17                    ## m: dłonie na blacie od środka (wzdłuż stołu)
 var _mc := {}                                ## bieżący cios bronią białą (krzywe ruchu), puste = brak ciosu
-const AW_STATES := ["idle", "run", "jump", "fall", "crouch", "crouch_walk", "revive", "push"]
+const AW_STATES := ["idle", "run", "jump", "fall", "crouch", "crouch_walk", "revive", "push", "work"]
 ## Pchanie skrzyni (stan „push”): cykle kroku na sekundę przy prędkości skrzyni (prop.gd PUSH_SPEED). Klip Push_Loop przesuwa stopę ok. 0,8 m
 ## na cykl, a skrzynia jedzie 3,7 m/s — pełne dopasowanie dawałoby dreptanie, więc krok jest szybszy niż w klipie, ale stopy trochę suną.
 const PUSH_CYCLES := 1.5
@@ -575,6 +575,7 @@ var _clips: AnimationTree
 var _clip_w := 0.0                           ## 0..1 łączna waga klipów w tej klatce (0 = poza z kodu)
 var _clip_k := 0.0                           ## 0..1 udział klipu w stanach, które go mają (1 = cały stan z klipu; maleje przy upadku)
 var _kneel_t := 0.0                          ## s od wejścia w stan „revive" (czas klipu klęczenia)
+var _work_t := 0.0                           ## s od wejścia w stan „work" (praca rąk na stojąco: barykada, stempel, taśma w ścianie)
 var _clip_arms := 0.0                        ## 0..1 waga stanu, w którym ręce idą z klipu, a broń jest schowana (klęczenie przy rannym)
 var _rise_w := 0.0                           ## 0..1 wstawanie: klip „getup" zamiast klipu upadku granego wstecz
 var _clip_down := 0.0                        ## 0..1 udział klipu upadku (zastępuje upadek z kodu, gdy klip jest)
@@ -1926,7 +1927,8 @@ func _turn_foot(side: String, target: Vector3) -> Vector3:
 		p.y += TURN_LIFT * sin(PI * u) * minf(held.distance_to(target) / 0.08, 1.0)
 	return target.lerp(p, _turn_w)
 
-## anim: idle | run | jump | fall | crouch | crouch_walk | revive | push | down. aim: kierunek celowania na ekranie (y w dół).
+## anim: idle | run | jump | fall | crouch | crouch_walk | revive | push | work | down. „revive" to klęk z pracą rąk (ranny, zwłoki, sejf,
+## apteczka…), „work" — praca rąk na stojąco (barykada, stempel, taśma w ścianie, drezyna). aim: kierunek celowania na ekranie (y w dół).
 ## speed: |prędkość pozioma| w px/s (tempo kroku). armed=false chowa broń (leżenie).
 func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.0, armed := true, tint := Color.WHITE) -> void:
 	if not ready_ok:
@@ -2400,6 +2402,10 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		_kneel_t += delta
 	elif float(_aw["revive"]) < 0.01 * sum:
 		_kneel_t = 0.0
+	if anim == "work":
+		_work_t += delta
+	elif float(_aw["work"]) < 0.01 * sum:
+		_work_t = 0.0
 	var usable := _clips != null and clips_on and CharClips.enabled
 	var fall_clip := usable and CharClips.has("down")
 	_clip_down = smoothstep(0.0, 0.12, _down) if fall_clip else 0.0
@@ -2417,6 +2423,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 				if CharClips.param(n, "arms", 0.0) > 0.0:
 					_clip_arms += wc
 		_clip_prog["revive"] = _kneel_t
+		_clip_prog["work"] = _work_t
 		if _clip_down > 0.002:
 			# upadek gra klip „down" postępem _down; wstawanie po reanimacji — klip „getup" (bez niego „down" wstecz)
 			var w_up := _clip_down * _rise_w if CharClips.has("getup") else 0.0

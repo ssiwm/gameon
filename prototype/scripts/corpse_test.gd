@@ -11,6 +11,7 @@ extends "res://scripts/stalker_test.gd"
 ## 5. Wipe zostawia przeszukane, nowa misja na tej samej mapie kładzie zwłoki od nowa.
 ## 6. Losowanie łupu (D3): ok. 60% coś, reszta nic; proporcje rodzajów.
 ## Mapa 1.1, reszta świata wyciszona jak w stalker_test.gd. Wynik: linie [CORPSE-TEST] i kod wyjścia.
+## W oknie z `--corpseshots=KATALOG` (override.cfg QA): zrzut `corpse_kneel` — gracz klęczy przy ciele z [E] (player.gd `work_pose`).
 
 const SessionLog := preload("res://scripts/session_log.gd")
 const CORPSE := preload("res://scripts/corpse.gd")
@@ -65,6 +66,7 @@ func run(m: Node2D) -> void:
 	await _search_loot()
 	await _wipe()
 	_loot_ratio()
+	await _shots()
 	_cleanup_log()
 	_finish()
 
@@ -136,9 +138,39 @@ func _hold_input() -> void:
 	var mid: float = cp.progress
 	check("trzymanie [E]: postęp %.2f po 0,6 s (ok. 0,5)" % mid, mid > 0.35 and mid < 0.7 and not cp.searched)
 	check("w trakcie podpowiedź z postępem", _prompt_has(tr("Searching the body…")))
+	# poza (sam obraz, replikowana): klęk przy ciele, twarzą do niego — ciało leży 8 px w prawo
+	var an: Array = player._char_anim()
+	check("w trakcie: klęk przy ciele (work_pose %d, strona %d, stan %s, zwrot %.0f)" % [player.work_pose, player.work_dir, an[0], player._facing],
+		int(player.work_pose) == 1 and player.work_dir == 1 and an[0] == "revive" and player._facing > 0.0)
+	var sync: MultiplayerSynchronizer = player.get_node_or_null("MultiplayerSynchronizer")
+	check("work_pose i work_dir w replikacji gracza", sync != null and sync.replication_config.has_property(":work_pose") and sync.replication_config.has_property(":work_dir"))
 	Input.action_release("interact")
 	await _frames(0.15)
 	check("puszczenie [E] przerywa (postęp %.2f)" % cp.progress, cp.progress == 0.0 and not cp.searched)
+	check("po puszczeniu bez pozy pracy (work_pose %d, stan %s)" % [player.work_pose, player._char_anim()[0]], int(player.work_pose) == 0 and player._char_anim()[0] != "revive")
+
+## Katalog zrzutów z `--corpseshots=` albo "" (headless — bez obrazu).
+func _shot_dir() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--corpseshots="):
+			return "" if DisplayServer.get_name() == "headless" else a.substr("--corpseshots=".length())
+	return ""
+
+## Na końcu (modele już wczytane, plansza zeszła): gracz klęczy przy nieprzeszukanym ciele z trzymanym [E].
+func _shots() -> void:
+	var dir := _shot_dir()
+	var cp := _corpse("Corpse7")
+	if dir == "" or cp == null or cp.searched:
+		return
+	_stand_by(cp)
+	await _frames(1.5)
+	Input.action_press("interact")
+	await _frames(0.8)
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png(dir.path_join("corpse_kneel.png"))
+	info("zrzut %s" % dir.path_join("corpse_kneel.png"))
+	Input.action_release("interact")
+	await _frames(0.2)
 
 # ---------------------------------------------------------------- 3. zasięg i bot
 

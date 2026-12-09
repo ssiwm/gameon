@@ -83,6 +83,7 @@ const RING_SHADE := 0.2                ## jasność koloru wierzchołków w najg
 const RING_DIM := 0.45                 ## całe czoło ciemniejsze: latarka pada na nie prawie prostopadle, a ściany korytarza łapią ją pod kątem
 const WALL_FRONT_DIM := 0.48           ## przyciemnienie bocznych ścian przy licu przekroju, żeby w snopie latarki było widać ziarno
 const WALL_FRONT_FADE := Vector2(0.45, 2.3)  ## m od lica przekroju: zakres wygaszania dodatkowego przyciemnienia
+const TAPE_KNEEL_PX := 8.0             ## px: taśma niżej niż tyle nad stopami — gracz wyjmuje ją na klęczkach (player.gd `work_pose`)
 const N_DIG := 1.5                    ## hałas ciosu kilofem w grunt (jak w ścianę, breakable.gd); materiał mnoży (dig_materials.gd `noise`)
 const BLADE_NOISE := 0.5              ## broń biała w ziemi: wolniej, ale ciszej
 const BLAST_DIG := 0.5                ## promień wyrwy po wybuchu = połowa promienia fali
@@ -913,6 +914,7 @@ func interact_offer(me: Node2D) -> Dictionary:
 		var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_TAPE, true, Rect2(at + Vector2(-7.0, -5.0), Vector2(14.0, 10.0)), tape_progress,
 				(me.global_position + Vector2(0, -10)).distance_to(at))
 		o["dx"] = at.x - me.global_position.x
+		o["pose"] = "kneel" if at.y > me.global_position.y - TAPE_KNEEL_PX else "work"     # taśma tuż nad ziemią: klęka (player.gd `work_pose`)
 		return o
 	if local_prop in ["ok", "nomat"]:
 		var feet: Vector2 = me.global_position
