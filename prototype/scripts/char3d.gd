@@ -337,6 +337,15 @@ const ACC_LAUNCH_LEAN := -6.0                ## ° tułowia przy wybiciu (− = 
 const ACC_LAUNCH_TOE := 12.0                 ## ° mocniej wyciągniętych palców stóp przy wybiciu (nogi i tak są proste — biodra ogranicza IK nóg)
 const ACC_TUCK := Vector2(0.07, 0.10)        ## m podkurczenia stopy przedniej w apeksie (przód, w górę); tylna połowa w przód, tyle samo w górę
 const ACC_LAND_DROP := 0.5                   ## × ugięcia lądowania
+## Skok z biegu (przegląd animacji 2026-12-08, P3). Poza lotu szła tylko z prędkości pionowej, z prawą nogą zawsze z przodu: rozkrok
+## z ostatniego kroku (10,9 px) znikał w 0,13 s, a gdy prowadziła lewa, nogi zamieniały się w powietrzu; tułów prostował się z 30° w biegu
+## do 1–4° w locie i wracał do 38° po lądowaniu. Teraz prowadzi noga, która była z przodu przy odbiciu (`_air_lead`), z biegu zostaje
+## rozkrok (AIR_STRIDE, w apeksie częściowo podkurczony) i tułów pochylony o AIR_RUN_LEAN.
+const AIR_RUN_PX := Vector2(30.0, 90.0)      ## px/s prędkości poziomej: od pierwszej skok jest skokiem z biegu, przy drugiej w pełni
+const AIR_RUN_LEAN := 20.0                   ## ° pochylenia tułowia w locie przy pełnym skoku z biegu
+const AIR_STRIDE := [Vector3(0.30, 0.22, 0.0), Vector3(-0.30, 0.16, 0.0)]  ## m kostki w rozkroku [prowadząca: kolano w przód i w górę, odbijająca: z tyłu]
+const AIR_STRIDE_APEX := 0.45                ## udział rozkroku po 0,4 s lotu (reszta to podkurczenie kolan)
+const AIR_LEAD_AHEAD := 0.08                 ## s: noga prowadząca to ta, która tyle po odbiciu byłaby z przodu (w mijaniu stóp — ta wysuwana)
 const ACC_LAND_LEAN := 0.5                   ## × pochylenia lądowania
 const ACC_LAND_FOLLOW := 10.0                ## ° wybiegu tułowia do przodu po ugięciu (z odbiciem w tył)
 const ACC_BRAKE_LEAN := 12.0                 ## ° odchylenia tułowia przeciw ruchowi przy pełnym hamowaniu
@@ -447,6 +456,10 @@ const GROUND_SINK := 0.35                    ## m: o tyle zapada się chwycony s
 const GROUND_SINK_S := 3.0
 var _sink := 0.0
 var air_vy := 0.0                            ## px/s prędkość pionowa w locie (− w górę): steruje pozą skoku (wyprost, podciągnięte kolana, sięganie do ziemi)
+var _air_lead := 1.0                         ## noga z przodu w locie: +1 prawa, −1 lewa — ta, która była z przodu przy odbiciu
+var _air_run := 0.0                          ## 0–1 skoku z biegu (AIR_RUN_PX): rozkrok i pochylenie tułowia w locie
+var _feet_x := Vector2.ZERO                  ## x kostek [prawa, lewa] w osi szkieletu po ułożeniu ostatniej klatki (stopy przy odbiciu)
+var _feet_was := Vector2.ZERO                ## to samo klatkę wcześniej (kierunek ruchu stóp przy odbiciu)
 var climb_t := -1.0                          ## 0..1 podciągnięcia przy wskakiwaniu przez kratę `=` (player.gd), <0 = brak
 var mantle_h := NAN                          ## m: wierzch pomostu `-` nad stopami przy wspinaniu od dołu (player.gd `_mantle_h`), NAN = brak
 var mantle_z := 0.0                          ## m: wysunięcie modelu ku kamerze przed przednią krawędź pomostu (czyta view3d.gd)
@@ -2000,7 +2013,16 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		if climb_t >= 1.0:
 			climb_t = -1.0
 	_mantle_step(delta)
-	_air_t = _air_t + delta if (anim == "jump" or anim == "fall") else 0.0
+	var airborne := anim == "jump" or anim == "fall"
+	if airborne and _air_t == 0.0:
+		# odbicie: prowadzi stopa, która za AIR_LEAD_AHEAD byłaby z przodu — faza kroku w locie stoi, więc po lądowaniu bieg idzie dalej
+		# tą samą nogą; bieg tyłem bez rozkroku
+		var ahead := _feet_x + (_feet_x - _feet_was) * (AIR_LEAD_AHEAD / maxf(delta, 0.001))
+		_air_lead = -1.0 if ahead.x - ahead.y < -0.02 else 1.0
+		_air_run = 0.0 if back_run else smoothstep(AIR_RUN_PX.x, AIR_RUN_PX.y, speed)
+	elif airborne:
+		_air_run = move_toward(_air_run, 0.0 if back_run else smoothstep(AIR_RUN_PX.x, AIR_RUN_PX.y, speed), delta / 0.25)
+	_air_t = _air_t + delta if airborne else 0.0
 	var fall_s := 1.0 if (clips_on and CharClips.has("down")) else 0.75      # klip upadku jest dłuższy niż upadek z kodu
 	_down = move_toward(_down, 1.0 if anim == "down" else 0.0, delta / (fall_s if anim == "down" else 0.95))
 	_rise_w = move_toward(_rise_w, 0.0 if anim == "down" else 1.0, delta / 0.2)
@@ -2067,6 +2089,8 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		if _gun_n != null:
 			_gun_n.visible = holding
 	_place_back_tool()
+	_feet_was = _feet_x
+	_feet_x = Vector2(_gp(_b["RightFoot"]).origin.x, _gp(_b["LeftFoot"]).origin.x)     # oś szkieletu: +x = przód (noga prowadząca w skoku)
 	# model przesunięty do linii terenu (`ground_m`): wylot i chwyt dla efektów tam, gdzie widać broń; własny podgląd Char3D schodzi z modelem
 	muzzle_px.y -= ground_m * WP_PER_M
 	grip_px.y -= ground_m * WP_PER_M
@@ -2088,6 +2112,7 @@ func _body_state(a: String) -> Dictionary:
 		"jump", "fall":
 			var ap := _air_params()
 			lean = lerpf(8.0, 2.0, float(ap["fl"])) + 6.0 * float(ap["tk"])       # odbicie: wyprost z lekkim pochyleniem, spadanie: tułów pionowo
+			lean += AIR_RUN_LEAN * _air_run                                         # z biegu tułów zostaje pochylony (bez prostowania w locie)
 			drop = -0.05 * float(ap["tk"]) + 0.05 * float(ap["tuck"])             # wyprost przy odbiciu, w apeksie biodra niżej względem podciągniętych nóg
 		"crouch", "revive":                                       # „revive" bez klipu to zwykły przysiad
 			lean = 6.0                                                # przysiad: tułów prawie pionowo, kolana do przodu
@@ -3117,13 +3142,18 @@ func _leg_state(a: String, side: String) -> Array:
 		"jump", "fall":
 			# ciągła poza lotu z prędkości: wyprost przy odbiciu → kolana podciągnięte w apeksie → nogi sięgają w dół przed lądowaniem
 			var ap := _air_params()
-			var front := sgn > 0.0
+			var front := (sgn > 0.0) == (_air_lead > 0.0)                     # prowadząca noga z odbicia zostaje z przodu
 			var base := Vector3(0.14 if front else -0.08, 0.14 if front else 0.20, 0.0)
 			var tucked := Vector3(0.30 if front else -0.14, 0.34 if front else 0.22, 0.0) \
 					+ Vector3(ACC_TUCK.x * (1.0 if front else 0.5), ACC_TUCK.y, 0.0) * accent    # A4: kolana wyżej w apeksie
 			var reach := Vector3(0.12 if front else -0.10, 0.05, 0.0)
 			var launch := Vector3(-0.04 if front else -0.14, 0.0, 0.0)
-			off = base.lerp(tucked, float(ap["tuck"])).lerp(reach, float(ap["ext"])).lerp(launch, float(ap["tk"]))
+			# skok z biegu: odbicie z rozkroku ostatniego kroku zamiast obunóż, w locie rozkrok częściowo przechodzi w podkurczenie,
+			# przed lądowaniem nogi sięgają do ziemi (prowadząca dalej z przodu)
+			var split: Vector3 = AIR_STRIDE[0 if front else 1]
+			var keep := _air_run * lerpf(1.0, AIR_STRIDE_APEX, smoothstep(0.08, 0.40, _air_t)) * (1.0 - 0.5 * float(ap["ext"]))
+			launch = launch.lerp(split, _air_run)
+			off = base.lerp(tucked, float(ap["tuck"])).lerp(reach, float(ap["ext"])).lerp(split, keep).lerp(launch, float(ap["tk"]))
 			tilt = deg_to_rad(-14.0) * (1.0 - float(ap["ext"])) + deg_to_rad(12.0 + ACC_LAUNCH_TOE * accent) * float(ap["tk"])
 		"crouch", "revive":
 			off = Vector3(0.10 if sgn > 0 else -0.10, 0.0, 0.0)
