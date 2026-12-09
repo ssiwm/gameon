@@ -1,58 +1,75 @@
 extends Control
-## Lobby: host / join (LAN po IP, Steam po lobby ID), trudność, mikrofon, tryb startu (kampania / kryjówka / Nocny Dyżur), ściąga sterowania.
-## Budowane w kodzie w stylu deski z makiety (ui_widgets.gd) na tym samym tle co menu główne (menu_stage.gd). main.gd słucha
-## sygnałów i ustawia status.
+## ODPRAWA i DOŁĄCZ (START_FLOW_PLAN.md E4, od 1.7.825) — dwa widoki tego samego węzła zamiast formularza lobby. Każda decyzja pada raz:
+##   ODPRAWA (wpis „host” / „night” z menu głównego): START W [KRYJÓWKA | MISJA 1.x] (kampania) albo opis Nocnego Dyżuru, TRUDNOŚĆ,
+##     TOWARZYSZ AI, DOSTĘP [TYLKO JA / LAN | ZNAJOMI (STEAM)] — bez Steama zablokowany z podpisem; jedyny wypełniony przycisk START
+##     (z fokusem) wysyła `host_requested` albo `steam_host_requested` wg DOSTĘPU. Gracz solo: GRAJ → START.
+##   DOŁĄCZ (wpis „join”, zerwane połączenie, koniec sesji z komunikatem): zaproszenie Steam (droga główna), DOŁĄCZ PO IP (pole puste,
+##     potem ostatni adres — `Settings.last_join_ip`), ZAAWANSOWANE zwinięte: ID lobby Steam.
+## Tryb, mikrofon i ściąga klawiszy wyszły stąd: tryb wybiera karta menu, mikrofon — pierwsze uruchomienie i ustawienia, klawisze —
+## zakładka STEROWANIE w menu pauzy i porady na planszy wczytywania. Sygnały i API dla main.gd bez zmian.
 ##
-## Układ w pikselach makiety 1280×720: nagłówek → dwie kolumny (POŁĄCZENIE: host / IP / Steam | OPCJE: trudność, mikrofon, tryb)
-## → status → STEROWANIE w trzech kolumnach → stopka (BACK, SETTINGS).
+## Deska na siatce 1280×720 (jak menu główne: korzeń skalowany min(szer / 1280, wys / 720)), wyśrodkowana, na tle menu (menu_stage.gd).
 
 signal host_requested
 signal join_requested(ip: String)
 signal steam_host_requested
 signal steam_join_requested(lobby_id: String)
 signal back_requested                ## wróć do menu głównego
-signal settings_requested            ## ustawienia (menu pauzy w trybie ustawień)
+signal settings_requested            ## ustawienia (menu pauzy w trybie ustawień) — przycisk tylko bez menu głównego
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const W := preload("res://scripts/ui_widgets.gd")
 const Scene := preload("res://scripts/menu_stage.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const Actions := preload("res://scripts/actions.gd")
+const Level := preload("res://scripts/level.gd")
+const LoadCurtain := preload("res://scripts/load_curtain.gd")
 
-const REF_SCALE := 0.5
-const CARD_W := 1060.0
+const DECK_W := 620.0
+const ROW_H := 46.0
+const DESC_H := 70.0                 ## opis zajmuje stałe miejsce (do 3 linii) — przełączanie opcji nie przesuwa START-u
+const STATUS_H := 40.0
 
 enum Mode { CAMPAIGN, SAFE_ROOM, NIGHT_SHIFT }
-const MODE_NAMES := ["CAMPAIGN", "SAFE ROOM", "NIGHT SHIFT"]
-const MODE_HINTS := [
-	"Campaign: Zone I missions in order, with the safe room between them.",
-	"Safe room: start in the hideout — swap guns, read the board and the results wall, ready up to head out on the campaign.",
-	"Night Shift: five missions in a row, each harder, with random modifiers. A squad wipe ends the run.",
-]
-const DEFAULT_HINT := "Host a game, or enter the host's IP and join."
+enum View { BRIEFING, JOIN }
+## Opisy trybów (teksty z ui.csv sprzed 1.7.825): kryjówka i Nocny Dyżur; misja kampanii ma własny opis z odprawy mapy.
+const SAFE_ROOM_HINT := "Safe room: start in the hideout — swap guns, read the board and the results wall, ready up to head out on the campaign."
+const NIGHT_HINT := "Night Shift: five missions in a row, each harder, with random modifiers. A squad wipe ends the run."
+const STEAM_INVITE_HINT := "Friends join through a Steam invite: press {steam_invite} once you are in the game."
+const LAN_HINT := "Friends on your network join with your IP address (JOIN → JOIN BY IP)."
 
 ## Wybrany tryb startu hosta (main.gd czyta przy hostowaniu): kampania, kryjówka albo Nocny Dyżur.
 var mode: int = Mode.CAMPAIGN
 var start_in_hub: bool:
 	get:
 		return mode == Mode.SAFE_ROOM
+var view: int = View.BRIEFING
 
 var _scene: Control
 var _root: Control
-var _card: Control
-var _ip: LineEdit
-var _status: Label
-var _host: Button
+var _brief: PanelContainer
+var _join: PanelContainer
+var _brief_sub: Label
+var _start_row: Control
+var _start: W.Segmented
 var _diff: W.Segmented
-var _mode: W.Segmented
-var _mic: W.Segmented
 var _bot: W.Segmented
-var _steam_host: Button
-var _steam_join: Button
+var _access: W.Segmented
+var _access_note: Label
+var _desc: RichTextLabel
+var _go: Button                      ## START
+var _ip: LineEdit
+var _ip_join: Button
+var _steam_state: Label
+var _adv: Button
+var _adv_box: HBoxContainer
 var _steam_id: LineEdit
-var _back: Button
-var _title: Label
-var _t := 0.0
+var _steam_join: Button
+var _statuses: Array[Label] = []
+var _backs: Array[Button] = []
+var _settings_btns: Array[Button] = []
+var _steam_on := false
+var _start_pick := 1                 ## START W: 0 kryjówka, 1 misja (domyślnie misja — jak dawny tryb CAMPAIGN)
 
 func _ready() -> void:
 	theme = UiTheme.get_theme()
@@ -60,57 +77,61 @@ func _ready() -> void:
 	_scene = Scene.new()
 	add_child(_scene)
 	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.0, 0.0, 0.4)
+	dim.color = Color(0.0, 0.0, 0.0, 0.55)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
 	_root = Control.new()
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
-
-	_card = PanelContainer.new()
-	_card.custom_minimum_size = Vector2(CARD_W, 0)
-	var deck := StyleBoxFlat.new()
-	deck.bg_color = Color(7.0 / 255.0, 8.0 / 255.0, 7.0 / 255.0, 0.94)
-	deck.border_color = UiTheme.LINE
-	deck.set_border_width_all(1)
-	deck.shadow_size = 40
-	deck.shadow_color = Color(0, 0, 0, 0.6)
-	deck.shadow_offset = Vector2(0, 20)
-	deck.set_content_margin_all(0)
-	_card.add_theme_stylebox_override("panel", deck)
-	_root.add_child(_card)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 0)
-	_card.add_child(col)
-
-	col.add_child(_build_header())
-	col.add_child(W.hairline())
-	col.add_child(_pad(_build_columns(), 26, 18, 26, 8))
-	col.add_child(_pad(_build_status(), 26, 0, 26, 8))
-	col.add_child(W.hairline())
-	col.add_child(_pad(_build_controls(), 26, 12, 26, 10))
-	col.add_child(W.hairline())
-	col.add_child(_build_footer())
-
+	_brief = _deck(_build_briefing())
+	_join = _deck(_build_join())
+	set_steam_available(false)
+	Difficulty.changed.connect(func(_l: int) -> void: _diff.set_index(Difficulty.level))
+	Settings.changed.connect(func() -> void:
+		if not _bot.locked:
+			_bot.set_index(0 if Settings.ai_companion else 1)
+		_refresh())
+	Characters.changed.connect(_refresh)
 	get_viewport().size_changed.connect(_fit)
-	Settings.changed.connect(_fit)
-	_fit()
 	visibility_changed.connect(func() -> void:
 		if visible and is_inside_tree():
-			_host.grab_focus())
-	_host.call_deferred("grab_focus")
+			_refresh()
+			_focus_view())
+	_show_view(View.BRIEFING)
+	_refresh()
+	_fit()
+	_focus_view.call_deferred()
 
 func _fit() -> void:
 	var vp := get_viewport_rect().size
-	_card.reset_size()
-	var card := Vector2(CARD_W, _card.get_combined_minimum_size().y)
-	var k := minf(REF_SCALE * Settings.ui_rel(), minf(vp.x / (card.x + 40.0), vp.y / (card.y + 24.0)))
+	var k := minf(vp.x / 1280.0, vp.y / 720.0)
 	_root.scale = Vector2(k, k)
 	_root.size = vp / k
 	size = vp
 	_scene.fit(vp)
-	_card.size = card
-	_card.position = ((_root.size - card) * 0.5).floor()
+	for d in [_brief, _join]:
+		var deck := d as Control
+		deck.reset_size()
+		var s := Vector2(DECK_W, deck.get_combined_minimum_size().y)
+		deck.size = s
+		deck.position = ((_root.size - s) * 0.5).floor()
+
+func _deck(content: Control) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(DECK_W, 0)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(7.0 / 255.0, 8.0 / 255.0, 7.0 / 255.0, 0.95)
+	sb.border_color = UiTheme.LINE
+	sb.set_border_width_all(1)
+	sb.shadow_size = 40
+	sb.shadow_color = Color(0, 0, 0, 0.6)
+	sb.shadow_offset = Vector2(0, 20)
+	sb.set_content_margin_all(0)
+	p.add_theme_stylebox_override("panel", sb)
+	p.add_child(content)
+	_root.add_child(p)
+	return p
 
 func _pad(c: Control, l: int, t: int, r: int, b: int) -> MarginContainer:
 	var m := MarginContainer.new()
@@ -121,197 +142,66 @@ func _pad(c: Control, l: int, t: int, r: int, b: int) -> MarginContainer:
 	m.add_child(c)
 	return m
 
-# ---------------------------------------------------------------- sekcje
-
-func _build_header() -> Control:
+func _header(title: String, sub: String) -> Array:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
-	_title = W.stencil("DEAD AIR '87", 40, UiTheme.TEXT, 0.1, HORIZONTAL_ALIGNMENT_LEFT, 900)
-	row.add_child(_title)
-	var sub := W.mono("Co-op horror run & gun  ·  prototype", 12, UiTheme.MUTED, 0.16)
-	sub.size_flags_vertical = Control.SIZE_SHRINK_END
-	row.add_child(sub)
-	return _pad(row, 26, 14, 26, 10)
+	row.add_child(W.stencil(title, 40, UiTheme.TEXT, 0.06, HORIZONTAL_ALIGNMENT_LEFT, 900))
+	var s := W.mono(sub, 12, UiTheme.MUTED, 0.16)
+	s.size_flags_vertical = Control.SIZE_SHRINK_END
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.clip_text = true
+	row.add_child(s)
+	return [_pad(row, 26, 18, 26, 14), s]
 
-func _build_columns() -> Control:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 40)
-	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.add_theme_constant_override("separation", 10)
-	h.add_child(left)
-	var right := VBoxContainer.new()
-	right.custom_minimum_size = Vector2(420, 0)
-	right.add_theme_constant_override("separation", 10)
-	h.add_child(right)
-	_build_multiplayer(left)
-	_build_options(right)
-	return h
-
-## Dwa wiersze [przycisk | pole | przycisk]: LAN po IP i Steam po ID lobby.
-func _build_multiplayer(box: VBoxContainer) -> void:
-	box.add_child(W.section(tr("MULTIPLAYER")))
-	_host = Button.new()
-	_host.text = "HOST GAME"
-	W.style_button(_host, "primary", 22)
-	_host.custom_minimum_size.x = 170
-	_host.pressed.connect(func() -> void: host_requested.emit())
-	_ip = LineEdit.new()
-	_ip.text = "127.0.0.1"
-	_ip.placeholder_text = tr("host IP, e.g. 192.168.0.12")
-	W.style_edit(_ip)
-	_ip.text_submitted.connect(func(t: String) -> void: join_requested.emit(t.strip_edges()))
-	var join := Button.new()
-	join.text = "JOIN"
-	W.style_button(join, "secondary", 20)
-	join.custom_minimum_size.x = 140
-	join.pressed.connect(func() -> void: join_requested.emit(_ip.text.strip_edges()))
-	box.add_child(_connect_row(_host, _ip, join))
-
-	_steam_host = Button.new()
-	_steam_host.text = "STEAM HOST"
-	W.style_button(_steam_host, "secondary", 20)
-	_steam_host.custom_minimum_size.x = 170
-	_steam_host.pressed.connect(func() -> void: steam_host_requested.emit())
-	_steam_id = LineEdit.new()
-	_steam_id.placeholder_text = tr("Steam lobby ID")
-	W.style_edit(_steam_id)
-	_steam_id.text_submitted.connect(func(t: String) -> void: steam_join_requested.emit(t.strip_edges()))
-	_steam_join = Button.new()
-	_steam_join.text = "STEAM JOIN"
-	W.style_button(_steam_join, "secondary", 20)
-	_steam_join.custom_minimum_size.x = 140
-	_steam_join.pressed.connect(func() -> void: steam_join_requested.emit(_steam_id.text.strip_edges()))
-	box.add_child(_connect_row(_steam_host, _steam_id, _steam_join))
-	set_steam_available(false)
-
-func _connect_row(left: Button, field: LineEdit, right: Button) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(left)
-	row.add_child(field)
-	row.add_child(right)
-	return row
-
-## Trudność, mikrofon (VAD, opt-in) i tryb startu. Trudność i tryb wybiera host.
-func _build_options(box: VBoxContainer) -> void:
-	box.add_child(W.section(tr("OPTIONS")))
-	_diff = _seg_row(box, tr("Difficulty"), Difficulty.NAMES)
-	_diff.selected.connect(func(i: int) -> void:
-		Difficulty.choose(i)
-		Audio.play("ui_click", Audio.BUS_UI, -10.0))
-	Difficulty.changed.connect(func(_l: int) -> void: _diff.set_index(Difficulty.level))
-	_diff.set_index(Difficulty.level)
-	_mode = _seg_row(box, tr("Mode"), MODE_NAMES)
-	_mode.selected.connect(func(i: int) -> void:
-		mode = i
-		NightShift.selected = mode == Mode.NIGHT_SHIFT
-		_refresh_mode()
-		Audio.play("ui_click", Audio.BUS_UI, -10.0))
-	_bot = _seg_row(box, tr("AI companion"), ["ON", "OFF"])
-	_bot.selected.connect(func(i: int) -> void:
-		Settings.set_ai_companion(i == 0)
-		Audio.play("ui_click", Audio.BUS_UI, -10.0))
-	Settings.changed.connect(func() -> void:
-		if not _bot.locked:
-			_bot.set_index(0 if Settings.ai_companion else 1))
-	_bot.set_index(0 if Settings.ai_companion else 1)
-	_mic = _seg_row(box, tr("Microphone scream"), ["OFF", "LOW", "MED", "HIGH"])
-	_mic.selected.connect(func(i: int) -> void:
-		for _k in 4:
-			if _mic_idx() == i:
-				break
-			Voice.cycle()
-		Audio.play("ui_click", Audio.BUS_UI, -10.0))
-	Voice.changed.connect(func() -> void: _mic.set_index(_mic_idx()))
-	_mic.set_index(_mic_idx())
-	_refresh_mode()
-
-func _mic_idx() -> int:
-	return (1 + Voice.sens) if Voice.enabled else 0
-
+## Wiersz [etykieta | przełącznik segmentowy] o stałej wysokości ROW_H.
 func _seg_row(box: VBoxContainer, label: String, options: Array) -> W.Segmented:
 	var r := HBoxContainer.new()
-	r.custom_minimum_size = Vector2(0, 30)
-	var l := W.body(label, 16, UiTheme.TEXT)
+	r.custom_minimum_size = Vector2(0, ROW_H)
+	var l := W.body(label, 17, UiTheme.TEXT)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	r.add_child(l)
-	var names: Array = []
-	for o in options:
-		names.append(tr(String(o)))
 	var s := W.Segmented.new()
-	s.setup(names)
+	s.setup(options)
 	r.add_child(s)
 	box.add_child(r)
 	return s
 
-## Stała wysokość: układ nie skacze, gdy komunikat zajmuje dwie linie. Bez błędu pokazuje opis wybranego trybu.
-func _build_status() -> Control:
-	_status = W.body(tr(DEFAULT_HINT), 15, UiTheme.MUTED)
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size = Vector2(CARD_W - 52.0, 40)
-	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	return _status
+func _status_label(width: float) -> Label:
+	var s := W.body("", 15, UiTheme.MUTED)
+	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	s.custom_minimum_size = Vector2(width, STATUS_H)
+	s.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_statuses.append(s)
+	return s
 
-## Trzy kolumny par [klawisz | opis]; klawisze z rejestru akcji (`actions.gd`).
-func _build_controls() -> Control:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	v.add_child(W.section(tr("CONTROLS")))
-	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 24)
-	v.add_child(cols)
-	_fill_controls(cols)
-	InputSetup.device_changed.connect(func(_pad: bool) -> void: _fill_controls(cols))
-	Settings.bindings_changed.connect(func() -> void: _fill_controls(cols))
-	return v
+func _rich(px: int, color: Color, min_h: float) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.scroll_active = false
+	r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED     # tekst składany już przetłumaczony (klawisze w ramkach)
+	r.add_theme_font_size_override("normal_font_size", px)
+	r.add_theme_color_override("default_color", color)
+	r.add_theme_constant_override("line_separation", 3)
+	r.custom_minimum_size = Vector2(DECK_W - 52.0, min_h)
+	return r
 
-func _fill_controls(cols: HBoxContainer) -> void:
-	for c in cols.get_children():
-		cols.remove_child(c)
-		c.queue_free()
-	var rows: Array = Actions.sheet()
-	var per_col := (rows.size() + 2) / 3
-	for c in 3:
-		var colv := VBoxContainer.new()
-		colv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		colv.add_theme_constant_override("separation", 5)
-		cols.add_child(colv)
-		for i in per_col:
-			var idx := i + c * per_col
-			if idx >= rows.size():
-				break
-			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 10)
-			var kc := W.keycap(String(rows[idx][0]), 12)
-			kc.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-			var kh := HBoxContainer.new()
-			kh.custom_minimum_size = Vector2(124, 0)
-			kh.add_child(kc)
-			row.add_child(kh)
-			var d := W.body(String(rows[idx][1]), 14, UiTheme.MUTED)
-			d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			row.add_child(d)
-			colv.add_child(row)
-
-## Dolny rząd: BACK (do menu głównego; tylko gdy main.gd je pokazuje) i SETTINGS.
-func _build_footer() -> Control:
+## Stopka: WSTECZ (gdy jest menu główne) albo USTAWIENIA (bez menu), po prawej opcjonalny przycisk główny.
+func _footer(primary: Button) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	_back = Button.new()
-	_back.text = "BACK"
-	W.style_button(_back, "secondary", 22)
-	_back.visible = false
-	_back.pressed.connect(func() -> void:
+	var back := Button.new()
+	back.text = "BACK"
+	W.style_button(back, "secondary", 22)
+	back.visible = false
+	back.pressed.connect(func() -> void:
 		Audio.play("ui_click", Audio.BUS_UI, -10.0)
 		back_requested.emit())
-	row.add_child(_back)
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(sp)
+	row.add_child(back)
+	_backs.append(back)
 	var st := Button.new()
 	st.text = "SETTINGS"
 	W.style_button(st, "secondary", 22)
@@ -319,54 +209,300 @@ func _build_footer() -> Control:
 		Audio.play("ui_click", Audio.BUS_UI, -10.0)
 		settings_requested.emit())
 	row.add_child(st)
-	return _pad(row, 26, 12, 26, 12)
+	_settings_btns.append(st)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(sp)
+	if primary != null:
+		row.add_child(primary)
+	return _pad(row, 26, 14, 26, 14)
 
-## BACK ma sens tylko, gdy istnieje menu główne.
-func set_back_enabled(on: bool) -> void:
-	_back.visible = on
+# ---------------------------------------------------------------- ODPRAWA
 
-## Wejście z menu głównego: "host" / "join" (pole IP) / "night" (Nocny Dyżur wybrany od razu).
-func enter(which: String) -> void:
-	if which == "night":
-		mode = Mode.NIGHT_SHIFT
-		NightShift.selected = true
-		_refresh_mode()
-	if which == "join":
-		_ip.call_deferred("grab_focus")
-		_ip.call_deferred("select_all")
+func _build_briefing() -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	var h: Array = _header("BRIEFING", "")
+	_brief_sub = h[1]
+	col.add_child(h[0])
+	col.add_child(W.hairline())
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 0)
+	col.add_child(_pad(body, 26, 12, 26, 0))
+
+	_start = _seg_row(body, "Start in", ["SAFE ROOM", "MISSION"])
+	_start_row = _start.get_parent()
+	_start.selected.connect(func(i: int) -> void:
+		_start_pick = i
+		_apply_mode()
+		Audio.play("ui_click", Audio.BUS_UI, -10.0))
+	_diff = _seg_row(body, "Difficulty", Difficulty.NAMES)
+	_diff.selected.connect(func(i: int) -> void:
+		Difficulty.choose(i)
+		_refresh()
+		Audio.play("ui_click", Audio.BUS_UI, -10.0))
+	_diff.set_index(Difficulty.level)
+	_bot = _seg_row(body, "AI companion", ["ON", "OFF"])
+	_bot.selected.connect(func(i: int) -> void:
+		Settings.set_ai_companion(i == 0)
+		Audio.play("ui_click", Audio.BUS_UI, -10.0))
+	_bot.set_index(0 if Settings.ai_companion else 1)
+	_access = _seg_row(body, "Access", ["SOLO / LAN", "FRIENDS (STEAM)"])
+	_access.selected.connect(func(i: int) -> void:
+		_access.set_index(i)
+		_refresh()
+		Audio.play("ui_click", Audio.BUS_UI, -10.0))
+	_access_note = W.mono("Steam is not running — friends can join over LAN only.", 12, UiTheme.MUTED)
+	_access_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_access_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_access_note.custom_minimum_size.x = DECK_W - 52.0          # zawijany tekst bez szerokości liczyłby wysokość po literze
+	body.add_child(_access_note)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 12)
+	body.add_child(gap)
+	_desc = _rich(15, UiTheme.MUTED, DESC_H)
+	body.add_child(_desc)
+	body.add_child(_status_label(DECK_W - 52.0))
+
+	col.add_child(W.hairline())
+	_go = Button.new()
+	_go.text = "START"
+	W.style_button(_go, "primary", 26)
+	_go.custom_minimum_size = Vector2(190, 52)
+	_go.pressed.connect(_on_start)
+	col.add_child(_footer(_go))
+	return col
+
+func _on_start() -> void:
+	if _access.index == 1 and _steam_on:
+		steam_host_requested.emit()
 	else:
-		_host.call_deferred("grab_focus")
+		host_requested.emit()
 
-## Tytuł lekko „migocze" — rzadkie, krótkie zaniki jak przy słabym kontakcie (klimat, nie szum).
-func _process(delta: float) -> void:
-	if not visible:
+## Tryb wynika z wpisu (kampania / Nocny Dyżur) i z wyboru START W; Nocny Dyżur zaznacza się też w NightShift.selected (main.gd).
+func _apply_mode() -> void:
+	if mode != Mode.NIGHT_SHIFT:
+		mode = Mode.SAFE_ROOM if _start_pick == 0 else Mode.CAMPAIGN
+	NightShift.selected = mode == Mode.NIGHT_SHIFT
+	_start.set_index(_start_pick)
+	_refresh()
+
+# ---------------------------------------------------------------- DOŁĄCZ
+
+func _build_join() -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	var h: Array = _header("JOIN", "THE SQUAD")
+	col.add_child(h[0])
+	col.add_child(W.hairline())
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 8)
+	col.add_child(_pad(body, 26, 16, 26, 0))
+
+	body.add_child(W.section(tr("STEAM INVITE")))
+	var inv := _rich(16, UiTheme.TEXT, 0.0)
+	inv.text = UiTheme.keycaps(tr("Accept an invite in Steam ([SHIFT+TAB] → Friends). The game connects by itself."))
+	body.add_child(inv)
+	_steam_state = W.mono("", 12, UiTheme.MUTED, 0.08)
+	_steam_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_steam_state.custom_minimum_size.x = DECK_W - 52.0
+	body.add_child(_steam_state)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 10)
+	body.add_child(gap)
+
+	body.add_child(W.section(tr("JOIN BY IP (LAN)")))
+	_ip = LineEdit.new()
+	_ip.placeholder_text = tr("host IP, e.g. 192.168.0.12")
+	W.style_edit(_ip)
+	_ip.text_submitted.connect(func(_t: String) -> void: _on_join_ip())
+	W.pad_text_input(_ip)
+	_ip_join = Button.new()
+	_ip_join.text = "JOIN"
+	W.style_button(_ip_join, "secondary", 20)
+	_ip_join.custom_minimum_size.x = 140
+	_ip_join.pressed.connect(_on_join_ip)
+	body.add_child(_field_row(_ip, _ip_join))
+
+	_adv = Button.new()
+	_adv.flat = true
+	_adv.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_adv.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_adv.add_theme_font_override("font", UiTheme.mono_font())
+	_adv.add_theme_font_size_override("font_size", 13)
+	for c in ["font_color", "font_pressed_color"]:
+		_adv.add_theme_color_override(c, UiTheme.BONE_DIM)
+	for c in ["font_hover_color", "font_focus_color"]:
+		_adv.add_theme_color_override(c, Color("f1ecdc"))
+	_adv.pressed.connect(func() -> void:
+		_adv_box.visible = not _adv_box.visible
+		_refresh_adv()
+		_fit()
+		Audio.play("ui_click", Audio.BUS_UI, -10.0))
+	body.add_child(_adv)
+	_steam_id = LineEdit.new()
+	_steam_id.placeholder_text = tr("Steam lobby ID")
+	W.style_edit(_steam_id)
+	_steam_id.text_submitted.connect(func(t: String) -> void: steam_join_requested.emit(t.strip_edges()))
+	W.pad_text_input(_steam_id, true)
+	_steam_join = Button.new()
+	_steam_join.text = "STEAM JOIN"
+	W.style_button(_steam_join, "secondary", 20)
+	_steam_join.custom_minimum_size.x = 140
+	_steam_join.pressed.connect(func() -> void: steam_join_requested.emit(_steam_id.text.strip_edges()))
+	_adv_box = _field_row(_steam_id, _steam_join)
+	_adv_box.visible = false
+	body.add_child(_adv_box)
+	_refresh_adv()
+
+	var note := W.body("The host must be in the safe room or on a mission. A different game version is refused with a message.", 15, UiTheme.MUTED)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size.x = DECK_W - 52.0
+	body.add_child(note)
+	body.add_child(_status_label(DECK_W - 52.0))
+	col.add_child(W.hairline())
+	col.add_child(_footer(null))
+	return col
+
+func _field_row(field: LineEdit, btn: Button) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(field)
+	row.add_child(btn)
+	return row
+
+func _refresh_adv() -> void:
+	_adv.text = "%s %s · %s" % ["▾" if _adv_box.visible else "▸", tr("ADVANCED"), tr("Steam lobby ID")]
+
+func _on_join_ip() -> void:
+	var ip := _ip.text.strip_edges()
+	if ip == "":
+		set_status(tr("Enter the host's IP address (the host sees it in their network settings)."), true)
+		_ip.grab_focus()
 		return
-	_t += delta
-	var dip := 0.55 if (Settings.fx_mult() > 0.0 and (fmod(_t, 7.3) < 0.09 or (fmod(_t, 11.9) > 11.7 and fmod(_t, 0.07) < 0.035))) else 1.0
-	_title.modulate.a = dip
+	Settings.set_last_join_ip(ip)
+	join_requested.emit(ip)
+
+# ---------------------------------------------------------------- stan
+
+func _refresh() -> void:
+	if _desc == null:
+		return
+	var night := mode == Mode.NIGHT_SHIFT
+	_start_row.visible = not night
+	var nxt := _next_campaign_map()
+	_start.set_option_text(1, tr("MISSION %s") % _map_number(nxt))
+	_brief_sub.text = (tr("NIGHT SHIFT · %d MISSIONS") % NightShift.MISSIONS) if night else tr("CAMPAIGN · ZONE I")
+	# każda linia osobno przez keycaps (klawisze w ramkach), znaczniki koloru dopiero potem — inaczej „[/color]” wyglądałby jak klawisz
+	var lines: Array = []
+	if night:
+		lines.append(_keys(tr(NIGHT_HINT)))
+	elif mode == Mode.SAFE_ROOM:
+		lines.append(_keys(tr(SAFE_ROOM_HINT)))
+	else:
+		var s: GDScript = Level.MAPS.get(nxt)
+		var c: Dictionary = s.get_script_constant_map() if s != null else {}
+		var title := tr(String(c.get("TITLE", nxt))).replace("  ", " ")
+		var brief := LoadCurtain.first_sentence(tr(String(c.get("BRIEF", ""))))
+		var head := "[color=#%s]%s[/color]" % [UiTheme.TEXT.to_html(false), title]
+		lines.append("%s — %s" % [head, _keys(brief)] if brief != "" else head)
+	lines.append(_keys(tr(STEAM_INVITE_HINT if (_access.index == 1 and _steam_on) else LAN_HINT)))
+	_desc.text = "\n".join(lines)
+	_steam_state.text = tr("● STEAM CONNECTED") if _steam_on else tr("○ STEAM NOT RUNNING — start the game from Steam to accept invites.")
+	_steam_state.add_theme_color_override("font_color", UiTheme.OK if _steam_on else UiTheme.MUTED)
+
+## Tekst z `{akcja}` → klawisz z rejestru akcji w ramce (BBCode), jak porady na planszy wczytywania.
+static func _keys(t: String) -> String:
+	var re := RegEx.create_from_string("\\{([a-z_0-9]+)\\}")
+	return UiTheme.keycaps(Actions.fmt(re.sub(t, "[{$1}]", true)))
+
+## Następna misja kampanii drużyny (jak main.campaign_start_map): po najdalszej ukończonej, po bossie znowu 1.1.
+func _next_campaign_map() -> String:
+	var far := -1
+	for i in Level.CAMPAIGN.size():
+		if Scrap.cleared.has(String(Level.CAMPAIGN[i])):
+			far = i
+	return String(Level.CAMPAIGN[far + 1 if far + 1 < Level.CAMPAIGN.size() else 0])
+
+## Numer misji z tytułu mapy („1.2  RADIO SILENCE” → „1.2”, „B1  THE LEECH” → „B1”).
+static func _map_number(id: String) -> String:
+	var s: GDScript = Level.MAPS.get(id)
+	if s == null:
+		return id
+	return String(s.get_script_constant_map().get("TITLE", id)).get_slice("  ", 0)
+
+func _show_view(v: int) -> void:
+	view = v
+	_brief.visible = v == View.BRIEFING
+	_join.visible = v == View.JOIN
+
+func _focus_view() -> void:
+	if not is_inside_tree() or not visible:
+		return
+	if view == View.JOIN:
+		_ip.grab_focus()
+		_ip.select_all()
+	elif not _go.disabled:
+		_go.grab_focus()
+
+## Pad: B (ui_cancel bez pauzy) wraca do menu głównego. Esc otwiera ustawienia jak w menu (pause_menu.gd łapie go wcześniej).
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or not _backs[0].visible:
+		return
+	if event.is_action_pressed("ui_cancel") and not event.is_action_pressed("pause"):
+		get_viewport().set_input_as_handled()
+		Audio.play("ui_click", Audio.BUS_UI, -10.0)
+		back_requested.emit()
+
+# ---------------------------------------------------------------- API dla main.gd
+
+## WSTECZ ma sens tylko, gdy istnieje menu główne; bez niego stopka ma USTAWIENIA.
+func set_back_enabled(on: bool) -> void:
+	for b in _backs:
+		b.visible = on
+	for s in _settings_btns:
+		s.visible = not on
+
+## Wejście z menu głównego: "host" (kampania) / "night" (Nocny Dyżur) → ODPRAWA z fokusem na START; "join" → DOŁĄCZ z fokusem na polu IP.
+func enter(which: String) -> void:
+	set_status("")
+	if which == "join":
+		_ip.text = Settings.last_join_ip
+		_show_view(View.JOIN)
+	else:
+		mode = Mode.NIGHT_SHIFT if which == "night" else Mode.CAMPAIGN
+		_apply_mode()
+		_show_view(View.BRIEFING)
+	_fit()
+	_focus_view.call_deferred()
 
 func set_status(text: String, is_error: bool = false) -> void:
-	_status.text = text
-	_status.add_theme_color_override("font_color", UiTheme.DANGER if is_error else UiTheme.MUTED)
+	for s in _statuses:
+		s.text = text
+		s.add_theme_color_override("font_color", UiTheme.DANGER if is_error else UiTheme.MUTED)
 
-## Przyciski Steam działają tylko z wtyczką GodotSteam i uruchomionym klientem Steam.
+## Steam działa tylko z wtyczką GodotSteam i uruchomionym klientem Steam: bez niego DOSTĘP zostaje na TYLKO JA / LAN (zablokowany,
+## z podpisem), a DOŁĄCZ pokazuje stan i blokuje ID lobby. LAN działa zawsze.
 func set_steam_available(on: bool) -> void:
-	_steam_host.disabled = not on
+	_steam_on = on
+	if not on:
+		_access.set_index(0)
+	_access.set_locked(not on or _diff.locked)
+	_access_note.visible = not on
 	_steam_join.disabled = not on
 	_steam_id.editable = on
+	_refresh()
 
-## Klient nie wybiera trudności — ustala ją host (main.gd rozsyła wybór).
+## Klient nie wybiera trudności ani trybu — ustala je host (main.gd rozsyła wybór).
 func lock_difficulty() -> void:
 	_diff.set_locked(true)
-	_mode.set_locked(true)
+	_start.set_locked(true)
 	_bot.set_locked(true)
+	_access.set_locked(true)
+	_go.disabled = true
 
 ## Wybór AI towarzysza: klient pokazuje wartość hosta (zablokowaną), host — swoje ustawienie.
 func show_companion(on: bool, locked: bool) -> void:
 	_bot.set_index(0 if on else 1)
 	_bot.set_locked(locked)
-
-func _refresh_mode() -> void:
-	_mode.set_index(mode)
-	if _status != null:
-		set_status(tr(MODE_HINTS[mode]))

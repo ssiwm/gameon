@@ -2489,7 +2489,7 @@ func _post_title(m: Node) -> void:
 		head = NightShift.title()
 		lines.append(String(lvl.title) if lvl != null else "")
 		for id in NightShift.mods:
-			lines.append("%s — %s" % [NightShift.MODS[id]["name"], NightShift.MODS[id]["text"]])
+			lines.append("%s — %s" % [tr(String(NightShift.MODS[id]["name"])), tr(String(NightShift.MODS[id]["text"]))])     # nazwy i opisy modyfikatorów mają wiersze ui.csv
 		if NightShift.stage > 1:
 			lines.append(tr("Enemies +%d%% HP") % int(round(NightShift.HP_STEP * float(NightShift.stage - 1) * 100.0)))
 		elif NightShift.mods.is_empty():

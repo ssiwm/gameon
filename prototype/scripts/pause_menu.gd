@@ -26,6 +26,10 @@ const TAB_ICONS := [0, 1, 2, 3, 4, 6, 5]
 const TAB_ARCHIVE := 5
 const TAB_CONTROLS := 6
 const CODEX_K := 1.6                 ## strony kodeksu i sterowania powstały dla skali 0,8 (1 jednostka = 1,6 px makiety)
+const DESC_PX := 14                  ## pasek opisu ustawień (E6): rozmiar tekstu i wysokość na 2 linie
+const DESC_LINES := 2
+const DESC_BAR_H := 46.0
+const DESC_IDLE := "Select a setting to see what it changes."
 
 var _pages: Array[Control] = []
 var _nav: Array = []
@@ -51,6 +55,8 @@ var _profile_label: Label
 var _cap := {}                       ## trwające przypisywanie: id, dev, btn, text
 var _center: CenterContainer         ## cała karta — po zmianie języka budowana od nowa (teksty powstają przez tr() przy budowie)
 var _built_locale := ""
+var _desc_bar: Control               ## pasek opisu pod ustawieniami (E6) — tylko na karcie SETTINGS
+var _desc_text: RichTextLabel
 
 func _ready() -> void:
 	theme = UiTheme.get_theme()
@@ -70,6 +76,7 @@ func _ready() -> void:
 	Voice.changed.connect(_refresh)
 	Settings.bindings_changed.connect(_fill_rebind)
 	InputSetup.device_changed.connect(func(_pad: bool) -> void: _fill_rebind())
+	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 	_refresh()
 
 ## Karta menu (nagłówek, nawigacja, strony, stopka). Wołana w _ready i po zmianie języka (`_rebuild`).
@@ -105,12 +112,18 @@ func _build_ui() -> void:
 	col.add_child(body)
 	body.add_child(_build_nav())
 	body.add_child(W.vline())
+	var right := VBoxContainer.new()                # strony, a pod nimi pasek opisu ustawień (E6)
+	right.add_theme_constant_override("separation", 0)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(right)
 	var holder := Control.new()
 	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	holder.clip_contents = true
-	body.add_child(holder)
+	right.add_child(holder)
 	_build_pages(holder)
+	right.add_child(_build_desc_bar())
 	col.add_child(W.hairline())
 	col.add_child(_build_footer())
 
@@ -262,84 +275,112 @@ func _build_settings(scroll: ScrollContainer) -> void:
 		c.add_theme_constant_override("separation", 6)
 		grid.add_child(c)
 
+	# ostatni argument wiersza: opis do paska pod siatką (E6) — po angielsku, PL w ui.csv; [{akcja}] = klawisz w ramce
 	left.add_child(W.section(tr("AUDIO")))
-	_slider(left, "master", tr("Master volume"))
-	_slider(left, "music", tr("Music"))
-	_slider(left, "ambience", tr("Ambience"))
-	_slider(left, "weather", tr("Weather"))
-	_slider(left, "sfx", tr("Effects"))
-	_seg(left, tr("Microphone scream"), ["OFF", "LOW", "MED", "HIGH"], _mic_idx, _set_mic)
+	_slider(left, "master", tr("Master volume"), "Volume of the whole game.")
+	_slider(left, "music", tr("Music"), "Music in menus and during play.")
+	_slider(left, "ambience", tr("Ambience"), "Background sound of places: forest, wind, interiors. Also turns the weather down.")
+	_slider(left, "weather", tr("Weather"), "Rain, storm and thunder only.")
+	_slider(left, "sfx", tr("Effects"), "Shots, footsteps, enemies and interface sounds.")
+	_seg(left, tr("Microphone scream"), ["OFF", "LOW", "MED", "HIGH"], _mic_idx, _set_mic,
+		"A real scream into the microphone works like the scream key [{scream}]: loud, it draws everything nearby. Lower sensitivity needs a louder scream. Sound never leaves this computer.")
 	left.add_child(_gap())
 	left.add_child(W.section(tr("GAMEPLAY")))
 	_seg(left, tr("Screen shake"), Settings.SHAKE_NAMES, func() -> int: return Settings.shake_idx,
-		func(i: int) -> void: _to_idx(func() -> int: return Settings.shake_idx, Settings.cycle_shake, i, 3))
+		func(i: int) -> void: _to_idx(func() -> int: return Settings.shake_idx, Settings.cycle_shake, i, 3),
+		"Camera shake on shots, hits and explosions.")
 	_seg(left, tr("Weather effects"), Settings.WEATHER_FX_NAMES, func() -> int: return Settings.weather_fx_idx,
-		func(i: int) -> void: _to_idx(func() -> int: return Settings.weather_fx_idx, Settings.cycle_weather_fx, i, 3))
-	_toggle(left, tr("Tips for new players"), func() -> bool: return Settings.hints_on, Settings.toggle_hints)
-	_toggle(left, tr("Interaction highlight"), func() -> bool: return Settings.interact_mark, Settings.toggle_interact_mark)
+		func(i: int) -> void: _to_idx(func() -> int: return Settings.weather_fx_idx, Settings.cycle_weather_fx, i, 3),
+		"Lightning flashes, rain and fog on screen. A lower setting gives a soft glow instead of a flash and fewer particles. Impact on performance: low.")
+	_toggle(left, tr("Tips for new players"), func() -> bool: return Settings.hints_on, Settings.toggle_hints,
+		"Short hints about controls and the rules of the world, during play and on loading screens.")
+	_toggle(left, tr("Interaction highlight"), func() -> bool: return Settings.interact_mark, Settings.toggle_interact_mark,
+		"Marks the object you will use with [{interact}].")
 	_seg(left, tr("Sneak key"), ["HOLD", "TOGGLE"], func() -> int: return 1 if Settings.crouch_toggle else 0,
 		func(i: int) -> void:
 			if (i == 1) != Settings.crouch_toggle:
-				Settings.toggle_crouch_mode())
+				Settings.toggle_crouch_mode(),
+		"Sneak while you hold the key, or switch sneaking on and off with one press.")
 	_seg(left, tr("Weapon handling"), ["REALISTIC", "CLASSIC"], func() -> int: return 0 if Settings.realistic_handling else 1,
 		func(i: int) -> void:
 			if (i == 0) != Settings.realistic_handling:
-				Settings.toggle_realistic_handling())
-	_seg(left, tr("Weapon reliability"), Settings.RELIABILITY_NAMES, func() -> int: return Settings.reliability_idx, Settings.set_reliability)
+				Settings.toggle_realistic_handling(),
+		"Realistic: muzzle climb under the mouse, bracing on edges, a hot barrel and two kinds of reload. Classic: simple burst spread, reloading tops up the magazine.")
+	_seg(left, tr("Weapon reliability"), Settings.RELIABILITY_NAMES, func() -> int: return Settings.reliability_idx, Settings.set_reliability,
+		"Weapon wear and jams. Off: none. Veteran: twice the wear and the jam chance.")
 	# AI towarzysz (NOBOT_PLAN.md): wybiera host, tylko w lobby i w kryjówce — w misji i u klienta przycisk zablokowany
 	var bot_seg := _seg(left, tr("AI companion"), ["ON", "OFF"], func() -> int: return 0 if Settings.ai_companion else 1,
-		func(i: int) -> void: Settings.set_ai_companion(i == 0))
+		func(i: int) -> void: Settings.set_ai_companion(i == 0),
+		"A bot that fights at your side when you play alone. The host decides, only before a mission or in the safe room.")
 	_refreshers.append(func() -> void:
 		var m := get_tree().current_scene
 		bot_seg.set_locked(m == null or not m.has_method("companion_editable") or not m.companion_editable()))
 	left.add_child(_gap())
 	left.add_child(W.section(tr("FIRST PERSON (RANGE)")))
-	_drop(left, tr("Field of view"), func() -> String: return "%d°" % int(Settings.fp_fov()), Settings.cycle_fp_fov)
-	_drop(left, tr("Look sensitivity"), func() -> String: return "×%.2f" % Settings.fp_sens(), Settings.cycle_fp_sens)
+	_drop(left, tr("Field of view"), func() -> String: return "%d°" % int(Settings.fp_fov()), Settings.cycle_fp_fov,
+		"Field of view at the first-person shooting range.")
+	_drop(left, tr("Look sensitivity"), func() -> String: return "×%.2f" % Settings.fp_sens(), Settings.cycle_fp_sens,
+		"Mouse and stick speed at the shooting range.")
 	_seg(left, tr("Range brace key"), ["HOLD", "TOGGLE"], func() -> int: return 1 if Settings.fp_brace_toggle else 0,
 		func(i: int) -> void:
 			if (i == 1) != Settings.fp_brace_toggle:
-				Settings.toggle_fp_brace())
-	_toggle(left, tr("Invert look Y"), func() -> bool: return Settings.fp_invert_y, Settings.toggle_fp_invert_y)
+				Settings.toggle_fp_brace(),
+		"Brace the weapon while you hold the key, or switch bracing with one press.")
+	_toggle(left, tr("Invert look Y"), func() -> bool: return Settings.fp_invert_y, Settings.toggle_fp_invert_y,
+		"Moving the mouse or stick up looks down.")
 	left.add_child(_gap())
 	left.add_child(W.section(tr("SYSTEM")))
 	_seg(left, tr("Language"), Settings.LOCALE_NAMES, func() -> int: return Settings.locale_idx,
-		func(i: int) -> void: _to_idx(func() -> int: return Settings.locale_idx, Settings.cycle_locale, i, 2))
+		func(i: int) -> void: _to_idx(func() -> int: return Settings.locale_idx, Settings.cycle_locale, i, 2),
+		"Interface language; it changes at once.")
 
 	right.add_child(W.section(tr("DISPLAY")))
-	_toggle(right, tr("Fullscreen  (%s)") % Actions.text("fullscreen"), func() -> bool: return Settings.fullscreen, Settings.toggle_fullscreen)
+	_toggle(right, tr("Fullscreen  (%s)") % Actions.text("fullscreen"), func() -> bool: return Settings.fullscreen, Settings.toggle_fullscreen,
+		"Fullscreen or a window.")
 	_drop(right, tr("Window size"), func() -> String:
 			var r: Vector2i = Settings.window_size()
 			return "FULLSCREEN" if Settings.fullscreen else "%d × %d" % [r.x, r.y],
-		Settings.cycle_res)
+		Settings.cycle_res, "Size of the window outside fullscreen.")
 	_seg(right, tr("V-Sync"), Settings.VSYNC_NAMES, func() -> int: return Settings.vsync_idx,
-		func(i: int) -> void: _to_idx(func() -> int: return Settings.vsync_idx, Settings.cycle_vsync, i, 3))
+		func(i: int) -> void: _to_idx(func() -> int: return Settings.vsync_idx, Settings.cycle_vsync, i, 3),
+		"Syncs frames with the monitor: no tearing, slightly more input delay. Adaptive switches it off when the frame rate drops.")
 	_drop(right, tr("Frame rate limit"), func() -> String:
 			return "UNLIMITED" if Settings.FPS_LIST[Settings.fps_idx] == 0 else "%d" % Settings.FPS_LIST[Settings.fps_idx],
-		Settings.cycle_fps)
+		Settings.cycle_fps, "Caps frames per second: less heat and fan noise.")
 	_seg(right, tr("Effects quality"), ["LOW", "MED", "HIGH"], func() -> int: return Settings.quality_idx,
-		func(i: int) -> void: _to_idx(func() -> int: return Settings.quality_idx, Settings.cycle_quality, i, 3))
+		func(i: int) -> void: _to_idx(func() -> int: return Settings.quality_idx, Settings.cycle_quality, i, 3),
+		"Particles, chromatic aberration and weather effects. Impact on performance: medium.")
 	_drop(right, tr("Render scale"), func() -> String:
 			var sc := Settings.render_scale()
 			return "100%" if sc >= 0.999 else "%d%% (FSR)" % roundi(sc * 100.0),
-		Settings.cycle_render_scale)
+		Settings.cycle_render_scale,
+		"Draws the 3D world at a lower resolution and sharpens it with FSR; menus and HUD stay sharp. Impact on performance: high.")
 	_seg(right, tr("HUD size"), ["S", "M", "L"], func() -> int: return Settings.ui_idx,
-		func(i: int) -> void: _to_idx(func() -> int: return Settings.ui_idx, Settings.cycle_ui, i, 3))
+		func(i: int) -> void: _to_idx(func() -> int: return Settings.ui_idx, Settings.cycle_ui, i, 3),
+		"Size of the HUD and menus.")
 	_seg(right, tr("Camera zoom"), Settings.CAM_NAMES, func() -> int: return Settings.cam_idx,
-		func(i: int) -> void: _to_idx(func() -> int: return Settings.cam_idx, Settings.cycle_cam, i, 3))
+		func(i: int) -> void: _to_idx(func() -> int: return Settings.cam_idx, Settings.cycle_cam, i, 3),
+		"Camera distance: farther shows more of the area, closer gives bigger characters.")
 	_seg(right, tr("Foreground"), Settings.FRONT_NAMES, func() -> int: return Settings.front_idx,
-		func(i: int) -> void: _to_idx(func() -> int: return Settings.front_idx, Settings.cycle_front, i, 3))
+		func(i: int) -> void: _to_idx(func() -> int: return Settings.front_idx, Settings.cycle_front, i, 3),
+		"Trees and objects in front of the play plane. A lower setting keeps the middle of the frame clear. Impact on performance: medium.")
 	_drop(right, tr("Brightness"), func() -> String:
 			var ev := Settings.brightness_ev()
 			return "0 EV" if is_zero_approx(ev) else "%+.2f EV" % ev,
-		open_brightness)
-	_toggle(right, tr("Show FPS"), func() -> bool: return Settings.show_fps, Settings.toggle_show_fps)
+		open_brightness,
+		"Opens the calibration screen. Darkness is part of the game: match it to your screen, do not brighten beyond that.")
+	_toggle(right, tr("Show FPS"), func() -> bool: return Settings.show_fps, Settings.toggle_show_fps,
+		"Frame counter in the top-right corner.")
 	right.add_child(_gap())
 	right.add_child(W.section(tr("ACCESSIBILITY")))
-	_toggle(right, tr("Reduce effects"), func() -> bool: return Settings.reduce_fx, Settings.toggle_reduce_fx)
-	_toggle(right, tr("Sound captions"), func() -> bool: return Settings.captions, Settings.toggle_captions)
-	_toggle(right, tr("Mono audio"), func() -> bool: return Settings.mono_audio, Settings.toggle_mono_audio)
-	_drop(right, tr("Color vision"), func() -> String: return Settings.COLORBLIND_NAMES[Settings.colorblind_idx], Settings.cycle_colorblind)
+	_toggle(right, tr("Reduce effects"), func() -> bool: return Settings.reduce_fx, Settings.toggle_reduce_fx,
+		"Turns off screen shake, flicker, the health pulse and storm flashes.")
+	_toggle(right, tr("Sound captions"), func() -> bool: return Settings.captions, Settings.toggle_captions,
+		"Important sounds shown as text.")
+	_toggle(right, tr("Mono audio"), func() -> bool: return Settings.mono_audio, Settings.toggle_mono_audio,
+		"The same sound in both ears: for one headphone or hearing on one side.")
+	_drop(right, tr("Color vision"), func() -> String: return Settings.COLORBLIND_NAMES[Settings.colorblind_idx], Settings.cycle_colorblind,
+		"Color filter for protanopia, deuteranopia or tritanopia.")
 
 func _gap() -> Control:
 	var c := Control.new()
@@ -347,10 +388,14 @@ func _gap() -> Control:
 	return c
 
 ## Wiersz: opis po lewej, kontrolka po prawej (16 px).
-func _row(parent: Control, label: String) -> HBoxContainer:
+func _row(parent: Control, label: String, desc := "") -> HBoxContainer:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 10)
 	r.custom_minimum_size = Vector2(0, 26)
+	r.set_meta("desc", desc)                                        # pasek opisu: fokus w wierszu (_on_focus_changed) albo mysz nad nim
+	if desc != "":
+		r.mouse_filter = Control.MOUSE_FILTER_PASS
+		r.mouse_entered.connect(func() -> void: _show_desc(desc))
 	var l := W.body(label, 16, UiTheme.TEXT)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -360,8 +405,8 @@ func _row(parent: Control, label: String) -> HBoxContainer:
 	parent.add_child(r)
 	return r
 
-func _slider(parent: Control, kind: String, label: String) -> void:
-	var r := _row(parent, label)
+func _slider(parent: Control, kind: String, label: String, desc := "") -> void:
+	var r := _row(parent, label, desc)
 	var sl := HSlider.new()
 	sl.min_value = 0.0
 	sl.max_value = 1.0
@@ -380,8 +425,8 @@ func _slider(parent: Control, kind: String, label: String) -> void:
 		sl.set_value_no_signal(float(Settings.volume[kind]))
 		val.text = "%d%%" % int(round(float(Settings.volume[kind]) * 100.0)))
 
-func _toggle(parent: Control, label: String, get_on: Callable, flip: Callable) -> void:
-	var r := _row(parent, label)
+func _toggle(parent: Control, label: String, get_on: Callable, flip: Callable, desc := "") -> void:
+	var r := _row(parent, label, desc)
 	var st := W.mono("", 12, UiTheme.TEXT)
 	st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	r.add_child(st)
@@ -396,8 +441,8 @@ func _toggle(parent: Control, label: String, get_on: Callable, flip: Callable) -
 		st.text = "ON" if on else "OFF"
 		st.add_theme_color_override("font_color", UiTheme.TEXT if on else Color("7d7a6d")))
 
-func _seg(parent: Control, label: String, options: Array, get_idx: Callable, set_idx: Callable) -> W.Segmented:
-	var r := _row(parent, label)
+func _seg(parent: Control, label: String, options: Array, get_idx: Callable, set_idx: Callable, desc := "") -> W.Segmented:
+	var r := _row(parent, label, desc)
 	var s := W.Segmented.new()
 	var names: Array = []
 	for o in options:
@@ -410,14 +455,58 @@ func _seg(parent: Control, label: String, options: Array, get_idx: Callable, set
 	_refreshers.append(func() -> void: s.set_index(int(get_idx.call())))
 	return s
 
-func _drop(parent: Control, label: String, get_text: Callable, action: Callable) -> void:
-	var r := _row(parent, label)
+func _drop(parent: Control, label: String, get_text: Callable, action: Callable, desc := "") -> void:
+	var r := _row(parent, label, desc)
 	var d := W.Dropdown.new()
 	d.clicked.connect(func() -> void:
 		action.call()
 		Audio.play("ui_click", Audio.BUS_UI, -10.0))
 	r.add_child(d)
 	_refreshers.append(func() -> void: d.set_text(tr(String(get_text.call()))))
+
+## Pasek opisu pod ustawieniami (START_FLOW_PLAN.md E6, od 1.7.825): co zmienia wiersz z fokusem albo pod myszą, przy opcjach obrazu
+## wpływ na wydajność. Stała wysokość na DESC_LINES linie (karta nie skacze przy zmianie opisu); widoczny tylko na karcie SETTINGS.
+func _build_desc_bar() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 0)
+	box.add_child(W.hairline())
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", 26)
+	m.add_theme_constant_override("margin_right", 26)
+	m.add_theme_constant_override("margin_top", 9)
+	m.add_theme_constant_override("margin_bottom", 9)
+	box.add_child(m)
+	_desc_text = RichTextLabel.new()
+	_desc_text.bbcode_enabled = true
+	_desc_text.scroll_active = false
+	_desc_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_desc_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_desc_text.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED     # tekst składany już przetłumaczony (klawisze w ramkach)
+	_desc_text.add_theme_font_size_override("normal_font_size", DESC_PX)
+	_desc_text.add_theme_color_override("default_color", UiTheme.MUTED)
+	_desc_text.add_theme_constant_override("line_separation", 3)
+	_desc_text.custom_minimum_size = Vector2(0, DESC_BAR_H)
+	m.add_child(_desc_text)
+	_desc_bar = box
+	_show_desc("")
+	return box
+
+## Opis wiersza w pasku (pusty → zachęta); `[{akcja}]` → klawisz w ramce.
+func _show_desc(desc: String) -> void:
+	if _desc_text == null:
+		return
+	_desc_text.text = UiTheme.keycaps(Actions.fmt(tr(desc if desc != "" else DESC_IDLE)))
+
+## Fokus z klawiatury / pada: opis wiersza, w którym jest kontrolka z fokusem.
+func _on_focus_changed(c: Control) -> void:
+	if _desc_text == null or c == null or not is_ancestor_of(c):
+		return
+	var n: Node = c
+	while n != null and n != self:
+		if n.has_meta("desc"):
+			_show_desc(String(n.get_meta("desc")))
+			return
+		n = n.get_parent()
 
 ## Ustawia wartość przez kolejne przełączenia (Settings ma tylko „cycle”): do `n` kroków.
 func _to_idx(get_idx: Callable, cycle: Callable, target: int, n: int) -> void:
@@ -682,6 +771,8 @@ func _show_tab(i: int) -> void:
 	for j in _pages.size():
 		_pages[j].visible = j == i
 		(_nav[j] as W.NavItem).active = j == i
+	if _desc_bar != null:
+		_desc_bar.visible = i == 0
 
 ## Węzeł Steam (main.gd tworzy go jako „SteamNet”) — null, gdy brak sceny gry.
 func _steam_net() -> Node:

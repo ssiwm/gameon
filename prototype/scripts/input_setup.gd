@@ -11,6 +11,7 @@ const STICK_ON := 0.5                ## odchylenie drążka / spustu uznawane za
 const MOUSE_MOVE := 4.0              ## ruch myszy (piksele na zdarzenie) uznawany za „gracz używa myszy"
 
 func _enter_tree() -> void:
+	SessionLog.mark("autoload_s")                  # start procesu → autoloady (zdarzenie `boot`, START_FLOW_PLAN.md E3)
 	Actions.register()
 	Input.joy_connection_changed.connect(_joy_connection_changed)
 	get_tree().node_added.connect(_on_node_added)         # dźwięk najechania na każdy przycisk (bez zmian w kodzie ekranów)

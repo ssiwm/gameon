@@ -2,10 +2,11 @@ extends Control
 ## Pytanie o mikrofon przy pierwszym starcie (GATE0_PLAN.md E5 P1, od 1.7.816). Krzyk do mikrofonu to hak gry (GDD §8.2, §17), ale do
 ## 1.7.815 przełącznik siedział w lobby i prawie nikt go nie włączał. Ekran pyta wprost; mikrofon rusza dopiero po TURN ON (nic nie
 ## nasłuchuje przed zgodą), potem miernik z progiem krzyku, czułość LOW / MED / HIGH i próbny krzyk („HEARD”). Odpowiedź zapisuje
-## `Voice.answer` (klucz `voice/asked` w settings.cfg) — w lobby da się ją zmienić jak dotąd.
+## `Voice.answer` (klucz `voice/asked` w settings.cfg) — zmienia się ją w ustawieniach (od 1.7.825 lobby nie ma już przełącznika mikrofonu).
 ##
-## Otwiera go menu główne po kalibracji jasności (main.gd), tylko gdy `Voice.asked` = false i nie w headless.
-## Współrzędne w pikselach makiety 1280×720 (jak brightness_screen.gd).
+## Od 1.7.825 to krok 3 panelu PRZYGOTOWANIE (first_run.gd, START_FLOW_PLAN.md E5) — tryb osadzony (`embed`): bez tła, tytułu i skali,
+## Esc obsługuje panel; odpowiedź (NIE WŁĄCZAJ / GOTOWE) zamyka panel. Pokazywany tylko, gdy `Voice.asked` = false i nie w headless.
+## Samodzielnie (pełny ekran) zostaje dla starszych wywołań. Współrzędne w pikselach makiety 1280×720 (jak brightness_screen.gd).
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const W := preload("res://scripts/ui_widgets.gd")
@@ -28,33 +29,44 @@ var _done: Button
 var _on_btn: Button
 var _above := 0.0
 var _heard_t := 0.0
+var _embedded := false
+var _width := CARD_SIZE.x
+
+## Tryb osadzony (panel PRZYGOTOWANIE): treść o szerokości `width`, bez tła, tytułu, skali i własnej obsługi Esc. Przed add_child.
+func embed(width: float) -> void:
+	_embedded = true
+	_width = width
 
 func _ready() -> void:
 	theme = UiTheme.get_theme()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
-	get_viewport().size_changed.connect(_fit)
-	_fit()
-
-	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.92)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
 	var col := VBoxContainer.new()
-	col.custom_minimum_size = Vector2(CARD_SIZE.x, 0)
+	col.custom_minimum_size = Vector2(_width, 0)
 	col.add_theme_constant_override("separation", 14)
-	center.add_child(col)
-	col.add_child(W.stencil(tr("MICROPHONE"), 30, UiTheme.TEXT, 0.12, HORIZONTAL_ALIGNMENT_CENTER))
+	if _embedded:
+		set_process_input(false)                      # Esc = POMIŃ w panelu PRZYGOTOWANIE (mikrofon wyłączony)
+		add_child(col)
+		col.minimum_size_changed.connect(func() -> void: custom_minimum_size = col.get_combined_minimum_size())
+	else:
+		get_viewport().size_changed.connect(_fit)
+		_fit()
+		var dim := ColorRect.new()
+		dim.color = Color(0, 0, 0, 0.92)
+		dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(dim)
+		var center := CenterContainer.new()
+		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(center)
+		center.add_child(col)
+		col.add_child(W.stencil(tr("MICROPHONE"), 30, UiTheme.TEXT, 0.12, HORIZONTAL_ALIGNMENT_CENTER))
 
 	_ask = VBoxContainer.new()
 	_ask.add_theme_constant_override("separation", 14)
 	col.add_child(_ask)
 	_ask.add_child(_text(Actions.fmt(tr("The game can hear you. A real scream into the microphone works like the scream key {scream}: it is loud, and everything nearby comes for it — the Stalker too. Talking and whispering are ignored.")), 17, UiTheme.TEXT))
 	_ask.add_child(_text(tr("Turn the microphone on?"), 20, UiTheme.TEXT))
-	_ask.add_child(_text(tr("Sound is processed only on this computer — nothing is recorded or sent. You can change this later in the lobby."), 14, UiTheme.BONE_DIM))
+	_ask.add_child(_text(tr("Sound is processed only on this computer — nothing is recorded or sent. You can change this later in Settings."), 14, UiTheme.BONE_DIM))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -76,13 +88,13 @@ func _ready() -> void:
 	col.add_child(_cal)
 	_cal.add_child(_text(tr("Scream once. The bar should cross the line — normal talking should stay below it. Too easy or too hard? Change the sensitivity."), 17, UiTheme.TEXT))
 	_meter = Meter.new()
-	_meter.custom_minimum_size = Vector2(CARD_SIZE.x - 120.0, 26)
+	_meter.custom_minimum_size = Vector2(_width - 120.0, 26)
 	_meter.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_cal.add_child(_meter)
 	_heard = W.stencil(tr("SCREAM HEARD"), 22, Color(1.0, 0.55, 0.3), 0.1, HORIZONTAL_ALIGNMENT_CENTER)
 	_heard.modulate.a = 0.0
 	_cal.add_child(_heard)
-	_no_mic = _text(tr("No microphone input found. The scream key still works; you can try again later in the lobby."), 16, Color(1.0, 0.7, 0.5))
+	_no_mic = _text(tr("No microphone input found. The scream key still works; you can try again later in Settings."), 16, Color(1.0, 0.7, 0.5))
 	_no_mic.visible = false
 	_cal.add_child(_no_mic)
 	var srow := HBoxContainer.new()
@@ -113,14 +125,21 @@ func _ready() -> void:
 	_done.pressed.connect(_finish)
 	foot.add_child(_done)
 
-	_on_btn.grab_focus.call_deferred()
+	if _embedded:
+		custom_minimum_size = col.get_combined_minimum_size()
+	_focus_first.call_deferred()
 	UiTheme.fade_in(col)
+
+## Osadzony krok (first_run.gd) może zniknąć, zanim minie klatka (WSTECZ / POMIŃ) — wtedy bez fokusu.
+func _focus_first() -> void:
+	if _on_btn.is_inside_tree():
+		_on_btn.grab_focus()
 
 func _text(s: String, size: int, color: Color) -> Label:
 	var l := W.body(s, size, color)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(CARD_SIZE.x, 0)
+	l.custom_minimum_size = Vector2(_width, 0)
 	return l
 
 func _fit() -> void:

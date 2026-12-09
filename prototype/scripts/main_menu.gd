@@ -1,16 +1,17 @@
 extends Control
 ## Menu główne „FIELD TERMINAL” (MAIN_MENU_PLAN.md): key art z gry (menu_stage.gd), tytuł „DEAD AIR '87”, trzy destynacje
 ## (KAMPANIA z jedynym wypełnionym przyciskiem, NOCNY DYŻUR, OPERATORZY), szuflada szczegółów wskazanej destynacji pod listą,
-## po prawej karta operatora i ŁĄCZNOŚĆ DRUŻYNY (towarzysz AI, dołączenie), u dołu USTAWIENIA / WYJŚCIE, wersja, ostatni komunikat
-## i podpowiedzi klawiszy. KAMPANIA i NOCNY DYŻUR otwierają lobby ustawione na wpis (`entry`), DOŁĄCZ — lobby na polu IP (LAN działa
-## bez Steama); USTAWIENIA otwierają menu pauzy w trybie ustawień, WYJŚCIE prosi o potwierdzenie. Pokazuje je main.gd po starcie,
-## gdy gra nie hostuje / nie dołącza z linii poleceń. Trudność wybiera się w lobby — tu tylko widać ją w szufladzie kampanii.
+## po prawej karta operatora i ŁĄCZNOŚĆ DRUŻYNY (stan Steama, dołączenie, podpowiedź o zaproszeniach), u dołu USTAWIENIA / WYJŚCIE,
+## wersja, ostatni komunikat i podpowiedzi klawiszy. KAMPANIA (GRAJ) i NOCNY DYŻUR otwierają ODPRAWĘ (lobby.gd) z fokusem na START,
+## DOŁĄCZ — widok DOŁĄCZ na polu IP (LAN działa bez Steama); USTAWIENIA otwierają menu pauzy w trybie ustawień, WYJŚCIE prosi
+## o potwierdzenie. Pokazuje je main.gd po starcie, gdy gra nie hostuje / nie dołącza z linii poleceń. Trudność i towarzysza AI
+## wybiera się w odprawie (START_FLOW_PLAN.md D1, D2) — tu tylko widać je w szufladzie kampanii.
 ##
 ## Fokus (mysz, klawiatura, pad) chodzi po siatce z MAIN_MENU_PLAN.md §5; kursor nad elementem daje mu fokus, więc szuflada
 ## i szczegóły karty operatora odsłaniają się tak samo pod myszą i na padzie. Szuflada ma stałe miejsce — nic się nie przesuwa.
 ## Współrzędne w pikselach makiety 1280×720 (korzeń skalowany jak w pause_menu.gd); najmniejszy tekst 12 px.
 
-signal play_requested                ## otwórz lobby (patrz `entry`)
+signal play_requested                ## otwórz odprawę / dołączanie (lobby.gd, patrz `entry`)
 signal settings_requested
 signal operators_requested           ## ekran OPERATORZY (operators_screen.gd, PROFILES_PLAN.md E3)
 
@@ -37,7 +38,7 @@ const DRAWER_H := 91.0
 const FOOT_H := 53.0
 const SQUAD_H := 131.0
 
-## Który wpis otworzył lobby: "host", "join" albo "night" (""/inne = domyślnie host). Czyta go main.gd.
+## Który wpis otworzył lobby.gd: "host" (odprawa kampanii), "join" (DOŁĄCZ) albo "night" (odprawa Nocnego Dyżuru). Czyta go main.gd.
 var entry := ""
 
 var _scene: Control
@@ -50,8 +51,8 @@ var _drawer: Drawer
 var _player: PlayerCard
 var _squad: Control
 var _steam_dot: Label
-var _ai: Row
 var _join: Row
+var _invite: RichTextLabel             ## podpowiedź pod DOŁĄCZ: zaproszenia ze Steama (klawisz z rejestru akcji)
 var _foot: Control
 var _settings: Link
 var _quit: Link
@@ -103,7 +104,8 @@ class Focusable extends Painted:
 			pressed.emit()
 			accept_event()
 
-## Destynacja: numer, nazwa (stencil), podpis po prawej; kampania ma też następną misję, pasek 4 misji i wypełniony przycisk.
+## Destynacja: numer, nazwa (stencil), podpis po prawej; kampania ma też następną misję, pasek 4 misji i wypełniony przycisk,
+## a po pokonaniu bossa (`complete`) — podpis UKOŃCZONA i cały pasek w kolorze OK (START_FLOW_PLAN.md E4).
 ## Fokus: czerwona szyna 2 px, trójkąt i rozjaśnione tło (bez zmiany rozmiaru).
 class Card extends Focusable:
 	var num := ""
@@ -113,6 +115,7 @@ class Card extends Focusable:
 	var cleared := -1                ## kampania: ile misji ukończonych (−1 = bez paska)
 	var total := 4
 	var button := ""                 ## kampania: etykieta jedynego wypełnionego przycisku
+	var complete := false            ## kampania ukończona (boss pokonany): podpis i pasek w kolorze OK
 	var details: Array = []          ## [[etykieta, wartość], …] do szuflady
 
 	func _draw() -> void:
@@ -138,14 +141,15 @@ class Card extends Focusable:
 		var tw := tf.get_string_size(tl, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x
 		_str(tf, Vector2(46, base), tl, HORIZONTAL_ALIGNMENT_LEFT, -1, ts, Color("f1ecdc") if on else UT.TEXT, size.x - 46.0 - 20.0)
 		if right != "":
-			_str(mf, Vector2(0, size.y * 0.5 + 5.0), right, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 20.0, 13,
-				UT.TEXT if on else UT.BONE_DIM, size.x - 20.0 - 46.0 - tw - 16.0)
+			var ry := (top + tf.get_ascent(ts) - 4.0) if big else size.y * 0.5 + 5.0
+			_str(mf, Vector2(0, ry), right, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 20.0, 13,
+				UT.OK if complete else (UT.TEXT if on else UT.BONE_DIM), size.x - 20.0 - 46.0 - tw - 16.0)
 		if not big:
 			return
 		var wf := UT.whisper_font()
 		_str(wf, Vector2(46, base + 10.0 + wf.get_ascent(17)), mission, HORIZONTAL_ALIGNMENT_LEFT, size.x - 70.0, 17, UT.TEXT)
 		for i in total:
-			draw_rect(Rect2(46.0 + 31.0 * i, size.y - 26.0, 26, 3), UT.ACCENT if i < cleared else UT.LINE2)
+			draw_rect(Rect2(46.0 + 31.0 * i, size.y - 26.0, 26, 3), UT.OK if complete else (UT.ACCENT if i < cleared else UT.LINE2))
 		var br := Rect2(size.x - 20.0 - 150.0, size.y - 16.0 - 36.0, 150, 36)
 		draw_rect(br, UT.WARM if on else UT.TEXT)
 		var bf := UT.display_font(900, 2)
@@ -242,11 +246,11 @@ class PlayerCard extends Focusable:
 			_str(mf, Vector2(16, 96), "XP %d / %d  ·  %s %d" % [xp, xp_need, tr("SCRAP"), scrap], HORIZONTAL_ALIGNMENT_LEFT,
 				size.x - 30.0, 12, UT.TEXT)
 
-## Wiersz panelu drużyny: przełącznik (towarzysz AI) albo przycisk w ramce z podpisem i strzałką (dołączenie).
+## Wiersz panelu drużyny: przycisk w ramce z podpisem i strzałką (dołączenie). Przełącznik towarzysza AI wyszedł z menu
+## do odprawy i ustawień (START_FLOW_PLAN.md D2).
 class Row extends Focusable:
 	var label := ""
 	var sub := ""
-	var toggle := -1                 ## −1 bez przełącznika; 0 / 1 — stan
 	func _draw() -> void:
 		_begin()
 		var UT := preload("res://scripts/ui_theme.gd")
@@ -255,26 +259,13 @@ class Row extends Focusable:
 		if on:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.04))
 			draw_rect(Rect2(0, 0, 2, size.y), UT.DANGER)
-		if toggle < 0:
-			draw_rect(Rect2(Vector2.ZERO, size), UT.TEXT if on else UT.LINE2, false, 1.0)
-			var tf := UT.display_font(700, 1)
-			var sub_w := mf.get_string_size(tr(sub), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			_str(tf, Vector2(14, (size.y - tf.get_height(20)) * 0.5 + tf.get_ascent(20)), tr(label), HORIZONTAL_ALIGNMENT_LEFT,
-				-1, 20, Color("f1ecdc") if on else UT.TEXT, size.x - 34.0 - sub_w - 28.0)
-			_str(mf, Vector2(0, size.y * 0.5 + 4.5), tr(sub), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 34.0, 12, UT.MUTED)
-			_str(mf, Vector2(size.x - 24.0, size.y * 0.5 + 5.0), "→", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UT.DANGER)
-			return
-		var sw := Rect2(size.x - 12.0 - 38.0, size.y * 0.5 - 10.0, 38, 20)
-		var word := tr("ON" if toggle == 1 else "OFF")
-		var ww := mf.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 10.0 if on else 0.0
-		_str(mf, Vector2(12, size.y * 0.5 + 4.5), tr(label), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UT.TEXT if on else UT.BONE_DIM,
-			sw.position.x - 12.0 - ww - 8.0)
-		draw_rect(sw, Color("1c1c18") if toggle == 1 else Color("0d0e0c"))
-		draw_rect(sw, UT.TEXT if toggle == 1 else UT.LINE2, false, 1.0)
-		draw_rect(Rect2(sw.position + Vector2(sw.size.x - 17.0 if toggle == 1 else 3.0, 3.0), Vector2(14, 14)),
-			UT.TEXT if toggle == 1 else Color("7d7a6d"))
-		if on:
-			_str(mf, Vector2(0, size.y * 0.5 + 4.5), word, HORIZONTAL_ALIGNMENT_RIGHT, sw.position.x - 10.0, 12, UT.TEXT)
+		draw_rect(Rect2(Vector2.ZERO, size), UT.TEXT if on else UT.LINE2, false, 1.0)
+		var tf := UT.display_font(700, 1)
+		var sub_w := mf.get_string_size(tr(sub), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		_str(tf, Vector2(14, (size.y - tf.get_height(20)) * 0.5 + tf.get_ascent(20)), tr(label), HORIZONTAL_ALIGNMENT_LEFT,
+			-1, 20, Color("f1ecdc") if on else UT.TEXT, size.x - 34.0 - sub_w - 28.0)
+		_str(mf, Vector2(0, size.y * 0.5 + 4.5), tr(sub), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 34.0, 12, UT.MUTED)
+		_str(mf, Vector2(size.x - 24.0, size.y * 0.5 + 5.0), "→", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UT.DANGER)
 
 ## Odnośnik w pasku dolnym (USTAWIENIA, WYJŚCIE): mono 13, z fokusem jaśnieje i dostaje czerwone podkreślenie.
 class Link extends Focusable:
@@ -411,14 +402,14 @@ func _build_cards() -> void:
 		_root.add_child(c)
 		_cards.append(c)
 		y += CARD_H[i] + GAP
-	_cards[0].button = "OPEN LOBBY"
+	_cards[0].button = "PLAY"
 	_last_card = _cards[0]
 	_drawer = Drawer.new()
 	_drawer.position = Vector2(MX, DRAWER_Y)
 	_drawer.size = Vector2(COL_W, DRAWER_H)
 	_root.add_child(_drawer)
 
-## Prawa kolumna: karta operatora u góry, ŁĄCZNOŚĆ DRUŻYNY na wysokości dołu listy.
+## Prawa kolumna: karta operatora u góry, ŁĄCZNOŚĆ DRUŻYNY na wysokości dołu listy (stan Steama, DOŁĄCZ, podpowiedź o zaproszeniach).
 func _build_side() -> void:
 	_player = PlayerCard.new()
 	_player.size = Vector2(SIDE_W, PlayerCard.H)
@@ -441,23 +432,27 @@ func _build_side() -> void:
 	_steam_dot.position = Vector2(12, 10)
 	_steam_dot.size = Vector2(SIDE_W - 24.0, 16)
 	_squad.add_child(_steam_dot)
-	_ai = Row.new()
-	_ai.label = "AI COMPANION"
-	_ai.position = Vector2(0, 41)
-	_ai.size = Vector2(SIDE_W, 37)
-	_ai.pressed.connect(func() -> void:
-		Audio.play("ui_click", Audio.BUS_UI, -10.0)
-		Settings.set_ai_companion(not Settings.ai_companion)
-		_refresh())
-	_squad.add_child(_ai)
 	_join = Row.new()
 	_join.label = "JOIN"
-	_join.position = Vector2(12, 41 + 37 + 6)
+	_join.position = Vector2(12, 46)
 	_join.size = Vector2(SIDE_W - 24.0, 37)
 	_join.pressed.connect(func() -> void:
 		Audio.play("ui_confirm", Audio.BUS_UI, -8.0)
 		_play("join"))
 	_squad.add_child(_join)
+	_invite = RichTextLabel.new()
+	_invite.bbcode_enabled = true
+	_invite.scroll_active = false
+	_invite.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_invite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_invite.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED       # tekst składany już przetłumaczony (klawisz w ramce)
+	_invite.add_theme_font_override("normal_font", UiTheme.mono_font())
+	_invite.add_theme_font_size_override("normal_font_size", 12)
+	_invite.add_theme_color_override("default_color", UiTheme.BONE_DIM)
+	_invite.add_theme_constant_override("line_separation", 4)
+	_invite.position = Vector2(12, 90)
+	_invite.size = Vector2(SIDE_W - 24.0, SQUAD_H - 94.0)
+	_squad.add_child(_invite)
 
 func _build_footer() -> void:
 	_foot = Control.new()
@@ -520,11 +515,10 @@ func _wire_focus() -> void:
 	var c1 := _cards[1]
 	var c2 := _cards[2]
 	_nb(c0, c0, c1, c0, _player)
-	_nb(c1, c0, c2, c1, _ai)
+	_nb(c1, c0, c2, c1, _join)
 	_nb(c2, c1, _settings, c2, _join)
-	_nb(_player, _player, _ai, c0, _player)
-	_nb(_ai, _player, _join, c0, _ai)
-	_nb(_join, _ai, _quit, c0, _join)
+	_nb(_player, _player, _join, c0, _player)
+	_nb(_join, _player, _quit, c0, _join)
 	_nb(_settings, c2, _settings, _settings, _quit)
 	_nb(_quit, _join, _quit, _settings, _quit)
 
@@ -540,7 +534,7 @@ func _nb(n: Control, up: Control, down: Control, left: Control, right: Control) 
 ## (przejazd myszą przez listę nie miga treścią); „Reduce effects” — bez opóźnienia i bez animacji.
 func _on_card_focus(c: Card) -> void:
 	_last_card = c
-	for n in [_player, _ai, _join]:
+	for n in [_player, _join]:
 		n.focus_neighbor_left = n.get_path_to(c)
 	var fx := Settings.fx_mult() > 0.0
 	if c.via_mouse and fx:
@@ -552,7 +546,7 @@ func _on_card_focus(c: Card) -> void:
 
 ## Wszystkie elementy z fokusem (siatka z MAIN_MENU_PLAN.md §5) — także dla testu i zrzutów.
 func focusables() -> Array:
-	return [_cards[0], _cards[1], _cards[2], _player, _ai, _join, _settings, _quit]
+	return [_cards[0], _cards[1], _cards[2], _player, _join, _settings, _quit]
 
 ## Fokus ustawiony z kodu (otwarcie menu): bez dźwięku ruchu.
 func _focus_quiet(n: Control) -> void:
@@ -595,7 +589,8 @@ func _refresh() -> void:
 	_steam_dot.text = "● STEAM" if _steam_on else "○ STEAM"           # pełna kropka = połączony (kształt, nie tylko kolor)
 	_steam_dot.add_theme_color_override("font_color", UiTheme.OK if _steam_on else UiTheme.MUTED)
 	_join.sub = "LAN / STEAM" if _steam_on else "LAN / IP"
-	_ai.toggle = 1 if Settings.ai_companion else 0
+	var inv := tr("Invite friends: {steam_invite} in the safe room.").replace("{steam_invite}", "[%s]" % Actions.key("steam_invite"))
+	_invite.text = UiTheme.keycaps(inv)
 	var cs := Characters.callsign()
 	var name := cs if cs != "" else tr("UNNAMED")
 	# kampania drużyny (Scrap.cleared, jak main.campaign_start_map): następna po najdalszej ukończonej, po bossie znowu 1.1
@@ -608,7 +603,15 @@ func _refresh() -> void:
 	var nxt := far + 1 if far + 1 < Level.CAMPAIGN.size() else 0
 	var next_title := _map_title(String(Level.CAMPAIGN[nxt]))
 	var c0 := _cards[0]
-	c0.mission = "%s · %s" % [tr("START CAMPAIGN") if far < 0 else tr("NEXT UP"), next_title]     # nowy gracz / reset: od 1.1
+	# nowy gracz / reset: „ZACZNIJ KAMPANIĘ · 1.1”; w trakcie: „KONTYNUUJ · 1.2 …”; po bossie: „UKOŃCZONA”, „ZAGRAJ PONOWNIE · OD 1.1 …”
+	c0.complete = far == Level.CAMPAIGN.size() - 1
+	c0.right = tr("COMPLETE") if c0.complete else ""
+	if far < 0:
+		c0.mission = "%s · %s" % [tr("START CAMPAIGN"), next_title]
+	elif c0.complete:
+		c0.mission = tr("REPLAY · FROM %s") % next_title
+	else:
+		c0.mission = "%s · %s" % [tr("CONTINUE"), next_title]
 	c0.cleared = done
 	c0.total = Level.CAMPAIGN.size()
 	c0.details = [["NEXT MISSION", next_title], ["PROGRESS", "%d / %d" % [done, Level.CAMPAIGN.size()]],
@@ -637,7 +640,6 @@ func _refresh() -> void:
 	_player.scrap = Scrap.bank
 	_player.portrait.set_code(Profile.look)
 	_player.queue_redraw()
-	_ai.queue_redraw()
 	_join.queue_redraw()
 	if _quote.text == "":
 		_quote.text = tr(_NOTES[int(Time.get_ticks_msec() / 1000) % _NOTES.size()])

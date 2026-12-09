@@ -351,8 +351,8 @@ względem tabel powyżej — **wartości z kodu są nadrzędne** (`scripts/weapo
 **Start misji — jedna liczba:** misja zaczyna się od **20**. „45–55" to *typowy poziom w środku misji* (po kilku seriach i biegu), nie wartość startowa. Zasypianie: ≤30.
 
 ### 8.2 Mikrofon (Voice Activity Detection)
-- Opcjonalny: lobby „Microphone scream” OFF / LOW / MED / HIGH. **Domyślnie wyłączony** (prywatność — gra nie włącza mikrofonu bez zgody); od 1.7.423 podpowiedź w misji uczy krzyku klawiszem G i mówi, gdzie włączyć mikrofon, a PLAYTEST.md każe włączyć go testerom.
-- **Pytanie przy pierwszym starcie** (od 1.7.816, `GATE0_PLAN.md` E5 P1): po kalibracji jasności ekran MICROPHONE pyta wprost, czy włączyć mikrofon. Mikrofon rusza dopiero po TURN ON (wcześniej nic nie nasłuchuje); potem miernik z kreską progu krzyku, czułość i próbny krzyk („SCREAM HEARD”). Odpowiedź zapamiętuje `voice/asked`; kto już ustawił mikrofon w lobby, nie jest pytany. Stan mikrofonu w dzienniku sesji (`mic`) od 1.7.812.
+- Opcjonalny: ustawienia „Microphone scream” OFF / LOW / MED / HIGH (do 1.7.824 także lobby). **Domyślnie wyłączony** (prywatność — gra nie włącza mikrofonu bez zgody); od 1.7.423 podpowiedź w misji uczy krzyku klawiszem G i mówi, gdzie włączyć mikrofon, a PLAYTEST.md każe włączyć go testerom.
+- **Pytanie przy pierwszym starcie** (od 1.7.816, `GATE0_PLAN.md` E5 P1; od 1.7.825 krok 3/3 panelu PRZYGOTOWANIE, `START_FLOW_PLAN.md` E5): po kalibracji jasności ekran MICROPHONE pyta wprost, czy włączyć mikrofon. Mikrofon rusza dopiero po TURN ON (wcześniej nic nie nasłuchuje); potem miernik z kreską progu krzyku, czułość i próbny krzyk („SCREAM HEARD”). Odpowiedź zapamiętuje `voice/asked`; kto już ustawił mikrofon w lobby, nie jest pytany. Stan mikrofonu w dzienniku sesji (`mic`) od 1.7.812.
 - **Krzyk** = Uwaga +20 i przyciągnięcie wrogów w promieniu 25 m. Wideo-reakcje = marketing.
 - **Szept** (niski wolumen) — działa jak interkom, nie generuje hałasu.
 - **Ślepcy** w misji 4.2 reagują na mikrofon gracza, nie tylko postać.
@@ -528,7 +528,7 @@ fabularna (np. wiedza o rodzajach wrogów) zostaje celem 1.0; w EA XP to tylko p
 - **Układ (od 1.7.532, „dwa pokłady”, `HUB_LAYOUT_PLAN.md`)** — bunkier pod nieczynną stacją radiową, dwie kondygnacje po 5,2 m (wysokość pomieszczeń jak budynki misji) połączone jednym pionem, obie stale w kadrze (kamera nie jeździ w pionie): parter (śluza z szafkami → warsztat → drzwi strzelnicy → zbrojownia → radiostacja → odprawa i wyjście), piwnica pod nim (kwatery ze ścianą pamięci → pracownia i tokarka pod ławą → prasa i stół pirotechniczny pod zbrojownią → maszynownia). Stanowiska jednego łańcucha leżą jedno nad drugim (badanie, wykonanie, montaż). Czytelność (od 1.7.534): nad każdym stanowiskiem tabliczka na ścianie (tekst po angielsku i po polsku), przy pionie strzałki PIWNICA / PARTER, każde pomieszczenie ma własną barwę światła, a stanowiska jeszcze niepotrzebne (konserwacja przy wyłączonym zużyciu, pracownia przed pierwszą próbką, tokarka przed pierwszym schematem) stoją pod plandeką, ze zgaszoną lampą i przygaszoną tabliczką; budzą się od razu, a przy pierwszym otwarciu podpowiedź mówi, co robią. Życie w kryjówce (od 1.7.535): kwatery z dwiema pryczami piętrowymi (miejsce dla czterech), piecykiem i stołem pod tablicą wyników; meble stoją ręcznie, nie losowo. W stropie pionu zamknięty właz z kanałem kablowym do anteny — zapowiedź poziomu wyżej (szpital, nasłuch), bez nowych stanowisk (§16.0a). Poprzedni układ „Stacja Dead Air” (1.7.265–1.7.531) miał trzy poziomy po 9,2 m i dwa szyby; z jednego poziomu nie było widać pozostałych. Wyjście na misję: strefa startu przed drzwiami z lampą ON AIR (gotowość przez stanie w strefie albo [Enter]), odliczanie 3 s (cyfra w HUD) ze świecącym padem, poświatą przy podłodze i polami graczy. Klimat: generator buczy i mruga w burzy, zza zamkniętych drzwi D-7 co jakiś czas ktoś puka, okno radiostacji pokazuje prognozowaną pogodę.
 - **Radiostacja** — wywiad: prognoza pogody (modyfikatory misji), tygodniowe wyzwania.
 - **Ściana pamięci** — statystyki drużyny, osiągnięcia.
-- **Tablica misji** — tablica odpraw w strefie startu (od 1.7.392): kampania zaczyna się od misji po najdalszej ukończonej przez drużynę (zapis hosta), a [Interakcja] przy tablicy przełącza cel wyjścia na każdą ukończoną misję Strefy I albo następną; zmiana odnawia odliczanie wyjścia. Tryby dodatkowe (Nocny Dyżur) wybiera się w lobby.
+- **Tablica misji** — tablica odpraw w strefie startu (od 1.7.392): kampania zaczyna się od misji po najdalszej ukończonej przez drużynę (zapis hosta), a [Interakcja] przy tablicy przełącza cel wyjścia na każdą ukończoną misję Strefy I albo następną; zmiana odnawia odliczanie wyjścia. Tryby dodatkowe (Nocny Dyżur) wybiera się w menu głównym (karta NOCNY DYŻUR → odprawa).
 
 ---
 
@@ -552,7 +552,7 @@ Cisza radiowa (brak minimapy), Przeciążenie (Uwaga 50 start), Głód amunicji 
 - Tickrate 20 Hz; predykcja ruchu po stronie klienta; server-authoritative hit detection z lag compensation 150 ms.
 - **Reconnect:** okno 2 min, postać czeka jako „down" w miejscu rozłączenia.
 - **Voice:** Steam Voice API (proximity + push-to-talk), VAD lokalnie (bez wysyłania audio na serwer gry).
-- **Drop-in/drop-out** między misjami; lobby hosta z ustawieniami (modyfikatory, trudność, VAD).
+- **Drop-in/drop-out** między misjami; odprawa hosta (start, trudność, towarzysz AI, dostęp) — od 1.7.825 zamiast lobby z formularzem.
 - Late-join: tylko między misjami (spójność fabularna).
 - **AI towarzysz wypełnia puste sloty od EA** (§16.3) — nie dopiero w 1.0. Bez tego „tryb solo" nie istnieje.
 
@@ -659,7 +659,7 @@ Multiplayer jest najsilniejszym czynnikiem sukcesu w tej niszy (10x hit rate vs 
 
 AI towarzysz w EA: podąża, strzela, dźwiga, reaguje na stalkera. To 2–4 mies. pracy i ratuje całą bazę graczy solo.
 
-**Wyłączanie (od 1.7.400, `NOBOT_PLAN.md`):** towarzysz jest domyślny, ale host może go wyłączyć (lobby: „AI companion” ON / OFF; zmiana
+**Wyłączanie (od 1.7.400, `NOBOT_PLAN.md`):** towarzysz jest domyślny, ale host może go wyłączyć (odprawa: „AI companion” ON / OFF; zmiana
 także w kryjówce, nie w misji) — dla graczy, którzy chcą grać sami albo we dwóch bez bota. Sam bez bota: reguła upadku z §4, drezyna
 (1.2) pompowana z mocą jak z botem (1,5). Dziennik sesji zapisuje `ai_companion`, a raport rozdziela wyniki „z botem / bez bota”.
 

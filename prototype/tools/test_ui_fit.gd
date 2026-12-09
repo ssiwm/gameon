@@ -10,11 +10,16 @@ const Tapes := preload("res://scripts/tapes.gd")
 const OperatorsScreen := preload("res://scripts/operators_screen.gd")
 const Codex := preload("res://scripts/codex.gd")
 const MainMenu := preload("res://scripts/main_menu.gd")
+const Lobby := preload("res://scripts/lobby.gd")
 const MicScreen := preload("res://scripts/mic_screen.gd")
+const FirstRun := preload("res://scripts/first_run.gd")
 const Hud := preload("res://scripts/hud.gd")
 const HubSigns := preload("res://scripts/hub_signs.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
+const LoadCurtain := preload("res://scripts/load_curtain.gd")
+const NightShift := preload("res://scripts/night_shift.gd")
+const CURTAIN_SIZES := [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]
 const MENU_SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(1280, 800)]
 const MENU_WORDS := 70                 ## MAIN_MENU_PLAN.md §7: tekst w spoczynku
 const MENU_MIN_PX := 12
@@ -74,6 +79,8 @@ func run(host: Node) -> int:
 			for _f in 4:
 				await tree.process_frame
 			_check_tab(pm, loc, t)
+			if t == 0:
+				await _desc_bar_checks(pm, loc, tree)
 			if t == 1 or t == 2 or t == 5:
 				# każdy wpis kodeksu: opisy i statystyki zmieniają szerokość
 				var page: Node = pm.page_of(t)
@@ -101,8 +108,11 @@ func run(host: Node) -> int:
 		await tree.process_frame
 	await _operators_checks(host)
 	await _main_menu_checks(host)
+	await _lobby_checks(host)
 	await _mic_screen_checks(host)
+	await _first_run_checks(host)
 	await _hud_controls_checks(host)
+	await _load_curtain_checks(host)
 	_hub_signs_checks()
 	TranslationServer.set_locale(keep)
 	_bestiary_checks()
@@ -390,6 +400,121 @@ func _main_menu_checks(host: Node) -> void:
 		print("[UI-FIT] PASS  menu główne: EN/PL × 1280×720, 1920×1080, 2560×1440, 1280×800 — tekst w kartach, ekran, strefy, ≥ %d px" % MENU_MIN_PX)
 
 
+## ODPRAWA i DOŁĄCZ (lobby.gd, START_FLOW_PLAN.md E4): każdy wpis (host, night, join, rozwinięte ZAAWANSOWANE) w EN i PL na 4 ekranach —
+## deska na ekranie, kontrolki w desce, ≥ 12 px, opis ≤ 3 linie; fokus na START / polu IP; akcje: START → host albo Steam wg DOSTĘPU,
+## START W → kryjówka, Nocny Dyżur zaznacza NightShift.selected, puste IP nie łączy, adres trafia do Settings.last_join_ip.
+func _lobby_checks(host: Node) -> void:
+	var tree := host.get_tree()
+	var before := _fails
+	var keep_ip: String = Settings.last_join_ip
+	var keep_sel: bool = NightShift.selected
+	for loc in LOCALES:
+		TranslationServer.set_locale(loc)
+		for sz in MENU_SIZES:
+			var svp := SubViewport.new()
+			svp.size = sz
+			host.add_child(svp)
+			var lb: Control = Lobby.new()
+			svp.add_child(lb)
+			lb.set_back_enabled(true)
+			var vp := Rect2(Vector2.ZERO, Vector2(sz))
+			for entry in ["host", "night", "join", "join+adv"]:
+				lb.enter(String(entry).get_slice("+", 0))
+				if String(entry).ends_with("+adv"):
+					lb._adv_box.visible = true
+					lb._fit()
+				for _f in 3:
+					await tree.process_frame
+				var tag := "%s %dx%d odprawa/dołącz %s" % [loc, sz.x, sz.y, entry]
+				var deck: Control = lb._join if String(entry).begins_with("join") else lb._brief
+				var dr := deck.get_global_rect()
+				if not vp.encloses(dr.grow(-SLACK)):
+					_fail("%s: deska %s poza ekranem %s" % [tag, dr, vp])
+				for n in deck.find_children("*", "Control", true, false):
+					var c := n as Control
+					if not c.is_visible_in_tree():
+						continue
+					if not dr.encloses(c.get_global_rect().grow(-SLACK)):
+						var key := "lobby|%s|%s|%s" % [loc, entry, _desc(c)]
+						if not _seen.has(key):
+							_seen[key] = true
+							_fail("%s: %s %s wychodzi poza deskę %s" % [tag, _desc(c), c.get_global_rect(), dr])
+					if c is Label and c.get_theme_font_size("font_size") < MENU_MIN_PX:
+						_fail("%s: etykieta %s ma %d px" % [tag, _desc(c), c.get_theme_font_size("font_size")])
+					if c is RichTextLabel and c.get_theme_font_size("normal_font_size") < MENU_MIN_PX:
+						_fail("%s: opis ma %d px" % [tag, c.get_theme_font_size("normal_font_size")])
+				if not String(entry).begins_with("join") and (lb._desc as RichTextLabel).get_line_count() > 3:
+					_fail("%s: opis %d linii (limit 3): %s" % [tag, lb._desc.get_line_count(), lb._desc.get_parsed_text().left(80)])
+				var want_focus: Control = lb._ip if String(entry).begins_with("join") else lb._go
+				if entry != "join+adv" and not want_focus.has_focus():
+					_fail("%s: fokus nie na %s" % [tag, _desc(want_focus)])
+			lb._adv_box.visible = false
+			if loc == "en" and sz == MENU_SIZES[0]:
+				await _lobby_behaviour(lb, tree)
+			svp.queue_free()
+			await tree.process_frame
+	Settings.last_join_ip = keep_ip
+	NightShift.selected = keep_sel
+	if _fails == before:
+		print("[UI-FIT] PASS  odprawa i dołącz: EN/PL × 1280×720, 1920×1080, 2560×1440, 1280×800 — kampania, Nocny Dyżur, DOŁĄCZ (z ZAAWANSOWANE): deska na ekranie, ≥ %d px, opis ≤ 3 linie, fokus START / IP" % MENU_MIN_PX)
+
+
+func _lobby_behaviour(lb: Control, tree: SceneTree) -> void:
+	var got := []
+	lb.host_requested.connect(func() -> void: got.append("host"))
+	lb.steam_host_requested.connect(func() -> void: got.append("steam_host"))
+	lb.join_requested.connect(func(ip: String) -> void: got.append("join:" + ip))
+	lb.back_requested.connect(func() -> void: got.append("back"))
+	# kampania: domyślnie misja, START bez Steama → host; START W: KRYJÓWKA → start_in_hub
+	lb.set_steam_available(false)
+	lb.enter("host")
+	var mission_first: bool = not lb.start_in_hub and not NightShift.selected
+	var locked_ok: bool = lb._access.locked and lb._access.index == 0 and lb._access_note.visible
+	lb._go.emit_signal("pressed")
+	lb._start.selected.emit(0)
+	var hub_ok: bool = lb.start_in_hub
+	lb._start.selected.emit(1)
+	# Steam: DOSTĘP ZNAJOMI → steam_host_requested
+	lb.set_steam_available(true)
+	lb._access.selected.emit(1)
+	var desc_steam: String = lb._desc.get_parsed_text()
+	lb._go.emit_signal("pressed")
+	lb._access.selected.emit(0)
+	lb.set_steam_available(false)
+	# Nocny Dyżur: bez START W, zaznacza NightShift.selected; powrót do kampanii zdejmuje zaznaczenie
+	lb.enter("night")
+	var night_ok: bool = NightShift.selected and not lb._start_row.visible and not lb.start_in_hub
+	lb.enter("host")
+	night_ok = night_ok and not NightShift.selected and lb._start_row.visible
+	# DOŁĄCZ: puste pole nie łączy (komunikat), adres zapisuje się jako ostatni i wraca w polu
+	lb.enter("join")
+	lb._ip.text = ""
+	lb._ip_join.emit_signal("pressed")
+	var empty_ok: bool = not got.has("join:") and String(lb._statuses[0].text) != ""
+	lb._ip.text = " 192.168.0.12 "
+	lb._ip_join.emit_signal("pressed")
+	lb.enter("host")
+	lb.enter("join")
+	var ip_ok: bool = Settings.last_join_ip == "192.168.0.12" and lb._ip.text == "192.168.0.12" and String(lb._statuses[0].text) == ""
+	lb._backs[0].emit_signal("pressed")
+	# E7: pola DOŁĄCZ wołają klawiaturę ekranową Steama przy edycji z pada (bez Steama albo na pulpicie — nic, bez błędów)
+	var keep_pad := Actions.pad_mode
+	Actions.pad_mode = true
+	var pad_ok: bool = lb._ip.editing_toggled.get_connections().size() > 0 and lb._steam_id.editing_toggled.get_connections().size() > 0
+	lb._ip.editing_toggled.emit(true)
+	lb._steam_id.editing_toggled.emit(true)
+	Actions.pad_mode = keep_pad
+	if not pad_ok:
+		_fail("odprawa: pola IP / ID lobby bez klawiatury ekranowej Steama dla pada (W.pad_text_input)")
+	var want := ["host", "steam_host", "join:192.168.0.12", "back"]
+	var key := Actions.key("steam_invite")
+	if got == want and mission_first and locked_ok and hub_ok and night_ok and empty_ok and ip_ok and desc_steam.contains(key):
+		print("[UI-FIT] PASS  odprawa: START → host / Steam wg DOSTĘPU (bez Steama zablokowany), START W → kryjówka, Nocny Dyżur, DOŁĄCZ: puste IP, ostatni adres")
+	else:
+		_fail("odprawa: akcje %s (oczekiwano %s), misja %s, DOSTĘP bez Steama %s, kryjówka %s, dyżur %s, puste IP %s, ostatni adres %s, opis Steam „%s”" % [
+			got, want, str(mission_first), str(locked_ok), str(hub_ok), str(night_ok), str(empty_ok), str(ip_ok), desc_steam.left(120)])
+
+
 ## Pytanie o mikrofon przy pierwszym starcie (GATE0_PLAN.md E5 P1): oba kroki (pytanie, kalibracja z komunikatem o braku wejścia)
 ## mieszczą się na ekranie 1280×720 i 1280×800 po angielsku i po polsku; odpowiedź zapisuje `Voice.asked`, czułość i stan mikrofonu.
 func _mic_screen_checks(host: Node) -> void:
@@ -431,6 +556,234 @@ func _mic_screen_checks(host: Node) -> void:
 		_fail("ekran mikrofonu: odpowiedź nie zapisuje stanu (wyłącz %s, włącz %s)" % [str(off_ok), str(on_ok)])
 	if _fails == before:
 		print("[UI-FIT] PASS  ekran mikrofonu (pierwszy start): EN/PL × 1280×720, 1280×800, pytanie i kalibracja na ekranie, odpowiedź zapisana")
+
+
+## Pasek opisu ustawień (START_FLOW_PLAN.md E6): każdy wiersz karty SETTINGS ma opis, każdy opis mieści się w DESC_LINES liniach
+## paska (bez przewijania), bez `{akcja}` (klawisz w ramce), ≥ 12 px; fokus w wierszu pokazuje jego opis; na innych kartach paska nie ma.
+func _desc_bar_checks(pm: Control, loc: String, tree: SceneTree) -> void:
+	var before := _fails
+	var txt: RichTextLabel = pm._desc_text
+	var rows: Array = []
+	for n in pm.page_of(0).find_children("*", "HBoxContainer", true, false):
+		if n.has_meta("desc"):
+			rows.append(n)
+	if rows.size() < 30:
+		_fail("%s: pasek opisu — tylko %d wierszy ustawień z metą opisu" % [loc, rows.size()])
+	if int(pm.DESC_PX) < MENU_MIN_PX:
+		_fail("%s: pasek opisu ma %d px" % [loc, int(pm.DESC_PX)])
+	for r in rows:
+		var d := String(r.get_meta("desc"))
+		var label := (r.get_child(0) as Label).text if r.get_child(0) is Label else "?"
+		if d == "":
+			_fail("%s: wiersz „%s” bez opisu" % [loc, label])
+			continue
+		pm._show_desc(d)
+		await tree.process_frame
+		if txt.get_line_count() > int(pm.DESC_LINES) or txt.get_content_height() > txt.size.y + SLACK:
+			_fail("%s: opis „%s” ma %d linii / %.0f px (pasek %.0f px): %s" % [loc, label, txt.get_line_count(), txt.get_content_height(), txt.size.y, txt.get_parsed_text().left(90)])
+		if txt.get_parsed_text().contains("{") or (loc == "pl" and TranslationServer.translate(d) == d):
+			_fail("%s: opis „%s” bez tłumaczenia albo z surowym {akcja}: %s" % [loc, label, txt.get_parsed_text().left(90)])
+	# fokus z klawiatury / pada w wierszu → jego opis
+	var probe: Control = rows[min(3, rows.size() - 1)]
+	var target: Control = null
+	for c in probe.find_children("*", "Control", true, false):
+		if (c as Control).focus_mode != Control.FOCUS_NONE and (c as Control).is_visible_in_tree():
+			target = c
+			break
+	if target == null and probe.get_child(probe.get_child_count() - 1) is Control and (probe.get_child(probe.get_child_count() - 1) as Control).focus_mode != Control.FOCUS_NONE:
+		target = probe.get_child(probe.get_child_count() - 1)
+	pm._show_desc("")
+	if target != null:
+		target.grab_focus()
+		await tree.process_frame
+		var want := UiTheme.keycaps(Actions.fmt(TranslationServer.translate(String(probe.get_meta("desc")))))
+		if txt.text != want:
+			_fail("%s: fokus w wierszu nie pokazuje jego opisu („%s”)" % [loc, txt.get_parsed_text().left(60)])
+		target.release_focus()
+	else:
+		_fail("%s: pasek opisu — brak kontrolki z fokusem w wierszu %s" % [loc, _desc(probe)])
+	pm._show_tab(1)
+	var hidden_ok: bool = not pm._desc_bar.visible
+	pm._show_tab(0)
+	if not hidden_ok or not pm._desc_bar.visible:
+		_fail("%s: pasek opisu widoczny poza kartą SETTINGS albo zniknął na niej" % loc)
+	pm._show_desc("")
+	if _fails == before:
+		print("[UI-FIT] PASS  %s pasek opisu ustawień: %d wierszy z opisem, każdy ≤ %d linie, fokus pokazuje opis, tylko na SETTINGS" % [loc, rows.size(), int(pm.DESC_LINES)])
+
+
+## PRZYGOTOWANIE przy pierwszym starcie (START_FLOW_PLAN.md E5, first_run.gd): wszystkie trzy kroki (język i dostępność, jasność,
+## mikrofon — pytanie i kalibracja z komunikatem o braku wejścia) EN/PL na 1280×720 i 1280×800: deska na ekranie, kontrolki w desce,
+## ≥ 12 px, fokus na DALEJ / suwaku jasności; DALEJ na jasności zapisuje kalibrację, POMIŃ zamyka panel z jasnością skalibrowaną
+## i mikrofonem wyłączonym (bez ponownego pytania); gracz sprzed 1.7.825 (kalibracja i pytanie za nim) widzi tylko krok 1.
+func _first_run_checks(host: Node) -> void:
+	var tree := host.get_tree()
+	var before := _fails
+	var keep := [Settings.brightness_calibrated, Voice.asked, Voice.enabled, Voice.sens]
+	for loc in LOCALES:
+		TranslationServer.set_locale(loc)
+		for sz in [MENU_SIZES[0], MENU_SIZES[3]]:
+			Settings.brightness_calibrated = false
+			Voice.asked = false
+			var svp := SubViewport.new()
+			svp.size = sz
+			host.add_child(svp)
+			var fr: Control = FirstRun.new()
+			svp.add_child(fr)
+			var vp := Rect2(Vector2.ZERO, Vector2(sz))
+			if fr.steps != ["access", "bright", "mic"]:
+				_fail("%s PRZYGOTOWANIE: kroki %s (oczekiwano access, bright, mic)" % [loc, fr.steps])
+			for variant in ["access", "bright", "mic", "mic+cal"]:
+				fr._show_step(fr.steps.find(String(variant).get_slice("+", 0)))
+				if variant == "mic+cal":
+					fr._mic._ask.visible = false                # kalibracja bez wejścia: najdłuższy wariant kroku mikrofonu
+					fr._mic._cal.visible = true
+					fr._mic._no_mic.visible = true
+				for _f in 3:
+					await tree.process_frame
+				var tag := "%s %dx%d PRZYGOTOWANIE %s" % [loc, sz.x, sz.y, variant]
+				var dr: Rect2 = fr._deck.get_global_rect()
+				if not vp.encloses(dr.grow(-SLACK)):
+					_fail("%s: deska %s poza ekranem %s" % [tag, dr, vp])
+				for n in fr._deck.find_children("*", "Control", true, false):
+					var c := n as Control
+					if not c.is_visible_in_tree():
+						continue
+					if not dr.encloses(c.get_global_rect().grow(-SLACK)):
+						var key := "firstrun|%s|%s|%s" % [loc, variant, _desc(c)]
+						if not _seen.has(key):
+							_seen[key] = true
+							_fail("%s: %s %s wychodzi poza deskę %s" % [tag, _desc(c), c.get_global_rect(), dr])
+					if c is Label and c.get_theme_font_size("font_size") < MENU_MIN_PX:
+						_fail("%s: etykieta %s ma %d px" % [tag, _desc(c), c.get_theme_font_size("font_size")])
+					if c is RichTextLabel and c.get_theme_font_size("normal_font_size") < MENU_MIN_PX:
+						_fail("%s: opis ma %d px" % [tag, c.get_theme_font_size("normal_font_size")])
+				var want_focus: Control = null
+				if variant == "access":
+					want_focus = fr._next
+				elif variant == "bright":
+					want_focus = fr._bright._slider
+				if want_focus != null and not want_focus.has_focus():
+					_fail("%s: fokus nie na %s" % [tag, _desc(want_focus)])
+			fr.queue_free()
+			svp.queue_free()
+			await tree.process_frame
+	# zachowanie: DALEJ na jasności zapisuje kalibrację; POMIŃ zamyka (jasność skalibrowana, mikrofon wyłączony, pytanie zaliczone)
+	TranslationServer.set_locale("en")
+	Settings.brightness_calibrated = false
+	Voice.asked = false
+	Voice.set_enabled(true)
+	var svp2 := SubViewport.new()
+	svp2.size = MENU_SIZES[0]
+	host.add_child(svp2)
+	var fr2: Control = FirstRun.new()
+	var closed := [false]
+	fr2.closed.connect(func() -> void: closed[0] = true)
+	svp2.add_child(fr2)
+	await tree.process_frame
+	fr2._on_next()
+	var on_bright: bool = fr2.steps[fr2.step] == "bright" and not Settings.brightness_calibrated
+	fr2._on_next()
+	var next_ok: bool = Settings.brightness_calibrated and fr2.steps[fr2.step] == "mic" and not fr2._next.visible
+	fr2._skip_rest()
+	var skip_ok: bool = closed[0] and Voice.asked and not Voice.enabled and fr2.is_queued_for_deletion()
+	await tree.process_frame
+	# gracz po kalibracji i pytaniu: tylko krok 1, DALEJ → ZAKOŃCZ
+	var fr3: Control = FirstRun.new()
+	svp2.add_child(fr3)
+	await tree.process_frame
+	var veteran_ok: bool = fr3.steps == ["access"] and fr3._next.text == "FINISH" and not fr3._back.visible
+	svp2.queue_free()
+	await tree.process_frame
+	Settings.brightness_calibrated = bool(keep[0])
+	Voice.asked = bool(keep[1])
+	Voice.set_enabled(bool(keep[2]))
+	Voice.sens = int(keep[3])
+	if not (on_bright and next_ok and skip_ok and veteran_ok):
+		_fail("PRZYGOTOWANIE: krok jasności %s, DALEJ zapisuje kalibrację %s, POMIŃ %s, tylko krok 1 dla gracza po kalibracji %s" % [
+			str(on_bright), str(next_ok), str(skip_ok), str(veteran_ok)])
+	if _fails == before:
+		print("[UI-FIT] PASS  PRZYGOTOWANIE (pierwszy start): EN/PL × 1280×720, 1280×800 — dostępność, jasność, mikrofon (pytanie i kalibracja) w desce, ≥ %d px, fokus; DALEJ / POMIŃ zapisują stan" % MENU_MIN_PX)
+
+
+## Plansza wczytywania (START_FLOW_PLAN.md E2): każda mapa kampanii, kryjówka i Nocny Dyżur z dwoma modyfikatorami, EN i PL,
+## 1280×720 / 1280×800 / 1920×1080 — tekst na ekranie, ≥ MENU_MIN_PX na siatce 1280, odprawa ≤ 3 linie, tytuł w szerokości siatki;
+## każda porada z `LOAD_TIPS` ≤ 3 linie i z klawiszami w ramkach (bez `{akcja}`); postęp nie maleje.
+func _load_curtain_checks(host: Node) -> void:
+	var tree := host.get_tree()
+	var lvl: Node = host.get("level")
+	var before := _fails
+	var keep_shift := [NightShift.active, NightShift.stage, NightShift.mods]
+	var maps: Array = Array(lvl.CAMPAIGN) + ["z1_hub", "shift"]
+	for loc in LOCALES:
+		TranslationServer.set_locale(loc)
+		for sz in CURTAIN_SIZES:
+			var svp := SubViewport.new()
+			svp.size = sz
+			host.add_child(svp)
+			var lc: CanvasLayer = LoadCurtain.new()
+			svp.add_child(lc)
+			await tree.process_frame
+			var vp := Rect2(Vector2.ZERO, Vector2(sz))
+			for map in maps:
+				var id := String(map)
+				NightShift.active = id == "shift"
+				if NightShift.active:
+					id = "z1_m3"
+					NightShift.stage = 4
+					NightShift.mods = ["famine", "leak"]               # najdłuższe opisy
+				var info: Dictionary = LoadCurtain.info_for(id, lvl, host)
+				lc.open(info)
+				lc.set_progress(0.4)
+				for _f in 3:
+					await tree.process_frame
+				var tag := "%s %dx%d plansza %s" % [loc, sz.x, sz.y, String(map)]
+				if String(info.get("name", "")) == "" or String(info.get("top", "")) == "":
+					_fail("%s: brak tytułu albo nagłówka" % tag)
+				var brief: Label = lc._brief
+				if brief.visible and brief.get_line_count() > LoadCurtain.BRIEF_MAX_LINES:
+					_fail("%s: odprawa %d linii (limit %d): %s" % [tag, brief.get_line_count(), LoadCurtain.BRIEF_MAX_LINES, brief.text.left(60)])
+				var name_l: Label = lc._name
+				var nw := name_l.get_theme_font("font").get_string_size(name_l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, name_l.get_theme_font_size("font_size")).x
+				if nw > LoadCurtain.REF.x - 2.0 * LoadCurtain.MARGIN + SLACK:
+					_fail("%s: tytuł „%s” szerszy niż siatka (%.0f px)" % [tag, name_l.text, nw])
+				for n in lc.find_children("*", "Control", true, false):
+					var c := n as Control
+					if not c.is_visible_in_tree() or c == lc._bg or c == lc._all or c == lc._root:
+						continue
+					if not vp.encloses(c.get_global_rect().grow(-SLACK)):
+						_fail("%s: %s %s poza ekranem" % [tag, _desc(c), c.get_global_rect()])
+					if c is Label and c.get_theme_font_size("font_size") < MENU_MIN_PX:
+						_fail("%s: etykieta %s ma %d px" % [tag, _desc(c), c.get_theme_font_size("font_size")])
+				if lc._mods.visible and lc._mods.get_child_count() != 2:
+					_fail("%s: modyfikatorów %d, oczekiwano 2" % [tag, lc._mods.get_child_count()])
+				var p0: float = lc.progress()
+				lc.set_progress(0.1)
+				if lc.progress() < p0:
+					_fail("%s: postęp zmalał (%.2f → %.2f)" % [tag, p0, lc.progress()])
+			# porady: każda w ramce mieści się w ≤ 3 liniach (najszerszy wariant ekranu nie ma znaczenia — siatka jest stała)
+			if sz == CURTAIN_SIZES[0]:
+				for i in LoadCurtain.LOAD_TIPS.size():
+					var txt: String = LoadCurtain.tip_text(i)
+					lc._tip.text = txt
+					lc._tip_box.visible = true
+					for _f in 2:
+						await tree.process_frame
+					if txt.contains("{") or txt.contains("}"):
+						_fail("%s porada %d: niepodmieniony klawisz: %s" % [loc, i, txt.left(80)])
+					if lc._tip.get_line_count() > 3:
+						_fail("%s porada %d: %d linii (limit 3): %s" % [loc, i, lc._tip.get_line_count(), txt.left(60)])
+					if not vp.encloses(lc._tip_box.get_global_rect().grow(-SLACK)):
+						_fail("%s porada %d: ramka %s poza ekranem" % [loc, i, lc._tip_box.get_global_rect()])
+			lc.close(false)
+			svp.queue_free()
+			await tree.process_frame
+	NightShift.active = bool(keep_shift[0])
+	NightShift.stage = int(keep_shift[1])
+	NightShift.mods = keep_shift[2]
+	if _fails == before:
+		print("[UI-FIT] PASS  plansza wczytywania: EN/PL × 1280×720, 1280×800, 1920×1080 — %d map, %d porad: tekst na ekranie, ≥ %d px, odprawa ≤ %d linie, porada ≤ 3 linie" % [
+			maps.size(), LoadCurtain.LOAD_TIPS.size(), MENU_MIN_PX, LoadCurtain.BRIEF_MAX_LINES])
 
 
 func _menu_name(n: Control) -> String:
@@ -500,6 +853,8 @@ func _menu_words(m: Control) -> int:
 			texts = Array(c.get("drawn") as PackedStringArray)
 		elif c is Label:
 			texts = [(c as Label).text]
+		elif c is RichTextLabel:
+			texts = [(c as RichTextLabel).get_parsed_text()]
 		for t in texts:
 			for w in String(t).split(" ", false):
 				if re.search(w) != null:
@@ -521,7 +876,8 @@ func _menu_behaviour(m: Control, tree: SceneTree) -> void:
 				queue.append(t)
 	var c: Array = m._cards
 	var expect := [[c[0], "focus_neighbor_bottom", c[1]], [c[0], "focus_neighbor_right", m._player],
-		[c[1], "focus_neighbor_right", m._ai], [c[2], "focus_neighbor_right", m._join], [c[2], "focus_neighbor_bottom", m._settings],
+		[c[1], "focus_neighbor_right", m._join], [c[2], "focus_neighbor_right", m._join], [c[2], "focus_neighbor_bottom", m._settings],
+		[m._player, "focus_neighbor_bottom", m._join], [m._join, "focus_neighbor_top", m._player],
 		[m._join, "focus_neighbor_bottom", m._quit], [m._settings, "focus_neighbor_right", m._quit], [m._quit, "focus_neighbor_top", m._join]]
 	var grid_ok := seen.size() == nodes.size()
 	if not grid_ok:
@@ -532,7 +888,7 @@ func _menu_behaviour(m: Control, tree: SceneTree) -> void:
 			_fail("menu główne: %s.%s nie prowadzi do oczekiwanego elementu" % [_menu_name(e[0]), e[1]])
 	c[1].grab_focus()
 	await tree.process_frame
-	var back: bool = (m._ai as Control).get_node_or_null(m._ai.focus_neighbor_left) == c[1]
+	var back: bool = (m._join as Control).get_node_or_null(m._join.focus_neighbor_left) == c[1]
 	if grid_ok and back:
 		print("[UI-FIT] PASS  menu główne: siatka fokusu dochodzi do %d elementów, „w lewo” wraca do ostatniej karty" % nodes.size())
 	elif not back:
@@ -549,8 +905,29 @@ func _menu_behaviour(m: Control, tree: SceneTree) -> void:
 		_fail("menu główne: akcje %s (oczekiwano %s), WYJŚCIE „%s”" % [got, want, m._quit.label])
 	else:
 		print("[UI-FIT] PASS  menu główne: kampania, Nocny Dyżur, dołączanie, operatorzy (karta i portret), ustawienia, potwierdzenie wyjścia")
-	if m._ai.toggle != (1 if Settings.ai_companion else 0):
-		_fail("menu główne: przełącznik AI nie pokazuje Settings.ai_companion")
+	# START_FLOW_PLAN.md E4: GRAJ zamiast DO LOBBY, bez przełącznika AI (D2), podpowiedź o zaproszeniach z klawiszem z rejestru
+	var inv: String = (m._invite as RichTextLabel).get_parsed_text()
+	if String(c[0].button) != "PLAY" or m.get("_ai") != null or not inv.contains(Actions.key("steam_invite")) or inv.contains("{"):
+		_fail("menu główne: przycisk kampanii „%s”, przełącznik AI %s, podpowiedź „%s”" % [c[0].button, str(m.get("_ai") != null), inv])
+	else:
+		print("[UI-FIT] PASS  menu główne: GRAJ, bez przełącznika AI, podpowiedź o zaproszeniach („%s”)" % inv)
+	# karta kampanii: nowy gracz → ZACZNIJ KAMPANIĘ, w trakcie → KONTYNUUJ, po bossie → UKOŃCZONA i ZAGRAJ PONOWNIE od 1.1
+	var keep_cleared: Dictionary = Scrap.cleared.duplicate()
+	var camp: Array = []
+	for state in [[], ["z1_m1"], ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]]:
+		Scrap.cleared = {}
+		for id in state:
+			Scrap.cleared[String(id)] = true
+		m._refresh()
+		camp.append([String(c[0].mission), bool(c[0].complete), String(c[0].right)])
+	Scrap.cleared = keep_cleared
+	m._refresh()
+	var camp_ok: bool = String(camp[0][0]).begins_with("START CAMPAIGN · 1.1") and String(camp[1][0]).begins_with("CONTINUE · 1.2") \
+		and not bool(camp[1][1]) and bool(camp[2][1]) and String(camp[2][2]) == "COMPLETE" and String(camp[2][0]).begins_with("REPLAY · FROM 1.1")
+	if camp_ok:
+		print("[UI-FIT] PASS  menu główne: karta kampanii — nowy gracz, KONTYNUUJ, ukończona (%s)" % [camp])
+	else:
+		_fail("menu główne: karta kampanii %s" % [camp])
 	m.set_steam_available(false)
 	var lan_ok: bool = m._join.sub == "LAN / IP" and (m._join as Control).focus_mode == Control.FOCUS_ALL
 	m.set_steam_available(true)

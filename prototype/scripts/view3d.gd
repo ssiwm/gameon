@@ -14,6 +14,7 @@ extends Node2D
 ## Kamera 3D jest dopasowana do Camera2D: płaszczyzna z = 0 pokrywa się z kadrem 2D (zoom, wstrząsy, „Camera zoom”).
 
 const Level3D := preload("res://scripts/level3d.gd")
+const LoadCurtain := preload("res://scripts/load_curtain.gd")
 const Building3D := preload("res://scripts/building3d.gd")
 const DamageMask := preload("res://scripts/damage_mask.gd")
 const Tapes := preload("res://scripts/tapes.gd")
@@ -146,10 +147,31 @@ var _geo_key := ""
 ## budowa idzie w następnej klatce, a plansza znika po CURTAIN_FRAMES klatkach i CURTAIN_HOLD s od budowy (doczytują się wtedy modele).
 const CURTAIN_FRAMES := 3
 const CURTAIN_HOLD := 0.3
-var _curtain: CanvasLayer = null
+var _curtain: LoadCurtain = null        ## plansza wczytywania (load_curtain.gd: treść i rysowanie; tu — kiedy wchodzi i schodzi)
 var _curtain_key := ""                  ## klucz geometrii, dla której wisi zasłona (budowa w następnej klatce)
 var _curtain_frames := 0
 var _curtain_left := 0.0
+## Pomiar jednego wczytywania (START_FLOW_PLAN.md E0): od wejścia planszy do jej zejścia — zdarzenie `load` dziennika sesji.
+var _load_t0 := 0                       ## Time.get_ticks_usec() wejścia planszy; 0 = nic się nie wczytuje
+var _load_from := ""                    ## skąd: poprzednia mapa albo „menu” (świata jeszcze nie było)
+var _load_steps := {}                   ## krok budowy (`_build_steps`) / etap rozgrzewki („warmN”) → ms
+## Bez mapy sesji świat 3D nie powstaje (START_FLOW_PLAN.md E1). Do 1.7.824 widok budował za menu domyślną mapę poziomu (1.1) pod
+## planszą — ok. 8 s czarnego ekranu przy każdym uruchomieniu, a kto zaczynał w kryjówce, czekał potem drugi raz. Wstrzymanie zdejmuje
+## plansza przed zmianą mapy (`pre_curtain`, host) albo mapa od serwera (`want_world`, klient). Bez planszy (zrzuty, pomiary, narzędzia
+## `-s`) i w sesji (widok włączony w trakcie gry) świat buduje się od razu, jak dawniej.
+var _hold := false
+var _pre_map := ""                      ## mapa, na którą czeka plansza `pre_curtain` ("" = dowolna zmiana mapy)
+## Postęp planszy (START_FLOW_PLAN.md E2): względny koszt kroków `_build_steps` w procentach budowy — mediana udziału z pomiaru
+## `[V3D-BUILD]` (`--verbose`, i9 + RTX 3080, okno 1280×720, 2026-12-09) na 1.1, 1.2, 1.3, B1 i w kryjówce. Krok spoza listy waży 1;
+## najlżejsze ważą co najmniej 0,3, żeby wskazówka drgnęła po każdym kroku. Kroki budowy to PROG_BUILD planszy, etapy rozgrzewki
+## `_warm_stage` (w pomiarze tyle co budowa: modele wrogów, przedmiotów, stanowisk) — do PROG_WARM, reszta to trzymanie planszy (CURTAIN_HOLD).
+const STEP_W := {"front": 31.0, "level": 24.0, "liquids": 8.0, "liquid_props": 8.0, "niches": 4.5, "decals": 3.0, "oil_spills": 3.0,
+	"deco": 2.6, "ground_fog": 1.8, "front_edge": 1.7, "steps": 1.6, "undergrowth": 1.5, "forest_floor": 1.4, "backdrop": 1.4,
+	"wade_veils": 1.1, "flash_shade": 1.0, "canopy_haze": 0.9, "forest": 0.5, "streams": 0.5, "frames": 0.3, "fog_volumes": 0.3, "caves": 0.3}
+const PROG_BUILD := Vector2(0.03, 0.6)
+const PROG_WARM := 0.97
+var _curtain_shot := ""                 ## dev (--curtainshot=PLIK): zrzut planszy w połowie budowy i koniec (CI obok --loadshot)
+var _curtain_shot_n := 0
 ## Bez zasłony przy przebiegach, które robią obraz po stałym czasie: zrzuty (`--shot*`, `--view3dsave*`, narzędzia `-s tools/…`),
 ## pomiary `--perf*` i nagrania Movie Maker (`--write-movie`, trailer/capture.sh) — plansza trafiłaby do kadru albo pomiaru.
 static var curtain_enabled := _curtain_allowed()
@@ -339,6 +361,13 @@ func setup(level: Node2D, players: Node2D) -> void:
 	_vp_fg.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(_vp_fg)
 	SessionLog.watch_viewports([_vp_bg, _vp_fg])              # czas GPU świata i graczy w próbkach `perf` dziennika sesji
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--curtainshot="):
+			_curtain_shot = a.substr("--curtainshot=".length())
+	_hold = curtain_enabled and not NoiseMgr.has_network()
+	if _hold:
+		_vp_bg.render_target_update_mode = SubViewport.UPDATE_DISABLED     # menu i lobby zasłaniają obraz: pusty świat nie musi się rysować
+		_vp_fg.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_apply_render_scale()
 	Settings.changed.connect(_apply_render_scale)
 	_world = Node3D.new()
@@ -555,12 +584,23 @@ static var stat_near := 0                ## dev (--perf): wrogowie w promieniu k
 static var stat_screen := 0              ## dev (--perf): z nich w kadrze
 
 func _process(delta: float) -> void:
+	if _curtain_shot != "" and curtain_up() and _curtain.progress() >= 0.5:
+		_curtain_shot_n += 1
+		if _curtain_shot_n >= 3:                         # plansza z tym postępem jest już narysowana w poprzedniej klatce
+			get_viewport().get_texture().get_image().save_png(_curtain_shot)
+			print("[CURTAIN-SHOT] %s (%.0f%%)" % [_curtain_shot, _curtain.progress() * 100.0])
+			_curtain_shot = ""
+			Audio.quit_game()
 	if _building:
 		_build_frame.emit()
 	var t0 := Time.get_ticks_usec()
 	var before: Dictionary = stat_parts.duplicate() if OS.is_stdout_verbose() else {}
+	var warm_before := _warm_stage
 	_tick(delta)
 	var us := Time.get_ticks_usec() - t0
+	if warm_before >= 0 and _load_t0 != 0:
+		var wk := "warm%d" % warm_before
+		_load_steps[wk] = float(_load_steps.get(wk, 0.0)) + us / 1000.0
 	stat_usec += us
 	SessionLog.v3d_us += us
 	if us > 20000 and OS.is_stdout_verbose():
@@ -584,7 +624,7 @@ func _tick(delta: float) -> void:
 	if _level == null or not is_instance_valid(_level):
 		return
 	# bez sesji sieciowej widać menu główne albo lobby, a `_level` to tylko domyślna mapa pod spodem
-	SessionLog.frame(delta, String(_level.get("map_id")) if NoiseMgr.has_network() else "menu", _curtain != null and _curtain.visible)
+	SessionLog.frame(delta, String(_level.get("map_id")) if NoiseMgr.has_network() else "menu", curtain_up())
 	_gun_warm_t -= delta
 	if _gun_warm_t <= 0.0:
 		_gun_warm_t = 1.0
@@ -603,6 +643,8 @@ func _tick(delta: float) -> void:
 			elif ar.begins_with("--view3dsavebg="):                 # dev: zapis obrazu świata 3D (bez interfejsu i warstw 2D) — ocena materiałów w nocnym oświetleniu
 				_saved = true
 				_vp_bg.get_texture().get_image().save_png(ar.substr("--view3dsavebg=".length()))
+	if _hold:
+		return                                            # menu / lobby bez sesji: świat powstanie dopiero dla mapy sesji (E1)
 	_tick_curtain(delta)
 	_destr_warm_sync()
 	var tp := Time.get_ticks_usec()
@@ -610,23 +652,29 @@ func _tick(delta: float) -> void:
 	_front_tick(delta)
 	tp = _tp("camera", tp)
 	_geo_t -= delta
-	var pre := _curtain_key == PRE_CURTAIN_KEY and _curtain != null and _curtain.visible
+	var pre := _curtain_key == PRE_CURTAIN_KEY and curtain_up()
 	if _geo_t <= 0.0 or pre:
 		_geo_t = 0.25
 		_sync_geometry()
 		tp = _tp("geometry", tp)
-		if _curtain_key != _geo_key and _curtain != null and _curtain.visible:
+		if _curtain_key != _geo_key and curtain_up():
 			if _curtain_key == PRE_CURTAIN_KEY:
 				_pre_curtain_t -= delta
 				if _pre_curtain_t <= 0.0:                 # zmiana mapy nie przyszła: plansza schodzi
-					_curtain.visible = false
+					_curtain.close(false)
 					_curtain_key = _geo_key
+					_pre_map = ""
+					_load_t0 = 0
+					if _geo_key == "" and not NoiseMgr.has_network():
+						_hold_world()                         # sesja nie ruszyła: z powrotem menu bez świata
 			return                                        # klatka zasłony: lekka, żeby plansza pojawiła się od razu (wrogowie i przedmioty w następnej)
 	if _building:
 		return                                            # świat nowej mapy jeszcze się buduje (kroki pod planszą)
 	var warm := _warm_stage
 	if warm >= 0:
 		_warm_stage = warm + 1 if warm < WARM_LAST else -1
+		if curtain_up():
+			_curtain.set_progress(lerpf(PROG_BUILD.y, PROG_WARM, float(warm + 1) / float(WARM_LAST + 1)))
 	_sync_rigs()
 	tp = _tp("rigs", tp)
 	_sync_enemies(delta)
@@ -1002,25 +1050,20 @@ func _show_curtain(key: String) -> void:
 	_curtain_frames = CURTAIN_FRAMES
 	_curtain_left = CURTAIN_HOLD
 	if _curtain == null:
-		_curtain = CanvasLayer.new()
-		_curtain.name = "LoadCurtain"
-		_curtain.layer = 100                                # nad HUD-em i menu: na czas budowy nic pod spodem nie jest aktualne
-		var bg := ColorRect.new()
-		bg.color = Color.BLACK
-		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_curtain.add_child(bg)
-		var lbl := Label.new()
-		lbl.text = "LOADING…"
-		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.add_theme_font_override("font", UiTheme.heading_font())
-		lbl.add_theme_font_size_override("font_size", 28)
-		lbl.add_theme_color_override("font_color", UiTheme.MUTED)
-		bg.add_child(lbl)
+		_curtain = LoadCurtain.new()
 		add_child(_curtain)
-	_curtain.visible = true
+	var map_id := _pre_map if key == PRE_CURTAIN_KEY else key.get_slice(":", 0)
+	var info := LoadCurtain.info_for(map_id if map_id != "" else String(_level.get("map_id")), _level, get_parent())
+	if _curtain.is_up():
+		_curtain.set_info(info)                           # plansza przed zmianą mapy przechodzi na klucz mapy: postęp zostaje
+	else:
+		_curtain.open(info)
+	if key != PRE_CURTAIN_KEY:
+		_curtain.set_progress(PROG_BUILD.x)               # poziom 2D już wczytany, zaraz budowa świata
+	if _load_t0 == 0:
+		_load_t0 = Time.get_ticks_usec()
+		_load_from = "menu" if _geo_key == "" else _geo_key.get_slice(":", 0)
+		_load_steps = {}
 	if OS.is_stdout_verbose():
 		print("[LOAD-CURTAIN] on (%s)" % key.get_slice(":", 0))
 
@@ -1032,29 +1075,74 @@ func _show_curtain(key: String) -> void:
 const PRE_CURTAIN_MAX := 3.0
 var _pre_curtain_t := 0.0
 
-func pre_curtain() -> void:
+func pre_curtain(map_id := "") -> void:
 	if not curtain_enabled:
 		return
+	want_world()
+	_pre_map = map_id
 	_show_curtain(PRE_CURTAIN_KEY)
 	_pre_curtain_t = PRE_CURTAIN_MAX
 	_geo_t = 0.0
 
 const PRE_CURTAIN_KEY := "pending"
 
+## Plansza zasłania obraz i trwa wczytywanie (bez przenikania przy zejściu) — hitch_test, dziennik sesji, wczytywanie modeli od razu.
+func curtain_up() -> bool:
+	return _curtain != null and _curtain.is_up()
+
+## Cokolwiek z planszy jest jeszcze na ekranie (także przenikanie) — narzędzia zrzutów czekają, aż zniknie.
+func curtain_visible() -> bool:
+	return _curtain != null and _curtain.visible
+
+## Klient (main._load_map_rpc): mapa sesji przyszła od serwera — świat może powstać (E1).
+func want_world() -> void:
+	if not _hold:
+		return
+	_hold = false
+	_vp_bg.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vp_fg.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_geo_t = 0.0
+
+func _hold_world() -> void:
+	_hold = true
+	_vp_bg.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_vp_fg.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+## Czy świat 3D jakiejś mapy już stoi (main._begin_hosting: plansza także dla mapy domyślnej, gdy świata nie ma).
+func has_world() -> bool:
+	return _geo_key != ""
+
 ## Zasłona znika dopiero, gdy geometria tej mapy już stoi i minęło kilka lekkich klatek (czas liczony bez klatki budowy).
 func _tick_curtain(delta: float) -> void:
-	if _curtain == null or not _curtain.visible or _geo_key != _curtain_key or _building or _warm_stage >= 0:
+	if not curtain_up() or _geo_key != _curtain_key or _building or _warm_stage >= 0:
 		return
+	_curtain.set_progress(1.0)                            # świat stoi, modele weszły: sygnał złapany, plansza trzyma CURTAIN_HOLD
 	_curtain_frames -= 1
 	_curtain_left -= minf(delta, 0.05)
 	if _curtain_frames <= 0 and _curtain_left <= 0.0:
-		_curtain.visible = false
+		_curtain.close(true)
 		_destr_warm_drop()                                # rozgrzewka rozbicia była rysowana tylko pod planszą
+		_load_report()
 		if OS.is_stdout_verbose():
 			print("[LOAD-CURTAIN] off")
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--loadshot="):
 				_load_shot(a.substr("--loadshot=".length()))
+
+## Koniec wczytywania (E0): czas od wejścia planszy i trzy najdroższe kroki do dziennika sesji (zdarzenie `load`).
+func _load_report() -> void:
+	if _load_t0 == 0:
+		return
+	var s := float(Time.get_ticks_usec() - _load_t0) / 1000000.0
+	_load_t0 = 0
+	var keys := _load_steps.keys()
+	keys.sort_custom(func(a, b) -> bool: return float(_load_steps[a]) > float(_load_steps[b]))
+	var top := {}
+	for k in keys.slice(0, 3):
+		top[k] = roundi(float(_load_steps[k]))
+	var map_id := String(_level.get("map_id"))
+	SessionLog.load_done(map_id, _load_from, s, top)
+	print("[LOAD] %s <- %s %.2f s %s" % [map_id, _load_from, s, str(top)])
 
 ## Dev (--loadshot=PLIK): zrzut okna 1 s po zejściu planszy i koniec — obraz świata zbudowanego krokami pod planszą (zwykłe --shot
 ## buduje wszystko w jednej klatce, bez planszy). CI: krok zrzutów pod xvfb.
@@ -1067,6 +1155,8 @@ func _load_shot(path: String) -> void:
 func _sync_geometry() -> void:
 	if _building:
 		return                                            # następna zmiana mapy po zakończeniu bieżącej budowy (klucz się nie zgodzi)
+	if _curtain_key == PRE_CURTAIN_KEY and _pre_map != "" and String(_level.get("map_id")) != _pre_map:
+		return                                            # plansza czeka na nową mapę — bez budowy bieżącej (w menu: domyślnej) pod nią
 	var rows: Array = _level.get("_map")
 	if rows == null or rows.is_empty():
 		return
@@ -1120,10 +1210,12 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	env_b.fog_enabled = false
 	_cam_b.environment = env_b
 	_apply_brightness()
-	_apply_geo_state(await _build_world(_geo, rows, hub, spread))
 	# mapa z zawałem w danych (finał 1.1): geometria „po zawale” od razu, w czasie wczytywania (ukryta, bez przetwarzania)
 	var cr = _level.get("collapse_rects")
-	if cr is Array and not (cr as Array).is_empty() and (_level.get("_blocks") as Array).is_empty() and _level.has_method("rows_after"):
+	var with_alt: bool = cr is Array and not (cr as Array).is_empty() and (_level.get("_blocks") as Array).is_empty() and _level.has_method("rows_after")
+	var split := lerpf(PROG_BUILD.x, PROG_BUILD.y, 0.8) if with_alt else PROG_BUILD.y      # postęp: świat „po zawale” to ostatnie 20% budowy
+	_apply_geo_state(await _build_world(_geo, rows, hub, spread, Vector2(PROG_BUILD.x, split)))
+	if with_alt:
 		var after: Array = _level.call("rows_after", cr)
 		if after != rows:
 			_geo_alt = Node3D.new()
@@ -1132,7 +1224,7 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 			_geo_alt.process_mode = Node.PROCESS_MODE_DISABLED
 			_world.add_child(_geo_alt)
 			var keep := _static_lists()                      # builders zapisują materiały wiatru / mgły i trzciny statycznie — widoczna mapa zostaje przy swoich
-			_geo_alt_state = await _build_world(_geo_alt, after, hub, spread)
+			_geo_alt_state = await _build_world(_geo_alt, after, hub, spread, Vector2(split, PROG_BUILD.y))
 			_geo_alt_state["lists"] = _static_lists()
 			_set_static_lists(keep)
 			_geo_alt_key = "%s:%d:%s" % [String(_level.get("map_id")), str(after).hash(), str(get_tree().get_first_node_in_group("handcar") != null)]
@@ -1168,14 +1260,25 @@ func _drop_geo_alt() -> void:
 
 ## Geometria mapy z wierszy `rows` pod węzłem `root` (teren, kładki, ciecze, dekale, runo, dekoracje, las, tło, mgła); zwraca stan widoku z niej
 ## wyliczony (`_apply_geo_state`). Bez środowiska i kamer — te ustawia `_sync_geometry` raz na mapę.
-func _build_world(root: Node3D, rows: Array, hub: bool, spread := false) -> Dictionary:
+func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog := Vector2(-1.0, -1.0)) -> Dictionary:
 	rows = Level3D.sky_edges(rows)                         # bez ściany świata nad gruntem na krawędziach mapy (tylko widok)
 	var verbose := OS.is_stdout_verbose()
-	for step in _build_steps(root, rows, hub):
+	var steps := _build_steps(root, rows, hub)
+	var total := 0.0
+	for step in steps:
+		total += float(STEP_W.get(step[0], 1.0))
+	var done := 0.0
+	for step in steps:
 		var t0 := Time.get_ticks_usec()
 		(step[1] as Callable).call()
+		var ms := (Time.get_ticks_usec() - t0) / 1000.0
 		if verbose:
-			print("[V3D-BUILD] %s %.0f ms" % [step[0], (Time.get_ticks_usec() - t0) / 1000.0])
+			print("[V3D-BUILD] %s %.0f ms" % [step[0], ms])
+		if _load_t0 != 0:
+			_load_steps[step[0]] = float(_load_steps.get(step[0], 0.0)) + ms
+		done += float(STEP_W.get(step[0], 1.0))
+		if spread and prog.x >= 0.0 and curtain_up():
+			_curtain.set_progress(lerpf(prog.x, prog.y, done / maxf(total, 0.001)))
 		if spread:
 			await _build_frame                             # klatka obrazu między krokami: plansza stoi, system widzi żywe okno
 	var mud: Array = []
@@ -5683,7 +5786,7 @@ func _destr_warm_sync() -> void:
 	if _destr_warm == null:
 		return
 	_destr_warm_frames += 1
-	if _destr_warm_frames > 3 and (_curtain == null or not _curtain.visible):
+	if _destr_warm_frames > 3 and not curtain_up():
 		_destr_warm_drop()
 
 func _destr_warm_drop() -> void:
@@ -10027,7 +10130,7 @@ func _item_ready(name: String) -> bool:
 
 ## Modele wczytywać od razu (w tej klatce): pod planszą wczytywania albo tam, gdzie planszy nie ma (zrzuty, pomiary, nagrania).
 func _load_now() -> bool:
-	return not curtain_enabled or (_curtain != null and _curtain.visible)
+	return not curtain_enabled or curtain_up()
 
 ## Egzemplarz modelu przedmiotu na warstwie świata; `glow` > 0 dodaje słabą emisję z koloru (przedmioty widoczne w ciemności).
 func _item_model(name: String, glow := 0.0) -> Node3D:

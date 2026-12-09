@@ -4,8 +4,9 @@ extends Control
 ## (`Level3D.apply_grade`: tonemapping, kontrast, ekspozycja) — więc to, co gracz widzi na karcie, odpowiada nocy w grze na jego
 ## monitorze. Gracz zmienia jasność, aż środkowe oko jest ledwo widoczne, a lewe znika.
 ##
-## Otwiera go menu główne przy pierwszym starcie (`Settings.brightness_calibrated`) i wiersz „Brightness” w ustawieniach. CONFIRM
-## zapisuje, CANCEL / Esc przywraca wartość sprzed otwarcia. Współrzędne w pikselach makiety 1280×720 (jak pause_menu.gd).
+## Otwiera go wiersz „Brightness” w ustawieniach (CONFIRM zapisuje, CANCEL / Esc przywraca wartość sprzed otwarcia), a przy pierwszym
+## starcie jest krokiem 2 panelu PRZYGOTOWANIE (first_run.gd, od 1.7.825): tryb osadzony — bez własnego tła, tytułu, skali i stopki
+## poza DOMYŚLNĄ; zapis i Esc obsługuje panel. Współrzędne w pikselach makiety 1280×720 (jak pause_menu.gd).
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const W := preload("res://scripts/ui_widgets.gd")
@@ -37,32 +38,43 @@ var _slider: HSlider
 var _value: Label
 var _start_idx := 0
 var _first_run := false
+var _embedded := false
+var _width := 0.0
 
 ## `first_run`: pierwszy start gry — bez przycisku CANCEL (Esc i tak zostawia domyślną jasność i nie pyta ponownie).
-func setup(first_run := false) -> void:
+## `embedded`: treść kroku panelu PRZYGOTOWANIE o szerokości `width` (first_run.gd) — bez tła, tytułu, skali, CONFIRM / CANCEL i Esc.
+func setup(first_run := false, embedded := false, width := 0.0) -> void:
 	_first_run = first_run
+	_embedded = embedded
+	_width = width if width > 0.0 else CARD_SIZE.x
 
 func _ready() -> void:
 	theme = UiTheme.get_theme()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_start_idx = Settings.brightness_idx
-	get_viewport().size_changed.connect(_fit)
-	_fit()
-
-	var black := ColorRect.new()
-	black.color = Color.BLACK                         # czysta czerń: symbole porównuje się z nią, nie z grą w tle
-	black.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(black)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	if _width <= 0.0:
+		_width = CARD_SIZE.x
 	var col := VBoxContainer.new()
-	col.custom_minimum_size = CARD_SIZE
 	col.add_theme_constant_override("separation", 14)
-	center.add_child(col)
-
-	col.add_child(W.stencil(tr("BRIGHTNESS"), 30, UiTheme.TEXT, 0.12, HORIZONTAL_ALIGNMENT_CENTER))
+	if _embedded:
+		set_process_input(false)                      # Esc / [Enter] obsługuje panel PRZYGOTOWANIE
+		col.custom_minimum_size = Vector2(_width, 0)
+		add_child(col)
+		col.minimum_size_changed.connect(func() -> void: custom_minimum_size = col.get_combined_minimum_size())
+	else:
+		get_viewport().size_changed.connect(_fit)
+		_fit()
+		var black := ColorRect.new()
+		black.color = Color.BLACK                     # czysta czerń: symbole porównuje się z nią, nie z grą w tle
+		black.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(black)
+		var center := CenterContainer.new()
+		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(center)
+		col.custom_minimum_size = CARD_SIZE
+		center.add_child(col)
+		col.add_child(W.stencil(tr("BRIGHTNESS"), 30, UiTheme.TEXT, 0.12, HORIZONTAL_ALIGNMENT_CENTER))
 	var help := W.body(tr("Adjust until the middle eye is barely visible and the left one disappears. Darkness is part of the game — set it for your screen, not brighter."), 16, UiTheme.BONE_DIM)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -70,7 +82,7 @@ func _ready() -> void:
 
 	var view := SubViewportContainer.new()
 	view.stretch = true
-	view.custom_minimum_size = Vector2(CARD_SIZE.x, 200)
+	view.custom_minimum_size = Vector2(_width, 200)
 	col.add_child(view)
 	view.add_child(_build_card())
 	var labels := HBoxContainer.new()
@@ -112,22 +124,30 @@ func _ready() -> void:
 	W.style_button(reset, "secondary", 20)
 	reset.pressed.connect(func() -> void: _slider.value = Settings.BRIGHTNESS_DEFAULT)
 	foot.add_child(reset)
-	if not _first_run:
+	if not _first_run and not _embedded:
 		var cancel := Button.new()
 		cancel.text = tr("CANCEL")
 		W.style_button(cancel, "secondary", 20)
 		cancel.pressed.connect(_cancel)
 		foot.add_child(cancel)
-	var ok := Button.new()
-	ok.text = tr("CONFIRM")
-	W.style_button(ok, "primary", 22)
-	ok.pressed.connect(_confirm)
-	foot.add_child(ok)
+	if not _embedded:
+		var ok := Button.new()
+		ok.text = tr("CONFIRM")
+		W.style_button(ok, "primary", 22)
+		ok.pressed.connect(_confirm)
+		foot.add_child(ok)
 
 	Settings.changed.connect(_refresh)
 	_refresh()
-	_slider.grab_focus()                              # strzałki / pad od razu zmieniają jasność
+	if _embedded:
+		custom_minimum_size = col.get_combined_minimum_size()
+	_focus_slider.call_deferred()                     # strzałki / pad od razu zmieniają jasność
 	UiTheme.fade_in(col)
+
+## Osadzony krok (first_run.gd) może zniknąć, zanim minie klatka (szybkie DALEJ) — wtedy bez fokusu.
+func _focus_slider() -> void:
+	if _slider.is_inside_tree():
+		_slider.grab_focus()
 
 func _fit() -> void:
 	var vp := get_viewport_rect().size

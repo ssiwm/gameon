@@ -52,8 +52,7 @@ const ENEMY_TEST := preload("res://scripts/enemy_test.gd")
 const DREAD := preload("res://scripts/dread.gd")
 const STEAM_NET := preload("res://scripts/steam_net.gd")
 const PAUSE_MENU := preload("res://scripts/pause_menu.gd")
-const BRIGHTNESS_SCREEN := preload("res://scripts/brightness_screen.gd")
-const MIC_SCREEN := preload("res://scripts/mic_screen.gd")
+const FIRST_RUN := preload("res://scripts/first_run.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const Weather := preload("res://scripts/weather.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -89,6 +88,7 @@ func _has_arg_prefix(p: String) -> bool:
 	return false
 
 func _ready() -> void:
+	SessionLog.mark("main_s")                      # skrypty sceny głównej wczytane (zdarzenie `boot`, START_FLOW_PLAN.md E3)
 	# Własna funkcja spawnu: dane startowe (pozycja, display_id) dostaje KAŻDY
 	# peer, także dołączający później. Synchronizator postaci klienta należy do
 	# klienta, więc serwer nie może już przekazać stanu początkowego przez niego.
@@ -570,19 +570,20 @@ func _curtain_first(id: String) -> bool:
 		return false
 	_curtain_wait = true
 	if NoiseMgr.has_network():
-		_pre_curtain_rpc.rpc()
+		_pre_curtain_rpc.rpc(id)
 	else:
-		_pre_curtain_rpc()
+		_pre_curtain_rpc(id)
 	for i in CURTAIN_LEAD:
 		await get_tree().process_frame
 	_curtain_wait = false
 	return true
 
+## `id` — mapa docelowa: plansza od pierwszej klatki wie, dokąd idzie drużyna, i nie buduje niczego innego (START_FLOW_PLAN.md E1–E2).
 @rpc("authority", "call_local", "reliable")
-func _pre_curtain_rpc() -> void:
+func _pre_curtain_rpc(id: String) -> void:
 	var v3d := get_node_or_null("View3D")
 	if v3d != null:
-		v3d.pre_curtain()
+		v3d.pre_curtain(id)
 
 ## Serwer: przełącza poziom na `id` u wszystkich peerów (przebudowa mapy, nowy punkt startu, nowy cel).
 func _set_map(id: String) -> void:
@@ -603,6 +604,9 @@ func _load_map_rpc(id: String, mimic_seed: int) -> void:
 	if id != level.map_id:
 		level.mimic_seed = mimic_seed
 	level.load_map(id)
+	var v3d := get_node_or_null("View3D")
+	if v3d != null:
+		v3d.want_world()                 # mapa sesji przyszła — dopiero teraz świat 3D (klient: bez budowy domyślnej mapy za lobby, E1)
 	if NoiseMgr.is_server():
 		Scrap._action_at.clear()
 		Scrap._serviced.clear()          # nowy pobyt w kryjówce, także po nieudanej misji
@@ -2392,33 +2396,40 @@ func _setup_main_menu(pause_menu: Control) -> void:
 		ops.open())
 	ops.closed.connect(func() -> void:
 		menu.visible = true)
+	# pierwsze uruchomienie: PRZYGOTOWANIE na wierzchu, kreator i menu dopiero po nim (pod panelem łapałyby fokus strzałek / pada)
+	var fr := _first_run_setup()
 	if Characters.active_id != "" and bool(Characters.meta(Characters.active_id)["needs_name"]):
 		menu.visible = false
-		ops.open_creator_first_run.call_deferred()
+		if fr != null:
+			fr.closed.connect(ops.open_creator_first_run)
+		else:
+			ops.open_creator_first_run.call_deferred()
+	elif fr != null:
+		menu.visible = false
+		fr.closed.connect(func() -> void: menu.visible = true)      # menu wraca z fokusem na GRAJ (visibility_changed)
 	elif _has_arg_prefix("--shotchars"):
 		menu.visible = false
 		ops.open.call_deferred()                     # dev: z --shot=PLIK — zrzut ekranu OPERATORZY; =reset / =delete — z oknem dla aktywnej postaci
 		for a in OS.get_cmdline_user_args():
 			if a in ["--shotchars=reset", "--shotchars=delete"]:
 				ops._open_action.call_deferred("campaign" if a.ends_with("reset") else "delete", Characters.active_id)
-	if "--shotlobby" in OS.get_cmdline_user_args():
-		menu._play.call_deferred("host")              # dev: z --shot=PLIK — zrzut lobby (opcje hosta, np. towarzysz AI) zamiast menu głównego
+	for a in OS.get_cmdline_user_args():
+		if a == "--shotlobby" or a.begins_with("--shotlobby="):
+			# dev: z --shot=PLIK — zrzut odprawy (=host, domyślnie), odprawy Nocnego Dyżuru (=night) albo DOŁĄCZ (=join) zamiast menu
+			menu._play.call_deferred(a.get_slice("=", 1) if a.contains("=") else "host")
 	_lobby.back_requested.connect(func() -> void:
 		_lobby.visible = false
 		menu.visible = true)
-	if not Settings.brightness_calibrated:
-		var bs: Control = BRIGHTNESS_SCREEN.new()       # pierwszy start: kalibracja jasności przed menu (potem tylko z ustawień)
-		bs.setup(true)
-		$UI.add_child(bs)
-		bs.closed.connect(_ask_mic_first_run)
-	else:
-		_ask_mic_first_run()
 
-## Pierwszy start: pytanie o mikrofon po kalibracji jasności (GATE0_PLAN.md E5 P1, mic_screen.gd); raz, potem tylko lobby.
-func _ask_mic_first_run() -> void:
-	if Voice.asked or Settings.is_test_run() or not is_inside_tree():
-		return
-	$UI.add_child(MIC_SCREEN.new())
+## Pierwsze uruchomienie: PRZYGOTOWANIE (first_run.gd, START_FLOW_PLAN.md E5) — język i dostępność, jasność, mikrofon w jednym panelu;
+## po nim kreator postaci (nowy profil), a po kreatorze menu z fokusem na GRAJ. Raz: potem wszystko w ustawieniach. Zwraca panel albo null.
+func _first_run_setup() -> Control:
+	if (Settings.brightness_calibrated and Voice.asked) or Settings.is_test_run() or not is_inside_tree():
+		return null
+	var fr: Control = FIRST_RUN.new()
+	fr.name = "FirstRun"
+	$UI.add_child(fr)
+	return fr
 
 ## Wyjście z sesji (host i klient) do ekranu startowego: wyłącza dźwięk, zamyka połączenie i lobby Steam i ładuje scenę od nowa,
 ## więc misja, wrogowie i gracze zaczynają od czystego stanu (profil i zapis złomu zostają).
@@ -2469,11 +2480,12 @@ func _log_quit(how: String) -> void:
 	if NoiseMgr.is_server() and SessionLog.recording() and mission != null:
 		mission.log_end("quit", how)
 
-## Po przeładowaniu sceny: lobby z powodem końca sesji zamiast ekranu startowego.
+## Po przeładowaniu sceny: widok DOŁĄCZ z powodem końca sesji zamiast ekranu startowego (START_FLOW_PLAN.md E4).
 func _show_drop_note() -> void:
 	var menu := $UI.get_node_or_null("MainMenu")
 	if menu != null:
 		menu.visible = false
+	_lobby.enter("join")
 	_lobby.visible = true
 	_lobby.set_status(_drop_note, true)
 	print("[NET] po końcu sesji: sieć=%s graczy=%d lobby=%s powód=%s" % [str(NoiseMgr.has_network()), _players.get_child_count(), str(_lobby.visible), _drop_reason])
@@ -6068,11 +6080,15 @@ func _begin_hosting(where: String) -> void:
 			if Profile.completed.has(String(m)):
 				Scrap.add_cleared(String(m))
 	var first_map: String = _start_map if _start_map != "" else ("z1_hub" if _lobby.start_in_hub else (_shift_map() if NightShift.selected else campaign_start_map()))
-	if first_map != level.map_id:
-		await _curtain_first(first_map)          # pierwsza misja z lobby: plansza zanim zbuduje się poziom (ok. 0,5 s zamrożonego menu)
-		_set_map(first_map)
 	if first_map == "z1_hub" and after_hub == "":
-		after_hub = campaign_start_map()             # start w kryjówce z lobby: odprawa i „Depart" muszą znać pierwszą misję
+		after_hub = campaign_start_map()             # start w kryjówce z lobby: odprawa, „Depart” i plansza wczytywania („dalej: …”) znają pierwszą misję
+	var v3d := get_node_or_null("View3D")
+	if first_map != level.map_id or (v3d != null and not v3d.has_world()):
+		# pierwsza misja z lobby: plansza zanim zbuduje się poziom (ok. 0,5 s zamrożonego menu); także dla mapy domyślnej (1.1),
+		# której świata za menu już nie ma (START_FLOW_PLAN.md E1)
+		await _curtain_first(first_map)
+	if first_map != level.map_id:
+		_set_map(first_map)
 	print("[NET] mode: %s" % ("NIGHT SHIFT" if NightShift.active else "CAMPAIGN"))
 	_start_ambience()
 	NoiseMgr.reset_mission()
@@ -6198,6 +6214,7 @@ func _start_ambience() -> void:
 	Audio.start_loop("amb_forest", Audio.BUS_AMB, -13.0)
 
 func _on_connection_failed() -> void:
+	_lobby.enter("join")
 	_lobby.set_status("Connection failed — check the IP and that the host is running.", true)
 	_lobby.visible = true
 	multiplayer.multiplayer_peer = null

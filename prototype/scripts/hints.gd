@@ -38,7 +38,7 @@ const TIPS := [
 	["vault", "A reinforced door — only explosives open it: two grenades or a demolition charge ({throw}). Shoot the barrel beside it from a distance first and one grenade will do. Whatever is locked inside was worth the steel"],
 	["moths_on", "Moths are smothering your flashlight: the beam dims, the battery drains and their fluttering is loud. Swing your blade ({melee}) through them or switch the light off ({flashlight}) to shake them — killed at your face, they raise dust that makes you cough"],
 	["flare", "{flare} throws a flare: bait that draws enemies with light instead of noise"],
-	["scream", "{scream} screams: a burst of NOISE that pulls every enemy nearby — and HIM. Turn on the microphone in the lobby and the game hears your real scream"],
+	["scream", "{scream} screams: a burst of NOISE that pulls every enemy nearby — and HIM. Turn on the microphone in Settings and the game hears your real scream"],
 	["scream_mic", "The microphone is on: scream for real (or press {scream}) and everything nearby comes running. Whispering is safe"],
 	["grenade", "{throw} uses the selected item (grenades, mine, charge, medkit, defibrillator, scanner), {throw_next} switches. A frag or a charge hurts the squad too"],
 	["pickaxe", "Melee ({melee}) at a wall, grate or rubble swings the pickaxe — everyone carries one ({tool} any time). It is loud"],
@@ -121,7 +121,7 @@ func _collect(p: Node) -> void:
 	_queue("light", _session > 45.0 or (below and not p.flashlight == true), true)
 	_queue("battery_low", p.get("bat_pct") != null and int(p.bat_pct) < 20, true)       # słaba bateria (BATTERY_PLAN.md B2): skąd wziąć nową
 	_queue("flare", _session > 150.0, true)
-	# krzyk (GDD §8.2): hak gry, którego dotąd nic nie uczyło — mikrofon jest opt-in w lobby, więc podpowiedź mówi, gdzie go włączyć
+	# krzyk (GDD §8.2): hak gry, którego dotąd nic nie uczyło — mikrofon jest opt-in (pierwsze uruchomienie, ustawienia), więc podpowiedź mówi, gdzie go włączyć
 	_queue("scream", _session > 210.0 and not Voice.enabled, true)
 	_queue("scream_mic", _session > 210.0 and Voice.enabled, true)
 	var wall_near := false

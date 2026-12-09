@@ -116,8 +116,7 @@ func _curtain_up() -> bool:
 				break
 	if _v3d == null:
 		return false
-	var c = _v3d.get("_curtain")
-	return bool(_v3d.get("_building")) or int(_v3d.get("_warm_stage")) >= 0 or (c != null and (c as CanvasLayer).visible)
+	return bool(_v3d.get("_building")) or int(_v3d.get("_warm_stage")) >= 0 or bool(_v3d.call("curtain_visible"))
 
 func _wait(s: float) -> void:
 	await get_tree().create_timer(s).timeout
