@@ -550,6 +550,7 @@ const TWIST_SEG_MAX := 60.0                  ## °: skręt na odcinek ręki, od 
 const TWIST_ARM := 0.5                       ## ułamek skrętu ramienia (względem spoczynku), który ArmTwist cofa przy barku
 const WRIST_FLEX_MAX := 85.0                 ## °: najwyżej tyle między przedramieniem a palcami (`_set_hand`); dalej dłoń odchyla się za przedramieniem
 const GRIP_HALF := 0.013                     ## pół grubości chwytu / rękojeści (m): o tyle dłoń leży obok jego osi
+const SHOT_STEADY := Vector2(0.25, 0.45)     ## s od strzału: do x broń nie bierze ruchu barku (lufa na torze pocisku), do y wraca do `follow`
 const GUN_FOLLOW := 0.5                      ## ile ruchu barku względem pozy nominalnej przechodzi na broń (1 = broń sztywno przy barku, 0 = nieruchoma w pozie nominalnej)
 const AIM_SPRING := 34.0                     ## 1/s: sztywność sprężyny, którą broń MODELU goni kierunek celowania (rozgrywka celuje od razu)
 const AIM_STEP := 1.0 / 120.0                ## s: najdłuższy krok całkowania tej sprężyny (dłuższa klatka dzieli się na podkroki)
@@ -3353,6 +3354,11 @@ func _pose_arms(theta: float) -> void:
 				now[k] = (now[k] as Vector3).lerp(nc[k], wc)
 		# stałe przesunięcie barków od zwrotu tułowia wybierają ręce (broń zostaje przy wylocie rozgrywki); z ruchu animacji broń bierze część
 		var fol := float(wp.get("follow", GUN_FOLLOW))
+		# strzał (przegląd animacji 2026-12-08, P5): w klatce strzału i tuż po niej cały ruch barku wybierają ręce — w biegu bark buja się
+		# z krokiem, a połowa tego ruchu na broni dawała w klatce strzału lufę 1,5–2,2 px od wylotu pocisku (P-64 przy wyciągniętych rękach do 3,4 px).
+		# Przy serii broń trzyma tor pocisku, ciało pracuje pod nią; po serii w SHOT_STEADY wraca do zwykłego `follow`.
+		if fire_t >= 0.0:
+			fol *= smoothstep(SHOT_STEADY.x, SHOT_STEADY.y, fire_t)
 		# ruch barku od trafienia (A1) wybierają ręce: w strzale broń zostaje przy torze pocisku; poza strzałem wybuch szarpie bronią (`keep`)
 		var keep := 1.0 if (fire_t >= 0.0 and fire_t < 0.5) else _hr_keep
 		# przesadzenie póz (A4): w strzale broń zostaje na linii pocisku, poza nim idzie z barkami
