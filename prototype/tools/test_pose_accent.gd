@@ -266,7 +266,7 @@ func _directions(s: float) -> void:
 		for f in 15:
 			_c.air_vy = lerpf(-200.0, 0.0, f / 14.0)
 			_c.update(DT, "jump", side, aim, 0.0)
-		r["knee"] = -_bone_px("RightLeg").y
+		r["knee"] = -_bone_px("RightLeg" if _c._air_lead > 0.0 else "LeftLeg").y      # kolano nogi prowadzącej (char3d.gd `_air_lead`)
 		# lądowanie: najniżej biodra i najbardziej do przodu tułów
 		_reset("idle", side, 60)
 		_c.land_t = 0.0
