@@ -647,7 +647,9 @@ func _update_char3d() -> void:
 		c3d.work_hand = ws.work_hand()
 		c3d.work_lean = float(ws.work.get("lean", 0.0))
 		c3d.work_z = clampf(float(ws.work_front()) + 0.55, -0.4, 0.0)     # krok w głąb, ku przedniej krawędzi stołu
-	c3d.update(get_process_delta_time(), anim, _facing, aim_dir, absf(vx), not working, _tint_color())     # przy stole broń odłożona
+	var dface := drag_face()                       # ciągnięty za kostki: stopami do Żercy (sam obraz)
+	c3d.drag_lift = 1.0 if dface != 0.0 else 0.0
+	c3d.update(get_process_delta_time(), anim, dface if dface != 0.0 else _facing, aim_dir, absf(vx), not working, _tint_color())     # przy stole broń odłożona
 
 ## Ręce zajęte bronią (strzał, przeładowanie, cios, rzut): pchanie oburącz ustępuje wtedy zwykłej pozie z bronią — krok zostaje.
 func _c3d_busy() -> bool:
@@ -756,6 +758,21 @@ const NET_SNAP_PX := 64.0              ## px: większy skok między stanami to p
 const NET_RT_ADJ := 0.1                ## zegar obrazu dogania cel najwyżej o 10% szybciej albo wolniej niż czas rzeczywisty
 const NET_RT_SNAP := 0.25              ## s: przy większym rozjeździe (przestój, pauza) zegar obrazu przeskakuje od razu
 
+## Porwany przez Żercę — sam obraz (przegląd animacji 2026-12-08, P4). Serwer przypina leżącego do pozycji Żercy −4 px paczką co 0,05 s
+## (enemy_devourer.gd `_carry`): model leżał w Żercy i przeskakiwał z każdą paczką o ok. 3 px. Obraz leży DRAG_GAP_PX za Żercą względem jego
+## drogi, stopami do niego — Żerca idzie tyłem i trzyma ofiarę za kostki (enemy3d.gd `drag_to`) — i jedzie z widoczną pozycją Żercy.
+## Porywacza każdy peer szuka sam (`prey` zna tylko serwer): najbliższy żywy Żerca przy porwanym.
+const DRAG_GAP_PX := 12.0              ## px od Żercy do stóp leżącego (pozycja postaci w pozie „down", ciało leży dalej, za stopami)
+const DRAG_FIND_PX := 28.0             ## px: tak daleko od porwanego szukamy Żercy (serwer trzyma go 4 px nad nim; u klienta dochodzi opóźnienie)
+const DRAG_BLEND := 0.3                ## s: wejście w obraz ciągniętego i powrót do pozycji z symulacji po puszczeniu
+const DRAG_TURN := 0.5                 ## s: przejście na drugą stronę Żercy (rusza z ofiarą albo zawraca)
+var _drag_car: Node2D = null           ## Żerca, który ciągnie postać (obraz), albo null
+var _drag_w := 0.0                     ## 0…1: obraz przy Żercy zamiast w pozycji z sieci
+var _drag_dir := 0.0                   ## −1…1: kierunek drogi Żercy, wygładzony (0 = jeszcze nie ruszył)
+var _drag_last := NAN                  ## px: x Żercy w poprzedniej klatce
+var _drag_at := Vector2.ZERO           ## px: pozycja obrazu przy Żercy (po puszczeniu obraz z niej wraca)
+var _drag_vf := -1                     ## klatka ostatniego `_drag_step`
+
 ## Nowy stan od właściciela (sygnał `synchronized`: wszystkie pola paczki już ustawione).
 func _net_sample() -> void:
 	var now := Time.get_ticks_usec() / 1e6
@@ -786,7 +803,18 @@ func net_delay() -> float:
 
 ## Widoczna pozycja postaci (px świata). Zdalna: z bufora stanów, płynnie; właściciel: ta z symulacji. Liczona raz na klatkę, przy
 ## pierwszym pytaniu — kolejność `_process` gracza i widoku 3D nie ma znaczenia (paczki dochodzą przed `_process`).
+## Porwany przez Żercę: przy Żercy, za nim względem drogi (`_drag_step`).
 func view_pos() -> Vector2:
+	var p := _net_pos()
+	if not taken and _drag_w <= 0.0:
+		return p
+	var f := Engine.get_process_frames()
+	if f != _drag_vf:
+		_drag_vf = f
+		_drag_step(get_process_delta_time())
+	return p.lerp(_drag_at, smoothstep(0.0, 1.0, _drag_w))
+
+func _net_pos() -> Vector2:
 	if _net_buf.size() < 2 or is_multiplayer_authority():
 		return global_position
 	var f := Engine.get_process_frames()
@@ -795,6 +823,48 @@ func view_pos() -> Vector2:
 		var car := _net_carrier()
 		_net_view = _net_at(_net_render_t(Time.get_ticks_usec() / 1e6), car.global_position.x if car != null else NAN)
 	return _net_view
+
+## Żerca, który ciągnie postać (tylko obraz; widok 3D obraca go ku ofierze), albo null.
+func drag_carrier() -> Node2D:
+	return _drag_car if taken and _drag_car != null and is_instance_valid(_drag_car) else null
+
+## Zwrot leżącego ciągniętego za kostki (stopy ku Żercy) albo 0, gdy nikt go nie ciągnie.
+func drag_face() -> float:
+	return signf(_drag_dir) if _drag_w > 0.0 and absf(_drag_dir) > 0.001 else 0.0
+
+## Raz na klatkę: Żerca przy porwanym, kierunek jego drogi i pozycja obrazu — DRAG_GAP_PX za nim, na jego wysokości (oba leżą na tym samym
+## gruncie: Żerca 12 px dalej stoi na nim stopami). Bez ruchu Żercy (dopiero porwał, stoi w legowisku) kierunek się nie zmienia.
+func _drag_step(dt: float) -> void:
+	if taken and (_drag_car == null or not is_instance_valid(_drag_car) or not bool(_drag_car.get("alive"))):
+		_drag_car = _find_drag_car()
+		_drag_last = NAN
+	var car := drag_carrier()
+	if car == null or not bool(car.get("alive")):
+		_drag_car = null
+		_drag_w = move_toward(_drag_w, 0.0, dt / DRAG_BLEND)
+		if _drag_w <= 0.0:
+			_drag_dir = 0.0
+		return
+	var body := car.get_node_or_null("Body") as Node2D
+	var cp: Vector2 = body.global_position if body != null else car.global_position
+	if not is_nan(_drag_last) and absf(cp.x - _drag_last) > 0.02:
+		_drag_dir = move_toward(_drag_dir, signf(cp.x - _drag_last), dt * 2.0 / DRAG_TURN)
+	_drag_last = cp.x
+	_drag_at = cp + Vector2(-_drag_dir * DRAG_GAP_PX, 0.0)
+	_drag_w = move_toward(_drag_w, 1.0, dt / DRAG_BLEND)
+
+## Żywy, ujawniony Żerca najbliżej porwanego (w DRAG_FIND_PX) albo null.
+func _find_drag_car() -> Node2D:
+	var best: Node2D = null
+	var best_d := DRAG_FIND_PX
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not (e is Node2D) or str(e.get("kind")) != "zerca" or not bool(e.get("alive")) or int(e.get("_sp")) == 2:
+			continue
+		var d := (e as Node2D).global_position.distance_to(global_position)
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
 
 ## Drezyna, na której stoi postać (handcar.gd `aboard`), albo null.
 func _net_carrier() -> Node2D:
@@ -1063,7 +1133,7 @@ func _process(delta: float) -> void:
 	_update_damage(delta)
 	_scream_ring = maxf(0.0, _scream_ring - delta)
 	if _camera.enabled:
-		_camera.offset = Feel.shake_offset()
+		_camera.offset = Feel.shake_offset() + view_offset          # u właściciela przesunięcie widoku jest tylko przy porwaniu: kamera jedzie z obrazem, nie z paczkami
 		_lock_camera_band()
 		_arena_camera(delta)
 		_result_camera(delta)

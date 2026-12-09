@@ -375,6 +375,8 @@ var _life: IdleLife                          ## oddech, ciężar i tiki w spoczy
 var _face := 1.0                             ## −1..1: zwrot w trakcie obrotu (SPEC „turn": Mimik), jak Char3D._face
 var _cam_c := 1.0                            ## −1..1: strona kamery względem modelu (znak zwrotu tułowia ku kamerze)
 var _phase := 0.0
+var _drag_to := 0.0                          ## −1/1: strona ciągniętej ofiary (view3d `_drag_to` z player.gd `drag_face`), 0 = nie ciągnie
+var _drag_w := 0.0                           ## 0…1: poza ciągnięcia
 var _prev_anim := ""
 var _foot_locks: Dictionary = {}
 var _last_position := Vector3.ZERO
@@ -452,6 +454,7 @@ func motion_context(info: Dictionary) -> void:
 		_swipe_recovery = float(info.get("swipe_recovery", 0.0))
 		_grab_hold = bool(info.get("grab_hold", false))
 	_vein_face = float(info.get("face", 0.0))
+	_drag_to = float(info.get("drag_to", 0.0))
 	_rest_ok = bool(info.get("rest", false))
 	_feed_on = bool(info.get("feed", false))
 	_fed = bool(info.get("fed", false))
@@ -1048,6 +1051,14 @@ const DEATH_RUN_PX := 55.0                 ## px/s do przodu w chwili śmierci: 
 ## przewrócony klęk z profilu zostawiał ludzkie sylwetki z biodrami w górze. Czas upadku zostaje z profilu.
 const DEATH_PRONE := {"dir": -1.0, "lean": 0.0, "tilt": 84.0, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}
 const DEATH_JITTER := Vector3(3.0, 5.0, 0.1)  ## rozrzut osobnika: pochylenie ±3°, przewrót ±5° (najwyżej 90°), czas upadku ±10 %
+## Żerca ciągnie porwanego (przegląd animacji 2026-12-08, P4): ofiara leży za nim względem drogi, stopami do niego (player.gd `drag_face`),
+## więc Żerca odwraca się ku niej, idzie tyłem, pochylony nisko nad nią, i trzyma ją łapami za kostki uniesionych nóg (char3d.gd `drag_lift`).
+## Dotąd szedł przodem jak zwykle, a ofiara leżała w nim. Z barków na 1,9 m łapy (1,2 m) nie sięgają gruntu nawet w głębokim pochyleniu.
+const DRAG_REACH_M := 0.68                 ## m od osi Żercy do kostek ofiary: player.gd DRAG_GAP_PX (12 px = 0,98 m) minus 0,30 m od pozycji leżącego do jego uniesionych kostek
+const DRAG_HANDS_Y := 0.45                 ## m nad gruntem: kostki uniesionych nóg (char3d.gd DRAG_LEG_LIFT)
+const DRAG_LEAN := 35.0                    ## stopnie: tułów pochylony nad ofiarą
+const DRAG_DROP := 0.28                    ## m: biodra niżej, na ugiętych nogach
+const DRAG_TUG := 0.035                    ## m: szarpnięcie bioder w tył co krok
 const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga poza trzymania (`hold_sp`: chwyt Mimika)
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
@@ -1774,6 +1785,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		if _since_reveal < 0.0 and _gear_dropped:
 			_morph_reset()                         # restart misji bez śmierci: znów udaje
 		_morph_w = morph_weight(_since_reveal)
+	var dragging := _drag_to != 0.0 and not _dead
+	_drag_w = move_toward(_drag_w, 1.0 if dragging else 0.0, delta / 0.25)
+	if dragging:
+		flip = _drag_to < 0.0                  # przodem do ofiary, którą ciągnie za sobą — idzie tyłem
 	if flip != _last_flip or anim != _prev_anim or global_position.distance_to(_last_position) > 0.8:
 		_foot_locks.clear()
 	_last_flip = flip
@@ -1861,7 +1876,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				_gallop_on = false
 			var gallop_px := cycle_px * clampf(sqrt(speed_px / maxf(reference, 1.0)), QUAD_STRIDE_MIN, 1.0)
 			cycle_px = lerpf(QUAD_WALK_STRIDE, gallop_px, _gallop_w)      # stęp ma krótszy krok niż galop
-		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px
+		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead else 1.0)     # ciągnie tyłem: krok wstecz
 		if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5:
 			anim = "idle"
 	if _spec.get("burrow_clips", false) and not _dead:
@@ -3151,6 +3166,11 @@ func _pose_crawler(anim: String) -> void:
 		var landing := Motion.sample("landing", _landing_t)
 		hd.y -= float(landing.get("drop", 0.0)) * _landing_strength
 		lean_x += float(landing.get("lean", 0.0)) * _landing_strength
+	if _drag_w > 0.0 and not _dead:
+		var tug := maxf(0.0, -sin(2.0 * _phase)) if anim in ["walk", "run"] else 0.0
+		hd.y -= DRAG_DROP * _drag_w
+		back -= DRAG_TUG * tug * _drag_w
+		lean_x += (DRAG_LEAN - 6.0 * tug) * _drag_w
 	_move_global(hips, hd + Vector3(back, 0.0, 0.0))
 	if lean_x != 0.0:
 		_rot_world(hips, Vector3.BACK, -deg_to_rad(lean_x))
@@ -3183,6 +3203,8 @@ func _pose_crawler(anim: String) -> void:
 				target.y += float((ground_profile.get(key, {}) as Dictionary).get("height", 0.0)) / _scale
 				if locomotion:
 					target += Vector3(-0.20 * cos(ph_limb), 0.10 * maxf(0.0, sin(ph_limb)), 0.0)
+				if limb == "arm" and _drag_w > 0.0:
+					target = target.lerp(_drag_grip(rest.origin), _drag_w)          # łapy na kostkach ofiary zamiast na gruncie
 				var upper: int = _b[side + ("Arm" if limb == "arm" else "UpLeg")]
 				var middle: int = _b[side + ("ForeArm" if limb == "arm" else "Leg")]
 				var lengths: Array = _arm_len[side] if limb == "arm" else _leg_len[side]
@@ -3190,7 +3212,13 @@ func _pose_crawler(anim: String) -> void:
 				_set_global_basis(endpoint, rest.basis)
 	# pazury Żercy v2 (A6d): zgięcie z kodu jak u dwunożnych — w chodzie lekko, w zapowiedzi i ataku rozczapierzone, w zwisie zaciśnięte
 	var walking := 1.0 if anim in ["walk", "run"] else 0.0
-	_curl_claws(_pose_dt, walking, 1.0 if anim == "windup" else 0.0, 1.0 if _clip == "attack" else 0.0, 1.0 if anim == "sleep" else 0.0)
+	_curl_claws(_pose_dt, walking * (1.0 - _drag_w), 1.0 if anim == "windup" else 0.0, 1.0 if _clip == "attack" else 0.0, maxf(1.0 if anim == "sleep" else 0.0, _drag_w))     # ciągnie: pazury zaciśnięte na kostkach
+
+## Chwyt ciągniętej ofiary (układ szkieletu): kostki DRAG_REACH_M przed osią Żercy, DRAG_HANDS_Y nad gruntem; głębia dłoni jak w spoczynku.
+func _drag_grip(rest_hand: Vector3) -> Vector3:
+	var to_sk := _sk.global_transform.affine_inverse()
+	var g := to_sk * Vector3(global_position.x + _drag_to * DRAG_REACH_M, global_position.y + DRAG_HANDS_Y, global_position.z)
+	return Vector3(g.x, g.y, rest_hand.z)
 
 ## Parametry pozy bazowej dla animacji 2D (jak w wypieku `monster_tripo_bake.py`).
 func _biped_params(anim: String) -> Dictionary:

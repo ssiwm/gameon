@@ -611,6 +611,38 @@ func death_side() -> void:
 	check("death jitter differs between individuals", seeds[0] != seeds[1])
 	check("death jitter repeats for the same individual", seeds[0] == seeds[2])
 
+## Żerca ciągnie porwanego (przegląd animacji 2026-12-08, P4): idzie w +x, ofiara leży w −x (view3d `drag_to` = −1). Przodem do niej,
+## krok wstecz (faza maleje), łapy na jej kostkach; puszczony wraca do zwykłego chodu przodem.
+func zerca_drag() -> void:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.setup("zerca")
+	var speed := 57.0
+	var sk: Skeleton3D = e.get("_sk")
+	var bones: Dictionary = e.get("_b")
+	e.motion_context({"drag_to": -1.0})
+	var ph0 := NAN
+	var worst := 0.0
+	for f in 120:
+		e.position.x += speed * Enemy.PX / 60.0
+		e.pose(1.0 / 60.0, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed)
+		if f == 40:
+			ph0 = float(e.get("_phase"))
+		if f >= 40:
+			var grip := Vector2(e.global_position.x - Enemy.DRAG_REACH_M, e.global_position.y + Enemy.DRAG_HANDS_Y)
+			for side in ["Right", "Left"]:
+				var hand := sk.global_transform * sk.get_bone_global_pose(bones[side + "Hand"]).origin
+				worst = maxf(worst, Vector2(hand.x, hand.y).distance_to(grip))
+	check("zerca drag: faces the victim behind it, face=%.2f" % float(e.get("_face")), float(e.get("_face")) < -0.99)
+	check("zerca drag: steps backward (phase %.2f → %.2f)" % [ph0, float(e.get("_phase"))], float(e.get("_phase")) < ph0 - 1.0)
+	check("zerca drag: hands on the victim's lifted ankles, worst %.3f m" % worst, worst < 0.12)
+	e.motion_context({"drag_to": 0.0})
+	for f in 60:
+		e.position.x += speed * Enemy.PX / 60.0
+		e.pose(1.0 / 60.0, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed)
+	check("zerca drag released: walks forward again", float(e.get("_face")) > 0.99 and float(e.get("_drag_w")) == 0.0)
+	e.free()
+
 func check(label: String, ok: bool) -> void:
 	total += 1
 	if not ok:
@@ -625,6 +657,7 @@ func _process(_dt: float) -> bool:
 	stalker_facing()
 	hit_react()
 	death_side()
+	zerca_drag()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()
 		root.add_child(e)
