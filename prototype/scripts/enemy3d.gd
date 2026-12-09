@@ -767,6 +767,12 @@ func _prepare_hull() -> void:
 		for y in [-1.0, 0.0, 1.0]:
 			for z in [-1.0, 0.0, 1.0]:
 				if Vector3(x, y, z) != Vector3.ZERO: directions.append(Vector3(x, y, z))
+	# Upadek to obrót wokół osi do kamery (z), więc w płaszczyźnie xy co 22,5° zamiast co 45°: między kierunkami siatki 3×3×3 najniższy
+	# wierzchołek w połowie przewrotu nie był skrajny w żadnym z nich (Wołek padający w przód wbijał się w ruchu do 7 cm, teraz ok. 1 cm).
+	for i in 8:
+		var ang := PI / 8.0 + i * PI / 4.0
+		for z in [-0.6, 0.0, 0.6]:
+			directions.append(Vector3(cos(ang), sin(ang), z))
 	# Pierwszy przebieg tylko szuka skrajnych wierzchołków (bez tablic na wierzchołek); co drugi wierzchołek gęstej siatki wystarcza.
 	var best := {}                               ## kość → [PackedFloat32Array iloczynów, Array [siatka, powierzchnia, wierzchołek]]
 	var owner_of := _hull_owner_map()
@@ -1033,6 +1039,15 @@ var fit_body_h := 0.0                        ## > 0: skala z tej wysokości siat
 ## Klipy jednorazowe i śmierć (modele z `"clips": true` w SPEC): trafienie, atak, śmierć; poza bazowa przechodzi płynnie (wagi), klip leży na wierzchu.
 const CLIP_DUR := {"hit": 0.32, "attack": 0.42}
 const DEATH_DUR := {"biped": 1.15, "quad": 0.85}
+## Kierunek upadku dwunożnych, które z profilu SPEC `death` padają na plecy (`_death_flips`): trafiony z tyłu albo w biegu na
+## strzelającego szybciej niż DEATH_RUN_PX (rozpęd) pada twarzą w przód. Dotąd każdy osobnik padał zawsze w tę samą stronę i tak samo,
+## niezależnie od tego, skąd przyszła kula. Padający w przód z profilu (Wołek, Rzeźnik) zostają przy nim — ciężki Wołek na plecach
+## siedział na garbie — i dostają tylko szarpnięcie od strony kuli.
+const DEATH_RUN_PX := 55.0                 ## px/s do przodu w chwili śmierci: powyżej trafiony z przodu pada w przód
+## Upadek twarzą w przód rodzaju, który z profilu pada na plecy (klucze jak w SPEC `death`): proste nogi i rozrzucone ręce jak u Rzeźnika —
+## przewrócony klęk z profilu zostawiał ludzkie sylwetki z biodrami w górze. Czas upadku zostaje z profilu.
+const DEATH_PRONE := {"dir": -1.0, "lean": 0.0, "tilt": 84.0, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}
+const DEATH_JITTER := Vector3(3.0, 5.0, 0.1)  ## rozrzut osobnika: pochylenie ±3°, przewrót ±5° (najwyżej 90°), czas upadku ±10 %
 const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga poza trzymania (`hold_sp`: chwyt Mimika)
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
@@ -1065,6 +1080,11 @@ var hit_reacts := 0                        ## liczba reakcji na trafienie (testy
 var _dead := false
 var _dead_t := 0.0
 var _dead_from := {}                       ## poza w chwili śmierci (płynne wejście w upadek)
+var _death_dir := 0.0                      ## kierunek tego upadku (die): −1 twarzą w przód, +1 na plecy; 0 = z profilu SPEC
+var _death_rel := 0.0                      ## strona trafienia, które zabiło: +1 z przodu, −1 z tyłu, 0 nieznana (szarpnięcie jak z przodu)
+var _death_var := Vector3(0.0, 0.0, 1.0)   ## rozrzut osobnika (DEATH_JITTER): Δ pochylenia °, Δ przewrotu °, mnożnik czasu upadku
+var _fwd_speed := 0.0                      ## prędkość do przodu z ostatniej pozy (px/s, < 0 w tył) — rozpęd w chwili śmierci
+var _move_sign := 1.0                      ## znak ostatniego ruchu względem przodu (prędkość z okna symulacji jest bez znaku)
 var finished := false                      ## martwy i po animacji — można ukryć
 var skip_skeleton := false                 ## poza kadrem (view3d.gd): `pose` prowadzi tylko zegary klipów, fazę kroku i wagi, bez szkieletu i materiałów
 var _qsamp := {}                           ## próbki animacji czworonoga: nazwa → [rotacje, pozycje]
@@ -1757,6 +1777,11 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if flip != _last_flip or anim != _prev_anim or global_position.distance_to(_last_position) > 0.8:
 		_foot_locks.clear()
 	_last_flip = flip
+	if not _dead:
+		var dxw := global_position.x - _last_position.x
+		if absf(dxw) > 0.0005:
+			_move_sign = signf(dxw) * (1.0 if _face >= 0.0 else -1.0)
+		_fwd_speed = (absf(horizontal_speed) if is_finite(horizontal_speed) else 0.0) * _move_sign
 	_last_position = global_position
 	if not _spec.has("deform"):
 		# Mimik udaje gracza, więc odwraca się jak postać gracza (char3d.gd): obrót przodem do kamery w TURN_TIME, tułów zwrócony ku kamerze
@@ -1976,7 +2001,10 @@ func _apply_hit_spring(p: Dictionary) -> void:
 	p["shift"] = float(p["shift"]) - _hr_x.w
 
 ## Śmierć: odtwarza upadek, potem leży, zapada się i `finished` = true. Modele bez klipów kończą od razu.
-func die() -> void:
+## `from_side`: −1 / +1 strona świata, z której przyszło zabójcze trafienie (`hit_from` z kontraktu widoku), 0 = nieznana — wtedy upadek
+## z profilu SPEC. Szarpnięcie idzie od strony trafienia, kierunek upadku wybiera `_death_flips` / DEATH_RUN_PX; do tego rozrzut osobnika
+## z ziarna `life_seed` (ten sam wróg u każdego gracza pada tak samo).
+func die(from_side := 0.0) -> void:
 	if _dead:
 		return
 	_hr_x = Vector4.ZERO
@@ -1985,13 +2013,36 @@ func die() -> void:
 	_dead_t = 0.0
 	_clip = ""
 	_dead_from = _last_p.duplicate()
+	_death_rel = signf(from_side) * (1.0 if _face >= 0.0 else -1.0)
+	var dk: Dictionary = _spec.get("death", {})
+	_death_dir = float(dk.get("dir", -1.0))
+	if _death_rel != 0.0 and _death_flips():
+		_death_dir = -1.0 if _death_rel < 0.0 or _fwd_speed > DEATH_RUN_PX else 1.0
+	_death_var = Vector3(0.0, 0.0, 1.0)
+	if not dk.is_empty():
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash([kind, life_seed])
+		_death_var = Vector3(rng.randf_range(-1.0, 1.0) * DEATH_JITTER.x, rng.randf_range(-1.0, 1.0) * DEATH_JITTER.y, 1.0 + rng.randf_range(-1.0, 1.0) * DEATH_JITTER.z)
 	if not _spec.get("clips", false) and not _spec.has("death_dur"):
 		finished = true
+
+## Profil śmierci na plecy bez ręcznie ułożonych rąk, stóp i bioder ani broni w dłoni — kierunek upadku może wybrać strona trafienia.
+func _death_flips() -> bool:
+	var dk: Dictionary = _spec.get("death", {})
+	if dk.is_empty() or _spec.has("death_blade") or float(dk.get("dir", -1.0)) < 0.0:
+		return false
+	for key in ["hands", "feet", "shift", "straighten"]:
+		if dk.has(key):
+			return false
+	return true
 
 ## Powrót do życia (respawn / reset wroga).
 func revive() -> void:
 	_hr_x = Vector4.ZERO
 	_hr_v = Vector4.ZERO
+	_death_dir = 0.0
+	_death_rel = 0.0
+	_death_var = Vector3(0.0, 0.0, 1.0)
 	_landing_t = 10.0
 	_landing_strength = 0.0
 	_motion_name = ""
@@ -3032,7 +3083,7 @@ func _sink(t: float) -> void:
 func _death_dur() -> float:
 	var dk: Dictionary = _spec.get("death", {})
 	if dk.has("dur"):
-		return float(dk["dur"])
+		return float(dk["dur"]) * _death_var.z                                     # rozrzut osobnika (die)
 	if _spec.has("death_dur"):
 		return float(_spec["death_dur"])
 	return float(DEATH_DUR["quad" if _spec.get("quad", false) else "biped"])
@@ -3826,13 +3877,18 @@ func _pose_biped(anim: String, delta: float) -> void:
 		var dd := _death_dur()
 		var u := clampf(_dead_t / dd, 0.0, 1.0)
 		var dk: Dictionary = _spec.get("death", {"dir": -1.0, "lean": 32.0, "tilt": 84.0})
+		if _death_dir < 0.0 and float(dk.get("dir", -1.0)) > 0.0:
+			dk = dk.merged(DEATH_PRONE, true)                                          # kula z tyłu albo rozpęd (die): na twarz zamiast na plecy
 		var dir := float(dk.get("dir", -1.0))                                          # −1: upadek twarzą w przód, +1: na plecy
-		var dlean := float(dk.get("lean", 32.0))
+		var dlean := float(dk.get("lean", 32.0)) + _death_var.x
 		if not _dead_from.is_empty():
 			p = _dead_from.duplicate()
-		var jerk := smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.14, 0.34, u))     # szarpnięcie w tył od trafienia
+		var jerk := smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.14, 0.34, u))     # szarpnięcie od trafienia: z przodu w tył, z tyłu w przód
 		var buckle := smoothstep(0.16, 0.6, u)                                         # kolana się uginają, ciało wiotczeje
-		p["lean"] = lerp(p["lean"], -16.0, jerk) + dlean * buckle
+		# z przodu (i ze strony nieznanej) tułów odskakuje do −16° jak dotąd; z tyłu — 16° w przód od bieżącego pochylenia (garbaty Ślepiec
+		# stoi pochylony bardziej niż 16°, więc cel bezwzględny prostował go w tył mimo kuli w plecy)
+		var jerk_to := -16.0 if _death_rel >= 0.0 else maxf(float(p["lean"]), 0.0) + 16.0
+		p["lean"] = lerp(p["lean"], jerk_to, jerk) + dlean * buckle
 		p["drop"] = lerp(p["drop"], 0.0, jerk) + 0.40 * buckle
 		p["bob"] = 0.0
 		var limp := 0.3 + 0.7 * buckle
@@ -3866,7 +3922,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 				if side == "Right":
 					p["drop"] = lerp(float(p["drop"]), -maxf(reach - (hip.y - foot.y), 0.0), straight)
 			p["toe"] = deg_to_rad(70.0) * straight                                   # stopy wyprostowane: palce nie wbijają się w ziemię
-		tilt = deg_to_rad(float(dk.get("tilt", 84.0))) * dir * topple * topple   # wokół stóp (przyspiesza jak w grawitacji)
+		tilt = deg_to_rad(minf(float(dk.get("tilt", 84.0)) + _death_var.y, 90.0)) * dir * topple * topple   # wokół stóp (przyspiesza jak w grawitacji)
 		if not _spec.get("death_floor", false):
 			lift = 0.22 * absf(sin(tilt))                                          # z podparciem otoczką wysokość ustala `_hull_penetration`
 		_sink(_dead_t - dd)

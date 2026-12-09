@@ -1522,7 +1522,7 @@ func _sync_enemies(delta: float) -> void:
 		var alive: bool = bool(info["alive"])
 		var winding: bool = bool(info["winding"])
 		if bool(st["alive"]) and not alive:
-			e.call("die")
+			e.call("die", float(info.get("hit_from", 0)))                     # upadek od strony zabójczego trafienia (enemy3d.gd `die`)
 		elif not bool(st["alive"]) and alive:
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))

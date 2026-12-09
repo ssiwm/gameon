@@ -1,6 +1,7 @@
 extends SceneTree
 ## Odbiór 14 modeli: chód, zapowiedź, kontakt, przerwanie, obrót, lot/lądowanie i śmierć.
 ## Godot -s tools/shot_enemy_motion.gd -- --dir=KATALOG [--frames=240] [--kinds=wolek,rzeznik --closeup --angle=35]
+## [--deathhit=front|back] — zabójcze trafienie z przodu / z tyłu (enemy3d.gd `die`); [--deathrun] — przed śmiercią bieg do przodu.
 ## Każda komórka ma własną skalę kamery; atlas nie porównuje wzrostu gatunków.
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Defs := preload("res://scripts/enemy_defs.gd")
@@ -12,6 +13,8 @@ var kinds: Array = Enemy.SPEC.keys()
 var cell_size := Vector2i(300, 320)
 var columns := 4
 var angle := 5.33
+var death_hit := 0.0                   ## +1 kula z przodu, −1 z tyłu, 0 strona nieznana (upadek z profilu)
+var death_run := false
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -20,6 +23,9 @@ func _initialize() -> void:
 		if arg.begins_with("--kinds="): kinds = Array(arg.substr(8).split(","))
 		if arg == "--closeup": cell_size = Vector2i(600, 640); columns = 2
 		if arg.begins_with("--angle="): angle = arg.substr(8).to_float()
+		if arg == "--deathhit=front": death_hit = 1.0
+		if arg == "--deathhit=back": death_hit = -1.0
+		if arg == "--deathrun": death_run = true
 	for kind in kinds:
 		if not Enemy.SPEC.has(kind):
 			push_error("Unknown enemy kind: " + str(kind))
@@ -88,7 +94,7 @@ func _process(_dt: float) -> bool:
 		var grounded := true
 		var flip := time >= 3.6
 		var speed := 0.0
-		if time < 0.8 or (time >= 3.6 and time < 3.9):
+		if time < 0.8 or (time >= 3.6 and time < 3.9) or (death_run and time >= 4.6 and time < 5.1):
 			anim = "walk"
 			speed = float((Defs.DEFS.get(kind, {}) as Dictionary).get("speed", 95.0))
 			e.position.x += speed * Enemy.PX / 60.0 * (-1.0 if flip else 1.0)
@@ -109,7 +115,7 @@ func _process(_dt: float) -> bool:
 		if kind == "vein" and time >= 0.8 and time < 2.8: anim = "spit"
 		if kind == "leech" and time >= 0.8 and time < 2.8: anim = "strike"
 		if kind == "nest": anim = "open" if time >= 0.8 and time < 2.8 else "idle"
-		if frame == 306: e.die()
+		if frame == 306: e.die(death_hit * (-1.0 if flip else 1.0))
 		if time >= 5.1: anim = "death"
 		e.pose(1.0 / 60.0, anim, flip, Color.WHITE, fposmod(frame / 10.0, 6.0), 6, true, vy, 0, false, speed)
 		var h: float = cell[4]
