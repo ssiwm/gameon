@@ -6,21 +6,27 @@ extends Node
 ## w aktualne pozycje, „pudłuje" w cel, który klient wyraźnie trafił.
 ##
 ## Rozwiązanie (rewind): wrogowie zapisują historię pozycji (enemy.gd `_hist`, 0,5 s). Gdy serwer
-## przyjmuje strzał klienta, liczy `rewind_for(peer)` = RTT + opóźnienie interpolacji (maks.
+## przyjmuje strzał klienta, liczy `rewind_for(peer)` = RTT + opóźnienie obrazu klienta (maks.
 ## MAX_REWIND), a pocisk „dogania" czas strzału: leci tyle sekund krokami po STEP, testując
 ## trafienia w pozycje wrogów SPRZED rewind s (prostokąty z historii), ściany liczy zwykły promień.
 ## Po dogonieniu leci dalej w czasie rzeczywistym. Ten sam mechanizm obsługuje szynę (hitscan).
 ##
-## RTT mierzy serwer sam (ping → pong), więc klient nie może go zawyżyć. Strzały hosta i botów
-## nie są kompensowane (rewind = 0). Ciągłe bronie (promień, płomień) i cios wręcz — nie.
+## RTT mierzy serwer sam (ping → pong), więc klient nie może go zawyżyć. Opóźnienie obrazu podaje klient
+## w odpowiedzi na ping (`view_lag`); serwer przycina je do VIEW_DELAY.y, a całość i tak do MAX_REWIND.
+## Strzały hosta i botów nie są kompensowane (rewind = 0). Ciągłe bronie (promień, płomień) i cios wręcz — nie.
+##
+## Zegar paczek stanu (u klienta): obiekty liczone na serwerze (wrogowie, Stalker, Żyła, skrzynie) wysyłają
+## stan ze znacznikiem `snap_t()`. Klient wylicza z nich przesunięcie zegarów i rozrzut łącza, a `view_t()`
+## to wspólna chwila na osi czasu serwera, którą pokazuje obraz (net_snaps.gd: pozycja między stanami).
 
 const MAX_REWIND := 0.15           ## s — twardy limit kompensacji (GDD §12: 150 ms)
-const INTERP_DELAY := 0.05         ## s — o tyle klient widzi wrogów „wstecz" przez wygładzanie pozycji
+const INTERP_DELAY := 0.05         ## s — opóźnienie obrazu klienta, zanim poda własne (`_pong`)
 const STEP := 1.0 / 60.0           ## s — krok dogonienia pocisku
 const PING_EVERY := 0.5
 const RTT_SMOOTH := 0.3            ## EMA: nowa próbka ma taką wagę
 
 var _rtt := {}                     ## peer_id -> s (tylko serwer)
+var _view_lag := {}                ## peer_id -> s: o ile obraz klienta jest spóźniony ponad drogę paczki (tylko serwer)
 var _t_ping := 0.0
 
 ## Czas serwera (s). Wszystkie znaczniki historii używają tego samego zegara.
@@ -31,7 +37,7 @@ static func now() -> float:
 func rewind_for(peer_id: int) -> float:
 	if not NoiseMgr.is_server() or peer_id <= 1 or not _rtt.has(peer_id):
 		return 0.0
-	return clampf(float(_rtt[peer_id]) + INTERP_DELAY, 0.0, MAX_REWIND)
+	return clampf(float(_rtt[peer_id]) + float(_view_lag.get(peer_id, INTERP_DELAY)), 0.0, MAX_REWIND)
 
 func rtt_ms(peer_id: int) -> float:
 	return float(_rtt.get(peer_id, 0.0)) * 1000.0
@@ -50,18 +56,103 @@ func _process(delta: float) -> void:
 
 @rpc("authority", "call_remote", "unreliable")
 func _ping(t: float) -> void:
-	_pong.rpc_id(1, t)
+	_pong.rpc_id(1, t, view_lag())
 
 @rpc("any_peer", "call_remote", "unreliable")
-func _pong(t: float) -> void:
+func _pong(t: float, lag := -1.0) -> void:
 	if not NoiseMgr.is_server():
 		return
 	var peer := multiplayer.get_remote_sender_id()
 	var sample := clampf(now() - t, 0.0, 1.0)
 	_rtt[peer] = lerpf(float(_rtt.get(peer, sample)), sample, RTT_SMOOTH)
+	if lag >= 0.0:
+		var l := clampf(lag, 0.0, VIEW_DELAY.y)
+		_view_lag[peer] = lerpf(float(_view_lag.get(peer, l)), l, RTT_SMOOTH)
 
 func forget(peer_id: int) -> void:
 	_rtt.erase(peer_id)
+	_view_lag.erase(peer_id)
+
+## Opóźnienie obrazu tego peera podane w `_pong` (s), −1 przed pierwszym.
+func view_lag_of(peer_id: int) -> float:
+	return float(_view_lag.get(peer_id, -1.0))
+
+# ---------------------------------------------------------------- zegar paczek stanu (klient)
+
+const SNAP_GAP := 0.05             ## s — odstęp paczek stanu wrogów i Stalkera (`_send_state`); Żyła co 0,1 s dostaje przewidywanie
+const VIEW_DELAY := Vector2(0.05, 0.25)  ## s — granice opóźnienia obrazu: odstęp paczek + 2 × rozrzut + 10 ms (jak u graczy, player.gd)
+const OFF_WINDOW := 1.0            ## s — przesunięcie zegarów to najszybsza paczka z ostatnich 1–2 takich okien
+const JIT_T := 0.5                 ## s — stała czasowa średniego rozrzutu
+const VIEW_ADJ := 0.1              ## zegar obrazu dogania cel najwyżej o 10% szybciej albo wolniej niż czas rzeczywisty
+const VIEW_GAIN := 0.03            ## część rozjazdu z celem odrabiana na tik: czas tiku mierzony zegarem rzeczywistym skacze o klatkę,
+                                   ## a pełna korekta (do VIEW_ADJ) dawała ±10% prędkości w co drugiej klatce
+const VIEW_SNAP := 0.25            ## s — przy większym rozjeździe (przestój, nowa sesja) zegar obrazu przeskakuje od razu
+
+var _off := NAN                    ## s: zegar lokalny − zegar serwera (najszybsza paczka z okien)
+var _off_cur := INF                ## najszybsza w bieżącym oknie …
+var _off_prev := INF               ## … i w poprzednim
+var _off_win_at := NAN             ## s zegara lokalnego: początek bieżącego okna
+var _jit := 0.0                    ## s: średnie spóźnienie paczki ponad najszybszą
+var _note_at := NAN                ## s zegara lokalnego: ostatni stan
+var _vt := NAN                     ## s zegara serwera, który pokazuje obraz
+var _vt_frame := -1                ## klatka fizyki, dla której policzono `_vt`
+var _vt_lag := -1.0                ## s: `now − _off − _vt` w tej klatce fizyki (`view_lag`)
+
+var _sim_off := NAN                ## serwer: czas rzeczywisty − czas fizyki (najmniejszy; rośnie skokiem po zgubionych tikach)
+
+## Znacznik czasu stanu wysyłanego przez serwer (s): czas fizyki serwera, wyrównany do czasu rzeczywistego. Stany co 3 tiki mają
+## odstęp dokładnie 0,05 s, także gdy dwa tiki wypadły w jednej klatce (czas rzeczywisty dawał wtedy odstępy 33 i 66 ms, więc obraz
+## przyspieszał i zwalniał). Zgubione tiki (klatka dłuższa niż 8 tików) przesuwają wyrównanie od razu, bez czekania klienta.
+func snap_t() -> float:
+	var sim := Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
+	var d := Time.get_ticks_usec() / 1e6 - sim
+	if is_nan(_sim_off) or d < _sim_off or d > _sim_off + 0.05:
+		_sim_off = d
+	return sim + _sim_off
+
+## Klient: doszedł stan ze znacznikiem `t` (net_snaps.gd `push`). Okna zamiast powolnego wzrostu (jak u graczy): po przestoju serwera
+## albo w nowej sesji przesunięcie rośnie po 1–2 s, a nie po kilkunastu — inaczej obraz przez ten czas tylko przewidywał ruch i skakał.
+func note_snap(t: float) -> void:
+	var now_l := Time.get_ticks_usec() / 1e6
+	var off := now_l - t
+	if is_nan(_off_win_at) or now_l - _off_win_at > OFF_WINDOW:
+		_off_prev = _off_cur if not is_nan(_off_win_at) and now_l - _off_win_at < 2.0 * OFF_WINDOW else INF
+		_off_cur = INF
+		_off_win_at = now_l
+	_off_cur = minf(_off_cur, off)
+	_off = minf(_off_cur, _off_prev)
+	if not is_nan(_note_at):                       # średnia w czasie, nie na paczkę: 30 wrogów w jednej klatce to jedna próbka
+		_jit += (minf(off - _off, 0.25) - _jit) * clampf((now_l - _note_at) / JIT_T, 0.0, 1.0)
+	_note_at = now_l
+
+## Opóźnienie obrazu obiektów serwera ponad najszybszą drogę paczki (s): tyle, żeby następny stan prawie zawsze był już w buforze.
+func view_delay() -> float:
+	return clampf(SNAP_GAP + 2.0 * _jit + 0.01, VIEW_DELAY.x, VIEW_DELAY.y)
+
+## Chwila na osi czasu serwera, którą pokazują obiekty serwera w tej klatce fizyki; NAN przed pierwszym stanem. Idzie krokiem fizyki
+## (dwa tiki w jednej klatce to dwa kroki ruchu, jak u lokalnego gracza) i dogania cel `now − _off − view_delay()` łagodnie (VIEW_GAIN),
+## najwyżej o VIEW_ADJ.
+func view_t() -> float:
+	if is_nan(_off):
+		return NAN
+	var f := Engine.get_physics_frames()
+	if f == _vt_frame:
+		return _vt
+	var step := float(f - _vt_frame) / float(Engine.physics_ticks_per_second) if _vt_frame >= 0 else 0.0
+	_vt_frame = f
+	var srv := Time.get_ticks_usec() / 1e6 - _off
+	var want := srv - view_delay()
+	if is_nan(_vt) or absf(want - (_vt + step)) > VIEW_SNAP:
+		_vt = want
+	else:
+		_vt += step + clampf((want - (_vt + step)) * VIEW_GAIN, -VIEW_ADJ * step, VIEW_ADJ * step)
+	_vt_lag = maxf(srv - _vt, 0.0)
+	return _vt
+
+## O ile obraz obiektów serwera jest spóźniony ponad najszybszą drogę paczki (s), z ostatniego tiku fizyki — w tiku klient strzela,
+## a ping przychodzi w dowolnej chwili klatki; −1 przed pierwszym stanem.
+func view_lag() -> float:
+	return _vt_lag
 
 # ---------------------------------------------------------------- trafienia w przeszłość
 

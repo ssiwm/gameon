@@ -12,6 +12,7 @@ extends "res://scripts/boss_base.gd"
 const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Vfx := preload("res://scripts/vfx.gd")
+const NetSnaps := preload("res://scripts/net_snaps.gd")
 
 enum Mode { SUB, WIND, UP, GRAB }         ## zanurzona / zapowiedź zasadzki / wynurzona / trzyma ofiarę (QTE drużyny)
 
@@ -125,6 +126,7 @@ var _net_t := 0.0
 var _flash := 0.0
 var _x_srv := 0.0
 var _have_srv := false
+var _snaps := NetSnaps.new()          ## klient: stany z serwera do płynnego obrazu (`_client_tick`, sama oś x)
 var _show := 0.0                           ## wygładzone ujawnienie 0..1 (rysowanie)
 var _light: Lights.GameLight
 var _shape: CollisionShape2D
@@ -750,10 +752,10 @@ func _send_state(now: bool) -> void:
 	if not now and _net_t > 0.0:
 		return
 	_net_t = 0.066
-	_sync.rpc(state, hp, max_hp, mode, revealed, phase, global_position.x, grab_victim_id, grab_progress, grab_time_left, second_x, spit_mark)
+	_sync.rpc(state, hp, max_hp, mode, revealed, phase, global_position.x, grab_victim_id, grab_progress, grab_time_left, second_x, spit_mark, LagComp.snap_t())
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync(s: int, h: float, mh: float, m: int, rev: bool, ph: int, x: float, gv: int, gp: float, gt: float, sx: float, sm: Vector2) -> void:
+func _sync(s: int, h: float, mh: float, m: int, rev: bool, ph: int, x: float, gv: int, gp: float, gt: float, sx: float, sm: Vector2, t := -1.0) -> void:
 	second_x = sx
 	spit_mark = sm
 	grab_victim_id = gv
@@ -770,6 +772,7 @@ func _sync(s: int, h: float, mh: float, m: int, rev: bool, ph: int, x: float, gv
 	revealed = rev
 	phase = ph
 	_x_srv = x
+	_snaps.push(t, Vector2(x, 0.0))
 	_have_srv = true
 	if s != State.DEAD and not visible:
 		visible = true
@@ -778,7 +781,7 @@ func _sync(s: int, h: float, mh: float, m: int, rev: bool, ph: int, x: float, gv
 func _client_tick(delta: float) -> void:
 	_surge_t += delta
 	if _have_srv:
-		global_position.x = lerpf(global_position.x, _x_srv, minf(1.0, 14.0 * delta))
+		global_position.x = _snaps.pos(Vector2(_x_srv, 0.0)).x      # droga z bufora stanów (net_snaps.gd); przyciąganie 14/s szło zrywami
 
 @rpc("authority", "call_local", "reliable")
 func _event(kind: String) -> void:

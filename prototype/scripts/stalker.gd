@@ -21,6 +21,7 @@ extends CharacterBody2D
 ## i po tym, jak Uwaga spadnie poniżej progu — lekcja „hałas ściąga Istotę", nie stałe zagrożenie samouczka.
 
 const Hurtbox := preload("res://scripts/hurtbox.gd")
+const NetSnaps := preload("res://scripts/net_snaps.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
 const HURT_H := 54.0                         ## px: wysokość strefy trafień = model (enemy3d.gd SPEC „fit")
 const Lights := preload("res://scripts/lights.gd")
@@ -123,6 +124,7 @@ var _stagger_cd := 0.0
 var _retreat_timer := 0.0
 var _net_timer := 0.0
 var _remote_pos := Vector2.ZERO
+var _snaps := NetSnaps.new()          ## klient: stany z serwera do płynnego obrazu (`_physics_process`)
 var _home := Vector2.ZERO
 var _ground_y := 0.0
 var _seen_serial := 0
@@ -229,7 +231,7 @@ func _physics_process(delta: float) -> void:
 	# sprawdzamy NA BIEŻĄCO: peer w _ready() to jeszcze OfflineMultiplayerPeer,
 	# więc cache'owany _server_sim bywał błędny i klient wysyłał _sync do serwera
 	if not NoiseMgr.is_server():
-		global_position = global_position.lerp(_remote_pos, 0.25)
+		global_position = _snaps.pos(_remote_pos)          # droga z bufora stanów (net_snaps.gd)
 		_view_windup_remaining = maxf(0.0, _view_windup_remaining - delta)
 		_redraw()
 		return
@@ -858,13 +860,14 @@ func _send_state(delta: float) -> void:
 	if _net_timer > 0.0:
 		return
 	_net_timer = 0.05
-	_sync.rpc(global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y)
+	_sync.rpc(global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, LagComp.snap_t())
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0, wind_duration := 0.0, target_y := NAN) -> void:
+func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0, wind_duration := 0.0, target_y := NAN, t := -1.0) -> void:
 	if pos.distance_to(global_position) > 200.0:
 		global_position = pos                 # przeskok (wyjście z ciemności, zniknięcie, restart): bez przelotu przez mapę
 	_remote_pos = pos
+	_snaps.push(t, pos)                   # większy skok (> NetSnaps.SNAP_PX) czyści bufor: obraz staje od razu w nowym miejscu
 	awake = is_awake
 	winding = is_winding
 	_view_windup_remaining = maxf(wind_remaining, 0.0)

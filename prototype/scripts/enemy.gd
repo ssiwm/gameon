@@ -14,6 +14,7 @@ const KINDS := EnemyDefs.DEFS
 const Lights := preload("res://scripts/lights.gd")
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const Throwables := preload("res://scripts/throwables.gd")
+const NetSnaps := preload("res://scripts/net_snaps.gd")
 const SmokeCloud := preload("res://scripts/smoke_cloud.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -131,6 +132,7 @@ var _flash := 0.0
 var _seen_serial := 0
 var _net_timer := 0.0
 var _remote_pos := Vector2.ZERO
+var _snaps := NetSnaps.new()  ## klient: stany z serwera do płynnego obrazu (`_phys_tick`)
 var _max_hp := 30.0
 var _spr: Array = []
 var _facing := 1.0             ## SYMULACJA (serwer): w którą stronę patrzy wróg — cios w plecy, ucieczka w panice; liczone z ruchu w `_update_facing`, bez warstwy animacji
@@ -464,7 +466,7 @@ func _slide() -> void:
 func _phys_tick(delta: float) -> void:
 	_flash = maxf(0.0, _flash - delta)
 	if not NoiseMgr.is_server():
-		global_position = global_position.lerp(_remote_pos, 0.35)
+		global_position = _snaps.pos(_remote_pos, NAN, alive)   # droga z bufora stanów (net_snaps.gd); przyciąganie 0,35 na tik szło zrywami
 		_view_windup_remaining = maxf(0.0, _view_windup_remaining - delta)
 		return
 	if not alive:
@@ -1699,11 +1701,12 @@ func _send_state(delta: float) -> void:
 		return
 	_net_timer = 0.05
 	var info := view_info()
-	_sync.rpc(global_position, hp, active, alive, winding, _sp, _ai, _facing, float(info["windup_remaining"]), float(info["windup_duration"]), bool(info["grounded"]), _beh.net_bits(), hit_seq, hit_from)
+	_sync.rpc(global_position, hp, active, alive, winding, _sp, _ai, _facing, float(info["windup_remaining"]), float(info["windup_duration"]), bool(info["grounded"]), _beh.net_bits(), hit_seq, hit_from, LagComp.snap_t())
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_winding: bool, new_sp := 0, new_ai := -1, new_face := 0.0, wind_remaining := 0.0, wind_duration := 0.0, grounded := true, beh_bits := -1, new_hit_seq := -1, new_hit_from := 0) -> void:
+func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_winding: bool, new_sp := 0, new_ai := -1, new_face := 0.0, wind_remaining := 0.0, wind_duration := 0.0, grounded := true, beh_bits := -1, new_hit_seq := -1, new_hit_from := 0, t := -1.0) -> void:
 	_remote_pos = pos
+	_snaps.push(t, pos)                   # `t` < 0: stan wstawiony lokalnie (pierwsza migawka wędrowca) — obraz staje od razu
 	if new_hit_seq >= 0:
 		_view_hit_seq = new_hit_seq       # licznik, nie zdarzenie: zgubiona paczka nie gubi trafienia, kolejna niesie sumę
 		_view_hit_from = new_hit_from
@@ -1726,6 +1729,7 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 	elif not alive and is_alive:
 		_set_alive(true)
 		global_position = pos
+		_snaps.clear()                    # ożywiony (restart): od razu w nowym miejscu, bez drogi od miejsca śmierci
 	if new_face != 0.0:
 		_net_face = new_face
 	if new_ai >= 0:
