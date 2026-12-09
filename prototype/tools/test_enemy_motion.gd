@@ -544,6 +544,73 @@ func hit_react() -> void:
 	st.free()
 	v.free()
 
+## Śmierć od strony trafienia (przegląd animacji 2026-12-08, P2): szarpnięcie od kuli; rodzaje padające z profilu na plecy z tyłu i w biegu
+## na strzelającego (rozpęd) padają twarzą w przód, z przodu na plecy; Wołek i Rzeźnik zawsze w przód jak w profilu. Żaden wariant nie
+## wbija ciała w podłogę. Rozrzut osobnika: inne ziarno — inny upadek, to samo ziarno — ten sam.
+func death_side() -> void:
+	for kind in Enemy.SPEC:
+		var dk: Dictionary = Enemy.SPEC[kind].get("death", {})
+		if dk.is_empty(): continue
+		# [opis, strona względem przodu (+1 przód, −1 tył, 0 nieznana), prędkość do przodu px/s, odwrócony]
+		for c in [["front", 1.0, 0.0, false], ["back", -1.0, 0.0, false], ["front facing left", 1.0, 0.0, true], ["back facing left", -1.0, 0.0, true],
+				["front running", 1.0, 90.0, false], ["unknown side", 0.0, 0.0, false]]:
+			var e: Node3D = Enemy.new()
+			root.add_child(e)
+			e.setup(kind)
+			var flip: bool = c[3]
+			var speed: float = c[2]
+			for f in 40:
+				e.position.x += speed * Enemy.PX / 60.0 * (-1.0 if flip else 1.0)
+				e.pose(1.0 / 60.0, "walk" if speed > 0.0 else "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed)
+			var label := "%s death hit %s" % [kind, c[0]]
+			var flips: bool = e.call("_death_flips")
+			var expected := float(dk.get("dir", -1.0))
+			if flips and float(c[1]) < 0.0: expected = -1.0
+			elif flips and float(c[1]) > 0.0: expected = -1.0 if speed > Enemy.DEATH_RUN_PX else 1.0
+			var sk: Skeleton3D = e.get("_sk")
+			var bones: Dictionary = e.get("_b")
+			var head0 := sk.get_bone_global_pose(bones["Head"]).origin.x if bones.has("Head") else NAN
+			e.die(float(c[1]) * (-1.0 if flip else 1.0))
+			check(label + ": direction " + str(e.get("_death_dir")), float(e.get("_death_dir")) == expected)
+			var falling := INF
+			var lying := INF
+			for f in 100:
+				e.pose(1.0 / 60.0, "death", flip, Color.WHITE)
+				if f == 7 and is_finite(head0):
+					# szarpnięcie przed ugięciem kolan (u ≈ 0,12): głowa odskakuje od kuli (oś szkieletu: +x = przód)
+					var jerk := sk.get_bone_global_pose(bones["Head"]).origin.x - head0
+					check(label + ": jerk away from the bullet, head dx=%.3f" % jerk, jerk * (float(c[1]) if c[1] != 0.0 else 1.0) < -0.01)
+				var dead_t := float(e.get("_dead_t"))
+				var dur := float(e.call("_death_dur"))
+				if f % 2 == 0 and dead_t < dur + Enemy.CORPSE_HOLD:
+					if dead_t < dur: falling = minf(falling, lowest_skin(e))
+					else: lying = minf(lying, lowest_skin(e))
+			# obrót wokół +Z (strona kamery): przód modelu (+X) idzie w górę przy upadku na plecy
+			var fell := signf(((e.get("_tilt") as Node3D).basis.x).y)
+			check(label + ": fell " + ("on the back" if expected > 0.0 else "face down"), fell == expected)
+			# leżące zwłoki: skóra nad podłogą (jak niżej w pełnej śmierci). W ruchu, co drugą klatkę, luźniej: otoczka (`_prepare_hull`)
+			# nie łapie wierzchołków rozpiętych między kośćmi (pośladki Wołka na plecy, ok. 5 cm przez 0,1 s) ani sprężyn szaty Kapłana.
+			check(label + ": corpse stays on the floor, lying=" + str(lying), lying > -0.03)
+			check(label + ": fall stays on the floor, deepest=" + str(falling), falling > -0.06)
+			e.free()
+	var seeds := []
+	for life_seed in [11, 12, 11]:
+		var e: Node3D = Enemy.new()
+		e.life_seed = life_seed
+		root.add_child(e)
+		e.setup("wolek")
+		var base := float(e.call("_death_dur"))
+		e.die(1.0)
+		var jitter: Vector3 = e.get("_death_var")
+		check("death jitter within limits " + str(jitter), absf(jitter.x) <= Enemy.DEATH_JITTER.x and absf(jitter.y) <= Enemy.DEATH_JITTER.y
+				and absf(float(e.call("_death_dur")) / base - 1.0) <= Enemy.DEATH_JITTER.z + 0.0001)
+		seeds.append(jitter)
+		e.revive()
+		check("revive clears death jitter", e.get("_death_var") == Vector3(0.0, 0.0, 1.0) and float(e.get("_death_dir")) == 0.0)
+		e.free()
+	check("death jitter differs between individuals", seeds[0] != seeds[1])
+	check("death jitter repeats for the same individual", seeds[0] == seeds[2])
+
 func check(label: String, ok: bool) -> void:
 	total += 1
 	if not ok:
@@ -557,6 +624,7 @@ func _process(_dt: float) -> bool:
 	priest_gait()
 	stalker_facing()
 	hit_react()
+	death_side()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()
 		root.add_child(e)
