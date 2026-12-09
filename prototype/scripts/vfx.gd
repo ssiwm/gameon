@@ -472,17 +472,24 @@ static func quake(pos: Vector2, radius: float, strength := 1.0) -> void:
 		view3d.call("ceiling_dust", pos, radius, strength)
 		view3d.call("kick_lamps", pos, radius, strength)
 
-## Płomienie na ciele (wróg, beczka) przez `seconds`: cząstki + migoczące światło.
+## Płomienie na ciele (wróg, beczka) przez `seconds`: cząstki + migoczące światło (bez dublowania przy ponownym podpaleniu).
 static func burning(host: Node2D, seconds: float) -> void:
 	if host == null or not host.is_inside_tree():
 		return
 	if view3d != null and is_instance_valid(view3d):
 		view3d.call("mirror_burning", host, seconds)      # płomienie na ciele to cząsteczki 3D
-	var lt := Lights.make_light(Lights.radial(), 2.6, Color(1.0, 0.55, 0.22), 0.9, false)
+	var existing_tm := host.get_node_or_null("_BurnTimer") as Timer
+	var existing_lt := host.get_node_or_null("_BurnLight")
+	if existing_tm != null and is_instance_valid(existing_tm) and not existing_tm.is_queued_for_deletion() and existing_lt != null and is_instance_valid(existing_lt) and not existing_lt.is_queued_for_deletion():
+		existing_tm.start(maxf(existing_tm.time_left, seconds))
+		return
+	var lt := Lights.make_light(Lights.radial(), 2.4, Color(1.0, 0.55, 0.22), 0.45, false)
+	lt.name = "_BurnLight"
 	lt.position = Vector2(0, -8)
 	host.add_child(lt)
 	# czas życia przez Timer-dziecko: znika razem z wrogiem, bez lambd trzymających zwolnione węzły
 	var tm := Timer.new()
+	tm.name = "_BurnTimer"
 	tm.one_shot = true
 	tm.wait_time = seconds
 	host.add_child(tm)
@@ -491,18 +498,20 @@ static func burning(host: Node2D, seconds: float) -> void:
 	host.add_child(flick)
 	flick.timeout.connect(_flicker.bind(lt))
 	flick.start()
-	tm.timeout.connect(_end_burning.bind(lt, flick))
+	tm.timeout.connect(_end_burning.bind(lt, flick, tm))
 	tm.start()
 
 ## `lt` bez typu: po zwolnieniu światła (koniec płomienia / śmierć wroga) typowany argument zwolnionego obiektu daje błąd
 ## „Cannot convert argument 1 from Object to Object" przy każdym tiku timera.
 static func _flicker(lt) -> void:
 	if is_instance_valid(lt):
-		lt.energy = randf_range(0.6, 1.1)
+		lt.energy = randf_range(0.32, 0.54)
 
-static func _end_burning(lt, flick) -> void:
+static func _end_burning(lt, flick, tm = null) -> void:
 	if is_instance_valid(flick):
 		flick.queue_free()
+	if is_instance_valid(tm):
+		tm.queue_free()
 	if is_instance_valid(lt):
 		lt.queue_free()
 

@@ -77,6 +77,9 @@ func arms_shot(key: String, aspect: float, band: Vector2) -> Dictionary:
 ## `items_box`); przedmioty zajmują SUP_FILL wolnego pasa, nad nimi miejsce na etykiety. {} — przedmiotów jeszcze nie ma (kadr ogólny).
 const SUP_FILL := 0.7
 const SUP_TALL := 0.4
+const ARMS_OVERHEAD := 0.35          ## jasność wiszącej lampy ławy na stronie ARMS (× e0): bez przepalania jasnej stali broni z Meshy
+const ARMS_LAMP := 0.75              ## jasność lampy roboczej na stronie ARMS (× SP_LIGHT)
+const ARMS_EXPOSURE := 0.84          ## ekspozycja zbliżenia ARMS (× ustawienie jasności): spójna z resztą stanowisk, bez bloomu na komorze
 const SUP_LAMP := 0.3                ## jasność lampy roboczej na stronie ZAOPATRZENIE (× SP_LIGHT)
 const SUP_EXPOSURE := 0.72           ## ekspozycja zbliżenia ZAOPATRZENIE (× ustawienie jasności): lampa nad regałem i lampa pokoju przepalały jasne przedmioty
 const SUP_AIM_V := -0.18                ## rząd przedmiotów poniżej środka kadru — wyżej etykiety
@@ -95,14 +98,17 @@ func supply_shot(aspect: float, band: Vector2) -> Dictionary:
 	return {"eye_h": c.y - floor_y + FIT_TILT * dist, "eye_z": box.end.z + dist, "fov": FIT_FOV, "aim_h": c.y - floor_y,
 		"aim_v": SUP_AIM_V, "aim_x": c.x / StationShot.PX - global_position.x - dx}
 
-## Lampa robocza: na stronie ZAOPATRZENIE przygaszona — jasne przedmioty (biała apteczka, beżowa SOWA) stoją bliżej lampy niż broń w imadle
-## i przepalały się razem z tablicą narzędzi za nimi.
-func work_light() -> float:
-	return SUP_LAMP if _supply_open() else 1.0
+## Wisząca lampa stanowiska: na ARMS przygaszona podczas zbliżenia — reflektor 9,0 nad imadłem przepalał komory i lunety jasnych broni Meshy.
+func overhead_light() -> float:
+	return 1.0 if _supply_open() else ARMS_OVERHEAD
 
-## Ekspozycja zbliżenia (view3d.gd `_station_exposure`): na stronie ZAOPATRZENIE ciemniej.
+## Lampa robocza: na stronie ZAOPATRZENIE mocniej przygaszona (jasne przedmioty stoją bliżej lampy), na ARMS łagodniejsza pod broń w imadle.
+func work_light() -> float:
+	return SUP_LAMP if _supply_open() else ARMS_LAMP
+
+## Ekspozycja zbliżenia (view3d.gd `_station_exposure`): przygaszona na obu zakładkach (mocniej na ZAOPATRZENIE pod białą apteczkę).
 func shot_exposure() -> float:
-	return SUP_EXPOSURE if _supply_open() else 1.0
+	return SUP_EXPOSURE if _supply_open() else ARMS_EXPOSURE
 
 ## Strona ZAOPATRZENIE ławy otwarta.
 func _supply_open() -> bool:

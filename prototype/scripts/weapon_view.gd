@@ -363,7 +363,7 @@ func _update_flash_light(d: WeaponDef) -> void:
 		_flash_light.position = muzzle_local(d)
 		if player.w_firing and d.is_continuous():
 			_flash_light.color = d.flash_color
-			_flash_light.energy = d.flash_light * randf_range(0.75, 1.1)
+			_flash_light.energy = d.flash_light * randf_range(0.45, 0.65)
 		else:
 			_flash_light.energy = d.flash_light * (_flash_t / (FLASH_TIME * (1.0 + d.flash_size / 12.0)))
 

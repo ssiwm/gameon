@@ -2261,7 +2261,16 @@ func _supply_world() -> void:
 	ui._set_page(0)
 	await _settle(ui, 2)
 	var arms_clear: bool = st.item_node("scanner") == null and not labels.visible and (st.bench_gun_node() == null or st.bench_gun_node().visible)
-	check("Z5c: na ARMS lampa i ekspozycja bez zmian", is_equal_approx(bench.work_light(), 1.0) and is_equal_approx(bench.shot_exposure(), 1.0))
+	check("Z5c: na ARMS własne przygaszenie lampy z góry (%.2f), roboczej (%.2f) i ekspozycji (%.2f)" % [bench.overhead_light(), bench.work_light(), bench.shot_exposure()],
+		is_equal_approx(bench.overhead_light(), bench.ARMS_OVERHEAD) and bench.overhead_light() < 0.5
+		and is_equal_approx(bench.work_light(), bench.ARMS_LAMP) and bench.work_light() > bench.SUP_LAMP
+		and is_equal_approx(bench.shot_exposure(), bench.ARMS_EXPOSURE) and bench.shot_exposure() > bench.SUP_EXPOSURE and bench.shot_exposure() < 0.95)
+	var svc_l := get_tree().get_first_node_in_group("service_bench") as Node2D
+	check("konserwacja: przygaszona lampa z góry (%.2f), robocza (%.2f) i ekspozycja (%.2f)" % [
+		float(svc_l.call("overhead_light")) if svc_l != null else -1.0,
+		float(svc_l.call("work_light")) if svc_l != null else -1.0,
+		float(svc_l.call("shot_exposure")) if svc_l != null else -1.0],
+		svc_l != null and float(svc_l.call("overhead_light")) < 0.5 and float(svc_l.call("work_light")) < 0.9 and float(svc_l.call("shot_exposure")) < 0.95)
 	ui._set_page(1)
 	await _settle(ui, 2)
 	ui.close()
