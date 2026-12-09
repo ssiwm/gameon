@@ -151,7 +151,7 @@ func _player(p: Node2D, cx: Transform2D, zoom: float) -> void:
 	var u := PLATE_SCALE * zoom
 	if bool(ps["dead"]):
 		# leżąca postać: napisy jak dotąd nad punktem stóp (model leży, czubek głowy jest przy ziemi)
-		_plates.append({"pos": cx * p.global_position, "zoom": zoom, "st": ps})
+		_plates.append({"pos": cx * (p.call("view_pos") as Vector2), "zoom": zoom, "st": ps})   # widoczna pozycja (u zdalnego gracza wygładzona)
 		return
 	var c3 = view.call("player_model", p)
 	var top := Vector2(NAN, NAN)

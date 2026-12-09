@@ -383,7 +383,7 @@ func _update_continuous(d: WeaponDef, delta: float) -> void:
 		flame_spread = d.arc_deg * 0.75
 	if firing and d.kind == WeaponDef.Kind.BEAM:
 		var tr: Dictionary = ctrl.beam_trace(d, player.aim_dir)        # ten sam ślad co obrażenia na serwerze
-		_beam_end = tr["end"] - player.global_position
+		_beam_end = tr["end"] - global_position                 # względem tego węzła: u zdalnego gracza stoi on przy widocznej postaci (player.gd view_offset)
 		_beam_wall = bool(tr["wall"])
 		_beam_normal = tr["wall_normal"]
 		_beam_light.enabled = true

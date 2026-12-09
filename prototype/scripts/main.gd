@@ -1031,6 +1031,160 @@ func _hit_net_target(_me: int) -> Node2D:
 func _hit_net_print(tag: String, p: Node2D) -> void:
 	print("[HIT-NET] %s seq=%d from=%d kind=%s reacts=%d" % [tag, int(p.hit_seq), int(p.hit_from), String(Char3D.HIT_KINDS[int(p.hit_kind)]), int(p.hit_reacts)])
 
+## Test płynnego obrazu zdalnego gracza (--smoothnet, tools/test_net_session.sh). Synchronizator podmienia pozycję co paczkę (ok. 0,05 s),
+## a obraz ma iść co klatkę (`player.gd` `view_pos()`). Host, gdy dołączy klient, chodzi w prawo i w lewo (co 1,2 s); klient przez 4 s ruchu
+## zapisuje co klatkę pozycję postaci hosta z sieci i widoczną, potem wypisuje: w jakiej części klatek ruchu obraz się przesunął (`moved`),
+## 95. centyl prędkości obrazu (`p95`, skok co paczkę daje setki px/s), średnie opóźnienie obrazu za pozycją z sieci (`lag`, px) i to samo
+## dla pozycji z sieci (`raw_*`, dla porównania). Host sprawdza, że jego postać nie ma przesunięcia widoku.
+## `--smoothnet=ride` (z1_m2): host jedzie drezyną i pompuje — patrz `_smooth_net_ride`.
+func _smooth_net_step(mode := "") -> void:
+	var server := false
+	var p: Node2D = null
+	for _i in 160:
+		await get_tree().create_timer(0.25).timeout
+		server = multiplayer.is_server()                        # klient przed połączeniem też jest „serwerem” (peer offline)
+		if _players == null:
+			continue
+		var humans := 0
+		for c in _players.get_children():
+			if not c.is_bot:
+				humans += 1
+				if int(c.player_id) == 1:
+					p = c
+		if humans >= 2 and p != null and (server or bool(p._synced)):
+			break
+	if p == null:
+		print("[SMOOTH-NET] %s: brak postaci hosta" % ("host" if server else "client"))
+		return
+	if mode == "ride":
+		await _smooth_net_ride(p, server)
+		return
+	if server:
+		await get_tree().create_timer(2.0).timeout              # klient wczytuje mapę i dostaje pierwsze paczki
+		var off_max := 0.0
+		for k in 8:
+			Input.action_press("move_right" if k % 2 == 0 else "move_left")
+			var t_end := Time.get_ticks_msec() + 1200
+			while Time.get_ticks_msec() < t_end:
+				await get_tree().process_frame
+				off_max = maxf(off_max, (p.get("view_offset") as Vector2).length())
+			Input.action_release("move_right" if k % 2 == 0 else "move_left")
+		print("[SMOOTH-NET] host own_offset=%.2f" % off_max)
+		return
+	for _i in 80:                                               # host rusza
+		if absf(float(p.get("velocity").x)) > 50.0:
+			break
+		await get_tree().create_timer(0.1).timeout
+	var rows: Array = []                                        # [t s, x z sieci, x widoczny, vx z sieci]
+	var t_stop := Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < t_stop:
+		await get_tree().process_frame
+		rows.append([Time.get_ticks_usec() / 1e6, p.global_position.x, (p.call("view_pos") as Vector2).x, float(p.get("velocity").x)])
+	var n := 0
+	var moved := 0
+	var raw_moved := 0
+	var lag := 0.0
+	var sp: Array = []
+	var raw_sp: Array = []
+	for i in range(1, rows.size()):
+		var a: Array = rows[i - 1]
+		var b: Array = rows[i]
+		var dt := float(b[0]) - float(a[0])
+		if absf(float(b[3])) < 50.0 or dt < 0.002:
+			continue                                            # zawracanie i klatki bez czasu
+		n += 1
+		if absf(float(b[2]) - float(a[2])) > 0.001:
+			moved += 1
+		if absf(float(b[1]) - float(a[1])) > 0.001:
+			raw_moved += 1
+		lag += (float(b[1]) - float(b[2])) * signf(float(b[3]))
+		sp.append(absf(float(b[2]) - float(a[2])) / dt)
+		raw_sp.append(absf(float(b[1]) - float(a[1])) / dt)
+	if n < 20:
+		print("[SMOOTH-NET] client: za mało klatek ruchu (%d z %d)" % [n, rows.size()])
+		return
+	sp.sort()
+	raw_sp.sort()
+	var p95 := float(sp[int(sp.size() * 0.95)])
+	var raw_p95 := float(raw_sp[int(raw_sp.size() * 0.95)])
+	var mv := float(moved) / n
+	lag /= n
+	var vmax := 0.0                                             # prędkość z sieci (player.gd SPEED, bez stałej w teście)
+	for r in rows:
+		vmax = maxf(vmax, absf(float(r[3])))
+	var spikes := 0
+	for v in sp:
+		if float(v) > vmax * 1.5:
+			spikes += 1
+	var ok := mv >= 0.9 and p95 <= vmax * 1.3 and lag > 0.0 and lag < vmax * 0.25 + 2.0
+	print("[SMOOTH-NET] client ok=%s frames=%d moved=%.2f p95=%.0f max=%.0f spikes=%d vmax=%.0f lag=%.1f delay=%.3f raw_moved=%.2f raw_p95=%.0f" % [
+		str(ok), n, mv, p95, float(sp[sp.size() - 1]), spikes, vmax, lag, float(p.call("net_delay")), float(raw_moved) / n, raw_p95])
+
+## `--smoothnet=ride` (z1_m2): host staje na drezynie i pompuje (wrogowie zamrożeni). Drezyna u klienta jedzie „na teraz” (handcar.gd
+## `_client_tick`), a obraz kolegi jest spóźniony o `net_delay()` — bez poprawki pasażer stał za pokładem o prędkość × opóźnienie. Klient
+## w jeździe porównuje miejsce kolegi na pokładzie (x − x drezyny): widoczne (`rel`) z tym z paczki w klatce, w której doszła (`raw_rel`),
+## i podaje rozrzut widocznego z klatki na klatkę (`rel_step`, px).
+func _smooth_net_ride(p: Node2D, server: bool) -> void:
+	var car: Node2D = get_tree().get_first_node_in_group("handcar")
+	if car == null:
+		print("[SMOOTH-NET] ride: brak drezyny")
+		return
+	if server:
+		for e in get_tree().get_nodes_in_group("enemies"):
+			e.set_physics_process(false)
+			e.set_process(false)
+		await get_tree().create_timer(2.0).timeout
+		car.enabled = true
+		p.global_position = car.global_position + Vector2(0, -8)
+		p.velocity = Vector2.ZERO
+		await get_tree().create_timer(0.6).timeout
+		Input.action_press("interact")
+		var top := 0.0
+		var t_end := Time.get_ticks_msec() + 9000
+		while Time.get_ticks_msec() < t_end:
+			await get_tree().process_frame
+			top = maxf(top, float(car.speed))
+		Input.action_release("interact")
+		print("[SMOOTH-NET] host ride top_speed=%.0f" % top)
+		return
+	for _i in 120:                                              # drezyna rusza
+		if float(car.speed) > 40.0:
+			break
+		await get_tree().create_timer(0.1).timeout
+	var rel := 0.0
+	var raw_rel := 0.0
+	var raw_n := 0
+	var raw_prev := NAN
+	var step := 0.0
+	var n := 0
+	var prev := NAN
+	var spd := 0.0
+	var t_stop := Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < t_stop:
+		await get_tree().process_frame
+		if float(car.speed) < 40.0:
+			continue
+		var r := (p.call("view_pos") as Vector2).x - car.global_position.x
+		rel += r
+		if p.global_position.x != raw_prev:                    # świeża paczka: miejsce na pokładzie bez wieku paczki
+			raw_prev = p.global_position.x
+			raw_rel += p.global_position.x - car.global_position.x
+			raw_n += 1
+		if not is_nan(prev):
+			step = maxf(step, absf(r - prev))
+		prev = r
+		spd += float(car.speed)
+		n += 1
+	if n < 20 or raw_n < 5:
+		print("[SMOOTH-NET] ride client: za mało klatek jazdy (%d, paczek %d)" % [n, raw_n])
+		return
+	rel /= n
+	raw_rel /= raw_n
+	spd /= n
+	var ok := absf(rel - raw_rel) < 3.0 and step < 2.0
+	print("[SMOOTH-NET] ride client ok=%s frames=%d speed=%.0f rel=%.1f raw_rel=%.1f rel_step=%.2f delay=%.3f" % [
+		str(ok), n, spd, rel, raw_rel, step, float(p.call("net_delay"))])
+
 ## Dev (--shotsink --shotlit): w przejściu gracz 1 idzie 50 px za garbem Żyły z latarką skierowaną na garb — zrzut oświetlonego garbu.
 func _shot_light_hump(bs: Node) -> void:
 	var p: Node2D = _players.get_node_or_null("1")
@@ -1575,6 +1729,8 @@ func _handle_cmdline() -> void:
 			get_tree().create_timer(float(sa.substr("--batterynet=".length()))).timeout.connect(_battery_net_step)
 		if sa.begins_with("--hitnet="):                    # test sieci: trafienia dla reakcji modelu 3D (A1) — hit_seq / hit_from / hit_kind u wszystkich
 			get_tree().create_timer(float(sa.substr("--hitnet=".length()))).timeout.connect(_hit_net_step)
+		if sa == "--smoothnet" or sa.begins_with("--smoothnet="):  # test sieci: płynny obraz zdalnego gracza między paczkami (player.gd view_pos)
+			_smooth_net_step(sa.get_slice("=", 1) if "=" in sa else "")
 	var autoquit := -1.0
 	var stealthtest := -1.0
 	var wipetest := -1.0

@@ -14,6 +14,9 @@
 # 6. Bateria 4,5 V (BATTERY_PLAN.md): klient z 20% baterii bierze baterię z ziemi — rozstrzyga serwer, dolicza właściciel.
 # 12. Trafienia (ANIM_QUALITY_PLAN.md A1): hit_seq, hit_from i hit_kind u hosta, klienta i dołączającego; seria sojusznika = jedna reakcja,
 #     dołączający bez reakcji na trafienia sprzed wejścia.
+# 14. Płynny obraz zdalnego gracza: synchronizator podmienia pozycję co paczkę, obraz idzie z bufora stanów (player.gd view_pos) — u klienta
+#     ruch postaci hosta widać w prawie każdej klatce, bez skoków; u hosta jego postać bez przesunięcia widoku; kolega na jadącej drezynie
+#     (1.2) stoi na pokładzie tam, gdzie u nadawcy, a nie za nim.
 # 7. Ładowarka (BATTERY_PLAN.md B3): klient przy ładowarce B1 ładuje się u siebie, serwer widzi, że ładowarka pracuje.
 # 8. Zniszczenia (DESTRUCTION_PLAN.md D0–D3): rany ściany, deski ostrzelane kulami (HP i przestrzeliny, SHOOT_DESTRUCTION_PLAN.md S1), rozbicie,
 #    powrót do migawki z przebudzenia bossa i wipe na 1.2, a złamany stempel
@@ -231,6 +234,28 @@ grep -a -q "\[HIT-NET\] client mid seq=3 from=-1 kind=ff reacts=3" "$LOG/hit_a.l
 grep -a -q "\[HIT-NET\] joiner pre seq=3 from=-1 kind=ff reacts=0" "$LOG/hit_b.log" && ok "dołączający: stan trafień sprzed wejścia bez reakcji" || fail "dołączający: $(grep -a "\[HIT-NET\]" "$LOG/hit_b.log")"
 grep -a -q "\[HIT-NET\] joiner post seq=4 from=1 kind=melee reacts=1" "$LOG/hit_b.log" && ok "dołączający: cios z prawej po wejściu — jedna reakcja" || fail "dołączający: $(grep -a "\[HIT-NET\] joiner post" "$LOG/hit_b.log")"
 grep -a -q "\[HIT-NET\] host post seq=4 from=1 kind=melee reacts=4" "$LOG/hit_host.log" && grep -a -q "\[HIT-NET\] client post seq=4 from=1 kind=melee reacts=4" "$LOG/hit_a.log" 	&& ok "host i klient: cios z prawej — czwarta reakcja" || fail "post: $(grep -a "\[HIT-NET\] .* post" "$LOG/hit_host.log" "$LOG/hit_a.log")"
+
+echo "== płynny obraz zdalnego gracza =="
+# Synchronizator podmienia pozycję co paczkę (ok. 0,05 s) i nie interpoluje — obraz kolegi idzie z bufora stanów (player.gd view_pos).
+# Host chodzi w prawo i w lewo; klient co klatkę porównuje pozycję z sieci z widoczną: obraz ma się ruszać prawie w każdej klatce ruchu,
+# bez skoków ponad prędkość chodu (95. centyl ≤ 1,3 × prędkość z sieci) i z opóźnieniem do ćwierć sekundy drogi. Host: własna postać bez przesunięcia.
+godot --headless --path . -- --host --nobot --mission=z1_m1 --port=8983 --smoothnet --autoquit=34 >"$LOG/smooth_host.log" 2>&1 &
+HOST=$!
+sleep 3
+godot --headless --path . -- --join=127.0.0.1 --port=8983 --smoothnet --autoquit=26 >"$LOG/smooth_client.log" 2>&1
+wait $HOST
+grep -a -q "\[SMOOTH-NET\] client ok=true" "$LOG/smooth_client.log" && ok "klient: obraz kolegi płynny co klatkę ($(grep -a -o "moved=[0-9.]* p95=[0-9]*" "$LOG/smooth_client.log"))" \
+	|| fail "klient: $(grep -a "\[SMOOTH-NET\]" "$LOG/smooth_client.log")"
+grep -a -q "\[SMOOTH-NET\] host own_offset=0.00" "$LOG/smooth_host.log" && ok "host: własna postać bez przesunięcia widoku" || fail "host: $(grep -a "\[SMOOTH-NET\]" "$LOG/smooth_host.log")"
+# drezyna 1.2: u klienta jedzie „na teraz”, obraz kolegi jest spóźniony — pasażer liczony względem drezyny stoi na pokładzie tam, gdzie u nadawcy
+godot --headless --path . -- --host --nobot --mission=z1_m2 --port=8984 --smoothnet=ride --autoquit=36 >"$LOG/smooth_ride_host.log" 2>&1 &
+HOST=$!
+sleep 3
+godot --headless --path . -- --join=127.0.0.1 --port=8984 --smoothnet=ride --autoquit=28 >"$LOG/smooth_ride_client.log" 2>&1
+wait $HOST
+grep -a -q "\[SMOOTH-NET\] ride client ok=true" "$LOG/smooth_ride_client.log" \
+	&& ok "klient: kolega na jadącej drezynie stoi na pokładzie ($(grep -a -o "rel=[-0-9.]* raw_rel=[-0-9.]* rel_step=[0-9.]*" "$LOG/smooth_ride_client.log"))" \
+	|| fail "drezyna: $(grep -a "\[SMOOTH-NET\]" "$LOG/smooth_ride_client.log" "$LOG/smooth_ride_host.log")"
 
 echo "== ładowarka =="
 # BATTERY_PLAN.md B3: klient przy ładowarce B1 ładuje się u siebie (właściciel), stan „pracuje” rozstrzyga serwer i rozsyła RPC

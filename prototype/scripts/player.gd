@@ -342,13 +342,14 @@ func _ready() -> void:
 
 ## Światła postaci (każdy peer): aura 6 m, snop latarki 8 m, rozbłysk lufy.
 ## Etykiety i paski idą na nakładkę „unshaded" — w ciemności mają być czytelne.
+const AURA_AT := Vector2(0, -9)        ## px: aura postaci na wysokości piersi (u zdalnej + `view_offset`)
+
 func _setup_lights() -> void:
-	var chest := Vector2(0, -9)
 	_aura = Lights.make_light(Lights.radial(), Lights.BASE_M, Color(1.0, 0.9, 0.78), Lights.AURA_ENERGY, true)
-	_aura.position = chest
+	_aura.position = AURA_AT
 	add_child(_aura)
 	_beam = Lights.make_light(Lights.cone(), Lights.FLASHLIGHT_M, BULB_COL_OLD if _old_torch else BULB_COL, 0.85, true)
-	_beam.position = chest
+	_beam.position = AURA_AT
 	_beam.enabled = false
 	add_child(_beam)
 	_setup_sprites()
@@ -548,8 +549,10 @@ func _ground_below(dx: float, up: float, down: float) -> float:
 	return global_position.y - (h["position"] as Vector2).y
 
 ## Sonda gruntu dla stóp modelu 3D (char3d.gd `terrain`): px w bok → px w górę względem stóp ciała albo NAN.
+## U zdalnej postaci od widocznych stóp (`view_offset`): model staje tam, gdzie go widać, a nie w pozycji z ostatniej paczki.
 func _foot_probe(dx: float) -> float:
-	return _ground_below(dx, FOOT_PROBE_UP, FOOT_PROBE_DOWN)
+	var g := _ground_below(dx + view_offset.x, FOOT_PROBE_UP - view_offset.y, FOOT_PROBE_DOWN + view_offset.y)
+	return g + view_offset.y if not is_nan(g) else NAN
 
 ## Podciąganie na pomost (deski `-` i pomosty z STEPS — `Level.mantle_deck`; tylko obraz 3D, STEPS_PLAN.md S3): wskakując od dołu, gracz przechodzi przez pomost (kładka jednokierunkowa) —
 ## zapamiętujemy jego wierzch i podajemy modelowi wysokość wierzchu nad stopami (m), aż gracz stanie na pomoście albo wróci pod niego.
@@ -627,7 +630,7 @@ func _update_char3d() -> void:
 	c3d.scale = squash
 	if not _c3_probe.is_valid():
 		_c3_probe = _foot_probe
-	c3d.terrain(global_position.y, _c3_probe if grounded and not dead and not _no_terrain else Callable())
+	c3d.terrain(global_position.y + view_offset.y, _c3_probe if grounded and not dead and not _no_terrain else Callable())
 	var ws := work_station()
 	var working := ws != null and not dead and absf(global_position.x - float(ws.work_x(self))) < 3.0
 	c3d.work = 1.0 if working else 0.0
@@ -687,7 +690,8 @@ func _station_sound_play(key: String, variants: int, vol_db: float, pitch: float
 var last_station_sound := Vector2.INF    ## gdzie zagrał ostatni dźwięk stanowiska (testy)
 
 ## Synchronizacja stanu przez MultiplayerSynchronizer (GDD §19 poz. 2).
-## Zamiast ręcznych RPC 20 Hz mamy delta-sync z wbudowaną interpolacją.
+## Zamiast ręcznych RPC 20 Hz mamy delta-sync. Synchronizator NIE interpoluje: u odbiorcy `position` zmienia się skokiem co paczkę,
+## a płynny obraz zdalnej postaci daje `view_pos()` (bufor stanów na osi czasu nadawcy, `net_t`).
 func _setup_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	sync.name = "MultiplayerSynchronizer"
@@ -697,7 +701,7 @@ func _setup_sync() -> void:
 	sync.replication_interval = 0.05
 	sync.delta_interval = 0.05
 	var cfg := SceneReplicationConfig.new()
-	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":target", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind"]:
+	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":target", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind", ":net_t"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
 	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":is_bot", ":display_id"]:
@@ -712,11 +716,132 @@ func _setup_sync() -> void:
 ## Pierwsza paczka stanu zdalnego gracza = jest już w grze: kto właśnie czyści broń, wysyła bieżący postęp — `station_act` z chwili startu
 ## zaczynałby u dołączającego czyszczenie od zera (SERVICE_WORK_PLAN.md E3).
 func _on_synced() -> void:
+	if not is_multiplayer_authority():
+		_net_sample()
 	if _synced:
 		return
 	_synced = true
 	if not is_bot and not is_multiplayer_authority():
 		get_tree().call_group("workshop_ui", "resend_act")
+
+## Płynny obraz zdalnych postaci (sam widok) ----------------------------------------------------------------------------------------
+## Synchronizator podmienia `position` zdalnego gracza co paczkę (ok. 0,05 s) i niczego nie interpoluje: model, światła i plakietka stały
+## kilka klatek i skakały o 5–10 px świata (w biegu ok. 40 px ekranu przy 1080p). Rozgrywka (trafienia, zasięgi, AI, interakcje) dalej czyta
+## `global_position` z sieci; widok pokazuje `view_pos()` — tę samą drogę odtworzoną z bufora stanów na osi czasu nadawcy (`net_t`), spóźnioną
+## o odstęp paczek i ich rozrzut. Właściciel i serwer dla swojego bota: `view_pos()` = `global_position`, `view_offset` = 0.
+var net_t := 0.0                       ## s zegara symulacji właściciela w chwili stanu (replikowane razem z pozycją, każda paczka)
+var view_offset := Vector2.ZERO        ## px: widoczna pozycja minus pozycja z sieci w tej klatce — przesuwa model, broń 2D, aurę i plakietkę
+var _net_buf: Array = []               ## [[net_t, pozycja], …] ostatnie stany od właściciela
+var _net_off := NAN                    ## s: zegar lokalny − zegar nadawcy, z paczek, które doszły najszybciej
+var _net_jit := 0.0                    ## s: średnie spóźnienie paczki ponad najszybszą (rozrzut łącza)
+var _net_gap := 0.05                   ## s: średni odstęp stanów w czasie nadawcy
+var _net_vf := -1                      ## klatka, dla której policzono `_net_view`
+var _net_view := Vector2.ZERO
+var _net_rt := NAN                     ## s zegara nadawcy, który pokazuje obraz — płynny (patrz `_net_render_t`)
+var _net_rt_at := 0.0                  ## s zegara lokalnego przy ostatnim liczeniu `_net_rt`
+const NET_BUF := 16                    ## stanów w buforze (ok. 0,8 s)
+const NET_DELAY := Vector2(0.05, 0.25) ## s: granice opóźnienia obrazu (odstęp paczek + 2 × rozrzut + 10 ms)
+const NET_OFF_RISE := 0.005            ## tempo, w jakim przesunięcie zegarów rośnie (dryf, wolniejsze łącze); maleje od razu (najszybsza paczka)
+const NET_EXTRAP := 0.1                ## s: najdłuższe przewidywanie ruchu, gdy paczka się spóźnia (dalej postać czeka)
+const NET_SNAP_PX := 64.0              ## px: większy skok między stanami to przeniesienie (odrodzenie, zmiana mapy, porwanie) — bez przeciągania
+const NET_RT_ADJ := 0.1                ## zegar obrazu dogania cel najwyżej o 10% szybciej albo wolniej niż czas rzeczywisty
+const NET_RT_SNAP := 0.25              ## s: przy większym rozjeździe (przestój, pauza) zegar obrazu przeskakuje od razu
+
+## Nowy stan od właściciela (sygnał `synchronized`: wszystkie pola paczki już ustawione).
+func _net_sample() -> void:
+	var now := Time.get_ticks_usec() / 1e6
+	if not _net_buf.is_empty():
+		var last: Array = _net_buf[_net_buf.size() - 1]
+		var dt := net_t - float(last[0])
+		if dt <= 0.0:
+			return                                         # powtórzony albo spóźniony stan
+		if (last[1] as Vector2).distance_to(global_position) > NET_SNAP_PX or dt > 1.0:
+			_net_buf.clear()                               # przeniesienie albo długa przerwa: obraz zaczyna od nowa z bieżącej pozycji
+			_net_rt = NAN
+		else:
+			_net_gap = lerpf(_net_gap, minf(dt, 0.25), 0.1)
+	var off := now - net_t
+	if is_nan(_net_off) or off < _net_off:
+		_net_off = off
+	else:
+		_net_off += (off - _net_off) * NET_OFF_RISE
+	_net_jit = lerpf(_net_jit, minf(off - _net_off, 0.25), 0.1)
+	var car := _net_carrier()
+	_net_buf.append([net_t, global_position, car.global_position.x if car != null else NAN])
+	if _net_buf.size() > NET_BUF:
+		_net_buf.pop_front()
+
+## Opóźnienie obrazu zdalnej postaci (s): tyle, żeby następny stan prawie zawsze był już w buforze.
+func net_delay() -> float:
+	return clampf(_net_gap + 2.0 * _net_jit + 0.01, NET_DELAY.x, NET_DELAY.y)
+
+## Widoczna pozycja postaci (px świata). Zdalna: z bufora stanów, płynnie; właściciel: ta z symulacji. Liczona raz na klatkę, przy
+## pierwszym pytaniu — kolejność `_process` gracza i widoku 3D nie ma znaczenia (paczki dochodzą przed `_process`).
+func view_pos() -> Vector2:
+	if _net_buf.size() < 2 or is_multiplayer_authority():
+		return global_position
+	var f := Engine.get_process_frames()
+	if f != _net_vf:
+		_net_vf = f
+		var car := _net_carrier()
+		_net_view = _net_at(_net_render_t(Time.get_ticks_usec() / 1e6), car.global_position.x if car != null else NAN)
+	return _net_view
+
+## Drezyna, na której stoi postać (handcar.gd `aboard`), albo null.
+func _net_carrier() -> Node2D:
+	for hc in get_tree().get_nodes_in_group("handcar"):
+		if hc.aboard(self):
+			return hc
+	return null
+
+## Chwila na osi czasu nadawcy, którą pokazuje obraz. Cel (`now − _net_off − net_delay()`) zmienia się skokami z każdą paczką (nowe
+## najszybsze przesunięcie, średnie rozrzutu i odstępu) — wprost dawał pojedyncze klatki o kilka px dalej albo cofnięte. Zegar obrazu idzie
+## w tempie czasu rzeczywistego i dogania cel najwyżej NET_RT_ADJ szybciej albo wolniej; przy dużym rozjeździe przeskakuje.
+func _net_render_t(now: float) -> float:
+	var want := now - _net_off - net_delay()
+	var dt := now - _net_rt_at
+	_net_rt_at = now
+	if is_nan(_net_rt) or absf(want - (_net_rt + dt)) > NET_RT_SNAP:
+		_net_rt = want
+	else:
+		_net_rt += dt + clampf(want - (_net_rt + dt), -NET_RT_ADJ * dt, NET_RT_ADJ * dt)
+	return _net_rt
+
+## Pozycja w chwili `t` zegara nadawcy: liniowo między stanami (20 Hz: łuk skoku odchyla się od cięciwy o ok. 0,3 px), po ostatnim —
+## przewidywanie z ostatniego odcinka najwyżej NET_EXTRAP s. `car_x`: położenie drezyny teraz (pasażer) albo NAN.
+func _net_at(t: float, car_x := NAN) -> Vector2:
+	var n := _net_buf.size()
+	var last: Array = _net_buf[n - 1]
+	if t >= float(last[0]):
+		var lp := _net_p(last, car_x)
+		var v := (lp - _net_p(_net_buf[n - 2], car_x)) / maxf(float(last[0]) - float(_net_buf[n - 2][0]), 0.001)
+		return lp + v * minf(t - float(last[0]), NET_EXTRAP)
+	for i in range(n - 1, 0, -1):                          # od końca: zwykle t leży między dwoma ostatnimi stanami
+		var a: Array = _net_buf[i - 1]
+		if t >= float(a[0]):
+			var b: Array = _net_buf[i]
+			var u := (t - float(a[0])) / maxf(float(b[0]) - float(a[0]), 0.0001)
+			return _net_p(a, car_x).lerp(_net_p(b, car_x), u)
+	return _net_p(_net_buf[0], car_x)
+
+## Stan z bufora. Pasażer drezyny (w chwili stanu i teraz): miejsce na pokładzie + dzisiejsze położenie drezyny — drezyna u odbiorcy jedzie
+## „na teraz” (handcar.gd `_client_tick`), a obraz pasażera jest spóźniony o `net_delay()`: bez tego stał do 1 m za pokładem (130 px/s).
+func _net_p(s: Array, car_x: float) -> Vector2:
+	var p: Vector2 = s[1]
+	if is_nan(car_x) or is_nan(float(s[2])):
+		return p
+	return Vector2(p.x - float(s[2]) + car_x, p.y)
+
+## Przesunięcie widoku na dzieci, które rysują postać: model 3D (punkt wylotu, sonda gruntu), broń 2D (rozbłysk, promień), aura i plakietka.
+## Snop latarki dostaje je w `_update_lights`. Tylko obraz — ciało 2D, kolizja i zasięgi zostają w pozycji z sieci.
+func _apply_view_offset() -> void:
+	view_offset = view_pos() - global_position
+	if c3d != null:
+		c3d.position = view_offset
+	if view != null:
+		view.position = view_offset
+	_aura.position = AURA_AT + view_offset
+	_overlay.position = view_offset
 
 func _setup_local() -> void:
 	if not is_inside_tree():
@@ -922,6 +1047,7 @@ func _on_map_changed(_id: String) -> void:
 ## Rysowanie odświeżamy na każdym peerze (zdalni gracze też zmieniają celowanie,
 ## kucanie i HP), a kamera dostaje lokalny shake.
 func _process(delta: float) -> void:
+	_apply_view_offset()
 	_wound_t += delta
 	_flash = maxf(0.0, _flash - delta)
 	_update_plate(delta)
@@ -1043,9 +1169,9 @@ func _update_lights() -> void:
 		# latarka jest na broni: snop wychodzi z wylotu lufy modelu (postać 3D), inaczej z wysokości barku. Sam środek ciała (9 px nad stopami)
 		# dawał stożek z wysokości kolan — widać to we mgle i w widoku 3D. Tylko obraz: budzenie oświetlonych wrogów liczy się osobno.
 		if c3d != null and is_instance_valid(c3d) and c3d.ready_ok:
-			_beam.position = c3d.muzzle_px
+			_beam.position = c3d.muzzle_px + view_offset
 		else:
-			_beam.position = Vector2(0.0, -9.0 if crouching else -14.0) + aim_dir * 4.0
+			_beam.position = Vector2(0.0, -9.0 if crouching else -14.0) + aim_dir * 4.0 + view_offset
 		# lekkie drżenie snopu — latarka w ręku, nie reflektor; ćmy na szkle przygaszają i skracają snop i rzucają drgające cienie
 		_update_moth_cover()
 		var flick := 0.04 * sin(Time.get_ticks_msec() * 0.023) + (0.07 * float(moth_cover) * sin(Time.get_ticks_msec() * 0.09) if moth_cover > 0 else 0.0)
@@ -1140,10 +1266,11 @@ func _toggle_flashlight() -> void:
 	_light_noise_t = 0.0
 	Audio.play("ui_click", Audio.BUS_PLAYER, -10.0, 0.7 if flashlight else 0.55)
 
-## Zdalni gracze: pozycję interpoluje synchronizator, więc nie ruszamy tu nic.
+## Zdalni gracze: pozycję ustawia synchronizator (skokami co paczkę — płynny obraz daje `view_pos()`), więc nie ruszamy tu nic.
 func _physics_process(delta: float) -> void:
 	if _is_remote:
 		return
+	net_t += delta                                          # zegar symulacji dla odbiorców: stan z tej klatki fizyki nosi jej czas
 
 	_invuln = maxf(0.0, _invuln - delta)
 	stun_t = maxf(0.0, stun_t - delta)

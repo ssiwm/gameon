@@ -749,7 +749,7 @@ Prototyp w `dead-air-87/prototype/` jest vertical slice'em, nie grą. Poniższe 
 | # | Problem | Gdzie | Skutek | Priorytet |
 |---|---------|-------|--------|-----------|
 | 1 | Pociski symulowane per-peer; obrażenia tylko od kopii strzelca | `bullet.gd` | Pocisk przechodzi przez wroga na jednym ekranie, trafia na drugim — widał desync | **P0 — naprawione**: serwerowe pociski |
-| 2 | Ręczne RPC 20 Hz, bez bufora interpolacji/predykcji | `player.gd` `_sync_state` | Zdalny gracz szarpie się przy jitterze | **P0 — naprawione**: `MultiplayerSynchronizer` |
+| 2 | Ręczne RPC 20 Hz, bez bufora interpolacji/predykcji | `player.gd` `_sync_state` | Zdalny gracz szarpie się przy jitterze | **P0 — naprawione**: `MultiplayerSynchronizer`; od 1.7.817 obraz zdalnej postaci z bufora stanów na osi czasu nadawcy (`player.gd` `view_pos`) — synchronizator sam nie interpoluje i postać skakała co paczkę |
 | 3 | Stalker szybszy od gracza + atak generuje hałas + za słaby decay | `stalker.gd`, `noise_manager.gd` | Pętla ciszy nie do przejścia (potwierdzone testem: 3 ataki pod rząd) | **P0 — naprawione**: 88/55 vs 95 px/s, atak bez hałasu, decay 4.0/1.5. Test: obudził się przy 89, zasnął przy 30, zero ataków |
 | 4 | Brak Przesterowania / Wabiku | — | Filar 2 GDD nie istnieje w kodzie | **P0 — naprawione**: Q + ładunek 2/regen 45s/max 3, HUD |
 | 5 | Brak limitów kamery | `player.tscn` | Widać pustkę poza poziomem | **P1 — naprawione**: limit_left/top/right/bottom |

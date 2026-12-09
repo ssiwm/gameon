@@ -1174,7 +1174,7 @@ func _front_tick(delta: float) -> void:
 	if _players != null:
 		for p in _players.get_children():
 			if p is Node2D:
-				var g := (p as Node2D).global_position                # stopy; sylwetka 22 px nad nimi
+				var g := _vis_pos(p as Node2D)                        # stopy (widoczne); sylwetka 22 px nad nimi
 				now[p.get_instance_id()] = Vector4(g.x * PX, -(g.y - 11.0) * PX, Front3D.PLAYER_HALF.x, Front3D.PLAYER_HALF.y)
 	var en := []
 	for n in get_tree().get_nodes_in_group("enemies"):
@@ -1352,9 +1352,10 @@ func _sync_rigs() -> void:
 			if hc.aboard(p):
 				want_lift = TRACK_ZC
 		rig["lift"] = lerpf(float(rig.get("lift", 0.0)), want_lift, 0.25)
-		rig["wade"] = _wade_step(float(rig.get("wade", 0.0)), p.global_position)
-		actor.position = Level3D.px_to_m(p.global_position) + Vector3(0.0, -float(c3.sink_m) - float(rig["wade"]) + float(c3.ground_m), float(rig["lift"]) + float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza)
-		_splash_update(actor, p.global_position, absf(float(p.get("velocity").x)) if p.get("velocity") != null else 0.0, LAYER_ACTORS, float(rig["wade"]))
+		var vis := _vis_pos(p)                     # zdalny gracz: pozycja wygładzona między paczkami sieci (player.gd view_pos)
+		rig["wade"] = _wade_step(float(rig.get("wade", 0.0)), vis)
+		actor.position = Level3D.px_to_m(vis) + Vector3(0.0, -float(c3.sink_m) - float(rig["wade"]) + float(c3.ground_m), float(rig["lift"]) + float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza)
+		_splash_update(actor, vis, absf(float(p.get("velocity").x)) if p.get("velocity") != null else 0.0, LAYER_ACTORS, float(rig["wade"]))
 		rig["casts"] = ShadowCasts.sync(rig["casts"])
 		_actor_contact(rig, p, actor)
 		actor.basis = Basis(Vector3.UP, float(c3.model_yaw))         # zwrot postaci: obrót z animacją (Char3D.TURN_TIME), nie odbicie lustrzane
@@ -1706,7 +1707,7 @@ func _sync_reeds(delta: float) -> void:
 			var b := n as Node2D
 			if b == null or not is_instance_valid(b) or not b.is_visible_in_tree() or b.get("dead") == true:
 				continue
-			var feet := Level3D.px_to_m(b.global_position)
+			var feet := Level3D.px_to_m(_vis_pos(b))
 			if absf(feet.x - cam_x) > 30.0:
 				continue
 			var fz := 0.0 if grp == "players" else 0.3
@@ -1784,6 +1785,11 @@ func _sync_mud_prints() -> void:
 		if added:
 			sm.set_shader_parameter("prints", _prints)
 		sm.set_shader_parameter("print_now", _life)
+
+## Widoczna pozycja postaci (px): u zdalnego gracza wygładzona z bufora stanów (`player.gd` `view_pos()`), inaczej pozycja z symulacji.
+## Tylko do rysowania — rozgrywka zostaje przy `global_position`.
+static func _vis_pos(n: Node2D) -> Vector2:
+	return n.call("view_pos") if n.has_method("view_pos") else n.global_position
 
 func _wade_step(cur: float, feet_px: Vector2) -> float:
 	var want := Level3D.wade_at(_wade, feet_px)
@@ -1951,13 +1957,22 @@ func _make_proj(n: Node2D) -> void:
 		_box(root, Vector3(0.2, 0.06, 0.06), Vector3(0.04, 0.0, 0.0), Color(1.0, 0.97, 0.85))
 	_world.add_child(root)
 	n.self_modulate = Color(1, 1, 1, 0)
-	# strzał gracza brodzącego w cieczy: jego model (i lufa) stoi niżej niż w symulacji — smuga wychodzi z widocznej lufy i na pierwszych
-	# metrach lotu wraca na prawdziwy tor (trafienia liczy serwer z toru symulacji)
+	# strzał gracza brodzącego w cieczy: jego model (i lufa) stoi niżej niż w symulacji; model zdalnego gracza stoi tam, gdzie go widać
+	# (`_vis_pos`, kilka px za pozycją z ostatniej paczki) — smuga wychodzi z widocznej lufy i na pierwszych metrach lotu wraca na prawdziwy
+	# tor (trafienia liczy serwer z toru symulacji)
 	var drop := 0.0
+	var vis_off := Vector2.ZERO
+	var near := 40.0
 	for p in _rigs.keys():
-		if is_instance_valid(p) and (p as Node2D).global_position.distance_to(n.global_position) < 40.0:
+		if not is_instance_valid(p):
+			continue
+		var dist := (p as Node2D).global_position.distance_to(n.global_position)
+		if dist < 40.0:
 			drop = maxf(drop, float(_rigs[p].get("wade", 0.0)))
-	_proj[n.get_instance_id()] = [n, root, drop, n.global_position]
+			if dist < near:
+				near = dist
+				vis_off = _vis_pos(p) - (p as Node2D).global_position
+	_proj[n.get_instance_id()] = [n, root, Level3D.px_to_m(vis_off) + Vector3(0.0, -drop, 0.0), n.global_position]
 
 func _sync_projectiles() -> void:
 	for n in get_tree().get_nodes_in_group("projectiles"):
@@ -1973,17 +1988,16 @@ func _sync_projectiles() -> void:
 			_proj.erase(id)
 			continue
 		var s2 := src as Node2D
-		var drop := float(pr[2]) * clampf(1.0 - s2.global_position.distance_to(pr[3]) * PX / WADE_SHOT_BLEND_M, 0.0, 1.0)
+		var off: Vector3 = (pr[2] as Vector3) * clampf(1.0 - s2.global_position.distance_to(pr[3]) * PX / WADE_SHOT_BLEND_M, 0.0, 1.0) + Vector3(0.0, 0.0, 0.3)
 		if px.has_meta("trace"):
 			var tr: Array = px.get_meta("trace")
 			var head: Vector2 = s2.global_position
 			var tail_at: Vector2 = head - (s2.get("direction") as Vector2) * float(s2.call("tracer_len_at", head))
-			var off := Vector3(0.0, -drop, 0.3)
 			var w: Vector2 = tr[2]
 			_span_quad(tr[0], Level3D.px_to_m(tail_at) + off, Level3D.px_to_m(head) + off, w.x)
 			_span_quad(tr[1], Level3D.px_to_m(tail_at) + off, Level3D.px_to_m(head) + off, w.y)
 			continue
-		px.position = Level3D.px_to_m(s2.global_position) + Vector3(0.0, -drop, 0.3)
+		px.position = Level3D.px_to_m(s2.global_position) + off
 		px.rotation = Vector3(0.0, 0.0, -s2.global_rotation)
 
 ## Pula emiterów obłoczków (DESTRUCTION_PLAN.md D4): do 1.7.496 każde trafienie tworzyło nowy `CPUParticles3D` (węzeł, siatka, bufor
@@ -8458,7 +8472,7 @@ func _sync_screams() -> void:
 		var mi := _fx_pool(_screamfx, id, func() -> MeshInstance3D: return Pulse3D.make_wave(true, LAYER_WORLD))
 		var k := clampf(1.0 - ring / SCREAM_T, 0.0, 1.0)
 		var r := SCREAM_R_M * (1.0 - pow(1.0 - k, 2.6))
-		var c := Level3D.px_to_m((p as Node2D).global_position + Vector2(0.0, -SCREAM_UP_PX))
+		var c := Level3D.px_to_m(_vis_pos(p as Node2D) + Vector2(0.0, -SCREAM_UP_PX))
 		Pulse3D.place(mi, c, r, r + 0.8, {"fade": pow(1.0 - k, 1.3), "width": 0.25 + 0.35 * k,
 			"distort": 0.0 if Settings.reduce_fx else 1.0})
 	_fx_sweep(_screamfx, seen)
@@ -11477,7 +11491,7 @@ func _actor_contact(rig: Dictionary, p: Node, actor: Node3D) -> void:
 	var cur := float(bm.get_shader_parameter("strength")) if bm.get_shader_parameter("strength") != null else 0.0
 	bm.set_shader_parameter("strength", move_toward(cur, ACTOR_CONTACT * k, 0.12))
 	(blob as MeshInstance3D).visible = cur > 0.01 or k > 0.0
-	(blob as MeshInstance3D).position = Level3D.px_to_m((p as Node2D).global_position) + Vector3(0.0, 0.012, actor.position.z)
+	(blob as MeshInstance3D).position = Level3D.px_to_m(_vis_pos(p as Node2D)) + Vector3(0.0, 0.012, actor.position.z)
 
 func _sync_lights() -> void:
 	for id in _lights.keys():
@@ -11515,7 +11529,7 @@ func _sync_lights() -> void:
 			la.omni_attenuation = 1.0
 			var feet_p := li.get_parent() as Node2D
 			if pair[3] and feet_p != null and not _flat_aura:
-				la.position = Level3D.px_to_m(feet_p.global_position) + Vector3(0.0, AURA_ACTOR_POS.x, AURA_ACTOR_POS.y)
+				la.position = Level3D.px_to_m(_vis_pos(feet_p)) + Vector3(0.0, AURA_ACTOR_POS.x, AURA_ACTOR_POS.y)
 				la.light_color = li.color.lerp(AURA_BOUNCE, AURA_BOUNCE_K)
 				la.omni_range = AURA_ACTOR_RANGE
 				la.omni_attenuation = AURA_ACTOR_ATT
@@ -11528,7 +11542,7 @@ func _sync_lights() -> void:
 			var src := Level3D.px_to_m(gp) + Vector3(0.0, 0.0, 0.6)
 			if owner_p != null and owner_p.is_in_group("players"):
 				var up_px := FLASH_UP_PX * (0.62 if bool(owner_p.get("crouching")) else 1.0)
-				src = Level3D.px_to_m(owner_p.global_position + Vector2(0.0, -up_px)) + d * 0.35 + Vector3(0.0, 0.0, 0.3)
+				src = Level3D.px_to_m(_vis_pos(owner_p) + Vector2(0.0, -up_px)) + d * 0.35 + Vector3(0.0, 0.0, 0.3)
 				var rig = _rigs.get(owner_p)
 				var c3 = owner_p.get("c3d")
 				if rig != null and c3 != null and is_instance_valid(c3) and rig["gun"] != null and is_instance_valid(rig["gun"]) and (rig["gun"] as Node3D).visible:
