@@ -48,6 +48,7 @@ const Sprites := preload("res://scripts/sprites.gd")
 const ART_TILES := "res://art/tiles.png"     ## 8×4: rzędy 0/2 wierzch, 1/3 wypełnienie
 const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
+const Level3D := preload("res://scripts/level3d.gd")
 const NEST_SCENE := preload("res://scenes/nest.tscn")
 const STALKER_SCENE := preload("res://scenes/stalker.tscn")
 const BOSS_SCENE := preload("res://scenes/boss.tscn")
@@ -968,6 +969,28 @@ func mantle_deck(c: int, r: int) -> bool:
 func _is_platform_cell(c: int, r: int) -> bool:
 	var ch := _ch(c, r)
 	return KINDS.has(ch) and KINDS[ch][2] == 1
+
+## Grubość pomostu w kaflu (c, r) w obrazie 3D (Level3D.DECK_H, ułamek kafla pod wierzchem); 0 — to nie pomost.
+func _deck_thickness(c: int, r: int) -> float:
+	return float(Level3D.DECK_H.get(_ch(c, r), 0.0)) if _is_platform_cell(c, r) else 0.0
+
+## Wolne miejsce nad stopami (px) w kolumnie punktu `x`: od `feet_y` w górę do spodu pierwszej bryły albo pomostu nad głową, najwyżej `limit`.
+## Kafle bieżące — przegroda, strefa wydobycia i zawał liczą się jak bryła (`_is_solid`). Wysoki wróg (`headroom` w enemy_defs) nie wchodzi
+## tam, gdzie jest mniej miejsca niż jego model (enemy.gd `_headroom_guard`, director.gd `room_ok`), a widok 3D przycina mu nim gest (enemy3d.gd `_cap_hand`).
+func headroom(x: float, feet_y: float, limit: float) -> float:
+	return room_above(int(floor(x / TILE)), feet_y, limit, _is_solid, _deck_thickness)
+
+## `headroom` dla dowolnej siatki: `solid` (c, r) → bryła, `deck` (c, r) → grubość pomostu w kaflach (0 = brak). Pomost, na którym stoją stopy, się nie liczy.
+static func room_above(c: int, feet_y: float, limit: float, solid: Callable, deck: Callable) -> float:
+	var r := int(floor((feet_y - 1.0) / TILE))          # kafel, w którym są stopy (stojąc na podłodze albo pomoście: kafel nad nią)
+	while r >= 0 and feet_y - float(r + 1) * TILE < limit:
+		if solid.call(c, r):
+			return clampf(feet_y - float(r + 1) * TILE, 0.0, limit)
+		var dh: float = deck.call(c, r)
+		if dh > 0.0:
+			return clampf(feet_y - (float(r) + dh) * TILE, 0.0, limit)
+		r -= 1
+	return limit
 
 ## Maska odsłoniętych boków: 1 góra, 2 prawo, 4 dół, 8 lewo.
 func _exposure(c: int, r: int) -> int:

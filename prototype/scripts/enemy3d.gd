@@ -21,6 +21,12 @@ const PRE := "mixamorig_"
 const BACK_LAMP_RANGE := 1.6               ## m: lampa górnicza na skorupie Łupacza oświetla tylko jego grzbiet i najbliższy chodnik
 const BACK_LAMP_ENERGY := 0.7
 const PX := 1.8 / 22.0                     ## metrów na piksel świata (jak Level3D.PX)
+## Ręce pod stropem (`ceiling`): wysoki wróg (Kapłan, 44 px) mieści się pod kładką, ale gest z rękami w górze sięga ~56 px. Cel dłoni
+## schodzi pod strop nad jej kolumną: kość dłoni o tyle (m modelu) niżej, ile nad nią sięgają palce — dłoń w górze / dłoń w przód.
+const CEIL_HAND_UP := 0.40
+const CEIL_HAND_FWD := 0.12
+const CEIL_HAND_R := 0.25                  ## m modelu: palce sięgają tyle w bok od kości dłoni — strop sprawdzamy też w sąsiednich kolumnach
+const CEIL_PROBE := 80.0                   ## px: dalej nad stopami stropu nie szukamy (gest nie sięga)
 const WING_HZ := 12.6                      ## Ćma: machnięcia skrzydeł na sekundę w locie (duże ćmy 8–20 Hz; 1.7.446: 14 → 12,6, tempo −10%)
 const WING_HZ_FAST := 18.9                 ## …przy zapowiedzi, nurkowaniu i na szkle latarki (`_sp` ≠ 0)
 const LIT_GLOW := 1.6                      ## Ćma: emisja ciała w snopie latarki (×`lit`) — 14 cm skrzydeł czytelne w świetle jak pył w promieniu
@@ -414,6 +420,9 @@ var _x0 := 0.0                             ## oś ciała (m, układ modelu)
 var _scale := 1.0
 var _t := 0.0
 var life_seed := -1                         ## ziarno warstwy spoczynku (view3d: z nazwy węzła wroga); −1 = rodzaj + numer egzemplarza
+## (dx px od osi ciała, limit px) → wolne miejsce nad stopami w tej kolumnie (enemy.gd `headroom_at`); view3d ustawia je wrogom z `headroom`
+## w enemy_defs. Pusty — ręce bez ograniczenia (narzędzia, testy).
+var ceiling := Callable()
 static var _life_count := 0                  ## licznik egzemplarzy bez ziarna (deterministyczne ziarno w narzędziach i testach)
 var _life: IdleLife                          ## oddech, ciężar i tiki w spoczynku (IDLE_PLAN.md warstwa A)
 var _face := 1.0                             ## −1..1: zwrot w trakcie obrotu (SPEC „turn": Mimik), jak Char3D._face
@@ -4110,6 +4119,27 @@ func _chains_above_floor() -> void:
 			var q := Quaternion((g.basis.inverse() * d).normalized(), (g.basis.inverse() * want).normalized())
 			_set_global_basis(i, Basis(q) * _gp(i).basis)
 
+## Cel dłoni `t` (układ szkieletu, m modelu) pod stropem nad nią (`ceiling`): Kapłan z rękami w górze przebijał dłońmi strop, pod którym
+## sam się mieści (gest sięga ~56 px). Dłoń nad barkiem — palce w górze (`CEIL_HAND_UP`), niżej — w przód. Strop niżej niż bark to kładka
+## albo półka przed nim (2 kafle nad podłogą: spód 29 px, wierzch 32 px, bark ~33 px) — ręka idzie nad nią, nie ściągamy jej w deski.
+func _cap_hand(t: Vector3, side: String) -> Vector3:
+	if not ceiling.is_valid() or _dead:
+		return t
+	var px_m := _scale / PX                                         # px świata na metr modelu
+	var dx := (t.x - _x0) * px_m * sin(PI * 0.5 * _cam_c)           # model +x → świat: przód zwrotu (rotation.y w `update`)
+	var shoulder := _gp(_b[side + "Arm"]).origin.y
+	var room := CEIL_PROBE
+	for off in [-CEIL_HAND_R * px_m, 0.0, CEIL_HAND_R * px_m]:
+		var r := float(ceiling.call(dx + off, CEIL_PROBE))
+		if r >= shoulder * px_m:
+			room = minf(room, r)
+	if room >= CEIL_PROBE:
+		return t
+	var cap := room / px_m - (CEIL_HAND_UP if t.y > shoulder else CEIL_HAND_FWD)
+	if t.y > cap:
+		t.y = cap
+	return t
+
 func _apply_biped(p: Dictionary) -> void:
 	var hips: int = _b["Hips"]
 	var body_motion := bool(_spec.get("body_motion", false))
@@ -4231,6 +4261,7 @@ func _apply_biped(p: Dictionary) -> void:
 			target += _chips                                      # ręce idą za biodrami z klipu (kołysanie kroku)
 			if _carm > 0.0:
 				target = target.lerp(_chand[side], _carm)         # zapowiedź i cios: dłoń tam, gdzie w klipie
+		target = _cap_hand(target, side)
 		var elevation := smoothstep(_gp(_b[side + "Arm"]).origin.y - 0.12, _gp(_b[side + "Arm"]).origin.y + 0.45, target.y)
 		var pole := Vector3(-0.4, -0.5, sg * 0.8)
 		if body_motion:

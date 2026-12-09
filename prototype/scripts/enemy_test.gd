@@ -76,6 +76,7 @@ func run(m: Node2D) -> void:
 	await _test_priest()
 	await _test_priest_stance()
 	await _test_priest_summon()
+	await _test_priest_headroom()
 	await _test_butcher()
 	await _test_butcher_pit()
 	await _test_butcher_grates()
@@ -1244,6 +1245,82 @@ func _test_priest_summon() -> void:
 	for n in [k, strip]:
 		n.queue_free()
 	await get_tree().physics_frame
+
+# ---------------------------------------------------------------- Kapłan pod niską kładką (model 44 px, ciało 32 px)
+
+## Kapłan ma model 3,6 m (44 px), a ciało 32 px — nawigacja wpuszczała go pod kładki 2 kafle nad podłogą (spód 29 px) i deski szły modelowi
+## przez pierś (1.1, jaskinia). Kolumna z mniejszą ilością miejsca niż `headroom` działa na niego jak ściana, Trzosek przechodzi dalej;
+## Dyrektor nie stawia tam grupy z Kapłanem. Na prawdziwej mapie testu (1.3): pierwsza kolumna pod niską kładką z płaskim podejściem.
+func _test_priest_headroom() -> void:
+	var need := float((EnemyDefs.DEFS["kaplan"] as Dictionary).get("headroom", 0.0))
+	check("Kapłan/strop: potrzebuje 44 px nad stopami (wysokość modelu)", is_equal_approx(need, 44.0), str(need))
+	var edge := _low_edge(need, 6)
+	check("Kapłan/strop: mapa testu ma niską kładkę z płaskim podejściem", not edge.is_empty())
+	if edge.is_empty():
+		return
+	var low: Vector2 = edge[0]
+	var start: Vector2 = edge[1]
+	var dir: float = edge[2]
+	check("Kapłan/strop: level.headroom — pod kładką mniej niż 44 px, w podejściu 44", float(level.headroom(low.x, low.y, need)) < need
+		and float(level.headroom(start.x, start.y, need)) >= need, "pod %.1f px w %s" % [float(level.headroom(low.x, low.y, need)), str(low)])
+	check("Kapłan/strop: Director.room_ok — Kapłan nie pod kładką, w podejściu tak; same Trzoski wszędzie; Kapłan drugi w grupie też liczony",
+		not Director.room_ok(level, ["kaplan"], low) and Director.room_ok(level, ["kaplan"], start) and Director.room_ok(level, ["trzosek", "trzosek"], low)
+		and not Director.room_ok(level, ["trzosek", "kaplan"], low - Vector2(14.0, 0.0)))
+	var reach := {}
+	for kind in ["kaplan", "trzosek"]:
+		var e := _spawn(kind, start)
+		e.set_physics_process(false)
+		var dt := 1.0 / 60.0
+		var under := 0.0                                                        # najmniej miejsca nad stopami po drodze
+		for f in 150:
+			e.velocity.x = dir * 60.0
+			e._headroom_guard(dt)
+			e._apply_gravity(dt)
+			e._slide()
+			under = minf(under if f > 0 else need, float(level.headroom(e.global_position.x + dir * 6.0, e.global_position.y, need)))
+			await get_tree().physics_frame
+		reach[kind] = [(e.global_position.x - low.x) * dir, under]
+		e.queue_free()
+	var kr: Array = reach["kaplan"]
+	var tr: Array = reach["trzosek"]
+	check("Kapłan/strop: idzie do niskiej kładki i staje przed nią — przód ciała nie wchodzi pod deski",
+		float(kr[1]) >= need and float(kr[0]) > -24.0 and float(kr[0]) < 0.0, "przed kolumną %.1f px, najmniej miejsca %.1f px" % [-float(kr[0]), float(kr[1])])
+	check("Kapłan/strop: Trzosek tą samą drogą przechodzi pod kładką", float(tr[0]) > 8.0, "%.1f px za brzegiem" % float(tr[0]))
+	var k := _spawn("kaplan", low)
+	k.set_physics_process(false)
+	for f in 4:
+		k._apply_gravity(1.0 / 60.0)
+		k._slide()
+		await get_tree().physics_frame
+	k.velocity.x = -dir * 60.0
+	k._headroom_guard(1.0 / 60.0)
+	check("Kapłan/strop: już pod kładką (spadł, pchnięty) może spod niej wyjść", absf(k.velocity.x) > 1.0 and float(level.headroom(k.global_position.x, k.global_position.y, need)) < need)
+	k.queue_free()
+	await get_tree().physics_frame
+
+## Pierwsza (od lewej) kolumna mapy testu, w której stoi się na litym gruncie, ciało (2 kafle) się mieści, ale nad stopami jest mniej niż
+## `need` px, z płaskim podejściem `run` kafli z wolnym miejscem po jednej stronie. [stopy pod kładką, stopy na początku podejścia, kierunek ku kładce].
+func _low_edge(need: float, run: int) -> Array:
+	var rows: int = level._map.size()
+	var cols: int = (level._map[0] as String).length()
+	var t := float(level.TILE)
+	var stand := func(c: int, r: int) -> bool:
+		return level._is_solid(c, r) and not level._is_solid(c, r - 1) and not level._is_solid(c, r - 2) and not level._is_platform_cell(c, r - 1)
+	for r in range(3, rows):
+		for c in range(run + 1, cols - run - 1):
+			var feet := float(r) * t
+			if not stand.call(c, r) or float(level.headroom((float(c) + 0.5) * t, feet, need)) >= need:
+				continue
+			for dir in [-1, 1]:
+				var ok := true
+				for j in range(1, run + 1):
+					var cc: int = c - dir * j
+					if not stand.call(cc, r) or float(level.headroom((float(cc) + 0.5) * t, feet, need)) < need:
+						ok = false
+						break
+				if ok:
+					return [Vector2((float(c) + 0.5) * t, feet), Vector2((float(c - dir * (run - 1)) + 0.5) * t, feet), float(dir)]
+	return []
 
 # ---------------------------------------------------------------- F4c: Rzeźnik (miniboss: sparametryzowany Wołek, szarża przez barykady)
 

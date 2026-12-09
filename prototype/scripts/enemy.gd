@@ -630,10 +630,32 @@ func _tick_server(delta: float) -> void:
 	else:
 		_return_home(speed, delta)
 
+	_headroom_guard(delta)
 	_apply_gravity(delta)
 	_slide()
 	_beh.after_slide()
 	_send_state(delta)
+
+## Wysoki wróg (`headroom` w enemy_defs: px wolnego miejsca, jakiego potrzebuje jego model 3D) nie wchodzi pod niższą kładkę ani strop — kolumna z mniejszym
+## prześwitem działa na niego jak ściana (Kapłan 3,6 m wchodził pod kładki 2 kafle nad podłogą i deski szły mu przez pierś). Blokuje tylko wejście:
+## stojący już pod niską kładką (spadł z półki, odrzut) wychodzi swobodnie. Cel i ślad zostają — stoi na skraju i dalej leczy, krzyczy i wzywa.
+func _headroom_guard(delta: float) -> void:
+	var need := float(_def.get("headroom", 0.0))
+	if need <= 0.0 or absf(velocity.x) < 0.01 or not is_on_floor():
+		return
+	if headroom_at(0.0, need) < need:
+		return
+	var lead := signf(velocity.x) * ((_def["size"] as Vector2).x * 0.5 + 1.0) + velocity.x * delta
+	if headroom_at(lead, need) < need:
+		velocity.x = 0.0
+
+## Wolne miejsce nad stopami (px, najwyżej `limit`) w kolumnie `dx` px od środka ciała (level.gd `headroom`); bez poziomu — `limit`.
+## Każdy peer liczy je z własnych kafli — widok 3D przycina nim gest wysokiego wroga (view3d.gd: `ceiling` modelu).
+func headroom_at(dx: float, limit: float) -> float:
+	var lvl := get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	if lvl == null or not lvl.has_method("headroom"):
+		return limit
+	return float(lvl.headroom(global_position.x + dx, global_position.y, limit))
 
 ## Czas zapowiedzi zwykłego ciosu po trudności: `base` × mnożnik, ale nie krócej niż MIN_WINDUP (F3.6b) — Trzosek na trudnym (0,28 × 0,8 = 0,22 s) był poniżej ludzkiej reakcji.
 static func windup_time(base: float, mult: float) -> float:

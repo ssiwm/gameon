@@ -125,7 +125,11 @@ const DEFS := {
 	# heal_every s, hold px (tak blisko podchodzi i staje, gdy krzyk jest w przerwie), close px (tak blisko podchodzi, gdy krzyk jest gotowy — w pole `trigger`),
 	# slack px zapasu: stojący rusza dopiero, gdy cel odejdzie dalej niż próg + slack (bez kroku i postoju na zmianę co tik), noise hałas krzyku; po śmierci Trzoski w pobliżu tracą morale jak po śmierci kolegi (pack). `ring_r` skala pierścienia 3D.
 	# `sheet`: zegar animacji Ślepca, bo ma `walk` — arkusz Podsłuchacza (stoi w miejscu) nie ma chodu, więc `Sprites.play` dawał „idle” i model 3D sunął w pozie spoczynku.
+	# `headroom` px: tyle wolnego miejsca nad stopami potrzebuje model 3D (= jego wysokość, enemy3d.gd SPEC `fit`). Ciało ma 32 px, więc nawigacja wpuszczała go pod kładki
+	# 2 kafle nad podłogą (spód 29 px) i deski szły modelowi 3,6 m przez pierś — teraz taka kolumna działa na niego jak ściana (enemy.gd `_headroom_guard`),
+	# Dyrektor nie stawia go tam (director.gd `room_ok`), a pod niższym stropem niż gest widok opuszcza mu dłonie (enemy3d.gd `_cap_hand`).
 	"kaplan": {
+		"headroom": 44.0,
 		"hp": 350.0, "speed": 42.0, "damage": 1, "windup": 0.5, "reach": 16.0,
 		"cooldown": 1.8, "leap": false, "hear": 220.0, "wake_near": 80.0, "sight": 260.0,
 		"behavior": "priest", "elite": true, "armor": 2.0, "stun_resist": true, "sheet": "slepiec", "ring_r": 102.0, "alert": 0.5,

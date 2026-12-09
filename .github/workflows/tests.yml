@@ -181,6 +181,12 @@ jobs:
           timeout 120 godot --headless --path prototype -s tools/test_enemy_springs.gd 2>&1 | tee enemy-springs.log
           grep -a "^\[ENEMY-SPRINGS\] PASS$" enemy-springs.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|ENEMY-SPRINGS\] FAIL" enemy-springs.log
+      - name: Wysoki wróg pod niską kładką (test_headroom.gd)
+        run: |
+          set -o pipefail
+          timeout 300 godot --headless --path prototype -s tools/test_headroom.gd 2>&1 | tee headroom.log
+          grep -a "^\[HEADROOM\] PASS$" headroom.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error|HEADROOM\] FAIL" headroom.log
       - name: Animacje wrogów — obserwator ENet
         run: |
           set -o pipefail
