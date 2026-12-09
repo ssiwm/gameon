@@ -42,6 +42,9 @@ const CLIPS := {
 	"crouch_walk": {"file": "crouch_run_toes", "step": true, "phase0": 0.0, "upper": 0.5, "drop": 0.52},   # nagranie biegnie wyżej niż hitbox kucania
 	"revive": {"file": "kneel", "hold": [0.3, 1.0, 3.6, 0.4], "arms": true},
 	"push": {"file": "push", "step": true, "phase0": 0.0, "arms": true},          # Push_Loop (UAL1): pchanie skrzyni oburącz, broń schowana
+	# Interact (UAL1): praca rąk na stojąco przy obiekcie (barykada, generator, stempel, drezyna; player.gd `work_pose`) — wyciągnięcie rąk
+	# przez 0,35 s, potem drobny ruch dłoni na wysokości piersi; broń schowana
+	"work": {"file": "work", "hold": [0.0, 0.5, 1.5, 0.35], "arms": true},
 	"down": {"file": "down", "scrub": [0.15, 1.65], "drop": -0.05, "calm_legs": [0.85, 1.6]},
 	"getup": {"file": "getup", "scrub": [0.1, 1.5]},
 	"combat_chop": {"file": "combat_chop", "scrub": [0.0, 1.0], "additive": true},

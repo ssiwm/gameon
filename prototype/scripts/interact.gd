@@ -12,6 +12,7 @@ extends RefCounted
 ## (interact_mark3d.gd). Serwer dalej sam sprawdza zasięg, życie i blokady — arbiter rozstrzyga tylko, czego chce lokalny gracz.
 ##
 ## Oferta (`offer()`): {"kind": Kind, "prio": int, "ok": bool, "muted": bool, "dist": float, "dx": float, "box": Rect2, "prog": float}
+##   (opcjonalnie "pose": "kneel" | "work" — poza postaci przy trzymaniu [E], player.gd `work_pose`; bez klucza — „work”)
 ##   dist  odległość do gracza w px (remisy), dx — przesunięcie obiektu względem gracza w poziomie (strona przy remisie)
 ##   box   prostokąt obiektu w px świata (znacznik 3D); pusty — bez znacznika
 ##   prog  postęp przytrzymania 0..1 (−1 — brak paska)
@@ -153,6 +154,16 @@ static func pressed(n: Node) -> bool:
 ## [E] trzymane i dotyczy `n` (oferta możliwa; cel trzymany nie zmienia się do puszczenia).
 static func held(n: Node) -> bool:
 	return is_target(n) and bool(_offer.get("ok", false)) and _is_held()
+
+## Oferta celu, który lokalny gracz właśnie trzyma [E] (rodzaj HOLD, możliwa), z węzłem pod "node" — albo {}. Z niej player.gd wybiera
+## pozę pracy (`work_pose`) i stronę, w którą postać się zwraca (środek `box`).
+static func held_offer(from: Node) -> Dictionary:
+	var t := target(from)
+	if t == null or not bool(_offer.get("ok", false)) or int(_offer.get("kind", -1)) != Kind.HOLD or not _is_held():
+		return {}
+	var o := _offer.duplicate()
+	o["node"] = t
+	return o
 
 ## Testy i zmiana mapy: zapomina cel i blokadę.
 static func reset() -> void:

@@ -4990,7 +4990,12 @@ func _gen_test() -> void:
 		p.velocity = Vector2.ZERO
 		await get_tree().create_timer(0.3).timeout
 		Input.action_press("interact")
-		await get_tree().create_timer(gens[i].WORK_TIME + 0.8).timeout
+		await get_tree().create_timer(0.5).timeout
+		if i == 0:                                              # poza pracy na stojąco, twarzą do generatora (player.gd `work_pose`)
+			var an: Array = p._char_anim()
+			check.call("generator: praca na stojąco (work_pose %d, strona %d, stan %s)" % [p.work_pose, p.work_dir, an[0]],
+				int(p.work_pose) == 2 and p.work_dir == 1 and an[0] == "work")
+		await get_tree().create_timer(gens[i].WORK_TIME + 0.3).timeout
 		Input.action_release("interact")
 		check.call("generator %d uruchomiony, zostało %d" % [i + 1, gens.size() - 1 - i], gens[i].running and mission.goal_left == gens.size() - 1 - i)
 		if i == 0:

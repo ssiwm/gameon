@@ -146,6 +146,9 @@ var crouching := false
 ## `dead` znaczy „down": gracz leży i wykrwawia się, ale można go podnieść.
 var dead := false
 var is_reviving := false        ## podnosi leżącego towarzysza (replikowane; kosmetyka — klęczenie widzą wszyscy, serwer niczego z tego nie liczy)
+enum WorkPose { NONE, KNEEL, STAND }
+var work_pose := WorkPose.NONE  ## poza przy trzymaniu [E] i użyciu apteczki / defibrylatora / zestawu (replikowane, sam obraz; `_update_work_pose`)
+var work_dir := 0               ## strona celu pracy względem postaci (−1 / 0 / +1) — postać zwraca się do niego
 ## Pchanie skrzyni / beczki (replikowane; kosmetyka — ruch rekwizytu rozstrzyga serwer w prop.gd): 0 — nie pcha, ±1 — napiera w stronę znaku
 ## i rekwizyt jedzie, ±2 — napiera, a rekwizyt stoi (zaparty o ścianę albo inny rekwizyt). Liczy ten, kto symuluje gracza: właściciel, a bota serwer.
 var push_state := 0
@@ -518,6 +521,12 @@ func _char_anim() -> Array:
 		var rt := _revive_target()
 		if rt != null and absf(rt.global_position.x - global_position.x) > 1.0:
 			_facing = signf(rt.global_position.x - global_position.x)
+	elif work_pose != WorkPose.NONE and absf(vx) < 10.0 and not _c3d_busy():
+		# praca przy obiekcie: klęk jak przy rannym (zwłoki, sejf, taśma nisko, apteczka, defibrylator, zestaw czyszczący) albo ręce
+		# na wysokości piersi na stojąco (barykada, generator, stempel, drezyna); strzał albo krok przerywa pozę
+		anim = "revive" if work_pose == WorkPose.KNEEL else "work"
+		if work_dir != 0:
+			_facing = float(work_dir)
 	elif pd != 0.0 and pd == _facing and not _c3d_busy():
 		anim = "push"                                      # przodem do skrzyni: pochylony, dłonie na skrzyni (krok z tempa skrzyni, napór — w miejscu)
 	elif absf(vx) > 10.0:
@@ -706,7 +715,7 @@ func _setup_sync() -> void:
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
 	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":is_bot", ":display_id"]:
 		cfg.property_set_spawn(path, true)
-	for path in [":prof_xp", ":callsign", ":bat_pct", ":station", ":station_act"]:
+	for path in [":prof_xp", ":callsign", ":bat_pct", ":station", ":station_act", ":work_pose", ":work_dir"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	sync.replication_config = cfg
@@ -1360,6 +1369,7 @@ func _local_brain(delta: float) -> void:
 	is_reviving = reviving
 	var gear_busy := _gear_tick(delta)
 	var busy := reviving or pumping or gear_busy
+	_update_work_pose(reviving)
 	# celowanie przed strzałem: kula tej klatki leci tam, gdzie celownik tej klatki
 	var aim_input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var to_mouse := get_global_mouse_position() - _aim_origin() if mouse_aim else Vector2.ZERO
@@ -1585,6 +1595,30 @@ func _gear_cancel() -> void:
 		if _defib_ref != null and is_instance_valid(_defib_ref):
 			_defib_ref.set_revive_progress(0.0)
 		_defib_ref = null
+
+## Poza pracy (sam obraz, replikowana — kolega widzi, że ktoś przeszukuje, wyważa, zabija deskami): klęk albo praca rąk na stojąco,
+## gdy lokalny gracz trzyma [E] przy obiekcie (klucz „pose” oferty, interact.gd `held_offer`) albo używa apteczki, defibrylatora
+## czy zestawu czyszczącego. Do 1.7.817 każda z tych akcji szła w pozie stojącej z bronią — z boku nie było widać, że gracz coś robi.
+## Reanimacja ma własny stan (`is_reviving`).
+func _update_work_pose(reviving: bool) -> void:
+	var pose := WorkPose.NONE
+	var x := NAN
+	if not dead and not reviving:
+		if _med_hold > 0.0 or _defib_hold > 0.0 or _clean_hold > 0.0:
+			pose = WorkPose.KNEEL
+			if _defib_ref != null and is_instance_valid(_defib_ref):
+				x = _defib_ref.global_position.x
+		else:
+			var o := Interact.held_offer(self)
+			if not o.is_empty() and o["node"] != self:
+				pose = WorkPose.KNEEL if String(o.get("pose", "work")) == "kneel" else WorkPose.STAND
+				var box: Rect2 = o["box"]
+				x = box.get_center().x if box.has_area() else (o["node"] as Node2D).global_position.x
+	var d := 0 if is_nan(x) or absf(x - global_position.x) < 2.0 else int(signf(x - global_position.x))
+	if pose != work_pose:
+		work_pose = pose
+	if d != work_dir:
+		work_dir = d
 
 ## Rzut / postawienie (lewy Alt): wybrany rodzaj (X). Brak zapasu = suchy klik.
 func _throw_item(kind: String) -> void:
