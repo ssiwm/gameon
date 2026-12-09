@@ -240,6 +240,8 @@ var _sp := 0.0                           ## 0..1: najazd kamery na stół stanow
 var _sp_station: Node2D                  ## stanowisko otwartego panelu albo ostatnie (kamera z niego odjeżdża po zamknięciu)
 var _sp_band := Vector2.ZERO             ## pas ekranu wolny od karty (workshop_ui.gd `focus_band`), zapamiętany na odjazd
 var _sp_expo := 1.0                      ## bieżący mnożnik ekspozycji zbliżenia stanowiska (`_station_exposure`)
+var _sp_over := 1.0                      ## bieżący mnożnik wiszącej lampy nad stanowiskiem podczas zbliżenia (`_station_overhead`)
+var _sp_over_id := 0                     ## id stanowiska, którego lampa wisząca jest przygaszona zbliżeniem
 var _sp_work := 0.0                      ## 0..1: ujęcie trybu pracy (czyszczenie na stole konserwacji, SERVICE_WORK_PLAN.md E1)
 var _sp_light: SpotLight3D               ## lampa robocza nad stołem — zapala się z najazdem
 var _ws_ui: Node                         ## panel stanowisk (grupa „workshop_ui”)
@@ -876,6 +878,7 @@ func _sync_camera() -> void:
 		foff = fr.foff
 	var sp_ok := _sp_station != null and is_instance_valid(_sp_station)
 	_station_exposure(float(_sp_station.call("shot_exposure")) if sp_ok and _sp_station.has_method("shot_exposure") else 1.0, se)
+	_station_overhead(_sp_station if sp_ok else null, float(_sp_station.call("overhead_light")) if sp_ok and _sp_station.has_method("overhead_light") else 1.0, se)
 	_place_work_light(_sp_station.call("focus_target") if sp_ok else Vector3.ZERO, se * (float(_sp_station.call("work_light")) if sp_ok and _sp_station.has_method("work_light") else 1.0))
 	var hide_2d := maxf(maxf(fe, re), se)
 	label_fade = 1.0 - hide_2d
@@ -964,6 +967,31 @@ func _station_exposure(want: float, k: float) -> void:
 		return
 	_sp_expo = e
 	_apply_brightness()
+
+## Przygaszenie wiszącej lampy nad stanowiskiem podczas zbliżenia kamery (`station.overhead_light()`): z daleka stanowisko świeci pełnym
+## stożkiem, z bliska reflektor 9,0 nie przepala już jasnej stali broni (Meshy) — światło przejmuje łagodniejsza lampa robocza `_sp_light`.
+func _station_overhead(st: Node2D, want: float, k: float) -> void:
+	var st_id := st.get_instance_id() if st != null else 0
+	if _sp_over_id != 0 and _sp_over_id != st_id:
+		var prev = _ws_lamps.get(_sp_over_id)
+		if prev != null and is_instance_valid(prev):
+			for ch in (prev as Node3D).get_children():
+				if ch is SpotLight3D and ch.has_meta("e0"):
+					(ch as Light3D).light_energy = float(ch.get_meta("e0"))
+		_sp_over_id = 0
+		_sp_over = 1.0
+	var target := lerpf(1.0, want, k) if st_id != 0 else 1.0
+	_sp_over = move_toward(_sp_over, target, get_process_delta_time() * 1.5)
+	if st_id == 0:
+		return
+	_sp_over_id = st_id
+	if st.has_method("dormant") and bool(st.call("dormant")):
+		return
+	var wl = _ws_lamps.get(st_id)
+	if wl != null and is_instance_valid(wl):
+		for ch in (wl as Node3D).get_children():
+			if ch is SpotLight3D and ch.has_meta("e0"):
+				(ch as Light3D).light_energy = float(ch.get_meta("e0")) * _sp_over
 
 # ---------------------------------------------------------------- świat statyczny
 
@@ -3799,6 +3827,7 @@ func _add_rack_lamp(rack_item: Node2D, up_px := RACK_LAMP_PX, z := RACK_GUN_Z + 
 	var sp := SpotLight3D.new()
 	sp.light_color = Color(1.0, 0.76, 0.46)
 	sp.light_energy = energy
+	sp.light_specular = 0.14                                   # bez ostrych przepaleń na blasze i jasnej stali broni pod reflektorem 9,0
 	sp.spot_range = maxf(5.5, up_px * PX * 1.6)
 	sp.spot_angle = angle
 	sp.spot_attenuation = 0.9
@@ -3808,14 +3837,17 @@ func _add_rack_lamp(rack_item: Node2D, up_px := RACK_LAMP_PX, z := RACK_GUN_Z + 
 	sp.layers = LAYER_WORLD | LAYER_ACTORS
 	sp.position = Vector3(0.0, 0.1, 0.0)
 	sp.basis = Basis.looking_at(Vector3(0.0, -1.0, -0.22), Vector3.FORWARD)
+	sp.set_meta("e0", energy)
 	root.add_child(sp)
 	var bulb := OmniLight3D.new()                              # żarówka: słaba poświata wokół klosza
 	bulb.light_color = Color(1.0, 0.8, 0.5)
 	bulb.light_energy = 0.5
+	bulb.light_specular = 0.14
 	bulb.omni_range = 1.4
 	bulb.light_volumetric_fog_energy = 0.4
 	bulb.layers = LAYER_WORLD | LAYER_ACTORS
 	bulb.position = Vector3(0.0, 0.05, 0.0)
+	bulb.set_meta("e0", 0.5)
 	root.add_child(bulb)
 	return root
 
@@ -4604,7 +4636,7 @@ func _place_work_light(at: Vector3, k: float) -> void:
 		_sp_light.spot_angle = 50.0
 		_sp_light.spot_range = 5.0
 		_sp_light.spot_attenuation = 0.35
-		_sp_light.light_specular = 0.4                  # bez olśnień na blasze szafek
+		_sp_light.light_specular = 0.25                  # bez olśnień na blasze szafek i jasnej stali broni z Meshy
 		_sp_light.shadow_enabled = false
 		_sp_light.light_cull_mask = LAYER_WORLD | LAYER_ACTORS
 		_sp_light.light_volumetric_fog_energy = 0.0
@@ -8648,6 +8680,7 @@ func _sync_ambient() -> void:
 		_motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_world.add_child(_motes)
 	var cam := _cam_a.global_position
+	_motes.visible = _sp < 0.15 and _fp < 0.15                 # w zbliżeniu na stół/gablotę kamera wjeżdża w chmurę pyłu i drobiny tuż przed obiektywem tworzą białe kule
 	_motes.emitting = Settings.quality_idx >= 1 and Settings.fx_mult() > 0.0
 	_motes.position = Vector3(cam.x, cam.y - _eye_up + 1.0, -0.3)
 

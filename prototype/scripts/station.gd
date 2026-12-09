@@ -75,6 +75,10 @@ func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
 func focus_target() -> Vector3:
 	return StationShot.target(global_position, models, shot)
 
+## Mnożnik jasności wiszącej lampy nad stanowiskiem przy pełnym najeździe kamery (view3d.gd `_station_overhead`); 1 — bez zmian.
+func overhead_light() -> float:
+	return 1.0
+
 ## Mnożnik jasności lampy roboczej (view3d.gd `_place_work_light`) — stanowisko może ją przygasić pod jasne przedmioty.
 func work_light() -> float:
 	return 1.0

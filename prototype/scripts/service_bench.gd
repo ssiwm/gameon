@@ -73,6 +73,20 @@ func focus_target() -> Vector3:
 	var box: AABB = GunStage.stable_bounds(key)
 	return StationShot.target(global_position, models, {"aim_h": CleanTable.CANVAS_Y + box.size.y * 0.5, "aim_x": CleanTable.GUN_X / StationShot.PX})
 
+## Zbliżenie przygaszone jak ława ARMS, tokarka i pracownia: wisząca lampa stanowiska (spot 9) przepalała jasną stal broni na płótnie.
+const OVERHEAD := 0.35
+const LAMP := 0.70
+const EXPOSURE := 0.82
+
+func overhead_light() -> float:
+	return OVERHEAD
+
+func work_light() -> float:
+	return LAMP
+
+func shot_exposure() -> float:
+	return EXPOSURE
+
 ## Uśpione stanowisko (HUB_LAYOUT_PLAN.md E4): zużycie broni wyłączone — [E] nic nie robi, a widok 3D gasi lampę nad nim, nakrywa je plandeką
 ## i przygasza tabliczkę (view3d.gd `_sync_dormant`).
 func dormant() -> bool:
