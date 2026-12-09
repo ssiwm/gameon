@@ -36,7 +36,7 @@ func _ready() -> void:
 	z_index = 2
 	material = Lights.unshaded()
 	_seed = float(absi(String(name).hash()) % 628) / 100.0
-	_light = Lights.make_light(Lights.radial(), 3.5, Color(1.0, 0.5, 0.18), 0.9, false)
+	_light = Lights.make_light(Lights.radial(), 3.5, Color(1.0, 0.5, 0.18), 0.46, false)
 	_light.position = Vector2(0, -6)
 	add_child(_light)
 	# mur ognia: ciało statyczne tylko na warstwie FIRE_LAYER — blokuje tchórzliwych wrogów (Trzosek, Ślepiec, Skoczek), nie graczy
@@ -58,7 +58,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_t += delta
 	var fade := clampf(life / 0.8, 0.0, 1.0)
-	_light.energy = (0.85 + 0.25 * sin(_t * 13.0 + _seed) * sin(_t * 4.3)) * fade
+	_light.energy = (0.44 + 0.12 * sin(_t * 13.0 + _seed) * sin(_t * 4.3)) * fade
 	queue_redraw()
 	if not NoiseMgr.is_server():
 		return

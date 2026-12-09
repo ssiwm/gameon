@@ -1816,6 +1816,26 @@ func _check_terrain_cut() -> void:
 		_check(_render_mode(v3.substr(v3.find("const %s :=" % nm))).contains("diffuse_burley"), "Burley: view3d %s liczy rozproszenie Lambertem" % nm)
 	# aura gracza bez połysku: odblask w tafli brodu wypadał przy granicy zasięgu światła i kończył się twardą krawędzią
 	_check(v3.contains("const AURA_SPECULAR := 0.0") and v3.contains("l3.light_specular = AURA_SPECULAR"), "aura: połysk na świecie — twarda krawędź odblasku w wodzie")
+	# oświetlenie wrogów i ognia: latarka i światła omni bez ostrych przepaleń, próg bloomu > 1, miękki bark w shaderze wroga
+	var v3c: Dictionary = (load("res://scripts/view3d.gd") as Script).get_script_constant_map()
+	_check(float(v3c.get("TORCH_ENERGY", 99.0)) <= 32.0 and float(v3c.get("TORCH_SPECULAR", 1.0)) <= 0.25 and float(v3c.get("OMNI_SPECULAR", 1.0)) <= 0.35, "latarka / omni: zbyt wysoka energia lub połysk — przepalenie wrogów na osi snopa")
+	var e3_sh := String((load("res://scripts/enemy3d.gd") as Script).get_script_constant_map().get("SHADER", ""))
+	_check(e3_sh.contains("SPECULAR =") and e3_sh.contains("void light()") and e3_sh.contains("_soft_add"), "enemy3d: brak ograniczenia połysku lub miękkiego barku świateł w shaderze wroga")
+	var tmp_env_n := Node3D.new()
+	var env_chk := Level3D.build_environment(tmp_env_n)
+	_check(env_chk.glow_hdr_threshold > 1.0, "bloom świata: glow_hdr_threshold ≤ 1,0 daje białą poświatę na oświetlonej skórze")
+	tmp_env_n.free()
+	var vfx_sc := load("res://scripts/vfx.gd")
+	var dummy_burn := Node2D.new()
+	get_root().add_child(dummy_burn)
+	vfx_sc.call("burning", dummy_burn, 2.0)
+	vfx_sc.call("burning", dummy_burn, 3.0)
+	var burn_lights := 0
+	for ch in dummy_burn.get_children():
+		if ch.name.begins_with("_BurnLight"):
+			burn_lights += 1
+	_check(burn_lights == 1, "Vfx.burning: ponowne podpalenie dubluje światło na wrogu (%d)" % burn_lights)
+	dummy_burn.queue_free()
 	var rows: Array = (load("res://scripts/maps/z1_m2.gd") as Script).get_script_constant_map()["MAP"]
 	var root := Node3D.new()
 	get_root().add_child(root)

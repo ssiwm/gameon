@@ -5940,6 +5940,7 @@ static func build_environment(parent: Node3D,ambient := Color(0.0245, 0.0266, 0.
 	env.glow_enabled = true
 	env.glow_intensity = 0.7
 	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 1.25                             # bloom na emisji (oczy, ogień, flary, lampy), nie na oświetlonej skórze i skale
 	env.fog_enabled = true
 	env.fog_sky_affect = 0.0
 	# mgła głębi liczona od płaszczyzny gry w głąb (view3d.gd ustawia początek tuż za graczami): plan gry zostaje czysty i czarny,

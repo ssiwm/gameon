@@ -198,7 +198,51 @@ void fragment() {
 	ROUGHNESS = mix(ROUGHNESS, 0.32, raw);
 	ROUGHNESS = mix(ROUGHNESS, 0.92, char_amt);
 	ROUGHNESS = mix(ROUGHNESS, 0.18, gore_k);
+	SPECULAR = mix(0.18, 0.50, max(raw, gore_k));
 	METALLIC *= 1.0 - raw;
+}
+// Miękki bark luminancji (niezależny od kolejności świateł): poniżej `k` światło 1:1 jak dotąd,
+// powyżej łagodnie spłaszcza się ku `k + h`, więc wróg w pełnym snopie latarki + ogniu nie przepala się na białą żarówkę.
+vec3 _soft_add(vec3 acc, vec3 add, float k, float h) {
+	float y = max(acc.r, max(acc.g, acc.b));
+	vec3 raw_acc = (y > k) ? acc * ((k + h * (y - k) / max(h - (y - k), 0.02)) / max(y, 1.0e-5)) : acc;
+	vec3 tot = raw_acc + add;
+	float x = max(tot.r, max(tot.g, tot.b));
+	if (x <= k) {
+		return tot;
+	}
+	float compressed = k + h * (x - k) / (h + (x - k));
+	return tot * (compressed / max(x, 1.0e-5));
+}
+void light() {
+	float ndotl = max(dot(NORMAL, LIGHT), 0.0);
+	if (ndotl > 0.0) {
+		float ndotv = max(dot(NORMAL, VIEW), 1.0e-4);
+		vec3 half_v = normalize(LIGHT + VIEW);
+		float ndoth = max(dot(NORMAL, half_v), 0.0);
+		float ldoth = max(dot(LIGHT, half_v), 0.0);
+		// Burley diffuse (spójny ze StandardMaterial3D świata)
+		float fd90 = 0.5 + 2.0 * ROUGHNESS * ldoth * ldoth;
+		float fl = 1.0 + (fd90 - 1.0) * pow(1.0 - ndotl, 5.0);
+		float fv = 1.0 + (fd90 - 1.0) * pow(1.0 - ndotv, 5.0);
+		vec3 light_irrad = LIGHT_COLOR * ATTENUATION * ndotl;
+		vec3 diff_add = light_irrad * (fl * fv / PI);
+		DIFFUSE_LIGHT = _soft_add(DIFFUSE_LIGHT, diff_add, 1.0, 0.95);
+		// GGX specular z poszanowaniem SPECULAR_AMOUNT światła (w tym AURA_SPECULAR = 0)
+		if (SPECULAR_AMOUNT > 0.0) {
+			float a = max(ROUGHNESS * ROUGHNESS, 0.002);
+			float a2 = a * a;
+			float denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
+			float d_ggx = a2 / max(PI * denom * denom, 1.0e-5);
+			float vis_v = ndotl * sqrt(ndotv * ndotv * (1.0 - a2) + a2);
+			float vis_l = ndotv * sqrt(ndotl * ndotl * (1.0 - a2) + a2);
+			float v_ggx = 0.5 / max(vis_v + vis_l, 1.0e-5);
+			vec3 f0 = mix(vec3(mix(0.015, 0.04, raw)), ALBEDO, METALLIC);
+			vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - ldoth, 5.0);
+			vec3 spec_add = light_irrad * (d_ggx * v_ggx) * fresnel * SPECULAR_AMOUNT;
+			SPECULAR_LIGHT = _soft_add(SPECULAR_LIGHT, spec_add, 0.35, 0.45);
+		}
+	}
 }
 """
 

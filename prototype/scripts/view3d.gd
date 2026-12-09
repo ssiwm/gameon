@@ -73,10 +73,12 @@ const BEAM_FOG_ENERGY := 6.0              ## snop latarki we mgle wolumetrycznej
 ## 0,55: plama na 15 m prawie tak jasna jak na 3 m), w powietrzu słaby snop — objętość niosą drobinki pyłu w smudze. Maska odbłyśnika
 ## (`light_projector`) sprawdzona i odrzucona: na zrzucie z tarczą testową środek maski nie trafiał w oś światła (skała na osi zostawała ciemna).
 const TORCH_ANGLE := 28.0                 ## stopnie od osi: brzeg rozlewu (rozgrywka liczy stożek 2D Lights.CONE_HALF_DEG = 24°)
-const TORCH_CONE_EXP := 3.0               ## `spot_angle_attenuation`: w Godocie 4.7 większa wartość = jasność skupiona w środku i miękki brzeg; 0,25 dawało płaską plamę z ostrą krawędzią (sprawdzone na zrzutach)
-const TORCH_DECAY := 1.0                  ## wykładnik spadku z odległością (fizycznie 2; dawniej 0,55)
-const TORCH_ENERGY := 48.0                ## × energia światła 2D; ziemia 6–10 m przed graczem podobnie jasna jak dawniej, bliżej jaśniej, dalej ciemniej
-const TORCH_FOG_ENERGY := 0.8             ## snop we mgle (energia źródła wyższa niż dawniej, więc mnożnik dużo niższy)
+const TORCH_CONE_EXP := 2.1               ## `spot_angle_attenuation`: środek wyraźnie jaśniejszy i miękki brzeg, bez oślepiania celów na osi z 3–5 m (dawniej 3,0)
+const TORCH_DECAY := 0.85                 ## wykładnik spadku z odległością: zasięg 6–10 m zachowany, mniejszy skok jasności z bliska (dawniej 1,0)
+const TORCH_ENERGY := 28.0                ## × energia światła 2D; ziemia 6–10 m czytelna jak dawniej, pionowi wrogowie na 3–5 m się nie przepalają
+const TORCH_SPECULAR := 0.14              ## połysk latarki: bez plastikowych plam na czaszkach, skórze i skale
+const TORCH_FOG_ENERGY := 1.15            ## snop we mgle (skompensowany po obniżeniu TORCH_ENERGY)
+const OMNI_SPECULAR := 0.22               ## połysk dynamicznych świateł omni (ogień, lampy, flary): ciepły odbłysk w kałużach bez olśnień na wrogach i skrzyniach
 const FOG_LIGHT_EXP := 0.8                ## światła gry w gęstszej mgle (pogoda MGŁA do ok. 10× gęstości): energia we mgle × gęstość^−wykładnik — snop dalej widać, ale się nie przepala
 const LAYER_WORLD := 1                     ## warstwa wizualna terenu, lasu, wrogów
 const LAYER_ACTORS := 2                    ## warstwa wizualna graczy (modele 3D)
@@ -11407,6 +11409,7 @@ func _scan_lights() -> void:
 					sp.spot_angle = TORCH_ANGLE
 					sp.spot_attenuation = TORCH_DECAY
 					sp.spot_angle_attenuation = TORCH_CONE_EXP
+				sp.light_specular = TORCH_SPECULAR
 				l3 = sp
 			else:
 				l3 = OmniLight3D.new()
@@ -11414,6 +11417,8 @@ func _scan_lights() -> void:
 			l3.layers = LAYER_WORLD | LAYER_ACTORS
 			if is_aura:
 				l3.light_specular = AURA_SPECULAR
+			elif not is_cone:
+				l3.light_specular = OMNI_SPECULAR
 			var l3a: Light3D = null
 			if is_cone:
 				# reflektor oświetla i teren, i graczy (cień: `_pick_shadows`); latarka gracza dostaje też poświatę na samego trzymającego
@@ -11438,6 +11443,7 @@ func _scan_lights() -> void:
 					# (uwaga z gry 2026-11-19, niebieska plama nad tunelem); ściany z ciemnym `ambient_k` i tak nie potrzebują tej plamki
 					l3a.light_cull_mask &= ~Front3D.LAYER_WALL
 				l3a.shadow_enabled = false
+				l3a.light_specular = AURA_SPECULAR if is_aura else OMNI_SPECULAR
 				l3a.light_volumetric_fog_energy = 0.0
 				l3a.layers = LAYER_WORLD | LAYER_ACTORS
 				_world.add_child(l3a)
