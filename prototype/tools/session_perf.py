@@ -6,6 +6,8 @@ kroki fizyki na klatkę i ruch myszy (zdarzeń/s), a od 1.7.733 GPU świata, GPU
 rysowania na klatkę — skok GPU bez zmiany wywołań to zwykle obce obciążenie karty, nie scena gry. Wiersz dostaje ocenę: PŁYNNIE, PRZESKOKI (co najmniej 5% klatek traci synchronizację)
 albo WOLNO (poniżej 45 FPS). Pole p99 i mapa „menu” są od 1.7.461; w starszych plikach menu wygląda jak domyślna mapa z GPU poniżej 3 ms.
 Flaga `--split-mouse` liczy osobno próbki z ruchem myszy (≥ 5 zdarzeń/s) i bez niego, żeby porównać je w jednej sesji.
+Pod tabelą sekcja „Wczytywanie” (od 1.7.825, START_FLOW_PLAN.md E0): `boot.menu_s` (start procesu → pierwsza klatka menu) i zdarzenia
+`load` per mapa (mediana, p75, maks., skąd) z najczęstszymi najdroższymi krokami budowy; starsze pliki mają tylko `perf.load_s`.
 
 Użycie (z prototype/): python tools/session_perf.py [--dir KATALOG] [--build 1.7.46] [--since 2026-11-01] [--last 10] [--split-mouse]
   --dir     katalog z plikami .jsonl (domyślnie %APPDATA%/Godot/app_userdata/Dead Air '87 Prototype/sessions)
@@ -30,7 +32,7 @@ def default_dir():
     return os.path.join(os.environ.get("APPDATA", ""), "Godot", "app_userdata", "Dead Air '87 Prototype", "sessions")
 
 
-def read_session(path):
+def read_session(path, loads=None):
     build, maps = "?", {}
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -42,7 +44,48 @@ def read_session(path):
                 build = row.get("build", "?")
             elif row.get("ev") == "perf":
                 maps.setdefault(row.get("map", "?"), []).append(row)
+            elif loads is not None and row.get("ev") in ("boot", "load"):
+                loads.append(row)
     return build, maps
+
+
+def pct(values, q):
+    s = sorted(values)
+    return s[min(len(s) - 1, int(len(s) * q))]
+
+
+def print_loads(loads):
+    """Sekcja „Wczytywanie”: boot (menu_s) i load per mapa — mediana, p75, maks., skąd, najczęstsze najdroższe kroki."""
+    if not loads:
+        print("\nWczytywanie: brak zdarzeń boot / load (pliki sprzed 1.7.825)")
+        return
+    print("\nWczytywanie (s)")
+    print("%-14s %4s %7s %7s %7s  %-22s %s" % ("mapa", "n", "med.", "p75", "maks.", "skąd", "najdroższe kroki (mediana ms)"))
+    boots = [r["menu_s"] for r in loads if r.get("ev") == "boot" and "menu_s" in r]
+    if boots:
+        print("%-14s %4d %7.2f %7.2f %7.2f  %-22s" % ("boot → menu", len(boots), statistics.median(boots), pct(boots, 0.75), max(boots), "start procesu"))
+    # etapy startu (od 1.7.825): autoloady i main._ready — reszta do menu_s to budowa menu i pierwsza klatka
+    for key, label in (("autoload_s", "  → autoloady"), ("main_s", "  → main._ready")):
+        vals = [r[key] for r in loads if r.get("ev") == "boot" and key in r]
+        if vals:
+            print("%-14s %4d %7.2f %7.2f %7.2f  %-22s" % (label, len(vals), statistics.median(vals), pct(vals, 0.75), max(vals), "start procesu"))
+    by_map = {}
+    for r in loads:
+        if r.get("ev") == "load" and "s" in r:
+            by_map.setdefault(r.get("map", "?"), []).append(r)
+    for name in sorted(by_map):
+        rows = by_map[name]
+        secs = [r["s"] for r in rows]
+        src = {}
+        steps = {}
+        for r in rows:
+            src[r.get("from", "?")] = src.get(r.get("from", "?"), 0) + 1
+            for k, v in (r.get("top") or {}).items():
+                steps.setdefault(k, []).append(v)
+        src_s = ", ".join("%s ×%d" % (k, v) for k, v in sorted(src.items(), key=lambda kv: -kv[1]))
+        top = sorted(steps.items(), key=lambda kv: -statistics.median(kv[1]))[:3]
+        top_s = ", ".join("%s %.0f" % (k, statistics.median(v)) for k, v in top)
+        print("%-14s %4d %7.2f %7.2f %7.2f  %-22s %s" % (name, len(rows), statistics.median(secs), pct(secs, 0.75), max(secs), src_s[:22], top_s))
 
 
 def verdict(fps, p95):
@@ -101,10 +144,13 @@ def main():
         "sesja", "build", "mapa", "min", "FPS", "p95", "1%low", "max ms", "prz/min", "GPU", "świat", "okno", "rys.", "v3d", "rcpu", "proc^", "phys^", "kroki", "mysz", "obudz", "kadr", "ocena"))
     num = lambda v, fmt: fmt % v if v is not None else "-"
     shown = 0
+    loads = []
     for path in files:
-        build, maps = read_session(path)
+        file_loads = []
+        build, maps = read_session(path, file_loads)
         if not build.startswith(args.build):
             continue
+        loads.extend(file_loads)
         for name, rows in maps.items():
             groups = {name: rows}
             if args.split_mouse:
@@ -121,6 +167,7 @@ def main():
                 shown += 1
     if shown == 0:
         print("brak próbek perf w %s" % args.dir)
+    print_loads(loads)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 # Plan: ekran startowy „FIELD TERMINAL” (menu główne)
 
-Status: **zaakceptowany do wdrożenia 31.10.2026** — kierunek i trzy detale potwierdzone przez właściciela; **poprawiony 31.10.2026**
+Status: **zamknięty 9.12.2026** — P0–P3 wdrożone w 1.7.447–1.7.448 (tło lasu 1.7.599); dalsza droga gracza (GRAJ zamiast OPEN LOBBY,
+bez wiersza AI COMPANION w panelu drużyny, odprawa i plansza wczytywania) w `START_FLOW_PLAN.md` (1.7.825). Pierwotnie: **zaakceptowany do wdrożenia 31.10.2026** — kierunek i trzy detale potwierdzone przez właściciela; **poprawiony 31.10.2026**
 po analizie zgodności z kodem (sekcja 2b).
 Baza: **main 1.7.445** (plan powstał na 1.7.441). Wdrożenie w świeżym worktree z `main` — ten plik leży dziś nieśledzony
 w checkoucie na `feat/trzosek-clips`, przenieść go razem z pracą. Podstawa kodu: `prototype/scripts/main_menu.gd` (menu),

@@ -432,6 +432,13 @@ jobs:
           size=$(stat -c%s shots/z1_m1_load.png 2>/dev/null || echo 0)
           echo "z1_m1 po planszy: zrzut $size B"
           if [ "$size" -lt 30000 ]; then echo "loadshot: brak zrzutu albo pusty kadr"; rc=1; fi
+          # plansza wczytywania 2.0 (od 1.7.825): zrzut w połowie budowy — strojenie radia, tytuł misji, porada
+          timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" godot --path prototype --rendering-driver opengl3 -- --host --mission=z1_m2 --curtainshot="$PWD/shots/z1_m2_curtain.png" > shots/z1_m2_curtain.log 2>&1 || true
+          if grep -a -E "SCRIPT ERROR|Parse Error" shots/z1_m2_curtain.log; then echo "curtainshot: błąd skryptu"; rc=1; fi
+          grep -a -F "[CURTAIN-SHOT]" shots/z1_m2_curtain.log || { echo "curtainshot: plansza nie doszła do 50%"; rc=1; }
+          size=$(stat -c%s shots/z1_m2_curtain.png 2>/dev/null || echo 0)
+          echo "z1_m2 plansza: zrzut $size B"
+          if [ "$size" -lt 20000 ]; then echo "curtainshot: brak zrzutu albo pusty kadr"; rc=1; fi
           exit $rc
       - name: Render wyposażonej broni — wspólny cache i zmiana slotu
         run: |

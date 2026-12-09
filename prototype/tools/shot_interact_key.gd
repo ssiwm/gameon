@@ -63,8 +63,7 @@ func _run() -> void:
 			if n.is_in_group(station) and (station != "pickups" or String(n.get("kind")) == "weapon"):
 				cands.append(n)
 		_st = cands.back() if not cands.is_empty() else null
-		var curtain: CanvasLayer = _v3d.get("_curtain") if _v3d != null else null
-		if _v3d != null and _p != null and _st != null and (curtain == null or not curtain.visible):
+		if _v3d != null and _p != null and _st != null and not bool(_v3d.call("curtain_visible")):
 			break                                                      # plansza wczytywania zeszła — inaczej zrzuty łapią planszę
 	if _v3d == null or _p == null or _st == null:
 		push_error("[EKEY] brak widoku 3D (%s), gracza (%s) albo stanowiska %s (%s)" % [_v3d, _p, station, _st])

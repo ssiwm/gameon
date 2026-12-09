@@ -82,6 +82,7 @@ var interact_mark := true               ## znacznik celu [E] w widoku 3D (intera
 ## albo w dwie osoby. Decyduje host; zmiana tylko w lobby i w kryjówce (`Main.companion_editable`). Dev: `--nobot` (bez zapisu).
 var ai_companion := true
 var _ai_saved: Variant = null          ## wartość z pliku ustawień, gdy `ai_companion` nadpisano na czas przebiegu (`--nobot`); null — bez nadpisania
+var last_join_ip := ""                 ## DOŁĄCZ PO IP: ostatni adres, z którym gracz próbował dołączyć (START_FLOW_PLAN.md D6); "" = pole puste
 var res_idx := 0                       ## rozmiar okna z RES_LIST (tylko tryb okienkowy)
 var vsync_idx := 0
 var fps_idx := 0
@@ -352,6 +353,13 @@ func set_ai_companion(on: bool) -> void:
 	ai_companion = on
 	_commit()
 
+## Adres z pola DOŁĄCZ PO IP (lobby.gd) — zapisany od razu, bez sygnału `changed` (nic poza polem go nie pokazuje).
+func set_last_join_ip(ip: String) -> void:
+	if ip == last_join_ip:
+		return
+	last_join_ip = ip
+	_save()
+
 ## Dev / testy (`--nobot`): AI towarzysz na czas przebiegu, bez zapisu. Do 1.7.502 flaga zmieniała samo pole, więc każdy inny zapis ustawień
 ## w przebiegu (np. `mark_tip` po podpowiedzi) utrwalał „bez bota” w profilu — a w CI następny test z botem (`--bottest`) go nie miał.
 func override_ai_companion(on: bool) -> void:
@@ -621,6 +629,7 @@ func _load_global() -> void:
 	hints_on = bool(cf.get_value("game", "hints", true))
 	interact_mark = bool(cf.get_value("game", "interact_mark", true))
 	ai_companion = bool(cf.get_value("game", "ai_companion", true))
+	last_join_ip = String(cf.get_value("net", "last_join_ip", ""))
 	fullscreen = bool(cf.get_value("game", "fullscreen", false))
 	res_idx = clampi(int(cf.get_value("game", "res", 0)), 0, RES_LIST.size() - 1)
 	_res_dirty = cf.has_section_key("game", "res")
@@ -666,6 +675,7 @@ func _save() -> void:
 	cf.set_value("game", "hints", hints_on)
 	cf.set_value("game", "interact_mark", interact_mark)
 	cf.set_value("game", "ai_companion", ai_companion if _ai_saved == null else bool(_ai_saved))
+	cf.set_value("net", "last_join_ip", last_join_ip)
 	cf.set_value("game", "fullscreen", fullscreen)
 	if _res_dirty:
 		cf.set_value("game", "res", res_idx)

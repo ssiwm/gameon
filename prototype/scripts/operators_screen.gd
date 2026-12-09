@@ -400,6 +400,7 @@ func _build_dialog() -> void:
 	_dlg_edit.max_length = Characters.NAME_MAX
 	_dlg_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_dlg_edit.text_changed.connect(func(_t: String) -> void: _dlg_err.text = "")
+	W.pad_text_input(_dlg_edit)                     # kryptonim z pada: klawiatura ekranowa Steama (E7)
 	_dlg_edit.text_submitted.connect(func(_t: String) -> void: _confirm())
 	er.add_child(_dlg_edit)
 	_button(er, "RANDOM", "", func() -> void:

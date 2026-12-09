@@ -6,6 +6,7 @@ extends RefCounted
 ## lampa (ACCENT) dla bezpiecznych miejsc i nagród.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const Actions := preload("res://scripts/actions.gd")
 
 # ---------------------------------------------------------------- tekst
 
@@ -151,6 +152,18 @@ static func style_button(b: Button, kind: String, font_size := 22) -> void:
 	b.custom_minimum_size.y = 46
 
 ## Pole tekstowe w stylu deski: ciemne tło, ramka, mono; fokus podświetla ramkę.
+## Pole tekstowe na padzie (Steam Deck, START_FLOW_PLAN.md E7): gdy gracz z padem zaczyna edycję pola (A na polu z fokusem),
+## Steam pokazuje pływającą klawiaturę ekranową nad nim (`steam_net.gd show_text_input`). Z myszą / klawiaturą albo bez Steama nic.
+static func pad_text_input(e: LineEdit, numeric := false) -> void:
+	e.editing_toggled.connect(func(on: bool) -> void:
+		if not on or not Actions.pad_mode or not e.is_inside_tree():
+			return
+		var cs := e.get_tree().current_scene
+		var sn: Node = cs.get_node_or_null("SteamNet") if cs != null else null
+		if sn != null and sn.has_method("show_text_input"):
+			var xf := e.get_viewport().get_final_transform() * e.get_global_transform_with_canvas()
+			sn.call("show_text_input", xf * Rect2(Vector2.ZERO, e.size), numeric))
+
 static func style_edit(e: LineEdit, font_size := 16) -> void:
 	var n := _box(Color("0d0e0c"), UiTheme.LINE2)
 	var f := _box(Color("0d0e0c"), UiTheme.TEXT)
@@ -246,6 +259,10 @@ class Segmented extends PanelContainer:
 			h.add_child(b)
 			_buttons.append(b)
 		set_index(0)
+	## Zmiana napisu jednej opcji (np. „MISJA 1.2” po zmianie postępu kampanii) bez przebudowy przełącznika.
+	func set_option_text(i: int, s: String) -> void:
+		if i >= 0 and i < _buttons.size():
+			_buttons[i].text = s
 	var locked := false                 ## wybór należy do kogoś innego (np. hosta) — przyciski wyłączone
 	func set_locked(on: bool) -> void:
 		locked = on

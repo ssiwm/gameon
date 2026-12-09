@@ -164,6 +164,15 @@ func join_lobby(id: int) -> void:
 	else:
 		failed.emit("Steam: unsupported GodotSteam version (no lobby API).")
 
+## Pływająca klawiatura ekranowa Steama (Steam Deck, Big Picture; START_FLOW_PLAN.md E7) nad polem `rect` (piksele okna) — pole zostaje
+## widoczne. `numeric`: klawiatura cyfr (ID lobby). Zwraca true, gdy Steam ją pokazał; bez Steama albo na zwykłym pulpicie — false
+## i pole działa jak dotąd (fizyczna klawiatura). Wołane przez `ui_widgets.gd pad_text_input` przy edycji pola z pada.
+func show_text_input(rect: Rect2, numeric := false) -> bool:
+	if not _inited or _steam == null or not _steam.has_method("showFloatingGamepadTextInput"):
+		return false
+	var mode := 3 if numeric else 0          # FLOATING_GAMEPAD_TEXT_INPUT_MODE_NUMERIC / _SINGLE_LINE
+	return bool(_steam.call("showFloatingGamepadTextInput", mode, int(rect.position.x), int(rect.position.y), int(rect.size.x), int(rect.size.y)))
+
 ## Okno zaproszeń Steam (overlay) dla bieżącego lobby. Zwraca komunikat dla gracza (F2 wcześniej nic nie mówiło, gdy overlay był niedostępny).
 ## Overlay działa tylko wtedy, gdy Steam „wstrzyknie" się do procesu gry — czyli gra uruchomiona ze Steama (np. dodana jako „gra spoza Steam"); gra odpalona
 ## prosto z pliku .exe zwykle go nie ma. Wtedy ID lobby jest w schowku i trzeba je wysłać znajomym (wklejają je i dają STEAM JOIN).

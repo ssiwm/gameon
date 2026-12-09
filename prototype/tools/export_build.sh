@@ -30,5 +30,15 @@ echo "Build: $(grep -m1 '^config/version=' project.godot | cut -d'"' -f2)+$stamp
 
 mkdir -p "$OUT"
 godot --headless --path . --import
-godot --headless --path . --export-release "$PRESET"
+# Shader Baker (export_presets.cfg `shader_baker/enabled`, od 1.7.825, START_FLOW_PLAN.md E3) działa tylko przy eksporcie z oknem:
+# `--headless` po cichu go pomija (paczka bez wypieczonych shaderów). Bez ekranu (np. CI): HEADLESS_EXPORT=1 — build bez bakera.
+if [ "${HEADLESS_EXPORT:-0}" = "1" ]; then
+  godot --headless --path . --export-release "$PRESET"
+else
+  # edytor z oknem zapisuje project.godot po swojemu (kolejność sekcji, usunięte wartości domyślne) — przywracamy plik sprzed eksportu
+  cp project.godot "$OUT/.project.godot.bak"
+  godot --path . --export-release "$PRESET"
+  cmp -s project.godot "$OUT/.project.godot.bak" || cp "$OUT/.project.godot.bak" project.godot
+  rm -f "$OUT/.project.godot.bak"
+fi
 echo "Gotowe: $OUT"

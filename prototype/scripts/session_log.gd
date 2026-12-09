@@ -67,6 +67,11 @@ extends RefCounted
 ##                  próbki). Skok `gpu` bez zmiany draws / prims / vram wskazuje obce obciążenie karty (inny program), nie scenę gry
 ##                  — próbka co PERF_EVERY s, także w kryjówce i u klienta (od 1.7.367): klient pisze własny plik z samymi wierszami system i perf,
 ##                  bo wydajność jest jego sprzętu, a reszta dziennika to symulacja hosta
+##   boot           menu_s — s od startu procesu do pierwszej klatki interfejsu bez planszy wczytywania (menu albo pierwsze uruchomienie);
+##                  autoload_s — do wejścia autoloadów (start silnika, wczytanie i kompilacja skryptów autoloadów z ich preloadami),
+##                  main_s — do `main._ready` (reszta skryptów i scena główna); raz na proces, każdy peer (od 1.7.825, START_FLOW_PLAN.md E0/E3)
+##   load           map, from (poprzednia mapa albo „menu”), s (od wejścia planszy do jej zejścia), top (trzy najdroższe kroki budowy
+##                  `_build_steps` / etapy rozgrzewki „warmN” → ms) — jedno wczytywanie mapy, każdy peer (od 1.7.825, E0); raport: tools/session_perf.py
 ## Wipe w kampanii kończy próbę wierszem mission_end, po którym idzie mission_start z kolejnym numerem próby.
 ## `weapons`: klucz broni → {shots, noise, dmg, kills}; `noise`: źródło → {n, sum} (strzały pod kluczem `shot`; od 1.7.402 świat ma znaczniki
 ## `enemy` — po limicie budżetu, `alarm`, `boss`, `nest`, `generator`, `handcar`, `prop`, `wall`, od 1.7.403 `strongbox` zamiast wspólnego `world`).
@@ -118,6 +123,8 @@ static var _draws := 0.0               ## suma wywołań rysowania po klatkach o
 static var _prims := 0.0               ## suma prymitywów po klatkach od ostatniej próbki
 static var _perf_t := 0.0
 static var _load_t := 0.0                ## s pod planszą wczytywania od ostatniej próbki `perf` (klatki budowy mapy nie są przycięciami gry)
+static var _boot_logged := false         ## zdarzenie `boot` już zapisane w tym procesie (przeładowanie sceny po sesji go nie powtarza)
+static var _marks := {}                  ## etap startu → s od startu procesu (mark), dopisywane do zdarzenia `boot`
 static var _frame_us := 0              ## Time.get_ticks_usec() poprzedniej klatki (frame): czas klatki z zegara, nie z `delta`
 static var _gpu_vps: Array = []        ## viewporty widoku 3D z pomiarem czasu GPU (watch_viewports)
 static var _rcpu := 0.0                ## suma ms CPU renderu od ostatniej próbki
@@ -433,6 +440,11 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 	if ms >= 120.0 and _frame_us != 0:
 		ms = maxf(ms, float(now - _frame_us) / 1000.0)
 	_frame_us = now
+	if not loading and not _boot_logged and map_id == "menu":
+		_boot_logged = true
+		var b := _marks.duplicate()
+		b["menu_s"] = snappedf(float(Time.get_ticks_msec()) / 1000.0, 0.01)
+		_write("boot", b)
 	if loading:
 		_load_t += ms / 1000.0
 		_perf_t += ms / 1000.0
@@ -509,6 +521,18 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 	screen_enemies = 0
 	_perf_t = 0.0
 	_write("perf", row)
+
+## Znacznik etapu startu procesu (`autoload_s`, `main_s`): pierwsze wywołanie wygrywa, trafia do zdarzenia `boot`.
+static func mark(stage: String) -> void:
+	if not _marks.has(stage):
+		_marks[stage] = snappedf(float(Time.get_ticks_msec()) / 1000.0, 0.01)
+
+
+## Jedno wczytywanie mapy (view3d.gd, zejście planszy; START_FLOW_PLAN.md E0). Pisze każdy peer — to czas jego sprzętu.
+static func load_done(map_id: String, from: String, s: float, top: Dictionary) -> void:
+	if not enabled or _open_failed:
+		return
+	_write("load", {"map": map_id, "from": from, "s": snappedf(s, 0.01), "top": top})
 
 ## Testy: stan jak po starcie gry (nowy plik przy następnym zdarzeniu).
 static func reset_for_test() -> void:

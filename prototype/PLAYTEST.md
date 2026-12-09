@@ -16,10 +16,11 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       odrzuca dołączenie z innym buildem (komunikat w lobby) — wszyscy muszą mieć tę samą paczkę.
 - [ ] Poziom trudności: nowy gracz (bez zapisanego wyboru) zaczyna od 1.7.423 na **EASY**. Gra zapamiętuje ostatni wybór,
       więc na komputerze, na którym ktoś już grał, sprawdź poziom w menu głównym hosta.
-- [ ] **Mikrofon:** od 1.7.816 gra przy pierwszym starcie sama pyta o mikrofon (ekran MICROPHONE po kalibracji jasności: pytanie,
-      po TURN ON miernik z progiem, czułość i próbny krzyk). **Nie podpowiadaj odpowiedzi** — wybór to wynik testu (dziennik: `mic`
-      w wierszach `system` i `mission_start`, od 1.7.812). Na komputerze, na którym ktoś już grał, pytanie się nie pojawi — wtedy
-      sprawdź stan w lobby („Microphone scream”). Krzyk działa też klawiszem G (od 1.7.423 uczy go podpowiedź).
+- [ ] **Mikrofon:** gra przy pierwszym starcie sama pyta o mikrofon (od 1.7.825 krok 3/3 panelu GETTING READY / PRZYGOTOWANIE po
+      języku i dostępności oraz jasności: pytanie, po TURN ON miernik z progiem, czułość i próbny krzyk; SKIP / Esc = mikrofon wyłączony).
+      **Nie podpowiadaj odpowiedzi** — wybór to wynik testu (dziennik: `mic` w wierszach `system` i `mission_start`, od 1.7.812).
+      Na komputerze, na którym ktoś już grał, pytanie się nie pojawi — wtedy sprawdź stan w ustawieniach („Microphone scream”).
+      Krzyk działa też klawiszem G (od 1.7.423 uczy go podpowiedź).
 - [ ] Język: przy pierwszym starcie gra bierze język systemu (od 1.7.397: polski Windows → POLSKI). Zanotuj, w jakim języku grał tester.
 - [ ] Zakres: kampania to 1.1 → 1.2 → 1.3 → boss B1. Od 1.7.815 B1 ma punkt kontrolny co fazę (wipe → Pijawka od początku fazy, z HP
       na jej progu), a na EASY nie leczy się pod wodą. Do 1.7.397 **B1 Pijawka nie została pokonana w żadnej sesji autora** (13 podejść,
@@ -93,8 +94,11 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 
 - [ ] Stabilne 60 fps na najsłabszym dostępnym komputerze (walka z wieloma wrogami + boss + flary).
 - [ ] 1080p i 1440p: HUD czytelny? (menu pauzy → HUD size: L, jeśli za mały).
-- [ ] Wczytywanie mapy: czarna plansza „LOADING…” — ile trwa u testera i czy Windows pokazuje „Nie odpowiada”. Od 1.7.399 świat buduje się
-      krokami (najdłuższa klatka ok. 1–2 s na i9 + RTX 3080 zamiast 4–8 s), więc „Nie odpowiada” nie powinno się już pojawić.
+- [ ] Wczytywanie mapy: plansza z kanałem radiowym misji (od 1.7.825) — ile trwa u testera (dziennik sesji: zdarzenie `load`,
+      raport `tools/session_perf.py`, sekcja „Wczytywanie”) i czy Windows pokazuje „Nie odpowiada”. Od 1.7.399 świat buduje się krokami
+      (najdłuższa klatka ok. 1–2 s na i9 + RTX 3080 zamiast 4–8 s), więc „Nie odpowiada” nie powinno się już pojawić. Punkt odniesienia
+      (eksport Windows 1.7.825, i9-11900KF + RTX 3080, START_FLOW_PLAN.md E3): menu po 7,2–7,4 s od startu procesu, 1.1 — 31–33 s
+      przy pierwszym uruchomieniu i ok. 24 s przy kolejnych, kryjówka 8–10 s. Wyraźnie dłużej u testera = zapisz sprzęt i dziennik.
 - [ ] Menu pauzy (Esc / P): ustawienia zapisują się po restarcie; Esc w lobby nic nie robi; w solo gra się zatrzymuje,
       w koopie idzie dalej.
 - [ ] Mikrofon: czułość LOW/MED/HIGH u kogoś z innym mikrofonem; „NO MIC" gdy brak urządzenia (ekran pierwszego startu pokazuje wtedy

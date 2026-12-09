@@ -132,8 +132,7 @@ func _view_ready() -> void:
 					v = n
 					break
 		if v != null:
-			var c = v.get("_curtain")
-			if not bool(v.get("_building")) and int(v.get("_warm_stage")) < 0 and (c == null or not (c as CanvasLayer).visible):
+			if not bool(v.get("_building")) and int(v.get("_warm_stage")) < 0 and not bool(v.call("curtain_visible")):
 				break
 		await get_tree().process_frame
 	await _frames(0.5)

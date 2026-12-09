@@ -71,8 +71,7 @@ func _run() -> void:
 		await _wait(0.5)
 		v3d = get_tree().current_scene.get_node_or_null("View3D") if get_tree().current_scene else null
 		p = Interact.local_player(get_tree())
-		var curtain: CanvasLayer = v3d.get("_curtain") if v3d != null else null
-		if v3d != null and p != null and get_tree().get_first_node_in_group("workshop") != null and (curtain == null or not curtain.visible):
+		if v3d != null and p != null and get_tree().get_first_node_in_group("workshop") != null and not bool(v3d.call("curtain_visible")):
 			break
 	if v3d == null or p == null:
 		push_error("[R4SHOT] brak widoku 3D albo gracza")
