@@ -2981,12 +2981,13 @@ func _t_ammo_40mm() -> void:
 	for c in get_tree().get_nodes_in_group("smoke_clouds"):
 		c.queue_free()
 	await frames(2)
-	# łup z elit: pudełko amunicji specjalnej do broni, którą ktoś nosi (M-83 → US albo BZ)
+	# łup z elit: pudełko amunicji specjalnej do broni, którą ktoś nosi (M-83 → US albo BZ, śrutówka z zestawu → SLUG, INC albo RUB).
+	# Losowanie równe z 5 rodzajów: 40 prób gubiło US raz na ok. 7500 przebiegów (0,8^40, CI #978) — 400 prób to 0,8^400 ≈ 10^-39.
 	equip(Weapons.M83)
 	for k in Throwables.AMMO_ORDER:
 		Arsenal.stock[k] = 0
 	var picks := {}
-	for i in 40:
+	for i in 400:
 		picks[Arsenal.pick_special_drop()] = true
 	var only762 := true
 	for k in picks:
