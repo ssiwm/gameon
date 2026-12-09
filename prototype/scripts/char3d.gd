@@ -452,6 +452,9 @@ var recoil_px := 0.0                         ## px odrzutu broni (to samo co gun
 var grabbed := false                         ## chwycony przez Pijawkę (player.gd): szamocze się, nogi dyndają nad ziemią
 var _grab_w := 0.0                           ## 0..1 waga pozy chwycenia (płynne wejście i wyjście)
 var grab_ground := false                     ## chwyt spod ziemi (Łupacz): nogi w gruncie, ciało zapada się zamiast wisieć
+var drag_lift := 0.0                         ## 0/1: leżący ciągnięty za kostki przez Żercę (player.gd `drag_face`): nogi uniesione do jego łap
+var _drag_lift_w := 0.0
+const DRAG_LEG_LIFT := 15.0                  ## stopnie: nogi ciągniętego w górę — kostki z ok. 0,24 na 0,45 m, na wysokości łap Żercy (enemy3d.gd DRAG_HANDS_Y)
 const GROUND_SINK := 0.35                    ## m: o tyle zapada się chwycony spod ziemi przez cały chwyt (enemy_mole.gd GRAB_S)
 const GROUND_SINK_S := 3.0
 var _sink := 0.0
@@ -2026,6 +2029,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	var fall_s := 1.0 if (clips_on and CharClips.has("down")) else 0.75      # klip upadku jest dłuższy niż upadek z kodu
 	_down = move_toward(_down, 1.0 if anim == "down" else 0.0, delta / (fall_s if anim == "down" else 0.95))
 	_rise_w = move_toward(_rise_w, 0.0 if anim == "down" else 1.0, delta / 0.2)
+	_drag_lift_w = move_toward(_drag_lift_w, drag_lift if anim == "down" else 0.0, delta / 0.3)
 	_mc = {}
 	if swing_t >= 0.0 and _down < 0.2:
 		_mc = _melee_curve(swing_t, "chop" if _gun_key == "kilof" else "slash")
@@ -2632,6 +2636,13 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	_terrain_pose(delta)
 	_ground_hips()
 	_pose_legs(e)
+	if _drag_lift_w > 0.001:                                      # ciągnięty za kostki (po IK stóp): całe nogi w górę wokół bioder (oś poziomo w poprzek nogi)
+		for side in ["Left", "Right"]:
+			var up_leg: int = _b[side + "UpLeg"]
+			var v := _gp(_b[side + "Foot"]).origin - _gp(up_leg).origin
+			var h := Vector3(v.x, 0.0, v.z)
+			if h.length() > 0.05:
+				_rot_world(up_leg, h.normalized().cross(Vector3.UP), deg_to_rad(DRAG_LEG_LIFT) * smoothstep(0.0, 1.0, _drag_lift_w))
 
 ## Reakcja na trafienie (A1) — z player.gd po zmianie replikowanego `hit_seq`. `from_side`: −1 / +1 strona świata, z której przyszło
 ## trafienie (0 = z góry albo z miejsca: tylko ugięcie i głowa w dół), `kind`: jeden z HIT_KINDS. Impuls dodaje się do trwającego ruchu.

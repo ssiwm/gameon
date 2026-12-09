@@ -1527,6 +1527,8 @@ func _sync_enemies(delta: float) -> void:
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
 		var flash: bool = body != null and bool(info["flash"])
+		if String(info["kind"]) == "zerca":
+			info["drag_to"] = _drag_to(src)                                # ciągnie porwanego: przodem do niego, idzie tyłem (enemy3d.gd `_drag_to`)
 		e.call("motion_context", info)
 		e.call("track_hits", info)                                         # reakcja na każde trafienie (`hit_seq`, A6); bez licznika — na początek błysku
 		if alive and body != null:
@@ -1785,6 +1787,16 @@ func _sync_mud_prints() -> void:
 		if added:
 			sm.set_shader_parameter("prints", _prints)
 		sm.set_shader_parameter("print_now", _life)
+
+## Strona porwanego, którego ciągnie ten Żerca (−1/1), albo 0. Obraz ofiary leży za Żercą stopami do niego (player.gd `drag_face`),
+## więc Żerca patrzy w przeciwną stronę niż ona. Każdy peer liczy to sam z `taken` — `prey` zna tylko serwer.
+func _drag_to(src: Node) -> float:
+	if _players == null:
+		return 0.0
+	for p in _players.get_children():
+		if p.has_method("drag_carrier") and p.call("drag_carrier") == src:
+			return -float(p.call("drag_face"))
+	return 0.0
 
 ## Widoczna pozycja postaci (px): u zdalnego gracza wygładzona z bufora stanów (`player.gd` `view_pos()`), inaczej pozycja z symulacji.
 ## Tylko do rysowania — rozgrywka zostaje przy `global_position`.
@@ -9600,7 +9612,7 @@ func _sync_drag_trails() -> void:
 		if not bool(p.get("taken")):
 			_drag_last.erase(id)
 			continue
-		var pos: Vector2 = (p as Node2D).global_position
+		var pos: Vector2 = _vis_pos(p as Node2D)                # pod ciałem, które Żerca wlecze za sobą (player.gd `view_pos`), nie pod nim
 		if not _drag_last.has(id):
 			_drag_last[id] = pos
 			continue

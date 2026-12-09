@@ -37,6 +37,7 @@ const VEIN_TEST := preload("res://scripts/vein_test.gd")
 const BATTERY_TEST := preload("res://scripts/battery_test.gd")
 const CORPSE_TEST := preload("res://scripts/corpse_test.gd")
 const MIMIC_CORPSE_TEST := preload("res://scripts/mimic_corpse_test.gd")
+const DRAG_TEST := preload("res://scripts/drag_test.gd")
 const DESTRUCTION_TEST := preload("res://scripts/destruction_test.gd")
 const FOG_SHADOW_TEST := preload("res://scripts/fog_shadow_test.gd")
 const FX_TEST := preload("res://scripts/fx_test.gd")
@@ -1743,6 +1744,7 @@ func _handle_cmdline() -> void:
 	var batterytest := false
 	var corpsetest := false
 	var mimiccorpsetest := false
+	var dragtest := false
 	var destructiontest := false
 	var fogshadowtest := false
 	var fxtest := false
@@ -1886,6 +1888,8 @@ func _handle_cmdline() -> void:
 			corpsetest = true
 		elif a == "--mimiccorpsetest":
 			mimiccorpsetest = true
+		elif a == "--dragtest":
+			dragtest = true
 		elif a == "--destructiontest":
 			destructiontest = true
 		elif a == "--fogshadowtest":
@@ -2089,6 +2093,11 @@ func _handle_cmdline() -> void:
 		mct.name = "MimicCorpseTest"
 		add_child(mct)
 		mct.run(self)
+	if dragtest:
+		var drt := DRAG_TEST.new()
+		drt.name = "DragTest"
+		add_child(drt)
+		drt.run(self)
 	if destructiontest:
 		var dt := DESTRUCTION_TEST.new()
 		dt.name = "DestructionTest"

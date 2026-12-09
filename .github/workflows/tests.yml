@@ -63,6 +63,10 @@ jobs:
         run: |
           godot --headless --path prototype -- --host --nobot --mission=t_dig --digtest --autoquit=400 2>&1 | tee digtest.log
           grep -a "\[DIG-TEST\] ==== PASS" digtest.log
+      - name: Porwanie przez Żercę w obrazie — ofiara za nim, stopami do niego, płynnie (--dragtest)
+        run: |
+          godot --headless --path prototype -- --host --nobot --mission=z1_m1 --dragtest --autoquit=40 2>&1 | tee dragtest.log
+          grep -a "\[DRAG-TEST\] ==== PASS" dragtest.log
       - name: Taśmy — znajdźki fabularne, archiwum profilu, karta ARCHIWUM (--tapetest)
         run: |
           godot --headless --path prototype -- --host --nobot --mission=z1_m1 --tapetest --autoquit=60 2>&1 | tee tapetest.log
