@@ -45,7 +45,7 @@ const STROKE_PX := 105.0             ## px drogi na pełny suw dźwigni: 0,9 Hz 
 const LEVER_AMP := 0.30              ## rad: wychylenie dźwigni; przy 0,38 koniec belki schodził pod pokład
 const LEVER_PIVOT := Vector2(0.0, -15.0)   ## przegub dźwigni względem stóp drezyny (2D); w 3D 15 − DECK_TOP = 9,65 px (0,79 m) nad pokładem, belka na słupie pompy
 const GRIP := Vector2(15.0, -3.7)    ## środek poprzecznego drążka rączki względem przegubu (koniec belki, wierzch słupka uchwytu modelu); x ze znakiem strony
-const PUMP_DX := 20.0                ## px: stopy pompującego od środka drezyny (0,4 m za drążkiem rączki)
+const PUMP_DX := 19.0                ## px: stopy pompującego od środka drezyny — drążek 0,29 m przed stopami w dole, 0,47 m w górze (zasięg ręki 0,53 m)
 const PUMP_DZ := 0.18                ## m: dwóch pompujących przy jednej rączce stoi o tyle w głąb od osi toru (pokład ma ±0,41 m)
 const WHEEL_R := 2.0                 ## px: promień koła 3D (view3d.gd WHEEL_D / 2) — toczenie bez poślizgu to droga / WHEEL_R
 const WHEEL_W_MAX := 16.0            ## rad/s: koła kręcą się najwyżej tak szybko — szybciej sześć szprych przeskakuje o pół podziałki na klatkę (stroboskop)
@@ -141,6 +141,32 @@ func handle_rel(side: int, feet: Vector2) -> Vector2:
 ## Miejsce stóp pompującego przy rączce `side` (x w świecie): za drążkiem, przodem do przegubu.
 func pump_spot(side: int) -> float:
 	return global_position.x + float(signi(side)) * PUMP_DX
+
+## Miejsca pompujących (HANDCAR_RIDE_PLAN.md E3): nazwa gracza → Vector2(strona rączki ±1, przesunięcie w głąb m). Każdy peer liczy je
+## tak samo z replikowanych danych — pompuje, kto stoi na pokładzie w pozie STAND (`pump_pose_on`, poza z trzymanego [E]). Rączka po
+## stronie, na której stoi; przy jednej rączce najwyżej dwóch (nadmiar przechodzi na drugą), kolejność po nazwie gracza. Sam stoi na osi
+## toru, dwóch rozchodzi się o PUMP_DZ: pierwszy dalej od kamery, drugi bliżej.
+func pump_slots() -> Dictionary:
+	var sides := {1: [], -1: []}
+	for p in get_tree().get_nodes_in_group("players"):
+		if p.is_queued_for_deletion() or p.dead or not p.has_method("pump_pose_on") or not p.pump_pose_on() or not aboard(p):
+			continue
+		(sides[1 if p.global_position.x >= global_position.x else -1] as Array).append(String(p.name))
+	for s in [1, -1]:
+		(sides[s] as Array).sort()
+	for s in [1, -1]:
+		var a: Array = sides[s]
+		var b: Array = sides[-s]
+		while a.size() > 2 and b.size() < 2:
+			b.append(a.pop_back())
+			b.sort()
+	var out := {}
+	for s in [1, -1]:
+		var a: Array = sides[s]
+		for i in a.size():
+			var dz := 0.0 if a.size() == 1 else (-PUMP_DZ if i == 0 else (PUMP_DZ if i == 1 else 0.0))
+			out[a[i]] = Vector2(float(s), dz)
+	return out
 
 func _exit_tree() -> void:
 	Audio.stop_loop(name)
