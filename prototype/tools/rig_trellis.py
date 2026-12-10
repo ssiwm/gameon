@@ -247,13 +247,56 @@ def fix_hands(body, arm, H):
     print("HANDS fixed verts", total)
 
 
-def add_claws(body, arm, H, min_len=0.04, max_n=5, pivot=0.0):
+def claw_thumb(hand_claws):
+    """Indeks kciuka w dłoni: palec, którego nasada leży najdalej od średniej nasad pozostałych (jak `enemy3d.gd` `_find_thumbs`)."""
+    bases = [c["base"] for c in hand_claws]
+    return max(range(len(bases)), key=lambda k: float(np.linalg.norm(bases[k] - np.mean([bases[m] for m in range(len(bases)) if m != k], axis=0))))
+
+
+def claw_palm(hand_claws, wrist, sg, H, legacy=False):
+    """Kierunek wnętrza dłoni dla `align_roll` pazurów (lokalne Z ku wnętrzu, więc X = oś zginania). Normalna płaszczyzny dłoni:
+    kierunek palców (nadgarstek → średnia czubków bez kciuka) × linia kłykci (główna oś nasad palców bez kciuka) — oś X każdego pazura leży
+    wtedy wzdłuż linii kłykci i pazur zgina się do wnętrza, nawet gdy w siatce jest zgięty albo wygięty w bok. Strona: wygięcie pazurów
+    (od środka ku cięciwie) i nasada kciuka (leży po stronie wnętrza we wszystkich modelach z Meshy), bez wyraźnej wskazówki — ku osi ciała.
+    Dawniej wnętrze dłoni dawało samo wygięcie pazurów (do 1.7.830): pazury Stalkera są wygięte w siatce w bok jak wachlarz, więc oś
+    zginania stała prawie prostopadle do dłoni (72–88° od obecnej) i palce przy zacisku rozjeżdżały się na boki i krzyżowały; u Podsłuchacza
+    była odchylona o 39–47°, u Kapłana, Ślepca, Żercy i w lewej dłoni Rzeźnika o 6–16°. Strona wnętrza wychodzi taka sama jak dawniej we wszystkich
+    sześciu modelach (oś odchylona o mniej niż 90°).
+    Mniej niż trzy palce albo `legacy`: samo wygięcie pazurów, prosty pazur — ku osi ciała. `legacy` dostaje dłoń z rekwizytem (`--attach`,
+    Rzeźnik: tasak w prawej): jej pazury gra dopasowuje do rękojeści (`_fit_grip`), a kanał pięści, w którym leży rękojeść, liczy się z osi
+    pazurów — nowa oś (3–5° od dawnej) przesuwała rękojeść o 4 mm i 0,8°, a dostrojony w 1.7.811 zamach unosił wtedy tasak w jednej klatce
+    zapowiedzi o 9 px wyżej, w strop (`clip_audit.gd`)."""
+    axis = np.array([0.0, -sg, 0.0])
+    bend = sum(((c["base"] + c["tip"]) / 2.0 - c["mid"]) for c in hand_claws) if hand_claws else np.zeros(3)
+    if len(hand_claws) < 3 or legacy:
+        return bend / np.linalg.norm(bend) if np.linalg.norm(bend) > 0.004 * H * max(len(hand_claws), 1) else axis
+    thumb = claw_thumb(hand_claws)
+    rest = [c for k, c in enumerate(hand_claws) if k != thumb]
+    fdir = np.mean([c["tip"] for c in rest], axis=0) - wrist
+    fdir /= np.linalg.norm(fdir)
+    kb = np.array([c["base"] for c in rest])
+    kb = kb - kb.mean(axis=0)
+    kb = kb - np.outer(kb @ fdir, fdir)
+    spread = np.linalg.eigh(kb.T @ kb)[1][:, -1]
+    n = np.cross(fdir, spread)
+    if np.linalg.norm(n) < 1e-6:
+        return axis
+    n /= np.linalg.norm(n)
+    rest_bend = sum(((c["base"] + c["tip"]) / 2.0 - c["mid"]) for c in rest)
+    thumb_off = hand_claws[thumb]["base"] - np.mean([c["base"] for c in rest], axis=0)
+    cue = float((rest_bend + thumb_off) @ n)
+    if abs(cue) < 0.004 * H:
+        cue = float(axis @ n)
+    return n if cue >= 0.0 else -n
+
+
+def add_claws(body, arm, H, min_len=0.04, max_n=5, pivot=0.0, grip_side=None):
     """Kości pazurów (`--claws`): po dwie na każdy palec, `mixamorig:<Strona>Claw<i>_1` (od kłykcia do połowy) i `_2` (do czubka), dzieci kości dłoni.
     Palce szuka drzewo scaleń poziomic odległości geodezyjnej od nadgarstka: wierzchołki dłoni (waga dłoni i przedramienia > 0,5) wchodzą od
     najdalszych, każdy lokalny szczyt zaczyna składową, a składowa ginie przy złączeniu ze starszą. Palec to składowa dłuższa od `min_len` H
     (garby na grzbiecie dłoni giną od razu); poziom złączenia to kłykieć. Wierzchołki palca przechodzą na jego kości z miękkim przejściem
     przy kłykciu i w połowie. Oś X kości (`roll`) to oś zginania: obrót o dodatni kąt wokół lokalnego X zgina pazur do wnętrza dłoni
-    (`enemy3d.gd`, `claws`; kciuk — palec o nasadzie odsuniętej od reszty — gra zgina wokół własnej osi ku pięści, `_find_thumbs`). Wnętrze dłoni: strona wklęsła pazurów (cięciwa kontra środek), bez wyraźnego łuku — ku osi ciała."""
+    (`enemy3d.gd`, `claws`; kciuk — palec o nasadzie odsuniętej od reszty — gra zgina wokół własnej osi ku pięści, `_find_thumbs`). Wnętrze dłoni: `claw_palm`."""
     import heapq
     mw = body.matrix_world
     pts = np.array([(mw @ v.co)[:] for v in body.data.vertices])
@@ -344,9 +387,8 @@ def add_claws(body, arm, H, min_len=0.04, max_n=5, pivot=0.0):
             base, mid, end = section(lv + 0.004 * H), section(gm), pts[tp]
             hand_claws.append({"member": member, "lv": lv, "gm": gm, "base": base, "mid": mid, "tip": end})
             print("CLAW %s%d len %.3f knuckle %.3f verts %d" % (side, k + 1, gt - lv, lv, member.sum()))
-        # wnętrze dłoni: wklęsła strona łuków (od środka pazura ku cięciwie), średnia z palców; prosty pazur → ku osi ciała
-        bend = sum(((c["base"] + c["tip"]) / 2.0 - c["mid"]) for c in hand_claws) if hand_claws else np.zeros(3)
-        palm = bend / np.linalg.norm(bend) if np.linalg.norm(bend) > 0.004 * H * max(len(hand_claws), 1) else np.array([0.0, -sg, 0.0])
+        palm = claw_palm(hand_claws, wrist, sg, H, legacy=side == grip_side)
+        print("CLAW %s palm %s" % (side, np.round(palm, 3)))
         for k, c in enumerate(hand_claws):
             c.update(name="mixamorig:%sClaw%d" % (side, k + 1), hand=hand, palm=palm, g=g)
         if pivot > 0.0 and len(hand_claws) >= 3:
@@ -355,8 +397,7 @@ def add_claws(body, arm, H, min_len=0.04, max_n=5, pivot=0.0):
             # obejmowały ją na 73–152°, a czubki zostawały pod nią. Z zawiasem 3,6 cm głębiej palce obejmują ją na 173–222°, czubki przed nią.
             # Skóra dłoni przed zawiasem (pas od poziomu zawiasu do błony) idzie z najbliższym palcem — jak kłykcie. Kciuk (nasada najdalej od
             # pozostałych, jak `fist_channel`) zostaje przy błonie.
-            bases = [c["base"] for c in hand_claws]
-            thumb = max(range(len(bases)), key=lambda k: float(np.linalg.norm(bases[k] - np.mean([bases[m] for m in range(len(bases)) if m != k], axis=0))))
+            thumb = claw_thumb(hand_claws)
             for k, c in enumerate(hand_claws):
                 if k == thumb:
                     continue
@@ -834,8 +875,10 @@ def main():
     arm = build_armature(L, H)
     skin(body, arm, H)
     if "--claws" in sys.argv:
+        grip = arg("--attach-bone", "RightHand") if arg("--attach") else ""
         add_claws(body, arm, H, float(arg("--claw-min", 0.04)),     # Rzeźnik: 0.03 (palec serdeczny i kciuk lewej dłoni 0,033–0,037 H)
-                  pivot=float(arg("--claw-pivot", 0.0)))            # Rzeźnik: 0.02 (zawias pazura w dłoni, nie przy błonie)
+                  pivot=float(arg("--claw-pivot", 0.0)),            # Rzeźnik: 0.02 (zawias pazura w dłoni, nie przy błonie)
+                  grip_side=grip[:-len("Hand")] if grip.endswith("Hand") else None)
     attach = arg("--attach")
     if attach:
         fwd = tuple(float(x) for x in arg("--attach-forward", "0.12,0,-1").split(","))
