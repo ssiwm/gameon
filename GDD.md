@@ -285,7 +285,9 @@ względem tabel powyżej — **wartości z kodu są nadrzędne** (`scripts/weapo
 
 **Wrogowie mieszczą się w świecie (od 1.7.827, `CLEARANCE_PLAN.md`):** poza Stalkerem żaden model wroga nie przechodzi przez kładkę, kratę,
 strop ani ścianę — dłonie i tasak cofają się przed ścianą w poziomie (gest zostaje na swojej wysokości), głowa odchyla się od ściany, a pod
-stropem niższym niż gest ręce idą niżej. Rozmiar modeli bez zmian. Tylko obraz: zasięg i linia ciosu bez zmian.
+stropem niższym niż gest ręce idą niżej. Od 1.7.828 tak samo przed stopniem schodów i końcem kładki na wysokości piersi (krawędź płyty działa
+jak lico ściany), tułów i fartuch cofają się od ściany razem z biodrami, a niska przeszkoda przed schylonym pod stropem każe mu kucnąć, nie
+pochylić się. Rozmiar modeli bez zmian. Tylko obraz: zasięg i linia ciosu bez zmian.
 
 ### 7.3 Stalker — „ON" (On/To)
 
