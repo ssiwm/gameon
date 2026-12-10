@@ -335,82 +335,86 @@ func _maps(px: float) -> void:
 			root.add_child(z)
 			z.setup(d, func(c: int, r: int) -> bool: return not inside.call(c, r) and Level3D.is_solid_ch(String(ch.call(c, r))),
 				func(c: int, r: int) -> bool: return Level3D.is_solid_ch(String(ch.call(c, r))))
-			var e: Dictionary = z.entrance()
-			_check(tag + ": wejście z boku", not e.is_empty() and int(e["dir"]) != 0)
-			if e.is_empty() or int(e["dir"]) == 0:
+			var sides: Array = (z.entrances() as Array).filter(func(q: Dictionary) -> bool: return int(q["dir"]) != 0)
+			if bool(z.plug) and sides.is_empty():                # zawał od góry (szyb, właz — DIG_G5_PLAN.md): bez czoła, kilof wbity w grunt
+				var top: Array = z.entrances()
+				_check(tag + ": zawał od góry — wejście z wierzchu", top.size() == 1 and int((top[0] as Dictionary)["dir"]) == 0)
 				z.free()
 				continue
-			var out := float(-int(e["dir"]))
-			var front := Level3D.zone_front_z(int(d[0]), int(d[1]), int(d[2]), int(d[3]))
-			var wall := float(e["wall_x"]) * px
-			var floor_m := -float(e["floor_y"]) * px
-			var bulge := func(y_up: float, zz: float) -> float:
-				return float(z.face_bulge(Vector2(float(e["wall_x"]), float(e["floor_y"]) - y_up / px), zz, px, front, back))
-			# czoło: wierzchołki z normalną w stronę korytarza przy brzegu, w wierszach wejścia
-			var max_out := 0.0
-			var inward := 0
-			for ci in int(z.chunk_count()):
-				var m: ArrayMesh = z.chunk_mesh(ci, px, front, back)
-				if m.get_surface_count() == 0:
-					continue
-				var a: Array = m.surface_get_arrays(0)
-				var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-				var ns: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
-				for k in vs.size():
-					var v := vs[k]
-					var dd := (v.x - wall) * out
-					if absf(dd) > 0.6 or ns[k].x * out < 0.3 or absf(ns[k].z) > 0.9 or v.y < floor_m - 0.01 or v.y > floor_m + 2.5:
+			_check(tag + ": wejście z boku", not sides.is_empty())
+			for e: Dictionary in sides:                          # zawał w chodniku (G5): czoło, osypisko i kilof z obu stron
+				var stag := tag if sides.size() == 1 else "%s %s" % [tag, "czoło z prawej" if int(e["dir"]) == -1 else "czoło z lewej"]
+				var out := float(-int(e["dir"]))
+				var front := Level3D.zone_front_z(int(d[0]), int(d[1]), int(d[2]), int(d[3]))
+				var wall := float(e["wall_x"]) * px
+				var floor_m := -float(e["floor_y"]) * px
+				var bulge := func(y_up: float, zz: float) -> float:
+					return float(z.face_bulge(Vector2(float(e["wall_x"]), float(e["floor_y"]) - y_up / px), zz, px, front, back))
+				# czoło: wierzchołki z normalną w stronę korytarza przy brzegu, w wierszach wejścia
+				var max_out := 0.0
+				var inward := 0
+				for ci in int(z.chunk_count()):
+					var m: ArrayMesh = z.chunk_mesh(ci, px, front, back)
+					if m.get_surface_count() == 0:
 						continue
-					if dd < -0.002:
-						inward += 1
-					if absf(v.z) > 0.8 and v.z < front - 0.05:          # garby narastają od płaszczyzny gry w obie strony (1.3: przód przekroju z = 5,6)
-						max_out = maxf(max_out, dd)
-			_check("%s: czoło z garbami (%.2f m), nic za brzegiem" % [tag, max_out], max_out > 0.15 and inward == 0)
-			# osypisko
-			var t: Dictionary = DE.talus(z, px, front, back, bulge)
-			var ok_t := not t.is_empty()
-			var below := 0
-			var gap := 0
-			var path_h := 0.0
-			if ok_t:
-				var a: Array = (t["mesh"] as ArrayMesh).surface_get_arrays(0)
-				var foot := {}
-				for v: Vector3 in (a[Mesh.ARRAY_VERTEX] as PackedVector3Array):
-					var hy := v.y - floor_m
-					if hy < -DE.TALUS_SINK - 0.001:
-						below += 1
-					if absf(v.z) < 0.3:
-						path_h = maxf(path_h, hy)
-					var zk := roundi(v.z * 100.0)
-					if not foot.has(zk) or (v.x - wall) * out < ((foot[zk] as Vector3).x - wall) * out:
-						foot[zk] = v
-				for v: Vector3 in foot.values():
-					var hy := v.y - floor_m
-					if hy > 0.02 and (v.x - wall) * out > minf(float(bulge.call(0.05, v.z)), float(bulge.call(hy, v.z))) + 0.001:
-						gap += 1
-			_check("%s: osypisko (%s) na podłodze, przy czole bez szczeliny, ścieżka %.2f m" % [tag, t.get("mat", "?"), path_h], ok_t and below == 0 and gap == 0 and path_h < 0.1)
-			# kilof
-			if not parts.is_empty():
-				var xf: Transform3D = DE.pick_xf(z, px, bulge, parts, float(V3.DIG_SIGN_PICK_K))
-				var tip := xf * (parts["tip"] as Vector3)
-				var end := xf * (parts["end"] as Vector3)
-				var embed := float(bulge.call(tip.y - floor_m, tip.z)) - (tip.x - wall) * out
-				_check("%s: kilof wbity %.3f m, trzonek nad podłogą (%.2f m) i od ściany" % [tag, embed, end.y - floor_m],
-					embed > 0.06 and embed < 0.1 and end.y - floor_m > 0.15 and (end.x - wall) * out > 0.3)
-			# odrzwia
-			var lined := func(c: int, r: int) -> bool: return Level3D.back_wall_at(rows, c, r)
-			var fr: Array = DE.frame(z, px, back, bulge, lined)
-			if not fr.is_empty():
-				framed.append(map_id)
-				var post: Dictionary = fr[0]
-				var cap: Dictionary = fr[1]
-				var ps: Vector3 = post["size"]
-				var pp: Vector3 = post["pos"]
-				var h := ps.y + (cap["size"] as Vector3).y
-				_check("%s: odrzwia na podłodze, stojak poza czołem, wysokość korytarza %.2f m" % [tag, h],
-					absf(pp.y - ps.y * 0.5 - floor_m) < 0.01 and (pp.x - wall) * out - ps.x * 0.5 > 0.0 and h > 2.0 and h < 8.0)
-			if map_id == "z1_m2" and z.mat_key == "gravel":
-				_dig_ring(z, e, px, front, back)
+					var a: Array = m.surface_get_arrays(0)
+					var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+					var ns: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+					for k in vs.size():
+						var v := vs[k]
+						var dd := (v.x - wall) * out
+						if absf(dd) > 0.6 or ns[k].x * out < 0.3 or absf(ns[k].z) > 0.9 or v.y < floor_m - 0.01 or v.y > floor_m + 2.5:
+							continue
+						if dd < -0.002:
+							inward += 1
+						if absf(v.z) > 0.8 and v.z < front - 0.05:          # garby narastają od płaszczyzny gry w obie strony (1.3: przód przekroju z = 5,6)
+							max_out = maxf(max_out, dd)
+				_check("%s: czoło z garbami (%.2f m), nic za brzegiem" % [stag, max_out], max_out > 0.15 and inward == 0)
+				# osypisko
+				var t: Dictionary = DE.talus(z, px, front, back, bulge, e)
+				var ok_t := not t.is_empty()
+				var below := 0
+				var gap := 0
+				var path_h := 0.0
+				if ok_t:
+					var a: Array = (t["mesh"] as ArrayMesh).surface_get_arrays(0)
+					var foot := {}
+					for v: Vector3 in (a[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+						var hy := v.y - floor_m
+						if hy < -DE.TALUS_SINK - 0.001:
+							below += 1
+						if absf(v.z) < 0.3:
+							path_h = maxf(path_h, hy)
+						var zk := roundi(v.z * 100.0)
+						if not foot.has(zk) or (v.x - wall) * out < ((foot[zk] as Vector3).x - wall) * out:
+							foot[zk] = v
+					for v: Vector3 in foot.values():
+						var hy := v.y - floor_m
+						if hy > 0.02 and (v.x - wall) * out > minf(float(bulge.call(0.05, v.z)), float(bulge.call(hy, v.z))) + 0.001:
+							gap += 1
+				_check("%s: osypisko (%s) na podłodze, przy czole bez szczeliny, ścieżka %.2f m" % [stag, t.get("mat", "?"), path_h], ok_t and below == 0 and gap == 0 and path_h < 0.1)
+				# kilof
+				if not parts.is_empty():
+					var xf: Transform3D = DE.pick_xf(z, px, bulge, parts, float(V3.DIG_SIGN_PICK_K), e)
+					var tip := xf * (parts["tip"] as Vector3)
+					var end := xf * (parts["end"] as Vector3)
+					var embed := float(bulge.call(tip.y - floor_m, tip.z)) - (tip.x - wall) * out
+					_check("%s: kilof wbity %.3f m, trzonek nad podłogą (%.2f m) i od ściany" % [stag, embed, end.y - floor_m],
+						embed > 0.06 and embed < 0.1 and end.y - floor_m > 0.15 and (end.x - wall) * out > 0.3)
+				# odrzwia
+				var lined := func(c: int, r: int) -> bool: return Level3D.back_wall_at(rows, c, r)
+				var fr: Array = DE.frame(z, px, back, bulge, lined, e)
+				if not fr.is_empty():
+					framed.append(map_id)
+					var post: Dictionary = fr[0]
+					var cap: Dictionary = fr[1]
+					var ps: Vector3 = post["size"]
+					var pp: Vector3 = post["pos"]
+					var h := ps.y + (cap["size"] as Vector3).y
+					_check("%s: odrzwia na podłodze, stojak poza czołem, wysokość korytarza %.2f m" % [stag, h],
+						absf(pp.y - ps.y * 0.5 - floor_m) < 0.01 and (pp.x - wall) * out - ps.x * 0.5 > 0.0 and h > 2.0 and h < 8.0)
+				if map_id == "z1_m2" and z.mat_key == "gravel":
+					_dig_ring(z, e, px, front, back)
 			z.free()
 	print("[DIG-FACE] mapy: stref %d, odrzwia na %s" % [n, framed])
 	_check("strefy na mapach gry sprawdzone (po dwie na 1.1, 1.2, 1.3 — DIG_LOOT_PLAN.md K5)", n >= 6)

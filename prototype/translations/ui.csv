@@ -2315,3 +2315,7 @@
 "geode ✓","geoda ✓"
 "ore %d","ruda %d"
 "Buried: %d","Zasypani: %d"
+"CAVE-IN","ZAWAŁ"
+"Cave-in cleared","Zawał przebity"
+"The way through is open","Przejście wolne"
+"A cave-in blocks the way. Dig through it with the pickaxe ({melee}) or find a way around — through is shorter","Zawał zamyka przejście. Przekop się kilofem ({melee}) albo poszukaj objazdu — przez zawał jest krócej"

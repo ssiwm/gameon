@@ -30,6 +30,10 @@ extends Node2D
 ## narożników pierścienia, które są pełną skałą mapy) spada w całości, aż na czymś oprze się. Wynik idzie do wszystkich jako delta narożników
 ## (gęstość i materiał, `_cells_rpc`) — materiał się przesuwa, więc stan dla dołączających niesie i gęstość, i materiał. Gracz zasypany
 ## osypiskiem wychodzi na wierzch usypiska z krótkim ogłuszeniem (przygniecenie, nie śmierć), wróg — na wierzch (serwer).
+##
+## Zawał (G5, DIG_G5_PLAN.md; opcja {"plug": true}): strefa zasypuje przejście — chodnik, szyb albo właz — i ma powietrze mapy z dwóch
+## stron. Bez znajdziek, budzenia i taśmy: nagrodą jest krótsza droga, a objazd bez kopania zostaje (--maptest). Przebity, gdy ktoś przejdzie
+## przez prostokąt strefy na drugą stronę (`_tick_plug`): napis u wszystkich, znak ZAWAŁ na rzucie mapy gaśnie, dziennik `dig_plug`.
 
 const Mats := preload("res://scripts/dig_materials.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
@@ -261,6 +265,12 @@ var done_fx := 0                      ## u każdego peera: napisów „strefa wy
 var hits := 0                         ## serwer: ciosów i wybuchów graczy w strefie od wczytania / wipe'u (G3: wiersz raportu tylko dla ruszonych stref)
 var tape_broken := false              ## serwer: taśma strefy zniszczona kilofem albo wybuchem (G3: raport po akcji)
 var _done_said := false               ## serwer: napis „strefa wybrana” już poszedł (do wipe'u)
+var plug := false                     ## G5: zawał na drodze (opcja {"plug": true}) — bez znajdziek, budzenia i taśmy
+var plug_open := false                ## zawał przebity: ktoś przeszedł przez strefę na drugą stronę (u każdego peera; w stanie strefy)
+var plug_fx := 0                      ## u każdego peera: napisów „zawał przebity” (test)
+var plug_by := ""                     ## serwer: kto pierwszy przeszedł („P1”, „bot”; dziennik, test)
+var _plug_in := {}                    ## serwer: player_id → strona, z której gracz wszedł w prostokąt zawału (0 L, 1 R, 2 T, 3 B)
+var _plug_last := {}                  ## serwer: player_id → strona ostatniej pozycji poza prostokątem
 var _m0 := PackedByteArray()          ## materiał z danych mapy (reset; materiał osypiska się przesuwa)
 var _in_isl := PackedByteArray()      ## 1 = narożnik spadającej wyspy (osypywanie go nie rusza)
 var _islands: Array[Dictionary] = []  ## spadające wyspy: {"cells": PackedInt32Array, "v": narożników na krok, "drop": narożników łącznie}
@@ -281,6 +291,7 @@ static var _jag_noise: FastNoiseLite
 ## Ustawia strefę z wpisu `DIG_ZONES` ([c0, r0, c1, r1, materiał, ziarno, udział wtrąceń?, opcje?], kafle włącznie; opcje: {"wake": false}
 ## — kopanie nie budzi wrogów; {"chamber": [c0, r0, c1, r1]} — komora z gniazdem ćm, kafle mapy wewnątrz strefy). `solid_at(c, r) -> bool` — czy
 ## kafel mapy (poza strefą) jest bryłą; `zone_solid(c, r) -> bool` — czy kafel strefy był skałą w danych mapy (przed wycięciem).
+## {"plug": true} — zawał na drodze (G5): bez znajdziek, budzenia i taśmy, przebity po pierwszym przejściu (`_tick_plug`).
 func setup(def: Array, solid_at: Callable, zone_solid: Callable) -> void:
 	add_to_group("dig_zones")
 	add_to_group(Interact.GROUP)
@@ -297,6 +308,10 @@ func setup(def: Array, solid_at: Callable, zone_solid: Callable) -> void:
 	roof_ok = bool(opts.get("roof", true))
 	tape = String(opts.get("tape", "")) if Tapes.has(String(opts.get("tape", ""))) else ""   # K4: taśma zakopana w głębi
 	wakes_on = bool(opts.get("wake", true))                   # K5: krótka strefa przy trasie uczy kopania — nie budzi wrogów (K3)
+	plug = bool(opts.get("plug", false))
+	if plug:                                                  # G5: zawał to wybór drogi, nie łup — nikt z niego nie wyjdzie, nic w nim nie leży
+		wakes_on = false
+		tape = ""
 	_chamber_fixed = String(opts.get("chamber_kind", ""))
 	var ch: Array = opts.get("chamber", [])                   # K5b: komora [c0, r0, c1, r1] w kaflach mapy (w danych mapy powietrze `.`)
 	chamber = Rect2i(int(ch[0]) - c0, int(ch[1]) - r0, int(ch[2]) - int(ch[0]) + 1, int(ch[3]) - int(ch[1]) + 1) if ch.size() == 4 else Rect2i()
@@ -555,6 +570,7 @@ const PROP_MIN := 18.0                 ## px: najkrótszy
 const PROP_SCRAP := 3                  ## złom z łupu misji, gdy drużyna nie ma desek (deska barykady: level.gd NAIL_SCRAP 2)
 const PROP_MAX := 12                   ## stempli na strefę
 const PROP_GAP := 10.0                 ## px: najmniejszy odstęp stempli
+const PROP_REFIT := 8.0                ## px: strop podniesiony nad stemplem najwyżej o tyle — stempel dosuwa się do niego (`_validate_props`)
 ## Podpowiedź stempla (G1b): przęsło nad głową ma tyle limitu materiału, jest stropem (SPAN_COVER) i w tym wierszu da się je jeszcze
 ## poszerzyć ponad limit (do pierścienia albo stempla) — albo trwa ostrzeżenie. Do 1.7.827 od 0,6 limitu bez dwóch ostatnich warunków:
 ## pasek akcji proponował stempel pod stropem, który nigdy nie siądzie (DIG_FUN_PLAN.md B2).
@@ -935,10 +951,21 @@ func _knocked_in(i0: int, i1: int) -> bool:
 	return hit
 
 ## Serwer: stemple, którym podkopano strop albo spąg (albo zabrał je wybuch: `blast` = środek x, y i promień), przewracają się.
+## Strop podniesiony nad stemplem najwyżej o PROP_REFIT (cios obok zdjął górny pas — przy dnie wchodzącym stopniami strop wykopu jest
+## poszarpany o 4–8 px) to nie podkop: stempel dosuwa się do nowego stropu. Bez tego stempel postawiony w przekopie potrafił zniknąć po
+## następnym ciosie dalej (zawał G5 w chodniku 1.3, `--digtest` 16), a przęsło siadało mimo podparcia.
 func _validate_props(blast := Vector3.INF) -> void:
 	var keep: Array[Vector3] = []
-	for pr in props:
+	var refit := false
+	for pr0 in props:
+		var pr := pr0
 		var ok := solid_at_px(Vector2(pr.x, pr.y - 3.0))
+		if not ok:
+			var top := _roof_y(Vector2(pr.x, pr.z))
+			if top != INF and top < pr.y and pr.y - top <= PROP_REFIT:
+				pr = Vector3(pr.x, top, pr.z)
+				ok = solid_at_px(Vector2(pr.x, pr.y - 3.0))
+				refit = refit or ok
 		var below := Vector2(pr.x, pr.z + 3.0)
 		ok = ok and (solid_at_px(below) or (not rect_px().has_point(below) and _solid_at.is_valid()
 			and bool(_solid_at.call(floori(below.x / TILE), floori(below.y / TILE)))))
@@ -947,7 +974,7 @@ func _validate_props(blast := Vector3.INF) -> void:
 			_note_knock(pr, "blast")                           # G4: wybuch wybija stempel — przęsło siada po KNOCK_WARN
 		if ok:
 			keep.append(pr)
-	if keep.size() != props.size():
+	if keep.size() != props.size() or refit:
 		props = keep
 		_send_props()
 		_check_spans = true
@@ -1460,12 +1487,32 @@ func _tape_gone_rpc(key: String, k: int, how: int) -> void:
 
 ## Czy kafel strefy (tx, ty — względem strefy) jest już wolny: żaden z 3 × 3 narożników we wnętrzu kafla nie jest skałą.
 ## Kafel z niedokończonym wykopem zostaje bryłą — bot i wrogowie nie wchodzą w niedokończone tunele.
+## Wyjątek — przebity zawał w chodniku (G5): pas `_plug_lane` jest wolny w całości (patrz tam).
 func _tile_clear(tx: int, ty: int) -> bool:
+	if plug_open and ty >= _plug_lane().x and ty <= _plug_lane().y:
+		return true
 	for j in range(ty * PER_TILE + 2, ty * PER_TILE + PER_TILE + 1):
 		for i in range(tx * PER_TILE + 2, tx * PER_TILE + PER_TILE + 1):
 			if _d[j * _w + i] >= ISO:
 				return false
 	return true
+
+var _lane := Vector2i(-2, -2)
+
+## Zawał w chodniku (G5): rzędy kafli strefy [górny, dolny] — dwa kafle nad dnem chodnika, gdy z obu boków jest wejście na tym samym dnie;
+## (−1, −2) — brak pasa (szyb, właz, dno nierówne). Po przebiciu nawigacja widzi ten pas jako wolny: każdy zamach zdejmuje jeden pas przejścia
+## (BITE_SIDE), więc dno przekopu wchodzi stopniami 4–8 px w kafel i dwa kafle w całości wolne (nawigacja ich chce na postać) zostają
+## rzadkością. Fizyczny tunel na pewno jest przechodni — ktoś nim przeszedł (`_plug_cross`) — więc bot i wrogowie idą nim jak chodnikiem.
+func _plug_lane() -> Vector2i:
+	if _lane.x == -2:
+		_lane = Vector2i(-1, -2)
+		var a := _side_entrance(-1)
+		var b := _side_entrance(1)
+		if plug and not a.is_empty() and not b.is_empty() and float(a["floor_y"]) == float(b["floor_y"]):
+			var fr := roundi(float(a["floor_y"]) / TILE) - 1 - r0
+			if fr >= 1 and fr < tiles.y:
+				_lane = Vector2i(fr - 1, fr)
+	return _lane
 
 ## Czy kafel mapy (c, r) w strefie jest już wolny (level.gd: `_dig_cells`).
 func tile_open(c: int, r: int) -> bool:
@@ -1517,6 +1564,7 @@ func melee_dig(space: PhysicsDirectSpaceState2D, origin: Vector2, dir: Vector2, 
 	var metal := find_near_rect(r.grow(FIND_CLINK)) >= 0          # przed cięciem: znajdźka, która tym ciosem wypadnie, też dzwoni
 	var ring := 1.0 if metal else ring_at(r)                     # K2: dzwonienie z odległości (0 — cisza)
 	SessionLog.note_dig(String(name), "hits")                  # K0: ciosy w strefę (pomiar po DIG_LOOT_PLAN.md)
+	_note_plug()
 	hits += 1
 	if SessionLog.note_dig_first(String(name), "first_hit") and inc_corners > 0 and Mats.MATS[mat_key]["inclusion"] == "vein":
 		SessionLog.note_dig(String(name), "vein", inc_corners)     # G0: narożników żyły w strefie (z `vein_dug` — ile wykopano)
@@ -2038,6 +2086,7 @@ func blast_dig(pos: Vector2, radius: float) -> bool:
 		return false
 	_send(pos, Vector2.ZERO, rr, Mats.Tool.BLAST)
 	SessionLog.note_dig(String(name), "blasts")
+	_note_plug()
 	hits += 1
 	if NoiseMgr.is_server() and not props.is_empty():
 		_validate_props(Vector3(pos.x, pos.y, rr + SOFT))
@@ -2230,6 +2279,8 @@ func state() -> PackedByteArray:
 	for k in mini(finds.size(), 8):
 		if int(finds[k]["state"]) == Find.OUT:
 			out |= 1 << k
+	if plug and plug_open:                                       # zawał nie ma znajdziek: bit 0 maski to „przebity” (dołączający, punkt kontrolny)
+		out = 1
 	return (_d + _m + _props_block(props) + _arch_block(arches) + PackedByteArray([out])).compress(FileAccess.COMPRESSION_ZSTD)
 
 ## Bajty stanu po gęstości i materiale: stemple + łuki zawałów + maska wyjętych znajdziek (bit k — znajdźka k).
@@ -2312,6 +2363,12 @@ func _state_rpc(key: String, s: PackedByteArray) -> void:
 		tape_broken = false
 		_done_said = false
 	var out_mask := int(dm[n - 1])
+	if plug:
+		var was := plug_open
+		plug_open = out_mask & 1 == 1
+		_plug_in.clear()
+		if plug_open != was:
+			_update_tiles(Rect2i(0, 0, tiles.x, tiles.y))      # pas przejścia dla nawigacji (`_plug_lane`) — też gdy wykop się nie zmienił
 	var pr := _props_from(dm.slice(_w * _h * 2, _w * _h * 2 + PROP_BYTES))   # stemple ze stanu (wipe: bez), ostrzeżenia serwer liczy od nowa
 	arches = _arches_from(dm.slice(_w * _h * 2 + PROP_BYTES, n - 1))
 	if pr != props:
@@ -2408,6 +2465,7 @@ func _physics_process(delta: float) -> void:
 	if not NoiseMgr.is_server():
 		return
 	_log_presence(delta)
+	_tick_plug()
 	_pour_t = maxf(0.0, _pour_t - delta)
 	_tick_prop_work(delta)
 	_tick_tape_work(delta)
@@ -2442,6 +2500,7 @@ func _log_presence(delta: float) -> void:
 			SessionLog.event("dig_enter", {"zone": String(name), "who": "P%d" % int(p.display_id), "pos": SessionLog.xy((p as Node2D).global_position)})
 	if any:
 		SessionLog.note_dig(String(name), "s", delta)
+		_note_plug()
 
 ## Serwer: jeden krok — wykrycie nowych wysp, ruch wysp, osypywanie luźnego materiału; zmiany idą do wszystkich jedną deltą.
 func _step() -> void:
@@ -2684,6 +2743,8 @@ func _cells_rpc(key: String, idx: PackedInt32Array, d: PackedByteArray, m: Packe
 ## kandydatów (Fisher-Yates z `RandomNumberGenerator` o ustalonym ziarnie), odstęp FIND_SPACING kafli, jedna na FIND_EVERY kafli skały.
 func _plan_finds(solid_at: Callable) -> void:
 	finds.clear()
+	if plug:
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([seed_v, find_round, c0, r0, "finds"])
 	var cands: Array[Vector2i] = []
@@ -2876,6 +2937,76 @@ func _spawn_find(k: int, from: Vector2, tool: int, who: Node2D = null) -> void:
 		"by": "hands" if tool == TOOL_HANDS else "fall" if tool < 0 else ["pick", "blade", "blast", "claw"][clampi(tool, 0, 3)], "pos": SessionLog.xy(at), "noise": roundi(NoiseMgr.level)})
 	_check_done()
 
+# ---------------------------------------------------------------- zawał na drodze (G5, DIG_G5_PLAN.md)
+
+const PLUG_BODY := 9.0                ## px nad stopami: punkt postaci liczony jako „w zawale” (jak początek ciosu)
+const PLUG_NEAR := 40.0               ## px: wyjście z prostokąta najwyżej tak daleko od niego = przejście (dalej — odrodzenie, przeniesienie)
+const PLUG_SIDES := ["L", "R", "T", "B"]
+
+## Dziennik: wiersz zawału w `mission_end.dig` ma pole `plug` (session_progress.py liczy zawały osobno od stref z łupem).
+func _note_plug() -> void:
+	if plug:
+		SessionLog.note_dig_max(String(name), "plug", 1.0)
+
+## Strona prostokąta `r`, po której leży punkt spoza niego: 0 lewa, 1 prawa, 2 góra, 3 dół (najpierw w poziomie).
+static func plug_side_of(c: Vector2, r: Rect2) -> int:
+	if c.x < r.position.x:
+		return 0
+	if c.x > r.end.x:
+		return 1
+	return 2 if c.y < r.position.y else 3
+
+## Serwer: przejście przez zawał — gracz (także bot) wchodzi w prostokąt strefy z jednej strony i wychodzi tuż przy nim z innej. Pierwsze
+## przejście przebija zawał: napis u wszystkich, znak na rzucie mapy gaśnie, dziennik `dig_plug`. Liczy się przejście, nie sam wykop —
+## tunel, przez który nikt nie przeszedł, jeszcze niczego nie zmienił w wyborze drogi.
+func _tick_plug() -> void:
+	if not plug or plug_open:
+		return
+	var r := rect_px()
+	for p in get_tree().get_nodes_in_group("players"):
+		var id := int(p.player_id)
+		if p.is_queued_for_deletion() or bool(p.get("dead")):
+			_plug_in.erase(id)
+			_plug_last.erase(id)
+			continue
+		var c: Vector2 = (p as Node2D).global_position + Vector2(0.0, -PLUG_BODY)
+		if r.has_point(c):
+			if not _plug_in.has(id) and _plug_last.has(id):
+				_plug_in[id] = _plug_last[id]
+			continue
+		var side := plug_side_of(c, r)
+		_plug_last[id] = side
+		if not _plug_in.has(id):
+			continue
+		var from := int(_plug_in[id])
+		_plug_in.erase(id)
+		if from != side and r.grow(PLUG_NEAR).has_point(c):
+			_plug_cross(p, from, side)
+			return
+
+func _plug_cross(p: Node, from: int, to: int) -> void:
+	plug_by = "bot" if bool(p.is_bot) else "P%d" % int(p.display_id)
+	_note_plug()
+	SessionLog.note_dig_first(String(name), "plug_open")
+	SessionLog.event("dig_plug", {"zone": String(name), "who": plug_by, "from": PLUG_SIDES[from], "to": PLUG_SIDES[to], "hits": hits,
+		"props": props.size(), "collapses": collapses, "pos": SessionLog.xy((p as Node2D).global_position)})
+	if NoiseMgr.has_network():
+		_plug_rpc.rpc(map_key)
+	else:
+		_plug_rpc(map_key)
+
+@rpc("authority", "call_local", "reliable")
+func _plug_rpc(key: String) -> void:
+	if key != map_key:
+		return
+	plug_open = true
+	plug_fx += 1
+	_update_tiles(Rect2i(0, 0, tiles.x, tiles.y))              # nawigacja: pas przejścia wolny (`_plug_lane`)
+	if _local_human() == null:
+		return
+	Msg.post("dig.plug.%s" % name, Msg.Ch.TOAST, tr("Cave-in cleared"),
+		{"sub": tr("The way through is open"), "style": Msg.Style.SUCCESS, "ttl": 3.0, "prio": 50, "icon": "hud:kilof"})
+
 # ---------------------------------------------------------------- domknięcie strefy (G3)
 
 ## Cenna znajdźka: wszystko poza amunicją i drobnicą (te nie znikają z puli — `_spawn_find`).
@@ -2921,7 +3052,7 @@ func _done_rpc(key: String) -> void:
 ## {"out", "total": cenne znajdźki wyjęte / wszystkie (zniszczona taśma się nie liczy), "tape": 0 brak, 1 w ścianie, 2 wyjęta, 3 zniszczona,
 ## "geode": 0 brak, 1 w żyle, 2 wyjęta, "ore": złom z rudy żyły}.
 func result_row() -> Dictionary:
-	if hits <= 0 and finds_out <= 0:
+	if plug or (hits <= 0 and finds_out <= 0):                  # zawał (G5) nie ma znajdziek — wiersz „Strefa — 0/0” nic by nie mówił
 		return {}
 	var out := 0
 	var total := 0
@@ -3007,26 +3138,48 @@ func find_face(f: Dictionary) -> Vector2:
 ## z danych mapy — z boku (lewa albo prawa kolumna za strefą) albo na wierzchu. Zwraca {"wall_x": krawędź skały [px], "floor_y": grunt [px],
 ## "dir": +1 skała w prawo, −1 w lewo, 0 skała pod stopami} albo pusty słownik. Liczone z danych mapy, więc stałe przez całą misję.
 func entrance() -> Dictionary:
-	var air := func(c: int, r: int) -> bool:
-		if c >= c0 and r >= r0 and c < c0 + tiles.x and r < r0 + tiles.y:
-			return _rock0[(r - r0) * tiles.x + (c - c0)] == 0
-		return not bool(_solid_at.call(c, r))
-	var ground := func(c: int, r: int) -> bool:
-		return not bool(air.call(c, r))
 	var best := {}
-	var best_r := -1
 	for side in [-1, 1]:
-		var c := c0 - 1 if side < 0 else c0 + tiles.x
-		var wall_c := c0 if side < 0 else c0 + tiles.x - 1
-		for r in range(r0, r0 + tiles.y):
-			if r > best_r and bool(air.call(c, r)) and bool(ground.call(c, r + 1)) and solid_in_data(wall_c, r):
-				best_r = r
-				best = {"wall_x": float(c0 if side < 0 else c0 + tiles.x) * TILE, "floor_y": float(r + 1) * TILE, "dir": -side}
+		var e := _side_entrance(side)
+		if not e.is_empty() and (best.is_empty() or float(e["floor_y"]) > float(best["floor_y"])):
+			best = e
 	if best.is_empty():
 		for c in range(c0, c0 + tiles.x):
-			if bool(air.call(c, r0 - 1)) and solid_in_data(c, r0):
+			if _air_data(c, r0 - 1) and solid_in_data(c, r0):
 				return {"wall_x": (float(c) + 0.5) * TILE, "floor_y": float(r0) * TILE, "dir": 0}
 	return best
+
+## Czy kafel (c, r) był powietrzem w danych mapy (w strefie — kafel bez skały, poza nią — mapa).
+func _air_data(c: int, r: int) -> bool:
+	if c >= c0 and r >= r0 and c < c0 + tiles.x and r < r0 + tiles.y:
+		return _rock0[(r - r0) * tiles.x + (c - c0)] == 0
+	return not bool(_solid_at.call(c, r))
+
+## Najniższe wejście z boku strefy (`side` −1 — kolumna na lewo od niej, +1 — na prawo) albo pusty słownik; format jak `entrance`.
+func _side_entrance(side: int) -> Dictionary:
+	var c := c0 - 1 if side < 0 else c0 + tiles.x
+	var wall_c := c0 if side < 0 else c0 + tiles.x - 1
+	var best := {}
+	for r in range(r0, r0 + tiles.y):
+		if _air_data(c, r) and not _air_data(c, r + 1) and solid_in_data(wall_c, r):
+			best = {"wall_x": float(c0 if side < 0 else c0 + tiles.x) * TILE, "floor_y": float(r + 1) * TILE, "dir": -side}
+	return best
+
+## Wejścia strefy, przy których stoi znak w 3D (view3d.gd `_build_dig_sign`): zwykła strefa — jedno (`entrance`); zawał (G5) — po jednym
+## z każdego boku z powietrzem mapy, a bez nich wierzch (zasypany szyb, właz). Do zawału w chodniku podchodzi się z obu stron, więc kilof
+## i urobek stoją przy obu czołach.
+func entrances() -> Array:
+	var out: Array = []
+	if plug:
+		for side in [-1, 1]:
+			var e := _side_entrance(side)
+			if not e.is_empty():
+				out.append(e)
+	if out.is_empty():
+		var e := entrance()
+		if not e.is_empty():
+			out.append(e)
+	return out
 
 ## K5: punkt przed znakiem strefy (kilof przy wejściu, view3d.gd) na wysokości piersi — znacznik na rzucie mapy i linia wzroku z HUD-u;
 ## Vector2.INF, gdy strefa nie ma wejścia. Wejście liczy się raz (z danych mapy).
@@ -3035,6 +3188,24 @@ func sign_point() -> Vector2:
 		var e := entrance()
 		_sign_at = Vector2.INF if e.is_empty() else Vector2(float(e["wall_x"]) - float(e["dir"]) * 8.0, float(e["floor_y"]) - 12.0)
 	return _sign_at
+
+## Punkty przed znakami strefy (`entrances`) na wysokości piersi — HUD liczy strefę jako zauważoną, gdy widać którykolwiek.
+func sign_points() -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	for e in entrances():
+		out.append(Vector2(float(e["wall_x"]) - float(e["dir"]) * 8.0, float(e["floor_y"]) - 12.0))
+	return out
+
+## Znak strefy na rzucie mapy (hud.gd `_dig_marks`): zwykła strefa — przed wejściem (`sign_point`), zawał — w środku prostokąta: widać, co
+## zasypało przejście. Vector2.INF — strefa bez wejścia.
+func mark_point() -> Vector2:
+	if sign_point() == Vector2.INF:
+		return Vector2.INF
+	return rect_px().get_center() if plug else sign_point()
+
+## Czy znak strefy świeci na rzucie mapy: zwykła strefa — póki leży w niej cenna znajdźka, zawał — póki nikt przez niego nie przeszedł.
+func mark_active() -> bool:
+	return not plug_open if plug else valuable_left() > 0
 
 ## Zakopane i odkopane do połowy znajdźki, które jeszcze nie wypadły.
 func buried_left() -> int:

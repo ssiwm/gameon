@@ -5726,6 +5726,21 @@ func _map_test_dig_zones(rows: Array) -> Array:
 					if not (level.KINDS.has(qc) and level.KINDS[qc][2] == 0):
 						lowest = maxi(lowest, r)
 		var opts: Dictionary = z[7] if z.size() > 7 and z[7] is Dictionary else {}
+		if bool(opts.get("plug", false)):                       # G5: zawał zasypuje przejście — powietrze mapy z co najmniej dwóch stron, bez łupu
+			var sides := []
+			for sd in [["L", c0 - 1, c0 - 1, r0, r1], ["R", c1 + 1, c1 + 1, r0, r1], ["T", c0, c1, r0 - 1, r0 - 1], ["B", c0, c1, r1 + 1, r1 + 1]]:
+				var open := false
+				for r in range(int(sd[3]), int(sd[4]) + 1):
+					for c in range(int(sd[1]), int(sd[2]) + 1):
+						var oc: String = (rows[r] as String)[c]
+						open = open or not (level.KINDS.has(oc) and level.KINDS[oc][2] == 0)
+				if open:
+					sides.append(sd[0])
+			if sides.size() < 2:
+				bad.append("%s: zawał z powietrzem mapy tylko z %s — nic nie zasypuje (potrzebne dwie strony)" % [tag, str(sides)])
+			for k in ["tape", "chamber", "chamber_kind"]:
+				if opts.has(k):
+					bad.append("%s: zawał z opcją „%s” — zawał nie ma łupu ani komory" % [tag, k])
 		var ch: Array = opts.get("chamber", [])                  # K5b: komora — powietrze `.` w głębi strefy, z co najmniej kaflem skały wokół
 		if not ch.is_empty():
 			if ch.size() != 4 or int(ch[0]) <= c0 or int(ch[1]) <= r0 or int(ch[2]) >= c1 or int(ch[3]) >= r1 or int(ch[3]) - int(ch[1]) < 1:
@@ -5740,6 +5755,24 @@ func _map_test_dig_zones(rows: Array) -> Array:
 		elif r1 - lowest > 3 and c1 - c0 + 1 < 3:
 			bad.append("%s: %d kafli pod najniższym wejściem przy szerokości %d — pułapka (reguła anty-pułapki: do 3 kafli albo szerokość ≥ 3)" % [tag, r1 - lowest, c1 - c0 + 1])
 	return bad
+
+## G5 (DIG_G5_PLAN.md): miejsca, na które wychodzi się z każdego czoła zawału — z boku grunt przy czole, z góry wierzch zawału, z dołu
+## pierwsza podłoga pod nim (zasypany szyb i właz przebija się w dół). Wszystkie muszą być osiągalne bez kopania: zawał skraca drogę, ale
+## jej nie zamyka (wariant A; wariant B — kopanie obowiązkowe — po playteście E6). [etykieta, stopy].
+func _plug_landings(z: Node) -> Array:
+	var out: Array = []
+	var rt: Rect2i = z.rect_tiles()
+	var cx := rt.position.x + rt.size.x / 2
+	for e in z.entrances():
+		var d: Dictionary = e
+		var x := float(d["wall_x"]) - float(d["dir"]) * 8.0 if int(d["dir"]) != 0 else (float(cx) + 0.5) * 16.0   # węzeł nawigacji: środek kafla
+		out.append(["Zawał %s %s" % [z.name, "góra" if int(d["dir"]) == 0 else ("lewo" if int(d["dir"]) > 0 else "prawo")], Vector2(x, float(d["floor_y"]) - 1.0)])
+	if not level._is_solid(cx, rt.end.y):                      # pod spodem powietrze: pierwsza podłoga w dół
+		var r := rt.end.y
+		while r < rt.end.y + 40 and not level._is_solid(cx, r + 1) and not level._is_platform_cell(cx, r + 1):
+			r += 1
+		out.append(["Zawał %s dół" % z.name, Vector2((float(cx) + 0.5) * 16.0, float(r + 1) * 16.0 - 1.0)])
+	return out
 
 ## Jedzący Trzosek przy zwłokach (TRZOSEK_REST_PLAN.md T2, level.gd `feed_pairs`): tylko przy ciałach bez `mimic`, jeden na ciało, na tym samym
 ## gruncie co ciało, bez bryły między nimi, łbem ku brzuchowi ciała; na mapach kampanii tyle par, ile miejsc w planie (1.1: 2, 1.2: 1, 1.3: 1).
@@ -5825,6 +5858,10 @@ func _map_test() -> void:
 				dig_bad.append("G0: %s — najszersze możliwe przęsło %.0f px ≤ limit %.0f px: strop nigdy nie siądzie, a stempel nic nie znaczy (opcja {\"roof\": false}, jeśli celowo)" % [z.name, float(z.max_span()), lim])
 			if not (z.unstable_spans() as Array).is_empty():
 				dig_bad.append("G0: %s — w danych mapy jest już przęsło szersze niż limit (siądzie bez kopania): %s" % [z.name, str(z.unstable_spans())])
+			if bool(z.plug):
+				print("[MAPTEST] %s: %s zawał — czoła %d, znajdziek %d, budzi %s" % [id, z.name, (z.entrances() as Array).size(), (z.finds as Array).size(), z.wakes_on])
+				if not (z.finds as Array).is_empty() or bool(z.wakes_on) or String(z.tape) != "":
+					dig_bad.append("G5: zawał %s ma znajdźki (%d), budzi (%s) albo taśmę „%s”" % [z.name, (z.finds as Array).size(), z.wakes_on, z.tape])
 			var ent: Dictionary = z.entrance()                   # znak strefy w 3D (kilof, urobek) stoi przy wejściu — strefa bez wejścia to błąd
 			if ent.is_empty():
 				dig_bad.append("%s bez wejścia (kafla powietrza z gruntem obok skały strefy) — znak strefy nie ma gdzie stanąć" % z.name)
@@ -5832,7 +5869,7 @@ func _map_test() -> void:
 				print("[MAPTEST] %s: %s wejście x %.0f, grunt y %.0f, skała %s" % [id, z.name, float(ent["wall_x"]), float(ent["floor_y"]),
 					["pod stopami", "w prawo", "w lewo"][0 if int(ent["dir"]) == 0 else (1 if int(ent["dir"]) > 0 else 2)]])
 		if id in ["z1_m1", "z1_m2", "z1_m3"]:                    # K5: dwie strefy na mapę kampanii — krótka (1 znajdźka, bez budzenia) i głęboka
-			var zs: Array = level.dig_zones()
+			var zs: Array = level.dig_zones().filter(func(z: Node) -> bool: return not bool(z.plug))   # zawały (G5) to nie strefy z łupem
 			var short_n := zs.filter(func(z: Node) -> bool: return not bool(z.wakes_on) and (z.finds as Array).size() == 1).size()
 			var deep_n := zs.filter(func(z: Node) -> bool: return bool(z.wakes_on)).size()
 			for z in zs:                                            # K5b: komora 1.1 — gniazdo ćm śpi pod stropem, główna znajdźka w dnie, odkopana do połowy
@@ -5910,11 +5947,16 @@ func _map_test() -> void:
 			for i in (level._map_items[k] as Array).size():
 				# broń w gablocie (cabinet.gd) leży do 7,5 px od środka kafla gabloty — rozstawiona na jej szerokości
 				points.append(["przedmiot %s%d" % [k, i], level._map_items[k][i], 8.0 if (k == "g" and level._cab_slots > 0) else 2.0])
+		for z in level.dig_zones():                              # G5: każde czoło zawału osiągalne bez kopania — objazd istnieje (wariant A)
+			if bool(z.plug):
+				for lp in _plug_landings(z):
+					points.append(lp)
 		var bad: Array = nav_bad
 		if level.walls_total() > 0:
 			# wszystko całe: cele misji, wyjścia i stanowiska osiągalne bez rozbijania (zamurowane przejście to skrót albo skrytka, nie warunek);
 			# potem wszystko rozbite — każdy punkt mapy osiągalny, graf po lokalnych przebudowach równy pełnej budowie
-			var must: Array = points.filter(func(p: Array) -> bool: return not (String(p[0]).begins_with("przedmiot") or String(p[0]).begins_with("Skrytka")) and not _is_enemy_point(String(p[0])))
+			var must: Array = points.filter(func(p: Array) -> bool: return not (String(p[0]).begins_with("przedmiot") or String(p[0]).begins_with("Skrytka")
+				or String(p[0]).begins_with("Zawał")) and not _is_enemy_point(String(p[0])))
 			var dopen: Array = level.open_doors_for_check()     # drzwi drewniane i metalowe wyważone, zbrojone zamknięte (W1, zasada 1)
 			var intact := _reach_errors(must, false)
 			level.close_doors_after_check(dopen)

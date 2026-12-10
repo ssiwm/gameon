@@ -31,6 +31,10 @@ extends "res://scripts/stalker_test.gd"
 ## 15. Łupacz w pościgu (K3c, enemy_mole.gd `drive`): kierunek kopania, pazur (ziemia 1 pociągnięcie, skała 2, efekt bez bijącego), Łupacz
 ##    zamknięty w komorze na dnie skały przekopuje się na wierzch do gracza i go uderza; w oknie zrzuty `k3c_dig_1`, `k3c_dig_2`, `k3c_claw`;
 ##    `--digonly=claw` — sam ten punkt.
+## 16. zawały na drodze (G5, DIG_G5_PLAN.md) na mapach kampanii: 1.3 — ziemia w chodniku przebita kilofem z marszem i stemplem w połowie,
+##    zasypany szyb przekopany w dół z powierzchni; 1.2 — zasypany właz w piwnicy. Bez znajdziek i budzenia, czoła z obu stron, przebity
+##    dopiero po przejściu (napis raz, znak ZAWAŁ gaśnie, dziennik `dig_plug`, pole `plug` w `mission_end.dig`), nawigacja skraca drogę,
+##    wipe zamyka zawał, migawka niesie „przebity”. Ładuje mapy kampanii, więc idzie na końcu; `--digonly=plug` — sam ten punkt.
 ## Wynik: linie [DIG-TEST] (PASS / FAIL / INFO) i kod wyjścia.
 
 const Weapons := preload("res://scripts/weapons.gd")
@@ -118,6 +122,10 @@ func run(m: Node2D) -> void:
 		await _undermine_l3()
 		_finish()
 		return
+	if "--digonly=plug" in OS.get_cmdline_user_args():       # zawały na drodze 1.2 i 1.3 (DIG_G5_PLAN.md)
+		await _plug_g5()
+		_finish()
+		return
 	check("kafle stref są na starcie bryłą dla nawigacji (%d kafli: 80 + 48 + 48 + 16 — komora DigZone4 to powietrze)" % dig0, dig0 == 192 and level._is_solid(5, 12) and level._is_solid(33, 12))
 	await _surface()
 	await _pit()
@@ -145,6 +153,7 @@ func run(m: Node2D) -> void:
 	await _collapse()
 	await _slope()
 	_timings()
+	await _plug_g5()                         # ładuje mapy kampanii — ostatni
 	_finish()
 
 ## K3c: Łupacz przekopuje się do gracza (enemy_mole.gd `drive`, pazur dig_materials.gd Tool.CLAW, dig_zone.gd `claw_dig`).
@@ -3016,3 +3025,195 @@ func _timings() -> void:
 		all_ms = minf(all_ms, ms)
 	info("siatka 3D wszystkich %d fragmentów: %.2f ms (%.2f ms na fragment; przebiegi %s)" % [zone.chunk_count(), all_ms, all_ms / zone.chunk_count(), runs])
 	check("siatka 3D fragmentu < 4 ms", all_ms / zone.chunk_count() < 4.0)
+
+# ---------------------------------------------------------------- 16. G5: zawały na drodze (DIG_G5_PLAN.md)
+
+## Długość trasy nawigacji (px) z `a` do `b` po węzłach; −1 — brak drogi.
+func _nav_len(a: Vector2, b: Vector2) -> float:
+	var path: Array = level.nav.find_path(a, b)
+	if path.is_empty():
+		return -1.0
+	var n := 0.0
+	for i in range(1, path.size()):
+		n += (path[i].pos as Vector2).distance_to(path[i - 1].pos)
+	return n
+
+func _clear_enemies() -> void:
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.queue_free()
+	var st: Node = level.get_node_or_null("Stalker")
+	if st != null:
+		st.queue_free()
+	await _frames(0.1)
+
+## Przebija zawał w bok kilofem: w każdym kroku cała wyrwa (`cut_rect`) do czysta — dno zostaje na dnie chodnika (zamach z marszem zostawia
+## dolny pas i dno wspina się stopniami — test chce stałej drogi; stempel w poszarpanym stropie trzyma `PROP_REFIT`),
+## potem krok; gdy strop trzeszczy, staje i stawia stempel tam, gdzie stoi (deska z zapasu). Zwraca (ciosy, próby stempla).
+func _bore_plug(z: Node2D, dir: float, x_stop: float, limit := 90) -> Vector2i:
+	var n := 0
+	var tries := 0
+	var d := Vector2(dir, 0.0)
+	while n < limit and (player.global_position.x - x_stop) * dir < 0.0:
+		if not (z.warns as Array).is_empty() and tries < 3:
+			var feet: Vector2 = player.global_position
+			info("G5: strop trzeszczy po %d ciosach (stopy x %.0f, przęsło %s) — stempel: „%s”" % [n, feet.x, str(z.warns[0]), z.prop_reason(feet)])
+			z.force_prop_worker(1, true, feet)
+			await _frames(DigZone.PROP_TIME + 0.4)
+			z.force_prop_worker(1, false, feet)
+			tries += 1
+			continue
+		var k := 0
+		while k < 4 and z._rock_in(z.cut_rect(player.global_position + Vector2(0, -9), d), DigMats.Tool.PICK) >= 0:
+			var hit := false
+			for aim_y in [0.0, 0.3, -0.3]:                     # poziomy promień przechodzi przez zdjęty środkowy pas — gracz celuje myszą niżej / wyżej
+				if await _swing(Vector2(dir, aim_y), -1, z):
+					hit = true
+					break
+			if not hit:
+				break
+			k += 1
+			n += 1
+			await _frames(0.1)
+		Input.action_press("move_right" if dir > 0.0 else "move_left")
+		await _frames(0.3)
+		_release_all()
+		if k == 0 and z.rect_px().has_point(player.global_position + Vector2(0, -9)) == false and (player.global_position.x - x_stop) * dir < 0.0:
+			Input.action_press("move_right" if dir > 0.0 else "move_left")
+			await _frames(0.5)
+			_release_all()
+	return Vector2i(n, tries)
+
+## Marsz w stronę `dir` przez `secs` s jak bot (`player.gd` `_bot_check_stuck`): stoi w miejscu na ziemi ponad 0,5 s — podskok.
+func _walk_like_bot(dir: float, secs: float) -> void:
+	var act := "move_right" if dir > 0.0 else "move_left"
+	var t := 0.0
+	var still := 0.0
+	var px: float = player.global_position.x
+	Input.action_press(act)
+	while t < secs:
+		await get_tree().physics_frame
+		var dt := get_physics_process_delta_time()
+		t += dt
+		if absf(player.global_position.x - px) > 0.5 or not player.is_on_floor():
+			still = 0.0
+		else:
+			still += dt
+		px = player.global_position.x
+		if still > 0.5:
+			still = 0.0
+			Input.action_press("jump")
+			await _frames(0.15)
+			Input.action_release("jump")
+	_release_all()
+
+## Kopie w dół z miejsca gracza, aż stopy zejdą pod `y_below` (gracz spada przez przebity szyb / właz); zwraca liczbę ciosów.
+func _dig_through_down(z: Node2D, y_below: float, limit := 40) -> int:
+	var n := 0
+	while n < limit and player.global_position.y < y_below:
+		await _swing(Vector2.DOWN, -1, z)
+		n += 1
+		await _frames(0.5)
+	await _frames(1.5)
+	return n
+
+## G5 (DIG_G5_PLAN.md): zawały na mapach kampanii — opcja {"plug": true}. 1.3: ziemia w chodniku (kilof w bok z marszem, w połowie stempel,
+## bo przęsło 96 px > 56) i zasypany szyb (w dół z powierzchni do sali 1); 1.2: zasypany właz w piwnicy (w dół, do tunelu drezyny).
+func _plug_g5() -> void:
+	SessionLog.enabled = true
+	SessionLog.dir = LOG_DIR
+	level.load_map("z1_m3")
+	await _frames(0.3)
+	await _clear_enemies()
+	level.plank_stock = 4
+	player.hp = player.MAX_HP
+	var plugs: Array = level.dig_zones().filter(func(z: Node) -> bool: return bool(z.plug))
+	check("G5: 1.3 — dwa zawały (%d) obok dwóch stref z łupem (%d stref)" % [plugs.size(), level.dig_zones().size()], plugs.size() == 2 and level.dig_zones().size() == 4)
+	if plugs.size() != 2:
+		SessionLog.enabled = false
+		return
+	SessionLog.mission_start({"map": level.map_id, "test": "dig_plug"})
+	var cor: Node2D = plugs[0]
+	var shaft: Node2D = plugs[1]
+	var cr: Rect2 = cor.rect_px()
+	var west := Vector2(cr.position.x - 8.0, cr.end.y - 1.0)
+	var east := Vector2(cr.end.x + 8.0, cr.end.y - 1.0)
+	var ents: Array = cor.entrances()
+	check("G5: zawał w chodniku — czoła z obu stron (%d), bez znajdziek (%d) i budzenia (%s), znak ZAWAŁ świeci (%s)" % [ents.size(),
+		(cor.finds as Array).size(), cor.wakes_on, cor.mark_active()],
+		ents.size() == 2 and int(ents[0]["dir"]) == 1 and int(ents[1]["dir"]) == -1 and (cor.finds as Array).is_empty() and not cor.wakes_on
+		and cor.mark_active() and not cor.plug_open and cor.mark_point() == cr.get_center())
+	var len0 := _nav_len(west, east)
+	_place_player(west)
+	await _frames(0.4)
+	var fx0: int = cor.plug_fx
+	var bp := await _bore_plug(cor, 1.0, east.x + 6.0)
+	await _frames(0.6)
+	check("G5: kilofem przez zawał w chodniku — %d ciosów, stempli %d (prób %d), zawałów stropu %d, gracz za zawałem (x %.0f > %.0f)" % [bp.x,
+		(cor.props as Array).size(), bp.y, cor.collapses, player.global_position.x, cr.end.x],
+		player.global_position.x > cr.end.x and cor.collapses == 0 and (cor.props as Array).size() >= 1)
+	check("G5: przejście przebija zawał — napis raz (%d → %d), pierwszy „%s”, znak ZAWAŁ gaśnie (%s)" % [fx0, cor.plug_fx, cor.plug_by, cor.mark_active()],
+		cor.plug_open and cor.plug_fx == fx0 + 1 and cor.plug_by == "P1" and not cor.mark_active())
+	var len1 := _nav_len(west, east)
+	check("G5: nawigacja przez przebity zawał (pas dwóch kafli nad dnem chodnika) — %.0f px → %.0f px" % [len0, len1],
+		len1 > 0.0 and (len0 < 0.0 or len1 < len0 * 0.5))
+	_place_player(west)                                          # marsz bez kilofa przez przekop, którym poprowadzi bota nawigacja
+	await _frames(0.3)
+	await _walk_like_bot(1.0, 3.0)
+	check("G5: marsz przez przebity zawał bez kilofa (x %.0f ≥ %.0f), drugiego napisu nie ma (%d)" % [player.global_position.x, east.x - 4.0, cor.plug_fx],
+		player.global_position.x >= east.x - 4.0 and cor.plug_fx == fx0 + 1)
+	var evs := _log_events("dig_plug")
+	var ev0: Dictionary = evs[0] if not evs.is_empty() else {}
+	check("G5: dziennik dig_plug (%d): %s" % [evs.size(), str(ev0)], evs.size() == 1 and String(ev0.get("zone", "")) == String(cor.name)
+		and String(ev0.get("from", "")) == "L" and String(ev0.get("to", "")) == "R" and int(ev0.get("hits", 0)) > 0 and int(ev0.get("props", 0)) >= 1)
+	var snap: PackedByteArray = cor.state()
+	cor.reset_to(PackedByteArray())
+	await _frames(0.2)
+	var wiped_open: bool = cor.plug_open
+	var wiped_solid: bool = level._is_solid(int(cr.get_center().x / 16.0), int(cr.end.y / 16.0) - 1)
+	var wiped_mark: bool = cor.mark_active()
+	cor.reset_to(snap)
+	await _frames(0.3)
+	check("G5: wipe zamyka zawał (przebity %s, kafel bryłą %s, znak %s), migawka przywraca „przebity” (%s) i stemple (%d)" % [wiped_open, wiped_solid,
+		wiped_mark, cor.plug_open, (cor.props as Array).size()],
+		not wiped_open and wiped_solid and wiped_mark and cor.plug_open and not (cor.props as Array).is_empty() and (cor.warns as Array).is_empty())
+	# zasypany szyb: z powierzchni w dół do sali 1
+	var sr: Rect2 = shaft.rect_px()
+	var se: Array = shaft.entrances()
+	check("G5: zasypany szyb — jedno wejście, z góry (%s), bez stropu (%s)" % [str(se), shaft.roof_ok], se.size() == 1 and int(se[0]["dir"]) == 0 and not shaft.roof_ok)
+	_place_player(Vector2((floorf(sr.get_center().x / 16.0) + 0.5) * 16.0, sr.position.y - 1.0))
+	await _frames(0.4)
+	var dn := await _dig_through_down(shaft, sr.end.y + 8.0)
+	check("G5: szyb przekopany w dół (%d ciosów), gracz w sali 1 (y %.0f > %.0f), zawał przebity „%s”" % [dn, player.global_position.y, sr.end.y, shaft.plug_by],
+		player.global_position.y > sr.end.y and shaft.plug_open)
+	SessionLog.mission_end({"result": "test"})
+	var ends := _log_events("mission_end")
+	var dsum: Dictionary = ((ends[-1] as Dictionary).get("dig", {}) as Dictionary) if not ends.is_empty() else {}
+	var rc: Dictionary = dsum.get(String(cor.name), {})
+	var rs: Dictionary = dsum.get(String(shaft.name), {})
+	check("G5: mission_end.dig — zawały z polem plug i czasem przebicia (%s | %s)" % [str(rc), str(rs)],
+		int(rc.get("plug", 0)) == 1 and int(rs.get("plug", 0)) == 1 and rc.has("plug_open") and int(rc.get("hits", 0)) > 0)
+	check("G5: zawał bez wiersza w raporcie po akcji (%s)" % str(cor.result_row()), (cor.result_row() as Dictionary).is_empty())
+	# 1.2: zasypany właz w piwnicy — w dół, do tunelu drezyny
+	level.load_map("z1_m2")
+	await _frames(0.3)
+	await _clear_enemies()
+	var hatches: Array = level.dig_zones().filter(func(z: Node) -> bool: return bool(z.plug))
+	check("G5: 1.2 — jeden zawał (%d)" % hatches.size(), hatches.size() == 1)
+	if hatches.size() == 1:
+		var hatch: Node2D = hatches[0]
+		var hr: Rect2 = hatch.rect_px()
+		var cellar := Vector2((floorf(hr.get_center().x / 16.0) + 0.5) * 16.0, hr.position.y - 1.0)
+		var tunnel := Vector2.INF
+		for lp in main._plug_landings(hatch):
+			if String(lp[0]).ends_with("dół"):
+				tunnel = lp[1]
+		var l0 := _nav_len(cellar, tunnel)
+		_place_player(cellar)
+		await _frames(0.4)
+		var hn := await _dig_through_down(hatch, hr.end.y + 8.0)
+		await _frames(1.0)
+		var l1 := _nav_len(cellar, tunnel)
+		check("G5: właz przekopany (%d ciosów), gracz pod piwnicą (y %.0f, tunel %.0f), przebity %s; droga piwnica → tunel %.0f → %.0f px" % [hn,
+			player.global_position.y, tunnel.y, hatch.plug_open, l0, l1],
+			hatch.plug_open and player.global_position.y > hr.end.y + 16.0 and l1 > 0.0 and (l0 < 0.0 or l1 < l0))
+	SessionLog.enabled = false

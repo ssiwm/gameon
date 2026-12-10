@@ -49,7 +49,8 @@ WRECK_EVENTS = ("break", "crate", "lamp", "window", "barricade", "support", "cav
 WAKE_WINDOW_S = 20.0                                       # pobudka Stalkera / elity tyle sekund po zniszczeniu liczy się jako „ściągnięta”
 DIG_SINCE = (1, 7, 601)                                    # blok `mission_end.dig` (DIG_LOOT_PLAN.md K0)
 DIG_FUN_SINCE = (1, 7, 829)                                # pomiar G0 (DIG_FUN_PLAN.md): dig_warn, dig_prop_offer, aborted, vein, done
-DIG_EVENTS = ("dig_wake", "dig_warn", "dig_prop", "dig_prop_offer", "dig_collapse", "cave", "support")
+PLUG_SINCE = (1, 7, 830)                                   # zawały na drodze (DIG_G5_PLAN.md): pole `plug` w `mission_end.dig`, zdarzenie dig_plug
+DIG_EVENTS = ("dig_wake", "dig_warn", "dig_prop", "dig_prop_offer", "dig_collapse", "cave", "support", "dig_plug")
 DESTRUCTION_SINCE = (1, 7, 485)                            # pierwsze rekwizyty do rozbicia (D1) — starsze próby nie wchodzą do sekcji niszczenia
 
 
@@ -249,6 +250,7 @@ def report(sessions):
         hints.update(s.get("hints", []))
     rep["hints"] = dict(hints.most_common())
     rep["digging"] = digging([a for a in attempts if build_version(a["start"].get("build", "")) >= DIG_SINCE])
+    rep["plugs"] = plugs([a for a in attempts if build_version(a["start"].get("build", "")) >= PLUG_SINCE])
     rep["destruction"] = destruction([a for a in attempts if build_version(a["start"].get("build", "")) >= DESTRUCTION_SINCE])
     rep["warnings"] = warnings(rep)
     return rep
@@ -298,8 +300,18 @@ def hub_moves(visits):
                                   "no_act_rate": round(idle[st] / len(v), 2)} for st, v in sorted(stay.items())}}
 
 
+def plug_zones(a):
+    """Nazwy stref-zawałów (G5, pole `plug` w `mission_end.dig`) tej próby."""
+    return {k for k, z in (a["end"].get("dig") or {}).items() if z.get("plug")}
+
+
+def loot_zones(a):
+    """Wiersze `mission_end.dig` bez zawałów (G5) — zawał to przeszkoda na drodze, nie strefa z łupem; liczy się osobno (`plugs`)."""
+    return [z for z in (a["end"].get("dig") or {}).values() if not z.get("plug")]
+
+
 def digging(attempts):
-    """Kopanie (DIG_LOOT_PLAN.md K0): `mission_end.dig` wg mapy — wejście, kopanie, czas, ciosy, ruda i znajdźki."""
+    """Kopanie (DIG_LOOT_PLAN.md K0): `mission_end.dig` wg mapy — wejście, kopanie, czas, ciosy, ruda i znajdźki (bez zawałów G5)."""
     by_map = defaultdict(list)
     for a in attempts:
         by_map[a["start"].get("map", "?")].append(a)
@@ -309,7 +321,7 @@ def digging(attempts):
             continue
         entered, dug, hits, secs, first_find, ore, finds = 0, 0, [], [], [], 0, 0
         for a in rows:
-            zones = (a["end"].get("dig") or {}).values()
+            zones = loot_zones(a)
             if any("enter" in z for z in zones):
                 entered += 1
             h = sum(int(z.get("hits", 0)) + int(z.get("blasts", 0)) for z in zones)
@@ -333,7 +345,7 @@ def digging(attempts):
 
 def dig_fun(rows):
     """G0 (DIG_FUN_PLAN.md §6): na kopiącą próbę — ruda, ostrzeżenia, zawały, stemple, serca; zapowiedzi K3, kieszenie, żyła, domknięcie."""
-    digging_rows = [a for a in rows if sum(int(z.get("hits", 0)) + int(z.get("blasts", 0)) for z in (a["end"].get("dig") or {}).values())]
+    digging_rows = [a for a in rows if sum(int(z.get("hits", 0)) + int(z.get("blasts", 0)) for z in loot_zones(a))]
     if not digging_rows:
         return None
     n = len(digging_rows)
@@ -342,7 +354,8 @@ def dig_fun(rows):
     collapses = props = offers = offers_room = hurt = crushed = cave_crushed = supports = 0
     pockets = Counter()
     for a in digging_rows:
-        for z in (a["end"].get("dig") or {}).values():
+        skip = plug_zones(a)
+        for z in loot_zones(a):
             ore += int(z.get("ore", 0))
             warns += int(z.get("warns", 0))
             aborted += int(z.get("aborted", 0))
@@ -354,6 +367,8 @@ def dig_fun(rows):
                 chains.append(int(z["cracks_chain"]))
         for e in a.get("dig", []):
             ev = e.get("ev")
+            if e.get("zone") in skip:
+                continue
             if ev == "dig_collapse":
                 collapses += 1
                 hurt += int(e.get("hurt", 0))
@@ -377,6 +392,61 @@ def dig_fun(rows):
             "emerged_per_run": round(woke / n, 2), "pockets": dict(pockets.most_common()), "vein_dug_rate": round(vein_dug / vein, 2) if vein else None,
             "done_rate": round(done / n, 2), "cracks_chain_max": max(chains) if chains else None, "prop_offers": offers,
             "prop_offers_false": offers - offers_room, "support_breaks": supports, "cave_crushed": cave_crushed}
+
+
+def plugs(attempts):
+    """Zawały na drodze (DIG_G5_PLAN.md): na zawał — w ilu próbach ktoś do niego doszedł, kopał, przebił; ciosy i czas od pierwszego
+    ciosu do przebicia (mediana), stemple i zawały stropu w nim, kto przebił. Próba, która doszła do zawału i go nie przebiła, poszła objazdem
+    (albo zginęła wcześniej) — pytanie planu: czy skrót się opłaca."""
+    by_zone = defaultdict(lambda: {"seen": 0, "dug": 0, "open": 0, "hits": [], "secs": [], "props": 0, "collapses": 0, "hurt": 0, "who": Counter()})
+    for a in attempts:
+        m = a["start"].get("map", "?")
+        names = plug_zones(a)
+        rows = a["end"].get("dig") or {}
+        for k in names:
+            r = by_zone[(m, k)]
+            z = rows[k]
+            r["seen"] += 1
+            h = int(z.get("hits", 0)) + int(z.get("blasts", 0))
+            r["dug"] += 1 if h else 0
+            if "plug_open" in z:
+                r["open"] += 1
+                r["hits"].append(h)
+                if "first_hit" in z:
+                    r["secs"].append(round(float(z["plug_open"]) - float(z["first_hit"]), 1))
+        for e in a.get("dig", []):
+            k = e.get("zone")
+            if k not in names:
+                continue
+            r = by_zone[(m, k)]
+            ev = e.get("ev")
+            if ev == "dig_prop":
+                r["props"] += 1
+            elif ev == "dig_collapse":
+                r["collapses"] += 1
+                r["hurt"] += int(e.get("hurt", 0))
+            elif ev == "dig_plug":
+                r["who"]["bot" if e.get("who") == "bot" else "gracz"] += 1
+    out = {}
+    for (m, k), r in sorted(by_zone.items()):
+        out["%s/%s" % (m, k)] = {"seen": r["seen"], "dug_rate": round(r["dug"] / r["seen"], 2), "open_rate": round(r["open"] / r["seen"], 2),
+                                 "hits_median": med(r["hits"]), "seconds_median": med(r["secs"]), "props": r["props"],
+                                 "collapses": r["collapses"], "hearts_lost": r["hurt"], "who": dict(r["who"])}
+    return out
+
+
+def print_plugs(d):
+    print("\n== Zawały na drodze (DIG_G5_PLAN.md, od %s)" % ".".join(str(x) for x in PLUG_SINCE))
+    if not d:
+        print("   brak prób, w których ktoś doszedł do zawału")
+        return
+    for k, r in d.items():
+        print("   %-16s doszło %d, kopało %s, przebiło %s;  ciosy do przebicia (mediana) %s, s od pierwszego ciosu %s, stemple %d, zawały stropu %d (serca %d), przebił %s" % (
+            k, r["seen"], r["dug_rate"], r["open_rate"], r["hits_median"], r["seconds_median"], r["props"], r["collapses"], r["hearts_lost"], r["who"]))
+        if r["seen"] >= 10 and r["open_rate"] < 0.3:
+            print("   ! %s: przebija mniej niż 30%% — objazd wygrywa; cel planu: skrót, który się opłaca (krótszy materiał albo węższy zawał)" % k)
+        if r["seen"] >= 10 and r["dug_rate"] >= 0.5 and r["open_rate"] < r["dug_rate"] * 0.5:
+            print("   ! %s: kopią i rezygnują — zawał za długi albo strop siada za często" % k)
 
 
 def print_digging(d):
@@ -586,6 +656,7 @@ def print_report(rep):
     print("== Podpowiedzi pokazane: %s" % rep["hints"])
     print_destruction(rep["destruction"])
     print_digging(rep["digging"])
+    print_plugs(rep["plugs"])
     print("\n== Sygnały (PROGRESSION_PLAN.md §4)")
     for line in rep["warnings"] or ["brak"]:
         print("   - " + line)
