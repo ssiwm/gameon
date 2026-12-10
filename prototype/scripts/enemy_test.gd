@@ -77,6 +77,7 @@ func run(m: Node2D) -> void:
 	await _test_priest_stance()
 	await _test_priest_summon()
 	await _test_priest_headroom()
+	await _test_squeeze()
 	await _test_butcher()
 	await _test_butcher_pit()
 	await _test_butcher_grates()
@@ -1252,8 +1253,8 @@ func _test_priest_summon() -> void:
 ## przez pierś (1.1, jaskinia). Kolumna z mniejszą ilością miejsca niż `headroom` działa na niego jak ściana, Trzosek przechodzi dalej;
 ## Dyrektor nie stawia tam grupy z Kapłanem. Na prawdziwej mapie testu (1.3): pierwsza kolumna pod niską kładką z płaskim podejściem.
 func _test_priest_headroom() -> void:
-	var need := float((EnemyDefs.DEFS["kaplan"] as Dictionary).get("headroom", 0.0))
-	check("Kapłan/strop: potrzebuje 44 px nad stopami (wysokość modelu)", is_equal_approx(need, 44.0), str(need))
+	var need := float(EnemyDefs.tall_need("kaplan"))
+	check("Kapłan/strop: omija niskie miejsca (`tall` avoid) i potrzebuje 44 px nad stopami (wysokość modelu)", EnemyDefs.tall_mode("kaplan") == "avoid" and is_equal_approx(need, 44.0), str(need))
 	var edge := _low_edge(need, 6)
 	check("Kapłan/strop: mapa testu ma niską kładkę z płaskim podejściem", not edge.is_empty())
 	if edge.is_empty():
@@ -1299,8 +1300,11 @@ func _test_priest_headroom() -> void:
 	await get_tree().physics_frame
 
 ## Pierwsza (od lewej) kolumna mapy testu, w której stoi się na litym gruncie, ciało (2 kafle) się mieści, ale nad stopami jest mniej niż
-## `need` px, z płaskim podejściem `run` kafli z wolnym miejscem po jednej stronie. [stopy pod kładką, stopy na początku podejścia, kierunek ku kładce].
-func _low_edge(need: float, run: int) -> Array:
+## `below` px (domyślnie `need`), z płaskim podejściem `run` kafli z co najmniej `need` px nad stopami. [stopy pod kładką, stopy na początku
+## podejścia, kierunek ku kładce].
+func _low_edge(need: float, run: int, below := -1.0) -> Array:
+	if below <= 0.0:
+		below = need
 	var rows: int = level._map.size()
 	var cols: int = (level._map[0] as String).length()
 	var t := float(level.TILE)
@@ -1309,7 +1313,7 @@ func _low_edge(need: float, run: int) -> Array:
 	for r in range(3, rows):
 		for c in range(run + 1, cols - run - 1):
 			var feet := float(r) * t
-			if not stand.call(c, r) or float(level.headroom((float(c) + 0.5) * t, feet, need)) >= need:
+			if not stand.call(c, r) or float(level.headroom((float(c) + 0.5) * t, feet, need)) >= below:
 				continue
 			for dir in [-1, 1]:
 				var ok := true
@@ -1321,6 +1325,69 @@ func _low_edge(need: float, run: int) -> Array:
 				if ok:
 					return [Vector2((float(c) + 0.5) * t, feet), Vector2((float(c - dir * (run - 1)) + 0.5) * t, feet), float(dir)]
 	return []
+
+## Przeciskanie wysokich (CLEARANCE_PLAN.md D1, D2, D4) na niskiej kładce mapy testu: Wołek (`tall` squeeze) wchodzi pod nią, a jego strefa
+## trafień ma wysokość prześwitu (pocisk nad schylonym przelatuje), po wyjściu znów `hurt_h`; rozbieg szarży pod kratę 2 kafle nad podłogą —
+## Wołek się mieści (CHARGE_DUCK), Rzeźnik nie; Rzeźnik w szarży pod nią uderza w belkę i się ogłusza (`_sp` 4) przed jej kolumną.
+func _test_squeeze() -> void:
+	var dt := 1.0 / 60.0
+	check("schylanie/dane: Rzeźnik, Wołek, Podsłuchacz i Żerca się przeciskają (`tall` squeeze), potrzeba = hurt_h",
+		["rzeznik", "wolek", "podsluchacz", "zerca"].all(func(k): return EnemyDefs.tall_mode(k) == "squeeze" and is_equal_approx(EnemyDefs.tall_need(k), float(EnemyDefs.value(k, "hurt_h")))))
+	var need := float(EnemyDefs.tall_need("wolek"))
+	var edge := _low_edge(44.0, 6, need)
+	check("schylanie: mapa testu ma kładkę niższą niż Wołek (%.0f px) z podejściem na 44 px" % need, not edge.is_empty())
+	if edge.is_empty():
+		return
+	var low: Vector2 = edge[0]
+	var start: Vector2 = edge[1]
+	var dir: float = edge[2]
+	var w := _spawn("wolek", low)
+	w.set_physics_process(false)
+	for f in 4:
+		w._apply_gravity(dt)
+		w._slide()
+		await get_tree().physics_frame
+	w._squeeze_tick()
+	var hs := w.get_meta("hurt_shape") as CollisionShape2D
+	var h_low := (hs.shape as RectangleShape2D).size.y
+	var room := float(w.room_over_body(need))
+	var size_y := float((EnemyDefs.DEFS["wolek"]["size"] as Vector2).y)
+	check("schylanie/Wołek: pod kładką strefa trafień na wysokość prześwitu (D4)", h_low < need - 1.0 and is_equal_approx(h_low, maxf(room, size_y))
+		and is_equal_approx(hs.position.y, -h_low * 0.5), "strefa %.1f px, prześwit %.1f px" % [h_low, room])
+	w.global_position = start
+	w._squeeze_tick()
+	var h_free := (hs.shape as RectangleShape2D).size.y
+	check("schylanie/Wołek: po wyjściu spod kładki strefa znów %.0f px (hurt_h)" % need, is_equal_approx(h_free, need), "%.1f px" % h_free)
+	w.queue_free()
+	var run := absf(low.x - start.x) + 16.0
+	var wk := _spawn("wolek", start)
+	var rz := _spawn("rzeznik", start)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var deck := float(level.headroom(low.x, low.y, 80.0))
+	check("schylanie/szarża: rozbieg pod kładkę %.1f px — Wołek się mieści, Rzeźnik nie (CHARGE_DUCK × wysokość modelu)" % deck,
+		wk._beh._run_clear(dir, run) and not rz._beh._run_clear(dir, run))
+	wk.queue_free()
+	rz.queue_free()
+	await get_tree().physics_frame
+	var br := _spawn("rzeznik", start)
+	br.active = true
+	br._sp = 2
+	br._beh.sp_dir = dir
+	br._beh.sp_t = 1.2
+	br._beh.charge_hit = true
+	var crashed := false
+	var at := INF
+	for f in 90:
+		await get_tree().physics_frame
+		if br._sp == 4:
+			crashed = true
+			at = (br.global_position.x - low.x) * dir
+			break
+	check("schylanie/szarża: Rzeźnik w szarży pod kładkę uderza w belkę i się ogłusza przed jej kolumną (D2)", crashed and at < 0.0,
+		"sp=%d, %.1f px od kolumny kładki" % [br._sp, at])
+	br.queue_free()
+	await get_tree().physics_frame
 
 # ---------------------------------------------------------------- F4c: Rzeźnik (miniboss: sparametryzowany Wołek, szarża przez barykady)
 

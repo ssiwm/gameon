@@ -18,7 +18,9 @@ const RUN_FLOOR_DEPTH := 28.0        ## px w dół od poziomu stóp: głębiej t
 const CLIMB_WAIT := 0.4              ## s przed wyskokiem z pułapki: stoi i widać, że się zbiera
 const CLIMB_CHECK := 0.5             ## s między sprawdzeniami trasy do domu (trasa to koszt, a wyskok jest rzadki)
 const CLIMB_REACH := 120.0           ## px: tak daleko na swoim poziomie może być początek wyskoku
+const CHARGE_DUCK := 0.8             ## szarża wchodzi pod strop najwyżej tak niski względem modelu (`tall_need`); niżej — uderza w belkę (CLEARANCE_PLAN.md D2)
 const Nav := preload("res://scripts/nav.gd")
+const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 
 var sp_t := 0.0
 var sp_duration := 0.0
@@ -117,7 +119,9 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 		2:
 			sp_t -= delta
 			e.velocity.x = sp_dir * float(e._def["speed"]) * Difficulty.m("enemy_speed") * _c("mult", CHARGE_MULT)
-			if sp_t <= 0.0:
+			if _low_at(sp_dir * ((e._def["size"] as Vector2).x * 0.5 + 1.0) + e.velocity.x * delta):
+				_crash()                                      # w pędzie nie zdąży się schylić: belka kraty działa jak ściana
+			elif sp_t <= 0.0:
 				_end_charge()
 			return true
 		3:
@@ -205,7 +209,15 @@ func walk_ok(nav, from: Vector2, to: Vector2) -> bool:
 func _walkable_jump(nav, a: Vector2, b: Vector2) -> bool:
 	return e._is_step(a, b) or e.walk_off_ok(nav, a, b, float(e._def["speed"]) * Difficulty.m("enemy_speed"))
 
-## Czy przed Wołkiem jest wolna droga na rozbieg: bez ściany na całym dystansie szarży i z podłogą pod każdym kaflem (nie rozpędza się w przepaść).
+## Szarża w niską kratę albo kładkę (CLEARANCE_PLAN.md D2): kolumna `dx` px od osi z prześwitem mniejszym niż CHARGE_DUCK × wysokość modelu działa
+## na szarżę jak ściana — wysoki wróg (`tall` w enemy_defs) nie zdąży się w pędzie schylić. Wołek (32 px) mieści się pod kratą 28 px na tyle, że
+## przebiega; Rzeźnik (44 px) uderza w belkę i się ogłusza. Pieszo obaj wchodzą schyleni (enemy.gd `_squeeze_tick`).
+func _low_at(dx: float) -> bool:
+	var need := EnemyDefs.tall_need(e.kind) * CHARGE_DUCK
+	return need > 0.0 and e.headroom_at(dx, need) < need
+
+## Czy przed Wołkiem jest wolna droga na rozbieg: bez ściany i niskiego stropu (`_low_at`) na całym dystansie szarży i z podłogą pod każdym
+## kaflem (nie rozpędza się w przepaść). Za celem szarża biegnie dalej — tam ściana i niska krata ogłuszają (unik szarży).
 func _run_clear(dir: float, dist: float) -> bool:
 	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
 	var run := minf(dist, _c("max", RUN_CHECK_MAX))
@@ -215,6 +227,12 @@ func _run_clear(dir: float, dist: float) -> bool:
 		var col := hit["collider"] as Node
 		if col == null or not charge_through(col.get_parent()):
 			return false                                  # ściana, kratka albo rama okna; deski (Wołek) i zamurowanie (Rzeźnik) nie zatrzymują rozbiegu
+	var front := (e._def["size"] as Vector2).x * 0.5 + 1.0
+	var lx := 0.0
+	while lx <= run:
+		if _low_at(dir * (front + lx)):
+			return false                                  # krok co kafel trafia każdą kolumnę przed przodem ciała
+		lx += RUN_FLOOR_STEP
 	var x := RUN_FLOOR_STEP
 	while x <= run:
 		var top: Vector2 = e.global_position + Vector2(dir * x, -4.0)

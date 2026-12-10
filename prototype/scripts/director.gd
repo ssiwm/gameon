@@ -392,11 +392,12 @@ func _pick_spot(lvl: Node, near: Vector2, humans: Array, kinds: Array = []) -> V
 		return pt
 	return Vector2.ZERO
 
-## Czy grupa `kinds` stanie w `pos` (kolejni `step` px dalej, jak `spawn_at`) bez wysokiego wroga pod niską kładką albo stropem: każdy rodzaj
-## z `headroom` w enemy_defs ma nad stopami tyle wolnego miejsca (level.gd `headroom`). Grupa bez wysokich — zawsze tak.
+## Czy grupa `kinds` stanie w `pos` (kolejni `step` px dalej, jak `spawn_at`) bez wysokiego wroga pod niską kładką albo stropem: każdy rodzaj,
+## który niskie miejsca omija (`tall: "avoid"` w enemy_defs), ma nad stopami `hurt_h` px wolnego miejsca (level.gd `headroom`). Rodzaje „squeeze”
+## mogą stanąć pod kratą (schylają się). Grupa bez omijających — zawsze tak.
 static func room_ok(lvl: Node, kinds: Array, pos: Vector2, step := 14.0) -> bool:
 	for i in kinds.size():
-		var need := float((EnemyDefs.DEFS.get(String(kinds[i]), {}) as Dictionary).get("headroom", 0.0))
+		var need := EnemyDefs.tall_need(String(kinds[i])) if EnemyDefs.tall_mode(String(kinds[i])) == "avoid" else 0.0
 		if need > 0.0 and lvl.has_method("headroom") and float(lvl.headroom(pos.x + float(i) * step, pos.y, need)) < need:
 			return false
 	return true
