@@ -112,6 +112,18 @@ func _test_wall_scan() -> void:
 		Level.wall_scan(x, feet, 50.0, 60.0, 1.0, 80.0, solid)]
 	_check("wall_scan: ściana w pasie 2–14 px 40 px w prawo, kładki w pasie 20–30 się nie liczą (limit 50), w lewo krawędź siatki 40 px, limit 30, skała 3 kafle wyżej 24 px — %s" % str(got),
 		got == [40.0, 50.0, 40.0, 30.0, 24.0])
+	# z `deck` (level.gd `wall_dist`, tylko obraz): krawędź kładki zwrócona do ciała w pasie to lico — oś w kolumnie 1: płyta `-` w kolumnie 2
+	# (spód 29,2 px) w pasie 20–30 px 8 px w prawo; oś w kolumnie 2 (pod `-`): `=` w kolumnie 3 ciągnie tę samą kładkę — strop, nie lico;
+	# pas 2–14 px pod kładkami — ściana w kolumnie 5
+	var deck := func(c: int, r: int) -> float:
+		if r < 0 or r >= g.size() or c < 0 or c >= (g[0] as String).length():
+			return 0.0
+		return float(Level3D.DECK_H.get((g[r] as String)[c], 0.0))
+	var x1 := 1.5 * TILE
+	var got_d := [Level.wall_scan(x1, feet, 20.0, 30.0, 1.0, 50.0, solid, deck), Level.wall_scan(x, feet, 20.0, 30.0, 1.0, 50.0, solid, deck),
+		Level.wall_scan(x1, feet, 2.0, 14.0, 1.0, 80.0, solid, deck), Level.wall_scan(x1, feet, 20.0, 28.0, 1.0, 50.0, solid, deck)]
+	_check("wall_scan z kładkami: krawędź `-` w pasie 20–30 px 8 px w prawo, pod kładką jej ciąg dalej (`=`) to strop (limit 50), pas 2–14 ściana 56 px, pas 20–28 pod płytą (spód 29,2) — limit — %s" % str(got_d),
+		got_d == [8.0, 50.0, 56.0, 50.0])
 
 ## Znaczniki omijających niskie miejsca (`tall: "avoid"`, Level.THREAT_CHARS) na wszystkich mapach: nad stopami tyle miejsca, ile model.
 func _test_markers() -> void:

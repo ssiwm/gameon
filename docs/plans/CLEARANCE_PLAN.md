@@ -261,3 +261,17 @@ i rekwizyty 3D (słupy, beczki) — audyt E0 może je zgłosić, ale poprawki to
 - Wróg postawiony od razu pod kratą (spawn, upadek) przez ~0,2 s wystaje nad nią, zanim sprzężenie zwrotne schylania dojdzie do pozy;
   wchodząc pieszo schyla się z wyprzedzeniem drogi.
 - Pazury Żercy w zapowiedzi wchodzą ~3 px w podłogę — także bez stropu (sprzed planu); Rzeźnik w głębokim przysiadzie marszu ~1,3 px.
+
+### Poprawka po zamknięciu (1.7.828)
+
+CI PR-a #991 (zawały 1.2 i 1.3) stanęło na `clip_audit`: jedno ziarno dla wszystkich map po kolei przesuwało próbki dalszych map po każdej
+zmianie wcześniejszej. Audyt z 40 punktami na mapę (zamiast 8) znalazł na main 7 przypadków ponad próg w 4 miejscach:
+
+| Miejsce | Przypadek | Przyczyna | Poprawka |
+|---|---|---|---|
+| 1.3 (30, 39), Rzeźnik | głowa 5,2 px w kracie (strop 28 px) | deski `%` 16 px przed nim poniżej pasu sondy ściany w `_squeeze_pose` (od bioder): skłon 72°, który `_clamp_head` odkręcał do 45° | sonda od bioder w najgłębszym przysiadzie (`SQUEEZE_DROP_WALL`) — kuca; 1,4 px |
+| 1.3 przy ścianach, Rzeźnik | tułów 2,0 px w ciosie | dwunożny nie miał zestawu tułowia, fartuch ze sprężyn wychodził w wypadzie przed ścianę przy ziemi | zestaw „body” u dwunożnych, `_clamp_body` przed IK nóg i po łańcuchach sprężyn; 0,3 px |
+| 1.2 (158, 28), Podsłuchacz | głowa 4,4 px | koniec kładki na wysokości piersi — `wall_dist` pomijał pomosty | krawędź pomostu zwrócona do ciała w pasie = lico (`wall_scan` z `deck`); 0,6 px |
+| kryjówka (24, 11), Wołek, Podsłuchacz | tułów 10,8 px, głowa 6,7 / 3,9 px | następny stopień schodów przed piersią — jak wyżej | jak wyżej; tułów i głowa ≤ 0,2 px, ręce Wołka 1,9 px |
+
+Audyt: ziarno na mapę i rodzaj, płyta pomostu mierzona też bokiem na końcu kładki, `--at` / `--trace`. Po poprawce 40 punktów na mapę: 0 ponad próg.

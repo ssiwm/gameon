@@ -7,6 +7,8 @@ extends SceneTree
 ## Części: ręce (przedramię, dłoń, pazury), głowa (szyja, głowa, barki), tułów, nogi (tylko w raporcie), tasak. Stalker w osobnej sekcji
 ## „przenika” — bez progów (`phase`, liczby mówią, gdzie i jak głęboko wchodzi).
 ##   godot --headless --path prototype -s tools/clip_audit.gd [-- --md=ŚCIEŻKA] [--check] [--maps=z1_m1,z1_m3] [--kinds=wolek] [--per=8]
+## `--at=KOL,RZ[,ZWROT]` (z jedną mapą i rodzajem): tylko ten punkt (stopy na dnie kafla, zwrot ±1, bez niego oba), `--trace` — co mierzoną
+## klatkę faza, wejście części i miejsce najgłębszego punktu względem stóp (px, + w prawo i w górę), schylenie i prześwit z sondy.
 ## `--check`: FAIL, gdy u kogokolwiek poza Stalkerem ręce, głowa albo tułów wchodzą głębiej niż LIMIT px, a tasak głębiej niż LIMIT_BLADE.
 const PX := 1.8 / 22.0
 const TILE := 16.0
@@ -32,6 +34,9 @@ var _chain := PackedVector2Array()          ## px: stawy od korzenia części do
 var _chain_bone := -1                       ## kość punktu skóry (ostatnia w `_chain`) — klucz pamięci przebić początku łamanej
 var _stats := {}                            ## rodzaj → scenariusz → {n, over, max{część}, worst{część}}
 var _bad: Array = []
+var _at: Array = []                         ## `--at`: [kolumna, rząd, zwrot (0 — oba)]
+var _trace := false
+var _deep_at := {}                          ## część → px świata najgłębszego punktu w ostatnim `_measure` (`--trace`)
 
 func _process(_d: float) -> bool:
 	_frames += 1
@@ -57,8 +62,12 @@ func _process(_d: float) -> bool:
 			md = a.substr(5)
 		elif a == "--check":
 			check = true
+		elif a.begins_with("--at="):
+			var v := a.substr(5).split(",")
+			_at = [int(v[0]), int(v[1]), float(v[2]) if v.size() > 2 else 0.0]
+		elif a == "--trace":
+			_trace = true
 	var t0 := Time.get_ticks_msec()
-	_rng.seed = 87
 	for m in maps:
 		var s: GDScript = load("res://scripts/maps/%s.gd" % m)
 		_rows = s.get_script_constant_map().get("MAP", [])
@@ -103,7 +112,7 @@ func headroom_at(dx: float, limit: float) -> float:
 	return Level.room_above(int(floor((_feet.x + dx) / TILE)), _feet.y, limit, Callable(self, "solid"), Callable(self, "deck"))
 
 func wall_at(dir: float, h0: float, h1: float, limit: float) -> float:
-	return Level.wall_scan(_feet.x, _feet.y, h0, h1, dir, limit, Callable(self, "solid"))
+	return Level.wall_scan(_feet.x, _feet.y, h0, h1, dir, limit, Callable(self, "solid"), Callable(self, "deck"))
 
 ## Kafel, na którym da się stać jak w nav.gd: grunt (bryła albo pomost) pod nim i dwa wolne kafle, a nad stopami tyle miejsca pod litą skałą,
 ## ile ma ciało ruchu rodzaju (`size.y`; pomosty jednokierunkowe ciała nie zatrzymują) — Rzeźnik (36 px) nie wejdzie do kieszeni na 2 kafle.
@@ -119,6 +128,12 @@ func _no_deck(_c: int, _r: int) -> float:
 
 func _points(kind: String, per: int) -> Array:
 	var out: Array = []                     ## [scenariusz, stopy px, zwrot ±1]
+	if not _at.is_empty():
+		var at := Vector2((float(_at[0]) + 0.5) * TILE, float(int(_at[1]) + 1) * TILE)
+		for dir in [1.0, -1.0]:
+			if float(_at[2]) == 0.0 or float(_at[2]) == dir:
+				out.append(["AT", at, dir])
+		return out
 	var mark := "X" if kind == "stalker" else ""
 	for ch in Level.THREAT_CHARS:
 		if Level.THREAT_CHARS[ch] == kind:
@@ -170,7 +185,10 @@ func _settle(feet: Vector2, kind: String) -> Vector2:
 
 # ---------------------------------------------------------------- pomiar
 
+## Losowanie punktów ma ziarno na mapę i rodzaj (CLEARANCE_PLAN.md E0: „stałe ziarno”): jedno wspólne (87) przesuwało próbki wszystkich
+## dalszych map po każdej zmianie wcześniejszej — zawały 1.2 i 1.3 (PR #991) zmieniły punkty kryjówki i wyciągnęły stary przypadek.
 func _audit(map_id: String, kind: String, per: int) -> void:
+	_rng.seed = ("87/%s/%s" % [map_id, kind]).hash()
 	for pt in _points(kind, per):
 		_feet = _settle(pt[1], kind)
 		var e: Node3D = Enemy3D.new()
@@ -208,6 +226,14 @@ func _audit(map_id: String, kind: String, per: int) -> void:
 				e.call("pose", dt, "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0)
 			if f >= SETTLE and f % 3 == 0:
 				var depth := _measure(e, groups)
+				if _trace:
+					var parts := ""
+					for part in depth:
+						if float(depth[part]) > 0.05:
+							var q: Vector2 = _deep_at.get(part, _feet)
+							parts += " %s=%.1f@(%+.1f,%+.1f)" % [part, float(depth[part]), q.x - _feet.x, _feet.y - q.y]
+					print("[CLIP_TRACE] %s zwrot %+d f%d %s low=%.2f room=%.1f top=%.1f%s" % [kind, int(pt[2]), f, phase,
+						float(e.get("squeeze_low")), float(e.get("_sq_room")), float(e.get("squeeze_top")), parts])
 				for part in depth:
 					if float(depth[part]) > float((worst.get(part, [0.0]) as Array)[0]):
 						worst[part] = [float(depth[part]), phase]
@@ -289,7 +315,10 @@ func _measure(e: Node3D, groups: Dictionary) -> Dictionary:
 			var w := g * point
 			_chain = _joints(sk, g, entry[1], poses, joints)
 			_chain_bone = (entry[1] as PackedInt32Array)[(entry[1] as PackedInt32Array).size() - 1]
-			deepest = maxf(deepest, _depth(Vector2(w.x, -w.y) / PX, cache))
+			var dd := _depth(Vector2(w.x, -w.y) / PX, cache)
+			if dd > deepest:
+				deepest = dd
+				_deep_at[part] = Vector2(w.x, -w.y) / PX
 		out[part] = deepest
 	return out
 
@@ -332,7 +361,12 @@ func _depth(q: Vector2, cache: Dictionary) -> float:
 		return d
 	var v := deck(c, r)
 	if v > 0.0 and ly < v * TILE:
-		return minf(v * TILE - ly, ly if not solid(c, r - 1) else TILE)
+		var dd := minf(v * TILE - ly, ly if not solid(c, r - 1) else TILE)
+		if not solid(c - 1, r) and deck(c - 1, r) <= 0.0:              # koniec płyty: wejście bokiem (dłoń przy krawędzi stopnia)
+			dd = minf(dd, lx)
+		if not solid(c + 1, r) and deck(c + 1, r) <= 0.0:
+			dd = minf(dd, TILE - lx)
+		return dd
 	var lo := q
 	var hi := q
 	for pt in _chain:

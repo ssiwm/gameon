@@ -982,13 +982,15 @@ func headroom(x: float, feet_y: float, limit: float) -> float:
 	return room_above(int(floor(x / TILE)), feet_y, limit, _is_solid, _deck_thickness)
 
 ## Odległość (px) od `x` do lica pierwszej litej kolumny w stronę `dir` (±1), sprawdzanej w pasie `h0…h1` px nad stopami `feet_y`; własna
-## kolumna się nie liczy (stoi w niej ciało, a strop nad nim to `headroom`), pomosty też nie (cienkie i poziome). Najwyżej `limit`.
-## Widok 3D cofa nią dłonie, głowę i tasak wroga przed ścianą (enemy3d.gd `_wall_shift`: `_arm_off_wall`, `_clamp_head`, `_clamp_blade`).
+## kolumna się nie liczy (stoi w niej ciało, a strop nad nim to `headroom`). Pomost liczy się tylko krawędzią zwróconą do ciała, gdy jego
+## płyta leży w pasie: stopień schodów albo koniec kładki przed piersią (clip_audit: Wołek u stóp schodów kryjówki tułowiem 10,8 px w kracie,
+## Podsłuchacz pod końcem kładki 1.2 — 4,4 px); kładka ciągnąca się nad głową to strop. Najwyżej `limit`. Tylko obraz: widok 3D cofa nią
+## dłonie, głowę, tułów i tasak wroga (enemy3d.gd `_wall_shift`: `_arm_off_wall`, `_clamp_head`, `_clamp_body`, `_clamp_blade`).
 func wall_dist(x: float, feet_y: float, h0: float, h1: float, dir: float, limit: float) -> float:
-	return wall_scan(x, feet_y, h0, h1, dir, limit, _is_solid)
+	return wall_scan(x, feet_y, h0, h1, dir, limit, _is_solid, _deck_thickness)
 
-## `wall_dist` dla dowolnej siatki (`solid` (c, r) → bryła).
-static func wall_scan(x: float, feet_y: float, h0: float, h1: float, dir: float, limit: float, solid: Callable) -> float:
+## `wall_dist` dla dowolnej siatki (`solid` (c, r) → bryła, `deck` (c, r) → grubość pomostu w kaflach; bez `deck` pomosty się nie liczą).
+static func wall_scan(x: float, feet_y: float, h0: float, h1: float, dir: float, limit: float, solid: Callable, deck := Callable()) -> float:
 	var r_top := int(floor((feet_y - h1) / TILE))
 	var r_bot := int(floor((feet_y - maxf(h0, 0.5)) / TILE))          # wiersz podłogi (stopy na jej wierzchu) się nie liczy
 	var step := 1 if dir > 0.0 else -1
@@ -1000,6 +1002,10 @@ static func wall_scan(x: float, feet_y: float, h0: float, h1: float, dir: float,
 		for r in range(r_top, r_bot + 1):
 			if solid.call(c, r):
 				return maxf(face, 0.0)
+			if deck.is_valid():
+				var dh := float(deck.call(c, r))
+				if dh > 0.0 and float(r) * TILE <= feet_y - h0 and (float(r) + dh) * TILE >= feet_y - h1 and float(deck.call(c - step, r)) <= 0.0:
+					return maxf(face, 0.0)
 		c += step
 	return limit
 

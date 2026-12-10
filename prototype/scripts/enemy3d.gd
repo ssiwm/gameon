@@ -4229,6 +4229,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 			_tilt.position.y += _hull_penetration()
 		_tilt.position.y += _sink_y
 	_chains_above_floor()
+	if not _spring_list().is_empty():
+		_clamp_body()                 # fartuch i szata ze sprężyn po pozie: wypad ciosu kładł dół fartucha w ścianę przy ziemi
 	_squeeze_feedback()
 
 ## Łańcuchy `springs` nad podłogą także bez sprężyn (niska jakość) i jako cel sprężyn: kość, której koniec schodzi pod grunt, obraca się
@@ -4326,6 +4328,18 @@ func _prepare_clip_sets() -> void:
 	if _spec.get("crawler", false):
 		for bi in _sk.get_bone_count():
 			group[bi] = "body"                   # pełzacz: całe ciało jednym zestawem (`_pose_crawler` przesuwa biodra)
+	elif _b.has("Hips"):
+		var legs := {}                           # dwunożny: tułów (biodra, brzuch, fartuch, szata) poza rękami, głową i nogami (`_clamp_body`)
+		for side in ["Right", "Left"]:
+			if _b.has(side + "UpLeg"):
+				var stack3: Array = [_b[side + "UpLeg"]]
+				while not stack3.is_empty():
+					var bi: int = stack3.pop_back()
+					legs[bi] = true
+					stack3.append_array(Array(_sk.get_bone_children(bi)))
+		for bi in _sk.get_bone_count():
+			if not group.has(bi) and not legs.has(bi):
+				group[bi] = "body"
 	var best := {}                               ## zestaw → kierunek → [iloczyn, próbka, punkt]
 	for sample in _hull:
 		var g := String(group.get(_hull_main(sample, owner_of), ""))
@@ -4511,6 +4525,18 @@ func _clamp_head() -> void:
 			return
 		_rot_world(_b["Hips"], axis, ang)
 
+## Tułów przed ścianą: zestaw „body” otoczki dwunożnego (biodra, brzuch, fartuch, szata — bez rąk, głowy i nóg) w wypadzie ciosu wchodził
+## w ścianę przy ziemi (clip_audit: fartuch Rzeźnika 2,0 px w 1.3). Biodra cofają się o tyle, ile wchodzi (najwyżej dwa przebiegi, jak
+## `_pose_crawler`), przed IK nóg — stopy zostają na gruncie. Tylko obraz.
+func _clamp_body() -> void:
+	if not wall.is_valid() or _dead or _spec.get("phase", false):
+		return
+	for it in 2:
+		var shift := _wall_shift("body", _b["Hips"])
+		if absf(shift) < 0.05:
+			return
+		_shift_global(_b["Hips"], _sk.global_transform.basis.inverse() * Vector3((shift + signf(shift) * 0.2) * PX, 0.0, 0.0))
+
 ## O ile (px) broń w dłoni wchodzi w świat: punkty `pts` (przestrzeń kości) przy pozie dłoni `hb` (układ szkieletu) — za ścianę w stronę,
 ## w którą punkt wystaje od osi ciała, w strop nad jego kolumną, pod którym jest dłoń, albo w strop nad dłonią, gdy ostrze wychodzi z jej
 ## kolumny wyżej niż jego spód (czubek nad otwartą kolumną obok, a ostrze przez narożnik kraty), albo z góry w niską kratę obok, poniżej
@@ -4637,7 +4663,7 @@ func _squeeze_pose(p: Dictionary) -> void:
 	var drop_max := hips_h * SQUEEZE_DROP_MAX
 	if wall.is_valid():
 		var reach := body_half + arm * px_m * 0.75                     # tyle przed osią sięgnęłaby głowa w głębokim skłonie
-		if float(wall.call(1.0 if _face >= 0.0 else -1.0, hips_h * px_m, _fit_px(), reach + 1.0)) < reach:
+		if float(wall.call(1.0 if _face >= 0.0 else -1.0, hips_h * (1.0 - SQUEEZE_DROP_WALL) * px_m, _fit_px(), reach + 1.0)) < reach:
 			share = 1.0
 			drop_max = hips_h * SQUEEZE_DROP_WALL
 	var drop := minf(low * share, drop_max)
@@ -4786,6 +4812,7 @@ func _apply_biped(p: Dictionary) -> void:
 		_rot_world(_b["Spine"], Vector3.UP, deg_to_rad(BODY_YAW) * _cam_c)
 	_rot_world(_b["Head"], Vector3.BACK, lean * float(p["hk"]))
 	_clamp_head()
+	_clamp_body()
 	if not _dead and not _airborne:
 		# Korekta bioder do zasięgu obu nóg; samo ograniczenie celu IK unosiłoby podporową stopę.
 		var lower := 0.0
