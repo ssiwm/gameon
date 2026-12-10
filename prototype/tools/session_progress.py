@@ -14,6 +14,10 @@ spadające wyspy w strefach (ile, jak duże); od 1.7.505 drobnica z wykopanych p
 Sekcja „Kopanie” (DIG_LOOT_PLAN.md K0, od 1.7.601): blok `mission_end.dig` (strefa → ciosy, sekundy w strefie, metal, wybuchy, ruda,
 znajdźki, czas pierwszego ciosu i pierwszej znajdźki, wejście i liczba osób) — ile prób w ogóle wchodzi do strefy i kopie, ile to trwa
 i co daje. Cele z planu: kopanie w ≥ 40% prób, złom z rudy i pakunków na minutę w strefie ≥ złom na minutę misji.
+Od 1.7.829 (DIG_FUN_PLAN.md G0, karta celów §6): na kopiącą próbę ruda, ostrzeżenia, zawały, stemple i utracone serca od zawału,
+odsetek przerwanych zapowiedzi K3 (`aborted` / (`aborted` + `woke`)), co wyszło z kieszeni (G2: `dig_wake.pocket`), wykopana żyła
+(`vein_dug` / `vein`), domknięte strefy (`done`), najdłuższa seria szczelin (`cracks_chain`), oferty stempla (`dig_prop_offer`) i zasypani
+wrogowie (zawał stropu strefy + zawał `^` przy stemplu sztolni, G4).
 
 Sekcja „Kryjówka — ruch” (plan układu kryjówki E0, od 1.7.531): `hub_enter`, `hub_pos` (próbka co 1 s) i `hub_station` (otwarty panel) —
 długość pobytów, udział czasu na wierszach podłogi (poziomach), najdłuższe postoje (kafel × wiersz) i otwierane stanowiska.
@@ -44,6 +48,8 @@ CAMPAIGN = ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]          # level.gd CAMPAIGN
 WRECK_EVENTS = ("break", "crate", "lamp", "window", "barricade", "support", "cave", "dig_find", "dig_fall")   # DESTRUCTION_PLAN.md, dziennik sesji
 WAKE_WINDOW_S = 20.0                                       # pobudka Stalkera / elity tyle sekund po zniszczeniu liczy się jako „ściągnięta”
 DIG_SINCE = (1, 7, 601)                                    # blok `mission_end.dig` (DIG_LOOT_PLAN.md K0)
+DIG_FUN_SINCE = (1, 7, 829)                                # pomiar G0 (DIG_FUN_PLAN.md): dig_warn, dig_prop_offer, aborted, vein, done
+DIG_EVENTS = ("dig_wake", "dig_warn", "dig_prop", "dig_prop_offer", "dig_collapse", "cave", "support")
 DESTRUCTION_SINCE = (1, 7, 485)                            # pierwsze rekwizyty do rozbicia (D1) — starsze próby nie wchodzą do sekcji niszczenia
 
 
@@ -86,7 +92,7 @@ def load(args):
                 continue
             ev = e.get("ev")
             if ev == "mission_start":
-                cur = {"start": e, "end": None, "xp": [], "wreck": [], "wakes": []}
+                cur = {"start": e, "end": None, "xp": [], "wreck": [], "wakes": [], "dig": []}
             elif ev == "mission_end" and cur is not None:
                 cur["end"] = e
                 attempts.append(cur)
@@ -96,6 +102,10 @@ def load(args):
                 last_success["xp"].append(e)          # raport XP przychodzi po mission_end udanej próby
             elif ev in WRECK_EVENTS and cur is not None:
                 cur["wreck"].append(e)
+                if ev in DIG_EVENTS:
+                    cur["dig"].append(e)
+            elif ev in DIG_EVENTS and cur is not None:
+                cur["dig"].append(e)
             elif cur is not None and ((ev == "stalker" and e.get("what") == "awake") or (ev == "elite" and e.get("what") == "wake")):
                 cur["wakes"].append(float(e.get("t", 0.0)))
             elif ev == "hub_buy":
@@ -315,7 +325,58 @@ def digging(attempts):
         out[m] = {"attempts": len(rows), "entered_rate": round(entered / len(rows), 2), "dug_rate": round(dug / len(rows), 2),
                   "hits_median": med(hits), "seconds_median": med(secs), "ore": ore, "finds": finds,
                   "first_find_after_first_hit_median": med(first_find)}
+        fun = dig_fun([a for a in rows if build_version(a["start"].get("build", "")) >= DIG_FUN_SINCE])
+        if fun:
+            out[m]["fun"] = fun
     return out
+
+
+def dig_fun(rows):
+    """G0 (DIG_FUN_PLAN.md §6): na kopiącą próbę — ruda, ostrzeżenia, zawały, stemple, serca; zapowiedzi K3, kieszenie, żyła, domknięcie."""
+    digging_rows = [a for a in rows if sum(int(z.get("hits", 0)) + int(z.get("blasts", 0)) for z in (a["end"].get("dig") or {}).values())]
+    if not digging_rows:
+        return None
+    n = len(digging_rows)
+    ore = warns = aborted = woke = done = vein = vein_dug = 0
+    chains = []
+    collapses = props = offers = offers_room = hurt = crushed = cave_crushed = supports = 0
+    pockets = Counter()
+    for a in digging_rows:
+        for z in (a["end"].get("dig") or {}).values():
+            ore += int(z.get("ore", 0))
+            warns += int(z.get("warns", 0))
+            aborted += int(z.get("aborted", 0))
+            woke += int(z.get("woke", 0))
+            done += int(z.get("done", 0))
+            vein += int(z.get("vein", 0))
+            vein_dug += int(z.get("vein_dug", 0))
+            if "cracks_chain" in z:
+                chains.append(int(z["cracks_chain"]))
+        for e in a.get("dig", []):
+            ev = e.get("ev")
+            if ev == "dig_collapse":
+                collapses += 1
+                hurt += int(e.get("hurt", 0))
+                crushed += int(e.get("crushed", 0))
+            elif ev == "dig_prop":
+                props += 1
+            elif ev == "dig_prop_offer":
+                offers += 1
+                offers_room += 1 if int(e.get("room", 0)) > int(e.get("limit", 0)) else 0
+            elif ev == "dig_wake" and int(e.get("stage", 0)) == 3 and e.get("pocket"):
+                pockets[e.get("pocket")] += 1
+    for a in rows:                                       # stempel sztolni (G4): zasypani przy złamaniu, także w próbach bez kopania
+        for e in a.get("dig", []):
+            if e.get("ev") == "support":
+                supports += 1
+            elif e.get("ev") == "cave":
+                cave_crushed += int(e.get("crushed", 0))
+    return {"digging": n, "ore_per_run": round(ore / n, 1), "warns_per_run": round(warns / n, 2),
+            "collapses_per_run": round(collapses / n, 2), "props_per_run": round(props / n, 2), "hearts_lost_per_run": round(hurt / n, 2),
+            "crushed_in_zones": crushed, "aborted_rate": round(aborted / (aborted + woke), 2) if aborted + woke else None,
+            "emerged_per_run": round(woke / n, 2), "pockets": dict(pockets.most_common()), "vein_dug_rate": round(vein_dug / vein, 2) if vein else None,
+            "done_rate": round(done / n, 2), "cracks_chain_max": max(chains) if chains else None, "prop_offers": offers,
+            "prop_offers_false": offers - offers_room, "support_breaks": supports, "cave_crushed": cave_crushed}
 
 
 def print_digging(d):
@@ -328,6 +389,19 @@ def print_digging(d):
             m, r["attempts"], r["entered_rate"], r["dug_rate"], r["hits_median"], r["seconds_median"], r["ore"], r["finds"], r["first_find_after_first_hit_median"]))
         if r["attempts"] >= 10 and r["dug_rate"] < 0.4:
             print("   ! %s: kopie mniej niż 40%% prób — cel K1/K2 niespełniony" % m)
+        f = r.get("fun")
+        if f:
+            print("          G0 (od %s, kopiących %d): ruda/próbę %s, ostrzeżenia %s, zawały %s, stemple %s, serca od zawału %s (cel ≤ 0,2), zasypani w strefach %d;" % (
+                ".".join(str(x) for x in DIG_FUN_SINCE), f["digging"], f["ore_per_run"], f["warns_per_run"], f["collapses_per_run"], f["props_per_run"],
+                f["hearts_lost_per_run"], f["crushed_in_zones"]))
+            print("          zapowiedzi K3 przerwane %s (cel 0,2–0,4), wyjścia/próbę %s (cel ≤ 0,7), kieszenie %s, żyła wykopana %s, strefa domknięta %s, seria szczelin max %s;" % (
+                f["aborted_rate"], f["emerged_per_run"], f["pockets"], f["vein_dug_rate"], f["done_rate"], f["cracks_chain_max"]))
+            print("          oferty stempla %d (fałszywych — przęsło nie mogło przekroczyć limitu: %d), stempel sztolni złamany %d, zasypani tam %d" % (
+                f["prop_offers"], f["prop_offers_false"], f["support_breaks"], f["cave_crushed"]))
+            if f["hearts_lost_per_run"] > 0.2 and f["digging"] >= 10:
+                print("   ! %s: zawały zabierają %.2f serca na kopiącą próbę — bezpiecznik G1b: najpierw dłuższy `warn`, potem szerszy `span`" % (m, f["hearts_lost_per_run"]))
+            if f["prop_offers_false"]:
+                print("   ! %s: %d ofert stempla pod przęsłem, które nie może siąść (regresja B2)" % (m, f["prop_offers_false"]))
 
 
 def destruction(attempts):

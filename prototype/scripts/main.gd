@@ -1731,12 +1731,12 @@ func _dig_net_host() -> void:
 	for cut in [[Vector2(500.0, 196.0), Vector2(14.0, 4.0)], [Vector2(500.0, 228.0), Vector2(14.0, 6.0)], [Vector2(488.0, 212.0), Vector2(4.0, 18.0)],
 			[Vector2(512.0, 212.0), Vector2(4.0, 18.0)]]:
 		z2._send(cut[0], cut[1], 0.0, DigMats.Tool.BLAST)
-	# zawał stropu i stemple (kopanie P2d): w głębi DigZone1 dwa szerokie tunele (144 px, ziemia trzyma 96) — niższy na stemplu z deski,
-	# wyższy siada od razu (odliczanie ostrzeżenia skrócone, żeby stan ustał przed dołączeniem klienta B); gruz to żwir, idzie deltą
-	z1._send(Vector2(112.0, top + 104.0), Vector2(72.0, 12.0), 0.0, DigMats.Tool.BLAST)
+	# zawał stropu i stemple (kopanie P2d): w głębi DigZone1 dwa szerokie tunele (96 px, ziemia trzyma 56 od 1.7.829 — DIG_FUN_PLAN.md G1b;
+	# stempel w środku dzieli przęsło na dwa po ok. 45 px; do 1.7.827 tunele 144 px przy limicie 96) — niższy na stemplu z deski, wyższy siada od razu (odliczanie ostrzeżenia skrócone, żeby stan ustał przed dołączeniem klienta B); gruz to żwir, idzie deltą
+	z1._send(Vector2(112.0, top + 104.0), Vector2(48.0, 12.0), 0.0, DigMats.Tool.BLAST)
 	level.add_planks(1)
 	var prop_ok := String(z1.place_prop(Vector2(112.0, top + 116.0)))
-	z1._send(Vector2(112.0, top + 52.0), Vector2(72.0, 14.0), 0.0, DigMats.Tool.BLAST)
+	z1._send(Vector2(112.0, top + 52.0), Vector2(48.0, 14.0), 0.0, DigMats.Tool.BLAST)
 	z1._update_warns()
 	for w in z1.warns:
 		w[3] = 0.05
@@ -5795,11 +5795,36 @@ func _map_test() -> void:
 		if not shape_ok:
 			fails += 1
 		var dig_bad := _map_test_dig_zones(rows)
+		if not (level.chase as Dictionary).is_empty():             # G4: pościg przez stempel po finale — stempel, przejście i miejsce grupy
+			var ch: Dictionary = level.chase
+			var sc := int(ch["col"])
+			var rr: Array = ch["rows"]
+			var sp: Array = ch["spawn"]
+			var has_sup := false
+			for r in range(int(rr[0]), int(rr[1]) + 1):
+				has_sup = has_sup or (rows[r] as String)[sc] == "!"
+			var open: bool = not level._is_solid(int(sp[0]), int(sp[1])) and level._is_solid(int(sp[0]), int(sp[1]) + 1)
+			var behind := (float(sp[0]) - float(sc)) * float(ch["dir"]) < 0.0
+			print("[MAPTEST] %s: pościg po finale — stempel kol. %d %s, grupa %s z kol. %d (za stemplem: %s, na gruncie: %s)" % [id, sc,
+				"jest" if has_sup else "BRAK", str(ch["kinds"]), int(sp[0]), behind, open])
+			if not has_sup or not open or not behind:
+				dig_bad.append("G4: CHASE — stempel `!` w kol. %d w wierszach %s: %s, grupa w powietrzu na gruncie: %s, po drugiej stronie stempla: %s" % [sc,
+					str(rr), has_sup, open, behind])
 		for z in level.dig_zones():                              # strefy wydobycia (D5): rozmiar, materiał i znajdźki z ziarna
 			var zk: Array = []
 			for f in z.finds:
 				zk.append(String(f["kind0"]))
 			print("[MAPTEST] %s: %s %s %d × %d kafli, znajdziek %d %s" % [id, z.name, z.mat_key, z.tiles.x, z.tiles.y, (z.finds as Array).size(), str(zk)])
+			# G0 (DIG_FUN_PLAN.md, regresja B1 i B2): udział wtrąceń = `mix` z danych, strop strefy może siąść, a na starcie nic nie siada
+			var lim := float(DigMats.MATS[String(z.mat_key)]["span"])
+			print("[MAPTEST] %s: %s wtrącenia %.3f (mix %.2f, narożników %d), najszersze przęsło %.0f px, limit stropu %.0f px%s" % [id, z.name,
+				float(z.inc_share), float(z.mix), int(z.inc_corners), float(z.max_span()), lim, "" if bool(z.roof_ok) else " (strefa bez stropu)"])
+			if float(z.mix) > 0.0 and absf(float(z.inc_share) - float(z.mix)) > 0.05:
+				dig_bad.append("G0: %s udział wtrąceń %.3f zamiast %.2f (żyła i głazy znaczą tyle, ile mówi `mix`)" % [z.name, float(z.inc_share), float(z.mix)])
+			if lim > 0.0 and bool(z.roof_ok) and float(z.max_span()) <= lim:
+				dig_bad.append("G0: %s — najszersze możliwe przęsło %.0f px ≤ limit %.0f px: strop nigdy nie siądzie, a stempel nic nie znaczy (opcja {\"roof\": false}, jeśli celowo)" % [z.name, float(z.max_span()), lim])
+			if not (z.unstable_spans() as Array).is_empty():
+				dig_bad.append("G0: %s — w danych mapy jest już przęsło szersze niż limit (siądzie bez kopania): %s" % [z.name, str(z.unstable_spans())])
 			var ent: Dictionary = z.entrance()                   # znak strefy w 3D (kilof, urobek) stoi przy wejściu — strefa bez wejścia to błąd
 			if ent.is_empty():
 				dig_bad.append("%s bez wejścia (kafla powietrza z gruntem obok skały strefy) — znak strefy nie ma gdzie stanąć" % z.name)
@@ -5816,10 +5841,14 @@ func _map_test() -> void:
 					continue
 				var moths := get_tree().get_nodes_in_group("moths").filter(func(m: Node) -> bool: return String(m.get_meta("chamber", "")) == String(z.name))
 				var in_ch := moths.all(func(m: Node) -> bool: return cr.has_point((m as Node2D).global_position) and not bool(m.active))
+				var zi := String(z.name).trim_prefix("DigZone")
+				var crate: Node2D = level.get_node_or_null("Chamber%sCrate" % zi)
+				if String(z.chamber_kind) == "crate":                  # G2: komora ze skrzynią — bez gniazda, skrzynia w komorze
+					in_ch = moths.is_empty() and crate != null and cr.grow(2.0).has_point(crate.global_position)
 				var f0: Dictionary = (z.finds as Array)[0]
 				var f_ok := String(f0["kind0"]) == "main" and int(f0["state"]) == 1 and absf((f0["pos"] as Vector2).x - cr.get_center().x) < 4.0 					and (f0["pos"] as Vector2).y > cr.end.y and (f0["pos"] as Vector2).y < cr.end.y + 8.0
-				print("[MAPTEST] %s: %s komora %s, ćm %d (w komorze, śpią: %s), główna znajdźka %s" % [id, z.name, str(cr), moths.size(), in_ch, str(f0["pos"])])
-				if moths.size() != z.CHAMBER_MOTHS or not in_ch or not f_ok or z.chamber_breached():
+				print("[MAPTEST] %s: %s komora %s (%s), ćm %d (w komorze, śpią: %s), główna znajdźka %s" % [id, z.name, str(cr), z.chamber_kind, moths.size(), in_ch, str(f0["pos"])])
+				if (moths.size() != z.CHAMBER_MOTHS and String(z.chamber_kind) == "nest") or not in_ch or not f_ok or z.chamber_breached():
 					dig_bad.append("K5b: komora %s — ćm %d (śpią w komorze: %s), główna znajdźka w dnie i odkopana do połowy: %s, otwarta na starcie: %s" % [z.name, moths.size(), in_ch, f_ok, z.chamber_breached()])
 			var tape_zones := zs.filter(func(z: Node) -> bool: return String(z.tape) != "")    # K4: taśma zakopana w głębokiej strefie
 			for z in tape_zones:
@@ -5872,7 +5901,8 @@ func _map_test() -> void:
 		for n in get_tree().get_nodes_in_group("nests"):
 			points.append([String(n.name), n.global_position])
 		for e in get_tree().get_nodes_in_group("enemies"):
-			if not e.is_in_group("nests") and not e.is_in_group("boss") and str(e.get("kind")) not in ["skoczek", "cma", "<null>"]:
+			# skrzynia w komorze strefy wydobycia (G2) leży w zamkniętej skale — dojście tylko kopaniem
+			if not e.is_in_group("nests") and not e.is_in_group("boss") and str(e.get("kind")) not in ["skoczek", "cma", "<null>"] and not e.has_meta("chamber"):
 				points.append([String(e.name), e.global_position, 8.5 if e.get("feed_corpse") != null else 2.0])      # jedzący (T2) stoi przy ciele, nie na środku kafla
 		if level.stalker_home != Vector2.ZERO:
 			points.append(["dom Stalkera", level.stalker_home])

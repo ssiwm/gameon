@@ -18,6 +18,7 @@ const DIG_TIP_PX := 96.0             ## porada o kopaniu i skanerze (1.1): tak b
 const TIPS := [
 	["move", "{move} to move  ·  {jump} to jump  ·  hold {crouch} to sneak — sneaking is silent"],
 	["hub", "Safe room — nothing hunts you here. Read the board, spend scrap at the workshop bench ({interact}), then press {restart} to ready up"],
+	["dig_roof", "The roof is creaking — it will come down. Prop it with a support (hold {interact}: a plank or scrap) or get out from under it"],
 	["noise", "Every shot makes NOISE. Watch the meter in the top-left corner"],
 	["ford", "Water slows you and splashes — running through it is loud. Mud muffles your steps but drags you down. Something big sleeps on the bank: hold {crouch} under it. Crouched in the reeds, eyes slide past you"],
 	["camp", "A pack sleeps under the broken bridge and the gap is too wide to jump. Go up into the branches — or hold {crouch} on the bridge and they stay asleep"],
@@ -43,6 +44,7 @@ const TIPS := [
 	["grenade", "{throw} uses the selected item (grenades, mine, charge, medkit, defibrillator, scanner), {throw_next} switches. A frag or a charge hurts the squad too"],
 	["pickaxe", "Melee ({melee}) at a wall, grate or rubble swings the pickaxe — everyone carries one ({tool} any time). It is loud"],
 	["dig_scanner", "This rock face can be dug: melee ({melee}) swings the pickaxe. Metal buried in it shows on the OWL scanner (workshop) — pick it with {throw_next}, use it with {throw}"],
+	["dig_gravel", "Gravel slides: dig it out from below and the slope pours down on its own, uncovering whatever is buried in it"],
 	["firemode", "{firemode} switches the M-83 between full auto and a quiet 3-round burst"],
 	["jam", "Jammed! Tap {reload} to clear it. A dirty gun jams more often — clean it at the maintenance table in the safe room"],
 	["samples", "SAMPLES (from elites, bosses and side goals) go to the LAB bench here in the safe room ({interact}): they research parts for special weapons"],
@@ -138,6 +140,15 @@ func _collect(p: Node) -> void:
 				dig_near = true
 				break
 	_queue("dig_scanner", dig_near, false)
+	# strop trzeszczy (DIG_FUN_PLAN.md G1b): pierwsze ostrzeżenie o zawale nad głową — czym je odwołać
+	var roof_warned := false
+	var gravel_near := false
+	for z in p.get_tree().get_nodes_in_group("dig_zones"):
+		roof_warned = roof_warned or bool(z.get("local_warned"))
+		# żwir (G3): przy strefie żwiru, gdy już się w niej kopie — osypisko samo odsłania znajdźki
+		gravel_near = gravel_near or (String(z.get("mat_key")) == "gravel" and int(z.get("digs")) >= 4 and (z.rect_px() as Rect2).grow(32.0).has_point(p.global_position))
+	_queue("dig_roof", roof_warned, false)
+	_queue("dig_gravel", gravel_near, false)
 	_queue("firemode", _session > 90.0 and p.weapons != null and p.weapons.cur().burst_size > 0, true)
 	_queue("jam", p.weapons != null and int(p.weapons.jam_count) > 0, true)                  # pierwsze zacięcie (etap 4a)
 	_queue("magdrop", p.weapons != null and int(p.weapons.dropped_mags) > 0, true)

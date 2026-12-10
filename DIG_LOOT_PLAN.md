@@ -67,7 +67,8 @@ ma jednak cztery dziury:
 ## 4. Propozycja — etapy
 
 Zasady, które zostają bez zmian: symulacja 2D, rozwój tylko w 3D, strefy nigdy nie leżą na trasie do celu, anty-pułapka,
-pule bez farmienia, nagrania tylko lokalnie. **Progi zawału zostają** (decyzja z 2026-11-14).
+pule bez farmienia, nagrania tylko lokalnie. **Progi zawału zostają** (decyzja z 2026-11-14; zmieniona 2026-12-09 — przy tych progach
+zawał z kopania był niemożliwy na każdej mapie kampanii, nowe progi w `DIG_FUN_PLAN.md` G1b).
 
 ### K0 — pomiar (mały, pierwszy)
 - Zdarzenia `dig_enter` / `dig_leave` (strefa, czas) oraz w `mission_end` blok `dig` dla każdej strefy: ciosy, sekundy w strefie,

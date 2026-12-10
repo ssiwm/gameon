@@ -1,6 +1,9 @@
 # Plan: Podgra First-Person 3D Voxel Mining — Survival, Builder, Plecak i Rzemiosło
 
-Status: **zatwierdzony do realizacji — v6 po drugiej analizie zgodności z kodem** (2026-10-18).
+Status: **odłożony (2026-12-09, `DIG_FUN_PLAN.md` decyzja 4)** — Etap 0 nie ruszył; plan wymaga wyjątku od symulacji 2D i pracy
+wydajnościowej, a do Gate 0 obowiązuje zamrożenie R0 (`GATE0_PLAN.md`). Rolę kopalni w grze pełnią strefy wydobycia 2.5D
+(`DESTRUCTION_PLAN.md` D5, `DIG_LOOT_PLAN.md`, `DIG_FUN_PLAN.md`); pomysły z tego planu (sektory z kartami, łuki, lampy, wagonik) to bank
+pomysłów dla Strefy III „Kopalnia Kości”. Wcześniej: zatwierdzony do realizacji — v6 po drugiej analizie zgodności z kodem (2026-10-18).
 Prototyp interaktywny 3D: artefakt claude.ai `mine_fp3d_voxel.html` (brak kopii lokalnej; do przeniesienia do `gameon/concepts/mine_voxel/index.html` w Etapie 0).
 Podstawa kodu: stan `origin/main` **1.7.284** (35f905d) — `prototype/scripts/maps/z1_hub.gd`, `level.gd`, `lobby.gd`, `main.gd`, `scrap.gd`, `upgrades.gd`, `player.gd`, `profile.gd`, `pickup.gd`, `perks.gd`, `workshop.gd`, `workshop_ui.gd`, `mission.gd`, `actions.gd`, `audio_manifest.gd`, `view3d.gd`.
 

@@ -178,6 +178,12 @@ var sound_grid: SoundGrid
 var collapse_rects: Array = []
 ## FINALE_SPAWNS z danych mapy: [rodzaj, kolumna, wiersz podłogi] — śpiący wrogowie, których finał 1.1 wypuszcza na drogę powrotną („obudzony las”).
 var finale_spawns: Array = []
+## Pościg przez stempel po finale (DIG_FUN_PLAN.md G4, mapa: CHASE): {col — kolumna stempla, dir — strona, w którą idzie drużyna (−1 zachód),
+## rows — [od, do] wierszy przejścia, spawn — [kol, wiersz] stóp grupy, kinds — rodzaje}. Gdy po finale człowiek minie stempel w stronę
+## `dir`, dyrektor wypuszcza grupę z drugiej strony (raz na finał, tylko przy całym stemplu) — złamany stempel ją zasypuje.
+var chase: Dictionary = {}
+var chase_spawned: Array = []          ## serwer: nazwy grupy pościgu (test)
+var buried_fx := 0                     ## u każdego peera: napisów „Zasypani: N” (test)
 var backdrop: Array = []                  ## BACKDROP z danych mapy: dalekie punkty orientacyjne tła 3D (`backdrop3d.gd`); czysta kosmetyka
 var caves: Array = []                     ## CAVES z danych mapy: skalne nawisy widoku 3D (`cave3d.gd`); czysta kosmetyka
 var niches: Array = []                    ## NICHES z danych mapy: wnęki ze światłem w tylnej ścianie wnętrz (`niches3d.gd`); czysta kosmetyka
@@ -318,6 +324,8 @@ func _load(id: String) -> void:
 	_carve_dig_zones(m)
 	collapse_rects = ((m as GDScript).get_script_constant_map().get("COLLAPSE", []) as Array).duplicate()
 	finale_spawns = ((m as GDScript).get_script_constant_map().get("FINALE_SPAWNS", []) as Array).duplicate()
+	chase = ((m as GDScript).get_script_constant_map().get("CHASE", {}) as Dictionary).duplicate(true)
+	chase_spawned = []
 	backdrop = ((m as GDScript).get_script_constant_map().get("BACKDROP", []) as Array).duplicate()
 	niches = ((m as GDScript).get_script_constant_map().get("NICHES", []) as Array).duplicate()
 	steps = ((m as GDScript).get_script_constant_map().get("STEPS", []) as Array).duplicate()
@@ -641,6 +649,35 @@ func _finale_spawn_rpc(id: String) -> void:
 		var n := "Finale%d" % (i + 1)
 		if not has_node(n):
 			_add_enemy(n, String(f[0]), Vector2(float(f[1]) * TILE + TILE * 0.5, (float(f[2]) + 1.0) * TILE))
+	if NoiseMgr.is_server() and not chase.is_empty():
+		chase_spawned = []
+		_chase_watch(_cave_epoch)
+
+## Serwer, po finale (CHASE): co 0,25 s — czy ktoś z drużyny minął cały stempel w stronę `dir`; wtedy grupa z drugiej strony rusza za nim.
+## Do 1.7.827 stempel sztolni 1.1 pękał (5 razy w dziennikach), ale za drużyną nikt nie szedł i gruz nikogo nie zasypał.
+func _chase_watch(ep: int) -> void:
+	var sx := (float(chase.get("col", 0)) + 0.5) * TILE
+	var dir := float(chase.get("dir", -1))
+	var rows: Array = chase.get("rows", [0, 0])
+	var sname := ""
+	for sd in _support_defs:
+		if floori((sd["pos"] as Vector2).x / TILE) == int(chase.get("col", -1)):
+			sname = String(sd["name"])
+	while is_inside_tree() and _finale_on and ep == _cave_epoch and chase_spawned.is_empty():
+		await get_tree().create_timer(0.25).timeout
+		if not is_inside_tree() or not _finale_on or ep != _cave_epoch or sname == "" or _supports_down.has(sname):
+			return
+		for p in get_tree().get_nodes_in_group("players"):
+			var pl := p as Node2D
+			if pl == null or p.is_bot or p.dead:
+				continue
+			var r := pl.global_position.y / TILE
+			if (pl.global_position.x - sx) * dir > TILE and r >= float(rows[0]) and r <= float(rows[1]) + 1.0:
+				var sp: Array = chase["spawn"]
+				var at := Vector2((float(sp[0]) + 0.5) * TILE, (float(sp[1]) + 1.0) * TILE)
+				chase_spawned = Director.spawn_at(chase.get("kinds", ["trzosek"]), at, pl.global_position, -14.0 * dir)
+				SessionLog.event("chase", {"support": sname, "kinds": chase.get("kinds", []), "by": String(p.name), "pos": SessionLog.xy(at)})
+				return
 
 @rpc("authority", "call_local", "reliable")
 func _reset_finale_rpc(id: String) -> void:
@@ -1798,6 +1835,14 @@ func _spawn_dig_zones() -> void:
 			_add_enemy(mn, "cma", spots[k])
 			get_node(mn).set_meta("nest", DIG_ZONE.CHAMBER_NEST + i + 1)
 			get_node(mn).set_meta("chamber", dz.name)
+		var cr: Rect2 = dz.chamber_px()
+		if cr.size != Vector2.ZERO and String(dz.chamber_kind) == "crate":   # G2: cicha komora — skrzynia po górnikach przy ścianie, nie na znajdźce w dnie
+			var crate: RigidBody2D = PROP.new()
+			crate.name = "Chamber%dCrate" % (i + 1)
+			crate.kind = "crate"
+			crate.position = Vector2(cr.position.x + 9.0, cr.end.y - 1.0)
+			crate.set_meta("chamber", dz.name)                      # zamknięta w skale strefy: dojście tylko kopaniem (--maptest jej nie szuka)
+			add_child(crate)
 
 ## Każdy peer: w strefie wydobycia zmienił się stan kafli w `rc` (wykop opróżnił kafel albo reset go zasypał) — kafle wychodzą z `_dig_cells`
 ## albo do niego wracają, potem nawigacja (`rebuild_region`), siatka dźwięku i kafle mapy w okolicy od nowa.
@@ -2453,6 +2498,7 @@ func cave_in(wall_name: String) -> void:
 			crushed += 1
 	NoiseMgr.add_noise(NoiseMgr.N_GRENADE, rc.get_center(), "explosive")
 	SessionLog.event("cave", {"zone": wall_name, "crushed": crushed})
+	note_buried(crushed, rc.get_center())
 	if NoiseMgr.has_network():
 		_cave_rpc.rpc(map_id, wall_name, true)
 	else:
@@ -2487,6 +2533,28 @@ func _cave_rpc(id: String, wall_name: String, fx: bool) -> void:
 			var dist := (pl as Node2D).global_position.distance_to(rc.get_center())
 			if dist < 420.0:
 				Feel.shake(6.0 if dist < 160.0 else 3.0)
+
+## Serwer (G4): zawał (strefa „^” albo strop strefy wydobycia) zasypał `n` wrogów — napis „Zasypani: N” u ludzi w pobliżu: pułapka
+## ze stempla ma pokazać, że zadziałała.
+func note_buried(n: int, at: Vector2) -> void:
+	if not NoiseMgr.is_server() or n <= 0:
+		return
+	if NoiseMgr.has_network():
+		_buried_rpc.rpc(map_id, n, at)
+	else:
+		_buried_rpc(map_id, n, at)
+
+const BURIED_TOAST_R := 640.0           ## px: napis „Zasypani” widzi, kto jest najwyżej tak daleko od zawału
+
+@rpc("authority", "call_local", "reliable")
+func _buried_rpc(id: String, n: int, at: Vector2) -> void:
+	if id != map_id:
+		return
+	buried_fx += 1
+	for p in get_tree().get_nodes_in_group("players"):
+		if not p.is_bot and p.is_multiplayer_authority() and (p as Node2D).global_position.distance_to(at) <= BURIED_TOAST_R:
+			Msg.post("cave.buried", Msg.Ch.TOAST, tr("Buried: %d") % n, {"style": Msg.Style.SUCCESS, "ttl": 2.5, "prio": 58, "icon": "hud:plank"})
+			return
 
 ## Test map: otwiera wszystkie ściany bez efektów (maptest sprawdza osiągalność skrytek za nimi).
 func walls_total() -> int:

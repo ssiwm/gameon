@@ -74,6 +74,7 @@ const TOP_H := 55.0              ## górny rząd: hałas, cel i RUN mają wspól
 const SLOT_COLORS := [Color(0.91, 0.62, 0.22), Color(0.25, 0.72, 0.85), Color(0.86, 0.28, 0.36), Color(0.45, 0.80, 0.30)]
 const DIG_SEEN_R := 220.0          ## px: tak blisko wejścia strefy wydobycia (i bez ściany na linii wzroku) lokalny gracz „zauważa” jej znak (K5)
 const DIG_MARK_COL := Color(0.72, 0.56, 0.36)   ## znacznik strefy wydobycia na rzucie mapy (kolor urobku)
+const DIG_DONE_S := 1.6                ## s: znak wybranej strefy (G3) błyska akcentem i gaśnie
 const BOT_COLOR := Color(0.58, 0.60, 0.66)
 
 ## Horizontal bar with optional threshold ticks.
@@ -489,6 +490,8 @@ var _obj_hint: Label
 var _boss_row: VBoxContainer
 var _minimap: MiniMap                ## rzut mapy w górnym środku (zastąpił pasek kierunku)
 var _dig_seen := {}                  ## K5: strefy wydobycia, których znak lokalny gracz już widział („id poziomu/nazwa” → true)
+var _dig_lit := {}                   ## G3: strefy ze znakiem na rzucie w poprzedniej klatce (klucz jak `_dig_seen`)
+var _dig_done := {}                  ## G3: klucz → ms zegara, gdy strefa została wybrana (znak gaśnie DIG_DONE_S)
 var _toast_box: VBoxContainer        ## opis celu (podpis, tekst, podpowiedź): pokazuje się na zmianę celu, potem gaśnie
 var _toast_t := 0.0
 var _toast_sig := ""
@@ -1937,7 +1940,8 @@ func _drive_strip(m: Node) -> void:
 	_minimap.markers = mk
 
 ## K5 (DIG_LOOT_PLAN.md): wejścia stref wydobycia na rzucie mapy — od chwili, gdy lokalny gracz zobaczył znak strefy (kilof przy wejściu:
-## najwyżej DIG_SEEN_R px i bez ściany na linii wzroku), póki w strefie leży zakopana znajdźka.
+## najwyżej DIG_SEEN_R px i bez ściany na linii wzroku), póki w strefie leży cenna znajdźka (dig_zone.gd `valuable_left`; amunicja i drobnica
+## się nie liczą). G3: wybrana strefa nie znika bez słowa — znak błyska akcentem i gaśnie przez DIG_DONE_S.
 func _dig_marks(mk: Array) -> void:
 	var lvl := get_tree().get_first_node_in_group("level")
 	if lvl == null or not lvl.has_method("dig_zones"):
@@ -1955,8 +1959,22 @@ func _dig_marks(mk: Array) -> void:
 			if not space.intersect_ray(PhysicsRayQueryParameters2D.create(eye, at, 1)).is_empty():
 				continue
 			_dig_seen[key] = true
-		if int(z.buried_left()) > 0:
+		if int(z.valuable_left()) > 0:
+			_dig_lit[key] = true
+			_dig_done.erase(key)
 			mk.append({"pos": at, "kind": "dig", "label": tr("DIG"), "col": DIG_MARK_COL})
+			continue
+		if _dig_lit.has(key):
+			_dig_lit.erase(key)
+			_dig_done[key] = Time.get_ticks_msec()
+		if _dig_done.has(key):
+			var u := float(Time.get_ticks_msec() - int(_dig_done[key])) / 1000.0 / DIG_DONE_S
+			if u >= 1.0:
+				_dig_done.erase(key)
+				continue
+			var col := UiTheme.ACCENT.lerp(DIG_MARK_COL, clampf(u * 2.0, 0.0, 1.0))     # błysk akcentu, potem kolor urobku i zanik
+			col.a = 1.0 - u * u
+			mk.append({"pos": at, "kind": "dig", "label": tr("DIG"), "col": col, "done": true})
 
 ## K5: czy lokalny gracz zauważył już znak strefy `z` (test).
 func dig_seen(z: Node) -> bool:

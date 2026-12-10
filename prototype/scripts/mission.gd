@@ -85,7 +85,7 @@ var player_stats := {}
 var start_via := ""
 var stalker_woke := false      ## Stalker obudził się w tej próbie (serwer; replikowane z player_stats — wyróżnienie GHOST w pojedynkę)
 ## Raport po akcji (RESULTS_PLAN.md, result_screen.gd). Serwer liczy przy sukcesie i wysyła razem ze statystykami (`_recv_stats`):
-## {"gain": złom do banku, "bonus": [[id premii, złom]], "finds": {"parts": [id części], "samples": n, "trophy": bool},
+## {"gain": złom do banku, "bonus": [[id premii, złom]], "finds": {"parts": [id części], "samples": n, "trophy": bool, "dig": [dig_zone.gd `result_row`]},
 ##  "timeline": [[s, rodzaj, gracz]], "jobs": Scrap.last_jobs}. Pusty = raport jeszcze nie dostał danych.
 var result_info := {}
 var result_ready := {}         ## peer id → true: gracz przeczytał raport i czeka (informacja dla hosta — decyduje i tak host)
@@ -644,6 +644,15 @@ func _success() -> void:
 	print("[MISSION] SUCCESS time=%.1fs downs=%d attempts=%d" % [elapsed, downs, attempts])
 	log_end("success")
 	var finds := {"parts": Scrap.found.keys(), "samples": Scrap.samples_loot + side_samples(), "geodes": Scrap.geodes_loot, "trophy": false, "batteries": batteries}
+	var lvz := get_tree().get_first_node_in_group("level")
+	if lvz != null and lvz.has_method("dig_zones"):            # G3: wiersz strefy wydobycia w raporcie (ruszone strefy)
+		var dig_rows: Array = []
+		for z in lvz.dig_zones():
+			var dr: Dictionary = z.result_row()
+			if not dr.is_empty():
+				dig_rows.append(dr)
+		if not dig_rows.is_empty():
+			finds["dig"] = dig_rows
 	if kind != "hub" and Scrap.enabled():
 		var bonus := scrap_bonus()
 		var lv0 := get_tree().get_first_node_in_group("level")

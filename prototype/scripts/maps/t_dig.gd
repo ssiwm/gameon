@@ -24,7 +24,7 @@ const DIG_ZONES := [
 	[2, 10, 11, 17, "dirt", 7, 0.0],
 	[30, 10, 37, 15, "rock", 11, 0.35],
 	[39, 10, 46, 15, "gravel", 5, 0.0],
-	[25, 10, 28, 14, "dirt", 13, 0.0, {"wake": false, "chamber": [26, 12, 27, 13]}],
+	[25, 10, 28, 14, "dirt", 13, 0.0, {"wake": false, "chamber": [26, 12, 27, 13], "chamber_kind": "nest"}],
 ]
 
 const MAP := [

@@ -114,6 +114,10 @@ var _delivery_committed := false
 ## Pula mapy odnawia się po DIG_REFRESH udanych misjach na innych mapach — nowe ziarno (`round`), więc i nowe miejsca. Liczby do strojenia
 ## po playteście (`tools/session_progress.py`).
 const DIG_REFRESH := 3
+## Wersja rozmieszczenia znajdziek w zapisie: 2 od 1.7.829 (DIG_FUN_PLAN.md G1a — żyła z percentyla szumu przestawia geodę, G5 — głęboka
+## strefa 1.3 ze skały z żyłą). Starszy zapis dostaje przy wczytaniu nowe ziarno w każdej puli (round + 1, nic nie wykopane), jak po
+## odnowieniu — zamiast migrować indeksy znajdziek, które w nowym rozmieszczeniu znaczą co innego.
+const DIG_VER := 2
 var dig_pools: Dictionary = {}        ## klucz → {"round": int, "taken": Array[int] (indeksy znajdziek)} — zapis u hosta, sync do klientów
 var dig_since: Dictionary = {}        ## id mapy → udanych misji gdzie indziej od ostatniego wykopania tam cennej znajdźki (zapis u hosta)
 var dig_loot: Dictionary = {}         ## klucz → Array[int]: cenne znajdźki wykopane w tej misji (serwer; do puli po ekstrakcji)
@@ -1371,6 +1375,9 @@ func load_progress(path := "") -> void:
 	dig_loot.clear()
 	if ok:
 		dig_pools = _clean_pools(cfg.get_value("dig", "pools", {}) as Dictionary)
+		if int(cfg.get_value("dig", "ver", 1)) < DIG_VER:
+			for key in dig_pools:
+				dig_pools[key] = {"round": int(dig_pools[key]["round"]) + 1, "taken": []}
 		var since_in := cfg.get_value("dig", "since", {}) as Dictionary
 		for k in since_in:
 			dig_since[String(k)] = maxi(0, int(since_in[k]))
@@ -1456,6 +1463,7 @@ func save_progress(path := "") -> void:
 	cfg.set_value("workshop", "job_paid", job_paid)
 	cfg.set_value("dig", "pools", dig_pools)
 	cfg.set_value("dig", "since", dig_since)
+	cfg.set_value("dig", "ver", DIG_VER)
 	if cfg.has_section_key("workshop", "levels"):
 		cfg.erase_section_key("workshop", "levels")             # przeniesione do części (migracja w load_progress)
 	cfg.save(path)

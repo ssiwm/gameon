@@ -627,6 +627,20 @@ static func mmss(secs: float) -> String:
 	var s := int(secs)
 	return "%d:%02d" % [s / 60, s % 60]
 
+## G3 (DIG_FUN_PLAN.md): wiersz strefy wydobycia z dig_zone.gd `result_row` — „Dig zone — 4/6 · tape ✓ · geode ✓ · ore 9”.
+static func dig_row_text(dr: Dictionary) -> String:
+	var parts: Array[String] = [_tr("Dig zone — %d/%d") % [int(dr.get("out", 0)), int(dr.get("total", 0))]]
+	match int(dr.get("tape", 0)):
+		2:
+			parts.append(_tr("tape ✓"))
+		3:
+			parts.append(_tr("tape destroyed"))
+	if int(dr.get("geode", 0)) == 2:
+		parts.append(_tr("geode ✓"))
+	if int(dr.get("ore", 0)) > 0:
+		parts.append(_tr("ore %d") % int(dr["ore"]))
+	return " · ".join(parts)
+
 ## Czysty model raportu z `ctx` (collect). Teksty już przetłumaczone; czasy etapów wyliczone (kafelki, awanse, znaleziska, koniec).
 ## Model trzyma dane obu warstw: skrót (kafelki, sumy, chipy XP, tytuły wyróżnień) i Szczegóły (wiersze rozbicia, uzasadnienia, stopka).
 static func build_model(ctx: Dictionary) -> Dictionary:
@@ -823,6 +837,10 @@ static func build_model(ctx: Dictionary) -> Dictionary:
 			finds.append({"text": _tr("+%d geode for the lab") % int(fi["geodes"]), "stamp": false, "color": UiTheme.TEXT})
 		if int(fi.get("batteries", 0)) > 0:
 			finds.append({"text": "× %d" % int(fi["batteries"]), "icon": HUD_ICON % "battery", "stamp": false, "color": UiTheme.TEXT})
+		for dr in Array(fi.get("dig", [])):                         # G3: strefa wydobycia — ile cennych wyjęto, taśma, geoda, ruda
+			var drd: Dictionary = dr
+			var whole: bool = int(drd.get("total", 0)) > 0 and int(drd.get("out", 0)) >= int(drd.get("total", 0))
+			finds.append({"text": dig_row_text(drd), "stamp": false, "color": UiTheme.ACCENT if whole else UiTheme.TEXT})
 		if bool(fi.get("trophy", false)):
 			finds.append({"text": _tr("TROPHY WEAPON UNLOCKED"), "stamp": false, "color": UiTheme.ACCENT})
 		var gains: Dictionary = ctx["gains"]

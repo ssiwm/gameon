@@ -202,7 +202,7 @@ func _claw_k3c() -> void:
 		if not shots.is_empty() and int(mole._sp) < 0 and t > 1.0 + 1.4 * float(2 - shots.size()):
 			await _shot(String(shots.pop_front()), Callable(), 0.05)       # w oknie: pętla `dig` w trakcie kopania
 		max_up = maxf(max_up, cell.y + 8.0 - mole.global_position.y)
-	info("K3c: po %.1f s — Łupacz %s, wyrw %d, w górę %.0f px, HP gracza %d → %d" % [t, str(mole.global_position.round()), int(mole._beh.digs), max_up, hp0, player.hp])
+	info("K3c: po %.1f s — Łupacz %s, wyrw %d, w górę %.0f px, HP gracza %d → %d, zawałów %d, żyła %d" % [t, str(mole.global_position.round()), int(mole._beh.digs), max_up, hp0, player.hp, rock.collapses, rock.inc_corners])
 	check("K3c: przekopał się (wyrw %d, skały mniej o %d narożników, kopanie widać w `_sp`)" % [int(mole._beh.digs), solid0 - _solid_count(rock)],
 		int(mole._beh.digs) >= 6 and _solid_count(rock) < solid0 and dug_seen)
 	check("K3c: dotarł do gracza na wierzchu i uderzył w %.1f s (bez porzucenia celu)" % t, player.hp < hp0 and t < 40.0)
@@ -753,7 +753,7 @@ func _undermine_l3() -> void:
 	var stock0: int = level.plank_stock
 	level.plank_stock = 0
 	var rr: Rect2 = rock.rect_px()
-	var gx := rr.position.x + 64.0                                         # chodnik 112 px, wejście strefy z lewej (wall_x 488)
+	var gx := rr.position.x + 64.0                                         # chodnik 96 px (G1b: poniżej przęsła skały 112 px), wejście z lewej (wall_x 488)
 	var floor_y := rr.end.y - 6.0
 	# podkop nad celem
 	var mole = await _undermine_setup(gx, floor_y)
@@ -878,12 +878,12 @@ func _undermine_l3() -> void:
 	_place_player(Vector2(2.5 * 16.0, TOP - 2.0))
 	await _frames(0.2)
 
-## Chodnik 112 px w skale przy dnie strefy, gracz w nim, zanurzony Łupacz (L3).
+## Chodnik 96 px w skale przy dnie strefy, gracz w nim, zanurzony Łupacz (L3).
 func _undermine_setup(gx: float, floor_y: float) -> Node2D:
 	rock.reset_to(PackedByteArray())
 	level.clear_pickups()
 	await _frames(0.1)
-	rock.apply_dig(Vector2(gx, floor_y - 9.0), Vector2(56.0, 9.0), 2.0, DigMats.Tool.BLAST)
+	rock.apply_dig(Vector2(gx, floor_y - 9.0), Vector2(48.0, 9.0), 2.0, DigMats.Tool.BLAST)
 	_place_player(Vector2(gx + 36.0, floor_y - 2.0))
 	player.hp = player.MAX_HP
 	await _frames(0.4)
@@ -1332,17 +1332,23 @@ func _materials() -> void:
 	# skała: w DigZone2 szukamy miejsca z samą skałą i miejsca z żyłą (wtrącenia z ziarna strefy)
 	var rock_x := INF
 	var vein_x := INF
+	var vein_best := 0                                   # od G1a żyła to plamy o udziale `mix`: miejsce z największą liczbą narożników żyły w wyrwie
 	var rr: Rect2 = rock.rect_px()
 	var x := rr.position.x + 12.0
 	while x < rr.end.x - 12.0:
-		var m: int = rock._rock_in(rock.cut_rect(Vector2(x, TOP - 9.0), Vector2.DOWN), DigMats.Tool.PICK)
+		var cr: Rect2 = rock.cut_rect(Vector2(x, TOP - 9.0), Vector2.DOWN)
+		var m: int = rock._rock_in(cr, DigMats.Tool.PICK)
 		if m == DigMats.code("rock") and rock_x == INF:
 			rock_x = x
-		elif m == DigMats.code("vein") and vein_x == INF and (rock_x == INF or absf(x - rock_x) > 24.0):
+		elif m == DigMats.code("vein") and (rock_x == INF or absf(x - rock_x) > 24.0) and _vein_in(rock, cr) > vein_best:
+			vein_best = _vein_in(rock, cr)
 			vein_x = x
 		x += 4.0
 	info("DigZone2: sama skała pod x %.0f, żyła pod x %.0f" % [rock_x, vein_x])
 	check("strefa skały ma i skałę, i żyłę z ziarna", rock_x != INF and vein_x != INF)
+	# G1a (DIG_FUN_PLAN.md B1): udział żyły = `mix` z danych mapy (percentyl szumu), nie przypadek progu
+	check("G1a: żyła to %.3f narożników skały DigZone2 (mix %.2f, %d narożników), ziemia bez wtrąceń (%d)" % [rock.inc_share, rock.mix, rock.inc_corners, zone.inc_corners],
+		absf(float(rock.inc_share) - float(rock.mix)) < 0.01 and int(rock.inc_corners) > 200 and int(zone.inc_corners) == 0)
 	# maczeta na skale: nic, a wybór narzędzia daje kilof
 	var wc: Node = player.weapons
 	var melee0: int = wc.melee_id
@@ -1996,6 +2002,19 @@ func _pools() -> void:
 # ---------------------------------------------------------------- 11b. wartość nagrody i pomiar (DIG_LOOT_PLAN.md K0 + K1)
 
 ## Narożniki żyły, które są jeszcze skałą (gęstość ≥ ISO) — ruda do wykopania.
+## Narożniki żyły w skale we wnętrzu prostokąta `r` (jak `_rock_in`).
+func _vein_in(z: Node2D, r: Rect2) -> int:
+	var vein := DigMats.code("vein")
+	var a: Vector2 = (r.position - z.global_position) / DigZone.CELL + Vector2(1, 1)
+	var b: Vector2 = (r.end - z.global_position) / DigZone.CELL + Vector2(1, 1)
+	var n := 0
+	for j in range(roundi(a.y) + 1, roundi(b.y)):
+		for i in range(roundi(a.x) + 1, roundi(b.x)):
+			var k: int = j * z._w + i
+			if z._fixed[k] == 0 and z._m[k] == vein and z._d[k] >= DigZone.ISO:
+				n += 1
+	return n
+
 func _vein_solid(z: Node2D) -> int:
 	var vein := DigMats.code("vein")
 	var n := 0
@@ -2032,8 +2051,17 @@ func _loot_k1() -> void:
 	var rm: Array = zone._resolve_find(DigZone.FIND_MAIN)
 	var rg: Array = zone._resolve_find(DigZone.FIND_GEODE)
 	info("główna znajdźka daje %s, geoda %s" % [str(rm), str(rg)])
-	check("K1: główna znajdźka daje część broni albo próbkę (gdy części nie ma), geoda — geodę do pracowni (K4)",
-		(rm[0] == "part" or rm[0] == "sample") and rg == ["geode", 0, 1])
+	check("K1: główna znajdźka daje część broni albo zapas (gdy części nie ma), geoda — geodę do pracowni (K4)",
+		(rm[0] == "part" or rm[0] == "sample" or rm[0] == "scrap") and rg == ["geode", 0, 1])
+	# G1c: wszystkie części już są — bez broni specjalnej duży pakunek złomu zamiast próbki, z bronią specjalną próbka do pracowni
+	var found0: Dictionary = Scrap.found.duplicate()
+	for id in Scrap.find_candidates():
+		Scrap.found[id] = true
+	var lab: bool = Scrap.has_lab_weapon()
+	var rf: Array = zone._resolve_find(DigZone.FIND_MAIN)
+	Scrap.found = found0
+	check("G1c: komplet części — główna znajdźka daje %s (broń specjalna: %s; pakunek %d–%d złomu albo próbka)" % [str(rf), lab, DigZone.FIND_MAIN_SCRAP.x, DigZone.FIND_MAIN_SCRAP.y],
+		(not lab and rf[0] == "scrap" and int(rf[2]) >= DigZone.FIND_MAIN_SCRAP.x and int(rf[2]) <= DigZone.FIND_MAIN_SCRAP.y) or (lab and rf == ["sample", 0, 1]))
 	# geoda odkopana: geoda w łupie misji (otwierana w pracowni, K4), bez przedmiotu na ziemi; w łupie puli jak każda cenna znajdźka
 	var smp0: int = Scrap.geodes_loot
 	var items0 := _items().size()
@@ -2210,6 +2238,7 @@ func _signals_k2() -> void:
 	level.reset_breakables()
 	await _frames(0.1)
 	check("K2: wipe zasypuje szczelinę", zone.crack == Vector2i(-1, -1) and zone.crack_px() == Vector2.INF)
+	await _crack_chain_g3(space)
 	zone.cracks_on = false
 	# ślad na ścianie i głębokość na skanerze: wykop 2 kafle od zakopanej znajdźki — znajdźka zostaje w ziemi, ale w ścianie widać jej róg
 	var f: Dictionary = {}
@@ -2305,10 +2334,30 @@ func _wake_k3() -> void:
 	var zr: Rect2 = zone.rect_px()
 	var pp0: Vector2 = player.global_position
 	zone.wakes_on = true
-	check("K3: progi %d / %d / %d, na 1.3 Ślepiec, gdzie indziej Łupacz" % [DigZone.WAKE_SCRATCH, DigZone.WAKE_NEAR, DigZone.WAKE_EMERGE],
-		DigZone.wake_stage_for(DigZone.WAKE_SCRATCH - 1) == 0 and DigZone.wake_stage_for(DigZone.WAKE_SCRATCH) == 1
-		and DigZone.wake_stage_for(DigZone.WAKE_NEAR) == 2 and DigZone.wake_stage_for(DigZone.WAKE_EMERGE) == 3
+	var wt: Vector3i = zone.wake_t
+	check("K3: progi strefy %d / %d / %d, na 1.3 Ślepiec, gdzie indziej Łupacz" % [wt.x, wt.y, wt.z],
+		DigZone.wake_stage_for(wt.x - 1, wt) == 0 and DigZone.wake_stage_for(wt.x, wt) == 1
+		and DigZone.wake_stage_for(wt.y, wt) == 2 and DigZone.wake_stage_for(wt.z, wt) == 3
 		and DigZone.wake_kinds("z1_m3") == ["slepiec"] and DigZone.wake_kinds("z1_m1") == ["lupacz"])
+	# G2: progi i kieszeń z ziarna strefy i numeru odnowienia — w przedziale, różne w różnych odnowieniach, wszystkie rodzaje kieszeni
+	var r0: int = zone.find_round
+	var seen_t := {}
+	var seen_p := {}
+	var t_ok := true
+	for r in 40:
+		zone.find_round = r
+		zone._plan_wake()
+		var t: Vector3i = zone.wake_t
+		seen_t[t.x] = true
+		seen_p[zone.pocket] = int(seen_p.get(zone.pocket, 0)) + 1
+		t_ok = t_ok and t.x >= DigZone.WAKE_SCRATCH_RANGE.x and t.x <= DigZone.WAKE_SCRATCH_RANGE.y and t.y == t.x + DigZone.WAKE_NEAR_GAP \
+			and t.z == t.y + DigZone.WAKE_EMERGE_GAP
+	zone.find_round = r0
+	zone._plan_wake()
+	check("G2: progi z ziarna w przedziale %s (%d różnych w 40 odnowieniach), kieszenie %s" % [str(DigZone.WAKE_SCRATCH_RANGE), seen_t.size(), str(seen_p)],
+		t_ok and seen_t.size() >= 4 and seen_p.has("mole") and seen_p.has("trzoski") and seen_p.has("empty"))
+	zone.pocket = "mole"                                    # główny przebieg: Łupacz; para Trzosków i pusta wnęka niżej
+	wt = zone.wake_t
 	# prawdziwy cios liczy się do budzenia; wyłączone (testy liczby ciosów) — nie
 	var d0: Dictionary = zone.melee_dig(space, Vector2(zr.position.x + 24.0, TOP - 9.0), Vector2.DOWN, 24.0, DigMats.Tool.PICK)
 	var h1: float = zone.wake_hits
@@ -2327,34 +2376,39 @@ func _wake_k3() -> void:
 		bool(spot[1]) and float(spot[2]) == 1.0 and sp.x > cx + 18.0 and zone.solid_at_px(sp) and absf(sp.y + DigZone.WAKE_POCKET.y - feet.y) < 0.5)
 	var spot_l: Array = zone.wake_spot(feet, Vector2.LEFT)
 	check("K3: cios w lewo — kieszeń po lewej (%s)" % str((spot_l[0] as Vector2).round()), float(spot_l[2]) == -1.0 and (spot_l[0] as Vector2).x < cx - 18.0)
-	# zapowiedzi: drapanie na WAKE_SCRATCH, cisza wcześniej
+	# zapowiedzi: drapanie na progu strefy, cisza wcześniej
 	var fx0: int = zone.wake_fx
-	while zone.wake_hits < float(DigZone.WAKE_SCRATCH - 1):
+	while zone.wake_hits < float(wt.x - 1):
 		zone._wake_hit(feet, Vector2.RIGHT)
 	var quiet_ok: bool = zone.wake_stage == 0 and zone.wake_fx == fx0
 	zone._wake_hit(feet, Vector2.RIGHT)
 	await _frames(0.05)
-	check("K3: przed progiem cisza, na %d. ciosie drapanie u każdego peera (etap %d, efektów %d)" % [DigZone.WAKE_SCRATCH, zone.wake_stage, zone.wake_fx - fx0],
+	check("K3: przed progiem cisza, na %d. ciosie drapanie u każdego peera (etap %d, efektów %d)" % [wt.x, zone.wake_stage, zone.wake_fx - fx0],
 		quiet_ok and zone.wake_stage == 1 and zone.wake_fx == fx0 + 1 and zone.wake_fx_last == 1)
 	player.global_position = feet
 	check("K3: kopiący blisko strefy dostaje napis „coś drapie”", Msg.has("dig.wake.%s" % zone.name))
 	var guard1: float = player.dig_guard_side(player)
-	# cisza: licznik spada, zapowiedź gaśnie WAKE_DROP ciosów pod progiem, następna seria zapowiada od nowa
-	zone.wake_quiet = DigZone.WAKE_CALM + 0.1
-	zone._tick_wake(DigZone.WAKE_DECAY * float(DigZone.WAKE_DROP + 1))
+	# cisza: licznik spada, zapowiedź gaśnie WAKE_DROP ciosów pod progiem, następna seria zapowiada od nowa. G2: przerwa ok. 14 s wystarcza
+	var calm_s := 0.0
+	while zone.wake_stage > 0 and calm_s < 30.0:
+		zone._tick_wake(0.1)
+		calm_s += 0.1
 	var calm_stage: int = zone.wake_stage
 	var calm_hits: float = zone.wake_hits
+	var ab: Dictionary = SessionLog.dig_summary().get(String(zone.name), {})
+	check("G2: drapanie gaśnie po %.1f s ciszy (do 16 s; do 1.7.827 — 36 s), dziennik `aborted` %s" % [calm_s, str(ab.get("aborted", "-"))],
+		calm_stage == 0 and calm_s <= 16.0 and calm_s >= DigZone.WAKE_CALM and int(ab.get("aborted", 0)) == 1)
 	var guard0: float = player.dig_guard_side(player)
 	fx0 = zone.wake_fx
 	while zone.wake_stage == 0:
 		zone._wake_hit(feet, Vector2.RIGHT)
 	check("K3: w ciszy licznik spada (%.1f), zapowiedź gaśnie, kolejna seria drapie znów (efektów %d)" % [calm_hits, zone.wake_fx - fx0],
-		calm_stage == 0 and calm_hits < float(DigZone.WAKE_SCRATCH - DigZone.WAKE_DROP) and zone.wake_stage == 1 and zone.wake_fx == fx0 + 1)
+		calm_stage == 0 and calm_hits < float(wt.x - DigZone.WAKE_DROP) and zone.wake_stage == 1 and zone.wake_fx == fx0 + 1)
 	check("K3: bot pilnuje strony czoła, gdy dowódca kopie przy drapaniu (%.0f), bez drapania nie (%.0f)" % [guard1, guard0], guard1 == 1.0 and guard0 == 0.0)
 	while zone.wake_stage < 2:
 		zone._wake_hit(feet, Vector2.RIGHT)
 	await _frames(0.05)
-	check("K3: na %d. ciosie bliżej (etap 2, efekt %d)" % [DigZone.WAKE_NEAR, zone.wake_fx_last], zone.wake_stage == 2 and zone.wake_fx_last == 2 and int(zone.wake_hits) == DigZone.WAKE_NEAR)
+	check("K3: na %d. ciosie bliżej (etap 2, efekt %d)" % [wt.y, zone.wake_fx_last], zone.wake_stage == 2 and zone.wake_fx_last == 2 and int(zone.wake_hits) == wt.y)
 	# wyjście: kopiący poza strefą (wrogowie idą na miejsce ostatniego ciosu, nie na gracza)
 	_place_player(Vector2(2.5 * 16.0, TOP - 2.0))
 	var solid0: int = _solid_count(zone)
@@ -2371,7 +2425,7 @@ func _wake_k3() -> void:
 			where.append(e.global_position.round())
 			ok_out = ok_out and e.view_info().has("burrow_time") and e._facing == -1.0 and not e.winding
 			ok_out = ok_out and zr.grow(2.0).has_point(e.global_position) and not zone.solid_at_px(e.global_position + Vector2(0, -7))
-	check("K3: na %d. ciosie z kieszeni wychodzi jeden Łupacz przodem do kopiącego (%s)" % [DigZone.WAKE_EMERGE, str(where)],
+	check("K3: na %d. ciosie z kieszeni wychodzi jeden Łupacz przodem do kopiącego (%s)" % [wt.z, str(where)],
 		ok_out and _solid_count(zone) < solid0 and not zone.solid_at_px(sp) and zone.wake_fx_last == 3)
 	await _shot("k3_emerge", Callable(), 0.4)
 	await _frames(0.4)
@@ -2402,6 +2456,44 @@ func _wake_k3() -> void:
 	zone.reset_to(PackedByteArray())
 	await _frames(0.1)
 	check("K3: wipe — strefa znów może obudzić", zone.wake_stage == 0 and zone.wake_hits == 0.0 and zone.wake_spawned.is_empty())
+	# G2: para Trzosków z kieszeni
+	zone.apply_dig(Vector2(cx, TOP + 22.0), Vector2(18.0, 14.0), 0.0, DigMats.Tool.BLAST)
+	zone.pocket = "trzoski"
+	while zone.wake_stage < 3:
+		zone._wake_hit(feet, Vector2.RIGHT)
+	await _frames(0.1)
+	var pair: Array = zone.wake_spawned.duplicate()
+	var pair_ok := pair.size() == 2
+	for n in pair:
+		var e := level.get_node_or_null(String(n)) as Node2D
+		pair_ok = pair_ok and e != null and String(e.kind) == "trzosek" and bool(e.active)
+	check("G2: kieszeń z parą Trzosków — wychodzą dwa (%s), efekt wyjścia %d" % [str(pair), zone.wake_fx_last], pair_ok and zone.wake_fx_last == 3)
+	for n in pair:
+		var e := level.get_node_or_null(String(n))
+		if e != null:
+			e.queue_free()
+	zone.reset_to(PackedByteArray())
+	await _frames(0.1)
+	# G2: pusta wnęka — nikt nie wychodzi, wypada pakunek i bateria, napis o szczurach
+	zone.apply_dig(Vector2(cx, TOP + 22.0), Vector2(18.0, 14.0), 0.0, DigMats.Tool.BLAST)
+	zone.pocket = "empty"
+	var items0 := _items().size()
+	_place_player(feet)
+	SessionLog.mission_start({"map": level.map_id, "test": "dig_g2"})
+	while zone.wake_stage < 3:
+		zone._wake_hit(feet, Vector2.RIGHT)
+	await _frames(0.2)
+	var kinds_out: Array = _items().slice(items0).map(func(it: Node) -> String: return String(it.get("kind")))
+	var er: Dictionary = SessionLog.dig_summary().get(String(zone.name), {})
+	check("G2: pusta wnęka — nikt nie wychodzi (%d), wypada %s, napis, dziennik empty %s / woke %s" % [zone.wake_spawned.size(), str(kinds_out),
+		str(er.get("empty", "-")), str(er.get("woke", "-"))],
+		zone.wake_spawned.is_empty() and kinds_out.has("battery") and (kinds_out.has("scrap") or not Scrap.enabled()) and Msg.has("dig.wake.%s" % zone.name)
+		and int(er.get("empty", 0)) == 1 and not er.has("woke"))
+	SessionLog.mission_end({"result": "test"})
+	level.clear_pickups()
+	zone.reset_to(PackedByteArray())
+	await _frames(0.1)
+	zone._plan_wake()
 	zone.wakes_on = false
 	player.hp = player.MAX_HP
 	_place_player(pp0)
@@ -2444,16 +2536,125 @@ func _minimap_k5() -> void:
 	var kept: bool = marked.call()
 	info("K5: daleko widziany %s / znacznik %s, blisko %s / %s, po odejściu znacznik %s" % [far_seen, far_mark, near_seen, near_mark, kept])
 	check("K5: znacznik dopiero po zobaczeniu znaku z bliska i zostaje po odejściu", not far_seen and not far_mark and near_seen and near_mark and kept)
-	check("K5: zakopanych znajdziek w strefie %d" % zone.buried_left(), zone.buried_left() > 0)
-	for f in zone.finds:
-		f["state"] = DigZone.Find.OUT
-	await _frames(0.2)
-	check("K5: strefa bez zakopanych znajdziek znika z rzutu mapy", zone.buried_left() == 0 and not marked.call())
+	check("K5: cennych znajdziek w strefie %d (zakopanych razem %d)" % [zone.valuable_left(), zone.buried_left()], zone.valuable_left() > 0)
+	# G3: domknięcie — ostatnia cenna wychodzi jak odkopana (`_spawn_find`): napis u wszystkich raz, dziennik, wiersz raportu; znak gaśnie z akcentem
+	SessionLog.enabled = true
+	SessionLog.dir = LOG_DIR
+	SessionLog.mission_start({"map": level.map_id, "test": "dig_done"})
+	var last := -1
+	for k in zone.finds.size():
+		if DigZone.valuable(zone.finds[k]):
+			last = k
+	for k in zone.finds.size():
+		if k != last and DigZone.valuable(zone.finds[k]):
+			zone.finds[k]["state"] = DigZone.Find.OUT
+	await _frames(0.1)
+	var lit: bool = marked.call()
+	var fx0: int = zone.done_fx
+	zone.hits = maxi(zone.hits, 1)
+	zone.finds[last]["state"] = DigZone.Find.OUT
+	zone._spawn_find(last, zone.finds[last]["pos"], DigMats.Tool.PICK)
+	await _frames(0.15)
+	var fading: Array = (hud._minimap.markers as Array).filter(func(k: Dictionary) -> bool: return String(k["kind"]) == "dig" and bool(k.get("done", false)))
+	var row: Dictionary = zone.result_row()
+	var txt := String(preload("res://scripts/result_screen.gd").dig_row_text(row))
+	check("G3: ostatnia cenna znajdźka — napis „strefa wybrana” (%d → %d), znak KOP gaśnie z akcentem (%d, alfa %.2f), raport „%s”" % [fx0, zone.done_fx,
+		fading.size(), (fading[0]["col"] as Color).a if not fading.is_empty() else -1.0, txt],
+		lit and zone.done_fx == fx0 + 1 and zone.valuable_left() == 0 and fading.size() == 1 and int(row.get("total", 0)) > 0
+		and int(row["out"]) == int(row["total"]) and txt.begins_with(tr("Dig zone — %d/%d") % [int(row["out"]), int(row["total"])]))
+	zone._check_done()
+	check("G3: napis „strefa wybrana” raz na strefę (%d)" % zone.done_fx, zone.done_fx == fx0 + 1)
+	await _frames(hud.DIG_DONE_S + 0.2)
+	check("K5: wybrana strefa znika z rzutu mapy po zgaśnięciu znaku", not marked.call())
+	SessionLog.mission_end({"result": "test"})
+	var ends := _log_events("mission_end")
+	var dsum: Dictionary = ((ends[-1] as Dictionary).get("dig", {}) as Dictionary).get(String(zone.name), {}) if not ends.is_empty() else {}
+	check("G3: dziennik mission_end.dig — done %s" % str(dsum.get("done", "-")), int(dsum.get("done", 0)) == 1)
+	SessionLog.enabled = false
+	level.clear_pickups()
+	var rs := preload("res://scripts/result_screen.gd")
+	check("G3: wiersz raportu — taśma, geoda, ruda (%s | %s)" % [rs.dig_row_text({"out": 4, "total": 6, "tape": 2, "geode": 2, "ore": 9}),
+		rs.dig_row_text({"out": 1, "total": 3, "tape": 3, "geode": 1, "ore": 0})],
+		rs.dig_row_text({"out": 4, "total": 6, "tape": 2, "geode": 2, "ore": 9}).split(" · ").size() == 4
+		and rs.dig_row_text({"out": 1, "total": 3, "tape": 3, "geode": 1, "ore": 0}).split(" · ").size() == 2)
 	zone.reset_to(PackedByteArray())
 	(hud._dig_seen as Dictionary).clear()
 	_place_player(pp0)
 	level.reset_breakables()
 	await _frames(0.1)
+
+## G3: seria szczelin w chodniku — cztery doły w ziemi, cios w bok w świeżą ścianę każdego: szczelina w kęsie przy celowniku, kęs ×2 → ×2,5 →
+## ×3 (strop), cios obok zeruje serię, przerwa dłuższa niż CRACK_GAP też; efekt u każdego peera dostaje stopień serii (dźwięk o pół tonu wyżej).
+func _crack_chain_g3(space: PhysicsDirectSpaceState2D) -> void:
+	var zr: Rect2 = zone.rect_px()
+	var pits: Array[float] = []
+	for i in 4:
+		pits.append(zr.position.x + 24.0 + 36.0 * float(i))
+		zone.apply_dig(Vector2(pits[i], TOP + 16.0), Vector2(6.0, 16.0), 2.0, DigMats.Tool.BLAST)
+	await _frames(0.15)
+	SessionLog.enabled = true
+	SessionLog.dir = LOG_DIR
+	SessionLog.mission_start({"map": level.map_id, "test": "crack_chain"})
+	var chains: Array = []
+	var fx_chains: Array = []
+	var sizes_ok := true
+	var sizes := []
+	for i in 4:
+		var o := Vector2(pits[i], TOP + 23.0)
+		var pv: Array = _aim_crack(space, o, Vector2.RIGHT)
+		var d: Dictionary = zone.melee_dig(space, o, Vector2.RIGHT, 24.0, DigMats.Tool.PICK)
+		chains.append(int(d.get("chain", -1)))
+		fx_chains.append(int(zone.fx_last.get("chain", -1)))
+		if pv.is_empty() or d.is_empty():
+			sizes_ok = false
+			continue
+		var want := minf((pv[2] as Rect2).size.y * DigZone.chain_mult(i + 1), (pv[0] as Rect2).size.y)
+		sizes.append("%.0f→%.0f" % [(pv[2] as Rect2).size.y, (d["bite"] as Rect2).size.y])
+		sizes_ok = sizes_ok and (d["bite"] as Rect2).size.y >= want - 0.5
+		await _frames(0.05)
+	check("G3: seria szczelin %s (efekt %s), kęs ×2 → ×2,5 → ×3 w granicach wyrwy (%s)" % [str(chains), str(fx_chains), ", ".join(sizes)],
+		chains == [1, 2, 3, 4] and fx_chains == chains and sizes_ok and DigZone.chain_mult(4) == 3.0)
+	# cios obok szczeliny zeruje serię
+	zone._set_crack(Vector2i(-1, -1))
+	var d0: Dictionary = zone.melee_dig(space, Vector2(pits[0], TOP + 23.0), Vector2.LEFT, 24.0, DigMats.Tool.PICK)
+	var after_miss: int = zone.crack_streak
+	await _frames(0.05)
+	_aim_crack(space, Vector2(pits[1], TOP + 23.0), Vector2.LEFT)
+	var d1: Dictionary = zone.melee_dig(space, Vector2(pits[1], TOP + 23.0), Vector2.LEFT, 24.0, DigMats.Tool.PICK)
+	zone._streak_t -= DigZone.CRACK_GAP + 1.0                 # przerwa w serii
+	await _frames(0.05)
+	_aim_crack(space, Vector2(pits[2], TOP + 23.0), Vector2.LEFT)
+	var d2: Dictionary = zone.melee_dig(space, Vector2(pits[2], TOP + 23.0), Vector2.LEFT, 24.0, DigMats.Tool.PICK)
+	check("G3: cios obok szczeliny zeruje serię (%d, efekt %d), po nim seria od 1 (%d), po przerwie %.0f s znów od 1 (%d)" % [after_miss,
+		int(d0.get("chain", -1)), int(d1.get("chain", -1)), DigZone.CRACK_GAP + 1.0, int(d2.get("chain", -1))],
+		not d0.is_empty() and after_miss == 0 and int(d0.get("chain", -1)) == 0 and int(d1.get("chain", -1)) == 1 and int(d2.get("chain", -1)) == 1)
+	SessionLog.mission_end({"result": "test"})
+	var ends := _log_events("mission_end")
+	var dz: Dictionary = ((ends[-1] as Dictionary).get("dig", {}) as Dictionary).get(String(zone.name), {}) if not ends.is_empty() else {}
+	check("G3: dziennik — najdłuższa seria cracks_chain %s, szczelin %s" % [str(dz.get("cracks_chain", "-")), str(dz.get("cracks", "-"))],
+		int(dz.get("cracks_chain", 0)) == 4 and int(dz.get("cracks", 0)) == 6)
+	SessionLog.enabled = false
+	level.reset_breakables()
+	await _frames(0.1)
+
+## Stawia szczelinę na czole w kęsie ciosu z `o` w kierunku `dir`, najbliżej celownika (ta sama droga co melee_dig); zwraca bite_preview.
+func _aim_crack(space: PhysicsDirectSpaceState2D, o: Vector2, dir: Vector2) -> Array:
+	var pv: Array = zone.bite_preview(space, o, dir, 24.0, DigMats.Tool.PICK)
+	if pv.is_empty():
+		return pv
+	var aim: Vector2 = pv[1]
+	var rb: Rect2 = pv[2]
+	var target := Vector2i(-1, -1)
+	var bd := INF
+	for j in zone._h:
+		for i in zone._w:
+			var cpx: Vector2 = zone.global_position + zone._corner_px(i, j)
+			if zone._crack_ok(i, j) and rb.grow(DigZone.CELL).has_point(cpx) and cpx.distance_to(aim) < bd:
+				bd = cpx.distance_to(aim)
+				target = Vector2i(i, j)
+	if target.x >= 0:
+		zone._set_crack(target)
+	return pv
 
 ## Wiersze `ev` dziennika sesji od ostatniego `mission_start` (bieżąca sekcja testu).
 func _log_events(ev: String) -> Array:
@@ -2633,14 +2834,28 @@ func _span_tunnel(cx: float, w: float) -> void:
 func _collapse() -> void:
 	var cx := 7.0 * 16.0
 	var stock0: int = level.plank_stock
-	# krótki tunel (40 px; ziemia trzyma 96, podpowiedź stempla od 0,6 tego): bez ostrzeżenia
+	# G1b: oferta stempla tylko pod stropem blisko limitu, który da się jeszcze poszerzyć ponad limit (DIG_FUN_PLAN.md B2)
+	var lim := float(DigMats.MATS["dirt"]["span"])
+	check("G1b: limit stropu ziemia %.0f px, skała %.0f px; oferta stempla od %.0f px tylko, gdy przęsło da się poszerzyć ponad limit" % [lim,
+		float(DigMats.MATS["rock"]["span"]), DigZone.PROP_HINT * lim],
+		lim == 56.0 and float(DigMats.MATS["rock"]["span"]) == 112.0 and DigZone.prop_hint([46.0, lim, 164.0]) and not DigZone.prop_hint([44.0, lim, 164.0])
+		and not DigZone.prop_hint([50.0, lim, lim]) and not DigZone.prop_hint([0.0, 0.0, 0.0]))
+	# krótki tunel (40 px; ziemia trzyma 56, podpowiedź stempla od 0,8 tego): bez ostrzeżenia
 	await _span_tunnel(cx, 40.0)
 	_place_player(Vector2(cx, SPAN_Y - 1.0))
 	await _frames(0.5)
 	check("krótki tunel w ziemi (40 px): strop trzyma, bez ostrzeżenia i podpowiedzi stempla (%d, „%s”)" % [zone.warns.size(), zone.local_prop],
 		zone.warns.is_empty() and zone.unstable_spans().is_empty() and zone.local_prop == "")
-	# szeroki tunel (144 px): ostrzeżenie, potem zawał
-	await _span_tunnel(cx, 144.0)
+	# tunel 48 px (ponad 0,8 limitu, w strefie 164 px): podpowiedź stempla bez ostrzeżenia; dół bez stropu — nic
+	await _span_tunnel(cx, 48.0)
+	_place_player(Vector2(cx, SPAN_Y - 1.0))
+	level.plank_stock = 1
+	await _frames(0.5)
+	var sp48: Array = zone.span_over(player.global_position)
+	check("G1b: tunel 48 px — strop %s, podpowiedź stempla „%s” bez ostrzeżenia (%d)" % [str(sp48), zone.local_prop, zone.warns.size()],
+		zone.local_prop == "ok" and zone.warns.is_empty() and float(sp48[2]) >= 160.0)
+	# szeroki tunel (96 px): ostrzeżenie, potem zawał
+	await _span_tunnel(cx, 96.0)
 	_place_player(Vector2(cx, SPAN_Y - 1.0))
 	level.plank_stock = 0
 	player.hp = player.MAX_HP
@@ -2649,7 +2864,7 @@ func _collapse() -> void:
 	var c0: int = zone.collapses
 	await _frames(0.5)
 	var w: Array = zone.warns[0] if zone.warns.size() > 0 else []
-	check("szeroki tunel w ziemi (144 px): ostrzeżenie o zawale z czasem ziemi (%s)" % str(w),
+	check("szeroki tunel w ziemi (96 px): ostrzeżenie o zawale z czasem ziemi (%s)" % str(w),
 		zone.warns.size() == 1 and String(w[4]) == "dirt" and float(w[3]) > 4.5 and float(w[3]) <= 6.0)
 	check("pod przęsłem: gracz widzi ostrzeżenie, bez desek i złomu podpowiedź „brak materiału” (%s, „%s”)" % [zone.local_warned, zone.local_prop],
 		zone.local_warned and (zone.local_prop == "nomat" or (Scrap.enabled() and Scrap.loot >= DigZone.PROP_SCRAP and zone.local_prop == "ok")))
@@ -2657,7 +2872,7 @@ func _collapse() -> void:
 	await _frames(6.0)
 	var lc: Dictionary = zone.last_collapse
 	check("po czasie ostrzeżenia strop siada: zawał %d → %d, bez ostrzeżeń, szerokość %s" % [c0, zone.collapses, str(lc.get("width", 0))],
-		zone.collapses == c0 + 1 and zone.warns.is_empty() and float(lc.get("width", 0.0)) >= 120.0)
+		zone.collapses == c0 + 1 and zone.warns.is_empty() and float(lc.get("width", 0.0)) >= 80.0)
 	check("gracz pod zawałem: −%d serce (%d → %d), trafiony %d" % [DigZone.COLLAPSE_PLAYER, hp0, player.hp, int(lc.get("hurt", 0))],
 		int(lc.get("hurt", 0)) == 1 and player.hp == hp0 - DigZone.COLLAPSE_PLAYER)
 	var stunned := false
@@ -2666,7 +2881,7 @@ func _collapse() -> void:
 	_flag = false
 	var settled: bool = zone.is_settled()
 	var filled := 0
-	for dx in [-48.0, -24.0, 0.0, 24.0, 48.0]:
+	for dx in [-32.0, -16.0, 0.0, 16.0, 32.0]:
 		if zone.solid_at_px(Vector2(cx + dx, SPAN_Y - 4.0)):
 			filled += 1
 	check("gruz (żwir) zasypał tunel: %d z 5 punktów dna w gruzie, strefa w spoczynku %s, materiał %s" % [filled, settled, zone.material_at_px(Vector2(cx, SPAN_Y - 4.0))],
@@ -2676,7 +2891,7 @@ func _collapse() -> void:
 	await _shot("d5_16_collapse")
 	# stempel: deska z zapasu drużyny, ostrzeżenie znika, nic nie siada
 	player.hp = hp0
-	await _span_tunnel(cx, 144.0)
+	await _span_tunnel(cx, 96.0)
 	_place_player(Vector2(cx, SPAN_Y - 1.0))
 	level.plank_stock = 2
 	await _frames(0.5)
@@ -2693,7 +2908,7 @@ func _collapse() -> void:
 	check("stempel od stropu do stóp (strop %.0f, stopy %.0f, długość %.0f px)" % [pr.y, pr.z, pr.z - pr.y],
 		absf(pr.x - feet.x) < 1.0 and absf(pr.z - feet.y) < 1.0 and pr.z - pr.y >= DigZone.PROP_MIN and pr.z - pr.y <= DigZone.PROP_REACH)
 	await _frames(0.5)
-	check("podparte przęsła (2 × ok. 66 px) trzymają: ostrzeżenie odwołane (%d)" % zone.warns.size(), zone.warns.is_empty() and zone.unstable_spans().is_empty())
+	check("podparte przęsła (2 × ok. 42 px) trzymają: ostrzeżenie odwołane (%d)" % zone.warns.size(), zone.warns.is_empty() and zone.unstable_spans().is_empty())
 	_place_player(feet + Vector2(-30.0, -1.0))                  # zrzut: postać obok stempla, nie przed nim
 	await _shot("d5_16_prop")
 	await _frames(6.5)
@@ -2710,12 +2925,20 @@ func _collapse() -> void:
 		wiped == 0 and zone.props.size() == 1 and zone.props[0] == pr and zone.warns.is_empty())
 	# wybuch przy stemplu: przewraca go, przęsło znów bez podparcia
 	_place_player(Vector2(cx - 60.0, SPAN_Y - 1.0))
+	var kn0: int = zone.props_knocked
 	zone.blast_dig(Vector2(pr.x, pr.z - 10.0), 24.0)
-	await _frames(0.6)
-	check("wybuch przy stemplu przewraca go: stempli %d, ostrzeżenie wraca (%d)" % [zone.props.size(), zone.warns.size()],
-		zone.props.is_empty() and zone.warns.size() == 1)
+	await _frames(0.3)
+	var kw: float = float(zone.warns[0][3]) if zone.warns.size() == 1 else -1.0
+	check("wybuch przy stemplu przewraca go: stempli %d, ostrzeżenie wraca (%d) — G4: krótkie, %.2f s ≤ %.1f s, wybitych %d" % [zone.props.size(),
+		zone.warns.size(), kw, DigZone.KNOCK_WARN, zone.props_knocked - kn0],
+		zone.props.is_empty() and zone.warns.size() == 1 and kw > 0.0 and kw <= DigZone.KNOCK_WARN and zone.props_knocked == kn0 + 1)
+	var ck: int = zone.collapses
+	await _frames(DigZone.KNOCK_WARN + 0.3)
+	check("G4: po wybiciu stempla strop siada po %.1f s, nie po pełnym ostrzeżeniu ziemi (zawałów %d → %d)" % [DigZone.KNOCK_WARN, ck, zone.collapses],
+		zone.collapses == ck + 1)
+	await _prop_knock_g4(cx)
 	# wipe: stemple i ostrzeżenia znikają
-	await _span_tunnel(cx, 144.0)
+	await _span_tunnel(cx, 96.0)
 	level.plank_stock = 1
 	await _frames(0.5)
 	zone.place_prop(Vector2(cx, SPAN_Y))
@@ -2729,6 +2952,56 @@ func _collapse() -> void:
 	player.stun_t = 0.0
 	_place_player(Vector2(3.5 * 16.0, TOP - 2.0))
 	await _frames(0.3)
+
+## G4: stempel gracza jako cel — ciało na warstwie stempli; stojący przy własnym stemplu i maczeta go nie wybiją, kilof z boku tak; przęsło
+## siada po KNOCK_WARN, kto stał pod nim, obrywa; wrogowie pod gruzem dają napis „Zasypani: N”. Dwie osoby klinują ×PROP_DUO.
+func _prop_knock_g4(cx: float) -> void:
+	check("G4: tempo klinowania — sam ×%.1f, we dwóch ×%.1f, we trzech ×%.1f" % [DigZone.prop_rate(1), DigZone.prop_rate(2), DigZone.prop_rate(3)],
+		DigZone.prop_rate(1) == 1.0 and DigZone.prop_rate(2) == DigZone.PROP_DUO and DigZone.prop_rate(3) == DigZone.PROP_DUO)
+	await _span_tunnel(cx, 96.0)
+	level.plank_stock = 2
+	_place_player(Vector2(cx, SPAN_Y - 1.0))
+	await _frames(0.5)
+	var placed := String(zone.place_prop(Vector2(cx, SPAN_Y)))
+	await _frames(0.5)
+	var bodies: Array = get_tree().get_nodes_in_group("dig_props")
+	check("G4: stempel (%s) ma ciało celu na warstwie stempli (%d), strop podparty (%d ostrzeżeń)" % [placed, bodies.size(), zone.warns.size()],
+		placed == "ok" and bodies.size() == 1 and (int(bodies[0].collision_layer) & Combat.LAYER_SUPPORT) != 0 and zone.warns.is_empty())
+	var kn0: int = zone.props_knocked
+	player.weapons._server_melee(player.global_position + Vector2(0, -9), Vector2.RIGHT, pick, player.player_id)
+	await _frames(0.2)
+	var at_prop: int = zone.props.size()
+	_place_player(Vector2(cx - 12.0, SPAN_Y - 1.0))
+	await _frames(0.2)
+	player.weapons._server_melee(player.global_position + Vector2(0, -9), Vector2.RIGHT, blade, player.player_id)
+	await _frames(0.2)
+	check("G4: cios przy własnym stemplu (stempli %d) i maczeta z boku (%d) go nie wybijają" % [at_prop, zone.props.size()],
+		at_prop == 1 and zone.props.size() == 1 and zone.props_knocked == kn0)
+	var swings := 0
+	while zone.props.size() == 1 and swings < 6:
+		player.weapons._server_melee(player.global_position + Vector2(0, -9), Vector2.RIGHT, pick, player.player_id)
+		swings += 1
+		await _frames(0.1)
+	_place_player(Vector2(cx - 80.0, SPAN_Y - 1.0))                # z dala od przęsła — sprawdzamy wrogów pod gruzem, nie gracza
+	var names: Array = Director.spawn_at(["trzosek"], Vector2(cx + 20.0, SPAN_Y), Vector2(cx + 20.0, SPAN_Y))
+	await _frames(0.15)
+	var kw: float = float(zone.warns[0][3]) if zone.warns.size() == 1 else -1.0
+	check("G4: kilof z boku wybija stempel (%d ciosów, wybitych %d), przęsło dostaje krótkie ostrzeżenie %.2f s" % [swings, zone.props_knocked - kn0, kw],
+		zone.props.is_empty() and zone.props_knocked == kn0 + 1 and kw > 0.0 and kw <= DigZone.KNOCK_WARN
+		and get_tree().get_nodes_in_group("dig_props").filter(func(b: Node) -> bool: return not b.is_queued_for_deletion()).is_empty())
+	var en: Node = level.get_node_or_null(String(names[0])) if names.size() == 1 else null
+	if en != null:
+		en.set("active", false)
+		(en as Node2D).global_position = Vector2(cx + 20.0, SPAN_Y)
+	var b0: int = level.buried_fx
+	var c0: int = zone.collapses
+	await _frames(DigZone.KNOCK_WARN + 0.4)
+	check("G4: strop siada na wrogu pod przęsłem (zawałów %d → %d, zmiażdżonych %d), napis „Zasypani: N” (%d → %d)" % [c0, zone.collapses,
+		int(zone.last_collapse.get("crushed", 0)), b0, level.buried_fx],
+		zone.collapses == c0 + 1 and int(zone.last_collapse.get("crushed", 0)) == 1 and level.buried_fx == b0 + 1)
+	if en != null and is_instance_valid(en):
+		en.queue_free()
+	await _frames(0.2)
 
 func _timings() -> void:
 	info("ostatnia przebudowa fragmentów po ciosie (kontur + kolizja): %.3f ms" % (zone.rebuild_usec / 1000.0))
