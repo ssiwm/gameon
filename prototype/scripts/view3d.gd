@@ -28,6 +28,7 @@ const DigGround := preload("res://scripts/dig_ground.gd")
 const DigEntrance3D := preload("res://scripts/dig_entrance3d.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const Enemy3D := preload("res://scripts/enemy3d.gd")
+const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
 const GaitSpeed := preload("res://scripts/gait_speed.gd")
@@ -1611,6 +1612,8 @@ func _sync_enemies(delta: float) -> void:
 				e.free()
 				_enemies[id] = [n, null]                  # bez modelu nic nie widać (wszystkie rodzaje mają modele)
 				continue
+			if n.has_method("headroom_at") and float((EnemyDefs.DEFS.get(k, {}) as Dictionary).get("headroom", 0.0)) > 0.0:
+				e.ceiling = Callable(n, "headroom_at")    # wysoki wróg: uniesione ręce pod stropem, nie przez niego (enemy3d `_cap_hand`)
 			_set_layer(e, LAYER_WORLD)
 			_world.add_child(e)
 			_enemies[id] = [n, e]

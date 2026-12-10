@@ -168,6 +168,11 @@ func _spawn_group(humans: Array) -> void:
 	var ctx := build_ctx()
 	var table := groups_for(map_id)
 	var kinds: Array = pick_group(table, randf(), ctx)
+	if not room_ok(lvl, kinds, pos):
+		pos = _pick_spot(lvl, anchor.global_position, humans, kinds)          # Kapłan pod niską kładką: inne miejsce, w którym się mieści
+		if pos == Vector2.ZERO:
+			_blocks["no_room"] = int(_blocks.get("no_room", 0)) + 1
+			return
 	var odds := group_odds(table, ctx)
 	print("[DIRECTOR] skład: czas %.0f s, napięcie %.2f, szanse %s" % [float(ctx["time"]), float(ctx["tension"]), str(odds)])
 	SessionLog.event("director_spawn", {"map": map_id, "time": snappedf(float(ctx["time"]), 1.0), "tension": snappedf(float(ctx["tension"]), 0.01), "quiet": snappedf(float(ctx["quiet"]), 1.0), "kinds": kinds, "odds": odds})
@@ -355,8 +360,9 @@ func live_groups() -> int:
 	return live
 
 ## Punkt do postawienia wędrowców: węzeł grafu nawigacji 380–640 px od gracza, bez linii wzroku do żadnego człowieka i z drogą do niego
-## (zawalone przejście, zamurowanie i barykada to dla dyrektora zamknięta droga — DESTRUCTION_PLAN.md D3).
-func _pick_spot(lvl: Node, near: Vector2, humans: Array) -> Vector2:
+## (zawalone przejście, zamurowanie i barykada to dla dyrektora zamknięta droga — DESTRUCTION_PLAN.md D3). Z `kinds` — tylko tam, gdzie wysoki członek
+## grupy mieści się pod stropem (`room_ok`).
+func _pick_spot(lvl: Node, near: Vector2, humans: Array, kinds: Array = []) -> Vector2:
 	var nav: AStar2D = lvl.nav
 	var ids := nav.get_point_ids()
 	var space := get_tree().root.get_world_2d().direct_space_state
@@ -371,6 +377,8 @@ func _pick_spot(lvl: Node, near: Vector2, humans: Array) -> Vector2:
 			continue
 		if not same_layer(lvl, pt, near, _try):
 			continue
+		if not room_ok(lvl, kinds, pt):
+			continue
 		var visible := false
 		for p in humans:
 			var q := PhysicsRayQueryParameters2D.create(p.global_position + Vector2(0, -9), pt + Vector2(0, -8), 1)
@@ -383,6 +391,15 @@ func _pick_spot(lvl: Node, near: Vector2, humans: Array) -> Vector2:
 			continue                                      # za zamkniętą drogą (zawał „^”, ściana, barykada) — grupa nie dojdzie (D3)
 		return pt
 	return Vector2.ZERO
+
+## Czy grupa `kinds` stanie w `pos` (kolejni `step` px dalej, jak `spawn_at`) bez wysokiego wroga pod niską kładką albo stropem: każdy rodzaj
+## z `headroom` w enemy_defs ma nad stopami tyle wolnego miejsca (level.gd `headroom`). Grupa bez wysokich — zawsze tak.
+static func room_ok(lvl: Node, kinds: Array, pos: Vector2, step := 14.0) -> bool:
+	for i in kinds.size():
+		var need := float((EnemyDefs.DEFS.get(String(kinds[i]), {}) as Dictionary).get("headroom", 0.0))
+		if need > 0.0 and lvl.has_method("headroom") and float(lvl.headroom(pos.x + float(i) * step, pos.y, need)) < need:
+			return false
+	return true
 
 ## Poziom spawnu (uwaga z gry 2026-11-22, 1.1 w 1.7.648: „z kopalni nadal wychodzą Trzoski” — dyrektor wypuścił parę z kopalni pod graczem
 ## w lesie): pierwsze 3/4 prób tylko na tym samym poziomie co gracz (powierzchnia albo podziemia, granica `underground_y` mapy). Potem
