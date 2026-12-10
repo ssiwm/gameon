@@ -2559,7 +2559,8 @@ static func set_shells(front: Array, rows: Array, digs: Array = []) -> void:
 		var r0 := int(e["r0"])
 		var r1 := int(e["r1"])
 		for c in range(int(e["c0"]), int(e["c1"]) + 1):
-			if _ch(rows, c, r0) in SHELL_CH and not bld_cells.has(Vector2i(c, r0)):
+			# strop pasa kończy się na strefie wydobycia (zasypany szyb nad salą 1 na 1.3, DIG_G5_PLAN.md): kafle strefy przebudowuje kopanie
+			if _ch(rows, c, r0) in SHELL_CH and not bld_cells.has(Vector2i(c, r0)) and not in_dig.call(c, r0):
 				shell_cells[Vector2i(c, r0)] = "C" if concrete else ""
 				if shallow_band(e):
 					shell_skip[Vector2i(c, r0)] = true

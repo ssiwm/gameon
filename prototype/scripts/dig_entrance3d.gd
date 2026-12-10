@@ -46,9 +46,10 @@ static func _air_col(e: Dictionary) -> Vector2i:
 
 ## Osypisko u stopy czoła: {"mesh": ArrayMesh (materiał strefy — dig_ground.gd, alfa 1), "rocks": [{t, v, c, w}] bryłki na wierzchu,
 ## "mat": klucz materiału, "h": wysokość przy czole}. `bulge` — garb czoła (view3d: (wysokość nad podłogą m, z) → m w stronę powietrza).
-## Pusty słownik, gdy strefa nie ma wejścia z boku (wejście od góry — nie ma czoła, pod które coś się osypie).
-static func talus(z: Node2D, px: float, front: float, back: float, bulge: Callable) -> Dictionary:
-	var e: Dictionary = z.entrance()
+## Pusty słownik, gdy strefa nie ma wejścia z boku (wejście od góry — nie ma czoła, pod które coś się osypie). `ent` — wejście z
+## dig_zone.gd `entrances` (zawał G5 ma dwa czoła); puste — `entrance`.
+static func talus(z: Node2D, px: float, front: float, back: float, bulge: Callable, ent := {}) -> Dictionary:
+	var e: Dictionary = ent if not ent.is_empty() else z.entrance()
 	if e.is_empty() or int(e["dir"]) == 0:
 		return {}
 	var out := float(-int(e["dir"]))
@@ -133,8 +134,8 @@ static func _profile(u: float, h: float) -> float:
 ## korytarza w głąb do przodu obudowy i klin. Tylko gdy kafel korytarza przy czole ma ścianę tła (`lined`: Level3D.back_wall_at)
 ## i korytarz jest niski (≤ FRAME_MAX_H — sztolnia, nie sala): z map gry tylko 1.2. Przedniego stojaka nie ma (przód obudowy jest w przekroju) — stałby między
 ## kamerą a postacią przy czole.
-static func frame(z: Node2D, px: float, back: float, bulge: Callable, lined: Callable) -> Array:
-	var e: Dictionary = z.entrance()
+static func frame(z: Node2D, px: float, back: float, bulge: Callable, lined: Callable, ent := {}) -> Array:
+	var e: Dictionary = ent if not ent.is_empty() else z.entrance()
 	if e.is_empty() or int(e["dir"]) == 0:
 		return []
 	var ac := _air_col(e)
@@ -198,8 +199,8 @@ static func _rel_xf(root: Node3D, n: Node3D) -> Transform3D:
 
 ## Przekształcenie kilofa znaku (świat): obrót w płaszczyźnie kadru — obuch (+y modelu) w czoło, lekko w dół, trzonek PICK_TILT od pionu
 ## w stronę korytarza; czubek PICK_EMBED w garbie czoła na wysokości PICK_TIP_H. `parts` z `pick_parts`, `k` — skala modelu.
-static func pick_xf(z: Node2D, px: float, bulge: Callable, parts: Dictionary, k: float) -> Transform3D:
-	var e: Dictionary = z.entrance()
+static func pick_xf(z: Node2D, px: float, bulge: Callable, parts: Dictionary, k: float, ent := {}) -> Transform3D:
+	var e: Dictionary = ent if not ent.is_empty() else z.entrance()
 	var out := float(-int(e["dir"]))
 	var b := Basis(Vector3.BACK, PI * 0.5 + PICK_TILT).scaled(Vector3.ONE * k)    # +x modelu: w górę i do ściany; +y: w ścianę i w dół
 	if out < 0.0:

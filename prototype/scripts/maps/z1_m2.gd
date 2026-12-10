@@ -110,7 +110,11 @@ const DOORS := {
 const FRONT_SKIP := []                     ## [c0, c1] bez pierwszego planu
 ## Strefa wydobycia (DESTRUCTION_PLAN.md D5 część 3, od 1.7.505): zasypana piwnica ze żwirem za zamurowaną skrytką „q” na zachód od
 ## podziemnej hali — wchodzi się tylko przez rozbite przejście, z boku drogi do generatorów.
-const DIG_ZONES := [[133, 36, 142, 39, "gravel", 1201, 0.1, {"tape": "m2_dig"}], [165, 27, 169, 29, "dirt", 1202, 0.0, {"wake": false}]]
+## Zawał (DIG_G5_PLAN.md, od 1.7.830): zasypany właz w podłodze piwnicy (kol. 145–149) nad komorą nad tunelem drezyny — z hali
+## generatora 2 do tunelu 121 → 51 kafli, w jedną stronę (z komory pod spodem nie da się wrócić). Kolumny 143–144 zostają podłogą przed
+## czołem żwiru; pod włazem powietrze komory, stąd {"roof": false}.
+const DIG_ZONES := [[133, 36, 142, 39, "gravel", 1201, 0.1, {"tape": "m2_dig"}], [165, 27, 169, 29, "dirt", 1202, 0.0, {"wake": false}],
+	[145, 40, 149, 40, "dirt", 1203, 0.0, {"plug": true, "roof": false}]]
 
 const MAP := [
 	"##........................................................................................................................................................................................................................................................................ww..................##",

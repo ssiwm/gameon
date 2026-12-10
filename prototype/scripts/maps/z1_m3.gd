@@ -46,7 +46,12 @@ const BACKDROP := [{"kind": "power", "c0": -20, "c1": 215, "z": -82.0}, {"kind":
 ## Od 1.7.829 (DIG_FUN_PLAN.md G5) głęboka jest skałą z żyłą (22%), nie ziemią z głazami: w jedynej kopiącej próbie dała 0 znajdziek, a
 ## trzecia mapa miała mieć najlepsze kopanie. Szerzej się nie da (wschodni brzeg mapy, na zachód sala), więc to wąski szyb w głąb —
 ## przęsło 4 kafli (68 px) nie dorasta do limitu skały, stąd {"roof": false}: strop tu nie siada i stempel nie jest potrzebny.
-const DIG_ZONES := [[187, 31, 190, 39, "rock", 1301, 0.22, {"tape": "m3_dig", "roof": false}], [2, 36, 5, 39, "dirt", 1302, 0.0, {"wake": false}]]
+## Zawały (DIG_G5_PLAN.md, od 1.7.830, opcja {"plug": true} — bez łupu i budzenia, przebite po pierwszym przejściu): ziemia w chodniku
+## między szybem 1 a salą 2 (kol. 55–59, u wejścia do sali 2, kafel za wnęką-sztolnią 51–53; przedmiot `u` przesunięty z kol. 59 na 61; w danych `#` zamiast `b`) — start → sala 2 przez zawał 79 kafli, objazdem powierzchnią i szybem 2
+## obok domu Stalkera 125; zawał ma 80 px, ziemia trzyma 56, więc w połowie potrzebny stempel. Zasypany szyb z powierzchni przy starcie
+## do sali 1 (kol. 13–17, pod nim powietrze sali, stąd {"roof": false}) — sala 1 → wyjście 72 → 26 kafli.
+const DIG_ZONES := [[187, 31, 190, 39, "rock", 1301, 0.22, {"tape": "m3_dig", "roof": false}], [2, 36, 5, 39, "dirt", 1302, 0.0, {"wake": false}],
+	[55, 36, 59, 39, "dirt", 1303, 0.0, {"plug": true}], [13, 26, 17, 30, "dirt", 1304, 0.0, {"plug": true, "roof": false}]]
 ## Wnęki w tylnej ścianie wnętrz (`niches3d.gd`, `DEPTH_PLAN.md` N3). Czysta oprawa: bez kolizji i bez światła na planie gry.
 ## Posterunek: zaplecze z żarówką. Skład: magazyn za kratą na parterze (antresola to kładka `=`, nie podłoga — tam wnęk nie ma).
 ## Podziemia (niski tunel między salami): sztolnia, regał u dołu środkowego szybu i korytarz techniczny,
@@ -163,10 +168,10 @@ const MAP := [
 	"######bbbbZbbbbbbbbgbbbbbbZbbbb#######bbbbbb################CCCbbbZbZbbbbbbbNbbbbbbbbbbbZbbCCCCbbbbbbCCCCCCCCbbbZbbbbbbbbbbbbbNbbbbbbbbbbbbbZbbbCCCCCCCCbbbbbbCCbbbbbbbbbbbbbbbbbbbbbbbbHbb#####",
 	"######bbbbbbbbb=========bbbbbbb#######====bb################CCCbbbbbbbbb=========bbbbbbbbbbCCCC====bbCCCCCCCCbbbbbbbbb=================bbbbbbbbbCCCCCCCC====bbCCbbbbbbbbbbbbobbbbbbb======b#####",
 	"######bbbbbbbPbbbbbbbbbbbbbbbbb#######bbbbbb################CCCbbbbbbbbbbbbbbbbbbbbbbbbbbbbCCCCbbbbbbCCCCCCCCbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbCCCCCCCCbbbbbbCCCCCCCCCCCCC====bbbbbbbbbbbb#####",
-	"######bbbb=======bbbbb=======bbbbbbbbbbb====bbbbbbbbbbbbbbbbbbbbbbb=======bbbbb=======bbbbbbbbbbb====bbbbbbbbbbbb=======bbbbbbbbbbbbb=======bbbbbbbbbbbbbb====bbbbbbbbbbbbbbbbb=======bbbbb#####",
-	"######bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbJbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#####",
-	"######bb===bbbbbbMMbbbbbbbbb===bbbbbbb====bbbbbbbbJbbbbbbbbbbbbbb===bbbbbbbMMbbbbbbbb===bbbbbbb====bbbbbJbbbbbb===bbbbbbbbbbMMbbbbbbbbbbbbb===bbbbbbbbbb====bbbbbbbbbbbbbbbbb===MMbbbbbbbbb#####",
-	"######bbbbbbbbbbbMMTbbbbbbbabbb%ubbbbbbbbbbbbb:bbbbbbbbbbbbubbybabbbTbLbbbbMMbbbbbbbWbkbbbbbYbbbbbbbbbbbbubbybabbbbbTbbbbbbbMMbbLbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbubbbbabbbMMbbbbTbbbb#####",
+	"######bbbb=======bbbbb=======bbbbbbbbbbb====bbbbbbbbbbb#####bbbbbbb=======bbbbb=======bbbbbbbbbbb====bbbbbbbbbbbb=======bbbbbbbbbbbbb=======bbbbbbbbbbbbbb====bbbbbbbbbbbbbbbbb=======bbbbb#####",
+	"######bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#####bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbJbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#####",
+	"######bb===bbbbbbMMbbbbbbbbb===bbbbbbb====bbbbbbbbJbbbb#####bbbbb===bbbbbbbMMbbbbbbbb===bbbbbbb====bbbbbJbbbbbb===bbbbbbbbbbMMbbbbbbbbbbbbb===bbbbbbbbbb====bbbbbbbbbbbbbbbbb===MMbbbbbbbbb#####",
+	"######bbbbbbbbbbbMMTbbbbbbbabbb%ubbbbbbbbbbbbb:bbbbbbbb#####buybabbbTbLbbbbMMbbbbbbbWbkbbbbbYbbbbbbbbbbbbubbybabbbbbTbbbbbbbMMbbLbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbubbbbabbbMMbbbbTbbbb#####",
 	"####################mmmmmm##################################CCCCCCCCCCCCCCCCCCOOOOOOOCCCCCCCCCCCCCCCCCCCCCCCCCCCOOOOOOOCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC##",
 	"############################################################CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC##",
 	"############################################################CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC##",

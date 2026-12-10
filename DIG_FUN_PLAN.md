@@ -8,8 +8,8 @@ Analiza 2026-12-09 na main 1.7.826 (`273d31b3`). Źródła: kod (`dig_zone.gd`, 
 
 **Stan (2026-12-10, 1.7.829):** decyzje 1–4 (§7) przyjęte — 1, 2 i 4 zgodnie z zaleceniami, 3: **G4 i G5 wchodzą teraz jako wyjątek od R0**
 (wpis w GDD §23.3 „Wyjątki od zamrożenia R0”). `MINING_PLAN.md` przeniesiony do `docs/plans/` jako odłożony. **G0–G4 wdrożone w jednym PR
-(1.7.829); z G5 tylko głęboka strefa 1.3 ze skały z żyłą** — przekopy-skróty i dwa miejsca głębokiej strefy czekają (powody w G5).
-Plan zostaje w katalogu głównym, dopóki G5 nie jest zamknięte.
+(1.7.829); z G5 tylko głęboka strefa 1.3 ze skały z żyłą.** Przekopy-skróty zastąpiły **zawały na drodze** (`DIG_G5_PLAN.md`, 1.7.830:
+chodnik i szyb 1.3, właz 1.2). Drugie miejsce głębokiej strefy czeka na E6. Plan zostaje w katalogu głównym, dopóki G5 nie jest zamknięte.
 
 **Zamrożenie R0 (`GATE0_PLAN.md`):** każdy etap ma w tabeli §5 klasę **R0 ✓** (błąd albo strojenie rdzenia / map kampanii — wolno teraz),
 **wyjątek** (nowa mechanika lub zmiana treści map dopuszczona wpisem w GDD §23.3 z 2026-12-09) albo **R0 ✗** (dopiero po E6).
@@ -89,7 +89,7 @@ cztery rzeczy:
 | **G2** | Budzenie K3 jako wybór, zmienność kieszeni — **wdrożone 1.7.829** | ✓ (strojenie, istniejący wrogowie) | S–M |
 | **G3** | Seria szczelin, domknięcie strefy w raporcie — **wdrożone 1.7.829** | ✓ (strojenie + UI) | S |
 | **G4** | Stempel jako pułapka, pościg przy stemplu sztolni — **wdrożone 1.7.829** | wyjątek (GDD §23.3) | M |
-| **G5** | Przekop-skrót i zmienne położenie stref — **częściowo** (1.3 skała z żyłą) | wyjątek (GDD §23.3) | M–L |
+| **G5** | Przekop-skrót i zmienne położenie stref — **częściowo** (1.3 skała z żyłą 1.7.829; zawały na drodze 1.2–1.3 1.7.830, `DIG_G5_PLAN.md`) | wyjątek (GDD §23.3) | M–L |
 | **G6** | Po Gate 0: postęp kopania, ciężkie znalezisko | ✗ | — |
 
 ### G0 — pomiar (pierwszy, mały)
@@ -216,6 +216,10 @@ z `override.cfg` QA), a nie samych danych:
 - 1.3 przekop: pierwsza sala i izba pod tartakiem dzieli ok. 165 kolumn;
 - dwa miejsca głębokiej strefy i komora / taśma z ziarna: drugie miejsce na każdej mapie to nowe kafle skały, wejście i oprawa — do
   zaprojektowania razem z przekopami.
+
+**Stan G5 (1.7.830).** Projekt poziomów i pomiar tras: `DIG_G5_PLAN.md`. Przekop-skrót zastąpił **zawał na drodze** (opcja strefy
+`{"plug": true}`, wariant A — z objazdem bez kopania): 1.3 — ziemia w chodniku między szybem 1 a salą 2 i zasypany szyb ze startu do sali 1;
+1.2 — zasypany właz w piwnicy do tunelu drezyny; 1.1 bez zawału. Drugie miejsce głębokiej strefy (P4) — po E6.
 
 ### G6 — po Gate 0 (tylko z danymi z E6)
 

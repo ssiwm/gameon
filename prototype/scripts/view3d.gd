@@ -1406,7 +1406,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool) -> Array:
 			var ents: Array = []                           # wejścia stref wydobycia: pierwszy plan ich nie zasłania (DIG_ENTRANCE_PLAN.md E4)
 			if _level.has_method("dig_zones"):
 				for dz in _level.dig_zones():
-					ents.append(dz.entrance())
+					ents.append_array(dz.entrances())          # zawał (G5): oba czoła
 			Front3D.build(root, front, front_skip, Settings.quality_idx == 0, rows, Front3D.dig_blocks(ents))
 			Front3D.build_walls(root)                      # ściany przekroju do SHELL_Z (F3; poza ustawieniem „Foreground”)
 			Front3D.build_cut_cols(root, rows)             # słupy przekroju budynków 3D: gasną na sylwetkach jak ściany przekroju
@@ -11010,14 +11010,17 @@ func _drip_step(e: Dictionary, delta: float) -> void:
 ## od 1.7.666 kilof jako duch narzędzia z drzwi (door_hint3d.gd „dig”: po podejściu rąbie czoło), do 1.7.665 kilof wbity obuchem w czoło na wysokości piersi przy przedniej krawędzi (łapie snop latarki; niżej i głębiej zasłania go gracz i cień;
 ## położenie z modelu — dig_entrance3d.gd `pick_xf`, DIG_ENTRANCE_PLAN.md E3), osypisko urobku z bryłami w materiale strefy (E2) i odrzwia
 ## na końcu obudowy — w świetle latarki widać, że ktoś tu kopał. Wejście od góry (bez czoła): kilof wbity w grunt i dwa odłamki.
-## Bez własnego światła: strefy celowo leżą w ciemności, metal kilofa łapie snop jak każda bryła.
+## Bez własnego światła: strefy celowo leżą w ciemności, metal kilofa łapie snop jak każda bryła. Zawał (G5) ma znak przy każdym czole
+## (dig_zone.gd `entrances`): do zasypanego chodnika podchodzi się z obu stron.
 func _build_dig_sign(z: Node2D, zf: float) -> void:
-	var e: Dictionary = z.entrance()
-	if e.is_empty():
-		return
+	var ents: Array = z.entrances()
+	for i in ents.size():
+		_build_dig_sign_at(z, zf, ents[i], "DigSign" if i == 0 else "DigSign%d" % (i + 1))
+
+func _build_dig_sign_at(z: Node2D, zf: float, e: Dictionary, root_name: String) -> void:
 	var dir := int(e["dir"])
 	var root := Node3D.new()
-	root.name = "DigSign"
+	root.name = root_name
 	_geo.add_child(root)
 	var at := Level3D.px_to_m(Vector2(float(e["wall_x"]), float(e["floor_y"])))
 	var out := float(-dir) if dir != 0 else 1.0                 # od skały w stronę wejścia
@@ -11030,7 +11033,7 @@ func _build_dig_sign(z: Node2D, zf: float) -> void:
 		var pick := pick_ps.instantiate() as Node3D
 		var pp: Dictionary = DigEntrance3D.pick_parts(pick)
 		if dir != 0 and not pp.is_empty():
-			pick.transform = DigEntrance3D.pick_xf(z, PX, bulge, pp, DIG_SIGN_PICK_K)   # obuch wbity w czoło, trzonek w dół i od ściany (E3)
+			pick.transform = DigEntrance3D.pick_xf(z, PX, bulge, pp, DIG_SIGN_PICK_K, e)   # obuch wbity w czoło, trzonek w dół i od ściany (E3)
 		elif dir != 0:
 			pick.transform = Transform3D(Basis(Vector3.UP, PI if dir < 0 else 0.0) * Basis(Vector3.BACK, 0.45).scaled(Vector3.ONE * DIG_SIGN_PICK_K),
 				at + Vector3(-float(dir) * (0.55 + float(bulge.call(1.0, 0.75))), 1.0, 0.75))   # model bez siatki głowicy: oparty przy czole
@@ -11058,7 +11061,7 @@ func _build_dig_sign(z: Node2D, zf: float) -> void:
 			hint.add_child(pick)
 			root.add_child(hint)
 			_warm_destruction("hint")                              # wspólny shader ducha pod planszą (1.1 nie ma drzwi)
-	_build_dig_entrance(root, z, zf, bulge)
+	_build_dig_entrance(root, z, zf, bulge, e)
 	var parts: Array = [] if dir != 0 else [["rock_b", 0.25, 1.1, 0.25, 1.3], ["rock_c", 0.18, 0.8, -0.2, 2.4]]   # przy czole: osypisko i bryły w materiale strefy (E2, E3)
 	for q in parts:
 		var ps := _item_scene(String(q[0]))
@@ -11074,8 +11077,8 @@ func _build_dig_sign(z: Node2D, zf: float) -> void:
 ## Osypisko i odrzwia przy wejściu strefy (DIG_ENTRANCE_PLAN.md E2, dig_entrance3d.gd): stożek urobku u stopy czoła w materiale strefy
 ## (siatka jak ściany wykopu, bryłki jak urobek z kopania) i — gdzie korytarz ma obudowę (1.2) — rama stojaka ze stropnicą na jej końcu.
 ## Tylko obraz, bez kolizji; dzieci znaku strefy (`DigSign`).
-func _build_dig_entrance(root: Node3D, z: Node2D, zf: float, bulge: Callable) -> void:
-	var t: Dictionary = DigEntrance3D.talus(z, PX, zf, -Level3D.DEPTH_BACK, bulge)
+func _build_dig_entrance(root: Node3D, z: Node2D, zf: float, bulge: Callable, e: Dictionary) -> void:
+	var t: Dictionary = DigEntrance3D.talus(z, PX, zf, -Level3D.DEPTH_BACK, bulge, e)
 	if not t.is_empty():
 		var mi := MeshInstance3D.new()
 		mi.name = "DigTalus"
@@ -11108,7 +11111,7 @@ func _build_dig_entrance(root: Node3D, z: Node2D, zf: float, bulge: Callable) ->
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				mmi.layers = LAYER_WORLD
 				root.add_child(mmi)
-	var beams := DigEntrance3D.frame(z, PX, -Level3D.DEPTH_BACK, bulge, func(c: int, r: int) -> bool: return Level3D.back_wall_at(_rows, c, r))
+	var beams := DigEntrance3D.frame(z, PX, -Level3D.DEPTH_BACK, bulge, func(c: int, r: int) -> bool: return Level3D.back_wall_at(_rows, c, r), e)
 	if beams.is_empty():
 		return
 	var wood := _prop_mat("plank", 0.9, Color(0.62, 0.5, 0.36))     # to samo drewno co stemple wykopu (`_sync_dig_props`)

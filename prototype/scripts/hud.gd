@@ -1941,28 +1941,33 @@ func _drive_strip(m: Node) -> void:
 
 ## K5 (DIG_LOOT_PLAN.md): wejścia stref wydobycia na rzucie mapy — od chwili, gdy lokalny gracz zobaczył znak strefy (kilof przy wejściu:
 ## najwyżej DIG_SEEN_R px i bez ściany na linii wzroku), póki w strefie leży cenna znajdźka (dig_zone.gd `valuable_left`; amunicja i drobnica
-## się nie liczą). G3: wybrana strefa nie znika bez słowa — znak błyska akcentem i gaśnie przez DIG_DONE_S.
+## się nie liczą). G3: wybrana strefa nie znika bez słowa — znak błyska akcentem i gaśnie przez DIG_DONE_S. G5: zawał na drodze ma znak
+## ZAWAŁ w środku (dig_zone.gd `mark_point`), widoczny po zobaczeniu któregokolwiek czoła, póki nikt przez niego nie przeszedł.
 func _dig_marks(mk: Array) -> void:
 	var lvl := get_tree().get_first_node_in_group("level")
 	if lvl == null or not lvl.has_method("dig_zones"):
 		return
 	var space: PhysicsDirectSpaceState2D = _player.get_world_2d().direct_space_state
 	for z in lvl.dig_zones():
-		var at: Vector2 = z.sign_point()
+		var at: Vector2 = z.mark_point()
 		if at == Vector2.INF:
 			continue
 		var key := "%d/%s" % [lvl.get_instance_id(), z.name]
+		var label := tr("CAVE-IN") if bool(z.plug) else tr("DIG")
 		if not _dig_seen.has(key):
 			var eye: Vector2 = _player.global_position + Vector2(0.0, -12.0)
-			if eye.distance_to(at) > DIG_SEEN_R:
-				continue
-			if not space.intersect_ray(PhysicsRayQueryParameters2D.create(eye, at, 1)).is_empty():
+			var seen := false
+			for sp in z.sign_points():
+				if eye.distance_to(sp) <= DIG_SEEN_R and space.intersect_ray(PhysicsRayQueryParameters2D.create(eye, sp, 1)).is_empty():
+					seen = true
+					break
+			if not seen:
 				continue
 			_dig_seen[key] = true
-		if int(z.valuable_left()) > 0:
+		if bool(z.mark_active()):
 			_dig_lit[key] = true
 			_dig_done.erase(key)
-			mk.append({"pos": at, "kind": "dig", "label": tr("DIG"), "col": DIG_MARK_COL})
+			mk.append({"pos": at, "kind": "dig", "label": label, "col": DIG_MARK_COL})
 			continue
 		if _dig_lit.has(key):
 			_dig_lit.erase(key)
@@ -1974,7 +1979,7 @@ func _dig_marks(mk: Array) -> void:
 				continue
 			var col := UiTheme.ACCENT.lerp(DIG_MARK_COL, clampf(u * 2.0, 0.0, 1.0))     # błysk akcentu, potem kolor urobku i zanik
 			col.a = 1.0 - u * u
-			mk.append({"pos": at, "kind": "dig", "label": tr("DIG"), "col": col, "done": true})
+			mk.append({"pos": at, "kind": "dig", "label": label, "col": col, "done": true})
 
 ## K5: czy lokalny gracz zauważył już znak strefy `z` (test).
 func dig_seen(z: Node) -> bool:
