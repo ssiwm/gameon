@@ -877,6 +877,12 @@ Wypełniane po playteście „kiedy się nudziłeś, a kiedy się bałeś" (§16
 |---|---|---|---|---|
 | — | — | — | — | — |
 
+**Wyjątki od zamrożenia R0** (`GATE0_PLAN.md` E0, `CLAUDE.md`). Osobna tabela — nie są to sesje playtestu i nie liczą się do pięciu sesji z E6.
+
+| Data | Zakres | Uzasadnienie | Granice i bezpiecznik |
+|---|---|---|---|
+| 2026-12-09 | `DIG_FUN_PLAN.md` G4 (wybicie własnego stempla w strefie wydobycia, dwie osoby przy stemplu, pościg przez sztolnię 1.1) i G5 (przekop-skrót w strefie na każdej mapie 1.1–1.3, dwa miejsca głębokiej strefy wybierane odnowieniem puli, większa strefa 1.3) | Decyzja autora po analizie dzienników od 1.7.601 (sesje autora): kopanie zajmuje ok. 20% czasu misji 1.1 i występuje w połowie prób, więc playtest i tak je oceni. Dziś stemple gracza nie mają czego trzymać (0 zawałów z kopania), stempel sztolni nikogo nie zasypał (0 z 5), a każda głęboka strefa kończy się tym samym skryptem (Łupacz 24 / 24, komora 23 / 23). Bez G4–G5 playtest oceniałby kopanie jako odciętą od misji pętlę po łup. | Istniejący wrogowie, modele i oprawa wejść stref; tylko mapy kampanii 1.1–1.3; bez nowych stanowisk, broni i map; na każdej mapie bezpieczna droga do celu i wyjścia bez kopania (`--maptest`). Ocena w E6 (pytania o kopanie w `PLAYTEST.md`); jeśli testerzy gubią się w przekopach albo giną w zawałach (> 0,2 serca na próbę), G5 wraca do stref w ślepych końcach. |
+
 Pytania o progresję do każdej sesji (`PROGRESSION_PLAN.md` P0.7, od 1.7.391; liczby z tej samej sesji daje `tools/session_progress.py`):
 1. Na co wydałeś złom i czy wiedziałeś, na co zbierasz?
 2. Czy zauważyłeś perki i szafki osobiste? Czy założyłeś perk po awansie?
