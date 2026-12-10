@@ -10,6 +10,8 @@ extends Node2D
 ##
 ## Materiał (dig_materials.gd) leży w każdym narożniku: materiał strefy + wtrącenia z szumu o ziarnie strefy (głazy w ziemi, żyła w skale) —
 ## każdy peer liczy go sam z danych mapy. Twardość ogranicza gęstość zabraną jednym ciosem, a narzędzie decyduje, co w ogóle bierze.
+## Udział wtrąceń to percentyl szumu tej strefy (`mix` = taki ułamek narożników skały), nie stały próg: do 1.7.827 próg `1 − 1,6 × mix`
+## na małej siatce strefy prawie nigdy nie był przekraczany — głęboka strefa 1.1 miała 3 narożniki żyły na 1677 (DIG_FUN_PLAN.md B1).
 ##
 ## Sieć: serwer rozstrzyga cios (`melee_dig`, `blast_dig`) i rozsyła operację (środek, połówki boków, zaokrąglenie, narzędzie) do wszystkich
 ## peerów; każdy stosuje ją sam — wynik jest ten sam, a wiadomość ma kilkanaście bajtów zamiast listy komórek. Dołączający dostaje całą
@@ -37,6 +39,7 @@ const NightShift := preload("res://scripts/night_shift.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const Combat := preload("res://scripts/combat.gd")
+const Breakable := preload("res://scripts/breakable.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const Actions := preload("res://scripts/actions.gd")
 const Interact := preload("res://scripts/interact.gd")
@@ -104,18 +107,34 @@ const RING_MIN := 0.15                ## siła dzwonienia na brzegu zasięgu (1 
 const CRACK_AIM := 7.0                ## px: punkt celowania tak blisko szczeliny = cios w szczelinę
 const CRACK_NEAR := 30.0              ## px: nowa szczelina najwyżej tak daleko od miejsca ciosu
 const CRACK_NOISE := 0.5              ## hałas ciosu w szczelinę × to
+## G3: seria szczelin — kolejne ciosy w szczelinę biorą coraz grubszy kęs (×2 → ×2,5 → ×3, dalej strop serii), w granicach wyrwy; cios
+## obok szczeliny albo przerwa dłuższa niż CRACK_GAP s zeruje serię. W pionie już pierwszy cios w szczelinę bierze cały szyb, więc seria
+## daje najwięcej w chodniku. Dźwięk ciosu w serii o pół tonu wyżej na stopień, do tego błysk okruchów (`_hit_rpc`) — rytm bez HUD.
+const CRACK_CHAIN := [2.0, 2.5, 3.0]
+const CRACK_GAP := 4.0
 ## Ślad na ścianie: zakopana znajdźka najwyżej tyle narożników od powietrza (2 kafle) — w ścianie wykopu wystaje jej róg (view3d.gd).
 const TRACE_CORNERS := 8
 const M_PER_PX := 1.8 / 22.0          ## m na px (jak level3d.gd PX) — głębokość na skanerze
-## „Coś drapie” (DIG_LOOT_PLAN.md K3): kopanie budzi wrogów. Po WAKE_SCRATCH ciosach w strefę zza ściany słychać drapanie, po WAKE_NEAR
-## bliżej i z warczeniem, po WAKE_EMERGE z kieszeni tuż za czołem wykopu wychodzą wrogowie (raz na strefę do wipe'u). W ciszy licznik
-## spada, więc kto przerwie po zapowiedzi i wróci później, kopie dalej seriami. Liczby do strojenia po playteście.
-const WAKE_SCRATCH := 20
+## „Coś drapie” (DIG_LOOT_PLAN.md K3): kopanie budzi wrogów. Po progu drapania ciosów w strefę zza ściany słychać drapanie, po progu
+## „bliżej” — z warczeniem, po progu wyjścia z kieszeni tuż za czołem wykopu coś wychodzi (raz na strefę do wipe'u). W ciszy licznik spada,
+## więc kto przerwie po zapowiedzi i wróci później, kopie dalej seriami.
+## G2 (DIG_FUN_PLAN.md): zapowiedź ma być wyborem, nie skryptem. Do 1.7.827 cisza zaczynała działać po 20 s, a licznik spadał o cios na 4 s —
+## przeczekanie zapowiedzi kosztowało 36 s, więc nikt nie przerwał (24 / 24 wyjścia na 1.1). Teraz po ok. 14 s ciszy drapanie gaśnie,
+## progi są z ziarna strefy (słuchać, nie liczyć ciosów), a w kieszeni nie zawsze jest Łupacz.
+const WAKE_SCRATCH := 20              ## progi domyślne (środek przedziału z ziarna; testy)
 const WAKE_NEAR := 26
 const WAKE_EMERGE := 30
-const WAKE_CALM := 20.0               ## s bez ciosu, po których licznik zaczyna spadać
-const WAKE_DECAY := 4.0               ## s na jeden cios mniej (po WAKE_CALM)
+const WAKE_SCRATCH_RANGE := Vector2i(16, 24)   ## G2: próg drapania z ziarna strefy i numeru odnowienia puli
+const WAKE_NEAR_GAP := 6              ## ciosów od drapania do „bliżej”
+const WAKE_EMERGE_GAP := 4            ## ciosów od „bliżej” do wyjścia
+const WAKE_CALM := 8.0                ## s bez ciosu, po których licznik zaczyna spadać
+const WAKE_DECAY := 1.5               ## s na jeden cios mniej (po WAKE_CALM)
 const WAKE_DROP := 4                  ## ciosów poniżej progu, przy których zapowiedź gaśnie (następna seria zapowie od nowa)
+## G2: co siedzi w kieszeni (z ziarna strefy i odnowienia — istniejący wrogowie i łup): wróg strefy (Łupacz, na 1.3 Ślepiec), para Trzosków
+## albo pusta stara wnęka górnicza z pakunkiem i baterią (drapanie okazuje się szczurami — ulga i nagroda za odwagę). Wagi startowe.
+const POCKETS := [["mole", 50], ["trzoski", 30], ["empty", 20]]
+const POCKET_PAIR := ["trzosek", "trzosek"]
+const POCKET_SCRAP := Vector2i(12, 20)
 const WAKE_KINDS := {"z1_m3": ["slepiec"]}   ## mapa → kto wychodzi (1.3: Ślepiec); reszta — WAKE_DEFAULT
 const WAKE_DEFAULT := ["lupacz"]
 const WAKE_POCKET := Vector2(13.0, 10.0)     ## px: połowy boków kieszeni wyjściowej, wspólnej dla Łupacza i Ślepca
@@ -126,13 +145,19 @@ const WAKE_TOAST_R := 220.0           ## px od strefy: tak blisko człowiek dost
 const CHAMBER_MOTHS := 8              ## ćm w gnieździe komory (zwykłe gniazdo `Z` ma 12 — komora jest mała)
 const CHAMBER_NEST := 1000            ## meta „nest” ćm komory: CHAMBER_NEST + numer strefy (gniazda `Z` mapy mają 1, 2, …)
 const CHAMBER_TOAST_R := 260.0        ## px od komory: tak blisko człowiek dostaje napis o gnieździe
+## G2: zawartość komory z ziarna strefy i odnowienia — gniazdo ćm albo cisza ze skrzynią po górnikach (do 1.7.827 23 / 23 razy ten sam rój).
+## Opcja strefy {"chamber_kind": "nest" | "crate"} ustala ją na stałe (mapa testowa).
+const CHAMBER_KINDS := [["nest", 60], ["crate", 40]]
 const FIND_BLAST_PUSH := 10.0         ## px: wybuch odrzuca odkopaną znajdźkę od środka
 ## Złom ze znajdźki „scrap” — zakopany pakunek (DIG_LOOT_PLAN.md K1). Do 1.7.600: 1–3, mniej niż skrzynia przy drodze; w 74 próbach
 ## od 1.7.505 kopanie dało łącznie ok. 8 złomu przy medianie łupu misji 1.1 189 i sejfie 40 — kopanie przegrywało z każdą inną czynnością.
 const FIND_SCRAP := Vector2i(12, 20)
 ## Główna znajdźka (K1): pierwsze miejsce z ziarna w każdej strefie i każdym odnowieniu puli — część broni z puli znalezisk
-## (Scrap.pick_find), a gdy wszystkie są — próbka. Na strefach z 2 miejscami (1.2, 1.3) to jedna pewna rzecz zamiast losu z wag.
+## (Scrap.pick_find). Gdy wszystkie są: próbka, jeśli pracownia ma co badać (`Scrap.has_lab_weapon`), inaczej duży pakunek
+## FIND_MAIN_SCRAP (DIG_FUN_PLAN.md G1c: do 1.7.827 zawsze próbka, a próbek prawie nikt nie używał). Na strefach z 2 miejscami (1.2, 1.3)
+## to jedna pewna rzecz zamiast losu z wag.
 const FIND_MAIN := "main"
+const FIND_MAIN_SCRAP := Vector2i(25, 30)
 ## Geoda (K1): jedno miejsce w żyle strefy (tylko strefy, w których jest żyła — dziś 1.1). Odkopana idzie do łupu misji jako geoda
 ## (Scrap.geodes_loot, od 1.7.608; wcześniej od razu próbka), a otwiera się ją w pracowni w kryjówce (K4: próbki, złom albo część).
 ## W puli jak każda cenna znajdźka, więc nie da się jej farmić.
@@ -148,7 +173,8 @@ const TAPE_TIME := 1.5                 ## s trzymania [E] przy odsłoniętej ta�
 const TAPE_REACH := 26.0               ## px od piersi gracza (stopy − 10) do taśmy
 const TOOL_HANDS := -2                 ## „narzędzie” wyjęcia dłońmi (dziennik `dig_find`, `_spawn_find`)
 ## Ruda z żyły (K1, „żyła płaci”): serwer liczy narożniki żyły, które cios zamienił w powietrze; co ORE_CORNERS — 1 złom do łupu misji.
-## Krok tunelu w żyle (9 ciosów) wybiera ok. 50 narożników żyły, więc ok. 2 złomu na krok; cała żyła strefy 1.1 to ok. 20–30 złomu.
+## Krok tunelu w żyle (9 ciosów) wybiera ok. 50 narożników żyły, więc ok. 2 złomu na krok; cała żyła strefy 1.1 (`mix` 0,22, ok. 370
+## narożników od G1a) to ok. 15 złomu.
 ## Bez puli: żyła wraca z danymi mapy w każdej misji, ale tempo (ok. 10 złomu na minutę ciągłego kopania w hałasie) jest niższe niż
 ## złom na minutę zwykłej gry na 1.1 (ok. 46), więc kopanie rudy nie jest farmą.
 const ORE_CORNERS := 24
@@ -167,6 +193,10 @@ var c0 := 0                           ## kafel lewego górnego rogu strefy
 var r0 := 0
 var tiles := Vector2i.ZERO            ## rozmiar strefy w kaflach
 var mat_key := "dirt"                 ## materiał strefy (wtrącenia z szumu)
+var mix := 0.0                        ## udział wtrąceń z danych mapy (ułamek narożników skały strefy)
+var inc_share := 0.0                  ## faktyczny udział wtrąceń w narożnikach skały strefy z danych mapy (--maptest, DIG_FUN_PLAN.md G0)
+var inc_corners := 0                  ## narożników wtrąceń w skale strefy z danych mapy (dziennik `mission_end.dig.vein`)
+var roof_ok := true                   ## opcja {"roof": false}: strefa świadomie bez stropu, który może siąść (--maptest G0)
 var seed_v := 0                       ## ziarno strefy (wtrącenia; w PR 2 — znajdźki)
 var map_key := ""                     ## mapa, na której stoi strefa (RPC ze starej mapy po zmianie są pomijane)
 var on_tiles: Callable                ## (Rect2i kafli mapy) — zmienił się stan „kafel wolny” (level.gd `_dig_tiles_changed`)
@@ -199,6 +229,8 @@ var crack := Vector2i(-1, -1)         ## szczelina (narożnik) u każdego peera;
 var crack_ver := 0                    ## u każdego peera: zmiana szczeliny (widok 3D przestawia model)
 var cracks_on := true                 ## serwer: szczeliny włączone (testy liczby ciosów na materiał je wyłączają)
 var cracks_hit := 0                   ## serwer: ciosów w szczelinę od wczytania / resetu (test)
+var crack_streak := 0                 ## serwer: ciosów w szczelinę z rzędu (G3; 0 — bez serii)
+var _streak_t := -INF                 ## s zegara: ostatni cios w szczelinę
 var wakes_on := true                  ## serwer: budzenie wrogów włączone (K3; testy liczby ciosów je wyłączają)
 var wake_hits := 0.0                  ## serwer: ciosy liczone do budzenia (w ciszy spadają)
 var wake_stage := 0                   ## serwer: 0 — cisza, 1 — drapanie, 2 — bliżej, 3 — wyszli (do wipe'u strefa nikogo już nie budzi)
@@ -208,6 +240,10 @@ var wake_at := Vector2.INF            ## serwer: stopy ostatniego kopiącego
 var wake_spawned: Array = []          ## serwer: nazwy wrogów z wyjścia (test)
 var wake_fx := 0                      ## u każdego peera: zapowiedzi i wyjść (test)
 var wake_fx_last := -1                ## u każdego peera: etap ostatniej zapowiedzi (test)
+var wake_t := Vector3i(WAKE_SCRATCH, WAKE_NEAR, WAKE_EMERGE)   ## G2: progi tej strefy (drapanie, bliżej, wyjście) z ziarna
+var pocket := "mole"                  ## G2: co jest w kieszeni K3 (POCKETS) — z ziarna, serwer rozstrzyga wyjście
+var chamber_kind := "nest"            ## G2: zawartość komory (CHAMBER_KINDS) — każdy peer z ziarna przy wczytaniu (gniazdo ćm albo skrzynia)
+var _chamber_fixed := ""              ## opcja {"chamber_kind"} z danych mapy
 var tape := ""                        ## K4: id taśmy zakopanej w strefie (tapes.gd) albo ""
 var tapes_broken := 0                 ## u każdego peera: taśm zniszczonych kilofem albo wybuchem (test)
 var tape_progress := 0.0              ## postęp wyjmowania taśmy dłońmi (serwer → klienci; HUD)
@@ -221,6 +257,10 @@ var _pocket_blast := false            ## serwer, na czas `_send`: kieszeń K3, z
 var chamber := Rect2i()               ## K5b: komora w kaflach strefy (pusta — strefa bez komory)
 var chamber_woke := false             ## serwer: komora otwarta i rój obudzony (do wipe'u raz)
 var chamber_fx := 0                   ## u każdego peera: napisów / dźwięków otwarcia komory (test)
+var done_fx := 0                      ## u każdego peera: napisów „strefa wybrana” (G3, test)
+var hits := 0                         ## serwer: ciosów i wybuchów graczy w strefie od wczytania / wipe'u (G3: wiersz raportu tylko dla ruszonych stref)
+var tape_broken := false              ## serwer: taśma strefy zniszczona kilofem albo wybuchem (G3: raport po akcji)
+var _done_said := false               ## serwer: napis „strefa wybrana” już poszedł (do wipe'u)
 var _m0 := PackedByteArray()          ## materiał z danych mapy (reset; materiał osypiska się przesuwa)
 var _in_isl := PackedByteArray()      ## 1 = narożnik spadającej wyspy (osypywanie go nie rusza)
 var _islands: Array[Dictionary] = []  ## spadające wyspy: {"cells": PackedInt32Array, "v": narożników na krok, "drop": narożników łącznie}
@@ -252,10 +292,12 @@ func setup(def: Array, solid_at: Callable, zone_solid: Callable) -> void:
 		push_warning("dig_zone: nieznany materiał %s — ziemia" % mat_key)
 		mat_key = "dirt"
 	seed_v = int(def[5]) if def.size() > 5 else 0
-	var mix: float = float(def[6]) if def.size() > 6 else float(Mats.MATS[mat_key]["mix"])
+	mix = clampf(float(def[6]) if def.size() > 6 else float(Mats.MATS[mat_key]["mix"]), 0.0, 0.6)
 	var opts: Dictionary = def[7] if def.size() > 7 and def[7] is Dictionary else {}
+	roof_ok = bool(opts.get("roof", true))
 	tape = String(opts.get("tape", "")) if Tapes.has(String(opts.get("tape", ""))) else ""   # K4: taśma zakopana w głębi
 	wakes_on = bool(opts.get("wake", true))                   # K5: krótka strefa przy trasie uczy kopania — nie budzi wrogów (K3)
+	_chamber_fixed = String(opts.get("chamber_kind", ""))
 	var ch: Array = opts.get("chamber", [])                   # K5b: komora [c0, r0, c1, r1] w kaflach mapy (w danych mapy powietrze `.`)
 	chamber = Rect2i(int(ch[0]) - c0, int(ch[1]) - r0, int(ch[2]) - int(ch[0]) + 1, int(ch[3]) - int(ch[1]) + 1) if ch.size() == 4 else Rect2i()
 	nx = tiles.x * PER_TILE
@@ -269,15 +311,10 @@ func setup(def: Array, solid_at: Callable, zone_solid: Callable) -> void:
 	var base := Mats.code(mat_key)
 	var inc_key := String(Mats.MATS[mat_key]["inclusion"])
 	var inc := Mats.code(inc_key) if inc_key != "" else base
-	var noise := FastNoiseLite.new()                          # wtrącenia: plamy szumu o ziarnie strefy (ten sam wynik u każdego peera)
-	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.seed = seed_v
-	noise.frequency = 0.09
-	var thr := 1.0 - 1.6 * clampf(mix, 0.0, 0.6)
 	for j in _h:
 		for i in _w:
 			var k := j * _w + i
-			_m[k] = inc if mix > 0.0 and noise.get_noise_2d(float(i), float(j)) > thr else base
+			_m[k] = base
 			var p := _corner_px(i, j)                         # względem strefy
 			if i == 0 or j == 0 or i == _w - 1 or j == _h - 1:
 				# narożnik pierścienia na krawędzi kafla (bryła z jednej strony, powietrze z drugiej) = ISO: kontur równo z krawędzią,
@@ -302,6 +339,7 @@ func setup(def: Array, solid_at: Callable, zone_solid: Callable) -> void:
 				elif not bool(solid_at.call(t.x + c0, t.y + r0)):
 					air_out = true
 			_d[k] = (ISO if air_out else 255) if solid_in else 0
+	_plan_inclusions(base, inc)
 	_d0 = _d.duplicate()
 	_m0 = _m.duplicate()
 	_in_isl.resize(_w * _h)
@@ -314,6 +352,8 @@ func setup(def: Array, solid_at: Callable, zone_solid: Callable) -> void:
 	_solid_at = solid_at
 	pool_key = "%s/%s" % [map_key, name]
 	find_round = Scrap.dig_round(pool_key)
+	_plan_wake()
+	chamber_kind = _chamber_fixed if _chamber_fixed in ["nest", "crate"] else String(_roll(CHAMBER_KINDS, "chamber"))
 	_plan_finds(solid_at)
 	_apply_pool()
 	Scrap.changed.connect(_apply_pool)                         # pula z zapisu hosta albo z sync (klient), odnowienie po misji
@@ -333,6 +373,60 @@ func setup(def: Array, solid_at: Callable, zone_solid: Callable) -> void:
 		_shapes.append(sh)
 		chunk_ver[ci] = 0
 		_rebuild(ci)
+
+## G2: progi budzenia i kieszeń z ziarna strefy i numeru odnowienia puli (po odnowieniu — inna zapowiedź i inna niespodzianka).
+func _plan_wake() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed_v, find_round, c0, r0, "wake"])
+	var s := rng.randi_range(WAKE_SCRATCH_RANGE.x, WAKE_SCRATCH_RANGE.y)
+	wake_t = Vector3i(s, s + WAKE_NEAR_GAP, s + WAKE_NEAR_GAP + WAKE_EMERGE_GAP)
+	pocket = String(_roll(POCKETS, "pocket"))
+
+## Losowanie z wag [[wartość, waga], …] z ziarna strefy, numeru odnowienia i soli `salt` (ten sam wynik u każdego peera).
+func _roll(table: Array, salt: String) -> Variant:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed_v, find_round, c0, r0, salt])
+	var total := 0
+	for e in table:
+		total += int(e[1])
+	var roll := rng.randi_range(0, total - 1)
+	for e in table:
+		roll -= int(e[1])
+		if roll < 0:
+			return e[0]
+	return table[0][0]
+
+## Wtrącenia (G1a): plamy szumu o ziarnie strefy, ten sam wynik u każdego peera. Próg to percentyl szumu w narożnikach skały strefy
+## z danych mapy, więc wtrąceń jest dokładnie `mix` tych narożników; pierścień dostaje materiał z tego samego progu (tylko kolor siatki).
+func _plan_inclusions(base: int, inc: int) -> void:
+	inc_share = 0.0
+	inc_corners = 0
+	if mix <= 0.0 or inc == base:
+		return
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.seed = seed_v
+	noise.frequency = 0.09
+	var vals := PackedFloat32Array()
+	vals.resize(_w * _h)
+	var rock := PackedFloat32Array()
+	for j in _h:
+		for i in _w:
+			var k := j * _w + i
+			vals[k] = noise.get_noise_2d(float(i), float(j))
+			if _fixed[k] == 0 and _d[k] >= ISO:
+				rock.append(vals[k])
+	var want := roundi(mix * float(rock.size()))
+	if want <= 0:
+		return
+	rock.sort()
+	var thr := rock[rock.size() - want]
+	for k in _w * _h:
+		if vals[k] >= thr:
+			_m[k] = inc
+			if _fixed[k] == 0 and _d[k] >= ISO:
+				inc_corners += 1
+	inc_share = float(inc_corners) / float(rock.size())
 
 ## Narożnik (i, j) w pikselach względem strefy (i = 1, j = 1 to lewy górny róg strefy).
 func _corner_px(i: int, j: int) -> Vector2:
@@ -443,8 +537,7 @@ func echo_at(at: Vector2, dir: Vector2) -> float:
 ## Strop wykopu bez podparcia szerszy niż `span` materiału (dig_materials.gd) siada: najpierw `warn` s ostrzeżenia (u wszystkich okruchy
 ## ze stropu i trzeszczenie, podpowiedź stempla), potem strop siada łukiem (sklepienie samonośne: w środku przęsła ARCH_K jego szerokości,
 ## przy ścianach COLLAPSE_T) — ta bryła zamienia się w luźny gruz (żwir), który spada i rozsypuje się pod kątem usypiska. Gruzu z łuku jest
-## mniej więcej tyle, ile tunelu pod nim, więc zawał zasypuje przejście, a nad nim zostaje sklepienie, które już nie siada (wąskie przęsła
-## u szczytu). Pod spodem: gracz traci COLLAPSE_PLAYER serca i wychodzi spod gruzu na wierzch z ogłuszeniem,
+## mniej więcej tyle, ile tunelu pod nim, więc zawał zasypuje przejście, a nad nim zostaje sklepienie, które już nie siada (`arches`). Pod spodem: gracz traci COLLAPSE_PLAYER serca i wychodzi spod gruzu na wierzch z ogłuszeniem,
 ## zwykły wróg ginie (jak zawał D3). Stempel (gracz trzyma [E] PROP_TIME s, deska z zapasu drużyny albo PROP_SCRAP złomu) dzieli przęsło
 ## i odwołuje ostrzeżenie; przewraca go wybuch i podkopanie stropu albo spągu. Strefy nie więżą: kilof ma każdy, a gruz to żwir.
 
@@ -462,9 +555,33 @@ const PROP_MIN := 18.0                 ## px: najkrótszy
 const PROP_SCRAP := 3                  ## złom z łupu misji, gdy drużyna nie ma desek (deska barykady: level.gd NAIL_SCRAP 2)
 const PROP_MAX := 12                   ## stempli na strefę
 const PROP_GAP := 10.0                 ## px: najmniejszy odstęp stempli
-const PROP_HINT := 0.6                 ## podpowiedź stempla, gdy przęsło nad głową ma tyle limitu materiału (albo trwa ostrzeżenie)
+## Podpowiedź stempla (G1b): przęsło nad głową ma tyle limitu materiału, jest stropem (SPAN_COVER) i w tym wierszu da się je jeszcze
+## poszerzyć ponad limit (do pierścienia albo stempla) — albo trwa ostrzeżenie. Do 1.7.827 od 0,6 limitu bez dwóch ostatnich warunków:
+## pasek akcji proponował stempel pod stropem, który nigdy nie siądzie (DIG_FUN_PLAN.md B2).
+const PROP_HINT := 0.8
 const PROP_NOISE_PER_S := 0.8          ## Uwaga na sekundę klinowania (młotek)
 const PROP_REACH_X := 14.0             ## px: serwer przyjmuje pracę, póki gracz stoi tak blisko miejsca stempla
+const PROP_DUO := 1.6                  ## G4: dwie osoby przy tym samym stemplu klinują go tyle razy szybciej (co-op pod trzeszczącym stropem)
+## G4: stempel gracza da się wybić — kula, śrut, kilof albo wybuch (materiał PROP_MAT z breakable.gd, jak stempel mapy, support_beam.gd).
+## Ciało stempla (`PropBody`: warstwa Combat.LAYER_SUPPORT, grupy „shootables” i „dig_props”) ma tylko serwer; postacie przechodzą przed
+## nim. Przęsło, które wybity stempel trzymał, siada po KNOCK_WARN s (jak level.gd CAVE_DELAY), nie po pełnym `warn` materiału — plan na
+## budzenie K3: „podeprzyj galerię, odejdź, a gdy coś wyjdzie, wybij stempel”, a w ucieczce: zasyp wykop za sobą (DIG_FUN_PLAN.md G4).
+const PROP_MAT := "support"
+const PROP_W := 5.0                    ## px: grubość stempla jako celu (jak support_beam.gd WIDTH)
+const KNOCK_WARN := 0.8
+const KNOCK_WINDOW := 1.5              ## s: nowe przęsło w miejscu stempla wybitego tyle wcześniej dostaje KNOCK_WARN
+
+## G4: ciało stempla gracza na serwerze — cel kul (grupa „shootables”, projectile.gd), kilofa (combat.gd `in_cone`, grupa „dig_props”).
+class PropBody extends StaticBody2D:
+	var zone: Node2D
+	var at := Vector3.ZERO
+	var intact := true
+	func take_hit(info: Dictionary) -> Dictionary:
+		return zone.prop_take_hit(at, info) if intact else {}
+	func hit_rect() -> Rect2:
+		return Rect2(at.x - 2.5, at.y, 5.0, at.z - at.y)
+	func body_center() -> Vector2:
+		return Vector2(at.x, (at.y + at.z) * 0.5)
 
 var props: Array[Vector3] = []         ## stemple u każdego peera: (x, y stropu, y stóp) px świata (`_props_rpc`)
 var warns: Array = []                  ## ostrzeżenia [j, i0, i1, t (s do zawału), materiał(, sprawca)] — serwer liczy, klienci kopiują (`_warn_rpc`)
@@ -489,7 +606,42 @@ var _local_t := 0.0
 var _warn_fx_t := 0.0
 var _creak_t := 0.0
 var props_ver := 0                     ## u każdego peera: zmiana listy stempli (widok 3D przebudowuje modele)
+var props_knocked := 0                 ## serwer: wybitych stempli (G4; test)
+var prop_crew := 0                     ## serwer: ilu ludzi klinuje teraz stempel (G4: od dwóch ×PROP_DUO; test)
+var _prop_bodies: Array = []           ## serwer: PropBody stempli
+var _prop_hp := {}                     ## serwer: stempel (Vector3) → HP
+var _knocked: Array[Vector2] = []      ## serwer: (x px świata, s zegara) wybitych stempli z ostatnich KNOCK_WINDOW s
 var last_collapse := {}                ## serwer: ostatni zawał {"hurt", "crushed", "width", "pos"} (test)
+var _offer_logged := -INF              ## s zegara: ostatni wpis `dig_prop_offer` tej strefy (najwyżej co OFFER_LOG_S)
+const OFFER_LOG_S := 15.0
+## G1b: sklepienie po zawale jest samonośne. Po obniżeniu przęseł (ziemia 56 px) płaski szczyt łuku sam łapał się na przęsło i strop
+## siadał kaskadą, zawał za zawałem. Każdy zawał zapamiętuje obrys (i0, i1, j przęsła, które siadło); przęsło w tym obrysie nie siada,
+## dopóki nikt nie poszerzy go poza łuk (wtedy zwykły limit). U każdego peera (`_arch_rpc`), w stanie strefy (punkt kontrolny, dołączający).
+const ARCH_REC := 12                  ## zapamiętanych łuków na strefę (najstarszy wypada)
+const ARCH_BYTES := 1 + ARCH_REC * 6   ## łuki w stanie strefy: liczba + ARCH_REC × (i0, i1, j) int16 — stały rozmiar
+var arches: Array[Vector3i] = []
+
+## Czy przęsło w wierszu `j`, kolumny `a`–`b`, leży pod sklepieniem dawnego zawału (nie siada).
+func _arched(j: int, a: int, b: int) -> bool:
+	for ar in arches:
+		if a >= ar.x - SPAN_TOL and b <= ar.y + SPAN_TOL and j >= ar.z - SPAN_TOL - ARCH_MAX - 1 and j <= ar.z + SPAN_TOL:
+			return true
+	return false
+
+## Serwer: nowy łuk u wszystkich peerów.
+func _add_arch(ar: Vector3i) -> void:
+	if NoiseMgr.has_network():
+		_arch_rpc.rpc(map_key, ar)
+	else:
+		_arch_rpc(map_key, ar)
+
+@rpc("authority", "call_local", "reliable")
+func _arch_rpc(key: String, ar: Vector3i) -> void:
+	if key != map_key:
+		return
+	arches.append(ar)
+	if arches.size() > ARCH_REC:
+		arches.remove_at(0)
 
 ## Czy narożnik (i, j) zajmuje stempel (oś ± jeden narożnik, od stropu do stóp).
 func _prop_at(i: int, j: int) -> bool:
@@ -541,7 +693,7 @@ func unstable_spans() -> Array:
 			var r := _run(j, i)
 			var b := int(r[0])
 			var n := b - i + 1
-			if String(r[2]) != "" and float(r[1]) >= SPAN_COVER * float(n):
+			if String(r[2]) != "" and float(r[1]) >= SPAN_COVER * float(n) and not _arched(j, i, b):
 				cand.append([j, i, b, String(r[2])])
 			i = b + 1
 	cand.sort_custom(func(x: Array, y: Array) -> bool: return int(x[2]) - int(x[1]) > int(y[2]) - int(y[1]))
@@ -573,23 +725,46 @@ func _roof_y(feet: Vector2) -> float:
 		j -= 1
 	return INF
 
-## Przęsło nad głową postaci (stopy `feet`): [szerokość px, limit materiału px] albo [0, 0].
+## Przęsło nad głową postaci (stopy `feet`): [szerokość px, limit materiału px, największa możliwa szerokość px] albo [0, 0, 0].
+## Przęsło liczy się tylko jako strop (SPAN_COVER kolumn ze skałą strefy tuż nad nim — nie dół ani szyb). Możliwa szerokość: ten wiersz
+## wykopany do pierścienia strefy albo do stempla (skałę strefy da się wybrać, skały mapy i stempla nie).
 func span_over(feet: Vector2) -> Array:
 	var top := _roof_y(feet)
 	if top == INF:
-		return [0.0, 0.0]
+		return [0.0, 0.0, 0.0]
 	var p := (Vector2(feet.x, top) - global_position) / CELL + Vector2(1, 1)
 	var j := ceili(p.y)
 	var i := roundi(p.x)
 	if j < 1 or j >= _h - 1 or i < 1 or i >= _w - 1 or _d[j * _w + i] >= ISO:
-		return [0.0, 0.0]
+		return [0.0, 0.0, 0.0]
 	var a := i
 	while a > 1 and _d[j * _w + a - 1] < ISO and not _prop_at(a - 1, j):
 		a -= 1
 	var r := _run(j, a)
-	if String(r[2]) == "":
-		return [0.0, 0.0]
-	return [float(int(r[0]) - a + 1) * CELL, float(Mats.MATS[r[2]]["span"])]
+	var n := int(r[0]) - a + 1
+	if String(r[2]) == "" or float(r[1]) < SPAN_COVER * float(n) or _arched(j, a, int(r[0])):
+		return [0.0, 0.0, 0.0]
+	return [float(n) * CELL, float(Mats.MATS[r[2]]["span"]), span_room(j, i)]
+
+## G1b: największa szerokość przęsła w wierszu `j` przez kolumnę `i`, gdyby wykopać całą skałę strefy — do pierścienia (skała mapy)
+## albo do stempla, px.
+func span_room(j: int, i: int) -> float:
+	var a := i
+	while a > 1 and not _prop_at(a - 1, j):
+		a -= 1
+	var b := i
+	while b < _w - 2 and not _prop_at(b + 1, j):
+		b += 1
+	return float(b - a + 1) * CELL
+
+## G0 (--maptest): najszersze przęsło, jakie da się wykopać w tej strefie (cała szerokość wnętrza strefy), px.
+func max_span() -> float:
+	return float(nx + 1) * CELL
+
+## G1b: czy pod przęsłem `sp` (span_over) warto proponować stempel — jest już blisko limitu i da się je poszerzyć ponad limit.
+static func prop_hint(sp: Array) -> bool:
+	var lim := float(sp[1])
+	return lim > 0.0 and float(sp[0]) >= PROP_HINT * lim and float(sp[2]) > lim
 
 ## Czy w tym miejscu (stopy `feet`) da się postawić stempel: ok, out, max, noroof, short, near, nomat.
 func prop_reason(feet: Vector2) -> String:
@@ -654,6 +829,110 @@ func _props_rpc(key: String, a: PackedVector3Array) -> void:
 			Vfx.chips(lvl, mid, Vector2.UP, Color(0.62, 0.5, 0.36), 6, "splinter", 120.0, Vector2(0.6, 1.3))
 	props = nw
 	props_ver += 1
+	_sync_prop_bodies()
+
+## Serwer: ciała stempli zgodne z `props` (zachowane stemple trzymają swoje HP).
+func _sync_prop_bodies() -> void:
+	if not NoiseMgr.is_server():
+		return
+	for b in _prop_bodies:
+		if is_instance_valid(b):
+			b.intact = false
+			b.remove_from_group("shootables")
+			b.remove_from_group("dig_props")
+			b.queue_free()
+	_prop_bodies.clear()
+	var hp := {}
+	for pr in props:
+		hp[pr] = float(_prop_hp.get(pr, float(Breakable.MATERIALS[PROP_MAT]["hp"])))
+		var b := PropBody.new()
+		b.zone = self
+		b.at = pr
+		b.name = "Prop%d" % _prop_bodies.size()
+		b.collision_layer = Combat.LAYER_SUPPORT
+		b.collision_mask = 0
+		b.add_to_group("shootables")
+		b.add_to_group("dig_props")
+		var cs := CollisionShape2D.new()
+		var rs := RectangleShape2D.new()
+		rs.size = Vector2(PROP_W, maxf(pr.z - pr.y, 2.0))
+		cs.shape = rs
+		b.add_child(cs)
+		b.position = Vector2(pr.x, (pr.y + pr.z) * 0.5) - global_position
+		add_child(b)
+		_prop_bodies.append(b)
+	_prop_hp = hp
+
+## Serwer: trafienie w stempel `at` (PropBody). Rani go to, co łamie materiał PROP_MAT (kilof, kule, śrut, wybuch); maczeta odbija się.
+## Kula leci dalej (`pass`). Złamany — `_knock_prop`.
+func prop_take_hit(at: Vector3, info: Dictionary) -> Dictionary:
+	if not NoiseMgr.is_server() or float(info.get("amount", 0.0)) <= 0.0:
+		return {}
+	var k := props.find(at)
+	if k < 0:
+		return {}
+	var m: Dictionary = Breakable.MATERIALS[PROP_MAT]
+	var kind := Breakable.hit_kind(info)
+	if not (m["breaks"] as Array).has(kind):
+		return {"hit": false, "pass": true, "dealt": 0.0, "killed": false, "mat": 0}
+	var hp := float(_prop_hp.get(at, float(m["hp"]))) - float(info["amount"])
+	_prop_hp[at] = hp
+	var mid := Vector2(at.x, (at.y + at.z) * 0.5)
+	NoiseMgr.add_noise(float(m["n_hit"]), mid, "wall")
+	var p: Vector2 = info.get("pos", mid)
+	if NoiseMgr.has_network():
+		_prop_hit_rpc.rpc(map_key, p)
+	else:
+		_prop_hit_rpc(map_key, p)
+	var broken := hp <= 0.0
+	if broken:
+		NoiseMgr.add_noise(float(m["n_break"]), mid, "wall")
+		_knock_prop(k, kind, int(info.get("shooter", -1)))
+	return {"hit": true, "pass": true, "dealt": float(info["amount"]), "killed": broken, "mat": int(m["mat"])}
+
+## Każdy peer: trafiony stempel — drzazgi i skrzypnięcie (złamanie: trzask w `_props_rpc`).
+@rpc("authority", "call_local", "unreliable")
+func _prop_hit_rpc(key: String, p: Vector2) -> void:
+	if key != map_key:
+		return
+	var lvl := get_parent()
+	if lvl == null or not lvl.is_inside_tree():
+		return
+	var m: Dictionary = Breakable.MATERIALS[PROP_MAT]
+	Vfx.chips(lvl, p, Vector2.UP, m["debris"], 3, "splinter", 90.0, Vector2(0.5, 1.1))
+	var snd: Array = m["hit_snd"]
+	Audio.play_variant_at(String(snd[0]), int(snd[1]), p, Audio.BUS_WORLD, float(snd[2]), float(snd[3]))
+
+## Serwer: stempel `k` wybity (`by`: rodzaj trafienia breakable.gd `hit_kind`) — znika u wszystkich, przęsło, które trzymał, liczy się od
+## nowa z krótkim ostrzeżeniem KNOCK_WARN (`_update_warns`).
+func _knock_prop(k: int, by: String, shooter := -1) -> void:
+	var pr: Vector3 = props[k]
+	props.remove_at(k)
+	_note_knock(pr, by, shooter)
+	_send_props()
+	_check_spans = true
+
+func _note_knock(pr: Vector3, by: String, shooter := -1) -> void:
+	_knocked.append(Vector2(pr.x, float(Time.get_ticks_msec()) / 1000.0))
+	props_knocked += 1
+	SessionLog.event("dig_prop_knock", {"zone": String(name), "by": by, "shooter": shooter, "pos": SessionLog.xy(Vector2(pr.x, pr.z)),
+		"props": props.size()})
+	SessionLog.note_dig(String(name), "knocked")
+
+## Czy w przęśle `i0`–`i1` stał przed chwilą (KNOCK_WINDOW) wybity stempel.
+func _knocked_in(i0: int, i1: int) -> bool:
+	var now := float(Time.get_ticks_msec()) / 1000.0
+	var keep: Array[Vector2] = []
+	var hit := false
+	var a := _corner_px(i0, 0).x + global_position.x - CELL * 2.0
+	var b := _corner_px(i1, 0).x + global_position.x + CELL * 2.0
+	for kn in _knocked:
+		if now - kn.y > KNOCK_WINDOW:
+			continue
+		keep.append(kn)
+		hit = hit or (kn.x >= a and kn.x <= b)
+	_knocked = keep
+	return hit
 
 ## Serwer: stemple, którym podkopano strop albo spąg (albo zabrał je wybuch: `blast` = środek x, y i promień), przewracają się.
 func _validate_props(blast := Vector3.INF) -> void:
@@ -665,6 +944,7 @@ func _validate_props(blast := Vector3.INF) -> void:
 			and bool(_solid_at.call(floori(below.x / TILE), floori(below.y / TILE)))))
 		if blast != Vector3.INF and Vector2(pr.x, clampf(blast.y, pr.y, pr.z)).distance_to(Vector2(blast.x, blast.y)) <= blast.z:
 			ok = false
+			_note_knock(pr, "blast")                           # G4: wybuch wybija stempel — przęsło siada po KNOCK_WARN
 		if ok:
 			keep.append(pr)
 	if keep.size() != props.size():
@@ -717,8 +997,15 @@ func force_warn(feet: Vector2, by: String, warn_s: float, half := FORCED_HALF) -
 			return "busy"
 	warns.append([j, a, b, warn_s, mat, by])
 	forced_cd = FORCED_CD
+	_log_warn(warns[-1], by)
 	_send_warns()
 	return ""
+
+## G0: nowe ostrzeżenie o zawale w dzienniku — szerokość, materiał, czas, sprawca ("" — własne kopanie), stemple w strefie.
+func _log_warn(w: Array, by: String) -> void:
+	SessionLog.event("dig_warn", {"zone": String(name), "width": (int(w[2]) - int(w[1]) + 1) * int(CELL), "mat": String(w[4]),
+		"t": snappedf(float(w[3]), 0.1), "by": by, "props": props.size(), "pos": SessionLog.xy(_warn_center(w))})
+	SessionLog.note_dig(String(name), "warns")
 
 ## Czy przęsło ostrzeżenia `w` ma już stempel.
 func _warn_propped(w: Array) -> bool:
@@ -734,11 +1021,17 @@ func _update_warns() -> void:
 	var nw: Array = []
 	for sp in unstable_spans():
 		var t := float(Mats.MATS[sp[3]]["warn"])
+		var old := false
 		for w in warns:
 			if int(w[1]) <= int(sp[2]) and int(w[2]) >= int(sp[1]) and absi(int(w[0]) - int(sp[0])) <= SPAN_TOL * 2:
 				t = minf(t, float(w[3]))
+				old = true
 				break
+		if not old and _knocked_in(int(sp[1]), int(sp[2])):
+			t = KNOCK_WARN                                       # G4: wybity stempel — strop siada prawie od razu
 		nw.append([sp[0], sp[1], sp[2], t, sp[3]])
+		if not old:
+			_log_warn(nw[-1], "")
 	for w in warns:                                               # podkop (L3): przęsło stabilne, ostrzeżenie trwa do stempla
 		if w.size() < 6 or _warn_propped(w):
 			continue
@@ -802,6 +1095,7 @@ func _collapse(w: Array) -> void:
 	if idx.is_empty():
 		return
 	collapses += 1
+	_add_arch(Vector3i(i0, i1, j))                               # przed komórkami: klient nie podpowie stempla pod świeżym łukiem
 	var c := _warn_center(w)
 	var hit := Rect2(_corner_px(i0, j).x + global_position.x - 4.0, top, float(i1 - i0) * CELL + 8.0, COLLAPSE_REACH)
 	var hurt := 0
@@ -823,6 +1117,9 @@ func _collapse(w: Array) -> void:
 			if bool(Combat.apply(en, info).get("killed", false)):
 				crushed += 1
 	last_collapse = {"hurt": hurt, "crushed": crushed, "width": float(i1 - i0 + 1) * CELL, "pos": c}
+	var lvl0 := get_parent()
+	if crushed > 0 and lvl0 != null and lvl0.has_method("note_buried"):
+		lvl0.note_buried(crushed, c)                              # G4: „Zasypani: N” — pułapka ze stempla zadziałała
 	NoiseMgr.add_noise(NoiseMgr.N_GRENADE, c, "dig")
 	SessionLog.event("dig_collapse", {"zone": String(name), "width": (i1 - i0 + 1) * int(CELL), "mat": String(w[4]), "pos": SessionLog.xy(c),
 		"hurt": hurt, "crushed": crushed, "props": props.size(), "by": String(w[5]) if w.size() > 5 else ""})
@@ -946,9 +1243,14 @@ func _update_local_prop(delta: float) -> void:
 				var wy := _corner_px(0, int(w[0])).y + global_position.y
 				local_warned = local_warned or (feet.x >= a - 4.0 and feet.x <= b + 4.0 and feet.y >= wy - 8.0 and feet.y <= wy + 48.0)
 			var sp := span_over(feet)
-			if local_warned or (float(sp[1]) > 0.0 and float(sp[0]) >= PROP_HINT * float(sp[1])):
+			if local_warned or prop_hint(sp):
 				var why := prop_reason(feet)
 				local_prop = why if why in ["ok", "nomat"] else ""
+				var now := float(Time.get_ticks_msec()) / 1000.0
+				if local_prop != "" and NoiseMgr.is_server() and now - _offer_logged >= OFFER_LOG_S:
+					_offer_logged = now                              # G0: czy oferta stempla pada tam, gdzie strop naprawdę może siąść
+					SessionLog.event("dig_prop_offer", {"zone": String(name), "why": local_prop, "warned": local_warned,
+						"width": roundi(float(sp[0])), "limit": roundi(float(sp[1])), "room": roundi(float(sp[2])), "pos": SessionLog.xy(feet)})
 	var want: bool = me != null and local_prop == "ok" and local_tape == "" and Interact.held(self)    # pierwszeństwo: interact.gd
 	if want == _prop_holding:
 		return
@@ -975,9 +1277,14 @@ func force_prop_worker(peer_id: int, on: bool, at: Vector2) -> void:
 	if NoiseMgr.is_server():
 		_set_prop_worker(peer_id, on, at)
 
+## G4: tempo klinowania stempla przy `crew` ludziach naraz (od dwóch ×PROP_DUO; trzeci już nie przyspiesza — przy belce nie ma miejsca).
+static func prop_rate(crew: int) -> float:
+	return PROP_DUO if crew >= 2 else 1.0
+
 ## Serwer: praca nad stemplem — gracz (peer) musi żyć i stać przy zgłoszonym miejscu; puszczenie przerywa (postęp przepada).
 func _tick_prop_work(delta: float) -> void:
 	var at := Vector2.INF
+	var crew := 0
 	for k in _prop_workers.keys():
 		var ok := false
 		var spot: Vector2 = _prop_workers[k]
@@ -990,8 +1297,11 @@ func _tick_prop_work(delta: float) -> void:
 			_prop_workers.erase(k)
 		elif at == Vector2.INF:
 			at = spot
+			crew = 1
+		elif absf(spot.x - at.x) <= PROP_REACH_X and absf(spot.y - at.y) <= 10.0:
+			crew += 1                                                # G4: drugi przy tym samym stemplu przyspiesza robotę
 	if at != Vector2.INF and prop_reason(at) == "ok":
-		prop_progress = minf(1.0, prop_progress + delta / PROP_TIME)
+		prop_progress = minf(1.0, prop_progress + delta / PROP_TIME * prop_rate(crew))
 		_prop_noise += PROP_NOISE_PER_S * delta
 		if _prop_noise >= 0.3:
 			NoiseMgr.add_noise(_prop_noise, at + Vector2(0, -14), "barricade")
@@ -1002,6 +1312,7 @@ func _tick_prop_work(delta: float) -> void:
 			_prop_workers.clear()
 	elif prop_progress > 0.0:
 		prop_progress = 0.0
+	prop_crew = crew if at != Vector2.INF else 0
 	_prop_sync_t -= delta
 	if not is_equal_approx(prop_progress, _prop_sent) and (_prop_sync_t <= 0.0 or prop_progress == 0.0):
 		_prop_sync_t = 0.1
@@ -1116,11 +1427,13 @@ func _take_tape(k: int, who: Node2D) -> void:
 ## Serwer: taśma `k` zniszczona narzędziem `tool` (kilof, wybuch) — z puli jak wykopana (wraca z nowym ziarnem), dziennik, napis u wszystkich.
 func _break_tape(k: int, tool: int) -> void:
 	finds[k]["state"] = Find.OUT
+	tape_broken = true
 	if not NightShift.active:
 		Scrap.dig_take(pool_key, k)
 	SessionLog.event("dig_tape_broken", {"zone": String(name), "tape": tape, "by": "blast" if tool == Mats.Tool.BLAST else "pick",
 		"pos": SessionLog.xy(finds[k]["pos"])})
 	_gone(k, 2 if tool == Mats.Tool.BLAST else 1)
+	_check_done()
 
 func _gone(k: int, how: int) -> void:
 	if NoiseMgr.has_network():
@@ -1186,11 +1499,17 @@ func melee_dig(space: PhysicsDirectSpaceState2D, origin: Vector2, dir: Vector2, 
 	var mat := _rock_in(r, tool)
 	if mat < 0:
 		return {}
-	var on_crack := cracks_on and _crack_hit(r, aim)              # K2: cios w szczelinę — podwójny kęs, ciszej
+	var on_crack := cracks_on and _crack_hit(r, aim)              # K2: cios w szczelinę — grubszy kęs, ciszej
+	var now := float(Time.get_ticks_msec()) / 1000.0
 	if on_crack:
-		r = _double_bite(r, full, dir)
+		crack_streak = crack_streak + 1 if now - _streak_t <= CRACK_GAP else 1   # G3: seria szczelin
+		_streak_t = now
+		r = _crack_bite(r, full, dir, chain_mult(crack_streak))
 		cracks_hit += 1
 		SessionLog.note_dig(String(name), "cracks")
+		SessionLog.note_dig_max(String(name), "cracks_chain", crack_streak)
+	else:
+		crack_streak = 0
 	var at := aim if r.grow(CELL).has_point(aim) else _rock_center(r)   # pył i dźwięk z kęsa, nie z innego pasa
 	var key := Mats.key_of(mat)
 	NoiseMgr.add_noise(N_DIG * float(Mats.MATS[key]["noise"]) * (BLADE_NOISE if tool == Mats.Tool.BLADE else 1.0)
@@ -1198,7 +1517,9 @@ func melee_dig(space: PhysicsDirectSpaceState2D, origin: Vector2, dir: Vector2, 
 	var metal := find_near_rect(r.grow(FIND_CLINK)) >= 0          # przed cięciem: znajdźka, która tym ciosem wypadnie, też dzwoni
 	var ring := 1.0 if metal else ring_at(r)                     # K2: dzwonienie z odległości (0 — cisza)
 	SessionLog.note_dig(String(name), "hits")                  # K0: ciosy w strefę (pomiar po DIG_LOOT_PLAN.md)
-	SessionLog.note_dig_first(String(name), "first_hit")
+	hits += 1
+	if SessionLog.note_dig_first(String(name), "first_hit") and inc_corners > 0 and Mats.MATS[mat_key]["inclusion"] == "vein":
+		SessionLog.note_dig(String(name), "vein", inc_corners)     # G0: narożników żyły w strefie (z `vein_dug` — ile wykopano)
 	if ring > 0.0:
 		SessionLog.note_dig(String(name), "clink")
 	_bot_pick = false                                            # K4b: kilof bota nie niszczy taśmy
@@ -1214,10 +1535,10 @@ func melee_dig(space: PhysicsDirectSpaceState2D, origin: Vector2, dir: Vector2, 
 		_next_crack(at, dir)
 	var top := Vector2(clampf(at.x - signf(dir.x) * 3.0, r.position.x + 2.0, r.end.x - 2.0), r.position.y + 2.0)   # urobek z górnej krawędzi wyrwy, przy czole
 	if NoiseMgr.has_network():
-		_hit_rpc.rpc(map_key, at, -dir, mat, tool, ring, top, by, on_crack)
+		_hit_rpc.rpc(map_key, at, -dir, mat, tool, ring, top, by, crack_streak)
 	else:
-		_hit_rpc(map_key, at, -dir, mat, tool, ring, top, by, on_crack)
-	return {"at": at, "mat": key, "metal": metal, "ring": ring, "crack": on_crack, "bite": r}
+		_hit_rpc(map_key, at, -dir, mat, tool, ring, top, by, crack_streak)
+	return {"at": at, "mat": key, "metal": metal, "ring": ring, "crack": on_crack, "chain": crack_streak, "bite": r}
 
 ## [wyrwa, punkt celowania, kęs] ciosu z `origin` w kierunku `dir` albo pusta tablica (w wyrwie nie ma skały dla `tool`) — bez zmian w strefie.
 func bite_preview(space: PhysicsDirectSpaceState2D, origin: Vector2, dir: Vector2, reach: float, tool: int) -> Array:
@@ -1254,14 +1575,18 @@ func _crack_hit(r: Rect2, aim: Vector2) -> bool:
 		return false
 	return r.grow(CELL).has_point(cp) and cp.distance_to(aim) <= CRACK_AIM + CELL
 
-## K2: kęs w szczelinę — dwa razy grubszy w poprzek pasa (w bok: wyższy pas, w pionie: cały szyb), w granicach wyrwy `full`.
-func _double_bite(r: Rect2, full: Rect2, dir: Vector2) -> Rect2:
+## G3: mnożnik kęsa `streak`-tego ciosu w szczelinę z rzędu (1 — pierwszy).
+static func chain_mult(streak: int) -> float:
+	return float(CRACK_CHAIN[clampi(streak, 1, CRACK_CHAIN.size()) - 1])
+
+## K2 / G3: kęs w szczelinę — `k` razy grubszy w poprzek pasa (w bok: wyższy pas, w pionie: szerzej, przy ×2 cały szyb), w granicach wyrwy `full`.
+func _crack_bite(r: Rect2, full: Rect2, dir: Vector2, k: float) -> Rect2:
 	var g := r                                                    # przy brzegu wyrwy przesunięty do środka, nie przycięty
 	if absf(dir.x) < 0.38:
-		g.size.x = minf(r.size.x * 2.0, full.size.x)
+		g.size.x = minf(r.size.x * k, full.size.x)
 		g.position.x = clampf(r.get_center().x - g.size.x * 0.5, full.position.x, full.end.x - g.size.x)
 	else:
-		g.size.y = minf(r.size.y * 2.0, full.size.y)
+		g.size.y = minf(r.size.y * k, full.size.y)
 		g.position.y = clampf(r.get_center().y - g.size.y * 0.5, full.position.y, full.end.y - g.size.y)
 	return g
 
@@ -1340,23 +1665,35 @@ func _wake_hit(feet: Vector2, dir: Vector2) -> void:
 	wake_at = feet
 	if absf(dir.x) > 0.1:
 		wake_side = signf(dir.x)
-	var stage := wake_stage_for(wake_hits)
+	var stage := wake_stage_for(wake_hits, wake_t)
 	if stage <= wake_stage:
 		return
 	wake_stage = stage
 	var spot := wake_spot(feet, dir)
 	var src: Vector2 = spot[0]
 	wake_side = float(spot[2])                                  # bot pilnuje strony kieszeni (cios w pionie też ją ma)
+	var kind := String(wake_kinds(map_key)[0])                  # zapowiedź (drapanie, warczenie) zawsze brzmi jak wróg strefy
+	var ev := {"zone": String(name), "stage": stage, "hits": int(wake_hits), "map": map_key}
 	if stage == 3:
 		open_pocket(src)                                        # kieszeń za czołem: ściana pęka, z niej wychodzą (taśma wypada cała)
-		var kinds := wake_kinds(map_key)
 		var h: float = spot[2]
-		var mole := kinds.has("lupacz")
-		var spawn_pos := Vector2(src.x + h * (4.0 if mole else -5.0), src.y + WAKE_POCKET.y - 1.0)
-		wake_spawned = Director.spawn_at(kinds, spawn_pos, feet, h * 10.0, -h if mole else 0.0)
-		SessionLog.note_dig(String(name), "woke")
-	SessionLog.event("dig_wake", {"zone": String(name), "stage": stage, "hits": int(wake_hits), "map": map_key})
-	var kind := String(wake_kinds(map_key)[0])
+		var base := Vector2(src.x, src.y + WAKE_POCKET.y - 1.0)
+		ev["pocket"] = pocket
+		if pocket == "empty":                                   # G2: pusta wnęka — szczury i łup po górnikach
+			wake_spawned = []
+			kind = "empty"
+			_pocket_loot(base)
+			SessionLog.note_dig(String(name), "empty")
+		elif pocket == "trzoski":
+			wake_spawned = Director.spawn_at(POCKET_PAIR, base + Vector2(-h * 5.0, 0.0), feet, -h * 10.0)
+			kind = String(POCKET_PAIR[0])
+			SessionLog.note_dig(String(name), "woke")
+		else:
+			var kinds := wake_kinds(map_key)
+			var mole := kinds.has("lupacz")
+			wake_spawned = Director.spawn_at(kinds, base + Vector2(h * (4.0 if mole else -5.0), 0.0), feet, h * 10.0, -h if mole else 0.0)
+			SessionLog.note_dig(String(name), "woke")
+	SessionLog.event("dig_wake", ev)
 	if NoiseMgr.has_network():
 		_wake_rpc.rpc(map_key, stage, src, kind)
 	else:
@@ -1369,13 +1706,22 @@ func open_pocket(src: Vector2) -> void:
 	_send(src, WAKE_POCKET, 3.0, Mats.Tool.BLAST)
 	_pocket_blast = false
 
-## Etap budzenia przy `hits` ciosach: 0 — cisza, 1 — drapanie, 2 — bliżej, 3 — wychodzą.
-static func wake_stage_for(hits: float) -> int:
-	if hits >= WAKE_EMERGE:
+## Serwer, G2: pusta wnęka górnicza — pakunek złomu i bateria wypadają z kieszeni (Nocny Dyżur: sama bateria).
+func _pocket_loot(at: Vector2) -> void:
+	var lvl := get_parent()
+	if lvl == null or not lvl.has_method("spawn_item"):
+		return
+	if Scrap.enabled():
+		lvl.spawn_item("scrap", 0, at + Vector2(-4.0, -2.0), randi_range(POCKET_SCRAP.x, POCKET_SCRAP.y))
+	lvl.spawn_item("battery", 0, at + Vector2(4.0, -2.0), -1)
+
+## Etap budzenia przy `hits` ciosach i progach `t` (drapanie, bliżej, wyjście): 0 — cisza, 1 — drapanie, 2 — bliżej, 3 — wychodzą.
+static func wake_stage_for(hits: float, t := Vector3i(WAKE_SCRATCH, WAKE_NEAR, WAKE_EMERGE)) -> int:
+	if hits >= float(t.z):
 		return 3
-	if hits >= WAKE_NEAR:
+	if hits >= float(t.y):
 		return 2
-	return 1 if hits >= WAKE_SCRATCH else 0
+	return 1 if hits >= float(t.x) else 0
 
 ## Kto wychodzi ze strefy na mapie `map`.
 static func wake_kinds(map: String) -> Array:
@@ -1389,10 +1735,14 @@ func _tick_wake(delta: float) -> void:
 	if wake_quiet <= WAKE_CALM:
 		return
 	wake_hits = maxf(0.0, wake_hits - delta / WAKE_DECAY)
-	if wake_stage == 2 and wake_hits < float(WAKE_NEAR - WAKE_DROP):
+	var was := wake_stage
+	if wake_stage == 2 and wake_hits < float(wake_t.y - WAKE_DROP):
 		wake_stage = 1
-	if wake_stage == 1 and wake_hits < float(WAKE_SCRATCH - WAKE_DROP):
+	if wake_stage == 1 and wake_hits < float(wake_t.x - WAKE_DROP):
 		wake_stage = 0
+	if wake_stage == 0 and was > 0:                              # G0: zapowiedź zgasła bez wyjścia — gracz przerwał i przeczekał
+		SessionLog.event("dig_wake", {"zone": String(name), "stage": 0, "aborted": true, "from": was, "hits": int(wake_hits), "map": map_key})
+		SessionLog.note_dig(String(name), "aborted")
 
 func _wake_reset() -> void:
 	wake_hits = 0.0
@@ -1429,6 +1779,18 @@ func _wake_rpc(key: String, stage: int, at: Vector2, kind: String) -> void:
 	if lvl == null or not lvl.is_inside_tree():
 		return
 	var tree := get_tree()
+	if kind == "empty":                                          # G2: pusta wnęka — ściana pęka, w środku piszczą i uciekają szczury
+		var chip0: Color = Mats.MATS[material_at_px(at)]["chip"] if rect_px().has_point(at) else Color(0.4, 0.35, 0.3)
+		Audio.play_at("collapse", at, Audio.BUS_WORLD, -8.0, 1.5)
+		Vfx.chips(lvl, at, Vector2.UP, chip0, 8, "chip", 90.0, Vector2(0.8, 1.6))
+		for k in 5:
+			tree.create_timer(0.1 + 0.09 * float(k)).timeout.connect(
+				func() -> void: Audio.play_variant_at("dig_gravel", 3, at + Vector2(randf_range(-10.0, 10.0), 0.0), Audio.BUS_WORLD, -16.0, 1.9 + 0.1 * float(k % 3)))
+		var me0 := _local_human()
+		if me0 != null and rect_px().grow(WAKE_TOAST_R).has_point(me0.global_position):
+			Msg.post("dig.wake.%s" % name, Msg.Ch.TOAST, tr("Just rats — an old miners' niche"),
+				{"sub": tr("Someone left supplies behind"), "style": Msg.Style.SUCCESS, "ttl": 3.0, "prio": 60, "icon": "hud:scrap"})
+		return
 	var scrapes := 0 if kind == "lupacz" else (4 if stage == 1 else 6)
 	if kind == "lupacz" and stage < 3:                            # Łupacz: jego sygnatura — trzy pociągnięcia pazurów po skale (bake_sfx.py)
 		Audio.play_variant_at("claw_scrape", 3, at, Audio.BUS_WORLD, -14.0 if stage == 1 else -7.0, 0.85 if stage == 1 else 0.95)
@@ -1533,15 +1895,16 @@ func _rock_center(r: Rect2) -> Vector2:
 ## że coś odpadło: uderzenie (dźwięk + okruchy i grudki od ściany, w skale czasem iskra stali o kamień), obłoczek pyłu, który wisi w świetle
 ## latarki, i drobny urobek sypiący się ze stropu wyrwy (`top`). Broń biała w ziemi — mniej i ciszej. Zakopana znajdźka: dodatkowo metal
 ## (iskry i brzęk) — podpowiedź bez skanera; dalej (K2, `ring` < 1) sam dźwięk metalu, cichszy i niższy z odległością. Cios w szczelinę
-## (`cracked`) — głuchy trzask odpadającej płyty i więcej grudek. Kamera drga tylko u bijącego (`by`); kilof w skale dostaje krótki hitstop (Feel: bez niego
+## (`chain` > 0: który z rzędu, G3) — głuchy trzask odpadającej płyty i więcej grudek, w serii o pół tonu wyżej na stopień i z błyskiem okruchów. Kamera drga tylko u bijącego (`by`); kilof w skale dostaje krótki hitstop (Feel: bez niego
 ## na hoście z klientami). Cząsteczki są cieniowane (poza iskrami): nocą widać je tylko w snopie latarki albo przy lampie, jak prawdziwy kurz.
 @rpc("authority", "call_local", "unreliable")
-func _hit_rpc(key: String, at: Vector2, out: Vector2, mat: int, tool: int, ring: float, top: Vector2, by: int, cracked := false) -> void:
+func _hit_rpc(key: String, at: Vector2, out: Vector2, mat: int, tool: int, ring: float, top: Vector2, by: int, chain := 0) -> void:
 	if key != map_key:
 		return
 	var metal := ring >= 1.0
+	var cracked := chain > 0
 	fx_hits += 1
-	fx_last = {"mat": Mats.key_of(mat), "tool": tool, "metal": metal, "ring": ring, "crack": cracked, "by": by}
+	fx_last = {"mat": Mats.key_of(mat), "tool": tool, "metal": metal, "ring": ring, "crack": cracked, "chain": chain, "by": by}
 	var lvl := get_parent()
 	if lvl == null or not lvl.is_inside_tree():
 		return
@@ -1570,8 +1933,11 @@ func _hit_rpc(key: String, at: Vector2, out: Vector2, mat: int, tool: int, ring:
 	Audio.play_variant_at(String(snd[0]), 3, at, Audio.BUS_WORLD, float(snd[1]) - (3.0 if not pick or claw else 0.0),
 		float(snd[2]) * (1.12 if not pick else 0.84 if claw else 1.0))
 	if cracked:
-		Vfx.chips(lvl, at, out, chip, maxi(3, roundi(float(m["clods"]) * k)), "chip", 70.0, Vector2(1.2, 2.4))
-		Audio.play_variant_at(String(snd[0]), 3, at, Audio.BUS_WORLD, float(snd[1]) - 2.0, float(snd[2]) * 0.7)
+		var semi := pow(2.0, float(mini(chain, 6) - 1) / 12.0)       # G3: pół tonu wyżej na stopień serii
+		Vfx.chips(lvl, at, out, chip, maxi(3, roundi(float(m["clods"]) * k)) + 2 * (mini(chain, CRACK_CHAIN.size()) - 1), "chip", 70.0, Vector2(1.2, 2.4))
+		Audio.play_variant_at(String(snd[0]), 3, at, Audio.BUS_WORLD, float(snd[1]) - 2.0, float(snd[2]) * 0.7 * semi)
+		if chain >= 2:                                           # błysk okruchów: krótki, jasny rozprysk z czoła (bez emisji światła)
+			Vfx.burst(lvl, at, chip.lightened(0.45), 2 + 2 * mini(chain, CRACK_CHAIN.size()), 50.0, 150.0, out, 60.0, 300.0, 0.18, Vector2(0.4, 0.8), false, false, {"mesh": "chip"})
 	if ring > 0.0 and not metal:
 		# K2: dzwonienie z odległości — sam brzęk, bez iskier; z daleka cicho i nisko, bliżej głośniej i wyżej
 		Audio.play_variant_at("impact_hard", 3, at, Audio.BUS_WORLD, lerpf(-26.0, -14.0, ring), lerpf(0.8, 1.2, ring))
@@ -1672,6 +2038,7 @@ func blast_dig(pos: Vector2, radius: float) -> bool:
 		return false
 	_send(pos, Vector2.ZERO, rr, Mats.Tool.BLAST)
 	SessionLog.note_dig(String(name), "blasts")
+	hits += 1
 	if NoiseMgr.is_server() and not props.is_empty():
 		_validate_props(Vector3(pos.x, pos.y, rr + SOFT))
 	return true
@@ -1767,7 +2134,8 @@ func apply_dig(pos: Vector2, half: Vector2, round_r: float, tool: int) -> void:
 			_d[k] = nd
 			_touch(touched, i, j)
 	if ore > 0 and NoiseMgr.is_server():
-		_add_ore(ore)
+		SessionLog.note_dig(String(name), "vein_dug", ore)          # G0: ile żyły wykopano (z `vein` — ile jej było)
+		_add_ore(ore, pos)
 	if core_hit and NoiseMgr.is_server():
 		# K4b: kilof człowieka w rdzeń odsłoniętej taśmy albo wybuch (nie kieszeń K3) — taśma zniszczona, zanim `_update_finds` ją wyrzuci
 		if (tool == Mats.Tool.PICK and tstate == Find.NEAR and not _bot_pick) or (tool == Mats.Tool.BLAST and not _pocket_blast):
@@ -1788,7 +2156,7 @@ func apply_dig(pos: Vector2, half: Vector2, round_r: float, tool: int) -> void:
 
 ## Serwer (K1, „żyła płaci”): `n` narożników żyły wykopanych jednym ciosem; co ORE_CORNERS — 1 złom do łupu misji (wipe go zabiera
 ## razem z łupem). Nocny Dyżur bez złomu, jak wszędzie. Każdy peer dostaje toast z sumą rudy tej strefy w tej próbie.
-func _add_ore(n: int) -> void:
+func _add_ore(n: int, at := Vector2.INF) -> void:
 	if not Scrap.enabled():
 		return
 	_ore_acc += n
@@ -1799,17 +2167,27 @@ func _add_ore(n: int) -> void:
 	ore_total += s
 	Scrap.add_loot(s)
 	SessionLog.note_dig(String(name), "ore", s)
+	var where := at if at != Vector2.INF else rect_px().get_center()
 	if NoiseMgr.has_network():
-		_ore_rpc.rpc(map_key, ore_total)
+		_ore_rpc.rpc(map_key, ore_total, s, where)
 	else:
-		_ore_rpc(map_key, ore_total)
+		_ore_rpc(map_key, ore_total, s, where)
 
+## Każdy peer: toast z sumą rudy tej strefy i brzęk złomu w miejscu ciosu — po jednym na każdy złom (G1a: żyła słyszalna jak nagroda).
 @rpc("authority", "call_local", "reliable")
-func _ore_rpc(key: String, total: int) -> void:
+func _ore_rpc(key: String, total: int, n := 1, at := Vector2.INF) -> void:
 	if key != map_key:
 		return
 	Msg.post("dig.ore.%s" % name, Msg.Ch.TOAST, tr("Vein ore: +%d scrap") % total,
 		{"sub": tr("Ore from the vein goes to the mission loot"), "style": Msg.Style.SUCCESS, "ttl": 2.5, "prio": 30, "icon": "hud:scrap", "coin": true})
+	if at == Vector2.INF or not is_inside_tree():
+		return
+	for c in mini(n, 3):
+		var pitch := 1.15 + 0.08 * float(c)
+		if c == 0:
+			Audio.play_at("scrap_pickup", at, Audio.BUS_WORLD, -8.0, pitch)
+		else:
+			get_tree().create_timer(0.09 * float(c)).timeout.connect(func() -> void: Audio.play_at("scrap_pickup", at, Audio.BUS_WORLD, -10.0, pitch))
 
 ## Narożnik (i, j) należy do czterech komórek — ich fragmenty do przebudowy.
 func _touch(touched: Dictionary, i: int, j: int) -> void:
@@ -1852,9 +2230,10 @@ func state() -> PackedByteArray:
 	for k in mini(finds.size(), 8):
 		if int(finds[k]["state"]) == Find.OUT:
 			out |= 1 << k
-	return (_d + _m + _props_block(props) + PackedByteArray([out])).compress(FileAccess.COMPRESSION_ZSTD)
+	return (_d + _m + _props_block(props) + _arch_block(arches) + PackedByteArray([out])).compress(FileAccess.COMPRESSION_ZSTD)
 
-const STATE_EXTRA := PROP_BYTES + 1    ## bajty stanu po gęstości i materiale: stemple + maska wyjętych znajdziek (bit k — znajdźka k)
+## Bajty stanu po gęstości i materiale: stemple + łuki zawałów + maska wyjętych znajdziek (bit k — znajdźka k).
+const STATE_EXTRA := PROP_BYTES + ARCH_BYTES + 1
 
 const PROP_BYTES := 1 + PROP_MAX * 12   ## stemple w stanie strefy: liczba + PROP_MAX × (x, y stropu, y stóp) float32 — stały rozmiar
 
@@ -1867,6 +2246,23 @@ static func _props_block(pr: Array[Vector3]) -> PackedByteArray:
 		b.encode_float(5 + c * 12, pr[c].y)
 		b.encode_float(9 + c * 12, pr[c].z)
 	return b
+
+static func _arch_block(ar: Array[Vector3i]) -> PackedByteArray:
+	var b := PackedByteArray()
+	b.resize(ARCH_BYTES)
+	b[0] = mini(ar.size(), ARCH_REC)
+	var from := ar.size() - int(b[0])
+	for c in int(b[0]):
+		b.encode_s16(1 + c * 6, ar[from + c].x)
+		b.encode_s16(3 + c * 6, ar[from + c].y)
+		b.encode_s16(5 + c * 6, ar[from + c].z)
+	return b
+
+static func _arches_from(b: PackedByteArray) -> Array[Vector3i]:
+	var out: Array[Vector3i] = []
+	for c in mini(int(b[0]), ARCH_REC):
+		out.append(Vector3i(b.decode_s16(1 + c * 6), b.decode_s16(3 + c * 6), b.decode_s16(5 + c * 6)))
+	return out
 
 static func _props_from(b: PackedByteArray) -> Array[Vector3]:
 	var out: Array[Vector3] = []
@@ -1898,7 +2294,8 @@ func _state_rpc(key: String, s: PackedByteArray) -> void:
 		return
 	var n := _w * _h * 2 + STATE_EXTRA
 	var none: Array[Vector3] = []
-	var dm := (_d0 + _m0 + _props_block(none) + PackedByteArray([0])) if s.is_empty() else s.decompress(n, FileAccess.COMPRESSION_ZSTD)
+	var no_arch: Array[Vector3i] = []
+	var dm := (_d0 + _m0 + _props_block(none) + _arch_block(no_arch) + PackedByteArray([0])) if s.is_empty() else s.decompress(n, FileAccess.COMPRESSION_ZSTD)
 	if dm.size() != n:
 		push_warning("dig_zone: zły rozmiar stanu %s (%d zamiast %d)" % [name, dm.size(), n])
 		return
@@ -1911,16 +2308,22 @@ func _state_rpc(key: String, s: PackedByteArray) -> void:
 		collapses = 0
 		_wake_reset()                                            # wipe i nowa misja: strefa znów może obudzić (punkt kontrolny — bez zmian)
 		chamber_woke = false
+		hits = 0
+		tape_broken = false
+		_done_said = false
 	var out_mask := int(dm[n - 1])
-	var pr := _props_from(dm.slice(_w * _h * 2, n - 1))                 # stemple ze stanu (wipe: bez), ostrzeżenia serwer liczy od nowa
+	var pr := _props_from(dm.slice(_w * _h * 2, _w * _h * 2 + PROP_BYTES))   # stemple ze stanu (wipe: bez), ostrzeżenia serwer liczy od nowa
+	arches = _arches_from(dm.slice(_w * _h * 2 + PROP_BYTES, n - 1))
 	if pr != props:
 		props = pr
 		props_ver += 1
+		_sync_prop_bodies()
 	if crack.x >= 0:                                             # szczelina znika (wykop zasypany); serwer wybierze nową przy ciosie
 		crack = Vector2i(-1, -1)
 		crack_ver += 1
 	warns.clear()
 	forced_cd = 0.0
+	crack_streak = 0
 	prop_progress = 0.0
 	_prop_workers.clear()
 	tape_progress = 0.0
@@ -2406,6 +2809,7 @@ func _apply_pool() -> void:
 	var r := Scrap.dig_round(pool_key)
 	if r != find_round:
 		find_round = r
+		_plan_wake()
 		_plan_finds(_solid_at)
 		for f in finds:
 			f["state"] = _find_state(f)
@@ -2470,6 +2874,71 @@ func _spawn_find(k: int, from: Vector2, tool: int, who: Node2D = null) -> void:
 	SessionLog.note_dig_first(String(name), "first_find")
 	SessionLog.event("dig_find", {"zone": String(name), "find": k, "kind": kind, "item": String(item[0]) if not item.is_empty() else "",
 		"by": "hands" if tool == TOOL_HANDS else "fall" if tool < 0 else ["pick", "blade", "blast", "claw"][clampi(tool, 0, 3)], "pos": SessionLog.xy(at), "noise": roundi(NoiseMgr.level)})
+	_check_done()
+
+# ---------------------------------------------------------------- domknięcie strefy (G3)
+
+## Cenna znajdźka: wszystko poza amunicją i drobnicą (te nie znikają z puli — `_spawn_find`).
+static func valuable(f: Dictionary) -> bool:
+	return not (String(f["kind"]) in ["ammo", "small"])
+
+## Cenne znajdźki, które jeszcze nie wyszły (zakopane i odkopane do połowy). Znak KOP na rzucie mapy (hud.gd `_dig_marks`) świeci, póki to > 0.
+func valuable_left() -> int:
+	var n := 0
+	for f in finds:
+		if int(f["state"]) != Find.OUT and valuable(f):
+			n += 1
+	return n
+
+## Serwer: ostatnia cenna znajdźka wyszła (wykopana, wyjęta albo zniszczona taśma) — napis „strefa wybrana” u wszystkich, dziennik `done`.
+## Do 1.7.827 znak KOP znikał bez słowa i nikt nie wiedział, czy w skale coś jeszcze zostało (DIG_FUN_PLAN.md G3).
+func _check_done() -> void:
+	if _done_said or valuable_left() > 0:
+		return
+	var any := false
+	for f in finds:
+		any = any or valuable(f)
+	if not any:
+		return
+	_done_said = true
+	SessionLog.note_dig(String(name), "done")
+	if NoiseMgr.has_network():
+		_done_rpc.rpc(map_key)
+	else:
+		_done_rpc(map_key)
+
+@rpc("authority", "call_local", "reliable")
+func _done_rpc(key: String) -> void:
+	if key != map_key:
+		return
+	done_fx += 1
+	if _local_human() == null:
+		return
+	Msg.post("dig.done.%s" % name, Msg.Ch.TOAST, tr("Dig zone worked out"),
+		{"sub": tr("Nothing valuable left in the rock"), "style": Msg.Style.SUCCESS, "ttl": 3.5, "prio": 55, "icon": "hud:scrap"})
+
+## G3: wiersz raportu po akcji (RESULTS_PLAN.md, result_screen.gd `dig_row_text`) albo {} — w strefie nikt nie kopał. Serwer.
+## {"out", "total": cenne znajdźki wyjęte / wszystkie (zniszczona taśma się nie liczy), "tape": 0 brak, 1 w ścianie, 2 wyjęta, 3 zniszczona,
+## "geode": 0 brak, 1 w żyle, 2 wyjęta, "ore": złom z rudy żyły}.
+func result_row() -> Dictionary:
+	if hits <= 0 and finds_out <= 0:
+		return {}
+	var out := 0
+	var total := 0
+	var tp := 0
+	var ge := 0
+	for f in finds:
+		var gone := int(f["state"]) == Find.OUT
+		var kind := String(f["kind"])
+		if kind == FIND_TAPE:
+			tp = 3 if tape_broken else 2 if gone else 1
+		elif kind == FIND_GEODE:
+			ge = 2 if gone else 1
+		if valuable(f):
+			total += 1
+			if gone and not (kind == FIND_TAPE and tape_broken):
+				out += 1
+	return {"out": out, "total": total, "tape": tp, "geode": ge, "ore": ore_total}
 
 ## [rodzaj pickup.gd, arg, rounds] albo pusta tablica (nic — Nocny Dyżur bez potrzebnej amunicji).
 func _resolve_find(kind: String) -> Array:
@@ -2493,7 +2962,10 @@ func _resolve_find(kind: String) -> Array:
 		if pid != "":
 			return ["part", Scrap.part_index(pid), -1]
 		if kind == FIND_MAIN and Scrap.enabled():
-			return ["sample", 0, 1]                              # wszystkie części już są: próbka (pracownia)
+			# wszystkie części już są (G1c): próbka tylko, gdy drużyna ma broń specjalną (pracownia ma co badać), inaczej duży pakunek złomu
+			if Scrap.has_lab_weapon():
+				return ["sample", 0, 1]
+			return ["scrap", 0, randi_range(FIND_MAIN_SCRAP.x, FIND_MAIN_SCRAP.y)]
 	elif kind == FIND_GEODE:
 		if Scrap.enabled():
 			return ["geode", 0, 1]
@@ -2582,7 +3054,7 @@ func chamber_px() -> Rect2:
 func chamber_spots() -> Array[Vector2]:
 	var out: Array[Vector2] = []
 	var r := chamber_px()
-	if r.size == Vector2.ZERO:
+	if r.size == Vector2.ZERO or chamber_kind != "nest":       # G2: komora ze skrzynią — bez gniazda
 		return out
 	var x0 := r.position.x + 6.0
 	var x1 := r.end.x - 6.0
@@ -2605,7 +3077,8 @@ func chamber_breached() -> bool:
 				return true
 	return false
 
-## K5b, serwer: wykop otworzył komorę — ćmy gniazda budzą się (raz do wipe'u), dziennik, napis i trzepot u wszystkich.
+## K5b, serwer: wykop otworzył komorę — ćmy gniazda budzą się (raz do wipe'u), dziennik, napis i trzepot u wszystkich. G2: w komorze ze
+## skrzynią cisza — sama skrzynia po górnikach (level.gd `_spawn_dig_zones`).
 func _wake_chamber(at: Vector2) -> void:
 	chamber_woke = true
 	var n := 0
@@ -2614,7 +3087,7 @@ func _wake_chamber(at: Vector2) -> void:
 			m.wake("dig")
 			n += 1
 	SessionLog.note_dig(String(name), "chamber")
-	SessionLog.event("dig_chamber", {"zone": String(name), "moths": n, "map": map_key})
+	SessionLog.event("dig_chamber", {"zone": String(name), "moths": n, "kind": chamber_kind, "map": map_key})
 	var c := chamber_px().get_center()
 	if NoiseMgr.has_network():
 		_chamber_rpc.rpc(map_key, c, at)
@@ -2628,6 +3101,14 @@ func _chamber_rpc(key: String, c: Vector2, at: Vector2) -> void:
 	chamber_fx += 1
 	var lvl := get_parent()
 	if lvl == null or not lvl.is_inside_tree():
+		return
+	if chamber_kind != "nest":                                    # G2: cicha komora ze skrzynią — tylko osypka i napis
+		var chip1: Color = Mats.MATS[material_at_px(at)]["chip"] if rect_px().has_point(at) else Color(0.4, 0.35, 0.3)
+		Vfx.chips(lvl, at, Vector2.UP, chip1, 6, "chip", 80.0, Vector2(0.8, 1.6))
+		var me1 := _local_human()
+		if me1 != null and me1.global_position.distance_to(c) <= CHAMBER_TOAST_R:
+			Msg.post("dig.chamber.%s" % name, Msg.Ch.TOAST, tr("An old miners' cache"),
+				{"sub": tr("Quiet in here. Smash the crate for supplies"), "style": Msg.Style.SUCCESS, "ttl": 3.5, "prio": 60, "icon": "hud:scrap"})
 		return
 	Audio.play_variant_at("moth_flutter", 3, c, Audio.BUS_WORLD, -2.0, 0.85)       # rój zrywa się spod stropu
 	get_tree().create_timer(0.25).timeout.connect(func() -> void: Audio.play_variant_at("moth_flutter", 3, c, Audio.BUS_WORLD, -4.0, 1.0))

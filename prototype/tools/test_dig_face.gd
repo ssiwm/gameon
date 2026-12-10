@@ -37,7 +37,8 @@ func _run() -> void:
 	# mapa: korytarz w wierszach strefy na prawo od niej (kolumny > C1), reszta to skała
 	var map_solid := func(c: int, r: int) -> bool:
 		return not (c > C1 and c < C1 + 12 and r > R0 and r <= R1)   # 3 kafle wysokości (3,9 m) — jak sztolnia 1.2
-	z.setup([C0, R0, C1, R1, "gravel", 1201], map_solid, func(_c: int, _r: int) -> bool: return true)
+	# mix 0: czysty żwir — od 1.7.829 udział wtrąceń to percentyl (domyślne 0,25 = co czwarty narożnik ziemią, także na czole i w osypisku)
+	z.setup([C0, R0, C1, R1, "gravel", 1201, 0.0], map_solid, func(_c: int, _r: int) -> bool: return true)
 	var px := Level3D.PX
 	var front := Level3D.DEPTH_FRONT
 	var back := -Level3D.DEPTH_BACK

@@ -6,9 +6,10 @@ Analiza 2026-12-09 na main 1.7.826 (`273d31b3`). Źródła: kod (`dig_zone.gd`, 
 400 plików; kopanie liczone od 1.7.601, kiedy wszedł pomiar K0). **Zastrzeżenie jak w `GATE0_PLAN.md`:** to sesje autora, solo, na RTX
 3080 — proporcje są wiarygodne, a to, jak kopie nowy gracz, sprawdzi dopiero playtest E6.
 
-**Stan (2026-12-09):** decyzje 1–4 (§7) przyjęte — 1, 2 i 4 zgodnie z zaleceniami, 3: **G4 i G5 wchodzą teraz jako wyjątek od R0**
-(wpis w GDD §23.3 „Wyjątki od zamrożenia R0”). `MINING_PLAN.md` przeniesiony do `docs/plans/` jako odłożony. Nic z G0–G5 nie jest jeszcze
-wdrożone.
+**Stan (2026-12-10, 1.7.829):** decyzje 1–4 (§7) przyjęte — 1, 2 i 4 zgodnie z zaleceniami, 3: **G4 i G5 wchodzą teraz jako wyjątek od R0**
+(wpis w GDD §23.3 „Wyjątki od zamrożenia R0”). `MINING_PLAN.md` przeniesiony do `docs/plans/` jako odłożony. **G0–G4 wdrożone w jednym PR
+(1.7.829); z G5 tylko głęboka strefa 1.3 ze skały z żyłą** — przekopy-skróty i dwa miejsca głębokiej strefy czekają (powody w G5).
+Plan zostaje w katalogu głównym, dopóki G5 nie jest zamknięte.
 
 **Zamrożenie R0 (`GATE0_PLAN.md`):** każdy etap ma w tabeli §5 klasę **R0 ✓** (błąd albo strojenie rdzenia / map kampanii — wolno teraz),
 **wyjątek** (nowa mechanika lub zmiana treści map dopuszczona wpisem w GDD §23.3 z 2026-12-09) albo **R0 ✗** (dopiero po E6).
@@ -83,12 +84,12 @@ cztery rzeczy:
 
 | Etap | Zakres | R0 | Wielkość |
 |---|---|---|---|
-| **G0** | Pomiar luk + regresje w `--maptest` | ✓ | S |
-| **G1** | Naprawa żyły i stropu (B1, B2), lepszy zapas głównej znajdźki | ✓ (G1b zmienia decyzję z 2026-11-14 — §7 pkt 1) | S–M |
-| **G2** | Budzenie K3 jako wybór, zmienność kieszeni | ✓ (strojenie, istniejący wrogowie) | S–M |
-| **G3** | Seria szczelin, domknięcie strefy w raporcie | ✓ (strojenie + UI) | S |
-| **G4** | Stempel jako pułapka, pościg przy stemplu sztolni | wyjątek (GDD §23.3) | M |
-| **G5** | Przekop-skrót i zmienne położenie stref | wyjątek (GDD §23.3) | M–L |
+| **G0** | Pomiar luk + regresje w `--maptest` — **wdrożone 1.7.829** | ✓ | S |
+| **G1** | Naprawa żyły i stropu (B1, B2), lepszy zapas głównej znajdźki — **wdrożone 1.7.829** | ✓ (G1b zmienia decyzję z 2026-11-14 — §7 pkt 1) | S–M |
+| **G2** | Budzenie K3 jako wybór, zmienność kieszeni — **wdrożone 1.7.829** | ✓ (strojenie, istniejący wrogowie) | S–M |
+| **G3** | Seria szczelin, domknięcie strefy w raporcie — **wdrożone 1.7.829** | ✓ (strojenie + UI) | S |
+| **G4** | Stempel jako pułapka, pościg przy stemplu sztolni — **wdrożone 1.7.829** | wyjątek (GDD §23.3) | M |
+| **G5** | Przekop-skrót i zmienne położenie stref — **częściowo** (1.3 skała z żyłą) | wyjątek (GDD §23.3) | M–L |
 | **G6** | Po Gate 0: postęp kopania, ciężkie znalezisko | ✗ | — |
 
 ### G0 — pomiar (pierwszy, mały)
@@ -100,6 +101,10 @@ cztery rzeczy:
 - `--maptest` (regresja B1 i B2): wypisuje dla każdej strefy udział wtrąceń i najszersze możliwe przęsło; **FAIL**, gdy udział odbiega od `mix`
   o więcej niż 0,05 albo gdy strefa z materiałem o `span > 0` nie może go przekroczyć (chyba że strefa ma opcję `{"roof": false}`).
 - `PLAYTEST.md` (E5 P4): pytania „Czy kopałeś? Co cię skłoniło / zniechęciło? Czy wiedziałeś, co oznacza trzeszczenie stropu?”.
+
+**Stan G0 (1.7.829):** jak wyżej, a `--maptest` sprawdza też, że w danych mapy żadne przęsło nie siada bez kopania, pościg G4 (`CHASE`)
+i że skrzynia komory nie jest punktem drogi (stoi w zamkniętej komorze). Dziennik dodatkowo: `dig_prop_knock`, `chase`, `knocked` w
+`mission_end.dig`.
 
 ### G1 — naprawa obietnic (B1, B2)
 
@@ -119,6 +124,12 @@ Skutki do obsłużenia:
 - `--digtest` na `t_dig` (sekcje 11b, K2) — sprawdzić oczekiwania ilościowe;
 - toast rudy dostaje sumę i mały brzęk przy każdym złomie (dziś tylko napis) — żyła ma być nagrodą słyszalną jak w DRG.
 
+**Stan G1a (1.7.829), pomiar `--maptest`:** 1.1 — 317 narożników żyły przy 0,22 (ok. 13 złomu z całej żyły przy `ORE_CORNERS` 24),
+1.2 — 70 narożników ziemi przy 0,10, 1.3 — skała z żyłą 0,22, 138 narożników (G5 zamiast ziemi z głazami), `t_dig` skała 0,35 —
+289. Pule w zapisach: `Scrap.DIG_VER` 2 (starszy zapis — `round + 1`). Przy udziale 35% pazur Łupacza utykał w żyle (siła 64 zostawiała
+narożnik na 127, tuż pod progiem bryły), więc pazur bierze żyłę jak skałę (96). Domyślne `mix` materiałów znaczą teraz dosłowny udział
+(żwir 0,25 = co czwarty narożnik ziemią) — wszystkie strefy kampanii podają `mix` jawnie.
+
 **G1b — strop, który może siąść.** `dig_materials.gd span`: skała i żyła 192 → **112 px** (7 kafli), ziemia 96 → **56 px** (3,5 kafla);
 `warn` bez zmian (ziemia 6 s, skała 8 s — dość, żeby się nauczyć). Skutek: galeria przez całą głęboką strefę 1.1 potrzebuje jednego stempla,
 przekop krótkiej strefy z ziemi — jednego; wąski szyb i wnęki zostają bezpieczne. Do tego:
@@ -126,6 +137,10 @@ przekop krótkiej strefy z ziemi — jednego; wąski szyb i wnęki zostają bezp
   ani na możliwą szerokość) — koniec fałszywych ostrzeżeń;
 - pierwsze ostrzeżenie w profilu: porada „Strop trzeszczy — podeprzyj go stemplem [E] albo wyjdź spod niego” (`hints.gd`, raz na profil);
 - bezpiecznik: zawał od własnego kopania ≤ 0,2 utraconego serca na próbę; jeśli więcej — najpierw dłuższy `warn`, potem szerszy `span`.
+
+**Stan G1b (1.7.829):** limity jak wyżej, oferta stempla dopiero, gdy przęsło ma ≥ 80% limitu i może go przekroczyć (`PROP_HINT`), porada raz na profil. Przy wdrożeniu
+wyszła kaskada: płaski łuk zawału był nowym przęsłem ponad limit, więc strop siadał raz za razem. Zawał zapisuje teraz łuk (`arches`,
+do 12, w stanie strefy i u dołączającego), a przęsło w jego obrysie już nie siada.
 
 **G1c — zapas głównej znajdźki.** Gdy drużyna ma wszystkie części, główna znajdźka daje dziś próbkę, a próbek prawie nikt nie używa
 (`GATE0_PLAN.md` D10: 1 badanie). Zamiast próbki: pakunek 25–30 złomu (rzadki), a próbka tylko wtedy, gdy pracownia ma otwarte badanie.
@@ -141,6 +156,9 @@ przekop krótkiej strefy z ziemi — jednego; wąski szyb i wnęki zostają bezp
 - **Komora** zostaje, ale jej zawartość też z ziarna: gniazdo ćm albo cisza ze skrzynką (dziś 23 / 23 razy ten sam rój).
 - Cel G2 w dzienniku: przerwane zapowiedzi 20–40% (dziś 0%), wyjście Łupacza ≤ 70% kopiących prób, trafienia Łupacza w graczy bez spadku.
 
+**Stan G2 (1.7.829):** `WAKE_CALM` 8 s, `WAKE_DECAY` 1,5 s, progi 16–24 / +6 / +4, kieszeń 50 / 30 / 20 (pusta wnęka: 12–20 złomu
+i napis „Tylko szczury”), komora 60 / 40 (gniazdo ćm albo cisza ze skrzynią zapasów).
+
 ### G3 — mistrzostwo i domknięcie
 
 - **Seria szczelin (Rust):** kolejne trafienia w szczelinę: kęs ×2 → ×2,5 → ×3 (strop serii), hałas ×0,5; pudło albo cios obok zeruje
@@ -149,6 +167,9 @@ przekop krótkiej strefy z ziemi — jednego; wąski szyb i wnęki zostają bezp
   (dziś znika bez słowa). Raport po akcji: wiersz „Strefa wydobycia 1.1 — 4/6 · taśma ✓ · geoda ✓ · ruda 9” (`RESULTS_PLAN.md`).
 - **Żwir 1.2** (mediana 90 ciosów; 107 spadających brył w dziennikach): porada „Podkop żwir od dołu — osypisko samo odsłoni to, co w nim
   leży” — fizyka już to robi, gracz o tym nie wie. Jeśli po poradzie mediana ciosów nie spadnie poniżej 60 — przejrzeć rozmiar strefy w G5.
+
+**Stan G3 (1.7.829):** seria liczy trafienia w szczelinę z przerwą ≤ 4 s; od drugiego stopnia jaśniejsze okruchy. „Cenna” znajdźka to
+każda poza amunicją i drobnicą; zniszczona taśma nie blokuje kompletu, ale wiersz raportu pokazuje „taśma zniszczona”.
 
 ### G4 — stempel jako narzędzie i pułapka
 
@@ -164,6 +185,13 @@ ma znaczenie, więc można je połączyć:
   wypuszcza grupę z sali przez sztolnię, gdy drużyna mija stempel (`director.gd` `spawn_at`, istniejący wrogowie), a zawał pokazuje
   „Zasypani: N”. Cel: wrogowie zasypani w ≥ 50% złamań.
 
+**Stan G4 (1.7.829):** stempel gracza ma ciało celu (grupa `shootables`, warstwa `Combat.LAYER_SUPPORT`, `Combat.in_cone` dla ciosów)
+z materiałem `support` (80 HP). Cios stojąc przy samym stemplu kopie ścianę, nie stempel (inaczej gracz wybijałby go przy dalszym
+kopaniu), maczeta go nie łamie, kilof z boku wybija dwoma ciosami. Przęsło po wybiciu albo przewróceniu wybuchem dostaje 0,8 s
+ostrzeżenia (`KNOCK_WARN`) zamiast `warn` materiału. Napis „Zasypani: N” dla graczy do 640 px — przy zawale strefy i stempla mapy.
+Pościg 1.1: `CHASE` w `z1_m1.gd` — po finale, gdy gracz minie stempel sztolni (kol. 144) w stronę wyjścia, z kol. 184 ruszają
+3 Trzoski (`Director.spawn_at`), raz na finał.
+
 ### G5 — lokalizacje (wyjątek R0 — zmiany treści map)
 
 Granice wyjątku (GDD §23.3): tylko dane map kampanii (`DIG_ZONES`, kafle skały wokół stref) i istniejąca oprawa wejść stref
@@ -178,6 +206,16 @@ Granice wyjątku (GDD §23.3): tylko dane map kampanii (`DIG_ZONES`, kafle skał
   i taśma też z ziarna w obrębie strefy, nie ze stałych współrzędnych. Po odnowieniu puli gracz znów szuka, a nie powtarza trasę.
 - **1.3:** głęboka strefa 4 × 9 z ziemi (0 znajdziek w jedynej kopiącej próbie) — poszerzyć do ≥ 6 kafli albo zamienić na skałę z żyłą,
   żeby trzecia mapa miała najlepsze kopanie, a nie najsłabsze.
+
+**Stan G5 (1.7.829) — częściowo.** Wdrożone: głęboka strefa 1.3 ze skały z żyłą (`mix` 0,22, `{"roof": false}`). Poszerzyć się jej nie
+da: od wschodu kończy się mapa, od zachodu sala. Odłożone, bo każde wymaga projektu poziomu i oceny w oknie (`shot_dig_entrances.sh`
+z `override.cfg` QA), a nie samych danych:
+- 1.1 przekop: dolna galeria, sala i szyb serwisowy są już połączone; strefa sięgająca sztolni zrobiłaby z podłogi sali grunt do kopania,
+  a taśma (najdalej od wejścia) leżałaby tuż pod nią;
+- 1.2 przekop: strefa żwiru nad komorą drezyny — przedłużona w dół osypałaby się na starcie;
+- 1.3 przekop: pierwsza sala i izba pod tartakiem dzieli ok. 165 kolumn;
+- dwa miejsca głębokiej strefy i komora / taśma z ziarna: drugie miejsce na każdej mapie to nowe kafle skały, wejście i oprawa — do
+  zaprojektowania razem z przekopami.
 
 ### G6 — po Gate 0 (tylko z danymi z E6)
 
@@ -228,3 +266,5 @@ na następny playtest, a wyjątek w §23.3 dostaje dopisek.
 Każdy PR z wersją, wierszem `CHANGELOG.md`, opisem w GDD (Łupacz, strefy, stemple) i testami: `--digtest` (żyła, strop, budzenie,
 seria szczelin, wybicie stempla), `--maptest` (udział wtrąceń, możliwe przęsła, przekopy), `--destructiontest` (stempel sztolni),
 `test_net_session.sh` (stempel, wybicie i zawał u klienta i dołączającego).
+
+1.7.829 złożył G0–G4 i część G5 w jeden PR (decyzja autora: „implementuj kompleksowo”), więc wyjątek w §23.3 ma dopisek o zakresie.

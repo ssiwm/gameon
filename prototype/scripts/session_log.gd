@@ -44,6 +44,14 @@ extends RefCounted
 ##   dig_refresh    map, round — pula znajdziek mapy odnowiona po 3 udanych misjach gdzie indziej (od 1.7.505; w dig_find rodzaj „small” = drobnica
 ##                  z miejsca wykopanego w puli)
 ##                  Raport: sekcja „Niszczenie” w tools/session_progress.py (próby od 1.7.485)
+##   dig_wake       zone, stage (1 drapanie / 2 bliżej / 3 wyjście), hits, map — zapowiedź K3; od 1.7.829 (DIG_FUN_PLAN.md G0) także stage 0
+##                  z `aborted` = true i `from` (najwyższy etap przed zgaśnięciem) — gracz przerwał kopanie i zapowiedź zgasła bez wyjścia;
+##                  od G2 przy stage 3 `pocket` (lupacz / trzoski / empty — co było w kieszeni)
+##   dig_warn       zone, width (px przęsła), mat, t (s do zawału), by ("" — własne kopanie, inaczej sprawca podkopu), props (stemple
+##                  w strefie), pos — nowe ostrzeżenie o zawale stropu w strefie wydobycia (od 1.7.829, G0)
+##   dig_prop_offer zone, why (ok / nomat), warned, width, limit, room (px: największe możliwe przęsło w tym wierszu), pos — pasek akcji
+##                  zaproponował stempel lokalnemu graczowi hosta (najwyżej co 15 s na strefę; od 1.7.829, G0)
+##   dig_prop       zone, pos, props — postawiony stempel; dig_collapse — zone, width, mat, pos, hurt, crushed, props, by (zawał stropu)
 ##   mission_end    result (success / failed / wipe), time, downs, attempts, peak_noise, side, players, weapons, noise, scrap
 ##   xp             who, mission (XP za wynik misji), rows (etykiety bonusów), xp (łącznie w profilu po misji), level — po udanej misji,
 ##                  raport właściciela profilu (u klienta przez RPC do hosta); pisany po mission_end (PROGRESSION_PLAN.md P0.1)
@@ -76,6 +84,10 @@ extends RefCounted
 ## `weapons`: klucz broni → {shots, noise, dmg, kills}; `noise`: źródło → {n, sum} (strzały pod kluczem `shot`; od 1.7.402 świat ma znaczniki
 ## `enemy` — po limicie budżetu, `alarm`, `boss`, `nest`, `generator`, `handcar`, `prop`, `wall`, od 1.7.403 `strongbox` zamiast wspólnego `world`).
 ## `mission_end.silent` (od 1.7.403): cichy cel dotrzymany — Uwaga < 60 przez cały cel główny (FUN_PLAN.md P2.1).
+## `mission_end.dig` (od 1.7.601, DIG_LOOT_PLAN.md K0): strefa → hits, clink, cracks, blasts, claw, s, ore, finds, first_hit, first_find,
+## woke, chamber, enter, people; od 1.7.829 (DIG_FUN_PLAN.md G0) także vein (narożników żyły w strefie, przy pierwszym ciosie), vein_dug
+## (wykopanych), warns (ostrzeżeń o zawale), aborted (zgasłych zapowiedzi K3), done (1 — wszystkie cenne znajdźki wyjęte, G3),
+## cracks_chain (najdłuższa seria ciosów w szczelinę, G3).
 ## `players[id]` (od 1.7.391): oprócz name, kills, downs, revived, dmg także `kinds` (rodzaj wroga → zabójstwa) i `xp_kills` (XP za te zabójstwa) — P0.1, P0.3;
 ## od 1.7.401 (FUN_PLAN.md P0.5) `revives` (podniesienia kolegów), `escapes` (ucieczki o włos), `lures` (udane Q), `noise` (własny hałas gracza).
 ## `mission_end.items` (od 1.7.467): rodzaj przedmiotu → liczba użyć w tej próbie (te same rodzaje co zdarzenie `item`).
@@ -343,6 +355,14 @@ static func note_dig(zone: String, field: String, amount := 1.0) -> void:
 		return
 	var z: Dictionary = _dig.get(zone, {})
 	z[field] = float(z.get(field, 0.0)) + amount
+	_dig[zone] = z
+
+## Strefa wydobycia: pole `field` strefy `zone` dostaje `value`, jeśli to więcej niż dotąd (najdłuższa seria — G3 `cracks_chain`).
+static func note_dig_max(zone: String, field: String, value: float) -> void:
+	if not recording():
+		return
+	var z: Dictionary = _dig.get(zone, {})
+	z[field] = maxf(float(z.get(field, 0.0)), value)
 	_dig[zone] = z
 
 ## Łupacz (LUPACZ_PLAN.md L0): dolicza `amount` do licznika `field` w tej próbie (mission_end.mole).

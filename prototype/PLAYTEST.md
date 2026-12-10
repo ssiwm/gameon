@@ -48,6 +48,9 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 - Potem 4 pytania o zmiany z `GATE0_PLAN.md` (1.7.813–1.7.816), też bez sugerowania: (6) czy bałeś się ciosu Stalkera — co robiłeś,
   gdy brał zamach? (7) kiedy użyłeś Q (Przesterowania) i po co? (8) czym walczyłeś najczęściej i dlaczego — strzelaniem czy maczetą?
   (9) czy włączyłeś mikrofon — dlaczego tak / nie, i czy krzyk zadziałał, kiedy chciałeś?
+- Na koniec 3 pytania o kopanie (`DIG_FUN_PLAN.md` G0–G5), też bez sugerowania: (10) czy kopałeś — co cię do tego skłoniło, a co
+  zniechęciło? (11) czy wiedziałeś, co oznacza trzeszczenie stropu i co wtedy zrobić? (12) gdy coś zaczęło drapać za ścianą — kopałeś dalej,
+  przeczekałeś czy uciekłeś, i dlaczego? Ocena kopania 1–5 („kopanie było przyjemne”) — cel: ≥ 3 / 5 testerów.
 
 ## 3. Co obserwować (znacznik czasu przy każdej uwadze)
 
@@ -62,6 +65,7 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 | Odpowiedź na pytanie o mikrofon przy pierwszym starcie; czy próbny krzyk przeszedł kreskę | Czy pytanie wprost działa (E5 P1)? |
 | Zamach Stalkera na gracza z ładunkiem Q: czy gracz wcisnął Q („He's about to strike!”), czy uciekał | Czy Q jako ratunek jest odkrywalne (E1)? |
 | Ile walki maczetą, a ile bronią palną; czy gracz zakrada się do śpiących | Czy maczeta została narzędziem (E2)? |
+| Kopanie: czy gracz wchodzi do strefy sam, ile tam siedzi, czy stawia stempel przed zawałem i czy używa przekopu-skrótu | Czy kopanie jest decyzją, nie obowiązkiem (`DIG_FUN_PLAN.md` §6)? |
 | B1: ile podejść, w której fazie wipe'y, czy punkt kontrolny fazy zostaje zauważony (toast CHECKPOINT) | Krzywa trudności bossa (E4) |
 | Ile powtórek bez znudzenia | Powtarzalność mapy (GDD §16.0) |
 

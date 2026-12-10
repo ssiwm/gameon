@@ -71,6 +71,10 @@ const HINT_ZONES := {"ford": [14, 0, 37, 23], "camp": [80, 0, 97, 23], "moths": 
 ## dwa Trzoski w jaskini (pierwszy kontakt po wyjściu szybem), Wołek między jaskinią a obozem, trzy Trzoski na zachodnim skraju polany tuż przed wyjściem,
 ## dwa w komorze sztolni pod obozem (od 1.7.537: kto wraca pod ziemią, też ma kontakt) i dwa w starym chodniku za mijanką (od 1.7.538).
 const FINALE_SPAWNS := [["trzosek", 176, 22], ["trzosek", 180, 22], ["wolek", 145, 22], ["trzosek", 30, 22], ["trzosek", 33, 22], ["trzosek", 36, 22], ["trzosek", 104, 33], ["trzosek", 120, 33], ["trzosek", 66, 33], ["trzosek", 70, 33]]
+## Pościg przez stempel sztolni (DIG_FUN_PLAN.md G4, level.gd `chase`, od 1.7.829): po finale, gdy ktoś z drużyny minie stempel `!` (kol. 144)
+## idąc sztolnią na zachód, z sali przez otwór `:` rusza za nim trójka Trzosków (kol. 184, za zalanym odcinkiem) — złamany za sobą stempel
+## zasypuje ich w strefie `^` („Zasypani: N”). Do 1.7.827 stempel pękał w dziennikach 5 razy na 5 i nigdy nikogo nie zasypał.
+const CHASE := {"col": 144, "dir": -1, "rows": [31, 33], "spawn": [184, 33], "kinds": ["trzosek", "trzosek", "trzosek"]}
 ## Od 1.7.550 zawał zasypuje też cały wykop pochylni aż do gruntu (drugi obszar): bez niego dno wykopu, pochylnia nad zawałem i pas powierzchni
 ## na wschód od wykopu były kieszenią bez wyjścia (zachodnia ściana wykopu to nawis, a pomost zdjęto 2026-11-10) — gracz, który po finale zszedł
 ## do wykopu albo w nim stał, utykał do końca misji. `--maptest` sprawdza, że po zawale z danych mapy każdy punkt ma drogę do wyjścia.
@@ -87,7 +91,7 @@ const BACKDROP := [{"kind": "tower", "col": 64, "lit": true}, {"kind": "mast", "
 ## W jej głębi komora (K5b, kol. 194–196, rz. 41–42, w mapie `.`): gniazdo ćm pod stropem i główna znajdźka w dnie; wkopanie się budzi rój.
 ## Druga, krótka (DIG_LOOT_PLAN.md K5): ziemia za wyłomem we wschodniej ścianie bunkra na końcu dolnej galerii, przy szóstym
 ## nieśmiertelniku, w świetle lampy `I` (kol. 254) — jedna znajdźka, bez budzenia wrogów (`{"wake": false}`); uczy kopania.
-const DIG_ZONES := [[192, 36, 201, 44, "rock", 1101, 0.3, {"chamber": [194, 41, 196, 42], "tape": "m1_dig"}], [257, 40, 260, 43, "dirt", 1102, 0.0, {"wake": false}]]
+const DIG_ZONES := [[192, 36, 201, 44, "rock", 1101, 0.22, {"chamber": [194, 41, 196, 42], "tape": "m1_dig"}], [257, 40, 260, 43, "dirt", 1102, 0.0, {"wake": false}]]
 ## Wnęki w tylnej ścianie kopalni (`niches3d.gd`, `DEPTH_PLAN.md` N3). Czysta oprawa: bez kolizji i bez światła na planie gry.
 ## Górna galeria: korytarz techniczny ponad 20 kolumn od gniazd ćm. Dolna galeria: regał bez światła obok lampy misji `I`
 ## (widać go w jej świetle) i boczna sztolnia przed przegrodą z desek, 14 kolumn od gniazda i z dala od strefy wydobycia.

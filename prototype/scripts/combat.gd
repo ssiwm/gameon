@@ -261,6 +261,16 @@ static func in_cone(tree: SceneTree, space: PhysicsDirectSpaceState2D, origin: V
 		var vs := qs - origin
 		if vs.length() <= reach and (vs.length() <= 1.0 or absf(rad_to_deg(dir.angle_to(vs))) <= half_deg + 25.0) and clear_line(space, origin, qs):
 			found.append(sb)                  # stempel (D3): kilof go łamie, maczeta odbija się (`support_beam.gd`)
+	for pb in tree.get_nodes_in_group("dig_props"):
+		if not pb.intact:
+			continue
+		var rpb: Rect2 = pb.hit_rect()
+		var qp := Vector2(clampf(origin.x, rpb.position.x, rpb.end.x), clampf(origin.y, rpb.position.y, rpb.end.y))
+		var vp := qp - origin
+		# stempel gracza (G4, dig_zone.gd `PropBody`): tylko przed bijącym, w samym łuku ciosu — kto stoi przy własnym stemplu (dopiero go
+		# postawił) albo kopie obok, nie wybija go przypadkiem
+		if vp.length() > 3.0 and vp.length() <= reach and absf(rad_to_deg(dir.angle_to(vp))) <= half_deg and clear_line(space, origin, qp):
+			found.append(pb)
 	return found
 
 # ---------------------------------------------------------------- wybuch
