@@ -18,6 +18,8 @@ const RUN_FLOOR_DEPTH := 28.0        ## px w dół od poziomu stóp: głębiej t
 const CLIMB_WAIT := 0.4              ## s przed wyskokiem z pułapki: stoi i widać, że się zbiera
 const CLIMB_CHECK := 0.5             ## s między sprawdzeniami trasy do domu (trasa to koszt, a wyskok jest rzadki)
 const CLIMB_REACH := 120.0           ## px: tak daleko na swoim poziomie może być początek wyskoku
+const THROW_GRAV := 980.0            ## grawitacja lotu skrzyni i głazu (ciała fizyczne, `boulder.gd` GRAVITY)
+const ARC_STEPS := 10                ## odcinki toru przy sprawdzaniu, czy łuk rzutu nie zahacza o mur (`_arc_clear`)
 const CHARGE_DUCK := 0.8             ## szarża wchodzi pod strop najwyżej tak niski względem modelu (`tall_need`); niżej — uderza w belkę (CLEARANCE_PLAN.md D2)
 const Nav := preload("res://scripts/nav.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
@@ -86,7 +88,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 			if bool(e._def.get("throws", true)) and ax < 220.0 and (ax > 60.0 or not level) and absf(d.y) <= THROW_DY_MAX:
 				var c := _find_crate()
 				if c != null:
-					if throw_cd <= 0.0 and _throw_clear(target):
+					if throw_cd <= 0.0 and _throw_clear(target, false):
 						e._sp = 3
 						sp_t = THROW_WINDUP * Difficulty.m("enemy_windup")
 						sp_duration = sp_t
@@ -95,7 +97,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 						sp_boulder = false
 						e.winding = true
 						return true
-				elif _boulder_ready(ax) and _throw_clear(target):
+				elif _boulder_ready(ax) and _throw_clear(target, true):
 					# głaz (F3.9): zawsze pod ręką, gdy w pobliżu nie ma skrzyni — słabszy, ale częstszy; przerwa zależy od trudności
 					e._sp = 3
 					sp_t = float(e._def["boulder"].get("windup", 0.6)) * Difficulty.m("enemy_windup")
@@ -141,7 +143,8 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 
 ## Rzeźnik (`climbs_out`) nie rzuca, więc w szybie 2 kafle pod gruntem był bezbronny i bezgroźny: gracz na krawędzi strzelał do niego w dół (playtesty 1.7.466: trzy zabicia w tym samym punkcie,
 ## bez utraty HP). Wyskakuje tylko, gdy z tego miejsca nie dojdzie pieszo do domu, więc półka nad podłogą w pompowni dalej chroni gracza. Własna faza, a nie krawędź JUMP w `_steer_to`:
-## w szybie zwykle traci cel z oczu, a `_investigate` przy `_blocked` przestaje sterować. Zwraca true, gdy przejęła ruch.
+## w szybie zwykle traci cel z oczu, a `_investigate` przy `_blocked` przestaje sterować. Od 1.7.833 także Wołek: w szybie do drezyny 1.2 (2 kafle pod gruntem)
+## stał pod krawędzią z graczem nad sobą — nie skacze, a głaz nie miał prostej linii nad rogiem gruntu (playtest 2026-12-10). Zwraca true, gdy przejęła ruch.
 func _tick_climb(delta: float, target: Node2D) -> bool:
 	if not bool(e._def.get("climbs_out", false)):
 		return false
@@ -304,11 +307,43 @@ func _find_crate() -> Node:
 			best = p
 	return best
 
-## Czy między wrogiem (wysokość ramienia) a celem nie ma ściany — nie zaczyna rzutu w mur (skrzynia i tak poleciałaby łukiem, ale w zamknięty strop nie ma sensu).
-func _throw_clear(target: Node2D) -> bool:
-	var from: Vector2 = e.global_position + Vector2(0, -26.0)
-	var q := PhysicsRayQueryParameters2D.create(from, target.global_position + Vector2(0, -10.0), 1)
-	return e.get_world_2d().direct_space_state.intersect_ray(q).is_empty()
+## Czy rzut ma sens: prosta od ramienia do celu bez ściany (nie zaczyna rzutu w mur ani w zamknięty strop) albo — gdy prostą zasłania róg — wolny sam łuk
+## rzutu (`_arc_clear`, od 1.7.833). Wołek w szybie do drezyny 1.2 z graczem na krawędzi nad sobą: prosta szła przez róg gruntu, a łuk znad głowy go mija.
+func _throw_clear(target: Node2D, boulder: bool) -> bool:
+	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
+	var aim: Vector2 = target.global_position + Vector2(0, -10.0)
+	if space.intersect_ray(PhysicsRayQueryParameters2D.create(e.global_position + Vector2(0, -26.0), aim, 1)).is_empty():
+		return true
+	var dx: float = target.global_position.x - e.global_position.x
+	var from := _throw_from(signf(dx) if absf(dx) > 1.0 else e._facing)
+	var arc := _throw_vel(from, aim, boulder)
+	return _arc_clear(from, arc[0], arc[1])
+
+## Punkt wyrzutu: ręka 10 px przed osią na wysokości ramienia; gdy tam jest mur (Wołek przyciśnięty do ściany szybu), rzuca znad głowy, z osi ciała.
+func _throw_from(dir: float) -> Vector2:
+	var mid: Vector2 = e.global_position + Vector2(0, -26.0)
+	var hand := mid + Vector2(dir * 10.0, 0.0)
+	var q := PhysicsRayQueryParameters2D.create(mid, hand + Vector2(dir * 2.0, 0.0), 1)
+	return hand if e.get_world_2d().direct_space_state.intersect_ray(q).is_empty() else mid
+
+## Łuk z `from` w `aim`: [prędkość początkowa, czas lotu]. Głaz leci szybciej i płaściej niż skrzynia; rzut pionowy dostaje więcej czasu lotu
+## (mniejsza prędkość początkowa).
+func _throw_vel(from: Vector2, aim: Vector2, boulder: bool) -> Array:
+	var a := aim - from
+	var t := clampf(maxf(absf(a.x) / 360.0, absf(a.y) / 500.0), 0.35, 0.8) if boulder else clampf(maxf(absf(a.x) / 300.0, absf(a.y) / 500.0), 0.3, 0.9)
+	return [Vector2(clampf(a.x / t, -420.0, 420.0), (a.y - 0.5 * THROW_GRAV * t * t) / t), t]
+
+## Czy łuk rzutu nie zahacza o ścianę ani strop: odcinki toru co 1/ARC_STEPS czasu lotu (głaz to punkt — `boulder.gd` też sprawdza promieniem).
+func _arc_clear(from: Vector2, vel: Vector2, t: float) -> bool:
+	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
+	var prev := from
+	for i in range(1, ARC_STEPS + 1):
+		var s := t * float(i) / float(ARC_STEPS)
+		var p: Vector2 = from + vel * s + Vector2(0.0, 0.5 * THROW_GRAV * s * s)
+		if not space.intersect_ray(PhysicsRayQueryParameters2D.create(prev, p, 1)).is_empty():
+			return false
+		prev = p
+	return true
 
 ## Czy Wołek ma teraz prawo rzucić głazem: rodzaj ma wpis `boulder`, przerwa minęła, a cel jest w jego poziomym zasięgu (`range`).
 func _boulder_ready(ax: float) -> bool:
@@ -329,10 +364,8 @@ func _throw_boulder(target: Node2D) -> void:
 	boulder_cd = boulder_cooldown(cfg, Difficulty.level)
 	if target == null or not is_instance_valid(target):
 		return
-	var from: Vector2 = e.global_position + Vector2(sp_dir * 10.0, -26.0)
-	var aim: Vector2 = (target.global_position + Vector2(0, -10.0)) - from
-	var t := clampf(maxf(absf(aim.x) / 360.0, absf(aim.y) / 500.0), 0.35, 0.8)
-	var vel := Vector2(clampf(aim.x / t, -420.0, 420.0), (aim.y - 0.5 * 980.0 * t * t) / t)
+	var from := _throw_from(sp_dir)
+	var vel: Vector2 = _throw_vel(from, target.global_position + Vector2(0, -10.0), true)[0]
 	var lvl = e.get_tree().get_first_node_in_group("level")
 	if lvl != null and lvl.has_method("spawn_boulder"):
 		lvl.spawn_boulder(from, vel, float(cfg.get("dmg", 0.5)))
@@ -351,10 +384,8 @@ func _throw_crate(target: Node2D) -> void:
 	sp_crate = null
 	if crate == null or not is_instance_valid(crate) or crate.exploded or target == null or not is_instance_valid(target):
 		return
-	var from: Vector2 = e.global_position + Vector2(sp_dir * 10.0, -26.0)
-	var aim: Vector2 = (target.global_position + Vector2(0, -10.0)) - from
-	var t := clampf(maxf(absf(aim.x) / 300.0, absf(aim.y) / 500.0), 0.3, 0.9)        # rzut pionowy dostaje więcej czasu lotu (mniejsza prędkość początkowa)
-	var vel := Vector2(clampf(aim.x / t, -420.0, 420.0), (aim.y - 0.5 * 980.0 * t * t) / t)
+	var from := _throw_from(sp_dir)
+	var vel: Vector2 = _throw_vel(from, target.global_position + Vector2(0, -10.0), false)[0]
 	crate.throw_to(from, vel)
 	e.visual_attack("throw")
 	NoiseMgr.add_noise(4.0, e.global_position, "enemy")

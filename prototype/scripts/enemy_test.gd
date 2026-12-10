@@ -81,6 +81,7 @@ func run(m: Node2D) -> void:
 	await _test_butcher()
 	await _test_butcher_pit()
 	await _test_butcher_grates()
+	await _test_wolek_shaft()
 	await _test_elite_placement()
 	await _test_elite_log()
 	await _test_mimic()
@@ -1741,7 +1742,8 @@ func _spawn(kind: String, pos: Vector2) -> CharacterBody2D:
 	e._last_x = pos.x
 	return e
 
-## Rzeźnik w szybie przy pompowni 1.2: stąd nie dojdzie pieszo do domu i może wyskoczyć; z podłogi pompowni dojdzie, więc półka dalej chroni gracza. Wołek zostaje przy głazach.
+## Rzeźnik w szybie przy pompowni 1.2: stąd nie dojdzie pieszo do domu i może wyskoczyć; z podłogi pompowni dojdzie, więc półka dalej chroni gracza.
+## Od 1.7.833 wyskakuje tak samo Wołek (szyb do drezyny — `_test_wolek_shaft`).
 func _test_butcher_pit() -> void:
 	var m2: Array = load("res://scripts/maps/z1_m2.gd").MAP
 	var solid := func(c: int, r: int) -> bool:
@@ -1762,7 +1764,8 @@ func _test_butcher_pit() -> void:
 	await get_tree().physics_frame
 	check("Rzeźnik/szyb: z kratownicy w szybie (kol. 208) nie dojdzie pieszo do domu", not u._beh.walk_ok(nav, Vector2(3336.0, 448.0), home))
 	check("Rzeźnik/szyb: z parteru pompowni dojdzie pieszo do domu, więc nie wyskakuje na półkę", u._beh.walk_ok(nav, Vector2(3480.0, 416.0), home))
-	check("Rzeźnik/szyb: wyskok ma tylko Rzeźnik, Wołek zostaje przy głazach", bool(EnemyDefs.DEFS["rzeznik"]["climbs_out"]) and not w._beh._tick_climb(0.016, null))
+	check("Rzeźnik/szyb: wyskok mają Rzeźnik i Wołek (od 1.7.833), Trzosek skacze sam", bool(EnemyDefs.DEFS["rzeznik"]["climbs_out"]) and bool(EnemyDefs.DEFS["wolek"].get("climbs_out", false)) and not EnemyDefs.DEFS["trzosek"].has("climbs_out"))
+	check("Wołek/szyb: z parteru pompowni dojdzie pieszo na miejsce Rzeźnika, więc półka chroni gracza i przed nim", w._beh.walk_ok(nav, Vector2(3480.0, 416.0), home))
 	for n in [u, w]:
 		n.queue_free()
 	await get_tree().physics_frame
@@ -1772,45 +1775,13 @@ func _test_butcher_pit() -> void:
 ## testu. Przyczyny: zejście z krawędzi (FALL) szerokim ciałem — w pierwszych pikselach spadku celował w środek kolumny i kładka łapała go z powrotem;
 ## zeskok przez kratę (DROP) przy ścianie szybu — nie mógł stanąć bliżej niż 5 px od środka kafla; krata piwnicy za przerwą 2 kafli niżej — tylko skokiem.
 func _test_butcher_grates() -> void:
-	var m2: Array = load("res://scripts/maps/z1_m2.gd").MAP
-	const C0 := 190
-	const R0 := 25
-	const W := 25
-	const H := 16
-	const OC := 60                                              # kolumna 1.3, od której stoi wycinek (wiersze 0–15 to tam samo powietrze)
-	var cell := func(c: int, r: int) -> String:
-		if c < OC or c >= OC + W or r < 0 or r >= H:
-			return "."
-		return (m2[R0 + r] as String)[C0 + c - OC]
-	var solid := func(c: int, r: int) -> bool:
-		return "#CM~misO".contains(cell.call(c, r))
-	var plat := func(c: int, r: int) -> bool:
-		return "=-".contains(cell.call(c, r))
-	var nav := Nav.new()
-	nav.build(OC + W + 2, H + 1, solid, plat)
-	var geo := StaticBody2D.new()
-	geo.collision_layer = 1
-	geo.collision_mask = 0
-	var grates := StaticBody2D.new()
-	grates.collision_layer = level.LAYER_PLATFORM
-	grates.collision_mask = 0
-	for r in H:
-		for c in range(OC, OC + W):
-			if solid.call(c, r) or plat.call(c, r):
-				var cs := CollisionShape2D.new()
-				var rect := RectangleShape2D.new()
-				var is_plat: bool = plat.call(c, r)
-				rect.size = Vector2(16.0, 4.0 if is_plat else 16.0)
-				cs.shape = rect
-				cs.position = Vector2(c * 16.0 + 8.0, r * 16.0 + (2.0 if is_plat else 8.0))
-				cs.one_way_collision = is_plat
-				(grates if is_plat else geo).add_child(cs)
-	level.add_child(geo)
-	level.add_child(grates)
+	var sl := _m2_slice(190, 25)
+	var nav = sl["nav"]
+	var geo: StaticBody2D = sl["geo"]
+	var grates: StaticBody2D = sl["grates"]
 	var nav_before = level.nav
 	level.nav = nav
-	var spot := func(c: int, r: int) -> Vector2:                  # stopy na kafelku 1.2 (kolumna, wiersz) w wycinku
-		return Vector2((c - C0 + OC) * 16.0 + 8.0, (r - R0 + 1) * 16.0)
+	var spot: Callable = sl["spot"]
 	var orig := player.global_position
 	player.set_physics_process(false)
 	await get_tree().physics_frame
@@ -1837,22 +1808,9 @@ func _test_butcher_grates() -> void:
 	]:
 		var to: Vector2 = spot.call(case[2][0], case[2][1])
 		player.global_position = to
-		var e := _spawn(String(case[0]), spot.call(case[1][0], case[1][1]))
-		await get_tree().physics_frame
-		e.wake()
-		var t := 0.0
-		var reached := func() -> bool:
-			return absf(e.global_position.y - to.y) < 4.0 and absf(e.global_position.x - to.x) < 32.0       # na poziomie gracza, w zasięgu ataku
-		while t < 12.0 and not reached.call():
-			await get_tree().physics_frame
-			t += get_physics_process_delta_time()
-			player._invuln = 99.0
-			if e._target == null and fmod(t, 1.0) < get_physics_process_delta_time():
-				e._lead_at(to)                                     # gracz „strzela”: świeży ślad, gdy wróg go nie widzi
-		var d := e.global_position.distance_to(to)
-		check("%s (w 12 s)" % case[3], reached.call(), "%.1f s, %.0f px od gracza, stoi na (%d, %d) 1.2" % [t, d, int(e.global_position.x / 16.0) - OC + C0, int((e.global_position.y - 1.0) / 16.0) + R0])
-		e.queue_free()
-		await get_tree().physics_frame
+		var res: Array = await _slice_chase(String(case[0]), spot.call(case[1][0], case[1][1]), to, 12.0)
+		var at: Vector2i = sl["tile"].call(res[2])
+		check("%s (w 12 s)" % case[3], res[0], "%.1f s, %.0f px od gracza, stoi na (%d, %d) 1.2" % [res[1], (res[2] as Vector2).distance_to(to), at.x, at.y])
 	level.nav = nav_before
 	player._invuln = 0.0
 	player.global_position = orig
@@ -1860,6 +1818,145 @@ func _test_butcher_grates() -> void:
 	geo.queue_free()
 	grates.queue_free()
 	await get_tree().physics_frame
+
+## Wołek przy szybie do drezyny 1.2 (playtest 2026-12-10): śpi na słupku gruntu między szybem a bunkrem (kol. 278–279), obudzony szedł do gracza
+## za szybem, spadał na pierwszą kratę 2 kafle pod gruntem i stał pod krawędzią — nie skacze, a głaz nie miał prostej linii nad rogiem gruntu.
+## Od 1.7.833 z kraty wyskakuje (`climbs_out`, pieszo nie wróci na swoje miejsce), a głaz leci łukiem znad głowy, gdy prostą zasłania róg (`_throw_clear`).
+func _test_wolek_shaft() -> void:
+	var sl := _m2_slice(262, 20)
+	var nav = sl["nav"]
+	var geo: StaticBody2D = sl["geo"]
+	var grates: StaticBody2D = sl["grates"]
+	var nav_before = level.nav
+	level.nav = nav
+	var spot: Callable = sl["spot"]
+	var orig := player.global_position
+	player.set_physics_process(false)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var home: Vector2 = spot.call(278, 25)
+	var edge: Vector2 = spot.call(270, 25)                    # gracz na gruncie 2 kafle przed szybem (zrzut z gry: kol. 269,9)
+	var grate: Vector2 = spot.call(272, 27) + Vector2(2.0, 0.0)   # pierwsza krata, Wołek oparty o zachodnią ścianę szybu (połowa ciała 10 px)
+	var w := _spawn("wolek", grate)
+	w._home = home
+	w.set_physics_process(false)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	check("Wołek/szyb drezyny: z pierwszej kraty pieszo nie wróci na słupek przy bunkrze (uwięziony — może wyskoczyć)", not w._beh.walk_ok(nav, grate, home))
+	var dummy := Node2D.new()
+	level.add_child(dummy)
+	dummy.global_position = edge
+	var space := w.get_world_2d().direct_space_state
+	var straight := space.intersect_ray(PhysicsRayQueryParameters2D.create(grate + Vector2(0.0, -26.0), edge + Vector2(0.0, -10.0), 1)).is_empty()
+	w._beh.charge_cd = 99.0
+	w._beh.throw_cd = 0.0
+	w._beh.boulder_cd = 0.0
+	w._beh.climb_check_t = 99.0                                  # sam rzut, bez planu wyskoku
+	check("Wołek/szyb drezyny: z kraty do gracza na krawędzi prostą zasłania róg gruntu, a łuk głazu znad głowy go mija → zapowiedź rzutu",
+		not straight and w._beh.tick_phase(0.016, dummy) and w._sp == 3 and w._beh.sp_boulder, "prosta wolna: %s, sp=%d" % [straight, w._sp])
+	var hp_keep: int = player.hp
+	player.global_position = edge
+	player.hp = 3
+	player.chip = 0.0
+	player._invuln = 0.0
+	w._beh.sp_t = 0.0
+	w._beh.tick_phase(0.016, dummy)
+	var flew := 0.0
+	while flew < 1.0 and is_equal_approx(player.chip, 0.0) and player.hp == 3:
+		await get_tree().physics_frame
+		flew += get_physics_process_delta_time()
+	check("Wołek/szyb drezyny: głaz z kraty trafia gracza na krawędzi (0,5 stłuczenia), nie rozbija się o róg gruntu", is_equal_approx(player.chip, 0.5), "chip %.1f, hp %d po %.2f s" % [player.chip, player.hp, flew])
+	for b in get_tree().get_nodes_in_group("boulders"):
+		b.queue_free()
+	player.hp = hp_keep
+	player.chip = 0.0
+	player._invuln = 0.0
+	for n in [w, dummy]:
+		n.queue_free()
+	await get_tree().physics_frame
+	# pościg na żywo: obudzony na słupku idzie do gracza za szybem, spada na kratę i wyskakuje na grunt
+	var res: Array = await _slice_chase("wolek", home, edge, 12.0)
+	var at: Vector2i = sl["tile"].call(res[2])
+	check("Wołek/szyb drezyny: ze słupka przez szyb do gracza na gruncie po drugiej stronie (wyskok z kraty, w 12 s)", res[0],
+		"%.1f s, %.0f px od gracza, stoi na (%d, %d) 1.2" % [res[1], (res[2] as Vector2).distance_to(edge), at.x, at.y])
+	res = await _slice_chase("wolek", grate, edge, 12.0, home)
+	at = sl["tile"].call(res[2])
+	check("Wołek/szyb drezyny: już na kracie pod krawędzią (dom na słupku) — wyskakuje na grunt do gracza (w 12 s)", res[0],
+		"%.1f s, %.0f px od gracza, stoi na (%d, %d) 1.2" % [res[1], (res[2] as Vector2).distance_to(edge), at.x, at.y])
+	level.nav = nav_before
+	player._invuln = 0.0
+	player.global_position = orig
+	player.set_physics_process(true)
+	geo.queue_free()
+	grates.queue_free()
+	await get_tree().physics_frame
+
+## Wycinek 1.2 (kol. c0…c0+24, rz. r0…r0+15) w powietrzu nad mapą 1.3 od kolumny 60 (tam wiersze 0–15 to samo powietrze): kolizje gruntu `#CM~misO`
+## i krat `=-` (jednostronne) oraz własna nawigacja — testujący podmienia nią `level.nav` na czas testu. `spot`: stopy na kafelku 1.2 (kolumna, wiersz)
+## → pozycja; `tile`: pozycja → kafel 1.2 (do opisów).
+func _m2_slice(c0: int, r0: int) -> Dictionary:
+	var m2: Array = load("res://scripts/maps/z1_m2.gd").MAP
+	const W := 25
+	const H := 16
+	const OC := 60
+	var cell := func(c: int, r: int) -> String:
+		if c < OC or c >= OC + W or r < 0 or r >= H:
+			return "."
+		return (m2[r0 + r] as String)[c0 + c - OC]
+	var solid := func(c: int, r: int) -> bool:
+		return "#CM~misO".contains(cell.call(c, r))
+	var plat := func(c: int, r: int) -> bool:
+		return "=-".contains(cell.call(c, r))
+	var nav := Nav.new()
+	nav.build(OC + W + 2, H + 1, solid, plat)
+	var geo := StaticBody2D.new()
+	geo.collision_layer = 1
+	geo.collision_mask = 0
+	var grates := StaticBody2D.new()
+	grates.collision_layer = level.LAYER_PLATFORM
+	grates.collision_mask = 0
+	for r in H:
+		for c in range(OC, OC + W):
+			if solid.call(c, r) or plat.call(c, r):
+				var cs := CollisionShape2D.new()
+				var rect := RectangleShape2D.new()
+				var is_plat: bool = plat.call(c, r)
+				rect.size = Vector2(16.0, 4.0 if is_plat else 16.0)
+				cs.shape = rect
+				cs.position = Vector2(c * 16.0 + 8.0, r * 16.0 + (2.0 if is_plat else 8.0))
+				cs.one_way_collision = is_plat
+				(grates if is_plat else geo).add_child(cs)
+	level.add_child(geo)
+	level.add_child(grates)
+	var spot := func(c: int, r: int) -> Vector2:
+		return Vector2((c - c0 + OC) * 16.0 + 8.0, (r - r0 + 1) * 16.0)
+	var tile := func(p: Vector2) -> Vector2i:
+		return Vector2i(int(p.x / 16.0) - OC + c0, int((p.y - 1.0) / 16.0) + r0)
+	return {"nav": nav, "geo": geo, "grates": grates, "spot": spot, "tile": tile}
+
+## Pościg na żywo w wycinku `_m2_slice`: wróg `kind` budzi się w `from`, gracz (bez fizyki, nietykalny) stoi w `to`; co sekundę świeży ślad,
+## gdy wróg go nie widzi (gracz „strzela”). `home` — miejsce snu wroga, jeśli inne niż start. Zwraca [doszedł — na poziomie gracza, w zasięgu ataku;
+## czas s; pozycja wroga].
+func _slice_chase(kind: String, from: Vector2, to: Vector2, limit: float, home := Vector2.INF) -> Array:
+	player.global_position = to
+	var e := _spawn(kind, from)
+	if home.is_finite():
+		e._home = home
+	await get_tree().physics_frame
+	e.wake()
+	var t := 0.0
+	var reached := func() -> bool:
+		return absf(e.global_position.y - to.y) < 4.0 and absf(e.global_position.x - to.x) < 32.0
+	while t < limit and not reached.call():
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		player._invuln = 99.0
+		if e._target == null and fmod(t, 1.0) < get_physics_process_delta_time():
+			e._lead_at(to)
+	var out := [reached.call(), t, e.global_position]
+	e.queue_free()
+	await get_tree().physics_frame
+	return out
 
 ## `walk_off_ok` dla rodzaju bez żywego wroga w scenie (dane z `enemy_defs.gd`, prędkość pościgu).
 func _kind_walk_off(kind: String, nav, a: Vector2, b: Vector2) -> bool:
