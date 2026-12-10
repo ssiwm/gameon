@@ -1731,12 +1731,12 @@ func _dig_net_host() -> void:
 	for cut in [[Vector2(500.0, 196.0), Vector2(14.0, 4.0)], [Vector2(500.0, 228.0), Vector2(14.0, 6.0)], [Vector2(488.0, 212.0), Vector2(4.0, 18.0)],
 			[Vector2(512.0, 212.0), Vector2(4.0, 18.0)]]:
 		z2._send(cut[0], cut[1], 0.0, DigMats.Tool.BLAST)
-	# zawał stropu i stemple (kopanie P2d): w głębi DigZone1 dwa szerokie tunele (144 px, ziemia trzyma 96) — niższy na stemplu z deski,
-	# wyższy siada od razu (odliczanie ostrzeżenia skrócone, żeby stan ustał przed dołączeniem klienta B); gruz to żwir, idzie deltą
-	z1._send(Vector2(112.0, top + 104.0), Vector2(72.0, 12.0), 0.0, DigMats.Tool.BLAST)
+	# zawał stropu i stemple (kopanie P2d): w głębi DigZone1 dwa szerokie tunele (96 px, ziemia trzyma 56 od 1.7.829 — DIG_FUN_PLAN.md G1b;
+	# stempel w środku dzieli przęsło na dwa po ok. 45 px; do 1.7.827 tunele 144 px przy limicie 96) — niższy na stemplu z deski, wyższy siada od razu (odliczanie ostrzeżenia skrócone, żeby stan ustał przed dołączeniem klienta B); gruz to żwir, idzie deltą
+	z1._send(Vector2(112.0, top + 104.0), Vector2(48.0, 12.0), 0.0, DigMats.Tool.BLAST)
 	level.add_planks(1)
 	var prop_ok := String(z1.place_prop(Vector2(112.0, top + 116.0)))
-	z1._send(Vector2(112.0, top + 52.0), Vector2(72.0, 14.0), 0.0, DigMats.Tool.BLAST)
+	z1._send(Vector2(112.0, top + 52.0), Vector2(48.0, 14.0), 0.0, DigMats.Tool.BLAST)
 	z1._update_warns()
 	for w in z1.warns:
 		w[3] = 0.05
