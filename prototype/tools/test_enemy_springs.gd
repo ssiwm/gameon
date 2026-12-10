@@ -6,7 +6,8 @@ extends SceneTree
 ## zaciśnięty w prawej dłoni; w marszu dół fartucha nad podłogą, a tasak płazem do kamery (oś ostrza ≤ `death_blade.face` od płaszczyzny x–y,
 ## inaczej chował się za pięścią). Żerca v2 (A6d): 16 pazurów zginanych z kodu także w pozie pełzacza — w chodzie zgięte, w zapowiedzi
 ## rozczapierzone (kość pazura obrócona względem spoczynku). Kciuk (1.7.811, `_find_thumbs`) u Kapłana, Rzeźnika i Żercy zgina się ku pięści
-## — przy zacisku bliżej jej środka, przy rozczapierzeniu dalej, w dłoni z tasakiem zamknięty na rękojeści. Klatki jak w grze
+## — przy zacisku bliżej jej środka, przy rozczapierzeniu dalej, w dłoni z tasakiem zamknięty na rękojeści. Pozostałe pazury wszystkich
+## sześciu wrogów z `--claws` (1.7.831, `_check_bend`) zginają się do wnętrza dłoni, nie w bok. Klatki jak w grze
 ## (SpringBoneSimulator3D działa przy aktualizacji szkieletu). Pozę po modyfikatorach daje tylko `skeleton_updated`, a ten przychodzi
 ## dwa razy na klatkę (drzewo klipów `advance(0)` też aktualizuje szkielet) — liczy się ostatni, czyli to, co idzie do renderu.
 ##   godot --headless --path prototype -s tools/test_enemy_springs.gd
@@ -37,6 +38,9 @@ var _z: Node3D                               ## Żerca v2 (pełzacz): pazury w c
 var _z_walk := 0.0                           ## `_claw_k` Żercy na końcu marszu
 var _z_bend := 0.0                           ## kąt (°) pierwszego członu pazura od spoczynku na końcu marszu
 const Z_SPEED := 90.0                        ## px/s
+## pozostali wrogowie z pazurami (`_check_bend`)
+const BEND_KINDS := {"slepiec": "Ślepiec", "podsluchacz": "Podsłuchacz", "stalker": "Stalker"}
+const BEND_SIDE := 0.4                       ## ruch czubków w bok najwyżej tyle × ruch w głąb dłoni (Kapłan po poprawce 0,30, przed 0,58)
 
 func _initialize() -> void:
 	if OS.get_environment("SPRING_OFF") != "":
@@ -107,6 +111,108 @@ func _initialize() -> void:
 	var zclaws: Array = _z.get("_claws")
 	_check("Żerca: pazury: %d kości zginanych z kodu" % zclaws.size(), zclaws.size() == 16)
 	_check_thumbs(_z, "Żerca", 4)
+	# kierunek zgięcia pazurów u wszystkich wrogów z `rig_trellis.py --claws`
+	_check_bend(_e, "Kapłan")
+	_check_bend(_r, "Rzeźnik")
+	_check_bend(_z, "Żerca")
+	for k in BEND_KINDS:
+		var o: Node3D = Enemy3D.new()
+		root.add_child(o)
+		if o.setup(k):
+			_check_bend(o, String(BEND_KINDS[k]))
+		else:
+			_check("setup " + k, false)
+		o.free()
+
+## Kierunek zgięcia pazurów (1.7.831, `rig_trellis.py` `claw_palm`): przy zacisku (CLAW_DEAD) czubki palców poza kciukiem schodzą
+## z płaszczyzny dłoni (normalna z PCA stawów i czubków przy prostych pazurach) ku jej wnętrzu — po stronie nasady kciuka — a w bok
+## najwyżej BEND_SIDE tego, co w głąb. Dawniej oś zginania stała u Stalkera prostopadle do dłoni (pazury wygięte w siatce w bok jak
+## wachlarz): przy zacisku palce rozjeżdżały się na boki i krzyżowały (w bok 0,10–0,24 m, w głąb 0,00–0,02 m); u Podsłuchacza w bok szło
+## 1,5× więcej niż w głąb, u Kapłana 0,58×. Dłoń z rękojeścią (`grip`) sprawdza `_check_grip`.
+func _check_bend(e: Node3D, label: String) -> void:
+	var sk: Skeleton3D = e.get("_sk")
+	var claws: Array = e.get("_claws")
+	var grip := String((e.get("_spec") as Dictionary).get("grip", ""))
+	for side in [1.0, -1.0]:
+		var hand := "Left" if side > 0.0 else "Right"
+		if grip == hand:
+			continue
+		e.set("_claw_k", 0.0)
+		e.call("_curl_claws", 0.0, 0.0, 0.0, 0.0, 0.0)
+		var pts: Array = []
+		var base := {}                                  # palec → nasada
+		var tip := {}                                   # kość drugiego członu → czubek przy prostych pazurach
+		var thumb := Vector3.ZERO
+		var has_thumb := false
+		for c in claws:
+			if float(c[4]) != side:
+				continue
+			var g := _pose_g(sk, int(c[0]))
+			if bool(c[7]):
+				if int(c[3]) == 1:
+					thumb = g.origin
+					has_thumb = true
+				continue
+			pts.append(g.origin)
+			if int(c[3]) == 1:
+				base[int(c[2])] = g.origin
+			else:
+				tip[int(c[0])] = _claw_tip(sk, int(c[0]))
+				pts.append(tip[int(c[0])])
+		if pts.size() < 6 or not has_thumb:
+			_check("%s: %s — pazury i kciuk do pomiaru zgięcia (%d punktów)" % [label, hand, pts.size()], false)
+			continue
+		var n := _plane_normal(pts)
+		var knuckles := Vector3.ZERO
+		for f in base:
+			knuckles += base[f]
+		if (thumb - knuckles / float(base.size())).dot(n) < 0.0:
+			n = -n
+		e.set("_claw_k", Enemy3D.CLAW_DEAD)
+		e.call("_curl_claws", 0.0, 0.0, 0.0, 0.0, 0.0)
+		var inward := 0.0
+		var sideways := 0.0
+		var all_in := true
+		for c in claws:
+			if float(c[4]) != side or bool(c[7]) or int(c[3]) != 2:
+				continue
+			var t0: Vector3 = tip[int(c[0])]
+			var d := _claw_tip(sk, int(c[0])) - t0
+			var s := n.cross((t0 - (base[int(c[2])] as Vector3)).normalized()).normalized()
+			inward += d.dot(n)
+			sideways += absf(d.dot(s))
+			all_in = all_in and d.dot(n) > 0.0
+		e.set("_claw_k", Enemy3D.CLAW_REST)
+		e.call("_curl_claws", 0.0, 0.0, 0.0, 0.0, 0.0)
+		_check("%s: %s — pazury przy zacisku do wnętrza dłoni (w głąb %.3f, w bok %.3f ≤ %.1f×)" % [label, hand, inward, sideways, BEND_SIDE],
+			all_in and inward > 0.0 and sideways <= BEND_SIDE * inward)
+
+## Czubek pazura: koniec drugiego członu (jego oś Y przedłużona o długość pierwszego, jak `_thumb_gap`), z lokalnych póz od korzenia.
+func _claw_tip(sk: Skeleton3D, bi: int) -> Vector3:
+	var a := _pose_g(sk, sk.get_bone_parent(bi)).origin
+	var b := _pose_g(sk, bi)
+	return b.origin + b.basis.y.normalized() * (b.origin - a).length()
+
+## Normalna płaszczyzny najlepiej dopasowanej do punktów: dwie główne osie kowariancji iteracją potęgową, potem iloczyn wektorowy.
+func _plane_normal(pts: Array) -> Vector3:
+	var m := Vector3.ZERO
+	for p in pts:
+		m += p
+	m /= float(pts.size())
+	var cov := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
+	for p in pts:
+		var d: Vector3 = p - m
+		cov.x += d * d.x
+		cov.y += d * d.y
+		cov.z += d * d.z
+	var v1 := Vector3(1.0, 0.3, 0.2).normalized()
+	for i in 60:
+		v1 = (cov * v1).normalized()
+	var v2 := v1.cross(Vector3(0.2, 1.0, 0.3)).normalized()
+	for i in 60:
+		v2 = cov * v2
+		v2 = (v2 - v1 * v2.dot(v1)).normalized()
+	return v1.cross(v2).normalized()
 
 ## Kciuk (enemy3d.gd `_find_thumbs`): w każdej dłoni jeden palec — ten o nasadzie odsuniętej od reszty — zgina się ku pięści, nie wokół
 ## osi X kości jak pazury (wyginał się w bok albo hakiem na zewnątrz). Przy zacisku czubek bliżej środka pięści niż luźno, przy

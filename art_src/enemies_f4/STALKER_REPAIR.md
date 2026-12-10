@@ -24,5 +24,8 @@ blender -b --factory-startup -P prototype/tools/rig_trellis.py -- art_src/enemie
 
   `--claw-min=0.03`: przy domyślnym 0,04 lewa dłoń miała 4 pazury, prawa 3. Potem `python prototype/tools/prep_enemy3d.py --only=stalker`
   (30k trójkątów, tekstury 2048 px); w Godocie import, `tools/tex_vram.py` i znów import.
+  Od 1.7.831 wnętrze dłoni liczy `claw_palm` z linii kostek: pazury Stalkera są wygięte w bok (wachlarz), a stara metoda
+  (z samego wygięcia) dawała oś zgięcia prostopadle do dłoni — palce rozchodziły się w bok i krzyżowały. Kciuk to palec
+  najdalej od reszty (w grze lewy `Claw4`, prawy `Claw5`). Sprawdza to `test_enemy_springs.gd::_check_bend`.
 
 Model stoi prosto (stary miał pochylenie i ugięte kolana w siatce) — daje je profil `hunch` / `crouch` w `enemy3d.gd` SPEC.
