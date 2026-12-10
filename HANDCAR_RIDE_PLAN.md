@@ -8,6 +8,8 @@ Zakres R0: to poprawka jakości ruchu i póz, dozwolona mimo zamrożenia (decyzj
 prędkości, hałasu ani tego, kto może pompować. Nie dodaje modeli: dźwignia i koła to istniejące `art/items3d/handcar_lever.glb`
 i `handcar_wheel.glb`. Jedyna nowa bryła to opcjonalne poprzeczne drążki rączek budowane w kodzie (D3).
 
+**Stan:** decyzje przyjęte 2026-12-11 (§3), wdrożenie od E0.
+
 Analiza na `main` ba04bb91 (1.7.830): `handcar.gd`, `player.gd`, `char3d.gd`, `view3d.gd`, test `--smoothnet=ride`.
 
 ## 1. Stan dziś
@@ -36,6 +38,8 @@ Analiza na `main` ba04bb91 (1.7.830): `handcar.gd`, `player.gd`, `char3d.gd`, `v
 - Pomiar: odległość dłoni od rączki poniżej 3 cm przez cały suw, u hosta i u klienta.
 
 ## 3. Decyzje
+
+**Przyjęte 2026-12-11:** rekomendacje — D1 (a), D2 (a), D3 (a), D4 (a), D5 (a); D6 rozstrzyga film z E2.
 
 | | Pytanie | Warianty | Rekomendacja |
 |---|---|---|---|
