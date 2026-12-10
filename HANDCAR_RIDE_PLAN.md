@@ -8,7 +8,7 @@ Zakres R0: to poprawka jakości ruchu i póz, dozwolona mimo zamrożenia (decyzj
 prędkości, hałasu ani tego, kto może pompować. Nie dodaje modeli: dźwignia i koła to istniejące `art/items3d/handcar_lever.glb`
 i `handcar_wheel.glb`. Jedyna nowa bryła to opcjonalne poprzeczne drążki rączek budowane w kodzie (D3).
 
-**Stan:** decyzje przyjęte 2026-12-11 (§3), wdrożenie od E0.
+**Stan:** decyzje przyjęte 2026-12-11 (§3). E0 + E1 w 1.7.834 (kąt z drogi, przegub wyżej, drążki rączek, pomiary w `--ridetest`).
 
 Analiza na `main` ba04bb91 (1.7.830): `handcar.gd`, `player.gd`, `char3d.gd`, `view3d.gd`, test `--smoothnet=ride`.
 
@@ -19,7 +19,7 @@ Analiza na `main` ba04bb91 (1.7.830): `handcar.gd`, `player.gd`, `char3d.gd`, `v
 | Faza drezyny | `_phase += speed · dt · 0,09` w `_physics_process`, każdy peer całkuje ją sam z prędkości | faza nie wynika z przejechanej drogi; peery się rozjeżdżają |
 | Dźwignia | `rotation = sin(1,6 · _phase) · 0,38` (jedzie) albo `· 0,05` (stoi) | częstotliwość 0,0229 · v Hz: **2,2 Hz** przy 95 px/s (jeden pompujący), **2,6 Hz** przy 115 px/s (sam bez bota albo z botem), **3,0 Hz** przy 130 px/s; człowiek pompuje ok. 1 Hz. Amplituda przeskakuje 0,05 → 0,38 od 5 px/s albo od pierwszej chwili pompowania |
 | Koła | kąt = `_phase` (drugie koło + 0,7 rad), czyli 0,09 · v rad/s | koło 3D ma średnicę 4 px (`view3d.gd` `WHEEL_D`), więc toczenie bez poślizgu to v / 2 px. Przy 115 px/s powinno być 57,5 rad/s, jest 10,4: koła kręcą się **5,5× za wolno** i ślizgają się po szynie |
-| Dźwignia w 3D | model 32,4 × 8,0 × 4,5 px na przegubie 13 px nad pokładem (1,06 m); kąt czytany ze sprite'a 2D obracanego w `_physics_process` | końce rączek leżą ±16 px od osi i przy 0,38 rad chodzą między 0,57 a 1,55 m nad pokładem. Obraz (45–60 FPS) widzi kąt z kroku fizyki — schodkami |
+| Dźwignia w 3D | model 32,4 × 8,0 × 4,5 px: gruba belka (0,3 m) ze słupkami uchwytów na końcach (wierzch słupka 3,7 px nad osią, 15 px od niej). Przegub 13 px nad torem, a drezyna stoi w korycie (`DECK_TOP` 5,35 px niżej), więc oś leży 7,65 px (0,63 m) nad pokładem — **pomiar z 2026-12-11; wcześniej plan liczył 1,06 m bez koryta** | uchwyty chodzą między ok. 0,1 a 1,0 m nad pokładem (kolano), a przy 0,38 rad spód końca belki schodzi 2 px **pod pokład** |
 | Pompowanie | `player.pumping` (lokalnie) i `work_pose = STAND` (replikowane) dają stan `work`: ogólny klip pracy rąk na wysokości piersi. Postęp klipu to czas od wejścia w stan (`_work_t`), zwrot do środka obrysu drezyny (`work_dir`) | dłonie nie dotykają rączki, rytm klipu nie ma związku z dźwignią. Broń zostaje w rękach (`armed = false` dostają tylko stanowiska warsztatu) |
 | Miejsce | oferta [E] obejmuje cały pokład (88 px), pompuje się z każdego miejsca | pompujący stoi gdziekolwiek, także na końcu pokładu daleko od rączki (zrzut z gry) |
 | Pasażerowie | lokalny: `_carry_riders` (krok drezyny przez `move_and_collide`); zdalny: obraz z bufora stanów względem drezyny (`_net_p`, 1.7.817); `velocity.x` = 0, więc stan `idle`, bez tupania (1.7.437) | ciało nie reaguje na ruszanie (80 px/s²) ani hamowanie (70 px/s²) |
@@ -45,30 +45,42 @@ Analiza na `main` ba04bb91 (1.7.830): `handcar.gd`, `player.gd`, `char3d.gd`, `v
 |---|---|---|---|
 | D1 | Co napędza dźwignię | (a) sprzężona z kołami jak w prawdziwej drezynie: faza z drogi, dźwignia chodzi zawsze, gdy drezyna jedzie; (b) chodzi tylko przy pompowaniu (wolne koło) | **(a)**: jedno źródło prawdy, deterministyczne u wszystkich. Gracz, który puszcza [E], zdejmuje ręce z rączki (przejście 0,15 s) |
 | D2 | Gdzie stoi pompujący | (a) ciało 2D podjeżdża do rączki w ≤ 0,25 s, więc hitbox jest tam, gdzie model; (b) przesuwa się tylko model 3D; (c) oferta [E] tylko przy rączkach | **(a)**: przy (b) wrogowie trafialiby gracza w miejscu, gdzie go nie widać; (c) zmienia sterowanie |
-| D3 | Ile miejsc przy dźwigni | (a) 4: dwie rączki, przy każdej dwa miejsca w głąb (z osi toru ±0,3 m). Rączka modelu ma 0,37 m szerokości, więc dochodzą poprzeczne drążki na całą szerokość pokładu (walec ok. 1,0 m budowany w kodzie); (b) 2 miejsca, co ogranicza moc dla 3–4 graczy | **(a)**: bez zmiany rozgrywki |
-| D4 | Koła | (a) uczciwe toczenie: 9 obr./s przy 115 px/s, przy 45 FPS możliwy efekt stroboskopu; (b) obraz ograniczony do ok. 3 obr./s | **(a)**, sprawdzić na filmie w E1. Przy stroboskopie: (b) z rozmyciem szprych |
+| D3 | Ile miejsc przy dźwigni | (a) 4: dwie rączki, przy każdej dwa miejsca w głąb (z osi toru ±0,18 m, `PUMP_DZ`). Rączka modelu ma 0,37 m szerokości, więc dochodzą poprzeczne drążki na całą szerokość pokładu (walec ok. 1,0 m budowany w kodzie); (b) 2 miejsca, co ogranicza moc dla 3–4 graczy | **(a)**: bez zmiany rozgrywki |
+| D4 | Koła | (a) uczciwe toczenie: 9 obr./s przy 115 px/s, przy 45 FPS możliwy efekt stroboskopu; (b) obraz ograniczony do ok. 3 obr./s | **(a)**, sprawdzić na filmie w E1. Przy stroboskopie: (b) z rozmyciem szprych. **E1: (b) z rachunku** (patrz E1), limit 16 rad/s |
 | D5 | Broń przy pompowaniu | (a) schowana jak przy stanowiskach (`armed = false`), dobycie po puszczeniu [E] (`draw_time` broni, 0,3 s); (b) w jednej ręce | **(a)**: dwie dłonie na rączce, a strzelać i tak nie można (`pumping`) |
-| D6 | Skok rączki | 0,38 rad (0,57–1,55 m) albo 0,30 rad (0,67–1,46 m) | ocena na filmie w E2; wartość w stałej `LEVER_AMP` |
+| D6 | Skok rączki | 0,38 rad albo 0,30 rad | **E1: 0,30 rad z geometrii** — przy 0,38 koniec belki wchodzi w pokład nawet po podniesieniu przegubu; film w E2 może jeszcze zmniejszyć |
 
 ## 4. Etapy
 
-**E0 — pomiar i narzędzia (bez zmian w grze, bez numeru wersji).**
-- Nowe sprawdzenia w `--ridetest` (headless, prawdziwa mapa 1.2):
-  - stosunek obrotu kół do drogi;
-  - częstotliwość suwu przy 95 / 115 / 130 px/s;
-  - położenie rączki z `handcar.gd` wobec przegubu dźwigni w `view3d.gd`;
-  - odległość kości dłoni modelu pompującego od rączki przez 3 suwy.
-  Dziś sprawdzenia mają wypisać stan zastany (5,5×, 2,6 Hz, dłonie daleko). Progi włączy E1–E2.
-- Film przed zmianami: `--shotride` w oknie z `override.cfg` QA, ujęcie z boku i z bliska.
+**E0 — pomiar i narzędzia (w PR razem z E1, 1.7.834).**
+- `--ridetest` (headless, prawdziwa mapa 1.2, `main.gd` `_ride_test_rhythm`), przez pierwsze 5 s pompowania klatka po klatce:
+  - koła toczą się bez poślizgu do limitu obrotów, nie szybciej niż limit i w dobrą stronę (obroty z drogi i prędkości, nie z kroku
+    fizyki — stop-klatka trafienia, `feel.gd`, skraca krok gry);
+  - dźwignia: liczba suwów na sekundę przy prędkości przelotowej (z przejść przez zero) zgodna z `speed / STROKE_PX` i w 0,8–1,35 Hz;
+  - sprite dźwigni ma kąt z drogi (tylko ze sprite'ami HD, czyli nie w headless);
+  - spód końca belki nad pokładem w skrajnym położeniu, drążek rączki 0,65–1,5 m nad pokładem.
+  Odległość dłoni od rączki dojdzie w E2 (osobny test narzędziowy z modelem postaci — headless nie ma widoku 3D).
+- Stan zastany zmierzony z kodu przed E1 (§1): koła 5,5× za wolno i w złą stronę, dźwignia 2,2–3,0 Hz, koniec belki 2 px pod pokładem.
+- Filmy (`--shotride`, okno z `override.cfg` QA) czekają na chwilę, kiedy okno gry nie przeszkodzi graczowi; kadr drezyny z postacią
+  sprawdzony renderem w Blenderze (korpus, dźwignia i postać z GLB w pozycjach z gry).
 
-**E1 — drezyna: kąt z drogi.** Zmiany w `handcar.gd`:
-- `ride_x = start_x − position.x`; u klienta liczone z wygładzonego położenia, które i tak rysujemy;
-- `wheel_angle() = ride_x / R_WHEEL` (promień koła 3D);
-- `lever_angle() = sin(TAU · ride_x / STROKE_PX) · amp(speed)`: `STROKE_PX` ≈ 105 px daje 0,9 Hz przy 95 px/s, 1,1 Hz przy 115 i 1,24 Hz przy 130;
-  amplituda rośnie płynnie od 0 do `LEVER_AMP` przy 0–20 px/s zamiast skoku 0,05 → 0,38;
-- API `handle_point(side)` (px świata, koniec rączki) i `pump_spot(side, k)` (miejsce stóp, k = 0/1 w głąb).
-`view3d.gd` ustawia koła i dźwignię z tych funkcji w `_process`, w tej samej klatce, w której dłonie czytają rączkę (bez schodków fizyki).
-Sprite'y 2D biorą te same kąty. `_phase` znika.
+**E1 — drezyna: kąt z drogi (1.7.834).** Zmiany w `handcar.gd`:
+- `ride_x() = start_x − position.x`; u klienta to wygładzone położenie, które i tak rysujemy;
+- `lever_angle() = sin(TAU · ride_x / STROKE_PX) · LEVER_AMP`: `STROKE_PX` 105 px daje 0,9 Hz przy 95 px/s, 1,1 Hz przy 115 i 1,24 Hz przy 130.
+  Amplituda stała: kąt jest funkcją drogi, więc ciągły (sprzężenie z kołami, D1), bez skoku 0,05 → 0,38 i bez kiwania na postoju;
+- koła: toczenie z drogi (`WHEEL_R` 2 px, promień koła 3D) do limitu `WHEEL_W_MAX` 16 rad/s. D4: wariant (b) bez filmu, z rachunku —
+  przy 115 px/s koło robi 57,5 rad/s, czyli 55° na klatkę przy 60 FPS i 73° przy 45 FPS, a szprychy są co 60°, więc obraz kręciłby się
+  wstecz albo stał. 16 rad/s to do 30° na klatkę przy 30 FPS. Do 32 px/s (ruszanie, hamowanie) koła toczą się dokładnie, wyżej obraz
+  nie nadąża za drogą. Kąt kół wynika z drogi klatki, nie musi być wspólny między peerami. Przy okazji: kierunek był odwrotny, koła jadącej
+  na zachód drezyny kręciły się jak przy jeździe na wschód;
+- przegub dźwigni wyżej: `LEVER_PIVOT` (0, −15) zamiast (0, −13), czyli oś 9,65 px (0,79 m) nad pokładem, belka na wierzchołku słupa pompy
+  (render w Blenderze, `--ridetest`). Drążek rączki chodzi między 0,72 a 1,44 m (biodro–pierś postaci 1,8 m), spód końca belki zostaje 1 px
+  nad pokładem;
+- API: `handle_point(side)` (środek drążka, px świata 2D), `handle_rel(side, feet)` (drążek względem stóp tak, jak stoi w 3D),
+  `pump_spot(side)` (x stóp pompującego, `PUMP_DX` 20 px); `PUMP_DZ` 0,18 m na dwa miejsca w głąb (pokład ma ±0,41 m, nie ±0,3 + stopa);
+- `view3d.gd` `_add_pump_bars`: poprzeczne drążki (walec 0,76 m, Ø 7 cm) jako dzieci przegubu dźwigni, środek w `GRIP`.
+Kąty liczy `_update_hd` w `_physics_process` po ruchu drezyny (wcześniej przed ruchem, klatkę za nim). Obraz 3D czyta kąt ze sprite'a 2D,
+a cała drezyna i tak przesuwa się krokiem fizyki, więc nie ma osobnych schodków. `_phase` usunięty.
 
 **E2 — poza pompowania (`char3d.gd`).**
 - Nowy stan `pump` w `AW_STATES`, bez klipu, poza z kodu. Wejścia:
@@ -85,8 +97,8 @@ Sprite'y 2D biorą te same kąty. `_phase` znika.
 **E3 — miejsce przy rączce (`player.gd`, `handcar.gd`).**
 - Gdy gracz zacznie trzymać [E], jego ciało (autorytet: właściciel) podjeżdża do najbliższego `pump_spot` w ≤ 0,25 s,
   przodem do przegubu. Rączka wschodnia patrzy na zachód (w stronę jazdy), zachodnia na wschód.
-- Kolejność miejsc liczy każdy peer tak samo: pompujący przy danej rączce posortowani po nazwie gracza. Pierwszy stoi na osi toru,
-  drugi 0,3 m bliżej kamery.
+- Kolejność miejsc liczy każdy peer tak samo: pompujący przy danej rączce posortowani po nazwie gracza. Sam stoi na osi toru;
+  dwóch rozchodzi się o `PUMP_DZ` (0,18 m) od osi: pierwszy dalej od kamery, drugi bliżej.
 - Po puszczeniu [E] gracz zostaje, gdzie stał, i dobywa broń.
 - Moc, hałas i oferta [E] bez zmian.
 

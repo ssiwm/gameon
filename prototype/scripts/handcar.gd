@@ -39,6 +39,16 @@ const SNAP_PX := 48.0
 const CARRY_MAX_STEP := 12.0         ## większy skok położenia w jednej klatce (reset, snap do serwera) to teleport — nikogo nie wozimy
 const STEP_CLEAR := 12.0             ## stopy wyżej niż tyle nad torem na kładce = nie pasażer (stoi na stopniu, a drezyna przejeżdża pod nim)
 const RIDER_RANGE := 220.0           ## człowiek bliżej drezyny niż HALF_W + tyle = boty wsiadają i jadą
+## Rytm drezyny (HANDCAR_RIDE_PLAN.md E1): dźwignia jest sprzężona z kołami jak w prawdziwej drezynie, więc jej kąt to funkcja drogi
+## przejechanej od stacji (`ride_x`), a nie fazy całkowanej z prędkości — ten sam kąt na każdym peerze, bez nowych danych w sieci.
+const STROKE_PX := 105.0             ## px drogi na pełny suw dźwigni: 0,9 Hz przy 95 px/s, 1,1 Hz przy 115, 1,24 Hz przy 130 (człowiek pompuje ok. 1 Hz)
+const LEVER_AMP := 0.30              ## rad: wychylenie dźwigni; przy 0,38 koniec belki schodził pod pokład
+const LEVER_PIVOT := Vector2(0.0, -15.0)   ## przegub dźwigni względem stóp drezyny (2D); w 3D 15 − DECK_TOP = 9,65 px (0,79 m) nad pokładem, belka na słupie pompy
+const GRIP := Vector2(15.0, -3.7)    ## środek poprzecznego drążka rączki względem przegubu (koniec belki, wierzch słupka uchwytu modelu); x ze znakiem strony
+const PUMP_DX := 20.0                ## px: stopy pompującego od środka drezyny (0,4 m za drążkiem rączki)
+const PUMP_DZ := 0.18                ## m: dwóch pompujących przy jednej rączce stoi o tyle w głąb od osi toru (pokład ma ±0,41 m)
+const WHEEL_R := 2.0                 ## px: promień koła 3D (view3d.gd WHEEL_D / 2) — toczenie bez poślizgu to droga / WHEEL_R
+const WHEEL_W_MAX := 16.0            ## rad/s: koła kręcą się najwyżej tak szybko — szybciej sześć szprych przeskakuje o pół podziałki na klatkę (stroboskop)
 
 var enabled := false                 ## zasilanie (włącza je koniec celu głównego — mission.gd)
 var arrived := false
@@ -56,11 +66,12 @@ var _have_srv := false
 var _sync_t := 0.0
 var _noise_t := NOISE_EVERY
 var _t := 0.0
-var _phase := 0.0                    ## faza obrotu kół / ramienia pompy
+var _wheel_a := 0.0                  ## rad: kąt kół (toczenie z drogi, z górnym limitem obrotów WHEEL_W_MAX)
+var _ride_was := 0.0                 ## `ride_x()` z poprzedniej klatki (krok kół)
 var _light: Lights.GameLight
 var _inited := false
 var _hd := false
-var _hd_wheels: Array = []           ## HD: koła (obracane z _phase)
+var _hd_wheels: Array = []           ## HD: koła (obracane z `_wheel_a`)
 var _hd_lever: ItemsHd.ItemMark              ## HD: dźwignia pompy (kiwa się)
 
 func _ready() -> void:
@@ -78,7 +89,7 @@ func _ready() -> void:
 	_x_srv = position.x
 	_setup_hd()
 
-## Grafika HD: koła i dźwignia to osobne sprite'y (obracane/kiwane z `_phase`), reszta — jeden sprite korpusu; stare rysowanie wyłącza `_hd`.
+## Grafika HD: koła i dźwignia to osobne sprite'y (obracane / kiwane z drogi — `_update_hd`), reszta — jeden sprite korpusu; stare rysowanie wyłącza `_hd`.
 func _setup_hd() -> void:
 	if not (Sprites.newitem and ItemsHd.has("handcar") and ItemsHd.has("handcar_wheel") and ItemsHd.has("handcar_lever")):
 		return
@@ -95,13 +106,41 @@ func _setup_hd() -> void:
 	# wystawały pod pokładem. Dolny pas korpusu (rama + deski do górnej krawędzi) rysujemy drugi raz, TĘ SAMĄ teksturą, ale przed graczami.
 	_hd_lever = ItemsHd.make("handcar_lever", self)
 	_hd_lever.offset = Vector2.ZERO
-	_hd_lever.position = Vector2(0, -13)
+	_hd_lever.position = LEVER_PIVOT
 
-func _update_hd() -> void:
+## Koła i dźwignia z drogi (po ruchu drezyny w tej klatce). Koła toczą się bez poślizgu do WHEEL_W_MAX: jadąc na zachód (w lewo) kręcą się
+## przeciwnie do wskazówek zegara w widoku 3D (obrót sprite'a 2D ze znakiem minus — view3d.gd odwraca oś).
+func _update_hd(delta: float) -> void:
+	var rx := ride_x()
+	var lim := WHEEL_W_MAX * WHEEL_R * maxf(delta, 0.0)
+	_wheel_a += clampf(rx - _ride_was, -lim, lim) / WHEEL_R
+	_ride_was = rx
+	if not _hd:
+		return
 	for i in _hd_wheels.size():
-		(_hd_wheels[i] as Node2D).rotation = _phase + float(i) * 0.7
-	var moving := speed > 5.0 or power > 0.0
-	_hd_lever.rotation = sin(_phase * 1.6) * (0.38 if moving else 0.05)
+		(_hd_wheels[i] as Node2D).rotation = -_wheel_a + float(i) * 0.7
+	_hd_lever.rotation = lever_angle()
+
+## px drogi od stacji na zachód (u klienta z położenia, które rysujemy: wygładzone ku serwerowi).
+func ride_x() -> float:
+	return start_x - position.x
+
+## Kąt dźwigni (rad, obrót sprite'a 2D: + zgodnie ze wskazówkami zegara na ekranie) — funkcja drogi, więc ten sam u wszystkich.
+func lever_angle() -> float:
+	return sin(TAU * ride_x() / STROKE_PX) * LEVER_AMP
+
+## Środek drążka rączki po stronie `side` (−1 zachód, +1 wschód) w px świata 2D. W 3D leży DECK_TOP px niżej (drezyna w korycie).
+func handle_point(side: int) -> Vector2:
+	return global_position + LEVER_PIVOT + Vector2(float(signi(side)) * GRIP.x, GRIP.y).rotated(lever_angle())
+
+## Drążek rączki względem stóp `feet` (px świata 2D), tak jak stoi w widoku 3D: x wzdłuż toru, y w górę nad stopami (px).
+func handle_rel(side: int, feet: Vector2) -> Vector2:
+	var h := handle_point(side)
+	return Vector2(h.x - feet.x, feet.y - h.y - DECK_TOP)
+
+## Miejsce stóp pompującego przy rączce `side` (x w świecie): za drążkiem, przodem do przegubu.
+func pump_spot(side: int) -> float:
+	return global_position.x + float(signi(side)) * PUMP_DX
 
 func _exit_tree() -> void:
 	Audio.stop_loop(name)
@@ -217,15 +256,13 @@ func _physics_process(delta: float) -> void:
 		_init_track()
 	_update_local()
 	queue_redraw()
-	if _hd:
-		_update_hd()
 	var x_before := position.x
 	if NoiseMgr.is_server():
 		_server_tick(delta)
 	else:
 		_client_tick(delta)
 	_carry_riders(position.x - x_before)
-	_phase += speed * delta * 0.09
+	_update_hd(delta)
 	_update_audio()
 
 func _server_tick(delta: float) -> void:
