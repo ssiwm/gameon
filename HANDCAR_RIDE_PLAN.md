@@ -8,7 +8,8 @@ Zakres R0: to poprawka jakości ruchu i póz, dozwolona mimo zamrożenia (decyzj
 prędkości, hałasu ani tego, kto może pompować. Nie dodaje modeli: dźwignia i koła to istniejące `art/items3d/handcar_lever.glb`
 i `handcar_wheel.glb`. Jedyna nowa bryła to opcjonalne poprzeczne drążki rączek budowane w kodzie (D3).
 
-**Stan:** decyzje przyjęte 2026-12-11 (§3). E0 + E1 w 1.7.834 (kąt z drogi, przegub wyżej, drążki rączek, pomiary w `--ridetest`).
+**Stan:** decyzje przyjęte 2026-12-11 (§3). E0 + E1 w 1.7.834 (kąt z drogi, przegub wyżej, drążki rączek, pomiary w `--ridetest`),
+E2 + E3 w 1.7.835 (dłonie na drążku, miejsce przy rączce, `tools/test_pump_pose.gd`).
 
 Analiza na `main` ba04bb91 (1.7.830): `handcar.gd`, `player.gd`, `char3d.gd`, `view3d.gd`, test `--smoothnet=ride`.
 
@@ -77,30 +78,35 @@ Analiza na `main` ba04bb91 (1.7.830): `handcar.gd`, `player.gd`, `char3d.gd`, `v
   (render w Blenderze, `--ridetest`). Drążek rączki chodzi między 0,72 a 1,44 m (biodro–pierś postaci 1,8 m), spód końca belki zostaje 1 px
   nad pokładem;
 - API: `handle_point(side)` (środek drążka, px świata 2D), `handle_rel(side, feet)` (drążek względem stóp tak, jak stoi w 3D),
-  `pump_spot(side)` (x stóp pompującego, `PUMP_DX` 20 px); `PUMP_DZ` 0,18 m na dwa miejsca w głąb (pokład ma ±0,41 m, nie ±0,3 + stopa);
+  `pump_spot(side)` (x stóp pompującego, `PUMP_DX` 20 px, w E2 19 px); `PUMP_DZ` 0,18 m na dwa miejsca w głąb (pokład ma ±0,41 m, nie ±0,3 + stopa);
 - `view3d.gd` `_add_pump_bars`: poprzeczne drążki (walec 0,76 m, Ø 7 cm) jako dzieci przegubu dźwigni, środek w `GRIP`.
 Kąty liczy `_update_hd` w `_physics_process` po ruchu drezyny (wcześniej przed ruchem, klatkę za nim). Obraz 3D czyta kąt ze sprite'a 2D,
 a cała drezyna i tak przesuwa się krokiem fizyki, więc nie ma osobnych schodków. `_phase` usunięty.
 
-**E2 — poza pompowania (`char3d.gd`).**
-- Nowy stan `pump` w `AW_STATES`, bez klipu, poza z kodu. Wejścia:
-  - `pump_handle` (m, punkt rączki względem stóp, w osiach świata);
-  - `pump_w` (przejście 0,15 s).
-- Obie dłonie dostają IK na drążek: rozstaw ±0,2 m w głąb, chwyt nachwytem. Infrastruktura jest już w `_pose_work_hands`.
-- Biodra i tułów idą za wysokością rączki: w dolnym położeniu pochylenie do ok. 25° i ugięcie kolan, w górnym wyprost.
-  Łokcie i ramiona rozwiązuje IK.
-- Stopy w wykroku (przednia pod przegubem), przypięte do pokładu: kotwica stopy względem drezyny, bez poślizgu.
-- Głowa patrzy wzdłuż toru w stronę jazdy albo na drugiego pompującego.
-- `player.gd` `_char_anim`: `work_pose == STAND` i gracz na drezynie (`_net_carrier()`) dają `pump` zamiast `work`.
-  `work_pose` jest już replikowane, więc zdalny gracz pompuje u nas w rytm naszej dźwigni.
+**E2 — poza pompowania (`char3d.gd`, 1.7.835).**
+- Zamiast nowego stanu w `AW_STATES` nakładka na postój, tak jak praca przy stole (`work`): `player.gd` podaje stan `idle`, a
+  `char3d.gd` dostaje `pump` (cel 0/1, przejście `PUMP_TIME` 0,15 s), `pump_hand` (środek drążka względem stóp, m, z
+  `handcar.gd` `handle_rel`) i `pump_z` (miejsce w głąb). Nogi i postawa zostają z klipu postoju: stopy stoją, a ugięcie bioder zgina kolana.
+- `_pose_pump_hands`: obie dłonie IK-iem na drążek, nachwyt. Wnętrze dłoni leży na wierzchu drążka, palce schodzą nad nim w dół
+  (`PUMP_FINGERS` 35°) i obejmują go (zgięcie 1,0). Dłonie stoją na szerokość barków (±0,19 m), przycięte do długości drążka.
+  Bliższa barkowi dłoń bierze bliższy punkt, więc ręce się nie krzyżują.
+- Tułów i biodra idą za wysokością drążka: od 14° pochylenia w górnym położeniu (drążek 0,47 m przed stopami na wysokości barku) do 34°
+  i 0,16 m ugięcia w dolnym. Tułów przodem do drążka (bez skrętu ku kamerze), głowa bez rozglądania się i bez celowania.
+- `player.gd`: pompuje, kto stoi na pokładzie w pozie STAND (`work_pose` replikowane), więc zdalny gracz pompuje u nas w rytm naszej
+  dźwigni. Broń schowana (`armed = false`) od chwycenia [E], także w drodze do rączki.
+- Pomiar (`tools/test_pump_pose.gd`, mężczyzna i kobieta, obie rączki, sam i drugi w głąb, 3 suwy przy 115 px/s): nadgarstki 1,4–2,0 cm
+  od celu, wnętrze dłoni 1,2–1,5 cm od wierzchu drążka, biodra 0,15 m niżej i tułów 17–18° bardziej pochylony w dolnym położeniu.
+  Pierwsza wersja (stopy 0,4 m za drążkiem, pochylenie 0–24°) nie sięgała: ramię ma 0,53 m, a drążek w górze leżał 0,64 m przed barkiem.
+- Bez wykroku i kotwicy stóp: postać stoi w miejscu na pokładzie (drezyna wozi ciało), stopy z postoju nie suną.
 
-**E3 — miejsce przy rączce (`player.gd`, `handcar.gd`).**
-- Gdy gracz zacznie trzymać [E], jego ciało (autorytet: właściciel) podjeżdża do najbliższego `pump_spot` w ≤ 0,25 s,
-  przodem do przegubu. Rączka wschodnia patrzy na zachód (w stronę jazdy), zachodnia na wschód.
-- Kolejność miejsc liczy każdy peer tak samo: pompujący przy danej rączce posortowani po nazwie gracza. Sam stoi na osi toru;
-  dwóch rozchodzi się o `PUMP_DZ` (0,18 m) od osi: pierwszy dalej od kamery, drugi bliżej.
-- Po puszczeniu [E] gracz zostaje, gdzie stał, i dobywa broń.
-- Moc, hałas i oferta [E] bez zmian.
+**E3 — miejsce przy rączce (`player.gd`, `handcar.gd`, 1.7.835).**
+- `handcar.gd` `pump_slots()`: każdy peer liczy miejsca tak samo z replikowanych danych. Rączka po stronie, na której gracz stoi;
+  przy jednej rączce najwyżej dwóch (nadmiar przechodzi na drugą), kolejność po nazwie gracza. Sam stoi na osi toru, dwóch rozchodzi się
+  o `PUMP_DZ` (0,18 m) od osi: pierwszy dalej od kamery, drugi bliżej.
+- Trzymając [E], właściciel idzie do `pump_spot` (19 px od środka, `PUMP_GLIDE_V` 80 px/s, hamuje przy miejscu), z animacją kroku,
+  potem staje przodem do przegubu. Rączka wschodnia patrzy na zachód (w stronę jazdy), zachodnia na wschód.
+- Po puszczeniu [E] gracz zostaje, gdzie stał, i dobywa broń. Moc, hałas i oferta [E] bez zmian.
+- `--ridetest`: pompujący stoi 0,4 px od miejsca, przy rączce wschodniej, przodem na zachód, w postoju.
 
 **E4 — pasażerowie i boty.**
 - (a) Pasażer, który nie pompuje: przyspieszenie z pochodnej `speed` (replikowana, więc dostępna na każdym peerze) i wygładzenie 0,2 s

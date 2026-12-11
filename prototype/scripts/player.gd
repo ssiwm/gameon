@@ -29,6 +29,8 @@ const SPEED := 95.0
 const HURT_H := 22.0             ## px: wysokość sylwetki (model 3D 1,8 m) — ciało kolizji i strefa trafień
 const HURT_H_CROUCH := 13.0      ## px: wysokość sylwetki w przysiadzie
 const CROUCH_SPEED := 45.0
+const PUMP_GLIDE_V := 80.0     ## px/s: krok do miejsca przy rączce drezyny (HANDCAR_RIDE_PLAN.md E3) — z końca pokładu ok. 0,3 s
+const PUMP_GLIDE_K := 10.0     ## 1/s: hamowanie kroku przy miejscu (prędkość = odległość × K)
 const JUMP_VELOCITY := -275.0
 const GRAVITY := 900.0
 const MAX_FALL := 620.0
@@ -523,10 +525,14 @@ func _char_anim() -> Array:
 			_facing = signf(rt.global_position.x - global_position.x)
 	elif work_pose != WorkPose.NONE and absf(vx) < 10.0 and not _c3d_busy():
 		# praca przy obiekcie: klęk jak przy rannym (zwłoki, sejf, taśma nisko, apteczka, defibrylator, zestaw czyszczący) albo ręce
-		# na wysokości piersi na stojąco (barykada, generator, stempel, drezyna); strzał albo krok przerywa pozę
+		# na wysokości piersi na stojąco (barykada, generator, stempel); strzał albo krok przerywa pozę
 		anim = "revive" if work_pose == WorkPose.KNEEL else "work"
 		if work_dir != 0:
 			_facing = float(work_dir)
+		var ps := _pump_slot()
+		if not ps.is_empty():
+			anim = "idle"                                      # drezyna (HANDCAR_RIDE_PLAN.md E2): postój + dłonie na drążku rączki (char3d.gd `pump`)
+			_facing = -float(ps["side"])                       # przodem do przegubu dźwigni
 	elif pd != 0.0 and pd == _facing and not _c3d_busy():
 		anim = "push"                                      # przodem do skrzyni: pochylony, dłonie na skrzyni (krok z tempa skrzyni, napór — w miejscu)
 	elif absf(vx) > 10.0:
@@ -647,9 +653,35 @@ func _update_char3d() -> void:
 		c3d.work_hand = ws.work_hand()
 		c3d.work_lean = float(ws.work.get("lean", 0.0))
 		c3d.work_z = clampf(float(ws.work_front()) + 0.55, -0.4, 0.0)     # krok w głąb, ku przedniej krawędzi stołu
+	# pompowanie drezyny (HANDCAR_RIDE_PLAN.md E2): dłonie na drążku rączki, kąt dźwigni z drogi — u zdalnego gracza ten sam, więc jego
+	# dłonie trafiają w drążek, który widzimy u siebie; broń schowana także w drodze do rączki, głowa i tułów bez celowania
+	var ps := _pump_slot()
+	var pumps := not ps.is_empty() and not dead
+	c3d.pump = 1.0 if pumps and anim == "idle" else 0.0
+	if pumps:
+		var hr: Vector2 = ps["car"].handle_rel(int(ps["side"]), view_pos())
+		c3d.pump_hand = hr / Char3D.WP_PER_M
+		c3d.pump_z = float(ps["dz"])
 	var dface := drag_face()                       # ciągnięty za kostki: stopami do Żercy (sam obraz)
 	c3d.drag_lift = 1.0 if dface != 0.0 else 0.0
-	c3d.update(get_process_delta_time(), anim, dface if dface != 0.0 else _facing, aim_dir, absf(vx), not working, _tint_color())     # przy stole broń odłożona
+	c3d.update(get_process_delta_time(), anim, dface if dface != 0.0 else _facing, Vector2(_facing, 0.0) if pumps else aim_dir, absf(vx), not working and not pumps, _tint_color())     # przy stole i przy dźwigni broń odłożona
+
+## Drezyna, rączka i miejsce w głąb, jeśli gracz pompuje (stoi na pokładzie w pozie STAND), inaczej {} — handcar.gd `pump_slots`.
+func _pump_slot() -> Dictionary:
+	if dead or work_pose != WorkPose.STAND:
+		return {}
+	for car in get_tree().get_nodes_in_group("handcar"):
+		if not car.enabled or car.arrived or not car.aboard(self):
+			continue
+		var slots: Dictionary = car.pump_slots()
+		if slots.has(String(name)):
+			var v: Vector2 = slots[String(name)]
+			return {"car": car, "side": int(v.x), "dz": v.y}
+	return {}
+
+## Poza STAND z trzymanego [E] (replikowana): na pokładzie drezyny to pompowanie (handcar.gd `pump_slots`).
+func pump_pose_on() -> bool:
+	return work_pose == WorkPose.STAND
 
 ## Ręce zajęte bronią (strzał, przeładowanie, cios, rzut): pchanie oburącz ustępuje wtedy zwykłej pozie z bronią — krok zostaje.
 func _c3d_busy() -> bool:
@@ -1473,6 +1505,11 @@ func _local_brain(delta: float) -> void:
 	var speed := (CROUCH_SPEED if crouching else SPEED) * float(surf["speed"]) * (weapons.mass_speed_mult() if weapons != null else 1.0)   # masa ekwipunku (W5)
 	_kick = move_toward(_kick, 0.0, KICK_DECAY * delta)
 	var target := move_x * speed
+	if pumping:                                            # E3: krok do miejsca przy rączce dźwigni (drezyna wozi resztę)
+		var ps := _pump_slot()
+		if not ps.is_empty():
+			var dx: float = float(ps["car"].pump_spot(int(ps["side"]))) - global_position.x
+			target = clampf(dx * PUMP_GLIDE_K, -PUMP_GLIDE_V, PUMP_GLIDE_V) if absf(dx) > 0.5 else 0.0
 	var rate := AIR_ACCEL
 	if is_on_floor():
 		if absf(target) < 0.01:

@@ -94,6 +94,11 @@ jobs:
           grep -a -q "\[NOBOT-TEST\] ==== PASS" nobot.log
           godot --headless --path prototype -- --host --nobot --mission=z1_hub --nobottest --autoquit=30 2>&1 | tee nobot_hub.log
           grep -a -q "\[NOBOT-TEST\] ==== PASS" nobot_hub.log
+      - name: Jazda drezyną — rytm dźwigni i kół, miejsce przy rączce (--ridetest)
+        run: |
+          godot --headless --path prototype -- --host --mission=z1_m2 --ridetest --autoquit=100 2>&1 | tee ridetest.log
+          grep -a -q "\[RIDE-TEST\] PASS (0 błędów)" ridetest.log
+          ! grep -a "SCRIPT ERROR" ridetest.log
       - name: Strzelnica FPP (--rangetest)
         run: |
           godot --headless --path prototype -- --host --rangetest --autoquit=60 2>&1 | tee rangetest.log
@@ -298,6 +303,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_mantle.gd 2>&1 | tee mantle.log
           grep -a "^\[MANTLE\] PASS$" mantle.log
+      - name: Pompowanie drezyny — dłonie na drążku rączki przez cały suw (test_pump_pose.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_pump_pose.gd 2>&1 | tee pump_pose.log
+          grep -a "\[PUMP-POSE\] PASS (0" pump_pose.log
+          ! grep -a "SCRIPT ERROR" pump_pose.log
       - name: Stopy postaci na zboczu i schodach wykopu (test_foot_terrain.gd)
         run: |
           godot --headless --path prototype -s tools/test_foot_terrain.gd 2>&1 | tee foot_terrain.log

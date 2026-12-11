@@ -487,6 +487,23 @@ var _work_w := 0.0                           ## 0..1 — bieżący udział pozy 
 const WORK_TIME := 0.35                      ## s: wejście w pozę pracy i wyjście z niej
 const WORK_YAW := deg_to_rad(58.0)           ## obrót od boku ku ścianie (półbokiem do kamery — widać twarz z profilu i dłonie na blacie)
 const WORK_SPREAD := 0.17                    ## m: dłonie na blacie od środka (wzdłuż stołu)
+## Pompowanie drezyny (HANDCAR_RIDE_PLAN.md E2): obie dłonie nachwytem na poprzecznym drążku rączki dźwigni, tułów i kolana idą za drążkiem
+## (w dole pochylenie i ugięcie, w górze wyprost), tułów przodem do dźwigni, broń schowana (`armed = false` z player.gd). Nakładka na postój
+## jak praca przy stole; drążek co klatkę z handcar.gd `handle_rel` (kąt dźwigni to funkcja drogi, więc u każdego gracza ten sam).
+var pump := 0.0                              ## 0..1 — cel: pompuje
+var pump_hand := Vector2.ZERO                ## m: środek drążka względem stóp: x wzdłuż toru (oś świata), y w górę
+var pump_z := 0.0                            ## m: miejsce w głąb przy rączce (+ ku kamerze); drążek leży na osi toru, w głębi z = 0 postaci bez przesunięcia
+var _pump_w := 0.0                           ## 0..1 — bieżący udział pozy pompowania
+var _pump_z_m := 0.0                         ## m: bieżące przesunięcie w głąb z miejsca przy rączce (część `work_z_m`)
+const PUMP_TIME := 0.15                      ## s: chwyt drążka i puszczenie
+const PUMP_SPREAD := 0.19                    ## m: dłonie na drążku od środka postaci (szerokość barków)
+const PUMP_BAR_HALF := 0.34                  ## m: dłoń najdalej tyle od środka drążka (drążek 0,76 m, view3d.gd PUMP_BAR_LEN)
+const PUMP_BAR_R := 0.035                    ## m: promień drążka (view3d.gd PUMP_BAR_R) — wnętrze dłoni na jego wierzchu
+const PUMP_H := Vector2(1.44, 0.72)          ## m: drążek w górnym i dolnym położeniu (handcar.gd LEVER_AMP, GRIP, LEVER_PIVOT)
+const PUMP_LEAN := Vector2(14.0, 34.0)       ## ° pochylenia ponad postój: drążek w górze / w dole (w górze tułów sięga ku drążkowi 0,5 m przed stopami)
+const PUMP_DROP := Vector2(0.0, 0.16)        ## m ugięcia kolan: drążek w górze / w dole
+const PUMP_FINGERS := deg_to_rad(35.0)       ## palce nad drążkiem w dół (od poziomu) — dłoń obejmuje go od góry
+var pump_grip := {}                          ## strona → [środek drążka pod dłonią, cel nadgarstka] (m, szkielet) — z ostatniej pozy, dla testu
 var _mc := {}                                ## bieżący cios bronią białą (krzywe ruchu), puste = brak ciosu
 const AW_STATES := ["idle", "run", "jump", "fall", "crouch", "crouch_walk", "revive", "push", "work"]
 ## Pchanie skrzyni (stan „push”): cykle kroku na sekundę przy prędkości skrzyni (prop.gd PUSH_SPEED). Klip Push_Loop przesuwa stopę ok. 0,8 m
@@ -1996,7 +2013,10 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	var wk := smoothstep(0.0, 1.0, _work_w)
 	if wk > 0.0:
 		model_yaw += px_flip * WORK_YAW * wk                       # półbokiem do ściany (ku stołowi za płaszczyzną gry)
-	work_z_m = work_z * wk
+	_pump_w = move_toward(_pump_w, pump, delta / PUMP_TIME) if delta < 0.1 else pump
+	var pw := smoothstep(0.0, 1.0, _pump_w)
+	_pump_z_m = move_toward(_pump_z_m, pump_z * pw, delta * 1.2) if delta < 0.1 else pump_z * pw     # drugi pompujący przy rączce: krok w bok
+	work_z_m = work_z * wk + _pump_z_m
 	if _sprite.material != null:                              # podgląd w karcie nie ma materiału obrysu
 		(_sprite.material as ShaderMaterial).set_shader_parameter("flip_n", _sprite.flip_h)
 	_sprite.modulate = tint
@@ -2079,6 +2099,8 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 			_pose_push_hands()
 		elif _work_w > 0.01 and work_hand.y > 0.0:
 			_pose_work_hands()
+		elif _pump_w > 0.01:
+			_pose_pump_hands()
 	_apply_fingers()
 	_apply_twist()
 	if holding and _parts_pose != null:
@@ -2515,6 +2537,11 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		lean -= 5.0 * charge_t                                    # ładowanie szyny: zaparcie się
 	lean += 7.0 * clampf((_damage - 0.55) / 0.45, 0.0, 1.0)         # ciężko ranny: tułów zgarbiony do przodu
 	lean += work_lean * smoothstep(0.0, 1.0, _work_w)             # praca przy stole (R2): pochylenie nad blatem
+	var pw := smoothstep(0.0, 1.0, _pump_w)
+	if pw > 0.0:                                                  # pompowanie (E2): w dolnym położeniu drążka pochylenie i ugięcie kolan
+		var low := clampf((PUMP_H.x - pump_hand.y) / (PUMP_H.x - PUMP_H.y), 0.0, 1.0)
+		lean += lerpf(PUMP_LEAN.x, PUMP_LEAN.y, low) * pw
+		drop += lerpf(PUMP_DROP.x, PUMP_DROP.y, low) * pw
 	var head_hit := _hr_x.y                                       # trafienie (A1): szarpnięcie głowy, ugięcie i biodra od źródła ze sprężyny
 	drop += _hr_x.z
 	lunge += _hr_x.w
@@ -2570,7 +2597,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	if e > 0.001:
 		drop = lerpf(drop, 0.62, e)
 		lean = lerpf(lean, 0.0, e)
-	var w_still := (w_idle + 0.6 * float(_aw["crouch"]) / maxf(sum, 0.0001)) * stand
+	var w_still := (w_idle + 0.6 * float(_aw["crouch"]) / maxf(sum, 0.0001)) * stand * (1.0 - pw)     # przy pompowaniu głowa patrzy przed siebie
 	if w_still > 0.01 and e < 0.5:
 		# oddech klatki i głowa „szuka”, co kilka sekund rozejrzenie się (tylko kręgosłup i głowa; broń bierze połowę ruchu barku)
 		if _life == null:
@@ -2608,7 +2635,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			_rot_world(_b[side + "UpLeg"], Vector3.BACK, deg_to_rad(10.0) * sin(_time * 29.0 + (0.0 if side == "Left" else 2.3)))
 	# tułów zwraca się ku kamerze (broń po bliższej stronie) i pochyla się za celem
 	var aim_k := stand * (1.0 - _clip_arms)                       # klęczenie przy rannym: tułów nie celuje
-	_rot_world(_b["Spine"], Vector3.UP, deg_to_rad(BODY_YAW) * aim_k * _cam_c)
+	_rot_world(_b["Spine"], Vector3.UP, deg_to_rad(BODY_YAW) * aim_k * _cam_c * (1.0 - pw))     # pompując: barki prosto do drążka (dłonie symetrycznie)
 	if _acc_turn_t >= 0.0:                                        # A4: wybieg tułowia po zwrocie (dalej w stronę obrotu i z powrotem)
 		_rot_world(_b["Spine"], Vector3.UP, px_flip * deg_to_rad(ACC_TURN_YAW) * accent * _acc_turn_curve() * aim_k)
 	for n in ["Spine", "Spine1", "Spine2"]:
@@ -3761,6 +3788,37 @@ func _pose_work_hands() -> void:
 		_arm_ik(side, hand.lerp(wrist, w), Vector3(-0.35, -1.0, 0.45 * (1.0 if side == "Left" else -1.0)))     # łokcie w dół i na zewnątrz (jak przy pchaniu)
 		_set_hand(side, Basis(fw, bw, fw.cross(bw)) * (hd["fix"] as Basis), w)
 		_curl[side] = lerpf(CURL_RELAX, 0.25, w)
+
+## Dłonie na drążku rączki (E2): nachwyt, wnętrzem dłoni na wierzchu drążka, palce nad nim w dół w stronę dźwigni, knykcie wzdłuż drążka
+## (w poprzek toru). Cel w osiach świata względem stóp (`pump_hand`, w głębi minus przesunięcie postaci) obracany do układu szkieletu jak
+## przy stole. Bliższa barkowi dłoń bierze bliższy punkt, więc po obrocie postaci ręce się nie krzyżują.
+func _pose_pump_hands() -> void:
+	var w := smoothstep(0.0, 1.0, _pump_w)
+	var inv := Basis(Vector3.UP, -model_yaw)
+	var ahead := signf(pump_hand.x) if absf(pump_hand.x) > 0.02 else px_flip      # od stóp ku drążkowi (wzdłuż toru)
+	var fw := inv * Vector3(ahead * cos(PUMP_FINGERS), -sin(PUMP_FINGERS), 0.0)
+	var bw := (inv * Vector3.UP - fw * (inv * Vector3.UP).dot(fw)).normalized()     # wierzch dłoni do góry, wnętrze na drążku
+	var pts: Array = []
+	for k in [-1.0, 1.0]:
+		var z := clampf(k * PUMP_SPREAD, -_pump_z_m - PUMP_BAR_HALF, -_pump_z_m + PUMP_BAR_HALF)     # drążek: środek w z = −przesunięcie postaci
+		pts.append(inv * Vector3(pump_hand.x, pump_hand.y, z))
+	var sl := _gp(_b["LeftArm"]).origin
+	var sr := _gp(_b["RightArm"]).origin
+	if sl.distance_to(pts[1]) + sr.distance_to(pts[0]) < sl.distance_to(pts[0]) + sr.distance_to(pts[1]):
+		pts.reverse()
+	pump_grip.clear()
+	for i in 2:
+		var side := "Left" if i == 0 else "Right"
+		if not _hand.has(side):
+			continue
+		var hd: Dictionary = _hand[side]
+		var contact: Vector3 = pts[i] + bw * PUMP_BAR_R                             # wierzch drążka pod wnętrzem dłoni
+		var wrist := contact - fw * (float(hd["len"]) * PALM_AT) + bw * float(hd["thick"])
+		pump_grip[side] = [pts[i], wrist]
+		var hand := _gp(_b[side + "Hand"]).origin
+		_arm_ik(side, hand.lerp(wrist, w), Vector3(-0.35, -1.0, 0.45 * (1.0 if side == "Left" else -1.0)))     # łokcie w dół i na zewnątrz
+		_set_hand(side, Basis(fw, bw, fw.cross(bw)) * (hd["fix"] as Basis), w)
+		_curl[side] = lerpf(CURL_RELAX, 1.0, w)                     # palce obejmują drążek
 
 func _pose_arms_relaxed(both: bool) -> void:
 	muzzle_px = Vector2(0.0, -10.0)

@@ -5690,6 +5690,11 @@ func _ride_test_rhythm(car: Node2D, p: Node2D, check: Callable) -> void:
 				h_lo = minf(h_lo, hr.y)
 				h_hi = maxf(h_hi, hr.y)
 		prev_a = a
+	var ps: Dictionary = p._pump_slot()
+	var spot: float = car.pump_spot(1)
+	var st: Array = p._char_anim()                             # wybór animacji jak w obrazie 3D (headless nie ma modelu, więc woła go test)
+	check.call("miejsce przy rączce (E3): %s, stopy %.1f px od miejsca, stan %s, zwrot %+.0f" % ["rączka %+d, w głąb %.2f m" % [int(ps["side"]), float(ps["dz"])] if not ps.is_empty() else "brak", p.global_position.x - spot, String(st[0]), p._facing],
+		not ps.is_empty() and int(ps["side"]) == 1 and float(ps["dz"]) == 0.0 and absf(p.global_position.x - spot) < 1.0 and String(st[0]) == "idle" and p._facing < 0.0)
 	if wheel != null:
 		check.call("koła: obrót sprite'a = kąt toczenia (%.3f rad)" % absf(wheel.rotation + car._wheel_a), absf(wheel.rotation + car._wheel_a) < 0.001)
 	check.call("koła toczą się bez poślizgu do limitu obrotów (błąd %.4f px w %d klatkach)" % [roll_err, roll_n], roll_n >= 10 and roll_err < 0.01)
