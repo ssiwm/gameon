@@ -178,7 +178,8 @@ var _pre_map := ""                      ## mapa, na którą czeka plansza `pre_c
 ## `_warm_stage` (w pomiarze tyle co budowa: modele wrogów, przedmiotów, stanowisk) — do PROG_WARM, reszta to trzymanie planszy (CURTAIN_HOLD).
 const STEP_W := {"front": 31.0, "level": 24.0, "liquids": 8.0, "liquid_props": 8.0, "niches": 4.5, "decals": 3.0, "oil_spills": 3.0,
 	"deco": 2.6, "ground_fog": 1.8, "front_edge": 1.7, "steps": 1.6, "undergrowth": 1.5, "forest_floor": 1.4, "backdrop": 1.4,
-	"wade_veils": 1.1, "flash_shade": 1.0, "canopy_haze": 0.9, "forest": 0.5, "streams": 0.5, "frames": 0.3, "fog_volumes": 0.3, "caves": 0.3}
+	"wade_veils": 1.1, "flash_shade": 1.0, "canopy_haze": 0.9, "forest": 0.5, "streams": 0.5, "frames": 0.3, "fog_volumes": 0.3, "caves": 0.3,
+	"level_after": 3.0, "patch": 1.0}
 const PROG_BUILD := Vector2(0.03, 0.6)
 const PROG_WARM := 0.97
 var _curtain_shot := ""                 ## dev (--curtainshot=PLIK): zrzut planszy w połowie budowy i koniec (CI obok --loadshot)
@@ -1202,9 +1203,10 @@ func _new_geo() -> void:
 	_geo.name = "Geometry"
 	_world.add_child(_geo)
 
-## Węzeł widocznej wersji świata (kafle, las, pogoda; środowisko i węzły dokładane w grze leżą wprost w `_geo`) albo null.
+## Węzeł świata mapy (las, pogoda, pierwszy plan; środowisko i węzły dokładane w grze leżą wprost w `_geo`) albo null. Mapa z zawałem ma
+## w nim też obie wersje tego, co zawał zmienia (`CollapseBefore`, `CollapseAfter`); widać jedną.
 func world_root() -> Node3D:
-	var root = _shown.get("root")
+	var root = _shown.get("shared")
 	return root as Node3D if root != null and is_instance_valid(root) else null
 
 ## Węzeł widocznej wersji świata po nazwie (z `_build_world`) albo null.
@@ -1278,8 +1280,9 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	env_b.fog_enabled = false
 	_cam_b.environment = env_b
 	_apply_brightness()
-	# mapa z zawałem w danych: obie wersje świata od razu, w czasie wczytywania (jedna ukryta, bez przetwarzania). Także wtedy, gdy zawał
-	# już był (gracz dołączył po nim): powrót do mapy sprzed zawału też ma być gotowy
+	# mapa z zawałem w danych: świat raz, z wierszy sprzed zawału, i obie wersje tego, co zawał zmienia (kafle, podłoże i runo w oknie
+	# zawału — COLLAPSE_LOAD_PLAN.md E2); wersja niewidoczna stoi bez przetwarzania. Także wtedy, gdy zawał już był (gracz dołączył po
+	# nim): powrót do mapy sprzed zawału też ma być gotowy
 	var key := _geo_key
 	var todo: Array = [rows]
 	var cr = _level.get("collapse_rects")
@@ -1289,20 +1292,37 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 		if before != after and (rows == before or rows == after):
 			todo = [before, after]
 	var keys := todo.map(_world_key)
-	var split := lerpf(PROG_BUILD.x, PROG_BUILD.y, 0.8) if todo.size() > 1 else PROG_BUILD.y      # postęp: świat „po zawale” to ostatnie 20% budowy
-	for i in todo.size():
-		var root := Node3D.new()
-		root.name = "World" if i == 0 else "WorldAfterCollapse"
-		_show_world(root, keys[i] == key)
-		_geo.add_child(root)
-		var t0 := Time.get_ticks_usec()
-		var st: Dictionary = await _build_world(root, todo[i], hub, spread, Vector2(PROG_BUILD.x, split) if i == 0 else Vector2(split, PROG_BUILD.y), i > 0)
-		if i > 0:
-			_load_after = float(Time.get_ticks_usec() - t0) / 1000.0
-		st["root"] = root
+	var shared := Node3D.new()
+	shared.name = "World"
+	_geo.add_child(shared)
+	if todo.size() == 1:
+		var st: Dictionary = await _build_world(shared, rows, hub, spread, PROG_BUILD)
+		st["root"] = shared
+		st["shared"] = shared
 		st["named"] = {}
-		st["lists"] = _static_lists()                        # builders zapisują materiały wiatru, mgły i napisów statycznie — każda wersja ma swoje
-		_worlds[keys[i]] = st
+		st["lists"] = _static_lists()                        # builders zapisują materiały wiatru, mgły i napisów statycznie
+		_worlds[keys[0]] = st
+	else:
+		var pair := {"before": Node3D.new(), "after": Node3D.new(), "rows_after": todo[1]}
+		for i in 2:
+			var vr := pair["before" if i == 0 else "after"] as Node3D
+			vr.name = "CollapseBefore" if i == 0 else "CollapseAfter"
+			_show_world(vr, keys[i] == key)
+			shared.add_child(vr)
+		var st: Dictionary = await _build_world(shared, todo[0], hub, spread, PROG_BUILD, pair)
+		_load_after = float(st["after_ms"])
+		var lists := _static_lists()
+		for i in 2:
+			var v := st.duplicate()
+			v["root"] = pair["before" if i == 0 else "after"]
+			v["shared"] = shared
+			v["named"] = {}
+			var l := lists.duplicate()
+			l["front"] = pair["front_before" if i == 0 else "front_after"]            # podłoże i jego wygaszanie: każda wersja swoje
+			v["lists"] = l
+			if i == 1:
+				v["rows"] = pair["rows_after"]
+			_worlds[keys[i]] = v
 	world_builds += 1
 	_use_world(key)
 	_spawn_burst_until = _life + 1.5                      # nowa mapa: wrogowie mapy powstają razem z nią (pod planszą, zaraz po świecie)
@@ -1316,7 +1336,8 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	_geo_t = 0.0                                          # w trakcie budowy klucz mógł się zmienić (zawał, inna mapa) — sprawdź od razu
 
 ## Statyczne listy builders (materiały wiatru kart lasu i runa, materiały konstrukcji tła pod mgłę, punkty trzcin, napisy na ścianach,
-## pierwszy plan) — należą do jednej wersji świata naraz.
+## pierwszy plan). Mapa z zawałem: wspólne dla obu wersji poza stanem podłoża pierwszego planu (`Front3D.world_state`); runo obu wersji
+## dostaje wiatr razem.
 func _static_lists() -> Dictionary:
 	return {"cards": Level3D._wind_cards.duplicate(), "grass": Level3D._wind_grass.duplicate(), "reeds": Level3D.reed_spots, "bd": Backdrop3D._mats.duplicate(),
 		"decals": Level3D._decal_mats, "front": Front3D.world_state()}
@@ -1333,23 +1354,30 @@ func _set_static_lists(l: Dictionary) -> void:
 		(m as ShaderMaterial).set_shader_parameter("lean", Level3D._wind.y)
 
 ## Geometria mapy z wierszy `rows` pod węzłem `root` (teren, kładki, ciecze, dekale, runo, dekoracje, las, tło, mgła); zwraca stan widoku z niej
-## wyliczony (`_apply_geo_state`). Bez środowiska i kamer — te ustawia `_rebuild_geometry` raz na mapę. `second`: druga wersja świata tej samej
-## mapy (po zawale) — pierwszy plan łączy maskę podłoża obu, a czas kroków nie wchodzi do `_load_steps`.
-func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog := Vector2(-1.0, -1.0), second := false) -> Dictionary:
+## wyliczony (`_apply_geo_state`). Bez środowiska i kamer — te ustawia `_rebuild_geometry` raz na mapę. `pair` (mapa z zawałem, E2):
+## {"before", "after": węzły wersji, "rows_after": wiersze po zawale} — kafle obu wersji w całości, podłoże i runo okna zawału osobno
+## (`_build_steps`); czas wersji „po zawale” (`after_ms`) nie wchodzi do `_load_steps`.
+func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog := Vector2(-1.0, -1.0), pair := {}) -> Dictionary:
 	rows = Level3D.sky_edges(rows)                         # bez ściany świata nad gruntem na krawędziach mapy (tylko widok)
+	if not pair.is_empty():
+		pair["rows_after"] = Level3D.sky_edges(pair["rows_after"])
+		pair["cols"] = Level3D.patch_window(rows, pair["rows_after"])
 	var verbose := OS.is_stdout_verbose()
-	var steps := _build_steps(root, rows, hub, second)
+	var steps := _build_steps(root, rows, hub, pair)
 	var total := 0.0
 	for step in steps:
 		total += float(STEP_W.get(step[0], 1.0))
 	var done := 0.0
+	var after_ms := 0.0
 	for step in steps:
 		var t0 := Time.get_ticks_usec()
 		(step[1] as Callable).call()
 		var ms := (Time.get_ticks_usec() - t0) / 1000.0
 		if verbose:
 			print("[V3D-BUILD] %s %.0f ms" % [step[0], ms])
-		if _load_t0 != 0 and not second:
+		if String(step[0]) in AFTER_STEPS:
+			after_ms += ms
+		elif _load_t0 != 0:
 			_load_steps[step[0]] = float(_load_steps.get(step[0], 0.0)) + ms
 		done += float(STEP_W.get(step[0], 1.0))
 		if spread and prog.x >= 0.0 and curtain_up():
@@ -1361,7 +1389,7 @@ func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog :=
 		if mi is MeshInstance3D and String(mi.name).begins_with("LiquidTop_m_"):
 			mud.append((mi as MeshInstance3D).material_override)
 	var reeds := root.get_node_or_null("ShoreReeds") as MeshInstance3D
-	return {"rows": rows, "reeds": reeds.material_override as ShaderMaterial if reeds != null else null, "mud": mud}
+	return {"rows": rows, "reeds": reeds.material_override as ShaderMaterial if reeds != null else null, "mud": mud, "after_ms": after_ms}
 
 ## Pierwszy plan (front3d.gd): sylwetki do wygaszenia co klatkę — wszyscy gracze (także w co-op), potem wrogowie w kadrze od najbliższego
 ## środka kadru (prostokąt trafień z zapasem); waga każdej sylwetki narasta i gaśnie przez `Front3D.FADE_T`, więc rura nie mruga, kiedy
@@ -1423,8 +1451,15 @@ func _front_tick(delta: float) -> void:
 	var frame_h := vis.y / maxf(c2.zoom.y, 0.01) * PX
 	Front3D.update(pts, -ctr.y * PX, frame_h, Settings.front_idx)
 
+## Kroki wersji „po zawale” (`_build_world` z `pair`): poza `_load_steps`, osobno jako `after_ms`.
+const AFTER_STEPS := ["level_after", "patch"]
+
 ## Kroki `_build_world` w kolejności (nazwa do pomiaru, wywołanie). Kolejność ma znaczenie: ciecze potrzebują strumieni, las — dna lasu itd.
-func _build_steps(root: Node3D, rows: Array, hub: bool, second := false) -> Array:
+## `pair` (mapa z zawałem, COLLAPSE_LOAD_PLAN.md E2): kafle sprzed zawału pod `pair.before`, wszystko inne raz pod `root` z wierszy sprzed
+## zawału — runo, krawędź przekroju i podłoże pierwszego planu z podziałem okna zawału (tryb 1, elementy okna pod `pair.before`), tło z wierszy
+## po zawale (D2: grunt, las i maszt za zasypanym wykopem stoją od startu tam, gdzie po zawale); na końcu kafle po zawale i łatka okna
+## (tryb 2) pod `pair.after`.
+func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	var span := _rail_span()
 	var trench := {}
 	if not span.is_empty():
@@ -1440,18 +1475,12 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, second := false) -> Arra
 	var nat_steps: Array = _level.get("steps") if _level != null and _level.get("steps") != null else []
 	if "--nosteps" in OS.get_cmdline_user_args():
 		nat_steps = []                                      # dev: pomosty na nogach jak dawniej (porównanie A/B, `STEPS_PLAN.md`)
+	var paired := not pair.is_empty()
+	var rows_after: Array = pair.get("rows_after", rows)
+	# tło (D2): z wierszy po zawale; `--bgbefore` — z wierszy sprzed zawału (dev, porównanie A/B)
+	var rows_bg: Array = rows if "--bgbefore" in OS.get_cmdline_user_args() else rows_after
 	var steps := [
-		["level", func() -> void:
-			Level3D.set_grime_offset(String(_level.get("map_id")) if _level != null and _level.get("map_id") != null else "")
-			Level3D.set_niches(Niches3D.cells(niches), Niches3D.forest_holes(niches) + Cave3D.forest_holes(caves))
-			Level3D.rock_rects = Cave3D.rock_rects(caves)
-			Level3D.set_shells(front, rows)
-			Building3D.door_cols = _door_cols()                    # ościeżnice drzwi do wyważenia (DESTRUCTION_CONTENT_PLAN.md W1)
-			Level3D.set_steps(Step3D.cells(rows, nat_steps), Step3D.hidden_posts(rows, nat_steps), Step3D.trunk_cells(rows, nat_steps))
-			var wt0: Dictionary = _level.get("watchtower") if _level != null and _level.get("watchtower") != null else {}
-			Level3D.tower_skip = Watchtower3D.rect(wt0) if not Watchtower3D.disabled() and not wt0.is_empty() else Rect2i()   # strażnica (TOWER_PLAN.md) zamiast ogólnych reguł
-			Level3D.build_level(root, rows, trench)
-			Building3D.build(root, rows)],
+		["level", func() -> void: _level_step(pair["before"] if paired else root, rows, trench, niches, caves, front, nat_steps)],
 		["niches", func() -> void: Niches3D.build(root, rows, niches, Settings.quality_idx)],
 		["caves", func() -> void: Cave3D.build(root, caves)],
 		["frames", func() -> void:
@@ -1471,8 +1500,8 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, second := false) -> Arra
 		["decals", func() -> void:
 			Level3D.decal_skip = _decal_skip()
 			Level3D.build_decals(root, rows)],
-		["undergrowth", func() -> void: Level3D.build_undergrowth(root, rows)],
-		["front_edge", func() -> void: Level3D.build_front_edge(root, rows)],
+		["undergrowth", func() -> void: _with_patch(pair, 1, func() -> void: Level3D.build_undergrowth(root, rows))],
+		["front_edge", func() -> void: _with_patch(pair, 1, func() -> void: Level3D.build_front_edge(root, rows))],
 		["deco", func() -> void: _build_deco(root)],
 		["oil_spills", func() -> void: _build_oil_spills(root, rows)],
 		["fog_volumes", func() -> void: Level3D.build_fog_volumes(root, rows, 0.02 if hub else 0.035)],
@@ -1481,22 +1510,67 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, second := false) -> Arra
 			if _level.has_method("dig_zones"):
 				for dz in _level.dig_zones():
 					ents.append_array(dz.entrances())          # zawał (G5): oba czoła
-			Front3D.build(root, front, front_skip, Settings.quality_idx == 0, rows, Front3D.dig_blocks(ents), second)
+			_with_patch(pair, 1, func() -> void: Front3D.build(root, front, front_skip, Settings.quality_idx == 0, rows, Front3D.dig_blocks(ents)))
 			Front3D.build_walls(root)                      # ściany przekroju do SHELL_Z (F3; poza ustawieniem „Foreground”)
 			Front3D.build_cut_cols(root, rows)             # słupy przekroju budynków 3D: gasną na sylwetkach jak ściany przekroju
-			Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)],
+			Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)
+			if paired:
+				pair["front_before"] = Front3D.world_state()],
 	]
 	if not hub:
 		steps.append_array([
-			["forest_floor", func() -> void: Level3D.build_forest_floor(root, rows)],
-			["streams", func() -> void: Level3D.build_streams(root, rows)],
-			["forest", func() -> void: Level3D.build_forest(root, rows)],
-			["canopy_haze", func() -> void: Level3D.build_canopy_haze(root, rows)],
-			["backdrop", func() -> void: Backdrop3D.build(root, rows, _level.get("backdrop") if _level.get("backdrop") != null else [])],
-			["ground_fog", func() -> void: Level3D.build_ground_fog(root, rows)],
-			["flash_shade", func() -> void: Level3D.build_flash_shade(root, rows)],
+			["forest_floor", func() -> void: Level3D.build_forest_floor(root, rows_bg)],
+			["streams", func() -> void: Level3D.build_streams(root, rows_bg)],
+			["forest", func() -> void: Level3D.build_forest(root, rows_bg)],
+			["canopy_haze", func() -> void: Level3D.build_canopy_haze(root, rows_bg)],
+			["backdrop", func() -> void: Backdrop3D.build(root, rows_bg, _level.get("backdrop") if _level.get("backdrop") != null else [])],
+			["ground_fog", func() -> void: Level3D.build_ground_fog(root, rows_bg)],
+			["flash_shade", func() -> void: Level3D.build_flash_shade(root, rows_bg)],
+		])
+	if paired:
+		var ra: Node3D = pair["after"]
+		steps.append_array([
+			["level_after", func() -> void: _level_step(ra, rows_after, trench, niches, caves, front, nat_steps)],
+			["patch", func() -> void:
+				_with_patch(pair, 2, func() -> void:
+					Level3D.build_undergrowth(ra, rows_after)
+					Level3D.build_front_edge(ra, rows_after)
+					Front3D.build(ra, front, front_skip, Settings.quality_idx == 0, rows_after))
+				pair["front_after"] = Front3D.world_state()],
 		])
 	return steps
+
+## Kafle mapy z `rows` pod `root` i stan statyczny, z którego korzystają dalsze kroki (wnęki, przekrój, pomosty, strażnica, drzwi).
+func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, caves: Array, front: Array, nat_steps: Array) -> void:
+	Level3D.set_grime_offset(String(_level.get("map_id")) if _level != null and _level.get("map_id") != null else "")
+	Level3D.set_niches(Niches3D.cells(niches), Niches3D.forest_holes(niches) + Cave3D.forest_holes(caves))
+	Level3D.rock_rects = Cave3D.rock_rects(caves)
+	Level3D.set_shells(front, rows)
+	Building3D.door_cols = _door_cols()                    # ościeżnice drzwi do wyważenia (DESTRUCTION_CONTENT_PLAN.md W1)
+	Level3D.set_steps(Step3D.cells(rows, nat_steps), Step3D.hidden_posts(rows, nat_steps), Step3D.trunk_cells(rows, nat_steps))
+	var wt0: Dictionary = _level.get("watchtower") if _level != null and _level.get("watchtower") != null else {}
+	Level3D.tower_skip = Watchtower3D.rect(wt0) if not Watchtower3D.disabled() and not wt0.is_empty() else Rect2i()   # strażnica (TOWER_PLAN.md) zamiast ogólnych reguł
+	Level3D.build_level(root, rows, trench)
+	Building3D.build(root, rows)
+
+## Łatka zawału (E2): `f` buduje w trybie `mode` (1 — cała mapa z oknem pod `pair.before`, 2 — samo okno pod `pair.after`); bez `pair`
+## zwykła budowa. Okno pierwszego planu (`Front3D.patch_cols`) liczy tryb 1 i zostaje do trybu 2.
+func _with_patch(pair: Dictionary, mode: int, f: Callable) -> void:
+	if not pair.is_empty():
+		var vr: Node3D = pair["before" if mode == 1 else "after"]
+		Level3D.patch_mode = mode
+		Level3D.patch_parent = vr
+		Level3D.patch_cols = pair.get("cols", {})
+		Front3D.patch_mode = mode
+		Front3D.patch_parent = vr
+		Front3D.patch_rows = pair["rows_after"]
+	f.call()
+	Level3D.patch_mode = 0
+	Level3D.patch_parent = null
+	Level3D.patch_cols = {}
+	Front3D.patch_mode = 0
+	Front3D.patch_parent = null
+	Front3D.patch_rows = []
 
 ## Stan widoku zależny od zbudowanej geometrii (materiały trzcin i błota, ślady stóp w błocie, mapa brodzenia).
 func _apply_geo_state(st: Dictionary) -> void:

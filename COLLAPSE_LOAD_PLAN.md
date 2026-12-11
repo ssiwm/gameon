@@ -6,8 +6,8 @@ profil QA. Eksport release jest o ok. 10–15% szybszy (1.1: 23–25 s zamiast 2
 
 Zakres R0: poprawki błędów i wydajność. Plan nie dodaje zawartości i nie zmienia rozgrywki, kolizji ani sieci.
 
-**Stan:** decyzje D1–D4 przyjęte zgodnie z rekomendacjami (2026-12-11). E1 w PR „Zawał: pogoda, księżyc i powrót bez przebudowy świata”
-(1.7.840). Następny: E2.
+**Stan:** decyzje D1–D4 przyjęte zgodnie z rekomendacjami (2026-12-11). E1 scalony (#1005, 1.7.840). E2 w PR „Zawał: łatka zamiast
+drugiego świata, krótsze wczytywanie 1.1 i 1.2” (1.7.841): plansza 1.1 20,4 s, 1.2 19,8 s (§5, „Wdrożenie E2”). Następny: E3 (profil).
 
 **Wniosek.** Druga budowa ma sens (bez niej zawał zamraża grę na 7,0 s), ale zawał zmienia 90 kafli na 1.1 i 20 na 1.2, a kopiujemy
 cały świat. Ważniejsze jest to, co wyszło przy okazji: podmiana światów psuje obraz w finale obu map. Dlatego najpierw błędy (E1),
@@ -75,12 +75,12 @@ Pierwszy plan kopii 1.1 kosztuje więc 4 s, żeby zmienić 7 płyt i dołożyć 
 
 | Miara | Dziś | Po E1 | Po E2 | Po E3 |
 |---|---|---|---|---|
-| Plansza 1.1 (debug, sprzęt autora) | 27–28 s | bez zmian | ≤ 21 s | ≤ 18 s (do potwierdzenia profilem) |
-| Plansza 1.2 | 25,0 s | bez zmian | ≤ 21 s | ≤ 19 s (jw.) |
-| Dopłata za zawał w planszy | 7,7 / 4,7 s | bez zmian | ≤ 0,5 s | — |
+| Plansza 1.1 (debug, sprzęt autora) | 27–28 s | bez zmian | ≤ 21 s → **20,4 s** | ≤ 18 s (do potwierdzenia profilem) |
+| Plansza 1.2 | 25,0 s | bez zmian | ≤ 21 s → **19,8 s** | ≤ 19 s (jw.) |
+| Dopłata za zawał w planszy | 7,7 / 4,7 s | bez zmian | ≤ 0,5 s → **0,5 / 0,33 s** | — |
 | Wipe po zawale, Nocny Dyżur 1.2 → 1.2 | 15–16 s bez świata | podmiana ≤ 20 ms | bez zmian | — |
 | Pogoda, księżyc i błysk po zawale | brak | są | są | — |
-| Węzły poza oknem zawału, które zmienia zawał | ok. 270 | bez zmian | 0 | — |
+| Węzły poza oknem zawału, które zmienia zawał | ok. 270 | bez zmian | 0 → **0** | — |
 
 ## 3. Rozwiązanie
 
@@ -142,6 +142,30 @@ Pozostaje: B6 i czas wczytywania.
 
 Szacunek dopłaty: 1.1 ok. 0,35 s (poziom 0,22 + łatka ok. 0,1), 1.2 ok. 0,33 s.
 
+**Wdrożenie E2 (1.7.841).** W `_geo` jeden węzeł `World` (wspólny) z dziećmi `CollapseBefore` i `CollapseAfter`; przełącza się tylko
+widoczność wersji. Zamiast deklaracji przy każdym kroku zależne kroki są wprost w `_build_steps`: `level` / `level_after` (obie wersje
+w całości), a `undergrowth`, `front_edge` i `front` idą przez `view3d._with_patch`. Tryb 1 buduje całą mapę z wierszy sprzed zawału
+i odkłada elementy okna do `CollapseBefore` po tych samych losowaniach (wygląd przed zawałem identyczny ze zwykłą budową — pilnuje
+`test_front.gd`), tryb 2 buduje samo okno z wierszy po zawale z osobnym ziarnem (`^ 0x2E2`) do `CollapseAfter`. Okno kafli
+(`Level3D.patch_window`): kolumny ze zmianą, od wiersza nad pierwszym zmienionym. Okno podłoża (`Front3D.ground_patch`): kolumny, w których
+zmienia się wysokość gruntu — na 1.1 kol. 244–253, a nie cała pochylnia 232–253, bo powierzchnia nad nią się nie zmienia; płyty po 2 kolumny
+z sąsiadem. Stan podłoża (płyty do wygaszania, wierzch kolumn) należy do wersji (`Front3D.world_state`). `CollapseAfter`: 42 węzły na 1.1,
+29 na 1.2. Wydzielenie `_level_step` z kroku `level`. Test zawarty w `--collapseviewtest` i `test_front.gd` zamiast osobnego pliku (§6).
+
+Pomiar w oknie (debug, 4K HIGH, profil QA, 2026-12-12, po 3 przebiegi; pierwszy przebieg E2 na 1.1 zimny — 27,96 s):
+
+| | main 1.7.840 | E2 |
+|---|---|---|
+| Plansza 1.1 | 27,05 / 27,33 / 27,24 s | 20,46 / 20,42 s |
+| Plansza 1.2 | 23,45 / 23,72 / 23,41 s | 21,40 (pierwszy) / 19,77 / 19,87 s |
+| Wersja „po zawale” 1.1 / 1.2 | 7,4–7,5 / 4,5–4,6 s | 0,48–0,52 / 0,33–0,35 s |
+
+Headless (`--view3dheadless`): wersja „po zawale” 0,33–0,35 s na obu mapach zamiast 2,6–5,3 s.
+
+D2 A/B (zrzuty w oknie, pogodnie, kol. 236 / 248 / 260, średnia różnica pikseli przed i po zawale): main 2,06 / 1,92 / 1,96, E2 1,52 /
+0,53 / 0,37 — na E2 tło przy zawale stoi, różnice przy kol. 236 są i na main (zmiana pogody, ogień). Start E2 kontra main: 1,6–1,9 przy
+kol. 248–260 (tło od razu z profilem po zawale), 1.2 bez różnicy. Rozjaśnione zrzuty obu wariantów D2 wyglądają poprawnie — zostaje (a).
+
 ### E3 — sam pierwszy plan i zimny start (1–2 dni, po pomiarze z E2)
 
 Dotyczy każdej mapy z lasem, nie tylko zawału. Najpierw profil, potem tylko pozycje z zyskiem ≥ 0,5 s (D4):
@@ -164,7 +188,7 @@ Opisy w `prototype/README.md` (zawał, wczytywanie) i `TESTS.md`, pomiar końcow
 | Test | Etap | Co sprawdza |
 |---|---|---|
 | `--collapseviewtest` (nowy; z oknem, w CI zadanie `shots` pod xvfb) | E1 | na 1.1 i 1.2: po zawale są `Moon`, `MoonRim`, `StormFlash` i wszystkie węzły pogody; gęstość mgły ta sama przed i po; „Foreground: OFF” i zmiana języka działają na świecie widocznym; restart wraca bez przebudowy (licznik budów bez zmian), także dwa razy z rzędu |
-| `tools/test_collapse_world.gd` (nowy, headless) | E2 | dla każdej mapy z `COLLAPSE`: kroki zadeklarowane jako wspólne dają identyczne sygnatury z wierszy przed i po; łatka ma te same kafle i płyty co pełna budowa po zawale; nowy grunt ma runo; przed zasypaną skałą nic nie wisi |
+| `--collapseviewtest` (`_patch_checks`) i `tools/test_front.gd` (`_check_collapse_patch`) — zamiast planowanego `tools/test_collapse_world.gd` | E2 | na 1.1 i 1.2: `CollapseAfter` ma tylko kafle i okno (< 60 węzłów, bez lasu, tła, dekali, pogody); wspólna część nie ma nic przed przodem bryły w oknie zawału. Na sztucznym dołku: okno podłoża = zmienione kolumny, wspólne + „przed” = zwykła budowa (węzły i egzemplarze), obie wersje mają te same kawałki płyty, nowy grunt ma runo, podłoże gaśnie pod powierzchnią |
 | `--finaletest`, `--maptest`, `tools/test_front.gd`, `tools/test_net_session.sh` | E1–E2 | bez regresji; `test_front.gd` sprawdza dziś dwie kopie podłoża po nazwie `GeometryAfterCollapse`, do zmiany w E1 |
 | `--hitchtest` w oknie | E1–E2 | klatki wokół zawału: dziś 78–144 ms po podmianie (sama podmiana 8–12 ms), do rozbicia w E1 |
 | Zrzuty A/B 1.1 i 1.2, pogoda: pogodnie, mgła, burza | E1, E2 | przed i po zawale z tych samych miejsc; w E2 różni się tylko okno zawału |
