@@ -1254,6 +1254,8 @@ func _smooth_net_enemy(server: bool) -> void:
 ## poprawki pasażer stał za pokładem o prędkość × opóźnienie. Klient w jeździe porównuje miejsce kolegi na pokładzie (x − x drezyny):
 ## widoczne (`rel`) z tym od właściciela (`ride_dx` z paczki, `raw_rel`), podaje rozrzut widocznego z klatki na klatkę (`rel_step`, px),
 ## udział klatek z kolegą przy rączce wschodniej (`pump`, HANDCAR_RIDE_PLAN.md E5) i największy krok drezyny wstecz (`car_back`, px).
+## `worst` — stan bufora kolegi w klatce największego skoku (`_ride_diag`): rzadki czerwony `rel_step` z CI (4,75 px, 2026-12-11)
+## nie dał się odtworzyć lokalnie, więc test podaje dane do diagnozy.
 func _smooth_net_ride(p: Node2D, server: bool) -> void:
 	var car: Node2D = get_tree().get_first_node_in_group("handcar")
 	if car == null:
@@ -1291,6 +1293,7 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 	var raw_n := 0
 	var raw_prev := NAN
 	var step := 0.0
+	var worst := ""
 	var n := 0
 	var prev := NAN
 	var spd := 0.0
@@ -1312,8 +1315,9 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 			raw_prev = p.global_position.x
 			raw_rel += float(p.get("ride_dx"))
 			raw_n += 1
-		if not is_nan(prev):
-			step = maxf(step, absf(r - prev))
+		if not is_nan(prev) and absf(r - prev) > step:
+			step = absf(r - prev)
+			worst = _ride_diag(p)
 		prev = r
 		var ps: Dictionary = p.call("_pump_slot")
 		if not ps.is_empty() and int(ps["side"]) == 1:
@@ -1328,8 +1332,30 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 	spd /= n
 	var pump_share := float(pump_n) / n
 	var ok := absf(rel - raw_rel) < 3.0 and step < 2.0 and absf(rel - float(car.PUMP_DX)) < 2.5 and pump_share >= 0.98 and back < 0.01
-	print("[SMOOTH-NET] ride client ok=%s frames=%d speed=%.0f rel=%.1f raw_rel=%.1f rel_step=%.2f pump=%.2f car_back=%.2f delay=%.3f" % [
-		str(ok), n, spd, rel, raw_rel, step, pump_share, back, float(p.call("net_delay"))])
+	print("[SMOOTH-NET] ride client ok=%s frames=%d speed=%.0f rel=%.1f raw_rel=%.1f rel_step=%.2f pump=%.2f car_back=%.2f delay=%.3f worst=[%s]" % [
+		str(ok), n, spd, rel, raw_rel, step, pump_share, back, float(p.call("net_delay")), worst])
+
+## Bufor stanów zdalnego pasażera w bieżącej klatce (player.gd `_net_buf`, `_net_rt` z `view_pos()` tej klatki): ile stanów, o ile chwila
+## obrazu wyszła poza ostatni stan (s, > 0 — przewidywanie), różnica `ride_dx` i odstęp dwóch ostatnich stanów (przewidywanie ruchu na pokładzie
+## to ich iloraz razy najwyżej 0,1 s), stany bez `ride_dx` i rozrzut `ride_dx` w buforze (px).
+func _ride_diag(p: Node2D) -> String:
+	var buf: Array = p.get("_net_buf")
+	var n := buf.size()
+	if n < 2:
+		return "buf=%d" % n
+	var last: Array = buf[n - 1]
+	var pre: Array = buf[n - 2]
+	var lo := INF
+	var hi := -INF
+	var nan_n := 0
+	for s in buf:
+		if is_nan(float(s[2])):
+			nan_n += 1
+		else:
+			lo = minf(lo, float(s[2]))
+			hi = maxf(hi, float(s[2]))
+	return "buf=%d past_last=%.3f dr=%.2f dt=%.3f nan=%d spread=%.2f" % [n, float(p.get("_net_rt")) - float(last[0]),
+		float(last[2]) - float(pre[2]), float(last[0]) - float(pre[0]), nan_n, hi - lo]
 
 ## Dev (--shotsink --shotlit): w przejściu gracz 1 idzie 50 px za garbem Żyły z latarką skierowaną na garb — zrzut oświetlonego garbu.
 func _shot_light_hump(bs: Node) -> void:
