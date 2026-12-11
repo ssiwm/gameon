@@ -702,7 +702,11 @@ static func blocked_rows(rows: Array, rects: Array) -> Array:
 			out[r] = row
 	return out
 
-## Wiersze bieżącej mapy po zawałach `rects` — widok 3D buduje z nich geometrię „po zawale” z góry (view3d.gd `_sync_geometry`).
+## Wiersze mapy przed zawałami (jak po wczytaniu i po `reset_collapse`) — druga wersja świata widoku 3D, gdy zawał już był.
+func rows_before() -> Array:
+	return _orig_map
+
+## Wiersze bieżącej mapy po zawałach `rects` — widok 3D buduje z nich geometrię „po zawale” z góry (view3d.gd `_rebuild_geometry`).
 func rows_after(rects: Array) -> Array:
 	return blocked_rows(_map, rects)
 

@@ -31,6 +31,7 @@ const CABINET_TEST := preload("res://scripts/cabinet_test.gd")
 const STALKER_TEST := preload("res://scripts/stalker_test.gd")
 const BOT_TEST := preload("res://scripts/bot_test.gd")
 const HITCH_TEST := preload("res://scripts/hitch_test.gd")
+const COLLAPSE_VIEW_TEST := preload("res://scripts/collapse_view_test.gd")
 const NOBOT_TEST := preload("res://scripts/nobot_test.gd")
 const FUN_TEST := preload("res://scripts/fun_test.gd")
 const VEIN_TEST := preload("res://scripts/vein_test.gd")
@@ -144,7 +145,7 @@ func _ready() -> void:
 		add_child(cbfx)
 	# efekty pogody (deszcz, burza, tint ciemności): w każdej grafice, tuż przed obrazem horroru (jego winieta kładzie się na wierzch); `--nofx` wyłącza
 	var wfx: CanvasLayer = null
-	if DisplayServer.get_name() != "headless" and not ("--nofx" in OS.get_cmdline_user_args()):
+	if Settings.view3d_active() and not ("--nofx" in OS.get_cmdline_user_args()):
 		wfx = WEATHER_FX.new()
 		wfx.name = "WeatherFx"
 		add_child(wfx)
@@ -1916,6 +1917,7 @@ func _handle_cmdline() -> void:
 	var corpsetest := false
 	var mimiccorpsetest := false
 	var dragtest := false
+	var collapseviewtest := false
 	var destructiontest := false
 	var fogshadowtest := false
 	var fxtest := false
@@ -2061,6 +2063,8 @@ func _handle_cmdline() -> void:
 			mimiccorpsetest = true
 		elif a == "--dragtest":
 			dragtest = true
+		elif a == "--collapseviewtest":
+			collapseviewtest = true
 		elif a == "--destructiontest":
 			destructiontest = true
 		elif a == "--fogshadowtest":
@@ -2269,6 +2273,11 @@ func _handle_cmdline() -> void:
 		drt.name = "DragTest"
 		add_child(drt)
 		drt.run(self)
+	if collapseviewtest:
+		var cvt := COLLAPSE_VIEW_TEST.new()
+		cvt.name = "CollapseViewTest"
+		add_child(cvt)
+		cvt.run(self)
 	if destructiontest:
 		var dt := DESTRUCTION_TEST.new()
 		dt.name = "DestructionTest"

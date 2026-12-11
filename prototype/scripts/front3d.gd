@@ -280,7 +280,7 @@ static var _gidle := true
 static var _on_surface := {}              ## wpisy z przekrojem z podłogą na powierzchni (grunt przed nimi to mostek `_ground`, nie `_floors`)
 static var _ground: Array = []             ## [{"x0", "x1" [m], "c0" (kolumna pierwszej wartości), "ys": PackedFloat32Array (y podłoża kolumny)}]
 static var _ground_top := -INF             ## m: najwyższy y podłoża (`SURF_FADE`)
-static var _ground_nodes: Array = []       ## płyta, runo, kamienie wszystkich budów świata (`Geometry` i `GeometryAfterCollapse`): wygaszane pod powierzchnią
+static var _ground_nodes: Array = []       ## płyta, runo, kamienie wszystkich wersji świata mapy (view3d.gd `_worlds`: przed zawałem i po nim): wygaszane pod powierzchnią
 static var _surface_k := 1.0
 static var _feet: Array = []               ## Vector2(x, z) elementów lasu — płaskie miejsca podłoża
 ## Rośliny lasu w warstwie świata (uwaga z gry 2026-11-09: „rośliny nie mają właściwych proporcji i kolorów”): kępy paproci i pokrzyw
@@ -1262,8 +1262,21 @@ static func _put_plant(sts: Dictionary, used: Dictionary, name: String, at: Vect
 	return _put_model(sts, used, name, Transform3D(b, at + Vector3(0.0, -0.03, 0.0) - b * Vector3(c.x, ab.position.y, c.z)))
 
 
-## Buduje elementy pod `parent` (węzeł „Front”). Zwraca liczbę elementów.
-static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Array = [], digs: Array = []) -> int:
+## Stan ostatniej budowy, który gra czyta co klatkę i przy zmianie ustawień: mapa z zawałem ma dwie wersje świata, a widać jedną
+## (view3d.gd `_use_world`). Maska podłoża (`_ground_scan`) jest wspólna dla obu.
+static func world_state() -> Dictionary:
+	return {"root": _root, "ground": _ground, "top": _ground_top}
+
+
+static func use_world_state(st: Dictionary) -> void:
+	_root = st["root"]
+	_ground = st["ground"]
+	_ground_top = float(st["top"])
+
+
+## Buduje elementy pod `parent` (węzeł „Front”). Zwraca liczbę elementów. `second`: druga wersja świata tej samej mapy (po zawale, 1.1 i 1.2)
+## — podłoże obu wersji gaśnie razem.
+static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Array = [], digs: Array = [], second := false) -> int:
 	_root = null
 	_ground = []
 	_feet = []
@@ -1272,10 +1285,9 @@ static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Ar
 		if bool(sp.get("open", false)):
 			_mud.append(Vector3(float(sp["x0"]), float(sp["x1"]), float(sp["y"])))
 	_ground_top = -INF
-	var merge := String(parent.name) == "GeometryAfterCollapse"   # mapa z zawałem (1.1) buduje świat dwa razy (przed i po): gasną obie kopie podłoża
-	_ground_nodes = _ground_nodes.filter(func(n: Variant) -> bool: return is_instance_valid(n)) if merge else []
+	_ground_nodes = _ground_nodes.filter(func(n: Variant) -> bool: return is_instance_valid(n)) if second else []
 	_surface_k = 1.0
-	if not merge:
+	if not second:
 		_gcols = 0
 		_gchunks = []
 	if front.is_empty():
@@ -1388,7 +1400,7 @@ static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Ar
 		m.set_shader_parameter("haze", 0.0 if "--nohaze" in OS.get_cmdline_user_args() else FOREST_HAZE)
 		m.set_shader_parameter("haze_col", HAZE_COL)
 		m.set_shader_parameter("soft", 0.0 if "--nofrontsoft" in OS.get_cmdline_user_args() else FOREST_SOFT)
-	_build_ground(parent, rows, merge)
+	_build_ground(parent, rows, second)
 	_build_floors(parent, front, rows)
 	return items.size()
 
@@ -1677,8 +1689,8 @@ static func gmask_tex() -> ImageTexture:
 	return _gmask
 
 
-## Dane wygaszania miejscowego dla `_ground` i wierszy mapy: wierzch i przód płyty w kolumnach, ciągi wolnych kafli. `merge`: druga budowa
-## tej samej mapy (`GeometryAfterCollapse`) — wolne kafle obu wersji razem.
+## Dane wygaszania miejscowego dla `_ground` i wierszy mapy: wierzch i przód płyty w kolumnach, ciągi wolnych kafli. `merge`: druga wersja
+## świata tej samej mapy (po zawale) — wolne kafle obu wersji razem.
 static func _ground_scan(rows: Array, merge: bool) -> void:
 	var T := Level3D.T
 	var w := (rows[0] as String).length() if not rows.is_empty() else 0

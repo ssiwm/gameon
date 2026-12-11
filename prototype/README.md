@@ -246,13 +246,20 @@ klatka spadła z 4–8 s do ok. 1–2 s (i9 + RTX 3080, z `--verbose`), więc ok
 przy zrzutach (`--shot*`, `--view3dsave*`, `-s tools/…`), pomiarach `--perf*` i nagraniach `--write-movie` — tam wszystko w jednej klatce,
 jak dawniej. Dev: `--verbose` → `[LOAD-CURTAIN] on/off`, `[V3D-BUILD] krok ms`; `--loadshot=PLIK` — zrzut 1 s po zejściu planszy i koniec.
 
+**Zawał w widoku 3D (od 1.7.840, COLLAPSE_LOAD_PLAN.md E1):** mapa z `COLLAPSE` (1.1, 1.2) ma w `_geo` dwie wersje świata, zbudowane pod
+planszą: `World` (przed zawałem) i `WorldAfterCollapse`. Zawał, wipe i ta sama misja drugi raz tylko przełączają widoczność (`view3d._use_world`),
+a razem z nią stan statyczny builders (wiatr, tło, napisy, pierwszy plan). Światła (`Moon`, `MoonRim`, `StormFlash`) i węzły dokładane w grze leżą
+wprost w `_geo` i zostają; znikają tylko te w zasypanych kaflach (`_free_buried`). Węzłów świata szuka się przez `_world_node` / `_world_nodes`,
+nie w `_geo`. Każda inna zmiana wierszy mapy przebudowuje świat pod planszą. Test: `--collapseviewtest` (bez okna:
+`--view3dheadless` tworzy widok 3D i pogodę także w trybie headless).
+
 **Plansza wczytywania 2.0 (od 1.7.825, `load_curtain.gd`, START_FLOW_PLAN.md E2):** zamiast „LOADING…” — kanał radiowy misji: nagłówek
 („STREFA I · MISJA 2 / 4”, w kryjówce „STREFA I · BAZA”, w Nocnym dyżurze numer misji i modyfikatory), numer i nazwa mapy, pierwsze zdanie
 odprawy, porada o zasadach świata (ukryta przy wyłączonych podpowiedziach) i skala strojenia 86,0–88,0 MHz jako postęp: kroki budowy mają
 wagi z pomiaru (`STEP_W`), do 60% budowa, do 97% rozgrzewka modeli, 100% = „SYGNAŁ” i pik. Wejście twardym cięciem z trzaskiem radia
 (`ui_radio_rx` + szum `radio_static_loop`), zejście 0,35 s (bez animacji przy „Reduce effects”). Menu nie buduje już ukrytego świata 1.1
 (`view3d._hold`): pierwsza mapa powstaje dopiero po START, klient czeka na `_load_map_rpc`. Każde wczytanie trafia do dziennika sesji
-(zdarzenie `load`: mapa, skąd, sekundy, 3 najdłuższe kroki), a pierwsza klatka menu — jako `boot.menu_s`; `tools/session_perf.py` pokazuje je
+(zdarzenie `load`: mapa, skąd, sekundy, 3 najdłuższe kroki, `after_ms` — wersja „po zawale”), a pierwsza klatka menu — jako `boot.menu_s`; `tools/session_perf.py` pokazuje je
 w sekcji „Wczytywanie”. Dev: `--curtainshot=PLIK` — zrzut planszy, gdy postęp przekroczy 50%, i koniec (CI obok `--loadshot`).
 
 ## Sterowanie

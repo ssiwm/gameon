@@ -548,11 +548,15 @@ static func mark(stage: String) -> void:
 		_marks[stage] = snappedf(float(Time.get_ticks_msec()) / 1000.0, 0.01)
 
 
-## Jedno wczytywanie mapy (view3d.gd, zejście planszy; START_FLOW_PLAN.md E0). Pisze każdy peer — to czas jego sprzętu.
-static func load_done(map_id: String, from: String, s: float, top: Dictionary) -> void:
+## Jedno wczytywanie mapy (view3d.gd, zejście planszy; START_FLOW_PLAN.md E0). Pisze każdy peer — to czas jego sprzętu. `after_ms`: budowa
+## drugiej wersji świata („po zawale”, 1.1 i 1.2); do 1.7.839 jej kroki wliczały się do `top`.
+static func load_done(map_id: String, from: String, s: float, top: Dictionary, after_ms := 0) -> void:
 	if not enabled or _open_failed:
 		return
-	_write("load", {"map": map_id, "from": from, "s": snappedf(s, 0.01), "top": top})
+	var row := {"map": map_id, "from": from, "s": snappedf(s, 0.01), "top": top}
+	if after_ms > 0:
+		row["after_ms"] = after_ms
+	_write("load", row)
 
 ## Testy: stan jak po starcie gry (nowy plik przy następnym zdarzeniu).
 static func reset_for_test() -> void:
