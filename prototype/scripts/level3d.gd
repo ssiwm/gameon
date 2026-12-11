@@ -2034,9 +2034,7 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = q
-		mm.instance_count = arr.size()
-		for i in arr.size():
-			mm.set_instance_transform(i, arr[i])
+		fill_multimesh(mm, arr)
 		var mi := MultiMeshInstance3D.new()
 		mi.name = "Decals_" + String(name)
 		mi.multimesh = mm
@@ -4698,10 +4696,7 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 		var q := QuadMesh.new()
 		q.size = Vector2.ONE
 		mm.mesh = q
-		mm.instance_count = pud.size()
-		for i in pud.size():
-			mm.set_instance_transform(i, pud[i][0])
-			mm.set_instance_custom_data(i, Color(float(pud[i][1]), 0.0, 0.0, 0.0))
+		fill_multimesh(mm, pud.map(func(e: Array) -> Transform3D: return e[0]), pud.map(func(e: Array) -> Color: return Color(float(e[1]), 0.0, 0.0, 0.0)))
 		var pm := ShaderMaterial.new()
 		pm.shader = puddle_shader
 		var pi := MultiMeshInstance3D.new()
@@ -5690,15 +5685,84 @@ void fragment() {
 	ROUGHNESS = 1.0;
 }
 """
+## Łatka zawału (COLLAPSE_LOAD_PLAN.md E2): mapa z `COLLAPSE` buduje świat raz, z wierszy sprzed zawału, a zawał przełącza tylko to, co
+## zmienia. `patch_cols`: kolumna → pierwszy wiersz, w którym zawał zmienia kafel (`patch_window`). Runo i krawędź przekroju zależą tylko od
+## kafla, kafli nad nim i kafla pod nim, więc kafel wyżej zostaje wspólny. `patch_mode`: 0 — zwykła budowa; 1 — cała mapa, a elementy kafli
+## w oknie trafiają pod `patch_parent` (wersja „przed”, ten sam ciąg losowań co bez okna); 2 — tylko kafle w oknie, z własnym ziarnem
+## (wersja „po”).
+static var patch_cols := {}
+static var patch_mode := 0
+static var patch_parent: Node3D
+
+## Kolumny, w których wiersze `after` różnią się od `before`, z pierwszym różnym wierszem.
+static func patch_window(before: Array, after: Array) -> Dictionary:
+	var out := {}
+	for r in mini(before.size(), after.size()):
+		var a := String(before[r])
+		var b := String(after[r])
+		if a == b:
+			continue
+		for c in mini(a.length(), b.length()):
+			if a[c] != b[c] and not out.has(c):
+				out[c] = r
+	return out
+
+## Kafel (c, r) w oknie zawału (`patch_cols`): zmienia się on sam, kafel pod nim albo kafel nad nim.
+static func patch_hit(c: int, r: int) -> bool:
+	return patch_cols.has(c) and r >= int(patch_cols[c]) - 1
+
+## `MultiMesh` z listy przekształceń (i danych egzemplarza) jednym `buffer`: szybciej niż egzemplarz po egzemplarzu, a tryb headless
+## (testy) pamięta tylko `buffer` — bez niego test nie widzi rozmieszczenia.
+static func fill_multimesh(mm: MultiMesh, xfs: Array, custom: Array = []) -> void:
+	var cd := mm.use_custom_data
+	var cl := mm.use_colors
+	var stride := 12 + (4 if cl else 0) + (4 if cd else 0)
+	var buf := PackedFloat32Array()
+	buf.resize(xfs.size() * stride)
+	var i := 0
+	for k in xfs.size():
+		var t: Transform3D = xfs[k]
+		var b := t.basis
+		buf[i] = b.x.x; buf[i + 1] = b.y.x; buf[i + 2] = b.z.x; buf[i + 3] = t.origin.x
+		buf[i + 4] = b.x.y; buf[i + 5] = b.y.y; buf[i + 6] = b.z.y; buf[i + 7] = t.origin.y
+		buf[i + 8] = b.x.z; buf[i + 9] = b.y.z; buf[i + 10] = b.z.z; buf[i + 11] = t.origin.z
+		i += 12
+		if cl:
+			buf[i] = 1.0; buf[i + 1] = 1.0; buf[i + 2] = 1.0; buf[i + 3] = 1.0
+			i += 4
+		if cd:
+			var c: Color = custom[k] if k < custom.size() else Color(0.0, 0.0, 0.0, 1.0)
+			buf[i] = c.r; buf[i + 1] = c.g; buf[i + 2] = c.b; buf[i + 3] = c.a
+			i += 4
+	mm.instance_count = xfs.size()
+	if not xfs.is_empty():
+		mm.buffer = buf
+
+## Przekształcenia egzemplarzy `MultiMesh` z `buffer` (test łatki zawału; headless pamięta tylko `buffer`).
+static func multimesh_xforms(mm: MultiMesh) -> Array:
+	var out: Array = []
+	var buf := mm.buffer
+	var stride := 12 + (4 if mm.use_colors else 0) + (4 if mm.use_custom_data else 0)
+	for i in range(0, buf.size() - 11, stride):
+		out.append(Transform3D(Basis(Vector3(buf[i], buf[i + 4], buf[i + 8]), Vector3(buf[i + 1], buf[i + 5], buf[i + 9]),
+			Vector3(buf[i + 2], buf[i + 6], buf[i + 10])), Vector3(buf[i + 3], buf[i + 7], buf[i + 11])))
+	return out
+
 static func build_undergrowth(parent: Node3D, rows: Array) -> void:
-	_wind_grass.clear()
+	var only := patch_mode == 2                                    # łatka zawału: tylko kafle w oknie, do listy runa już zbudowanego
+	var split := patch_mode == 1 and patch_parent != null
+	if not only:
+		_wind_grass.clear()
 	var nrows := rows.size()
 	var cols: int = (rows[0] as String).length() if nrows > 0 else 0
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 0x6A55
+	rng.seed = 0x6A55 if not only else 0x6A55 ^ 0x2E2
 	var xf := {"grass_a": [], "grass_b": [], "fern_a": []}
+	var win := {"grass_a": [], "grass_b": [], "fern_a": []}     # tryb 1: czy egzemplarz leży w oknie zawału (równolegle do `xf`)
 	for r in nrows:
 		for c in cols:
+			if only and not patch_hit(c, r):
+				continue
 			if _ch(rows, c, r) != "#" or is_solid_ch(_ch(rows, c, r - 1)) or is_platform_ch(_ch(rows, c, r - 1)):
 				continue
 			var roofed := false                                        # wnętrza (ściana tła albo strop nad kaflem) zostają bez runa
@@ -5724,12 +5788,15 @@ static func build_undergrowth(parent: Node3D, rows: Array) -> void:
 				var at := top + Vector3(rng.randf_range(-0.5, 0.5) * T, -h * (0.42 if fern else 0.04), z)
 				if bogs.is_empty() or bog_k(at.x, at.z) < 0.3:              # bagno przy korycie bez runa
 					(xf[kind] as Array).append(Transform3D(b, at))
-	undergrowth_cards(parent, xf, "Undergrowth_", rng)
+					(win[kind] as Array).append(split and patch_hit(c, r))
+	undergrowth_cards(parent, xf, "Undergrowth_", rng, win if split else {}, patch_parent if split else null)
 
 ## Karty runa (`xf`: tekstura z FOREST_DIR → [Transform3D]; skrzyżowane karty z podstawą w y = 0) jako `MultiMesh` z wiatrem
 ## (`UNDERGROWTH_SHADER`, `set_wind`); węzły „<prefix><tekstura>”. Wspólne dla runa na bryle i podłoża lasu przed płaszczyzną gry
 ## (`Front3D.build`) — ta sama trawa i paproć po obu stronach przodu bryły.
-static func undergrowth_cards(parent: Node3D, xf: Dictionary, prefix: String, rng: RandomNumberGenerator) -> void:
+## `win` (tryb 1 łatki zawału): rodzaj → [bool] równolegle do `xf`; egzemplarze z true idą pod `alt`. Dane egzemplarza losują się
+## w tej samej kolejności co bez podziału.
+static func undergrowth_cards(parent: Node3D, xf: Dictionary, prefix: String, rng: RandomNumberGenerator, win: Dictionary = {}, alt: Node3D = null) -> void:
 	var v := PackedVector3Array()
 	var uv := PackedVector2Array()
 	var idx := PackedInt32Array()
@@ -5758,33 +5825,45 @@ static func undergrowth_cards(parent: Node3D, xf: Dictionary, prefix: String, rn
 		mat.set_shader_parameter("amp", _wind.x)
 		mat.set_shader_parameter("lean", _wind.y)
 		_wind_grass.append(mat)
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = card
-		mm.instance_count = list.size()
+		var flags: Array = win.get(k, [])
+		var parts := [[[], []], [[], []]]                         # [wspólne, w oknie] × [przekształcenia, dane]
 		for i in list.size():
-			mm.set_instance_transform(i, list[i])
-			mm.set_instance_custom_data(i, Color(rng.randf(), 0.0, 0.0, 1.0))
-		var mi := MultiMeshInstance3D.new()
-		mi.name = prefix + k
-		mi.multimesh = mm
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(mi)
+			var p: Array = parts[1 if alt != null and i < flags.size() and bool(flags[i]) else 0]
+			(p[0] as Array).append(list[i])
+			(p[1] as Array).append(Color(rng.randf(), 0.0, 0.0, 1.0))
+		for pi in 2:
+			var part: Array = parts[pi]
+			if (part[0] as Array).is_empty():
+				continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = card
+			fill_multimesh(mm, part[0], part[1])
+			var mi := MultiMeshInstance3D.new()
+			mi.name = prefix + k
+			mi.multimesh = mm
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			(parent if pi == 0 else alt).add_child(mi)
 
 ## Krawędź przekroju gruntu: przód bryły był idealnie prostą linią przez cały ekran (makieta w przekroju). Na odsłoniętym wierzchu gruntu pod
 ## gołym niebem (te same kafle co runo): trawa przewieszona przez krawędź ku kamerze, korzenie zwisające po przekroju i rzadkie, niskie kępy tuż
 ## przed bryłą. Kępy przed bryłą mają najwyżej ok. 0,35 m — z wysokości kamery zasłaniają tylko stopy postaci (rozgrywka bez zmian).
 ## Ten sam shader co runo (`UNDERGROWTH_SHADER`: trawa kołysze się z wiatrem, `set_wind`); korzenie wiszą odwrócone i stoją nieruchomo.
 static func build_front_edge(parent: Node3D, rows: Array) -> void:
+	var only := patch_mode == 2                                    # łatka zawału jak w `build_undergrowth`
+	var split := patch_mode == 1 and patch_parent != null
 	var nrows := rows.size()
 	var cols: int = (rows[0] as String).length() if nrows > 0 else 0
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 0xED6E
+	rng.seed = 0xED6E if not only else 0xED6E ^ 0x2E2
 	var xf := {"grass_a": [], "grass_b": [], "roots_a": [], "roots_b": []}
+	var win := {"grass_a": [], "grass_b": [], "roots_a": [], "roots_b": []}
 	for r in nrows:
 		for c in cols:
+			if only and not patch_hit(c, r):
+				continue
 			if _ch(rows, c, r) != "#" or is_solid_ch(_ch(rows, c, r - 1)) or is_platform_ch(_ch(rows, c, r - 1)):
 				continue
 			var roofed := false
@@ -5802,16 +5881,21 @@ static func build_front_edge(parent: Node3D, rows: Array) -> void:
 				var w := h * rng.randf_range(1.0, 1.4)
 				var b := Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)) * Basis(Vector3.RIGHT, rng.randf_range(1.9, 2.6) if hang else rng.randf_range(0.5, 1.0))
 				var at := Vector3(top.x + rng.randf_range(-0.5, 0.5) * T, top.y - (0.06 if hang else 0.03), DEPTH_FRONT + (0.03 if hang else rng.randf_range(-0.12, 0.02)))
-				(xf["grass_a" if rng.randf() < 0.6 else "grass_b"] as Array).append(Transform3D(b * Basis.from_scale(Vector3(w, h, w)), at))
+				var gk := "grass_a" if rng.randf() < 0.6 else "grass_b"
+				(xf[gk] as Array).append(Transform3D(b * Basis.from_scale(Vector3(w, h, w)), at))
+				(win[gk] as Array).append(split and patch_hit(c, r))
 			if rng.randf() < 0.35:                                 # niska kępa tuż przed bryłą
 				var h2 := rng.randf_range(0.12, 0.32)
 				var b2 := Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)).scaled(Vector3(h2 * 1.3, h2, h2 * 1.3))
 				(xf["grass_a"] as Array).append(Transform3D(b2, Vector3(top.x + rng.randf_range(-0.5, 0.5) * T, top.y - 0.04, DEPTH_FRONT + rng.randf_range(0.05, 0.5))))
+				(win["grass_a"] as Array).append(split and patch_hit(c, r))
 			if rng.randf() < 0.5 and is_solid_ch(_ch(rows, c, r + 1)):      # korzenie na przekroju
 				var rh := rng.randf_range(0.8, 2.2)
 				var rw := rng.randf_range(1.0, 2.2)
-				(xf["roots_a" if rng.randf() < 0.5 else "roots_b"] as Array).append(
+				var rk := "roots_a" if rng.randf() < 0.5 else "roots_b"
+				(xf[rk] as Array).append(
 					Transform3D(Basis().scaled(Vector3(rw, rh, 1.0)), Vector3(top.x + rng.randf_range(-0.4, 0.4) * T, top.y - rng.randf_range(0.02, 0.15), DEPTH_FRONT + 0.012)))
+				(win[rk] as Array).append(split and patch_hit(c, r))
 	# siatki: skrzyżowane karty trawy (podstawa w y = 0) i płaski czworokąt korzeni wiszący w dół od y = 0 (nasada z tekstury u góry)
 	var gv := PackedVector3Array()
 	var guv := PackedVector2Array()
@@ -5848,20 +5932,27 @@ static func build_front_edge(parent: Node3D, rows: Array) -> void:
 		mat.set_shader_parameter("lean", _wind.y)
 		if not k.begins_with("roots"):
 			_wind_grass.append(mat)
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = meshes["roots" if k.begins_with("roots") else "grass"]
-		mm.instance_count = list.size()
+		var flags: Array = win[k]
+		var parts := [[[], []], [[], []]]                         # [wspólne, w oknie] × [przekształcenia, dane]; dane w kolejności jak bez podziału
 		for i in list.size():
-			mm.set_instance_transform(i, list[i])
-			mm.set_instance_custom_data(i, Color(rng.randf() * 0.6, 0.0, 0.0, 1.0))
-		var mi := MultiMeshInstance3D.new()
-		mi.name = "FrontEdge_" + k
-		mi.multimesh = mm
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(mi)
+			var p: Array = parts[1 if split and bool(flags[i]) else 0]
+			(p[0] as Array).append(list[i])
+			(p[1] as Array).append(Color(rng.randf() * 0.6, 0.0, 0.0, 1.0))
+		for pi in 2:
+			var part: Array = parts[pi]
+			if (part[0] as Array).is_empty():
+				continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = meshes["roots" if k.begins_with("roots") else "grass"]
+			fill_multimesh(mm, part[0], part[1])
+			var mi := MultiMeshInstance3D.new()
+			mi.name = "FrontEdge_" + k
+			mi.multimesh = mm
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			(parent if pi == 0 else patch_parent).add_child(mi)
 
 const FOG_SHADER := """
 shader_type spatial;

@@ -669,17 +669,14 @@ func _check_ground(root: Node3D, y_floor: float) -> void:
 	_check(is_equal_approx(float(Front3D._grass_mat.get_shader_parameter("amp")), 1.7), "trawa: set_wind nie dochodzi do kępek")
 	Level3D.set_wind(wind0.x, wind0.y)
 	# kamera pod powierzchnią (`SURF_FADE`; gracz na podłożu: kamera ok. 5,3 m nad nim) bez wierszy mapy: gaśnie cały pas — płyta i runo
-	# (węzły i maska kolumn), pnie przez maskę `gmask`; mapa z zawałem (1.1, 1.2) ma dwie wersje świata (`second`): gasną obie
+	# (węzły i maska kolumn), pnie przez maskę `gmask`; obie wersje okna zawału (1.1, 1.2) — `_check_collapse_patch`
 	var fm := Front3D._moon_mats[0] as ShaderMaterial
 	_check(fm.get_shader_parameter("gmask") == Front3D.gmask_tex(), "las: pnie bez maski kolumn podłoża")
-	var r3 := Node3D.new()
-	get_root().add_child(r3)
-	Front3D.build(r3, [{"set": "forest", "c0": 0, "c1": 400, "r0": 0, "r1": 26}], [], false, [], [], true)
 	Front3D.set_camera_y(y_floor + 1.0, NAN, 20.2, 1.0)
 	var shown := 0
 	var gm_n := 0
 	var gm_shown := 0
-	for c in root.get_children() + r3.get_children():
+	for c in root.get_children():
 		if String(c.name).begins_with("FrontGround") and (c as Node3D).visible and not c.has_meta("gmask"):
 			shown += 1
 		# runo i kępki z maską w shaderze: kawałek z samymi zgaszonymi kolumnami znika też jako węzeł (bez wierzchołków zwiniętych kępek)
@@ -693,12 +690,12 @@ func _check_ground(root: Node3D, y_floor: float) -> void:
 	var mask1 := Front3D._gmask_img.get_pixel(200 + Front3D.GMASK_PAD, 0).r
 	_check(g.visible and g.transparency == 0.0 and mask1 == 1.0, "kamera nad powierzchnią: las albo podłoże wygaszone")
 	var gm_hidden := 0
-	for c in root.get_children() + r3.get_children():
+	for c in root.get_children():
 		if String(c.name).begins_with("FrontGround") and c.has_meta("gmask") and c is MultiMeshInstance3D and not (c as Node3D).visible:
 			gm_hidden += 1
 	_check(gm_hidden == 0, "kamera nad powierzchnią: %d kawałków runa i kępek ukrytych" % gm_hidden)
-	r3.queue_free()
 	_check_local_fade()
+	_check_collapse_patch()
 	var r2 := Node3D.new()
 	get_root().add_child(r2)
 	Front3D.build(r2, [{"set": "tunnel", "c0": 0, "c1": 120, "r0": 2, "r1": 10, "shell": true}], [], false)
@@ -1108,6 +1105,152 @@ func _check_local_fade() -> void:
 	_check(plate.visible and plate.transparency == 0.0 and not over.visible, "miejscowe: węzły płyty nie idą za maską kolumn")
 	Front3D.build(root, [], [], false)
 	root.queue_free()
+
+
+## Łatka zawału (COLLAPSE_LOAD_PLAN.md E2): dołek w kolumnach 60–66 (wiersze 26–29) zasypany w wierszach „po zawale”. Tryb 1 buduje całość
+## z wierszy sprzed zawału, a płyty, runo i kępki kolumn okna kładzie do węzła wersji „przed”; tryb 2 — tylko okno z wierszy po zawale.
+## Wspólna część nie ma niczego w oknie, obie wersje mają te same kawałki płyty, a podłoże obu wersji gaśnie pod powierzchnią.
+## Runo na bryle (`Level3D.build_undergrowth`): to samo dla kafli w oknie (`Level3D.patch_hit`).
+func _check_collapse_patch() -> void:
+	var T := Level3D.T
+	var mk := func(pit: bool) -> Array:
+		var out: Array = []
+		for r in 40:
+			var line := ""
+			for c in 120:
+				var open := r < 26 or (pit and r <= 29 and c >= 60 and c <= 66)
+				line += "." if open else "#"
+			out.append(line)
+		return out
+	var before: Array = mk.call(true)
+	var after: Array = mk.call(false)
+	var front := [{"set": "forest", "c0": 2, "c1": 110, "r0": 0, "r1": 26}]
+	var ref := Node3D.new()                              # zwykła budowa z wierszy sprzed zawału: wspólne + „przed” mają dać to samo
+	get_root().add_child(ref)
+	Front3D.build(ref, front, [], false, before)
+	var ground_of := func(nodes: Array) -> Array:       # [nazwy węzłów podłoża, początki egzemplarzy runa i kępek] — posortowane
+		var names: Array = []
+		var pts: Array = []
+		for c in nodes:
+			if not String(c.name).begins_with("FrontGround_"):
+				continue
+			if not String(c.name) in names:
+				names.append(String(c.name))
+			if c is MultiMeshInstance3D:
+				for x: Transform3D in Level3D.multimesh_xforms((c as MultiMeshInstance3D).multimesh):
+					pts.append(x.origin)
+		names.sort()
+		pts.sort()
+		return [names, pts]
+	var want: Array = ground_of.call(ref.get_children())
+	ref.queue_free()
+	var shared := Node3D.new()
+	var vb := Node3D.new()
+	var va := Node3D.new()
+	get_root().add_child(shared)
+	shared.add_child(vb)
+	shared.add_child(va)
+	Front3D.patch_mode = 1
+	Front3D.patch_parent = vb
+	Front3D.patch_rows = after
+	Front3D.build(shared, front, [], false, before)
+	var st_b := Front3D.world_state()
+	Front3D.patch_mode = 2
+	Front3D.patch_parent = va
+	Front3D.build(va, front, [], false, after)
+	var st_a := Front3D.world_state()
+	Front3D.patch_mode = 0
+	Front3D.patch_parent = null
+	Front3D.patch_rows = []
+	var cols: Array = Front3D.patch_cols.keys()
+	cols.sort()
+	_check(cols == range(60, 67), "łatka zawału: okno podłoża %s zamiast kolumn 60–66" % str(cols))
+	var plates := func(n: Node) -> Array:
+		var out: Array = []
+		for c in n.get_children():
+			if String(c.name).begins_with("FrontGround_plate_"):
+				out.append(c.get_meta("gc"))
+		out.sort()
+		return out
+	var in_win := func(gc: Vector2i) -> bool: return gc.y >= 59 and gc.x <= 67
+	_check((plates.call(shared) as Array).filter(in_win).is_empty() and not (plates.call(shared) as Array).is_empty(), "łatka zawału: płyta okna we wspólnej części")
+	_check(plates.call(vb) == plates.call(va) and (plates.call(vb) as Array).size() == 5 and (plates.call(vb) as Array).all(in_win),
+		"łatka zawału: kawałki płyty wersji przed %s i po %s (5 kawałków kolumn 58–67)" % [str(plates.call(vb)), str(plates.call(va))])
+	var top := func(n: Node, c0: int) -> float:
+		var p := n.get_node_or_null("FrontGround_plate_%d" % c0) as MeshInstance3D
+		return p.mesh.get_aabb().end.y if p != null else NAN
+	_check(top.call(vb, 62) < -27.0 * T and absf(top.call(va, 62) + 26.0 * T) < 0.35, "łatka zawału: płyta kolumn 62–63 przed %.2f m, po %.2f m (grunt %.2f m)" % [top.call(vb, 62), top.call(va, 62), -26.0 * T])
+	var inst := func(n: Node) -> Vector2i:          # [w oknie, poza oknem] egzemplarzy runa i kępek
+		var out := Vector2i.ZERO
+		for c in n.get_children():
+			var mmi := c as MultiMeshInstance3D
+			if mmi == null or not String(c.name).begins_with("FrontGround_"):
+				continue
+			for x: Transform3D in Level3D.multimesh_xforms(mmi.multimesh):
+				var cc := floori(x.origin.x / T)
+				if cc >= 60 and cc <= 66:
+					out.x += 1
+				elif cc < 58 or cc > 68:
+					out.y += 1
+		return out
+	var i_s: Vector2i = inst.call(shared)
+	var i_b: Vector2i = inst.call(vb)
+	var i_a: Vector2i = inst.call(va)
+	_check(i_s.x == 0 and i_s.y > 1000 and i_b.y == 0 and i_a.x > 50 and i_a.y == 0,
+		"łatka zawału: runo i kępki w oknie / poza nim — wspólne %s, przed %s, po %s" % [str(i_s), str(i_b), str(i_a)])
+	var got: Array = ground_of.call(shared.get_children() + vb.get_children())
+	var same_names: bool = got[0] == want[0]
+	var same_pts: bool = got[1] == want[1]
+	_check(same_names and same_pts, "łatka zawału: wspólne + „przed” inne niż zwykła budowa (węzły %d / %d, egzemplarze %d / %d)" % [got[0].size(), want[0].size(), got[1].size(), want[1].size()])
+	var gb: Array = st_b["gchunks"]
+	var ga: Array = st_a["gchunks"]
+	_check(gb.size() == ga.size() and gb.size() > 20, "łatka zawału: kawałki płyty do wygaszania przed %d, po %d" % [gb.size(), ga.size()])
+	Front3D.use_world_state(st_a)
+	Front3D.set_camera_y(-26.0 * T + 1.0, NAN, 20.2, 1.0)        # kamera pod powierzchnią: gaśnie podłoże obu wersji
+	var shown := 0
+	for n in shared.get_children() + vb.get_children() + va.get_children():
+		if String(n.name).begins_with("FrontGround") and (n as Node3D).visible and not n.has_meta("gmask"):
+			shown += 1
+	_check(shown == 0, "łatka zawału: pod powierzchnią %d węzłów podłoża widocznych" % shown)
+	Front3D.set_camera_y(-26.0 * T + 5.3, NAN, 20.2, 1.0)
+	# runo na bryle: kafle okna osobno (tryb 1), łatka tylko w oknie (tryb 2)
+	var ub := Node3D.new()
+	var ua := Node3D.new()
+	shared.add_child(ub)
+	shared.add_child(ua)
+	Level3D.patch_cols = Level3D.patch_window(before, after)
+	Level3D.patch_mode = 1
+	Level3D.patch_parent = ub
+	Level3D.build_undergrowth(shared, before)
+	Level3D.patch_mode = 2
+	Level3D.patch_parent = ua
+	Level3D.build_undergrowth(ua, after)
+	Level3D.patch_mode = 0
+	Level3D.patch_parent = null
+	Level3D.patch_cols = {}
+	var ug := func(n: Node) -> Vector3i:          # [w oknie na dnie dołka, w oknie na wierzchu, poza oknem]
+		var out := Vector3i.ZERO
+		for c in n.get_children():
+			var mmi := c as MultiMeshInstance3D
+			if mmi == null or not String(c.name).begins_with("Undergrowth_"):
+				continue
+			for x: Transform3D in Level3D.multimesh_xforms(mmi.multimesh):
+				var cc := floori(x.origin.x / T)
+				if cc >= 60 and cc <= 66:
+					if x.origin.y < -27.0 * T:
+						out.x += 1
+					else:
+						out.y += 1
+				else:
+					out.z += 1
+		return out
+	var u_s: Vector3i = ug.call(shared)
+	var u_b: Vector3i = ug.call(ub)
+	var u_a: Vector3i = ug.call(ua)
+	_check(u_s.x == 0 and u_s.y == 0 and u_s.z > 300 and u_b.x > 20 and u_b.y == 0 and u_b.z == 0 and u_a.x == 0 and u_a.y > 20 and u_a.z == 0,
+		"łatka zawału: runo na bryle [dno dołka, wierzch, poza oknem] — wspólne %s, przed %s, po %s" % [str(u_s), str(u_b), str(u_a)])
+	Front3D.build(shared, [], [], false)
+	shared.queue_free()
 
 
 ## Podłoże na mapie: przy bryle (z = DEPTH_FRONT) w całej kolumnie nie wyżej niż wierzch jej gruntu w pasie wpisu otwartego (pierwszy lity

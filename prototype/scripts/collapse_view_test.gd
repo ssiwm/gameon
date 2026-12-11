@@ -8,10 +8,13 @@ extends Node
 ## 1. Po zawale i po powrocie są te same światła (księżyc, kontra, błysk) i węzły pogody co przed nim, a we „mgle” gęstość się nie zmienia.
 ## 2. „Foreground: OFF” i zmiana języka działają na świecie widocznym: przed zawałem, po nim i po powrocie.
 ## 3. Powrót do mapy sprzed zawału (wipe) i następny zawał niczego nie budują, a węzły dołożone w grze poza zasypanym miejscem zostają.
+## 4. Łatka zamiast kopii (E2): wersja „po zawale” to tylko kafle i okno zawału (`CollapseAfter` bez lasu, tła i pogody); wspólna część nie
+##    ma przed przekrojem w oknie zawału niczego, co zawał by zasypał (runo, krawędź przekroju, płyty i rekwizyty podłoża).
 ## Z `--collapseall` (CI): druga mapa z zawałem wczytana po pierwszej, zawał przed budową świata (dołączający gracz) i w jej
 ## trakcie — plansza schodzi, a powrót nadal nic nie buduje; inna zmiana mapy (nie z jej danych) przebudowuje świat pod planszą.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Front3D := preload("res://scripts/front3d.gd")
 const Weather := preload("res://scripts/weather.gd")
 const LIGHTS := ["Moon", "MoonRim", "StormFlash"]
 const WEATHER := ["FogVolume", "ForestFloor", "FlashShade"]
@@ -170,6 +173,7 @@ func _map_checks() -> void:
 	await _settings_checks("%s przed zawałem" % id)
 	var marks := _marks()
 	var builds := _builds()
+	_patch_checks(id)
 	for round in 2:
 		level.collapse(level.collapse_rects)
 		var ms := await _swap_wait()
@@ -185,6 +189,58 @@ func _map_checks() -> void:
 		check("%s: bez budowy świata i planszy (%d → %d), najdłuższa klatka %.0f ms" % [tag, builds, _builds(), ms], _builds() == builds and _ready_now())
 		check("%s: te same światła i węzły pogody (%s)" % [tag, str(_diff(before, _names()))], _names() == before)
 		await _settings_checks(tag)
+
+## Łatka zawału (E2): rozmiar wersji „po zawale” i nic we wspólnej części przed przekrojem w oknie zawału.
+func _patch_checks(id: String) -> void:
+	var shared := _world()
+	var ra := shared.get_node_or_null("CollapseAfter")
+	var rb := shared.get_node_or_null("CollapseBefore")
+	var heavy := PackedStringArray()
+	if ra != null:
+		for n in ra.get_children():
+			for p in ["Forest", "Backdrop", "GroundFog", "CanopyHaze", "FogVolume", "Decals_", "Puddles", "Front"]:
+				if String(n.name) == p or String(n.name).begins_with(p) and p.ends_with("_"):
+					heavy.append(String(n.name))
+	var la := float(view.get("_load_after"))
+	check("%s: wersja „po zawale” to kafle i okno zawału (%d węzłów, %.0f ms%s)" % [id, ra.get_child_count() if ra != null else -1, la,
+		"" if heavy.is_empty() else ", a w niej " + ", ".join(heavy)], ra != null and rb != null and heavy.is_empty() and ra.get_child_count() < 60)
+	var bad := _hanging(shared, [ra, rb])
+	var fc: Array = Front3D.patch_cols.keys()
+	fc.sort()
+	check("%s: wspólna część bez elementów przed przekrojem w oknie zawału (podłoże: kolumny %s; %s)" % [id, "%d–%d" % [fc[0], fc[-1]] if not fc.is_empty() else "brak",
+		", ".join(bad.slice(0, 6)) if not bad.is_empty() else "0"], bad.is_empty())
+
+## Węzły i egzemplarze części wspólnej (poza `skip`) przed przodem bryły (z > DEPTH_FRONT) w kaflach okna zawału: kolumna, w której zawał
+## zmienia kafle, od wiersza nad pierwszym zmienionym; podłoże pierwszego planu (`FrontGround_*`) — kolumny, w których zawał zmienia jego
+## wysokość (`Front3D.patch_cols`; nad pochylnią 1.1 grunt zostaje, choć kafle pod nim się zmieniają). Egzemplarze `MultiMesh` z `buffer`,
+## siatki — środek (bez dużych: dno lasu, mgła).
+func _hanging(shared: Node3D, skip: Array) -> PackedStringArray:
+	var win := Level3D.patch_window(level.rows_before(), level.rows_after(level.collapse_rects))
+	var fwin: Dictionary = Front3D.patch_cols
+	var hit := func(p: Vector3, ground: bool) -> bool:
+		var c := floori(p.x / Level3D.T)
+		if ground:
+			return fwin.has(c) and p.z > Level3D.DEPTH_FRONT + 0.01
+		return win.has(c) and floori(-p.y / Level3D.T) >= int(win[c]) - 1 and p.z > Level3D.DEPTH_FRONT + 0.01
+	var out := PackedStringArray()
+	for n in shared.find_children("*", "GeometryInstance3D", true, false):
+		var under := false
+		for s in skip:
+			under = under or (s != null and (s as Node).is_ancestor_of(n))
+		if under or not (n as Node3D).visible:
+			continue
+		var gi := n as GeometryInstance3D
+		var ground := String(n.name).begins_with("FrontGround_")
+		if n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh != null:
+			for x: Transform3D in Level3D.multimesh_xforms((n as MultiMeshInstance3D).multimesh):
+				if hit.call(gi.global_transform * x.origin, ground):
+					out.append("%s (%.1f, %.1f, %.2f)" % [n.name, (gi.global_transform * x.origin).x, (gi.global_transform * x.origin).y, (gi.global_transform * x.origin).z])
+					break
+		elif n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			var ab := gi.global_transform * (n as MeshInstance3D).mesh.get_aabb()
+			if ab.size.x < 3.0 * Level3D.T and hit.call(Vector3(ab.get_center().x, ab.get_center().y, ab.end.z), ground):
+				out.append(String(n.name))
+	return out
 
 func _diff(a: Dictionary, b: Dictionary) -> Dictionary:
 	var d := {}

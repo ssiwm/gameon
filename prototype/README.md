@@ -246,12 +246,19 @@ klatka spadła z 4–8 s do ok. 1–2 s (i9 + RTX 3080, z `--verbose`), więc ok
 przy zrzutach (`--shot*`, `--view3dsave*`, `-s tools/…`), pomiarach `--perf*` i nagraniach `--write-movie` — tam wszystko w jednej klatce,
 jak dawniej. Dev: `--verbose` → `[LOAD-CURTAIN] on/off`, `[V3D-BUILD] krok ms`; `--loadshot=PLIK` — zrzut 1 s po zejściu planszy i koniec.
 
-**Zawał w widoku 3D (od 1.7.840, COLLAPSE_LOAD_PLAN.md E1):** mapa z `COLLAPSE` (1.1, 1.2) ma w `_geo` dwie wersje świata, zbudowane pod
-planszą: `World` (przed zawałem) i `WorldAfterCollapse`. Zawał, wipe i ta sama misja drugi raz tylko przełączają widoczność (`view3d._use_world`),
-a razem z nią stan statyczny builders (wiatr, tło, napisy, pierwszy plan). Światła (`Moon`, `MoonRim`, `StormFlash`) i węzły dokładane w grze leżą
-wprost w `_geo` i zostają; znikają tylko te w zasypanych kaflach (`_free_buried`). Węzłów świata szuka się przez `_world_node` / `_world_nodes`,
-nie w `_geo`. Każda inna zmiana wierszy mapy przebudowuje świat pod planszą. Test: `--collapseviewtest` (bez okna:
-`--view3dheadless` tworzy widok 3D i pogodę także w trybie headless).
+**Zawał w widoku 3D (od 1.7.840, COLLAPSE_LOAD_PLAN.md E1–E2):** mapa z `COLLAPSE` (1.1, 1.2) buduje świat pod planszą raz, z wierszy sprzed
+zawału, w węźle `World`; w nim leżą też dwie wersje tego, co zawał zmienia: `CollapseBefore` i `CollapseAfter` (od 1.7.841). Każda wersja ma kafle
+mapy w całości (`level`, ok. 0,2–0,3 s) i okno zawału: runo i krawędź przekroju w kaflach, w których zawał coś zmienia (`Level3D.patch_cols`,
+od wiersza nad pierwszym zmienionym), oraz płyty, runo, kępki i rekwizyty podłoża pierwszego planu w kolumnach, w których zmienia się jego
+wysokość (`Front3D.patch_cols`; na 1.1 kolumny 244–253, wylot pochylni). Tryb 1 (`patch_mode`) buduje całość i odkłada elementy okna do
+`CollapseBefore` po tych samych losowaniach, tryb 2 buduje samo okno z wierszy po zawale, z własnym ziarnem — reszta świata przy zawale się nie
+rusza. Tło (dno lasu, las, mgła, maszt) powstaje z wierszy po zawale (D2). Zawał, wipe i ta sama misja drugi raz tylko przełączają widoczność
+wersji (`view3d._use_world`), a razem z nią stan podłoża pierwszego planu (`Front3D.world_state`: płyty do wygaszania, wierzch kolumn).
+Światła (`Moon`, `MoonRim`, `StormFlash`) i węzły dokładane w grze leżą wprost w `_geo` i zostają; znikają tylko te w zasypanych kaflach
+(`_free_buried`). Węzłów świata szuka się przez `_world_node` / `_world_nodes`, nie w `_geo`. Każda inna zmiana wierszy mapy przebudowuje świat
+pod planszą. `MultiMesh` runa, kępek, dekali i kałuż wypełnia `Level3D.fill_multimesh` jednym `buffer` (tryb headless pamięta tylko jego).
+Test: `--collapseviewtest` (bez okna: `--view3dheadless` tworzy widok 3D i pogodę także w trybie headless); dev `--bgbefore` — tło z wierszy
+sprzed zawału (porównanie A/B).
 
 **Plansza wczytywania 2.0 (od 1.7.825, `load_curtain.gd`, START_FLOW_PLAN.md E2):** zamiast „LOADING…” — kanał radiowy misji: nagłówek
 („STREFA I · MISJA 2 / 4”, w kryjówce „STREFA I · BAZA”, w Nocnym dyżurze numer misji i modyfikatory), numer i nazwa mapy, pierwsze zdanie

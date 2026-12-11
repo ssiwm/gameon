@@ -281,6 +281,15 @@ static var _on_surface := {}              ## wpisy z przekrojem z podłogą na p
 static var _ground: Array = []             ## [{"x0", "x1" [m], "c0" (kolumna pierwszej wartości), "ys": PackedFloat32Array (y podłoża kolumny)}]
 static var _ground_top := -INF             ## m: najwyższy y podłoża (`SURF_FADE`)
 static var _ground_nodes: Array = []       ## płyta, runo, kamienie wszystkich wersji świata mapy (view3d.gd `_worlds`: przed zawałem i po nim): wygaszane pod powierzchnią
+## Łatka zawału (COLLAPSE_LOAD_PLAN.md E2, jak `Level3D.patch_mode`): 1 — cała mapa z wierszy sprzed zawału, a płyty, runo i rekwizyty kolumn,
+## w których zawał zmienia wysokość podłoża (`patch_cols`, liczone z `patch_rows` — wierszy po zawale), pod `patch_parent`; 2 — tylko te
+## kolumny z wierszy po zawale. Pnie, ściany przekroju, koryto, bagna i pagórki powstają raz, w trybie 1.
+static var patch_mode := 0
+static var patch_parent: Node3D
+static var patch_rows: Array = []
+static var patch_cols := {}                ## kolumna → true
+static var _gchunks_shared: Array = []     ## tryb 1: kawałki płyty poza oknem (wspólne dla obu wersji) i ich wierzch
+static var _gchunk_top_shared := PackedFloat32Array()
 static var _surface_k := 1.0
 static var _feet: Array = []               ## Vector2(x, z) elementów lasu — płaskie miejsca podłoża
 ## Rośliny lasu w warstwie świata (uwaga z gry 2026-11-09: „rośliny nie mają właściwych proporcji i kolorów”): kępy paproci i pokrzyw
@@ -1263,20 +1272,78 @@ static func _put_plant(sts: Dictionary, used: Dictionary, name: String, at: Vect
 
 
 ## Stan ostatniej budowy, który gra czyta co klatkę i przy zmianie ustawień: mapa z zawałem ma dwie wersje świata, a widać jedną
-## (view3d.gd `_use_world`). Maska podłoża (`_ground_scan`) jest wspólna dla obu.
+## (view3d.gd `_use_world`): podłoże, jego wierzch i dane wygaszania miejscowego (`_ground_scan`, kawałki płyty). Widoczność kolumn
+## (`_gvis`, maska) jest wspólna.
 static func world_state() -> Dictionary:
-	return {"root": _root, "ground": _ground, "top": _ground_top}
+	return {"root": _root, "ground": _ground, "top": _ground_top, "gtop": _gtop, "gz0": _gz0, "gopen": _gopen.duplicate(),
+		"gchunks": _gchunks.duplicate(), "gchunk_top": _gchunk_top, "grows": _grows, "gcols": _gcols}
 
 
 static func use_world_state(st: Dictionary) -> void:
 	_root = st["root"]
 	_ground = st["ground"]
 	_ground_top = float(st["top"])
+	if int(st.get("gcols", -1)) == _gcols and _gcols > 0:
+		_gtop = st["gtop"]
+		_gz0 = st["gz0"]
+		_gopen = st["gopen"]
+		_gchunks = st["gchunks"]
+		_gchunk_top = st["gchunk_top"]
+		_grows = bool(st["grows"])
+		_gidle = false
 
 
-## Buduje elementy pod `parent` (węzeł „Front”). Zwraca liczbę elementów. `second`: druga wersja świata tej samej mapy (po zawale, 1.1 i 1.2)
-## — podłoże obu wersji gaśnie razem.
-static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Array = [], digs: Array = [], second := false) -> int:
+## Kolumny, w których wiersze `after` dają inną wysokość podłoża niż `rows` (`_span`) — okno łatki zawału. Zostawia `_ground` z `rows`.
+static func ground_patch(front: Array, rows: Array, after: Array) -> Dictionary:
+	prepare_ground(front, after, [])
+	var ga := _ground
+	prepare_ground(front, rows, [])
+	var out := {}
+	for k in mini(ga.size(), _ground.size()):
+		var a: PackedFloat32Array = ga[k]["ys"]
+		var b: PackedFloat32Array = _ground[k]["ys"]
+		for j in mini(a.size(), b.size()):
+			if absf(a[j] - b[j]) > 0.001:
+				out[int(_ground[k]["c0"]) + j] = true
+	return out
+
+
+## Punkt x w oknie łatki zawału.
+static func _pwin(x: float) -> bool:
+	return patch_cols.has(floori(x / Level3D.T))
+
+
+## Odcinek [x0, x1] dotyka okna łatki zawału.
+static func _pwin_range(x0: float, x1: float) -> bool:
+	for c in range(floori(x0 / Level3D.T), floori(x1 / Level3D.T) + 1):
+		if patch_cols.has(c):
+			return true
+	return false
+
+
+## Zakresy x pasa `g`, w których losuje się runo: cały pas, a w trybie 2 łatki zawału tylko jego część w oknie.
+static func _xr(g: Dictionary) -> Array:
+	if patch_mode != 2:
+		return [[float(g["x0"]), float(g["x1"])]]
+	var out: Array = []
+	for c in range(floori(float(g["x0"]) / Level3D.T), ceili(float(g["x1"]) / Level3D.T)):
+		if not patch_cols.has(c):
+			continue
+		var a := maxf(float(c) * Level3D.T, float(g["x0"]))
+		var b := minf(float(c + 1) * Level3D.T, float(g["x1"]))
+		if not out.is_empty() and absf(float(out[-1][1]) - a) < 0.001:
+			out[-1][1] = b
+		elif b > a:
+			out.append([a, b])
+	return out
+
+
+## Buduje elementy pod `parent` (węzeł „Front”). Zwraca liczbę elementów. Łatka zawału: `patch_mode` (1 — z podziałem okna, 2 — samo okno
+## z wierszy po zawale; wtedy zwraca 0).
+static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Array = [], digs: Array = []) -> int:
+	if patch_mode == 2:
+		_build_patch(parent, front, rows)
+		return 0
 	_root = null
 	_ground = []
 	_feet = []
@@ -1285,13 +1352,15 @@ static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Ar
 		if bool(sp.get("open", false)):
 			_mud.append(Vector3(float(sp["x0"]), float(sp["x1"]), float(sp["y"])))
 	_ground_top = -INF
-	_ground_nodes = _ground_nodes.filter(func(n: Variant) -> bool: return is_instance_valid(n)) if second else []
+	_ground_nodes = []
 	_surface_k = 1.0
-	if not second:
-		_gcols = 0
-		_gchunks = []
+	_gcols = 0
+	_gchunks = []
+	patch_cols = {}
 	if front.is_empty():
 		return 0
+	if patch_mode == 1 and not patch_rows.is_empty() and not rows.is_empty():
+		patch_cols = ground_patch(front, rows, patch_rows)
 	_root = Node3D.new()
 	_root.name = "Front"
 	parent.add_child(_root)
@@ -1400,9 +1469,20 @@ static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Ar
 		m.set_shader_parameter("haze", 0.0 if "--nohaze" in OS.get_cmdline_user_args() else FOREST_HAZE)
 		m.set_shader_parameter("haze_col", HAZE_COL)
 		m.set_shader_parameter("soft", 0.0 if "--nofrontsoft" in OS.get_cmdline_user_args() else FOREST_SOFT)
-	_build_ground(parent, rows, second)
+	_build_ground(parent, rows)
 	_build_floors(parent, front, rows)
 	return items.size()
+
+
+## Tryb 2 łatki zawału: podłoże kolumn okna z wierszy po zawale. Płaskie miejsca pod pniami (`_feet`) i bagna zostają z trybu 1 — pnie się
+## nie zmieniają, więc nierówność płyty i runo wokół nich też nie.
+static func _build_patch(parent: Node3D, front: Array, rows: Array) -> void:
+	if front.is_empty() or patch_cols.is_empty():
+		return
+	var feet := _feet
+	prepare_ground(front, rows, [])
+	_feet = feet
+	_build_ground(parent, rows)
 
 
 ## Podłoże wpisów otwartych (`_ground`) i płaskie miejsca pod elementami lasu (`_feet`) — przed budową elementów (stoją na `ground_y`).
@@ -1689,31 +1769,30 @@ static func gmask_tex() -> ImageTexture:
 	return _gmask
 
 
-## Dane wygaszania miejscowego dla `_ground` i wierszy mapy: wierzch i przód płyty w kolumnach, ciągi wolnych kafli. `merge`: druga wersja
-## świata tej samej mapy (po zawale) — wolne kafle obu wersji razem.
-static func _ground_scan(rows: Array, merge: bool) -> void:
+## Dane wygaszania miejscowego dla `_ground` i wierszy mapy: wierzch i przód płyty w kolumnach, ciągi wolnych kafli. Mapa z zawałem ma je
+## osobno dla każdej wersji świata (`world_state`).
+static func _ground_scan(rows: Array) -> void:
 	var T := Level3D.T
 	var w := (rows[0] as String).length() if not rows.is_empty() else 0
 	for g: Dictionary in _ground:
 		w = maxi(w, int(g["c0"]) + (g["ys"] as PackedFloat32Array).size())
 	w += GMASK_PAD * 2
-	if not merge or w != _gcols:
-		_gcols = w
-		_gvis = PackedFloat32Array()
-		_gvis.resize(w)
-		_gvis.fill(1.0)
-		_gtop = PackedFloat32Array()
-		_gtop.resize(w)
-		_gtop.fill(-INF)
-		_gz0 = PackedFloat32Array()
-		_gz0.resize(w)
-		_gopen = []
-		_gopen.resize(w)
-		for i in w:
-			_gopen[i] = PackedFloat32Array()
-		_gchunks = []
-		_gchunk_top = PackedFloat32Array()
-		_grows = false
+	_gcols = w
+	_gvis = PackedFloat32Array()
+	_gvis.resize(w)
+	_gvis.fill(1.0)
+	_gtop = PackedFloat32Array()
+	_gtop.resize(w)
+	_gtop.fill(-INF)
+	_gz0 = PackedFloat32Array()
+	_gz0.resize(w)
+	_gopen = []
+	_gopen.resize(w)
+	for i in w:
+		_gopen[i] = PackedFloat32Array()
+	_gchunks = []
+	_gchunk_top = PackedFloat32Array()
+	_grows = false
 	for g: Dictionary in _ground:
 		var ys: PackedFloat32Array = g["ys"]
 		for j in ys.size():
@@ -1805,16 +1884,30 @@ static func _in_foot(x: float, z: float, k := 1.0) -> bool:
 
 ## Płyta podłoża (`_ground`): wierzch od przodu bryły do GROUND_Z[-1], przód i boki w dół o GROUND_DROP; runo, kamienie, pniaki i kłody.
 ## Węzły pod `parent` (warstwa świata), nie pod „Front” — ustawienie „Foreground: OFF” chowa pnie, a podłoże zostaje jak reszta terenu.
-static func _build_ground(parent: Node3D, rows: Array, merge := false) -> void:
+static func _build_ground(parent: Node3D, rows: Array) -> void:
 	if _ground.is_empty() or "--nofrontground" in OS.get_cmdline_user_args():      # dev: bez płyty podłoża i runa (porównanie A/B)
 		return
-	_ground_scan(rows, merge)
+	var only := patch_mode == 2
+	var split := patch_mode == 1 and patch_parent != null and not patch_cols.is_empty()
+	_ground_scan(rows)
+	if only:
+		_gchunks = _gchunks_shared.duplicate()           # wersja „po zawale”: kawałki spoza okna z trybu 1, kawałki okna z tej budowy
+		_gchunk_top = _gchunk_top_shared
+	_gchunks_shared = []
+	_gchunk_top_shared = PackedFloat32Array()
 	var mat := Level3D.make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic")   # jak bryła `#`
 	for g: Dictionary in _ground:                         # płyta w kawałkach po GROUND_CHUNK kolumn (wygaszanie miejscowe, `set_camera_y`)
 		var ys: PackedFloat32Array = g["ys"]
 		var i := 0
 		while i < ys.size():
 			var j := mini(i + GROUND_CHUNK, ys.size())
+			# kawałek w oknie łatki: jego kolumny albo sąsiednie (ściana boku idzie do wierzchu sąsiada) zmienia zawał
+			var hit := false
+			for c in range(int(g["c0"]) + i - 1, int(g["c0"]) + j + 1):
+				hit = hit or patch_cols.has(c)
+			if only and not hit:
+				i = j
+				continue
 			var sub := g.duplicate()
 			sub["c0"] = int(g["c0"]) + i
 			sub["ys"] = ys.slice(i, j)
@@ -1830,7 +1923,7 @@ static func _build_ground(parent: Node3D, rows: Array, merge := false) -> void:
 			mi.material_override = mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.set_meta("gc", Vector2i(int(sub["c0"]), int(g["c0"]) + j - 1))
-			parent.add_child(mi)
+			(patch_parent if split and hit else parent).add_child(mi)
 			var top := -INF
 			var pit := 0
 			for y in (sub["ys"] as PackedFloat32Array):
@@ -1839,12 +1932,19 @@ static func _build_ground(parent: Node3D, rows: Array, merge := false) -> void:
 					pit = 1                                      # dno dołka przed szybem (`_span` zszedł pod wiersz pasa)
 			_gchunks.append(Vector3i(int(sub["c0"]), int(g["c0"]) + j - 1, pit))
 			_gchunk_top.append(top)
+			if split and not hit:
+				_gchunks_shared.append(_gchunks[-1])
+				_gchunk_top_shared.append(top)
 			i = j
 	_ground_cover(parent)
-	_build_front_stream(parent)
-	_build_bogs(parent, rows)
-	_build_hills(parent, mat)
-	for c in parent.get_children():
+	if not only:
+		_build_front_stream(parent)
+		_build_bogs(parent, rows)
+		_build_hills(parent, mat)
+	var nodes: Array = parent.get_children()
+	if split:
+		nodes.append_array(patch_parent.get_children())
+	for c in nodes:
 		if not String(c.name).begins_with("FrontGround_") or not c is GeometryInstance3D:
 			continue
 		var gi := c as GeometryInstance3D
@@ -2137,17 +2237,29 @@ static func _build_floors(parent: Node3D, front: Array, rows: Array) -> void:
 ## Runo na podłożu (karty trawy i paproci jak na bryle, wyższe dalej od bryły — rzut i tak leży poniżej linii podłogi) oraz kamienie,
 ## pniaki i kłody przed pniami. Bez nich w miejscach pod elementami (`_feet`): element pierwszego planu rysuje się nad warstwą świata,
 ## więc trawa przed nasadą pnia wyszłaby za nim.
+## Łatka zawału (`patch_mode`): w trybie 1 wszystko, co stoi w oknie, trafia pod `patch_parent` po tych samych losowaniach; w trybie 2
+## losuje się tylko w oknie, z własnym ziarnem.
 static func _ground_cover(parent: Node3D) -> void:
+	var only := patch_mode == 2
+	var split := patch_mode == 1 and patch_parent != null and not patch_cols.is_empty()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 0x6D0F
+	rng.seed = 0x6D0F if not only else 0x6D0F ^ 0x2E2
 	var xf := {"grass_a": [], "grass_b": [], "fern_a": []}
+	var win := {"grass_a": [], "grass_b": [], "fern_a": []}     # tryb 1: karta w oknie (równolegle do `xf`)
 	var mxf := {}                                        # model ze skanu → [Transform3D] (runo z modeli; karty tylko bez modeli)
+	var mxf_win := {}                                    # tryb 1: runo z modeli w oknie (wersja „przed”)
 	var models := not Level3D.model_mesh(String(GRASS_MODELS[0])).is_empty()
-	cover_tops = PackedVector2Array()
+	if not only:
+		cover_tops = PackedVector2Array()
 	var z1: float = GROUND_Z[GROUND_Z.size() - 4]
+	var spans: Array = []                                # [pas, x0, x1]: cały pas, w trybie 2 tylko jego części w oknie
 	for g: Dictionary in _ground:
-		var x0: float = g["x0"]
-		var x1: float = g["x1"]
+		for xr: Array in _xr(g):
+			spans.append([g, xr[0], xr[1]])
+	for sp: Array in spans:
+		var g: Dictionary = sp[0]
+		var x0: float = sp[1]
+		var x1: float = sp[2]
 		var zf: float = float(g["z0"]) + 0.04            # przód bryły albo płyty podłogi przekroju
 		var z0 := zf + 0.15
 		for _n in int((x1 - x0) * (GROUND_GRASS_M if models else GROUND_GRASS)):
@@ -2167,9 +2279,10 @@ static func _ground_cover(parent: Node3D) -> void:
 				var t := _plant_xf(nm, Vector3(x, ground_y(x, z), z), h * (0.75 if fern else 1.0), h * 2.4, rng.randf() * TAU)
 				if bog:
 					continue
-				if not mxf.has(nm):
-					mxf[nm] = []
-				(mxf[nm] as Array).append(t)
+				var dst: Dictionary = mxf_win if split and _pwin(x) else mxf
+				if not dst.has(nm):
+					dst[nm] = []
+				(dst[nm] as Array).append(t)
 				cover_tops.append(Vector2(ground_y(x, z) + h, z))
 				continue
 			var kind := "fern_a" if fern else ("grass_a" if rng.randf() < 0.6 else "grass_b")
@@ -2177,18 +2290,23 @@ static func _ground_cover(parent: Node3D) -> void:
 				continue
 			var base := ground_y(x, z) - h * (0.42 if fern else 0.04)
 			(xf[kind] as Array).append(Transform3D(b, Vector3(x, base, z)))
+			(win[kind] as Array).append(split and _pwin(x))
 			cover_tops.append(Vector2(base + h, z))
 	if models:
-		_clump_cover(mxf, rng)
-	Level3D.undergrowth_cards(parent, xf, "FrontGround_", rng)
+		_clump_cover(mxf, mxf_win, rng)
+	Level3D.undergrowth_cards(parent, xf, "FrontGround_", rng, win if split else {}, patch_parent if split else null)
 	_cover_models(parent, mxf, "FrontGround_")
-	tuft_tops = PackedVector2Array()
+	if split:
+		_cover_models(patch_parent, mxf_win, "FrontGround_")
+	if not only:
+		tuft_tops = PackedVector2Array()
 	if models:
 		_grass_tufts(parent, rng, z1)
 	var k := 0
-	for g: Dictionary in _ground:
-		var x := float(g["x0"]) + rng.randf_range(3.0, 9.0)
-		while x < float(g["x1"]) - 2.0:
+	for sp: Array in spans:
+		var g: Dictionary = sp[0]
+		var x := float(sp[1]) + rng.randf_range(3.0, 9.0)
+		while x < float(sp[2]) - 2.0:
 			var z := rng.randf_range(maxf(PROP_Z.x, float(g["z0"]) + 1.2), PROP_Z.y)
 			var pname: String = GROUND_PROPS[k % GROUND_PROPS.size()]
 			k += 1
@@ -2210,16 +2328,20 @@ static func _ground_cover(parent: Node3D) -> void:
 					ry += PI * 0.5                               # model sągu ma polana wzdłuż z — czołem do kamery stał jak słupek
 				var b := Basis(Vector3.UP, ry).scaled(Vector3(s, s * (0.7 if pname.begins_with("rock") else 1.0), s))
 				var y := ground_y(x, z) - (0.08 if pname in ["tree_log", "trunk_big"] else 0.05) - (b * ab.position).y
-				var prop := MeshInstance3D.new()
-				prop.name = "FrontGround_%s_%d" % [pname, roundi(x)]
-				prop.mesh = mm[0]
-				prop.transform = Transform3D(b, Vector3(x, y, z)) * local
-				prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				parent.add_child(prop)
+				# łatka zawału: rekwizyt, którego podłoże albo sprawdzenie równości (`level_at`) sięga okna, należy do wersji
+				var inwin := _pwin_range(x - maxf(size * 0.6, FOOT.x * 0.6), x + maxf(size * 0.6, FOOT.x * 0.6))
+				if not only or inwin:
+					var prop := MeshInstance3D.new()
+					prop.name = "FrontGround_%s_%d" % [pname, roundi(x)]
+					prop.mesh = mm[0]
+					prop.transform = Transform3D(b, Vector3(x, y, z)) * local
+					prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					(patch_parent if split and inwin else parent).add_child(prop)
 			x += rng.randf_range(PROP_STEP.x, PROP_STEP.y)
 	# brzeg bagna: pokrzywy i trawa przy bokach i z przodu plamy (`_mud`) — brzeg kałuży zarasta jak w niecce w płaszczyźnie gry;
 	# trzcina (model „reeds”) odrzucona przy akceptacji assetów 2026-11-09, zostaje tylko bez modeli ze skanów
 	var bank := {}
+	var bank_win := {}
 	for m: Vector3 in _mud:
 		for spot: Vector2 in [Vector2(m.x - 0.7, 2.0), Vector2(m.y + 0.7, 2.4), Vector2(m.x - 0.4, 3.6), Vector2(m.y + 0.3, 3.9), Vector2((m.x + m.y) * 0.5 + rng.randf_range(-1.0, 1.0), 4.3)]:
 			var yg := ground_y(spot.x, spot.y)
@@ -2231,11 +2353,12 @@ static func _ground_cover(parent: Node3D) -> void:
 				var hmax := 0.3 + 0.12 * (p.z - zf)
 				var nm := String(GRASS_MODELS[3 + rng.randi() % 3] if j == 0 else GRASS_MODELS[rng.randi() % GRASS_MODELS.size()])
 				if models:
-					if not bank.has(nm):
-						bank[nm] = []
 					var pxf := _plant_xf(nm, Vector3(p.x, ground_y(p.x, p.z), p.z), minf(rng.randf_range(0.5, 0.8), hmax), 1.2, rng.randf() * TAU)
-					if _bog_k(p.x, p.z) < 0.3:                  # bok błota od strony koryta leży w bagnie (`Level3D.bogs`)
-						(bank[nm] as Array).append(pxf)
+					if _bog_k(p.x, p.z) < 0.3 and (not only or _pwin(p.x)):     # bok błota od strony koryta leży w bagnie (`Level3D.bogs`)
+						var dst: Dictionary = bank_win if split and _pwin(p.x) else bank
+						if not dst.has(nm):
+							dst[nm] = []
+						(dst[nm] as Array).append(pxf)
 	# brzeg bagna przy korycie: kępy wzdłuż dalszego brzegu, od przodu bryły do końca bagna (`Level3D.bog_far`)
 	for b: Dictionary in Level3D.bogs:
 		var bz := Level3D.DEPTH_FRONT + 0.5
@@ -2248,14 +2371,19 @@ static func _ground_cover(parent: Node3D) -> void:
 				var nm := String(GRASS_MODELS[3 + rng.randi() % 3] if j == 0 else GRASS_MODELS[rng.randi() % GRASS_MODELS.size()])
 				var hh := minf(rng.randf_range(0.5, 0.8), 0.3 + 0.12 * (p.z - zf))
 				var rot := rng.randf() * TAU
-				if models and yg > -INF and Level3D.bog_k(p.x, p.z) < 0.25:
-					if not bank.has(nm):
-						bank[nm] = []
-					(bank[nm] as Array).append(_plant_xf(nm, Vector3(p.x, yg, p.z), hh, 1.2, rot))
+				if models and yg > -INF and Level3D.bog_k(p.x, p.z) < 0.25 and (not only or _pwin(p.x)):
+					var dst: Dictionary = bank_win if split and _pwin(p.x) else bank
+					if not dst.has(nm):
+						dst[nm] = []
+					(dst[nm] as Array).append(_plant_xf(nm, Vector3(p.x, yg, p.z), hh, 1.2, rot))
 			bz += rng.randf_range(0.6, 1.0)
 	if models:
 		_cover_models(parent, bank, "FrontGround_bank_")
+		if split:
+			_cover_models(patch_parent, bank_win, "FrontGround_bank_")
 		return
+	if only:
+		return                                           # trzcina bez modeli ze skanów: tylko w trybie 0 i 1 (stoi przy bagnach, nie w oknie)
 	var rm := Level3D.model_mesh("reeds")
 	if not rm.is_empty():
 		var local: Transform3D = rm[1]
@@ -2280,7 +2408,10 @@ static func _ground_cover(parent: Node3D) -> void:
 ## Kępy roślin lasu (`_clumps`) jako runo z modeli w warstwie świata: naturalna wysokość (CLUMP_PLANTS), przycięta zasadą rzutu
 ## (z kamery 5,3 m nad podłogą wierzch pod linią stóp: 0,3 + 0,2 m na metr od przodu bryły); paproć obok pnia — z boku, nie przed nim
 ## (pień w pierwszym planie rysuje się nad warstwą świata).
-static func _clump_cover(mxf: Dictionary, rng: RandomNumberGenerator) -> void:
+## Łatka zawału: w trybie 1 roślina w oknie trafia do `mxf_win`, w trybie 2 zostają tylko rośliny w oknie.
+static func _clump_cover(mxf: Dictionary, mxf_win: Dictionary, rng: RandomNumberGenerator) -> void:
+	var only := patch_mode == 2
+	var split := patch_mode == 1 and patch_parent != null and not patch_cols.is_empty()
 	for cl: Array in _clumps:
 		var kind := String(cl[2])
 		for grp: Array in CLUMP_PLANTS[kind]:
@@ -2303,11 +2434,12 @@ static func _clump_cover(mxf: Dictionary, rng: RandomNumberGenerator) -> void:
 				if Level3D.model_mesh(nm).is_empty():
 					continue
 				var rot := rng.randf() * TAU
-				if _bog_k(x, z) > 0.3:                       # bagno przy korycie: po losowaniach (`_wet_nobog_k`)
+				if _bog_k(x, z) > 0.3 or (only and not _pwin(x)):   # bagno przy korycie: po losowaniach (`_wet_nobog_k`)
 					continue
-				if not mxf.has(nm):
-					mxf[nm] = []
-				(mxf[nm] as Array).append(_plant_xf(nm, Vector3(x, yg, z), h, h * 2.2, rot))
+				var dst: Dictionary = mxf_win if split and _pwin(x) else mxf
+				if not dst.has(nm):
+					dst[nm] = []
+				(dst[nm] as Array).append(_plant_xf(nm, Vector3(x, yg, z), h, h * 2.2, rot))
 				cover_tops.append(Vector2(yg + h, z))
 
 
@@ -2319,10 +2451,17 @@ static func _grass_tufts(parent: Node3D, rng: RandomNumberGenerator, z1: float) 
 	var noise := FastNoiseLite.new()
 	noise.seed = 11
 	noise.frequency = 0.18
+	var split := patch_mode == 1 and patch_parent != null and not patch_cols.is_empty()
 	var chunks := {}
+	var chunks_win := {}                                 # łatka zawału, tryb 1: kępki w oknie (wersja „przed”)
+	var spans: Array = []                                # [pas, x0, x1]: w trybie 2 tylko części pasa w oknie (`_xr`)
 	for g: Dictionary in _ground:
-		var x0: float = g["x0"]
-		var x1: float = g["x1"]
+		for xr: Array in _xr(g):
+			spans.append([g, xr[0], xr[1]])
+	for sp: Array in spans:
+		var g: Dictionary = sp[0]
+		var x0: float = sp[1]
+		var x1: float = sp[2]
 		var zf: float = float(g["z0"]) + 0.04
 		for _n in int((x1 - x0) * maxf(z1 - zf, 0.0) * TUFTS_M2):
 			var x := rng.randf_range(x0, x1)
@@ -2342,9 +2481,10 @@ static func _grass_tufts(parent: Node3D, rng: RandomNumberGenerator, z1: float) 
 			var tc := Color(rng.randf(), clampf(rng.randf() * 1.4 - 0.6, 0.0, 1.0) * 0.8, 0.0, 1.0)
 			if bog:
 				continue
-			if not chunks.has(c):
-				chunks[c] = []
-			(chunks[c] as Array).append([tx, tc])
+			var dst: Dictionary = chunks_win if split and _pwin(x) else chunks
+			if not dst.has(c):
+				dst[c] = []
+			(dst[c] as Array).append([tx, tc])
 			tuft_tops.append(Vector2(y + h, z))
 	if _grass_mat == null:
 		_grass_mat = ShaderMaterial.new()
@@ -2354,22 +2494,21 @@ static func _grass_tufts(parent: Node3D, rng: RandomNumberGenerator, z1: float) 
 		Level3D._wind_models.append(_grass_mat)
 	_grass_mat.set_shader_parameter("amp", Level3D._wind.x)
 	_grass_mat.set_shader_parameter("lean", Level3D._wind.y)
-	for c: int in chunks:
-		var list: Array = chunks[c]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = _tuft_mesh()
-		mm.instance_count = list.size()
-		for i in list.size():
-			mm.set_instance_transform(i, list[i][0])
-			mm.set_instance_custom_data(i, list[i][1])
-		var mi := MultiMeshInstance3D.new()
-		mi.name = "FrontGround_tufts_%d" % c
-		mi.multimesh = mm
-		mi.material_override = _grass_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(mi)
+	for part in [[chunks, parent], [chunks_win, patch_parent]]:
+		var chs: Dictionary = part[0]
+		for c: int in chs:
+			var list: Array = chs[c]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = _tuft_mesh()
+			Level3D.fill_multimesh(mm, list.map(func(e: Array) -> Transform3D: return e[0]), list.map(func(e: Array) -> Color: return e[1]))
+			var mi := MultiMeshInstance3D.new()
+			mi.name = "FrontGround_tufts_%d" % c
+			mi.multimesh = mm
+			mi.material_override = _grass_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			(part[1] as Node3D).add_child(mi)
 
 
 ## Kępka trawy (wysokość 1 m, skalowana w egzemplarzu): 9 liści od nasady — środkowe prawie pionowe, zewnętrzne odchylone i mocniej
@@ -2465,9 +2604,7 @@ static func _cover_models(parent: Node3D, xf: Dictionary, prefix: String) -> voi
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.mesh = Level3D.model_mesh(nm)[0]
-			mm.instance_count = list.size()
-			for i in list.size():
-				mm.set_instance_transform(i, list[i])
+			Level3D.fill_multimesh(mm, list)
 			var mi := MultiMeshInstance3D.new()
 			mi.name = "%s%s_%d" % [prefix, nm, c]
 			mi.multimesh = mm
