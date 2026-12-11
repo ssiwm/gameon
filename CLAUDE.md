@@ -44,6 +44,7 @@ godot --headless --path prototype -- --host --mission=z1_m2 --mimicseed=5 --mimi
 godot --headless --path prototype -- --host --mission=z1_m2 --destructiontest --autoquit=240  # zniszczalne elementy (DESTRUCTION_PLAN.md D0)
 godot --headless --path prototype -- --host --nobot --mission=t_dig --digtest --autoquit=400  # strefy wydobycia (DESTRUCTION_PLAN.md D5) na…
 godot --headless --path prototype -- --host --nobot --mission=z1_m1 --tapetest --autoquit=60  # taśmy (DIG_LOOT_PLAN.md K4, tapes.gd)
+godot --path prototype -- --host --nobot --mission=z1_m2 --collapseviewtest --autoquit=300  # zawał i powrót w widoku 3D (COLLAPSE_LOAD_PLAN.md E1) — okno, override.cfg; CI: xvfb
 godot --headless --path prototype -- --host --nobot --mission=z1_m1 --dragtest --autoquit=40  # porwanie przez Żercę w obrazie: ofiara za nim, stopami do niego, płynnie…
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --geodetest --autoquit=40  # geody z żyły (DIG_LOOT_PLAN.md K4, `Scrap.geodes`)
 godot --headless --path prototype -- --host --mission=z1_m1 --resulttest --autoquit=60  # raport po akcji (RESULTS_PLAN.md)

@@ -142,8 +142,16 @@ var _players: Node2D
 var _vp_bg: SubViewport
 var _vp_fg: SubViewport
 var _world: Node3D
-var _geo: Node3D
+var _geo: Node3D                        ## świat mapy: środowisko (księżyc, kontra, błysk), węzły dokładane w grze i wersje świata z wierszy mapy (`_worlds`)
 var _geo_key := ""
+## Wersje świata tej mapy: klucz geometrii (`_world_key`) → stan z `_build_world` („root” = węzeł pod `_geo`). Zwykła mapa ma jedną, mapa
+## z zawałem w danych (`COLLAPSE`: finał 1.1, nadawanie 1.2) dwie — przed i po — zbudowane razem pod planszą, bo budowa w chwili zawału
+## zamrażała grę (1.1: 7 s). Zawał i powrót do mapy sprzed niego (wipe, ta sama misja drugi raz) tylko przełączają widoczność
+## (`_use_world`, COLLAPSE_LOAD_PLAN.md E1). Do 1.7.839 zawał zwalniał wszystko pod `_geo`: do końca misji nie było księżyca, błysku
+## burzy ani mgły z pogody, a powrót budował świat od nowa na oczach gracza.
+var _worlds := {}
+var _shown := {}                        ## stan widocznej wersji
+var world_builds := 0                   ## ile razy świat powstał od zera (test: zawał i powrót niczego nie budują)
 ## Zasłona wczytywania (interfejs, nie świat): nowa mapa buduje się w jednej klatce przez kilka sekund (pomiar 2026-10-27, pusty profil,
 ## i9 + RTX 3080: 1.1 ok. 6 s, kryjówka ok. 4,4 s), a obraz stał wtedy zamrożony w pół ruchu. Teraz najpierw rysuje się czarna plansza,
 ## budowa idzie w następnej klatce, a plansza znika po CURTAIN_FRAMES klatkach i CURTAIN_HOLD s od budowy (doczytują się wtedy modele).
@@ -157,6 +165,7 @@ var _curtain_left := 0.0
 var _load_t0 := 0                       ## Time.get_ticks_usec() wejścia planszy; 0 = nic się nie wczytuje
 var _load_from := ""                    ## skąd: poprzednia mapa albo „menu” (świata jeszcze nie było)
 var _load_steps := {}                   ## krok budowy (`_build_steps`) / etap rozgrzewki („warmN”) → ms
+var _load_after := 0.0                  ## ms budowy drugiej wersji świata („po zawale”), z klatkami między krokami — poza `_load_steps`
 ## Bez mapy sesji świat 3D nie powstaje (START_FLOW_PLAN.md E1). Do 1.7.824 widok budował za menu domyślną mapę poziomu (1.1) pod
 ## planszą — ok. 8 s czarnego ekranu przy każdym uruchomieniu, a kto zaczynał w kryjówce, czekał potem drugi raz. Wstrzymanie zdejmuje
 ## plansza przed zmianą mapy (`pre_curtain`, host) albo mapa od serwera (`want_world`, klient). Bez planszy (zrzuty, pomiary, narzędzia
@@ -193,9 +202,6 @@ static func _curtain_allowed() -> bool:
 			return false
 	var engine_args := OS.get_cmdline_args()
 	return not (engine_args.has("-s") or engine_args.has("--script") or engine_args.has("--write-movie"))
-var _geo_alt: Node3D = null                 ## ukryta geometria mapy po zawale (budowana razem z mapą; zawał tylko ją podmienia — bez ok. 0,6 s przestoju)
-var _geo_alt_key := ""
-var _geo_alt_state := {}
 var _rows: Array = []                    ## wiersze bieżącej mapy (rozbryzgi od kroków: rodzaj cieczy pod stopami)
 var _splash := {}                        ## id węzła (gracz / wróg) → CPUParticles3D rozbryzgu
 var _drop_shaders := {}                  ## [billboard, cieniowany] → Shader kropel z podłogą (`DROP_SHADER`)
@@ -404,9 +410,7 @@ func setup(level: Node2D, players: Node2D) -> void:
 	_cam_b.cull_mask = LAYER_ACTORS | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE   # pierwszy plan (front3d.gd) w obrazie graczy: przed nimi z testem głębi
 	_cam_b.current = true
 	_vp_fg.add_child(_cam_b)
-	_geo = Node3D.new()
-	_geo.name = "Geometry"
-	_world.add_child(_geo)
+	_new_geo()
 	Settings.changed.connect(_apply_brightness)
 	Settings.changed.connect(func() -> void: Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0))
 	# szczątki wczytane z góry: przy pierwszym zabójstwie w sesji modele (z teksturami) wczytywały się synchronicznie — przestój ok. 0,3–0,4 s
@@ -1067,6 +1071,7 @@ func _show_curtain(key: String) -> void:
 		_load_t0 = Time.get_ticks_usec()
 		_load_from = "menu" if _geo_key == "" else _geo_key.get_slice(":", 0)
 		_load_steps = {}
+		_load_after = 0.0
 	if OS.is_stdout_verbose():
 		print("[LOAD-CURTAIN] on (%s)" % key.get_slice(":", 0))
 
@@ -1144,8 +1149,8 @@ func _load_report() -> void:
 	for k in keys.slice(0, 3):
 		top[k] = roundi(float(_load_steps[k]))
 	var map_id := String(_level.get("map_id"))
-	SessionLog.load_done(map_id, _load_from, s, top)
-	print("[LOAD] %s <- %s %.2f s %s" % [map_id, _load_from, s, str(top)])
+	SessionLog.load_done(map_id, _load_from, s, top, roundi(_load_after))
+	print("[LOAD] %s <- %s %.2f s %s%s" % [map_id, _load_from, s, str(top), ", po zawale %.0f ms" % _load_after if _load_after > 0.0 else ""])
 
 ## Dev (--loadshot=PLIK): zrzut okna 1 s po zejściu planszy i koniec — obraz świata zbudowanego krokami pod planszą (zwykłe --shot
 ## buduje wszystko w jednej klatce, bez planszy). CI: krok zrzutów pod xvfb.
@@ -1163,30 +1168,90 @@ func _sync_geometry() -> void:
 	var rows: Array = _level.get("_map")
 	if rows == null or rows.is_empty():
 		return
-	var key := "%s:%d:%s" % [String(_level.get("map_id")), str(rows).hash(), str(get_tree().get_first_node_in_group("handcar") != null)]
+	var key := _world_key(rows)
 	if key == _geo_key:
 		return
-	var new_map := _geo_key == "" or _geo_key.get_slice(":", 0) != String(_level.get("map_id"))
-	if new_map and curtain_enabled and _curtain_key != key:
+	if _worlds.has(key):                                  # zawał z danych mapy albo powrót do mapy sprzed niego
+		var rows0 := _rows
+		_use_world(key)
+		_free_buried(rows0)
+		return
+	if curtain_enabled and (_curtain_key != key or not curtain_up()):      # nowa mapa, a także każda inna przebudowa tej samej: nie na widoku
 		_show_curtain(key)
 		_geo_t = 0.0                                      # budowa w następnej klatce — ta jeszcze narysuje planszę
 		return
 	_geo_key = key
 	_span_map = ""
-	for ch in _geo.get_children():
-		ch.queue_free()
+	_new_geo()
 	_warm_destruction("hitfx")                            # odpryski i ślady po kulach (D4) pod planszą, nie przy pierwszym strzale
-	if _geo_alt != null and is_instance_valid(_geo_alt) and key == _geo_alt_key:
-		# zawał (finał 1.1): gotowa geometria „po zawale” przechodzi do sceny; środowisko i kamery zostają
-		for ch in _geo_alt.get_children():
-			ch.reparent(_geo, false)
-		_geo_alt.queue_free()
-		_geo_alt = null
-		_set_static_lists(_geo_alt_state["lists"])
-		_apply_geo_state(_geo_alt_state)
-		return
-	_drop_geo_alt()
-	_rebuild_geometry(rows, curtain_enabled and _curtain_key == key)
+	_rebuild_geometry(rows, curtain_enabled)
+
+## Klucz wersji świata: mapa, wiersze i drezyna (koryto toru, `_rail_span`).
+func _world_key(rows: Array) -> String:
+	return "%s:%d:%s" % [String(_level.get("map_id")), str(rows).hash(), str(get_tree().get_first_node_in_group("handcar") != null)]
+
+## Pusty świat: nowy węzeł zamiast czyszczenia starego. Zwalniane dzieci stoją w drzewie do końca klatki, więc światła nowej mapy budowane
+## w tej samej klatce pod starym węzłem dostawałyby inne nazwy i pogoda by ich nie znajdowała.
+func _new_geo() -> void:
+	if _geo != null and is_instance_valid(_geo):
+		_geo.name = "GeometryOld"
+		_geo.queue_free()
+	_worlds = {}
+	_shown = {}
+	_geo = Node3D.new()
+	_geo.name = "Geometry"
+	_world.add_child(_geo)
+
+## Węzeł widocznej wersji świata (kafle, las, pogoda; środowisko i węzły dokładane w grze leżą wprost w `_geo`) albo null.
+func world_root() -> Node3D:
+	var root = _shown.get("root")
+	return root as Node3D if root != null and is_instance_valid(root) else null
+
+## Węzeł widocznej wersji świata po nazwie (z `_build_world`) albo null.
+func _world_node(nm: String) -> Node:
+	var root := world_root()
+	return root.get_node_or_null(nm) if root != null else null
+
+## Węzły widocznej wersji świata o nazwie z przedrostkiem — lista liczona raz na wersję (`_sync_weather` pyta o trzy co klatkę, a 1.1 ma ich
+## ok. 580).
+func _world_nodes(prefix: String) -> Array:
+	var root := world_root()
+	if root == null:
+		return []
+	var named: Dictionary = _shown["named"]
+	if not named.has(prefix):
+		named[prefix] = root.get_children().filter(func(n: Node) -> bool: return String(n.name).begins_with(prefix))
+	return named[prefix]
+
+## Pokazuje wersję świata `key`: widoczność, stan statyczny builders i stan widoku. Niczego nie buduje ani nie zwalnia.
+func _use_world(key: String) -> void:
+	_geo_key = key
+	_span_map = ""
+	_shown = _worlds[key]
+	for k: String in _worlds:
+		_show_world(_worlds[k]["root"], k == key)
+	_set_static_lists(_shown["lists"])
+	Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)      # ustawienie i język mogły się zmienić, gdy ta wersja była ukryta
+	Level3D.relocalize_decals()
+	_apply_geo_state(_shown)
+	if curtain_up() and _curtain_key != PRE_CURTAIN_KEY:
+		_curtain_key = key                                # zawał przyszedł w trakcie wczytywania: plansza czeka na świat, który widać
+
+func _show_world(root: Node3D, on: bool) -> void:
+	root.visible = on
+	root.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+
+## Po podmianie wersji świata węzły dołożone w grze (plamy krwi, resztki przegród, znaki stref) zostają — poza tymi w kaflach, które były
+## wolne w wierszach `rows0`, a teraz są skałą.
+func _free_buried(rows0: Array) -> void:
+	for n in _geo.get_children():
+		if not n is Node3D:
+			continue
+		var at := (n as Node3D).position
+		var c := floori(at.x / Level3D.T)
+		var r := floori(-(at.y + 0.05) / Level3D.T)               # węzeł stojący na podłodze: kafel nad nią
+		if Level3D.is_solid_ch(Level3D._ch(_rows, c, r)) and not Level3D.is_solid_ch(Level3D._ch(rows0, c, r)):
+			n.queue_free()
 
 ## Środowisko, kamery i świat mapy od zera. `spread`: kroki świata po jednym na klatkę (pod planszą wczytywania); bez planszy (zrzuty,
 ## pomiary, nagrania) — wszystko w tej klatce, jak dawniej.
@@ -1213,24 +1278,33 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	env_b.fog_enabled = false
 	_cam_b.environment = env_b
 	_apply_brightness()
-	# mapa z zawałem w danych (finał 1.1): geometria „po zawale” od razu, w czasie wczytywania (ukryta, bez przetwarzania)
+	# mapa z zawałem w danych: obie wersje świata od razu, w czasie wczytywania (jedna ukryta, bez przetwarzania). Także wtedy, gdy zawał
+	# już był (gracz dołączył po nim): powrót do mapy sprzed zawału też ma być gotowy
+	var key := _geo_key
+	var todo: Array = [rows]
 	var cr = _level.get("collapse_rects")
-	var with_alt: bool = cr is Array and not (cr as Array).is_empty() and (_level.get("_blocks") as Array).is_empty() and _level.has_method("rows_after")
-	var split := lerpf(PROG_BUILD.x, PROG_BUILD.y, 0.8) if with_alt else PROG_BUILD.y      # postęp: świat „po zawale” to ostatnie 20% budowy
-	_apply_geo_state(await _build_world(_geo, rows, hub, spread, Vector2(PROG_BUILD.x, split)))
-	if with_alt:
+	if cr is Array and not (cr as Array).is_empty() and _level.has_method("rows_before"):
+		var before: Array = _level.call("rows_before")
 		var after: Array = _level.call("rows_after", cr)
-		if after != rows:
-			_geo_alt = Node3D.new()
-			_geo_alt.name = "GeometryAfterCollapse"
-			_geo_alt.visible = false
-			_geo_alt.process_mode = Node.PROCESS_MODE_DISABLED
-			_world.add_child(_geo_alt)
-			var keep := _static_lists()                      # builders zapisują materiały wiatru / mgły i trzciny statycznie — widoczna mapa zostaje przy swoich
-			_geo_alt_state = await _build_world(_geo_alt, after, hub, spread, Vector2(split, PROG_BUILD.y))
-			_geo_alt_state["lists"] = _static_lists()
-			_set_static_lists(keep)
-			_geo_alt_key = "%s:%d:%s" % [String(_level.get("map_id")), str(after).hash(), str(get_tree().get_first_node_in_group("handcar") != null)]
+		if before != after and (rows == before or rows == after):
+			todo = [before, after]
+	var keys := todo.map(_world_key)
+	var split := lerpf(PROG_BUILD.x, PROG_BUILD.y, 0.8) if todo.size() > 1 else PROG_BUILD.y      # postęp: świat „po zawale” to ostatnie 20% budowy
+	for i in todo.size():
+		var root := Node3D.new()
+		root.name = "World" if i == 0 else "WorldAfterCollapse"
+		_show_world(root, keys[i] == key)
+		_geo.add_child(root)
+		var t0 := Time.get_ticks_usec()
+		var st: Dictionary = await _build_world(root, todo[i], hub, spread, Vector2(PROG_BUILD.x, split) if i == 0 else Vector2(split, PROG_BUILD.y), i > 0)
+		if i > 0:
+			_load_after = float(Time.get_ticks_usec() - t0) / 1000.0
+		st["root"] = root
+		st["named"] = {}
+		st["lists"] = _static_lists()                        # builders zapisują materiały wiatru, mgły i napisów statycznie — każda wersja ma swoje
+		_worlds[keys[i]] = st
+	world_builds += 1
+	_use_world(key)
 	_spawn_burst_until = _life + 1.5                      # nowa mapa: wrogowie mapy powstają razem z nią (pod planszą, zaraz po świecie)
 	# po jednym niewidocznym obłoczku zwykłym i cieniowanym przy budowie mapy: wariant shadera cząstek powstaje przy pierwszym użyciu materiału
 	# (9–18 ms), a wspólny materiał (`_burst_material`) trzyma go do końca sesji — pierwszy pyłek przy ciosie w rój ćm nie zacina klatki
@@ -1241,32 +1315,30 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	_building = false
 	_geo_t = 0.0                                          # w trakcie budowy klucz mógł się zmienić (zawał, inna mapa) — sprawdź od razu
 
-## Statyczne listy builders (materiały wiatru kart lasu i runa, materiały konstrukcji tła pod mgłę, punkty trzcin) — należą do jednej geometrii naraz.
+## Statyczne listy builders (materiały wiatru kart lasu i runa, materiały konstrukcji tła pod mgłę, punkty trzcin, napisy na ścianach,
+## pierwszy plan) — należą do jednej wersji świata naraz.
 func _static_lists() -> Dictionary:
-	return {"cards": Level3D._wind_cards.duplicate(), "grass": Level3D._wind_grass.duplicate(), "reeds": Level3D.reed_spots, "bd": Backdrop3D._mats.duplicate()}
+	return {"cards": Level3D._wind_cards.duplicate(), "grass": Level3D._wind_grass.duplicate(), "reeds": Level3D.reed_spots, "bd": Backdrop3D._mats.duplicate(),
+		"decals": Level3D._decal_mats, "front": Front3D.world_state()}
 
 func _set_static_lists(l: Dictionary) -> void:
 	Level3D._wind_cards = l["cards"]
 	Level3D._wind_grass = l["grass"]
 	Level3D.reed_spots = l["reeds"]
 	Backdrop3D._mats = l["bd"]
+	Level3D._decal_mats = l["decals"]
+	Front3D.use_world_state(l["front"])
 	for m in Level3D._wind_cards + Level3D._wind_grass:                 # wiatr mógł się zmienić od zbudowania tej geometrii
 		(m as ShaderMaterial).set_shader_parameter("amp", Level3D._wind.x)
 		(m as ShaderMaterial).set_shader_parameter("lean", Level3D._wind.y)
 
-func _drop_geo_alt() -> void:
-	if _geo_alt != null and is_instance_valid(_geo_alt):
-		_geo_alt.queue_free()
-	_geo_alt = null
-	_geo_alt_key = ""
-	_geo_alt_state = {}
-
 ## Geometria mapy z wierszy `rows` pod węzłem `root` (teren, kładki, ciecze, dekale, runo, dekoracje, las, tło, mgła); zwraca stan widoku z niej
-## wyliczony (`_apply_geo_state`). Bez środowiska i kamer — te ustawia `_sync_geometry` raz na mapę.
-func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog := Vector2(-1.0, -1.0)) -> Dictionary:
+## wyliczony (`_apply_geo_state`). Bez środowiska i kamer — te ustawia `_rebuild_geometry` raz na mapę. `second`: druga wersja świata tej samej
+## mapy (po zawale) — pierwszy plan łączy maskę podłoża obu, a czas kroków nie wchodzi do `_load_steps`.
+func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog := Vector2(-1.0, -1.0), second := false) -> Dictionary:
 	rows = Level3D.sky_edges(rows)                         # bez ściany świata nad gruntem na krawędziach mapy (tylko widok)
 	var verbose := OS.is_stdout_verbose()
-	var steps := _build_steps(root, rows, hub)
+	var steps := _build_steps(root, rows, hub, second)
 	var total := 0.0
 	for step in steps:
 		total += float(STEP_W.get(step[0], 1.0))
@@ -1277,7 +1349,7 @@ func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog :=
 		var ms := (Time.get_ticks_usec() - t0) / 1000.0
 		if verbose:
 			print("[V3D-BUILD] %s %.0f ms" % [step[0], ms])
-		if _load_t0 != 0:
+		if _load_t0 != 0 and not second:
 			_load_steps[step[0]] = float(_load_steps.get(step[0], 0.0)) + ms
 		done += float(STEP_W.get(step[0], 1.0))
 		if spread and prog.x >= 0.0 and curtain_up():
@@ -1352,7 +1424,7 @@ func _front_tick(delta: float) -> void:
 	Front3D.update(pts, -ctr.y * PX, frame_h, Settings.front_idx)
 
 ## Kroki `_build_world` w kolejności (nazwa do pomiaru, wywołanie). Kolejność ma znaczenie: ciecze potrzebują strumieni, las — dna lasu itd.
-func _build_steps(root: Node3D, rows: Array, hub: bool) -> Array:
+func _build_steps(root: Node3D, rows: Array, hub: bool, second := false) -> Array:
 	var span := _rail_span()
 	var trench := {}
 	if not span.is_empty():
@@ -1409,7 +1481,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool) -> Array:
 			if _level.has_method("dig_zones"):
 				for dz in _level.dig_zones():
 					ents.append_array(dz.entrances())          # zawał (G5): oba czoła
-			Front3D.build(root, front, front_skip, Settings.quality_idx == 0, rows, Front3D.dig_blocks(ents))
+			Front3D.build(root, front, front_skip, Settings.quality_idx == 0, rows, Front3D.dig_blocks(ents), second)
 			Front3D.build_walls(root)                      # ściany przekroju do SHELL_Z (F3; poza ustawieniem „Foreground”)
 			Front3D.build_cut_cols(root, rows)             # słupy przekroju budynków 3D: gasną na sylwetkach jak ściany przekroju
 			Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)],
@@ -9209,7 +9281,7 @@ func _sync_weather(delta: float) -> void:
 	# mgła i księżyc
 	var fogk := k * (0.55 + 0.45 * wi) * (0.45 + 0.55 * sky) if id == "fog" else (k * 0.25 * sky * wi if raining else 0.0)      # mgła falami siły frontu
 	var lowq := Settings.quality_idx == 0
-	var fv := _geo.get_node_or_null("FogVolume") as FogVolume
+	var fv := _world_node("FogVolume") as FogVolume
 	if fv != null and fv.material is ShaderMaterial:
 		var fm := fv.material as ShaderMaterial
 		# zamglenie bazowe (snopy świateł w powietrzu) zależy od pogody: w noc pogodną powietrze jest czyste, w deszczu lekko zamglone
@@ -9220,8 +9292,8 @@ func _sync_weather(delta: float) -> void:
 		fm.set_shader_parameter("ground", float(FOG_GROUND.get(id, 0.3)) * k)
 		_fog_drift += Vector3(-wdir * (0.006 + 0.03 * wind), 0.0, 0.004) * delta * k      # ławice płyną z wiatrem (wdir +1: w lewo)
 		fm.set_shader_parameter("drift", _fog_drift)
-	for gf in _geo.get_children():                                 # wstęgi mgły przy ziemi (`Level3D.build_ground_fog`)
-		if String(gf.name).begins_with("GroundFog") and gf is MeshInstance3D:
+	for gf in _world_nodes("GroundFog"):                           # wstęgi mgły przy ziemi (`Level3D.build_ground_fog`)
+		if gf is MeshInstance3D:
 			var gm := (gf as MeshInstance3D).material_override as ShaderMaterial
 			if gm != null:
 				if not gf.has_meta("base_density"):
@@ -9233,7 +9305,7 @@ func _sync_weather(delta: float) -> void:
 				var wsp := float(gf.get_meta("base_speed")) * (clampf(float(WeatherClock.WIND_BASE.get(id, 0.5)) / 0.5, 0.3, 3.0) * wdir if id != "" else 1.0)
 				if absf(float(gm.get_shader_parameter("speed")) - wsp) > 0.0001:
 					gm.set_shader_parameter("speed", wsp)
-	var ff := _geo.get_node_or_null("ForestFloor") as MeshInstance3D       # dno lasu (`Level3D.build_forest_floor`) tonie w mgle głębi tylko w mgle
+	var ff := _world_node("ForestFloor") as MeshInstance3D       # dno lasu (`Level3D.build_forest_floor`) tonie w mgle głębi tylko w mgle
 	if ff != null and ff.material_override is BaseMaterial3D:
 		var fog_on := id == "fog" and k > 0.5
 		if (ff.material_override as BaseMaterial3D).disable_fog == fog_on:
@@ -9263,15 +9335,15 @@ func _sync_weather(delta: float) -> void:
 			skm.set_shader_parameter("flash", flash)
 			_sync_bolt(wx, skm, flash, mode, clock)
 	var haze_k := lerpf(1.0, float(CANOPY_HAZE_K.get(id, 1.0)), k)
-	for ch in _geo.get_children():                                 # zamglenie koron (`Level3D.build_canopy_haze`)
-		if String(ch.name).begins_with("CanopyHaze") and ch is MeshInstance3D:
+	for ch in _world_nodes("CanopyHaze"):                          # zamglenie koron (`Level3D.build_canopy_haze`)
+		if ch is MeshInstance3D:
 			((ch as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("strength", haze_k)
 	# wiatr z zegara pogody: te same podmuchy co pochylenie deszczu i dźwięk; pochylenie roślin rośnie z siłą wiatru ponad bryzę, w stronę wiatru
 	var lean := (0.35 + 0.45 * gust) * clampf((wind - 0.5) / 1.4, 0.0, 1.0) * k * wdir
 	Level3D.set_wind(lerpf(0.5, wind, k), lean)
 	var bvis := lerpf(1.0, float(BACKDROP_VIS.get(id, 1.0)), k)
-	for ch in _geo.get_children():                                 # lampki punktów orientacyjnych tła (`backdrop3d.gd`)
-		if String(ch.name).begins_with("BackdropLamp") and ch is MeshInstance3D:
+	for ch in _world_nodes("BackdropLamp"):                        # lampki punktów orientacyjnych tła (`backdrop3d.gd`)
+		if ch is MeshInstance3D:
 			((ch as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("vis", bvis)
 	var rim := _geo.get_node_or_null("MoonRim") as DirectionalLight3D
 	if rim != null:
@@ -9291,7 +9363,7 @@ func _sync_weather(delta: float) -> void:
 		var az := float((wx.get("_bolt") as Dictionary).get("az", 0.3)) if wx.get("_bolt") is Dictionary else 0.3
 		# światło z kierunku błyskawicy (W4): azymut −1..1 (lewo..prawo) obraca źródło wokół pionu, zawsze z głębi lasu ku kamerze
 		bolt.basis = Basis.looking_at(Vector3(-0.75 * az, -0.35, -0.82), Vector3.UP)
-	var shade := _geo.get_node_or_null("FlashShade") as MeshInstance3D
+	var shade := _world_node("FlashShade") as MeshInstance3D
 	if shade != null:
 		shade.visible = flash > 0.001
 		if shade.visible:

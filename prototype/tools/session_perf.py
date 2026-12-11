@@ -85,6 +85,9 @@ def print_loads(loads):
         src_s = ", ".join("%s ×%d" % (k, v) for k, v in sorted(src.items(), key=lambda kv: -kv[1]))
         top = sorted(steps.items(), key=lambda kv: -statistics.median(kv[1]))[:3]
         top_s = ", ".join("%s %.0f" % (k, statistics.median(v)) for k, v in top)
+        after = [r["after_ms"] for r in rows if "after_ms" in r]       # druga wersja świata map z zawałem (od 1.7.840)
+        if after:
+            top_s += "; po zawale %.0f" % statistics.median(after)
         print("%-14s %4d %7.2f %7.2f %7.2f  %-22s %s" % (name, len(rows), statistics.median(secs), pct(secs, 0.75), max(secs), src_s[:22], top_s))
 
 

@@ -669,13 +669,12 @@ func _check_ground(root: Node3D, y_floor: float) -> void:
 	_check(is_equal_approx(float(Front3D._grass_mat.get_shader_parameter("amp")), 1.7), "trawa: set_wind nie dochodzi do kępek")
 	Level3D.set_wind(wind0.x, wind0.y)
 	# kamera pod powierzchnią (`SURF_FADE`; gracz na podłożu: kamera ok. 5,3 m nad nim) bez wierszy mapy: gaśnie cały pas — płyta i runo
-	# (węzły i maska kolumn), pnie przez maskę `gmask`; mapa z zawałem (1.1) buduje świat dwa razy (`GeometryAfterCollapse`): gasną obie kopie
+	# (węzły i maska kolumn), pnie przez maskę `gmask`; mapa z zawałem (1.1, 1.2) ma dwie wersje świata (`second`): gasną obie
 	var fm := Front3D._moon_mats[0] as ShaderMaterial
 	_check(fm.get_shader_parameter("gmask") == Front3D.gmask_tex(), "las: pnie bez maski kolumn podłoża")
 	var r3 := Node3D.new()
-	r3.name = "GeometryAfterCollapse"
 	get_root().add_child(r3)
-	Front3D.build(r3, [{"set": "forest", "c0": 0, "c1": 400, "r0": 0, "r1": 26}], [], false)
+	Front3D.build(r3, [{"set": "forest", "c0": 0, "c1": 400, "r0": 0, "r1": 26}], [], false, [], [], true)
 	Front3D.set_camera_y(y_floor + 1.0, NAN, 20.2, 1.0)
 	var shown := 0
 	var gm_n := 0
