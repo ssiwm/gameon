@@ -1129,10 +1129,16 @@ func _smooth_net_step(mode := "") -> void:
 		str(ok), n, mv, p95, float(sp[sp.size() - 1]), spikes, vmax, lag, float(p.call("net_delay")), float(raw_moved) / n, raw_p95])
 
 const SMOOTH_ENEMY_V := 100.0           ## px/s: prędkość wroga prowadzonego przez test `--smoothnet=enemy`
+const SMOOTH_ENEMY_WALK := 8.0          ## s: tyle host prowadzi wroga — okno pomiaru (2 s) mieści się jeszcze po dwóch przycięciach CI
+const SMOOTH_ENEMY_HITCH := 0.12        ## s: dłuższa przerwa w paczkach albo klatka klienta to przycięcie (krótszą przykrywa bufor z przewidywaniem)
+const SMOOTH_ENEMY_SETTLE := 30         ## tików fizyki (0,5 s) po przycięciu, zanim okno rusza od nowa: obraz przechodzi spóźniony odcinek
 
-## `--smoothnet=enemy` (z1_m1): host wyłącza AI jednego wroga (pierwszy po nazwie) i prowadzi go skryptem 3,5 s w prawo po SMOOTH_ENEMY_V,
-## a stan wysyła jak w grze (`_send_state`: co 0,05 s, ze znacznikiem `LagComp.snap_t()`). Klient przez 2 s ruchu zapisuje co klatkę fizyki
-## pozycję wroga z sieci (`_remote_pos`) i widoczną (net_snaps.gd). Obraz ma iść równo: 5. i 95. centyl prędkości z klatki na klatkę
+## `--smoothnet=enemy` (z1_m1): host wyłącza AI jednego wroga (pierwszy po nazwie) i prowadzi go skryptem SMOOTH_ENEMY_WALK w prawo po
+## SMOOTH_ENEMY_V, a stan wysyła jak w grze (`_send_state`: co 0,05 s, ze znacznikiem `LagComp.snap_t()`). Klient zapisuje co klatkę fizyki
+## przez 2 s ruchu pozycję wroga z sieci (`_remote_pos`) i widoczną (net_snaps.gd). Przycięcie hosta albo klienta na zajętym CI (przerwa
+## w paczkach albo klatka dłuższa niż SMOOTH_ENEMY_HITCH; host gubi wtedy tiki, więc wróg naprawdę zostaje w tyle za zegarem) zaczyna okno
+## od nowa po SMOOTH_ENEMY_SETTLE (`hitches` — ile ich było). Bez pełnego okna do końca drogi test nie przechodzi (np. host wysyła za rzadko).
+## Obraz ma iść równo: 5. i 95. centyl prędkości z klatki na klatkę
 ## w 0,8–1,2 × SMOOTH_ENEMY_V, opóźnienie za paczką do ćwierć sekundy drogi. Dla porównania test liczy to samo dla dawnego przyciągania
 ## do paczki (0,35 na tik, `old_*`: ok. 0,5–1,7). Na końcu drogi host zabija wroga w biegu: zwłoki u klienta mają leżeć w miejscu śmierci
 ## (`dead_off` < 0,5 px; przewidywanie ruchu po ostatniej paczce przesuwało je o drogę z 0,1 s). Host podaje opóźnienie obrazu zgłoszone
@@ -1155,7 +1161,7 @@ func _smooth_net_enemy(server: bool) -> void:
 		await get_tree().create_timer(2.0).timeout              # klient wczytuje mapę i dostaje pierwsze paczki
 		e.set_physics_process(false)
 		var t := 0.0
-		while t < 3.5:
+		while t < SMOOTH_ENEMY_WALK:
 			await get_tree().physics_frame
 			var dt := get_physics_process_delta_time()
 			t += dt
@@ -1176,15 +1182,42 @@ func _smooth_net_enemy(server: bool) -> void:
 		await get_tree().physics_frame
 		if float(e.get("_remote_pos").x) - x0 > 5.0:
 			break
-	for _i in 24:                                               # 0,4 s: obraz rusza po opóźnieniu
-		await get_tree().physics_frame
-	var rows: Array = []                                        # [x widoczny, x z sieci, x dawnego przyciągania]
+	var rows: Array = []                                        # okno pomiaru: [x widoczny, x z sieci, x dawnego przyciągania]
 	var old := e.global_position.x
-	for _i in 120:
+	var settle := SMOOTH_ENEMY_SETTLE                           # obraz rusza po opóźnieniu
+	var hitches := 0
+	var in_hitch := false
+	var raw_prev := float(e.get("_remote_pos").x)
+	var raw_at := Time.get_ticks_usec()
+	var frame_at := raw_at
+	for _i in 900:
 		await get_tree().physics_frame
+		if not bool(e.get("alive")):
+			break                                               # koniec drogi
+		var now := Time.get_ticks_usec()
 		var raw_x := float(e.get("_remote_pos").x)
+		if raw_x != raw_prev:
+			raw_prev = raw_x
+			raw_at = now
+		var gap := float(maxi(now - frame_at, now - raw_at)) / 1e6
+		frame_at = now
 		old = lerpf(old, raw_x, 0.35)
+		if gap > SMOOTH_ENEMY_HITCH:                            # przycięcie: okno od nowa, gdy obraz dojdzie do siebie
+			hitches += 0 if in_hitch else 1
+			in_hitch = true
+			rows.clear()
+			settle = SMOOTH_ENEMY_SETTLE
+			continue
+		in_hitch = false
+		if settle > 0:
+			settle -= 1
+			continue
 		rows.append([e.global_position.x, raw_x, old])
+		if rows.size() >= 120:
+			break
+	if rows.size() < 120:
+		print("[SMOOTH-NET] enemy client ok=false: brak 2 s ruchu bez przycięcia (okno %d klatek, przycięcia %d)" % [rows.size(), hitches])
+		return
 	var sp: Array = []
 	var old_sp: Array = []
 	var moved := 0
@@ -1213,14 +1246,16 @@ func _smooth_net_enemy(server: bool) -> void:
 		await get_tree().physics_frame
 	var dead_off := absf(e.global_position.x - float(e.get("_remote_pos").x)) if not bool(e.get("alive")) else INF
 	var ok := float(moved) / n >= 0.95 and p5 >= v * 0.8 and p95 <= v * 1.2 and lag > 0.0 and lag < v * 0.25 + 2.0 and dead_off < 0.5
-	print("[SMOOTH-NET] enemy client ok=%s name=%s frames=%d moved=%.2f p5=%.0f p95=%.0f v=%.0f lag=%.1f dead_off=%.2f delay=%.3f view_lag=%.3f old_p5=%.0f old_p95=%.0f" % [
-		str(ok), e.name, n, float(moved) / n, p5, p95, v, lag, dead_off, delay, view_lag, float(old_sp[int(n * 0.05)]), float(old_sp[int(n * 0.95)])])
+	print("[SMOOTH-NET] enemy client ok=%s name=%s frames=%d moved=%.2f p5=%.0f p95=%.0f v=%.0f lag=%.1f dead_off=%.2f delay=%.3f view_lag=%.3f old_p5=%.0f old_p95=%.0f hitches=%d" % [
+		str(ok), e.name, n, float(moved) / n, p5, p95, v, lag, dead_off, delay, view_lag, float(old_sp[int(n * 0.05)]), float(old_sp[int(n * 0.95)]), hitches])
 
 ## `--smoothnet=ride` (z1_m2): host staje na drezynie i pompuje (wrogowie zamrożeni), w trakcie jazdy ma trzy przycięcia 0,12–0,4 s jak
 ## na zajętym CI. Drezyna u klienta jedzie „na teraz” (handcar.gd `_client_tick`), a obraz kolegi jest spóźniony o `net_delay()` — bez
 ## poprawki pasażer stał za pokładem o prędkość × opóźnienie. Klient w jeździe porównuje miejsce kolegi na pokładzie (x − x drezyny):
 ## widoczne (`rel`) z tym od właściciela (`ride_dx` z paczki, `raw_rel`), podaje rozrzut widocznego z klatki na klatkę (`rel_step`, px),
 ## udział klatek z kolegą przy rączce wschodniej (`pump`, HANDCAR_RIDE_PLAN.md E5) i największy krok drezyny wstecz (`car_back`, px).
+## `worst` — stan bufora kolegi w klatce największego skoku (`_ride_diag`): rzadki czerwony `rel_step` z CI (4,75 px, 2026-12-11)
+## nie dał się odtworzyć lokalnie, więc test podaje dane do diagnozy.
 func _smooth_net_ride(p: Node2D, server: bool) -> void:
 	var car: Node2D = get_tree().get_first_node_in_group("handcar")
 	if car == null:
@@ -1258,6 +1293,7 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 	var raw_n := 0
 	var raw_prev := NAN
 	var step := 0.0
+	var worst := ""
 	var n := 0
 	var prev := NAN
 	var spd := 0.0
@@ -1279,8 +1315,9 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 			raw_prev = p.global_position.x
 			raw_rel += float(p.get("ride_dx"))
 			raw_n += 1
-		if not is_nan(prev):
-			step = maxf(step, absf(r - prev))
+		if not is_nan(prev) and absf(r - prev) > step:
+			step = absf(r - prev)
+			worst = _ride_diag(p)
 		prev = r
 		var ps: Dictionary = p.call("_pump_slot")
 		if not ps.is_empty() and int(ps["side"]) == 1:
@@ -1295,8 +1332,30 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 	spd /= n
 	var pump_share := float(pump_n) / n
 	var ok := absf(rel - raw_rel) < 3.0 and step < 2.0 and absf(rel - float(car.PUMP_DX)) < 2.5 and pump_share >= 0.98 and back < 0.01
-	print("[SMOOTH-NET] ride client ok=%s frames=%d speed=%.0f rel=%.1f raw_rel=%.1f rel_step=%.2f pump=%.2f car_back=%.2f delay=%.3f" % [
-		str(ok), n, spd, rel, raw_rel, step, pump_share, back, float(p.call("net_delay"))])
+	print("[SMOOTH-NET] ride client ok=%s frames=%d speed=%.0f rel=%.1f raw_rel=%.1f rel_step=%.2f pump=%.2f car_back=%.2f delay=%.3f worst=[%s]" % [
+		str(ok), n, spd, rel, raw_rel, step, pump_share, back, float(p.call("net_delay")), worst])
+
+## Bufor stanów zdalnego pasażera w bieżącej klatce (player.gd `_net_buf`, `_net_rt` z `view_pos()` tej klatki): ile stanów, o ile chwila
+## obrazu wyszła poza ostatni stan (s, > 0 — przewidywanie), różnica `ride_dx` i odstęp dwóch ostatnich stanów (przewidywanie ruchu na pokładzie
+## to ich iloraz razy najwyżej 0,1 s), stany bez `ride_dx` i rozrzut `ride_dx` w buforze (px).
+func _ride_diag(p: Node2D) -> String:
+	var buf: Array = p.get("_net_buf")
+	var n := buf.size()
+	if n < 2:
+		return "buf=%d" % n
+	var last: Array = buf[n - 1]
+	var pre: Array = buf[n - 2]
+	var lo := INF
+	var hi := -INF
+	var nan_n := 0
+	for s in buf:
+		if is_nan(float(s[2])):
+			nan_n += 1
+		else:
+			lo = minf(lo, float(s[2]))
+			hi = maxf(hi, float(s[2]))
+	return "buf=%d past_last=%.3f dr=%.2f dt=%.3f nan=%d spread=%.2f" % [n, float(p.get("_net_rt")) - float(last[0]),
+		float(last[2]) - float(pre[2]), float(last[0]) - float(pre[0]), nan_n, hi - lo]
 
 ## Dev (--shotsink --shotlit): w przejściu gracz 1 idzie 50 px za garbem Żyły z latarką skierowaną na garb — zrzut oświetlonego garbu.
 func _shot_light_hump(bs: Node) -> void:
