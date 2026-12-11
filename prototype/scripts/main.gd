@@ -5620,7 +5620,7 @@ func _ride_test() -> void:
 	await get_tree().create_timer(0.6).timeout
 	check.call("gracz stoi na pokładzie (stan: %s)" % car.local_state, car.aboard(p) and car.local_state == "aboard")
 	Input.action_press("interact")
-	await get_tree().create_timer(3.0).timeout
+	await _ride_test_rhythm(car, p, check)
 	check.call("pompowanie: prędkość %.0f px/s, drezyna ruszyła o %.0f px" % [car.speed, x0 - car.global_position.x], car.speed > 60.0 and car.global_position.x < x0 - 60.0 and p.pumping)
 	check.call("gracz jedzie z drezyną (odległość %.0f px)" % absf(p.global_position.x - car.global_position.x), car.aboard(p))
 	var t := 0.0
@@ -5636,6 +5636,74 @@ func _ride_test() -> void:
 	await get_tree().create_timer(mission.EXTRACT_TIME + 1.0).timeout
 	check.call("wyjście → SUCCESS", mission.phase == MISSION_SCRIPT.Phase.SUCCESS)
 	print("[RIDE-TEST] %s (%d błędów)" % ["PASS" if fails[0] == 0 else "FAIL", fails[0]])
+
+## Rytm drezyny w `--ridetest` (HANDCAR_RIDE_PLAN.md E0–E1): przez pierwsze 5 s pompowania, klatka fizyki po klatce — koła toczą się bez
+## poślizgu, póki nie dojdą do limitu obrotów (stroboskop szprych), i w dobrą stronę; dźwignia robi ok. 1 suw na sekundę przy prędkości
+## przelotowej, jej sprite ma kąt z drogi, a koniec belki nie schodzi pod pokład; drążek rączki chodzi między biodrem a piersią postaci.
+func _ride_test_rhythm(car: Node2D, p: Node2D, check: Callable) -> void:
+	var roll_err := 0.0
+	var roll_n := 0
+	var w_max := 0.0
+	var wrong_dir := 0
+	var crossings := 0
+	var cross_t := 0.0
+	var prev_a := NAN
+	var sprite_err := 0.0
+	var h_lo := INF
+	var h_hi := -INF
+	var spd_sum := 0.0
+	var spd_n := 0
+	var wheel: Node2D = car._hd_wheels[0] if car._hd and not (car._hd_wheels as Array).is_empty() else null
+	var lever: Node2D = car._hd_lever if car._hd else null
+	var ride0: float = car.ride_x()
+	var wa0: float = car._wheel_a
+	var t := 0.0
+	while t < 5.0:
+		await get_tree().physics_frame
+		var dt := get_physics_process_delta_time()
+		t += dt
+		var ride: float = car.ride_x()
+		var wa: float = car._wheel_a
+		var d_ride := ride - ride0
+		var d_w := wa - wa0
+		ride0 = ride
+		wa0 = wa
+		if absf(d_ride) > 0.0001 and car.speed > 1.0:
+			# obroty z drogi i prędkości, nie z kroku fizyki: stop-klatka trafienia (feel.gd) skraca krok gry, a drezyna jedzie wtedy wolniej
+			w_max = maxf(w_max, absf(d_w) * car.speed / absf(d_ride))
+			if d_w * d_ride < 0.0:
+				wrong_dir += 1                                 # jedzie na zachód (droga rośnie) → kąt kół rośnie (w 3D przeciwnie do wskazówek)
+			if car.speed < car.WHEEL_W_MAX * car.WHEEL_R * 0.9:
+				roll_err = maxf(roll_err, absf(d_w * car.WHEEL_R - d_ride))
+				roll_n += 1
+		var a: float = car.lever_angle()
+		if lever != null:
+			sprite_err = maxf(sprite_err, absf(lever.rotation - a))
+		if t > 2.0:                                            # prędkość przelotowa (rozpęd 0 → 115 px/s trwa ok. 1,4 s)
+			spd_sum += car.speed
+			spd_n += 1
+			if not is_nan(prev_a) and signf(a) != signf(prev_a) and a != 0.0:
+				crossings += 1
+			cross_t += dt
+			for side in [-1, 1]:
+				var hr: Vector2 = car.handle_rel(side, Vector2(car.global_position.x, car.global_position.y))
+				h_lo = minf(h_lo, hr.y)
+				h_hi = maxf(h_hi, hr.y)
+		prev_a = a
+	if wheel != null:
+		check.call("koła: obrót sprite'a = kąt toczenia (%.3f rad)" % absf(wheel.rotation + car._wheel_a), absf(wheel.rotation + car._wheel_a) < 0.001)
+	check.call("koła toczą się bez poślizgu do limitu obrotów (błąd %.4f px w %d klatkach)" % [roll_err, roll_n], roll_n >= 10 and roll_err < 0.01)
+	check.call("koła: najwyżej %.1f rad/s (limit %.0f), %d klatek w złą stronę" % [w_max, car.WHEEL_W_MAX, wrong_dir], w_max <= car.WHEEL_W_MAX + 0.01 and wrong_dir == 0)
+	var v := spd_sum / maxf(float(spd_n), 1.0)
+	var hz := float(crossings) * 0.5 / maxf(cross_t, 0.001)
+	check.call("dźwignia: %.2f suwu/s przy %.0f px/s (oczekiwane %.2f, człowiek ok. 1)" % [hz, v, v / car.STROKE_PX], absf(hz - v / car.STROKE_PX) < 0.2 and hz > 0.8 and hz < 1.35)
+	if lever != null:                                          # sprite'y HD (bez nich, np. headless, nie ma też dźwigni w obrazie 3D)
+		check.call("dźwignia: sprite ma kąt z drogi (różnica %.4f rad)" % sprite_err, sprite_err < 0.001)
+	var pivot_h: float = -car.LEVER_PIVOT.y - car.DECK_TOP
+	var low: float = pivot_h - 16.2 * sin(car.LEVER_AMP) - 4.0 * cos(car.LEVER_AMP)       # spód końca belki (model 32,4 px, spód 4 px pod osią)
+	check.call("dźwignia: koniec belki %.1f px nad pokładem w dolnym położeniu" % low, low > 0.5)
+	var m := 1.8 / 22.0
+	check.call("drążek rączki: %.2f–%.2f m nad pokładem (biodro–pierś postaci 1,8 m)" % [h_lo * m, h_hi * m], h_lo * m > 0.65 and h_hi * m < 1.5 and h_hi - h_lo > 6.0)
 
 ## Test sieciowy drezyny, strona hosta (--host --mission=z1_m2 --ridehost): czeka na klienta, zasila drezynę
 ## i obserwuje, czy ruszyła od pompowania KLIENTA (host sam nie wsiada).

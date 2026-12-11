@@ -9851,6 +9851,31 @@ const RAIL_Z := [0.98, 0.38]                ## szyna bliższa kamerze (pod koła
 const TRACK_ZC := 0.68                      ## oś toru: tu stoi korpus drezyny i pasażerowie
 const WHEEL_D := 4.0                        ## średnica koła drezyny w widoku 3D [px świata] (sprite 2D: 6,8 px — sięgał poniżej posadzki)
 
+const PUMP_BAR_LEN := 0.76                  ## m: poprzeczny drążek rączki dźwigni na całą szerokość pokładu (±0,41 m) — dwie osoby obok siebie
+const PUMP_BAR_R := 0.035                   ## m: promień drążka (chwyt dłonią)
+
+## Poprzeczne drążki na obu końcach dźwigni drezyny (HANDCAR_RIDE_PLAN.md D3): model ma przy końcach belki tylko krótkie słupki, a pompujący
+## trzymają drążek oburącz. Dzieci przegubu dźwigni (jednostka = px świata, skala przegubu przelicza na metry), więc kiwają się z belką;
+## środek drążka = handcar.gd `GRIP` (oś y w 3D w górę).
+func _add_pump_bars(pivot: Node3D, car: Node) -> void:
+	var grip: Vector2 = car.get("GRIP") if car != null and car.get("GRIP") != null else Vector2(15.0, -3.7)
+	var cm := CylinderMesh.new()
+	cm.top_radius = PUMP_BAR_R / PX
+	cm.bottom_radius = PUMP_BAR_R / PX
+	cm.height = PUMP_BAR_LEN / PX
+	cm.radial_segments = 12
+	cm.rings = 1
+	var steel := Level3D.make_pbr("metal", 0.6, Color(0.36, 0.35, 0.33), 0.45, 1.0, 1.0)
+	for side in [-1.0, 1.0]:
+		var bar := MeshInstance3D.new()
+		bar.name = "PumpBar"
+		bar.mesh = cm
+		bar.material_override = steel
+		bar.position = Vector3(side * grip.x, -grip.y, 0.0)
+		bar.rotation = Vector3(PI * 0.5, 0.0, 0.0)          # oś walca (Y) w poprzek toru (Z)
+		bar.layers = LAYER_WORLD
+		pivot.add_child(bar)
+
 ## Trasa drezyny [x0, x1, y] w pikselach świata (od stacji do końca toru przy wyjściu, w dowolnym kierunku) albo pusta tablica.
 ## Liczona raz na mapę — potem drezyna jeździ, a tor i koryto zostają.
 func _rail_span() -> Array:
@@ -10434,6 +10459,8 @@ func _make_item(sp: ItemsHd.ItemMark) -> void:
 			pivot.add_child(model)
 			model.scale = Vector3(k0, k0, k0)
 			model.position = Vector3(-box.get_center().x * k0, -box.get_center().y * k0, 0.0)
+			if name == "handcar_lever":
+				_add_pump_bars(pivot, sp.get_parent())
 			_items[sp.get_instance_id()] = [sp, pivot, null, RAIL_Z[0] if name == "handcar_wheel" else zoff, hid, true, true]
 			return
 		_items[sp.get_instance_id()] = [sp, model, null, zoff, hid, true, false]
