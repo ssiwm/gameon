@@ -254,7 +254,7 @@ sleep 3
 godot --headless --path . -- --join=127.0.0.1 --port=8984 --smoothnet=ride --autoquit=28 >"$LOG/smooth_ride_client.log" 2>&1
 wait $HOST
 grep -a -q "\[SMOOTH-NET\] ride client ok=true" "$LOG/smooth_ride_client.log" \
-	&& ok "klient: kolega na jadącej drezynie stoi na pokładzie ($(grep -a -o "rel=[-0-9.]* raw_rel=[-0-9.]* rel_step=[0-9.]*" "$LOG/smooth_ride_client.log"))" \
+	&& ok "klient: kolega na jadącej drezynie stoi na pokładzie ($(grep -a -o "rel=[-0-9.]* raw_rel=[-0-9.]* rel_step=[0-9.]* pump=[0-9.]* car_back=[0-9.]*" "$LOG/smooth_ride_client.log"))" \
 	|| fail "drezyna: $(grep -a "\[SMOOTH-NET\]" "$LOG/smooth_ride_client.log" "$LOG/smooth_ride_host.log")"
 # wrogowie: serwer wysyła stan co 0,05 s ze znacznikiem czasu, obraz u klienta idzie z bufora stanów (net_snaps.gd) — host prowadzi jednego
 # wroga skryptem po 100 px/s i zabija go w biegu, klient mierzy prędkość obrazu z tiku na tik i miejsce zwłok; host sprawdza opóźnienie obrazu z `_pong` w kompensacji strzału

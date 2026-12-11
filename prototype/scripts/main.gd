@@ -1216,10 +1216,11 @@ func _smooth_net_enemy(server: bool) -> void:
 	print("[SMOOTH-NET] enemy client ok=%s name=%s frames=%d moved=%.2f p5=%.0f p95=%.0f v=%.0f lag=%.1f dead_off=%.2f delay=%.3f view_lag=%.3f old_p5=%.0f old_p95=%.0f" % [
 		str(ok), e.name, n, float(moved) / n, p5, p95, v, lag, dead_off, delay, view_lag, float(old_sp[int(n * 0.05)]), float(old_sp[int(n * 0.95)])])
 
-## `--smoothnet=ride` (z1_m2): host staje na drezynie i pompuje (wrogowie zamrożeni). Drezyna u klienta jedzie „na teraz” (handcar.gd
-## `_client_tick`), a obraz kolegi jest spóźniony o `net_delay()` — bez poprawki pasażer stał za pokładem o prędkość × opóźnienie. Klient
-## w jeździe porównuje miejsce kolegi na pokładzie (x − x drezyny): widoczne (`rel`) z tym z paczki w klatce, w której doszła (`raw_rel`),
-## i podaje rozrzut widocznego z klatki na klatkę (`rel_step`, px).
+## `--smoothnet=ride` (z1_m2): host staje na drezynie i pompuje (wrogowie zamrożeni), w trakcie jazdy ma trzy przycięcia 0,12–0,4 s jak
+## na zajętym CI. Drezyna u klienta jedzie „na teraz” (handcar.gd `_client_tick`), a obraz kolegi jest spóźniony o `net_delay()` — bez
+## poprawki pasażer stał za pokładem o prędkość × opóźnienie. Klient w jeździe porównuje miejsce kolegi na pokładzie (x − x drezyny):
+## widoczne (`rel`) z tym od właściciela (`ride_dx` z paczki, `raw_rel`), podaje rozrzut widocznego z klatki na klatkę (`rel_step`, px),
+## udział klatek z kolegą przy rączce wschodniej (`pump`, HANDCAR_RIDE_PLAN.md E5) i największy krok drezyny wstecz (`car_back`, px).
 func _smooth_net_ride(p: Node2D, server: bool) -> void:
 	var car: Node2D = get_tree().get_first_node_in_group("handcar")
 	if car == null:
@@ -1230,16 +1231,21 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 			e.set_physics_process(false)
 			e.set_process(false)
 		await get_tree().create_timer(2.0).timeout
-		car.enabled = true
+		car.activate()                                          # zasilanie z paczką do klienta (`_pump_slot` u niego wymaga `enabled`)
 		p.global_position = car.global_position + Vector2(0, -8)
 		p.velocity = Vector2.ZERO
 		await get_tree().create_timer(0.6).timeout
 		Input.action_press("interact")
 		var top := 0.0
-		var t_end := Time.get_ticks_msec() + 9000
+		var t0 := Time.get_ticks_msec()
+		var t_end := t0 + 9000
+		var hitches := [[3000, 120], [4200, 250], [5400, 400]]       # przycięcia hosta (ms od startu, długość): jak na zajętym CI
 		while Time.get_ticks_msec() < t_end:
 			await get_tree().process_frame
 			top = maxf(top, float(car.speed))
+			if not hitches.is_empty() and Time.get_ticks_msec() - t0 >= int(hitches[0][0]):
+				OS.delay_msec(int(hitches[0][1]))
+				hitches.pop_front()
 		Input.action_release("interact")
 		print("[SMOOTH-NET] host ride top_speed=%.0f" % top)
 		return
@@ -1255,20 +1261,30 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 	var n := 0
 	var prev := NAN
 	var spd := 0.0
+	var pump_n := 0
+	var back := 0.0
+	var car_prev := NAN
 	var t_stop := Time.get_ticks_msec() + 4000
 	while Time.get_ticks_msec() < t_stop:
 		await get_tree().process_frame
+		var cx: float = car.global_position.x
+		if not is_nan(car_prev) and float(car.speed) > 1.0 and absf(cx - car_prev) < float(car.SNAP_PX):
+			back = maxf(back, cx - car_prev)                     # jadąca na zachód drezyna nie cofa się przy korekcie (E5)
+		car_prev = cx
 		if float(car.speed) < 40.0:
 			continue
-		var r := (p.call("view_pos") as Vector2).x - car.global_position.x
+		var r := (p.call("view_pos") as Vector2).x - cx
 		rel += r
-		if p.global_position.x != raw_prev:                    # świeża paczka: miejsce na pokładzie bez wieku paczki
+		if p.global_position.x != raw_prev:                    # świeża paczka: miejsce na pokładzie u właściciela (player.gd `ride_dx`)
 			raw_prev = p.global_position.x
-			raw_rel += p.global_position.x - car.global_position.x
+			raw_rel += float(p.get("ride_dx"))
 			raw_n += 1
 		if not is_nan(prev):
 			step = maxf(step, absf(r - prev))
 		prev = r
+		var ps: Dictionary = p.call("_pump_slot")
+		if not ps.is_empty() and int(ps["side"]) == 1:
+			pump_n += 1
 		spd += float(car.speed)
 		n += 1
 	if n < 20 or raw_n < 5:
@@ -1277,9 +1293,10 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 	rel /= n
 	raw_rel /= raw_n
 	spd /= n
-	var ok := absf(rel - raw_rel) < 3.0 and step < 2.0
-	print("[SMOOTH-NET] ride client ok=%s frames=%d speed=%.0f rel=%.1f raw_rel=%.1f rel_step=%.2f delay=%.3f" % [
-		str(ok), n, spd, rel, raw_rel, step, float(p.call("net_delay"))])
+	var pump_share := float(pump_n) / n
+	var ok := absf(rel - raw_rel) < 3.0 and step < 2.0 and absf(rel - float(car.PUMP_DX)) < 2.5 and pump_share >= 0.98 and back < 0.01
+	print("[SMOOTH-NET] ride client ok=%s frames=%d speed=%.0f rel=%.1f raw_rel=%.1f rel_step=%.2f pump=%.2f car_back=%.2f delay=%.3f" % [
+		str(ok), n, spd, rel, raw_rel, step, pump_share, back, float(p.call("net_delay"))])
 
 ## Dev (--shotsink --shotlit): w przejściu gracz 1 idzie 50 px za garbem Żyły z latarką skierowaną na garb — zrzut oświetlonego garbu.
 func _shot_light_hump(bs: Node) -> void:

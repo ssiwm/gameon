@@ -36,6 +36,7 @@ const NOISE_EVERY := 1.2
 const NOISE_AMOUNT := 0.8            ## ≥ progu budzenia wrogów (0,5) — jazda budzi śpiących przy torze
 const SYNC_INTERVAL := 0.066
 const SNAP_PX := 48.0
+const SYNC_EXTRAP := 0.25            ## s: tak długo po ostatnim stanie z serwera drezyna u klienta jedzie dalej sama (przestój hosta: staje)
 const CARRY_MAX_STEP := 12.0         ## większy skok położenia w jednej klatce (reset, snap do serwera) to teleport — nikogo nie wozimy
 const STEP_CLEAR := 12.0             ## stopy wyżej niż tyle nad torem na kładce = nie pasażer (stoi na stopniu, a drezyna przejeżdża pod nim)
 const RIDER_RANGE := 220.0           ## człowiek bliżej drezyny niż HALF_W + tyle = boty wsiadają i jadą
@@ -63,6 +64,7 @@ var _workers := {}                   ## serwer: nazwa gracza -> true
 var _holding := false
 var _x_srv := 0.0
 var _have_srv := false
+var _since_srv := 0.0                ## klient: s od ostatniego stanu z serwera (`_sync`)
 var _sync_t := 0.0
 var _noise_t := NOISE_EVERY
 var _t := 0.0
@@ -149,9 +151,12 @@ func pump_spot(side: int) -> float:
 func pump_slots() -> Dictionary:
 	var sides := {1: [], -1: []}
 	for p in get_tree().get_nodes_in_group("players"):
-		if p.is_queued_for_deletion() or p.dead or not p.has_method("pump_pose_on") or not p.pump_pose_on() or not aboard(p):
+		if p.is_queued_for_deletion() or p.dead or not p.has_method("pump_pose_on") or not p.pump_pose_on():
 			continue
-		(sides[1 if p.global_position.x >= global_position.x else -1] as Array).append(String(p.name))
+		var dx: float = p.deck_dx(self)              # zdalny gracz: miejsce według właściciela (player.gd `ride_dx`)
+		if is_nan(dx):
+			continue
+		(sides[1 if dx >= 0.0 else -1] as Array).append(String(p.name))
 	for s in [1, -1]:
 		(sides[s] as Array).sort()
 	for s in [1, -1]:
@@ -333,20 +338,28 @@ func _server_tick(delta: float) -> void:
 		_sync_t = SYNC_INTERVAL
 		_sync.rpc(position.x, speed, power)
 
+## Klient jedzie „na teraz” z ostatniej prędkości i dociąga do położenia z serwera (8/s, skok przy SNAP_PX). Po przestoju hosta
+## (HANDCAR_RIDE_PLAN.md E5) drezyna wyprzedzała serwerową o prędkość × przestój i korekta cofała ją wyraźnie wstecz, a z nią dźwignię
+## i pasażerów: teraz bez paczek dłużej niż SYNC_EXTRAP staje, a jadąca nigdy się nie cofa — czeka, aż serwerowa ją dogoni.
 func _client_tick(delta: float) -> void:
-	position.x -= speed * delta
+	_since_srv += delta
+	var step := -speed * delta if _since_srv <= SYNC_EXTRAP else 0.0
 	if _have_srv:
-		_x_srv -= speed * delta                       # serwerowe położenie też „płynie"
-		var d := _x_srv - position.x
+		_x_srv += step                                # serwerowe położenie też „płynie"
+		var d := _x_srv - (position.x + step)
 		if absf(d) > SNAP_PX:
 			position.x = _x_srv
-		else:
-			position.x += d * minf(1.0, 8.0 * delta)
+			return
+		step += d * minf(1.0, 8.0 * delta)
+		if speed > 1.0:
+			step = minf(step, 0.0)
+	position.x += step
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(x: float, spd: float, pw: float) -> void:
 	_x_srv = x
 	_have_srv = true
+	_since_srv = 0.0
 	speed = spd
 	power = pw
 
