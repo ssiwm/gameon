@@ -5638,6 +5638,7 @@ func _ride_test() -> void:
 	check.call("gracz stoi na pokładzie (stan: %s)" % car.local_state, car.aboard(p) and car.local_state == "aboard")
 	Input.action_press("interact")
 	await _ride_test_rhythm(car, p, check)
+	await _ride_test_bot(car, check)
 	check.call("pompowanie: prędkość %.0f px/s, drezyna ruszyła o %.0f px" % [car.speed, x0 - car.global_position.x], car.speed > 60.0 and car.global_position.x < x0 - 60.0 and p.pumping)
 	check.call("gracz jedzie z drezyną (odległość %.0f px)" % absf(p.global_position.x - car.global_position.x), car.aboard(p))
 	var t := 0.0
@@ -5649,10 +5650,46 @@ func _ride_test() -> void:
 	Input.action_release("interact")
 	check.call("dojazd do końca toru po %.0f s (x=%.0f, cel %.0f)" % [t, car.global_position.x, car.end_x], car.arrived and absf(car.global_position.x - car.end_x) < 2.0)
 	check.call("gracz nadal na pokładzie po całej jeździe", car.aboard(p))
+	check.call("szarpnięcie przy dojeździe (E4): licznik %d, spadek prędkości %.0f px/s" % [int(car.jolt), float(car.jolt_dv)], int(car.jolt) == 1 and float(car.jolt_dv) > 60.0)
+	var bot_end: Node2D = _ride_test_bot_node()
+	await get_tree().create_timer(0.3).timeout
+	if bot_end != null:
+		check.call("po dojeździe bot puszcza rączkę (poza %d)" % int(bot_end.work_pose), int(bot_end.work_pose) == 0)
 	p.global_position = mission.exit_pos + Vector2(0, -2)
 	await get_tree().create_timer(mission.EXTRACT_TIME + 1.0).timeout
 	check.call("wyjście → SUCCESS", mission.phase == MISSION_SCRIPT.Phase.SUCCESS)
 	print("[RIDE-TEST] %s (%d błędów)" % ["PASS" if fails[0] == 0 else "FAIL", fails[0]])
+
+func _ride_test_bot_node() -> Node2D:
+	for q in _players.get_children():
+		if bool(q.get("is_bot")):
+			return q
+	return null
+
+## Bot w `--ridetest` (HANDCAR_RIDE_PLAN.md E4): gdy człowiek pompuje przy rączce wschodniej, bot na pokładzie bierze wolną zachodnią —
+## stoi przy `pump_spot(-1)` (≤ 1 px), w pozie STAND, przodem do przegubu (na wschód). Miejsca pasażerów (`slot_x`) są poza przegubem.
+func _ride_test_bot(car: Node2D, check: Callable) -> void:
+	var offs := []
+	for i in 3:
+		offs.append(float(car.slot_x(i)) - car.global_position.x)
+	check.call("miejsca pasażerów poza przegubem i rączkami (%s px)" % str(offs), offs.all(func(o: float) -> bool: return absf(o) >= 25.0 and absf(o) <= 40.0))
+	var bot := _ride_test_bot_node()
+	if bot == null:
+		check.call("bot w sesji (E4)", false)
+		return
+	var ps := {}
+	var t := 0.0
+	while t < 10.0:
+		await get_tree().create_timer(0.25).timeout
+		t += 0.25
+		ps = bot.call("_pump_slot")
+		if not ps.is_empty() and absf(bot.global_position.x - float(car.pump_spot(int(ps["side"])))) < 1.0:
+			break
+	bot.call("_char_anim")
+	var side := int(ps.get("side", 0))
+	check.call("bot przy wolnej rączce (E4): rączka %+d, stopy %.1f px od miejsca, poza %d, zwrot %.0f, po %.1f s" % [side,
+		bot.global_position.x - float(car.pump_spot(side)) if side != 0 else NAN, int(bot.work_pose), float(bot.get("_facing")), t],
+		side == -1 and absf(bot.global_position.x - float(car.pump_spot(-1))) < 1.0 and int(bot.work_pose) == 2 and float(bot.get("_facing")) > 0.0)
 
 ## Rytm drezyny w `--ridetest` (HANDCAR_RIDE_PLAN.md E0–E1): przez pierwsze 5 s pompowania, klatka fizyki po klatce — koła toczą się bez
 ## poślizgu, póki nie dojdą do limitu obrotów (stroboskop szprych), i w dobrą stronę; dźwignia robi ok. 1 suw na sekundę przy prędkości

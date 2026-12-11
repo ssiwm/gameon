@@ -7,6 +7,8 @@ extends SceneTree
 ##  3. dłonie po dwóch stronach postaci (rozstaw ≥ 0,25 m), bez krzyżowania rąk;
 ##  4. ciało pracuje z drążkiem: biodra niżej i tułów bardziej pochylony w dolnym położeniu niż w górnym (różnica ≥ 5 cm i ≥ 10°);
 ##  5. broń schowana, a po puszczeniu (pump = 0) dłonie wracają z drążka w ≤ 0,3 s.
+## Pasażer (E4): `ride_lean` ±5° pochyla tułów w tę stronę (60–130% kąta), a szarpnięcie przy dojeździe (`lurch`) rzuca tułów do przodu
+## (biodra → szyja ≥ 4°) i wysuwa przednią stopę (≥ 7 cm); po 1,5 s sprężyna jest wygaszona, a stopa na miejscu.
 ## Model mężczyzny i kobiety (inny zasięg rąk).
 ## godot --headless --path prototype -s tools/test_pump_pose.gd      → ma wypisać [PUMP-POSE] PASS
 const Char3D := preload("res://scripts/char3d.gd")
@@ -52,10 +54,54 @@ func _process(_d: float) -> bool:
 		for side in [1, -1]:
 			for dz in [0.0, float(_hc_const("PUMP_DZ"))]:
 				_run(side, dz)
+		for face in [1.0, -1.0]:
+			_run_rider(face)
 		_c.queue_free()
 	print("[PUMP-POSE] %s (%d błędów)" % ["PASS" if _fail == 0 else "FAIL", _fail])
 	quit(1 if _fail > 0 else 0)
 	return true
+
+## Pochylenie tułowia (°, do przodu postaci dodatnie): biodra → `bone` w osi szkieletu (Spine2 — pochylenie z `lean`; Neck — szarpnięcie,
+## które sprężyna reakcji kładzie na Spine1 / Spine2, a biodra przesuwa do przodu).
+func _lean(bone := "Spine2") -> float:
+	var sp: Vector3 = _c._gp(_c._b[bone]).origin - _c._gp(_c._b["Hips"]).origin
+	return rad_to_deg(atan2(sp.x, sp.y))
+
+func _idle(face: float, frames: int) -> void:
+	for i in frames:
+		_c.update(DT, "idle", face, Vector2(face, 0.0), 0.0, true)
+
+## Pasażer drezyny (HANDCAR_RIDE_PLAN.md E4): pochylenie z przyspieszenia i szarpnięcie przy dojeździe.
+func _run_rider(face: float) -> void:
+	var tag := "%s, pasażer, zwrot w %s" % [_model, "prawo" if face > 0.0 else "lewo"]
+	_c.pump = 0.0
+	_c.ride_lean = 0.0
+	_idle(face, 40)
+	var l0 := _lean()
+	for v in [5.0, -5.0]:
+		_c.ride_lean = v
+		_idle(face, 30)
+		var d := _lean() - l0
+		check("%s: pochylenie z przyspieszenia %+.0f° → tułów %+.1f°" % [tag, v, d], d / v >= 0.6 and d / v <= 1.3)
+	_c.ride_lean = 0.0
+	_idle(face, 40)
+	l0 = _lean("Neck")
+	var f0 := {}
+	for s in ["Left", "Right"]:
+		f0[s] = _c._gp(_c._b[s + "Foot"]).origin.x
+	var front := "Left" if float(f0["Left"]) > float(f0["Right"]) else "Right"
+	_c.lurch(face, 1.0)                                           # drezyna staje, ciało rzuca w stronę jazdy = przodem postaci
+	var lean_max := 0.0
+	var step_max := 0.0
+	for i in 60:
+		_c.update(DT, "idle", face, Vector2(face, 0.0), 0.0, true)
+		lean_max = maxf(lean_max, _lean("Neck") - l0)
+		step_max = maxf(step_max, _c._gp(_c._b[front + "Foot"]).origin.x - float(f0[front]))
+	check("%s: szarpnięcie — tułów do przodu o %.1f°, przednia stopa %.2f m naprzód" % [tag, lean_max, step_max], lean_max >= 4.0 and step_max >= 0.07)
+	_idle(face, 30)
+	var back := absf(_lean("Neck") - l0)
+	var foot_back := absf(_c._gp(_c._b[front + "Foot"]).origin.x - float(f0[front]))
+	check("%s: po szarpnięciu postać wraca (sprężyna wygaszona, tułów %.1f°, stopa %.3f m)" % [tag, back, foot_back], not _c.hit_active() and back <= 3.0 and foot_back <= 0.02)
 
 func _run(side: int, dz: float) -> void:
 	var face := -float(side)                                      # przodem do przegubu

@@ -31,6 +31,8 @@ const HURT_H_CROUCH := 13.0      ## px: wysokość sylwetki w przysiadzie
 const CROUCH_SPEED := 45.0
 const PUMP_GLIDE_V := 80.0     ## px/s: krok do miejsca przy rączce drezyny (HANDCAR_RIDE_PLAN.md E3) — z końca pokładu ok. 0,3 s
 const PUMP_GLIDE_K := 10.0     ## 1/s: hamowanie kroku przy miejscu (prędkość = odległość × K)
+const RIDE_LEAN_K := 5.0 / 80.0         ## ° pochylenia pasażera na px/s² przyspieszenia drezyny (ACCEL 80 → 5°)
+const RIDE_LEAN_MAX := 5.0              ## ° najmocniejsze pochylenie pasażera
 const JUMP_VELOCITY := -275.0
 const GRAVITY := 900.0
 const MAX_FALL := 620.0
@@ -292,6 +294,7 @@ var _step_dist := 0.0
 var _last_step_pos := Vector2.ZERO
 var footsteps := 0                     ## zagrane kroki tej postaci (testy: --nobottest na drezynie)
 var _deck_car: Node2D = null           ## drezyna pod nogami przy ostatnim liczeniu kroków
+var _ride_jolt := -1                   ## ostatni widziany licznik szarpnięć drezyny (handcar.gd `jolt`), −1 = jeszcze żaden
 var _deck_x := 0.0                     ## jej travel_x wtedy
 var _deck_rel := 0.0                   ## droga po pokładzie względem drezyny od ostatniego kroku (ze znakiem)
 var _breath_on := false
@@ -662,9 +665,27 @@ func _update_char3d() -> void:
 		var hr: Vector2 = ps["car"].handle_rel(int(ps["side"]), view_pos())
 		c3d.pump_hand = hr / Char3D.WP_PER_M
 		c3d.pump_z = float(ps["dz"])
+	_ride_inertia(pumps, grounded)
 	var dface := drag_face()                       # ciągnięty za kostki: stopami do Żercy (sam obraz)
 	c3d.drag_lift = 1.0 if dface != 0.0 else 0.0
 	c3d.update(get_process_delta_time(), anim, dface if dface != 0.0 else _facing, Vector2(_facing, 0.0) if pumps else aim_dir, absf(vx), not working and not pumps, _tint_color())     # przy stole i przy dźwigni broń odłożona
+
+## Pasażer drezyny (HANDCAR_RIDE_PLAN.md E4, sam obraz): pochylenie z przyspieszenia — w tył przy ruszaniu, w przód przy hamowaniu,
+## do RIDE_LEAN_MAX° (pompujący nie, trzyma się dźwigni) — i krok wyrównujący przy szarpnięciu (dojazd do końca toru). Każdy peer liczy
+## to z replikowanej prędkości drezyny, także dla zdalnych pasażerów.
+func _ride_inertia(pumps: bool, grounded: bool) -> void:
+	var lean := 0.0
+	for hc in get_tree().get_nodes_in_group("handcar"):
+		if is_nan(deck_dx(hc)):
+			continue
+		if not pumps and not dead and grounded:
+			lean = clampf(float(hc.accel) * RIDE_LEAN_K, -RIDE_LEAN_MAX, RIDE_LEAN_MAX) * _facing
+		if int(hc.jolt) != _ride_jolt:
+			if _ride_jolt >= 0 and grounded and not dead:
+				c3d.lurch(-1.0, clampf(float(hc.jolt_dv) / 100.0, 0.4, 1.0))      # drezyna jedzie na zachód: ciało rzuca na zachód
+			_ride_jolt = int(hc.jolt)
+		break
+	c3d.ride_lean = lean
 
 ## Drezyna, rączka i miejsce w głąb, jeśli gracz pompuje (stoi na pokładzie w pozie STAND), inaczej {} — handcar.gd `pump_slots`.
 func _pump_slot() -> Dictionary:
@@ -2460,8 +2481,14 @@ func _bot_brain(delta: float) -> void:
 	# i skoków, które zrzuciłyby go z jadącej platformy; ruch drezyny załatwia handcar.gd.
 	var has_path := not _bot_path.is_empty() and not on_deck
 	var goal_x := _bot_target_pos.x
+	# HANDCAR_RIDE_PLAN.md E4: gdy człowiek pompuje, bot bez wroga w zasięgu bierze wolną rączkę (sam obraz, moc bez zmian)
+	var pump_side := 0
+	if on_deck and not reviving and (downed == null or not car.aboard(downed)) and _nearest_enemy(BOT_ENGAGE_RANGE) == null:
+		pump_side = car.bot_pump_side(self)
 	if on_deck:
 		goal_x = car.slot_x(display_id)
+		if pump_side != 0:
+			goal_x = car.pump_spot(pump_side)
 		if downed != null and car.aboard(downed):
 			goal_x = downed.global_position.x
 	elif has_path:
@@ -2477,6 +2504,13 @@ func _bot_brain(delta: float) -> void:
 		if car != null and is_on_floor():
 			spd = SPEED * 0.5 if on_deck else SPEED       # dojście do drezyny biegiem, na pokładzie powoli
 		velocity.x = signf(dx) * spd
+	if pump_side != 0:                                 # jak człowiek (`_local_brain`): dosuwa się pod rączkę i staje
+		velocity.x = 0.0 if absf(dx) <= 0.5 else clampf(dx * PUMP_GLIDE_K, -PUMP_GLIDE_V, PUMP_GLIDE_V)
+	var wp := WorkPose.STAND if pump_side != 0 and (work_pose == WorkPose.STAND or absf(dx) < 3.0) else WorkPose.NONE
+	if wp != work_pose:
+		work_pose = wp                                 # replikowane: każdy peer liczy rączkę bota w `pump_slots`
+	if work_dir != -pump_side:
+		work_dir = -pump_side
 	# unik: wróg w zasięgu ciosu albo w zapowiedzi → bot odskakuje (nie stoi, żeby oberwać)
 	if not reviving and is_on_floor() and not on_deck:
 		var close := _nearest_enemy(BOT_EVADE_RANGE)

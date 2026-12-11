@@ -356,6 +356,11 @@ const ACC_TURN_T := 0.32                     ## s wybiegu z powrotem
 const ACC_HEAVY_LEAN := 8.0                  ## ° odchylenia barków przy strzale z ciężkiej broni
 const ACC_HEAVY_STEP := 0.15                 ## m pół kroku tylnej stopy w tył przy strzale z ciężkiej broni
 const ACC_HEAVY_LIFT := 0.035                ## m uniesienia stopy w tym kroku
+## Pasażer drezyny (HANDCAR_RIDE_PLAN.md E4): pochylenie z przyspieszenia drezyny i szarpnięcie przy nagłym zatrzymaniu (`lurch`).
+var ride_lean := 0.0                         ## ° pochylenia tułowia (+ = do przodu postaci), player.gd `_ride_inertia`
+var _ride_lean := 0.0                        ## ° bieżące (goni `ride_lean` najwyżej RIDE_LEAN_RATE — zwrot postaci nie przerzuca go skokiem)
+const RIDE_LEAN_RATE := 40.0                 ## °/s
+const LURCH := {"torso": 14.0, "head": 8.0, "drop": 0.03, "sway": 0.03, "step": 0.14}   ## szarpnięcie przy pełnym zatrzymaniu (jak HIT_REACT)
 var _acc_brake := 0.0                        ## 0..1 bieżące hamowanie (opada w ok. 0,1 s)
 var _acc_lean := 0.0                         ## ° odchylenia ze sprężyny hamowania
 var _acc_lean_v := 0.0
@@ -1979,6 +1984,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	# hamowanie: postać jeszcze w stanie kroku, ale zwalnia ku zatrzymaniu (gra hamuje z 95 px/s w ok. 4 klatki) — krok klipu nie nadąża
 	_braking = (anim == "run" or anim == "crouch_walk") and speed < _speed_was - 0.1 and speed < PLANT_BRAKE_V
 	_accent_motion(delta, anim, speed)
+	_ride_lean = move_toward(_ride_lean, ride_lean, RIDE_LEAN_RATE * delta) if delta < 0.1 else ride_lean
 	_start_stop_motion(delta, anim, speed)
 	_speed_was = speed
 	for side in _plant_u:
@@ -2573,7 +2579,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		var ss := _start_stop_pose() * (1.0 - _clip_down)
 		acc_lean += ss.x
 		acc_drop += ss.y
-	lean += acc_lean
+	lean += acc_lean + _ride_lean
 	drop += acc_drop
 	var jit := Vector3.ZERO
 	if _grab_w > 0.001 and grab_ground:                           # chwycony spod ziemi: nogi w gruncie, tułów szarpie się w górę, by wyrwać nogę
@@ -2692,6 +2698,21 @@ func hit(from_side: float, kind: String) -> void:
 		_hr_step = st * -rel
 		_hr_step_side = ("Left" if lx < rx else "Right") if rel > 0.0 else ("Left" if lx > rx else "Right")
 		_hr_step_t = 0.0
+
+## Szarpnięcie pasażera przy nagłym zatrzymaniu drezyny (HANDCAR_RIDE_PLAN.md E4): tułów rzuca w stronę `world_dir` (−1 / +1 świata),
+## przednia stopa w tę stronę robi krok wyrównujący. Ta sama sprężyna i krok co reakcja na trafienie z przeciwnej strony (`hit`), bez
+## licznika trafień. `k`: siła 0..1 (z różnicy prędkości).
+func lurch(world_dir: float, k := 1.0) -> void:
+	var fwd := signf(world_dir) * px_flip                          # +1: do przodu postaci
+	if fwd == 0.0 or _down >= 0.01 or _grab_w >= 0.01 or _climbing():
+		return
+	_hr_v += Vector4(float(LURCH["torso"]) * fwd, -float(LURCH["head"]) * fwd, float(LURCH["drop"]), float(LURCH["sway"]) * fwd) * k * (HIT_OMEGA / _hit_peak_k())
+	_hr_keep = 1.0
+	var lx := _gp(_b["LeftFoot"]).origin.x
+	var rx := _gp(_b["RightFoot"]).origin.x
+	_hr_step = float(LURCH["step"]) * k * fwd
+	_hr_step_side = ("Left" if lx > rx else "Right") if fwd > 0.0 else ("Left" if lx < rx else "Right")
+	_hr_step_t = 0.0
 
 ## Szczyt odpowiedzi sprężyny reakcji na jednostkowy impuls prędkości × HIT_OMEGA (impuls ω / k daje szczyt równy amplitudzie).
 static func _hit_peak_k() -> float:

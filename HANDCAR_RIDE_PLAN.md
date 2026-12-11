@@ -10,7 +10,7 @@ i `handcar_wheel.glb`. Jedyna nowa bryła to opcjonalne poprzeczne drążki rąc
 
 **Stan:** decyzje przyjęte 2026-12-11 (§3). E0 + E1 w 1.7.834 (kąt z drogi, przegub wyżej, drążki rączek, pomiary w `--ridetest`),
 E2 + E3 w 1.7.835 (dłonie na drążku, miejsce przy rączce, `tools/test_pump_pose.gd`), E5 w 1.7.836 (miejsce pasażera od właściciela,
-drezyna klienta bez cofania).
+drezyna klienta bez cofania), E4 w 1.7.837 (pochylenie pasażerów, szarpnięcie przy dojeździe, bot przy wolnej rączce). Zostaje E6.
 
 Analiza na `main` ba04bb91 (1.7.830): `handcar.gd`, `player.gd`, `char3d.gd`, `view3d.gd`, test `--smoothnet=ride`.
 
@@ -109,11 +109,22 @@ a cała drezyna i tak przesuwa się krokiem fizyki, więc nie ma osobnych schodk
 - Po puszczeniu [E] gracz zostaje, gdzie stał, i dobywa broń. Moc, hałas i oferta [E] bez zmian.
 - `--ridetest`: pompujący stoi 0,4 px od miejsca, przy rączce wschodniej, przodem na zachód, w postoju.
 
-**E4 — pasażerowie i boty.**
-- (a) Pasażer, który nie pompuje: przyspieszenie z pochodnej `speed` (replikowana, więc dostępna na każdym peerze) i wygładzenie 0,2 s
-  dają pochylenie w tył przy ruszaniu i w przód przy hamowaniu, do ok. 5°. Przy hamowaniu krok wyrównujący, gdy przekroczy próg.
-- (b) Boty: sloty poza przegubem (np. ±30 px zamiast −26 / 0 / +26). Gdy człowiek pompuje, bot na pokładzie zajmuje wolne miejsce przy rączce
-  i pompuje w pozie `pump`. Jego 0,5 mocy dostaje wtedy obraz; decyzja w `player.gd` po stronie serwera, poza bota idzie przez `work_pose`.
+**E4 — pasażerowie i boty.** Wdrożone w 1.7.837.
+- (a) Pasażer, który nie pompuje: `handcar.gd` `accel` to przyspieszenie z `speed` (replikowana, więc każdy peer liczy to samo),
+  filtr pierwszego rzędu 0,2 s; krok prędkości z paczki wchodzi jako Δv / 0,2 s niezależnie od długości klatki (hitstop go nie wzmacnia).
+  `player.gd` `_ride_inertia` daje pochylenie 5° na 80 px/s² (`ACCEL`), najwyżej 5°: w tył przy ruszaniu, w przód przy hamowaniu.
+  `char3d.gd` `ride_lean` goni je najwyżej 40°/s, więc zwrot postaci go nie przerzuca. Pompujący się nie pochyla, bo trzyma dźwignię.
+- Krok wyrównujący: zwykła jazda hamuje najwyżej 70 px/s², więc próg nie dotyczy hamowania. Dotyczy nagłego zatrzymania: spadek prędkości
+  o ponad 30 px/s w jednej klatce (dojazd do końca toru, 115 → 0) zwiększa `jolt`. Każdy pasażer na pokładzie, także dotychczasowy
+  pompujący, dostaje `char3d.gd` `lurch`: tułów 14° do przodu, przednia stopa 0,14 m naprzód. To ta sama sprężyna i krok co reakcja
+  na trafienie z tyłu, bez licznika trafień.
+- (b) Boty: miejsca na pokładzie `RIDE_SLOTS` −30 / +30 / +37 px (było −26 / 0 / +26 — środkowy stał w słupie pompy). Gdy człowiek
+  pompuje, a bot nie ma wroga w `BOT_ENGAGE_RANGE`, nie podnosi kolegi ani nikt nie leży na pokładzie, serwer daje mu rączkę
+  (`bot_pump_side`): boty po nazwie zajmują rączkę z większą liczbą wolnych miejsc (dwa przy każdej). Bot dosuwa się jak człowiek
+  (`PUMP_GLIDE`), przy miejscu dostaje `work_pose` STAND. Poza jest replikowana, więc każdy peer liczy jego rączkę w `pump_slots`.
+  Moc bez zmian: bot dalej dodaje 0,5, gdy pompuje człowiek.
+- `--ridetest`: miejsca pasażerów, bot przy rączce zachodniej (0,5 px od miejsca po 0,3 s), szarpnięcie przy dojeździe (115 px/s),
+  po dojeździe bot puszcza rączkę. `tools/test_pump_pose.gd`: pochylenie ±5° (tułów 3,6–4,5°) i szarpnięcie (szyja 5,2–6,3°, stopa 0,14 m).
 
 **E5 — sieć.** Wdrożone w 1.7.836.
 - Przyczyna czerwonego `smooth_ride` (`rel_step` 14,6 i 2,07 px w CI): po przycięciu hosta drezyna u klienta jedzie dalej z ostatniej
