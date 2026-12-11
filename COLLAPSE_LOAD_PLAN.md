@@ -6,7 +6,8 @@ profil QA. Eksport release jest o ok. 10–15% szybszy (1.1: 23–25 s zamiast 2
 
 Zakres R0: poprawki błędów i wydajność. Plan nie dodaje zawartości i nie zmienia rozgrywki, kolizji ani sieci.
 
-**Stan:** plan do akceptacji, nic nie wdrożono. Decyzje w §4.
+**Stan:** decyzje D1–D4 przyjęte zgodnie z rekomendacjami (2026-12-11). E1 w PR „Zawał: pogoda, księżyc i powrót bez przebudowy świata”
+(1.7.840). Następny: E2.
 
 **Wniosek.** Druga budowa ma sens (bez niej zawał zamraża grę na 7,0 s), ale zawał zmienia 90 kafli na 1.1 i 20 na 1.2, a kopiujemy
 cały świat. Ważniejsze jest to, co wyszło przy okazji: podmiana światów psuje obraz w finale obu map. Dlatego najpierw błędy (E1),
@@ -27,6 +28,8 @@ Przy zawale `_sync_geometry` zwalnia wszystkie dzieci `_geo` i przenosi tam dzie
 | B4 | **„Foreground: OFF” nie działa** na 1.1 i 1.2 przed zawałem | `Front3D._root` wskazuje pierwszy plan ukrytej kopii, bo budowała się ostatnia | po `apply_settings(2)`: świat widoczny `visible=true`, kopia `false` |
 | B5 | **Zmiana języka nie podmienia napisów na ścianach** na 1.1 i 1.2 przed zawałem | to samo: `Level3D._decal_mats` należy do kopii | z 5 materiałów w świecie widocznym 0, w kopii 5 |
 | B6 | **W chwili zawału przeskakuje obraz całej mapy 1.1**: kamienie, kłody, płot, runo, trawa, dekale i kałuże zmieniają miejsca; tło za wykopem podnosi się o 2,6 m, a maszt radiostacji (kol. 215) i las od kol. 180 o mniej | losowania z jednego ciągu albo z ziarna `hash(str(rows))` przesuwają się po każdej zmianie mapy; profil tła (`forest_terrain`) liczy się medianą z 33 kolumn, więc widzi wykop | porównanie węzłów (§1.3), profil: do 2,62 m tuż za bryłą, ok. 1 m w głębi 46–65 m |
+| B7 | **Zawał w trakcie wczytywania zostawia planszę na stałe** (gracz dołącza, gdy drużyna wywołuje finał). Znalezione w E1 | podmiana zmienia klucz świata, a plansza czeka na stary | test w oknie: po 170 s plansza dalej wisi |
+| B8 | **Zmiana mapy na mapę bez kryjówki gubi księżyc, kontrę i błysk** (Nocny Dyżur). Znalezione w E1 | światła nowej mapy powstają w tej samej klatce, w której zwalniane są stare o tych samych nazwach | po 1.2 → 1.1 pogoda nie znajduje żadnego z trzech węzłów |
 
 B1, B2 i B6 trafiają w każdy finał 1.1 i powrót z 1.2. Testy ich nie łapią: `--finaletest` w CI działa bez widoku 3D.
 
