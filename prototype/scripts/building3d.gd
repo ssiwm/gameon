@@ -72,7 +72,7 @@ static func _uv_mat(spec: Array) -> Material:
 	m.uv1_scale = Vector3(float(spec[1]), float(spec[1]), 1.0)
 	return m
 
-## Kopia materiału z `make_pbr` (wspólna pamięć podręczna) z przyciemnieniem albedo; warstwa brudu (`next_pass`) zostaje w rzucie świata.
+## Kopia materiału z `make_pbr` (wspólna pamięć podręczna) z przyciemnieniem albedo; warstwa brudu („detail” na UV2) zostaje w rzucie świata.
 static func _tinted(spec: Array) -> StandardMaterial3D:
 	var m := Level3D.make_pbr(String(spec[0]), float(spec[1]), spec[2], 0.95, 1.0, 1.0, false, String(spec[4])).duplicate() as StandardMaterial3D
 	var k := float(spec[3])
@@ -451,6 +451,8 @@ static func door_mats() -> Dictionary:
 			var bm := (_door_mats[k] as StandardMaterial3D).duplicate() as StandardMaterial3D
 			bm.albedo_color = (_door_mats[k] as StandardMaterial3D).albedo_color * Color(0.3, 0.27, 0.25)
 			_door_mats[k + "_burnt"] = bm
+		for dm: Material in _door_mats.values():
+			Level3D.keep_grime(dm)                               # pamięć między mapami: brud z przesunięciem bieżącej mapy
 	return _door_mats
 
 ## Zabarwiona kopia materiału PBR (`make_pbr` zwraca wspólny egzemplarz z pamięci podręcznej, a kolor zastępczy działa tylko bez tekstur).

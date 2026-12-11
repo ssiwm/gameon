@@ -27,6 +27,7 @@ const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
+const DigGround := preload("res://scripts/dig_ground.gd")
 const LAYER_WORLD := 1                    ## view3d.gd LAYER_WORLD
 const LAYER_ACTORS := 2                   ## view3d.gd LAYER_ACTORS
 const FRAME_H_NORMAL := Front3D.FRAME_H_NORMAL
@@ -78,6 +79,7 @@ func _process(_dt: float) -> bool:
 	_check_strata()
 	_check_back_rock()
 	_check_terrain_cut()
+	_check_erode()
 	_check_graffiti_pl()
 	_check_grime()
 	_check_stream()
@@ -242,7 +244,7 @@ func _check_shallow(map_id: String, rows: Array, digs: Array) -> void:
 			if String(rows[top.y])[c] == "=":
 				_check(not Level3D._in_shell_band(c, top.y), "%s %s: krata stropu podziemi wysunięta do przekroju" % [map_id, top])
 			var fl := Vector2i(c, int(e["r1"]))                 # od 1.7.652 bez płyty podłogi i fundamentu (pierwszy plan pod ziemią wyłączony)
-			if String(rows[fl.y])[c] == "=" and not Level3D.ug_slab():
+			if String(rows[fl.y])[c] == "=":
 				_check(not Level3D._in_shell_band(c, fl.y), "%s %s: krata podłogi podziemi wysunięta do przekroju" % [map_id, fl])
 			for r in range(fl.y, fl.y + Level3D.SHELL_DOWN + 1):
 				var k := Vector2i(c, r)
@@ -676,15 +678,27 @@ func _check_ground(root: Node3D, y_floor: float) -> void:
 	Front3D.build(r3, [{"set": "forest", "c0": 0, "c1": 400, "r0": 0, "r1": 26}], [], false)
 	Front3D.set_camera_y(y_floor + 1.0, NAN, 20.2, 1.0)
 	var shown := 0
+	var gm_n := 0
+	var gm_shown := 0
 	for c in root.get_children() + r3.get_children():
 		if String(c.name).begins_with("FrontGround") and (c as Node3D).visible and not c.has_meta("gmask"):
 			shown += 1
-	r3.queue_free()
+		# runo i kępki z maską w shaderze: kawałek z samymi zgaszonymi kolumnami znika też jako węzeł (bez wierzchołków zwiniętych kępek)
+		if String(c.name).begins_with("FrontGround") and c.has_meta("gmask") and c is MultiMeshInstance3D:
+			gm_n += 1
+			gm_shown += 1 if (c as Node3D).visible else 0
 	var mask0 := Front3D._gmask_img.get_pixel(200 + Front3D.GMASK_PAD, 0).r
 	_check(shown == 0 and mask0 == 0.0, "kamera pod powierzchnią: %d węzłów podłoża widocznych, maska kolumn %.2f" % [shown, mask0])
+	_check(gm_n > 0 and gm_shown == 0, "kamera pod powierzchnią: %d z %d kawałków runa i kępek z maską zostaje węzłem" % [gm_shown, gm_n])
 	Front3D.set_camera_y(y_floor + 5.3, NAN, 20.2, 1.0)
 	var mask1 := Front3D._gmask_img.get_pixel(200 + Front3D.GMASK_PAD, 0).r
 	_check(g.visible and g.transparency == 0.0 and mask1 == 1.0, "kamera nad powierzchnią: las albo podłoże wygaszone")
+	var gm_hidden := 0
+	for c in root.get_children() + r3.get_children():
+		if String(c.name).begins_with("FrontGround") and c.has_meta("gmask") and c is MultiMeshInstance3D and not (c as Node3D).visible:
+			gm_hidden += 1
+	_check(gm_hidden == 0, "kamera nad powierzchnią: %d kawałków runa i kępek ukrytych" % gm_hidden)
+	r3.queue_free()
 	_check_local_fade()
 	var r2 := Node3D.new()
 	get_root().add_child(r2)
@@ -1580,6 +1594,59 @@ func _check_hills() -> void:
 ## Warstwa brudu (przegląd spójności, pkt 4): maski bez wielkich plam „kamuflażu” (średnie i największe krycie), wzór przesunięty
 ## inaczej na każdej mapie gry, przesunięcie trafia do przebiegów brudu z pamięci `make_pbr` (także tych sprzed zmiany mapy) i do shaderów
 ## stref wydobycia i pierwszego planu (globalny uniform `grime_ofs`).
+## Nadgryzione krawędzie czoła skały podziemi (`Level3D._erode_bits`, `_erode_fade`, `_rock_tile_mesh`, przegląd podziemi 2026-12-11):
+## tylko od strony powietrza pod stropem, nie przy szybie otwartym do nieba; krawędź gaśnie przy bryle bez tej krawędzi (narożnik
+## wewnętrzny), a nie przy powietrzu (narożnik zewnętrzny); siatka kafla zamknięta, ściany zwrócone na zewnątrz, plaster 0,4 m za czołem.
+func _check_erode() -> void:
+	var keep := [Level3D.rock_rects, Level3D.shell_cells, Level3D.shell_walls, Level3D.bld_cells, Level3D.rail_trench]
+	Level3D.rock_rects = []
+	Level3D.shell_cells = {}
+	Level3D.shell_walls = {}
+	Level3D.bld_cells = {}
+	Level3D.rail_trench = {}
+	var rows := ["............", "###########.", "###########.", "###########.", "############", "############",
+			"####...#####", "####...#####", "############", "############", "############"]
+	Level3D.set_strata(rows)
+	var roof := {}
+	var bits := func(c: int, r: int) -> int: return Level3D._erode_bits(rows, c, r, roof)
+	_check(Level3D.rock_at(5, 8) and Level3D.rock_at(5, 5) and Level3D.rock_at(3, 6), "nadgryzienie: skała przekroju wokół tunelu niezaliczona do skały (warunek testu)")
+	_check(int(bits.call(5, 8)) == 1 and int(bits.call(5, 5)) == 2 and int(bits.call(3, 6)) == 8 and int(bits.call(7, 7)) == 4,
+			"nadgryzienie: krawędzie tunelu %d / %d / %d / %d zamiast 1 / 2 / 8 / 4" % [bits.call(5, 8), bits.call(5, 5), bits.call(3, 6), bits.call(7, 7)])
+	_check(int(bits.call(10, 2)) == 0 and int(bits.call(5, 1)) == 0, "nadgryzienie: krawędź przy szybie do nieba albo na powierzchni")
+	_check(int(bits.call(5, 9)) == 0 and int(bits.call(4, 6)) == 0, "nadgryzienie: kafel bez odsłoniętej krawędzi albo powietrze z bitami")
+	var f_in := Level3D._erode_fade(rows, 4, 8, 1, bits)        # podłoga przy lewej ścianie tunelu: narożnik wewnętrzny
+	var f_mid := Level3D._erode_fade(rows, 5, 8, 1, bits)
+	_check(f_in & 1 and not (f_in & 2) and f_mid == 0, "nadgryzienie: wygaszenie podłogi przy ścianie %d, w środku %d" % [f_in, f_mid])
+	var f_wall := Level3D._erode_fade(rows, 3, 6, 8, bits)       # lewa ściana tunelu: strop nad nią bez prawej krawędzi, dół ciągnie się dalej
+	_check(f_wall & 64 and not (f_wall & 128), "nadgryzienie: wygaszenie ściany tunelu %d zamiast 64" % f_wall)
+	Level3D.rock_rects = [[0, 0, 11, 10]]
+	_check(int(bits.call(5, 8)) == 0, "nadgryzienie: płyta nawisu (`rock_rects`) z nadgryzioną krawędzią")
+	Level3D.rock_rects = keep[0]
+	Level3D.shell_cells = keep[1]
+	Level3D.shell_walls = keep[2]
+	Level3D.bld_cells = keep[3]
+	Level3D.rail_trench = keep[4]
+	var mesh := Level3D._rock_tile_mesh()
+	var a := mesh.surface_get_arrays(0)
+	var vv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var ii: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var hd := (Level3D.DEPTH_FRONT + Level3D.DEPTH_BACK) * 0.5
+	var ab := mesh.get_aabb()
+	_check(ab.size.is_equal_approx(Vector3(Level3D.T, Level3D.T, hd * 2.0)) and ab.get_center().is_zero_approx(), "kafel nadgryziony: wymiar %s zamiast pudła kafla" % ab.size)
+	var outward := true
+	for t in range(0, ii.size(), 3):
+		var p0 := vv[ii[t]]
+		var p1 := vv[ii[t + 1]]
+		var p2 := vv[ii[t + 2]]
+		if (p1 - p0).cross(p2 - p0).dot(nn[ii[t]]) >= 0.0:          # Godot: przód zgodnie z ruchem wskazówek zegara
+			outward = false
+	var slice := 0
+	for p in vv:
+		if is_equal_approx(p.z, hd - 0.4):
+			slice += 1
+	_check(outward and slice > 0 and vv.size() < 200, "kafel nadgryziony: ściany do środka, bez plastra za czołem albo %d wierzchołków" % vv.size())
+
 func _check_grime() -> void:
 	for kind: String in ["stone", "rust", "organic"]:
 		var img := Image.load_from_file(ProjectSettings.globalize_path(Level3D.PBR_DIR + "grime_%s.png" % kind))
@@ -1604,14 +1671,33 @@ func _check_grime() -> void:
 			_check(maxf(w.x, maxf(w.y, w.z)) >= 0.15, "%s i %s: prawie ten sam wzór brudu %s" % [ids[i], ids[j], w])
 	_check(Level3D.grime_offset("z1_m2") == Level3D.grime_offset("z1_m2") and Level3D.grime_offset("") == Vector3.ZERO, "przesunięcie brudu niestałe dla mapy")
 	var before := Level3D.make_pbr("concrete", 0.33, Color(0.30, 0.31, 0.33), 0.9, 1.0, 1.0, false, "stone")
+	var metal := Level3D.make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust")
 	Level3D.set_grime_offset("z1_m3")
 	var after := Level3D.make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic")
 	for m: StandardMaterial3D in [before, after]:
-		var g := m.next_pass as StandardMaterial3D
-		_check(g != null and g.has_meta("grime") and g.uv1_offset == Level3D.grime_offset("z1_m3") and is_equal_approx(g.uv1_scale.x, Level3D.GRIME_SCALE), "przebieg brudu %s bez przesunięcia mapy" % m.albedo_texture.resource_path.get_file())
+		var f := m.albedo_texture.resource_path.get_file()
+		_check(m.detail_enabled and m.has_meta("grime") and m.detail_uv_layer == BaseMaterial3D.DETAIL_UV_2 and m.uv2_triplanar and m.uv2_world_triplanar
+				and m.uv2_offset == Level3D.grime_offset("z1_m3") and is_equal_approx(m.uv2_scale.x, Level3D.GRIME_SCALE), "brud %s bez przesunięcia mapy albo nie w rzucie świata" % f)
+		# brud w tym samym przebiegu co kolor (do 1.7.838 `next_pass` z pełnym oświetleniem: drugie rysowanie ściany, ok. 1,3 ms GPU / ekran 4K)
+		_check(not (m.next_pass is StandardMaterial3D), "brud %s znów osobnym przebiegiem" % f)
+	# metal: rdza osobnym przebiegiem (detail nie zmienia metaliczności — plama wychodziła ciemnym odbiciem blachy zamiast matowej rdzy)
+	var mg := metal.next_pass as StandardMaterial3D
+	_check(not metal.detail_enabled and mg != null and mg.has_meta("grime") and mg.uv1_offset == Level3D.grime_offset("z1_m3"), "metal: rdza nie osobnym przebiegiem albo bez przesunięcia mapy")
+	var mk := after.detail_mask as Texture2D
+	_check(before.detail_mask == null and mk != null and absf(mk.get_image().get_pixel(0, 0).r - float(Level3D.GRIME_ALPHA["organic"])) < 0.01, "brud: krycie warstwy organicznej / kamiennej inne niż GRIME_ALPHA")
+	# kopia trzymana między mapami (`keep_grime`: pamięć `step3d.gd`, drzwi) dostaje przesunięcie następnej mapy
+	var kept := before.duplicate() as StandardMaterial3D
+	Level3D.keep_grime(kept)
+	Level3D.set_grime_offset("z1_m2")
+	_check(kept.uv2_offset == Level3D.grime_offset("z1_m2") and before.uv2_offset == kept.uv2_offset, "brud: kopia materiału z pamięci między mapami z przesunięciem poprzedniej mapy")
 	_check(&"grime_ofs" in RenderingServer.global_shader_parameter_get_list(), "brak globalnego uniformu grime_ofs w project.godot")   # wartości headless nie odczyta (atrapa renderera)
-	var dig_code := String((load("res://scripts/dig_ground.gd") as Script).get_script_constant_map()["GRIME_SHADER"])
-	_check(dig_code.contains("scale + grime_ofs"), "strefa wydobycia: brud bez przesunięcia mapy")
+	_check(Level3D.GRIME_GLSL_VERTEX.contains("grime_scale + grime_ofs") and Level3D.GRIME_GLSL_DECL.contains("p.zy * vec2(-1.0, 1.0)"), "brud shaderów własnych: inny rzut niż warstwa „detail” Godota")
+	var dig_code := DigGround.SHADER
+	_check(dig_code.contains("//GRIME_DECL") and dig_code.contains("//GRIME_VERTEX") and dig_code.contains("(1.0 - COLOR.a)"), "strefa wydobycia: brud bez przesunięcia mapy albo bez spadku krycia w wykopie")
+	var dm := DigGround.material(false) as ShaderMaterial
+	var ds := DigGround.material(true) as ShaderMaterial
+	_check(dm != null and float(dm.get_shader_parameter("grime_a")) > 0.0 and dm.get_shader_parameter("grime_tex") == after.detail_albedo and dm.next_pass == after.next_pass
+			and ds != null and float(ds.get_shader_parameter("grime_a")) == 0.0, "strefa wydobycia: brud inny niż na gruncie mapy (albo brud na urobku)")
 	_check(Front3D.SHADER.contains("wpos * 0.07 + grime_ofs") and is_equal_approx(Level3D.GRIME_SCALE, 0.07), "pierwszy plan: brud bez przesunięcia mapy albo inna skala")
 	Level3D.set_grime_offset("")
 
@@ -1672,7 +1758,7 @@ func _check_back_rock() -> void:
 			_check(Level3D.back_rock(40, 33) and Level3D.back_rock(40, 35), "1.3: szyb spod posterunku 3 kafle pod betonem z cegłą zamiast skały")
 			_check(not Level3D.back_rock(40, 27) and not Level3D.back_rock(40, 31) and not Level3D.back_rock(30, 23), "1.3: szyb w betonie albo wnętrze posterunku ze skałą")
 			var mat := Niches3D._building_wall({"kind": "vent", "c0": 36, "c1": 36, "r0": 36, "r1": 36})
-			_check(mat == Level3D.rock_material(), "1.3: kratka w skalnym tunelu bez skalnych ościeży")
+			_check(mat == Level3D.rock_back_material(), "1.3: kratka w skalnym tunelu bez skalnych ościeży (ton ściany tła)")
 	Level3D.set_shells([], [])
 	Level3D.strata_top = PackedInt32Array()
 	Level3D.solid_top = PackedInt32Array()
@@ -1760,7 +1846,8 @@ func _check_pool_sides() -> void:
 		# dno: grunt kafli z mokrym brzegiem wzdłuż linii wody (drugi przebieg z tymi samymi bokami co tafla)
 		var bank := (bed.material_override as Material).next_pass as ShaderMaterial if bed.material_override != null else null
 		var bpb: Vector2 = bank.get_shader_parameter("pool_b") if bank != null else Vector2.ZERO
-		_check(bank != null and bpb.y == 1.0 and bank.next_pass != null, "niecka 1.1: dno bez mokrego brzegu albo bez brudu gruntu")
+		var bed_m := bed.material_override as ShaderMaterial
+		_check(bank != null and bpb.y == 1.0 and bank.next_pass != null and bed_m != null and float(bed_m.get_shader_parameter("grime_a")) > 0.0, "niecka 1.1: dno bez mokrego brzegu albo bez brudu gruntu")
 		# trzcina na suchym dnie przy linii wody, w głębi i przed pasem gry, nie w pasie gry
 		Level3D.build_liquid_props(root, rows)
 		var shore := 0
@@ -1792,7 +1879,8 @@ func _check_terrain_cut() -> void:
 	_check(a1 != null and a1.resource_path.ends_with("dig_dirt_albedo.png"), "grunt: boki nie ziemią dig_dirt")
 	var per: Vector2 = m.get_shader_parameter("per_m")
 	_check(is_equal_approx(per.x, base.uv1_scale.x), "grunt: skala wierzchu %.2f zamiast %.2f płyty pierwszego planu" % [per.x, base.uv1_scale.x])
-	_check(m.next_pass == base.next_pass and m.next_pass != null, "grunt: bez brudu i mokrego przebiegu mapy")
+	_check(m.next_pass == base.next_pass and m.next_pass != null, "grunt: bez mokrego przebiegu mapy")
+	_check(float(m.get_shader_parameter("grime_a")) > 0.0 and m.get_shader_parameter("grime_tex") == base.detail_albedo and is_equal_approx(float(m.get_shader_parameter("grime_scale")), base.uv2_scale.x), "grunt: bez brudu mapy")
 	var code := (m.shader as Shader).code
 	_check(code.contains("bw.y * step(0.0, n.y)"), "grunt: podział wierzch / boki zmieniony")
 	# rozproszenie Burleya jak StandardMaterial3D dna lasu (shader własny w Godot 4.7 domyślnie liczy Lambertem — nocą wierzch ciemniejszy od dna)
@@ -1809,8 +1897,7 @@ func _check_terrain_cut() -> void:
 	for nm: String in ["ROCK_SHADER", "WET_SHADER", "LIQUID_TOP", "LIQUID_FRONT", "LIQUID_DRIP", "POOL_BANK_SHADER", "STREAM_SHADER", "PUDDLE_SHADER", "SPLAT_SHADER", "OIL_STAIN_SHADER"]:
 		_check(_render_mode(str(lv[nm])).contains("diffuse_burley"), "Burley: %s liczy rozproszenie Lambertem — ciemniejszy od świata obok" % nm)
 	var dg: Dictionary = (load("res://scripts/dig_ground.gd") as Script).get_script_constant_map()
-	for nm: String in ["SHADER", "GRIME_SHADER"]:
-		_check(_render_mode(str(dg[nm])).contains("diffuse_burley"), "Burley: dig_ground %s liczy rozproszenie Lambertem — szew na brzegu strefy" % nm)
+	_check(_render_mode(str(dg["SHADER"])).contains("diffuse_burley"), "Burley: dig_ground SHADER liczy rozproszenie Lambertem — szew na brzegu strefy")
 	var v3 := FileAccess.get_file_as_string("res://scripts/view3d.gd")
 	for nm: String in ["OIL_BARREL_OVERLAY", "BLOOD_SHADER"]:
 		_check(_render_mode(v3.substr(v3.find("const %s :=" % nm))).contains("diffuse_burley"), "Burley: view3d %s liczy rozproszenie Lambertem" % nm)
@@ -1850,7 +1937,7 @@ func _check_terrain_cut() -> void:
 ## Kopalnia 1.1 (UNDERGROUND_PLAN.md U4): wpisy z przekrojem w zestawie `mine` (wschodni koniec pod betonem bunkra — `tunnel`) — z nich
 ## skała tła pasa. Od 1.7.652 pierwszy plan pod ziemią wyłączony (uwaga z gry 2026-11-22: stojak ze stropnicą bez stropu przekroju niczego
 ## nie podtrzymywał): wpisy `tunnel` / `mine` bez budynku 3D nie dają żadnego elementu na żadnej mapie, a pozostałe wpisy mają ten sam układ
-## co z elementami podziemi (`--ugfront`).
+## co z elementami podziemi (liczonymi i odfiltrowanymi w `Front3D.layout`).
 func _check_mine() -> void:
 	var consts: Dictionary = (load("res://scripts/maps/z1_m1.gd") as Script).get_script_constant_map()
 	var rows: Array = consts["MAP"]

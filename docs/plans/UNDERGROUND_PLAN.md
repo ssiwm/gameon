@@ -1,6 +1,7 @@
 # Plan: jeden styl podziemi (przekrój i pierwszy plan pod ziemią)
 
-Status: **decyzje D1–D5 przyjęte 2026-11-19 (D4 zmieniona przy U1); U0 i U1 (z U2) zrobione w 1.7.621 (PR #743), U3 w 1.7.622 (PR #744), U4 w 1.7.623 — plan zrobiony.** Etap po przeglądzie spójności wizualnej z 2026-11-19 (61 zrzutów wszystkich map,
+Status: **decyzje D1–D5 przyjęte 2026-11-19 (D4 zmieniona przy U1); U0 i U1 (z U2) zrobione w 1.7.621 (PR #743), U3 w 1.7.622 (PR #744), U4 w 1.7.623 — plan zrobiony.**
+**Stan po planie (2026-12-11):** pierwszy plan pod ziemią z U1 i U4 już nie istnieje. Od 1.7.648 przekrój tuneli i kopalni jest płytki (bez stropu, ścian i nadproży), a od 1.7.652 przed płaszczyzną gry pod ziemią nie ma nic — ani płyty podłogi, ani elementów (uwagi z gry 2026-11-21/22: stojaki obudowy niczego nie podtrzymywały, brzeg płyty świecił w snopie latarki jak klin). Zostały D2 (jedna skała: `Level3D.rock_material` w kaflach, płytach i ścianie tła) i ściana tła ze skały (`back_rock`). W 1.7.839 (przegląd podziemi 2026-12-11) usunięto flagi porównania `--ugfront`, `--ugslab`, `--deepshell` i obudowę drewnianą zestawu `mine` (`Front3D._prop`); wnęka `drift` dostała skałę D2 zamiast gruntu `terrain`. Wygląd skały i betonu pod ziemią z tego samego przeglądu — ciemniejsza ściana tła ze stykami przy podłodze, stropie i bokach (`rock_back_material`), beton w dwóch skalach tekstury (`concrete_material`), nadgryzione krawędzie czoła skały (`_erode_bits`, `_rock_tile_mesh`) — wyjątek R0 w `GDD.md` §23.3. Plan przeniesiony do `docs/plans/`. Etap po przeglądzie spójności wizualnej z 2026-11-19 (61 zrzutów wszystkich map,
 `C:\deadair87\shots_visrev`, arkusze `L1.jpg`–`L3.jpg`, `A_m2.jpg`, `B_m3.jpg`). Stan odniesienia: `main` 1.7.620 (73a60c19).
 
 ## Werdykt

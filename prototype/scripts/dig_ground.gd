@@ -32,6 +32,11 @@ uniform sampler2D n3 : hint_normal, filter_linear_mipmap_anisotropic, repeat_ena
 uniform sampler2D o3 : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 per_m = vec4(0.30, 0.55, 0.35, 0.4);
 uniform bool spoil = false;
+// Brud gruntu mapy (`Level3D.GRIME_GLSL_*`, `set_grime_params`): ta sama tekstura, skala i rzut co warstwa brudu `make_pbr("terrain")`,
+// więc przód strefy łączy się z przodem mapy bez szwu, ale krycie maleje z udziałem materiału strefy (COLOR.a): świeże czoło i ściany
+// wykopu bez starego nalotu. Do 1.7.588 strefa brała przebieg mapy — na czole w snopie latarki nalot (alfa 0,5) przykrywał kolor i cień
+// grud i robił z niego równą, oliwkową płytę. Do 1.7.838 osobny przebieg z pełnym oświetleniem; urobek bez brudu (grime_a 0).
+//GRIME_DECL
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -50,6 +55,7 @@ void vertex() {
 	}
 	float d = max(1.0 - g - r, 0.0);
 	wt = vec4(1.0 - f, d * f, g * f, r * f);
+//GRIME_VERTEX
 }
 
 // triplanar jednego zestawu: kolor, normalna świata (whiteout), AO i szorstkość
@@ -81,6 +87,10 @@ void fragment() {
 	if (wt.w > 0.01) { tri(a3, n3, o3, per_m.w, n, bw, wt.w, alb, nw, ar); }
 	float sum = max(wt.x * step(0.01, wt.x) + wt.y * step(0.01, wt.y) + wt.z * step(0.01, wt.z) + wt.w * step(0.01, wt.w), 0.001);
 	ALBEDO = alb / sum * COLOR.rgb;
+	if (grime_a > 0.0) {
+		vec4 gc = grime_tri(g_pos, g_w);
+		ALBEDO = mix(ALBEDO, gc.rgb, gc.a * grime_a * (1.0 - COLOR.a));
+	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(nw), 0.0)).xyz);
 	AO = ar.x / sum;
 	ROUGHNESS = ar.y / sum;
@@ -88,41 +98,7 @@ void fragment() {
 }
 """
 
-## Brud gruntu mapy (`Level3D.make_pbr(..., "organic")` — przebieg StandardMaterial3D z triplanarem świata) dla stref: ta sama tekstura,
-## skala i rzut co w Godocie (`triplanar_texture`, oś y odwrócona), więc przód strefy łączy się z przodem mapy bez szwu, ale alfa maleje
-## z udziałem materiału strefy (COLOR.a): świeże czoło i ściany wykopu bez starego nalotu. Do 1.7.588 strefa brała przebieg mapy —
-## na czole w snopie latarki półprzezroczysty nalot (alfa 0,5) przykrywał kolor i cień grud i robił z niego równą, oliwkową płytę.
-const GRIME_SHADER := """
-shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley;
-
-uniform sampler2D grime : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform vec4 tint : source_color = vec4(1.0);
-uniform float scale = 0.07;
-global uniform vec3 grime_ofs;               // przesunięcie wzoru wg mapy (`Level3D.set_grime_offset`), jak `uv1_offset` przebiegu mapy
-
-varying vec3 tpos;
-varying vec3 tw;
-
-void vertex() {
-	vec3 n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	tw = abs(n);
-	tw /= dot(tw, vec3(1.0));
-	tpos = ((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * scale + grime_ofs) * vec3(1.0, -1.0, 1.0);
-}
-
-void fragment() {
-	vec4 c = texture(grime, tpos.xy) * tw.z + texture(grime, tpos.xz) * tw.y + texture(grime, tpos.zy * vec2(-1.0, 1.0)) * tw.x;
-	c *= tint;
-	ALBEDO = c.rgb;
-	ROUGHNESS = 0.95;
-	METALLIC = 0.0;
-	ALPHA = c.a * (1.0 - COLOR.a);
-}
-"""
-
 static var _shader: Shader
-static var _grime_shader: Shader
 
 ## Materiał ścian (spoil = false) albo urobku (true); null — brak tekstur (`--noworldpbr`, stary zestaw), wtedy zostaje StandardMaterial3D.
 static func material(spoil: bool) -> Material:
@@ -133,7 +109,7 @@ static func material(spoil: bool) -> Material:
 			return null
 	if _shader == null:
 		_shader = Shader.new()
-		_shader.code = SHADER
+		_shader.code = Level3D.with_grime(SHADER)
 	var m := ShaderMaterial.new()
 	m.shader = _shader
 	var per := Vector4.ZERO
@@ -145,20 +121,9 @@ static func material(spoil: bool) -> Material:
 		per[i] = float(SETS[i][1])
 	m.set_shader_parameter("per_m", per)
 	m.set_shader_parameter("spoil", spoil)
+	m.set_shader_parameter("grime_a", 0.0)
 	if not spoil:                                               # brud jak na gruncie mapy (ta sama warstwa, ten sam szew)
 		var base := Level3D.make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic")
-		var g := base.next_pass as StandardMaterial3D
-		if g != null and g.albedo_texture != null:
-			if _grime_shader == null:
-				_grime_shader = Shader.new()
-				_grime_shader.code = GRIME_SHADER
-			var gm := ShaderMaterial.new()
-			gm.shader = _grime_shader
-			gm.set_shader_parameter("grime", g.albedo_texture)
-			gm.set_shader_parameter("tint", g.albedo_color)
-			gm.set_shader_parameter("scale", g.uv1_scale.x)
-			gm.next_pass = g.next_pass                         # mokry przebieg mapy (W6) dalej w łańcuchu
-			m.next_pass = gm
-		elif base.next_pass != null:
-			m.next_pass = base.next_pass
+		Level3D.set_grime_params(m, base)
+		m.next_pass = base.next_pass                            # mokry przebieg mapy (W6)
 	return m

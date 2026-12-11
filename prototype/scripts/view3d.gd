@@ -46,6 +46,7 @@ const InteractMark := preload("res://scripts/interact_mark3d.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const HubSigns := preload("res://scripts/hub_signs.gd")
 const Weather := preload("res://scripts/weather.gd")
+const Dread := preload("res://scripts/dread.gd")
 const WeatherClock := preload("res://scripts/weather_clock.gd")
 const Backdrop3D := preload("res://scripts/backdrop3d.gd")
 const Watchtower3D := preload("res://scripts/watchtower3d.gd")
@@ -738,6 +739,7 @@ func _tick(delta: float) -> void:
 	_sync_drag_trails()
 	tp = _tp("drag_trails", tp)
 	_sync_weather(delta)
+	_sync_moon_depth()
 	tp = _tp("weather", tp)
 	_sync_mine_dust()
 	tp = _tp("mine_dust", tp)
@@ -9150,6 +9152,26 @@ const FOG_LOW_GROUND := 1.6
 ##  - burza: błyskawica od strony z zegara rozświetla niebo, chmury i las, a plan gry tylko w małej części (FLASH_PLANE); pas tła za postaciami
 ##    zostaje ciemny (D1 a), bliska ma kanał pioruna na niebie (tylko FULL);
 ##  - wiatr: rośliny, liście w powietrzu, dym flar i chmur dymu, dryf mgły i chmur.
+## Księżyc gaśnie z głębią podziemi jak światło otoczenia (`depth_mult`, dread.gd: 1 na powierzchni, DEEP_DARK od wiersza podziemi,
+## wygładzone). Nie rzuca cienia (`Level3D.build_environment`: koszt kaskad w 4K), więc do 1.7.838 świecił przez skałę: podłogi i czoła
+## skały w sztolniach, tunelach i hali 1.2 miały niebieską poświatę, a postacie niebieski połysk (przegląd podziemi 2026-12-11, zrzuty
+## A/B bez księżyca). Pod ziemią widać to, co oświetli gracz, lampy i flary (GDD §8.3). Energię wg pogody i błysku liczy `_sync_weather`
+## (meta „wx_e”); bez pogody — energia z budowy.
+func _sync_moon_depth() -> void:
+	var moon := _geo.get_node_or_null("Moon") as DirectionalLight3D if _geo != null else null
+	if moon == null:
+		return
+	if not moon.has_meta("base_e"):
+		moon.set_meta("base_e", moon.light_energy)
+	moon.light_energy = float(moon.get_meta("wx_e", moon.get_meta("base_e"))) * moon_depth_k()
+
+## Mnożnik księżyca od głębi: 1 na powierzchni, 0 w podziemiach (`depth_mult` od 1 do Dread.DEEP_DARK).
+func moon_depth_k() -> float:
+	var deep = _level.get("depth_mult") if _level != null else null
+	if deep == null:
+		return 1.0
+	return clampf((float(deep) - Dread.DEEP_DARK) / (1.0 - Dread.DEEP_DARK), 0.0, 1.0)
+
 func _sync_weather(delta: float) -> void:
 	var wx := get_tree().root.find_child("WeatherFx", true, false)
 	if wx == null:
@@ -9259,7 +9281,8 @@ func _sync_weather(delta: float) -> void:
 	if moon != null:
 		if not moon.has_meta("base_e"):
 			moon.set_meta("base_e", moon.light_energy)
-		moon.light_energy = float(moon.get_meta("base_e")) * lerpf(1.0, float(MOON_K.get(id, 1.0)), ki) + 0.7 * flash * FLASH_PLANE      # na planie gry tylko mały udział błysku
+		# energia wg pogody i błysku (na planie gry tylko mały udział błysku); głębię podziemi dokłada `_sync_moon_depth`
+		moon.set_meta("wx_e", float(moon.get_meta("base_e")) * lerpf(1.0, float(MOON_K.get(id, 1.0)), ki) + 0.7 * flash * FLASH_PLANE)
 		moon.light_color = Color(0.62, 0.72, 0.95).lerp(Color(0.9, 0.93, 1.0), clampf(flash, 0.0, 1.0))
 	var bolt := _geo.get_node_or_null("StormFlash") as DirectionalLight3D
 	if bolt != null:
@@ -10542,7 +10565,7 @@ func _sync_dig_zones() -> void:
 			back.mesh = bm
 			# tło wykopu: skała jak ściana tła podziemi (`Level3D.back_rock`), nie mur — za ogniskiem w kieszeni strefy 1.1 i za czołem
 			# strefy przy tunelu była cegła (zrzuty 2026-11-22)
-			back.material_override = Level3D.rock_material()
+			back.material_override = Level3D.rock_back_material()
 			back.layers = LAYER_WORLD
 			back.position = Level3D.px_to_m(rc.get_center()) + Vector3(0.0, 0.0, -Level3D.DEPTH_BACK + 0.15)
 			_geo.add_child(back)

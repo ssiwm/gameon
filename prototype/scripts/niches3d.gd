@@ -242,7 +242,7 @@ static func _building_wall(d: Dictionary) -> Material:
 				var spec2: Dictionary = Building3D.KINDS.get(String(Level3D.bld_walls[Vector2i(c, r)]), Building3D.KINDS["bunker"])
 				return Building3D._tinted(spec2.get("back", spec2["wall"]))
 	if Level3D.back_rock((int(d["c0"]) + int(d["c1"])) >> 1, int(d["r1"])):
-		return Level3D.rock_material()
+		return Level3D.rock_back_material()                         # ton ściany tła ze skały wokół wnęki
 	return null
 
 static func _mats() -> Dictionary:
@@ -250,7 +250,9 @@ static func _mats() -> Dictionary:
 		"wall": _wall_mat if _wall_mat != null else Level3D.make_pbr("wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"),
 		"conc": Level3D.make_pbr("concrete", 0.33, Color(0.30, 0.31, 0.33), 0.9, 1.0, 1.0, false, "stone"),
 		"metal": Level3D.make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"),
-		"rock": Level3D.make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic"),
+		# skała sztolni `drift` jak ściana tła podziemi (UNDERGROUND_PLAN.md D2, `Level3D.rock_back_material`); do 1.7.838 grunt `terrain`
+		# z rastrem kamyków i brudem ściółki — ściany sztolni wyglądały jak dno lasu (przegląd podziemi 2026-12-11)
+		"rock": Level3D.rock_back_material(),
 		"post": Level3D.make_pbr("post", 0.9, Color(0.20, 0.14, 0.09), 1.0, 1.0, 1.0, false, "organic"),
 		"plank": Level3D.make_pbr("plank", 0.8, Color(0.34, 0.24, 0.14), 0.9, 1.0, 1.0, false, "organic"),
 		"void": Level3D.make_mat(Color(0.01, 0.01, 0.012), 1.0),
