@@ -1,6 +1,6 @@
 # Dead Air '87 — wydanie na Steam (krok po kroku)
 
-Przewodnik dopasowany do **tego** repo (Godot 4.7.2 + GodotSteam 4.23). Opisuje drogę od
+Przewodnik dopasowany do **tego** repo (Godot 4.7.2 + GodotSteam 4.24). Opisuje drogę od
 protypu/testów (App ID 480) do **własnej aplikacji Steam** i wysyłki builda przez SteamPipe.
 
 > Stan obecny: gra łączy się przez ENet (IP), a Steam (`scripts/steam_net.gd`) to dodatkowy

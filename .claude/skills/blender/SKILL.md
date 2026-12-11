@@ -5,7 +5,7 @@ description: Praca z Blenderem 5.2 z terminala (headless, bpy) — skrypty Pytho
 
 # Blender 5.2 (headless) pod Godota
 
-Na tej maszynie: `blender` w `~/.local/bin`, wersja **5.2.2 LTS**. Brak serwera MCP/pluginu do Blendera — pracujemy przez skrypty `bpy` uruchamiane w tle. Projekt jest 2D pixel-art; Blender ma sens głównie do prerenderowanych sprite'ów (obrót, animacje → klatki → `art/`) albo modeli 3D.
+Na tej maszynie: `blender` w `~/.local/bin`, wersja **5.2.5 LTS**. Brak serwera MCP/pluginu do Blendera — pracujemy przez skrypty `bpy` uruchamiane w tle. Projekt jest 2D pixel-art; Blender ma sens głównie do prerenderowanych sprite'ów (obrót, animacje → klatki → `art/`) albo modeli 3D.
 
 ## Uruchamianie
 
