@@ -50,6 +50,9 @@ const PUMP_DX := 19.0                ## px: stopy pompującego od środka drezyn
 const PUMP_DZ := 0.18                ## m: dwóch pompujących przy jednej rączce stoi o tyle w głąb od osi toru (pokład ma ±0,41 m)
 const WHEEL_R := 2.0                 ## px: promień koła 3D (view3d.gd WHEEL_D / 2) — toczenie bez poślizgu to droga / WHEEL_R
 const WHEEL_W_MAX := 16.0            ## rad/s: koła kręcą się najwyżej tak szybko — szybciej sześć szprych przeskakuje o pół podziałki na klatkę (stroboskop)
+const RIDE_SLOTS := [-30.0, 30.0, 37.0]   ## px od środka: miejsca botów (i odrodzonych) na pokładzie — za plecami pompujących (±PUMP_DX), nie pod przegubem
+const ACC_TAU := 0.2                 ## s: wygładzenie przyspieszenia (`accel`) dla pochylenia pasażerów (E4)
+const JOLT_DV := 30.0                ## px/s: spadek prędkości w jednej klatce, od którego zatrzymanie jest szarpnięciem (dojazd do końca toru)
 
 var enabled := false                 ## zasilanie (włącza je koniec celu głównego — mission.gd)
 var arrived := false
@@ -69,6 +72,10 @@ var _sync_t := 0.0
 var _noise_t := NOISE_EVERY
 var _t := 0.0
 var _wheel_a := 0.0                  ## rad: kąt kół (toczenie z drogi, z górnym limitem obrotów WHEEL_W_MAX)
+var accel := 0.0                     ## px/s²: przyspieszenie na zachód, wygładzone (ACC_TAU) — każdy peer liczy je z `speed` (pochylenie pasażerów, E4)
+var jolt := 0                        ## licznik szarpnięć (nagłe zatrzymanie: dojazd) — pasażerowie robią krok wyrównujący
+var jolt_dv := 0.0                   ## px/s: spadek prędkości przy ostatnim szarpnięciu
+var _speed_was := 0.0
 var _ride_was := 0.0                 ## `ride_x()` z poprzedniej klatki (krok kół)
 var _light: Lights.GameLight
 var _inited := false
@@ -124,6 +131,17 @@ func _update_hd(delta: float) -> void:
 	_hd_lever.rotation = lever_angle()
 
 ## px drogi od stacji na zachód (u klienta z położenia, które rysujemy: wygładzone ku serwerowi).
+## Przyspieszenie i szarpnięcia z `speed` (u klienta: prędkość z paczek). Filtr pierwszego rzędu ACC_TAU; krok prędkości w jednej klatce
+## (paczka u klienta) wchodzi do `accel` jako Δv / ACC_TAU niezależnie od długości klatki, więc spowolnienie czasu (hitstop) go nie wzmacnia.
+func _update_accel(delta: float) -> void:
+	var dv := speed - _speed_was
+	_speed_was = speed
+	if dv < -JOLT_DV:
+		jolt += 1
+		jolt_dv = -dv
+	if delta > 0.0:
+		accel += (dv / delta - accel) * minf(1.0, delta / ACC_TAU)
+
 func ride_x() -> float:
 	return start_x - position.x
 
@@ -217,9 +235,40 @@ func wants_riders() -> bool:
 			return true
 	return false
 
-## Miejsce bota na pokładzie (x w świecie): trzy sloty, żeby boty nie stały w jednym punkcie.
+## Miejsce bota (i odrodzonego) na pokładzie (x w świecie): trzy, żeby nie stali w jednym punkcie. Za plecami pompujących, żadne pod
+## przegubem dźwigni (HANDCAR_RIDE_PLAN.md E4: do 1.7.836 −26 / 0 / +26 px — środkowy stał w słupie pompy).
 func slot_x(slot: int) -> float:
-	return global_position.x + float(slot % 3 - 1) * 26.0
+	return global_position.x + float(RIDE_SLOTS[posmod(slot, 3)])
+
+## Serwer: rączka (±1), przy której bot `b` pompuje razem z ludźmi (E4), albo 0. Pompuje, gdy pompuje któryś człowiek i przy rączkach jest
+## miejsce: boty po nazwie zajmują rączkę z większą liczbą wolnych miejsc (dwa przy każdej, jak w `pump_slots`), przy remisie tę, po
+## której stoją. Sam obraz — moc liczy `_server_tick` jak dotąd (bot dodaje 0,5, gdy pompuje człowiek).
+func bot_pump_side(b: Node2D) -> int:
+	if not enabled or arrived or _workers.is_empty():
+		return 0
+	var free := {1: 2, -1: 2}
+	var bots: Array = []
+	for p in get_tree().get_nodes_in_group("players"):
+		if p.is_queued_for_deletion() or p.dead or not p.has_method("deck_dx"):
+			continue
+		var dx: float = p.deck_dx(self)
+		if is_nan(dx):
+			continue
+		if p.is_bot:
+			bots.append(p)
+		elif p.pump_pose_on():
+			free[1 if dx >= 0.0 else -1] = int(free[1 if dx >= 0.0 else -1]) - 1
+	bots.sort_custom(func(a: Node, c: Node) -> bool: return String(a.name) < String(c.name))
+	for o in bots:
+		var s := 1 if int(free[1]) > int(free[-1]) else -1
+		if int(free[1]) == int(free[-1]):
+			s = 1 if (o as Node2D).global_position.x >= global_position.x else -1
+		if int(free[s]) <= 0:
+			return 0
+		free[s] = int(free[s]) - 1
+		if o == b:
+			return s
+	return 0
 
 ## Wozi graczy stojących w obrysie pokładu o ten sam krok co drezyna. Tylko własnych (autorytet), reszta
 ## przyjeżdża z replikacją. move_and_collide: pasażer nie wjedzie w ścianę ani w rekwizyt.
@@ -293,6 +342,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_client_tick(delta)
 	_carry_riders(position.x - x_before)
+	_update_accel(delta)
 	_update_hd(delta)
 	_update_audio()
 
