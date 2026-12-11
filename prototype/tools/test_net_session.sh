@@ -257,14 +257,15 @@ grep -a -q "\[SMOOTH-NET\] ride client ok=true" "$LOG/smooth_ride_client.log" \
 	&& ok "klient: kolega na jadącej drezynie stoi na pokładzie ($(grep -a -o "rel=[-0-9.]* raw_rel=[-0-9.]* rel_step=[0-9.]* pump=[0-9.]* car_back=[0-9.]*" "$LOG/smooth_ride_client.log"))" \
 	|| fail "drezyna: $(grep -a "\[SMOOTH-NET\]" "$LOG/smooth_ride_client.log" "$LOG/smooth_ride_host.log")"
 # wrogowie: serwer wysyła stan co 0,05 s ze znacznikiem czasu, obraz u klienta idzie z bufora stanów (net_snaps.gd) — host prowadzi jednego
-# wroga skryptem po 100 px/s i zabija go w biegu, klient mierzy prędkość obrazu z tiku na tik i miejsce zwłok; host sprawdza opóźnienie obrazu z `_pong` w kompensacji strzału
+# wroga skryptem po 100 px/s i zabija go w biegu, klient mierzy prędkość obrazu z tiku na tik i miejsce zwłok; host sprawdza opóźnienie obrazu z `_pong` w kompensacji strzału.
+# Przycięcie hosta albo klienta (zajęty CI: przerwa w paczkach albo klatka > 0,12 s) zaczyna 2-sekundowe okno pomiaru od nowa (`hitches`)
 godot --headless --path . -- --host --nobot --mission=z1_m1 --port=8985 --smoothnet=enemy --autoquit=34 >"$LOG/smooth_enemy_host.log" 2>&1 &
 HOST=$!
 sleep 3
 godot --headless --path . -- --join=127.0.0.1 --port=8985 --smoothnet=enemy --autoquit=26 >"$LOG/smooth_enemy_client.log" 2>&1
 wait $HOST
 grep -a -q "\[SMOOTH-NET\] enemy client ok=true" "$LOG/smooth_enemy_client.log" \
-	&& ok "klient: wróg idzie równo co tik, zwłoki w miejscu śmierci ($(grep -a -o "p5=[0-9]* p95=[0-9]* v=[0-9]* lag=[0-9.]* dead_off=[0-9.]*" "$LOG/smooth_enemy_client.log"), dawniej $(grep -a -o "old_p5=[0-9]* old_p95=[0-9]*" "$LOG/smooth_enemy_client.log"))" \
+	&& ok "klient: wróg idzie równo co tik, zwłoki w miejscu śmierci ($(grep -a -o "p5=[0-9]* p95=[0-9]* v=[0-9]* lag=[0-9.]* dead_off=[0-9.]*" "$LOG/smooth_enemy_client.log"), dawniej $(grep -a -o "old_p5=[0-9]* old_p95=[0-9]*" "$LOG/smooth_enemy_client.log"), pominięte przycięcia: $(grep -a -o "hitches=[0-9]*" "$LOG/smooth_enemy_client.log" | cut -d= -f2))" \
 	|| fail "wróg: $(grep -a "\[SMOOTH-NET\]" "$LOG/smooth_enemy_client.log")"
 grep -a -q "\[SMOOTH-NET\] enemy host ok=true" "$LOG/smooth_enemy_host.log" \
 	&& ok "host: kompensacja strzału z opóźnieniem obrazu klienta ($(grep -a -o "view_lag=[0-9.]* rtt=[0-9.]* rewind=[0-9.]*" "$LOG/smooth_enemy_host.log"))" \
