@@ -275,7 +275,7 @@ static func _mat(key: String) -> Material:
 			if m is ShaderMaterial:                     # granit pod gołym niebem: mech na wierzchach, spody ciemniejsze
 				var sm := (m as ShaderMaterial).duplicate() as ShaderMaterial
 				var sh := Shader.new()
-				sh.code = Level3D.ROCK_SHADER.replace("\tALBEDO = col * COLOR.rgb;", OUTDOOR_ROCK)
+				sh.code = Level3D.with_grime(Level3D.ROCK_SHADER).replace("\tALBEDO = col * COLOR.rgb;", OUTDOOR_ROCK)
 				sm.shader = sh
 				m = sm
 		"plank":
@@ -338,6 +338,7 @@ static func _mat(key: String) -> Material:
 			if key == "vein":
 				tm.set_shader_parameter("base_col", Color(0.11, 0.04, 0.035))
 			m = tm
+	Level3D.keep_grime(m)                           # pamięć podręczna między mapami: brud z przesunięciem bieżącej mapy
 	_mats[key] = m
 	return m
 

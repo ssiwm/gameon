@@ -126,11 +126,59 @@ const PBR_DIR := "res://art/world3d/"
 ## w każdym świetle latarki i flary; kamień i rdza zostają pełne.
 const GRIME_ALPHA := {"organic": 0.5}
 const GRIME_SCALE := 0.07                   ## powtórzeń warstwy brudu na metr (kafel ok. 14 m)
+## Materiały metaliczne (ORM: B ≈ 1): brud osobnym przebiegiem jak do 1.7.838. Warstwa „detail” zmienia tylko kolor, a metaliczność
+## zostaje z blachy — rdza wychodziła ciemnym odbiciem zamiast matowego nalotu (A/B 2026-12-11: średnio 3,9 / 255 ciemniej, 15% pikseli > 8).
+const GRIME_PASS_PBR := ["metal"]
 ## Przesunięcie wzoru brudu w kaflach warstwy, inne na każdej mapie (`set_grime_offset`): do 1.7.625 te same plamy w tych samych
-## współrzędnych świata na wszystkich mapach. Globalny uniform `grime_ofs` dla shaderów (dig_ground.gd, front3d.gd), `uv1_offset`
-## dla przebiegu StandardMaterial3D — wszystkie trzy rzuty przesunięte tak samo, więc szew przodu strefy i przekroju zostaje.
+## współrzędnych świata na wszystkich mapach. Globalny uniform `grime_ofs` dla shaderów (dig_ground.gd, front3d.gd, `GRIME_GLSL_*`),
+## `uv2_offset` warstwy „detail” StandardMaterial3D — wszystkie trzy rzuty przesunięte tak samo, więc szew przodu strefy i przekroju zostaje.
 static var grime_ofs := Vector3.ZERO
 static var _pbr_cache := {}
+static var _grime_kept: Array[WeakRef] = []           ## kopie materiałów z brudem trzymane między mapami (`keep_grime`)
+static var _grime_masks := {}                         ## krycie → maska 1×1 warstwy „detail” (`GRIME_ALPHA` < 1)
+
+## Warstwa brudu w shaderach własnych (przekrój gruntu `TERRAIN_CUT_SHADER`, strefy wydobycia `dig_ground.gd`), w tym samym przebiegu
+## co kolor: ta sama tekstura, skala i rzut co warstwa „detail” `make_pbr` (`triplanar_texture` Godota na UV2 w triplanarze świata,
+## oś y odwrócona), więc lica stykają się z płytą i bryłami ze StandardMaterial3D bez szwu. Wstawiane w kod w miejsce `//GRIME_DECL`
+## i `//GRIME_VERTEX`; parametry ustawia `set_grime_params`.
+const GRIME_GLSL_DECL := """
+uniform sampler2D grime_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float grime_a = 0.0;               // krycie warstwy (`Level3D.GRIME_ALPHA`); 0 = bez brudu (`--nograime`, urobek)
+uniform float grime_scale = 0.07;
+global uniform vec3 grime_ofs;             // przesunięcie wzoru wg mapy (`Level3D.set_grime_offset`), jak `uv2_offset` materiałów `make_pbr`
+varying vec3 g_pos;
+varying vec3 g_w;
+vec4 grime_tri(vec3 p, vec3 w) {
+	return texture(grime_tex, p.xy) * w.z + texture(grime_tex, p.xz) * w.y + texture(grime_tex, p.zy * vec2(-1.0, 1.0)) * w.x;
+}
+"""
+const GRIME_GLSL_VERTEX := """
+	vec3 g_n = abs((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	g_w = g_n / max(dot(g_n, vec3(1.0)), 1e-5);
+	g_pos = ((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz * grime_scale + grime_ofs) * vec3(1.0, -1.0, 1.0);
+"""
+
+## Kod shadera z warstwą brudu `GRIME_GLSL_*` w miejscu znaczników.
+static func with_grime(code: String) -> String:
+	return code.replace("//GRIME_DECL", GRIME_GLSL_DECL).replace("//GRIME_VERTEX", GRIME_GLSL_VERTEX)
+
+## Parametry warstwy brudu shadera własnego jak w materiale `base` z `make_pbr`; bez brudu w `base` (`--nograime`, brak tekstur) krycie 0.
+static func set_grime_params(m: ShaderMaterial, base: Material) -> void:
+	var sb := base as StandardMaterial3D
+	if sb == null or not sb.detail_enabled or sb.detail_albedo == null:
+		m.set_shader_parameter("grime_a", 0.0)
+		return
+	m.set_shader_parameter("grime_tex", sb.detail_albedo)
+	m.set_shader_parameter("grime_a", float(GRIME_ALPHA.get(String(sb.get_meta("grime", "")), 1.0)))
+	m.set_shader_parameter("grime_scale", sb.uv2_scale.x)
+
+## Kopia materiału z `make_pbr` trzymana między mapami (pamięć podręczna `step3d.gd`, drzwi `building3d.gd`): `set_grime_offset`
+## przestawia też jej przesunięcie brudu. Kopie robione przy budowie mapy biorą bieżące z oryginału i tego nie potrzebują.
+static func keep_grime(m: Material) -> void:
+	var s := m as StandardMaterial3D
+	if s != null and s.detail_enabled and s.uv2_world_triplanar:
+		s.uv2_offset = grime_ofs
+		_grime_kept.append(weakref(s))
 
 ## Przesunięcie wzoru brudu dla mapy (w kaflach warstwy, 0..1 na osi): stałe dla `map_id`, u wszystkich graczy to samo bez RPC.
 static func grime_offset(map_id: String) -> Vector3:
@@ -144,9 +192,21 @@ static func grime_offset(map_id: String) -> Vector3:
 static func set_grime_offset(map_id: String) -> void:
 	grime_ofs = grime_offset(map_id)
 	for m: Material in _pbr_cache.values():
-		var g := m.next_pass as StandardMaterial3D if m != null else null
+		var s := m as StandardMaterial3D
+		if s == null:
+			continue
+		if s.detail_enabled and s.has_meta("grime"):
+			s.uv2_offset = grime_ofs
+		var g := s.next_pass as StandardMaterial3D
 		if g != null and g.has_meta("grime"):
-			g.uv1_offset = grime_ofs
+			g.uv1_offset = grime_ofs                             # przebieg brudu metalu (`GRIME_PASS_PBR`), wspólny z kopiami
+	var live: Array[WeakRef] = []
+	for w in _grime_kept:
+		var k := w.get_ref() as StandardMaterial3D
+		if k != null:
+			k.uv2_offset = grime_ofs
+			live.append(w)
+	_grime_kept = live
 	RenderingServer.global_shader_parameter_set("grime_ofs", grime_ofs)
 
 ## Materiał PBR ze skanu / generatora (`tools/world_pbr_import.py`, `world_pbr_gen.py`): albedo + normalne + ORM (R = AO, G = roughness, B = metallic),
@@ -182,20 +242,38 @@ static func make_pbr(name: String, per_m: float, fallback: Color, rough := 0.95,
 		m.metallic_texture = orm
 		m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
 	if grime != "" and not alpha and ResourceLoader.exists(PBR_DIR + "grime_%s.png" % grime) and not "--nograime" in OS.get_cmdline_user_args():
-		# warstwa brudu jako osobny przebieg (`next_pass`): wielkoskalowa (kafel ok. 14 m), więc plamy, zacieki i przebarwienia nie powtarzają się
-		# razem z kaflem materiału (warstwa „detail” StandardMaterial3D w triplanarze używa siatki UV materiału bazowego)
-		var g := StandardMaterial3D.new()
-		g.albedo_texture = load(PBR_DIR + "grime_%s.png" % grime) as Texture2D
-		g.albedo_color = Color(1.0, 1.0, 1.0, float(GRIME_ALPHA.get(grime, 1.0)))
-		g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		g.roughness = 0.95
-		g.uv1_triplanar = true
-		g.uv1_world_triplanar = true
-		g.uv1_scale = Vector3(GRIME_SCALE, GRIME_SCALE, GRIME_SCALE)
-		g.uv1_offset = grime_ofs
-		g.set_meta("grime", true)
-		g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		m.next_pass = g
+		# warstwa brudu wielkoskalowa (kafel ok. 14 m), więc plamy, zacieki i przebarwienia nie powtarzają się razem z kaflem materiału:
+		# „detail” na UV2 w triplanarze świata z własną skalą, w tym samym przebiegu co kolor. Do 1.7.838 osobny przebieg (`next_pass`,
+		# przezroczysty, z pełnym oświetleniem) — drugie rysowanie każdej ściany i gruntu: pełny ekran 4K betonu 5,2 → 3,7 ms GPU,
+		# gruntu 5,5 → 3,8 ms (A/B 2026-12-11, RTX 3080). Ten sam rzut i kolor (beton: różnica ≤ 4 / 255); w plamie mapa normalnych
+		# miesza się z płaską w stopniu krycia plamy (średnio 0,1–0,18 × GRIME_ALPHA), a połysk i AO są z materiału pod spodem.
+		var gtex := load(PBR_DIR + "grime_%s.png" % grime) as Texture2D
+		var ga := float(GRIME_ALPHA.get(grime, 1.0))
+		if name in GRIME_PASS_PBR:
+			var g := StandardMaterial3D.new()
+			g.albedo_texture = gtex
+			g.albedo_color = Color(1.0, 1.0, 1.0, ga)
+			g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			g.roughness = 0.95
+			g.uv1_triplanar = true
+			g.uv1_world_triplanar = true
+			g.uv1_scale = Vector3(GRIME_SCALE, GRIME_SCALE, GRIME_SCALE)
+			g.uv1_offset = grime_ofs
+			g.set_meta("grime", grime)
+			g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			m.next_pass = g
+		else:
+			m.detail_enabled = true
+			m.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+			m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+			m.detail_albedo = gtex
+			if ga < 1.0:
+				m.detail_mask = _grime_mask(ga)
+			m.uv2_triplanar = true
+			m.uv2_world_triplanar = true
+			m.uv2_scale = Vector3(GRIME_SCALE, GRIME_SCALE, GRIME_SCALE)
+			m.uv2_offset = grime_ofs
+			m.set_meta("grime", grime)
 	if alpha:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		m.alpha_scissor_threshold = 0.5
@@ -207,6 +285,14 @@ static func make_pbr(name: String, per_m: float, fallback: Color, rough := 0.95,
 		last.next_pass = wet_pass()
 	_pbr_cache[key] = m
 	return m
+
+## Maska 1×1 warstwy brudu o kryciu `a` (Godot mnoży nią kolor i normalne warstwy „detail”).
+static func _grime_mask(a: float) -> Texture2D:
+	if not _grime_masks.has(a):
+		var img := Image.create(1, 1, false, Image.FORMAT_L8)
+		img.fill(Color(a, a, a))
+		_grime_masks[a] = ImageTexture.create_from_image(img)
+	return _grime_masks[a]
 
 ## Mokry świat (WEATHER_PLAN.md W6): przebieg nakładany na materiały bryły (`make_pbr`, na końcu łańcucha `next_pass`) — ciemniejsze, gładkie
 ## wierzchy pod gołym niebem i kałuże w płaskich miejscach, w których odbija się latarka, flara i lampy (bez własnego światła, GDD §8.3).
@@ -321,15 +407,18 @@ static func _multimodel(parent: Node3D, name: String, xforms: Array, shadows := 
 	_multimesh(parent, mm[0], out, null, shadows)
 	return true
 
-static func _multimesh(parent: Node3D, mesh: Mesh, xforms: Array, mat: Material, shadows := true) -> MultiMeshInstance3D:
+static func _multimesh(parent: Node3D, mesh: Mesh, xforms: Array, mat: Material, shadows := true, customs: Array = []) -> MultiMeshInstance3D:
 	if xforms.is_empty():
 		return null
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = customs.size() == xforms.size()        # INSTANCE_CUSTOM (styki skały, `ROCK_SHADER` seam_mode)
 	mm.mesh = mesh
 	mm.instance_count = xforms.size()
 	for i in xforms.size():
 		mm.set_instance_transform(i, xforms[i])
+		if mm.use_custom_data:
+			mm.set_instance_custom_data(i, customs[i])
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	if mat != null:
@@ -1111,6 +1200,18 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 	var caps := {"#": [], "C": [], "M": [], "m": [], "O": [], "~": [], "R": []}
 	var walls: Array = []
 	var rock_walls: Array = []                                  # ściana tła we wnęce płyty nawisu (`rock_rects`): skała, nie cegła
+	var rock_wall_seams: Array = []                             # styki komórek ściany tła ze skałą (`_back_seams`)
+	var rock_seams: Array = []                                  # kafle skały `R`: wierzch przy ścianie tła (`ROCK_SHADER` seam_mode 2)
+	var rock_er: Array = []                                # kafle skały `R` z nadgryzioną krawędzią czoła (`_erode_bits`)
+	var rock_er_cd: Array = []                             # ich dane egzemplarza: x — styk jak `rock_seams`, y — krawędzie, z — wygaszenia
+	var erode := not "--noerode" in OS.get_cmdline_user_args()
+	var roof := {}
+	var ebc := {}
+	var ebits := func(cc: int, rr: int) -> int:
+		var k := Vector2i(cc, rr)
+		if not ebc.has(k):
+			ebc[k] = _erode_bits(rows, cc, rr, roof)
+		return ebc[k]
 	var planks: Array = []
 	var grates: Array = []
 	var marks := {"F": [], "E": [], "l": [], "k": []}
@@ -1158,9 +1259,26 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 					groups[ch].append(Transform3D(Basis().scaled(Vector3(1.0, 1.0, back_d / full)), p + Vector3(0.0, 0.0, TRENCH_Z0 - back_d * 0.5)))
 					groups[ch].append(Transform3D(Basis().scaled(Vector3(1.0, (T - TRENCH_D) / T, bed_d / full)), p + Vector3(0.0, -TRENCH_D * 0.5, TRENCH_Z0 + bed_d * 0.5)))
 					continue
-				groups["R" if ch == "#" and rock_at(c, r) else ch].append(Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.0, zc)))   # R: płyta nawisu (`cave3d.gd`) i skała przekroju podziemi
+				var gk := "R" if ch == "#" and rock_at(c, r) else ch
+				var gx := Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.0, zc))   # R: płyta nawisu (`cave3d.gd`) i skała przekroju podziemi
+				if gk == "R":
+					var seam := 1.0 if not is_solid_ch(_ch(rows, c, r - 1)) and back_wall_at(rows, c, r - 1) else 0.0
+					var eb := int(ebits.call(c, r)) if erode else 0
+					if eb != 0:                                     # odsłonięta krawędź pod ziemią: siatka z gęstszym czołem (`_rock_tile_mesh`)
+						rock_er.append(gx)
+						rock_er_cd.append(Color(seam, float(eb), float(_erode_fade(rows, c, r, eb, ebits)), 0.0))
+					else:
+						rock_seams.append(Color(seam, 0.0, 0.0, 0.0))
+						groups[gk].append(gx)
+				else:
+					groups[gk].append(gx)
 			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)):
-				(rock_walls if in_rock_rect(c, r) or back_rock(c, r) else walls).append(Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15)))
+				var wx := Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15))
+				if in_rock_rect(c, r) or back_rock(c, r):
+					rock_walls.append(wx)
+					rock_wall_seams.append(_back_seams(rows, c, r, crate_cells))
+				else:
+					walls.append(wx)
 			if ch == "b":
 				pass
 			elif is_platform_ch(ch) and not step_cells.has(Vector2i(c, r)):
@@ -1171,7 +1289,7 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				marks["E"].append(cell_pos(c, r) + Vector3(0.0, -T * 0.5, 0.0))
 	var mats := {
 		"#": terrain_cut_material(),
-		"C": make_pbr("concrete", 0.33, Color(0.30, 0.31, 0.33), 0.9, 1.0, 1.0, false, "stone"),
+		"C": concrete_material(),
 		"roof": make_pbr("roof", 0.25, Color(0.30, 0.22, 0.20), 0.8, 1.0, 1.0, false, "rust"),
 		"M": make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"),
 		"m": make_pbr("mud", 0.30, Color(0.18, 0.2, 0.1), 1.0, 1.0, 1.0, false, "organic"),
@@ -1182,14 +1300,15 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 		mats[k] = wet                                           # kafle poniżej powierzchni cieczy: mokry grunt (nad nimi leży bryła)
 	mats["R"] = rock_material()
 	for k in groups:
-		_multimesh(parent, box, groups[k], mats[k])
+		_multimesh(parent, box, groups[k], mats[k], true, rock_seams if k == "R" else [])
 		_build_caps(parent, caps[k], mats[k])
+	_multimesh(parent, _rock_tile_mesh(), rock_er, mats["R"], true, rock_er_cd)
 	_build_shell(parent, rows, box, mats, crate_cells, slabs)
 	_build_facades(parent, box, mats)
 	var wbox := BoxMesh.new()
 	wbox.size = Vector3(T, T, 0.3)
 	_multimesh(parent, wbox, walls, make_pbr("wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"), false)
-	_multimesh(parent, wbox, rock_walls, rock_material(), false)
+	_multimesh(parent, wbox, rock_walls, rock_back_material(), false, rock_wall_seams)
 	var pc := CylinderMesh.new()
 	pc.top_radius = 0.5                                     # równy promień: słup z kafli ma gładki zarys, a nie „stos kubków”
 	pc.bottom_radius = 0.5
@@ -2093,7 +2212,7 @@ static func pool_bank_material(params: Array) -> Material:
 	bank.shader = sh
 	for sp in params:
 		bank.set_shader_parameter(sp[0], sp[1])
-	bank.next_pass = terrain_cut_material().next_pass
+	bank.next_pass = terrain_cut_material().next_pass         # mokry przebieg gruntu mapy (brud jest w samym dnie)
 	base.next_pass = bank
 	return base
 
@@ -2158,7 +2277,7 @@ static var _rock_mat: Material
 ## widziana z góry (igły, mech, duże kamienie co ~3 m), a triplanar kładł ją też na pionowe lica kafli — stopnie, półki i ściany szybów
 ## miały ten sam kamienny raster co wierzch. Teraz wierzch (normalna w górę) ma ściółkę jak dotąd (ten sam rzut co płyta pierwszego
 ## planu i strefy wydobycia — bez szwu), a boki i spód suchą ziemię `dig_dirt` (Poly Haven `brown_mud_dry`, ta sama co ściany wykopu).
-## Brud i mokry przebieg z `make_pbr("terrain")`. Dev `--noterraincut` — ściółka na wszystkich licach jak do 1.7.630.
+## Brud (`GRIME_GLSL_*`, w tym samym przebiegu) i mokry przebieg z `make_pbr("terrain")`. Dev `--noterraincut` — ściółka na wszystkich licach jak do 1.7.630.
 const TERRAIN_CUT_SHADER := """
 shader_type spatial;
 // diffuse_burley jawnie: shader własny w Godot 4.7 liczy rozproszenie Lambertem, a StandardMaterial3D dna lasu Burleyem — przy płaskim
@@ -2172,6 +2291,7 @@ uniform sampler2D a1 : source_color, filter_linear_mipmap_anisotropic, repeat_en
 uniform sampler2D n1 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D o1 : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec2 per_m = vec2(0.30, 0.55);
+//GRIME_DECL
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -2179,6 +2299,7 @@ varying vec3 wnrm;
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+//GRIME_VERTEX
 }
 
 // triplanar jednego zestawu (jak `dig_ground.gd`): kolor, normalna świata (whiteout), AO i szorstkość
@@ -2209,6 +2330,10 @@ void fragment() {
 	if (top.y > 0.001) { tri(a0, n0, o0, per_m.x, n, top, alb, nw, ar); }
 	if (top.y < 0.999) { tri(a1, n1, o1, per_m.y, n, side, alb, nw, ar); }
 	ALBEDO = alb;
+	if (grime_a > 0.0) {
+		vec4 gc = grime_tri(g_pos, g_w);
+		ALBEDO = mix(ALBEDO, gc.rgb, gc.a * grime_a);
+	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(nw), 0.0)).xyz);
 	AO = ar.x;
 	ROUGHNESS = ar.y;
@@ -2224,7 +2349,7 @@ static func terrain_cut_material() -> Material:
 	if _terrain_cut != null:
 		return _terrain_cut
 	var sh := Shader.new()
-	sh.code = TERRAIN_CUT_SHADER
+	sh.code = with_grime(TERRAIN_CUT_SHADER)
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	var i := 0
@@ -2234,7 +2359,8 @@ static func terrain_cut_material() -> Material:
 		m.set_shader_parameter("o%d" % i, load(PBR_DIR + nm + "_orm.png"))
 		i += 1
 	m.set_shader_parameter("per_m", Vector2(0.30, 0.55))
-	m.next_pass = base.next_pass                                # brud i mokry przebieg gruntu mapy
+	set_grime_params(m, base)                                   # brud gruntu mapy w tym samym przebiegu
+	m.next_pass = base.next_pass                                # mokry przebieg gruntu mapy
 	_terrain_cut = m
 	return m
 
@@ -2247,16 +2373,154 @@ static func rock_material() -> Material:
 		m.vertex_color_use_as_albedo = true
 		_rock_mat = m
 		return m
-	var sh := Shader.new()
-	sh.code = ROCK_SHADER
+	var sm := _two_scale(base)
+	if not "--nobacktone" in OS.get_cmdline_user_args():
+		sm.set_shader_parameter("seam_mode", 2)                   # wierzch kafla przy ścianie tła (dane egzemplarza; zwykłe siatki bez zmian)
+	sm.set_shader_parameter("erode", true)                        # nadgryzione krawędzie czoła (dane egzemplarza `rock_er_cd`; zwykłe siatki bez zmian)
+	sm.set_shader_parameter("half_depth", (DEPTH_FRONT + DEPTH_BACK) * 0.5)
+	_rock_mat = sm
+	return sm
+
+static var _rock_shader: Shader
+static var _rock_back_mat: Material
+static var _concrete_mat: Material
+
+## ShaderMaterial `ROCK_SHADER` (dwie skale tekstury, brud `GRIME_GLSL_*`) z tekstur materiału `base` z `make_pbr`.
+static func _two_scale(base: StandardMaterial3D) -> ShaderMaterial:
+	if _rock_shader == null:
+		_rock_shader = Shader.new()
+		_rock_shader.code = with_grime(ROCK_SHADER)
 	var sm := ShaderMaterial.new()
-	sm.shader = sh
+	sm.shader = _rock_shader
 	sm.set_shader_parameter("alb", base.albedo_texture)
 	sm.set_shader_parameter("nrm", base.normal_texture)
 	sm.set_shader_parameter("orm", base.roughness_texture)
 	sm.set_shader_parameter("has_nrm", base.normal_texture != null)
 	sm.set_shader_parameter("has_orm", base.roughness_texture != null)
-	_rock_mat = sm
+	sm.set_shader_parameter("half_cell", T * 0.5)
+	sm.set_shader_parameter("back_z", -DEPTH_BACK + 0.3)
+	return sm
+
+## Ściana tła ze skały (podziemia, wnęka płyty nawisu, tło wykopu `DigBack`, wnęki w niej): ta sama skała co przód kafli, ale ciemniejsza
+## (BACK_ROCK_TONE) i przyciemniona przy styku z podłogą, stropem i bokami tunelu (`_back_seams` w danych egzemplarza). Do 1.7.838 ten
+## sam materiał co przód skały — tekstura, skala i jasność jak na przekroju, więc nawet w pełnym świetle kształt korytarza był
+## nieczytelny (przegląd podziemi 2026-12-11, `GDD.md` §23.3 wyjątek R0). Dev `--nobacktone`: jak dawniej (A/B).
+const BACK_ROCK_TONE := Color(0.66, 0.66, 0.68)
+static func rock_back_material() -> Material:
+	if _rock_back_mat != null:
+		return _rock_back_mat
+	var r := rock_material()
+	if not r is ShaderMaterial or "--nobacktone" in OS.get_cmdline_user_args():
+		_rock_back_mat = r
+		return r
+	var m := (r as ShaderMaterial).duplicate() as ShaderMaterial
+	m.set_shader_parameter("tone", Vector3(BACK_ROCK_TONE.r, BACK_ROCK_TONE.g, BACK_ROCK_TONE.b))
+	m.set_shader_parameter("seam_mode", 1)
+	m.set_shader_parameter("erode", false)                        # dane egzemplarza ściany tła to styki (`_back_seams`), nie krawędzie czoła
+	_rock_back_mat = m
+	return m
+
+## Styki komórki ściany tła (c, r) ze skałą: x — podłoga pod nią, y — strop nad nią, z / w — bryła z lewej / prawej (`ROCK_SHADER` seam_mode 1).
+## Skrzynie z modelu (`crate_cells`, np. transformator 1.3) stoją na płaszczyźnie gry, a nie sięgają ściany tła — bez styku (zrzut 2026-12-11:
+## ciemny prostokąt na ścianie nad skrzynią i obok niej).
+static func _back_seams(rows: Array, c: int, r: int, crate_cells := {}) -> Color:
+	var s := func(cc: int, rr: int) -> float: return 1.0 if is_solid_ch(_ch(rows, cc, rr)) and not crate_cells.has(Vector2i(cc, rr)) else 0.0
+	return Color(s.call(c, r + 1), s.call(c, r - 1), s.call(c - 1, r), s.call(c + 1, r))
+
+## Krawędzie czoła kafla skały (c, r) do nadgryzienia (`ROCK_SHADER` erode): 1 — wierzch (powietrze nad), 2 — spód, 4 — lewy bok, 8 — prawy.
+## Do 1.7.838 obrys podziemi szedł dokładnie po siatce kafli — podłoga, strop i boki tuneli jak prostokątne gniazda mrowiska w gablocie
+## (przegląd podziemi 2026-12-11, `GDD.md` §23.3 wyjątek R0). Tylko skała przekroju (nie płyta nawisu `rock_rects`, nie peron, nie budynek)
+## i tylko od strony powietrza pod stropem (`_roofed`) — na powierzchni krawędzie stykają się z pierwszym planem lasu i zostają proste.
+## Ciecze i skrzynie są w mapie bryłą, więc brzeg wody i skrzyni też zostaje prosty. Dev `--noerode`: bez nadgryzienia (A/B).
+static func _erode_bits(rows: Array, c: int, r: int, roof: Dictionary) -> int:
+	if _ch(rows, c, r) != "#" or not rock_at(c, r) or in_rock_rect(c, r) or in_trench(c, r) or bld_cells.has(Vector2i(c, r)):
+		return 0
+	var air := func(cc: int, rr: int) -> bool: return not is_solid_ch(_ch(rows, cc, rr)) and _roofed(rows, cc, rr, roof)
+	var b := 0
+	if air.call(c, r - 1):
+		b |= 1
+	if air.call(c, r + 1):
+		b |= 2
+	if air.call(c - 1, r):
+		b |= 4
+	if air.call(c + 1, r):
+		b |= 8
+	return b
+
+## Wygaszenia nadgryzienia kafla (c, r) o krawędziach `b`: przy sąsiedzie-bryle, który tej krawędzi nie nadgryza (grunt, beton, płyta nawisu,
+## ściana w narożniku wewnętrznym), krawędź schodzi do zera — bez uskoku na styku. Bity: wierzch 1 / 2 (lewo / prawo), spód 4 / 8,
+## lewy bok 16 / 32 (góra / dół), prawy bok 64 / 128. Przy powietrzu (narożnik zewnętrzny) bez wygaszenia: oba boki narożnika schodzą razem.
+static func _erode_fade(rows: Array, c: int, r: int, b: int, ebits: Callable) -> int:
+	var cut := func(cc: int, rr: int, bit: int) -> bool: return is_solid_ch(_ch(rows, cc, rr)) and (int(ebits.call(cc, rr)) & bit) == 0
+	var f := 0
+	for e: Array in [[1, Vector2i(-1, 0), 1], [1, Vector2i(1, 0), 2], [2, Vector2i(-1, 0), 4], [2, Vector2i(1, 0), 8],
+			[4, Vector2i(0, -1), 16], [4, Vector2i(0, 1), 32], [8, Vector2i(0, -1), 64], [8, Vector2i(0, 1), 128]]:
+		var o: Vector2i = e[1]
+		if b & int(e[0]) and cut.call(c + o.x, r + o.y, int(e[0])):
+			f |= int(e[2])
+	return f
+
+static var _rock_tile: ArrayMesh
+## Kafel skały z nadgryzioną krawędzią: pudło T × T × (DEPTH_FRONT + DEPTH_BACK) jak BoxMesh kafli, ale czoło w siatce 6 × 6 i plaster
+## 0,4 m za czołem (`ROCK_SHADER` erode_depth) — wierzchołki, które shader przesuwa wzdłuż krawędzi. Tył bez podziału. Ok. 140 wierzchołków
+## zamiast 24, tylko na kaflach z odsłoniętą krawędzią pod ziemią.
+const ERODE_SEGS := 6
+static func _rock_tile_mesh() -> ArrayMesh:
+	if _rock_tile != null:
+		return _rock_tile
+	var h := T * 0.5
+	var hd := (DEPTH_FRONT + DEPTH_BACK) * 0.5
+	var g := PackedFloat32Array()
+	for i in ERODE_SEGS + 1:
+		g.append(-h + T * float(i) / float(ERODE_SEGS))
+	var zs := PackedFloat32Array([-hd, hd - 0.4, hd])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# ściana: siatka punktów pt(u, v) z normalną n; trójkąty zgodnie z ruchem wskazówek zegara od strony normalnej (przód w Godocie)
+	var face := func(us: PackedFloat32Array, vs: PackedFloat32Array, n: Vector3, pt: Callable) -> void:
+		for i in us.size() - 1:
+			for j in vs.size() - 1:
+				var q: Array = [pt.call(us[i], vs[j]), pt.call(us[i + 1], vs[j]), pt.call(us[i + 1], vs[j + 1]), pt.call(us[i], vs[j + 1])]
+				for tri: Array in [[0, 1, 2], [0, 2, 3]]:
+					var a: Vector3 = q[tri[0]]
+					var b: Vector3 = q[tri[1]]
+					var c: Vector3 = q[tri[2]]
+					if (b - a).cross(c - a).dot(n) > 0.0:
+						var t := b
+						b = c
+						c = t
+					for v: Vector3 in [a, b, c]:
+						st.set_normal(n)
+						st.add_vertex(v)
+	var ends := PackedFloat32Array([-h, h])
+	face.call(g, g, Vector3.BACK, func(x: float, y: float) -> Vector3: return Vector3(x, y, hd))
+	face.call(ends, ends, Vector3.FORWARD, func(x: float, y: float) -> Vector3: return Vector3(x, y, -hd))
+	face.call(g, zs, Vector3.UP, func(x: float, z: float) -> Vector3: return Vector3(x, h, z))
+	face.call(g, zs, Vector3.DOWN, func(x: float, z: float) -> Vector3: return Vector3(x, -h, z))
+	face.call(g, zs, Vector3.LEFT, func(y: float, z: float) -> Vector3: return Vector3(-h, y, z))
+	face.call(g, zs, Vector3.RIGHT, func(y: float, z: float) -> Vector3: return Vector3(h, y, z))
+	st.index()
+	_rock_tile = st.commit()
+	return _rock_tile
+
+## Beton kafli `C` i płyt przekroju (`front3d.gd` FrontFloor): tekstura, ORM i brud („stone”) jak `make_pbr("concrete", 0.33, …)`, ale w shaderze
+## skały z drugą, większą skalą mieszaną plamami szumu — kafel 3 m układał w dolnej hali 1.2 tę samą ciemną plamę osiem razy w kadrze
+## (przegląd podziemi 2026-12-11, `GDD.md` §23.3 wyjątek R0). AO bez wpływu na światło bezpośrednie jak w StandardMaterial3D; mokry
+## przebieg z `make_pbr`. Dev `--noconcretemix`: zwykły StandardMaterial3D (A/B).
+static func concrete_material() -> Material:
+	var base := make_pbr("concrete", 0.33, Color(0.30, 0.31, 0.33), 0.9, 1.0, 1.0, false, "stone")
+	if base.albedo_texture == null or "--noconcretemix" in OS.get_cmdline_user_args():
+		return base
+	if _concrete_mat != null:
+		return _concrete_mat
+	var sm := _two_scale(base)
+	sm.set_shader_parameter("scale_a", 0.33)
+	sm.set_shader_parameter("scale_b", 0.105)
+	sm.set_shader_parameter("blend_freq", 0.15)                # plamy ~7 m: przy 12 m (0,08) szeroki pas samej skali A powtarzał czarne dziury co 3 m
+	sm.set_shader_parameter("ao_light", 0.0)
+	set_grime_params(sm, base)
+	sm.next_pass = base.next_pass                              # mokry przebieg (W6)
+	_concrete_mat = sm
 	return sm
 
 const ROCK_SHADER := """
@@ -2273,8 +2537,26 @@ uniform float scale_b = 0.13;     // druga, większa skala
 uniform float rot_b = 0.65;       // rad: obrót drugiej skali (kratki obu skal się nie pokrywają)
 uniform float blend_freq = 0.045; // 1/m: plamy mieszania skal ~22 m
 uniform float sharp = 4.0;
+uniform vec3 tone = vec3(1.0);    // mnożnik albedo: ściana tła ciemniejsza od przodu skały (`Level3D.rock_back_material`)
+// przyciemnienie styków z INSTANCE_CUSTOM egzemplarza MultiMesh: 1 — ściana tła (x podłoga, y strop, z / w bok), 2 — wierzch kafla
+// przy ścianie tła (x); zwykłe siatki i MultiMesh bez danych mają INSTANCE_CUSTOM = 0, więc bez zmian
+uniform int seam_mode = 0;
+uniform float seam_k = 0.55;      // ściemnienie albedo tuż przy styku
+uniform float half_cell = 0.65;   // m: pół kafla (BoxMesh ściany tła)
+uniform float back_z = -2.1;      // m: lico ściany tła
+uniform float ao_light = 0.5;     // AO_LIGHT_AFFECT: skała 0,5; beton (`Level3D.concrete_material`) 0 jak StandardMaterial3D
+// nadgryzione krawędzie czoła kafli skały podziemi (`Level3D._erode_bits`, `_erode_fade`): INSTANCE_CUSTOM.y — krawędzie (1 wierzch,
+// 2 spód, 4 lewy bok, 8 prawy), z — wygaszenie przy sąsiedzie bez tej krawędzi; siatka `_rock_tile_mesh` ma plaster erode_depth za czołem
+uniform bool erode = false;
+uniform vec3 erode_amp = vec3(0.14, 0.3, 0.24);   // m: wierzch (podłoga — płytko, linia stóp), spód (strop), boki
+uniform float erode_band = 0.6;   // m: pas czoła przy krawędzi, który schodzi razem z nią
+uniform float erode_depth = 0.4;  // m: nadgryzienie od czoła w głąb (płaszczyzna gry 1,1 m za czołem zostaje nietknięta)
+uniform float half_depth = 1.75;  // m: pół głębokości kafla (czoło na +half_depth)
+//GRIME_DECL
 varying vec3 wpos;
 varying vec3 wnrm;
+varying vec4 v_sd;                // odległości (m) od krawędzi komórki: dół, góra, lewo, prawo
+varying vec4 v_sf;                // flagi styków egzemplarza
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -2291,9 +2573,42 @@ vec3 tn(vec2 uv, float a) {
 	return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
 }
 
+float lip(float s, float seed) { return 0.6 * vnoise(vec2(s * 1.3, seed)) + 0.4 * vnoise(vec2(s * 2.9 + 7.0, seed + 3.0)); }
+float edge_fade(int f, int bit_lo, int bit_hi, float u) {
+	return ((f & bit_lo) != 0 ? smoothstep(0.0, 0.35, u) : 1.0) * ((f & bit_hi) != 0 ? smoothstep(0.0, 0.35, 1.0 - u) : 1.0);
+}
+
 void vertex() {
+	if (erode) {
+		// krawędź czoła cofa się w głąb skały (podłoga w dół, strop w górę, boki na boki) o szum wzdłuż krawędzi w świecie — sąsiednie
+		// kafle z tą samą krawędzią łączą się bez szwu; otwór tylko się poszerza, więc postacie zostają odsłonięte, a kolizja 2D bez zmian
+		int e = int(INSTANCE_CUSTOM.y + 0.5);
+		float kz = clamp((VERTEX.z - (half_depth - erode_depth)) / erode_depth, 0.0, 1.0);
+		if (e > 0 && kz > 0.0) {
+			int f = int(INSTANCE_CUSTOM.z + 0.5);
+			vec3 w0 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+			vec2 u = clamp((VERTEX.xy + half_cell) / (2.0 * half_cell), 0.0, 1.0);   // w komórce: x od lewej, y od dołu
+			vec2 d = vec2(0.0);
+			if ((e & 1) != 0) {
+				d.y -= erode_amp.x * lip(w0.x, 0.0) * edge_fade(f, 1, 2, u.x) * max(0.0, 1.0 - (half_cell - VERTEX.y) / erode_band);
+			}
+			if ((e & 2) != 0) {
+				d.y += erode_amp.y * lip(w0.x, 5.0) * edge_fade(f, 4, 8, u.x) * max(0.0, 1.0 - (VERTEX.y + half_cell) / erode_band);
+			}
+			if ((e & 4) != 0) {
+				d.x += erode_amp.z * lip(w0.y, 11.0) * edge_fade(f, 32, 16, u.y) * max(0.0, 1.0 - (VERTEX.x + half_cell) / erode_band);
+			}
+			if ((e & 8) != 0) {
+				d.x -= erode_amp.z * lip(w0.y, 17.0) * edge_fade(f, 128, 64, u.y) * max(0.0, 1.0 - (half_cell - VERTEX.x) / erode_band);
+			}
+			VERTEX.xy += d * kz;
+		}
+	}
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	v_sf = seam_mode > 0 ? INSTANCE_CUSTOM : vec4(0.0);
+	v_sd = vec4(VERTEX.y + half_cell, half_cell - VERTEX.y, VERTEX.x + half_cell, half_cell - VERTEX.x);
+//GRIME_VERTEX
 }
 
 void fragment() {
@@ -2334,8 +2649,21 @@ void fragment() {
 		nw += kw * normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
 	}
 	ALBEDO = col * COLOR.rgb;
-	AO = o.r * COLOR.a;          // alfa koloru wierzchołków: zasłonięcie nieba (wnętrze jaskini `cave3d.gd`); bez koloru = 1
-	AO_LIGHT_AFFECT = 0.5;
+	ALBEDO *= tone;
+	if (grime_a > 0.0) {
+		vec4 gc = grime_tri(g_pos, g_w);
+		ALBEDO = mix(ALBEDO, gc.rgb, gc.a * grime_a);
+	}
+	float sk = 0.0;
+	if (seam_mode == 1) {
+		vec4 e = vec4(1.0) - smoothstep(vec4(0.0), vec4(0.9, 0.55, 0.5, 0.5), v_sd);
+		sk = max(max(v_sf.x * e.x, v_sf.y * e.y), max(v_sf.z * e.z, v_sf.w * e.w));
+	} else if (seam_mode == 2) {
+		sk = v_sf.x * (1.0 - smoothstep(0.0, 0.8, wpos.z - back_z)) * smoothstep(0.5, 0.9, n.y);
+	}
+	ALBEDO *= 1.0 - seam_k * sk;
+	AO = o.r * COLOR.a * (1.0 - 0.7 * sk);   // alfa koloru wierzchołków: zasłonięcie nieba (wnętrze jaskini `cave3d.gd`); bez koloru = 1
+	AO_LIGHT_AFFECT = ao_light;
 	ROUGHNESS = o.g;
 	METALLIC = o.b;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(nw), 0.0)).xyz);
@@ -2474,20 +2802,17 @@ static var shell_walls := {}
 ## sali, ściana do kopania), nadproża i przedłużenie strefy wydobycia do SHELL_Z w rzucie (×1,38) nachodziły na sąsiednie otwory: czoło
 ## kopania 1.1 zasłaniało snop latarki i salę obok, przód strefy 1.3 — wykop, a ściany w osobnej warstwie (`Front3D.wall_material`) miały
 ## inne światło niż skała świata. Fundament nie schodzi też obok strefy wydobycia (`SHELL_DIG_CUT` kolumn) — nachodził w rzucie na wykop.
-## Od 1.7.652 także bez płyty podłogi i fundamentu (`ug_slab`).
+## Od 1.7.652 także bez płyty podłogi i fundamentu.
 ## Kafle w `shell_cells` / `shell_walls` zostają (materiał skały `shell_rock`, ściana tła); `shell_skip` to te, których skrzynka do SHELL_Z
-## nie powstaje. Dev `--deepshell`: przekrój jak do 1.7.643 (porównanie A/B).
+## nie powstaje.
 static var shell_skip := {}
 const SHELL_DIG_CUT := 3
 ## Pierwszy plan pod ziemią wyłączony (uwaga z gry 2026-11-22): w pasach `shallow_band` przed płaszczyzną gry nie ma płyty podłogi
-## ani elementów `Front3D` (stojaki obudowy, rury, lampy, kable) — stojak ze stropnicą bez stropu przekroju niczego nie podtrzymywał,
-## a rura sięgała w pustkę. Dev `--ugslab`: płyta podłogi jak w 1.7.648–1.7.650, `--ugfront`: elementy pierwszego planu w podziemiach.
-static func ug_slab() -> bool:
-	return "--ugslab" in OS.get_cmdline_user_args()
-static func ug_front() -> bool:
-	return "--ugfront" in OS.get_cmdline_user_args()
+## ani elementów `Front3D` (rury, lampy, kable) — stojak ze stropnicą bez stropu przekroju niczego nie podtrzymywał, a rura sięgała
+## w pustkę. Flagi porównania (`--ugslab`, `--ugfront`, `--deepshell`) i obudowę drewnianą kopalni usunięto w 1.7.839 (przegląd podziemi
+## 2026-12-11) — decyzja z gry jest ostateczna, a gałęzie A/B żyły tylko w kodzie.
 static func shallow_band(e: Dictionary) -> bool:
-	return not e.has("build") and not e.has("wall") and String(e.get("set", "")) in ["tunnel", "mine"] 		and not "--deepshell" in OS.get_cmdline_user_args()
+	return not e.has("build") and not e.has("wall") and String(e.get("set", "")) in ["tunnel", "mine"]
 static var shell_bands: Array = []         ## wpisy FRONT z przekrojem z ostatniego `set_shells` (strefy wydobycia obok sięgają SHELL_Z)
 ## Ściany wejścia budynku (`shell_entry`): kafle z `shell_walls` budowane w warstwie świata razem z płytami przekroju (`_build_facades`) —
 ## to samo światło i ten sam beton co podłoga i strop, więc budynek jest jedną bryłą, a nie czarną płytą z przodu (uwaga z gry 2026-11-09).
@@ -2549,11 +2874,6 @@ static func set_shells(front: Array, rows: Array, digs: Array = []) -> void:
 			if c >= int(z[0]) and c <= int(z[2]) and r >= int(z[1]) and r <= int(z[3]):
 				return true
 		return false
-	var near_dig := func(c: int, r: int) -> bool:
-		for z in digs:
-			if c >= int(z[0]) - SHELL_DIG_CUT and c <= int(z[2]) + SHELL_DIG_CUT and r >= int(z[1]) - 1 and r <= int(z[3]) + 1:
-				return true
-		return false
 	for e: Dictionary in bands:
 		var concrete := String(e.get("set", "")) in ["station", "bunker"]   # budynek: fundament z betonu; tunel: przekrój skały
 		var r0 := int(e["r0"])
@@ -2576,11 +2896,9 @@ static func set_shells(front: Array, rows: Array, digs: Array = []) -> void:
 				# salą a dolną galerią 1.1) robił przy szybie serwisowym grube ciemne bloki do SHELL_Z; obok strefy wydobycia płyta podłogi
 				# wystawała przed jej czoło (strefa kończy się na DEPTH_FRONT) — tam bez płyty i fundamentu
 				# Od 1.7.652 (uwaga z gry 2026-11-22: „pierwszy plan w podziemiach powinien być nieaktywny”) bez płyty podłogi i fundamentu
-				# w ogóle — brzeg płyty przy strefie wydobycia i szybie świecił w snopie latarki jak klin; dev `--ugslab` zostawia płytę.
-				var stacked: bool = r <= r1 + SHELL_DOWN and r < rows.size() and in_band.call(c, r)
+				# w ogóle — brzeg płyty przy strefie wydobycia i szybie świecił w snopie latarki jak klin.
 				for k: Vector2i in run:
-					if not ug_slab() or near_dig.call(c, k.y) or (k.y > r1 and stacked):
-						shell_skip[k] = true
+					shell_skip[k] = true
 	var wall_key := func(e: Dictionary, c: int, r: int) -> String:
 		return "C" if String(e.get("set", "")) in ["station", "bunker"] else _ch(rows, c, r)
 	for e: Dictionary in bands:
@@ -2875,7 +3193,7 @@ static func _mezzanine_rail(out: Array, x0: float, x1: float, y: float, dh: floa
 		out.append(_span_box(Vector3(x0, y + yy - RAIL_T, z - RAIL_T * 0.5), Vector3(x1, y + yy, z + RAIL_T * 0.5)))
 	out.append(_span_box(Vector3(x0, y, z - 0.01), Vector3(x1, y + 0.1, z + 0.01)))      # krawężnik
 
-## Czy krata leży w wysuniętej płycie stropu lub podłogi. W płytkim przekroju tylko `--ugslab` przywraca wysunięcie podłogi.
+## Czy krata leży w wysuniętej płycie stropu lub podłogi (w płytkim przekroju podziemi nie ma żadnej).
 static func _in_shell_band(c: int, r: int) -> bool:
 	for e: Dictionary in shell_bands:
 		if c < int(e["c0"]) or c > int(e["c1"]):
@@ -2883,7 +3201,7 @@ static func _in_shell_band(c: int, r: int) -> bool:
 		var on_floor := r == int(e["r1"])
 		if not on_floor and r != int(e["r0"]):
 			continue
-		if not shallow_band(e) or (on_floor and ug_slab()):
+		if not shallow_band(e):
 			return true
 	return false
 
@@ -4320,6 +4638,18 @@ static func _stick(v: PackedVector3Array, nrm: PackedVector3Array, col: PackedCo
 ## Środki kęp trzciny (m, świat; y = podstawa) z ostatniego `build_liquid_props` — widok ugina je przy przechodzących i odtwarza szelest (`view3d._reeds_update`).
 static var reed_spots := PackedVector3Array()
 
+## Czy nad wierszem `r` kolumny `c` leży bryła (strop sztolni, tunelu, hali): ta sama reguła co `weather_roof` deszczu — pierwsza bryła
+## od góry w kolumnie. `cache`: kolumna → wiersz pierwszej bryły (rows.size() bez bryły).
+static func _roofed(rows: Array, c: int, r: int, cache: Dictionary) -> bool:
+	if not cache.has(c):
+		var top := rows.size()
+		for rr in rows.size():
+			if is_solid_ch(_ch(rows, c, rr)):
+				top = rr
+				break
+		cache[c] = top
+	return int(cache[c]) < r
+
 static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	reed_spots = PackedVector3Array()
 	if "--noliquidprops" in OS.get_cmdline_user_args():
@@ -4388,6 +4718,14 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	var nr := PackedVector3Array()
 	var col := PackedColorArray()
 	var idx := PackedInt32Array()
+	# trzcina rośnie tylko pod gołym niebem: kępa w kolumnie z bryłą nad wodą (sztolnia, tunel, hala — jak `weather_roof` deszczu) idzie
+	# do siatki-odpadu; losowania zostają te same, więc kępy i patyki pod niebem stoją jak dawniej. Do 1.7.838 zielona trzcina rosła
+	# w zalanej sztolni 1.1 (przegląd podziemi 2026-12-11). Patyki zostają też pod ziemią (naniesione z wodą).
+	var roof := {}
+	var dv := PackedVector3Array()
+	var dn := PackedVector3Array()
+	var dc := PackedColorArray()
+	var di := PackedInt32Array()
 	for run in runs:
 		var kd: int = run["kd"]
 		var x0: float = run["x0"]
@@ -4416,12 +4754,17 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 				var cx := edge + float(sd) * rng.randf_range(0.12, 1.1)
 				var cz := rng.randf_range(zb + 0.9, zf - 0.25)
 				var nb := rng.randi_range(5, 12)
-				reed_spots.append(Vector3(cx, ground_y, cz))
+				var sky := not _roofed(rows, floori(cx / T), r, roof)
+				if sky:
+					reed_spots.append(Vector3(cx, ground_y, cz))
 				for b in nb:
 					var base := Vector3(cx + rng.randf_range(-0.22, 0.22), ground_y - 0.02, cz + rng.randf_range(-0.18, 0.18))
 					var hh := rng.randf_range(0.55, 1.55)
 					var lean := Vector3(rng.randf_range(-0.30, 0.30) * hh, 0.0, rng.randf_range(-0.12, 0.12) * hh)
-					_blade(v, nr, col, idx, base, hh, rng.randf_range(0.020, 0.036), rng.randf() * TAU, lean, cb, ct, rng.randf() < 0.32)
+					if sky:
+						_blade(v, nr, col, idx, base, hh, rng.randf_range(0.020, 0.036), rng.randf() * TAU, lean, cb, ct, rng.randf() < 0.32)
+					else:
+						_blade(dv, dn, dc, di, base, hh, rng.randf_range(0.020, 0.036), rng.randf() * TAU, lean, cb, ct, rng.randf() < 0.32)
 			# kępy w płytkiej wodzie przy brzegu (tam, gdzie głębokość < 0,35 m)
 			if kd == 2:
 				for k in rng.randi_range(1, 3):
@@ -4432,12 +4775,17 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 					var bx := x0 + (float(xi) / float(ns)) * w
 					var wz := rng.randf_range(maxf(zb + 1.0, shore_z(bx, float(run["seed"]), run_shore_back(x0, w)) + SHORE_BANK), zf - 0.45)
 					var by := y_top - prof[xi] * run_pool_k(x0, w, bx, wz) + 0.02             # boki niecki ze strumieniem: kępa na dnie albo na brzegu
-					reed_spots.append(Vector3(bx, by, wz))
+					var sky := not _roofed(rows, floori(bx / T), r, roof)
+					if sky:
+						reed_spots.append(Vector3(bx, by, wz))
 					for b in rng.randi_range(4, 9):
 						var base := Vector3(bx + rng.randf_range(-0.16, 0.16), by, wz + rng.randf_range(-0.25, 0.25))
 						var hh := rng.randf_range(0.6, 1.4) + prof[xi]
 						var lean := Vector3(rng.randf_range(-0.25, 0.25) * hh, 0.0, rng.randf_range(-0.10, 0.10) * hh)
-						_blade(v, nr, col, idx, base, hh, rng.randf_range(0.020, 0.034), rng.randf() * TAU, lean, cb, ct, rng.randf() < 0.28)
+						if sky:
+							_blade(v, nr, col, idx, base, hh, rng.randf_range(0.020, 0.034), rng.randf() * TAU, lean, cb, ct, rng.randf() < 0.28)
+						else:
+							_blade(dv, dn, dc, di, base, hh, rng.randf_range(0.020, 0.034), rng.randf() * TAU, lean, cb, ct, rng.randf() < 0.28)
 			# patyki na gruncie przy brzegu: leżące i oparte
 			for k in rng.randi_range(2, 5):
 				var sx := edge + float(sd) * rng.randf_range(0.15, 1.6)
