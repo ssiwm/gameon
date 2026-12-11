@@ -50,7 +50,7 @@ Projekt: `prototype/` (Godot **4.7.2**, GL Compatibility, GDScript, 2D, 640×360
 - `@rpc("any_peer"|"authority", "call_local"|"call_remote", "reliable"|"unreliable"|"unreliable_ordered", channel)`. Wołanie: `foo.rpc()`, `foo.rpc_id(peer)`. **Sygnatury RPC i ścieżki węzłów muszą być identyczne u wszystkich peerów**; po stronie serwera waliduj `multiplayer.get_remote_sender_id()`.
 - `MultiplayerSpawner` (spawn_function / `spawn_path`, lista scen) + `MultiplayerSynchronizer` (`ReplicationConfig`: tryby ALWAYS/ON_CHANGE/NEVER, `replication_interval`). Autorytet: `set_multiplayer_authority(id)`; node z synchronizerem u gracza = autorytet klienta, reszta świata = serwer.
 - Wzorzec projektu: **serwer rozstrzyga pociski i obrażenia**, klient robi predykcję i tylko rysuje; kompensacja opóźnienia w `lag_comp.gd`. Nie dodawaj logiki gameplayowej po stronie klienta bez walidacji serwera.
-- **GodotSteam 4.23** (GDExtension w `addons/godotsteam/`, już zawiera `SteamMultiplayerPeer`) — nie dodawaj drugiego addonu steam-multiplayer-peer. Kod: `steam_net.gd`.
+- **GodotSteam 4.24** (GDExtension w `addons/godotsteam/`, już zawiera `SteamMultiplayerPeer`) — nie dodawaj drugiego addonu steam-multiplayer-peer. Kod: `steam_net.gd`.
 - Headless host+klient lokalnie do testów: dwa procesy `godot --headless --path . -- --host ...` i `-- --join=127.0.0.1 ...`.
 
 ## UI

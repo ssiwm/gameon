@@ -179,7 +179,7 @@ Karta **NOCNY DYŻUR** w menu głównym otwiera odprawę dyżuru (od 1.7.825; wc
 
 ## Steam (opcjonalnie): lobby, zaproszenia, relay
 
-Gra łączy się przez ENet (IP) jak dotąd, a **Steam** jest dodatkowym transportem — bez konfiguracji routera, z zaproszeniami od znajomych i relayem Valve (graczom z różnych krajów nie trzeba otwierać portów). Kod: `scripts/steam_net.gd`. Wtyczka **GodotSteam 4.23 (GDExtension, Godot 4.4+)** leży w `addons/godotsteam/` (tylko Linux x64 + Windows x64) i zawiera już `SteamMultiplayerPeer` — **nie dodawaj** osobnego addonu steam-multiplayer-peer, bo klasy się dublują. Bez Steama wiersz DOSTĘP w odprawie zostaje na TYLKO JA / LAN (zablokowany, z podpisem), a ID lobby w DOŁĄCZ jest wyłączone; reszta gry działa normalnie.
+Gra łączy się przez ENet (IP) jak dotąd, a **Steam** jest dodatkowym transportem — bez konfiguracji routera, z zaproszeniami od znajomych i relayem Valve (graczom z różnych krajów nie trzeba otwierać portów). Kod: `scripts/steam_net.gd`. Wtyczka **GodotSteam 4.24 (GDExtension, Godot 4.4+)** leży w `addons/godotsteam/` (tylko Linux x64 + Windows x64) i zawiera już `SteamMultiplayerPeer` — **nie dodawaj** osobnego addonu steam-multiplayer-peer, bo klasy się dublują. Bez Steama wiersz DOSTĘP w odprawie zostaje na TYLKO JA / LAN (zablokowany, z podpisem), a ID lobby w DOŁĄCZ jest wyłączone; reszta gry działa normalnie.
 
 Instalacja (raz):
 1. Wtyczka jest już w repo. Aktualizacja: gałąź `gdextension-plugin` na codeberg.org/godotsteam/godotsteam (GitHub jest zarchiwizowany), skopiuj `addons/godotsteam/`.
