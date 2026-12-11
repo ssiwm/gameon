@@ -671,7 +671,7 @@ func _pump_slot() -> Dictionary:
 	if dead or work_pose != WorkPose.STAND:
 		return {}
 	for car in get_tree().get_nodes_in_group("handcar"):
-		if not car.enabled or car.arrived or not car.aboard(self):
+		if not car.enabled or car.arrived or is_nan(deck_dx(car)):
 			continue
 		var slots: Dictionary = car.pump_slots()
 		if slots.has(String(name)):
@@ -744,7 +744,7 @@ func _setup_sync() -> void:
 	sync.replication_interval = 0.05
 	sync.delta_interval = 0.05
 	var cfg := SceneReplicationConfig.new()
-	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":target", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind", ":net_t"]:
+	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":target", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind", ":net_t", ":ride_dx"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
 	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":is_bot", ":display_id"]:
@@ -774,7 +774,14 @@ func _on_synced() -> void:
 ## o odstęp paczek i ich rozrzut. Właściciel i serwer dla swojego bota: `view_pos()` = `global_position`, `view_offset` = 0.
 var net_t := 0.0                       ## s zegara symulacji właściciela w chwili stanu (replikowane razem z pozycją, każda paczka)
 var view_offset := Vector2.ZERO        ## px: widoczna pozycja minus pozycja z sieci w tej klatce — przesuwa model, broń 2D, aurę i plakietkę
-var _net_buf: Array = []               ## [[net_t, pozycja], …] ostatnie stany od właściciela
+## px: miejsce na pokładzie drezyny (x − x drezyny) u właściciela postaci albo NAN, gdy na niej nie stoi (HANDCAR_RIDE_PLAN.md E5).
+## Właściciel liczy je przy każdym odczycie (synchronizator czyta je razem z `position`), odbiorca dostaje je w paczce. Drezyna u odbiorcy
+## jedzie „na teraz” i po przycięciu hosta potrafi wyprzedzić serwerową o kilkadziesiąt px — miejsce liczone z niej skakało o tyle
+## (czerwony `smooth_ride`: `rel_step` 14,6 px), a `aboard()` z paczki potrafiło na chwilę zrzucić pasażera z pokładu.
+var ride_dx := NAN:
+	get:
+		return ride_dx if _is_remote else _own_deck_dx()
+var _net_buf: Array = []               ## [[net_t, pozycja, ride_dx], …] ostatnie stany od właściciela
 var _net_off := NAN                    ## s: zegar lokalny − zegar nadawcy, z paczek, które doszły najszybciej
 var _net_jit := 0.0                    ## s: średnie spóźnienie paczki ponad najszybszą (rozrzut łącza)
 var _net_gap := 0.05                   ## s: średni odstęp stanów w czasie nadawcy
@@ -824,8 +831,7 @@ func _net_sample() -> void:
 	else:
 		_net_off += (off - _net_off) * NET_OFF_RISE
 	_net_jit = lerpf(_net_jit, minf(off - _net_off, 0.25), 0.1)
-	var car := _net_carrier()
-	_net_buf.append([net_t, global_position, car.global_position.x if car != null else NAN])
+	_net_buf.append([net_t, global_position, ride_dx])
 	if _net_buf.size() > NET_BUF:
 		_net_buf.pop_front()
 
@@ -898,12 +904,37 @@ func _find_drag_car() -> Node2D:
 			best = e
 	return best
 
-## Drezyna, na której stoi postać (handcar.gd `aboard`), albo null.
+## Drezyna, na której według właściciela stoi zdalna postać (ostatnia paczka z `ride_dx`), albo null: najbliższa w osi x.
 func _net_carrier() -> Node2D:
+	if is_nan(ride_dx):
+		return null
+	var best: Node2D = null
+	var best_d := INF
+	for hc in get_tree().get_nodes_in_group("handcar"):
+		var d := absf((hc as Node2D).global_position.x + ride_dx - global_position.x)
+		if d < best_d:
+			best_d = d
+			best = hc
+	return best
+
+## Właściciel: miejsce na pokładzie drezyny, na której stoi (handcar.gd `aboard`), albo NAN.
+func _own_deck_dx() -> float:
+	if not is_inside_tree():
+		return NAN
 	for hc in get_tree().get_nodes_in_group("handcar"):
 		if hc.aboard(self):
-			return hc
-	return null
+			return global_position.x - (hc as Node2D).global_position.x
+	return NAN
+
+## Miejsce postaci na pokładzie drezyny `car` (px od jej środka, w obrazie) albo NAN, gdy na niej nie stoi. Właściciel: z symulacji
+## (`aboard`). Zdalna postać: według właściciela (`ride_dx` z paczki) i z widocznej pozycji — każdy peer stawia ją przy tej samej rączce co
+## właściciel, choćby jego drezyna była kilkadziesiąt px przed serwerową (handcar.gd `pump_slots`, widok 3D: postać na osi toru).
+func deck_dx(car: Node2D) -> float:
+	if not _is_remote or not is_inside_tree():
+		return global_position.x - car.global_position.x if car.aboard(self) else NAN
+	if _net_carrier() != car:
+		return NAN
+	return view_pos().x - car.global_position.x
 
 ## Chwila na osi czasu nadawcy, którą pokazuje obraz. Cel (`now − _net_off − net_delay()`) zmienia się skokami z każdą paczką (nowe
 ## najszybsze przesunięcie, średnie rozrzutu i odstępu) — wprost dawał pojedyncze klatki o kilka px dalej albo cofnięte. Zegar obrazu idzie
@@ -935,13 +966,14 @@ func _net_at(t: float, car_x := NAN) -> Vector2:
 			return _net_p(a, car_x).lerp(_net_p(b, car_x), u)
 	return _net_p(_net_buf[0], car_x)
 
-## Stan z bufora. Pasażer drezyny (w chwili stanu i teraz): miejsce na pokładzie + dzisiejsze położenie drezyny — drezyna u odbiorcy jedzie
-## „na teraz” (handcar.gd `_client_tick`), a obraz pasażera jest spóźniony o `net_delay()`: bez tego stał do 1 m za pokładem (130 px/s).
+## Stan z bufora. Pasażer drezyny (w chwili stanu i teraz): miejsce na pokładzie u właściciela (`ride_dx`) + dzisiejsze położenie drezyny
+## u odbiorcy — drezyna jedzie tu „na teraz” (handcar.gd `_client_tick`), a obraz pasażera jest spóźniony o `net_delay()`: bez tego stał do
+## 1 m za pokładem (130 px/s).
 func _net_p(s: Array, car_x: float) -> Vector2:
 	var p: Vector2 = s[1]
 	if is_nan(car_x) or is_nan(float(s[2])):
 		return p
-	return Vector2(p.x - float(s[2]) + car_x, p.y)
+	return Vector2(float(s[2]) + car_x, p.y)
 
 ## Przesunięcie widoku na dzieci, które rysują postać: model 3D (punkt wylotu, sonda gruntu), broń 2D (rozbłysk, promień), aura i plakietka.
 ## Snop latarki dostaje je w `_update_lights`. Tylko obraz — ciało 2D, kolizja i zasięgi zostają w pozycji z sieci.

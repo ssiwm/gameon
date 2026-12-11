@@ -1483,7 +1483,7 @@ func _sync_rigs() -> void:
 		# na drezynie: tor leży w korycie przed peronem, a pokład jest równo z peronem — pasażer przesuwa się tylko na oś toru (ku kamerze)
 		var want_lift := 0.0
 		for hc in get_tree().get_nodes_in_group("handcar"):
-			if hc.aboard(p):
+			if (not is_nan(float(p.deck_dx(hc))) if p.has_method("deck_dx") else hc.aboard(p)):   # zdalny gracz: według właściciela (player.gd `ride_dx`)
 				want_lift = TRACK_ZC
 		rig["lift"] = lerpf(float(rig.get("lift", 0.0)), want_lift, 0.25)
 		var vis := _vis_pos(p)                     # zdalny gracz: pozycja wygładzona między paczkami sieci (player.gd view_pos)

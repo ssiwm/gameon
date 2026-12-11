@@ -9,7 +9,8 @@ prędkości, hałasu ani tego, kto może pompować. Nie dodaje modeli: dźwignia
 i `handcar_wheel.glb`. Jedyna nowa bryła to opcjonalne poprzeczne drążki rączek budowane w kodzie (D3).
 
 **Stan:** decyzje przyjęte 2026-12-11 (§3). E0 + E1 w 1.7.834 (kąt z drogi, przegub wyżej, drążki rączek, pomiary w `--ridetest`),
-E2 + E3 w 1.7.835 (dłonie na drążku, miejsce przy rączce, `tools/test_pump_pose.gd`).
+E2 + E3 w 1.7.835 (dłonie na drążku, miejsce przy rączce, `tools/test_pump_pose.gd`), E5 w 1.7.836 (miejsce pasażera od właściciela,
+drezyna klienta bez cofania).
 
 Analiza na `main` ba04bb91 (1.7.830): `handcar.gd`, `player.gd`, `char3d.gd`, `view3d.gd`, test `--smoothnet=ride`.
 
@@ -114,12 +115,23 @@ a cała drezyna i tak przesuwa się krokiem fizyki, więc nie ma osobnych schodk
 - (b) Boty: sloty poza przegubem (np. ±30 px zamiast −26 / 0 / +26). Gdy człowiek pompuje, bot na pokładzie zajmuje wolne miejsce przy rączce
   i pompuje w pozie `pump`. Jego 0,5 mocy dostaje wtedy obraz; decyzja w `player.gd` po stronie serwera, poza bota idzie przez `work_pose`.
 
-**E5 — sieć.**
-- Klient: kąt dźwigni z wygładzonego położenia drezyny. Korekta 8/s do położenia serwera przesuwa fazę płynnie, a 5 px korekty to ok. 17° fazy.
-- Naprawa czerwonego `smooth_ride`: pasażer z bufora trzyma drezynę z histerezą. Ostatni stan z `car_x` przypina go do pokładu,
-  dopóki stan z paczki leży w obrysie poszerzonym o zapas (np. `HALF_W + 8`), a nie według `aboard()` liczonego z wyprzedzającego położenia drezyny.
-- Nowe sprawdzenie w `--smoothnet=ride`: u klienta odległość dłoni zdalnego pompującego od rączki poniżej 3 cm i `rel_step` poniżej 2 px.
-  Cel: 10 przebiegów z rzędu bez FAIL lokalnie.
+**E5 — sieć.** Wdrożone w 1.7.836.
+- Przyczyna czerwonego `smooth_ride` (`rel_step` 14,6 i 2,07 px w CI): po przycięciu hosta drezyna u klienta jedzie dalej z ostatniej
+  prędkości i wyprzedza serwerową o prędkość × przestój. Paczka pasażera, która przyszła w tym czasie, liczyła miejsce na pokładzie względem
+  wysuniętej drezyny, a `aboard()` z paczki potrafiło na chwilę zrzucić pasażera z pokładu. Odtworzone lokalnie: trzy przycięcia hosta
+  (0,12, 0,25 i 0,4 s) w `--smoothnet=ride` dawały `rel_step` 16,4–17,1 px.
+- Zamiast histerezy: właściciel postaci wysyła miejsce na pokładzie liczone u siebie (`player.gd` `ride_dx`, getter czytany przez
+  synchronizator razem z `position`, NAN poza drezyną). Odbiorca stawia pasażera w `ride_dx` + swoje położenie drezyny (`_net_p`) i według
+  tej wartości rozstrzyga, czy kolega stoi na pokładzie (`deck_dx`: `pump_slots`, `_pump_slot`, postać na osi toru w widoku 3D). Rączka
+  i strona są więc u każdego peera takie same jak u właściciela, bez progów i zapasów obrysu.
+- Drezyna u klienta (`handcar.gd` `_client_tick`): bez stanu z serwera dłużej niż `SYNC_EXTRAP` (0,25 s) staje, a jadąca nie cofa się przy
+  korekcie — czeka, aż serwerowa ją dogoni. Wcześniej korekta 8/s po przestoju cofała drezynę, dźwignię i pasażerów.
+- Kąt dźwigni u klienta jest już funkcją wygładzonego położenia (E1), a dłonie biorą rączkę z tego samego położenia co klatka obrazu, więc
+  korekta nie odrywa ich od drążka. Odległości dłoni od rączki w sieci nie mierzymy: w trybie headless nie ma modeli 3D, a pozę z danych
+  wejściowych sprawdza `tools/test_pump_pose.gd`.
+- `--smoothnet=ride`: host ma trzy przycięcia, klient sprawdza `rel` z `ride_dx` (≤ 3 px), `rel_step` < 2 px, miejsce przy rączce
+  (|`rel` − `PUMP_DX`| < 2,5 px), kolegę w `_pump_slot` po stronie wschodniej w ≥ 98% klatek jazdy i brak kroku drezyny wstecz.
+  Host włącza drezynę przez `activate()` (wcześniej `enabled = true` nie docierało do klienta).
 
 **E6 — domknięcie.**
 - Film po zmianach (`--shotride`, okno, `override.cfg` QA): bok, zbliżenie na dłonie, dwóch pompujących (host i klient).
