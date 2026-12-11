@@ -1,13 +1,14 @@
 extends Node
-## Zawał z danych mapy w widoku 3D (COLLAPSE_LOAD_PLAN.md E1; view3d.gd `_worlds`, `_use_world`) — wymaga okna (w CI: xvfb), bo headless
-## nie ma widoku 3D. W oknie na komputerze gracza tylko z override.cfg QA:
+## Zawał z danych mapy w widoku 3D (COLLAPSE_LOAD_PLAN.md E1; view3d.gd `_worlds`, `_use_world`). Sprawdza węzły i stan widoku,
+## nie piksele, więc działa bez okna — z `--view3dheadless`, bo w trybie headless widoku 3D normalnie nie ma:
 ##
-##   godot --path . -- --host --nobot --mission=z1_m2 --collapseviewtest --autoquit=300
+##   godot --headless --path . -- --host --nobot --mission=z1_m2 --view3dheadless --collapseviewtest --autoquit=300
 ##
+## W oknie (bez obu flag) tylko z override.cfg QA.
 ## 1. Po zawale i po powrocie są te same światła (księżyc, kontra, błysk) i węzły pogody co przed nim, a we „mgle” gęstość się nie zmienia.
 ## 2. „Foreground: OFF” i zmiana języka działają na świecie widocznym: przed zawałem, po nim i po powrocie.
 ## 3. Powrót do mapy sprzed zawału (wipe) i następny zawał niczego nie budują, a węzły dołożone w grze poza zasypanym miejscem zostają.
-## Z `--collapseall` (dłużej, bez CI): druga mapa z zawałem wczytana po pierwszej, zawał przed budową świata (dołączający gracz) i w jej
+## Z `--collapseall` (CI): druga mapa z zawałem wczytana po pierwszej, zawał przed budową świata (dołączający gracz) i w jej
 ## trakcie — plansza schodzi, a powrót nadal nic nie buduje; inna zmiana mapy (nie z jej danych) przebudowuje świat pod planszą.
 
 const Level3D := preload("res://scripts/level3d.gd")
@@ -15,7 +16,7 @@ const Weather := preload("res://scripts/weather.gd")
 const LIGHTS := ["Moon", "MoonRim", "StormFlash"]
 const WEATHER := ["FogVolume", "ForestFloor", "FlashShade"]
 const WEATHER_MANY := ["GroundFog", "CanopyHaze", "BackdropLamp"]
-const READY_MAX := 170.0                ## s: najdłuższe wczytywanie w teście (runner CI bez karty graficznej)
+const READY_MAX := 170.0                ## s: najdłuższe wczytywanie w teście (runner CI)
 
 var main: Node
 var level: Node
@@ -41,7 +42,7 @@ func run(m: Node) -> void:
 func _go() -> void:
 	await get_tree().create_timer(0.5).timeout
 	view = main.get_node_or_null("View3D")
-	check("widok 3D działa (test wymaga okna)", view != null)
+	check("widok 3D działa (bez okna: --view3dheadless)", view != null)
 	if view == null:
 		_finish()
 		return

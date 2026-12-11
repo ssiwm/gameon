@@ -250,7 +250,8 @@ jak dawniej. Dev: `--verbose` → `[LOAD-CURTAIN] on/off`, `[V3D-BUILD] krok ms`
 planszą: `World` (przed zawałem) i `WorldAfterCollapse`. Zawał, wipe i ta sama misja drugi raz tylko przełączają widoczność (`view3d._use_world`),
 a razem z nią stan statyczny builders (wiatr, tło, napisy, pierwszy plan). Światła (`Moon`, `MoonRim`, `StormFlash`) i węzły dokładane w grze leżą
 wprost w `_geo` i zostają; znikają tylko te w zasypanych kaflach (`_free_buried`). Węzłów świata szuka się przez `_world_node` / `_world_nodes`,
-nie w `_geo`. Każda inna zmiana wierszy mapy przebudowuje świat pod planszą. Test: `--collapseviewtest`.
+nie w `_geo`. Każda inna zmiana wierszy mapy przebudowuje świat pod planszą. Test: `--collapseviewtest` (bez okna:
+`--view3dheadless` tworzy widok 3D i pogodę także w trybie headless).
 
 **Plansza wczytywania 2.0 (od 1.7.825, `load_curtain.gd`, START_FLOW_PLAN.md E2):** zamiast „LOADING…” — kanał radiowy misji: nagłówek
 („STREFA I · MISJA 2 / 4”, w kryjówce „STREFA I · BAZA”, w Nocnym dyżurze numer misji i modyfikatory), numer i nazwa mapy, pierwsze zdanie

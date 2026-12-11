@@ -145,7 +145,7 @@ func _ready() -> void:
 		add_child(cbfx)
 	# efekty pogody (deszcz, burza, tint ciemności): w każdej grafice, tuż przed obrazem horroru (jego winieta kładzie się na wierzch); `--nofx` wyłącza
 	var wfx: CanvasLayer = null
-	if DisplayServer.get_name() != "headless" and not ("--nofx" in OS.get_cmdline_user_args()):
+	if Settings.view3d_active() and not ("--nofx" in OS.get_cmdline_user_args()):
 		wfx = WEATHER_FX.new()
 		wfx.name = "WeatherFx"
 		add_child(wfx)

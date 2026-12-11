@@ -30,6 +30,12 @@ jobs:
         run: |
           godot --headless --path prototype -- --host --mission=z1_m1 --finaletest --autoquit=40 2>&1 | tee finale.log
           grep -a "\[FINALE-TEST\] PASS (0" finale.log
+      - name: Zawał i powrót w widoku 3D — światła, pogoda, bez przebudowy świata (--collapseviewtest)
+        run: |                             # bez okna: pod xvfb samo wczytanie 1.2 trwało ponad 170 s, a test sprawdza węzły, nie piksele
+          set -o pipefail
+          timeout 620 godot --headless --path prototype -- --host --nobot --mission=z1_m2 --view3dheadless --collapseviewtest --collapseall --autoquit=600 2>&1 | tee collapse-view.log
+          grep -a "\[COLLAPSE-VIEW\] ==== PASS" collapse-view.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" collapse-view.log
       - name: Stalker (--stalkertest)
         run: |
           godot --headless --path prototype -- --host --stalkertest --autoquit=70 2>&1 | tee stalkertest.log
@@ -462,14 +468,6 @@ jobs:
           echo "z1_m2 plansza: zrzut $size B"
           if [ "$size" -lt 20000 ]; then echo "curtainshot: brak zrzutu albo pusty kadr"; rc=1; fi
           exit $rc
-      - name: Zawał i powrót w widoku 3D (--collapseviewtest — światła, pogoda, bez przebudowy świata)
-        run: |
-          set -o pipefail
-          command -v xvfb-run >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq xvfb; }
-          mkdir -p shots
-          timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" godot --path prototype --rendering-driver opengl3 -- --host --nobot --mission=z1_m2 --collapseviewtest --autoquit=380 2>&1 | tee shots/collapse-view.log
-          grep -a "\[COLLAPSE-VIEW\] ==== PASS" shots/collapse-view.log
-          ! grep -a -E "SCRIPT ERROR|Parse Error" shots/collapse-view.log
       - name: Render wyposażonej broni — wspólny cache i zmiana slotu
         run: |
           set -o pipefail

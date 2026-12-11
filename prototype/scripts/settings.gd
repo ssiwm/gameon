@@ -306,9 +306,10 @@ func toggle_captions() -> void:
 	captions = not captions
 	_commit()
 
-## Obraz gry jest zawsze w 3D (view3d.gd); wyjątkiem jest tryb headless (testy), który nic nie rysuje.
+## Obraz gry jest zawsze w 3D (view3d.gd); wyjątkiem jest tryb headless (testy), który nic nie rysuje. `--view3dheadless`: widok i pogoda
+## powstają mimo to — test stanu widoku (węzły, wersje świata, plansza) bez okna i karty graficznej (`--collapseviewtest`).
 func view3d_active() -> bool:
-	return DisplayServer.get_name() != "headless"
+	return DisplayServer.get_name() != "headless" or "--view3dheadless" in OS.get_cmdline_user_args()
 
 func toggle_reduce_fx() -> void:
 	reduce_fx = not reduce_fx
