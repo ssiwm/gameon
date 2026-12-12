@@ -11,34 +11,41 @@ Dziękujemy za pomoc w testach. To wczesna wersja gry: co-op dla 1–4 osób.
   kliknij „Więcej informacji", potem „Uruchom mimo to".
 - Wymagania: Windows 10 albo 11 (64-bit), karta graficzna z obsługą Vulkan albo DirectX 12.
 - Graj w słuchawkach — dźwięk jest częścią rozgrywki.
+- PIERWSZE WCZYTANIE trwa dłużej, zwykle do minuty: karta graficzna przygotowuje grę. Obraz może stanąć
+  na kilka sekund, a Windows może napisać „Nie odpowiada" — poczekaj, nie zamykaj gry. Następnym razem
+  mapa wczyta się w kilkanaście sekund. Tak samo jest po aktualizacji sterownika karty.
 
 2. GRA W SIECI
 --------------
 Wszyscy gracze muszą mieć TEN SAM build. Numer wersji jest w stopce menu głównego: {VERSION}
 
-W menu głównym wybierz „LAN / STEAM". Są dwa sposoby połączenia:
+Host wybiera w menu głównym KAMPANIA. Pozostali wybierają DOŁĄCZ (ramka „Łączność drużyny" po prawej).
+Są dwa sposoby połączenia:
 
 A) Przez Steam (przez internet, bez ustawiania routera)
    - Każdy ma uruchomionego i zalogowanego Steama.
    - Wszyscy gracze są znajomymi hosta na Steamie.
-   - Host: STEAM HOST. Potem F2 (zaproszenie znajomych) albo przepisanie ID lobby pozostałym.
-   - Pozostali: przyjmują zaproszenie albo wpisują ID lobby i klikają STEAM JOIN.
+   - Host: w odprawie „Dostęp" ustawia na ZNAJOMI (STEAM) i klika START. W grze naciska F2 (zaproszenie
+     znajomych). Jeśli okno Steama się nie otworzy, ID lobby jest już w schowku — wyślij je pozostałym.
+   - Pozostali: przyjmują zaproszenie w Steamie albo wybierają DOŁĄCZ, rozwijają ZAAWANSOWANE, wklejają
+     ID lobby i klikają DOŁĄCZ (STEAM).
    - W Steamie gra jest widoczna jako „Spacewar" (testowy identyfikator) — to normalne.
 
 B) Po adresie IP (sieć lokalna albo wspólny VPN)
-   - Host: HOST GAME. Przy pierwszym uruchomieniu Zapora Windows zapyta o dostęp do sieci — zezwól.
-   - Pozostali: wpisują adres IP hosta (np. 192.168.0.12) i klikają JOIN.
+   - Host: w odprawie „Dostęp" zostaje na TYLKO JA / LAN, potem START. Przy pierwszym uruchomieniu
+     Zapora Windows zapyta o dostęp do sieci — zezwól.
+   - Pozostali: DOŁĄCZ, w polu „Dołącz po IP (LAN)" adres IP hosta (np. 192.168.0.12) i przycisk DOŁĄCZ.
    - Gra używa portu 8910 (UDP). Przez internet bez Steama host musi przekierować ten port
      na routerze albo wszyscy muszą być w jednej sieci VPN.
 
 3. STEROWANIE
 -------------
-Lista klawiszy jest na dole ekranu w grze oraz pod klawiszem pomocy. Gra obsługuje też pada.
+F1 w grze pokazuje listę klawiszy. Zmienisz je w ustawieniach, w zakładce STEROWANIE. Gra obsługuje też pada.
 
 4. PO TEŚCIE — CO ODESŁAĆ
 -------------------------
 - Numer wersji: {VERSION}
-- Host: folder z dziennikiem sesji
+- Każdy gracz (najważniejszy jest dziennik hosta): folder z dziennikiem sesji
   %APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\sessions\
   (wklej tę ścieżkę w pasek adresu Eksploratora; pliki nigdzie nie są wysyłane same).
 - Opis błędu: co robiłeś, co się stało, ilu było graczy i kto był hostem.

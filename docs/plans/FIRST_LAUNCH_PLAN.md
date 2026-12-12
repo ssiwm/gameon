@@ -5,7 +5,9 @@ z klatkami stojącymi do 10 s. Trafi na to każdy tester: KAMPANIA → START pro
 
 Zakres R0: wydajność i przygotowanie playtestu. Bez zmian w rozgrywce, sieci i wyglądzie.
 
-**Stan:** plan #1009 scalony, D1–D4 przyjęte według rekomendacji (2026-12-12). E1 wdrożone w 1.7.845, E2 w 1.7.846, dalej E3.
+**Stan:** plan #1009 scalony, D1–D4 przyjęte według rekomendacji (2026-12-12). E1 scalony (#1012, 1.7.845), E2 scalony (#1013, 1.7.846).
+**Plan zamknięty w E3 (2026-12-12).** Pomiar końcowy (§4, E3): 1.1 na nowym komputerze 29–31 s zamiast 68–74 s, kolejne uruchomienia 8,9–9,6 s
+zamiast 17–18 s. Do osobnej decyzji po playteście zostały modele wrogów (`warm0`, D4).
 
 **Wniosek.** Połowa tego czasu to kompilacja wariantów shaderów dla efektu, którego w grze nie widać: rozpraszania podpowierzchniowego (SSS)
 na skórze gracza. Usunięcie jednej linii w `char3d.gd` skraca pierwsze wczytanie 1.1 z 68–74 do 36–38 s, a **każde kolejne wczytanie każdej
@@ -127,6 +129,21 @@ Co wyszło inaczej niż w punktach 1–4:
 
 Pomiar końcowy (nowy komputer i kolejne uruchomienia, 4 mapy), nowe punkty odniesienia w `prototype/PLAYTEST.md` i `README.md`,
 świeży eksport dla testerów, stan w tym pliku, `git mv` do `docs/plans/`.
+
+**Wynik** (eksport 1.7.846, okno 4K HIGH, i9-11900KF + RTX 3080, 2026-12-12; nowy komputer raz na mapę, kolejne uruchomienia po 3 razy):
+
+| | Nowy komputer, od razu ta mapa | Kolejne uruchomienia | Cel (§2) | 1.7.842 |
+|---|---|---|---|---|
+| Menu od startu procesu | 8,6 s | 7,0–7,1 s | — | 7,2–7,4 s |
+| 1.1 | 30,8 s (z E2: 28,8 i 30,9 s) | 8,9–9,5 s | ≤ 40 / ≤ 10 s | 68–74 / 17–18 s |
+| 1.2 | 31,6 s | 9,6–10,0 s | ≤ 11 s | — / 18–21 s |
+| 1.3 | 31,3 s | 8,2–8,3 s | ≤ 10 s | — / 17–18 s |
+| Kryjówka | 20,4 s (z E2: 18,6 s) | 3,0–3,2 s | ≤ 4 s | — / 8 s |
+
+Najdłuższa klatka na nowym komputerze: 4,1–4,3 s na 1.1 i 1.2, 6,2 s na 1.3, 6,0–7,1 s w kryjówce; przy kolejnych uruchomieniach 2,6–3,6 s
+(budowa modeli wrogów i pierwszego planu), w kryjówce 0,7 s. „Nie odpowiada” w Windows może więc mignąć tylko za pierwszym razem — o tym mówi
+komunikat na planszy. Instrukcja dla testera (`tools/testers_readme.txt`) dostała punkt o pierwszym uruchomieniu, a opis gry w sieci — dzisiejsze
+nazwy przycisków (menu zmieniło się w 1.7.825).
 
 ## 5. Testy i ryzyka
 
