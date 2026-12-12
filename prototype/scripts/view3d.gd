@@ -15,6 +15,7 @@ extends Node2D
 
 const Level3D := preload("res://scripts/level3d.gd")
 const LoadCurtain := preload("res://scripts/load_curtain.gd")
+const GfxReady := preload("res://scripts/gfx_ready.gd")
 const Building3D := preload("res://scripts/building3d.gd")
 const DamageMask := preload("res://scripts/damage_mask.gd")
 const Tapes := preload("res://scripts/tapes.gd")
@@ -168,6 +169,7 @@ var _load_t0 := 0                       ## Time.get_ticks_usec() wejścia plansz
 var _load_from := ""                    ## skąd: poprzednia mapa albo „menu” (świata jeszcze nie było)
 var _load_steps := {}                   ## krok budowy (`_build_steps`) / etap rozgrzewki („warmN”) → ms
 var _load_after := 0.0                  ## ms budowy drugiej wersji świata („po zawale”), z klatkami między krokami — poza `_load_steps`
+var _load_first := false                ## karta dopiero przygotowuje obraz (gfx_ready.gd): pierwsze uruchomienie albo nowy sterownik
 var _load_pipes := 0                    ## licznik potoków karty (`pipelines`) przy wejściu planszy (FIRST_LAUNCH_PLAN.md E1)
 var _load_frame := 0                    ## µs najdłuższej klatki pod planszą; na nowym komputerze klatka czeka na sterownik karty kilka sekund
 var _load_tick := 0                     ## Time.get_ticks_usec() poprzedniej klatki pod planszą
@@ -176,6 +178,11 @@ var _load_tick := 0                     ## Time.get_ticks_usec() poprzedniej kla
 ## plansza przed zmianą mapy (`pre_curtain`, host) albo mapa od serwera (`want_world`, klient). Bez planszy (zrzuty, pomiary, narzędzia
 ## `-s`) i w sesji (widok włączony w trakcie gry) świat buduje się od razu, jak dawniej.
 var _hold := false
+## Pierwsze wczytanie na tym komputerze (gfx_ready.gd, FIRST_LAUNCH_PLAN.md E2): świat pod planszą nie jest rysowany, dopóki nie stanie cały.
+## Rysowany czeka w każdej klatce na shadery wszystkiego, co właśnie doszło; nierysowany zostawia je wątkom w tle i czeka raz, na końcu.
+## 1.1 na nowym komputerze: 31 s zamiast 39–42 s, najdłuższa klatka 4,1 s zamiast 6 s. Na gotowej karcie nic nie daje (0,1–0,9 s dłużej),
+## więc tylko wtedy, gdy plansza mówi o przygotowaniu karty.
+var _blind := false
 var _pre_map := ""                      ## mapa, na którą czeka plansza `pre_curtain` ("" = dowolna zmiana mapy)
 ## Postęp planszy (START_FLOW_PLAN.md E2): względny koszt kroków `_build_steps` w procentach budowy — mediana udziału z pomiaru
 ## `[V3D-BUILD]` (`--verbose`, i9 + RTX 3080, okno 1280×720, 2026-12-09) na 1.1, 1.2, 1.3, B1 i w kryjówce. Krok spoza listy waży 1;
@@ -1069,6 +1076,9 @@ func _show_curtain(key: String) -> void:
 		add_child(_curtain)
 	var map_id := _pre_map if key == PRE_CURTAIN_KEY else key.get_slice(":", 0)
 	var info := LoadCurtain.info_for(map_id if map_id != "" else String(_level.get("map_id")), _level, get_parent())
+	var first := GfxReady.state(String(info["map"])) != GfxReady.State.READY
+	if first and not _hold:
+		_set_blind(true)
 	if _curtain.is_up():
 		_curtain.set_info(info)                           # plansza przed zmianą mapy przechodzi na klucz mapy: postęp zostaje
 	else:
@@ -1080,6 +1090,7 @@ func _show_curtain(key: String) -> void:
 		_load_from = "menu" if _geo_key == "" else _geo_key.get_slice(":", 0)
 		_load_steps = {}
 		_load_after = 0.0
+		_load_first = first
 		_load_pipes = pipelines()
 		_load_frame = 0
 		_load_tick = _load_t0
@@ -1118,14 +1129,23 @@ func want_world() -> void:
 	if not _hold:
 		return
 	_hold = false
-	_vp_bg.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_vp_fg.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_draw_world(true)
 	_geo_t = 0.0
 
 func _hold_world() -> void:
 	_hold = true
-	_vp_bg.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	_vp_fg.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_draw_world(false)
+
+func _draw_world(on: bool) -> void:
+	var mode := SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	_vp_bg.render_target_update_mode = mode
+	_vp_fg.render_target_update_mode = mode
+
+func _set_blind(on: bool) -> void:
+	if _blind == on:
+		return
+	_blind = on
+	_draw_world(not on and not _hold)
 
 ## Czy świat 3D jakiejś mapy już stoi (main._begin_hosting: plansza także dla mapy domyślnej, gdy świata nie ma).
 func has_world() -> bool:
@@ -1133,7 +1153,13 @@ func has_world() -> bool:
 
 ## Zasłona znika dopiero, gdy geometria tej mapy już stoi i minęło kilka lekkich klatek (czas liczony bez klatki budowy).
 func _tick_curtain(delta: float) -> void:
-	if not curtain_up() or _geo_key != _curtain_key or _building or _warm_stage >= 0:
+	if not curtain_up():
+		_set_blind(false)                                 # plansza zeszła bez świata (zmiana mapy nie przyszła)
+		return
+	if _geo_key != _curtain_key or _building or _warm_stage >= 0:
+		return
+	if _blind:
+		_set_blind(false)                                 # ta klatka czeka na resztę shaderów, dopiero po niej „SYGNAŁ” i zejście
 		return
 	_curtain.set_progress(1.0)                            # świat stoi, modele weszły: sygnał złapany, plansza trzyma CURTAIN_HOLD
 	_curtain_frames -= 1
@@ -1176,10 +1202,11 @@ func _load_report() -> void:
 	for k in keys.slice(0, 3):
 		top[k] = roundi(float(_load_steps[k]))
 	var map_id := String(_level.get("map_id"))
+	GfxReady.done(map_id)
 	var pipes := pipelines() - _load_pipes
-	SessionLog.load_done(map_id, _load_from, s, top, roundi(_load_after), pipes, roundi(_load_frame / 1000.0))
-	print("[LOAD] %s <- %s %.2f s %s%s, potoki %d, najdłuższa klatka %.0f ms" % [map_id, _load_from, s, str(top),
-		", po zawale %.0f ms" % _load_after if _load_after > 0.0 else "", pipes, _load_frame / 1000.0])
+	SessionLog.load_done(map_id, _load_from, s, top, roundi(_load_after), pipes, roundi(_load_frame / 1000.0), _load_first)
+	print("[LOAD] %s <- %s %.2f s %s%s, potoki %d, najdłuższa klatka %.0f ms%s" % [map_id, _load_from, s, str(top),
+		", po zawale %.0f ms" % _load_after if _load_after > 0.0 else "", pipes, _load_frame / 1000.0, ", pierwszy raz na tej karcie" if _load_first else ""])
 
 ## Dev (--loadshot=PLIK): zrzut okna 1 s po zejściu planszy i koniec — obraz świata zbudowanego krokami pod planszą (zwykłe --shot
 ## buduje wszystko w jednej klatce, bez planszy). CI: krok zrzutów pod xvfb.

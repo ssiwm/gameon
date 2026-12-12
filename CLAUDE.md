@@ -72,6 +72,7 @@ godot --headless --path prototype -s tools/test_flare_dig.gd  # flara zasypana z
 prototype/tools/shot_dig_entrances.sh KATALOG [przedrostek] [flagi...]  # zrzuty wejść stref wydobycia 1.1 / 1.2 / 1.3 w… — okno, override.cfg
 godot --headless --path prototype -s tools/test_shadow_casts.gd  # cienie widoku 3D
 godot --headless --path prototype -s tools/test_pipeline_features.gd  # funkcje, które podwajają wczytywanie map…
+godot --headless --path prototype -s tools/test_gfx_ready.gd  # komunikat pierwszego uruchomienia na planszy…
 godot --headless --path prototype -s tools/test_weather_clock.gd  # zegar pogody (WEATHER_PLAN.md W1)
 godot --headless --path prototype -s tools/test_weather_sound.gd  # dźwięk pogody (WEATHER_PLAN.md W2–W4)
 godot --headless --path prototype -s tools/test_music.gd  # muzyka (MUSIC_PLAN.md E0)

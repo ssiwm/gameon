@@ -267,7 +267,7 @@ karty kompiluje wtedy potoki wszystkich materiałów, z przerwami do 5–7 s. Pi
 (`Front3D._feet_index`), a nierówność podłoża liczy raz na węzeł siatki (`_plate_mesh`) — nowe próbki podłoża w pętli po `_feet` wydłużą
 wczytywanie. Pomiar: w oknie, z `override.cfg` na osobny katalog użytkownika, `--host --nobot --mission=ID --autoquit=65`, wiersz `[LOAD]`;
 pierwszy przebieg po zmianie shaderów albo eksporcie pominąć, `--verbose` podwaja czasy. Komputer testera odtwarza się pustym katalogiem
-użytkownika i plikiem exe (z paczką `.pck`) pod nową nazwą — sterownik trzyma pamięć osobno dla każdej nazwy.
+użytkownika i plikiem exe (z paczką `.pck`) pod nową nazwą — sterownik trzyma pamięć osobno dla każdej nazwy. Od 1.7.845 (skóra bez SSS) te czasy są o ok. połowę krótsze; nowe punkty odniesienia po E3.
 
 **Plansza wczytywania 2.0 (od 1.7.825, `load_curtain.gd`, START_FLOW_PLAN.md E2):** zamiast „LOADING…” — kanał radiowy misji: nagłówek
 („STREFA I · MISJA 2 / 4”, w kryjówce „STREFA I · BAZA”, w Nocnym dyżurze numer misji i modyfikatory), numer i nazwa mapy, pierwsze zdanie
@@ -275,8 +275,15 @@ odprawy, porada o zasadach świata (ukryta przy wyłączonych podpowiedziach) i 
 wagi z pomiaru (`STEP_W`), do 60% budowa, do 97% rozgrzewka modeli, 100% = „SYGNAŁ” i pik. Wejście twardym cięciem z trzaskiem radia
 (`ui_radio_rx` + szum `radio_static_loop`), zejście 0,35 s (bez animacji przy „Reduce effects”). Menu nie buduje już ukrytego świata 1.1
 (`view3d._hold`): pierwsza mapa powstaje dopiero po START, klient czeka na `_load_map_rpc`. Każde wczytanie trafia do dziennika sesji
-(zdarzenie `load`: mapa, skąd, sekundy, 3 najdłuższe kroki, `after_ms` — wersja „po zawale”, od 1.7.845 `pipes` — potoki skompilowane pod planszą i `frame_ms` — najdłuższa klatka; to samo w wierszu `[LOAD]` na wyjściu), a pierwsza klatka menu — jako `boot.menu_s`; `tools/session_perf.py` pokazuje je
+(zdarzenie `load`: mapa, skąd, sekundy, 3 najdłuższe kroki, `after_ms` — wersja „po zawale”, od 1.7.845 `pipes` — potoki skompilowane pod planszą i `frame_ms` — najdłuższa klatka, od 1.7.846 `first` — karta dopiero przygotowywała obraz; to samo w wierszu `[LOAD]` na wyjściu), a pierwsza klatka menu — jako `boot.menu_s`; `tools/session_perf.py` pokazuje je
 w sekcji „Wczytywanie”. Dev: `--curtainshot=PLIK` — zrzut planszy, gdy postęp przekroczy 50%, i koniec (CI obok `--loadshot`).
+
+**Pierwsze uruchomienie (od 1.7.846, `gfx_ready.gd`, `FIRST_LAUNCH_PLAN.md` E2):** na nowym komputerze i po zmianie karty albo sterownika karta
+kompiluje shadery od zera, więc plansza w miejscu porady mówi „PIERWSZE URUCHOMIENIE” albo „NOWY STEROWNIK KARTY” (`LoadCurtain.PREP`, także
+przy wyłączonych poradach). `user://gfx_ready.cfg` pamięta kartę ze sterownikiem i wczytane mapy; misja po samej kryjówce to nadal pierwszy
+raz, gracz sprzed 1.7.846 z co najmniej 5 minutami gry komunikatu nie zobaczy. Przy takim wczytaniu świat pod planszą nie jest rysowany do
+końca budowy (`view3d._blind`): 1.1 na nowym komputerze 29–31 s zamiast 39–42 s. Testy: `tools/test_gfx_ready.gd`, `--collapseviewtest`,
+`--uifittest`. Żeby zobaczyć komunikat u siebie: usuń ten plik z katalogu QA i użyj postaci z krótkim czasem gry.
 
 ## Sterowanie
 

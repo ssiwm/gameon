@@ -278,6 +278,11 @@ jobs:
           godot --headless --path prototype -s tools/test_pipeline_features.gd 2>&1 | tee pipelines.log
           grep -a "\[PIPELINES\] PASS$" pipelines.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" pipelines.log
+      - name: Komunikat pierwszego uruchomienia (test_gfx_ready.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_gfx_ready.gd 2>&1 | tee gfx-ready.log
+          grep -a "\[GFX-READY\] PASS$" gfx-ready.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" gfx-ready.log
       - name: Arbiter komunikatów (test_messages.gd)
         run: |
           godot --headless --path prototype -s tools/test_messages.gd 2>&1 | tee messages.log

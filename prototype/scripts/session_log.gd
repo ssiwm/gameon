@@ -550,8 +550,9 @@ static func mark(stage: String) -> void:
 
 ## Jedno wczytywanie mapy (view3d.gd, zejście planszy; START_FLOW_PLAN.md E0). Pisze każdy peer — to czas jego sprzętu. `after_ms`: budowa
 ## drugiej wersji świata („po zawale”, 1.1 i 1.2); do 1.7.839 jej kroki wliczały się do `top`. `pipes`: potoki skompilowane pod planszą,
-## `frame_ms`: najdłuższa klatka (od 1.7.845) — klatka kilkusekundowa to sterownik bez pamięci shaderów, czyli pierwsze uruchomienie.
-static func load_done(map_id: String, from: String, s: float, top: Dictionary, after_ms := 0, pipes := 0, frame_ms := 0) -> void:
+## `frame_ms`: najdłuższa klatka (od 1.7.845); `first` (od 1.7.846): karta dopiero przygotowywała obraz — pierwsze uruchomienie albo nowy
+## sterownik (gfx_ready.gd), takich wczytań nie wolno mieszać z resztą.
+static func load_done(map_id: String, from: String, s: float, top: Dictionary, after_ms := 0, pipes := 0, frame_ms := 0, first := false) -> void:
 	if not enabled or _open_failed:
 		return
 	var row := {"map": map_id, "from": from, "s": snappedf(s, 0.01), "top": top}
@@ -561,6 +562,8 @@ static func load_done(map_id: String, from: String, s: float, top: Dictionary, a
 		row["pipes"] = pipes
 	if frame_ms > 0:
 		row["frame_ms"] = frame_ms
+	if first:
+		row["first"] = true
 	_write("load", row)
 
 ## Testy: stan jak po starcie gry (nowy plik przy następnym zdarzeniu).
