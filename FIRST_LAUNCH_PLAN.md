@@ -5,7 +5,7 @@ z klatkami stojącymi do 10 s. Trafi na to każdy tester: KAMPANIA → START pro
 
 Zakres R0: wydajność i przygotowanie playtestu. Bez zmian w rozgrywce, sieci i wyglądzie.
 
-**Stan:** plan #1009 scalony, D1–D4 przyjęte według rekomendacji (2026-12-12). E1 wdrożone w 1.7.845, dalej E2.
+**Stan:** plan #1009 scalony, D1–D4 przyjęte według rekomendacji (2026-12-12). E1 wdrożone w 1.7.845, E2 w 1.7.846, dalej E3.
 
 **Wniosek.** Połowa tego czasu to kompilacja wariantów shaderów dla efektu, którego w grze nie widać: rozpraszania podpowierzchniowego (SSS)
 na skórze gracza. Usunięcie jednej linii w `char3d.gd` skraca pierwsze wczytanie 1.1 z 68–74 do 36–38 s, a **każde kolejne wczytanie każdej
@@ -91,7 +91,7 @@ oraz sześć postaci w podglądzie i w wersji do gry: identyczne co do piksela. 
 Strzelnica FPP z drugim graczem na sąsiednim stanowisku: różnica najwyżej 15 z 255 stopni jasności, ok. 770 pikseli powyżej 3 stopni — szyja ma
 odrobinę ostrzejszą fakturę. Zostaje bez zastępnika.
 
-### E2 — plansza mówi, że to pierwszy raz (0,5–1 dnia, osobny PR)
+### E2 — plansza mówi, że to pierwszy raz (0,5–1 dnia, osobny PR) — wdrożone w 1.7.846
 
 1. `user://gfx_ready.cfg`: wersja gry, karta, wersja sterownika i lista wczytanych map. Brak zgodności = pierwsze wczytanie. Plik powstaje po
    zejściu planszy.
@@ -102,6 +102,26 @@ odrobinę ostrzejszą fakturę. Zostaje bez zastępnika.
    z menu klatki czekały także wtedy, gdy nowe materiały były ukryte.
 4. Postęp: na pierwszym wczytaniu wagi kroków (`STEP_W`) nie pasują, bo czas idzie w przerwy między krokami. Wystarczy, że wskazówka się nie
    zatrzymuje na dłużej niż klatka — osobnych wag nie robimy.
+
+**Wynik.** Eksport Windows, 4K HIGH, RTX 3080; „nowy komputer” = exe pod nową nazwą i pusty katalog użytkownika.
+
+| Przypadek | E1 | E2 | Najdłuższa klatka w E2 |
+|---|---|---|---|
+| Nowy komputer, od razu 1.1 | 39–42 s | 29–31 s | 4,1–4,2 s (E1: 5,7–6,3 s) |
+| Nowy komputer, kryjówka, potem 1.1 | — | 18,6 s + 16,0 s | 6,0 s i 4,5 s |
+| Kolejne uruchomienie, 1.1 | 9,0–9,6 s | 9,6 s | 2,6 s |
+
+Co wyszło inaczej niż w punktach 1–4:
+
+- **Klucz to karta ze sterownikiem, bez wersji gry.** Po aktualizacji z 1.7.831 (80 s na nowym komputerze) do wersji z E2 pierwsze 1.1 trwa
+  12,8 s, a nie minutę, więc komunikat po każdej aktualizacji gry byłby nieprawdą. Pokazuje się tylko na nowym komputerze i po zmianie karty
+  albo sterownika (osobny tekst „NOWY STEROWNIK KARTY”).
+- **Misja po samej kryjówce to nadal pierwsze uruchomienie** (16 s zamiast 9,6 s), bo kryjówka ma tylko część materiałów. Po jednej misji
+  następna mapa wczytuje się już normalnie (1.2: 10,6 s).
+- **Dotychczasowi gracze** nie mają jeszcze pliku, a kartę mają gotową. Kto ma w sumie co najmniej 5 minut gry, nie zobaczy komunikatu.
+- **Świat pod planszą nierysowany do końca budowy (punkt 3) wchodzi, choć progu 2 s nie osiąga** (4,1 s). Cel był o zacięciach, a zysk jest
+  gdzie indziej: całość jest krótsza o ok. 25%. Na gotowej karcie nic nie daje (1.1 i 1.2: 0,1–0,9 s dłużej), więc działa tylko wtedy, gdy
+  plansza mówi o przygotowaniu karty. Obraz po zejściu planszy jest taki sam jak po zwykłym wczytaniu.
 
 ### E3 — domknięcie (0,5 dnia)
 
@@ -119,7 +139,7 @@ Pomiar końcowy (nowy komputer i kolejne uruchomienia, 4 mapy), nowe punkty odni
 - **SSS jednak gdzieś widać.** Przegląd kodu mówi, że nie; rozstrzygają zrzuty z E1.5. Gdyby kiedyś powstał nieprzezroczysty podgląd postaci,
   rozproszenie trzeba by zrobić w samym shaderze skóry, bez `SSS_STRENGTH`.
 - **Inne karty.** Wszystkie pomiary są z jednej karty NVIDIA. Na AMD i Intelu proporcje mogą być inne — dlatego licznik w dzienniku (E1.4).
-- **Aktualizacja sterownika albo gry** kasuje część pamięci shaderów, więc długie wczytanie może wrócić. Stąd komunikat zależny od wersji.
+- **Aktualizacja sterownika** kasuje pamięć shaderów, więc długie wczytanie wraca. Stąd komunikat zależny od sterownika (E2).
 
 ## 6. Sprawdzone i odrzucone
 
@@ -130,6 +150,8 @@ Pomiar końcowy (nowy komputer i kolejne uruchomienia, 4 mapy), nowe punkty odni
 - **Przygotowanie w tle w menu.** Katalog materiałów 1.1 (124 kombinacje, 0,4 MB) wczytany w menu działa: 1.1 po nim 13,7 s. Ale trwa 26 s,
   a menu zacina się wtedy klatkami po 0,3–1,9 s. Razem nie krócej niż od razu 1.1.
 - **Dołączenie gotowych potoków do gry.** Są ważne tylko dla jednej karty i wersji sterownika.
+- **Więcej wątków na kompilację** (`threading/worker_pool/low_priority_thread_ratio` 0,9 zamiast 0,3): 40,7 s wobec 39–42 s, bez zysku.
+- **Czekanie z rysowaniem świata, aż licznik potoków stanie na 30 klatek:** 31,4–32,2 s wobec 30,7–31,1 s bez czekania, najdłuższa klatka ta sama.
 
 ## 7. PR-y
 

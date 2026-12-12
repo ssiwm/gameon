@@ -18,6 +18,7 @@ const HubSigns := preload("res://scripts/hub_signs.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
 const LoadCurtain := preload("res://scripts/load_curtain.gd")
+const GfxReady := preload("res://scripts/gfx_ready.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const CURTAIN_SIZES := [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]
 const MENU_SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(1280, 800)]
@@ -775,6 +776,29 @@ func _load_curtain_checks(host: Node) -> void:
 						_fail("%s porada %d: %d linii (limit 3): %s" % [loc, i, lc._tip.get_line_count(), txt.left(60)])
 					if not vp.encloses(lc._tip_box.get_global_rect().grow(-SLACK)):
 						_fail("%s porada %d: ramka %s poza ekranem" % [loc, i, lc._tip_box.get_global_rect()])
+			# komunikat o przygotowaniu karty (gfx_ready.gd, FIRST_LAUNCH_PLAN.md E2) w miejscu porady: mieści się w ramce i na ekranie
+			GfxReady.path = "user://test_gfx_ready.cfg"
+			DirAccess.remove_absolute(GfxReady.path)
+			for k in ["", "stara karta"]:
+				GfxReady.fake_key = k
+				GfxReady.done("z1_m1")                              # "" nic nie zapisuje: pierwsze uruchomienie; „stara karta” → inny sterownik
+				GfxReady.fake_key = "nowa karta"
+				var prep: Dictionary = LoadCurtain.info_for("z1_m1", lvl, host)
+				lc._info = {}
+				lc.set_info(prep)
+				for _f in 2:
+					await tree.process_frame
+				var want: Array = LoadCurtain.PREP[GfxReady.State.FIRST if k == "" else GfxReady.State.DRIVER]
+				var ptag := "%s %dx%d plansza „%s”" % [loc, sz.x, sz.y, lc._tip_head.text]
+				if lc._tip_head.text != String(TranslationServer.translate(want[0])) or lc._tip.text != String(TranslationServer.translate(want[1])):
+					_fail("%s: zły komunikat: %s" % [ptag, lc._tip.text.left(60)])
+				if loc != "en" and (lc._tip_head.text == String(want[0]) or lc._tip.text == String(want[1])):
+					_fail("%s: brak tłumaczenia" % ptag)
+				if not lc._tip_box.visible or lc._tip.get_line_count() > 4 or not vp.encloses(lc._tip_box.get_global_rect().grow(-SLACK)):
+					_fail("%s: %d linii (limit 4), ramka %s" % [ptag, lc._tip.get_line_count(), lc._tip_box.get_global_rect()])
+			GfxReady.fake_key = ""
+			DirAccess.remove_absolute(GfxReady.path)
+			GfxReady.path = "user://gfx_ready.cfg"
 			lc.close(false)
 			svp.queue_free()
 			await tree.process_frame
@@ -782,7 +806,7 @@ func _load_curtain_checks(host: Node) -> void:
 	NightShift.stage = int(keep_shift[1])
 	NightShift.mods = keep_shift[2]
 	if _fails == before:
-		print("[UI-FIT] PASS  plansza wczytywania: EN/PL × 1280×720, 1280×800, 1920×1080 — %d map, %d porad: tekst na ekranie, ≥ %d px, odprawa ≤ %d linie, porada ≤ 3 linie" % [
+		print("[UI-FIT] PASS  plansza wczytywania: EN/PL × 1280×720, 1280×800, 1920×1080 — %d map, %d porad: tekst na ekranie, ≥ %d px, odprawa ≤ %d linie, porada ≤ 3 linie, komunikat pierwszego uruchomienia i nowego sterownika" % [
 			maps.size(), LoadCurtain.LOAD_TIPS.size(), MENU_MIN_PX, LoadCurtain.BRIEF_MAX_LINES])
 
 

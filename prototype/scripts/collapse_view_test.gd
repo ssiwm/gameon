@@ -10,12 +10,14 @@ extends Node
 ## 3. Powrót do mapy sprzed zawału (wipe) i następny zawał niczego nie budują, a węzły dołożone w grze poza zasypanym miejscem zostają.
 ## 4. Łatka zamiast kopii (E2): wersja „po zawale” to tylko kafle i okno zawału (`CollapseAfter` bez lasu, tła i pogody); wspólna część nie
 ##    ma przed przekrojem w oknie zawału niczego, co zawał by zasypał (runo, krawędź przekroju, płyty i rekwizyty podłoża).
+## 5. Pierwsze wczytanie na nowym komputerze (FIRST_LAUNCH_PLAN.md E2, karta udawana): świat pod planszą nie jest rysowany, po niej znów tak.
 ## Z `--collapseall` (CI): druga mapa z zawałem wczytana po pierwszej, zawał przed budową świata (dołączający gracz) i w jej
 ## trakcie — plansza schodzi, a powrót nadal nic nie buduje; inna zmiana mapy (nie z jej danych) przebudowuje świat pod planszą.
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const Weather := preload("res://scripts/weather.gd")
+const GfxReady := preload("res://scripts/gfx_ready.gd")
 const LIGHTS := ["Moon", "MoonRim", "StormFlash"]
 const WEATHER := ["FogVolume", "ForestFloor", "FlashShade"]
 const WEATHER_MANY := ["GroundFog", "CanopyHaze", "BackdropLamp"]
@@ -26,6 +28,17 @@ var level: Node
 var view: Node
 var failed := 0
 var total := 0
+var _drawn := []                        ## pierwsze wczytanie: kolejne odcinki [świat rysowany, plansza na 100%, liczba klatek]
+var _first_load := true
+
+func _process(_delta: float) -> void:
+	if view == null or not _first_load or not view.curtain_up():
+		return
+	var on: bool = [view.get("_vp_bg"), view.get("_vp_fg")].any(func(vp: SubViewport) -> bool: return vp.render_target_update_mode != SubViewport.UPDATE_DISABLED)
+	var done: bool = float(view._curtain.progress()) >= 1.0
+	if _drawn.is_empty() or _drawn[-1][0] != on or _drawn[-1][1] != done:
+		_drawn.append([on, done, 0])
+	_drawn[-1][2] += 1
 
 func check(label: String, ok: bool) -> void:
 	total += 1
@@ -34,12 +47,16 @@ func check(label: String, ok: bool) -> void:
 	print("[COLLAPSE-VIEW] %s  %s" % ["PASS" if ok else "FAIL", label])
 
 func _finish() -> void:
+	DirAccess.remove_absolute(GfxReady.path)
 	print("[COLLAPSE-VIEW] ==== %s (%d/%d) ====" % ["PASS" if failed == 0 else "FAIL", total - failed, total])
 	Audio.quit_game(1 if failed > 0 else 0)
 
 func run(m: Node) -> void:
 	main = m
 	level = m.level
+	GfxReady.path = "user://test_gfx_ready.cfg"          # plik gracza nietknięty
+	GfxReady.fake_key = "karta testowa"
+	DirAccess.remove_absolute(GfxReady.path)
 	_go.call_deferred()
 
 func _go() -> void:
@@ -52,6 +69,13 @@ func _go() -> void:
 	if not await _ready_world("pierwsze wczytanie"):
 		_finish()
 		return
+	_first_load = false
+	# jedyna klatka rysowana przed 100% czeka na resztę shaderów (view3d.gd `_tick_curtain`)
+	check("pierwsze wczytanie: świat nierysowany do końca budowy, potem tak (%s)" % str(_drawn),
+		_drawn.size() == 3 and _drawn[0].slice(0, 2) == [false, false] and _drawn[1] == [true, false, 1] and _drawn[2].slice(0, 2) == [true, true]
+		and (view.get("_vp_bg") as SubViewport).render_target_update_mode == SubViewport.UPDATE_ALWAYS
+		and (view.get("_vp_fg") as SubViewport).render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	check("pierwsze wczytanie: karta zapamiętana jako gotowa", GfxReady.state(String(level.map_id)) == GfxReady.State.READY)
 	_calm()
 	if not "--collapseloads" in OS.get_cmdline_user_args():   # dev: tylko druga część (--collapseall --collapseloads)
 		await _map_checks()

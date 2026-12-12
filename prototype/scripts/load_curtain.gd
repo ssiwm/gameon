@@ -15,6 +15,7 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const W := preload("res://scripts/ui_widgets.gd")
 const Actions := preload("res://scripts/actions.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
+const GfxReady := preload("res://scripts/gfx_ready.gd")
 
 const REF := Vector2(1280, 720)
 const MARGIN := 61.0
@@ -52,6 +53,15 @@ const LOAD_TIPS := [
 	["h", "Stand in the launch zone by the exit door: when the whole squad is ready, the countdown starts."],
 	["h", "The briefing board by the exit shows the next mission — and lets you pick another unlocked one."],
 ]
+
+## Komunikat w ramce porady, gdy karta przygotowuje obraz gry (gfx_ready.gd, FIRST_LAUNCH_PLAN.md E2): [nagłówek, tekst]. Zastępuje
+## poradę i jest widoczny także przy wyłączonych poradach, bo bez niego pierwsze wczytanie wygląda na zawieszenie gry.
+const PREP := {
+	GfxReady.State.FIRST: ["FIRST LAUNCH",
+		"Your graphics card is preparing the game. It takes about a minute and happens only once. The picture may freeze for a few seconds."],
+	GfxReady.State.DRIVER: ["NEW GRAPHICS DRIVER",
+		"The card or its driver has changed, so the game is being prepared again. It takes about a minute. The picture may freeze for a few seconds."],
+}
 
 static var _last_tip := -1
 
@@ -313,7 +323,8 @@ func set_info(info: Dictionary) -> void:
 	if not same_map:
 		var tip := String(info.get("tip", ""))
 		_tip_box.visible = tip != ""
-		_tip_head.text = TranslationServer.translate("TIP")
+		_tip_head.text = String(info.get("tip_head", _t("TIP")))
+		_tip_head.add_theme_color_override("font_color", UiTheme.ACCENT if info.has("tip_head") else UiTheme.MUTED)
 		_tip.text = tip
 	_dial.target = float(info.get("mhz", DEFAULT_MHZ))
 	_set_dial()
@@ -420,7 +431,14 @@ static func info_for(map_id: String, lvl: Node, main: Node = null) -> Dictionary
 		info["brief"] = first_sentence(_t(String(maps[map_id].BRIEF))) if maps.has(map_id) else ""
 	if String(info["name"]) == "":
 		info["name"] = _t("LOADING…")
-	info["tip"] = pick_tip(hub) if Settings.hints_on else ""
+	if not FileAccess.file_exists(GfxReady.path):
+		GfxReady.adopt(Characters.list().reduce(func(sum: float, c: Dictionary) -> float: return sum + float(c["play_time"]), 0.0))
+	var prep: Array = PREP.get(GfxReady.state(map_id), [])
+	if not prep.is_empty():
+		info["tip_head"] = _t(String(prep[0]))
+		info["tip"] = _t(String(prep[1]))
+	else:
+		info["tip"] = pick_tip(hub) if Settings.hints_on else ""
 	return info
 
 ## „1.2  RADIO SILENCE” → ["1.2", "RADIO SILENCE"]; tytuł bez numeru (kryjówka) → ["", tytuł]. Najpierw tłumaczenie całości.

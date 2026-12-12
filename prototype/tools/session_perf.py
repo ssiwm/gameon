@@ -9,7 +9,8 @@ Flaga `--split-mouse` liczy osobno próbki z ruchem myszy (≥ 5 zdarzeń/s) i b
 Pod tabelą sekcja „Wczytywanie” (od 1.7.825, START_FLOW_PLAN.md E0): `boot.menu_s` (start procesu → pierwsza klatka menu) i zdarzenia
 `load` per mapa (mediana, p75, maks., skąd) z najczęstszymi najdroższymi krokami budowy; starsze pliki mają tylko `perf.load_s`.
 Od 1.7.845 dochodzą potoki skompilowane pod planszą (nagły wzrost = coś dokłada wariant do każdego materiału) i najdłuższa klatka
-(mediana / maks.; dużo wyższy maks. = nowy komputer albo sterownik, karta kompilowała shadery od zera).
+(mediana / maks.). Od 1.7.846 wczytania, przy których karta dopiero przygotowywała obraz (nowy komputer albo sterownik, pole `first`),
+mają osobny wiersz „mapa *”, żeby nie zawyżały mediany.
 
 Użycie (z prototype/): python tools/session_perf.py [--dir KATALOG] [--build 1.7.46] [--since 2026-11-01] [--last 10] [--split-mouse]
   --dir     katalog z plikami .jsonl (domyślnie %APPDATA%/Godot/app_userdata/Dead Air '87 Prototype/sessions)
@@ -74,7 +75,7 @@ def print_loads(loads):
     by_map = {}
     for r in loads:
         if r.get("ev") == "load" and "s" in r:
-            by_map.setdefault(r.get("map", "?"), []).append(r)
+            by_map.setdefault(r.get("map", "?") + (" *" if r.get("first") else ""), []).append(r)
     for name in sorted(by_map):
         rows = by_map[name]
         secs = [r["s"] for r in rows]
