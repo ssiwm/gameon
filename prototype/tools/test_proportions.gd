@@ -286,8 +286,8 @@ func _hands() -> void:
 		_pistol_support(look)
 
 ## Medycy muszą korzystać z dopasowanych ubrań, a relief i szorstkość muszą przetrwać import GLB i konwersję na shader gry.
-## Skóra i twarz (CHARACTER_QUALITY_PLAN.md Q5): ciało z mapą normalnych i tekstury szorstkości 2048 px, shader skóry z rozpraszaniem
-## podpowierzchniowym; poza hazmatem (maska) rzęsy; oczy z wilgotnym połyskiem (szorstkość z tekstury ≤ 0,3).
+## Skóra i twarz (CHARACTER_QUALITY_PLAN.md Q5): ciało z mapą normalnych i tekstury szorstkości 2048 px; żaden shader postaci nie ma
+## rozpraszania podpowierzchniowego (FIRST_LAUNCH_PLAN.md E1: podwajało wczytywanie map); poza hazmatem (maska) rzęsy; oczy z wilgotnym połyskiem (szorstkość z tekstury ≤ 0,3).
 func _skin(look: String) -> void:
 	var body := _hc._char_node.find_child("body", true, false) as MeshInstance3D
 	_check(body != null, look + ": ciało")
@@ -297,7 +297,16 @@ func _skin(look: String) -> void:
 	_check(src != null and src.normal_texture != null and src.roughness_texture != null and src.albedo_texture != null \
 			and src.albedo_texture.get_width() >= 2048, "%s: skóra 2048 px z mapą normalnych i szorstkości" % look)
 	var sm := body.get_surface_override_material(0) as ShaderMaterial
-	_check(sm != null and sm.shader.code.contains("SSS_STRENGTH"), look + ": shader skóry z rozpraszaniem podpowierzchniowym")
+	_check(sm != null, look + ": skóra z shaderem gry")
+	var sss := []
+	for n in _hc._char_node.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		for i in (mi.mesh.get_surface_count() if mi.mesh != null else 0):
+			var m := mi.get_active_material(i)
+			if (m is ShaderMaterial and (m as ShaderMaterial).shader.code.contains("SSS_STRENGTH")) \
+					or (m is BaseMaterial3D and (m as BaseMaterial3D).subsurf_scatter_enabled):
+				sss.append("%s/%d" % [mi.name, i])
+	_check(sss.is_empty(), "%s: materiały postaci bez rozpraszania podpowierzchniowego %s" % [look, str(sss) if not sss.is_empty() else ""])
 	var lashes := false
 	for mi in _hc._char_node.find_children("*", "MeshInstance3D", true, false):
 		lashes = lashes or String(mi.name).begins_with("eyelash")

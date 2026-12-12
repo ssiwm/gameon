@@ -246,8 +246,8 @@ godot --path prototype --script tools/shot_char_review.gd -- --out=C:/tmp/review
 - **Skóra** (Q5, `char_mpfb.py` `bake_skin_normal`, `skin_maps`): kolor, normalne i szorstkość ciała 2048 px (`--skin-tex`); normalne wypieczone
   z pełnej siatki MPFB (przed upraszczaniem) z porami z szumu; szorstkość, zarost (`face.stubble`) i brud (`face.grime`) z masek liczonych
   z pozycji wypieczonej na teksel. Ciało ma 8000 trójkątów, a grupa „decimate_w” (1 − wpływ głowy i szyi, `HEAD_KEEP`) zostawia ich więcej
-  na głowie. Rzęsy z paczki MPFB, brwi `eyebrow006` (kobiety) / `001` / `009` w kolorze `face.brow`. W grze materiał „Human.body” dostaje
-  wariant shadera z `SSS_STRENGTH` (`SKIN_SSS` 0,3).
+  na głowie. Rzęsy z paczki MPFB, brwi `eyebrow006` (kobiety) / `001` / `009` w kolorze `face.brow`. Skóra ma w grze
+  ten sam shader co strój; `SSS_STRENGTH` z Q5 usunięty w 1.7.845 (niewidoczny, a podwajał wczytywanie map — FIRST_LAUNCH_PLAN.md E1).
 - **Kolba w barku** (Q6): `WEAPON_POSE` `shoulder` — `_gun_origin` ustawia początek broni tak, żeby tył broni (wylot − długość) wypadł
   `SHOULDER_POCKET` przed barkiem, a chwyt `SHOULDER_PERP` pod linią barku; `_weld_w` pochyla szyję i głowę do kolby (`CHEEK_*`).
   Wylot rozgrywki liczy ta sama funkcja, więc `test_aim_points.gd` dalej pilnuje zgodności.

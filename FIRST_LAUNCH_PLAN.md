@@ -5,7 +5,7 @@ z klatkami stojącymi do 10 s. Trafi na to każdy tester: KAMPANIA → START pro
 
 Zakres R0: wydajność i przygotowanie playtestu. Bez zmian w rozgrywce, sieci i wyglądzie.
 
-**Stan:** plan do decyzji (D1–D4, rekomendacje pogrubione). Nic nie wdrożone.
+**Stan:** plan #1009 scalony, D1–D4 przyjęte według rekomendacji (2026-12-12). E1 wdrożone w 1.7.845, dalej E2.
 
 **Wniosek.** Połowa tego czasu to kompilacja wariantów shaderów dla efektu, którego w grze nie widać: rozpraszania podpowierzchniowego (SSS)
 na skórze gracza. Usunięcie jednej linii w `char3d.gd` skraca pierwsze wczytanie 1.1 z 68–74 do 36–38 s, a **każde kolejne wczytanie każdej
@@ -33,6 +33,7 @@ nazwą (sterownik NVIDIA trzyma pamięć shaderów osobno dla nazwy) i pusty kat
 - **Tego efektu nie widać.** Skórę z `char3d.gd` rysują trzy widoki: podgląd postaci, jego mapa normalnych i `VpActors` (gracze w misji).
   Wszystkie mają przezroczyste tło, a w takim Godot wyłącza SSS i pisze o tym w dzienniku: „Sub-surface scattering is not supported in
   viewports with a transparent background”. Wrogowie, zwłoki i Mimik mają własne materiały, bez SSS.
+  Jedno miejsce wyszło dopiero przy E1: drugi gracz na strzelnicy FPP stoi w tunelu, czyli w widoku z pełnym tłem — wynik w §4, E1.
 
 ### Pomiar bez SSS
 
@@ -74,7 +75,7 @@ Słabszy procesor (gra ograniczona do części wątków, ta sama karta), 1.1 na 
 
 ## 4. Etapy
 
-### E1 — skóra bez SSS i strażnik (0,5 dnia, osobny PR)
+### E1 — skóra bez SSS i strażnik (0,5 dnia, osobny PR) — wdrożone w 1.7.845
 
 1. `char3d.gd`: skóra dostaje ten sam shader co reszta postaci; znika `SKIN_SSS` i `sh_skin`. Przy okazji o jeden shader mniej na gracza.
 2. `tools/test_proportions.gd:300` dziś wymaga SSS w skórze — odwrócić: żaden shader postaci go nie ma.
@@ -84,6 +85,11 @@ Słabszy procesor (gra ograniczona do części wątków, ta sama karta), 1.1 na 
 4. Zdarzenie `load` w dzienniku sesji: liczba potoków skompilowanych w trakcie wczytywania i najdłuższa klatka; `tools/session_perf.py`
    pokazuje je w sekcji „Wczytywanie”. Z dzienników testerów będzie widać, kto trafił na pierwsze uruchomienie i jak długo stała klatka.
 5. Dowód, że wygląd się nie zmienia: zrzuty gracza przed i po (misja, podgląd postaci, kreator) z tej samej pozy, porównanie pikseli.
+
+**Wynik porównania.** Jedna zamrożona klatka, shader skóry podmieniony w miejscu, każdy widok osobno w 4K. Warstwa graczy na 1.1 i w kryjówce
+oraz sześć postaci w podglądzie i w wersji do gry: identyczne co do piksela. Kreator pokazuje gotowe portrety, więc go to nie dotyczy.
+Strzelnica FPP z drugim graczem na sąsiednim stanowisku: różnica najwyżej 15 z 255 stopni jasności, ok. 770 pikseli powyżej 3 stopni — szyja ma
+odrobinę ostrzejszą fakturę. Zostaje bez zastępnika.
 
 ### E2 — plansza mówi, że to pierwszy raz (0,5–1 dnia, osobny PR)
 
