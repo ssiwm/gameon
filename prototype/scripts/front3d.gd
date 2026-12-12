@@ -292,6 +292,13 @@ static var _gchunks_shared: Array = []     ## tryb 1: kawałki płyty poza oknem
 static var _gchunk_top_shared := PackedFloat32Array()
 static var _surface_k := 1.0
 static var _feet: Array = []               ## Vector2(x, z) elementów lasu — płaskie miejsca podłoża
+## Indeks `_feet` po pasach x szerokości FOOT.x (`_feet_index`): nierówność podłoża (`_bump`) i runo (`_in_foot`) pytają o płaskie
+## miejsce w każdej próbce płyty i kępki, a pętla po wszystkich pniach w każdej z nich wydłużała wczytywanie (COLLAPSE_LOAD_PLAN.md E3).
+## Pień dalej niż FOOT.x · k w x niczego nie zmienia, więc wynik jest ten sam. Odbudowa, gdy `_feet` to inna tablica albo ma inny rozmiar.
+static var _feet_ix := {}
+static var _feet_ix_src: Array = []
+static var _feet_ix_n := -1
+const _NO_FEET: Array = []
 ## Rośliny lasu w warstwie świata (uwaga z gry 2026-11-09: „rośliny nie mają właściwych proporcji i kolorów”): kępy paproci i pokrzyw
 ## (`shrub`, `ferns`, `grass`) i paprocie przy pniach powstają jako runo z modeli (`_clump_cover`) — oświetla je scena jak trawę
 ## (w warstwie pierwszego planu świeciły tylko kontry postaci i niebieski prześwit księżyca), w naturalnej wysokości; krzew ze siewek
@@ -1578,10 +1585,10 @@ static func shell_roof(c: int, r: int) -> bool:
 
 
 ## y podłoża (m) w punkcie x i z (m przed płaszczyzną gry) albo -INF poza podłożem.
-static func ground_y(x: float, z: float) -> float:
+static func ground_y(x: float, z: float, mk := -1.0, bk := -1.0, sd := NAN) -> float:
 	for g: Dictionary in _ground:
 		if x >= float(g["x0"]) - 0.01 and x <= float(g["x1"]) + 0.01 and z >= float(g["z0"]) - 0.05:
-			return _span_y(g, x) + _bump(x, z, g["zb"]) + Level3D.hill_h(x, z - Level3D.DEPTH_FRONT, true)
+			return _span_y(g, x) + _bump(x, z, g["zb"], mk, bk, sd) + Level3D.hill_h(x, z - Level3D.DEPTH_FRONT, true)
 	return -INF
 
 
@@ -1828,17 +1835,20 @@ static func _span_y(g: Dictionary, x: float) -> float:
 	return ys[clampi(floori(x / Level3D.T) - int(g["c0"]), 0, ys.size() - 1)]
 
 
-## Nierówność podłoża: zero przy bryle, rośnie ku kamerze; płasko pod elementami lasu (`_feet`).
-static func _bump(x: float, z: float, zb: float) -> float:
+## Nierówność podłoża: zero przy bryle, rośnie ku kamerze; płasko pod elementami lasu (`_feet`). `mk`, `bk`, `sd`: `_mud_k`, `_bog_k`
+## i `Level3D.front_stream_dist` w tym punkcie, gdy wołający już je policzył (kępki, `_grass_tufts`) — ujemne / NAN: policz tutaj.
+static func _bump(x: float, z: float, zb: float, mk := -1.0, bk := -1.0, sd := NAN) -> float:
 	var amp := clampf((z - zb) * GROUND_BUMP.x, 0.0, GROUND_BUMP.y)
 	if amp <= 0.0 or _noise == null:
 		return 0.0
 	var flat := 1.0
-	for f: Vector2 in _feet:
-		flat = minf(flat, smoothstep(0.75, 1.0, Vector2((x - f.x) / FOOT.x, (z - f.y) / FOOT.y).length()))
-	flat = minf(flat, 1.0 - _mud_k(x, z))
-	flat = minf(flat, 1.0 - _bog_k(x, z))
-	flat = minf(flat, smoothstep(STREAM_FLAT.x, STREAM_FLAT.y, Level3D.front_stream_dist(x, z)))
+	_feet_index()
+	for b in range(floori((x - FOOT.x - 0.01) / FOOT.x), floori((x + FOOT.x + 0.01) / FOOT.x) + 1):
+		for f: Vector2 in _feet_ix.get(b, _NO_FEET):
+			flat = minf(flat, smoothstep(0.75, 1.0, Vector2((x - f.x) / FOOT.x, (z - f.y) / FOOT.y).length()))
+	flat = minf(flat, 1.0 - (mk if mk >= 0.0 else _mud_k(x, z)))
+	flat = minf(flat, 1.0 - (bk if bk >= 0.0 else _bog_k(x, z)))
+	flat = minf(flat, smoothstep(STREAM_FLAT.x, STREAM_FLAT.y, sd if not is_nan(sd) else Level3D.front_stream_dist(x, z)))
 	return amp * _noise.get_noise_2d(x, z) * flat
 
 
@@ -1876,10 +1886,26 @@ static func _wet_nobog_k(x: float, z: float) -> float:
 
 
 static func _in_foot(x: float, z: float, k := 1.0) -> bool:
-	for f: Vector2 in _feet:
-		if Vector2((x - f.x) / FOOT.x, (z - f.y) / FOOT.y).length() < k:
-			return true
+	_feet_index()
+	var rx := FOOT.x * k + 0.01
+	for b in range(floori((x - rx) / FOOT.x), floori((x + rx) / FOOT.x) + 1):
+		for f: Vector2 in _feet_ix.get(b, _NO_FEET):
+			if Vector2((x - f.x) / FOOT.x, (z - f.y) / FOOT.y).length() < k:
+				return true
 	return false
+
+
+static func _feet_index() -> void:
+	if is_same(_feet_ix_src, _feet) and _feet_ix_n == _feet.size():
+		return
+	_feet_ix = {}
+	for f: Vector2 in _feet:
+		var b := floori(f.x / FOOT.x)
+		if not _feet_ix.has(b):
+			_feet_ix[b] = []
+		(_feet_ix[b] as Array).append(f)
+	_feet_ix_src = _feet
+	_feet_ix_n = _feet.size()
 
 
 ## Płyta podłoża (`_ground`): wierzch od przodu bryły do GROUND_Z[-1], przód i boki w dół o GROUND_DROP; runo, kamienie, pniaki i kłody.
@@ -2115,6 +2141,18 @@ static func _plate_mesh(spans: Array) -> ArrayMesh:
 			if z > float(g["z0"]) + 0.3:
 				zs.append(z)
 		var nz := zs.size()
+		# nierówność w (x, zs[j]) raz na węzeł: rząd j → {x: wartość} (E3 — `_bump` liczony do kilkunastu razy w tym samym punkcie)
+		var memo: Array = []
+		for j in nz:
+			memo.append({})
+		var zb: float = g["zb"]
+		var bump := func(x: float, j: int) -> float:
+			var row: Dictionary = memo[j]
+			var v = row.get(x)
+			if v == null:
+				v = _bump(x, zs[j], zb)
+				row[x] = v
+			return v
 		# wierzch kolumny ci w x, rząd j: pierwszy rząd 4 cm za przodem bryły i GROUND_LIFT nad jej wierzchem — płyta 2 cm niżej odsłaniała
 		# 2 cm nieoświetlonego przodu bryły (ciemna linia między planami, uwaga z gry 2026-11-09)
 		# kolumna poza pasem: sąsiedni kawałek płyty ("yl", "yr") albo koniec pasu (-INF)
@@ -2125,7 +2163,7 @@ static func _plate_mesh(spans: Array) -> ArrayMesh:
 				return float(g.get("yr", -INF))
 			return ys[ci]
 		var hgt := func(ci: int, x: float, j: int) -> float:
-			return float(yat.call(ci)) + (GROUND_LIFT if j == 0 else _bump(x, zs[j], g["zb"]))
+			return float(yat.call(ci)) + (GROUND_LIFT if j == 0 else float(bump.call(x, j)))
 		# normalna z samej nierówności (bez skoku między kolumnami): kolumny o tym samym gruncie łączą się w cieniowaniu bez szwu
 		var nrm := func(x: float, j: int) -> Vector3:
 			if j == 0:
@@ -2133,8 +2171,8 @@ static func _plate_mesh(spans: Array) -> ArrayMesh:
 			var e := 0.25
 			var jm := maxi(j - 1, 1)
 			var jp := mini(j + 1, nz - 1)
-			var dydx: float = (_bump(x + e, zs[j], g["zb"]) - _bump(x - e, zs[j], g["zb"])) / (2.0 * e)
-			var dydz: float = (_bump(x, zs[jp], g["zb"]) - _bump(x, zs[jm], g["zb"])) / maxf(zs[jp] - zs[jm], 0.01)
+			var dydx: float = (float(bump.call(x + e, j)) - float(bump.call(x - e, j))) / (2.0 * e)
+			var dydz: float = (float(bump.call(x, jp)) - float(bump.call(x, jm))) / maxf(zs[jp] - zs[jm], 0.01)
 			return Vector3(-dydx, 1.0, -dydz).normalized()
 		for ci in ys.size():
 			var xa := float(c0 + ci) * T
@@ -2469,12 +2507,18 @@ static func _grass_tufts(parent: Node3D, rng: RandomNumberGenerator, z1: float) 
 			var n := noise.get_noise_2d(x, z) * 0.5 + 0.5
 			if rng.randf() > smoothstep(0.05, 0.45, n) * lerpf(0.75, 1.0, clampf((z - zf) / TUFT_NEAR, 0.0, 1.0)):
 				continue
-			if _in_foot(x, z, 0.6) or _span_y(g, x) < float(g["base"]) - 0.3 or _wet_nobog_k(x, z) > 0.3:
+			if _in_foot(x, z, 0.6) or _span_y(g, x) < float(g["base"]) - 0.3:
 				continue
-			var bog := _bog_k(x, z) > 0.3                    # bagno przy korycie: po losowaniach (`_wet_nobog_k`)
+			# `_wet_nobog_k`, `_bog_k` i nierówność w `ground_y` z tych samych składników, liczonych raz (E3: ok. 0,3 s na 1.1)
+			var mk := _mud_k(x, z)
+			var sd := Level3D.front_stream_dist(x, z)
+			if maxf(mk, 1.0 - smoothstep(0.6, 1.5, sd)) > 0.3:
+				continue
+			var bk := _bog_k(x, z)
+			var bog := bk > 0.3                              # bagno przy korycie: po losowaniach (`_wet_nobog_k`)
 			var hmax := 0.3 + 0.12 * (z - zf)
 			var h := minf(rng.randf_range(TUFT_H.x, TUFT_H.y) * (0.7 + 0.6 * n), hmax)
-			var y := ground_y(x, z) - 0.01
+			var y := ground_y(x, z, mk, bk, sd) - 0.01
 			var c := floori(x / COVER_CHUNK)
 			var wd := maxf(h, TUFT_W * rng.randf_range(0.8, 1.2))
 			var tx := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(wd, h, wd)), Vector3(x, y, z))
