@@ -101,8 +101,11 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 - [ ] Wczytywanie mapy: plansza z kanałem radiowym misji (od 1.7.825) — ile trwa u testera (dziennik sesji: zdarzenie `load`,
       raport `tools/session_perf.py`, sekcja „Wczytywanie”) i czy Windows pokazuje „Nie odpowiada”. Od 1.7.399 świat buduje się krokami
       (najdłuższa klatka ok. 1–2 s na i9 + RTX 3080 zamiast 4–8 s), więc „Nie odpowiada” nie powinno się już pojawić. Punkt odniesienia
-      (eksport Windows 1.7.825, i9-11900KF + RTX 3080, START_FLOW_PLAN.md E3): menu po 7,2–7,4 s od startu procesu, 1.1 — 31–33 s
-      przy pierwszym uruchomieniu i ok. 24 s przy kolejnych, kryjówka 8–10 s. Wyraźnie dłużej u testera = zapisz sprzęt i dziennik.
+      (eksport Windows 1.7.842, i9-11900KF + RTX 3080, `docs/plans/COLLAPSE_LOAD_PLAN.md` E4): menu po 7,2–7,4 s od startu procesu,
+      1.1 — 16,5–17,5 s przy kolejnych uruchomieniach, ale **ok. 70 s przy pierwszym na danym komputerze** (sterownik karty kompiluje shadery,
+      przerwy do 5–7 s, więc „Nie odpowiada” może mignąć; na słabszej karcie dłużej), kryjówka 8–10 s. Wyraźnie dłużej = zapisz sprzęt i dziennik.
+- [ ] Komputer, na którym gra jeszcze nie działała: przed sesją wejdź raz do 1.1, poczekaj na zejście planszy i zamknij grę z menu. Jeśli
+      tester instaluje grę sam, uprzedź go o minucie czekania za pierwszym razem i zapisz czas z dziennika.
 - [ ] Menu pauzy (Esc / P): ustawienia zapisują się po restarcie; Esc w lobby nic nie robi; w solo gra się zatrzymuje,
       w koopie idzie dalej.
 - [ ] Mikrofon: czułość LOW/MED/HIGH u kogoś z innym mikrofonem; „NO MIC" gdy brak urządzenia (ekran pierwszego startu pokazuje wtedy
