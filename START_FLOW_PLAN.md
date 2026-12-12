@@ -118,6 +118,8 @@ porada ≤ 2 linie); dev `--curtainshot=PLIK` (zrzut w połowie budowy) w CI obo
 | `load` 1.1 (s) | 33,3–34,8 | 31,5–31,7 | 24,3–24,7 | 23,8–24,0 |
 | `load` kryjówka (s) | 9,58 | 9,45 | 8,18 | 8,43 |
 
+- **Dopisek 2026-12-12 (`docs/plans/COLLAPSE_LOAD_PLAN.md` E4):** „zimny” w tej tabeli miał ciepłą pamięć shaderów sterownika karty. Na komputerze,
+  na którym gra nigdy nie działała, 1.1 wczytuje się 67,8–77,4 s (z bakerem), bo potoki kompiluje dopiero sterownik.
 - Baker skraca pierwsze uruchomienie o ok. 1 s do menu i 2–3 s na 1.1 (−5–10%), przy kolejnych nic nie zmienia. Paczka +13 MB (+0,4%
   z 2,9 GB), pierwszy eksport +45 s (816 kroków wypiekania), kolejne ok. +0–10 s. Na słabszych kartach i sterownikach (AMD, Intel, Deck)
   kompilacja shaderów trwa dłużej, więc zysk będzie większy — **baker zostaje włączony** (`shader_baker/enabled=true` w obu presetach).

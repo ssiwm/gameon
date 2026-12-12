@@ -7,9 +7,10 @@ profil QA. Eksport release jest o ok. 10–15% szybszy (1.1: 23–25 s zamiast 2
 Zakres R0: poprawki błędów i wydajność. Plan nie dodaje zawartości i nie zmienia rozgrywki, kolizji ani sieci.
 
 **Stan:** decyzje D1–D4 przyjęte zgodnie z rekomendacjami (2026-12-11). E1 scalony (#1005, 1.7.840), E2 scalony (#1006, 1.7.841):
-plansza 1.1 20,4 s, 1.2 19,8 s (§5, „Wdrożenie E2”). E3 w PR „Wczytywanie: szybszy pierwszy plan lasu (E3)” (1.7.842): profil map z lasem,
-pierwszy plan 1.1 o 1,2 s krótszy, plansza 1.1 19,1–19,4 s (§5, „Profil” i „Wdrożenie E3”). `warm0` (modele wrogów) czeka na osobną
-decyzję. Następny: E4.
+plansza 1.1 20,4 s, 1.2 19,8 s (§5, „Wdrożenie E2”). E3 scalony (#1007, 1.7.842): profil map z lasem, pierwszy plan 1.1 o 1,2 s krótszy,
+plansza 1.1 19,1–19,4 s (§5, „Profil” i „Wdrożenie E3”). **Plan zamknięty w E4 (2026-12-12).** Pomiar końcowy (§5, E4): release 1.1
+16,5–16,7 s zamiast 23,1–23,2 s, 1.2 16,7–17,1 s zamiast 20,8–20,9 s. Do osobnych decyzji zostały: `warm0` (modele wrogów) i pierwsze
+uruchomienie na nowym komputerze, ok. 70 s na 1.1 (kompilacja shaderów w sterowniku; nie przybyło jej przez ten plan).
 
 **Wniosek.** Druga budowa ma sens (bez niej zawał zamraża grę na 7,0 s), ale zawał zmienia 90 kafli na 1.1 i 20 na 1.2, a kopiujemy
 cały świat. Ważniejsze jest to, co wyszło przy okazji: podmiana światów psuje obraz w finale obu map. Dlatego najpierw błędy (E1),
@@ -77,8 +78,9 @@ Pierwszy plan kopii 1.1 kosztuje więc 4 s, żeby zmienić 7 płyt i dołożyć 
 
 | Miara | Dziś | Po E1 | Po E2 | Po E3 |
 |---|---|---|---|---|
-| Plansza 1.1 (debug, sprzęt autora) | 27–28 s | bez zmian | ≤ 21 s → **20,4 s** | ≤ 18 s → **19,1–19,4 s** (cel nieosiągnięty, reszta to `warm0` i pierwsza klatka) |
-| Plansza 1.2 | 25,0 s | bez zmian | ≤ 21 s → **19,8 s** | ≤ 19 s → **19,3–19,6 s** (pierwszy plan już krótki, reszta to `warm0`) |
+| Plansza 1.1 (debug, sprzęt autora) | 27–28 s | bez zmian | ≤ 21 s → **20,4 s** | ≤ 18 s → **19,1–19,4 s**, w pomiarze końcowym **18,6–18,7 s** (cel nieosiągnięty, reszta to `warm0` i pierwsza klatka) |
+| Plansza 1.2 | 25,0 s | bez zmian | ≤ 21 s → **19,8 s** | ≤ 19 s → **19,3–19,6 s**, w pomiarze końcowym **18,8–19,2 s** (pierwszy plan już krótki, reszta to `warm0`) |
+| Plansza 1.1 / 1.2 (release) | 23,1–23,2 / 20,8–20,9 s | — | — | **16,5–16,7 / 16,7–17,1 s** |
 | Dopłata za zawał w planszy | 7,7 / 4,7 s | bez zmian | ≤ 0,5 s → **0,5 / 0,33 s** | — |
 | Wipe po zawale, Nocny Dyżur 1.2 → 1.2 | 15–16 s bez świata | podmiana ≤ 20 ms | bez zmian | — |
 | Pogoda, księżyc i błysk po zawale | brak | są | są | — |
@@ -238,6 +240,36 @@ na rodzaj zamiast na egzemplarz. To zmiana w modelach postaci, nie w budowie św
 Opisy w `prototype/README.md` (zawał, wczytywanie) i `TESTS.md`, pomiar końcowy debug i release, stan w tym pliku,
 `git mv` do `docs/plans/`.
 
+**Pomiar końcowy (2026-12-12).** i9-11900KF + RTX 3080, 4K HIGH, profil QA, `--host --nobot --mission=…`, przebiegi ciepłe (pierwszy
+po eksporcie pominięty — niżej). Release przed planem to eksport 1.7.831, po planie — 1.7.842:
+
+| Plansza | release 1.7.831 | release 1.7.842 | debug 1.7.842 |
+|---|---|---|---|
+| 1.1 | 23,08 / 23,21 s | **16,50 / 16,69 s** | 18,72 / 18,56 s |
+| 1.2 | 20,85 / 20,78 s | **16,73 / 17,12 s** | 19,19 / 18,83 s |
+| 1.3 (bez zawału) | 16,34 / 16,06 s | 15,99 / 15,66 s | 17,61 / 17,86 s |
+
+Debug 1.1 jest o ok. 0,6 s krótszy niż w E3 przy tym samym kodzie: karta była mniej obciążona innymi programami (18% zamiast 33–44%).
+
+**Pierwsze uruchomienie (znalezione w E4).** Pierwszy przebieg świeżego eksportu wczytywał 1.1 przez 67,8 s. Pamięć shaderów jest w dwóch
+miejscach: w profilu gry (`shader_cache/`, `vulkan/`) i w sterowniku karty. Pomiar „zimny” z START_FLOW_PLAN.md E3 czyścił tylko pierwszą.
+Pustą pamięć sterownika daje uruchomienie tego samego eksportu pod nową nazwą exe (twarde dowiązania, nic się nie kopiuje):
+
+| Plansza 1.1, release | 1.7.831 | 1.7.842 |
+|---|---|---|
+| Wszystko ciepłe | 23,1 s | 16,5–17,4 s |
+| Pusty profil gry, ciepły sterownik | 30,8 / 31,4 s | 24,7 / 25,0 / 25,1 s |
+| Pusty profil i pusta pamięć sterownika, czyli komputer testera | 77,4 / 76,9 s | 67,8 / 69,9 s |
+
+- To nie jest skutek tego planu: stary eksport potrzebuje jeszcze o ok. 8 s więcej.
+- Czas rozkłada się na całą planszę (przebieg debug ze znacznikami czasu, 70,0 s): ok. 180 wpisów `SceneForwardClusteredShaderRD`, po których
+  sterownik kompiluje potoki, najdłuższe przerwy 5–7 s (Windows może wtedy pokazać „Nie odpowiada”), dalej wiele po 2–4 s. Shader Baker tego
+  nie skraca, bo wypieka SPIR-V, a nie potoki konkretnej karty.
+- Kolejne uruchomienie bywa dalej zimne (1.7.831 drugi raz 76,9 s; debug po ubiciu procesu 70,6 s) — kiedy sterownik zapisuje swoją pamięć,
+  nie ustaliliśmy.
+- **Zalecenie (osobna decyzja, ważne dla playtestu):** przygotować potoki raz, przy pierwszym uruchomieniu, na ekranie z postępem, albo
+  zmniejszyć liczbę różnych shaderów materiałów. Do tego czasu `prototype/PLAYTEST.md` każe uruchomić 1.1 przed sesją testera.
+
 ## 6. Testy
 
 | Test | Etap | Co sprawdza |
@@ -270,5 +302,5 @@ Opisy w `prototype/README.md` (zawał, wczytywanie) i `TESTS.md`, pomiar końcow
 |---|---|---|
 | 1 | E1: finał bez zgubionej pogody i świateł, restart bez przebudowy | podbija — #1005, 1.7.840 |
 | 2 | E2: łatka zamiast kopii | podbija — #1006, 1.7.841 |
-| 3 | E3: według profilu | podbija — 1.7.842 |
+| 3 | E3: według profilu | podbija — #1007, 1.7.842 |
 | 4 | E4: domknięcie i dokumenty | bez numeru |
