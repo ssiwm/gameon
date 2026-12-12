@@ -984,9 +984,14 @@ func _barricade() -> void:
 	var at: Vector2 = NoiseMgr.last_noise_pos
 	check("trzymanie [E]: po 1 s połowa deski (%.2f), po ~2 s jedna deska (%d), otwór znów przegrodą dla nawigacji, deska z zapasu (zostało %d), stukanie to hałas (%d zgłoszeń w 1 s, źródło %.0f px od otworu)" % [mid, level.boards_of(on), int(level.plank_stock), knocks, at.distance_to(feet)],
 		mid > 0.4 and mid < 0.6 and level.boards_of(on) == 1 and level._wall_cells.has(cell) and int(level.plank_stock) == 0 and knocks >= 3 and at.distance_to(feet) < 32.0)
+	await _frames(0.3)
+	check("zmiana materiału zatrzymuje serię bez wydania złomu", spot._workers.is_empty() and float(spot.progress) == 0.0 and int(Scrap.loot) == 2 * level.NAIL_SCRAP)
+	check("drugi gracz nie może zużyć złomu po utracie ostatniej deski", level.nail_board(on, 0) == "cost_changed" and level.boards_of(on) == 1)
+	spot.force_worker(pid, false)
+	spot.force_worker(pid, true)
 	await _frames(4.3)
 	var w: Node2D = level.get_node_or_null(on)
-	check("trzyma dalej: komplet %d desek (%.0f HP), druga i trzecia za %d złomu każda (łup %d), więcej się nie da (%s), postęp stoi (%.2f)" % [level.boards_of(on), float(w.hp) if w else 0.0, int(level.NAIL_SCRAP), int(Scrap.loot), level.nail_reason(on), float(spot.progress)],
+	check("po potwierdzeniu złomu: komplet %d desek (%.0f HP), druga i trzecia za %d złomu każda (łup %d), więcej się nie da (%s), postęp stoi (%.2f)" % [level.boards_of(on), float(w.hp) if w else 0.0, int(level.NAIL_SCRAP), int(Scrap.loot), level.nail_reason(on), float(spot.progress)],
 		level.boards_of(on) == 3 and w != null and is_equal_approx(float(w.hp), 60.0) and int(Scrap.loot) == 0 and level.nail_reason(on) == "full" and float(spot.progress) == 0.0)
 	spot.force_worker(pid, false)
 	await _frames(0.1)

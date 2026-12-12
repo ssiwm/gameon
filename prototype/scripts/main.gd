@@ -2211,6 +2211,10 @@ func _handle_cmdline() -> void:
 		wt.name = "WorkshopTest"
 		add_child(wt)
 		wt.run(self)
+	if args.has("--revivenet"):
+		var revive_test := preload("res://scripts/revive_net_test.gd").new()
+		add_child(revive_test)
+		revive_test.run()
 	if args.has("--cabinettest") or args.has("--cabinetnet"):
 		var ct := CABINET_TEST.new()
 		ct.name = "CabinetTest"
@@ -6466,6 +6470,7 @@ func _on_peer_disconnected(id: int) -> void:
 		                    # ten despawn i silnik zgłaszał „on_despawn_receive … ERR_UNAUTHORIZED” u każdego, kto został w sesji
 	var p := _players.get_node_or_null(str(id))
 	if p != null:
+		p._server_cancel_revive()
 		p.queue_free()
 	_reconcile_bots()
 

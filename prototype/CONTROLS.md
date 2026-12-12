@@ -23,11 +23,18 @@ zamianie ADS z RT jest odrzucane, ponieważ strzał i krzyk działałyby równoc
   celowania, a nie surowego odczytu kontrolera nr 0.
 - Podparcie na strzelnicy ma osobne HOLD/TOGGLE, niezależne od skradania. Zmiana stanowiska/nakładka zeruje Toggle.
 
-## Cel interakcji [E] (od 1.7.691, `INTERACT_PLAN.md`)
+## Cel interakcji [E] (1.7.843)
 
-Jedno [E] (pad: [B]) robi jedną rzecz. `scripts/interact.gd` co klatkę wybiera cel lokalnego gracza spośród ofert obiektów: najpierw
-możliwe, potem priorytet, potem odległość (przy różnicy < 4 px — strona, w którą patrzy postać). Cel trzymanego [E] nie zmienia się
-do puszczenia klawisza. Pasek akcji i znacznik 3D pokazują ten sam cel.
+Jedno naciśnięcie [E] (na padzie [B]) rozpoczyna jedną czynność. Pasek akcji i znacznik 3D wskazują ten sam cel.
+Przy nowym wyborze `scripts/interact.gd` uwzględnia kolejno dostępność, priorytet i odległość. Gdy odległości
+różnią się o mniej niż 4 px przy tym samym priorytecie, wygrywa strona, w którą patrzy postać.
+
+- Przytrzymanie zachowuje wybrany cel, nawet gdy inny ranny znajdzie się bliżej. Po ukończeniu pracy lub utracie
+  celu puść przycisk i naciśnij ponownie. Podpowiedź następnej czynności może pojawić się od razu.
+- Można ciągle pompować tę samą drezynę i przybijać kolejne deski w tym samym otworze za tę samą cenę.
+  Po zużyciu ostatniej deski sprawdź koszt w złomie i naciśnij ponownie, żeby go zaakceptować.
+- [H] otwiera oględziny wskazanego przedmiotu, również gdy nie można go zabrać. W gablocie decyduje zaznaczony wiersz.
+  Przyciski w podpowiedziach odpowiadają bieżącym przypisaniom.
 
 | Priorytet | Cel |
 |---|---|
@@ -44,7 +51,10 @@ do puszczenia klawisza. Pasek akcji i znacznik 3D pokazują ten sam cel.
   gdy akcja jest niemożliwa (brak desek, broń zablokowana). Przy broni obok [H] (oględziny; przy gablocie sam [E] — [E] i [H] otwierają ten sam panel); na padzie klawisz pokazuje
   przycisk pada. Opcja „Interaction highlight” w menu pauzy; „Reduce effects” wyłącza wskakiwanie, iskry i zakłócenie.
 - Pad bez przycisku oględzin (Classic): krótkie [B] bierze broń, przytrzymanie [B] 0,4 s otwiera oględziny. Podpowiedź pokazuje
-  „Hold [B]  Inspect”, a bez żadnego przypisania pomija oględziny (bez „[—]”).
+  „Hold [B]  Inspect”, a bez żadnego przypisania pomija oględziny (bez „[—]”). Oba gesty dotyczą przedmiotu
+  wskazanego w chwili wciśnięcia. Gdy przedmiot zniknie, gest zostaje anulowany.
+- Błysk znacznika oznacza potwierdzony wynik. Przerwanie nawet tuż przed końcem wygasza postęp bez błysku.
+  Alarm o zawale jest widoczny osobno, żeby można było odczytać koszt stempla.
 
 ## Profile
 
@@ -63,7 +73,8 @@ Nazwy PlayStation/Nintendo wynikają z nazwy kontrolera zwracanej przez Godota; 
 
 ## Weryfikacja i granice
 
-`tools/test_interact.gd` sprawdza wybór celu [E], obiekty obok siebie, odstępy zasięgów kryjówki i oględziny przytrzymaniem na padzie.
+`tools/test_interact.gd` sprawdza wybór i utratę celu, sąsiednie obiekty, odstępy stanowisk, ratowanie, gesty pada Classic
+i potwierdzenia znacznika. Test sieciowy `--revivenet` opisano w [TESTS.md](TESTS.md).
 `tools/test_input_bindings.gd` wykonuje regresje mapy zdarzeń, zapisów, rzeczywistego menu/HUD-u, oględzin i flary.
 `tools/test_controls_render.gd` sprawdza układ polskiego panelu, widoczność przycisków, fokus i działanie przycisków
 edycji; zapisuje zrzut viewportu. Oba testy blokują CI. Testy strzelnicy i broni pozostają w dotychczasowym CI.

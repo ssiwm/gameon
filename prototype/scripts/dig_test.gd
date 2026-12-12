@@ -2905,6 +2905,11 @@ func _collapse() -> void:
 	level.plank_stock = 2
 	await _frames(0.5)
 	check("z deskami podpowiedź stempla „ok” (%s)" % zone.local_prop, zone.local_prop == "ok" and zone.warns.size() == 1)
+	var hud := get_tree().current_scene.get_node("UI/HUD")
+	var prompts: Array = hud._prompt_candidates()
+	var price := tr("boards: %d") % 2
+	check("alarm o zawale i koszt stempla jednocześnie na HUD",
+		Msg.current(Msg.Ch.ALERT).get("id") == "hud.ceiling" and not prompts.is_empty() and String(prompts[0].text).contains(price))
 	var feet: Vector2 = player.global_position
 	zone.force_prop_worker(1, true, feet)
 	await _frames(1.0)

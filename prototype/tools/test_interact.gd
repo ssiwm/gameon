@@ -58,31 +58,24 @@ func _run() -> void:
 	root.add_child(_root)
 	var nA := Node.new()
 	var nB := Node.new()
-	var nC := Node.new()
 
 	# ---------------------------------------------------------------- reguły wyboru (czysta funkcja)
 	var c1 := [{"node": nA, "offer": _o(I.P_STATION, 2.0, -2.0)}, {"node": nB, "offer": _o(I.P_WEAPON, 20.0, 20.0)}]
-	_check("wyższy priorytet wygrywa mimo większej odległości (broń 20 px > stanowisko 2 px)", I.choose(c1, 1.0, null) == 1)
+	_check("wyższy priorytet wygrywa mimo większej odległości (broń 20 px > stanowisko 2 px)", I.choose(c1, 1.0) == 1)
 	var c2 := [{"node": nA, "offer": _o(I.P_WORK, 5.0, 5.0, false)}, {"node": nB, "offer": _o(I.P_SEARCH, 15.0, 15.0)}]
-	_check("możliwa oferta wygrywa z niemożliwą o wyższym priorytecie (zwłoki zamiast barykady bez desek)", I.choose(c2, 1.0, null) == 1)
+	_check("możliwa oferta wygrywa z niemożliwą o wyższym priorytecie (zwłoki zamiast barykady bez desek)", I.choose(c2, 1.0) == 1)
 	var c3 := [{"node": nA, "offer": _o(I.P_WORK, 5.0, 5.0, false)}]
-	_check("sama niemożliwa oferta jest celem do podpowiedzi", I.choose(c3, 1.0, null) == 0)
+	_check("sama niemożliwa oferta jest celem do podpowiedzi", I.choose(c3, 1.0) == 0)
 	var c4 := [{"node": nA, "offer": _o(I.P_WORK, 18.0, -18.0)}, {"node": nB, "offer": _o(I.P_WORK, 10.0, 10.0)}]
-	_check("ten sam priorytet: bliższy wygrywa", I.choose(c4, -1.0, null) == 1)
+	_check("ten sam priorytet: bliższy wygrywa", I.choose(c4, -1.0) == 1)
 	var c5 := [{"node": nA, "offer": _o(I.P_WORK, 9.0, -9.0)}, {"node": nB, "offer": _o(I.P_WORK, 11.0, 11.0)}]
 	_check("remis poniżej %.0f px: obiekt po stronie spojrzenia (w prawo → prawy, w lewo → lewy)" % I.FACING_TIE_PX,
-		I.choose(c5, 1.0, null) == 1 and I.choose(c5, -1.0, null) == 0)
-	var c6 := [{"node": nA, "offer": _o(I.P_SEARCH, 10.0, 10.0, true, 1)}, {"node": nB, "offer": _o(I.P_REVIVE, 5.0, 5.0, true, 1)}]
-	_check("trzymany cel zostaje mimo ważniejszej oferty (podnoszenie dopiero po puszczeniu)", I.choose(c6, 1.0, nA) == 0 and I.choose(c6, 1.0, null) == 1)
-	var c7 := [{"node": nA, "offer": _o(I.P_WORK, 10.0, 10.0, false, 1)}, {"node": nB, "offer": _o(I.P_SEARCH, 5.0, 5.0, true, 1)}]
-	_check("blokada puszcza cel, którego oferta przestała być możliwa", I.choose(c7, 1.0, nA) == 1)
-	_check("blokada puszcza cel, który zniknął z ofert", I.choose([{"node": nB, "offer": _o(I.P_SEARCH, 5.0, 5.0)}], 1.0, nC) == 0)
+		I.choose(c5, 1.0) == 1 and I.choose(c5, -1.0) == 0)
 	_check("tabela priorytetów: ratowanie > drezyna > broń > taśma > stempel > prace > zwłoki > stanowiska > wyjścia",
 		I.P_REVIVE > I.P_PUMP and I.P_PUMP > I.P_WEAPON and I.P_WEAPON > I.P_TAPE and I.P_TAPE > I.P_PROP and I.P_PROP > I.P_WORK
 		and I.P_WORK > I.P_SEARCH and I.P_SEARCH > I.P_STATION and I.P_STATION > I.P_EXIT)
 	nA.free()
 	nB.free()
-	nC.free()
 
 	# ---------------------------------------------------------------- prawdziwe obiekty obok siebie (misja, przykład z planu)
 	var me := _fake_player(168.0)
@@ -111,15 +104,31 @@ func _run() -> void:
 			no_hint.append(sp)
 	_check("każdy obiekt z podpowiedzią w pasku akcji ma interact_hint %s" % str(no_hint), no_hint.is_empty())
 	I.sim_held = 1
-	box.opened = true                                          # sejf otwarty: oferuje już tylko ciało
 	I.update(self, true)
-	_check("po otwarciu sejfu celem są zwłoki", I.is_target(body) and I.held(body) and not I.held(box))
+	_check("pierwsze przytrzymanie otwiera sejf", I.held(box))
+	box.opened = true
+	I.update(self, true)
+	_check("po otwarciu sejfu podpowiedź wskazuje ciało, ale praca nie rusza", I.is_target(body) and not I.held(body) and I.held_offer(body).is_empty())
+	I.sim_held = 0
+	I.update(self, true)
+	I.sim_held = 1
+	I.update(self, true)
+	_check("nowe naciśnięcie rozpoczyna przeszukanie", I.held(body))
 	box.opened = false                                         # sejf znów dostępny (test), [E] wciąż trzymane przy zwłokach
 	I.update(self, true)
 	_check("trzymane [E] zostaje przy zwłokach, choć sejf ma wyższy priorytet", I.is_target(body) and I.held(body))
 	I.sim_held = 0
 	I.update(self, true)
 	_check("po puszczeniu celem znowu jest sejf", I.is_target(box))
+	I.sim_held = 1
+	I.update(self, true)
+	var old_gesture: int = I.current(me).gesture
+	box._set_open(true, box.value)
+	_check("sejf potwierdza gest dokładnie raz", I.take_completion() == old_gesture and I.take_completion() == -1)
+	I.update(self, true)
+	_check("potwierdzenie nie przenosi gestu na ciało", I.is_target(body) and not I.held(body))
+	I.sim_held = 0
+	box.opened = false
 	var gun: Node2D = load("res://scripts/pickup.gd").new()
 	gun.name = "Item1"
 	gun.kind = "weapon"
@@ -131,6 +140,19 @@ func _run() -> void:
 	gun.set_physics_process(false)
 	I.update(self, true)
 	_check("broń w zasięgu wygrywa z sejfem (P_WEAPON)", I.target(gun) == gun and not bool(I.current(gun).get("muted", true)))
+	box.opened = true
+	var gen := _add("res://scripts/generator.gd", "Gen", 160.0)
+	I.update(self, true)
+	_check("wspólny zasięg przedmiotu i generatora zachowuje priorytet przedmiotu", I.target(me) == gun and not gen.interact_offer(me).is_empty())
+	me.position.x = 132.0
+	I.sim_held = 1
+	I.update(self, true)
+	_check("krok poza zasięg przedmiotu pozwala uruchomić generator", I.held(gen))
+	me.position.x = 168.0
+	I.update(self, true)
+	_check("powrót w zasięg przedmiotu nie przerywa pracy przy generatorze", I.held(gen))
+	gen.free()
+	I.sim_held = 0
 	me.dead = true
 	I.update(self, true)
 	_check("powalony gracz nie ma celu", I.target(box) == null)
@@ -246,6 +268,7 @@ func _run() -> void:
 
 	# ---------------------------------------------------------------- klawisz w świecie (INTERACT_KEY_PLAN.md K3, interact_mark3d.gd)
 	_mark_checks(M)
+	await _gesture_checks()
 
 	# ---------------------------------------------------------------- tłumaczenia nowych podpowiedzi
 	var csv := FileAccess.get_file_as_string("res://translations/ui.csv")
@@ -255,7 +278,7 @@ func _run() -> void:
 	_check("wiersze ui.csv dla nowych podpowiedzi %s" % str(missing), missing.is_empty())
 
 	print("[INTERACT] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
-	quit(1 if _fails > 0 else 0)
+	root.get_node("Audio").quit_game(1 if _fails > 0 else 0)
 
 ## Znacznik celu: położenie, stany, para [E] + [H], przytrzymanie [B] na padzie, wybuch, warstwy (INTERACT_KEY_PLAN.md K3).
 func _mark_checks(M: GDScript) -> void:
@@ -306,10 +329,17 @@ func _mark_checks(M: GDScript) -> void:
 	run.call(3, hold)
 	_check("przytrzymanie: stan „hold”, drut widoczny", String(mk.state) == "hold" and (k0.ring as Node3D).visible)
 	run.call(1, base.merged({"kind": 1, "prog": -1.0}, true))
-	var no_burst: bool = float(mk._burst) < 0.0
-	run.call(1, base.merged({"kind": 1, "prog": 0.95}, true))
-	run.call(1, base.merged({"kind": 1, "prog": -1.0}, true))
-	_check("wybuch tylko po pełnym przytrzymaniu (puszczenie w połowie — bez wybuchu)", no_burst and float(mk._burst) >= 0.0)
+	for fraction in [0.5, 0.93, 0.99]:
+		run.call(1, base.merged({"kind": 1, "prog": fraction}, true))
+		run.call(1, base)
+		_check("przerwanie przy %.2f bez błysku sukcesu" % fraction, float(mk._burst) < 0.0)
+	run.call(2, hold.merged({"gesture": 11}))
+	mk.tick(dt, obj, base, true, false, props_fit, false, false, -1.0, 10)
+	_check("spóźnione potwierdzenie nie działa na inną czynność", float(mk._burst) < 0.0)
+	run.call(2, hold.merged({"gesture": 12}))
+	mk.tick(dt, null, {}, true, false, Rect2(), false, false, -1.0, 12)
+	_check("sukces po utracie ostatniego pakietu postępu", float(mk._burst) >= 0.0)
+	_check("po zniknięciu celu widać sam błysk", mk._burst_mi.is_visible_in_tree() and not k0.root.is_visible_in_tree())
 	run.call(80, base)
 
 	var gun := {"box": gun_box, "kind": 0, "muted": false, "prog": -1.0, "alt": "inspect_weapon", "alt_hold": false}
@@ -333,16 +363,16 @@ func _mark_checks(M: GDScript) -> void:
 	var pressed_early: bool = float(k0.press) > 0.0
 	run.call(2, pad, false, false, 0.15)
 	var ring_early: bool = (k0.ring as Node3D).visible
-	run.call(1, pad, false, false, -1.0)
+	mk.tick(dt, obj, pad, true, false, props_fit, false, false, -1.0, -1, true)
 	_check("pad Classic: [B] wciśnięte nie błyska od razu, krótkie stuknięcie bez drutu, puszczenie = wzięcie (wciśnięcie)",
 		not pressed_early and not ring_early and float(k0.press) > 0.0)
 	run.call(30, pad)
 	run.call(1, pad, false, false, 0.7)
 	var ring_hold: bool = (k0.ring as Node3D).visible
-	run.call(1, pad, false, false, 0.99)
+	run.call(1, pad.merged({"gesture": 13}), false, false, 0.99)
 	mk._burst = -1.0
-	run.call(1, pad, false, false, -1.0)
-	_check("pad Classic: przytrzymanie — drut, otwarcie oględzin — wybuch", ring_hold and float(mk._burst) >= 0.0)
+	mk.tick(dt, null, {}, false, false, Rect2(), false, false, -1.0, 13)
+	_check("pad Classic: przytrzymanie — drut, otwarcie oględzin — wybuch", ring_hold and float(mk._burst) >= 0.0 and mk._burst_mi.is_visible_in_tree())
 
 	mk.set_view_layers(1)
 	var layers_ok := mk.layers == 1
@@ -352,3 +382,173 @@ func _mark_checks(M: GDScript) -> void:
 	_check("warstwy: cały znacznik w obrazie świata (pod postacią gracza)", layers_ok)
 	mk.free()
 	obj.free()
+
+
+## Prawdziwe metody obsługi wejścia, tylko wysłanie żądania do serwera zastępujemy zapisem nazwy.
+func _gesture_checks() -> void:
+	var A: GDScript = load("res://scripts/actions.gd")
+	print("[INTERACT] podłączone pady: ", Input.get_connected_joypads().size())
+	var medic := _test_player(1)
+	var first := _test_player(2)
+	var second := _test_player(3)
+	first.dead = true
+	second.dead = true
+	first.position.x = 12.0
+	second.position.x = 16.0
+	I.reset()
+	I.sim_held = 1
+	for dx in [16.0, 8.0]:
+		second.position.x = dx
+		I.update(self, true)
+		medic._handle_revive(0.1, I.held(medic))
+	_check("bliższy ranny nie przejmuje ratowania", medic._revive_target_ref == first and is_equal_approx(medic._revive_hold, 0.2))
+	first.position.x = 60.0
+	I.update(self, true)
+	medic._handle_revive(0.1, I.held(medic))
+	_check("po utracie rannego drugi jest tylko podpowiedzią", I.is_target(medic) and not I.held(medic) and medic._revive_target_ref == null)
+	# Dwie próby na tym samym rannym, zerwanie jednej i zakończenie drugiej.
+	first.position.x = 12.0
+	first.set_multiplayer_authority(1)
+	first._down_seq = 7
+	second.dead = false
+	second.is_bot = true
+	medic._server_begin_revive(first, 1)
+	second._server_begin_revive(first, 1)
+	medic._server_revive_tick(0.5)
+	second._server_revive_tick(0.25)
+	medic._server_cancel_revive()
+	_check("wycofanie pierwszego ratownika zachowuje pracę drugiego", first.revive_progress > 0.0)
+	medic._server_begin_revive(first, 2)
+	medic._server_revive_tick(0.3)
+	first._down_seq += 1
+	medic._server_revive_tick(5.0)
+	second._server_revive_tick(5.0)
+	_check("poprzednia próba nie kończy nowego powalenia", first.dead and first.revive_progress == 0.0)
+	medic._server_begin_revive(first, 3)
+	second._server_begin_revive(first, 2)
+	second._server_revive_tick(6.0)
+	medic._server_revive_tick(6.0)
+	_check("dwa równoczesne ratowania dają jeden wynik", not first.dead and first._claim_attempt == 2 and medic._server_patient == null)
+	first.free()
+	second.free()
+	I.reset()
+
+	var zone_script := GDScript.new()
+	zone_script.source_code = """extends Node2D
+const I = preload("res://scripts/interact.gd")
+var action := I.P_TAPE
+var cost := 0
+func interact_offer(me):
+	var o = I.offer(self, me, I.Kind.HOLD, action)
+	o.cost = cost
+	return o
+"""
+	zone_script.reload()
+	var zone: Node2D = zone_script.new()
+	_root.add_child(zone)
+	zone.add_to_group(I.GROUP)
+	I.sim_held = 1
+	I.update(self, true)
+	var tape_started: bool = I.held(zone)
+	zone.action = I.P_PROP
+	I.update(self, true)
+	_check("taśma i stempel w jednej strefie wymagają dwóch gestów", tape_started and I.is_target(zone) and not I.held(zone))
+	I.sim_held = 0
+	I.update(self, true)
+	I.sim_held = 1
+	I.update(self, true)
+	var prop_started: bool = I.held(zone)
+	zone.cost = 2
+	I.update(self, true)
+	_check("zmiana ceny zatrzymuje przytrzymanie", prop_started and not I.held(zone))
+	I.sim_held = 0
+	I.update(self, true)
+	I.sim_held = 1
+	I.update(self, true)
+	zone.queue_free()
+	I.update(self, true)
+	_check("usuwany obiekt znika z wyboru", I.target(medic) == null)
+	I.reset()
+
+	var gs := GDScript.new()
+	gs.source_code = """extends "res://scripts/level.gd"
+var asked := ""
+func _ready() -> void:
+	add_to_group("level")
+func request_weapon_pickup(item_name: String, _slot := -1) -> void:
+	asked = item_name
+"""
+	gs.reload()
+	var lvl: Node2D = gs.new()
+	lvl.process_mode = Node.PROCESS_MODE_DISABLED
+	_root.add_child(lvl)
+	var wc: Node = medic.weapons
+	for dx in [-9, 11]:
+		var item: Node2D = load("res://scripts/pickup.gd").new()
+		item.kind = "weapon"
+		item.name = "Left" if dx < 0 else "Right"
+		item.arg = 1 if dx < 0 else 2
+		item.position = Vector2(dx, -2)
+		lvl.add_child(item)
+	for direction in [1, -1]:
+		medic.aim_dir = Vector2(direction, 0)
+		Input.action_press("interact")
+		await physics_frame
+		wc._tick_inspect()
+		var expected := "Right" if direction == 1 else "Left"
+		_check("znacznik i żądanie dotyczą %s" % expected, I.target(medic).name == expected and lvl.asked == expected)
+		Input.action_release("interact")
+		await physics_frame
+		I.update(self, true)
+	medic.aim_dir = Vector2.RIGHT
+	Input.action_press("inspect_weapon")
+	await physics_frame
+	wc._tick_inspect()
+	_check("H otwiera wskazany przedmiot", wc.inspect_item == lvl.get_node("Right"))
+	Input.action_release("inspect_weapon")
+	wc.close_inspect()
+	A.pad_mode = true
+	# Przytrzymanie od początku na prawym przedmiocie, zmiana kierunku przed upływem 0,4 s.
+	Input.action_press("interact")
+	await physics_frame
+	wc._tick_inspect()
+	medic.aim_dir = Vector2.LEFT
+	for frame in 30:
+		await physics_frame
+		wc._tick_inspect()
+	_check("długie B ogląda wybrany przedmiot pomimo zmiany kierunku", wc.inspect_item == lvl.get_node("Right"))
+	Input.action_release("interact")
+	await physics_frame
+	wc._tick_inspect()
+	wc.close_inspect()
+	for remove in [false, true]:
+		lvl.asked = ""
+		medic.aim_dir = Vector2.RIGHT
+		Input.action_press("interact")
+		await physics_frame
+		wc._tick_inspect()
+		medic.aim_dir = Vector2.LEFT
+		if remove:
+			lvl.get_node("Right").free()
+		Input.action_release("interact")
+		await physics_frame
+		wc._tick_inspect()
+		_check("pad Classic, cel z początku gestu, usunięty=%s" % remove, lvl.asked == ("" if remove else "Right"))
+	A.pad_mode = false
+	I.reset()
+	lvl.free()
+	medic.free()
+
+
+func _test_player(id: int) -> CharacterBody2D:
+	var gs := GDScript.new()
+	gs.source_code = "extends 'res://scripts/player.gd'\nfunc _ready():\n\tadd_to_group('players')\n"
+	gs.reload()
+	var p: CharacterBody2D = gs.new()
+	p.name = str(id)
+	var camera := Camera2D.new()
+	camera.name = "Camera2D"
+	p.add_child(camera)
+	p.process_mode = Node.PROCESS_MODE_DISABLED
+	_root.add_child(p)
+	return p

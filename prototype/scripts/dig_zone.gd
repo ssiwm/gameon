@@ -612,6 +612,7 @@ var prop_progress := 0.0               ## postęp stawiania stempla w tej strefi
 var local_prop := ""                   ## lokalny człowiek: "" — nic, "ok" — może stawiać, "nomat" — brak desek i złomu (HUD)
 var local_warned := false              ## lokalny człowiek stoi pod przęsłem z ostrzeżeniem (HUD)
 var _check_spans := false
+var _prop_costs := {}                ## peer → koszt zaakceptowany przy rozpoczęciu pracy
 var _prop_workers := {}                ## serwer: peer id (tekst) → stopy (Vector2) w chwili zgłoszenia — miejsce stempla
 var _prop_holding := false
 var _prop_sync_t := 0.0
@@ -835,8 +836,11 @@ func _props_rpc(key: String, a: PackedVector3Array) -> void:
 	if key != map_key:
 		return
 	var nw: Array[Vector3] = []
+	var active = Interact.active_subject(self, Interact.P_PROP)
 	for v in a:
 		nw.append(v)
+		if active is Vector2 and absf(v.x - active.x) <= PROP_REACH_X and absf(v.z - active.y) <= 10.0:
+			Interact.complete(self, Interact.P_PROP)
 	var lvl := get_parent()
 	for old in props:                                            # przewrócony stempel: trzask drewna i drzazgi u każdego peera
 		if not nw.has(old) and lvl != null and lvl.is_inside_tree():
@@ -1237,14 +1241,21 @@ func interact_offer(me: Node2D) -> Dictionary:
 		var at: Vector2 = finds[k]["pos"]
 		var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_TAPE, true, Rect2(at + Vector2(-7.0, -5.0), Vector2(14.0, 10.0)), tape_progress,
 				(me.global_position + Vector2(0, -10)).distance_to(at))
+		o["subject_id"] = k
 		o["dx"] = at.x - me.global_position.x
 		o["pose"] = "kneel" if at.y > me.global_position.y - TAPE_KNEEL_PX else "work"     # taśma tuż nad ziemią: klęka (player.gd `work_pose`)
 		return o
 	if local_prop in ["ok", "nomat"]:
-		var feet: Vector2 = me.global_position
-		var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_PROP, local_prop == "ok", Rect2(feet + Vector2(-7.0, -44.0), Vector2(14.0, 44.0)),
+		var feet: Vector2 = Interact.active_subject(self, Interact.P_PROP, me.global_position)
+		var offset := (me.global_position - feet).abs()
+		var why := prop_reason(feet) if _prop_holding else local_prop
+		if offset.x > PROP_REACH_X or offset.y > 10.0 or why not in ["ok", "nomat"]:
+			return {}
+		var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_PROP, why == "ok", Rect2(feet + Vector2(-7.0, -44.0), Vector2(14.0, 44.0)),
 				prop_progress, 0.0)
-		o["dx"] = 0.0
+		o["dx"] = feet.x - me.global_position.x
+		o["subject_id"] = feet
+		o["cost"] = _prop_cost()
 		return o
 	return {}
 
@@ -1279,30 +1290,37 @@ func _update_local_prop(delta: float) -> void:
 					SessionLog.event("dig_prop_offer", {"zone": String(name), "why": local_prop, "warned": local_warned,
 						"width": roundi(float(sp[0])), "limit": roundi(float(sp[1])), "room": roundi(float(sp[2])), "pos": SessionLog.xy(feet)})
 	var want: bool = me != null and local_prop == "ok" and local_tape == "" and Interact.held(self)    # pierwszeństwo: interact.gd
+	want = want and Interact.active_subject(self, Interact.P_PROP) != null
 	if want == _prop_holding:
 		return
 	_prop_holding = want
-	var at: Vector2 = me.global_position if me != null else Vector2.ZERO
+	var at: Vector2 = Interact.active_subject(self, Interact.P_PROP, Vector2.ZERO)
+	var cost := int(Interact.current(self).get("cost", -1))
 	if NoiseMgr.is_server():
-		_set_prop_worker(NoiseMgr.local_id(), want, at)
+		_set_prop_worker(NoiseMgr.local_id(), want, at, cost)
 	else:
-		_prop_work_rpc.rpc_id(1, want, at)
+		_prop_work_rpc.rpc_id(1, want, at, cost)
+
+func _prop_cost() -> int:
+	return 0 if get_parent().plank_stock > 0 else PROP_SCRAP
 
 @rpc("any_peer", "call_remote", "reliable")
-func _prop_work_rpc(on: bool, at: Vector2) -> void:
+func _prop_work_rpc(on: bool, at: Vector2, cost: int) -> void:
 	if multiplayer.is_server():
-		_set_prop_worker(multiplayer.get_remote_sender_id(), on, at)
+		_set_prop_worker(multiplayer.get_remote_sender_id(), on, at, cost)
 
-func _set_prop_worker(peer_id: int, on: bool, at: Vector2) -> void:
-	if on:
+func _set_prop_worker(peer_id: int, on: bool, at: Vector2, cost: int) -> void:
+	if on and at.is_finite() and cost == _prop_cost():
 		_prop_workers[str(peer_id)] = at
+		_prop_costs[str(peer_id)] = cost
 	else:
 		_prop_workers.erase(str(peer_id))
+		_prop_costs.erase(str(peer_id))
 
 ## Test i bot: serwer traktuje gracza `peer_id` jak trzymającego [E] przy stemplu w miejscu `at` (stopy).
 func force_prop_worker(peer_id: int, on: bool, at: Vector2) -> void:
 	if NoiseMgr.is_server():
-		_set_prop_worker(peer_id, on, at)
+		_set_prop_worker(peer_id, on, at, _prop_cost())
 
 ## G4: tempo klinowania stempla przy `crew` ludziach naraz (od dwóch ×PROP_DUO; trzeci już nie przyspiesza — przy belce nie ma miejsca).
 static func prop_rate(crew: int) -> float:
@@ -1320,8 +1338,9 @@ func _tick_prop_work(delta: float) -> void:
 				continue
 			ok = not p.dead and not p.is_queued_for_deletion() and absf(p.global_position.x - spot.x) <= PROP_REACH_X \
 				and absf(p.global_position.y - spot.y) <= 10.0
-		if not ok:
+		if not ok or _prop_costs.get(k) != _prop_cost() or prop_reason(spot) != "ok":
 			_prop_workers.erase(k)
+			_prop_costs.erase(k)
 		elif at == Vector2.INF:
 			at = spot
 			crew = 1
@@ -1337,6 +1356,7 @@ func _tick_prop_work(delta: float) -> void:
 			place_prop(at)
 			prop_progress = 0.0
 			_prop_workers.clear()
+			_prop_costs.clear()
 	elif prop_progress > 0.0:
 		prop_progress = 0.0
 	prop_crew = crew if at != Vector2.INF else 0
@@ -1386,30 +1406,30 @@ func _update_local_tape() -> void:
 	var k := tape_find()
 	if me != null and not me.dead and k >= 0 and int(finds[k]["state"]) == Find.NEAR and tape_reach(me.global_position, finds[k]["pos"]):
 		local_tape = "ok"
-	var want: bool = local_tape == "ok" and Interact.held(self)          # pierwszeństwo: interact.gd
+	var want: bool = local_tape == "ok" and Interact.held(self) and Interact.active_subject(self, Interact.P_TAPE) == k          # pierwszeństwo: interact.gd
 	if want == _tape_holding:
 		return
 	_tape_holding = want
 	if NoiseMgr.is_server():
-		_set_tape_worker(NoiseMgr.local_id(), want)
+		_set_tape_worker(NoiseMgr.local_id(), want, k)
 	else:
-		_tape_work_rpc.rpc_id(1, want)
+		_tape_work_rpc.rpc_id(1, want, k)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _tape_work_rpc(on: bool) -> void:
+func _tape_work_rpc(on: bool, k: int) -> void:
 	if multiplayer.is_server():
-		_set_tape_worker(multiplayer.get_remote_sender_id(), on)
+		_set_tape_worker(multiplayer.get_remote_sender_id(), on, k)
 
-func _set_tape_worker(peer_id: int, on: bool) -> void:
+func _set_tape_worker(peer_id: int, on: bool, k: int) -> void:
 	if on:
-		_tape_workers[str(peer_id)] = true
+		_tape_workers[str(peer_id)] = k
 	else:
 		_tape_workers.erase(str(peer_id))
 
 ## Test: serwer traktuje gracza `peer_id` jak trzymającego [E] przy taśmie.
 func force_tape_worker(peer_id: int, on: bool) -> void:
 	if NoiseMgr.is_server():
-		_set_tape_worker(peer_id, on)
+		_set_tape_worker(peer_id, on, tape_find())
 
 ## Serwer: wyjmowanie taśmy — gracz (człowiek) żyje i sięga odsłoniętej taśmy; puszczenie przerywa (postęp przepada). Cicho: bez hałasu.
 func _tick_tape_work(delta: float) -> void:
@@ -1420,7 +1440,7 @@ func _tick_tape_work(delta: float) -> void:
 		for p in get_tree().get_nodes_in_group("players"):
 			if not p.is_bot and String(p.name) == String(key) and not p.dead and not p.is_queued_for_deletion():
 				pl = p
-		if pl == null or k < 0 or int(finds[k]["state"]) != Find.NEAR or not tape_reach(pl.global_position, finds[k]["pos"]):
+		if pl == null or k < 0 or _tape_workers[key] != k or int(finds[k]["state"]) != Find.NEAR or not tape_reach(pl.global_position, finds[k]["pos"]):
 			_tape_workers.erase(key)
 		elif who == null:
 			who = pl
@@ -1476,6 +1496,8 @@ func _tape_gone_rpc(key: String, k: int, how: int) -> void:
 	finds[k]["state"] = Find.OUT
 	tape_progress = 0.0
 	if how == 0:
+		if Interact.active_subject(self, Interact.P_TAPE) == k:
+			Interact.complete(self, Interact.P_TAPE)
 		return
 	tapes_broken += 1
 	var at: Vector2 = finds[k]["pos"]
@@ -2383,6 +2405,7 @@ func _state_rpc(key: String, s: PackedByteArray) -> void:
 	crack_streak = 0
 	prop_progress = 0.0
 	_prop_workers.clear()
+	_prop_costs.clear()
 	tape_progress = 0.0
 	_tape_workers.clear()
 	_check_spans = NoiseMgr.is_server() and not s.is_empty()

@@ -32,6 +32,7 @@ var _a_tile: Control
 var _a_tile_key := ""
 var _a_title: Label
 var _a_sub: Label
+var _a_progress: ProgressBar
 var _a_alpha := 0.0
 var _a_last: Dictionary = {}
 var _a_text := ""
@@ -83,6 +84,14 @@ func _build() -> void:
 	_a_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_a_sub.custom_minimum_size = Vector2(ALERT_W - 24.0, 0)
 	av.add_child(_a_sub)
+	_a_progress = ProgressBar.new()
+	_a_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_a_progress.show_percentage = false
+	_a_progress.max_value = 1.0
+	_a_progress.step = 0.001
+	_a_progress.custom_minimum_size = Vector2(0, 5)
+	_a_progress.visible = false
+	av.add_child(_a_progress)
 	_toast_box = VBoxContainer.new()
 	_toast_box.add_theme_constant_override("separation", 4)
 	_toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -193,7 +202,13 @@ func _drive_alert(delta: float) -> void:
 	var align := HORIZONTAL_ALIGNMENT_LEFT if has_tile else HORIZONTAL_ALIGNMENT_CENTER
 	_a_title.horizontal_alignment = align
 	_a_sub.horizontal_alignment = align
+	var progress := float(_a_last.get("progress", -1.0))
+	_a_progress.visible = progress >= 0.0
+	_a_progress.value = progress
 	_a_title.text = text if big else text.to_upper()
+	var wrap := not big and String(_a_last.get("id", "")) in ["hud.grab", "hud.tide", "hud.ceiling"]
+	_a_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
+	_a_title.custom_minimum_size.x = ALERT_W - 24.0 - (ALERT_TILE + 9.0 if has_tile else 0.0) if wrap else 0.0
 	_a_title.add_theme_color_override("font_color", col)
 	_a_title.add_theme_font_size_override("font_size", UiTheme.T_DISPLAY * 2 if big else UiTheme.T_TITLE)
 	_a_sub.text = String(_a_last["sub"])

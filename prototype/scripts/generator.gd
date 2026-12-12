@@ -60,7 +60,7 @@ func _exit_tree() -> void:
 func interact_hint(_me: Node2D) -> Dictionary:
 	if progress > 0.0:
 		return {"text": tr("Starting the generator…"), "prog": progress, "col": UiTheme.OK}
-	return {"text": Actions.fmt(tr("Hold [{interact}]  Start the generator  (loud)")), "col": UiTheme.ACCENT}
+	return {"text": Actions.fmt(tr("Hold [{interact}]  Start the generator  (loud)")) + "  ·  %.1f s" % WORK_TIME, "col": UiTheme.ACCENT}
 
 ## Oferta [E] (interact.gd): rozruch, póki generator stoi, a gracz jest w zasięgu.
 func interact_offer(me: Node2D) -> Dictionary:
@@ -195,6 +195,8 @@ func _set_running(on: bool) -> void:
 	if on == running:
 		return
 	running = on
+	if on:
+		Interact.complete(self, Interact.P_WORK)
 	_light.energy = 0.85 if on else 0.0
 	if on:
 		Audio.play_at("radio_beep", global_position, Audio.BUS_WORLD, -4.0)

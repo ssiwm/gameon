@@ -131,6 +131,8 @@ var slot := 0
 var inspect_item: Node2D               ## lokalnie: broń w oględzinach ([H]; widok z oczu gracza i panel HUD)
 var inspect_slot := 0                  ## docelowy slot broni głównej w oględzinach
 var _inspect_hp := 0.0                 ## zdrowie w chwili otwarcia oględzin (spadek je zamyka)
+var pad_tapped: Node2D
+var _pad_item: Node2D
 var _pad_look_t := -1.0                ## pad bez przycisku oględzin: jak długo trzymane [B] przy broni (−1 — nie liczymy; Actions.inspect_by_hold)
 var mags: Dictionary = {}
 var burst_on: Dictionary = {}     ## id broni → true: wybrany tryb serii (klawisz B; lokalnie, serwer go nie potrzebuje)
@@ -754,6 +756,7 @@ func eject_pos(dir: Vector2, d: WeaponDef) -> Vector2:
 
 ## Pełny reset (spawn, restart misji): zestaw startowy, pełne magazynki, zimne lufy.
 func reset() -> void:
+	_cancel_look()
 	_end_power()
 	loadout = [Weapons.START_PRIMARY_A, Weapons.START_PRIMARY_B, Weapons.START_SIDEARM]
 	if player != null and player.is_bot:
@@ -790,6 +793,8 @@ func reset() -> void:
 
 ## Gracz padł (down): przerwij wszystko — w tym ciągły ogień, żeby nie palił po śmierci.
 func on_down() -> void:
+	_cancel_look()
+	inspect_item = null
 	_end_power()                                          # broń mocy przepada razem z upadkiem (jak w Contrze)
 	_cancel_actions()
 	firing = false
@@ -828,6 +833,7 @@ func tick_local(delta: float, reviving: bool) -> void:
 	braced = bool(range_sink.braced()) if range_sink != null else check_brace(cur())
 	reload_held = Input.is_action_pressed("reload") or sim_reload_hold
 	if reviving:
+		_cancel_look()
 		_cancel_actions()
 		_sync_player()
 		inspect_item = null
@@ -1739,6 +1745,10 @@ func nearby_weapon_item() -> Node2D:
 		return null
 	return lvl.weapon_item_near(player.global_position + Vector2(0, -8))
 
+func _cancel_look() -> void:
+	_pad_item = null
+	_pad_look_t = -1.0
+
 ## Przy broni (stojak albo łup na ziemi): [H] otwiera / zamyka oględziny (widok z oczu gracza, broń unosi się przed nim, statystyki obok —
 ## weapon_inspect.gd i view3d.gd, lokalnie), [E] bierze broń (zamianę rozstrzyga serwer). Oględziny mają osobną akcję inspect_weapon,
 ## więc [F] nadal rzuca flarę obok broni (player.gd). Odejście od broni albo utrata zdrowia zamyka oględziny.
@@ -1747,13 +1757,42 @@ func nearby_weapon_item() -> Node2D:
 ## i [E] brało przypadkową. W oględzinach postać stoi (player.gd), więc zamyka je [H], Esc / Start (pause_menu.gd → close_inspect) albo obrażenia.
 ## Pad nie ma wolnego przycisku na [H] (R3 = przeładowanie), dlatego gablota otwiera się interakcją.
 func _tick_inspect() -> void:
-	var it := nearby_weapon_item()
+	var tgt := Interact.target(player) as Node2D
+	var it: Node2D = tgt if tgt != null and tgt.is_in_group("pickups") else null
 	var hp_v = player.get("hp")
 	var hp_now := float(hp_v) if hp_v != null else 0.0
 	if inspect_item != null and (not is_instance_valid(inspect_item) or inspect_item.is_queued_for_deletion() or hp_now < _inspect_hp
-			or (it != inspect_item and not _same_cabinet(it, inspect_item)) or not inspect_item.in_reach(player)):
+			or not inspect_item.in_reach(player)):
 		inspect_item = null
-	if it == null:
+		return
+	if _pad_look_t >= 0.0:
+		if Settings.blocked or not is_instance_valid(_pad_item) or _pad_item.is_queued_for_deletion() or not _pad_item.in_reach(player) or not Actions.inspect_by_hold():
+			_cancel_look()
+			return
+		if not Input.is_action_pressed("interact"):
+			if not Input.is_action_just_released("interact"):
+				_cancel_look()
+				return
+			var tapped := _pad_item
+			pad_tapped = tapped
+			_cancel_look()
+			_try_pickup(tapped)
+			return
+		if it != _pad_item or Interact.active_subject(it, Interact.P_WEAPON) == null:
+			_cancel_look()
+			return
+		_pad_look_t += get_physics_process_delta_time()
+		if _pad_look_t >= Actions.INSPECT_HOLD_S:
+			Interact.complete(it, Interact.P_WEAPON)
+			_cancel_look()
+			inspect_item = it
+			inspect_slot = slot if slot < 2 else 0
+			_inspect_hp = hp_now
+			Audio.play("ui_click", Audio.BUS_UI, -16.0)
+		return
+	if inspect_item != null:
+		it = inspect_item
+	if it == null or it.is_queued_for_deletion() or not it.in_reach(player):
 		return
 	if inspect_item != null and inspect_item.has_meta("cabinet"):
 		if Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("menu_up"):
@@ -1773,42 +1812,24 @@ func _tick_inspect() -> void:
 			if _slot_key_takes(inspect_item):
 				_try_pickup(inspect_item)
 				return
-	# [E] dotyczy broni tylko wtedy, gdy broń jest celem interakcji (interact.gd): ratowanie kolegi i drezyna mają pierwszeństwo,
-	# a stanowiska i prace w misji ustępują broni
-	var tgt := Interact.target(player)
-	var e_on_weapon: bool = tgt != null and tgt.is_in_group("pickups") and Interact.pressed(tgt)
-	# pad bez przycisku oględzin (Classic): krótkie [B] bierze broń, przytrzymanie Actions.INSPECT_HOLD_S otwiera oględziny (INTERACT_PLAN.md I4)
-	var pad_look: bool = inspect_item == null and not it.has_meta("cabinet") and Actions.inspect_by_hold() and tgt != null and tgt.is_in_group("pickups")
-	if not pad_look:
-		_pad_look_t = -1.0
-	if Input.is_action_just_pressed("inspect_weapon"):
-		var opening: bool = inspect_item == null or not (inspect_item == it or _same_cabinet(inspect_item, it))
-		inspect_item = (_cabinet_start(it) if it.has_meta("cabinet") else it) if opening else null
+	var inspect := Input.is_action_just_pressed("inspect_weapon")
+	var use := Input.is_action_just_pressed("interact")
+	if inspect_item != null:
+		if inspect:
+			close_inspect()
+		elif use:
+			_try_pickup(inspect_item)
+		return
+	if inspect or (use and it.has_meta("cabinet")):
+		inspect_item = _cabinet_start(it) if it.has_meta("cabinet") else it
 		inspect_slot = slot if slot < 2 else 0
 		_inspect_hp = hp_now
 		Audio.play("ui_click", Audio.BUS_UI, -16.0)
-	elif pad_look:
-		if e_on_weapon:
-			_pad_look_t = 0.0
-		elif _pad_look_t >= 0.0 and Input.is_action_pressed("interact"):
-			_pad_look_t += get_physics_process_delta_time()
-			if _pad_look_t >= Actions.INSPECT_HOLD_S:
-				_pad_look_t = -1.0
-				inspect_item = it
-				inspect_slot = slot if slot < 2 else 0
-				_inspect_hp = hp_now
-				Audio.play("ui_click", Audio.BUS_UI, -16.0)
-		elif _pad_look_t >= 0.0:
-			_pad_look_t = -1.0                          # puszczone przed czasem: zwykłe wzięcie
-			_try_pickup(null)
-	elif e_on_weapon:
-		if inspect_item == null and it.has_meta("cabinet"):
-			inspect_item = _cabinet_start(it)                # gablota: [E] otwiera, dopiero w oględzinach bierze wybraną
-			inspect_slot = slot if slot < 2 else 0
-			_inspect_hp = hp_now
-			Audio.play("ui_click", Audio.BUS_UI, -16.0)
-		else:
-			_try_pickup(inspect_item)
+	elif use and Actions.inspect_by_hold():
+		_pad_item = it
+		_pad_look_t = 0.0
+	elif use:
+		_try_pickup(it)
 
 ## Czy [1] / [2] w oględzinach od razu bierze `it` (D5): broń główna, odblokowana, której gracz jeszcze nie ma.
 func _slot_key_takes(it: Node2D) -> bool:
@@ -1842,11 +1863,6 @@ func _cabinet_start(near: Node2D) -> Node2D:
 		if lvl == null or not lvl.is_locked_item(n):
 			return n
 	return items[0] if not items.is_empty() else near
-
-## Czy dwa przedmioty broni wiszą w tej samej gablocie (meta „cabinet" z level.gd).
-static func _same_cabinet(a: Node, b: Node) -> bool:
-	return a != null and b != null and is_instance_valid(a) and is_instance_valid(b) and a.has_meta("cabinet") and b.has_meta("cabinet") \
-			and int(a.get_meta("cabinet")) == int(b.get_meta("cabinet"))
 
 ## Oględziny gabloty: wybór broni rząd wyżej (step −1) albo niżej (+1); puste haki (broń wzięta) są pomijane, na krańcach wybór stoi.
 func _cycle_cabinet(step: int) -> void:
@@ -1901,10 +1917,9 @@ func select_cabinet_slot(row: int) -> void:
 	if item != null and not item.is_queued_for_deletion() and item.in_reach(player):
 		inspect_item = item
 
-## [E]: bierze `target` (broń wybraną w oględzinach), a bez niej — najbliższą. Zamianę rozstrzyga serwer (odległość, blokada).
-func _try_pickup(target: Node2D = null) -> void:
-	var it := target if target != null and is_instance_valid(target) and not target.is_queued_for_deletion() else nearby_weapon_item()
-	if it == null:
+## Przedmiot wybrany przez arbitra lub wiersz otwartej gabloty. Po utracie celu anuluj.
+func _try_pickup(it: Node2D) -> void:
+	if not is_instance_valid(it) or it.is_queued_for_deletion() or not it.is_inside_tree() or not it.in_reach(player):
 		return
 	var lvl := get_tree().get_first_node_in_group("level")
 	if lvl.is_locked_item(it):

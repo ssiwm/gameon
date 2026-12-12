@@ -278,6 +278,8 @@ func _sync_searched(on: bool, loot: String) -> void:
 func _set_searched(on: bool, loot: String) -> void:
 	var was := searched
 	searched = on
+	if on and not was:
+		Interact.complete(self, Interact.P_SEARCH)
 	progress = 1.0 if on else 0.0
 	if not on or was or loot == "":
 		return

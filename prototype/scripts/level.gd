@@ -74,6 +74,7 @@ const CHARGER := preload("res://scripts/charger.gd")
 const STRONGBOX := preload("res://scripts/strongbox.gd")
 const CORPSE := preload("res://scripts/corpse.gd")
 const HANDCAR := preload("res://scripts/handcar.gd")
+const Interact := preload("res://scripts/interact.gd")
 const CABINET := preload("res://scripts/cabinet.gd")
 const LAMP := preload("res://scripts/lamp.gd")
 const WINDOW := preload("res://scripts/window_glass.gd")
@@ -265,6 +266,7 @@ func _ready() -> void:
 func load_map(id: String) -> void:
 	if id == map_id or not MAPS.has(id):
 		return
+	Interact.reset()
 	_cabinet_issued.clear()
 	_cabinet_owner.clear()
 	for c in get_children():
@@ -2229,12 +2231,14 @@ func _opening_blocked(wd: Dictionary) -> bool:
 ## Serwer: przybija deskę (barricade_spot.gd po ~2 s trzymania [E]). Koszt: deska z zapasu drużyny, a bez niej NAIL_SCRAP złomu z łupu misji.
 ## Wolny otwór dostaje przegrodę z jedną deską — najniższym pasem (nawigacja znów zamknięta), stojąca — najniższy brakujący pas (S2).
 ## Zwraca powód jak `nail_reason`.
-func nail_board(wall_name: String) -> String:
+func nail_board(wall_name: String, expected_scrap := -1) -> String:
 	if not NoiseMgr.is_server():
 		return "invalid"
 	var why := nail_reason(wall_name)
 	if why != "ok":
 		return why
+	if expected_scrap >= 0 and expected_scrap != (0 if plank_stock > 0 else NAIL_SCRAP):
+		return "cost_changed"
 	if plank_stock > 0:
 		plank_stock -= 1
 	elif not Scrap.spend_loot(NAIL_SCRAP):
@@ -2262,6 +2266,11 @@ func _nail_rpc(id: String, wall_name: String, b: PackedFloat32Array, stock: int,
 	if id != map_id:
 		return
 	plank_stock = stock
+	if with_fx:
+		for spot in get_tree().get_nodes_in_group("barricade_spots"):
+			if spot.wall_name == wall_name:
+				Interact.complete(spot, Interact.P_WORK, true)
+				break
 	var wd := wall_def(wall_name)
 	if wd.is_empty():
 		return
