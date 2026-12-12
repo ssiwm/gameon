@@ -21,7 +21,9 @@ extends SceneTree
 ##     pod elementami, runo w rzucie najwyżej przy stopach, na mapach nie wyżej niż wierzch gruntu żadnej kolumny pasa i bez wejścia
 ##     w przekrój obok,
 ## (6) wygaszanie: `Front3D.fade` (ta sama funkcja co w shaderze) daje MIN_A na sylwetce, pełne krycie od FADE_M, rośnie z odległością,
-##     waga 0 nie wygasza wcale.
+##     waga 0 nie wygasza wcale,
+## (7) indeks pni (COLLAPSE_LOAD_PLAN.md E3, `_check_feet_index`): `_in_foot` i płaskość pod pniami w `_bump` jak pętla po wszystkich pniach,
+##     składniki płaskości podane z zewnątrz (kępki) dają tę samą nierówność, indeks idzie za nową tablicą `_feet`.
 ## godot --headless --path prototype -s tools/test_front.gd       → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -85,6 +87,7 @@ func _process(_dt: float) -> bool:
 	_check_stream()
 	_check_front_stream()
 	_check_bog()
+	_check_feet_index()
 	_check_pool_sides()
 	_check_hills()
 	_check_oil()
@@ -94,6 +97,59 @@ func _process(_dt: float) -> bool:
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
+
+
+## Indeks pni (`Front3D._feet_index`): na 1.1 z korytem i bagnem, 60 losowych pni i 3000 punktów — `_in_foot` (k 0,6 / 1 / 1,25 jak
+## kępki, runo i rekwizyty) jak pętla po wszystkich pniach; udział pni w `_bump` (iloraz z nierównością bez pni) jak minimum po wszystkich;
+## `_bump` z `mk`, `bk`, `sd` policzonymi przez wołającego — ta sama liczba co bez nich.
+func _check_feet_index() -> void:
+	var c1: Dictionary = (load("res://scripts/maps/z1_m1.gd") as Script).get_script_constant_map()
+	var rows: Array = Level3D.sky_edges(c1["MAP"])
+	Level3D.set_streams(c1["STREAMS"])
+	Level3D.set_shells(c1["FRONT"], rows)
+	Level3D.set_bogs(rows)
+	Front3D.prepare_ground([], rows, [])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var feet: Array = []
+	for i in 60:
+		feet.append(Vector2(rng.randf_range(0.0, 120.0), rng.randf_range(1.5, 14.0)))
+	var fx: float = Front3D.FOOT.x
+	var fz: float = Front3D.FOOT.y
+	var zb: float = Front3D.GROUND_Z[0]
+	var bad_foot: Array = []
+	var bad_flat: Array = []
+	var bad_k: Array = []
+	for i in 3000:
+		var x := rng.randf_range(-6.0, 126.0)
+		var z := rng.randf_range(1.6, 14.0)
+		var k: float = [0.6, 1.0, 1.25][i % 3]
+		var inside := false
+		var flat := 1.0
+		for f: Vector2 in feet:
+			var d := Vector2((x - f.x) / fx, (z - f.y) / fz).length()
+			inside = inside or d < k
+			flat = minf(flat, smoothstep(0.75, 1.0, d))
+		Front3D._feet = feet
+		if Front3D._in_foot(x, z, k) != inside:
+			bad_foot.append("(%.2f, %.2f) k %.2f" % [x, z, k])
+		var with_feet := Front3D._bump(x, z, zb, 0.0, 0.0, INF)
+		var full := Front3D._bump(x, z, zb)
+		var parts := Front3D._bump(x, z, zb, Front3D._mud_k(x, z), Front3D._bog_k(x, z), Level3D.front_stream_dist(x, z))
+		if full != parts:
+			bad_k.append("(%.2f, %.2f) %.6f / %.6f" % [x, z, full, parts])
+		Front3D._feet = []
+		var no_feet := Front3D._bump(x, z, zb, 0.0, 0.0, INF)
+		if absf(no_feet) > 1e-6 and absf(with_feet / no_feet - flat) > 1e-9:
+			bad_flat.append("(%.2f, %.2f) %.6f / %.6f" % [x, z, with_feet / no_feet, flat])
+	_check(bad_foot.is_empty(), "indeks pni: _in_foot inaczej niż pętla po pniach w %d punktach: %s" % [bad_foot.size(), ", ".join(bad_foot.slice(0, 4))])
+	_check(bad_flat.is_empty(), "indeks pni: płaskość pod pniami w _bump inaczej niż pętla w %d punktach: %s" % [bad_flat.size(), ", ".join(bad_flat.slice(0, 4))])
+	_check(bad_k.is_empty(), "_bump ze składnikami podanymi z zewnątrz inaczej niż bez nich w %d punktach: %s" % [bad_k.size(), ", ".join(bad_k.slice(0, 4))])
+	Front3D._feet = []
+	Front3D.prepare_ground([], rows, [])
+	Level3D.set_shells([], rows)
+	Level3D.set_streams([])
+	Level3D.set_bogs([])
 
 
 ## Dwie postacie mijają kolejne słupy. Sprawdzamy maskę materiału po normalnej aktualizacji kamery, także przy starcie w OFF.

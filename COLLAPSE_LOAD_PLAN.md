@@ -6,8 +6,10 @@ profil QA. Eksport release jest o ok. 10–15% szybszy (1.1: 23–25 s zamiast 2
 
 Zakres R0: poprawki błędów i wydajność. Plan nie dodaje zawartości i nie zmienia rozgrywki, kolizji ani sieci.
 
-**Stan:** decyzje D1–D4 przyjęte zgodnie z rekomendacjami (2026-12-11). E1 scalony (#1005, 1.7.840). E2 w PR „Zawał: łatka zamiast
-drugiego świata, krótsze wczytywanie 1.1 i 1.2” (1.7.841): plansza 1.1 20,4 s, 1.2 19,8 s (§5, „Wdrożenie E2”). Następny: E3 (profil).
+**Stan:** decyzje D1–D4 przyjęte zgodnie z rekomendacjami (2026-12-11). E1 scalony (#1005, 1.7.840), E2 scalony (#1006, 1.7.841):
+plansza 1.1 20,4 s, 1.2 19,8 s (§5, „Wdrożenie E2”). E3 w PR „Wczytywanie: szybszy pierwszy plan lasu (E3)” (1.7.842): profil map z lasem,
+pierwszy plan 1.1 o 1,2 s krótszy, plansza 1.1 19,1–19,4 s (§5, „Profil” i „Wdrożenie E3”). `warm0` (modele wrogów) czeka na osobną
+decyzję. Następny: E4.
 
 **Wniosek.** Druga budowa ma sens (bez niej zawał zamraża grę na 7,0 s), ale zawał zmienia 90 kafli na 1.1 i 20 na 1.2, a kopiujemy
 cały świat. Ważniejsze jest to, co wyszło przy okazji: podmiana światów psuje obraz w finale obu map. Dlatego najpierw błędy (E1),
@@ -75,8 +77,8 @@ Pierwszy plan kopii 1.1 kosztuje więc 4 s, żeby zmienić 7 płyt i dołożyć 
 
 | Miara | Dziś | Po E1 | Po E2 | Po E3 |
 |---|---|---|---|---|
-| Plansza 1.1 (debug, sprzęt autora) | 27–28 s | bez zmian | ≤ 21 s → **20,4 s** | ≤ 18 s (do potwierdzenia profilem) |
-| Plansza 1.2 | 25,0 s | bez zmian | ≤ 21 s → **19,8 s** | ≤ 19 s (jw.) |
+| Plansza 1.1 (debug, sprzęt autora) | 27–28 s | bez zmian | ≤ 21 s → **20,4 s** | ≤ 18 s → **19,1–19,4 s** (cel nieosiągnięty, reszta to `warm0` i pierwsza klatka) |
+| Plansza 1.2 | 25,0 s | bez zmian | ≤ 21 s → **19,8 s** | ≤ 19 s → **19,3–19,6 s** (pierwszy plan już krótki, reszta to `warm0`) |
 | Dopłata za zawał w planszy | 7,7 / 4,7 s | bez zmian | ≤ 0,5 s → **0,5 / 0,33 s** | — |
 | Wipe po zawale, Nocny Dyżur 1.2 → 1.2 | 15–16 s bez świata | podmiana ≤ 20 ms | bez zmian | — |
 | Pogoda, księżyc i błysk po zawale | brak | są | są | — |
@@ -178,6 +180,59 @@ Dotyczy każdej mapy z lasem, nie tylko zawału. Najpierw profil, potem tylko po
 | Zimne zasoby | 3,3 s (10,55 wobec 7,25 s przy drugiej budowie) | wczytanie modeli i tekstur świata w wątku (`ResourceLoader.load_threaded_request`) od wejścia planszy albo już na raporcie po akcji |
 | `warm0` | 2,6 s na 1.1, 4,4 s na 1.2 | osobny profil; poza tym planem, jeśli to modele postaci |
 
+**Profil (1.7.841, 2026-12-12).** W oknie (debug, 4K HIGH, profil QA, przebiegi ciepłe, bez `--verbose`, które samo podwaja czasy)
+z tymczasowymi licznikami na krokach budowy, fazach `warm` i w `front3d.gd`. Po CLI `--host --mission=…`:
+
+| Faza | 1.1 | 1.2 | 1.3 | B1 |
+|---|---|---|---|---|
+| Plansza razem | 20,3 s | 19,6 s | 18,0 s | 8,2 s |
+| Przed budową (pierwsza klatka pod planszą) | 2,24 s | 2,27 s | 2,16 s | 2,26 s |
+| Budowa z przerwami między klatkami | 12,9 s | 10,3 s | 8,7 s | 4,2 s |
+| — w tym `front` | 5,5 s | 3,1 s | 2,2 s | 0,35 s |
+| `warm0` | 2,7 s | 4,3 s | 4,5 s | 0,15 s |
+| `warm1` + `warm4` | ok. 1,5 s | ok. 1,5 s | ok. 1,4 s | ok. 1,1 s |
+
+- `front` na 1.1: kępki trawy 1,68 s, płyty podłoża 1,08 s, modele elementów (zimne GLB) 0,96 s, rozstawienie elementów 0,90 s, bagna 0,35 s,
+  pagórki 0,33 s.
+- Zimne zasoby to razem ok. 1 s, a nie 3,3 s z szacunku: `load()` modeli świata 0,52–0,57 s, tekstury śladów trafień przy rozgrzewaniu
+  0,38 s (302 pliki), PBR 0,03–0,06 s, GLB wrogów 0,06–0,23 s. Resztę różnicy między pierwszą a drugą budową z §1.2 dają głównie kompilacja potoków i pierwsze wywołania przy pierwszych krokach.
+- Przerwy między klatkami budowy: ok. 2,6 s na 24 kroki. Fizyka 6–11 ms na klatkę; po pierwszych krokach przerwy 0,2–0,4 s (kompilacja
+  potoków), dalej ok. 50 ms.
+- Pierwsza klatka pod planszą (ok. 2 s) to jednorazowe wczytanie pamięci podręcznej shaderów w tej ścieżce uruchomienia, takie samo na każdej
+  mapie, także na B1 bez lasu. Nie jest kosztem budowy świata.
+- `warm0` na 1.2 (102 wrogów): `Enemy3D.setup` 2,29 s (ok. 22 ms na wroga; wołek 506 ms, rzeźnik 366, stalker 344, ślepiec 284,
+  podsłuchacz 248, mimik 230), reszta ok. 2 s to pierwsza poza i pierwsza aktualizacja modeli. To modele postaci, więc wg tabeli wyżej
+  poza tym planem.
+
+**Wdrożenie E3 (1.7.842).** Jedyna pozycja z zyskiem ≥ 0,5 s w oknie to pierwszy plan 1.1. `Front3D._bump` (nierówność podłoża) i
+`_in_foot` (runo) szukają pni w indeksie po pasach x szerokości `FOOT.x` (`_feet_index`, odbudowa przy zmianie `_feet`), a nie w pętli po
+wszystkich pniach. `_plate_mesh` pamięta `_bump` na węzeł siatki (wcześniej do kilkunastu wywołań w tym samym punkcie: wysokość i normalne
+z różnic). `_grass_tufts` liczy `_mud_k`, `_bog_k` i `front_stream_dist` raz na próbkę i podaje je do `ground_y` / `_bump`. Wygląd bez zmian:
+podpis geometrii (nazwy węzłów, siatki, egzemplarze `MultiMesh`) 1.1, 1.2 i 1.3 identyczny z main. Test `test_front.gd` (`_check_feet_index`)
+porównuje indeks z pętlą po wszystkich pniach.
+
+Headless na 1.1: płyty 1,24 → 0,43 s, kępki 1,82 → 1,48 s; 1.2 płyty 0,27 → 0,20 s, 1.3 0,16 → 0,09 s. Pomiar w oknie (jak wyżej, po 2 przebiegi):
+
+| | main 1.7.841 | E3 |
+|---|---|---|
+| Plansza 1.1 | 20,35 / 20,78 s | 19,40 / 19,12 s (pierwszy plan 5,7 → 4,5 s) |
+| Plansza 1.2 | 19,65 / 19,37 s | 19,57 / 19,27 s |
+| Plansza 1.3 | 17,80 / 18,08 s | 17,47 / 18,03 s |
+
+**Sprawdzone w E3 i odrzucone (zysk < 0,5 s albo poza planem):**
+
+- **Kilka kroków budowy w jednej klatce** (do 150 ms na klatkę zamiast kroku na klatkę): 0,1–0,2 s na 1.1.
+- **Zasoby świata wczytywane w wątku od wejścia planszy** (`ResourceLoader.load_threaded_request`; lista 185 ścieżek dla 1.1 wpisana na sztywno:
+  tekstury śladów trafień i 34 modele GLB): 18,73 / 18,81 s wobec 19,40 / 19,12 s, czyli ok. 0,5 s — na progu, a wersja dla każdej mapy
+  potrzebuje listy zbieranej przy poprzednim wczytaniu i zapisywanej w `user://`. Nie warto tej złożoności.
+- **Płyty z tablic zamiast `SurfaceTool`, strumień, bagna, pagórki:** po E3 płyty 0,43 s headless, bagna 0,35 s, pagórki 0,33 s — każda pozycja
+  poniżej progu.
+- **Pierwsza klatka pod planszą (ok. 2 s):** jednorazowa, niezależna od mapy (wyżej).
+
+**Zalecenie poza planem: `warm0` (osobna decyzja).** Na 1.2 i 1.3 to 4,3–4,5 s planszy, połowa `Enemy3D.setup` dla ok. 100 wrogów, połowa
+pierwsza poza. Kierunki do osobnego planu: model wroga budowany dopiero, gdy zbliża się do kadru, albo wspólne zasoby i drzewa animacji
+na rodzaj zamiast na egzemplarz. To zmiana w modelach postaci, nie w budowie świata — dlatego nie w E3.
+
 ### E4 — domknięcie (0,5 dnia)
 
 Opisy w `prototype/README.md` (zawał, wczytywanie) i `TESTS.md`, pomiar końcowy debug i release, stan w tym pliku,
@@ -213,7 +268,7 @@ Opisy w `prototype/README.md` (zawał, wczytywanie) i `TESTS.md`, pomiar końcow
 
 | PR | Etap | Wersja |
 |---|---|---|
-| 1 | E1: finał bez zgubionej pogody i świateł, restart bez przebudowy | podbija |
-| 2 | E2: łatka zamiast kopii | podbija |
-| 3 | E3: według profilu | podbija |
+| 1 | E1: finał bez zgubionej pogody i świateł, restart bez przebudowy | podbija — #1005, 1.7.840 |
+| 2 | E2: łatka zamiast kopii | podbija — #1006, 1.7.841 |
+| 3 | E3: według profilu | podbija — 1.7.842 |
 | 4 | E4: domknięcie i dokumenty | bez numeru |
