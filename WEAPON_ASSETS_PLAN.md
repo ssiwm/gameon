@@ -35,7 +35,9 @@ ma ok. 66 px przy 4K, więc tam zysk jest mały.
      punkt kotwiczenia (`top` — przednia krawędź góry w gnieździe magazynka; `rear` — tył na początku kompensatora bazy);
    - `variant` (cała broń z inną kolbą albo przodem): dopasowanie do bazy (przeszukanie skali i przesunięcia, potem ICP z podobieństwem
      na wspólnych bryłach `keep`), wycięcie podzespołu; przód kończy się przed własnym kompensatorem, a `muzzle` w JSON = nowy wylot
-     (gra przesuwa tam fabryczny kompensator bazy).
+     (gra przesuwa tam fabryczny kompensator bazy);
+   - `unbend` (część z wariantu): prostowanie wzdłuż krzywej Béziera. Meshy potrafi wziąć perspektywę obrazu dosłownie i wygiąć wystający
+     przód ku widzowi (luneta SOKÓŁ-6: obiektyw o 38°) — każdą długą część obejrzeć z góry (`--probe`), nie tylko z boku.
 7. **Całość:** `tools/gun_meshy_all.sh [broń…]`, potem import, `tex_vram.py`, import.
 
 ## Koszty Meshy

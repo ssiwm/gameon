@@ -127,6 +127,8 @@ const ACTOR_CONTACT := 0.55
 const ACTOR_CONTACT_SIZE := Vector2(1.1, 0.8)
 const FOG_BEGIN_M := 2.0                    ## mgła głębi: początek za płaszczyzną gry [m]
 const FOG_END_M := 62.0                     ## mgła głębi: pełna gęstość [m za płaszczyzną gry]
+const SHOT_Z := 0.3                         ## m: tyle przed postaciami leci pocisk (rysowany na ich tle)…
+const SHOT_Z_M := 2.0                       ## …po tylu metrach lotu; przy wylocie leży w płaszczyźnie broni (`_shot_z`)
 const WADE_SHOT_BLEND_M := 3.0              ## m: na tym odcinku lotu smuga pocisku brodzącego strzelca wraca z wysokości lufy modelu na tor symulacji
 const ATLAS_WARM_FRAMES := 4               ## klatki ze środowiskiem kamery świata, po których `_atlas_warm` znika (atlas cieni już istnieje)
 const FOG_SYM_DENS := 4.0                   ## gęstość bryły mgły (× bazowa, `_fog_dens`), od której kamera świata ma bryłę symetryczną (pogoda MGŁA: ok. 9×)
@@ -2251,10 +2253,16 @@ func _make_proj(n: Node2D) -> void:
 		_sphere(root, 0.04, Vector3.ZERO, Color(0.3, 0.32, 0.2))
 		_sphere(root, 0.028, Vector3(-0.045, 0.0, 0.0), Color(1.0, 0.7, 0.3))
 	elif float(d.homing) > 0.0:
-		# rakieta (FALCON-6): kadłub 12 cm (wcześniej 32 cm) i smuga wylotowa za nim
-		_box(root, Vector3(tail, 0.07, 0.07), Vector3(-tail * 0.5, 0.0, 0.0), Color(col.r, col.g, col.b, 0.25))
-		_box(root, Vector3(tail * 0.6, 0.035, 0.035), Vector3(-tail * 0.3, 0.0, 0.0), Color(col.r, col.g, col.b, 0.7))
-		_box(root, Vector3(0.12, 0.035, 0.035), Vector3.ZERO, Color(0.9, 0.9, 0.92))
+		# rakieta (FALCON-6): stalowy kadłub 12 cm i płomień silnika za nim — miękki pas ogon → dysza, rozciągany co klatkę od wylotu lufy.
+		# Do 1.7.842 ogon był sztywnym prostopadłościanem 1,15 m: tuż po strzale (rakieta startuje wolno) sięgał przez strzelca za jego plecy
+		var halo := _trace_quad(Color(col.r, col.g * 0.72, col.b * 0.4, 0.85))
+		var core := _trace_quad(Color(1.0, 0.95, 0.8, 1.0))
+		var glow := _glow_quad(Color(1.0, 0.72, 0.38, 0.95))
+		for q in [halo, core, glow]:
+			root.add_child(q)
+		var body := _rocket_body()
+		root.add_child(body)
+		root.set_meta("rocket", [halo, core, glow, body])
 	else:
 		_box(root, Vector3(maxf(tail, 0.1), 0.05, 0.05), Vector3(-tail * 0.5, 0.0, 0.0), Color(col.r, col.g, col.b, 0.22))
 		_box(root, Vector3(maxf(tail * 0.5, 0.05), 0.07, 0.07), Vector3(-tail * 0.25, 0.0, 0.0), Color(col.r, col.g, col.b, 0.7))
@@ -2278,6 +2286,30 @@ func _make_proj(n: Node2D) -> void:
 				vis_off = _vis_pos(p) - (p as Node2D).global_position
 	_proj[n.get_instance_id()] = [n, root, Level3D.px_to_m(vis_off) + Vector3(0.0, -drop, 0.0), n.global_position]
 
+## Kadłub mikrorakiety: cieniowany stalowy walec ze stożkiem, oś wzdłuż +X.
+func _rocket_body() -> Node3D:
+	var body := Node3D.new()
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.62, 0.6, 0.55)
+	steel.metallic = 0.8
+	steel.roughness = 0.35
+	for c in [[0.085, 0.014, 0.014, -0.0175], [0.035, 0.002, 0.014, 0.0425]]:      # [długość, promień z przodu, z tyłu, środek na osi]
+		var mi := MeshInstance3D.new()
+		var m := CylinderMesh.new()
+		m.height = float(c[0])
+		m.top_radius = float(c[1])
+		m.bottom_radius = float(c[2])
+		m.radial_segments = 10
+		m.rings = 1
+		mi.mesh = m
+		mi.material_override = steel
+		mi.position = Vector3(float(c[3]), 0.0, 0.0)
+		mi.rotation = Vector3(0.0, 0.0, -PI * 0.5)
+		mi.layers = LAYER_ACTORS
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		body.add_child(mi)
+	return body
+
 func _sync_projectiles() -> void:
 	for n in get_tree().get_nodes_in_group("projectiles"):
 		if n is Node2D and not n.is_queued_for_deletion() and not _proj.has(n.get_instance_id()):
@@ -2292,17 +2324,42 @@ func _sync_projectiles() -> void:
 			_proj.erase(id)
 			continue
 		var s2 := src as Node2D
-		var off: Vector3 = (pr[2] as Vector3) * clampf(1.0 - s2.global_position.distance_to(pr[3]) * PX / WADE_SHOT_BLEND_M, 0.0, 1.0) + Vector3(0.0, 0.0, 0.3)
+		var off: Vector3 = (pr[2] as Vector3) * clampf(1.0 - s2.global_position.distance_to(pr[3]) * PX / WADE_SHOT_BLEND_M, 0.0, 1.0)
 		if px.has_meta("trace"):
 			var tr: Array = px.get_meta("trace")
 			var head: Vector2 = s2.global_position
 			var tail_at: Vector2 = head - (s2.get("direction") as Vector2) * float(s2.call("tracer_len_at", head))
 			var w: Vector2 = tr[2]
-			_span_quad(tr[0], Level3D.px_to_m(tail_at) + off, Level3D.px_to_m(head) + off, w.x)
-			_span_quad(tr[1], Level3D.px_to_m(tail_at) + off, Level3D.px_to_m(head) + off, w.y)
+			var a3 := Level3D.px_to_m(tail_at) + off + _shot_z(s2, tail_at)
+			var b3 := Level3D.px_to_m(head) + off + _shot_z(s2, head)
+			_span_quad(tr[0], a3, b3, w.x)
+			_span_quad(tr[1], a3, b3, w.y)
 			continue
-		px.position = Level3D.px_to_m(s2.global_position) + off
+		if px.has_meta("rocket"):
+			_rocket_frame(px.get_meta("rocket"), s2, off)
+			continue
+		px.position = Level3D.px_to_m(s2.global_position) + off + _shot_z(s2, s2.global_position)
 		px.rotation = Vector3(0.0, 0.0, -s2.global_rotation)
+
+## Głębokość pocisku w punkcie `at` (px): przy wylocie w płaszczyźnie broni (z = 0), po SHOT_Z_M metrach lotu SHOT_Z przed postaciami.
+## Stałe 0,3 m od startu przesuwało pocisk na ekranie względem lufy (perspektywa; gracz nisko w kadrze → kula wychodziła do ok. 10 cm pod lufą).
+func _shot_z(n: Node2D, at: Vector2) -> Vector3:
+	return Vector3(0.0, 0.0, SHOT_Z * clampf((at.distance_to(n.get("origin")) + float(n.get("flown"))) * PX / SHOT_Z_M, 0.0, 1.0))
+
+## Klatka mikrorakiety: płomień od przebytej drogi (nigdy za wylot), drżący jak prawdziwy ciąg; kadłub i żar dyszy na czele.
+func _rocket_frame(r: Array, n: Node2D, off: Vector3) -> void:
+	var head: Vector2 = n.global_position
+	var d: Vector2 = n.get("direction")
+	var at := Level3D.px_to_m(head) + off + _shot_z(n, head)
+	var fwd := Vector3(d.x, -d.y, 0.0)
+	var nozzle := at - fwd * 0.06
+	var tail := nozzle - fwd * maxf(float(n.call("tracer_len_at", head)) * PX - 0.06, 0.01)
+	var k := randf_range(0.8, 1.15)
+	_span_quad(r[0], tail, nozzle + fwd * 0.03, ROCKET_W.x * k)
+	_span_quad(r[1], nozzle.lerp(tail, 0.62), nozzle + fwd * 0.02, ROCKET_W.y * k)
+	_span_quad(r[2], nozzle - fwd * 0.11 * k, nozzle + fwd * 0.11 * k, 0.22 * k)
+	(r[3] as Node3D).position = at
+	(r[3] as Node3D).rotation = Vector3(0.0, 0.0, -d.angle())
 
 ## Pula emiterów obłoczków (DESTRUCTION_PLAN.md D4): do 1.7.496 każde trafienie tworzyło nowy `CPUParticles3D` (węzeł, siatka, bufor
 ## instancji, minutnik do zwolnienia) — przy serii z M-83 w ścianę kilkadziesiąt węzłów na sekundę. Teraz emiter wraca do puli, gdy jego
@@ -6517,6 +6574,7 @@ func mirror_streak(a: Vector2, b: Vector2, color: Color, width: float, life: flo
 ## Szerokość smugi szybkiej kuli [m]: (poświata, rdzeń) — kula i śrucina.
 const TRACE_W := Vector2(0.22, 0.055)
 const TRACE_W_PELLET := Vector2(0.13, 0.034)
+const ROCKET_W := Vector2(0.15, 0.05)                      ## płomień mikrorakiety (FALCON-6) [m]: (poświata, rdzeń)
 static var _tracer_tex: Texture2D
 
 ## Tekstura smugi: wzdłuż (u) od przezroczystego ogona do jasnej głowy z zaokrąglonym czołem, w poprzek (v) miękki profil.

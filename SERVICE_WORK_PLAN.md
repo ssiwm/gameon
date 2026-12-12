@@ -132,7 +132,7 @@ Montaż I4 grał w podglądzie karty ARMS (1,2 s, taca), a broń w imadle w świ
 - Kamera: `shot.work` ławy — z góry (I2) do 3/4 na imadło (oko 1,5 m, 0,55 m przed płaszczyzną gry, 28°); `station_shot.gd` dostaje `aim_x`
   (punkt celowania wzdłuż stołu). Lokalny gracz znika z ujęcia pracy ławy — ujęcie przechodzi przez miejsce pracy, postać zasłaniała broń.
 - Koledzy: montaż z `station_act` własnym zegarem; stół przebudowany w trakcie zaczyna od upływu czasu; koniec (albo pominięcie) przychodzi jako `gun|…`
-  i kładzie części na miejsca. Montaż trwa 2,8 s, więc dołączający w trakcie nie dostaje osobnej wysyłki — widzi broń już po montażu.
+  i kładzie części na miejsca. Montaż trwa 2,8 s (od 1.7.843: 4,0 s), więc dołączający w trakcie nie dostaje osobnej wysyłki — widzi broń już po montażu.
 - Zostaje w podglądzie: broń biała, „Reduce effects”, wyłączone animacje karty („Animacje”) — cięcie bez trybu pracy (od 1.7.757,
   `BENCH_WORLD_PLAN.md` B4: broń biała też na ławie, cięcie w imadle).
 
