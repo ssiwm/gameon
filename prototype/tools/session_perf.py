@@ -8,6 +8,8 @@ albo WOLNO (poniżej 45 FPS). Pole p99 i mapa „menu” są od 1.7.461; w stars
 Flaga `--split-mouse` liczy osobno próbki z ruchem myszy (≥ 5 zdarzeń/s) i bez niego, żeby porównać je w jednej sesji.
 Pod tabelą sekcja „Wczytywanie” (od 1.7.825, START_FLOW_PLAN.md E0): `boot.menu_s` (start procesu → pierwsza klatka menu) i zdarzenia
 `load` per mapa (mediana, p75, maks., skąd) z najczęstszymi najdroższymi krokami budowy; starsze pliki mają tylko `perf.load_s`.
+Od 1.7.845 dochodzą potoki skompilowane pod planszą (nagły wzrost = coś dokłada wariant do każdego materiału) i najdłuższa klatka
+(mediana / maks.; dużo wyższy maks. = nowy komputer albo sterownik, karta kompilowała shadery od zera).
 
 Użycie (z prototype/): python tools/session_perf.py [--dir KATALOG] [--build 1.7.46] [--since 2026-11-01] [--last 10] [--split-mouse]
   --dir     katalog z plikami .jsonl (domyślnie %APPDATA%/Godot/app_userdata/Dead Air '87 Prototype/sessions)
@@ -88,6 +90,12 @@ def print_loads(loads):
         after = [r["after_ms"] for r in rows if "after_ms" in r]       # druga wersja świata map z zawałem (od 1.7.840)
         if after:
             top_s += "; po zawale %.0f" % statistics.median(after)
+        pipes = [r["pipes"] for r in rows if "pipes" in r]             # od 1.7.845 (FIRST_LAUNCH_PLAN.md E1)
+        frames = [r["frame_ms"] for r in rows if "frame_ms" in r]
+        if pipes:
+            top_s += "; potoki %.0f" % statistics.median(pipes)
+        if frames:
+            top_s += "; klatka %.0f / %.0f" % (statistics.median(frames), max(frames))
         print("%-14s %4d %7.2f %7.2f %7.2f  %-22s %s" % (name, len(rows), statistics.median(secs), pct(secs, 0.75), max(secs), src_s[:22], top_s))
 
 

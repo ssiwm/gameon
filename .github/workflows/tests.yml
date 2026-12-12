@@ -273,6 +273,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_shadow_casts.gd 2>&1 | tee shadow_casts.log
           grep -a "^PASS" shadow_casts.log
+      - name: Strażnik potoków karty (test_pipeline_features.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_pipeline_features.gd 2>&1 | tee pipelines.log
+          grep -a "\[PIPELINES\] PASS$" pipelines.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" pipelines.log
       - name: Arbiter komunikatów (test_messages.gd)
         run: |
           godot --headless --path prototype -s tools/test_messages.gd 2>&1 | tee messages.log

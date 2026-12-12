@@ -275,7 +275,7 @@ odprawy, porada o zasadach świata (ukryta przy wyłączonych podpowiedziach) i 
 wagi z pomiaru (`STEP_W`), do 60% budowa, do 97% rozgrzewka modeli, 100% = „SYGNAŁ” i pik. Wejście twardym cięciem z trzaskiem radia
 (`ui_radio_rx` + szum `radio_static_loop`), zejście 0,35 s (bez animacji przy „Reduce effects”). Menu nie buduje już ukrytego świata 1.1
 (`view3d._hold`): pierwsza mapa powstaje dopiero po START, klient czeka na `_load_map_rpc`. Każde wczytanie trafia do dziennika sesji
-(zdarzenie `load`: mapa, skąd, sekundy, 3 najdłuższe kroki, `after_ms` — wersja „po zawale”; to samo w wierszu `[LOAD]` na wyjściu), a pierwsza klatka menu — jako `boot.menu_s`; `tools/session_perf.py` pokazuje je
+(zdarzenie `load`: mapa, skąd, sekundy, 3 najdłuższe kroki, `after_ms` — wersja „po zawale”, od 1.7.845 `pipes` — potoki skompilowane pod planszą i `frame_ms` — najdłuższa klatka; to samo w wierszu `[LOAD]` na wyjściu), a pierwsza klatka menu — jako `boot.menu_s`; `tools/session_perf.py` pokazuje je
 w sekcji „Wczytywanie”. Dev: `--curtainshot=PLIK` — zrzut planszy, gdy postęp przekroczy 50%, i koniec (CI obok `--loadshot`).
 
 ## Sterowanie

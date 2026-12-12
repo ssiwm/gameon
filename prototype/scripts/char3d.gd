@@ -36,7 +36,6 @@ const GEAR_SPRING_GAP := 0.005              ## m: o tyle koniec łańcucha może
 ## kość → [sztywność, opór, grawitacja, długość przedłużenia (m)]: maska kołysze się luźno na pasku, torba na plecach tylko podskakuje
 ## (szelki), stetoskop waha się na piersi
 const GEAR_SPRINGS := {"gear_mask": [1.0, 0.4, 1.0, 0.24], "gear_bag": [3.5, 0.6, 0.6, 0.34], "gear_steth": [1.6, 0.45, 1.0, 0.26]}
-const SKIN_SSS := 0.3                        ## siła rozpraszania podpowierzchniowego skóry (CHARACTER_QUALITY_PLAN.md Q5)
 const BRAID_ROOT := "braid_1"
 const BRAID_END := "braid_3"
 const VIEW_YAW_DEG := 15.0                  ## obrót kamery wokół postaci (widok 3/4): widać pierś, twarz i ekwipunek; 0 = czysty profil
@@ -972,9 +971,9 @@ func _prepare_materials(root: Node) -> void:
 	var sh_cut := Shader.new()
 	sh_cut.code = PALETTE_SHADER.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;") \
 			.replace("\tALBEDO = c;", "\tALBEDO = c;\n\tALPHA = texture(albedo_tex, UV).a;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;")
-	# skóra ciała (materiał „Human.body” z MPFB): rozpraszanie podpowierzchniowe — światło przenika uszy, nos i palce (Q5)
-	var sh_skin := Shader.new()
-	sh_skin.code = PALETTE_SHADER.replace("\tALBEDO = c;", "\tALBEDO = c;\n\tSSS_STRENGTH = %.2f;" % SKIN_SSS)
+	# skóra ciała ma ten sam shader co strój. Do 1.7.844 miała `SSS_STRENGTH` (Q5), a jeden taki materiał każe Godotowi skompilować drugi
+	# wariant potoków każdego materiału w grze: wczytywanie trwało dwa razy dłużej. Efektu nie było widać — postacie rysują viewporty
+	# z przezroczystym tłem, w których silnik SSS wyłącza (FIRST_LAUNCH_PLAN.md E1; strażnik: tools/test_pipeline_features.gd)
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
@@ -984,7 +983,7 @@ func _prepare_materials(root: Node) -> void:
 			if m is StandardMaterial3D:
 				var src := m as StandardMaterial3D
 				var sm := ShaderMaterial.new()
-				sm.shader = sh_cut if src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR else (sh_skin if src.resource_name == "Human.body" else sh)
+				sm.shader = sh_cut if src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR else sh
 				sm.set_shader_parameter("albedo_tex", src.albedo_texture)
 				sm.set_shader_parameter("albedo_mul", src.albedo_color)
 				sm.set_shader_parameter("grime", 0.0 if "--noactorgrime" in OS.get_cmdline_user_args() else GRIME)

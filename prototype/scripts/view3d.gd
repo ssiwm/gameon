@@ -168,6 +168,9 @@ var _load_t0 := 0                       ## Time.get_ticks_usec() wejścia plansz
 var _load_from := ""                    ## skąd: poprzednia mapa albo „menu” (świata jeszcze nie było)
 var _load_steps := {}                   ## krok budowy (`_build_steps`) / etap rozgrzewki („warmN”) → ms
 var _load_after := 0.0                  ## ms budowy drugiej wersji świata („po zawale”), z klatkami między krokami — poza `_load_steps`
+var _load_pipes := 0                    ## licznik potoków karty (`pipelines`) przy wejściu planszy (FIRST_LAUNCH_PLAN.md E1)
+var _load_frame := 0                    ## µs najdłuższej klatki pod planszą; na nowym komputerze klatka czeka na sterownik karty kilka sekund
+var _load_tick := 0                     ## Time.get_ticks_usec() poprzedniej klatki pod planszą
 ## Bez mapy sesji świat 3D nie powstaje (START_FLOW_PLAN.md E1). Do 1.7.824 widok budował za menu domyślną mapę poziomu (1.1) pod
 ## planszą — ok. 8 s czarnego ekranu przy każdym uruchomieniu, a kto zaczynał w kryjówce, czekał potem drugi raz. Wstrzymanie zdejmuje
 ## plansza przed zmianą mapy (`pre_curtain`, host) albo mapa od serwera (`want_world`, klient). Bez planszy (zrzuty, pomiary, narzędzia
@@ -593,6 +596,8 @@ static var stat_near := 0                ## dev (--perf): wrogowie w promieniu k
 static var stat_screen := 0              ## dev (--perf): z nich w kadrze
 
 func _process(delta: float) -> void:
+	if _load_t0 != 0:
+		_load_frame_mark()
 	if _curtain_shot != "" and curtain_up() and _curtain.progress() >= 0.5:
 		_curtain_shot_n += 1
 		if _curtain_shot_n >= 3:                         # plansza z tym postępem jest już narysowana w poprzedniej klatce
@@ -1075,6 +1080,9 @@ func _show_curtain(key: String) -> void:
 		_load_from = "menu" if _geo_key == "" else _geo_key.get_slice(":", 0)
 		_load_steps = {}
 		_load_after = 0.0
+		_load_pipes = pipelines()
+		_load_frame = 0
+		_load_tick = _load_t0
 	if OS.is_stdout_verbose():
 		print("[LOAD-CURTAIN] on (%s)" % key.get_slice(":", 0))
 
@@ -1140,10 +1148,26 @@ func _tick_curtain(delta: float) -> void:
 			if a.begins_with("--loadshot="):
 				_load_shot(a.substr("--loadshot=".length()))
 
-## Koniec wczytywania (E0): czas od wejścia planszy i trzy najdroższe kroki do dziennika sesji (zdarzenie `load`).
+## Potoki (pipeline), które karta skompilowała od startu gry, ze wszystkich źródeł. Liczba zależy od tego, co scena wymaga, a nie od pamięci
+## shaderów sterownika: nowy komputer ma ich tyle samo, tylko dłużej na nie czeka. Tryb zgodności i headless zwracają 0.
+static func pipelines() -> int:
+	var n := 0
+	for k in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH,
+			RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW,
+			RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION]:
+		n += RenderingServer.get_rendering_info(k)
+	return n
+
+func _load_frame_mark() -> void:
+	var t := Time.get_ticks_usec()
+	_load_frame = maxi(_load_frame, t - _load_tick)
+	_load_tick = t
+
+## Koniec wczytywania (E0): czas od wejścia planszy, trzy najdroższe kroki, potoki i najdłuższa klatka do dziennika sesji (zdarzenie `load`).
 func _load_report() -> void:
 	if _load_t0 == 0:
 		return
+	_load_frame_mark()
 	var s := float(Time.get_ticks_usec() - _load_t0) / 1000000.0
 	_load_t0 = 0
 	var keys := _load_steps.keys()
@@ -1152,8 +1176,10 @@ func _load_report() -> void:
 	for k in keys.slice(0, 3):
 		top[k] = roundi(float(_load_steps[k]))
 	var map_id := String(_level.get("map_id"))
-	SessionLog.load_done(map_id, _load_from, s, top, roundi(_load_after))
-	print("[LOAD] %s <- %s %.2f s %s%s" % [map_id, _load_from, s, str(top), ", po zawale %.0f ms" % _load_after if _load_after > 0.0 else ""])
+	var pipes := pipelines() - _load_pipes
+	SessionLog.load_done(map_id, _load_from, s, top, roundi(_load_after), pipes, roundi(_load_frame / 1000.0))
+	print("[LOAD] %s <- %s %.2f s %s%s, potoki %d, najdłuższa klatka %.0f ms" % [map_id, _load_from, s, str(top),
+		", po zawale %.0f ms" % _load_after if _load_after > 0.0 else "", pipes, _load_frame / 1000.0])
 
 ## Dev (--loadshot=PLIK): zrzut okna 1 s po zejściu planszy i koniec — obraz świata zbudowanego krokami pod planszą (zwykłe --shot
 ## buduje wszystko w jednej klatce, bez planszy). CI: krok zrzutów pod xvfb.
