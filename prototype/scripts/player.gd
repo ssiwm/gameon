@@ -288,6 +288,17 @@ var _revive_target_ref: Node2D = null
 var _fake_asked := false        ## prośba o „podniesienie” Mimika-powalonego już wysłana (MIMIC_PLAN.md M9)
 const DOWNED_MIMICS := "downed_mimics"   ## grupa Mimików udających powalonego kolegę (enemy_mimic.gd DOWNED_GROUP; bez preloadu — cykl)
 var _revive_sent_ms := 0
+var _down_seq := 0                         ## replikowany numer powalenia
+var _revive_seq := 0                       ## kolejna próba lokalnego ratownika
+var _rewarded_seq := 0
+var _server_patient: Node2D
+var _server_attempt := 0
+var _server_down := 0
+var _server_elapsed := 0.0
+var _server_grace := 0.0
+var _claimed_down := -1                    ## jeden zwycięzca na powalenie, na serwerze u rannego
+var _claim_rescuer: Node2D
+var _claim_attempt := 0
 ## Kroki liczymy z przebytej drogi, nie z czasu — inaczej krok „leci" w miejscu
 ## po stopniowaniu w dół albo lata w powietrzu.
 var _step_dist := 0.0
@@ -765,10 +776,10 @@ func _setup_sync() -> void:
 	sync.replication_interval = 0.05
 	sync.delta_interval = 0.05
 	var cfg := SceneReplicationConfig.new()
-	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":target", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind", ":net_t", ":ride_dx"]:
+	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":_down_seq", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":target", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind", ":net_t", ":ride_dx"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
-	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":is_bot", ":display_id"]:
+	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":_down_seq", ":is_bot", ":display_id"]:
 		cfg.property_set_spawn(path, true)
 	for path in [":prof_xp", ":callsign", ":bat_pct", ":station", ":station_act", ":work_pose", ":work_dir"]:
 		cfg.add_property(path)
@@ -1201,6 +1212,8 @@ func arena_cam_on() -> bool:
 
 ## Nowa mapa (level.load_map): punkt startu i granice kamery z nowej mapy, postać wraca na start.
 func _on_map_changed(_id: String) -> void:
+	_stop_revive()
+	_server_patient = null
 	var lvl := get_tree().get_first_node_in_group("level")
 	_at_checkpoint = false
 	_spawn_point = lvl.spawn_for(display_id)
@@ -1432,6 +1445,8 @@ func _toggle_flashlight() -> void:
 
 ## Zdalni gracze: pozycję ustawia synchronizator (skokami co paczkę — płynny obraz daje `view_pos()`), więc nie ruszamy tu nic.
 func _physics_process(delta: float) -> void:
+	if _server_patient != null and NoiseMgr.is_server():
+		_server_revive_tick(delta)
 	if _is_remote:
 		return
 	net_t += delta                                          # zegar symulacji dla odbiorców: stan z tej klatki fizyki nosi jej czas
@@ -2020,6 +2035,8 @@ func _revive_time() -> float:
 	return perk_param("blood_flow", "revive_time", REVIVE_TIME) * Difficulty.m("revive")
 
 func _go_down() -> void:
+	_stop_revive()
+	_down_seq += 1
 	grabbed = false
 	grab_ground = false
 	is_reviving = false
@@ -2042,6 +2059,7 @@ func _go_down() -> void:
 ## dla niego to zwykły leżący; bot podnosi tylko prawdziwych.
 func _revive_target() -> Node2D:
 	var best: Node2D = null
+	var locked = Interact.active_subject(self, Interact.P_REVIVE)
 	var best_d := REVIVE_RANGE
 	var cands: Array = get_tree().get_nodes_in_group("players")
 	if not is_bot:
@@ -2054,8 +2072,10 @@ func _revive_target() -> Node2D:
 			continue
 		var dx := absf(pp.global_position.x - global_position.x)
 		var dy := absf(pp.global_position.y - global_position.y)
-		if dy > 30.0:
+		if dy > 30.0 or pp.is_queued_for_deletion():
 			continue
+		if dx < REVIVE_RANGE and pp.get_instance_id() == locked:
+			return pp
 		if dx < best_d:
 			best_d = dx
 			best = pp
@@ -2072,32 +2092,146 @@ static func _show_revive(t: Node2D, v: float) -> void:
 ## „zajęta" podnoszeniem (stoi w miejscu i nie strzela).
 func _handle_revive(delta: float, holding: bool) -> bool:
 	var t: Node2D = _revive_target() if holding else null
+	var subject = Interact.active_subject(self, Interact.P_REVIVE)
+	if subject != null and t != null and t.get_instance_id() != subject:
+		t = null
 	if t != _revive_target_ref:
-		if _revive_target_ref != null and is_instance_valid(_revive_target_ref):
-			_show_revive(_revive_target_ref, 0.0)
-		_revive_hold = 0.0
+		_stop_revive()
 		_revive_target_ref = t
-		_fake_asked = false
+		if t != null and not t.is_in_group(DOWNED_MIMICS) and NoiseMgr.has_network():
+			_revive_seq += 1
+			if NoiseMgr.is_server():
+				_server_begin_revive(t, _revive_seq)
+			else:
+				_revive_intent.rpc_id(1, int(t.player_id), _revive_seq, int(t._down_seq))
 	if t == null:
 		return false
 	_revive_hold += delta
-	_show_revive(t, clampf(_revive_hold / _revive_time(), 0.0, 1.0))
+	if not NoiseMgr.has_network() or t.is_in_group(DOWNED_MIMICS):
+		_show_revive(t, clampf(_revive_hold / _revive_time(), 0.0, 1.0))
 	if t.is_in_group(DOWNED_MIMICS):
 		# Mimik (M9): po chwili podnoszenia serwer go demaskuje, a przemiana chwyta podnoszącego; postać stoi jak przy prawdziwym
 		if not _fake_asked and _revive_hold >= float(t._beh.REVIVE_GRAB_S):
 			_fake_asked = true
 			t.mimic_revive_request()
 		return true
-	if _revive_hold >= _revive_time():
+	if not NoiseMgr.has_network() and _revive_hold >= _revive_time():
 		_revive_hold = 0.0
 		t.set_revive_progress(0.0)
 		t.request_revive()
+		Interact.complete(self, Interact.P_REVIVE)
 		_revive_target_ref = null
 		if not is_bot and is_multiplayer_authority():
 			Profile.add_xp(Profile.XP_REVIVE, "Revive")           # XP za podniesienie kolegi (lokalny profil podnoszącego)
 	return true
 
-## Postęp liczy podnoszący, ale widzieć go musi też leżący (i reszta drużyny),
+func _stop_revive() -> void:
+	if is_instance_valid(_revive_target_ref):
+		if not NoiseMgr.has_network() or _revive_target_ref.is_in_group(DOWNED_MIMICS):
+			_show_revive(_revive_target_ref, 0.0)
+		elif NoiseMgr.is_server():
+			_server_cancel_revive()
+		elif is_multiplayer_authority():
+			_revive_intent.rpc_id(1, 0, _revive_seq, 0)
+	_revive_target_ref = null
+	_revive_hold = 0.0
+	_fake_asked = false
+
+## RPC należy do ratownika. Klient przekazuje cel i numer gestu, czas liczy serwer.
+@rpc("authority", "call_remote", "reliable")
+func _revive_intent(patient_id: int, attempt: int, epoch: int) -> void:
+	if not multiplayer.is_server() or is_bot or attempt < _server_attempt:
+		return
+	if patient_id == 0:
+		if attempt == _server_attempt:
+			_server_cancel_revive()
+		return
+	if attempt == _server_attempt:
+		return
+	for p in get_tree().get_nodes_in_group("players"):
+		if p.player_id == patient_id and p._down_seq == epoch:
+			_server_begin_revive(p, attempt)
+			return
+
+func _can_rescue(p: Node2D) -> bool:
+	return is_instance_valid(p) and p != self and p.is_inside_tree() and not p.is_queued_for_deletion() \
+		and not dead and not grabbed and not is_queued_for_deletion() and p.dead and not p.taken \
+		and p._down_seq == _server_down and p._claimed_down != _server_down
+
+func _server_begin_revive(p: Node2D, attempt: int) -> void:
+	_server_cancel_revive()
+	_server_attempt = attempt
+	_server_patient = p
+	_server_down = p._down_seq
+	_server_elapsed = 0.0
+	# Wiadomość o wejściu może wyprzedzić replikację pozycji. Czas poza zasięgiem nie daje postępu.
+	_server_grace = 0.25 if _is_remote else 0.0
+
+func _server_cancel_revive() -> void:
+	var p := _server_patient
+	_server_patient = null
+	if is_instance_valid(p) and p.is_inside_tree():
+		p._refresh_revive_progress()
+
+## Kilku ratowników może pracować jednocześnie. Przerwanie jednego nie zeruje paska drugiego.
+func _refresh_revive_progress() -> void:
+	var best := 0.0
+	for rescuer in get_tree().get_nodes_in_group("players"):
+		if rescuer._server_patient == self and not rescuer.is_queued_for_deletion():
+			best = maxf(best, float(rescuer._server_elapsed) / float(rescuer._revive_time()))
+	set_revive_progress(clampf(best, 0.0, 1.0))
+
+func _server_revive_tick(delta: float) -> void:
+	var p := _server_patient
+	if not _can_rescue(p):
+		_server_cancel_revive()
+		return
+	var offset := (p.global_position - global_position).abs()
+	if offset.x >= REVIVE_RANGE or offset.y > 30.0:
+		_server_grace -= delta
+		if _server_grace <= 0.0:
+			_server_cancel_revive()
+		return
+	_server_grace = 0.0
+	_server_elapsed += delta
+	if _server_elapsed < _revive_time():
+		p._refresh_revive_progress()
+		return
+	_server_patient = null
+	p._claimed_down = _server_down
+	p._claim_rescuer = self
+	p._claim_attempt = _server_attempt
+	p.set_revive_progress(0.0)
+	p.request_revive(true)
+
+## Właściciel potwierdza wstanie. Serwer przyjmuje wynik raz dla tego powalenia.
+@rpc("authority", "call_remote", "reliable")
+func _revived_ack(epoch: int) -> void:
+	if not NoiseMgr.is_server() or epoch != _claimed_down or not is_instance_valid(_claim_rescuer):
+		return
+	var rescuer := _claim_rescuer
+	_claim_rescuer = null
+	if rescuer.is_queued_for_deletion() or not rescuer.is_inside_tree() or rescuer.is_bot:
+		return
+	if rescuer.is_multiplayer_authority():
+		rescuer._apply_revive_reward(_claim_attempt)
+	else:
+		rescuer._revive_reward.rpc_id(rescuer.get_multiplayer_authority(), _claim_attempt)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _revive_reward(attempt: int) -> void:
+	if _from_server():
+		_apply_revive_reward(attempt)
+
+func _apply_revive_reward(attempt: int) -> void:
+	if not is_multiplayer_authority() or attempt <= _rewarded_seq or attempt > _revive_seq:
+		return
+	_rewarded_seq = attempt
+	if attempt == _revive_seq:
+		Interact.complete(self, Interact.P_REVIVE)
+	Profile.add_xp(Profile.XP_REVIVE, "Revive")
+
+## Postęp podnoszenia musi widzieć także leżący i reszta drużyny,
 ## więc rozsyłamy go do wszystkich peerów (10 Hz, zero zawsze od razu).
 func set_revive_progress(v: float) -> void:
 	if is_equal_approx(v, revive_progress):
@@ -2134,19 +2268,33 @@ func interact_offer(me: Node2D) -> Dictionary:
 		return {}
 	var box := Rect2(t.global_position + Vector2(-14.0, -10.0), Vector2(28.0, 10.0))
 	var prog := clampf(_revive_hold / _revive_time(), 0.0, 1.0) if _revive_target_ref == t else -1.0
+	if NoiseMgr.has_network() and not t.is_in_group(DOWNED_MIMICS) and _revive_target_ref == t:
+		prog = float(t.revive_progress)
 	return Interact.offer(t, self, Interact.Kind.HOLD, Interact.P_REVIVE, true, box, prog)
 
-## Prośba o podniesienie — rozstrzyga właściciel leżącej postaci.
-func request_revive() -> void:
-	if not NoiseMgr.has_network() or is_multiplayer_authority():
-		_do_revive()
+## Serwer kończy zwykłe ratowanie lub zatwierdza defibrylator (bez nagrody za zwykłą akcję).
+func request_revive(reward := false) -> void:
+	if not NoiseMgr.is_server():
+		return
+	if is_multiplayer_authority():
+		_apply_revive(_down_seq, reward)
 	else:
-		_revive_rpc.rpc_id(get_multiplayer_authority())
+		_revive_rpc.rpc_id(get_multiplayer_authority(), _down_seq, reward)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _revive_rpc() -> void:
-	if is_multiplayer_authority():
-		_do_revive()
+func _revive_rpc(epoch: int, reward: bool) -> void:
+	if is_multiplayer_authority() and _from_server():
+		_apply_revive(epoch, reward)
+
+func _apply_revive(epoch: int, reward: bool) -> void:
+	if epoch != _down_seq or not dead or taken:
+		return
+	_do_revive()
+	if reward:
+		if NoiseMgr.is_server():
+			_revived_ack(epoch)
+		else:
+			_revived_ack.rpc_id(1, epoch)
 
 func _do_revive() -> void:
 	if not dead or taken:                      # porwany przez Żercę nie wstaje, dopóki Żerca żyje
@@ -2196,6 +2344,8 @@ func _respawn_at() -> Vector2:
 
 ## Restart po wipe (wszyscy leżą): pełne zdrowie w punkcie startu. `quiet` = bez dźwięku odrodzenia (wejście do kryjówki).
 func full_reset(keep_loadout := false, quiet := false) -> void:
+	_stop_revive()
+	_server_patient = null
 	_second_used = false            # „Second chance" — raz na misję
 	_respawn(max_hp(), quiet)
 	battery = BATTERY_MAX           # wipe, punkt kontrolny bossa, nowa misja i kryjówka: świeża bateria

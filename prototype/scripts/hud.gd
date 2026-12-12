@@ -2371,6 +2371,10 @@ func _dig_tape_zone() -> Node:
 	return null
 
 ## Pasek kontekstowy: wipe, leżenie, podnoszenie, ekstrakcja.
+## Alarmy korzystają z osobnej karty, żeby nie zasłaniać kosztu i postępu czynności.
+func _danger(id: String, text: String, progress := -1.0, prio := 80) -> void:
+	Msg.hold(id, Msg.Ch.ALERT, text, {"prio": prio, "style": Msg.Style.DANGER, "progress": progress, "icon": "glyph:warn"})
+
 ## Kandydaci paska akcji (kanał ACTION): kolejność na liście = waga (pierwszy najważniejszy), każdy z własnym warunkiem. Arbiter (Msg) wybiera
 ## najwyższą wagę — dawny łańcuch elif jako dane. Pusty tekst też bywa kandydatem: zagłusza niższe wagi (panel oględzin, wipe).
 func _prompt_candidates() -> Array:
@@ -2388,21 +2392,21 @@ func _prompt_candidates() -> Array:
 	if grab_boss != null and alive:
 		# chwyt Pijawki (QTE drużyny): ofiara i koledzy widzą ten sam pasek — ile obrażeń jeszcze brakuje do uwolnienia
 		var mine: bool = int(grab_boss.grab_victim_id) == int(_player.player_id)
-		add.call((tr("GRABBED — shoot the leech to break free  ·  %.0fs") if mine else tr("Teammate grabbed — shoot the leech!  ·  %.0fs")) % float(grab_boss.grab_time_left), float(grab_boss.grab_progress), UiTheme.DANGER)
+		_danger("hud.grab", (tr("GRABBED — shoot the leech to break free  ·  %.0fs") if mine else tr("Teammate grabbed — shoot the leech!  ·  %.0fs")) % float(grab_boss.grab_time_left), float(grab_boss.grab_progress))
 	elif alive:
 		# chwyt Mimika (MIMIC_PLAN.md M6): bez Pijawki `grabbed` daje tylko on — chwycony bije wręcz, koledzy strzelają albo ogłuszają
 		var held := _grabbed_player()
 		if held == _player:
-			add.call(Actions.fmt(tr("GRABBED — hit it ({melee}) to break free")), -1.0, UiTheme.DANGER)
+			_danger("hud.grab", Actions.fmt(tr("GRABBED — hit it ({melee}) to break free")))
 		elif held != null and bool(held.grab_ground):
-			add.call(tr("Teammate grabbed — shoot the Shalebreaker's head!"), -1.0, UiTheme.DANGER)       # chwyt spod ziemi (LUPACZ_PLAN.md L2)
+			_danger("hud.grab", tr("Teammate grabbed — shoot the Shalebreaker's head!"))       # chwyt spod ziemi (LUPACZ_PLAN.md L2)
 		elif held != null:
-			add.call(tr("Teammate grabbed — shoot the mimic!"), -1.0, UiTheme.DANGER)
+			_danger("hud.grab", tr("Teammate grabbed — shoot the mimic!"))
 	if tide_boss != null and alive:
 		if String(tide_boss.surge_state) == "warn":
-			add.call(tr("THE TIDE IS RISING — climb to the high catwalks!"), clampf(float(tide_boss._surge_t) / (float(tide_boss.SURGE_WARN) * Difficulty.m("boss_tide")), 0.0, 1.0), UiTheme.ACCENT)
+			_danger("hud.tide", tr("THE TIDE IS RISING — climb to the high catwalks!"), clampf(float(tide_boss._surge_t) / (float(tide_boss.SURGE_WARN) * Difficulty.m("boss_tide")), 0.0, 1.0))
 		else:
-			add.call(tr("FLOODED — stay on the high catwalks"), -1.0, UiTheme.DANGER)
+			_danger("hud.tide", tr("FLOODED — stay on the high catwalks"))
 	if _player != null and _player.dead:
 		if _player.revive_progress > 0.0:
 			add.call(tr("Being revived…"), _player.revive_progress, UiTheme.OK)
@@ -2411,7 +2415,10 @@ func _prompt_candidates() -> Array:
 		else:
 			add.call(tr("You're down — a teammate can revive you (bleeding out in %ds)") % ceili(_player.bleed_left), _player.bleed_left / _player.bleed_time(), UiTheme.DANGER)
 	if _player != null and Interact.is_target(_player) and _player.revive_hint() != "":
-		add.call(_player.revive_hint(), -1.0, UiTheme.OK)
+		var revive: Dictionary = Interact.current(self)
+		var progress := float(revive.get("prog", -1.0))
+		var left := float(_player._revive_time()) * (1.0 - maxf(0.0, progress))
+		add.call(_player.revive_hint() + "  ·  %.1f s" % left, progress, UiTheme.OK)
 	if _player != null and _player.gear_text != "":
 		# narzędzia (lewy Alt): apteczka, defibrylator, skaner — podpowiedź albo trwające użycie
 		add.call(_player.gear_text, _player.gear_progress, UiTheme.OK if _player.gear_progress > 0.0 else UiTheme.ACCENT)
@@ -2448,23 +2455,21 @@ func _prompt_candidates() -> Array:
 			add.call(tr("Easing the tape out of the rock…"), float(tz.tape_progress), UiTheme.OK)
 		else:
 			add.call(Actions.fmt(tr("Hold [{interact}]  Take the tape out by hand  (a pick would destroy it)")), -1.0, UiTheme.ACCENT)
-	var dz := _dig_prop_zone() if tz == null else null
+	var dz := _dig_prop_zone()
+	if dz != null and alive and bool(dz.local_warned):
+		_danger("hud.ceiling", tr("THE CEILING IS GIVING WAY — get out!"), -1.0, 85)
+	if tz != null:
+		dz = null
 	if dz != null and _player != null:
 		# zawał stropu i stemple (kopanie P2d): ostrzeżenie nad głową, stempel za deskę z zapasu drużyny albo złom. Stempel tylko jako cel
 		# interakcji (interact.gd — broń i ratowanie mają pierwszeństwo); samo ostrzeżenie zawsze.
 		var lvl_z := get_tree().get_first_node_in_group("level")
-		var warned := bool(dz.local_warned)
 		var prop_tgt := Interact.is_target(dz)
 		if bool(dz._prop_holding) and float(dz.prop_progress) > 0.0:
 			add.call(tr("Wedging a prop…  ·  loud"), float(dz.prop_progress), UiTheme.OK)
 		elif String(dz.local_prop) == "ok" and prop_tgt:
 			var pcost := (tr("boards: %d") % int(lvl_z.plank_stock)) if int(lvl_z.plank_stock) > 0 else (tr("%d scrap") % int(dz.PROP_SCRAP))
-			if warned:
-				add.call(Actions.fmt(tr("THE CEILING IS GIVING WAY — hold [{interact}]  Prop it  (%s)")) % pcost, -1.0, UiTheme.DANGER)
-			else:
-				add.call(Actions.fmt(tr("Wide ceiling — hold [{interact}]  Prop it  (loud · %s)")) % pcost, -1.0, UiTheme.ACCENT)
-		elif warned:
-			add.call(tr("THE CEILING IS GIVING WAY — get out!") + ("  " + tr("(no boards or scrap for a prop)") if String(dz.local_prop) == "nomat" else ""), -1.0, UiTheme.DANGER)
+			add.call(Actions.fmt(tr("Wide ceiling — hold [{interact}]  Prop it  (loud · %s)")) % pcost, -1.0, UiTheme.ACCENT)
 		elif String(dz.local_prop) == "nomat" and prop_tgt:
 			add.call(tr("Wide ceiling — no boards for a prop (break crates, or carry %d scrap)") % int(dz.PROP_SCRAP), -1.0, UiTheme.MUTED)
 	if _player != null and _player.weapons.inspect_item != null:

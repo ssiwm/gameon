@@ -639,8 +639,7 @@ func interact_hint(me: Node2D) -> Dictionary:
 	return {"text": text, "col": UiTheme.ACCENT}
 
 ## Oferta [E] (interact.gd): broń w zasięgu ręki. Odległość jak w level.gd `weapon_item_near` (najbliższa broń wygrywa), przy gablocie —
-## od wspólnego punktu interakcji. Broń zablokowana (kryjówka, nie kupiona) zostaje celem — [E] odmawia z komunikatem — ale znacznik
-## jest szary.
+## od wspólnego punktu interakcji. Zablokowany przedmiot można oglądać. Gablotę można otworzyć niezależnie od blokady wiersza.
 func interact_offer(me: Node2D) -> Dictionary:
 	if kind != "weapon" or me.dead or is_queued_for_deletion() or not in_reach(me):
 		return {}
@@ -659,7 +658,8 @@ func interact_offer(me: Node2D) -> Dictionary:
 				break
 	var lvl := _level()
 	var o := Interact.offer(self, me, Interact.Kind.PRESS, Interact.P_WEAPON, true, box, -1.0, point.distance_to(hand))
-	o["muted"] = lvl != null and lvl.is_locked_item(self)
+	o["ok"] = has_meta("cabinet") or lvl == null or not lvl.is_locked_item(self)
+	o["muted"] = not o["ok"]
 	o["fit"] = not has_meta("cab_x")                        # gablota: znacznik na szafie, nie na broni w środku
 	# znacznik celu (INTERACT_KEY_PLAN.md): drugi klawisz [H] przy przypisanych oględzinach; pad Classic — oględziny przytrzymaniem [B].
 	# Gablota bez [H]: [E] i [H] otwierają przy niej ten sam panel (weapon_controller.gd `_cabinet_start`), para byłaby dublem.

@@ -24,7 +24,7 @@ var local_in_range := false         ## lokalny człowiek stoi przy otworze, w kt
 var local_reason := ""              ## level.gd `nail_reason` dla podpowiedzi: ok / blocked / nomat
 
 var _holding := false               ## to, co ten peer ostatnio zgłosił serwerowi
-var _workers := {}                  ## serwer: nazwa gracza -> true
+var _workers := {}                  ## serwer: nazwa gracza → uzgodniony koszt w złomie (0 = deska)
 var _noise_acc := 0.0
 var _sync_t := 0.0
 var _sent := -1.0
@@ -59,7 +59,12 @@ func interact_hint(_me: Node2D) -> Dictionary:
 func interact_offer(me: Node2D) -> Dictionary:
 	if me.dead or not _in_reach(me.global_position) or local_reason in ["", "full", "invalid"]:
 		return {}
-	return Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_WORK, local_reason == "ok", Rect2(global_position + Vector2(-10.0, -32.0), Vector2(20.0, 32.0)), progress)
+	var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_WORK, local_reason == "ok", Rect2(global_position + Vector2(-10.0, -32.0), Vector2(20.0, 32.0)), progress)
+	o["cost"] = _cost()
+	return o
+
+func _cost() -> int:
+	return 0 if get_parent().plank_stock > 0 else int(get_parent().NAIL_SCRAP)
 
 func _in_reach(p: Vector2, mult := 1.0) -> bool:
 	return absf(p.x - global_position.x) <= REACH_X * mult and absf(p.y - global_position.y) <= REACH_Y * mult
@@ -82,29 +87,32 @@ func _update_local() -> void:
 	local_reason = String(get_parent().nail_reason(wall_name)) if near else ""
 	local_in_range = near and local_reason != "full" and local_reason != "invalid"
 	var want: bool = local_in_range and local_reason == "ok" and Interact.held(self)    # pierwszeństwo rozstrzyga interact.gd
+	var cost := _cost()
+	if want and cost != int(Interact.current(self).get("cost", -1)):
+		want = false
 	if want == _holding:
 		return
 	_holding = want
 	if NoiseMgr.is_server():
-		_set_worker(NoiseMgr.local_id(), want)
+		_set_worker(NoiseMgr.local_id(), want, cost)
 	else:
-		_work_rpc.rpc_id(1, want)
+		_work_rpc.rpc_id(1, want, cost)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _work_rpc(on: bool) -> void:
+func _work_rpc(on: bool, cost: int) -> void:
 	if multiplayer.is_server():
-		_set_worker(multiplayer.get_remote_sender_id(), on)
+		_set_worker(multiplayer.get_remote_sender_id(), on, cost)
 
-func _set_worker(peer_id: int, on: bool) -> void:
+func _set_worker(peer_id: int, on: bool, cost: int) -> void:
 	if on:
-		_workers[str(peer_id)] = true
+		_workers[str(peer_id)] = cost
 	else:
 		_workers.erase(str(peer_id))
 
 ## Test i bot: serwer traktuje gracza `peer_id` jak trzymającego [E] (dalej sprawdza zasięg i życie).
 func force_worker(peer_id: int, on: bool) -> void:
 	if NoiseMgr.is_server():
-		_set_worker(peer_id, on)
+		_set_worker(peer_id, on, _cost())
 
 func _process(delta: float) -> void:
 	# stukanie młotka u każdego peera: postęp rośnie (u klienta skokami co SYNC_INTERVAL, więc z krótkim zapasem)
@@ -135,7 +143,7 @@ func _physics_process(delta: float) -> void:
 			NoiseMgr.add_noise(_noise_acc, global_position + Vector2(0, -14), "barricade")
 			_noise_acc = 0.0
 		if progress >= 1.0:
-			lvl.nail_board(wall_name)
+			lvl.nail_board(wall_name, int(_workers.values()[0]))
 			progress = 0.0
 	elif progress > 0.0:
 		progress = 0.0                                   # puszczony klawisz albo brak desek: deska przepada
@@ -154,8 +162,10 @@ func _validate_workers() -> void:
 	for p in get_tree().get_nodes_in_group("players"):
 		if not p.dead and not p.is_queued_for_deletion() and _in_reach(p.global_position, 1.4):
 			alive[String(p.name)] = true
+	var cost := _cost()
+	var available := String(get_parent().nail_reason(wall_name)) == "ok"
 	for k in _workers.keys():
-		if not alive.has(k):
+		if not alive.has(k) or not available or int(_workers[k]) != cost:
 			_workers.erase(k)
 
 ## Restart misji i punkt kontrolny (level.gd `_reset_breakables_rpc`): przerwana praca przepada.

@@ -115,9 +115,9 @@ func _run() -> void:
 			mi += 1
 		await get_tree().process_frame
 		t += get_process_delta_time()
-	_force({"prog": 0.99, "kind": Interact.Kind.HOLD})
+	_force({"prog": 0.99, "kind": Interact.Kind.HOLD, "gesture": 1})
 	await get_tree().process_frame
-	_force({"prog": -1.0, "kind": Interact.Kind.HOLD})                  # koniec przytrzymania → wybuch
+	_force({"prog": -1.0, "kind": Interact.Kind.HOLD, "gesture": 1, "complete": true})                  # koniec przytrzymania → wybuch
 	await _settle(0.06)
 	await _shot("07_burst")
 	await _wait(0.18)
@@ -167,7 +167,7 @@ func _weapon_states() -> void:
 	_force(pad.merged({"look": 0.15}))
 	await _settle(0.05)
 	await _shot("w07_pad_tap")
-	_force(pad.merged({"look": -1.0}))
+	_force(pad.merged({"look": -1.0, "tapped": true}))
 	await _settle(0.07)
 	await _shot("w08_pad_tap_take")
 	await _wait(0.8)
@@ -182,9 +182,9 @@ func _weapon_states() -> void:
 			si += 1
 		await get_tree().process_frame
 		t += get_process_delta_time()
-	_force(pad.merged({"look": 0.99}))
+	_force(pad.merged({"look": 0.99, "gesture": 2}))
 	await get_tree().process_frame
-	_force(pad.merged({"look": -1.0}))                                # oględziny otwarte → wybuch
+	_force(pad.merged({"look": -1.0, "gesture": 2, "complete": true}))    # oględziny otwarte → wybuch
 	await _settle(0.06)
 	await _shot("w11_pad_burst")
 	await _wait(1.0)

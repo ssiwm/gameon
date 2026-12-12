@@ -199,6 +199,7 @@ func _set_open(on: bool, v: int) -> void:
 	if on:
 		progress = 1.0
 	if on and not was:
+		Interact.complete(self, Interact.P_WORK)
 		Audio.play_variant_at("door", 2, global_position, Audio.BUS_WORLD, 0.0, 0.7)
 		Audio.play_at("scrap_pickup", global_position, Audio.BUS_WORLD, -2.0)
 		Feel.shake(1.5 if _local_human() != null and _in_reach(_local_human().global_position, 3.0) else 0.0)

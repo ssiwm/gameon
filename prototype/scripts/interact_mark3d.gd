@@ -217,7 +217,6 @@ class MarkKey:
 	var glitch := 0.0                          ## s zakłócenia
 	var press := 0.0                           ## s wciśnięcia
 	var heat := 0.0                            ## wygładzony postęp przytrzymania
-	var last_prog := -1.0                      ## postęp drutu z poprzedniej klatki (koniec przytrzymania → wybuch)
 	var state := "ok"                          ## ok / muted / hold
 
 static var _glow_sh: Shader
@@ -236,7 +235,7 @@ var _t := 0.0
 var _shown_t := 0.0                           ## s od pojawienia się (wskakiwanie)
 var _burst := -1.0                            ## s od początku wybuchu (< 0 — bez wybuchu)
 var _burst_pos := Vector3.ZERO
-var _look_last := -1.0                        ## przytrzymanie [B] (pad Classic) z poprzedniej klatki — puszczenie przed czasem = naciśnięcie
+var _gesture := -1
 var _shade: MeshInstance3D
 var _burst_mi: MeshInstance3D
 
@@ -358,7 +357,7 @@ static func look_ring(look: float) -> float:
 ## oględziny przytrzymaniem [B]), `show` — czy znacznik może być widoczny, `calm` — bez efektów („Reduce effects”), `fit` — rzut
 ## modeli celu (`project_box`), `pressed` — w tej klatce wciśnięto [E] / [B], `pressed_alt` — [H], `look` — przytrzymanie [B] na padzie
 ## Classic (weapon_controller.pad_look_progress).
-func tick(delta: float, node: Node, offer: Dictionary, show: bool, calm: bool, fit := Rect2(), pressed := false, pressed_alt := false, look := -1.0) -> void:
+func tick(delta: float, node: Node, offer: Dictionary, show: bool, calm: bool, fit := Rect2(), pressed := false, pressed_alt := false, look := -1.0, completed := -1, tapped := false) -> void:
 	_t += delta
 	var box: Rect2 = (fit if fit.size != Vector2.ZERO else offer.get("box", Rect2())) if node != null else Rect2()
 	var want := show and node != null and box.size != Vector2.ZERO
@@ -370,10 +369,12 @@ func tick(delta: float, node: Node, offer: Dictionary, show: bool, calm: bool, f
 	var glitch_e := pressed and bool(offer.get("muted", false)) and not alt_hold
 	if alt_hold:
 		prog = look_ring(look)
-		if _look_last >= 0.0 and look < 0.0 and _look_last < 1.0 and keys[0].last_prog < 0.9:
-			press_e = true                                            # krótkie [B]: wzięcie broni
-			glitch_e = bool(offer.get("muted", false))
-	_look_last = look if alt_hold else -1.0
+		press_e = tapped
+		glitch_e = tapped and bool(offer.get("muted", false))
+	# Potwierdzenie dotyczy poprzednio wyświetlonej czynności, zanim zmieni się położenie klawisza.
+	if completed >= 0 and completed == _gesture and visible and keys[0].root.visible:
+		_start_burst(keys[0].root.global_position, 1.0)
+	_gesture = int(offer.get("gesture", -1))
 	if node != target:
 		target = node
 		_dwell = 0.0
@@ -388,17 +389,14 @@ func tick(delta: float, node: Node, offer: Dictionary, show: bool, calm: bool, f
 			_shown_t += delta
 	else:
 		alpha = move_toward(alpha, 0.0, delta / FADE_S)
-	var was_visible := visible
-	visible = alpha > 0.001
-	# koniec przytrzymania: drut był prawie pełny, a w tej klatce zniknął (cel skończony, zdjęty, oględziny otwarte) — wybuch w miejscu klawisza
-	for k in keys:
-		var kk := k as MarkKey
-		var kp := prog if kk == keys[0] else -1.0
-		if kk.last_prog >= 0.9 and kp < 0.0 and was_visible and kk.root.visible:
-			_start_burst(kk.root.global_position, 1.0)
-		kk.last_prog = kp
+	# Kamera oględzin i utrata celu chowają klawisz. Jego potwierdzenie jest osobnym dzieckiem tego węzła.
 	_tick_burst(delta, calm)
-	if not visible or box.size == Vector2.ZERO:
+	var key_visible := alpha > 0.001 and box.size != Vector2.ZERO
+	visible = key_visible or _burst_mi.visible
+	_shade.visible = key_visible
+	keys[0].root.visible = key_visible
+	if not key_visible:
+		keys[1].root.visible = false
 		state = "burst" if _burst >= 0.0 else "hidden"
 		return
 	# położenie: punkt w płaszczyźnie gry przesunięty po promieniu z oka do MODEL_Z_M przed płaszczyzną — na ekranie zostaje na miejscu

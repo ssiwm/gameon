@@ -208,7 +208,9 @@ func run() -> void:
 	level.spawn_item("weapon", 0, player.global_position + Vector2(0, -8))
 	var wc: Node = player.weapons
 	check("broń obok postaci", wc.nearby_weapon_item() != null)
+	# Łup dodano po wyborze celu w tej klatce. Jak w grze, odczyt wejścia następuje w kolejnej klatce fizyki.
 	Input.action_press("inspect_weapon")
+	await physics_frame
 	wc._tick_inspect()
 	check("H otwiera oględziny", wc.inspect_item != null)
 	Input.action_release("inspect_weapon")

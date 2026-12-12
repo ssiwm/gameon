@@ -315,6 +315,17 @@ MB=$(grep -a -o "\[MIMIC-NET\] client map=z1_m2 slot=Corpse[0-9]* seed=[0-9]* ly
 grep -a -q "\[MIMIC-NET\] client grabbed=true" "$LOG/mimic_b.log" && ok "dołączający przeszukuje Mimika — chwyt dochodzi do klienta (M6)" || fail "chwyt Mimika nie doszedł do klienta: $(grep -a "\[MIMIC-NET\]" "$LOG/mimic_b.log")"
 grep -a -q "\[MIMIC-NET\] host grabs=1" "$LOG/mimic_host.log" && ok "host: jeden chwyt z przebrania" || fail "host: brak chwytu $(grep -a "\[MIMIC-NET\]" "$LOG/mimic_host.log")"
 
+echo "== ratowanie, ostatnia deska i rozłączenie =="
+godot --headless --path . -- --host --mission=z1_m2 --nobot --port=8987 --revivenet --autoquit=90 >"$LOG/revive_host.log" 2>&1 &
+HOST=$!
+sleep 4
+godot --headless --path . -- --join=127.0.0.1 --nobot --port=8987 --revivenet --autoquit=75 >"$LOG/revive_client.log" 2>&1 || rc=1
+wait "$HOST" || rc=1
+for side in host client; do
+	grep -a -qF "[REVIVE-NET] ==== PASS" "$LOG/revive_$side.log" && ok "ratowanie $side" || fail "ratowanie $side"
+done
+grep -a -qF "[REVIVE-NET] PASS dwóch graczy" "$LOG/revive_host.log" || fail "brak wspólnej pracy nad barykadą"
+
 echo "== Mimik — powalony kolega =="
 # MIMIC_PLAN.md M9: host kładzie Mimika `Y` 1.2 jako powalonego kolegę (wymuszone `--mimicdowned=1` — w co-op losowanie z ziarna); klient
 # widzi go leżącego z plakietką powalonego (stan z replikowanego `_sp`), dostaje podpowiedź podnoszenia, podnosi [E] i serwer go chwyta.

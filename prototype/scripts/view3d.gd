@@ -10281,7 +10281,18 @@ func _sync_interact_mark(delta: float) -> void:
 		look = float(ekey_force.get("look", look))
 		ekey_force.erase("pressed")                            # naciśnięcie trwa jedną klatkę
 		ekey_force.erase("pressed_alt")
-	_imark.tick(delta, tgt, off, show, Settings.reduce_fx, fit, pressed, pressed_alt, look)
+	var tapped := false
+	if me != null and me.get("weapons") != null:
+		tapped = tgt != null and me.weapons.pad_tapped == tgt
+		me.weapons.pad_tapped = null
+	var completed := Interact.take_completion()
+	if not Settings.interact_mark:
+		completed = -1
+	if ekey_force.erase("complete"):
+		completed = int(off.get("gesture", -1))
+	if ekey_force.erase("tapped"):
+		tapped = true
+	_imark.tick(delta, tgt, off, show, Settings.reduce_fx, fit, pressed, pressed_alt, look, completed, tapped)
 
 ## Ramka znacznika z bryły celu: rzut jego modeli 3D z oka kamery na płaszczyznę gry (interact_mark3d.gd `project_box`), więc ramka obejmuje
 ## to, co widać na ekranie, także sejf i meble w głębi. Modele celu to przedmioty HD jego poddrzewa (`_items`: sejf, generator, tablica
