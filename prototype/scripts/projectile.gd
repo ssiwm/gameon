@@ -56,6 +56,7 @@ var shooter_id := 1
 var authoritative := true
 var direction := Vector2.RIGHT
 var origin := Vector2.ZERO          ## punkt wylotu (smuga nie sięga za lufę)
+var flown := 0.0                    ## px przebyte do ostatniego odbicia (głębokość pocisku w widoku 3D, view3d.gd `_shot_z`)
 
 var _def: RefCounted
 var _vel := Vector2.ZERO
@@ -334,6 +335,7 @@ func _ricochet(p: Vector2, n: Vector2) -> bool:
 	direction = out
 	_vel = out * _vel.length() * RICOCHET_SPEED
 	global_position = p + n * 0.5
+	flown += origin.distance_to(global_position)
 	origin = global_position                                    # smuga nie sięga za punkt odbicia
 	rotation = _vel.angle()
 	_skip.clear()
@@ -457,9 +459,9 @@ func _near_miss(a: Vector2, b: Vector2) -> void:
 func is_fast() -> bool:
 	return float(_def.speed) >= FAST_PX and float(_def.homing) <= 0.0 and float(_def.gravity) <= 0.0 and not bool(_def.sticks)
 
-## Długość smugi w punkcie `at` (px): prędkość × TRACER_SEC, ale nie dalej niż do wylotu.
+## Długość smugi w punkcie `at` (px): prędkość × TRACER_SEC (rakieta: `tracer_len` — płomień silnika), ale nie dalej niż do wylotu.
 func tracer_len_at(at: Vector2) -> float:
-	return minf(float(_def.speed) * TRACER_SEC, at.distance_to(origin))
+	return minf(float(_def.speed) * TRACER_SEC if is_fast() else float(_def.tracer_len), at.distance_to(origin))
 
 func _finish(at: Vector2) -> void:
 	if not _done and _seg_from != Vector2.INF:
