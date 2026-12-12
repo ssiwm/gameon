@@ -23,7 +23,7 @@ zamianie ADS z RT jest odrzucane, ponieważ strzał i krzyk działałyby równoc
   celowania, a nie surowego odczytu kontrolera nr 0.
 - Podparcie na strzelnicy ma osobne HOLD/TOGGLE, niezależne od skradania. Zmiana stanowiska/nakładka zeruje Toggle.
 
-## Cel interakcji [E] (1.7.843)
+## Cel interakcji [E] (1.7.844)
 
 Jedno naciśnięcie [E] (na padzie [B]) rozpoczyna jedną czynność. Pasek akcji i znacznik 3D wskazują ten sam cel.
 Przy nowym wyborze `scripts/interact.gd` uwzględnia kolejno dostępność, priorytet i odległość. Gdy odległości

@@ -1695,6 +1695,13 @@ func _t_fast_bullets() -> void:
 		p.launch(id, Vector2.ZERO, Vector2.RIGHT, 1, false)
 		check("%s: wolny pocisk z własną bryłą, bez smugi kuli" % Weapons.def(id).name, not p.is_fast())
 		p.free()
+	# płomień rakiety rośnie od wylotu (do 1.7.842 miał stałe 1,15 m i tuż po strzale sięgał za plecy strzelca)
+	var rk := Projectile.new()
+	rk.launch(Weapons.SOKOL6, Vector2(100, 100), Vector2.RIGHT, 1, false)
+	var rl: float = Weapons.def(Weapons.SOKOL6).tracer_len
+	check("FALCON-6: płomień rakiety nie sięga za lufę (0 / 5 / %.0f px)" % rl, rk.tracer_len_at(Vector2(100, 100)) == 0.0
+		and absf(rk.tracer_len_at(Vector2(105, 100)) - 5.0) < 0.01 and absf(rk.tracer_len_at(Vector2(200, 100)) - rl) < 0.01)
+	rk.free()
 	# z bliska kula dolatuje do celu w pierwszej klatce lotu — trafienie i tak zostaje policzone
 	await _settle_player()
 	var e := await dummy(24.0)

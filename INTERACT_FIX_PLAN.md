@@ -1,6 +1,6 @@
 # Interakcje w Dead Air ’87 — jeden wybór od naciśnięcia do wyniku
 
-**Status na 12.12.2026 — wdrożone lokalnie w 1.7.843.** Pozostały próby ręczne.
+**Status na 12.12.2026 — wdrożone lokalnie w 1.7.844.** Pozostały próby ręczne.
 Analiza z 11.12.2026 dotyczyła wersji 1.7.840 (`8d8c8082`). Zmiany wprowadzono na bazie 1.7.842 (`f91311e6`) w Godocie 4.7.2.
 
 Kontynuacja [wyboru celu](docs/plans/INTERACT_PLAN.md) i [znacznika w świecie](INTERACT_KEY_PLAN.md).
@@ -36,7 +36,7 @@ Próby dotyczyły logiki lokalnej. Nie mierzą częstości zdarzeń w rozgrywce 
 | Otwarcie sejfu przy trzymanym E w zasięgu zwłok | Rozpoczyna się przeszukanie. Pierwotny test oczekiwał tego zachowania. | II |
 | Wyjście z zasięgu przy 93% przeszukania | Znacznik przechodzi w stan `burst`, choć `searched` pozostaje fałszywe. Widoczność efektu sprawdzić w oknie gry. | III |
 
-## Wyniki wdrożenia 1.7.843
+## Wyniki wdrożenia 1.7.844
 
 | Etap | Co sprawdzono | Wynik i ograniczenia |
 |---|---|---|

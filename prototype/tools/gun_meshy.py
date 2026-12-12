@@ -59,8 +59,10 @@ GUNS = {
             ("muzzle", [(841.0, INF, -INF, INF, -INF, INF)]),
             ("trigger", [(313.0, 337.0, -6.0, 6.0, -62.0, -33.0)]),
             ("bolt", [(452.0, 482.0, -INF, -14.0, -8.0, 25.0)]),
-            ("mag", [(374.0, 545.0, -INF, INF, -INF, -31.0)]),
-            ("stock", [(-INF, 242.0, -INF, INF, -INF, INF)]),
+            # bez odprysków sąsiadów: spód łoża (x 491–524, z do −36) i tylna krawędź chwytu (x 229–242, z poniżej −85) zostają w korpusie —
+            # inaczej odjeżdżały z magazynkiem i kolbą na ławie
+            ("mag", [(374.0, 488.0, -INF, INF, -INF, -31.0), (488.0, 545.0, -INF, INF, -INF, -38.0)]),
+            ("stock", [(-INF, 225.0, -INF, INF, -INF, INF), (225.0, 242.0, -INF, INF, -80.0, INF)]),
             ("front", [(535.0, 841.0, -INF, INF, -INF, INF)]),
         ],
         # wspólne bryły wariantów do dopasowania (komora z chwytem, bez magazynka, kolby i przodu)
@@ -219,6 +221,9 @@ GUNS = {
             # lufa z pasem, pierścieniem i muszką (krótki tubus ją zastępuje); spód żebrowania i pierścienia sięga −35,4 mm, nad obejmą
             # chwytu przedniego granica wyżej — obejma zostaje z chwytem
             ("tube", [(520.0, 585.0, -INF, INF, -37.0, INF), (585.0, 665.0, -INF, INF, -31.5, INF), (665.0, INF, -INF, INF, -37.0, INF)]),
+            # chwyt przedni trzyma się tylko obejmą na lufie: osobny węzeł — przy wymianie tubusu ława zdejmuje go najpierw (mount_job.gd HANGERS),
+            # w korpusie wisiałby w powietrzu
+            ("foregrip", [(584.0, 670.0, -INF, INF, -INF, -31.0)]),
         ],
         # dopasowanie: kolba, chwyt, rama z bębnem i kolimatorem, chwyt przedni (lufa i miejsce szybkoładowacza poza)
         "keep": [(0.0, 515.0, -60.0, 60.0, -170.0, 160.0), (585.0, 670.0, -30.0, 30.0, -170.0, -36.0)],
@@ -309,10 +314,16 @@ PARTS = {
     # SOKÓŁ-6: większy bęben (dalej krawędzią, oś wzdłuż lufy), dłuższy celownik nad szczerbinką, potrójna głowica salwy (rury puste — wylot z przodu).
     # Bęben i celownik z Meshy ok. 2× za duże (Ø 37 cm, celownik 54 cm) — zmniejszone wokół szyjki gniazda i montażu do ok. 1,2× i 1,3× bazy
     "f6_belt": {"base": "sokol6", "kind": "variant", "src": "f6_belt.glb", "comp": "mag", "hides": ["mag"], "mount": "frame",
-                "scale": (0.6, (470.0, 0.0, -32.0)), "boxes": [(396.0, 540.0, -INF, INF, -INF, -32.0)]},
+                "scale": (0.6, (470.0, 0.0, -32.0)), "boxes": [(396.0, 526.0, -INF, INF, -INF, -32.0), (526.0, 540.0, -INF, INF, -INF, -36.0)]},
     "f6_seeker": {"base": "sokol6", "kind": "variant", "src": "f6_seeker.glb", "comp": "optic", "hides": ["optic"], "mount": "frame",
-                  "scale": (0.7, (400.0, 0.0, 47.0)), "boxes": [(150.0, 505.0, -INF, INF, 47.0, INF), (505.0, 700.0, -INF, INF, 62.0, INF)],
-                  "cut": [("z", 62.0)]},
+                  # Meshy wzięło perspektywę obrazu dosłownie i wygięło przód celownika ku widzowi (obiektyw o 38°, reflektor o 32°) — `unbend`
+                  # prostuje oba na osi tubusu; obiektyw wyznacza oś do krawędzi oprawy, reflektor przy okazji 10% cieńszy (nie dotyka obiektywu)
+                  "unbend": [{"curve": ((482.0, -0.5), (554.0, -0.5), (620.0, -41.2)), "z": 90.0, "r": (31.0, 32.5), "pre": 28.0, "shrink": 0.9},
+                             {"curve": ((584.0, -1.2), (617.5, -1.2), (684.5, -54.8)), "z": 157.0, "r": (60.0, 60.0), "pre": 38.0}],
+                  # bryły po pomniejszeniu: okular nad grzbietem komory, montaż do samej szyny, przód nad szczerbinką (poniżej — resztki broni z wariantu)
+                  "scale": (0.7, (400.0, 0.0, 47.0)), "boxes": [(150.0, 360.0, -INF, INF, 57.0, INF), (360.0, 445.0, -INF, INF, 47.0, INF),
+                                                              (445.0, 455.0, -INF, INF, 57.0, INF), (455.0, 700.0, -INF, INF, 59.0, INF)],
+                  "cut": [("x", 360.0), ("x", 445.0), ("x", 455.0), ("z", 57.0), ("z", 59.0)]},
     "f6_salvo": {"base": "sokol6", "kind": "variant", "src": "f6_salvo.glb", "comp": "muzzle", "hides": ["muzzle"], "mount": "frame", "nose": "front"},
     # CIĘGNO-6: zapasowy harpun w zaczepach pod belką, druga para cięgien, grot z dwoma zadziorami (wylot na czubku)
     "c6_twin": {"base": "ciegno6", "kind": "variant", "src": "c6_twin.glb", "comp": "spare", "hides": [], "mount": "frame",
@@ -918,6 +929,52 @@ def write_json(path, g, rear):
         json.dump(info, f, indent=1)
 
 
+def unbend(ob, specs):
+    """Prostuje części wygięte w bok (Meshy rzeźbi skrót perspektywiczny z obrazu jako prawdziwe wygięcie). Każda: oś jako krzywa Béziera
+    „curve” ((x, y) początku z kierunkiem +X, punkt sterujący, środek czoła), wysokość osi „z”, promień części na początku i końcu „r”.
+    Punkt o długości s wzdłuż krzywej i odchyleniu d w bok trafia na (x0 + s, y0 + d); przekroje są potem centrowane (środek obrysu na osi),
+    od `pre` mm przed początkiem — bez uskoku. „shrink” — zwężenie przekroju. Następna część dostaje tylko punkty, których nie ruszyła poprzednia."""
+    v = verts(ob)
+    out = v.copy()
+    nrm = np.empty(len(v) * 3)
+    ob.data.vertices.foreach_get("normal", nrm)
+    nrm = nrm.reshape(-1, 3)
+    free = np.ones(len(v))                                                                 # ile z punktu zostało następnym częściom
+    for sp in specs:
+        p0, p1, p2 = (np.array(q) for q in sp["curve"])
+        t = np.linspace(0.0, 1.0, 600)[:, None]
+        c = p0 * (1 - t) ** 2 + p1 * 2 * t * (1 - t) + p2 * t ** 2
+        tan = (p1 - p0) * (1 - t) + (p2 - p1) * t
+        tan /= np.linalg.norm(tan, axis=1)[:, None]
+        arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))])
+        L = arc[-1]
+        near = np.nonzero((v[:, 0] > p0[0] - sp["pre"]) & (v[:, 0] < p2[0] + 90.0) & (np.abs(v[:, 2] - sp["z"]) < max(sp["r"]) + 6.0) & (free > 0.0))[0]
+        q = v[near, :2]
+        i = np.concatenate([np.argmin(((q[k:k + 20000, None, :] - c[None, ::3, :]) ** 2).sum(2), axis=1) * 3 for k in range(0, len(q), 20000)])
+        s = arc[i] + ((q - c[i]) * tan[i]).sum(1)
+        d = (q[:, 1] - c[i, 1]) * tan[i, 0] - (q[:, 0] - c[i, 0]) * tan[i, 1]
+        z = v[near, 2] - sp["z"]
+        rad = np.interp(s, [0.0, L], sp["r"])
+        shell = (np.abs(z) < 8.0) & (np.abs(d) < rad + 12.0) & (s < L + 6.0)               # obrys w połowie wysokości: środek każdego przekroju
+        bins = np.arange(-sp["pre"], L + 6.0, 4.0)
+        pts = [(b + 2.0, (d[m].min() + d[m].max()) * 0.5) for b in bins if (m := shell & (s >= b) & (s < b + 4.0)).sum() > 30]
+        bx, mid = np.array(pts).T
+        mid = np.convolve(np.pad(mid, 2, mode="edge"), np.ones(5) / 5.0, mode="valid")
+        off = np.interp(s, bx, mid) * np.clip((s + sp["pre"]) / 12.0, 0.0, 1.0)
+        dist = np.hypot(d - off, z)
+        w = np.clip((rad + 3.0 - dist) / 2.0, 0.0, 1.0) * (s < L + 6.0)                   # płynnie do zera tuż za obrysem (łączniki zostają)
+        side = (nrm[near, 1] * tan[i, 0] - nrm[near, 0] * tan[i, 1]) * (d - off) + nrm[near, 2] * z
+        w[(dist > rad - 1.0) & (side < 0.0)] = 0.0                                           # ściana zwrócona ku osi na obrysie = sąsiednia część
+        k = 1.0 - (1.0 - sp.get("shrink", 1.0)) * np.clip(s / (L * 0.35), 0.0, 1.0)
+        new = np.stack([p0[0] + s, p0[1] + (d - off) * k, sp["z"] + z * k], axis=1)
+        out[near] += (new - v[near]) * (w * free[near])[:, None]
+        free[near] *= 1.0 - w
+        wid = [round(float(np.ptp(d[shell & (s >= b) & (s < b + 4.0)])) * 0.5, 1) for b in bx - 2.0]
+        print("UNBEND", len(near), "L", round(float(L), 1), "mid", mid.round(1).tolist(), "half", wid)
+    ob.data.vertices.foreach_set("co", out.ravel())
+    ob.data.update()
+
+
 def build_part():
     p = PARTS[PART]
     g = GUNS[p["base"]]
@@ -940,6 +997,8 @@ def build_part():
         if p["src"] != g["src"]:
             # wspólne bryły do dopasowania: komora z chwytem (bez podzespołów wymienianych przez warianty)
             align_variant(high, bpts, g["keep"], p.get("s_range", (0.80, 1.21)), p.get("dx_range", (-150.0, 151.0)))
+        if "unbend" in p:
+            unbend(high, p["unbend"])
         if "scale" in p:                                                # powiększony podzespół bazy (np. większy bęben)
             k, piv = p["scale"]
             m = np.eye(4)

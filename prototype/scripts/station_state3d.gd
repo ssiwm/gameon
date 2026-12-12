@@ -967,7 +967,7 @@ func _place_preview() -> void:
 	n.name = "PreviewPart"
 	holder.add_child(n)
 	if GunModel.has_model(bench_preview):
-		n.basis = Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, -PI * 0.5)
+		n.basis = MountJob.flat_basis(_bounds(n).size)
 	var b := _bounds_in(n, holder)
 	var spot := _at(0, MOUNT_NEW)
 	n.position += Vector3(spot.x - b.position.x, spot.y + 0.004 - b.position.y, spot.z - b.end.z)

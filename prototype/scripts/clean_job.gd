@@ -22,7 +22,7 @@ const PHASE_ENDS := [CLEAN_STRIP, CLEAN_SCRUB, CLEAN_OIL, 1.0]           ## rozb
 const TOOL_SOUNDS := {"rod": ["clean_rod", 2], "brush": ["clean_brush", 3], "rag": ["clean_rag", 2]}
 const TOOL_GAP := 0.7
 ## Kolejność rozbiórki wg rodzaju podzespołu (nazwa po „__” albo gniazdo części): mniejsza — wcześniej. Spust zostaje w korpusie.
-const STRIP_RANK := {"feed": 0, "mag": 0, "tube": 0, "tank": 0, "action": 1, "bolt": 1, "pump": 1, "optic": 2, "muzzle": 3, "tip": 3,
+const STRIP_RANK := {"foregrip": -1, "feed": 0, "mag": 0, "tube": 0, "tank": 0, "action": 1, "bolt": 1, "pump": 1, "optic": 2, "muzzle": 3, "tip": 3,
 	"barrel": 4, "front": 4, "special": 5, "saddle": 5, "stock": 6, "grip": 6}
 const STRIP_FEED := ["feed", "mag", "tube", "tank"]
 const STRIP_ACTION := ["action", "bolt", "pump"]

@@ -2844,7 +2844,7 @@ func _mount_styles() -> void:
 			if not GunModel.has_model(id):
 				continue
 			var slot := String(part["slot"])
-			var style := String(MountJob.MOUNT_STYLE.get(slot, "default"))
+			var style := MountJob.style_of(key, slot)
 			var tag := "%s %s (%s)" % [key, id, style]
 			var gun := GunModel.build(key, [id], Char3D.gun_info(key)["muzzle"])
 			r.add_child(gun)
@@ -2861,6 +2861,10 @@ func _mount_styles() -> void:
 			var t := 0.0
 			var from_felt := false
 			var shrunk := false
+			var swing := 0.0                                                 # gwint: odchylenie środka części od osi, wokół której się wykręca
+			var tool_seen := false
+			var hung := mt.hangers.is_empty()                                # podzespół wiszący na części leży na filcu, gdy jej nie ma w gnieździe
+			var rest_xf := gun.transform
 			while not mt.done() and t < MountJob.WORLD_TIME + 0.3:
 				mt.tick(1.0 / 30.0)
 				t += 1.0 / 30.0
@@ -2871,6 +2875,25 @@ func _mount_styles() -> void:
 						shrunk = true
 					if not bool(it["old"]) and mt.phase() < MountJob.ON_FROM and mt.item_center(i).distance_to(it["rest"]) < 0.01:
 						from_felt = true
+					if style == "screw" and bool(it["old"]) and mt.phase() < MountJob.OFF_END * 0.7:
+						var c: Vector3 = gun.to_local(mt.item_center(i)) - (it["axis"] as Vector3)
+						var c0: Vector3 = (it["mid"] as Vector3) - (it["axis"] as Vector3)
+						swing = maxf(swing, absf(Vector2(c.y, c.z).length() - Vector2(c0.y, c0.z).length()))
+					var key_tool = it.get("wrench")
+					tool_seen = tool_seen or (key_tool != null and (key_tool as Node3D).visible)
+				tool_seen = tool_seen or (mt._punch != null and mt._punch.visible and mt._hammer.visible)
+				if not hung and mt.phase() > 0.3 and mt.phase() < 0.7:
+					hung = mt.hangers.all(func(h: Dictionary) -> bool:
+						return ((h["node"] as Node3D).global_transform * (h["center"] as Vector3)).distance_to(h["rest"]) < 0.005)
+			if swing > 0.004:
+				fails.append("%s: część wykręca się %.0f mm obok osi" % [tag, swing * 1000.0])
+			if style in ["screw", "punch"] and not tool_seen:
+				fails.append(tag + ": bez narzędzia")
+			if not hung:
+				fails.append(tag + ": podzespół na części wisi w powietrzu")
+			if not gun.transform.is_equal_approx(rest_xf) or mt.hangers.any(func(h: Dictionary) -> bool:
+					return (h["node"] as Node3D).position.distance_to(h["base"]) > 0.0005 or not (h["node"] as Node3D).basis.is_equal_approx(h["basis"])):
+				fails.append(tag + ": broń albo podzespół nie wróciły na miejsce")
 			if not mt.done() or t > MountJob.WORLD_TIME + 0.1:
 				fails.append("%s: koniec po %.2f s" % [tag, t])
 			if not from_felt:
@@ -2888,6 +2911,8 @@ func _mount_styles() -> void:
 						fails.append("%s: stara część nie leży na filcu (y %.3f)" % [tag, c.y])
 				elif (it["node"] as Node3D).position.distance_to(it["base"]) > 0.0005 or not (it["node"] as Node3D).basis.is_equal_approx(it["basis"]):
 					fails.append(tag + ": nowa część nie siedzi w gnieździe")
+			if key + "/" + slot in ["gniew4/barrel", "m83/barrel", "spread12/barrel"] and mt.hangers.is_empty():
+				fails.append(tag + ": brak podzespołu do zdjęcia przed częścią")
 			mt.dispose()
 			# pominięcie (klawisz / koniec czynności u kolegów): od razu do końca
 			var mt2 := MountTable.new()
