@@ -260,14 +260,14 @@ pod planszą. `MultiMesh` runa, kępek, dekali i kałuż wypełnia `Level3D.fill
 Test: `--collapseviewtest` (bez okna: `--view3dheadless` tworzy widok 3D i pogodę także w trybie headless); dev `--bgbefore` — tło z wierszy
 sprzed zawału (porównanie A/B).
 
-**Ile trwa wczytywanie i jak je mierzyć (1.7.842, `docs/plans/COLLAPSE_LOAD_PLAN.md`):** plansza w eksporcie Windows (i9-11900KF + RTX 3080,
-4K HIGH, kolejne uruchomienie): 1.1 16,5–16,7 s, 1.2 16,7–17,1 s, 1.3 15,7–16,0 s; ze źródeł o ok. 2 s więcej. Najwięcej zajmują pierwszy plan
-lasu (`front`, 1.1: 3,7 s) i modele wrogów (`warm0`: 2,1–3,6 s). **Pierwsze uruchomienie na nowym komputerze to ok. 70 s na 1.1**: sterownik
-karty kompiluje wtedy potoki wszystkich materiałów, z przerwami do 5–7 s. Pierwszy plan szuka pni lasu w indeksie po pasach x
+**Ile trwa wczytywanie i jak je mierzyć (1.7.846, `docs/plans/FIRST_LAUNCH_PLAN.md` E3):** plansza w eksporcie Windows (i9-11900KF + RTX 3080,
+4K HIGH, kolejne uruchomienie): 1.1 8,9–9,5 s, 1.2 9,6–10,0 s, 1.3 8,2–8,3 s, kryjówka 3,0–3,2 s; ze źródeł o ok. 1–2 s więcej. Najwięcej zajmują
+modele wrogów (`warm0`: 1,8–3,1 s) i pierwszy plan lasu (`front`, 1.1: 2,6 s). **Pierwsze wczytanie na nowym komputerze to ok. 30 s na każdej
+z misji i ok. 20 s w kryjówce**: sterownik karty kompiluje wtedy potoki wszystkich materiałów, z przerwami 4–7 s. Pierwszy plan szuka pni lasu w indeksie po pasach x
 (`Front3D._feet_index`), a nierówność podłoża liczy raz na węzeł siatki (`_plate_mesh`) — nowe próbki podłoża w pętli po `_feet` wydłużą
 wczytywanie. Pomiar: w oknie, z `override.cfg` na osobny katalog użytkownika, `--host --nobot --mission=ID --autoquit=65`, wiersz `[LOAD]`;
 pierwszy przebieg po zmianie shaderów albo eksporcie pominąć, `--verbose` podwaja czasy. Komputer testera odtwarza się pustym katalogiem
-użytkownika i plikiem exe (z paczką `.pck`) pod nową nazwą — sterownik trzyma pamięć osobno dla każdej nazwy. Od 1.7.845 (skóra bez SSS) te czasy są o ok. połowę krótsze; nowe punkty odniesienia po E3.
+użytkownika i plikiem exe (z paczką `.pck`) pod nową nazwą — sterownik trzyma pamięć osobno dla każdej nazwy.
 
 **Plansza wczytywania 2.0 (od 1.7.825, `load_curtain.gd`, START_FLOW_PLAN.md E2):** zamiast „LOADING…” — kanał radiowy misji: nagłówek
 („STREFA I · MISJA 2 / 4”, w kryjówce „STREFA I · BAZA”, w Nocnym dyżurze numer misji i modyfikatory), numer i nazwa mapy, pierwsze zdanie
@@ -278,7 +278,7 @@ wagi z pomiaru (`STEP_W`), do 60% budowa, do 97% rozgrzewka modeli, 100% = „SY
 (zdarzenie `load`: mapa, skąd, sekundy, 3 najdłuższe kroki, `after_ms` — wersja „po zawale”, od 1.7.845 `pipes` — potoki skompilowane pod planszą i `frame_ms` — najdłuższa klatka, od 1.7.846 `first` — karta dopiero przygotowywała obraz; to samo w wierszu `[LOAD]` na wyjściu), a pierwsza klatka menu — jako `boot.menu_s`; `tools/session_perf.py` pokazuje je
 w sekcji „Wczytywanie”. Dev: `--curtainshot=PLIK` — zrzut planszy, gdy postęp przekroczy 50%, i koniec (CI obok `--loadshot`).
 
-**Pierwsze uruchomienie (od 1.7.846, `gfx_ready.gd`, `FIRST_LAUNCH_PLAN.md` E2):** na nowym komputerze i po zmianie karty albo sterownika karta
+**Pierwsze uruchomienie (od 1.7.846, `gfx_ready.gd`, `docs/plans/FIRST_LAUNCH_PLAN.md` E2):** na nowym komputerze i po zmianie karty albo sterownika karta
 kompiluje shadery od zera, więc plansza w miejscu porady mówi „PIERWSZE URUCHOMIENIE” albo „NOWY STEROWNIK KARTY” (`LoadCurtain.PREP`, także
 przy wyłączonych poradach). `user://gfx_ready.cfg` pamięta kartę ze sterownikiem i wczytane mapy; misja po samej kryjówce to nadal pierwszy
 raz, gracz sprzed 1.7.846 z co najmniej 5 minutami gry komunikatu nie zobaczy. Przy takim wczytaniu świat pod planszą nie jest rysowany do

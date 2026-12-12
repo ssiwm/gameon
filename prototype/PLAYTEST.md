@@ -101,11 +101,13 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 - [ ] Wczytywanie mapy: plansza z kanałem radiowym misji (od 1.7.825) — ile trwa u testera (dziennik sesji: zdarzenie `load`,
       raport `tools/session_perf.py`, sekcja „Wczytywanie”) i czy Windows pokazuje „Nie odpowiada”. Od 1.7.399 świat buduje się krokami
       (najdłuższa klatka ok. 1–2 s na i9 + RTX 3080 zamiast 4–8 s), więc „Nie odpowiada” nie powinno się już pojawić. Punkt odniesienia
-      (eksport Windows 1.7.842, i9-11900KF + RTX 3080, `docs/plans/COLLAPSE_LOAD_PLAN.md` E4): menu po 7,2–7,4 s od startu procesu,
-      1.1 — 16,5–17,5 s przy kolejnych uruchomieniach, ale **ok. 70 s przy pierwszym na danym komputerze** (sterownik karty kompiluje shadery,
-      przerwy do 5–7 s, więc „Nie odpowiada” może mignąć; na słabszej karcie dłużej), kryjówka 8–10 s. Wyraźnie dłużej = zapisz sprzęt i dziennik.
+      (eksport Windows 1.7.846, i9-11900KF + RTX 3080, `docs/plans/FIRST_LAUNCH_PLAN.md` E3): menu po ok. 7 s od startu procesu, przy
+      kolejnych uruchomieniach 1.1 ok. 9 s, 1.2 ok. 10 s, 1.3 ok. 8 s, kryjówka ok. 3 s. **Pierwszy raz na danym komputerze: misja ok. 30 s,
+      kryjówka ok. 20 s** (sterownik karty kompiluje shadery, obraz staje na 4–7 s, więc „Nie odpowiada” może mignąć; na słabszym sprzęcie
+      dłużej). Wyraźnie dłużej = zapisz sprzęt i dziennik; w raporcie takie wczytania mają gwiazdkę przy mapie.
+- [ ] Czy przy pierwszym wczytaniu na planszy był komunikat „PIERWSZE URUCHOMIENIE” i czy tester go zauważył, czy myślał, że gra się zawiesiła?
 - [ ] Komputer, na którym gra jeszcze nie działała: przed sesją wejdź raz do 1.1, poczekaj na zejście planszy i zamknij grę z menu. Jeśli
-      tester instaluje grę sam, uprzedź go o minucie czekania za pierwszym razem i zapisz czas z dziennika.
+      tester instaluje grę sam, uprzedź go, że pierwsze wczytanie trwa do ok. minuty (mówi o tym też CZYTAJ.txt), i zapisz czas z dziennika.
 - [ ] Menu pauzy (Esc / P): ustawienia zapisują się po restarcie; Esc w lobby nic nie robi; w solo gra się zatrzymuje,
       w koopie idzie dalej.
 - [ ] Mikrofon: czułość LOW/MED/HIGH u kogoś z innym mikrofonem; „NO MIC" gdy brak urządzenia (ekran pierwszego startu pokazuje wtedy
