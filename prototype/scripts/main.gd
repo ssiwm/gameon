@@ -988,18 +988,22 @@ func _hit_net_step() -> void:
 			target.deliver_ff(target.global_position + Vector2(-40.0, -6.0), 1)
 		await _hit_net_seen(target, 3)
 		_hit_net_print("host mid", target)
-		for _i in 60:                                           # dołączający B
+		# Dołączający B: liczy się dopiero z pierwszą paczką jego stanu (wczytał mapę i rysuje). Sam start procesu potrafi trwać ok. 20 s —
+		# przy limicie 15 s host zadawał cios, zanim B wszedł do sesji, i B widział od razu seq=4 bez reakcji.
+		for _i in 360:
 			var humans := 0
 			for c in _players.get_children():
-				if not c.is_bot:
+				if not c.is_bot and (int(c.player_id) == me_id or c._synced):
 					humans += 1
 			if humans >= 3:
 				break
 			await get_tree().create_timer(0.25).timeout
-		await get_tree().create_timer(4.0).timeout
+		await get_tree().create_timer(2.0).timeout
 		target.deliver_hit(1, target.global_position + Vector2(25.0, -6.0), "stalker")
 		await _hit_net_seen(target, 4)
 		_hit_net_print("host post", target)
+		await get_tree().create_timer(4.0).timeout               # klienci wypisują swoje „post” i wychodzą pierwsi
+		get_tree().quit()
 		return
 	for _i in 60:
 		if int(target.hit_seq) >= 3 or role == "joiner":
@@ -1008,12 +1012,15 @@ func _hit_net_step() -> void:
 	if role == "client":
 		await get_tree().create_timer(0.5).timeout
 		_hit_net_print("client mid", target)
-	for _i in 160:
+	for _i in 400:
 		if int(target.hit_seq) >= 4:
 			break
 		await get_tree().create_timer(0.25).timeout
 	await get_tree().create_timer(0.4).timeout
 	_hit_net_print(role + " post", target)
+	if role == "client":
+		await get_tree().create_timer(2.0).timeout               # dołączający patrzy na tę postać — najpierw wychodzi on
+	get_tree().quit()
 
 ## Host czeka, aż paczka stanu klienta przyniesie trafienie nr `n`, i chwilę dłużej (`_track_hit` liczy reakcję w `_process`), zanim zada
 ## następne — ale nie krócej niż 1 s od zadania (po trafieniu klient jest chwilę nietykalny i odrzuciłby następne). Sam stały odstęp 1 s
