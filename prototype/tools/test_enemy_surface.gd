@@ -1,5 +1,5 @@
 extends SceneTree
-## Regresja prawdziwej geometrii: szczeliny UV, skinning szwów i dolne nogi.
+## Regresja prawdziwej geometrii: szczeliny UV, skinning szwów i dolne nogi; wagi podbrzusza i dłoni Łupacza (`_lupacz_skin`).
 ## Godot --headless --path prototype -s tools/test_enemy_surface.gd [-- --report=PLIK]
 const Enemy := preload("res://scripts/enemy3d.gd")
 ## Otwarte krawędzie: Wołek ma odtworzoną zamkniętą bryłę (`enemy_hero_mesh.py`). Rzeźnik v2 (Meshy, ANIM_QUALITY_PLAN.md A6c) to siatka
@@ -124,6 +124,57 @@ func _skin_gap(mi: MeshInstance3D, seams: Array) -> float:
 			else: maximum = maxf(maximum, reference.distance_to(position))
 	return maximum
 
+## Łupacz (rig_lupacz.py, 1.7.853): podbrzusze między łapami idzie z tułowiem, a dłoń przed nadgarstkiem z kością dłoni. Do 1.7.851
+## wierzchołki brzucha przy osi miały do 100% wagi kości łap (w chodzie, ataku i kuli skóra ciągnęła się za łapami w błony), a część
+## dłoni z pazurami szła z przedramieniem (grzbiet dłoni rozciągał się ×4–9 w chodzie). Siatka w metrach: x — przód, y — góra, z — bok.
+const LUPACZ_LEG_BONES := ["UpperArm", "Forearm", "Forepaw", "Thigh", "Shin", "Hindpaw"]
+
+func _lupacz_skin() -> void:
+	var e := Enemy.new()
+	root.add_child(e)
+	check("lupacz setup", e.setup("lupacz"))
+	var mi: MeshInstance3D = e.get("_mesh")
+	var sk: Skeleton3D = mi.get_node(mi.skeleton)
+	var belly_leg := 0.0
+	var belly_n := 0
+	var hand_paw := 0.0
+	var hand_min := 1.0
+	var hand_n := 0
+	for surface in mi.mesh.get_surface_count():
+		var arrays := mi.mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var per := bones.size() / vertices.size()
+		for i in vertices.size():
+			var v := vertices[i]
+			var belly := absf(v.z) < 0.07 and v.y < 0.22 and absf(v.x) < 0.36       # spód tułowia między łapami
+			var hand := absf(v.z) > 0.15 and v.y < 0.12 and v.x > 0.42               # przednia dłoń z pazurami przed nadgarstkiem
+			if not belly and not hand: continue
+			var leg := 0.0
+			var paw := 0.0
+			for influence in per:
+				var at := i * per + influence
+				var name := String(mi.skin.get_bind_name(bones[at]))
+				if name == "": name = String(sk.get_bone_name(mi.skin.get_bind_bone(bones[at])))
+				var base := name.get_slice(".", 0)
+				if base in LUPACZ_LEG_BONES: leg += weights[at]
+				if base == "Forepaw": paw += weights[at]
+			if belly:
+				belly_leg = maxf(belly_leg, leg)
+				belly_n += 1
+			else:
+				hand_paw += paw
+				hand_min = minf(hand_min, paw)
+				hand_n += 1
+	check("lupacz belly samples", belly_n > 100)
+	check("lupacz belly does not follow legs", belly_leg < 0.05)
+	check("lupacz hand samples", hand_n > 300)
+	check("lupacz hand follows the paw bone", hand_n > 0 and hand_min >= 0.6 and hand_paw / hand_n >= 0.9)
+	report["lupacz"] = {"belly_samples": belly_n, "belly_leg_weight_max": belly_leg, "hand_samples": hand_n,
+		"hand_paw_weight_mean": hand_paw / maxf(hand_n, 1), "hand_paw_weight_min": hand_min}
+	e.free()
+
 func _run() -> void:
 	for kind in BUDGET:
 		var e := Enemy.new()
@@ -142,6 +193,7 @@ func _run() -> void:
 				report[kind].poses[name] = gap
 				check(kind + " " + name + " seam gap <= 1 mm", is_finite(gap) and gap <= 0.001)
 		e.free()
+	_lupacz_skin()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--report="):
 			var file := FileAccess.open(arg.substr(9), FileAccess.WRITE)

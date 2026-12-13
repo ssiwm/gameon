@@ -165,6 +165,15 @@ func tick_awake(_delta: float) -> void:
 func holds_still() -> bool:
 	return false
 
+## Każdy peer: twarda bryła wroga dla graczy — [początek osi, koniec osi, promień] w px świata (`body_clash.gd`). Pusta: gracze przechodzą
+## przez niego jak dotąd. Wróg z bryłą należy do grupy „solid_bodies”.
+func solid_body() -> Array:
+	return []
+
+## Serwer, aktywny wróg, po decyzji o ruchu i tuż przed nim (przed grawitacją): ostatnia korekta `velocity` (odstęp od gracza).
+func before_slide(_delta: float) -> void:
+	pass
+
 ## Ruch narzucony przez zachowanie w łańcuchu decyzji (po zapowiedziach, przed pościgiem): rzut Ślepca, odskok Trzoska po ciosie; true = ustawił `velocity`.
 func drive(_delta: float, _target: Node2D, _speed: float) -> bool:
 	return false
@@ -221,6 +230,15 @@ func on_damaged() -> void:
 
 ## Wróg usłyszał hałas (po ustaleniu śladu `lead`, `dist` = słyszalna odległość po trasie, `amount` = głośność): szarża Ślepca.
 func on_heard_noise(_lead: Vector2, _dist: float, _amount: float) -> void:
+	pass
+
+## Czy cios ma szansę dosięgnąć celu `_target`, zanim zacznie się zamach. `near` — zwykła reguła odległości z `reach`. Łupacz liczy sam:
+## jego łapa sięga w jedną stronę i na kilka px (enemy_mole.gd).
+func reaches(_target: Node2D, near: bool) -> bool:
+	return near
+
+## Serwer: zamach na `_target` właśnie się zaczął (Łupacz ustala i zamraża kierunek ciosu).
+func begin_attack(_target: Node2D) -> void:
 	pass
 
 ## Czy wróg w ogóle bije w zwarciu (Kapłan jest tylko wsparciem: krzyk i leczenie).

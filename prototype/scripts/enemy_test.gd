@@ -66,6 +66,8 @@ func run(m: Node2D) -> void:
 	await _test_pack_morale()
 	await _test_windup_interrupt()
 	await _test_mole_swipe()
+	await _test_mole_strike()
+	await _test_mole_clash()
 	await _test_mole_shell()
 	await _test_mole_roll()
 	await _test_director()
@@ -2684,6 +2686,39 @@ func _test_mole_swipe() -> void:
 		for i in 90:
 			model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, -Mole.Dig.FLAT)
 		var down: float = model._tilt.basis.get_euler().z
+		# stopy na ścianie pod brzuchem (enemy_mole.gd `dig_floor`): ściana 9 px od środka ciała — model zsuwa się o 4 px wzdłuż swojej osi
+		# „w dół”; ściana bliżej niż stopy albo brak ściany (−1) — bez zsunięcia
+		var sinks: Array[Vector3] = []
+		for fl in [9.0, 3.0, -1.0]:
+			model.motion_context({"shell": 7, "dig_dir": Vector2(1.0, -1.0).normalized(), "dig_stroke": 0.3, "dig_n": 2, "dig_every": Mole.DIG_EVERY, "dig_floor": fl})
+			for i in 90:
+				model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, -Mole.Dig.FLAT)
+			sinks.append(model._tilt.transform * mid - mid)
+		var belly: Vector3 = model._tilt.basis * Vector3.DOWN
+		check("Łupacz: tunel — stopy na ścianie pod brzuchem: ściana 9 px → zsunięcie %.2f px wzdłuż osi „w dół” (%.2f), ściana 3 px %.2f px, bez ściany %.2f px" % [
+			sinks[0].length() / model.PX, sinks[0].normalized().dot(belly), sinks[1].length() / model.PX, sinks[2].length() / model.PX],
+			absf(sinks[0].length() / model.PX - 4.0) < 0.1 and sinks[0].normalized().dot(belly) > 0.99 and sinks[1].length() / model.PX < 0.05
+			and sinks[2].length() / model.PX < 0.05)
+		# spoczynek, chód i cios w wyrobisku (1.7.853): model leży na powierzchni pod ciałem albo przy ścianie, której się trzyma, zamiast
+		# wracać do poziomu; w ciosie staje dęba, więc pochyla się najwyżej o ATTACK_PITCH_MAX
+		var leans: Array[float] = []
+		var rest_sink := 0.0
+		var clips: Array[String] = []
+		for cs in [["idle", {"surf": Vector2(1.0, -1.0).normalized()}, 0], ["walk", {"surf": Vector2(1.0, 1.0).normalized()}, 0],
+				["special", {"dig_dir": Vector2(0.5, -0.866), "cling": true}, -Mole.Dig.CLING], ["windup", {"surf": Vector2(1.0, -1.0).normalized(), "winding": true, "windup_duration": 0.6, "windup_remaining": 0.3}, 0]]:
+			var ctx: Dictionary = (cs[1] as Dictionary).duplicate()
+			ctx.merge({"shell": 7, "dig_floor": 9.0})
+			for i in 90:
+				model.motion_context(ctx)
+				model.pose(1.0 / 60.0, String(cs[0]), false, Color.WHITE, 0.0, 1, true, 0.0, int(cs[2]))
+			leans.append(model._tilt.basis.get_euler().z)
+			clips.append(String(model._ap.assigned_animation))
+			if rest_sink == 0.0:
+				rest_sink = (model._tilt.transform * mid - mid).length() / model.PX
+		check("Łupacz: wyrobisko — spoczynek na zboczu %.2f rad (zsunięcie %.2f px), chód w dół %.2f, przy ścianie %.2f (klip %s), cios %.2f" % [
+			leans[0], rest_sink, leans[1], leans[2], clips[2], leans[3]],
+			absf(leans[0] - PI * 0.25) < 0.02 and absf(rest_sink - 4.0) < 0.1 and absf(leans[1] + PI * 0.25) < 0.02 and absf(leans[2] - PI / 3.0) < 0.03
+			and clips == (["idle", "walk", "idle", "attack"] as Array[String]) and absf(leans[3] - 0.7) < 0.02)
 		model.motion_context({"shell": 7})
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 		check("Łupacz: tunel — przechył do osi (45° w górę %.2f rad), obrót wokół środka ciała, grabnięcie w chwili ciosu (klatka %.2f cyklu), pchnięcie wzdłuż osi (%.3f m), klip w rytmie pazura (+%.3f s), wygładzanie (%.2f → 0), szyb w dół do granicy (%.2f), potem spoczynek" % [
@@ -2746,6 +2781,186 @@ func _test_mole_swipe() -> void:
 	player._invuln = 0.0
 	player.velocity = Vector2.ZERO
 	player.set_physics_process(true)
+	await get_tree().physics_frame
+
+## Cios Łupacza trafia tylko to, czego dotyka łapa (1.7.853, enemy_mole.gd `strike`): zamach z bliska, potem gracz przesuwa się tuż przed
+## klatką kontaktu. Pozycje „obok łapy” raniły do 1.7.852 (reguła 22,5 px w bok i 18 px w pionie). Widok wychyla się i wypada tam, gdzie
+## serwer sprawdza łapę, a migawka niesie kierunek ciosu do klientów.
+func _test_mole_strike() -> void:
+	var Mole: GDScript = EnemyDefs.Mole
+	var pos := Vector2(FAR_X + 28400.0, -7200.0)
+	var floor_body := _floor(pos.x - 60.0, pos.x + 60.0, pos.y)
+	var saved_pos := player.global_position
+	var saved_hp := int(player.hp)
+	player.set_physics_process(false)
+	var e := _spawn("lupacz", pos)
+	e.set_physics_process(false)
+	e.active = true
+	await get_tree().physics_frame
+	var far: Array[String] = []
+	for side: float in [1.0, -1.0]:
+		for cs in [[19.5, 0.0, false], [17.0, 0.0, true], [16.0, 0.0, true], [14.0, -12.0, true], [13.0, -17.0, false]]:
+			_mole_reset(e)
+			player.global_position = pos + Vector2(side * float(cs[0]), float(cs[1]))
+			e._try_begin_attack(player)
+			if (e._windup > 0.0) != bool(cs[2]):
+				far.append("%s: zamach %s" % [player.global_position - pos, e._windup > 0.0])
+	check("Łupacz/cios: zamach zaczyna się tylko z odległości, z której łapa dosięgnie", far.is_empty(), "; ".join(far))
+	var bad: Array[String] = []
+	for side: float in [1.0, -1.0]:
+		# [przesunięcie stóp gracza w chwili kontaktu, trafia]
+		for cs in [[Vector2(16.0, 0.0), true], [Vector2(19.0, 0.0), true], [Vector2(20.5, 0.0), false], [Vector2(22.4, 0.0), false],
+				[Vector2(16.0, -5.0), true], [Vector2(16.0, -10.0), false], [Vector2(14.0, -17.0), false], [Vector2(0.0, -14.0), false], [Vector2(-12.0, 0.0), false]]:
+			_mole_reset(e)
+			player.global_position = pos + Vector2(side * 16.0, 0.0)
+			e._try_begin_attack(player)
+			player.hp = 5
+			player._invuln = 0.0
+			var off: Vector2 = cs[0]
+			player.global_position = pos + Vector2(side * off.x, off.y)
+			e._tick_server(e._windup + 0.0001)
+			if (int(player.hp) < 5) != bool(cs[1]):
+				bad.append("%s %s: %s" % [side, off, "trafił" if int(player.hp) < 5 else "chybił"])
+	check("Łupacz/cios: rani przy dotyku łapy, chybia w powietrzu (krok w tył, skok, nad grzbietem, za plecami)", bad.is_empty(), "; ".join(bad))
+	# kierunek: na równym poziomo, do gracza wyżej w górę; zostaje do końca podparcia, także gdy cel się przesunie
+	_mole_reset(e)
+	player.global_position = pos + Vector2(16.0, 0.0)
+	e._try_begin_attack(player)
+	var flat_dir: Vector2 = e._beh.strike_dir
+	_mole_reset(e)
+	player.global_position = pos + Vector2(14.0, -12.0)
+	e._try_begin_attack(player)
+	var up_dir: Vector2 = e._beh.strike_dir
+	var bits: int = e._beh.net_bits()
+	player.global_position = pos + Vector2(40.0, 0.0)
+	e._tick_server(e._windup + 0.0001)
+	var kept: Vector2 = e._beh.strike_dir
+	var info: Dictionary = e.view_info()
+	e._beh.apply_net_bits(bits)
+	var net: Vector2 = e._beh.view_dir
+	e._beh.tick_prelude(Mole.RECOVERY + 0.01)
+	check("Łupacz/cios: kierunek na równym %s, do gracza wyżej %.2f rad, stały do końca podparcia, w migawce z dokładnością %.3f rad" % [flat_dir, up_dir.angle(), absf(net.angle_to(up_dir))],
+		flat_dir.is_equal_approx(Vector2.RIGHT) and up_dir.angle() < -0.3 and kept == up_dir and absf(net.angle_to(up_dir)) < 0.013
+		and (info.get("strike", Vector2.ZERO) as Vector2).is_equal_approx(up_dir) and e._beh.strike_dir == Vector2.ZERO)
+	# ściana i deski między łapą a graczem zatrzymują cios
+	var wall := _block(pos + Vector2(10.5, -14.0), Vector2(1.0, 28.0))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var through: bool = e._beh._paw_hits(_at(pos + Vector2(16.0, 0.0)), Vector2.RIGHT, Mole.STRIKE_REACH)
+	wall.queue_free()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	check("Łupacz/cios: nie przechodzi przez ścianę", not through and e._beh._paw_hits(_at(pos + Vector2(16.0, 0.0)), Vector2.RIGHT, Mole.STRIKE_REACH))
+	# widok: wychylenie w kierunku ciosu i wypad do ciała gracza w klatce kontaktu
+	var model := preload("res://scripts/enemy3d.gd").new()
+	level.add_child(model)
+	if model.setup("lupacz"):
+		var mid := Vector3(0.0, 5.0 * model.PX, 0.0)
+		var outs: Array[float] = []
+		var pitch := 0.0
+		for cs in [[Vector2.RIGHT, INF], [Vector2.RIGHT, 1.0], [up_dir, INF]]:
+			model._dig_shown = false
+			for i in 49:
+				model.motion_context({"shell": 7, "strike": cs[0], "clash_gap": cs[1], "winding": true, "windup_duration": 0.8, "windup_remaining": 0.8 * (1.0 - i / 48.0)})
+				model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+			outs.append((model._tilt.transform * mid - mid).length() / model.PX)
+			pitch = model._tilt.basis.get_euler().z
+		check("Łupacz/cios: wypad modelu w klatce kontaktu %.1f px w pustkę, %.1f px do gracza 1 px przed bryłą, wychylenie %.2f rad" % [outs[0], outs[1], pitch],
+			absf(outs[0] - Mole.STRIKE_LUNGE) < 0.1 and outs[1] > 3.0 and outs[1] < 4.5 and absf(pitch + up_dir.angle()) < 0.08)
+	model.queue_free()
+	e.queue_free()
+	floor_body.queue_free()
+	player.global_position = saved_pos
+	player.hp = saved_hp
+	player._invuln = 0.0
+	player.velocity = Vector2.ZERO
+	player.set_physics_process(true)
+	await get_tree().physics_frame
+
+func _at(feet: Vector2) -> Node2D:
+	player.global_position = feet
+	return player
+
+func _mole_reset(e: CharacterBody2D) -> void:
+	e._cd = 0.0
+	e._windup = 0.0
+	e._windup_target = null
+	e.winding = false
+	e._stagger = 0.0
+	e.velocity = Vector2.ZERO
+	e._beh.tick_prelude(10.0)
+
+## Styk ciał (1.7.853, body_clash.gd): Łupacz staje przed stojącym graczem i bije stamtąd; biegnący gracz zatrzymuje się na pancerzu, a kto
+## napiera, przeciska się; kto spadnie na grzbiet, zsuwa się z niego. Prawdziwy ruch obu stron (klawiatura, `move_and_slide`).
+func _test_mole_clash() -> void:
+	var pos := Vector2(FAR_X + 28800.0, -7200.0)
+	var floor_body := _floor(pos.x - 260.0, pos.x + 260.0, pos.y)
+	var saved_pos := player.global_position
+	var saved_hp := int(player.hp)
+	player.hp = 5
+	player.velocity = Vector2.ZERO
+	var e := _spawn("lupacz", pos)
+	e._beh.roll_on = false
+	# 1. Łupacz dochodzi do stojącego gracza
+	player.global_position = pos + Vector2(60.0, 0.0)
+	player._invuln = 100.0
+	player.set_physics_process(true)
+	e._lead_at(player.global_position)
+	e.wake("test")
+	var gap := INF
+	var swings := 0
+	for i in 420:
+		await get_tree().physics_frame
+		player._invuln = 100.0
+		gap = minf(gap, float(e._beh._clash_hit()[0]))
+		if e.visual_attack_seq > swings:
+			swings = e.visual_attack_seq
+		if swings >= 2:
+			break
+	check("Łupacz/kolizja: staje przed graczem (najmniejszy odstęp %.1f px) i stamtąd bije (%d ciosy)" % [gap, swings], gap > -0.6 and swings >= 2)
+	# 2. gracz biegnie na śpiącego
+	e.set_physics_process(false)
+	e._windup = 0.0
+	e.winding = false
+	e.global_position = pos
+	player.global_position = pos + Vector2(-70.0, 0.0)
+	player.velocity = Vector2.ZERO
+	var deep := INF
+	var stop_t := 0.0
+	var t := 0.0
+	var passed := -1.0
+	Input.action_press("move_right")
+	while t < 4.0 and passed < 0.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		var g := float(e._beh._clash_hit()[0])
+		if player.global_position.x < pos.x - 12.0:
+			if stop_t < 0.2:
+				deep = minf(deep, g)                         # potem napierający zaczyna się przeciskać (player.gd CLASH_PRESS)
+			if g < 1.0:
+				stop_t += get_physics_process_delta_time()
+		if player.global_position.x > pos.x + 16.0:
+			passed = t
+	Input.action_release("move_right")
+	check("Łupacz/kolizja: biegnący gracz zatrzymuje się na pancerzu (%.2f s, odstęp %.1f px), napierający przeciska się (%.2f s)" % [stop_t, deep, passed],
+		stop_t > 0.2 and deep > -0.6 and passed > 0.0)
+	# 3. gracz spada na grzbiet
+	player.global_position = pos + Vector2(2.0, -50.0)
+	player.velocity = Vector2.ZERO
+	var rode := 0
+	for i in 150:
+		await get_tree().physics_frame
+		if player._on_shell:
+			rode += 1
+	var away := absf(player.global_position.x - pos.x)
+	check("Łupacz/kolizja: gracz, który spadł na grzbiet (%d tików na pancerzu), zsuwa się obok (%.0f px) i staje na ziemi" % [rode, away],
+		rode > 3 and away > 12.0 and player.is_on_floor() and absf(player.global_position.y - pos.y) < 1.0)
+	e.queue_free()
+	floor_body.queue_free()
+	player.global_position = saved_pos
+	player.hp = saved_hp
+	player._invuln = 0.0
+	player.velocity = Vector2.ZERO
 	await get_tree().physics_frame
 
 ## Skorupa Łupacza (1.7.681): trzy płyty łupka zjadają kule (×0,3 dla płyty, nic dla ciała), płyta od strony strzelca, rozbita odsłania

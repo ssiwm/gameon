@@ -27,7 +27,7 @@ Referencja dla skilla `blender`. Zamiast pisać nowy skrypt `bpy` od zera, spraw
 | `prep_enemy3d.py` | Główny pipeline wszystkich wrogów (Tripo/Meshy/TRELLIS, `--only=...`, `--uvkeep`, `--hero`, `--anim`) | `python prototype/tools/prep_enemy3d.py [--only=wolek,slepiec]` | Uruchamia Blendera w tle; sprawdza budżet trójkątów i tekstur per rodzaj |
 | `rig_trellis.py` | Automatyczny rig 23 kości Mixamo (lub `--preset=crawler`, `--joints`, `--claws`, `--attach`) na statycznej siatce Meshy/TRELLIS | `blender -b --factory-startup -P prototype/tools/rig_trellis.py -- ...` | Wynik trafia do `art_src/enemies_f4/*_rig.glb` |
 | `rig_secondary.py` | Dokłada kości wtórnego ruchu (łańcuchy Kapłana / Rzeźnika) | `blender -b --factory-startup -P prototype/tools/rig_secondary.py -- ...` | Test: `test_enemy_springs.gd` |
-| `rig_lupacz.py` | Szkielet i zwijanie pancernej kuli Łupacza | `blender -b --factory-startup -P prototype/tools/rig_lupacz.py -- ...` | Test: `--enemytest`, `audit_enemy_assets.gd` |
+| `rig_lupacz.py` | Szkielet i zwijanie pancernej kuli Łupacza | `blender -b --factory-startup -P prototype/tools/rig_lupacz.py -- ...` | Test: `--enemytest`, `audit_enemy_assets.gd`, `test_enemy_surface.gd` (wagi podbrzusza i dłoni) |
 | `enemy_hero_mesh.py`, `enemy_mesh_repair.py` | Moduły pomocnicze: odbudowa powierzchni hero (Wołek), spawanie szwów UV, normalizacja maks. 4 wag | importowane przez `prep_enemy3d.py` | Test: `test_enemy_surface.gd`, `audit_enemy_assets.gd` |
 
 ## Bronie (`art/char3d/gun_*.glb`)

@@ -157,7 +157,7 @@ nie widziały skały, którą zatrzymywało się ciało (narożniki na ramce okn
 przy każdym ciosie (10,9 px/s zamiast 18), a zmiana celu zrzucała z szybu o 46–59 px.
 
 - **§1 Kąt.** Jeden kierunek ciągły (`tun_dir`) od środka ciała do celu, obracany najwyżej 2,4 rad/s. Ta histereza sprawia, że nowy cel
-  nie zrywa wspinaczki. Pazur tnie kapsułę wzdłuż osi (promień 9 px, 16 px przed środek ciała; `DigZone.tunnel_work` / `claw_tunnel`, ten sam
+  nie zrywa wspinaczki. Pazur tnie tunel wzdłuż osi (promień 9 px, płaskie czoło 16 px przed środkiem ciała, od 1.7.853; `DigZone.tunnel_work` / `claw_tunnel`, ten sam
   `_dig_rpc` z odcinkiem). Przy kopaniu poziomym oś jest 4 px nad środkiem, więc dno wypada równo ze stopami; od 45° oś przechodzi przez
   środek. Ciało 13 × 10 mieści się w tunelu pod każdym kątem. Sonda pracy patrzy na te same narożniki co cięcie, z pasmem brzegu włącznie.
   Przed litą skałą mapy, pierścieniem strefy i rdzeniem taśmy wybiera obejście ±15…±90°.
@@ -172,8 +172,8 @@ przy każdym ciosie (10,9 px/s zamiast 18), a zmiana celu zrzucała z szybu o 46
   | 0,9 s | inny kierunek |
   | 1,6 s | cofnięcie 0,3 s po wydrążonej drodze |
   | 2,6 s, albo 3 s bez zbliżenia do celu | graf nawigacji na 2 s |
-- **§3 Tempo.** Rytm pazura 0,25 s (15 taktów, było 20). Skała i żyła potrzebują dwóch ciosów, ziemia i żwir jednego. Kapsuła sięga 25 px
-  przed środek, więc geometria nie ogranicza ruchu w skale. Narożnik, który już jest powietrzem albo leży poza kapsułą, wymaga ciosu
+- **§3 Tempo.** Rytm pazura 0,25 s (15 taktów, było 20). Skała i żyła potrzebują dwóch ciosów, ziemia i żwir jednego. W chwili ciosu skała stoi 10,5 px
+  przed środkiem ciała, tuż przed pazurami (do 1.7.852 kapsuła sięgała 25 px i znikała ziemia daleko przed pyskiem). Narożnik, który już jest powietrzem albo leży poza tunelem, wymaga ciosu
   dopiero przy różnicy gęstości od 32 (`TRIM_MIN`). Bez tego gotowy tunel ścinał co cios pasmo brzegu.
 - **§4a Przebicie i przechył** (część naprawy, dozwolona przy R0). Cios, który otworzyłby grunt pod stopami gracza stojącego na skale strefy,
   czeka na zapowiedź chwytu: 1 s × trudność, efekt `gwarn`, czyli pęknięcie, drapanie, drgania kamery i napis. Ta sama zapowiedź nie wraca
@@ -196,6 +196,19 @@ przy każdym ciosie (10,9 px/s zamiast 18), a zmiana celu zrzucała z szybu o 46
   - Ślad za brzegiem strefy (z `--soak` 8 razy): pierścień nietknięty, Łupacz nigdy w skale, oddaje ruch po 4,8–8,0 s (okno 9 s).
 
   K3c sprawdza kapsułę wokół ciała i przebicie z zamkniętej komory do gracza na wierzchu w ≤ 12 s, a `--enemytest` przechył i fazę klipu.
+- **§6 Ściana, kolizja, cios** (1.7.853, po przeglądzie obrazu przed shortem; naprawa, bez wyjątku od R0):
+  - *Na ścianie.* Model leży na skale pod brzuchem (`dig_floor`, `_feel_surface`) w kopaniu, spoczynku, chodzie i ciosie. Po kopaniu
+    w stromym tunelu trzyma się ściany (`Dig.CLING`), a na zboczu od 45° nie zjeżdża, także we śnie (`_claws`; schodzi najwyżej 40 px/s).
+  - *Kolizja z graczem* (`body_clash.gd`). Wrogowie i gracze nie mają kolizji fizycznej, a sztywna klinowałaby gracza w wykopie. Obie strony
+    liczą więc ten sam styk kapsuły Łupacza z prostokątem gracza. Serwer zatrzymuje Łupacza 1 px przed graczem. Właściciel postaci zatrzymuje
+    ją na pancerzu, po 0,25 s napierania przeciska (42 px/s), a z grzbietu zsuwa. Łupacz cofa się tylko przed graczem, który stoi w nim
+    0,3 s i nie ma dokąd ustąpić.
+  - *Cios.* Serwer sprawdza łapę, nie odległość stóp. Kierunek (`strike_dir`) ustala się na początku zamachu: wzdłuż podłoża albo ściany,
+    najwyżej 0,9 rad ku celowi. Trafia kapsuła do 14,7 px od środka ciała (łapa 11,2 + wypad 6 − 2,5 px od brzegu prostokąta gracza do
+    widocznej nogi). Zamach zaczyna się od 12,5 px. Widok wychyla się i wypada tak samo (enemy3d.gd `_strike_lean`), a klient dostaje
+    kierunek w bitach osi tunelu. W szybie bije, wisząc na pazurach (`_grip_strike`).
+  - *Testy.* `--enemytest`: „Łupacz/cios” (dotyk rani; krok w tył, skok, ściana — nie) i „Łupacz/kolizja” (prawdziwy ruch obu stron).
+    `--digonly=routes`: spoczynek przy 30–90° bez zjazdu.
 - Szczegółowa diagnoza i pomiary: `reports/lupacz_diagnostyka/PLAN_LUPACZ.md` (poza repozytorium).
 
 ## 5. Kolejność i PR-y
@@ -249,6 +262,7 @@ przy każdym ciosie (10,9 px/s zamiast 18), a zmiana celu zrzucała z szybu o 46
 - `prototype/scripts/player.gd` — drganie przy lądowaniu, poza chwytu w gruncie (stan już replikowany: `grabbed`).
 - `prototype/scripts/dig_zone.gd` — `force_warn()`, zawał na Łupaczu (D6); L6: kapsuła tunelu (`tunnel_work`, `claw_tunnel`), etap ciosu pazura.
 - `prototype/scripts/enemy_bruiser.gd` — wydzielenie `_run_clear` / `charge_through` do wspólnego użytku (bez zmiany zachowania Wołka).
+- `prototype/scripts/body_clash.gd` — styk gracza z twardym ciałem wroga (§6).
 - `prototype/scripts/enemy3d.gd`, `char3d.gd` — poza chwytu, toczenie, wynurzenie do połowy, pęknięcia gruntu.
 - `prototype/tools/rig_lupacz.py` — klipy `grab`, `curl`, `belly_up`.
 - `prototype/tools/bake_sfx.py`, `bake_hybrid.py` — `mole_grab`, `shell_curl`, `shell_roll_loop` (synteza + nagrania do odsłuchu).

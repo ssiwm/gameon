@@ -51,8 +51,11 @@ VARIANTS = {
         'hind': [(-.37,.21,.35),(-.20,.25,.20),(-.30,.25,.075),(-.14,.26,.03)],
         'axis': [(-.90,'TailEnd'),(-.68,'Tail'),(-.42,'Hips'),(-.15,'Spine'),(.20,'Chest'),(.48,'Neck'),(.66,'Head')],
         'tail_clamp': (.30, -.55),
-        'limb': {'lateral': (.10,.24), 'low': (.24,.40), 'x_in': (-.60,-.46), 'x_out': (.70,.80), 'front_mix': (-.04,.08),
-                 'upper_front': (.13,.30), 'upper_hind': (.12,.30), 'wrist_front': .40, 'wrist_hind': -.30, 'paw_z': (.05,.13), 'paw_x': (.10,.04)},
+        # podbrzusze z tułowiem (1.7.853, z przekrojów siatki): łapa tylko w swoim paśmie x (`x_in`–`hind_x` tylna, `front_x`–`x_out`
+        # przednia) i od wewnętrznej krawędzi łapy w y (`lateral`), pod spodem bez względu na y tylko stopy poniżej `sole_z`; wpływ łapy
+        # rośnie od krawędzi skorupy na drodze `shell_fade`; podział między kości łapy z odległości od jej odcinków (`split_k`)
+        'limb': {'lateral': (.11,.18), 'low': (.24,.40), 'x_in': (-.60,-.46), 'x_out': (.70,.80), 'hind_x': (-.10,.00), 'front_x': (.04,.16),
+                 'sole_z': (.11,.15), 'shell_fade': .08, 'split_k': 8},
         'reach': .62, 'stride': .75, 'plates': True,
         # skorupa: ciemny, chłodny łupek (jasność < SHELL_V albo niebieskawy odcień) nad krawędzią `skirt` i przed szyją;
         # grzbiet ponad `top` zawsze; podział na płyty po x (zad | środek | kark)
@@ -208,24 +211,71 @@ def body_weights(x,z):
     return {'Head':1.0}
 
 L = V['limb']
+
+shell_dist = None
+if 'shell_fade' in L and shell_vertices:
+    # Odległość po krawędziach siatki od skorupy (jednostki źródła): skóra tuż pod krawędzią płyt idzie z tułowiem jak skorupa, a łapa
+    # przejmuje ją dopiero w `shell_fade` — do 1.7.851 krawędź skorupy nad ramieniem graniczyła ze skórą ramienia i w chodzie
+    # rozciągała się z 8 do ponad 100 mm (bark za przednią łapą), w kopaniu do 160 mm.
+    import numpy as np
+    co = np.array([v.co[:] for v in body.data.vertices]) / UNIT
+    ed = np.array([e.vertices[:] for e in body.data.edges])
+    length = np.linalg.norm(co[ed[:, 0]] - co[ed[:, 1]], axis=1)
+    shell_dist = np.full(len(co), np.inf)
+    shell_dist[list(shell_vertices)] = 0.0
+    for _ in range(200):
+        before = shell_dist.copy()
+        np.minimum.at(shell_dist, ed[:, 0], shell_dist[ed[:, 1]] + length)
+        np.minimum.at(shell_dist, ed[:, 1], shell_dist[ed[:, 0]] + length)
+        if np.array_equal(before, shell_dist):
+            break
+
+def limb_split(points, p, k):
+    """Udziały kości łapy (górna, dolna, stopa) z odwrotności odległości punktu od trzech odcinków łańcucha (jednostki źródła)."""
+    inv = []
+    for a, b in zip(points, points[1:]):
+        a, b = Vector(a), Vector(b)
+        ab = b - a
+        t = max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
+        inv.append(1.0 / max((a + ab * t - p).length, .01) ** k)
+    total = sum(inv)
+    return tuple(v / total for v in inv)
+
 for vertex in body.data.vertices:
     x,y,z=vertex.co / UNIT
     side='R' if y<0 else 'L'
     lateral=ramp(abs(y),*L['lateral'])
     low=1-ramp(z,*L['low'])
-    limb=low*(lateral+(1-lateral)*(1-ramp(z,.15,.34)))
-    limb*=ramp(x,*L['x_in'])*(1-ramp(x,*L['x_out']))
+    if 'sole_z' in L:
+        # Spód tułowia (podbrzusze, pachwiny, pierś pod szyją) i boki między łapami idą z kręgosłupem. Do 1.7.851 dolny próg z
+        # (.15–.34) dawał wierzchołkom brzucha przy osi ~93% wagi podudzi i przedramion, rozdzielonych na lewą i prawą łapę: w chodzie,
+        # ataku i kuli skóra brzucha ciągnęła się za łapami w błony (rozciąganie krawędzi do ×16–43).
+        limb=low*(lateral+(1-lateral)*(1-ramp(z,*L['sole_z'])))
+        hind_w=ramp(x,*L['x_in'])*(1-ramp(x,*L['hind_x']))
+        front_w=ramp(x,*L['front_x'])*(1-ramp(x,*L['x_out']))
+    else:
+        limb=low*(lateral+(1-lateral)*(1-ramp(z,.15,.34)))
+        limb*=ramp(x,*L['x_in'])*(1-ramp(x,*L['x_out']))
+        front_w=ramp(x,*L['front_mix'])
+        hind_w=1-front_w
     if vertex.index in shell_vertices:
         limb=0.0                                     # skorupa jest sztywna z tułowiem — krawędź nad łapą nie idzie za łapą
-    front_mix=ramp(x,*L['front_mix'])
-    weights={k:v*(1-limb) for k,v in body_weights(x,z).items()}
-    for front, influence in [(True,limb*front_mix),(False,limb*(1-front_mix))]:
+    elif shell_dist is not None:
+        limb*=ramp(float(shell_dist[vertex.index]),0.0,L['shell_fade'])
+    weights={k:v*(1-limb*(front_w+hind_w)) for k,v in body_weights(x,z).items()}
+    for front, influence in [(True,limb*front_w),(False,limb*hind_w)]:
         if influence < .0001: continue
         names = ('UpperArm','Forearm','Forepaw') if front else ('Thigh','Shin','Hindpaw')
-        wrist = L['wrist_front'] if front else L['wrist_hind']
-        upper=ramp(z,*(L['upper_front'] if front else L['upper_hind']))
-        paw=(1-ramp(z,*L['paw_z']))*ramp(x,wrist-L['paw_x'][0],wrist+L['paw_x'][1])
-        for n,w in zip(names,(upper,(1-upper)*(1-paw),(1-upper)*paw)):
+        if 'split_k' in L:
+            # Podział między kości łapy wg odległości od jej odcinków (bark–łokieć, łokieć–nadgarstek, nadgarstek–pazur): grzbiet dłoni
+            # przed nadgarstkiem idzie z dłonią, a nie z przedramieniem (dawny podział po z ciągnął go za przedramieniem — ×4–9 w chodzie).
+            split = limb_split(V['front'] if front else V['hind'], Vector((x, abs(y), z)), L['split_k'])
+        else:
+            wrist = L['wrist_front'] if front else L['wrist_hind']
+            upper=ramp(z,*(L['upper_front'] if front else L['upper_hind']))
+            paw=(1-ramp(z,*L['paw_z']))*ramp(x,wrist-L['paw_x'][0],wrist+L['paw_x'][1])
+            split = (upper,(1-upper)*(1-paw),(1-upper)*paw)
+        for n,w in zip(names,split):
             weights[n+'.'+side]=influence*w
     keep=sorted([(v,k) for k,v in weights.items() if v>.00001], reverse=True)[:4]
     total=sum(v for v,k in keep)
@@ -311,7 +361,10 @@ ATTACK_BRACE_PAW = [
 DIG_FRAMES = 16
 # Kopanie w pościgu (enemy_mole.gd): pętla dwóch pociągnięć — przednie łapy na zmianę sięgają w przód na wysokość piersi
 # i grabią skałę w dół i pod siebie. Faza łapy, potem pozycja (przód, góra) i pochylenie pazurów w stopniach.
-DIG_PAW = [(0, (-.06, .02, 4)), (.30, (.36, .25, -32)), (.42, (.40, .21, -24)), (.70, (.06, .03, 16)), (1, (-.06, .02, 4))]
+# Cios w grze pada w fazie DIG_HIT (enemy3d.gd DIG_RAKE): łapa wyprostowana, barki wysunięte, łeb schowany pod nią — pazury są wtedy
+# najdalej z całego ciała i sięgają czoła skały (enemy_mole.gd TUN_FACE). Do 1.7.851 barki cofały się w tej fazie, a pazury nie wychodziły przed ryj.
+DIG_PAW = [(0, (-.06, .02, 4)), (.30, (.46, .33, -26)), (.42, (.58, .27, -12)), (.70, (.06, .03, 16)), (1, (-.06, .02, 4))]
+DIG_HIT = .42
 
 CURL_FRAMES = 14                                     # 0,58 s przy 24 kl./s — zapowiedź kuli trwa 0,6 s (enemy_mole.gd ROLL_WINDUP)
 CURL_LIFT = .10                                      # podniesienie bioder w kłębku: zwinięty ryj nie wchodzi w podłoże
@@ -362,13 +415,16 @@ def build_pose(action,t):
         tail_yaw = -.65 * chest_yaw
     elif action=='dig':
         stroke=math.sin(2*TAU*t)
-        dx=.035+.025*stroke
+        hit=math.cos(2*TAU*(t-DIG_HIT))                  # 1 w chwili ciosu (dwa na pętlę)
+        side=math.cos(TAU*(t-DIG_HIT))                   # 1 — cios prawą łapą, -1 — lewą: bark idzie za łapą
+        dx=.06+.06*hit
         dz=-.045+.012*stroke
         pelvis_pitch=-3
         chest_pitch=11+3.5*stroke
+        chest_yaw=14*side
         chest_roll=6*math.sin(TAU*t)
-        head_pitch=15+4*stroke
-        head_yaw=-5*math.sin(TAU*t)
+        head_pitch=17+4*hit
+        head_yaw=-.7*chest_yaw
         tail_yaw=7*math.sin(TAU*t+.6)
     elif action=='curl':
         # Pancerna kula (LUPACZ_PLAN.md L4): w 0,6 s zapowiedzi zwija się w kłębek — ryj pod brzuch, zad i ogon pod siebie, łapy
