@@ -25,7 +25,7 @@ zamianie ADS z RT jest odrzucane, ponieważ strzał i krzyk działałyby równoc
 
 ## Cel interakcji [E] (1.7.844)
 
-Jedno naciśnięcie [E] (na padzie [B]) rozpoczyna jedną czynność. Pasek akcji i znacznik 3D wskazują ten sam cel.
+Jedno naciśnięcie [E] (na padzie [B]) rozpoczyna jedną czynność. Pasek akcji i znacznik nad obiektem wskazują ten sam cel.
 Przy nowym wyborze `scripts/interact.gd` uwzględnia kolejno dostępność, priorytet i odległość. Gdy odległości
 różnią się o mniej niż 4 px przy tym samym priorytecie, wygrywa strona, w którą patrzy postać.
 
@@ -50,6 +50,8 @@ różnią się o mniej niż 4 px przy tym samym priorytecie, wygrywa strona, w k
 - Znacznik celu: ciemny krążek z literą [E] nad obiektem, jak klawisz w pasku akcji. Blady okrąg dookoła oznacza przytrzymanie i wypełnia
   się postępem; przygaszony krążek — akcja niemożliwa (brak desek, broń zablokowana). Przy broni obok [H] (oględziny; przy gablocie sam [E] — [E] i [H] otwierają ten sam panel); na padzie krążek pokazuje
   przycisk pada. Opcja „Interaction highlight” w menu pauzy; „Reduce effects” wyłącza ruch znacznika.
+- Pasek akcji (od 1.7.848) pokazuje jedną rzecz naraz, w tej kolejności: ratowanie, narzędzie w użyciu, pompowanie drezyny, cel [E],
+  oględziny i broń na ziemi, kopanie, drzwi, ewakuacja, stempel, drezyna obok, komunikat ładowarki, opis wybranego narzędzia (lewy Alt).
 - Pad bez przycisku oględzin (Classic): krótkie [B] bierze broń, przytrzymanie [B] 0,4 s otwiera oględziny. Podpowiedź pokazuje
   „Hold [B]  Inspect”, a bez żadnego przypisania pomija oględziny (bez „[—]”). Oba gesty dotyczą przedmiotu
   wskazanego w chwili wciśnięcia. Gdy przedmiot zniknie, gest zostaje anulowany.

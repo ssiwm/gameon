@@ -1,7 +1,7 @@
 extends Node
-## Test headless paska akcji (INTERACT_FIX_PLAN.md, hud.gd `_prompt_candidates` / `_drive_prompt`):
+## Test headless paska akcji (hud.gd `_prompt_candidates` / `_drive_prompt`):
 ##
-##   godot --headless --path . -- --host --mission=z1_m2 --actionbartest --autoquit=60
+##   godot --headless --path . -- --host --mission=z1_m2 --actionbartest --autoquit=90
 ##
 ## Wybrane narzędzie (apteczka, defibrylator, skaner, zestaw czyszczący) nie zasłania opisu generatora ani broni na ziemi; jego opis wraca, gdy
 ## przed graczem nic nie ma, i ustępuje ładowarce. Narzędzie w użyciu wygrywa z celem. Skończona i porzucona czynność znika z paska od razu,

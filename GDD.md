@@ -121,6 +121,8 @@ wadze bliższego. Trzymane [E] zostaje przy tym, co się zaczęło. Nad wybranym
 (od 1.7.847, `INTERACT_KEY_PLAN.md`), taki sam jak klawisz w pasku akcji: przy przytrzymaniu dookoła rośnie okrągły pasek postępu, który na
 końcu rozchodzi się i gaśnie; przygaszony, gdy akcja jest niemożliwa (naciśnięcie daje czerwoną obwódkę). Przy broni obok stoi [H]
 (oględziny; przy gablocie sam [E], bo oba klawisze otwierają ten sam panel), na padzie Classic przytrzymanie [B] wypełnia pasek w 0,4 s. Opcja „Interaction highlight” w menu pauzy.
+Pasek akcji nad bronią opisuje to, co jest przed graczem; opis wybranego narzędzia (apteczka, defibrylator, skaner, zestaw czyszczący)
+pokazuje się dopiero, gdy nie ma tam nic innego (od 1.7.848).
 Ping drużyny i radio z pierwotnego projektu nie są zaimplementowane.
 
 **Ruch:** bieg, sprint, kucanie (hałas 0), wspinaczka po drabinach, chwyt krawędzi, unik w bok (i-frames 0.2 s), spadanie z platform.
