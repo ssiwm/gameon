@@ -52,6 +52,8 @@ różnią się o mniej niż 4 px przy tym samym priorytecie, wygrywa strona, w k
   przycisk pada. Opcja „Interaction highlight” w menu pauzy; „Reduce effects” wyłącza ruch znacznika.
 - Pasek akcji (od 1.7.848) pokazuje jedną rzecz naraz, w tej kolejności: ratowanie, narzędzie w użyciu, pompowanie drezyny, cel [E],
   oględziny i broń na ziemi, kopanie, drzwi, ewakuacja, stempel, drezyna obok, komunikat ładowarki, opis wybranego narzędzia (lewy Alt).
+- Kolor okręgu i paska (od 1.7.850): zielony — pracujesz Ty, bursztynowy — kolega, szary — postęp się cofa. Generator, sejf i stempel dwie
+  osoby kończą szybciej. „Puść [E], potem przytrzymaj ponownie” znaczy, że klawisz jest trzymany, ale nic nie robi.
 - Pad bez przycisku oględzin (Classic): krótkie [B] bierze broń, przytrzymanie [B] 0,4 s otwiera oględziny. Podpowiedź pokazuje
   „Hold [B]  Inspect”, a bez żadnego przypisania pomija oględziny (bez „[—]”). Oba gesty dotyczą przedmiotu
   wskazanego w chwili wciśnięcia. Gdy przedmiot zniknie, gest zostaje anulowany.

@@ -1186,6 +1186,7 @@ func _build_prompt() -> void:
 	box.add_child(_prompt)
 	_prompt_bar = Bar.new()
 	_prompt_bar.custom_minimum_size = Vector2(220, 5)
+	_prompt_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER      # stała długość: dłuższy napis („Kolega pracuje…”) nie rozciąga paska
 	box.add_child(_prompt_bar)
 
 func _build_controls() -> void:
@@ -2423,14 +2424,14 @@ func _prompt_candidates() -> Array:
 		var revive: Dictionary = Interact.current(self)
 		var progress := float(revive.get("prog", -1.0))
 		var left := float(_player._revive_time()) * (1.0 - maxf(0.0, progress))
-		add.call(_player.revive_hint(Interact.held(_player)) + "  ·  %.1f s" % left, progress, UiTheme.OK)
+		add.call(_hold_text(_player.revive_hint(Interact.held(_player)) + "  ·  %.1f s" % left), progress, UiTheme.OK)
 	if _player != null and _player.gear_text != "" and _player.gear_progress > 0.0:
 		add.call(_player.gear_text, _player.gear_progress, UiTheme.OK)       # narzędzie w użyciu (lewy Alt); sam opis — na końcu listy
 	if car != null and _player != null:
 		match String(car.local_state):
 			"aboard":
 				if Interact.is_target(car):                 # ratowanie kolegi ma pierwszeństwo (interact.gd)
-					add.call(Actions.fmt(tr("Hold [{interact}]  Pump  (you can't shoot while pumping)")), -1.0, UiTheme.ACCENT)
+					add.call(_hold_text(Actions.fmt(tr("Hold [{interact}]  Pump  (you can't shoot while pumping)"))), -1.0, UiTheme.ACCENT)
 			"pumping":
 				add.call(Actions.fmt(tr("Pumping…  release [{interact}] to shoot")), -1.0, UiTheme.OK)
 	var tgt := Interact.target(self)
@@ -2441,7 +2442,7 @@ func _prompt_candidates() -> Array:
 		# stanowiska kryjówki, tablica, strzelnica) — pasek nie zna ich stanu; broń i gablota niżej (ustępują ostrzeżeniom stropu)
 		var h: Dictionary = tgt.interact_hint(_player)
 		if not h.is_empty():
-			add.call(String(h["text"]), float(h.get("prog", -1.0)), h.get("col", UiTheme.ACCENT), tgt as Node2D if bool(h.get("station", false)) else null)
+			add.call(_hold_text(String(h["text"])), float(h.get("prog", -1.0)), h.get("col", UiTheme.ACCENT), tgt as Node2D if bool(h.get("station", false)) else null)
 		if Profile.target != "":                                       # E4 (UPGRADES_CLARITY_PLAN.md P4): stanowisko posuwa cel — „CEL · … — zleć tutaj”
 			for g in ["workshop", "lab_bench", "lathe_bench"]:
 				if tgt.is_in_group(g):
@@ -2451,10 +2452,10 @@ func _prompt_candidates() -> Array:
 	var tz := _dig_tape_zone()
 	if tz != null and _player != null:
 		# K4b: taśma odsłonięta w ścianie — dłońmi, bo kilof ją zniszczy (stempel czeka, aż taśma wyjdzie)
-		if bool(tz._tape_holding) and float(tz.tape_progress) > 0.0:
-			add.call(tr("Easing the tape out of the rock…"), float(tz.tape_progress), UiTheme.OK)
-		else:
-			add.call(Actions.fmt(tr("Hold [{interact}]  Take the tape out by hand  (a pick would destroy it)")), -1.0, UiTheme.ACCENT)
+		var th: Dictionary = tz.tape_work.hint(float(tz.tape_progress), tr("Easing the tape out of the rock…"), false)
+		if th.is_empty():
+			th = {"text": Actions.fmt(tr("Hold [{interact}]  Take the tape out by hand  (a pick would destroy it)")), "col": UiTheme.ACCENT}
+		add.call(_hold_text(String(th["text"])), float(th.get("prog", -1.0)), th["col"])
 	var dz := _dig_prop_zone()
 	if dz != null and alive and bool(dz.local_warned):
 		_danger("hud.ceiling", tr("THE CEILING IS GIVING WAY — get out!"), -1.0, 85)
@@ -2465,11 +2466,12 @@ func _prompt_candidates() -> Array:
 		# interakcji (interact.gd — broń i ratowanie mają pierwszeństwo); samo ostrzeżenie zawsze.
 		var lvl_z := get_tree().get_first_node_in_group("level")
 		var prop_tgt := Interact.is_target(dz)
-		if bool(dz._prop_holding) and float(dz.prop_progress) > 0.0:
-			add.call(tr("Wedging a prop…  ·  loud"), float(dz.prop_progress), UiTheme.OK)
+		var ph: Dictionary = dz.prop_work.hint(float(dz.prop_progress), tr("Wedging a prop…  ·  loud"), true) if prop_tgt or bool(dz._prop_holding) else {}
+		if not ph.is_empty():
+			add.call(_hold_text(String(ph["text"])), float(ph["prog"]), ph["col"])
 		elif String(dz.local_prop) == "ok" and prop_tgt:
 			var pcost := (tr("boards: %d") % int(lvl_z.plank_stock)) if int(lvl_z.plank_stock) > 0 else (tr("%d scrap") % int(dz.PROP_SCRAP))
-			add.call(Actions.fmt(tr("Wide ceiling — hold [{interact}]  Prop it  (loud · %s)")) % pcost, -1.0, UiTheme.ACCENT)
+			add.call(_hold_text(Actions.fmt(tr("Wide ceiling — hold [{interact}]  Prop it  (loud · %s)")) % pcost), -1.0, UiTheme.ACCENT)
 		elif String(dz.local_prop) == "nomat" and prop_tgt:
 			add.call(tr("Wide ceiling — no boards for a prop (break crates, or carry %d scrap)") % int(dz.PROP_SCRAP), -1.0, UiTheme.MUTED)
 	if _player != null and _player.weapons.inspect_item != null:
@@ -2506,6 +2508,11 @@ func _prompt_candidates() -> Array:
 		add.call(_player.gear_text, -1.0, UiTheme.ACCENT)
 		out.back()["prio"] = TOOL_PRIO
 	return out
+
+## Opis celu [E] na przytrzymanie albo prośba o puszczenie klawisza, gdy jest trzymany, ale nic nie robi (interact.gd `needs_repress`):
+## czynność się skończyła, a klawisz został wciśnięty — do 1.7.849 pasek dalej pisał „Trzymaj [E]”.
+func _hold_text(text: String) -> String:
+	return Actions.fmt(tr("Release [{interact}], then hold again")) if Interact.needs_repress(self) else text
 
 ## Kolor akcji -> styl komunikatu (do dziennika i spójnego wyglądu).
 func _style_of(col: Color) -> int:
@@ -2582,7 +2589,7 @@ func _drive_prompt() -> void:
 	_prompt_card.visible = text != ""
 	if _prompt_card.visible:
 		_prompt.text = "[center]" + UiTheme.keycaps(text) + "[/center]"
-		_prompt.add_theme_color_override("default_color", _prompt_color(col))
+		_prompt.add_theme_color_override("default_color", _prompt_color(col, prog))
 		_prompt_bar.visible = prog >= 0.0
 		_prompt_bar.value = prog
 		_prompt_bar.fill = col
@@ -2592,9 +2599,10 @@ func _drive_prompt() -> void:
 		_prompt_card.position = Vector2((size.x - _prompt_card.size.x) * 0.5, _gear_card.position.y - _prompt_card.size.y - 8.0)
 
 ## Kolor napisu paska akcji: zachęta w kolorze kości, jak litera na znaczniku [E] (interact_mark.gd). Bursztyn (ACCENT) ginął bez tła na
-## ceglanej ścianie w świetle lamp. Stany mają swoje kolory: postęp i ratowanie zielony, niemożliwe szary, groźba czerwony.
-static func _prompt_color(col: Color) -> Color:
-	return UiTheme.TEXT if col == UiTheme.ACCENT else col
+## ceglanej ścianie w świetle lamp. Stany mają swoje kolory: postęp i ratowanie zielony, niemożliwe szary, groźba czerwony. Szary z paskiem
+## to nie odmowa, tylko postęp, który się cofa (work_state.gd) — napis dalej zachęca, więc szary zostaje sam pasek.
+static func _prompt_color(col: Color, prog := -1.0) -> Color:
+	return UiTheme.TEXT if col == UiTheme.ACCENT or (col == UiTheme.MUTED and prog >= 0.0) else col
 
 ## Lokalny gracz jest na strzelnicy FPP (scripts/range3d/fp_mode.gd).
 func _in_range() -> bool:

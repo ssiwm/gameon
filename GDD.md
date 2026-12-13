@@ -123,6 +123,8 @@ końcu rozchodzi się i gaśnie; przygaszony, gdy akcja jest niemożliwa (naciś
 (oględziny; przy gablocie sam [E], bo oba klawisze otwierają ten sam panel), na padzie Classic przytrzymanie [B] wypełnia pasek w 0,4 s. Opcja „Interaction highlight” w menu pauzy.
 Pasek akcji nad bronią opisuje to, co jest przed graczem; opis wybranego narzędzia (apteczka, defibrylator, skaner, zestaw czyszczący)
 pokazuje się dopiero, gdy nie ma tam nic innego (od 1.7.848).
+Od 1.7.850 kolor paska i okręgu mówi, kto pracuje: zielony — ja, bursztynowy — kolega (przy generatorze, sejfie i stemplu z zachętą do
+pomocy), szary — postęp się cofa. Gdy [E] jest trzymane, ale nic nie robi, pasek prosi o puszczenie i ponowne przytrzymanie.
 Ping drużyny i radio z pierwotnego projektu nie są zaimplementowane.
 
 **Ruch:** bieg, sprint, kucanie (hałas 0), wspinaczka po drabinach, chwyt krawędzi, unik w bok (i-frames 0.2 s), spadanie z platform.

@@ -5,7 +5,7 @@ extends Node
 ##
 ## Wybrane narzędzie (apteczka, defibrylator, skaner, zestaw czyszczący) nie zasłania opisu generatora ani broni na ziemi; jego opis wraca, gdy
 ## przed graczem nic nie ma, i ustępuje ładowarce. Narzędzie w użyciu wygrywa z celem. Skończona i porzucona czynność znika z paska od razu,
-## a komunikat ładowarki zostaje. Ratowanie: zachęta → „Podnosisz…”, bot nazwany po polsku tak samo jak Mimik, który go udaje.
+## a komunikat ładowarki zostaje. Kto pracuje (work_state.gd): ja, kolega, cofanie; [E] trzymane bez skutku — „puść, potem przytrzymaj”. Ratowanie: zachęta → „Podnosisz…”, bot nazwany po polsku tak samo jak Mimik, który go udaje.
 ## Napis: rozmiar bez MSG_SCALE i najdłuższe teksty w kadrze przy UI LARGE. Wynik: linie [ACTIONBAR-TEST] i kod wyjścia.
 
 const Interact := preload("res://scripts/interact.gd")
@@ -57,6 +57,7 @@ func run(m: Node2D) -> void:
 	await _tools_yield()
 	await _tool_in_use()
 	await _no_ghosts()
+	await _work_states()
 	await _revive()
 	await _size()
 	_finish()
@@ -191,6 +192,66 @@ func _no_ghosts() -> void:
 	Input.action_release("interact")
 	await _frames(2)
 
+# ---------------------------------------------------------------- kto pracuje
+
+func _work_states() -> void:
+	var gen := _generator()
+	check("jest drugi niewłączony generator", gen != null)
+	if gen == null:
+		return
+	var key := "[%s]" % Actions.key("interact")
+	var idle := ""
+	await _stand(gen.global_position + Vector2(-8.0, -1.0))
+	idle = _bar()
+	Input.action_press("interact")
+	await _frames(50)
+	check("ja: czynność z zielonym paskiem", _bar() == tr("Starting the generator…") and hud._prompt_bar.visible and hud._prompt_bar.fill == UiTheme.OK, _bar())
+	Input.action_release("interact")
+	await _frames(3)
+	var shade: Color = hud._prompt.get_theme_color("default_color")
+	check("puszczenie: zachęta do wznowienia, pasek szary, napis dalej w kolorze kości", _bar() == Actions.fmt(tr("Hold [{interact}] to resume")) and _bar().contains(key)
+			and hud._prompt_bar.visible and hud._prompt_bar.fill == UiTheme.MUTED and shade == UiTheme.TEXT, _bar())
+	var until := Time.get_ticks_msec() + 4000
+	while gen.progress > 0.0 and Time.get_ticks_msec() < until:
+		await _frames(1)
+	await _frames(2)
+	check("postęp cofnięty do zera: zwykła zachęta bez paska", _bar() == idle and not hud._prompt_bar.visible, _bar())
+	# kolega: postęp rośnie jak z paczek serwera, a ja nie trzymam [E]
+	gen.set_physics_process(false)
+	for i in 5:
+		gen.progress += 0.03
+		for k in 6:
+			gen.work.tick(1.0 / 60.0, gen.progress, false)
+			await _frames(1)
+	check("kolega: bursztynowy pasek i zachęta do pomocy", _bar() == Actions.fmt(tr("A teammate is working  ·  hold [{interact}] to help")) and _bar().contains(key)
+			and hud._prompt_bar.visible and hud._prompt_bar.fill == UiTheme.ACCENT, _bar())
+	check("pasek ma stałą długość, choć napis jest dłuższy", is_equal_approx(hud._prompt_bar.size.x, 220.0) and hud._prompt.size.x > 220.0, "pasek %.0f, napis %.0f" % [hud._prompt_bar.size.x, hud._prompt.size.x])
+	gen.set_physics_process(true)
+	# [E] wciśnięte, zanim gracz podszedł: nic nie rusza, pasek mówi dlaczego
+	await _stand(_free_spot())
+	Input.action_press("interact")
+	await _frames(20)
+	await _stand(gen.global_position + Vector2(-8.0, -1.0))
+	await _frames(3)
+	var again := Actions.fmt(tr("Release [{interact}], then hold again"))
+	check("[E] trzymane bez skutku: „%s”" % again, _bar() == again and again.contains(key) and gen._workers.is_empty(), _bar())
+	Input.action_release("interact")
+	await _frames(3)
+	check("po puszczeniu prośba znika", _bar() != again and _bar() != "", _bar())
+	Input.action_press("interact")
+	await _frames(6)
+	check("ponowne przytrzymanie rusza pracę", _bar() == tr("Starting the generator…") and not gen._workers.is_empty(), _bar())
+	Input.action_release("interact")
+	until = Time.get_ticks_msec() + 4000
+	while gen.progress > 0.0 and Time.get_ticks_msec() < until:
+		await _frames(1)
+	var locale := TranslationServer.get_locale()
+	TranslationServer.set_locale("pl")
+	for k in ["A teammate is working  ·  hold [{interact}] to help", "A teammate is working…", "Hold [{interact}] to resume", "Release [{interact}], then hold again"]:
+		check("pl: wiersz „%s”" % k, tr(k) != k)
+	TranslationServer.set_locale(locale)
+	await _frames(2)
+
 # ---------------------------------------------------------------- ratowanie
 
 func _revive() -> void:
@@ -227,7 +288,7 @@ func _size() -> void:
 	check("napis %d, bez pomniejszenia, obrys 4, pasek 5 px" % UiTheme.T_TITLE, label.get_theme_font_size("normal_font_size") == UiTheme.T_TITLE
 			and hud._prompt_card.scale == Vector2.ONE and label.get_theme_constant("outline_size") == 4 and hud._prompt_bar.custom_minimum_size.y == 5.0)
 	check("zachęta w kolorze kości, stany w swoich kolorach", hud._prompt_color(UiTheme.ACCENT) == UiTheme.TEXT and hud._prompt_color(UiTheme.OK) == UiTheme.OK
-			and hud._prompt_color(UiTheme.MUTED) == UiTheme.MUTED and hud._prompt_color(UiTheme.DANGER) == UiTheme.DANGER)
+			and hud._prompt_color(UiTheme.MUTED) == UiTheme.MUTED and hud._prompt_color(UiTheme.MUTED, 0.5) == UiTheme.TEXT and hud._prompt_color(UiTheme.DANGER) == UiTheme.DANGER)
 	var locale := TranslationServer.get_locale()
 	var ui0: int = Settings.ui_idx
 	Settings.ui_idx = Settings.UI_MULT.find(Settings.UI_MULT.max())

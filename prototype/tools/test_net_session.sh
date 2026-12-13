@@ -26,6 +26,7 @@
 # 10. Mimik-zwłoki (MIMIC_PLAN.md M5): to samo gniazdo u hosta, klienta (zmiana mapy) i dołączającego (ziarno w RPC dołączenia);
 #     dołączający przeszukuje go i serwer go chwyta — `grabbed` u klienta (M6). Powalony kolega (M9): Mimik `Y` leży jako powalony u klienta,
 #     podnoszenie [E] — chwyt.
+# 15. Kto pracuje (INTERACT_KEY_PLAN.md „Praca w co-op”): stany „ja”, „kolega” i „cofa się” przy wspólnym generatorze u hosta i klienta.
 # 3. Czterech ludzi: numery P1–P4 (bot nie zabiera numeru, P5 się nie pojawia); klienci wychodzą po kolei, a ci, którzy zostają, nie dostają
 #    błędu silnika `on_despawn_receive … ERR_UNAUTHORIZED` (postać wychodzącego usuwa tylko serwer).
 # Wymaga `godot` w PATH i zaimportowanego projektu (godot --headless --path . --import).
@@ -326,6 +327,18 @@ for side in host client; do
 	grep -a -qF "[REVIVE-NET] ==== PASS" "$LOG/revive_$side.log" && ok "ratowanie $side" || fail "ratowanie $side"
 done
 grep -a -qF "[REVIVE-NET] PASS dwóch graczy" "$LOG/revive_host.log" || fail "brak wspólnej pracy nad barykadą"
+
+echo "== kto pracuje przy generatorze =="
+# work_state.gd (INTERACT_KEY_PLAN.md „Praca w co-op”): z samego postępu pracujący widzi „ja”, patrzący „kolega”, po puszczeniu obaj „cofa się”;
+# po własnym puszczeniu bez błysku „kolega pracuje”.
+godot --headless --path . -- --host --mission=z1_m2 --nobot --port=8988 --worknet --autoquit=150 >"$LOG/work_host.log" 2>&1 &
+HOST=$!
+sleep 4
+godot --headless --path . -- --join=127.0.0.1 --nobot --port=8988 --worknet --autoquit=130 >"$LOG/work_client.log" 2>&1 || rc=1
+wait "$HOST" || rc=1
+for side in host client; do
+	grep -a -qF "[WORK-NET] ==== PASS" "$LOG/work_$side.log" && ok "kto pracuje: $side" || fail "kto pracuje: $side $(grep -a "\[WORK-NET\] FAIL" "$LOG/work_$side.log" | head -3)"
+done
 
 echo "== Mimik — powalony kolega =="
 # MIMIC_PLAN.md M9: host kładzie Mimika `Y` 1.2 jako powalonego kolegę (wymuszone `--mimicdowned=1` — w co-op losowanie z ziarna); klient

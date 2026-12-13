@@ -2914,6 +2914,10 @@ func _collapse() -> void:
 	zone.force_prop_worker(1, true, feet)
 	await _frames(1.0)
 	var mid: float = zone.prop_progress
+	var far: String = zone.prop_work.state()
+	var crew := [_mate_seen(feet + Vector2(9.0, 0.0), 2), _mate_seen(feet + Vector2(9.0, 0.0), 0), _mate_seen(feet + Vector2(40.0, 0.0), 2)]
+	check("cudzy stempel dalej w strefie to zwykła zachęta („%s”), a „kolega pracuje” tylko przy moim miejscu i gdy pracuje %s" % [far, crew],
+		far == "idle" and crew == [true, false, false])
 	await _frames(2.0)
 	var c1: int = zone.collapses
 	check("stempel po %.1f s trzymania (postęp w połowie %.2f): stoi 1, deska z zapasu (%d → %d)" % [DigZone.PROP_TIME, mid, 2, level.plank_stock],
@@ -3222,3 +3226,19 @@ func _plug_g5() -> void:
 			player.global_position.y, tunnel.y, hatch.plug_open, l0, l1],
 			hatch.plug_open and player.global_position.y > hr.end.y + 16.0 and l1 > 0.0 and (l0 < 0.0 or l1 < l0))
 	SessionLog.enabled = false
+
+## Czy strefa widzi kolegę w `at` z pozą pracy `pose` (dig_zone.gd `_prop_mate_near`). Atrapa jest w grupie graczy tylko na czas tego wywołania.
+func _mate_seen(at: Vector2, pose: int) -> bool:
+	var gs := GDScript.new()
+	gs.source_code = "extends Node2D\nvar dead := false\nvar is_bot := false\nvar work_pose := %d\n" % pose
+	gs.reload()
+	var mate := Node2D.new()
+	mate.set_script(gs)
+	add_child(mate)
+	mate.global_position = at
+	mate.add_to_group("players")
+	mate.set_multiplayer_authority(2)
+	var seen: bool = zone._prop_mate_near()
+	mate.remove_from_group("players")
+	mate.free()
+	return seen

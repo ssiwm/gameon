@@ -20,6 +20,7 @@ const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
 const Interact := preload("res://scripts/interact.gd")
+const WorkState := preload("res://scripts/work_state.gd")
 
 const HALF_W := 44.0                 ## połowa długości pokładu
 const LANTERN := Vector2(-HALF_W + 4.7, -28.0)   ## środek szkła latarni modelu 3D (słupek na lewym końcu pokładu) względem węzła
@@ -206,7 +207,11 @@ func _init_track() -> void:
 func interact_offer(me: Node2D) -> Dictionary:
 	if me.dead or not enabled or arrived or not aboard(me):
 		return {}
-	return Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_PUMP, true, Rect2(global_position + Vector2(-HALF_W, -14.0), Vector2(HALF_W * 2.0, 14.0)), -1.0, 0.0)
+	var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_PUMP, true, Rect2(global_position + Vector2(-HALF_W, -14.0), Vector2(HALF_W * 2.0, 14.0)), -1.0, 0.0)
+	if _holding:                                       # pompowanie nie ma końca: pełny okrąg zamiast postępu (interact_mark.gd)
+		o["prog"] = 1.0
+		o["prog_state"] = WorkState.STEADY
+	return o
 
 func aboard(p: Node2D) -> bool:
 	if not (absf(p.global_position.x - global_position.x) <= HALF_W - 4.0 and p.global_position.y <= global_position.y + 6.0 \
