@@ -1181,6 +1181,7 @@ func _build_prompt() -> void:
 	_prompt.add_theme_font_size_override("normal_font_size", UiTheme.T_TITLE)
 	_prompt.add_theme_color_override("default_color", UiTheme.TEXT)
 	_prompt.add_theme_constant_override("outline_size", 4)
+	_prompt.add_theme_constant_override("text_highlight_h_padding", 0)      # pole klawisza ma własne spacje; domyślne 3 px zjadało odstęp przed nim
 	_prompt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	box.add_child(_prompt)
 	_prompt_bar = Bar.new()
