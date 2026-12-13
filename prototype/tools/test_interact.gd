@@ -2,7 +2,7 @@ extends SceneTree
 ## Wybór celu [E] (INTERACT_PLAN.md I0–I4, interact.gd): reguły wyboru (możliwe przed niemożliwymi, priorytet, odległość, strona spojrzenia
 ## przy remisie, blokada trzymanego celu), prawdziwe obiekty obok siebie (sejf i zwłoki — jedno [E] to jedna akcja, broń wygrywa z sejfem
 ## i stanowiskiem, martwy gracz bez celu), odstępy zasięgów stanowisk w kryjówce (z1_hub), oględziny przytrzymaniem na padzie
-## (Actions.inspect_by_hold), ramka znacznika z rzutu bryły modelu (interact_mark3d.project_box; gablota zostaje przy ramce szafy), podpowiedź od
+## (Actions.inspect_by_hold), ramka znacznika z rzutu bryły modelu (interact_mark.project_box; gablota zostaje przy ramce szafy), podpowiedź od
 ## obiektu (interact_hint) i wiersze
 ## tłumaczeń nowych podpowiedzi.
 ##   godot --headless --path prototype -s tools/test_interact.gd     → ostatni wiersz: [INTERACT] PASS / FAIL
@@ -232,8 +232,8 @@ func _run() -> void:
 	_check("pad (Classic, oględziny bez przycisku): oględziny przytrzymaniem [B]; klawiatura — [H] (%s)" % A.key("inspect_weapon"),
 		hold_pad and not pad_inspect and not hold_key and A.bound("inspect_weapon") and A.INSPECT_HOLD_S > 0.2 and A.INSPECT_HOLD_S < 0.8)
 
-	# ---------------------------------------------------------------- ramka z bryły modelu (interact_mark3d.gd project_box)
-	var M: GDScript = load("res://scripts/interact_mark3d.gd")
+	# ---------------------------------------------------------------- ramka z bryły modelu (interact_mark.gd project_box)
+	var M: GDScript = load("res://scripts/interact_mark.gd")
 	var L3: GDScript = load("res://scripts/level3d.gd")
 	var px: float = L3.PX
 	var eye := Vector3(10.0 * px, -10.0 * px, 12.0)
@@ -266,8 +266,9 @@ func _run() -> void:
 	cab_gun.free()
 	me2.free()
 
-	# ---------------------------------------------------------------- klawisz w świecie (INTERACT_KEY_PLAN.md K3, interact_mark3d.gd)
+	# ---------------------------------------------------------------- znacznik [E] (INTERACT_KEY_PLAN.md, interact_mark.gd)
 	_mark_checks(M)
+	_down_plate_checks(M)
 	await _gesture_checks()
 
 	# ---------------------------------------------------------------- tłumaczenia nowych podpowiedzi
@@ -280,7 +281,7 @@ func _run() -> void:
 	print("[INTERACT] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	root.get_node("Audio").quit_game(1 if _fails > 0 else 0)
 
-## Znacznik celu: położenie, stany, para [E] + [H], przytrzymanie [B] na padzie, wybuch, warstwy (INTERACT_KEY_PLAN.md K3).
+## Znacznik celu: położenie, obrys paska, stany, para [E] + [H], przytrzymanie [B] na padzie, potwierdzenie (INTERACT_KEY_PLAN.md).
 func _mark_checks(M: GDScript) -> void:
 	var dt := 1.0 / 60.0
 	var station_box := Rect2(Vector2(78.0, 174.0), Vector2(44.0, 26.0))               # strefa stanowiska: 44 × 26 px nad podłogą y = 200
@@ -293,11 +294,26 @@ func _mark_checks(M: GDScript) -> void:
 		is_equal_approx(a.x, props_fit.get_center().x) and is_equal_approx(a.y, 200.0 - M.SURFACE_PX - top_gap)
 		and is_equal_approx(ag.x, 300.0) and is_equal_approx(ag.y, 193.0 - top_gap)
 		and M.anchor_px({"box": station_box, "anchor": Vector2(5.0, 6.0)}, props_fit) == Vector2(5.0, 6.0))
-	_check("przytrzymanie [B] na padzie: drut dopiero od %.2f (0,1 z 0,4 s), pełny przy 1" % M.LOOK_RING_FROM,
+	_check("przytrzymanie [B] na padzie: pasek dopiero od %.2f (0,1 z 0,4 s), pełny przy 1" % M.LOOK_RING_FROM,
 		M.look_ring(-1.0) < 0.0 and M.look_ring(0.2) < 0.0 and is_equal_approx(M.look_ring(M.LOOK_RING_FROM), 0.0)
 		and is_equal_approx(M.look_ring(1.0), 1.0) and is_equal_approx(M.look_ring(0.625), 0.5))
 
-	var mk: MeshInstance3D = M.new()
+	# pasek postępu: od środka góry zgodnie z zegarem, długość = postęp; pigułka dla dłuższej nazwy
+	var len_of := func(pts: PackedVector2Array) -> float:
+		var l := 0.0
+		for i in pts.size() - 1:
+			l += pts[i].distance_to(pts[i + 1])
+		return l
+	var full: PackedVector2Array = M.arc(20.0, 20.0, 1.0)
+	var quarter: PackedVector2Array = M.arc(20.0, 20.0, 0.25)
+	var pill: PackedVector2Array = M.arc(50.0, 20.0, 0.5)
+	_check("pasek: start u góry, zgodnie z zegarem, ćwierć kończy się z prawej, pełny zamknięty; pigułka — połowa kończy się na dole",
+		full[0].is_equal_approx(Vector2(0.0, -10.0)) and full[full.size() - 1].is_equal_approx(full[0])
+		and absf(len_of.call(full) - TAU * 10.0) < 0.1 and quarter[quarter.size() - 1].distance_to(Vector2(10.0, 0.0)) < 0.05
+		and absf(len_of.call(quarter) / len_of.call(full) - 0.25) < 0.001 and pill[pill.size() - 1].distance_to(Vector2(0.0, 10.0)) < 0.05
+		and len_of.call(M.arc(50.0, 20.0, 0.0)) < 0.001)
+
+	var mk: Control = M.new()
 	_root.add_child(mk)
 	var obj := Node2D.new()
 	_root.add_child(obj)
@@ -305,83 +321,102 @@ func _mark_checks(M: GDScript) -> void:
 	var run := func(n: int, off: Dictionary, pressed := false, pressed_alt := false, look := -1.0) -> void:
 		for i in n:
 			mk.tick(dt, obj, off, true, false, props_fit, pressed and i == 0, pressed_alt and i == 0, look)
-	run.call(30, base)
-	var pos0: Vector3 = mk.position
+	run.call(6, base)
+	var early: bool = mk.visible
+	run.call(24, base)
+	var pos0: Vector2 = mk.at_px
 	run.call(5, base)
-	_check("klawisz pojawia się po %.2f s, stan „ok”, pozycja stała między klatkami (%s)" % [M.DWELL_S, mk.position],
-		mk.visible and String(mk.state) == "ok" and mk.position.is_equal_approx(pos0) and not bool(mk.pair))
-	run.call(1, base.merged({"muted": true}, true), true)
 	var k0 = mk.keys[0]
-	_check("oferta niemożliwa: stan „muted”, [E] daje zakłócenie zamiast wciśnięcia",
-		String(mk.state) == "muted" and float(k0.glitch) > 0.0 and float(k0.press) <= 0.0)
+	_check("znacznik pojawia się po %.2f s, stan „ok”, litera z wiązania „%s”, pozycja stała między klatkami (%s)" % [M.DWELL_S, k0.text, mk.at_px],
+		not early and mk.visible and String(mk.state) == "ok" and mk.at_px.is_equal_approx(pos0) and not bool(mk.pair)
+		and String(k0.text) == String(load("res://scripts/actions.gd").key("interact")).to_upper())
+	_check("szerokość: jedna litera = krążek, dłuższa nazwa = pigułka, która mieści napis",
+		is_equal_approx(mk._key_w("E", 10.0), 10.0) and mk._key_w("CIRCLE", 10.0) > 20.0 and mk._key_w("BACKSPACE", 10.0) > mk._key_w("CIRCLE", 10.0))
+	run.call(1, base.merged({"muted": true}, true), true)
+	_check("oferta niemożliwa: stan „muted”, [E] daje odmowę zamiast wciśnięcia",
+		String(mk.state) == "muted" and float(k0.deny) > 0.0 and float(k0.press) <= 0.0)
 	run.call(30, base)
 	run.call(1, base, true)
-	_check("naciśnięcie przy możliwej: wciśnięcie bez zakłócenia", float(k0.press) > 0.0 and float(k0.glitch) <= 0.0)
+	_check("naciśnięcie przy możliwej: wciśnięcie bez odmowy", float(k0.press) > 0.0 and float(k0.deny) <= 0.0)
 	run.call(30, base.merged({"goal": true}, true))
-	_check("stanowisko celu ulepszeń (UPGRADES_CLARITY_PLAN.md E4): stan „goal”, złoty klawisz", String(mk.state) == "goal" and M.TINT_GOAL.r > M.TINT_GOAL.b + 0.4)
+	_check("stanowisko celu ulepszeń (UPGRADES_CLARITY_PLAN.md E4): stan „goal”", String(mk.state) == "goal")
 	run.call(3, base.merged({"goal": true, "muted": true}, true))
 	_check("cel przy niemożliwej ofercie: „muted” wygrywa z „goal”", String(mk.state) == "muted")
 	run.call(60, base)
+	_check("czynność na naciśnięcie: bez toru paska", not bool(k0.track) and float(k0.prog) < 0.0)
 	run.call(3, base.merged({"kind": 1, "prog": 0.0}, true))
-	_check("oferta przytrzymania z postępem 0 (zwłoki, sejf przed [E]): stan „ok”, bez drutu",
-		String(mk.state) == "ok" and not (k0.ring as Node3D).visible)
+	_check("oferta przytrzymania z postępem 0 (zwłoki, sejf przed [E]): stan „ok”, cichy tor bez postępu",
+		String(mk.state) == "ok" and bool(k0.track) and float(k0.prog) < 0.0)
+	run.call(1, base.merged({"kind": 1, "muted": true}, true))
+	_check("niemożliwa czynność na przytrzymanie: bez toru (nie zachęca do trzymania)", not bool(k0.track))
 	var hold := base.merged({"kind": 1, "prog": 0.5}, true)
 	run.call(3, hold)
-	_check("przytrzymanie: stan „hold”, drut widoczny", String(mk.state) == "hold" and (k0.ring as Node3D).visible)
+	_check("przytrzymanie: stan „hold”, pasek w połowie", String(mk.state) == "hold" and is_equal_approx(float(k0.prog), 0.5))
 	run.call(1, base.merged({"kind": 1, "prog": -1.0}, true))
 	for fraction in [0.5, 0.93, 0.99]:
 		run.call(1, base.merged({"kind": 1, "prog": fraction}, true))
 		run.call(1, base)
-		_check("przerwanie przy %.2f bez błysku sukcesu" % fraction, float(mk._burst) < 0.0)
+		_check("przerwanie przy %.2f bez potwierdzenia" % fraction, float(mk.done) < 0.0)
 	run.call(2, hold.merged({"gesture": 11}))
 	mk.tick(dt, obj, base, true, false, props_fit, false, false, -1.0, 10)
-	_check("spóźnione potwierdzenie nie działa na inną czynność", float(mk._burst) < 0.0)
+	_check("spóźnione potwierdzenie nie działa na inną czynność", float(mk.done) < 0.0)
 	run.call(2, hold.merged({"gesture": 12}))
 	mk.tick(dt, null, {}, true, false, Rect2(), false, false, -1.0, 12)
-	_check("sukces po utracie ostatniego pakietu postępu", float(mk._burst) >= 0.0)
-	_check("po zniknięciu celu widać sam błysk", mk._burst_mi.is_visible_in_tree() and not k0.root.is_visible_in_tree())
+	_check("sukces po utracie ostatniego pakietu postępu", float(mk.done) >= 0.0)
+	_check("po zniknięciu celu widać samo potwierdzenie w miejscu klawisza", mk.visible and not bool(k0.shown) and String(mk.state) == "done"
+		and mk._done_px.is_equal_approx(pos0))
+	for i in int(ceil(M.DONE_S / dt)) + 1:
+		mk.tick(dt, null, {}, true, false)
+	_check("potwierdzenie gaśnie po %.2f s" % M.DONE_S, not mk.visible and String(mk.state) == "hidden")
 	run.call(80, base)
 
 	var gun := {"box": gun_box, "kind": 0, "muted": false, "prog": -1.0, "alt": "inspect_weapon", "alt_hold": false}
 	run.call(3, gun)
 	var k1 = mk.keys[1]
-	_check("broń z przypisanymi oględzinami: para [E] + [H], [H] z wiązania „%s”" % (k1.letter as Label3D).text,
-		bool(mk.pair) and (k1.root as Node3D).visible and String(k1.action) == "inspect_weapon"
-		and (k0.root as Node3D).position.x < 0.0 and (k1.root as Node3D).position.x > 0.0)
+	_check("broń z przypisanymi oględzinami: para [E] + [H], [H] z wiązania „%s”" % k1.text,
+		bool(mk.pair) and bool(k1.shown) and String(k1.action) == "inspect_weapon" and String(k1.text) != "")
 	run.call(1, gun, false, true)
 	_check("[H] wciśnięte: wciśnięcie [H], [E] bez zmian", float(k1.press) > 0.0 and float(k0.press) <= 0.0)
 	run.call(30, gun)
 	run.call(1, gun.merged({"muted": true}, true), true)
-	_check("broń zablokowana: [E] szary z zakłóceniem, [H] aktywny",
-		String(k0.state) == "muted" and float(k0.glitch) > 0.0 and String(k1.state) == "ok")
+	_check("broń zablokowana: [E] szary z odmową, [H] aktywny",
+		String(k0.state) == "muted" and float(k0.deny) > 0.0 and String(k1.state) == "ok")
 	run.call(30, gun)
 
 	var pad := gun.merged({"alt": "", "alt_hold": true}, true)
 	run.call(3, pad)
-	_check("pad Classic: jeden klawisz [B] (bez pary)", not bool(mk.pair) and not (k1.root as Node3D).visible)
+	_check("pad Classic: jeden klawisz [B] (bez pary), bez toru — stuknięcie bierze broń", not bool(mk.pair) and not bool(k1.shown) and not bool(k0.track))
 	run.call(1, pad, true, false, 0.1)
 	var pressed_early: bool = float(k0.press) > 0.0
 	run.call(2, pad, false, false, 0.15)
-	var ring_early: bool = (k0.ring as Node3D).visible
+	var ring_early: bool = float(k0.prog) >= 0.0
 	mk.tick(dt, obj, pad, true, false, props_fit, false, false, -1.0, -1, true)
-	_check("pad Classic: [B] wciśnięte nie błyska od razu, krótkie stuknięcie bez drutu, puszczenie = wzięcie (wciśnięcie)",
+	_check("pad Classic: [B] wciśnięte nie reaguje od razu, krótkie stuknięcie bez paska, puszczenie = wzięcie (wciśnięcie)",
 		not pressed_early and not ring_early and float(k0.press) > 0.0)
 	run.call(30, pad)
 	run.call(1, pad, false, false, 0.7)
-	var ring_hold: bool = (k0.ring as Node3D).visible
+	var ring_hold: bool = float(k0.prog) > 0.5
 	run.call(1, pad.merged({"gesture": 13}), false, false, 0.99)
-	mk._burst = -1.0
 	mk.tick(dt, null, {}, false, false, Rect2(), false, false, -1.0, 13)
-	_check("pad Classic: przytrzymanie — drut, otwarcie oględzin — wybuch", ring_hold and float(mk._burst) >= 0.0 and mk._burst_mi.is_visible_in_tree())
-
-	mk.set_view_layers(1)
-	var layers_ok := mk.layers == 1
-	for n in mk.find_children("*", "", true, false):
-		if n is VisualInstance3D and (n as VisualInstance3D).layers != 1:
-			layers_ok = false
-	_check("warstwy: cały znacznik w obrazie świata (pod postacią gracza)", layers_ok)
+	_check("pad Classic: przytrzymanie — pasek, otwarcie oględzin — potwierdzenie", ring_hold and float(mk.done) >= 0.0 and mk.visible)
 	mk.free()
 	obj.free()
+
+
+## Ratowanie: pasek, odliczanie i imię nad powalonym stoją nad krążkiem [E] z pełnym paskiem, przy każdym „Camera zoom”.
+func _down_plate_checks(M: GDScript) -> void:
+	var W: GDScript = load("res://scripts/world_bars.gd")
+	var zooms: Array = load("res://scripts/settings.gd").CAM_ZOOM
+	var at: Vector2 = M.anchor_px({"box": Rect2(-14.0, -10.0, 28.0, 10.0)}, Rect2())          # strefa z player.interact_offer, stopy w (0, 0)
+	var ok := true
+	var tops := []
+	for z in zooms:
+		var d: float = maxf(M.KEY_PX * float(z), M.KEY_MIN) / float(z)
+		var top: float = at.y - d * (0.5 + M.RING_GAP + M.RING_W * 0.5)
+		tops.append(snappedf(top, 0.1))
+		ok = ok and W.DOWN_BAR.end.y < top
+	_check("ratowanie: pasek nad powalonym (spód %.1f px) nad znacznikiem (wierzch %s px dla zbliżeń %s), zegar i imię wyżej" % [W.DOWN_BAR.end.y, tops, zooms],
+		ok and W.DOWN_TIMER_Y < W.DOWN_BAR.position.y and W.DOWN_NAME_Y + W.NAME_SIZE < W.DOWN_TIMER_Y)
 
 
 ## Prawdziwe metody obsługi wejścia, tylko wysłanie żądania do serwera zastępujemy zapisem nazwy.
@@ -402,6 +437,8 @@ func _gesture_checks() -> void:
 		I.update(self, true)
 		medic._handle_revive(0.1, I.held(medic))
 	_check("bliższy ranny nie przejmuje ratowania", medic._revive_target_ref == first and is_equal_approx(medic._revive_hold, 0.2))
+	_check("trzymana czynność dotyczy rannego, nie ratującego ani drugiego leżącego (world_bars.gd: bez drugiego paska u ratującego)",
+		I.held_subject(first) and not I.held_subject(second) and not I.held_subject(medic))
 	first.position.x = 60.0
 	I.update(self, true)
 	medic._handle_revive(0.1, I.held(medic))

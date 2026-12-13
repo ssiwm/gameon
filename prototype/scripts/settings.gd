@@ -77,7 +77,7 @@ var front_idx := 0                         ## indeks FRONT_NAMES (domyślnie ON)
 var ui_idx := 1
 var cam_idx := 1                       ## zbliżenie kamery: WIDE / NORMAL / CLOSE (CAM_ZOOM) — większe postacie kosztem pola widzenia
 var hints_on := true
-var interact_mark := true               ## znacznik celu [E] w widoku 3D (interact_mark3d.gd, INTERACT_PLAN.md I3)
+var interact_mark := true               ## znacznik celu [E] nad obiektem (interact_mark.gd, INTERACT_KEY_PLAN.md)
 ## AI towarzysz (NOBOT_PLAN.md): host może grać bez bota — sam (upadek = wykrwawienie i powrót na start, druga śmierć w próbie = wipe)
 ## albo w dwie osoby. Decyduje host; zmiana tylko w lobby i w kryjówce (`Main.companion_editable`). Dev: `--nobot` (bez zapisu).
 var ai_companion := true

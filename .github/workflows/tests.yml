@@ -94,6 +94,10 @@ jobs:
         run: |
           godot --headless --path prototype -- --host --mission=z1_b1 --leechtest --autoquit=120 2>&1 | tee leechtest.log
           grep -a -q "\[LEECH-TEST\] PASS (0 błędów)" leechtest.log
+      - name: Pasek akcji — cel przed opisem narzędzia, bez duchów, ratowanie (--actionbartest)
+        run: |
+          godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90 2>&1 | tee actionbar.log
+          grep -a -q "\[ACTIONBAR-TEST\] ==== PASS" actionbar.log
       - name: Bez AI towarzysza — misja z drezyną i kryjówka (--nobottest)
         run: |
           godot --headless --path prototype -- --host --nobot --mission=z1_m2 --nobottest --autoquit=60 2>&1 | tee nobot.log

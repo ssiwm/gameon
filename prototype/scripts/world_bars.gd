@@ -12,6 +12,7 @@ extends Control
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
+const Interact := preload("res://scripts/interact.gd")
 
 const SHOW_S := 4.0                 ## s widoczności paska wroga po ostatnim trafieniu
 const FADE_S := 0.6                 ## s gaśnięcia
@@ -110,7 +111,7 @@ func _enemy(src: Node2D, model, id: int, delta: float, cx: Transform2D, zoom: fl
 	var alive: bool = bs["alive"]
 	var dn: Dictionary = bs.get("down", {})
 	if not dn.is_empty() and alive and not Settings.dev_nohud:
-		_plates.append({"pos": cx * src.global_position, "zoom": zoom, "st": dn})     # Mimik jako powalony kolega (MIMIC_PLAN.md M9): plakietka leżącego gracza
+		_plates.append({"pos": cx * src.global_position, "zoom": zoom, "st": dn, "mine": Interact.held_subject(src)})     # Mimik jako powalony kolega (MIMIC_PLAN.md M9): plakietka leżącego gracza
 		return
 	if bool(bs["elite"]) and alive and on_screen and not bool(s["seen"]):
 		s["seen"] = true
@@ -151,7 +152,7 @@ func _player(p: Node2D, cx: Transform2D, zoom: float) -> void:
 	var u := PLATE_SCALE * zoom
 	if bool(ps["dead"]):
 		# leżąca postać: napisy jak dotąd nad punktem stóp (model leży, czubek głowy jest przy ziemi)
-		_plates.append({"pos": cx * (p.call("view_pos") as Vector2), "zoom": zoom, "st": ps})   # widoczna pozycja (u zdalnego gracza wygładzona)
+		_plates.append({"pos": cx * (p.call("view_pos") as Vector2), "zoom": zoom, "st": ps, "mine": Interact.held_subject(p)})   # widoczna pozycja (u zdalnego gracza wygładzona)
 		return
 	var c3 = view.call("player_model", p)
 	var top := Vector2(NAN, NAN)
@@ -244,7 +245,7 @@ func _draw() -> void:
 			# jak imię gracza przy pełnym życiu (plakietka bez kresek): kolor udawanego gracza, alfa jak `_draw_plate` przy a = 0 (MIMIC_PLAN.md M1)
 			_text(p["pos"] - Vector2(0.0, GAP), String(p["label"]), NAME_SIZE * float(p["u"]), Color(p["col"] as Color, 0.45), true)
 		elif bool(p["st"]["dead"]):
-			_draw_down(p["pos"], float(p["zoom"]), p["st"])
+			_draw_down(p["pos"], float(p["zoom"]), p["st"], bool(p["mine"]))
 		else:
 			_draw_plate(p["pos"] - Vector2(0.0, GAP), float(p["u"]), p["st"])
 
@@ -297,15 +298,21 @@ func _text(pos: Vector2, txt: String, size: float, col: Color, center: bool) -> 
 func _text_w(txt: String, size: float) -> float:
 	return _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_BASE).x * size / float(FONT_BASE)
 
-## Powalony gracz: imię, odliczanie (wykrwawianie / porwanie) i pasek podnoszenia — nad punktem stóp, miary jak dotąd w px świata.
-func _draw_down(feet: Vector2, zoom: float, ps: Dictionary) -> void:
+## Powalony gracz: imię, odliczanie (wykrwawianie / porwanie) i pasek podnoszenia — nad punktem stóp, miary w px świata. Wszystko stoi nad
+## znacznikiem [E] (interact_mark.gd: krążek z paskiem sięga 17 px nad stopy). Kto sam podnosi (`mine`), widzi postęp na znaczniku, więc paska
+## tu nie ma; tak samo przy Mimiku, który udaje powalonego.
+const DOWN_NAME_Y := -32.0
+const DOWN_TIMER_Y := -24.0
+const DOWN_BAR := Rect2(-12.0, -20.5, 24.0, 3.0)
+
+func _draw_down(feet: Vector2, zoom: float, ps: Dictionary, mine: bool) -> void:
 	var col: Color = ps["col"]
-	_text(feet + Vector2(0.0, -26.0 * zoom), String(ps["name"]), NAME_SIZE * zoom, col, true)
+	_text(feet + Vector2(0.0, DOWN_NAME_Y * zoom), String(ps["name"]), NAME_SIZE * zoom, col, true)
 	var taken: bool = ps["taken"]
-	_text(feet + Vector2(0.0, -18.0 * zoom), "%ds" % int(ps["timer"]), NAME_SIZE * zoom, Color(1.0, 0.5, 0.25) if taken else Color(0.95, 0.4, 0.4), true)
+	_text(feet + Vector2(0.0, DOWN_TIMER_Y * zoom), "%ds" % int(ps["timer"]), NAME_SIZE * zoom, Color(1.0, 0.5, 0.25) if taken else Color(0.95, 0.4, 0.4), true)
 	var rv: float = ps["revive"]
-	if rv > 0.0:
-		var r := Rect2(feet + Vector2(-12.0, -12.0) * zoom, Vector2(24.0, 3.0) * zoom)
+	if rv > 0.0 and not mine:
+		var r := Rect2(feet + DOWN_BAR.position * zoom, DOWN_BAR.size * zoom)
 		draw_rect(r.grow(0.3), EDGE)
 		draw_rect(r, Color(0.1, 0.1, 0.12, 0.9))
 		draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(rv, 0.0, 1.0), r.size.y)), Color(0.4, 0.95, 0.5))

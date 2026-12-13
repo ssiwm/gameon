@@ -63,8 +63,11 @@ static func note_size(mat: int, base: int) -> int:
 			return int(round(float(base) * 1.3))
 	return base
 
+const KEYCAP_FG := "f0e8d4"                    ## litera i pole klawisza: pasek akcji, znacznik celu (interact_mark.gd), szyld szafy strzelnicy
+const KEYCAP_BG := "2a211a"
+
 ## Klawisze w tekście `[E]` -> klawisz z ramką (BBCode dla RichTextLabel): ciemne pole, jasna litera, jak na klawiaturze.
-static func keycaps(text: String, fg := "f0e8d4", bg := "2a211a") -> String:
+static func keycaps(text: String, fg := KEYCAP_FG, bg := KEYCAP_BG) -> String:
 	var re := RegEx.new()
 	re.compile("\\[([A-Za-z0-9↑↓←→ +/\\-]{1,9})\\]")
 	return re.sub(text, "[bgcolor=#" + bg + "][color=#" + fg + "] $1 [/color][/bgcolor]", true)

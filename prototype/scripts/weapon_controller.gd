@@ -1839,7 +1839,7 @@ func _slot_key_takes(it: Node2D) -> bool:
 	return (lvl == null or not lvl.is_locked_item(it)) and Weapons.def(int(it.arg)).slot == Weapons.Slot.PRIMARY and not carries(int(it.arg))
 
 ## Przytrzymanie [B] przy broni na padzie Classic (oględziny przytrzymaniem, Actions.inspect_by_hold): 0..1 z Actions.INSPECT_HOLD_S,
-## −1 — nie trzymane. Czyta je znacznik celu (interact_mark3d.gd: drut kolczasty wokół [B], INTERACT_KEY_PLAN.md).
+## −1 — nie trzymane. Czyta je znacznik celu (interact_mark.gd: okrągły pasek wokół [B], INTERACT_KEY_PLAN.md).
 func pad_look_progress() -> float:
 	return clampf(_pad_look_t / Actions.INSPECT_HOLD_S, 0.0, 1.0) if _pad_look_t >= 0.0 else -1.0
 

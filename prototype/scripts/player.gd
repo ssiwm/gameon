@@ -1865,10 +1865,13 @@ func _tick_medkit(delta: float, held: bool) -> bool:
 	if Arsenal.get_throwable("medkit") <= 0 or t == null:
 		_med_hold = 0.0
 		return false
-	var who: String = "yourself" if t == self else ("the bot" if t.is_bot else t.label())
+	var who := name_in_text(t.is_bot, t.label())
 	if not held:
 		_med_hold = 0.0
-		gear_text = tr("Hold [%s]  Use the medkit on %s  (%d s)") % [Throwables.key_name(), who, int(data["time"])]
+		if t == self:                           # osobne zdanie — „na siebie” nie wstawia się w miejsce imienia po polsku
+			gear_text = tr("Hold [%s]  Use the medkit on yourself  (%d s)") % [Throwables.key_name(), int(data["time"])]
+		else:
+			gear_text = tr("Hold [%s]  Use the medkit on %s  (%d s)") % [Throwables.key_name(), who, int(data["time"])]
 		return false
 	if _med_hold <= 0.0:
 		_med_hp = hp
@@ -1876,7 +1879,7 @@ func _tick_medkit(delta: float, held: bool) -> bool:
 		_med_hold = 0.0                         # oberwał w trakcie — przerwane
 		return false
 	_med_hold += delta
-	gear_text = tr("Healing %s…") % who
+	gear_text = tr("Healing yourself…") if t == self else tr("Healing %s…") % who
 	gear_progress = clampf(_med_hold / float(data["time"]), 0.0, 1.0)
 	if _med_hold >= float(data["time"]):
 		_med_hold = 0.0
@@ -1908,7 +1911,7 @@ func _tick_defib(delta: float, held: bool) -> bool:
 	if Arsenal.get_throwable("defib") <= 0 or t == null:
 		_gear_cancel()
 		return false
-	var who: String = "the bot" if t.is_bot else t.label()
+	var who := name_in_text(t.is_bot, t.label())
 	if not held:
 		_gear_cancel()
 		gear_text = tr("Hold [%s]  Defibrillate %s  (%d m away)") % [Throwables.key_name(), who, int(t.global_position.distance_to(global_position) / 16.0)]
@@ -2250,16 +2253,22 @@ func set_revive_progress(v: float) -> void:
 func _revive_progress_rpc(v: float) -> void:
 	revive_progress = clampf(v, 0.0, 1.0) if is_finite(v) else 0.0
 
-## Podpowiedź dla HUD (tylko lokalny człowiek).
-func revive_hint() -> String:
+## Imię w zdaniu HUD-u (ratowanie, apteczka, defibrylator): bot „the bot” / „bota”, człowiek — plakietka. Jedno miejsce także dla Mimika
+## (enemy_mimic.gd `down_name`) — inne słowo przy prawdziwym bocie zdradzałoby udawanego.
+static func name_in_text(bot: bool, plate: String) -> String:
+	return String(TranslationServer.translate("the bot")) if bot else plate
+
+## Podpowiedź dla HUD (tylko lokalny człowiek): zachęta, a w trakcie podnoszenia (`busy`) — co się dzieje.
+func revive_hint(busy := false) -> String:
 	if dead:
 		return ""
 	var t := _revive_target()
 	if t == null:
 		return ""
-	if t.is_in_group(DOWNED_MIMICS):
-		return tr("Hold [%s] to revive %s") % [Actions.key("interact"), t._beh.down_name()]      # Mimik (M9): jak prawdziwy kolega
-	return tr("Hold [%s] to revive %s") % [Actions.key("interact"), "the bot" if t.is_bot else t.label()]
+	var who: String = t._beh.down_name() if t.is_in_group(DOWNED_MIMICS) else name_in_text(t.is_bot, t.label())      # Mimik (M9): jak prawdziwy kolega
+	if busy:
+		return tr("Reviving %s…") % who
+	return tr("Hold [%s] to revive %s") % [Actions.key("interact"), who]
 
 ## Oferta interakcji lokalnego gracza (interact.gd): podnoszenie najbliższego powalonego kolegi albo Mimika udającego kolegę.
 func interact_offer(me: Node2D) -> Dictionary:

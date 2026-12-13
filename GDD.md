@@ -117,10 +117,12 @@ Tabela opisuje stan gry; źródłem prawdy jest rejestr `prototype/scripts/actio
 
 **Cel interakcji (od 1.7.691, `INTERACT_PLAN.md`):** przy kilku obiektach w zasięgu [E] dotyczy jednego — ważniejszego (podnoszenie kolegi >
 drezyna > broń > taśma i stempel > sejf, generator, barykada > zwłoki > stanowiska kryjówki > tablica i drzwi strzelnicy), a przy równej
-wadze bliższego. Trzymane [E] zostaje przy tym, co się zaczęło. Na wierzchu wybranego obiektu leży mały, zardzewiały klawisz [E]
-(od 1.7.699, `INTERACT_KEY_PLAN.md`): świeci stałą bursztynową poświatą, przy przytrzymaniu owija go drut kolczasty z bursztynu w czerwień, na
-końcu wybucha iskrami; szary, gdy akcja jest niemożliwa (naciśnięcie daje czerwone zakłócenie). Przy broni obok stoi [H]
-(oględziny; przy gablocie sam [E], bo oba klawisze otwierają ten sam panel), na padzie Classic przytrzymanie [B] owija klawisz drutem w 0,4 s. Opcja „Interaction highlight” w menu pauzy.
+wadze bliższego. Trzymane [E] zostaje przy tym, co się zaczęło. Nad wybranym obiektem stoi ciemny krążek z literą [E]
+(od 1.7.847, `INTERACT_KEY_PLAN.md`), taki sam jak klawisz w pasku akcji: przy przytrzymaniu dookoła rośnie okrągły pasek postępu, który na
+końcu rozchodzi się i gaśnie; przygaszony, gdy akcja jest niemożliwa (naciśnięcie daje czerwoną obwódkę). Przy broni obok stoi [H]
+(oględziny; przy gablocie sam [E], bo oba klawisze otwierają ten sam panel), na padzie Classic przytrzymanie [B] wypełnia pasek w 0,4 s. Opcja „Interaction highlight” w menu pauzy.
+Pasek akcji nad bronią opisuje to, co jest przed graczem; opis wybranego narzędzia (apteczka, defibrylator, skaner, zestaw czyszczący)
+pokazuje się dopiero, gdy nie ma tam nic innego (od 1.7.848).
 Ping drużyny i radio z pierwotnego projektu nie są zaimplementowane.
 
 **Ruch:** bieg, sprint, kucanie (hałas 0), wspinaczka po drabinach, chwyt krawędzi, unik w bok (i-frames 0.2 s), spadanie z platform.

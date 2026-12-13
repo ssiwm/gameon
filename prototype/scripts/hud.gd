@@ -50,11 +50,12 @@ const SessionLog := preload("res://scripts/session_log.gd")
 
 ## HUD o kolejne 30% mniejszy (0,8 → 0,56) po przebudowie na układ bez ramek; razem z mnożnikiem SMALL / NORMAL / LARGE (celownik ma własne CROSS_SCALE).
 const UI_SCALE := 0.56
-const MSG_SCALE := 0.8            ## komunikaty (alerty, toasty, karta tytułowa, porady, dziennik, notatki, pasek akcji) o 20% mniejsze niż reszta HUD-u
+const MSG_SCALE := 0.8            ## komunikaty (alerty, toasty, karta tytułowa, porady, dziennik, notatki) o 20% mniejsze niż reszta HUD-u
 const MARGIN := 8.0              ## odstęp kart od krawędzi (jednostki logiczne HUD)
 const CONTROLS_SHOW_S := 20.0
 const CONTROLS_FONT := 13
 const WORKSHOP_PROMPT := "hud.action.workshop"
+const TOOL_PRIO := 30             ## waga opisu wybranego narzędzia w pasku akcji: poniżej komunikatu ładowarki (charger.gd, 40)
 const TOAST_S := 9.0               ## s, przez które opis celu jest widoczny po zmianie celu / fazy (potem gaśnie; F1 przywołuje)
 const TOAST_LEVEL_MAX := 2           ## pasek sterowania pokazuje się sam tylko początkującym (poziom profilu do tego)
 const NOISE_COL_CALM := Color(0.62, 0.72, 0.78)
@@ -515,6 +516,7 @@ var _squad_info: Label               ## „HOST · 1/4 +1 AI” w nagłówku kar
 var _prompt_card: PanelContainer
 var _prompt: RichTextLabel             ## pasek akcji: tekst z klawiszami jako klawisze (UiTheme.keycaps)
 var _prompt_bar: Bar
+var _action_ids: Array[String] = []    ## wiadomości paska akcji z poprzedniej klatki (`_drive_prompt` wycofuje te, których już nie ma)
 var _controls_intro: Label
 var _controls_panel: PanelContainer
 var _controls_title: Label
@@ -1174,13 +1176,16 @@ func _build_prompt() -> void:
 	_prompt.scroll_active = false
 	_prompt.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_prompt.add_theme_font_size_override("normal_font_size", UiTheme.T_BODY)
+	# Najważniejszy tekst w trakcie gry: przy 1280×720 i UI NORMAL 15 px na ekranie (do 1.7.847 — 7,6 px, mniej niż dolna ściąga klawiszy).
+	# Bez tła (HUD_PLAN.md: zero ramek w grze) — od jasnego tła odcina go sam obrys.
+	_prompt.add_theme_font_size_override("normal_font_size", UiTheme.T_TITLE)
 	_prompt.add_theme_color_override("default_color", UiTheme.TEXT)
-	_prompt.add_theme_constant_override("outline_size", 2)
+	_prompt.add_theme_constant_override("outline_size", 4)
+	_prompt.add_theme_constant_override("text_highlight_h_padding", 0)      # pole klawisza ma własne spacje; domyślne 3 px zjadało odstęp przed nim
 	_prompt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	box.add_child(_prompt)
 	_prompt_bar = Bar.new()
-	_prompt_bar.custom_minimum_size = Vector2(180, 3)
+	_prompt_bar.custom_minimum_size = Vector2(220, 5)
 	box.add_child(_prompt_bar)
 
 func _build_controls() -> void:
@@ -2418,16 +2423,11 @@ func _prompt_candidates() -> Array:
 		var revive: Dictionary = Interact.current(self)
 		var progress := float(revive.get("prog", -1.0))
 		var left := float(_player._revive_time()) * (1.0 - maxf(0.0, progress))
-		add.call(_player.revive_hint() + "  ·  %.1f s" % left, progress, UiTheme.OK)
-	if _player != null and _player.gear_text != "":
-		# narzędzia (lewy Alt): apteczka, defibrylator, skaner — podpowiedź albo trwające użycie
-		add.call(_player.gear_text, _player.gear_progress, UiTheme.OK if _player.gear_progress > 0.0 else UiTheme.ACCENT)
-	if car != null and car.local_state != "" and _player != null:
+		add.call(_player.revive_hint(Interact.held(_player)) + "  ·  %.1f s" % left, progress, UiTheme.OK)
+	if _player != null and _player.gear_text != "" and _player.gear_progress > 0.0:
+		add.call(_player.gear_text, _player.gear_progress, UiTheme.OK)       # narzędzie w użyciu (lewy Alt); sam opis — na końcu listy
+	if car != null and _player != null:
 		match String(car.local_state):
-			"nopower":
-				add.call(tr("The handcar has no power — start all the generators"), -1.0, UiTheme.MUTED)
-			"near":
-				add.call(tr("Step onto the handcar"), -1.0, UiTheme.ACCENT)
 			"aboard":
 				if Interact.is_target(car):                 # ratowanie kolegi ma pierwszeństwo (interact.gd)
 					add.call(Actions.fmt(tr("Hold [{interact}]  Pump  (you can't shoot while pumping)")), -1.0, UiTheme.ACCENT)
@@ -2494,6 +2494,17 @@ func _prompt_candidates() -> Array:
 	var support := _support_prompt()
 	if support != "":
 		add.call(support, -1.0, UiTheme.ACCENT)
+	if car != null and _player != null:
+		match String(car.local_state):
+			"nopower":
+				add.call(tr("The handcar has no power — start all the generators"), -1.0, UiTheme.MUTED)
+			"near":
+				add.call(tr("Step onto the handcar"), -1.0, UiTheme.ACCENT)
+	if _player != null and _player.gear_text != "" and _player.gear_progress <= 0.0:
+		# wybrane narzędzie (apteczka, defibrylator, skaner, zestaw czyszczący): opis nie zależy od miejsca, więc ustępuje wszystkiemu, co jest
+		# tuż przed graczem — do 1.7.847 zasłaniał opis generatora, broni na ziemi i drzwi, dopóki narzędzie było wybrane
+		add.call(_player.gear_text, -1.0, UiTheme.ACCENT)
+		out.back()["prio"] = TOOL_PRIO
 	return out
 
 ## Kolor akcji -> styl komunikatu (do dziennika i spójnego wyglądu).
@@ -2546,16 +2557,18 @@ func _drive_prompt() -> void:
 		Msg.hold("hud.wipe", Msg.Ch.ALERT, tr("SQUAD DOWN"), {"sub": (tr("Extraction failed — the shift ends in %d") if NightShift.active else (tr("Back to the checkpoint — the fight restarts in %d") if _wipe_to_checkpoint() else tr("Extraction failed — restarting the mission in %d"))) % ceili(wipe_left), "style": Msg.Style.DANGER, "prio": 90, "icon": "glyph:skull"})
 	var in_range := _in_range()
 	var cands := [] if in_range else _prompt_candidates()
-	var workshop: Node2D
+	var ids: Array[String] = []
 	for i in cands.size():
 		var c: Dictionary = cands[i]
-		var id := "hud.action.%d" % i
-		if c["station"] != null:
-			workshop = c["station"]
-			id = WORKSHOP_PROMPT
-		Msg.hold(id, Msg.Ch.ACTION, String(c["text"]), {"prio": 100 - i * 4, "progress": float(c["prog"]), "style": _style_of(c["col"]), "color": c["col"]})
-	if workshop == null:
-		Msg.withdraw(WORKSHOP_PROMPT)
+		var id := "hud.action.%d" % i if c["station"] == null else WORKSHOP_PROMPT
+		ids.append(id)
+		Msg.hold(id, Msg.Ch.ACTION, String(c["text"]), {"prio": int(c.get("prio", 100 - i * 4)), "progress": float(c["prog"]), "style": _style_of(c["col"]), "color": c["col"]})
+	# Czego w tej klatce już nie ma, znika od razu — dzierżawa (LEASE_S) trzymała „Uruchamianie…” 0,2 s po skończonej czynności i po odejściu.
+	# Wycofujemy tylko swoje wiadomości: w kanale ACTION żyje też komunikat ładowarki (charger.gd).
+	for id in _action_ids:
+		if not ids.has(id):
+			Msg.withdraw(id)
+	_action_ids = ids
 	var cur: Dictionary = Msg.current(Msg.Ch.ACTION)
 	if not cur.is_empty():
 		text = String(cur["text"])
@@ -2569,16 +2582,19 @@ func _drive_prompt() -> void:
 	_prompt_card.visible = text != ""
 	if _prompt_card.visible:
 		_prompt.text = "[center]" + UiTheme.keycaps(text) + "[/center]"
-		_prompt.add_theme_color_override("default_color", col)
+		_prompt.add_theme_color_override("default_color", _prompt_color(col))
 		_prompt_bar.visible = prog >= 0.0
 		_prompt_bar.value = prog
 		_prompt_bar.fill = col
 		_prompt_bar.queue_redraw()
 		# podpowiedź warsztatu w tym samym miejscu i stylu co pozostałe (nad bronią, bez ramki; do 2026-11-22 ramka nad ławą w świecie)
 		_prompt_card.reset_size()
-		_prompt_card.scale = Vector2.ONE * MSG_SCALE
-		var card_size := _prompt_card.size * MSG_SCALE
-		_prompt_card.position = Vector2((size.x - card_size.x) * 0.5, _gear_card.position.y - card_size.y - 8.0)
+		_prompt_card.position = Vector2((size.x - _prompt_card.size.x) * 0.5, _gear_card.position.y - _prompt_card.size.y - 8.0)
+
+## Kolor napisu paska akcji: zachęta w kolorze kości, jak litera na znaczniku [E] (interact_mark.gd). Bursztyn (ACCENT) ginął bez tła na
+## ceglanej ścianie w świetle lamp. Stany mają swoje kolory: postęp i ratowanie zielony, niemożliwe szary, groźba czerwony.
+static func _prompt_color(col: Color) -> Color:
+	return UiTheme.TEXT if col == UiTheme.ACCENT else col
 
 ## Lokalny gracz jest na strzelnicy FPP (scripts/range3d/fp_mode.gd).
 func _in_range() -> bool:
