@@ -1177,6 +1177,16 @@ func _chain_order() -> void:
 	Scrap.job_paid = keep["paid"]
 	Scrap.changed.emit()
 
+## Tekst paska akcji, gdy już (albo jeszcze) ma `part` — najwyżej 60 klatek czekania na arbitra [E] i HUD.
+func _action_bar(part: String, want: bool) -> String:
+	var text := ""
+	for i in 60:
+		await get_tree().process_frame
+		text = String(Msg.current(Msg.Ch.ACTION).get("text", ""))
+		if i > 5 and text != "" and text.contains(part) == want:
+			break
+	return text
+
 ## Cel ulepszeń (UPGRADES_CLARITY_PLAN.md E4, P4 / D4 / D5): [C] w teczce ustawia i zdejmuje cel, stanowisko celu, odprawa, tablica zadań,
 ## połowa znajdziek z broni celu, cel znika z toastem, gdy część gotowa, zapis profilu.
 func _target_goal() -> void:
@@ -1244,6 +1254,22 @@ func _target_goal() -> void:
 	Scrap.parts.erase("m83_hider")
 	var buy_ok := Upgrades.goal_station("m83_hider") == "workshop" and Upgrades.goal_caption("m83_hider", "workshop").contains(tr("buy it here"))
 	check("E4: SCHEMAT → tokarka (bez złomu — nic), W BADANIU — nic, KUP → ława", lathe_ok and poor_ok and busy_ok and buy_ok)
+	# pasek akcji pokazuje cel pod opisem stanowiska (do 1.7.851 przegrywał z nim w kolejce i nie było go widać nigdy)
+	for c in [["workshop", "m83_hider", "buy it here"], ["lab_bench", coil, "order it here"], ["lathe_bench", coil, "machine it here"]]:
+		var group := String(c[0])
+		if group == "lathe_bench":
+			Scrap.schematics[coil] = true
+		station(group)
+		Profile.target = ""
+		var plain := await _action_bar(tr(String(c[2])), false)
+		Profile.target = String(c[1])
+		var both := await _action_bar(tr(String(c[2])), true)
+		check("E4: pasek akcji przy „%s”: „%s”" % [group, both.replace("\n", " / ")], plain.contains("[%s]" % Actions.key("interact")) and not plain.contains("\n")
+			and both == plain + "\n" + Upgrades.goal_caption(String(c[1]), group))
+	Scrap.schematics.erase(coil)
+	Profile.target = coil
+	station("workshop")
+	await frames()
 	# odprawa i tablica zadań
 	var brief := Upgrades.briefing_line(coil)
 	Scrap.samples = 0
@@ -3228,6 +3254,9 @@ func _bench_world() -> void:
 		fails.append("przymiarka: obecny magazynek nie wysunięty z gniazda")
 	if not ui._world_tag.visible:
 		fails.append("przymiarka: brak karteczki zmian przy części")
+	if not ui._world_tag_text.get_parsed_text().contains("[%s]" % Actions.key("menu_accept")):
+		fails.append("karteczka: kupiona część bez klawisza montażu (%s)" % ui._world_tag_text.get_parsed_text())
+	await _tag_checks(ui, fails)
 	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": ""}))
 	ui._process(0.0)
 	if st.preview_node() != null or not ui._pulled.is_empty():
@@ -3322,6 +3351,62 @@ func _bench_world() -> void:
 ## Szafki osobiste (WORKSHOP_HANDS_PLAN.md I6, station_state3d.gd): cztery drzwi w modelu, szafka P1 otwiera się, gdy gracz pracuje przy szafkach,
 ## pozostałe zamknięte; wizytówka z kryptonimem na drzwiach; założone perki to naszywki na pasie rzepu na plecach szafki gracza, odblokowane
 ## niezałożone — od wewnątrz jego drzwi; po zamknięciu karty drzwi wracają.
+## Karteczka na filcu (INTERACT_KEY_PLAN.md, warsztat): ostatni wiersz mówi to samo co przycisk karty, a klawisz ma tylko wtedy, gdy przycisk
+## działa; karteczka nie zachodzi na etykiety gniazd i nie wychodzi poza wolny pas — każda część każdej broni, po polsku i po angielsku.
+func _tag_checks(ui: Control, fails: Array[String]) -> void:
+	var keep := {"parts": Scrap.parts.duplicate(), "bank": Scrap.bank, "sel": ui._sel, "slot": ui._bench_slot, "opt": ui._opt, "locale": TranslationServer.get_locale()}
+	var seen := 0
+	var dead := 0
+	var widest := 0.0
+	for lang in ["en", "pl"]:
+		TranslationServer.set_locale(lang)
+		for bank in [0, 9000]:
+			Scrap.bank = bank
+			for w in Weapons.COUNT:
+				var key := String(Weapons.def(w).key)
+				if ui.LIST.find(w) < 0:
+					continue
+				for p in Parts.of(key):
+					Scrap.parts.erase(String(p["id"]))
+				ui._select(ui.LIST.find(w))
+				for slot in Parts.slots_of(key):
+					ui._pick_slot(String(slot))
+					var ops: Array = ui._options(w)
+					for i in ops.size():
+						if String(ops[i]["slot"]) != String(slot) or String(ops[i]["id"]) == "":
+							continue
+						ui._pick_opt(i)
+						await get_tree().process_frame
+						ui._process(0.0)
+						if not ui._world_tag.visible:
+							continue
+						seen += 1
+						var what := "%s %s (%s, złom %d)" % [key, String(ops[i]["id"]), lang, bank]
+						var text: String = ui._world_tag_text.get_parsed_text()
+						var live: bool = not ui._action.disabled
+						dead += 0 if live else 1
+						if text.contains("[%s]" % Actions.key("menu_accept")) != live or not text.ends_with(tr(ui._action.text)):
+							fails.append("karteczka %s: „%s”, przycisk „%s” (%s)" % [what, text.get_slice("\n", text.count("\n")), tr(ui._action.text), "działa" if live else "wyłączony"])
+						var box: Rect2 = ui._tag_box(ui._world_tag.position)
+						widest = maxf(widest, box.size.x)
+						if box.position.x < 0.0 or box.end.x > ui.focus_band().y * ui.size.x + 4.0 or box.position.y < 0.0 or box.end.y > ui.size.y:
+							fails.append("karteczka %s wychodzi poza wolny pas: %s" % [what, str(box)])
+						for h in ui._workbench._hotspots:
+							var b: Button = h["button"]
+							if b.visible and Rect2(b.position, b.size).intersects(box):
+								fails.append("karteczka %s zachodzi na etykietę %s" % [what, String(h["slot"])])
+	if seen < 40 or dead == 0 or dead == seen:
+		fails.append("karteczka: za mało przypadków (%d, z wyłączonym przyciskiem %d)" % [seen, dead])
+	print("[WORKSHOP-TEST] karteczka na filcu: %d przypadków, %d z wyłączonym przyciskiem, najszersza %.0f px z %.0f" % [seen, dead, widest, ui.focus_band().y * ui.size.x])
+	TranslationServer.set_locale(keep["locale"])
+	Scrap.parts = keep["parts"]
+	Scrap.bank = keep["bank"]
+	ui._select(keep["sel"])
+	ui._pick_slot(keep["slot"])
+	ui._pick_opt(keep["opt"])
+	await get_tree().process_frame
+	ui._process(0.0)
+
 func _lockers() -> void:
 	var SS := preload("res://scripts/station_state3d.gd")
 	var ui := get_tree().get_first_node_in_group("workshop_ui")

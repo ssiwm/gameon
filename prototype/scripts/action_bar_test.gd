@@ -14,6 +14,7 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
 const Player := preload("res://scripts/player.gd")
 const Weapons := preload("res://scripts/weapons.gd")
+const NightShift := preload("res://scripts/night_shift.gd")
 
 const TOOLS := ["medkit", "defib", "scanner", "cleankit"]
 
@@ -59,6 +60,7 @@ func run(m: Node2D) -> void:
 	await _no_ghosts()
 	await _work_states()
 	await _revive()
+	_texts()
 	await _size()
 	_finish()
 
@@ -280,6 +282,29 @@ func _revive() -> void:
 	TranslationServer.set_locale(locale)
 	bot.full_reset(true, true)
 	await _frames(2)
+
+# ---------------------------------------------------------------- nazwy klawiszy, cel misji
+
+## Ramka klawisza dla najdłuższych nazw z `Actions.key`; podpis celu w Nocnym Dyżurze przetłumaczony w środku złożonego wiersza.
+func _texts() -> void:
+	var names := ["−", "+", "D-PAD ↑", "CIRCLE", "L-CTRL"]
+	for code in [KEY_BACKSPACE, KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_APOSTROPHE, KEY_SCROLLLOCK, KEY_KP_SUBTRACT, KEY_KP_MULTIPLY, KEY_ASCIITILDE]:
+		names.append(OS.get_keycode_string(code).to_upper())
+	var bare := names.filter(func(n: String) -> bool: return not UiTheme.keycaps("Hold [%s]  Open" % n).contains("] %s [/color]" % n))
+	check("każda nazwa klawisza ma ramkę (najdłuższa %d znaków)" % names.map(func(n: String) -> int: return n.length()).max(), bare.is_empty(), str(bare))
+	var locale := TranslationServer.get_locale()
+	var m: Node = main.mission
+	var keep := [m.phase, NightShift.active]
+	TranslationServer.set_locale("pl")
+	m.phase = m.Phase.EXTRACT
+	NightShift.active = false
+	var plain: String = tr(m.objective_caption())
+	NightShift.active = true
+	var shift: String = m.objective_caption()
+	m.phase = keep[0]
+	NightShift.active = keep[1]
+	TranslationServer.set_locale(locale)
+	check("pl: ewakuacja w karcie celu, także w Nocnym Dyżurze", plain == "EWAKUACJA" and shift.ends_with("EWAKUACJA") and not shift.contains("EXTRACT"), "%s / %s" % [plain, shift])
 
 # ---------------------------------------------------------------- rozmiar
 
