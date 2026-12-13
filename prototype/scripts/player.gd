@@ -804,7 +804,7 @@ func _on_synced() -> void:
 ## kilka klatek i skakały o 5–10 px świata (w biegu ok. 40 px ekranu przy 1080p). Rozgrywka (trafienia, zasięgi, AI, interakcje) dalej czyta
 ## `global_position` z sieci; widok pokazuje `view_pos()` — tę samą drogę odtworzoną z bufora stanów na osi czasu nadawcy (`net_t`), spóźnioną
 ## o odstęp paczek i ich rozrzut. Właściciel i serwer dla swojego bota: `view_pos()` = `global_position`, `view_offset` = 0.
-var net_t := 0.0                       ## s zegara symulacji właściciela w chwili stanu (replikowane razem z pozycją, każda paczka)
+var net_t := 0.0                       ## s zegara właściciela w chwili stanu, `LagComp.snap_t()` (replikowane razem z pozycją, każda paczka)
 var view_offset := Vector2.ZERO        ## px: widoczna pozycja minus pozycja z sieci w tej klatce — przesuwa model, broń 2D, aurę i plakietkę
 ## px: miejsce na pokładzie drezyny (x − x drezyny) u właściciela postaci albo NAN, gdy na niej nie stoi (HANDCAR_RIDE_PLAN.md E5).
 ## Właściciel liczy je przy każdym odczycie (synchronizator czyta je razem z `position`), odbiorca dostaje je w paczce. Drezyna u odbiorcy
@@ -1449,7 +1449,9 @@ func _physics_process(delta: float) -> void:
 		_server_revive_tick(delta)
 	if _is_remote:
 		return
-	net_t += delta                                          # zegar symulacji dla odbiorców: stan z tej klatki fizyki nosi jej czas
+	# Zegar stanu dla odbiorców: czas fizyki wyrównany do rzeczywistego, jak u wrogów. Sama suma `delta` zostawała w tyle o każdy zgubiony tik
+	# (klatka dłuższa niż 8 tików): po przycięciu właściciela obraz u kolegów przez kilka sekund przewidywał ruch i skakał co paczkę.
+	net_t = LagComp.snap_t()
 
 	_invuln = maxf(0.0, _invuln - delta)
 	stun_t = maxf(0.0, stun_t - delta)

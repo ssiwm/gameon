@@ -15,7 +15,7 @@
 # 12. Trafienia (ANIM_QUALITY_PLAN.md A1): hit_seq, hit_from i hit_kind u hosta, klienta i dołączającego; seria sojusznika = jedna reakcja,
 #     dołączający bez reakcji na trafienia sprzed wejścia.
 # 14. Płynny obraz zdalnego gracza: synchronizator podmienia pozycję co paczkę, obraz idzie z bufora stanów (player.gd view_pos) — u klienta
-#     ruch postaci hosta widać w prawie każdej klatce, bez skoków; u hosta jego postać bez przesunięcia widoku; kolega na jadącej drezynie
+#     ruch postaci hosta widać w prawie każdej klatce, bez skoków, także po celowym przycięciu hosta na 0,7 s; u hosta jego postać bez przesunięcia widoku; kolega na jadącej drezynie
 #     (1.2) stoi na pokładzie tam, gdzie u nadawcy, a nie za nim.
 # 7. Ładowarka (BATTERY_PLAN.md B3): klient przy ładowarce B1 ładuje się u siebie, serwer widzi, że ładowarka pracuje.
 # 8. Zniszczenia (DESTRUCTION_PLAN.md D0–D3): rany ściany, deski ostrzelane kulami (HP i przestrzeliny, SHOOT_DESTRUCTION_PLAN.md S1), rozbicie,
@@ -219,14 +219,15 @@ grep -a -q "\[BATTERY-NET\] client battery=9[0-9] pct=5[1-6]" "$LOG/battery_clie
 
 echo "== trafienia (reakcja 3D) =="
 # ANIM_QUALITY_PLAN.md A1: hit_seq / hit_from / hit_kind ustawia właściciel po przyjęciu trafienia (apply_*), synchronizator rozsyła je u hosta,
-# klienta i dołączającego; seria sojusznika to jedna reakcja, a dołączający nie gra reakcji na trafienia sprzed wejścia
-godot --headless --path . -- --host --nobot --mission=z1_m1 --port=8969 --hitnet=6 --autoquit=45 >"$LOG/hit_host.log" 2>&1 &
+# klienta i dołączającego; seria sojusznika to jedna reakcja, a dołączający nie gra reakcji na trafienia sprzed wejścia.
+# Ostatni cios czeka na pierwszą paczkę stanu dołączającego; procesy kończą się same po „post”, --autoquit to tylko bezpiecznik.
+godot --headless --path . -- --host --nobot --mission=z1_m1 --port=8969 --hitnet=6 --autoquit=150 >"$LOG/hit_host.log" 2>&1 &
 HOST=$!
 sleep 3
-godot --headless --path . -- --join=127.0.0.1 --port=8969 --hitnet=1 --autoquit=36 >"$LOG/hit_a.log" 2>&1 &
+godot --headless --path . -- --join=127.0.0.1 --port=8969 --hitnet=1 --autoquit=150 >"$LOG/hit_a.log" 2>&1 &
 CA=$!
-for _ in $(seq 80); do grep -a -q "\[HIT-NET\] host mid" "$LOG/hit_host.log" && break; sleep 0.25; done
-godot --headless --path . -- --join=127.0.0.1 --port=8969 --hitnet=1 --autoquit=20 >"$LOG/hit_b.log" 2>&1
+for _ in $(seq 240); do grep -a -q "\[HIT-NET\] host mid" "$LOG/hit_host.log" && break; sleep 0.25; done
+godot --headless --path . -- --join=127.0.0.1 --port=8969 --hitnet=1 --autoquit=100 >"$LOG/hit_b.log" 2>&1
 wait $CA
 wait $HOST
 grep -a -q "\[HIT-NET\] host mid seq=3 from=-1 kind=ff reacts=3" "$LOG/hit_host.log" && ok "host: wybuch, stłuczenie i seria sojusznika — trzy reakcje, ostatnia ff z lewej" || fail "host: $(grep -a "\[HIT-NET\]" "$LOG/hit_host.log")"
