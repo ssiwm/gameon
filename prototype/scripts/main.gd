@@ -33,6 +33,7 @@ const BOT_TEST := preload("res://scripts/bot_test.gd")
 const HITCH_TEST := preload("res://scripts/hitch_test.gd")
 const COLLAPSE_VIEW_TEST := preload("res://scripts/collapse_view_test.gd")
 const NOBOT_TEST := preload("res://scripts/nobot_test.gd")
+const ACTION_BAR_TEST := preload("res://scripts/action_bar_test.gd")
 const FUN_TEST := preload("res://scripts/fun_test.gd")
 const VEIN_TEST := preload("res://scripts/vein_test.gd")
 const BATTERY_TEST := preload("res://scripts/battery_test.gd")
@@ -1911,6 +1912,7 @@ func _handle_cmdline() -> void:
 	var stalkertest := false
 	var bottest := false
 	var nobottest := false
+	var actionbartest := false
 	var funtest := false
 	var veintest := false
 	var batterytest := false
@@ -2051,6 +2053,8 @@ func _handle_cmdline() -> void:
 			bottest = true
 		elif a == "--nobottest":
 			nobottest = true
+		elif a == "--actionbartest":
+			actionbartest = true
 		elif a == "--funtest":
 			funtest = true
 		elif a == "--veintest":
@@ -2242,6 +2246,11 @@ func _handle_cmdline() -> void:
 		nt.name = "NobotTest"
 		add_child(nt)
 		nt.run(self)
+	if actionbartest:
+		var abt := ACTION_BAR_TEST.new()
+		abt.name = "ActionBarTest"
+		add_child(abt)
+		abt.run(self)
 	if resulttest:
 		var rt := RESULT_TEST.new()
 		rt.name = "ResultTest"

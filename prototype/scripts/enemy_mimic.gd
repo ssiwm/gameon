@@ -344,10 +344,10 @@ func revive_by(peer_id: int) -> bool:
 func downed_view() -> bool:
 	return _view_downed and not e.active and e.alive
 
-## Kryptonim udawanego kolegi w podpowiedzi podnoszenia (HUD) — udając bota, tak jak przy prawdziwym botem („the bot”).
+## Kryptonim udawanego kolegi w podpowiedzi podnoszenia (HUD) — udając bota, tak jak przy prawdziwym bocie.
 func down_name() -> String:
 	_refresh_label()
-	return "the bot" if _label_col == Player.BOT_COLOR else _label
+	return Player.name_in_text(_label_col == Player.BOT_COLOR, _label)
 
 ## Plakietka powalonego (world_bars.gd `_draw_down`, jak player.gd `plate_state`): kryptonim, odliczanie, pasek podnoszenia; pusta = brak.
 func down_state() -> Dictionary:
