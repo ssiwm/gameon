@@ -7,7 +7,7 @@ extends RefCounted
 ## obiekt po stronie, w którą patrzy postać. Po utracie wybranej czynności nowa oferta jest tylko podpowiedzią do następnego naciśnięcia.
 ##
 ## Z wyniku czytają: obiekty (`pressed` / `held` — „czy [E] dotyczy właśnie mnie”), pasek akcji HUD (hud.gd) i znacznik celu w widoku 3D
-## (interact_mark3d.gd). Serwer dalej sam sprawdza zasięg, życie i blokady — arbiter rozstrzyga tylko, czego chce lokalny gracz.
+## (interact_mark.gd). Serwer dalej sam sprawdza zasięg, życie i blokady — arbiter rozstrzyga tylko, czego chce lokalny gracz.
 ##
 ## Oferta (`offer()`): {"kind": Kind, "prio": int, "ok": bool, "muted": bool, "dist": float, "dx": float, "box": Rect2, "prog": float}
 ##   (opcjonalnie "pose": "kneel" | "work" — poza postaci przy trzymaniu [E], player.gd `work_pose`; bez klucza — „work”)
@@ -208,6 +208,11 @@ static func held_offer(from: Node) -> Dictionary:
 	var o := _offer.duplicate()
 	o["node"] = t
 	return o
+
+## Czy trzymana czynność dotyczy `n`: obiekt, a przy ratowaniu ranny (oferta należy wtedy do ratującego, ranny jest w `subject_id`).
+static func held_subject(n: Node) -> bool:
+	var o := held_offer(n)
+	return not o.is_empty() and int(o["subject_id"]) == n.get_instance_id()
 
 ## Testy i zmiana mapy: zapomina cel i blokadę.
 static func reset() -> void:

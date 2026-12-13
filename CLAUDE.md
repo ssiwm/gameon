@@ -105,7 +105,7 @@ godot --path prototype --script tools/shot_mimic_morph.gd -- --out=C:/tmp/mimic_
 godot --path prototype --script tools/shot_corpses.gd -- --out=C:/tmp/corpses.png […]  # stykówka zwłok — okno, override.cfg
 godot --headless --path prototype -s tools/test_characters.gd  # postacie
 godot --headless --path prototype -s tools/test_interact.gd  # cel interakcji [E] (INTERACT_PLAN.md, interact.gd)
-godot --path prototype -- --host --nobot --mission=z1_hub --lang=pl --ekeyshots=KATALOG […]  # zrzuty stanów klawisza [E] / [H] / [B] w świecie… — okno, override.cfg
+godot --path prototype -- --host --nobot --mission=z1_hub --lang=pl --ekeyshots=KATALOG […]  # zrzuty stanów znacznika [E] / [H] / [B] nad obiektem… — okno, override.cfg
 godot --headless --path prototype -s tools/test_messages.gd  # arbiter komunikatów (priorytet, duplikaty, czas…
 godot --path prototype -- --host --nobot --mission=z1_m1 --lang=pl --notifyshots=KATALOG  # zrzuty komunikatów z grafiką… — okno, override.cfg
 godot --headless --path prototype -s tools/test_voice.gd  # głos gracza wg płci (VOICE_MOCAP_PLAN.md A2–A3)

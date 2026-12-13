@@ -89,7 +89,7 @@ player.gd: station: String (replikowany)          ← NOWE: "", "bench", "press"
    zasłonięty przez kartę w 16:9, 21:9 i 16:10.
 5. Lampa robocza stanowiska (`SpotLight3D`, bez cienia — budżet cieni lamp `shadow_casts.gd`) zapala się z najazdem.
 
-**Testy:** rozszerzenie `test_hub_camera.gd` → `[STATION-SHOT]`: dla każdego stanowiska bryła modeli (`interact_mark3d.project_box`)
+**Testy:** rozszerzenie `test_hub_camera.gd` → `[STATION-SHOT]`: dla każdego stanowiska bryła modeli (`interact_mark.project_box`)
 w bryle widzenia i poza prostokątem karty, w trzech proporcjach i trzech zoomach; gracz nie zasłania blatu; żaden element `Front3D` przed
 blatem (`STATION_CH` już trzyma ±1 m — sprawdzić, czy wystarcza przy bliskim oku). `--workshoptest`: „Reduce effects” = cięcie;
 [Esc] w trakcie najazdu zamyka. Pomiar: `--perfreport` przy otwartej ławie, 3 przebiegi (raport 1.7.385 miał jeden — §Wydajność).

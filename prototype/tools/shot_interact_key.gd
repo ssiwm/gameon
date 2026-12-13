@@ -1,8 +1,8 @@
 extends Node
-## Zrzuty znacznika celu w świecie (INTERACT_KEY_PLAN.md K4): gracz staje przy obiekcie (`--ekeystation=GRUPA`, domyślnie stanowisko
+## Zrzuty znacznika celu [E] (INTERACT_KEY_PLAN.md, interact_mark.gd): gracz staje przy obiekcie (`--ekeystation=GRUPA`, domyślnie stanowisko
 ## warsztatu; `pickups` — broń), a znacznik przechodzi po kolei przez stany — spoczynek, naciśnięcie, przytrzymanie 25 / 50 / 75 / 97%,
-## wybuch, okruchy, oferta niemożliwa i „zakłócenie” po [E]. Przy broni dodatkowo: para [E] + [H], wciśnięte [H], broń zablokowana z parą,
-## pad Classic — stuknięcie [B] (bez drutu), przytrzymanie [B] 50 / 97% i wybuch przy otwarciu oględzin.
+## potwierdzenie, oferta niemożliwa i odmowa po [E], cel ulepszeń. Przy broni dodatkowo: para [E] + [H], wciśnięte [H], broń zablokowana z parą,
+## pad Classic — stuknięcie [B] (bez paska), przytrzymanie [B] 50 / 90% i potwierdzenie przy otwarciu oględzin.
 ## Stany są wymuszone (`view3d.ekey_force`) — chodzi o wygląd, nie o zachowanie obiektu. `--ekeylight` — latarka gracza włączona, `--ekeyquiet` — bez wrogów na mapie,
 ## `--ekeyside=PX` — gracz tyle px w bok od węzła obiektu; kamera kryjówki: `--camidx=0` (WIDE) / `2` (CLOSE).
 ## Okno, override.cfg z QA. Z Movie Makerem Godota (`--write-movie`, `--fixed-fps`) daje też klatki animacji ze stałym krokiem czasu:
@@ -31,7 +31,7 @@ func _ready() -> void:
 func _wait(s: float) -> void:
 	await get_tree().create_timer(s, true, false, false).timeout
 
-## Krótki stan (naciśnięcie, zakłócenie, wybuch): czas i co najmniej 3 klatki — przy wolnych klatkach okna sam czas mija w jednej klatce,
+## Krótki stan (naciśnięcie, odmowa, potwierdzenie): czas i co najmniej 3 klatki — przy wolnych klatkach okna sam czas mija w jednej klatce,
 ## zanim animacja ruszy.
 func _settle(s: float) -> void:
 	await _wait(s)
@@ -45,11 +45,11 @@ func _shot(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(dir.path_join("ekey_%s.png" % name))
-	var mark: Node3D = _v3d.get("_imark")
-	var cam: Camera3D = _v3d.get("_cam_a")                            # kamera świata widoku 3D (główny viewport nie ma kamery 3D)
+	var mark: Control = _v3d.get("_imark")
 	var sp := Vector2(-1, -1)
-	if mark != null and cam != null and cam.is_inside_tree():
-		sp = cam.unproject_position(mark.global_position) / Vector2(cam.get_viewport().get_visible_rect().size) * Vector2(img.get_size())
+	if mark != null:
+		var vp := mark.get_viewport()
+		sp = vp.get_canvas_transform() * (mark.get("at_px") as Vector2) / vp.get_visible_rect().size * Vector2(img.get_size())
 	print("[EKEY] %s %d %.0f %.0f %s" % [name, Engine.get_frames_drawn(), sp.x, sp.y, String(mark.get("state")) if mark != null else "-"])
 
 func _run() -> void:
@@ -117,25 +117,24 @@ func _run() -> void:
 		t += get_process_delta_time()
 	_force({"prog": 0.99, "kind": Interact.Kind.HOLD, "gesture": 1})
 	await get_tree().process_frame
-	_force({"prog": -1.0, "kind": Interact.Kind.HOLD, "gesture": 1, "complete": true})                  # koniec przytrzymania → wybuch
+	_force({"prog": -1.0, "kind": Interact.Kind.HOLD, "gesture": 1, "complete": true})                  # koniec przytrzymania → potwierdzenie
 	await _settle(0.06)
-	await _shot("07_burst")
-	await _wait(0.18)
-	await _shot("08_burst_sparks")
-	await _wait(0.3)
-	await _shot("09_embers")
-	await _wait(1.2)
+	await _shot("07_done")
+	await _wait(0.8)
+	_force({"goal": true})
+	await _wait(0.4)
+	await _shot("08_goal")
 	_force({"muted": true})
 	await _wait(0.8)
-	await _shot("10_muted")
+	await _shot("09_muted")
 	_force({"muted": true, "pressed": true})
 	await _settle(0.05)
-	await _shot("11_denied")
+	await _shot("10_denied")
 	_force({"muted": true})
 	await _wait(0.6)
 	_force({})
 	await _wait(1.0)
-	await _shot("12_ok_again")
+	await _shot("11_ok_again")
 	print("[EKEY] PASS")
 	get_tree().quit()
 
@@ -159,7 +158,7 @@ func _weapon_states() -> void:
 	await _settle(0.05)
 	await _shot("w05_locked_denied")
 	await _wait(0.8)
-	# pad Classic: jeden [B]; stuknięcie (0,06 s) bez drutu = wzięcie, przytrzymanie 0,4 s = oględziny
+	# pad Classic: jeden [B]; stuknięcie (0,06 s) bez paska = wzięcie, przytrzymanie 0,4 s = oględziny
 	var pad := {"muted": false, "alt": "", "alt_hold": true}
 	_force(pad.merged({"look": -1.0}))
 	await _wait(0.6)
@@ -184,8 +183,8 @@ func _weapon_states() -> void:
 		t += get_process_delta_time()
 	_force(pad.merged({"look": 0.99, "gesture": 2}))
 	await get_tree().process_frame
-	_force(pad.merged({"look": -1.0, "gesture": 2, "complete": true}))    # oględziny otwarte → wybuch
+	_force(pad.merged({"look": -1.0, "gesture": 2, "complete": true}))    # oględziny otwarte → potwierdzenie
 	await _settle(0.06)
-	await _shot("w11_pad_burst")
+	await _shot("w11_pad_done")
 	await _wait(1.0)
 	_force({})
