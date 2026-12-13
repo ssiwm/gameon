@@ -2442,13 +2442,7 @@ func _prompt_candidates() -> Array:
 		# stanowiska kryjówki, tablica, strzelnica) — pasek nie zna ich stanu; broń i gablota niżej (ustępują ostrzeżeniom stropu)
 		var h: Dictionary = tgt.interact_hint(_player)
 		if not h.is_empty():
-			add.call(_hold_text(String(h["text"])), float(h.get("prog", -1.0)), h.get("col", UiTheme.ACCENT), tgt as Node2D if bool(h.get("station", false)) else null)
-		if Profile.target != "":                                       # E4 (UPGRADES_CLARITY_PLAN.md P4): stanowisko posuwa cel — „CEL · … — zleć tutaj”
-			for g in ["workshop", "lab_bench", "lathe_bench"]:
-				if tgt.is_in_group(g):
-					var gcap := Upgrades.goal_caption(Profile.target, g)
-					if gcap != "":
-						add.call(gcap, -1.0, UiTheme.ACCENT, null)
+			add.call(_hold_text(String(h["text"])) + _goal_line(tgt), float(h.get("prog", -1.0)), h.get("col", UiTheme.ACCENT), tgt as Node2D if bool(h.get("station", false)) else null)
 	var tz := _dig_tape_zone()
 	if tz != null and _player != null:
 		# K4b: taśma odsłonięta w ścianie — dłońmi, bo kilof ją zniszczy (stempel czeka, aż taśma wyjdzie)
@@ -2508,6 +2502,17 @@ func _prompt_candidates() -> Array:
 		add.call(_player.gear_text, -1.0, UiTheme.ACCENT)
 		out.back()["prio"] = TOOL_PRIO
 	return out
+
+## Drugi wiersz opisu stanowiska, które posuwa śledzony cel: „CEL · … — zleć tutaj” (UPGRADES_CLARITY_PLAN.md P4). Do 1.7.850 był osobną
+## wiadomością pod opisem stanowiska, więc w pasku nie było go widać nigdy.
+func _goal_line(station: Node) -> String:
+	if Profile.target == "":
+		return ""
+	for g in ["workshop", "lab_bench", "lathe_bench"]:
+		if station.is_in_group(g):
+			var cap := Upgrades.goal_caption(Profile.target, g)
+			return "\n" + cap if cap != "" else ""
+	return ""
 
 ## Opis celu [E] na przytrzymanie albo prośba o puszczenie klawisza, gdy jest trzymany, ale nic nie robi (interact.gd `needs_repress`):
 ## czynność się skończyła, a klawisz został wciśnięty — do 1.7.849 pasek dalej pisał „Trzymaj [E]”.

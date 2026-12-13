@@ -1,6 +1,6 @@
 # Znacznik [E], [H] i [B] nad obiektem (INTERACT_KEY_PLAN)
 
-Stan: **płaski znacznik od 1.7.847**, kolory „kto pracuje” od 1.7.850. Wcześniej: narożniki wokół celu (`INTERACT_PLAN.md` I3), a od 1.7.699 do 1.7.846 zardzewiały
+Stan: **płaski znacznik od 1.7.847**, kolory „kto pracuje” od 1.7.850, teksty przy stanowiskach od 1.7.851. Wcześniej: narożniki wokół celu (`INTERACT_PLAN.md` I3), a od 1.7.699 do 1.7.846 zardzewiały
 klawisz 3D owijany drutem kolczastym (PR #831, opis na końcu).
 
 ## Wygląd
@@ -52,6 +52,15 @@ Przez sieć idzie sam postęp. Każdy gracz sam liczy, kto go posuwa: z kierunku
 - Lampka generatora i drżenie sejfu też idą z kierunku postępu, więc klient widzi to samo co host.
 - **„Puść [E], potem przytrzymaj ponownie”** (`interact.gd` `needs_repress`): klawisz trzymany co najmniej 0,25 s, cel możliwy i na
   przytrzymanie, ale żaden gest nie trwa. Krótkie stuknięcie (wzięcie broni obok generatora) tego nie pokazuje.
+
+## Teksty przy stanowiskach (od 1.7.851)
+
+- **Cel ulepszeń** (`hud.gd` `_goal_line`): stanowisko, które posuwa śledzony cel, ma w pasku akcji drugi wiersz „CEL · … — zleć tutaj”.
+  To jedna wiadomość z opisem stanowiska, nie osobna — osobna przegrywałaby z nim w kolejce.
+- **Karteczka na filcu ławy** (`workshop_ui.gd` `_tag_action`, `_tag_place`): ostatni wiersz to tekst przycisku karty. Klawisz stoi przed
+  nim tylko wtedy, gdy przycisk działa. Karteczka, która zachodzi na etykietę gniazda pod bronią, schodzi pod nią (8 px), a bez miejsca
+  na dole staje obok.
+- **Ramka klawisza** (`ui_theme.gd` `keycaps`): nazwy do 13 znaków i „−” z pada Nintendo.
 
 ## Plan obrazu
 

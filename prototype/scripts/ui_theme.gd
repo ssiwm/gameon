@@ -67,9 +67,10 @@ const KEYCAP_FG := "f0e8d4"                    ## litera i pole klawisza: pasek 
 const KEYCAP_BG := "2a211a"
 
 ## Klawisze w tekście `[E]` -> klawisz z ramką (BBCode dla RichTextLabel): ciemne pole, jasna litera, jak na klawiaturze.
+## 13 znaków: najdłuższe nazwy z `Actions.key` to BRACKETRIGHT (12) i MEDIAPREVIOUS (13); „−” to przycisk pada Nintendo.
 static func keycaps(text: String, fg := KEYCAP_FG, bg := KEYCAP_BG) -> String:
 	var re := RegEx.new()
-	re.compile("\\[([A-Za-z0-9↑↓←→ +/\\-]{1,9})\\]")
+	re.compile("\\[([A-Za-z0-9↑↓←→ +/−\\-]{1,13})\\]")
 	return re.sub(text, "[bgcolor=#" + bg + "][color=#" + fg + "] $1 [/color][/bgcolor]", true)
 ## Stanowiska kryjówki (warsztat i sześć pozostałych): ten sam język co ława — ciemny blat „deck”, oliwkowe kafle z mosiężną ramką
 ## i karta szczegółów na papierze, pisana atramentem. Papier to akta w palecie nocnej (note_palette.gd, od 1.7.415: luminancja 0,25 zamiast 0,47), atrament >= 4,5:1.

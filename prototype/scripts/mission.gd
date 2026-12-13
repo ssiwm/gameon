@@ -1252,7 +1252,7 @@ func objective_caption() -> String:
 		Phase.EXTRACT:
 			base = "EXTRACT"
 	if base != "" and NightShift.active:
-		return tr("NIGHT SHIFT %d/%d  ·  %s") % [NightShift.stage, NightShift.MISSIONS, base]
+		return tr("NIGHT SHIFT %d/%d  ·  %s") % [NightShift.stage, NightShift.MISSIONS, tr(base)]      # złożony wiersz: etykieta sama go nie przetłumaczy
 	return base
 
 ## Cel wyjścia z kryjówki (main.after_hub) — serwer rozsyła go w _sync.

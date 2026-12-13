@@ -191,6 +191,7 @@ var _insp_gun: Node3D                 ## broń, dla której zapamiętano położ
 var _insp_base := Transform3D()
 var _insp_center := Vector3.ZERO      ## środek obrysu broni w jej układzie
 const INSP_TIME := 0.3                ## s — wyjęcie z imadła i odłożenie
+const TAG_GAP := 8.0                  ## px między karteczką na filcu a etykietą gniazda
 const INSP_FILL := 0.92               ## oglądana broń zajmuje tyle szerokości wolnego pasa (obrócona — mniej)
 var _world_tag_text: RichTextLabel
 var _glow_mat: ShaderMaterial
@@ -398,6 +399,7 @@ func _ready() -> void:
 	_world_tag_text.scroll_active = false
 	_world_tag_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_world_tag_text.add_theme_font_size_override("normal_font_size", 13)
+	_world_tag_text.add_theme_font_size_override("bold_font_size", 13)      # nazwa części: bez tego drobniejsza niż reszta karteczki
 	_world_tag_text.add_theme_color_override("default_color", UiTheme.INK)
 	_world_tag.add_child(_world_tag_text)
 	_world_tag.rotation_degrees = -2.0
@@ -1552,7 +1554,7 @@ func _world_preview(on: bool) -> void:
 		var k := int(d[2])                                   # różnica względem obecnego montażu (BENCH_CLARITY_PLAN.md C1); 0 — zmiana bez oceny
 		var col: Color = UiTheme.INK_GAIN if k > 0 else (UiTheme.INK_COST if k < 0 else UiTheme.INK_MUTED)
 		lines.append("[color=#%s]%s%s %s[/color]" % [col.to_html(false), "▲ " if k > 0 else ("▼ " if k < 0 else ""), d[0], d[1]])
-	lines.append("[color=#%s]%s[/color]" % [UiTheme.INK_MUTED.to_html(false), tr("[%s] fit") % Actions.key("menu_accept")])
+	lines.append("[color=#%s]%s[/color]" % [(UiTheme.INK_COST if _action.disabled else UiTheme.INK_MUTED).to_html(false), _tag_action()])
 	_world_tag_text.text = "\n".join(lines)
 	var box := AABB()
 	var first := true
@@ -1565,8 +1567,38 @@ func _world_preview(on: bool) -> void:
 	var q := StationShot.project(box.get_center() + Vector3(0.0, 0.0, box.size.z * 0.5), fr, aspect)
 	var at := Vector2((q.x + 1.0) * 0.5 * size.x, (1.0 - q.y) * 0.5 * size.y)
 	_world_tag.reset_size()
-	_world_tag.position = Vector2(clampf(at.x - _world_tag.size.x * 0.5, 6.0, focus_band().y * size.x - _world_tag.size.x - 6.0),
-		clampf(at.y + 26.0, 6.0, size.y - _world_tag.size.y - 6.0))
+	_world_tag.position = _tag_place(at)
+
+## Ostatni wiersz karteczki: to samo, co mówi przycisk karty — z klawiszem tylko wtedy, gdy klawisz coś zrobi. Do 1.7.850 karteczka pisała
+## „[ENTER] zamontuj” także przy części, na którą brakowało złomu.
+func _tag_action() -> String:
+	var text := tr(_action.text)
+	return text if _action.disabled else "[%s]  %s" % [Actions.key("menu_accept"), text]
+
+## Miejsce karteczki: pod środkiem części `at`, a gdy zachodzi na etykietę gniazda pod bronią (magazynek, mechanizm) — pod nią; bez miejsca
+## na dole — obok niej, po stronie, po której się mieści.
+func _tag_place(at: Vector2) -> Vector2:
+	var sz := _world_tag.size
+	var lo := Vector2(6.0, 6.0)
+	var hi := Vector2(focus_band().y * size.x - sz.x - 6.0, size.y - sz.y - 6.0)
+	var pos := Vector2(at.x - sz.x * 0.5, at.y + 26.0).clamp(lo, hi)
+	for h in _workbench._hotspots:
+		var b: Button = h["button"]
+		var label := Rect2(b.position, b.size)
+		if not b.visible or not _tag_box(pos).intersects(label.grow(TAG_GAP - 1.0)):
+			continue
+		var tilt := _tag_box(Vector2.ZERO)                      # karteczka leży krzywo: prawy górny róg wystaje ponad `pos`
+		var below := label.end.y + TAG_GAP - tilt.position.y
+		if below <= hi.y:
+			pos.y = below
+		else:
+			var right := label.end.x + TAG_GAP
+			pos.x = right if right <= hi.x else maxf(lo.x, label.position.x - TAG_GAP - tilt.end.x)
+	return pos
+
+## Prostokąt karteczki na ekranie razem z przechyleniem.
+func _tag_box(pos: Vector2) -> Rect2:
+	return Transform2D(_world_tag.rotation, pos) * Rect2(Vector2.ZERO, _world_tag.size)
 
 ## B3: oględziny w świecie — broń wychodzi z imadła i unosi się przed kamerę (INSP_TIME), mysz (przeciąganie po ławie) i prawa gałka pada
 ## obracają ją wokół środka; [C] albo [ESC] odkłada. Wybór części kończy oględziny. Przy „Reduce effects” bez przejścia.
