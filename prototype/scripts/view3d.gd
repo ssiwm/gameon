@@ -8507,10 +8507,10 @@ func _sync_world_fx(delta: float) -> void:
 			gf["z"] = _model_front(g, "generator")
 		var gz := 0.4 if is_nan(float(gf["z"])) else float(gf["z"]) + 0.03
 		var gt := float(g.get("_t"))
-		var prog := float(g.get("progress"))
 		var run: bool = g.get("running") == true
-		var blink := 0.5 + 0.5 * sin(gt * (14.0 if prog > 0.0 and not run else 3.0))
-		var gcol := Color(0.35, 1.0, 0.45) if run else (Color(1.0, 0.7, 0.2, 0.5 + 0.5 * blink) if prog > 0.0 else Color(0.95, 0.22, 0.18, 0.55 + 0.45 * blink))
+		var busy: bool = not run and g.work.rising()                 # rozruch trwa; cofający się postęp to znów wolna czerwona lampka
+		var blink := 0.5 + 0.5 * sin(gt * (14.0 if busy else 3.0))
+		var gcol := Color(0.35, 1.0, 0.45) if run else (Color(1.0, 0.7, 0.2, 0.5 + 0.5 * blink) if busy else Color(0.95, 0.22, 0.18, 0.55 + 0.45 * blink))
 		var hs := float(g.HD_SCALE)
 		var gpos := Level3D.px_to_m((g as Node2D).global_position + Vector2(-4.0, -11.4) * hs)
 		if (g as Node2D).is_visible_in_tree():
@@ -10325,6 +10325,8 @@ func _sync_interact_mark(delta: float) -> void:
 			off["goal"] = true
 	if not ekey_force.is_empty() and tgt != null:
 		off = off.duplicate()                                  # dev (--ekeyshots, tools/shot_interact_key.gd): wymuszony stan oferty
+		if ekey_force.has("prog") and not ekey_force.has("prog_state"):
+			off.erase("prog_state")                            # wymuszony postęp bez stanu — jak moje przytrzymanie
 		for k in ekey_force:
 			if not (k in ["pressed", "pressed_alt", "look"]):
 				off[k] = ekey_force[k]

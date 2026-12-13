@@ -21,6 +21,7 @@ const Weapons := preload("res://scripts/weapons.gd")
 const Interact := preload("res://scripts/interact.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
+const WorkState := preload("res://scripts/work_state.gd")
 
 const SEARCH_TIME := 1.2             ## s trzymania [E] (jak wyjmowanie taśmy, K4b — krócej, bo to tylko kieszenie)
 const REACH_X := 24.0                ## px od środka ciała (ciało ma ok. 26 px długości)
@@ -47,6 +48,7 @@ var mimic: Node2D = null             ## Mimik leżący w tym miejscu (M5); null 
 var y_body := false                  ## ciało Mimika `Y` z mapy (solo: leży w nim zamiast stać, enemy_mimic.gd `y_body`); nie gniazdo CORPSES
 var fed := false                     ## zjada je Trzosek (TRZOSEK_REST_PLAN.md T2, enemy.gd `set_feed`): widok kładzie świeżą kałużę krwi
 
+var work := WorkState.new()          ## kto pracuje: ja, kolega, nikt (work_state.gd)
 var _holding := false
 var _workers := {}
 var _sync_t := 0.0
@@ -81,15 +83,17 @@ static func pick_mimic(defs: Array, n: int, seed_v: int) -> Array:
 ## Podpowiedź paska akcji, gdy ciało jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
 func interact_hint(_me: Node2D) -> Dictionary:
 	# drobny łup albo nic, cichy szelest (MIMIC_PLAN.md M4)
-	if float(progress) > 0.0:
-		return {"text": tr("Searching the body…"), "prog": float(progress), "col": UiTheme.OK}
-	return {"text": Actions.fmt(tr("Hold [{interact}]  Search the body")), "col": UiTheme.OK}
+	var busy := work.hint(progress, tr("Searching the body…"), false)
+	if not busy.is_empty():
+		return busy
+	return {"text": Actions.fmt(tr("Hold [{interact}]  Search the body")), "col": UiTheme.ACCENT}
 
 ## Oferta [E] (interact.gd): przeszukanie ciała, które leży i nie było przeszukane (Mimik-zwłoki oferuje to samo — to jego pułapka).
 func interact_offer(me: Node2D) -> Dictionary:
 	if searched or me.dead or not present() or not _in_reach(me.global_position):
 		return {}
 	var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_SEARCH, true, Rect2(global_position + Vector2(-14.0, -9.0), Vector2(28.0, 9.0)), progress)
+	o["prog_state"] = work.state()
 	o["pose"] = "kneel"                                    # przeszukujący klęka przy ciele (player.gd `work_pose`)
 	return o
 
@@ -137,6 +141,7 @@ func set_worker(peer_id: int, on: bool) -> void:
 
 func _physics_process(delta: float) -> void:
 	_update_local()
+	work.tick(delta, progress, _holding)
 	if not NoiseMgr.is_server() or searched:
 		return
 	if not present():

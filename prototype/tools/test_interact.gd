@@ -2,7 +2,7 @@ extends SceneTree
 ## Wybór celu [E] (INTERACT_PLAN.md I0–I4, interact.gd): reguły wyboru (możliwe przed niemożliwymi, priorytet, odległość, strona spojrzenia
 ## przy remisie, blokada trzymanego celu), prawdziwe obiekty obok siebie (sejf i zwłoki — jedno [E] to jedna akcja, broń wygrywa z sejfem
 ## i stanowiskiem, martwy gracz bez celu), odstępy zasięgów stanowisk w kryjówce (z1_hub), oględziny przytrzymaniem na padzie
-## (Actions.inspect_by_hold), ramka znacznika z rzutu bryły modelu (interact_mark.project_box; gablota zostaje przy ramce szafy), podpowiedź od
+## (Actions.inspect_by_hold), kto pracuje (work_state.gd) i prośba o ponowne naciśnięcie, ramka znacznika z rzutu bryły modelu (interact_mark.project_box; gablota zostaje przy ramce szafy), podpowiedź od
 ## obiektu (interact_hint) i wiersze
 ## tłumaczeń nowych podpowiedzi.
 ##   godot --headless --path prototype -s tools/test_interact.gd     → ostatni wiersz: [INTERACT] PASS / FAIL
@@ -91,8 +91,10 @@ func _run() -> void:
 	var hb: Dictionary = box.interact_hint(me)
 	var hc: Dictionary = body.interact_hint(me)
 	box.progress = 0.4
+	box.work.tick(1.0 / 60.0, box.progress, true)
 	var hb2: Dictionary = box.interact_hint(me)
 	box.progress = 0.0
+	box.work.tick(1.0 / 60.0, box.progress, false)
 	_check("podpowiedź podaje cel (I2): sejf „%s”, w trakcie „%s” (postęp %.1f), zwłoki „%s”" % [hb.get("text"), hb2.get("text"), float(hb2.get("prog", -1.0)), hc.get("text")],
 		String(hb.get("text", "")).contains("strongbox") and float(hb.get("prog", -1.0)) < 0.0 and is_equal_approx(float(hb2.get("prog", -1.0)), 0.4)
 		and String(hb2.get("text", "")) != String(hb.get("text", "")) and String(hc.get("text", "")).contains("body") and hb.get("col") is Color)
@@ -177,6 +179,7 @@ func _run() -> void:
 	_check("broń obok stanowiska: [E] bierze broń, nie otwiera stanowiska", not I.is_target(bench) and I.target(bench) == gun2)
 	gun2.free()
 	bench.free()
+	_work_checks(me)
 	me.free()
 	I.reset()
 
@@ -274,7 +277,8 @@ func _run() -> void:
 	# ---------------------------------------------------------------- tłumaczenia nowych podpowiedzi
 	var csv := FileAccess.get_file_as_string("res://translations/ui.csv")
 	var need := ["[%s]  Take %s  (drops %s)   ·   Hold [%s]  Inspect", "[%s]  Take ammo for %s   ·   Hold [%s]  Inspect",
-		"LOCKED  ·  %s   ·   Hold [%s]  Inspect", "[%s]  Take %s  (drops %s)", "[%s]  Take ammo for %s", "Healing %s…", "Interaction highlight"]
+		"LOCKED  ·  %s   ·   Hold [%s]  Inspect", "[%s]  Take %s  (drops %s)", "[%s]  Take ammo for %s", "Healing %s…", "Interaction highlight",
+		"A teammate is working  ·  hold [{interact}] to help", "A teammate is working…", "Hold [{interact}] to resume", "Release [{interact}], then hold again"]
 	var missing: Array = need.filter(func(k: String) -> bool: return not csv.contains("\n\"%s\"," % k))
 	_check("wiersze ui.csv dla nowych podpowiedzi %s" % str(missing), missing.is_empty())
 
@@ -352,6 +356,22 @@ func _mark_checks(M: GDScript) -> void:
 	var hold := base.merged({"kind": 1, "prog": 0.5}, true)
 	run.call(3, hold)
 	_check("przytrzymanie: stan „hold”, pasek w połowie", String(mk.state) == "hold" and is_equal_approx(float(k0.prog), 0.5))
+	var W: GDScript = load("res://scripts/work_state.gd")
+	_check("oferta bez klucza stanu: pasek zielony jak przy moim przytrzymaniu", M.RING_COL[String(mk.state)] == load("res://scripts/ui_theme.gd").OK)
+	run.call(1, hold.merged({"prog_state": W.ALLY}))
+	var ally_ok: bool = String(mk.state) == "ally" and is_equal_approx(float(k0.prog), 0.5)
+	run.call(1, hold.merged({"prog_state": W.DECAY}))
+	var decay_ok: bool = String(mk.state) == "decay" and is_equal_approx(float(k0.prog), 0.5)
+	run.call(1, hold.merged({"prog_state": W.IDLE}))
+	var ring_cols := {}
+	for s in [W.HOLD, W.ALLY, W.DECAY]:
+		ring_cols[M.RING_COL[s]] = true
+	_check("kolega i cofanie: własny stan i kolor paska; postęp, który stoi — jak przed rozpoczęciem (tor bez paska)",
+		ally_ok and decay_ok and ring_cols.size() == 3 and String(mk.state) == "ok" and float(k0.prog) < 0.0 and bool(k0.track))
+	run.call(20, base.merged({"kind": 1, "prog": 1.0, "prog_state": W.STEADY}, true))
+	var pumped: bool = String(mk.state) == "steady" and is_equal_approx(float(k0.prog), 1.0) and is_equal_approx(float(k0.steady), 1.0)
+	run.call(20, base.merged({"kind": 1}, true))
+	_check("pompowanie drezyny: pełny okrąg i wciśnięty krążek, po puszczeniu wraca", pumped and float(k0.steady) <= 0.0 and String(mk.state) == "ok")
 	run.call(1, base.merged({"kind": 1, "prog": -1.0}, true))
 	for fraction in [0.5, 0.93, 0.99]:
 		run.call(1, base.merged({"kind": 1, "prog": fraction}, true))
@@ -401,6 +421,61 @@ func _mark_checks(M: GDScript) -> void:
 	_check("pad Classic: przytrzymanie — pasek, otwarcie oględzin — potwierdzenie", ring_hold and float(mk.done) >= 0.0 and mk.visible)
 	mk.free()
 	obj.free()
+
+
+## Klatki fizyki dłuższe niż próg „trzymane, ale nic nie robi” (interact.gd REPRESS_S).
+func _hold_frames() -> void:
+	for i in int(ceil(I.REPRESS_S * Engine.physics_ticks_per_second)) + 2:
+		await physics_frame
+
+
+## Kto pracuje (work_state.gd) na prawdziwych obiektach: puszczenie daje cofanie, cudza praca — kolegę, postęp, który stoi — zwykłą zachętę.
+## Postęp i [E] podaje test, jak klientowi paczki z serwera (co 0,1 s).
+func _work_checks(me: Node2D) -> void:
+	var W: GDScript = load("res://scripts/work_state.gd")
+	var T: GDScript = load("res://scripts/ui_theme.gd")
+	var dt := 1.0 / 60.0
+	for sp in ["generator", "strongbox", "corpse"]:
+		var o := _add("res://scripts/%s.gd" % sp, "W_" + sp, me.position.x + 4.0)
+		var feed := func(step: float, packets: int, mine: bool) -> void:
+			for p in packets:
+				o.progress = clampf(o.progress + step, 0.0, 1.0)
+				for i in 6:
+					o.work.tick(dt, o.progress, mine)
+		var read := func() -> Array:
+			var h: Dictionary = o.interact_hint(me)
+			return [String(o.interact_offer(me)["prog_state"]), String(h["text"]), float(h.get("prog", -1.0)), h["col"]]
+		var idle: Array = read.call()
+		_check("%s: spoczynek — zachęta bez paska" % sp, idle[0] == W.IDLE and float(idle[2]) < 0.0 and idle[3] == T.ACCENT)
+		if sp != "corpse":                                        # zwłoki nie cofają postępu, od razu wracają do zera
+			for at in [0.25, 0.75, 0.95]:
+				o.progress = at - 0.02
+				feed.call(0.02, 1, true)
+				var mine: Array = read.call()
+				feed.call(-0.05, 1, false)
+				var back: Array = read.call()
+				_check("%s: puszczenie przy %.0f%% — z „ja” na „cofa się” (%s)" % [sp, at * 100.0, back[1]], mine[0] == W.HOLD and mine[3] == T.OK
+					and back[0] == W.DECAY and back[3] == T.MUTED and String(back[1]).contains("resume") and is_equal_approx(float(back[2]), o.progress))
+		o.progress = 0.3
+		feed.call(0.0, 5, false)
+		var stall: Array = read.call()
+		_check("%s: postęp stoi (zgubiona ostatnia paczka) — zwykła zachęta" % sp, stall[0] == W.IDLE and stall[1] == idle[1] and float(stall[2]) < 0.0)
+		feed.call(0.03, 2, false)
+		var ally: Array = read.call()
+		_check("%s: postęp rośnie, a ja nie trzymam — kolega (%s)" % [sp, ally[1]], ally[0] == W.ALLY and ally[3] == T.ACCENT
+			and String(ally[1]).contains("teammate") and String(ally[1]).contains("help") == (sp != "corpse") and float(ally[2]) > 0.3)
+		feed.call(0.03, 1, true)
+		var both: Array = read.call()
+		var flash := false
+		for p in 3:                                               # paczki z mojej pracy, które jeszcze idą po puszczeniu
+			o.progress += 0.02
+			for i in 6:
+				o.work.tick(dt, o.progress, false)
+				flash = flash or String(o.work.state()) == W.ALLY
+		_check("%s: dołączam — „ja”; po puszczeniu bez błysku „kolega pracuje”" % sp, both[0] == W.HOLD and both[3] == T.OK and not flash)
+		feed.call(0.02, 4, false)
+		_check("%s: kolega pracuje dalej — po %.1f s widać jego pracę" % [sp, W.GRACE_S], String(o.work.state()) == W.ALLY and o.work.rising())
+		o.free()
 
 
 ## Ratowanie: pasek, odliczanie i imię nad powalonym stoją nad krążkiem [E] z pełnym paskiem, przy każdym „Camera zoom”.
@@ -490,11 +565,19 @@ func interact_offer(me):
 	zone.action = I.P_PROP
 	I.update(self, true)
 	_check("taśma i stempel w jednej strefie wymagają dwóch gestów", tape_started and I.is_target(zone) and not I.held(zone))
+	var early: bool = I.needs_repress(medic)
+	await _hold_frames()
+	I.update(self, true)
+	_check("[E] trzymane, ale nic nie robi: prośba „puść, potem przytrzymaj” po %.2f s, nie od razu (stuknięcie)" % I.REPRESS_S, not early and I.needs_repress(medic))
 	I.sim_held = 0
 	I.update(self, true)
+	var after_release: bool = I.needs_repress(medic)
 	I.sim_held = 1
 	I.update(self, true)
+	await _hold_frames()
+	I.update(self, true)
 	var prop_started: bool = I.held(zone)
+	_check("po puszczeniu i ponownym przytrzymaniu prośba znika, praca trwa", not after_release and prop_started and not I.needs_repress(medic))
 	zone.cost = 2
 	I.update(self, true)
 	_check("zmiana ceny zatrzymuje przytrzymanie", prop_started and not I.held(zone))

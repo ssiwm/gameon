@@ -148,7 +148,7 @@ czy nie wyszedł w ogóle, czy wyszedł i utknął. To pierwszy punkt L0.
 Na dziennikach z L0: obrażenia od Łupacza na spotkanie, ile chwytów z ucieczką, ile podkopów zablokowanych stemplem, czas walki, śmierci
 graczy. Cel w §7.
 
-### L6 — tunel pod dowolnym kątem (naprawa kopania, 1.7.850)
+### L6 — tunel pod dowolnym kątem (naprawa kopania, 1.7.851)
 
 Na nagraniu do shorta (2026-12-13) Łupacz kopał wolno i stawał przy celu ukośnie nad sobą. Diagnoza (próby nagraniowe, symulacja bez obrazu,
 test L6 na starym kodzie: 3 z 3 prób nieudane, 15,5–18 s albo brak przebicia): pięć stałych wyrw (`dig_dir`: płasko, rampa, stopień w dół,

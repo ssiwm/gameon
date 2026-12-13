@@ -10,6 +10,7 @@ extends Node2D
 const Interact := preload("res://scripts/interact.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
+const WorkState := preload("res://scripts/work_state.gd")
 const NAIL_TIME := 2.0              ## s trzymania [E] na jedną deskę
 const REACH_X := 30.0               ## px od środka otworu: stoisz tuż obok albo w nim
 const REACH_Y := 20.0
@@ -23,6 +24,7 @@ var progress := 0.0
 var local_in_range := false         ## lokalny człowiek stoi przy otworze, w którym brakuje desek (HUD pokazuje podpowiedź)
 var local_reason := ""              ## level.gd `nail_reason` dla podpowiedzi: ok / blocked / nomat
 
+var work := WorkState.new()         ## kto pracuje: ja, kolega, nikt (work_state.gd)
 var _holding := false               ## to, co ten peer ostatnio zgłosił serwerowi
 var _workers := {}                  ## serwer: nazwa gracza → uzgodniony koszt w złomie (0 = deska)
 var _noise_acc := 0.0
@@ -44,8 +46,9 @@ func interact_hint(_me: Node2D) -> Dictionary:
 		return {}
 	var have := boards()
 	var total := int(lvl.board_total(String(wall_name)))
-	if float(progress) > 0.0:
-		return {"text": tr("Nailing a board…  %d/%d  ·  loud") % [have + 1, total], "prog": float(progress), "col": UiTheme.OK}
+	var busy := work.hint(progress, tr("Nailing a board…  %d/%d  ·  loud") % [have + 1, total], false)
+	if not busy.is_empty():
+		return busy
 	match String(local_reason):
 		"blocked":
 			return {"text": tr("Something is in the opening — can't board it up"), "col": UiTheme.MUTED}
@@ -60,6 +63,7 @@ func interact_offer(me: Node2D) -> Dictionary:
 	if me.dead or not _in_reach(me.global_position) or local_reason in ["", "full", "invalid"]:
 		return {}
 	var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_WORK, local_reason == "ok", Rect2(global_position + Vector2(-10.0, -32.0), Vector2(20.0, 32.0)), progress)
+	o["prog_state"] = work.state()
 	o["cost"] = _cost()
 	return o
 
@@ -132,6 +136,7 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	_update_local()
+	work.tick(delta, progress, _holding)
 	if not NoiseMgr.is_server():
 		return
 	_validate_workers()

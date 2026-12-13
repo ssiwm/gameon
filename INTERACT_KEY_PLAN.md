@@ -1,6 +1,6 @@
 # Znacznik [E], [H] i [B] nad obiektem (INTERACT_KEY_PLAN)
 
-Stan: **płaski znacznik od 1.7.847**. Wcześniej: narożniki wokół celu (`INTERACT_PLAN.md` I3), a od 1.7.699 do 1.7.846 zardzewiały
+Stan: **płaski znacznik od 1.7.847**, kolory „kto pracuje” od 1.7.850. Wcześniej: narożniki wokół celu (`INTERACT_PLAN.md` I3), a od 1.7.699 do 1.7.846 zardzewiały
 klawisz 3D owijany drutem kolczastym (PR #831, opis na końcu).
 
 ## Wygląd
@@ -15,7 +15,10 @@ Pole, litera i krój są te same co klawisz w pasku akcji (`UiTheme.KEYCAP_BG` /
 | możliwa, naciśnięcie | sam krążek z literą, nieruchomy |
 | możliwa, przytrzymanie | dookoła cichy tor paska — widać, że trzeba trzymać |
 | naciśnięcie | krążek na chwilę maleje (0,88), litera błyska bursztynem |
-| przytrzymanie | pasek rośnie od góry zgodnie z ruchem wskazówek zegara |
+| przytrzymanie | zielony pasek rośnie od góry zgodnie z ruchem wskazówek zegara |
+| pracuje kolega | ten sam pasek, bursztynowy |
+| postęp się cofa | ten sam pasek, szary, maleje |
+| pompowanie drezyny | pełny zielony okrąg bez postępu (pompowanie nie ma końca), krążek o 8% mniejszy |
 | koniec przytrzymania | pełny pasek rozchodzi się i gaśnie (0,28 s) — tylko po potwierdzeniu wyniku (`Interact.complete`) |
 | niemożliwa | krążek i litera przygaszone, bez toru |
 | [E] przy niemożliwej | czerwona obwódka i litera (0,32 s) |
@@ -26,6 +29,29 @@ Pole, litera i krój są te same co klawisz w pasku akcji (`UiTheme.KEYCAP_BG` /
 Rozmiar: średnica 4,4 px świata, najmniej 9 jednostek okna (18 px przy 720p) — w kamerze WIDE krążek nie maleje poniżej czytelności.
 Dłuższa nazwa klawisza (`ESC`, `BACKSPACE`, `CIRCLE` na padzie PlayStation) rozciąga krążek w pigułkę, a pasek biegnie po jej obrysie;
 litery nie maleją i nie ma skrótów.
+
+## Praca w co-op (`work_state.gd`, od 1.7.850)
+
+Przez sieć idzie sam postęp. Każdy gracz sam liczy, kto go posuwa: z kierunku zmian w ostatnich 0,25 s i z tego, czy trzyma [E].
+
+| Stan | Warunek | Pasek akcji |
+|---|---|---|
+| ja (`hold`) | trzymam [E]; także 0,4 s po puszczeniu, gdy postęp jeszcze rośnie — w drodze są paczki z moją pracą | czynność („Uruchamianie generatora…”), zielony |
+| kolega (`ally`) | postęp rośnie, a ja nie trzymam | „Kolega pracuje · przytrzymaj [E], aby pomóc” albo samo „Kolega pracuje…”, bursztynowy |
+| cofanie (`decay`) | postęp maleje | „Przytrzymaj [E], aby wznowić”, szary |
+| spoczynek (`idle`) | postęp stoi albo go nie ma | zwykła zachęta, bez paska |
+
+| Obiekt | Po puszczeniu | Druga osoba |
+|---|---|---|
+| generator, sejf | postęp się cofa | przyspiesza (zachęta do pomocy) |
+| stempel w strefie kopania | od razu zero | przyspiesza przy tym samym stemplu; cudza praca dalej w strefie to zwykła zachęta |
+| barykada, zwłoki, taśma | od razu zero | nie przyspiesza (bez zachęty) |
+
+- Znacznik bierze stan z klucza oferty `prog_state`; bez klucza (ratowanie) pasek jest zielony.
+- Postęp, który stoi, to spoczynek, nie praca: zgubiona ostatnia paczka zostawia klientowi niezerową wartość.
+- Lampka generatora i drżenie sejfu też idą z kierunku postępu, więc klient widzi to samo co host.
+- **„Puść [E], potem przytrzymaj ponownie”** (`interact.gd` `needs_repress`): klawisz trzymany co najmniej 0,25 s, cel możliwy i na
+  przytrzymanie, ale żaden gest nie trwa. Krótkie stuknięcie (wzięcie broni obok generatora) tego nie pokazuje.
 
 ## Plan obrazu
 
@@ -66,6 +92,8 @@ na padzie Classic; postęp podaje `weapon_controller.pad_look_progress()` (0..1,
 
 - `tools/test_interact.gd` — położenie, obrys i długość paska, stany, odmowa tylko przy niemożliwej, potwierdzenie tylko po wyniku (nie po
   puszczeniu przy 50 / 93 / 99%), para [E] + [H], pad Classic, pasek ratowania nad znacznikiem przy każdym „Camera zoom”.
+- `--worknet` (dwa procesy, w `tools/test_net_session.sh`) — wspólny generator: „ja” u pracującego, „kolega” u patrzącego, cofanie u obu,
+  bez błysku „kolega pracuje” po własnym puszczeniu; `--actionbartest` — teksty i kolory paska w grze.
 - `tools/shot_interact_key.gd` (`--ekeyshots=KATALOG`, `--ekeystation=GRUPA`, `--ekeyside=PX`, `--ekeylight`, `--ekeyquiet`) — zrzuty
   stanów w oknie na profilu QA.
 

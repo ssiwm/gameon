@@ -1,110 +1,83 @@
 ---
 name: godot
-description: Aktualna wiedza o Godot 4.7 (GDScript, 2D, fizyka, multiplayer, UI, audio, eksport, testy headless) i konwencje projektu Dead Air '87. Użyj przy pisaniu lub zmianie skryptów .gd, scen .tscn, project.godot, przy debugowaniu, testach headless i eksporcie gry.
+description: Wiedza o Godot 4.7.2 (Forward+, GDScript 2, symulacja 2D z widokiem 3D `view3d.gd`, multiplayer ENet + GodotSteam 4.24, UI/lokalizacja `ui.csv`, audio, eksport `export_build.sh`, testy headless) i konwencje Dead Air '87. Użyj przy pisaniu lub zmianie skryptów `.gd`, scen `.tscn`, shaderów `.gdshader`, `project.godot`, tłumaczeń `ui.csv`, debugowaniu oraz eksporcie gry.
 ---
 
-# Godot 4.7 — wiedza do tworzenia gry
+# Godot 4.7.2 — Dead Air '87
 
-Projekt: `prototype/` (Godot **4.7.2**, GL Compatibility, GDScript, 2D, 640×360 → okno 1280×720, `canvas_items` + `keep`). Binarka: `godot` w PATH. Zawsze `--path prototype` (albo cd do `prototype/`).
+Projekt: `prototype/` (Godot **4.7.2**, renderer **Forward+** z fallbackiem OpenGL3 pod xvfb, GDScript, viewport `640×360` → okno `1280×720`, `canvas_items` + `keep`). Zawsze wywołuj z `--path prototype` (w PowerShell używaj `godot_console`, żeby widzieć `stdout`/`stderr`; w Git Bash działa `godot`).
 
-## Zasady pracy (kolejność ma znaczenie)
+## Zasady pracy
 
-1. **Nie zgaduj API.** Gdy nie jesteś pewien sygnatury/klasy, sprawdź: Użyj docs.godotengine.org/en/4.7/classes/class_<nazwa>.html (WebFetch) albo `grep` po repo, jak to już zrobiono.
-2. **Po każdej zmianie skryptu uruchom headless** i szukaj `SCRIPT ERROR` / `Parse Error`:
+1. **Nie zgaduj API.** Sprawdź w `docs.godotengine.org/en/4.7/classes/class_<nazwa>.html` albo przez `grep` w `prototype/scripts/`.
+2. **Tylko 3D dla świata.** Symulacja (fizyka kafli, AI, sieć) jest 2D, ale obraz świata jest wyłącznie 3D (`view3d.gd`). Nie dodawaj `_draw()`, `Sprite2D`, `CPUParticles2D` ani `PointLight2D` nałożonych na scenę 3D — wyjątek to interfejs (HUD, menu, celownik, etykiety i paski nad postaciami). Jedyny wyjątek symulacji 2D: strzelnica FPP (`scripts/range3d/`, analityczne przecięcia promienia z bryłami, ten sam `weapon_controller.gd`).
+3. **Po każdej zmianie `.gd` sprawdź parser headless** (hook `.claude/hooks/gd-check.sh` robi to automatycznie po `Edit|Write`):
    ```bash
-   godot --headless --path prototype --quit-after 2 2>&1 | grep -a -E "ERROR|Parse|WARNING" | head
+   godot --headless --path prototype --quit-after 2 2>&1 | grep -a -E "SCRIPT ERROR|Parse Error|Compile Error|Failed to load script" | head
    ```
-   Po dodaniu nowych plików/`class_name`/zasobów najpierw import: `godot --headless --path prototype --import`.
-3. **Nowy `.gd` → powstaje `.gd.uid`** (od 4.4). Commituj oba pliki. Przy przenoszeniu/usuwaniu skryptu usuń też `.uid`. `.godot/` jest w `.gitignore`.
-4. Edytuj `.tscn`/`project.godot` ręcznie tylko ostrożnie (format tekstowy, `config_version=5`); preferuj budowanie węzłów w kodzie — tak robi ten projekt (większość sceny składana w `main.gd`/`level.gd`).
-5. Testuj przez flagi CLI gry (patrz niżej), nie przez edytor GUI.
+4. **Nowy plik `.gd` → powstaje `.gd.uid`.** Commituj oba; przy usuwaniu/przenoszeniu skryptu usuń lub przenieś `.uid`. `.godot/` i `build/` są w `.gitignore`.
+5. **Nowe/zmienione zasoby (`.glb`, tekstury 3D, `ui.csv`, audio):** uruchom `godot --headless --path prototype --import`. Dla modeli i tekstur w `art/*3d/` dodatkowo obowiązuje kompresja VRAM: `--import` → `python tools/tex_vram.py` → `--import` (CI sprawdza `tex_vram.py --check`).
+6. **Komendy bez `--headless` otwierają okno i zapisują profil gracza** — uruchamiaj je wyłącznie z tymczasowym `prototype/override.cfg` QA (osobny `custom_user_dir_name`, usuń po pracy; szczegóły w skillu `gameon-qa`).
+7. **Buduj węzły w kodzie**, nie ręcznie w `.tscn` (`config_version=5`, 4.6+ nie ma `load_steps` i dodaje unikalne ID — nie „sprzątaj” diffów `.tscn`).
 
-## GDScript 2 — idiomy i pułapki
+## GDScript 2 — konwencje projektu i zmiany 4.6/4.7
 
-- **Typuj**: `var x: int = 0`, `var v := Vector2.ZERO`, `func f(a: float) -> void`, `Array[Node2D]`, `Dictionary[String, int]` (typowane słowniki od 4.4). `:=` wnioskuje typ; nie działa, gdy prawa strona to `Variant` (np. z `Dictionary[...]` nietypowanego, `get_node`, wynik `call`) — wtedy `var x: T = ...` albo `as T`.
-- Stałe: `const Foo := preload("res://scripts/foo.gd")` (konwencja repo zamiast globalnych `class_name`). Kolejność w pliku: `extends`, komentarz `##`, `const`, `signal`, `@export`, `var`, `@onready`, funkcje.
-- `@export`, `@export_range(0, 1, 0.01)`, `@export_group`, `@onready var n := $Path`. `@tool` tylko gdy naprawdę trzeba.
-- Sygnały: `signal hit(dmg: int)`, `hit.emit(3)`, `obj.hit.connect(_on_hit)`, `CONNECT_ONE_SHOT`. Lambdy działają: `btn.pressed.connect(func(): ...)`. Odłączaj/`is_connected` przy ponownym podpinaniu.
-- `await get_tree().create_timer(0.5).timeout`; `await signal`. Uwaga: po `await` węzeł mógł zostać zwolniony → `if not is_inside_tree(): return` / `is_instance_valid(n)`.
-- `StringName`: `&"nazwa"`; `NodePath`: `^"Path"`. Przy porównaniach akcji używaj `StringName`.
-- `match` wspiera wzorce tablic/słowników. `assert()` działa tylko w debug. `push_error` / `push_warning` zamiast `print` dla problemów.
-- **Zmiany 4.7 (GDScript):** ustawianie elementu spakowanej tablicy (`PackedVector2Array[i] = ...`) **nie woła już settera całej właściwości**; metody dziedziczące typ zwracany **muszą mieć jawny `return`**. Zmiany 4.6: `AnimationPlayer.current_animation/assigned_animation/autoplay` są `StringName`; `FileAccess.get_as_text()` bez `skip_cr`; `Object.is_class()` bierze `StringName`.
-- Wydajność: w gorących pętlach unikaj alokacji (`Vector2(...)` w tysiącach iteracji jest OK, ale nie twórz `Array`/`Dictionary`/`Callable` co klatkę), cache'uj `get_node`, używaj `PackedXArray`, `distance_squared_to` zamiast `distance_to`.
-- Fizyka w `_physics_process(delta)`, wizualia/UI w `_process`. Nigdy nie mnóż ruchu `CharacterBody2D` przez `delta` przy `velocity` + `move_and_slide()` (slide sam to robi).
-- Stałej liczby klatek nie zakładaj — wszystko przez `delta`.
+- **Typuj jawnie**, gdy prawa strona to `Variant` (nietypowany `Dictionary`, `get_node`, wynik `call`): użyj `var x: T = ...` albo `as T` zamiast `:=`. Dostępne typowane słowniki: `Dictionary[String, int]`.
+- **Importy przez `preload`**, bez globalnych `class_name` (repo ma 0 `class_name`): `const Foo := preload("res://scripts/foo.gd")`. Kolejność w pliku: `extends`, doc-komentarz `##`, `const`, `signal`, `@export`, `var`, `@onready`, funkcje.
+- Komentarze i doc-komentarze `##` **po polsku**; kod i identyfikatory **po angielsku**.
+- Po `await` zawsze sprawdzaj `if not is_inside_tree(): return` lub `is_instance_valid(n)`.
+- **Pułapki 4.7:**
+  - zapis elementu `Packed*Array[i] = ...` **nie wywołuje** settera właściwości;
+  - metoda dziedzicząca typ zwracany musi mieć jawny `return`;
+  - `AudioStreamPlayer` ma domyślny `area_mask = 0` (nadpisania szyny przez `Area2D` wymagają jawnej maski);
+  - `InputEvent.DEVICE_ID_MOUSE` / `DEVICE_ID_KEYBOARD` zamiast `0`;
+  - `RichTextLabel.add_image()` przyjmuje szerokość/wysokość jako `float` i `width_unit`/`height_unit` (`ImageUnit`);
+  - linie `draw_*` (w UI) nie mają już antyaliasingu „feather”.
+- **Pułapki 4.6:** `AnimationPlayer.current_animation/assigned_animation/autoplay` oraz `Object.is_class()` używają `StringName` (`&"..."`); `FileAccess.get_as_text()` nie ma parametru `skip_cr`; `Control.grab_focus()` ma opcjonalny parametr.
+- **Wydajność:** fizyka w `_physics_process(delta)`, wizualia/UI w `_process`; nie mnóż `CharacterBody2D.velocity` przez `delta` przed `move_and_slide()`; w gorących pętlach unikaj alokacji `Array`/`Dictionary`/`Callable` i używaj `distance_squared_to`.
 
-## 2D: węzły i fizyka
+## Widok 3D, Forward+ i strażnik shaderów
 
-- **TileMapLayer** (stary `TileMap` jest deprecated od 4.3): jeden węzeł = jedna warstwa; `set_cell(coords, source_id, atlas_coords, alt)`, `erase_cell`, `get_cell_source_id`, `local_to_map`/`map_to_local`. Fizyka kafla z TileSet physics layer; **kładki jednokierunkowe** = polygon z `one_way_collision` (w 4.7 `body_set_shape_as_one_way_collision` ma opcjonalny `direction`).
-- `CharacterBody2D`: ustaw `velocity`, wołaj `move_and_slide()`, potem `is_on_floor()`, `get_slide_collision()`. `floor_snap_length`, `up_direction`, `motion_mode` (GROUNDED/FLOATING). Rozmiary kolizji dobieraj pod siatkę kafli — rozmiar kafla jest w `level.gd`.
-- Warstwy/maski kolizji: bity, `collision_layer` = „czym jestem", `collision_mask` = „co wykrywam". Ustawiaj `set_collision_layer_value(n, true)`. `Area2D` → `body_entered/area_entered`; zmiana monitoringu w callbacku fizyki → `set_deferred("monitoring", ...)`, `call_deferred`.
-- Zapytania: `PhysicsDirectSpaceState2D.intersect_ray(PhysicsRayQueryParameters2D.create(a, b, mask))`, `intersect_shape`. `RayCast2D` wymaga `force_raycast_update()` jeśli ustawiasz w tej samej klatce.
-- `AudioStreamPlayer` od 4.7: domyślny `area_mask` = 0 (nadpisania szyny przez `Area2D` mogą przestać działać — ustaw jawnie).
-- Rysowanie: `_draw()` + `queue_redraw()`; w 4.7 linie `draw_*` nie mają już „feather" antyaliasingu (cieńsze). `Light2D`/`PointLight2D` + `LightOccluder2D` działają w Compatibility; `CanvasModulate` do przyciemniania. `texture_filter = NEAREST` dla pixel-artu (projekt: ustawienie w project.godot lub per węzeł).
-- Glow `WorldEnvironment`: od 4.6 domyślnie tryb **Screen**, intensywność 0.3 → jaśniej niż dawniej; w Compatibility glow też działa, sprawdź wygląd.
-- Pixel-perfect: `snap_2d_transforms_to_pixel`/`snap_2d_vertices_to_pixel` w project settings; kamera: `position_smoothing_enabled`, `limit_*`, losowy shake przez `offset`.
+Szczegóły warstw, `shader_globals` i sieci: zob. [references/view3d-and-net.md](references/view3d-and-net.md). Najważniejsze reguły:
+- **`test_pipeline_features.gd` pilnuje wariantów potoków Forward+.** Włączenie funkcji dodającej wariant każdemu materiałowi (SSS, TAA, FSR 2 / MetalFX, SDFGI, VoxelGI, LightmapGI, cienie 32-bit, `ReflectionProbe`, SSAO/SSIL/SSR, rozbieżne `msaa_3d` między `_vp_bg` i `_vp_fg`) **oblewa CI**, dopóki nie ma powodu w `ALLOW` po pomiarze wczytywania 1.1.
+- W testach węzłów 3D bez okna używaj flagi `--view3dheadless`; pod xvfb wymuszaj `--rendering-driver opengl3`.
+- Globalne uniformy shaderów (`project.godot` → `[shader_globals]`): `grime_ofs`, `weather_wet`, `weather_rain`, `weather_roof`, `weather_roof_info`.
 
-## Multiplayer (ENet + Steam w tym projekcie)
+## Symulacja 2D, mapy i fizyka
 
-- Wysoki poziom: `multiplayer.multiplayer_peer = ENetMultiplayerPeer`, `create_server(port, max)` / `create_client(ip, port)`; `multiplayer.is_server()`, `get_unique_id()`, sygnały `peer_connected/peer_disconnected/connected_to_server/connection_failed/server_disconnected`. Port gry **8910**.
-- `@rpc("any_peer"|"authority", "call_local"|"call_remote", "reliable"|"unreliable"|"unreliable_ordered", channel)`. Wołanie: `foo.rpc()`, `foo.rpc_id(peer)`. **Sygnatury RPC i ścieżki węzłów muszą być identyczne u wszystkich peerów**; po stronie serwera waliduj `multiplayer.get_remote_sender_id()`.
-- `MultiplayerSpawner` (spawn_function / `spawn_path`, lista scen) + `MultiplayerSynchronizer` (`ReplicationConfig`: tryby ALWAYS/ON_CHANGE/NEVER, `replication_interval`). Autorytet: `set_multiplayer_authority(id)`; node z synchronizerem u gracza = autorytet klienta, reszta świata = serwer.
-- Wzorzec projektu: **serwer rozstrzyga pociski i obrażenia**, klient robi predykcję i tylko rysuje; kompensacja opóźnienia w `lag_comp.gd`. Nie dodawaj logiki gameplayowej po stronie klienta bez walidacji serwera.
-- **GodotSteam 4.24** (GDExtension w `addons/godotsteam/`, już zawiera `SteamMultiplayerPeer`) — nie dodawaj drugiego addonu steam-multiplayer-peer. Kod: `steam_net.gd`.
-- Headless host+klient lokalnie do testów: dwa procesy `godot --headless --path . -- --host ...` i `-- --join=127.0.0.1 ...`.
+- Poziom w `level.gd` trzyma siatkę fizyki w `TileMapLayer` (`_solid`, `_back`; stary `TileMap` usunięty). Mapy leżą w `scripts/maps/<id>.gd` i są wpisane w `MAPS`/`CAMPAIGN` w `level.gd` — po zmianie mapy uruchom `--maptest`.
+- Zmiana `monitoring` w `Area2D` lub `add_child` w callbackach fizyki zawsze przez `set_deferred` / `call_deferred`.
+- Zapytania przestrzeni: `PhysicsDirectSpaceState2D.intersect_ray(PhysicsRayQueryParameters2D.create(a, b, mask))`; `RayCast2D` po zmianie celu w tej samej klatce wymaga `force_raycast_update()`.
 
-## UI
+## UI, lokalizacja, wejście i komunikaty
 
-- `Control` + kontenery (`VBoxContainer`, `HBoxContainer`, `GridContainer`, `MarginContainer`, `PanelContainer`), `anchors_preset`, `size_flags_*`, `custom_minimum_size`. Motyw w kodzie: `ui_theme.gd`. `Theme` przez `add_theme_*_override`.
-- Fokus: `grab_focus()`; w 4.6 ma opcjonalny parametr — nie zakładaj starej sygnatury w nadpisaniach. `LineEdit.edit()` ma `hide_focus`.
-- Pauza: `get_tree().paused = true`; węzły UI menu pauzy: `process_mode = PROCESS_MODE_WHEN_PAUSED`/`ALWAYS`. W co-opie świat idzie dalej (projekt nie pauzuje w sieci).
-- Skalowanie: stałe `UI_SCALE`/`CROSS_SCALE` w kodzie; kontrolki rysowane w przestrzeni viewportu 640×360 (nie okna).
-- `RichTextLabel.add_image` w 4.7: szerokość/wysokość `float`, `width_unit`/`height_unit` (`ImageUnit`) zamiast `*_in_percent`.
+- **Rejestr akcji:** `scripts/actions.gd` (`DEFS`) + autoload `InputSetup`. Każdą nową akcję dopisz tam, a nazwy klawiszy w UI formatuj przez `Actions.key("id")` / `Actions.fmt("Hold [{interact}]")`, nigdy literałem.
+- **Lokalizacja:** teksty UI w kodzie **po angielsku** + wiersz z kolumną `pl` w `prototype/translations/ui.csv`; sformatowane napisy przez `tr()`. Po edycji `ui.csv` uruchom `--import` (generuje `ui.pl.translation`) i `--uifittest` (sprawdza mieszczenie EN i PL).
+- **Skalowanie HUD:** nie zakładaj sztywno `640×360` — `hud.gd` skaluje warstwę przez `UI_SCALE` (`0.56`) i liczy układ względem `size`; celownik używa `CROSS_SCALE` (`0.7`). Motyw: `ui_theme.gd`.
+- **Komunikaty i telemetria:** powiadomienia gracza puszczaj przez autoload `Msg` (`messages.gd`), a zdarzenia rozgrywki przez `session_log.gd` (JSONL dla `tools/fun_report.py` i testów).
+- **Statystyki w UI** (kodeks, bronie) licz z danych (`Enemy.KINDS`, `WeaponDef`), nie kopiuj liczb do tekstów.
+- **Pauza:** solo pauzuje `get_tree().paused = true` (`PROCESS_MODE_WHEN_PAUSED` w menu); w co-opie świat biegnie dalej.
 
-## Input
+## Multiplayer, audio i zamykanie gry
 
-- Akcje i ich klawisze są w rejestrze `actions.gd` (`DEFS`), rejestruje je `input_setup.gd` (autoload); nową akcję dopisz tam, a nazwę klawisza w tekstach podawaj przez `Actions.key("id")` / `Actions.fmt("Hold [{interact}]")`, nie literałem. `Input.is_action_pressed/just_pressed`, `get_vector("left","right","up","down")`. Zdarzenia: `_unhandled_input(event)` dla gameplayu, `_input` tylko gdy musisz przechwycić; `get_viewport().set_input_as_handled()`.
-- 4.7: device id myszy/klawiatury to `InputEvent.DEVICE_ID_MOUSE` / `DEVICE_ID_KEYBOARD` (nie `0`).
-- Mikrofon: `AudioStreamMicrophone` + `AudioEffectCapture` na szynie, `driver/enable_input=true` (jest w project.godot). Przetwarzanie lokalne, nic nie wysyłać.
+- **Sieć (ENet port 8910 + GodotSteam 4.24 w `addons/godotsteam/`):** serwer rozstrzyga pociski, obrażenia i interakcje (`lag_comp.gd`), klient robi predykcję i interpolację obrazu (`view_pos()`). Zawsze waliduj `multiplayer.get_remote_sender_id()`. Nie dodawaj drugiego addonu `steam-multiplayer-peer`. Szczegóły: [references/view3d-and-net.md](references/view3d-and-net.md).
+- **Audio:** szyny w `default_bus_layout.tres`, dźwięk po ścieżce A* (`sound_grid.gd`), pliki generowane przez `tools/bake_audio.py` (`audio/` w repo + lokalne nagrania `audio_licensed/` poza repo). Pętle muszą być w PCM (bez QOA — sprawdza `test_audio_loops.gd`). Szczegóły w skillu `audio-pipeline`.
+- **Zamykanie gry:** zawsze przez `Audio.quit_game(code)` (nie gołe `SceneTree.quit()` w skryptach z aktywnym audio), żeby zwolnić playback i nie zostawiać wycieków `RID` (sprawdzają `test_shutdown.gd` i `shutdown_render_qa.gd`).
 
-## Audio
+## Autoloady (`project.godot`)
 
-- Szyny w `default_bus_layout.tres`; `AudioServer.set_bus_volume_db`, `linear_to_db`. `AudioStreamPlayer2D` dla pozycyjnych (attenuation, `max_distance`). Muzyka stemowa: `AudioStreamSynchronized`/`AudioStreamInteractive` albo własny miks (`audio_director.gd`). Efekty szyn: `AudioEffectReverb`, `LowPassFilter`, `Capture`.
-- Zob. `prototype/AUDIO.md` (manifest, generowanie przez `tools/bake_*.py`).
+Zanim dodasz nowy stan globalny, sprawdź istniejące 15 autoloadów:
+`Characters`, `InputSetup`, `Settings`, `FpsOverlay`, `NoiseMgr`, `Audio`, `Feel`, `Arsenal`, `Scrap`, `Profile`, `Difficulty`, `Voice`, `LagComp`, `Director`, `Msg`.
 
-## Zasoby, sceny, zapis
+## Eksport i szybka weryfikacja
 
-- `preload` dla stałych ścieżek (kompilacja), `load`/`ResourceLoader.load_threaded_request` dla dużych. Instancje: `scene.instantiate()`; zwalnianie `queue_free()`; `add_child(n)` po ustawieniu właściwości, `call_deferred("add_child", n)` w callbackach fizyki.
-- `user://` na zapis (`ConfigFile` → `user://settings.cfg`). Nie pisz do `res://` w eksporcie.
-- 4.6+: `.tscn` zawiera unikalne ID węzłów, brak `load_steps` — diffy mogą hałasować po otwarciu w edytorze; nie „naprawiaj" ich.
-- Grafika: pixel-art wypalany skryptami `tools/*.py` (Python) → `art/`. Edytuj generatory, nie wynikowe PNG, jeśli istnieje skrypt.
+- **Eksport buildu zawsze przez skrypt** (nie gołym `godot --headless --export-release`):
+  ```bash
+  prototype/tools/export_build.sh Windows          # lub Linux; --allow-synth bez audio_licensed/
+  prototype/tools/package_build.sh Windows         # paczka ZIP dla testerów
+  ```
+  Dlaczego: skrypt zapisuje `build_stamp.txt` (weryfikacja zgodności buildu w sieci), pilnuje obecności `audio_licensed/`, eksportuje z oknem (bo `--headless` po cichu pomija **Shader Baker**) i przywraca `project.godot` sprzed zapisu edytora (`HEADLESS_EXPORT=1` tylko w środowisku bez ekranu).
+- Pełna mapa testów (`-s tools/test_*.gd`, flagi `--*test`, `test_weapons.sh`, `test_cabinets.sh`, `test_net_session.sh`) i procedury QA: skill `gameon-qa` oraz `prototype/TESTS.md`.
+- Przy zmianie mechaniki zaktualizuj `README.md` / `GDD.md` / `WEAPONS.md`; PR zmieniający grę podbija `config/version` w `prototype/project.godot` i dopisuje wiersz w `CHANGELOG.md`.
 
-## Eksport i testy (komendy projektu)
-
-```bash
-godot --headless --path prototype --import                       # import po zmianach zasobów
-godot --headless --path prototype --export-release "Linux"       # -> build/linux/
-godot --headless --path prototype --export-release "Windows"     # -> build/windows/
-prototype/tools/test_weapons.sh                                  # testy broni (~3 min)
-godot --headless --path prototype -- --maptest --autoquit=4      # kształt map + osiągalność
-godot --headless --path prototype -- --host --mission=z1_m2 --gentest --autoquit=35
-godot --headless --path prototype -- --nightshift --host --shifttest --autoquit=8
-```
-
-- Argumenty użytkownika po `--`; `--autoquit=N` kończy po N sekundach. Kod wyjścia ≠ 0 = błąd.
-- Szablony eksportu 4.7.2 muszą być zainstalowane. Presety: `export_presets.cfg`.
-- `--headless` nie ma audio ani renderu; zrzuty ekranu: `tools/shot_*.gd` (wymagają okna).
-
-## Konwencje repo
-
-- Komentarze i teksty projektowe **po polsku**; kod/identyfikatory po angielsku; doc-komentarze `##`.
-- Nowe mapy to dane (`scripts/maps/<id>.gd`, siatka ASCII) + wpis w `MAPS`/`CAMPAIGN` w `level.gd`; po zmianie uruchom `--maptest`.
-- Autoloady (project.godot): `InputSetup, Settings, NoiseMgr, Audio, Feel, Arsenal, Scrap, Difficulty, Voice, LagComp, Director`. Nowy globalny stan → rozważ najpierw istniejący autoload.
-- Statystyki w UI (kodeks, bronie) liczone z danych (`Enemy.KINDS`, `WeaponDef`) — nie duplikuj liczb w tekstach.
-- Przy zmianie mechaniki zaktualizuj `README.md`/`GDD.md`/`WEAPONS.md`, jeśli ją opisują.
-
-## Źródła
-
-- [Upgrading 4.6 → 4.7](https://docs.godotengine.org/en/4.7/tutorials/migrating/upgrading_to_godot_4.7.html)
-- [Upgrading 4.5 → 4.6](https://docs.godotengine.org/en/4.7/tutorials/migrating/upgrading_to_godot_4.6.html)
-- [Dokumentacja klas 4.7](https://docs.godotengine.org/en/4.7/classes/index.html)
+Źródła: [Godot 4.7 classes](https://docs.godotengine.org/en/4.7/classes/index.html), [Upgrading 4.6 → 4.7](https://docs.godotengine.org/en/4.7/tutorials/migrating/upgrading_to_godot_4.7.html), [Reducing shader stutter](https://docs.godotengine.org/en/4.7/tutorials/performance/pipeline_compilations.html).

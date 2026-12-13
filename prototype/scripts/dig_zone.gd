@@ -46,6 +46,7 @@ const Combat := preload("res://scripts/combat.gd")
 const Breakable := preload("res://scripts/breakable.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const Actions := preload("res://scripts/actions.gd")
+const WorkState := preload("res://scripts/work_state.gd")
 const Interact := preload("res://scripts/interact.gd")
 
 const TILE := 16.0
@@ -252,6 +253,7 @@ var tape := ""                        ## K4: id taśmy zakopanej w strefie (tape
 var tapes_broken := 0                 ## u każdego peera: taśm zniszczonych kilofem albo wybuchem (test)
 var tape_progress := 0.0              ## postęp wyjmowania taśmy dłońmi (serwer → klienci; HUD)
 var local_tape := ""                  ## lokalny człowiek: "ok" — stoi przy odsłoniętej taśmie (HUD, [E])
+var tape_work := WorkState.new()      ## kto wyjmuje taśmę: ja, kolega, nikt (work_state.gd)
 var _tape_holding := false
 var _tape_workers := {}               ## serwer: peer id (tekst) → true — kto trzyma [E] przy taśmie
 var _tape_sync_t := 0.0
@@ -614,6 +616,7 @@ var local_warned := false              ## lokalny człowiek stoi pod przęsłem 
 var _check_spans := false
 var _prop_costs := {}                ## peer → koszt zaakceptowany przy rozpoczęciu pracy
 var _prop_workers := {}                ## serwer: peer id (tekst) → stopy (Vector2) w chwili zgłoszenia — miejsce stempla
+var prop_work := WorkState.new()       ## kto klinuje stempel tam, gdzie stoję: ja, kolega, nikt (work_state.gd)
 var _prop_holding := false
 var _prop_sync_t := 0.0
 var _prop_sent := -1.0
@@ -1243,6 +1246,7 @@ func interact_offer(me: Node2D) -> Dictionary:
 				(me.global_position + Vector2(0, -10)).distance_to(at))
 		o["subject_id"] = k
 		o["dx"] = at.x - me.global_position.x
+		o["prog_state"] = tape_work.state()
 		o["pose"] = "kneel" if at.y > me.global_position.y - TAPE_KNEEL_PX else "work"     # taśma tuż nad ziemią: klęka (player.gd `work_pose`)
 		return o
 	if local_prop in ["ok", "nomat"]:
@@ -1256,6 +1260,7 @@ func interact_offer(me: Node2D) -> Dictionary:
 		o["dx"] = feet.x - me.global_position.x
 		o["subject_id"] = feet
 		o["cost"] = _prop_cost()
+		o["prog_state"] = prop_work.state()
 		return o
 	return {}
 
@@ -1300,6 +1305,20 @@ func _update_local_prop(delta: float) -> void:
 		_set_prop_worker(NoiseMgr.local_id(), want, at, cost)
 	else:
 		_prop_work_rpc.rpc_id(1, want, at, cost)
+
+## Czy przy moim miejscu stempla pracuje kolega. Postęp jest jeden na strefę, a druga osoba przyspiesza tylko ten sam stempel
+## (`_tick_prop_work`), więc cudza praca dalej w strefie to dla mnie zwykła zachęta, nie „kolega pracuje”.
+func _prop_mate_near() -> bool:
+	var me := _local_human()
+	if me == null or prop_progress <= 0.0:
+		return false
+	for p in get_tree().get_nodes_in_group("players"):
+		if p == me or p.is_bot or p.dead or p.is_queued_for_deletion() or int(p.work_pose) == 0:
+			continue
+		var d: Vector2 = ((p as Node2D).global_position - me.global_position).abs()
+		if d.x <= PROP_REACH_X and d.y <= 10.0:
+			return true
+	return false
 
 func _prop_cost() -> int:
 	return 0 if get_parent().plank_stock > 0 else PROP_SCRAP
@@ -2598,6 +2617,8 @@ func _physics_process(delta: float) -> void:
 	_pour_fx_t = maxf(0.0, _pour_fx_t - delta)
 	_update_local_tape()
 	_update_local_prop(delta)
+	tape_work.tick(delta, tape_progress, _tape_holding)
+	prop_work.tick(delta, prop_progress if _prop_holding or _prop_mate_near() else 0.0, _prop_holding)
 	_warn_fx(delta)
 	_prop_knock(delta)
 	if not NoiseMgr.is_server():

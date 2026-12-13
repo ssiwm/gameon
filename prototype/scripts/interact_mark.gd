@@ -9,7 +9,8 @@ extends Control
 ## Stany:
 ## - możliwa — krążek z literą; przy czynności na przytrzymanie dookoła cichy tor paska (widać, że trzeba trzymać);
 ## - cel ulepszeń — bursztynowa obwódka (UPGRADES_CLARITY_PLAN.md E4);
-## - przytrzymanie — pasek rośnie od góry zgodnie z zegarem;
+## - przytrzymanie — pasek rośnie od góry zgodnie z zegarem: zielony, gdy trzymam ja, bursztynowy, gdy pracuje kolega, szary, gdy postęp
+##   się cofa (klucz oferty `prog_state`, work_state.gd); pompowanie drezyny — pełny zielony okrąg i krążek lekko wciśnięty;
 ## - koniec przytrzymania — pełny pasek rozchodzi się i gaśnie (DONE_S); naciśnięcie — krążek na chwilę maleje;
 ## - niemożliwa — przygaszony; naciśnięcie daje czerwoną obwódkę i literę (DENY_S).
 ## „Reduce effects”: bez ruchu (wskakiwania, zmniejszania, rozchodzenia), zostają same kolory.
@@ -22,6 +23,7 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
 const Level3D := preload("res://scripts/level3d.gd")
 const Interact := preload("res://scripts/interact.gd")
+const WorkState := preload("res://scripts/work_state.gd")
 
 const DISC := Color(UiTheme.KEYCAP_BG)        ## pole i litera klawisza jak w pasku akcji (UiTheme.keycaps)
 const LETTER := Color(UiTheme.KEYCAP_FG)
@@ -40,6 +42,10 @@ const NAME_K := 0.64                          ## … i dłuższej nazwy klawisza
 const CAP_K := 0.349                          ## połowa wysokości wersalika IBM Plex Sans (0,698 em) — środek litery na środku krążka
 const RING_GAP := 0.16                        ## odstęp paska od krążka, w średnicach
 const RING_W := 0.11                          ## grubość paska, w średnicach
+## Kolor paska wg tego, kto posuwa czynność (work_state.gd)
+const RING_COL := {WorkState.HOLD: UiTheme.OK, WorkState.ALLY: UiTheme.ACCENT, WorkState.DECAY: UiTheme.MUTED, WorkState.STEADY: UiTheme.OK}
+const STEADY_S := 0.12                        ## s, w których krążek „wciska się” przy pompowaniu
+const STEADY_K := 0.08                        ## o tyle mniejszy krążek przy pompowaniu
 const ARC_N := 14                             ## odcinków na ćwierć okręgu
 const PAIR_GAP_PX := 1.6                      ## odstęp krążków pary [E] + [H] w px świata
 const TOP_GAP_PX := 0.8                       ## odstęp spodu krążka od wierzchu obiektu
@@ -58,11 +64,12 @@ class MarkKey:
 	var track := false                         ## czynność na przytrzymanie: cichy tor paska (nie przy [B] na padzie Classic — tam stuknięcie bierze broń)
 	var press := 0.0                           ## s wciśnięcia
 	var deny := 0.0                            ## s odmowy
-	var state := "ok"                          ## ok / muted / hold / goal
+	var steady := 0.0                          ## 0..1 wciśnięcie trwałe (pompowanie drezyny)
+	var state := "ok"                          ## ok / muted / goal / hold / ally / decay / steady
 
 var target: Node = null                       ## obiekt, przy którym stoi znacznik (test, view3d)
 var alpha := 0.0                              ## bieżąca widoczność 0..1
-var state := "hidden"                         ## hidden / ok / muted / hold / goal / done — stan klawisza [E] dla testu i zrzutów
+var state := "hidden"                         ## hidden / done / stan `MarkKey.state` — stan klawisza [E] dla testu i zrzutów
 var pair := false                             ## widać parę [E] + [H]
 var keys: Array = [MarkKey.new(), MarkKey.new()]
 var at_px := Vector2.ZERO                     ## środek klawisza albo pary w px świata
@@ -127,6 +134,7 @@ func tick(delta: float, node: Node, offer: Dictionary, show: bool, calm: bool, f
 	var prog := float(offer.get("prog", -1.0)) if node != null else -1.0
 	var press_e := pressed and int(offer.get("kind", 0)) == Interact.Kind.PRESS and not alt_hold
 	var deny_e := pressed and muted and not alt_hold
+	var who := String(offer.get("prog_state", WorkState.HOLD))      # bez klucza: postęp podaje ten, kto trzyma (ratowanie)
 	if alt_hold:
 		prog = look_ring(look)
 		press_e = tapped
@@ -167,16 +175,16 @@ func tick(delta: float, node: Node, offer: Dictionary, show: bool, calm: bool, f
 	pair = alt != ""
 	h.shown = pair
 	h.action = alt if pair else "inspect_weapon"
-	_tick_key(e, delta, muted, prog, int(offer.get("kind", 0)) == Interact.Kind.HOLD, press_e, deny_e, bool(offer.get("goal", false)))
+	_tick_key(e, delta, muted, prog, who, int(offer.get("kind", 0)) == Interact.Kind.HOLD, press_e, deny_e, bool(offer.get("goal", false)))
 	if pair:
 		# [H]: oględziny są dozwolone także przy broni zablokowanej — klawisz zostaje aktywny
-		_tick_key(h, delta, false, -1.0, false, pressed_alt, false, false)
+		_tick_key(h, delta, false, -1.0, WorkState.IDLE, false, pressed_alt, false, false)
 	state = e.state
 
-## Stan jednego klawisza: `muted` — oferta niemożliwa, `prog` — pasek 0..1 (< 0 — bez przytrzymania), `track` — czynność na
-## przytrzymanie, `press` — wciśnięcie w tej klatce, `deny` — naciśnięcie przy niemożliwej.
-func _tick_key(k: MarkKey, delta: float, muted: bool, prog: float, track: bool, press: bool, deny: bool, goal: bool) -> void:
-	var holding := prog > 0.0                       # zwłoki i sejf podają 0, zanim ktoś zacznie trzymać
+## Stan jednego klawisza: `muted` — oferta niemożliwa, `prog` — pasek 0..1 (< 0 — bez przytrzymania), `who` — kto go posuwa
+## (work_state.gd; IDLE — postęp stoi, bez paska), `track` — czynność na przytrzymanie, `press` — wciśnięcie w tej klatce, `deny` — naciśnięcie przy niemożliwej.
+func _tick_key(k: MarkKey, delta: float, muted: bool, prog: float, who: String, track: bool, press: bool, deny: bool, goal: bool) -> void:
+	var holding := prog > 0.0 and who != WorkState.IDLE      # zwłoki i sejf podają 0, zanim ktoś zacznie trzymać
 	if deny:
 		k.deny = DENY_S
 	elif press and not muted:
@@ -185,7 +193,8 @@ func _tick_key(k: MarkKey, delta: float, muted: bool, prog: float, track: bool, 
 	k.press = maxf(0.0, k.press - delta)
 	k.prog = clampf(prog, 0.0, 1.0) if holding else -1.0
 	k.track = track and not muted
-	k.state = "muted" if muted else ("hold" if holding else ("goal" if goal else "ok"))
+	k.state = "muted" if muted else (who if holding else ("goal" if goal else "ok"))
+	k.steady = move_toward(k.steady, 1.0 if k.state == WorkState.STEADY else 0.0, delta / STEADY_S)
 	k.text = Actions.key(k.action).to_upper()
 
 # ---------------------------------------------------------------- rysunek
@@ -222,7 +231,7 @@ func _key_w(text: String, d: float) -> float:
 
 func _draw_key(k: MarkKey, c: Vector2, d: float) -> void:
 	var press := 0.0 if _calm or k.press <= 0.0 else sin(PI * (1.0 - k.press / PRESS_S))
-	d *= 1.0 - 0.12 * press
+	d *= 1.0 - 0.12 * press - (0.0 if _calm else STEADY_K * k.steady)
 	var muted := k.state == "muted"
 	var deny := minf(1.0, 1.6 * k.deny / DENY_S)                 # pełna czerwień przez pierwszą część, potem gaśnie
 	var w := _key_w(k.text, d)
@@ -237,7 +246,7 @@ func _draw_key(k: MarkKey, c: Vector2, d: float) -> void:
 		_ring(c, w, d, gap, rw + 1.1, 1.0, Color(Color.BLACK, 0.45 * a))              # ciemna podkładka: tor czytelny na jasnej ścianie
 		_ring(c, w, d, gap, rw, 1.0, Color(LETTER, TRACK_A * a))
 	if k.prog >= 0.0:
-		_ring(c, w, d, gap, rw, k.prog, Color(UiTheme.OK, a))
+		_ring(c, w, d, gap, rw, k.prog, Color(RING_COL.get(k.state, UiTheme.OK), a))
 	if deny > 0.0:
 		_ring(c, w, d, gap, rw, 1.0, Color(UiTheme.DANGER, deny * a))
 	elif k.state == "goal":
