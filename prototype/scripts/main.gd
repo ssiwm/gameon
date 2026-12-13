@@ -2190,7 +2190,7 @@ func _handle_cmdline() -> void:
 	if _has_arg_prefix("--notifyshots"):
 		add_child(load("res://tools/shot_notify.gd").new())              # zrzuty komunikatów z grafiką (NOTIFY_ICONS_PLAN.md §7)
 	if _has_arg_prefix("--ekeyshots"):
-		add_child(load("res://tools/shot_interact_key.gd").new())          # zrzuty znacznika [E] (INTERACT_KEY_PLAN.md K4)
+		add_child(load("res://tools/shot_interact_key.gd").new())          # zrzuty znacznika [E] (INTERACT_KEY_PLAN.md)
 	if _has_arg_prefix("--stateshots"):
 		add_child(load("res://tools/shot_station_state.gd").new())         # zrzuty stanu stanowisk w świecie (WORKSHOP_IMMERSION_PLAN.md R4)
 	if shot_path != "":

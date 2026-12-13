@@ -47,13 +47,13 @@ różnią się o mniej niż 4 px przy tym samym priorytecie, wygrywa strona, w k
 | 40 | stanowiska kryjówki |
 | 30 | tablica odprawy, drzwi strzelnicy |
 
-- Znacznik celu: zardzewiały klawisz [E] na wierzchu obiektu w świecie 3D; przy przytrzymaniu owija go drut kolczasty (postęp), szary,
-  gdy akcja jest niemożliwa (brak desek, broń zablokowana). Przy broni obok [H] (oględziny; przy gablocie sam [E] — [E] i [H] otwierają ten sam panel); na padzie klawisz pokazuje
-  przycisk pada. Opcja „Interaction highlight” w menu pauzy; „Reduce effects” wyłącza wskakiwanie, iskry i zakłócenie.
+- Znacznik celu: ciemny krążek z literą [E] nad obiektem, jak klawisz w pasku akcji. Blady okrąg dookoła oznacza przytrzymanie i wypełnia
+  się postępem; przygaszony krążek — akcja niemożliwa (brak desek, broń zablokowana). Przy broni obok [H] (oględziny; przy gablocie sam [E] — [E] i [H] otwierają ten sam panel); na padzie krążek pokazuje
+  przycisk pada. Opcja „Interaction highlight” w menu pauzy; „Reduce effects” wyłącza ruch znacznika.
 - Pad bez przycisku oględzin (Classic): krótkie [B] bierze broń, przytrzymanie [B] 0,4 s otwiera oględziny. Podpowiedź pokazuje
   „Hold [B]  Inspect”, a bez żadnego przypisania pomija oględziny (bez „[—]”). Oba gesty dotyczą przedmiotu
   wskazanego w chwili wciśnięcia. Gdy przedmiot zniknie, gest zostaje anulowany.
-- Błysk znacznika oznacza potwierdzony wynik. Przerwanie nawet tuż przed końcem wygasza postęp bez błysku.
+- Rozchodzący się okrąg oznacza potwierdzony wynik. Przerwanie nawet tuż przed końcem wygasza postęp bez niego.
   Alarm o zawale jest widoczny osobno, żeby można było odczytać koszt stempla.
 
 ## Profile

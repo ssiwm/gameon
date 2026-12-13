@@ -97,7 +97,7 @@ W teście sejfu osobno sprawdzić podpowiedź, brak `held(body)` i start po pono
 ## Etap III — czytelny postęp i potwierdzenie wyniku
 
 - [x] Zachować zardzewiały klawisz nad celem i drut pokazujący postęp. W
-  [interact_mark3d.gd](prototype/scripts/interact_mark3d.gd) i [view3d.gd](prototype/scripts/view3d.gd)
+  `interact_mark3d.gd` (od 1.7.847 [interact_mark.gd](prototype/scripts/interact_mark.gd), płaski) i [view3d.gd](prototype/scripts/view3d.gd)
   wyzwalać efekt ukończenia po potwierdzeniu konkretnej akcji. Usunąć wnioskowanie ze zniknięcia
   postępu powyżej 90%. Wykorzystać m.in. `_set_open`, `_set_searched`, `_set_running` i faktyczne
   otwarcie lokalnych oględzin.

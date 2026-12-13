@@ -43,7 +43,7 @@ const GunModel := preload("res://scripts/gun_model.gd")
 const Parts := preload("res://scripts/parts.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Interact := preload("res://scripts/interact.gd")
-const InteractMark := preload("res://scripts/interact_mark3d.gd")
+const InteractMark := preload("res://scripts/interact_mark.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const HubSigns := preload("res://scripts/hub_signs.gd")
 const Weather := preload("res://scripts/weather.gd")
@@ -348,7 +348,7 @@ var _scan_t := 0.0
 var _spawn_burst_until := 2.0           ## s `_life`: do tej chwili modele wrogów powstają bez limitu (start widoku, nowa mapa)
 var _life := 0.0
 var _saved := false
-var _imark: MeshInstance3D                 ## znacznik celu [E] (interact_mark3d.gd), tworzony w `_sync_interact_mark`
+var _imark: Control                        ## znacznik celu [E] (interact_mark.gd) w warstwie ekranu `_bars_layer`
 var ekey_force := {}                          ## dev: nadpisanie oferty celu dla zrzutów znacznika (tools/shot_interact_key.gd)
 var _imark_src: Node = null                ## cel, dla którego zebrano siatki modelu (`_target_box`)
 var _imark_meshes: Array = []              ## MeshInstance3D modeli tego celu
@@ -10300,19 +10300,18 @@ const LOOT_GLINT_UP := 7.0                  ## iskra tyle px nad stopami przedmi
 const LOOT_GLINT_Z := 0.18                  ## przed przedmiotem [m]
 var _loot_glints := {}                      ## id pickupu → [pickup, MeshInstance3D, faza]
 
-## Znacznik celu interakcji lokalnego gracza (INTERACT_KEY_PLAN.md, interact_mark3d.gd): klawisz [E] (przy broni para [E] + [H], na
-## padzie Classic [B] z przytrzymaniem) na wierzchu obiektu wybranego przez interact.gd. Wyłączony opcją „Interaction highlight”, w oględzinach
-## broni (widok z oczu) i na strzelnicy; „Reduce effects” wyłącza wskakiwanie, iskry i zakłócenie.
+## Znacznik celu interakcji lokalnego gracza (INTERACT_KEY_PLAN.md, interact_mark.gd): litera [E] w krążku (przy broni para [E] + [H], na
+## padzie Classic [B] z przytrzymaniem) na wierzchu obiektu wybranego przez interact.gd, w warstwie ekranu pasków życia — nad postaciami, pod
+## HUD-em. Wyłączony opcją „Interaction highlight”, w oględzinach broni (widok z oczu), na strzelnicy, pod raportem po akcji i z `--nohud`.
 func _sync_interact_mark(delta: float) -> void:
-	if _world == null or not is_instance_valid(_world):
+	if _bars_layer == null or not is_instance_valid(_bars_layer):
 		return
-	if _imark == null or not is_instance_valid(_imark) or _imark.get_parent() != _world:
+	if _imark == null or not is_instance_valid(_imark):
 		_imark = InteractMark.new()
 		_imark.name = "InteractMark"
-		_world.add_child(_imark)
-		_imark.set_view_layers(LAYER_WORLD)
+		_bars_layer.add_child(_imark)
 	var tgt := Interact.target(self)
-	var show: bool = Settings.interact_mark and _fp <= 0.0 and _rp <= 0.0
+	var show: bool = Settings.interact_mark and _fp <= 0.0 and _rp <= 0.0 and not Settings.dev_nohud and not ResultScreen.showing()
 	var off: Dictionary = Interact.current(self) if tgt != null else {}
 	var fit := _target_box(tgt, delta) if tgt != null and show and bool(off.get("fit", true)) else Rect2()
 	var pressed := Input.is_action_just_pressed(&"interact") and tgt != null
@@ -10320,7 +10319,7 @@ func _sync_interact_mark(delta: float) -> void:
 	var me := Interact.local_player(get_tree())
 	var look: float = me.weapons.pad_look_progress() if me != null and me.get("weapons") != null else -1.0
 	if tgt != null and Profile.target != "":
-		var gs := Upgrades.goal_station(Profile.target)     # E4 (UPGRADES_CLARITY_PLAN.md P4): stanowisko, które teraz posuwa cel — złoty klawisz
+		var gs := Upgrades.goal_station(Profile.target)     # E4 (UPGRADES_CLARITY_PLAN.md P4): stanowisko, które teraz posuwa cel — złota obwódka
 		if gs != "" and tgt.is_in_group(gs):
 			off = off.duplicate()
 			off["goal"] = true
@@ -10339,7 +10338,7 @@ func _sync_interact_mark(delta: float) -> void:
 		tapped = tgt != null and me.weapons.pad_tapped == tgt
 		me.weapons.pad_tapped = null
 	var completed := Interact.take_completion()
-	if not Settings.interact_mark:
+	if not Settings.interact_mark or Settings.dev_nohud or ResultScreen.showing():
 		completed = -1
 	if ekey_force.erase("complete"):
 		completed = int(off.get("gesture", -1))
@@ -10347,7 +10346,7 @@ func _sync_interact_mark(delta: float) -> void:
 		tapped = true
 	_imark.tick(delta, tgt, off, show, Settings.reduce_fx, fit, pressed, pressed_alt, look, completed, tapped)
 
-## Ramka znacznika z bryły celu: rzut jego modeli 3D z oka kamery na płaszczyznę gry (interact_mark3d.gd `project_box`), więc ramka obejmuje
+## Ramka znacznika z bryły celu: rzut jego modeli 3D z oka kamery na płaszczyznę gry (interact_mark.gd `project_box`), więc ramka obejmuje
 ## to, co widać na ekranie, także sejf i meble w głębi. Modele celu to przedmioty HD jego poddrzewa (`_items`: sejf, generator, tablica
 ## narzędzi, drezyna), wyposażenie stanowisk kryjówki (`_station_props3d`) i broń (`_guns`). Pusty prostokąt (zwłoki, pusty otwór, strefa wydobycia, powalony kolega) — znacznik bierze ręczny `box` oferty.
 func _target_box(n: Node, delta: float) -> Rect2:

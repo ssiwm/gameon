@@ -4,8 +4,8 @@ extends Node3D
 ## [F] otwiera kartę zbrojowni z boku (stations/armory_view.gd — ta sama co przy gablotach kryjówki) z zakładkami BROŃ / CZĘŚCI, a widok
 ## obraca się do szafy znad przegrody stanowiska (obiektyw przesunięty tak, że szafa stoi w wolnym pasie obok karty). Wybrana broń wysuwa się
 ## ze stojaka; w zakładce CZĘŚCI leży na wysuniętej półce z filcem, z częściami, które gracz właśnie przymierza. Napisy strzelnicy, celownik
-## i broń w rękach chowają się przy otwartej karcie. Szyld to tabliczka, a klawisz [F] — ten sam klawisz-nakładka co przy obiektach kryjówki
-## (interact_mark3d.gd). Wybór i logika w fp_mode.gd (`locker_open`, `locker_sel`, `locker_pick`, `locker_parts`, …), tu obraz, karta i mysz.
+## i broń w rękach chowają się przy otwartej karcie. Szyld to tabliczka, a klawisz [F] — ten sam ciemny krążek z literą co przy obiektach
+## kryjówki (interact_mark.gd). Wybór i logika w fp_mode.gd (`locker_open`, `locker_sel`, `locker_pick`, `locker_parts`, …), tu obraz, karta i mysz.
 
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -17,7 +17,7 @@ const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
-const InteractMark3D := preload("res://scripts/interact_mark3d.gd")
+const InteractMark := preload("res://scripts/interact_mark.gd")
 
 const POS := Vector3(-2.78, 0.0, -1.55)       ## środek podstawy szafy (przy lewej ścianie, przed ławą — widać ją po obrocie w lewo)
 const SIZE := Vector3(0.42, 2.0, 1.5)         ## głębokość (x), wysokość, szerokość (wzdłuż tunelu)
@@ -35,7 +35,7 @@ const CAM_IN := 4.0                           ## 1/s — obrót do szafy i z pow
 const UI_SCALE := 0.56                        ## jak hud.gd UI_SCALE: karta w tej samej skali co karty kryjówki
 const CARD_EDGE := 24.0                       ## odstęp karty od prawej krawędzi (jak weapon_inspect.gd)
 const HUD_FOOT := 84.0                        ## pas u dołu (jednostki karty) na ikony wyposażenia HUD — karta szafy z 10 wierszami jest wyższa niż gablota
-const KEY_M := 0.12                           ## m — bok klawisza [F] na szyldzie
+const KEY_M := 0.12                           ## m — średnica klawisza [F] na szyldzie
 
 var view: Node                                ## range_view.gd
 var fp: Node                                  ## fp_mode.gd
@@ -51,7 +51,7 @@ var _tray_gun: Node3D
 var _tray_sig := ""
 var _key: Node3D                              ## klawisz [F] na szyldzie
 var _key_letter: Label3D
-var _key_glow: MeshInstance3D
+var _key_disc: MeshInstance3D
 
 func setup(v: Node, f: Node) -> void:
 	view = v
@@ -113,7 +113,7 @@ func _build_cabinet() -> void:
 	_build_sign(b)
 
 ## Szyld (D11): mosiężna tabliczka nad szafą jak tabliczki stanowisk kryjówki (bez świecenia i obrysu — dawny Label3D „SZAFA Z BRONIĄ · [F]”
-## świecił jak neon) i obok klawisz [F] — ta sama nakładka z Meshy i poświata co klawisze w świecie kryjówki (interact_mark3d.gd).
+## świecił jak neon) i obok klawisz [F] — płaski krążek z literą jak znacznik celu w kryjówce (interact_mark.gd).
 func _build_sign(b: Vector3) -> void:
 	var face := b + Vector3(SIZE.x * 0.5 + 0.012, SIZE.y + 0.11, 0.0)
 	view._box(Vector3(0.012, 0.15, 0.86), face + Vector3(-0.006, 0.0, 0.08), view._flat(Color(0.5, 0.4, 0.22), 0.45, 0.75))   # mosiądz
@@ -134,70 +134,58 @@ func _build_sign(b: Vector3) -> void:
 	# klawisz [F] po lewej stronie tabliczki (od strony stanowisk)
 	_key = Node3D.new()
 	_key.name = "LockerKey"
-	_key.position = face + Vector3(0.02, 0.0, 0.08 + 0.43 + KEY_M * 0.9)
+	_key.position = face + Vector3(0.02, 0.0, 0.0)
 	_key.rotation.y = PI * 0.5
 	add_child(_key)
-	var gm := ShaderMaterial.new()
-	gm.shader = _shader(InteractMark3D.GLOW_SHADER)
-	gm.set_shader_parameter("tint", InteractMark3D.TINT)
-	gm.set_shader_parameter("k", 0.45)
-	gm.render_priority = 10
-	_key_glow = MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE * KEY_M * InteractMark3D.GLOW_PX / InteractMark3D.KEY_PX
-	_key_glow.mesh = q
-	_key_glow.material_override = gm
-	_key_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_key_glow.position.z = -0.3 * KEY_M
-	_key.add_child(_key_glow)
-	var pivot := Node3D.new()
-	pivot.scale = Vector3.ONE * KEY_M
-	pivot.rotation_degrees.x = InteractMark3D.MODEL_TILT
-	_key.add_child(pivot)
-	if ResourceLoader.exists(InteractMark3D.CAP_GLB):
-		var sc := (load(InteractMark3D.CAP_GLB) as PackedScene).instantiate()
-		pivot.add_child(sc)
-		var msh := _shader(InteractMark3D.MODEL_SHADER)
-		for mi in sc.find_children("*", "MeshInstance3D", true, false):
-			var m3 := mi as MeshInstance3D
-			m3.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			for si in m3.mesh.get_surface_count():
-				var sm := m3.mesh.surface_get_material(si) as BaseMaterial3D
-				var mm := ShaderMaterial.new()
-				mm.shader = msh
-				mm.set_shader_parameter("albedo_tex", sm.albedo_texture if sm != null else null)
-				m3.set_surface_override_material(si, mm)
+	var sh := Shader.new()
+	sh.code = KEY_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("tint", Color(InteractMark.DISC, InteractMark.DISC_A))
+	_key_disc = MeshInstance3D.new()
+	_key_disc.mesh = QuadMesh.new()
+	_key_disc.material_override = m
+	_key_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_key.add_child(_key_disc)
 	_key_letter = Label3D.new()
 	_key_letter.font = load(UiTheme.FONT_BODY_BOLD)
 	_key_letter.font_size = 128
-	_key_letter.outline_size = 18
-	_key_letter.outline_modulate = Color(0.12, 0.07, 0.04, 0.85)
-	_key_letter.modulate = InteractMark3D.LETTER
-	_key_letter.render_priority = 13
-	_key_letter.outline_render_priority = 12
+	_key_letter.outline_size = 0
+	_key_letter.modulate = InteractMark.LETTER
+	_key_letter.render_priority = 1                               # nad krążkiem (oba przezroczyste)
 	_key_letter.shaded = false
-	_key_letter.double_sided = true
-	_key_letter.no_depth_test = true
 	_key_letter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_key_letter.position = Vector3(-0.01, 0.01, 0.23)
-	pivot.add_child(_key_letter)
+	_key_letter.position.z = 0.002
+	_key.add_child(_key_letter)
 	_sync_key_letter()
 
-static var _shaders := {}
+## Krążek (przy dłuższej nazwie pigułka) bez światła i mgły tunelu; krawędź wygładzona na szerokość piksela.
+const KEY_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
+uniform vec4 tint : source_color;
+uniform float aspect = 1.0;        // szerokość / średnica
+void fragment() {
+	vec2 p = (UV - 0.5) * vec2(aspect, 1.0);
+	float d = length(vec2(max(abs(p.x) - (aspect - 1.0) * 0.5, 0.0), p.y)) - 0.5;
+	ALBEDO = tint.rgb;
+	ALPHA = tint.a * clamp(0.5 - d / max(fwidth(d), 1e-5), 0.0, 1.0);
+}
+"""
 
-static func _shader(code: String) -> Shader:
-	if not _shaders.has(code):
-		var s := Shader.new()
-		s.code = code
-		_shaders[code] = s
-	return _shaders[code]
-
-## Litera klawisza z rejestru akcji (przypisanie w menu pauzy, klawiatura / pad).
+## Litera klawisza z rejestru akcji (przypisanie w menu pauzy, klawiatura / pad); dłuższa nazwa rozciąga krążek w stronę stanowisk.
 func _sync_key_letter() -> void:
-	var t := Actions.key("range_locker")
-	if _key_letter.text != t:
-		_key_letter.text = t
-		_key_letter.pixel_size = 0.0042 if t.length() <= 1 else 0.0042 * 1.6 / float(t.length())
+	var t := Actions.key("range_locker").to_upper()
+	if _key_letter.text == t:
+		return
+	_key_letter.text = t
+	var em := KEY_M * (InteractMark.FONT_K if t.length() <= 1 else InteractMark.NAME_K)
+	_key_letter.pixel_size = em / float(_key_letter.font_size)
+	var tw := _key_letter.font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, _key_letter.font_size).x * _key_letter.pixel_size
+	var w := KEY_M if t.length() <= 1 else maxf(KEY_M, tw + KEY_M * 0.5)
+	(_key_disc.mesh as QuadMesh).size = Vector2(w, KEY_M)
+	(_key_disc.material_override as ShaderMaterial).set_shader_parameter("aspect", w / KEY_M)
+	_key.position.z = POS.z + 0.08 + 0.43 + KEY_M * 0.4 + w * 0.5
 
 ## Wysuwana półka z filcem (zakładka CZĘŚCI): broń z przymierzanymi częściami leży na niej bokiem, lufą w głąb tunelu.
 func _build_tray() -> void:
