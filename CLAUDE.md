@@ -14,7 +14,7 @@ W katalogu głównym leżą plany w toku; zamknięte (wszystkie etapy wdrożone)
   Jedyny wyjątek od symulacji 2D: strzelnica FPP (`scripts/range3d/`, `RANGE_FPS_PLAN.md`) — tunel i cele liczone analitycznie (promień kontra
   proste bryły), bez fizyki 3D; broń strzela tym samym `weapon_controller.gd` co na misji (`range_sink`).
 - Komentarze i teksty projektowe po polsku; identyfikatory po angielsku; doc-komentarze `##`.
-- Wiedza o Godocie 4.7 i konwencje kodu: skill `godot`. Blender (headless, sprite'y): skill `blender`.
+- Wiedza o Godocie 4.7 i konwencje kodu: skill `godot`. Pipeline 3D/GLB w Blenderze 5.2: skill `blender`. Dobór testów, `override.cfg` QA i checklista PR: skill `gameon-qa`. Generatory, nagrania i audyt audio: skill `audio-pipeline`.
 - Hook `.claude/hooks/gd-check.sh` po edycji `.gd` uruchamia projekt headless i ostrzega o błędach skryptów — traktuj ostrzeżenie poważnie.
 - Nowe albo przebudowane modele GLB (`art/*3d/`): po imporcie headless uruchom `python tools/tex_vram.py` i zaimportuj jeszcze raz — import bez edytora
   zostawia wyciągnięte tekstury bez kompresji VRAM (ok. 4× więcej pamięci wideo); CI sprawdza to przez `tex_vram.py --check`.

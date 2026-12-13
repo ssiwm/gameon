@@ -5,6 +5,8 @@ art_src/audio_gen/** filter=lfs diff=lfs merge=lfs -text
 # to samo dla zasobów tekstowych, które Godot przepisuje przy imporcie i zapisie (np. default_bus_layout.tres)
 *.tres text eol=lf
 *.tscn text eol=lf
+# hooki bashowe dla Claude Code muszą zachować LF na Windows (Git Bash)
+.claude/hooks/*.sh text eol=lf
 art_src/animations/combat.blend filter=lfs diff=lfs merge=lfs -text
 trailer/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
 trailer/**/*.avi filter=lfs diff=lfs merge=lfs -text
