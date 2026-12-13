@@ -2503,7 +2503,7 @@ func _prompt_candidates() -> Array:
 		out.back()["prio"] = TOOL_PRIO
 	return out
 
-## Drugi wiersz opisu stanowiska, które posuwa śledzony cel: „CEL · … — zleć tutaj” (UPGRADES_CLARITY_PLAN.md P4). Do 1.7.850 był osobną
+## Drugi wiersz opisu stanowiska, które posuwa śledzony cel: „CEL · … — zleć tutaj” (UPGRADES_CLARITY_PLAN.md P4). Do 1.7.851 był osobną
 ## wiadomością pod opisem stanowiska, więc w pasku nie było go widać nigdy.
 func _goal_line(station: Node) -> String:
 	if Profile.target == "":

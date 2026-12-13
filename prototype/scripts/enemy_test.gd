@@ -2663,6 +2663,33 @@ func _test_mole_swipe() -> void:
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 		check("Łupacz: kopanie (ujemne `_sp`) gra pętlę `dig` z ciałem pochylonym ku rampie, potem wraca do spoczynku",
 			dig_ok and model._ap.assigned_animation == "idle" and model._tilt.basis.is_equal_approx(Basis.IDENTITY))
+		# tunel pod dowolnym kątem (LUPACZ_PLAN.md L6 §4): przechył z osi tunelu wokół środka ciała, grabnięcie klipu w chwili ciosu, pchnięcie po nim
+		var Mole = EnemyDefs.Mole
+		var len_dig: float = model._qlen("dig")
+		var mid := Vector3(0.0, 5.0 * model.PX, 0.0)
+		model.motion_context({"shell": 7, "dig_dir": Vector2(1.0, -1.0).normalized(), "dig_stroke": 0.0, "dig_n": 1, "dig_every": Mole.DIG_EVERY})
+		model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, -Mole.Dig.FLAT)
+		var up45: float = model._tilt.basis.get_euler().z
+		var pivot_ok: bool = (model._tilt.transform * mid).is_equal_approx(mid)          # środek ciała zostaje na osi tunelu
+		var rake: float = model._ap.current_animation_position / len_dig
+		var rake_ok: bool = is_equal_approx(rake, 0.92)
+		model.motion_context({"shell": 7, "dig_dir": Vector2(1.0, -1.0).normalized(), "dig_stroke": 0.05, "dig_n": 1, "dig_every": Mole.DIG_EVERY})
+		model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, -Mole.Dig.FLAT)
+		var surge: Vector3 = model._tilt.transform * mid - mid
+		var clip_step: float = fposmod(model._ap.current_animation_position - 0.92 * len_dig, len_dig)
+		model.motion_context({"shell": 7, "dig_dir": Vector2(-1.0, 0.0), "dig_stroke": 0.3, "dig_n": 2, "dig_every": Mole.DIG_EVERY})
+		model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, -Mole.Dig.FLAT)
+		var eased: float = model._tilt.basis.get_euler().z
+		model.motion_context({"shell": 7, "dig_dir": Vector2(0.0, 1.0), "dig_stroke": 0.3, "dig_n": 2, "dig_every": Mole.DIG_EVERY})
+		for i in 90:
+			model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, -Mole.Dig.FLAT)
+		var down: float = model._tilt.basis.get_euler().z
+		model.motion_context({"shell": 7})
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		check("Łupacz: tunel — przechył do osi (45° w górę %.2f rad), obrót wokół środka ciała, grabnięcie w chwili ciosu (klatka %.2f cyklu), pchnięcie wzdłuż osi (%.3f m), klip w rytmie pazura (+%.3f s), wygładzanie (%.2f → 0), szyb w dół do granicy (%.2f), potem spoczynek" % [
+			up45, rake, surge.length(), clip_step, eased, down],
+			is_equal_approx(up45, PI * 0.25) and pivot_ok and rake_ok and surge.x > 0.0 and surge.y > 0.0 and is_equal_approx(clip_step, 0.5 * 0.05 / Mole.DIG_EVERY * len_dig)
+			and eased > 0.0 and eased < up45 and is_equal_approx(down, model.DIG_PITCH_MAX.x) and model._tilt.basis.is_equal_approx(Basis.IDENTITY))
 	var saved_pos := player.global_position
 	var saved_hp := int(player.hp)
 	player.set_physics_process(false)

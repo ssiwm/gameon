@@ -14,7 +14,7 @@ W katalogu głównym leżą plany w toku; zamknięte (wszystkie etapy wdrożone)
   Jedyny wyjątek od symulacji 2D: strzelnica FPP (`scripts/range3d/`, `RANGE_FPS_PLAN.md`) — tunel i cele liczone analitycznie (promień kontra
   proste bryły), bez fizyki 3D; broń strzela tym samym `weapon_controller.gd` co na misji (`range_sink`).
 - Komentarze i teksty projektowe po polsku; identyfikatory po angielsku; doc-komentarze `##`.
-- Wiedza o Godocie 4.7 i konwencje kodu: skill `godot`. Blender (headless, sprite'y): skill `blender`.
+- Wiedza o Godocie 4.7 i konwencje kodu: skill `godot`. Pipeline 3D/GLB w Blenderze 5.2: skill `blender`. Dobór testów, `override.cfg` QA i checklista PR: skill `gameon-qa`. Generatory, nagrania i audyt audio: skill `audio-pipeline`.
 - Hook `.claude/hooks/gd-check.sh` po edycji `.gd` uruchamia projekt headless i ostrzega o błędach skryptów — traktuj ostrzeżenie poważnie.
 - Nowe albo przebudowane modele GLB (`art/*3d/`): po imporcie headless uruchom `python tools/tex_vram.py` i zaimportuj jeszcze raz — import bez edytora
   zostawia wyciągnięte tekstury bez kompresji VRAM (ok. 4× więcej pamięci wideo); CI sprawdza to przez `tex_vram.py --check`.
@@ -43,6 +43,7 @@ godot --headless --path prototype -- --host --mission=z1_m1 --corpsetest --autoq
 godot --headless --path prototype -- --host --mission=z1_m2 --mimicseed=5 --mimiccorpsetest --autoquit=60  # Mimik-zwłoki (MIMIC_PLAN.md M5)
 godot --headless --path prototype -- --host --mission=z1_m2 --destructiontest --autoquit=240  # zniszczalne elementy (DESTRUCTION_PLAN.md D0)
 godot --headless --path prototype -- --host --nobot --mission=t_dig --digtest --autoquit=400  # strefy wydobycia (DESTRUCTION_PLAN.md D5) na…
+godot --headless --path prototype -- --host --nobot --mission=t_dig --digtest --digonly=routes --digzone=t_dig:12,10,24,19,rock,1101,0.12 --autoquit=300  # trasy Łupacza (LUPACZ_PLAN.md L6): przebicie do gracza, tunel 0–90°…
 godot --headless --path prototype -- --host --nobot --mission=z1_m1 --tapetest --autoquit=60  # taśmy (DIG_LOOT_PLAN.md K4, tapes.gd)
 godot --headless --path prototype -- --host --nobot --mission=z1_m2 --view3dheadless --collapseviewtest --collapseall --autoquit=600  # zawał i powrót w widoku 3D, łatka zamiast kopii (COLLAPSE_LOAD_PLAN.md E1–E2)
 godot --headless --path prototype -- --host --nobot --mission=z1_m1 --dragtest --autoquit=40  # porwanie przez Żercę w obrazie: ofiara za nim, stopami do niego, płynnie…

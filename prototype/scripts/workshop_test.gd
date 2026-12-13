@@ -1254,7 +1254,7 @@ func _target_goal() -> void:
 	Scrap.parts.erase("m83_hider")
 	var buy_ok := Upgrades.goal_station("m83_hider") == "workshop" and Upgrades.goal_caption("m83_hider", "workshop").contains(tr("buy it here"))
 	check("E4: SCHEMAT → tokarka (bez złomu — nic), W BADANIU — nic, KUP → ława", lathe_ok and poor_ok and busy_ok and buy_ok)
-	# pasek akcji pokazuje cel pod opisem stanowiska (do 1.7.850 przegrywał z nim w kolejce i nie było go widać nigdy)
+	# pasek akcji pokazuje cel pod opisem stanowiska (do 1.7.851 przegrywał z nim w kolejce i nie było go widać nigdy)
 	for c in [["workshop", "m83_hider", "buy it here"], ["lab_bench", coil, "order it here"], ["lathe_bench", coil, "machine it here"]]:
 		var group := String(c[0])
 		if group == "lathe_bench":

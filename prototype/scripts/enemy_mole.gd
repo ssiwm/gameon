@@ -1,7 +1,8 @@
 extends "res://scripts/enemy_behavior.gd"
 ## Łupacz wychodzi z kieszeni przodem do chodnika. Ruch i kontakt rozstrzyga serwer.
-## W strefie wydobycia przekopuje się do celu (gracz albo ślad hałasu): skała strefy na drodze nie zatrzymuje go, tylko spowalnia.
-## Wyrwę robi pazur (dig_materials.gd Tool.CLAW, dig_zone.gd `claw_dig`), stan kopania widzą klienci jako ujemne `_sp` (−kierunek).
+## W strefie wydobycia przekopuje się do celu (gracz albo ślad hałasu) tunelem pod dowolnym kątem: skała strefy na drodze nie zatrzymuje go,
+## tylko spowalnia. Tunel tnie pazur (dig_materials.gd Tool.CLAW, dig_zone.gd `claw_tunnel`); klienci widzą kopanie jako `_sp` = −Dig.FLAT,
+## a oś tunelu i licznik ciosów w bitach migawki (`net_bits`).
 
 const ENTRY_SECONDS := 2.0
 const LENGTH_PX := 20.0
@@ -15,40 +16,59 @@ var entry_stamp := 0
 var recovery_left := 0.0
 var hurt: CollisionShape2D
 
-## Kopanie: kierunki wyrwy (−`_sp` u kopiącego). Płasko — chodnik na wysokość ciała przed nim, w górę — rampa o stopień wyżej
-## (wchodzi na nią), w dół — stopień niżej, szyb — dziura pod stopami, gdy cel jest prawie pionowo pod nim, wspinaczka — strop nad głową,
-## gdy cel jest prawie pionowo nad nim (albo rampa nie ma już czego wyciąć): wdrapuje się pazurami po ścianach własnego szybu.
+## Kopanie (LUPACZ_PLAN.md L6 §1–3): tunel pod dowolnym kątem. Oś tunelu (`tun_dir`) obraca się ku celowi najwyżej TUN_TURN rad/s, pazur co
+## DIG_EVERY s wycina kapsułę wzdłuż osi przed ciałem (dig_zone.gd `claw_tunnel`), a ciało jedzie, ile może — niezależnie od rytmu ciosów.
+## W tunelu ze ścianami po obu stronach osi (`_grip_tun`) trzyma się pazurami i porusza wzdłuż osi bez grawitacji; bez chwytu chodzi
+## po dnie wykopu. Do 1.7.847 pięć stałych wyrw (płasko, rampa, stopień w dół, szyb, wspinaczka) zostawiało lukę 40–79°: tam stał po 5–11 s.
+## `Dig` zostaje jako kod stanu `_sp` (−Dig.FLAT = kopie tunel; widok bez kierunku z migawki pochyla model po starych kodach).
 enum Dig { NONE, FLAT, UP, DOWN, SHAFT, CLIMB }
-const DIG_EVERY := 1.0 / 3.0            ## s na pociągnięcie łapą (klip `dig`: 16 klatek przy 24 kl./s = dwa pociągnięcia)
-const DIG_HALF := Vector2(6.0, 7.0)     ## px: połowy boków wyrwy (z zaokrągleniem 16 × 18 px — ciało 13 × 10 i zapas na stanięcie na zadzie)
+const DIG_EVERY := 0.25                 ## s na cios pazura: 15 taktów przy 60 Hz (do 1.7.847: 1/3 s). Klip `dig` (16 klatek = dwa pociągnięcia
+                                        ## przy 24 kl./s) widok przyspiesza do tego rytmu i zgrywa z ciosem (enemy3d.gd `_pose_burrower`)
+const DIG_HALF := Vector2(6.0, 7.0)     ## px: wyrwa prostokątna (dołek zanurzenia, test K3c): połowy boków, z zaokrągleniem 16 × 18 px
 const DIG_ROUND := 2.0
-const DIG_AHEAD := 11.0                 ## px: środek wyrwy przed stopami
-const DIG_LIFT := {Dig.FLAT: 9.0, Dig.DOWN: 4.0}   ## px: środek wyrwy nad stopami (płasko dno równo ze stopami, w dół stopień 5 px niżej)
-## Rampa w górę: stopień 6 px przed nim i strop podniesiony także nad nim (od 3 px za środkiem) — bez tego przeskok na stopień
-## uderzał głową w strop komory i Łupacz spadał z powrotem (test K3c).
-const UP_CENTER := Vector2(8.0, 16.0)
-const UP_HALF := Vector2(9.0, 8.0)
-const SHAFT_HALF := Vector2(6.0, 3.0)   ## px: szyb pod stopami (8 px w dół na pociągnięcie)
-const CLIMB_LIFT := 17.0                ## px: środek wyrwy nad głową przy wspinaczce (od 10 do 24 px nad stopami)
-const CLIMB_HALF := Vector2(6.0, 5.0)
-const CLIMB_V := 18.0                   ## px/s: wspinaczka w szybie
-const CLIMB_GRIP := 10.0                ## px od środka ciała: skała tak blisko po boku albo nad głową = ma się czego trzymać
-const DIG_Y_TOL := 8.0                  ## px różnicy wysokości do celu, przy której kopie płasko
-const SHAFT_X := 10.0                   ## px: cel bliżej w poziomie i niżej — kopie w dół pod sobą
-const DIG_PUSH := 0.8                   ## część prędkości, z jaką napiera na czoło wyrwy
-## px/s: najwyższe tempo napierania na czoło i wspinaczki — pazur wybiera skałę w stałym rytmie (DIG_EVERY), więc szybszy chód (L1: 30 px/s)
-## wbijał ciało w niewybraną skałę i klinował je we własnym szybie (test K3c). W otwartym chodniku idzie pełną prędkością.
-const DIG_SPEED := 16.0
-const STEP_UP := 9.0                    ## px: najwyższy stopień, na który wchodzi bez skoku (rampa wyrwy w górę ma 6 px)
+const BODY_MID := Vector2(0.0, -5.0)    ## px: środek ciała (13 × 10) względem stóp
+const TUN_R := 9.0                      ## px: promień tunelu — ciało 13 × 10 mieści się w nim pod każdym kątem (wzdłuż normalnej najwyżej 8,2 px)
+const TUN_SEG := 16.0                   ## px: odcinek kapsuły przed środkiem ciała; z promieniem tunel sięga 25 px przed środek
+const TUN_FLOOR := 4.0                  ## px: oś tunelu nad środkiem ciała w kopaniu poziomym — dno równo ze stopami; do 45° maleje do 0
+const TUN_SPEED := 22.0                 ## px/s: ruch w tunelu (przy dwóch ciosach na skałę i 25 px zasięgu kapsuły geometria nie ogranicza)
+const TUN_TURN := 2.4                   ## rad/s: najszybszy obrót osi — nowy cel nie zrywa wspinaczki (do 1.7.847 spadek 46–59 px z szybu)
+const TUN_GRIP := 3.0                   ## px za ścianą tunelu: skała tam po obu stronach osi = trzyma się pazurami
+const TUN_HOLD := 0.6                   ## s trybu tunelu po ostatnim powodzie (skała przed nim, chwyt, cel w pionie, brak postępu)
+const FRONT_PX := [8.0, 11.5]           ## px przed środkiem ciała: skała na wysokości ciała = kopie zamiast iść (niższy próg — `step_up`)
+const TUN_ALTS := [15.0, -15.0, 30.0, -30.0, 45.0, -45.0, 60.0, -60.0, 90.0, -90.0]   ## °: obejście tego, czego pazur nie bierze
+const ALT_TIME := 1.2                   ## s trzymania kierunku obejścia
+const PROBE_R := 6.0                    ## px: wyrwa w miejscu, w które ciało uderza poza oknem tunelu (róg konturu)
+const STALL_DIG := 0.4                  ## s bez postępu w chodzie, po których kopie w stronę celu (także w pionie)
+## Drabina wyjścia z zacięcia w tunelu (s bez postępu; cios, który coś zmienił, cofa licznik o DIG_EVERY): cios w miejsce, o które ciało
+## uderza (`_hit_at`) → inny kierunek (pomija ostatni nieskuteczny) → cofnięcie BACK_TIME s po wydrążonej drodze → graf nawigacji na NAV_TIME s.
+const STALL_PROBE := 0.35
+const STALL_TURN := 0.9
+const STALL_BACK := 1.6
+const BACK_TIME := 0.3
+const STALL_GIVEUP := 2.6
+const GOAL_GIVEUP := 3.0                ## s w strefie bez zbliżenia do celu o GOAL_STEP px (obejścia wzdłuż brzegu strefy też) — oddaje ruch grafowi
+const GOAL_STEP := 4.0
+const FALL_RESET := 16.0                ## px spadku (zsunięcie, ogłuszenie, zawał) — podejście do celu liczy się od nowa
+const STEP_UP := 9.0                    ## px: najwyższy stopień, na który wchodzi bez skoku (w chodzie i na wylocie tunelu)
 const STEP_FWD := 4.0                   ## px: przesunięcie na stopień
+const STEP_EVERY := 0.12                ## s między wejściami na stopień na wylocie tunelu (stromy wylot: schodami, nie skokiem 4 px na tik)
 const HOP_V := -150.0                   ## przeskok na wyższy próg, do ok. 12 px (poza skałą strefy)
 const STALL_HOP := 0.3                  ## s oparcia o ścianę, po których przeskakuje próg (poza skałą strefy)
-const STALL_DIG := 0.5                  ## s bez postępu albo z zablokowaną trasą, po których kopie w stronę celu w pionie
 const ZONE_NEAR := 24.0                 ## px od strefy: dalej nie kopie
+const DIG_Y_TOL := 8.0                  ## px różnicy wysokości do celu…
+const SHAFT_X := 10.0                   ## …przy celu bliżej w poziomie: kopie w pionie od razu (chodem nie dojdzie)
 const LEAD_Y := 10.0                    ## px: ślad hałasu osiągnięty dopiero na tej samej wysokości (rdzeń liczy 28 px — spod stropu nie słychać)
-const STALL_MOVE := 2.0                 ## px od kotwicy: dalej — robi postęp
-const STALL_NAV := 1.5                  ## s bez postępu i bez skały do kopania, po których oddaje ruch grafowi nawigacji…
-const NAV_TIME := 2.0                   ## …na tyle s
+const STALL_MOVE := 2.0                 ## px od kotwicy w stronę ruchu: dalej — robi postęp (też dziennik `mole_stuck`)
+const NAV_TIME := 2.0                   ## s ruchu grafem nawigacji po STALL_GIVEUP
+## Przebicie pod graczem (LUPACZ_PLAN.md L6 §4a): cios, który otworzyłby grunt pod stopami gracza stojącego na skale strefy, czeka na zapowiedź
+## jak chwyt spod ziemi — GRAB_WARN s × trudność, ten sam efekt `gwarn` (pęka grunt, drapią pazury, u gracza drży kamera i pada napis).
+## Zapowiedź dotyczy miejsca: kto zszedł, nie spada. To samo miejsce (GRAB_GAP px) nie dostaje drugiej zapowiedzi przez BREACH_KEEP s.
+const BREACH_REACH := 2.0               ## px ponad promień tunelu od punktu 2 px pod stopami gracza: cios otworzy grunt pod nim
+const BREACH_KEEP := 6.0
+## Wylot tunelu (§4b): przy każdym ciosie pył (bliżej niż EXIT_CRUMBLE px także grudki) tam, gdzie oś tunelu wyjdzie ze skały, do EXIT_NEAR px.
+const EXIT_NEAR := 56.0
+const EXIT_CRUMBLE := 28.0
+const ROCK_TINT := Color(0.36, 0.32, 0.27)
 
 ## Skorupa z urobku (1.7.681, `reports/lupacz-pancerz-2026-11-25`): trzy płyty łupka na grzbiecie — 0 kark (hełm górnika), 1 środek
 ## (nakładka szyny), 2 zad (lampa). Płyta wybierana z punktu trafienia wzdłuż ciała, więc ogień od przodu bije w kark, od tyłu w zad.
@@ -226,10 +246,34 @@ var _grab_team := 0.0
 var _grab_cuts := 0
 
 var dig_cd := 0.0
-var digs := 0                           ## serwer: wyrw od wczytania (test, dziennik)
+var digs := 0                           ## serwer: ciosy pazura od wczytania (test, dziennik)
 var stall := 0.0                        ## s bez postępu
 var nav_t := 0.0
-var _last_pos := Vector2.INF
+var _last_pos := Vector2.INF            ## kotwica postępu
+var tun_dir := Vector2.ZERO             ## serwer: oś tunelu (wektor jednostkowy; ZERO — nie kopie)
+var tun_hold := 0.0
+var gripping := false                   ## serwer: trzyma się pazurami ścian tunelu (ruch wzdłuż osi bez grawitacji)
+var strokes := 0                        ## serwer: ciosy w tunelu (migawka niesie resztę z 16 — rytm widoku i efektów u klientów)
+var alt_dir := Vector2.ZERO
+var alt_t := 0.0
+var alt_i := -1                         ## ostatnie obejście z TUN_ALTS (−1 — brak)
+var back_t := 0.0
+var rung := 0                           ## szczebel drabiny wyjścia z zacięcia (0 — brak)
+var _goal_best := INF                   ## px: najmniejsza odległość do celu w tym podejściu (cel przesunięty o 16 px — od nowa)
+var _goal_at := Vector2.INF
+var _goal_t := 0.0
+var _air_top := INF                     ## y najwyższego punktu w powietrzu (bez podłogi i chwytu) w tym spadku
+var _hit_at := Vector2.INF              ## serwer: punkt, w który ciało uderzyło z przodu (`after_slide`, próba ruchu)
+var _hit_age := 99.0
+var _step_cd := 0.0
+var _was_grip := false
+var breach_t := 0.0                     ## serwer: s do końca zapowiedzi przebicia
+var _breaches: Array = []               ## serwer: [miejsce, `_clock`] zapowiedzianych przebić
+var breaches := 0                       ## serwer: zapowiedzi przebicia od wczytania (test, dziennik)
+var view_dir := Vector2.ZERO            ## klient: oś tunelu z migawki (ZERO — nie kopie)
+var _net_strokes := 0                   ## klient: licznik ciosów z migawki (reszta z 16)
+var _seen_strokes := -1                 ## każdy peer: ostatni licznik ciosów, dla którego zagrał efekt
+var stroke_age := 99.0                  ## każdy peer: s od ostatniego ciosu (widok: pchnięcie tylnymi łapami, szarpnięcie lampy)
 
 func on_ready() -> void:
 	hurt = e.get_meta("hurt_shape")
@@ -256,6 +300,14 @@ func reset() -> void:
 	stall = 0.0
 	nav_t = 0.0
 	_last_pos = Vector2.INF
+	_stop_dig()
+	_breaches.clear()
+	_hit_age = 99.0
+	_step_cd = 0.0
+	_goal_best = INF
+	_goal_at = Vector2.INF
+	_goal_t = 0.0
+	_air_top = INF
 	_fit_hurt(0.0, 0.0)
 	plates = PackedFloat32Array([PLATE_HP, PLATE_HP, PLATE_HP])          # wipe, restart: skorupa cała
 	sub_t = 0.0
@@ -380,9 +432,10 @@ func may_attack() -> bool:
 func immune(_info: Dictionary) -> bool:
 	return is_hidden()
 
-## Serwer: strefa, w której Łupacz ma się zanurzyć teraz, albo null. Tylko na podłożu, poza ciosem, w samej strefie.
+## Serwer: strefa, w której Łupacz ma się zanurzyć teraz, albo null. Tylko na podłożu albo w tunelu (wisi na pazurach — `gripping`, bez podłogi
+## pod sobą; LUPACZ_PLAN.md L6 §2), poza ciosem, w samej strefie.
 func _wants_under(went_idle := false):
-	if sub_cd > 0.0 or (not e.active and not went_idle) or e._windup > 0.0 or recovery_left > 0.0 or not e.is_on_floor() or in_roll():
+	if sub_cd > 0.0 or (not e.active and not went_idle) or e._windup > 0.0 or recovery_left > 0.0 or not (e.is_on_floor() or gripping) or in_roll():
 		return null
 	var hurt: bool = e.hp < e._max_hp * SUB_HP and intact() < PLATES
 	if not hurt and lost_t < SUB_LOST and not went_idle:
@@ -393,6 +446,7 @@ func _wants_under(went_idle := false):
 	return zone
 
 func _go_under(zone) -> void:
+	_stop_dig()                                                # tunel (oś, chwyt, obejście) nie przechodzi przez zanurzenie
 	sub_zone = zone
 	sub_t = 0.0
 	under_t = 0.0
@@ -843,11 +897,23 @@ func net_bits() -> int:
 	for i in PLATES:
 		if plates[i] > 0.0:
 			m |= 1 << i
+	if e._sp == -Dig.FLAT and tun_dir != Vector2.ZERO:
+		m |= 1 << 3                                          # kopie tunel: kąt osi w 8 bitach (krok 1,4°)
+		m |= (posmod(roundi(tun_dir.angle() / TAU * 256.0), 256)) << 4
+	m |= (strokes & 15) << 12                                # licznik ciosów: rytm łap i efekt ciosu u klientów
 	return m
 
 func apply_net_bits(bits: int) -> void:
 	for i in PLATES:
 		plates[i] = PLATE_HP if bits & (1 << i) else 0.0
+	view_dir = Vector2.from_angle(float((bits >> 4) & 255) / 256.0 * TAU) if bits & (1 << 3) else Vector2.ZERO
+	_net_strokes = (bits >> 12) & 15
+
+## Każdy peer: oś kopanego tunelu (ZERO — nie kopie).
+func dig_view() -> Vector2:
+	if e.is_multiplayer_authority():
+		return tun_dir if e._sp == -Dig.FLAT else Vector2.ZERO
+	return view_dir if e._sp == -Dig.FLAT else Vector2.ZERO
 
 ## Każdy peer: płyta odpada — odłamki łupka z jej miejsca, trzask kamienia i pisk.
 func fx(event: String) -> void:
@@ -917,6 +983,7 @@ func tick_special(delta: float) -> bool:
 
 func present(delta: float) -> void:
 	_present_roll(delta)
+	_present_dig(delta)
 	if not e.is_multiplayer_authority():
 		if e._sp > 0:
 			var stamp: int = e._sp
@@ -926,14 +993,71 @@ func present(delta: float) -> void:
 		recovery_left = maxf(0.0, recovery_left - delta)
 		_fit_hurt(e._view_windup_remaining, e._view_windup_duration)
 
+## Każdy peer: nowy cios w tunelu (licznik z serwera albo z migawki) — zgrzyt pazurów w oknie tunelu i zapowiedź wylotu (§4b).
+func _present_dig(delta: float) -> void:
+	stroke_age += delta
+	var n: int = (strokes & 15) if e.is_multiplayer_authority() else _net_strokes
+	if n == _seen_strokes:
+		return
+	var first := _seen_strokes < 0
+	_seen_strokes = n
+	var v := dig_view()
+	if first or v == Vector2.ZERO:
+		return
+	stroke_age = 0.0
+	var zone = _zone_near()
+	var au := _autoload("Audio")
+	var c: Vector2 = e.global_position + BODY_MID
+	if au != null:
+		au.play_variant_at("claw_scrape", 3, c + v * 12.0, au.BUS_WORLD, -9.0, randf_range(0.8, 0.9))
+	if zone == null:
+		return
+	var ex := exit_point(zone, c, v)
+	if ex == Vector2.INF:
+		return
+	var k := 1.0 - c.distance_to(ex) / EXIT_NEAR
+	var vfx: GDScript = load(VFX_PATH)
+	vfx.dust(e.get_parent(), ex, 0.2 + 0.6 * k)
+	if c.distance_to(ex) < EXIT_CRUMBLE:
+		vfx.chips(e.get_parent(), ex, -v.normalized() if v.y > 0.3 else v, ROCK_TINT, 2 + roundi(5.0 * k), "chip", 40.0 + 40.0 * k, Vector2(0.4, 1.1))
+
+## Gdzie oś tunelu ze środka `c` w stronę `v` wyjdzie ze skały strefy do pustego miejsca (najdalej EXIT_NEAR px), albo INF. Poza
+## prostokątem strefy wylot liczy się tylko w pustym miejscu mapy (zapytanie fizyki), nie w litej skale za brzegiem strefy.
+func exit_point(zone, c: Vector2, v: Vector2) -> Vector2:
+	var rect: Rect2 = zone.rect_px()
+	var in_rock := false
+	var s := 4.0
+	while s <= EXIT_NEAR:
+		var p: Vector2 = c + v * s
+		var solid: bool
+		if rect.has_point(p):
+			solid = zone.solid_at_px(p)
+		else:
+			var q := PhysicsPointQueryParameters2D.new()
+			q.position = p
+			q.collision_mask = 1
+			solid = not e.get_world_2d().direct_space_state.intersect_point(q, 1).is_empty()
+		if solid:
+			in_rock = true
+		elif in_rock:
+			return p
+		s += 2.0
+	return Vector2.INF
+
 func view_extra(d: Dictionary) -> void:
 	if e._sp > 0:
 		d["burrow_time"] = entry_time
 	if recovery_left > 0.0:
 		d["swipe_recovery"] = recovery_left
-	d["shell"] = net_bits()
+	d["shell"] = net_bits() & 7                              # maska całych płyt — dla modelu ze skorupą
 	if e._sp == SP_GRAB:
-		d["grab_hold"] = true                                # chwyt spod ziemi: łeb i barki nad gruntem                                  # maska całych płyt — dla modelu ze skorupą
+		d["grab_hold"] = true                                # chwyt spod ziemi: łeb i barki nad gruntem
+	var v := dig_view()
+	if v != Vector2.ZERO:
+		d["dig_dir"] = v                                     # oś tunelu: pochylenie modelu (enemy3d.gd `_pose_burrower`)
+		d["dig_stroke"] = stroke_age                         # s od ciosu: faza łap, pchnięcie tylnymi łapami, szarpnięcie lampy
+		d["dig_every"] = DIG_EVERY
+		d["dig_n"] = (strokes & 15) if e.is_multiplayer_authority() else _net_strokes
 
 func server_facing() -> bool:
 	return true
@@ -950,27 +1074,44 @@ func tick_prelude(delta: float) -> void:
 	exposed_t = maxf(0.0, exposed_t - delta)
 	dig_cd = maxf(0.0, dig_cd - delta)
 	if e._sp < 0 and (not e.active or e._windup > 0.0):
+		if e._sp == -Dig.FLAT:
+			_stop_dig()
 		e._sp = 0
 	_fit_hurt(e._windup, e._windup_duration)
 
 ## Serwer, łańcuch decyzji przed pościgiem: w strefie wydobycia (i tuż przy niej) Łupacz sam prowadzi się do celu — gracza albo śladu
 ## hałasu — prosto, bez grafu nawigacji (graf nie zna wykopów: kafel z resztką skały jest dla niego bryłą, więc kazał stać pod celem).
-## Skała strefy na drodze: kopie (płasko, rampą w górę, stopniem w dół, szybem pod sobą). Niski stopień: wchodzi na niego (`step_up`).
-## Oddaje ruch rdzeniowi przy celu w zasięgu ciosu, na samym śladzie (rozgląda się) i na NAV_TIME s, gdy STALL_NAV s stoi bez
-## postępu i nie ma czego kopać (ściana mapy poza strefą — wtedy obchodzi ją grafem).
+## Skała przed nim na wysokości ciała, cel prawie pionowo nad nim albo pod nim, ściany tunelu z obu stron albo chwila bez postępu — kopie tunel
+## w stronę celu (`_tunnel`). Inaczej idzie po dnie wykopu (`_walk`). Oddaje ruch rdzeniowi przy celu w zasięgu ciosu (bez skały między nimi),
+## na samym śladzie (rozgląda się) i na NAV_TIME s po ostatnim szczeblu drabiny zacięcia albo po GOAL_GIVEUP s bez zbliżenia do celu
+## (ślad za brzegiem strefy, ściana mapy — obchodzi ją grafem, a bez drogi traci ślad zwykłym trybem rdzenia i wraca do nasłuchu).
 func drive(delta: float, target: Node2D, speed: float) -> bool:
 	nav_t = maxf(0.0, nav_t - delta)
+	alt_t = maxf(0.0, alt_t - delta)
+	back_t = maxf(0.0, back_t - delta)
+	tun_hold = maxf(0.0, tun_hold - delta)
+	_step_cd = maxf(0.0, _step_cd - delta)
+	_hit_age += delta
+	# spadek: wcześniejsze zbliżenie dotyczy drogi, z której spadł — bez tego po zsunięciu się szybem po 3 s oddawał pościg w połowie wspinaczki
+	if e.is_on_floor() or gripping:
+		if _air_top != INF and e.global_position.y - _air_top > FALL_RESET:
+			_goal_best = INF
+		_air_top = INF
+	else:
+		_air_top = minf(_air_top, e.global_position.y)
 	var goal: Vector2 = target.global_position if target != null else (e._last_known if e._has_lead else Vector2.INF)
 	var zone = _zone_near() if goal != Vector2.INF and nav_t <= 0.0 else null
-	var pos: Vector2 = e.global_position
 	if zone == null:
 		_stop_dig()
 		stall = 0.0
 		return false
-	# cios oddaje rdzeniowi dopiero na podłożu: w szybie, wisząc na pazurach 18 px pod celem, przerywał wspinaczkę dla ciosu, spadał i chybiał (K3c)
-	if target != null and e._in_reach(target, 0.0) and not e._wall_between(target) and (e.is_on_floor() or e._sp != -Dig.CLIMB):
+	# cios oddaje rdzeniowi na podłożu albo bez chwytu, i nie przez skałę: wisząc na pazurach w szybie przerywał wspinaczkę, spadał i chybiał
+	# (K3c), a spod gruntu bił w stopy przez skałę, zamiast się przebić (zapowiedź przebicia, §4a)
+	if target != null and e._in_reach(target, 0.0) and not e._wall_between(target) and (e.is_on_floor() or not gripping) \
+			and breach_t <= 0.0 and not _rock_between(zone, target):
 		_stop_dig()
 		return false
+	var pos: Vector2 = e.global_position
 	var d: Vector2 = goal - pos
 	if target == null and absf(d.x) < 10.0 and absf(d.y) < LEAD_Y:
 		_stop_dig()
@@ -978,71 +1119,257 @@ func drive(delta: float, target: Node2D, speed: float) -> bool:
 	if target == null:
 		e._search_t = 0.0                                    # rdzeń uznaje ślad za osiągnięty już 28 px niżej — Łupacz kopie dalej, nie szuka pod nim
 	var face: float = signf(d.x) if absf(d.x) > 1.0 else e._facing
+	var c: Vector2 = pos + BODY_MID
+	var want: Vector2 = goal - pos                            # środek ciała do środka celu
+	want = want.normalized() if want.length() > 0.5 else Vector2(face, 0.0)
+	_track_progress(delta, tun_dir if tun_dir != Vector2.ZERO else Vector2.ZERO)
+	var probe_v: Vector2 = tun_dir if tun_dir != Vector2.ZERO else want
+	var enclosed := _walls(zone, c + tun_normal(probe_v) * tun_bias(probe_v), probe_v) == 3
+	if enclosed or breach_t > 0.0 or (absf(d.x) < SHAFT_X and absf(d.y) > DIG_Y_TOL) or stall >= STALL_DIG or _rock_front(zone, c, face):
+		tun_hold = TUN_HOLD
+	# ślad nieosiągalny (za brzegiem strefy, w litej skale mapy): obejścia i chód dają ruch, ale nie zbliżają — po GOAL_GIVEUP s oddaje ruch grafowi
+	if _goal_at.distance_to(goal) > 16.0:
+		_goal_at = goal
+		_goal_best = INF
+	if d.length() < _goal_best - GOAL_STEP or _goal_best == INF:
+		_goal_best = d.length()
+		_goal_t = 0.0
+	elif breach_t <= 0.0:
+		_goal_t += delta
+	if _goal_t >= GOAL_GIVEUP:
+		_stop_dig()
+		nav_t = NAV_TIME
+		stall = 0.0
+		_goal_t = 0.0
+		_goal_best = INF
+		return false
+	if tun_hold <= 0.0:
+		return _walk(d, face, speed)
+	return _tunnel(zone, delta, c, want, face, speed)
+
+## Chód po dnie wykopu (bez skały przed sobą): niski stopień — wchodzi (`step_up`), próg mapy po chwili oparcia — przeskakuje.
+func _walk(d: Vector2, face: float, speed: float) -> bool:
+	_stop_dig()
 	var walled: bool = e.is_on_floor() and e.is_on_wall()
 	# na nierównym konturze wykopu ciało potrafi zawisnąć na rogu (bez podłogi albo bez „ściany”) — próg sprawdza też po chwili bez postępu
 	if (walled or stall >= STALL_HOP) and (e.is_on_floor() or e.is_on_wall()) and absf(d.x) > 3.0 and step_up(face):
 		walled = false
-	# postęp względem kotwicy: drgania ciała klinowanego w rogu konturu (ułamki px na klatkę) nie liczą się jako ruch
-	if _last_pos.distance_to(e.global_position) > STALL_MOVE:
-		_last_pos = e.global_position
-		stall = 0.0
-	else:
-		stall += delta
-	var dir := dig_dir(d, zone.claw_rock(cut_center(Dig.FLAT, face), DIG_HALF, DIG_ROUND), stall >= STALL_DIG)
-	if dir == Dig.UP and stall >= STALL_DIG and not _cut_has_rock(zone, dir, face):
-		dir = Dig.CLIMB                                      # komora pod celem bez stopnia — rampa nie ma czego wyciąć
-	if dir == Dig.CLIMB and _grip(zone):
-		_climb(zone, d, face, minf(speed, DIG_SPEED), delta)
-		return true
-	if dir != Dig.NONE and dir != Dig.CLIMB and _cut_has_rock(zone, dir, face):
-		e._sp = -dir
-		e._facing = face
-		e._blocked = false
-		e._blocked_t = 0.0
-		if dig_cd <= 0.0:
-			dig_cd = DIG_EVERY
-			zone.claw_dig(cut_center(dir, face), cut_half(dir), DIG_ROUND, Vector2.UP if dir == Dig.SHAFT else Vector2(-face, -0.5).normalized())
-			digs += 1
-		e.velocity.x = 0.0 if dir == Dig.SHAFT else face * minf(speed, DIG_SPEED) * DIG_PUSH
-		return true
-	_stop_dig()
-	if stall >= STALL_NAV:
-		nav_t = NAV_TIME
-		stall = 0.0
-		return false
 	if walled and stall >= STALL_HOP:
 		e.velocity.y = HOP_V
 	e.velocity.x = face * speed if absf(d.x) > 3.0 else 0.0
 	return true
 
-## Wspinaczka w szybie (Dig.CLIMB): strop nad głową w skale — kopie go i trzyma się ścian (bez opadania), wolno — wdrapuje się w górę,
-## przesuwając się w stronę celu, żeby wyjść na krawędź, gdy stopy miną wylot. Grawitację rdzeń dodaje po `drive` — tu ją znosimy.
-func _climb(zone, d: Vector2, face: float, speed: float, delta: float) -> void:
-	e._sp = -Dig.CLIMB
-	e._facing = face
+## Tunel: oś obraca się ku celowi (albo trzyma obejście), pazur tnie kapsułę przed ciałem co DIG_EVERY s, ciało jedzie wzdłuż osi.
+func _tunnel(zone, delta: float, c: Vector2, want: Vector2, face: float, speed: float) -> bool:
+	e._sp = -Dig.FLAT
 	e._blocked = false
 	e._blocked_t = 0.0
-	stall = 0.0
+	if tun_dir == Vector2.ZERO:
+		tun_dir = want
+	if alt_t > 0.0:
+		tun_dir = alt_dir
+	else:
+		tun_dir = tun_dir.rotated(clampf(tun_dir.angle_to(want), -TUN_TURN * delta, TUN_TURN * delta)).normalized()
+	var a := c + tun_normal(tun_dir) * tun_bias(tun_dir)
+	var w: Vector2i = zone.tunnel_work(a, tun_dir * TUN_SEG, TUN_R)
+	if w.x < 0 and alt_t <= 0.0 and _pick_alt(zone, c, want, false):
+		a = c + tun_normal(tun_dir) * tun_bias(tun_dir)
+		w = zone.tunnel_work(a, tun_dir * TUN_SEG, TUN_R)       # przed pyskiem lita skała mapy albo taśma — od razu obejście
+	var v := tun_dir
+	if absf(v.x) > 0.1:
+		e._facing = signf(v.x)
+	else:
+		e._facing = face
 	var hold: float = 0.0 if e.is_on_floor() else -e.GRAVITY * delta
-	var c: Vector2 = cut_center(Dig.CLIMB, face)
-	if zone.claw_rock(c, CLIMB_HALF, DIG_ROUND):
-		if dig_cd <= 0.0:
-			dig_cd = DIG_EVERY
-			zone.claw_dig(c, CLIMB_HALF, DIG_ROUND, Vector2.DOWN)
-			digs += 1
-		e.velocity = Vector2(0.0, hold)
-		return
-	e.velocity = Vector2(face * speed * 0.6 if absf(d.x) > 3.0 else 0.0, hold - CLIMB_V)
+	breach_t = maxf(0.0, breach_t - delta)
+	if breach_t > 0.0:
+		stall = 0.0                                          # zapowiedź przebicia: pazury drapią pod stopami, ciało czeka
+		e.velocity = Vector2(0.0, hold if gripping else 0.0)
+		return true
+	# drabina wyjścia z zacięcia
+	if stall >= STALL_GIVEUP:
+		_stop_dig()
+		nav_t = NAV_TIME
+		stall = 0.0
+		return false
+	if stall >= STALL_BACK and rung < 3:
+		rung = 3
+		back_t = BACK_TIME
+	elif stall >= STALL_TURN and rung < 2:
+		rung = 2
+		if _pick_alt(zone, c, want, true):
+			v = tun_dir
+			a = c + tun_normal(v) * tun_bias(v)
+			w = zone.tunnel_work(a, v * TUN_SEG, TUN_R)
+	if dig_cd <= 0.0:
+		if w.x > 0:
+			_stroke(zone, a, v * TUN_SEG, TUN_R, -v)
+		elif stall >= STALL_PROBE and _hit_age < 0.3 and _hit_at.distance_to(c) > 1.0:
+			var to: Vector2 = _hit_at - c
+			_stroke(zone, c, to + to.normalized() * 3.0, PROBE_R, -to.normalized())   # róg konturu poza oknem tunelu
+		if breach_t > 0.0:
+			e.velocity = Vector2(0.0, hold if gripping else 0.0)
+			return true
+	_move_tunnel(zone, delta, a, v, face, minf(speed, TUN_SPEED), hold)
+	return true
 
-## Czy ma się czego trzymać przy wspinaczce: skała strefy tuż obok boku ciała albo nad głową. W otwartej komorze ani nad wylotem
-## szybu nie wspina się — spada i idzie zwykłym ruchem.
-func _grip(zone) -> bool:
-	var p: Vector2 = e.global_position
-	for y in [-1.0, -5.0, -9.0]:
-		for x in [-CLIMB_GRIP, CLIMB_GRIP]:
-			if zone.solid_at_px(p + Vector2(x, y)):
+## Serwer: cios pazura w kapsułę (`claw_tunnel`), chyba że otworzyłby grunt pod graczem bez zapowiedzi — wtedy zaczyna zapowiedź.
+func _stroke(zone, a: Vector2, seg: Vector2, r: float, out: Vector2) -> void:
+	dig_cd = DIG_EVERY
+	var spot: Array = _breach_spot(zone, a, seg, r)
+	if not spot.is_empty():
+		_begin_breach(spot[0], spot[1])
+		return
+	if zone.claw_tunnel(a, seg, r, out) > 0:
+		digs += 1
+		strokes += 1
+		stall = maxf(0.0, stall - DIG_EVERY)                 # cios, który coś zmienił, to też postęp
+
+## Ruch w tunelu: z chwytem jedzie wzdłuż osi bez grawitacji (zatrzymany przez niewybraną skałę czeka na cios albo ślizga się wzdłuż
+## przeszkody, jeśli to wciąż do przodu); bez chwytu idzie po dnie, a na stromym wylocie wchodzi na krawędź stopniami (`step_up`).
+func _move_tunnel(zone, delta: float, a: Vector2, v: Vector2, face: float, spd: float, hold: float) -> void:
+	gripping = _grip_tun(zone, a, v)
+	var dir := -v if back_t > 0.0 else v
+	if gripping:
+		var mv := dir * spd
+		var col := KinematicCollision2D.new()
+		if e.test_move(e.global_transform, mv * delta, col):
+			_note_hit(col.get_position(), col.get_normal(), dir)
+			var n := col.get_normal()
+			var slide := mv - n * mv.dot(n)
+			mv = slide if slide.dot(dir) > 0.3 * spd and not e.test_move(e.global_transform, slide * delta) else Vector2.ZERO
+		e.velocity = mv + Vector2(0.0, hold)
+		_was_grip = true
+		return
+	var up_exit := _was_grip and dir.y < -0.3
+	_was_grip = false
+	e.velocity.x = dir.x * spd if absf(dir.x) > 0.15 else 0.0
+	if dir.y < -0.3 and _step_cd <= 0.0 and (up_exit or e.is_on_wall() or (e.is_on_floor() and stall >= STALL_PROBE)):
+		_step_cd = STEP_EVERY
+		var side: float = signf(dir.x) if absf(dir.x) > 0.15 else face
+		if step_up(side) or (up_exit and step_up(-side)):
+			e.velocity.y = 0.0
+	elif up_exit and e.velocity.y > 0.0:
+		e.velocity.y = 0.0
+
+## Serwer: postęp — przesunięcie o STALL_MOVE px od kotwicy (w tunelu: wzdłuż osi `v`, więc drgania i cofanie się nie liczą).
+func _track_progress(delta: float, v: Vector2) -> void:
+	var pos: Vector2 = e.global_position
+	if _last_pos == Vector2.INF:
+		_last_pos = pos
+	var moved: Vector2 = pos - _last_pos
+	var ok: bool = moved.length() > STALL_MOVE if v == Vector2.ZERO or back_t > 0.0 else moved.dot(v) > STALL_MOVE
+	if ok and back_t <= 0.0:
+		_last_pos = pos
+		stall = 0.0
+		rung = 0
+	else:
+		stall += delta
+
+## Normalna osi tunelu skierowana w górę (przy osi pionowej — w lewo).
+static func tun_normal(v: Vector2) -> Vector2:
+	var n := Vector2(v.y, -v.x)
+	return n if n.y < 0.0 or (is_zero_approx(n.y) and n.x < 0.0) else -n
+
+## Przesunięcie osi tunelu nad środek ciała: przy kopaniu poziomym dno równo ze stopami, od 45° oś przez środek. Nigdy tyle, żeby róg
+## ciała (13 × 10) wystawał poza promień tunelu — na płytkim skosie ciało stoi wtedy na dnie, a nie na klinie pod nim.
+static func tun_bias(v: Vector2) -> float:
+	var ext := 6.5 * absf(v.y) + 5.0 * absf(v.x)              # połowa ciała wzdłuż normalnej osi
+	return minf(TUN_FLOOR * clampf(1.0 - atan2(absf(v.y), absf(v.x)) / (PI * 0.25), 0.0, 1.0), TUN_R - ext)
+
+## Ściany tunelu: skała strefy TUN_GRIP px za ścianą po stronie normalnej (bit 1) i po przeciwnej (bit 2), przy środku albo 4 px ku zadowi.
+## W tunelu poziomym drugą stroną jest dno.
+func _walls(zone, a: Vector2, v: Vector2) -> int:
+	var n := tun_normal(v) * (TUN_R + TUN_GRIP)
+	var m := 0
+	for k in [0.0, -4.0]:
+		var p: Vector2 = a + v * k
+		if zone.solid_at_px(p + n):
+			m |= 1
+		if zone.solid_at_px(p - n):
+			m |= 2
+	return m
+
+## Chwyt (ruch wzdłuż osi bez grawitacji): ściany po obu stronach osi, a na stromym kierunku (od 30°) wystarczy jedna — wylot tunelu z komory
+## ma skałę tylko z jednej strony. Na płaskim jedna strona to zwykle samo dno: tam chodzi z grawitacją. Ściana, od której się oddala, puszcza
+## po kilku px (sonda wychodzi ze skały), więc chwyt nie niesie go przez otwartą komorę. Raz złapany chwyt w górę trzyma się jednej ściany
+## także płaściej, aż stanie na podłodze: na wylocie szybu oś skręca ku celowi poniżej 30°, a bez chwytu zsuwał się stromym tunelem na dno (K3c).
+func _grip_tun(zone, a: Vector2, v: Vector2) -> bool:
+	var m := _walls(zone, a, v)
+	return m == 3 or (m != 0 and (absf(v.y) >= 0.5 or (gripping and v.y < -0.2 and not e.is_on_floor())))
+
+## Skała strefy przed nim na wysokości ciała (niższy próg bierze `step_up`).
+func _rock_front(zone, c: Vector2, face: float) -> bool:
+	for x in FRONT_PX:
+		for y in [-4.0, 0.0]:
+			if zone.solid_at_px(c + Vector2(face * float(x), y)):
 				return true
-	return zone.solid_at_px(p + Vector2(0.0, -12.0))
+	return false
+
+## Skała strefy między środkiem ciała a środkiem celu (spod gruntu nie bije przez skałę — przebija się).
+func _rock_between(zone, target: Node2D) -> bool:
+	var c: Vector2 = e.global_position + BODY_MID
+	var t: Vector2 = target.global_position + BODY_MID
+	for f in [0.33, 0.66]:
+		if zone.solid_at_px(c.lerp(t, f)):
+			return true
+	return false
+
+## Obejście: pierwszy kierunek z TUN_ALTS (od celu `want`), w którym pazur ma co robić albo tunel jest wolny. `skip` — pomija dotychczasowe
+## (szczebel drabiny po nieskutecznym obejściu). False — nie ma obejścia, zostaje przy osi.
+func _pick_alt(zone, c: Vector2, want: Vector2, skip: bool) -> bool:
+	for k in range(alt_i + 1 if skip else 0, TUN_ALTS.size()):
+		var v := want.rotated(deg_to_rad(float(TUN_ALTS[k])))
+		if zone.tunnel_work(c + tun_normal(v) * tun_bias(v), v * TUN_SEG, TUN_R).x >= 0:
+			alt_i = k
+			alt_dir = v
+			alt_t = ALT_TIME
+			tun_dir = v
+			return true
+	alt_i = -1
+	return false
+
+## Kolizja ciała z przodu (normalna przeciw ruchowi) — cel ciosu drabiny zacięcia.
+func _note_hit(at: Vector2, n: Vector2, dir: Vector2) -> void:
+	if n.dot(dir) < -0.3:
+		_hit_at = at
+		_hit_age = 0.0
+
+func after_slide() -> void:
+	if e._sp != -Dig.FLAT or tun_dir == Vector2.ZERO:
+		return
+	for i in e.get_slide_collision_count():
+		var col: KinematicCollision2D = e.get_slide_collision(i)
+		_note_hit(col.get_position(), col.get_normal(), tun_dir)
+
+## Serwer: gracz, pod którego stopami (na skale strefy) kapsuła otworzy grunt, a miejsce nie miało jeszcze zapowiedzi — [stopy, gracz]; [] — nikt.
+func _breach_spot(zone, a: Vector2, seg: Vector2, r: float) -> Array:
+	for p in e.get_tree().get_nodes_in_group("players"):
+		if bool(p.get("dead")) or bool(p.get("taken")) or bool(p.get("grabbed")):
+			continue
+		var f: Vector2 = p.global_position
+		if not feet_on_zone(zone, f):
+			continue
+		var q := f + Vector2(0.0, 2.0)
+		if Geometry2D.get_closest_point_to_segment(q, a, a + seg).distance_to(q) > r + BREACH_REACH:
+			continue
+		var fresh := true
+		for b in _breaches:
+			if (b[0] as Vector2).distance_to(f) < GRAB_GAP and _clock - float(b[1]) < BREACH_KEEP:
+				fresh = false
+		if fresh:
+			return [f, p]
+	return []
+
+func _begin_breach(spot: Vector2, who: Node2D) -> void:
+	var diff := _autoload("Difficulty")
+	breach_t = GRAB_WARN * (float(diff.m("enemy_windup")) if diff != null else 1.0)
+	breaches += 1
+	_breaches = _breaches.filter(func(b): return _clock - float(b[1]) < BREACH_KEEP)
+	_breaches.append([spot, _clock])
+	var log_s: GDScript = load(SESSION_LOG_PATH)
+	log_s.event("mole_breach", {"to": _who(who), "spot": log_s.xy(spot)})
+	e.behavior_fx("gwarn:%d:%d:%d" % [roundi(spot.x), roundi(spot.y), int(who.get("player_id"))])
 
 ## Wejście na stopień do STEP_UP px przed sobą (w stronę `face`): ciało podnosi się o najmniejszą wysokość, na której ma przed sobą
 ## STEP_FWD px wolnego miejsca, i przesuwa się na stopień — przód ciała staje na nim, grawitacja dociska. Ciało 2D samo nie wchodzi
@@ -1059,41 +1386,18 @@ func step_up(face: float) -> bool:
 		h += 1.0
 	return false
 
-## Kierunek kopania do celu `d` (cel − stopy): płasko, gdy przed nim w chodniku leży skała (`flat_rock`); w pionie także bez niej, gdy
-## od STALL_DIG s nie robi postępu (`stuck`) albo cel jest prawie pionowo pod nim. Dig.NONE — idzie zwykłym pościgiem.
-static func dig_dir(d: Vector2, flat_rock: bool, stuck: bool) -> int:
-	if d.y > DIG_Y_TOL and absf(d.x) < SHAFT_X:
-		return Dig.SHAFT
-	if d.y < -DIG_Y_TOL and absf(d.x) < SHAFT_X:
-		return Dig.CLIMB
-	if not flat_rock and not stuck:
-		return Dig.NONE
-	if d.y < -DIG_Y_TOL:
-		return Dig.UP
-	if d.y > DIG_Y_TOL:
-		return Dig.DOWN
-	return Dig.FLAT if flat_rock else Dig.NONE
-
-## Środek wyrwy w kierunku `dir` przed wrogiem zwróconym w stronę `face`.
-func cut_center(dir: int, face: float) -> Vector2:
-	if dir == Dig.CLIMB:
-		return e.global_position + Vector2(0.0, -CLIMB_LIFT)
-	if dir == Dig.SHAFT:
-		return e.global_position + Vector2(0.0, SHAFT_HALF.y - 1.0)
-	if dir == Dig.UP:
-		return e.global_position + Vector2(face * UP_CENTER.x, -UP_CENTER.y)
-	return e.global_position + Vector2(face * DIG_AHEAD, -float(DIG_LIFT.get(dir, DIG_LIFT[Dig.FLAT])))
-
-## Połowy boków wyrwy w kierunku `dir`.
-static func cut_half(dir: int) -> Vector2:
-	return SHAFT_HALF if dir == Dig.SHAFT else UP_HALF if dir == Dig.UP else CLIMB_HALF if dir == Dig.CLIMB else DIG_HALF
-
-func _cut_has_rock(zone, dir: int, face: float) -> bool:
-	return zone.claw_rock(cut_center(dir, face), cut_half(dir), DIG_ROUND)
-
 func _stop_dig() -> void:
-	if e._sp < 0:
+	if e._sp == -Dig.FLAT:
 		e._sp = 0
+	tun_dir = Vector2.ZERO
+	tun_hold = 0.0
+	gripping = false
+	_was_grip = false
+	alt_t = 0.0
+	alt_i = -1
+	back_t = 0.0
+	rung = 0
+	breach_t = 0.0
 
 ## Strefa wydobycia, przy której stoi (najdalej ZONE_NEAR px od jej brzegu), albo null.
 func _zone_near():

@@ -69,6 +69,10 @@ jobs:
         run: |
           godot --headless --path prototype -- --host --nobot --mission=t_dig --digtest --autoquit=400 2>&1 | tee digtest.log
           grep -a "\[DIG-TEST\] ==== PASS" digtest.log
+      - name: Trasy Łupacza — przebicie do gracza, tunel pod kątem 0–90°, gotowy tunel, ślad za brzegiem strefy (--digtest --digonly=routes)
+        run: |
+          godot --headless --path prototype -- --host --nobot --mission=t_dig --digtest --digonly=routes --digzone=t_dig:12,10,24,19,rock,1101,0.12 --autoquit=300 2>&1 | tee digroutes.log
+          grep -a "\[DIG-TEST\] ==== PASS" digroutes.log
       - name: Porwanie przez Żercę w obrazie — ofiara za nim, stopami do niego, płynnie (--dragtest)
         run: |
           godot --headless --path prototype -- --host --nobot --mission=z1_m1 --dragtest --autoquit=40 2>&1 | tee dragtest.log

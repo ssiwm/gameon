@@ -1569,7 +1569,7 @@ func _world_preview(on: bool) -> void:
 	_world_tag.reset_size()
 	_world_tag.position = _tag_place(at)
 
-## Ostatni wiersz karteczki: to samo, co mówi przycisk karty — z klawiszem tylko wtedy, gdy klawisz coś zrobi. Do 1.7.850 karteczka pisała
+## Ostatni wiersz karteczki: to samo, co mówi przycisk karty — z klawiszem tylko wtedy, gdy klawisz coś zrobi. Do 1.7.851 karteczka pisała
 ## „[ENTER] zamontuj” także przy części, na którą brakowało złomu.
 func _tag_action() -> String:
 	var text := tr(_action.text)
