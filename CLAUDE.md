@@ -51,7 +51,7 @@ godot --headless --path prototype -- --host --nobot --mission=z1_hub --geodetest
 godot --headless --path prototype -- --host --mission=z1_m1 --resulttest --autoquit=60  # raport po akcji (RESULTS_PLAN.md)
 godot --headless --path prototype -- --host --bottest --autoquit=90  # bot za plecami dowódcy (marsz w obie strony…
 godot --headless --path prototype -- --host --mission=z1_b1 --leechtest --autoquit=120  # boss B1
-godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90  # pasek akcji: cel przed opisem narzędzia, bez duchów, kto pracuje (ja / kolega / cofanie), ratowanie
+godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90  # pasek akcji: cel przed opisem narzędzia, bez duchów, kto pracuje (ja / kolega / cofanie), ratowanie, nazwy klawiszy
 godot --headless --path prototype -- --host --nobot --mission=z1_m2 --nobottest --autoquit=60  # bez AI towarzysza
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --nobottest --autoquit=30  # bez AI towarzysza w kryjówce
 godot --headless --path prototype -- --host --mission=z1_m2 --ridetest --autoquit=100  # jazda drezyną (rytm dźwigni i kół, miejsce przy rączce, bot przy wolnej rączce — HANDCAR_RIDE_PLAN.md)
