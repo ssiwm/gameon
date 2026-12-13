@@ -2114,6 +2114,27 @@ func blast_dig(pos: Vector2, radius: float) -> bool:
 		_validate_props(Vector3(pos.x, pos.y, rr + SOFT))
 	return true
 
+## L7: koszt próbki przekroju bez modyfikacji mapy. -1 = brzeg lub rdzeń taśmy.
+func claw_cost(gp: Vector2, core: Rect2i) -> int:
+	var q := Vector2i(((gp - global_position) / CELL).round()) + Vector2i.ONE
+	if q.x <= 0 or q.y <= 0 or q.x >= _w - 1 or q.y >= _h - 1:
+		return -1
+	var k := q.y * _w + q.x
+	if _d[k] < ISO:
+		return 0
+	if _fixed[k] != 0 or core.has_point(q):
+		return -1
+	var strength := Mats.power(_m[k], Mats.Tool.CLAW)
+	return ceili(float(_d[k] - ISO + 1) / strength) if strength > 0 else -1
+
+func tape_core() -> Rect2i:
+	var tk := tape_find()
+	return Rect2i(int(finds[tk]["i"]) - 1, int(finds[tk]["j"]) - 1, 3, 3) if tk >= 0 else Rect2i()
+
+var claw_changes := 0
+var claw_opened := 0
+var claw_rebuild_usec := 0
+
 ## Serwer: pazur Łupacza (enemy_mole.gd) — wyrwa zaokrąglonego prostokąta (środek `center`, połowy boków `half`, zaokrąglenie `round_r`),
 ## gdy w niej leży skała, którą bierze pazur (dig_materials.gd Tool.CLAW). Efekt ciosu jak kilof (`out` — strona, w którą lecą grudki), ale bez
 ## licznika budzenia (K3), szczelin (K2) i hałasu Uwagi: kopiący wróg dokładałby co chwilę własny hałas, który zasłania wrogom hałas graczy.
@@ -2124,13 +2145,20 @@ func claw_dig(center: Vector2, half: Vector2, round_r: float, out: Vector2) -> b
 	if mat < 0:
 		return false
 	var at := _rock_center(r)
+	# _dig_rpc jest call_local. Liczy się zmiana gęstości, także pierwszy cios w skałę.
+	var before := claw_changes
+	var opened := claw_opened
 	_send(center, half, round_r, Mats.Tool.CLAW)
+	if claw_changes == before:
+		return false
+	claw_rebuild_usec += rebuild_usec
+	var stage := -2 if claw_opened > opened else -1
 	SessionLog.note_dig(String(name), "claw")
 	var top := Vector2(at.x, r.position.y + 2.0)
 	if NoiseMgr.has_network():
-		_hit_rpc.rpc(map_key, at, out, mat, Mats.Tool.CLAW, 0.0, top, -1)
+		_hit_rpc.rpc(map_key, at, out, mat, Mats.Tool.CLAW, 0.0, top, -1, stage)
 	else:
-		_hit_rpc(map_key, at, out, mat, Mats.Tool.CLAW, 0.0, top, -1)
+		_hit_rpc(map_key, at, out, mat, Mats.Tool.CLAW, 0.0, top, -1, stage)
 	return true
 
 ## Czy w wyrwie pazura (jak `claw_dig`) leży skała, którą pazur bierze — bez zmian w strefie.
@@ -2202,6 +2230,10 @@ func apply_dig(pos: Vector2, half: Vector2, round_r: float, tool: int) -> void:
 					continue                                        # kilof i pazur Łupacza nie zdejmują rdzenia taśmy (zostaje kaseta w ścianie)
 			if _m[k] == vein and int(_d[k]) >= ISO and nd < ISO:
 				ore += 1
+			if tool == Mats.Tool.CLAW:
+				claw_changes += 1
+				if _d[k] >= ISO and nd < ISO:
+					claw_opened += 1
 			_d[k] = nd
 			_touch(touched, i, j)
 	if ore > 0 and NoiseMgr.is_server():

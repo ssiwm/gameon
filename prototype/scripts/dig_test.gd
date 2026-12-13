@@ -94,6 +94,10 @@ func run(m: Node2D) -> void:
 	blade = Weapons.index_of("maczeta")
 	NoiseMgr.noise_added.connect(_on_noise)
 	var dig0: int = (level._dig_cells as Dictionary).size()
+	if "--digonly=routes" in OS.get_cmdline_user_args():
+		await _mole_routes()
+		_finish()
+		return
 	if "--digonly=slope" in OS.get_cmdline_user_args():      # szybki przebieg samego zejścia po zboczu (strojenie animacji)
 		await _slope()
 		_finish()
@@ -223,6 +227,67 @@ func _claw_k3c() -> void:
 	player.hp = player.MAX_HP
 	_place_player(Vector2(2.5 * 16.0, TOP - 2.0))
 	await _frames(0.2)
+
+## L6: --digzone=t_dig:12,10,24,19,rock,1101,0.12. Trzy ślady tej samej próby,
+## przesunięte z komory 1.1 na mapę testową. Bez zmiany losowania słuchu w grze.
+func _mole_routes() -> void:
+	var z = level.get_node_or_null("DigZone5")
+	check("L6: dodatkowa strefa 13 × 10", z != null and z.tiles == Vector2i(13, 10))
+	if z == null:
+		return
+	z.wakes_on = false
+	player._invuln = 9999.0
+	var times: Array[float] = []
+	var runs := 30 if "--soak" in OS.get_cmdline_user_args() else 3
+	var origin := Vector2(232, TOP + 142)
+	var goal := Vector2(361.33, TOP)
+	for trial in runs:
+		z.reset_to(PackedByteArray())
+		z.apply_dig(origin + Vector2(0, -14), Vector2(22, 14), 2.0, DigMats.Tool.BLAST)
+		_place_player(goal)
+		await _frames(0.1)
+		level._add_enemy("RouteMole", "lupacz", origin)
+		var m = level.get_node("RouteMole")
+		await _frames(0.1)
+		m.active = false
+		m._target = null
+		m._has_lead = false
+		var dx := float([3.414, -16.927, 13.59][trial % 3])
+		NoiseMgr.tremor(1.5, goal, "land")
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		m._lead_at(goal + Vector2(dx, 0))
+		var lowest_y := origin.y
+		var fall := 0.0
+		var best := 999.0
+		var last := 0
+		var pause := 0
+		var t := 2
+		var opened := false
+		while t < 1080:
+			await get_tree().physics_frame
+			t += 1
+			var at: Vector2 = m.global_position
+			var dist := at.distance_to(goal)
+			if dist < best - 1.0:
+				last = t
+				best = dist
+			pause = maxi(pause, t - last)
+			lowest_y = minf(lowest_y, at.y)
+			fall = maxf(fall, at.y - lowest_y)
+			if t % 60 == 0 and trial < 3:
+				info("L6 %d %d %s sp=%d digs=%d lead=%s" % [trial, t, at.round(), m._sp, m._beh.digs, m._last_known.round()])
+			if player.global_position.y > goal.y + 1.0 or (at.y <= goal.y + 3.0 and dist < 27.0):
+				opened = true
+				break
+		times.append(t / 60.0)
+		check("L6 próba %d, błąd %.2f, otwarcie %.2f s, postój %.2f s, spadek %.1f px, cięcia %d" % [trial, dx, t/60.0, pause/60.0, fall, m._beh.digs],
+			opened and pause <= 72 and fall <= 16.0 and m._beh.tremors > 0)
+		m.queue_free()
+		await get_tree().physics_frame
+	times.sort()
+	var p95 := times[ceili(times.size() * 0.95) - 1]
+	check("L6 mediana %.2f s, p95 %.2f s" % [times[runs / 2], p95], p95 <= 10.0)
 
 ## Zanurzenie Łupacza (1.7.683, enemy_mole.gd `_go_under` / `_tick_under`): ranny z rozbitą płytą wraca w skałę — ukryty i nietrafialny,
 ## po SUB_TIME s drapie za czołem wykopu gracza (wciąż ukryty), ściana pęka, wychodzi z odrośniętą płytą; bez celu też się zanurza i czeka
