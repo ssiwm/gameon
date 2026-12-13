@@ -226,6 +226,8 @@ func _size() -> void:
 	var label: RichTextLabel = hud._prompt
 	check("napis %d, bez pomniejszenia, obrys 4, pasek 5 px" % UiTheme.T_TITLE, label.get_theme_font_size("normal_font_size") == UiTheme.T_TITLE
 			and hud._prompt_card.scale == Vector2.ONE and label.get_theme_constant("outline_size") == 4 and hud._prompt_bar.custom_minimum_size.y == 5.0)
+	check("zachęta w kolorze kości, stany w swoich kolorach", hud._prompt_color(UiTheme.ACCENT) == UiTheme.TEXT and hud._prompt_color(UiTheme.OK) == UiTheme.OK
+			and hud._prompt_color(UiTheme.MUTED) == UiTheme.MUTED and hud._prompt_color(UiTheme.DANGER) == UiTheme.DANGER)
 	var locale := TranslationServer.get_locale()
 	var ui0: int = Settings.ui_idx
 	Settings.ui_idx = Settings.UI_MULT.find(Settings.UI_MULT.max())

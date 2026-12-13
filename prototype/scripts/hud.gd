@@ -2582,7 +2582,7 @@ func _drive_prompt() -> void:
 	_prompt_card.visible = text != ""
 	if _prompt_card.visible:
 		_prompt.text = "[center]" + UiTheme.keycaps(text) + "[/center]"
-		_prompt.add_theme_color_override("default_color", col)
+		_prompt.add_theme_color_override("default_color", _prompt_color(col))
 		_prompt_bar.visible = prog >= 0.0
 		_prompt_bar.value = prog
 		_prompt_bar.fill = col
@@ -2590,6 +2590,11 @@ func _drive_prompt() -> void:
 		# podpowiedź warsztatu w tym samym miejscu i stylu co pozostałe (nad bronią, bez ramki; do 2026-11-22 ramka nad ławą w świecie)
 		_prompt_card.reset_size()
 		_prompt_card.position = Vector2((size.x - _prompt_card.size.x) * 0.5, _gear_card.position.y - _prompt_card.size.y - 8.0)
+
+## Kolor napisu paska akcji: zachęta w kolorze kości, jak litera na znaczniku [E] (interact_mark.gd). Bursztyn (ACCENT) ginął bez tła na
+## ceglanej ścianie w świetle lamp. Stany mają swoje kolory: postęp i ratowanie zielony, niemożliwe szary, groźba czerwony.
+static func _prompt_color(col: Color) -> Color:
+	return UiTheme.TEXT if col == UiTheme.ACCENT else col
 
 ## Lokalny gracz jest na strzelnicy FPP (scripts/range3d/fp_mode.gd).
 func _in_range() -> bool:
