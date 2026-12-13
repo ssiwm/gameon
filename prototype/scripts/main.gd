@@ -2255,6 +2255,10 @@ func _handle_cmdline() -> void:
 		var revive_test := preload("res://scripts/revive_net_test.gd").new()
 		add_child(revive_test)
 		revive_test.run()
+	if args.has("--worknet"):
+		var work_test := preload("res://scripts/work_net_test.gd").new()
+		add_child(work_test)
+		work_test.run()
 	if args.has("--cabinettest") or args.has("--cabinetnet"):
 		var ct := CABINET_TEST.new()
 		ct.name = "CabinetTest"

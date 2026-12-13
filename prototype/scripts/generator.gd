@@ -13,6 +13,7 @@ const SmokeCloud := preload("res://scripts/smoke_cloud.gd")
 const Interact := preload("res://scripts/interact.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
+const WorkState := preload("res://scripts/work_state.gd")
 const HD_SCALE := 0.85               ## model generatora (35 px szeroki) pomniejszony do dawnych ~30 px
 
 signal started(gen: Node)
@@ -32,6 +33,7 @@ var progress := 0.0
 var running := false
 var local_in_range := false          ## lokalny człowiek stoi w zasięgu (HUD pokazuje podpowiedź)
 
+var work := WorkState.new()          ## kto pracuje: ja, kolega, nikt (work_state.gd)
 var _holding := false                ## to, co ten peer ostatnio zgłosił serwerowi
 var _workers := {}                   ## serwer: nazwa gracza -> true
 var _sync_t := 0.0
@@ -58,15 +60,18 @@ func _exit_tree() -> void:
 
 ## Podpowiedź paska akcji, gdy generator jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
 func interact_hint(_me: Node2D) -> Dictionary:
-	if progress > 0.0:
-		return {"text": tr("Starting the generator…"), "prog": progress, "col": UiTheme.OK}
+	var busy := work.hint(progress, tr("Starting the generator…"), true)
+	if not busy.is_empty():
+		return busy
 	return {"text": Actions.fmt(tr("Hold [{interact}]  Start the generator  (loud)")) + "  ·  %.1f s" % WORK_TIME, "col": UiTheme.ACCENT}
 
 ## Oferta [E] (interact.gd): rozruch, póki generator stoi, a gracz jest w zasięgu.
 func interact_offer(me: Node2D) -> Dictionary:
 	if running or me.dead or not _in_reach(me.global_position):
 		return {}
-	return Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_WORK, true, Rect2(global_position + Vector2(-16.0, -26.0), Vector2(32.0, 26.0)), progress)
+	var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_WORK, true, Rect2(global_position + Vector2(-16.0, -26.0), Vector2(32.0, 26.0)), progress)
+	o["prog_state"] = work.state()
+	return o
 
 func _in_reach(p: Vector2, mult := 1.0) -> bool:
 	return absf(p.x - global_position.x) <= REACH_X * mult and absf(p.y - global_position.y) <= REACH_Y * mult
@@ -109,6 +114,7 @@ func _set_worker(peer_id: int, on: bool) -> void:
 func _physics_process(delta: float) -> void:
 	_t += delta
 	_update_local()
+	work.tick(delta, progress, _holding)
 	queue_redraw()
 	if _hd != null:
 		var base_x := ItemsHd.cx("generator") * HD_SCALE

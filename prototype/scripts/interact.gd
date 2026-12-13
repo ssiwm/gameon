@@ -16,11 +16,14 @@ extends RefCounted
 ##   dist  odległość do gracza w px (remisy), dx — przesunięcie obiektu względem gracza w poziomie (strona przy remisie)
 ##   box   prostokąt obiektu w px świata (znacznik 3D); pusty — bez znacznika
 ##   prog  postęp przytrzymania 0..1 (−1 — brak paska)
+##   (opcjonalnie "prog_state" — kto go posuwa, work_state.gd: ja / kolega / cofa się / stoi; bez klucza — ja)
 
 enum Kind { PRESS, HOLD }
 
 const GROUP := "interactables"
 const FACING_TIE_PX := 4.0           ## przy różnicy odległości mniejszej niż tyle wygrywa obiekt po stronie spojrzenia
+
+const REPRESS_S := 0.25              ## s trzymania klawisza, od których bezczynne [E] to pomyłka, a nie stuknięcie (`needs_repress`)
 
 ## Priorytety ofert (INTERACT_PLAN.md, tabela priorytetów). Jedno miejsce — dokumenty (CONTROLS.md) opisują tę tabelę.
 const P_REVIVE := 100                ## podnoszenie kolegi, Mimik jako powalony kolega
@@ -38,6 +41,7 @@ static var _me: Node2D = null
 static var _target: Node = null
 static var _offer := {}
 static var _down := false
+static var _down_frame := 0         ## klatka fizyki, w której klawisz został wciśnięty
 static var _active := {}            ## oferta zapamiętana na początku gestu
 static var _serial := 0
 static var _completed := -1         ## pojedyncze potwierdzenie do odebrania przez widok
@@ -106,6 +110,8 @@ static func update(tree: SceneTree, force := false) -> void:
 	var held := _is_held()
 	var start := held and not _down
 	_down = held
+	if start:
+		_down_frame = f
 	if not held or _me == null or bool(_me.get("dead")):
 		_active = {}
 	if _me == null or bool(_me.get("dead")):
@@ -199,6 +205,13 @@ static func pressed(n: Node) -> bool:
 static func held(n: Node) -> bool:
 	return is_target(n) and _active.get("owner") == n and int(_offer.kind) == Kind.HOLD and _is_held()
 
+## [E] jest trzymane, ale nic nie robi: czynność się skończyła, cel się zmienił albo klawisz był wciśnięty wcześniej. Gest zaczyna się
+## od naciśnięcia (`update`), więc trzeba puścić i przytrzymać jeszcze raz — pasek akcji mówi to zamiast zachęty (hud.gd `_hold_text`).
+static func needs_repress(from: Node) -> bool:
+	if target(from) == null or not _down or not _active.is_empty() or not bool(_offer.ok) or int(_offer.kind) != Kind.HOLD:
+		return false
+	return float(Engine.get_physics_frames() - _down_frame) / float(Engine.physics_ticks_per_second) >= REPRESS_S
+
 ## Oferta celu, który lokalny gracz właśnie trzyma [E] (rodzaj HOLD, możliwa), z węzłem pod "node" — albo {}. Z niej player.gd wybiera
 ## pozę pracy (`work_pose`) i stronę, w którą postać się zwraca (środek `box`).
 static func held_offer(from: Node) -> Dictionary:
@@ -222,5 +235,6 @@ static func reset() -> void:
 	_offer = {}
 	_active = {}
 	_down = Input.is_action_pressed("interact")
+	_down_frame = Engine.get_physics_frames()
 	_completed = -1
 	sim_held = -1

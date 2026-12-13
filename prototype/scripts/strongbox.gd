@@ -14,6 +14,7 @@ const Tapes := preload("res://scripts/tapes.gd")
 const Interact := preload("res://scripts/interact.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
+const WorkState := preload("res://scripts/work_state.gd")
 
 ## Stalowa skrzynia sprzętowa zaginionego patrolu (items_proc_bake.py: m_strongbox): zamknięta na kłódkę z łańcuchem; po otwarciu
 ## osobny model z odchylonym wiekiem i pustym wnętrzem. Modele są w naturalnej skali (1 jednostka = 1 piksel świata), stąd skala 1.
@@ -34,6 +35,7 @@ var progress := 0.0
 var opened := false
 var local_in_range := false          ## lokalny człowiek stoi w zasięgu (HUD pokazuje podpowiedź)
 
+var work := WorkState.new()          ## kto pracuje: ja, kolega, nikt (work_state.gd)
 var _holding := false
 var _workers := {}
 var _sync_t := 0.0
@@ -63,8 +65,9 @@ func _ready() -> void:
 ## Podpowiedź paska akcji, gdy sejf jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
 func interact_hint(_me: Node2D) -> Dictionary:
 	# łup za świadomy hałas (FUN_PLAN.md P2.2)
-	if progress > 0.0:
-		return {"text": tr("Prying the strongbox open…  it's loud"), "prog": progress, "col": UiTheme.ACCENT}
+	var busy := work.hint(progress, tr("Prying the strongbox open…  it's loud"), true)
+	if not busy.is_empty():
+		return busy
 	return {"text": Actions.fmt(tr("Hold [{interact}]  Pry open the strongbox  (LOUD · +%d scrap)")) % value, "col": UiTheme.ACCENT}
 
 ## Oferta [E] (interact.gd): wyważanie, póki sejf zamknięty, a gracz stoi w zasięgu.
@@ -73,6 +76,7 @@ func interact_offer(me: Node2D) -> Dictionary:
 		return {}
 	# prostokąt z modelu 3D skrzyni (zrzut 1.1: ~13 × 7 px nad podłogą), nie z dawnej strefy 2D
 	var o := Interact.offer(self, me, Interact.Kind.HOLD, Interact.P_WORK, true, Rect2(global_position + Vector2(-6.5, -9.0), Vector2(13.0, 7.5)), progress)
+	o["prog_state"] = work.state()
 	o["pose"] = "kneel"                                    # niska skrzynia: wyważa na klęczkach (player.gd `work_pose`)
 	return o
 
@@ -117,10 +121,11 @@ func set_worker(peer_id: int, on: bool) -> void:
 func _physics_process(delta: float) -> void:
 	_t += delta
 	_update_local()
+	work.tick(delta, progress, _holding)
 	if _light != null:
 		_light.energy = 0.0 if opened else 0.45 + 0.15 * sin(_t * 3.0)
 	if _hd != null and not opened:
-		_hd.position.x = ItemsHd.cx(MODEL) * HD_SCALE + (sin(_t * 47.0) * 0.25 if progress > 0.0 and not _workers.is_empty() else 0.0)
+		_hd.position.x = ItemsHd.cx(MODEL) * HD_SCALE + (sin(_t * 47.0) * 0.25 if work.rising() else 0.0)
 	if not NoiseMgr.is_server() or opened:
 		return
 	_validate_workers()
