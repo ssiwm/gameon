@@ -570,6 +570,12 @@ var _motion_duration := 0.0
 var _burrow_time := -1.0
 var _swipe_recovery := 0.0
 var _grab_hold := false                      ## Łupacz chwyta spod ziemi (enemy_mole.gd `view_extra`): wynurzony do łopatek
+var _dig_dir := Vector2.ZERO                 ## Łupacz kopie tunel: oś z symulacji (enemy_mole.gd `view_extra` „dig_dir”; ZERO — bez kierunku)
+var _dig_age := 99.0                         ## s od ostatniego ciosu pazura („dig_stroke”)
+var _dig_n := 0                              ## licznik ciosów (reszta z 16): który z dwóch grabnięć klipu `dig` trafia w cios
+var _dig_every := 1.0 / 3.0                  ## s między ciosami (enemy_mole.gd DIG_EVERY)
+var _dig_pitch := 0.0                        ## rad: wygładzony przechył do osi tunelu
+var _dig_shown := false                      ## w poprzedniej klatce kopał (przechył z ciągłego kierunku) — nowy tunel zaczyna bez wygładzania
 const GRAB_LOWER := 7.0                      ## px: o tyle model siedzi w dołku przy chwycie
 var _ball_sp := 0                            ## Łupacz (L4): faza kuli w poprzedniej klatce — początek zwijania i leżenia liczony od zmiany
 var _ball_t0 := 0.0
@@ -623,6 +629,10 @@ func motion_context(info: Dictionary) -> void:
 		_burrow_time = float(info.get("burrow_time", -1.0))
 		_swipe_recovery = float(info.get("swipe_recovery", 0.0))
 		_grab_hold = bool(info.get("grab_hold", false))
+		_dig_dir = info.get("dig_dir", Vector2.ZERO)
+		_dig_age = float(info.get("dig_stroke", 99.0))
+		_dig_n = int(info.get("dig_n", 0))
+		_dig_every = float(info.get("dig_every", 1.0 / 3.0))
 	_vein_face = float(info.get("face", 0.0))
 	_drag_to = float(info.get("drag_to", 0.0))
 	_rest_ok = bool(info.get("rest", false))
@@ -2288,7 +2298,8 @@ func _place_back_lamp(delta: float) -> void:
 	_back_glow.visible = on
 	_back_lamp.global_position = at
 	_back_glow.global_position = at
-	_back_lamp.light_energy = BACK_LAMP_ENERGY * (0.86 + 0.1 * sin(_back_t * 9.3) + 0.06 * sin(_back_t * 23.1))
+	var jolt := DIG_LAMP_DIP * exp(-_dig_age * 9.0) * (0.75 + 0.25 * sin(_back_t * 61.0)) if _sp < 0 and _dig_dir != Vector2.ZERO else 0.0
+	_back_lamp.light_energy = BACK_LAMP_ENERGY * (0.86 + 0.1 * sin(_back_t * 9.3) + 0.06 * sin(_back_t * 23.1)) * (1.0 - jolt)     # cios: płomień szarpie się z grzbietem
 
 func _place_eyes() -> void:
 	# oczy: przesunięcie względem kości głowy w pozie spoczynkowej (przód, góra, rozstaw — wg modelu), obracane razem z głową,
@@ -2647,9 +2658,24 @@ func _mix_quad(sample: Array, w: float) -> void:
 		_sk.set_bone_pose_rotation(bi, _sk.get_bone_pose_rotation(bi).slerp(rs[bi], w))
 		_sk.set_bone_pose_position(bi, _sk.get_bone_pose_position(bi).lerp(ps[bi], w))
 
-## Pochylenie Łupacza przy kopaniu wg kierunku wyrwy (−`_sp`, enemy_mole.gd Dig): płasko, rampa w górę, stopień w dół, szyb pod sobą,
-## wspinaczka w szybie (przodem w górę).
+## Pochylenie Łupacza przy kopaniu bez kierunku z migawki (stary serwer, testy pozy) wg kodu `_sp` (enemy_mole.gd Dig): płasko, rampa w górę,
+## stopień w dół, szyb pod sobą, wspinaczka w szybie (przodem w górę).
 const BURROW_DIG_TILT := [0.0, 0.0, 0.24, -0.22, -0.42, 0.75]
+## Tunel pod dowolnym kątem (LUPACZ_PLAN.md L6 §4a): model pochylony do osi tunelu wokół środka ciała (DIG_MID_PX nad stopami — ciało 13 × 10
+## w kapsule tunelu), wygładzony, bo ruch w skale ma przerwy między ciosami. Klip `dig` (16 klatek = dwa grabnięcia, łapy na zmianę) zgrany
+## z ciosem: grabnięcie zaczyna się w chwili zmiany terenu (DIG_RAKE cyklu), pół cyklu na jeden rytm pazura.
+const DIG_PITCH_MAX := Vector2(-1.15, 1.25)  ## rad: najmocniej w dół / w górę (szyb: prawie pionowo, łapy przy ścianach)
+const DIG_PITCH_RATE := 9.0                  ## 1/s: wygładzanie przechyłu
+const DIG_MID_PX := 5.0
+const DIG_RAKE := [0.42, 0.92]               ## część cyklu klipu `dig`, w której łapa zaczyna grabić (rig_lupacz.py DIG_PAW)
+## Oprawa ciosu (§4b): po ciosie tylne łapy pchają ciało do przodu wzdłuż osi (DIG_SURGE px w DIG_SURGE_T s), grzbiet garbi się i prostuje
+## (przeniesienie ciężaru na przód), łeb wbija się w czoło, uda idą w tył, a lampa na grzbiecie szarpie się z ruchem grzbietu i przygasa.
+const DIG_SURGE := 1.6
+const DIG_SURGE_T := 0.22
+const DIG_HUNCH := 0.14
+const DIG_THIGH := 0.5
+const DIG_HEAD := 0.16
+const DIG_LAMP_DIP := 0.4
 
 ## Klipy z własnego szkieletu. W animacji wyjścia Root zawiera już przesunięcie
 ## ciała, więc odejmujemy drogę przebytą przez kolizję. Trafienie otwiera klatkę 19.
@@ -2681,14 +2707,59 @@ func _pose_burrower(anim: String) -> void:
 		t = EnemyDefs.Mole.CONTACT * clampf(1.0 - _motion_remaining / _motion_duration, 0.0, 0.999)
 	elif _sp < 0 and _qhas("dig"):
 		clip = "dig"
-		t = fmod(_t, _qlen(clip))
-		_tilt.basis = Basis(Vector3.BACK, float(BURROW_DIG_TILT[clampi(-_sp, 0, BURROW_DIG_TILT.size() - 1)]))
+		t = _dig_pose()
 	elif anim == "walk" or anim == "run":
 		clip = "walk"
 		t = fposmod(_phase / TAU, 1.0) * _qlen(clip)
+	if clip != "dig":
+		_dig_shown = false
 	_ap.assigned_animation = clip
 	_ap.seek(t, true)
+	if clip == "dig" and _dig_dir != Vector2.ZERO:
+		_dig_body()
 	_burrow_hit()
+
+## Przechył i czas klipu `dig`: z kierunku tunelu (ciągły kąt, wygładzony, wokół środka ciała) albo ze starego kodu `_sp`; pchnięcie po ciosie
+## przesuwa model wzdłuż osi. Zwraca czas klipu.
+func _dig_pose() -> float:
+	if _dig_dir == Vector2.ZERO:
+		_tilt.basis = Basis(Vector3.BACK, float(BURROW_DIG_TILT[clampi(-_sp, 0, BURROW_DIG_TILT.size() - 1)]))
+		return fmod(_t, _qlen("dig"))
+	var want := clampf(atan2(-_dig_dir.y, absf(_dig_dir.x)), DIG_PITCH_MAX.x, DIG_PITCH_MAX.y)
+	_dig_pitch = lerpf(_dig_pitch, want, 1.0 - exp(-DIG_PITCH_RATE * _pose_dt)) if _dig_shown else want
+	_dig_shown = true
+	var b := Basis(Vector3.BACK, _dig_pitch)
+	var mid := Vector3(0.0, DIG_MID_PX * PX, 0.0)
+	_tilt.basis = b
+	_tilt.position = mid - b * mid + b * Vector3(dig_surge(_dig_age) * DIG_SURGE * PX, 0.0, 0.0)
+	var rake: float = DIG_RAKE[_dig_n & 1]
+	return fposmod(rake + 0.5 * _dig_age / maxf(_dig_every, 0.05), 1.0) * _qlen("dig")
+
+## Pchnięcie po ciosie (0..1..0 w DIG_SURGE_T s): szybki wyrzut i wolniejszy powrót, jak odbicie tylnymi łapami.
+static func dig_surge(age: float) -> float:
+	if age < 0.0 or age >= DIG_SURGE_T:
+		return 0.0
+	var u := age / DIG_SURGE_T
+	return sin(PI * sqrt(u))
+
+## Ciało przy ciosie (po klipie): garb grzbietu i przeniesienie ciężaru, łeb w czoło tunelu, uda w tył przy pchnięciu.
+func _dig_body() -> void:
+	if _burrow_bones.is_empty():
+		for n in ["Spine", "Chest", "Head", "Tail"]:
+			_burrow_bones.append(_sk.find_bone(n))
+	var k := dig_surge(_dig_age)
+	var hit := exp(-_dig_age * 14.0) if _dig_age >= 0.0 else 0.0           # chwila ciosu: łeb i barki w czoło
+	if _burrow_bones[0] >= 0 and _burrow_bones[1] >= 0:
+		_rot_world(_burrow_bones[0], Vector3.BACK, DIG_HUNCH * (k - 0.6 * hit))
+		_rot_world(_burrow_bones[1], Vector3.BACK, -DIG_HUNCH * (1.4 * k + 0.5 * hit))
+	if _burrow_bones[2] >= 0:
+		_rot_world(_burrow_bones[2], Vector3.BACK, -DIG_HEAD * hit)
+	if _dig_thighs.is_empty():
+		for n in ["Thigh.L", "Thigh.R"]:
+			_dig_thighs.append(_sk.find_bone(n))
+	for i in _dig_thighs:
+		if i >= 0:
+			_rot_world(i, Vector3.BACK, -DIG_THIGH * k)
 
 ## Reakcja Łupacza na trafienie (ANIM_QUALITY_PLAN.md A6h): sprężyna `_hr_x` (jak u dwunożnych, `hit`) na pozie z klipu. Ciało przechyla się
 ## od źródła wokół łap po drugiej stronie (z przodu — przód w górę wokół tylnych łap, z tyłu — zad w górę wokół przednich) i odsuwa się od
@@ -2698,6 +2769,7 @@ const BURROW_HIT := Vector4(0.8, 2.5, 1.2, 2.0)   ## mnożniki sprężyny: przec
 ## czubki pazurów, bo oś za nimi wbijała je w podłogę przy zadzie w górze
 const BURROW_HIT_PIVOT := Vector2(-0.30, 0.62)
 var _burrow_bones := PackedInt32Array()           ## Spine, Chest, Head, Tail (−1: brak kości)
+var _dig_thighs := PackedInt32Array()             ## Thigh.L, Thigh.R (pchnięcie po ciosie)
 
 func _burrow_hit() -> void:
 	if _hr_x == Vector4.ZERO:

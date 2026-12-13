@@ -148,6 +148,56 @@ czy nie wyszedł w ogóle, czy wyszedł i utknął. To pierwszy punkt L0.
 Na dziennikach z L0: obrażenia od Łupacza na spotkanie, ile chwytów z ucieczką, ile podkopów zablokowanych stemplem, czas walki, śmierci
 graczy. Cel w §7.
 
+### L6 — tunel pod dowolnym kątem (naprawa kopania, 1.7.851)
+
+Na nagraniu do shorta (2026-12-13) Łupacz kopał wolno i stawał przy celu ukośnie nad sobą. Diagnoza (próby nagraniowe, symulacja bez obrazu,
+test L6 na starym kodzie: 3 z 3 prób nieudane, 15,5–18 s albo brak przebicia): pięć stałych wyrw (`dig_dir`: płasko, rampa, stopień w dół,
+szyb, wspinaczka) zostawiało lukę kątową 40–79°. Rampa sięga ok. 38°, a wspinaczka wymaga celu bliżej niż 10 px w poziomie. W luce okna wyrw
+nie widziały skały, którą zatrzymywało się ciało (narożniki na ramce okna), a gałąź „wspinaczka bez chwytu” nic nie robiła. Wspinaczka stała
+przy każdym ciosie (10,9 px/s zamiast 18), a zmiana celu zrzucała z szybu o 46–59 px.
+
+- **§1 Kąt.** Jeden kierunek ciągły (`tun_dir`) od środka ciała do celu, obracany najwyżej 2,4 rad/s. Ta histereza sprawia, że nowy cel
+  nie zrywa wspinaczki. Pazur tnie kapsułę wzdłuż osi (promień 9 px, 16 px przed środek ciała; `DigZone.tunnel_work` / `claw_tunnel`, ten sam
+  `_dig_rpc` z odcinkiem). Przy kopaniu poziomym oś jest 4 px nad środkiem, więc dno wypada równo ze stopami; od 45° oś przechodzi przez
+  środek. Ciało 13 × 10 mieści się w tunelu pod każdym kątem. Sonda pracy patrzy na te same narożniki co cięcie, z pasmem brzegu włącznie.
+  Przed litą skałą mapy, pierścieniem strefy i rdzeniem taśmy wybiera obejście ±15…±90°.
+- **§2 Ruch niezależny od ciosów.** Ze ścianami tunelu po obu stronach osi (na stromym kierunku wystarczy jedna) jedzie wzdłuż osi bez
+  grawitacji, 22 px/s. Gdy próba ruchu (`test_move`) trafia w niewybraną skałę, czeka na cios albo ślizga się wzdłuż przeszkody do przodu.
+  Bez chwytu chodzi po dnie, a na stromym wylocie wchodzi na krawędź stopniami. Chwyt złapany w górę trzyma się jednej ściany także płaściej, aż Łupacz stanie na podłodze: na wylocie szybu oś skręca ku celowi poniżej 30°, a bez tego zsuwał się tunelem z powrotem na dno (K3c: 17 s zamiast 6,7 s). Spadek o ponad 16 px liczy podejście do celu od nowa. Postęp liczy się wzdłuż osi, więc drgania i cofanie nie zerują
+  licznika. Cios, który coś zmienił, cofa licznik o rytm pazura. Drabina zacięcia:
+
+  | Bez postępu | Reakcja |
+  |---|---|
+  | 0,35 s | cios w punkt kolizji |
+  | 0,9 s | inny kierunek |
+  | 1,6 s | cofnięcie 0,3 s po wydrążonej drodze |
+  | 2,6 s, albo 3 s bez zbliżenia do celu | graf nawigacji na 2 s |
+- **§3 Tempo.** Rytm pazura 0,25 s (15 taktów, było 20). Skała i żyła potrzebują dwóch ciosów, ziemia i żwir jednego. Kapsuła sięga 25 px
+  przed środek, więc geometria nie ogranicza ruchu w skale. Narożnik, który już jest powietrzem albo leży poza kapsułą, wymaga ciosu
+  dopiero przy różnicy gęstości od 32 (`TRIM_MIN`). Bez tego gotowy tunel ścinał co cios pasmo brzegu.
+- **§4a Przebicie i przechył** (część naprawy, dozwolona przy R0). Cios, który otworzyłby grunt pod stopami gracza stojącego na skale strefy,
+  czeka na zapowiedź chwytu: 1 s × trudność, efekt `gwarn`, czyli pęknięcie, drapanie, drgania kamery i napis. Ta sama zapowiedź nie wraca
+  przez 6 s w promieniu 30 px. Spod gruntu Łupacz nie bije przez skałę, tylko się przebija. Model pochyla się do osi tunelu wokół środka
+  ciała, wygładzony, do 66° w dół i 72° w górę. Klip `dig` jest zgrany z ciosem: grabnięcie zaczyna się w chwili zmiany terenu, pół cyklu
+  na rytm pazura.
+- **§4b Oprawa** (nowa treść; wyjątek od R0 w GDD §23.3):
+  - pchnięcie tylnymi łapami po ciosie (model 1,6 px do przodu wzdłuż osi, uda w tył);
+  - garb grzbietu i łeb wbijający się w czoło;
+  - szarpnięcie i przygaśnięcie lampy na grzbiecie;
+  - zgrzyt pazurów przy każdym ciosie w oknie tunelu;
+  - pył w miejscu, w którym oś tunelu wyjdzie ze skały (do 56 px; bliżej niż 28 px sypią się też grudki), zanim ruszy zapowiedź.
+- **§5 Sieć.** Serwer wyznacza drogę i zmienia teren przez istniejący `_dig_rpc` z dodanym odcinkiem kapsuły. W migawce `_sync` (bity zachowania)
+  idą kąt osi w 8 bitach i licznik ciosów modulo 16. Klient z nich pochyla model, zgrywa klip i gra efekt ciosu.
+- **Testy.** `--digtest --digonly=routes --digzone=t_dig:12,10,24,19,rock,1101,0.12`:
+  - L6: trzy ślady z nagrań, a z `--soak` 30 losowych. Próg: p95 ≤ 11 s razem z zapowiedzią, postój ≤ 1,2 s, spadek ≤ 16 px. Wynik (3 soaki po 30):
+    mediana 8,85–9,10 s, p95 9,37–9,38 s, postój do 0,32 s, spadek 2 px.
+  - Kąty 0–90° w górę i w dół, w obie strony, w skale i w ziemi, z losowanym startem ±8 px. W skale 25–27 px/s.
+  - Gotowy tunel.
+  - Ślad za brzegiem strefy (z `--soak` 8 razy): pierścień nietknięty, Łupacz nigdy w skale, oddaje ruch po 4,8–8,0 s (okno 9 s).
+
+  K3c sprawdza kapsułę wokół ciała i przebicie z zamkniętej komory do gracza na wierzchu w ≤ 12 s, a `--enemytest` przechył i fazę klipu.
+- Szczegółowa diagnoza i pomiary: `reports/lupacz_diagnostyka/PLAN_LUPACZ.md` (poza repozytorium).
+
 ## 5. Kolejność i PR-y
 
 | PR | Etap | Zależy od | Koszt |
@@ -159,6 +209,7 @@ graczy. Cel w §7.
 | 4 | L3 podkop + zawał zrywa płytę | L1 | mały do średniego |
 | 5 | L4 pancerna kula | L1 | duży (klipy `curl`, `belly_up`, toczenie, dźwięki) |
 | 6 | L5 strojenie | L2–L4 | mały |
+| 7 | L6 tunel pod dowolnym kątem (naprawa kopania, oprawa ciosu) | — | średni |
 
 ## 6. Decyzje
 
@@ -192,11 +243,11 @@ graczy. Cel w §7.
 
 ## 9. Pliki
 
-- `prototype/scripts/enemy_mole.gd` — L0–L4 (dziennik, zmysł, chwyt, podkop, kula).
+- `prototype/scripts/enemy_mole.gd` — L0–L4 (dziennik, zmysł, chwyt, podkop, kula), L6 (tunel, drabina zacięcia, zapowiedź przebicia, efekt ciosu).
 - `prototype/scripts/enemy_defs.gd` — prędkość, zmysły, głosy.
 - `prototype/scripts/noise_manager.gd` — `tremor()`, sygnał drgań bez Uwagi.
 - `prototype/scripts/player.gd` — drganie przy lądowaniu, poza chwytu w gruncie (stan już replikowany: `grabbed`).
-- `prototype/scripts/dig_zone.gd` — `force_warn()`, zawał na Łupaczu (D6).
+- `prototype/scripts/dig_zone.gd` — `force_warn()`, zawał na Łupaczu (D6); L6: kapsuła tunelu (`tunnel_work`, `claw_tunnel`), etap ciosu pazura.
 - `prototype/scripts/enemy_bruiser.gd` — wydzielenie `_run_clear` / `charge_through` do wspólnego użytku (bez zmiany zachowania Wołka).
 - `prototype/scripts/enemy3d.gd`, `char3d.gd` — poza chwytu, toczenie, wynurzenie do połowy, pęknięcia gruntu.
 - `prototype/tools/rig_lupacz.py` — klipy `grab`, `curl`, `belly_up`.

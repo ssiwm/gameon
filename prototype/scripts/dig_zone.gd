@@ -1986,21 +1986,23 @@ func _rock_center(r: Rect2) -> Vector2:
 ## (iskry i brzęk) — podpowiedź bez skanera; dalej (K2, `ring` < 1) sam dźwięk metalu, cichszy i niższy z odległością. Cios w szczelinę
 ## (`chain` > 0: który z rzędu, G3) — głuchy trzask odpadającej płyty i więcej grudek, w serii o pół tonu wyżej na stopień i z błyskiem okruchów. Kamera drga tylko u bijącego (`by`); kilof w skale dostaje krótki hitstop (Feel: bez niego
 ## na hoście z klientami). Cząsteczki są cieniowane (poza iskrami): nocą widać je tylko w snopie latarki albo przy lampie, jak prawdziwy kurz.
+## Pazur Łupacza (`claw_stage`, LUPACZ_PLAN.md L6 §4a): 1 — pierwszy cios w skałę tylko ją osłabia (głuchy, niższy stuk, mniej grudek),
+## 2 — przebicie (pełny cios i osypujący się urobek).
 @rpc("authority", "call_local", "unreliable")
-func _hit_rpc(key: String, at: Vector2, out: Vector2, mat: int, tool: int, ring: float, top: Vector2, by: int, chain := 0) -> void:
+func _hit_rpc(key: String, at: Vector2, out: Vector2, mat: int, tool: int, ring: float, top: Vector2, by: int, chain := 0, claw_stage := 0) -> void:
 	if key != map_key:
 		return
 	var metal := ring >= 1.0
 	var cracked := chain > 0
 	fx_hits += 1
-	fx_last = {"mat": Mats.key_of(mat), "tool": tool, "metal": metal, "ring": ring, "crack": cracked, "chain": chain, "by": by}
+	fx_last = {"mat": Mats.key_of(mat), "tool": tool, "metal": metal, "ring": ring, "crack": cracked, "chain": chain, "by": by, "claw_stage": claw_stage}
 	var lvl := get_parent()
 	if lvl == null or not lvl.is_inside_tree():
 		return
 	var m: Dictionary = Mats.MATS[Mats.key_of(mat)]
 	var pick := tool != Mats.Tool.BLADE
 	var claw := tool == Mats.Tool.CLAW                         # pazur Łupacza: grudki i pył jak kilof, bez iskier stali, niżej i ciszej
-	var k := 1.0 if pick else 0.55
+	var k := (0.6 if claw and claw_stage == 1 else 1.0) if pick else 0.55
 	var hard := String(m["hit"]) == "world"
 	var chip: Color = m["chip"]
 	var snd: Array = m["snd"]
@@ -2019,8 +2021,10 @@ func _hit_rpc(key: String, at: Vector2, out: Vector2, mat: int, tool: int, ring:
 		Vfx.view3d.call("dig_dust", self, at, mat, k)            # pył wisi w wykopie i gęstnieje z serią (P2a)
 	if pick and not claw and randf() < float(m["sparks"]):
 		Vfx.burst(lvl, at, Color(1.0, 0.82, 0.45), randi_range(2, 4), 60.0, 170.0, out, 45.0, 380.0, 0.16, Vector2(0.5, 0.9), true)
-	Audio.play_variant_at(String(snd[0]), 3, at, Audio.BUS_WORLD, float(snd[1]) - (3.0 if not pick or claw else 0.0),
-		float(snd[2]) * (1.12 if not pick else 0.84 if claw else 1.0))
+	Audio.play_variant_at(String(snd[0]), 3, at, Audio.BUS_WORLD, float(snd[1]) - (3.0 if not pick or claw else 0.0) - (2.0 if claw_stage == 1 else 0.0),
+		float(snd[2]) * (1.12 if not pick else (0.72 if claw_stage == 1 else 0.84) if claw else 1.0))
+	if claw and claw_stage == 2:
+		Audio.play_variant_at("dig_gravel", 3, at + out * 4.0, Audio.BUS_WORLD, -9.0, 0.78)     # przebicie: urobek osypuje się do tunelu
 	if cracked:
 		var semi := pow(2.0, float(mini(chain, 6) - 1) / 12.0)       # G3: pół tonu wyżej na stopień serii
 		Vfx.chips(lvl, at, out, chip, maxi(3, roundi(float(m["clods"]) * k)) + 2 * (mini(chain, CRACK_CHAIN.size()) - 1), "chip", 70.0, Vector2(1.2, 2.4))
@@ -2133,10 +2137,106 @@ func blast_dig(pos: Vector2, radius: float) -> bool:
 		_validate_props(Vector3(pos.x, pos.y, rr + SOFT))
 	return true
 
+## Łupacz (LUPACZ_PLAN.md L6 §1): tunel pazura pod dowolnym kątem — kapsuła wzdłuż odcinka `a` → `a + seg` o promieniu `r` (px świata).
+## Bez zmian w strefie. Zwraca (ciosy, materiał): ciosy — ile pociągnięć pazura brakuje, żeby kapsuła była wolna (0 — nie ma czego kopać,
+## -1 — w kapsule leży coś, czego pazur nie bierze: pierścień strefy, rdzeń taśmy, materiał bez mocy pazura); materiał — najtwardszy
+## do kopania (efekt ciosu), -1 bez skały. Patrzy na te same narożniki co `apply_dig`, z pasmem brzegu włącznie: kapsuła bez pracy nie
+## zostawia klina, o który zahaczy ciało (dawne okna `claw_rock` pomijały narożniki na ramce i Łupacz stał przy „pustym” oknie).
+## Narożnik, który już jest powietrzem albo leży poza kapsułą, liczy się do pracy dopiero przy różnicy gęstości od TRIM_MIN: jadąc gotowym
+## tunelem oś przesuwa się o ułamki px i pazur bez progu ścinał co ciosem pasmo brzegu (przebudowa fragmentu i pakiet sieci bez zmiany drogi).
+const TRIM_MIN := 32
+func tunnel_work(a: Vector2, seg: Vector2, r: float) -> Vector2i:
+	var lp := a - global_position
+	var ext := Vector2.ONE * (r + SOFT)
+	var lo := Vector2(minf(lp.x, lp.x + seg.x), minf(lp.y, lp.y + seg.y)) - ext
+	var hi := Vector2(maxf(lp.x, lp.x + seg.x), maxf(lp.y, lp.y + seg.y)) + ext
+	var i0 := maxi(0, floori(lo.x / CELL) + 1)
+	var i1 := mini(_w - 1, ceili(hi.x / CELL) + 1)
+	var j0 := maxi(0, floori(lo.y / CELL) + 1)
+	var j1 := mini(_h - 1, ceili(hi.y / CELL) + 1)
+	var tk := tape_find()
+	var core := Rect2i(int(finds[tk]["i"]) - 1, int(finds[tk]["j"]) - 1, 3, 3) if tk >= 0 else Rect2i()
+	var seg2 := seg.length_squared()
+	var strokes := 0
+	var mat := -1
+	var mat_p := 256
+	for j in range(j0, j1 + 1):
+		for i in range(i0, i1 + 1):
+			var k := j * _w + i
+			var d := int(_d[k])
+			if d == 0:
+				continue
+			var p := _corner_px(i, j) - lp
+			if seg2 > 0.0:
+				p -= seg * clampf(p.dot(seg) / seg2, 0.0, 1.0)
+			var sdf := p.length() - r
+			if sdf >= SOFT:
+				continue
+			var target := clampi(ISO - 1 + roundi(sdf / SOFT * 127.0), 0, 255)
+			if d <= target or (d < ISO or target >= ISO) and d - target < TRIM_MIN:
+				continue                                       # pasmo brzegu prawie gotowe: tunel o piksel obok nie wymaga ciosu
+			var ring := i == 0 or j == 0 or i == _w - 1 or j == _h - 1
+			var power := Mats.power(_m[k], Mats.Tool.CLAW)
+			if ring or _fixed[k] == 1 or power <= 0 or (tk >= 0 and core.has_point(Vector2i(i, j))):
+				if sdf < 0.0 and d >= ISO:
+					return Vector2i(-1, -1)                    # lita skała mapy albo taśma w samym przejściu
+				continue
+			strokes = maxi(strokes, ceili(float(d - target) / float(power)))
+			if d >= ISO and power < mat_p:
+				mat_p = power
+				mat = _m[k]
+	return Vector2i(strokes, mat)
+
+## Środek skały, którą kapsuła tunelu jeszcze zabiera (efekt ciosu), albo środek odcinka.
+func _tunnel_rock_center(a: Vector2, seg: Vector2, r: float) -> Vector2:
+	var lp := a - global_position
+	var seg2 := seg.length_squared()
+	var sum := Vector2.ZERO
+	var n := 0
+	var lo := Vector2(minf(lp.x, lp.x + seg.x), minf(lp.y, lp.y + seg.y)) - Vector2.ONE * r
+	var hi := Vector2(maxf(lp.x, lp.x + seg.x), maxf(lp.y, lp.y + seg.y)) + Vector2.ONE * r
+	for j in range(maxi(1, floori(lo.y / CELL) + 1), mini(_h - 2, ceili(hi.y / CELL) + 1) + 1):
+		for i in range(maxi(1, floori(lo.x / CELL) + 1), mini(_w - 2, ceili(hi.x / CELL) + 1) + 1):
+			var k := j * _w + i
+			if _d[k] < ISO or _fixed[k] == 1:
+				continue
+			var p := _corner_px(i, j) - lp
+			if seg2 > 0.0:
+				p -= seg * clampf(p.dot(seg) / seg2, 0.0, 1.0)
+			if p.length() < r:
+				sum += global_position + _corner_px(i, j)
+				n += 1
+	return sum / float(n) if n > 0 else a + seg * 0.5
+
+## Serwer: cios pazura w kapsułę tunelu (`tunnel_work`). Efekt ciosu jak `claw_dig` — grudki lecą wstecz wzdłuż tunelu (`out`).
+## Zwraca 0 — nic się nie zmieniło, 1 — skała osłabiona (jeszcze bryła: pierwszy z dwóch ciosów w skałę), 2 — coś się otworzyło.
+func claw_tunnel(a: Vector2, seg: Vector2, r: float, out: Vector2) -> int:
+	var w := tunnel_work(a, seg, r)
+	if w.x <= 0:
+		return 0
+	var at := _tunnel_rock_center(a, seg, r)
+	_send(a, Vector2.ZERO, r, Mats.Tool.CLAW, seg)             # _dig_rpc jest call_local: liczniki zmian są już policzone
+	if dig_changed == 0:
+		return 0
+	claw_rebuild_usec += rebuild_usec
+	var stage := 2 if dig_opened > 0 else 1
+	SessionLog.note_dig(String(name), "claw")
+	var top := Vector2(at.x, minf(a.y, a.y + seg.y) - r + 2.0)
+	var mat := w.y if w.y >= 0 else _m[0]
+	if NoiseMgr.has_network():
+		_hit_rpc.rpc(map_key, at, out, mat, Mats.Tool.CLAW, 0.0, top, -1, 0, stage)
+	else:
+		_hit_rpc(map_key, at, out, mat, Mats.Tool.CLAW, 0.0, top, -1, 0, stage)
+	return stage
+
+var dig_changed := 0                    ## narożników, których gęstość zmienił ostatni `apply_dig` (serwer czyta po `_send`)
+var dig_opened := 0                     ## …w tym otwartych (bryła → powietrze)
+var claw_rebuild_usec := 0              ## suma czasu przebudowy fragmentów po ciosach pazura (pomiar, LUPACZ_PLAN.md L6 §5)
+
 ## Serwer: pazur Łupacza (enemy_mole.gd) — wyrwa zaokrąglonego prostokąta (środek `center`, połowy boków `half`, zaokrąglenie `round_r`),
 ## gdy w niej leży skała, którą bierze pazur (dig_materials.gd Tool.CLAW). Efekt ciosu jak kilof (`out` — strona, w którą lecą grudki), ale bez
 ## licznika budzenia (K3), szczelin (K2) i hałasu Uwagi: kopiący wróg dokładałby co chwilę własny hałas, który zasłania wrogom hałas graczy.
-## Odsłonięte znajdźki wypadają jak po kilofie, rdzenia taśmy pazur nie zdejmuje. True — coś wycięło.
+## Odsłonięte znajdźki wypadają jak po kilofie, rdzenia taśmy pazur nie zdejmuje. True — cios zmienił gęstość (także pierwszy cios w skałę).
 func claw_dig(center: Vector2, half: Vector2, round_r: float, out: Vector2) -> bool:
 	var r := claw_rect(center, half, round_r)
 	var mat := _rock_in(r, Mats.Tool.CLAW)
@@ -2144,12 +2244,16 @@ func claw_dig(center: Vector2, half: Vector2, round_r: float, out: Vector2) -> b
 		return false
 	var at := _rock_center(r)
 	_send(center, half, round_r, Mats.Tool.CLAW)
+	if dig_changed == 0:
+		return false
+	claw_rebuild_usec += rebuild_usec
+	var stage := 2 if dig_opened > 0 else 1
 	SessionLog.note_dig(String(name), "claw")
 	var top := Vector2(at.x, r.position.y + 2.0)
 	if NoiseMgr.has_network():
-		_hit_rpc.rpc(map_key, at, out, mat, Mats.Tool.CLAW, 0.0, top, -1)
+		_hit_rpc.rpc(map_key, at, out, mat, Mats.Tool.CLAW, 0.0, top, -1, 0, stage)
 	else:
-		_hit_rpc(map_key, at, out, mat, Mats.Tool.CLAW, 0.0, top, -1)
+		_hit_rpc(map_key, at, out, mat, Mats.Tool.CLAW, 0.0, top, -1, 0, stage)
 	return true
 
 ## Czy w wyrwie pazura (jak `claw_dig`) leży skała, którą pazur bierze — bez zmian w strefie.
@@ -2164,30 +2268,36 @@ func claw_rect(center: Vector2, half: Vector2, round_r: float) -> Rect2:
 	var y0 := _snap(a.y, global_position.y)
 	return Rect2(x0, y0, _snap(b.x, global_position.x) - x0, _snap(b.y, global_position.y) - y0)
 
-func _send(pos: Vector2, half: Vector2, round_r: float, tool: int) -> void:
+func _send(pos: Vector2, half: Vector2, round_r: float, tool: int, seg := Vector2.ZERO) -> void:
 	if NoiseMgr.has_network():
-		_dig_rpc.rpc(map_key, pos, half, round_r, tool)
+		_dig_rpc.rpc(map_key, pos, half, round_r, tool, seg)
 	else:
-		_dig_rpc(map_key, pos, half, round_r, tool)
+		_dig_rpc(map_key, pos, half, round_r, tool, seg)
 
 @rpc("authority", "call_local", "reliable")
-func _dig_rpc(key: String, pos: Vector2, half: Vector2, round_r: float, tool: int) -> void:
+func _dig_rpc(key: String, pos: Vector2, half: Vector2, round_r: float, tool: int, seg := Vector2.ZERO) -> void:
 	if key != map_key:
 		return
-	apply_dig(pos, half, round_r, tool)
+	apply_dig(pos, half, round_r, tool, seg)
 
 ## Każdy peer: wycina zaokrąglony prostokąt (środek `pos` w świecie, połowy boków `half`, zaokrąglenie `round_r`; `half` = 0 → koło) i przebudowuje
 ## dotknięte fragmenty. Gęstość narożnika = odległość od brzegu kształtu przeskalowana na 0–255 w paśmie ±SOFT (brzeg = ISO − 1), łączona przez
 ## min — wyrwy sumują się dokładnie, a kontur z marching squares leży na brzegu kształtu. Narzędzie `tool` i materiał narożnika ograniczają,
 ## ile gęstości zabiera jedno uderzenie (dig_materials.gd `power`; 0 — narzędzie tego materiału nie bierze).
-func apply_dig(pos: Vector2, half: Vector2, round_r: float, tool: int) -> void:
+## `seg` ≠ 0: kształt przesunięty wzdłuż odcinka `pos` → `pos + seg` (przy `half` = 0 kapsuła — tunel pazura Łupacza pod dowolnym kątem).
+func apply_dig(pos: Vector2, half: Vector2, round_r: float, tool: int, seg := Vector2.ZERO) -> void:
 	digs += 1
+	dig_changed = 0
+	dig_opened = 0
 	var lp := pos - global_position                            # px względem strefy
 	var ext := half + Vector2.ONE * (round_r + SOFT)
-	var i0 := maxi(1, floori((lp.x - ext.x) / CELL) + 1)
-	var i1 := mini(_w - 2, ceili((lp.x + ext.x) / CELL) + 1)
-	var j0 := maxi(1, floori((lp.y - ext.y) / CELL) + 1)
-	var j1 := mini(_h - 2, ceili((lp.y + ext.y) / CELL) + 1)
+	var seg2 := seg.length_squared()
+	var lo := Vector2(minf(lp.x, lp.x + seg.x), minf(lp.y, lp.y + seg.y))
+	var hi := Vector2(maxf(lp.x, lp.x + seg.x), maxf(lp.y, lp.y + seg.y))
+	var i0 := maxi(1, floori((lo.x - ext.x) / CELL) + 1)
+	var i1 := mini(_w - 2, ceili((hi.x + ext.x) / CELL) + 1)
+	var j0 := maxi(1, floori((lo.y - ext.y) / CELL) + 1)
+	var j1 := mini(_h - 2, ceili((hi.y + ext.y) / CELL) + 1)
 	var touched := {}
 	var vein := Mats.code("vein")
 	var ore := 0                                                # narożniki żyły, które ten cios zamienił w powietrze (K1, tylko serwer płaci)
@@ -2204,6 +2314,8 @@ func apply_dig(pos: Vector2, half: Vector2, round_r: float, tool: int) -> void:
 			if power <= 0:
 				continue
 			var p := _corner_px(i, j) - lp
+			if seg2 > 0.0:
+				p -= seg * clampf(p.dot(seg) / seg2, 0.0, 1.0)      # najbliższy punkt odcinka: kształt przesunięty wzdłuż `seg`
 			var qv := Vector2(absf(p.x) - half.x, absf(p.y) - half.y)
 			var sdf := Vector2(maxf(qv.x, 0.0), maxf(qv.y, 0.0)).length() + minf(maxf(qv.x, qv.y), 0.0) - round_r
 			if sdf >= SOFT:
@@ -2221,6 +2333,9 @@ func apply_dig(pos: Vector2, half: Vector2, round_r: float, tool: int) -> void:
 					continue                                        # kilof i pazur Łupacza nie zdejmują rdzenia taśmy (zostaje kaseta w ścianie)
 			if _m[k] == vein and int(_d[k]) >= ISO and nd < ISO:
 				ore += 1
+			dig_changed += 1
+			if int(_d[k]) >= ISO and nd < ISO:
+				dig_opened += 1
 			_d[k] = nd
 			_touch(touched, i, j)
 	if ore > 0 and NoiseMgr.is_server():

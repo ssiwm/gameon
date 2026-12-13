@@ -28,13 +28,18 @@ extends "res://scripts/stalker_test.gd"
 ##    deskę i odwołuje ostrzeżenie, bez desek i złomu — „nomat”; wybuch przewraca stempel; wipe czyści stemple.
 ## 13. wykop pod skałą (kopanie P2c): strop nad głową w tunelu, na wierzchu nie; tło jak w podziemiach (level.gd `dig_cover_at`); miejsca
 ##    kapania na stropie w skale (dig_zone.gd `drip_spot`), w ziemi nie; pogłos wg ścian — w skale jaśniejszy, w ziemi głuchy.
-## 15. Łupacz w pościgu (K3c, enemy_mole.gd `drive`): kierunek kopania, pazur (ziemia 1 pociągnięcie, skała 2, efekt bez bijącego), Łupacz
-##    zamknięty w komorze na dnie skały przekopuje się na wierzch do gracza i go uderza; w oknie zrzuty `k3c_dig_1`, `k3c_dig_2`, `k3c_claw`;
-##    `--digonly=claw` — sam ten punkt.
+## 15. Łupacz w pościgu (K3c, enemy_mole.gd `drive`): oś tunelu (normalna, przesunięcie osi, ciało mieści się w kapsule pod każdym kątem),
+##    pazur (ziemia 1 pociągnięcie, skała 2, efekt bez bijącego), Łupacz zamknięty w komorze na dnie skały przekopuje się na wierzch do gracza
+##    i go uderza; w oknie zrzuty `k3c_dig_1`, `k3c_dig_2`, `k3c_claw`; `--digonly=claw` — sam ten punkt.
 ## 16. zawały na drodze (G5, DIG_G5_PLAN.md) na mapach kampanii: 1.3 — ziemia w chodniku przebita kilofem z marszem i stemplem w połowie,
 ##    zasypany szyb przekopany w dół z powierzchni; 1.2 — zasypany właz w piwnicy. Bez znajdziek i budzenia, czoła z obu stron, przebity
 ##    dopiero po przejściu (napis raz, znak ZAWAŁ gaśnie, dziennik `dig_plug`, pole `plug` w `mission_end.dig`), nawigacja skraca drogę,
 ##    wipe zamyka zawał, migawka niesie „przebity”. Ładuje mapy kampanii, więc idzie na końcu; `--digonly=plug` — sam ten punkt.
+## 17. trasy Łupacza (LUPACZ_PLAN.md L6) — tylko z `--digonly=routes` i dodatkową strefą `--digzone=t_dig:12,10,24,19,rock,1101,0.12`:
+##    L6 — trzy ślady z nagrań (z `--soak` 30 losowych): przebicie do gracza z p95 ≤ 11 s razem z zapowiedzią przebicia, postój ≤ 1,2 s,
+##    spadek ≤ 16 px, drgania przed wyjściem, zapowiedź, gdy grunt pod graczem się otwiera; kąty 0–90° co 15° w skale i co 30° w ziemi,
+##    w górę i w dół, w obie strony (w skale ≥ 12 px/s); gotowy tunel bez ponownego kopania; ślad za brzegiem strefy (z `--soak` 8 razy) —
+##    pierścień nietknięty, nigdy w skale, w 9 s oddaje pościg nawigacji.
 ## Wynik: linie [DIG-TEST] (PASS / FAIL / INFO) i kod wyjścia.
 
 const Weapons := preload("res://scripts/weapons.gd")
@@ -94,6 +99,10 @@ func run(m: Node2D) -> void:
 	blade = Weapons.index_of("maczeta")
 	NoiseMgr.noise_added.connect(_on_noise)
 	var dig0: int = (level._dig_cells as Dictionary).size()
+	if "--digonly=routes" in OS.get_cmdline_user_args():
+		await _mole_routes()
+		_finish()
+		return
 	if "--digonly=slope" in OS.get_cmdline_user_args():      # szybki przebieg samego zejścia po zboczu (strojenie animacji)
 		await _slope()
 		_finish()
@@ -159,11 +168,10 @@ func run(m: Node2D) -> void:
 ## K3c: Łupacz przekopuje się do gracza (enemy_mole.gd `drive`, pazur dig_materials.gd Tool.CLAW, dig_zone.gd `claw_dig`).
 func _claw_k3c() -> void:
 	var Mole := preload("res://scripts/enemy_mole.gd")
-	check("K3c: kierunek kopania — płasko przy skale, w górę i w dół do celu, szyb pod sobą, wspinaczka pod celem, bez skały i bez zablokowania zwykły pościg",
-		Mole.dig_dir(Vector2(40, 0), true, false) == Mole.Dig.FLAT and Mole.dig_dir(Vector2(40, 0), false, false) == Mole.Dig.NONE
-		and Mole.dig_dir(Vector2(40, -30), true, false) == Mole.Dig.UP and Mole.dig_dir(Vector2(40, -30), false, true) == Mole.Dig.UP
-		and Mole.dig_dir(Vector2(40, -30), false, false) == Mole.Dig.NONE and Mole.dig_dir(Vector2(40, 30), true, false) == Mole.Dig.DOWN
-		and Mole.dig_dir(Vector2(4, 40), false, false) == Mole.Dig.SHAFT and Mole.dig_dir(Vector2(4, -40), false, false) == Mole.Dig.CLIMB)
+	check("K3c: oś tunelu — normalna w górę, dno równo ze stopami przy kopaniu poziomym, od 45° oś przez środek, ciało 13 × 10 mieści się pod każdym kątem",
+		Mole.tun_normal(Vector2.RIGHT).is_equal_approx(Vector2.UP) and Mole.tun_normal(Vector2.LEFT).is_equal_approx(Vector2.UP)
+		and Mole.tun_normal(Vector2(1, 1).normalized()).y < 0.0 and is_equal_approx(Mole.tun_bias(Vector2.RIGHT), Mole.TUN_FLOOR)
+		and is_zero_approx(Mole.tun_bias(Vector2(1, -1).normalized())) and is_zero_approx(Mole.tun_bias(Vector2.UP)) and _mole_body_fits(Mole))
 	zone.reset_to(PackedByteArray())
 	rock.reset_to(PackedByteArray())
 	await _frames(0.1)
@@ -211,10 +219,13 @@ func _claw_k3c() -> void:
 		if not shots.is_empty() and int(mole._sp) < 0 and t > 1.0 + 1.4 * float(2 - shots.size()):
 			await _shot(String(shots.pop_front()), Callable(), 0.05)       # w oknie: pętla `dig` w trakcie kopania
 		max_up = maxf(max_up, cell.y + 8.0 - mole.global_position.y)
+		if OS.get_environment("MOLE_CASE") == "k3c" and roundi(t * 60.0) % 15 == 0:
+			_mole_dbg(mole, roundi(t * 60.0))
 	info("K3c: po %.1f s — Łupacz %s, wyrw %d, w górę %.0f px, HP gracza %d → %d, zawałów %d, żyła %d" % [t, str(mole.global_position.round()), int(mole._beh.digs), max_up, hp0, player.hp, rock.collapses, rock.inc_corners])
 	check("K3c: przekopał się (wyrw %d, skały mniej o %d narożników, kopanie widać w `_sp`)" % [int(mole._beh.digs), solid0 - _solid_count(rock)],
 		int(mole._beh.digs) >= 6 and _solid_count(rock) < solid0 and dug_seen)
-	check("K3c: dotarł do gracza na wierzchu i uderzył w %.1f s (bez porzucenia celu)" % t, player.hp < hp0 and t < 40.0)
+	# ≤ 12 s (LUPACZ_PLAN.md L6: 6,7 s z zapowiedzią przebicia); zsunięcie się szybem na dno po puszczeniu chwytu na wylocie dawało 17 s
+	check("K3c: dotarł do gracza na wierzchu i uderzył w %.1f s (≤ 12 s: bez porzucenia celu i zsuwania się szybem)" % t, player.hp < hp0 and t < 12.0)
 	check("K3c: nie stoi w skale", not rock.solid_at_px(mole.global_position + Vector2(0, -5)))
 	await _shot("k3c_claw", Callable(), 0.2)
 	mole.queue_free()
@@ -223,6 +234,234 @@ func _claw_k3c() -> void:
 	player.hp = player.MAX_HP
 	_place_player(Vector2(2.5 * 16.0, TOP - 2.0))
 	await _frames(0.2)
+
+## Ciało Łupacza (13 × 10, środek 5 px nad stopami) w kapsule tunelu pod każdym kątem co 5°: żaden róg dalej od osi niż promień.
+func _mole_body_fits(Mole: GDScript) -> bool:
+	for deg in range(0, 360, 5):
+		var v := Vector2.from_angle(deg_to_rad(float(deg)))
+		var a: Vector2 = Mole.tun_normal(v) * Mole.tun_bias(v)
+		for k in [Vector2(-6.5, -5.0), Vector2(6.5, -5.0), Vector2(-6.5, 5.0), Vector2(6.5, 5.0)]:
+			if absf((k - a).cross(v)) > Mole.TUN_R + 0.01:
+				return false
+	return true
+
+## L6 (LUPACZ_PLAN.md L6, `--digonly=routes --digzone=t_dig:12,10,24,19,rock,1101,0.12`): trzy ślady z prób nagraniowych komory 1.1
+## przeniesione na mapę testową — impuls lądowania gracza 192 px od Łupacza, ok. 48° w górę przez skałę z 12% żyły. Mierzy czas od impulsu
+## do otwarcia przejścia (gracz wpada albo Łupacz wychodzi przy nim, albo zaczyna cios — skały między nimi już nie ma) razem z zapowiedzią
+## przebicia, najdłuższy postój (zapowiedź się nie liczy — to celowe czekanie) i spadek. `--soak`: 30 prób z losowym śladem (±20 px)
+## i startem (±8 px). Postój ponad 0,6 s zapisuje stan kopania (kolizja, chwyt, szczebel drabiny). Potem test kątów (`_mole_angles`).
+func _mole_routes() -> void:
+	var z = level.get_node_or_null("DigZone5")
+	check("L6: dodatkowa strefa 13 × 10", z != null and z.tiles == Vector2i(13, 10))
+	if z == null:
+		return
+	z.wakes_on = false
+	player._invuln = 9999.0
+	var soak := "--soak" in OS.get_cmdline_user_args()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 87 if not soak else Time.get_ticks_usec()
+	info("L6: ziarno losowania %d" % rng.seed)
+	var times: Array[float] = []
+	var runs := 30 if soak else 3
+	var goal := Vector2(361.33, TOP)
+	for trial in runs:
+		var origin := Vector2(232, TOP + 142) + (Vector2(rng.randf_range(-8.0, 8.0), 0.0) if soak else Vector2.ZERO)
+		z.reset_to(PackedByteArray())
+		z.apply_dig(origin + Vector2(0, -14), Vector2(22, 14), 2.0, DigMats.Tool.BLAST)
+		_place_player(goal)
+		await _frames(0.1)
+		level._add_enemy("RouteMole", "lupacz", origin)
+		var m = level.get_node("RouteMole")
+		await _frames(0.1)
+		m.active = false
+		m._target = null
+		m._has_lead = false
+		var dx := rng.randf_range(-20.0, 20.0) if soak else float([3.414, -16.927, 13.59][trial % 3])
+		NoiseMgr.tremor(1.5, goal, "land")
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		m._lead_at(goal + Vector2(dx, 0))
+		var lowest_y := origin.y
+		var fall := 0.0
+		var best := 999.0
+		var last := 0
+		var pause := 0
+		var warned := 0
+		var logged := false
+		var t := 2
+		var opened := false
+		var fell := false
+		while t < 1080:
+			await get_tree().physics_frame
+			t += 1
+			var at: Vector2 = m.global_position
+			var dist := at.distance_to(goal)
+			if dist < best - 1.0 or float(m._beh.breach_t) > 0.0:
+				last = t
+				best = minf(best, dist)
+			if float(m._beh.breach_t) > 0.0:
+				warned += 1
+			pause = maxi(pause, t - last)
+			if t - last == 36 and not logged:
+				logged = true
+				info("L6 próba %d: postój 0,6 s przy %s" % [trial, at.round()])
+				_mole_dbg(m, t)
+			lowest_y = minf(lowest_y, at.y)
+			fall = maxf(fall, at.y - lowest_y)
+			if OS.get_environment("MOLE_DBG") != "" and trial == int(OS.get_environment("MOLE_DBG")) and t % 4 == 0 and t >= int(OS.get_environment("MOLE_T0")):
+				_mole_dbg(m, t)
+			if t % 60 == 0 and trial < 3:
+				info("L6 %d %d %s sp=%d digs=%d lead=%s" % [trial, t, at.round(), m._sp, m._beh.digs, m._last_known.round()])
+			if player.global_position.y > goal.y + 1.0 or (at.y <= goal.y + 3.0 and dist < 27.0) or (bool(m.winding) and dist < 40.0):
+				opened = true
+				fell = player.global_position.y > goal.y + 1.0
+				break
+		times.append(t / 60.0)
+		check("L6 próba %d, ślad %+.1f px, otwarcie %.2f s (zapowiedź %.2f s%s), postój %.2f s, spadek %.1f px, ciosów %d" % [trial, dx, t / 60.0, warned / 60.0,
+			", gracz wpadł" if fell else "", pause / 60.0, fall, m._beh.digs], opened and pause <= 72 and fall <= 16.0 and m._beh.tremors > 0 and (warned > 0 or not fell))
+		m.queue_free()
+		await get_tree().physics_frame
+	times.sort()
+	var p95 := times[ceili(times.size() * 0.95) - 1]
+	check("L6 mediana %.2f s, p95 %.2f s (cel ≤ 11 s z zapowiedzią przebicia)" % [times[runs / 2], p95], p95 <= 11.0)
+	await _mole_angles(z, rng)
+
+## Kąty (LUPACZ_PLAN.md L6, kryteria odbioru): Łupacz w komorze kopie do śladu 72 px dalej pod kątem 0°, 15°, 30°, 45°, 60°, 75° i 90°, w górę
+## i w dół, w prawo i w lewo, start losowany ±8 px — w skale z żyłą (DigZone5) i w ziemi (DigZone1, dwa razy szybciej), a także gotowym
+## tunelem (bez ciosów). Każdy dociera do śladu w czasie z tempa tunelu, żaden postój nie trwa dłużej niż 1,2 s, w górę nie spada więcej niż
+## 16 px, nigdy nie stoi w skale. Ślad za brzegiem strefy (lita skała mapy): nie kopie poza strefą, nie stoi w skale, oddaje ruch grafowi.
+func _mole_angles(z, rng: RandomNumberGenerator) -> void:
+	var Mole := preload("res://scripts/enemy_mole.gd")
+	_place_player(Vector2(2.5 * 16.0, TOP - 2.0))
+	var rates: Array[float] = []
+	var fails := 0
+	var cases := 0
+	for zone_n in [z, zone]:
+		var zr: Rect2 = (zone_n as Node2D).call("rect_px")
+		var mid := zr.get_center() + Vector2(0.0, 4.0)
+		var span := 72.0 if zone_n == z else 56.0
+		for deg in [0, 15, 30, 45, 60, 75, 90]:
+			for vert in ([-1.0, 1.0] if deg > 0 else [0.0]):
+				for side in ([-1.0, 1.0] if deg < 90 else [1.0]):
+					if zone_n == zone and deg % 30 != 0:
+						continue                          # ziemia: co 30°
+					var dir := Vector2(side * cos(deg_to_rad(deg)), vert * sin(deg_to_rad(deg)))
+					var start := mid - dir * span * 0.5 + Vector2(rng.randf_range(-8.0, 8.0), rng.randf_range(-8.0, 8.0))
+					var r := await _mole_dig_to(zone_n, start, start + dir * span, "%s %d° %s %s" % ["skała" if zone_n == z else "ziemia", deg,
+						"w górę" if vert < 0.0 else "w dół" if vert > 0.0 else "poziomo", "w prawo" if side > 0.0 else "w lewo"], false)
+					cases += 1
+					if not bool(r["ok"]):
+						fails += 1
+					elif zone_n == z:
+						rates.append(span / float(r["t"]))
+	rates.sort()
+	check("kąty: %d przypadków, nieudanych %d, tempo w skale %.1f–%.1f px/s (mediana %.1f)" % [cases, fails, rates[0] if not rates.is_empty() else 0.0,
+		rates[-1] if not rates.is_empty() else 0.0, rates[rates.size() / 2] if not rates.is_empty() else 0.0], fails == 0 and not rates.is_empty() and rates[0] >= 12.0)
+	# gotowy tunel: ten sam przekop drugi raz — bez nowych ciosów, szybciej
+	var zr5: Rect2 = z.rect_px()
+	var a := zr5.get_center() + Vector2(-36.0, 20.0)
+	var b := a + Vector2(72.0, -40.0)
+	var first := await _mole_dig_to(z, a, b, "skała 29° w górę (pierwszy przekop)", false)
+	var again := await _mole_dig_to(z, a, b, "ten sam tunel drugi raz", true)
+	check("gotowy tunel: drugi przejazd %.2f s (pierwszy %.2f s), ciosów %d zamiast %d, otwarte narożniki %d zamiast %d" % [float(again["t"]), float(first["t"]),
+		int(again["digs"]), int(first["digs"]), int(again["opened"]), int(first["opened"])], bool(again["ok"]) and float(again["t"]) <= float(first["t"]) + 0.1
+		and int(again["digs"]) * 2 <= int(first["digs"]) and int(again["opened"]) * 10 <= int(first["opened"]))
+	# ślad za brzegiem strefy: lita skała mapy pod strefą (soak: 8 razy z losowym startem ±12 px w poziomie)
+	var edge_runs := 8 if "--soak" in OS.get_cmdline_user_args() else 1
+	for k in edge_runs:
+		var ex := 0.0 if k == 0 else rng.randf_range(-12.0, 12.0)
+		var edge := await _mole_dig_to(z, Vector2(zr5.get_center().x + ex, zr5.end.y - 20.0), Vector2(zr5.get_center().x + ex + 6.0, zr5.end.y + 40.0),
+			"ślad za dolnym brzegiem strefy", false, true)
+		check("nieosiągalny ślad%s: nie kopie poza strefą (pierścień %s), nie stoi w skale (%s), po drabinie zacięcia oddaje ruch grafowi (%s; %s)" % [
+			"" if edge_runs == 1 else " %d (start %+.1f px)" % [k, ex], "nietknięty" if bool(edge["ring_ok"]) else "ZMIENIONY",
+			"nie" if not bool(edge["in_rock"]) else "STAŁ", "tak" if bool(edge["gave_up"]) else "NIE", str(edge["note"])],
+			bool(edge["ring_ok"]) and not bool(edge["in_rock"]) and bool(edge["gave_up"]))
+	z.reset_to(PackedByteArray())
+	zone.reset_to(PackedByteArray())
+	_place_player(Vector2(2.5 * 16.0, TOP - 2.0))
+
+## Jeden przekop: komora przy `start` (stopy), ślad w `goal`, Łupacz kopie do niego. `keep` — bez resetu strefy (gotowy tunel).
+## `unreachable` — ślad poza strefą: mierzy tylko zachowanie (pierścień, skała, oddanie ruchu) przez 9 s — tyle rdzeń trzyma ślad bez postępu
+## (`GIVE_UP_TIME`); GOAL_GIVEUP liczy się od ostatniego zbliżenia o 4 px, więc obejścia wzdłuż dna strefy odsuwają oddanie (soak: ponad 6 s).
+func _mole_dig_to(z, start: Vector2, goal: Vector2, label: String, keep: bool, unreachable := false) -> Dictionary:
+	if not keep:
+		z.reset_to(PackedByteArray())
+		z.apply_dig(start + Vector2(0, -7), Vector2(10, 7), 2.0, DigMats.Tool.BLAST)
+	await _frames(0.05)
+	var ring0: PackedByteArray = _zone_ring(z)
+	var solid0 := _solid_count(z)
+	level._add_enemy("AngleMole", "lupacz", start)
+	var m = level.get_node("AngleMole")
+	m._seen_serial = NoiseMgr.noise_serial                 # świeży Łupacz nie słyszy ostatniego hałasu ani nie czuje drgań poprzedniej próby
+	m._beh._tremor_seen = NoiseMgr.tremor_serial           # (L6: impuls w górę i w prawo — budził go przed śladem próby)
+	await _frames(0.05)
+	m.global_position = start
+	m.wake("test")
+	m._lead_at(goal)
+	var best := 999.0
+	var last := 0
+	var pause := 0
+	var top := start.y
+	var fall := 0.0
+	var in_rock := false
+	var gave_up := false
+	var gave_t := -1
+	var t := 0
+	var reached := false
+	var limit := 540 if unreachable else roundi((start.distance_to(goal) / 12.0 + 1.5) * 60.0)
+	var d0: int = int(m._beh.digs)
+	while t < limit:
+		await get_tree().physics_frame
+		t += 1
+		var at: Vector2 = m.global_position
+		var dist := at.distance_to(goal)
+		if dist < best - 1.0:
+			best = dist
+			last = t
+		pause = maxi(pause, t - last)
+		top = minf(top, at.y)
+		fall = maxf(fall, at.y - top)
+		in_rock = in_rock or bool(z.solid_at_px(at + Vector2(0.0, -5.0)))
+		if not gave_up and float(m._beh.nav_t) > 0.0:
+			gave_up = true
+			gave_t = t
+		if OS.get_environment("MOLE_CASE") != "" and label.contains(OS.get_environment("MOLE_CASE")) and t % 3 == 0:
+			_mole_dbg(m, t)
+		if not unreachable and absf(goal.x - at.x) < 10.0 and absf(goal.y - at.y) < 10.0:
+			reached = true
+			break
+	var up := goal.y < start.y - 4.0
+	var ok := reached and pause <= 72 and not in_rock and (fall <= 16.0 or not up)
+	var res := {"ok": ok, "t": t / 60.0, "digs": int(m._beh.digs) - d0, "opened": solid0 - _solid_count(z), "in_rock": in_rock, "gave_up": gave_up, "ring_ok": _zone_ring(z) == ring0,
+		"note": "%s, %s, ciosów %d" % ["oddał po %.1f s" % (gave_t / 60.0) if gave_t >= 0 else "%.1f s bez oddania" % (t / 60.0),
+			str(m.global_position.round()), int(m._beh.digs) - d0]}
+	if not unreachable:
+		if not ok:
+			_mole_dbg(m, t)
+		check("kąty: %s — %s w %.2f s, postój %.2f s, spadek %.1f px, ciosów %d" % [label, "u celu" if reached else "NIE dotarł (%s)" % str(m.global_position.round()),
+			t / 60.0, pause / 60.0, fall, int(m._beh.digs) - d0], ok)
+	m.queue_free()
+	await get_tree().physics_frame
+	return res
+
+## Gęstość narożników pierścienia strefy (brzeg siatki — przejście do mapy): Łupacz nie może jej zmienić.
+func _zone_ring(z) -> PackedByteArray:
+	var out := PackedByteArray()
+	var w: int = z._w
+	var h: int = z._h
+	for j in h:
+		for i in w:
+			if i == 0 or j == 0 or i == w - 1 or j == h - 1:
+				out.append(int(z._d[j * w + i]))
+	return out
+
+## Stan kopania Łupacza w jednym wierszu (diagnostyka postoju).
+func _mole_dbg(m, t: int) -> void:
+	var b = m._beh
+	info("stan %d: %s v=%s postój=%.2f chwyt=%s oś=%s szczebel=%d obejście=%.2f cofanie=%.2f podłoga=%s ściana=%s kolizja %.2f s temu %s zapowiedź=%.2f nav=%.2f ślad=%s cel=%s sp=%d" % [t,
+		m.global_position.snapped(Vector2(0.1, 0.1)), m.velocity.round(), b.stall, b.gripping, b.tun_dir.snapped(Vector2(0.01, 0.01)), b.rung, b.alt_t, b.back_t,
+		m.is_on_floor(), m.is_on_wall(), b._hit_age, b._hit_at.round() if b._hit_at != Vector2.INF else Vector2.ZERO, b.breach_t, b.nav_t,
+		m._last_known.round() if m._has_lead else "—", m._target.name if m._target != null else "—", m._sp])
 
 ## Zanurzenie Łupacza (1.7.683, enemy_mole.gd `_go_under` / `_tick_under`): ranny z rozbitą płytą wraca w skałę — ukryty i nietrafialny,
 ## po SUB_TIME s drapie za czołem wykopu gracza (wciąż ukryty), ściana pęka, wychodzi z odrośniętą płytą; bez celu też się zanurza i czeka
