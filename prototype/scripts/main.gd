@@ -1045,7 +1045,8 @@ func _hit_net_print(tag: String, p: Node2D) -> void:
 	print("[HIT-NET] %s seq=%d from=%d kind=%s reacts=%d" % [tag, int(p.hit_seq), int(p.hit_from), String(Char3D.HIT_KINDS[int(p.hit_kind)]), int(p.hit_reacts)])
 
 ## Test płynnego obrazu zdalnego gracza (--smoothnet, tools/test_net_session.sh). Synchronizator podmienia pozycję co paczkę (ok. 0,05 s),
-## a obraz ma iść co klatkę (`player.gd` `view_pos()`). Host, gdy dołączy klient, chodzi w prawo i w lewo (co 1,2 s); klient przez 4 s ruchu
+## a obraz ma iść co klatkę (`player.gd` `view_pos()`). Host, gdy dołączy klient, chodzi w prawo i w lewo (co 1,2 s); klient przez
+## SMOOTH_PLAYER_WINDOW s ruchu bez przycięcia (jak u wroga: przerwa w paczkach albo klatka > SMOOTH_ENEMY_HITCH zaczyna okno od nowa)
 ## zapisuje co klatkę pozycję postaci hosta z sieci i widoczną, potem wypisuje: w jakiej części klatek ruchu obraz się przesunął (`moved`),
 ## 95. centyl prędkości obrazu (`p95`, skok co paczkę daje setki px/s), średnie opóźnienie obrazu za pozycją z sieci (`lag`, px) i to samo
 ## dla pozycji z sieci (`raw_*`, dla porównania). Host sprawdza, że jego postać nie ma przesunięcia widoku.
@@ -1080,6 +1081,8 @@ func _smooth_net_step(mode := "") -> void:
 		var off_max := 0.0
 		for k in 8:
 			Input.action_press("move_right" if k % 2 == 0 else "move_left")
+			if k == 1:
+				OS.delay_msec(SMOOTH_PLAYER_STALL_MS)          # host gubi tiki fizyki — potem obraz u klienta ma znów iść płynnie
 			var t_end := Time.get_ticks_msec() + 1200
 			while Time.get_ticks_msec() < t_end:
 				await get_tree().process_frame
@@ -1091,11 +1094,34 @@ func _smooth_net_step(mode := "") -> void:
 		if absf(float(p.get("velocity").x)) > 50.0:
 			break
 		await get_tree().create_timer(0.1).timeout
-	var rows: Array = []                                        # [t s, x z sieci, x widoczny, vx z sieci]
-	var t_stop := Time.get_ticks_msec() + 4000
-	while Time.get_ticks_msec() < t_stop:
+	var rows: Array = []                                        # okno pomiaru: [t s, x z sieci, x widoczny, vx z sieci]
+	var hitches := 0
+	var in_hitch := false
+	var frame_at := Time.get_ticks_usec() / 1e6
+	var packet_at := frame_at
+	var packet := float(p.get("net_t"))
+	var clean_at := frame_at
+	var give_up := frame_at + SMOOTH_PLAYER_WALK
+	while frame_at < give_up and frame_at - clean_at < SMOOTH_PLAYER_WINDOW:
 		await get_tree().process_frame
-		rows.append([Time.get_ticks_usec() / 1e6, p.global_position.x, (p.call("view_pos") as Vector2).x, float(p.get("velocity").x)])
+		var now := Time.get_ticks_usec() / 1e6
+		if float(p.get("net_t")) != packet:
+			packet = float(p.get("net_t"))
+			packet_at = now
+		var gap := maxf(now - frame_at, now - packet_at)
+		frame_at = now
+		if gap > SMOOTH_ENEMY_HITCH:                             # przycięcie hosta albo klienta: okno od nowa, gdy obraz dojdzie do siebie
+			hitches += 0 if in_hitch else 1
+			in_hitch = true
+			rows.clear()
+			clean_at = now + 0.5
+			continue
+		in_hitch = false
+		if now >= clean_at:
+			rows.append([now, p.global_position.x, (p.call("view_pos") as Vector2).x, float(p.get("velocity").x)])
+	if frame_at - clean_at < SMOOTH_PLAYER_WINDOW:
+		print("[SMOOTH-NET] client ok=false: brak %.1f s ruchu bez przycięcia (okno %d klatek, przycięcia %d)" % [SMOOTH_PLAYER_WINDOW, rows.size(), hitches])
+		return
 	var n := 0
 	var moved := 0
 	var raw_moved := 0
@@ -1133,9 +1159,12 @@ func _smooth_net_step(mode := "") -> void:
 		if float(v) > vmax * 1.5:
 			spikes += 1
 	var ok := mv >= 0.9 and p95 <= vmax * 1.3 and lag > 0.0 and lag < vmax * 0.25 + 2.0
-	print("[SMOOTH-NET] client ok=%s frames=%d moved=%.2f p95=%.0f max=%.0f spikes=%d vmax=%.0f lag=%.1f delay=%.3f raw_moved=%.2f raw_p95=%.0f" % [
-		str(ok), n, mv, p95, float(sp[sp.size() - 1]), spikes, vmax, lag, float(p.call("net_delay")), float(raw_moved) / n, raw_p95])
+	print("[SMOOTH-NET] client ok=%s frames=%d moved=%.2f p95=%.0f max=%.0f spikes=%d vmax=%.0f lag=%.1f delay=%.3f raw_moved=%.2f raw_p95=%.0f hitches=%d" % [
+		str(ok), n, mv, p95, float(sp[sp.size() - 1]), spikes, vmax, lag, float(p.call("net_delay")), float(raw_moved) / n, raw_p95, hitches])
 
+const SMOOTH_PLAYER_WALK := 8.5         ## s: tyle klient szuka okna bez przycięcia (host chodzi 9,6 s)
+const SMOOTH_PLAYER_STALL_MS := 700     ## celowe przycięcie hosta w drugim odcinku: klient mierzy okno już po nim (do 1.7.848 obraz skakał wtedy co paczkę)
+const SMOOTH_PLAYER_WINDOW := 2.5       ## s ruchu bez przycięcia (z jednym albo dwoma zawróceniami)
 const SMOOTH_ENEMY_V := 100.0           ## px/s: prędkość wroga prowadzonego przez test `--smoothnet=enemy`
 const SMOOTH_ENEMY_WALK := 8.0          ## s: tyle host prowadzi wroga — okno pomiaru (2 s) mieści się jeszcze po dwóch przycięciach CI
 const SMOOTH_ENEMY_HITCH := 0.12        ## s: dłuższa przerwa w paczkach albo klatka klienta to przycięcie (krótszą przykrywa bufor z przewidywaniem)

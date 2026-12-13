@@ -15,7 +15,7 @@
 # 12. Trafienia (ANIM_QUALITY_PLAN.md A1): hit_seq, hit_from i hit_kind u hosta, klienta i dołączającego; seria sojusznika = jedna reakcja,
 #     dołączający bez reakcji na trafienia sprzed wejścia.
 # 14. Płynny obraz zdalnego gracza: synchronizator podmienia pozycję co paczkę, obraz idzie z bufora stanów (player.gd view_pos) — u klienta
-#     ruch postaci hosta widać w prawie każdej klatce, bez skoków; u hosta jego postać bez przesunięcia widoku; kolega na jadącej drezynie
+#     ruch postaci hosta widać w prawie każdej klatce, bez skoków, także po celowym przycięciu hosta na 0,7 s; u hosta jego postać bez przesunięcia widoku; kolega na jadącej drezynie
 #     (1.2) stoi na pokładzie tam, gdzie u nadawcy, a nie za nim.
 # 7. Ładowarka (BATTERY_PLAN.md B3): klient przy ładowarce B1 ładuje się u siebie, serwer widzi, że ładowarka pracuje.
 # 8. Zniszczenia (DESTRUCTION_PLAN.md D0–D3): rany ściany, deski ostrzelane kulami (HP i przestrzeliny, SHOOT_DESTRUCTION_PLAN.md S1), rozbicie,
