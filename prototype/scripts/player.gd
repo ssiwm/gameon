@@ -64,6 +64,7 @@ const TAKEN_MIN_BLEED := 3.0     ## s do wykrwawienia, które porwany zachowuje 
 const KICK_DECAY := 600.0
 const DROP_TIME := 0.25         ## tyle trwa zeskok przez kładkę (dół + skok)
 const PLATFORM_LAYER_BIT := 5   ## warstwa kładek = 16 (level.gd LAYER_PLATFORM)
+const PLATFORM_MASK := 1 << (PLATFORM_LAYER_BIT - 1)
 const FF_KICK := 70.0          ## odrzut od pocisku kolegi (px/s, wygasa KICK_DECAY)
 const FF_COOLDOWN := 0.6       ## krzyk/hałas od FF najwyżej raz na tyle sekund
 
@@ -571,22 +572,35 @@ func _stepping_down() -> bool:
 	return gap <= STEP_DOWN_PX and not _c3_jumped and _c3_air_t <= STEP_AIR_MAX
 
 ## Wysokość gruntu pod punktem `dx` px w bok od stóp ciała, w px w górę względem stóp (− = niżej); NAN — brak gruntu w zasięgu
-## [−down, +up]. Promień z góry w dół po warstwach, na których postać stoi (świat, kładki, skrzynie).
-func _ground_below(dx: float, up: float, down: float) -> float:
+## [−down, +up]. Dla jednokierunkowych kładek można osobno ograniczyć zasięg w górę.
+func _ground_below(dx: float, up: float, down: float, platform_up := INF) -> float:
 	var space := get_world_2d().direct_space_state
 	var o := global_position + Vector2(dx, -up)
 	var q := PhysicsRayQueryParameters2D.create(o, global_position + Vector2(dx, down), collision_mask & ~2, [get_rid()])
 	var h := space.intersect_ray(q)
 	if h.is_empty():
 		return NAN
-	return global_position.y - (h["position"] as Vector2).y
+	var height := global_position.y - (h["position"] as Vector2).y
+	if height <= platform_up or (PhysicsServer2D.body_get_collision_layer(h["rid"]) & PLATFORM_MASK) == 0:
+		return height
+	# Promień widzi także kładkę nad graczem. Tylko po takim trafieniu sprawdź osobno
+	# pełny zakres schodów i skosów oraz kładki od wysokości widocznych stóp w dół.
+	q.collision_mask &= ~PLATFORM_MASK
+	var solid := space.intersect_ray(q)
+	q.from = global_position + Vector2(dx, -platform_up)
+	q.collision_mask = PLATFORM_MASK
+	var deck := space.intersect_ray(q)
+	if not deck.is_empty() and (solid.is_empty() or (deck["position"] as Vector2).y < (solid["position"] as Vector2).y):
+		return global_position.y - (deck["position"] as Vector2).y
+	return NAN if solid.is_empty() else global_position.y - (solid["position"] as Vector2).y
 
 ## Sonda gruntu dla stóp modelu 3D (char3d.gd `terrain`): px w bok → px w górę względem stóp ciała albo NAN.
 ## U zdalnej postaci od widocznych stóp (`view_offset`): model staje tam, gdzie go widać, a nie w pozycji z ostatniej paczki.
 func _foot_probe(dx: float) -> float:
 	if _on_shell:
 		return view_offset.y
-	var g := _ground_below(dx + view_offset.x, FOOT_PROBE_UP - view_offset.y, FOOT_PROBE_DOWN + view_offset.y)
+	# Ten sam 1 px zapasu nad stopami co w _stepping_down, również przy interpolacji sieciowej.
+	var g := _ground_below(dx + view_offset.x, FOOT_PROBE_UP - view_offset.y, FOOT_PROBE_DOWN + view_offset.y, 1.0 - view_offset.y)
 	return g + view_offset.y if not is_nan(g) else NAN
 
 ## Podciąganie na pomost (deski `-` i pomosty z STEPS — `Level.mantle_deck`; tylko obraz 3D, STEPS_PLAN.md S3): wskakując od dołu, gracz przechodzi przez pomost (kładka jednokierunkowa) —
