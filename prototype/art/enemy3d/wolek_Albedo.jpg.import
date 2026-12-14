@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://1duf4rylemug"
-path.s3tc="res://.godot/imported/wolek_ORM.png-df12bfdc584beb5d9284efde40d48450.s3tc.ctex"
+uid="uid://bc8uryqbvqo7o"
+path.s3tc="res://.godot/imported/wolek_Albedo.jpg-7dda741d54fa758a520a252663759659.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "dd87606203291e46f2b2ed56c85b182d"
+"md5": "ae6e60af80437ccbcdd21ffe1b709f51"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/wolek_ORM.png"
-dest_files=["res://.godot/imported/wolek_ORM.png-df12bfdc584beb5d9284efde40d48450.s3tc.ctex"]
+source_file="res://art/enemy3d/wolek_Albedo.jpg"
+dest_files=["res://.godot/imported/wolek_Albedo.jpg-7dda741d54fa758a520a252663759659.s3tc.ctex"]
 
 [params]
 

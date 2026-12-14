@@ -7,6 +7,7 @@ zmniejsza tekstury do --tex px i eksportuje GLB. --surface-weights: przelicza wa
 Wołek i Rzeźnik używają --hero: enemy_hero_mesh.py odtwarza powierzchnię, UV i PBR z pełnego źródła zamiast samej decymacji.
 Skala zostaje natywna (pozy w `enemy3d.gd` używają stałych z tego samego modelu, co wypiek 2D w `concept/monster_tripo_bake.py`); wysokość
 dopasowuje gra w czasie działania. --uvkeep: decymacja respektuje granice wysp UV (modele z TRELLIS-a; wymaga większej liczby trójkątów). --anim: zachowuje animacje z pliku (Trzosek — klipy wilka Quaterniusa przeniesione `retarget_quad.py`).
+Po przebudowie (i krokach `rig_*.py`) AO w ORM i formaty tekstur Wołka dokłada `bake_enemy_ao.py` (ENEMY_POLISH_PLAN.md E6), potem cykl importu.
 """
 import glob
 import math

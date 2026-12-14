@@ -83,7 +83,7 @@ const SPEC := {
 	# nogi nie sięgały stopą do końca podpory i kotwica przeskakiwała o 25 cm.
 	# Chwyt (1.7.811): rękojeść na osi kości `RightGrip` z `rig_trellis.py --attach`, pazury prawej dłoni zgięte do styku z nią (`_fit_grip`);
 	# `death_blade.rest_dir` — kierunek ostrza w spoczynku sprzed tej zmiany, pod który ułożono klipy i zamach (`_aim_blade`).
-	"rzeznik": {"skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
+	"rzeznik": {"ao_strength": 0.5, "skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
 		"eyes": true, "eye_off": [0.339, 0.146, 0.06], "eye_r": 0.016, "eye_lamp": true, "lamp_glow": 1.4, "flare": 0.6,
 		"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.40, "stance_tol": 0.035, "prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "walk_clip": "human", "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
 		"sleep_pose": "crouch",
@@ -94,14 +94,14 @@ const SPEC := {
 	# Krok (ENEMY_POLISH_PLAN.md E4): `tempo` — tempo i długość kroku z klipu `zombie_walk` (`_clip_cycle_px`); dawny cykl 1,0 s przy 70 px/s
 	# kazał stopie podporowej sunąć z 74% prędkości ciała. `lunge_pose`: szarża `Ai.LUNGE` (168 px/s) to osobna poza z liniową podporą
 	# (`_charge_step`, pół wykroku = 0,85 długości nogi) zamiast przyspieszonego marszu.
-	"slepiec": {"body_motion": true, "flare": 0.65, "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
+	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.65, "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},
 	# Podsłuchacz v2 (ANIM_QUALITY_PLAN.md A6f): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --joints --claws`. Bez `hunch`: stary model też stał prosto (biodra i głowa w jednej pionie).
 	# Oczy (ENEMY_POLISH_PLAN.md E2): żar w głębi pustych oczodołów czaszki (zbliżenia z markerami w pozie spoczynkowej), jasność jak u Kapłana.
-	"podsluchacz": {"body_motion": true, "flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
+	"podsluchacz": {"ao_strength": 0.65, "body_motion": true, "flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
 		"eyes": true, "eye_off": [0.255, 0.105, 0.057], "eye_r": 0.016, "eye_lamp": true,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
@@ -114,7 +114,7 @@ const SPEC := {
 	# [korzeń, koniec, sztywność, opór, grawitacja, długość końca w m modelu] dla SpringBoneSimulator3D (`_add_springs`). `skirt`: pierścień
 	# `count` łańcuchów dołu szaty `<name>_<i>_1..2` (A6c, `rig_secondary.py` kind `skirt`) z ustawieniami `spring`; `legs`: promień kapsuł
 	# na udach i goleniach [udo, goleń] w m modelu — nogi w kroku odpychają szatę zamiast przez nią przechodzić.
-	"kaplan": {"body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
+	"kaplan": {"ao_strength": 0.45, "body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
 		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
 		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.6,
 		"eye_glow": 0.0, "lamp_glow": 1.4,
@@ -131,7 +131,7 @@ const SPEC := {
 	# (`eye_fade`: moc ∝ `eye_a`, liczona lokalnie od własnego gracza), a przy `mod.a` = 0 ciało jest ukryte — z daleka same oczy
 	# Krok (E4): `tempo` z klipu `zombie_walk` — w pościgu (88 px/s) i podchodzeniu (55 px/s) stopa w podporze stoi; dawny cykl 1,1 s
 	# przy prędkości odniesienia 95 px/s (Stalker nie ma wpisu w DEFS) dawał 64% poślizgu.
-	"stalker": {"body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
+	"stalker": {"ao_strength": 0.6, "body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
 		"eyes": true, "eye_off": [0.141, 0.111, 0.037], "eye_r": 0.012, "eye_lamp": true, "eye_fade": true, "eye_color": [1.0, 0.1, 0.05],
 		"prof": {"lean": 5.0, "lean_walk": 8.0, "hy": 0.42, "hz": 0.62, "stride": 0.28, "windup": "reach", "hunch": 9.0, "crouch": 0.06}, "clips": true, "attack_kind": "grab", "walk_clip": "zombie",
 		"idle": {"breath": 2.8, "tics": ["jerk", "shudder"], "rate": [4.0, 10.0]},
@@ -140,17 +140,17 @@ const SPEC := {
 	# na żółtych oczach z tekstury (skupiska tekseli maski oka → trójkąt UV → punkt w pozie spoczynkowej), Żerca w ciemnych migdałach oczu;
 	# czwarta liczba `eye_off` — środek między oczami w bok od kości (głowy modeli nie leżą na osi kości). Żerca i Trzosek mają `eye_glow` 0:
 	# maska HSV zapalała sznur między udami Żercy i bark Trzoska, więc świecą same kulki (`lamp_glow`).
-	"skoczek": {"flare": 0.58, "fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true,
+	"skoczek": {"ao_strength": 0.4, "flare": 0.58, "fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true,
 		"eyes": true, "eye_off": [0.112, 0.088, 0.049, 0.017], "eye_r": 0.011, "eye_lamp": true},
 	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
-	"zerca": {"flare": 0.52, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+	"zerca": {"ao_strength": 0.4, "flare": 0.52, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
 	# przegląd 0,24–0,45 s z kotwicami `_quad_support` i domkniętą pętlą klipu, `_fix_quad_clips`) przy każdej prędkości — dawne 0,55 s (48 px na cykl) dawało 59% poślizgu
 	# łap i przeskoki kotwic po 35 cm, a krok skracany jak √prędkości poślizg w błocie. Łap nie rozsuwamy jak stóp dwunożnych (`tempo`):
 	# tylne nie sięgają wtedy ziemi.
-	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
+	"trzosek": {"ao_strength": 0.5, "fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
 		"eyes": true, "eye_bone": "tripo__Head_2", "eye_off": [0.225, 0.0, 0.088, 0.016], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
 	# (`DEFORM`), tak jak wypiek `concept/static_tripo_bake.py` — poza z numeru klatki sprite'a 2D (animacja idzie w tempie gry).
@@ -165,14 +165,20 @@ const SPEC := {
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
-	"cma": {"fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true},
+	"cma": {"ao_strength": 0.4, "fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true},
 	# gniazdo: śmierć to wybuch kwasu (NEST_BURST_AT) — kikut z korzeniami dymi do końca `death_dur`, potem zapada się jak zwłoki
-	"nest": {"fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true},
+	"nest": {"ao_strength": 0.45, "fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true},
 	# Żyła: `eye_glow` 0 (ENEMY_POLISH_PLAN.md E2) — maska ciepłych pikseli zapalała pysk, a Żyła nie ma oczu
-	"vein": {"fit": ["height", 66.0], "frame_h": 80.0, "deform": "vein", "clips": true, "death_dur": 1.8, "eye_glow": 0.0},
-	"leech": {"fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "death_dur": 1.4},
+	"vein": {"ao_strength": 0.7, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "vein", "clips": true, "death_dur": 1.8, "eye_glow": 0.0},
+	"leech": {"ao_strength": 0.25, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "death_dur": 1.4},
 }
 
+## AO wrogów w świetle bezpośrednim (ENEMY_POLISH_PLAN.md E6): otoczenie aktorów to tylko ACTOR_AMBIENT 0,09 (`view3d.gd`), więc samo `AO`
+## (tłumi tylko otoczenie) prawie nic nie zmieniało — `AO_LIGHT_AFFECT` przyciemnia wnęki także w snopie latarki i w świetle flary.
+## AO z geometrii wypieka `tools/bake_enemy_ao.py`; SPEC `ao_strength` — część AO, której albedo z generatora jeszcze nie ma (raport narzędzia,
+## zaokrąglony do 0,05; Stalker 0,6 zamiast 1,0 — równo ciemne albedo myli miarę, a pełne AO gasiło wnęki o 44%), `ao_light` nadpisuje stałą.
+## 0,6 jak modele pierwszego planu (`front3d.gd`): przy planowanym 0,35 wnęki ciemniały o 5–14% (5. percentyl), średnio o 1% — niewidocznie.
+const AO_LIGHT := 0.6
 ## Materiał: kolor + normalne + ORM z modelu, bez metaliczności; oczy świecą (maska jak `pack_monsters_hd.py::glow_mask`);
 ## `mod` to modulate sprite'a 2D (błysk trafienia, zapowiedź ataku, przygaszenie śpiącego, przezroczystość Stalkera).
 const SHADER := """
@@ -183,6 +189,8 @@ uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform bool has_normal = false;
 uniform bool has_orm = false;
+uniform float ao_strength = 1.0;       // SPEC `ao_strength`: jaka część AO z ORM ściemnia wnęki (reszta cienia jest już w albedo)
+uniform float ao_light = 0.0;          // AO_LIGHT_AFFECT: wnęki ciemnieją też w świetle bezpośrednim (latarka, flara), AO_LIGHT
 uniform float metallic_factor = 0.0;
 uniform float normal_strength = 1.0;
 uniform vec4 mod = vec4(1.0);
@@ -243,7 +251,8 @@ void fragment() {
 	}
 	if (has_orm) {
 		vec4 o = texture(orm_tex, UV);
-		AO = o.r;
+		AO = mix(1.0, o.r, ao_strength);
+		AO_LIGHT_AFFECT = ao_light;
 		ROUGHNESS = o.g;
 		METALLIC = o.b * metallic_factor;
 	} else {
@@ -2051,8 +2060,6 @@ func _prepare_materials(translucent: bool) -> void:
 	code = code.replace("//VERTEX", String(DEFORM.get(String(_spec.get("deform", "")), "")))
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
-	if kind == "vein":
-		code = code.replace("uniform float flare", "uniform float rough_min = 0.24;\nuniform float flare").replace("ROUGHNESS = o.g;", "ROUGHNESS = max(rough_min, o.g);")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
 	if _spec.get("phase", false):
 		code = code.replace("//PHASEFN", PHASE_FN).replace("//PHASEFRAG", PHASE_FRAG)
@@ -2091,6 +2098,8 @@ func _prepare_materials(translucent: bool) -> void:
 			if orm != null:
 				sm.set_shader_parameter("orm_tex", orm)
 				sm.set_shader_parameter("has_orm", true)
+				sm.set_shader_parameter("ao_strength", float(_spec.get("ao_strength", 1.0)))
+				sm.set_shader_parameter("ao_light", float(_spec.get("ao_light", AO_LIGHT)))
 		_mesh.set_surface_override_material(i, sm)
 		_mats.append(sm)
 		if src != null and String(src.resource_name).begins_with("Plate"):

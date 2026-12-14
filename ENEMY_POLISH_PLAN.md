@@ -57,7 +57,7 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
 | Poślizg stopy **podporowej** w chodzie | Stalker 0,63, Ślepiec 0,74–0,78, Mimik 0,58–0,79, pełzacze 0,68–0,73, Łupacz 0,65 | ≤ 0,15 dwunożni, ≤ 0,20 pełzacze, Łupacz tylko pomiar | E4 |
 | Dwunożni z `body_motion` (kręgosłup, kontrrotacja, barki, nadgarstki) | 2 / 7 (Wołek, Rzeźnik) | 7 / 7 | E5b |
 | Szorstkość Żyły i normalne deformacji `vein`/`leech`/`nest` | `rough = 0,041`, normalne zamrożone | `rough ≈ 0,24–0,45`, obrót `NORMAL`/`TANGENT` | E5a, E6 |
-| AO w ORM i jego wpływ na światło bezpośrednie | 1 / 14 z realnym AO; `AO_LIGHT_AFFECT = 0` | 14 / 14; AO widoczne w snopie latarki | E6 |
+| AO w ORM i jego wpływ na światło bezpośrednie | 1 / 14 z realnym AO; `AO_LIGHT_AFFECT = 0` | 14 / 14 (bez Łupacza 13 / 13); AO widoczne w snopie latarki | E6 |
 | `wolek.glb` (obrazy PNG w środku) | 11,2 MB | ≤ 6,5 MB, mapa normalnych bezstratna | E6 |
 | Otwarte krawędzie siatek Tripo `vein` / `leech` / `skoczek` | 10 815 / 5 806 / 5 368, odłamek za nogą Skoczka | −90%, 0 oderwanych fragmentów | E8 |
 | Koszt rysowania Mimika względem gracza w tym samym stroju | nie mierzono (14 powierzchni, 83 579 trójk.) | nie droższy od gracza (+ kulki oczu) | E8 |
@@ -522,16 +522,16 @@ Każdy etap przebudowujący GLB lub tekstury obowiązkowo przechodzi pełny cykl
 
 ### E6 · AO widoczne w świetle latarki, tekstury Wołka (2 dni)
 
-- [ ] **Wypiek AO:** skrypt Blendera `tools/bake_enemy_ao.py` (CPU Cycles, wzorem wypieku w `enemy_hero_mesh.py`) wypieka
+- [x] **Wypiek AO:** skrypt Blendera `tools/bake_enemy_ao.py` (CPU Cycles, wzorem wypieku w `enemy_hero_mesh.py`) wypieka
   AO geometrii w kanał R tekstury ORM modeli z płaskim AO (0,995–0,998) z pominięciem Łupacza
   i poprawia szorstkość Żyły (0,041 → 0,24–0,45; uniform z E5a wraca
   do wartości neutralnej).
-- [ ] **Bez podwójnego przyciemnienia:** albedo z Meshy/Tripo ma już część wypieczonego cienia — siła AO per model
+- [x] **Bez podwójnego przyciemnienia:** albedo z Meshy/Tripo ma już część wypieczonego cienia — siła AO per model
   (`ao_strength` w SPEC) dobrana z jasności wnęk w albedo.
-- [ ] **AO widoczne w grze:** uniform `ao_light` → `AO_LIGHT_AFFECT` w `SHADER` (start 0,35, strojenie na zrzutach w snopie
+- [x] **AO widoczne w grze:** uniform `ao_light` → `AO_LIGHT_AFFECT` w `SHADER` (start 0,35, strojenie na zrzutach w snopie
   latarki i flary), bo otoczenie aktorów to tylko 0,09 i samo `AO` prawie nic nie zmienia. Wbudowane wyjście shadera,
   bez nowego przebiegu — `test_pipeline_features.gd` PASS.
-- [ ] **Tekstury Wołka ([enemy_hero_mesh.py](prototype/tools/enemy_hero_mesh.py)):** stratnie tylko albedo i ORM (przed
+- [x] **Tekstury Wołka ([enemy_hero_mesh.py](prototype/tools/enemy_hero_mesh.py)):** stratnie tylko albedo i ORM (przed
   eksportem zapisać je jako JPEG 92; eksport `AUTO` zachowa format źródła), mapa normalnych bezstratna (JPEG daje bloki
   w normalnych). Usunąć `wolek_Albedo.png`, `wolek_Normal.png`, `wolek_ORM.png` z `art/enemy3d/`, jeśli po przebudowie
   nic ich nie używa (dziś odwołują się do nich tylko pliki `.import`). Zysk to rozmiar buildu i repo — VRAM kompresuje
@@ -540,6 +540,55 @@ Każdy etap przebudowujący GLB lub tekstury obowiązkowo przechodzi pełny cykl
 **Odbiór E6.** 14/14 modeli z realnym AO; para zrzutów w snopie latarki pokazuje głębsze wnęki bez zgniecionych czerni;
 `wolek.glb` ≤ 6,5 MB, zbliżenie bez artefaktów blokowych; `tex_vram.py --check`, `test_enemy_surface.gd`,
 `audit_enemy_assets.gd`, `test_pipeline_features.gd` PASS; `bench_enemy_motion.gd` bez regresji czasu i VRAM.
+
+**Wynik E6 (1.7.861).** 13 / 13 modeli z realnym AO (bez Łupacza — ORM z nowym modelem w osobnym PR; Mimik to model gracza):
+Wołek ze źródła jak dotąd, 12 pozostałych z [bake_enemy_ao.py](prototype/tools/bake_enemy_ao.py). `wolek.glb` 11,2 → 6,1 MB.
+
+| Rodzaj | R przed | R po (średnia / 5. percentyl) | `ao_strength` | Wnęki w snopie latarki (5. percentyl jasności) |
+|---|---:|---:|---:|---:|
+| `rzeznik` (ciało / tasak) | 0,999 / 1,000 | 0,81 / 0,14 · 0,83 / 0,50 | 0,5 | −7% |
+| `kaplan` | 0,999 | 0,66 / 0,06 | 0,45 | −12% |
+| `slepiec` | 1,000 | 0,77 / 0,21 | 0,5 | −8% |
+| `podsluchacz` | 1,000 | 0,79 / 0,17 | 0,65 | −12% |
+| `stalker` | 1,000 | 0,72 / 0,10 | 0,6 | −18% |
+| `zerca` | 1,000 | 0,83 / 0,28 | 0,4 | −6% |
+| `skoczek` | 0,997 | 0,81 / 0,37 | 0,4 | −4% |
+| `trzosek` | 0,997 | 0,81 / 0,37 | 0,5 | −5% |
+| `cma` | 0,997 | 0,92 / 0,64 | 0,4 | −1% |
+| `nest` | 1,000 | 0,78 / 0,24 | 0,45 | −7% |
+| `vein` | 1,000 | 0,70 / 0,15 | 0,7 | −18% |
+| `leech` | 1,000 | 0,87 / 0,52 | 0,25 | −4% |
+| `wolek` (ze źródła) | 0,82 | 0,81 / 0,69 | 1,0 | −5% |
+
+Różnice od planu:
+- **GLB bez ponownego eksportu.** Narzędzie wypieka AO w Blenderze, ale w pliku podmienia tylko obrazy (ORM = AO, G, B jako JPEG 92,
+  `occlusionTexture` na tę samą teksturę). Eksport z Blendera przeliczyłby siatkę, wagi i klipy po `rig_trellis.py`, `rig_secondary.py`,
+  `retarget_quad.py` i naprawach E1–E3. Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowny JPEG psułby G i B).
+  Po każdej przebudowie GLB wroga trzeba uruchomić narzędzie jeszcze raz (§8).
+- **Dwie strony powierzchni.** 4–22% trójkątów Meshy i Tripo ma normalną do środka ciała. Gra rysuje je od tyłu, a promienie AO
+  wychodziły z nich w ciało, więc te miejsca robiły się czarne. Narzędzie wypieka obie strony i bierze jaśniejszą. Ciemne zostają tylko
+  wewnętrzne warstwy, np. ciało pod szatą Kapłana. Teksele poza wyspami UV dostają AO z najbliższych wysp, żeby z daleka mipy nie ciemniały.
+- **`ao_strength`** wylicza raport narzędzia: AO dokłada tylko tę część ściemnienia wnęk (AO < 0,7), której albedo jeszcze nie ma
+  względem odsłoniętych miejsc (AO > 0,95). Wartości są zaokrąglone do 0,05. U Stalkera równo ciemne albedo myli miarę (wyszło 1,0),
+  a przy pełnym AO wnęki gasły o 44%, więc dostał 0,6.
+- **`AO_LIGHT` 0,6 zamiast 0,35**, tyle samo co modele pierwszego planu (`front3d.gd`). Przy 0,35 wnęki w snopie ciemniały
+  o 5–14% (5. percentyl), a całe modele średnio o 1%, czego w grze nie widać. Przy 1,0 Stalker tracił we wnękach do 44%.
+- **Wołek:** nie przebudowano go z `enemy_hero_mesh.py`, bo pełny wypiek z voxel remesh zmieniłby siatkę po naprawach z 1.7.854.
+  Narzędzie przepisało obrazy: albedo i ORM w JPEG 92, mapę normalnych bezstratnie w WebP (`EXT_texture_webp`, tak jak modele postaci).
+  Z mapą w PNG plik miałby 7,0 MB. Stare `wolek_*.png` usunięto.
+- **Żyła:** G rozciągnięte z percentyli 1–99 na 0,24–0,45 (średnio 0,27). `rough_min` z E5a usunięty z shadera, nie ustawiony na 0.
+
+Pary zrzutów w snopie latarki i flary (studio w ciemności, otoczenie 0,09, kąt 30°) są w lokalnym katalogu `reports/enemy-polish-e6`
+(`pair_torch_*.png`, `pair_flare_*.png`, zbliżenia `zoom_*.png`). Wnęki są głębsze, czernie nie zgniecione, nie ma szwów ani szumu wypieku.
+Regresja (21 testów) przeszła: potoki Forward+, powierzchnia wrogów z nowym raportem AO, audyt assetów (15 rodzajów, 0 błędów), ruch 67 941/0,
+sprężyny, Mimik 3D, zwłoki, zapas nad głową, spoczynek, spoczynek Trzoska, tempo kroku, chód Trzoska, prześwity na pięciu mapach i zamknięcie okna.
+Regresja hosta: wrogowie 527/527, Stalker 17/17, zwłoki 31/31, zwłoki Mimika 27/27, porwanie 7/7, Żyła 64/64, Pijawka 0 błędów.
+`tex_vram.py --check` bez tekstur do poprawy, `bake_enemy_ao.py --check` PASS, drugi przebieg narzędzia pomija wypieczone modele.
+Pomiar na RTX 3080 (Forward+, 1280×720, 14 modeli z siedmiu rodzajów, trzy przebiegi E6 wobec trzech przebiegów E5b z wcześniejszej sesji,
+bez przeplotu). Pamięć wideo 237,78 → 237,78 MiB: Wołek po kompresji VRAM zajmuje tyle samo, mniejszy jest tylko plik (11,2 → 6,1 MB).
+80 wywołań rysowania w obu wersjach, mediana p50 klatki 16,66 → 16,68 ms (synchronizacja pionowa). Mediana p50 pozowania 7,589 → 7,934 ms
+(+4,5%), p95 12,203 → 10,137 ms. E6 nie zmienia kodu pozowania, więc różnicę traktujemy jako rozrzut między sesjami.
+Wyniki w lokalnym katalogu reports/enemy-polish-e6/bench.
 
 ### E7 · Spoczynek, ruch wtórny i przejścia lokomocji (2 dni)
 
@@ -622,6 +671,7 @@ Komendy PowerShell z katalogu głównego `gameon/`. Pierwszy blok tylko po zmian
 
 ```powershell
 # Po zmianie rig_lupacz.py (E3), bake_enemy_ao.py / enemy_hero_mesh.py (E6), rig_secondary.py (E7), prep_enemy3d.py (E8)
+python prototype/tools/bake_enemy_ao.py            # po każdej przebudowie GLB wroga (E6); --check bez zmian
 godot_console --headless --path prototype --import
 python prototype/tools/tex_vram.py
 godot_console --headless --path prototype --import
