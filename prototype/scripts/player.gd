@@ -891,13 +891,14 @@ func view_pos() -> Vector2:
 	return p.lerp(_drag_at, smoothstep(0.0, 1.0, _drag_w))
 
 func _net_pos() -> Vector2:
-	if _net_buf.size() < 2 or is_multiplayer_authority():
+	if _net_buf.is_empty() or is_multiplayer_authority():
 		return global_position
 	var f := Engine.get_process_frames()
 	if f != _net_vf:
 		_net_vf = f
 		var car := _net_carrier()
-		_net_view = _net_at(_net_render_t(Time.get_ticks_usec() / 1e6), car.global_position.x if car != null else NAN)
+		var t := _net_render_t(Time.get_ticks_usec() / 1e6) if _net_buf.size() > 1 else net_t
+		_net_view = _net_at(t, car.global_position.x if car != null else NAN)
 	return _net_view
 
 ## Żerca, który ciągnie postać (tylko obraz; widok 3D obraca go ku ofierze), albo null.
@@ -992,6 +993,10 @@ func _net_render_t(now: float) -> float:
 func _net_at(t: float, car_x := NAN) -> Vector2:
 	var n := _net_buf.size()
 	var last: Array = _net_buf[n - 1]
+	# Po przeniesieniu jest tylko jedna próbka. Także wtedy pasażer jedzie z pokładem,
+	# inaczej przy drugiej paczce nadrabia naraz całą drogę drezyny.
+	if n == 1:
+		return _net_p(last, car_x)
 	if t >= float(last[0]):
 		var lp := _net_p(last, car_x)
 		var v := (lp - _net_p(_net_buf[n - 2], car_x)) / maxf(float(last[0]) - float(_net_buf[n - 2][0]), 0.001)
