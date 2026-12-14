@@ -212,15 +212,38 @@ def body_weights(x,z):
 
 L = V['limb']
 
+def coincident_groups(mesh):
+    """Grupy współpołożonych wierzchołków. Import glTF nie scala szwów UV (każdy bliźniak ma własne krawędzie), tolerancja jak
+    w `enemy_mesh_repair.weld_seams`: 1e-6 rozmiaru siatki. Topologii nie zmieniamy — `weld_seams` przed podziałem na płyty
+    przesunąłby granice `Plate0..2` i maski pancerza."""
+    import numpy as np
+    co = np.array([v.co[:] for v in mesh.vertices])
+    tolerance = max(float(np.ptp(co, axis=0).max()) * 1e-6, 1e-9)
+    _, inverse, counts = np.unique(np.round(co / tolerance).astype(np.int64), axis=0, return_inverse=True, return_counts=True)
+    found = {}
+    for index, key in enumerate(inverse.ravel()):
+        if counts[key] > 1:
+            found.setdefault(int(key), []).append(index)
+    return list(found.values())
+
+# Bliźniaki szwów UV (ENEMY_POLISH_PLAN.md E3): do 1.7.856 `shell_dist` rozchodził się po krawędziach osobno dla każdego bliźniaka,
+# więc dostawały różne wagi łap i szwy `Body` rozjeżdżały się w ruchu (124 szwy > 1 mm, do 118 mm w kontakcie ciosu).
+twins = coincident_groups(body.data)
+print('SEAM twin groups:', len(twins))
+
 shell_dist = None
 if 'shell_fade' in L and shell_vertices:
     # Odległość po krawędziach siatki od skorupy (jednostki źródła): skóra tuż pod krawędzią płyt idzie z tułowiem jak skorupa, a łapa
     # przejmuje ją dopiero w `shell_fade` — do 1.7.851 krawędź skorupy nad ramieniem graniczyła ze skórą ramienia i w chodzie
-    # rozciągała się z 8 do ponad 100 mm (bark za przednią łapą), w kopaniu do 160 mm.
+    # rozciągała się z 8 do ponad 100 mm (bark za przednią łapą), w kopaniu do 160 mm. Bliźniaki szwów łączą krawędzie zerowej
+    # długości, więc odległość przechodzi przez szew.
     import numpy as np
     co = np.array([v.co[:] for v in body.data.vertices]) / UNIT
     ed = np.array([e.vertices[:] for e in body.data.edges])
     length = np.linalg.norm(co[ed[:, 0]] - co[ed[:, 1]], axis=1)
+    welds = np.array([(group[0], other) for group in twins for other in group[1:]], dtype=ed.dtype).reshape(-1, 2)
+    ed = np.concatenate([ed, welds])
+    length = np.concatenate([length, np.zeros(len(welds))])
     shell_dist = np.full(len(co), np.inf)
     shell_dist[list(shell_vertices)] = 0.0
     for _ in range(200):
@@ -241,6 +264,7 @@ def limb_split(points, p, k):
     total = sum(inv)
     return tuple(v / total for v in inv)
 
+final={}
 for vertex in body.data.vertices:
     x,y,z=vertex.co / UNIT
     side='R' if y<0 else 'L'
@@ -279,8 +303,21 @@ for vertex in body.data.vertices:
             weights[n+'.'+side]=influence*w
     keep=sorted([(v,k) for k,v in weights.items() if v>.00001], reverse=True)[:4]
     total=sum(v for v,k in keep)
+    final[vertex.index]={k:v/total for v,k in keep}
+
+# Bliźniaki szwów dostają średnią swoich wag, potem jak `normalize_weights`: najwyżej 4 wpływy, suma 1.
+for group in twins:
+    mean={}
+    for index in group:
+        for k,v in final[index].items():
+            mean[k]=mean.get(k,0.0)+v/len(group)
+    for index in group:
+        final[index]=mean
+for index,weights in final.items():
+    keep=sorted([(v,k) for k,v in weights.items() if v>.00001], reverse=True)[:4]
+    total=sum(v for v,k in keep)
     for v,k in keep:
-        groups[k].add([vertex.index],v/total,'REPLACE')
+        groups[k].add([index],v/total,'REPLACE')
 
 # Dopasowanie dwukościowe trzyma palce na podłożu w podporze i zachowuje długość łapy.
 rest = {k:skel.bones[k].matrix_local.copy() for k in parts}

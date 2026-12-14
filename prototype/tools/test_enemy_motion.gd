@@ -1042,7 +1042,7 @@ func wolek_audit() -> void:
 ## Audyty planu ENEMY_POLISH_PLAN.md (E0). Do etapu, który naprawia dany błąd, tylko raportują (wiersz „TODO enemy polish”, bez FAIL);
 ## etap naprawy przestawia swój klucz na `true` i od tej chwili audyt jest zwykłą asercją: E1 — `crawler`, `floor`; E2 — `stalker_eyes`,
 ## `glow`; E3 — `overshoot`; E4 — `slip`.
-const POLISH_ENFORCE := {"crawler": true, "floor": true, "stalker_eyes": true, "glow": true, "overshoot": false, "slip": false}
+const POLISH_ENFORCE := {"crawler": true, "floor": true, "stalker_eyes": true, "glow": true, "overshoot": true, "slip": false}
 ## Kanały `Motion.KEYS` w stopniach; pozostałe to ułamki wysokości bioder (`hR`, `drop`, `shift` …) albo wagi bez jednostki (`claw`, `head`).
 const ANGLE_CHANNELS := ["arch", "arm", "chest_yaw", "lean", "leg", "pelvis_yaw", "pitch", "roll", "wing", "wristL", "wristR"]
 var polish_todo := {}
