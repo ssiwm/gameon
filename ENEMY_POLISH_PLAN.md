@@ -458,23 +458,28 @@ Wynik E4 (1.7.858): `slip` jest asercją (`POLISH_ENFORCE`) dla wszystkich poza 
 
 ### E5a · Czytelność w walce, reakcje i shadery (2 dni)
 
-- [ ] **`flare` w zapowiedzi** dla `podsluchacz`, `slepiec`, `zerca`, `skoczek`; u `stalker` subtelny akcent (oczy
+- [x] **`flare` w zapowiedzi** dla `podsluchacz`, `slepiec`, `zerca`, `skoczek`; u `stalker` subtelny akcent (oczy
   z E2 robią główną robotę).
-- [ ] **`alert` Ślepca:** dziś `alert` podbija tylko `eye_glow` (`enemy3d.gd:2076–2078`), a Ślepiec ma `eye_glow = 0`.
+- [x] **`alert` Ślepca:** dziś `alert` podbija tylko `eye_glow` (`enemy3d.gd:2076–2078`), a Ślepiec ma `eye_glow = 0`.
   Dodać warstwę pozy: szarpnięcie i przekrzywienie głowy ku hałasowi, uniesione barki, rozczapierzone pazury przed szarżą.
-- [ ] **Sprężyna trafienia:** dopisać `wolek` (słabszy `clip_amp` — pancerz; `WOLEK_PLAN.md` zostawił to do sprawdzenia),
+- [x] **Sprężyna trafienia:** dopisać `wolek` (słabszy `clip_amp` — pancerz; `WOLEK_PLAN.md` zostawił to do sprawdzenia),
   `skoczek` i `zerca` (nakładka na biodra, kręgosłup i głowę) do `HIT_SPRING_KINDS`; seria strzałów bez gubienia.
-- [ ] **`IdleLife` pełzaczy:** oddech `Spine2`, tiki głowy i barków, nasłuch `_apply_heed` w `_pose_crawler`.
-- [ ] **Normalne deformacji:** w `DEFORM["leech"]`, `DEFORM["vein"]` i `DEFORM["nest"]` aktualizować `NORMAL`, `TANGENT`
+- [x] **`IdleLife` pełzaczy:** oddech `Spine2`, tiki głowy i barków, nasłuch `_apply_heed` w `_pose_crawler`.
+- [x] **Normalne deformacji:** w `DEFORM["leech"]`, `DEFORM["vein"]` i `DEFORM["nest"]` aktualizować `NORMAL`, `TANGENT`
   i `BINORMAL` (analitycznie dla zgięcia i `yaw` Pijawki, z gradientu przesunięcia szczęki Żyły i płatów gniazda) —
   wzorem `DEFORM["cma"]`.
-- [ ] **Szorstkość Żyły:** uniform minimalnej szorstkości (`rough_min ≈ 0,24`) od razu; tekstura poprawiona w E6.
-- [ ] **`MORPH_SHADER` Mimika:** desaturacja i przyciemnienie tkaniny, wyraźne ciemne żyły i wilgotny połysk skóry
+- [x] **Szorstkość Żyły:** uniform minimalnej szorstkości (`rough_min ≈ 0,24`) od razu; tekstura poprawiona w E6.
+- [x] **`MORPH_SHADER` Mimika:** desaturacja i przyciemnienie tkaniny, wyraźne ciemne żyły i wilgotny połysk skóry
   zamiast mlecznej warstwy `ALPHA = 0,38`.
 
 **Odbiór E5a.** `test_pipeline_features.gd` PASS (zero nowych wariantów Forward+); `--veintest`, `--leechtest`,
 `test_idle_life.gd`, `test_enemy_springs.gd`, `test_enemy_motion.gd` PASS; stykówka w ciemności: każdy wróg czytelny
 w zapowiedzi.
+
+**Wynik E5a (1.7.859).** Obwódka pięciu atakujących, nasłuch Ślepca, oddech pełzaczy, reakcje Wołka, Skoczka i Żercy, oświetlenie deformowanych modeli i przemiana Mimika. Łupacz poza zakresem.
+Na skórze Mimika zostaje połysk i sieć żył, a tkanina traci kolor bez dodatkowego przebiegu renderowania.
+Dla wszystkich trzech deformacji zastosowano wspólne różnice kierunkowe po stycznej i dwustycznej (także dla zgięcia i obrotu Pijawki). Koszt to trzy próbki funkcji na wierzchołek. Nie zmieniono czasów AI.
+Test ruchu 57 671/0, testy materiałów Mimika, sprężyn, spoczynku, prześwitów i wariantów potoków PASS. Plansze Forward+ w lokalnym raporcie enemy-e5/a2.
 
 ### E5b · `body_motion` wszystkich dwunożnych i choreografia ciosów (3–4 dni)
 

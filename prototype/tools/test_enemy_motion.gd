@@ -1370,7 +1370,28 @@ func false_glow() -> void:
 		var glow := float(Enemy.SPEC[kind].get("eye_glow", 1.4))
 		polish("glow", "%s HSV eye mask off (eye_glow=%.2f)" % [kind, glow], glow == 0.0)
 
+func combat_cues() -> void:
+	for kind in ["slepiec", "podsluchacz", "stalker", "zerca", "skoczek"]:
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		check(kind + " cue setup", e.setup(kind))
+		e.pose(0.016, "idle", false, Color.WHITE)
+		check(kind + " no idle flare", is_zero_approx(float(e.get("_flare"))))
+		if kind == "slepiec":
+			for frame in 8:
+				e.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, true)
+			check("slepiec alert", float(e.get("_alert_w")) > 0.95)
+		for frame in 30:
+			e.motion_context({"winding": true, "windup_duration": 0.5, "windup_remaining": (30 - frame) / 60.0, "grounded": true})
+			e.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+			if frame == 10:
+				check(kind + " no early flare", is_zero_approx(float(e.get("_flare"))))
+		check(kind + " cue near contact", float(e.get("_flare")) > 0.15)
+		check(kind + " alert released", is_zero_approx(float(e.get("_alert_w"))))
+		e.free()
+
 func polish_audits() -> void:
+	combat_cues()
 	crawler_audit()
 	stun_and_quad_floor()
 	motion_overshoot()
