@@ -7,8 +7,11 @@ const Enemy := preload("res://scripts/enemy3d.gd")
 ## (`_skin_gap`), wagi i dolne nogi sprawdzane jak u Wołka.
 const BUDGET := {"wolek": 0, "rzeznik": -1}
 const TRIANGLES := {"wolek": [35000, 40000], "rzeznik": [30000, 40000]}
+## Szwy `Body` Łupacza (`_lupacz_seams`): do etapu E3 ENEMY_POLISH_PLAN.md tylko raport, potem asercja ≤ 1 mm.
+const LUPACZ_SEAMS_ENFORCE := false
 var failures := 0
 var report: Dictionary = {}
+var broken_seams := 0
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -99,6 +102,7 @@ func _topology(mi: MeshInstance3D, kind: String) -> Array:
 	report[kind] = {"triangles": triangles, "boundary_edges": boundary, "body_boundary_edges": body_boundary, "nonmanifold_body_edges": nonmanifold_body, "seam_groups": seams.size(), "lower_leg_hand_weight_max": lower_hand, "poses": {}}
 	return seams
 
+## Największy rozjazd bliźniaczych wierzchołków szwu po skinningu (m); `broken_seams` — liczba grup szwu z rozjazdem > 1 mm.
 func _skin_gap(mi: MeshInstance3D, seams: Array) -> float:
 	var sk: Skeleton3D = mi.get_node(mi.skeleton)
 	var transforms: Array[Transform3D] = []
@@ -107,7 +111,9 @@ func _skin_gap(mi: MeshInstance3D, seams: Array) -> float:
 		if mi.skin.get_bind_name(bind) != &"": bone = sk.find_bone(mi.skin.get_bind_name(bind))
 		transforms.append(sk.global_transform * sk.get_bone_global_pose(bone) * mi.skin.get_bind_pose(bind))
 	var maximum := 0.0
+	broken_seams = 0
 	for seam in seams:
+		var group := 0.0
 		var arrays: Array = seam[0]
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
@@ -121,8 +127,63 @@ func _skin_gap(mi: MeshInstance3D, seams: Array) -> float:
 				var at := index * per + influence
 				position += (transforms[bones[at]] * vertices[index]) * weights[at]
 			if n == 0: reference = position
-			else: maximum = maxf(maximum, reference.distance_to(position))
+			else: group = maxf(group, reference.distance_to(position))
+		maximum = maxf(maximum, group)
+		if group > 0.001: broken_seams += 1
 	return maximum
+
+## Szwy UV `Body` Łupacza (ENEMY_POLISH_PLAN.md E3): import glTF w `rig_lupacz.py` zostawia zdublowane wierzchołki szwów, a `shell_dist`
+## rozchodzi się po krawędziach siatki, więc bliźniaki dostają różne wagi łap i rozjeżdżają się w ruchu (do ~118 mm w kontakcie).
+## Do E3 tylko raport (`TODO enemy surface`, bez FAIL); E3 przestawia `LUPACZ_SEAMS_ENFORCE` i od tej chwili to asercja ≤ 1 mm.
+func _lupacz_seams() -> void:
+	var e := Enemy.new()
+	root.add_child(e)
+	check("lupacz seams setup", e.setup("lupacz"))
+	var mi: MeshInstance3D = e.get("_mesh")
+	var seams: Array = []
+	for surface in mi.mesh.get_surface_count():
+		var source := mi.mesh.surface_get_material(surface)
+		if source == null or String(source.resource_name) != "Body": continue
+		var arrays := mi.mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var groups: Dictionary = {}
+		for i in vertices.size():
+			var key := Vector3i((vertices[i] * 100000.0).round())
+			if not groups.has(key): groups[key] = []
+			groups[key].append(i)
+		for group in groups.values():
+			if group.size() > 1: seams.append([arrays, group])
+	check("lupacz Body UV seams present", seams.size() > 100)
+	var poses := {}
+	# lambda w GDScript przechwytuje zmienne lokalne przez wartość — wyniki zbiera słownik
+	var stats := {"worst": 0.0, "pose": "", "broken": 0}
+	_pose_stages(e, func(name: String) -> void:
+		var gap := _skin_gap(mi, seams)
+		poses[name] = gap
+		if not is_finite(gap) or gap >= float(stats.worst):
+			stats.worst = gap
+			stats.pose = name
+		stats.broken = maxi(int(stats.broken), broken_seams))
+	var worst: float = stats.worst
+	var worst_pose: String = stats.pose
+	var broken: int = stats.broken
+	if not is_finite(worst) or worst > 0.001:
+		if LUPACZ_SEAMS_ENFORCE: check("lupacz Body seam gap <= 1 mm (worst %.1f mm at %s)" % [worst * 1000.0, worst_pose], false)
+		else: print("TODO enemy surface [lupacz]: Body seam gap %.1f mm at %s, %d seam groups > 1 mm (E3: <= 1 mm)" % [worst * 1000.0, worst_pose, broken])
+	report["lupacz_seams"] = {"seam_groups": seams.size(), "worst_mm": worst * 1000.0, "worst_pose": worst_pose, "groups_over_1mm": broken,
+		"enforced": LUPACZ_SEAMS_ENFORCE, "poses": poses}
+	e.free()
+
+## Etapy ruchu do pomiaru szwów (30/60/120 FPS): spoczynek, chód, zapowiedź, pierwsza klatka kontaktu i powrót; `measure(nazwa)`
+## po każdym etapie.
+func _pose_stages(e: Node3D, measure: Callable) -> void:
+	for fps in [30, 60, 120]:
+		for stage in ["idle", "walk", "windup", "contact", "recovery"]:
+			if stage == "contact": e.trigger("attack")
+			for frame in (1 if stage == "contact" else fps):
+				e.motion_context({"grounded": true, "horizontal_speed": 1.0, "winding": stage == "windup", "windup_remaining": 0.5, "windup_duration": 0.5})
+				e.pose(1.0 / fps, "walk" if stage == "walk" else ("windup" if stage == "windup" else "idle"), false, Color.WHITE)
+			measure.call("%s/%d" % [stage, fps])
 
 ## Łupacz (rig_lupacz.py, 1.7.853): podbrzusze między łapami idzie z tułowiem, a dłoń przed nadgarstkiem z kością dłoni. Do 1.7.851
 ## wierzchołki brzucha przy osi miały do 100% wagi kości łap (w chodzie, ataku i kuli skóra ciągnęła się za łapami w błony), a część
@@ -182,18 +243,13 @@ func _run() -> void:
 		check(kind + " setup", e.setup(kind))
 		var mi: MeshInstance3D = e.get("_mesh")
 		var seams := _topology(mi, kind)
-		for fps in [30, 60, 120]:
-			for stage in ["idle", "walk", "windup", "contact", "recovery"]:
-				if stage == "contact": e.trigger("attack")
-				for frame in (1 if stage == "contact" else fps):
-					e.motion_context({"grounded": true, "horizontal_speed": 1.0, "winding": stage == "windup", "windup_remaining": 0.5, "windup_duration": 0.5})
-					e.pose(1.0 / fps, "walk" if stage == "walk" else ("windup" if stage == "windup" else "idle"), false, Color.WHITE)
-				var gap := _skin_gap(mi, seams)
-				var name := "%s/%d" % [stage, fps]
-				report[kind].poses[name] = gap
-				check(kind + " " + name + " seam gap <= 1 mm", is_finite(gap) and gap <= 0.001)
+		_pose_stages(e, func(name: String) -> void:
+			var gap := _skin_gap(mi, seams)
+			report[kind].poses[name] = gap
+			check(kind + " " + name + " seam gap <= 1 mm", is_finite(gap) and gap <= 0.001))
 		e.free()
 	_lupacz_skin()
+	_lupacz_seams()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--report="):
 			var file := FileAccess.open(arg.substr(9), FileAccess.WRITE)

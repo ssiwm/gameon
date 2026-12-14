@@ -82,7 +82,8 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
    `StandardMaterial3D` — a gracze mają na każdej siatce shader palety `Char3D` z `grime` (`char3d.gd:977–998`).
    Przebrany różni się więc od gracza materiałem, a plecak dodatkowo świeci chłodną sylwetką.
 6. **Splajny.** 14 klipów ma interpolację kubiczną bez ograniczenia; istotne przestrzelenia to tylko `summon`, `pounce`,
-   `dive`, `morph`, w pozostałych ≤ 1,2° i ≤ 0,09 H.
+   `dive`, `morph`, w pozostałych ≤ 1,2° i ≤ 0,09 H. Audyt E0 (zakres kluczy z `Motion.KEYS`) dokłada kanał `head`
+   (waga głowy, bez jednostki): `summon` −0,33, `grab_hold` +0,32, `jab` +0,21 poza zakresem 0…1,3.
 7. **Szwy Łupacza.** Import glTF w [rig_lupacz.py](prototype/tools/rig_lupacz.py) zostawia zdublowane wierzchołki na szwach
    UV, a `shell_dist` (linie 220–231) rozchodzi się po krawędziach siatki — bliźniaki dostają różne wagi łapy.
 8. **Krok.** Faza kroku liczy się z przebytej drogi, a `cycle_px = reference × cycle` (`enemy3d.gd:2097–2106`): brak
@@ -133,8 +134,8 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
 
 ### E0 · Regresje i stykówki odbioru (1 dzień)
 
-- [ ] [test_enemy_motion.gd](prototype/tools/test_enemy_motion.gd) — nowe audyty (asercje włączane razem z etapem, który
-  naprawia dany błąd, żeby nie łamać CI):
+- [x] [test_enemy_motion.gd](prototype/tools/test_enemy_motion.gd) — nowe audyty (asercje włączane razem z etapem, który
+  naprawia dany błąd, żeby nie łamać CI; przełącznik `POLISH_ENFORCE`, do tego czasu wiersze `TODO enemy polish`):
   - `crawler_audit()`: Skoczek i Żerca przy 30/60/120 FPS — dłoń względem barku (oś X szkieletu, przód +) w kontakcie
     i w locie ≥ +0,30 m; w zapowiedzi dłonie na gruncie i najniższa skóra ≥ −0,015 m; w śmierci najniższa skóra
     ≥ −0,025 m i oś grzbietu skierowana w dół;
@@ -145,14 +146,25 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
   - `gait_slip_all()`: poślizg stopy podporowej przy prędkościach z `DEFS` (Stalker: `HUNT_SPEED` 88 i `LURK_SPEED` 55,
     Ślepiec także 168 px/s szarży); w klipie `zombie_walk` wleczona stopa raportowana osobno, bez progu;
   - `stalker_eyes()`: jasność oczu 0,18 do 260 px, 0,06 dalej, 1,0 w zapowiedzi; ciało niewidoczne powyżej 160 px.
-- [ ] [test_enemy_surface.gd](prototype/tools/test_enemy_surface.gd): dopisać `lupacz` do `BUDGET` (−1, bez budżetu
-  otwartych krawędzi) — `_skin_gap ≤ 1 mm` na `Body` w chodzie, zapowiedzi, kontakcie i powrocie.
-- [ ] [test_mimic3d.gd](prototype/tools/test_mimic3d.gd): wszystkie widoczne siatki (poza kartami brwi/rzęs, oczami
-  i bronią `carry`) w `_mats`; w przebraniu `sil = 0` i ta sama ścieżka materiału co postać gracza; po demaskacji `sil > 0`.
-- [ ] Stykówki: rozszerzyć istniejące [shot_motion_review.gd](prototype/tools/shot_motion_review.gd) o tryb `--audit`
-  (4 plansze: lineup, zapowiedź w ciemności, defekty z półprzezroczystą podłogą, profil idle/walk/windup/contact) zamiast
-  nowego skryptu; punkt odniesienia „przed” zapisać poza repo (`C:/deadair87/reports/enemy-polish-before/`).
-- [ ] Opisy nowych audytów w [CLAUDE.md](CLAUDE.md) i [TESTS.md](prototype/TESTS.md).
+    Kontrakt dla E2: statyczne `stalker.gd eye_alpha(odległość, polowanie, zapowiedź)`, `eye_a` w `motion_context`,
+    moc oczu = `emission_energy_multiplier × albedo_color.a` proporcjonalna do `eye_a`, siatki ciała `visible = false`;
+  - `false_glow()` (klucz `glow`, E2): `eye_glow = 0` u Kapłana, Żercy, Żyły i Trzoska.
+  - `gait_slip_all()` liczy przy 60 FPS — niezależność kroku od FPS pilnuje istniejąca pętla fazy (30/60/120).
+- [x] [test_enemy_surface.gd](prototype/tools/test_enemy_surface.gd): osobny `_lupacz_seams()` zamiast wpisu w `BUDGET`
+  (`_topology` sprawdza rzeczy dwunożnych: dłonie w nogach, 2 powierzchnie, albedo 2k) — `_skin_gap ≤ 1 mm` na `Body`
+  w spoczynku, chodzie, zapowiedzi, kontakcie i powrocie; do E3 raport (`LUPACZ_SEAMS_ENFORCE`).
+- [x] [test_mimic3d.gd](prototype/tools/test_mimic3d.gd): wszystkie widoczne siatki (poza kartami brwi/rzęs, oczami
+  i bronią `carry`) w `_mats`; w przebraniu `sil = 0` i ta sama ścieżka materiału co postać gracza; po demaskacji `sil > 0`
+  (do E2 raport, `POLISH_E2`).
+- [x] Stykówki: tryb `--audit` w [shot_enemy_motion.gd](prototype/tools/shot_enemy_motion.gd) (4 plansze: lineup,
+  zapowiedź w ciemności, defekty z półprzezroczystą podłogą, profil idle/walk/windup/contact) — zamiast
+  `shot_motion_review.gd`, który filmuje postać gracza, a atlas wrogów miał już komórki ze studiem; punkt odniesienia
+  „przed” poza repo (`C:/deadair87/reports/enemy-polish-before/`).
+- [x] Opisy nowych audytów w [CLAUDE.md](CLAUDE.md) i [TESTS.md](prototype/TESTS.md).
+
+Wynik E0 (1.7.854): `crawler` 12, `floor` 4, `stalker_eyes` 4, `glow` 4, `overshoot` 14, `slip` 11 otwartych pozycji,
+szwy `Body` Łupacza 117,9 mm (124 grupy), Mimik 0/5 powierzchni z materiałem gracza i 0/3 w `_mats` po przemianie —
+zgodnie z §2; czas `test_enemy_motion.gd` bez zmian (~33 s lokalnie).
 
 **Odbiór E0.** Narzędzia odtwarzają defekty z §2 w < 20 s na plik testu (budżet CI `timeout 120`), bez zmian zachowania gry.
 
@@ -208,6 +220,11 @@ u pełzaczy, martwe pełzacze leżą grzbietem do gruntu, zero przenikania; `--d
     i użyć jej w `Enemy3D` z paletą udawanego kolegi zamiast surowego `StandardMaterial3D` i shadera `Enemy3D` na plecaku;
     `sil = 0`. Po demaskacji płynne przejście (`1 − _disguise_w`) do shadera `Enemy3D` z `sil` i `flare`;
     `MORPH_SHADER` dalej nad nim.
+  - `morph_overlay` podmienia materiał powierzchni na kopię (`base.duplicate()` z nakładką w `next_pass`,
+    `enemy3d.gd:4094–4102`) — po przemianie materiał wypadłby z `_mats` nawet po rozszerzeniu listy; nakładkę wieszać
+    w `next_pass` materiału z `_mats` (E0: 0/3 powierzchni w `_mats` po przemianie). Zwolnienie odsłoniętego Mimika
+    w trybie headless loguje `material_get_instance_shader_parameters: Parameter "material" is null` — sprawdzić przy
+    przebudowie materiałów.
   - Kontrola: zrzut przebranego Mimika obok gracza w tym samym stroju ([shot_sleep3d.gd](prototype/tools/shot_sleep3d.gd)
     `--disguise`, [shot_mimic_morph.gd](prototype/tools/shot_mimic_morph.gd)) w snopie latarki i w ciemności — bez
     różnic poza celowymi sygnałami (`eye_shine`); `test_corpses.gd`, `--mimiccorpsetest`.
@@ -253,9 +270,10 @@ PASS; test sieciowy ENet (`test_enemy_motion_proxy.py` + `test_enemy_motion_netw
 - [ ] **Pełzacze:** w `_pose_crawler` długość kroku IK z `cycle_px` (droga ciała na cykl, ograniczona zasięgiem kończyn)
   z liniową fazą podparcia i kotwicami jak w `_heavy_gait`, zamiast stałych 0,20 m modelu. Cel ≤ 0,20.
 - [ ] **Łupacz:** `SPEC.lupacz.cycle` z drogi łapy klipu `walk` w `rig_lupacz.py` (dziś 0,38 s daje 65% poślizgu).
+- [ ] **Rzeźnik:** 0,17 przy 60 px/s (E0, lewa stopa) — `cycle` klipu `human` tak, by zejść ≤ 0,15.
 - [ ] **Trzosek:** zwalnianie kotwic `_foot_locks` przy przejściu stęp ↔ galop — bez skoków > 5 cm (dziś 35–37 cm).
 
-**Odbiór E4.** `gait_slip_all()` PASS przy 30/60/120 FPS; wyraźna różnica marsz ↔ szarża Ślepca i marsz ↔ pościg
+**Odbiór E4.** `gait_slip_all()` PASS (60 FPS, faza kroku przy 30/60/120 FPS jak dziś); wyraźna różnica marsz ↔ szarża Ślepca i marsz ↔ pościg
 Mimika; przebrany Mimik biegnie jak gracz; `test_gait_speed.gd`, `test_quad_gait.gd`, `test_enemy_motion.gd` PASS;
 test sieciowy ENet (tempo u klienta i obserwatora).
 

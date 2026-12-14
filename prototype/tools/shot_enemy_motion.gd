@@ -4,9 +4,34 @@ extends SceneTree
 ## [--wolek] — pełna sekwencja przeglądu Wołka (profil + ¾, sen → chód → smash → rzuty → szarża → ogłuszenie → trafienie → śmierć).
 ## [--deathhit=front|back] — zabójcze trafienie z przodu / z tyłu (enemy3d.gd `die`); [--deathrun] — przed śmiercią bieg do przodu.
 ## Każda komórka ma własną skalę kamery; atlas nie porównuje wzrostu gatunków.
+## [--audit] — zamiast filmu 4 plansze odbioru ENEMY_POLISH_PLAN.md (E0): `audit_1_lineup.png` (15 rodzajów w studiu),
+## `audit_2_dark_windup.png` (zapowiedź w ciemności — oczy i żar), `audit_3_defects.png` (przypadki z §2 na półprzezroczystej podłodze)
+## i `audit_4_profile.png` (profil z kamery gry: idle / walk / windup / contact). Okno — tylko z `override.cfg` QA.
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Defs := preload("res://scripts/enemy_defs.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
+## Przypadki planszy defektów: [rodzaj, poza, kąt kamery, ciemno, szklana podłoga, podpis].
+const AUDIT_DEFECTS := [
+	["rzeznik", "stun", 12.0, false, true, "rzeznik stun: dlonie i tasak"],
+	["skoczek", "windup", 10.0, false, true, "skoczek windup: podparcie"],
+	["skoczek", "contact", 0.0, false, false, "skoczek pounce: rece w przod?"],
+	["skoczek", "death_end", 12.0, false, true, "skoczek smierc: grzbiet"],
+	["zerca", "windup", 10.0, false, true, "zerca windup: podparcie"],
+	["zerca", "contact", 0.0, false, false, "zerca snatch: rece w przod?"],
+	["zerca", "death_end", 12.0, false, true, "zerca smierc: grzbiet"],
+	["trzosek", "death_end", 18.0, false, true, "trzosek smierc: podloga"],
+	["lupacz", "contact", 42.0, false, false, "lupacz kontakt: szwy Body"],
+	["mimik", "disguised", 22.0, true, false, "mimik przebrany: sylwetka"],
+	["stalker", "far", 8.0, true, false, "stalker > 160 px: same oczy"],
+	["kaplan", "windup", 24.0, true, false, "kaplan w mroku: falszywy zar"],
+]
+const AUDIT_PROFILE := ["wolek", "rzeznik", "slepiec", "kaplan", "stalker", "mimik", "skoczek", "zerca"]
+var audit := false
+var _audit_sheet := -1
+var _audit_wait := 0
+var _audit_cols := 5
+var _audit_size := Vector2i(320, 340)
+var _audit_file := ""
 var cells: Array = []
 var frame := 0
 var count := 240
@@ -36,6 +61,7 @@ func _initialize() -> void:
 			cell_size = Vector2i(512, 544)
 			columns = 2
 			count = 430
+		if arg == "--audit": audit = true
 	for kind in kinds:
 		if not Enemy.SPEC.has(kind):
 			push_error("Unknown enemy kind: " + str(kind))
@@ -46,6 +72,9 @@ func _initialize() -> void:
 	if mkdir_error != OK or not DirAccess.dir_exists_absolute(directory):
 		push_error("FAIL enemy motion render: output directory error=" + str(mkdir_error))
 		quit(1)
+		return
+	if audit:
+		RenderingServer.frame_post_draw.connect(_audit_capture)          # pierwsza plansza w `_process`: pozy wymagają węzłów w drzewie
 		return
 	RenderingServer.frame_post_draw.connect(_capture)
 	for i in kinds.size():
@@ -95,6 +124,10 @@ func _initialize() -> void:
 		cells.append([vp, e, kinds[i], cam, h, label, floor_mesh])
 
 func _process(_dt: float) -> bool:
+	if audit:
+		if _audit_sheet < 0: _audit_setup(0)
+		else: _audit_wait += 1
+		return false
 	frame += 1
 	var time := frame / 60.0
 	if wolek_seq:
@@ -236,3 +269,172 @@ func _capture() -> void:
 		if frame / 2 >= count:
 			print("PASS enemy motion render: ", count, " frames, ", cells.size(), " kinds")
 			quit()
+
+# ---------------------------------------------------------------- --audit: plansze odbioru ENEMY_POLISH_PLAN.md
+
+## Studio komórki: jasne (jak film) albo ciemne (otoczenie aktorów w grze ~0,09, słaby księżyc); szklana podłoga pokazuje przenikanie.
+func _audit_cell(dark: bool, glass: bool) -> Array:
+	var vp := SubViewport.new()
+	vp.size = _audit_size
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_2X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(vp)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.02, 0.025, 0.035) if dark else Color(0.19, 0.21, 0.24)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.75, 0.82, 1.0) if dark else Color.WHITE
+	env.ambient_light_energy = 0.09 if dark else 0.7
+	var we := WorldEnvironment.new()
+	we.environment = env
+	vp.add_child(we)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-45, -25, 0)
+	light.light_energy = 0.12 if dark else 1.3
+	light.shadow_enabled = not dark
+	vp.add_child(light)
+	var floor_mesh := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(20, 0.04, 20)
+	floor_mesh.mesh = box
+	floor_mesh.position.y = -0.02
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.35, 0.45, 0.55, 0.45) if glass else (Color(0.06, 0.065, 0.07) if dark else Color(0.28, 0.29, 0.31))
+	if glass: mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	floor_mesh.material_override = mat
+	vp.add_child(floor_mesh)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	vp.add_child(cam)
+	cam.current = true
+	var label := Label.new()
+	label.position = Vector2(8, _audit_size.y - 28)
+	label.add_theme_font_size_override("font_size", 15)
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.add_theme_constant_override("outline_size", 3)
+	vp.add_child(label)
+	cells.append([vp])
+	return [vp, cam, label]
+
+## Wróg w komórce w pozie `preset`, kadr z kąta `deg` (0 — profil jak kamera gry), podpis pod spodem.
+func _audit_enemy(kind: String, preset: String, deg: float, dark: bool, glass: bool, caption: String) -> void:
+	var cell := _audit_cell(dark, glass)
+	var e := Enemy.new()
+	e.life_seed = 42
+	(cell[0] as SubViewport).add_child(e)
+	if not e.setup(kind, kind == "stalker"): push_error("setup " + kind)
+	_audit_pose(e, kind, preset)
+	# kadr z obrysu pozy (siatki w świecie + kości szkieletu), z podłogą pod spodem — zamach i przewrót nie wychodzą poza komórkę
+	var box := AABB(e.global_position, Vector3.ZERO)
+	for node in e.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh != null and mi.is_visible_in_tree(): box = box.merge(mi.global_transform * mi.get_aabb())
+	var sk: Skeleton3D = e.get("_sk")
+	if sk != null:
+		for bone in sk.get_bone_count(): box = box.expand(sk.global_transform * sk.get_bone_global_pose(bone).origin)
+	box = box.expand(Vector3(box.position.x, minf(box.position.y, -0.05), box.position.z))
+	var cam: Camera3D = cell[1]
+	var aspect := float(_audit_size.y) / float(_audit_size.x)
+	cam.size = maxf(maxf(box.size.y, maxf(box.size.x, box.size.z) * aspect) * 1.25, 0.5)
+	var radians := deg_to_rad(deg)
+	var center := box.get_center()
+	var reach := box.size.length() + 2.0
+	cam.look_at_from_position(center + Vector3(sin(radians), 0.25, cos(radians)).normalized() * reach, center)
+	(cell[2] as Label).text = caption if caption != "" else "%s | %s" % [kind, preset]
+
+func _audit_pose(e: Node3D, kind: String, preset: String) -> void:
+	var dt := 1.0 / 60.0
+	var speed := float((Defs.DEFS.get(kind, {}) as Dictionary).get("speed", 95.0))
+	var base := {"grounded": true}
+	if kind == "mimik" and preset != "disguised": base = {"grounded": true, "disguised": false, "since_reveal": 5.0}
+	var special := {"vein": "spit", "leech": "strike", "nest": "open"}
+	match preset:
+		"idle", "disguised":
+			if preset == "disguised": base = {"grounded": true, "disguised": true, "lit": 0.0}
+			for i in 40:
+				e.motion_context(base)
+				e.pose(dt, "idle", false, Color.WHITE)
+		"walk":
+			for i in 45:
+				e.position.x += speed * Enemy.PX * dt
+				e.motion_context(base)
+				e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
+		"windup", "contact":
+			var name := Motion.action(kind)
+			var duration := Motion.contact(name) if name != "" else 0.6
+			var frames := maxi(2, roundi(duration * 60.0))
+			# „windup” to szczyt zamachu (3/4 zapowiedzi), „contact” — pierwsza klatka kontaktu po pełnej zapowiedzi
+			for i in (frames if preset == "contact" else maxi(1, roundi(frames * 0.75))):
+				var context := base.duplicate()
+				context.merge({"winding": true, "windup_remaining": (frames - i) * dt, "windup_duration": frames * dt})
+				e.motion_context(context)
+				e.pose(dt, String(special.get(kind, "windup")), false, Color.WHITE)
+			if preset == "contact":
+				e.motion_context(base)
+				e.trigger("attack")
+				e.pose(dt, String(special.get(kind, "idle")), false, Color.WHITE)
+		"stun":
+			for i in roundi(1.6 * 60.0):
+				e.motion_context(base)
+				e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 4)
+		"death_end":
+			e.motion_context(base)
+			e.pose(dt, "idle", false, Color.WHITE)
+			e.die(1.0)
+			while float(e.get("_dead_t")) < float(e.call("_death_dur")):
+				e.pose(dt, "death", false, Color.WHITE)
+		"far":
+			# Stalker poza SEE_NONE: ciało wygaszone (`mod.a = reveal = 0`), oczy z jasnością `eye_a` (stalker.gd, 0,18 do 260 px)
+			for i in 40:
+				e.motion_context({"grounded": true, "eye_a": 0.18})
+				e.pose(dt, "idle", false, Color(1.0, 1.0, 1.0, 0.0))
+
+func _audit_setup(sheet: int) -> void:
+	for cell in cells:
+		(cell[0] as Node).queue_free()
+	cells.clear()
+	_audit_sheet = sheet
+	_audit_wait = 0
+	match sheet:
+		0:
+			_audit_cols = 5
+			_audit_size = Vector2i(320, 340)
+			_audit_file = directory + "/audit_1_lineup.png"
+			for kind in Enemy.SPEC: _audit_enemy(kind, "idle", 32.0, false, false, "")
+		1:
+			_audit_cols = 5
+			_audit_size = Vector2i(320, 340)
+			_audit_file = directory + "/audit_2_dark_windup.png"
+			for kind in Enemy.SPEC: _audit_enemy(kind, "windup", 24.0, true, false, kind + " | windup w mroku")
+		2:
+			_audit_cols = 4
+			_audit_size = Vector2i(380, 380)
+			_audit_file = directory + "/audit_3_defects.png"
+			for item in AUDIT_DEFECTS: _audit_enemy(item[0], item[1], item[2], item[3], item[4], item[5])
+		3:
+			_audit_cols = 4
+			_audit_size = Vector2i(300, 300)
+			_audit_file = directory + "/audit_4_profile.png"
+			for kind in AUDIT_PROFILE:
+				for preset in ["idle", "walk", "windup", "contact"]: _audit_enemy(kind, preset, 0.0, false, false, "")
+		_:
+			print("PASS enemy audit boards: 4 sheets in ", directory)
+			quit()
+
+func _audit_capture() -> void:
+	if _audit_sheet < 0 or _audit_sheet > 3 or _audit_wait < 4 or cells.is_empty(): return
+	var rows := ceili(cells.size() / float(_audit_cols))
+	var atlas := Image.create(_audit_cols * _audit_size.x, rows * _audit_size.y, false, Image.FORMAT_RGBA8)
+	atlas.fill(Color(0.08, 0.09, 0.11))
+	for i in cells.size():
+		var img: Image = (cells[i][0] as SubViewport).get_texture().get_image()
+		img.convert(Image.FORMAT_RGBA8)
+		atlas.blit_rect(img, Rect2i(Vector2i.ZERO, _audit_size), Vector2i((i % _audit_cols) * _audit_size.x, (i / _audit_cols) * _audit_size.y))
+	var save_error := atlas.save_png(_audit_file)
+	if save_error != OK:
+		push_error("FAIL enemy audit boards: PNG save error=" + str(save_error))
+		quit(1)
+		return
+	print("SAVED ", _audit_file)
+	_audit_setup(_audit_sheet + 1)

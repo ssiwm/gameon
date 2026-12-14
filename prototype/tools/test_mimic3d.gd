@@ -81,10 +81,78 @@ func _face_dir() -> Vector3:
 	var fwd_rest := rest.basis.inverse() * Vector3.RIGHT       # przód modelu (+X) w układzie kości głowy
 	return (sk.global_transform.basis * (pose.basis * fwd_rest)).normalized()
 
+# ---------------------------------------------------------------- ENEMY_POLISH_PLAN.md E0/E2: materiały Mimika
+
+## Do E2 audyt materiałów tylko raportuje (`[MIMIC-3D] TODO`, bez FAIL); E2 przestawia na `true` i od tej chwili to zwykłe asercje.
+const POLISH_E2 := false
+
+func _polish(cond: bool, msg: String) -> void:
+	if POLISH_E2: _ok(cond, msg)
+	elif not cond: print("[MIMIC-3D] TODO  " + msg)
+
+## Uniform materiału; nieustawiony — wartość domyślna z kodu shadera; null — shader nie ma takiego uniformu (albo to nie ShaderMaterial).
+func _param(mat: Material, name: String) -> Variant:
+	var sm := mat as ShaderMaterial
+	if sm == null or sm.shader == null: return null
+	var value: Variant = sm.get_shader_parameter(name)
+	if value != null: return value
+	var rx := RegEx.create_from_string("uniform\\s+\\w+\\s+" + name + "\\b\\s*(?:=\\s*([-0-9.]+))?")
+	var hit := rx.search(sm.shader.code)
+	if hit == null: return null
+	return float(hit.get_string(1)) if hit.get_string(1) != "" else 0.0
+
+## Widoczne powierzchnie postaci, które mają reagować na błysk trafienia, `mod`, zanik i `flare` (`_mats`): wszystko w modelu poza
+## kartami brwi i rzęs, kulkami oczu i bronią `carry` (filtr jak w `morph_overlay`, ale z wyposażeniem — plecak też jest Mimikiem).
+func _body_surfaces() -> Array:
+	var out := []
+	var gun: Node3D = _e.get("_carry_gun")
+	var eyes: Array = _e.get("_eyes")
+	for node in (_e.get("_model") as Node).find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		var name := String(mi.name)
+		if mi.mesh == null or not mi.is_visible_in_tree() or mi in eyes or name.begins_with("eyebrow") or name.begins_with("eyelash"):
+			continue
+		if gun != null and (gun == mi or gun.is_ancestor_of(mi)):
+			continue
+		for i in mi.mesh.get_surface_count():
+			out.append([mi, i])
+	return out
+
+## Przebrany (E2): każda powierzchnia ma materiał palety postaci gracza (`Char3D.PALETTE_SHADER` z `grime` jak u gracza), bez chłodnej
+## sylwetki `sil` shadera `Enemy3D` — przebrany nie może różnić się od kolegi w tym samym stroju niczym poza celowym połyskiem oczu.
+func _audit_disguise() -> void:
+	var surfaces := _body_surfaces()
+	var player_path := 0
+	var lit_sil := 0
+	for entry in surfaces:
+		var mat := (entry[0] as MeshInstance3D).get_active_material(int(entry[1]))
+		var grime: Variant = _param(mat, "grime")
+		if grime != null and absf(float(grime) - Char3D.GRIME) < 0.001: player_path += 1
+		var sil: Variant = _param(mat, "sil")
+		if sil != null and float(sil) > 0.0: lit_sil += 1
+	_polish(player_path == surfaces.size(), "przebrany: materiał palety jak u gracza (grime) na %d / %d powierzchniach" % [player_path, surfaces.size()])
+	_polish(lit_sil == 0, "przebrany: bez sylwetki sil (świeci %d powierzchni)" % lit_sil)
+
+## Zdemaskowany po przemianie (E2): błysk trafienia, `mod`, zanik i `flare` działają na całej postaci — materiał każdej powierzchni należy
+## do `_mats` (nakładka przemiany idzie w `next_pass`, nie na kopii materiału) i ma sylwetkę `sil > 0` jak inni wrogowie.
+func _audit_revealed() -> void:
+	var surfaces := _body_surfaces()
+	var mats: Array = _e.get("_mats")
+	var covered := 0
+	var sil_on := 0
+	for entry in surfaces:
+		var mat := (entry[0] as MeshInstance3D).get_active_material(int(entry[1]))
+		if mat in mats: covered += 1
+		var sil: Variant = _param(mat, "sil")
+		if sil != null and float(sil) > 0.0: sil_on += 1
+	_polish(covered == surfaces.size(), "zdemaskowany: powierzchnie w _mats (błysk, mod, zanik, flare) %d / %d" % [covered, surfaces.size()])
+	_polish(sil_on == surfaces.size(), "zdemaskowany: sylwetka sil > 0 na %d / %d powierzchniach" % [sil_on, surfaces.size()])
+
 func _go() -> void:
 	await process_frame
 	# przebrany, ciemno
 	var calm := _run(4.0, true, 0.0)
+	_audit_disguise()
 	var gun: Node3D = _e.get("_carry_gun")
 	_ok(gun != null and gun.visible and gun.get_parent() != _e.get_parent(), "przebrany: broń w dłoniach (widoczna, w modelu)")
 	if gun != null:
@@ -141,6 +209,7 @@ func _go() -> void:
 	_ok(mats.size() >= 2 and skin and is_equal_approx(amount, 1.0), "przemiana: nakładka na stroju i skórze (%d, skóra %s, %.2f)" % [mats.size(), skin, amount])
 	var eye_s := ((_e.get("_eyes") as Array)[0] as Node3D).scale.x
 	_ok(eye_s > 1.7, "przemiana: oczy większe (×%.2f)" % eye_s)
+	_audit_revealed()
 	var pack := _gear_mesh("backpack")
 	var lying: Node3D = _e.get("_gear_drop")
 	await create_timer(0.6).timeout

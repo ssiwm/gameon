@@ -1024,6 +1024,324 @@ func wolek_audit() -> void:
 	check("wolek smash contact fists near floor [%.2f..%.2f] px" % [smash_contact_low, smash_contact_high], smash_contact_low >= -0.25 and smash_contact_high <= 1.2)
 	check("wolek charge hands stay below head (max=%.2f px)" % charge_hand_over_head, charge_hand_over_head < -1.0)
 
+# ---------------------------------------------------------------- ENEMY_POLISH_PLAN.md E0: audyty przed naprawą
+
+## Audyty planu ENEMY_POLISH_PLAN.md (E0). Do etapu, który naprawia dany błąd, tylko raportują (wiersz „TODO enemy polish”, bez FAIL);
+## etap naprawy przestawia swój klucz na `true` i od tej chwili audyt jest zwykłą asercją: E1 — `crawler`, `floor`; E2 — `stalker_eyes`,
+## `glow`; E3 — `overshoot`; E4 — `slip`.
+const POLISH_ENFORCE := {"crawler": false, "floor": false, "stalker_eyes": false, "glow": false, "overshoot": false, "slip": false}
+## Kanały `Motion.KEYS` w stopniach; pozostałe to ułamki wysokości bioder (`hR`, `drop`, `shift` …) albo wagi bez jednostki (`claw`, `head`).
+const ANGLE_CHANNELS := ["arch", "arm", "chest_yaw", "lean", "leg", "pelvis_yaw", "pitch", "roll", "wing", "wristL", "wristR"]
+var polish_todo := {}
+
+func polish(key: String, label: String, ok: bool) -> void:
+	if bool(POLISH_ENFORCE[key]):
+		check(label, ok)
+	elif not ok:
+		polish_todo[key] = int(polish_todo.get(key, 0)) + 1
+		print("TODO enemy polish [%s]: %s" % [key, label])
+
+## Dłoń względem barku w osi X szkieletu (przód +, flip = false), gorsza z dwóch stron.
+func _hand_ahead(e: Node3D) -> float:
+	var sk: Skeleton3D = e.get("_sk")
+	var bones: Dictionary = e.get("_b")
+	var worst := INF
+	for side in ["Right", "Left"]:
+		worst = minf(worst, sk.get_bone_global_pose(bones[side + "Hand"]).origin.x - sk.get_bone_global_pose(bones[side + "Arm"]).origin.x)
+	return worst
+
+## Najniższy punkt broni (`_blade[3]`: skrajne wierzchołki w przestrzeni kości dłoni) względem gruntu, jak w `_blade_over`.
+func _blade_low(e: Node3D) -> float:
+	var blade: Array = e.get("_blade")
+	if blade.size() < 4: return INF
+	var sk: Skeleton3D = e.get("_sk")
+	var hand := sk.global_transform * sk.get_bone_global_pose(int(blade[0]))
+	var low := INF
+	for q in blade[3]: low = minf(low, (hand * (q as Vector3)).y)
+	return low - e.global_position.y
+
+## Pełzacze (E1): w kontakcie `pounce`/`snatch` i w locie dłonie przed barkiem (≥ +0,30 m szkieletu), zapowiedź podparta (dłonie
+## przy gruncie, skóra ≥ −0,015 m), martwy pełzacz leży grzbietem do gruntu (oś grzbietu w dół) i nie wchodzi w podłogę (≥ −0,025 m).
+func crawler_audit() -> void:
+	for kind in ["skoczek", "zerca"]:
+		var name := Motion.action(kind)
+		var contact := INF
+		var air := INF
+		var wind_low := INF
+		var wind_hand := 0.0
+		var death_low := INF
+		var back_up := -INF
+		for fps in [30, 60, 120]:
+			var dt := 1.0 / float(fps)
+			var e := Enemy.new()
+			root.add_child(e)
+			e.setup(kind)
+			var sk: Skeleton3D = e.get("_sk")
+			var bones: Dictionary = e.get("_b")
+			for frame in fps / 2:
+				e.motion_context({"grounded": true})
+				e.pose(dt, "idle", false, Color.WHITE)
+			var frames := maxi(2, roundi(Motion.contact(name) * fps))
+			for frame in frames:
+				e.motion_context({"grounded": true, "winding": true, "windup_remaining": (frames - frame) * dt, "windup_duration": frames * dt})
+				e.pose(dt, "windup", false, Color.WHITE)
+				if frame % maxi(1, frames / 4) == 0 or frame == frames - 1:
+					wind_low = minf(wind_low, lowest_skin(e))
+			for side in ["Right", "Left"]:
+				var hand: int = bones[side + "Hand"]
+				wind_hand = maxf(wind_hand, absf(sk.get_bone_global_pose(hand).origin.y - sk.get_bone_global_rest(hand).origin.y))
+			e.motion_context({"grounded": true, "winding": false})
+			e.trigger("attack")
+			e.pose(dt, "idle", false, Color.WHITE)
+			contact = minf(contact, _hand_ahead(e))
+			for frame in ceili(Motion.recovery(name) * fps) + fps / 2:
+				e.motion_context({"grounded": true})
+				e.pose(dt, "idle", false, Color.WHITE)
+			for frame in fps / 2:
+				e.motion_context({"grounded": false})
+				e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, -200.0)
+			air = minf(air, _hand_ahead(e))
+			for frame in fps / 2:
+				e.motion_context({"grounded": true})
+				e.pose(dt, "idle", false, Color.WHITE)
+			e.die()
+			var fall := float(e.call("_death_dur"))
+			var frame := 0
+			while float(e.get("_dead_t")) < fall + Enemy.CORPSE_HOLD:
+				e.pose(dt, "death", false, Color.WHITE)
+				if frame % maxi(1, fps / 6) == 0: death_low = minf(death_low, lowest_skin(e))
+				# ułożenie po upadku (od końca `_death_dur` do zapadania): oś „w górę” bioder w świecie — grzbietem do gruntu to y < 0
+				if float(e.get("_dead_t")) >= fall:
+					var hips: int = bones["Hips"]
+					var up := (sk.global_transform.basis * sk.get_bone_global_pose(hips).basis * sk.get_bone_global_rest(hips).basis.inverse() * Vector3.UP).normalized()
+					back_up = maxf(back_up, up.y)
+				frame += 1
+			e.free()
+		polish("crawler", "%s %s contact: hands ahead of shoulders=%.3f m >= 0.30" % [kind, name, contact], contact >= 0.30)
+		polish("crawler", "%s air: hands ahead of shoulders=%.3f m >= 0.30" % [kind, air], air >= 0.30)
+		polish("crawler", "%s windup: lowest skin=%.3f m >= -0.015" % [kind, wind_low], wind_low >= -0.015)
+		polish("crawler", "%s windup: hands on the ground, off rest by %.3f m <= 0.04" % [kind, wind_hand], wind_hand <= 0.04)
+		polish("crawler", "%s death: lowest skin=%.3f m >= -0.025" % [kind, death_low], death_low >= -0.025)
+		polish("crawler", "%s death: back to the ground, back axis up.y=%.2f <= -0.7" % [kind, back_up], back_up <= -0.7)
+
+## Podłoga (E1): Rzeźnik w `stun` (rozbita szarża, `crash_stun`) nie wbija dłoni ani tasaka w grunt; Trzosek nie przenika podłogi
+## w śmierci (do `CORPSE_SINK`) ani w spoczynku.
+func stun_and_quad_floor() -> void:
+	var skin := INF
+	var tip := INF
+	var stun: float = float((Defs.DEFS["rzeznik"].get("charge", {}) as Dictionary).get("crash_stun", 1.6))
+	for fps in [30, 60, 120]:
+		var dt := 1.0 / float(fps)
+		var e := Enemy.new()
+		root.add_child(e)
+		e.setup("rzeznik")
+		var frames := roundi(stun * fps)
+		for frame in frames:
+			e.motion_context({"grounded": true})
+			e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 4)
+			if frame % maxi(1, fps / 5) == 0 or frame == frames - 1:
+				skin = minf(skin, lowest_skin(e))
+				tip = minf(tip, _blade_low(e))
+		e.free()
+	polish("floor", "rzeznik stun: lowest skin=%.3f m >= -0.01" % skin, skin >= -0.01)
+	polish("floor", "rzeznik stun: cleaver tip=%.3f m >= -0.01" % tip, tip >= -0.01)
+	var rest := INF
+	var death := INF
+	for fps in [30, 60, 120]:
+		var dt := 1.0 / float(fps)
+		var e := Enemy.new()
+		root.add_child(e)
+		e.setup("trzosek")
+		for anim in ["idle", "sleep"]:
+			for frame in fps * 2:
+				e.motion_context({"grounded": true})
+				e.pose(dt, anim, false, Color.WHITE)
+				if frame >= fps and frame % maxi(1, fps / 4) == 0: rest = minf(rest, lowest_skin(e))
+		e.motion_context({"grounded": true})
+		e.die()
+		var frame := 0
+		while float(e.get("_dead_t")) < float(e.call("_death_dur")) + Enemy.CORPSE_HOLD:
+			e.pose(dt, "death", false, Color.WHITE)
+			if frame % maxi(1, fps / 6) == 0: death = minf(death, lowest_skin(e))
+			frame += 1
+		e.free()
+	polish("floor", "trzosek idle/sleep: lowest skin=%.3f m >= -0.015" % rest, rest >= -0.015)
+	polish("floor", "trzosek death: lowest skin=%.3f m >= -0.025" % death, death >= -0.025)
+
+## Splajny (E3): każdy klip `motion.tres` próbkowany w 480 Hz zostaje w zakresie swoich kluczy z `Motion.KEYS` (z pozą startową, którą
+## `Motion.build` wstawia na początku i końcu klipu); próg 0,05° dla kątów, 0,001 dla pozostałych kanałów.
+func motion_overshoot() -> void:
+	var library := Motion.library()
+	if library == null: return
+	for name in Motion.KEYS:
+		if not library.has_animation(name): continue
+		var clip := library.get_animation(name)
+		var keys: Array = Motion.KEYS[name]
+		var worst := 0.0
+		var where := ""
+		for track in clip.get_track_count():
+			var channel := String(clip.track_get_path(track).get_concatenated_subnames())
+			var vector := channel in ["hR", "hL", "fR", "fL"]
+			var values: Array = [(keys[0][1] as Dictionary).get(channel, Vector3.ZERO if vector else 0.0)]
+			for entry in keys:
+				if (entry[1] as Dictionary).has(channel): values.append(entry[1][channel])
+			var limit := 0.05 if channel in ANGLE_CHANNELS else 0.001
+			var low: Array[float] = [INF, INF, INF]
+			var high: Array[float] = [-INF, -INF, -INF]
+			for value in values:
+				for axis in (3 if vector else 1):
+					var f: float = float(value[axis]) if vector else float(value)
+					low[axis] = minf(low[axis], f)
+					high[axis] = maxf(high[axis], f)
+			for step in ceili(clip.length * 480.0) + 1:
+				var time := minf(step / 480.0, clip.length)
+				var sample = clip.value_track_interpolate(track, time)
+				for axis in (3 if vector else 1):
+					var f: float = float(sample[axis]) if vector else float(sample)
+					var excess := maxf(f - high[axis], low[axis] - f)
+					if excess / limit > worst:
+						worst = excess / limit
+						where = "%s%s by %.3f%s at t=%.3f (%.3f outside [%.3f..%.3f])" % [channel, ("[%d]" % axis) if vector else "", excess,
+							"°" if limit == 0.05 else "", time, f, low[axis], high[axis]]
+		polish("overshoot", "%s spline within its keys, worst %s" % [name, where], worst <= 1.0)
+
+## Punkty podparcia w chodzie: stopy dwunożnych, dłonie i stopy pełzaczy, końce łap czworonogów (`_q_limbs`, ostatnia kość łańcucha).
+func _supports(e: Node3D, kind: String) -> Dictionary:
+	var out := {}
+	if Enemy.SPEC[kind].get("quad", false):
+		var limbs: Dictionary = e.get("_q_limbs")
+		for key in limbs: out[key] = int(limbs[key][4])
+		if out.is_empty():                       # Łupacz (rig_lupacz.py): własny szkielet bez łańcuchów `tripo__*_Limb_*`
+			var sk: Skeleton3D = e.get("_sk")
+			for bone in ["Forepaw.L", "Forepaw.R", "Hindpaw.L", "Hindpaw.R"]:
+				if sk.find_bone(bone) >= 0: out[bone] = sk.find_bone(bone)
+		return out
+	var bones: Dictionary = e.get("_b")
+	for side in ["Right", "Left"]:
+		out[side + "Foot"] = int(bones[side + "Foot"])
+		if Enemy.SPEC[kind].get("crawler", false): out[side + "Hand"] = int(bones[side + "Hand"])
+	return out
+
+## Krok (E4): stopa podporowa stoi w świecie. Poślizg = droga punktu podparcia w podporze / droga ciała w tych samych klatkach (0 — stoi,
+## 1 — sunie razem z ciałem); podpora: dolne 15% zakresu wysokości punktu (min. 1,5 cm). Prędkości z `EnemyDefs.DEFS`, Stalker
+## z `stalker.gd` (`HUNT_SPEED`, `LURK_SPEED`), Ślepiec także w szarży (`lunge.mult`). Klip `zombie` (Stalker, Ślepiec) wlecze jedną
+## stopę z założenia — stopa z najmniejszym uniesieniem idzie do raportu bez progu. Próg: 0,15 dwunożni, 0,20 pełzacze i czworonogi.
+func gait_slip_all() -> void:
+	var stalker := (load("res://scripts/stalker.gd") as Script).get_script_constant_map()
+	var slepiec: float = Defs.DEFS["slepiec"].speed
+	var cases := [["wolek", 0.0, {}], ["rzeznik", 0.0, {}], ["kaplan", 0.0, {}], ["slepiec", 0.0, {}],
+		["slepiec", slepiec * float((Defs.DEFS["slepiec"].get("lunge", {}) as Dictionary).get("mult", 2.4)), {}],
+		["stalker", float(stalker["HUNT_SPEED"]), {}], ["stalker", float(stalker["LURK_SPEED"]), {}],
+		["mimik", 0.0, {"disguised": true, "lit": 0.0}], ["mimik", 0.0, {"disguised": false, "since_reveal": 5.0}],
+		["zerca", 0.0, {}], ["skoczek", 0.0, {}], ["trzosek", 0.0, {}], ["lupacz", 0.0, {}]]
+	var dt := 1.0 / 60.0
+	var summary: Array[String] = []
+	for case in cases:
+		var kind: String = case[0]
+		var reference: float = float((Defs.DEFS.get(kind, {}) as Dictionary).get("speed", 95.0))
+		var speed: float = case[1] if float(case[1]) > 0.0 else reference
+		var e := Enemy.new()
+		root.add_child(e)
+		e.setup(kind)
+		var sk: Skeleton3D = e.get("_sk")
+		var supports := _supports(e, kind)
+		check(kind + " gait supports found", supports.size() >= 2)
+		var context: Dictionary = (case[2] as Dictionary).duplicate()
+		context["grounded"] = true
+		var cycle_s := maxf(reference, 1.0) * float(Enemy.SPEC[kind].get("cycle", 1.0)) / speed
+		var frames := clampi(ceili(3.0 * cycle_s * 60.0), 180, 600)
+		var track := {}
+		for key in supports: track[key] = []
+		for frame in frames:
+			e.position.x += speed * Enemy.PX * dt
+			e.motion_context(context)
+			e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
+			if frame < frames / 3: continue
+			for key in supports: (track[key] as Array).append(sk.global_transform * sk.get_bone_global_pose(supports[key]).origin)
+		var ratios := {}
+		var lift := {}
+		for key in track:
+			var points: Array = track[key]
+			var low := INF
+			var high := -INF
+			for p in points:
+				low = minf(low, (p as Vector3).y)
+				high = maxf(high, (p as Vector3).y)
+			var band := low + maxf((high - low) * 0.15, 0.015)
+			var slide := 0.0
+			var body := 0.0
+			for k in range(1, points.size()):
+				if (points[k] as Vector3).y <= band and (points[k - 1] as Vector3).y <= band:
+					slide += absf((points[k] as Vector3).x - (points[k - 1] as Vector3).x)
+					body += speed * Enemy.PX * dt
+			ratios[key] = slide / body if body > 0.0 else 1.0
+			lift[key] = high - low
+		var dragged := ""
+		if String(Enemy.SPEC[kind].get("walk_clip", "")) == "zombie":
+			dragged = "RightFoot" if float(lift["RightFoot"]) < float(lift["LeftFoot"]) else "LeftFoot"
+		var worst := 0.0
+		var worst_key := ""
+		for key in ratios:
+			if key != dragged and float(ratios[key]) >= worst:
+				worst = ratios[key]
+				worst_key = key
+		var limit := 0.15 if not Enemy.SPEC[kind].get("crawler", false) and not Enemy.SPEC[kind].get("quad", false) else 0.20
+		var label := "%s%s %.0f px/s: planted support slip=%.2f (%s) <= %.2f" % [kind, " disguised" if context.get("disguised", false) else "", speed, worst, worst_key, limit]
+		if dragged != "": label += ", dragged %s %.2f (no limit)" % [dragged, float(ratios[dragged])]
+		polish("slip", label, worst <= limit)
+		summary.append("%s%s@%.0f=%.2f" % [kind, "(d)" if context.get("disguised", false) else "", speed, worst])
+		e.free()
+	print("[ENEMY-POLISH] planted support slip: " + " ".join(summary))
+
+## Oczy Stalkera (E2, GDD §8.5): poza SEE_NONE widać tylko słabo błyszczące oczy. `stalker.gd` liczy ich jasność lokalnie
+## (`eye_alpha(odległość, polowanie, zapowiedź)`: 0,18 do 260 px, 0,06 dalej, 1,0 w zapowiedzi) i podaje ją widokowi jako `eye_a`;
+## model przy `mod.a = 0` ukrywa siatki ciała (`visible = false`), a oczy świecą z mocą proporcjonalną do `eye_a`.
+func stalker_eyes() -> void:
+	var script := load("res://scripts/stalker.gd") as Script
+	var has_alpha := false
+	for method in script.get_script_method_list():
+		if String(method.name) == "eye_alpha": has_alpha = true
+	polish("stalker_eyes", "stalker.gd static eye_alpha(distance, hunting, winding)", has_alpha)
+	if has_alpha:
+		var near: float = script.call("eye_alpha", 200.0, true, false)
+		var far: float = script.call("eye_alpha", 300.0, true, false)
+		var wind: float = script.call("eye_alpha", 300.0, true, true)
+		polish("stalker_eyes", "stalker eye_alpha 200 px=%.2f / 300 px=%.2f / windup=%.2f (0.18 / 0.06 / 1.0)" % [near, far, wind],
+			absf(near - 0.18) < 0.001 and absf(far - 0.06) < 0.001 and absf(wind - 1.0) < 0.001)
+	var e := Enemy.new()
+	root.add_child(e)
+	e.setup("stalker", true)
+	var eyes: Array = e.get("_eyes")
+	polish("stalker_eyes", "stalker eyes in the 3D model (eyes=%d)" % eyes.size(), eyes.size() == 2)
+	var power := {}
+	var shown_body := 0
+	for eye_a in [1.0, 0.18, 0.06]:
+		var winding: bool = eye_a == 1.0
+		for frame in 20:
+			e.motion_context({"grounded": true, "eye_a": eye_a, "winding": winding, "windup_remaining": 0.3, "windup_duration": 0.6})
+			e.pose(1.0 / 60.0, "windup" if winding else "idle", false, Color(1.0, 1.0, 1.0, 0.0))
+		var out := 0.0
+		for eye in eyes:
+			var mi := eye as MeshInstance3D
+			var mat := mi.material_override as StandardMaterial3D
+			if mi.is_visible_in_tree() and mat != null: out = maxf(out, mat.emission_energy_multiplier * mat.albedo_color.a)
+		power[eye_a] = out
+		for node in e.find_children("*", "MeshInstance3D", true, false):
+			if not node in eyes and (node as MeshInstance3D).is_visible_in_tree(): shown_body += 1
+	polish("stalker_eyes", "stalker body hidden at reveal 0 (visible body meshes=%d)" % shown_body, shown_body == 0)
+	var full: float = power[1.0]
+	polish("stalker_eyes", "stalker eyes glow at windup (power=%.2f)" % full, full > 0.0)
+	if full > 0.0:
+		for eye_a in [0.18, 0.06]:
+			polish("stalker_eyes", "stalker eye power at eye_a=%.2f: %.3f of windup" % [eye_a, float(power[eye_a]) / full], absf(float(power[eye_a]) / full - eye_a) < 0.02)
+	e.free()
+
+## Fałszywy żar (E2): maska HSV `eye_glow` łapie pas Kapłana, sznur Żercy, pysk Żyły i bark Trzoska — te rodzaje mają `eye_glow: 0.0`.
+func false_glow() -> void:
+	for kind in ["kaplan", "zerca", "vein", "trzosek"]:
+		var glow := float(Enemy.SPEC[kind].get("eye_glow", 1.4))
+		polish("glow", "%s HSV eye mask off (eye_glow=%.2f)" % [kind, glow], glow == 0.0)
+
 func check(label: String, ok: bool) -> void:
 	total += 1
 	if not ok:
@@ -1040,6 +1358,12 @@ func _process(_dt: float) -> bool:
 	death_side()
 	zerca_drag()
 	wolek_audit()
+	crawler_audit()
+	stun_and_quad_floor()
+	motion_overshoot()
+	gait_slip_all()
+	stalker_eyes()
+	false_glow()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()
 		root.add_child(e)
@@ -1126,6 +1450,10 @@ func _process(_dt: float) -> bool:
 		e.revive()
 		check(kind + " revive", not bool(e.get("finished")))
 		e.free()
+	var todo: Array[String] = []
+	for key in POLISH_ENFORCE:
+		if not bool(POLISH_ENFORCE[key]): todo.append("%s=%d" % [key, int(polish_todo.get(key, 0))])
+	if not todo.is_empty(): print("[ENEMY-POLISH] report-only audits, open defects: " + " ".join(todo))
 	print("%s enemy motion: %d checks, %d failed" % ["PASS" if failed == 0 else "FAIL", total, failed])
 	quit(0 if failed == 0 else 1)
 	return false
