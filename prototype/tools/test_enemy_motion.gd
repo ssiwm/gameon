@@ -330,11 +330,21 @@ func library_check() -> void:
 	var library := Motion.library()
 	check("authored library exists", library != null)
 	if library == null: return
+	for kind in ["wolek", "rzeznik", "slepiec", "podsluchacz", "kaplan", "stalker", "mimik"]:
+		check(kind + " articulated torso", Enemy.SPEC[kind].get("body_motion", false))
 	var generated := Motion.build()
 	for name in Motion.KEYS:
 		check(name + " clip present", library.has_animation(name))
 		var clip := library.get_animation(name)
 		var reference := generated.get_animation(name)
+		check(name + " baked track count", clip.get_track_count() == reference.get_track_count())
+		if name in ["claw", "grab", "grab_hold", "morph", "jab", "scream", "ritual", "summon", "bless"]:
+			for channel in ["pelvis_yaw", "chest_yaw", "wristR", "wristL"]:
+				check(name + " gesture " + channel, clip.find_track(NodePath(":" + channel), Animation.TYPE_VALUE) >= 0)
+		if name in ["claw", "grab"]:
+			var swing := Motion.sample(name, Motion.contact(name) * 0.6)
+			var strike := Motion.sample(name, Motion.contact(name))
+			check(name + " high anticipation", swing["hR"].y > strike["hR"].y + 0.4 and swing["claw"] < -0.2)
 		check(name + " markers", float(clip.get_meta("contact")) == Motion.contact(name) and float(clip.get_meta("recovery")) == Motion.recovery(name))
 		for track in clip.get_track_count():
 			for frame in 121:

@@ -483,14 +483,14 @@ Test ruchu 57 671/0, testy materiałów Mimika, sprężyn, spoczynku, prześwit�
 
 ### E5b · `body_motion` wszystkich dwunożnych i choreografia ciosów (3–4 dni)
 
-- [ ] **Prototyp na jednym rodzaju:** `body_motion` strojono na Wołku (`gait: heavy`) i Rzeźniku (klip `human`). Trzy
+- [x] **Prototyp na jednym rodzaju:** `body_motion` strojono na Wołku (`gait: heavy`) i Rzeźniku (klip `human`). Trzy
   miejsca zależą od rodzaju chodu: próbki podeszwy (`enemy3d.gd:853`), cykl szarży (2101) i wysokość dłoni z anatomii
   w spoczynku i chodzie (3733). Najpierw Ślepiec (klip `zombie`) — pomiar `test_headroom.gd`, `clip_audit.gd`, poślizgu
   i stykówka — dopiero potem `podsluchacz`, `kaplan`, `stalker`, `mimik`.
-- [ ] **Zakres `body_motion`:** pochylenie rozłożone na `Hips` + `Spine` + `Spine1` + `Spine2`, `pelvis_yaw`, `chest_yaw`,
+- [x] **Zakres `body_motion`:** pochylenie rozłożone na `Hips` + `Spine` + `Spine1` + `Spine2`, `pelvis_yaw`, `chest_yaw`,
   `roll` barków (odblokowuje martwe `p["roll"]` z `_idle_shift`, `enemy3d.gd:3836`), unoszenie obojczyków przy rękach
   w górze, obrót nadgarstków (`wristR`/`wristL`); zachować `hunch`/`crouch` i prześwity.
-- [ ] **Choreografia w [enemy_motion.gd](prototype/scripts/enemy_motion.gd):**
+- [x] **Choreografia w [enemy_motion.gd](prototype/scripts/enemy_motion.gd):**
   - **Ślepiec (`claw`):** asymetryczny zamach jednej ręki z kontrrotacją, rozczapierzeniem (`claw: -0.35`) i cięciem
     w dół-przód z nadgarstkiem; zapowiedź wyraźnie inna od kontaktu.
   - **Stalker (`grab`):** wysoki, szeroki zamach dłoni ponad linią barków w zapowiedzi, zejście ku `target_y` dopiero
@@ -504,6 +504,14 @@ Test ruchu 57 671/0, testy materiałów Mimika, sprężyn, spoczynku, prześwit�
 **Odbiór E5b.** 7/7 dwunożnych z `body_motion`; `test_headroom.gd`, `clip_audit.gd -- --check`, `test_enemy_springs.gd`,
 `test_enemy_motion.gd`, `test_idle_life.gd` PASS; stykówka profilu: zapowiedź i kontakt każdego ciosu rozróżnialne;
 `bench_enemy_motion.gd` < +10% CPU.
+
+**Wynik E5b (1.7.860).** Siedem dwunożnych modeli porusza klatką piersiową, miednicą i nadgarstkami. Zmieniono zamachy i gesty bez przesuwania klatek kontaktu. Łupacz poza zakresem.
+Ślepiec przeszedł próbę na z1_m1 przed rozszerzeniem zmiany na pozostałe modele. Stalker obniża dłonie do wysokości celu od 68% zapowiedzi. Mimik cofa ręce tak samo przed ciosem i chwytem, bo klient rozpoznaje akcję dopiero przy kontakcie.
+Po pierwszym przebiegu obniżono i przybliżono prawą dłoń Rzeźnika w szczycie zamachu, nadal szerzej niż w E4. Zapas nad Kapłanem zwiększono o 0,3 px pod niską kratą. Progi testów pozostały bez zmian.
+Obroty odcinków kręgosłupa składane w kolejności pochylenie, skręt, przechył wymagają jednego zapisu na kość.
+Porównanie E5a i E5b na RTX 3080 (Forward+, 1280×720, po dwa modele z każdego z siedmiu rodzajów, trzy przebiegi każdej wersji, kolejność ABBAAB). Mediana p50 czasu pozowania 7,244 → 7,589 ms (+4,76%), p95 12,969 → 12,203 ms. Obie wersje miały 80 wywołań rysowania. To pomiar wyizolowanej sceny. Wyniki w lokalnym katalogu reports/enemy-e5/compare.
+Testy prześwitów i kolizji na wszystkich pięciu mapach przeszły. Test ruchu 67 941/0, w tym obecność kanałów gestów i zgodność wypieku z kluczami. Test klienta ENet kończy odtwarzanie audio Stalkera przez Audio.quit_game. Ponowny przebieg z --verbose nie zgłosił pozostawionych zasobów.
+Regresja hosta obejmowała wrogów (527/527), Stalkera (17/17), zwłoki Mimika (27/27), porwanie (7/7), Żyłę (64/64) i Pijawkę (0 błędów). ENet potwierdził szarżę Ślepca, kierunek Stalkera i dwie reakcje po skoku licznika trafień. Test zamknięcia 10/10, tex_vram bez tekstur do poprawy.
 
 ---
 

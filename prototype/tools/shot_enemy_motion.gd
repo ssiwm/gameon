@@ -4,9 +4,9 @@ extends SceneTree
 ## [--wolek] — pełna sekwencja przeglądu Wołka (profil + ¾, sen → chód → smash → rzuty → szarża → ogłuszenie → trafienie → śmierć).
 ## [--deathhit=front|back] — zabójcze trafienie z przodu / z tyłu (enemy3d.gd `die`); [--deathrun] — przed śmiercią bieg do przodu.
 ## Każda komórka ma własną skalę kamery; atlas nie porównuje wzrostu gatunków.
-## [--audit] — zamiast filmu 4 plansze odbioru ENEMY_POLISH_PLAN.md (E0): `audit_1_lineup.png` (15 rodzajów w studiu),
+## [--audit] — zamiast filmu 5 plansz odbioru ENEMY_POLISH_PLAN.md (E0): `audit_1_lineup.png` (15 rodzajów w studiu),
 ## `audit_2_dark_windup.png` (zapowiedź w ciemności — oczy i żar), `audit_3_defects.png` (przypadki z §2 na półprzezroczystej podłodze)
-## i `audit_4_profile.png` (profil z kamery gry: idle / walk / windup / contact). Okno — tylko z `override.cfg` QA.
+## i `audit_4_profile.png` (profil z kamery gry: idle / walk / windup / contact) oraz audit_5_actions.png (gesty dodatkowe). Okno — tylko z `override.cfg` QA.
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Defs := preload("res://scripts/enemy_defs.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
@@ -25,7 +25,7 @@ const AUDIT_DEFECTS := [
 	["stalker", "far", 8.0, true, false, "stalker > 160 px: same oczy"],
 	["kaplan", "windup", 24.0, true, false, "kaplan w mroku: falszywy zar"],
 ]
-const AUDIT_PROFILE := ["wolek", "rzeznik", "slepiec", "kaplan", "stalker", "mimik", "skoczek", "zerca"]
+const AUDIT_PROFILE := ["wolek", "rzeznik", "slepiec", "podsluchacz", "kaplan", "stalker", "mimik", "skoczek", "zerca"]
 var audit := false
 var _audit_sheet := -1
 var _audit_wait := 0
@@ -318,13 +318,13 @@ func _audit_cell(dark: bool, glass: bool) -> Array:
 	return [vp, cam, label]
 
 ## Wróg w komórce w pozie `preset`, kadr z kąta `deg` (0 — profil jak kamera gry), podpis pod spodem.
-func _audit_enemy(kind: String, preset: String, deg: float, dark: bool, glass: bool, caption: String) -> void:
+func _audit_enemy(kind: String, preset: String, deg: float, dark: bool, glass: bool, caption: String, action := "") -> void:
 	var cell := _audit_cell(dark, glass)
 	var e := Enemy.new()
 	e.life_seed = 42
 	(cell[0] as SubViewport).add_child(e)
 	if not e.setup(kind, kind == "stalker"): push_error("setup " + kind)
-	_audit_pose(e, kind, preset)
+	_audit_pose(e, kind, preset, action)
 	# kadr z obrysu pozy (siatki w świecie + kości szkieletu), z podłogą pod spodem — zamach i przewrót nie wychodzą poza komórkę
 	var box := AABB(e.global_position, Vector3.ZERO)
 	for node in e.find_children("*", "MeshInstance3D", true, false):
@@ -343,7 +343,7 @@ func _audit_enemy(kind: String, preset: String, deg: float, dark: bool, glass: b
 	cam.look_at_from_position(center + Vector3(sin(radians), 0.25, cos(radians)).normalized() * reach, center)
 	(cell[2] as Label).text = caption if caption != "" else "%s | %s" % [kind, preset]
 
-func _audit_pose(e: Node3D, kind: String, preset: String) -> void:
+func _audit_pose(e: Node3D, kind: String, preset: String, action: String) -> void:
 	var dt := 1.0 / 60.0
 	var speed := float((Defs.DEFS.get(kind, {}) as Dictionary).get("speed", 95.0))
 	var base := {"grounded": true}
@@ -361,19 +361,26 @@ func _audit_pose(e: Node3D, kind: String, preset: String) -> void:
 				e.motion_context(base)
 				e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
 		"windup", "contact":
-			var name := Motion.action(kind)
+			var name := action if action != "" else Motion.action(kind)
 			var duration := Motion.contact(name) if name != "" else 0.6
 			var frames := maxi(2, roundi(duration * 60.0))
 			# „windup” to szczyt zamachu (3/4 zapowiedzi), „contact” — pierwsza klatka kontaktu po pełnej zapowiedzi
 			for i in (frames if preset == "contact" else maxi(1, roundi(frames * 0.75))):
 				var context := base.duplicate()
-				context.merge({"winding": true, "windup_remaining": (frames - i) * dt, "windup_duration": frames * dt})
+				context.merge({"motion_action": name, "winding": true, "windup_remaining": (frames - i) * dt, "windup_duration": frames * dt})
 				e.motion_context(context)
 				e.pose(dt, String(special.get(kind, "windup")), false, Color.WHITE)
 			if preset == "contact":
 				e.motion_context(base)
 				e.trigger("attack")
 				e.pose(dt, String(special.get(kind, "idle")), false, Color.WHITE)
+		"bless":
+			e.trigger("attack", "bless")
+			for i in 30:
+				e.pose(dt, "idle", false, Color.WHITE)
+		"alert":
+			for i in 12:
+				e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, true)
 		"stun":
 			for i in roundi(1.6 * 60.0):
 				e.motion_context(base)
@@ -418,12 +425,22 @@ func _audit_setup(sheet: int) -> void:
 			_audit_file = directory + "/audit_4_profile.png"
 			for kind in AUDIT_PROFILE:
 				for preset in ["idle", "walk", "windup", "contact"]: _audit_enemy(kind, preset, 0.0, false, false, "")
+		4:
+			_audit_cols = 4
+			_audit_size = Vector2i(320, 340)
+			_audit_file = directory + "/audit_5_actions.png"
+			for action in ["ritual", "summon", "jab", "grab_hold", "morph"]:
+				var kind := "kaplan" if action in ["ritual", "summon"] else "mimik"
+				for preset in ["windup", "contact"]:
+					_audit_enemy(kind, preset, 0.0, false, false, action + " | " + preset, action)
+			_audit_enemy("kaplan", "bless", 0.0, false, false, "kaplan | bless")
+			_audit_enemy("slepiec", "alert", 0.0, false, false, "slepiec | alert")
 		_:
-			print("PASS enemy audit boards: 4 sheets in ", directory)
+			print("PASS enemy audit boards: 5 sheets in ", directory)
 			quit()
 
 func _audit_capture() -> void:
-	if _audit_sheet < 0 or _audit_sheet > 3 or _audit_wait < 4 or cells.is_empty(): return
+	if _audit_sheet < 0 or _audit_sheet > 4 or _audit_wait < 4 or cells.is_empty(): return
 	var rows := ceili(cells.size() / float(_audit_cols))
 	var atlas := Image.create(_audit_cols * _audit_size.x, rows * _audit_size.y, false, Image.FORMAT_RGBA8)
 	atlas.fill(Color(0.08, 0.09, 0.11))

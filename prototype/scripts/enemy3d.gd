@@ -94,14 +94,14 @@ const SPEC := {
 	# Krok (ENEMY_POLISH_PLAN.md E4): `tempo` — tempo i długość kroku z klipu `zombie_walk` (`_clip_cycle_px`); dawny cykl 1,0 s przy 70 px/s
 	# kazał stopie podporowej sunąć z 74% prędkości ciała. `lunge_pose`: szarża `Ai.LUNGE` (168 px/s) to osobna poza z liniową podporą
 	# (`_charge_step`, pół wykroku = 0,85 długości nogi) zamiast przyspieszonego marszu.
-	"slepiec": {"flare": 0.65, "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
+	"slepiec": {"body_motion": true, "flare": 0.65, "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},
 	# Podsłuchacz v2 (ANIM_QUALITY_PLAN.md A6f): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --joints --claws`. Bez `hunch`: stary model też stał prosto (biodra i głowa w jednej pionie).
 	# Oczy (ENEMY_POLISH_PLAN.md E2): żar w głębi pustych oczodołów czaszki (zbliżenia z markerami w pozie spoczynkowej), jasność jak u Kapłana.
-	"podsluchacz": {"flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
+	"podsluchacz": {"body_motion": true, "flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
 		"eyes": true, "eye_off": [0.255, 0.105, 0.057], "eye_r": 0.016, "eye_lamp": true,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
@@ -114,7 +114,7 @@ const SPEC := {
 	# [korzeń, koniec, sztywność, opór, grawitacja, długość końca w m modelu] dla SpringBoneSimulator3D (`_add_springs`). `skirt`: pierścień
 	# `count` łańcuchów dołu szaty `<name>_<i>_1..2` (A6c, `rig_secondary.py` kind `skirt`) z ustawieniami `spring`; `legs`: promień kapsuł
 	# na udach i goleniach [udo, goleń] w m modelu — nogi w kroku odpychają szatę zamiast przez nią przechodzić.
-	"kaplan": {"springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
+	"kaplan": {"body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
 		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
 		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.6,
 		"eye_glow": 0.0, "lamp_glow": 1.4,
@@ -131,7 +131,7 @@ const SPEC := {
 	# (`eye_fade`: moc ∝ `eye_a`, liczona lokalnie od własnego gracza), a przy `mod.a` = 0 ciało jest ukryte — z daleka same oczy
 	# Krok (E4): `tempo` z klipu `zombie_walk` — w pościgu (88 px/s) i podchodzeniu (55 px/s) stopa w podporze stoi; dawny cykl 1,1 s
 	# przy prędkości odniesienia 95 px/s (Stalker nie ma wpisu w DEFS) dawał 64% poślizgu.
-	"stalker": {"flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
+	"stalker": {"body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
 		"eyes": true, "eye_off": [0.141, 0.111, 0.037], "eye_r": 0.012, "eye_lamp": true, "eye_fade": true, "eye_color": [1.0, 0.1, 0.05],
 		"prof": {"lean": 5.0, "lean_walk": 8.0, "hy": 0.42, "hz": 0.62, "stride": 0.28, "windup": "reach", "hunch": 9.0, "crouch": 0.06}, "clips": true, "attack_kind": "grab", "walk_clip": "zombie",
 		"idle": {"breath": 2.8, "tics": ["jerk", "shudder"], "rate": [4.0, 10.0]},
@@ -158,7 +158,7 @@ const SPEC := {
 	# w snopie latarki (oddech też tylko w świetle), po demaskacji świecą stale; w świetle odwraca twarz od kamery.
 	# Krok (E4): po demaskacji biegnie klipem biegu gracza (zestaw `mimic`, char_clips.gd) z tempem jak `GAIT.run` w char3d.gd; klip `walk`
 	# przy 95 px/s sunął stopą podporową z 73% prędkości ciała.
-	"mimik": {"no_heed": true, "model": "res://art/char3d/mpfb/male_scav.glb", "eye_off": [0.12, 0.095, 0.033], "fit": ["height", 22.0], "fit_mesh": "body", "frame_h": 28.0, "cycle": 0.8, "eyes": true, "turn": true,
+	"mimik": {"body_motion": true, "no_heed": true, "model": "res://art/char3d/mpfb/male_scav.glb", "eye_off": [0.12, 0.095, 0.033], "fit": ["height", 22.0], "fit_mesh": "body", "frame_h": 28.0, "cycle": 0.8, "eyes": true, "turn": true,
 		"tempo": [0.95, 0.12, 0.8, 2.2, 0.6, 1.2],
 		"carry": "m83", "eye_shine": true, "human": true, "scale": 1.0,
 		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "hold_sp": 1, "morph": true,
@@ -771,7 +771,7 @@ func _authored_biped(p: Dictionary) -> Dictionary:
 		out[key] = lerp(out[key], value, _motion_weight)
 	if kind == "stalker" and _motion_name == "grab":
 		var progress := _motion_time / maxf(Motion.contact("grab"), 0.001)
-		var reach := smoothstep(0.05, 0.9, progress)
+		var reach := smoothstep(0.68, 0.99, progress)
 		if progress > 1.0: reach *= 1.0 - smoothstep(0.35, 1.0, (progress - 1.0) * Motion.contact("grab") / Motion.recovery("grab"))
 		reach *= _motion_weight
 		var world_y := _target_world_y if is_finite(_target_world_y) else global_position.y + 1.2
@@ -4128,7 +4128,7 @@ func _biped_params(anim: String) -> Dictionary:
 		p["pelvis_yaw"] = 3.0 * sin(ph) if moving else 0.0
 		p["chest_yaw"] = -5.0 * sin(ph) if moving else 0.0
 		p["sway"] = 0.012 * sin(ph) if moving else 0.0
-		if moving: p["drop"] = 0.01
+		if moving and _spec.get("stun", false): p["drop"] = 0.01
 		if moving and String(_spec.get("gait", "")) == "heavy":
 			_heavy_gait(p, ph)
 	if (anim == "idle" or anim == "sleep") and _life != null:
@@ -5246,7 +5246,7 @@ func _arm_under_ceiling(side: String, target: Vector3) -> Vector3:
 	var poses := {}
 	var over := 0.0                                  ## px: o ile niżej (strop od dołu)
 	var back := 0.0                                  ## px: o ile w poziomie od kraty przed nim (od góry), ze znakiem w x świata
-	var sq_gap := SQUEEZE_GAP if (is_finite(_sq_room) and _sq_room < _fit_px() + 1.0) else 0.0
+	var sq_gap := _squeeze_gap() if (is_finite(_sq_room) and _sq_room < _fit_px() + 1.0) else 0.0
 	for group_samples in [_clip_sets[side], _hand_hull.get(side, [])]:
 		for sample in group_samples:
 			var point := Vector3.ZERO
@@ -5454,6 +5454,10 @@ func _squeeze_room(need: float) -> float:
 			_sq_room = room
 	return _sq_room
 
+## Przy skręcie klatki Kapłana w rytuale szczyt siatki wychodzi wyżej niż próbka otoczki.
+func _squeeze_gap() -> float:
+	return 1.4 if kind == "kaplan" else SQUEEZE_GAP
+
 ## Obniżenie wierzchu (m modelu) wysokiego wroga (`tall` w enemy_defs) pod niskim stropem (CLEARANCE_PLAN.md E4): brak do prześwitu nad drogą
 ## ciała + poprawka sprzężenia zwrotnego (`_squeeze_feedback`). Stalker (SPEC `phase`) się nie schyla — przenika.
 func _squeeze_amount() -> float:
@@ -5469,7 +5473,7 @@ func _squeeze_amount() -> float:
 		_sq_fb *= exp(-_pose_dt / SQUEEZE_RISE)
 		if absf(_sq_fb) < 0.0005:
 			_sq_fb = 0.0
-	var want := maxf(need - (room - SQUEEZE_GAP), 0.0) / (_scale / PX)
+	var want := maxf(need - (room - _squeeze_gap()), 0.0) / (_scale / PX)
 	squeeze_low = maxf(want + _sq_fb, 0.0)
 	return squeeze_low
 
@@ -5512,8 +5516,8 @@ func _squeeze_feedback() -> void:
 	var top := (_hull_top() - global_position.y) / PX
 	squeeze_top = top
 	var px_m := _scale / PX
-	var want := maxf(_fit_px() - (_sq_room - SQUEEZE_GAP), 0.0) / px_m
-	_sq_fb = clampf(_sq_fb + (top - (_sq_room - SQUEEZE_GAP)) / px_m * SQUEEZE_GAIN, -want, _fit_px() / px_m * 0.6)
+	var want := maxf(_fit_px() - (_sq_room - _squeeze_gap()), 0.0) / px_m
+	_sq_fb = clampf(_sq_fb + (top - (_sq_room - _squeeze_gap())) / px_m * SQUEEZE_GAIN, -want, _fit_px() / px_m * 0.6)
 
 ## Najwyższy punkt otoczki skóry w bieżącej pozie (y świata; −INF bez otoczki).
 func _hull_top() -> float:
@@ -5622,13 +5626,15 @@ func _apply_biped(p: Dictionary) -> void:
 	if body_motion:
 		# Łańcuch ruchu: miednica -> kręgosłup -> klatka -> obręcz barkowa.
 		# Jedna rotacja bioder zapadała całe ciało i nie dawała kontrrotacji.
-		_rot_world(hips, Vector3.UP, deg_to_rad(float(p["pelvis_yaw"])))
-		_rot_world(hips, Vector3.BACK, -lean * 0.25)
+		# Zachowaj kolejność obrotów w świecie, ale odśwież hierarchię tylko raz na kość.
+		var bend := Basis(Vector3.BACK, -lean * 0.25)
+		var pelvis := bend * Basis(Vector3.UP, deg_to_rad(float(p["pelvis_yaw"])))
+		_set_global_basis(hips, pelvis * _gp(hips).basis)
 		var roll := deg_to_rad(float(p["roll"]))
+		var chest := Basis(Vector3.RIGHT, roll / 3.0) * Basis(Vector3.UP, deg_to_rad(float(p["chest_yaw"])) / 3.0) * bend
 		for spine in ["Spine", "Spine1", "Spine2"]:
-			_rot_world(_b[spine], Vector3.BACK, -lean * 0.25)
-			_rot_world(_b[spine], Vector3.UP, deg_to_rad(float(p["chest_yaw"])) / 3.0)
-			_rot_world(_b[spine], Vector3.RIGHT, roll / 3.0)             # przechył barków ku nodze podporowej (`_heavy_gait`)
+			var bone: int = _b[spine]
+			_set_global_basis(bone, chest * _gp(bone).basis)
 		if roll != 0.0:
 			_rot_world(_b["Head"], Vector3.RIGHT, -roll * 0.7)           # głowa trzyma poziom
 	else:
