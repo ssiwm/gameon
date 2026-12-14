@@ -80,21 +80,18 @@ func stride_calibration(kind: String) -> void:
 	if Enemy.SPEC[kind].get("gait", "") == "heavy":
 		heavy_gait(kind)
 		return
+	# droga ciała na cykl = prędkość stopy klipu w podporze (`clip_stride`, E4); do 1.7.857 2 × zakres stopy (podpora przez pół cyklu),
+	# co przy podporze klipu `human` przez ok. 60% cyklu zawyżało krok o 10% (17% poślizgu)
 	var e := Enemy.new()
 	root.add_child(e)
 	e.setup(kind)
 	var speed: float = Defs.DEFS[kind].speed
-	var low := INF
-	var high := -INF
-	for frame in 240:
-		e.pose(1.0 / 120.0, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed)
-		if frame < 120: continue
-		var foot: Transform3D = (e.get("_cfoot") as Dictionary)["Right"]
-		low = minf(low, foot.origin.x)
-		high = maxf(high, foot.origin.x)
-	var distance := 2.0 * (high - low) * float(e.get("_scale"))
-	var cycle: float = Enemy.SPEC[kind].cycle
-	check(kind + " stride matches actual travel", absf(distance - speed * Enemy.PX * cycle) / distance < 0.05)
+	var stride: Array = e.call("clip_stride")
+	check(kind + " walk clip stride measured", not stride.is_empty())
+	if not stride.is_empty():
+		var distance := float(stride[0]) * float(e.get("_scale"))
+		var cycle: float = Enemy.SPEC[kind].cycle
+		check("%s stride matches actual travel (%.2f m vs %.2f m)" % [kind, distance, speed * Enemy.PX * cycle], absf(distance - speed * Enemy.PX * cycle) / distance < 0.05)
 	e.free()
 
 ## Chód z kodu (`gait: heavy`): stopa podporowa stoi w świecie (bez ślizgu) w każdym tempie, podpora trwa większość kroku,
@@ -1042,7 +1039,7 @@ func wolek_audit() -> void:
 ## Audyty planu ENEMY_POLISH_PLAN.md (E0). Do etapu, który naprawia dany błąd, tylko raportują (wiersz „TODO enemy polish”, bez FAIL);
 ## etap naprawy przestawia swój klucz na `true` i od tej chwili audyt jest zwykłą asercją: E1 — `crawler`, `floor`; E2 — `stalker_eyes`,
 ## `glow`; E3 — `overshoot`; E4 — `slip`.
-const POLISH_ENFORCE := {"crawler": true, "floor": true, "stalker_eyes": true, "glow": true, "overshoot": true, "slip": false}
+const POLISH_ENFORCE := {"crawler": true, "floor": true, "stalker_eyes": true, "glow": true, "overshoot": true, "slip": true}
 ## Kanały `Motion.KEYS` w stopniach; pozostałe to ułamki wysokości bioder (`hR`, `drop`, `shift` …) albo wagi bez jednostki (`claw`, `head`).
 const ANGLE_CHANNELS := ["arch", "arm", "chest_yaw", "lean", "leg", "pelvis_yaw", "pitch", "roll", "wing", "wristL", "wristR"]
 var polish_todo := {}
@@ -1244,23 +1241,30 @@ func _supports(e: Node3D, kind: String) -> Dictionary:
 
 ## Krok (E4): stopa podporowa stoi w świecie. Poślizg = droga punktu podparcia w podporze / droga ciała w tych samych klatkach (0 — stoi,
 ## 1 — sunie razem z ciałem); podpora: dolne 15% zakresu wysokości punktu (min. 1,5 cm). Prędkości z `EnemyDefs.DEFS`, Stalker
-## z `stalker.gd` (`HUNT_SPEED`, `LURK_SPEED`), Ślepiec także w szarży (`lunge.mult`). Klip `zombie` (Stalker, Ślepiec) wlecze jedną
-## stopę z założenia — stopa z najmniejszym uniesieniem idzie do raportu bez progu. Próg: 0,15 dwunożni, 0,20 pełzacze i czworonogi.
+## z `stalker.gd` (`HUNT_SPEED`, `LURK_SPEED`), Ślepiec także w szarży (`lunge.mult`, animacja „run” jak z enemy_blind.gd `anim`),
+## rodzaje z `tempo` także przy 0,6 prędkości (powrót, przeszukiwanie). Klip `zombie` (Stalker, Ślepiec) wlecze jedną stopę z założenia —
+## stopa z najmniejszym uniesieniem idzie do raportu bez progu. Próg: 0,15 dwunożni, 0,20 pełzacze i czworonogi. Przebrany Mimik nie
+## chodzi (enemy_mimic.gd `anim` daje „idle”), więc nie ma przypadku. Łupacz (65%) czeka na nowy model w osobnym PR — tylko raport.
+const SLIP_REPORT_ONLY := ["lupacz"]
 func gait_slip_all() -> void:
 	var stalker := (load("res://scripts/stalker.gd") as Script).get_script_constant_map()
 	var slepiec: float = Defs.DEFS["slepiec"].speed
-	var cases := [["wolek", 0.0, {}], ["rzeznik", 0.0, {}], ["kaplan", 0.0, {}], ["slepiec", 0.0, {}],
-		["slepiec", slepiec * float((Defs.DEFS["slepiec"].get("lunge", {}) as Dictionary).get("mult", 2.4)), {}],
+	var cases := [["wolek", 0.0, {}], ["rzeznik", 0.0, {}], ["rzeznik", float(Defs.DEFS["rzeznik"].speed) * 0.6, {}], ["kaplan", 0.0, {}],
+		["slepiec", 0.0, {}], ["slepiec", slepiec * 0.6, {}],
+		["slepiec", slepiec * float((Defs.DEFS["slepiec"].get("lunge", {}) as Dictionary).get("mult", 2.4)), {}, "run"],
 		["stalker", float(stalker["HUNT_SPEED"]), {}], ["stalker", float(stalker["LURK_SPEED"]), {}],
-		["mimik", 0.0, {"disguised": true, "lit": 0.0}], ["mimik", 0.0, {"disguised": false, "since_reveal": 5.0}],
+		["mimik", 0.0, {"disguised": false, "since_reveal": 5.0}], ["mimik", 57.0, {"disguised": false, "since_reveal": 5.0}],
+		["mimik", 110.0, {"disguised": false, "since_reveal": 0.5}],
 		["zerca", 0.0, {}], ["skoczek", 0.0, {}], ["trzosek", 0.0, {}], ["lupacz", 0.0, {}]]
 	var dt := 1.0 / 60.0
 	var summary: Array[String] = []
 	for case in cases:
 		var kind: String = case[0]
+		var anim: String = case[3] if case.size() > 3 else "walk"
 		var reference: float = float((Defs.DEFS.get(kind, {}) as Dictionary).get("speed", 95.0))
 		var speed: float = case[1] if float(case[1]) > 0.0 else reference
 		var e := Enemy.new()
+		e.life_seed = 11                           # bez ziarna osobnik zależy od liczby wcześniejszych egzemplarzy (oddech zmienia wysokość łap)
 		root.add_child(e)
 		e.setup(kind)
 		var sk: Skeleton3D = e.get("_sk")
@@ -1275,7 +1279,7 @@ func gait_slip_all() -> void:
 		for frame in frames:
 			e.position.x += speed * Enemy.PX * dt
 			e.motion_context(context)
-			e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
+			e.pose(dt, anim, false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
 			if frame < frames / 3: continue
 			for key in supports: (track[key] as Array).append(sk.global_transform * sk.get_bone_global_pose(supports[key]).origin)
 		var ratios := {}
@@ -1297,7 +1301,7 @@ func gait_slip_all() -> void:
 			ratios[key] = slide / body if body > 0.0 else 1.0
 			lift[key] = high - low
 		var dragged := ""
-		if String(Enemy.SPEC[kind].get("walk_clip", "")) == "zombie":
+		if String(Enemy.SPEC[kind].get("walk_clip", "")) == "zombie" and anim == "walk":       # szarża Ślepca jest z kodu, bez wleczonej stopy
 			dragged = "RightFoot" if float(lift["RightFoot"]) < float(lift["LeftFoot"]) else "LeftFoot"
 		var worst := 0.0
 		var worst_key := ""
@@ -1306,10 +1310,14 @@ func gait_slip_all() -> void:
 				worst = ratios[key]
 				worst_key = key
 		var limit := 0.15 if not Enemy.SPEC[kind].get("crawler", false) and not Enemy.SPEC[kind].get("quad", false) else 0.20
-		var label := "%s%s %.0f px/s: planted support slip=%.2f (%s) <= %.2f" % [kind, " disguised" if context.get("disguised", false) else "", speed, worst, worst_key, limit]
+		var hz := speed / maxf(float(e.call("gait_cycle_px")), 0.001)
+		var label := "%s %s %.0f px/s (%.2f Hz): planted support slip=%.2f (%s) <= %.2f" % [kind, anim, speed, hz, worst, worst_key, limit]
 		if dragged != "": label += ", dragged %s %.2f (no limit)" % [dragged, float(ratios[dragged])]
-		polish("slip", label, worst <= limit)
-		summary.append("%s%s@%.0f=%.2f" % [kind, "(d)" if context.get("disguised", false) else "", speed, worst])
+		if kind in SLIP_REPORT_ONLY:
+			print("[ENEMY-POLISH] report only (new model in a separate PR): " + label)
+		else:
+			polish("slip", label, worst <= limit)
+		summary.append("%s%s@%.0f=%.2f/%.2fHz" % [kind, "(run)" if anim == "run" else "", speed, worst, hz])
 		e.free()
 	print("[ENEMY-POLISH] planted support slip: " + " ".join(summary))
 
@@ -1423,13 +1431,21 @@ func _process(_dt: float) -> bool:
 					var gallop: bool = speed >= Enemy.QUAD_GAIT_PX[0]
 					e.set("_gallop_on", gallop)
 					e.set("_gallop_w", 1.0 if gallop else 0.0)
-					var stride: float = reference * float(Enemy.SPEC[kind].cycle) * clampf(sqrt(rate), Enemy.QUAD_STRIDE_MIN, 1.0) if gallop else Enemy.QUAD_WALK_STRIDE
+					var stride: float = reference * float(Enemy.SPEC[kind].cycle) if gallop else Enemy.QUAD_WALK_STRIDE
 					expected = TAU * speed / stride
+				# krok z budowy ciała (E4): tempo z klipu (`tempo`, długość kroku goni prędkość) i pełzacze (`_crawl_step`) — faza = droga /
+				# droga ciała na cykl z tej klatki (`gait_cycle_px`); pełzacz ma stały krok, więc tempo ∝ prędkości jak dotąd
+				var own: bool = Enemy.SPEC[kind].has("tempo") or bool(Enemy.SPEC[kind].get("crawler", false))
+				if own: expected = 0.0
 				for f in fps:
 					e.position.x += reference * rate * Enemy.PX * dt
 					e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, reference * rate)
+					if own and rate > 0.0: expected += reference * rate * dt * TAU / float(e.call("gait_cycle_px"))
 					if f % 10 == 0: geometry(e, kind)
 				check("%s %d fps rate=%s" % [kind, fps, rate], absf(float(e.get("_phase")) - expected) < 0.0001)
+				if Enemy.SPEC[kind].get("crawler", false) and rate > 0.0:
+					var crawl_px: float = 4.0 * float(e.call("_crawl_step")) * float(e.get("_scale")) / Enemy.PX
+					check("%s crawl cycle from limb reach (%.1f px)" % [kind, crawl_px], absf(float(e.call("gait_cycle_px")) - crawl_px) < 0.001)
 		var sk: Skeleton3D = e.get("_sk")
 		var bones: Dictionary = e.get("_b")
 		if not Enemy.SPEC[kind].has("deform"):

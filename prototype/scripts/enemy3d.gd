@@ -78,17 +78,23 @@ const SPEC := {
 	# v2 (ANIM_QUALITY_PLAN.md A6c): model z Meshy, pazury (`grip`: prawa dłoń zaciśnięta na rękojeści tasaka, `_curl_claws`), fartuch na
 	# łuku 5 łańcuchów (`skirt`, `rig_secondary.py` kind `skirt` z `arc`) z kapsułami nóg, oczy z żarem jak u Wołka i Kapłana (koncept ma
 	# pomarańczowe oczy) — dotąd w ciemności zapowiedź ciosu niosła sama sylwetka.
+	# Krok (ENEMY_POLISH_PLAN.md E4): cykl 0,40 s = krok klipu `human` na tym szkielecie (`clip_stride`, 24 px przy 60 px/s; było 0,44 —
+	# 17% poślizgu), `stance_tol` 3,5 cm: klip unosi stopę podporową w połowie podpory. Bez `tempo` (dłuższego kroku): przy k 1,2 krótkie
+	# nogi nie sięgały stopą do końca podpory i kotwica przeskakiwała o 25 cm.
 	# Chwyt (1.7.811): rękojeść na osi kości `RightGrip` z `rig_trellis.py --attach`, pazury prawej dłoni zgięte do styku z nią (`_fit_grip`);
 	# `death_blade.rest_dir` — kierunek ostrza w spoczynku sprzed tej zmiany, pod który ułożono klipy i zamach (`_aim_blade`).
 	"rzeznik": {"skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
 		"eyes": true, "eye_off": [0.339, 0.146, 0.06], "eye_r": 0.016, "eye_lamp": true, "lamp_glow": 1.4, "flare": 0.6,
-		"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.44, "prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "walk_clip": "human", "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
+		"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.40, "stance_tol": 0.035, "prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "walk_clip": "human", "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 3.0, "tics": ["heave", "look", "twitch"], "rate": [4.0, 9.0]},
 		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "sleep_dir": [1.0, 0.0, 0.25], "face": 0.35, "rest_dir": [0.743, -0.668, -0.035]}},
 	# Ślepiec v2 (ANIM_QUALITY_PLAN.md A6e): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --joints --claws`. `eye_glow` 0: jest ślepy — puste oczodoły, a maska ciepłych pikseli zapalała żółtawe zęby.
-	"slepiec": {"fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
+	# Krok (ENEMY_POLISH_PLAN.md E4): `tempo` — tempo i długość kroku z klipu `zombie_walk` (`_clip_cycle_px`); dawny cykl 1,0 s przy 70 px/s
+	# kazał stopie podporowej sunąć z 74% prędkości ciała. `lunge_pose`: szarża `Ai.LUNGE` (168 px/s) to osobna poza z liniową podporą
+	# (`_charge_step`, pół wykroku = 0,85 długości nogi) zamiast przyspieszonego marszu.
+	"slepiec": {"fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},
@@ -123,7 +129,9 @@ const SPEC := {
 	# stropem, cofania sprzed ściany i schylania; za przeszkodą ciemnieje i rozpływa się w szumie (`PHASE_FN`, `_phase_update`).
 	# Oczy (ENEMY_POLISH_PLAN.md E2, GDD §8.5): czerwone jak w koncepcie A6g, w oczodołach modelu v2; jasność `eye_a` ze `stalker.gd`
 	# (`eye_fade`: moc ∝ `eye_a`, liczona lokalnie od własnego gracza), a przy `mod.a` = 0 ciało jest ukryte — z daleka same oczy
-	"stalker": {"phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1,
+	# Krok (E4): `tempo` z klipu `zombie_walk` — w pościgu (88 px/s) i podchodzeniu (55 px/s) stopa w podporze stoi; dawny cykl 1,1 s
+	# przy prędkości odniesienia 95 px/s (Stalker nie ma wpisu w DEFS) dawał 64% poślizgu.
+	"stalker": {"phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
 		"eyes": true, "eye_off": [0.141, 0.111, 0.037], "eye_r": 0.012, "eye_lamp": true, "eye_fade": true, "eye_color": [1.0, 0.1, 0.05],
 		"prof": {"lean": 5.0, "lean_walk": 8.0, "hy": 0.42, "hz": 0.62, "stride": 0.28, "windup": "reach", "hunch": 9.0, "crouch": 0.06}, "clips": true, "attack_kind": "grab", "walk_clip": "zombie",
 		"idle": {"breath": 2.8, "tics": ["jerk", "shudder"], "rate": [4.0, 10.0]},
@@ -138,15 +146,22 @@ const SPEC := {
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
 	"zerca": {"fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
-	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.55, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
+	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
+	# przegląd 0,24–0,45 s z kotwicami `_quad_support` i domkniętą pętlą klipu, `_fix_quad_clips`) przy każdej prędkości — dawne 0,55 s (48 px na cykl) dawało 59% poślizgu
+	# łap i przeskoki kotwic po 35 cm, a krok skracany jak √prędkości poślizg w błocie. Łap nie rozsuwamy jak stóp dwunożnych (`tempo`):
+	# tylne nie sięgają wtedy ziemi.
+	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
 		"eyes": true, "eye_bone": "tripo__Head_2", "eye_off": [0.225, 0.0, 0.088, 0.016], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
 	# (`DEFORM`), tak jak wypiek `concept/static_tripo_bake.py` — poza z numeru klatki sprite'a 2D (animacja idzie w tempie gry).
 	# Przebranie (MIMIC_PLAN.md M1–M2): `carry` — broń opuszczona lufą w dół w obu dłoniach, dopóki udaje; `eye_shine` — oczy tylko połyskują
 	# w snopie latarki (oddech też tylko w świetle), po demaskacji świecą stale; w świetle odwraca twarz od kamery.
+	# Krok (E4): po demaskacji biegnie klipem biegu gracza (zestaw `mimic`, char_clips.gd) z tempem jak `GAIT.run` w char3d.gd; klip `walk`
+	# przy 95 px/s sunął stopą podporową z 73% prędkości ciała.
 	"mimik": {"no_heed": true, "model": "res://art/char3d/mpfb/male_scav.glb", "eye_off": [0.12, 0.095, 0.033], "fit": ["height", 22.0], "fit_mesh": "body", "frame_h": 28.0, "cycle": 0.8, "eyes": true, "turn": true,
+		"tempo": [0.95, 0.12, 0.8, 2.2, 0.6, 1.2],
 		"carry": "m83", "eye_shine": true, "human": true, "scale": 1.0,
-		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "human", "hold_sp": 1, "morph": true,
+		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "hold_sp": 1, "morph": true,
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
@@ -1914,6 +1929,8 @@ func setup(k: String, translucent := false) -> bool:
 			var chain := []
 			for segment in 5: chain.append(_sk.find_bone(pre + "_Limb_" + str(segment)))
 			if not -1 in chain: _q_limbs[pre] = chain
+		if k == "trzosek":
+			_fix_quad_clips()
 	_prepare_soles()
 	if _spec.get("death_floor", false) or EnemyDefs.tall_mode(k) != "":
 		_prepare_hull()                           # przy budowie modelu, jak podeszwy — nie przycina gry w chwili pierwszej śmierci ani pierwszego schylenia
@@ -2142,6 +2159,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		flip = _drag_to < 0.0                  # przodem do ofiary, którą ciągnie za sobą — idzie tyłem
 	if flip != _last_flip or anim != _prev_anim or global_position.distance_to(_last_position) > 0.8:
 		_foot_locks.clear()
+		_q_anchor.clear()
 	_last_flip = flip
 	if not _dead:
 		var dxw := global_position.x - _last_position.x
@@ -2228,18 +2246,27 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		var rate := absf(horizontal_speed) / maxf(reference, 1.0) if is_finite(horizontal_speed) else (2.4 if _sp == 2 else 1.0)
 		_run_rate = rate
 		var cycle := float(_spec.get("cycle", 1.0))
-		if _sp == 2 and bool(_spec.get("body_motion", false)): cycle = 1.0
 		# faza kroku z drogi w tej klatce (view3d: `GaitSpeed`), a nie z prędkości × dt: łapy idą dokładnie z ruchem przy każdym FPS;
 		# prędkość z okna (`horizontal_speed`) wybiera tylko stęp / galop i postój
 		var speed_px := rate * maxf(reference, 1.0)
 		var cycle_px := maxf(reference, 1.0) * cycle
+		var charge := _charge_step(anim)
+		if charge > 0.0:
+			_charge_m = charge
+			cycle_px = 4.0 * charge * _scale / PX                       # szarża: liniowa podpora przesuwa stopę o 4 × pół wykroku na cykl
+		elif _spec.get("crawler", false) and _leg_len.has("Right"):
+			cycle_px = 4.0 * _crawl_step() * _scale / PX                 # pełzacz: liniowa podpora kończyn (`_crawler_support`)
+		elif not _spec.get("quad", false):
+			var clip_px := _clip_cycle_px(speed_px, delta)
+			if clip_px > 0.0:
+				cycle_px = clip_px
 		if _spec.get("quad", false) and _qhas("gallop"):
 			if speed_px > QUAD_GAIT_PX[1]:
 				_gallop_on = true
 			elif speed_px < QUAD_GAIT_PX[0]:
 				_gallop_on = false
-			var gallop_px := cycle_px * clampf(sqrt(speed_px / maxf(reference, 1.0)), QUAD_STRIDE_MIN, 1.0)
-			cycle_px = lerpf(QUAD_WALK_STRIDE, gallop_px, _gallop_w)      # stęp ma krótszy krok niż galop
+			cycle_px = lerpf(QUAD_WALK_STRIDE, cycle_px, _gallop_w)      # stęp ma krótszy krok niż galop; galop — krok łapy klipu przy każdej prędkości
+		_cycle_px = cycle_px
 		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead else 1.0)     # ciągnie tyłem: krok wstecz
 		if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5:
 			anim = "idle"
@@ -2309,6 +2336,7 @@ func trigger(clip: String, action := "") -> void:
 		_motion_weight = 1.0 if clips_on and _motion_name != "" else 0.0
 		_contact_frame = _motion_weight > 0.0 or bool(_spec.get("burrow_clips", false))
 	_foot_locks.clear()
+	_q_anchor.clear()
 
 ## Trafienia z kontraktu widoku (view3d.gd, co klatkę): każdy krok `hit_seq` to jedna reakcja (najwyżej HIT_BURST naraz). Pierwszą wartość
 ## (nowy model, dołączający klient, −1 przed pierwszą paczką) przyjmuje bez reakcji. Rodzaje bez `hit_seq` reagują na początek błysku.
@@ -2447,6 +2475,7 @@ func revive() -> void:
 	_airborne = false
 	_air_w = 0.0
 	_foot_locks.clear()
+	_q_anchor.clear()
 	_dead = false
 	_dead_t = 0.0
 	_clip = ""
@@ -2790,9 +2819,8 @@ const QUAD_GAIT_PX := [18.0, 26.0]
 const QUAD_GAIT_FADE := 0.15
 ## px drogi na cykl klipu stępu (prędkość łapy w podporze w klipie: 7–12 px na pętlę, przy szybszym stępie krok się wydłuża)
 const QUAD_WALK_STRIDE := 16.0
-## Krok galopu: prędkość rodzaju × `cycle` (48 px) przy pełnej prędkości, krótszy przy wolniejszym — u zwierząt długość kroku rośnie
-## wolniej niż prędkość (tu √ prędkości, najmniej QUAD_STRIDE_MIN). Bez tego galop w błocie szedł w zwolnionym tempie (0,57 × klipu).
-const QUAD_STRIDE_MIN := 0.6
+## Krok galopu: prędkość rodzaju × `cycle` = droga łapy w podporze klipu (E4) przy każdej prędkości. Do 1.7.857 48 px (2 × za długi)
+## i skracany jak √ prędkości: tempo w błocie bliskie klipowi, ale łapy sunęły; z krokiem klipu tempo w błocie wynosi 0,9–1,3 × klipu.
 const QUAD_JUMP := [0.6, 0.8]                ## ułamki klipu „jump”: wznoszenie (łapy podkulone) → opadanie (wyciągnięty do lądowania)
 const QUAD_HIT_W := 0.85                     ## waga klipu trafienia: reakcja z miejsca, nogi biegu zostają po części widoczne
 static var _no_sit := "--nosit" in OS.get_cmdline_user_args()
@@ -2813,6 +2841,81 @@ func _qhas(clip: String) -> bool:
 
 func _qlen(clip: String) -> float:
 	return _ap.get_animation(clip).length
+
+## Domknięcie pętli klipu z pliku (ENEMY_POLISH_PLAN.md E4): stęp i galop wilka mają 24 kl./s, `retarget_quad.py` piecze klatki f0..f1,
+## a import Godota próbkuje je w 30 kl./s — klip kończy się kluczem po 25/24 s (stęp) i 13/24 s (galop), w 1/4 odstępu kluczy, a ruch
+## między kluczami jest równy dla okresu 32 i 17 kluczy. `LOOP_LINEAR` przeskakiwał z tego klucza od razu na pierwszy: łapa skakała raz
+## na cykl (galop do 10,5 cm, stęp 4,3 cm w skali szkieletu). Długość do pełnego odstępu kluczy — pętla przechodzi od ostatniego klucza
+## do pierwszego w zwykłym tempie. Klipy domknięte (długość = wielokrotność odstępu, np. `idle`) bez zmian; zmiana jest idempotentna
+## (zasób klipu jest wspólny dla wszystkich Trzosków; wywołuje `_fix_quad_clips`).
+static func _close_loop(a: Animation) -> void:
+	if a.step <= 0.0:
+		return
+	var keys := a.length / a.step
+	if keys - floorf(keys) > 0.05 and ceilf(keys) - keys > 0.05:
+		a.length = ceilf(keys) * a.step
+
+## Klipy czworonoga z `retarget_quad.py` poprawiane raz na zasób, przy budowie modelu (przed podeszwami i otoczką, które je próbkują;
+## ENEMY_POLISH_PLAN.md E4): domknięcie pętli stępu i galopu (`_close_loop`) i skręt ramienia przednich łap (`_untwist`).
+func _fix_quad_clips() -> void:
+	if _ap == null or _q_limbs.is_empty():
+		return
+	for n in _ap.get_animation_list():
+		var a := _ap.get_animation(n)
+		if a.has_meta(&"quad_fixed"):
+			continue
+		a.set_meta(&"quad_fixed", true)
+		if n in ["walk", "gallop"]:
+			a.loop_mode = Animation.LOOP_LINEAR          # przed pierwszym `_pose_quad`: odcinek ostatni klucz → koniec pętli
+			_close_loop(a)
+		var tracks := {}
+		for tr in a.get_track_count():
+			if a.track_get_type(tr) == Animation.TYPE_ROTATION_3D and not a.track_is_compressed(tr):
+				tracks[String(a.track_get_path(tr)).get_slice(":", 1)] = tr
+		for key in _q_limbs:
+			var chain: Array = _q_limbs[key]
+			var upper := String(_sk.get_bone_name(chain[1]))
+			var lower := String(_sk.get_bone_name(chain[2]))
+			if tracks.has(upper) and tracks.has(lower):
+				_untwist(a, tracks[upper], tracks[lower], _sk.get_bone_rest(chain[1]).basis.get_rotation_quaternion(),
+						_sk.get_bone_rest(chain[2]).origin.normalized())
+
+## Skręt ramienia: IK przeniesienia w części kluczy obraca `Limb_1` (ramię) o 180° wokół jego osi, a `Limb_2` odkręca to z powrotem —
+## w kluczach stawy są na miejscu, ale skóra ramienia jest skręcona o 180° (u Trzoska przednie łapy w stępie, galopie, ataku, skoku,
+## lądowaniu, a w śmierci lewa do końca klipu), a między kluczami (skręt w dwóch krokach, 72° + 108°) noga wiruje i łapa zapada się
+## na klatkę o 8–10 cm. Skręt `Limb_1` wokół osi do `Limb_2` (`axis`, z pozy spoczynkowej) przechodzi do obrotu `Limb_2`: iloczyn
+## obrotów i położenie łokcia bez zmian w każdym kluczu, ramię bez skrętu (jak w kluczach poprawnych — tam skręt wynosi 0°).
+## Tylko ścieżki z kluczem skręconym ponad UNTWIST_MIN; klucze obu ścieżek w sumie ich czasów.
+const UNTWIST_MIN := 90.0
+static func _untwist(a: Animation, t1: int, t2: int, rest_q: Quaternion, axis: Vector3) -> void:
+	var flipped := false
+	for k in a.track_get_key_count(t1):
+		var d: Quaternion = rest_q.inverse() * (a.track_get_key_value(t1, k) as Quaternion)
+		if absf(rad_to_deg(2.0 * atan2(Vector3(d.x, d.y, d.z).dot(axis), d.w))) > UNTWIST_MIN:
+			flipped = true
+			break
+	if not flipped:
+		return
+	var at := {}
+	for tr in [t1, t2]:
+		for k in a.track_get_key_count(tr):
+			at[snappedf(a.track_get_key_time(tr, k), 0.0001)] = true
+	var times := at.keys()
+	times.sort()
+	var q1s: Array[Quaternion] = []
+	var q2s: Array[Quaternion] = []
+	for t in times:
+		var q1 := a.rotation_track_interpolate(t1, t)
+		var d := rest_q.inverse() * q1
+		var twist := Quaternion(axis, 2.0 * atan2(Vector3(d.x, d.y, d.z).dot(axis), d.w))
+		q1s.append(q1 * twist.inverse())
+		q2s.append(twist * a.rotation_track_interpolate(t2, t))
+	for tr in [t1, t2]:
+		for k in range(a.track_get_key_count(tr) - 1, -1, -1):
+			a.track_remove_key(tr, k)
+	for i in times.size():
+		a.rotation_track_insert_key(t1, times[i], q1s[i])
+		a.rotation_track_insert_key(t2, times[i], q2s[i])
 
 func _sample_quad(t: float, clip := "") -> Array:
 	_ap.assigned_animation = clip if clip != "" else _ap_name
@@ -3258,11 +3361,19 @@ func _pose_quad(anim: String, delta: float) -> void:
 			_tilt.position.y += _floor_penetration(false)     # bezpiecznik: przy siadaniu IK tylnych łap jeszcze działa i może docisnąć staw skokowy
 	else:
 		_foot_locks.clear()
+		_q_anchor.clear()
 	_gore_update()
 
 ## Cztery łapy: cele w świecie i IK bez rozciągania kości, także podczas kłapnięcia pyskiem.
 ## W siadzie tylne nogi zostają z próbki (`_build_sit`: staw skokowy i śródstopie płasko na ziemi) — IK palców wbijał złożony
 ## staw skokowy w grunt (−1,7 cm; ENEMY_POLISH_PLAN.md E1); przy siadaniu i wstawaniu IK tylnych łap płynnie wygasa.
+## Kotwica łapy (E4): gdy tor klipu odjedzie od zakotwiczonej łapy dalej niż QUAD_LOCK_SLACK, kotwica sunie za nim (najwyżej tyle od celu)
+## zamiast przeskakiwać — do 1.7.857 przeskok po 0,32 m (35–37 cm w galopie). Podparcie łapy wygasa między QUAD_RELEASE[0] i [1] nad
+## gruntem: odrywana łapa przechodzi od kotwicy do toru klipu, stawiana schodzi na grunt (do 1.7.857 cała łapa niżej niż 12 cm stała
+## na ziemi i przy oderwaniu skakała o 12 cm w górę). `_foot_locks` — tylko łapy w pełnej podporze (testy, `ground_probes`).
+const QUAD_LOCK_SLACK := 0.08
+const QUAD_RELEASE := [0.04, 0.12]
+var _q_anchor := {}                          ## łańcuch → kotwica łapy w świecie (także w trakcie odrywania)
 func _quad_support() -> void:
 	var rear_w := 1.0 - smoothstep(0.3, 0.8, _qs)
 	for key in _q_limbs:
@@ -3270,6 +3381,7 @@ func _quad_support() -> void:
 		var rear := String(key).begins_with("tripo__1")
 		if rear and rear_w < 0.001:
 			_foot_locks.erase(key)
+			_q_anchor.erase(key)
 			continue
 		var sample := []                         # obroty łańcucha z próbki — do zmieszania z IK przy częściowym siadzie
 		if rear and rear_w < 0.999:
@@ -3279,18 +3391,22 @@ func _quad_support() -> void:
 		var rest := _sk.global_transform * _sk.get_bone_global_rest(chain[4]).origin
 		var foot_delta := toe.origin - _gp(chain[3]).origin
 		var height: float = _sole_floor(key, _gp(chain[3]).basis) + (_sk.global_transform.basis * foot_delta).y if _sole_points.has(key) else global_position.y + float((ground_profile.get(key, {}) as Dictionary).get("height", 0.0)) + maxf(rest.y - global_position.y, 0.0)
-		if world.y > height + 0.12:
+		var lift := world.y - height
+		if lift > float(QUAD_RELEASE[1]):
 			_foot_locks.erase(key)
+			_q_anchor.erase(key)
 			continue
-		var target := world
-		target.y = height
-		if not _foot_locks.has(key): _foot_locks[key] = target
-		var locked: Vector3 = _foot_locks[key]
-		if locked.distance_to(target) > 0.32 or absf(locked.y - target.y) > 0.02:
-			_foot_locks[key] = target
-		else:
-			target = locked
-		target = _sk.global_transform.affine_inverse() * target
+		var hold := 1.0 - smoothstep(float(QUAD_RELEASE[0]), float(QUAD_RELEASE[1]), lift)
+		var ground_pt := Vector3(world.x, height, world.z)
+		var locked: Vector3 = _q_anchor.get(key, ground_pt)
+		if hold >= 0.999 or _q_anchor.has(key):           # stawiana łapa (bez kotwicy) schodzi pionowo; kotwica od pełnej podpory
+			# wysokość podeszwy zmienia się z obrotem łapy w podporze (i na stopniu): kotwica idzie za nią w pionie; dawne przestawienie
+			# na grunt pod łapą przy różnicy > 2 cm przenosiło też zebrany luz — skok o QUAD_LOCK_SLACK w stępie
+			locked.y = clampf(locked.y, height - 0.02, height + 0.02)
+			if locked.distance_to(ground_pt) > QUAD_LOCK_SLACK:
+				locked = ground_pt + (locked - ground_pt).limit_length(QUAD_LOCK_SLACK)
+			_q_anchor[key] = locked
+		var target := _sk.global_transform.affine_inverse() * world.lerp(locked, hold)
 		var ankle_delta := _gp(chain[3]).origin - _gp(chain[2]).origin
 		var ankle_basis := _gp(chain[2]).basis
 		var foot_basis := _gp(chain[3]).basis
@@ -3312,11 +3428,17 @@ func _quad_support() -> void:
 			_two_bone(chain[0], chain[1], chain[2], a.distance_to(mid), mid.distance_to(end), target - foot_delta - ankle_delta, pole)
 			_set_global_basis(chain[2], ankle_basis)
 			_set_global_basis(chain[3], foot_basis)
-			_foot_locks[key] = world_target
+			if hold >= 0.999: _q_anchor[key] = world_target
 		if not sample.is_empty():
 			for index in 4:
 				_sk.set_bone_pose_rotation(chain[index], (sample[index] as Quaternion).slerp(_sk.get_bone_pose_rotation(chain[index]), rear_w))
-		if (_sk.global_transform * _gp(chain[4]).origin).distance_to(_foot_locks[key]) > 0.02: _foot_locks.erase(key)
+		if not _q_anchor.has(key) or hold < 0.999:
+			_foot_locks.erase(key)
+		elif (_sk.global_transform * _gp(chain[4]).origin).distance_to(_q_anchor[key]) > 0.02:
+			_foot_locks.erase(key)                   # IK nie sięga kotwicy: nowa w następnej klatce
+			_q_anchor.erase(key)
+		else:
+			_foot_locks[key] = _q_anchor[key]
 
 ## Próbka „siad” czworonoga (Trzosek czeka na atak): budowana raz z pozy idle i zapamiętana jak próbki z animacji, więc `_pose_quad` miesza ją
 ## kość po kości z postawą stojącą i biegiem. Przestrzeń szkieletu: Y w górę, głowa w −Z, ogon w +Z.
@@ -3762,10 +3884,26 @@ func _pose_crawler(anim: String) -> void:
 		_tilt.position.y += _floor_penetration(true, _dead_t < _death_dur()) + _sink_y
 	_squeeze_feedback()
 
-## Dłonie i stopy pełzacza są punktami podparcia, nie swobodnie obracanymi wahadłami (dwukościowe IK do gruntu).
+## Pół wykroku pełzacza w m szkieletu (ENEMY_POLISH_PLAN.md E4): CRAWL_REACH najkrótszej kończyny (ręka albo noga). Kończyna w podporze
+## cofa się liniowo o 2 × pół wykroku przez pół cyklu, więc droga ciała na cykl to 4 × pół wykroku (`pose`) — dłoń i stopa stoją na ziemi.
+## Do 1.7.857 stałe 0,20 m po sinusoidzie przy cyklu `reference × cycle` (2,6–3,5 × dłuższym): kończyny sunęły z ok. 70% prędkości ciała.
+const CRAWL_REACH := 0.48
+const CRAWL_LIFT := 0.10                     ## m szkieletu: uniesienie kończyny w przenoszeniu
+var _crawl_m := 0.0
+func _crawl_step() -> float:
+	if _crawl_m <= 0.0:
+		var limb := INF
+		for side in ["Right", "Left"]:
+			limb = minf(limb, minf(float(_arm_len[side][0]) + float(_arm_len[side][1]), float(_leg_len[side][0]) + float(_leg_len[side][1])))
+		_crawl_m = limb * CRAWL_REACH
+	return _crawl_m
+
+## Dłonie i stopy pełzacza są punktami podparcia, nie swobodnie obracanymi wahadłami (dwukościowe IK do gruntu). W chodzie: przenoszenie
+## (pół cyklu) po łuku w przód z uniesieniem, podpora (drugie pół) liniowo w tył z prędkością ciała (`_crawl_step`).
 ## limbs: „arm” / „leg”; lift: podniesienie celu w jednostkach szkieletu (stopy na palcach w przysiadzie zapowiedzi).
 func _crawler_support(anim: String, limbs: Array, lift: float) -> void:
 	var locomotion := anim in ["walk", "run"]
+	var step := _crawl_step() if locomotion else 0.0
 	for side in ["Right", "Left"]:
 		var phase := _phase + (0.0 if side == "Right" else PI)
 		for limb in limbs:
@@ -3776,7 +3914,11 @@ func _crawler_support(anim: String, limbs: Array, lift: float) -> void:
 			var key: String = side + ("Hand" if limb == "arm" else "")
 			target.y += float((ground_profile.get(key, {}) as Dictionary).get("height", 0.0)) / _scale + lift
 			if locomotion:
-				target += Vector3(-0.20 * cos(ph_limb), 0.10 * maxf(0.0, sin(ph_limb)), 0.0)
+				var u := fposmod(ph_limb / TAU, 1.0)
+				if u < 0.5:
+					target += Vector3(-step * cos(u * TAU), CRAWL_LIFT * sin(u * TAU), 0.0)
+				else:
+					target.x += step * (1.0 - 4.0 * (u - 0.5))
 			if limb == "arm" and _drag_w > 0.0:
 				target = target.lerp(_drag_grip(rest.origin), _drag_w)          # łapy na kostkach ofiary zamiast na gruncie
 			var upper: int = _b[side + ("Arm" if limb == "arm" else "UpLeg")]
@@ -3877,15 +4019,17 @@ func _biped_params(anim: String) -> Dictionary:
 			p["fL"] = Vector3(-stride * 1.5 * cos(ph + PI), 0.17 * maxf(0.0, sin(ph + PI)), 0.0)
 			p["hR"] = Vector3(_x0 - 0.25, hz + 0.15, hy)
 			p["hL"] = Vector3(_x0 - 0.25, hz + 0.15, -hy)
-			if bool(_spec.get("body_motion", false)):
-				# Dłuższy krok z liniową fazą podparcia (bez poślizgu stopy przy dużych prędkościach szarży).
-				var reference: float = EnemyDefs.DEFS[kind].speed
+			if bool(_spec.get("body_motion", false)) or _spec.has("lunge_pose"):
+				# Dłuższy krok z liniową fazą podparcia (bez poślizgu stopy przy dużych prędkościach szarży); pół wykroku z `_charge_step`
+				# (to samo wyznacza tempo w `pose`, ta sama wartość dla obu nóg).
 				var u_ph := fposmod(ph / TAU, 1.0)
 				p["drop"] = 0.16
+				var step := _charge_m
+				if step <= 0.0:
+					step = minf(float(EnemyDefs.DEFS[kind].speed) * PX / (4.0 * _scale), (float(_leg_len["Right"][0]) + float(_leg_len["Right"][1])) * 0.9)
+				var h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
 				for side in ["Right", "Left"]:
 					var sg := 1.0 if side == "Right" else -1.0
-					var lengths: Array = _leg_len[side]
-					var step := minf(reference * PX / (4.0 * _scale), float(lengths[0] + lengths[1]) * 0.9)      # Rzeźnik v2: krótkie nogi (0,39 wzrostu) potrzebują 0,88
 					var foot := _sk.get_bone_global_rest(_b[side + "Foot"]).origin
 					var hip := _sk.get_bone_global_rest(_b[side + "UpLeg"]).origin
 					var k_ph := fposmod(u_ph + (0.0 if side == "Right" else 0.5), 1.0)
@@ -3900,8 +4044,10 @@ func _biped_params(anim: String) -> Dictionary:
 					var hand := _sk.get_bone_global_rest(_b[side + "Hand"]).origin
 					if kind == "wolek":
 						# Wołek: niskie, zaciśnięte pięści odrzucone w tył — płynna kontynuacja klipu `charge` bez skręcania łokcia (WOLEK_PLAN.md W3).
-						var h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
 						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (-0.18 + 0.12 * sin(ph) * sg) * h, (0.74 + 0.05 * cos(ph) * sg) * h, 0.68 * h * sg)
+					elif _spec.has("lunge_pose"):
+						# Ślepiec: pazury wysunięte przed siebie nisko, na zmianę z krokiem — rzuca się na dźwięk jak zwierzę (E4)
+						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (0.62 + 0.10 * cos(ph) * sg) * h, (0.78 + 0.06 * sin(ph) * sg) * h, hy * 0.8 * sg)
 					else:
 						p["hR" if side == "Right" else "hL"] = hand + Vector3(0.16 + 0.12 * cos(ph) * sg, 0.20, 0.0)
 		"air":
@@ -4474,6 +4620,108 @@ func _mix_p(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
 		o[key] = lerp(a[key], b[key], k)
 	return o
 
+## Krok klipu chodu (ENEMY_POLISH_PLAN.md E4): prędkość stopy w podporze względem bioder na cykl klipu (m szkieletu na cykl; podpora —
+## pas 2 cm nad 10. percentylem wysokości stopy, jak char3d.gd `_stride_of`) i środek toru każdej stopy w osi x szkieletu. Klip grany sam
+## w pozie spoczynkowej; poza szkieletu wraca na miejsce. Raz na model i klip (`_clip_strides`). [m na cykl, środek x lewej, prawej] albo [].
+static var _clip_strides := {}
+const STRIDE_SAMPLES := 32
+func clip_stride(state := "walk") -> Array:
+	if _tree == null or not CharClips.has(state, _cset):
+		return []
+	var key := "%s|%s|%s" % [kind if model_path == "" else model_path, _cset, CharClips.file_key(state, _cset)]
+	if _clip_strides.has(key):
+		return _clip_strides[key]
+	var keep: Array = []
+	for i in _sk.get_bone_count():
+		keep.append([_sk.get_bone_pose_position(i), _sk.get_bone_pose_rotation(i)])
+	var tr := {"Left": [], "Right": []}
+	for k in STRIDE_SAMPLES:
+		_sk.reset_bone_poses()
+		CharClips.drive(_tree, {state: 1.0}, float(k) / STRIDE_SAMPLES, 0.0, {})
+		for side in tr:
+			(tr[side] as Array).append(_gp(_b[side + "Foot"]).origin)
+	for i in _sk.get_bone_count():
+		_sk.set_bone_pose_position(i, keep[i][0])
+		_sk.set_bone_pose_rotation(i, keep[i][1])
+	var speeds := 0.0
+	var n := 0
+	var mid := {}
+	for side in tr:
+		var pts: Array = tr[side]
+		var lo_x := INF
+		var hi_x := -INF
+		var ys: Array = []
+		for q: Vector3 in pts:
+			ys.append(q.y)
+			lo_x = minf(lo_x, q.x)
+			hi_x = maxf(hi_x, q.x)
+		ys.sort()
+		var low: float = ys[STRIDE_SAMPLES / 10]
+		mid[side] = (lo_x + hi_x) * 0.5
+		for k in STRIDE_SAMPLES:
+			var a: Vector3 = pts[k]
+			var b: Vector3 = pts[(k + 1) % STRIDE_SAMPLES]
+			if a.y <= low + 0.02 and b.y <= low + 0.02:
+				speeds += absf(b.x - a.x) * STRIDE_SAMPLES
+				n += 1
+	_clip_strides[key] = [speeds / n, mid["Left"], mid["Right"]] if n > 0 else []
+	return _clip_strides[key]
+
+## Tempo kroku z klipu (ENEMY_POLISH_PLAN.md E4, jak char3d.gd `_step_rate`). SPEC `tempo` = [a, b, c_min, c_max, k_min, k_max]: naturalna
+## kadencja c = a + b · v (cykle/s, v w m/s świata) w granicach, a resztę różnicy między prędkością i krokiem klipu (`clip_stride`) bierze
+## długość kroku — stopy klipu rozsuwają się wzdłuż ruchu wokół środka toru (`_stride_k` w granicach k, `_spread_foot`); dopiero gdy i to nie
+## wystarcza, tempo wychodzi poza naturalne. Droga ciała na cykl = krok klipu × `_stride_k` tej klatki, więc stopa w podporze stoi na ziemi
+## przy każdym k. Bez profilu tempa albo klipu: 0 (wtedy `reference × cycle` jak dawniej). Wynik w px na cykl.
+const STRIDE_RATE := 6.0                     ## 1/s: jak szybko długość kroku goni docelową (jak char3d.gd)
+var _stride_k := 1.0                         ## bieżący mnożnik długości kroku klipu (1 = jak w nagraniu)
+var _cycle_px := 0.0                         ## droga ciała na cykl kroku w ostatniej klatce (px; testy: `gait_cycle_px`)
+var _charge_m := 0.0                         ## pół wykroku szarży w m szkieletu (ostatnia szarża; `_charge_step`)
+func _clip_cycle_px(speed_px: float, delta: float) -> float:
+	var g: Array = _spec.get("tempo", [])
+	var sd: Array = clip_stride() if not g.is_empty() and clips_on else []
+	if sd.is_empty() or float(sd[0]) < 0.01:
+		_stride_k = 1.0
+		return 0.0
+	return _tempo_px(g, float(sd[0]), speed_px, delta)
+
+## Tempo `g` (SPEC `tempo`) dla kroku klipu `stride_m` (m szkieletu na cykl): ustawia `_stride_k` i zwraca drogę ciała na cykl (px).
+func _tempo_px(g: Array, stride_m: float, speed_px: float, delta: float) -> float:
+	var stride := stride_m * _scale / PX
+	var c := clampf(float(g[0]) + float(g[1]) * speed_px * PX, float(g[2]), float(g[3]))
+	var k := clampf(speed_px / maxf(c * stride, 0.001), float(g[4]), float(g[5]))
+	_stride_k = lerpf(_stride_k, k, 1.0 - exp(-STRIDE_RATE * delta))
+	return stride * _stride_k
+
+## Droga ciała na cykl kroku z ostatniej klatki (px) — tempo kroku = prędkość / ta droga.
+func gait_cycle_px() -> float:
+	return _cycle_px
+
+## Stopa klipu rozsunięta wzdłuż ruchu wokół środka swojego toru o `_stride_k` (tylko udział chodu w mieszance klipów: zapowiedź i cios
+## mają własne stopy). `cf` w przestrzeni szkieletu.
+func _spread_foot(cf: Transform3D, side: String, share: float) -> Transform3D:
+	if absf(_stride_k - 1.0) < 0.001 or share <= 0.0:
+		return cf
+	var sd := clip_stride()
+	if sd.is_empty():
+		return cf
+	var mid := float(sd[1 if side == "Left" else 2])
+	cf.origin.x = mid + (cf.origin.x - mid) * lerpf(1.0, _stride_k, share)
+	return cf
+
+## Szarża z liniową podporą (`charge` w `_biped_params`): pół wykroku stopy w m szkieletu albo 0 (nie szarżuje). Wołek i Rzeźnik (`body_motion`
+## + `stun`, `_sp` 2): droga ciała na cykl = prędkość rodzaju z DEFS (jak dawny cykl 1,0), najwyżej 0,9 długości nogi. Ślepiec w szarży
+## (`Ai.LUNGE` wysyła „run”; SPEC `lunge_pose` = ułamek długości nogi): krok z budowy ciała, nie z prędkości — przy 168 px/s klip chodu
+## musiałby iść ok. 9 kroków na sekundę. Ta sama wartość wyznacza tempo (`pose`) i tor stopy, więc stopa w podporze stoi.
+func _charge_step(anim: String) -> float:
+	if _dead or not _leg_len.has("Right") or not _leg_len.has("Left"):
+		return 0.0
+	var legs := minf(float(_leg_len["Right"][0]) + float(_leg_len["Right"][1]), float(_leg_len["Left"][0]) + float(_leg_len["Left"][1]))
+	if _sp == 2 and bool(_spec.get("body_motion", false)) and bool(_spec.get("stun", false)):
+		return minf(float(EnemyDefs.DEFS[kind].speed) * PX / (4.0 * _scale), legs * 0.9)      # Rzeźnik v2: krótkie nogi (0,39 wzrostu) potrzebują 0,88
+	if anim == "run" and _spec.has("lunge_pose"):
+		return legs * float(_spec["lunge_pose"])
+	return 0.0
+
 func _pose_biped(anim: String, delta: float) -> void:
 	_sk.reset_bone_poses()
 	var key := "walk" if anim == "run" else anim
@@ -4485,6 +4733,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		key = "stun"                                  # oszołomiony po uderzeniu szarżą
 	elif _sp == 2 and not _dead and _spec.get("stun", false):
 		key = "charge"                                # szarża: tułów nisko, ręce odrzucone, długie kroki
+	elif anim == "run" and not _dead and _spec.has("lunge_pose"):
+		key = "charge"                                # Ślepiec w szarży `Ai.LUNGE`: pochylony, pazury przed sobą, długi krok (E4)
 	if _w.is_empty():
 		_w[key] = 1.0
 	# wagi póz bazowych dążą do 1 dla bieżącej animacji (płynne przejścia idle ↔ chód ↔ zapowiedź ↔ sen)
@@ -4525,7 +4775,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 		_carm = w_wind + w_att
 		CharClips.drive(_tree, _cw, _phase / TAU, _t, _cprog)
 		for side in ["Left", "Right"]:
-			var cf := _gp(_b[side + "Foot"])
+			var cf := _spread_foot(_gp(_b[side + "Foot"]), side, w_walk / maxf(_cwalk, 0.0001))      # krok klipu × `_stride_k` (E4)
 			_cfoot[side] = cf
 			_cknee[side] = _gp(_b[side + "Leg"]).origin - (_gp(_b[side + "UpLeg"]).origin + cf.origin) * 0.5
 			_chand[side] = _gp(_b[side + "Hand"]).origin
@@ -5337,6 +5587,10 @@ func _apply_biped(p: Dictionary) -> void:
 	_rot_world(_b["Head"], Vector3.BACK, lean * float(p["hk"]))
 	_clamp_head()
 	_clamp_body()
+	# Stopa stoi (kotwica w świecie), gdy cel jest najwyżej `stance_tol` nad gruntem. SPEC `stance_tol` (E4): klip `human` na krótkich nogach
+	# Rzeźnika unosi stopę podporową w połowie podpory o ok. 3 cm — przy 1,5 cm kotwica puszczała i stopa sunęła z klipem. Tylko w udziale
+	# klipu chodu: w szarży stopa z kodu przenoszona jest nisko i kotwica łapała ją w locie.
+	var stance_tol := lerpf(0.015, float(_spec.get("stance_tol", 0.015)), clampf(float(_cw.get("walk", 0.0)), 0.0, 1.0))
 	if not _dead and not _airborne:
 		# Korekta bioder do zasięgu obu nóg; samo ograniczenie celu IK unosiłoby podporową stopę.
 		var lower := 0.0
@@ -5350,7 +5604,7 @@ func _apply_biped(p: Dictionary) -> void:
 				target += (_cfoot[side] as Transform3D).origin - rest.origin
 			var reach: float = (_leg_len[side][0] + _leg_len[side][1]) * 0.97
 			var free := hip.y - target.y - sqrt(maxf(reach * reach - Vector2(hip.x - target.x, hip.z - target.z).length_squared(), 0.0))
-			if _foot_locks.has(side) and target.y <= _ground_y(side) + 0.015:
+			if _foot_locks.has(side) and target.y <= _ground_y(side) + stance_tol:
 				var locked: Vector3 = _sk.global_transform.affine_inverse() * (_foot_locks[side] as Vector3)
 				if locked.distance_to(target) < 0.55:
 					var held := hip.y - locked.y - sqrt(maxf(reach * reach - Vector2(hip.x - locked.x, hip.z - locked.z).length_squared(), 0.0))
@@ -5384,7 +5638,7 @@ func _apply_biped(p: Dictionary) -> void:
 			if ck.length() > 0.02:
 				pole = pole.lerp(ck.normalized(), _cwalk)
 		var grounded := not _dead and not _airborne and _inv_w < 0.01
-		var planted := grounded and target.y <= _ground_y(side) + 0.015
+		var planted := grounded and target.y <= _ground_y(side) + stance_tol
 		if planted:
 			target.y = _ground_y(side)
 			fb = rest.basis

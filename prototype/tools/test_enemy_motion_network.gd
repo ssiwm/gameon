@@ -1,5 +1,6 @@
 extends SceneTree
-## ENet z migawką zapowiedzi i jawnym kontaktem; relay UDP wprowadza opóźnienie i straty.
+## ENet z migawką zapowiedzi i jawnym kontaktem; relay UDP wprowadza opóźnienie i straty. Szarża Ślepca (ENEMY_POLISH_PLAN.md E4):
+## stan AI `LUNGE` z `_sync` daje u klienta animację „run”, pozę `charge` i tempo kroku z budowy ciała (`_charge_step`) jak u serwera.
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 var actor: Node
 var stalker: Node
@@ -25,6 +26,10 @@ var priest_seq := 0
 var hit_model: Node3D
 var hit_first := -2
 var hit_early := 0
+var blind: Node
+var blind_model: Node3D
+var lunge_frames := 0
+var saw_lunge := false
 var peer := ENetMultiplayerPeer.new()
 
 func _initialize() -> void:
@@ -57,6 +62,12 @@ func _start() -> void:
 	root.add_child(priest)
 	priest.set_physics_process(false)
 	priest.set_process(false)
+	blind = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+	blind.name = "MotionBlind"
+	blind.kind = "slepiec"
+	root.add_child(blind)
+	blind.set_physics_process(false)
+	blind.set_process(false)
 	if not server:
 		model = Enemy3D.new()
 		root.add_child(model)
@@ -70,11 +81,14 @@ func _start() -> void:
 		hit_model = Enemy3D.new()
 		root.add_child(hit_model)
 		hit_model.setup("slepiec")
+		blind_model = Enemy3D.new()
+		root.add_child(blind_model)
+		blind_model.setup("slepiec")
 
 func finish(ok: bool, label: String) -> void:
 	print(("PASS" if ok else "FAIL") + " enemy motion network: " + label)
 	peer.close()
-	for node in [model, stalker_model, priest_model, hit_model, actor, stalker, priest]:
+	for node in [model, stalker_model, priest_model, hit_model, blind_model, actor, stalker, priest, blind]:
 		if is_instance_valid(node): node.free()
 	quit(0 if ok else 1)
 
@@ -103,6 +117,8 @@ func _process(dt: float) -> bool:
 		var dur_now := 0.9 if crate_wind else (0.7 if boulder_wind else 0.0)
 		actor._sync.rpc(Vector2.ZERO, 10.0, true, true, crate_wind or boulder_wind, sp_now, -1, 1.0, rem_now, dur_now, false, bits_now, 5 if age < 1.2 else 7, -1)
 		stalker._sync.rpc(Vector2.ZERO, true, age < 0.9, maxf(0.9 - age, 0.0), 0.9, -14.3)
+		var ai: Dictionary = (blind.get_script() as Script).get_script_constant_map()["Ai"]
+		blind._sync.rpc(Vector2(age * 168.0, 0.0), 100.0, true, true, false, 0, int(ai["LUNGE"]) if age >= 0.3 and age < 2.0 else int(ai["CHASE"]), 1.0)
 		if not sent and age >= 0.9:
 			sent = true
 			actor.visual_attack("throw")
@@ -127,6 +143,14 @@ func _process(dt: float) -> bool:
 			var reacted: int = hit_model.track_hits(info)
 			if int(info["hit_seq"]) <= 5: hit_early += reacted
 		hit_model.pose(dt, "idle", false, Color.WHITE)
+		# szarża Ślepca: animację wybiera zachowanie z odtworzonego stanu AI (enemy_blind.gd `anim`), krok z budowy ciała
+		var b_anim: String = blind._beh.anim("walk", true)
+		blind_model.pose(dt, b_anim, false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 168.0, 168.0 * dt)
+		lunge_frames = lunge_frames + 1 if b_anim == "run" else 0
+		if lunge_frames > 30:
+			var charge_px := 4.0 * float(blind_model.get("_charge_m")) * float(blind_model.get("_scale")) / Enemy3D.PX
+			if float((blind_model.get("_w") as Dictionary).get("charge", 0.0)) > 0.9 and charge_px > 1.0 and absf(float(blind_model.call("gait_cycle_px")) - charge_px) < 0.001:
+				saw_lunge = true
 		var grab: Dictionary = stalker.view_info()
 		stalker_model.motion_context(grab)
 		if int(grab["attack_seq"]) > previous_grab:
@@ -171,8 +195,8 @@ func _process(dt: float) -> bool:
 		if sequence == 3 and previous_grab == 3:
 			stalker._visual_attack(1, -100.0, 1.0)
 			stalker._sync(Vector2.ZERO, true, false, 0.0, 0.0, -100.0)
-			finish(saw_summon and root.has_node("PriestSpawn_MotionPriest_1") and saw_wind and saw_contact and saw_crate and saw_boulder and saw_boulder_attack
+			finish(saw_lunge and saw_summon and root.has_node("PriestSpawn_MotionPriest_1") and saw_wind and saw_contact and saw_crate and saw_boulder and saw_boulder_attack
 				and String(actor.view_info().get("throw_crate", "")) == "" and saw_grab and stalker._facing == -1.0 and is_equal_approx(float(stalker.view_info()["target_y"]), -14.3)
 				and hit_first == 5 and hit_early == 0 and int(hit_model.get("hit_reacts")) == 2 and int(info["hit_from"]) == -1,
-				"client: snapshot, contact, crate/boulder sync, 3 attacks, Stalker target/facing, hit_seq %d→%d reacts %d (early %d)" % [hit_first, int(info["hit_seq"]), int(hit_model.get("hit_reacts")), hit_early])
+				"client: snapshot, contact, crate/boulder sync, 3 attacks, Stalker target/facing, Ślepiec lunge %s, hit_seq %d→%d reacts %d (early %d)" % [saw_lunge, hit_first, int(info["hit_seq"]), int(hit_model.get("hit_reacts")), hit_early])
 	return false
