@@ -1326,6 +1326,20 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 		if float(car.speed) > 40.0:
 			break
 		await get_tree().create_timer(0.1).timeout
+	# Pierwsza próbka po skoku pozycji. Drezyna odjechała o 6,36 px, pasażer nie zmienił miejsca.
+	var saved: Array = p.get("_net_buf")
+	var dx: float = p.get("ride_dx")
+	if not is_finite(dx):
+		print("[SMOOTH-NET] ride: brak pasażera")
+		return
+	p.set("_net_buf", [[0.0, car.global_position + Vector2(dx - 6.36, -8.0), dx]])
+	p.set("_net_vf", -1)
+	var deck_error := absf((p.call("view_pos") as Vector2).x - car.global_position.x - dx)
+	p.set("_net_buf", saved)
+	p.set("_net_vf", -1)
+	if deck_error > 0.01:
+		print("[SMOOTH-NET] ride: pierwsza próbka poza pokładem ", deck_error)
+		return
 	var rel := 0.0
 	var raw_rel := 0.0
 	var raw_n := 0

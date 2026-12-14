@@ -120,7 +120,7 @@ godot --headless --path prototype -- --uifittest  # menu pauzy (ustawienia, kode
 godot --headless --path prototype -- --host --rangetest --autoquit=60  # strzelnica FPP
 prototype/tools/test_weapons.sh  # bronie + sieć (~3 min)
 prototype/tools/test_cabinets.sh  # gabloty
-prototype/tools/test_net_session.sh  # sesja sieciowa
+prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie)
 ```
 
 CI (`.github/workflows/tests.yml`) odpala te testy na każdym PR.
