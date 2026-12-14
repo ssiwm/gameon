@@ -2434,12 +2434,12 @@ func _respawn(hp_amount: int, quiet := false, bled := false) -> void:
 		Audio.play(voice_key("revive"), Audio.BUS_PLAYER, -9.0)
 
 ## Gdzie wstaje wykrwawiony: w ewakuacji misji z drezyną (zasilona, 1.2) przy niej na torze — start i ostatni generator są wtedy za odjeżdżającą
-## drezyną, a studnia stacji jest zasypana (MAPS_PLAN.md §4, zasada 3). Miejsce jak slot bota na pokładzie (trzy, żeby nie stać w jednym punkcie).
+## drezyną, a studnia stacji jest zasypana (MAPS_PLAN.md §4, zasada 3). Bot wybiera wolne miejsce względem żywych pasażerów.
 ## W pozostałych przypadkach `_spawn_point`: start mapy, punkt kontrolny bossa albo ostatni uruchomiony generator.
 func _respawn_at() -> Vector2:
 	for car in get_tree().get_nodes_in_group("handcar"):
 		if bool(car.get("enabled")) and car.has_method("slot_x"):
-			return Vector2(float(car.slot_x(player_id)), (car as Node2D).global_position.y)
+			return Vector2(float(car.bot_guard_x(self) if is_bot else car.slot_x(player_id)), (car as Node2D).global_position.y)
 	return _spawn_point
 
 ## Restart po wipe (wszyscy leżą): pełne zdrowie w punkcie startu. `quiet` = bez dźwięku odrodzenia (wejście do kryjówki).
@@ -2691,7 +2691,7 @@ func _bot_brain(delta: float) -> void:
 		_bot_car_lag += delta
 		if _bot_car_lag > BOT_CAR_LAG_T:
 			_bot_car_lag = 0.0
-			global_position = Vector2(car.slot_x(display_id), car.global_position.y - 1.0)
+			global_position = Vector2(car.bot_guard_x(self), car.global_position.y - 1.0)
 			velocity = Vector2.ZERO
 			on_deck = true
 	else:
@@ -2733,12 +2733,11 @@ func _bot_brain(delta: float) -> void:
 	var goal_x := _bot_target_pos.x
 	# HANDCAR_RIDE_PLAN.md E4: gdy człowiek pompuje, bot bez wroga w zasięgu bierze wolną rączkę (sam obraz, moc bez zmian)
 	var pump_side := 0
-	if on_deck and not reviving and (downed == null or not car.aboard(downed)) and _nearest_enemy(BOT_ENGAGE_RANGE) == null:
+	var at_post: bool = on_deck and not reviving and (downed == null or not car.aboard(downed))
+	if at_post and _nearest_enemy(BOT_ENGAGE_RANGE) == null:
 		pump_side = car.bot_pump_side(self)
 	if on_deck:
-		goal_x = car.slot_x(display_id)
-		if pump_side != 0:
-			goal_x = car.pump_spot(pump_side)
+		goal_x = car.pump_spot(pump_side) if pump_side != 0 else car.bot_guard_x(self)
 		if downed != null and car.aboard(downed):
 			goal_x = downed.global_position.x
 	elif has_path:
@@ -2747,15 +2746,16 @@ func _bot_brain(delta: float) -> void:
 	var dy := _bot_target_pos.y - global_position.y
 	var done := on_deck or _bot_path_i >= _bot_path.size()
 	var dead_zone := 8.0 if done else 3.0
-	if reviving or absf(dx) < dead_zone:
+	if at_post:
+		# Przy osłonie i pompowaniu tolerancja 8 px zjadałaby odstęp od gracza.
+		velocity.x = 0.0 if absf(dx) <= 0.5 else clampf(dx * PUMP_GLIDE_K, -PUMP_GLIDE_V, PUMP_GLIDE_V)
+	elif reviving or absf(dx) < dead_zone:
 		velocity.x = 0.0
 	else:
 		var spd := SPEED if not is_on_floor() else (CROUCH_SPEED if crouching else SPEED * 0.85) * float(Surfaces.of(_floor_surface())["speed"])
 		if car != null and is_on_floor():
 			spd = SPEED * 0.5 if on_deck else SPEED       # dojście do drezyny biegiem, na pokładzie powoli
 		velocity.x = signf(dx) * spd
-	if pump_side != 0:                                 # jak człowiek (`_local_brain`): dosuwa się pod rączkę i staje
-		velocity.x = 0.0 if absf(dx) <= 0.5 else clampf(dx * PUMP_GLIDE_K, -PUMP_GLIDE_V, PUMP_GLIDE_V)
 	var wp := WorkPose.STAND if pump_side != 0 and (work_pose == WorkPose.STAND or absf(dx) < 3.0) else WorkPose.NONE
 	if wp != work_pose:
 		work_pose = wp                                 # replikowane: każdy peer liczy rączkę bota w `pump_slots`
@@ -3012,7 +3012,7 @@ func _pick_bot_goal() -> void:
 	# 0) drezyna: wsiąść i jechać z ludźmi (leżący przy drezynie i tak ma pierwszeństwo — bot go podniesie z pokładu)
 	var car := _bot_car()
 	if car != null and (downed == null or not (car.aboard(downed) or downed.global_position.distance_to(global_position) < 90.0)):
-		_bot_target_pos = Vector2(car.slot_x(display_id), car.global_position.y)
+		_bot_target_pos = Vector2(car.bot_guard_x(self), car.global_position.y)
 		return
 	# 1) leżący towarzysz do podniesienia
 	if downed != null:
