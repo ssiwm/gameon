@@ -256,6 +256,7 @@ var _lights := {}                        ## id światła gry (Lights.GameLight) 
 var _frames_cache := {}
 var _proj := {}                          ## id pocisku 2D → [Node2D, Node3D proxy]
 var _props := {}                         ## id obiektu fizycznego 2D (prop.gd) → [Node2D, Node3D bryła, czy widoczny, gdzie zniknął (drzazgi do sprzątnięcia),
+var _crate_grips := {}                   ## id skrzyni 2D → [Enemy3D Wołka, postęp zapowiedzi 0..1] (WOLEK_PLAN.md W5: wizualne podniesienie bez duplikatu)
                                          ##   węzły wraku beczki (sadza, żar), skala bryły]
 var _cabinets := {}                      ## id gabloty (cabinet.gd) → {node, root, door, ghosts: [Node3D], open}
 var _guns := {}                          ## id pickupu z bronią → [pickup, Node3D przegub modelu, sprite 2D, z]
@@ -1785,6 +1786,7 @@ static func clash_z(gap: float) -> float:
 
 ## Wrogowie z modelem 3D: model stoi na pozycji węzła 2D, poza z nazwy animacji sprite'a (`Body`), sprite'y 2D są przezroczyste.
 func _sync_enemies(delta: float) -> void:
+	_crate_grips.clear()
 	# model wroga kosztuje ok. 10–20 ms (scena GLB, szkielet, materiały): przy budowie mapy wszystkie naraz, w grze (finał 1.1 wypuszcza
 	# 6 wrogów w jednej klatce, gniazda, wędrowcy) najwyżej ENEMY_MODELS_PER_FRAME na klatkę
 	var budget := 1000 if _life < _spawn_burst_until else ENEMY_MODELS_PER_FRAME
@@ -1886,6 +1888,20 @@ func _sync_enemies(delta: float) -> void:
 		var flash: bool = body != null and bool(info["flash"])
 		if String(info["kind"]) == "zerca":
 			info["drag_to"] = _drag_to(src)                                # ciągnie porwanego: przodem do niego, idzie tyłem (enemy3d.gd `_drag_to`)
+		var crate_grip_id := 0
+		var crate_grip_prog := 0.0
+		if alive and winding and int(info.get("sp", 0)) == 3 and String(info["kind"]) == "wolek":
+			var cname := String(info.get("throw_crate", ""))
+			if cname != "":
+				var target_prop := _find_prop_by_name(cname)
+				if target_prop != null and target_prop.visible and not bool(target_prop.get("exploded")):
+					var rel: Vector2 = target_prop.global_position - src.global_position
+					if absf(rel.x) <= 34.0 and absf(rel.y) <= 18.0 and not _prop_has_player(target_prop):
+						crate_grip_id = target_prop.get_instance_id()
+						var wdur := maxf(float(info.get("windup_duration", 0.8)), 0.001)
+						crate_grip_prog = clampf(1.0 - float(info.get("windup_remaining", 0.0)) / wdur, 0.0, 1.0)
+					else:
+						info["throw_crate_rel"] = rel
 		e.call("motion_context", info)
 		e.call("track_hits", info)                                         # reakcja na każde trafienie (`hit_seq`, A6); bez licznika — na początek błysku
 		if alive and body != null:
@@ -1968,6 +1984,8 @@ func _sync_enemies(delta: float) -> void:
 		e.set("lit", float(info.get("lit", 0.0)))                        # Ćma w snopie latarki świeci (enemy_moth.gd: view_extra)
 		e.set("heed", info.get("heed", Vector3.ZERO))                     # śpiący „prawie usłyszał” hałas: głowa w stronę źródła (IDLE_PLAN.md A5)
 		e.call("pose", enemy_dt, anim, body.flip_h, md, float(body.frame) + body.frame_progress, nfr, lp, float(st["vy"]), int(info["sp"]), bool(info.get("alert", false)), vx_now, float(st["gd"]))      # faza kroku z przebytej drogi, także u obserwatora sieciowego
+		if crate_grip_id != 0 and on_screen:
+			_crate_grips[crate_grip_id] = [e, crate_grip_prog]
 
 ## Sylwetka Stalkera w linii drzew pod raportem po akcji (RESULTS_PLAN.md §15 pomysł 1, zasada grozy nr 3 — obecność na krawędziach,
 ## nigdy nagły skok): po udanej misji, w której Stalker się obudził, po LURK_FROM s od otwarcia raportu staje kilka metrów za płaszczyzną
@@ -11684,6 +11702,32 @@ func _sync_props() -> void:
 		px.visible = s2.visible or wr
 		px.position = Level3D.px_to_m(s2.global_position) + Vector3(0.0, 0.0, PROP_Z)      # na drodze gracza: przeszkoda, przez którą się skacze i na której się stoi
 		px.rotation = Vector3(0.0, float(px.get_meta("yaw", 0.0)), -s2.global_rotation + float(px.get_meta("tilt", 0.0)))
+		if _crate_grips.has(id) and s2.visible and not bool(s2.get("exploded")):
+			var cg: Array = _crate_grips[id]
+			var we: Node3D = cg[0]
+			var lift_w := smoothstep(0.24, 0.56, float(cg[1]))
+			if lift_w > 0.001 and is_instance_valid(we):
+				var mid: Vector3 = (we.call("palm_world", "Right") as Vector3 + we.call("palm_world", "Left") as Vector3) * 0.5 - Vector3(0.0, 7.0 * PX, 0.0)
+				px.position = px.position.lerp(mid, lift_w)
+
+## Szuka skrzyni 2D po stabilnej nazwie z serwera (WOLEK_PLAN.md W5 — nigdy lokalny wybór najbliższej).
+func _find_prop_by_name(cname: String) -> Node2D:
+	for id in _props:
+		var src = _props[id][0]
+		if is_instance_valid(src) and String((src as Node).name) == cname:
+			return src as Node2D
+	return null
+
+## Czy żywy gracz stoi na skrzyni albo tuż przy jej wierzchu — wtedy obraz skrzyni nie odrywa się od aktywnej kolizji.
+func _prop_has_player(prop_node: Node2D) -> bool:
+	var pp := prop_node.global_position
+	for p in get_tree().get_nodes_in_group("players"):
+		if not is_instance_valid(p) or bool(p.get("dead")):
+			continue
+		var pos := (p as Node2D).global_position
+		if absf(pos.x - pp.x) < 16.0 and pos.y <= pp.y + 4.0 and pos.y >= pp.y - 26.0:
+			return true
+	return false
 
 ## Wrak beczki (prop.gd `wreck`, DESTRUCTION_PLAN.md D1): bryła zgnieciona i przekrzywiona, osmalona nakładką (`_wreck_mat`), pod nią
 ## plama sadzy, przez kilka sekund dogasający żar. `on` = false (wipe) — beczka znów cała, sadza i żar znikają.

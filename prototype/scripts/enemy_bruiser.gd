@@ -47,13 +47,28 @@ func _c(key: String, base: float) -> float:
 func view_extra(d: Dictionary) -> void:
 	if e._sp in [1, 3]:
 		d["windup_remaining"] = maxf(sp_t, 0.0)
-		d["windup_duration"] = sp_duration
-		d["motion_action"] = "charge" if e._sp == 1 else "throw"
+		d["windup_duration"] = maxf(sp_duration, sp_t)
+		d["motion_action"] = "charge" if e._sp == 1 else ("throw_boulder" if sp_boulder else "throw")
+		d["throw_boulder"] = e._sp == 3 and sp_boulder
+		if e._sp == 3 and not sp_boulder and String(e.throw_crate_name) != "":
+			d["throw_crate"] = String(e.throw_crate_name)
+
+func net_bits() -> int:
+	return 1 if (e._sp == 3 and sp_boulder) else 0
+
+func apply_net_bits(bits: int) -> void:
+	sp_boulder = (bits & 1) != 0
+
+func on_death() -> void:
+	sp_crate = null
+	sp_boulder = false
+	e.set_throw_crate("")
 
 func reset() -> void:
 	e._sp = 0
 	sp_crate = null
 	sp_boulder = false
+	e.set_throw_crate("")
 	boulder_cd = 2.0
 	charge_cd = 3.0
 	throw_cd = 2.0
@@ -95,6 +110,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 						sp_dir = signf(d.x) if absf(d.x) > 1.0 else e._facing
 						sp_crate = c
 						sp_boulder = false
+						e.set_throw_crate(String(c.name))
 						e.winding = true
 						return true
 				elif _boulder_ready(ax) and _throw_clear(target, true):
@@ -105,6 +121,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 					sp_dir = signf(d.x) if absf(d.x) > 1.0 else e._facing
 					sp_crate = null
 					sp_boulder = true
+					e.set_throw_crate("")
 					e.winding = true
 					return true
 			return false
@@ -360,6 +377,7 @@ func _throw_boulder(target: Node2D) -> void:
 	var cfg := e._def.get("boulder", {}) as Dictionary
 	e._sp = 0
 	sp_boulder = false
+	e.set_throw_crate("")
 	e.winding = false
 	boulder_cd = boulder_cooldown(cfg, Difficulty.level)
 	if target == null or not is_instance_valid(target):
@@ -369,7 +387,7 @@ func _throw_boulder(target: Node2D) -> void:
 	var lvl = e.get_tree().get_first_node_in_group("level")
 	if lvl != null and lvl.has_method("spawn_boulder"):
 		lvl.spawn_boulder(from, vel, float(cfg.get("dmg", 0.5)))
-		e.visual_attack("throw")
+		e.visual_attack("throw_boulder")
 	NoiseMgr.add_noise(float(cfg.get("noise", 2.0)), e.global_position, "enemy")
 
 ## Rzut: balistyczny łuk w gracza (grawitacja ciał fizycznych 980), skrzynia rani przy trafieniu (prop.gd).
@@ -382,6 +400,7 @@ func _throw_crate(target: Node2D) -> void:
 	e.winding = false
 	throw_cd = THROW_CD * Difficulty.m("enemy_cd")
 	sp_crate = null
+	e.set_throw_crate("")
 	if crate == null or not is_instance_valid(crate) or crate.exploded or target == null or not is_instance_valid(target):
 		return
 	var from := _throw_from(sp_dir)

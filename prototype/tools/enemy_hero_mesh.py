@@ -13,6 +13,8 @@ import struct
 import bmesh
 import bpy
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 from enemy_mesh_repair import normalize_weights, skin_by_surface_distance, weld_seams
 
@@ -201,6 +203,130 @@ def _smooth_weights(obj):
             obj.vertex_groups[int(group)].add([v.index], float(weight), "REPLACE")
 
 
+def _sample_head_weights(body, source):
+    """Próbkuj wagi Head i Neck z oryginalnego źródła Tripo na nową siatkę ciała.
+
+    Kość-liść Head Wołka leży ~0,28 m za pyskiem, więc skinning po powierzchni mieszał
+    twarz i rogi z barkami. Źródło ma czyste wagi czaszki (~0,97 Head na obu oczodołach).
+    """
+    head_g = source.vertex_groups.get("mixamorig:Head")
+    neck_g = source.vertex_groups.get("mixamorig:Neck")
+    if head_g is None:
+        return None
+    n_src = len(source.data.vertices)
+    src_h = np.zeros(n_src, dtype=np.float64)
+    src_n = np.zeros(n_src, dtype=np.float64)
+    hi = head_g.index
+    ni = neck_g.index if neck_g is not None else -1
+    for v in source.data.vertices:
+        for g in v.groups:
+            if g.group == hi:
+                src_h[v.index] = g.weight
+            elif g.group == ni:
+                src_n[v.index] = g.weight
+    if float(src_h.max()) < 0.5:
+        return None
+    source.data.calc_loop_triangles()
+    mw_s = source.matrix_world
+    verts_s = [mw_s @ v.co for v in source.data.vertices]
+    tris = [tuple(t.vertices) for t in source.data.loop_triangles]
+    bvh = BVHTree.FromPolygons(verts_s, tris)
+    mw_b = body.matrix_world
+    n_body = len(body.data.vertices)
+    out_h = np.zeros(n_body, dtype=np.float64)
+    out_n = np.zeros(n_body, dtype=np.float64)
+    for i, v in enumerate(body.data.vertices):
+        hit, _, idx, _ = bvh.find_nearest(mw_b @ v.co)
+        if hit is None or idx is None:
+            continue
+        i0, i1, i2 = tris[idx]
+        p0, p1, p2 = verts_s[i0], verts_s[i1], verts_s[i2]
+        v0, v1, v2 = p1 - p0, p2 - p0, hit - p0
+        d00, d01, d11 = v0.dot(v0), v0.dot(v1), v1.dot(v1)
+        d20, d21 = v2.dot(v0), v2.dot(v1)
+        denom = d00 * d11 - d01 * d01
+        if abs(denom) < 1e-12:
+            u, w = 0.0, 0.0
+        else:
+            u = max(0.0, min(1.0, (d11 * d20 - d01 * d21) / denom))
+            w = max(0.0, min(1.0, (d00 * d21 - d01 * d20) / denom))
+            if u + w > 1.0:
+                s = u + w
+                u /= s
+                w /= s
+        t = 1.0 - u - w
+        out_h[i] = t * src_h[i0] + u * src_h[i1] + w * src_h[i2]
+        out_n[i] = t * src_n[i0] + u * src_n[i1] + w * src_n[i2]
+    return out_h, out_n
+
+
+def _apply_head_weights(body, sampled):
+    """Nałóż wagi czaszki i szyi ze źródła po wygładzeniu wag ciała, z płynnym kołnierzem."""
+    if sampled is None:
+        return
+    out_h, out_n = sampled
+    gnames = [g.name for g in body.vertex_groups]
+    if "mixamorig:Head" not in gnames:
+        return
+    hi = gnames.index("mixamorig:Head")
+    ni = gnames.index("mixamorig:Neck") if "mixamorig:Neck" in gnames else -1
+    weights = np.zeros((len(body.data.vertices), len(gnames)), dtype=np.float64)
+    for v in body.data.vertices:
+        for g in v.groups:
+            weights[v.index, g.group] = g.weight
+    mask = out_h > 0.01
+    for idx in np.nonzero(mask)[0]:
+        h = float(np.clip(out_h[idx], 0.0, 1.0))
+        nk = float(np.clip(out_n[idx], 0.0, 1.0 - h))
+        row = weights[idx].copy()
+        row[hi] = 0.0
+        if ni >= 0 and h + nk > 0.5:
+            # Czaszka i górna szyja: bez przecieku barków; reszta idzie na dotychczasowy rozkład tułowia.
+            row[ni] = 0.0
+            rem = float(row.sum())
+            left = max(0.0, 1.0 - h - nk)
+            if rem > 1e-9 and left > 1e-9:
+                row *= left / rem
+            else:
+                row[:] = 0.0
+                nk = 1.0 - h
+            row[hi] = h
+            row[ni] = nk
+        else:
+            rem = float(row.sum())
+            left = max(0.0, 1.0 - h)
+            if rem > 1e-9:
+                row *= left / rem
+            elif ni >= 0:
+                row[ni] = left
+            row[hi] = h
+        weights[idx] = row
+    # Dwa lekkie przebiegi wygładzania wyłącznie w strefie przejściowej szyi (czaszka/oczy nietknięte).
+    collar = (out_h > 0.03) & (out_h < 0.88)
+    edges = np.array([e.vertices[:] for e in body.data.edges], dtype=np.int64)
+    a = np.concatenate((edges[:, 0], edges[:, 1]))
+    b = np.concatenate((edges[:, 1], edges[:, 0]))
+    degree = np.bincount(a, minlength=len(weights))[:, None]
+    for _ in range(2):
+        neighbours = np.zeros_like(weights)
+        np.add.at(neighbours, a, weights[b])
+        smoothed = weights * 0.65 + neighbours / np.maximum(degree, 1) * 0.35
+        weights[collar] = smoothed[collar]
+    for i in np.nonzero(mask | collar)[0]:
+        v = body.data.vertices[int(i)]
+        for group in list(v.groups):
+            body.vertex_groups[group.group].remove([v.index])
+        keep = np.argsort(-weights[i])[:4]
+        values = weights[i, keep]
+        total = float(values.sum())
+        if total > 0.0:
+            values /= total
+            for group, weight in zip(keep, values):
+                if weight > 1e-5:
+                    body.vertex_groups[int(group)].add([v.index], float(weight), "REPLACE")
+    print("HEAD WEIGHTS transferred:", int(mask.sum()), "verts (Head>=0.9:", int((out_h >= 0.9).sum()), ")", flush=True)
+
+
 def _image_upstream(socket, seen=None):
     seen = seen or set()
     for link in socket.links:
@@ -359,10 +485,15 @@ def prepare(src, dst, triangles, texture_size):
             ao = mat.node_tree.nodes.new("ShaderNodeGroup")
             ao.node_tree = group
             mat.node_tree.links.new(split.outputs["Red"], ao.inputs["Occlusion"])
+    head_weights = None if prop else _sample_head_weights(body, source)
     bpy.data.objects.remove(source, do_unlink=True)
     _active(body)
     skin_by_surface_distance(body, arm)
     _smooth_weights(body)
+    _apply_head_weights(body, head_weights)
+    if not prop:
+        from rig_trellis import add_claws
+        add_claws(body, arm, height, min_len=0.04, max_n=5, pivot=0.015)
     body.modifiers.new("skin", "ARMATURE").object = arm
     if prop:
         weld_seams(prop)
