@@ -225,7 +225,9 @@ func heavy_body(kind: String) -> void:
 			check("cleaver preserves length", absf((hand * bind * blade[1]).distance_to(hand * bind * blade[0]) - blade[0].distance_to(blade[1])) < 0.001)
 		e.free()
 
-## Oczy Wołka: kulki przy kości głowy przed pyskiem, żar rośnie w zapowiedzi, światło z pyska tylko w zapowiedzi.
+## Oczy z kulek (`eye_lamp`: Wołek, Rzeźnik, Kapłan, Stalker, od E2 także Podsłuchacz, Skoczek, Żerca i Trzosek): kulki przed kością oczu
+## (`_eye_bone`; Trzosek bez kości Head — `eye_bone`) co najmniej o połowę wysunięcia z `eye_off`, po obu stronach, żar rośnie w zapowiedzi,
+## światło z pyska tylko w zapowiedzi, po śmierci gasną.
 func eye_lamps(kind: String) -> void:
 	if not Enemy.SPEC[kind].get("eye_lamp", false): return
 	var e := Enemy.new()
@@ -237,16 +239,20 @@ func eye_lamps(kind: String) -> void:
 	if eyes.size() != 2 or light == null:
 		e.free()
 		return
-	for f in 30: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var fade := bool(Enemy.SPEC[kind].get("eye_fade", false))      # Stalker: jasność z `stalker.gd eye_alpha` — w spokoju 0,18 z bliska, w zapowiedzi 1
+	for f in 30:
+		if fade: e.motion_context({"grounded": true, "eye_a": 0.18})
+		e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 	var sk: Skeleton3D = e.get("_sk")
-	var head := sk.global_transform * sk.get_bone_global_pose((e.get("_b") as Dictionary)["Head"]).origin
+	var head := sk.global_transform * sk.get_bone_global_pose(int(e.get("_eye_bone"))).origin
 	var calm := ((eyes[0] as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier
-	check(kind + " eyes in front of head", (eyes[0] as Node3D).global_position.x > head.x + 0.2 and (eyes[1] as Node3D).global_position.x > head.x + 0.2)
+	var ahead := 0.5 * float((Enemy.SPEC[kind]["eye_off"] as Array)[0]) * (e.get("_pivot") as Node3D).scale.x
+	check(kind + " eyes in front of head", calm > 0.5 and (eyes[0] as Node3D).global_position.x > head.x + ahead and (eyes[1] as Node3D).global_position.x > head.x + ahead)
 	check(kind + " eyes on both sides", signf((eyes[0] as Node3D).global_position.z - head.z) != signf((eyes[1] as Node3D).global_position.z - head.z))
 	check(kind + " no light while calm", not light.visible)
 	var hot := 0.0
 	for f in 30:
-		e.motion_context({"grounded": true, "winding": true, "windup_duration": 0.6, "windup_remaining": 0.6 - f / 60.0})
+		e.motion_context({"grounded": true, "winding": true, "windup_duration": 0.6, "windup_remaining": 0.6 - f / 60.0, "eye_a": 1.0})
 		e.pose(1.0 / 60.0, "windup", false, Color.WHITE)
 		hot = maxf(hot, ((eyes[0] as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier)
 	check(kind + " eyes flare in windup", hot > 3.0 * calm and light.visible and light.light_energy > 1.0)
@@ -1036,7 +1042,7 @@ func wolek_audit() -> void:
 ## Audyty planu ENEMY_POLISH_PLAN.md (E0). Do etapu, który naprawia dany błąd, tylko raportują (wiersz „TODO enemy polish”, bez FAIL);
 ## etap naprawy przestawia swój klucz na `true` i od tej chwili audyt jest zwykłą asercją: E1 — `crawler`, `floor`; E2 — `stalker_eyes`,
 ## `glow`; E3 — `overshoot`; E4 — `slip`.
-const POLISH_ENFORCE := {"crawler": true, "floor": true, "stalker_eyes": false, "glow": false, "overshoot": false, "slip": false}
+const POLISH_ENFORCE := {"crawler": true, "floor": true, "stalker_eyes": true, "glow": true, "overshoot": false, "slip": false}
 ## Kanały `Motion.KEYS` w stopniach; pozostałe to ułamki wysokości bioder (`hR`, `drop`, `shift` …) albo wagi bez jednostki (`claw`, `head`).
 const ANGLE_CHANNELS := ["arch", "arm", "chest_yaw", "lean", "leg", "pelvis_yaw", "pitch", "roll", "wing", "wristL", "wristR"]
 var polish_todo := {}

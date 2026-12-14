@@ -965,39 +965,52 @@ func _normal_material_for(mi: MeshInstance3D) -> Material:
 ## (bez sondy odbić metal byłby czarny). Obiekty bez StandardMaterial3D zostają, jak były.
 func _prepare_materials(root: Node) -> void:
 	_pal_mats.clear()
-	var sh := Shader.new()
-	sh.code = PALETTE_SHADER
-	# karty włosów, brwi i rzęs (w GLB przycinanie alfa): ten sam shader z odrzucaniem przezroczystych tekseli, obie strony karty
-	var sh_cut := Shader.new()
-	sh_cut.code = PALETTE_SHADER.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;") \
-			.replace("\tALBEDO = c;", "\tALBEDO = c;\n\tALPHA = texture(albedo_tex, UV).a;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;")
 	# skóra ciała ma ten sam shader co strój. Do 1.7.844 miała `SSS_STRENGTH` (Q5), a jeden taki materiał każe Godotowi skompilować drugi
 	# wariant potoków każdego materiału w grze: wczytywanie trwało dwa razy dłużej. Efektu nie było widać — postacie rysują viewporty
 	# z przezroczystym tłem, w których silnik SSS wyłącza (FIRST_LAUNCH_PLAN.md E1; strażnik: tools/test_pipeline_features.gd)
+	var shaders := palette_shaders()
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
 			continue
 		for i in mi.mesh.get_surface_count():
-			var m := mi.mesh.surface_get_material(i)
-			if m is StandardMaterial3D:
-				var src := m as StandardMaterial3D
-				var sm := ShaderMaterial.new()
-				sm.shader = sh_cut if src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR else sh
-				sm.set_shader_parameter("albedo_tex", src.albedo_texture)
-				sm.set_shader_parameter("albedo_mul", src.albedo_color)
-				sm.set_shader_parameter("grime", 0.0 if "--noactorgrime" in OS.get_cmdline_user_args() else GRIME)
-				if src.normal_texture != null:
-					sm.set_shader_parameter("normal_tex", src.normal_texture)
-					sm.set_shader_parameter("has_normal", true)
-				var orm: Texture2D = src.roughness_texture if src.roughness_texture != null else src.ao_texture
-				if orm != null:
-					sm.set_shader_parameter("orm_tex", orm)
-					sm.set_shader_parameter("has_orm", true)
+			var sm := palette_material(mi.mesh.surface_get_material(i), shaders)
+			if sm != null:
 				mi.set_surface_override_material(i, sm)
 				_pal_mats.append(sm)
 	_apply_palette()
 	_apply_damage()
+
+## Shadery palety: [strój i skóra, karty włosów / brwi / rzęs]. Karty (w GLB przycinanie alfa) mają ten sam shader z odrzucaniem
+## przezroczystych tekseli i obie strony karty. `code` — kod shadera palety: Enemy3D dokleja do niego sygnały wroga przebranego Mimika
+## (ENEMY_POLISH_PLAN.md E2), więc przebrany rysuje się tą samą drogą co postać gracza.
+static func palette_shaders(code: String = PALETTE_SHADER) -> Array:
+	var sh := Shader.new()
+	sh.code = code
+	var sh_cut := Shader.new()
+	sh_cut.code = code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;") \
+			.replace("\tALBEDO = c;", "\tALBEDO = c;\n\tALPHA = texture(albedo_tex, UV).a;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;")
+	return [sh, sh_cut]
+
+## Materiał palety powierzchni modelu z jej StandardMaterial3D z GLB: kolor, normalne, roughness i AO, zużycie stroju (`grime`, dev
+## `--noactorgrime`). null — powierzchnia bez StandardMaterial3D zostaje, jak była. `shaders` z `palette_shaders`.
+static func palette_material(m: Material, shaders: Array) -> ShaderMaterial:
+	var src := m as StandardMaterial3D
+	if src == null:
+		return null
+	var sm := ShaderMaterial.new()
+	sm.shader = shaders[1] if src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR else shaders[0]
+	sm.set_shader_parameter("albedo_tex", src.albedo_texture)
+	sm.set_shader_parameter("albedo_mul", src.albedo_color)
+	sm.set_shader_parameter("grime", 0.0 if "--noactorgrime" in OS.get_cmdline_user_args() else GRIME)
+	if src.normal_texture != null:
+		sm.set_shader_parameter("normal_tex", src.normal_texture)
+		sm.set_shader_parameter("has_normal", true)
+	var orm: Texture2D = src.roughness_texture if src.roughness_texture != null else src.ao_texture
+	if orm != null:
+		sm.set_shader_parameter("orm_tex", orm)
+		sm.set_shader_parameter("has_orm", true)
+	return sm
 
 ## Paleta kolorów stroju (Look.palette_of): obrót barwy / nasycenie / jasność dla nasyconych pikseli nie-skórnych.
 func set_palette(p: int) -> void:

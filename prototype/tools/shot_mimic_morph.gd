@@ -106,7 +106,6 @@ func _enemy(at: Vector3, outfit: String) -> Node3D:
 	e.set("life_seed", 11)
 	if outfit != "":
 		e.set("model_path", String(Corpse3D.OUTFITS[outfit]))
-		e.set("fit_body_h", Corpse3D.BODY_H)
 	_vp.add_child(e)
 	e.position = at
 	if not e.call("setup", "mimik"):

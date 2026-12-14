@@ -1818,10 +1818,8 @@ func _sync_enemies(delta: float) -> void:
 			var outfit := String((n.call("view_info") as Dictionary).get("outfit_model", "")) if n.has_method("view_info") else ""
 			if Corpse3D.OUTFITS.has(outfit):
 				e.model_path = String(Corpse3D.OUTFITS[outfit])     # Mimik-zwłoki wstaje w stroju ciała, które udawał (MIMIC_PLAN.md M7)
-				e.fit_body_h = Corpse3D.BODY_H
 			elif outfit.begins_with("res://") and ResourceLoader.exists(outfit):
 				e.model_path = outfit                               # Mimik jako powalony kolega wstaje w modelu kolegi (M9)
-				e.fit_body_h = Corpse3D.BODY_H
 			e.set_meta("outfit", outfit)
 			if not e.setup(k, k == "stalker"):
 				e.free()
@@ -1996,7 +1994,7 @@ const LURK_HOLD := 4.0                     ## s, przez które stoi
 const LURK_BACK := 1.6                     ## s cofania się w las przed zniknięciem
 const LURK_Z := -6.5                       ## m za płaszczyzną gry: linia drzew
 const LURK_DX := 5.0                       ## m w bok od lokalnego gracza
-const LURK_EYE := Color(1.0, 0.78, 0.45)   ## połysk oczu w mroku (ciepły, jak odblask latarki)
+const LURK_EYE_A := 0.5                    ## jasność oczu z modelu (połowa rozbłysku zapowiedzi: połysk w mroku między drzewami)
 var _lurker: Node3D
 var _lurk_x0 := 0.0
 
@@ -2026,22 +2024,7 @@ func _sync_lurker(delta: float) -> void:
 		_lurk_x0 = side
 		e.position = Vector3(at.x + side * LURK_DX, at.y, LURK_Z)
 		e.name = "ResultLurker"
-		var em := StandardMaterial3D.new()
-		em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		em.albedo_color = LURK_EYE
-		em.emission_enabled = true
-		em.emission = LURK_EYE
-		em.emission_energy_multiplier = 3.0
-		var sm := SphereMesh.new()
-		sm.radius = 0.035
-		sm.height = 0.07
-		for ex in [-0.09, 0.09]:
-			var eye := MeshInstance3D.new()
-			eye.mesh = sm
-			eye.material_override = em
-			eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			eye.position = Vector3(ex, 54.0 * Level3D.PX * 0.9, 0.3)
-			e.add_child(eye)
+		e.motion_context({"eye_a": LURK_EYE_A})        # oczy z modelu (enemy3d.gd SPEC `eye_fade`, ENEMY_POLISH_PLAN.md E2) — dawniej doklejone kulki
 		_set_layer(e, LAYER_WORLD)
 		_world.add_child(e)
 		_lurker = e
