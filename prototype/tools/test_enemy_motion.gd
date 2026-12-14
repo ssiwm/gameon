@@ -10,13 +10,17 @@ var total := 0
 func charge_motion(kind: String) -> void:
 	if kind not in ["wolek", "rzeznik"]: return
 	var reference: float = Defs.DEFS[kind].speed
-	var multiplier := 3.2 if kind == "rzeznik" else 2.4
+	var multiplier: float = float((Defs.DEFS[kind].get("charge", {}) as Dictionary).get("mult", 3.4))
 	for fps in [30, 60, 120]:
 		var e := Enemy.new()
 		root.add_child(e)
 		e.setup(kind)
+		var sk: Skeleton3D = e.get("_sk")
+		var bones: Dictionary = e.get("_b")
 		var low := INF
 		var high := -INF
+		var anchor := {}
+		var drift := 0.0
 		for frame in fps * 2:
 			e.position.x += reference * multiplier * Enemy.PX / fps
 			e.pose(1.0 / fps, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 2, false, reference * multiplier)
@@ -24,9 +28,18 @@ func charge_motion(kind: String) -> void:
 				var p: Dictionary = e.get("_last_p")
 				low = minf(low, (p["fR"] as Vector3).x)
 				high = maxf(high, (p["fR"] as Vector3).x)
+				var locks: Dictionary = e.get("_foot_locks")
+				for side in ["Right", "Left"]:
+					var foot := sk.global_transform * sk.get_bone_global_pose(bones[side + "Foot"]).origin
+					if locks.has(side):
+						if not anchor.has(side): anchor[side] = foot
+						drift = maxf(drift, Vector2(foot.x - (anchor[side] as Vector3).x, foot.z - (anchor[side] as Vector3).z).length())
+					else:
+						anchor.erase(side)
 			if frame % 10 == 0: geometry(e, kind)
 		var distance := 2.0 * (high - low) * float(e.get("_scale"))
 		check(kind + " charge stride follows root at " + str(fps), absf(distance - reference * Enemy.PX) / distance < 0.05)
+		check("%s charge stance drift at %d fps=%.3f" % [kind, fps, drift], drift < 0.04)
 		e.free()
 
 ## Kapłan: obie stopy odrywają się od ziemi, a stojąca nie sunie (klip `zombie` wlókł prawą o 1,27 m na cykl).
@@ -643,6 +656,374 @@ func zerca_drag() -> void:
 	check("zerca drag released: walks forward again", float(e.get("_face")) > 0.99 and float(e.get("_drag_w")) == 0.0)
 	e.free()
 
+## Zestaw spłaszczonych próbek skóry oczodołów i dłoni Wołka (WOLEK_PLAN.md W0–W4): liczony raz w pozie bazowej,
+## potem szybkie próbkowanie po deformacji (bez spowalniania CI `timeout 120`).
+func _wolek_samples(e: Node3D) -> Dictionary:
+	var sk: Skeleton3D = e.get("_sk")
+	var mi: MeshInstance3D = e.get("_mesh")
+	var eyes: Array = e.get("_eyes")
+	var bones: Dictionary = e.get("_b")
+	var xf := sk.global_transform.affine_inverse() * mi.global_transform
+	var bind_bone := PackedInt32Array()
+	var bind_inv: Array[Transform3D] = []
+	var bind_rest: Array[Transform3D] = []
+	for b in mi.skin.get_bind_count():
+		var bi := mi.skin.get_bind_bone(b)
+		if bi < 0 or mi.skin.get_bind_name(b) != &"":
+			bi = sk.find_bone(mi.skin.get_bind_name(b))
+		bind_bone.append(bi)
+		var bp := mi.skin.get_bind_pose(b)
+		bind_inv.append(bp * xf)
+		bind_rest.append(sk.get_bone_global_rest(bi) * bp * xf)
+	var hand_sets := {"Right": {}, "Left": {}}
+	for side in ["Right", "Left"]:
+		var stack: Array = [int(bones[side + "Hand"])]
+		while not stack.is_empty():
+			var bi: int = stack.pop_back()
+			hand_sets[side][bi] = true
+			stack.append_array(Array(sk.get_bone_children(bi)))
+	var eye_rest := []
+	var head_rest := sk.get_bone_global_rest(int(bones["Head"]))
+	var eye_off: Array = Enemy.SPEC["wolek"]["eye_off"]
+	for ey in eyes:
+		var sd := float((ey as Node3D).get_meta("side"))
+		eye_rest.append(head_rest.origin + Vector3(float(eye_off[0]), float(eye_off[1]), float(eye_off[2]) * sd))
+	var eye_patches := [[], []]
+	var hand_raw := {"Right": [], "Left": []}
+	for surface in mi.mesh.get_surface_count():
+		var arr := mi.mesh.surface_get_arrays(surface)
+		if arr[Mesh.ARRAY_BONES] == null: continue
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var bs: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+		var ws: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+		var per := bs.size() / verts.size()
+		for vi in verts.size():
+			var v := verts[vi]
+			var rest := Vector3.ZERO
+			var hw := {"Right": 0.0, "Left": 0.0}
+			for slot in per:
+				var w := ws[vi * per + slot]
+				if w < 0.0001: continue
+				var bidx := bs[vi * per + slot]
+				rest += (bind_rest[bidx] * v) * w
+				var bi := bind_bone[bidx]
+				for side in ["Right", "Left"]:
+					if (hand_sets[side] as Dictionary).has(bi):
+						hw[side] = float(hw[side]) + w
+			var need_eye := [-1]
+			need_eye.clear()
+			for ei in 2:
+				if rest.distance_to(eye_rest[ei] as Vector3) <= 0.05:
+					need_eye.append(ei)
+			var need_hand := ""
+			if float(hw["Right"]) >= 0.5: need_hand = "Right"
+			elif float(hw["Left"]) >= 0.5: need_hand = "Left"
+			if need_eye.is_empty() and need_hand == "":
+				continue
+			var infs := []
+			for slot in per:
+				var w := ws[vi * per + slot]
+				if w < 0.0001: continue
+				var bidx := bs[vi * per + slot]
+				infs.append([bind_bone[bidx], bind_inv[bidx] * v, w])
+			for ei in need_eye:
+				(eye_patches[ei] as Array).append(infs)
+			if need_hand != "":
+				(hand_raw[need_hand] as Array).append([rest, infs])
+	# Dłonie: wszystkie skrajne punkty (26 kierunków) + co 4. wierzchołek (pełna precyzja przy niskim koszcie CI).
+	var hands := {"Right": [], "Left": []}
+	for side in ["Right", "Left"]:
+		var raw: Array = hand_raw[side]
+		var picked := {}
+		for x in [-1.0, 0.0, 1.0]:
+			for y in [-1.0, 0.0, 1.0]:
+				for z in [-1.0, 0.0, 1.0]:
+					var dir := Vector3(x, y, z)
+					if dir == Vector3.ZERO or raw.is_empty(): continue
+					var best_i := 0
+					var best_d := (raw[0][0] as Vector3).dot(dir)
+					for i in range(1, raw.size()):
+						var d := (raw[i][0] as Vector3).dot(dir)
+						if d > best_d:
+							best_d = d
+							best_i = i
+					picked[best_i] = true
+		for i in range(0, raw.size(), 4):
+			picked[i] = true
+		for i in picked:
+			(hands[side] as Array).append(raw[int(i)][1])
+	return {"eyes": [_flatten_skin(eye_patches[0]), _flatten_skin(eye_patches[1])],
+		"eye_counts": [(eye_patches[0] as Array).size(), (eye_patches[1] as Array).size()],
+		"hands": {"Right": _flatten_skin(hands["Right"]), "Left": _flatten_skin(hands["Left"])},
+		"hand_counts": {"Right": (hand_raw["Right"] as Array).size(), "Left": (hand_raw["Left"] as Array).size()}}
+
+func _flatten_skin(samples: Array) -> Array:
+	var bones := PackedInt32Array()
+	var slot := PackedInt32Array()
+	var local := PackedVector3Array()
+	var weight := PackedFloat32Array()
+	var ends := PackedInt32Array()
+	for s in samples:
+		for inf in s:
+			var bi: int = inf[0]
+			var k := bones.find(bi)
+			if k < 0:
+				k = bones.size()
+				bones.append(bi)
+			slot.append(k)
+			local.append(inf[1] as Vector3)
+			weight.append(float(inf[2]))
+		ends.append(slot.size())
+	return [bones, slot, local, weight, ends]
+
+func _eval_skin_mean(sk: Skeleton3D, flat: Array) -> Vector3:
+	var bones: PackedInt32Array = flat[0]
+	var slot: PackedInt32Array = flat[1]
+	var local: PackedVector3Array = flat[2]
+	var weight: PackedFloat32Array = flat[3]
+	var ends: PackedInt32Array = flat[4]
+	if ends.is_empty(): return Vector3.ZERO
+	var xf := sk.global_transform
+	var mats: Array[Transform3D] = []
+	for bi in bones:
+		mats.append(xf * sk.get_bone_global_pose(bi))
+	var acc := Vector3.ZERO
+	var j := 0
+	for end_i in ends:
+		var pt := Vector3.ZERO
+		while j < end_i:
+			pt += (mats[slot[j]] * local[j]) * weight[j]
+			j += 1
+		acc += pt
+	return acc / float(ends.size())
+
+func _eval_skin_min_y(sk: Skeleton3D, flat: Array, floor_y: float) -> float:
+	var bones: PackedInt32Array = flat[0]
+	var slot: PackedInt32Array = flat[1]
+	var local: PackedVector3Array = flat[2]
+	var weight: PackedFloat32Array = flat[3]
+	var ends: PackedInt32Array = flat[4]
+	if ends.is_empty(): return INF
+	var xf := sk.global_transform
+	var rows := PackedVector3Array()
+	var offs := PackedFloat32Array()
+	rows.resize(bones.size())
+	offs.resize(bones.size())
+	for i in bones.size():
+		var m := xf * sk.get_bone_global_pose(bones[i])
+		rows[i] = Vector3(m.basis.x.y, m.basis.y.y, m.basis.z.y)
+		offs[i] = m.origin.y
+	var low := INF
+	var j := 0
+	for end_i in ends:
+		var y := 0.0
+		while j < end_i:
+			var k := slot[j]
+			y += (rows[k].dot(local[j]) + offs[k]) * weight[j]
+			j += 1
+		low = minf(low, y)
+	return (low - floor_y) / Enemy.PX
+
+## Pełna sekwencja regresji Wołka (WOLEK_PLAN.md W0–W5): sen, pobudka, chód, smash, rzuty (skrzynia i głaz),
+## szarża (pełna, z wczesnym zderzeniem i zwykłym zakończeniem), ogłuszenie, trafienie i śmierć — oba zwroty, 30/60/120 FPS.
+func wolek_audit() -> void:
+	var charge_speed: float = Defs.DEFS["wolek"].speed * float((Defs.DEFS["wolek"].get("charge", {}) as Dictionary).get("mult", 3.4))
+	var walk_speed: float = Defs.DEFS["wolek"].speed
+	var worst_eye := [0.0, ""]
+	var worst_hand := [INF, ""]
+	var worst_stun_head := -INF
+	var smash_contact_low := INF
+	var smash_contact_high := -INF
+	var charge_hand_over_head := -INF
+	var sample_cache := {}
+	for flip in [false, true]:
+		var dir := -1.0 if flip else 1.0
+		for fps in [30, 60, 120]:
+			var dt := 1.0 / float(fps)
+			var e: Node3D = Enemy.new()
+			e.life_seed = 11
+			root.add_child(e)
+			check("wolek audit setup", e.setup("wolek"))
+			if sample_cache.is_empty():
+				sample_cache = _wolek_samples(e)
+				check("wolek eye samples non-empty", int(sample_cache["eye_counts"][0]) > 10 and int(sample_cache["eye_counts"][1]) > 10)
+				check("wolek hand samples non-empty", int(sample_cache["hand_counts"]["Right"]) > 100 and int(sample_cache["hand_counts"]["Left"]) > 100)
+			var sk: Skeleton3D = e.get("_sk")
+			var eyes: Array = e.get("_eyes")
+			var bones: Dictionary = e.get("_b")
+			var head_rest_inv := sk.get_bone_global_rest(int(bones["Head"])).basis.inverse()
+			var hit_seq := 0
+			e.track_hits({"hit_seq": hit_seq, "hit_from": 1, "alive": true})
+			var did_smash := false
+			var did_crate := false
+			var did_boulder := false
+			var did_charge := false
+			var did_hit := false
+			var did_die := false
+			var total_frames := roundi(14.3 * fps)
+			var step_stride := maxi(1, fps / 15)
+			for f in total_frames:
+				var t := float(f) * dt
+				var anim := "idle"
+				var speed := 0.0
+				var sp := 0
+				var action := ""
+				var dur := 0.0
+				var rem := 0.0
+				var state := "idle"
+				var key_frame := false
+				if t < 1.5:
+					anim = "sleep"
+					state = "sleep"
+				elif t < 2.4:
+					state = "wake"
+				elif t < 3.6:
+					anim = "walk"
+					speed = walk_speed
+					state = "walk"
+				elif t < 4.2:
+					anim = "windup"
+					action = "smash"
+					dur = 0.6
+					rem = maxf(4.2 - t, 0.0)
+					state = "smash_wind"
+				elif t < 5.0:
+					if not did_smash:
+						did_smash = true
+						e.motion_context({"winding": false, "grounded": true})
+						e.trigger("attack", "smash")
+						key_frame = true
+					state = "smash_contact" if key_frame else "smash_rec"
+				elif t < 5.4:
+					state = "idle"
+				elif t < 6.2:
+					anim = "windup"
+					sp = 3
+					action = "throw"
+					dur = 0.8
+					rem = maxf(6.2 - t, 0.0)
+					state = "throw_crate_wind"
+				elif t < 6.8:
+					if not did_crate:
+						did_crate = true
+						e.motion_context({"winding": false, "grounded": true})
+						e.trigger("attack", "throw")
+						key_frame = true
+					state = "throw_crate"
+				elif t < 7.2:
+					state = "idle"
+				elif t < 7.8:
+					anim = "windup"
+					sp = 3
+					action = "throw_boulder" if Motion.library().has_animation("throw_boulder") else "throw"
+					dur = 0.6
+					rem = maxf(7.8 - t, 0.0)
+					state = "throw_boulder_wind"
+				elif t < 8.4:
+					if not did_boulder:
+						did_boulder = true
+						e.motion_context({"winding": false, "grounded": true})
+						e.trigger("attack", "throw_boulder" if Motion.library().has_animation("throw_boulder") else "throw")
+						key_frame = true
+					state = "throw_boulder"
+				elif t < 8.8:
+					state = "idle"
+				elif t < 9.5:
+					anim = "windup"
+					sp = 1
+					action = "charge"
+					dur = 0.7
+					rem = maxf(9.5 - t, 0.0)
+					state = "charge_wind"
+				elif t < 10.4:
+					if not did_charge:
+						did_charge = true
+						e.motion_context({"winding": false, "grounded": true})
+						e.trigger("attack", "charge")
+						key_frame = true
+					anim = "walk"
+					sp = 2
+					speed = charge_speed
+					state = "charge_run"
+				elif t < 11.7:
+					sp = 4
+					state = "stun"
+				elif t < 12.2:
+					state = "post_stun"
+				elif t < 12.9:
+					if not did_hit:
+						did_hit = true
+						hit_seq += 1
+						e.track_hits({"hit_seq": hit_seq, "hit_from": int(dir), "alive": true})
+					state = "hit"
+				else:
+					if not did_die:
+						did_die = true
+						e.die(dir)
+					anim = "death"
+					state = "death"
+				e.position.x += dir * speed * Enemy.PX * dt
+				e.motion_context({"winding": anim == "windup", "windup_remaining": rem, "windup_duration": dur,
+					"motion_action": action, "grounded": true, "sp": sp})
+				e.pose(dt, anim, flip, Color.WHITE, 0.0, 1, true, 0.0, sp, false, speed, speed * dt)
+				if state == "death": continue
+				if not key_frame and f % step_stride != 0: continue
+				# 1. Oczy w 3D względem śledzonych wierzchołków oczodołu
+				for ei in 2:
+					var lamp_pos := (eyes[ei] as Node3D).global_position
+					var skin_pos := _eval_skin_mean(sk, sample_cache["eyes"][ei])
+					var err_px := lamp_pos.distance_to(skin_pos) / Enemy.PX
+					if err_px > float(worst_eye[0]):
+						worst_eye = [err_px, "eye%d %s flip=%s %dfps t=%.2f" % [ei, state, flip, fps, t]]
+				# 2. Dłonie nad podłożem
+				if state in ["stun", "sleep", "walk", "smash_contact", "smash_rec"]:
+					for side in ["Right", "Left"]:
+						var hy := _eval_skin_min_y(sk, sample_cache["hands"][side], e.global_position.y)
+						if state == "smash_contact":
+							smash_contact_low = minf(smash_contact_low, hy)
+							smash_contact_high = maxf(smash_contact_high, hy)
+						if hy < float(worst_hand[0]):
+							worst_hand = [hy, "%s %s flip=%s %dfps t=%.2f" % [side, state, flip, fps, t]]
+				# 3. Głowa w ogłuszeniu (opuszczona w dół, nie zadarta w górę)
+				if state == "stun" and t > 10.75:
+					var head_fwd := (sk.get_bone_global_pose(int(bones["Head"])).basis * head_rest_inv * Vector3.RIGHT).normalized()
+					worst_stun_head = maxf(worst_stun_head, head_fwd.y)
+				# 4. Szarża po wygaszeniu klipu: dłonie poniżej linii głowy (nie zasłaniają rogów/pyska)
+				if state == "charge_run" and t > 9.85:
+					var head_y := (sk.global_transform * sk.get_bone_global_pose(int(bones["Head"])).origin).y
+					for side in ["Right", "Left"]:
+						var hand_y := (sk.global_transform * sk.get_bone_global_pose(int(bones[side + "Hand"])).origin).y
+						charge_hand_over_head = maxf(charge_hand_over_head, (hand_y - head_y) / Enemy.PX)
+			# Osobno: wcześniejsze zderzenie po 0,35 s szarży oraz zwykłe zakończenie biegu bez ogłuszenia
+			for early_crash in [true, false]:
+				e.revive()
+				for k in roundi(0.7 * fps):
+					e.motion_context({"winding": true, "windup_remaining": maxf(0.7 - k * dt, 0.0), "windup_duration": 0.7, "motion_action": "charge", "grounded": true})
+					e.pose(dt, "windup", flip, Color.WHITE, 0.0, 1, true, 0.0, 1, false, 0.0, 0.0)
+				e.motion_context({"winding": false, "grounded": true})
+				e.trigger("attack", "charge")
+				var run_s := 0.35 if early_crash else 0.9
+				for k in roundi(run_s * fps):
+					e.position.x += dir * charge_speed * Enemy.PX * dt
+					e.pose(dt, "walk", flip, Color.WHITE, 0.0, 1, true, 0.0, 2, false, charge_speed, charge_speed * dt)
+				var post_sp := 4 if early_crash else 0
+				for k in roundi(0.8 * fps):
+					e.pose(dt, "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, post_sp, false, 0.0, 0.0)
+					if k % step_stride == 0:
+						for side in ["Right", "Left"]:
+							var hy := _eval_skin_min_y(sk, sample_cache["hands"][side], e.global_position.y)
+							if hy < float(worst_hand[0]):
+								worst_hand = [hy, "%s %s flip=%s %dfps" % [side, "early_crash" if early_crash else "charge_end", flip, fps]]
+			e.free()
+	print("[WOLEK-AUDIT] eye_3d=%.2f px (%s) | hand_min=%.2f px (%s) | stun_head_y=%.3f | smash_contact=[%.2f..%.2f] px | charge_hand_vs_head=%.2f px" % [
+		float(worst_eye[0]), String(worst_eye[1]), float(worst_hand[0]), String(worst_hand[1]),
+		worst_stun_head, smash_contact_low, smash_contact_high, charge_hand_over_head])
+	check("wolek eyes stay in sockets 3D <= 1.0 px (worst=%.2f %s)" % [float(worst_eye[0]), String(worst_eye[1])], float(worst_eye[0]) <= 1.0)
+	check("wolek hands stay above floor >= -0.2 px (worst=%.2f %s)" % [float(worst_hand[0]), String(worst_hand[1])], float(worst_hand[0]) >= -0.2)
+	check("wolek stun head droops down (max_fwd_y=%.3f)" % worst_stun_head, worst_stun_head < 0.0)
+	check("wolek smash contact fists near floor [%.2f..%.2f] px" % [smash_contact_low, smash_contact_high], smash_contact_low >= -0.25 and smash_contact_high <= 1.2)
+	check("wolek charge hands stay below head (max=%.2f px)" % charge_hand_over_head, charge_hand_over_head < -1.0)
+
 func check(label: String, ok: bool) -> void:
 	total += 1
 	if not ok:
@@ -658,6 +1039,7 @@ func _process(_dt: float) -> bool:
 	hit_react()
 	death_side()
 	zerca_drag()
+	wolek_audit()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()
 		root.add_child(e)

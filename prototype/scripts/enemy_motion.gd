@@ -6,23 +6,23 @@ const KIND := {"wolek": "smash", "rzeznik": "cleave", "slepiec": "claw", "stalke
 	"podsluchacz": "scream", "kaplan": "ritual", "skoczek": "pounce", "zerca": "snatch", "trzosek": "bite", "cma": "dive"}
 const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.64], "claw": [0.35, 0.46], "grab": [0.40, 0.68],
 	"grab_hold": [0.40, 0.55], "jab": [0.40, 0.40], "morph": [0.90, 0.55], "scream": [0.90, 0.60], "ritual": [0.70, 0.82], "summon": [1.20, 0.70], "bless": [0.05, 0.85], "pounce": [0.30, 0.38],
-	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.60, 0.52], "landing": [0.0, 0.24]}
+	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24]}
 ## Klatki: [ułamek zapowiedzi lub odzyskania równowagi, kanały riga]. Ujemny czas = przed kontaktem.
 const KEYS := {
 	"landing": [[-1.0,{"drop": 0.0,"lean": 0.0,"pitch": 0.0}],[0.25,{"drop": 0.09,"lean": 6.0,"pitch": -7.0}],[0.58,{"drop": 0.03,"lean": 2.0,"pitch": -2.0}]],
 	# Ciężkie ciosy mają pracę całego ciała i jawny obrót dłoni. Stopy pozostają
 	# podporą; ciężar przesuwa miednica, a odzyskanie równowagi trwa dłużej niż zamach.
-	# Wołek (smash): pięści splecione wysoko i za głową — z boku, w kamerze gry, muszą wystawać ponad garb, a nie chować się nad barkami;
-	# krótkie zawieszenie w szczycie, potem młot obiema pięściami w grunt przed sobą z wykrokiem przedniej nogi (fR).
-	"smash": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.33,1.02,1.04),"hL": Vector3(0.30,1.02,-1.04),"fR": Vector3.ZERO}],
-		[-0.72,{"lean": -3.0,"drop": 0.09,"shift": -0.04,"hR": Vector3(-0.02,1.55,0.92),"hL": Vector3(0.02,1.52,-0.92),"wristR": -30.0,"wristL": -28.0}],
-		[-0.40,{"lean": -14.0,"drop": 0.0,"shift": -0.08,"hR": Vector3(-0.30,2.62,0.42),"hL": Vector3(-0.27,2.58,-0.42),"wristR": -100.0,"wristL": -98.0,"fR": Vector3(0.0,0.10,0.0)}],
-		[-0.20,{"lean": -15.0,"drop": 0.0,"shift": -0.08,"hR": Vector3(-0.32,2.66,0.40),"hL": Vector3(-0.29,2.62,-0.40),"wristR": -105.0,"wristL": -102.0,"fR": Vector3(0.06,0.12,0.0)}],
-		[-0.08,{"lean": 2.0,"drop": 0.03,"shift": 0.03,"hR": Vector3(0.50,2.15,0.36),"hL": Vector3(0.47,2.12,-0.36),"wristR": -30.0,"wristL": -30.0,"fR": Vector3(0.20,0.05,0.0)}],
-		[0.0,{"lean": 26.0,"drop": 0.15,"shift": 0.12,"hR": Vector3(1.08,0.58,0.32),"hL": Vector3(1.05,0.58,-0.32),"wristR": 60.0,"wristL": 58.0,"fR": Vector3(0.24,0.0,0.0)}],
-		[0.13,{"lean": 28.0,"drop": 0.18,"shift": 0.12,"hR": Vector3(1.02,0.48,0.34),"hL": Vector3(0.99,0.48,-0.34),"wristR": 55.0,"wristL": 52.0,"fR": Vector3(0.24,0.0,0.0)}],
-		[0.48,{"lean": 14.0,"drop": 0.08,"shift": 0.05,"hR": Vector3(0.62,0.90,0.85),"hL": Vector3(0.58,0.90,-0.85),"wristR": 20.0,"wristL": 18.0,"fR": Vector3(0.12,0.0,0.0)}],
-		[0.84,{"lean": 3.0,"drop": 0.02,"shift": 0.005,"hR": Vector3(0.35,1.02,1.04),"hL": Vector3(0.32,1.02,-1.04),"wristR": 2.0,"wristL": 2.0,"fR": Vector3(0.02,0.0,0.0)}]],
+	# Wołek (smash): pięści zaciśnięte wysoko i za głową — z boku, w kamerze gry, muszą wystawać ponad garb, a nie chować się nad barkami;
+	# krótkie zawieszenie w szczycie, potem młot obiema pięściami w grunt dokładnie w chwili kontaktu (0.0) z wykrokiem przedniej nogi (fR).
+	"smash": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"claw": 0.22,"hR": Vector3(0.33,1.02,1.04),"hL": Vector3(0.30,1.02,-1.04),"fR": Vector3.ZERO}],
+		[-0.72,{"lean": -3.0,"drop": 0.09,"shift": -0.04,"claw": 0.85,"hR": Vector3(-0.02,1.55,0.84),"hL": Vector3(0.02,1.52,-0.84),"wristR": -12.0,"wristL": -12.0}],
+		[-0.40,{"lean": -14.0,"drop": 0.0,"shift": -0.08,"claw": 1.35,"hR": Vector3(-0.30,2.62,0.34),"hL": Vector3(-0.27,2.58,-0.34),"wristR": -22.0,"wristL": -22.0,"fR": Vector3(0.0,0.10,0.0)}],
+		[-0.20,{"lean": -15.0,"drop": 0.0,"shift": -0.08,"claw": 1.35,"hR": Vector3(-0.32,2.66,0.30),"hL": Vector3(-0.29,2.62,-0.30),"wristR": -24.0,"wristL": -24.0,"fR": Vector3(0.06,0.12,0.0)}],
+		[-0.08,{"lean": 4.0,"drop": 0.04,"shift": 0.04,"claw": 1.35,"hR": Vector3(0.56,2.02,0.28),"hL": Vector3(0.53,2.00,-0.28),"wristR": -8.0,"wristL": -8.0,"fR": Vector3(0.20,0.05,0.0)}],
+		[0.0,{"lean": 28.0,"drop": 0.17,"shift": 0.12,"claw": 1.35,"hR": Vector3(0.98,0.44,0.28),"hL": Vector3(0.95,0.44,-0.28),"wristR": 16.0,"wristL": 16.0,"fR": Vector3(0.24,0.0,0.0)}],
+		[0.14,{"lean": 27.0,"drop": 0.16,"shift": 0.12,"claw": 1.25,"hR": Vector3(0.98,0.48,0.30),"hL": Vector3(0.95,0.48,-0.30),"wristR": 12.0,"wristL": 12.0,"fR": Vector3(0.24,0.0,0.0)}],
+		[0.48,{"lean": 14.0,"drop": 0.08,"shift": 0.05,"claw": 0.60,"hR": Vector3(0.62,0.90,0.82),"hL": Vector3(0.58,0.90,-0.82),"wristR": 6.0,"wristL": 6.0,"fR": Vector3(0.12,0.0,0.0)}],
+		[0.84,{"lean": 3.0,"drop": 0.02,"shift": 0.005,"claw": 0.25,"hR": Vector3(0.35,1.02,1.04),"hL": Vector3(0.32,1.02,-1.04),"wristR": 0.0,"wristL": 0.0,"fR": Vector3(0.02,0.0,0.0)}]],
 	"cleave": [[-1.0,{"lean": 2.0,"drop": 0.01,"shift": 0.0,"sway": 0.0,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.09,0.88,0.72),"hL": Vector3(0.16,0.89,-0.72)}],
 		[-0.68,{"lean": -3.0,"drop": 0.04,"shift": -0.04,"sway": 0.015,"pelvis_yaw": -5.0,"chest_yaw": -12.0,"hR": Vector3(-0.10,1.48,0.79),"hL": Vector3(0.22,1.10,-0.71),"wristR": -65.0,"wristL": 8.0}],
 		[-0.25,{"lean": -6.0,"drop": 0.01,"shift": -0.035,"pelvis_yaw": -7.0,"chest_yaw": -18.0,"hR": Vector3(0.15,2.30,0.47),"hL": Vector3(0.32,1.20,-0.68),"wristR": -155.0,"wristL": 12.0}],
@@ -88,12 +88,25 @@ const KEYS := {
 		[0.0,{"pitch": -15.0,"arch": -8.0,"shift": 0.16}], [0.15,{"pitch": -18.0,"arch": -10.0,"shift": 0.12}], [0.65,{"pitch": -3.0,"arch": -2.0,"shift": 0.03}]],
 	"dive": [[-1.0,{"roll": 0.0,"shift": 0.0,"lift": 0.0,"wing": 30.0}],[-0.40,{"roll": 10.0,"shift": -0.04,"lift": 0.08,"wing": 58.0}],
 		[0.0,{"roll": -32.0,"shift": 0.22,"lift": -0.14,"wing": 18.0}], [0.20,{"roll": -25.0,"shift": 0.18,"lift": -0.10,"wing": -16.0}]],
-	"charge": [[-1.0,{"lean": 5.0,"drop": 0.02,"hR": Vector3(0.1,0.75,0.44),"hL": Vector3(0.1,0.75,-0.44)}],
-		[-0.45,{"lean": 17.0,"drop": 0.09,"hR": Vector3(-0.08,0.85,0.44),"hL": Vector3(-0.08,0.85,-0.44)}],
-		[0.0,{"lean": 27.0,"drop": 0.10,"hR": Vector3(-0.25,0.85,0.44),"hL": Vector3(-0.25,0.85,-0.44)}]],
-	"throw": [[-1.0,{"lean": 0.0,"hR": Vector3(0.12,0.78,0.40),"hL": Vector3(0.12,0.78,-0.40)}],
-		[-0.50,{"lean": -9.0,"hR": Vector3(-0.22,1.64,0.30),"hL": Vector3(-0.22,1.64,-0.30)}],
-		[0.0,{"lean": 15.0,"hR": Vector3(0.95,1.48,0.23),"hL": Vector3(0.95,1.48,-0.23)}], [0.25,{"lean": 18.0,"hR": Vector3(0.70,1.18,0.28),"hL": Vector3(0.70,1.18,-0.28)}]]}
+	"charge": [[-1.0,{"lean": 5.0,"drop": 0.02,"claw": 0.35,"hR": Vector3(0.10,0.82,0.58),"hL": Vector3(0.10,0.82,-0.58)}],
+		[-0.45,{"lean": 18.0,"drop": 0.10,"claw": 0.95,"hR": Vector3(-0.14,0.78,0.62),"hL": Vector3(-0.14,0.78,-0.62)}],
+		[0.0,{"lean": 28.0,"drop": 0.15,"claw": 1.15,"hR": Vector3(-0.26,0.76,0.66),"hL": Vector3(-0.26,0.76,-0.66)}],
+		[0.55,{"lean": 28.0,"drop": 0.16,"claw": 1.15,"hR": Vector3(-0.20,0.74,0.68),"hL": Vector3(-0.20,0.74,-0.68)}]],
+	# Rzut skrzynią (WOLEK_PLAN.md W5): szeroki chwyt oburącz nisko, dźwignięcie nad głowę, pełne wypchnięcie w przód i otwarcie palców.
+	"throw": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"wristR": 0.0,"wristL": 0.0,"claw": 0.22,"hR": Vector3(0.32,0.98,0.94),"hL": Vector3(0.30,0.98,-0.94),"fR": Vector3.ZERO}],
+		[-0.74,{"lean": 22.0,"drop": 0.18,"shift": 0.04,"wristR": 10.0,"wristL": 10.0,"claw": 0.95,"hR": Vector3(0.84,0.58,0.66),"hL": Vector3(0.82,0.58,-0.66),"fR": Vector3(0.08,0.0,0.0)}],
+		[-0.38,{"lean": -10.0,"drop": 0.02,"shift": -0.05,"wristR": -12.0,"wristL": -12.0,"claw": 1.10,"hR": Vector3(0.28,2.34,0.72),"hL": Vector3(0.26,2.34,-0.72),"fR": Vector3(0.04,0.04,0.0)}],
+		[-0.14,{"lean": -14.0,"drop": 0.0,"shift": -0.07,"wristR": -16.0,"wristL": -16.0,"claw": 1.10,"hR": Vector3(0.14,2.50,0.70),"hL": Vector3(0.12,2.50,-0.70),"fR": Vector3(0.10,0.06,0.0)}],
+		[0.0,{"lean": 16.0,"drop": 0.07,"shift": 0.10,"wristR": 12.0,"wristL": 12.0,"claw": -0.30,"hR": Vector3(1.52,1.88,0.62),"hL": Vector3(1.50,1.88,-0.62),"fR": Vector3(0.20,0.0,0.0)}],
+		[0.26,{"lean": 19.0,"drop": 0.09,"shift": 0.10,"wristR": 6.0,"wristL": 6.0,"claw": -0.15,"hR": Vector3(1.40,1.44,0.66),"hL": Vector3(1.38,1.44,-0.66),"fR": Vector3(0.18,0.0,0.0)}],
+		[0.72,{"lean": 6.0,"drop": 0.03,"shift": 0.02,"wristR": 2.0,"wristL": 2.0,"claw": 0.22,"hR": Vector3(0.46,1.02,0.86),"hL": Vector3(0.44,1.02,-0.86),"fR": Vector3(0.05,0.0,0.0)}]],
+	# Rzut głazem (WOLEK_PLAN.md W5): zagarnięcie z gruntu, szeroki zamach prawą ręką ponad barkiem i pełny wyrzut z przeciwwagą lewej ręki.
+	"throw_boulder": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"claw": 0.22,"hR": Vector3(0.32,0.98,0.94),"hL": Vector3(0.30,0.98,-0.94),"fR": Vector3.ZERO}],
+		[-0.72,{"lean": 25.0,"drop": 0.20,"shift": 0.04,"pelvis_yaw": -6.0,"chest_yaw": -12.0,"wristR": 12.0,"wristL": 6.0,"claw": 1.25,"hR": Vector3(0.72,0.48,0.44),"hL": Vector3(0.56,0.68,-0.58),"fR": Vector3(0.08,0.0,0.0)}],
+		[-0.24,{"lean": -12.0,"drop": 0.02,"shift": -0.06,"pelvis_yaw": -10.0,"chest_yaw": -18.0,"wristR": -14.0,"wristL": 0.0,"claw": 1.30,"hR": Vector3(-0.22,2.66,0.74),"hL": Vector3(0.74,1.42,-0.66),"fR": Vector3(0.06,0.06,0.0)}],
+		[0.0,{"lean": 17.0,"drop": 0.07,"shift": 0.10,"pelvis_yaw": 10.0,"chest_yaw": 16.0,"wristR": 10.0,"wristL": -6.0,"claw": -0.30,"hR": Vector3(1.60,1.94,0.44),"hL": Vector3(-0.10,0.96,-0.78),"fR": Vector3(0.22,0.0,0.0)}],
+		[0.26,{"lean": 20.0,"drop": 0.09,"shift": 0.09,"pelvis_yaw": 12.0,"chest_yaw": 18.0,"wristR": 4.0,"wristL": -4.0,"claw": -0.15,"hR": Vector3(1.36,1.26,0.28),"hL": Vector3(-0.08,0.92,-0.80),"fR": Vector3(0.18,0.0,0.0)}],
+		[0.72,{"lean": 5.0,"drop": 0.03,"shift": 0.02,"pelvis_yaw": 3.0,"chest_yaw": 4.0,"wristR": 2.0,"wristL": 0.0,"claw": 0.22,"hR": Vector3(0.44,1.00,0.88),"hL": Vector3(0.42,1.00,-0.88),"fR": Vector3(0.04,0.0,0.0)}]]}
 static var _library: AnimationLibrary
 
 static func action(kind: String) -> String:
@@ -143,7 +156,7 @@ static func build() -> AnimationLibrary:
 					var t: float = contact(name) * (1.0 + float(entry[0])) if float(entry[0]) < 0.0 else contact(name) + recovery(name) * float(entry[0])
 					clip.track_insert_key(tracks[channel], t, entry[1][channel])
 			clip.track_insert_key(tracks[channel], clip.length, initial)
-			if name in ["smash", "cleave"]: _bounded_track(clip, tracks[channel])
+			if name in ["smash", "cleave", "charge", "throw", "throw_boulder"]: _bounded_track(clip, tracks[channel])
 		lib.add_animation(name, clip)
 	return lib
 

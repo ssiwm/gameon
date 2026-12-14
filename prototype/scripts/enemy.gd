@@ -96,6 +96,7 @@ var alive := true
 var winding := false
 var visual_attack_seq := 0
 var visual_attack_action := ""
+var throw_crate_name := ""       ## Wołek (WOLEK_PLAN.md W5): stabilna nazwa skrzyni wybranej przez serwer w zapowiedzi rzutu (`_sp == 3`)
 ## Trafienia dla widoku (ANIM_QUALITY_PLAN.md A6): licznik liczy serwer, klient dostaje go w `_sync`. Każdy krok licznika to jedna reakcja
 ## modelu 3D — także kolejne trafienie w trakcie błysku. Śrut i seria w jednej klatce fizyki to jeden krok.
 var hit_seq := 0
@@ -326,6 +327,7 @@ func reset_enemy() -> void:
 	active = false
 	winding = false
 	_windup = 0.0
+	throw_crate_name = ""
 	_windup_target = null
 	_windup_wall = null
 	_claw_wall = null
@@ -713,6 +715,7 @@ func _interrupt_windup() -> void:
 	if _windup <= 0.0 or (_windup_target == null and _windup_wall == null) or _sp != 0 or not _beh.can_interrupt_windup():
 		return
 	_windup = 0.0
+	throw_crate_name = ""
 	_windup_target = null
 	_windup_wall = null                  # zamach w barykadę też
 	winding = false
@@ -1776,6 +1779,8 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 	_view_windup_duration = maxf(wind_duration, _view_windup_remaining)
 	_view_grounded = grounded
 	_sp = new_sp                          # stan specjalny Wołka (szarża, rzut, oszołomienie) — bez niego klient nie widział póz w modelu 3D
+	if new_sp != 3 or not is_alive:
+		throw_crate_name = ""
 	if alive and not is_alive:
 		_set_alive(false)
 		_death_fx()
@@ -1808,6 +1813,18 @@ func _visual_attack(sequence: int, action := "") -> void:
 	if sequence > visual_attack_seq:
 		visual_attack_seq = sequence
 		visual_attack_action = action
+
+## Serwer → klienci (WOLEK_PLAN.md W5): stabilna nazwa skrzyni w zapowiedzi rzutu Wołka (pusta = brak albo głaz).
+func set_throw_crate(cname: String) -> void:
+	if throw_crate_name == cname:
+		return
+	throw_crate_name = cname
+	if NoiseMgr.is_server() and NoiseMgr.has_network():
+		_throw_crate_rpc.rpc(cname)
+
+@rpc("authority", "call_remote", "reliable")
+func _throw_crate_rpc(cname: String) -> void:
+	throw_crate_name = cname
 
 func view_info() -> Dictionary:
 	var d := {"kind": kind, "alive": alive, "winding": winding, "sp": _sp, "flash": _flash > 0.0, "ai": _ai, "alert": _ai == Ai.ALERT, "shield": false, "tele": 0.0, "beams": PackedVector2Array()}

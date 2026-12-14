@@ -11,6 +11,9 @@ var sent := false
 var server := false
 var saw_wind := false
 var saw_contact := false
+var saw_crate := false
+var saw_boulder := false
+var saw_boulder_attack := false
 var previous_seq := 0
 var previous_grab := 0
 var saw_grab := false
@@ -39,6 +42,7 @@ func _start() -> void:
 	root.multiplayer.multiplayer_peer = peer
 	actor = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
 	actor.name = "MotionActor"
+	actor.kind = "wolek"
 	root.add_child(actor)
 	actor.set_physics_process(false)
 	actor.set_process(false)
@@ -85,16 +89,29 @@ func _process(dt: float) -> bool:
 			started = elapsed
 		if started < 0.0: return false
 		var age := elapsed - started
-		# trafienia: 5 sprzed wejścia klienta (bez reakcji), potem dwa w jednej paczce — od lewej
-		actor._sync.rpc(Vector2.ZERO, 10.0, true, true, age < 0.9, 3 if age < 0.9 else 0, -1, 1.0, maxf(0.9 - age, 0.0), 0.9, false, -1, 5 if age < 1.2 else 7, -1)
+		# trafienia: 5 sprzed wejścia klienta (bez reakcji), potem dwa w jednej paczce — od lewej;
+		# faza 1 (0..0,9 s): rzut skrzynią (`Crate2`), faza 2 (1,2..1,9 s): rzut głazem (`beh_bits = 1`).
+		var crate_wind := age < 0.9
+		var boulder_wind := age >= 1.2 and age < 1.9
+		if crate_wind and String(actor.get("throw_crate_name")) != "Crate2":
+			actor.set_throw_crate("Crate2")
+		elif not crate_wind and String(actor.get("throw_crate_name")) != "":
+			actor.set_throw_crate("")
+		var sp_now := 3 if (crate_wind or boulder_wind) else 0
+		var bits_now := 1 if boulder_wind else 0
+		var rem_now := maxf(0.9 - age, 0.0) if crate_wind else (maxf(1.9 - age, 0.0) if boulder_wind else 0.0)
+		var dur_now := 0.9 if crate_wind else (0.7 if boulder_wind else 0.0)
+		actor._sync.rpc(Vector2.ZERO, 10.0, true, true, crate_wind or boulder_wind, sp_now, -1, 1.0, rem_now, dur_now, false, bits_now, 5 if age < 1.2 else 7, -1)
 		stalker._sync.rpc(Vector2.ZERO, true, age < 0.9, maxf(0.9 - age, 0.0), 0.9, -14.3)
 		if not sent and age >= 0.9:
 			sent = true
 			actor.visual_attack("throw")
 			stalker._visual_attack.rpc(1, -14.3, -1.0)
-		if sent and age > 2.0 and int(actor.view_info()["attack_seq"]) == 1:
+		if sent and age >= 1.9 and int(actor.view_info()["attack_seq"]) == 1:
+			actor.visual_attack("throw_boulder")
+			stalker._visual_attack.rpc(2, -14.3, -1.0)
+		if sent and age >= 2.3 and int(actor.view_info()["attack_seq"]) == 2:
 			actor.visual_attack("charge")
-			actor.visual_attack("throw")
 			stalker._visual_attack.rpc(3, -14.3, -1.0)
 		if not priest_sent and age >= 1.5:
 			priest_sent = true
@@ -138,6 +155,8 @@ func _process(dt: float) -> bool:
 				finish(false, "contact or action mismatch")
 				return false
 			saw_contact = true
+			if String(info["attack_action"]) == "throw_boulder":
+				saw_boulder_attack = true
 		else:
 			model.pose(dt, "windup" if info["winding"] else "idle", false, Color.WHITE)
 		if info["winding"] and sequence == 0:
@@ -145,10 +164,15 @@ func _process(dt: float) -> bool:
 				finish(false, "windup/grounded snapshot mismatch")
 				return false
 			saw_wind = true
+			if String(info.get("throw_crate", "")) == "Crate2" and String(info.get("motion_action", "")) == "throw" and not bool(info.get("throw_boulder", false)):
+				saw_crate = true
+		if info["winding"] and sequence == 1 and bool(info.get("throw_boulder", false)) and String(info.get("motion_action", "")) == "throw_boulder" and String(info.get("throw_crate", "")) == "":
+			saw_boulder = true
 		if sequence == 3 and previous_grab == 3:
 			stalker._visual_attack(1, -100.0, 1.0)
 			stalker._sync(Vector2.ZERO, true, false, 0.0, 0.0, -100.0)
-			finish(saw_summon and root.has_node("PriestSpawn_MotionPriest_1") and saw_wind and saw_contact and saw_grab and stalker._facing == -1.0 and is_equal_approx(float(stalker.view_info()["target_y"]), -14.3)
+			finish(saw_summon and root.has_node("PriestSpawn_MotionPriest_1") and saw_wind and saw_contact and saw_crate and saw_boulder and saw_boulder_attack
+				and String(actor.view_info().get("throw_crate", "")) == "" and saw_grab and stalker._facing == -1.0 and is_equal_approx(float(stalker.view_info()["target_y"]), -14.3)
 				and hit_first == 5 and hit_early == 0 and int(hit_model.get("hit_reacts")) == 2 and int(info["hit_from"]) == -1,
-				"client: snapshot, contact, action, 3 attacks, Stalker target/facing, hit_seq %d→%d reacts %d (early %d)" % [hit_first, int(info["hit_seq"]), int(hit_model.get("hit_reacts")), hit_early])
+				"client: snapshot, contact, crate/boulder sync, 3 attacks, Stalker target/facing, hit_seq %d→%d reacts %d (early %d)" % [hit_first, int(info["hit_seq"]), int(hit_model.get("hit_reacts")), hit_early])
 	return false

@@ -69,7 +69,7 @@ const SPEC := {
 		"sleep_pose": "knuckle",
 		"idle": {"breath": 3.2, "tics": ["heave", "look"], "rate": [4.0, 9.0]},
 		"eyes": true, "eye_off": [0.33, 0.118, 0.073], "eye_r": 0.028, "eye_lamp": true, "flare": 0.7,
-		"death": {"dir": -1.0, "lean": 12.0, "tilt": 70.0, "dur": 1.2}, "death_floor": true},
+		"death": {"dir": -1.0, "lean": 2.0, "tilt": 89.0, "dur": 1.2, "hands": [0.22, 1.18, 0.86], "feet": [0.12, 0.04], "shift": 0.02, "straighten": 0.80, "toe": 22.0}, "death_floor": true},
 	# Rzeźnik (F4e): model z osobnym tasakiem przypiętym do prawej dłoni (`tools/rig_trellis.py --attach`, art/enemy3d/rzeznik.glb)
 	# Śmierć: domyślny przewrót (lean 32 + tilt 84) stawiał go na głowie ok. 1 m pod podłogą; teraz pada na twarz z prostymi nogami
 	# i rozrzuconymi rękami (opuszczone pod klatkę podpierały go po przewrocie jak przy pompce).
@@ -591,6 +591,10 @@ var _ball_x := NAN
 const BELLY_TIP := 0.18                      ## s przewrotu na grzbiet po zderzeniu
 const BELLY_WOBBLE := 0.12                   ## rad: kołysanie leżącego na kopule
 var _motion_values: Dictionary = {}
+var _throw_boulder := false                 ## Wołek (WOLEK_PLAN.md W5): zapowiedź rzutu głazem — tymczasowy kamień w prawej dłoni
+var _throw_crate_rel := Vector2.ZERO        ## kierunek skrzyni w zapowiedzi rzutu (px względem Wołka), gdy skrzynia nie jest unoszona
+var _throw_rock: Node3D                     ## lokalny model `rock_b.glb` w prawej dłoni Wołka podczas zapowiedzi rzutu głazem
+var _throw_rock_scale := 1.0
 var _contact_frame := false
 var _grounded_hint := -1
 var _target_world_y := NAN
@@ -661,6 +665,8 @@ func motion_context(info: Dictionary) -> void:
 	_motion_duration = float(info.get("windup_duration", 0.0))
 	if bool(info.get("winding", false)):
 		_motion_pending = String(info.get("motion_action", Motion.action(kind)))
+	_throw_boulder = bool(info.get("throw_boulder", false)) and bool(info.get("winding", false))
+	_throw_crate_rel = info.get("throw_crate_rel", Vector2.ZERO) as Vector2 if bool(info.get("winding", false)) else Vector2.ZERO
 
 func clip_duration(clip: String) -> float:
 	if clip == "attack" and _spec.get("burrow_clips", false):
@@ -720,6 +726,16 @@ func _authored_biped(p: Dictionary) -> Dictionary:
 			out[hand] = goal
 		out["drop"] = float(out["drop"]) + minf(lower, height * 0.28) * reach
 		out["lean"] = float(out["lean"]) + 6.0 * reach
+	if kind == "wolek" and _motion_name == "throw" and _throw_crate_rel != Vector2.ZERO and _motion_time < Motion.contact("throw"):
+		var prog := _motion_time / maxf(Motion.contact("throw"), 0.001)
+		var reach_w := smoothstep(0.05, 0.28, prog) * (1.0 - smoothstep(0.45, 0.75, prog)) * _motion_weight
+		var rel_x := clampf(_throw_crate_rel.x * (1.0 if _face >= 0.0 else -1.0) / 36.0, -0.35, 0.45)
+		var rel_y := clampf(-_throw_crate_rel.y / 36.0, -0.25, 0.35)
+		for hand in ["hR", "hL"]:
+			var goal: Vector3 = out[hand]
+			goal.x += rel_x * height * 0.45 * reach_w
+			goal.y += rel_y * height * 0.40 * reach_w
+			out[hand] = goal
 	return out
 
 ## Punkty próbkowania podłoża; widok pyta fizykę 2D, model nie uruchamia fizyki 3D.
@@ -1680,6 +1696,13 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 	goal = lerpf(goal, CLAW_SLEEP, w_sleep)
 	goal = lerpf(goal, CLAW_SPREAD, clampf(w_wind + w_att, 0.0, 1.0))
 	var rate := 6.0
+	if kind == "wolek" and not _dead and float(_w["charge"]) > 0.05:
+		goal = lerpf(goal, 1.15, float(_w["charge"]))
+		rate = 14.0
+	if not _dead and _motion_weight > 0.01 and _motion_values.has("claw"):
+		# Autorski kanał zgięcia palców w klipie (WOLEK_PLAN.md W4: pięści w smash, otwarcie przy wyrzucie).
+		goal = lerpf(goal, float(_motion_values["claw"]), _motion_weight)
+		rate = 18.0
 	if _dead:
 		goal = CLAW_DEAD * smoothstep(0.15, 0.9, clampf(_dead_t / _death_dur(), 0.0, 1.0))
 		rate = 3.0
@@ -2280,6 +2303,10 @@ func revive() -> void:
 	_motion_weight = 0.0
 	_motion_values.clear()
 	_motion_pending = ""
+	_throw_boulder = false
+	_throw_crate_rel = Vector2.ZERO
+	if _throw_rock != null:
+		_throw_rock.visible = false
 	_contact_frame = false
 	_grounded_hint = -1
 	_target_world_y = NAN
@@ -3634,11 +3661,17 @@ func _biped_params(anim: String) -> Dictionary:
 			p["lean"] = 20.0 + 6.0 * dz
 			p["drop"] = 0.22
 			p["bob"] = 0.03 * sin(_t * 6.8)
-			p["hk"] = 1.7
+			p["hk"] = -0.25
 			p["fR"] = Vector3(0.20 + 0.05 * dz, 0.0, 0.0)
 			p["fL"] = Vector3(-0.24 - 0.05 * dz, 0.0, 0.0)
-			p["hR"] = Vector3(_x0 + 0.02 + 0.10 * dz, 0.36, hy * 1.1)
-			p["hL"] = Vector3(_x0 - 0.02 - 0.10 * dz, 0.36, -hy * 1.1)
+			if kind == "wolek":
+				var r_hand := _sk.get_bone_global_rest(_b["RightHand"]).origin
+				var l_hand := _sk.get_bone_global_rest(_b["LeftHand"]).origin
+				p["hR"] = Vector3(_x0 + 0.22 + 0.09 * dz, maxf(r_hand.y - 0.14, 0.56), hy * 1.15)
+				p["hL"] = Vector3(_x0 + 0.18 - 0.09 * dz, maxf(l_hand.y - 0.14, 0.56), -hy * 1.15)
+			else:
+				p["hR"] = Vector3(_x0 + 0.02 + 0.10 * dz, 0.36, hy * 1.1)
+				p["hL"] = Vector3(_x0 - 0.02 - 0.10 * dz, 0.36, -hy * 1.1)
 		"charge":
 			# szarża: tułów mocno do przodu, ręce odrzucone do tyłu, głowa nisko, krok wydłużony
 			p["lean"] = 28.0
@@ -3650,10 +3683,9 @@ func _biped_params(anim: String) -> Dictionary:
 			p["hR"] = Vector3(_x0 - 0.25, hz + 0.15, hy)
 			p["hL"] = Vector3(_x0 - 0.25, hz + 0.15, -hy)
 			if bool(_spec.get("body_motion", false)):
-				# Dłuższy krok zamiast podwajania częstotliwości nóg.
-				# Dwa kroki w cyklu pokrywają drogę przebytą przez root;
-				# zasięg wynika z anatomii, a podpory są centrowane pod biodrami.
+				# Dłuższy krok z liniową fazą podparcia (bez poślizgu stopy przy dużych prędkościach szarży).
 				var reference: float = EnemyDefs.DEFS[kind].speed
+				var u_ph := fposmod(ph / TAU, 1.0)
 				p["drop"] = 0.16
 				for side in ["Right", "Left"]:
 					var sg := 1.0 if side == "Right" else -1.0
@@ -3661,9 +3693,22 @@ func _biped_params(anim: String) -> Dictionary:
 					var step := minf(reference * PX / (4.0 * _scale), float(lengths[0] + lengths[1]) * 0.9)      # Rzeźnik v2: krótkie nogi (0,39 wzrostu) potrzebują 0,88
 					var foot := _sk.get_bone_global_rest(_b[side + "Foot"]).origin
 					var hip := _sk.get_bone_global_rest(_b[side + "UpLeg"]).origin
-					p["fR" if side == "Right" else "fL"] = Vector3(hip.x - foot.x - step * cos(ph) * sg, 0.20 * maxf(0.0, sin(ph) * sg), 0.0)
+					var k_ph := fposmod(u_ph + (0.0 if side == "Right" else 0.5), 1.0)
+					var fx := 0.0
+					var fy := 0.0
+					if k_ph < 0.5:
+						fx = -step * cos(k_ph * TAU)
+						fy = 0.20 * sin(k_ph * TAU)
+					else:
+						fx = step * (1.0 - 4.0 * (k_ph - 0.5))
+					p["fR" if side == "Right" else "fL"] = Vector3(hip.x - foot.x + fx, fy, 0.0)
 					var hand := _sk.get_bone_global_rest(_b[side + "Hand"]).origin
-					p["hR" if side == "Right" else "hL"] = hand + Vector3(0.16 + 0.12 * cos(ph) * sg, 0.20, 0.0)
+					if kind == "wolek":
+						# Wołek: niskie, zaciśnięte pięści odrzucone w tył — płynna kontynuacja klipu `charge` bez skręcania łokcia (WOLEK_PLAN.md W3).
+						var h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
+						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (-0.18 + 0.12 * sin(ph) * sg) * h, (0.74 + 0.05 * cos(ph) * sg) * h, 0.68 * h * sg)
+					else:
+						p["hR" if side == "Right" else "hL"] = hand + Vector3(0.16 + 0.12 * cos(ph) * sg, 0.20, 0.0)
 		"air":
 			# skok / spadanie: tułów lekko do przodu, kolana podciągnięte przy wznoszeniu i sięgające w dół przy spadaniu, ręce unoszone
 			var rise := clampf(-_air_vy / 275.0, 0.0, 1.0)
@@ -3850,10 +3895,79 @@ func _build_carry() -> void:
 		(mi as MeshInstance3D).layers = _mesh.layers   # warstwa jak ciało (view3d `_set_layer` przy budowie; przy restarcie broń powstaje na nowo)
 
 ## Środek dłoni w przestrzeni szkieletu: od nadgarstka dalej w kierunku przedramię → dłoń.
-func _palm(side: String) -> Vector3:
+func _palm(side: String, along := PALM) -> Vector3:
 	var h := _gp(_b[side + "Hand"]).origin
 	var f := _gp(_b[side + "ForeArm"]).origin
-	return h + (h - f).normalized() * PALM
+	return h + (h - f).normalized() * along
+
+## Środek zwiniętej dłoni (przestrzeń szkieletu): pomiędzy nadgarstkiem a zgiętymi środkowymi stawami palców — głaz leży w garści, nie na grzbiecie dłoni.
+func _palm_cup(side: String) -> Vector3:
+	var h := _gp(_b[side + "Hand"]).origin
+	var side_sign := 1.0 if side == "Left" else -1.0
+	var tips := Vector3.ZERO
+	var count := 0
+	for c in _claws:
+		if float(c[4]) == side_sign and int(c[3]) == 2:
+			tips += _gp(int(c[0])).origin
+			count += 1
+	if count == 0:
+		return _palm(side, 0.20)
+	return h.lerp(tips / float(count), 0.70)
+
+## Pozycja środka dłoni w przestrzeni świata (widok 3D: prowadzenie skrzyni w zapowiedzi rzutu Wołka, WOLEK_PLAN.md W5).
+func palm_world(side: String) -> Vector3:
+	if _sk == null or not _b.has(side + "Hand"):
+		return global_position
+	return _sk.global_transform * _palm(side, 0.18 if kind == "wolek" else PALM)
+
+## Tymczasowy głaz w prawej dłoni Wołka podczas zapowiedzi rzutu głazem (WOLEK_PLAN.md W5): ten sam model `rock_b.glb` co
+## pocisk w `view3d.gd:_sync_boulders()`, chowany natychmiast w klatce wyrzutu, anulowania albo śmierci (bez duplikatu).
+func _place_throw_rock() -> void:
+	if kind != "wolek":
+		return
+	var show := not _dead and _sp == 3 and _throw_boulder and _clip != "attack" and _motion_weight > 0.05
+	if not show:
+		if _throw_rock != null:
+			_throw_rock.visible = false
+		return
+	if _throw_rock == null:
+		const ROCK_PATH := "res://art/items3d/rock_b.glb"
+		if not _scene_cache.has(ROCK_PATH) and ResourceLoader.exists(ROCK_PATH):
+			_scene_cache[ROCK_PATH] = load(ROCK_PATH) as PackedScene
+		var rock_ps: PackedScene = _scene_cache.get(ROCK_PATH, null)
+		_throw_rock = Node3D.new()
+		_throw_rock.name = "ThrowRock"
+		if rock_ps != null:
+			var mdl := rock_ps.instantiate() as Node3D
+			var big := 0.001
+			for mi in mdl.find_children("*", "MeshInstance3D", true, false):
+				var m3 := mi as MeshInstance3D
+				if m3.mesh != null:
+					big = maxf(big, m3.mesh.get_aabb().size.length())
+				m3.layers = _mesh.layers
+			_throw_rock_scale = 16.0 * PX / big
+			mdl.scale = Vector3.ONE * _throw_rock_scale
+			_throw_rock.add_child(mdl)
+		else:
+			var mi := MeshInstance3D.new()
+			var sph := SphereMesh.new()
+			sph.radius = 7.0 * PX
+			sph.height = 14.0 * PX
+			mi.mesh = sph
+			var sm := StandardMaterial3D.new()
+			sm.albedo_color = Color(0.45, 0.42, 0.38)
+			mi.material_override = sm
+			mi.layers = _mesh.layers
+			_throw_rock.add_child(mi)
+		add_child(_throw_rock)
+	var prog := _motion_time / maxf(Motion.contact("throw_boulder"), 0.001)
+	var grow := smoothstep(0.10, 0.35, prog)
+	_throw_rock.visible = grow > 0.01
+	if _throw_rock.visible:
+		var g := _sk.global_transform
+		var pr := g * _palm_cup("Right")
+		_throw_rock.global_position = pr
+		_throw_rock.scale = Vector3.ONE * maxf(grow, 0.01)
 
 ## Broń w dłoniach przebranego (po IK rąk): chwyt w prawej dłoni, lufa ku lewej. Po demaskacji wypada z rąk (`_drop_carry`).
 func _place_carry() -> void:
@@ -4298,7 +4412,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 				p[foot_key] = (p[foot_key] as Vector3).lerp(Vector3(hip.x + float(p["shift"]) - foot.x, 0.0, 0.0), straight)
 				if side == "Right":
 					p["drop"] = lerp(float(p["drop"]), -maxf(reach - (hip.y - foot.y), 0.0), straight)
-			p["toe"] = deg_to_rad(70.0) * straight                                   # stopy wyprostowane: palce nie wbijają się w ziemię
+			p["toe"] = deg_to_rad(float(dk.get("toe", 70.0))) * straight                     # stopy wyprostowane: palce nie wbijają się w ziemię
 		tilt = deg_to_rad(minf(float(dk.get("tilt", 84.0)) + _death_var.y, 90.0)) * dir * topple * topple   # wokół stóp (przyspiesza jak w grawitacji)
 		if not _spec.get("death_floor", false):
 			lift = 0.22 * absf(sin(tilt))                                          # z podparciem otoczką wysokość ustala `_hull_penetration`
@@ -4349,6 +4463,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		p["hR"] = (p["hR"] as Vector3).lerp(Vector3(_x0 + CARRY_R.x, CARRY_R.y, CARRY_R.z), cw)
 		p["hL"] = (p["hL"] as Vector3).lerp(Vector3(_x0 + CARRY_L.x, CARRY_L.y, CARRY_L.z), cw)
 	_squeeze_pose(p)
+	_curl_claws(delta, float(_w["walk"]) / maxf(sum, 0.0001), float(_w["windup"]) / maxf(sum, 0.0001), 1.0 if _clip == "attack" else 0.0,
+			float(_w["sleep"]) / maxf(sum, 0.0001))
 	_apply_biped(p)
 	if not _dead:
 		var rest_w := (float(_w["idle"]) + float(_w["sleep"])) / maxf(sum, 0.0001)
@@ -4359,8 +4475,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 		if _spec.get("morph", false):
 			_morph_post()
 	_place_carry()
-	_curl_claws(delta, float(_w["walk"]) / maxf(sum, 0.0001), float(_w["windup"]) / maxf(sum, 0.0001), 1.0 if _clip == "attack" else 0.0,
-			float(_w["sleep"]) / maxf(sum, 0.0001))
+	_place_throw_rock()
 	if _spec.has("death_blade"):
 		_aim_blade()
 	if not _dead and _spec.has("death_blade"):
@@ -4449,12 +4564,14 @@ func _cap_hand(t: Vector3, side: String) -> Vector3:
 static var _clip_cache: Dictionary = {}
 var _clip_sets: Dictionary = {}
 var _clip_reach: Dictionary = {}             ## klucz zestawu → m modelu od jego kości bazowej (dłoń, głowa) do najdalszej próbki
+var _hand_hull: Dictionary = {}              ## „Right” / „Left” → skrajne punkty skóry dłoni i palców (podparcie nad podłogą W2)
 
 func _prepare_clip_sets() -> void:
 	var key := kind + model_path + ",".join(hull_skip) + "/%d" % hull_stride
 	if _clip_cache.has(key):
 		_clip_sets = _clip_cache[key][0]
 		_clip_reach = _clip_cache[key][1]
+		_hand_hull = _clip_cache[key][2]
 		return
 	if _hull.is_empty():
 		_prepare_hull()
@@ -4522,7 +4639,23 @@ func _prepare_clip_sets() -> void:
 		reach[g] = r
 	_clip_sets = sets
 	_clip_reach = reach
-	_clip_cache[key] = [sets, reach]
+	# Osobny podzbiór dłoni i palców z `_hull` (bez przedramienia): w zaciśniętej pięści najniżej schodzą kłykcie, nie czubki palców.
+	var hand_hull := {"Right": [], "Left": []}
+	var hand_owner := {}
+	for side in ["Right", "Left"]:
+		if not _b.has(side + "Hand"):
+			continue
+		var hs: Array = [_b[side + "Hand"]]
+		while not hs.is_empty():
+			var bi: int = hs.pop_back()
+			hand_owner[bi] = side
+			hs.append_array(Array(_sk.get_bone_children(bi)))
+	for sample in _hull:
+		var hs_side := String(hand_owner.get(_hull_main(sample, owner_of), ""))
+		if hs_side != "":
+			(hand_hull[hs_side] as Array).append(sample)
+	_hand_hull = hand_hull
+	_clip_cache[key] = [sets, reach, hand_hull]
 
 ## O ile (px, ze znakiem: przesunięcie w x świata) zestaw `key` wchodzi w ścianę (`wall`): punkty otoczki po bieżącej pozie, ściana w pasie
 ## ich wysokości w stronę, w którą wystają od osi ciała; 0 — przed ścianą. Najpierw tanie sprawdzenie kością bazową `base` i promieniem zestawu.
@@ -4605,30 +4738,33 @@ func _arm_under_ceiling(side: String, target: Vector3) -> Vector3:
 	var poses := {}
 	var over := 0.0                                  ## px: o ile niżej (strop od dołu)
 	var back := 0.0                                  ## px: o ile w poziomie od kraty przed nim (od góry), ze znakiem w x świata
-	for sample in _clip_sets[side]:
-		var point := Vector3.ZERO
-		for inf in sample:
-			var bone: int = inf[0]
-			if not poses.has(bone):
-				poses[bone] = _gp(bone)
-			point += (poses[bone] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
-		var q := g * point
-		var dx := (q.x - global_position.x) / PX
-		var h := (q.y - global_position.y) / PX
-		var room := float(ceiling.call(dx, CEIL_PROBE))
-		if room >= CEIL_PROBE:
-			continue
-		var col := floorf((x0 + dx) / 16.0)
-		var hb := shh                                ## wysokość odcinka bark → punkt na brzegu kolumny punktu
-		var bx := sx
-		if col != s_col and absf(dx - sx) > 0.01:
-			bx = (col if col > s_col else col + 1.0) * 16.0 - x0
-			hb = shh + (h - shh) * clampf((bx - sx) / (dx - sx), 0.0, 1.0)
-		if room >= shh:
-			if h > room and (col == s_col or hb <= room + CEIL_PLATE):
-				over = maxf(over, h - room)
-		elif col != s_col and room > 0.5 and h < room + CEIL_PLATE and hb > room and absf(dx - bx) > absf(back):
-			back = bx - dx                           # stopień przy stopach (prześwit 0) to ściana — `_arm_off_wall`
+	var sq_gap := SQUEEZE_GAP if (is_finite(_sq_room) and _sq_room < _fit_px() + 1.0) else 0.0
+	for group_samples in [_clip_sets[side], _hand_hull.get(side, [])]:
+		for sample in group_samples:
+			var point := Vector3.ZERO
+			for inf in sample:
+				var bone: int = inf[0]
+				if not poses.has(bone):
+					poses[bone] = _gp(bone)
+				point += (poses[bone] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
+			var q := g * point
+			var dx := (q.x - global_position.x) / PX
+			var h := (q.y - global_position.y) / PX
+			var room := float(ceiling.call(dx, CEIL_PROBE))
+			if room >= CEIL_PROBE:
+				continue
+			var col := floorf((x0 + dx) / 16.0)
+			var hb := shh                                ## wysokość odcinka bark → punkt na brzegu kolumny punktu
+			var bx := sx
+			if col != s_col and absf(dx - sx) > 0.01:
+				bx = (col if col > s_col else col + 1.0) * 16.0 - x0
+				hb = shh + (h - shh) * clampf((bx - sx) / (dx - sx), 0.0, 1.0)
+			var lim := room - sq_gap
+			if room >= shh:
+				if h > lim and (col == s_col or hb <= room + CEIL_PLATE):
+					over = maxf(over, h - lim)
+			elif col != s_col and room > 0.5 and h < room + CEIL_PLATE and hb > room and absf(dx - bx) > absf(back):
+				back = bx - dx                           # stopień przy stopach (prześwit 0) to ściana — `_arm_off_wall`
 	if over < 0.05 and absf(back) < 0.05:
 		return target
 	var w := g * target
@@ -4638,15 +4774,47 @@ func _arm_under_ceiling(side: String, target: Vector3) -> Vector3:
 		w.x = nx if signf(nx - global_position.x) == signf(w.x - global_position.x) else global_position.x      # nie za oś ciała
 	return g.affine_inverse() * w
 
+## Ręka nad podłożem po IK (WOLEK_PLAN.md W2): próbki otoczki skóry dłoni i palców (`_clip_sets[side]`) nie schodzą pod grunt
+## pod stopami (`ground_profile`), także w ogłuszeniu, śnie `knuckle`, chodzie i ciosie `smash`. Pomija dłoń z tasakiem (ma własny `_clamp_blade`).
+func _arm_above_floor(side: String, target: Vector3) -> Vector3:
+	if _dead or _airborne or _inv_w > 0.01 or not is_inside_tree() or not _clip_sets.has(side):
+		return target
+	if _spec.has("death_blade") and side == String(_spec.get("grip", "")):
+		return target
+	var g := _sk.global_transform
+	var floor_y := global_position.y + float((ground_profile.get(side, {}) as Dictionary).get("height", 0.0))
+	var samples: Array = _hand_hull.get(side, [])
+	if samples.is_empty():
+		samples = _clip_sets[side]
+	var poses := {}
+	var lowest := INF
+	for sample in samples:
+		var point := Vector3.ZERO
+		for inf in sample:
+			var bone: int = inf[0]
+			if not poses.has(bone):
+				poses[bone] = _gp(bone)
+			point += (poses[bone] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
+		lowest = minf(lowest, (g * point).y)
+	var pen := floor_y + 0.004 - lowest
+	if pen <= 0.001:
+		return target
+	var w := g * target
+	w.y += pen * 0.65
+	return g.affine_inverse() * w
+
 ## IK ręki do celu `target` z biegunem łokcia `pole`, a w ruchu z klipu ciała (`body_motion`) — nadgarstek wg `wristR` / `wristL`.
 func _solve_arm(side: String, target: Vector3, pole: Vector3, p: Dictionary, body_motion: bool) -> void:
 	_two_bone(_b[side + "Arm"], _b[side + "ForeArm"], _b[side + "Hand"], _arm_len[side][0], _arm_len[side][1], target, pole)
 	if body_motion:
 		var hand: int = _b[side + "Hand"]
 		var wrist: float = p["wristR"] if side == "Right" else p["wristL"]
-		var authored := Basis(Vector3.BACK, deg_to_rad(wrist)) * _sk.get_bone_global_rest(hand).basis
-		var blend := _motion_weight if _motion_name in ["smash", "cleave"] else 0.0
-		_set_global_basis(hand, _gp(hand).basis.slerp(authored, blend))
+		if _motion_name == "cleave":
+			var authored := Basis(Vector3.BACK, deg_to_rad(wrist)) * _sk.get_bone_global_rest(hand).basis
+			_set_global_basis(hand, _gp(hand).basis.slerp(authored, _motion_weight))
+		elif _motion_name in ["smash", "throw", "throw_boulder"] and absf(wrist) > 0.01 and _motion_weight > 0.001:
+			# Zgięcie w płaszczyźnie profilu względem bieżącej orientacji przedramienia — bez skręcania nadgarstka w „cukierek”.
+			_rot_world(hand, Vector3.BACK, deg_to_rad(wrist) * _motion_weight)
 
 ## Głowa przed ścianą (CLEARANCE_PLAN.md E2): pochylony w ciosie (Rzeźnik, Kapłan do 26°) albo w klipie wróg przy ścianie wkładał w nią głowę
 ## i bark. Po ustawieniu tułowia (przed nogami i rękami) całość obraca się w tył wokół bioder, aż zestaw „head” otoczki (głowa, szyja, barki)
@@ -5069,8 +5237,8 @@ func _apply_biped(p: Dictionary) -> void:
 				_rot_world(_b[side + "Shoulder"], Vector3.RIGHT, -sg * deg_to_rad(14.0) * elevation)
 			pole = pole.lerp(Vector3(0.1, -0.35, sg * 0.9), elevation)
 		_solve_arm(side, target, pole, p, body_motion)
-		for it in 2:                                              # dłoń, pazury i przedramię przed ścianą (D5) i pod stropem
-			var moved := _arm_under_ceiling(side, _arm_off_wall(side, target))
+		for it in 3:                                              # dłoń, pazury i przedramię przed ścianą (D5), pod stropem i nad podłożem (W2)
+			var moved := _arm_above_floor(side, _arm_under_ceiling(side, _arm_off_wall(side, target)))
 			if moved == target:
 				break
 			target = moved
