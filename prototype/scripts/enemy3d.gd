@@ -121,11 +121,11 @@ const SPEC := {
 		"prof": {"lean": 5.0, "lean_walk": 8.0, "hy": 0.42, "hz": 0.62, "stride": 0.28, "windup": "reach", "hunch": 9.0, "crouch": 0.06}, "clips": true, "attack_kind": "grab", "walk_clip": "zombie",
 		"idle": {"breath": 2.8, "tics": ["jerk", "shudder"], "rate": [4.0, 10.0]},
 		"death": {"dir": 1.0, "lean": 0.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
-	"skoczek": {"fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true},
+	"skoczek": {"fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true},
 	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
-	"zerca": {"fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true},
-	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.55, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true},
+	"zerca": {"fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back"},
+	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.55, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
 	# (`DEFORM`), tak jak wypiek `concept/static_tripo_bake.py` — poza z numeru klatki sprite'a 2D (animacja idzie w tempie gry).
 	# Przebranie (MIMIC_PLAN.md M1–M2): `carry` — broń opuszczona lufą w dół w obu dłoniach, dopóki udaje; `eye_shine` — oczy tylko połyskują
@@ -609,6 +609,9 @@ static var _sole_cache: Dictionary = {}
 ## koniec próbki] — `_sole_penetration` w klatce liczy po jednym iloczynie skalarnym na wpływ zamiast tablic tablic i słownika póz.
 static var _sole_flat_cache: Dictionary = {}
 var _hull: Array = []                        ## próbki otoczki skóry (śmierć: ciało nie wchodzi w podłogę)
+var _floor_cand := PackedInt32Array()         ## indeksy próbek `_hull` przy gruncie z ostatniego pełnego przebiegu (_floor_penetration)
+var _floor_t := 0.0                           ## s do następnego pełnego przebiegu otoczki w _floor_penetration
+var _floor_seen := -1.0                       ## `_t` ostatniego wywołania _floor_penetration (przerwa = kandydaci nieaktualni)
 static var _hull_cache: Dictionary = {}
 ## Kod shadera → Shader wspólny dla wszystkich egzemplarzy (rodzaj deformacji, przezroczystość, culling). Dawniej każdy wróg dostawał
 ## własny Shader z tym samym kodem — Godot kompilował go od nowa (8 wariantów SceneForwardClustered), ok. 60 ms na wroga przy pojawieniu się.
@@ -969,6 +972,7 @@ var hull_stride := 2
 ## Otoczka całej skóry: dla każdej kości skrajne punkty jej wierzchołków w 26 kierunkach (rogi, pięści, garb), jak próbki podeszwy.
 ## Liczona raz na rodzaj przy budowie modelu (SPEC `death_floor`, ok. 40 ms); koszt w klatce upadku to kilkaset punktów, nie cała siatka.
 func _prepare_hull() -> void:
+	_floor_cand.clear()
 	var cache_key := kind + model_path + ",".join(hull_skip) + "/%d" % hull_stride
 	if _hull_cache.has(cache_key):
 		_hull = _hull_cache[cache_key]
@@ -1176,6 +1180,46 @@ func _hull_penetration() -> float:
 	if not is_finite(lowest): return 0.0
 	return maxf(global_position.y + 0.004 - lowest, 0.0)
 
+## To samo co _hull_penetration(), ale na każdą klatkę dla póz trwających sekundami (siedzący Trzosek, zapowiedź pełzacza, leżące
+## zwłoki): pełny przebieg otoczki (ok. 1,2 ms przy 600 próbkach) co FLOOR_FULL_EVERY, pomiędzy tylko próbki do FLOOR_BAND nad najniższą.
+## tick: pierwsze wywołanie w klatce odlicza czas (drugie, po IK łap, korzysta z tych samych kandydatów); full: pełny przebieg
+## w tej klatce (szybki obrót całego ciała — upadek); po przerwie w wywołaniach (inna poza) pełny przebieg sam.
+func _floor_penetration(tick: bool, full := false) -> float:
+	if _hull.is_empty():
+		_prepare_hull()
+	if tick:
+		_floor_t -= _pose_dt
+		if _t - _floor_seen > _pose_dt * 1.5:
+			full = true
+		_floor_seen = _t
+	var transform := _sk.global_transform
+	var poses := {}
+	var lowest := INF
+	if full or _floor_cand.is_empty() or _floor_t <= 0.0:
+		_floor_t = FLOOR_FULL_EVERY
+		var ys := PackedFloat32Array()
+		ys.resize(_hull.size())
+		for i in _hull.size():
+			ys[i] = (transform * _hull_point(_hull[i], poses)).y
+			lowest = minf(lowest, ys[i])
+		_floor_cand.clear()
+		for i in ys.size():
+			if ys[i] < lowest + FLOOR_BAND: _floor_cand.append(i)
+	else:
+		for i in _floor_cand:
+			lowest = minf(lowest, (transform * _hull_point(_hull[i], poses)).y)
+	if not is_finite(lowest): return 0.0
+	return maxf(global_position.y + 0.004 - lowest, 0.0)
+
+## Punkt otoczki w bieżącej pozie (przestrzeń szkieletu); poses: pamięć `_gp` na jeden przebieg.
+func _hull_point(sample: Array, poses: Dictionary) -> Vector3:
+	var point := Vector3.ZERO
+	for influence in sample:
+		var bone: int = influence[0]
+		if not poses.has(bone): poses[bone] = _gp(bone)
+		point += (poses[bone] as Transform3D) * (influence[1] as Vector3) * float(influence[2])
+	return point
+
 ## Najniższy punkt otoczki skóry w bieżącej pozie (y w przestrzeni rodzica węzła modelu; INF bez otoczki).
 func _hull_lowest() -> float:
 	if _hull.is_empty():
@@ -1184,12 +1228,7 @@ func _hull_lowest() -> float:
 	var poses := {}
 	var transform := _sk.global_transform
 	for sample in _hull:
-		var point := Vector3.ZERO
-		for influence in sample:
-			var bone: int = influence[0]
-			if not poses.has(bone): poses[bone] = _gp(bone)
-			point += (poses[bone] as Transform3D) * (influence[1] as Vector3) * float(influence[2])
-		lowest = minf(lowest, (transform * point).y)
+		lowest = minf(lowest, (transform * _hull_point(sample, poses)).y)
 	return lowest
 
 ## Działa również podczas setup() przed wejściem modelu do drzewa.
@@ -1285,6 +1324,11 @@ const DRAG_TUG := 0.035                    ## m: szarpnięcie bioder w tył co k
 const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga poza trzymania (`hold_sp`: chwyt Mimika)
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
+const CRAWLER_DEATH_ROLL := 170.0          ## stopnie: martwy pełzacz z poziomym tułowiem (Skoczek) przewraca się przez bok na grzbiet
+const CRAWLER_DEATH_BACK := 95.0           ## stopnie: wyprostowany pełzacz (SPEC `death_fall` „back”, Żerca) pada w tył na plecy…
+const CRAWLER_DEATH_TWIST := 18.0          ## …z lekkim skrętem na bok, żeby w kamerze z boku nie leżał płasko w profilu
+const FLOOR_FULL_EVERY := 0.15             ## s: pełny przebieg otoczki skóry w _floor_penetration (między nimi tylko próbki przy gruncie)
+const FLOOR_BAND := 0.15                   ## m: próbki do tylu nad najniższą zostają kandydatami do następnego pełnego przebiegu
 const BLEND_RATE := 9.0                    ## 1/s: tempo przechodzenia między pozami bazowymi
 ## Reakcja na trafienie z kodu (ANIM_QUALITY_PLAN.md A6): dwunożni bez klipu trafienia — sprężyna drugiego rzędu jak u graczy (char3d.gd A1,
 ## te same HIT_OMEGA i HIT_ZETA). Kolejne trafienia dodają się do trwającego ruchu, więc dwa trafienia w jednym błysku to dwa szarpnięcia.
@@ -2043,7 +2087,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	else:
 		scale.x = -1.0 if flip else 1.0
 	_sp = sp
-	var hang: bool = anim == "sleep" and not _dead and (bool(_spec.get("crawler", false)) or String(_spec.get("deform", "")) == "cma")
+	# do góry nogami śpią tylko wiszący pod stropem (`EnemyDefs` `hang`: Skoczek) i Ćma; Żerca (`wake_near`) śpi przy ziemi na
+	# podparciu IK — do 1.7.854 każdy pełzacz w `sleep` odwracał się w powietrzu (ENEMY_POLISH_PLAN.md E1)
+	var hangs: bool = bool(_spec.get("crawler", false)) and bool((EnemyDefs.DEFS.get(kind, {}) as Dictionary).get("hang", false))
+	var hang: bool = anim == "sleep" and not _dead and (hangs or String(_spec.get("deform", "")) == "cma")
 	_inv_w = move_toward(_inv_w, 1.0 if hang else 0.0, delta / 0.30)
 	var was_airborne := _airborne
 	var previous_vy := _air_vy
@@ -3107,16 +3154,33 @@ func _pose_quad(anim: String, delta: float) -> void:
 				_rot_world(hb, side, deg_to_rad(REST_TIC_DEG) * _life.tic_k * lying)
 	if _qeat > 0.001 and not _dead:
 		_eat_jerk()
+	if (_dead or _qs > 0.001) and _spec.get("death_floor", false) and is_inside_tree():
+		# siad, leżenie (sfinks, zwinięty) i śmierć z klipu schodziły skórą pod grunt (−6 / −15 cm; ENEMY_POLISH_PLAN.md E1): ciało
+		# opiera się na otoczce skóry; zapadanie zwłok po CORPSE_HOLD (`_sink_y`) zostaje — to celowe znikanie
+		_tilt.position.y -= _sink_y
+		_tilt.position.y += _floor_penetration(true, _dead and _dead_t < _death_dur()) + _sink_y
 	if not _dead and not _airborne and lying < 0.5:
 		_quad_support()                           # leżący: łapy ułożone w próbce na ziemi, IK stojącego rozprostowałby je
+		if _qs > 0.001 and _spec.get("death_floor", false) and is_inside_tree():
+			_tilt.position.y += _floor_penetration(false)     # bezpiecznik: przy siadaniu IK tylnych łap jeszcze działa i może docisnąć staw skokowy
 	else:
 		_foot_locks.clear()
 	_gore_update()
 
 ## Cztery łapy: cele w świecie i IK bez rozciągania kości, także podczas kłapnięcia pyskiem.
+## W siadzie tylne nogi zostają z próbki (`_build_sit`: staw skokowy i śródstopie płasko na ziemi) — IK palców wbijał złożony
+## staw skokowy w grunt (−1,7 cm; ENEMY_POLISH_PLAN.md E1); przy siadaniu i wstawaniu IK tylnych łap płynnie wygasa.
 func _quad_support() -> void:
+	var rear_w := 1.0 - smoothstep(0.3, 0.8, _qs)
 	for key in _q_limbs:
 		var chain: Array = _q_limbs[key]
+		var rear := String(key).begins_with("tripo__1")
+		if rear and rear_w < 0.001:
+			_foot_locks.erase(key)
+			continue
+		var sample := []                         # obroty łańcucha z próbki — do zmieszania z IK przy częściowym siadzie
+		if rear and rear_w < 0.999:
+			for index in 4: sample.append(_sk.get_bone_pose_rotation(chain[index]))
 		var toe := _gp(chain[4])
 		var world := _sk.global_transform * toe.origin
 		var rest := _sk.global_transform * _sk.get_bone_global_rest(chain[4]).origin
@@ -3156,6 +3220,9 @@ func _quad_support() -> void:
 			_set_global_basis(chain[2], ankle_basis)
 			_set_global_basis(chain[3], foot_basis)
 			_foot_locks[key] = world_target
+		if not sample.is_empty():
+			for index in 4:
+				_sk.set_bone_pose_rotation(chain[index], (sample[index] as Quaternion).slerp(_sk.get_bone_pose_rotation(chain[index]), rear_w))
 		if (_sk.global_transform * _gp(chain[4]).origin).distance_to(_foot_locks[key]) > 0.02: _foot_locks.erase(key)
 
 ## Próbka „siad” czworonoga (Trzosek czeka na atak): budowana raz z pozy idle i zapamiętana jak próbki z animacji, więc `_pose_quad` miesza ją
@@ -3475,11 +3542,12 @@ func _pose_crawler(anim: String) -> void:
 	var hips: int = _b["Hips"]
 	var ph := _lt() * TAU / 2.4
 	var tilt := 0.0
-	var lift := 0.0
-	var curl := 0.0                                # rad: zwijanie kończyn (śmierć)
+	var curl := 0.0                                # rad: zwijanie wszystkich kończyn — tylko w śmierci
+	var fall_back := String(_spec.get("death_fall", "")) == "back"
 	var back := 0.0                                # m: przesunięcie bioder
 	var lean_x := 0.0                              # stopnie: dodatkowe pochylenie bioder w przód (+)
-	var arms_x := 0.0                              # stopnie: wyrzut kończyn w przód (+)
+	var arms_x := 0.0                              # stopnie: wymach ramion w przód (+X szkieletu, jak IK chodu)
+	var legs_x := 0.0                              # stopnie: wymach ud w przód (+); kanał `leg` klipów i lot — ramion nie rusza
 	var hd := Vector3.ZERO                         # przesunięcie bioder (jedno wywołanie _move_global: ustawia pozycję bezwzględnie)
 	if anim == "run" or anim == "walk":
 		hd = Vector3(0.0, 0.03 * cos(2.0 * _phase), 0.0)
@@ -3488,21 +3556,29 @@ func _pose_crawler(anim: String) -> void:
 			_rot_world(_b[side + "Arm"], Vector3.BACK, deg_to_rad(-30.0 * sw))
 			_rot_world(_b[side + "UpLeg"], Vector3.BACK, deg_to_rad(-26.0 * sw))
 	elif anim == "windup":
+		# ładowanie skoku: biodra w dół i pochylone, dłonie i stopy zostają na gruncie (IK podparcia niżej) — do 1.7.854 ramiona
+		# obracały się swobodnie o 35° i pazury wchodziły w podłogę (Skoczek −16 cm, Żerca −25 cm; ENEMY_POLISH_PLAN.md E1)
 		hd = Vector3(0.0, -0.18, 0.0)
 		_rot_world(hips, Vector3.BACK, deg_to_rad(-22.0))
-		for side in ["Right", "Left"]:
-			_rot_world(_b[side + "Arm"], Vector3.BACK, deg_to_rad(35.0))
 	elif _clip == "":
 		# oddech tylko w spoczynku: w klipie ataku i trafienia łapy nie mają podparcia z IK, a opadanie bioder z fazy oddechu
 		# (od 1.7.584 losowej dla egzemplarza) wbijało Żercę po ciosie do 3,5 cm w podłogę (audit_enemy_assets.gd, recovery)
 		hd = Vector3(0.0, 0.012 * sin(ph), 0.0)
+	var roll := 0.0                                # rad: przewrót wokół osi długiej tułowia (śmierć)
 	if _dead:
 		var dd := _death_dur()
 		var u := clampf(_dead_t / dd, 0.0, 1.0)
 		var jerk := smoothstep(0.0, 0.2, u) * (1.0 - smoothstep(0.2, 0.45, u))
 		var flip := smoothstep(0.25, 0.8, u)
-		tilt = deg_to_rad(80.0) * flip * flip                           # przewrót na grzbiet
-		lift = 0.18 * absf(sin(tilt))
+		# „martwy owad”: grzbietem do gruntu, kończyny zwinięte w górę; podłogę trzyma otoczka skóry (koniec funkcji). Skoczek
+		# (tułów poziomy) przewraca się przez bok, Żerca (tułów pionowy) pada w tył — przewrót przez bok stawiał ją na głowie.
+		# Do 1.7.854 oba padały w tył o 80° bez otoczki: siadały na zadzie i wbijały się w podłogę (−68 / −87 cm).
+		var fall := flip * flip * (3.0 - 2.0 * flip)
+		if fall_back:
+			tilt = deg_to_rad(CRAWLER_DEATH_BACK) * fall
+			roll = deg_to_rad(CRAWLER_DEATH_TWIST) * fall
+		else:
+			roll = deg_to_rad(CRAWLER_DEATH_ROLL) * fall
 		curl = deg_to_rad(55.0) * flip + deg_to_rad(8.0) * sin(_dead_t * 34.0) * (1.0 - u) * flip
 		lean_x = -18.0 * jerk
 		_sink(_dead_t - dd)
@@ -3518,17 +3594,17 @@ func _pose_crawler(anim: String) -> void:
 		var spring := smoothstep(0.25, 0.45, u) * (1.0 - smoothstep(0.55, 1.0, u))
 		back = -0.10 * load + 0.16 * spring
 		lean_x = 14.0 * load + 24.0 * spring
-		arms_x = -50.0 * spring + 20.0 * load
+		arms_x = 50.0 * spring - 20.0 * load                         # zamach: ręce cofnięte, skok: wyrzut w przód
 	if not _dead and not _motion_values.is_empty():
 		lean_x = lerpf(lean_x, float(_motion_values.get("lean", 0.0)), _motion_weight)
 		arms_x = lerpf(arms_x, float(_motion_values.get("arm", 0.0)), _motion_weight)
 		back = lerpf(back, float(_motion_values.get("shift", 0.0)), _motion_weight)
-		curl = lerpf(curl, deg_to_rad(float(_motion_values.get("leg", 0.0))), _motion_weight)
+		legs_x = lerpf(legs_x, float(_motion_values.get("leg", 0.0)), _motion_weight)
 	if _air_w > 0.002:                              # skok: ręce wyrzucone do przodu, nogi odrzucone w tył, tułów pochylony — jak w ataku z sufitu
 		var rise_c := clampf(-_air_vy / 275.0, 0.0, 1.0)
 		lean_x += (16.0 * rise_c + 6.0) * _air_w
-		arms_x += -48.0 * _air_w
-		curl += deg_to_rad(-26.0) * _air_w * (1.0 - clampf(_air_vy / 380.0, 0.0, 1.0) * 0.7)
+		arms_x += 48.0 * _air_w
+		legs_x += -26.0 * _air_w * (1.0 - clampf(_air_vy / 380.0, 0.0, 1.0) * 0.7)
 	if _landing_t < Motion.recovery("landing"):
 		var landing := Motion.sample("landing", _landing_t)
 		hd.y -= float(landing.get("drop", 0.0)) * _landing_strength
@@ -3538,47 +3614,46 @@ func _pose_crawler(anim: String) -> void:
 		hd.y -= DRAG_DROP * _drag_w
 		back -= DRAG_TUG * tug * _drag_w
 		lean_x += (DRAG_LEAN - 6.0 * tug) * _drag_w
+	var squeeze := 0.0                            # pełzacz pod niską kratą: biodra niżej
 	if not _dead and _inv_w < 0.01:
-		hd.y -= minf(_squeeze_amount(), _sk.get_bone_global_rest(hips).origin.y * SQUEEZE_DROP_MAX)    # pełzacz pod niską kratą: biodra niżej
+		squeeze = minf(_squeeze_amount(), _sk.get_bone_global_rest(hips).origin.y * SQUEEZE_DROP_MAX)
+		hd.y -= squeeze
 	_move_global(hips, hd + Vector3(back, 0.0, 0.0))
 	if lean_x != 0.0:
 		_rot_world(hips, Vector3.BACK, -deg_to_rad(lean_x))
 	if arms_x != 0.0:
 		for side in ["Right", "Left"]:
 			_rot_world(_b[side + "Arm"], Vector3.BACK, deg_to_rad(arms_x))
+	if legs_x != 0.0:
+		for side in ["Right", "Left"]:
+			_rot_world(_b[side + "UpLeg"], Vector3.BACK, deg_to_rad(legs_x))
 	if curl != 0.0:
 		for side in ["Right", "Left"]:
 			_rot_world(_b[side + "Arm"], Vector3.BACK, curl)
-			_rot_world(_b[side + "UpLeg"], Vector3.BACK, -curl)
+			_rot_world(_b[side + "UpLeg"], Vector3.BACK, curl if fall_back else -curl)     # na plecach kolana do piersi (w górę)
 	if not _dead:
 		_sink_y = 0.0
-	_tilt.basis = Basis(Vector3.BACK, tilt)
-	_tilt.position = Vector3(0.0, lift + _sink_y, 0.0)
+	_tilt.basis = Basis(Vector3.BACK, tilt) * Basis(Vector3.RIGHT, roll)
+	_tilt.position = Vector3(0.0, _sink_y, 0.0)
 	# „sleep": wisi pod sufitem do góry nogami (chwyty u górnej krawędzi ramki sprite'a); przy budzeniu i spadaniu płynny obrót wokół osi ciała
 	var iw := smoothstep(0.0, 1.0, _inv_w)
 	_pivot.rotation = Vector3(PI * iw, 0.0, 0.0)
 	_pivot.position.y = float(_spec["frame_h"]) * PX * iw
-	if not _dead and not _airborne and _clip == "" and iw < 0.01 and anim in ["idle", "walk", "run"]:
-		# Dłonie i stopy pełzaka są punktami podparcia, nie swobodnie obracanymi wahadłami.
-		for side in ["Right", "Left"]:
-			var phase := _phase + (0.0 if side == "Right" else PI)
-			var locomotion := anim in ["walk", "run"]
-			for limb in ["arm", "leg"]:
-				var endpoint: int = _b[side + ("Hand" if limb == "arm" else "Foot")]
-				var rest := _sk.get_bone_global_rest(endpoint)
-				var ph_limb := phase + (PI if limb == "leg" else 0.0)
-				var target := rest.origin
-				var key: String = side + ("Hand" if limb == "arm" else "")
-				target.y += float((ground_profile.get(key, {}) as Dictionary).get("height", 0.0)) / _scale
-				if locomotion:
-					target += Vector3(-0.20 * cos(ph_limb), 0.10 * maxf(0.0, sin(ph_limb)), 0.0)
-				if limb == "arm" and _drag_w > 0.0:
-					target = target.lerp(_drag_grip(rest.origin), _drag_w)          # łapy na kostkach ofiary zamiast na gruncie
-				var upper: int = _b[side + ("Arm" if limb == "arm" else "UpLeg")]
-				var middle: int = _b[side + ("ForeArm" if limb == "arm" else "Leg")]
-				var lengths: Array = _arm_len[side] if limb == "arm" else _leg_len[side]
-				_two_bone(upper, middle, endpoint, lengths[0], lengths[1], target, Vector3(1.0, 0.2, 0.0))
-				_set_global_basis(endpoint, rest.basis)
+	# podparcie IK: spoczynek, chód, sen przy ziemi (bez `hang`) i zapowiedź skoku — ładowanie robią biodra, nie oderwane łapy
+	var support := not _dead and not _airborne and iw < 0.01
+	var resting := support and _clip == "" and anim in ["idle", "walk", "run", "windup", "sleep"]
+	if resting:
+		_crawler_support(anim, ["arm", "leg"], 0.0)
+	elif support and _clip == "attack":
+		# chwyt z ziemi: ręce w przód z klipu, stopy na gruncie — pod niską kratą (squeeze) biodra są niżej, a nogi bez IK
+		# wchodziły w podłogę na 24 cm (test_headroom.gd; do E1 ukryte w obwiedni wadliwej zapowiedzi)
+		_crawler_support(anim, ["leg"], 0.0)
+	if (resting or (support and _clip == "attack")) and (anim == "windup" or squeeze > 0.001) and _spec.get("death_floor", false) and is_inside_tree():
+		# przysiad (zapowiedź, schylanie) zgina kolano, a palce Żercy mają 20% wagi goleni: obracają się z nią i wchodziły
+		# do 3 cm w podłogę (ENEMY_POLISH_PLAN.md E1) — stopy wstają na palce o zmierzoną głębokość otoczki skóry
+		var pen := _floor_penetration(true)
+		if pen > 0.002:
+			_crawler_support(anim, ["leg"], pen / _sk.global_transform.basis.get_scale().y)
 	# pazury Żercy v2 (A6d): zgięcie z kodu jak u dwunożnych — w chodzie lekko, w zapowiedzi i ataku rozczapierzone, w zwisie zaciśnięte
 	var walking := 1.0 if anim in ["walk", "run"] else 0.0
 	_curl_claws(_pose_dt, walking * (1.0 - _drag_w), 1.0 if anim == "windup" else 0.0, 1.0 if _clip == "attack" else 0.0, maxf(1.0 if anim == "sleep" else 0.0, _drag_w))     # ciągnie: pazury zaciśnięte na kostkach
@@ -3588,7 +3663,34 @@ func _pose_crawler(anim: String) -> void:
 			if absf(shift) < 0.05:
 				break
 			_shift_global(hips, _sk.global_transform.basis.inverse() * Vector3((shift + signf(shift) * 0.2) * PX, 0.0, 0.0))
+	if _dead and _spec.get("death_floor", false) and is_inside_tree():
+		# martwy leży na otoczce skóry (bok w przewrocie, potem grzbiet z kolcami), zapadanie zwłok (`_sink_y`) liczy się od podparcia
+		_tilt.position.y -= _sink_y
+		_tilt.position.y += _floor_penetration(true, _dead_t < _death_dur()) + _sink_y
 	_squeeze_feedback()
+
+## Dłonie i stopy pełzacza są punktami podparcia, nie swobodnie obracanymi wahadłami (dwukościowe IK do gruntu).
+## limbs: „arm” / „leg”; lift: podniesienie celu w jednostkach szkieletu (stopy na palcach w przysiadzie zapowiedzi).
+func _crawler_support(anim: String, limbs: Array, lift: float) -> void:
+	var locomotion := anim in ["walk", "run"]
+	for side in ["Right", "Left"]:
+		var phase := _phase + (0.0 if side == "Right" else PI)
+		for limb in limbs:
+			var endpoint: int = _b[side + ("Hand" if limb == "arm" else "Foot")]
+			var rest := _sk.get_bone_global_rest(endpoint)
+			var ph_limb := phase + (PI if limb == "leg" else 0.0)
+			var target := rest.origin
+			var key: String = side + ("Hand" if limb == "arm" else "")
+			target.y += float((ground_profile.get(key, {}) as Dictionary).get("height", 0.0)) / _scale + lift
+			if locomotion:
+				target += Vector3(-0.20 * cos(ph_limb), 0.10 * maxf(0.0, sin(ph_limb)), 0.0)
+			if limb == "arm" and _drag_w > 0.0:
+				target = target.lerp(_drag_grip(rest.origin), _drag_w)          # łapy na kostkach ofiary zamiast na gruncie
+			var upper: int = _b[side + ("Arm" if limb == "arm" else "UpLeg")]
+			var middle: int = _b[side + ("ForeArm" if limb == "arm" else "Leg")]
+			var lengths: Array = _arm_len[side] if limb == "arm" else _leg_len[side]
+			_two_bone(upper, middle, endpoint, lengths[0], lengths[1], target, Vector3(1.0, 0.2, 0.0))
+			_set_global_basis(endpoint, rest.basis)
 
 ## Chwyt ciągniętej ofiary (układ szkieletu): kostki DRAG_REACH_M przed osią Żercy, DRAG_HANDS_Y nad gruntem; głębia dłoni jak w spoczynku.
 func _drag_grip(rest_hand: Vector3) -> Vector3:
@@ -3664,14 +3766,14 @@ func _biped_params(anim: String) -> Dictionary:
 			p["hk"] = -0.25
 			p["fR"] = Vector3(0.20 + 0.05 * dz, 0.0, 0.0)
 			p["fL"] = Vector3(-0.24 - 0.05 * dz, 0.0, 0.0)
-			if kind == "wolek":
-				var r_hand := _sk.get_bone_global_rest(_b["RightHand"]).origin
-				var l_hand := _sk.get_bone_global_rest(_b["LeftHand"]).origin
-				p["hR"] = Vector3(_x0 + 0.22 + 0.09 * dz, maxf(r_hand.y - 0.14, 0.56), hy * 1.15)
-				p["hL"] = Vector3(_x0 + 0.18 - 0.09 * dz, maxf(l_hand.y - 0.14, 0.56), -hy * 1.15)
-			else:
-				p["hR"] = Vector3(_x0 + 0.02 + 0.10 * dz, 0.36, hy * 1.1)
-				p["hL"] = Vector3(_x0 - 0.02 - 0.10 * dz, 0.36, -hy * 1.1)
+			# wysokość dłoni z anatomii (spoczynek − 0,14, nie niżej niż 0,56) u każdego z `stun`: stałe 0,36 (do 1.7.854 poza Wołkiem)
+			# opuszczało pięść Rzeźnika tak nisko, że wiszący tasak wchodził 0,52 m w podłogę (ENEMY_POLISH_PLAN.md E1); ostrze kładzie
+			# płasko `_lay_blade` z `sleep_dir`, jak we śnie
+			var r_hand := _sk.get_bone_global_rest(_b["RightHand"]).origin
+			var l_hand := _sk.get_bone_global_rest(_b["LeftHand"]).origin
+			var reach := 0.20 if kind == "wolek" else 0.02
+			p["hR"] = Vector3(_x0 + reach + 0.02 + 0.09 * dz, maxf(r_hand.y - 0.14, 0.56), hy * 1.15)
+			p["hL"] = Vector3(_x0 + reach - 0.02 - 0.09 * dz, maxf(l_hand.y - 0.14, 0.56), -hy * 1.15)
 		"charge":
 			# szarża: tułów mocno do przodu, ręce odrzucone do tyłu, głowa nisko, krok wydłużony
 			p["lean"] = 28.0
@@ -4479,9 +4581,9 @@ func _pose_biped(anim: String, delta: float) -> void:
 	if _spec.has("death_blade"):
 		_aim_blade()
 	if not _dead and _spec.has("death_blade"):
-		_face_blade(1.0 - float(_w["sleep"]) / maxf(sum, 0.0001))
+		_face_blade(1.0 - (float(_w["sleep"]) + float(_w["stun"])) / maxf(sum, 0.0001))
 	if not _dead and _spec.has("death_blade") and (_spec["death_blade"] as Dictionary).has("sleep_dir"):
-		_lay_blade(float(_w["sleep"]) / maxf(sum, 0.0001), _spec["death_blade"]["sleep_dir"])
+		_lay_blade((float(_w["sleep"]) + float(_w["stun"])) / maxf(sum, 0.0001), _spec["death_blade"]["sleep_dir"])      # sen i ogłuszenie: płasko przed sobą
 	if not _dead and _spec.has("death_blade"):
 		_clamp_blade()
 	if _dead:

@@ -170,7 +170,7 @@ zgodnie z §2; czas `test_enemy_motion.gd` bez zmian (~33 s lokalnie).
 
 ### E1 · Pełzacze, `stun` Rzeźnika i śmierć Trzoska (1,5 dnia)
 
-- [ ] **Kierunek rąk pełzaczy:**
+- [x] **Kierunek rąk pełzaczy:**
   - Jedna konwencja: `arm` / `arms_x` dodatnie = wymach w przód (+X), jak w komentarzu `enemy3d.gd:3482` i w IK chodu.
     Odwrócić znak `arm` w kluczach `pounce` i `snatch` (zapowiedź: ręce cofnięte, kontakt: wyrzut w przód), w zapasowym
     `_clip == "attack"` (3521) i w locie (`_air_w`, 3530); poprawić komentarz 3527.
@@ -178,23 +178,57 @@ zgodnie z §2; czas `test_enemy_motion.gd` bez zmian (~33 s lokalnie).
     `leg` steruje tylko udami, a zwijanie wszystkich kończyn zostaje wyłącznie w śmierci.
   - Wypiec [motion.tres](prototype/art/enemy3d/motion.tres) przez `tools/bake_enemy_motion.gd`; sprawdzić skok z sufitu
     (zwis → spadanie → lot → lądowanie) i chwyt ofiary (`--dragtest`, [shot_taken.gd](prototype/tools/shot_taken.gd)).
-- [ ] **Podparcie w zapowiedzi:** zamiast swobodnego obrotu ramion o +35° (3494) dłonie i stopy zostają na gruncie przez
+- [x] **Podparcie w zapowiedzi:** zamiast swobodnego obrotu ramion o +35° (3494) dłonie i stopy zostają na gruncie przez
   IK — warunek podparcia (3561) obejmuje też `windup`; ładowanie robi zejście i cofnięcie bioder (`hd.y −0,18`, `back`),
   pazury rozczapierzone jak dziś. Eliminuje −16 cm (Skoczek) i −25 cm (Żerca).
-- [ ] **Śmierć pełzaczy:** zastąpić obrót wokół `Vector3.BACK` (3504, 3555) przewrotem wokół osi długiej tułowia
+- [x] **Śmierć pełzaczy:** zastąpić obrót wokół `Vector3.BACK` (3504, 3555) przewrotem wokół osi długiej tułowia
   (`Vector3.RIGHT`, ok. 160–180° — „martwy owad” grzbietem do gruntu, kończyny zwinięte w górę, przewrót przez bok
   widoczny w kamerze) i podnieść ciało o grubość tułowia z punktów otoczki skóry — rozszerzyć obsługę punktów
   `death_floor` (budowanych w 1832) na `_pose_crawler` i włączyć `death_floor: true` dla `skoczek` i `zerca`. Jeśli
   wykręcona ręka Skoczka zostanie po rozdzieleniu `curl`, zwijać kończyny w łokciu i kolanie (`ForeArm`/`Leg`),
   nie obrotem całego ramienia.
-- [ ] **Zwis w `sleep`:** odwracać tylko rodzaje z `EnemyDefs.DEFS[kind].hang` (Skoczek) i Ćmę (`deform == "cma"`),
+- [x] **Zwis w `sleep`:** odwracać tylko rodzaje z `EnemyDefs.DEFS[kind].hang` (Skoczek) i Ćmę (`deform == "cma"`),
   nie każdy `crawler`. Najpierw log w `--enemytest`, czy Żerca w ogóle wchodzi w `sleep` — jeśli tak, dostaje
   spoczynek przy ziemi (podparcie IK jak w `idle`).
-- [ ] **`stun` Rzeźnika:** uogólnić gałąź Wołka (3667–3671) na wszystkich z `stun` — wysokość dłoni z anatomii
+- [x] **`stun` Rzeźnika:** uogólnić gałąź Wołka (3667–3671) na wszystkich z `stun` — wysokość dłoni z anatomii
   (`get_bone_global_rest(Hand).y − 0,14` z dolnym progiem), a dla prawej dłoni z tasakiem (`death_blade`) obrócić
   ostrze równolegle do gruntu (jak `sleep_dir`) i pilnować czubka `_blade` nad podłogą.
-- [ ] **Trzosek (`_pose_quad`):** `_hull_penetration()` także w `death`, `lie` i `curl` (−14,5 cm w śmierci, −5 cm
+- [x] **Trzosek (`_pose_quad`):** `_hull_penetration()` także w `death`, `lie` i `curl` (−14,5 cm w śmierci, −5 cm
   w spoczynku); zapadanie zwłok po `CORPSE_HOLD` (`CORPSE_SINK`) zostaje — to celowe znikanie.
+
+Wynik E1 (1.7.855): `crawler` i `floor` są asercjami (`POLISH_ENFORCE`), szybki przebieg samych audytów:
+`test_enemy_motion.gd -- --polish` (~8 s). Pomiary (najgorsze z 30/60/120 FPS):
+
+| Pomiar | 1.7.854 | 1.7.855 |
+|---|---|---|
+| Dłoń przed barkiem w kontakcie, Skoczek / Żerca | −0,591 / −0,538 m | +0,329 / +0,341 m |
+| To samo w locie | −0,602 / −0,665 m | +0,332 / +0,364 m |
+| Skóra w zapowiedzi, Skoczek / Żerca (dłonie od spoczynku) | −0,374 / −0,255 m (0,40 / 0,19 m) | +0,015 / 0,000 m (0,000 m) |
+| Śmierć: skóra / grzbiet y, Skoczek | −0,683 m / +0,17 | −0,007 m / −0,86 |
+| Śmierć: skóra / grzbiet y, Żerca | −0,870 m / +0,17 | −0,006 m / −1,00 |
+| Rzeźnik `stun`: skóra / tasak | −0,534 / −0,534 m | +0,004 / +1,257 m (tasak poziomo przy pasie) |
+| Trzosek: spoczynek / śmierć | −0,062 / −0,152 m | +0,001 / +0,003 m |
+
+Odstępstwa od opisu wyżej, wynikłe z pomiarów:
+- Śmierć Żercy to upadek w tył na plecy (`death_fall: "back"`, `CRAWLER_DEATH_BACK` 95° i skręt 18°) — tułów Żercy
+  jest pionowy, więc przewrót przez bok o 170° stawiał ją na głowie z nogami w górze. Skoczek (tułów poziomy)
+  przewraca się przez bok (`CRAWLER_DEATH_ROLL`). Audyt mierzy grzbiet z geometrii kręgosłupa (prostopadła do
+  biodra → szyja w spoczynku), nie oś „w górę” szkieletu. Wykręconej ręki Skoczka po rozdzieleniu `curl` już nie ma.
+- W zapowiedzi palce Żercy mają 20% wagi goleni i schodziły pod grunt przy zgiętym kolanie (−3 cm mimo IK) — po IK
+  stopy wstają na palce o zmierzoną głębokość otoczki (`_crawler_support`, drugi przebieg tylko dla nóg). Wyrzut rąk
+  `snatch` w kontakcie 35° → 40° (0,291 → 0,341 m).
+- Siedzący Trzosek: IK palców tylnych łap (`_quad_support`) dociskał złożony staw skokowy do gruntu (−1,7 cm), a lift
+  całego ciała po IK odrywał przednie łapy od zaczepów (4,5 cm, `quad support drift`) — w siadzie tylne nogi zostają
+  z próbki `_build_sit` (IK tylnych łap wygasa z `_qs` 0,3 → 0,8), korekta po IK zostaje jako bezpiecznik.
+- Pod niską kratą (`squeeze`) Żerca w klipie ataku miała biodra niżej, a nogi bez IK — stopy 24 cm pod podłogą
+  (`test_headroom.gd`; do E1 ukryte w obwiedni −3 px wadliwej zapowiedzi bez stropu). W klipie ataku na ziemi nogi
+  pełzacza trzyma IK (ręce z klipu), a przy schylaniu, jak w zapowiedzi, stopy wstają na palce o głębokość otoczki. Pełny przebieg otoczki kosztuje ok. 1,2 ms (590–710 próbek), więc pozy trwające sekundami używają
+  `_floor_penetration()`: pełny przebieg co 0,15 s, w trakcie upadku i po przerwie w wywołaniach, pomiędzy tylko
+  próbki do 15 cm nad najniższą (siedzący Trzosek 0,98 → 0,36 ms na pozę; bez pełnego przebiegu w upadku kandydaci
+  nie nadążali za przewrotem Skoczka: −0,51 m).
+- Żerca śpi (`wake_near` w `enemy_defs.gd`), od 1.7.855 przy ziemi z podparciem IK; zwis tylko u rodzajów z `hang`
+  (Skoczek) i Ćmy — test `landing` sprawdza zwis tylko u nich, u Żercy pozę bez odwrócenia (`_inv_w`).
+- Stykówki „po”: `C:/deadair87/reports/enemy-polish-e1/` (poza repo).
 
 **Odbiór E1.** `crawler_audit()` i `stun_and_quad_floor()` PASS przy 30/60/120 FPS; stykówka defektów: chwyt w przód
 u pełzaczy, martwe pełzacze leżą grzbietem do gruntu, zero przenikania; `--dragtest`, `test_trzosek_rest.gd`,
