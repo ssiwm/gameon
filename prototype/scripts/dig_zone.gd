@@ -2144,12 +2144,32 @@ func blast_dig(pos: Vector2, radius: float) -> bool:
 ## zostawia klina, o który zahaczy ciało (dawne okna `claw_rock` pomijały narożniki na ramce i Łupacz stał przy „pustym” oknie).
 ## Narożnik, który już jest powietrzem albo leży poza kapsułą, liczy się do pracy dopiero przy różnicy gęstości od TRIM_MIN: jadąc gotowym
 ## tunelem oś przesuwa się o ułamki px i pazur bez progu ścinał co ciosem pasmo brzegu (przebudowa fragmentu i pakiet sieci bez zmiany drogi).
+## Z `ahead` ≥ 0 przód kształtu to płaskie czoło w odległości `seg` od `a` (`claw_sdf`), a dalsze `ahead` px czoła pazur tylko osłabia
+## (`CLAW_KEEP`) — lita skała mapy w tym pasie też liczy się jako -1, żeby Łupacz skręcił, zanim do niej dojdzie.
 const TRIM_MIN := 32
-func tunnel_work(a: Vector2, seg: Vector2, r: float) -> Vector2i:
+const CLAW_CORNER := 3.0              ## px: zaokrąglenie rogów płaskiego czoła tunelu pazura
+const CLAW_KEEP := 160                ## gęstość, do której cios osłabia skałę przed czołem: wciąż bryła, a następny cios (moc 96) ją otwiera
+
+## Odległość (px, ujemna w środku) punktu `p` względem początku osi od brzegu tunelu pazura: rura o promieniu `r` wzdłuż `v`, z tyłu
+## półkole, z przodu płaskie czoło `reach` px od początku. Kapsuła (do 1.7.851) kończyła się 9 px za odcinkiem i przy dnie brała mniej
+## niż na osi, więc żeby przód ciała się mieścił, skała znikała do 25 px przed środkiem Łupacza — ponad 10 px od pyska, bez udziału pazurów.
+static func claw_sdf(p: Vector2, v: Vector2, reach: float, r: float) -> float:
+	var u := p.dot(v)
+	var n := absf(p.cross(v))
+	if u < 0.0:
+		return Vector2(u, n).length() - r
+	var q := Vector2(u - (reach - CLAW_CORNER), n - (r - CLAW_CORNER))
+	return Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0) - CLAW_CORNER
+
+func tunnel_work(a: Vector2, seg: Vector2, r: float, ahead := -1.0) -> Vector2i:
 	var lp := a - global_position
 	var ext := Vector2.ONE * (r + SOFT)
-	var lo := Vector2(minf(lp.x, lp.x + seg.x), minf(lp.y, lp.y + seg.y)) - ext
-	var hi := Vector2(maxf(lp.x, lp.x + seg.x), maxf(lp.y, lp.y + seg.y)) + ext
+	var flat := ahead >= 0.0
+	var v := seg.normalized()
+	var reach := seg.length()
+	var full := seg + v * ahead if flat else seg
+	var lo := Vector2(minf(lp.x, lp.x + full.x), minf(lp.y, lp.y + full.y)) - ext
+	var hi := Vector2(maxf(lp.x, lp.x + full.x), maxf(lp.y, lp.y + full.y)) + ext
 	var i0 := maxi(0, floori(lo.x / CELL) + 1)
 	var i1 := mini(_w - 1, ceili(hi.x / CELL) + 1)
 	var j0 := maxi(0, floori(lo.y / CELL) + 1)
@@ -2167,30 +2187,47 @@ func tunnel_work(a: Vector2, seg: Vector2, r: float) -> Vector2i:
 			if d == 0:
 				continue
 			var p := _corner_px(i, j) - lp
-			if seg2 > 0.0:
-				p -= seg * clampf(p.dot(seg) / seg2, 0.0, 1.0)
-			var sdf := p.length() - r
-			if sdf >= SOFT:
+			var sdf: float
+			var soft := false                                  # pas przed czołem: skała tylko słabnie
+			if flat:
+				sdf = claw_sdf(p, v, reach, r)
+				soft = sdf > 0.0 and claw_sdf(p, v, reach + ahead, r) < 0.0
+			else:
+				if seg2 > 0.0:
+					p -= seg * clampf(p.dot(seg) / seg2, 0.0, 1.0)
+				sdf = p.length() - r
+			if sdf >= SOFT and not soft:
 				continue
-			var target := clampi(ISO - 1 + roundi(sdf / SOFT * 127.0), 0, 255)
-			if d <= target or (d < ISO or target >= ISO) and d - target < TRIM_MIN:
-				continue                                       # pasmo brzegu prawie gotowe: tunel o piksel obok nie wymaga ciosu
 			var ring := i == 0 or j == 0 or i == _w - 1 or j == _h - 1
 			var power := Mats.power(_m[k], Mats.Tool.CLAW)
 			if ring or _fixed[k] == 1 or power <= 0 or (tk >= 0 and core.has_point(Vector2i(i, j))):
-				if sdf < 0.0 and d >= ISO:
+				if (sdf < 0.0 or soft) and d >= ISO:
 					return Vector2i(-1, -1)                    # lita skała mapy albo taśma w samym przejściu
 				continue
+			if soft and d > CLAW_KEEP and _claw_softens(power):
+				strokes = maxi(strokes, 1)
+				if power < mat_p:
+					mat_p = power
+					mat = _m[k]
+			var target := clampi(ISO - 1 + roundi(sdf / SOFT * 127.0), 0, 255)
+			if d <= target or (d < ISO or target >= ISO) and d - target < TRIM_MIN:
+				continue                                       # pasmo brzegu prawie gotowe: tunel o piksel obok nie wymaga ciosu
 			strokes = maxi(strokes, ceili(float(d - target) / float(power)))
 			if d >= ISO and power < mat_p:
 				mat_p = power
 				mat = _m[k]
 	return Vector2i(strokes, mat)
 
-## Środek skały, którą kapsuła tunelu jeszcze zabiera (efekt ciosu), albo środek odcinka.
-func _tunnel_rock_center(a: Vector2, seg: Vector2, r: float) -> Vector2:
+## Materiał, który pazur bierze dwoma ciosami (skała, żyła), słabnie już przed czołem; ziemię i żwir jeden cios otwiera w całości.
+static func _claw_softens(power: int) -> bool:
+	return power > 0 and 255 - power >= ISO
+
+## Środek skały, którą wyrwa tunelu jeszcze zabiera (efekt ciosu), albo jej koniec: grudki i pył lecą z czoła przy pazurach.
+func _tunnel_rock_center(a: Vector2, seg: Vector2, r: float, ahead := -1.0) -> Vector2:
 	var lp := a - global_position
 	var seg2 := seg.length_squared()
+	var v := seg.normalized()
+	var reach := seg.length()
 	var sum := Vector2.ZERO
 	var n := 0
 	var lo := Vector2(minf(lp.x, lp.x + seg.x), minf(lp.y, lp.y + seg.y)) - Vector2.ONE * r
@@ -2201,21 +2238,26 @@ func _tunnel_rock_center(a: Vector2, seg: Vector2, r: float) -> Vector2:
 			if _d[k] < ISO or _fixed[k] == 1:
 				continue
 			var p := _corner_px(i, j) - lp
-			if seg2 > 0.0:
-				p -= seg * clampf(p.dot(seg) / seg2, 0.0, 1.0)
-			if p.length() < r:
+			var inside: bool
+			if ahead >= 0.0:
+				inside = claw_sdf(p, v, reach, r) < 0.0
+			else:
+				if seg2 > 0.0:
+					p -= seg * clampf(p.dot(seg) / seg2, 0.0, 1.0)
+				inside = p.length() < r
+			if inside:
 				sum += global_position + _corner_px(i, j)
 				n += 1
-	return sum / float(n) if n > 0 else a + seg * 0.5
+	return sum / float(n) if n > 0 else a + seg * (0.5 if ahead < 0.0 else 1.0)
 
 ## Serwer: cios pazura w kapsułę tunelu (`tunnel_work`). Efekt ciosu jak `claw_dig` — grudki lecą wstecz wzdłuż tunelu (`out`).
 ## Zwraca 0 — nic się nie zmieniło, 1 — skała osłabiona (jeszcze bryła: pierwszy z dwóch ciosów w skałę), 2 — coś się otworzyło.
-func claw_tunnel(a: Vector2, seg: Vector2, r: float, out: Vector2) -> int:
-	var w := tunnel_work(a, seg, r)
+func claw_tunnel(a: Vector2, seg: Vector2, r: float, out: Vector2, ahead := -1.0) -> int:
+	var w := tunnel_work(a, seg, r, ahead)
 	if w.x <= 0:
 		return 0
-	var at := _tunnel_rock_center(a, seg, r)
-	_send(a, Vector2.ZERO, r, Mats.Tool.CLAW, seg)             # _dig_rpc jest call_local: liczniki zmian są już policzone
+	var at := _tunnel_rock_center(a, seg, r, ahead)
+	_send(a, Vector2.ZERO, r, Mats.Tool.CLAW, seg, ahead)      # _dig_rpc jest call_local: liczniki zmian są już policzone
 	if dig_changed == 0:
 		return 0
 	claw_rebuild_usec += rebuild_usec
@@ -2268,32 +2310,37 @@ func claw_rect(center: Vector2, half: Vector2, round_r: float) -> Rect2:
 	var y0 := _snap(a.y, global_position.y)
 	return Rect2(x0, y0, _snap(b.x, global_position.x) - x0, _snap(b.y, global_position.y) - y0)
 
-func _send(pos: Vector2, half: Vector2, round_r: float, tool: int, seg := Vector2.ZERO) -> void:
+func _send(pos: Vector2, half: Vector2, round_r: float, tool: int, seg := Vector2.ZERO, ahead := -1.0) -> void:
 	if NoiseMgr.has_network():
-		_dig_rpc.rpc(map_key, pos, half, round_r, tool, seg)
+		_dig_rpc.rpc(map_key, pos, half, round_r, tool, seg, ahead)
 	else:
-		_dig_rpc(map_key, pos, half, round_r, tool, seg)
+		_dig_rpc(map_key, pos, half, round_r, tool, seg, ahead)
 
 @rpc("authority", "call_local", "reliable")
-func _dig_rpc(key: String, pos: Vector2, half: Vector2, round_r: float, tool: int, seg := Vector2.ZERO) -> void:
+func _dig_rpc(key: String, pos: Vector2, half: Vector2, round_r: float, tool: int, seg := Vector2.ZERO, ahead := -1.0) -> void:
 	if key != map_key:
 		return
-	apply_dig(pos, half, round_r, tool, seg)
+	apply_dig(pos, half, round_r, tool, seg, ahead)
 
 ## Każdy peer: wycina zaokrąglony prostokąt (środek `pos` w świecie, połowy boków `half`, zaokrąglenie `round_r`; `half` = 0 → koło) i przebudowuje
 ## dotknięte fragmenty. Gęstość narożnika = odległość od brzegu kształtu przeskalowana na 0–255 w paśmie ±SOFT (brzeg = ISO − 1), łączona przez
 ## min — wyrwy sumują się dokładnie, a kontur z marching squares leży na brzegu kształtu. Narzędzie `tool` i materiał narożnika ograniczają,
 ## ile gęstości zabiera jedno uderzenie (dig_materials.gd `power`; 0 — narzędzie tego materiału nie bierze).
-## `seg` ≠ 0: kształt przesunięty wzdłuż odcinka `pos` → `pos + seg` (przy `half` = 0 kapsuła — tunel pazura Łupacza pod dowolnym kątem).
-func apply_dig(pos: Vector2, half: Vector2, round_r: float, tool: int, seg := Vector2.ZERO) -> void:
+## `seg` ≠ 0: kształt przesunięty wzdłuż odcinka `pos` → `pos + seg` (przy `half` = 0 kapsuła). `ahead` ≥ 0: tunel pazura Łupacza pod dowolnym
+## kątem — rura o promieniu `round_r` z płaskim czołem na końcu `seg` (`claw_sdf`); dalsze `ahead` px tylko słabnie (`CLAW_KEEP`).
+func apply_dig(pos: Vector2, half: Vector2, round_r: float, tool: int, seg := Vector2.ZERO, ahead := -1.0) -> void:
 	digs += 1
 	dig_changed = 0
 	dig_opened = 0
 	var lp := pos - global_position                            # px względem strefy
 	var ext := half + Vector2.ONE * (round_r + SOFT)
 	var seg2 := seg.length_squared()
-	var lo := Vector2(minf(lp.x, lp.x + seg.x), minf(lp.y, lp.y + seg.y))
-	var hi := Vector2(maxf(lp.x, lp.x + seg.x), maxf(lp.y, lp.y + seg.y))
+	var flat := ahead >= 0.0
+	var v := seg.normalized()
+	var reach := seg.length()
+	var full := seg + v * ahead if flat else seg
+	var lo := Vector2(minf(lp.x, lp.x + full.x), minf(lp.y, lp.y + full.y))
+	var hi := Vector2(maxf(lp.x, lp.x + full.x), maxf(lp.y, lp.y + full.y))
 	var i0 := maxi(1, floori((lo.x - ext.x) / CELL) + 1)
 	var i1 := mini(_w - 2, ceili((hi.x + ext.x) / CELL) + 1)
 	var j0 := maxi(1, floori((lo.y - ext.y) / CELL) + 1)
@@ -2314,16 +2361,24 @@ func apply_dig(pos: Vector2, half: Vector2, round_r: float, tool: int, seg := Ve
 			if power <= 0:
 				continue
 			var p := _corner_px(i, j) - lp
-			if seg2 > 0.0:
-				p -= seg * clampf(p.dot(seg) / seg2, 0.0, 1.0)      # najbliższy punkt odcinka: kształt przesunięty wzdłuż `seg`
-			var qv := Vector2(absf(p.x) - half.x, absf(p.y) - half.y)
-			var sdf := Vector2(maxf(qv.x, 0.0), maxf(qv.y, 0.0)).length() + minf(maxf(qv.x, qv.y), 0.0) - round_r
-			if sdf >= SOFT:
+			var sdf: float
+			var soft := false
+			if flat:
+				sdf = claw_sdf(p, v, reach, round_r)
+				soft = sdf > 0.0 and claw_sdf(p, v, reach + ahead, round_r) < 0.0 and _claw_softens(power)
+			else:
+				if seg2 > 0.0:
+					p -= seg * clampf(p.dot(seg) / seg2, 0.0, 1.0)      # najbliższy punkt odcinka: kształt przesunięty wzdłuż `seg`
+				var qv := Vector2(absf(p.x) - half.x, absf(p.y) - half.y)
+				sdf = Vector2(maxf(qv.x, 0.0), maxf(qv.y, 0.0)).length() + minf(maxf(qv.x, qv.y), 0.0) - round_r
+			if sdf >= SOFT and not soft:
 				continue
 			# brzeg kształtu (sdf = 0) = ISO − 1 (już powietrze): wklęsłe rogi wyrwy (dno przy ścianie) wychodzą ostre, dno tunelu płaskie.
 			# Cena: wypukła krawędź wyrwy przy wierzchu strefy (ISO) dostaje skos 45° na komórkę (4 px) — działa jak małe podciągnięcie.
 			# Marching squares nie da ostrych rogów obu rodzajów naraz, gdy narożnik leży dokładnie na progu.
 			var target := clampi(ISO - 1 + roundi(sdf / SOFT * 127.0), 0, 255)
+			if soft:
+				target = mini(target, CLAW_KEEP)
 			var nd := maxi(mini(int(_d[k]), target), int(_d[k]) - power)
 			if nd == int(_d[k]):
 				continue

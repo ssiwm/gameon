@@ -17,22 +17,67 @@ var recovery_left := 0.0
 var hurt: CollisionShape2D
 
 ## Kopanie (LUPACZ_PLAN.md L6 §1–3): tunel pod dowolnym kątem. Oś tunelu (`tun_dir`) obraca się ku celowi najwyżej TUN_TURN rad/s, pazur co
-## DIG_EVERY s wycina kapsułę wzdłuż osi przed ciałem (dig_zone.gd `claw_tunnel`), a ciało jedzie, ile może — niezależnie od rytmu ciosów.
+## DIG_EVERY s wycina tunel z płaskim czołem tuż przed pyskiem (dig_zone.gd `claw_tunnel`), a ciało jedzie, ile może — niezależnie od rytmu ciosów.
 ## W tunelu ze ścianami po obu stronach osi (`_grip_tun`) trzyma się pazurami i porusza wzdłuż osi bez grawitacji; bez chwytu chodzi
 ## po dnie wykopu. Do 1.7.847 pięć stałych wyrw (płasko, rampa, stopień w dół, szyb, wspinaczka) zostawiało lukę 40–79°: tam stał po 5–11 s.
 ## `Dig` zostaje jako kod stanu `_sp` (−Dig.FLAT = kopie tunel; widok bez kierunku z migawki pochyla model po starych kodach).
-enum Dig { NONE, FLAT, UP, DOWN, SHAFT, CLIMB }
+enum Dig { NONE, FLAT, UP, DOWN, SHAFT, CLIMB, CLING }   ## CLING (1.7.853): nie kopie, trzyma się ściany stromego tunelu (`_cling`)
 const DIG_EVERY := 0.25                 ## s na cios pazura: 15 taktów przy 60 Hz (do 1.7.847: 1/3 s). Klip `dig` (16 klatek = dwa pociągnięcia
                                         ## przy 24 kl./s) widok przyspiesza do tego rytmu i zgrywa z ciosem (enemy3d.gd `_pose_burrower`)
 const DIG_HALF := Vector2(6.0, 7.0)     ## px: wyrwa prostokątna (dołek zanurzenia, test K3c): połowy boków, z zaokrągleniem 16 × 18 px
 const DIG_ROUND := 2.0
 const BODY_MID := Vector2(0.0, -5.0)    ## px: środek ciała (13 × 10) względem stóp
 const TUN_R := 9.0                      ## px: promień tunelu — ciało 13 × 10 mieści się w nim pod każdym kątem (wzdłuż normalnej najwyżej 8,2 px)
-const TUN_SEG := 16.0                   ## px: odcinek kapsuły przed środkiem ciała; z promieniem tunel sięga 25 px przed środek
+## Czoło tunelu przy pazurach (1.7.853): w chwili ciosu skała stoi TUN_FACE − TUN_SPEED × DIG_EVERY = 10,5 px przed środkiem ciała (pysk modelu
+## 11 px, uderzające pazury 10,5–11 px), cios odsuwa ją na TUN_FACE, a ciało (najwyżej 8,2 px wzdłuż osi) dojeżdża do niej przed następnym. Skałę
+## i żyłę (dwa ciosy) pazur osłabia TUN_AHEAD px dalej — pas z jednego ciosu jazdy, więc każdy cios otwiera tyle samo. Do 1.7.851 kapsuła
+## znikała do 25 px przed środkiem, 8–14 px przed pyskiem.
+const TUN_FACE := 16.0
+const TUN_AHEAD := 6.0
 const TUN_FLOOR := 4.0                  ## px: oś tunelu nad środkiem ciała w kopaniu poziomym — dno równo ze stopami; do 45° maleje do 0
-const TUN_SPEED := 22.0                 ## px/s: ruch w tunelu (przy dwóch ciosach na skałę i 25 px zasięgu kapsuły geometria nie ogranicza)
+const TUN_SPEED := 22.0                 ## px/s: ruch w tunelu (5,5 px na cios)
 const TUN_TURN := 2.4                   ## rad/s: najszybszy obrót osi — nowy cel nie zrywa wspinaczki (do 1.7.847 spadek 46–59 px z szybu)
 const TUN_GRIP := 3.0                   ## px za ścianą tunelu: skała tam po obu stronach osi = trzyma się pazurami
+const FLOOR_PROBE := 3.0                ## px za promieniem tunelu: zasięg szukania ściany pod brzuchem (`dig_floor`)
+## Spoczynek w wyrobisku (1.7.853): na stromym odcinku (od CLING_DIR) bez celu, do którego kopie — doszedł do śladu, zgubił cel — trzyma się
+## pazurami ściany (`_sp` = −Dig.CLING, oś tunelu w migawce) zamiast puszczać się i stawać poziomo w powietrzu. Bez śladu najwyżej CLING_MAX s
+## (dłużej niż SUB_LOST: zwykle wcześniej wraca w skałę), potem schodzi do domu.
+const CLING_DIR := 0.35
+const CLING_MAX := 6.0
+const CLAW_DOWN := 40.0                 ## px/s: najszybsze zejście po zboczu i ścianie wykopu (`_claws`)
+## Powierzchnia pod ciałem w strefie (`_feel_surface`, każdy peer): dwa promienie ze środka ciała, SURF_SPREAD od kierunku „pod brzuch”, do
+## SURF_REACH px. Cięciwa trafień to nachylenie modelu w spoczynku, chodzie i ciosie, jej odległość — ile model się zsuwa, żeby stopy stały na skale.
+const SURF_REACH := 18.0
+const SURF_SPREAD := 0.7
+const SURF_FLAT := 6.5                  ## px od środka ciała w dół do skały: mniej = stoi na płaskim (5 px), na zboczu od 20° jest więcej
+## Kolizja z graczem (1.7.853, body_clash.gd): twarda bryła wzdłuż ciała — łeb 10 px przed środkiem, ogon 10 px za nim (pomiar klipu
+## spoczynku), w kłębku kula. Gracz nie wchodzi w pancerz (`player.gd _clash`), a Łupacz nie wchodzi w gracza: staje CLASH_GAP px przed nim
+## i stamtąd bije (w chwili trafienia łapa sięga 11,2 px, łeb 11,7 px). Do 1.7.852 szedł do 3 px od jego osi i stał mu w nogach.
+const SOLID_AXIS := 5.2
+const SOLID_R := 4.8
+const SOLID_BALL := 7.0
+const CLASH_GAP := 1.0
+const CLASH_NEAR := 48.0                ## px: dalszych graczy nie sprawdza
+const CLASH_DEEP := 2.0                 ## px zachodzenia ciał, od których cofa się przed graczem, który nie ma dokąd ustąpić (stoi CLASH_STUCK s)…
+const CLASH_STUCK := 0.3
+const CLASH_BACK := 24.0                ## …z taką prędkością [px/s], jeśli ma dokąd
+const GRIP_STRIKE_GAP := 2.0            ## px od ciała gracza: wisząc na pazurach bije dopiero stąd (`_grip_strike`)
+const GRIP_STRIKE_STALL := 0.3          ## …albo po tylu s bez postępu w zasięgu ciosu
+## Cios (1.7.853): trafia tylko to, czego w klatce kontaktu dotyka łapa. Kierunek ustala się na początku zamachu — wzdłuż podłoża albo ściany,
+## na której wisi, najwyżej STRIKE_TURN rad ku celowi, w granicach przechyłu modelu — i już się nie zmienia, więc krok w tył i skok to unik.
+## Łapa zamiata kapsułę o promieniu STRIKE_R do STRIKE_REACH px od środka ciała: w klipie sięga STRIKE_PAW px, wypad, który pokazuje widok
+## (enemy3d.gd), dodaje STRIKE_LUNGE, a widoczne ciało gracza zaczyna się STRIKE_SKIN px za brzegiem jego prostokąta. Zamach zaczyna się, gdy cel jest najwyżej STRIKE_START px od środka. Do 1.7.852 liczyła się sama odległość
+## stóp (22,5 px w bok i 18 px w pionie), więc cios ranił gracza do 6 px za końcem łapy i w skoku nad nią.
+const STRIKE_PAW := 11.2
+const STRIKE_LUNGE := 6.0
+const STRIKE_SKIN := 2.5
+const STRIKE_REACH := STRIKE_PAW + STRIKE_LUNGE - STRIKE_SKIN
+const STRIKE_START := 12.5
+const STRIKE_R := 3.5
+const STRIKE_BACK := 4.0                ## px od środka ciała: początek kapsuły (za sobą nie bije)
+const STRIKE_TURN := 0.9
+const STRIKE_PITCH := Vector2(-1.9, 1.9)     ## rad w dół / w górę: ponad 1,57 odchyla się od ściany szybu ku graczowi, który jest nad nim albo pod nim
+const SINK_MAX := 6.0                   ## px: najwyżej tyle widok zsuwa model ku skale pod brzuchem (enemy3d.gd DIG_SINK_MAX)
 const TUN_HOLD := 0.6                   ## s trybu tunelu po ostatnim powodzie (skała przed nim, chwyt, cel w pionie, brak postępu)
 const FRONT_PX := [8.0, 11.5]           ## px przed środkiem ciała: skała na wysokości ciała = kopie zamiast iść (niższy próg — `step_up`)
 const TUN_ALTS := [15.0, -15.0, 30.0, -30.0, 45.0, -45.0, 60.0, -60.0, 90.0, -90.0]   ## °: obejście tego, czego pazur nie bierze
@@ -77,6 +122,7 @@ const ROCK_TINT := Color(0.36, 0.32, 0.27)
 ## (`_fit_hurt`), a trafienie powyżej BELLY_Y bierze ×BELLY_MULT. Kilof łupie łupek (płyta z jednego ciosu), maczeta tylko ją rysuje (jak kula).
 ## Wybuch zrywa wszystkie płyty, ciało bierze część. Ogień skorupa przepuszcza (podpalenie rani ciało, `enemy.gd: _tick_burn`).
 const Weapons := preload("res://scripts/weapons.gd")
+const BodyClash := preload("res://scripts/body_clash.gd")
 const LampTokens := preload("res://scripts/lamp_tokens.gd")
 ## vfx.gd i session_log.gd (autoloady w ciele) ładowane w chwili użycia — patrz `_autoload`.
 const VFX_PATH := "res://scripts/vfx.gd"
@@ -271,12 +317,21 @@ var breach_t := 0.0                     ## serwer: s do końca zapowiedzi przebi
 var _breaches: Array = []               ## serwer: [miejsce, `_clock`] zapowiedzianych przebić
 var breaches := 0                       ## serwer: zapowiedzi przebicia od wczytania (test, dziennik)
 var view_dir := Vector2.ZERO            ## klient: oś tunelu z migawki (ZERO — nie kopie)
+var cling_t := 0.0                      ## serwer: s trzymania się ściany bez śladu i celu
+var surf_dir := Vector2.ZERO            ## każdy peer: styczna powierzchni pod ciałem w stronę zwrotu modelu (ZERO — poza strefą, w powietrzu)
+var surf_gap := -1.0                    ## każdy peer: px od środka ciała do tej powierzchni
+var clash_held := false                 ## serwer: w ostatnim tiku stanął przed graczem (`before_slide`)
+var _clash_at := Vector2.INF             ## serwer: gdzie stoi gracz, który na niego zachodzi…
+var _clash_t := 0.0                     ## …i od ilu s się nie ruszył (CLASH_STUCK)
+var strike_dir := Vector2.ZERO          ## serwer: kierunek ciosu od początku zamachu do końca podparcia (ZERO — nie bije)
+var strike_grip := false                ## serwer: bije, wisząc na pazurach w tunelu (`_grip_strike`)
 var _net_strokes := 0                   ## klient: licznik ciosów z migawki (reszta z 16)
 var _seen_strokes := -1                 ## każdy peer: ostatni licznik ciosów, dla którego zagrał efekt
 var stroke_age := 99.0                  ## każdy peer: s od ostatniego ciosu (widok: pchnięcie tylnymi łapami, szarpnięcie lampy)
 
 func on_ready() -> void:
 	hurt = e.get_meta("hurt_shape")
+	e.add_to_group("solid_bodies")
 
 static func entry_travel(t: float) -> float:
 	return ENTRY_TRAVEL * smoothstep(0.0, ENTRY_SECONDS, t)
@@ -301,6 +356,9 @@ func reset() -> void:
 	nav_t = 0.0
 	_last_pos = Vector2.INF
 	_stop_dig()
+	strike_grip = false
+	strike_dir = Vector2.ZERO
+	clash_held = false
 	_breaches.clear()
 	_hit_age = 99.0
 	_step_cd = 0.0
@@ -761,13 +819,63 @@ static func _who(p: Node) -> String:
 
 ## Serwer, cios w zasięgu (te same warunki co `enemy.gd: _resolve_attack`): wpis `mole_hit` — komu, ile, czym. Cios zadaje rdzeń.
 func strike(pp: Node2D) -> bool:
-	if pp != null and is_instance_valid(pp) and not bool(pp.get("dead")) and e._in_reach(pp, 6.0) and not e._wall_between(pp):
-		var dmg: int = e._scaled_damage(int(e._def["damage"]))
-		var log_s: GDScript = load(SESSION_LOG_PATH)
-		log_s.event("mole_hit", {"to": _who(pp), "bot": bool(pp.get("is_bot")), "dmg": dmg, "by": "swipe", "hp": int(pp.get("hp")), "pos": log_s.xy(e.global_position)})
-		log_s.note_mole("hits")
-		log_s.note_mole("dmg", float(dmg))
-	return false
+	if pp == null or not is_instance_valid(pp) or bool(pp.get("dead")):
+		return true
+	if strike_dir == Vector2.ZERO:
+		begin_attack(pp)
+	if not _paw_hits(pp, strike_dir, STRIKE_REACH):
+		return true                                          # łapa nie dosięgła: cios w powietrze nie rani
+	var dmg: int = e._scaled_damage(int(e._def["damage"]))
+	var log_s: GDScript = load(SESSION_LOG_PATH)
+	log_s.event("mole_hit", {"to": _who(pp), "bot": bool(pp.get("is_bot")), "dmg": dmg, "by": "swipe", "hp": int(pp.get("hp")), "pos": log_s.xy(e.global_position)})
+	log_s.note_mole("hits")
+	log_s.note_mole("dmg", float(dmg))
+	pp.deliver_hit(dmg, e.global_position, e.kind)
+	return true
+
+func reaches(target: Node2D, _near: bool) -> bool:
+	return _paw_hits(target, _strike_axis(target), STRIKE_START)
+
+func begin_attack(target: Node2D) -> void:
+	strike_dir = _strike_axis(target)
+
+## Punkt, z którego wychodzi cios: środek ciała zsunięty ku skale pod brzuchem tak jak model.
+func _body_mid() -> Vector2:
+	var c: Vector2 = e.global_position + BODY_MID
+	var ax := dig_view()
+	if ax == Vector2.ZERO:
+		ax = surf_dir
+	return c if ax == Vector2.ZERO or surf_gap < 0.0 else c + _belly(ax) * clampf(surf_gap - absf(BODY_MID.y), 0.0, SINK_MAX)
+
+## Punkt ciała celu, w który bije: najbliższy środkowi Łupacza, kilka px pod powierzchnią ciała (na równym — poziomo przed siebie).
+func _strike_aim(target: Node2D, c: Vector2) -> Vector2:
+	var r := BodyClash.player_rect(target.global_position)
+	return Vector2(clampf(c.x, r.position.x + 3.0, r.end.x - 3.0), clampf(c.y, r.position.y + 4.0, r.end.y - 4.0))
+
+## Kierunek ciosu w `target`: od podłoża albo ściany pod łapami najwyżej STRIKE_TURN ku celowi, w granicach przechyłu modelu.
+func _strike_axis(target: Node2D) -> Vector2:
+	var c := _body_mid()
+	var to := _strike_aim(target, c) - c
+	var f: float = e._facing if e._facing != 0.0 else 1.0
+	var hang: bool = gripping and not e.is_on_floor() and tun_dir != Vector2.ZERO
+	if not hang and absf(target.global_position.x - e.global_position.x) > 0.1:
+		f = signf(target.global_position.x - e.global_position.x)
+	var base := tun_dir if hang else surf_dir
+	if base == Vector2.ZERO:
+		base = Vector2(f, 0.0)
+	elif base.dot(to) < 0.0:
+		base = -base
+	var dir := base.rotated(clampf(base.angle_to(to), -STRIKE_TURN, STRIKE_TURN)) if to.length() > 0.5 else base
+	var pitch := clampf(atan2(-dir.y, dir.x * f), STRIKE_PITCH.x, STRIKE_PITCH.y)
+	return Vector2(cos(pitch) * f, -sin(pitch))
+
+## Czy łapa w klatce kontaktu, `reach` px od środka ciała w stronę `dir`, dotyka ciała gracza `pp`, a między nimi nie ma skały, ściany ani desek.
+func _paw_hits(pp: Node2D, dir: Vector2, reach: float) -> bool:
+	var c := _body_mid()
+	if BodyClash.contact(c + dir * STRIKE_BACK, c + dir * (reach - STRIKE_R), STRIKE_R, BodyClash.player_rect(pp.global_position))[0] > 0.0:
+		return false
+	var q := PhysicsRayQueryParameters2D.create(c, _strike_aim(pp, c), 1 | 128 | (1 << (e.PLATFORM_BIT - 1)), [e.get_rid()])
+	return e.get_world_2d().direct_space_state.intersect_ray(q).is_empty()
 
 func took_hit(info: Dictionary, dmg: float) -> void:
 	_last_by = String(info.get("type", ""))
@@ -796,7 +904,7 @@ func on_death() -> void:
 
 ## Serwer, po wyjściu z kieszeni: STUCK_LOG s pościgu bez postępu (ruch < STALL_MOVE px) — wpis `mole_stuck` raz na wyjście.
 func _watch_stuck(delta: float) -> void:
-	if _stuck_logged or not e.active or (e._target == null and not e._has_lead) or e._windup > 0.0 or recovery_left > 0.0 			or (e._target != null and e._in_reach(e._target, 0.0)):
+	if _stuck_logged or not e.active or (e._target == null and not e._has_lead) or e._windup > 0.0 or recovery_left > 0.0 			or (e._target != null and reaches(e._target, true)):
 		stuck_t = 0.0
 		_stuck_at = e.global_position
 		return
@@ -897,9 +1005,12 @@ func net_bits() -> int:
 	for i in PLATES:
 		if plates[i] > 0.0:
 			m |= 1 << i
-	if e._sp == -Dig.FLAT and tun_dir != Vector2.ZERO:
-		m |= 1 << 3                                          # kopie tunel: kąt osi w 8 bitach (krok 1,4°)
+	if _in_tunnel() and tun_dir != Vector2.ZERO:
+		m |= 1 << 3                                          # kopie tunel albo trzyma się jego ściany: kąt osi w 8 bitach (krok 1,4°)
 		m |= (posmod(roundi(tun_dir.angle() / TAU * 256.0), 256)) << 4
+	elif strike_dir != Vector2.ZERO:
+		m |= 1 << 3                                          # poza tunelem te same bity niosą kierunek ciosu
+		m |= (posmod(roundi(strike_dir.angle() / TAU * 256.0), 256)) << 4
 	m |= (strokes & 15) << 12                                # licznik ciosów: rytm łap i efekt ciosu u klientów
 	return m
 
@@ -909,11 +1020,20 @@ func apply_net_bits(bits: int) -> void:
 	view_dir = Vector2.from_angle(float((bits >> 4) & 255) / 256.0 * TAU) if bits & (1 << 3) else Vector2.ZERO
 	_net_strokes = (bits >> 12) & 15
 
-## Każdy peer: oś kopanego tunelu (ZERO — nie kopie).
+## Każdy peer: oś kopanego tunelu albo tunelu, w którym trzyma się ściany (ZERO — ani jedno, ani drugie).
 func dig_view() -> Vector2:
-	if e.is_multiplayer_authority():
-		return tun_dir if e._sp == -Dig.FLAT else Vector2.ZERO
-	return view_dir if e._sp == -Dig.FLAT else Vector2.ZERO
+	if not _in_tunnel():
+		return Vector2.ZERO
+	return tun_dir if e.is_multiplayer_authority() else view_dir
+
+## Każdy peer: kierunek ciosu od początku zamachu do końca podparcia (ZERO — nie bije).
+func strike_view() -> Vector2:
+	if _in_tunnel():
+		return Vector2.ZERO
+	return strike_dir if e.is_multiplayer_authority() else view_dir
+
+func _in_tunnel() -> bool:
+	return e._sp == -Dig.FLAT or e._sp == -Dig.CLING
 
 ## Każdy peer: płyta odpada — odłamki łupka z jej miejsca, trzask kamienia i pisk.
 func fx(event: String) -> void:
@@ -984,6 +1104,7 @@ func tick_special(delta: float) -> bool:
 func present(delta: float) -> void:
 	_present_roll(delta)
 	_present_dig(delta)
+	_feel_surface()
 	if not e.is_multiplayer_authority():
 		if e._sp > 0:
 			var stamp: int = e._sp
@@ -1058,6 +1179,81 @@ func view_extra(d: Dictionary) -> void:
 		d["dig_stroke"] = stroke_age                         # s od ciosu: faza łap, pchnięcie tylnymi łapami, szarpnięcie lampy
 		d["dig_every"] = DIG_EVERY
 		d["dig_n"] = (strokes & 15) if e.is_multiplayer_authority() else _net_strokes
+		d["dig_floor"] = dig_floor(v)                        # stopy modelu na ścianie tunelu po stronie brzucha
+		d["cling"] = e._sp == -Dig.CLING                     # trzyma się ściany: ta sama poza co w tunelu, klip spoczynku
+	elif e._sp == 0 and surf_dir != Vector2.ZERO:
+		d["surf"] = surf_dir                                 # spoczynek, chód i cios w wyrobisku: model wzdłuż powierzchni pod ciałem
+		d["dig_floor"] = surf_gap
+	var st := strike_view()
+	if st != Vector2.ZERO:
+		d["strike"] = Vector2(st.x * (signf(e._view_facing) if e._view_facing != 0.0 else 1.0), st.y)   # kierunek ciosu względem zwrotu modelu
+	d["clash_gap"] = _clash_hit()[0]                         # px do ciała gracza (< 0 — zachodzą): głębokość modelu w kontakcie (view3d.gd)
+
+## Każdy peer: px od środka ciała do skały po stronie brzucha pochylonego modelu (prostopadle do osi tunelu `v`, wg zwrotu modelu) —
+## enemy3d.gd stawia tam stopy. Od 45° oś tunelu biegnie przez środek ciała (`tun_bias`), więc stopy (5 px od środka) wisiały ~4 px nad
+## ścianą, po której kopie; w poziomie dno jest równo ze stopami. −1: bez skały w zasięgu (komora) — model zostaje przy pozycji symulacji.
+func dig_floor(v: Vector2) -> float:
+	var hit := _rock_ray(_belly(v), TUN_R + FLOOR_PROBE)
+	return -1.0 if hit.is_empty() else (hit["position"] as Vector2).distance_to(e.global_position + BODY_MID)
+
+## Kierunek „pod brzuch” modelu ustawionego wzdłuż `v`, wg jego zwrotu.
+func _belly(v: Vector2) -> Vector2:
+	return Vector2(-v.y, v.x) * (signf(e._view_facing) if e._view_facing != 0.0 else 1.0)
+
+## Promień ze środka ciała: skała strefy, mapa i kładki (kolizje ma każdy peer).
+func _rock_ray(dir: Vector2, reach: float) -> Dictionary:
+	var c: Vector2 = e.global_position + BODY_MID
+	var q := PhysicsRayQueryParameters2D.create(c, c + dir * reach, 1 | (1 << (e.PLATFORM_BIT - 1)), [e.get_rid()])
+	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
+	return space.intersect_ray(q)
+
+## Każdy peer: nachylenie powierzchni pod ciałem, gdy Łupacz nie kopie (spoczynek, chód, cios). Promienie idą od poprzedniej stycznej, więc
+## model zostaje na ścianie, na której skończył kopać, zamiast wracać do poziomu; na płaskim dnie wychodzi poziom i zero zsunięcia.
+func _feel_surface() -> void:
+	var f: float = signf(e._view_facing) if e._view_facing != 0.0 else 1.0
+	var v := dig_view()
+	if v != Vector2.ZERO:
+		surf_dir = v                                         # po kopaniu szuka powierzchni od osi tunelu
+		surf_gap = dig_floor(v)
+		return
+	surf_gap = -1.0
+	if e._sp != 0 or _zone_near() == null:
+		surf_dir = Vector2.ZERO
+		return
+	var level := Vector2(f, 0.0)
+	var under := _rock_ray(Vector2.DOWN, SURF_REACH)
+	if under.is_empty() and absf(surf_dir.y) >= CLING_DIR:
+		surf_gap = dig_floor(surf_dir)
+		if surf_gap >= 0.0:
+			return                                           # szyb: podłogi nie widać, ale ściana pod brzuchem jest — zostaje przy niej
+	if under.is_empty():
+		surf_dir = level                                     # spada: poziomo
+		return
+	# stoi płasko (dno równo ze stopami, choćby przy samej ścianie szybu) — szuka od poziomu, nie od ściany, po której zszedł
+	var flat: bool = (under["position"] as Vector2).y - (e.global_position + BODY_MID).y < SURF_FLAT
+	var along := surf_dir if surf_dir != Vector2.ZERO and not flat else level
+	if along.x * f < 0.0:
+		along = -along                                       # odwrócił się na zboczu
+	var down := _belly(along)
+	var fore := _rock_ray(down.rotated(-SURF_SPREAD * f), SURF_REACH)
+	var aft := _rock_ray(down.rotated(SURF_SPREAD * f), SURF_REACH)
+	if fore.is_empty() and aft.is_empty():
+		surf_dir = level
+		return
+	var t := Vector2.ZERO
+	var at: Vector2
+	if not fore.is_empty() and not aft.is_empty():
+		at = aft["position"]
+		t = (fore["position"] as Vector2) - at
+	else:
+		var one: Dictionary = aft if fore.is_empty() else fore
+		at = one["position"]
+		var n: Vector2 = one["normal"]
+		t = Vector2(-n.y, n.x) * f                           # jedna łapa nad krawędzią: nachylenie ściany pod drugą
+	if t.length() < 0.5 or _belly(t.normalized()).y < -0.1:
+		return                                               # strop albo styk w jednym punkcie: zostaje poprzednie nachylenie
+	surf_dir = t.normalized()
+	surf_gap = absf((e.global_position + BODY_MID - at).cross(surf_dir))
 
 func server_facing() -> bool:
 	return true
@@ -1073,8 +1269,19 @@ func tick_prelude(delta: float) -> void:
 	burst_t = maxf(0.0, burst_t - delta)
 	exposed_t = maxf(0.0, exposed_t - delta)
 	dig_cd = maxf(0.0, dig_cd - delta)
-	if e._sp < 0 and (not e.active or e._windup > 0.0):
-		if e._sp == -Dig.FLAT:
+	if e._windup <= 0.0 and recovery_left <= 0.0:
+		strike_dir = Vector2.ZERO
+	if strike_grip:
+		if e.active and (e._windup > 0.0 or recovery_left > 0.0) and _strike_wall():
+			e.velocity = Vector2(0.0, -e.GRAVITY * delta)    # zamach i podparcie na ścianie tunelu: nie puszcza chwytu
+		else:
+			strike_grip = false
+			if e.active and gripping and _strike_wall():
+				e._sp = -Dig.CLING                           # po ciosie dalej trzyma się ściany
+			else:
+				_stop_dig()
+	elif e._sp < 0 and (not e.active or e._windup > 0.0):
+		if _in_tunnel():
 			_stop_dig()
 		e._sp = 0
 	_fit_hurt(e._windup, e._windup_duration)
@@ -1100,20 +1307,37 @@ func drive(delta: float, target: Node2D, speed: float) -> bool:
 	else:
 		_air_top = minf(_air_top, e.global_position.y)
 	var goal: Vector2 = target.global_position if target != null else (e._last_known if e._has_lead else Vector2.INF)
-	var zone = _zone_near() if goal != Vector2.INF and nav_t <= 0.0 else null
+	var zone = _zone_near() if nav_t <= 0.0 else null
+	if goal == Vector2.INF and zone != null:
+		cling_t += delta
+		if cling_t < CLING_MAX and _cling(zone, delta):
+			return true                                          # zgubił cel w stromym tunelu: trzyma się ściany i nasłuchuje
+		zone = null
+	elif goal != Vector2.INF:
+		cling_t = 0.0
 	if zone == null:
 		_stop_dig()
 		stall = 0.0
 		return false
 	# cios oddaje rdzeniowi na podłożu albo bez chwytu, i nie przez skałę: wisząc na pazurach w szybie przerywał wspinaczkę, spadał i chybiał
 	# (K3c), a spod gruntu bił w stopy przez skałę, zamiast się przebić (zapowiedź przebicia, §4a)
-	if target != null and e._in_reach(target, 0.0) and not e._wall_between(target) and (e.is_on_floor() or not gripping) \
-			and breach_t <= 0.0 and not _rock_between(zone, target):
+	var open: bool = target != null and breach_t <= 0.0 and reaches(target, true) and not e._wall_between(target)
+	if open and (e.is_on_floor() or not gripping):
 		_stop_dig()
 		return false
+	if clash_held and open:
+		stall = 0.0                                          # stoi przed graczem, bo ma stać — to nie zacięcie
+		_goal_t = 0.0
+	if open and (stall >= GRIP_STRIKE_STALL or _clash_hit()[0] <= GRIP_STRIKE_GAP):
+		return _grip_strike(target, delta)
 	var pos: Vector2 = e.global_position
 	var d: Vector2 = goal - pos
 	if target == null and absf(d.x) < 10.0 and absf(d.y) < LEAD_Y:
+		if _cling(zone, delta):
+			e._search_t += delta                             # na śladzie w stromym tunelu: rozgląda się jak rdzeń, ale nie puszcza ściany
+			if e._search_t > float(e._def.get("search", e.SEARCH_TIME)):
+				e._has_lead = false
+			return true
 		_stop_dig()
 		return false                                         # na śladzie — rozgląda się rdzeń (`_investigate`)
 	if target == null:
@@ -1147,6 +1371,123 @@ func drive(delta: float, target: Node2D, speed: float) -> bool:
 		return _walk(d, face, speed)
 	return _tunnel(zone, delta, c, want, face, speed)
 
+## Serwer: cel tuż przed pyskiem, a Łupacz wisi na pazurach w stromym tunelu — bije stąd, nie puszczając ściany. Wcześniej w szybie albo
+## spadał w trakcie zamachu, albo (od 1.7.851) wspinał się dalej, aż stanął w środku gracza.
+func _grip_strike(target: Node2D, delta: float) -> bool:
+	if not _rock_ray(Vector2.DOWN, SURF_FLAT).is_empty():
+		_stop_dig()                                          # podłoga tuż pod stopami (skos tunelu jest dalej): staje i bije zwyczajnie
+		return false
+	e._sp = -Dig.CLING
+	e.velocity = Vector2(0.0, -e.GRAVITY * delta)
+	rung = 0
+	alt_t = 0.0
+	back_t = 0.0
+	var f: float = e._facing
+	e._try_begin_attack(target)
+	if e._windup > 0.0:
+		e._facing = f                                        # wisi brzuchem do tej samej ściany, choćby cel był po drugiej stronie osi
+		begin_attack(target)
+		strike_grip = true
+		e._sp = 0                                            # zwykły cios rdzenia: da się go przerwać ogłuszeniem jak na ziemi
+	return true
+
+## Czy ściana, na której wisi w trakcie ciosu, jeszcze jest (ktoś mógł ją wysadzić), a on nie stanął na podłodze.
+func _strike_wall() -> bool:
+	var zone = _zone_near()
+	return zone != null and tun_dir != Vector2.ZERO and not e.is_on_floor() \
+		and _walls(zone, e.global_position + BODY_MID + tun_normal(tun_dir) * tun_bias(tun_dir), tun_dir) != 0
+
+## Serwer, przed grawitacją: na stromym zboczu i ścianie wykopu Łupacz trzyma się pazurami także wtedy, gdy nie kopie. Dla fizyki zbocze od 45°
+## nie jest podłogą, więc we śnie, po ciosie albo gdy zgubił cel, zjeżdżał po nim bezwładnie na dno. Teraz stojący zostaje tam, gdzie jest,
+## a idący schodzi najwyżej CLAW_DOWN px/s.
+func _claws(delta: float) -> void:
+	if gripping or e.is_on_floor() or e._sp != 0 or e.velocity.y < -e.GRAVITY * delta - 1.0:
+		return
+	if absf(surf_dir.y) < CLING_DIR or _zone_near() == null or dig_floor(surf_dir) < 0.0:
+		return
+	if absf(e.velocity.x) < 1.0:
+		e.velocity = Vector2(0.0, -e.GRAVITY * delta)
+	else:
+		e.velocity.y = minf(e.velocity.y, CLAW_DOWN) - e.GRAVITY * delta
+
+func tick_asleep(delta: float) -> void:
+	_claws(delta)
+
+# ---------------------------------------------------------------- kolizja z graczem
+
+## Każdy peer: twarda bryła (body_clash.gd). Pod ziemią, w wyjściu ze ściany i w toczeniu (kula odrzuca gracza sama) — pusta.
+func solid_body() -> Array:
+	if not e.alive or e._sp > 0 or e._sp <= SP_UNDER or e._sp == SP_ROLL:
+		return []
+	var c: Vector2 = e.global_position + BODY_MID
+	if e._sp == SP_CURL:
+		return [c, c, SOLID_BALL]
+	c = _body_mid()
+	var ax := dig_view()
+	if ax == Vector2.ZERO:
+		ax = surf_dir if surf_dir != Vector2.ZERO else Vector2.RIGHT
+	return [c - ax * SOLID_AXIS, c + ax * SOLID_AXIS, SOLID_R]
+
+## Najbliższy żywy gracz przy bryle: [odstęp px, kierunek do gracza, gracz]; nikogo — [INF, ZERO, null].
+func _clash_hit() -> Array:
+	var best := [INF, Vector2.ZERO, null]
+	var s := solid_body()
+	if s.is_empty():
+		return best
+	for p in e.get_tree().get_nodes_in_group("players"):
+		if bool(p.get("dead")) or bool(p.get("taken")) or bool(p.get("grabbed")) \
+				or e.global_position.distance_squared_to(p.global_position) > CLASH_NEAR * CLASH_NEAR:
+			continue
+		var c := BodyClash.contact(s[0], s[1], s[2], BodyClash.player_rect(p.global_position))
+		if c[0] < best[0]:
+			best = [c[0], c[1], p]
+	return best
+
+## Serwer: nie wchodzi w gracza — ruch w jego stronę staje CLASH_GAP px przed ciałem. Gdy gracz już w nim jest (spadł na niego, tunel otworzył
+## się pod stopami), zwykle wypycha się sam (`player.gd _clash`); Łupacz cofa się dopiero przed kimś, kto stoi i nie ma dokąd — w tunelu wzdłuż
+## osi, na ziemi w tył z podłogą pod sobą. Napierającemu nie ustępuje. W zamachu i po ciosie stoi.
+func before_slide(delta: float) -> void:
+	_claws(delta)
+	clash_held = false
+	if e._windup > 0.0:
+		return
+	var hit := _clash_hit()
+	if float(hit[0]) > CLASH_GAP:
+		return
+	var dir: Vector2 = hit[1]
+	var at: Vector2 = (hit[2] as Node2D).global_position
+	if float(hit[0]) >= -CLASH_DEEP or _clash_at.distance_to(at) > 1.0:
+		_clash_at = at
+		_clash_t = 0.0
+	_clash_t += delta
+	var back: bool = float(hit[0]) < -CLASH_DEEP and _clash_t >= CLASH_STUCK and not holds_still() and breach_t <= 0.0
+	if gripping and not e.is_on_floor():
+		var hold := Vector2(0.0, -e.GRAVITY * delta)
+		if (e.velocity - hold).dot(dir) > 0.0:
+			e.velocity = hold
+			clash_held = true
+		if back and tun_dir != Vector2.ZERO:
+			var mv := tun_dir * (-signf(tun_dir.dot(dir)) * CLASH_BACK)
+			if not e.test_move(e.global_transform, mv * delta):
+				e.velocity = mv + hold
+		return
+	if absf(dir.x) < 0.5:
+		return                                               # gracz stoi na nim albo nad nim: zsunie się sam
+	var side := signf(dir.x)
+	if e.velocity.x * side > 0.0:
+		e.velocity.x = 0.0
+		clash_held = true
+	if back and e.is_on_floor() and not e.test_move(e.global_transform, Vector2(-side * 3.0, 0.0)) \
+			and e.test_move(e.global_transform.translated(Vector2(-side * 8.0, 0.0)), Vector2(0.0, 10.0)):
+		e.velocity.x = -side * CLASH_BACK
+		clash_held = true
+
+## Stoi przed graczem albo się przed nim cofa: patrzy na niego (zwrot liczony z ruchu odwracałby go tyłem).
+func look_at_point() -> Vector2:
+	if clash_held and e.is_on_floor() and e._target != null and is_instance_valid(e._target):
+		return e._target.global_position
+	return Vector2(INF, INF)
+
 ## Chód po dnie wykopu (bez skały przed sobą): niski stopień — wchodzi (`step_up`), próg mapy po chwili oparcia — przeskakuje.
 func _walk(d: Vector2, face: float, speed: float) -> bool:
 	_stop_dig()
@@ -1159,7 +1500,7 @@ func _walk(d: Vector2, face: float, speed: float) -> bool:
 	e.velocity.x = face * speed if absf(d.x) > 3.0 else 0.0
 	return true
 
-## Tunel: oś obraca się ku celowi (albo trzyma obejście), pazur tnie kapsułę przed ciałem co DIG_EVERY s, ciało jedzie wzdłuż osi.
+## Tunel: oś obraca się ku celowi (albo trzyma obejście), pazur tnie czoło tuż przed pyskiem co DIG_EVERY s, ciało jedzie wzdłuż osi.
 func _tunnel(zone, delta: float, c: Vector2, want: Vector2, face: float, speed: float) -> bool:
 	e._sp = -Dig.FLAT
 	e._blocked = false
@@ -1171,15 +1512,15 @@ func _tunnel(zone, delta: float, c: Vector2, want: Vector2, face: float, speed: 
 	else:
 		tun_dir = tun_dir.rotated(clampf(tun_dir.angle_to(want), -TUN_TURN * delta, TUN_TURN * delta)).normalized()
 	var a := c + tun_normal(tun_dir) * tun_bias(tun_dir)
-	var w: Vector2i = zone.tunnel_work(a, tun_dir * TUN_SEG, TUN_R)
+	var w: Vector2i = zone.tunnel_work(a, tun_dir * TUN_FACE, TUN_R, TUN_AHEAD)
 	if w.x < 0 and alt_t <= 0.0 and _pick_alt(zone, c, want, false):
 		a = c + tun_normal(tun_dir) * tun_bias(tun_dir)
-		w = zone.tunnel_work(a, tun_dir * TUN_SEG, TUN_R)       # przed pyskiem lita skała mapy albo taśma — od razu obejście
+		w = zone.tunnel_work(a, tun_dir * TUN_FACE, TUN_R, TUN_AHEAD)       # przed pyskiem lita skała mapy albo taśma — od razu obejście
 	var v := tun_dir
 	if absf(v.x) > 0.1:
 		e._facing = signf(v.x)
-	else:
-		e._facing = face
+	elif not gripping:
+		e._facing = face                                     # w pionowym szybie trzyma się jednej ściany: nie przerzuca brzucha na drugą
 	var hold: float = 0.0 if e.is_on_floor() else -e.GRAVITY * delta
 	breach_t = maxf(0.0, breach_t - delta)
 	if breach_t > 0.0:
@@ -1200,10 +1541,10 @@ func _tunnel(zone, delta: float, c: Vector2, want: Vector2, face: float, speed: 
 		if _pick_alt(zone, c, want, true):
 			v = tun_dir
 			a = c + tun_normal(v) * tun_bias(v)
-			w = zone.tunnel_work(a, v * TUN_SEG, TUN_R)
+			w = zone.tunnel_work(a, v * TUN_FACE, TUN_R, TUN_AHEAD)
 	if dig_cd <= 0.0:
 		if w.x > 0:
-			_stroke(zone, a, v * TUN_SEG, TUN_R, -v)
+			_stroke(zone, a, v * TUN_FACE, TUN_R, -v, TUN_AHEAD)
 		elif stall >= STALL_PROBE and _hit_age < 0.3 and _hit_at.distance_to(c) > 1.0:
 			var to: Vector2 = _hit_at - c
 			_stroke(zone, c, to + to.normalized() * 3.0, PROBE_R, -to.normalized())   # róg konturu poza oknem tunelu
@@ -1213,14 +1554,30 @@ func _tunnel(zone, delta: float, c: Vector2, want: Vector2, face: float, speed: 
 	_move_tunnel(zone, delta, a, v, face, minf(speed, TUN_SPEED), hold)
 	return true
 
-## Serwer: cios pazura w kapsułę (`claw_tunnel`), chyba że otworzyłby grunt pod graczem bez zapowiedzi — wtedy zaczyna zapowiedź.
-func _stroke(zone, a: Vector2, seg: Vector2, r: float, out: Vector2) -> void:
+## Serwer: w stromym tunelu bez pracy dla pazura zostaje przy ścianie — oś i chwyt jak w kopaniu, bez grawitacji i ciosów. False: płaski odcinek,
+## podłoga pod stopami albo brak ściany (tam stoi zwykle, a model kładzie się na powierzchni: `_feel_surface`).
+func _cling(zone, delta: float) -> bool:
+	if not _in_tunnel() or tun_dir == Vector2.ZERO or not gripping or absf(tun_dir.y) < CLING_DIR or e.is_on_floor():
+		return false
+	if _walls(zone, e.global_position + BODY_MID + tun_normal(tun_dir) * tun_bias(tun_dir), tun_dir) == 0:
+		return false                                         # ścianę ktoś wykopał albo wysadził
+	e._sp = -Dig.CLING
+	e.velocity = Vector2(0.0, -e.GRAVITY * delta)
+	stall = 0.0
+	rung = 0
+	alt_t = 0.0
+	back_t = 0.0
+	breach_t = 0.0
+	return true
+
+## Serwer: cios pazura w tunel (`claw_tunnel`; `ahead` < 0 — kapsuła), chyba że otworzyłby grunt pod graczem bez zapowiedzi — wtedy zaczyna zapowiedź.
+func _stroke(zone, a: Vector2, seg: Vector2, r: float, out: Vector2, ahead := -1.0) -> void:
 	dig_cd = DIG_EVERY
-	var spot: Array = _breach_spot(zone, a, seg, r)
+	var spot: Array = _breach_spot(zone, a, seg, r, ahead)
 	if not spot.is_empty():
 		_begin_breach(spot[0], spot[1])
 		return
-	if zone.claw_tunnel(a, seg, r, out) > 0:
+	if zone.claw_tunnel(a, seg, r, out, ahead) > 0:
 		digs += 1
 		strokes += 1
 		stall = maxf(0.0, stall - DIG_EVERY)                 # cios, który coś zmienił, to też postęp
@@ -1306,21 +1663,12 @@ func _rock_front(zone, c: Vector2, face: float) -> bool:
 				return true
 	return false
 
-## Skała strefy między środkiem ciała a środkiem celu (spod gruntu nie bije przez skałę — przebija się).
-func _rock_between(zone, target: Node2D) -> bool:
-	var c: Vector2 = e.global_position + BODY_MID
-	var t: Vector2 = target.global_position + BODY_MID
-	for f in [0.33, 0.66]:
-		if zone.solid_at_px(c.lerp(t, f)):
-			return true
-	return false
-
 ## Obejście: pierwszy kierunek z TUN_ALTS (od celu `want`), w którym pazur ma co robić albo tunel jest wolny. `skip` — pomija dotychczasowe
 ## (szczebel drabiny po nieskutecznym obejściu). False — nie ma obejścia, zostaje przy osi.
 func _pick_alt(zone, c: Vector2, want: Vector2, skip: bool) -> bool:
 	for k in range(alt_i + 1 if skip else 0, TUN_ALTS.size()):
 		var v := want.rotated(deg_to_rad(float(TUN_ALTS[k])))
-		if zone.tunnel_work(c + tun_normal(v) * tun_bias(v), v * TUN_SEG, TUN_R).x >= 0:
+		if zone.tunnel_work(c + tun_normal(v) * tun_bias(v), v * TUN_FACE, TUN_R, TUN_AHEAD).x >= 0:
 			alt_i = k
 			alt_dir = v
 			alt_t = ALT_TIME
@@ -1342,8 +1690,8 @@ func after_slide() -> void:
 		var col: KinematicCollision2D = e.get_slide_collision(i)
 		_note_hit(col.get_position(), col.get_normal(), tun_dir)
 
-## Serwer: gracz, pod którego stopami (na skale strefy) kapsuła otworzy grunt, a miejsce nie miało jeszcze zapowiedzi — [stopy, gracz]; [] — nikt.
-func _breach_spot(zone, a: Vector2, seg: Vector2, r: float) -> Array:
+## Serwer: gracz, pod którego stopami (na skale strefy) cios otworzy grunt (z pasem, który dopiero osłabia), a miejsce nie miało jeszcze zapowiedzi — [stopy, gracz]; [] — nikt.
+func _breach_spot(zone, a: Vector2, seg: Vector2, r: float, ahead := -1.0) -> Array:
 	for p in e.get_tree().get_nodes_in_group("players"):
 		if bool(p.get("dead")) or bool(p.get("taken")) or bool(p.get("grabbed")):
 			continue
@@ -1351,7 +1699,8 @@ func _breach_spot(zone, a: Vector2, seg: Vector2, r: float) -> Array:
 		if not feet_on_zone(zone, f):
 			continue
 		var q := f + Vector2(0.0, 2.0)
-		if Geometry2D.get_closest_point_to_segment(q, a, a + seg).distance_to(q) > r + BREACH_REACH:
+		var gap: float = zone.claw_sdf(q - a, seg.normalized(), seg.length() + ahead, r) if ahead >= 0.0 else Geometry2D.get_closest_point_to_segment(q, a, a + seg).distance_to(q) - r
+		if gap > BREACH_REACH:
 			continue
 		var fresh := true
 		for b in _breaches:
@@ -1387,7 +1736,7 @@ func step_up(face: float) -> bool:
 	return false
 
 func _stop_dig() -> void:
-	if e._sp == -Dig.FLAT:
+	if _in_tunnel():
 		e._sp = 0
 	tun_dir = Vector2.ZERO
 	tun_hold = 0.0

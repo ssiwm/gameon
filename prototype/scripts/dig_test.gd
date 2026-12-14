@@ -330,8 +330,17 @@ func _mole_routes() -> void:
 ## i w dół, w prawo i w lewo, start losowany ±8 px — w skale z żyłą (DigZone5) i w ziemi (DigZone1, dwa razy szybciej), a także gotowym
 ## tunelem (bez ciosów). Każdy dociera do śladu w czasie z tempa tunelu, żaden postój nie trwa dłużej niż 1,2 s, w górę nie spada więcej niż
 ## 16 px, nigdy nie stoi w skale. Ślad za brzegiem strefy (lita skała mapy): nie kopie poza strefą, nie stoi w skale, oddaje ruch grafowi.
+var _floor_steep: Array[float] = []          ## px od środka ciała do ściany pod brzuchem (`dig_floor`) w kopaniu od 45°
+var _floor_flat: Array[float] = []           ## to samo w kopaniu poziomym
+var _face_before: Array[float] = []          ## px od środka ciała wzdłuż osi do czoła skały tuż przed ciosem (na wysokości pazurów)
+var _face_after: Array[float] = []           ## …i zaraz po nim
+
 func _mole_angles(z, rng: RandomNumberGenerator) -> void:
 	var Mole := preload("res://scripts/enemy_mole.gd")
+	_floor_steep.clear()
+	_floor_flat.clear()
+	_face_before.clear()
+	_face_after.clear()
 	_place_player(Vector2(2.5 * 16.0, TOP - 2.0))
 	var rates: Array[float] = []
 	var fails := 0
@@ -357,6 +366,26 @@ func _mole_angles(z, rng: RandomNumberGenerator) -> void:
 	rates.sort()
 	check("kąty: %d przypadków, nieudanych %d, tempo w skale %.1f–%.1f px/s (mediana %.1f)" % [cases, fails, rates[0] if not rates.is_empty() else 0.0,
 		rates[-1] if not rates.is_empty() else 0.0, rates[rates.size() / 2] if not rates.is_empty() else 0.0], fails == 0 and not rates.is_empty() and rates[0] >= 12.0)
+	# stopy modelu na ścianie (enemy3d.gd DIG_SINK): sonda `dig_floor` znajduje ścianę pod brzuchem pochylonego ciała — od 45° w promieniu
+	# tunelu (oś przez środek ciała, model zsuwa się o resztę ponad 5 px), w poziomie przy stopach (bez zsunięcia)
+	var steep := _floor_steep.filter(func(f): return f >= 0.0)
+	var flat := _floor_flat.filter(func(f): return f >= 0.0)
+	steep.sort()
+	flat.sort()
+	var steep_med: float = steep[steep.size() / 2] if not steep.is_empty() else -1.0
+	var flat_med: float = flat[flat.size() / 2] if not flat.is_empty() else -1.0
+	check("pod brzuchem: ściana tunelu od środka ciała — od 45° mediana %.1f px (%d próbek, bez ściany %d), poziomo %.1f px (%d) — stopy modelu na skale" % [
+		steep_med, _floor_steep.size(), _floor_steep.size() - steep.size(), flat_med, _floor_flat.size()],
+		steep.size() >= 20 and steep.size() * 10 >= _floor_steep.size() * 9 and steep_med >= 7.0 and steep_med <= 11.5 and flat_med >= 3.5 and flat_med <= 6.5)
+	# czoło przy pazurach (enemy_mole.gd TUN_FACE): skała znika tuż przed głową, w ziemi i w skale tak samo — do 1.7.851 stała 14–25 px
+	# przed środkiem ciała (pysk modelu kończy się 11 px przed nim), więc wykop wyprzedzał łapy
+	_face_before.sort()
+	_face_after.sort()
+	var fn := _face_after.size()
+	check("czoło przy pazurach: przed ciosem mediana %.1f px, po ciosie mediana %.1f px, najdalej (p95) %.1f px od środka ciała (%d ciosów)" % [
+		_face_before[fn / 2] if fn > 0 else -1.0, _face_after[fn / 2] if fn > 0 else -1.0, _face_after[fn * 95 / 100] if fn > 0 else -1.0, fn],
+		fn >= 150 and _face_before[fn / 2] >= 8.5 and _face_before[fn / 2] <= 12.5 and _face_after[fn / 2] <= 17.5 and _face_after[fn * 95 / 100] <= 19.0)
+	await _mole_rest(z)
 	# gotowy tunel: ten sam przekop drugi raz — bez nowych ciosów, szybciej
 	var zr5: Rect2 = z.rect_px()
 	var a := zr5.get_center() + Vector2(-36.0, 20.0)
@@ -379,6 +408,95 @@ func _mole_angles(z, rng: RandomNumberGenerator) -> void:
 	z.reset_to(PackedByteArray())
 	zone.reset_to(PackedByteArray())
 	_place_player(Vector2(2.5 * 16.0, TOP - 2.0))
+
+## Spoczynek w wyrobisku (1.7.853): po dojściu do śladu w stromym tunelu Łupacz trzyma się ściany (`_sp` = −Dig.CLING) — nie spada i nie
+## przerywa pozy, a widok dostaje oś tunelu i odległość ściany pod brzuchem. Puszczony staje na dnie tunelu, a model leży wzdłuż tego dna.
+func _mole_rest(z) -> void:
+	var Mole := preload("res://scripts/enemy_mole.gd")
+	var mid: Vector2 = (z.rect_px() as Rect2).get_center() + Vector2(0.0, 4.0)
+	for cs in [["30° w górę", 30.0, 1.0], ["45° w dół", -45.0, 1.0], ["60° w górę w lewo", 60.0, -1.0], ["90° w górę", 90.0, 1.0]]:
+		var rad := deg_to_rad(float(cs[1]))
+		var dir := Vector2(cos(rad) * float(cs[2]), -sin(rad))
+		z.reset_to(PackedByteArray())
+		var start := mid - dir * 32.0
+		z.apply_dig(start + Vector2(0, -7), Vector2(10, 7), 2.0, DigMats.Tool.BLAST)
+		level._add_enemy("RestMole", "lupacz", start)
+		var m = level.get_node("RestMole")
+		m._seen_serial = NoiseMgr.noise_serial
+		m._beh._tremor_seen = NoiseMgr.tremor_serial
+		await _frames(0.05)
+		m.global_position = start
+		m.wake("test")
+		m._lead_at(start + dir * 64.0)
+		var t := 0
+		while t < 360 and int(m._sp) != -Mole.Dig.CLING:
+			await get_tree().physics_frame
+			t += 1
+		var at: Vector2 = m.global_position
+		var clung := int(m._sp) == -Mole.Dig.CLING
+		var drift := 0.0
+		var breaks := 0
+		var tilt_bad := 0
+		for i in 120:
+			await get_tree().physics_frame
+			drift = maxf(drift, m.global_position.distance_to(at))
+			if int(m._sp) != -Mole.Dig.CLING:
+				breaks += 1
+			var info: Dictionary = m.view_info()
+			var ax: Vector2 = info.get("dig_dir", Vector2.ZERO)
+			if not bool(info.get("cling", false)) or ax.dot(dir) < 0.9 or float(info.get("dig_floor", -1.0)) < 6.0 or float(info.get("dig_floor", -1.0)) > 12.0:
+				tilt_bad += 1
+		check("spoczynek %s: trzyma się ściany po %.2f s, w 2 s przesunął się o %.2f px, puścił %d razy, klatek bez pozy przy ścianie %d" % [cs[0], t / 60.0, drift, breaks, tilt_bad],
+			clung and drift <= 1.0 and breaks == 0 and tilt_bad == 0)
+		m._beh.apply_net_bits(m._beh.net_bits())                          # u kolegi: oś ściany w migawce także bez kopania
+		check("spoczynek %s: oś ściany w migawce (błąd %.1f°)" % [cs[0], rad_to_deg(absf((m._beh.view_dir as Vector2).angle_to(m._beh.tun_dir)))],
+			absf((m._beh.view_dir as Vector2).angle_to(m._beh.tun_dir)) < deg_to_rad(1.5))
+		# bez śladu przestaje kopać po CLING_MAX, a potem zasypia: dalej trzyma się zbocza pazurami (do 1.7.852 zjeżdżał na dno wykopu), model
+		# wzdłuż powierzchni, nie poziomo w powietrzu
+		m._has_lead = false
+		m._beh.cling_t = Mole.CLING_MAX
+		m._beh.sub_cd = 99.0
+		m._beh.lost_t = 0.0
+		m._home = m.global_position                                       # dom tutaj: stoi w miejscu, nie schodzi do komory
+		at = m.global_position
+		var slid := [0.0, 0.0]
+		var lean_bad := 0
+		for phase in 2:
+			if phase == 1:
+				m.active = false
+				m._beh._was_active = false
+			for i in 120:
+				await get_tree().physics_frame
+				slid[phase] = maxf(slid[phase], m.global_position.distance_to(at))
+				var s: Dictionary = m.view_info()
+				if i > 5 and (absf((s.get("surf", Vector2.ZERO) as Vector2).dot(dir)) < 0.93 or float(s.get("dig_floor", -1.0)) < 5.0):
+					lean_bad += 1
+		check("spoczynek %s: nie zjeżdża ze zbocza — 2 s bez celu %.2f px, 2 s snu %.2f px (`_sp` %d), klatek z modelem odklejonym od powierzchni %d" % [cs[0],
+			slid[0], slid[1], int(m._sp), lean_bad], slid[0] <= 1.5 and slid[1] <= 1.5 and int(m._sp) == 0 and lean_bad == 0)
+		m.queue_free()
+		await get_tree().physics_frame
+	# płaskie dno: poziom i bez zsunięcia
+	z.reset_to(PackedByteArray())
+	var fl := mid + Vector2(0.0, 8.0)
+	z.apply_dig(fl + Vector2(0, -8), Vector2(40, 8), 2.0, DigMats.Tool.BLAST)
+	level._add_enemy("RestMole", "lupacz", fl)
+	var flat = level.get_node("RestMole")
+	await _frames(0.4)
+	var fi: Dictionary = flat.view_info()
+	var fd: Vector2 = fi.get("surf", Vector2.ZERO)
+	check("spoczynek na płaskim dnie wykopu: model poziomo (%.1f°), ściana %.2f px od środka ciała (stopy 5 px — bez zsunięcia)" % [rad_to_deg(fd.angle()), float(fi.get("dig_floor", -1.0))],
+		absf(fd.y) < 0.06 and fd != Vector2.ZERO and absf(float(fi.get("dig_floor", -1.0)) - 5.0) < 0.4)
+	flat.queue_free()
+	await get_tree().physics_frame
+	z.reset_to(PackedByteArray())
+
+## Odległość od środka ciała wzdłuż osi `v` do pierwszej skały na wysokości pazurów (3 px ku brzuchowi), najdalej 40 px.
+func _face_gap(z, m: Node2D, v: Vector2) -> float:
+	var c: Vector2 = m.global_position + Vector2(0.0, -5.0) + (m.get("_beh").call("_belly", v) as Vector2) * 3.0
+	var s := 0.0
+	while s < 40.0 and not bool(z.solid_at_px(c + v * s)):
+		s += 0.25
+	return s
 
 ## Jeden przekop: komora przy `start` (stopy), ślad w `goal`, Łupacz kopie do niego. `keep` — bez resetu strefy (gotowy tunel).
 ## `unreachable` — ślad poza strefą: mierzy tylko zachowanie (pierścień, skała, oddanie ruchu) przez 9 s — tyle rdzeń trzyma ślad bez postępu
@@ -410,6 +528,8 @@ func _mole_dig_to(z, start: Vector2, goal: Vector2, label: String, keep: bool, u
 	var reached := false
 	var limit := 540 if unreachable else roundi((start.distance_to(goal) / 12.0 + 1.5) * 60.0)
 	var d0: int = int(m._beh.digs)
+	var n0: int = int(m._beh.strokes)
+	var gap := 40.0
 	while t < limit:
 		await get_tree().physics_frame
 		t += 1
@@ -422,6 +542,20 @@ func _mole_dig_to(z, start: Vector2, goal: Vector2, label: String, keep: bool, u
 		top = minf(top, at.y)
 		fall = maxf(fall, at.y - top)
 		in_rock = in_rock or bool(z.solid_at_px(at + Vector2(0.0, -5.0)))
+		var dv: Vector2 = m._beh.dig_view()
+		if dv != Vector2.ZERO and t % 6 == 0 and not unreachable:
+			if absf(dv.y) >= 0.7:
+				_floor_steep.append(float(m._beh.dig_floor(dv)))
+			elif absf(dv.y) < 0.15:
+				_floor_flat.append(float(m._beh.dig_floor(dv)))
+		if dv != Vector2.ZERO and not unreachable and not keep:
+			var now := _face_gap(z, m, dv)
+			if int(m._beh.strokes) != n0:
+				n0 = int(m._beh.strokes)
+				if n0 >= 4 and now < 40.0:                    # pierwsze ciosy otwierają ścianę komory
+					_face_before.append(gap)
+					_face_after.append(now)
+			gap = now
 		if not gave_up and float(m._beh.nav_t) > 0.0:
 			gave_up = true
 			gave_t = t

@@ -1773,6 +1773,16 @@ func _enemy_kind(n: Node) -> String:
 	var k = n.call("view_info").get("kind") if n.has_method("view_info") else n.get("kind")        # rekwizyty w grupie „enemies” (skrzynie, beczki) nie mają kontraktu ani modelu
 	return String(k) if k != null and Enemy3D.has_model(String(k)) else ""
 
+const ENEMY_Z := 0.3                      ## m: modele wrogów przed płaszczyzną gry
+const CLASH_NEAR_PX := 14.0               ## px do ciała gracza, od których twardy wróg schodzi do płaszczyzny gry (0 przy styku)…
+const CLASH_DEEP_PX := 6.0                ## …i px zachodzenia, przy których jest już w głębi
+const CLASH_BACK_Z := -0.45               ## m: pół szerokości Łupacza i gracza
+
+static func clash_z(gap: float) -> float:
+	if gap >= CLASH_NEAR_PX:
+		return ENEMY_Z
+	return ENEMY_Z * gap / CLASH_NEAR_PX if gap > 0.0 else CLASH_BACK_Z * minf(-gap / CLASH_DEEP_PX, 1.0)
+
 ## Wrogowie z modelem 3D: model stoi na pozycji węzła 2D, poza z nazwy animacji sprite'a (`Body`), sprite'y 2D są przezroczyste.
 func _sync_enemies(delta: float) -> void:
 	# model wroga kosztuje ok. 10–20 ms (scena GLB, szkielet, materiały): przy budowie mapy wszystkie naraz, w grze (finał 1.1 wypuszcza
@@ -1906,7 +1916,10 @@ func _sync_enemies(delta: float) -> void:
 		var sp_v2 = float(st.get("vx", 0.0))
 		var wades: bool = not ["cma", "nest", "vein", "leech"].has(String(e.get("kind")))
 		st["wade"] = _wade_step(float(st.get("wade", 0.0)), src.global_position) if wades else 0.0
-		var desired := pos + Vector3(0.0, -float(st["wade"]), 0.3)     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi
+		# kontakt z graczem (`clash_gap`, enemy_mole.gd): modele wrogów stoją 0,3 m przed płaszczyzną gry i z bliska łapa mijała nogę gracza.
+		# Twardy wróg wchodzi w jego płaszczyznę, a gdy gracz przeciska się obok — ustępuje w głąb (gracz rysuje się zawsze przed wrogami)
+		st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
+		var desired := pos + Vector3(0.0, -float(st["wade"]), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi
 		# Serwer po trafieniu natychmiast odsuwa Stalkera. Model najpierw pokazuje kontakt,
 		# potem płynnie odtwarza cofnięcie; klienci już interpolują pozycję symulacji.
 		if String(info["kind"]) == "stalker" and NoiseMgr.is_server() and String(e.get("_clip")) == "attack" and e.position.distance_to(desired) < 4.0:

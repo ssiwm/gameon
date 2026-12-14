@@ -46,6 +46,7 @@ const AIR_ACCEL := 650.0       ## kontrola w powietrzu
 const FALL_MULT := 1.35        ## grawitacja przy opadaniu
 const Surfaces := preload("res://scripts/surfaces.gd")
 const Prop := preload("res://scripts/prop.gd")
+const BodyClash := preload("res://scripts/body_clash.gd")
 const MAX_HP := 3
 ## Apteczki kumulują się ponad MAX_HP aż do tego sufitu (złote serca); respawn i nowa misja wracają do MAX_HP.
 const STACK_HP := 6
@@ -434,7 +435,10 @@ func _refresh_look_sprites() -> void:
 ## Animacja z (replikowanego) stanu — działa też dla zdalnych graczy i bota.
 func _update_sprite() -> void:
 	_track_hit()
-	if is_on_floor() if not _is_remote else absf(velocity.y) < 5.0:
+	if _is_remote:
+		var top := _shell_hit()                                # zdalny gracz na grzbiecie wroga: stopy na pancerzu, nie na podłodze pod nim
+		_on_shell = float(top[0]) < 2.0 and (top[1] as Vector2).y < BodyClash.TOP
+	if _anim_grounded():
 		_c3_air_t = 0.0
 		_c3_jumped = false
 	else:
@@ -449,7 +453,7 @@ func _update_sprite() -> void:
 	if _spr.is_empty():
 		return
 	var body: AnimatedSprite2D = _spr[0]
-	var grounded := is_on_floor() if not _is_remote else absf(velocity.y) < 5.0
+	var grounded := _anim_grounded()
 	if absf(aim_dir.x) > 0.1:
 		_facing = signf(aim_dir.x)
 	elif absf(velocity.x) > 10.0:
@@ -513,7 +517,7 @@ static var _no_terrain := "--noterrain" in OS.get_cmdline_user_args()   ## poró
 ## Stan animacji postaci 3D z (replikowanego) stanu gracza: [anim, prędkość pozioma do kroku (px/s, ze znakiem)]; ustawia też `_facing`.
 ## Osobno od `_update_char3d`, żeby test headless (bez modelu) sprawdzał ten sam wybór — także u zdalnego gracza i bota.
 func _char_anim() -> Array:
-	var grounded := (is_on_floor() if not _is_remote else absf(velocity.y) < 5.0) or _stepping_down()
+	var grounded := _anim_grounded() or _stepping_down()
 	# pchanie: `velocity` po zderzeniu ze skrzynią jest zerowa, więc krok liczymy z tempa skrzyni (prop.gd PUSH_SPEED), a napór bez ruchu stoi
 	var pd := float(signi(push_state)) if not dead and grounded else 0.0
 	var vx := velocity.x
@@ -580,6 +584,8 @@ func _ground_below(dx: float, up: float, down: float) -> float:
 ## Sonda gruntu dla stóp modelu 3D (char3d.gd `terrain`): px w bok → px w górę względem stóp ciała albo NAN.
 ## U zdalnej postaci od widocznych stóp (`view_offset`): model staje tam, gdzie go widać, a nie w pozycji z ostatniej paczki.
 func _foot_probe(dx: float) -> float:
+	if _on_shell:
+		return view_offset.y
 	var g := _ground_below(dx + view_offset.x, FOOT_PROBE_UP - view_offset.y, FOOT_PROBE_DOWN + view_offset.y)
 	return g + view_offset.y if not is_nan(g) else NAN
 
@@ -615,7 +621,7 @@ func _mantle_h(grounded: bool) -> float:
 
 ## Postać 3D (dev): animacja z tego samego stanu co sprite'y, celowanie z aim_dir; broń trzymana IK-iem w obu dłoniach.
 func _update_char3d() -> void:
-	var grounded := (is_on_floor() if not _is_remote else absf(velocity.y) < 5.0) or _stepping_down()
+	var grounded := _anim_grounded() or _stepping_down()
 	var st := _char_anim()
 	var anim := String(st[0])
 	var vx := float(st[1])
@@ -1269,6 +1275,69 @@ func _push_props(delta: float) -> void:
 			b.push(dir)
 	_update_push_state(delta, dir)
 
+## Twarde ciało wroga (1.7.853, body_clash.gd; grupa „solid_bodies” — Łupacz): liczy to właściciel postaci, jak resztę ruchu. Gracz staje na
+## pancerzu jak na przeszkodzie i musi go przeskoczyć albo obejść. Kto napiera dłużej niż CLASH_PRESS s, powoli przeciska się obok — w niskim
+## wykopie nie da się skoczyć, a za plecami Łupacza jest jedyny unik przed ciosem. Spadając na grzbiet, zsuwa się z niego; w szybie, gdzie nie
+## ma dokąd, stoi na nim i może skoczyć. Kto już zachodzi na wroga (wyszedł spod stóp), jest wypychany w bok.
+const CLASH_TOUCH := 0.5             ## px: bliżej = styk
+const CLASH_PRESS := 0.25            ## s naporu, po których zaczyna się przeciskać: z CLASH_SQUEEZE za plecami jest po ok. 0,65 s, zamach trwa 0,79 s
+const CLASH_SQUEEZE := 42.0          ## px/s w przeciskaniu (bieg: SPEED 95)
+const CLASH_PUSH := 60.0             ## px/s: najszybsze wypychanie z zachodzenia…
+const CLASH_PUSH_K := 8.0            ## …i jego przyrost na każdy px
+const CLASH_SLIDE := 50.0            ## px/s zsuwania się z grzbietu
+var _clash_press := 0.0
+var _on_shell := false               ## stoi na grzbiecie wroga (zsuwa się albo nie ma dokąd): animacja jak na ziemi, nie spadanie
+
+## Najbliższe twarde ciało wroga: [odstęp px, kierunek od wroga do gracza, x wroga]; nikogo — [INF, ZERO, 0].
+func _shell_hit() -> Array:
+	var best := [INF, Vector2.ZERO, 0.0]
+	for n in get_tree().get_nodes_in_group("solid_bodies"):
+		if global_position.distance_squared_to(n.global_position) > 2304.0:           # 48 px
+			continue
+		var s: Array = n.solid_body()
+		if s.is_empty():
+			continue
+		var c := BodyClash.contact(s[0], s[1], s[2], BodyClash.player_rect(global_position))
+		if c[0] < best[0]:
+			best = [c[0], c[1], n.global_position.x]
+	return best
+
+func _clash(delta: float) -> void:
+	_on_shell = false
+	var hit := [INF, Vector2.ZERO, 0.0] if grabbed or pumping else _shell_hit()
+	var gap: float = hit[0]
+	var dir: Vector2 = hit[1]
+	var off: float = global_position.x - float(hit[2])
+	if gap > maxf(CLASH_TOUCH, velocity.length() * delta) or dir.y > 0.7:     # nikogo, albo wróg nad głową
+		_clash_press = maxf(0.0, _clash_press - delta)
+		return
+	if dir.y < BodyClash.TOP:
+		if velocity.y < 0.0:
+			return                                           # właśnie z niego skacze
+		velocity.y = minf(velocity.y, gap / delta) if gap > 0.0 else -minf(maxf(0.0, -gap - 1.0) * CLASH_PUSH_K, CLASH_PUSH)
+		_on_shell = true
+		_coyote = COYOTE_TIME
+		_air_time_accum = 0.0
+		_air_top_y = global_position.y
+		if absf(velocity.x) < CLASH_SLIDE:
+			var away := signf(off) if absf(off) > 0.5 else -_facing
+			# w szybie nie ma dokąd się zsunąć: stoi na nim, zamiast trzeć o ścianę
+			velocity.x = CLASH_SLIDE * away if not test_move(global_transform, Vector2(away * 6.0, 0.0)) else 0.0
+		return
+	var side := signf(dir.x) if dir.x != 0.0 else (1.0 if off >= 0.0 else -1.0)
+	if -velocity.x * side > 1.0:
+		if gap <= CLASH_TOUCH:
+			_clash_press += delta
+		# bieg kończy się dokładnie na pancerzu, nie w nim
+		velocity.x = -side * minf(-velocity.x * side, CLASH_SQUEEZE if _clash_press > CLASH_PRESS else maxf(0.0, gap) / delta)
+	else:
+		_clash_press = maxf(0.0, _clash_press - delta)
+		velocity.x = side * maxf(velocity.x * side, minf(maxf(0.0, -gap) * CLASH_PUSH_K, CLASH_PUSH))
+
+## Stoi na ziemi albo na grzbiecie wroga — dla animacji. Zdalny gracz: z replikowanej prędkości.
+func _anim_grounded() -> bool:
+	return (is_on_floor() or _on_shell) if not _is_remote else absf(velocity.y) < 5.0
+
 const PUSH_HOLD := 0.25              ## s: stan pchania trwa tyle po ostatnim styku (u klienta skrzynia z serwera odjeżdża skokami co 50 ms)
 const PUSH_MOVING := 12.0            ## px/s: szybciej (w stronę pchania) = rekwizyt jedzie, wolniej = sam napór
 var _push_dir := 0.0
@@ -1639,6 +1708,7 @@ func _local_brain(delta: float) -> void:
 		_air_top_y = minf(_air_top_y, global_position.y)
 	_was_on_floor = is_on_floor()
 
+	_clash(delta)
 	move_and_slide()
 	_push_props(delta)
 	_update_footsteps()
@@ -2721,6 +2791,7 @@ func _bot_brain(delta: float) -> void:
 	elif _bot_wants_jump or (not has_path and not on_deck and not crouching and ((absf(dx) > 6.0 and is_on_wall()) or (dy < -24.0 and absf(dx) < 70.0))):
 		velocity.y = JUMP_VELOCITY
 	_bot_wants_jump = false
+	_clash(delta)
 	move_and_slide()
 	_push_props(delta)
 

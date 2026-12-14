@@ -576,6 +576,13 @@ var _dig_n := 0                              ## licznik ciosów (reszta z 16): k
 var _dig_every := 1.0 / 3.0                  ## s między ciosami (enemy_mole.gd DIG_EVERY)
 var _dig_pitch := 0.0                        ## rad: wygładzony przechył do osi tunelu
 var _dig_shown := false                      ## w poprzedniej klatce kopał (przechył z ciągłego kierunku) — nowy tunel zaczyna bez wygładzania
+var _cling := false                          ## trzyma się ściany stromego tunelu bez kopania (enemy_mole.gd Dig.CLING): poza osi tunelu, klip spoczynku
+var _strike := Vector2.ZERO                  ## kierunek ciosu względem zwrotu modelu (enemy_mole.gd `strike_dir`; ZERO — nie bije)
+var _strike_gap := INF                       ## px od bryły do ciała gracza
+var _strike_out := 0.0                       ## px wypadu w tym ciosie
+var _surf := Vector2.ZERO                    ## styczna powierzchni pod ciałem w wyrobisku (enemy_mole.gd `surf_dir`; ZERO — poza strefą)
+var _dig_floor := -1.0                       ## px od środka ciała do ściany tunelu pod brzuchem (enemy_mole.gd `dig_floor`; −1 — brak)
+var _dig_sink := 0.0                         ## px: wygładzone zsunięcie modelu ku ścianie pod brzuchem
 const GRAB_LOWER := 7.0                      ## px: o tyle model siedzi w dołku przy chwycie
 var _ball_sp := 0                            ## Łupacz (L4): faza kuli w poprzedniej klatce — początek zwijania i leżenia liczony od zmiany
 var _ball_t0 := 0.0
@@ -633,6 +640,11 @@ func motion_context(info: Dictionary) -> void:
 		_dig_age = float(info.get("dig_stroke", 99.0))
 		_dig_n = int(info.get("dig_n", 0))
 		_dig_every = float(info.get("dig_every", 1.0 / 3.0))
+		_dig_floor = float(info.get("dig_floor", -1.0))
+		_cling = bool(info.get("cling", false))
+		_surf = info.get("surf", Vector2.ZERO)
+		_strike = info.get("strike", Vector2.ZERO)
+		_strike_gap = float(info.get("clash_gap", INF))
 	_vein_face = float(info.get("face", 0.0))
 	_drag_to = float(info.get("drag_to", 0.0))
 	_rest_ok = bool(info.get("rest", false))
@@ -2667,6 +2679,10 @@ const BURROW_DIG_TILT := [0.0, 0.0, 0.24, -0.22, -0.42, 0.75]
 const DIG_PITCH_MAX := Vector2(-1.15, 1.25)  ## rad: najmocniej w dół / w górę (szyb: prawie pionowo, łapy przy ścianach)
 const DIG_PITCH_RATE := 9.0                  ## 1/s: wygładzanie przechyłu
 const DIG_MID_PX := 5.0
+## Stopy na ścianie pod brzuchem: model zsuwa się wzdłuż swojej osi „w dół” o (odległość do ściany − DIG_MID_PX), najwyżej DIG_SINK_MAX px —
+## w szybie i na skosie kopie leżąc na ścianie tunelu, a nie zawieszony na jego osi (do 1.7.852 ~4 px nad skałą od 45°).
+const DIG_SINK_MAX := 6.0
+const DIG_SINK_RATE := 10.0                  ## 1/s: wygładzanie (ściana z pikseli strefy ma schodki)
 const DIG_RAKE := [0.42, 0.92]               ## część cyklu klipu `dig`, w której łapa zaczyna grabić (rig_lupacz.py DIG_PAW)
 ## Oprawa ciosu (§4b): po ciosie tylne łapy pchają ciało do przodu wzdłuż osi (DIG_SURGE px w DIG_SURGE_T s), grzbiet garbi się i prostuje
 ## (przeniesienie ciężaru na przód), łeb wbija się w czoło, uda idą w tył, a lampa na grzbiecie szarpie się z ruchem grzbietu i przygasa.
@@ -2705,18 +2721,22 @@ func _pose_burrower(anim: String) -> void:
 		clip = "attack"
 		# Nawet gdy kolejny pakiet spóźni się o klatkę, kontakt zaczyna dopiero zdarzenie serwera.
 		t = EnemyDefs.Mole.CONTACT * clampf(1.0 - _motion_remaining / _motion_duration, 0.0, 0.999)
-	elif _sp < 0 and _qhas("dig"):
+	elif _sp < 0 and not _cling and _qhas("dig"):
 		clip = "dig"
 		t = _dig_pose()
 	elif anim == "walk" or anim == "run":
 		clip = "walk"
 		t = fposmod(_phase / TAU, 1.0) * _qlen(clip)
-	if clip != "dig":
-		_dig_shown = false
+	if clip == "attack" and _strike != Vector2.ZERO and not _grab_hold:
+		_strike_lean(t)
+	elif clip != "dig":
+		_rest_lean(clip)
 	_ap.assigned_animation = clip
 	_ap.seek(t, true)
 	if clip == "dig" and _dig_dir != Vector2.ZERO:
 		_dig_body()
+	elif clip == "attack":
+		_strike_tail()
 	_burrow_hit()
 
 ## Przechył i czas klipu `dig`: z kierunku tunelu (ciągły kąt, wygładzony, wokół środka ciała) albo ze starego kodu `_sp`; pchnięcie po ciosie
@@ -2725,15 +2745,76 @@ func _dig_pose() -> float:
 	if _dig_dir == Vector2.ZERO:
 		_tilt.basis = Basis(Vector3.BACK, float(BURROW_DIG_TILT[clampi(-_sp, 0, BURROW_DIG_TILT.size() - 1)]))
 		return fmod(_t, _qlen("dig"))
-	var want := clampf(atan2(-_dig_dir.y, absf(_dig_dir.x)), DIG_PITCH_MAX.x, DIG_PITCH_MAX.y)
+	_lean_to(_dig_dir, DIG_PITCH_MAX, dig_surge(_dig_age) * DIG_SURGE)
+	var rake: float = DIG_RAKE[_dig_n & 1]
+	return fposmod(rake + 0.5 * _dig_age / maxf(_dig_every, 0.05), 1.0) * _qlen("dig")
+
+## Spoczynek, chód i cios w wyrobisku: ten sam przechył i zsunięcie co w kopaniu, wg ściany, której się trzyma, albo powierzchni pod ciałem —
+## do 1.7.851 po ostatnim ciosie model wracał do poziomu i wisiał w skośnym tunelu. W ciosie staje dęba, więc pochyla się mniej.
+const ATTACK_PITCH_MAX := Vector2(-0.7, 0.7)
+const GRIP_STEEP := 0.8                     ## |y| osi od ok. 53°: tu może tylko wisieć na pazurach, nie stać
+func _rest_lean(clip: String) -> void:
+	var dir := _dig_dir if _cling else _surf
+	if dir == Vector2.ZERO or clip == "emerge" or _grab_hold:
+		_dig_shown = false
+		return
+	# cios ze zbocza: klip sam staje dęba, więc przechył najwyżej ATTACK_PITCH_MAX; na ścianie szybu (chwyt pazurów) — pełny, cios idzie w górę
+	_lean_to(dir, ATTACK_PITCH_MAX if clip == "attack" and absf(dir.normalized().y) < GRIP_STEEP else DIG_PITCH_MAX, 0.0)
+
+## Cios (1.7.853): ciało idzie tam, gdzie serwer sprawdza łapę (enemy_mole.gd `strike_dir`). W zamachu model staje dęba, więc pochyla się
+## najwyżej o ATTACK_PITCH_MAX (na ścianie szybu jak w kopaniu), a od STRIKE_AIM_T części zamachu wychyla się w kierunku ciosu. W klatkach
+## uderzenia wypada naprzód o tyle, ile brakuje łapie do ciała gracza — w pustkę o cały STRIKE_LUNGE — i wraca w trakcie podparcia.
+const STRIKE_AIM_T := 0.55
+const STRIKE_OUT := 0.16                    ## s przed klatką kontaktu: początek wypadu
+const STRIKE_IN := 0.34                     ## s po niej: powrót
+const STRIKE_HOLD := 0.05                   ## s zatrzymania łapy w ciele
+const STRIKE_TOUCH := 1.5                   ## px: o tyle łapa wchodzi w widoczne ciało gracza
+func _strike_lean(t: float) -> void:
+	var hit: float = EnemyDefs.Mole.CONTACT
+	var limit := DIG_PITCH_MAX if absf(_strike.y) >= GRIP_STEEP else ATTACK_PITCH_MAX
+	if t >= hit * STRIKE_AIM_T:
+		limit = EnemyDefs.Mole.STRIKE_PITCH
+	var past: float = EnemyDefs.Mole.STRIKE_PAW - EnemyDefs.Mole.SOLID_AXIS - EnemyDefs.Mole.SOLID_R     # px łapy za bryłą ciała
+	var want := clampf(_strike_gap - past + EnemyDefs.Mole.STRIKE_SKIN + STRIKE_TOUCH, 0.0, EnemyDefs.Mole.STRIKE_LUNGE)
+	if t <= hit - STRIKE_OUT:
+		_strike_out = want
+	elif t <= hit + 0.001:
+		_strike_out = maxf(_strike_out, want)      # gracz odskoczył w ostatniej chwili: łapa sięga po niego do końca
+	var k := smoothstep(hit - STRIKE_OUT, hit, t) if t < hit else 1.0 - smoothstep(STRIKE_HOLD, STRIKE_IN, t - hit)
+	if t > hit + STRIKE_IN * 0.5 and absf(_strike.y) < GRIP_STEEP:
+		_lean_to(_surf if _surf != Vector2.ZERO else Vector2.RIGHT, DIG_PITCH_MAX, k * _strike_out)      # wraca na podłoże przed końcem podparcia
+		return
+	_lean_to(_strike, limit, k * _strike_out, true)
+
+## Cios w górę z podłoża: ogon zostaje przy nim, zamiast wbijać się w skałę z przechyłem reszty ciała.
+func _strike_tail() -> void:
+	if _strike == Vector2.ZERO or not _dig_shown:
+		return
+	var ground := clampf(atan2(-_surf.y, absf(_surf.x)), DIG_PITCH_MAX.x, DIG_PITCH_MAX.y) if _surf != Vector2.ZERO else 0.0
+	var over := _dig_pitch - ground
+	if over <= 0.02:
+		return
+	_burrow_rig()
+	if _burrow_bones[3] >= 0:
+		_rot_world(_burrow_bones[3], Vector3.BACK, -over)
+
+func _burrow_rig() -> void:
+	if _burrow_bones.is_empty():
+		for n in ["Spine", "Chest", "Head", "Tail"]:
+			_burrow_bones.append(_sk.find_bone(n))
+
+## Model wzdłuż `dir` (oś tunelu albo powierzchnia) wokół środka ciała, zsunięty ku skale pod brzuchem; `push` px w przód wzdłuż osi.
+## `signed` — `dir` liczone od zwrotu modelu (cios): x < 0 to cel nad nim, po stronie grzbietu.
+func _lean_to(dir: Vector2, limit: Vector2, push: float, signed := false) -> void:
+	var want := clampf(atan2(-dir.y, dir.x if signed else absf(dir.x)), limit.x, limit.y)
 	_dig_pitch = lerpf(_dig_pitch, want, 1.0 - exp(-DIG_PITCH_RATE * _pose_dt)) if _dig_shown else want
+	var sink := clampf(_dig_floor - DIG_MID_PX, 0.0, DIG_SINK_MAX) if _dig_floor >= 0.0 else 0.0
+	_dig_sink = lerpf(_dig_sink, sink, 1.0 - exp(-DIG_SINK_RATE * _pose_dt)) if _dig_shown else sink
 	_dig_shown = true
 	var b := Basis(Vector3.BACK, _dig_pitch)
 	var mid := Vector3(0.0, DIG_MID_PX * PX, 0.0)
 	_tilt.basis = b
-	_tilt.position = mid - b * mid + b * Vector3(dig_surge(_dig_age) * DIG_SURGE * PX, 0.0, 0.0)
-	var rake: float = DIG_RAKE[_dig_n & 1]
-	return fposmod(rake + 0.5 * _dig_age / maxf(_dig_every, 0.05), 1.0) * _qlen("dig")
+	_tilt.position = mid - b * mid + b * Vector3(push * PX, -_dig_sink * PX, 0.0)
 
 ## Pchnięcie po ciosie (0..1..0 w DIG_SURGE_T s): szybki wyrzut i wolniejszy powrót, jak odbicie tylnymi łapami.
 static func dig_surge(age: float) -> float:
@@ -2744,9 +2825,7 @@ static func dig_surge(age: float) -> float:
 
 ## Ciało przy ciosie (po klipie): garb grzbietu i przeniesienie ciężaru, łeb w czoło tunelu, uda w tył przy pchnięciu.
 func _dig_body() -> void:
-	if _burrow_bones.is_empty():
-		for n in ["Spine", "Chest", "Head", "Tail"]:
-			_burrow_bones.append(_sk.find_bone(n))
+	_burrow_rig()
 	var k := dig_surge(_dig_age)
 	var hit := exp(-_dig_age * 14.0) if _dig_age >= 0.0 else 0.0           # chwila ciosu: łeb i barki w czoło
 	if _burrow_bones[0] >= 0 and _burrow_bones[1] >= 0:
@@ -2779,9 +2858,7 @@ func _burrow_hit() -> void:
 	var r := Basis(Vector3.BACK, lean)
 	_tilt.basis = r * _tilt.basis
 	_tilt.position = r * (_tilt.position - c) + c + Vector3(-_hr_x.w * BURROW_HIT.w * _scale, 0.0, 0.0)
-	if _burrow_bones.is_empty():
-		for n in ["Spine", "Chest", "Head", "Tail"]:
-			_burrow_bones.append(_sk.find_bone(n))
+	_burrow_rig()
 	if lean > 0.0 and _burrow_bones[3] >= 0:
 		_rot_world(_burrow_bones[3], Vector3.BACK, -lean)             # ogon za osią przechyłu zostaje poziomo, nie wchodzi w podłogę
 	var hunch := absf(_hr_x.y) * BURROW_HIT.y

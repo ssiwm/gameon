@@ -632,6 +632,7 @@ func _tick_server(delta: float) -> void:
 		_return_home(speed, delta)
 
 	_headroom_guard(delta)
+	_beh.before_slide(delta)
 	_apply_gravity(delta)
 	_slide()
 	_beh.after_slide()
@@ -1406,6 +1407,10 @@ func _in_reach(pp: Node2D, slack: float) -> bool:
 	return absf(pp.global_position.x - global_position.x) <= reach \
 		and absf(pp.global_position.y - global_position.y) <= 18.0
 
+## Twarda bryła dla graczy (`player.gd _clash`, grupa „solid_bodies”).
+func solid_body() -> Array:
+	return _beh.solid_body()
+
 ## Ściana między wrogiem a celem na tym samym poziomie (cios z bliska nie przechodzi przez mur, kratkę ani ramę okna; dym go nie chroni, więc to
 ## nie `_clear_line`). Przy różnicy poziomów nie sprawdzamy: poziomy promień trafiałby w bok stopnia, na którym stoi cel.
 func _wall_between(pp: Node2D) -> bool:
@@ -1418,7 +1423,7 @@ func _wall_between(pp: Node2D) -> bool:
 func _try_begin_attack(target: Node2D) -> void:
 	if _cd > 0.0 or _windup > 0.0 or not _beh.may_attack():
 		return
-	if _in_reach(target, 0.0) and not _wall_between(target):
+	if _beh.reaches(target, _in_reach(target, 0.0)) and not _wall_between(target):
 		if _def.get("frontal", false):
 			var dx := target.global_position.x - global_position.x
 			if absf(dx) > 0.1:
@@ -1428,6 +1433,7 @@ func _try_begin_attack(target: Node2D) -> void:
 		_windup_duration = _windup
 		_windup_target = target
 		winding = true
+		_beh.begin_attack(target)
 
 func _resolve_attack() -> void:
 	winding = false
