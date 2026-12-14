@@ -381,6 +381,9 @@ Wynik E3 (1.7.857): `overshoot` jest asercją (`POLISH_ENFORCE`), szwy Łupacza 
 - [ ] ~~**Łupacz:** `SPEC.lupacz.cycle` z drogi łapy klipu `walk` w `rig_lupacz.py` (dziś 0,38 s daje 65% poślizgu).~~
   **Wyłączony z E4 decyzją autora (14.12.2026):** Łupacz dostaje nowy model w osobnym PR; krok i poślizg (0,65) zostają
   w audycie tylko jako raport (`SLIP_REPORT_ONLY`), kalibracja razem z nowym modelem. Dotyczy też ORM Łupacza w E6.
+  **Wynik z modelem v3 (1.7.861):** klip `walk` to kłus (`rig_lupacz.py` `VARIANTS['predator']['walk']`: podpora 45% cyklu, krok 1,2,
+  przednia łapa 5 cm bliżej barku, `lift` 1), `SPEC.lupacz.cycle` 0,33 s — 0,06 przy 30 px/s i 3,03 Hz (przy 0,18 s z v3 było 0,08,
+  ale 5,56 Hz, w zrywie 13 Hz). `SLIP_REPORT_ONLY` jest pusty. ORM v3 ma wypieczone AO, więc E6 nadal pomija Łupacza w wypieku.
 - [x] **Rzeźnik:** 0,17 przy 60 px/s (E0, lewa stopa) — `cycle` klipu `human` tak, by zejść ≤ 0,15.
 - [x] **Trzosek:** zwalnianie kotwic `_foot_locks` przy przejściu stęp ↔ galop — bez skoków > 5 cm (dziś 35–37 cm).
 

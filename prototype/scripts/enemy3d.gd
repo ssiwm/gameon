@@ -57,9 +57,10 @@ const SPEC := {
 	# świeci, dopóki płyta zadu (bit 2 maski `shell`) jest cała.
 	# `ball` (L4): środek (x, y) i promień kłębka z ostatniej klatki klipu `curl` w metrach modelu (rig_lupacz.py „predator”, obwiednia siatki) —
 	# wokół niego model obraca się w toczeniu; `belly_y`: połowa wysokości grzbietu — oś, wokół której przewraca się na plecy po zderzeniu.
-	# Krok v3: 0,267 m ruchu łapy w podporze (61% cyklu) przy 30 px/s, czyli 0,18 s na cykl.
+	# Krok v3 (1.7.861): kłus z `rig_lupacz.py` — 0,364 m ruchu łapy w podporze (45% cyklu), czyli 0,81 m drogi ciała na cykl: 0,33 s przy
+	# 30 px/s (3,0 Hz, poślizg w podporze 0,06), w zrywie 70 px/s 7,1 Hz. Do 1.7.860 krok 0,267 m w 61% cyklu i 0,18 s (5,6 / 13 Hz).
 	"lupacz": {"fit": ["length", EnemyDefs.Mole.LENGTH_PX], "quad": true, "clips": true, "burrow_clips": true,
-		"cycle": 0.18, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0)},
+		"cycle": 0.33, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0)},
 		"ball": Vector3(0.063, 0.555, 0.560), "belly_y": 0.49},
 	# Chód z kodu (`gait: heavy`, `_heavy_gait`): ciężki, kołyszący krok goryli z wymachem długich rąk. Klip `zombie` dawał drobny
 	# krok na palcach z głową opuszczoną pod barki (krótkie nogi Wołka). Cykl 0.62 s: podpora przesuwa stopę z prędkością ciała z DEFS.

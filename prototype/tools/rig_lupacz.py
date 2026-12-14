@@ -75,6 +75,11 @@ VARIANTS = {
         'limb': {'lateral': (.14,.22), 'low': (.52,.72), 'x_in': (-.32,-.22), 'x_out': (.78,.90), 'hind_x': (.04,.12), 'front_x': (.16,.26),
                  'sole_z': (.12,.18), 'shell_fade': .10, 'split_k': 8},
         'reach': .85, 'stride': .88, 'plates': True, 'keep_pbr': True,
+        # Chód v3 to kłus (1.7.861): podpora 45% cyklu zamiast 61%, krok 1,2 zamiast 0,88 i przednia łapa stawiana 5 cm bliżej barku
+        # (bez tego wyprost łapy 1,03 — cel poza zasięgiem, z przesunięciem 0,98 jak w dawnym chodzie). `lift` 1: łapa od razu odrywa się
+        # od podłoża; przy s² przez pierwsze ~12% przenoszenia sunęła w przód niżej niż 2 cm, co test liczył jako poślizg w podporze (0,13).
+        # Do 1.7.860 krok 0,27 m w 61% cyklu wymagał cyklu 0,18 s: 5,6 Hz przy 30 px/s i 13 Hz w zrywie (`enemy3d.gd` SPEC `cycle`).
+        'walk': {'stance': .45, 'stride': 1.2, 'front_x': -.06, 'lift': 1.0},
         # Pancerz z brył węgla i hełmu: podział geometryczny nad pasem żeber i barków (zad+lampa | środkowe głazy | hełm+kark).
         'shell': {'mode': 'geom', 'x': (-.44, .67), 'split': (-.07, .29),
                   'rear_z': .60, 'mid_z': .68, 'front_z': .82, 'front_y': .30},
@@ -361,6 +366,9 @@ for index,weights in final.items():
 # Dopasowanie dwukościowe trzyma palce na podłożu w podporze i zachowuje długość łapy.
 rest = {k:skel.bones[k].matrix_local.copy() for k in parts}
 ident = Matrix.Identity(4)
+REACH = {}                                            # (klip, kość) → największy wyprost łapy: odległość celu / długość łapy
+BAKING = ['']                                         # klip w trakcie wypieku
+
 def solve_leg(out, chain, points, target, toe_angle, toe_yaw):
     upper,lower,paw=chain
     p0,p1,p2,_=points
@@ -369,6 +377,8 @@ def solve_leg(out, chain, points, target, toe_angle, toe_yaw):
     axis=(target-start).normalized()
     l1=(p1-p0).length
     l2=(p2-p1).length
+    key=(BAKING[0],upper)
+    REACH[key]=max(REACH.get(key,0.0),(target-start).length/(l1+l2))   # > 0,999: cel poza zasięgiem, stopa nie dosięga ziemi
     length=max(abs(l1-l2)+1e-5,min((target-start).length,l1+l2-.001))
     foot=start+axis*length
     along=(l1*l1-l2*l2+length*length)/(2*length)
@@ -383,15 +393,15 @@ def solve_leg(out, chain, points, target, toe_angle, toe_yaw):
     out[paw]=angles(toe_angle,toe_yaw) @ rest[paw].to_quaternion().to_matrix().to_4x4()
     out[paw].translation=foot
 
-def gait(t,offset):
+def gait(t,offset,stance=.61,stride=None,lift=2.0):
     phase=(t+offset)%1.0
-    stance=.61
-    extent=.175*V['stride']
+    stride=V['stride'] if stride is None else stride
+    extent=.175*stride
     if phase < stance:
         return extent-2*extent*phase/stance,0.0,0.0,0.0
     f=(phase-stance)/(1-stance)
     s=math.sin(math.pi*f)
-    return -extent+2*extent*ease(f),.118*V['stride']*s*s,.047*V['stride']*s,(-15*math.sin(TAU*f))
+    return -extent+2*extent*ease(f),.118*stride*s**lift,.047*stride*s,(-15*math.sin(TAU*f))
 
 ATTACK_FRAMES = 32
 # Klatka, następnie przesunięcie bioder (x, y, z), pochylenie bioder,
@@ -560,8 +570,11 @@ def build_pose(action,t):
         fx=fy=fz=toe=toe_yaw=0.0
         if action=='walk':
             offset=(0.0 if sign<0 else .5) if front else (.58 if sign<0 else .08)
-            fx,fz,fy,toe=gait(t,offset)
-            if not front:
+            walk=V.get('walk',{})
+            fx,fz,fy,toe=gait(t,offset,walk.get('stance',.61),walk.get('stride'),walk.get('lift',2.0))
+            if front:
+                fx+=walk.get('front_x',0.0)
+            else:
                 fz*=.76
                 fy*=.55
         elif action=='attack':
@@ -614,6 +627,7 @@ scene=bpy.context.scene
 scene.render.fps=FPS
 arm.animation_data_create()
 for clip, duration in [('idle',72),('walk',24),('emerge',48),('attack',ATTACK_FRAMES),('dig',DIG_FRAMES),('curl',CURL_FRAMES),('belly_up',BELLY_FRAMES)]:
+    BAKING[0]=clip
     action=bpy.data.actions.new(clip)
     arm.animation_data.action=action
     last={}
@@ -636,6 +650,9 @@ for clip, duration in [('idle',72),('walk',24),('emerge',48),('attack',ATTACK_FR
     strip=track.strips.new(clip,0,action)
     strip.name=clip
     track.mute=True
+BAKING[0]=''
+for clip in ('walk','attack','dig'):
+    print('REACH '+clip+':', ' '.join(f"{bone}={value:.3f}" for (c,bone),value in sorted(REACH.items()) if c==clip and bone.endswith('.L')))
 arm.animation_data.action=None
 for pb in arm.pose.bones:
     pb.matrix_basis=Matrix.Identity(4)
