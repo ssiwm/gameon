@@ -166,7 +166,9 @@ groups = {name:body.vertex_groups.new(name=name) for name in parts if name!='Roo
 axis_keys = V['axis']
 
 def coincident_groups(mesh):
-    """Grupy współpołożonych wierzchołków (szwy UV z importu glTF). Tolerancja 1e-6 rozmiaru siatki."""
+    """Grupy współpołożonych wierzchołków. Import glTF nie scala szwów UV (każdy bliźniak ma własne krawędzie), tolerancja jak
+    w `enemy_mesh_repair.weld_seams`: 1e-6 rozmiaru siatki. Topologii nie zmieniamy — `weld_seams` przed podziałem na płyty
+    przesunąłby granice `Plate0..2` i maski pancerza."""
     import numpy as np
     co = np.array([v.co[:] for v in mesh.vertices])
     tolerance = max(float(np.ptp(co, axis=0).max()) * 1e-6, 1e-9)
@@ -177,6 +179,8 @@ def coincident_groups(mesh):
             found.setdefault(int(key), []).append(index)
     return list(found.values())
 
+# Bliźniaki szwów UV (ENEMY_POLISH_PLAN.md E3, 1.7.857): do 1.7.856 `shell_dist` rozchodził się po krawędziach osobno dla każdego
+# bliźniaka, więc dostawały różne wagi łap i szwy `Body` rozjeżdżały się w ruchu (124 szwy > 1 mm, do 118 mm w kontakcie ciosu).
 twins = coincident_groups(body.data)
 print('SEAM twin groups:', len(twins))
 
@@ -269,7 +273,8 @@ shell_dist = None
 if 'shell_fade' in L and shell_vertices:
     # Odległość po krawędziach siatki od skorupy (jednostki źródła): skóra tuż pod krawędzią płyt idzie z tułowiem jak skorupa, a łapa
     # przejmuje ją dopiero w `shell_fade` — do 1.7.851 krawędź skorupy nad ramieniem graniczyła ze skórą ramienia i w chodzie
-    # rozciągała się z 8 do ponad 100 mm (bark za przednią łapą), w kopaniu do 160 mm.
+    # rozciągała się z 8 do ponad 100 mm (bark za przednią łapą), w kopaniu do 160 mm. Bliźniaki szwów łączą krawędzie zerowej
+    # długości, więc odległość przechodzi przez szew.
     import numpy as np
     co = np.array([v.co[:] for v in body.data.vertices]) / UNIT
     ed = np.array([e.vertices[:] for e in body.data.edges])

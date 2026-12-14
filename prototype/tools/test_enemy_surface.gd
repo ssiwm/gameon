@@ -7,7 +7,7 @@ const Enemy := preload("res://scripts/enemy3d.gd")
 ## (`_skin_gap`), wagi i dolne nogi sprawdzane jak u Wołka.
 const BUDGET := {"wolek": 0, "rzeznik": -1}
 const TRIANGLES := {"wolek": [35000, 40000], "rzeznik": [30000, 40000]}
-## Szwy `Body` Łupacza (`_lupacz_seams`): od przebudowy v3 (1.7.855) bliźniaki szwów mają uśrednione wagi (`rig_lupacz.py`), więc asercja ≤ 1 mm.
+## Szwy `Body` Łupacza (`_lupacz_seams`): do etapu E3 ENEMY_POLISH_PLAN.md tylko raport, od E3 (1.7.857) asercja ≤ 1 mm (także model v3, 1.7.861).
 const LUPACZ_SEAMS_ENFORCE := true
 var failures := 0
 var report: Dictionary = {}
@@ -133,8 +133,8 @@ func _skin_gap(mi: MeshInstance3D, seams: Array) -> float:
 	return maximum
 
 ## Szwy UV `Body` Łupacza (ENEMY_POLISH_PLAN.md E3): import glTF w `rig_lupacz.py` zostawia zdublowane wierzchołki szwów, a `shell_dist`
-## rozchodzi się po krawędziach siatki, więc bliźniaki dostają różne wagi łap i rozjeżdżają się w ruchu (do ~118 mm w kontakcie).
-## Do E3 tylko raport (`TODO enemy surface`, bez FAIL); E3 przestawia `LUPACZ_SEAMS_ENFORCE` i od tej chwili to asercja ≤ 1 mm.
+## rozchodził się po krawędziach siatki, więc bliźniaki dostawały różne wagi łap i rozjeżdżały się w ruchu (do ~118 mm w kontakcie).
+## Od E3 (1.7.857) bliźniaki łączą krawędzie zerowej długości i mają uśrednione wagi; `LUPACZ_SEAMS_ENFORCE` robi z pomiaru asercję ≤ 1 mm.
 func _lupacz_seams() -> void:
 	var e := Enemy.new()
 	root.add_child(e)

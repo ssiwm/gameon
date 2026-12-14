@@ -25,65 +25,71 @@ const KEYS := {
 		[0.84,{"lean": 3.0,"drop": 0.02,"shift": 0.005,"claw": 0.25,"hR": Vector3(0.35,1.02,1.04),"hL": Vector3(0.32,1.02,-1.04),"wristR": 0.0,"wristL": 0.0,"fR": Vector3(0.02,0.0,0.0)}]],
 	"cleave": [[-1.0,{"lean": 2.0,"drop": 0.01,"shift": 0.0,"sway": 0.0,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.09,0.88,0.72),"hL": Vector3(0.16,0.89,-0.72)}],
 		[-0.68,{"lean": -3.0,"drop": 0.04,"shift": -0.04,"sway": 0.015,"pelvis_yaw": -5.0,"chest_yaw": -12.0,"hR": Vector3(-0.10,1.48,0.79),"hL": Vector3(0.22,1.10,-0.71),"wristR": -65.0,"wristL": 8.0}],
-		[-0.25,{"lean": -6.0,"drop": 0.01,"shift": -0.035,"pelvis_yaw": -7.0,"chest_yaw": -18.0,"hR": Vector3(0.15,2.30,0.47),"hL": Vector3(0.32,1.20,-0.68),"wristR": -155.0,"wristL": 12.0}],
-		[-0.10,{"lean": 5.0,"shift": 0.03,"pelvis_yaw": 3.0,"chest_yaw": 1.0,"hR": Vector3(0.58,1.95,0.44),"hL": Vector3(0.27,1.13,-0.73),"wristR": -25.0}],
+		[-0.25,{"lean": -6.0,"drop": 0.01,"shift": -0.035,"pelvis_yaw": -7.0,"chest_yaw": -18.0,"hR": Vector3(0.15,2.26,0.60),"hL": Vector3(0.32,1.20,-0.68),"wristR": -155.0,"wristL": 12.0}],
+		[-0.10,{"lean": 5.0,"shift": 0.03,"pelvis_yaw": 3.0,"chest_yaw": 1.0,"hR": Vector3(0.58,1.95,0.53),"hL": Vector3(0.27,1.13,-0.73),"wristR": -25.0}],
 		[0.0,{"lean": 17.0,"drop": 0.065,"shift": 0.09,"sway": -0.015,"pelvis_yaw": 7.0,"chest_yaw": 12.0,"hR": Vector3(1.07,1.18,0.44),"hL": Vector3(0.16,1.05,-0.76),"wristR": 72.0,"wristL": -8.0}],
 		[0.14,{"lean": 22.0,"drop": 0.085,"shift": 0.10,"pelvis_yaw": 8.0,"chest_yaw": 15.0,"hR": Vector3(0.90,0.84,0.49),"hL": Vector3(0.12,0.97,-0.76),"wristR": 28.0}],
 		[0.48,{"lean": 12.0,"drop": 0.045,"shift": 0.04,"pelvis_yaw": 4.0,"chest_yaw": 6.0,"hR": Vector3(0.35,0.88,0.67),"hL": Vector3(0.15,0.90,-0.72),"wristR": 8.0,"wristL": 0.0}],
 		[0.84,{"lean": 3.0,"drop": 0.015,"shift": 0.004,"sway": 0.0,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"hR": Vector3(0.11,0.88,0.72),"hL": Vector3(0.16,0.89,-0.72),"wristR": 1.0}]],
 	"claw": [[-1.0,{"lean": 4.0,"hR": Vector3(0.08,0.85,0.44),"hL": Vector3(0.22,0.85,-0.44)}],
-		[-0.40,{"lean": 1.0,"drop": 0.03,"hR": Vector3(-0.20,1.48,0.62),"hL": Vector3(0.38,1.15,-0.38)}],
-		[0.0,{"lean": 15.0,"drop": 0.08,"hR": Vector3(0.88,1.22,0.18),"hL": Vector3(0.56,1.08,-0.34),"fR": Vector3(0.15,0,0),"fL": Vector3(-0.10,0,0)}],
-		[0.18,{"lean": 19.0,"hR": Vector3(0.70,1.10,-0.04)}], [0.70,{"lean": 7.0,"drop": 0.03,"hR": Vector3(0.25,0.96,0.34)}]],
+		[-0.40,{"pelvis_yaw": 8.0,"chest_yaw": -22.0,"wristR": -32.0,"wristL": 7.0,"claw": -0.35,"lean": 1.0,"drop": 0.03,"hR": Vector3(-0.27,1.89,0.71),"hL": Vector3(0.26,0.99,-0.48)}],
+		[0.0,{"pelvis_yaw": -6.0,"chest_yaw": 19.0,"wristR": 24.0,"wristL": -8.0,"claw": -0.12,"lean": 15.0,"drop": 0.08,"hR": Vector3(0.98,1.06,0.10),"hL": Vector3(0.56,1.08,-0.34),"fR": Vector3(0.15,0,0),"fL": Vector3(-0.10,0,0)}],
+		[0.18,{"pelvis_yaw": -8.0,"chest_yaw": 20.0,"wristR": 31.0,"wristL": -6.0,"claw": 0.62,"lean": 19.0,"hR": Vector3(0.74,0.83,-0.08)}], [0.70,{"pelvis_yaw": 0.0,"chest_yaw": 3.0,"wristR": 4.0,"wristL": 0.0,"claw": 0.2,"lean": 7.0,"drop": 0.03,"hR": Vector3(0.25,0.96,0.34)}]],
 	"grab": [[-1.0,{"lean": 4.0,"drop": 0.02,"hR": Vector3(0.12,0.82,0.38),"hL": Vector3(0.12,0.82,-0.38)}],
-		[-0.45,{"lean": 2.0,"hR": Vector3(0.58,1.35,0.38),"hL": Vector3(0.58,1.35,-0.38)}],
-		[0.0,{"lean": 12.0,"drop": 0.08,"hR": Vector3(1.02,1.28,0.20),"hL": Vector3(1.02,1.28,-0.20),"fR": Vector3(0.18,0,0),"fL": Vector3(-0.10,0,0)}],
-		[0.22,{"lean": 10.0,"hR": Vector3(0.88,1.24,0.13),"hL": Vector3(0.88,1.24,-0.13)}],
-		[0.67,{"lean": 5.0,"drop": 0.03,"hR": Vector3(0.38,1.02,0.32),"hL": Vector3(0.38,1.02,-0.32)}]],
+		[-0.45,{"pelvis_yaw": 4.0,"chest_yaw": -9.0,"wristR": -24.0,"wristL": -20.0,"claw": -0.35,"lean": -5.0,"hR": Vector3(0.32,1.92,0.72),"hL": Vector3(0.25,1.88,-0.72)}],
+		[-0.26,{"pelvis_yaw": 3.0,"chest_yaw": -6.0,"wristR": -19.0,"wristL": -16.0,"claw": -0.35,"lean": -4.0,"hR": Vector3(0.50,1.88,0.67),"hL": Vector3(0.43,1.84,-0.67)}],
+		[0.0,{"pelvis_yaw": -2.0,"chest_yaw": 6.0,"wristR": 12.0,"wristL": 12.0,"claw": 0.12,"lean": 12.0,"drop": 0.08,"hR": Vector3(1.02,1.28,0.20),"hL": Vector3(1.02,1.28,-0.20),"fR": Vector3(0.18,0,0),"fL": Vector3(-0.10,0,0)}],
+		[0.22,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 21.0,"wristL": 21.0,"claw": 1.05,"lean": 10.0,"hR": Vector3(0.88,1.24,0.13),"hL": Vector3(0.88,1.24,-0.13)}],
+		[0.67,{"pelvis_yaw": 0.0,"chest_yaw": 1.0,"wristR": 2.0,"wristL": 2.0,"claw": 0.25,"lean": 5.0,"drop": 0.03,"hR": Vector3(0.38,1.02,0.32),"hL": Vector3(0.38,1.02,-0.32)}]],
 	# Mimik (MIMIC_PLAN.md M6): chwyt z przebrania obiema rękami (pierwszy cios po demaskacji; widok trzyma pozę tuż po kontakcie przez
 	# cały chwyt, enemy3d.gd `hold_sp`) i lżejszy zwykły cios jedną ręką. Zapowiedź obu jest ta sama — klient nie wie, który przyjdzie.
 	"grab_hold": [[-1.0,{"lean": 0.0,"drop": 0.0,"hR": Vector3(0.05,0.75,0.35),"hL": Vector3(0.05,0.75,-0.35)}],
-		[-0.50,{"lean": -5.0,"head": 1.3,"hR": Vector3(0.22,1.32,0.42),"hL": Vector3(0.22,1.32,-0.42)}],
-		[0.0,{"lean": 14.0,"drop": 0.06,"hR": Vector3(0.95,1.18,0.18),"hL": Vector3(0.95,1.18,-0.18)}],
-		[0.20,{"lean": 12.0,"hR": Vector3(0.80,1.12,0.10),"hL": Vector3(0.80,1.12,-0.10)}]],
+		[-0.50,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -14.0,"wristL": -9.0,"lean": -5.0,"head": 1.3,"hR": Vector3(0.22,1.32,0.42),"hL": Vector3(0.22,1.32,-0.42)}],
+		[-0.24,{"pelvis_yaw": 6.0,"chest_yaw": -15.0,"wristR": -22.0,"wristL": -14.0,"lean": -8.0,"head": 1.2,"hR": Vector3(-0.09,1.52,0.54),"hL": Vector3(0.13,1.46,-0.50)}],
+		[0.0,{"pelvis_yaw": -4.0,"chest_yaw": 9.0,"wristR": 13.0,"wristL": 16.0,"lean": 14.0,"drop": 0.06,"hR": Vector3(0.95,1.18,0.18),"hL": Vector3(0.95,1.18,-0.18)}],
+		[0.20,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 23.0,"wristL": 26.0,"lean": 12.0,"hR": Vector3(0.80,1.12,0.10),"hL": Vector3(0.80,1.12,-0.10)}]],
 	# Przemiana (M7): szarpnięcie w tył z głową odrzuconą, potem garbi się nisko z rękami przy ziemi i skacze w chwyt (kontakt jak `grab_hold`).
 	"morph": [[-1.0,{"lean": 0.0,"drop": 0.0,"head": 0.8,"hR": Vector3(0.05,0.75,0.35),"hL": Vector3(0.05,0.75,-0.35),"fR": Vector3(0.04,0,0),"fL": Vector3(-0.04,0,0)}],
-		[-0.88,{"lean": -16.0,"drop": 0.02,"head": 1.7,"hR": Vector3(-0.02,0.98,0.46),"hL": Vector3(-0.02,0.98,-0.46)}],
+		[-0.88,{"pelvis_yaw": 6.0,"chest_yaw": -14.0,"wristR": -26.0,"wristL": -11.0,"lean": -16.0,"drop": 0.02,"head": 1.7,"hR": Vector3(-0.02,0.98,0.46),"hL": Vector3(-0.02,0.98,-0.46)}],
 		[-0.70,{"lean": -9.0,"head": 1.3,"hR": Vector3(0.04,0.86,0.48),"hL": Vector3(0.04,0.86,-0.48)}],
-		[-0.42,{"lean": 24.0,"drop": 0.10,"head": 0.4,"hR": Vector3(0.30,0.42,0.50),"hL": Vector3(0.26,0.40,-0.50),"fR": Vector3(0.14,0,0),"fL": Vector3(-0.12,0,0)}],
-		[-0.12,{"lean": 20.0,"drop": 0.13,"head": 0.6,"hR": Vector3(0.14,0.58,0.46),"hL": Vector3(0.12,0.56,-0.46),"fR": Vector3(0.18,0,0),"fL": Vector3(-0.16,0,0)}],
-		[0.0,{"lean": 14.0,"drop": 0.06,"head": 0.8,"hR": Vector3(0.95,1.18,0.18),"hL": Vector3(0.95,1.18,-0.18),"fR": Vector3(0.22,0,0),"fL": Vector3(-0.12,0,0)}],
-		[0.20,{"lean": 12.0,"hR": Vector3(0.80,1.12,0.10),"hL": Vector3(0.80,1.12,-0.10)}]],
+		[-0.42,{"pelvis_yaw": -5.0,"chest_yaw": 13.0,"wristR": 17.0,"wristL": 8.0,"lean": 24.0,"drop": 0.10,"head": 0.4,"hR": Vector3(0.30,0.42,0.50),"hL": Vector3(0.26,0.40,-0.50),"fR": Vector3(0.14,0,0),"fL": Vector3(-0.12,0,0)}],
+		[-0.12,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -12.0,"wristL": -6.0,"lean": 20.0,"drop": 0.13,"head": 0.6,"hR": Vector3(0.14,0.58,0.46),"hL": Vector3(0.12,0.56,-0.46),"fR": Vector3(0.18,0,0),"fL": Vector3(-0.16,0,0)}],
+		[0.0,{"pelvis_yaw": -4.0,"chest_yaw": 9.0,"wristR": 13.0,"wristL": 16.0,"lean": 14.0,"drop": 0.06,"head": 0.8,"hR": Vector3(0.95,1.18,0.18),"hL": Vector3(0.95,1.18,-0.18),"fR": Vector3(0.22,0,0),"fL": Vector3(-0.12,0,0)}],
+		[0.20,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 23.0,"wristL": 26.0,"lean": 12.0,"hR": Vector3(0.80,1.12,0.10),"hL": Vector3(0.80,1.12,-0.10)}]],
 	"jab": [[-1.0,{"lean": 0.0,"drop": 0.0,"hR": Vector3(0.05,0.75,0.35),"hL": Vector3(0.05,0.75,-0.35)}],
-		[-0.50,{"lean": -5.0,"head": 1.3,"hR": Vector3(0.22,1.32,0.42),"hL": Vector3(0.22,1.32,-0.42)}],
-		[0.0,{"lean": 9.0,"drop": 0.03,"hR": Vector3(0.90,1.12,0.20),"hL": Vector3(0.28,1.02,-0.40)}],
-		[0.40,{"lean": 3.0,"drop": 0.01,"hR": Vector3(0.40,0.92,0.32),"hL": Vector3(0.10,0.80,-0.36)}]],
+		[-0.50,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -14.0,"wristL": -9.0,"lean": -5.0,"head": 1.3,"hR": Vector3(0.22,1.32,0.42),"hL": Vector3(0.22,1.32,-0.42)}],
+		[-0.24,{"pelvis_yaw": 6.0,"chest_yaw": -15.0,"wristR": -22.0,"wristL": -14.0,"lean": -8.0,"head": 1.2,"hR": Vector3(-0.09,1.52,0.54),"hL": Vector3(0.13,1.46,-0.50)}],
+		[0.0,{"pelvis_yaw": -6.0,"chest_yaw": 18.0,"wristR": 19.0,"wristL": -9.0,"lean": 9.0,"drop": 0.03,"hR": Vector3(0.90,1.12,0.20),"hL": Vector3(0.28,1.02,-0.40)}],
+		[0.40,{"pelvis_yaw": -1.0,"chest_yaw": 4.0,"wristR": 5.0,"wristL": 0.0,"lean": 3.0,"drop": 0.01,"hR": Vector3(0.40,0.92,0.32),"hL": Vector3(0.10,0.80,-0.36)}]],
 	"scream": [[-1.0,{"lean": 3.0,"hR": Vector3(0.05,0.70,0.35),"hL": Vector3(0.05,0.70,-0.35)}],
-		[-0.55,{"lean": -5.0,"hR": Vector3(0.26,1.38,0.31),"hL": Vector3(0.26,1.38,-0.31)}],
-		[-0.15,{"lean": -12.0,"hR": Vector3(0.15,1.56,0.24),"hL": Vector3(0.15,1.56,-0.24)}],
-		[0.0,{"lean": -18.0,"hR": Vector3(0.35,1.50,0.52),"hL": Vector3(0.35,1.50,-0.52),"head": 1.1}],
-		[0.20,{"lean": -14.0,"hR": Vector3(0.30,1.42,0.46),"hL": Vector3(0.30,1.42,-0.46)}]],
+		[-0.55,{"pelvis_yaw": 2.0,"chest_yaw": -5.0,"wristR": -9.0,"wristL": -12.0,"claw": 0.14,"lean": -5.0,"hR": Vector3(0.26,1.38,0.31),"hL": Vector3(0.26,1.38,-0.31)}],
+		[-0.15,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -28.0,"wristL": -23.0,"claw": -0.27,"lean": -12.0,"hR": Vector3(0.15,1.56,0.24),"hL": Vector3(0.15,1.56,-0.24)}],
+		[0.0,{"pelvis_yaw": -3.0,"chest_yaw": 8.0,"wristR": 15.0,"wristL": 17.0,"claw": -0.35,"lean": -18.0,"hR": Vector3(0.35,1.50,0.52),"hL": Vector3(0.35,1.50,-0.52),"head": 1.1}],
+		[0.20,{"pelvis_yaw": -2.0,"chest_yaw": 4.0,"wristR": 6.0,"wristL": 9.0,"claw": -0.08,"lean": -14.0,"hR": Vector3(0.30,1.42,0.46),"hL": Vector3(0.30,1.42,-0.46)}]],
 	"ritual": [[-1.0,{"lean": 1.0,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
-		[-0.55,{"lean": -3.0,"hR": Vector3(0.14,1.72,0.30),"hL": Vector3(0.14,1.72,-0.30)}],
-		[-0.18,{"lean": -7.0,"hR": Vector3(0.18,1.84,0.25),"hL": Vector3(0.18,1.84,-0.25)}],
-		[0.0,{"lean": -12.0,"hR": Vector3(0.62,1.46,0.60),"hL": Vector3(0.62,1.46,-0.60)}],
-		[0.30,{"lean": -6.0,"hR": Vector3(0.46,1.35,0.50),"hL": Vector3(0.46,1.35,-0.50)}]],
+		[-0.55,{"pelvis_yaw": 2.0,"chest_yaw": -6.0,"wristR": -18.0,"wristL": -9.0,"claw": -0.12,"lean": -3.0,"hR": Vector3(0.14,1.72,0.30),"hL": Vector3(0.14,1.72,-0.30)}],
+		[-0.18,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -26.0,"wristL": -18.0,"claw": -0.34,"lean": -7.0,"hR": Vector3(0.18,1.84,0.25),"hL": Vector3(0.18,1.84,-0.25)}],
+		[0.0,{"pelvis_yaw": -4.0,"chest_yaw": 10.0,"wristR": 16.0,"wristL": 12.0,"claw": -0.22,"lean": -12.0,"hR": Vector3(0.62,1.46,0.60),"hL": Vector3(0.62,1.46,-0.60)}],
+		[0.30,{"pelvis_yaw": -1.0,"chest_yaw": 4.0,"wristR": 8.0,"wristL": 5.0,"claw": 0.1,"lean": -6.0,"hR": Vector3(0.46,1.35,0.50),"hL": Vector3(0.46,1.35,-0.50)}]],
 	# Kapłan wzywa (ELITE_PLACEMENT_PLAN.md K4): ręce szeroko w górę, głowa odchylona, potem zamach ku ziemi, po którym Trzoski idą z ciemności.
 	"summon": [[-1.0,{"lean": 1.0,"drop": 0.0,"head": 0.8,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
-		[-0.72,{"lean": -2.0,"hR": Vector3(0.02,1.30,0.52),"hL": Vector3(0.02,1.30,-0.52)}],
-		[-0.38,{"lean": -8.0,"head": 1.2,"hR": Vector3(-0.02,1.92,0.40),"hL": Vector3(-0.02,1.92,-0.40)}],
-		[-0.12,{"lean": -11.0,"head": 1.3,"hR": Vector3(0.0,2.02,0.34),"hL": Vector3(0.0,2.02,-0.34)}],
-		[0.0,{"lean": 17.0,"drop": 0.12,"head": 0.7,"hR": Vector3(0.72,0.52,0.50),"hL": Vector3(0.72,0.52,-0.50)}],
-		[0.30,{"lean": 14.0,"drop": 0.10,"hR": Vector3(0.66,0.60,0.50),"hL": Vector3(0.66,0.60,-0.50)}]],
+		[-0.72,{"pelvis_yaw": 2.0,"chest_yaw": -5.0,"wristR": -13.0,"wristL": -10.0,"claw": -0.1,"lean": -2.0,"hR": Vector3(0.02,1.30,0.52),"hL": Vector3(0.02,1.30,-0.52)}],
+		[-0.38,{"pelvis_yaw": 4.0,"chest_yaw": -9.0,"wristR": -22.0,"wristL": -17.0,"claw": -0.3,"lean": -8.0,"head": 1.2,"hR": Vector3(-0.02,1.92,0.40),"hL": Vector3(-0.02,1.92,-0.40)}],
+		[-0.12,{"pelvis_yaw": 5.0,"chest_yaw": -12.0,"wristR": -27.0,"wristL": -22.0,"claw": -0.35,"lean": -11.0,"head": 1.3,"hR": Vector3(0.0,2.02,0.34),"hL": Vector3(0.0,2.02,-0.34)}],
+		[0.0,{"pelvis_yaw": -5.0,"chest_yaw": 13.0,"wristR": 23.0,"wristL": 17.0,"claw": 0.6,"lean": 17.0,"drop": 0.12,"head": 0.7,"hR": Vector3(0.72,0.52,0.50),"hL": Vector3(0.72,0.52,-0.50)}],
+		[0.30,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 8.0,"wristL": 7.0,"claw": 0.28,"lean": 14.0,"drop": 0.10,"hR": Vector3(0.66,0.60,0.50),"hL": Vector3(0.66,0.60,-0.50)}]],
 	# Kapłan leczy: spokojnie unosi prawą rękę ku watasze. Klatka kontaktu to zwykła poza, bo gest startuje od razu z `trigger`, bez zapowiedzi.
 	"bless": [[-1.0,{"lean": 1.0,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
 		[0.0,{"lean": 1.0,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
-		[0.35,{"lean": -2.0,"hR": Vector3(0.85,1.28,0.30),"hL": Vector3(0.06,0.80,-0.36)}],
-		[0.68,{"lean": -2.0,"hR": Vector3(0.88,1.34,0.30),"hL": Vector3(0.06,0.80,-0.36)}]],
-	"pounce": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.35,{"lean": -12.0,"shift": -0.10,"arm": 24.0,"leg": 20.0}],
-		[0.0,{"lean": 16.0,"shift": 0.14,"arm": -46.0,"leg": -20.0}], [0.20,{"lean": 19.0,"arm": -34.0,"leg": -12.0}], [0.65,{"lean": 4.0,"shift": 0.04,"arm": -6.0,"leg": 5.0}]],
-	"snatch": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.45,{"lean": -8.0,"shift": -0.06,"arm": 16.0}],
-		[0.0,{"lean": 12.0,"shift": 0.11,"arm": -35.0,"leg": -10.0}], [0.22,{"lean": 8.0,"arm": -24.0}], [0.70,{"lean": 3.0,"shift": 0.02,"arm": -5.0,"leg": 0.0}]],
+		[0.35,{"pelvis_yaw": -4.0,"chest_yaw": 10.0,"wristR": -16.0,"wristL": 3.0,"claw": -0.24,"lean": -2.0,"hR": Vector3(0.85,1.28,0.30),"hL": Vector3(0.06,0.80,-0.36)}],
+		[0.68,{"pelvis_yaw": -3.0,"chest_yaw": 8.0,"wristR": -9.0,"wristL": 1.0,"claw": -0.15,"lean": -2.0,"hR": Vector3(0.88,1.34,0.30),"hL": Vector3(0.06,0.80,-0.36)}]],
+	# Pełzacze (enemy3d.gd `_pose_crawler`): `arm` i `leg` to wymach ramion i ud w stopniach, + = w przód (+X szkieletu). Zapowiedź —
+	# ręce cofnięte, uda podciągnięte pod tułów (dłonie i stopy i tak trzyma na gruncie IK podparcia); kontakt — wyrzut rąk w przód
+	# i odbicie udami w tył. Do 1.7.854 znak `arm` był odwrotny: Skoczek i Żerca chwytały rękami za barkami (ENEMY_POLISH_PLAN.md E1).
+	"pounce": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.35,{"lean": -12.0,"shift": -0.10,"arm": -24.0,"leg": 20.0}],
+		[0.0,{"lean": 16.0,"shift": 0.14,"arm": 46.0,"leg": -20.0}], [0.20,{"lean": 19.0,"arm": 34.0,"leg": -12.0}], [0.65,{"lean": 4.0,"shift": 0.04,"arm": 6.0,"leg": 5.0}]],
+	"snatch": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.45,{"lean": -8.0,"shift": -0.06,"arm": -16.0}],
+		[0.0,{"lean": 12.0,"shift": 0.11,"arm": 40.0,"leg": -10.0}], [0.22,{"lean": 8.0,"arm": 27.0}], [0.70,{"lean": 3.0,"shift": 0.02,"arm": 5.0,"leg": 0.0}]],
 	"bite": [[-1.0,{"pitch": 0.0,"arch": 0.0,"shift": 0.0}],[-0.45,{"pitch": 12.0,"arch": 6.0,"shift": -0.05}],
 		[0.0,{"pitch": -15.0,"arch": -8.0,"shift": 0.16}], [0.15,{"pitch": -18.0,"arch": -10.0,"shift": 0.12}], [0.65,{"pitch": -3.0,"arch": -2.0,"shift": 0.03}]],
 	"dive": [[-1.0,{"roll": 0.0,"shift": 0.0,"lift": 0.0,"wing": 30.0}],[-0.40,{"roll": 10.0,"shift": -0.04,"lift": 0.08,"wing": 58.0}],
@@ -156,12 +162,13 @@ static func build() -> AnimationLibrary:
 					var t: float = contact(name) * (1.0 + float(entry[0])) if float(entry[0]) < 0.0 else contact(name) + recovery(name) * float(entry[0])
 					clip.track_insert_key(tracks[channel], t, entry[1][channel])
 			clip.track_insert_key(tracks[channel], clip.length, initial)
-			if name in ["smash", "cleave", "charge", "throw", "throw_boulder"]: _bounded_track(clip, tracks[channel])
+			_bounded_track(clip, tracks[channel])
 		lib.add_animation(name, clip)
 	return lib
 
-## Monotoniczny Hermite, wypieczony w 120 Hz. Swobodny spline kubiczny
-## przestrzeliwał cele IK i kąty nadgarstka przy nierównych odstępach klatek.
+## Monotoniczny Hermite, wypieczony w 120 Hz, dla każdego klipu (od ENEMY_POLISH_PLAN.md E3; wcześniej tylko 5 ciężkich ciosów).
+## Swobodny spline kubiczny przestrzeliwał cele IK i kąty nadgarstka przy nierównych odstępach klatek: dłonie Kapłana w `summon`
+## szły do 2,34 H zamiast 2,02 H, a `pounce`, `dive` i `morph` wychodziły o 2–8° poza swoje klucze.
 static func _slope(times: Array[float], values: Array[float], index: int) -> float:
 	if index == 0 or index == times.size() - 1: return 0.0
 	var before := times[index] - times[index - 1]

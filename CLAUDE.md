@@ -79,7 +79,7 @@ godot --headless --path prototype -s tools/test_weather_clock.gd  # zegar pogody
 godot --headless --path prototype -s tools/test_weather_sound.gd  # dźwięk pogody (WEATHER_PLAN.md W2–W4)
 godot --headless --path prototype -s tools/test_music.gd  # muzyka (MUSIC_PLAN.md E0)
 godot --headless --path prototype -s tools/test_gait_speed.gd  # prędkość do tempa kroku wrogów w widoku 3D z…
-godot --headless --path prototype -s tools/test_quad_gait.gd  # chód Trzoska (enemy3d.gd QUAD_GAIT_PX)
+godot --headless --path prototype -s tools/test_quad_gait.gd  # chód Trzoska (enemy3d.gd QUAD_GAIT_PX), pętle i skręt łap klipów, kotwice bez skoków (ENEMY_POLISH_PLAN.md E4)
 godot --headless --path prototype -s tools/test_mantle.gd  # podciąganie na pomost (STEPS_PLAN.md S3…
 godot --headless --path prototype -s tools/test_pump_pose.gd  # pompowanie drezyny: dłonie na drążku rączki, pochylenie i szarpnięcie pasażera (HANDCAR_RIDE_PLAN.md E2, E4)
 godot --headless --path prototype -s tools/test_foot_terrain.gd  # stopy postaci 3D na gruncie (char3d.gd `terrain`)
@@ -91,9 +91,13 @@ godot --headless --path prototype -s tools/test_start_stop.gd  # ruszanie i zatr
 godot --headless --path prototype -s tools/test_inertia.gd  # mieszanie z bezwładnością (ANIM_QUALITY_PLAN.md…
 godot --headless --path prototype -s tools/test_run_jump.gd  # skok z biegu: noga prowadząca, rozkrok i tułów w locie…
 godot --headless --path prototype -s tools/test_twist_bones.gd  # kości skrętu rąk (ANIM_QUALITY_PLAN.md A5…
-godot --headless --path prototype -s tools/test_enemy_motion.gd  # ruch modeli wrogów (enemy3d.gd, w tym audyt Wołka, poślizg w szarży i audyty ENEMY_POLISH_PLAN.md E0…
-godot --headless --path prototype -s tools/test_enemy_surface.gd  # szwy skinningu Wołka i Rzeźnika, wagi brzucha i dłoni Łupacza v3, szwy `Body` ≤ 1 mm
-godot --path prototype --script tools/shot_enemy_motion.gd -- --audit --dir=C:/deadair87/reports/enemy-polish-before  # 4 plansze odbioru wrogów (ENEMY_POLISH_PLAN.md E0) — okno, override.cfg
+godot --headless --path prototype -s tools/test_enemy_motion.gd [-- --polish]  # E5b: 7 profili tułowia, kanały gestów, wysoki zamach Ślepca i Stalkera. E5a: czas obwódki, reakcja Ślepca na alert. Ruch modeli wrogów (enemy3d.gd, w tym audyt Wołka, poślizg w szarży i audyty ENEMY_POLISH_PLAN.md E0…; --polish: same audyty
+godot --headless --path prototype -s tools/test_enemy_surface.gd  # szwy skinningu Wołka i Rzeźnika, wagi i szwy `Body` Łupacza…
+# ENet E5b — trzy terminale, po kolei. Po PASS serwer i klient kończą przez Audio.quit_game.
+python prototype/tools/test_enemy_motion_proxy.py
+godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --motion-server
+godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --motion-port=19074
+godot --path prototype --script tools/shot_enemy_motion.gd -- --audit --dir=C:/deadair87/reports/enemy-polish-before  # 5 plansz odbioru wrogów (ENEMY_POLISH_PLAN.md E0 i E5b) — okno, override.cfg
 godot --headless --path prototype -s tools/test_enemy_springs.gd  # wtórny ruch Kapłana (ANIM_QUALITY_PLAN.md…
 godot --headless --path prototype -s tools/test_headroom.gd  # wrogowie mieszczą się w świecie (`tall`, `room_above`, `wall_scan`…
 godot --headless --path prototype -s tools/clip_audit.gd -- --check  # audyt kolizji modeli wrogów ze światem na mapach…
@@ -102,7 +106,7 @@ godot --headless --path prototype -s tools/test_idle_life.gd  # wrogowie w spocz
 godot --headless --path prototype -s tools/test_trzosek_rest.gd  # spoczynek Trzoska (TRZOSEK_REST_PLAN.md T1–T2)
 godot --path prototype --script tools/shot_trzosek_feed.gd -- --out=C:/tmp/feed.png […]  # stykówka jedzącego Trzoska… — okno, override.cfg
 godot --path prototype --script tools/shot_sleep3d.gd -- --out=C:/tmp/sleep.png […]  # stykówka póz snu wrogów (IDLE_PLAN.md I2; --heed — okno, override.cfg
-godot --headless --path prototype -s tools/test_mimic3d.gd  # Mimik w przebraniu w widoku 3D (MIMIC_PLAN.md…
+godot --headless --path prototype -s tools/test_mimic3d.gd  # E5a: odbarwienie stroju bez nakładki, żyły na skórze. Mimik w przebraniu w widoku 3D (MIMIC_PLAN.md…
 godot --headless --path prototype -s tools/test_corpses.gd  # zwłoki w świecie (MIMIC_PLAN.md M3, corpse3d.gd)
 godot --path prototype --script tools/shot_mocap.gd -- --anim=run|idle|crouch_walk --out=C:/tmp/mc […]]  # film ruchu postaci 3D (mężczyzna i kobieta… — okno
 godot --path prototype --script tools/shot_mimic_morph.gd -- --out=C:/tmp/mimic_morph.png […]  # stykówka przemiany Mimika (MIMIC_PLAN.md M7) — okno, override.cfg
@@ -120,7 +124,7 @@ godot --headless --path prototype -- --uifittest  # menu pauzy (ustawienia, kode
 godot --headless --path prototype -- --host --rangetest --autoquit=60  # strzelnica FPP
 prototype/tools/test_weapons.sh  # bronie + sieć (~3 min)
 prototype/tools/test_cabinets.sh  # gabloty
-prototype/tools/test_net_session.sh  # sesja sieciowa
+prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie)
 ```
 
 CI (`.github/workflows/tests.yml`) odpala te testy na każdym PR.
