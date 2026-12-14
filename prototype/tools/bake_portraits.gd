@@ -12,6 +12,7 @@ const SETTLE := 24                       ## klatek pozy przed zrzutem (klipy i s
 ## [rodzaj, kierunek kamery (od modelu), animacja]
 const JOBS := [
 	["trzosek", Vector3(0.75, 0.22, 1.0), "idle"],
+	["lupacz", Vector3(0.68, 0.16, 1.0), "idle"],
 	["wolek", Vector3(0.55, 0.12, 1.0), "idle"],
 	["skoczek", Vector3(0.55, 0.25, 1.0), "idle"],
 	["slepiec", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu

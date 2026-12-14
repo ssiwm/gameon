@@ -7,8 +7,8 @@ const Enemy := preload("res://scripts/enemy3d.gd")
 ## (`_skin_gap`), wagi i dolne nogi sprawdzane jak u Wołka.
 const BUDGET := {"wolek": 0, "rzeznik": -1}
 const TRIANGLES := {"wolek": [35000, 40000], "rzeznik": [30000, 40000]}
-## Szwy `Body` Łupacza (`_lupacz_seams`): do etapu E3 ENEMY_POLISH_PLAN.md tylko raport, potem asercja ≤ 1 mm.
-const LUPACZ_SEAMS_ENFORCE := false
+## Szwy `Body` Łupacza (`_lupacz_seams`): od przebudowy v3 (1.7.855) bliźniaki szwów mają uśrednione wagi (`rig_lupacz.py`), więc asercja ≤ 1 mm.
+const LUPACZ_SEAMS_ENFORCE := true
 var failures := 0
 var report: Dictionary = {}
 var broken_seams := 0
@@ -209,8 +209,8 @@ func _lupacz_skin() -> void:
 		var per := bones.size() / vertices.size()
 		for i in vertices.size():
 			var v := vertices[i]
-			var belly := absf(v.z) < 0.07 and v.y < 0.22 and absf(v.x) < 0.36       # spód tułowia między łapami
-			var hand := absf(v.z) > 0.15 and v.y < 0.12 and v.x > 0.42               # przednia dłoń z pazurami przed nadgarstkiem
+			var belly := absf(v.z) < 0.10 and v.y < 0.44 and v.x > -0.22 and v.x < 0.36  # odsłonięty brzuch i pierś między łapami (v3)
+			var hand := absf(v.z) > 0.22 and v.y < 0.13 and v.x > 0.52               # przednia dłoń z pazurami przed nadgarstkiem (x=0.48, y=0.16; v3)
 			if not belly and not hand: continue
 			var leg := 0.0
 			var paw := 0.0
