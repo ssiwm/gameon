@@ -159,12 +159,13 @@ static func build() -> AnimationLibrary:
 					var t: float = contact(name) * (1.0 + float(entry[0])) if float(entry[0]) < 0.0 else contact(name) + recovery(name) * float(entry[0])
 					clip.track_insert_key(tracks[channel], t, entry[1][channel])
 			clip.track_insert_key(tracks[channel], clip.length, initial)
-			if name in ["smash", "cleave", "charge", "throw", "throw_boulder"]: _bounded_track(clip, tracks[channel])
+			_bounded_track(clip, tracks[channel])
 		lib.add_animation(name, clip)
 	return lib
 
-## Monotoniczny Hermite, wypieczony w 120 Hz. Swobodny spline kubiczny
-## przestrzeliwał cele IK i kąty nadgarstka przy nierównych odstępach klatek.
+## Monotoniczny Hermite, wypieczony w 120 Hz, dla każdego klipu (od ENEMY_POLISH_PLAN.md E3; wcześniej tylko 5 ciężkich ciosów).
+## Swobodny spline kubiczny przestrzeliwał cele IK i kąty nadgarstka przy nierównych odstępach klatek: dłonie Kapłana w `summon`
+## szły do 2,34 H zamiast 2,02 H, a `pounce`, `dive` i `morph` wychodziły o 2–8° poza swoje klucze.
 static func _slope(times: Array[float], values: Array[float], index: int) -> float:
 	if index == 0 or index == times.size() - 1: return 0.0
 	var before := times[index] - times[index - 1]

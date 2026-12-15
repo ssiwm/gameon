@@ -319,19 +319,51 @@ PASS; test sieciowy ENet (`test_enemy_motion_proxy.py` + `test_enemy_motion_netw
 
 ### E3 · Szwy Łupacza i splajny bez przestrzeleń (1 dzień)
 
-- [ ] **Szwy Łupacza ([rig_lupacz.py](prototype/tools/rig_lupacz.py)) — bez zmiany topologii:**
+- [x] **Szwy Łupacza ([rig_lupacz.py](prototype/tools/rig_lupacz.py)) — bez zmiany topologii:**
   - Przed propagacją `shell_dist` połączyć współpołożone wierzchołki (tolerancja jak w `weld_seams`: 1e-6 rozmiaru)
     krawędziami zerowej długości, a po nadaniu wag uśrednić wagi bliźniaków i znormalizować (`normalize_weights`,
     maks. 4 wpływy). Geometria, UV i przypisanie twarzy do `Plate0..2` zostają bez zmian (`weld_seams` przed
     klasyfikacją płyt zmieniłby topologię i maski pancerza).
   - Przebudować `prototype/art/enemy3d/lupacz.glb`, pełny cykl importu z `tex_vram.py`; asercja szwów z E0 i istniejące
     `_lupacz_skin` (podbrzusze, dłonie) PASS.
-- [ ] **Monotoniczny Hermite dla całej biblioteki ([enemy_motion.gd:159](prototype/scripts/enemy_motion.gd#L159)):**
+- [x] **Monotoniczny Hermite dla całej biblioteki ([enemy_motion.gd:159](prototype/scripts/enemy_motion.gd#L159)):**
   usunąć białą listę 5 klipów, wypiec `motion.tres` i sprawdzić, że szczyty póz nadal trafiają w klucze (`summon`:
   dłonie na 2,02 H, nie 2,34 H); przegląd wizualny `summon`, `pounce`, `dive`, `morph`.
 
 **Odbiór E3.** Szwy `Body` Łupacza ≤ 1,0 mm we wszystkich stanach; `motion_overshoot()` 0 przekroczeń na 19/19 klipach;
 `test_enemy_surface.gd`, `audit_enemy_assets.gd`, `tex_vram.py --check`, `--digtest` PASS.
+
+Wynik E3 (1.7.857): `overshoot` jest asercją (`POLISH_ENFORCE`), szwy Łupacza też (`LUPACZ_SEAMS_ENFORCE` w `test_enemy_surface.gd`).
+
+| Pomiar | 1.7.856 | 1.7.857 |
+|---|---|---|
+| Rozjazd szwów `Body` Łupacza: kontakt / chód 30 FPS / spoczynek 30 FPS | 117,9 / 75,7 / 23,2 mm | 0,0 / 0,0 / 0,0 mm |
+| Grupy szwów `Body` > 1 mm (z 2938) | 124 | 0 |
+| Wagi Łupacza: maks. waga łap w podbrzuszu / średnia `Forepaw` w dłoni | 0,0 / 0,980 | 0,0 / 0,980 (bez zmian) |
+| Klipy `motion.tres` poza zakresem kluczy (`motion_overshoot`) | 14 / 19 | 0 / 19 |
+| `summon` dłonie / głowa Kapłana | do 2,34 H / 0,37–1,41 | do 2,02 H / 0,70–1,30 |
+| `pounce` ręce / uda Skoczka, `snatch` ręce Żercy | −31,2…47,1° / −20,5…23,3°, −18,3…40,4° | −24…46° / −20…20°, −16…40° |
+| `dive` skrzydło / przechył Ćmy | −24,1…59,2° / −33,7…13,3° | −16…58° / −32…10° |
+| `grab_hold` / `jab` głowa Mimika, `morph` dłoń | do 1,62 / 1,51, od 0,31 H | do 1,30 / 1,30, od 0,40 H |
+| `motion.tres` | 256 KB (5 klipów wypieczonych w 120 Hz) | 544 KB (19 klipów) |
+
+- **Szwy:** `coincident_groups()` w `rig_lupacz.py` zbiera współpołożone wierzchołki (7075 grup po imporcie glTF, tolerancja
+  1e-6 rozmiaru jak `weld_seams`); przed propagacją `shell_dist` łączą je krawędzie zerowej długości, po nadaniu wag każdy
+  bliźniak dostaje średnią grupy, potem najwyżej 4 wpływy i suma 1. Topologia, UV, płyty (14 845 / 4797 / 5770 / 4586 ścian)
+  i rozmiar `lupacz.glb` bez zmian — zmieniły się tylko wagi bliźniaków. Rozjazd jest zerowy z konstrukcji w każdej pozie
+  (także `dig`, `curl`, `belly_up`, których test nie odtwarza).
+- **Splajny:** `_bounded_track()` dla każdej ścieżki każdego klipu. Krzywe przechodzą przez klucze (szczyt `summon` 2,02 H),
+  przejścia między kluczami są płaskie w ekstremach zamiast wychylenia; najmocniej zmieniły się `dive` (skrzydło po kontakcie
+  do 15° różnicy: zaginało się 8° za klucz) i `pounce` (ręce w zapowiedzi do 11°: cofały się 7° za klucz).
+- Przegląd wizualny przed/po (`summon`, `pounce`, `dive`, `snatch`, `grab_hold`, stykówka `morph`) i plansze odbioru:
+  `C:/deadair87/reports/enemy-polish-e3/` (poza repo). Na paskach z profilu różnice są subtelne (IK i podparcie ograniczają
+  zasięg, a przestrzelenia trwały ułamki sekundy); bez nowych przenikań ani skoków. Komórka szwów Łupacza na planszy defektów
+  jest za mała, by pokazać rozjazd — rozstrzyga pomiar.
+- Regresja: `test_enemy_motion.gd` (57 745), `test_enemy_surface.gd`, `audit_enemy_assets.gd`, `test_headroom.gd`,
+  `test_idle_life.gd`, `test_enemy_springs.gd`, `test_quad_gait.gd`, `test_trzosek_rest.gd`, `test_gait_speed.gd`,
+  `test_mimic3d.gd`, `test_corpses.gd`, `test_proportions.gd`, `test_pipeline_features.gd`, `test_characters.gd`,
+  `clip_audit.gd -- --check`, `tex_vram.py --check`, `--digtest` 235/235, `--enemytest` 527/527, `--stalkertest` 17/17,
+  `--mimiccorpsetest` 27/27, `--corpsetest` 31/31, `--dragtest` 7/7, `--veintest` 64/64, `--leechtest`, `--maptest` PASS.
 
 ### E4 · Kalibracja kroku, szarża Ślepca i bieg Mimika (2 dni)
 
