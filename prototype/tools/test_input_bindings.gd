@@ -161,10 +161,14 @@ func run() -> void:
 	check("Modern C + L", A.text("flashlight", false, A.DEV_KEY) == "C / L")
 	check("Modern M4 jako podstawowy przedmiot", A.text("throw", true, A.DEV_KEY) == "M4")
 	check("Modern X przeładowuje R3 bije", A.text("reload", false, A.DEV_PAD) == "X" and A.text("melee", false, A.DEV_PAD) == "R3")
+	check("S3.5: Xbox View / Menu zamiast Back / Start (V i pauza na padzie)", A.text("menu_details", true, A.DEV_PAD) == "View"
+		and A.text("pause", true, A.DEV_PAD) == "Menu")
 	A.pad_family = A.family_of("Sony DualSense Wireless Controller")
 	check("PlayStation Triangle / R2", A.text("weapon_next", true, A.DEV_PAD) == "Triangle" and A.text("fire", true, A.DEV_PAD) == "R2")
+	check("S3.5: PlayStation Share / Options bez zmian", A.text("menu_details", true, A.DEV_PAD) == "Share" and A.text("pause", true, A.DEV_PAD) == "Options")
 	A.pad_family = A.family_of("Nintendo Switch Pro Controller")
 	check("Nintendo X / ZR", A.text("weapon_next", true, A.DEV_PAD) == "X" and A.text("fire", true, A.DEV_PAD) == "ZR")
+	check("S3.5: Nintendo − / + bez zmian", A.text("menu_details", true, A.DEV_PAD) == "−" and A.text("pause", true, A.DEV_PAD) == "+")
 	A.pad_family = "xbox"
 	A.reset_defaults(false)
 	var legacy := ConfigFile.new()

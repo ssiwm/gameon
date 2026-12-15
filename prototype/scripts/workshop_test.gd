@@ -3690,8 +3690,8 @@ func _bench_world() -> void:
 		fails.append("przymiarka: obecny magazynek nie wysunięty z gniazda")
 	if not ui._world_tag.visible:
 		fails.append("przymiarka: brak karteczki zmian przy części")
-	if not ui._world_tag_text.get_parsed_text().contains("[%s]" % Actions.key("menu_accept")):
-		fails.append("karteczka: kupiona część bez klawisza montażu (%s)" % ui._world_tag_text.get_parsed_text())
+	if ui._world_tag_text.get_parsed_text().contains("[%s]" % Actions.key("menu_accept")):
+		fails.append("karteczka (S3.1): klawisz montażu na karteczce, a jest na pasku akcji (%s)" % ui._world_tag_text.get_parsed_text())
 	await _tag_checks(ui, fails)
 	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": ""}))
 	ui._process(0.0)
@@ -3787,8 +3787,9 @@ func _bench_world() -> void:
 ## Szafki osobiste (WORKSHOP_HANDS_PLAN.md I6, station_state3d.gd): cztery drzwi w modelu, szafka P1 otwiera się, gdy gracz pracuje przy szafkach,
 ## pozostałe zamknięte; wizytówka z kryptonimem na drzwiach; założone perki to naszywki na pasie rzepu na plecach szafki gracza, odblokowane
 ## niezałożone — od wewnątrz jego drzwi; po zamknięciu karty drzwi wracają.
-## Karteczka na filcu (INTERACT_KEY_PLAN.md, warsztat): ostatni wiersz mówi to samo co przycisk karty, a klawisz ma tylko wtedy, gdy przycisk
-## działa; karteczka nie zachodzi na etykiety gniazd i nie wychodzi poza wolny pas — każda część każdej broni, po polsku i po angielsku.
+## Karteczka na filcu (STATION_UX_PLAN.md S3.1, D9a): nazwa części, rola i najwyżej dwie zmiany — bez ceny, stanu zakupu, klawisza i tekstu
+## przycisku (są na pasku akcji pod kartą; do 1.7.869 ostatni wiersz powtarzał przycisk, INTERACT_KEY_PLAN.md); karteczka nie zachodzi
+## na etykiety gniazd i nie wychodzi poza wolny pas — każda część każdej broni, po polsku i po angielsku, ze złomem i bez.
 func _tag_checks(ui: Control, fails: Array[String]) -> void:
 	var keep := {"parts": Scrap.parts.duplicate(), "bank": Scrap.bank, "sel": ui._sel, "slot": ui._bench_slot, "opt": ui._opt, "locale": TranslationServer.get_locale()}
 	var seen := 0
@@ -3821,8 +3822,14 @@ func _tag_checks(ui: Control, fails: Array[String]) -> void:
 						var text: String = ui._world_tag_text.get_parsed_text()
 						var live: bool = not ui._action.disabled
 						dead += 0 if live else 1
-						if text.contains("[%s]" % Actions.key("menu_accept")) != live or not text.ends_with(tr(ui._action.text)):
-							fails.append("karteczka %s: „%s”, przycisk „%s” (%s)" % [what, text.get_slice("\n", text.count("\n")), tr(ui._action.text), "działa" if live else "wyłączony"])
+						var status := ""                                  # stan zakupu z wiersza zamówienia („Do kupienia · 160 złomu”, „Gotowa”)
+						for r in (ui._workbench._payload.get("options", []) as Array):
+							if int(r["index"]) == i:
+								status = String(r.get("status", ""))
+						var priced: bool = status != "" and text.contains(status)
+						if text.contains("[%s]" % Actions.key("menu_accept")) or text.contains(tr(ui._action.text)) or priced or text.count("\n") > 2 \
+								or not text.begins_with(tr(String(Parts.get_part(String(ops[i]["id"])).get("name", "")))):
+							fails.append("karteczka %s: „%s”, przycisk „%s” (%s)" % [what, text.replace("\n", " / "), tr(ui._action.text), "działa" if live else "wyłączony"])
 						var box: Rect2 = ui._tag_box(ui._world_tag.position)
 						widest = maxf(widest, box.size.x)
 						if box.position.x < 0.0 or box.end.x > ui.focus_band().y * ui.size.x + 4.0 or box.position.y < 0.0 or box.end.y > ui.size.y:
@@ -4048,6 +4055,7 @@ func _lab_lathe() -> void:
 	await frames(2)
 	check("tokarka (L2, D3): rysunek części tuszem na karcie zlecenia, szablon soczewki", ui._blueprint.visible and ui._blueprint.slot == "muzzle" and ui._blueprint.has_schematic
 		and ui._blueprint.paper and not ui._legacy_stage.visible)
+	check("tokarka (S3.2): licznik złomu w nagłówku — toczenie kosztuje złom", ui._drum_plate.visible)
 	check("tokarka (L2): zakładki broni zamiast kafli, bez kolumny ze zleceniem na szpikulcu",
 		ui._svc_tabs.visible and not ui._arms_left.visible and not ui._arms_side.visible)
 	check("tokarka (L2): bez wiersza ławy, wiersze części pod nazwą broni, rysunek pod nimi", not ui._d_tag.visible and ui._d_tiers.get_parent() == ui._arms_detail
@@ -4097,8 +4105,8 @@ func _lab_lathe() -> void:
 		if (n is Label or n is Button) and (n as Control).is_visible_in_tree() and (n as Control).modulate.a > 0.5 and String(n.get("text")).contains(tr("Focusing lens")) \
 				and String(n.get("text")).contains(Upgrades.tag("lr7_lens")):
 			no_schem += 1
-	check("tokarka (L4 diagnozy): brak schematu raz — w wierszu części; bez przycisku, rysunek bez napisu: %d" % no_schem,
-		no_schem == 1 and ui._action.modulate.a < 0.1 and not ui._blueprint.has_schematic)
+	check("tokarka (L4 diagnozy, S3.3): brak schematu raz — w wierszu części; bez przycisku i bez rysunku: %d" % no_schem,
+		no_schem == 1 and ui._action.modulate.a < 0.1 and not ui._blueprint.visible)
 	var rel0 := Settings.reliability_idx
 	Settings.reliability_idx = 2                                  # szlifierka: ostrze tylko przy włączonym zużyciu
 	var shot_a: Vector3 = lathe_st.focus_target()
@@ -4152,6 +4160,11 @@ func _lab_lathe() -> void:
 	ui._stop_clean()
 	lst3.sync(0.1)
 	check("szlifierka (L4): przerwanie — act pusty, karta wraca, ostrze zdjęte z tarczy", String(player.station_act) == "" and not ui.work_mode() and lst3.grind_blade == null)
+	# STATION_UX_PLAN.md S3.2: ostrzenie nic nie kosztuje — bez licznika złomu (jak szafka); ROZWÓJ tokarki (badania za złom) — z licznikiem
+	var scrap_grind: bool = ui._drum_plate.visible
+	ui._set_page(4)
+	await frames(1)
+	check("szlifierka (S3.2): bez licznika złomu, ROZWÓJ tokarki z licznikiem (%s / %s)" % [scrap_grind, ui._drum_plate.visible], not scrap_grind and ui._drum_plate.visible)
 	if edge0 == null:
 		Profile.edge.erase(gkey)
 	else:
@@ -4422,6 +4435,15 @@ func _bench_clarity() -> void:
 	var how := tr("Configuration + loaded ammo. Handling also depends on wear, heat and mastery.")
 	var in_details: Array = wb._summary.get_children().filter(func(c: Node) -> bool: return c is Label and ((c as Label).text == full_desc or (c as Label).text == how))
 	check("„Wszystkie parametry”: pełny opis części i objaśnienie liczb (dawniej w dymkach)", in_details.size() == 2)
+	# STATION_UX_PLAN.md S3.4: przyciski drugiego rzędu karty ewidencyjnej — papier z obwódką atramentu, nie ciemny pełny pasek; pomarańczowy
+	# pasek akcji pod kartą zostaje jedynym przyciskiem głównym
+	var second: Array = [wb._details, wb._save].map(func(sb_b: Button) -> String:
+		var sb := sb_b.get_theme_stylebox("normal") as StyleBoxFlat
+		return "" if sb != null and sb.bg_color.a < 0.01 and sb.border_color == UiTheme.INK and sb.border_width_left >= 1 \
+			and sb_b.get_theme_color("font_color") == UiTheme.INK else sb_b.text)
+	var main_sb := ui._action.get_theme_stylebox("normal") as StyleBoxFlat
+	check("S3.4: „Wszystkie parametry” i „Zapisz obecny zestaw” w stylu papieru z obwódką, pasek akcji pełny (%s)" % str(second),
+		second.all(func(s: String) -> bool: return s == "") and (main_sb == null or main_sb.bg_color.a > 0.5))
 	wb._show_details = false
 	wb._present_summary()
 	var note_txt := tr("Bought parts stay yours: swapping back later is free.")
