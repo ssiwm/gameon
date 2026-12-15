@@ -23,6 +23,74 @@ def weld_seams(body):
     body.data.update()
 
 
+def drop_fragments(body, min_volume=0.001):
+    """Usuń oderwane fragmenty (ENEMY_POLISH_PLAN.md E8): spójne składowe po scaleniu pozycji, których prostopadłościan otaczający
+    ma mniej niż `min_volume` objętości prostopadłościanu całej siatki, np. odłamek za tylną nogą Skoczka. Osobne, ale duże części
+    (kończyna Skoczka przenikająca tułów) zostają. Działa przed `weld_seams` i bez niego (składowe liczone z pozycji). Zwraca liczbę
+    usuniętych ścian."""
+    points = np.array([v.co[:] for v in body.data.vertices])
+    tolerance = max(float(np.ptp(points, axis=0).max()) * 1e-6, 1e-9)
+    _, weld = np.unique(np.round(points / tolerance).astype(np.int64), axis=0, return_inverse=True)
+    weld = weld.reshape(-1)
+    parent = np.arange(int(weld.max()) + 1)
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for polygon in body.data.polygons:
+        ids = [int(weld[i]) for i in polygon.vertices]
+        root = find(ids[0])
+        for other in ids[1:]:
+            r = find(other)
+            if r != root:
+                parent[r] = root
+    roots = np.array([find(int(w)) for w in weld])
+    whole = float(np.prod(np.maximum(np.ptp(points, axis=0), 1e-9)))
+    drop = set()
+    for root in np.unique(roots):
+        part = points[roots == root]
+        volume = float(np.prod(np.maximum(np.ptp(part, axis=0), 1e-9)))
+        if volume < whole * min_volume:
+            drop.add(int(root))
+            print("FRAGMENT", len(part), "wierzchołków, środek", np.round(part.mean(axis=0), 3).tolist(),
+                  "rozmiar", np.round(np.ptp(part, axis=0), 3).tolist())
+    if not drop:
+        return 0
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bm.verts.ensure_lookup_table()
+    faces = [f for f in bm.faces if int(roots[f.verts[0].index]) in drop]
+    bmesh.ops.delete(bm, geom=faces, context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(body.data)
+    bm.free()
+    body.data.validate()
+    body.data.update()
+    return len(faces)
+
+
+def transfer_normals(body, source):
+    """Normalne narożników z pełnej siatki źródła (Data Transfer, najbliższa ściana z interpolacją; ENEMY_POLISH_PLAN.md E8).
+    Scalenie szwów i Decimate nie wygładzają wtedy ostrych krawędzi źródła ani nie łamią cieniowania na dawnych granicach wysp UV.
+    `source` — kopia siatki sprzed scalenia, w tym samym układzie co `body` (bez modyfikatorów)."""
+    import bpy
+    body.data.shade_smooth()
+    mod = body.modifiers.new("normals", "DATA_TRANSFER")
+    mod.object = source
+    mod.use_object_transform = True
+    mod.use_loop_data = True
+    mod.data_types_loops = {"CUSTOM_NORMAL"}
+    mod.loop_mapping = "POLYINTERP_NEAREST"
+    bpy.context.view_layer.objects.active = body
+    while body.modifiers[0] != mod:
+        bpy.ops.object.modifier_move_up(modifier=mod.name)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
 def normalize_weights(body):
     """Decimate interpoluje wagi: ogranicz i normalizuj po jego zastosowaniu."""
     for vertex in body.data.vertices:
