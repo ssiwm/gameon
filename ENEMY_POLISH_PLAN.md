@@ -54,7 +54,7 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
 | Fałszywe trafienia maski HSV `eye_glow` (Kapłan / Żerca / Żyła) | 7 / 133 / 44 wierzch. | 0 | E2 |
 | Rozjazd szwów UV `Body` Łupacza (chód / kontakt) | 35,1 / 117,9 mm (124 grupy > 1 mm) | ≤ 1,0 mm | E3 |
 | Przestrzelenie splajnu poza zakres kluczy (19 klipów) | 14 klipów kubicznych; istotne: `summon` dłonie +0,32 H, `pounce` +7,2°, `dive` +8,1°, `morph` +2,3° | 0 / 19 | E3 |
-| Poślizg stopy **podporowej** w chodzie | Stalker 0,63, Ślepiec 0,74–0,78, Mimik 0,58–0,79, pełzacze 0,68–0,73, Łupacz 0,65 | ≤ 0,15 dwunożni, ≤ 0,20 pełzacze i Łupacz | E4 |
+| Poślizg stopy **podporowej** w chodzie | Stalker 0,63, Ślepiec 0,74–0,78, Mimik 0,58–0,79, pełzacze 0,68–0,73, Łupacz 0,65 | ≤ 0,15 dwunożni, ≤ 0,20 pełzacze, Łupacz tylko pomiar | E4 |
 | Dwunożni z `body_motion` (kręgosłup, kontrrotacja, barki, nadgarstki) | 2 / 7 (Wołek, Rzeźnik) | 7 / 7 | E5b |
 | Szorstkość Żyły i normalne deformacji `vein`/`leech`/`nest` | `rough = 0,041`, normalne zamrożone | `rough ≈ 0,24–0,45`, obrót `NORMAL`/`TANGENT` | E5a, E6 |
 | AO w ORM i jego wpływ na światło bezpośrednie | 1 / 14 z realnym AO; `AO_LIGHT_AFFECT = 0` | 14 / 14; AO widoczne w snopie latarki | E6 |
@@ -111,7 +111,7 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
 | `zerca` | 30 000 | 116 | 0,0 | **0,68–0,72** | **ręce w tył w `snatch`/`air`**; **śmierć na zadzie (−87 cm)**, **−25 cm w `windup`**; **świecący sznur (HSV)**; odwracana w `sleep`; bez `HIT_SPRING`, `IdleLife`, `flare` | E1, E2, E4, E5a |
 | `skoczek` | 6 000 | **5 368** | 0,0 | **0,73** | **ręce w tył w `pounce`/`air`**; **śmierć na zadzie (−68 cm)**, wykręcona ręka, **−16 cm w `windup`**; odłamek siatki; bez oczu, `HIT_SPRING`, `IdleLife` | E1, E2, E4, E5a, E8 |
 | `trzosek` | 6 000 | 42 | 0,0 | **0,39–0,61** | **−14,5 cm w `death`**; skoki kotwic 35–37 cm; HSV łapie bark; brak AO | E1, E2, E4, E6 |
-| `lupacz` | 29 998 | **5 429** | **117,9** | **0,65** | **124 pęknięte szwy `Body`**; brak ORM (gliniana skóra); poślizg w chodzie | E3, E4, E6 |
+| `lupacz` | 29 998 | **5 429** | **117,9** | **0,65** | **124 pęknięte szwy `Body`**; brak ORM (gliniana skóra); poślizg w chodzie | E3, dalej osobny PR modelu |
 | `cma` | 1 000 | 50 | — | — | przestrzelenie `dive` (`wing` 8,1°); brak AO (14 cm — niski zysk) | E3, E6 |
 | `nest` | 15 999 | 33 | — | — | brak przeliczania normalnych przy rozerwaniu `burst`; brak AO | E5a, E6 |
 | `vein` | 13 999 | **10 815** | — | — | **szorstkość lustra 0,041**; fałszywy HSV na pysku; zamrożone normalne szczęki; otwarte szwy Tripo | E2, E5a, E6, E8 |
@@ -367,25 +367,94 @@ Wynik E3 (1.7.857): `overshoot` jest asercją (`POLISH_ENFORCE`), szwy Łupacza 
 
 ### E4 · Kalibracja kroku, szarża Ślepca i bieg Mimika (2 dni)
 
-- [ ] **Kalibracja `cycle` z rzeczywistego kroku:** `gait_slip_all()` mierzy drogę stopy podporowej na cykl klipu w skali
+- [x] **Kalibracja `cycle` z rzeczywistego kroku:** `gait_slip_all()` mierzy drogę stopy podporowej na cykl klipu w skali
   modelu; `cycle` w SPEC dobrany tak, by `reference × cycle` równało się tej drodze. Stalker (`zombie_walk` przy 88
   i 55 px/s) i Ślepiec: cel dla stopy podporowej ≤ 0,15, wleczona stopa bez progu (styl klipu). Osobny `ref_speed`
   dla Stalkera jest zbędny — po kalibracji brak wpisu w `DEFS` nie ma znaczenia (komentarz w SPEC).
-- [ ] **Szarża Ślepca:** `Ai.LUNGE` (168 px/s) wysyła `"run"` ([enemy_blind.gd:52](prototype/scripts/enemy_blind.gd#L52)),
-  które `_pose_biped` spłaszcza do `walk` (`enemy3d.gd:4272`). Dodać pozę szarży: głębsze pochylenie, pazury wysunięte
-  przed siebie, dłuższy krok z liniową fazą podparcia (logika `charge`, `enemy3d.gd:3675–3700`), cykl skalibrowany przy
-  168 px/s.
-- [ ] **Mimik:** w przebraniu przy prędkości biegu gracza ten sam klip co gracz (`run` / `run_jog` z zestawu `player`,
-  `char_clips.gd:36–39`) zamiast `walk`; po demaskacji `run` z pochyleniem `_lope`. Cel ≤ 0,15.
-- [ ] **Pełzacze:** w `_pose_crawler` długość kroku IK z `cycle_px` (droga ciała na cykl, ograniczona zasięgiem kończyn)
-  z liniową fazą podparcia i kotwicami jak w `_heavy_gait`, zamiast stałych 0,20 m modelu. Cel ≤ 0,20.
-- [ ] **Łupacz:** `SPEC.lupacz.cycle` z drogi łapy klipu `walk` w `rig_lupacz.py` (dziś 0,38 s daje 65% poślizgu).
-- [ ] **Rzeźnik:** 0,17 przy 60 px/s (E0, lewa stopa) — `cycle` klipu `human` tak, by zejść ≤ 0,15.
-- [ ] **Trzosek:** zwalnianie kotwic `_foot_locks` przy przejściu stęp ↔ galop — bez skoków > 5 cm (dziś 35–37 cm).
+- [x] **Szarża Ślepca:** `Ai.LUNGE` (168 px/s) wysyła `"run"` ([enemy_blind.gd:52](prototype/scripts/enemy_blind.gd#L52)),
+  które `_pose_biped` spłaszczało do `walk`. Poza szarży: głębsze pochylenie, pazury wysunięte przed siebie, dłuższy krok
+  z liniową fazą podparcia (logika `charge`), cykl z budowy ciała przy 168 px/s.
+- [x] **Mimik:** w przebraniu nie chodzi (`enemy_mimic.gd anim` daje „idle”, póki nie zaatakuje) — przypadek „przebrany
+  w biegu” nie istnieje, więc odpada z audytu; po demaskacji bieg klipem `run` gracza z pochyleniem `_lope`. Cel ≤ 0,15.
+- [x] **Pełzacze:** w `_pose_crawler` długość kroku IK z zasięgu kończyn i droga ciała na cykl z niej (zamiast stałych
+  0,20 m modelu i `reference × cycle`), liniowa faza podparcia. Cel ≤ 0,20.
+- [ ] ~~**Łupacz:** `SPEC.lupacz.cycle` z drogi łapy klipu `walk` w `rig_lupacz.py` (dziś 0,38 s daje 65% poślizgu).~~
+  **Wyłączony z E4 decyzją autora (14.12.2026):** Łupacz dostaje nowy model w osobnym PR; krok i poślizg (0,65) zostają
+  w audycie tylko jako raport (`SLIP_REPORT_ONLY`), kalibracja razem z nowym modelem. Dotyczy też ORM Łupacza w E6.
+- [x] **Rzeźnik:** 0,17 przy 60 px/s (E0, lewa stopa) — `cycle` klipu `human` tak, by zejść ≤ 0,15.
+- [x] **Trzosek:** zwalnianie kotwic `_foot_locks` przy przejściu stęp ↔ galop — bez skoków > 5 cm (dziś 35–37 cm).
 
 **Odbiór E4.** `gait_slip_all()` PASS (60 FPS, faza kroku przy 30/60/120 FPS jak dziś); wyraźna różnica marsz ↔ szarża Ślepca i marsz ↔ pościg
 Mimika; przebrany Mimik biegnie jak gracz; `test_gait_speed.gd`, `test_quad_gait.gd`, `test_enemy_motion.gd` PASS;
 test sieciowy ENet (tempo u klienta i obserwatora).
+
+Wynik E4 (1.7.858): `slip` jest asercją (`POLISH_ENFORCE`) dla wszystkich poza Łupaczem. Poślizg stopy (dłoni, łapy) podporowej
+(droga w podporze / droga ciała, 60 FPS, `life_seed` 11) i tempo kroku:
+
+| Rodzaj @ px/s | 1.7.857 | 1.7.858 | Tempo 1.7.858 |
+|---|---|---|---|
+| Wołek @36 | 0,03 | 0,03 | 1,61 Hz |
+| Rzeźnik @60 / @36 (powrót) | 0,17 / — | 0,00 / 0,11 | 2,50 / 1,50 Hz |
+| Kapłan @42 | 0,01 | 0,01 | 1,33 Hz |
+| Ślepiec @70 / @42 / szarża @168 | 0,74 / — / 0,74 (marsz klipem `walk`) | 0,04 / 0,06 / 0,05 | 2,81 / 1,69 / 4,21 Hz |
+| Stalker @88 (pościg) / @55 (podchodzenie) | 0,64 / 0,64 | 0,11 / 0,11 | 1,67 / 1,24 Hz |
+| Mimik odsłonięty @95 / @57 / @110 | 0,73 / — / — (przebrany @95: 0,80) | 0,00 / 0,00 / 0,00 | 1,88 / 1,48 / 2,03 Hz |
+| Żerca @95 / Skoczek @84 | 0,72 / 0,73 | 0,03 / 0,02 | 3,67 / 4,51 Hz |
+| Trzosek @88 (galop) | 0,59 | 0,11 | 3,03 Hz |
+| Łupacz @30 (tylko raport) | 0,65 | 0,65 | 2,63 Hz |
+
+| Trzosek | 1.7.857 | 1.7.858 |
+|---|---|---|
+| Skok zakotwiczonej łapy (druga różnica położenia, 3 klatki w kotwicy, ziarna 11–13): stęp 15 / galop 88 px/s | 0,346 / 0,384 m | 0,032 / 0,054 m |
+| Pętla klipu `walk` / `gallop` | 1,0417 / 0,5417 s (31,25 / 16,25 odstępu kluczy) | 1,0667 / 0,5667 s (32 / 17) |
+| Szew pętli: tylne łapy, Δ² na 1/480 cyklu (m szkieletu) `walk` / `gallop` | 0,048 / 0,106 | 0,003 / 0,005 |
+| Klipy ze skręconym o 180° ramieniem przednich łap (`Limb_1`) | 11 ścieżek w 6 klipach | 0 (stawy w kluczach ≤ 0,6 mm od dawnych) |
+| Krok galopu (`cycle`) przy 88 px/s | 0,55 s = 48 px, 1,8 Hz | 0,33 s = 29 px, 3,0 Hz |
+
+- **Tempo z budowy ciała** (Ślepiec, Stalker, Mimik; SPEC `tempo` = [a, b, c_min, c_max, k_min, k_max], jak `GAIT` w
+  char3d.gd): `clip_stride()` mierzy krok klipu (prędkość stopy w podporze względem bioder na cykl, raz na model i klip),
+  kadencja c = a + b·v, długość kroku k = v / (c · krok klipu) w granicach `k` (wygładzana `STRIDE_RATE`), stopy klipu
+  rozsunięte wzdłuż ruchu wokół środka toru (`_spread_foot`); droga ciała na cykl = krok klipu × k tej klatki, więc stopa
+  w podporze stoi przy każdej prędkości (powrót, przeszukiwanie, pościg). `gait_cycle_px()` podaje ją testom.
+- **Rzeźnik** bez `tempo`: przy k 1,2 krótkie nogi nie sięgały do końca podpory i kotwica przeskakiwała o 25 cm — zamiast
+  tego `cycle` 0,40 s (krok klipu `human` na tym szkielecie) i `stance_tol` 3,5 cm (klip unosi stopę podporową w połowie
+  podpory o ok. 3 cm; tylko w udziale klipu chodu, bo w szarży kotwica łapała nisko przenoszoną stopę).
+- **Szarża Ślepca** (`lunge_pose` 0,85): klucz `charge` w `_pose_biped`, liniowa podpora i pół wykroku 0,85 długości nogi
+  (`_charge_step`, wspólne z szarżą Wołka i Rzeźnika — dawna reguła `cycle = 1,0` przy `body_motion` usunięta), pazury nisko
+  przed sobą na zmianę z krokiem. Test sieciowy: stan `LUNGE` z `_sync` daje u klienta „run”, wagę pozy `charge` > 0,9
+  i ten sam cykl co u serwera.
+- **Mimik** biega zestawem klipów `mimic` (`char_clips.gd MIMIC_CLIPS`: plik `run` z `step`, połowa ruchu górnej części
+  ciała, 0,8 podskoku) z `tempo` jak bieg gracza; `_lope` zostaje głębokie (pochylony sprint, MIMIC_PLAN.md M7).
+- **Pełzacze:** pół wykroku = `CRAWL_REACH` 0,48 najkrótszej kończyny (`_crawl_step`), droga ciała na cykl = 4 × pół wykroku;
+  kończyna w podporze cofa się liniowo przez pół cyklu, w przenoszeniu łuk `CRAWL_LIFT` 10 cm. Test fazy liczy oczekiwaną
+  fazę z `gait_cycle_px` (rodzaje z `tempo` i pełzacze) i sprawdza cykl pełzacza z zasięgu kończyn.
+- **Trzosek:** krok galopu = droga łapy w podporze klipu przy każdej prędkości (bez skracania jak √prędkości; rozsuwanie łap
+  jak u dwunożnych odrzucone — tylne łapy nie sięgają wtedy ziemi). Kotwica łapy sunie za torem klipu w luzie
+  `QUAD_LOCK_SLACK` 8 cm zamiast przeskakiwać po dryfie 0,32 m, podparcie wygasa płynnie między 4 a 12 cm nad gruntem
+  (`QUAD_RELEASE`), wysokość kotwicy idzie za podeszwą w pionie (±2 cm). Klipy z `retarget_quad.py` poprawiane raz na zasób
+  przy budowie modelu (`_fix_quad_clips`): pętla stępu i galopu domknięta do pełnego odstępu kluczy (wilk ma 24 kl./s, import
+  próbkuje w 30 kl./s, a klip kończył się kluczem w 1/4 odstępu — łapa przeskakiwała raz na cykl o 4–10 cm), a skręt `Limb_1`
+  o 180° wokół osi do łokcia (IK przeniesienia, odkręcany przez `Limb_2`) przeniesiony do `Limb_2`: iloczyn obrotów i stawy
+  w kluczach bez zmian, ramię bez skrętu skóry, noga nie wiruje między kluczami (łapa w wymachu zapadała się na klatkę o 8–10 cm).
+  Przyczynę warto usunąć w `retarget_quad.py` przy najbliższej przebudowie `trzosek.glb` (koniec pętli i biegun IK przednich łap).
+- **Pozostałe (świadomie):** przy przejściu stęp ↔ galop (`QUAD_GAIT_FADE` 0,15 s) zakotwiczona łapa sunie przez ok. 0,1 s
+  za mieszanką chodów (bez skoku; zwolnienie podparcia z prędkości łapy klipu wpychało łapę pod grunt i psuło stęp — odrzucone);
+  w stępie przednia prawa łapa w wymachu ma w kluczu 12 klipu błąd położenia ok. 3 cm (szkielet) z danych źródłowych.
+- Odchylenia osobnika: bez `life_seed` każdy egzemplarz ma inny oddech (`IdleLife`), który zmienia wysokość łap i moment
+  zwolnienia kotwicy — `gait_slip_all` i nowe sprawdzenia `test_quad_gait.gd` używają stałych ziaren (wcześniej wynik zależał
+  od liczby wcześniejszych egzemplarzy w procesie, ±0,03).
+- Film profilu 8 rodzajów (chód, szarża, bieg, galop) z podłogą w znacznikach co 0,5 m i paski cykli:
+  `C:/deadair87/reports/enemy-polish-e4/` (poza repo).
+- Regresja: `test_enemy_motion.gd` (pełny), `test_quad_gait.gd`, `test_gait_speed.gd`, `test_trzosek_rest.gd`,
+  `test_idle_life.gd`, `test_enemy_springs.gd`, `test_headroom.gd`, `test_mimic3d.gd`, `test_corpses.gd`,
+  `test_enemy_surface.gd`, `test_pipeline_features.gd`, `test_characters.gd`, `test_proportions.gd`, `audit_enemy_assets.gd`,
+  `clip_audit.gd -- --check`, test sieciowy ENet (`test_enemy_motion_proxy.py` + `test_enemy_motion_network.gd`: serwer,
+  klient z szarżą Ślepca, relay), `--enemytest`, `--stalkertest`, `--mimiccorpsetest`, `--corpsetest`, `--dragtest`,
+  `--veintest`, `--leechtest`, `--digtest`, `--maptest` — PASS. Pierwsza seria obejmowała Żyłę (64/64), Pijawkę i kopanie (235/235).
+  W drugiej serii ruch wrogów przeszedł 57 601 sprawdzeń bez niepowodzeń, test wrogów 527/527, Stalker 17/17,
+  zwłoki Mimika 27/27, zwłoki 31/31, porwanie 7/7, mapy bez błędów. ENet potwierdził szarżę Ślepca przy opóźnieniu
+  75 ms w każdą stronę i 88 odrzuconych pakietach. Logi z drugiej serii zawierają też trzy komunikaty o pustym materiale
+  przy zwalnianiu modeli w trybie headless i cztery zasoby w użyciu przy zamykaniu klienta ENet.
 
 ### E5a · Czytelność w walce, reakcje i shadery (2 dni)
 
@@ -438,11 +507,11 @@ w zapowiedzi.
 Każdy etap przebudowujący GLB lub tekstury obowiązkowo przechodzi pełny cykl `--import` → `tex_vram.py` → `--import`
 → `tex_vram.py --check`.
 
-### E6 · AO widoczne w świetle latarki, ORM Łupacza, tekstury Wołka (2 dni)
+### E6 · AO widoczne w świetle latarki, tekstury Wołka (2 dni)
 
 - [ ] **Wypiek AO:** skrypt Blendera `tools/bake_enemy_ao.py` (CPU Cycles, wzorem wypieku w `enemy_hero_mesh.py`) wypieka
-  AO geometrii w kanał R tekstury ORM dla 12 modeli z płaskim AO (0,995–0,998), tworzy pełną mapę ORM Łupacza (wilgotna
-  skóra i pysk kontra chropowate płyty skorupy) i poprawia szorstkość Żyły (0,041 → 0,24–0,45; uniform z E5a wraca
+  AO geometrii w kanał R tekstury ORM modeli z płaskim AO (0,995–0,998) z pominięciem Łupacza
+  i poprawia szorstkość Żyły (0,041 → 0,24–0,45; uniform z E5a wraca
   do wartości neutralnej).
 - [ ] **Bez podwójnego przyciemnienia:** albedo z Meshy/Tripo ma już część wypieczonego cienia — siła AO per model
   (`ao_strength` w SPEC) dobrana z jasności wnęk w albedo.
@@ -515,7 +584,7 @@ Zasoby (równolegle do kodu, cykl importu na aktualnym main):
 | E4 | krok, szarża Ślepca, bieg Mimika | 2 d | R0 + wyjątek (nowe profile) |
 | E5a | czytelność, reakcje, shadery | 2 d | wyjątek |
 | E5b | `body_motion`, choreografia | 3–4 d | wyjątek |
-| E6 | AO, ORM Łupacza, Wołek | 2 d | wyjątek |
+| E6 | AO, Wołek (ORM Łupacza z nowym modelem, osobny PR) | 2 d | wyjątek |
 | E7 | spoczynek, sprężyny, przejścia | 2 d | wyjątek |
 | E8 | Tripo, koszt Mimika | 1,5–2 d | wyjątek |
 | **Razem** | | **17,5–19,5 d** | |

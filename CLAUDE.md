@@ -79,7 +79,7 @@ godot --headless --path prototype -s tools/test_weather_clock.gd  # zegar pogody
 godot --headless --path prototype -s tools/test_weather_sound.gd  # dźwięk pogody (WEATHER_PLAN.md W2–W4)
 godot --headless --path prototype -s tools/test_music.gd  # muzyka (MUSIC_PLAN.md E0)
 godot --headless --path prototype -s tools/test_gait_speed.gd  # prędkość do tempa kroku wrogów w widoku 3D z…
-godot --headless --path prototype -s tools/test_quad_gait.gd  # chód Trzoska (enemy3d.gd QUAD_GAIT_PX)
+godot --headless --path prototype -s tools/test_quad_gait.gd  # chód Trzoska (enemy3d.gd QUAD_GAIT_PX), pętle i skręt łap klipów, kotwice bez skoków (ENEMY_POLISH_PLAN.md E4)
 godot --headless --path prototype -s tools/test_mantle.gd  # podciąganie na pomost (STEPS_PLAN.md S3…
 godot --headless --path prototype -s tools/test_pump_pose.gd  # pompowanie drezyny: dłonie na drążku rączki, pochylenie i szarpnięcie pasażera (HANDCAR_RIDE_PLAN.md E2, E4)
 godot --headless --path prototype -s tools/test_foot_terrain.gd  # stopy postaci 3D na gruncie (char3d.gd `terrain`)

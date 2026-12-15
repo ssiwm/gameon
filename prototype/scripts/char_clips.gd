@@ -69,8 +69,14 @@ const ZOMBIE_CLIPS := {
 const HUMAN_CLIPS := {
 	"walk": {"file": "walk", "step": true, "phase0": -0.25, "upper": 0.15},
 }
+## Mimik po demaskacji (ENEMY_POLISH_PLAN.md E4): biegnie jak gracz — ten sam klip biegu na tym samym modelu, w tempie z `tempo` w enemy3d.gd
+## (jak `GAIT.run` w char3d.gd). Chodu nie ma: przebrany stoi (enemy_mimic.gd `anim`), odsłonięty porusza się 57–110 px/s (4,7–9 m/s),
+## a ludzki krok klipu `walk` (1,2 m na cykl) wymagał przy tym ok. 6 kroków na sekundę. Pochylenie i ręce dalej daje `_lope`.
+const MIMIC_CLIPS := {
+	"walk": {"file": "run", "step": true, "phase0": -0.25, "upper": 0.3, "bounce": 0.8},
+}
 ## Zestawy klipów: nazwa zestawu → tabela stan → klip. Drzewo pamięta swój zestaw (meta „set").
-const SETS := {"player": CLIPS, "zombie": ZOMBIE_CLIPS, "human": HUMAN_CLIPS}
+const SETS := {"player": CLIPS, "zombie": ZOMBIE_CLIPS, "human": HUMAN_CLIPS, "mimic": MIMIC_CLIPS}
 
 static var enabled := true                   ## --noclips wyłącza klipy (same pozy z kodu, do porównań)
 static var _src := {}                        ## plik → {"anim": Animation, "rest": {kość → Transform3D}, "hips_y": float} albo {} (brak pliku)
