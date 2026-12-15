@@ -29,6 +29,7 @@ const RangeTargets := preload("res://scripts/range3d/range_targets.gd")
 const RangeLocker := preload("res://scripts/range3d/range_locker.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 
 var main: Node2D
 var player: CharacterBody2D
@@ -538,9 +539,31 @@ func _t_compare() -> void:
 ## z pełnym magazynkiem w miejsce trzymanej długiej, własny pistolet tylko się dobywa; wyjście przywraca zestaw z wejścia.
 ## Karta szafy (ARMORY_CLARITY_PLAN.md Z4 / D11) — treść z `RangeLocker.card_info` w tej samej karcie co gabloty (headless: bez obrazu,
 ## ale z węzłami karty) i ustawienie kamery przy szafie (`RangeLocker.locker_cam`).
+## STATION_UX_PLAN.md S0: karta szafy tak jak w grze — warstwa w RangeLocker.UI_SCALE (bez UI_MULT), skala karty RangeLocker.card_scale
+## (ten sam wzór co tick), góra w StationKit.CARD_TOP. Najmniejszy widoczny tekst ≥ 12 px przy 1280 × 800 i ≥ 15 px przy 1920 × 1080, karta
+## na ekranie i nad pasem ikon wyposażenia HUD (HUD_FOOT).
+func _locker_text(cv: Control, what: String) -> void:
+	cv.reset_size()
+	var layer := cv.get_parent() as Control
+	var k := RangeLocker.card_scale(layer.size, cv.size.y)
+	cv.scale = Vector2.ONE * k
+	cv.position = Vector2(roundf(layer.size.x - cv.size.x * k - RangeLocker.CARD_EDGE), StationKit.CARD_TOP)
+	var lo: Array = StationKit.smallest_text(cv, Vector2i(1280, 800))
+	var hi: Array = StationKit.smallest_text(cv, Vector2i(1920, 1080))
+	var cr := cv.get_global_rect()
+	var foot := 360.0 - RangeLocker.HUD_FOOT * RangeLocker.UI_SCALE
+	check("S0: karta szafy, %s — najmniejszy tekst %.1f px przy 1280×800 (≥ %.0f) i %.1f px przy 1920×1080 (≥ %.0f), skala %.2f, dół %.0f ≤ %.0f — %s" % [
+		what, float(lo[0]), StationKit.MIN_PX_DECK, float(hi[0]), StationKit.MIN_PX_1080, k, cr.end.y, foot, lo[1]],
+		float(lo[0]) >= StationKit.MIN_PX_DECK - 0.01 and float(hi[0]) >= StationKit.MIN_PX_1080 - 0.01
+		and Rect2(0.0, 0.0, 640.0, 360.0).grow(1.0).encloses(cr) and cr.end.y <= foot + 1.0)
+
 func _t_locker_card(fp: Node, ids: Array) -> void:
+	var layer := Control.new()                                   # warstwa karty jak w range_locker.gd: skala UI_SCALE, rozmiar okna / UI_SCALE
+	layer.scale = Vector2.ONE * RangeLocker.UI_SCALE
+	layer.size = Vector2(640.0, 360.0) / RangeLocker.UI_SCALE
+	add_child(layer)
 	var cv := ArmoryView.new()
-	add_child(cv)
+	layer.add_child(cv)
 	cv.fill(RangeLocker.card_info(fp))                           # gniazda M-83: PBS-1 z zestawu 1, zasilanie zmienione ręcznie
 	var slots: Array = Parts.slots_of("m83")
 	var noise: Array = cv.cmp_values.get("Noise", [0.0, 0.0])
@@ -548,6 +571,7 @@ func _t_locker_card(fp: Node, ids: Array) -> void:
 		and cv.take_btns[0].visible and String(cv.take_btns[0].text).contains("[%s]" % Actions.key("menu_accept")) and not cv.take.visible
 	check("karta szafy, CZĘŚCI: zakładka zapalona, %d gniazd, „%s”, hałas z tłumikiem %.1f < fabryczny %.1f" % [cv.rows.get_child_count(),
 		String(cv.take_btns[0].text), float(noise[0]), float(noise[1])], parts_ok and float(noise[0]) < float(noise[1]))
+	_locker_text(cv, "CZĘŚCI")
 	var tape_p := String(cv.tape.text)
 	fp.locker_parts = false
 	fp.locker_sel = ids.find(Weapons.HKM9)
@@ -557,13 +581,14 @@ func _t_locker_card(fp: Node, ids: Array) -> void:
 	check("karta szafy, BROŃ: %d wierszy, zaznaczona HKM-9, „%s”, zakładka BROŃ zapalona" % [cv.rows.get_child_count(), String(cv.take_btns[0].text)],
 		cv.rows.get_child_count() == ids.size() and bool(cv.tabs[0].lit) and String(cv.take_btns[0].text).contains(hk)
 		and String(cv.take_btns[0].text).contains("[%s]" % Actions.key("menu_accept")) and String(cv.name_label.text) == hk)
+	_locker_text(cv, "BROŃ")
 	var keys_ok := true
 	for a in ["menu_up", "menu_down", "menu_accept", "range_locker"]:
 		keys_ok = keys_ok and tape_w.contains(Actions.key(a))
 	for a in ["menu_left", "menu_right", "interact"]:
 		keys_ok = keys_ok and tape_p.contains(Actions.key(a))
 	check("karta szafy: taśma z klawiszami z rejestru (bez „W/S”, „ENTER” na sztywno)", keys_ok and not tape_w.contains("W/S") and not tape_p.contains("W/S"))
-	cv.queue_free()
+	layer.queue_free()
 	# kamera przy szafie: oko nad przegrodą (albo poza nią), cała szafa w kadrze w wolnym pasie po lewej od karty
 	var fov := Settings.fp_fov()
 	var asp := 16.0 / 9.0

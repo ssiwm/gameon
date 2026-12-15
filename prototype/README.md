@@ -66,7 +66,7 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
   tętna i migotania; napisy dźwięków; filtr widzenia barw: protanopia / deuteranopia / tritanopia) i **język** (ENGLISH / POLSKI; zmiana przebudowuje
   menu od razu w nowym języku; przy pierwszym starcie bez zapisu ustawień — język systemu, od 1.7.397). **Pierwszy start bez zapisu
   ustawień (od 1.7.398):** obsługa broni CLASSIC i zacięcia OFF (GDD §16.0a), a na zintegrowanej karcie graficznej Effects quality MEDIUM
-  i Render scale 75% (`Settings.first_run_graphics`; osobna karta — HIGH 100%). Karta ma szerokość z zapasem na dłuższe polskie teksty, opisy ustawień łamią się w dwa wiersze, a szczegóły kodeksu
+  i Render scale 75% (`Settings.first_run_graphics`; osobna karta — HIGH 100%). Od 1.7.867 (`STATION_UX_PLAN.md` S0) na ekranie do 900 px wysokości (Steam Deck 1280 × 800, laptop 1366 × 768) rozmiar interfejsu LARGE, wyżej NORMAL (`Settings.first_run_ui`; zapis bez klucza `game/ui` traktowany jak pierwszy start). Karta ma szerokość z zapasem na dłuższe polskie teksty, opisy ustawień łamią się w dwa wiersze, a szczegóły kodeksu
   zajmują całą szerokość strony; `--uifittest` sprawdza, że nic nie wystaje (oba języki), a `--shotpause=N` robi zrzut karty N (z `--lang=pl`).
   **Pasek opisu (od 1.7.825, `START_FLOW_PLAN.md` E6):** pod siatką ustawień jedno-, dwuzdaniowy opis wiersza z fokusem (klawiatura, pad)
   albo pod myszą — co zmienia, przy opcjach obrazu wpływ na wydajność, klawisze w ramkach; stała wysokość na 2 linie, tylko na karcie
@@ -566,7 +566,7 @@ Nieprzyjęta reszta opłaconych nabojów pozostaje w zapisanej dostawie: odbiór
 
 ```bash
 godot --headless --path prototype --import
-godot --headless --path prototype -- --host --port=8952 --workshoptest --autoquit=60
+godot --headless --path prototype -- --host --port=8952 --workshoptest --autoquit=90
 bash prototype/tools/test_weapons.sh
 godot --headless --path prototype -- --host --rangetest --autoquit=75
 ```
@@ -631,7 +631,7 @@ biała — stoi w imadle na ławie w świecie zamiast w podglądzie: kamera w 3/
 (`workshop.gd` `arms_shot`), etykiety gniazd wiszą nad bronią z rzutu kamery świata i są klikalne, wybrane gniazdo świeci na broni,
 lokalny gracz znika z ujęcia. Podgląd w karcie nie renderuje. W toku żądania drugie działanie jest blokowane. Zmiana wyboru lub zamknięcie panelu nie cofa zatwierdzonego zakupu, ale usuwa jego spóźnioną prezentację. Ukryte viewporty nie renderują. Pozostałe sześć stanowisk zachowuje dotychczasowy układ i zasady.
 
-Kod: `scripts/gunsmith_panel.gd`, `workshop_ui.gd`, `gun_stage.gd`. Test: `--host --workshoptest --autoquit=60`; pełne regresje `tools/test_weapons.sh` sprawdzają też prawdziwy zakup klienta ENet. Render wymaga uruchomienia bez `--headless`.
+Kod: `scripts/gunsmith_panel.gd`, `workshop_ui.gd`, `gun_stage.gd`. Test: `--host --workshoptest --autoquit=90`; pełne regresje `tools/test_weapons.sh` sprawdzają też prawdziwy zakup klienta ENet. Render wymaga uruchomienia bez `--headless`.
 
 **Rendery przedmiotów na kartach stanowisk (od 1.7.414, `STATION_CARDS_PLAN.md` E0):** kafle i karta zaopatrzenia (ława, prasa, stół pirotechniczny) pokazują render modelu 3D przedmiotu z `art/items3d/` zamiast rysunku 2D — te same modele co w świecie gry, pod ciepłą lampą stanowiska. Mapowanie rodzaj → model: `ItemIcon.RENDERS` (amunicja specjalna ma jedno pudełko, rodzaj odróżnia pasek płytki; amunicja 40 mm nie ma modelu i zostaje przy ikonie). Wypalanie: `godot --path prototype --rendering-driver opengl3 --script tools/bake_items.gd [-- --only=frag,mine]` → `art/item_renders/<model>.png`, potem import (pliki `.import` mają mipmapy — miniatury są kilka razy mniejsze od renderu). `--workshoptest` sprawdza, że każdy rodzaj z modelem ma render.
 

@@ -138,13 +138,9 @@ static func _dress_row(b: Button, text: String, col: Color, sel: bool, framed :=
 			fr.border_color = UiTheme.INK
 			fr.set_border_width_all(2)
 			sb = fr
-		elif sel or st == "hover":
-			var band := StyleBoxFlat.new()
-			band.bg_color = UiTheme.PAPER_SEL if sel else Color(UiTheme.PAPER_SEL, 0.55)
-			if sel:                                           # sam pasek lampy ginął na papierze (QA K1): kreska atramentu z lewej
-				band.border_color = UiTheme.INK
-				band.border_width_left = 3
-			sb = band
+		else:                                                 # sam pasek lampy ginął na papierze (QA K1): wspólny kursor (STATION_UX_PLAN.md S0)
+			b.add_theme_stylebox_override(st, Widgets.row_box(sel, st == "hover", indent))
+			continue
 		sb.content_margin_top = 1.0
 		sb.content_margin_bottom = 1.0
 		sb.content_margin_left = 2.0 + indent

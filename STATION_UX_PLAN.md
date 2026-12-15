@@ -1,7 +1,8 @@
 # Stanowiska kryjówki — czytelny tekst, jeden kursor, jedno sterowanie, stan przed otwarciem
 
 **Stan:** przyjęty 2026-12-15 — autor zatwierdził decyzje D1–D9 zgodnie z rekomendacjami (opcje pogrubione w §4); etapy S0–S3 do wdrożenia,
-każdy w osobnym PR-ze. Otwarte zostaje tylko S3.3 pod kątem R0 (niżej).
+każdy w osobnym PR-ze. **S0 wdrożony w 1.7.867** (różnice względem planu — „Wdrożenie S0” niżej); S1–S3 czekają. Otwarte zostaje tylko S3.3
+pod kątem R0 (niżej).
 Prośba: „przeanalizuj menu warsztatów, szafek, stanowisk i poszukaj obszarów do poprawy, wzoruj się na najlepszych rozwiązaniach
 popularnych gier”, potem „przygotuj plan z etapami S0–S3”. Podstawa: main 1.7.864 (`f607e2b2`).
 Raport ze zrzutami, pomiarami i porównaniem z innymi grami: https://claude.ai/artifact/SRsDDRZWAxjT3jQNbcezjH (11 kart, 1280 × 720, PL).
@@ -116,6 +117,31 @@ Ten sam pomiar w `cabinet_test.gd` (gablota) i `range3d/range_test.gd` (szafa st
 `--workshoptest`: dotychczasowe kontrole wysokości kart (`_lab_tall`, `press_tall`, `_v_locker.tall`, „ZAOPATRZENIE ma wysokość ARMS”)
 z nowymi rozmiarami. `test_window_fit.gd` i `--uifittest` z LARGE przy 1280 × 800 (HUD i menu też rosną). Zrzuty: pomiar skoku jasności
 przy brzegu karty nad i pod nią ≤ 5% (dziś ok. 55%).
+
+**Wdrożenie S0 (1.7.867) — co wyszło inaczej niż w planie.**
+- `Widgets.row_box` (i `row_ink` — przygaszony opis wybranego wiersza w pełnym `INK`) siedzi w `station_widgets.gd`; klasy wewnętrzne
+  (`OrderRow`) nie widzą statycznych funkcji skryptu, więc styl buduje klasa `Widgets.Cursor`. Konserwacja (`JobRow`) rysuje tę samą kreskę
+  sama, bo jej wiersz to zakreślenie, nie styl przycisku.
+- Szafka wróciła do 570: rozpychały ją minimalne szerokości przewijanych list perków i wyglądu (`custom_minimum_size.x`), nie przyciski.
+  Pracownia też przekraczała 570 (598–606) — dostała dwuwierszowy nagłówek jak tokarka (`_header_rows`).
+- Boczne zakładki kartoteki (lista broni ARMS, zaopatrzenie) i kafle gniazd ławy miały napisy ustawione ręcznie pod 7–9 pt: po filtrze linia stanu
+  wychodziła pod zakładkę. `Widgets.TAB_*` liczone pod 11 pt (zakładka 94 × 56 zamiast 50), kafel gniazda 34 zamiast 28, długa nazwa
+  gniazda z wielokropkiem. `--workshoptest` wyłapuje takie przypadki sam (`_clipped_text`: etykieta poza kaflem albo przycinającym przodkiem).
+- Karta „Jak ulepszać broń” buduje się po `_refresh()`, więc ma własne wywołanie `floor_fonts`.
+- Tekst rysowany w `_draw` (tablica korkowa — podpis kartki miał 6 pt, linia akt, tabliczka rysunku tokarki, schemat wybuchu, kreski
+  zabójstw) filtr omija — rozmiary w źródłach podniesione do `CARD_MIN_PT`, a `--workshoptest` skanuje `draw_string` w plikach kart.
+- Wiersze części pracowni i tokarki (`bench_view._tier_row`) oraz prasy i pirotechniki (`supply_view._paper_row`) były przyciskami `flat`,
+  które nie rysują stylu: plamy lampy z U3 nie było tam w ogóle widać. Teraz `flat = false`; test sprawdza płaskie przyciski ze stylem.
+- Test S0 daje graczowi kupione bronie specjalne, próbki i schemat — bez nich pracownia i tokarka w teście są puste.
+- `--workshoptest` trwa ok. 58 s po starcie serwera (S0 dodaje ok. 4 s), więc w CI `--autoquit=90` zamiast 60.
+- Zostaje: przy LARGE 1280 × 800 pracownia (strona 0, cztery części) i tokarka (z rysunkiem bez schematu) przewijają się o kilkanaście
+  jednostek; tokarkę skróci S3.3, pracownię — krótsze wiersze części w S3.
+- `StationKit.smallest_text` liczy skalę z `get_global_transform()` × `CanvasLayer`, nie z `get_global_transform_with_canvas()`:
+  to drugie na płótnie głównym zawiera już rozciągnięcie bieżącego okna (headless × 2), a pod `CanvasLayer` nie.
+- `test_note_contrast.gd` sprawdza tylko kolory kursora; budowę stylu (`row_box`) sprawdza `--workshoptest`, bo `station_widgets.gd` używa
+  autoloadów, których skrypt `-s` nie ma przy kompilacji.
+- Wyniki: najmniejszy tekst kart stanowisk 12,3 px przy 1280 × 800 LARGE i 15,7 px przy 1920 × 1080 NORMAL (64 widoki EN i PL),
+  gablota 13,8 / 20,7 px, szafa strzelnicy 12,6 / 19,0 px (lista 10 broni).
 
 ### S1 — jedna gramatyka klawiszy
 

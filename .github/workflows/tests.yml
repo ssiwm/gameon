@@ -426,7 +426,7 @@ jobs:
       - name: Warsztat — autoryzacja, magazynki, migracja i dostawy
         run: |
           set -o pipefail
-          godot --headless --path prototype -- --host --port=8952 --workshoptest --sessionlog="$RUNNER_TEMP/workshop-sessions" --autoquit=60 2>&1 | tee workshop.log
+          godot --headless --path prototype -- --host --port=8952 --workshoptest --sessionlog="$RUNNER_TEMP/workshop-sessions" --autoquit=90 2>&1 | tee workshop.log
           if grep -a -E "SCRIPT ERROR|Parse Error" workshop.log; then exit 1; fi
           grep -a -E "\[WORKSHOP-TEST\] ==== .*błędów: 0" workshop.log
           grep -h '"ev":"hub_buy"' "$RUNNER_TEMP"/workshop-sessions/*.jsonl | grep '"kind":"weapon"' | grep '"ok":true'

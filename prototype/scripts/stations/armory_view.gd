@@ -321,6 +321,7 @@ func fill(info: Dictionary) -> void:
 	_fill_compare(info)
 	_fill_actions(info)
 	tape.text = StationKit.tape_text("   ·   ".join(info["tape"]) if info.has("tape") else _tape_text(info))
+	StationKit.floor_fonts(self)                        # STATION_UX_PLAN.md S0 (D2a): gablota, broń na ziemi i szafa strzelnicy — ten sam próg
 
 func _row_state(r: Dictionary, info: Dictionary) -> Array:
 	if r.has("state"):
@@ -376,18 +377,8 @@ func _fill_rows(list: Array, selected: int, info: Dictionary) -> void:
 		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
 			b.add_theme_color_override(c, col)
 		for stn in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
-			var sb: StyleBox = StyleBoxEmpty.new()
-			if sel or (stn == "hover" and not issued):
-				var band := StyleBoxFlat.new()          # zaznaczenie jak w szafce (D3): plama lampy i kreska atramentu z lewej, bez „▶”
-				band.bg_color = UiTheme.PAPER_SEL if sel else Color(UiTheme.PAPER_SEL, 0.55)
-				if sel:
-					band.border_color = UiTheme.INK
-					band.border_width_left = 3
-				sb = band
-			sb.content_margin_top = 1.0
-			sb.content_margin_bottom = 1.0
-			sb.content_margin_left = 6.0
-			b.add_theme_stylebox_override(stn, sb)
+			# zaznaczenie jak w szafce (D3), bez „▶”: wspólny kursor wiersza kart (STATION_UX_PLAN.md S0, U3)
+			b.add_theme_stylebox_override(stn, Widgets.row_box(sel, stn == "hover" and not issued, 3.0))
 		var lab := b.get_node("State") as Label
 		lab.text = String(state[0])
 		lab.add_theme_color_override("font_color", state[1])

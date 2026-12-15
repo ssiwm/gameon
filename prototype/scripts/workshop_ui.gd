@@ -113,6 +113,7 @@ const MODE_GROUP := {"bench": "workshop", "locker": "locker_station", "service":
 var _station: Node2D                 ## stanowisko otwartego panelu (station.gd); jego `left_range` zamyka panel
 var _open_ms := 0                    ## R5: chwila otwarcia panelu (Time.get_ticks_msec) — czas przy stanowisku do dziennika sesji
 var _guide: Control                   ## E7 (UPGRADES_CLARITY_PLAN.md P7): karta „Jak ulepszać broń” przy pierwszej wizycie
+var fonts_raised := 0                ## STATION_UX_PLAN.md S0: ile rozmiarów fontu podniósł filtr od otwarcia (test wypisuje — nowe karty nie z 8 pt)
 var _first_act_ms := -1              ## R5: chwila pierwszej akcji (zakup, montaż, zamówienie, czyszczenie, perk, wygląd); -1 — jeszcze żadnej
 var _reach_check := false            ## pierwsza klatka po otwarciu: sprawdzić, czy gracz w ogóle stoi w zasięgu stanowiska
 const SERVICE_IDS := ["clean", "barrel", "springs"]
@@ -342,6 +343,9 @@ func _ready() -> void:
 	_perk_body.visible = false
 	_look_body = _build_look()
 	root.add_child(_scroll_body(_look_body))
+	# STATION_UX_PLAN.md S0 (U7): szafka w szerokości kart z boku (BENCH_CARD_W), nie siatki kafli — dawniej 644 zamiast 570
+	for b: Control in [_perk_body, _look_body]:
+		(b.get_parent() as Control).custom_minimum_size.x = 0.0
 	_look_body.get_parent().visible = false
 	_look_body.visible = false
 	_dev_body = _v_dev.build()
@@ -717,6 +721,7 @@ func open(mode := "bench") -> void:
 	_mode = mode if MODE_PAGES.has(mode) else "bench"
 	Scrap.note_station(_mode)                              # dziennik sesji: które stanowiska drużyna naprawdę otwiera (plan układu kryjówki E0)
 	_open_ms = Time.get_ticks_msec()
+	fonts_raised = 0
 	_first_act_ms = -1
 	_reveal_t = 0.0
 	_reveal_cut = _mode == "bench" and Settings.fx_mult() > 0.0
@@ -967,6 +972,9 @@ func _process(delta: float) -> void:
 	if aside:
 		var cw := _card.size.x * card_scale
 		centered.x = roundf(size.x - cw - CARD_EDGE) if _card_right() else CARD_EDGE
+		# STATION_UX_PLAN.md S0 (D3a): góra karty z boku w jednym miejscu na każdym stanowisku — wzrok nie szuka nagłówka na nowo
+		# (dawniej środek wysokości wg treści: od 1% do 28% wysokości ekranu)
+		centered.y = minf(StationKit.CARD_TOP, maxf(0.0, roundf(size.y - _card.size.y * card_scale)))
 	_card_rest = centered
 	if _guide.visible:
 		_place_guide()
@@ -1322,6 +1330,9 @@ func _refresh() -> void:
 		# tego, czy czynność jest możliwa — odświeżana razem z kartą (po pasku akcji)
 		if (_mode == "bench" and _page == 0) or _mode in ["service", "lathe", "lab", "locker"] or _page == 1 or _page == 4:
 			_hint.text = StationKit.tape_text(_controls_hint())
+		# STATION_UX_PLAN.md S0 (D2a): po zbudowaniu treści żaden tekst karty, taśmy, komunikatu ani etykiet w świecie nie jest mniejszy niż
+		# StationKit.CARD_MIN_PT — widoki stanowisk budują wiersze z literałami 7–10 pt, filtr je podnosi
+		fonts_raised += StationKit.floor_fonts(self)
 
 func _refresh_body() -> void:
 	if not _open:
@@ -1340,7 +1351,8 @@ func _refresh_body() -> void:
 	if immersive and not _workbench.world:
 		_workbench.set_world(true, _world_slots, _world_anchor)        # B1: broń w imadle zamiast podglądu
 	# Z1: ZAOPATRZENIE ławy ma nagłówek karty ARMS (dwa wiersze); tokarka (L2) — zakładki TOKARKA / SZLIFIERKA pod tabliczką
-	_header_rows((_mode == "bench" and _workbench.world) or _mode == "lathe")
+	# S0: pracownia też — tabliczka, zakładki i złom w 11 pt nie mieszczą się w jednym wierszu karty BENCH_CARD_W
+	_header_rows((_mode == "bench" and _workbench.world) or _mode in ["lathe", "lab"])
 	# taśma sterowania zawija się w wąskiej karcie: ława ARMS (dwa wiersze nagłówka), konserwacja (K1) i tokarka mają szerokość karty ARMS
 	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) or _mode in ["press", "pyro", "locker"] or _page == 4 else 606.0
 	_workbench.stage.set_rendering(immersive and not _workbench.world)
