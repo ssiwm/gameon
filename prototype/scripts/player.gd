@@ -64,6 +64,7 @@ const TAKEN_MIN_BLEED := 3.0     ## s do wykrwawienia, które porwany zachowuje 
 const KICK_DECAY := 600.0
 const DROP_TIME := 0.25         ## tyle trwa zeskok przez kładkę (dół + skok)
 const PLATFORM_LAYER_BIT := 5   ## warstwa kładek = 16 (level.gd LAYER_PLATFORM)
+const PLATFORM_MASK := 1 << (PLATFORM_LAYER_BIT - 1)
 const FF_KICK := 70.0          ## odrzut od pocisku kolegi (px/s, wygasa KICK_DECAY)
 const FF_COOLDOWN := 0.6       ## krzyk/hałas od FF najwyżej raz na tyle sekund
 
@@ -571,22 +572,35 @@ func _stepping_down() -> bool:
 	return gap <= STEP_DOWN_PX and not _c3_jumped and _c3_air_t <= STEP_AIR_MAX
 
 ## Wysokość gruntu pod punktem `dx` px w bok od stóp ciała, w px w górę względem stóp (− = niżej); NAN — brak gruntu w zasięgu
-## [−down, +up]. Promień z góry w dół po warstwach, na których postać stoi (świat, kładki, skrzynie).
-func _ground_below(dx: float, up: float, down: float) -> float:
+## [−down, +up]. Dla jednokierunkowych kładek można osobno ograniczyć zasięg w górę.
+func _ground_below(dx: float, up: float, down: float, platform_up := INF) -> float:
 	var space := get_world_2d().direct_space_state
 	var o := global_position + Vector2(dx, -up)
 	var q := PhysicsRayQueryParameters2D.create(o, global_position + Vector2(dx, down), collision_mask & ~2, [get_rid()])
 	var h := space.intersect_ray(q)
 	if h.is_empty():
 		return NAN
-	return global_position.y - (h["position"] as Vector2).y
+	var height := global_position.y - (h["position"] as Vector2).y
+	if height <= platform_up or (PhysicsServer2D.body_get_collision_layer(h["rid"]) & PLATFORM_MASK) == 0:
+		return height
+	# Promień widzi także kładkę nad graczem. Tylko po takim trafieniu sprawdź osobno
+	# pełny zakres schodów i skosów oraz kładki od wysokości widocznych stóp w dół.
+	q.collision_mask &= ~PLATFORM_MASK
+	var solid := space.intersect_ray(q)
+	q.from = global_position + Vector2(dx, -platform_up)
+	q.collision_mask = PLATFORM_MASK
+	var deck := space.intersect_ray(q)
+	if not deck.is_empty() and (solid.is_empty() or (deck["position"] as Vector2).y < (solid["position"] as Vector2).y):
+		return global_position.y - (deck["position"] as Vector2).y
+	return NAN if solid.is_empty() else global_position.y - (solid["position"] as Vector2).y
 
 ## Sonda gruntu dla stóp modelu 3D (char3d.gd `terrain`): px w bok → px w górę względem stóp ciała albo NAN.
 ## U zdalnej postaci od widocznych stóp (`view_offset`): model staje tam, gdzie go widać, a nie w pozycji z ostatniej paczki.
 func _foot_probe(dx: float) -> float:
 	if _on_shell:
 		return view_offset.y
-	var g := _ground_below(dx + view_offset.x, FOOT_PROBE_UP - view_offset.y, FOOT_PROBE_DOWN + view_offset.y)
+	# Ten sam 1 px zapasu nad stopami co w _stepping_down, również przy interpolacji sieciowej.
+	var g := _ground_below(dx + view_offset.x, FOOT_PROBE_UP - view_offset.y, FOOT_PROBE_DOWN + view_offset.y, 1.0 - view_offset.y)
 	return g + view_offset.y if not is_nan(g) else NAN
 
 ## Podciąganie na pomost (deski `-` i pomosty z STEPS — `Level.mantle_deck`; tylko obraz 3D, STEPS_PLAN.md S3): wskakując od dołu, gracz przechodzi przez pomost (kładka jednokierunkowa) —
@@ -2420,12 +2434,12 @@ func _respawn(hp_amount: int, quiet := false, bled := false) -> void:
 		Audio.play(voice_key("revive"), Audio.BUS_PLAYER, -9.0)
 
 ## Gdzie wstaje wykrwawiony: w ewakuacji misji z drezyną (zasilona, 1.2) przy niej na torze — start i ostatni generator są wtedy za odjeżdżającą
-## drezyną, a studnia stacji jest zasypana (MAPS_PLAN.md §4, zasada 3). Miejsce jak slot bota na pokładzie (trzy, żeby nie stać w jednym punkcie).
+## drezyną, a studnia stacji jest zasypana (MAPS_PLAN.md §4, zasada 3). Bot wybiera wolne miejsce względem żywych pasażerów.
 ## W pozostałych przypadkach `_spawn_point`: start mapy, punkt kontrolny bossa albo ostatni uruchomiony generator.
 func _respawn_at() -> Vector2:
 	for car in get_tree().get_nodes_in_group("handcar"):
 		if bool(car.get("enabled")) and car.has_method("slot_x"):
-			return Vector2(float(car.slot_x(player_id)), (car as Node2D).global_position.y)
+			return Vector2(float(car.bot_guard_x(self) if is_bot else car.slot_x(player_id)), (car as Node2D).global_position.y)
 	return _spawn_point
 
 ## Restart po wipe (wszyscy leżą): pełne zdrowie w punkcie startu. `quiet` = bez dźwięku odrodzenia (wejście do kryjówki).
@@ -2677,7 +2691,7 @@ func _bot_brain(delta: float) -> void:
 		_bot_car_lag += delta
 		if _bot_car_lag > BOT_CAR_LAG_T:
 			_bot_car_lag = 0.0
-			global_position = Vector2(car.slot_x(display_id), car.global_position.y - 1.0)
+			global_position = Vector2(car.bot_guard_x(self), car.global_position.y - 1.0)
 			velocity = Vector2.ZERO
 			on_deck = true
 	else:
@@ -2719,12 +2733,11 @@ func _bot_brain(delta: float) -> void:
 	var goal_x := _bot_target_pos.x
 	# HANDCAR_RIDE_PLAN.md E4: gdy człowiek pompuje, bot bez wroga w zasięgu bierze wolną rączkę (sam obraz, moc bez zmian)
 	var pump_side := 0
-	if on_deck and not reviving and (downed == null or not car.aboard(downed)) and _nearest_enemy(BOT_ENGAGE_RANGE) == null:
+	var at_post: bool = on_deck and not reviving and (downed == null or not car.aboard(downed))
+	if at_post and _nearest_enemy(BOT_ENGAGE_RANGE) == null:
 		pump_side = car.bot_pump_side(self)
 	if on_deck:
-		goal_x = car.slot_x(display_id)
-		if pump_side != 0:
-			goal_x = car.pump_spot(pump_side)
+		goal_x = car.pump_spot(pump_side) if pump_side != 0 else car.bot_guard_x(self)
 		if downed != null and car.aboard(downed):
 			goal_x = downed.global_position.x
 	elif has_path:
@@ -2733,15 +2746,16 @@ func _bot_brain(delta: float) -> void:
 	var dy := _bot_target_pos.y - global_position.y
 	var done := on_deck or _bot_path_i >= _bot_path.size()
 	var dead_zone := 8.0 if done else 3.0
-	if reviving or absf(dx) < dead_zone:
+	if at_post:
+		# Przy osłonie i pompowaniu tolerancja 8 px zjadałaby odstęp od gracza.
+		velocity.x = 0.0 if absf(dx) <= 0.5 else clampf(dx * PUMP_GLIDE_K, -PUMP_GLIDE_V, PUMP_GLIDE_V)
+	elif reviving or absf(dx) < dead_zone:
 		velocity.x = 0.0
 	else:
 		var spd := SPEED if not is_on_floor() else (CROUCH_SPEED if crouching else SPEED * 0.85) * float(Surfaces.of(_floor_surface())["speed"])
 		if car != null and is_on_floor():
 			spd = SPEED * 0.5 if on_deck else SPEED       # dojście do drezyny biegiem, na pokładzie powoli
 		velocity.x = signf(dx) * spd
-	if pump_side != 0:                                 # jak człowiek (`_local_brain`): dosuwa się pod rączkę i staje
-		velocity.x = 0.0 if absf(dx) <= 0.5 else clampf(dx * PUMP_GLIDE_K, -PUMP_GLIDE_V, PUMP_GLIDE_V)
 	var wp := WorkPose.STAND if pump_side != 0 and (work_pose == WorkPose.STAND or absf(dx) < 3.0) else WorkPose.NONE
 	if wp != work_pose:
 		work_pose = wp                                 # replikowane: każdy peer liczy rączkę bota w `pump_slots`
@@ -2998,7 +3012,7 @@ func _pick_bot_goal() -> void:
 	# 0) drezyna: wsiąść i jechać z ludźmi (leżący przy drezynie i tak ma pierwszeństwo — bot go podniesie z pokładu)
 	var car := _bot_car()
 	if car != null and (downed == null or not (car.aboard(downed) or downed.global_position.distance_to(global_position) < 90.0)):
-		_bot_target_pos = Vector2(car.slot_x(display_id), car.global_position.y)
+		_bot_target_pos = Vector2(car.bot_guard_x(self), car.global_position.y)
 		return
 	# 1) leżący towarzysz do podniesienia
 	if downed != null:

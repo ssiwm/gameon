@@ -54,7 +54,7 @@ godot --headless --path prototype -- --host --mission=z1_b1 --leechtest --autoqu
 godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90  # pasek akcji: cel przed opisem narzędzia, bez duchów, kto pracuje (ja / kolega / cofanie), ratowanie, nazwy klawiszy
 godot --headless --path prototype -- --host --nobot --mission=z1_m2 --nobottest --autoquit=60  # bez AI towarzysza
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --nobottest --autoquit=30  # bez AI towarzysza w kryjówce
-godot --headless --path prototype -- --host --mission=z1_m2 --ridetest --autoquit=100  # jazda drezyną (rytm dźwigni i kół, miejsce przy rączce, bot przy wolnej rączce — HANDCAR_RIDE_PLAN.md)
+godot --headless --path prototype -- --host --mission=z1_m2 --ridetest --autoquit=100  # jazda drezyną (rytm dźwigni i kół, miejsce przy rączce, bot przy wolnej rączce — HANDCAR_RIDE_PLAN.md) Sprawdza też odstęp bota na drezynie podczas osłony i powrotu do pompowania.
 godot --headless --path prototype -- --host --enemytest --autoquit=150  # wrogowie i hałas (walidacja, zasięgi…
 godot --headless --path prototype -s tools/test_sound_grid.gd  # droga dźwięku po mapie
 godot --headless --path prototype -s tools/test_audio_loops.gd  # pętle dźwięku na całej długości i bez QOA…
@@ -82,7 +82,7 @@ godot --headless --path prototype -s tools/test_gait_speed.gd  # prędkość do 
 godot --headless --path prototype -s tools/test_quad_gait.gd  # chód Trzoska (enemy3d.gd QUAD_GAIT_PX), pętle i skręt łap klipów, kotwice bez skoków (ENEMY_POLISH_PLAN.md E4)
 godot --headless --path prototype -s tools/test_mantle.gd  # podciąganie na pomost (STEPS_PLAN.md S3…
 godot --headless --path prototype -s tools/test_pump_pose.gd  # pompowanie drezyny: dłonie na drążku rączki, pochylenie i szarpnięcie pasażera (HANDCAR_RIDE_PLAN.md E2, E4)
-godot --headless --path prototype -s tools/test_foot_terrain.gd  # stopy postaci 3D na gruncie (char3d.gd `terrain`)
+godot --headless --path prototype -s tools/test_foot_terrain.gd  # stopy postaci 3D na gruncie (char3d.gd `terrain`) i pod kładkami (player.gd `_foot_probe`)
 godot --path prototype --script tools/shot_stairs.gd -- --out=C:/tmp/st […]  # film postaci 3D na schodach i zboczu (char3d.gd… — okno
 godot --headless --path prototype -s tools/test_foot_slip.gd  # poślizg stóp w pętlach kroku…
 godot --headless --path prototype -s tools/test_hit_react.gd  # reakcja postaci 3D na trafienie…

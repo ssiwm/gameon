@@ -5825,6 +5825,48 @@ func _ride_test_bot(car: Node2D, check: Callable) -> void:
 	check.call("bot przy wolnej rączce (E4): rączka %+d, stopy %.1f px od miejsca, poza %d, zwrot %.0f, po %.1f s" % [side,
 		bot.global_position.x - float(car.pump_spot(side)) if side != 0 else NAN, int(bot.work_pose), float(bot.get("_facing")), t],
 		side == -1 and absf(bot.global_position.x - float(car.pump_spot(-1))) < 1.0 and int(bot.work_pose) == 2 and float(bot.get("_facing")) > 0.0)
+	# Zmiana zajęcia w trakcie jazdy. Nieruchomy względem drezyny wróg na czas próby.
+	var rider: Node2D = _players.get_node("1")
+	for facing in [-1.0, 1.0]:
+		var one: Array[float] = [facing * 19.0]
+		var two: Array[float] = [-19.0, 19.0]
+		var edges: Array[float] = [-30.0, 30.0]
+		check.call("osłona naprzeciw gracza (%d)" % facing, car._guard_dx(one, facing) == -facing * 30.0)
+		check.call("obydwie rączki zajęte (%d)" % facing, car._guard_dx(two, facing) == facing * 36.0)
+		check.call("pasażerowie na obu końcach (%d)" % facing, car._guard_dx(edges, facing) == facing * 12.0)
+	# Nawet zatrzymany wróg mapy (np. Trzosek19) może się obudzić od hałasu.
+	# Na czas pomiaru bot ma widzieć tylko kontrolowane zagrożenie.
+	var hidden: Array[Node2D] = []
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is Node2D and e.visible:
+			hidden.append(e)
+			e.hide()
+	level._add_enemy("RideThreat", "trzosek", car.global_position + Vector2(-110, 0))
+	var threat: Node2D = level.get_node("RideThreat")
+	threat.process_mode = Node.PROCESS_MODE_DISABLED
+	threat.active = true
+	threat.hp = 10000.0
+	var gap := INF
+	for danger in [true, false]:
+		if not danger:
+			threat.active = false
+			threat.queue_free()
+		var elapsed := 0.0
+		while elapsed < 1.4:
+			await get_tree().physics_frame
+			elapsed += get_physics_process_delta_time()
+			if danger:
+				threat.global_position = car.global_position + Vector2(-110, 0)
+			gap = minf(gap, rider.global_position.x - bot.global_position.x)
+		var dx := bot.global_position.x - car.global_position.x
+		if danger:
+			check.call("bot puszcza drążek i osłania od zachodu (%.1f px)" % dx, not bot.pump_pose_on() and dx <= -25.0)
+		else:
+			check.call("bot wraca do wolnej rączki (%.1f px)" % dx, bot.pump_pose_on() and absf(bot.global_position.x - float(car.pump_spot(-1))) < 1.0)
+	for e in hidden:
+		if is_instance_valid(e):
+			e.show()
+	check.call("odstęp w trakcie osłony i powrotu (min. %.1f px)" % gap, gap >= 35.0)
 
 ## Rytm drezyny w `--ridetest` (HANDCAR_RIDE_PLAN.md E0–E1): przez pierwsze 5 s pompowania, klatka fizyki po klatce — koła toczą się bez
 ## poślizgu, póki nie dojdą do limitu obrotów (stroboskop szprych), i w dobrą stronę; dźwignia robi ok. 1 suw na sekundę przy prędkości

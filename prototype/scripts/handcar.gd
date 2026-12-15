@@ -51,7 +51,10 @@ const PUMP_DX := 19.0                ## px: stopy pompującego od środka drezyn
 const PUMP_DZ := 0.18                ## m: dwóch pompujących przy jednej rączce stoi o tyle w głąb od osi toru (pokład ma ±0,41 m)
 const WHEEL_R := 2.0                 ## px: promień koła 3D (view3d.gd WHEEL_D / 2) — toczenie bez poślizgu to droga / WHEEL_R
 const WHEEL_W_MAX := 16.0            ## rad/s: koła kręcą się najwyżej tak szybko — szybciej sześć szprych przeskakuje o pół podziałki na klatkę (stroboskop)
-const RIDE_SLOTS := [-30.0, 30.0, 37.0]   ## px od środka: miejsca botów (i odrodzonych) na pokładzie — za plecami pompujących (±PUMP_DX), nie pod przegubem
+const BOT_GAP := 16.0                ## minimalny odstęp celu bota od pasażera w px, jeśli jest miejsce
+const GUARD_DX := 30.0
+const GUARD_OUTER := 36.0             ## 4 px zapasu do granicy aboard()
+const RIDE_SLOTS := [-30.0, 30.0, 37.0]   ## px od środka: domyślne miejsca odrodzonych graczy
 const ACC_TAU := 0.2                 ## s: wygładzenie przyspieszenia (`accel`) dla pochylenia pasażerów (E4)
 const JOLT_DV := 30.0                ## px/s: spadek prędkości w jednej klatce, od którego zatrzymanie jest szarpnięciem (dojazd do końca toru)
 
@@ -240,38 +243,61 @@ func wants_riders() -> bool:
 			return true
 	return false
 
-## Miejsce bota (i odrodzonego) na pokładzie (x w świecie): trzy, żeby nie stali w jednym punkcie. Za plecami pompujących, żadne pod
+## Miejsce odrodzonego gracza na pokładzie (x w świecie): trzy, żeby nie stali w jednym punkcie. Za plecami pompujących, żadne pod
 ## przegubem dźwigni (HANDCAR_RIDE_PLAN.md E4: do 1.7.836 −26 / 0 / +26 px — środkowy stał w słupie pompy).
 func slot_x(slot: int) -> float:
 	return global_position.x + float(RIDE_SLOTS[posmod(slot, 3)])
 
-## Serwer: rączka (±1), przy której bot `b` pompuje razem z ludźmi (E4), albo 0. Pompuje, gdy pompuje któryś człowiek i przy rączkach jest
-## miejsce: boty po nazwie zajmują rączkę z większą liczbą wolnych miejsc (dwa przy każdej, jak w `pump_slots`), przy remisie tę, po
-## której stoją. Sam obraz — moc liczy `_server_tick` jak dotąd (bot dodaje 0,5, gdy pompuje człowiek).
-func bot_pump_side(b: Node2D) -> int:
-	if not enabled or arrived or _workers.is_empty():
-		return 0
-	var free := {1: 2, -1: 2}
-	var bots: Array = []
+## Pozycje w układzie pokładu, także dla gracza zdalnego. Podczas dosuwania się
+## do rączki rezerwujemy również cel, żeby bot nie wchodził w miejsce człowieka.
+func _occupied_dx(bot: Node2D) -> Array[float]:
+	var taken: Array[float] = []
 	for p in get_tree().get_nodes_in_group("players"):
-		if p.is_queued_for_deletion() or p.dead or not p.has_method("deck_dx"):
+		if p == bot or p.is_queued_for_deletion() or p.dead or not p.has_method("deck_dx"):
 			continue
 		var dx: float = p.deck_dx(self)
 		if is_nan(dx):
 			continue
-		if p.is_bot:
-			bots.append(p)
-		elif p.pump_pose_on():
-			free[1 if dx >= 0.0 else -1] = int(free[1 if dx >= 0.0 else -1]) - 1
-	bots.sort_custom(func(a: Node, c: Node) -> bool: return String(a.name) < String(c.name))
-	for o in bots:
-		var s := 1 if int(free[1]) > int(free[-1]) else -1
-		if int(free[1]) == int(free[-1]):
-			s = 1 if (o as Node2D).global_position.x >= global_position.x else -1
-		if int(free[s]) <= 0:
-			return 0
-		free[s] = int(free[s]) - 1
-		if o == b:
+		taken.append(dx)
+		if p.pump_pose_on():
+			taken.append(PUMP_DX if dx >= 0.0 else -PUMP_DX)
+	return taken
+
+func _clearance(dx: float, taken: Array[float]) -> float:
+	var gap := INF
+	for other in taken:
+		gap = minf(gap, absf(dx - other))
+	return gap
+
+## Serwer ma jednego bota. Przy osłonie wybiera luźniejszą stronę. Gdy obie
+## rączki są zajęte, odsuwa się za pompującego, nadal w granicach pokładu.
+func bot_guard_x(bot: Node2D) -> float:
+	var side := 1.0 if aboard(bot) and bot.global_position.x > global_position.x else -1.0
+	return global_position.x + _guard_dx(_occupied_dx(bot), side)
+
+func _guard_dx(taken: Array[float], side: float) -> float:
+	var best := side * GUARD_DX
+	var gap := _clearance(best, taken)
+	# Gdy ludzie stoją na obu końcach, zostaje miejsce między nimi, obok przegubu.
+	for dx in [-side * GUARD_DX, side * GUARD_OUTER, -side * GUARD_OUTER, side * 12.0, -side * 12.0]:
+		if absf(dx) != GUARD_DX and gap >= BOT_GAP:
+			return best
+		var space := _clearance(dx, taken)
+		# Przy podobnym odstępie zachowaj stronę mimo drobnych zmian pozycji z sieci.
+		if space > gap + 2.0 or (gap < BOT_GAP and space >= BOT_GAP):
+			best = dx
+			gap = space
+	return best
+
+## Bot chwyta tylko wolną rączkę. Dwaj ludzie mogą nadal dzielić drążek w głąb.
+## Moc jazdy liczy _server_tick, niezależnie od pozy bota.
+func bot_pump_side(b: Node2D) -> int:
+	if not enabled or arrived or _workers.is_empty():
+		return 0
+	var taken := _occupied_dx(b)
+	var side := 1 if b.global_position.x >= global_position.x else -1
+	for s in [side, -side]:
+		if _clearance(float(s) * PUMP_DX, taken) >= BOT_GAP:
 			return s
 	return 0
 

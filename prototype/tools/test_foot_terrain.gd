@@ -21,6 +21,11 @@ var _body_y := 0.0                           ## px: wysokość stóp ciała 2D (
 var _x := 0.0                                ## px: położenie ciała na schodach (pole — lambda kopiuje zmienne lokalne)
 
 func _initialize() -> void:
+	# Prawdziwe kolizje jak w level.gd. Dwa pokłady, lita podłoga i stopień pod górną kładką.
+	_slab(0, 512, 128, true)
+	_slab(0, 528, 32, false)
+	_slab(32, 528, 32, true)
+	_slab(64, 520, 32, false)
 	_c = Char3D.new()
 	root.add_child(_c)
 	if not _c.setup("male_scav", "m83"):
@@ -57,6 +62,50 @@ func _foot(side: String) -> Array:
 
 func _hips_y() -> float:
 	return (_c._gp(_c._b["Hips"]).origin as Vector3).y + float(_c.ground_m)
+
+func _slab(x: float, y: float, width: float, platform: bool) -> void:
+	var body := StaticBody2D.new()
+	body.collision_layer = 16 if platform else 1
+	body.position = Vector2(x + width / 2.0, y + 2.0)
+	var col := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	rect.size = Vector2(width, 4)
+	col.shape = rect
+	col.one_way_collision = platform
+	body.add_child(col)
+	root.add_child(body)
+
+## Syntetyczny _probe nie rozróżnia warstw. Tu sprawdzamy sondę gracza oraz wynik IK po zatrzymaniu.
+func _check_platforms() -> void:
+	var p: CharacterBody2D = load("res://scenes/player.tscn").instantiate()
+	p.process_mode = Node.PROCESS_MODE_DISABLED
+	root.add_child(p)
+	p.position = Vector2(16, 527.998)
+	for dx in [-5.0, 0.0, 5.0]:
+		check("pod kładką 16 px, dx %.0f: stopa na podłodze" % dx, absf(p._foot_probe(dx)) < 0.01)
+	check("niższa kładka pozostaje podparciem", absf(p._foot_probe(32.0)) < 0.01)
+	check("stopień 8 px pod kładką", absf(p._foot_probe(64.0) - 8.0) < 0.01)
+	check("pod kładką nad jamą brak gruntu", is_nan(p._foot_probe(96.0)))
+	# Zatrzymanie po biegu w obie strony. Mierzymy kości stóp względem podłogi, niezależnie od sondy.
+	for face in [1.0, -1.0]:
+		for i in 2 * SETTLE:
+			_c.terrain(p.global_position.y, p._foot_probe)
+			_c.update(DT, "run" if i < SETTLE else "idle", face, Vector2(face, 0), 95.0 if i < SETTLE else 0.0)
+		for side in ["Left", "Right"]:
+			var ankle: Vector3 = _c._gp(_c._b[side + "Foot"]).origin
+			var sole := ankle.y + float(_c.ground_m) - float(_c._ankle_y)
+			check("po biegu pod kładką (kierunek %d) %s %.3f m nad podłogą" % [face, side, sole], absf(sole) < TOL)
+	p.position.y = 524.0
+	check("niższa kładka 4 px pod stopami", absf(p._foot_probe(32.0) + 4.0) < 0.01)
+	p.position.y = 512.0
+	check("na górnej kładce", absf(p._foot_probe(0.0)) < 0.01)
+	p.set_collision_mask_value(p.PLATFORM_LAYER_BIT, false)
+	check("zeskok przez kładkę", absf(p._foot_probe(0.0) + 16.0) < 0.01)
+	p.set_collision_mask_value(p.PLATFORM_LAYER_BIT, true)
+	p.position = Vector2(112, 511.998)
+	p.view_offset = Vector2(-64, 16)
+	check("zdalny gracz na niższej kładce", absf(p._foot_probe(0.0)) < 0.01)
+	p.free()
 
 func _process(_d: float) -> bool:
 	_c._set_on_screen(true)
@@ -168,6 +217,7 @@ func _process(_d: float) -> bool:
 	# 5. lot: bez sondy dopasowanie wygasa
 	_settle("fall", 1.0, 0.0, false, 30)
 	check("w locie bez sondy: dopasowanie wyłączone (%.2f)" % _c._terrain_w, _c._terrain_w < 0.01 and absf(float(_c.hip_terrain)) < 0.001)
+	_check_platforms()
 	print("[FOOT-TERRAIN] %s" % ("PASS" if _fail == 0 else "FAIL (%d)" % _fail))
 	quit(1 if _fail > 0 else 0)
 	return true
