@@ -333,6 +333,10 @@ z paska akcji. Oś znacznika = środek rzutu modeli celu (od 1.7.693), wysokoś�
 Przy broni z przypisanymi oględzinami para [E] + [H] (`alt` w ofercie), na padzie Classic [B] z paskiem przytrzymania
 (`alt_hold`, `weapon_controller.pad_look_progress`). Zrzuty stanów w oknie: `--ekeyshots=KATALOG [--ekeystation=GRUPA] [--ekeyside=PX]`
 (`tools/shot_interact_key.gd`; z `--write-movie` i `--fixed-fps 30` klatki animacji). Tekst podpowiedzi podaje cel (`interact_hint`, od 1.7.694). Na padzie bez przycisku oględzin przytrzymanie [B] 0,4 s przy broni otwiera oględziny.
+Od 1.7.869 (`STATION_UX_PLAN.md` S2) stanowiska kryjówki wybierają napis wg stanu: do odebrania (`UiTheme.OK`) → pilne (`DANGER`) → cel ulepszeń → opis
+(`ACCENT`), wspólnie w `station.gd` (`_hint`, pole `cue`); `cue` z chwili otwarcia trafia do dziennika (`hub_station.cue`). Udany zakup za złom drużyny
+w sesji z kilkoma ludźmi serwer rozsyła (`Scrap._spent_rpc`): pozostali dostają sklejany toast `scrap.spent.P<n>` (`Msg.post` z `amount` i `item`)
+i wpis w dzienniku na zakup.
 
 Regresje: `godot --headless --path prototype -s tools/test_input_bindings.gd`,
 `godot --headless --path prototype -s tools/test_interact.gd` oraz

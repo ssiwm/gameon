@@ -5,7 +5,8 @@
 # 2. Utrata hosta: klient przeładowuje scenę (jak leave_session), wraca do lobby z komunikatem i nie dołącza ponownie z --join.
 # 4. Bez AI towarzysza (NOBOT_PLAN.md): host z --nobot, klient dostaje ustawienie hosta, przy dwóch ludziach nie ma bota.
 # 5. Raport po akcji (RESULTS_PLAN.md): gotowość klienta dochodzi do hosta, poziomy z misji i rozbicie złomu do wszystkich.
-# 11. Praca przy stanowisku (WORKSHOP_IMMERSION_PLAN.md R2): kolega widzi `station` i stoi przy stole, dźwięk stanowiska przez RPC.
+# 11. Praca przy stanowisku (WORKSHOP_IMMERSION_PLAN.md R2): kolega widzi `station` i stoi przy stole, dźwięk stanowiska przez RPC;
+#     zamówienie klienta w prasie — host dostaje komunikat o wydatku P2, klient nie dostaje własnego (STATION_UX_PLAN.md S2).
 # 13. Czyszczenie na stole (SERVICE_WORK_PLAN.md E3): fazy czyszczącego klienta u hosta, dołączający w trakcie w tej samej fazie, przerwanie
 #     składa broń, `station_act` tylko na start, przy dołączeniu i na koniec; montaż na ławie (SERVICE_WORK_PLAN.md E5): montaż klienta
 #     u hosta z własnego zegara, nowa część w gnieździe, stara na filcu.
@@ -156,6 +157,9 @@ wait $HOST
 grep -a -q "\[STATION-NET\] host sees press at_table=true" "$LOG/station_host.log" && ok "host widzi klienta przy prasie" || fail "host: $(grep -a "\[STATION-NET\]" "$LOG/station_host.log")"
 grep -a -q "\[STATION-NET\] client sees bench at_table=true" "$LOG/station_client.log" && ok "klient widzi hosta przy ławie" || fail "klient: $(grep -a "\[STATION-NET\]" "$LOG/station_client.log")"
 grep -a -q "\[STATION-NET\] host after_close= sound_at_press=true" "$LOG/station_host.log" && ok "dźwięk prasy klienta u hosta przy prasie, po zamknięciu karty pusto" || fail "host: $(grep -a "\[STATION-NET\]" "$LOG/station_host.log")"
+# STATION_UX_PLAN.md S2 (D8a): zamówienie klienta za złom drużyny — host widzi wydatek P2 w dzienniku, klient nie dostaje własnego
+grep -a -q "\[STATION-NET\] host spent=P2 · order: .* · −[0-9]* scrap" "$LOG/station_host.log" && ok "host: wydatek klienta w dzienniku ($(grep -a -o "host spent=.*" "$LOG/station_host.log" | cut -d= -f2))" || fail "host: brak wydatku klienta $(grep -a "\[STATION-NET\]" "$LOG/station_host.log")"
+grep -a -q "\[STATION-NET\] client own_spent=0 orders=1" "$LOG/station_client.log" && ok "klient: zamówienie przyjęte, bez komunikatu o własnym wydatku" || fail "klient: $(grep -a "\[STATION-NET\]" "$LOG/station_client.log")"
 
 echo "== czyszczenie na stole =="
 # SERVICE_WORK_PLAN.md E3: klient A czyści M-83 (20 s, przerwane po 12 s); host i dołączający w trakcie B liczą stan stołu z `station_act`

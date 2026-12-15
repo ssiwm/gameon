@@ -113,7 +113,7 @@ godot --path prototype --script tools/shot_mocap.gd -- --anim=run|idle|crouch_wa
 godot --path prototype --script tools/shot_mimic_morph.gd -- --out=C:/tmp/mimic_morph.png […]  # stykówka przemiany Mimika (MIMIC_PLAN.md M7) — okno, override.cfg
 godot --path prototype --script tools/shot_corpses.gd -- --out=C:/tmp/corpses.png […]  # stykówka zwłok — okno, override.cfg
 godot --headless --path prototype -s tools/test_characters.gd  # postacie
-godot --headless --path prototype -s tools/test_interact.gd  # cel interakcji [E] (INTERACT_PLAN.md, interact.gd)
+godot --headless --path prototype -s tools/test_interact.gd  # cel interakcji [E] (INTERACT_PLAN.md, interact.gd), napis przy podejściu do stanowisk (STATION_UX_PLAN.md S2)
 godot --path prototype -- --host --nobot --mission=z1_hub --lang=pl --ekeyshots=KATALOG […]  # zrzuty stanów znacznika [E] / [H] / [B] nad obiektem… — okno, override.cfg
 godot --headless --path prototype -s tools/test_messages.gd  # arbiter komunikatów (priorytet, duplikaty, czas…
 godot --path prototype -- --host --nobot --mission=z1_m1 --lang=pl --notifyshots=KATALOG  # zrzuty komunikatów z grafiką… — okno, override.cfg
@@ -123,7 +123,7 @@ godot --headless --path prototype -s tools/test_fps.gd  # licznik FPS (tekst, ko
 godot --headless --path prototype -s tools/test_window_fit.gd  # okno na ekranach 1366×768 … 4K i drugim monitorze
 godot --headless --path prototype -- --uifittest  # menu pauzy (ustawienia, kodeks z archiwum taśm…
 godot --headless --path prototype -- --host --rangetest --autoquit=60  # strzelnica FPP
-godot --headless --path prototype -- --host --port=8952 --workshoptest --autoquit=90  # warsztat i karty stanowisk, w tym czytelność kart (STATION_UX_PLAN.md S0) i gramatyka klawiszy (S1)
+godot --headless --path prototype -- --host --port=8952 --workshoptest --autoquit=90  # warsztat i karty stanowisk, w tym czytelność kart (STATION_UX_PLAN.md S0), gramatyka klawiszy (S1) i `cue` / wydatki drużyny (S2)
 godot --headless --path prototype -s tools/test_input_bindings.gd  # wiązania klawiszy, konteksty, zamiany, menu pada stanowisk (S1)
 prototype/tools/test_weapons.sh  # bronie + sieć (~3 min)
 prototype/tools/test_cabinets.sh  # gabloty

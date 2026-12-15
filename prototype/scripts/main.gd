@@ -642,6 +642,8 @@ func _result_net_step() -> void:
 ## Test sieci pracy przy stanowisku (--stationnet=N, tools/test_net_session.sh, WORKSHOP_IMMERSION_PLAN.md R2): po N s host otwiera kartę
 ## ławy, klient — prasy (każdy przy swoim stole); po 2 s obie strony wypisują `station` kolegi i czy kolega stoi przy swoim stole;
 ## klient zagrywa dźwięk stanowiska (RPC) i zamyka kartę — host wypisuje, gdzie zagrał dźwięk klienta i jego `station` po zamknięciu.
+## Wydatki drużyny (STATION_UX_PLAN.md S2, D8a): klient zamawia partię w prasie za złom drużyny (host ma złom od startu, `_station_net_bank`)
+## — host wypisuje wpis z dziennika o wydatku P2, klient — ile ma własnych wpisów (ma być 0) i czy zamówienie doszło.
 func _station_net_step() -> void:
 	if not multiplayer.has_multiplayer_peer() or not NoiseMgr.has_network():
 		return                                                  # po końcu sesji (scena od nowa) — nic
@@ -670,10 +672,23 @@ func _station_net_step() -> void:
 		print("[STATION-NET] host after_close=%s sound_at_press=%s" % [String(other.station) if other != null else "-",
 			str(press != null and snd.distance_to(press.global_position) < 40.0)])
 		ui.close()
+		var spent: Array = Msg.journal.filter(func(e: Dictionary) -> bool: return String(e["text"]).begins_with("P2 · ") and String(e["text"]).contains("−"))
+		print("[STATION-NET] host spent=%s" % (String(spent.back()["text"]) if not spent.is_empty() else "-"))
 	else:
 		me.station_sound("reload_shell", 3, -6.0)
+		Scrap.request_order("ammo_slug")
 		await get_tree().create_timer(0.3).timeout
 		ui.close()
+		await get_tree().create_timer(1.0).timeout
+		var own: Array = Msg.journal.filter(func(e: Dictionary) -> bool: return String(e["text"]).contains(" · −"))
+		print("[STATION-NET] client own_spent=%d orders=%d" % [own.size(), Scrap.orders.size()])
+
+## Host testu --stationnet: złom drużyny na zamówienie klienta i pusty zapas kul, zanim ktokolwiek dołączy (zapis headless się nie wczytuje).
+func _station_net_bank() -> void:
+	if NoiseMgr.is_server():
+		Scrap.bank = maxi(Scrap.bank, 1000)
+		Scrap.orders.clear()
+		Arsenal.stock["ammo_slug"] = 0
 
 ## Test sieci czyszczenia na stole (--cleannet=work|watch, tools/test_net_session.sh, SERVICE_WORK_PLAN.md E3): `work` po 4 s czyści M-83 przy
 ## stole konserwacji (20 s, przerwane po 12 s), `watch` — host i dołączający w trakcie — liczy stan stołu jak widok 3D i wypisuje postęp
@@ -1943,6 +1958,7 @@ func _handle_cmdline() -> void:
 			_destruction_net(float(sa.substr("--dignet=".length())), "t_dig")
 		if sa.begins_with("--stationnet="):                # test sieci: praca przy stanowisku warsztatu (R2) — `station` i dźwięk u kolegi
 			get_tree().create_timer(float(sa.substr("--stationnet=".length()))).timeout.connect(_station_net_step)
+			get_tree().create_timer(1.0).timeout.connect(_station_net_bank)
 		if sa.begins_with("--cleannet="):                  # test sieci: fazy czyszczenia na stole u kolegów i dołączającego (SERVICE_WORK_PLAN.md E3)
 			_clean_net_step(sa.substr("--cleannet=".length()))
 		if sa.begins_with("--grindnet="):                  # test sieci: ostrzenie na szlifierce u kolegów i dołączającego (LATHE_CLARITY_PLAN.md L4)

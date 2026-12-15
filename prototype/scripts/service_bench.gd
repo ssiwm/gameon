@@ -6,6 +6,7 @@ extends "res://scripts/station.gd"
 const GunStage := preload("res://scripts/gun_stage.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
 const Weapons := preload("res://scripts/weapons.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 
 const REACH_X := 18.0                   ## węższy niż ława (44 px) — stoją 4 kafle od siebie i zasięgi nie mogą się nakładać
 const REACH_Y := 40.0
@@ -93,5 +94,15 @@ func dormant() -> bool:
 	return Settings.reliability_mult() <= 0.0
 
 ## Podpowiedź paska akcji, gdy stół konserwacji jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
-func interact_hint(_me: Node2D) -> Dictionary:
-	return {"text": tr("[%s]  Maintenance  ·  clean, barrels, springs") % Actions.key("interact"), "col": UiTheme.ACCENT}
+## Napis przy podejściu (STATION_UX_PLAN.md S2): pilne — broń przy sobie z zaleceniem stołu na poziomie 2 (StationKit.service_advice:
+## zacina się, sprężyny albo zdarta lufa), inaczej opis stołu.
+func interact_hint(me: Node2D) -> Dictionary:
+	var k := Actions.key("interact")
+	var wc := _gear(me)
+	if wc != null:
+		for w in wc.get("loadout"):
+			if Weapons.is_valid(int(w)) and Scrap.is_unlocked(int(w)):
+				var adv := StationKit.service_advice(int(w))
+				if int(adv.get("level", -1)) >= 2:
+					return _hint(tr("[%s]  Maintenance  ·  %s: %s") % [k, tr(String(Weapons.def(int(w)).name)), String(adv["short"])], "urgent")
+	return _hint(tr("[%s]  Maintenance  ·  clean, barrels, springs") % k)

@@ -3,6 +3,8 @@ extends RefCounted
 ## skutku akcji, taśma z klawiszami i stany przycisku akcji. Tylko prezentacja — dane, ceny i wyniki operacji idą jak dotąd z Scrap / Profile.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const Weapons := preload("res://scripts/weapons.gd")
+const Controller := preload("res://scripts/weapon_controller.gd")
 
 ## Tabliczki: [numer, druga linia] — sprzęt bunkra ma radziecki numer inwentarzowy Obiektu 86 (cyrylica tylko w IBM Plex Mono, decyzja D1a),
 ## szafka to rzecz oddziału: polska tabliczka w zieleni munduru (druga linia tłumaczona, reszta to napis na blasze — bez tłumaczenia).
@@ -290,6 +292,43 @@ static func tape_sorted(entries: Array) -> Array:
 			if String(e["kind"]) == k:
 				out.append(String(e["text"]))
 	return out
+
+## Zalecenie stołu konserwacji dla broni `w`: jedna rzecz do zrobienia teraz, od najpilniejszej (od 1.7.413 — panel podawał same liczby;
+## od STATION_UX_PLAN.md S2 tutaj, nie w service_view.gd — napis przy stole, service_bench.gd, nie potrzebuje otwartej karty).
+## {level, id, text, short}: level 2 — pilne (broń się zacina albo czyszczenie nie wyprowadzi jej ponad próg zacięć, lufa ≥ SERVICE_URGENT),
+## 1 — warto (część od progu wymiany), 0 — drobiazg (brud), -1 — nic do roboty; `id` — wiersz SERVICE, na który trafia kursor. {} — broń biała.
+static func service_advice(w: int) -> Dictionary:
+	var base: RefCounted = Weapons.base_def(w)
+	var key = String(base.key)
+	if base.is_melee():
+		return {}
+	var cond = Profile.condition(key)
+	var cap = Profile.clean_cap(key)
+	var ct = Profile.clean_time(key)
+	var bw = Profile.part_wear(key, "barrel")
+	var spread = int(round(Controller.BARREL_SPREAD * pow(bw / 100.0, 2.0) * 100.0))
+	var jams: bool = base.can_jam()
+	var springs = jams and Profile.service_due(key, "springs")
+	var barrel = jams and Profile.service_due(key, "barrel")
+	if springs and cap < Controller.JAM_FROM:
+		return {"level": 2, "id": "springs", "short": _tr("replace springs"),
+			"text": _tr("Replace the springs: cleaning only reaches %d%% — below %d%% the gun jams.") % [int(cap), int(Controller.JAM_FROM)]}
+	if jams and cond < Controller.JAM_FROM and ct > 0.0:
+		return {"level": 2, "id": "clean", "short": _tr("clean (%d%%)") % int(cond),
+			"text": _tr("Clean it (%d s): at %d%% the gun jams.") % [ceili(ct), int(cond)]}
+	if barrel and bw >= Profile.SERVICE_URGENT:
+		return {"level": 2, "id": "barrel", "short": _tr("replace barrel"), "text": _tr("Replace the barrel: shots spread %d%% wider.") % spread}
+	if springs:
+		return {"level": 1, "id": "springs", "short": _tr("replace springs"), "text": _tr("Replace the springs: cleaning only reaches %d%%.") % int(cap)}
+	if barrel:
+		return {"level": 1, "id": "barrel", "short": _tr("replace barrel"), "text": _tr("Replace the barrel: shots spread %d%% wider.") % spread}
+	if ct > 0.0:
+		return {"level": 0, "id": "clean", "short": _tr("clean (%d%%)") % int(cond), "text": _tr("Clean it when you can (%d s) — condition %d%%.") % [ceili(ct), int(cond)]}
+	return {"level": -1, "id": "clean", "short": "", "text": _tr("In good order — nothing to do.")}
+
+## Tekst z ui.csv w funkcji statycznej (bez `Object.tr`).
+static func _tr(s: String) -> String:
+	return String(TranslationServer.translate(s))
 
 static func tape_box() -> StyleBoxFlat:
 	var b := StyleBoxFlat.new()

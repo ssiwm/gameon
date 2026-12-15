@@ -3,7 +3,7 @@ extends SceneTree
 ## przy remisie, blokada trzymanego celu), prawdziwe obiekty obok siebie (sejf i zwłoki — jedno [E] to jedna akcja, broń wygrywa z sejfem
 ## i stanowiskiem, martwy gracz bez celu), odstępy zasięgów stanowisk w kryjówce (z1_hub), oględziny przytrzymaniem na padzie
 ## (Actions.inspect_by_hold), kto pracuje (work_state.gd) i prośba o ponowne naciśnięcie, ramka znacznika z rzutu bryły modelu (interact_mark.project_box; gablota zostaje przy ramce szafy), podpowiedź od
-## obiektu (interact_hint) i wiersze
+## obiektu (interact_hint), napis przy podejściu do stanowisk ze stanem i kolorem (STATION_UX_PLAN.md S2) i wiersze
 ## tłumaczeń nowych podpowiedzi.
 ##   godot --headless --path prototype -s tools/test_interact.gd     → ostatni wiersz: [INTERACT] PASS / FAIL
 
@@ -29,7 +29,7 @@ static func _o(prio: int, dist: float, dx: float, ok := true, kind := 0) -> Dict
 ## Atrapa lokalnego gracza: tylko to, czego potrzebują oferty (pozycja, życie, kierunek spojrzenia, bot / właściciel).
 func _fake_player(x: float) -> Node2D:
 	var gs := GDScript.new()
-	gs.source_code = "extends Node2D\nvar dead := false\nvar is_bot := false\nvar aim_dir := Vector2.RIGHT\n"
+	gs.source_code = "extends Node2D\nvar dead := false\nvar is_bot := false\nvar aim_dir := Vector2.RIGHT\nvar weapons: Object = null\n"
 	gs.reload()
 	var p := Node2D.new()
 	p.set_script(gs)
@@ -274,16 +274,195 @@ func _run() -> void:
 	_down_plate_checks(M)
 	await _gesture_checks()
 
+	_approach_checks()
+
 	# ---------------------------------------------------------------- tłumaczenia nowych podpowiedzi
 	var csv := FileAccess.get_file_as_string("res://translations/ui.csv")
 	var need := ["[%s]  Take %s  (drops %s)   ·   Hold [%s]  Inspect", "[%s]  Take ammo for %s   ·   Hold [%s]  Inspect",
 		"LOCKED  ·  %s   ·   Hold [%s]  Inspect", "[%s]  Take %s  (drops %s)", "[%s]  Take ammo for %s", "Healing %s…", "Interaction highlight",
-		"A teammate is working  ·  hold [{interact}] to help", "A teammate is working…", "Hold [{interact}] to resume", "Release [{interact}], then hold again"]
+		"A teammate is working  ·  hold [{interact}] to help", "A teammate is working…", "Hold [{interact}] to resume", "Release [{interact}], then hold again",
+		"[%s]  Reloading press  ·  %s: %d rounds to collect", "[%s]  Reloading press  ·  %d deliveries to collect", "[%s]  Reloading press  ·  special ammo batches",
+		"[%s]  Pyrotechnics  ·  %s: %d rounds to collect", "[%s]  Pyrotechnics  ·  %d deliveries to collect", "[%s]  Pyrotechnics  ·  %s %d / %d",
+		"[%s]  Maintenance  ·  %s: %s", "[%s]  Lathe and grinder  ·  %s: edge %d%%", "[%s]  Locker  ·  free perk slot",
+		"[%s]  Lab  ·  %s: schematic after the mission", "[%s]  Lab  ·  %d schematics after the mission", "P%d · −%s scrap", "P%d · %s · −%d scrap", "order: %s"]
 	var missing: Array = need.filter(func(k: String) -> bool: return not csv.contains("\n\"%s\"," % k))
 	_check("wiersze ui.csv dla nowych podpowiedzi %s" % str(missing), missing.is_empty())
 
 	print("[INTERACT] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	root.get_node("Audio").quit_game(1 if _fails > 0 else 0)
+
+## Napis przy podejściu (STATION_UX_PLAN.md S2, D7a): każde stanowisko wybiera jedną rzecz — do odebrania → pilne → cel → opis — z kolorem
+## (OK / DANGER / ACCENT) i polem `cue` (też `approach_cue` do dziennika), a bez stanu wraca do opisu. Stan gry ustawiany wprost i przywracany
+## na końcu (headless nie zapisuje profilu ani warsztatu).
+func _approach_checks() -> void:
+	var UiTheme: GDScript = load("res://scripts/ui_theme.gd")
+	var Weapons: GDScript = load("res://scripts/weapons.gd")
+	var Throwables: GDScript = load("res://scripts/throwables.gd")
+	var Parts: GDScript = load("res://scripts/parts.gd")
+	var Kit: GDScript = load("res://scripts/station_kit.gd")
+	var Scrap = root.get_node("Scrap")               # skrypt -s kompiluje się przed autoloadami — nazwy globalne tylko z drzewa
+	var Arsenal = root.get_node("Arsenal")
+	var Profile = root.get_node("Profile")
+	var SC: Dictionary = (load("res://scripts/scrap.gd") as GDScript).get_script_constant_map()
+	var keep := [Scrap.deliveries.duplicate(), Scrap.orders.duplicate(), Scrap.research.duplicate(), Scrap.geodes, Scrap.bank, Arsenal.stock.duplicate(),
+		Arsenal.throw_sel, Profile.edge.duplicate(), Profile.cond.duplicate(), Profile.worn.duplicate(), Profile.equipped.duplicate(), Profile.xp,
+		Profile.target, Scrap.schematics.duplicate(), Scrap.parts.duplicate(), Scrap.lathe.duplicate(), Profile.fits.duplicate()]
+	var gs := GDScript.new()
+	gs.source_code = "extends RefCounted\nvar loadout: Array = []\nvar melee_id := -1\n"
+	gs.reload()
+	var gear: RefCounted = gs.new()
+	gear.set("loadout", [Weapons.M83])
+	gear.set("melee_id", Weapons.MACZETA)
+	var me := _fake_player(4000.0)
+	me.set("weapons", gear)
+	Scrap.deliveries = {}
+	Scrap.orders = []
+	Scrap.research = []
+	Scrap.geodes = 0
+	Scrap.bank = 0
+	Scrap.lathe = []
+	Arsenal.stock = {}
+	Arsenal.throw_sel = Throwables.ORDER.find("smoke")
+	Profile.edge = {}
+	Profile.cond = {}
+	Profile.worn = {}
+	Profile.equipped = ["", ""]
+	Profile.xp = 0
+	Profile.target = ""
+	var st := {}
+	for sp in ["press_bench", "pyro_bench", "service_bench", "lathe_bench", "locker_station", "lab_bench", "workshop"]:
+		st[sp] = _add("res://scripts/%s.gd" % sp, "S2_" + sp, 4000.0)
+	var k: String = load("res://scripts/actions.gd").key("interact")
+	var idle := {}
+	var bad: Array = []
+	for sp in st:
+		var h: Dictionary = st[sp].interact_hint(me)
+		idle[sp] = String(h.get("text", ""))
+		if String(h.get("cue", "")) != "idle" or h.get("col") != UiTheme.ACCENT or String(st[sp].approach_cue(me)) != "idle" or idle[sp] == "":
+			bad.append(sp)
+	_check("podejście bez stanu: opis mebla, cue idle, kolor ACCENT (zły: %s)" % str(bad), bad.is_empty()
+		and idle["press_bench"] == tr("[%s]  Reloading press  ·  special ammo batches") % k
+		and idle["locker_station"] == tr("[%s]  Locker  ·  perks and look") % k)
+	var same := func(sp: String, text: String, cue: String, col: Color) -> bool:
+		var h: Dictionary = st[sp].interact_hint(me)
+		var ok: bool = String(h.get("text", "")) == text and String(h.get("cue", "")) == cue and h.get("col") == col and String(st[sp].approach_cue(me)) == cue
+		if not ok:
+			print("[INTERACT]   %s: %s / %s (chciano %s / %s)" % [sp, h.get("text", ""), h.get("cue", ""), text, cue])
+		return ok
+	var back := func(sp: String) -> bool:
+		return same.call(sp, idle[sp], "idle", UiTheme.ACCENT)
+
+	# prasa: dostawa do odebrania (zapas niepełny) → kilka dostaw → partie w toku; pełny zapas — nic do odebrania
+	Scrap.deliveries = {"ammo_slug": 30}
+	var press_one: bool = same.call("press_bench", tr("[%s]  Reloading press  ·  %s: %d rounds to collect") % [k, tr("12 SLUG"), 30], "collect", UiTheme.OK)
+	Arsenal.stock["ammo_slug"] = int(Throwables.KINDS["ammo_slug"]["max"])
+	var press_full: bool = back.call("press_bench")
+	Arsenal.stock.erase("ammo_slug")
+	Scrap.deliveries = {"ammo_slug": 30, "ammo_bz": 30, "ammo_40buck": 6}
+	var press_two: bool = same.call("press_bench", tr("[%s]  Reloading press  ·  %d deliveries to collect") % [k, 2], "collect", UiTheme.OK)
+	var pyro_40: bool = same.call("pyro_bench", tr("[%s]  Pyrotechnics  ·  %s: %d rounds to collect") % [k, tr(String(Throwables.KINDS["ammo_40buck"]["name"])), 6], "collect", UiTheme.OK)
+	Scrap.deliveries = {}
+	Scrap.orders = ["ammo_slug"]
+	var press_job: bool = same.call("press_bench", tr("[%s]  Reloading press  ·  %d / %d batches ordered") % [k, 1, int(SC["PRESS_SLOTS"])], "idle", UiTheme.ACCENT)
+	Scrap.orders = []
+	_check("prasa: dostawa do odebrania (OK), pełny zapas bez napisu, dwie dostawy, 40 mm na pirotechnice, partie w toku, potem opis",
+		press_one and press_full and press_two and pyro_40 and press_job and back.call("press_bench") and back.call("pyro_bench"))
+
+	# pirotechnika: wybrany rodzaj z pustym zapasem, a złomu starczy na sztukę → pilne; brak złomu albo rodzaj spoza stołu — opis
+	Scrap.bank = Throwables.price_of("smoke")
+	var pyro_on: bool = same.call("pyro_bench", tr("[%s]  Pyrotechnics  ·  %s %d / %d") % [k, tr("SMOKE"), 0, int(Throwables.KINDS["smoke"]["max"])], "urgent", UiTheme.DANGER)
+	Scrap.bank -= 1
+	var pyro_poor: bool = back.call("pyro_bench")
+	Scrap.bank += 1
+	Arsenal.stock["smoke"] = 1
+	var pyro_stock: bool = back.call("pyro_bench")
+	Arsenal.stock.erase("smoke")
+	Arsenal.throw_sel = Throwables.ORDER.find("medkit")
+	var pyro_other: bool = back.call("pyro_bench")
+	Arsenal.throw_sel = Throwables.ORDER.find("smoke")
+	Scrap.bank = 0
+	_check("pirotechnika: DYM 0 / %d przy złomie na sztukę (DANGER), bez złomu, z zapasem i dla apteczki — opis" % int(Throwables.KINDS["smoke"]["max"]),
+		pyro_on and pyro_poor and pyro_stock and pyro_other)
+
+	# konserwacja: noszona M-83 w stanie 35% (zalecenie poziomu 2) → pilne; drobny brud albo broń nie przy sobie — opis
+	Profile.cond["m83"] = 35.0
+	var adv: Dictionary = Kit.service_advice(Weapons.M83)
+	var svc_on: bool = same.call("service_bench", tr("[%s]  Maintenance  ·  %s: %s") % [k, "M-83", tr("clean (%d%%)") % 35], "urgent", UiTheme.DANGER)
+	gear.set("loadout", [Weapons.P64])
+	var svc_away: bool = back.call("service_bench")
+	gear.set("loadout", [Weapons.M83])
+	Profile.cond["m83"] = 95.0
+	var svc_dust: bool = back.call("service_bench") and int(Kit.service_advice(Weapons.M83)["level"]) == 0
+	Profile.cond = {}
+	_check("konserwacja: M-83 35%% przy sobie — „%s” (poziom %d, DANGER), broń nie przy sobie i drobny brud — opis" % [String(adv.get("short", "")), int(adv.get("level", -9))],
+		int(adv.get("level", -9)) == 2 and svc_on and svc_away and svc_dust and back.call("service_bench"))
+
+	# tokarka: tępa maczeta przy sobie → pilne; tępszy kilof wygrywa; ostre — opis z liczbą schematów
+	Profile.edge["maczeta"] = 62.0
+	var lathe_on: bool = same.call("lathe_bench", tr("[%s]  Lathe and grinder  ·  %s: edge %d%%") % [k, tr("MACHETE"), 62], "urgent", UiTheme.DANGER)
+	Profile.edge["kilof"] = 40.0
+	var lathe_pick: bool = same.call("lathe_bench", tr("[%s]  Lathe and grinder  ·  %s: edge %d%%") % [k, tr("PICKAXE"), 40], "urgent", UiTheme.DANGER)
+	Profile.edge = {}
+	_check("tokarka: maczeta 62% (DANGER), tępszy kilof przed maczetą, ostre — opis", lathe_on and lathe_pick and back.call("lathe_bench"))
+
+	# szafka: slot perku otwarty i pusty → do odebrania; pełne sloty albo poziom bez slotu — opis
+	Profile.xp = Profile.xp_for_level(2)
+	var lock_on: bool = same.call("locker_station", tr("[%s]  Locker  ·  free perk slot") % k, "collect", UiTheme.OK)
+	Profile.equipped = ["quiet_steps", ""]
+	var lock_full: bool = back.call("locker_station")
+	Profile.equipped = ["", ""]
+	Profile.xp = 0
+	_check("szafka: wolny slot perku na poziomie 2 (OK), zajęty slot i brak slotu — opis", lock_on and lock_full and back.call("locker_station"))
+
+	# pracownia: geody do odebrania → badanie w toku (jedno, dwa) → opis
+	Scrap.geodes = 2
+	var lab_geo: bool = same.call("lab_bench", tr("[%s]  Lab  ·  %d geodes to crack open") % [k, 2], "collect", UiTheme.OK)
+	Scrap.geodes = 0
+	var lp := String(Parts.of(String(SC["LAB_WEAPONS"][0]))[0]["id"])
+	Scrap.research = [lp]
+	var lab_one: bool = same.call("lab_bench", tr("[%s]  Lab  ·  %s: schematic after the mission") % [k, tr(String(Parts.get_part(lp)["name"]))], "idle", UiTheme.ACCENT)
+	Scrap.research = [lp, lp]
+	var lab_two: bool = same.call("lab_bench", tr("[%s]  Lab  ·  %d schematics after the mission") % [k, 2], "idle", UiTheme.ACCENT)
+	Scrap.research = []
+	_check("pracownia: geody (OK), schemat po misji, dwa schematy, potem opis", lab_geo and lab_one and lab_two and back.call("lab_bench"))
+
+	# cel ulepszeń: ława z celem do kupienia → goal (ACCENT); pilne wygrywa z celem na tokarce; cel nie zmienia innych stanowisk
+	var wp := String(Parts.of("m83")[0]["id"])
+	Scrap.parts.erase(wp)
+	Profile.fits = {}
+	Scrap.bank = 5000
+	Profile.target = wp
+	var goal_bench: bool = same.call("workshop", idle["workshop"].replace(" %d" % 0, " %d" % 5000), "goal", UiTheme.ACCENT) \
+		and bool(st["workshop"].interact_hint(me).get("station", false))
+	var goal_other: bool = back.call("press_bench")
+	Scrap.schematics[lp] = true
+	Profile.target = lp
+	var goal_lathe: bool = String(st["lathe_bench"].interact_hint(me).get("cue", "")) == "goal"
+	Profile.edge["maczeta"] = 50.0
+	var urgent_wins: bool = String(st["lathe_bench"].interact_hint(me).get("cue", "")) == "urgent"
+	_check("cel: ława z celem (goal, ACCENT, nadal „station”), prasa bez celu — opis, tokarka ze schematem celu — goal, tępe ostrze — urgent przed celem",
+		goal_bench and goal_other and goal_lathe and urgent_wins)
+
+	for sp in st:
+		st[sp].free()
+	me.free()
+	Scrap.deliveries = keep[0]
+	Scrap.orders = keep[1]
+	Scrap.research = keep[2]
+	Scrap.geodes = keep[3]
+	Scrap.bank = keep[4]
+	Arsenal.stock = keep[5]
+	Arsenal.throw_sel = keep[6]
+	Profile.edge = keep[7]
+	Profile.cond = keep[8]
+	Profile.worn = keep[9]
+	Profile.equipped = keep[10]
+	Profile.xp = keep[11]
+	Profile.target = keep[12]
+	Scrap.schematics = keep[13]
+	Scrap.parts = keep[14]
+	Scrap.lathe = keep[15]
+	Profile.fits = keep[16]
 
 ## Znacznik celu: położenie, obrys paska, stany, para [E] + [H], przytrzymanie [B] na padzie, potwierdzenie (INTERACT_KEY_PLAN.md).
 func _mark_checks(M: GDScript) -> void:

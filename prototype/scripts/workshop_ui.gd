@@ -714,13 +714,14 @@ func is_open() -> bool:
 	return _open
 
 ## `mode`: „bench" — ława warsztatu (bronie, części, zaopatrzenie), „locker" — szafki osobiste (perki, wygląd). Zakładki spoza trybu są ukryte.
-func open(mode := "bench") -> void:
+## `cue` — stan napisu przy podejściu (station.gd `approach_cue`, STATION_UX_PLAN.md S2) do dziennika sesji; "" — otwarcie z kodu.
+func open(mode := "bench", cue := "") -> void:
 	if _open:
 		return
 	_open = true
 	visible = true
 	_mode = mode if MODE_PAGES.has(mode) else "bench"
-	Scrap.note_station(_mode)                              # dziennik sesji: które stanowiska drużyna naprawdę otwiera (plan układu kryjówki E0)
+	Scrap.note_station(_mode, cue)                         # dziennik sesji: które stanowiska drużyna naprawdę otwiera (plan układu kryjówki E0)
 	_open_ms = Time.get_ticks_msec()
 	fonts_raised = 0
 	_first_act_ms = -1
@@ -1233,7 +1234,7 @@ func _on_result(w: int, ok: bool, reason: String) -> void:
 func _on_part_result(id: String, ok: bool, reason: String) -> void:
 	_v_bench._on_part_result(id, ok, reason)
 func _service_advice(w: int) -> Dictionary:
-	return _v_service._service_advice(w)
+	return StationKit.service_advice(w)
 
 ## Kolor zalecenia na papierze: pilne — koszt, warto — cena, drobiazg — atrament, nic — zysk.
 static func _advice_ink(level: int) -> Color:
