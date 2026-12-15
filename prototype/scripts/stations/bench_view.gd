@@ -1481,15 +1481,16 @@ func _on_part_result(id: String, ok: bool, reason: String) -> void:
 		ui._refresh()
 
 ## Taśma sterowania ławy ARMS (workshop_ui.gd `_controls_hint` wybiera widok stanowiska). C4: tylko akcje, które teraz coś robią —
-## część, gniazdo, montaż (gdy przycisk akcji jest czynny), broń, wyjście; oględziny i zakładki mają własne przyciski na karcie.
+## część, gniazdo, broń, montaż (gdy przycisk akcji jest czynny), wyjście; oględziny i zakładki mają własne przyciski na karcie.
+## STATION_UX_PLAN.md S1 (D5a): W / S część (lista wierszy), A / D gniazdo (kafle w rzędzie), 1 / 2 broń (przełącznik jak slot szafki).
 func hint(pad: bool) -> String:
-	var parts: Array = [tr("%s part") % (ui._cap("menu_slot_1", pad) + " / " + ui._cap("menu_slot_2", pad)),
-		tr("%s slot") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))]
+	var parts: Array = [StationKit.tape_entry("rows", tr("%s part") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))),
+		StationKit.tape_entry("tabs", tr("%s slot") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))),
+		StationKit.tape_entry("switch", tr("%s weapon") % (ui._cap("menu_slot_1", pad) + " / " + ui._cap("menu_slot_2", pad)))]
 	if ui._action != null and ui._action.visible and not ui._action.disabled and ui._action.modulate.a > 0.5:
-		parts.append(tr("%s fit") % ui._cap("menu_accept", pad))
-	parts.append(tr("%s weapon") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
-	parts.append(tr("%s close") % ui._cap("menu_back", pad))
-	return " · ".join(parts)
+		parts.append(StationKit.tape_entry("act", tr("%s fit") % ui._cap("menu_accept", pad)))
+	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
+	return StationKit.tape_order(parts)
 
 ## Zakładka ARMS: siatka broni, kartka „do zrobienia” stołu konserwacji, karta szczegółów, pracownia / tokarka i ława rusznikarza.
 func _build_arms(root: VBoxContainer, body: HBoxContainer) -> void:

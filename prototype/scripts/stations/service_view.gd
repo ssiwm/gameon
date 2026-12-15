@@ -638,16 +638,16 @@ func sync_labels() -> void:
 ## klawisze, które teraz coś robią — broń zawsze; czynność, gdy jest więcej niż jedna do wyboru; [ENTER] z nazwą czynności tylko, gdy
 ## wybraną da się wykonać (przycisk widoczny, złomu dość); wyjście.
 func hint(pad: bool) -> String:
-	var parts: Array = [tr("%s weapon") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))]
+	var parts: Array = [StationKit.tape_entry("tabs", tr("%s weapon") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad)))]
 	var w := int(ui.LIST[ui._sel])
 	var ops: Array = ui._options(w)
 	if ops.filter(func(o: Dictionary) -> bool: return _doable(w, String(o["id"]))).size() > 1:
-		parts.append(tr("%s job") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad)))
+		parts.append(StationKit.tape_entry("rows", tr("%s job") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))))
 	var verb := _accept_verb(ops)
 	if verb != "":
-		parts.append(verb % ui._cap("menu_accept", pad))
-	parts.append(tr("%s close") % ui._cap("menu_back", pad))
-	return " · ".join(parts)
+		parts.append(StationKit.tape_entry("act", verb % ui._cap("menu_accept", pad)))
+	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
+	return StationKit.tape_order(parts)
 
 ## Czy czynność `id` przy broni `w` ma teraz sens: czyszczenie — broń brudna (albo już się czyści), część — od progu wymiany.
 func _doable(w: int, id: String) -> bool:

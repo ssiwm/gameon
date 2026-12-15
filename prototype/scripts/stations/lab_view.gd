@@ -10,6 +10,7 @@ const NotePaletteRef := preload("res://scripts/note_palette.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const LabArt := preload("res://scripts/station_lab_art.gd")
 const Actions := preload("res://scripts/actions.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
@@ -567,16 +568,16 @@ func _pick_lathe_job(id: String) -> void:
 func _lathe_hint(pad: bool) -> String:
 	var parts: Array = []
 	if not ui._grind:
-		parts.append(tr("%s part") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad)))
+		parts.append(StationKit.tape_entry("rows", tr("%s part") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))))
+	parts.append(StationKit.tape_entry("tabs", tr("%s weapon") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))))
 	var act_ok: bool = ui._action != null and ui._action.visible and not ui._action.disabled and ui._action.modulate.a > 0.5 \
 		and String(ui._action.get_meta("st", "")) in ["ready", "busy"]
 	if act_ok:
-		parts.append((tr("%s hold: sharpen") if ui._grind else tr("%s machine")) % ui._cap("menu_accept", pad))
-	parts.append(tr("%s weapon") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
+		parts.append(StationKit.tape_entry("act", (tr("%s hold: sharpen") if ui._grind else tr("%s machine")) % ui._cap("menu_accept", pad)))
 	if ui._page_btns[0].visible:
-		parts.append((tr("%s lathe") if ui._grind else tr("%s grinder")) % ui._cap("menu_tab", pad))
-	parts.append(tr("%s close") % ui._cap("menu_back", pad))
-	return " · ".join(parts)
+		parts.append(StationKit.tape_entry("pages", (tr("%s lathe") if ui._grind else tr("%s grinder")) % ui._cap("menu_tab", pad)))
+	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
+	return StationKit.tape_order(parts)
 
 ## Taśma sterowania pracowni i tokarki (workshop_ui.gd `_controls_hint` wybiera widok stanowiska).
 func hint(pad: bool) -> String:
@@ -587,12 +588,12 @@ func hint(pad: bool) -> String:
 
 ## Taśma pracowni (LAB_CLARITY_PLAN.md P1, P11): [ENTER] tylko przy części, którą da się zbadać; geody tylko, gdy są.
 func _lab_hint(pad: bool, _nav: String) -> String:
-	var parts: Array = [tr("%s part") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))]
+	var parts: Array = [StationKit.tape_entry("rows", tr("%s part") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))]
 	if ui._action != null and ui._action.visible and not ui._action.disabled and ui._action.modulate.a > 0.5 and String(ui._action.get_meta("st", "")) == "ready":
-		parts.append(tr("%s order") % ui._cap("menu_accept", pad))
+		parts.append(StationKit.tape_entry("act", tr("%s order") % ui._cap("menu_accept", pad)))
 	if ui._arms_list().size() > 1:
-		parts.append(tr("%s weapon") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
+		parts.append(StationKit.tape_entry("tabs", tr("%s weapon") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))))
 	if Scrap.geodes > 0:
-		parts.append(tr("%s crack a geode") % ui._cap("menu_details", pad))
-	parts.append(tr("%s close") % ui._cap("menu_back", pad))
-	return " · ".join(parts)
+		parts.append(StationKit.tape_entry("extra", tr("%s crack a geode") % ui._cap("menu_details", pad)))
+	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
+	return StationKit.tape_order(parts)

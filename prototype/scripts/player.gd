@@ -1743,7 +1743,8 @@ func _local_brain(delta: float) -> void:
 
 	if Input.is_action_just_pressed("overcharge"):
 		_try_overcharge()
-	if Input.is_action_just_pressed("scream"):
+	# oględziny (gablota, broń z ziemi): lewy spust to „1” wyboru slotu (STATION_UX_PLAN.md S1, D6a), nie krzyk — ręce i tak zajęte
+	if Input.is_action_just_pressed("scream") and (weapons == null or weapons.inspect_item == null):
 		Voice.try_scream(self)
 	if Input.is_action_just_pressed("flare"):
 		_throw_flare()

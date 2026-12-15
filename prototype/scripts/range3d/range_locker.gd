@@ -282,11 +282,13 @@ static func card_info(f: Node) -> Dictionary:
 		if not slots.is_empty():
 			bl.append({"text": Actions.fmt(TranslationServer.translate("[{menu_right}]  Try parts")), "style": "wait"})
 		info["buttons"] = bl
-		info["tape"] = [ArmoryView.cap("menu_up") + " " + ArmoryView.cap("menu_down") + " " + TranslationServer.translate("Weapon"),
-			ArmoryView.cap("menu_accept") + " " + TranslationServer.translate("Take")]
+		# taśma w kolejności stanowisk (StationKit.tape_order, STATION_UX_PLAN.md S1): wiersze · akcja · strona CZĘŚCI · zamknij
+		var tw: Array = [StationKit.tape_entry("rows", ArmoryView.cap("menu_up") + " " + ArmoryView.cap("menu_down") + " " + TranslationServer.translate("Weapon")),
+			StationKit.tape_entry("act", ArmoryView.cap("menu_accept") + " " + TranslationServer.translate("Take"))]
 		if not slots.is_empty():
-			info["tape"].append(ArmoryView.cap("menu_right") + " " + TranslationServer.translate("Parts"))
-		info["tape"].append(ArmoryView.cap("range_locker") + " " + TranslationServer.translate("Close"))
+			tw.append(StationKit.tape_entry("pages", ArmoryView.cap("menu_right") + " " + TranslationServer.translate("Parts")))
+		tw.append(StationKit.tape_entry("close", ArmoryView.cap("range_locker") + " " + TranslationServer.translate("Close")))
+		info["tape"] = StationKit.tape_sorted(tw)
 	else:
 		info["form"] = TranslationServer.translate("PARTS TRIAL SHEET")
 		var choice: Dictionary = f.locker_choice
@@ -322,12 +324,13 @@ static func card_info(f: Node) -> Dictionary:
 			bl2.append({"text": Actions.fmt(TranslationServer.translate("[{menu_alt}]  Next saved set")) if preset >= 0
 				else Actions.fmt(TranslationServer.translate("[{menu_alt}]  Load saved set")), "style": "wait"})
 		info["buttons"] = bl2
-		info["tape"] = [ArmoryView.cap("menu_up") + " " + ArmoryView.cap("menu_down") + " " + TranslationServer.translate("Slot"),
-			ArmoryView.cap("menu_left") + " " + ArmoryView.cap("menu_right") + " " + TranslationServer.translate("Part")]
+		var tp: Array = [StationKit.tape_entry("rows", ArmoryView.cap("menu_up") + " " + ArmoryView.cap("menu_down") + " " + TranslationServer.translate("Slot")),
+			StationKit.tape_entry("tabs", ArmoryView.cap("menu_left") + " " + ArmoryView.cap("menu_right") + " " + TranslationServer.translate("Part"))]
 		if has_sets:
-			info["tape"].append(ArmoryView.cap("menu_alt") + " " + TranslationServer.translate("Set"))
-		info["tape"].append(ArmoryView.cap("menu_accept") + " " + TranslationServer.translate("Take"))
-		info["tape"].append(ArmoryView.cap("interact") + " " + TranslationServer.translate("Back"))           # [E] = menu_back (Esc to pauza)
+			tp.append(StationKit.tape_entry("extra", ArmoryView.cap("menu_alt") + " " + TranslationServer.translate("Set")))
+		tp.append(StationKit.tape_entry("act", ArmoryView.cap("menu_accept") + " " + TranslationServer.translate("Take")))
+		tp.append(StationKit.tape_entry("close", ArmoryView.cap("interact") + " " + TranslationServer.translate("Back")))           # [E] = menu_back (Esc to pauza)
+		info["tape"] = StationKit.tape_sorted(tp)
 	info["rows"] = rows
 	return info
 

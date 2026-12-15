@@ -503,16 +503,15 @@ func can_target() -> bool:
 
 ## Taśma sterowania teczki.
 func hint(pad: bool) -> String:
-	var parts: Array = []
-	parts.append(tr("%s weapon") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
-	parts.append(tr("%s part") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad)))
-	parts.append(tr("%s bench / lab") % (ui._cap("menu_slot_1", pad) + " / " + ui._cap("menu_slot_2", pad)))
+	var parts: Array = [StationKit.tape_entry("rows", tr("%s weapon") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))),
+		StationKit.tape_entry("tabs", tr("%s part") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))),
+		StationKit.tape_entry("switch", tr("%s bench / lab") % (ui._cap("menu_slot_1", pad) + " / " + ui._cap("menu_slot_2", pad)))]
 	var id := selected()
 	if id != "" and action_text(id) != "":
-		parts.append(tr("%s act") % ui._cap("menu_accept", pad))
+		parts.append(StationKit.tape_entry("act", tr("%s act") % ui._cap("menu_accept", pad)))
 	if can_target():
-		parts.append((tr("%s clear target") if id == Profile.target else tr("%s set target")) % ui._cap("menu_inspect", pad))
-	parts.append(tr("%s guide") % ui._cap("menu_details", pad))
-	parts.append(tr("%s tabs") % ui._cap("menu_tab", pad))
-	parts.append(tr("%s close") % ui._cap("menu_back", pad))
-	return " · ".join(parts)
+		parts.append(StationKit.tape_entry("extra", (tr("%s clear target") if id == Profile.target else tr("%s set target")) % ui._cap("menu_inspect", pad)))
+	parts.append(StationKit.tape_entry("extra", tr("%s guide") % ui._cap("menu_details", pad)))
+	parts.append(StationKit.tape_entry("pages", tr("%s tabs") % ui._cap("menu_tab", pad)))
+	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
+	return StationKit.tape_order(parts)

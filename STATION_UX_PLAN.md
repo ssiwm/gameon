@@ -1,8 +1,8 @@
 # Stanowiska kryjówki — czytelny tekst, jeden kursor, jedno sterowanie, stan przed otwarciem
 
 **Stan:** przyjęty 2026-12-15 — autor zatwierdził decyzje D1–D9 zgodnie z rekomendacjami (opcje pogrubione w §4); etapy S0–S3 do wdrożenia,
-każdy w osobnym PR-ze. **S0 wdrożony w 1.7.867** (różnice względem planu — „Wdrożenie S0” niżej); S1–S3 czekają. Otwarte zostaje tylko S3.3
-pod kątem R0 (niżej).
+każdy w osobnym PR-ze. **S0 wdrożony w 1.7.867, S1 w 1.7.868** (różnice względem planu — „Wdrożenie S0” i „Wdrożenie S1” niżej);
+S2–S3 czekają. Otwarte zostaje tylko S3.3 pod kątem R0 (niżej).
 Prośba: „przeanalizuj menu warsztatów, szafek, stanowisk i poszukaj obszarów do poprawy, wzoruj się na najlepszych rozwiązaniach
 popularnych gier”, potem „przygotuj plan z etapami S0–S3”. Podstawa: main 1.7.864 (`f607e2b2`).
 Raport ze zrzutami, pomiarami i porównaniem z innymi grami: https://claude.ai/artifact/SRsDDRZWAxjT3jQNbcezjH (11 kart, 1280 × 720, PL).
@@ -175,6 +175,27 @@ przy brzegu karty nad i pod nią ≤ 5% (dziś ok. 55%).
 2115 (zaopatrzenie), 2130–2139 (zapalnik), 4202 (konserwacja), 4418 (szafka) z nowymi osiami. Nowa kontrola: na każdym stanowisku
 A / D zmienia zakładkę, a W / S wiersz, i kolejność wpisów taśmy jest stała. `test_input_bindings.gd`: brak dwóch akcji `menu_*` na jednym
 przycisku pada w jednym kontekście i żadna akcja `menu_*` na L3 / R3. `--actionbartest` (nazwy klawiszy), `test_cabinets.sh`, `--rangetest`.
+
+**Wdrożenie S1 (1.7.868) — co wyszło inaczej niż w planie.**
+- Osie zamienione tak, jak w planie: konserwacja, pracownia, tokarka i szlifierka — A / D broń, W / S wiersz; prasa i pirotechnika przez
+  `workshop_ui._transpose` (`press_step` / `pyro_step` liczą krok jak dawniej: ±1 wiersz, ±`COLS` zakładka). 1 / 2 na tych kartach przesuwało
+  dotąd wiersz (bez wpisu na taśmie) — teraz nic tam nie robi, bo 1 / 2 to tylko przełącznik.
+- Spusty: `workshop_ui._input` przepuszczał tylko klawisze i przyciski, a oś spustu daje zdarzenie przy każdym ruchu. `Actions.menu_trigger`
+  zwraca akcję `menu_*` tylko na zboczu wciśnięcia (histereza `TRIG_ON` 0,6 / `TRIG_OFF` 0,3, stan liczony też przy zamkniętym panelu),
+  a panel podaje dalej `InputEventAction`, więc widoki (`look_key`, `perk_key`, `dev.key`) czytają je jak klawisz. Gabloty i szafa strzelnicy
+  pytają `Input.is_action_just_pressed`, które ma zbocze samo.
+- `bindings_policy.gd` nie wymagała zmian: akcje `menu_*` mają własne konteksty, a w nich spusty są wolne. Gablota działa jednak w kontekście
+  misji, gdzie lewy spust to krzyk (strzał na prawym i tak jest wyłączony w oględzinach) — `player.gd` nie krzyczy, gdy `inspect_item` jest
+  ustawiony; `test_cabinets.sh` to sprawdza.
+- Gabloty i szafa strzelnicy miały już osie z tabeli (W / S broń albo gniazdo, A / D gablota albo część, 1 / 2 slot) — zmienia się tylko
+  kolejność taśmy i 1 / 2 na padzie. Szafa nie dostała TAB między BROŃ i CZĘŚCI (zostaje → i [E], jak dotąd).
+- Taśma: `StationKit.tape_entry` / `tape_order` (tekst) i `tape_sorted` (kawałki dla `info["tape"]` szafy strzelnicy). Wpisy bez zmian
+  treści, tylko w kolejności `TAPE_KINDS`; `ui.csv` nie miał tekstów z wpisanym znaczeniem klawisza — wszystkie idą przez `tr("%s …")` i `_cap`.
+- Nazwy View / Menu zamiast Back / Start zostają w S3 (U11).
+- Testy: nowy blok `_key_grammar` w `--workshoptest` (52 taśmy EN / PL × klawiatura / pad, osie na sześciu kartach, ława, dwa pociągnięcia RT
+  = dwa kroki), `test_input_bindings.gd` (L3 / R3 wolne, brak wspólnego przycisku, LT / RT / X / Y, zbocze spustu), stara kontrola „pad
+  wybiera wariant” na D-pad ↓ zamiast Y. Sprawdzone negatywnie: stare osie i taśma w kolejności dodawania oblewają blok, krzyk bez warunku
+  oblewa `test_cabinets.sh`.
 
 ### S2 — stan przy podejściu i wspólny złom
 

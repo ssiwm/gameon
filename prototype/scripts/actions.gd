@@ -78,10 +78,12 @@ const DEFS := {
 	"menu_back": {"keys": [KEY_ESCAPE, KEY_E, KEY_BACKSPACE], "pad": [JOY_BUTTON_B], "menu": true},
 	"menu_tab": {"keys": [KEY_TAB], "pad": [JOY_BUTTON_RIGHT_SHOULDER], "menu": true},
 	"menu_tab_prev": {"pad": [JOY_BUTTON_LEFT_SHOULDER], "menu": true},
-	"menu_slot_1": {"keys": [KEY_1], "pad": [JOY_BUTTON_X], "menu": true},
-	"menu_slot_2": {"keys": [KEY_2], "pad": [JOY_BUTTON_Y], "menu": true},
-	"menu_alt": {"keys": [KEY_R], "pad": [JOY_BUTTON_LEFT_STICK], "menu": true},          # warsztat: zapisz bieżący montaż do zestawu (nadpisz)
-	"menu_inspect": {"keys": [KEY_C], "pad": [JOY_BUTTON_RIGHT_STICK], "menu": true},   # ława: wróć do aktualnego montażu bez zatwierdzania podglądu
+	# STATION_UX_PLAN.md S1 (D6a): 1 / 2 — przełącznik w karcie (broń na ławie, slot, sylwetka, zapalnik) na spustach; X / Y — oględziny i zestaw;
+	# gałki L3 / R3 bez akcji menu. Spusty w panelu warsztatu dają jedno naciśnięcie na pociągnięcie (`menu_trigger`).
+	"menu_slot_1": {"keys": [KEY_1], "axis": [[JOY_AXIS_TRIGGER_LEFT, 1.0]], "menu": true},
+	"menu_slot_2": {"keys": [KEY_2], "axis": [[JOY_AXIS_TRIGGER_RIGHT, 1.0]], "menu": true},
+	"menu_alt": {"keys": [KEY_R], "pad": [JOY_BUTTON_Y], "menu": true},                 # warsztat: zapisz bieżący montaż do zestawu (nadpisz)
+	"menu_inspect": {"keys": [KEY_C], "pad": [JOY_BUTTON_X], "menu": true},             # ława: oględziny broni; teczka ROZWÓJ: cel
 	"menu_details": {"keys": [KEY_V], "pad": [JOY_BUTTON_BACK], "menu": true},        # ława: pełna karta konfiguracji
 	"menu_scroll_up": {"keys": [KEY_PAGEUP], "axis": [[JOY_AXIS_RIGHT_Y, -1.0]], "menu": true},
 	"menu_scroll_down": {"keys": [KEY_PAGEDOWN], "axis": [[JOY_AXIS_RIGHT_Y, 1.0]], "menu": true},
@@ -375,6 +377,32 @@ const INSPECT_HOLD_S := 0.4
 
 static func inspect_by_hold() -> bool:
 	return pad_mode and not bound("inspect_weapon")
+
+## Progi spustu jako przycisku menu: wciśnięty od TRIG_ON, puszczony dopiero poniżej TRIG_OFF (histereza — drżący spust nie klika dwa razy).
+const TRIG_ON := 0.6
+const TRIG_OFF := 0.3
+
+## Spust pada jako przycisk menu (STATION_UX_PLAN.md S1, D6a). Oś daje zdarzenie przy każdym ruchu, więc `is_action_pressed` przy
+## przytrzymaniu byłby prawdziwy wiele razy: tu tylko zbocze wciśnięcia zwraca id akcji `menu_*` z tym spustem, reszta — "".
+## `state` (słownik właściciela) trzyma stan spustów między zdarzeniami: klucz urządzenie × oś.
+static func menu_trigger(event: InputEvent, state: Dictionary) -> String:
+	if not event is InputEventJoypadMotion:
+		return ""
+	var m := event as InputEventJoypadMotion
+	if m.axis != JOY_AXIS_TRIGGER_LEFT and m.axis != JOY_AXIS_TRIGGER_RIGHT:
+		return ""
+	var k := m.device * JOY_AXIS_MAX + m.axis
+	if bool(state.get(k, false)):
+		if m.axis_value <= TRIG_OFF:
+			state[k] = false
+		return ""
+	if m.axis_value < TRIG_ON:
+		return ""
+	state[k] = true
+	for id in DEFS:
+		if String(id).begins_with("menu_") and InputMap.has_action(id) and m.is_action(id):
+			return String(id)
+	return ""
 
 ## Czy podłączony jest pad.
 static func pad_connected() -> bool:

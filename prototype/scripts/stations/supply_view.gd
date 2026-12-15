@@ -1030,16 +1030,16 @@ func hint(pad: bool) -> String:
 	var kinds = ui._supply_kinds()
 	var k = String(kinds[ui._sup_sel]) if ui._sup_sel >= 0 and ui._sup_sel < kinds.size() else ""
 	if bench:
-		parts.append(tr("%s item") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
+		parts.append(StationKit.tape_entry("rows", tr("%s item") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))))
 	else:
-		parts.append(tr("%s select") % ui._nav_cap(pad))
+		parts.append(StationKit.tape_entry("rows", tr("%s select") % ui._nav_cap(pad)))
 	var verb = _accept_verb(k)
 	if verb != "":
-		parts.append(verb % ui._cap("menu_accept", pad))
+		parts.append(StationKit.tape_entry("act", verb % ui._cap("menu_accept", pad)))
 	if bench:
-		parts.append(tr("%s arms") % ui._cap("menu_tab", pad))
-	parts.append(tr("%s close") % ui._cap("menu_back", pad))
-	return " · ".join(parts)
+		parts.append(StationKit.tape_entry("pages", tr("%s arms") % ui._cap("menu_tab", pad)))
+	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
+	return StationKit.tape_order(parts)
 
 ## Co zrobi [ENTER] przy wybranym przedmiocie („%s kup +1”, „%s zamów partię”, „%s odbierz”); "" — nic (pasek ukryty albo wyłączony,
 ## za mało złomu).
@@ -1284,7 +1284,8 @@ func pick_cal(cal: String) -> void:
 			break
 	ui._select_supply(ui._supply_kinds().find(k))
 
-## Klawisze prasy (jak pracownia): w lewo / w prawo — nabój w kalibrze, w górę / w dół — kaliber (ten sam wiersz, jeśli jest).
+## Krok prasy: ±1 — nabój w kalibrze (wiersz), ±COLS — kaliber (zakładka; ten sam wiersz, jeśli jest). workshop_ui.gd `_transpose`
+## zamienia osie (STATION_UX_PLAN.md S1): W / S — nabój, A / D — kaliber.
 func press_step(step: int) -> void:
 	var all: Array = ui._supply_kinds()
 	if ui._sup_sel < 0 or ui._sup_sel >= all.size():
@@ -1302,17 +1303,17 @@ func press_step(step: int) -> void:
 	var ks2 := press_kinds(String(cals[posmod(cals.find(cal) + signi(step), cals.size())]))
 	ui._select_supply(all.find(ks2[clampi(ks.find(k), 0, ks2.size() - 1)]))
 
-## P1 (P9): taśma prasy — „A / D nabój”, „W / S kaliber” przy więcej niż jednej zakładce, [ENTER] tylko przy działającym przycisku.
+## P1 (P9): taśma prasy — „W / S nabój”, „A / D kaliber” przy więcej niż jednej zakładce (S1), [ENTER] tylko przy działającym przycisku.
 func _press_hint(pad: bool) -> String:
-	var parts: Array = [tr("%s round") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))]
+	var parts: Array = [StationKit.tape_entry("rows", tr("%s round") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))]
 	if press_shown_cals().size() > 1:
-		parts.append(tr("%s caliber") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
+		parts.append(StationKit.tape_entry("tabs", tr("%s caliber") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))))
 	var kinds: Array = ui._supply_kinds()
 	var verb := _accept_verb(String(kinds[ui._sup_sel]) if ui._sup_sel >= 0 and ui._sup_sel < kinds.size() else "")
 	if verb != "":
-		parts.append(verb % ui._cap("menu_accept", pad))
-	parts.append(tr("%s close") % ui._cap("menu_back", pad))
-	return " · ".join(parts)
+		parts.append(StationKit.tape_entry("act", verb % ui._cap("menu_accept", pad)))
+	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
+	return StationKit.tape_order(parts)
 
 # ---------------------------------------------------------------- pirotechnika: karta wydania (PYRO_CLARITY_PLAN.md P1)
 
@@ -1446,7 +1447,8 @@ func pick_group(g: String) -> void:
 			break
 	ui._select_supply(ui._supply_kinds().find(k))
 
-## Klawisze stołu (jak prasa): w lewo / w prawo — przedmiot w grupie, w górę / w dół — grupa (ten sam wiersz, jeśli jest).
+## Krok stołu (jak prasa): ±1 — przedmiot w grupie (wiersz), ±COLS — grupa (zakładka; ten sam wiersz, jeśli jest). Klawisze przez
+## workshop_ui.gd `_transpose` (S1): W / S — przedmiot, A / D — grupa.
 func pyro_step(step: int) -> void:
 	var all: Array = ui._supply_kinds()
 	if ui._sup_sel < 0 or ui._sup_sel >= all.size():
@@ -1464,18 +1466,18 @@ func pyro_step(step: int) -> void:
 	var ks2 := pyro_kinds(String(gs[posmod(gs.find(g) + signi(step), gs.size())]))
 	ui._select_supply(all.find(ks2[clampi(ks.find(k), 0, ks2.size() - 1)]))
 
-## P1 (P10): taśma stołu — „A / D przedmiot”, „W / S grupa” przy więcej niż jednej zakładce, „1 / 2 zapalnik” przy przedmiocie z zapalnikiem,
+## P1 (P10): taśma stołu — „W / S przedmiot”, „A / D grupa” przy więcej niż jednej zakładce (S1), „1 / 2 zapalnik” przy przedmiocie z zapalnikiem,
 ## [ENTER] tylko przy działającym przycisku.
 func _pyro_hint(pad: bool) -> String:
 	var kinds: Array = ui._supply_kinds()
 	var k := String(kinds[ui._sup_sel]) if ui._sup_sel >= 0 and ui._sup_sel < kinds.size() else ""
-	var parts: Array = [tr("%s item") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))]
+	var parts: Array = [StationKit.tape_entry("rows", tr("%s item") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))]
 	if pyro_shown_groups().size() > 1:
-		parts.append(tr("%s group") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))
+		parts.append(StationKit.tape_entry("tabs", tr("%s group") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))))
 	if Throwables.FUSES.has(k):
-		parts.append(tr("%s fuse") % (ui._cap("menu_slot_1", pad) + " / " + ui._cap("menu_slot_2", pad)))
+		parts.append(StationKit.tape_entry("switch", tr("%s fuse") % (ui._cap("menu_slot_1", pad) + " / " + ui._cap("menu_slot_2", pad))))
 	var verb := _accept_verb(k)
 	if verb != "":
-		parts.append(verb % ui._cap("menu_accept", pad))
-	parts.append(tr("%s close") % ui._cap("menu_back", pad))
-	return " · ".join(parts)
+		parts.append(StationKit.tape_entry("act", verb % ui._cap("menu_accept", pad)))
+	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
+	return StationKit.tape_order(parts)
