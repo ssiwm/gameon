@@ -4,6 +4,8 @@ extends SceneTree
 ## a twarz odwraca się od kamery; po demaskacji broń wypada z rąk i ląduje na ziemi, oczy świecą stale; przy ponownym przebraniu (restart)
 ## broń wraca do dłoni. Przemiana (M7): przedramiona dłuższe o ~42%, nakładka materiału (skóra z żyłami, szary mundur), większe oczy,
 ## plecak spada i leży na ziemi, głowa skręca się za daleko w szarpnięciu, chód pochylony z rękami niżej; restart wraca do przebrania.
+## Koszt (ENEMY_POLISH_PLAN.md E8): przebrany Mimik ma tyle siatek, powierzchni i trójkątów co gracz w tym samym stroju (male_scav + m83),
+## w snopie dochodzą tylko dwie kulki oczu.
 ##   godot --headless --path prototype -s tools/test_mimic3d.gd
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Char3D := preload("res://scripts/char3d.gd")
@@ -150,6 +152,42 @@ func _audit_revealed() -> void:
 	_polish(covered == surfaces.size(), "zdemaskowany: powierzchnie w _mats (błysk, mod, zanik, flare) %d / %d" % [covered, surfaces.size()])
 	_polish(sil_on == surfaces.size(), "zdemaskowany: sylwetka sil > 0 na %d / %d powierzchniach" % [sil_on, surfaces.size()])
 
+## Siatki widoczne w drzewie (bez kopii warstwy normalnych 2): [siatki, powierzchnie — każda to wywołanie rysowania, trójkąty].
+func _mesh_cost(root_n: Node) -> Vector3i:
+	var out := Vector3i.ZERO
+	for n in root_n.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or not mi.is_visible_in_tree() or mi.layers == 2:
+			continue
+		out.x += 1
+		out.y += mi.mesh.get_surface_count()
+		for s in mi.mesh.get_surface_count():
+			if mi.mesh is ArrayMesh:
+				var am := mi.mesh as ArrayMesh
+				var n_idx := am.surface_get_array_index_len(s)
+				out.z += (n_idx if n_idx > 0 else am.surface_get_array_len(s)) / 3
+			else:                                            # kulki oczu (SphereMesh)
+				var arr := mi.mesh.surface_get_arrays(s)
+				var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+				out.z += (idx.size() if not idx.is_empty() else (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+	return out
+
+## E8: gracz w tym samym stroju i z tą samą bronią (model i broń, jak rig `view3d.gd`) kontra przebrany Mimik w ciemności i w snopie.
+## Pomiar w oknie (ENEMY_POLISH_PLAN.md E8): 14 wywołań rysowania i 52 021 prymitywów u obu, w snopie +2 (oczy); w przebiegu cienia
+## Mimik 14, gracz 21 (kopie „tylko cień”, shadow_casts.gd).
+func _cost_vs_player(dark: Vector3i, lit: Vector3i) -> void:
+	var c := Char3D.new()
+	root.add_child(c)
+	c.setup("male_scav", "m83")
+	c.update(DT, "idle", 1.0, Vector2(1, 0), 0.0)
+	var player := _mesh_cost(c.get("_char_node")) + _mesh_cost(c.get("_gun"))
+	var eyes := (_e.get("_eyes") as Array).size()
+	_ok(dark.x <= player.x and dark.y <= player.y and dark.z <= player.z,
+			"koszt: przebrany w ciemności nie droższy od gracza (siatki %d / %d, powierzchnie %d / %d, trójkąty %d / %d)" % [dark.x, player.x, dark.y, player.y, dark.z, player.z])
+	_ok(eyes == 2 and lit.y <= player.y + eyes and lit.z <= player.z + 400,
+			"koszt: w snopie dochodzą tylko oczy (powierzchnie %d ≤ %d + %d, trójkąty %d)" % [lit.y, player.y, eyes, lit.z])
+	c.free()
+
 func _go() -> void:
 	await process_frame
 	# przebrany, ciemno
@@ -173,11 +211,13 @@ func _go() -> void:
 		_ok(off.length() < 0.03, "przebrany: lewa dłoń na osi broni (%.3f m)" % off.length())
 	_ok(calm < 0.15, "przebrany w ciemności nie oddycha (klatka %.2f°)" % calm)
 	_ok(not _eyes_visible(), "przebrany w ciemności: oczy nie świecą")
+	var dark_cost := _mesh_cost(_e)
 	var face_dark := _face_dir()
 	# snop latarki
 	var lit := _run(4.0, true, 1.0)
 	_ok(lit > 0.8, "w snopie oddycha głęboko (klatka %.2f°)" % lit)
 	_ok(_eyes_visible(), "w snopie: połysk oczu")
+	_cost_vs_player(dark_cost, _mesh_cost(_e))
 	var face_lit := _face_dir()
 	_ok(face_lit.z < face_dark.z - 0.3 and face_lit.y < face_dark.y, "w snopie: twarz odwrócona od kamery i opuszczona (z %.2f → %.2f, y %.2f → %.2f)" % [face_dark.z, face_lit.z, face_dark.y, face_lit.y])
 	# demaskacja
