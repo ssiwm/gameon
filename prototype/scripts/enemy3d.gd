@@ -53,13 +53,17 @@ const LIT_GLOW := 1.6                      ## Ćma: emisja ciała w snopie latar
 ## walk_clip: zestaw klipów chodu z char_clips.gd — „zombie" (powłóczysty krok) albo „human" (zwykły chód: Mimik udaje człowieka);
 ## bez tego klucza rodzaj chodzi pozą z kodu. attack_clip: zapowiedź i cios z klipu (zestaw musi je mieć), ręce wtedy z klipu.
 const SPEC := {
-	# `back_lamp` (1.7.682): lampa górnicza na skorupie — punkt w przestrzeni szkieletu (rig_lupacz.py „shell”: źródło (−0,24; 0,33; 0,70) × UNIT,
-	# osie glTF) i kość, z którą się rusza; świeci, dopóki płyta zadu (bit 2 maski `shell`) jest cała.
-	# `ball` (L4): środek (x, y) i promień kłębka z ostatniej klatki klipu `curl` w metrach modelu (rig_lupacz.py, obwiednia siatki) — wokół
-	# niego model obraca się w toczeniu; `belly_y`: połowa wysokości grzbietu — oś, wokół której przewraca się na plecy po zderzeniu.
+	# `back_lamp` (1.7.682, zaktualizowane dla v3 w 1.7.864): lampa górnicza na tylnym zwalisku (Plate2, kość `Hips` — widoczna z obu boków);
+	# świeci, dopóki płyta zadu (bit 2 maski `shell`) jest cała.
+	# `ball` (L4): środek (x, y) i promień kłębka z ostatniej klatki klipu `curl` w metrach modelu (rig_lupacz.py „predator”, obwiednia siatki) —
+	# wokół niego model obraca się w toczeniu; `belly_y`: połowa wysokości grzbietu — oś, wokół której przewraca się na plecy po zderzeniu.
+	# Krok v3 (1.7.864): kłus z `rig_lupacz.py` — 0,364 m ruchu łapy w podporze (45% cyklu), czyli 0,81 m drogi ciała na cykl: 0,33 s przy
+	# 30 px/s (3,0 Hz, poślizg w podporze 0,06), w zrywie 70 px/s 7,1 Hz. Do 1.7.863 krok 0,267 m w 61% cyklu i 0,18 s (5,6 / 13 Hz).
+	# AO (E6): ORM v3 ma AO ze źródła (`prep_lupacz_v3.py`), a albedo nie ma cienia we wnękach, więc `ao_strength` zostaje domyślne 1,0
+	# (w snopie latarki wnęki ciemnieją o 4%, czernie bez zgniecenia).
 	"lupacz": {"fit": ["length", EnemyDefs.Mole.LENGTH_PX], "quad": true, "clips": true, "burrow_clips": true,
-		"cycle": 0.38, "eye_glow": 0.0, "back_lamp": {"bone": "Spine", "at": Vector3(-0.208, 0.607, -0.286)},
-		"ball": Vector3(-0.035, 0.49, 0.52), "belly_y": 0.40},
+		"cycle": 0.33, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0)},
+		"ball": Vector3(0.063, 0.555, 0.560), "belly_y": 0.49},
 	# Chód z kodu (`gait: heavy`, `_heavy_gait`): ciężki, kołyszący krok goryli z wymachem długich rąk. Klip `zombie` dawał drobny
 	# krok na palcach z głową opuszczoną pod barki (krótkie nogi Wołka). Cykl 0.62 s: podpora przesuwa stopę z prędkością ciała z DEFS.
 	# Oczy: tekstura ma ledwie kilka ciepłych pikseli, więc maska HSV nie dawała zapowiedzi — świecą kulki przy kości głowy (`eye_lamp`:
@@ -246,7 +250,7 @@ void fragment() {
 	EMISSION = c * eye * eye_glow + max(mod.rgb - vec3(1.0), vec3(0.0)) * 0.28 + c * vec3(0.55, 0.70, 1.0) * sil;
 	EMISSION += vec3(1.0, 0.42, 0.12) * flare * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
 	EMISSION += c * lit;
-	ALBEDO = mix(ALBEDO, vec3(0.30, 0.06, 0.06) * (0.45 + 1.3 * dot(c, vec3(0.333))), raw);
+	ALBEDO = mix(ALBEDO, vec3(0.34, 0.038, 0.026) * (0.10 + 3.4 * dot(c, vec3(0.333))), raw);
 	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.20, 0.15, 0.12), char_amt);
 	float gore_k = 0.0;
 	if (gore.w > 0.0) {
@@ -280,7 +284,7 @@ void fragment() {
 		ROUGHNESS = 0.85;
 		METALLIC = metallic_factor;
 	}
-	ROUGHNESS = mix(ROUGHNESS, 0.32, raw);
+	ROUGHNESS = mix(ROUGHNESS, 0.28 + 0.30 * ROUGHNESS, raw);
 	ROUGHNESS = mix(ROUGHNESS, 0.92, char_amt);
 	ROUGHNESS = mix(ROUGHNESS, 0.18, gore_k);
 	SPECULAR = mix(0.18, 0.50, max(raw, gore_k));
@@ -2388,6 +2392,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5:
 			anim = "idle"
 	if _spec.get("burrow_clips", false) and not _dead:
+		if _spec.has("flare"):
+			_update_flare(anim)
 		if not skip_skeleton:
 			_pose_burrower(anim)
 		if _back_lamp != null:
@@ -2425,7 +2431,7 @@ func _update_flare(anim: String) -> void:
 	var f := 0.0
 	if _motion_name == "bless":
 		f = 0.0                                                    # gest leczenia nie jest atakiem, więc obwódka go nie zapowiada
-	elif not _dead and anim == "windup" and _motion_name != "":
+	elif not _dead and anim == "windup" and (_motion_name != "" or (_spec.get("burrow_clips", false) and is_finite(_motion_remaining) and _motion_duration > 0.0)):
 		var left := _motion_remaining if is_finite(_motion_remaining) else Motion.contact(_motion_name) - _motion_time
 		f = 1.0 - smoothstep(0.0, FLARE_LEAD, left)
 	elif not _dead and _clip == "attack":
@@ -3232,9 +3238,9 @@ func _dig_body() -> void:
 ## od źródła wokół łap po drugiej stronie (z przodu — przód w górę wokół tylnych łap, z tyłu — zad w górę wokół przednich) i odsuwa się od
 ## źródła, grzbiet garbi się jak na początku zwijania w kulę, łeb szarpie się od źródła. W zapowiedzi i w ciosie połowa siły (`hit`).
 const BURROW_HIT := Vector4(0.8, 2.5, 1.2, 2.0)   ## mnożniki sprężyny: przechył (× °), garb (rad / m ugięcia), łeb (rad / m), odsunięcie (×)
-## m modelu: oś przechyłu przy podłodze — x nadgarstka tylnej łapy i czubka pazura przedniej (rig_lupacz.py, wariant „shell”); z przodu
+## m modelu: oś przechyłu przy podłodze — x pięty tylnej łapy i czubka pazura przedniej (rig_lupacz.py, wariant „predator”); z przodu
 ## czubki pazurów, bo oś za nimi wbijała je w podłogę przy zadzie w górze
-const BURROW_HIT_PIVOT := Vector2(-0.30, 0.62)
+const BURROW_HIT_PIVOT := Vector2(-0.19, 0.66)
 var _burrow_bones := PackedInt32Array()           ## Spine, Chest, Head, Tail (−1: brak kości)
 var _dig_thighs := PackedInt32Array()             ## Thigh.L, Thigh.R (pchnięcie po ciosie)
 

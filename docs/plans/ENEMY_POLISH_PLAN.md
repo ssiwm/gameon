@@ -384,6 +384,9 @@ Wynik E3 (1.7.857): `overshoot` jest asercją (`POLISH_ENFORCE`), szwy Łupacza 
 - [ ] ~~**Łupacz:** `SPEC.lupacz.cycle` z drogi łapy klipu `walk` w `rig_lupacz.py` (dziś 0,38 s daje 65% poślizgu).~~
   **Wyłączony z E4 decyzją autora (14.12.2026):** Łupacz dostaje nowy model w osobnym PR; krok i poślizg (0,65) zostają
   w audycie tylko jako raport (`SLIP_REPORT_ONLY`), kalibracja razem z nowym modelem. Dotyczy też ORM Łupacza w E6.
+  **Wynik z modelem v3 (1.7.864):** klip `walk` to kłus (`rig_lupacz.py` `VARIANTS['predator']['walk']`: podpora 45% cyklu, krok 1,2,
+  przednia łapa 5 cm bliżej barku, `lift` 1), `SPEC.lupacz.cycle` 0,33 s — 0,06 przy 30 px/s i 3,03 Hz (przy 0,18 s z v3 było 0,08,
+  ale 5,56 Hz, w zrywie 13 Hz). `SLIP_REPORT_ONLY` jest pusty. ORM v3 ma AO ze źródła — wynik w E6 poniżej.
 - [x] **Rzeźnik:** 0,17 przy 60 px/s (E0, lewa stopa) — `cycle` klipu `human` tak, by zejść ≤ 0,15.
 - [x] **Trzosek:** zwalnianie kotwic `_foot_locks` przy przejściu stęp ↔ galop — bez skoków > 5 cm (dziś 35–37 cm).
 
@@ -546,6 +549,10 @@ Każdy etap przebudowujący GLB lub tekstury obowiązkowo przechodzi pełny cykl
 
 **Wynik E6 (1.7.861).** 13 / 13 modeli z realnym AO (bez Łupacza — ORM z nowym modelem w osobnym PR; Mimik to model gracza):
 Wołek ze źródła jak dotąd, 12 pozostałych z [bake_enemy_ao.py](../../prototype/tools/bake_enemy_ao.py). `wolek.glb` 11,2 → 6,1 MB.
+**Odbiór 14/14 domyka Łupacz v3 (1.7.864, osobny PR modelu):** ORM ze źródła (Meshy, `prep_lupacz_v3.py`), bez wypieku —
+`bake_enemy_ao.py` ma go tylko w `--check` (`SOURCE_AO_KINDS`), `test_enemy_surface.gd` w `AO_KINDS`. Raport siły daje 1,0
+(`albedo_dark` 0: ciemne albedo nie ma cienia we wnękach) i tak zostaje — w snopie latarki wnęki ciemnieją o 4%, we flarze o 2%,
+czernie bez zgniecenia (zrzuty narzędziem E6 przy sile 0 / 0,45 / 0,6 / 0,8 / 1,0 w lokalnym `reports/lupacz-v3-2026-12-14/ao_e6`).
 
 | Rodzaj | R przed | R po (średnia / 5. percentyl) | `ao_strength` | Wnęki w snopie latarki (5. percentyl jasności) |
 |---|---:|---:|---:|---:|
@@ -562,6 +569,7 @@ Wołek ze źródła jak dotąd, 12 pozostałych z [bake_enemy_ao.py](../../proto
 | `vein` | 1,000 | 0,70 / 0,15 | 0,7 | −18% |
 | `leech` | 1,000 | 0,87 / 0,52 | 0,25 | −4% |
 | `wolek` (ze źródła) | 0,82 | 0,81 / 0,69 | 1,0 | −5% |
+| `lupacz` (v3 ze źródła, 1.7.864) | — (model `shell` bez ORM) | 0,66 / 0,31 | 1,0 | −4% |
 
 Różnice od planu:
 - **GLB bez ponownego eksportu.** Narzędzie wypieka AO w Blenderze, ale w pliku podmienia tylko obrazy (ORM = AO, G, B jako JPEG 92,

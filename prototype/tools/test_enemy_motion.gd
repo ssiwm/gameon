@@ -1398,8 +1398,8 @@ func _supports(e: Node3D, kind: String) -> Dictionary:
 ## z `stalker.gd` (`HUNT_SPEED`, `LURK_SPEED`), Ślepiec także w szarży (`lunge.mult`, animacja „run” jak z enemy_blind.gd `anim`),
 ## rodzaje z `tempo` także przy 0,6 prędkości (powrót, przeszukiwanie). Klip `zombie` (Stalker, Ślepiec) wlecze jedną stopę z założenia —
 ## stopa z najmniejszym uniesieniem idzie do raportu bez progu. Próg: 0,15 dwunożni, 0,20 pełzacze i czworonogi. Przebrany Mimik nie
-## chodzi (enemy_mimic.gd `anim` daje „idle”), więc nie ma przypadku. Łupacz (65%) czeka na nowy model w osobnym PR — tylko raport.
-const SLIP_REPORT_ONLY := ["lupacz"]
+## chodzi (enemy_mimic.gd `anim` daje „idle”), więc nie ma przypadku. Łupacz do 1.7.863 tylko raport (65%), od modelu v3 (1.7.864) asercja.
+const SLIP_REPORT_ONLY: Array[String] = []
 func gait_slip_all() -> void:
 	var stalker := (load("res://scripts/stalker.gd") as Script).get_script_constant_map()
 	var slepiec: float = Defs.DEFS["slepiec"].speed

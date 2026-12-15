@@ -18,7 +18,8 @@ Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowne JPEG p
 - Żyła: chropowatość G z lustra (0,04) na mokre ciało 0,24–0,45 (zastępuje `rough_min` z E5a).
 - Wypisuje proponowaną siłę AO (`ao_strength` w SPEC `enemy3d.gd`): albedo z generatorów ma już część cienia we wnękach, więc AO dokłada
   tylko brakującą część ściemnienia (`_strength`).
-- Łupacz poza zakresem (nowy model w osobnym PR), Mimik nie ma własnego GLB (model gracza).
+- Łupacz ma AO ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`, 1.7.864): bez wypieku, tylko w `--check`; Mimik nie ma własnego
+  GLB (model gracza).
 """
 import io
 import json
@@ -37,6 +38,7 @@ OUT = os.path.join(ROOT, "prototype", "art", "enemy3d")
 ## rodzaje z wypiekanym AO (płaskie R w ORM); Wołek — tylko formaty tekstur
 AO_KINDS = ["rzeznik", "kaplan", "slepiec", "podsluchacz", "stalker", "zerca", "skoczek", "trzosek", "cma", "nest", "vein", "leech"]
 FORMAT_KINDS = ["wolek"]
+SOURCE_AO_KINDS = ["lupacz"]   ## AO ze źródła modelu: bez wypieku, sprawdzane w `--check`
 AO_DIST = 0.10            ## zasięg promieni AO jako ułamek największego wymiaru modelu (wnęki dłoni, pach, kaptura i fałd, bez cienia całego tułowia)
 JPEG_Q = 92
 ROUGH_FIX = {"vein": (0.24, 0.45)}   ## G → zakres chropowatości (min, max) z percentyli 1–99 źródła
@@ -385,7 +387,7 @@ def check():
     """Bez zmian: AO nie płaskie, Żyła bez lustra, Wołek w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
     import numpy as np
     bad = []
-    for kind in AO_KINDS:
+    for kind in AO_KINDS + SOURCE_AO_KINDS:
         doc, bin_data = read_glb(os.path.join(OUT, kind + ".glb"))
         for _mi, name, _t, img_i, _alb in orm_materials(doc):
             orm = np.asarray(_decode(image_bytes(doc, bin_data, img_i)).convert("RGB")).astype(np.float32) / 255.0

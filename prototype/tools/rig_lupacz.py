@@ -1,12 +1,13 @@
 """Rig i klipy Łupacza. Uruchom z katalogu repozytorium (Blender 5.2):
-blender -b -P prototype/tools/rig_lupacz.py -- art_src/enemies/meshy/lupacz_shell_retopped.glb katalog_wynikowy [--variant=shell|fur]
-Wejście po prep_enemy3d.py: przód +X, stopy na Z=0, --rot=90 --faces=30000 --tex=2048 --uvkeep.
+blender -b -P prototype/tools/rig_lupacz.py -- art_src/enemies/meshy/lupacz_predator_v3.glb katalog_wynikowy [--variant=predator|shell|fur]
+Wejście po prep_lupacz_v3.py (predator) albo prep_enemy3d.py (shell/fur): przód +X, stopy na Z=0, długość X = 1.90346.
 Jednostki punktów szkieletu odpowiadają źródłu Meshy. Kształt i ruch eksportujemy razem w metrach.
 
-Warianty (`VARIANTS`): „shell” (od 1.7.682, domyślny) — łysy kret bez oczu w skorupie z łupka (lupacz_shell_retopped.glb, wizualizacja
-`reports/lupacz-pancerz-2026-11-25`): niższe ciało, krótsze łapy, dłuższy ogon; skorupa dzielona na trzy powierzchnie płyt `Plate0`
-(kark z hełmem), `Plate1` (środek), `Plate2` (zad) — `enemy3d.gd` zamienia rozbitą płytę w surowe ciało (enemy_mole.gd, maska `shell`).
-„fur” — pierwszy model w futrze (lupacz_retopped.glb, 1.7.647–1.7.681), bez płyt.
+Warianty (`VARIANTS`): „predator” (od 1.7.864, domyślny) — drapieżny Łupacz v3 (Wariant D „Węgiel i Zawalisko”, `lupacz_predator_v3.glb`):
+masywne garbate barki, potężne przedramiona i długie pazury, bryły węgla i jedna lampa z tyłu, pełny PBR z wypieczonym AO w ORM;
+płyty `Plate0` (hełm i kark), `Plate1` (środkowe głazy węgla), `Plate2` (tylne bryły z lampą).
+„shell” (1.7.682–1.7.863) — łysy kret bez oczu w skorupie z łupka (`lupacz_shell_retopped.glb`).
+„fur” (1.7.647–1.7.681) — pierwszy model w futrze (`lupacz_retopped.glb`), bez płyt.
 """
 from pathlib import Path
 import colorsys
@@ -25,7 +26,7 @@ AZ = Vector((0, 0, 1))
 _args = sys.argv[sys.argv.index('--') + 1:]
 source, destination = map(Path, [a for a in _args if not a.startswith('--')][:2])
 destination.mkdir(exist_ok=True, parents=True)
-VARIANT_NAME = next((a.split('=')[1] for a in _args if a.startswith('--variant=')), 'shell')
+VARIANT_NAME = next((a.split('=')[1] for a in _args if a.startswith('--variant=')), 'predator')
 
 # Punkty szkieletu, wagi i zasięg ruchu łap dla każdej siatki. `spine`: (kość, rodzic, głowa, ogon); `front` / `hind`: bark, łokieć,
 # nadgarstek, czubek pazura (strona +y); `axis`: kości tułowia wzdłuż osi x; `limb`: progi wag nóg; `reach`: mnożnik drogi przednich
@@ -61,6 +62,28 @@ VARIANTS = {
         # grzbiet ponad `top` zawsze; podział na płyty po x (zad | środek | kark)
         'shell': {'skirt': .26, 'x': (-.66, .52), 'top': .62, 'top_x': .42, 'v': .36, 'split': (-.25, .12)},
     },
+    'predator': {
+        # Drapieżny Łupacz v3 (1.7.864, zmierzone z przekrojów siatki lupacz_predator_v3.glb): masywne garbate barki,
+        # długie potężne przedramiona, bryły antracytu i jedna mosiężna lampa centralnie na tylnym zwalisku (Plate2).
+        'spine': [('Hips','Root',(-.26,0,.46),(-.04,0,.56)), ('Spine','Hips',(-.04,0,.56),(.22,0,.66)), ('Chest','Spine',(.22,0,.66),(.49,0,.72)),
+                  ('Neck','Chest',(.49,0,.72),(.68,0,.70)), ('Head','Neck',(.68,0,.70),(.95,0,.66)), ('Tail','Hips',(-.36,0,.34),(-.53,0,.22)), ('TailMid','Tail',(-.53,0,.22),(-.715,0,.15)),
+                  ('TailEnd','TailMid',(-.715,0,.15),(-.95,0,.13))],
+        'front': [(.39,.30,.72),(.33,.43,.42),(.55,.45,.185),(.75,.47,.035)],
+        'hind': [(-.14,.21,.48),(.02,.27,.29),(-.18,.24,.115),(.035,.29,.035)],
+        'axis': [(-.80,'TailEnd'),(-.63,'TailMid'),(-.43,'Tail'),(-.30,'Hips'),(-.02,'Spine'),(.28,'Chest'),(.56,'Neck'),(.74,'Head')],
+        'tail_clamp': (.42, -.22),
+        'limb': {'lateral': (.14,.22), 'low': (.52,.72), 'x_in': (-.32,-.22), 'x_out': (.78,.90), 'hind_x': (.04,.12), 'front_x': (.16,.26),
+                 'sole_z': (.12,.18), 'shell_fade': .10, 'split_k': 8},
+        'reach': .85, 'stride': .88, 'plates': True, 'keep_pbr': True,
+        # Chód v3 to kłus (1.7.864): podpora 45% cyklu zamiast 61%, krok 1,2 zamiast 0,88 i przednia łapa stawiana 5 cm bliżej barku
+        # (bez tego wyprost łapy 1,03 — cel poza zasięgiem, z przesunięciem 0,98 jak w dawnym chodzie). `lift` 1: łapa od razu odrywa się
+        # od podłoża; przy s² przez pierwsze ~12% przenoszenia sunęła w przód niżej niż 2 cm, co test liczył jako poślizg w podporze (0,13).
+        # Do 1.7.863 krok 0,27 m w 61% cyklu wymagał cyklu 0,18 s: 5,6 Hz przy 30 px/s i 13 Hz w zrywie (`enemy3d.gd` SPEC `cycle`).
+        'walk': {'stance': .45, 'stride': 1.2, 'front_x': -.06, 'lift': 1.0},
+        # Pancerz z brył węgla i hełmu: podział geometryczny nad pasem żeber i barków (zad+lampa | środkowe głazy | hełm+kark).
+        'shell': {'mode': 'geom', 'x': (-.44, .67), 'split': (-.07, .29),
+                  'rear_z': .60, 'mid_z': .68, 'front_z': .82, 'front_y': .30},
+    },
 }
 V = VARIANTS[VARIANT_NAME]
 
@@ -88,17 +111,18 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(source))
 body = next(o for o in bpy.context.scene.objects if o.type == 'MESH')
 body.name = 'Lupacz'
-for material in body.data.materials:
-    shader = next(n for n in material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
-    # Na grafitowym futrze szeroki matowy odblask. Kredowe pazury wyróżnia ich albedo.
-    for name, value in [('Metallic', 0.0), ('Roughness', 0.87), ('Specular IOR Level', 0.22)]:
-        socket = shader.inputs[name]
-        for link in list(socket.links):
-            material.node_tree.links.remove(link)
-        socket.default_value = value
-    for node in material.node_tree.nodes:
-        if node.type == 'NORMAL_MAP':
-            node.inputs['Strength'].default_value = 0.7
+if not V.get('keep_pbr', False):
+    for material in body.data.materials:
+        shader = next(n for n in material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        # Na grafitowym futrze szeroki matowy odblask. Kredowe pazury wyróżnia ich albedo.
+        for name, value in [('Metallic', 0.0), ('Roughness', 0.87), ('Specular IOR Level', 0.22)]:
+            socket = shader.inputs[name]
+            for link in list(socket.links):
+                material.node_tree.links.remove(link)
+            socket.default_value = value
+        for node in material.node_tree.nodes:
+            if node.type == 'NORMAL_MAP':
+                node.inputs['Strength'].default_value = 0.7
 body.data.transform(Matrix.Diagonal((UNIT, UNIT, UNIT, 1.0)) @ body.matrix_world)
 body.parent = None
 body.matrix_world = Matrix.Identity(4)
@@ -146,32 +170,67 @@ body.parent = arm
 groups = {name:body.vertex_groups.new(name=name) for name in parts if name!='Root'}
 axis_keys = V['axis']
 
-# ---------------------------------------------------------------- skorupa: powierzchnie płyt (wariant „shell”)
-# Ściana należy do skorupy, gdy ma kolor łupka (ciemny albo chłodny) nad krawędzią skorupy, albo leży wysoko na grzbiecie; potem
-# wygładzanie większością sąsiadów (porosty na płytach są jasne jak skóra). Płyty dzieli x: zad | środek | kark. Materiały „Plate0–2”
-# to kopie materiału ciała (ta sama tekstura) — w Godocie osobne powierzchnie siatki, które `enemy3d.gd` przełącza po rozbiciu.
+def coincident_groups(mesh):
+    """Grupy współpołożonych wierzchołków. Import glTF nie scala szwów UV (każdy bliźniak ma własne krawędzie), tolerancja jak
+    w `enemy_mesh_repair.weld_seams`: 1e-6 rozmiaru siatki. Topologii nie zmieniamy — `weld_seams` przed podziałem na płyty
+    przesunąłby granice `Plate0..2` i maski pancerza."""
+    import numpy as np
+    co = np.array([v.co[:] for v in mesh.vertices])
+    tolerance = max(float(np.ptp(co, axis=0).max()) * 1e-6, 1e-9)
+    _, inverse, counts = np.unique(np.round(co / tolerance).astype(np.int64), axis=0, return_inverse=True, return_counts=True)
+    found = {}
+    for index, key in enumerate(inverse.ravel()):
+        if counts[key] > 1:
+            found.setdefault(int(key), []).append(index)
+    return list(found.values())
+
+# Bliźniaki szwów UV (ENEMY_POLISH_PLAN.md E3, 1.7.857): do 1.7.856 `shell_dist` rozchodził się po krawędziach osobno dla każdego
+# bliźniaka, więc dostawały różne wagi łap i szwy `Body` rozjeżdżały się w ruchu (124 szwy > 1 mm, do 118 mm w kontakcie ciosu).
+twins = coincident_groups(body.data)
+print('SEAM twin groups:', len(twins))
+
+# ---------------------------------------------------------------- skorupa: powierzchnie płyt (warianty „shell” i „predator”)
+# W „shell” ściana należy do skorupy, gdy ma kolor łupka nad krawędzią `skirt`; w „predator” — gdy leży w strefie geometrycznej
+# brył węgla, lampy i hełmu nad barkami i żebrami. Płyty dzieli x: zad (Plate2) | środek (Plate1) | kark z hełmem (Plate0).
+# Materiały „Plate0–2” to kopie materiału ciała (ta sama tekstura) — w Godocie osobne powierzchnie siatki, które `enemy3d.gd`
+# przełącza w surowe ciało po rozbiciu płyty (enemy_mole.gd, maska `shell`).
 shell_vertices = set()
 if V['plates']:
     import numpy as np
     cfg = V['shell']
     base = body.data.materials[0]
-    bsdf = next(n for n in base.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
-    img = bsdf.inputs['Base Color'].links[0].from_node.image
-    W, H = img.size
-    px = np.array(img.pixels[:], dtype=np.float32).reshape(H, W, 4)
-    uv = body.data.uv_layers.active.data
     polys = body.data.polygons
-    def looks_like_slate(f):
-        u = sum(uv[i].uv.x for i in f.loop_indices) / f.loop_total
-        v = sum(uv[i].uv.y for i in f.loop_indices) / f.loop_total
-        r, g, b = px[min(H-1, max(0, int(v % 1.0 * H))), min(W-1, max(0, int(u % 1.0 * W))), :3]
-        h, s, val = colorsys.rgb_to_hsv(float(r), float(g), float(b))
-        return val < cfg['v'] or (.45 < h < .75 and s > .05)
-    shell = []
-    for f in polys:
-        c = f.center / UNIT
-        inside = cfg['x'][0] < c.x < cfg['x'][1] and c.z > cfg['skirt']
-        shell.append(inside and (looks_like_slate(f) or (c.z > cfg['top'] and c.x < cfg['top_x'])))
+    if cfg.get('mode') == 'geom':
+        shell = []
+        s0, s1 = cfg['split']
+        for f in polys:
+            c = f.center / UNIT
+            if not (cfg['x'][0] < c.x < cfg['x'][1]):
+                shell.append(False)
+                continue
+            if c.x < s0:
+                shell.append(c.z > cfg['rear_z'])
+            elif c.x < s1:
+                shell.append(c.z > cfg['mid_z'])
+            else:
+                shell.append(c.z > cfg['front_z'] and abs(c.y) < cfg['front_y'])
+    else:
+        bsdf = next(n for n in base.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        img = bsdf.inputs['Base Color'].links[0].from_node.image
+        W, H = img.size
+        px = np.array(img.pixels[:], dtype=np.float32).reshape(H, W, 4)
+        uv = body.data.uv_layers.active.data
+        def looks_like_slate(f):
+            u = sum(uv[i].uv.x for i in f.loop_indices) / f.loop_total
+            v = sum(uv[i].uv.y for i in f.loop_indices) / f.loop_total
+            r, g, b = px[min(H-1, max(0, int(v % 1.0 * H))), min(W-1, max(0, int(u % 1.0 * W))), :3]
+            h, s, val = colorsys.rgb_to_hsv(float(r), float(g), float(b))
+            return val < cfg['v'] or (.45 < h < .75 and s > .05)
+        shell = []
+        for f in polys:
+            c = f.center / UNIT
+            inside = cfg['x'][0] < c.x < cfg['x'][1] and c.z > cfg['skirt']
+            shell.append(inside and (looks_like_slate(f) or (c.z > cfg['top'] and c.x < cfg['top_x'])))
     neighbours = [[] for _ in polys]
     by_edge = {}
     for f in polys:
@@ -203,6 +262,9 @@ if V['plates']:
 def body_weights(x,z):
     tz, tx = V['tail_clamp']
     coord=max(x,tx) if z>tz and x<tx else x
+    if VARIANT_NAME == 'predator' and x < tx:
+        # Łagodne przejście od nasady ogona do zadu, bez ciągnięcia lampy przy zwijaniu.
+        coord = x + (tx - x) * ramp(z, .34, tz)
     if coord<=axis_keys[0][0]: return {axis_keys[0][1]:1.0}
     for (a,left),(b,right) in zip(axis_keys,axis_keys[1:]):
         if coord<=b:
@@ -211,25 +273,6 @@ def body_weights(x,z):
     return {'Head':1.0}
 
 L = V['limb']
-
-def coincident_groups(mesh):
-    """Grupy współpołożonych wierzchołków. Import glTF nie scala szwów UV (każdy bliźniak ma własne krawędzie), tolerancja jak
-    w `enemy_mesh_repair.weld_seams`: 1e-6 rozmiaru siatki. Topologii nie zmieniamy — `weld_seams` przed podziałem na płyty
-    przesunąłby granice `Plate0..2` i maski pancerza."""
-    import numpy as np
-    co = np.array([v.co[:] for v in mesh.vertices])
-    tolerance = max(float(np.ptp(co, axis=0).max()) * 1e-6, 1e-9)
-    _, inverse, counts = np.unique(np.round(co / tolerance).astype(np.int64), axis=0, return_inverse=True, return_counts=True)
-    found = {}
-    for index, key in enumerate(inverse.ravel()):
-        if counts[key] > 1:
-            found.setdefault(int(key), []).append(index)
-    return list(found.values())
-
-# Bliźniaki szwów UV (ENEMY_POLISH_PLAN.md E3): do 1.7.856 `shell_dist` rozchodził się po krawędziach osobno dla każdego bliźniaka,
-# więc dostawały różne wagi łap i szwy `Body` rozjeżdżały się w ruchu (124 szwy > 1 mm, do 118 mm w kontakcie ciosu).
-twins = coincident_groups(body.data)
-print('SEAM twin groups:', len(twins))
 
 shell_dist = None
 if 'shell_fade' in L and shell_vertices:
@@ -241,9 +284,10 @@ if 'shell_fade' in L and shell_vertices:
     co = np.array([v.co[:] for v in body.data.vertices]) / UNIT
     ed = np.array([e.vertices[:] for e in body.data.edges])
     length = np.linalg.norm(co[ed[:, 0]] - co[ed[:, 1]], axis=1)
-    welds = np.array([(group[0], other) for group in twins for other in group[1:]], dtype=ed.dtype).reshape(-1, 2)
-    ed = np.concatenate([ed, welds])
-    length = np.concatenate([length, np.zeros(len(welds))])
+    if twins:
+        welds = np.array([(group[0], other) for group in twins for other in group[1:]], dtype=ed.dtype).reshape(-1, 2)
+        ed = np.concatenate([ed, welds])
+        length = np.concatenate([length, np.zeros(len(welds))])
     shell_dist = np.full(len(co), np.inf)
     shell_dist[list(shell_vertices)] = 0.0
     for _ in range(200):
@@ -305,7 +349,7 @@ for vertex in body.data.vertices:
     total=sum(v for v,k in keep)
     final[vertex.index]={k:v/total for v,k in keep}
 
-# Bliźniaki szwów dostają średnią swoich wag, potem jak `normalize_weights`: najwyżej 4 wpływy, suma 1.
+# Bliźniaki szwów UV dostają średnią wag i normalizację do 4 wpływów (szwy `Body` <= 1 mm w ruchu, `test_enemy_surface.gd`).
 for group in twins:
     mean={}
     for index in group:
@@ -322,6 +366,9 @@ for index,weights in final.items():
 # Dopasowanie dwukościowe trzyma palce na podłożu w podporze i zachowuje długość łapy.
 rest = {k:skel.bones[k].matrix_local.copy() for k in parts}
 ident = Matrix.Identity(4)
+REACH = {}                                            # (klip, kość) → największy wyprost łapy: odległość celu / długość łapy
+BAKING = ['']                                         # klip w trakcie wypieku
+
 def solve_leg(out, chain, points, target, toe_angle, toe_yaw):
     upper,lower,paw=chain
     p0,p1,p2,_=points
@@ -330,6 +377,8 @@ def solve_leg(out, chain, points, target, toe_angle, toe_yaw):
     axis=(target-start).normalized()
     l1=(p1-p0).length
     l2=(p2-p1).length
+    key=(BAKING[0],upper)
+    REACH[key]=max(REACH.get(key,0.0),(target-start).length/(l1+l2))   # > 0,999: cel poza zasięgiem, stopa nie dosięga ziemi
     length=max(abs(l1-l2)+1e-5,min((target-start).length,l1+l2-.001))
     foot=start+axis*length
     along=(l1*l1-l2*l2+length*length)/(2*length)
@@ -344,15 +393,15 @@ def solve_leg(out, chain, points, target, toe_angle, toe_yaw):
     out[paw]=angles(toe_angle,toe_yaw) @ rest[paw].to_quaternion().to_matrix().to_4x4()
     out[paw].translation=foot
 
-def gait(t,offset):
+def gait(t,offset,stance=.61,stride=None,lift=2.0):
     phase=(t+offset)%1.0
-    stance=.61
-    extent=.175*V['stride']
+    stride=V['stride'] if stride is None else stride
+    extent=.175*stride
     if phase < stance:
         return extent-2*extent*phase/stance,0.0,0.0,0.0
     f=(phase-stance)/(1-stance)
     s=math.sin(math.pi*f)
-    return -extent+2*extent*ease(f),.118*V['stride']*s*s,.047*V['stride']*s,(-15*math.sin(TAU*f))
+    return -extent+2*extent*ease(f),.118*stride*s**lift,.047*stride*s,(-15*math.sin(TAU*f))
 
 ATTACK_FRAMES = 32
 # Klatka, następnie przesunięcie bioder (x, y, z), pochylenie bioder,
@@ -467,11 +516,18 @@ def build_pose(action,t):
         # Pancerna kula (LUPACZ_PLAN.md L4): w 0,6 s zapowiedzi zwija się w kłębek — ryj pod brzuch, zad i ogon pod siebie, łapy
         # podciągnięte; grzbiet z płytami robi kopułę. Ostatnia klatka to poza toczenia (enemy3d.gd obraca całość wokół środka kuli).
         k=ease(t)
-        dz=CURL_LIFT*k
-        pelvis_pitch=-38*k
-        chest_pitch=46*k
-        head_pitch=72*k
-        tail_tilt=-75*k
+        if VARIANT_NAME == 'predator':
+            dz=-0.08*k
+            pelvis_pitch=-42*k
+            chest_pitch=54*k
+            head_pitch=82*k
+            tail_tilt=-138*k
+        else:
+            dz=CURL_LIFT*k
+            pelvis_pitch=-38*k
+            chest_pitch=46*k
+            head_pitch=72*k
+            tail_tilt=-75*k
         tail_yaw=0.0
     elif action=='belly_up':
         # Po zderzeniu leży na grzbiecie (enemy3d.gd odwraca model): łapy młócą powietrze, łeb się szarpie — pętla.
@@ -501,15 +557,24 @@ def build_pose(action,t):
     add('Chest',chest_pitch*.55,yaw=chest_yaw*.55,roll=chest_roll*.55)
     add('Neck',head_pitch*.45,yaw=head_yaw*.50)
     add('Head',head_pitch*.55,yaw=head_yaw*.50)
-    tail_lift = max(0.0, -pelvis_pitch) * .30 if action == 'attack' else 0.0
-    add('Tail',tilt=tail_lift+tail_tilt*.55,yaw=tail_yaw*.55)
-    add('TailEnd',tilt=tail_tilt*.45,yaw=tail_yaw*.65)
+    tail_lift = max(0.0, -pelvis_pitch) * (.85 if VARIANT_NAME == 'predator' else .30) if action == 'attack' else 0.0
+    if 'TailMid' in parts:
+        # Rozłóż skręt na trzy stawy w osi ogona, żeby końcówka chowała się pod brzuchem.
+        add('Tail',tilt=tail_lift+tail_tilt*.45,yaw=tail_yaw*.55)
+        add('TailMid',tilt=tail_tilt*.38,yaw=tail_yaw*.30)
+        add('TailEnd',tilt=tail_lift*.35+tail_tilt*.30,yaw=tail_yaw*.35)
+    else:
+        add('Tail',tilt=tail_lift+tail_tilt*.55,yaw=tail_yaw*.55)
+        add('TailEnd',tilt=tail_lift*.35+tail_tilt*.45,yaw=tail_yaw*.65)
     for front,sign,chain,pts in legs:
         fx=fy=fz=toe=toe_yaw=0.0
         if action=='walk':
             offset=(0.0 if sign<0 else .5) if front else (.58 if sign<0 else .08)
-            fx,fz,fy,toe=gait(t,offset)
-            if not front:
+            walk=V.get('walk',{})
+            fx,fz,fy,toe=gait(t,offset,walk.get('stance',.61),walk.get('stride'),walk.get('lift',2.0))
+            if front:
+                fx+=walk.get('front_x',0.0)
+            else:
                 fz*=.76
                 fy*=.55
         elif action=='attack':
@@ -528,10 +593,16 @@ def build_pose(action,t):
             fx -= dx
         elif action=='curl':
             k=ease(t)                                        # przednie łapy pod pierś, tylne pod brzuch — wszystkie w kłębku
-            fx=(-.20 if front else .22)*k
-            fz=(.16 if front else .14)*k
-            fy=-.04*k
-            toe=(-50 if front else -35)*k
+            if VARIANT_NAME == 'predator':
+                fx=(-.44 if front else .34)*k
+                fz=(.46 if front else .34)*k
+                fy=-.09*k
+                toe=(-65 if front else -45)*k
+            else:
+                fx=(-.20 if front else .22)*k
+                fz=(.16 if front else .14)*k
+                fy=-.04*k
+                toe=(-50 if front else -35)*k
         elif action=='belly_up':
             offset=(0.0 if sign<0 else .5) if front else (.25 if sign<0 else .75)
             fx,fz,fy,toe=gait(2*t,offset)                    # dwa szybkie cykle na pętlę, wyżej niż w chodzie — młóci powietrze
@@ -556,6 +627,7 @@ scene=bpy.context.scene
 scene.render.fps=FPS
 arm.animation_data_create()
 for clip, duration in [('idle',72),('walk',24),('emerge',48),('attack',ATTACK_FRAMES),('dig',DIG_FRAMES),('curl',CURL_FRAMES),('belly_up',BELLY_FRAMES)]:
+    BAKING[0]=clip
     action=bpy.data.actions.new(clip)
     arm.animation_data.action=action
     last={}
@@ -578,9 +650,23 @@ for clip, duration in [('idle',72),('walk',24),('emerge',48),('attack',ATTACK_FR
     strip=track.strips.new(clip,0,action)
     strip.name=clip
     track.mute=True
+BAKING[0]=''
+for clip in ('walk','attack','dig'):
+    print('REACH '+clip+':', ' '.join(f"{bone}={value:.3f}" for (c,bone),value in sorted(REACH.items()) if c==clip and bone.endswith('.L')))
 arm.animation_data.action=None
 for pb in arm.pose.bones:
     pb.matrix_basis=Matrix.Identity(4)
+arm.animation_data.action=bpy.data.actions['curl']
+scene.frame_set(CURL_FRAMES)
+deps = bpy.context.evaluated_depsgraph_get()
+ev = body.evaluated_get(deps)
+cm = ev.to_mesh()
+cpts = [ev.matrix_world @ v.co for v in cm.vertices]
+cx0, cx1 = min(p.x for p in cpts), max(p.x for p in cpts)
+cz0, cz1 = min(p.z for p in cpts), max(p.z for p in cpts)
+print(f"CURL_BALL_M: x=[{cx0:.3f},{cx1:.3f}] z=[{cz0:.3f},{cz1:.3f}] center=({(cx0+cx1)/2:.3f},{(cz0+cz1)/2:.3f}) r={max(cx1-cx0,cz1-cz0)/2:.3f}")
+ev.to_mesh_clear()
+
 scene.frame_start,scene.frame_end=0,72
 arm.animation_data.action=bpy.data.actions['idle']
 scene.frame_set(0)

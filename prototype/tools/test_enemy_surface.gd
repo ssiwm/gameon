@@ -11,11 +11,11 @@ const Enemy := preload("res://scripts/enemy3d.gd")
 ## (`_skin_gap`), wagi i dolne nogi sprawdzane jak u Wołka.
 const BUDGET := {"wolek": 0, "rzeznik": -1}
 const TRIANGLES := {"wolek": [35000, 40000], "rzeznik": [30000, 40000]}
-## Szwy `Body` Łupacza (`_lupacz_seams`): do etapu E3 ENEMY_POLISH_PLAN.md tylko raport, od E3 (1.7.857) asercja ≤ 1 mm.
+## Szwy `Body` Łupacza (`_lupacz_seams`): do etapu E3 ENEMY_POLISH_PLAN.md tylko raport, od E3 (1.7.857) asercja ≤ 1 mm (także model v3, 1.7.864).
 const LUPACZ_SEAMS_ENFORCE := true
-## Rodzaje z realnym AO w ORM (E6): Wołek ze źródła (`enemy_hero_mesh.py`), reszta z `bake_enemy_ao.py`. Łupacz dostaje ORM z nowym modelem
-## (osobny PR), Mimik to model gracza.
-const AO_KINDS := ["wolek", "rzeznik", "kaplan", "slepiec", "podsluchacz", "stalker", "zerca", "skoczek", "trzosek", "cma", "nest", "vein", "leech"]
+## Rodzaje z realnym AO w ORM (E6): Wołek ze źródła (`enemy_hero_mesh.py`), Łupacz ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`,
+## 1.7.864), reszta z `bake_enemy_ao.py`. Mimik to model gracza.
+const AO_KINDS := ["wolek", "rzeznik", "kaplan", "slepiec", "podsluchacz", "stalker", "zerca", "skoczek", "trzosek", "cma", "nest", "vein", "leech", "lupacz"]
 const AO_FLAT := 0.97          ## średnie R mapy ORM powyżej — płaskie AO (przed E6: 0,997–1,0)
 const AO_DEEP := 0.85          ## 5. percentyl R poniżej — są wnęki
 const VEIN_ROUGH := [0.24, 0.45]
@@ -306,8 +306,8 @@ func _lupacz_skin() -> void:
 		var per := bones.size() / vertices.size()
 		for i in vertices.size():
 			var v := vertices[i]
-			var belly := absf(v.z) < 0.07 and v.y < 0.22 and absf(v.x) < 0.36       # spód tułowia między łapami
-			var hand := absf(v.z) > 0.15 and v.y < 0.12 and v.x > 0.42               # przednia dłoń z pazurami przed nadgarstkiem
+			var belly := absf(v.z) < 0.10 and v.y < 0.44 and v.x > -0.22 and v.x < 0.36  # odsłonięty brzuch i pierś między łapami (v3)
+			var hand := absf(v.z) > 0.22 and v.y < 0.13 and v.x > 0.52               # przednia dłoń z pazurami przed nadgarstkiem (x=0.48, y=0.16; v3)
 			if not belly and not hand: continue
 			var leg := 0.0
 			var paw := 0.0

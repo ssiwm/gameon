@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dnpho7as873sh"
-path.s3tc="res://.godot/imported/lupacz_Image_0.jpg-b3562bc76577885e05ed395a36e7977b.s3tc.ctex"
+uid="uid://bl6x7j77ksdge"
+path.s3tc="res://.godot/imported/lupacz_lupacz_v3_normal.jpg-d0bafccb86228fa72f629a1723337e5d.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "299e90da20a875bae4ae51434321deab"
+"md5": "9f1f14e1ec2c4cbecfd14436a0f739be"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/lupacz_Image_0.jpg"
-dest_files=["res://.godot/imported/lupacz_Image_0.jpg-b3562bc76577885e05ed395a36e7977b.s3tc.ctex"]
+source_file="res://art/enemy3d/lupacz_lupacz_v3_normal.jpg"
+dest_files=["res://.godot/imported/lupacz_lupacz_v3_normal.jpg-d0bafccb86228fa72f629a1723337e5d.s3tc.ctex"]
 
 [params]
 
@@ -25,7 +25,7 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
