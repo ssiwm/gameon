@@ -592,17 +592,72 @@ Wyniki w lokalnym katalogu reports/enemy-polish-e6/bench.
 
 ### E7 · Spoczynek, ruch wtórny i przejścia lokomocji (2 dni)
 
-- [ ] **Spoczynek i nasłuch:** profil `sleep_pose` Podsłuchacza (przykucnięty, głowa przechylona z nastawionym uchem,
+- [x] **Spoczynek i nasłuch:** profil `sleep_pose` Podsłuchacza (przykucnięty, głowa przechylona z nastawionym uchem,
   w hitboksie — `shot_sleep3d.gd`) oraz poza nasłuchu Stalkera w `LISTEN_TIME = 4 s` (powolne przekrzywianie głowy,
   drżenie wydłużonych palców `claw`).
-- [ ] **Ruch wtórny ([rig_secondary.py](prototype/tools/rig_secondary.py)):** łańcuchy `SpringBoneSimulator3D` dla włosów
+- [x] **Ruch wtórny ([rig_secondary.py](prototype/tools/rig_secondary.py)):** łańcuchy `SpringBoneSimulator3D` dla włosów
   i przepaski Stalkera, uszu Podsłuchacza i łachmanów barków Ślepca; wyłączane w niskiej jakości przez
   `Char3D.braid_spring`; testy w `test_enemy_springs.gd`, koszt w `bench_enemy_motion.gd`.
-- [ ] **Przejścia (wzorem A3a/A3b w `char3d.gd`):** krok stóp przy obrocie w miejscu (`TURN_TIME`) zamiast kręcenia się
+- [x] **Przejścia (wzorem A3a/A3b w `char3d.gd`):** krok stóp przy obrocie w miejscu (`TURN_TIME`) zamiast kręcenia się
   na przyklejonych podeszwach, lekkie pochylenie przy ruszaniu i hamowaniu dużych wrogów.
 
 **Odbiór E7.** `shot_sleep3d.gd`, `test_idle_life.gd`, `test_enemy_springs.gd`, `test_enemy_motion.gd`, `clip_audit.gd`
 PASS; `bench_enemy_motion.gd` < +10% CPU.
+
+**Wynik E7 (1.7.862).** Bez Łupacza (nowy model w osobnym PR).
+
+- **Sen Podsłuchacza:** nowy styl `sleep_pose` `"listen"` w `_sleep_pose`. Podsłuchacz przykuca z tułowiem pochylonym o 40°
+  i głową przechyloną o 17°, tak że dalsze od kamery ucho staje nad głową. Przy oddechu kołysze się o ±3°.
+  Wierzch 1,81 m przy hitboksie 2,78 m (dopuszczalne 2/3, czyli 1,86 m). Na stykówce `shot_sleep3d.gd` cały mieści się w hitboksie.
+- **Nasłuch Stalkera:** klient nie dostaje serwerowego `_listen`, więc waga `_listen_w` rośnie przez 0,6 s, gdy Stalker stoi
+  (`anim == "idle"`, bez klipu, na ziemi), a w ruchu spada przez 0,2 s. Bez zmian w sieci.
+  Głowa przekrzywia się w okresie 4 s (`LISTEN_PERIOD`): przechył do 20°, przy skrajnym przechyle pochylenie do 7°.
+  Pazury rozluźniają zgięcie o 70% i drżą z amplitudą 0,06 rad przy 3–6 Hz, z inną fazą na każdym palcu.
+  Pomiar `test_enemy_motion.gd`: rozpiętość głowy 40°, pazury 12 zmian kierunku i 7,6° w 1 s, waga 0 po 0,2 s marszu.
+- **Sprężyny** (`SpringBoneSimulator3D`, sztywność / opór / grawitacja; w niskiej jakości `Char3D.braid_spring` je wyłącza):
+
+  | Rodzaj | Łańcuchy (kości) | Parametry | Wychylenie w ruchu przy 60 kl./s | Kolizje |
+  |---|---|---|---:|---|
+  | `stalker` | 3 pasma włosów (`hair_i_1…3`), 6 pasm przepaski (`cloth_i_1…2`) | 6 / 0,4 / 0,6 · 8 / 0,3 / 0,5 | 0–23,4° · 0,1–22,8° | podłoga, kapsuły nóg, 2 kapsuły tułowia (włosy ≥ 0,099 m od osi pleców) |
+  | `podsluchacz` | 2 uszy (`ear_i_1…2`) | 25 / 0,6 / 0,15 | 0,3–16,5° | podłoga |
+  | `slepiec` | 5 łachmanów barków (`rag_i_1…2`) | 5 / 0,25 / 0,5 | 0,3–14,6° | podłoga, kapsuła tułowia |
+
+  Po 2,5 s postoju każdy łańcuch dryfuje najwyżej o 0,02° ponad obrót rodzica.
+  Kości i wagi dokłada [rig_secondary.py](prototype/tools/rig_secondary.py) (rodzaj `strands`) z `art_src/enemies_f4/<rodzaj>_base.glb`.
+  Ten plik zapisuje `prep_enemy3d.py`, a po przebudowie przechodzi ponowny wypiek AO i cykl importu
+  (AO: Ślepiec 0,76 / 0,19, Podsłuchacz 0,76 / 0,11, Stalker 0,68 / 0,07; `ao_strength` w SPEC bez zmian).
+- **Krok przy zwrocie w miejscu:** gdy stojący wróg obraca się przez `TURN_TIME`, stopy nie kręcą się już na przyklejonych podeszwach.
+  Każda stopa zostaje w miejscu w świecie, a potem przestawia się w 0,12 s z uniesieniem do 0,05 m. Pierwsza idzie ta,
+  która ma dalej do nowego miejsca. Sprawdzone na 7 dwunożnych: przytrzymanie 0–0,015 m, kroki w klatkach 10 i 16
+  (Mimik 17), uniesienie 0,043–0,050 m, potem bez dryfu.
+- **Ciężar przy ruszaniu i hamowaniu:** SPEC `heft` (Wołek 1,5, Rzeźnik 1,0, Kapłan 0,6) dokłada pochylenie tułowia
+  z przyspieszenia: do 5° w przód przy ruszaniu i do 8° w tył przy hamowaniu, przez sprężynę ω = 12 rad/s (ok. 1,9 Hz) z tłumieniem 0,45.
+  Pomiar: Rzeźnik +2,6° / −5,1°, Kapłan +1,2° / −1,9°, Wołek +2,2° / −3,7° (układ liniowy, przeliczone z pomiaru +1,5° / −2,5° przy `heft` 1,0).
+  Nie pochyla się po śmierci, w locie, w szarży i w oszołomieniu Wołka (`_sp` 2 i 4) ani bez prędkości z `GaitSpeed`. Ślepiec bez `heft` zostaje bez zmian (0°).
+
+Różnice od planu:
+- **Rozłączne wagi rąk i pasm.** Wygładzanie wag w `rig_secondary.py` zostawiało na pozycjach zszytych wierzchołków
+  i rękę, i pasmo (Stalker 12, Ślepiec 173 wierzchołki). Przy zamachu skóra rwała się między nimi.
+  Każda taka pozycja idzie teraz w całości do przeważającej strony, a końcowa kontrola wymaga, żeby żaden wierzchołek łańcucha nie miał wag rąk.
+- **Sprężyny zależą od klatek.** `SpringBoneSimulator3D` całkuje w świecie z prawdziwym krokiem klatki, a opór działa jak wiatr
+  przy stałej prędkości. Bez limitu klatek test headless dawał włosom 57° zamiast 39° przy 60 kl./s.
+  `test_enemy_springs.gd` ustawia więc `Engine.max_fps = 60`. Parametry dobrano przeszukaniem siatki sztywności i oporu przy 60 kl./s.
+- **Nasłuch z obrazu:** waga nasłuchu pochodzi z `anim == "idle"`, a nie z `LISTEN_TIME`. Działa więc też u klienta
+  i przy czatowaniu, bez nowego pola w sieci.
+- **Pomiar kosztu sprężyn:** `pose_*` w `bench_enemy_motion.gd` mierzy tylko `pose()`, a sprężyny liczą się później, przy aktualizacji szkieletu.
+  Bench dostał `process_*` (`Performance.TIME_PROCESS`, czyli najdłuższy krok process w każdej sekundzie) i `--no-springs=rodzaje`
+  do porównania A/B w jednej sesji.
+
+Stykówki (`shot_sleep3d.gd`, 5 plansz `shot_enemy_motion.gd -- --audit`, zbliżenia Ślepca, Podsłuchacza i Stalkera) są w lokalnym
+katalogu `reports/enemy-polish-e7`. Skóra przy łańcuchach się nie rwie, a pasma nie wchodzą w plecy ani w podłogę.
+Regresja przeszła: potoki Forward+, powierzchnia wrogów, audyt assetów (15 rodzajów, 0 błędów), ruch 67 995/0, sprężyny,
+Mimik 3D, zwłoki, zapas nad głową, spoczynek, spoczynek Trzoska, tempo kroku, chód Trzoska, proporcje, prześwity `clip_audit.gd`
+i zamknięcie okna bez wycieków. Regresja hosta: wrogowie 527/527, Stalker 17/17, zwłoki 31/31, zwłoki Mimika 27/27,
+porwanie 7/7, Żyła 64/64, Pijawka 0 błędów. `tex_vram.py --check` bez tekstur do poprawy.
+Pomiar na RTX 3080 (Forward+, 1280×720, 14 modeli z siedmiu rodzajów, po trzy przebiegi A/B na przemian w jednej sesji).
+A to pełne E7, B to E7 bez nowych łańcuchów (`--no-springs=stalker,podsluchacz,slepiec`). Mediana p50 kroku process
+17,16 → 17,80 ms (+3,7%), mediana p50 pozowania 7,15 → 7,15 ms (wobec 7,93 ms w E6). Pamięć wideo 237,80 MiB w obu,
+80 wywołań rysowania, klatka 16,67 ms (synchronizacja pionowa). Wyniki w lokalnym katalogu reports/enemy-polish-e7/bench.
 
 ### E8 · Siatki Tripo i koszt Mimika (1,5–2 dni)
 
@@ -671,6 +726,8 @@ Komendy PowerShell z katalogu głównego `gameon/`. Pierwszy blok tylko po zmian
 
 ```powershell
 # Po zmianie rig_lupacz.py (E3), bake_enemy_ao.py / enemy_hero_mesh.py (E6), rig_secondary.py (E7), prep_enemy3d.py (E8)
+python prototype/tools/prep_enemy3d.py --only=stalker,podsluchacz,slepiec   # E7: zapisuje art_src/enemies_f4/<rodzaj>_base.glb i uruchamia rig_secondary.py
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --factory-startup -P prototype/tools/rig_secondary.py -- stalker   # same łańcuchy z *_base.glb
 python prototype/tools/bake_enemy_ao.py            # po każdej przebudowie GLB wroga (E6); --check bez zmian
 godot_console --headless --path prototype --import
 python prototype/tools/tex_vram.py

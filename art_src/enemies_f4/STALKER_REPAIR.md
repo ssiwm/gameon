@@ -23,7 +23,12 @@ blender -b --factory-startup -P prototype/tools/rig_trellis.py -- art_src/enemie
 ```
 
   `--claw-min=0.03`: przy domyślnym 0,04 lewa dłoń miała 4 pazury, prawa 3. Potem `python prototype/tools/prep_enemy3d.py --only=stalker`
-  (30k trójkątów, tekstury 2048 px); w Godocie import, `tools/tex_vram.py` i znów import.
+  (30k trójkątów, tekstury 2048 px). Od 1.7.862 (ENEMY_POLISH_PLAN.md E7) prep zapisuje model bez łańcuchów do
+  `stalker_base.glb` i sam uruchamia `rig_secondary.py stalker`: włosy za plecami na trzech łańcuchach `hair_<i>` od głowy
+  (maska: obrys pleców z boku, ciemny kolor włosów, z dala od kości rąk) i przepaska na pierścieniu 6 łańcuchów `cloth_<i>` z bioder
+  (`min_z` 0,55 — bez łydek). Auto-wagi dawały włosom ok. 50% wag rąk; `strip_arms` je przenosi, a pozycja z resztką ręki należy
+  w całości do ręki albo do pasma. Potem `python prototype/tools/bake_enemy_ao.py --only=stalker` (AO w ORM, E6), w Godocie import,
+  `tools/tex_vram.py` i znów import.
   Od 1.7.831 wnętrze dłoni liczy `claw_palm` z linii kostek: pazury Stalkera są wygięte w bok (wachlarz), a stara metoda
   (z samego wygięcia) dawała oś zgięcia prostopadle do dłoni — palce rozchodziły się w bok i krzyżowały. Kciuk to palec
   najdalej od reszty (w grze lewy `Claw4`, prawy `Claw5`). Sprawdza to `test_enemy_springs.gd::_check_bend`.

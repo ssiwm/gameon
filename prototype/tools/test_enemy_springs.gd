@@ -7,7 +7,10 @@ extends SceneTree
 ## inaczej chował się za pięścią). Żerca v2 (A6d): 16 pazurów zginanych z kodu także w pozie pełzacza — w chodzie zgięte, w zapowiedzi
 ## rozczapierzone (kość pazura obrócona względem spoczynku). Kciuk (1.7.811, `_find_thumbs`) u Kapłana, Rzeźnika i Żercy zgina się ku pięści
 ## — przy zacisku bliżej jej środka, przy rozczapierzeniu dalej, w dłoni z tasakiem zamknięty na rękojeści. Pozostałe pazury wszystkich
-## sześciu wrogów z `--claws` (1.7.831, `_check_bend`) zginają się do wnętrza dłoni, nie w bok. Klatki jak w grze
+## sześciu wrogów z `--claws` (1.7.831, `_check_bend`) zginają się do wnętrza dłoni, nie w bok. E7 (ENEMY_POLISH_PLAN.md): włosy i przepaska
+## Stalkera, uszy Podsłuchacza i łachman na barkach Ślepca (`rig_secondary.py` kind `strands` / `skirt`) — liczba łańcuchów i kapsuł,
+## brak wag rąk na łańcuchach, w ruchu odchylenie od spoczynku w granicach, dół przepaski i łachmana nad podłogą, włosy poza plecami
+## w garbie; po zatrzymaniu łańcuch rusza się najwyżej o tyle, o ile jego rodzic (Stalker nasłuchuje z przekrzywioną głową). Klatki jak w grze
 ## (SpringBoneSimulator3D działa przy aktualizacji szkieletu). Pozę po modyfikatorach daje tylko `skeleton_updated`, a ten przychodzi
 ## dwa razy na klatkę (drzewo klipów `advance(0)` też aktualizuje szkielet) — liczy się ostatni, czyli to, co idzie do renderu.
 ##   godot --headless --path prototype -s tools/test_enemy_springs.gd
@@ -41,8 +44,20 @@ const Z_SPEED := 90.0                        ## px/s
 ## pozostali wrogowie z pazurami (`_check_bend`)
 const BEND_KINDS := {"slepiec": "Ślepiec", "podsluchacz": "Podsłuchacz", "stalker": "Stalker"}
 const BEND_SIDE := 0.4                       ## ruch czubków w bok najwyżej tyle × ruch w głąb dłoni (Kapłan po poprawce 0,30, przed 0,58)
+## E7: rodzaj → [ustawienia sprężyn, kapsuły, {kość: [min. rozrzut odchylenia od spoczynku w ruchu, maks. odchylenie] (°)}, px/s marszu]
+## (0 px/s: Podsłuchacz stoi w miejscu — uszy pobudza zwrot w miejscu co 40 klatek, krzyk ma klip ataku)
+const E7 := {
+	"stalker": [9, 6, {"hair_1_1": [1.0, 35.0], "hair_2_1": [1.0, 35.0], "hair_3_1": [1.0, 35.0], "cloth_1_1": [1.0, 32.0], "cloth_4_1": [1.0, 32.0]}, 88.0],
+	"podsluchacz": [2, 0, {"ear_1_1": [0.5, 25.0], "ear_2_1": [0.5, 25.0]}, 0.0],
+	"slepiec": [5, 1, {"rag_1_1": [1.0, 25.0], "rag_3_1": [1.0, 25.0], "rag_5_1": [1.0, 25.0]}, 70.0],
+}
+const HAIR_BACK := 0.07                      ## m modelu: kości włosów najbliżej osi pleców (kapsuły `spring_caps` 0,095, skóra pleców ok. 0,09)
+var _e7 := {}                                ## rodzaj → stan pomiaru (`_add_e7`)
 
 func _initialize() -> void:
+	# SpringBoneSimulator3D całkuje z prawdziwym krokiem klatki, a test pozuje krokiem 1/60 s: bez limitu (headless 100–300 kl./s) włosy
+	# Stalkera wychodziły w marszu na 57° zamiast 39° przy 60 kl./s — wynik zależał od szybkości maszyny. Gra chodzi z synchronizacją 60 Hz.
+	Engine.max_fps = 60
 	if OS.get_environment("SPRING_OFF") != "":
 		Char3D.braid_spring = false                 # porównanie: te same łańcuchy bez sprężyn
 	_e = Enemy3D.new()
@@ -73,13 +88,22 @@ func _initialize() -> void:
 	lo.setup("kaplan")
 	_check("niska jakość: bez sprężyn", lo.springs == null)
 	lo.free()
+	var lo_st: Node3D = Enemy3D.new()
+	root.add_child(lo_st)
+	lo_st.setup("stalker")
+	_check("niska jakość: Stalker bez sprężyn włosów i przepaski", lo_st.springs == null)
+	lo_st.free()
 	Char3D.braid_spring = true
 	# inne rodzaje bez `springs` — bez węzła
-	var sl: Node3D = Enemy3D.new()
-	root.add_child(sl)
-	sl.setup("slepiec")
-	_check("Ślepiec bez sprężyn", sl.springs == null)
-	sl.free()
+	var wo: Node3D = Enemy3D.new()
+	root.add_child(wo)
+	wo.setup("wolek")
+	_check("Wołek bez sprężyn", wo.springs == null)
+	wo.free()
+	var z := 6.0
+	for k in E7:
+		_add_e7(k, z)
+		z += 3.0
 	# Rzeźnik v2: fartuch, kapsuły, pazury, tasak w dłoni
 	_r = Enemy3D.new()
 	root.add_child(_r)
@@ -123,6 +147,115 @@ func _initialize() -> void:
 		else:
 			_check("setup " + k, false)
 		o.free()
+
+## E7: model z łańcuchami `strands` / `skirt` obok Kapłana (oś z), liczba ustawień i kapsuł, łańcuchy bez wag rąk, kierunki spoczynkowe.
+func _add_e7(k: String, z: float) -> void:
+	var e: Node3D = Enemy3D.new()
+	root.add_child(e)
+	if not e.setup(k):
+		_check("setup " + k, false)
+		e.free()
+		return
+	e.position.z = z
+	var sk: Skeleton3D = e.get("_sk")
+	var spec: Array = E7[k]
+	_check("%s: węzeł Springs z %d łańcuchami" % [k, int(spec[0])], e.springs != null and e.springs.get_setting_count() == int(spec[0]))
+	var caps: Array = e.springs.find_children("*", "SpringBoneCollisionCapsule3D", false, false) if e.springs != null else []
+	_check("%s: kapsuły tułowia i nóg (%d)" % [k, caps.size()], caps.size() == int(spec[1]))
+	var arm := _arm_on_chains(e)
+	_check("%s: ręce, dłonie i pazury bez wag łańcuchów (wierzchołki: %d)" % [k, arm], arm == 0)
+	var st := {"e": e, "sk": sk, "rest": {}, "now": {}, "lo": {}, "hi": {}, "still": {}, "drift": {}, "floor": INF, "back": INF}
+	for b in spec[2]:
+		var bi := sk.find_bone(b)
+		var ni := sk.find_bone(_next_bone(b))
+		_check("%s: kość łańcucha %s w modelu" % [k, b], bi >= 0 and ni >= 0)
+		if bi < 0 or ni < 0:
+			continue
+		var pa := sk.get_bone_parent(bi)
+		st["rest"][b] = (sk.get_bone_global_rest(pa).basis.inverse() * (sk.get_bone_global_rest(ni).origin - sk.get_bone_global_rest(bi).origin)).normalized()
+		st["lo"][b] = INF
+		st["hi"][b] = 0.0
+		st["drift"][b] = 0.0
+	_e7[k] = st
+	sk.skeleton_updated.connect(_capture_e7.bind(k))
+
+## Następna kość łańcucha: `hair_1_1` → `hair_1_2`.
+func _next_bone(b: String) -> String:
+	var i := b.rfind("_")
+	return b.left(i + 1) + str(int(b.substr(i + 1)) + 1)
+
+## E7, ostatnie wywołanie w klatce: odchylenie kości od kierunku spoczynkowego w układzie rodzica, kierunek w świecie i obrót rodzica,
+## najniższa głowa kości dołu przepaski i łachmana, najmniejsza odległość kości włosów od osi pleców (biodra → Spine1 → szyja).
+func _capture_e7(k: String) -> void:
+	var st: Dictionary = _e7[k]
+	var sk: Skeleton3D = st["sk"]
+	var g := sk.global_transform
+	for b in st["rest"]:
+		var bi := sk.find_bone(b)
+		var ni := sk.find_bone(_next_bone(b))
+		var pa := sk.get_bone_parent(bi)
+		var d := sk.get_bone_global_pose(ni).origin - sk.get_bone_global_pose(bi).origin
+		var local := (sk.get_bone_global_pose(pa).basis.orthonormalized().inverse() * d).normalized()
+		st["now"][b] = [rad_to_deg(local.angle_to(st["rest"][b])), (g.basis * d).normalized(), (g.basis * sk.get_bone_global_pose(pa).basis).get_rotation_quaternion()]
+	if _frame <= 20 or _frame >= 150:
+		return
+	for i in sk.get_bone_count():
+		var n := sk.get_bone_name(i)
+		if n.begins_with("cloth_") or n.begins_with("rag_"):
+			st["floor"] = minf(float(st["floor"]), (g * sk.get_bone_global_pose(i).origin).y)
+		elif n.begins_with("hair_") and not n.ends_with("_1"):
+			var p := sk.get_bone_global_pose(i).origin
+			var axis := [Enemy3D.PRE + "Hips", Enemy3D.PRE + "Spine1", Enemy3D.PRE + "Neck"]
+			for j in 2:
+				var a := sk.get_bone_global_pose(sk.find_bone(axis[j])).origin
+				var c := sk.get_bone_global_pose(sk.find_bone(axis[j + 1])).origin
+				var t := clampf((p - a).dot(c - a) / maxf((c - a).length_squared(), 0.000001), 0.0, 1.0)
+				st["back"] = minf(float(st["back"]), p.distance_to(a + (c - a) * t))
+
+## E7: pomiar z poprzedniej klatki — rozrzut odchylenia w ruchu (klatki 21–149), potem zmiana kierunku łańcucha w świecie wobec obrotu rodzica.
+func _measure_e7() -> void:
+	for k in _e7:
+		var st: Dictionary = _e7[k]
+		for b in st["now"]:
+			var now: Array = st["now"][b]
+			if not (now[1] as Vector3).is_finite():
+				_finite = false
+				continue
+			if _frame > 20 and _frame < 150:
+				st["lo"][b] = minf(float(st["lo"][b]), float(now[0]))
+				st["hi"][b] = maxf(float(st["hi"][b]), float(now[0]))
+			if _frame == 270:
+				st["still"][b] = [now[1], now[2]]
+			elif _frame > 270 and (st["still"] as Dictionary).has(b):
+				var was: Array = st["still"][b]
+				var turn := rad_to_deg((was[1] as Quaternion).angle_to(now[2] as Quaternion))
+				st["drift"][b] = maxf(float(st["drift"][b]), rad_to_deg((now[1] as Vector3).angle_to(was[0] as Vector3)) - turn)
+
+func _pose_e7(d: float) -> void:
+	for k in _e7:
+		var m: Node3D = _e7[k]["e"]
+		var v := float(E7[k][3])
+		if _frame < 150 and v > 0.0:
+			m.position.x += v * Enemy3D.PX * d
+			m.pose(d, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, v)
+		elif _frame < 150:
+			m.pose(d, "idle", (_frame / 40) % 2 == 1, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0)
+		else:
+			m.pose(d, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0)
+
+func _report_e7() -> void:
+	for k in _e7:
+		var st: Dictionary = _e7[k]
+		var lim: Dictionary = E7[k][2]
+		for b in st["rest"]:
+			var l: Array = lim[b]
+			_check("%s %s: w ruchu %.1f–%.1f° od spoczynku (rozrzut ≥ %.1f°, maks. %.0f°)" % [k, b, float(st["lo"][b]), float(st["hi"][b]), float(l[0]), float(l[1])],
+				float(st["hi"][b]) - float(st["lo"][b]) >= float(l[0]) and float(st["hi"][b]) <= float(l[1]))
+			_check("%s %s: po 2,5 s postoju zmiana w 0,5 s ponad obrót rodzica %.2f° < %.1f°" % [k, b, float(st["drift"][b]), SETTLE], float(st["drift"][b]) < SETTLE)
+		if float(st["floor"]) < INF:
+			_check("%s: dół łańcuchów nad podłogą w marszu (najniżej %.3f m)" % [k, float(st["floor"])], float(st["floor"]) > 0.0)
+		if float(st["back"]) < INF:
+			_check("%s: włosy poza plecami w marszu (najbliżej osi pleców %.3f ≥ %.2f m modelu)" % [k, float(st["back"]), HAIR_BACK], float(st["back"]) >= HAIR_BACK)
 
 ## Kierunek zgięcia pazurów (1.7.831, `rig_trellis.py` `claw_palm`): przy zacisku (CLAW_DEAD) czubki palców poza kciukiem schodzą
 ## z płaszczyzny dłoni (normalna z PCA stawów i czubków przy prostych pazurach) ku jej wnętrzu — po stronie nasady kciuka — a w bok
@@ -419,7 +552,8 @@ func _arm_on_chains(e: Node3D) -> int:
 						continue
 					var name := String(mi.skin.get_bind_name(bones[v * per + slot]))
 					arm = arm or name.ends_with("Hand") or name.ends_with("Arm") or name.contains("Claw")
-					chain = chain or name.begins_with("hem_") or name.begins_with("skull_") or name.begins_with("bone_") or name.begins_with("apron_")
+					chain = chain or name.begins_with("hem_") or name.begins_with("skull_") or name.begins_with("bone_") or name.begins_with("apron_") \
+							or name.begins_with("hair_") or name.begins_with("cloth_") or name.begins_with("ear_") or name.begins_with("rag_")
 				if arm and chain:
 					bad += 1
 	return bad
@@ -473,8 +607,10 @@ func _process(dt: float) -> bool:
 		return false
 	if _frame > 0:
 		_measure()                                 # poza z poprzedniej klatki, po sprężynach
+		_measure_e7()
 	_frame += 1
 	var d := 1.0 / 60.0
+	_pose_e7(d)
 	if _frame < 150:
 		_e.position.x += SPEED * Enemy3D.PX * d
 		_e.pose(d, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, SPEED)
@@ -502,6 +638,7 @@ func _process(dt: float) -> bool:
 				float(_hi[b]) - float(_lo[b]) >= float(lim[0]) and float(_hi[b]) <= float(lim[1]))
 			_check("%s: po 2,5 s postoju zmiana w 0,5 s %.2f° < %.1f°" % [b, float(_drift[b]), SETTLE], float(_drift[b]) < SETTLE)
 		_check("koniec szaty nad podłogą w marszu (najniżej %.3f m)" % _floor, _floor > 0.0)
+		_report_e7()
 		_check("pozy skończone", _finite)
 		if _r != null:
 			_check("Rzeźnik: koniec fartucha nad podłogą w marszu (najniżej %.3f m)" % _rfloor, _rfloor > 0.0 and _rfloor < INF)
