@@ -385,10 +385,16 @@ func landing(e: Node3D, kind: String) -> void:
 		check(kind + " feet contact on landing frame", p["fR"].y == 0.0 and p["fL"].y == 0.0)
 	for frame in 30: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 	check(kind + " landing settles", float(e.get("_landing_t")) > Motion.recovery("landing"))
-	if Enemy.SPEC[kind].get("crawler", false):
+	# zwis pod sufitem tylko u pełzaczy z `hang` (Skoczek); Żerca od 1.7.855 śpi na ziemi (ENEMY_POLISH_PLAN.md E1)
+	if Enemy.SPEC[kind].get("crawler", false) and bool((Defs.DEFS.get(kind, {}) as Dictionary).get("hang", false)):
 		e.motion_context({"grounded": false})
 		e.pose(1.0 / 60.0, "sleep", false, Color.WHITE)
 		check(kind + " ceiling hold not falling", not bool(e.get("_airborne")))
+	elif Enemy.SPEC[kind].get("crawler", false):
+		e.motion_context({"grounded": true})
+		for frame in 60: e.pose(1.0 / 60.0, "sleep", false, Color.WHITE)
+		check(kind + " sleeps on the ground, not inverted (inv_w=%.2f)" % float(e.get("_inv_w")), float(e.get("_inv_w")) < 0.01)
+		for frame in 30: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 	e.motion_context({"grounded": true})
 
 func grab_height(e: Node3D, kind: String) -> void:
@@ -420,7 +426,8 @@ func geometry(e: Node3D, kind: String) -> void:
 			var locks: Dictionary = e.get("_foot_locks")
 			if locks.has(key):
 				var toe: Transform3D = e.call("_gp", chain[4])
-				check(kind + " quad support drift", (sk.global_transform * toe.origin).distance_to(locks[key]) < 0.04)
+				var drift := (sk.global_transform * toe.origin).distance_to(locks[key])
+				check(kind + " quad support drift=%.3f (%s, qs=%.2f)" % [drift, key, float(e.get("_qs"))] if drift >= 0.04 else kind + " quad support drift", drift < 0.04)
 	if sk == null or not bones.has("RightFoot"): return
 	for side in ["Right", "Left"]:
 		var hip: Transform3D = e.call("_gp", bones[side + "UpLeg"])
@@ -1029,7 +1036,7 @@ func wolek_audit() -> void:
 ## Audyty planu ENEMY_POLISH_PLAN.md (E0). Do etapu, który naprawia dany błąd, tylko raportują (wiersz „TODO enemy polish”, bez FAIL);
 ## etap naprawy przestawia swój klucz na `true` i od tej chwili audyt jest zwykłą asercją: E1 — `crawler`, `floor`; E2 — `stalker_eyes`,
 ## `glow`; E3 — `overshoot`; E4 — `slip`.
-const POLISH_ENFORCE := {"crawler": false, "floor": false, "stalker_eyes": false, "glow": false, "overshoot": false, "slip": false}
+const POLISH_ENFORCE := {"crawler": true, "floor": true, "stalker_eyes": false, "glow": false, "overshoot": false, "slip": false}
 ## Kanały `Motion.KEYS` w stopniach; pozostałe to ułamki wysokości bioder (`hR`, `drop`, `shift` …) albo wagi bez jednostki (`claw`, `head`).
 const ANGLE_CHANNELS := ["arch", "arm", "chest_yaw", "lean", "leg", "pelvis_yaw", "pitch", "roll", "wing", "wristL", "wristR"]
 var polish_todo := {}
@@ -1078,6 +1085,10 @@ func crawler_audit() -> void:
 			e.setup(kind)
 			var sk: Skeleton3D = e.get("_sk")
 			var bones: Dictionary = e.get("_b")
+			# grzbiet: prostopadła do kręgosłupa (biodra → szyja w spoczynku) w płaszczyźnie xy, w stronę pleców — u Skoczka
+			# (tułów poziomy) to prawie „w górę”, u Żercy (tułów pionowy) „w tył”
+			var spine := sk.get_bone_global_rest(bones["Neck"]).origin - sk.get_bone_global_rest(bones["Hips"]).origin
+			var dorsal := Vector3(-spine.y, spine.x, 0.0).normalized()
 			for frame in fps / 2:
 				e.motion_context({"grounded": true})
 				e.pose(dt, "idle", false, Color.WHITE)
@@ -1110,13 +1121,15 @@ func crawler_audit() -> void:
 			while float(e.get("_dead_t")) < fall + Enemy.CORPSE_HOLD:
 				e.pose(dt, "death", false, Color.WHITE)
 				if frame % maxi(1, fps / 6) == 0: death_low = minf(death_low, lowest_skin(e))
-				# ułożenie po upadku (od końca `_death_dur` do zapadania): oś „w górę” bioder w świecie — grzbietem do gruntu to y < 0
+				# ułożenie po upadku (od końca `_death_dur` do zapadania): grzbiet bioder w świecie — grzbietem do gruntu to y < 0
 				if float(e.get("_dead_t")) >= fall:
 					var hips: int = bones["Hips"]
-					var up := (sk.global_transform.basis * sk.get_bone_global_pose(hips).basis * sk.get_bone_global_rest(hips).basis.inverse() * Vector3.UP).normalized()
+					var up := (sk.global_transform.basis * sk.get_bone_global_pose(hips).basis * sk.get_bone_global_rest(hips).basis.inverse() * dorsal).normalized()
 					back_up = maxf(back_up, up.y)
 				frame += 1
 			e.free()
+		print("[ENEMY-POLISH] %s: contact %.3f, air %.3f, windup skin %.3f / hands %.3f, death skin %.3f / back up.y %.2f" % [kind, contact, air,
+			wind_low, wind_hand, death_low, back_up])
 		polish("crawler", "%s %s contact: hands ahead of shoulders=%.3f m >= 0.30" % [kind, name, contact], contact >= 0.30)
 		polish("crawler", "%s air: hands ahead of shoulders=%.3f m >= 0.30" % [kind, air], air >= 0.30)
 		polish("crawler", "%s windup: lowest skin=%.3f m >= -0.015" % [kind, wind_low], wind_low >= -0.015)
@@ -1165,6 +1178,7 @@ func stun_and_quad_floor() -> void:
 			if frame % maxi(1, fps / 6) == 0: death = minf(death, lowest_skin(e))
 			frame += 1
 		e.free()
+	print("[ENEMY-POLISH] floor: rzeznik stun skin %.3f / cleaver %.3f, trzosek rest %.3f / death %.3f" % [skin, tip, rest, death])
 	polish("floor", "trzosek idle/sleep: lowest skin=%.3f m >= -0.015" % rest, rest >= -0.015)
 	polish("floor", "trzosek death: lowest skin=%.3f m >= -0.025" % death, death >= -0.025)
 
@@ -1342,6 +1356,21 @@ func false_glow() -> void:
 		var glow := float(Enemy.SPEC[kind].get("eye_glow", 1.4))
 		polish("glow", "%s HSV eye mask off (eye_glow=%.2f)" % [kind, glow], glow == 0.0)
 
+func polish_audits() -> void:
+	crawler_audit()
+	stun_and_quad_floor()
+	motion_overshoot()
+	gait_slip_all()
+	stalker_eyes()
+	false_glow()
+
+## Podsumowanie audytów jeszcze bez asercji (klucze `POLISH_ENFORCE` = false) z liczbą otwartych pozycji.
+func polish_summary() -> void:
+	var todo: Array[String] = []
+	for key in POLISH_ENFORCE:
+		if not bool(POLISH_ENFORCE[key]): todo.append("%s=%d" % [key, int(polish_todo.get(key, 0))])
+	if not todo.is_empty(): print("[ENEMY-POLISH] report-only audits, open defects: " + " ".join(todo))
+
 func check(label: String, ok: bool) -> void:
 	total += 1
 	if not ok:
@@ -1351,6 +1380,12 @@ func check(label: String, ok: bool) -> void:
 func _process(_dt: float) -> bool:
 	if ran: return false
 	ran = true
+	if "--polish" in OS.get_cmdline_user_args():          # szybki przebieg (kilka s): same audyty ENEMY_POLISH_PLAN.md
+		polish_audits()
+		polish_summary()
+		print("%s enemy polish: %d checks, %d failed" % ["PASS" if failed == 0 else "FAIL", total, failed])
+		quit(0 if failed == 0 else 1)
+		return false
 	library_check()
 	priest_gait()
 	stalker_facing()
@@ -1358,12 +1393,7 @@ func _process(_dt: float) -> bool:
 	death_side()
 	zerca_drag()
 	wolek_audit()
-	crawler_audit()
-	stun_and_quad_floor()
-	motion_overshoot()
-	gait_slip_all()
-	stalker_eyes()
-	false_glow()
+	polish_audits()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()
 		root.add_child(e)
@@ -1450,10 +1480,7 @@ func _process(_dt: float) -> bool:
 		e.revive()
 		check(kind + " revive", not bool(e.get("finished")))
 		e.free()
-	var todo: Array[String] = []
-	for key in POLISH_ENFORCE:
-		if not bool(POLISH_ENFORCE[key]): todo.append("%s=%d" % [key, int(polish_todo.get(key, 0))])
-	if not todo.is_empty(): print("[ENEMY-POLISH] report-only audits, open defects: " + " ".join(todo))
+	polish_summary()
 	print("%s enemy motion: %d checks, %d failed" % ["PASS" if failed == 0 else "FAIL", total, failed])
 	quit(0 if failed == 0 else 1)
 	return false

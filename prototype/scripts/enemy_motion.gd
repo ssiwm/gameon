@@ -80,10 +80,13 @@ const KEYS := {
 		[0.0,{"lean": 1.0,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
 		[0.35,{"lean": -2.0,"hR": Vector3(0.85,1.28,0.30),"hL": Vector3(0.06,0.80,-0.36)}],
 		[0.68,{"lean": -2.0,"hR": Vector3(0.88,1.34,0.30),"hL": Vector3(0.06,0.80,-0.36)}]],
-	"pounce": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.35,{"lean": -12.0,"shift": -0.10,"arm": 24.0,"leg": 20.0}],
-		[0.0,{"lean": 16.0,"shift": 0.14,"arm": -46.0,"leg": -20.0}], [0.20,{"lean": 19.0,"arm": -34.0,"leg": -12.0}], [0.65,{"lean": 4.0,"shift": 0.04,"arm": -6.0,"leg": 5.0}]],
-	"snatch": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.45,{"lean": -8.0,"shift": -0.06,"arm": 16.0}],
-		[0.0,{"lean": 12.0,"shift": 0.11,"arm": -35.0,"leg": -10.0}], [0.22,{"lean": 8.0,"arm": -24.0}], [0.70,{"lean": 3.0,"shift": 0.02,"arm": -5.0,"leg": 0.0}]],
+	# Pełzacze (enemy3d.gd `_pose_crawler`): `arm` i `leg` to wymach ramion i ud w stopniach, + = w przód (+X szkieletu). Zapowiedź —
+	# ręce cofnięte, uda podciągnięte pod tułów (dłonie i stopy i tak trzyma na gruncie IK podparcia); kontakt — wyrzut rąk w przód
+	# i odbicie udami w tył. Do 1.7.854 znak `arm` był odwrotny: Skoczek i Żerca chwytały rękami za barkami (ENEMY_POLISH_PLAN.md E1).
+	"pounce": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.35,{"lean": -12.0,"shift": -0.10,"arm": -24.0,"leg": 20.0}],
+		[0.0,{"lean": 16.0,"shift": 0.14,"arm": 46.0,"leg": -20.0}], [0.20,{"lean": 19.0,"arm": 34.0,"leg": -12.0}], [0.65,{"lean": 4.0,"shift": 0.04,"arm": 6.0,"leg": 5.0}]],
+	"snatch": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.45,{"lean": -8.0,"shift": -0.06,"arm": -16.0}],
+		[0.0,{"lean": 12.0,"shift": 0.11,"arm": 40.0,"leg": -10.0}], [0.22,{"lean": 8.0,"arm": 27.0}], [0.70,{"lean": 3.0,"shift": 0.02,"arm": 5.0,"leg": 0.0}]],
 	"bite": [[-1.0,{"pitch": 0.0,"arch": 0.0,"shift": 0.0}],[-0.45,{"pitch": 12.0,"arch": 6.0,"shift": -0.05}],
 		[0.0,{"pitch": -15.0,"arch": -8.0,"shift": 0.16}], [0.15,{"pitch": -18.0,"arch": -10.0,"shift": 0.12}], [0.65,{"pitch": -3.0,"arch": -2.0,"shift": 0.03}]],
 	"dive": [[-1.0,{"roll": 0.0,"shift": 0.0,"lift": 0.0,"wing": 30.0}],[-0.40,{"roll": 10.0,"shift": -0.04,"lift": 0.08,"wing": 58.0}],
