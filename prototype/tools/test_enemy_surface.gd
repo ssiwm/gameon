@@ -1,5 +1,7 @@
 extends SceneTree
 ## Regresja prawdziwej geometrii: szczeliny UV, skinning szwów i dolne nogi; wagi podbrzusza i dłoni Łupacza (`_lupacz_skin`).
+## AO (ENEMY_POLISH_PLAN.md E6, `_ao_maps`): wypieczone AO w kanale R map ORM (`tools/bake_enemy_ao.py`), chropowatość Żyły bez lustra,
+## Wołek w JPEG z mapą normalnych w bezstratnym WebP (≤ 6,5 MB) i materiały z `ao_strength` / `AO_LIGHT_AFFECT`.
 ## Godot --headless --path prototype -s tools/test_enemy_surface.gd [-- --report=PLIK]
 const Enemy := preload("res://scripts/enemy3d.gd")
 ## Otwarte krawędzie: Wołek ma odtworzoną zamkniętą bryłę (`enemy_hero_mesh.py`). Rzeźnik v2 (Meshy, ANIM_QUALITY_PLAN.md A6c) to siatka
@@ -9,6 +11,13 @@ const BUDGET := {"wolek": 0, "rzeznik": -1}
 const TRIANGLES := {"wolek": [35000, 40000], "rzeznik": [30000, 40000]}
 ## Szwy `Body` Łupacza (`_lupacz_seams`): do etapu E3 ENEMY_POLISH_PLAN.md tylko raport, od E3 (1.7.857) asercja ≤ 1 mm.
 const LUPACZ_SEAMS_ENFORCE := true
+## Rodzaje z realnym AO w ORM (E6): Wołek ze źródła (`enemy_hero_mesh.py`), reszta z `bake_enemy_ao.py`. Łupacz dostaje ORM z nowym modelem
+## (osobny PR), Mimik to model gracza.
+const AO_KINDS := ["wolek", "rzeznik", "kaplan", "slepiec", "podsluchacz", "stalker", "zerca", "skoczek", "trzosek", "cma", "nest", "vein", "leech"]
+const AO_FLAT := 0.97          ## średnie R mapy ORM powyżej — płaskie AO (przed E6: 0,997–1,0)
+const AO_DEEP := 0.85          ## 5. percentyl R poniżej — są wnęki
+const VEIN_ROUGH := [0.24, 0.45]
+const WOLEK_MAX_BYTES := 6815744   ## 6,5 MB
 var failures := 0
 var report: Dictionary = {}
 var broken_seams := 0
@@ -236,7 +245,100 @@ func _lupacz_skin() -> void:
 		"hand_paw_weight_mean": hand_paw / maxf(hand_n, 1), "hand_paw_weight_min": hand_min}
 	e.free()
 
+## Obrazy GLB prosto z pliku (bez importu): JSON, kawałek BIN i bajty obrazu z widoku bufora.
+func _glb(path: String) -> Array:
+	var data := FileAccess.get_file_as_bytes(path)
+	if data.size() < 20 or data.decode_u32(0) != 0x46546C67:
+		return []
+	var json_len := data.decode_u32(12)
+	var doc: Dictionary = JSON.parse_string(data.slice(20, 20 + json_len).get_string_from_utf8())
+	var bin := data.slice(20 + json_len + 8)
+	return [doc, bin, data.size()]
+
+func _glb_image(glb: Array, image: int) -> Array:
+	var doc: Dictionary = glb[0]
+	var im: Dictionary = doc["images"][image]
+	var view: Dictionary = doc["bufferViews"][int(im["bufferView"])]
+	var start := int(view.get("byteOffset", 0))
+	var raw: PackedByteArray = (glb[1] as PackedByteArray).slice(start, start + int(view["byteLength"]))
+	var img := Image.new()
+	var mime := String(im.get("mimeType", ""))
+	var err := img.load_jpg_from_buffer(raw) if mime == "image/jpeg" else (img.load_webp_from_buffer(raw) if mime == "image/webp" else img.load_png_from_buffer(raw))
+	return [img if err == OK else null, mime, raw]
+
+static func _tex_image(doc: Dictionary, texture: int) -> int:
+	var t: Dictionary = doc["textures"][texture]
+	if t.has("source"):
+		return int(t["source"])
+	return int((t.get("extensions", {}) as Dictionary).get("EXT_texture_webp", {}).get("source", -1))
+
+## Kanał (0 R, 1 G) na siatce próbek co `step` tekseli: [średnia, 5. percentyl].
+static func _channel(img: Image, ch: int, step: int) -> Array:
+	var values: Array[float] = []
+	for y in range(0, img.get_height(), step):
+		for x in range(0, img.get_width(), step):
+			values.append(img.get_pixel(x, y)[ch])
+	values.sort()
+	var sum := 0.0
+	for v in values: sum += v
+	return [sum / maxf(values.size(), 1), values[int(values.size() * 0.05)]]
+
+func _ao_maps() -> void:
+	var out := {}
+	for kind in AO_KINDS:
+		var glb := _glb("res://art/enemy3d/%s.glb" % kind)
+		check(kind + " GLB readable", not glb.is_empty())
+		if glb.is_empty(): continue
+		var doc: Dictionary = glb[0]
+		var maps := 0
+		for m in doc.get("materials", []):
+			var pbr: Dictionary = (m as Dictionary).get("pbrMetallicRoughness", {})
+			if not pbr.has("metallicRoughnessTexture"): continue
+			var tex := int(pbr["metallicRoughnessTexture"]["index"])
+			var img: Image = _glb_image(glb, _tex_image(doc, tex))[0]
+			check(kind + " ORM decodes", img != null)
+			if img == null: continue
+			maps += 1
+			var r := _channel(img, 0, maxi(1, img.get_width() / 128))
+			var label := "%s/%s" % [kind, String((m as Dictionary).get("name", ""))]
+			out[label] = {"r_mean": snappedf(r[0], 0.001), "r_p5": snappedf(r[1], 0.001)}
+			check(label + " AO not flat (R mean %.3f <= %.2f)" % [r[0], AO_FLAT], r[0] <= AO_FLAT)
+			check(label + " AO has cavities (R p5 %.3f <= %.2f)" % [r[1], AO_DEEP], r[1] <= AO_DEEP)
+			check(label + " occlusionTexture = ORM", int((m as Dictionary).get("occlusionTexture", {}).get("index", -1)) == tex)
+			if kind == "vein":
+				var g := _channel(img, 1, maxi(1, img.get_width() / 128))
+				out[label]["g_mean"] = snappedf(g[0], 0.001)
+				check(label + " roughness %.3f in 0.24-0.45" % g[0], g[0] >= VEIN_ROUGH[0] - 0.02 and g[0] <= VEIN_ROUGH[1] + 0.02 and g[1] >= VEIN_ROUGH[0] - 0.03)
+		check(kind + " has ORM map", maps > 0)
+		if kind == "wolek":
+			check("wolek.glb %d B <= 6.5 MB" % int(glb[2]), int(glb[2]) <= WOLEK_MAX_BYTES)
+			var normals := {}
+			for m in doc.get("materials", []):
+				if (m as Dictionary).has("normalTexture"): normals[_tex_image(doc, int(m["normalTexture"]["index"]))] = true
+			for i in (doc["images"] as Array).size():
+				var got := _glb_image(glb, i)
+				var raw: PackedByteArray = got[2]
+				if normals.has(i):
+					check("wolek normal map lossless WebP", String(got[1]) == "image/webp" and raw.slice(12, 16).get_string_from_ascii() == "VP8L")
+				else:
+					check("wolek %s JPEG" % String(doc["images"][i].get("name", i)), String(got[1]) == "image/jpeg")
+		# Materiał gry: AO ze SPEC i AO_LIGHT_AFFECT (latarka, flara)
+		var e := Enemy.new()
+		root.add_child(e)
+		check(kind + " setup", e.setup(kind))
+		var lit := 0
+		for sm in e.get("_mats"):
+			if not bool((sm as ShaderMaterial).get_shader_parameter("has_orm")): continue
+			lit += 1
+			var spec: Dictionary = Enemy.SPEC[kind]
+			check(kind + " ao_light", is_equal_approx(float(sm.get_shader_parameter("ao_light")), float(spec.get("ao_light", Enemy.AO_LIGHT))))
+			check(kind + " ao_strength", is_equal_approx(float(sm.get_shader_parameter("ao_strength")), float(spec.get("ao_strength", 1.0))))
+		check(kind + " material with ORM", lit > 0)
+		e.free()
+	report["ao"] = out
+
 func _run() -> void:
+	_ao_maps()
 	for kind in BUDGET:
 		var e := Enemy.new()
 		root.add_child(e)
