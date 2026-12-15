@@ -22,6 +22,7 @@ enum Style { INFO, ACTION, SUCCESS, WARN, DANGER, LORE }
 const CH_NAMES := ["note", "alert", "toast", "title", "tip", "action"]
 const TOAST_MAX := 3                   ## tyle toastów naraz (reszta czeka, najstarsze o najniższej wadze odpadają)
 const JOURNAL_MAX := 30
+const ITEMS_MAX := 3                   ## `item`: tyle ostatnich rzeczy w drugiej linii sklejonej wiadomości
 const LEASE_S := 0.2                   ## `hold()` gaśnie po tylu sekundach bez odświeżenia
 ## Domyślny czas życia zdarzenia [s] wg kanału
 const DEFAULT_TTL := [4.0, 3.0, 4.0, 6.0, 7.0, 3.0]
@@ -38,7 +39,8 @@ func _process(delta: float) -> void:
 
 ## Zdarzenie: żyje `ttl` sekund (domyślnie wg kanału). `o`: sub (druga linia), style (Style.*), prio (waga, domyślnie 50), ttl, progress (0..1, -1 = brak),
 ## material ("dossier" / "printout" / "scrawl" dla notatek), rows (wiersze tabeli notatki), keys (id akcji do stopki), log (false = bez wpisu w dzienniku),
-## amount + fmt (duplikat o tym samym id sumuje `amount` i składa tekst z `fmt % suma`, np. +XP).
+## amount + fmt (duplikat o tym samym id sumuje `amount` i składa tekst z `fmt % suma`, np. +XP), item (duplikat dopisuje rzecz do drugiej
+## linii — ostatnie ITEMS_MAX, sklejone „ · ”, np. wydatki kolegi: „P2 · −240 złomu” / „Bęben RPK · Granat dymny”; zastępuje `sub`).
 ## Grafika (NOTIFY_ICONS_PLAN.md): icon (klucz notify_keys.gd: „hud:battery”, „part:<id>”, „beast:<id>”, „glyph:flag”, „none”; bez klucza — wg id
 ## i stylu), badge (mały znak w rogu kafelka: lock, crack, check), dim (0..1 przygaszenie grafiki), stamp (pieczątka przy nagłówku), card (krótszy
 ## nagłówek karty, np. „Taśma” + pieczątka ZNISZCZONA; dziennik dostaje pełny tekst), coin (moneta przy kwocie złomu).
@@ -134,6 +136,11 @@ func _put(id: String, ch: int, text: String, o: Dictionary, lease: bool) -> void
 	m["coin"] = bool(o.get("coin", false))
 	m["rows"] = o.get("rows", [])
 	m["keys"] = o.get("keys", [])
+	if o.has("item"):
+		var items: Array = (m.get("items", []) as Array).duplicate()
+		items.append(String(o["item"]))
+		m["items"] = items.slice(-ITEMS_MAX)
+		m["sub"] = " · ".join(m["items"])
 	m["lease"] = lease
 	m["ttl"] = LEASE_S if lease else float(o.get("ttl", DEFAULT_TTL[clampi(ch, 0, DEFAULT_TTL.size() - 1)]))
 	m["age"] = 0.0                       # odświeżenie wydłuża życie (też dla zdarzeń z tym samym id)

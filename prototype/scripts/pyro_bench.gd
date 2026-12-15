@@ -39,5 +39,15 @@ func shot_exposure() -> float:
 	return EXPOSURE
 
 ## Podpowiedź paska akcji, gdy stół pirotechniczny jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
+## Napis przy podejściu (STATION_UX_PLAN.md S2): naboje 40 mm do odebrania → pilne: wybrany przez gracza rodzaj (Arsenal.selected_throwable)
+## z tego stołu ma pusty zapas drużyny, a złomu starczy na sztukę → opis stołu.
 func interact_hint(_me: Node2D) -> Dictionary:
-	return {"text": tr("[%s]  Pyrotechnics  ·  grenades, mines, fuses") % Actions.key("interact"), "col": UiTheme.ACCENT}
+	var ready := _ready_deliveries()
+	if not ready.is_empty():
+		return _collect_hint(ready, tr("[%s]  Pyrotechnics  ·  %s: %d rounds to collect"), tr("[%s]  Pyrotechnics  ·  %d deliveries to collect"))
+	var k := Actions.key("interact")
+	var kind := Arsenal.selected_throwable()
+	var price := Throwables.price_of(kind)
+	if Scrap.supply_station(kind) == group and Arsenal.get_throwable(kind) <= 0 and price > 0 and Scrap.enabled() and Scrap.bank >= price:
+		return _hint(tr("[%s]  Pyrotechnics  ·  %s %d / %d") % [k, tr(String(Throwables.KINDS[kind]["name"])), 0, int(Throwables.KINDS[kind]["max"])], "urgent")
+	return _hint(tr("[%s]  Pyrotechnics  ·  grenades, mines, fuses") % k)

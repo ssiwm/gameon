@@ -46,7 +46,11 @@ func dormant() -> bool:
 func interact_hint(_me: Node2D) -> Dictionary:
 	var k := Actions.key("interact")
 	if Scrap.geodes > 0:                                       # geody z żyły (DIG_LOOT_PLAN.md K4): otwiera się je w karcie pracowni
-		return {"text": tr("[%s]  Lab  ·  %d geodes to crack open") % [k, Scrap.geodes], "col": UiTheme.ACCENT}
+		return _hint(tr("[%s]  Lab  ·  %d geodes to crack open") % [k, Scrap.geodes], "collect")
+	if Scrap.research.size() == 1:                             # S2: badanie w toku — schemat po udanej misji
+		return _hint(tr("[%s]  Lab  ·  %s: schematic after the mission") % [k, Upgrades.part_name(String(Scrap.research[0]))])
+	if Scrap.research.size() > 1:
+		return _hint(tr("[%s]  Lab  ·  %d schematics after the mission") % [k, Scrap.research.size()])
 	if Scrap.has_lab_weapon():
-		return {"text": tr("[%s]  Lab  ·  %d samples  ·  research for special weapons") % [k, Scrap.samples], "col": UiTheme.ACCENT}
-	return {"text": tr("[%s]  Lab  ·  %d samples  ·  buy a special weapon at the workshop first") % [k, Scrap.samples], "col": UiTheme.ACCENT}
+		return _hint(tr("[%s]  Lab  ·  %d samples  ·  research for special weapons") % [k, Scrap.samples])
+	return _hint(tr("[%s]  Lab  ·  %d samples  ·  buy a special weapon at the workshop first") % [k, Scrap.samples])

@@ -12,6 +12,7 @@ const PROPS := [["workshop", 0.0], ["crate", -1.8]]       ## zapas, gdy brak mod
 ## 22 px na prawo od znacznika: tokarka (19,6 px) stoi tuż przed nim, reszta ciasno w lewo, żeby zmieścić się w kręgu lampy stanowiska.
 const MODELS := [["lathe", 8.3, -1.0], ["lathe_cart", -10.7, -1.05], ["bench_grinder", -25.0, -0.85], ["drill_chest", -36.0, -1.1]]
 const MODEL_CHECK := "res://art/items3d/lathe.glb"
+const Weapons := preload("res://scripts/weapons.gd")
 
 func _init() -> void:
 	mode = "lathe"
@@ -71,6 +72,18 @@ func focus_target() -> Vector3:
 func dormant() -> bool:
 	return not Scrap.lathe_open()
 
-## Podpowiedź paska akcji, gdy tokarka jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
-func interact_hint(_me: Node2D) -> Dictionary:
-	return {"text": tr("[%s]  Lathe and grinder  ·  %d schematics") % [Actions.key("interact"), Scrap.schematics.size()], "col": UiTheme.ACCENT}
+## Podpowiedź paska akcji, gdy tokarka jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2). Napis przy podejściu
+## (STATION_UX_PLAN.md S2): pilne — tępe ostrze broni białej przy sobie (najtępsze z broni zestawu i kilofa), inaczej opis z liczbą schematów.
+func interact_hint(me: Node2D) -> Dictionary:
+	var k := Actions.key("interact")
+	var wc := _gear(me)
+	if wc != null:
+		var worst := -1
+		for w in [int(wc.get("melee_id")), Weapons.TOOL]:
+			if Weapons.is_valid(w) and Profile.sharpen_time(String(Weapons.def(w).key)) > 0.0 \
+					and (worst < 0 or Profile.edge_of(String(Weapons.def(w).key)) < Profile.edge_of(String(Weapons.def(worst).key))):
+				worst = w
+		if worst >= 0:
+			var key := String(Weapons.def(worst).key)
+			return _hint(tr("[%s]  Lathe and grinder  ·  %s: edge %d%%") % [k, tr(String(Weapons.def(worst).name)), int(Profile.edge_of(key))], "urgent")
+	return _hint(tr("[%s]  Lathe and grinder  ·  %d schematics") % [k, Scrap.schematics.size()])

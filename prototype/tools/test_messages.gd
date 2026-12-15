@@ -1,6 +1,6 @@
 extends SceneTree
 ## Test arbitra komunikatów (scripts/messages.gd), bez gry i bez autoloadów: priorytet, deduplikacja, czas życia, dzierżawa stanów, stos toastów,
-## sumowanie XP w jednym toaście i dziennik.
+## sumowanie XP w jednym toaście, dziennik i wydatki kolegi (STATION_UX_PLAN.md S2).
 ##   godot --headless --path prototype -s tools/test_messages.gd     → ostatni wiersz: PASS / FAIL
 
 const Messages := preload("res://scripts/messages.gd")
@@ -65,6 +65,34 @@ func _gd_files(dir: String, out: Array) -> void:
 		if f.ends_with(".gd") and f != "messages.gd" and f != "message_view.gd":
 			out.append(dir.path_join(f))
 
+
+## Wydatki kolegi (STATION_UX_PLAN.md S2, D8a; scrap.gd `show_spent`): jeden toast na gracza, kolejne zakupy sklejają się (suma złomu
+## i ostatnie ITEMS_MAX rzeczy), bez wpisu w dzienniku z toastu (wpis na zakup dopisuje Scrap osobno), alert misji zostaje, a przy pełnym
+## stosie toastów wydatek o niskiej wadze odpada pierwszy.
+func _spent_checks() -> void:
+	var pm := RegEx.create_from_string("const SPENT_PRIO := (\\d+)").search(FileAccess.get_file_as_string("res://scripts/scrap.gd"))
+	var prio := int(pm.get_string(1)) if pm != null else 999          # źródło, nie load(): scrap.gd bez autoloadów się nie skompiluje
+	var s: Node = Messages.new()
+	var TOAST: int = Messages.Ch.TOAST
+	s.post("mission.alarm", Messages.Ch.ALERT, "HE HEARS YOU", {"prio": 60})
+	var buys := [["RPK drum", 160], ["Smoke grenade", 80], ["order: 12/70 Brenneke slug", 25], ["Medkit", 70]]
+	for b in buys:
+		s.post("scrap.spent.P2", TOAST, "", {"amount": b[1], "fmt": "P2 · −%d scrap", "item": b[0], "prio": prio, "icon": "hud:scrap", "log": false})
+	var sp: Dictionary = s.live("scrap.spent.P2")
+	_check("wydatek: jeden toast na gracza, suma i ostatnie %d rzeczy (%s / %s)" % [Messages.ITEMS_MAX, sp.get("text", ""), sp.get("sub", "")],
+		s.toasts().size() == 1 and String(sp["text"]) == "P2 · −335 scrap" and String(sp["sub"]) == "Smoke grenade · order: 12/70 Brenneke slug · Medkit")
+	_check("wydatek: alert misji zostaje, toast bez wpisu w dzienniku", String(s.current(Messages.Ch.ALERT).get("id", "")) == "mission.alarm" and s.journal.size() == 1)
+	s.post("scrap.spent.P3", TOAST, "", {"amount": 40, "fmt": "P3 · −%d scrap", "item": "Barrel", "prio": prio, "icon": "hud:scrap", "log": false})
+	_check("wydatek: inny gracz — osobny toast", s.toasts().size() == 2 and String(s.live("scrap.spent.P3")["sub"]) == "Barrel")
+	for i in 3:
+		s.post("xp%d" % i, TOAST, "+%d XP" % (10 * i), {"prio": 50})
+	var ids: Array = s.toasts().map(func(x: Dictionary) -> String: return String(x["id"]))
+	_check("wydatek o wadze %d odpada pierwszy przy pełnym stosie (%s)" % [prio, str(ids)], prio < 50 and ids == ["xp0", "xp1", "xp2"])
+	s.tick(10.0)
+	s.post("scrap.spent.P2", TOAST, "", {"amount": 50, "fmt": "P2 · −%d scrap", "item": "Defibrillator", "prio": prio, "icon": "hud:scrap", "log": false})
+	_check("wydatek po wygaśnięciu: nowy toast od zera (%s)" % s.live("scrap.spent.P2")["text"],
+		String(s.live("scrap.spent.P2")["text"]) == "P2 · −50 scrap" and String(s.live("scrap.spent.P2")["sub"]) == "Defibrillator")
+	s.free()
 
 func _init() -> void:
 	var m: Node = Messages.new()
@@ -159,6 +187,7 @@ func _init() -> void:
 			continue
 		var r: Dictionary = Keys.resolve(key)
 		_check("przedrostek → %s istnieje" % key, not r.has("missing") and (r["kind"] != "glyph" or String(r["glyph"]) in Keys.GLYPHS))
+	_spent_checks()
 	_check_sources()
 
 	m.free()

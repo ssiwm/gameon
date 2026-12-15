@@ -99,6 +99,7 @@ func run(m: Node) -> void:
 	await _work_mode()
 	await _mount_styles()
 	await _hub_log()
+	_team_spent()
 	await _station_focus()
 	await _station_state()
 	await _worker_gun()
@@ -772,6 +773,30 @@ func _station_state() -> void:
 	Scrap.geodes = 0
 	Scrap.samples = 20
 
+## Wydatki drużyny (STATION_UX_PLAN.md S2, D8a): toast o cudzym zakupie — nazwy z katalogów (broń, część, zaopatrzenie, konserwacja,
+## zlecenia), kolejne zakupy sklejone w jednym toaście o niskiej wadze, wpis w dzienniku na każdy zakup; przy jednym człowieku w sesji
+## serwer niczego nie rozsyła (własny zakup bez komunikatu).
+func _team_spent() -> void:
+	Msg.withdraw("scrap.spent.P2")
+	Msg.withdraw("scrap.spent.P%d" % int(player.display_id))
+	var j0: int = Msg.journal.size()
+	Scrap.show_spent(2, "part", "m83_drum75", 160)
+	Scrap.show_spent(2, "order", "ammo_slug", 25)
+	var m: Dictionary = Msg.live("scrap.spent.P2")
+	var order := tr("order: %s") % tr(String(Throwables.KINDS["ammo_slug"]["full"]))
+	check("wydatki: toast kolegi sklejony — suma i rzeczy (%s / %s), niska waga, dwa wpisy w dzienniku" % [m.get("text", ""), m.get("sub", "")],
+		String(m.get("text", "")) == (tr("P%d · −%s scrap") % [2, "%d"]) % 185 and String(m.get("sub", "")) == "%s · %s" % [Upgrades.part_name("m83_drum75"), order]
+		and int(m["ch"]) == Msg.Ch.TOAST and int(m["prio"]) == Scrap.SPENT_PRIO and Msg.journal.size() == j0 + 2
+		and String(Msg.journal.back()["text"]) == tr("P%d · %s · −%d scrap") % [2, order, 25])
+	var names := [Scrap.spent_name("weapon", "lr7"), Scrap.spent_name("supply", "smoke"), Scrap.spent_name("service", "m83:barrel"),
+		Scrap.spent_name("research", "m83_drum75"), Scrap.spent_name("machining", "m83_drum75")]
+	check("wydatki: nazwy z katalogów (%s)" % [names], names[0] == tr(String(Weapons.def(Weapons.LR7).name)) and names[1] == tr("Smoke grenade")
+		and names[2] == "M-83: " + tr("replace barrel") and names[3] == tr("order: %s") % Upgrades.part_name("m83_drum75") and names[4] == names[3])
+	Msg.withdraw("scrap.spent.P2")
+	var humans := get_tree().get_nodes_in_group("players").filter(func(p: Node) -> bool: return not p.is_bot).size()
+	Scrap._log_buy("supply", "smoke", 80, "ok", NoiseMgr.local_id())
+	check("wydatki: jeden człowiek w sesji (%d) — własny zakup bez komunikatu" % humans, humans == 1 and not Msg.has("scrap.spent.P%d" % int(player.display_id)))
+
 ## Dziennik kryjówki (plan układu kryjówki E0): wejście, próbka pozycji co HUB_POS_EVERY s i otwarty panel stanowiska; poza kryjówką cisza.
 func _hub_log() -> void:
 	if main.level.map_id != "z1_hub":
@@ -785,8 +810,9 @@ func _hub_log() -> void:
 	var mis := get_tree().get_first_node_in_group("mission")
 	mis.log_start()
 	mis._log_positions()
-	Scrap.note_station("bench")
+	Scrap.note_station("bench", "goal")              # S2: stan napisu przy podejściu w wierszu `hub_station`
 	Scrap.note_station("nonsense")
+	Scrap.note_station("locker", "bogus")            # nieznany stan — wiersz bez `cue`
 	var wui = get_tree().get_first_node_in_group("workshop_ui")
 	var act_s := 0.0
 	var open_s := 0.0
@@ -796,7 +822,14 @@ func _hub_log() -> void:
 		wui.open("press")
 		await frames(2)
 		wui.close()
-		wui.open("press")
+		var keep_del: Dictionary = Scrap.deliveries.duplicate()
+		var keep_stock: Dictionary = Arsenal.stock.duplicate()
+		Scrap.deliveries = {"ammo_slug": 30}              # S2: dostawa do odebrania — karta otwarta tak jak przez [E] (station.gd)
+		Arsenal.stock.erase("ammo_slug")
+		var press: Node2D = get_tree().get_first_node_in_group("press_bench") as Node2D
+		wui.open("press", press.approach_cue(player))
+		Scrap.deliveries = keep_del
+		Arsenal.stock = keep_stock
 		var t_open := Time.get_ticks_msec()             # dziennik mierzy zegarem rzeczywistym — test też (czas gry z create_timer potrafi się
 		await get_tree().create_timer(0.3).timeout      # rozjechać z nim pod obciążeniem: 0,3 s gry wychodziło 0,1 s rzeczywistego)
 		wui._note_act()                                  # R5: pierwsza akcja po ok. 0,3 s (zamówienie, zakup… idą przez _note_act)
@@ -819,6 +852,9 @@ func _hub_log() -> void:
 	check("dziennik kryjówki: hub_enter, hub_pos z pozycją i `s` (%s)" % [kinds], kinds.has("hub_enter") and pos.size() >= 1 and (pos[0]["p"] as Array).size() >= 1
 		and (pos[0]["p"][0] as Dictionary).has("pos") and pos[0].has("s"))
 	check("dziennik kryjówki: panele tylko znane i tylko w kryjówce (%s)" % [st], st.has("bench") and not st.has("nonsense") and not st.has("lab") and (wui == null or st.has("press")))
+	var cues := rows.filter(func(r: Dictionary) -> bool: return r.get("ev") == "hub_station").map(func(r: Dictionary) -> String: return "%s:%s" % [r.get("station"), r.get("cue", "-")])
+	check("dziennik kryjówki S2: `cue` stanu napisu przy podejściu, bez pola przy otwarciu z kodu i nieznanym stanie (%s)" % [cues],
+		cues.has("bench:goal") and cues.has("locker:-") and (wui == null or (cues.has("press:-") and cues.has("press:collect"))))
 	var ends := rows.filter(func(r: Dictionary) -> bool: return r.get("ev") == "hub_station_end")
 	check("dziennik kryjówki R5: zamknięcie panelu z czasem przy stanowisku i do pierwszej akcji (%s)" % [ends],
 		wui == null or (ends.size() == 2 and String(ends[0]["station"]) == "press" and float(ends[0]["first_act"]) == -1.0

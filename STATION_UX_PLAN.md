@@ -1,8 +1,8 @@
 # Stanowiska kryjówki — czytelny tekst, jeden kursor, jedno sterowanie, stan przed otwarciem
 
 **Stan:** przyjęty 2026-12-15 — autor zatwierdził decyzje D1–D9 zgodnie z rekomendacjami (opcje pogrubione w §4); etapy S0–S3 do wdrożenia,
-każdy w osobnym PR-ze. **S0 wdrożony w 1.7.867, S1 w 1.7.868** (różnice względem planu — „Wdrożenie S0” i „Wdrożenie S1” niżej);
-S2–S3 czekają. Otwarte zostaje tylko S3.3 pod kątem R0 (niżej).
+każdy w osobnym PR-ze. **S0 wdrożony w 1.7.867, S1 w 1.7.868, S2 w 1.7.869** (różnice względem planu — „Wdrożenie S0”, „Wdrożenie S1”
+i „Wdrożenie S2” niżej); S3 czeka. Otwarte zostaje tylko S3.3 pod kątem R0 (niżej).
 Prośba: „przeanalizuj menu warsztatów, szafek, stanowisk i poszukaj obszarów do poprawy, wzoruj się na najlepszych rozwiązaniach
 popularnych gier”, potem „przygotuj plan z etapami S0–S3”. Podstawa: main 1.7.864 (`f607e2b2`).
 Raport ze zrzutami, pomiarami i porównaniem z innymi grami: https://claude.ai/artifact/SRsDDRZWAxjT3jQNbcezjH (11 kart, 1280 × 720, PL).
@@ -221,6 +221,33 @@ przycisku pada w jednym kontekście i żadna akcja `menu_*` na L3 / R3. `--actio
 perku, zapas 0, ostrze 62%) i wraca do opisu bez stanu. `--actionbartest`: ten sam tekst w pasku akcji. `test_messages.gd`: komunikat
 o wydatku nie wypiera alertów misji i skleja się przy kilku zakupach. `test_net_session.sh`: klient kupuje część → host dostaje komunikat,
 klient nie dostaje własnego. `--workshoptest`: `cue` w `hub_station`.
+
+**Wdrożenie S2 (1.7.869) — co wyszło inaczej niż w planie.**
+- Wspólny kod napisu siedzi w `station.gd`: `_hint(text, cue)` daje kolor i `cue` (bez stanu — `goal`, gdy `Upgrades.goal_caption` celu
+  prowadzi do tego stanowiska, inaczej `idle`), `_ready_deliveries` / `_collect_hint` — dostawy, `_gear` — bronie gracza. Baza ma pustą
+  `interact_hint`, żeby `approach_cue` mogło o nią pytać; każde stanowisko nadpisuje ją jak dotąd.
+- Stany: **do odebrania** (OK) — dostawy z `Scrap.deliveries` tylko wtedy, gdy zapas ma miejsce (inaczej odebranie i tak się nie uda),
+  prasa swoje naboje, pirotechnika 40 mm; geody w pracowni (dotąd ACCENT); wolny slot perku w szafce, gdy jest odblokowany perk, którego
+  gracz nie nosi (plan nie dał tu koloru — slot to coś do wzięcia). **Pilne** (DANGER) — konserwacja: broń z `loadout` (odblokowana)
+  z zaleceniem poziomu 2; tokarka: najtępsze z broni białej zestawu i kilofa (`sharpen_time` > 0); pirotechnika: wybrany rodzaj
+  (`Arsenal.selected_throwable`) z tego stołu z pustym zapasem, gdy złomu starczy na sztukę. Prace w toku (partie w prasie, badanie
+  w pracowni) zmieniają tekst, ale `cue` mają jak bez stanu — nie są powodem, żeby otworzyć kartę.
+- Prasa bez partii mówi „partie amunicji specjalnej” zamiast „zamówione 0 / 3”.
+- `StationKit.service_advice` jest statyczne (`_tr` zamiast `tr`); `workshop_ui._service_advice` zostaje jako nakładka dla ławy i testów.
+- `cue` idzie `station.gd` → `workshop_ui.open(mode, cue)` → `Scrap.note_station(mode, cue)`; serwer przyjmuje tylko cztery znane wartości,
+  otwarcie z kodu (testy, zrzuty) daje wiersz bez `cue`. `tools/session_progress.py`: `hub_moves.station_cue` — otwarcia i udział otwarć
+  bez akcji wg `cue`, osobno dla stanowisk (liczba z §6).
+- Wydatki: druga linia skleja się przez nowe pole `item` w `Msg.post` (ostatnie `ITEMS_MAX` = 3 rzeczy), suma przez istniejące
+  `amount` / `fmt`. Toast ma wagę `SPENT_PRIO` 20 i `log: false`, a każdy zakup osobno trafia do dziennika (`note_to_journal`).
+  `_spent_rpc` (`call_local`) niesie `peer_id` kupującego; bez sieci i przy jednym człowieku nic nie leci. Nazwy: zaopatrzenie pełną nazwą
+  („Granat dymny”), konserwacja „M-83: wymień lufę”, prasa, badanie i toczenie „zlecenie: …”.
+- `test_net_session.sh`: w scenariuszu `--stationnet` klient stoi przy prasie (ławę zajmuje host), więc zamawia partię zamiast kupować
+  część — ta sama ścieżka `_log_buy`. Host dostaje złom na starcie (`_station_net_bank`; zapis headless się nie wczytuje).
+- Testy: `test_interact.gd` `_approach_checks` (opis bez stanu na siedmiu stanowiskach, każdy stan z kolorem i `cue`, powrót do opisu,
+  cel ulepszeń i pilne przed celem), `--actionbartest` (prasa postawiona przy graczu na 1.2: ten sam tekst i styl w pasku),
+  `test_messages.gd` (sklejanie, waga, alert misji zostaje), `--workshoptest` (`cue` w `hub_station`, prawdziwe `Scrap.show_spent`
+  i nazwy, własny zakup bez komunikatu). Sprawdzone negatywnie: „do odebrania” w kolorze ACCENT oblewa trzy kontrole `test_interact.gd`,
+  `_spent_rpc` bez warunku daje klientowi własny wpis (`own_spent=1`).
 
 ### S3 — porządki
 

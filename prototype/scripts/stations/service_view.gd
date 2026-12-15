@@ -35,38 +35,6 @@ var _label_lines: Array = []             ## [[punkt na broni, dół etykiety]]
 func _init(panel: Control) -> void:
 	ui = panel
 
-## Zalecenie stołu konserwacji dla broni `w`: jedna rzecz do zrobienia teraz, od najpilniejszej (od 1.7.413 — panel podawał same liczby).
-## {level, id, text, short}: level 2 — pilne (broń się zacina albo czyszczenie nie wyprowadzi jej ponad próg zacięć, lufa ≥ SERVICE_URGENT),
-## 1 — warto (część od progu wymiany), 0 — drobiazg (brud), -1 — nic do roboty; `id` — wiersz SERVICE, na który trafia kursor. {} — broń biała.
-func _service_advice(w: int) -> Dictionary:
-	var base: RefCounted = Weapons.base_def(w)
-	var key = String(base.key)
-	if base.is_melee():
-		return {}
-	var cond = Profile.condition(key)
-	var cap = Profile.clean_cap(key)
-	var ct = Profile.clean_time(key)
-	var bw = Profile.part_wear(key, "barrel")
-	var spread = int(round(Controller.BARREL_SPREAD * pow(bw / 100.0, 2.0) * 100.0))
-	var jams: bool = base.can_jam()
-	var springs = jams and Profile.service_due(key, "springs")
-	var barrel = jams and Profile.service_due(key, "barrel")
-	if springs and cap < Controller.JAM_FROM:
-		return {"level": 2, "id": "springs", "short": tr("replace springs"),
-			"text": tr("Replace the springs: cleaning only reaches %d%% — below %d%% the gun jams.") % [int(cap), int(Controller.JAM_FROM)]}
-	if jams and cond < Controller.JAM_FROM and ct > 0.0:
-		return {"level": 2, "id": "clean", "short": tr("clean (%d%%)") % int(cond),
-			"text": tr("Clean it (%d s): at %d%% the gun jams.") % [ceili(ct), int(cond)]}
-	if barrel and bw >= Profile.SERVICE_URGENT:
-		return {"level": 2, "id": "barrel", "short": tr("replace barrel"), "text": tr("Replace the barrel: shots spread %d%% wider.") % spread}
-	if springs:
-		return {"level": 1, "id": "springs", "short": tr("replace springs"), "text": tr("Replace the springs: cleaning only reaches %d%%.") % int(cap)}
-	if barrel:
-		return {"level": 1, "id": "barrel", "short": tr("replace barrel"), "text": tr("Replace the barrel: shots spread %d%% wider.") % spread}
-	if ct > 0.0:
-		return {"level": 0, "id": "clean", "short": tr("clean (%d%%)") % int(cond), "text": tr("Clean it when you can (%d s) — condition %d%%.") % [ceili(ct), int(cond)]}
-	return {"level": -1, "id": "clean", "short": "", "text": tr("In good order — nothing to do.")}
-
 ## Kolor zużycia części eksploatacyjnej: zwykły poniżej progu wymiany, cena od Profile.SERVICE_DUE, koszt (pilne) od SERVICE_URGENT.
 func _wear_ink(wear: float) -> Color:
 	return UiTheme.INK_COST if wear >= Profile.SERVICE_URGENT else (UiTheme.INK_PRICE if wear >= Profile.SERVICE_DUE else UiTheme.INK)
@@ -107,7 +75,7 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 		else:
 			_quiet(r.action, tr("at the lathe grinder"))
 		return
-	var adv = _service_advice(int(ui.LIST[ui._sel]))
+	var adv = StationKit.service_advice(int(ui.LIST[ui._sel]))
 	if not adv.is_empty():                                   # zalecenie odręcznie, od „warto” czerwonym ołówkiem
 		# K2: przy sprawnej broni bez wpisu (mówi to pieczątka „SPRAWNA”); pusta linia trzyma miejsce — karta nie skacze
 		var idle := int(adv["level"]) < 0
@@ -213,7 +181,7 @@ func _name_row(base: RefCounted, cond: float) -> void:
 ## Gdy jest co robić, stała pieczątka schodzi (odbita na chwilę po czyszczeniu gaśnie sama).
 func present(w: int) -> void:
 	var st := ui._arms_paper.get_meta("stamp") as StationKit.Stamp
-	var idle: bool = ui._mode == "service" and ui._clean_w < 0 and Scrap.is_unlocked(w) and int(_service_advice(w).get("level", 0)) == -1
+	var idle: bool = ui._mode == "service" and ui._clean_w < 0 and Scrap.is_unlocked(w) and int(StationKit.service_advice(w).get("level", 0)) == -1
 	if idle:
 		ui._v_bench._place_stamp(st)
 		st.hold(tr("SERVICEABLE"))
@@ -310,7 +278,7 @@ func sync_tabs() -> void:
 			continue
 		t.text = String(Weapons.base_def(t.weapon).name)     # K2: stan stoi w wierszu nazwy na karcie; zakładka — sama nazwa i czerwony róg
 		# tokarka (L2): czerwony róg przy broni ze schematem czekającym na tokarkę; szlifierka — przy tępym ostrzu
-		t.urgent = _lathe_urgent(t.weapon) if ui._mode in ["lathe", "lab"] else int(_service_advice(t.weapon).get("level", -1)) >= 2
+		t.urgent = _lathe_urgent(t.weapon) if ui._mode in ["lathe", "lab"] else int(StationKit.service_advice(t.weapon).get("level", -1)) >= 2
 		t.set_lit(i == ui._sel)
 	if ui._mode != "service":
 		return

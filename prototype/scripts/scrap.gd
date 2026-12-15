@@ -164,19 +164,22 @@ func supply_station(kind: String) -> String:
 
 ## Panele stanowisk kryjówki zapisywane w dzienniku (`hub_station`, plan układu kryjówki E0); tryby workshop_ui.open.
 const LOG_STATIONS := ["bench", "locker", "service", "press", "pyro", "lab", "lathe"]
+## Stan napisu przy podejściu w chwili otwarcia (STATION_UX_PLAN.md S2, station.gd `CUES`): pole `cue` wiersza `hub_station`.
+const LOG_CUES := ["collect", "urgent", "goal", "idle"]
 
 ## Gracz otworzył panel stanowiska `mode` (workshop_ui.open): klient zgłasza hostowi, pisze tylko serwer. Czysta telemetria —
-## niczego nie odblokowuje, więc serwer sprawdza tylko nazwę i to, czy zgłaszający gra w tej sesji.
-func note_station(mode: String) -> void:
+## niczego nie odblokowuje, więc serwer sprawdza tylko nazwę i to, czy zgłaszający gra w tej sesji. `cue` — stan napisu przy podejściu
+## (S2); "" — karta otwarta z kodu (testy), wiersz bez pola `cue`.
+func note_station(mode: String, cue := "") -> void:
 	if not NoiseMgr.has_network() or NoiseMgr.is_server():
-		_log_station(NoiseMgr.local_id(), mode)
+		_log_station(NoiseMgr.local_id(), mode, cue)
 	else:
-		_station_rpc.rpc_id(1, mode)
+		_station_rpc.rpc_id(1, mode, cue)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _station_rpc(mode: String) -> void:
+func _station_rpc(mode: String, cue: String) -> void:
 	if NoiseMgr.is_server():
-		_log_station(multiplayer.get_remote_sender_id(), mode)
+		_log_station(multiplayer.get_remote_sender_id(), mode, cue)
 
 ## Dziennik sesji (WORKSHOP_IMMERSION_PLAN.md R5): zamknięty panel stanowiska — `time` s przy stanowisku, `first_act` s do pierwszej
 ## akcji (-1 — nic nie zrobił). Klient zgłasza hostowi jak `note_station`.
@@ -200,12 +203,15 @@ func _log_station_end(peer_id: int, mode: String, time: float, first_act: float)
 				"time": snappedf(clampf(time, 0.0, 3600.0), 0.1), "first_act": snappedf(clampf(first_act, -1.0, 3600.0), 0.1)})
 			return
 
-func _log_station(peer_id: int, mode: String) -> void:
+func _log_station(peer_id: int, mode: String, cue := "") -> void:
 	if not LOG_STATIONS.has(mode) or not SessionLog.hub_recording():
 		return
 	for p in get_tree().get_nodes_in_group("players"):
 		if not p.is_bot and int(p.player_id) == peer_id:
-			SessionLog.hub_note("hub_station", {"who": "P%d" % int(p.display_id), "station": mode})
+			var row := {"who": "P%d" % int(p.display_id), "station": mode}
+			if LOG_CUES.has(cue):
+				row["cue"] = cue
+			SessionLog.hub_note("hub_station", row)
 			return
 
 ## Zdarzenia ulepszeń w dzienniku sesji (UPGRADES_CLARITY_PLAN.md §9): `dev_open` {from} — teczka ROZWÓJ otwarta przy stanowisku,
@@ -248,6 +254,56 @@ func _log_buy(kind: String, id: String, cost: int, reason: String, peer_id: int,
 	var row := {"who": who, "kind": kind, "id": id, "cost": cost, "ok": reason == "ok", "reason": reason, "bank": bank}
 	row.merge(extra)
 	SessionLog.note("hub_buy", row)
+	if reason == "ok" and cost > 0 and who > 0:
+		_team_spent(peer_id, who, kind, id, cost)
+
+## Wydatki drużyny w co-opie (STATION_UX_PLAN.md S2, D8a): udany zakup za złom, gdy w sesji gra więcej niż jeden człowiek — serwer rozsyła
+## go wszystkim, a każdy oprócz kupującego widzi toast „P2 · −160 złomu” i wpis w dzienniku. Boty nie wydają złomu.
+const SPENT_PRIO := 20                    ## niska waga toastu: przy pełnym stosie odpada pierwszy (alerty misji mają własny kanał)
+func _team_spent(peer_id: int, who: int, kind: String, id: String, cost: int) -> void:
+	if not NoiseMgr.has_network():
+		return
+	var humans := 0
+	for p in get_tree().get_nodes_in_group("players"):
+		if not p.is_bot:
+			humans += 1
+	if humans > 1:
+		_spent_rpc.rpc(peer_id, who, kind, id, cost)
+
+@rpc("authority", "call_local", "reliable")
+func _spent_rpc(peer_id: int, who: int, kind: String, id: String, cost: int) -> void:
+	if peer_id != NoiseMgr.local_id():
+		show_spent(who, kind, id, cost)
+
+## Toast o cudzym wydatku: identyfikator na gracza, więc kolejne zakupy w czasie życia toastu sklejają się w nim (suma złomu w nagłówku,
+## ostatnie rzeczy w drugiej linii — Msg `amount` i `item`); każdy zakup osobno w dzienniku [N].
+func show_spent(who: int, kind: String, id: String, cost: int) -> void:
+	var what := spent_name(kind, id)
+	Msg.post("scrap.spent.P%d" % who, Msg.Ch.TOAST, "", {"amount": cost, "fmt": tr("P%d · −%s scrap") % [who, "%d"], "item": what,
+		"style": Msg.Style.INFO, "prio": SPENT_PRIO, "icon": "hud:scrap", "coin": true, "log": false})
+	Msg.note_to_journal(tr("P%d · %s · −%d scrap") % [who, what, cost], Msg.Ch.TOAST, Msg.Style.INFO, "", "hud:scrap")
+
+## Nazwa rzeczy z wiersza `hub_buy` w komunikacie: broń, część, zaopatrzenie, konserwacja; prasa, pracownia i tokarka jako „zlecenie: …”.
+func spent_name(kind: String, id: String) -> String:
+	match kind:
+		"weapon":
+			var w := Weapons.index_of(id)
+			return tr(String(Weapons.def(w).name)) if Weapons.is_valid(w) else id
+		"part":
+			return Upgrades.part_name(id)
+		"supply":
+			return tr(String(Throwables.KINDS[id]["full"])) if Throwables.is_valid(id) else id
+		"order":
+			return tr("order: %s") % (tr(String(Throwables.KINDS[id]["full"])) if Throwables.is_valid(id) else id)
+		"research", "machining":
+			return tr("order: %s") % Upgrades.part_name(id)
+		"service":
+			var bits := id.split(":")
+			var sw := Weapons.index_of(bits[0])
+			var gun := tr(String(Weapons.def(sw).name)) if Weapons.is_valid(sw) else bits[0]
+			var job := bits[1] if bits.size() > 1 else ""
+			return "%s: %s" % [gun, tr("replace barrel") if job == "barrel" else (tr("replace springs") if job == "springs" else job)]
+	return id
 
 func _permit_action(peer_id: int, action: String) -> bool:
 	var key := "%d:%s" % [peer_id, action]

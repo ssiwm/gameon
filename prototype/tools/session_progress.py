@@ -23,6 +23,8 @@ Sekcja „Kryjówka — ruch” (plan układu kryjówki E0, od 1.7.531): `hub_en
 długość pobytów, udział czasu na wierszach podłogi (poziomach), najdłuższe postoje (kafel × wiersz) i otwierane stanowiska.
 Od 1.7.702 `hub_station_end` (WORKSHOP_IMMERSION_PLAN.md R5): `station_time` — mediana czasu przy stanowisku, do pierwszej akcji
 i udział otwarć bez akcji, osobno dla każdego stanowiska (porównanie przed / po kamerze na stół z R1).
+Od 1.7.869 `hub_station.cue` (STATION_UX_PLAN.md S2): `station_cue` — otwarcia i udział otwarć bez akcji wg stanu napisu przy podejściu
+(collect / urgent / goal / idle), osobno dla każdego stanowiska.
 
 Pola XP / poziomu / perków (`xp`, `level`, `perks` w `mission_start.equipment`, wiersz `xp`, `players[id].kinds` i `xp_kills`)
 oraz `hub_buy` są w dzienniku od 1.7.391 — starsze pliki dają tylko część raportu (wyniki, czasy, złom od 1.7.347).
@@ -264,6 +266,7 @@ def hub_moves(visits):
     """Ruch w kryjówce z `hub_pos` / `hub_station` (plan układu kryjówki E0): pobyty, poziomy, postoje, panele."""
     visits = [v for v in visits if v["pos"]]
     rows_s, spots, stations, idle = Counter(), Counter(), Counter(), Counter()
+    cue_open, cue_idle = Counter(), Counter()
     stay, first = defaultdict(list), defaultdict(list)
     lengths = []
     for v in visits:
@@ -290,6 +293,13 @@ def hub_moves(visits):
                 first[st].append(fa)
             else:
                 idle[st] += 1
+            # S2: `cue` z ostatniego otwarcia tego panelu przez tego gracza przed zamknięciem
+            opened = [o for o in v["stations"] if o.get("who") == e.get("who") and o.get("station") == st
+                      and float(o.get("s", 0.0)) <= float(e.get("s", 0.0))]
+            cue = opened[-1].get("cue") if opened else None
+            if cue:
+                cue_open[(st, cue)] += 1
+                cue_idle[(st, cue)] += 0 if fa >= 0.0 else 1
     total = sum(rows_s.values())
     return {"visits": len(visits), "seconds_median": med(lengths),
             "rows_share": {r: round(n / total, 2) for r, n in sorted(rows_s.items())} if total else {},
@@ -297,7 +307,11 @@ def hub_moves(visits):
             "stations": dict(stations.most_common()),
             # R5 (od 1.7.702): mediana czasu przy stanowisku i do pierwszej akcji, ile otwarć bez żadnej akcji
             "station_time": {st: {"median_s": med(v), "first_act_median_s": med(first[st]) if first[st] else None,
-                                  "no_act_rate": round(idle[st] / len(v), 2)} for st, v in sorted(stay.items())}}
+                                  "no_act_rate": round(idle[st] / len(v), 2)} for st, v in sorted(stay.items())},
+            # S2 (od 1.7.869): otwarcia i udział otwarć bez akcji wg stanu napisu przy podejściu
+            "station_cue": {st: {c: {"opens": n, "no_act_rate": round(cue_idle[(st, c)] / n, 2)}
+                                 for (s2, c), n in sorted(cue_open.items()) if s2 == st}
+                            for st in sorted({k[0] for k in cue_open})}}
 
 
 def plug_zones(a):

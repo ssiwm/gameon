@@ -60,8 +60,9 @@ extends RefCounted
 ##   hub_enter      clock, map, humans, bots — drużyna weszła do kryjówki (od 1.7.531, plan układu kryjówki E0); dalej wiersze kryjówki mają
 ##                  `s` = sekundy od tego wejścia
 ##   hub_pos        s, p: lista graczy [{who, bot, pos}] — próbka co HUB_POS_EVERY s w kryjówce (mapa cieplna, postoje przy stanowiskach)
-##   hub_station    s, who, station (bench / locker / service / press / pyro / lab / lathe) — gracz otworzył panel stanowiska (klient
-##                  zgłasza hostowi przez Scrap); raport: sekcja „Kryjówka” w tools/session_progress.py
+##   hub_station    s, who, station (bench / locker / service / press / pyro / lab / lathe), cue (od 1.7.869: stan napisu przy podejściu —
+##                  collect / urgent / goal / idle, STATION_UX_PLAN.md S2; brak — karta otwarta z kodu) — gracz otworzył panel stanowiska
+##                  (klient zgłasza hostowi przez Scrap); raport: sekcja „Kryjówka” w tools/session_progress.py
 ##   hub_station_end s, who, station, time (s przy stanowisku), first_act (s do pierwszej akcji: zakup, montaż, zamówienie, czyszczenie,
 ##                  perk, wygląd; -1 — nic) — zamknięty panel stanowiska (od 1.7.702, WORKSHOP_IMMERSION_PLAN.md R5); raport: hub_moves
 ##   system         gpu, gpu_vendor, cpu, threads, ram_gb, os, screen, window, fullscreen, quality, render_scale, vsync, fps_cap — raz na plik, przy jego otwarciu
