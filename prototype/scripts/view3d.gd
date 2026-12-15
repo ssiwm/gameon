@@ -11911,6 +11911,11 @@ func _scan_lights() -> void:
 				# światło omni jest rozdzielone na dwie warstwy: świat (z cieniami dla kilku najbliższych) i gracze (bez cieni, osobne światło) —
 				# cień światła omni w tej samej warstwie co modele graczy gubił je w warstwie z maską kamery (Compatibility)
 				l3.light_cull_mask = LAYER_WORLD
+				# rzucający cień też tylko ze świata: `light_cull_mask` ich nie odcina (od Godota 4.4 robi to `shadow_caster_mask`, domyślnie
+				# wszystkie warstwy), a światło widzi też kamera graczy — do 1.7.864 VpActors liczył mapę cieni każdej lampy z cieniem z oryginałów
+				# graczy, pierwszego planu, ścian i drzew, choć ta lampa w obrazie graczy niczego nie oświetla (cień gracza na świecie robi kopia
+				# z `ShadowCasts` w VpWorld)
+				l3.shadow_caster_mask = LAYER_WORLD
 				l3a = OmniLight3D.new()
 				l3a.light_color = li.color
 				l3a.light_cull_mask = LAYER_ACTORS | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE   # lampy oświetlają też pierwszy plan (front3d.gd)

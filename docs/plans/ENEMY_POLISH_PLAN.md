@@ -747,6 +747,13 @@ jak i ich kopie z `ShadowCasts`, więc cień gracza liczy się dwa razy. 8 gracz
 Mimików z tymi samymi siatkami (bez kopii) 288.
 Poprawka (maska lamp świata bez `LAYER_ACTORS`) wymaga sprawdzenia efektów na `LAYER_ACTORS` (pociski, płomienie), które
 mogłyby stracić cień, oraz trybu zgodności, z `test_shadow_casts.gd` i parą zrzutów.
+**Wynik (1.7.865, osobny PR):** diagnoza była nieścisła. W jednym viewporcie cień gracza nie liczy się dwa razy: rzucający cień
+to siatki z warstw widzianych przez kamerę viewportu i z `shadow_caster_mask` (`light_cull_mask` ich nie odcina — sonda w Forward+
+i w trybie zgodności), więc w VpWorld oryginałów graczy nie ma, a kopie są. Zbędną pracę robił VpActors: lampy omni świata (światło
+tylko na warstwę świata) liczyły tam mapy cieni z oryginałów graczy, pierwszego planu, ścian i drzew, choć niczego w obrazie graczy
+nie oświetlają. Poprawka: `shadow_caster_mask = LAYER_WORLD` lampy omni świata w `view3d.gd`; pociski i płomienie (`LAYER_ACTORS`)
+nie tracą cienia, bo od tych lamp nie trafiały do żadnej widocznej mapy. Kryjówka 748 → 654 wywołań rysowania, z1_m2 z czterema
+flarami 475 → 441; zrzuty A/B bez różnic ponad rozrzut między przebiegami.
 
 Stykówki są w lokalnym katalogu `reports/enemy-polish-e8`: studio przed/po, zbliżenia głowy i tułowia Skoczka, pyska Żyły
 i paszczy Pijawki, 5 plansz `shot_enemy_motion.gd -- --audit` oraz Mimik i Skoczek obok E7.
