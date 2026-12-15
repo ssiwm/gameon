@@ -4,6 +4,8 @@ const Weapons := preload("res://scripts/weapons.gd")
 const Inspector := preload("res://scripts/weapon_inspect.gd")
 const Codex := preload("res://scripts/codex.gd")
 const Pickup := preload("res://scripts/pickup.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
+const Hud := preload("res://scripts/hud.gd")
 var total := 0
 var failed := 0
 var main: Node
@@ -180,6 +182,7 @@ func _unit() -> void:
 		is_equal_approx(float(card.cmp_values["Damage"][1]), float(wc.def_of(Weapons.M83).damage) * wc.def_of(Weapons.M83).pellets))
 	check("dwa cele na pasku akcji z nazwami broni w slotach", card.take_btns[0].visible and card.take_btns[1].visible
 		and String(card.take_btns[0].text).contains("M-83") and String(card.take_btns[1].text).contains("SPREAD-12") and not card.take.visible)
+	await _text_floor(inspector)
 	var dmg_before := float(card.cmp_values["Damage"][1])
 	wc.loaded[Weapons.M83] = 0
 	inspector.show_weapon(Weapons.SRUT8, "srut8", Weapons.M83, "", "", true, wc, locked)
@@ -252,6 +255,38 @@ func _unit() -> void:
 
 ## 1.7.432: broń z gabloty wraca na hak przy zamianie w gablocie, startowa ląduje obok gablot (poza ich [E]), [A] / [D] zmienia gablotę,
 ## a karta broni i cel misji znikają w oględzinach gabloty.
+## STATION_UX_PLAN.md S0: karta zbrojowni gabloty w skali HUD-u (Hud.UI_SCALE × UI_MULT; oględziny leżą w HUD-zie, obszar = 640 × 360 / skala).
+## Najmniejszy widoczny tekst karty ≥ 12 px przy 1280 × 800 z LARGE i ≥ 15 px przy 1920 × 1080 z NORMAL, cała karta na ekranie, góra
+## w StationKit.CARD_TOP (± 1) — skalę karty liczy sam weapon_inspect.gd w _process (Inspector.card_scale).
+func _text_floor(inspector: Control) -> void:
+	var keep_idx: int = Settings.ui_idx
+	var bad: Array = []
+	var seen: Array = []
+	var screen := Rect2(0.0, 0.0, 640.0, 360.0).grow(1.0)
+	for pass_i in 2:
+		var win: Vector2i = [Vector2i(1280, 800), Vector2i(1920, 1080)][pass_i]
+		var need: float = [StationKit.MIN_PX_DECK, StationKit.MIN_PX_1080][pass_i]
+		Settings.ui_idx = [2, 1][pass_i]
+		var s := Hud.UI_SCALE * Settings.ui_mult()
+		inspector.scale = Vector2.ONE * s
+		inspector.size = Vector2(640.0, 360.0) / s
+		for i in 3:
+			await get_tree().process_frame
+		var card: Control = inspector.card
+		var r: Array = StationKit.smallest_text(card, win)
+		seen.append("%dx%d %.1f px (%s)" % [win.x, win.y, float(r[0]), r[1]])
+		if float(r[0]) < need - 0.01:
+			bad.append("%dx%d: tekst %.1f px < %.0f" % [win.x, win.y, float(r[0]), need])
+		if not screen.encloses(card.get_global_rect()):
+			bad.append("%dx%d: karta %s poza ekranem" % [win.x, win.y, card.get_global_rect()])
+		if absf(card.position.y - StationKit.CARD_TOP) > 1.0:
+			bad.append("%dx%d: góra karty %.0f ≠ %.0f" % [win.x, win.y, card.position.y, StationKit.CARD_TOP])
+	Settings.ui_idx = keep_idx
+	inspector.scale = Vector2.ONE
+	inspector.size = Vector2(640.0, 360.0)
+	check("S0: karta gabloty w skali HUD — najmniejszy tekst %s; ≥ %.0f / %.0f px, karta na ekranie, góra %.0f%s" % ["; ".join(seen),
+		StationKit.MIN_PX_DECK, StationKit.MIN_PX_1080, StationKit.CARD_TOP, "" if bad.is_empty() else " — " + "; ".join(bad)], bad.is_empty())
+
 func _hook_and_switch() -> void:
 	_drive_input = true
 	var cabinets: Array = get_tree().get_nodes_in_group("cabinets")

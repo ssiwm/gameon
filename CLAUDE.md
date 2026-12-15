@@ -123,6 +123,7 @@ godot --headless --path prototype -s tools/test_fps.gd  # licznik FPS (tekst, ko
 godot --headless --path prototype -s tools/test_window_fit.gd  # okno na ekranach 1366×768 … 4K i drugim monitorze
 godot --headless --path prototype -- --uifittest  # menu pauzy (ustawienia, kodeks z archiwum taśm…
 godot --headless --path prototype -- --host --rangetest --autoquit=60  # strzelnica FPP
+godot --headless --path prototype -- --host --port=8952 --workshoptest --autoquit=90  # warsztat i karty stanowisk, w tym czytelność kart (STATION_UX_PLAN.md S0)
 prototype/tools/test_weapons.sh  # bronie + sieć (~3 min)
 prototype/tools/test_cabinets.sh  # gabloty
 prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie)

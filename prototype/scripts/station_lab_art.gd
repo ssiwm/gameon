@@ -11,7 +11,8 @@ static func printout() -> Dictionary:
 	return NotePalette.palette(NotePalette.Note.PRINTOUT)
 
 ## Tablica korkowa z kartkami kroków (przypięte pinezką, połączone czerwoną nicią). `steps` — [tytuł, podpis], `step` — bieżący,
-## `busy` — bieżący w toku. Zrobione z ✓, bieżący w świetle lampy.
+## `busy` — bieżący w toku. Zrobione z ✓, bieżący w świetle lampy. Tytuł i podpis kartki w StationKit.CARD_MIN_PT (STATION_UX_PLAN.md S0;
+## wcześniej 10 i 6 pt — podpis miał 3 px przy 1280 × 800).
 class CorkChain extends Control:
 	var steps: Array = []
 	var step := 0
@@ -46,11 +47,11 @@ class CorkChain extends Control:
 			draw_rect(r, (pal["bg"] as Color).lightened(0.06) if i == step else (pal["bg"] as Color).darkened(0.12 if i > step else 0.0))
 			# LAB_CLARITY_PLAN.md P7: ptaszek osobno w rogu kartki — doklejony do nazwy był ucinany przy dłuższych słowach (SCHEMAT, TOKARKA)
 			var t := String(steps[i][0]) + ("…" if busy and i == step else "")
-			draw_string(font, Vector2(r.position.x, -2.0), t, HORIZONTAL_ALIGNMENT_CENTER, cw, 10, pal["ink"])
+			draw_string(font, Vector2(r.position.x, -1.0), t, HORIZONTAL_ALIGNMENT_CENTER, cw, StationKit.CARD_MIN_PT, pal["ink"])
 			if i < step:
 				var k := Vector2(r.end.x - 9.0, r.position.y + 6.0)
 				draw_polyline(PackedVector2Array([k + Vector2(-4, 0), k + Vector2(-1, 3), k + Vector2(4, -4)]), UiTheme.INK_GAIN, 1.8, true)
-			draw_string(mono, Vector2(r.position.x, 11.0), String(steps[i][1]), HORIZONTAL_ALIGNMENT_CENTER, cw, 6, pal["dim"])
+			draw_string(mono, Vector2(r.position.x, 13.0), String(steps[i][1]), HORIZONTAL_ALIGNMENT_CENTER, cw, StationKit.CARD_MIN_PT, pal["dim"])
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			draw_circle(c, 4.0, Color("b3261e"))
 			draw_circle(c + Vector2(-1, -1), 1.4, Color(1, 1, 1, 0.4))
@@ -61,15 +62,16 @@ class Redacted extends Control:
 	var color := Color.BLACK
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(0, 14)
+		custom_minimum_size = Vector2(0, 16)                   # linia fontu StationKit.CARD_MIN_PT (S0)
 	func _draw() -> void:
 		var font := UiTheme.whisper_font()
+		var fs := StationKit.CARD_MIN_PT
 		var x := 0.0
 		for part in text.split("█"):
-			draw_string(font, Vector2(x, 10.0), part, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, color)
-			x += font.get_string_size(part, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+			draw_string(font, Vector2(x, 12.0), part, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, color)
+			x += font.get_string_size(part, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			if part != text.split("█")[-1] or text.ends_with("█"):
-				draw_rect(Rect2(x + 2.0, 1.0, 46.0, 11.0), Color(0.03, 0.02, 0.02, 0.92))
+				draw_rect(Rect2(x + 2.0, 1.0, 46.0, 13.0), Color(0.03, 0.02, 0.02, 0.92))
 				x += 50.0
 
 ## Wydruk z drukarki (`PRINTOUT`): ciemnozielony papier z perforacją po bokach. Styl panelu + nakładka z dziurkami.
@@ -101,6 +103,7 @@ class Perforation extends Control:
 ## Rysunek części dla tokarki (wydruk z pracowni): jeden szablon dla wszystkich części — obrys wg gniazda (soczewka, ogniwo, cewka,
 ## reszta — korpus z otworami), linia osiowa, wymiary i tabliczka rysunkowa (laboratorium Obiektu 86 — cyrylica).
 class Blueprint extends Control:
+	const TB := Vector2(214, 59)                         ## tabliczka rysunkowa: trzy wiersze fontu StationKit.CARD_MIN_PT (S0)
 	var slot := ""
 	var title := ""
 	var line2 := ""
@@ -135,9 +138,9 @@ class Blueprint extends Control:
 			frame = Rect2(Vector2(16, 6), size - Vector2(32, 12))
 		_dotted_rect(frame, Color(dim, 0.8))
 		if not has_schematic and not paper:
-			draw_string(mono, Vector2(frame.position.x, frame.get_center().y), tr("NO SCHEMATIC — RESEARCH IT AT THE LAB"), HORIZONTAL_ALIGNMENT_CENTER, frame.size.x, 9, dim)
+			draw_string(mono, Vector2(frame.position.x, frame.get_center().y), tr("NO SCHEMATIC — RESEARCH IT AT THE LAB"), HORIZONTAL_ALIGNMENT_CENTER, frame.size.x, StationKit.CARD_MIN_PT, dim)
 			return
-		var tb := Rect2(frame.end - Vector2(196, 58), Vector2(192, 54))
+		var tb := Rect2(frame.end - Vector2(TB.x + 4.0, TB.y + 4.0), TB)
 		# rysunek: na papierze w polu na lewo od tabliczki (L9), na wydruku jak dawniej
 		var area := Rect2(frame.position, Vector2(tb.position.x - frame.position.x - 8.0, frame.size.y)) if paper else frame
 		var c := Vector2(area.position.x + area.size.x * (0.34 if paper else 0.3), area.position.y + area.size.y * 0.4)
@@ -169,21 +172,23 @@ class Blueprint extends Control:
 		draw_line(Vector2(xr, c.y - hh), Vector2(xr, c.y + hh), ink, 1.0)
 		draw_line(Vector2(c.x + hw + 4.0, c.y - hh), Vector2(xr + 4.0, c.y - hh), Color(ink, 0.6), 1.0)
 		draw_line(Vector2(c.x + hw + 4.0, c.y + hh), Vector2(xr + 4.0, c.y + hh), Color(ink, 0.6), 1.0)
-		draw_string(mono, Vector2(xr + 6.0, c.y + 4.0), "Ø %d h8" % int(dims.x), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ink)
+		draw_string(mono, Vector2(xr + 6.0, c.y + 4.0), "Ø %d h8" % int(dims.x), HORIZONTAL_ALIGNMENT_LEFT, -1, StationKit.CARD_MIN_PT, ink)
 		var yb := c.y + hh + 14.0
 		draw_line(Vector2(c.x - hw, yb), Vector2(c.x + hw, yb), ink, 1.0)
-		draw_string(mono, Vector2(c.x - 30.0, yb + 12.0), "%d" % int(dims.y), HORIZONTAL_ALIGNMENT_CENTER, 60.0, 9, ink)
+		draw_string(mono, Vector2(c.x - 30.0, yb + 13.0), "%d" % int(dims.y), HORIZONTAL_ALIGNMENT_CENTER, 60.0, StationKit.CARD_MIN_PT, ink)
 		_title_block(tb, ink, dim, mono)
-	## Tabliczka rysunkowa (prawy dolny róg): nazwa części, broń i gniazdo, pracownia i arkusz.
+	## Tabliczka rysunkowa (prawy dolny róg): nazwa części, broń i gniazdo, pracownia i arkusz. Trzy wiersze po 19–20 j. pod font
+	## StationKit.CARD_MIN_PT (S0; wcześniej wiersze 2–3 miały 7 pt).
 	func _title_block(tb: Rect2, ink: Color, dim: Color, mono: Font) -> void:
+		var fs := StationKit.CARD_MIN_PT
 		_dotted_rect(tb, ink)
 		draw_line(Vector2(tb.position.x, tb.position.y + 20), Vector2(tb.end.x, tb.position.y + 20), Color(ink, 0.6), 1.0)
-		draw_line(Vector2(tb.position.x, tb.position.y + 37), Vector2(tb.end.x, tb.position.y + 37), Color(ink, 0.6), 1.0)
-		draw_line(Vector2(tb.position.x + 120, tb.position.y + 37), Vector2(tb.position.x + 120, tb.end.y), Color(ink, 0.6), 1.0)
-		draw_string(UiTheme.heading_font(), Vector2(tb.position.x + 5, tb.position.y + 15), title, HORIZONTAL_ALIGNMENT_LEFT, tb.size.x - 10, 11, ink)
-		draw_string(mono, Vector2(tb.position.x + 5, tb.position.y + 32), line2, HORIZONTAL_ALIGNMENT_LEFT, tb.size.x - 10, 7, dim)
-		draw_string(mono, Vector2(tb.position.x + 5, tb.position.y + 49), "ЛАБ. 3 · ОБЪЕКТ 86", HORIZONTAL_ALIGNMENT_LEFT, 112, 7, ink)
-		draw_string(mono, Vector2(tb.position.x + 125, tb.position.y + 49), "ЛИСТ 1/1", HORIZONTAL_ALIGNMENT_LEFT, 64, 7, ink)
+		draw_line(Vector2(tb.position.x, tb.position.y + 39), Vector2(tb.end.x, tb.position.y + 39), Color(ink, 0.6), 1.0)
+		draw_line(Vector2(tb.position.x + 138, tb.position.y + 39), Vector2(tb.position.x + 138, tb.end.y), Color(ink, 0.6), 1.0)
+		draw_string(UiTheme.heading_font(), Vector2(tb.position.x + 5, tb.position.y + 15), title, HORIZONTAL_ALIGNMENT_LEFT, tb.size.x - 10, fs, ink)
+		draw_string(mono, Vector2(tb.position.x + 5, tb.position.y + 34), line2, HORIZONTAL_ALIGNMENT_LEFT, tb.size.x - 10, fs, dim)
+		draw_string(mono, Vector2(tb.position.x + 5, tb.position.y + 54), "ЛАБ. 3 · ОБЪЕКТ 86", HORIZONTAL_ALIGNMENT_LEFT, 130, fs, ink)
+		draw_string(mono, Vector2(tb.position.x + 143, tb.position.y + 54), "ЛИСТ 1/1", HORIZONTAL_ALIGNMENT_LEFT, tb.size.x - 146, fs, ink)
 	func _lens(c: Vector2, hw: float, hh: float) -> PackedVector2Array:
 		var pts := PackedVector2Array()
 		for i in 13:

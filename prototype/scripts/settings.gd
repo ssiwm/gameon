@@ -569,6 +569,20 @@ static func first_run_graphics(adapter: int) -> Array:
 		return [1, RENDER_SCALE_LIST.find(0.75)]
 	return [2, 0]
 
+## Ekran do FIRST_RUN_UI_MAX_H px wysokości (Steam Deck 1280 × 800, laptop 1366 × 768) dostaje przy pierwszym starcie rozmiar LARGE.
+const FIRST_RUN_UI_MAX_H := 900
+## Rozmiar interfejsu, gdy w ustawieniach nie ma jeszcze wyboru gracza (STATION_UX_PLAN.md S0, D1a): na małym ekranie LARGE — karty
+## stanowisk mają wtedy tekst ≥ 12 px (próg Steam Deck Verified), z NORMAL tylko ok. 10 px; na większym NORMAL jak dotąd. `saved` —
+## indeks z pliku ustawień albo -1 (brak klucza): wybór gracza zawsze wygrywa.
+static func first_run_ui(screen_h: int, saved := -1) -> int:
+	if saved >= 0:
+		return clampi(saved, 0, UI_NAMES.size() - 1)
+	return 2 if screen_h > 0 and screen_h <= FIRST_RUN_UI_MAX_H else 1
+
+## Wysokość ekranu, na którym stoi okno gry (px; 0 — nieznana).
+static func _screen_h() -> int:
+	return DisplayServer.screen_get_size(DisplayServer.window_get_current_screen()).y
+
 func _load() -> void:
 	_load_global()
 	_load_player()
@@ -614,6 +628,8 @@ func _load_global() -> void:
 		var gfx := first_run_graphics(RenderingServer.get_video_adapter_type())
 		quality_idx = int(gfx[0])
 		render_scale_idx = int(gfx[1])
+		if not is_test_run():                                   # testy headless zostają przy NORMAL (stałe układy)
+			ui_idx = first_run_ui(_screen_h())
 		return
 	for kind in volume:
 		# otoczenie miało kiedyś wspólny suwak z muzyką: zapis sprzed rozdzielenia daje mu tę samą wartość
@@ -622,7 +638,7 @@ func _load_global() -> void:
 	shake_idx = clampi(int(cf.get_value("game", "shake", 0)), 0, SHAKE_NAMES.size() - 1)
 	weather_fx_idx = clampi(int(cf.get_value("game", "weather_fx", WEATHER_FX_REDUCED)), 0, WEATHER_FX_NAMES.size() - 1)
 	front_idx = clampi(int(cf.get_value("game", "foreground", 0)), 0, FRONT_NAMES.size() - 1)
-	ui_idx = clampi(int(cf.get_value("game", "ui", 1)), 0, UI_NAMES.size() - 1)
+	ui_idx = first_run_ui(_screen_h(), int(cf.get_value("game", "ui", -1)))     # stary plik bez klucza: jak pierwszy start
 	cam_idx = clampi(int(cf.get_value("game", "cam", 1)), 0, CAM_NAMES.size() - 1)
 	for a in OS.get_cmdline_user_args():                    # dev (spike F2b): --camidx=N wymusza WIDE / NORMAL / CLOSE na zrzucie
 		if a.begins_with("--camidx="):

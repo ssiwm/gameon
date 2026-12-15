@@ -509,15 +509,7 @@ func _fill_fuse(k: String) -> void:
 		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(c, UiTheme.INK if sel else UiTheme.INK_MUTED)
 		for st in ["normal", "hover", "pressed", "focus"]:
-			var box := StyleBoxFlat.new()
-			box.bg_color = UiTheme.PAPER_SEL if sel else (Color(UiTheme.PAPER_SEL, 0.5) if st == "hover" else Color(0, 0, 0, 0))
-			box.border_color = UiTheme.INK if sel else Color(UiTheme.INK, 0.0)
-			box.set_border_width_all(1)
-			box.content_margin_left = 4.0
-			box.content_margin_right = 4.0
-			box.content_margin_top = 0.0
-			box.content_margin_bottom = 0.0
-			b.add_theme_stylebox_override(st, box)
+			b.add_theme_stylebox_override(st, Widgets.row_box(sel, st == "hover", 1.0, 0.0, 0.0, 4.0))     # S0 (U3): jak wybrany wiersz
 		b.set_meta("sel", sel)
 		b.pressed.connect(_set_fuse.bind(k, i))
 		row.add_child(b)
@@ -1164,26 +1156,18 @@ func _press_row(k: String, idx: int, sel: bool) -> Button:
 ## Wiersz na kartce prasy i stołu pirotechnicznego: tekst w kolorze stanu, wybrany na zakreślonym pasku, klik wybiera rodzaj `k`.
 func _paper_row(k: String, idx: int, sel: bool, text: String, col: Color) -> Button:
 	var b := Button.new()
-	b.flat = true
+	b.flat = false                                           # S0 (U3): płaski przycisk nie rysuje stylu — kursor (i dawna plama) były niewidoczne
 	b.focus_mode = Control.FOCUS_NONE
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	b.add_theme_font_size_override("font_size", 9)
 	b.add_theme_constant_override("outline_size", 0)
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(c, col)
+		b.add_theme_color_override(c, Widgets.row_ink(col, sel))
 	b.text = text
 	b.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
 	for st in ["normal", "hover", "pressed", "focus"]:
-		var sb: StyleBox = StyleBoxEmpty.new()
-		if sel or st == "hover":
-			var band := StyleBoxFlat.new()
-			band.bg_color = UiTheme.PAPER_SEL if sel else Color(UiTheme.PAPER_SEL, 0.55)
-			sb = band
-		sb.content_margin_top = 1.0
-		sb.content_margin_bottom = 1.0
-		sb.content_margin_left = 2.0
-		b.add_theme_stylebox_override(st, sb)
+		b.add_theme_stylebox_override(st, Widgets.row_box(sel, st == "hover"))      # STATION_UX_PLAN.md S0 (U3): jeden kursor wiersza
 	b.set_meta("kind", k)
 	b.pressed.connect(ui._select_supply.bind(idx))
 	return b

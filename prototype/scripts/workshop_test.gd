@@ -106,6 +106,9 @@ func run(m: Node) -> void:
 	await _bench_world()
 	await _lockers()
 	await _work_pose()
+	_row_cursor()
+	_drawn_text_floor()
+	await _text_floor()
 	await _layout()                                  # na końcu: przegląda wszystkie stanowiska i kafle, zmienia wybory w panelu
 	print("[WORKSHOP-TEST] ==== %d/%d OK, błędów: %d ====" % [total - failed, total, failed])
 	Audio.quit_game(1 if failed else 0)
@@ -1724,8 +1727,238 @@ func _ui() -> void:
 	Scrap.bank = keep_pbank
 	Scrap.unlocked = keep_punl
 
+## STATION_UX_PLAN.md S0: tekst rysowany ręcznie (`draw_string` w `_draw`) nie przechodzi przez StationKit.floor_fonts ani przez pomiar
+## smallest_text — rozmiar fontu podany liczbą (6. argument) musi mieć ≥ CARD_MIN_PT. Skan źródeł kart stanowisk: stations/*.gd,
+## station_*.gd, gunsmith_panel.gd, workshop_ui.gd, weapon_inspect.gd (rozmiar ze zmiennej — np. bęben licznika 13 pt — nie jest liczony).
+func _drawn_text_floor() -> void:
+	var files: Array = ["res://scripts/gunsmith_panel.gd", "res://scripts/workshop_ui.gd", "res://scripts/weapon_inspect.gd"]
+	for f in DirAccess.get_files_at("res://scripts/stations"):
+		if f.ends_with(".gd"):
+			files.append("res://scripts/stations/" + f)
+	for f in DirAccess.get_files_at("res://scripts"):
+		if f.begins_with("station_") and f.ends_with(".gd"):
+			files.append("res://scripts/" + f)
+	var bad: Array = []
+	var calls := 0
+	for path in files:
+		var ln := 0
+		for line in FileAccess.get_file_as_string(String(path)).split("\n"):
+			ln += 1
+			var at := line.find("draw_string(")
+			if at < 0 or line.strip_edges().begins_with("#"):
+				continue
+			calls += 1
+			var args := _call_args(line.substr(at + "draw_string(".length()))
+			var fs := String(args[5]).strip_edges() if args.size() >= 6 else ""
+			if fs.is_valid_int() and int(fs) < StationKit.CARD_MIN_PT:
+				bad.append("%s:%d (%s pt)" % [String(path).get_file(), ln, fs])
+	check("S0: %d wywołań draw_string w %d plikach kart — rozmiar fontu podany liczbą ≥ %d pt%s" % [calls, files.size(), StationKit.CARD_MIN_PT,
+		"" if bad.is_empty() else " — " + ", ".join(bad)], bad.is_empty() and calls > 0)
+
+## Argumenty wywołania z jednego wiersza (tekst po nawiasie otwierającym): przecinki na zerowym poziomie nawiasów, poza cudzysłowami.
+func _call_args(rest: String) -> Array:
+	var out: Array = []
+	var depth := 0
+	var quote := ""
+	var cur := ""
+	for ch in rest:
+		if quote != "":
+			cur += ch
+			if ch == quote:
+				quote = ""
+			continue
+		if ch == "\"" or ch == "'":
+			quote = ch
+		elif ch in ["(", "[", "{"]:
+			depth += 1
+		elif ch in [")", "]", "}"]:
+			if depth == 0:
+				out.append(cur)
+				return out
+			depth -= 1
+		elif ch == "," and depth == 0:
+			out.append(cur)
+			cur = ""
+			continue
+		cur += ch
+	out.append(cur)
+	return out
+
+## STATION_UX_PLAN.md S0 (U3): jeden kursor wiersza na każdej liście kart — Widgets.row_box. Wybrany wiersz: plama lampy PAPER_SEL,
+## kreska atramentu ROW_BAR z lewej i ramka 1 px (sam kolor plamy ma na papierze ok. 1,1:1 — test_note_contrast.gd); najechany: przygaszona
+## plama bez ramki; zwykły: bez tła. Wszystkie trzy z tym samym marginesem treści, żeby tekst nie skakał przy ruchu kursora.
+func _row_cursor() -> void:
+	var sel = Widgets.row_box(true, false)
+	var hov = Widgets.row_box(false, true)
+	var plain = Widgets.row_box(false, false)
+	var ok: bool = sel is StyleBoxFlat and hov is StyleBoxFlat and plain is StyleBoxEmpty
+	if ok:
+		var f := sel as StyleBoxFlat
+		ok = f.bg_color == UiTheme.PAPER_SEL and f.border_color == UiTheme.INK and f.border_width_left >= Widgets.ROW_BAR \
+			and f.border_width_top >= 1 and f.border_width_bottom >= 1 and f.border_width_right >= 1 and (hov as StyleBoxFlat).border_width_left == 0 \
+			and (hov as StyleBoxFlat).bg_color.a < 1.0
+		for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+			ok = ok and is_equal_approx(sel.get_content_margin(side), plain.get_content_margin(side)) \
+				and is_equal_approx(sel.get_content_margin(side), hov.get_content_margin(side))
+	check("S0: kursor wiersza — wybrany z plamą lampy, kreską %d px i ramką atramentu, najechany bez ramki, zwykły bez tła; ten sam margines treści"
+		% Widgets.ROW_BAR, ok)
+	check("S0: nieaktywny opis na wybranym wierszu ciemnieje do atramentu, kolory znaczące zostają",
+		Widgets.row_ink(UiTheme.INK_MUTED, true) == UiTheme.INK and Widgets.row_ink(UiTheme.INK_MUTED, false) == UiTheme.INK_MUTED
+		and Widgets.row_ink(UiTheme.INK_COST, true) == UiTheme.INK_COST)
+
 ## Układ każdego stanowiska i zakładki po angielsku i po polsku (etap 4 przeglądu UI, 1.7.409): karta na ekranie, żadna widoczna kontrolka
 ## nie wystaje w poziomie poza przodka, który ją przycina (przewijany korpus, karta) — dla każdego kafla, bo opisy i porównania zmieniają szerokość.
+## STATION_UX_PLAN.md S0: czytelność kart stanowisk. Każdy tryb i każda strona (ława 0 / 1 / 4, konserwacja, pracownia 0 / 4 i obie podzakładki
+## teczki, tokarka i szlifierka, prasa, pirotechnika, szafka 2 / 3), po angielsku i po polsku: najmniejszy widoczny tekst panelu
+## (StationKit.min_screen_px — karta, taśma, komunikat, etykiety w świecie) ≥ 12 px przy 1280 × 800 z LARGE i ≥ 15 px przy 1920 × 1080
+## z NORMAL; karta na ekranie, karta z boku ma szerokość BENCH_CARD_W i górę w StationKit.CARD_TOP (± 1).
+func _text_floor() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep := TranslationServer.get_locale()
+	var keep_idx: int = Settings.ui_idx
+	var bad: Array = []
+	var low := {}                                        # okno → [najmniejszy px, gdzie]
+	var raised := 0
+	var cases := 0
+	var screen := Rect2(Vector2.ZERO, ui.get_viewport_rect().size).grow(1.0)
+	# treść jak u gracza w połowie kampanii: kupione bronie specjalne (pracownia ma wiersze części), schemat na tokarce, próbki i złom —
+	# bez tego pracownia i tokarka są puste i pomiar nie widzi ich list
+	var keep_state := {"unlocked": Scrap.unlocked.duplicate(), "samples": Scrap.samples, "bank": Scrap.bank, "schematics": Scrap.schematics.duplicate()}
+	for w in [Weapons.LR7, Weapons.HKM9, Weapons.GNIEW4]:
+		Scrap.unlocked[w] = true
+	Scrap.samples = 4
+	Scrap.bank = 480
+	Scrap.schematics["lr7_lens"] = true
+	Scrap.changed.emit()
+	var rows := {}                                       # tryb → najwięcej wierszy listy części (_d_tiers) w jednym widoku
+	for pass_i in 2:
+		var win: Vector2i = [Vector2i(1280, 800), Vector2i(1920, 1080)][pass_i]
+		var need: float = [StationKit.MIN_PX_DECK, StationKit.MIN_PX_1080][pass_i]
+		Settings.ui_idx = [2, 1][pass_i]
+		Settings.changed.emit()
+		low[win] = [INF, ""]
+		for loc in ["en", "pl"]:
+			TranslationServer.set_locale(loc)
+			for mode in ui.MODE_PAGES:
+				station(String(ui.MODE_GROUP[mode]))
+				await frames()
+				ui.open(String(mode))
+				for page in ui.MODE_PAGES[mode]:
+					ui._set_page(int(page))
+					var variants: Array = [""]
+					if String(mode) == "lathe" and int(page) == 0 and ui._lathe_has(true):
+						variants = ["lathe", "grind"]
+					elif int(page) == 4:
+						variants = ["sub0", "sub1"]
+					for v in variants:
+						if v == "lathe" or v == "grind":
+							ui._set_grind(v == "grind")
+						elif v == "sub0" or v == "sub1":
+							ui._v_dev.set_sub(int(String(v).right(1)))
+						ui._refresh()
+						await _settle(ui, 4)
+						cases += 1
+						var what := "%s %s/%d%s %dx%d" % [loc, mode, page, (" " + String(v)) if v != "" else "", win.x, win.y]
+						var r: Array = StationKit.smallest_text(ui, win)
+						if float(r[0]) < float(low[win][0]):
+							low[win] = [float(r[0]), "%s: %s" % [what, r[1]]]
+						if float(r[0]) < need - 0.01:
+							bad.append("%s: tekst %.1f px < %.0f — %s" % [what, float(r[0]), need, r[1]])
+						rows[mode] = maxi(int(rows.get(mode, 0)), ui._d_tiers.get_children().filter(func(x: Node) -> bool: return x is Button and (x as Button).is_visible_in_tree()).size())
+						for e in _hidden_styles(ui._card):
+							bad.append("%s: %s" % [what, e])
+						for e in _clipped_text(ui._card):
+							bad.append("%s: %s" % [what, e])
+						var cr: Rect2 = ui._card.get_global_rect()
+						if not screen.encloses(cr):
+							bad.append("%s: karta %s poza ekranem" % [what, cr])
+						if ui._station != null and ui._station.has_method("focus_frame"):
+							if absf(ui._card.size.x - ui.BENCH_CARD_W) > 0.5:
+								bad.append("%s: szerokość karty %.0f ≠ %.0f — %s" % [what, ui._card.size.x, ui.BENCH_CARD_W, _widest(ui._card)])
+							if absf(ui._card_rest.y - StationKit.CARD_TOP) > 1.0:
+								bad.append("%s: góra karty %.0f ≠ %.0f (wysokość %.0f z %.0f)" % [what, ui._card_rest.y, StationKit.CARD_TOP,
+									ui._card.size.y * ui._card.scale.y, ui.size.y])
+				raised = maxi(raised, int(ui.fonts_raised))
+				ui.close()
+	Settings.ui_idx = keep_idx
+	Settings.changed.emit()
+	TranslationServer.set_locale(keep)
+	Scrap.unlocked = keep_state["unlocked"]
+	Scrap.samples = keep_state["samples"]
+	Scrap.bank = keep_state["bank"]
+	Scrap.schematics = keep_state["schematics"]
+	Scrap.changed.emit()
+	if int(rows.get("lab", 0)) < 2 or int(rows.get("lathe", 0)) < 1:
+		bad.append("pracownia (%d) albo tokarka (%d) bez wierszy części — pomiar nie widzi list" % [int(rows.get("lab", 0)), int(rows.get("lathe", 0))])
+	for w in low:
+		print("[WORKSHOP-TEST] INFO S0 najmniejszy tekst %dx%d: %.1f px — %s" % [w.x, w.y, float(low[w][0]), low[w][1]])
+	print("[WORKSHOP-TEST] INFO S0 filtr podniósł najwięcej %d rozmiarów fontu przy jednym otwarciu" % raised)
+	for e in bad:
+		print("[WORKSHOP-TEST] INFO S0 błąd: %s" % e)
+	check("S0: %d widoków kart — tekst ≥ %.0f px (1280×800 LARGE) i ≥ %.0f px (1920×1080 NORMAL), karta na ekranie, z boku %.0f szerokości i góra %.0f%s" % [
+		cases, StationKit.MIN_PX_DECK, StationKit.MIN_PX_1080, ui.BENCH_CARD_W, StationKit.CARD_TOP,
+		"" if bad.is_empty() else " — %d błędów: %s" % [bad.size(), "; ".join(bad.slice(0, 8))]], bad.is_empty())
+
+## STATION_UX_PLAN.md S0 (U3): przycisk `flat` nie rysuje stylu stanu — wiersz z nadpisanym, widocznym stylem (kursor `row_box`, plama
+## lampy) musi mieć flat = false, inaczej wybór na liście jest niewidoczny (tak było na pracowni, tokarce, prasie i pirotechnice do 1.7.866).
+func _hidden_styles(root: Control) -> Array:
+	var out: Array = []
+	for n in root.find_children("*", "Button", true, false):
+		var b := n as Button
+		if b.flat and b.is_visible_in_tree() and b.has_theme_stylebox_override("normal") and not (b.get_theme_stylebox("normal") is StyleBoxEmpty):
+			out.append("płaski przycisk «%s» z niewidocznym stylem %s" % [b.text.left(18), b.get_theme_stylebox("normal").get_class()])
+	return out
+
+## STATION_UX_PLAN.md S0: tekst, który po podniesieniu fontu nie mieści się w pionie. Etykieta ustawiona ręcznie (rodzic nie jest
+## kontenerem — kafel, zakładka, przycisk) musi leżeć w prostokącie rodzica; etykieta w kontenerze nie może wychodzić poza przodka, który
+## przycina (clip_contents, bez ScrollContainer — przewijanie jest dozwolone). Wysokość etykiety = max(rozmiar, minimalny rozmiar).
+func _clipped_text(root: Control) -> Array:
+	var out: Array = []
+	for n in root.find_children("*", "Label", true, false) + root.find_children("*", "RichTextLabel", true, false):
+		var c := n as Control
+		if not c.is_visible_in_tree() or c.modulate.a <= 0.01 or StationKit._shown_text(c) == "" or c.size.x <= 0.0:
+			continue
+		var r := Rect2(c.global_position, Vector2(c.size.x, maxf(c.size.y, c.get_combined_minimum_size().y)) * c.get_global_transform().get_scale())
+		var box: Control = null
+		var p := c.get_parent() as Control
+		if p != null and not (p is Container):
+			box = p
+		else:
+			var a := p
+			while a != null and a != root:
+				if a.clip_contents and not (a is ScrollContainer):
+					box = a
+					break
+				if a is ScrollContainer:
+					break
+				a = a.get_parent() as Control
+		if box == null:
+			continue
+		var br := box.get_global_rect()
+		if r.position.y < br.position.y - 1.0 or r.end.y > br.end.y + 1.0:
+			out.append("«%s» %.0f…%.0f poza %s %.0f…%.0f" % [StationKit._shown_text(c).left(18), r.position.y, r.end.y, box.get_class(), br.position.y, br.end.y])
+	return out
+
+## Droga do kontrolki, która rozpycha kartę: na każdym poziomie widoczne dziecko o największej minimalnej szerokości (nazwa: szerokość).
+func _widest(root: Control) -> String:
+	var bits: Array = []
+	var c := root
+	for depth in 12:
+		var best: Control = null
+		for ch in c.get_children():
+			if ch is Control and (ch as Control).visible and (best == null or (ch as Control).get_combined_minimum_size().x > best.get_combined_minimum_size().x):
+				best = ch
+		if best == null:
+			break
+		var txt := ""
+		if best is Label:
+			txt = " «%s»" % (best as Label).text.left(20)
+		elif best is Button:
+			txt = " «%s»" % (best as Button).text.left(20)
+		bits.append("%s%s:%.0f" % [best.get_class(), txt, best.get_combined_minimum_size().x])
+		c = best
+	return " › ".join(bits)
+
 func _layout() -> void:
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
 	var keep := TranslationServer.get_locale()
@@ -3848,6 +4081,10 @@ func _upgrade_guide() -> void:
 	var vp := Rect2(Vector2.ZERO, ui.get_viewport_rect().size)
 	check("E7: karta na środku ekranu i w nim mieści się (%s w %s)" % [r, vp], vp.encloses(r.grow(-1.0)) and absf(r.get_center().x - vp.get_center().x) < 4.0)
 	check("E7: znacznik w profilu ustawiony przy pokazaniu", Profile.seen.has(Upgrades.GUIDE_KEY) and not Upgrades.guide_due())
+	var g_low: Array = StationKit.smallest_text(g, Vector2i(1920, 1080))
+	check("S0: karta „Jak ulepszać broń” — każdy tekst ≥ %d pt (drugi przebieg filtra nic nie podnosi), najmniejszy %.1f px przy 1920×1080 %s ≥ %.0f — %s" % [
+		StationKit.CARD_MIN_PT, float(g_low[0]), Settings.UI_NAMES[Settings.ui_idx], StationKit.MIN_PX_1080, g_low[1]],
+		StationKit.floor_fonts(g) == 0 and (Settings.ui_idx < 1 or float(g_low[0]) >= StationKit.MIN_PX_1080 - 0.01))
 	var sel_before: int = ui._sel
 	ui._input(_key_event("menu_down", true))
 	check("E7: inny klawisz przy karcie nic nie robi (wybór %d → %d)" % [sel_before, ui._sel], g.visible and ui._sel == sel_before)

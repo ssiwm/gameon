@@ -424,12 +424,16 @@ class StationScrim extends Control:
 		_band(Rect2(0, 0, size.x, eh), dark, clear, false)
 		_band(Rect2(0, size.y - eh, size.x, eh), clear, dark, false)
 		var card_right := card.get_center().x > size.x * 0.5
+		# STATION_UX_PLAN.md S0 (D4a): pas po stronie karty (od brzegu karty do krawędzi ekranu) ma krycie brzegu na całej wysokości —
+		# dawniej za brzegiem był tylko DIM, więc nad i pod kartą świat był o ok. 55% jaśniejszy niż pas tuż przed nią
 		if card_right:                                            # wolny pas po lewej: ciemno przy lewej krawędzi i przy karcie
 			_band(Rect2(0, 0, ew, size.y), dark, clear, true)
 			_band(Rect2(card.position.x - ew * 0.6, 0, ew * 0.6, size.y), clear, dark, true)
+			draw_rect(Rect2(card.position.x, 0, maxf(0.0, size.x - card.position.x), size.y), dark)
 		else:
 			_band(Rect2(size.x - ew, 0, ew, size.y), clear, dark, true)
 			_band(Rect2(card.end.x, 0, ew * 0.6, size.y), dark, clear, true)
+			draw_rect(Rect2(0, 0, maxf(0.0, card.end.x), size.y), dark)
 
 # ---------------------------------------------------------------- druk na podkładce (SERVICE_WORK_PLAN.md E2)
 
@@ -450,6 +454,38 @@ static func clipboard_box() -> StyleBoxFlat:
 	b.content_margin_top = 14
 	b.content_margin_bottom = 8
 	return b
+
+## STATION_UX_PLAN.md S0 (U3): jeden kursor wiersza na papierze (lista części ławy, pracowni i tokarki, zaopatrzenie, prasa, pirotechnika, zapalnik, szafka, gabloty,
+## czynności konserwacji). Wybrany — plama lampy `PAPER_SEL`, kreska atramentu 3 px z lewej i ramka 1 px `INK` (sama plama miała
+## z papierem 1,12 : 1, kreska ma 5,4 : 1); najechany — plama 0,55 bez ramki; zwykły — pusto. Margines treści jest ten sam we wszystkich
+## stanach (tekst nie skacze przy wyborze): `left` za kreską, `top` / `bottom`.
+const ROW_BAR := 3
+static func row_box(sel: bool, hover: bool, left := 2.0, top := 1.0, bottom := 1.0, right := 0.0) -> StyleBox:
+	return Cursor.box(sel, hover, left, top, bottom, right)
+
+## Kolor tekstu wiersza: wybrany wiersz w przygaszonym atramencie dostaje pełny `INK` (kolory stanu — zysk, koszt, cena — zostają).
+static func row_ink(col: Color, sel: bool) -> Color:
+	return UiTheme.INK if sel and col.is_equal_approx(UiTheme.INK_MUTED) else col
+
+## Kursor wiersza dla klas wewnętrznych (OrderRow) — statyczne funkcje skryptu nie są z nich widoczne.
+class Cursor:
+	static func box(sel: bool, hover: bool, left := 2.0, top := 1.0, bottom := 1.0, right := 0.0) -> StyleBox:
+		var sb: StyleBox
+		if sel or hover:
+			var band := StyleBoxFlat.new()
+			band.bg_color = UiTheme.PAPER_SEL if sel else Color(UiTheme.PAPER_SEL, 0.55)
+			if sel:
+				band.border_color = UiTheme.INK
+				band.set_border_width_all(1)
+				band.border_width_left = ROW_BAR
+			sb = band
+		else:
+			sb = StyleBoxEmpty.new()
+		sb.content_margin_left = float(ROW_BAR) + left
+		sb.content_margin_right = right
+		sb.content_margin_top = top
+		sb.content_margin_bottom = bottom
+		return sb
 
 ## Włókna płyty i metalowy klips u góry — rysowane na panelu karty pod jej treścią (`_card.draw`, workshop_ui.gd).
 static func draw_clipboard(ci: Control) -> void:
@@ -597,10 +633,17 @@ class JobRow extends PanelContainer:
 	## Strzałka „→” nie ma kroju odręcznego — krój zastępczy podnosi linię; każdy wiersz trzyma wysokość linii ze strzałką (karta nie skacze).
 	func _ready() -> void:
 		for l: Label in [value, effect]:
-			var t := l.text
-			l.text = "0% → 0%"
-			l.custom_minimum_size.y = l.get_minimum_size().y
-			l.text = t
+			_fit_arrow(l)
+			# rozmiar fontu zmienia się po zbudowaniu (minimum tekstu kart, STATION_UX_PLAN.md S0) — wysokość liczona na nowo
+			l.theme_changed.connect(_fit_arrow.bind(l), CONNECT_DEFERRED)
+	func _fit_arrow(l: Label) -> void:
+		if not is_instance_valid(l):
+			return
+		var t := l.text
+		l.custom_minimum_size.y = 0.0
+		l.text = "0% → 0%"
+		l.custom_minimum_size.y = l.get_minimum_size().y
+		l.text = t
 	func set_lit(on: bool) -> void:
 		lit = on
 		var b := StyleBoxFlat.new()
@@ -613,6 +656,7 @@ class JobRow extends PanelContainer:
 	func _draw() -> void:
 		if lit:
 			pencil_box(self, size)
+			draw_rect(Rect2(3.0, 4.0, float(ROW_BAR), maxf(0.0, size.y - 8.0)), UiTheme.INK)     # S0 (U3): kreska jak wybrany wiersz kart
 	## Obwódka ołówkiem wybranego elementu kartki: zaokrąglony prostokąt z lekkim drżeniem ręki.
 	static func pencil_box(ci: CanvasItem, size: Vector2) -> void:
 		var pts := PackedVector2Array()
@@ -729,10 +773,11 @@ static func draw_label_line(ci: CanvasItem, anchor: Vector2, to: Vector2, thick 
 	ci.draw_circle(anchor, 2.0 * maxf(1.0, thick), LABEL_PIN)
 
 ## Wymiary bocznej zakładki kartoteki (przed skalą UI) — lista broni ARMS i lista przedmiotów zaopatrzenia ławy (SUPPLY_CLARITY_PLAN.md §2a).
-const TAB_SIZE := Vector2(94, 50)            ## przycisk zakładki; podpis stanu nie dotyka dolnej ramki
-const TAB_ICON := Rect2(14, 4, 76, 22)       ## miniatura (broń, przedmiot)
-const TAB_NAME := Vector2(14, 26)            ## nazwa — atrament 9
-const TAB_STATE := Vector2(14, 37)           ## stan — atrament 7
+## Napisy mają font StationKit.CARD_MIN_PT (11 pt, linia 16 j.; STATION_UX_PLAN.md S0) — wysokość i pozycje liczone pod niego.
+const TAB_SIZE := Vector2(94, 56)            ## przycisk zakładki; podpis stanu nie dotyka dolnej ramki
+const TAB_ICON := Rect2(14, 3, 76, 20)       ## miniatura (broń, przedmiot)
+const TAB_NAME := Vector2(14, 22)            ## nazwa — atrament
+const TAB_STATE := Vector2(14, 37)           ## stan — przygaszony atrament
 
 ## Przycisk jako boczna zakładka kartoteki: tło rysuje SideTab (pod napisami), styl przycisku przezroczysty. Zwraca tło (meta „tab”).
 static func side_tab(b: Button, lit: bool) -> SideTab:
@@ -777,8 +822,11 @@ class OrderRow extends Button:
 		custom_minimum_size = Vector2(0, 19)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+			if on:                                              # STATION_UX_PLAN.md S0 (U3): wybrany jak każdy wiersz kart — kreska i ramka atramentu
+				add_theme_stylebox_override(st, Cursor.box(true, false, 0.0, 0.0, 0.0))
+				continue
 			var b := StyleBoxFlat.new()
-			b.bg_color = UiTheme.PAPER_SEL if on else Color(UiTheme.PAPER_SEL, 0.55 if st == "hover" else 0.0)
+			b.bg_color = Color(UiTheme.PAPER_SEL, 0.55 if st == "hover" else 0.0)
 			b.border_color = Color(UiTheme.PAPER_EDGE, 0.7)
 			b.border_width_bottom = 1
 			add_theme_stylebox_override(st, b)

@@ -6,6 +6,7 @@ extends PanelContainer
 
 const Upgrades := preload("res://scripts/upgrades.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 
 const W := 400.0
 
@@ -68,6 +69,7 @@ func show_card(close_key: String) -> void:
 	_foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_foot.custom_minimum_size.x = W
 	_body.add_child(_foot)
+	StationKit.floor_fonts(self)                           # STATION_UX_PLAN.md S0: karta buduje się po _refresh panelu, więc filtr osobno
 	visible = true
 	reset_size()
 	Profile.mark_seen(Upgrades.GUIDE_KEY)

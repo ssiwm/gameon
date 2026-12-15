@@ -13,6 +13,7 @@ const Char3D := preload("res://scripts/char3d.gd")
 const Ammo := preload("res://scripts/ammo.gd")
 const Actions := preload("res://scripts/actions.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 
 const GUN_DIR := "res://art/char3d/"
 const VIEW_PX := Vector2i(1280, 800)          ## rozdzielczość warstwy z bronią
@@ -158,6 +159,12 @@ func show_weapon(wid: int, gun_key: String, hand: int, lock_text: String, _foot:
 		_idle = 9.0
 	visible = true
 
+## Skala karty zbrojowni w obszarze `area` (jednostki HUD-u): ok. 46% szerokości, ale cała karta wysokości `card_h` mieści się pod
+## StationKit.CARD_TOP (test czytelności liczy z tego samego wzoru — cabinet_test.gd).
+static func card_scale(area: Vector2, card_h: float) -> float:
+	var k := clampf(area.x * 0.46 / ArmoryView.CARD_W, 0.8, 1.4)
+	return minf(k, (area.y - StationKit.CARD_TOP - 16.0) / maxf(1.0, card_h))
+
 func _take_into(slot: int) -> void:
 	if _controller == null or not is_instance_valid(_controller) or _locked:
 		return
@@ -251,10 +258,10 @@ func _process(delta: float) -> void:
 	_blur.size = size
 	if not card.size.is_equal_approx(card.get_combined_minimum_size()):
 		card.reset_size()
-	var k := clampf(size.x * 0.46 / ArmoryView.CARD_W, 0.8, 1.4)
-	k = minf(k, (size.y - 24.0) / maxf(1.0, card.size.y))
+	var k := card_scale(size, card.size.y)
 	card.scale = Vector2.ONE * k
-	card.position = Vector2(roundf(size.x - card.size.x * k - CARD_EDGE + 12.0 * (1.0 - e)), roundf((size.y - card.size.y * k) * 0.5))
+	# STATION_UX_PLAN.md S0 (D3a): góra karty jak przy stanowiskach kryjówki (StationKit.CARD_TOP), nie środek wysokości wg treści
+	card.position = Vector2(roundf(size.x - card.size.x * k - CARD_EDGE + 12.0 * (1.0 - e)), StationKit.CARD_TOP)
 	_view.position = Vector2(0.0, size.y * 0.2)             # środek broni nieco poniżej środka ekranu — na wysokości rąk, nie nad głową
 	_view.size = Vector2(maxf(40.0, card.position.x - 6.0), size.y * 0.74)
 	# lampa: nieregularne migotanie i rzadkie przygaśnięcia

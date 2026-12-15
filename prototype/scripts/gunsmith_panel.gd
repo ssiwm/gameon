@@ -20,7 +20,7 @@ signal foley(key: String, variants: int, vol_db: float, pitch: float)
 
 const CARD_ROW_W := 139.0              ## szerokość wiersza karty ewidencyjnej (karta bez marginesu na suwak)
 const ORDER_ROW_H := 19.0              ## wysokość wiersza zamówienia (Widgets.OrderRow)
-const SLOT_TILE_H := 28.0             ## C4: kafel gniazda — nazwa i zamontowana część w dwóch wierszach
+const SLOT_TILE_H := 34.0             ## C4: kafel gniazda — nazwa i zamontowana część w dwóch wierszach (font 11 pt, STATION_UX_PLAN.md S0)
 const BARS := 4                        ## C3: tyle słupków porównania na karcie; reszta pod [V]
 const ORDER_ROWS := 5                  ## BENCH_CLARITY_PLAN.md C2: tyle wierszy zamówienia bez przewijania; zamówienie nie rośnie ponad treść
 
@@ -118,9 +118,9 @@ class Tally extends Control:
 				draw_line(Vector2(x - 3.0, 12), Vector2(x + 15.0, 4), ink, 1.6)
 			x += 24.0
 		if count > MAX:
-			draw_string(UiTheme.mono_font(), Vector2(x, 13), "+%d" % (count - MAX), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, ink)
+			draw_string(UiTheme.mono_font(), Vector2(x, 13), "+%d" % (count - MAX), HORIZONTAL_ALIGNMENT_LEFT, -1, StationKit.CARD_MIN_PT, ink)
 		if count == 0:
-			draw_string(UiTheme.mono_font(), Vector2(2, 12), "—", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(ink, 0.6))
+			draw_string(UiTheme.mono_font(), Vector2(2, 12), "—", HORIZONTAL_ALIGNMENT_LEFT, -1, StationKit.CARD_MIN_PT, Color(ink, 0.6))
 
 ## Wprawa: pięć kółek, wypełnione do osiągniętego stopnia (fioletowy tusz jak pieczątki).
 class MasteryRings extends Control:
@@ -569,6 +569,7 @@ func _slot_tile(i: int, slot: Dictionary, selected: bool) -> Button:
 	nm.add_theme_font_override("font", UiTheme.heading_font())
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nm.clip_text = true
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS         # S0: długa nazwa gniazda przy 11 pt („1 MAGAZYNEK” + „nowe”) — z wielokropkiem
 	nm.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	head.add_child(nm)
 	var corner := UiTheme.ink(tr("new") if bool(slot.get("new", false)) else "", 7, UiTheme.ACCENT)

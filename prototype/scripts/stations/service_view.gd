@@ -113,7 +113,10 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 		var idle := int(adv["level"]) < 0
 		var al := Widgets.Pen.hand(" " if idle else String(adv["text"]), 11, RED if int(adv["level"]) >= 1 else UiTheme.INK)
 		al.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		al.custom_minimum_size = Vector2(ui.DETAIL_W, 34.0)    # wysokość odbitej pieczątki „SPRAWNA” — stoi w tej linii
+		# wysokość odbitej pieczątki „SPRAWNA” (stoi w tej linii), ale co najmniej dwa wiersze zalecenia: przy minimum tekstu kart
+		# (STATION_UX_PLAN.md S0) węższa kolumna zawija je na dwa i karta brudnej broni była wyższa od czystej
+		var lh := al.get_theme_font("font").get_height(al.get_theme_font_size("font_size")) + float(al.get_theme_constant("line_spacing"))
+		al.custom_minimum_size = Vector2(ui.DETAIL_W, maxf(34.0, ceilf(lh * 2.0)))
 		al.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		al.set_meta("advice", true)
 		ui._d_panel.add_child(al)

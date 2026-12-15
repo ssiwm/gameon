@@ -7,6 +7,7 @@ extends RefCounted
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const ItemIcon := preload("res://scripts/item_icon.gd")
 const Throwables := preload("res://scripts/throwables.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 const PX_PER_M := 16.0                       ## jak w kodeksie: 1 m projektowy = 16 px świata
 
 ## Pasek na pudełku jak oznaczenie czubka pocisku: [kolor pudełka, kolor 1, kolor 2]. Radzieckie oznaczenia: poddźwiękowy — czarny z zielonym,
@@ -140,7 +141,7 @@ class BlastDiagram extends Control:
 	var lines: Array = []                    ## podpisy: [tekst nad zasięgiem, podpis kolegi w środku, podpis kolegi poza]
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(0, 74)
+		custom_minimum_size = Vector2(0, 82)                  # podpisy w StationKit.CARD_MIN_PT (S0): 16 j. u góry i pod ziemią
 	func _figure(x: float, ground: float, col: Color) -> void:
 		draw_circle(Vector2(x, ground - 19.0), 3.0, col)
 		draw_line(Vector2(x, ground - 16.0), Vector2(x, ground - 6.0), col, 3.0)
@@ -148,7 +149,7 @@ class BlastDiagram extends Control:
 		draw_line(Vector2(x, ground - 6.0), Vector2(x + 2.5, ground), col, 2.0)
 	func _draw() -> void:
 		var d: Dictionary = Throwables.KINDS.get(kind, {})
-		var ground := size.y - 12.0
+		var ground := size.y - 16.0
 		var cx := size.x * 0.32
 		var font := UiTheme.mono_font()
 		var reach := 0.0
@@ -164,7 +165,7 @@ class BlastDiagram extends Control:
 				reach = 3.5
 		if reach <= 0.0:
 			return
-		px_m = minf((size.x - cx - 24.0) / (reach + 1.5), (ground - 16.0) / reach)          # 16 px u góry na podpis zasięgu
+		px_m = minf((size.x - cx - 24.0) / (reach + 1.5), (ground - 18.0) / reach)          # 18 j. u góry na podpis zasięgu
 		var rp := reach * px_m
 		var fill := Color(UiTheme.INK_COST, 0.22)
 		var edge := UiTheme.INK_COST
@@ -195,7 +196,7 @@ class BlastDiagram extends Control:
 		draw_line(Vector2(0, ground), Vector2(size.x, ground), UiTheme.INK_MUTED, 1.0)
 		draw_circle(Vector2(cx, ground - 2.0), 2.5, UiTheme.INK)
 		if lines.size() > 0:
-			draw_string(font, Vector2(4.0, 9.0), String(lines[0]), HORIZONTAL_ALIGNMENT_LEFT, size.x - 8.0, 8, UiTheme.INK)
+			draw_string(font, Vector2(4.0, 11.0), String(lines[0]), HORIZONTAL_ALIGNMENT_LEFT, size.x - 8.0, StationKit.CARD_MIN_PT, UiTheme.INK)
 		if kind in ["frag", "charge", "mine"]:
 			var hurt := bool(d.get("ff", kind != "mine"))
 			var near := cx + rp * 0.55
@@ -204,8 +205,8 @@ class BlastDiagram extends Control:
 			_figure(far, ground, UiTheme.INK_MUTED)
 			if lines.size() > 2:
 				# podpisy pod ziemią: kolega w zasięgu — do lewej od sylwetki, poza zasięgiem — do prawej (nie nachodzą na siebie)
-				draw_string(font, Vector2(near - 104.0, ground + 9.0), String(lines[1]), HORIZONTAL_ALIGNMENT_RIGHT, 108.0, 7, UiTheme.INK_COST if hurt else UiTheme.INK_MUTED)
-				draw_string(font, Vector2(far - 4.0, ground + 9.0), String(lines[2]), HORIZONTAL_ALIGNMENT_LEFT, size.x - far, 7, UiTheme.INK_MUTED)
+				draw_string(font, Vector2(near - 134.0, ground + 12.0), String(lines[1]), HORIZONTAL_ALIGNMENT_RIGHT, 138.0, StationKit.CARD_MIN_PT, UiTheme.INK_COST if hurt else UiTheme.INK_MUTED)
+				draw_string(font, Vector2(far - 4.0, ground + 12.0), String(lines[2]), HORIZONTAL_ALIGNMENT_LEFT, size.x - far, StationKit.CARD_MIN_PT, UiTheme.INK_MUTED)
 
 ## Przegroda skrzyni: ciemne wnętrze, krawędź deski (kafle pirotechniki — od PYRO_CLARITY_PLAN.md ukryte, zostają dla kodu odświeżania).
 static func bay_box() -> StyleBoxFlat:

@@ -345,3 +345,96 @@ static func spatial_step(tiles: Array, vis: Array, cur: int, step: int) -> int:
 		var at := vis.find(cur) + signi(step)                 # koniec rzędu: dalej po kolejności (następna półka)
 		best = int(vis[at]) if at >= 0 and at < vis.size() else -1
 	return best
+
+# ---------------------------------------------------------------- czytelność kart (STATION_UX_PLAN.md S0)
+
+## D1a: najmniejszy rozmiar tekstu karty stanowiska w punktach motywu. Z LARGE przy 1280 × 800 daje ok. 12 px wysokości fontu na ekranie
+## (wielka litera ok. 9 px, próg Steam Deck Verified), z NORMAL przy 1920 × 1080 — ok. 15 px. Dawniej wiersze miały 7–10 pt (6 px litery).
+const CARD_MIN_PT := 11
+## D3a: góra karty z boku stanowiska (jednostki HUD-u) — ta sama na każdym stanowisku, przy gablocie i w szafie strzelnicy; w dół rośnie
+## tylko długość karty. Dawniej karta stała na środku wysokości wg treści: od 1% (ława) do 28% (szlifierka) wysokości ekranu.
+const CARD_TOP := 8.0
+## Próg testu: najmniejszy tekst karty w px ekranu (wysokość fontu) przy 1280 × 800 z LARGE i przy 1920 × 1080 z NORMAL (§2 planu).
+const MIN_PX_DECK := 12.0
+const MIN_PX_1080 := 15.0
+const _RICH_KEYS := ["normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size", "mono_font_size"]
+
+## Kontrolka z tekstem i nazwy jej rozmiarów fontu w motywie ([] — bez tekstu).
+static func _font_keys(c: Control) -> Array:
+	if c is RichTextLabel:
+		return _RICH_KEYS
+	if c is Label or c is Button or c is LinkButton or c is LineEdit:
+		return ["font_size"]
+	return []
+
+## D2a: jeden filtr po zbudowaniu karty — każdy rozmiar fontu kontrolki pod `root` mniejszy niż `min_pt` (nadpisanie albo domyślny z motywu)
+## podnosi do `min_pt`. Nowe kontrolki kart dostają minimum same, bez pilnowania ok. 130 literałów 7–10 pt. Zwraca liczbę podniesionych
+## rozmiarów (test wypisuje ją, żeby nowe karty nie budowały się z założeniem 8 pt).
+static func floor_fonts(root: Node, min_pt := CARD_MIN_PT) -> int:
+	if root == null:
+		return 0
+	var raised := 0
+	var nodes: Array = [root] + root.find_children("*", "Control", true, false)
+	for n in nodes:
+		var c := n as Control
+		if c == null:
+			continue
+		for key in _font_keys(c):
+			if c.get_theme_font_size(key) < min_pt:
+				c.add_theme_font_size_override(key, min_pt)
+				raised += 1
+	return raised
+
+## Widoczny tekst kontrolki (pusty — nic nie rysuje).
+static func _shown_text(c: Control) -> String:
+	if c is RichTextLabel:
+		return (c as RichTextLabel).get_parsed_text().strip_edges()
+	if c is Label:
+		return (c as Label).text.strip_edges()
+	if c is Button:
+		return (c as Button).text.strip_edges()
+	if c is LinkButton:
+		return (c as LinkButton).text.strip_edges()
+	if c is LineEdit:
+		return ((c as LineEdit).text if (c as LineEdit).text != "" else (c as LineEdit).placeholder_text).strip_edges()
+	return ""
+
+## Najmniejszy widoczny tekst pod `root` w px ekranu okna `win`: rozmiar fontu × skala kontrolki na płótnie (HUD, karta, warstwa
+## CanvasLayer) × skala rozciągania `canvas_items` / `keep` (min(win.x / 640, win.y / 360)). Liczone z drzewa, bez renderu — działa headless
+## i dla okna, którego nie ma. Bez get_global_transform_with_canvas: na płótnie głównym zawiera ono już rozciągnięcie bieżącego okna
+## (headless 1280 × 720 → × 2), pod CanvasLayer nie — liczyłoby się raz podwójnie, raz wcale. [px, „klasa «tekst» (pt × skala)”];
+## [INF, ""] — brak tekstu.
+static func smallest_text(root: Control, win: Vector2i) -> Array:
+	var base := Vector2(float(ProjectSettings.get_setting("display/window/size/viewport_width", 640)),
+		float(ProjectSettings.get_setting("display/window/size/viewport_height", 360)))
+	var stretch := minf(float(win.x) / base.x, float(win.y) / base.y)
+	var best := INF
+	var who := ""
+	if root == null:
+		return [best, who]
+	var nodes: Array = [root] + root.find_children("*", "Control", true, false)
+	for n in nodes:
+		var c := n as Control
+		if c == null or not c.is_visible_in_tree() or c.size.x <= 0.0 or c.modulate.a <= 0.01:
+			continue
+		var keys := _font_keys(c)
+		if keys.is_empty():
+			continue
+		var txt := _shown_text(c)
+		if txt == "":
+			continue
+		var pt := c.get_theme_font_size(String(keys[0]))
+		if c is RichTextLabel and (c as RichTextLabel).text.contains("[b]"):
+			pt = mini(pt, c.get_theme_font_size("bold_font_size"))
+		var k := absf(c.get_global_transform().get_scale().y)
+		var layer := c.get_canvas_layer_node()
+		if layer != null:
+			k *= absf(layer.transform.get_scale().y)
+		var px := float(pt) * k * stretch
+		if px < best:
+			best = px
+			who = "%s «%s» (%d pt × %.3f)" % [c.get_class(), txt.left(24), pt, k]
+	return [best, who]
+
+static func min_screen_px(root: Control, win: Vector2i) -> float:
+	return float(smallest_text(root, win)[0])

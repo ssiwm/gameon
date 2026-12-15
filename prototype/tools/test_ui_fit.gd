@@ -50,6 +50,17 @@ func run(host: Node) -> int:
 		_fail("grafika pierwszego startu: zintegrowana %s, osobna %s" % [igpu, dgpu])
 	else:
 		print("[UI-FIT] PASS  grafika pierwszego startu: zintegrowana karta MEDIUM 75%, osobna HIGH 100%")
+	# pierwszy start: rozmiar interfejsu z wysokości ekranu (STATION_UX_PLAN.md S0, D1a) — do 900 px (Steam Deck 800, laptop 768) LARGE,
+	# wyżej i nieznany ekran NORMAL; zapisany wybór gracza zawsze wygrywa (też NORMAL na małym ekranie), indeks spoza listy przycięty
+	var ui_bad: Array = []
+	for case in [[800, -1, 2], [768, -1, 2], [900, -1, 2], [1080, -1, 1], [2160, -1, 1], [0, -1, 1], [800, 1, 1], [1080, 2, 2], [800, 0, 0], [800, 9, 2]]:
+		var got_ui: int = Settings.first_run_ui(int(case[0]), int(case[1]))
+		if got_ui != int(case[2]):
+			ui_bad.append("ekran %d, zapis %d → %s (oczekiwano %s)" % [case[0], case[1], Settings.UI_NAMES[got_ui], Settings.UI_NAMES[int(case[2])]])
+	if not ui_bad.is_empty():
+		_fail("rozmiar interfejsu pierwszego startu: " + "; ".join(ui_bad))
+	else:
+		print("[UI-FIT] PASS  rozmiar interfejsu pierwszego startu: ekran ≤ %d px LARGE, wyższy i nieznany NORMAL, zapisany wybór wygrywa" % Settings.FIRST_RUN_UI_MAX_H)
 	# nowy gracz: obsługa CLASSIC i bez zacięć (GDD §16.0a)
 	if Settings.REALISTIC_DEFAULT or Settings.RELIABILITY_NAMES[Settings.RELIABILITY_DEFAULT] != "OFF":
 		_fail("domyślna obsługa broni nowego gracza nie jest CLASSIC + OFF")

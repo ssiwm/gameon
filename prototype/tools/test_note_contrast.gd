@@ -59,5 +59,14 @@ func _init() -> void:
 		["atrament na zakładce", NotePalette.STATION_INK, NotePalette.STATION_TAB, MIN_TEXT], ["atrament na żółtej kartce", NotePalette.STATION_INK, NotePalette.STATION_STICKY, MIN_TEXT]]:
 		_check("druk: %s %.1f:1 >= %.1f" % [pen[0], _ratio(pen[1], pen[2]), pen[3]], _ratio(pen[1], pen[2]) >= pen[3])
 	_check("druk: luminancja żółtej kartki %.2f <= %.2f" % [_lum(NotePalette.STATION_STICKY), MAX_BG_LUMINANCE], _lum(NotePalette.STATION_STICKY) <= MAX_BG_LUMINANCE)
+	# kursor wiersza kart (STATION_UX_PLAN.md S0, U3): sama plama lampy ginie na papierze (WCAG 1.4.11 / 2.4.13 — wskaźnik >= 3:1), więc wybrany
+	# wiersz ma kreskę atramentu z lewej i ramkę; ten sam styl na każdej liście (Widgets.row_box — budowę stylu sprawdza --workshoptest,
+	# bo station_widgets.gd potrzebuje autoloadów, których skrypt -s nie ma)
+	var paper := NotePalette.STATION_PAPER
+	var lamp := NotePalette.STATION_PAPER_SEL
+	_check("kursor: sama plama lampy na papierze %.2f:1 < %.1f (potrzebna kreska)" % [_ratio(lamp, paper), MIN_LARGE], _ratio(lamp, paper) < MIN_LARGE)
+	var ink := NotePalette.STATION_INK
+	_check("kursor: kreska atramentu na plamie %.1f:1 i na papierze %.1f:1 >= %.1f" % [_ratio(ink, lamp), _ratio(ink, paper), MIN_LARGE],
+		_ratio(ink, lamp) >= MIN_LARGE and _ratio(ink, paper) >= MIN_LARGE)
 	print("PASS" if _fails == 0 else "FAIL (%d)" % _fails)
 	quit(0 if _fails == 0 else 1)

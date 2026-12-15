@@ -17,6 +17,7 @@ const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 const InteractMark := preload("res://scripts/interact_mark.gd")
 
 const POS := Vector3(-2.78, 0.0, -1.55)       ## środek podstawy szafy (przy lewej ścianie, przed ławą — widać ją po obrocie w lewo)
@@ -228,6 +229,12 @@ func _build_ui() -> void:
 	card.tab_picked.connect(_on_tab)
 	card.take_picked.connect(_on_take)
 
+## Skala karty szafy w obszarze `area` (jednostki karty): jak gablota, ale nad pasem ikon wyposażenia HUD (HUD_FOOT) i pod
+## StationKit.CARD_TOP (test czytelności liczy z tego samego wzoru — range_test.gd).
+static func card_scale(area: Vector2, card_h: float) -> float:
+	var k := clampf(area.x * 0.46 / ArmoryView.CARD_W, 0.8, 1.4)
+	return minf(k, (area.y - StationKit.CARD_TOP - 16.0 - HUD_FOOT) / maxf(1.0, card_h))
+
 ## Karta znika od razu (wyjście ze strzelnicy — range_view.release; `tick` już wtedy nie biegnie).
 func hide_ui() -> void:
 	_ui.visible = false
@@ -399,11 +406,10 @@ func tick(delta := 1.0 / 60.0) -> void:
 	if not card.size.is_equal_approx(card.get_combined_minimum_size()):
 		card.reset_size()
 	var e := smoothstep(0.0, 1.0, amount)
-	var k := clampf(_ui.size.x * 0.46 / ArmoryView.CARD_W, 0.8, 1.4)
-	var room := _ui.size.y - 24.0 - HUD_FOOT
-	k = minf(k, room / maxf(1.0, card.size.y))
+	var k := card_scale(_ui.size, card.size.y)
 	card.scale = Vector2.ONE * k
-	card.position = Vector2(roundf(_ui.size.x - card.size.x * k - CARD_EDGE + 12.0 * (1.0 - e)), roundf(12.0 + (room - card.size.y * k) * 0.5))
+	# STATION_UX_PLAN.md S0 (D3a): góra karty jak przy stanowiskach kryjówki i gablotach
+	card.position = Vector2(roundf(_ui.size.x - card.size.x * k - CARD_EDGE + 12.0 * (1.0 - e)), StationKit.CARD_TOP)
 	card.modulate.a = e
 
 ## Półka z filcem: wysuwa się spod kolb w zakładce CZĘŚCI; broń na niej z częściami z karty (przebudowa przy zmianie części).
