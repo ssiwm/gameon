@@ -7,6 +7,8 @@ zmniejsza tekstury do --tex px i eksportuje GLB. --surface-weights: przelicza wa
 Wołek i Rzeźnik używają --hero: enemy_hero_mesh.py odtwarza powierzchnię, UV i PBR z pełnego źródła zamiast samej decymacji.
 Skala zostaje natywna (pozy w `enemy3d.gd` używają stałych z tego samego modelu, co wypiek 2D w `concept/monster_tripo_bake.py`); wysokość
 dopasowuje gra w czasie działania. --uvkeep: decymacja respektuje granice wysp UV (modele z TRELLIS-a; wymaga większej liczby trójkątów). --anim: zachowuje animacje z pliku (Trzosek — klipy wilka Quaterniusa przeniesione `retarget_quad.py`).
+--clean (`CLEAN`, ENEMY_POLISH_PLAN.md E8): usuwa oderwane fragmenty i przenosi normalne narożników z pełnej siatki źródła po scaleniu i Decimate.
+Po przebudowie (i krokach `rig_*.py`) AO w ORM i formaty tekstur Wołka dokłada `bake_enemy_ao.py` (ENEMY_POLISH_PLAN.md E6), potem cykl importu.
 """
 import glob
 import math
@@ -25,9 +27,12 @@ OUT = os.path.join(ROOT, "prototype", "art", "enemy3d")
 # `concept/static_tripo_bake.py`: obrót ROT_Z, postawienie na podłodze (z = 0) i wyśrodkowanie w x, y.
 UVKEEP = {"kaplan", "rzeznik", "zerca", "slepiec", "podsluchacz", "stalker", "nest"}         ## rodzaje z atlasem z TRELLIS-a lub Meshy: decymacja z `--uvkeep`
 # rodzaje z wtórnym ruchem (`rig_secondary.py`): wynik idzie do art_src/enemies_f4/<rodzaj>_base.glb, a łańcuchy dokłada rig_secondary.py
-SECONDARY = {"kaplan", "rzeznik"}
+SECONDARY = {"kaplan", "rzeznik", "stalker", "podsluchacz", "slepiec"}   # E7: włosy i przepaska Stalkera, uszy, łachman Ślepca
 SURFACE_WEIGHTS: set = set()                ## (Rzeźnik v1 z TRELLIS-a; v2 ma wagi z `rig_trellis.py`)
 HERO = {"wolek"}
+# stare siatki Tripo (ENEMY_POLISH_PLAN.md E8): zbudowane przed `weld_seams`, więc Decimate rozcinał je na wyspach UV (5–11 tys. otwartych
+# krawędzi, szczeliny w skórze Skoczka). Teraz bez oderwanych fragmentów (`drop_fragments`) i z normalnymi źródła (`transfer_normals`)
+CLEAN = {"skoczek", "vein", "leech"}
 
 KINDS = {
     "wolek": ("wolek_01_rig.glb", False, None, 40000, 2048),
@@ -59,7 +64,7 @@ KINDS = {
 def run_in_blender():
     import bpy
     sys.path.insert(0, HERE)
-    from enemy_mesh_repair import normalize_weights, skin_by_surface_distance, weld_seams
+    from enemy_mesh_repair import drop_fragments, normalize_weights, skin_by_surface_distance, transfer_normals, weld_seams
 
     argv = sys.argv[sys.argv.index("--") + 1:]
     src, dst = argv[0], argv[1]
@@ -68,6 +73,7 @@ def run_in_blender():
     anim = "--anim" in argv
     uvkeep = "--uvkeep" in argv
     surface_weights = "--surface-weights" in argv
+    clean = "--clean" in argv
     rot = next((float(a.split("=")[1]) for a in argv if a.startswith("--rot=")), None)      # model statyczny: obrót wokół pionu (°)
     if "--hero" in argv:
         from enemy_hero_mesh import prepare
@@ -88,6 +94,15 @@ def run_in_blender():
             if o is not body:
                 bpy.data.objects.remove(o, do_unlink=True)
     bpy.context.view_layer.objects.active = body
+
+    source = None
+    if clean:
+        drop_fragments(body)
+        # kopia pełnej siatki z normalnymi z pliku (przed scaleniem): z niej `transfer_normals` po Decimate
+        source = body.copy()
+        source.data = body.data.copy()
+        source.modifiers.clear()
+        bpy.context.scene.collection.objects.link(source)
 
     # Osobne indeksy UV nie są osobnymi kawałkami ciała. Bez scalenia Decimate
     # otwiera tysiące szczelin; UV nadal żyją osobno na narożnikach ścian.
@@ -132,6 +147,9 @@ def run_in_blender():
     else:
         reduce_mesh(body, faces)
     body.data.validate()
+    if source is not None:
+        transfer_normals(body, source)
+        bpy.data.objects.remove(source, do_unlink=True)
     if body.vertex_groups:
         normalize_weights(body)
     print("FACES", len(body.data.polygons))
@@ -186,6 +204,8 @@ def main():
             cmd.append("--surface-weights")
         if k in HERO:
             cmd.append("--hero")
+        if k in CLEAN:
+            cmd.append("--clean")
         if rot is not None:
             cmd.append("--rot=%s" % rot)
         print(">>", k)

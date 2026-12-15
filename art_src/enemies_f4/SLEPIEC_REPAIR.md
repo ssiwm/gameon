@@ -22,7 +22,11 @@ blender -b --factory-startup -P prototype/tools/rig_trellis.py -- art_src/enemie
   --face=-y --preset=humanoid --joints=art_src/enemies_f4/slepiec_meshy_rig.glb --claws --images=AUTO
 ```
 
-  Potem `python prototype/tools/prep_enemy3d.py --only=slepiec` (30k trójkątów, tekstury 2048 px); w Godocie import,
-  `tools/tex_vram.py` i znów import.
+  Potem `python prototype/tools/prep_enemy3d.py --only=slepiec` (30k trójkątów, tekstury 2048 px). Od 1.7.862
+  (ENEMY_POLISH_PLAN.md E7) prep zapisuje model bez łańcuchów do `slepiec_base.glb` i sam uruchamia `rig_secondary.py slepiec`:
+  łachman na barkach (dół płachty na plecach i boczne płaty, maska z nasycenia tekstury) na pięciu łańcuchach `rag_<i>` od Spine2.
+  Tył ramion pod bocznymi płatami ma auto-wagi rąk — pozycja należy w całości do ręki albo do łachmana (przeważa), bez mieszanki,
+  która rozciągałaby skórę przy uniesionej ręce. Potem `python prototype/tools/bake_enemy_ao.py --only=slepiec` (AO w ORM, E6),
+  w Godocie import, `tools/tex_vram.py` i znów import.
 
 Model stoi prosto (stary miał garb w siatce) — garb i przysiad daje profil `hunch` / `crouch` w `enemy3d.gd` SPEC.

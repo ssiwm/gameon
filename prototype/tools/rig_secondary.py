@@ -1,10 +1,11 @@
 """Wtórny ruch wrogów (ANIM_QUALITY_PLAN.md A6b): dokłada do gotowego modelu łańcuchy kości dla luźnych części i przelicza ich wagi.
 Kości łańcuchów prowadzi w grze SpringBoneSimulator3D (`enemy3d.gd`, SPEC `springs`) — sam widok.
 
-    blender -b --factory-startup -P prototype/tools/rig_secondary.py -- kaplan|rzeznik [--preview=PREFIX]
+    blender -b --factory-startup -P prototype/tools/rig_secondary.py -- kaplan|rzeznik|stalker|podsluchacz|slepiec [--preview=PREFIX] [--src=GLB] [--dst=GLB]
 
 Źródło: `art_src/enemies_f4/<rodzaj>_base.glb` — model po `prep_enemy3d.py` bez łańcuchów (prep zapisuje go tam sam dla rodzajów z `SECONDARY`
-i potem uruchamia ten skrypt). Wynik: `prototype/art/enemy3d/<rodzaj>.glb`.
+i potem uruchamia ten skrypt). Wynik: `prototype/art/enemy3d/<rodzaj>.glb`; `--src` / `--dst` podmieniają ścieżki (próby poza repo).
+Po przebudowie AO w ORM dokłada `bake_enemy_ao.py` (ENEMY_POLISH_PLAN.md E6), potem cykl importu.
 
 Rodzaje łańcuchów:
 - `hang` (przedmiot na sznurku: czaszka, kość) — wierzchołki w elipsoidzie przedmiotu przechodzą na kości łańcucha, brzeg elipsoidy miękko
@@ -15,10 +16,19 @@ Rodzaje łańcuchów:
   w `arc_fade`, a `min_x` bierze tylko wierzchołki przed biodrem (fartuch Rzeźnika v2: 5 łańcuchów z przodu, plecy zostają przy ciele);
 - `hem` (dół szaty przy nodze) — łańcuch wisi z bioder; wierzchołki szaty tej nogi (dalej od osi goleni niż `leg_r`) poniżej `top`
   oddają mu część wagi (`share`) rosnącą ku dołowi, a reszta zostaje przy nodze — szata częściowo idzie z krokiem, a częściowo wisi
-  i się kołysze. Łańcuch jako dziecko uda dostawał każde szarpnięcie IK nogi (wahania do 60° w trzy klatki).
+  i się kołysze. Łańcuch jako dziecko uda dostawał każde szarpnięcie IK nogi (wahania do 60° w trzy klatki);
+- `strands` (pasma: włosy, uszy, łachmany; ENEMY_POLISH_PLAN.md E7) — kilka łańcuchów `<name>_<i>` od kości `parent` wzdłuż łamanych
+  `strands`. Wierzchołki z maski `mask` (obrys pleców z boku, pasy x/y/z, kolor tekstury, odległość od kości rąk) przechodzą na pasmo
+  z udziałem rosnącym wzdłuż niego od `ramp[0]` do `ramp[1]` m drogi od korzenia; między pasma dzieli je odległość (najbliższe przeważa),
+  między kości — położenie rzutu na pasmo. Siatki Meshy to jedna zamknięta powłoka (włosy, płaty uszu i łachmany wyrastają ze skóry),
+  więc udział jest wygładzany po krawędziach siatki (`smooth` przebiegów) — bez twardego brzegu, który rwałby skórę przy wahnięciu.
+  `strip_arms`: auto-wagi `rig_trellis.py` dały włosom Stalkera ok. 50% wag rąk, a uszom Podsłuchacza 15–20% wag barków (szły za
+  uniesionymi rękami) — w wierzchołkach pasma wagi rąk przechodzą na pozostałe kości; skóra rąk (bliżej kości rąk niż `mask.arm_r`) nie
+  należy do pasma. Pozycja, której zostaje i ręka, i pasmo, idzie w całości do przeważającego (żaden wierzchołek łańcucha nie ma wag rąk).
 
 Współrzędne: układ modelu z gry (Blender po imporcie glTF): +X przód, +Y lewa strona postaci, +Z w górę, metry.
-`--preview=PREFIX`: rendery kontrolne wag (spoczynek i łańcuchy odchylone o 35°) — PREFIX_rest.png, PREFIX_swing.png.
+`--preview=PREFIX`: rendery kontrolne wag (spoczynek i łańcuchy odchylone o 35°) — PREFIX_rest.png, PREFIX_swing.png (z pasmami
+także widok z tyłu: PREFIX_rest_back.png, PREFIX_swing_back.png).
 """
 import math
 import os
@@ -59,6 +69,41 @@ CHAINS = {
         {"kind": "skirt", "name": "apron", "parent": "mixamorig:Hips", "count": 5, "arc": (-0.9, 0.9), "levels": (0.74, 0.56, 0.36),
          "top": 0.78, "full": 0.56, "share": 1.0, "leg_r": (0.09, 0.13), "min_x": 0.10},
     ],
+    # Stalker v2 (Meshy, 1,8 m po `prep_enemy3d.py`): włosy spadają z tyłu głowy płatem za plecami do z ≈ 0,5 (x −0,10 przy karku,
+    # −0,20 na dole, |y| < 0,12), przepaska wokół bioder od z ≈ 1,1 do 0,6 (z przodu ciemny płat, z tyłu i po bokach jasne strzępy).
+    "stalker": [
+        # trzy pasma od kości głowy przez środek płata włosów (rzut z boku); obrys pleców `back` odcina skórę pleców, pośladków i ud,
+        # `v_max` — jasne strzępy przepaski za włosami (V 0,37–0,49, włosy i skóra < 0,3)
+        {"kind": "strands", "name": "hair", "parent": "mixamorig:Head", "ramp": (0.03, 0.22), "share": 1.0, "smooth": 3, "strip_arms": True,
+         "strands": [[(-0.10, 0.065, 1.62), (-0.145, 0.07, 1.35), (-0.17, 0.055, 1.05), (-0.185, 0.035, 0.75)],
+                     [(-0.10, 0.0, 1.62), (-0.145, 0.0, 1.35), (-0.17, 0.0, 1.05), (-0.185, 0.0, 0.75)],
+                     [(-0.10, -0.065, 1.62), (-0.145, -0.07, 1.35), (-0.17, -0.055, 1.05), (-0.185, -0.035, 0.75)]],
+         "mask": {"back": [(0.45, 0.6, 0.9, 1.1, 1.3, 1.45, 1.6, 1.7), (-0.15, -0.15, -0.145, -0.12, -0.11, -0.11, -0.10, -0.10)],
+                  "z": (0.45, 1.66), "abs_y": (0.0, 0.17), "v_max": 0.3, "arm_r": 0.04}},
+        # przepaska: pierścień 6 łańcuchów z bioder jak dół szaty Kapłana; uda Stalkera są cienkie (promień ok. 0,045 m), a pod przepaską
+        # (strzępy do z ≈ 0,58) `min_z` zostawia łydki przy nogach
+        {"kind": "skirt", "name": "cloth", "parent": "mixamorig:Hips", "count": 6, "levels": (1.0, 0.84, 0.68), "top": 1.02, "full": 0.88,
+         "share": 1.0, "leg_r": (0.05, 0.075), "min_z": 0.55},
+    ],
+    # Podsłuchacz v2 (Meshy, 1,8 m): uszy jak skrzydła nietoperza — płaty od boków czaszki (|y| ≈ 0,11, z 1,6) do czubków
+    # (|y| ≈ 0,5, z 1,77), nieco za głową (x −0,2…−0,02)
+    "podsluchacz": [
+        {"kind": "strands", "name": "ear", "parent": "mixamorig:Head", "ramp": (0.01, 0.10), "share": 1.0, "smooth": 2, "strip_arms": True,
+         "strands": [[(-0.06, 0.115, 1.60), (-0.11, 0.29, 1.69), (-0.17, 0.47, 1.76)],
+                     [(-0.06, -0.115, 1.60), (-0.11, -0.29, 1.69), (-0.17, -0.47, 1.76)]],
+         "mask": {"z": (1.5, 2.0), "abs_y": (0.125, 1.0), "arm_r": 0.04}},
+    ],
+    # Ślepiec v2 (Meshy, 1,8 m): łachman na barkach — płachta na plecach od z ≈ 1,45 do poszarpanego brzegu przy 1,12 i płaty po bokach
+    # (|y| ≈ 0,2). Tkanina ma nasycenie < 0,3, skóra ok. 0,5; przepaska (ta sama tkanina) leży niżej (z < 1,05).
+    "slepiec": [
+        {"kind": "strands", "name": "rag", "parent": "mixamorig:Spine2", "ramp": (0.06, 0.20), "share": 1.0, "smooth": 3, "strip_arms": True,
+         "strands": [[(-0.05, 0.20, 1.44), (-0.06, 0.21, 1.28), (-0.06, 0.21, 1.12)],
+                     [(-0.10, 0.10, 1.44), (-0.12, 0.10, 1.28), (-0.125, 0.10, 1.12)],
+                     [(-0.10, 0.0, 1.44), (-0.125, 0.0, 1.28), (-0.13, 0.0, 1.12)],
+                     [(-0.10, -0.10, 1.44), (-0.12, -0.10, 1.28), (-0.125, -0.10, 1.12)],
+                     [(-0.05, -0.20, 1.44), (-0.06, -0.21, 1.28), (-0.06, -0.21, 1.12)]],
+         "mask": {"z": (1.07, 1.50), "x": (-1.0, 0.02), "s_max": 0.3, "arm_r": 0.05}},
+    ],
 }
 
 
@@ -75,9 +120,171 @@ def smoothstep(a, b, x):
 
 
 def bone_names(chain):
-    if chain["kind"] == "skirt":
+    if "subs" in chain:
         return [n for sub in chain["subs"] for n in bone_names(sub)]
     return ["%s_%d" % (chain["name"], i + 1) for i in range(len(chain["points"]) - 1)]
+
+
+def parts_of(chains):
+    """Pojedyncze łańcuchy (pierścień `skirt` i pasma `strands` rozpisane na łańcuchy)."""
+    return [sub for c in chains for sub in c.get("subs", [c])]
+
+
+def expand_strands(ch):
+    """Pasma `<name>_<i>` (i od 1) z listy łamanych `strands`."""
+    ch["subs"] = [{"kind": "strand_part", "name": "%s_%d" % (ch["name"], i + 1), "parent": ch["parent"], "points": list(p)}
+                  for i, p in enumerate(ch["strands"])]
+
+
+def polyline(pts, line):
+    """Odległość punktów (N×3) od łamanej i droga rzutu od jej początku (m)."""
+    best = np.full(len(pts), np.inf)
+    s = np.zeros(len(pts))
+    run = 0.0
+    for a, b in zip(line[:-1], line[1:]):
+        a = np.array(a)
+        b = np.array(b)
+        d, t = seg_dist(pts, a, b)
+        length = float(np.linalg.norm(b - a))
+        closer = d < best
+        best = np.where(closer, d, best)
+        s = np.where(closer, run + t * length, s)
+        run += length
+    return best, s
+
+
+def along(s, line):
+    """Podział wagi między kości pasma po drodze rzutu `s`: liniowo między środkami odcinków, przed pierwszym i za ostatnim — cały."""
+    lengths = [float(np.linalg.norm(np.array(b) - np.array(a))) for a, b in zip(line[:-1], line[1:])]
+    starts = np.concatenate([[0.0], np.cumsum(lengths)[:-1]])
+    mids = starts + np.array(lengths) * 0.5
+    out = []
+    for k in range(len(lengths)):
+        w = np.zeros(len(s))
+        if k == 0:
+            w = np.where(s <= mids[0], 1.0, w)
+        if k == len(lengths) - 1:
+            w = np.where(s >= mids[-1], 1.0, w)
+        if k > 0:
+            u = np.clip((s - mids[k - 1]) / (mids[k] - mids[k - 1]), 0.0, 1.0)
+            w = np.where((s > mids[k - 1]) & (s < mids[k]), u, w)
+        if k < len(lengths) - 1:
+            u = np.clip((s - mids[k]) / (mids[k + 1] - mids[k]), 0.0, 1.0)
+            w = np.where((s >= mids[k]) & (s < mids[k + 1]), 1.0 - u, w)
+        out.append(w)
+    return out
+
+
+def vertex_rgb(body):
+    """Kolor tekstury koloru bazowego w UV wierzchołka (pierwsza pętla) — 0..1, N×3."""
+    me = body.data
+    uv = np.zeros((len(me.vertices), 2))
+    data = me.uv_layers.active.data
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            uv[me.loops[li].vertex_index] = data[li].uv[:]
+    img = None
+    for node in me.materials[0].node_tree.nodes:
+        if node.type == "BSDF_PRINCIPLED" and node.inputs["Base Color"].links:
+            src = node.inputs["Base Color"].links[0].from_node
+            while src.type != "TEX_IMAGE":
+                linked = [i for i in src.inputs if i.links]
+                if not linked:
+                    break
+                src = linked[0].links[0].from_node
+            img = src.image if src.type == "TEX_IMAGE" else None
+    if img is None:
+        raise RuntimeError("brak tekstury koloru bazowego (maska `strands` z kolorem)")
+    w, h = img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(h, w, 4)
+    ix = np.clip((uv[:, 0] % 1.0) * w, 0, w - 1).astype(int)
+    iy = np.clip((uv[:, 1] % 1.0) * h, 0, h - 1).astype(int)
+    return px[iy, ix, :3].astype(float)
+
+
+def strand_mask(spec, pts, body, arm):
+    """Maska wierzchołków pasma (0/1): obrys `back` (x poniżej granicy pleców w rzucie z boku), pasy `x`, `z`, `abs_y`, kolor `v_max`
+    (jasność), `s_max` (nasycenie), `arm_r` (skóra rąk — bliżej kości ramion, przedramion i dłoni)."""
+    m = np.ones(len(pts), dtype=bool)
+    if "back" in spec:
+        m &= pts[:, 0] < np.interp(pts[:, 2], spec["back"][0], spec["back"][1])
+    for key, col in (("x", 0), ("z", 2)):
+        if key in spec:
+            m &= (pts[:, col] >= spec[key][0]) & (pts[:, col] <= spec[key][1])
+    if "abs_y" in spec:
+        m &= (np.abs(pts[:, 1]) >= spec["abs_y"][0]) & (np.abs(pts[:, 1]) <= spec["abs_y"][1])
+    if "v_max" in spec or "s_max" in spec:
+        rgb = vertex_rgb(body)
+        v = rgb.max(axis=1)
+        if "v_max" in spec:
+            m &= v <= spec["v_max"]
+        if "s_max" in spec:
+            m &= (v - rgb.min(axis=1)) / np.maximum(v, 1e-4) <= spec["s_max"]
+    if "arm_r" in spec:
+        m &= arm_distance(pts, arm) > spec["arm_r"]
+    return m.astype(float)
+
+
+def arm_distance(pts, arm):
+    """Odległość od najbliższej kości ramienia, przedramienia i dłoni."""
+    d = np.full(len(pts), np.inf)
+    for side in ("Left", "Right"):
+        for b in ("Arm", "ForeArm", "Hand"):
+            bone = arm.data.bones["mixamorig:%s%s" % (side, b)]
+            a = np.array((arm.matrix_world @ bone.head_local)[:])
+            e = np.array((arm.matrix_world @ bone.tail_local)[:])
+            d = np.minimum(d, seg_dist(pts, a, e)[0])
+    return d
+
+
+def strand_parts(ch, pts, body, arm, me, pid):
+    """Udziały kości pasm `strands` (kolejność jak `bone_names`) i maska poza skórą rąk (1 — wolno przepiąć)."""
+    mask = strand_mask(ch["mask"], pts, body, arm)
+    near = [polyline(pts, sub["points"]) for sub in ch["subs"]]
+    d = np.array([q[0] for q in near])
+    inv = 1.0 / (d + 0.01) ** 4                       # najbliższe pasmo przeważa, między pasmami miękko
+    frac = inv / inv.sum(axis=0)
+    parts = []
+    for j, sub in enumerate(ch["subs"]):
+        s = near[j][1]
+        tj = ch["share"] * mask * frac[j] * smoothstep(ch["ramp"][0], ch["ramp"][1], s)
+        parts += [tj * bw for bw in along(s, sub["points"])]
+    parts = smooth_parts(parts, me, pid, ch.get("smooth", 0))
+    skin = (arm_distance(pts, arm) > ch["mask"]["arm_r"]).astype(float) if "arm_r" in ch["mask"] else np.ones(len(pts))
+    return [part * skin for part in parts], skin
+
+
+def weld(pts):
+    """Wierzchołki w tym samym miejscu (rozcięte na szwach UV przy imporcie glTF): id miejsca na wierzchołek. Wagi łańcuchów muszą być
+    w nich równe, inaczej szew pęka przy wahnięciu."""
+    _, pid = np.unique(np.round(pts, 5), axis=0, return_inverse=True)
+    return pid.ravel()
+
+
+def smooth_parts(parts, me, pid, rounds):
+    """Wygładzenie udziałów łańcuchów po krawędziach siatki (miejsca `pid` sklejone, więc kopie wierzchołka na szwie dostają średnią):
+    każdy przebieg miesza wartość ze średnią sąsiadów."""
+    n_pid = int(pid.max()) + 1
+    e = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get("vertices", e)
+    e = pid[e.reshape(-1, 2)]
+    e = e[e[:, 0] != e[:, 1]]
+    deg = np.zeros(n_pid)
+    np.add.at(deg, e[:, 0], 1.0)
+    np.add.at(deg, e[:, 1], 1.0)
+    cnt = np.bincount(pid, minlength=n_pid).astype(float)
+    out = []
+    for part in parts:
+        v = np.bincount(pid, weights=part, minlength=n_pid) / np.maximum(cnt, 1.0)
+        for _ in range(rounds):
+            acc = np.zeros(n_pid)
+            np.add.at(acc, e[:, 0], v[e[:, 1]])
+            np.add.at(acc, e[:, 1], v[e[:, 0]])
+            v = np.where(deg > 0, 0.5 * v + 0.5 * acc / np.maximum(deg, 1.0), v)
+        out.append(v[pid])
+    return out
 
 
 def expand_skirt(ch, body, arm):
@@ -147,7 +354,7 @@ def add_bones(arm, chains):
     bpy.ops.object.mode_set(mode="EDIT")
     eb = arm.data.edit_bones
     inv = arm.matrix_world.inverted()
-    for ch in [sub for c in chains for sub in (c["subs"] if c["kind"] == "skirt" else [c])]:
+    for ch in parts_of(chains):
         parent = eb[ch["parent"]]
         for i, name in enumerate(bone_names(ch)):
             if name in eb:
@@ -182,8 +389,22 @@ def reweight(body, arm, chains):
     take_total = np.zeros(n)
     new_cols = {}
     # ręce i dłonie nigdy na łańcuchach: w spoczynku dłonie wiszą przy pasie i szacie, a palce przepięte na dół szaty kołysały się z nią
-    arm_w = sum(w[:, gi] for gname, gi in groups.items() if gname.endswith(("Arm", "ForeArm", "Hand", "Shoulder")) or "Claw" in gname)
+    arm_cols = [gi for gname, gi in groups.items() if gname.endswith(("Arm", "ForeArm", "Hand", "Shoulder")) or "Claw" in gname]
+    arm_w = w[:, arm_cols].sum(axis=1)
     free = np.where(arm_w > 0.0, 0.0, 1.0)            # nawet śladowa waga ręki (Rzeźnik: < 0,02 przy pazurach) wyklucza wierzchołek
+    pid = weld(pts)
+    not_arm = (1.0 - np.isin(np.arange(w.shape[1]), arm_cols))[None, :]
+
+    def strip(f, parent):
+        """Wagi rąk × f przechodzą na pozostałe kości dotychczasowych wag (przy braku — na `parent`). Zwraca przeniesioną wagę."""
+        cut = w[:, arm_cols] * f[:, None]
+        w[:, arm_cols] -= cut
+        gone = cut.sum(axis=1)
+        rest = w.sum(axis=1) - w[:, arm_cols].sum(axis=1)
+        has = (gone > 0.0) & (rest > 1e-6)
+        w[has] += w[has] * (gone[has] / rest[has])[:, None] * not_arm
+        w[(gone > 0.0) & ~has, groups[parent]] += gone[(gone > 0.0) & ~has]
+        return gone
     for ch in chains:
         names = bone_names(ch)
         for name in names:
@@ -212,12 +433,16 @@ def reweight(body, arm, chains):
             take = ch["share"] * smoothstep(ch["top"], ch["full"], pts[:, 2]) * robe * (1.0 - smoothstep(0.3, 0.4, foot)) * reach
             if "min_x" in ch:                       # fartuch: tylko płat przed nogami (spodnie pod nim zostają przy nogach)
                 take *= smoothstep(ch["min_x"] - 0.01, ch["min_x"] + 0.01, pts[:, 0] - hip[0])
+            if "min_z" in ch:                       # krótka przepaska (Stalker): łydki pod nią są dalej od osi goleni niż `leg_r`
+                take *= smoothstep(ch["min_z"] - 0.03, ch["min_z"] + 0.03, pts[:, 2])
             k2 = smoothstep(ch["levels"][1] + 0.06, ch["levels"][1] - 0.06, pts[:, 2])
             parts = []
             for j in range(n_sub):
                 up = (i0 + 1) % n_sub if ring else i0 + 1
                 aw = np.where(i0 == j, 1.0 - frac, 0.0) + np.where(up == j, frac, 0.0)
                 parts += [take * aw * (1.0 - k2), take * aw * k2]
+        elif ch["kind"] == "strands":
+            parts = []                              # niżej: `strand_parts` z wagami rąk (`strip_arms`)
         else:
             leg = arm.data.bones[ch["leg"]]
             a = np.array((arm.matrix_world @ leg.head_local)[:])
@@ -238,7 +463,29 @@ def reweight(body, arm, chains):
             take = ch["share"] * down * robe * own * (1.0 - smoothstep(0.02, 0.1, foot))
             k2 = smoothstep(p[1][2] + 0.06, p[1][2] - 0.06, pts[:, 2])
             parts = [take * (1.0 - k2), take * k2]
-        parts = [part * free for part in parts]
+        if ch["kind"] == "strands":
+            parts, skin = strand_parts(ch, pts, body, arm, me, pid)
+            if ch.get("strip_arms", False):
+                # wagi rąk w pasmie przechodzą na pozostałe kości dotychczasowych wag (przy braku — na kość `parent`), płynnie z udziałem
+                gone = strip(smoothstep(0.02, 0.35, sum(parts)) * skin, ch["parent"])
+                # potem wyłączność (E7): pozycja z resztką wagi rąk należy albo do ręki, albo do łańcucha — co przeważa (średnia duplikatów
+                # w szwach UV, jedna decyzja dla pozycji). Mieszanka rozciągała skórę między uniesioną ręką a płatem: u Ślepca 173 wierzchołki
+                # tyłu ramion pod bocznymi płatami łachmana (ręka 0,21, łańcuch 0,15 w medianie), u Stalkera 12 włosów za prawym ramieniem.
+                cnt = np.bincount(pid)
+                c_pos = (np.bincount(pid, sum(parts)) / cnt)[pid]
+                a_pos = (np.bincount(pid, w[:, arm_cols].sum(axis=1)) / cnt)[pid]
+                mixed = (c_pos > 1e-9) & (a_pos > 0.0)
+                to_chain = mixed & (c_pos >= a_pos)
+                parts = [part * np.where(mixed & ~to_chain, 0.0, 1.0) for part in parts]
+                gone += strip(to_chain.astype(float), ch["parent"])
+                arm_w = w[:, arm_cols].sum(axis=1)
+                free = np.where(arm_w > 0.0, 0.0, 1.0)
+                print("STRIP", ch["name"], "wierzchołki bez wag rąk: %d, waga rąk przeniesiona: %.1f, przy ręce zostaje: %d, na łańcuch: %d" % (
+                    int(((gone > 0) & (arm_w < 1e-6)).sum()), float(gone.sum()), int((mixed & ~to_chain).sum()), int(to_chain.sum())))
+            else:
+                parts = [part * free for part in parts]
+        else:
+            parts = [part * free for part in parts]
         take = np.minimum(sum(parts), 1.0 - take_total)
         scale = np.where(sum(parts) > 1e-9, take / np.maximum(sum(parts), 1e-9), 0.0)
         for name, part in zip(names, parts):
@@ -251,8 +498,9 @@ def reweight(body, arm, chains):
     for name, col in new_cols.items():
         w[:, groups[name]] = col
     touched = np.nonzero(take_total > 1e-9)[0]
-    if (arm_w[touched] > 0.0).any():
-        raise RuntimeError("wierzchołki rąk na łańcuchach: %d" % int((arm_w[touched] > 0.0).sum()))
+    bad = w[touched][:, arm_cols].sum(axis=1) > 0.0
+    if bad.any():
+        raise RuntimeError("wierzchołki rąk na łańcuchach: %d" % int(bad.sum()))
     for i in touched:
         for g in list(me.vertices[int(i)].groups):
             body.vertex_groups[g.group].remove([int(i)])
@@ -278,23 +526,36 @@ def preview(arm, chains, prefix):
     sc.world.color = (0.3, 0.3, 0.3)
     cam = bpy.data.cameras.new("c")
     cam.type = "ORTHO"
-    cam.ortho_scale = 1.1
     co = bpy.data.objects.new("c", cam)
     sc.collection.objects.link(co)
     sc.camera = co
-    co.location = (1.6, -2.2, 0.62)
-    co.rotation_euler = (math.radians(90), 0, math.radians(36))
-    sc.render.filepath = prefix + "_rest.png"
-    bpy.ops.render.render(write_still=True)
-    for ch in [sub for c in chains for sub in (c["subs"] if c["kind"] == "skirt" else [c])]:
+    # kadr: dół ciała (szata, fartuch — jak dotąd), a dla pasm cały obszar łańcuchów z zapasem
+    pts = np.array([q for ch in parts_of(chains) for q in ch["points"]])
+    centre_z, scale = 0.62, 1.1
+    if any(c["kind"] == "strands" for c in chains):
+        centre_z = float(pts[:, 2].min() + pts[:, 2].max()) * 0.5
+        scale = max(1.1, float(np.ptp(pts[:, 2]) + 0.5), float(np.ptp(pts[:, 1]) + 0.5))
+    cam.ortho_scale = scale
+    views = [("", (1.6, -2.2, centre_z), 36.0)]
+    if any(c["kind"] == "strands" for c in chains):
+        views.append(("_back", (-1.6, 2.2, centre_z), 216.0))      # pasma za plecami (włosy, łachman)
+    for suffix, loc, yaw in views:
+        co.location = loc
+        co.rotation_euler = (math.radians(90), 0, math.radians(yaw))
+        sc.render.filepath = prefix + "_rest%s.png" % suffix
+        bpy.ops.render.render(write_still=True)
+    for ch in parts_of(chains):
         for name in bone_names(ch)[:1]:
             pb = arm.pose.bones[name]
             pb.rotation_mode = "XYZ"
             pb.rotation_euler = (0.0, 0.0, math.radians(35.0))     # wokół osi kości Z: wahnięcie w bok/przód
     bpy.context.view_layer.update()
-    sc.render.filepath = prefix + "_swing.png"
-    bpy.ops.render.render(write_still=True)
-    for ch in chains:
+    for suffix, loc, yaw in views:
+        co.location = loc
+        co.rotation_euler = (math.radians(90), 0, math.radians(yaw))
+        sc.render.filepath = prefix + "_swing%s.png" % suffix
+        bpy.ops.render.render(write_still=True)
+    for ch in parts_of(chains):
         for name in bone_names(ch):
             arm.pose.bones[name].rotation_euler = (0.0, 0.0, 0.0)
 
@@ -303,8 +564,8 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     kind = argv[0]
     chains = CHAINS[kind]
-    src = os.path.join(SRC_DIR, kind + "_base.glb")
-    dst = os.path.join(OUT_DIR, kind + ".glb")
+    src = arg("--src") or os.path.join(SRC_DIR, kind + "_base.glb")
+    dst = arg("--dst") or os.path.join(OUT_DIR, kind + ".glb")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=src)
     for o in list(bpy.data.objects):
@@ -315,6 +576,8 @@ def main():
     for ch in chains:
         if ch["kind"] == "skirt":
             expand_skirt(ch, body, arm)
+        elif ch["kind"] == "strands":
+            expand_strands(ch)
     add_bones(arm, chains)
     reweight(body, arm, chains)
     pre = arg("--preview")

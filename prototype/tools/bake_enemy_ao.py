@@ -1,0 +1,449 @@
+"""AO wrogów 3D w kanale R tekstur ORM i stratne tekstury Wołka (ENEMY_POLISH_PLAN.md E6).
+
+Uruchomienie (z korzenia repo): python prototype/tools/bake_enemy_ao.py [--only=kaplan,trzosek] [--force] [--samples=128] [--dir=KATALOG]
+Sprawdzenie bez zmian:          python prototype/tools/bake_enemy_ao.py --check
+Kiedy: po każdej przebudowie GLB wroga (prep_enemy3d.py, rig_trellis.py, rig_secondary.py, retarget_quad.py), potem cykl importu
+(`godot --headless --path prototype --import` → `python prototype/tools/tex_vram.py` → `--import`).
+
+Modele z Meshy, Tripo i TRELLIS-a miały w ORM płaskie AO (R ≈ 0,997): wnęki pod pachą, między palcami i pod szczęką świeciły jak reszta
+ciała. Blender (Cycles na CPU) wypieka AO geometrii w pozie spoczynkowej szkieletu do obrazu w UV każdego materiału z mapą ORM, z obu stron
+powierzchni (4–22% trójkątów Meshy i Tripo ma normalną do środka ciała — gra rysuje je od tyłu) i bierze jaśniejszą. W GLB zmieniają
+się tylko obrazy: ORM = (AO, G, B) jako JPEG 92, materiał dostaje `occlusionTexture` na tę samą teksturę. Siatka, wagi, szkielet i klipy
+zostają bajt w bajt — eksport z Blendera przeliczyłby je od nowa (pazury z `rig_trellis.py`, sprężyny z `rig_secondary.py`, klipy Trzoska).
+Teksele poza wyspami UV dostają AO z najbliższych wysp (piramida), żeby mniejsze mipy, które gra widzi z daleka, nie ciemniały od pustego tła.
+Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowne JPEG psułoby G i B); `--force` go pomija.
+
+- Wołek ma AO ze źródła (`enemy_hero_mesh.py`): tylko albedo i ORM jako JPEG 92, mapa normalnych bezstratnie w WebP (`EXT_texture_webp`,
+  jak modele postaci) — JPEG daje bloki w normalnych, a PNG nie mieści pliku w 6,5 MB.
+- Żyła: chropowatość G z lustra (0,04) na mokre ciało 0,24–0,45 (zastępuje `rough_min` z E5a).
+- Wypisuje proponowaną siłę AO (`ao_strength` w SPEC `enemy3d.gd`): albedo z generatorów ma już część cienia we wnękach, więc AO dokłada
+  tylko brakującą część ściemnienia (`_strength`).
+- Łupacz ma AO ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`, 1.7.864): bez wypieku, tylko w `--check`; Mimik nie ma własnego
+  GLB (model gracza).
+"""
+import io
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import glob
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+OUT = os.path.join(ROOT, "prototype", "art", "enemy3d")
+
+## rodzaje z wypiekanym AO (płaskie R w ORM); Wołek — tylko formaty tekstur
+AO_KINDS = ["rzeznik", "kaplan", "slepiec", "podsluchacz", "stalker", "zerca", "skoczek", "trzosek", "cma", "nest", "vein", "leech"]
+FORMAT_KINDS = ["wolek"]
+SOURCE_AO_KINDS = ["lupacz"]   ## AO ze źródła modelu: bez wypieku, sprawdzane w `--check`
+AO_DIST = 0.10            ## zasięg promieni AO jako ułamek największego wymiaru modelu (wnęki dłoni, pach, kaptura i fałd, bez cienia całego tułowia)
+JPEG_Q = 92
+ROUGH_FIX = {"vein": (0.24, 0.45)}   ## G → zakres chropowatości (min, max) z percentyli 1–99 źródła
+FLAT_R = 0.97             ## średnie R powyżej = płaskie AO (`--check`)
+WOLEK_MAX = 6.5 * 1024 * 1024
+
+
+# ---------------------------------------------------------------- GLB
+
+def read_glb(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    magic, _version, _length = struct.unpack_from("<III", data, 0)
+    if magic != 0x46546C67:
+        raise SystemExit("%s: to nie GLB" % path)
+    json_len, _json_type = struct.unpack_from("<II", data, 12)
+    doc = json.loads(data[20:20 + json_len])
+    bin_data = b""
+    off = 20 + json_len
+    if off < len(data):
+        bin_len, _bin_type = struct.unpack_from("<II", data, off)
+        bin_data = data[off + 8:off + 8 + bin_len]
+    return doc, bin_data
+
+
+def view_bytes(doc, bin_data, index):
+    view = doc["bufferViews"][index]
+    start = view.get("byteOffset", 0)
+    return bin_data[start:start + view["byteLength"]]
+
+
+def image_bytes(doc, bin_data, image_index):
+    return view_bytes(doc, bin_data, doc["images"][image_index]["bufferView"])
+
+
+def write_glb(path, doc, bin_data, replace):
+    """Zapisuje GLB z podmienionymi widokami bufora (`replace`: indeks widoku → bajty); reszta danych bez zmian, tylko nowe przesunięcia."""
+    out = bytearray()
+    views = doc["bufferViews"]
+    for i in sorted(range(len(views)), key=lambda i: views[i].get("byteOffset", 0)):
+        chunk = replace.get(i, view_bytes(doc, bin_data, i))
+        while len(out) % 8:
+            out.append(0)
+        views[i]["byteOffset"] = len(out)
+        views[i]["byteLength"] = len(chunk)
+        views[i]["buffer"] = 0
+        out += chunk
+    while len(out) % 4:
+        out.append(0)
+    doc["buffers"] = [{"byteLength": len(out)}]
+    js = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    js += b" " * ((4 - len(js) % 4) % 4)
+    total = 12 + 8 + len(js) + 8 + len(out)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, total))
+        f.write(struct.pack("<II", len(js), 0x4E4F534A))
+        f.write(js)
+        f.write(struct.pack("<II", len(out), 0x004E4942))
+        f.write(out)
+
+
+def texture_image(doc, texture_index):
+    tex = doc["textures"][texture_index]
+    if "source" in tex:
+        return tex["source"]
+    for ext in tex.get("extensions", {}).values():
+        if "source" in ext:
+            return ext["source"]
+    raise SystemExit("tekstura %d bez obrazu" % texture_index)
+
+
+def orm_materials(doc):
+    """[(indeks materiału, nazwa, indeks tekstury ORM, indeks obrazu ORM, indeks obrazu albedo lub None)]"""
+    out = []
+    for i, m in enumerate(doc.get("materials", [])):
+        pbr = m.get("pbrMetallicRoughness", {})
+        if "metallicRoughnessTexture" not in pbr:
+            continue
+        t = pbr["metallicRoughnessTexture"]["index"]
+        alb = texture_image(doc, pbr["baseColorTexture"]["index"]) if "baseColorTexture" in pbr else None
+        out.append((i, m.get("name", "mat%d" % i), t, texture_image(doc, t), alb))
+    return out
+
+
+# ---------------------------------------------------------------- Blender
+
+def run_in_blender():
+    import bmesh
+    import bpy
+    import numpy as np
+
+    argv = sys.argv[sys.argv.index("--") + 1:]
+    src, job_path = argv[0], argv[1]
+    with open(job_path, encoding="utf-8") as f:
+        job = json.load(f)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=src)
+    for o in bpy.data.objects:
+        if o.type == "ARMATURE":
+            o.data.pose_position = "REST"      # klipy z pliku (Trzosek) nie mogą wyginać siatki do wypieku
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for o in meshes:                           # wymiar z wierzchołków po skinningu (obwiednia obiektu bywa o 60% za duża)
+        ev = o.evaluated_get(deps)
+        me = ev.to_mesh()
+        co = np.empty(len(me.vertices) * 3, dtype=np.float32)
+        me.vertices.foreach_get("co", co)
+        m = np.array(ev.matrix_world, dtype=np.float32)
+        co = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+        pts.append(co)
+        ev.to_mesh_clear()
+    pts = np.concatenate(pts)
+    height = float((np.percentile(pts, 99.5, axis=0) - np.percentile(pts, 0.5, axis=0)).max())
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = int(job["samples"])
+    scene.cycles.seed = 0
+    scene.world = bpy.data.worlds.new("ao")
+    scene.world.light_settings.distance = height * float(job["dist"])
+    bake = scene.render.bake
+    bake.use_selected_to_active = False
+    bake.use_clear = False                     # teksele poza wyspami UV zostają z wypełnienia znacznikiem (maska pokrycia)
+    bake.margin = int(job["margin"])
+    bake.margin_type = "EXTEND"
+    targets = {}
+    marks = {}
+    for name, (w, h) in job["materials"].items():
+        mat = bpy.data.materials.get(name)
+        if mat is None:
+            raise SystemExit("brak materiału %s w %s" % (name, src))
+        img = bpy.data.images.new("ao_" + name, width=w, height=h, float_buffer=True)
+        img.colorspace_settings.name = "Non-Color"
+        mark = np.zeros((h * w, 4), dtype=np.float32)
+        mark[:, 1] = 1.0                       # znacznik: wypiek AO wpisuje szarość, więc R ≠ G tylko poza wyspami UV
+        mark[:, 3] = 1.0
+        marks[name] = mark.ravel()
+        node = mat.node_tree.nodes.new("ShaderNodeTexImage")
+        node.image = img
+        mat.node_tree.nodes.active = node
+        targets[name] = img
+    bpy.ops.object.select_all(action="DESELECT")
+    users = [o for o in meshes if any(s.material is not None and s.material.name in targets for s in o.material_slots)]
+    for o in users:
+        o.select_set(True)
+        for s in o.material_slots:                 # wypiek wymaga obrazu w każdym materiale zaznaczonych siatek
+            if s.material is not None and s.material.name not in targets:
+                node = s.material.node_tree.nodes.new("ShaderNodeTexImage")
+                node.image = bpy.data.images.new("ao_skip", width=8, height=8, float_buffer=True)
+                s.material.node_tree.nodes.active = node
+        # Normalne z geometrii: własne normalne glTF nie odwracają się z trójkątami, a drugi przebieg ich wymaga.
+        bpy.context.view_layer.objects.active = o
+        if o.data.has_custom_normals:
+            bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    bpy.context.view_layer.objects.active = users[0]
+    print("BAKE AO", os.path.basename(src), "height %.3f" % height, "dist %.4f" % scene.world.light_settings.distance,
+          [(n, tuple(i.size)) for n, i in targets.items()], flush=True)
+
+    def bake_pass():
+        for name, img in targets.items():
+            img.pixels.foreach_set(marks[name])
+        bpy.ops.object.bake(type="AO")
+        out = {}
+        for name, img in targets.items():
+            w, h = img.size
+            px = np.empty(w * h * 4, dtype=np.float32)
+            img.pixels.foreach_get(px)
+            out[name] = px.reshape(h, w, 4)[::-1, :, :2].copy()      # Blender: wiersz 0 na dole
+        return out
+
+    # Siatki z Meshy i Tripo mają część trójkątów z normalną do środka ciała (gra rysuje je od tyłu, shader odwraca normalną).
+    # Promienie AO z takiego trójkąta trafiały w ciało — czarne płaty. Dwa przebiegi (normalne jak w pliku i odwrócone) i jaśniejszy
+    # z nich: strona, którą widać z zewnątrz.
+    front = bake_pass()
+    for o in users:
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        bm.to_mesh(o.data)
+        bm.free()
+        o.data.update()
+    back = bake_pass()
+    for name in targets:
+        a, b = front[name], back[name]
+        flipped = b[:, :, 0] > a[:, :, 0] + 0.05
+        cov = np.abs(a[:, :, 0] - a[:, :, 1]) < 1e-4
+        print("PASS", name, "odwrócone %.3f" % float((flipped & cov).sum() / max(cov.sum(), 1)), flush=True)
+        a[:, :, 0] = np.where(cov, np.maximum(a[:, :, 0], b[:, :, 0]), a[:, :, 0])
+        a[:, :, 1] = np.where(cov, a[:, :, 0], a[:, :, 1])
+        np.save(job["out"][name], a)
+    print("OK", flush=True)
+
+
+# ---------------------------------------------------------------- obrazy
+
+def _fill(ao, covered):
+    """Teksele poza wyspami: AO z najbliższych wysp przez piramidę (push-pull) — mipy nie ciemnieją od tła."""
+    import numpy as np
+    levels = [(ao * covered, covered.astype(np.float32))]
+    while min(levels[-1][0].shape) > 1:
+        v, w = levels[-1]
+        h2, w2 = (v.shape[0] + 1) // 2, (v.shape[1] + 1) // 2
+        pv = np.zeros((h2 * 2, w2 * 2), np.float32)
+        pw = np.zeros_like(pv)
+        pv[:v.shape[0], :v.shape[1]] = v
+        pw[:w.shape[0], :w.shape[1]] = w
+        levels.append((pv.reshape(h2, 2, w2, 2).sum((1, 3)), pw.reshape(h2, 2, w2, 2).sum((1, 3))))
+    v, w = levels[-1]
+    est = np.where(w > 0, v / np.maximum(w, 1e-6), 1.0)
+    for v, w in reversed(levels[:-1]):
+        up = np.repeat(np.repeat(est, 2, 0), 2, 1)[:v.shape[0], :v.shape[1]]
+        est = np.where(w > 0, v / np.maximum(w, 1e-6), up)
+    return np.where(covered, ao, est)
+
+
+def _strength(ao, covered, albedo):
+    """Siła AO: jaką część ściemnienia wnęk (AO < 0,7) albedo już ma względem odsłoniętej skóry (AO > 0,95)."""
+    import numpy as np
+    lum = albedo @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    occ = covered & (ao < 0.7)
+    opn = covered & (ao > 0.95)
+    if occ.sum() < 200 or opn.sum() < 200:
+        return 1.0, 0.0, 1.0
+    ao_occ = float(ao[occ].mean())
+    d_alb = max(0.0, 1.0 - float(lum[occ].mean()) / max(float(lum[opn].mean()), 1e-4))
+    s = (1.0 - ao_occ - d_alb) / max(1.0 - ao_occ, 1e-4)
+    return min(1.0, max(0.25, s)), d_alb, ao_occ
+
+
+def _jpeg(img):
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=JPEG_Q, optimize=True)
+    return buf.getvalue()
+
+
+def _decode(raw):
+    from PIL import Image
+    return Image.open(io.BytesIO(raw))
+
+
+# ---------------------------------------------------------------- przebieg
+
+def _blender():
+    exe = os.environ.get("BLENDER")
+    if not exe and os.name == "nt":
+        found = sorted(glob.glob(r"C:\Program Files\Blender Foundation\Blender *\blender.exe"))
+        exe = found[-1] if found else None
+    exe = exe or shutil.which("blender")
+    if not exe:
+        raise SystemExit("Nie znaleziono Blendera (ustaw BLENDER=ścieżka)")
+    return exe
+
+
+def bake_kind(kind, samples, force):
+    import numpy as np
+    from PIL import Image
+    path = os.path.join(OUT, kind + ".glb")
+    doc, bin_data = read_glb(path)
+    extras = doc.setdefault("asset", {}).setdefault("extras", {})
+    if "enemy_ao" in extras and not force:
+        print("%s: już po wypieku (%s), pomijam — --force wypieka od nowa" % (kind, extras["enemy_ao"]))
+        return
+    mats = orm_materials(doc)
+    tmp = tempfile.mkdtemp(prefix="enemy_ao_")
+    try:
+        job = {"samples": samples, "dist": AO_DIST, "margin": 0, "materials": {}, "out": {}}
+        sizes = {}
+        for mi, name, _t, img_i, _alb in mats:
+            w, h = _decode(image_bytes(doc, bin_data, img_i)).size
+            sizes[name] = (w, h)
+            job["materials"][name] = [w, h]
+            job["out"][name] = os.path.join(tmp, "m%d.npy" % mi)
+        job["margin"] = max(4, max(w for w, _ in sizes.values()) // 128)
+        job_path = os.path.join(tmp, "job.json")
+        with open(job_path, "w", encoding="utf-8") as f:
+            json.dump(job, f)
+        subprocess.run([_blender(), "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.abspath(__file__), "--", path, job_path],
+                       check=True)
+        replace = {}
+        report = {}
+        for mi, name, t, img_i, alb_i in mats:
+            px = np.load(job["out"][name])
+            covered = np.abs(px[:, :, 0] - px[:, :, 1]) < 1e-4
+            ao = _fill(np.clip(px[:, :, 0], 0.0, 1.0), covered)
+            orm = np.asarray(_decode(image_bytes(doc, bin_data, img_i)).convert("RGB")).astype(np.float32) / 255.0
+            orm[:, :, 0] = ao
+            if kind in ROUGH_FIX:
+                lo, hi = ROUGH_FIX[kind]
+                g = orm[:, :, 1]
+                g0, g1 = np.percentile(g[covered], [1, 99])
+                orm[:, :, 1] = lo + (hi - lo) * np.clip((g - g0) / max(g1 - g0, 1e-4), 0.0, 1.0)
+            raw = _jpeg(Image.fromarray(np.round(orm * 255.0).astype(np.uint8)))
+            replace[doc["images"][img_i]["bufferView"]] = raw
+            doc["images"][img_i]["mimeType"] = "image/jpeg"
+            doc["materials"][mi]["occlusionTexture"] = {"index": t}
+            s, d_alb, ao_occ = 1.0, 0.0, 1.0
+            if alb_i is not None:
+                alb = _decode(image_bytes(doc, bin_data, alb_i)).convert("RGB").resize(sizes[name], Image.BILINEAR)
+                s, d_alb, ao_occ = _strength(ao, covered, np.asarray(alb).astype(np.float32) / 255.0)
+            report[name] = {"ao_mean": round(float(ao[covered].mean()), 3), "ao_p5": round(float(np.percentile(ao[covered], 5)), 3),
+                            "cover": round(float(covered.mean()), 3), "albedo_dark": round(d_alb, 3), "ao_occ": round(ao_occ, 3),
+                            "strength": round(s, 2), "rough_mean": round(float(orm[:, :, 1][covered].mean()), 3)}
+        extras["enemy_ao"] = {"samples": samples, "dist": AO_DIST, "tool": "bake_enemy_ao.py"}
+        write_glb(path, doc, bin_data, replace)
+        print("WYNIK", kind, json.dumps(report, ensure_ascii=False), "rozmiar", os.path.getsize(path))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def format_kind(kind, force):
+    """Wołek: albedo i ORM jako JPEG, mapa normalnych bezstratnie w WebP (EXT_texture_webp)."""
+    from PIL import Image
+    path = os.path.join(OUT, kind + ".glb")
+    doc, bin_data = read_glb(path)
+    extras = doc.setdefault("asset", {}).setdefault("extras", {})
+    if "enemy_ao" in extras and not force:
+        print("%s: tekstury już przepisane (%s), pomijam" % (kind, extras["enemy_ao"]))
+        return
+    normal_imgs = {texture_image(doc, m["normalTexture"]["index"]) for m in doc.get("materials", []) if "normalTexture" in m}
+    replace = {}
+    for i, im in enumerate(doc["images"]):
+        img = _decode(image_bytes(doc, bin_data, i)).convert("RGB")
+        if i in normal_imgs:
+            buf = io.BytesIO()
+            img.save(buf, format="WEBP", lossless=True, method=6)
+            replace[im["bufferView"]] = buf.getvalue()
+            im["mimeType"] = "image/webp"
+        else:
+            replace[im["bufferView"]] = _jpeg(img)
+            im["mimeType"] = "image/jpeg"
+    for t in doc["textures"]:
+        if t.get("source") in normal_imgs:
+            t.setdefault("extensions", {})["EXT_texture_webp"] = {"source": t.pop("source")}
+    for key in ("extensionsUsed", "extensionsRequired"):
+        names = doc.setdefault(key, [])
+        if "EXT_texture_webp" not in names:
+            names.append("EXT_texture_webp")
+    extras["enemy_ao"] = {"formats": "jpeg%d+webp_lossless" % JPEG_Q, "tool": "bake_enemy_ao.py"}
+    write_glb(path, doc, bin_data, replace)
+    print("WYNIK", kind, "rozmiar", os.path.getsize(path))
+
+
+def check():
+    """Bez zmian: AO nie płaskie, Żyła bez lustra, Wołek w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
+    import numpy as np
+    bad = []
+    for kind in AO_KINDS + SOURCE_AO_KINDS:
+        doc, bin_data = read_glb(os.path.join(OUT, kind + ".glb"))
+        for _mi, name, _t, img_i, _alb in orm_materials(doc):
+            orm = np.asarray(_decode(image_bytes(doc, bin_data, img_i)).convert("RGB")).astype(np.float32) / 255.0
+            r = float(orm[:, :, 0].mean())
+            line = "%s/%s: R %.3f" % (kind, name, r)
+            if r > FLAT_R:
+                bad.append(line + " — płaskie AO")
+            if kind in ROUGH_FIX:
+                g = float(orm[:, :, 1].mean())
+                lo, hi = ROUGH_FIX[kind]
+                line += " G %.3f" % g
+                if not lo - 0.02 <= g <= hi + 0.02:
+                    bad.append(line + " — chropowatość poza %.2f–%.2f" % (lo, hi))
+            print(line)
+    path = os.path.join(OUT, "wolek.glb")
+    doc, bin_data = read_glb(path)
+    mimes = [im.get("mimeType") for im in doc["images"]]
+    size = os.path.getsize(path)
+    print("wolek: %s, %.2f MB" % (mimes, size / 1048576.0))
+    if size > WOLEK_MAX:
+        bad.append("wolek.glb %.2f MB > 6,5 MB" % (size / 1048576.0))
+    normal_imgs = {texture_image(doc, m["normalTexture"]["index"]) for m in doc["materials"] if "normalTexture" in m}
+    for i, im in enumerate(doc["images"]):
+        raw = image_bytes(doc, bin_data, i)
+        if i in normal_imgs and not (im.get("mimeType") == "image/webp" and raw[12:16] == b"VP8L"):
+            bad.append("wolek: mapa normalnych nie jest bezstratnym WebP")
+        if i not in normal_imgs and im.get("mimeType") != "image/jpeg":
+            bad.append("wolek: obraz %s nie jest JPEG" % im.get("name"))
+    for b in bad:
+        print("BŁĄD", b)
+    print("[ENEMY-AO] %s" % ("FAIL" if bad else "PASS"))
+    return 1 if bad else 0
+
+
+def main():
+    global OUT
+    args = sys.argv[1:]
+    OUT = next((os.path.abspath(a.split("=", 1)[1]) for a in args if a.startswith("--dir=")), OUT)   # próba na kopiach GLB
+    if "--check" in args:
+        sys.exit(check())
+    only = next((a.split("=")[1].split(",") for a in args if a.startswith("--only=")), AO_KINDS + FORMAT_KINDS)
+    samples = int(next((a.split("=")[1] for a in args if a.startswith("--samples=")), 128))
+    force = "--force" in args
+    for kind in only:
+        if kind in FORMAT_KINDS:
+            format_kind(kind, force)
+        elif kind in AO_KINDS:
+            bake_kind(kind, samples, force)
+        else:
+            raise SystemExit("%s: poza zakresem E6 (Łupacz — osobny PR modelu)" % kind)
+
+
+if __name__ == "__main__":
+    try:
+        import bpy  # noqa: F401
+    except ImportError:
+        main()
+    else:
+        run_in_blender()

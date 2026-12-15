@@ -1,20 +1,23 @@
 # Jakość animacji i wyglądu wrogów 3D — plan wdrożenia
 
+**Stan na 15.12.2026 — wdrożony w 1.7.855–1.7.863** (E0 w PR #1025, E1–E8 po jednym PR-ze na etap, gałęzie `enemy-polish/*`),
+bez Łupacza: jego krok (E4) i ORM (E6) wchodzą z nowym modelem w osobnym PR. Wyniki etapów są przy każdym z nich.
+
 **Stan na 14.12.2026 — plan zatwierdzony (wersja 2, po analizie).** Audyt bazowy wykonano na `origin/main` 1.7.854
-(`e43b8245`, po wdrożeniu [WOLEK_PLAN.md](docs/plans/WOLEK_PLAN.md)) w Godocie 4.7.2 Forward+ (Vulkan, RTX 3080): inspekcja
-kodu ([enemy3d.gd](prototype/scripts/enemy3d.gd), [enemy_motion.gd](prototype/scripts/enemy_motion.gd),
-[char_clips.gd](prototype/scripts/char_clips.gd), [idle_life.gd](prototype/scripts/idle_life.gd),
-[view3d.gd](prototype/scripts/view3d.gd), [stalker.gd](prototype/scripts/stalker.gd)), pomiary headless wszystkich
+(`e43b8245`, po wdrożeniu [WOLEK_PLAN.md](WOLEK_PLAN.md)) w Godocie 4.7.2 Forward+ (Vulkan, RTX 3080): inspekcja
+kodu ([enemy3d.gd](../../prototype/scripts/enemy3d.gd), [enemy_motion.gd](../../prototype/scripts/enemy_motion.gd),
+[char_clips.gd](../../prototype/scripts/char_clips.gd), [idle_life.gd](../../prototype/scripts/idle_life.gd),
+[view3d.gd](../../prototype/scripts/view3d.gd), [stalker.gd](../../prototype/scripts/stalker.gd)), pomiary headless wszystkich
 15 modeli (siatki, szwy, skinning, poślizg stóp, przenikanie, splajny `motion.tres`, kanały ORM i maska HSV) oraz
 przegląd 4 stykówek renderowanych (światło studyjne, zapowiedź w ciemności, zbliżenia defektów i profil kamery gry).
 
 **Wersja 2** sprawdza kluczowe twierdzenia drugim pomiarem headless (kierunek rąk pełzaczy, przestrzelenia splajnu)
 i w kodzie (przyczyny błędów, §2.1), poprawia recepty, które leczyły objaw zamiast przyczyny, i wprowadza decyzje autora
-z 14.12.2026: **pełny zakres E0–E8 realizujemy teraz**, z wpisem wyjątku od R0 w [GDD §23.3](GDD.md); etapy zasobów
+z 14.12.2026: **pełny zakres E0–E8 realizujemy teraz**, z wpisem wyjątku od R0 w [GDD §23.3](../../GDD.md); etapy zasobów
 (dawniej „po playtestach”) wchodzą z poprawionym podejściem jakościowym.
 
-Kontynuacja [ANIM_QUALITY_PLAN.md](ANIM_QUALITY_PLAN.md) (A6), [IDLE_PLAN.md](IDLE_PLAN.md),
-[CLEARANCE_PLAN.md](docs/plans/CLEARANCE_PLAN.md) i [WOLEK_PLAN.md](docs/plans/WOLEK_PLAN.md).
+Kontynuacja [ANIM_QUALITY_PLAN.md](../../ANIM_QUALITY_PLAN.md) (A6), [IDLE_PLAN.md](../../IDLE_PLAN.md),
+[CLEARANCE_PLAN.md](CLEARANCE_PLAN.md) i [WOLEK_PLAN.md](WOLEK_PLAN.md).
 
 ## 1. Cel, granice i wyjątek od Gate 0
 
@@ -28,8 +31,8 @@ i czysto wizualnych pól `view_info` liczonych lokalnie (jak jasność oczu Stal
 nowych modeli bazowych — przebudowy GLB tylko istniejących modeli z ich dotychczasowych źródeł. Nie włączać funkcji
 Forward+ blokowanych przez `test_pipeline_features.gd`.
 
-**Decyzja autora (14.12.2026):** cały plan idzie teraz, przed playtestami `E6` z [GATE0_PLAN.md](GATE0_PLAN.md).
-Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyjątek od R0 wpisany w [GDD §23.3](GDD.md)
+**Decyzja autora (14.12.2026):** cały plan idzie teraz, przed playtestami `E6` z [GATE0_PLAN.md](../../GATE0_PLAN.md).
+Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyjątek od R0 wpisany w [GDD §23.3](../../GDD.md)
 (2026-12-14). Podział zostaje w planie dla przeglądu PR-ów (ten sam wzorzec co `WOLEK_PLAN.md` Pakiet A/B):
 
 | Rodzaj zmian | Etapy | Podstawa |
@@ -57,12 +60,12 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
 | Poślizg stopy **podporowej** w chodzie | Stalker 0,63, Ślepiec 0,74–0,78, Mimik 0,58–0,79, pełzacze 0,68–0,73, Łupacz 0,65 | ≤ 0,15 dwunożni, ≤ 0,20 pełzacze, Łupacz tylko pomiar | E4 |
 | Dwunożni z `body_motion` (kręgosłup, kontrrotacja, barki, nadgarstki) | 2 / 7 (Wołek, Rzeźnik) | 7 / 7 | E5b |
 | Szorstkość Żyły i normalne deformacji `vein`/`leech`/`nest` | `rough = 0,041`, normalne zamrożone | `rough ≈ 0,24–0,45`, obrót `NORMAL`/`TANGENT` | E5a, E6 |
-| AO w ORM i jego wpływ na światło bezpośrednie | 1 / 14 z realnym AO; `AO_LIGHT_AFFECT = 0` | 14 / 14; AO widoczne w snopie latarki | E6 |
+| AO w ORM i jego wpływ na światło bezpośrednie | 1 / 14 z realnym AO; `AO_LIGHT_AFFECT = 0` | 14 / 14 (bez Łupacza 13 / 13); AO widoczne w snopie latarki | E6 |
 | `wolek.glb` (obrazy PNG w środku) | 11,2 MB | ≤ 6,5 MB, mapa normalnych bezstratna | E6 |
 | Otwarte krawędzie siatek Tripo `vein` / `leech` / `skoczek` | 10 815 / 5 806 / 5 368, odłamek za nogą Skoczka | −90%, 0 oderwanych fragmentów | E8 |
 | Koszt rysowania Mimika względem gracza w tym samym stroju | nie mierzono (14 powierzchni, 83 579 trójk.) | nie droższy od gracza (+ kulki oczu) | E8 |
 
-`H` = wysokość bioder w spoczynku (jednostka kluczy w [enemy_motion.gd](prototype/scripts/enemy_motion.gd)).
+`H` = wysokość bioder w spoczynku (jednostka kluczy w [enemy_motion.gd](../../prototype/scripts/enemy_motion.gd)).
 
 ### 2.1 Przyczyny potwierdzone w wersji 2
 
@@ -84,7 +87,7 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
 6. **Splajny.** 14 klipów ma interpolację kubiczną bez ograniczenia; istotne przestrzelenia to tylko `summon`, `pounce`,
    `dive`, `morph`, w pozostałych ≤ 1,2° i ≤ 0,09 H. Audyt E0 (zakres kluczy z `Motion.KEYS`) dokłada kanał `head`
    (waga głowy, bez jednostki): `summon` −0,33, `grab_hold` +0,32, `jab` +0,21 poza zakresem 0…1,3.
-7. **Szwy Łupacza.** Import glTF w [rig_lupacz.py](prototype/tools/rig_lupacz.py) zostawia zdublowane wierzchołki na szwach
+7. **Szwy Łupacza.** Import glTF w [rig_lupacz.py](../../prototype/tools/rig_lupacz.py) zostawia zdublowane wierzchołki na szwach
    UV, a `shell_dist` (linie 220–231) rozchodzi się po krawędziach siatki — bliźniaki dostają różne wagi łapy.
 8. **Krok.** Faza kroku liczy się z przebytej drogi, a `cycle_px = reference × cycle` (`enemy3d.gd:2097–2106`): brak
    Stalkera w `EnemyDefs.DEFS` (95 zamiast 88 px/s) to tylko 7% różnicy `cycle`. Stalker i Ślepiec chodzą klipem
@@ -123,7 +126,7 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
 
 - Każdy etap to osobna gałąź i PR do `main` z podbiciem `config/version`, wierszem w `CHANGELOG.md` oraz parą ujęć
   przed/po z tymczasowym `prototype/override.cfg` QA (usuwanym po próbie).
-- Etapy zmieniające [enemy3d.gd](prototype/scripts/enemy3d.gd) (5,2 tys. linii) i [enemy_motion.gd](prototype/scripts/enemy_motion.gd)
+- Etapy zmieniające [enemy3d.gd](../../prototype/scripts/enemy3d.gd) (5,2 tys. linii) i [enemy_motion.gd](../../prototype/scripts/enemy_motion.gd)
   idą **kolejno**, każdy z gałęzi od świeżego `main` po scaleniu poprzedniego — równoległe gałęzie na tych plikach
   kończą się konfliktami.
 - `art/enemy3d/motion.tres` wypieka naraz tylko jeden otwarty PR (zmieniają go E1, E3, E5b).
@@ -134,7 +137,7 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
 
 ### E0 · Regresje i stykówki odbioru (1 dzień)
 
-- [x] [test_enemy_motion.gd](prototype/tools/test_enemy_motion.gd) — nowe audyty (asercje włączane razem z etapem, który
+- [x] [test_enemy_motion.gd](../../prototype/tools/test_enemy_motion.gd) — nowe audyty (asercje włączane razem z etapem, który
   naprawia dany błąd, żeby nie łamać CI; przełącznik `POLISH_ENFORCE`, do tego czasu wiersze `TODO enemy polish`):
   - `crawler_audit()`: Skoczek i Żerca przy 30/60/120 FPS — dłoń względem barku (oś X szkieletu, przód +) w kontakcie
     i w locie ≥ +0,30 m; w zapowiedzi dłonie na gruncie i najniższa skóra ≥ −0,015 m; w śmierci najniższa skóra
@@ -150,17 +153,17 @@ Tam, gdzie wykracza poza naprawę błędów i strojenie rdzenia, obowiązuje wyj
     moc oczu = `emission_energy_multiplier × albedo_color.a` proporcjonalna do `eye_a`, siatki ciała `visible = false`;
   - `false_glow()` (klucz `glow`, E2): `eye_glow = 0` u Kapłana, Żercy, Żyły i Trzoska.
   - `gait_slip_all()` liczy przy 60 FPS — niezależność kroku od FPS pilnuje istniejąca pętla fazy (30/60/120).
-- [x] [test_enemy_surface.gd](prototype/tools/test_enemy_surface.gd): osobny `_lupacz_seams()` zamiast wpisu w `BUDGET`
+- [x] [test_enemy_surface.gd](../../prototype/tools/test_enemy_surface.gd): osobny `_lupacz_seams()` zamiast wpisu w `BUDGET`
   (`_topology` sprawdza rzeczy dwunożnych: dłonie w nogach, 2 powierzchnie, albedo 2k) — `_skin_gap ≤ 1 mm` na `Body`
   w spoczynku, chodzie, zapowiedzi, kontakcie i powrocie; do E3 raport (`LUPACZ_SEAMS_ENFORCE`).
-- [x] [test_mimic3d.gd](prototype/tools/test_mimic3d.gd): wszystkie widoczne siatki (poza kartami brwi/rzęs, oczami
+- [x] [test_mimic3d.gd](../../prototype/tools/test_mimic3d.gd): wszystkie widoczne siatki (poza kartami brwi/rzęs, oczami
   i bronią `carry`) w `_mats`; w przebraniu `sil = 0` i ta sama ścieżka materiału co postać gracza; po demaskacji `sil > 0`
   (do E2 raport, `POLISH_E2`).
-- [x] Stykówki: tryb `--audit` w [shot_enemy_motion.gd](prototype/tools/shot_enemy_motion.gd) (4 plansze: lineup,
+- [x] Stykówki: tryb `--audit` w [shot_enemy_motion.gd](../../prototype/tools/shot_enemy_motion.gd) (4 plansze: lineup,
   zapowiedź w ciemności, defekty z półprzezroczystą podłogą, profil idle/walk/windup/contact) — zamiast
   `shot_motion_review.gd`, który filmuje postać gracza, a atlas wrogów miał już komórki ze studiem; punkt odniesienia
   „przed” poza repo (`C:/deadair87/reports/enemy-polish-before/`).
-- [x] Opisy nowych audytów w [CLAUDE.md](CLAUDE.md) i [TESTS.md](prototype/TESTS.md).
+- [x] Opisy nowych audytów w [CLAUDE.md](../../CLAUDE.md) i [TESTS.md](../../prototype/TESTS.md).
 
 Wynik E0 (1.7.854): `crawler` 12, `floor` 4, `stalker_eyes` 4, `glow` 4, `overshoot` 14, `slip` 11 otwartych pozycji,
 szwy `Body` Łupacza 117,9 mm (124 grupy), Mimik 0/5 powierzchni z materiałem gracza i 0/3 w `_mats` po przemianie —
@@ -176,8 +179,8 @@ zgodnie z §2; czas `test_enemy_motion.gd` bez zmian (~33 s lokalnie).
     `_clip == "attack"` (3521) i w locie (`_air_w`, 3530); poprawić komentarz 3527.
   - Rozdzielić kanał `leg` od ramion: dziś `curl` z klucza `leg` obraca też `RightArm`/`LeftArm` (3549–3552). Po zmianie
     `leg` steruje tylko udami, a zwijanie wszystkich kończyn zostaje wyłącznie w śmierci.
-  - Wypiec [motion.tres](prototype/art/enemy3d/motion.tres) przez `tools/bake_enemy_motion.gd`; sprawdzić skok z sufitu
-    (zwis → spadanie → lot → lądowanie) i chwyt ofiary (`--dragtest`, [shot_taken.gd](prototype/tools/shot_taken.gd)).
+  - Wypiec [motion.tres](../../prototype/art/enemy3d/motion.tres) przez `tools/bake_enemy_motion.gd`; sprawdzić skok z sufitu
+    (zwis → spadanie → lot → lądowanie) i chwyt ofiary (`--dragtest`, [shot_taken.gd](../../prototype/tools/shot_taken.gd)).
 - [x] **Podparcie w zapowiedzi:** zamiast swobodnego obrotu ramion o +35° (3494) dłonie i stopy zostają na gruncie przez
   IK — warunek podparcia (3561) obejmuje też `windup`; ładowanie robi zejście i cofnięcie bioder (`hd.y −0,18`, `back`),
   pazury rozczapierzone jak dziś. Eliminuje −16 cm (Skoczek) i −25 cm (Żerca).
@@ -236,8 +239,8 @@ u pełzaczy, martwe pełzacze leżą grzbietem do gruntu, zero przenikania; `--d
 
 ### E2 · Oczy, materiały Mimika i fałszywy żar (1,5–2 dni)
 
-- [x] **Oczy Stalkera** ([stalker.gd](prototype/scripts/stalker.gd), [enemy3d.gd](prototype/scripts/enemy3d.gd),
-  [view3d.gd](prototype/scripts/view3d.gd)):
+- [x] **Oczy Stalkera** ([stalker.gd](../../prototype/scripts/stalker.gd), [enemy3d.gd](../../prototype/scripts/enemy3d.gd),
+  [view3d.gd](../../prototype/scripts/view3d.gd)):
   - `SPEC.stalker`: `eyes: true`, `eye_off`, `eye_r`, `eye_lamp: true` w oczodołach modelu v2, kolor zgodny z konceptem
     A6g (stykówka kontrolna z bliska).
   - Jasność oczu niezależna od ciała: `stalker.gd:view_info()` podaje `eye_a` liczone lokalnie jak dawne `_spr[1]`
@@ -259,8 +262,8 @@ u pełzaczy, martwe pełzacze leżą grzbietem do gruntu, zero przenikania; `--d
     w `next_pass` materiału z `_mats` (E0: 0/3 powierzchni w `_mats` po przemianie). Zwolnienie odsłoniętego Mimika
     w trybie headless loguje `material_get_instance_shader_parameters: Parameter "material" is null` — sprawdzić przy
     przebudowie materiałów.
-  - Kontrola: zrzut przebranego Mimika obok gracza w tym samym stroju ([shot_sleep3d.gd](prototype/tools/shot_sleep3d.gd)
-    `--disguise`, [shot_mimic_morph.gd](prototype/tools/shot_mimic_morph.gd)) w snopie latarki i w ciemności — bez
+  - Kontrola: zrzut przebranego Mimika obok gracza w tym samym stroju ([shot_sleep3d.gd](../../prototype/tools/shot_sleep3d.gd)
+    `--disguise`, [shot_mimic_morph.gd](../../prototype/tools/shot_mimic_morph.gd)) w snopie latarki i w ciemności — bez
     różnic poza celowymi sygnałami (`eye_shine`); `test_corpses.gd`, `--mimiccorpsetest`.
 - [x] **Fałszywy żar HSV:**
   - `eye_glow: 0.0` dla `kaplan` (znikną żarzące się czaszki przy pasie), `zerca` (sznur między udami), `vein` (pysk)
@@ -319,14 +322,14 @@ PASS; test sieciowy ENet (`test_enemy_motion_proxy.py` + `test_enemy_motion_netw
 
 ### E3 · Szwy Łupacza i splajny bez przestrzeleń (1 dzień)
 
-- [x] **Szwy Łupacza ([rig_lupacz.py](prototype/tools/rig_lupacz.py)) — bez zmiany topologii:**
+- [x] **Szwy Łupacza ([rig_lupacz.py](../../prototype/tools/rig_lupacz.py)) — bez zmiany topologii:**
   - Przed propagacją `shell_dist` połączyć współpołożone wierzchołki (tolerancja jak w `weld_seams`: 1e-6 rozmiaru)
     krawędziami zerowej długości, a po nadaniu wag uśrednić wagi bliźniaków i znormalizować (`normalize_weights`,
     maks. 4 wpływy). Geometria, UV i przypisanie twarzy do `Plate0..2` zostają bez zmian (`weld_seams` przed
     klasyfikacją płyt zmieniłby topologię i maski pancerza).
   - Przebudować `prototype/art/enemy3d/lupacz.glb`, pełny cykl importu z `tex_vram.py`; asercja szwów z E0 i istniejące
     `_lupacz_skin` (podbrzusze, dłonie) PASS.
-- [x] **Monotoniczny Hermite dla całej biblioteki ([enemy_motion.gd:159](prototype/scripts/enemy_motion.gd#L159)):**
+- [x] **Monotoniczny Hermite dla całej biblioteki ([enemy_motion.gd:159](../../prototype/scripts/enemy_motion.gd#L159)):**
   usunąć białą listę 5 klipów, wypiec `motion.tres` i sprawdzić, że szczyty póz nadal trafiają w klucze (`summon`:
   dłonie na 2,02 H, nie 2,34 H); przegląd wizualny `summon`, `pounce`, `dive`, `morph`.
 
@@ -371,7 +374,7 @@ Wynik E3 (1.7.857): `overshoot` jest asercją (`POLISH_ENFORCE`), szwy Łupacza 
   modelu; `cycle` w SPEC dobrany tak, by `reference × cycle` równało się tej drodze. Stalker (`zombie_walk` przy 88
   i 55 px/s) i Ślepiec: cel dla stopy podporowej ≤ 0,15, wleczona stopa bez progu (styl klipu). Osobny `ref_speed`
   dla Stalkera jest zbędny — po kalibracji brak wpisu w `DEFS` nie ma znaczenia (komentarz w SPEC).
-- [x] **Szarża Ślepca:** `Ai.LUNGE` (168 px/s) wysyła `"run"` ([enemy_blind.gd:52](prototype/scripts/enemy_blind.gd#L52)),
+- [x] **Szarża Ślepca:** `Ai.LUNGE` (168 px/s) wysyła `"run"` ([enemy_blind.gd:52](../../prototype/scripts/enemy_blind.gd#L52)),
   które `_pose_biped` spłaszczało do `walk`. Poza szarży: głębsze pochylenie, pazury wysunięte przed siebie, dłuższy krok
   z liniową fazą podparcia (logika `charge`), cykl z budowy ciała przy 168 px/s.
 - [x] **Mimik:** w przebraniu nie chodzi (`enemy_mimic.gd anim` daje „idle”, póki nie zaatakuje) — przypadek „przebrany
@@ -381,9 +384,9 @@ Wynik E3 (1.7.857): `overshoot` jest asercją (`POLISH_ENFORCE`), szwy Łupacza 
 - [ ] ~~**Łupacz:** `SPEC.lupacz.cycle` z drogi łapy klipu `walk` w `rig_lupacz.py` (dziś 0,38 s daje 65% poślizgu).~~
   **Wyłączony z E4 decyzją autora (14.12.2026):** Łupacz dostaje nowy model w osobnym PR; krok i poślizg (0,65) zostają
   w audycie tylko jako raport (`SLIP_REPORT_ONLY`), kalibracja razem z nowym modelem. Dotyczy też ORM Łupacza w E6.
-  **Wynik z modelem v3 (1.7.861):** klip `walk` to kłus (`rig_lupacz.py` `VARIANTS['predator']['walk']`: podpora 45% cyklu, krok 1,2,
+  **Wynik z modelem v3 (1.7.864):** klip `walk` to kłus (`rig_lupacz.py` `VARIANTS['predator']['walk']`: podpora 45% cyklu, krok 1,2,
   przednia łapa 5 cm bliżej barku, `lift` 1), `SPEC.lupacz.cycle` 0,33 s — 0,06 przy 30 px/s i 3,03 Hz (przy 0,18 s z v3 było 0,08,
-  ale 5,56 Hz, w zrywie 13 Hz). `SLIP_REPORT_ONLY` jest pusty. ORM v3 ma wypieczone AO, więc E6 nadal pomija Łupacza w wypieku.
+  ale 5,56 Hz, w zrywie 13 Hz). `SLIP_REPORT_ONLY` jest pusty. ORM v3 ma AO ze źródła — wynik w E6 poniżej.
 - [x] **Rzeźnik:** 0,17 przy 60 px/s (E0, lewa stopa) — `cycle` klipu `human` tak, by zejść ≤ 0,15.
 - [x] **Trzosek:** zwalnianie kotwic `_foot_locks` przy przejściu stęp ↔ galop — bez skoków > 5 cm (dziś 35–37 cm).
 
@@ -493,7 +496,7 @@ Test ruchu 57 671/0, testy materiałów Mimika, sprężyn, spoczynku, prześwit�
 - [x] **Zakres `body_motion`:** pochylenie rozłożone na `Hips` + `Spine` + `Spine1` + `Spine2`, `pelvis_yaw`, `chest_yaw`,
   `roll` barków (odblokowuje martwe `p["roll"]` z `_idle_shift`, `enemy3d.gd:3836`), unoszenie obojczyków przy rękach
   w górze, obrót nadgarstków (`wristR`/`wristL`); zachować `hunch`/`crouch` i prześwity.
-- [x] **Choreografia w [enemy_motion.gd](prototype/scripts/enemy_motion.gd):**
+- [x] **Choreografia w [enemy_motion.gd](../../prototype/scripts/enemy_motion.gd):**
   - **Ślepiec (`claw`):** asymetryczny zamach jednej ręki z kontrrotacją, rozczapierzeniem (`claw: -0.35`) i cięciem
     w dół-przód z nadgarstkiem; zapowiedź wyraźnie inna od kontaktu.
   - **Stalker (`grab`):** wysoki, szeroki zamach dłoni ponad linią barków w zapowiedzi, zejście ku `target_y` dopiero
@@ -525,16 +528,16 @@ Każdy etap przebudowujący GLB lub tekstury obowiązkowo przechodzi pełny cykl
 
 ### E6 · AO widoczne w świetle latarki, tekstury Wołka (2 dni)
 
-- [ ] **Wypiek AO:** skrypt Blendera `tools/bake_enemy_ao.py` (CPU Cycles, wzorem wypieku w `enemy_hero_mesh.py`) wypieka
+- [x] **Wypiek AO:** skrypt Blendera `tools/bake_enemy_ao.py` (CPU Cycles, wzorem wypieku w `enemy_hero_mesh.py`) wypieka
   AO geometrii w kanał R tekstury ORM modeli z płaskim AO (0,995–0,998) z pominięciem Łupacza
   i poprawia szorstkość Żyły (0,041 → 0,24–0,45; uniform z E5a wraca
   do wartości neutralnej).
-- [ ] **Bez podwójnego przyciemnienia:** albedo z Meshy/Tripo ma już część wypieczonego cienia — siła AO per model
+- [x] **Bez podwójnego przyciemnienia:** albedo z Meshy/Tripo ma już część wypieczonego cienia — siła AO per model
   (`ao_strength` w SPEC) dobrana z jasności wnęk w albedo.
-- [ ] **AO widoczne w grze:** uniform `ao_light` → `AO_LIGHT_AFFECT` w `SHADER` (start 0,35, strojenie na zrzutach w snopie
+- [x] **AO widoczne w grze:** uniform `ao_light` → `AO_LIGHT_AFFECT` w `SHADER` (start 0,35, strojenie na zrzutach w snopie
   latarki i flary), bo otoczenie aktorów to tylko 0,09 i samo `AO` prawie nic nie zmienia. Wbudowane wyjście shadera,
   bez nowego przebiegu — `test_pipeline_features.gd` PASS.
-- [ ] **Tekstury Wołka ([enemy_hero_mesh.py](prototype/tools/enemy_hero_mesh.py)):** stratnie tylko albedo i ORM (przed
+- [x] **Tekstury Wołka ([enemy_hero_mesh.py](../../prototype/tools/enemy_hero_mesh.py)):** stratnie tylko albedo i ORM (przed
   eksportem zapisać je jako JPEG 92; eksport `AUTO` zachowa format źródła), mapa normalnych bezstratna (JPEG daje bloki
   w normalnych). Usunąć `wolek_Albedo.png`, `wolek_Normal.png`, `wolek_ORM.png` z `art/enemy3d/`, jeśli po przebudowie
   nic ich nie używa (dziś odwołują się do nich tylko pliki `.import`). Zysk to rozmiar buildu i repo — VRAM kompresuje
@@ -544,38 +547,218 @@ Każdy etap przebudowujący GLB lub tekstury obowiązkowo przechodzi pełny cykl
 `wolek.glb` ≤ 6,5 MB, zbliżenie bez artefaktów blokowych; `tex_vram.py --check`, `test_enemy_surface.gd`,
 `audit_enemy_assets.gd`, `test_pipeline_features.gd` PASS; `bench_enemy_motion.gd` bez regresji czasu i VRAM.
 
+**Wynik E6 (1.7.861).** 13 / 13 modeli z realnym AO (bez Łupacza — ORM z nowym modelem w osobnym PR; Mimik to model gracza):
+Wołek ze źródła jak dotąd, 12 pozostałych z [bake_enemy_ao.py](../../prototype/tools/bake_enemy_ao.py). `wolek.glb` 11,2 → 6,1 MB.
+**Odbiór 14/14 domyka Łupacz v3 (1.7.864, osobny PR modelu):** ORM ze źródła (Meshy, `prep_lupacz_v3.py`), bez wypieku —
+`bake_enemy_ao.py` ma go tylko w `--check` (`SOURCE_AO_KINDS`), `test_enemy_surface.gd` w `AO_KINDS`. Raport siły daje 1,0
+(`albedo_dark` 0: ciemne albedo nie ma cienia we wnękach) i tak zostaje — w snopie latarki wnęki ciemnieją o 4%, we flarze o 2%,
+czernie bez zgniecenia (zrzuty narzędziem E6 przy sile 0 / 0,45 / 0,6 / 0,8 / 1,0 w lokalnym `reports/lupacz-v3-2026-12-14/ao_e6`).
+
+| Rodzaj | R przed | R po (średnia / 5. percentyl) | `ao_strength` | Wnęki w snopie latarki (5. percentyl jasności) |
+|---|---:|---:|---:|---:|
+| `rzeznik` (ciało / tasak) | 0,999 / 1,000 | 0,81 / 0,14 · 0,83 / 0,50 | 0,5 | −7% |
+| `kaplan` | 0,999 | 0,66 / 0,06 | 0,45 | −12% |
+| `slepiec` | 1,000 | 0,77 / 0,21 | 0,5 | −8% |
+| `podsluchacz` | 1,000 | 0,79 / 0,17 | 0,65 | −12% |
+| `stalker` | 1,000 | 0,72 / 0,10 | 0,6 | −18% |
+| `zerca` | 1,000 | 0,83 / 0,28 | 0,4 | −6% |
+| `skoczek` | 0,997 | 0,81 / 0,37 | 0,4 | −4% |
+| `trzosek` | 0,997 | 0,81 / 0,37 | 0,5 | −5% |
+| `cma` | 0,997 | 0,92 / 0,64 | 0,4 | −1% |
+| `nest` | 1,000 | 0,78 / 0,24 | 0,45 | −7% |
+| `vein` | 1,000 | 0,70 / 0,15 | 0,7 | −18% |
+| `leech` | 1,000 | 0,87 / 0,52 | 0,25 | −4% |
+| `wolek` (ze źródła) | 0,82 | 0,81 / 0,69 | 1,0 | −5% |
+| `lupacz` (v3 ze źródła, 1.7.864) | — (model `shell` bez ORM) | 0,66 / 0,31 | 1,0 | −4% |
+
+Różnice od planu:
+- **GLB bez ponownego eksportu.** Narzędzie wypieka AO w Blenderze, ale w pliku podmienia tylko obrazy (ORM = AO, G, B jako JPEG 92,
+  `occlusionTexture` na tę samą teksturę). Eksport z Blendera przeliczyłby siatkę, wagi i klipy po `rig_trellis.py`, `rig_secondary.py`,
+  `retarget_quad.py` i naprawach E1–E3. Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowny JPEG psułby G i B).
+  Po każdej przebudowie GLB wroga trzeba uruchomić narzędzie jeszcze raz (§8).
+- **Dwie strony powierzchni.** 4–22% trójkątów Meshy i Tripo ma normalną do środka ciała. Gra rysuje je od tyłu, a promienie AO
+  wychodziły z nich w ciało, więc te miejsca robiły się czarne. Narzędzie wypieka obie strony i bierze jaśniejszą. Ciemne zostają tylko
+  wewnętrzne warstwy, np. ciało pod szatą Kapłana. Teksele poza wyspami UV dostają AO z najbliższych wysp, żeby z daleka mipy nie ciemniały.
+- **`ao_strength`** wylicza raport narzędzia: AO dokłada tylko tę część ściemnienia wnęk (AO < 0,7), której albedo jeszcze nie ma
+  względem odsłoniętych miejsc (AO > 0,95). Wartości są zaokrąglone do 0,05. U Stalkera równo ciemne albedo myli miarę (wyszło 1,0),
+  a przy pełnym AO wnęki gasły o 44%, więc dostał 0,6.
+- **`AO_LIGHT` 0,6 zamiast 0,35**, tyle samo co modele pierwszego planu (`front3d.gd`). Przy 0,35 wnęki w snopie ciemniały
+  o 5–14% (5. percentyl), a całe modele średnio o 1%, czego w grze nie widać. Przy 1,0 Stalker tracił we wnękach do 44%.
+- **Wołek:** nie przebudowano go z `enemy_hero_mesh.py`, bo pełny wypiek z voxel remesh zmieniłby siatkę po naprawach z 1.7.854.
+  Narzędzie przepisało obrazy: albedo i ORM w JPEG 92, mapę normalnych bezstratnie w WebP (`EXT_texture_webp`, tak jak modele postaci).
+  Z mapą w PNG plik miałby 7,0 MB. Stare `wolek_*.png` usunięto.
+- **Żyła:** G rozciągnięte z percentyli 1–99 na 0,24–0,45 (średnio 0,27). `rough_min` z E5a usunięty z shadera, nie ustawiony na 0.
+
+Pary zrzutów w snopie latarki i flary (studio w ciemności, otoczenie 0,09, kąt 30°) są w lokalnym katalogu `reports/enemy-polish-e6`
+(`pair_torch_*.png`, `pair_flare_*.png`, zbliżenia `zoom_*.png`). Wnęki są głębsze, czernie nie zgniecione, nie ma szwów ani szumu wypieku.
+Regresja (21 testów) przeszła: potoki Forward+, powierzchnia wrogów z nowym raportem AO, audyt assetów (15 rodzajów, 0 błędów), ruch 67 941/0,
+sprężyny, Mimik 3D, zwłoki, zapas nad głową, spoczynek, spoczynek Trzoska, tempo kroku, chód Trzoska, prześwity na pięciu mapach i zamknięcie okna.
+Regresja hosta: wrogowie 527/527, Stalker 17/17, zwłoki 31/31, zwłoki Mimika 27/27, porwanie 7/7, Żyła 64/64, Pijawka 0 błędów.
+`tex_vram.py --check` bez tekstur do poprawy, `bake_enemy_ao.py --check` PASS, drugi przebieg narzędzia pomija wypieczone modele.
+Pomiar na RTX 3080 (Forward+, 1280×720, 14 modeli z siedmiu rodzajów, trzy przebiegi E6 wobec trzech przebiegów E5b z wcześniejszej sesji,
+bez przeplotu). Pamięć wideo 237,78 → 237,78 MiB: Wołek po kompresji VRAM zajmuje tyle samo, mniejszy jest tylko plik (11,2 → 6,1 MB).
+80 wywołań rysowania w obu wersjach, mediana p50 klatki 16,66 → 16,68 ms (synchronizacja pionowa). Mediana p50 pozowania 7,589 → 7,934 ms
+(+4,5%), p95 12,203 → 10,137 ms. E6 nie zmienia kodu pozowania, więc różnicę traktujemy jako rozrzut między sesjami.
+Wyniki w lokalnym katalogu reports/enemy-polish-e6/bench.
+
 ### E7 · Spoczynek, ruch wtórny i przejścia lokomocji (2 dni)
 
-- [ ] **Spoczynek i nasłuch:** profil `sleep_pose` Podsłuchacza (przykucnięty, głowa przechylona z nastawionym uchem,
+- [x] **Spoczynek i nasłuch:** profil `sleep_pose` Podsłuchacza (przykucnięty, głowa przechylona z nastawionym uchem,
   w hitboksie — `shot_sleep3d.gd`) oraz poza nasłuchu Stalkera w `LISTEN_TIME = 4 s` (powolne przekrzywianie głowy,
   drżenie wydłużonych palców `claw`).
-- [ ] **Ruch wtórny ([rig_secondary.py](prototype/tools/rig_secondary.py)):** łańcuchy `SpringBoneSimulator3D` dla włosów
+- [x] **Ruch wtórny ([rig_secondary.py](../../prototype/tools/rig_secondary.py)):** łańcuchy `SpringBoneSimulator3D` dla włosów
   i przepaski Stalkera, uszu Podsłuchacza i łachmanów barków Ślepca; wyłączane w niskiej jakości przez
   `Char3D.braid_spring`; testy w `test_enemy_springs.gd`, koszt w `bench_enemy_motion.gd`.
-- [ ] **Przejścia (wzorem A3a/A3b w `char3d.gd`):** krok stóp przy obrocie w miejscu (`TURN_TIME`) zamiast kręcenia się
+- [x] **Przejścia (wzorem A3a/A3b w `char3d.gd`):** krok stóp przy obrocie w miejscu (`TURN_TIME`) zamiast kręcenia się
   na przyklejonych podeszwach, lekkie pochylenie przy ruszaniu i hamowaniu dużych wrogów.
 
 **Odbiór E7.** `shot_sleep3d.gd`, `test_idle_life.gd`, `test_enemy_springs.gd`, `test_enemy_motion.gd`, `clip_audit.gd`
 PASS; `bench_enemy_motion.gd` < +10% CPU.
 
+**Wynik E7 (1.7.862).** Bez Łupacza (nowy model w osobnym PR).
+
+- **Sen Podsłuchacza:** nowy styl `sleep_pose` `"listen"` w `_sleep_pose`. Podsłuchacz przykuca z tułowiem pochylonym o 40°
+  i głową przechyloną o 17°, tak że dalsze od kamery ucho staje nad głową. Przy oddechu kołysze się o ±3°.
+  Wierzch 1,81 m przy hitboksie 2,78 m (dopuszczalne 2/3, czyli 1,86 m). Na stykówce `shot_sleep3d.gd` cały mieści się w hitboksie.
+- **Nasłuch Stalkera:** klient nie dostaje serwerowego `_listen`, więc waga `_listen_w` rośnie przez 0,6 s, gdy Stalker stoi
+  (`anim == "idle"`, bez klipu, na ziemi), a w ruchu spada przez 0,2 s. Bez zmian w sieci.
+  Głowa przekrzywia się w okresie 4 s (`LISTEN_PERIOD`): przechył do 20°, przy skrajnym przechyle pochylenie do 7°.
+  Pazury rozluźniają zgięcie o 70% i drżą z amplitudą 0,06 rad przy 3–6 Hz, z inną fazą na każdym palcu.
+  Pomiar `test_enemy_motion.gd`: rozpiętość głowy 40°, pazury 12 zmian kierunku i 7,6° w 1 s, waga 0 po 0,2 s marszu.
+- **Sprężyny** (`SpringBoneSimulator3D`, sztywność / opór / grawitacja; w niskiej jakości `Char3D.braid_spring` je wyłącza):
+
+  | Rodzaj | Łańcuchy (kości) | Parametry | Wychylenie w ruchu przy 60 kl./s | Kolizje |
+  |---|---|---|---:|---|
+  | `stalker` | 3 pasma włosów (`hair_i_1…3`), 6 pasm przepaski (`cloth_i_1…2`) | 6 / 0,4 / 0,6 · 8 / 0,3 / 0,5 | 0–23,4° · 0,1–22,8° | podłoga, kapsuły nóg, 2 kapsuły tułowia (włosy ≥ 0,099 m od osi pleców) |
+  | `podsluchacz` | 2 uszy (`ear_i_1…2`) | 25 / 0,6 / 0,15 | 0,3–16,5° | podłoga |
+  | `slepiec` | 5 łachmanów barków (`rag_i_1…2`) | 5 / 0,25 / 0,5 | 0,3–14,6° | podłoga, kapsuła tułowia |
+
+  Po 2,5 s postoju każdy łańcuch dryfuje najwyżej o 0,02° ponad obrót rodzica.
+  Kości i wagi dokłada [rig_secondary.py](../../prototype/tools/rig_secondary.py) (rodzaj `strands`) z `art_src/enemies_f4/<rodzaj>_base.glb`.
+  Ten plik zapisuje `prep_enemy3d.py`, a po przebudowie przechodzi ponowny wypiek AO i cykl importu
+  (AO: Ślepiec 0,76 / 0,19, Podsłuchacz 0,76 / 0,11, Stalker 0,68 / 0,07; `ao_strength` w SPEC bez zmian).
+- **Krok przy zwrocie w miejscu:** gdy stojący wróg obraca się przez `TURN_TIME`, stopy nie kręcą się już na przyklejonych podeszwach.
+  Każda stopa zostaje w miejscu w świecie, a potem przestawia się w 0,12 s z uniesieniem do 0,05 m. Pierwsza idzie ta,
+  która ma dalej do nowego miejsca. Sprawdzone na 7 dwunożnych: przytrzymanie 0–0,015 m, kroki w klatkach 10 i 16
+  (Mimik 17), uniesienie 0,043–0,050 m, potem bez dryfu.
+- **Ciężar przy ruszaniu i hamowaniu:** SPEC `heft` (Wołek 1,5, Rzeźnik 1,0, Kapłan 0,6) dokłada pochylenie tułowia
+  z przyspieszenia: do 5° w przód przy ruszaniu i do 8° w tył przy hamowaniu, przez sprężynę ω = 12 rad/s (ok. 1,9 Hz) z tłumieniem 0,45.
+  Pomiar: Rzeźnik +2,6° / −5,1°, Kapłan +1,2° / −1,9°, Wołek +2,2° / −3,7° (układ liniowy, przeliczone z pomiaru +1,5° / −2,5° przy `heft` 1,0).
+  Nie pochyla się po śmierci, w locie, w szarży i w oszołomieniu Wołka (`_sp` 2 i 4) ani bez prędkości z `GaitSpeed`. Ślepiec bez `heft` zostaje bez zmian (0°).
+
+Różnice od planu:
+- **Rozłączne wagi rąk i pasm.** Wygładzanie wag w `rig_secondary.py` zostawiało na pozycjach zszytych wierzchołków
+  i rękę, i pasmo (Stalker 12, Ślepiec 173 wierzchołki). Przy zamachu skóra rwała się między nimi.
+  Każda taka pozycja idzie teraz w całości do przeważającej strony, a końcowa kontrola wymaga, żeby żaden wierzchołek łańcucha nie miał wag rąk.
+- **Sprężyny zależą od klatek.** `SpringBoneSimulator3D` całkuje w świecie z prawdziwym krokiem klatki, a opór działa jak wiatr
+  przy stałej prędkości. Bez limitu klatek test headless dawał włosom 57° zamiast 39° przy 60 kl./s.
+  `test_enemy_springs.gd` ustawia więc `Engine.max_fps = 60`. Parametry dobrano przeszukaniem siatki sztywności i oporu przy 60 kl./s.
+- **Nasłuch z obrazu:** waga nasłuchu pochodzi z `anim == "idle"`, a nie z `LISTEN_TIME`. Działa więc też u klienta
+  i przy czatowaniu, bez nowego pola w sieci.
+- **Pomiar kosztu sprężyn:** `pose_*` w `bench_enemy_motion.gd` mierzy tylko `pose()`, a sprężyny liczą się później, przy aktualizacji szkieletu.
+  Bench dostał `process_*` (`Performance.TIME_PROCESS`, czyli najdłuższy krok process w każdej sekundzie) i `--no-springs=rodzaje`
+  do porównania A/B w jednej sesji.
+
+Stykówki (`shot_sleep3d.gd`, 5 plansz `shot_enemy_motion.gd -- --audit`, zbliżenia Ślepca, Podsłuchacza i Stalkera) są w lokalnym
+katalogu `reports/enemy-polish-e7`. Skóra przy łańcuchach się nie rwie, a pasma nie wchodzą w plecy ani w podłogę.
+Regresja przeszła: potoki Forward+, powierzchnia wrogów, audyt assetów (15 rodzajów, 0 błędów), ruch 67 995/0, sprężyny,
+Mimik 3D, zwłoki, zapas nad głową, spoczynek, spoczynek Trzoska, tempo kroku, chód Trzoska, proporcje, prześwity `clip_audit.gd`
+i zamknięcie okna bez wycieków. Regresja hosta: wrogowie 527/527, Stalker 17/17, zwłoki 31/31, zwłoki Mimika 27/27,
+porwanie 7/7, Żyła 64/64, Pijawka 0 błędów. `tex_vram.py --check` bez tekstur do poprawy.
+Pomiar na RTX 3080 (Forward+, 1280×720, 14 modeli z siedmiu rodzajów, po trzy przebiegi A/B na przemian w jednej sesji).
+A to pełne E7, B to E7 bez nowych łańcuchów (`--no-springs=stalker,podsluchacz,slepiec`). Mediana p50 kroku process
+17,16 → 17,80 ms (+3,7%), mediana p50 pozowania 7,15 → 7,15 ms (wobec 7,93 ms w E6). Pamięć wideo 237,80 MiB w obu,
+80 wywołań rysowania, klatka 16,67 ms (synchronizacja pionowa). Wyniki w lokalnym katalogu reports/enemy-polish-e7/bench.
+
 ### E8 · Siatki Tripo i koszt Mimika (1,5–2 dni)
 
-- [ ] **Stare siatki Tripo (`skoczek`, `vein`, `leech`):** `weld_seams()` z zachowaniem cieniowania (przeniesienie
+- [x] **Stare siatki Tripo (`skoczek`, `vein`, `leech`):** `weld_seams()` z zachowaniem cieniowania (przeniesienie
   normalnych ze źródła — Data Transfer / custom split normals — żeby scalenie nie wygładziło ostrych krawędzi), usunięcie
   oderwanych fragmentów (spójne składowe poniżej progu objętości, w tym odłamek za tylną nogą Skoczka), przeniesienie wag
   Skoczka. `vein` i `leech` nie mają szkieletu, a ich shadery deformacji liczą z położenia wierzchołka
   (`enemy3d.gd:429–470`), więc zmiana liczby wierzchołków ich nie dotyczy.
-- [ ] **Koszt Mimika:** pomiar (`RenderingServer.get_rendering_info`: draw calle, prymitywy) przebranego Mimika i gracza
+- [x] **Koszt Mimika:** pomiar (`RenderingServer.get_rendering_info`: draw calle, prymitywy) przebranego Mimika i gracza
   w tym samym stroju po E2. Cel: Mimik nie droższy od gracza (+ kulki oczu). To ten sam model i ta sama broń co u gracza,
   więc jeśli istotny jest koszt `gun_m83` (7 powierzchni), optymalizacja idzie we wspólnym `GunModel` dla wszystkich
   (scalenie statycznych części), z `test_weapons.sh` i `test_aim_points.gd` — bez osobnego, uproszczonego modelu
   Mimika (byłby rozpoznawalny i łamałby zakaz nowych modeli).
-- [ ] **Punkt decyzji:** jeśli po scaleniu Skoczek nadal wyraźnie odstaje od Żercy na stykówce, Skoczek v2 (Meshy,
+- [x] **Punkt decyzji:** jeśli po scaleniu Skoczek nadal wyraźnie odstaje od Żercy na stykówce, Skoczek v2 (Meshy,
   przysiad „małpi” wg notatki A6 w `ANIM_QUALITY_PLAN.md`) wraca osobnym wpisem — to nowy model bazowy, poza tym planem.
 
 **Odbiór E8.** Otwarte krawędzie `vein`/`leech`/`skoczek` −90%, 0 oderwanych fragmentów, cieniowanie bez zmian na parze
 zrzutów; Mimik nie droższy od gracza; `test_mimic3d.gd`, `test_proportions.gd`, `audit_enemy_assets.gd`,
 `--veintest`, `--leechtest`, `tex_vram.py --check` PASS.
+
+**Wynik E8 (1.7.863).** Bez Łupacza (nowy model w osobnym PR).
+
+- **Siatki Tripo.** Skoczek, Żyła i Pijawka powstały przed `weld_seams()`, więc Decimate rozcinał je wzdłuż wysp UV.
+  Stąd czarne szczeliny w skórze Skoczka i na pazurach Żyły, a normalne liczone osobno na każdej wyspie łamały cieniowanie
+  na szwach. Źródła są prawie zamknięte (2 / 3 / 0 otwartych krawędzi). Dla rodzajów z `CLEAN` [prep_enemy3d.py](../../prototype/tools/prep_enemy3d.py)
+  dodaje `--clean`: `drop_fragments()` usuwa spójne składowe, których prostopadłościan otaczający ma mniej niż 0,1% objętości
+  całej siatki, potem `weld_seams()` i Decimate jak dotąd, a na końcu `transfer_normals()` przenosi normalne narożników
+  z pełnej siatki źródła (Data Transfer, najbliższa ściana z interpolacją). Obie funkcje są w `enemy_mesh_repair.py`.
+
+  | Rodzaj | Otwarte krawędzie E0 → E8 (źródło) | Części | Bliźniaki szwów UV z rozjazdem normalnych > 5° | Kąt normalnej do sąsiednich ścian, średnia / 95. percentyl |
+  |---|---:|---:|---:|---:|
+  | `skoczek` | 5 368 → 66 (2) | 172 → 2 | 145 → 0 (maks. 0,0°) | 13,5 / 38,1° → 16,4 / 48,8° |
+  | `vein` | 10 815 → 3 (3) | 82 → 1 | 991 → 0 (maks. 0,5°) | 17,0 / 52,2° → 15,7 / 49,8° |
+  | `leech` | 5 806 → 0 (0) | 2 → 1 | 711 → 0 (maks. 0,0°) | 11,6 / 34,7° → 10,3 / 30,1° |
+
+  Średni kąt normalnej do ścian zmienia się o −1,3…+2,9°, więc scalenie nie wygładziło ostrych krawędzi. U Skoczka rośnie,
+  bo normalne pochodzą teraz z 47 tys. trójkątów źródła, a nie z 6 tys. po decymacji. Skoczek ma dwie części jak źródło:
+  tułów i kończynę, która go przenika (308 trójkątów). Usunięte fragmenty to odłamek za tylną nogą Skoczka (91 wierzchołków
+  przy x −0,51 m) i pojedynczy trójkąt Pijawki. Budżety trójkątów (6 000 / 14 000 / 14 000), albedo i mapy normalnych są bez zmian.
+  Po ponownym wypieku AO zmienia się tylko ORM (Skoczek 0,84 / 0,35, Żyła 0,69 / 0,12, Pijawka 0,89 / 0,56; `ao_strength`
+  w SPEC bez zmian). Żyła ma 1,201 m wysokości zamiast 1,211 m. Pilnuje tego nowa część `_tripo_seams` w
+  [test_enemy_surface.gd](../../prototype/tools/test_enemy_surface.gd): otwarte krawędzie ≤ 10% stanu z E0, 0 fragmentów (ten sam próg
+  0,1% objętości) i bliźniaki szwów UV z normalnymi zgodnymi do 10°.
+- **Koszt Mimika** (RTX 3080, Forward+, `RenderingServer.get_rendering_info` w osobnym viewporcie: jedna postać na podłodze,
+  w przebiegu koloru bez podłogi, czyli bez 1 wywołania i 12 prymitywów):
+
+  | Postać | Przebieg koloru: wywołania / prymitywy | Przebieg cienia: wywołania / prymitywy |
+  |---|---:|---:|
+  | gracz (`male_scav`, M-83) | 14 / 52 009 | 22 / 76 494 |
+  | przebrany Mimik | 14 / 52 009 | 15 / 38 253 |
+  | przebrany Mimik w snopie (kulki oczu) | 16 / 52 169 | — |
+
+  Przebrany Mimik ma te same siatki co gracz. Gracz jest droższy w cieniu, bo
+  `ShadowCasts` dokłada mu kopie tylko do cienia (uwaga niżej). Przy 8 postaciach każdego typu renderowanie viewportu zajmuje
+  na CPU 0,33 ms (Mimik), 0,26 ms (Mimik bez broni) i 0,56 ms (gracz). Czas GPU (0,7–1,5 ms) mieści się w rozrzucie. Asercja w
+  [test_mimic3d.gd](../../prototype/tools/test_mimic3d.gd): siatki, powierzchnie i trójkąty przebranego Mimika ≤ gracza w tym samym
+  stroju (83 579 trójkątów, 14 powierzchni), w snopie co najwyżej +2 powierzchnie i +400 trójkątów (jest +160).
+- **`GunModel` bez zmian.** M-83 (7 części, 49 054 trójkąty) to połowa wywołań jednej postaci, ale identyczne bronie rysują się
+  razem: 8 broni dokłada 7 wywołań koloru. Scalenie statycznych części zabrałoby LOD-y z importu i rozbiło warsztat:
+  `clean_table.gd`, `mount_table.gd`, `gun_stage.gd`, `mount_job.gd` i `weapon_parts_pose.gd` (magazynek, zamek, spust)
+  potrzebują osobnych węzłów części. Bez zmian w broni `test_weapons.sh` i `test_aim_points.gd` z §8 nie były potrzebne.
+- **Punkt decyzji:** na stykówkach Skoczek obok Żercy nie odstaje już wadami siatki. Znikły szczeliny, biały płat przy dłoni
+  i odłamek, a tekstury się nie rozmazały. Skoczek v2 nie jest potrzebny.
+
+Różnice od planu:
+- **Wagi Skoczka bez osobnego przenoszenia.** Duplikaty na szwach źródła mają te same wagi (maks. różnica 0,004). Po
+  `weld_seams()` wierzchołek ma więc jedną wagę, a Decimate ją interpoluje. Szkielet (23 kości), atrybuty i znacznik `enemy_ao`
+  są jak dotąd.
+- **Bez scalenia części broni** — powód wyżej.
+- **Próg fragmentów z objętości prostopadłościanu** (0,1% całej siatki), a nie z liczby trójkątów. Dzięki temu kończyna
+  Skoczka (2 406 trójkątów źródła) zostaje, a odłamek (108 trójkątów) znika.
+
+**Poza zakresem, do osobnego PR:** `Light3D.shadow_caster_mask` od Godota 4.4 ma domyślnie wszystkie warstwy (sprawdzone
+w 4.7.2), a gra go nie ustawia. Lampy świata rysują więc do map cieni zarówno oryginały postaci graczy (`LAYER_ACTORS`),
+jak i ich kopie z `ShadowCasts`, więc cień gracza liczy się dwa razy. 8 graczy daje 466 wywołań w przebiegu cienia, a 8 przebranych
+Mimików z tymi samymi siatkami (bez kopii) 288.
+Poprawka (maska lamp świata bez `LAYER_ACTORS`) wymaga sprawdzenia efektów na `LAYER_ACTORS` (pociski, płomienie), które
+mogłyby stracić cień, oraz trybu zgodności, z `test_shadow_casts.gd` i parą zrzutów.
+
+Stykówki są w lokalnym katalogu `reports/enemy-polish-e8`: studio przed/po, zbliżenia głowy i tułowia Skoczka, pyska Żyły
+i paszczy Pijawki, 5 plansz `shot_enemy_motion.gd -- --audit` oraz Mimik i Skoczek obok E7.
+Regresja przeszła: potoki Forward+, powierzchnia wrogów z nową częścią Tripo, audyt assetów (15 rodzajów, 0 błędów), ruch 67 995/0,
+sprężyny, Mimik 3D z kosztem względem gracza, zwłoki, zapas nad głową, proporcje, spoczynek, spoczynek Trzoska, tempo kroku,
+chód Trzoska, prześwity `clip_audit.gd` i zamknięcie okna bez wycieków. Regresja hosta: wrogowie 527/527, Stalker 17/17,
+zwłoki 31/31, zwłoki Mimika 27/27, porwanie 7/7, Żyła 64/64, Pijawka 0 błędów. `bake_enemy_ao.py --check` PASS,
+`tex_vram.py --check` bez tekstur do poprawy.
+Pomiar na RTX 3080 (Forward+, 1280×720, 14 modeli z pięciu rodzajów: Skoczek, Żerca, Żyła, Pijawka, Mimik; trzy przebiegi
+nowych siatek i dwa starych w jednej sesji). Mediana p50 pozowania 5,728 → 5,868 ms (+2,4%), mediana p50 kroku process
+20,535 → 19,956 ms (−2,8%). Pamięć wideo 186,66 → 186,60 MiB, 68 wywołań rysowania w obu wersjach, klatka 16,67 ms
+(synchronizacja pionowa). Wyniki w lokalnym katalogu reports/enemy-polish-e8/bench.
 
 ---
 
@@ -609,7 +792,7 @@ Zasoby (równolegle do kodu, cykl importu na aktualnym main):
 
 | Ryzyko | Bezpiecznik |
 |---|---|
-| Odwrócenie znaku `arm` i podparcie w zapowiedzi rozjadą chwyt kostek ofiary przez Żercę | `--dragtest` i [shot_taken.gd](prototype/tools/shot_taken.gd) w E1; IK chwytu (`_drag_grip`) działa poza klipem ataku |
+| Odwrócenie znaku `arm` i podparcie w zapowiedzi rozjadą chwyt kostek ofiary przez Żercę | `--dragtest` i [shot_taken.gd](../../prototype/tools/shot_taken.gd) w E1; IK chwytu (`_drag_grip`) działa poza klipem ataku |
 | Nowa oś śmierci pełzaczy wbije kończyny w grunt albo przetnie się z sąsiednimi zwłokami | punkty `death_floor` z otoczki skóry, `crawler_audit()` w śmierci, zrzut trzech zwłok obok siebie |
 | Oczy Stalkera powyżej 160 px zwiększą koszt rysowania | ciało ukryte przy `reveal == 0`, oczy jako emisyjny `StandardMaterial3D`; `test_pipeline_features.gd`, `bench_enemy_motion.gd` |
 | Materiały palety na Mimiku zmienią wygląd zwłok i powalonego Mimika (`corpse3d.gd`, M9) | `test_mimic3d.gd`, `test_corpses.gd`, `--mimiccorpsetest`, zrzut obok gracza w tym samym stroju |
@@ -625,6 +808,10 @@ Komendy PowerShell z katalogu głównego `gameon/`. Pierwszy blok tylko po zmian
 
 ```powershell
 # Po zmianie rig_lupacz.py (E3), bake_enemy_ao.py / enemy_hero_mesh.py (E6), rig_secondary.py (E7), prep_enemy3d.py (E8)
+python prototype/tools/prep_enemy3d.py --only=stalker,podsluchacz,slepiec   # E7: zapisuje art_src/enemies_f4/<rodzaj>_base.glb i uruchamia rig_secondary.py
+python prototype/tools/prep_enemy3d.py --only=skoczek,vein,leech   # E8: sam dodaje --clean (fragmenty, normalne ze źródła)
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --factory-startup -P prototype/tools/rig_secondary.py -- stalker   # same łańcuchy z *_base.glb
+python prototype/tools/bake_enemy_ao.py            # po każdej przebudowie GLB wroga (E6); --check bez zmian
 godot_console --headless --path prototype --import
 python prototype/tools/tex_vram.py
 godot_console --headless --path prototype --import
@@ -663,9 +850,9 @@ godot_console --headless --path prototype -s tools/test_shutdown.gd --quit-after
 Po zmianach `view_info` (E2) i lokomocji (E4) dodatkowo test sieciowy ENet (`test_enemy_motion_proxy.py` +
 `test_enemy_motion_network.gd`); po zmianach broni w E8 `prototype/tools/test_weapons.sh` i `test_aim_points.gd`.
 
-- [ ] Każdy etap zamknięty parą ujęć przed/po (tymczasowy `prototype/override.cfg` QA, usuwany po próbie) i pomiarem
+- [x] Każdy etap zamknięty parą ujęć przed/po (tymczasowy `prototype/override.cfg` QA, usuwany po próbie) i pomiarem
   kosztu CPU/GPU (`bench_enemy_motion.gd`).
-- [ ] Opisy nowych i zmienionych testów w [CLAUDE.md](CLAUDE.md) i [TESTS.md](prototype/TESTS.md); każdy PR zmieniający
-  grę podbija `config/version` w [project.godot](prototype/project.godot) i dopisuje wiersz w [CHANGELOG.md](CHANGELOG.md).
-- [ ] Wpis wyjątku w [GDD §23.3](GDD.md) uzupełniany przy wdrożeniu („Wdrożone w 1.7.x” dla kolejnych etapów).
-- [ ] Po zamknięciu wszystkich etapów `git mv ENEMY_POLISH_PLAN.md docs/plans/` i aktualizacja odsyłaczy.
+- [x] Opisy nowych i zmienionych testów w [CLAUDE.md](../../CLAUDE.md) i [TESTS.md](../../prototype/TESTS.md); każdy PR zmieniający
+  grę podbija `config/version` w [project.godot](../../prototype/project.godot) i dopisuje wiersz w [CHANGELOG.md](../../CHANGELOG.md).
+- [x] Wpis wyjątku w [GDD §23.3](../../GDD.md) uzupełniany przy wdrożeniu („Wdrożone w 1.7.x” dla kolejnych etapów).
+- [x] Po zamknięciu wszystkich etapów `git mv ENEMY_POLISH_PLAN.md docs/plans/` i aktualizacja odsyłaczy.

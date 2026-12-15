@@ -1,5 +1,6 @@
 extends SceneTree
-## Regresje ruchu: prędkość, podparcie, zasięg kończyn, zwrot i pełna śmierć każdego modelu.
+## Regresje ruchu: prędkość, podparcie, zasięg kończyn, zwrot i pełna śmierć każdego modelu. E7: krok stóp przy zwrocie w miejscu, ciężar
+## przy ruszaniu i hamowaniu (`heft`), nasłuch Stalkera (`turn_steps`, `heft_lean`, `stalker_listen`).
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Defs := preload("res://scripts/enemy_defs.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
@@ -382,6 +383,149 @@ func stalker_facing() -> void:
 	check("stalker reset clears recovery", actor._grab_recovery_t == 0.0)
 	actor.free()
 	target.free()
+
+## E7 (ENEMY_POLISH_PLAN.md): zwrot w miejscu dwunożnego (jak char3d.gd A3a). W TURN_TIME stopy stoją w świecie (do 1.7.861 kręciły się
+## z ciałem o 0,2–0,3 m), potem dostawiane po kolei z uniesieniem, a na końcu stoją w pozie postoju (bez późniejszego dosuwania).
+const TURN_KINDS := ["slepiec", "podsluchacz", "stalker", "wolek", "kaplan", "rzeznik", "mimik"]
+func turn_steps(kind: String) -> void:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	if not e.setup(kind):
+		check(kind + " setup (turn steps)", false)
+		e.free()
+		return
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var k := float(e.get("_scale"))
+	var dt := 1.0 / 60.0
+	for f in 90: e.pose(dt, "idle", false, Color.WHITE)
+	var start := {}
+	for side in ["Right", "Left"]:
+		start[side] = sk.global_transform * (e.call("_gp", b[side + "Foot"]) as Transform3D).origin
+	var held := 0.0                                   # m modelu: odejście stopy od miejsca w poziomie w trakcie obrotu
+	var lift := 0.0
+	var ended := -1
+	var at_end := {}
+	var moved := {}                                   # strona → pierwsza klatka po obrocie, w której stopa odeszła o > 1 cm
+	for f in 50:
+		e.pose(dt, "idle", true, Color.WHITE)
+		var turning := absf(e.rotation.y + PI) > 0.001
+		if not turning and ended < 0:
+			ended = f
+			for side in start:
+				at_end[side] = sk.global_transform * (e.call("_gp", b[side + "Foot"]) as Transform3D).origin
+		for side in start:
+			var w: Vector3 = sk.global_transform * (e.call("_gp", b[side + "Foot"]) as Transform3D).origin
+			if turning:
+				held = maxf(held, Vector2(w.x - start[side].x, w.z - start[side].z).length() / k)
+			elif ended >= 0:
+				lift = maxf(lift, (w.y - float(start[side].y)) / k)
+				if not moved.has(side) and w.distance_to(at_end[side]) / k > 0.01:
+					moved[side] = f
+	var settled := {}
+	for side in start:
+		settled[side] = sk.global_transform * (e.call("_gp", b[side + "Foot"]) as Transform3D).origin
+	for f in 60: e.pose(dt, "idle", true, Color.WHITE)
+	var drift := 0.0
+	for side in start:
+		drift = maxf(drift, ((sk.global_transform * (e.call("_gp", b[side + "Foot"]) as Transform3D).origin) - (settled[side] as Vector3)).length() / k)
+	check("%s turn in place: feet held in the world while turning (%.3f m <= 0.025)" % [kind, held], held <= 0.025)   # Rzeźnik: zasięg IK krótkich nóg
+	check("%s turn in place: both feet step after the turn, one after another (%s)" % [kind, str(moved)],
+		moved.size() == 2 and absi(int(moved["Right"]) - int(moved["Left"])) >= 3)
+	check("%s turn in place: step lift %.3f m in (0.01, %.2f]" % [kind, lift, Enemy.TURN_LIFT + 0.03], lift > 0.01 and lift <= Enemy.TURN_LIFT + 0.03)
+	check("%s turn in place: feet in the standing pose after the steps (later drift %.3f m <= 0.01)" % [kind, drift], drift <= 0.01)
+	e.free()
+
+## E7: ciężar przy ruszaniu i hamowaniu (SPEC `heft`). Prędkość jak z `GaitSpeed` (okno 0,1 s): narasta w 6 klatek i w 6 opada, potem
+## sprite przechodzi na „idle”. Ruszenie pochyla tułów w przód, hamowanie odchyla w tył, po zatrzymaniu lekki wybieg i spokój po 1,5 s.
+## Wróg bez `heft` (Ślepiec) — bez zmian.
+func heft_lean(kind: String) -> void:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	if not e.setup(kind):
+		check(kind + " setup (heft)", false)
+		e.free()
+		return
+	var heft := float(Enemy.SPEC[kind].get("heft", 0.0))
+	var v: float = maxf(float((Defs.DEFS.get(kind, {}) as Dictionary).get("speed", 60.0)), 30.0)
+	var dt := 1.0 / 60.0
+	for f in 60: e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0)
+	var go := 0.0
+	var brake := 0.0
+	var after := 0.0
+	var touched := 0.0
+	for f in 60:
+		var sp := v * minf(float(f + 1) / 6.0, 1.0)
+		e.position.x += sp * Enemy.PX * dt
+		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, sp)
+		go = maxf(go, float(e.get("_heft_lean")))
+		touched = maxf(touched, absf(float(e.get("_heft_lean"))))
+	for f in 150:
+		var sp := v * maxf(1.0 - float(f + 1) / 6.0, 0.0)
+		e.position.x += sp * Enemy.PX * dt
+		e.pose(dt, "walk" if f < 6 else "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, sp)
+		var lean := float(e.get("_heft_lean"))
+		touched = maxf(touched, absf(lean))
+		if f < 30:
+			brake = minf(brake, lean)
+		elif f < 90:
+			after = maxf(after, lean)
+	var rest := absf(float(e.get("_heft_lean")))
+	if heft <= 0.0:
+		check("%s without heft: no start/brake lean (%.3f°)" % [kind, touched], touched == 0.0)
+	else:
+		check("%s heft: forward lean when starting %.1f° in [%.1f, %.1f]" % [kind, go, 1.0 * heft, Enemy.HEFT_LEAN.x * heft * 1.3], go >= 1.0 * heft and go <= Enemy.HEFT_LEAN.x * heft * 1.3)
+		check("%s heft: back lean when braking %.1f° in [%.1f, %.1f]" % [kind, brake, -Enemy.HEFT_LEAN.y * heft * 1.3, -1.5 * heft], brake <= -1.5 * heft and brake >= -Enemy.HEFT_LEAN.y * heft * 1.3)
+		check("%s heft: small forward overshoot after the stop %.2f° in (0, %.2f)" % [kind, after, 0.6 * absf(brake)], after > 0.0 and after < 0.6 * absf(brake))
+		check("%s heft: settles after 2.5 s (%.3f° < 0.2°)" % [kind, rest], rest < 0.2)
+	e.free()
+
+## E7: nasłuch Stalkera — stojąc („idle”: po dotarciu do hałasu albo czatując) wolno przekrzywia głowę między barkami, pazury drżą;
+## w marszu bez nasłuchu (waga wraca do 0 w 0,2 s).
+func stalker_listen() -> void:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	if not e.setup("stalker"):
+		check("stalker setup (listen)", false)
+		e.free()
+		return
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var dt := 1.0 / 60.0
+	for f in 40:
+		e.position.x += 55.0 * Enemy.PX * dt
+		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 55.0)
+	check("stalker walking: no listening pose (w=%.2f)" % float(e.get("_listen_w")), float(e.get("_listen_w")) == 0.0)
+	for f in 60: e.pose(dt, "idle", false, Color.WHITE)
+	check("stalker standing: listening pose after 1 s (w=%.2f)" % float(e.get("_listen_w")), float(e.get("_listen_w")) >= 0.999)
+	var claws: Array = e.get("_claws")
+	var claw := int((claws[0] as Array)[0]) if not claws.is_empty() else -1
+	var heads: Array[Quaternion] = []
+	var curl: Array[float] = []
+	for f in 300:
+		e.pose(dt, "idle", false, Color.WHITE)
+		var neck: Transform3D = e.call("_gp", b["Neck"]) if b.has("Neck") else Transform3D()
+		heads.append((neck.basis.orthonormalized().inverse() * (e.call("_gp", b["Head"]) as Transform3D).basis.orthonormalized()).get_rotation_quaternion())
+		if claw >= 0 and f < 60:
+			curl.append(sk.get_bone_pose_rotation(claw).angle_to((claws[0] as Array)[1] as Quaternion))
+	var span := 0.0
+	for i in range(0, heads.size(), 10):
+		for j in range(i + 10, heads.size(), 10):
+			span = maxf(span, rad_to_deg(heads[i].angle_to(heads[j])))
+	check("stalker listening: head tilts between the shoulders over 5 s (%.1f° in [25, 55])" % span, span >= 25.0 and span <= 55.0)
+	var turns := 0
+	var lo := INF
+	var hi := -INF
+	for i in range(1, curl.size() - 1):
+		if (curl[i] - curl[i - 1]) * (curl[i + 1] - curl[i]) < 0.0: turns += 1
+		lo = minf(lo, curl[i])
+		hi = maxf(hi, curl[i])
+	check("stalker listening: claws tremble (%d reversals in 1 s >= 5, swing %.1f° >= 2)" % [turns, rad_to_deg(hi - lo)], turns >= 5 and rad_to_deg(hi - lo) >= 2.0)
+	for f in 12:
+		e.position.x += 55.0 * Enemy.PX * dt
+		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 55.0)
+	check("stalker walks again: listening pose gone in 0.2 s (w=%.2f)" % float(e.get("_listen_w")), float(e.get("_listen_w")) == 0.0)
+	e.free()
 
 func landing(e: Node3D, kind: String) -> void:
 	if Enemy.SPEC[kind].has("deform"): return
@@ -1254,7 +1398,7 @@ func _supports(e: Node3D, kind: String) -> Dictionary:
 ## z `stalker.gd` (`HUNT_SPEED`, `LURK_SPEED`), Ślepiec także w szarży (`lunge.mult`, animacja „run” jak z enemy_blind.gd `anim`),
 ## rodzaje z `tempo` także przy 0,6 prędkości (powrót, przeszukiwanie). Klip `zombie` (Stalker, Ślepiec) wlecze jedną stopę z założenia —
 ## stopa z najmniejszym uniesieniem idzie do raportu bez progu. Próg: 0,15 dwunożni, 0,20 pełzacze i czworonogi. Przebrany Mimik nie
-## chodzi (enemy_mimic.gd `anim` daje „idle”), więc nie ma przypadku. Łupacz do 1.7.860 tylko raport (65%), od modelu v3 (1.7.861) asercja.
+## chodzi (enemy_mimic.gd `anim` daje „idle”), więc nie ma przypadku. Łupacz do 1.7.863 tylko raport (65%), od modelu v3 (1.7.864) asercja.
 const SLIP_REPORT_ONLY: Array[String] = []
 func gait_slip_all() -> void:
 	var stalker := (load("res://scripts/stalker.gd") as Script).get_script_constant_map()
@@ -1438,6 +1582,11 @@ func _process(_dt: float) -> bool:
 	death_side()
 	zerca_drag()
 	wolek_audit()
+	for kind in TURN_KINDS:
+		turn_steps(kind)
+	for kind in ["wolek", "rzeznik", "kaplan", "slepiec"]:
+		heft_lean(kind)
+	stalker_listen()
 	polish_audits()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()

@@ -53,12 +53,14 @@ const LIT_GLOW := 1.6                      ## Ćma: emisja ciała w snopie latar
 ## walk_clip: zestaw klipów chodu z char_clips.gd — „zombie" (powłóczysty krok) albo „human" (zwykły chód: Mimik udaje człowieka);
 ## bez tego klucza rodzaj chodzi pozą z kodu. attack_clip: zapowiedź i cios z klipu (zestaw musi je mieć), ręce wtedy z klipu.
 const SPEC := {
-	# `back_lamp` (1.7.682, zaktualizowane dla v3 w 1.7.855): lampa górnicza na tylnym zwalisku (Plate2, kość `Hips` — widoczna z obu boków);
+	# `back_lamp` (1.7.682, zaktualizowane dla v3 w 1.7.864): lampa górnicza na tylnym zwalisku (Plate2, kość `Hips` — widoczna z obu boków);
 	# świeci, dopóki płyta zadu (bit 2 maski `shell`) jest cała.
 	# `ball` (L4): środek (x, y) i promień kłębka z ostatniej klatki klipu `curl` w metrach modelu (rig_lupacz.py „predator”, obwiednia siatki) —
 	# wokół niego model obraca się w toczeniu; `belly_y`: połowa wysokości grzbietu — oś, wokół której przewraca się na plecy po zderzeniu.
-	# Krok v3 (1.7.861): kłus z `rig_lupacz.py` — 0,364 m ruchu łapy w podporze (45% cyklu), czyli 0,81 m drogi ciała na cykl: 0,33 s przy
-	# 30 px/s (3,0 Hz, poślizg w podporze 0,06), w zrywie 70 px/s 7,1 Hz. Do 1.7.860 krok 0,267 m w 61% cyklu i 0,18 s (5,6 / 13 Hz).
+	# Krok v3 (1.7.864): kłus z `rig_lupacz.py` — 0,364 m ruchu łapy w podporze (45% cyklu), czyli 0,81 m drogi ciała na cykl: 0,33 s przy
+	# 30 px/s (3,0 Hz, poślizg w podporze 0,06), w zrywie 70 px/s 7,1 Hz. Do 1.7.863 krok 0,267 m w 61% cyklu i 0,18 s (5,6 / 13 Hz).
+	# AO (E6): ORM v3 ma AO ze źródła (`prep_lupacz_v3.py`), a albedo nie ma cienia we wnękach, więc `ao_strength` zostaje domyślne 1,0
+	# (w snopie latarki wnęki ciemnieją o 4%, czernie bez zgniecenia).
 	"lupacz": {"fit": ["length", EnemyDefs.Mole.LENGTH_PX], "quad": true, "clips": true, "burrow_clips": true,
 		"cycle": 0.33, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0)},
 		"ball": Vector3(0.063, 0.555, 0.560), "belly_y": 0.49},
@@ -67,7 +69,9 @@ const SPEC := {
 	# Oczy: tekstura ma ledwie kilka ciepłych pikseli, więc maska HSV nie dawała zapowiedzi — świecą kulki przy kości głowy (`eye_lamp`:
 	# emisja jak `eye_glow` + ciepłe światło w zapowiedzi). `flare`: ciepła obwódka ciała w ostatniej ćwiartce sekundy zapowiedzi.
 	# `death_floor`: upadek opiera się na najniższym punkcie skóry (przewrót wokół stóp wbijał głowę i rogi w podłogę).
-	"wolek": {"fit": ["height", 32.0], "frame_h": 44.0, "cycle": 0.62, "prof": {"lean": 1.0, "lean_walk": 7.0}, "body_motion": true, "gait": "heavy", "clips": true, "clip_amp": 0.6, "stun": true,
+	# `heft` (ENEMY_POLISH_PLAN.md E7): ciężar przy ruszaniu i hamowaniu (`_heft_step`); Wołek 1,5 — najcięższy, a chodzi najwolniej (36 px/s:
+	# przy 1,0 ledwie 1,5° w przód), Rzeźnik 1,0, Kapłan 0,6 (lżejszy, w szacie).
+	"wolek": {"heft": 1.5, "fit": ["height", 32.0], "frame_h": 44.0, "cycle": 0.62, "prof": {"lean": 1.0, "lean_walk": 7.0}, "body_motion": true, "gait": "heavy", "clips": true, "clip_amp": 0.6, "stun": true,
 		"sleep_pose": "knuckle",
 		"idle": {"breath": 3.2, "tics": ["heave", "look"], "rate": [4.0, 9.0]},
 		"eyes": true, "eye_off": [0.33, 0.118, 0.073], "eye_r": 0.028, "eye_lamp": true, "flare": 0.7,
@@ -85,7 +89,7 @@ const SPEC := {
 	# nogi nie sięgały stopą do końca podpory i kotwica przeskakiwała o 25 cm.
 	# Chwyt (1.7.811): rękojeść na osi kości `RightGrip` z `rig_trellis.py --attach`, pazury prawej dłoni zgięte do styku z nią (`_fit_grip`);
 	# `death_blade.rest_dir` — kierunek ostrza w spoczynku sprzed tej zmiany, pod który ułożono klipy i zamach (`_aim_blade`).
-	"rzeznik": {"skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
+	"rzeznik": {"ao_strength": 0.5, "heft": 1.0, "skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
 		"eyes": true, "eye_off": [0.339, 0.146, 0.06], "eye_r": 0.016, "eye_lamp": true, "lamp_glow": 1.4, "flare": 0.6,
 		"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.40, "stance_tol": 0.035, "prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "walk_clip": "human", "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
 		"sleep_pose": "crouch",
@@ -96,16 +100,27 @@ const SPEC := {
 	# Krok (ENEMY_POLISH_PLAN.md E4): `tempo` — tempo i długość kroku z klipu `zombie_walk` (`_clip_cycle_px`); dawny cykl 1,0 s przy 70 px/s
 	# kazał stopie podporowej sunąć z 74% prędkości ciała. `lunge_pose`: szarża `Ai.LUNGE` (168 px/s) to osobna poza z liniową podporą
 	# (`_charge_step`, pół wykroku = 0,85 długości nogi) zamiast przyspieszonego marszu.
-	"slepiec": {"body_motion": true, "flare": 0.65, "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
+	# Łachman na barkach (E7): dół płachty na plecach i płaty po bokach na pięciu łańcuchach `rag_<i>` od Spine2 (`rig_secondary.py`
+	# kind `strands`), kapsuła tułowia (`spring_caps`) trzyma je na plecach przy wyprostowaniu; 5 / 0,25 — ok. 15° w marszu.
+	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.65,
+		"springs": [["rag_1_1", "rag_1_2", 5.0, 0.25, 0.5, 0.05], ["rag_2_1", "rag_2_2", 5.0, 0.25, 0.5, 0.05], ["rag_3_1", "rag_3_2", 5.0, 0.25, 0.5, 0.05],
+			["rag_4_1", "rag_4_2", 5.0, 0.25, 0.5, 0.05], ["rag_5_1", "rag_5_2", 5.0, 0.25, 0.5, 0.05]],
+		"spring_caps": [["Spine", "Spine2", 0.085]], "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},
 	# Podsłuchacz v2 (ANIM_QUALITY_PLAN.md A6f): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --joints --claws`. Bez `hunch`: stary model też stał prosto (biodra i głowa w jednej pionie).
 	# Oczy (ENEMY_POLISH_PLAN.md E2): żar w głębi pustych oczodołów czaszki (zbliżenia z markerami w pozie spoczynkowej), jasność jak u Kapłana.
-	"podsluchacz": {"body_motion": true, "flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
+	# Uszy (ENEMY_POLISH_PLAN.md E7): płaty nietoperza na łańcuchach `ear_1` / `ear_2` od kości głowy (`rig_secondary.py` kind `strands`) —
+	# sztywne jak chrząstka (25 / 0,6: w zwrocie o 180° w 0,16 s odchylają się o ok. 17°, przy 6 / 0,4 — 44°), drgają przy kroku, zwrocie
+	# i krzyku; dotąd miały 15–20% wag barków i szły za uniesionymi rękami.
+	# Sen (E7): `sleep_pose` `listen` — przysiad z głową uniesioną i przechyloną ku barkowi, jedno ucho w górę (dotąd spał na stojąco).
+	"podsluchacz": {"ao_strength": 0.65, "body_motion": true, "flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
+		"springs": [["ear_1_1", "ear_1_2", 25.0, 0.6, 0.15, 0.06], ["ear_2_1", "ear_2_2", 25.0, 0.6, 0.15, 0.06]],
 		"eyes": true, "eye_off": [0.255, 0.105, 0.057], "eye_r": 0.016, "eye_lamp": true,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
+		"sleep_pose": "listen",
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
 		"death": {"dir": 1.0, "lean": -4.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
 	# Kapłan (F4e): model z Meshy (image-to-3D, A6c), stawy z auto-rigu Meshy, wagi i pazury z `tools/rig_trellis.py --joints --claws` (art/enemy3d/kaplan.glb). Chód `human`, cykl 0,75 s: klip `zombie` z cyklem 1,0 s przy 42 px/s
@@ -116,7 +131,7 @@ const SPEC := {
 	# [korzeń, koniec, sztywność, opór, grawitacja, długość końca w m modelu] dla SpringBoneSimulator3D (`_add_springs`). `skirt`: pierścień
 	# `count` łańcuchów dołu szaty `<name>_<i>_1..2` (A6c, `rig_secondary.py` kind `skirt`) z ustawieniami `spring`; `legs`: promień kapsuł
 	# na udach i goleniach [udo, goleń] w m modelu — nogi w kroku odpychają szatę zamiast przez nią przechodzić.
-	"kaplan": {"body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
+	"kaplan": {"ao_strength": 0.45, "heft": 0.6, "body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
 		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
 		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.6,
 		"eye_glow": 0.0, "lamp_glow": 1.4,
@@ -133,7 +148,15 @@ const SPEC := {
 	# (`eye_fade`: moc ∝ `eye_a`, liczona lokalnie od własnego gracza), a przy `mod.a` = 0 ciało jest ukryte — z daleka same oczy
 	# Krok (E4): `tempo` z klipu `zombie_walk` — w pościgu (88 px/s) i podchodzeniu (55 px/s) stopa w podporze stoi; dawny cykl 1,1 s
 	# przy prędkości odniesienia 95 px/s (Stalker nie ma wpisu w DEFS) dawał 64% poślizgu.
-	"stalker": {"body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
+	# Włosy i przepaska (E7): płat włosów za plecami na trzech łańcuchach `hair_<i>` od kości głowy, przepaska na pierścieniu 6 łańcuchów
+	# `cloth_<i>` z bioder (`rig_secondary.py` kind `strands` i `skirt`). Włosy miały ok. 50% wag rąk z auto-wag i unosiły się z rękami
+	# w zamachu. Kapsuły tułowia (`spring_caps`, promień = skóra pleców + 0,005 m) i nóg (`skirt.legs`) — włosy nie wchodzą w plecy w garbie.
+	# Sprężyny liczą w świecie, więc opór działa jak wiatr przy stałej prędkości: przy sztywności 1,5 włosy w pościgu (88 px/s) odginały się
+	# o 40° (60 kl./s) — sztywność 6 / opór 0,4 daje ok. 24°, przepaska 8 / 0,3 ok. 23° (test_enemy_springs.gd).
+	"stalker": {"ao_strength": 0.6, "body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
+		"springs": [["hair_1_1", "hair_1_3", 6.0, 0.4, 0.6, 0.25], ["hair_2_1", "hair_2_3", 6.0, 0.4, 0.6, 0.25], ["hair_3_1", "hair_3_3", 6.0, 0.4, 0.6, 0.25]],
+		"skirt": {"name": "cloth", "count": 6, "spring": [8.0, 0.3, 0.5, 0.1], "legs": [0.05, 0.045]},
+		"spring_caps": [["Hips", "Spine1", 0.095], ["Spine1", "Neck", 0.095]],
 		"eyes": true, "eye_off": [0.141, 0.111, 0.037], "eye_r": 0.012, "eye_lamp": true, "eye_fade": true, "eye_color": [1.0, 0.1, 0.05],
 		"prof": {"lean": 5.0, "lean_walk": 8.0, "hy": 0.42, "hz": 0.62, "stride": 0.28, "windup": "reach", "hunch": 9.0, "crouch": 0.06}, "clips": true, "attack_kind": "grab", "walk_clip": "zombie",
 		"idle": {"breath": 2.8, "tics": ["jerk", "shudder"], "rate": [4.0, 10.0]},
@@ -142,17 +165,17 @@ const SPEC := {
 	# na żółtych oczach z tekstury (skupiska tekseli maski oka → trójkąt UV → punkt w pozie spoczynkowej), Żerca w ciemnych migdałach oczu;
 	# czwarta liczba `eye_off` — środek między oczami w bok od kości (głowy modeli nie leżą na osi kości). Żerca i Trzosek mają `eye_glow` 0:
 	# maska HSV zapalała sznur między udami Żercy i bark Trzoska, więc świecą same kulki (`lamp_glow`).
-	"skoczek": {"flare": 0.58, "fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true,
+	"skoczek": {"ao_strength": 0.4, "flare": 0.58, "fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true,
 		"eyes": true, "eye_off": [0.112, 0.088, 0.049, 0.017], "eye_r": 0.011, "eye_lamp": true},
 	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
-	"zerca": {"flare": 0.52, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+	"zerca": {"ao_strength": 0.4, "flare": 0.52, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
 	# przegląd 0,24–0,45 s z kotwicami `_quad_support` i domkniętą pętlą klipu, `_fix_quad_clips`) przy każdej prędkości — dawne 0,55 s (48 px na cykl) dawało 59% poślizgu
 	# łap i przeskoki kotwic po 35 cm, a krok skracany jak √prędkości poślizg w błocie. Łap nie rozsuwamy jak stóp dwunożnych (`tempo`):
 	# tylne nie sięgają wtedy ziemi.
-	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
+	"trzosek": {"ao_strength": 0.5, "fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
 		"eyes": true, "eye_bone": "tripo__Head_2", "eye_off": [0.225, 0.0, 0.088, 0.016], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
 	# (`DEFORM`), tak jak wypiek `concept/static_tripo_bake.py` — poza z numeru klatki sprite'a 2D (animacja idzie w tempie gry).
@@ -167,14 +190,20 @@ const SPEC := {
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
-	"cma": {"fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true},
+	"cma": {"ao_strength": 0.4, "fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true},
 	# gniazdo: śmierć to wybuch kwasu (NEST_BURST_AT) — kikut z korzeniami dymi do końca `death_dur`, potem zapada się jak zwłoki
-	"nest": {"fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true},
+	"nest": {"ao_strength": 0.45, "fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true},
 	# Żyła: `eye_glow` 0 (ENEMY_POLISH_PLAN.md E2) — maska ciepłych pikseli zapalała pysk, a Żyła nie ma oczu
-	"vein": {"fit": ["height", 66.0], "frame_h": 80.0, "deform": "vein", "clips": true, "death_dur": 1.8, "eye_glow": 0.0},
-	"leech": {"fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "death_dur": 1.4},
+	"vein": {"ao_strength": 0.7, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "vein", "clips": true, "death_dur": 1.8, "eye_glow": 0.0},
+	"leech": {"ao_strength": 0.25, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "death_dur": 1.4},
 }
 
+## AO wrogów w świetle bezpośrednim (ENEMY_POLISH_PLAN.md E6): otoczenie aktorów to tylko ACTOR_AMBIENT 0,09 (`view3d.gd`), więc samo `AO`
+## (tłumi tylko otoczenie) prawie nic nie zmieniało — `AO_LIGHT_AFFECT` przyciemnia wnęki także w snopie latarki i w świetle flary.
+## AO z geometrii wypieka `tools/bake_enemy_ao.py`; SPEC `ao_strength` — część AO, której albedo z generatora jeszcze nie ma (raport narzędzia,
+## zaokrąglony do 0,05; Stalker 0,6 zamiast 1,0 — równo ciemne albedo myli miarę, a pełne AO gasiło wnęki o 44%), `ao_light` nadpisuje stałą.
+## 0,6 jak modele pierwszego planu (`front3d.gd`): przy planowanym 0,35 wnęki ciemniały o 5–14% (5. percentyl), średnio o 1% — niewidocznie.
+const AO_LIGHT := 0.6
 ## Materiał: kolor + normalne + ORM z modelu, bez metaliczności; oczy świecą (maska jak `pack_monsters_hd.py::glow_mask`);
 ## `mod` to modulate sprite'a 2D (błysk trafienia, zapowiedź ataku, przygaszenie śpiącego, przezroczystość Stalkera).
 const SHADER := """
@@ -185,6 +214,8 @@ uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform bool has_normal = false;
 uniform bool has_orm = false;
+uniform float ao_strength = 1.0;       // SPEC `ao_strength`: jaka część AO z ORM ściemnia wnęki (reszta cienia jest już w albedo)
+uniform float ao_light = 0.0;          // AO_LIGHT_AFFECT: wnęki ciemnieją też w świetle bezpośrednim (latarka, flara), AO_LIGHT
 uniform float metallic_factor = 0.0;
 uniform float normal_strength = 1.0;
 uniform vec4 mod = vec4(1.0);
@@ -245,7 +276,8 @@ void fragment() {
 	}
 	if (has_orm) {
 		vec4 o = texture(orm_tex, UV);
-		AO = o.r;
+		AO = mix(1.0, o.r, ao_strength);
+		AO_LIGHT_AFFECT = ao_light;
 		ROUGHNESS = o.g;
 		METALLIC = o.b * metallic_factor;
 	} else {
@@ -598,6 +630,26 @@ static var _life_count := 0                  ## licznik egzemplarzy bez ziarna (
 var _life: IdleLife                          ## oddech, ciężar i tiki w spoczynku (IDLE_PLAN.md warstwa A)
 var _face := 1.0                             ## −1..1: zwrot w trakcie obrotu (SPEC „turn": Mimik), jak Char3D._face
 var _cam_c := 1.0                            ## −1..1: strona kamery względem modelu (znak zwrotu tułowia ku kamerze)
+## Zwrot w miejscu dwunożnego (ENEMY_POLISH_PLAN.md E7, jak char3d.gd A3a): przez TURN_TIME stopy stoją w świecie tam, gdzie stały przy
+## zwrocie (obracają się z ciałem na pięcie i palcach), potem wracają do pozy postoju krokiem w miejscu — najpierw ta dalej od swojego celu
+## (TURN_STEP_T na stopę, uniesienie TURN_LIFT m modelu). Do 1.7.861 zwrot zrywał kotwice stóp i podeszwy kręciły się razem z ciałem.
+const TURN_STEP_T := 0.12
+const TURN_LIFT := 0.05
+var _turn_on := false
+var _turn_tail := 0.0                        ## s od końca obrotu (dostawianie stóp)
+var _turn_w := 0.0                           ## udział stóp zwrotu w celu stopy (wygasa, gdy wróg ruszy)
+var _turn_feet := {}                         ## strona → stopa w świecie z chwili zwrotu (kotwica podpory)
+var _turn_gap := {}                          ## strona → odległość przytrzymanej stopy od celu pod koniec obrotu
+var _turn_first := "Right"                   ## stopa dostawiana jako pierwsza
+## Ciężar przy ruszaniu i hamowaniu (E7, SPEC `heft` — mnożnik; wzorem char3d.gd A4): zmiana prędkości z okna `GaitSpeed` napina sprężynę
+## pochylenia — przy ruszaniu z postoju tułów idzie w przód, przy hamowaniu odchyla się w tył i po zatrzymaniu wraca z lekkim wybiegiem.
+const HEFT_LEAN := Vector2(5.0, 8.0)         ## °: pełne pochylenie przy ruszaniu (x) i odchylenie przy hamowaniu (y)
+const HEFT_ACC := 700.0                      ## px/s² zmiany prędkości dającej pełne pochylenie (okno 0,1 s: postój → marsz ok. 600)
+const HEFT_SPRING := Vector2(12.0, 0.45)     ## częstość (rad/s), tłumienie (< 1: wybieg po zatrzymaniu)
+var _heft_speed := NAN                       ## px/s: prędkość z poprzedniej klatki
+var _heft_push := 0.0                        ## −1..1: bieżące ruszanie (+) / hamowanie (−), opada w ok. 0,15 s
+var _heft_lean := 0.0                        ## °: pochylenie ze sprężyny (dodatnie — w przód)
+var _heft_lean_v := 0.0
 var _phase := 0.0
 var _drag_to := 0.0                          ## −1/1: strona ciągniętej ofiary (view3d `_drag_to` z player.gd `drag_face`), 0 = nie ciągnie
 var _drag_w := 0.0                           ## 0…1: poza ciągnięcia
@@ -1324,6 +1376,15 @@ const BODY_HIDE_A := 0.004                 ## `mod.a`, poniżej którego przezro
 const FLARE_LEAD := 0.25                     ## s przed ciosem: narasta obwódka (SPEC `flare`)
 var _lamp_w := 0.0                           ## 0..1 waga światła z pyska (tylko zapowiedź, nie „zauważył")
 var _alert_w := 0.0
+## Nasłuch Stalkera (ENEMY_POLISH_PLAN.md E7): stoi, gdy nasłuchuje po dotarciu do źródła hałasu (`stalker.gd` LISTEN_TIME 4 s) albo czatuje.
+## Odliczanie `_listen` żyje tylko na serwerze, ale widoczny Stalker nie śpi, a sprite daje „idle”, gdy przez 0,1 s się nie ruszył — więc
+## nasłuch wynika z samej animacji, bez nowego pola w sieci. Głowa przekrzywia się powoli ku jednemu barkowi, trzyma i przechodzi ku drugiemu
+## (LISTEN_PERIOD), wydłużone pazury się rozchylają i drżą (LISTEN_TREMBLE).
+const LISTEN_PERIOD := 4.0                   ## s: pełny cykl przekrzywienia (jeden bark, przytrzymanie, drugi bark)
+const LISTEN_ROLL := 20.0                    ## °: przechył głowy ku barkowi
+const LISTEN_PITCH := 7.0                    ## °: głowa w przód przy przechyle (ucho ku źródłu)
+const LISTEN_TREMBLE := 0.06                 ## rad: drżenie członów pazurów (ok. 3,5 Hz, każdy palec we własnej fazie)
+var _listen_w := 0.0                         ## 0..1 waga pozy nasłuchu Stalkera (test_enemy_motion.gd `stalker_listen`)
 var _flare := 0.0                            ## bieżąca siła obwódki (testy, zrzuty)
 ## Przemiana Mimika po demaskacji (MIMIC_PLAN.md M7, SPEC `morph`): czas od demaskacji z symulacji (`since_reveal`) → waga przemiany.
 ## Przedramiona wydłużają się (skala kości), głowa skręca się za daleko w szarpnięciu, plecak spada i zostaje na ziemi, mundur szarzeje,
@@ -1573,6 +1634,22 @@ func _add_springs() -> void:
 				cap.set_height(length + 2.0 * float(legs[k]))
 				cap.set_position_offset(Vector3(0.0, length * 0.5, 0.0))
 				springs.add_child(cap)
+	# SPEC `spring_caps` (E7): [kość, kość końca, promień w m modelu] — kapsuła tułowia od głowy kości do głowy kości końca; włosy Stalkera
+	# i łachman Ślepca wiszą za plecami i bez niej w garbie albo w wyprostowaniu wchodziły w plecy
+	for c in _spec.get("spring_caps", []):
+		var a := _sk.find_bone(PRE + String(c[0]))
+		var b := _sk.find_bone(PRE + String(c[1]))
+		if a < 0 or b < 0:
+			continue
+		var ga := _sk.get_bone_global_rest(a)
+		var local := ga.basis.inverse() * (_sk.get_bone_global_rest(b).origin - ga.origin)
+		var body := SpringBoneCollisionCapsule3D.new()
+		body.set_bone_name(_sk.get_bone_name(a))
+		body.set_radius(float(c[2]))
+		body.set_height(local.length() + 2.0 * float(c[2]))
+		body.set_position_offset(local * 0.5)
+		body.set_rotation_offset(Quaternion(Vector3.UP, local.normalized()))
+		springs.add_child(body)
 	_sk.add_child(springs)
 
 func _find_claws() -> void:
@@ -1818,6 +1895,7 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 	var goal := CLAW_REST + CLAW_WALK * w_walk
 	goal = lerpf(goal, CLAW_SLEEP, w_sleep)
 	goal = lerpf(goal, CLAW_SPREAD, _alert_w)
+	goal = lerpf(goal, 0.0, 0.7 * _listen_w)                      # nasłuch Stalkera: palce prawie proste, rozchylone
 	goal = lerpf(goal, CLAW_SPREAD, clampf(w_wind + w_att, 0.0, 1.0))
 	var rate := 6.0
 	if kind == "wolek" and not _dead and float(_w["charge"]) > 0.05:
@@ -1847,6 +1925,8 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 		var wave := sin(_t * (1.1 + 0.23 * finger) + finger * 1.9 + float(c[4]) * 0.8 + seg * 0.6)
 		var thumb := bool(c[7])
 		var ang := _claw_k * (float(THUMB_CURL[int(seg) - 1]) if thumb else 0.8 + 0.35 * (seg - 1.0)) + live * (0.04 if thumb else 0.07) * wave
+		if _listen_w > 0.0:
+			ang += live * _listen_w * LISTEN_TREMBLE * sin(_t * (21.0 + 2.9 * finger) + finger * 2.3 + float(c[4]) * 1.7 + seg * 0.9)
 		if float(c[4]) == grip and float(c[8]) >= 0.0:
 			ang = float(c[8]) + live * GRIP_WAVE * (wave - 1.0)        # dopasowany do rękojeści: bez zacisku i drgań w głąb (`_fit_grip`)
 		elif float(c[4]) == grip:
@@ -2053,8 +2133,6 @@ func _prepare_materials(translucent: bool) -> void:
 	code = code.replace("//VERTEX", String(DEFORM.get(String(_spec.get("deform", "")), "")))
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
-	if kind == "vein":
-		code = code.replace("uniform float flare", "uniform float rough_min = 0.24;\nuniform float flare").replace("ROUGHNESS = o.g;", "ROUGHNESS = max(rough_min, o.g);")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
 	if _spec.get("phase", false):
 		code = code.replace("//PHASEFN", PHASE_FN).replace("//PHASEFRAG", PHASE_FRAG)
@@ -2093,6 +2171,8 @@ func _prepare_materials(translucent: bool) -> void:
 			if orm != null:
 				sm.set_shader_parameter("orm_tex", orm)
 				sm.set_shader_parameter("has_orm", true)
+				sm.set_shader_parameter("ao_strength", float(_spec.get("ao_strength", 1.0)))
+				sm.set_shader_parameter("ao_light", float(_spec.get("ao_light", AO_LIGHT)))
 		_mesh.set_surface_override_material(i, sm)
 		_mats.append(sm)
 		if src != null and String(src.resource_name).begins_with("Plate"):
@@ -2179,6 +2259,9 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if kind == "slepiec":
 		var listening := alert and not _dead and anim in ["idle", "walk"] and _clip == ""
 		_alert_w = move_toward(_alert_w, 1.0 if listening else 0.0, delta * (14.0 if listening else 7.0))
+	elif kind == "stalker":
+		var still := not _dead and anim == "idle" and _clip == "" and not _airborne
+		_listen_w = move_toward(_listen_w, 1.0 if still else 0.0, delta / (0.6 if still else 0.2))
 	_heed_step(delta, anim == "sleep" or anim == "idle")
 	if _spec.get("eye_shine", false) or _spec.has("carry"):
 		_disguise_w = move_toward(_disguise_w, 1.0 if _disguised and not _dead else 0.0, delta / 0.25)
@@ -2191,6 +2274,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	_drag_w = move_toward(_drag_w, 1.0 if dragging else 0.0, delta / 0.25)
 	if dragging:
 		flip = _drag_to < 0.0                  # przodem do ofiary, którą ciągnie za sobą — idzie tyłem
+	var turned := flip != _last_flip
+	var turn_from: Dictionary = _foot_locks.duplicate() if turned else {}     # podpory sprzed zwrotu (`_turn_update`)
 	if flip != _last_flip or anim != _prev_anim or global_position.distance_to(_last_position) > 0.8:
 		_foot_locks.clear()
 		_q_anchor.clear()
@@ -2209,9 +2294,11 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_cam_c = sin(PI * 0.5 * _face)
 		scale.x = 1.0
 		rotation.y = -PI * 0.5 + PI * 0.5 * _cam_c
+		_turn_update(delta, anim, turned, turn_from, horizontal_speed, flip)
 	else:
 		scale.x = -1.0 if flip else 1.0
 	_sp = sp
+	_heft_step(delta, horizontal_speed)
 	# do góry nogami śpią tylko wiszący pod stropem (`EnemyDefs` `hang`: Skoczek) i Ćma; Żerca (`wake_near`) śpi przy ziemi na
 	# podparciu IK — do 1.7.854 każdy pełzacz w `sleep` odwracał się w powietrzu (ENEMY_POLISH_PLAN.md E1)
 	var hangs: bool = bool(_spec.get("crawler", false)) and bool((EnemyDefs.DEFS.get(kind, {}) as Dictionary).get("hang", false))
@@ -3992,7 +4079,7 @@ func _biped_params(anim: String) -> Dictionary:
 	var hz: float = prof.get("hz", 0.42)
 	var sl: float = prof.get("sleep_lean", 27.0)
 	var stride: float = prof.get("stride", 0.22)
-	var p := {"lean": l0, "bob": 0.0, "drop": 0.0, "hk": 0.8,
+	var p := {"lean": l0, "bob": 0.0, "drop": 0.0, "hk": 0.8, "head_roll": 0.0,
 		"pelvis_yaw": 0.0, "chest_yaw": 0.0, "shift": 0.0, "sway": 0.0, "roll": 0.0, "wristR": 0.0, "wristL": 0.0, "kpole": Vector3(1.0, 0.1, 0.0), "toe": 0.0,
 		"fR": Vector3.ZERO, "fL": Vector3.ZERO,
 		"hR": Vector3(_x0 + 0.05, hz, hy), "hL": Vector3(_x0 + 0.05, hz, -hy)}
@@ -4159,7 +4246,9 @@ func _lope(p: Dictionary, moving: bool, ph: float) -> void:
 ## Miary z pozy spoczynkowej modelu (długości nóg, wysokość bioder), więc te same proporcje pasują do każdego rodzaju.
 ##   crouch — przysiad, przedramiona na kolanach, dłonie zwisają przed kolanami, kiwa się (Ślepiec, Rzeźnik);
 ##   knuckle — przysiad z pięściami na ziemi przed sobą (Wołek);
-##   kneel — klęczy na obu kolanach, dłonie złożone przed piersią, głowa pochylona (Kapłan).
+##   kneel — klęczy na obu kolanach, dłonie złożone przed piersią, głowa pochylona (Kapłan);
+##   listen — przysiad jak `crouch`, ale tułów prostszy, a głowa uniesiona i przechylona ku barkowi: jedno ucho w górę, nasłuchuje przez sen
+##            (Podsłuchacz, ENEMY_POLISH_PLAN.md E7; klucz pozy `head_roll`, przechył wolno pływa z kiwaniem).
 ## Mimik nie ma pozy snu: zamaskowany stoi jak żywy kolega (GDD §7.1, enemy_mimic.gd zamienia mu sen na czuwanie) — gracze nie siadają,
 ## więc siedzący „kolega” od razu by się zdradził.
 func _sleep_pose(p: Dictionary, style: String, ph: float) -> void:
@@ -4190,6 +4279,16 @@ func _sleep_pose(p: Dictionary, style: String, ph: float) -> void:
 				p["hR"] = Vector3(r_hip.x + 1.05 * l1, floor_y + 1.1 * l2, maxf(hy, 0.3 * l1))
 				p["hL"] = Vector3(r_hip.x + 0.95 * l1, floor_y + 1.1 * l2, -maxf(hy, 0.3 * l1))
 				back = 0.8
+		"listen":
+			hip_h = l2 * 0.85
+			p["lean"] = 40.0 + 1.5 * rock + 0.8 * sin(ph)
+			p["hk"] = 0.45                                       # głowa nad kolanami, twarz przed siebie
+			p["head_roll"] = 17.0 + 3.0 * rock                   # ucho dalej od kamery staje nad głową
+			p["fR"] = Vector3(r_hip.x + 0.12 * l1 - r_foot.x, 0.0, 0.05 * l1)
+			p["fL"] = Vector3(r_hip.x + 0.04 * l1 - l_foot.x, 0.0, -0.05 * l1)
+			p["hR"] = Vector3(r_hip.x + 0.80 * l1, floor_y + 0.80 * l2, 0.16 * l1)
+			p["hL"] = Vector3(r_hip.x + 0.74 * l1, floor_y + 0.76 * l2, -0.16 * l1)
+			back = 0.5
 		"kneel":
 			# klęczy na obu kolanach (uda pionowo, golenie płasko do tyłu): zwarta sylwetka mieści się w wąskim hitboxie Kapłana
 			hip_h = l1 * 0.97 + 0.13 * l2
@@ -4675,6 +4774,78 @@ func _mix_p(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
 		o[key] = lerp(a[key], b[key], k)
 	return o
 
+## Zwrot w miejscu (E7): start przy zmianie strony na postoju z obiema stopami w podporze (`feet` — kotwice sprzed zwrotu), potem
+## dostawianie stóp po końcu obrotu. Ruszenie, cios, lot albo sen w trakcie: stopy płynnie wracają do celu stanu.
+func _turn_update(delta: float, anim: String, turned: bool, feet: Dictionary, speed: float, flip: bool) -> void:
+	var standing := anim == "idle" and (not is_finite(speed) or absf(speed) < 10.0) and not _dead and not _airborne and _clip == "" \
+			and _inv_w < 0.01 and _drag_to == 0.0 and delta < 0.1
+	if turned and standing and feet.has("Right") and feet.has("Left"):
+		_turn_on = true
+		_turn_tail = 0.0
+		_turn_w = 1.0
+		_turn_feet = feet
+		_turn_gap.clear()
+	elif turned:
+		_turn_on = false
+	if not _turn_on:
+		_turn_w = 0.0
+		return
+	if not standing:
+		_turn_w = move_toward(_turn_w, 0.0, delta / 0.08)
+		if _turn_w <= 0.0:
+			_turn_on = false
+		return
+	if absf(_face - (-1.0 if flip else 1.0)) < 0.001:
+		if _turn_tail <= 0.0:
+			_turn_first = "Right" if float(_turn_gap.get("Right", 0.0)) >= float(_turn_gap.get("Left", 0.0)) else "Left"
+		_turn_tail += delta
+		if _turn_tail >= TURN_STEP_T * 2.0:
+			_turn_on = false
+			_turn_w = 0.0
+
+## Cel stopy w trakcie zwrotu (przestrzeń szkieletu): przytrzymana w świecie, potem krok z uniesieniem do celu stanu `target`.
+func _turn_foot(side: String, target: Vector3) -> Vector3:
+	var held: Vector3 = _sk.global_transform.affine_inverse() * (_turn_feet[side] as Vector3)
+	held.y = target.y
+	var gap := held.distance_to(target)
+	if gap > 1.5 * (float(_leg_len[side][0]) + float(_leg_len[side][1])):
+		return target                                   # przeniesienie (skok pozycji): bez przytrzymania; Wołek w rozkroku przestawia stopy o 0,55 m
+	if _turn_tail <= 0.0:
+		_turn_gap[side] = gap
+	var t0 := 0.0 if side == _turn_first else TURN_STEP_T
+	var u := clampf((_turn_tail - t0) / TURN_STEP_T, 0.0, 1.0)
+	var p := held.lerp(target, smoothstep(0.0, 1.0, u))
+	if u > 0.0 and u < 1.0:
+		p.y += TURN_LIFT * sin(PI * u) * minf(gap / 0.08, 1.0)
+	return target.lerp(p, _turn_w)
+
+## Sprężyna pochylenia przy ruszaniu i hamowaniu (SPEC `heft`). Szarża i ogłuszenie mają własne pozy, w locie i po śmierci sprężyna gaśnie.
+func _heft_step(delta: float, speed: float) -> void:
+	var heft := float(_spec.get("heft", 0.0))
+	if heft <= 0.0:
+		return
+	if _dead or delta >= 0.1 or not is_finite(speed) or _airborne or _sp == 2 or _sp == 4:
+		_heft_speed = speed if is_finite(speed) else NAN
+		_heft_push = 0.0
+		_heft_lean = move_toward(_heft_lean, 0.0, delta * 40.0)
+		_heft_lean_v = 0.0
+		return
+	if is_finite(_heft_speed):
+		var acc := (absf(speed) - absf(_heft_speed)) / maxf(delta, 0.001)
+		var k := clampf(absf(acc) / HEFT_ACC, 0.0, 1.0)
+		if acc > 0.0 and absf(_heft_speed) < 40.0:
+			_heft_push = maxf(_heft_push, k)                       # rusza z postoju albo z wolnego kroku
+		elif acc < 0.0:
+			_heft_push = minf(_heft_push, -k)
+	_heft_speed = speed
+	_heft_push = move_toward(_heft_push, 0.0, delta / 0.15)
+	var target := heft * (HEFT_LEAN.x * _heft_push if _heft_push > 0.0 else HEFT_LEAN.y * _heft_push)
+	var steps := maxi(ceili(delta * 120.0), 1)
+	var h := delta / float(steps)
+	for i in steps:
+		_heft_lean_v += ((target - _heft_lean) * HEFT_SPRING.x * HEFT_SPRING.x - _heft_lean_v * 2.0 * HEFT_SPRING.y * HEFT_SPRING.x) * h
+		_heft_lean += _heft_lean_v * h
+
 ## Krok klipu chodu (ENEMY_POLISH_PLAN.md E4): prędkość stopy w podporze względem bioder na cykl klipu (m szkieletu na cykl; podpora —
 ## pas 2 cm nad 10. percentylem wysokości stopy, jak char3d.gd `_stride_of`) i środek toru każdej stopy w osi x szkieletu. Klip grany sam
 ## w pozie spoczynkowej; poza szkieletu wraca na miejsce. Raz na model i klip (`_clip_strides`). [m na cykl, środek x lewej, prawej] albo [].
@@ -4871,6 +5042,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		# Tułów amortyzuje i wygasza lot, ale stopy mają kontakt już w klatce lądowania.
 		p["fR"].y = 0.0
 		p["fL"].y = 0.0
+	if not _dead and _heft_lean != 0.0:
+		p["lean"] = float(p["lean"]) + _heft_lean * (1.0 - float(_w["sleep"]) / maxf(sum, 0.0001))
 	_last_p = p.duplicate()
 	var tilt := 0.0
 	var lift := 0.0
@@ -5651,6 +5824,14 @@ func _apply_biped(p: Dictionary) -> void:
 		for side in ["Left", "Right"]:
 			if _b.has(side + "Shoulder"):
 				_rot_world(_b[side + "Shoulder"], Vector3.RIGHT, (0.25 if side == "Left" else -0.25) * _alert_w)
+	if _listen_w > 0.0:
+		# nasłuch Stalkera: tanh trzyma przechył przy każdym barku i przechodzi przez środek szybciej
+		var tilt := tanh(2.2 * sin(TAU * _lt() / LISTEN_PERIOD)) / tanh(2.2)
+		_rot_world(_b["Head"], Vector3.RIGHT, deg_to_rad(LISTEN_ROLL) * tilt * _listen_w)
+		_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(LISTEN_PITCH) * absf(tilt) * _listen_w)
+	var head_roll := float(p.get("head_roll", 0.0))
+	if head_roll != 0.0:
+		_rot_world(_b["Head"], Vector3.RIGHT, deg_to_rad(head_roll))
 	_rot_world(_b["Head"], Vector3.BACK, lean * float(p["hk"]))
 	_clamp_head()
 	_clamp_body()
@@ -5725,6 +5906,11 @@ func _apply_biped(p: Dictionary) -> void:
 			else:
 				_foot_locks.erase(side)
 		else:
+			_foot_locks.erase(side)
+		if _turn_on and _turn_w > 0.0 and _turn_feet.has(side):
+			# zwrot w miejscu (E7): stopa stoi w świecie, potem krok. Kotwicę zdejmujemy — wraca w celu postoju po kroku; inaczej poprawka
+			# podeszwy w podłodze (niżej) przepisywała ją na stopę przytrzymaną i nogi zostawały skrzyżowane (Podsłuchacz, Rzeźnik)
+			target = _turn_foot(side, target)
 			_foot_locks.erase(side)
 		# Cel ograniczamy zawsze, także przy proceduralnym kroku bez biblioteki klipów.
 		if grounded:

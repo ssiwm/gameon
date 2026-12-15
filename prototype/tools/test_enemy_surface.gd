@@ -1,5 +1,9 @@
 extends SceneTree
 ## Regresja prawdziwej geometrii: szczeliny UV, skinning szwów i dolne nogi; wagi podbrzusza i dłoni Łupacza (`_lupacz_skin`).
+## AO (ENEMY_POLISH_PLAN.md E6, `_ao_maps`): wypieczone AO w kanale R map ORM (`tools/bake_enemy_ao.py`), chropowatość Żyły bez lustra,
+## Wołek w JPEG z mapą normalnych w bezstratnym WebP (≤ 6,5 MB) i materiały z `ao_strength` / `AO_LIGHT_AFFECT`.
+## Stare siatki Tripo (E8, `_tripo_seams`): Skoczek, Żyła i Pijawka scalone (`prep_enemy3d.py --clean`) — otwarte krawędzie ≤ 10% stanu
+## z E0, bez oderwanych fragmentów, bliźniaki szwów UV z tą samą normalną.
 ## Godot --headless --path prototype -s tools/test_enemy_surface.gd [-- --report=PLIK]
 const Enemy := preload("res://scripts/enemy3d.gd")
 ## Otwarte krawędzie: Wołek ma odtworzoną zamkniętą bryłę (`enemy_hero_mesh.py`). Rzeźnik v2 (Meshy, ANIM_QUALITY_PLAN.md A6c) to siatka
@@ -7,8 +11,21 @@ const Enemy := preload("res://scripts/enemy3d.gd")
 ## (`_skin_gap`), wagi i dolne nogi sprawdzane jak u Wołka.
 const BUDGET := {"wolek": 0, "rzeznik": -1}
 const TRIANGLES := {"wolek": [35000, 40000], "rzeznik": [30000, 40000]}
-## Szwy `Body` Łupacza (`_lupacz_seams`): do etapu E3 ENEMY_POLISH_PLAN.md tylko raport, od E3 (1.7.857) asercja ≤ 1 mm (także model v3, 1.7.861).
+## Szwy `Body` Łupacza (`_lupacz_seams`): do etapu E3 ENEMY_POLISH_PLAN.md tylko raport, od E3 (1.7.857) asercja ≤ 1 mm (także model v3, 1.7.864).
 const LUPACZ_SEAMS_ENFORCE := true
+## Rodzaje z realnym AO w ORM (E6): Wołek ze źródła (`enemy_hero_mesh.py`), Łupacz ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`,
+## 1.7.864), reszta z `bake_enemy_ao.py`. Mimik to model gracza.
+const AO_KINDS := ["wolek", "rzeznik", "kaplan", "slepiec", "podsluchacz", "stalker", "zerca", "skoczek", "trzosek", "cma", "nest", "vein", "leech", "lupacz"]
+const AO_FLAT := 0.97          ## średnie R mapy ORM powyżej — płaskie AO (przed E6: 0,997–1,0)
+const AO_DEEP := 0.85          ## 5. percentyl R poniżej — są wnęki
+const VEIN_ROUGH := [0.24, 0.45]
+const WOLEK_MAX_BYTES := 6815744   ## 6,5 MB
+## E8: otwarte krawędzie przed scaleniem (ENEMY_POLISH_PLAN.md §2, 1.7.854); odbiór −90%. Fragment — spójna składowa (po scaleniu pozycji)
+## z prostopadłościanem otaczającym poniżej 0,1% objętości całej siatki, jak `drop_fragments` w `enemy_mesh_repair.py`.
+const TRIPO_OPEN_E0 := {"skoczek": 5368, "vein": 10815, "leech": 5806}
+const TRIPO_OPEN_CUT := 0.10
+const FRAGMENT_VOLUME := 0.001
+const TWIN_NORMAL_DEG := 10.0   ## bliźniaki szwu UV (te same pozycje) — większy rozjazd normalnych to widoczna krawędź cieniowania
 var failures := 0
 var report: Dictionary = {}
 var broken_seams := 0
@@ -174,6 +191,86 @@ func _lupacz_seams() -> void:
 		"enforced": LUPACZ_SEAMS_ENFORCE, "poses": poses}
 	e.free()
 
+## Stare siatki Tripo (ENEMY_POLISH_PLAN.md E8): zbudowane przed `weld_seams`, więc Decimate rozcinał je na wyspach UV (5–11 tys. otwartych
+## krawędzi, szczeliny w skórze Skoczka, 172 kawałki Skoczka i 82 Żyły, odłamek za tylną nogą Skoczka) i liczył normalne osobno na każdej
+## wyspie. Pomiar na siatce gry: krawędzie i składowe po scaleniu pozycji (1e-5 m), objętość składowych, rozjazd normalnych bliźniaków.
+func _tripo_seams() -> void:
+	var out := {}
+	for kind in TRIPO_OPEN_E0:
+		var e := Enemy.new()
+		root.add_child(e)
+		check(kind + " tripo setup", e.setup(kind))
+		var mi: MeshInstance3D = e.get("_mesh")
+		var open := 0
+		var twin_bad := 0
+		var twin_max := 0.0
+		var parts := []      # [min, max] składowych ze wszystkich powierzchni
+		var lo := Vector3.INF
+		var hi := -Vector3.INF
+		for surface in mi.mesh.get_surface_count():
+			var arrays := mi.mesh.surface_get_arrays(surface)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			var keys: Dictionary = {}
+			var weld := PackedInt32Array()
+			var first := PackedInt32Array()
+			for i in vertices.size():
+				var key := Vector3i((vertices[i] * 100000.0).round())
+				if not keys.has(key):
+					keys[key] = keys.size()
+					first.append(i)
+				var w: int = keys[key]
+				weld.append(w)
+				if first[w] != i and not normals.is_empty():
+					var deg := rad_to_deg(normals[first[w]].angle_to(normals[i]))
+					twin_max = maxf(twin_max, deg)
+					if deg > TWIN_NORMAL_DEG: twin_bad += 1
+				lo = lo.min(vertices[i])
+				hi = hi.max(vertices[i])
+			var parent := PackedInt32Array()
+			parent.resize(keys.size())
+			for i in parent.size(): parent[i] = i
+			var edges: Dictionary = {}
+			for t in indices.size() / 3:
+				for c in 3:
+					var a := weld[indices[t * 3 + c]]
+					var b := weld[indices[t * 3 + (c + 1) % 3]]
+					if a == b: continue
+					var k := Vector2i(mini(a, b), maxi(a, b))
+					edges[k] = int(edges.get(k, 0)) + 1
+					var ra := _find(parent, a)
+					var rb := _find(parent, b)
+					if ra != rb: parent[ra] = rb
+			for count in edges.values():
+				if count == 1: open += 1
+			var boxes: Dictionary = {}
+			for i in vertices.size():
+				var r := _find(parent, weld[i])
+				if not boxes.has(r): boxes[r] = [vertices[i], vertices[i]]
+				boxes[r][0] = (boxes[r][0] as Vector3).min(vertices[i])
+				boxes[r][1] = (boxes[r][1] as Vector3).max(vertices[i])
+			parts.append_array(boxes.values())
+		var whole := (hi - lo).max(Vector3.ONE * 1e-9)
+		var fragments := 0
+		for box in parts:
+			var size := ((box[1] as Vector3) - (box[0] as Vector3)).max(Vector3.ONE * 1e-9)
+			if size.x * size.y * size.z < whole.x * whole.y * whole.z * FRAGMENT_VOLUME: fragments += 1
+		var limit := int(float(TRIPO_OPEN_E0[kind]) * TRIPO_OPEN_CUT)
+		check("%s open edges %d <= %d (-90%% of %d)" % [kind, open, limit, TRIPO_OPEN_E0[kind]], open <= limit)
+		check("%s detached fragments %d == 0" % [kind, fragments], fragments == 0)
+		check("%s UV seam twins share normals (%d over %.0f°, max %.1f°)" % [kind, twin_bad, TWIN_NORMAL_DEG, twin_max], twin_bad == 0)
+		out[kind] = {"open_edges": open, "open_edges_e0": TRIPO_OPEN_E0[kind], "parts": parts.size(), "fragments": fragments,
+			"twin_normal_max_deg": snappedf(twin_max, 0.1)}
+		e.free()
+	report["tripo"] = out
+
+static func _find(parent: PackedInt32Array, x: int) -> int:
+	while parent[x] != x:
+		parent[x] = parent[parent[x]]
+		x = parent[x]
+	return x
+
 ## Etapy ruchu do pomiaru szwów (30/60/120 FPS): spoczynek, chód, zapowiedź, pierwsza klatka kontaktu i powrót; `measure(nazwa)`
 ## po każdym etapie.
 func _pose_stages(e: Node3D, measure: Callable) -> void:
@@ -236,7 +333,101 @@ func _lupacz_skin() -> void:
 		"hand_paw_weight_mean": hand_paw / maxf(hand_n, 1), "hand_paw_weight_min": hand_min}
 	e.free()
 
+## Obrazy GLB prosto z pliku (bez importu): JSON, kawałek BIN i bajty obrazu z widoku bufora.
+func _glb(path: String) -> Array:
+	var data := FileAccess.get_file_as_bytes(path)
+	if data.size() < 20 or data.decode_u32(0) != 0x46546C67:
+		return []
+	var json_len := data.decode_u32(12)
+	var doc: Dictionary = JSON.parse_string(data.slice(20, 20 + json_len).get_string_from_utf8())
+	var bin := data.slice(20 + json_len + 8)
+	return [doc, bin, data.size()]
+
+func _glb_image(glb: Array, image: int) -> Array:
+	var doc: Dictionary = glb[0]
+	var im: Dictionary = doc["images"][image]
+	var view: Dictionary = doc["bufferViews"][int(im["bufferView"])]
+	var start := int(view.get("byteOffset", 0))
+	var raw: PackedByteArray = (glb[1] as PackedByteArray).slice(start, start + int(view["byteLength"]))
+	var img := Image.new()
+	var mime := String(im.get("mimeType", ""))
+	var err := img.load_jpg_from_buffer(raw) if mime == "image/jpeg" else (img.load_webp_from_buffer(raw) if mime == "image/webp" else img.load_png_from_buffer(raw))
+	return [img if err == OK else null, mime, raw]
+
+static func _tex_image(doc: Dictionary, texture: int) -> int:
+	var t: Dictionary = doc["textures"][texture]
+	if t.has("source"):
+		return int(t["source"])
+	return int((t.get("extensions", {}) as Dictionary).get("EXT_texture_webp", {}).get("source", -1))
+
+## Kanał (0 R, 1 G) na siatce próbek co `step` tekseli: [średnia, 5. percentyl].
+static func _channel(img: Image, ch: int, step: int) -> Array:
+	var values: Array[float] = []
+	for y in range(0, img.get_height(), step):
+		for x in range(0, img.get_width(), step):
+			values.append(img.get_pixel(x, y)[ch])
+	values.sort()
+	var sum := 0.0
+	for v in values: sum += v
+	return [sum / maxf(values.size(), 1), values[int(values.size() * 0.05)]]
+
+func _ao_maps() -> void:
+	var out := {}
+	for kind in AO_KINDS:
+		var glb := _glb("res://art/enemy3d/%s.glb" % kind)
+		check(kind + " GLB readable", not glb.is_empty())
+		if glb.is_empty(): continue
+		var doc: Dictionary = glb[0]
+		var maps := 0
+		for m in doc.get("materials", []):
+			var pbr: Dictionary = (m as Dictionary).get("pbrMetallicRoughness", {})
+			if not pbr.has("metallicRoughnessTexture"): continue
+			var tex := int(pbr["metallicRoughnessTexture"]["index"])
+			var img: Image = _glb_image(glb, _tex_image(doc, tex))[0]
+			check(kind + " ORM decodes", img != null)
+			if img == null: continue
+			maps += 1
+			var r := _channel(img, 0, maxi(1, img.get_width() / 128))
+			var label := "%s/%s" % [kind, String((m as Dictionary).get("name", ""))]
+			out[label] = {"r_mean": snappedf(r[0], 0.001), "r_p5": snappedf(r[1], 0.001)}
+			check(label + " AO not flat (R mean %.3f <= %.2f)" % [r[0], AO_FLAT], r[0] <= AO_FLAT)
+			check(label + " AO has cavities (R p5 %.3f <= %.2f)" % [r[1], AO_DEEP], r[1] <= AO_DEEP)
+			check(label + " occlusionTexture = ORM", int((m as Dictionary).get("occlusionTexture", {}).get("index", -1)) == tex)
+			if kind == "vein":
+				var g := _channel(img, 1, maxi(1, img.get_width() / 128))
+				out[label]["g_mean"] = snappedf(g[0], 0.001)
+				check(label + " roughness %.3f in 0.24-0.45" % g[0], g[0] >= VEIN_ROUGH[0] - 0.02 and g[0] <= VEIN_ROUGH[1] + 0.02 and g[1] >= VEIN_ROUGH[0] - 0.03)
+		check(kind + " has ORM map", maps > 0)
+		if kind == "wolek":
+			check("wolek.glb %d B <= 6.5 MB" % int(glb[2]), int(glb[2]) <= WOLEK_MAX_BYTES)
+			var normals := {}
+			for m in doc.get("materials", []):
+				if (m as Dictionary).has("normalTexture"): normals[_tex_image(doc, int(m["normalTexture"]["index"]))] = true
+			for i in (doc["images"] as Array).size():
+				var got := _glb_image(glb, i)
+				var raw: PackedByteArray = got[2]
+				if normals.has(i):
+					check("wolek normal map lossless WebP", String(got[1]) == "image/webp" and raw.slice(12, 16).get_string_from_ascii() == "VP8L")
+				else:
+					check("wolek %s JPEG" % String(doc["images"][i].get("name", i)), String(got[1]) == "image/jpeg")
+		# Materiał gry: AO ze SPEC i AO_LIGHT_AFFECT (latarka, flara)
+		var e := Enemy.new()
+		root.add_child(e)
+		check(kind + " setup", e.setup(kind))
+		var lit := 0
+		for sm in e.get("_mats"):
+			if not bool((sm as ShaderMaterial).get_shader_parameter("has_orm")): continue
+			lit += 1
+			var spec: Dictionary = Enemy.SPEC[kind]
+			check(kind + " ao_light", is_equal_approx(float(sm.get_shader_parameter("ao_light")), float(spec.get("ao_light", Enemy.AO_LIGHT))))
+			check(kind + " ao_strength", is_equal_approx(float(sm.get_shader_parameter("ao_strength")), float(spec.get("ao_strength", 1.0))))
+		check(kind + " material with ORM", lit > 0)
+		e.free()
+	report["ao"] = out
+
 func _run() -> void:
+	_ao_maps()
+	_tripo_seams()
 	for kind in BUDGET:
 		var e := Enemy.new()
 		root.add_child(e)

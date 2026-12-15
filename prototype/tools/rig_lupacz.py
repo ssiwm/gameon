@@ -3,10 +3,10 @@ blender -b -P prototype/tools/rig_lupacz.py -- art_src/enemies/meshy/lupacz_pred
 Wejście po prep_lupacz_v3.py (predator) albo prep_enemy3d.py (shell/fur): przód +X, stopy na Z=0, długość X = 1.90346.
 Jednostki punktów szkieletu odpowiadają źródłu Meshy. Kształt i ruch eksportujemy razem w metrach.
 
-Warianty (`VARIANTS`): „predator” (od 1.7.855, domyślny) — drapieżny Łupacz v3 (Wariant D „Węgiel i Zawalisko”, `lupacz_predator_v3.glb`):
+Warianty (`VARIANTS`): „predator” (od 1.7.864, domyślny) — drapieżny Łupacz v3 (Wariant D „Węgiel i Zawalisko”, `lupacz_predator_v3.glb`):
 masywne garbate barki, potężne przedramiona i długie pazury, bryły węgla i jedna lampa z tyłu, pełny PBR z wypieczonym AO w ORM;
 płyty `Plate0` (hełm i kark), `Plate1` (środkowe głazy węgla), `Plate2` (tylne bryły z lampą).
-„shell” (1.7.682–1.7.854) — łysy kret bez oczu w skorupie z łupka (`lupacz_shell_retopped.glb`).
+„shell” (1.7.682–1.7.863) — łysy kret bez oczu w skorupie z łupka (`lupacz_shell_retopped.glb`).
 „fur” (1.7.647–1.7.681) — pierwszy model w futrze (`lupacz_retopped.glb`), bez płyt.
 """
 from pathlib import Path
@@ -63,7 +63,7 @@ VARIANTS = {
         'shell': {'skirt': .26, 'x': (-.66, .52), 'top': .62, 'top_x': .42, 'v': .36, 'split': (-.25, .12)},
     },
     'predator': {
-        # Drapieżny Łupacz v3 (1.7.855, zmierzone z przekrojów siatki lupacz_predator_v3.glb): masywne garbate barki,
+        # Drapieżny Łupacz v3 (1.7.864, zmierzone z przekrojów siatki lupacz_predator_v3.glb): masywne garbate barki,
         # długie potężne przedramiona, bryły antracytu i jedna mosiężna lampa centralnie na tylnym zwalisku (Plate2).
         'spine': [('Hips','Root',(-.26,0,.46),(-.04,0,.56)), ('Spine','Hips',(-.04,0,.56),(.22,0,.66)), ('Chest','Spine',(.22,0,.66),(.49,0,.72)),
                   ('Neck','Chest',(.49,0,.72),(.68,0,.70)), ('Head','Neck',(.68,0,.70),(.95,0,.66)), ('Tail','Hips',(-.36,0,.34),(-.53,0,.22)), ('TailMid','Tail',(-.53,0,.22),(-.715,0,.15)),
@@ -75,10 +75,10 @@ VARIANTS = {
         'limb': {'lateral': (.14,.22), 'low': (.52,.72), 'x_in': (-.32,-.22), 'x_out': (.78,.90), 'hind_x': (.04,.12), 'front_x': (.16,.26),
                  'sole_z': (.12,.18), 'shell_fade': .10, 'split_k': 8},
         'reach': .85, 'stride': .88, 'plates': True, 'keep_pbr': True,
-        # Chód v3 to kłus (1.7.861): podpora 45% cyklu zamiast 61%, krok 1,2 zamiast 0,88 i przednia łapa stawiana 5 cm bliżej barku
+        # Chód v3 to kłus (1.7.864): podpora 45% cyklu zamiast 61%, krok 1,2 zamiast 0,88 i przednia łapa stawiana 5 cm bliżej barku
         # (bez tego wyprost łapy 1,03 — cel poza zasięgiem, z przesunięciem 0,98 jak w dawnym chodzie). `lift` 1: łapa od razu odrywa się
         # od podłoża; przy s² przez pierwsze ~12% przenoszenia sunęła w przód niżej niż 2 cm, co test liczył jako poślizg w podporze (0,13).
-        # Do 1.7.860 krok 0,27 m w 61% cyklu wymagał cyklu 0,18 s: 5,6 Hz przy 30 px/s i 13 Hz w zrywie (`enemy3d.gd` SPEC `cycle`).
+        # Do 1.7.863 krok 0,27 m w 61% cyklu wymagał cyklu 0,18 s: 5,6 Hz przy 30 px/s i 13 Hz w zrywie (`enemy3d.gd` SPEC `cycle`).
         'walk': {'stance': .45, 'stride': 1.2, 'front_x': -.06, 'lift': 1.0},
         # Pancerz z brył węgla i hełmu: podział geometryczny nad pasem żeber i barków (zad+lampa | środkowe głazy | hełm+kark).
         'shell': {'mode': 'geom', 'x': (-.44, .67), 'split': (-.07, .29),

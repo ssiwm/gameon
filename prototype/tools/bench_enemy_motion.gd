@@ -1,13 +1,19 @@
 extends SceneTree
 ## Powtarzalny pomiar kosztu pozowania oraz czasu klatki przy widocznych modelach.
-## Wymaga renderera: -s tools/bench_enemy_motion.gd -- --count=12 --kinds=wolek,rzeznik --out=WYNIK.json
+## Wymaga renderera: -s tools/bench_enemy_motion.gd -- --count=12 --kinds=wolek,rzeznik --out=WYNIK.json [--no-springs=stalker,slepiec]
+## `pose_*` — same wywołania `pose()`; sprężyny (SpringBoneSimulator3D) liczą się później, przy aktualizacji szkieletu, więc ich koszt
+## widać w `process_*` (Performance.TIME_PROCESS: najdłuższy krok process z każdej sekundy). `--no-springs`: te rodzaje bez łańcuchów (jak niska jakość) — porównanie A/B
+## w jednej sesji (ENEMY_POLISH_PLAN.md E7).
 const Enemy := preload("res://scripts/enemy3d.gd")
+const Char3D := preload("res://scripts/char3d.gd")
 var actors: Array[Node3D] = []
 var frame := 0
 var count := 12
 var output := "/tmp/enemy-bench.json"
 var pose_ms: Array[float] = []
 var frame_ms: Array[float] = []
+var process_ms: Array[float] = []
+var no_springs: Array = []
 var previous_us := 0
 var kinds: Array = Enemy.SPEC.keys()
 
@@ -16,6 +22,7 @@ func _initialize() -> void:
 		if arg.begins_with("--count="): count = clampi(arg.substr(8).to_int(), 1, 48)
 		if arg.begins_with("--out="): output = arg.substr(6)
 		if arg.begins_with("--kinds="): kinds = Array(arg.substr(8).split(","))
+		if arg.begins_with("--no-springs="): no_springs = Array(arg.substr(13).split(","))
 	for kind in kinds:
 		if not Enemy.SPEC.has(kind):
 			push_error("Unknown enemy kind: " + str(kind))
@@ -51,7 +58,10 @@ func _initialize() -> void:
 	for index in count:
 		var actor := Enemy.new()
 		vp.add_child(actor)
-		actor.setup(String(kinds[index % kinds.size()]))
+		var kind := String(kinds[index % kinds.size()])
+		Char3D.braid_spring = not no_springs.has(kind)
+		actor.setup(kind)
+		Char3D.braid_spring = true
 		actor.position = Vector3((index % cols - 2.5) * 4.2, (index / cols) * 4.5, 0)
 		actors.append(actor)
 
@@ -75,11 +85,13 @@ func _process(_dt: float) -> bool:
 	if frame > 120:
 		pose_ms.append((Time.get_ticks_usec() - start) / 1000.0)
 		frame_ms.append((start - previous_us) / 1000.0)
+		process_ms.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)     # poprzednia klatka, ze sprężynami
 	previous_us = start
 	if frame == 420:
 		var report := {"count": count, "kinds": kinds, "renderer": RenderingServer.get_current_rendering_method(), "gpu": RenderingServer.get_video_adapter_name(),
 			"resolution": [1280,720], "pose_p50_ms": percentile(pose_ms,0.5), "pose_p95_ms": percentile(pose_ms,0.95),
 			"frame_p50_ms": percentile(frame_ms,0.5), "frame_p95_ms": percentile(frame_ms,0.95),
+			"process_p50_ms": percentile(process_ms,0.5), "process_p95_ms": percentile(process_ms,0.95), "no_springs": no_springs,
 			"draw_calls": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 			"video_memory_mib": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0}
 		var file := FileAccess.open(output, FileAccess.WRITE)
