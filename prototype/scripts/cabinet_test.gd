@@ -124,6 +124,17 @@ func _unit() -> void:
 	check("wybór slotu 2 nie zmienia broni w ręku", wc.inspect_slot == 1 and wc.slot == 0)
 	await pulse("menu_slot_1")
 	check("wybór slotu 1", wc.inspect_slot == 0)
+	# STATION_UX_PLAN.md S1 (D6a): na padzie 1 / 2 to LT / RT, a LT to też krzyk — w oględzinach ręce zajęte, krzyk czeka na ich koniec
+	wc.inspect_item = item(Weapons.M83)
+	Voice.cooldown = 0.0
+	player.process_mode = Node.PROCESS_MODE_INHERIT
+	await pulse("scream")
+	var quiet: bool = Voice.cooldown <= 0.0 and wc.inspect_item != null
+	wc.inspect_item = null
+	await pulse("scream")
+	player.process_mode = Node.PROCESS_MODE_DISABLED
+	check("S1: w oględzinach gabloty krzyk (LT = slot 1) nic nie robi, poza nimi krzyczy", quiet and Voice.cooldown > 0.0)
+	Voice.cooldown = 0.0
 	var locked: Node2D = item(Weapons.SRUT8)
 	wc.inspect_item = locked
 	await pulse("interact")

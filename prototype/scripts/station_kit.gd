@@ -268,6 +268,29 @@ static func tape_text(hint: String) -> String:
 	out = out.replace(KEY_OPEN, "[bgcolor=#15130e][color=#e8e2c4] ").replace(KEY_CLOSE, " [/color][/bgcolor]")
 	return "[center]" + out + "[/center]"
 
+## STATION_UX_PLAN.md S1 (U6): stała kolejność wpisów taśmy na każdej karcie — wiersze (W / S) · zakładki (A / D) · przełącznik (1 / 2)
+## · akcja ([ENTER]) · dodatki (oględziny, zestaw, poradnik) · strony (TAB) · zamknij. Kolejność wewnątrz rodzaju zostaje jak w `entries`.
+const TAPE_KINDS := ["rows", "tabs", "switch", "act", "extra", "pages", "close"]
+
+## Wpis taśmy: rodzaj z `TAPE_KINDS` i gotowy tekst z nazwą klawisza (`WorkshopUi._cap`).
+static func tape_entry(kind: String, text: String) -> Dictionary:
+	assert(kind in TAPE_KINDS, "nieznany rodzaj wpisu taśmy: %s" % kind)
+	return {"kind": kind, "text": text}
+
+## Wpisy `entries` ({kind, text}) w kolejności `TAPE_KINDS`, sklejone `sep` — tekst dla `tape_text`. Widoki dodają tylko klawisze, które
+## teraz coś robią, więc taśma ma różną długość, ale ten sam porządek.
+static func tape_order(entries: Array, sep := " · ") -> String:
+	return sep.join(tape_sorted(entries))
+
+## Teksty wpisów `entries` w kolejności `TAPE_KINDS` (kawałki taśmy karty zbrojowni: `info["tape"]` w armory_view.gd).
+static func tape_sorted(entries: Array) -> Array:
+	var out: Array = []
+	for k in TAPE_KINDS:
+		for e in entries:
+			if String(e["kind"]) == k:
+				out.append(String(e["text"]))
+	return out
+
 static func tape_box() -> StyleBoxFlat:
 	var b := StyleBoxFlat.new()
 	b.bg_color = Color("3a362b")

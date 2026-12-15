@@ -461,16 +461,16 @@ func _fill_actions(info: Dictionary) -> void:
 			else Actions.fmt(tr("[{interact}]  Take"))
 		dress_action(take, "ready")
 
-## Taśma (D5): tylko klawisze, które teraz coś robią.
+## Taśma (D5): tylko klawisze, które teraz coś robią; kolejność jak na stanowiskach (StationKit.tape_order, STATION_UX_PLAN.md S1).
 func _tape_text(info: Dictionary) -> String:
 	var parts: Array = []
 	if int(info.get("cabinet", -1)) >= 0:
-		parts.append(cap("move_up") + " " + cap("move_down") + " " + tr("Weapon"))
+		parts.append(StationKit.tape_entry("rows", cap("move_up") + " " + cap("move_down") + " " + tr("Weapon")))
 		if int(info.get("cabinets", 1)) > 1:
-			parts.append(cap("move_left") + " " + cap("move_right") + " " + tr("Cabinet"))
+			parts.append(StationKit.tape_entry("tabs", cap("move_left") + " " + cap("move_right") + " " + tr("Cabinet")))
 	if not bool(info.get("locked", false)) and info.get("controller") != null:
 		if take_btns[0].visible:
-			parts.append(cap("menu_slot_1") + " " + cap("menu_slot_2") + " " + tr("Swap into slot"))
-			parts.append(cap("interact") + " " + tr("Take into slot %d") % (int(info.get("target", 0)) + 1))
-	parts.append(cap("inspect_weapon") + " " + cap("pause") + " " + tr("Close"))
-	return "   ·   ".join(parts)
+			parts.append(StationKit.tape_entry("switch", cap("menu_slot_1") + " " + cap("menu_slot_2") + " " + tr("Swap into slot")))
+			parts.append(StationKit.tape_entry("act", cap("interact") + " " + tr("Take into slot %d") % (int(info.get("target", 0)) + 1)))
+	parts.append(StationKit.tape_entry("close", cap("inspect_weapon") + " " + cap("pause") + " " + tr("Close")))
+	return StationKit.tape_order(parts, "   ·   ")

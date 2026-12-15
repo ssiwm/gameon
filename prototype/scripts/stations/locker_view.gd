@@ -16,6 +16,7 @@ const Char3D := preload("res://scripts/char3d.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const Actions := preload("res://scripts/actions.gd")
+const StationKit := preload("res://scripts/station_kit.gd")
 
 ## Zakładki teczki szafki: [strona panelu, napis]
 const TABS := [[2, "PERKS"], [3, "LOOK"]]
@@ -625,22 +626,22 @@ func hint(pad: bool) -> String:
 	var ud: String = ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)
 	var nums: String = ui._cap("menu_slot_1", pad) + " / " + ui._cap("menu_slot_2", pad)
 	if ui._page == 3:
-		parts.append(tr("%s outfit") % ud)
-		parts.append(tr("%s color") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad)))
-		parts.append(tr("%s build") % nums)
+		parts.append(StationKit.tape_entry("rows", tr("%s outfit") % ud))
+		parts.append(StationKit.tape_entry("tabs", tr("%s color") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))))
+		parts.append(StationKit.tape_entry("switch", tr("%s build") % nums))
 		if look_can_act():
-			parts.append(tr("%s wear") % ui._cap("menu_accept", pad))
-		parts.append(tr("%s perks") % ui._cap("menu_tab", pad))
+			parts.append(StationKit.tape_entry("act", tr("%s wear") % ui._cap("menu_accept", pad)))
+		parts.append(StationKit.tape_entry("pages", tr("%s perks") % ui._cap("menu_tab", pad)))
 	else:
-		parts.append(tr("%s perk") % ud)
+		parts.append(StationKit.tape_entry("rows", tr("%s perk") % ud))
 		if Profile.slots() > 1:
-			parts.append(tr("%s perk slot") % nums)
+			parts.append(StationKit.tape_entry("switch", tr("%s perk slot") % nums))
 		if perk_can_act():
 			var id := String(Perks.ORDER[ui._perk_sel])
-			parts.append((tr("%s remove") if _perk_slot_of(id) >= 0 else tr("%s equip")) % ui._cap("menu_accept", pad))
-		parts.append(tr("%s look") % ui._cap("menu_tab", pad))
-	parts.append(tr("%s close") % ui._cap("menu_back", pad))
-	return " · ".join(parts)
+			parts.append(StationKit.tape_entry("act", (tr("%s remove") if _perk_slot_of(id) >= 0 else tr("%s equip")) % ui._cap("menu_accept", pad)))
+		parts.append(StationKit.tape_entry("pages", tr("%s look") % ui._cap("menu_tab", pad)))
+	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
+	return StationKit.tape_order(parts)
 
 # ---------------------------------------------------------------- K3: świat
 

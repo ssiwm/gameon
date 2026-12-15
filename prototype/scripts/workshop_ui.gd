@@ -223,6 +223,7 @@ var _printout: PanelContainer         ## pracownia: odczyt części na wydruku (
 var _printout_head: Label
 var _blueprint: Control               ## tokarka: rysunek części z drukarki
 var _hold_clean := false              ## czyszczenie trzymane klawiszem: puszczenie przerywa
+var _trig_down := {}                  ## STATION_UX_PLAN.md S1 (D6a): stan spustów pada (Actions.menu_trigger) — jedno pociągnięcie, jedno naciśnięcie
 var _perk_paper: PanelContainer       ## szafka: kartka KSIĄŻECZKI WOJSKOWEJ (zakładka PERKI, LOCKER_CLARITY_PLAN.md K1)
 var _d_stage: Control                 ## ława 3D: wybrana broń z częściami, część spod kursora świeci i wysuwa się z gniazda (gun_stage.gd)
 var _d_title: Label
@@ -1058,9 +1059,27 @@ func _nav_step(event: InputEvent) -> int:
 func _spatial_step(tiles: Array, vis: Array, cur: int, step: int) -> int:
 	return StationKit.spatial_step(tiles, vis, cur, step)
 
+## Krok `_nav_step` z zamienionymi osiami (STATION_UX_PLAN.md S1): ±1 ↔ ±COLS. Prasa i pirotechnika liczą krok jak dawniej (±1 — wiersz,
+## ±COLS — zakładka), a klawisze idą tak, jak leżą elementy: W / S po wierszach, A / D po zakładkach.
+func _transpose(step: int) -> int:
+	if absi(step) == 1:
+		return step * COLS
+	return signi(step) if absi(step) == COLS else step
+
+## Akcja menu z pociągnięcia spustu jako zdarzenie (LT / RT = 1 / 2 przy D6a); widoki czytają je przez `is_action_pressed` jak klawisz.
+func _trigger_event(action: String) -> InputEventAction:
+	var a := InputEventAction.new()
+	a.action = action
+	a.pressed = true
+	return a
+
 func _input(event: InputEvent) -> void:
+	# S1 (D6a): spust pada daje akcję menu tylko przy wciśnięciu (zbocze); stan spustów liczy się także przy zamkniętym panelu
+	var trig := Actions.menu_trigger(event, _trig_down)
+	if trig != "":
+		event = _trigger_event(trig)
 	# I4: każdy klawisz, przycisk pada albo klik kończy montaż na ławie od razu
-	var press := event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton
+	var press := event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton or trig != ""
 	if _open and press and event.is_pressed() and not event.is_echo() and _guide.visible:
 		if event is InputEventMouseButton or event.is_action_pressed("menu_accept") or event.is_action_pressed("menu_back"):
 			_guide.dismiss()                               # E7: [ENTER] / [ESC] / klik zamyka kartę „Jak ulepszać broń”, reszta czeka
@@ -1085,7 +1104,7 @@ func _input(event: InputEvent) -> void:
 			_refresh()
 		get_viewport().set_input_as_handled()
 		return
-	if not _open or not (event is InputEventKey or event is InputEventJoypadButton) or not event.is_pressed() or event.is_echo():
+	if not _open or not (event is InputEventKey or event is InputEventJoypadButton or trig != "") or not event.is_pressed() or event.is_echo():
 		return
 	if event.is_action_pressed("menu_tab") or event.is_action_pressed("menu_tab_prev"):
 		var pages: Array = MODE_PAGES[_mode]
@@ -1116,12 +1135,13 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if _mode == "bench" and _page == 0:
+		# S1 (D5a): W / S część (lista wierszy), A / D gniazdo (kafle w rzędzie), 1 / 2 broń (przełącznik jak slot szafki)
 		if event.is_action_pressed("menu_up") or event.is_action_pressed("menu_down"):
-			_move(-1 if event.is_action_pressed("menu_up") else 1)
+			_move_opt(-1 if event.is_action_pressed("menu_up") else 1)
 		elif event.is_action_pressed("menu_left") or event.is_action_pressed("menu_right"):
 			_move_slot(-1 if event.is_action_pressed("menu_left") else 1)
 		elif event.is_action_pressed("menu_slot_1") or event.is_action_pressed("menu_slot_2"):
-			_move_opt(-1 if event.is_action_pressed("menu_slot_1") else 1)
+			_move(-1 if event.is_action_pressed("menu_slot_1") else 1)
 		elif event.is_action_pressed("menu_inspect"):
 			_inspect()
 		elif event.is_action_pressed("menu_details"):
@@ -1155,9 +1175,9 @@ func _input(event: InputEvent) -> void:
 	elif _page == 1:
 		var nxt := _spatial_step(_sup_tiles, _sup_list(), _sup_sel, step) if step != 0 and _mode not in ["press", "pyro"] else -1
 		if _mode == "press" and step != 0:
-			_v_supply.press_step(step)                            # PRESS_CLARITY_PLAN.md P1: w lewo / w prawo — nabój, w górę / w dół — kaliber
+			_v_supply.press_step(_transpose(step))                # S1: W / S — nabój, A / D — kaliber (zakładki leżą poziomo)
 		elif _mode == "pyro" and step != 0:
-			_v_supply.pyro_step(step)                             # PYRO_CLARITY_PLAN.md P1: w lewo / w prawo — przedmiot, w górę / w dół — grupa
+			_v_supply.pyro_step(_transpose(step))                 # S1: W / S — przedmiot, A / D — grupa
 		elif nxt >= 0:
 			_sup_sel = nxt
 			Audio.play("ui_click", Audio.BUS_UI, -14.0)
@@ -1169,15 +1189,13 @@ func _input(event: InputEvent) -> void:
 		elif back:
 			close()
 	elif _mode in ["service", "lathe", "lab"] and step != 0:
-		# stół konserwacji (ST-02) i tokarka (LATHE_CLARITY_PLAN.md L2): w górę / w dół — broń, w lewo / w prawo — przyrząd / część
+		# S1 (U4): zakładki broni leżą poziomo nad kartą — A / D broń; wiersze przyrządów i części pionowo — W / S
 		if absi(step) == 1:
-			_move_opt(step)
+			_move(step)
 		else:
-			_move(signi(step))
+			_move_opt(signi(step))
 	elif step != 0:
 		_move(step)
-	elif event.is_action_pressed("menu_slot_1") or event.is_action_pressed("menu_slot_2"):
-		_move_opt(-1 if event.is_action_pressed("menu_slot_1") else 1)
 	elif _mode == "lab" and event.is_action_pressed("menu_details"):
 		_v_lab.crack_geode()                                      # geoda z żyły (DIG_LOOT_PLAN.md K4)
 	elif event.is_action_pressed("menu_alt"):

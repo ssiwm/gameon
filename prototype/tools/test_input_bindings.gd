@@ -51,6 +51,30 @@ func run() -> void:
 	check("Classic bez konfliktów", P.conflicts(A._binds).is_empty())
 	check("Modern bez konfliktów", A.plan_preset("modern").ok)
 	check("Modern tylko na żądanie", A.preset_name() == "Classic")
+	# STATION_UX_PLAN.md S1 (D6a): menu stanowisk na padzie — 1 / 2 na spustach, X oględziny, Y zestaw, gałki bez akcji menu
+	var menu_ids: Array = A.DEFS.keys().filter(func(id: String) -> bool: return id.begins_with("menu_"))
+	var on_sticks: Array = []
+	var shared: Array = []
+	for i in menu_ids.size():
+		for x in A.bindings(menu_ids[i]):
+			if x.type == "joy" and int(x.button) in [JOY_BUTTON_LEFT_STICK, JOY_BUTTON_RIGHT_STICK]:
+				on_sticks.append(menu_ids[i])
+			for j in range(i + 1, menu_ids.size()):
+				for y in A.bindings(menu_ids[j]):
+					if A._is_pad(x) and P.overlaps(x, y) and not P.allowed_alias(menu_ids[i], menu_ids[j], x):
+						shared.append("%s+%s" % [menu_ids[i], menu_ids[j]])
+	check("S1: żadna akcja menu_* na gałkach L3 / R3 %s" % str(on_sticks), on_sticks.is_empty())
+	check("S1: dwie akcje menu_* nie dzielą przycisku pada %s" % str(shared), shared.is_empty())
+	check("S1: pad — 1 / 2 na LT / RT, oględziny X, zestaw Y", [A.text("menu_slot_1", true, A.DEV_PAD), A.text("menu_slot_2", true, A.DEV_PAD),
+		A.text("menu_inspect", true, A.DEV_PAD), A.text("menu_alt", true, A.DEV_PAD)] == ["LT", "RT", "X", "Y"])
+	var trig := {}
+	var hits: Array = []
+	for v in [0.2, 0.7, 0.9, 0.4, 0.65, 0.2, 0.8, 1.0]:              # 0,4 → 0,65 bez puszczenia poniżej TRIG_OFF to nadal to samo pociągnięcie
+		var id := A.menu_trigger(axis_event(JOY_AXIS_TRIGGER_LEFT, v), trig)
+		if id != "":
+			hits.append(id)
+	check("S1: LT jako przycisk menu — dwa pociągnięcia, dwa naciśnięcia (%s)" % str(hits), hits == ["menu_slot_1", "menu_slot_1"])
+	check("S1: oś drążka i przycisk to nie spust menu", A.menu_trigger(axis_event(JOY_AXIS_RIGHT_Y, 1.0), trig) == "" and A.menu_trigger(pad_event(JOY_BUTTON_X), trig) == "")
 	var other_pad := pad_event(JOY_BUTTON_A)
 	other_pad.device = 2
 	check("wiązania obsługują także kolejny kontroler", InputMap.event_is_action(other_pad, "jump") and InputMap.action_get_events("jump")[1].device == -1)

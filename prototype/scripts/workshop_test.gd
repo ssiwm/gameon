@@ -109,6 +109,7 @@ func run(m: Node) -> void:
 	_row_cursor()
 	_drawn_text_floor()
 	await _text_floor()
+	await _key_grammar()
 	await _layout()                                  # na końcu: przegląda wszystkie stanowiska i kafle, zmienia wybory w panelu
 	print("[WORKSHOP-TEST] ==== %d/%d OK, błędów: %d ====" % [total - failed, total, failed])
 	Audio.quit_game(1 if failed else 0)
@@ -1562,7 +1563,7 @@ func _ui() -> void:
 	check("prasa (D4): magnum 12/70 — obrażenia wśród słupków obok kosztu: %s" % str(mag), mag.size() <= sv.PRESS_BARS and mag.has(tr("Damage")))
 	var free_hint: String = ui._controls_hint()
 	check("prasa (P9): taśma „nabój”, [ENTER] przy działającym przycisku: %s" % free_hint,
-		free_hint.contains(tr("%s round") % (ui._cap("menu_left", false) + " / " + ui._cap("menu_right", false))) and free_hint.contains(ui._cap("menu_accept", false)))
+		free_hint.contains(tr("%s round") % (ui._cap("menu_up", false) + " / " + ui._cap("menu_down", false))) and free_hint.contains(ui._cap("menu_accept", false)))
 	ui._v_supply.press_step(1)
 	await frames(1)
 	var k2 := String(ui._supply_kinds()[ui._sup_sel])
@@ -1663,8 +1664,8 @@ func _ui() -> void:
 		ui._s_blast.visible and ui._s_blast.kind == "frag" and String(ui._s_blast.lines[1]) == tr("squad mate: hurt")
 		and pv.press_sub.text == tr(String(Throwables.KINDS["frag"]["role"])) and not ui._s_text.is_visible_in_tree())
 	var fhint: String = ui._controls_hint()
-	check("pirotechnika (P10): taśma „przedmiot · grupa · zapalnik · kup” — %s" % fhint, fhint.contains(tr("%s item") % (ui._cap("menu_left", false) + " / " + ui._cap("menu_right", false)))
-		and fhint.contains(tr("%s group") % (ui._cap("menu_up", false) + " / " + ui._cap("menu_down", false))) and fhint.contains(ui._cap("menu_accept", false)))
+	check("pirotechnika (P10, S1): taśma „przedmiot · grupa · zapalnik · kup” — %s" % fhint, fhint.contains(tr("%s item") % (ui._cap("menu_up", false) + " / " + ui._cap("menu_down", false)))
+		and fhint.contains(tr("%s group") % (ui._cap("menu_left", false) + " / " + ui._cap("menu_right", false))) and fhint.contains(ui._cap("menu_accept", false)))
 	pv.pyro_step(1)
 	await frames(1)
 	check("pirotechnika: krok w prawo — następny granat (%s)" % String(ui._supply_kinds()[ui._sup_sel]), String(ui._supply_kinds()[ui._sup_sel]) == "phos")
@@ -1898,6 +1899,172 @@ func _text_floor() -> void:
 	check("S0: %d widoków kart — tekst ≥ %.0f px (1280×800 LARGE) i ≥ %.0f px (1920×1080 NORMAL), karta na ekranie, z boku %.0f szerokości i góra %.0f%s" % [
 		cases, StationKit.MIN_PX_DECK, StationKit.MIN_PX_1080, ui.BENCH_CARD_W, StationKit.CARD_TOP,
 		"" if bad.is_empty() else " — %d błędów: %s" % [bad.size(), "; ".join(bad.slice(0, 8))]], bad.is_empty())
+
+## STATION_UX_PLAN.md S1 (U4–U6): jedna gramatyka klawiszy. Na każdym stanowisku A / D zmienia zakładkę (broń, kaliber, grupa, gniazdo),
+## W / S wiersz (część, nabój, przedmiot, czynność), 1 / 2 przełącznik (broń na ławie); spust pada daje jedno naciśnięcie na pociągnięcie,
+## pad ma X = oględziny i Y = zestaw bez gałek, a taśma każdej karty idzie w kolejności wiersze · zakładki · przełącznik · akcja · dodatki ·
+## strony · zamknij (EN i PL, klawiatura i pad).
+func _key_grammar() -> void:
+	var ui := get_tree().get_first_node_in_group("workshop_ui")
+	var keep := TranslationServer.get_locale()
+	var keep_state := {"unlocked": Scrap.unlocked.duplicate(), "samples": Scrap.samples, "bank": Scrap.bank, "schematics": Scrap.schematics.duplicate(),
+		"cond": Profile.cond.duplicate(true), "worn": Profile.worn.duplicate(true)}
+	for w in [Weapons.LR7, Weapons.HKM9, Weapons.GNIEW4]:
+		Scrap.unlocked[w] = true
+	Scrap.samples = 4
+	Scrap.bank = 480
+	Scrap.schematics["lr7_lens"] = true
+	Profile.cond = {"m83": 40.0}
+	Profile.worn = {"m83": {"barrel": 70.0, "springs": 70.0}}            # konserwacja: trzy czynności do zrobienia — taśma ma W / S
+	Scrap.changed.emit()
+	var bad: Array = []
+	# kolejność taśmy: sam StationKit i wszystkie karty
+	var e := func(k: String, t: String) -> Dictionary: return StationKit.tape_entry(k, t)
+	if StationKit.tape_order([e.call("close", "c"), e.call("act", "a"), e.call("rows", "r1"), e.call("extra", "x"), e.call("rows", "r2"),
+			e.call("pages", "p"), e.call("switch", "s"), e.call("tabs", "t")]) != "r1 · r2 · t · s · a · x · p · c":
+		bad.append("StationKit.tape_order nie układa wpisów w kolejności TAPE_KINDS")
+	var tapes := 0
+	for loc in ["en", "pl"]:
+		TranslationServer.set_locale(loc)
+		for mode in ui.MODE_PAGES:
+			station(String(ui.MODE_GROUP[mode]))
+			await frames()
+			ui.open(String(mode))
+			for page in ui.MODE_PAGES[mode]:
+				ui._set_page(int(page))
+				var variants: Array = ["lathe", "grind"] if String(mode) == "lathe" and int(page) == 0 and ui._lathe_has(true) else [""]
+				for v in variants:
+					if v != "":
+						ui._set_grind(v == "grind")
+					ui._refresh()
+					await frames(1)
+					for pad in [false, true]:
+						var tape: String = ui._hint_view().hint(pad)
+						var err := _tape_rank_error(ui, tape, pad)
+						tapes += 1
+						if err != "":
+							bad.append("%s %s/%d%s %s: %s — %s" % [loc, mode, page, (" " + String(v)) if v != "" else "", "pad" if pad else "klawiatura", err,
+								tape.replace(StationKit.KEY_OPEN, "[").replace(StationKit.KEY_CLOSE, "]")])
+			ui.close()
+	TranslationServer.set_locale(keep)
+	# osie na stanowiskach z zakładkami nad kartą: A / D — zakładka, W / S — wiersz
+	for mode in ["service", "lab", "lathe", "grind"]:
+		var m: String = "lathe" if mode == "grind" else String(mode)
+		station(String(ui.MODE_GROUP[m]))
+		await frames()
+		ui.open(m)
+		if m == "lathe":
+			ui._set_grind(mode == "grind")
+		ui._refresh()
+		await frames(1)
+		var arms: Array = ui._arms_list()
+		var sel0: int = ui._sel
+		ui._input(_key_event("menu_right", true))
+		if arms.size() > 1 and ui._sel == sel0:
+			bad.append("%s: [D] nie zmienia broni (%d zakładek)" % [mode, arms.size()])
+		var sel1: int = ui._sel
+		var n_opts: int = ui._options(int(ui.LIST[sel1])).size()
+		var opt0: int = ui._opt
+		ui._input(_key_event("menu_down", true))
+		if ui._sel != sel1:
+			bad.append("%s: [S] zmienia broń zamiast wiersza" % mode)
+		elif n_opts > 1 and ui._opt == opt0:
+			bad.append("%s: [S] nie zmienia wiersza (%d wierszy)" % [mode, n_opts])
+		ui.close()
+	# prasa i pirotechnika: W / S — wiersz w tej samej zakładce, A / D — zakładka (kaliber, grupa)
+	for m in ["press", "pyro"]:
+		station(String(ui.MODE_GROUP[m]))
+		await frames()
+		ui.open(m)
+		await frames(1)
+		var sv = ui._v_supply
+		var tab_of := func(k: String) -> String: return String(Ammo.from_kind(k).get("cal", "")) if m == "press" else String(sv.pyro_group(k))
+		var tabs: Array = sv.press_shown_cals() if m == "press" else sv.pyro_shown_groups()
+		var k0 := String(ui._supply_kinds()[ui._sup_sel])
+		var in_tab: int = (sv.press_kinds(tab_of.call(k0)) if m == "press" else sv.pyro_kinds(tab_of.call(k0))).size()
+		ui._input(_key_event("menu_down", true))
+		var k1 := String(ui._supply_kinds()[ui._sup_sel])
+		if tab_of.call(k1) != tab_of.call(k0) or (in_tab > 1 and k1 == k0):
+			bad.append("%s: [S] — %s → %s (zakładka %s → %s, %d wierszy)" % [m, k0, k1, tab_of.call(k0), tab_of.call(k1), in_tab])
+		ui._input(_key_event("menu_right", true))
+		var k2 := String(ui._supply_kinds()[ui._sup_sel])
+		if tabs.size() > 1 and tab_of.call(k2) == tab_of.call(k1):
+			bad.append("%s: [D] nie zmienia zakładki (%s, %d zakładek)" % [m, tab_of.call(k2), tabs.size()])
+		ui.close()
+	# ława (D5a): W / S część, A / D gniazdo, 1 / 2 broń; spust pada — jedno naciśnięcie na pociągnięcie, z histerezą
+	station("workshop")
+	await frames()
+	ui.open("bench")
+	ui._set_page(0)
+	ui._refresh()
+	await frames(1)
+	var b_sel: int = ui._sel
+	var b_slot: String = ui._bench_slot
+	var b_opt: int = ui._opt
+	ui._input(_key_event("menu_down", true))
+	if ui._sel != b_sel or ui._bench_slot != b_slot or ui._opt == b_opt:
+		bad.append("ława: [S] — broń %d → %d, gniazdo %s → %s, część %d → %d (ma się zmienić tylko część)" % [b_sel, ui._sel, b_slot, ui._bench_slot, b_opt, ui._opt])
+	ui._input(_key_event("menu_right", true))
+	if ui._sel != b_sel or ui._bench_slot == b_slot:
+		bad.append("ława: [D] nie zmienia gniazda (%s) albo zmienia broń" % ui._bench_slot)
+	ui._input(_key_event("menu_slot_2", true))
+	if ui._sel == b_sel:
+		bad.append("ława: [2] nie zmienia broni")
+	var arms_n: int = ui._arms_list().size()
+	var pos0: int = ui._arms_list().find(ui._sel)
+	for val in [0.2, 0.7, 0.9, 1.0, 0.8, 0.45, 0.65, 0.1, 0.95]:         # dwa pociągnięcia: 0,45 → 0,65 bez puszczenia poniżej progu to nie nowe
+		var mo := InputEventJoypadMotion.new()
+		mo.axis = JOY_AXIS_TRIGGER_RIGHT
+		mo.axis_value = val
+		ui._input(mo)
+	var mo0 := InputEventJoypadMotion.new()
+	mo0.axis = JOY_AXIS_TRIGGER_RIGHT
+	mo0.axis_value = 0.0
+	ui._input(mo0)
+	var steps := posmod(ui._arms_list().find(ui._sel) - pos0, arms_n)
+	if arms_n > 2 and steps != 2:
+		bad.append("ława: RT — %d kroków broni z dwóch pociągnięć (zbocze i histereza Actions.TRIG_ON / TRIG_OFF)" % steps)
+	ui.close()
+	# pad (D6a): 1 / 2 na spustach, X oględziny, Y zestaw, żadnej akcji menu na gałkach
+	var names := [ui._menu_key("menu_slot_1", true), ui._menu_key("menu_slot_2", true), ui._menu_key("menu_inspect", true), ui._menu_key("menu_alt", true)]
+	if names != ["LT", "RT", "X", "Y"]:
+		bad.append("pad: 1 / 2 / oględziny / zestaw to %s, nie LT / RT / X / Y" % str(names))
+	Scrap.unlocked = keep_state["unlocked"]
+	Scrap.samples = keep_state["samples"]
+	Scrap.bank = keep_state["bank"]
+	Scrap.schematics = keep_state["schematics"]
+	Profile.cond = keep_state["cond"]
+	Profile.worn = keep_state["worn"]
+	Scrap.changed.emit()
+	for x in bad:
+		print("[WORKSHOP-TEST] INFO S1 błąd: %s" % x)
+	check("S1: jedna gramatyka — A / D zakładka, W / S wiersz, 1 / 2 broń na ławie, spust raz na pociągnięcie, pad LT / RT / X / Y, %d taśm w stałej kolejności%s" % [
+		tapes, "" if bad.is_empty() else " — %d błędów: %s" % [bad.size(), "; ".join(bad.slice(0, 8))]], bad.is_empty())
+
+## Błąd kolejności taśmy `tape` (STATION_UX_PLAN.md S1): klawisze z `_cap` w kolejności StationKit.TAPE_KINDS; "" — w porządku.
+func _tape_rank_error(ui: Control, tape: String, pad: bool) -> String:
+	var groups := [
+		[ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)],
+		[ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad)],
+		[ui._cap("menu_slot_1", pad) + " / " + ui._cap("menu_slot_2", pad)],
+		[ui._cap("menu_accept", pad)],
+		[ui._cap("menu_inspect", pad), ui._cap("menu_alt", pad), ui._cap("menu_details", pad)],
+		[ui._cap("menu_tab", pad)],
+		[ui._cap("menu_back", pad)],
+	]
+	var found: Array = []                                # [pozycja, ranga]
+	for r in groups.size():
+		for c in groups[r]:
+			var at := tape.find(String(c))
+			if at >= 0:
+				found.append([at, r])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]))
+	for i in range(1, found.size()):
+		if int(found[i][1]) < int(found[i - 1][1]):
+			return "%s po %s" % [StationKit.TAPE_KINDS[int(found[i][1])], StationKit.TAPE_KINDS[int(found[i - 1][1])]]
+	if found.size() < 2 or int(found[found.size() - 1][1]) != groups.size() - 1:
+		return "za mało klawiszy albo zamknięcie nie na końcu"
+	return ""
 
 ## STATION_UX_PLAN.md S0 (U3): przycisk `flat` nie rysuje stylu stanu — wiersz z nadpisanym, widocznym stylem (kursor `row_box`, plama
 ## lampy) musi mieć flat = false, inaczej wybór na liście jest niewidoczny (tak było na pracowni, tokarce, prasie i pirotechnice do 1.7.866).
@@ -2737,7 +2904,7 @@ func _immersive() -> void:
 	ui._input(right)
 	check("strzałka wybiera gniazdo z tego samego rejestru co mysz", ui._bench_slot == "barrel")
 	var pad := InputEventJoypadButton.new()
-	pad.button_index = JOY_BUTTON_Y
+	pad.button_index = JOY_BUTTON_DPAD_DOWN                         # S1 (D5a): część — W / S, na padzie D-pad ↑↓ (Y to zapis zestawu)
 	pad.pressed = true
 	ui._input(pad)
 	check("pad wybiera wariant w aktywnym gnieździe", String(ui._options(Weapons.M83)[ui._opt]["slot"]) == "barrel" and ui._opt >= 0)
@@ -3028,7 +3195,7 @@ func _work_mode() -> void:
 	check("tryb pracy: postęp %.2f na pasku — rozbiórka pełna, czyszczenie w toku, oliwienie puste" % ui.clean_frac(),
 		ui.clean_frac() > 0.35 and bar._bars[0].size.x == bar.SEG.x and bar._bars[1].size.x > 0.0 and bar._bars[1].size.x < bar.SEG.x and bar._bars[2].size.x == 0.0)
 	var sel0: int = ui._sel
-	ui._input(_key_event("menu_down", true))
+	ui._input(_key_event("menu_right", true))                 # S1: A / D zmienia broń na stole konserwacji
 	check("tryb pracy: strzałka nie zmienia broni ani nie przerywa", ui._sel == sel0 and ui.work_mode())
 	ui._input(_key_event("menu_back", true))
 	ui._process(ui.SLIDE_TIME * 2.0)
@@ -4086,8 +4253,11 @@ func _upgrade_guide() -> void:
 		StationKit.CARD_MIN_PT, float(g_low[0]), Settings.UI_NAMES[Settings.ui_idx], StationKit.MIN_PX_1080, g_low[1]],
 		StationKit.floor_fonts(g) == 0 and (Settings.ui_idx < 1 or float(g_low[0]) >= StationKit.MIN_PX_1080 - 0.01))
 	var sel_before: int = ui._sel
+	var opt_before: int = ui._opt
 	ui._input(_key_event("menu_down", true))
-	check("E7: inny klawisz przy karcie nic nie robi (wybór %d → %d)" % [sel_before, ui._sel], g.visible and ui._sel == sel_before)
+	ui._input(_key_event("menu_slot_2", true))
+	check("E7: inny klawisz przy karcie nic nie robi (broń %d → %d, część %d → %d)" % [sel_before, ui._sel, opt_before, ui._opt], g.visible
+		and ui._sel == sel_before and ui._opt == opt_before)
 	ui._input(_key_event("menu_accept", true))
 	check("E7: [ENTER] zamyka kartę, panel zostaje", not g.visible and ui._open)
 	ui.close()
@@ -4436,7 +4606,7 @@ func _service_clarity() -> void:
 	# K4: taśma tylko z klawiszami, które teraz coś robią
 	var pad := Actions.pad_mode
 	var enter: String = ui._cap("menu_accept", pad)
-	var job_keys: String = tr("%s job") % (ui._cap("menu_left", pad) + " / " + ui._cap("menu_right", pad))
+	var job_keys: String = tr("%s job") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad))     # S1: wiersze — W / S
 	var ops3: Array = ui._options(Weapons.M83)
 	ui._pick_opt(ops3.find({"slot": "service", "id": "clean"}))
 	var tape: String = ui._controls_hint()
@@ -4604,10 +4774,10 @@ func _service_card() -> void:
 		and ui._jobs["springs"].value.text == "35% → 100%")
 	var m83_tab := ui._svc_tabs.get_child(ui._sel) as Widgets.FolderTab
 	check("K1: bez żółtej kartki — pilną broń wskazuje czerwony róg zakładki", m83_tab.urgent and not ui._arms_left.is_visible_in_tree())
-	var left_ev := _key_event("menu_left", true)
+	var up_ev := _key_event("menu_up", true)
 	var opt0: int = ui._opt
-	ui._input(left_ev)
-	check("konserwacja: strzałka w lewo przechodzi na poprzedni przyrząd", ui._opt == opt0 - 1 or ui._opt == 0)
+	ui._input(up_ev)
+	check("konserwacja (S1): [W] przechodzi na poprzedni przyrząd", ui._opt == opt0 - 1 or ui._opt == 0)
 	ui._pick_opt(ops.find({"slot": "service", "id": "clean"}))
 	Profile.cond = {"m83": 50.0}
 	ui._refresh()
