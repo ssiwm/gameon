@@ -788,6 +788,186 @@ func death_side() -> void:
 	check("death jitter differs between individuals", seeds[0] != seeds[1])
 	check("death jitter repeats for the same individual", seeds[0] == seeds[2])
 
+## Pozycje kości w świecie bez łańcuchów sprężyn (prowadzi je symulator, nie przejście w śmierć).
+func death_bones(e: Node3D) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var sk: Skeleton3D = e.get("_sk")
+	var skip: PackedByteArray = e.get("_death_skip")
+	for i in sk.get_bone_count():
+		out.append(Vector3.INF if skip.size() == sk.get_bone_count() and skip[i] == 1 else sk.global_transform * sk.get_bone_global_pose(i).origin)
+	return out
+
+func bone_step(a: PackedVector3Array, b: PackedVector3Array) -> float:
+	var m := 0.0
+	for i in mini(a.size(), b.size()):
+		if a[i].is_finite() and b[i].is_finite(): m = maxf(m, a[i].distance_to(b[i]))
+	return m
+
+## Wejście w śmierć (przegląd animacji śmierci 2026-12-15, DEATH_BLEND): w klatce `die()` gasły IK podparcia, kotwice stóp, sprężyna trafienia
+## i ułożenie tasaka — kości skakały w jednej klatce o 0,42–0,73 m (Skoczek, Żerca), 0,41 m (Rzeźnik w marszu), 0,24 m (Łupacz).
+## Teraz pierwsza klatka upadku przesuwa kości najwyżej o kilka cm, a całe przejście nie szybciej niż marsz.
+func death_entry() -> void:
+	for kind in Enemy.SPEC:
+		if kind == "corpse" or Enemy.SPEC[kind].has("deform"): continue
+		for anim in ["walk", "idle"]:
+			var e: Node3D = Enemy.new()
+			root.add_child(e)
+			e.setup(kind)
+			var speed := 60.0 if anim == "walk" else 0.0
+			for f in 60:
+				e.position.x += speed * Enemy.PX / 60.0
+				e.pose(1.0 / 60.0, anim, false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed)
+			if kind in Enemy.HIT_SPRING_KINDS:
+				e.hit(1.0)                                       # seria: zabójcza kula w trakcie reakcji na poprzednią
+				for f in 4: e.pose(1.0 / 60.0, anim, false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed)
+			var prev := death_bones(e)
+			e.die(-1.0)
+			var first := 0.0
+			var peak := 0.0
+			var f := 0
+			while float(e.get("_dead_t")) < Enemy.DEATH_BLEND + 0.1:
+				e.pose(1.0 / 60.0, "death", false, Color.WHITE)
+				var b := death_bones(e)
+				var step := bone_step(prev, b)
+				if f == 0: first = step
+				peak = maxf(peak, step)
+				prev = b
+				f += 1
+			check("%s death entry from %s: first frame bone jump %.3f m < 0.06" % [kind, anim, first], first < 0.06)
+			check("%s death entry from %s: blend bone step %.3f m < 0.35" % [kind, anim, peak], peak < 0.35)
+			e.free()
+
+## Śmierć Łupacza (BURROW_DEATH_TIP): na płaskim gruncie, w tunelu 45° w górę i 80° w dół przechył nie wraca skokiem do poziomu,
+## zwłoki leżą na grzbiecie (oś y ciała przeciwnie do osi y układu gruntu), skóra nie wchodzi w grunt tego układu, a w tunelu nie spadają.
+## Zabity zwinięty zostaje kłębkiem, zabity na grzbiecie — na grzbiecie od pierwszej klatki.
+func burrow_death() -> void:
+	var Mole = Defs.Mole
+	for c in [["flat", Vector2.ZERO, 0], ["tunnel 45 up", Vector2(0.7071, -0.7071), -1], ["tunnel 80 down", Vector2(0.17, 0.98), -1],
+			["ball", Vector2.ZERO, Mole.SP_ROLL], ["belly", Vector2.ZERO, Mole.SP_BELLY]]:
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		e.setup("lupacz")
+		var sp: int = c[2]
+		for f in 60:
+			e.set("_dig_dir", c[1])
+			e.set("_dig_age", 0.1)
+			e.position.x += (40.0 if sp == Mole.SP_ROLL else 0.0) * Enemy.PX / 60.0
+			e.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, sp)
+		var tilt0: Basis = (e.get("_tilt") as Node3D).basis
+		e.die(1.0, 0.6, 0.0)
+		e.pose(1.0 / 60.0, "death", false, Color.WHITE)
+		var label := "lupacz death " + String(c[0])
+		var snap := rad_to_deg(Quaternion(tilt0.orthonormalized()).angle_to(Quaternion((e.get("_tilt") as Node3D).basis.orthonormalized())))
+		check("%s: no tilt snap in the first frame (%.1f°)" % [label, snap], snap < 3.0)
+		var frame: Transform3D = e.get("_bdeath_frame")
+		var lowest := INF
+		var dur := float(e.call("_death_dur"))
+		while float(e.get("_dead_t")) < dur + Enemy.CORPSE_HOLD:
+			e.position.y = -float(e.call("death_drop"))
+			e.pose(1.0 / 60.0, "death", false, Color.WHITE)
+			lowest = minf(lowest, float(e.call("_hull_lowest_in", frame)))
+		var up := ((e.get("_tilt") as Node3D).basis.y).dot(frame.basis.y)
+		var mode := String(e.get("_bdeath_mode"))
+		if sp == Mole.SP_ROLL:
+			check("%s: stays curled (%s)" % [label, mode], mode == "ball" and String((e.get("_ap") as AnimationPlayer).assigned_animation) == "curl")
+		else:
+			check("%s: lies on its back, up·ground up=%.2f" % [label, up], up < -0.9 and mode == ("back" if sp == Mole.SP_BELLY else "stand"))
+		check("%s: skin on the ground, lowest=%.3f m" % [label, lowest], lowest > -0.03 and lowest < 0.03)
+		if c[1] != Vector2.ZERO:
+			check("%s: no fall inside the tunnel" % label, float(e.get("_drop_total")) == 0.0)
+		e.free()
+
+## Zwłoki spadają na grunt (CORPSE_G): zabity w powietrzu Wołek i wiszący pod sufitem Skoczek (śpi do góry nogami) spadają o `drop`
+## i leżą na gruncie — zapadanie zaczyna się dopiero po lądowaniu i CORPSE_HOLD. Ćma (własne spadanie) i Trzosek na ziemi nie spadają.
+func corpse_fall() -> void:
+	for c in [["wolek", "idle", 2.0, 0.0], ["skoczek", "sleep", 10.0, 40.0], ["cma", "idle", 3.0, 0.0], ["trzosek", "idle", 0.0, 0.0]]:
+		var kind: String = c[0]
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		e.setup(kind)
+		for f in 60: e.pose(1.0 / 60.0, String(c[1]), false, Color.WHITE)
+		var drop: float = c[2]
+		e.die(1.0, drop, float(c[3]))
+		var label := "%s corpse fall %.0f m" % [kind, drop]
+		var expected := 0.0 if Enemy.SPEC[kind].has("deform") else drop
+		var last := 0.0
+		var monotonic := true
+		var early_sink := false
+		var lying := INF
+		var landed := -1.0
+		var frames := 0
+		while not bool(e.get("finished")) and frames < 600:
+			var d := float(e.call("death_drop"))
+			monotonic = monotonic and d >= last - 0.0001
+			last = d
+			e.position.y = -d                                  # jak view3d.gd: model niżej o przebytą drogę
+			e.pose(1.0 / 60.0, "death", false, Color.WHITE)
+			frames += 1
+			var t := float(e.get("_dead_t"))
+			if landed < 0.0 and d >= expected - 0.0001: landed = t
+			var settle := float(e.call("_settle_t"))
+			if t < settle + Enemy.CORPSE_HOLD and float(e.get("_sink_y")) < -0.0001: early_sink = true
+			if not Enemy.SPEC[kind].has("deform") and t >= settle and t < settle + Enemy.CORPSE_HOLD and frames % 6 == 0:
+				lying = minf(lying, lowest_skin(e))
+		check("%s: drops %.2f m (expected %.2f)" % [label, last, expected], absf(last - expected) < 0.001 and monotonic)
+		if expected > 0.0:
+			var fall_t := sqrt(2.0 * expected / Enemy.CORPSE_G)
+			check("%s: lands by free fall time %.2f s (landed %.2f s)" % [label, fall_t, landed], landed > 0.0 and landed <= fall_t + 0.05)
+		check("%s: no sinking before landing and CORPSE_HOLD" % label, not early_sink)
+		if is_finite(lying):
+			check("%s: corpse lies on the landing floor, lowest=%.3f m" % [label, lying], lying > -0.03)
+		if kind == "skoczek":
+			check("%s: hanging corpse turns upright (inv_w %.2f)" % [label, float(e.get("_inv_w"))], float(e.get("_inv_w")) < 0.01)
+		e.free()
+
+## Droga zwłok do gruntu w świecie 2D (view3d.gd `corpse_drop`): grunt pod stopami, kładka w masce wroga (bez niej — grunt pod kładką),
+## start w bryle (stoi w gruncie: bez spadania), stoi na gruncie (0), środek za krawędzią kładki, ale kraniec kształtu na niej (0),
+## cały kształt za krawędzią (grunt pod kładką), bez gruntu w zasięgu (CORPSE_DROP_MAX_PX). Scena z `_initialize`.
+var _drop_world: Array = []
+func corpse_drop_scene() -> void:
+	var holder := Node2D.new()
+	root.add_child(holder)
+	for b in [[Vector2(0, 100), Vector2(400, 20), 1], [Vector2(0, 50), Vector2(60, 4), 16]]:   # grunt (wierzch y = 90), kładka (wierzch y = 48)
+		var body := StaticBody2D.new()
+		body.collision_layer = int(b[2])
+		var shape := CollisionShape2D.new()
+		var rect := RectangleShape2D.new()
+		rect.size = b[1]
+		shape.shape = rect
+		shape.one_way_collision = int(b[2]) == 16
+		body.add_child(shape)
+		body.position = b[0]
+		holder.add_child(body)
+	var enemy := CharacterBody2D.new()
+	enemy.collision_layer = 4
+	enemy.collision_mask = 1 | 16
+	var es := CollisionShape2D.new()
+	es.name = "CollisionShape2D"                     # jak w enemy.tscn: view3d.gd `corpse_drop` szuka kształtu ruchu po nazwie
+	var er := RectangleShape2D.new()
+	er.size = Vector2(10, 16)
+	es.shape = er
+	es.position = Vector2(0, -8)
+	enemy.add_child(es)
+	holder.add_child(enemy)
+	_drop_world = [holder, enemy]
+
+func corpse_drop_ray() -> void:
+	var View3D = load("res://scripts/view3d.gd")
+	var enemy: CharacterBody2D = _drop_world[1]
+	var px := Enemy.PX
+	for c in [["above the catwalk", Vector2(0, 20), 1 | 16, 28.0], ["catwalk not in mask", Vector2(0, 20), 1, 70.0],
+			["standing on the floor", Vector2(100, 90), 1 | 16, 0.0],
+			["half off the catwalk edge", Vector2(33, 48), 1 | 16, 0.0], ["just off the catwalk edge", Vector2(36, 48), 1 | 16, 42.0],
+			["inside the floor", Vector2(100, 105), 1 | 16, 0.0],
+			["no floor below", Vector2(1000, 20), 1 | 16, float(View3D.CORPSE_DROP_MAX_PX)]]:
+		enemy.collision_mask = int(c[2])
+		var d := float(View3D.corpse_drop(enemy, c[1]))
+		check("corpse drop %s: %.2f m (expected %.2f)" % [c[0], d, float(c[3]) * px], absf(d - float(c[3]) * px) < 0.5 * px)
+	(_drop_world[0] as Node).queue_free()
+
+func _initialize() -> void:
+	corpse_drop_scene()
+
 ## Żerca ciągnie porwanego (przegląd animacji 2026-12-08, P4): idzie w +x, ofiara leży w −x (view3d `drag_to` = −1). Przodem do niej,
 ## krok wstecz (faza maleje), łapy na jej kostkach; puszczony wraca do zwykłego chodu przodem.
 func zerca_drag() -> void:
@@ -1580,6 +1760,10 @@ func _process(_dt: float) -> bool:
 	stalker_facing()
 	hit_react()
 	death_side()
+	death_entry()
+	burrow_death()
+	corpse_fall()
+	corpse_drop_ray()
 	zerca_drag()
 	wolek_audit()
 	for kind in TURN_KINDS:
