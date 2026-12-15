@@ -4,7 +4,8 @@ extends SceneTree
 ##     miejsce), lampa wchodząca do zestawu w czasie gry dostaje cień, gdy jest wśród najbliższych (błąd do 1.7.523: nigdy),
 ## (2) kopie „tylko cień” siatek gracza: warstwa świata, SHADOWS_ONLY, ta sama siatka i szkielet, bez dzieci, bez powtórnych kopii,
 ##     widoczność za oryginałem, sprzątanie zwolnionych par i `clear`,
-## (3) view3d.gd: lampy nie dostają cienia przy tworzeniu (tylko `_pick_shadows`), rig gracza ma kopie cienia, model lampy i poświata
+## (3) view3d.gd: lampy nie dostają cienia przy tworzeniu (tylko `_pick_shadows`), rig gracza ma kopie cienia, lampa omni świata ma
+##     `shadow_caster_mask = LAYER_WORLD` (od 1.7.865: VpActors nie rysuje do jej map cieni oryginałów graczy), model lampy i poświata
 ##     sejfu nie rzucają cienia od własnego światła.
 ## godot --headless --path prototype -s tools/test_shadow_casts.gd      → ma wypisać PASS
 const ShadowCasts := preload("res://scripts/shadow_casts.gd")
@@ -108,6 +109,11 @@ func _test_view3d_source() -> void:
 	_check(src.contains("\t_pick_shadows()"), "view3d: _scan_lights woła _pick_shadows")
 	_check(not src.contains("shadow_enabled = n <= SHADOW_LIGHTS"), "view3d: cień nie jest już przydzielany przy tworzeniu światła")
 	_check(src.contains("\"casts\": ShadowCasts.add(actor, LAYER_ACTORS, LAYER_WORLD)"), "view3d: rig gracza ma kopie cienia")
+	# lampy omni świata: rzucający cień tylko z warstwy świata (`light_cull_mask` ich nie odcina) — VpActors nie liczy map cieni z oryginałów graczy
+	var omni_at := src.find("\t\t\t\tl3.light_cull_mask = LAYER_WORLD")
+	var omni_end := src.find("l3a = OmniLight3D.new()", omni_at)
+	_check(omni_at >= 0 and omni_end > omni_at and src.substr(omni_at, omni_end - omni_at).contains("l3.shadow_caster_mask = LAYER_WORLD"),
+		"view3d: lampa omni świata ma shadow_caster_mask = LAYER_WORLD")
 	_check(src.contains("ShadowCasts.clear(rig.get(\"casts\""), "view3d: zwolnienie riga sprząta kopie")
 	_check(src.contains("if name == \"lamp\":"), "view3d: model lampy nie rzuca cienia od własnej żarówki")
 	var sb := FileAccess.get_file_as_string("res://scripts/strongbox.gd")

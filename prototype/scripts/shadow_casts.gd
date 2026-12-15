@@ -6,6 +6,11 @@ extends RefCounted
 ##     zestawu w czasie gry, nigdy go nie miały: w hali stacji 1.2 nie było żadnego cienia lampy.
 ## (2) Cień graczy: lampy z cieniem świecą tylko na warstwę świata (`light_cull_mask`), a modele graczy leżą w warstwie graczy, więc gracz
 ##     nie rzucał cienia, choć wrogowie (warstwa świata) rzucają. Każda siatka modelu dostaje kopię „tylko cień” w warstwie świata.
+## (3) Kto rzuca cień (Godot 4.7, sprawdzone w Forward+ i w trybie zgodności): siatki z warstw, które widzi kamera danego viewportu,
+##     i z `shadow_caster_mask` światła — `light_cull_mask` ich nie odcina. Oba viewporty widoku 3D (VpWorld i VpActors) liczą własne mapy
+##     cieni dla wspólnych świateł, więc lampy omni świata mają `shadow_caster_mask = LAYER_WORLD`: do 1.7.864 VpActors rysował do ich map
+##     oryginały graczy, pierwszy plan, ściany i drzewa, choć te lampy w obrazie graczy niczego nie oświetlają. Reflektory i latarki świecą
+##     na wszystkie warstwy, więc w VpActors cień postaci (na innych postaciach i pierwszym planie) jest potrzebny.
 
 ## Które światła mają mieć cień. `ranked`: id świateł, które mogą rzucać cień, od najbliższego środka kadru; `current`: id świateł z cieniem
 ## teraz. Cień zostaje u świateł, które go mają i są wśród pierwszych `limit + keep` (histereza: lampa na granicy nie przełącza cienia przy
