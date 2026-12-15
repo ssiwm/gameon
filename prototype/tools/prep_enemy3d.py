@@ -26,7 +26,7 @@ OUT = os.path.join(ROOT, "prototype", "art", "enemy3d")
 # `concept/static_tripo_bake.py`: obrót ROT_Z, postawienie na podłodze (z = 0) i wyśrodkowanie w x, y.
 UVKEEP = {"kaplan", "rzeznik", "zerca", "slepiec", "podsluchacz", "stalker", "nest"}         ## rodzaje z atlasem z TRELLIS-a lub Meshy: decymacja z `--uvkeep`
 # rodzaje z wtórnym ruchem (`rig_secondary.py`): wynik idzie do art_src/enemies_f4/<rodzaj>_base.glb, a łańcuchy dokłada rig_secondary.py
-SECONDARY = {"kaplan", "rzeznik"}
+SECONDARY = {"kaplan", "rzeznik", "stalker", "podsluchacz", "slepiec"}   # E7: włosy i przepaska Stalkera, uszy, łachman Ślepca
 SURFACE_WEIGHTS: set = set()                ## (Rzeźnik v1 z TRELLIS-a; v2 ma wagi z `rig_trellis.py`)
 HERO = {"wolek"}
 
