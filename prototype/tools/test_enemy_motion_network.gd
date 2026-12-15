@@ -90,7 +90,9 @@ func finish(ok: bool, label: String) -> void:
 	peer.close()
 	for node in [model, stalker_model, priest_model, hit_model, blind_model, actor, stalker, priest, blind]:
 		if is_instance_valid(node): node.free()
-	quit(0 if ok else 1)
+	actor = null
+	# Stalker uruchamia pętlę szeptu i akcent muzyczny także w kliencie headless.
+	root.get_node("Audio").quit_game(0 if ok else 1)
 
 func _process(dt: float) -> bool:
 	if actor == null: return false
