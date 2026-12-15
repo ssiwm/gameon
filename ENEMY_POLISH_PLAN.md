@@ -236,7 +236,7 @@ u pełzaczy, martwe pełzacze leżą grzbietem do gruntu, zero przenikania; `--d
 
 ### E2 · Oczy, materiały Mimika i fałszywy żar (1,5–2 dni)
 
-- [ ] **Oczy Stalkera** ([stalker.gd](prototype/scripts/stalker.gd), [enemy3d.gd](prototype/scripts/enemy3d.gd),
+- [x] **Oczy Stalkera** ([stalker.gd](prototype/scripts/stalker.gd), [enemy3d.gd](prototype/scripts/enemy3d.gd),
   [view3d.gd](prototype/scripts/view3d.gd)):
   - `SPEC.stalker`: `eyes: true`, `eye_off`, `eye_r`, `eye_lamp: true` w oczodołach modelu v2, kolor zgodny z konceptem
     A6g (stykówka kontrolna z bliska).
@@ -247,7 +247,7 @@ u pełzaczy, martwe pełzacze leżą grzbietem do gruntu, zero przenikania; `--d
     a koszt przezroczystego ciała znika. `view3d.gd:1918` nie może wtedy chować całego modelu, gdy `eye_a > 0`.
   - Materiał oczu: `StandardMaterial3D` emisji jak u Wołka i Kapłana — bez nowych wariantów potoku.
   - Usunąć ręcznie doklejone kulki oczu `ResultLurker` (`view3d.gd:2028–2040`), jeśli oczy z `Enemy3D` dają to samo.
-- [ ] **Materiały Mimika:**
+- [x] **Materiały Mimika:**
   - `_mats` obejmuje wszystkie `MeshInstance3D` modelu (poza kartami brwi/rzęs, oczami i bronią `carry` — ten sam filtr co
     `morph_overlay`, `enemy3d.gd:4087–4090`): błysk trafienia, `mod`, zanik śmierci i `flare` działają na całej postaci.
   - W przebraniu materiały jak u gracza: wydzielić z `char3d.gd` budowę materiałów palety (dziś pętla 977–998, z `grime`)
@@ -262,11 +262,55 @@ u pełzaczy, martwe pełzacze leżą grzbietem do gruntu, zero przenikania; `--d
   - Kontrola: zrzut przebranego Mimika obok gracza w tym samym stroju ([shot_sleep3d.gd](prototype/tools/shot_sleep3d.gd)
     `--disguise`, [shot_mimic_morph.gd](prototype/tools/shot_mimic_morph.gd)) w snopie latarki i w ciemności — bez
     różnic poza celowymi sygnałami (`eye_shine`); `test_corpses.gd`, `--mimiccorpsetest`.
-- [ ] **Fałszywy żar HSV:**
+- [x] **Fałszywy żar HSV:**
   - `eye_glow: 0.0` dla `kaplan` (znikną żarzące się czaszki przy pasie), `zerca` (sznur między udami), `vein` (pysk)
     oraz `trzosek` (maska łapie bark).
   - Nowe kulki oczu (`eyes`, `eye_off`, `eye_r`, `eye_lamp`) dla `zerca`, `skoczek`, `podsluchacz` i `trzosek`
     w oczodołach kości głowy, jasność jak u Kapłana, rozbłysk w zapowiedzi.
+
+Wynik E2 (1.7.856): `stalker_eyes` i `glow` są asercjami (`POLISH_ENFORCE`), audyt materiałów `test_mimic3d.gd` też
+(`POLISH_E2`).
+
+| Pomiar | 1.7.855 | 1.7.856 |
+|---|---|---|
+| `stalker.gd eye_alpha` 200 px / 300 px / zapowiedź | — (tylko sprite 2D) | 0,18 / 0,06 / 1,0; moc oczu ∝ `eye_a` (±2%) |
+| Stalker przy `mod.a = 0`: widoczne siatki ciała | wszystkie (ALPHA = 0) | 0 (same oczy) |
+| Powierzchnie przebranego Mimika z materiałem palety gracza (`grime`) / z `sil > 0` | 0 / 5 · 1 / 5 | 5 / 5 · 0 / 5 |
+| Odsłonięty po przemianie: powierzchnie w `_mats` / z `sil > 0` | 0 / 3 · 0 / 3 | 3 / 3 · 3 / 3 |
+| Skala modelu Mimika i zwłok względem postaci gracza (ten sam GLB) | ×1,141 | ×1,000 |
+| `eye_glow` Kapłana, Żercy, Żyły i Trzoska | 1,4 (maska HSV) | 0 (świecą tylko kulki oczu) |
+| Kulki oczu `eye_lamp` | Wołek, Rzeźnik, Kapłan | + Stalker, Podsłuchacz, Skoczek, Żerca, Trzosek |
+
+- **Stalker:** czerwone oczy (`eye_color`) w oczodołach modelu v2 (sonda czerwonych tekseli przy kości `Head`), `eye_fade`:
+  moc = `EYE_FADE_POWER × eye_a`; `eye_a` liczy `stalker.gd view_info()` u każdego peera od jego gracza (test sieciowy ENet
+  PASS). `ResultLurker` pod raportem po akcji używa oczu modelu (`eye_a` 0,5) zamiast doklejonych kulek.
+- **Mimik:** `Char3D.palette_shaders()` / `palette_material()` wydzielone z `char3d.gd`; SPEC `human` (Mimik i zwłoki) buduje
+  nimi materiał każdej powierzchni z doklejonymi `mod`, `sil` i `flare` (`HUMAN_UNIFORMS`, `HUMAN_FRAG`) i wkłada go do
+  `_mats`. Przebrany ma `sil` = 0, odsłonięty `HUMAN_SIL × (1 − _disguise_w)`; nakładka `MORPH_SHADER` wisi w `next_pass`
+  tego samego materiału. Pierwszy kontekst z `disguised` od razu ustawia pełne przebranie (bez 0,25 s sylwetki i pustych
+  dłoni przy pojawieniu się).
+- **Odstępstwo — skala:** stykówka „przebrany obok gracza” (ten sam GLB i światło) pokazała Mimika o 14% wyższego od
+  kolegi: `fit` liczył się z siatki `body` uciętej w kostkach (1,58 m na 22 px). Mimik i zwłoki mają teraz SPEC `scale: 1.0`
+  jak `Char3D` (GLB bez skalowania), `fit` zostaje nominalną wysokością do prześwitu; `fit_body_h` i `Corpse3D.BODY_H`
+  usunięte. Ten sam błąd robił z fałszywego powalonego kolegi (M9) większego od prawdziwego.
+- **Odstępstwo — zwłoki:** dzielą materiał z Mimikiem (M5), więc wyblakły strój `Corpse3D.MOD` obejmuje teraz całe ciało
+  (wcześniej tylko plecak, jedyną siatkę w `_mats`).
+- Błąd `material_get_instance_shader_parameters: Parameter "material" is null`: przy restarcie Mimika kopie materiałów
+  leżącego plecaka ginęły przed instancją siatki — trzyma je teraz węzeł plecaka (`test_mimic3d.gd` bez błędu). Zostaje
+  jeden wpis przy zwolnieniu odsłoniętego Mimika z nakładką w `next_pass` (audyt `slip`, tak samo przed E2): atrapa serwera
+  renderowania w trybie headless nie śledzi zależności materiałów; prawdziwy renderer tak.
+- **Nowe oczy:** położenie z modelu, nie na oko — Skoczek i Trzosek na żółtych oczach tekstury (skupiska tekseli maski oka
+  → trójkąt UV → punkt w pozie spoczynkowej), Podsłuchacz w głębi pustych oczodołów, Żerca w ciemnych migdałach oczu
+  (zbliżenia głów z markerami). Nowe klucze: `eye_bone` (Trzosek nie ma kości `Head`: oczy na `tripo__Head_2`, które
+  niesie ich wagi), czwarta liczba `eye_off` (środek między oczami w bok od kości), osie przodu i boku z `yaw` modelu;
+  `_place_eyes()` także dla pełzaczy i czworonogów. Kapłan, Żerca i Trzosek z `eye_glow` 0 mają `lamp_glow` 1,4 (inaczej
+  kulki oczu gasły razem z maską). Skoczek i Podsłuchacz zostają z maską HSV — u Skoczka łapie tylko żółte oczy tekstury
+  (4 skupiska na oczach, piąte poza siatką UV), u Podsłuchacza oba skupiska leżą poza siatką. Na planszy „windup
+  w mroku” oczu Podsłuchacza nie widać, bo w zapowiedzi krzyku zasłania twarz uniesioną ręką; w spoczynku z profilu
+  i z ¾ świecą (zbliżenia `eyes_idle` / `eyes_windup`).
+- `test_enemy_motion.gd eye_lamps`: kość oczu z `_eye_bone`, wysunięcie przed nią ≥ połowy `eye_off` (dawniej stałe 0,2 m
+  Wołka), Stalker z `eye_a` 0,18 w spokoju i 1,0 w zapowiedzi.
+- Zbliżenia głów i stykówki „po”: `C:/deadair87/reports/enemy-polish-e2/` (poza repo).
 
 **Odbiór E2.** Na stykówce w ciemności oczy Stalkera są jedynym widocznym elementem powyżej 160 px i rozbłyskują
 w zapowiedzi; przebrany Mimik nieodróżnialny od gracza w tym samym stroju; 0 fałszywie świecących akcesoriów;

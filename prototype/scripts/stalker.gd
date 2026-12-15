@@ -186,7 +186,16 @@ func view_info() -> Dictionary:
 	return {"kind": "stalker", "alive": true, "winding": winding, "sp": 0, "flash": false, "attack_seq": visual_attack_seq,
 		"target_y": _grab_target_y(_windup_target) if NoiseMgr.is_server() and winding else _visual_target_y,
 		"grounded": true, "windup_remaining": maxf(_windup, 0.0) if NoiseMgr.is_server() else _view_windup_remaining,
-		"windup_duration": maxf(_windup_duration, _windup) if NoiseMgr.is_server() else _view_windup_duration}
+		"windup_duration": maxf(_windup_duration, _windup) if NoiseMgr.is_server() else _view_windup_duration,
+		"eye_a": eye_alpha(global_position.distance_to(_local_player_pos()), NoiseMgr.level >= HUNT_NOISE, winding)}
+
+## Jasność oczu (0..1, GDD §8.5 „słabo błyszczące oczy”): z bliska jak ciało, dalej 0,18 do 260 px i 0,06 poza tym, poza polowaniem
+## ×0,45, w zapowiedzi 1,0 (rozbłysk). Liczona u każdego klienta od jego gracza — obraz, bez synchronizacji (ENEMY_POLISH_PLAN.md E2).
+static func eye_alpha(distance: float, hunting: bool, winding_now: bool) -> float:
+	if winding_now:
+		return 1.0
+	var near := clampf(1.0 - (distance - SEE_FULL) / (SEE_NONE - SEE_FULL), 0.0, 1.0)
+	return maxf(near, 0.18 if distance < 260.0 else 0.06) * (1.0 if hunting else 0.45)
 
 ## Wysokość tułowia rzeczywistej ofiary, także w przysiadzie i na innym poziomie mapy.
 func _grab_target_y(player: Node2D) -> float:
@@ -917,14 +926,8 @@ func _sprite_frame(reveal: float, hunting: bool, t: float) -> void:
 	body.modulate = Color(tint, reveal)
 	var glow: AnimatedSprite2D = _spr[1]
 	if glow != null:
-		var d := global_position.distance_to(_local_player_pos())
-		var near := clampf(1.0 - (d - SEE_FULL) / (SEE_NONE - SEE_FULL), 0.0, 1.0)
-		var pulse := 0.55 + 0.45 * sin(t * (6.0 if hunting else 2.0))
-		var eye_a := maxf(near, 0.18 if d < 260.0 else 0.06) * (1.0 if hunting else 0.45)
-		if winding:
-			eye_a = 1.0
-			pulse = 1.0
-		glow.modulate = Color(1.0 + pulse, 1.0, 1.0, eye_a)
+		var pulse := 1.0 if winding else 0.55 + 0.45 * sin(t * (6.0 if hunting else 2.0))
+		glow.modulate = Color(1.0 + pulse, 1.0, 1.0, eye_alpha(global_position.distance_to(_local_player_pos()), hunting, winding))
 
 ## „Słyszysz, nigdy nie widzisz": ciało z bliska, w snopie latarki
 ## i w zapowiedzi ataku; z daleka same oczy.

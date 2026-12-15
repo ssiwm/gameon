@@ -22,6 +22,8 @@ func _initialize() -> void:
 	root.add_child(_e)
 	_e.set("life_seed", 11)
 	_ok(_e.setup("mimik"), "model Mimika")
+	# E2: ten sam GLB co postać gracza i w tej samej skali (Char3D nie skaluje modelu) — do 1.7.855 ×1,141 z uciętej siatki „body”
+	_ok(is_equal_approx((_e.get("_pivot") as Node3D).scale.x, 1.0), "w skali postaci gracza (×%.3f)" % (_e.get("_pivot") as Node3D).scale.x)
 	_go.call_deferred()
 
 func _ctx(disguised: bool, lit: float) -> void:
@@ -83,8 +85,8 @@ func _face_dir() -> Vector3:
 
 # ---------------------------------------------------------------- ENEMY_POLISH_PLAN.md E0/E2: materiały Mimika
 
-## Do E2 audyt materiałów tylko raportuje (`[MIMIC-3D] TODO`, bez FAIL); E2 przestawia na `true` i od tej chwili to zwykłe asercje.
-const POLISH_E2 := false
+## Przed E2 audyt materiałów tylko raportował (`[MIMIC-3D] TODO`, bez FAIL); od E2 (1.7.856) to zwykłe asercje.
+const POLISH_E2 := true
 
 func _polish(cond: bool, msg: String) -> void:
 	if POLISH_E2: _ok(cond, msg)
@@ -224,7 +226,8 @@ func _go() -> void:
 			"przemiana: plecak spada z pleców i leży przy nim (spód %.2f m nad ziemią)" % bottom)
 	_run_since(0.5, 2.0, "walk")
 	var hand_walk1 := _hand_y()
-	_ok(hand_walk1 < hand_walk0 - 0.1 and hand_walk1 > 0.15, "przemiana: chód pochylony, dłonie niżej (%.2f → %.2f m), nad ziemią" % [hand_walk0, hand_walk1])
+	# od 1.7.856 Mimik w skali gracza (SPEC `scale`, wcześniej ×1,141): próg 0,1 m → 0,085 m, ten sam ułamek wzrostu
+	_ok(hand_walk1 < hand_walk0 - 0.085 and hand_walk1 > 0.15, "przemiana: chód pochylony, dłonie niżej (%.2f → %.2f m), nad ziemią" % [hand_walk0, hand_walk1])
 	# hitbox kontra model po wydłużeniu (enemy_defs.gd: strefa trafień `hurt_h` 22 px, zasięg ciosu 14 px od krawędzi ciała 10 px)
 	var sk: Skeleton3D = _e.get("_sk")
 	var b: Dictionary = _e.get("_b")

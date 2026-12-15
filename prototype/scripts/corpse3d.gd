@@ -36,8 +36,6 @@ const POSES := ["back", "side", "curl", "downed"]  ## ułożenia (wariant pozy z
 const DOWN_T := 1.65                             ## s: koniec klipu upadku (char_clips.gd „down”, `scrub`)
 const MOD := Color(0.78, 0.76, 0.72)             ## wyblakły, przybrudzony strój (ten sam u Mimika-zwłok, M5)
 const FLOOR_GAP := 0.004                          ## m: najniższy punkt skóry nad gruntem
-const FIT_H := 22.0                              ## px: wysokość ciała jak Mimik (`fit` Mimika w SPEC)
-const BODY_H := 1.581671                         ## m: wysokość siatki „body” modelu MPFB w spoczynku (male_scav)
 const EYE_OFF := Vector3(0.12, 0.095, 0.033)     ## m: oczy względem kości głowy w spoczynku (jak SPEC `mimik` „eye_off”)
 const EYE_R := 0.012
 const SHINE := Color(0.78, 1.0, 0.82)            ## połysk oczu w snopie (blady, zielonkawy — jak u stojącego Mimika)
@@ -106,13 +104,10 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 	if _ap != null:
 		_ap.queue_free()                                  # odtwarzacz z pliku GLB co klatkę wracałby szkielet do pozy z pliku
 		_ap = null
-	# skala wspólna dla strojów: ten sam człowiek MPFB; siatka „body” pod kombinezonem jest ucięta (0,68 m), więc dopasowanie z niej powiększało
-	# technika ok. 2,3×
+	# skala wspólna dla strojów i taka jak u postaci gracza (PROP_SPEC `scale` w enemy3d.gd): ten sam człowiek MPFB; dopasowanie z siatki „body”
+	# powiększało technika (ucięte ciało pod kombinezonem) ok. 2,3×, a od 1.7.856 nie powiększa już nikogo (było ×1,141 — E2)
 	if pose_id in ["side", "curl"] and not own and SIDE_DROP.has(outfit):
 		_drop_islands(SIDE_DROP[outfit])
-	_scale = FIT_H * PX / BODY_H
-	_pivot.scale = Vector3.ONE * _scale
-	_pivot.position.x = -_x0 * _scale
 	rotation.y = PI if flip < 0.0 else 0.0                # głową w drugą stronę (obrót, nie lustro — lustro odwraca ściany siatki)
 	if faded:
 		for sm in _mats:

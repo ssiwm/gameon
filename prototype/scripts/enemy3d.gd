@@ -94,13 +94,16 @@ const SPEC := {
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},
 	# Podsłuchacz v2 (ANIM_QUALITY_PLAN.md A6f): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --joints --claws`. Bez `hunch`: stary model też stał prosto (biodra i głowa w jednej pionie).
+	# Oczy (ENEMY_POLISH_PLAN.md E2): żar w głębi pustych oczodołów czaszki (zbliżenia z markerami w pozie spoczynkowej), jasność jak u Kapłana.
 	"podsluchacz": {"fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
+		"eyes": true, "eye_off": [0.255, 0.105, 0.057], "eye_r": 0.016, "eye_lamp": true,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
 		"death": {"dir": 1.0, "lean": -4.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
 	# Kapłan (F4e): model z Meshy (image-to-3D, A6c), stawy z auto-rigu Meshy, wagi i pazury z `tools/rig_trellis.py --joints --claws` (art/enemy3d/kaplan.glb). Chód `human`, cykl 0,75 s: klip `zombie` z cyklem 1,0 s przy 42 px/s
 	# wlókł prawą stopę po ziemi przez ponad połowę cyklu (1,27 m), a sylwetka przysiadała w wykroku (ELITE_PLACEMENT_PLAN.md K1).
 	# Oczy (`eye_lamp`) i obwódka (`flare`): w ciemności sama sylwetka z zapowiedzią ginie, więc gest musi być widoczny także bez latarki (K4).
+	# `eye_glow` 0 (ENEMY_POLISH_PLAN.md E2): maska ciepłych pikseli zapalała czaszki przy pasie — świecą tylko kulki oczu (`lamp_glow`).
 	# `springs` (ANIM_QUALITY_PLAN.md A6b): łańcuchy kości luźnych części z `tools/rig_secondary.py` — czaszka i kość na sznurkach u pasa,
 	# [korzeń, koniec, sztywność, opór, grawitacja, długość końca w m modelu] dla SpringBoneSimulator3D (`_add_springs`). `skirt`: pierścień
 	# `count` łańcuchów dołu szaty `<name>_<i>_1..2` (A6c, `rig_secondary.py` kind `skirt`) z ustawieniami `spring`; `legs`: promień kapsuł
@@ -108,6 +111,7 @@ const SPEC := {
 	"kaplan": {"springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
 		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
 		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.6,
+		"eye_glow": 0.0, "lamp_glow": 1.4,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "human",
 		"sleep_pose": "kneel",
 		"idle": {"breath": 2.8, "tics": ["nod", "look"], "rate": [4.0, 10.0]},
@@ -117,21 +121,31 @@ const SPEC := {
 	# nowy stoi prosto, więc pochylenie i przysiad daje profil `hunch` / `crouch`.
 	# `phase` (CLEARANCE_PLAN.md D3): jako jedyny przenika kładki, kraty, stropy i ściany — model w pełnej wysokości i geście, bez rąk pod
 	# stropem, cofania sprzed ściany i schylania; za przeszkodą ciemnieje i rozpływa się w szumie (`PHASE_FN`, `_phase_update`).
+	# Oczy (ENEMY_POLISH_PLAN.md E2, GDD §8.5): czerwone jak w koncepcie A6g, w oczodołach modelu v2; jasność `eye_a` ze `stalker.gd`
+	# (`eye_fade`: moc ∝ `eye_a`, liczona lokalnie od własnego gracza), a przy `mod.a` = 0 ciało jest ukryte — z daleka same oczy
 	"stalker": {"phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1,
+		"eyes": true, "eye_off": [0.141, 0.111, 0.037], "eye_r": 0.012, "eye_lamp": true, "eye_fade": true, "eye_color": [1.0, 0.1, 0.05],
 		"prof": {"lean": 5.0, "lean_walk": 8.0, "hy": 0.42, "hz": 0.62, "stride": 0.28, "windup": "reach", "hunch": 9.0, "crouch": 0.06}, "clips": true, "attack_kind": "grab", "walk_clip": "zombie",
 		"idle": {"breath": 2.8, "tics": ["jerk", "shudder"], "rate": [4.0, 10.0]},
 		"death": {"dir": 1.0, "lean": 0.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
-	"skoczek": {"fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true},
+	# Oczy pełzaczy i Trzoska (ENEMY_POLISH_PLAN.md E2): kulki `eye_lamp` jak u Kapłana — rozbłysk i światło z pyska w zapowiedzi. Skoczek i Trzosek
+	# na żółtych oczach z tekstury (skupiska tekseli maski oka → trójkąt UV → punkt w pozie spoczynkowej), Żerca w ciemnych migdałach oczu;
+	# czwarta liczba `eye_off` — środek między oczami w bok od kości (głowy modeli nie leżą na osi kości). Żerca i Trzosek mają `eye_glow` 0:
+	# maska HSV zapalała sznur między udami Żercy i bark Trzoska, więc świecą same kulki (`lamp_glow`).
+	"skoczek": {"fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true,
+		"eyes": true, "eye_off": [0.112, 0.088, 0.049, 0.017], "eye_r": 0.011, "eye_lamp": true},
 	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
-	"zerca": {"fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back"},
-	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.55, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true},
+	"zerca": {"fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
+	"trzosek": {"fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.55, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
+		"eyes": true, "eye_bone": "tripo__Head_2", "eye_off": [0.225, 0.0, 0.088, 0.016], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
 	# (`DEFORM`), tak jak wypiek `concept/static_tripo_bake.py` — poza z numeru klatki sprite'a 2D (animacja idzie w tempie gry).
 	# Przebranie (MIMIC_PLAN.md M1–M2): `carry` — broń opuszczona lufą w dół w obu dłoniach, dopóki udaje; `eye_shine` — oczy tylko połyskują
 	# w snopie latarki (oddech też tylko w świetle), po demaskacji świecą stale; w świetle odwraca twarz od kamery.
 	"mimik": {"no_heed": true, "model": "res://art/char3d/mpfb/male_scav.glb", "eye_off": [0.12, 0.095, 0.033], "fit": ["height", 22.0], "fit_mesh": "body", "frame_h": 28.0, "cycle": 0.8, "eyes": true, "turn": true,
-		"carry": "m83", "eye_shine": true,
+		"carry": "m83", "eye_shine": true, "human": true, "scale": 1.0,
 		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "human", "hold_sp": 1, "morph": true,
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
@@ -139,7 +153,8 @@ const SPEC := {
 	"cma": {"fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true},
 	# gniazdo: śmierć to wybuch kwasu (NEST_BURST_AT) — kikut z korzeniami dymi do końca `death_dur`, potem zapada się jak zwłoki
 	"nest": {"fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true},
-	"vein": {"fit": ["height", 66.0], "frame_h": 80.0, "deform": "vein", "clips": true, "death_dur": 1.8},
+	# Żyła: `eye_glow` 0 (ENEMY_POLISH_PLAN.md E2) — maska ciepłych pikseli zapalała pysk, a Żyła nie ma oczu
+	"vein": {"fit": ["height", 66.0], "frame_h": 80.0, "deform": "vein", "clips": true, "death_dur": 1.8, "eye_glow": 0.0},
 	"leech": {"fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "death_dur": 1.4},
 }
 
@@ -653,6 +668,7 @@ func motion_context(info: Dictionary) -> void:
 		_strike = info.get("strike", Vector2.ZERO)
 		_strike_gap = float(info.get("clash_gap", INF))
 	_vein_face = float(info.get("face", 0.0))
+	_eye_a = clampf(float(info.get("eye_a", 1.0)), 0.0, 1.0)
 	_drag_to = float(info.get("drag_to", 0.0))
 	_rest_ok = bool(info.get("rest", false))
 	_feed_on = bool(info.get("feed", false))
@@ -660,6 +676,9 @@ func motion_context(info: Dictionary) -> void:
 	_burn_on = bool(info.get("burn", false))
 	_char_amt = float(info.get("char", 0.0))
 	_disguised = bool(info.get("disguised", false))
+	if _disguised and not _disguise_seen:
+		_disguise_w = 1.0
+	_disguise_seen = true
 	_since_reveal = float(info.get("since_reveal", -1.0))
 	_lit_target = float(info.get("lit", 0.0)) if _disguised else 0.0
 	_grounded_hint = int(bool(info["grounded"])) if info.has("grounded") else -1
@@ -1240,6 +1259,13 @@ static func _transform_under(node: Node3D, ancestor: Node3D) -> Transform3D:
 		current = current.get_parent() as Node3D
 	return result
 var _eyes: Array = []
+var _eye_bone := -1                          ## kość, z którą jadą oczy (SPEC `eye_bone`, domyślnie Head)
+var _eye_fwd := Vector3.RIGHT                ## przód i bok modelu w przestrzeni szkieletu (Trzosek ma `yaw` −90°: przód to −Z)
+var _eye_side := Vector3.BACK
+var _eye_a := 1.0                              ## SPEC `eye_fade` (Stalker): jasność oczu 0..1 z `view_info` (`eye_a`); bez niej pełna
+var _translucent := false                      ## setup(translucent): ciało znika z `mod.a` (Stalker)
+var _body_meshes: Array = []                   ## siatki ciała bez oczu — ukrywane przy `mod.a` ≈ 0 (zamiast rysowania z ALPHA = 0)
+var _body_hidden := false
 ## Przebranie Mimika (MIMIC_PLAN.md M1–M2; `view_info` „disguised” i „lit” przez `motion_context`).
 const CARRY_R := Vector3(0.05, 1.12, 0.14)   ## m (szkielet, od `_x0`): dłoń na chwycie broni opuszczonej lufą w dół, przy pasie
 const CARRY_L := Vector3(0.30, 1.00, 0.00)   ## m: dłoń na łożu, przed biodrem — lufa ok. 25° w dół, nie celuje
@@ -1254,6 +1280,8 @@ var _carry_gun: Node3D                       ## SPEC `carry`: broń w dłoniach 
 var _eye_light: OmniLight3D                  ## SPEC `eye_lamp`: ciepłe światło z pyska w zapowiedzi ciosu
 const EYE_LIGHT_RANGE := 2.6                 ## m: pysk, ręce i grunt pod Wołkiem
 const EYE_LIGHT_ENERGY := 2.2
+const EYE_FADE_POWER := 6.0                ## moc emisji oczu Stalkera przy `eye_a` = 1 (zapowiedź); dalej 0,18 / 0,06 tej mocy
+const BODY_HIDE_A := 0.004                 ## `mod.a`, poniżej którego przezroczyste ciało (Stalker) jest ukryte zamiast rysowane
 const FLARE_LEAD := 0.25                     ## s przed ciosem: narasta obwódka (SPEC `flare`)
 var _lamp_w := 0.0                           ## 0..1 waga światła z pyska (tylko zapowiedź, nie „zauważył")
 var _flare := 0.0                            ## bieżąca siła obwódki (testy, zrzuty)
@@ -1294,12 +1322,22 @@ void fragment() {
 }
 """
 static var _morph_shader: Shader
+## Model gracza (SPEC `human`: Mimik, zwłoki) — materiał palety postaci gracza (`Char3D.palette_material`, z `grime`) z doklejonymi sygnałami
+## wroga: `mod` (błysk trafienia, wyblakły strój zwłok), `sil` (chłodna sylwetka w ciemności jak w SHADER) i `flare` (ciepła obwódka przed ciosem).
+## Przebrany ma `sil` i `flare` = 0, więc rysuje się piksel w piksel jak kolega w tym samym stroju (ENEMY_POLISH_PLAN.md E2); po demaskacji
+## `sil` rośnie z `1 − _disguise_w`. Nakładka przemiany (MORPH_SHADER) wisi w `next_pass` tych samych materiałów.
+const HUMAN_UNIFORMS := "uniform vec4 mod = vec4(1.0);\nuniform float sil = 0.0;\nuniform float flare = 0.0;\nvarying float wy;"
+const HUMAN_FRAG := "\tALBEDO = c;\n\tALBEDO *= clamp(mod.rgb, 0.0, 1.0);\n\tEMISSION = max(mod.rgb - vec3(1.0), vec3(0.0)) * 0.28 + c * vec3(0.55, 0.70, 1.0) * sil" \
+		+ "\n\t\t\t+ vec3(1.0, 0.42, 0.12) * flare * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);"
+const HUMAN_SIL := 0.06                      ## `sil` zdemaskowanego Mimika (jak domyślne `sil` w SHADER)
+static var _human_shaders: Array = []        ## [strój i skóra, karty brwi i rzęs] — wspólne dla wszystkich modeli `human`
+var _human := false
+var _disguise_seen := false                  ## pierwszy kontekst z `disguised` — przebranie od razu pełne (bez sylwetki i pustych dłoni przy pojawieniu się)
 var _since_reveal := -1.0                    ## s od demaskacji (view_info `since_reveal`); < 0 = udaje
 var _morph_w := 0.0                          ## 0..1 waga przemiany (wygląd i chód)
 var _morph_mats: Array = []                  ## nakładki przemiany (next_pass siatek stroju i ciała)
 var _gear_drop: Node3D                       ## plecak leżący na ziemi po przemianie
 var _gear_dropped := false
-var fit_body_h := 0.0                        ## > 0: skala z tej wysokości siatki ciała zamiast `fit_mesh` (strój zwłok u Mimika-zwłok, corpse3d.gd BODY_H)
 
 ## Klipy jednorazowe i śmierć (modele z `"clips": true` w SPEC): trafienie, atak, śmierć; poza bazowa przechodzi płynnie (wagi), klip leży na wierzchu.
 const CLIP_DUR := {"hit": 0.32, "attack": 0.42}
@@ -1401,7 +1439,7 @@ var _chips := Vector3.ZERO                 ## przesunięcie bioder z klipu wzgl�
 ## Zwłoki w świecie (corpse3d.gd, MIMIC_PLAN.md M3): ten sam model i dopasowanie co Mimik (strój wybiera `model_path`), bez oczu, broni i klipów —
 ## poza leżenia wypiekana raz przy budowie. Mimik udający zwłoki (M5) używa tej samej pozy i materiału.
 const PROP_SPEC := {
-	"corpse": {"no_heed": true, "model": "res://art/char3d/mpfb/male_scav.glb", "fit": ["height", 22.0], "fit_mesh": "body", "frame_h": 28.0, "cycle": 0.8,
+	"corpse": {"no_heed": true, "model": "res://art/char3d/mpfb/male_scav.glb", "fit": ["height", 22.0], "fit_mesh": "body", "frame_h": 28.0, "cycle": 0.8, "human": true, "scale": 1.0,
 		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "sleep_lean": 3.0}},
 }
 
@@ -1828,8 +1866,12 @@ func setup(k: String, translucent := false) -> bool:
 		ext = bb.size.x
 	_model_h = bb.size.y
 	_scale = float(fit[1]) * PX / maxf(ext, 0.001)
-	if fit_body_h > 0.0:
-		_scale = float(fit[1]) * PX / fit_body_h          # strój z uciętą siatką ciała (kombinezon) — skala jak model z pełnym ciałem
+	if _spec.has("scale"):
+		# model gracza (Mimik, zwłoki) w skali postaci gracza — Char3D nie skaluje GLB. Dopasowanie z uciętej w kostkach siatki „body”
+		# (1,58 m na 22 px) dawało ×1,141: przebrany Mimik i zwłoki o 14% wyżsi od kolegi w tym samym stroju (ENEMY_POLISH_PLAN.md E2).
+		# Jedna skala dla wszystkich strojów (ten sam człowiek MPFB), więc kombinezon z uciętym ciałem nie urośnie. `fit` zostaje nominalną
+		# wysokością (prześwit `_fit_px`, clip_audit).
+		_scale = float(_spec["scale"])
 	_pivot.scale = Vector3.ONE * _scale
 	var yaw := deg_to_rad(float(_spec.get("yaw", 0.0)))
 	_pivot.rotation.y = yaw
@@ -1881,7 +1923,14 @@ func setup(k: String, translucent := false) -> bool:
 		_prepare_blade()
 	if _spec.has("grip") and not _claws.is_empty():
 		_fit_grip()
-	if _spec.get("eyes", false):
+	if _spec.has("eye_bone"):
+		_eye_bone = _sk.find_bone(String(_spec["eye_bone"]))
+	elif _b.has("Head"):
+		_eye_bone = int(_b["Head"])
+	var to_sk := Basis(Vector3.UP, -yaw)
+	_eye_fwd = to_sk * Vector3.RIGHT
+	_eye_side = to_sk * Vector3.BACK
+	if _spec.get("eyes", false) and _eye_bone >= 0:
 		var radius := float(_spec.get("eye_r", 0.012))
 		var lamp := bool(_spec.get("eye_lamp", false))
 		for sd in [-1.0, 1.0]:
@@ -1897,7 +1946,7 @@ func setup(k: String, translucent := false) -> bool:
 				# żar oka jako emisja: jasność ustawia `pose` (jak `eye_glow` tekstury), widoczna bez światła
 				em.albedo_color = Color.BLACK
 				em.emission_enabled = true
-				em.emission = Color(1.0, 0.5, 0.12)
+				em.emission = _eye_color(Color(1.0, 0.5, 0.12))
 				em.emission_energy_multiplier = float(_spec.get("eye_glow", 1.4))
 			else:
 				em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1912,12 +1961,16 @@ func setup(k: String, translucent := false) -> bool:
 		if lamp:
 			# zapowiedź ciosu oświetla pysk i grunt przed potworem — sygnał czytelny w nocy, gdy samo ciało ginie w ciemności
 			_eye_light = OmniLight3D.new()
-			_eye_light.light_color = Color(1.0, 0.45, 0.15)
+			_eye_light.light_color = _eye_color(Color(1.0, 0.45, 0.15))
 			_eye_light.omni_range = EYE_LIGHT_RANGE
 			_eye_light.light_energy = 0.0
 			_eye_light.shadow_enabled = false
 			_eye_light.visible = false
 			add_child(_eye_light)                     # pod węzłem bez skali: zasięg w metrach świata
+	_translucent = translucent
+	if translucent:
+		for node in _model.find_children("*", "MeshInstance3D", true, false):
+			if not node in _eyes: _body_meshes.append(node)
 	if _spec.has("back_lamp"):
 		_back_bone = _sk.find_bone(String(_spec["back_lamp"]["bone"]))
 		if _back_bone >= 0:
@@ -1949,6 +2002,9 @@ func _rest_dist(a: String, b: String) -> float:
 	return _sk.get_bone_global_rest(_b[a]).origin.distance_to(_sk.get_bone_global_rest(_b[b]).origin)
 
 func _prepare_materials(translucent: bool) -> void:
+	if _spec.get("human", false):
+		_prepare_human_materials()
+		return
 	var code := SHADER
 	code = code.replace("//VERTEX", String(DEFORM.get(String(_spec.get("deform", "")), "")))
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
@@ -1993,6 +2049,23 @@ func _prepare_materials(translucent: bool) -> void:
 		_mats.append(sm)
 		if src != null and String(src.resource_name).begins_with("Plate"):
 			_plate_mats[int(String(src.resource_name).substr(5))] = sm      # skorupa Łupacza: Plate0 kark, Plate1 środek, Plate2 zad (rig_lupacz.py)
+
+## Model gracza (SPEC `human`): każda powierzchnia każdej siatki (strój, skóra, oczy MPFB, plecak, karty brwi i rzęs) dostaje materiał palety
+## postaci gracza z sygnałami wroga (HUMAN_UNIFORMS) i trafia do `_mats` — błysk, `mod` i `flare` działają na całej postaci, nie tylko na
+## pierwszej siatce (do 1.7.856 materiał wroga miał tylko plecak, reszta zostawała z surowym StandardMaterial3D z GLB).
+func _prepare_human_materials() -> void:
+	if _human_shaders.is_empty():
+		_human_shaders = Char3D.palette_shaders(Char3D.PALETTE_SHADER.replace("varying float wy;", HUMAN_UNIFORMS).replace("\tALBEDO = c;", HUMAN_FRAG))
+	_human = true
+	for node in _model.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var sm := Char3D.palette_material(mi.mesh.surface_get_material(i), _human_shaders)
+			if sm != null:
+				mi.set_surface_override_material(i, sm)
+				_mats.append(sm)
 
 # ---------------------------------------------------------------- narzędzia kostne (jak w char3d.gd)
 
@@ -2126,14 +2199,24 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if _dead:
 		eye = eye_base * (1.0 - smoothstep(0.0, 0.35, _dead_t))        # oczy gasną po śmierci
 	if not skip_skeleton:
+		var sil := HUMAN_SIL * (1.0 - _disguise_w) if _human and _spec.get("morph", false) else -1.0      # zwłoki (bez przebrania) — bez sylwetki
 		for m in _mats:
 			var sm := m as ShaderMaterial
 			sm.set_shader_parameter("mod", Vector4(mod.r, mod.g, mod.b, mod.a))
 			sm.set_shader_parameter("eye_glow", eye)
+			if sil >= 0.0:
+				sm.set_shader_parameter("sil", sil)
+	if _translucent and (mod.a < BODY_HIDE_A) != _body_hidden:
+		# niewidoczne ciało (Stalker poza SEE_NONE) nie jest rysowane z ALPHA = 0 — zostają same oczy (GDD §8.5)
+		_body_hidden = mod.a < BODY_HIDE_A
+		for mi in _body_meshes:
+			(mi as MeshInstance3D).visible = not _body_hidden
 	if _spec.get("eye_lamp", false):
 		# kulki oczu mogą świecić, gdy maska żaru w shaderze jest wyłączona (`eye_glow` 0: Rzeźnik — maska ciepłych pikseli zapalała czerwoną skórę)
 		var lamp_base := float(_spec.get("lamp_glow", eye_base))
 		var lamp := lamp_base + _eye_w * ((4.2 + 1.4 * sin(_t * 24.0)) if anim == "windup" else 3.0) * (lamp_base / 1.4)
+		if _spec.get("eye_fade", false):
+			lamp = EYE_FADE_POWER * _eye_a                    # Stalker: rozbłysk w zapowiedzi to `eye_a` = 1 z `stalker.gd eye_alpha`
 		if _dead:
 			lamp = lamp_base * (1.0 - smoothstep(0.0, 0.35, _dead_t))
 		for e in _eyes:
@@ -2179,8 +2262,12 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_pose_quad(anim, delta)
 		if _back_lamp != null:
 			_place_back_lamp(delta)
+		if not _eyes.is_empty():
+			_place_eyes()
 	elif _spec.get("crawler", false):
 		_pose_crawler(anim)
+		if not _eyes.is_empty():
+			_place_eyes()
 	else:
 		_pose_biped(anim, delta)
 		if not _eyes.is_empty():
@@ -2387,18 +2474,24 @@ func _place_back_lamp(delta: float) -> void:
 	var jolt := DIG_LAMP_DIP * exp(-_dig_age * 9.0) * (0.75 + 0.25 * sin(_back_t * 61.0)) if _sp < 0 and _dig_dir != Vector2.ZERO else 0.0
 	_back_lamp.light_energy = BACK_LAMP_ENERGY * (0.86 + 0.1 * sin(_back_t * 9.3) + 0.06 * sin(_back_t * 23.1)) * (1.0 - jolt)     # cios: płomień szarpie się z grzbietem
 
+## Kolor żaru oczu i światła z pyska: SPEC `eye_color` [r, g, b] albo domyślny pomarańczowy.
+func _eye_color(fallback: Color) -> Color:
+	var c: Array = _spec.get("eye_color", [])
+	return Color(float(c[0]), float(c[1]), float(c[2])) if c.size() == 3 else fallback
+
 func _place_eyes() -> void:
-	# oczy: przesunięcie względem kości głowy w pozie spoczynkowej (przód, góra, rozstaw — wg modelu), obracane razem z głową,
-	# przeliczone z przestrzeni szkieletu do węzła modelu (szkielet w GLB może mieć własną transformację)
-	var hp := _sk.get_bone_global_pose(_b["Head"])
-	var rest := _sk.get_bone_global_rest(_b["Head"])
+	# oczy: przesunięcie względem kości głowy (`_eye_bone`) w pozie spoczynkowej (przód, góra, rozstaw modelu — osie `_eye_fwd` / `_eye_side`),
+	# obracane razem z głową, przeliczone z przestrzeni szkieletu do węzła modelu (szkielet w GLB może mieć własną transformację)
+	var hp := _sk.get_bone_global_pose(_eye_bone)
+	var rest := _sk.get_bone_global_rest(_eye_bone)
 	var rel := _model.global_transform.affine_inverse() * _sk.global_transform
 	for e in _eyes:
 		var mi := e as MeshInstance3D
 		var off: Array = _spec.get("eye_off", [0.085, 0.115, 0.035])
-		var p := rest.origin + Vector3(float(off[0]), float(off[1]), float(off[2]) * float(mi.get_meta("side")))
+		var mid := float(off[3]) if off.size() > 3 else 0.0                  # środek między oczami w bok od kości (głowa modelu poza osią kości)
+		var p := rest.origin + _eye_fwd * float(off[0]) + Vector3.UP * float(off[1]) + _eye_side * (mid + float(off[2]) * float(mi.get_meta("side")))
 		mi.position = rel * (hp * (rest.affine_inverse() * p))
-		mi.visible = not _dead or _dead_t < 0.35                  # zgaszone oczy nie sterczą z leżącego ciała
+		mi.visible = (not _dead or _dead_t < 0.35) and (_eye_a > 0.003 or not _spec.get("eye_fade", false))     # zgaszone oczy nie sterczą z ciała
 		if _spec.get("eye_shine", false):
 			# przebrany: tylko połysk w snopie latarki (blady, zielonkawy — jak oczy zwierzęcia); zdemaskowany: stały żółty żar
 			var shine := maxf(_lit_w, 1.0 - _disguise_w)
@@ -4195,13 +4288,16 @@ func morph_overlay(w: float) -> void:
 				var base := mi.get_active_material(i)
 				if base == null:
 					continue
-				var top := base.duplicate() as Material
 				var ov := ShaderMaterial.new()
 				ov.shader = _morph_shader
 				ov.set_shader_parameter("skin", 1.0 if skin else 0.0)
 				ov.set_shader_parameter("tint", Vector3(0.78, 0.78, 0.74) if skin else Vector3(0.26, 0.27, 0.25))
+				# nakładka w `next_pass` materiału z `_mats` (własny egzemplarz tej powierzchni): błysk, `mod` i `sil` działają dalej po przemianie;
+				# kopia materiału z nakładką wypadała z `_mats` (ENEMY_POLISH_PLAN.md E2). Obcy materiał (bez `_mats`) — kopia jak dawniej.
+				var top := base if base in _mats else base.duplicate() as Material
 				top.next_pass = ov
-				mi.set_surface_override_material(i, top)
+				if top != base:
+					mi.set_surface_override_material(i, top)
 				_morph_mats.append(ov)
 	for ov in _morph_mats:
 		(ov as ShaderMaterial).set_shader_parameter("amount", w)
@@ -4213,6 +4309,7 @@ func _drop_gear() -> void:
 		return
 	var bb := AABB()
 	var parts: Array = []
+	var own_mats: Array = []
 	var chest: int = _b["Spine2"]
 	var carry := _sk.get_bone_global_pose(chest) * _sk.get_bone_global_rest(chest).affine_inverse()   # plecak jest sztywny: jedzie z klatką piersiową
 	for m in _model.find_children("*", "MeshInstance3D", true, false):
@@ -4222,7 +4319,12 @@ func _drop_gear() -> void:
 		var copy := MeshInstance3D.new()
 		copy.mesh = mi.mesh
 		for i in mi.mesh.get_surface_count():
-			var mat := mi.mesh.surface_get_material(i)
+			var mat := mi.get_active_material(i)
+			if mat != null and mat in _mats:
+				mat = mat.duplicate() as Material          # leżący plecak to rzecz, nie Mimik: bez błysku trafień i sylwetki
+				(mat as ShaderMaterial).set_shader_parameter("sil", 0.0)
+				(mat as ShaderMaterial).set_shader_parameter("mod", Vector4.ONE)
+				own_mats.append(mat)
 			if mat != null:
 				copy.set_surface_override_material(i, mat)
 		copy.layers = mi.layers
@@ -4234,6 +4336,9 @@ func _drop_gear() -> void:
 	if parts.is_empty():
 		return
 	_gear_drop = Node3D.new()
+	# kopie materiałów trzyma węzeł plecaka, nie tylko siatki: inaczej przy zwolnieniu materiał ginie przed instancją siatki w serwerze
+	# renderowania i tryb headless loguje `material_get_instance_shader_parameters: Parameter "material" is null`
+	_gear_drop.set_meta("mats", own_mats)
 	parent.add_child(_gear_drop)
 	var c := bb.get_center()
 	_gear_drop.global_position = c
