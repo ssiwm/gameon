@@ -738,7 +738,7 @@ func open(mode := "bench", cue := "") -> void:
 	for pi in _page_btns.size():
 		(_page_btns[pi] as Button).visible = (MODE_PAGES[_mode] as Array).has(pi) and (MODE_PAGES[_mode] as Array).size() > 1 and _mode != "locker"
 		(_page_btns[pi] as Button).text = PAGE_NAMES[pi] if not (pi == 0 and _mode == "lab") else "LAB"
-	_drum_plate.visible = _mode != "locker"                # LOCKER_CLARITY_PLAN.md D1: na szafce nic nie kosztuje złomu
+	_drum_plate.visible = _scrap_shown()
 	_v_locker.tall = 0.0
 	if _mode == "lathe":
 		_lathe_tabs()
@@ -1379,6 +1379,7 @@ func _refresh_body() -> void:
 	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())
 	if _drum_plate.plated != _clipboard():
 		_drum_plate.plated = _clipboard()
+	_drum_plate.visible = _scrap_shown()                      # S3.2: zakładka SZLIFIERKA zmienia się bez ponownego otwarcia
 	_arms_body.visible = _page == 0 and not immersive
 	_sup_body.visible = _page == 1
 	_perk_body.visible = _page == 2
@@ -1510,6 +1511,11 @@ func _world_glow(on: bool) -> void:
 		for mi in ([node] if node is MeshInstance3D else []) + (node as Node).find_children("*", "MeshInstance3D", true, false):
 			(mi as MeshInstance3D).material_overlay = _glow_mat
 
+## Licznik złomu w nagłówku tylko tam, gdzie karta coś kosztuje: bez szafki (LOCKER_CLARITY_PLAN.md D1) i bez szlifierki (STATION_UX_PLAN.md
+## S3.2 — ostrzenie jest darmowe). Tokarka, jej ROZWÓJ i konserwacja zostają: części, badania, lufy i sprężyny kosztują złom.
+func _scrap_shown() -> bool:
+	return _mode != "locker" and not (_mode == "lathe" and _grind and _page != 4)
+
 ## Nagłówek w dwóch wierszach (B1, wąska karta ARMS): zakładki i licznik złomu schodzą pod tabliczkę; inne stanowiska — jeden wiersz.
 func _header_rows(two: bool) -> void:
 	if _head2.visible == two:
@@ -1580,12 +1586,12 @@ func _world_preview(on: bool) -> void:
 		if int(r["index"]) == _opt:
 			rec = r
 	var role := String(rec.get("role", ""))
-	var lines: Array = ["[b]%s[/b]%s   %s" % [String(rec.get("name", id)), ("  [color=#%s]%s[/color]" % [UiTheme.INK_MUTED.to_html(false), role]) if role != "" else "", String(rec.get("status", ""))]]
+	# S3.1 (D9a): nazwa, rola i dwie zmiany; cena, stan zakupu i [ENTER] są na pasku akcji tuż pod kartą (do 1.7.869 karteczka je powtarzała)
+	var lines: Array = ["[b]%s[/b]%s" % [String(rec.get("name", id)), ("  [color=#%s]%s[/color]" % [UiTheme.INK_MUTED.to_html(false), role]) if role != "" else ""]]
 	for d in (rec.get("delta", []) as Array).slice(0, 2):
 		var k := int(d[2])                                   # różnica względem obecnego montażu (BENCH_CLARITY_PLAN.md C1); 0 — zmiana bez oceny
 		var col: Color = UiTheme.INK_GAIN if k > 0 else (UiTheme.INK_COST if k < 0 else UiTheme.INK_MUTED)
 		lines.append("[color=#%s]%s%s %s[/color]" % [col.to_html(false), "▲ " if k > 0 else ("▼ " if k < 0 else ""), d[0], d[1]])
-	lines.append("[color=#%s]%s[/color]" % [(UiTheme.INK_COST if _action.disabled else UiTheme.INK_MUTED).to_html(false), _tag_action()])
 	_world_tag_text.text = "\n".join(lines)
 	var box := AABB()
 	var first := true
@@ -1599,12 +1605,6 @@ func _world_preview(on: bool) -> void:
 	var at := Vector2((q.x + 1.0) * 0.5 * size.x, (1.0 - q.y) * 0.5 * size.y)
 	_world_tag.reset_size()
 	_world_tag.position = _tag_place(at)
-
-## Ostatni wiersz karteczki: to samo, co mówi przycisk karty — z klawiszem tylko wtedy, gdy klawisz coś zrobi. Do 1.7.851 karteczka pisała
-## „[ENTER] zamontuj” także przy części, na którą brakowało złomu.
-func _tag_action() -> String:
-	var text := tr(_action.text)
-	return text if _action.disabled else "[%s]  %s" % [Actions.key("menu_accept"), text]
 
 ## Miejsce karteczki: pod środkiem części `at`, a gdy zachodzi na etykietę gniazda pod bronią (magazynek, mechanizm) — pod nią; bez miejsca
 ## na dole — obok niej, po stronie, po której się mieści.
