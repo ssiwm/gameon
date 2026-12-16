@@ -2618,20 +2618,48 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	# emisja trwa (1 − explosiveness) życia, każda cząstka żyje `life`
 	_burst_busy.append([p, Time.get_ticks_msec() + int((life * (2.0 - p.explosiveness) + 0.1) * 1000.0)])
 
+## Okruch obraca się w płaszczyźnie XY. Nierówny obrys i przesunięte wierzchołki
+## dają różne załamania światła przy obrocie. 12 trójkątów, jedna siatka w _burst_quads.
+func _rock_chip(mat: StandardMaterial3D) -> ArrayMesh:
+	var rim := PackedVector3Array([
+		Vector3(-0.035, -0.005, 0), Vector3(-0.018, 0.021, 0),
+		Vector3(0.007, 0.018, 0), Vector3(0.036, 0.002, 0),
+		Vector3(0.013, -0.013, 0), Vector3(-0.018, -0.020, 0),
+	])
+	var front := Vector3(-0.010, 0.005, 0.019)
+	var back := Vector3(0.008, -0.004, -0.014)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(mat)
+	st.set_smooth_group(-1)
+	for i in rim.size():
+		var a := rim[i]
+		var b := rim[(i + 1) % rim.size()]
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.add_vertex(front)
+		st.add_vertex(b)
+		st.add_vertex(a)
+		st.add_vertex(back)
+	st.generate_normals()
+	return st.commit()
+
 ## Wspólna siatka obłoczka danego rodzaju: billboard z miękką plamką (cieniowany / nie) albo bryłka / drzazga.
 func _burst_mesh(kind: String, cfg: Dictionary) -> Mesh:
 	if _burst_quads.has(kind):
 		return _burst_quads[kind]
 	var m: Mesh
 	if kind == "chip" or kind == "splinter":
-		var bm := BoxMesh.new()
-		# przesadzone jak reszta obłoczków (plamka ok. 10–20 cm): prawdziwy okruch 2–3 cm z kamery gry to jeden piksel
-		bm.size = Vector3(0.07, 0.05, 0.06) if kind == "chip" else Vector3(0.16, 0.025, 0.03)
 		var mat := StandardMaterial3D.new()
 		mat.vertex_color_use_as_albedo = true
 		mat.roughness = 0.92
-		bm.material = mat
-		m = bm
+		if kind == "chip":
+			m = _rock_chip(mat)
+		else:
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.16, 0.025, 0.03)
+			bm.material = mat
+			m = bm
 	else:
 		var q := QuadMesh.new()
 		q.size = Vector2(8.0, 8.0) * PX
@@ -7118,6 +7146,8 @@ func mark_blast(pos: Vector2, radius_px: float, frag := true) -> void:
 	for g in pts:
 		var p: Vector2 = g["pos"]
 		var n: Vector2 = g["normal"]
+		if n.is_zero_approx():                 # trafienie bez normalnej nie wyznacza płaszczyzny osmalenia
+			continue
 		var srf := String(_level.call("surface_at_hit", p, n)) if _level.has_method("surface_at_hit") else "concrete"
 		if srf in ["water", "mud", "oil"]:
 			continue
