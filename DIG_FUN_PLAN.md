@@ -158,6 +158,7 @@ do 12, w stanie strefy i u dołączającego), a przęsło w jego obrysie już ni
 
 **Stan G2 (1.7.829):** `WAKE_CALM` 8 s, `WAKE_DECAY` 1,5 s, progi 16–24 / +6 / +4, kieszeń 50 / 30 / 20 (pusta wnęka: 12–20 złomu
 i napis „Tylko szczury”), komora 60 / 40 (gniazdo ćm albo cisza ze skrzynią zapasów).
+Od 1.7.880 kieszeń losuje się przy każdym podejściu (sól `wake_salt`: wczytanie mapy, wipe, nowa misja), a nie tylko przy odnowieniu puli — na 1.1 nowa postać dostawała tam zawsze Trzoski. Dopóki postać hosta nie zna wroga strefy (bestiariusz), kieszeń to on.
 
 ### G3 — mistrzostwo i domknięcie
 

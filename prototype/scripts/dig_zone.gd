@@ -246,7 +246,11 @@ var wake_spawned: Array = []          ## serwer: nazwy wrogów z wyjścia (test)
 var wake_fx := 0                      ## u każdego peera: zapowiedzi i wyjść (test)
 var wake_fx_last := -1                ## u każdego peera: etap ostatniej zapowiedzi (test)
 var wake_t := Vector3i(WAKE_SCRATCH, WAKE_NEAR, WAKE_EMERGE)   ## G2: progi tej strefy (drapanie, bliżej, wyjście) z ziarna
-var pocket := "mole"                  ## G2: co jest w kieszeni K3 (POCKETS) — z ziarna, serwer rozstrzyga wyjście
+var pocket := "mole"                  ## G2: co jest w kieszeni K3 (POCKETS) — z ziarna strefy, odnowienia i podejścia; serwer rozstrzyga wyjście
+## Sól podejścia (od 1.7.880): nowa przy wczytaniu mapy oraz przy wipe i nowej misji (`_wake_reset`), punkt kontrolny bossa ją zostawia.
+## Do 1.7.879 kieszeń zależała tylko od ziarna strefy i odnowienia puli (rzadkie: wykopana cenna znajdźka + 3 udane misje gdzie indziej),
+## więc na 1.1 nowa postać za każdym razem dostawała parę Trzosków. Kieszeń liczy się na serwerze (wyjście i rodzaj idą w `_wake_rpc`).
+var wake_salt := 0
 var chamber_kind := "nest"            ## G2: zawartość komory (CHAMBER_KINDS) — każdy peer z ziarna przy wczytaniu (gniazdo ćm albo skrzynia)
 var _chamber_fixed := ""              ## opcja {"chamber_kind"} z danych mapy
 var tape := ""                        ## K4: id taśmy zakopanej w strefie (tapes.gd) albo ""
@@ -369,6 +373,7 @@ func setup(def: Array, solid_at: Callable, zone_solid: Callable) -> void:
 	_solid_at = solid_at
 	pool_key = "%s/%s" % [map_key, name]
 	find_round = Scrap.dig_round(pool_key)
+	wake_salt = randi()
 	_plan_wake()
 	chamber_kind = _chamber_fixed if _chamber_fixed in ["nest", "crate"] else String(_roll(CHAMBER_KINDS, "chamber"))
 	_plan_finds(solid_at)
@@ -397,7 +402,11 @@ func _plan_wake() -> void:
 	rng.seed = hash([seed_v, find_round, c0, r0, "wake"])
 	var s := rng.randi_range(WAKE_SCRATCH_RANGE.x, WAKE_SCRATCH_RANGE.y)
 	wake_t = Vector3i(s, s + WAKE_NEAR_GAP, s + WAKE_NEAR_GAP + WAKE_EMERGE_GAP)
-	pocket = String(_roll(POCKETS, "pocket"))
+	_roll_pocket()
+
+## Kieszeń z ziarna strefy, odnowienia puli i soli podejścia (`wake_salt`).
+func _roll_pocket() -> void:
+	pocket = String(_roll(POCKETS, "pocket%d" % wake_salt))
 
 ## Losowanie z wag [[wartość, waga], …] z ziarna strefy, numeru odnowienia i soli `salt` (ten sam wynik u każdego peera).
 func _roll(table: Array, salt: String) -> Variant:
@@ -1767,6 +1776,11 @@ func _wake_hit(feet: Vector2, dir: Vector2) -> void:
 		open_pocket(src)                                        # kieszeń za czołem: ściana pęka, z niej wychodzą (taśma wypada cała)
 		var h: float = spot[2]
 		var base := Vector2(src.x, src.y + WAKE_POCKET.y - 1.0)
+		if pocket != "mole" and not Profile.knows(kind):
+			# od 1.7.880: dopóki postać (u hosta) nie zna wroga strefy z bestiariusza, z kieszeni wychodzi on — zapowiedź brzmi jak on,
+			# a na 1.1 to pierwsze spotkanie z Łupaczem (wcześniej nowa postać trafiała tam zawsze na parę Trzosków)
+			pocket = "mole"
+			ev["first"] = true
 		ev["pocket"] = pocket
 		if pocket == "empty":                                   # G2: pusta wnęka — szczury i łup po górnikach
 			wake_spawned = []
@@ -1840,6 +1854,8 @@ func _wake_reset() -> void:
 	wake_side = 0.0
 	wake_at = Vector2.INF
 	wake_spawned = []
+	wake_salt = randi()                                          # wipe i nowa misja to nowe podejście: inna niespodzianka w kieszeni
+	_roll_pocket()
 
 ## Kieszeń, z której wychodzą wrogowie: tuż za czołem wykopu na wysokości stóp kopiącego, po stronie ciosu w bok (cios w pionie — strona
 ## bliżej środka strefy), a gdy tam w WAKE_FACE nie ma skały — po drugiej. Bez czoła w zasięgu (duża komora) — obok kopiącego.
