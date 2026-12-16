@@ -128,7 +128,7 @@ godot --headless --path prototype -- --uifittest  # menu pauzy (ustawienia, kode
 godot --headless --path prototype -- --host --rangetest --autoquit=60  # strzelnica FPP
 godot --headless --path prototype -- --host --port=8952 --workshoptest --autoquit=90  # warsztat i karty stanowisk, w tym czytelność kart (STATION_UX_PLAN.md S0), gramatyka klawiszy (S1), `cue` / wydatki drużyny (S2) i porządki kart (S3)
 godot --headless --path prototype -s tools/test_input_bindings.gd  # wiązania klawiszy, konteksty, zamiany, menu pada stanowisk (S1), nazwy View / Menu (S3)
-prototype/tools/test_weapons.sh  # bronie + sieć (~3 min)
+prototype/tools/test_weapons.sh  # bronie + sieć (~3 min); audyt pocisków (WEAPONS.md §39): strzał z bliska, cień serwera i kopia od lufy, cel rakiety, przelot, tłumik, toczenie granatu
 prototype/tools/test_cabinets.sh  # gabloty
 prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie)
 ```

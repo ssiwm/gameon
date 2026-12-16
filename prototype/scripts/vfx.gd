@@ -270,16 +270,19 @@ static func acid_pool(parent: Node, pos: Vector2, radius: float) -> void:
 
 # ---------------------------------------------------------------- walka (1.6 — overhaul broni)
 
-static var _hit_snd_ms := 0
-static var _impact_snd_ms := 0
+static var _hit_snd_ms := -100000
+static var _impact_snd_ms := -100000
+const HEAVY_SND_MS := 12            ## ms: próg dźwięku ciężkiego trafienia — śruciny z tej samej klatki dają jeden dźwięk
 
 ## Efekt trafienia celu: krew / iskry / drzazgi + dźwięk dobrany do materiału.
-## Śrut (8 pocisków naraz) nie gra 8 dźwięków — krótki próg na dźwięk, efekt zawsze.
+## Śrut (8 pocisków naraz) nie gra 8 dźwięków — krótki próg na dźwięk, efekt zawsze. Ciężkie trafienie (śrut, szyna) ma krótszy próg
+## (HEAVY_SND_MS — raz na krok fizyki), nie żaden: do 1.7.877 każda śrucina grała własny dźwięk, a rodziny bez odstępu w AudioDirector
+## (deski, woda) układały 5–8 głosów naraz.
 static func hit(parent: Node, pos: Vector2, dir: Vector2, mat: int, crit: bool, heavy: bool) -> void:
 	if parent == null or not parent.is_inside_tree():
 		return
 	var now := Time.get_ticks_msec()
-	var snd := heavy or now - _hit_snd_ms > 40
+	var snd := now - _hit_snd_ms > (HEAVY_SND_MS if heavy else 40)
 	if snd:
 		_hit_snd_ms = now
 	match mat:
@@ -341,7 +344,7 @@ static func impact(parent: Node, pos: Vector2, normal: Vector2, surface: String,
 		view3d.call("mark_hit", pos, out, surface, dir, size)      # ślad po kuli w scenie 3D (ciecze go nie trzymają)
 	var hk := 2 if heavy else 0                                   # śrut i ciężkie pociski: więcej odprysków
 	var now := Time.get_ticks_msec()
-	var snd := heavy or now - _impact_snd_ms > 45
+	var snd := now - _impact_snd_ms > (HEAVY_SND_MS if heavy else 45)
 	if snd:
 		_impact_snd_ms = now
 	match surface:
@@ -376,9 +379,7 @@ static func impact(parent: Node, pos: Vector2, normal: Vector2, surface: String,
 			puff(parent, pos, out, Color(0.62, 0.61, 0.58, 0.45), 1.0 + 0.5 * float(hk))
 			burst(parent, pos, Color(1.0, 0.85, 0.45), 3, 40.0, 110.0, out, 55.0, 380.0, 0.2, Vector2(0.7, 1.2), true)   # mniej iskier niż blacha
 			if snd:
-				Audio.play_variant_at("impact_hard", 3, pos, Audio.BUS_WORLD, -12.0, 1.0)
-				if randf() < 0.5:
-					Audio.play_variant_at("ricochet", 2, pos, Audio.BUS_WORLD, -20.0, 1.0, 0.12)
+				Audio.play_variant_at("impact_hard", 3, pos, Audio.BUS_WORLD, -12.0, 1.0)     # bez świstu rykoszetu: ten gra tylko prawdziwe odbicie (projectile.gd `_ricochet`)
 		"ice", "snow":                                            # lód: białe okruchy; śnieg: tylko biały obłoczek
 			if surface == "ice":
 				chips(parent, pos, out, Color(0.8, 0.86, 0.9), 4 + hk, "chip", 110.0, Vector2(0.5, 1.0))
@@ -389,8 +390,10 @@ static func impact(parent: Node, pos: Vector2, normal: Vector2, surface: String,
 			sparks(parent, pos, -out)
 			burst(parent, pos, Color(1.0, 0.78, 0.38), 5 + 3 * hk, 60.0, 170.0, out, 70.0, 640.0, 0.45, Vector2(0.6, 1.1), true)
 			if snd:
-				Audio.play_variant_at("impact_hard", 3, pos, Audio.BUS_WORLD, -12.0, 1.2)
-				Audio.play_variant_at("ricochet", 2, pos, Audio.BUS_WORLD, -19.0, 1.0, 0.12)
+				# brzęk blachy zamiast świstu rykoszetu (do 1.7.877 grał przy każdym trafieniu, choć kula w blasze zostawała; prawdziwe odbicie
+				# ma własny dźwięk w projectile.gd `_ricochet`)
+				Audio.play_variant_at("impact_hard", 3, pos, Audio.BUS_WORLD, -13.0, 1.2)
+				Audio.play_variant_at("impact_metal", 3, pos, Audio.BUS_WORLD, -12.0, 1.0, 0.08)
 
 ## Rykoszet: rysa w miejscu odbicia (beton, skała, blacha; IMPACT_MARKS_PLAN.md E1). Tylko obraz 3D.
 static func graze(pos: Vector2, normal: Vector2, dir: Vector2, surface: String) -> void:

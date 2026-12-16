@@ -246,6 +246,9 @@ func run_unit(m: Node2D) -> void:
 	await _t_penetration()
 	await _t_homing()
 	await _t_bolt()
+	await _t_projectile_audit()
+	await _t_grenade_roll()
+	await _t_homing_target()
 	await _t_melee()
 	await _t_ammo_reload()
 	await _t_heat_noise()
@@ -3509,6 +3512,211 @@ func _t_bolt() -> void:
 	check("CIĘGNO-6: bełt zadaje 45", absf(dealt(e) - 45.0) < 0.5, "%.1f" % dealt(e))
 	check("CIĘGNO-6: bełt do odzysku (skrzynka z 1 nabojem)", get_tree().get_nodes_in_group("pickups").size() > before)
 	check("CIĘGNO-6: cichy strzał (≤ 0,1)", Weapons.def(Weapons.CIEGNO6).noise(0.0) <= 0.1)
+	free_dummies()
+	await frames(2)
+	# bełt z linką przebija pierwszego wroga i zostaje w drugim: jedna skrzynka do odzysku (do 1.7.877 dwie — w każdym trafionym)
+	var a := await dummy(40.0)
+	var b := await dummy(80.0)
+	await fit_player(Weapons.CIEGNO6, ["c6_tether"])
+	equip(Weapons.CIEGNO6)
+	var p0 := get_tree().get_nodes_in_group("pickups").size()
+	wc._fire_shot(wc.cur())
+	await wait(0.7)
+	var got := get_tree().get_nodes_in_group("pickups").size() - p0
+	check("CIĘGNO-6 z linką: przebity i drugi trafiony (%.0f, %.0f), jeden bełt do odzysku (%d)" % [dealt(a), dealt(b), got],
+		dealt(a) > 0.0 and dealt(b) > 0.0 and got == 1)
+	await clear_fits()
+	free_dummies()
+	await frames(2)
+
+## Audyt pocisków (1.7.878): strzał z bliska, jeden bełt z linką, cień serwera z kopią od lufy, cel i nowy cel rakiety, przelot z kierunkiem,
+## tłumik i nabój poddźwiękowy w dźwięku, toczenie granatu, obraz między krokami fizyki.
+func _t_projectile_audit() -> void:
+	print("--- audyt pocisków")
+	await _settle_player()
+	# 1) wróg wtulony w strzelca: między dłonią a wylotem lufy (Trzosek 0–6 px przed M-83 i SPREAD-12 był do 1.7.877 nietrafialny)
+	var got := {}
+	for w in [Weapons.M83, Weapons.SPREAD12]:
+		for off in [0.0, 3.0, 6.0]:
+			var e := await dummy(off)
+			var d := equip(w)
+			wc._fire_shot(d)
+			await frames(3)
+			got["%s@%d" % [d.key, int(off)]] = dealt(e)
+			free_dummies()
+			await frames(2)
+	var all_hit := true
+	for k in got:
+		all_hit = all_hit and float(got[k]) > 0.0
+	check("strzał z bliska: wróg między dłonią a wylotem dostaje kulę (%s)" % str(got), all_hit)
+	var back := await dummy(-14.0)
+	wc._fire_shot(equip(Weapons.M83))
+	await frames(3)
+	check("strzał z bliska: wróg za plecami nietknięty (%.1f)" % dealt(back), dealt(back) == 0.0)
+	free_dummies()
+	await frames(2)
+	await _settle_player()
+	# 2) cień serwera: strzał klienta z kompensacją — kopia autorytatywna dogoniła czas strzału bez obrazu, host rysuje kopię od lufy;
+	# obrażenia raz
+	var md := Weapons.def(Weapons.M83)
+	var tgt := await dummy(170.0)                       # bliżej niż zasięg spadku obrażeń; dalej bywa już przeszkoda mapy
+	var aim: Vector2 = (tgt.body_center() - wc.muzzle_pos(Vector2.RIGHT, md)).normalized()     # w środek: z postacią 3D (--view3dheadless) wylot jest wyżej
+	var muzzle: Vector2 = wc.muzzle_pos(aim, md)
+	wc._spawn_projectiles(md, muzzle, aim, 7, 0.0, player.player_id, true)      # wzorzec: ta sama kula bez kompensacji
+	await wait(0.4)
+	var ref_dmg := dealt(tgt)
+	tgt.hp = tgt._max_hp
+	var before := _live_projectiles()
+	var m0 := Projectile.mirror_count
+	wc._spawn_projectiles(md, muzzle, aim, 7, 0.0, player.player_id, true, 0.04)
+	var made: Array = _live_projectiles().filter(func(p: Node) -> bool: return not before.has(p))
+	var shadows: Array = made.filter(func(p: Node) -> bool: return bool(p.get("shadow")))
+	var mirrors: Array = made.filter(func(p: Node) -> bool: return not bool(p.get("shadow")))
+	var lead := -1.0
+	var mirror_at := -1.0
+	if shadows.size() == 1 and mirrors.size() == 1:
+		lead = (shadows[0] as Node2D).global_position.distance_to(muzzle)
+		mirror_at = (mirrors[0] as Node2D).global_position.distance_to(muzzle)
+	check("cień serwera: kula klienta to cień (%d, bez obrazu: %s) dogoniony o %.0f px i kopia od lufy dla hosta (%d, %.0f px od wylotu, w obrazie: %s)" % [
+			shadows.size(), str(shadows.size() == 1 and not (shadows[0] as Node).is_in_group("projectiles")), lead, mirrors.size(), mirror_at,
+			str(mirrors.size() == 1 and (mirrors[0] as Node).is_in_group("projectiles"))],
+		shadows.size() == 1 and mirrors.size() == 1 and Projectile.mirror_count == m0 + 1 and lead > 80.0 and mirror_at < 1.0
+			and not (shadows[0] as Node).is_in_group("projectiles") and (mirrors[0] as Node).is_in_group("projectiles")
+			and not bool(mirrors[0].get("authoritative")))
+	await wait(0.4)
+	check("cień serwera: trafienie raz, jak bez kompensacji (%.1f, wzorzec %.1f)" % [dealt(tgt), ref_dmg], ref_dmg > 0.0 and absf(dealt(tgt) - ref_dmg) < 0.1)
+	free_dummies()
+	await frames(2)
+	# 3) obraz między krokami fizyki: punkt na odcinku [początek kroku, pozycja]
+	var vp := Projectile.new()
+	vp.launch(Weapons.M83, player.global_position + Vector2(0.0, -40.0), Vector2.RIGHT, 99, false)
+	get_tree().current_scene.add_child(vp)
+	await frames(2)
+	var a0: Vector2 = vp.get("_prev_pos")
+	var vis: Vector2 = vp.vis_pos()
+	var b0: Vector2 = vp.global_position
+	check("obraz pocisku między krokami fizyki (%s → %s → %s)" % [str(a0.round()), str(vis.round()), str(b0.round())],
+		a0 != b0 and absf(a0.distance_to(vis) + vis.distance_to(b0) - a0.distance_to(b0)) < 0.01)
+	if is_instance_valid(vp):
+		vp.queue_free()
+	await frames(2)
+	# 4) przelot: wariant z panoramą w stronę lotu; kula naddźwiękowa z trzaskiem, poddźwiękowa bez; wolny bełt — szum przelotu
+	var home := player.global_position
+	player.global_position += Vector2(100.0, 0.0)          # punkt startu stoi przy ścianie — kula w prawo zaczynałaby lot w niej
+	await _settle_player()
+	var keys := []
+	for c in [[Weapons.M83, Vector2.LEFT, 60.0], [Weapons.M83, Vector2.RIGHT, -60.0], [Weapons.CIEGNO6, Vector2.LEFT, 70.0]]:
+		var n0 := Projectile.whizz_count
+		Projectile.last_pass_key = ""
+		var pp := Projectile.new()
+		pp.launch(int(c[0]), player.global_position + Vector2(float(c[2]), -16.0), c[1], 99, false)
+		get_tree().current_scene.add_child(pp)
+		await frames(10)
+		keys.append(Projectile.last_pass_key if Projectile.whizz_count > n0 else "-")
+		if is_instance_valid(pp):
+			pp.queue_free()
+	check("przelot z kierunkiem: kula w lewo %s, w prawo %s, bełt w lewo %s" % keys, keys == ["whizz_2", "whizz_1", "flyby_2"])
+	player.global_position = home
+	await _settle_player()
+	var sp := Projectile.new()
+	sp.launch(Weapons.P64, Vector2(-9999, -9999), Vector2.RIGHT, 99, false)
+	var us_t := -1
+	for t in Ammo.count("762"):
+		if String(Ammo.type_of("762", t).get("id", "")) == "us":
+			us_t = t
+	var us := Projectile.new()
+	us.launch(Weapons.M83, Vector2(-9999, -9999), Vector2.RIGHT, 99, false, 0.0, Weapons.build_of(us_t, 0))
+	var ps := Projectile.new()
+	ps.launch(Weapons.M83, Vector2(-9999, -9999), Vector2.RIGHT, 99, false)
+	check("trzask kuli: M-83 PS naddźwiękowa (%s), P-83 (%s) i M-83 US (%s) bez trzasku" % [str(ps.is_supersonic()), str(sp.is_supersonic()), str(us.is_supersonic())],
+		us_t > 0 and ps.is_supersonic() and not sp.is_supersonic() and not us.is_supersonic())
+	for o in [sp, us, ps]:
+		o.free()
+	# 5) tłumik: stłumiona rodzina bez dalekiej wersji; bez tłumika zwykły strzał
+	var sup := pdef(Weapons.M83, ["m83_pbs1"])
+	var psup := pdef(Weapons.P64, ["p64_supp"])
+	check("tłumik: M-83 %s, P-83 %s, bez tłumika %s; pliki %d + %d, bez dalekiej wersji (%s)" % [sup.shot_sfx(), psup.shot_sfx(), md.shot_sfx(),
+			Audio.variant("m83_sup", 3) + 1, Audio.variant("p64_sup", 3) + 1, str(Audio._far("m83_sup_1"))],
+		sup.shot_sfx() == "m83_sup" and psup.shot_sfx() == "p64_sup" and md.shot_sfx() == "m83_shot" and Audio.variant("m83_sup", 3) == 2
+			and Audio.variant("p64_sup", 3) == 2 and Audio._far("m83_sup_1").is_empty() and not Audio._far("m83_shot_1").is_empty())
+	check("dźwięki: trzask, przelot, brzęk blachy i silnik rakiety w manifeście; śrut w deski i wodę z odstępem głosów",
+		Audio.variant("crack", 3) == 2 and Audio.variant("flyby", 2) == 1 and Audio.variant("impact_metal", 3) == 2 and Audio.stream("rocket_loop") != null
+			and int(Audio._voice("wood_hit_1")[2]) > 0 and int(Audio._voice("step_water_2")[2]) > 0 and int(Audio._voice("crack_1")[2]) > 0)
+	check("WRATH-4: bez zapalnika czasowego, który nigdy nie zdążył (%.1f s) — wybuch w powietrzu na końcu zasięgu" % Weapons.def(Weapons.GNIEW4).fuse,
+		Weapons.def(Weapons.GNIEW4).fuse == 0.0)
+	check("granat ręczny w dzienniku jako „frag”, nie WRATH-4 (%s)" % Combat.source_key({"w": Weapons.GNIEW4, "src": "frag"}),
+		Combat.source_key({"w": Weapons.GNIEW4, "src": "frag"}) == "frag" and Combat.source_key({"w": Weapons.GNIEW4}) == "gniew4")
+
+## Pociski bieżącej sceny (projectile.gd), także cienie serwera spoza grupy „projectiles”.
+func _live_projectiles() -> Array:
+	var out := []
+	for c in get_tree().current_scene.get_children():
+		if c.get_script() == Projectile and not c.is_queued_for_deletion():
+			out.append(c)
+	return out
+
+## Granat ręczny (1.7.878): toczy się po miękkim lądowaniu, spada dalej, gdy pod leżącym zniknie podłoga, obraca się w locie.
+func _t_grenade_roll() -> void:
+	await _settle_player()
+	const Grenade := preload("res://scripts/grenade.gd")
+	var start: Vector2 = player.global_position + Vector2(20.0, -3.0)
+	var g: Node2D = Grenade.new()
+	g.name = "TGrenadeRoll"
+	g.vel = Vector2(110.0, 0.0)
+	g.position = start
+	level.add_child(g)
+	(g.get("_data") as Dictionary)["fuse"] = 99.0       # bez wybuchu w trakcie próby
+	var spun := false
+	for i in 90:
+		await frames(1)
+		if not is_instance_valid(g):
+			break
+		spun = spun or absf(float(g.get("_angle"))) > 0.5
+		if g.is_resting():
+			break
+	var rolled: float = g.global_position.x - start.x if is_instance_valid(g) else -1.0
+	var rest: bool = is_instance_valid(g) and g.is_resting()
+	check("granat toczy się po podłodze (%.0f px), obraca się (%s) i staje (%s)" % [rolled, str(spun), str(rest)], rolled > 20.0 and spun and rest)
+	if is_instance_valid(g):
+		var y0: float = g.global_position.y
+		g.global_position += Vector2(0.0, -12.0)        # pod leżącym granatem nie ma podłogi (rozbita kładka, wykopana strefa)
+		await frames(70)
+		check("leżący granat bez podłogi spada z powrotem (%.1f px nad podłogą)" % (y0 - g.global_position.y) if is_instance_valid(g) else "granat zniknął",
+			is_instance_valid(g) and absf(g.global_position.y - y0) < 1.5)
+		g.queue_free()
+	await frames(2)
+
+## Rakieta (1.7.878): leci w cel wybrany przez strzelca (`target_name` — ten sam u wszystkich peerów), a gdy cel zginie — w nowy w kącie przed sobą.
+func _t_homing_target() -> void:
+	await _settle_player()
+	var far_one := await dummy(180.0)
+	var side := await dummy(110.0, 100000.0, "trzosek", -36.0)
+	for e in [far_one, side]:
+		e.active = true
+	var sd := equip(Weapons.SOKOL6)
+	var muzzle: Vector2 = wc.muzzle_pos(Vector2.RIGHT, sd)
+	var local_pick := Projectile.find_target(get_tree(), player.get_world_2d().direct_space_state, muzzle, Vector2.RIGHT, sd)
+	var rk := Projectile.new()
+	rk.launch(Weapons.SOKOL6, muzzle, Vector2.RIGHT, player.player_id, true)
+	rk.target_name = String(side.name)
+	get_tree().current_scene.add_child(rk)
+	await wait(1.2)
+	check("rakieta w cel strzelca (%s) zamiast własnego wyboru (%s): boczny %.1f, daleki %.1f" % [side.name, local_pick.name if local_pick != null else "-", dealt(side), dealt(far_one)],
+		local_pick == far_one and dealt(side) > 0.0 and dealt(far_one) == 0.0)
+	free_dummies()
+	await frames(2)
+	# cel ginie w locie: rakieta bierze nowy w kącie przed sobą (do 1.7.877 leciała prosto i mijała go)
+	var first := await dummy(90.0)
+	var next := await dummy(110.0, 100000.0, "trzosek", -36.0)
+	for e in [first, next]:
+		e.active = true
+	var rk2 := Projectile.new()
+	rk2.launch(Weapons.SOKOL6, muzzle, Vector2.RIGHT, player.player_id, true)
+	get_tree().current_scene.add_child(rk2)
+	var had: bool = rk2.get("_target") == first
+	first.queue_free()
+	await wait(1.2)
+	check("rakieta: cel zginął — nowy cel w kącie (%s, trafienie %.1f)" % [str(had), dealt(next)], had and dealt(next) > 0.0)
 	free_dummies()
 	await frames(2)
 

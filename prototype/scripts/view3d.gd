@@ -2476,10 +2476,12 @@ func _sync_projectiles() -> void:
 			_proj.erase(id)
 			continue
 		var s2 := src as Node2D
-		var off: Vector3 = (pr[2] as Vector3) * clampf(1.0 - s2.global_position.distance_to(pr[3]) * PX / WADE_SHOT_BLEND_M, 0.0, 1.0)
+		# pozycja między krokami fizyki (projectile.gd `vis_pos`): przy obrazie szybszym niż 60 Hz pocisk nie skacze co krok
+		var at2: Vector2 = s2.call("vis_pos") if s2.has_method("vis_pos") else s2.global_position
+		var off: Vector3 = (pr[2] as Vector3) * clampf(1.0 - at2.distance_to(pr[3]) * PX / WADE_SHOT_BLEND_M, 0.0, 1.0)
 		if px.has_meta("trace"):
 			var tr: Array = px.get_meta("trace")
-			var head: Vector2 = s2.global_position
+			var head: Vector2 = at2
 			var tail_at: Vector2 = head - (s2.get("direction") as Vector2) * float(s2.call("tracer_len_at", head))
 			var w: Vector2 = tr[2]
 			var a3 := Level3D.px_to_m(tail_at) + off + _shot_z(s2, tail_at)
@@ -2488,9 +2490,9 @@ func _sync_projectiles() -> void:
 			_span_quad(tr[1], a3, b3, w.y)
 			continue
 		if px.has_meta("rocket"):
-			_rocket_frame(px.get_meta("rocket"), s2, off)
+			_rocket_frame(px.get_meta("rocket"), s2, off, at2)
 			continue
-		px.position = Level3D.px_to_m(s2.global_position) + off + _shot_z(s2, s2.global_position)
+		px.position = Level3D.px_to_m(at2) + off + _shot_z(s2, at2)
 		px.rotation = Vector3(0.0, 0.0, -s2.global_rotation)
 
 ## Głębokość pocisku w punkcie `at` (px): przy wylocie w płaszczyźnie broni (z = 0), po SHOT_Z_M metrach lotu SHOT_Z przed postaciami.
@@ -2499,8 +2501,7 @@ func _shot_z(n: Node2D, at: Vector2) -> Vector3:
 	return Vector3(0.0, 0.0, SHOT_Z * clampf((at.distance_to(n.get("origin")) + float(n.get("flown"))) * PX / SHOT_Z_M, 0.0, 1.0))
 
 ## Klatka mikrorakiety: płomień od przebytej drogi (nigdy za wylot), drżący jak prawdziwy ciąg; kadłub i żar dyszy na czele.
-func _rocket_frame(r: Array, n: Node2D, off: Vector3) -> void:
-	var head: Vector2 = n.global_position
+func _rocket_frame(r: Array, n: Node2D, off: Vector3, head: Vector2) -> void:
 	var d: Vector2 = n.get("direction")
 	var at := Level3D.px_to_m(head) + off + _shot_z(n, head)
 	var fwd := Vector3(d.x, -d.y, 0.0)

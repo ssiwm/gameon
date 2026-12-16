@@ -452,6 +452,10 @@ def weapons() -> None:
         if "%s_1" % near in bc.HYBRID:
             bc.hybrid(_keys(far, bake_weapons.FAR_VARIANTS),
                       lambda near=near, far=far: bake_weapons.bake_far_family(bc.LICENSED, near, far), needs)
+    # Strzał z tłumikiem z nagrania M-83 (od 1.7.878): ta sama funkcja co dla syntezy; P-83 strzela syntezą, więc i jego tłumik.
+    if "m83_shot_1" in bc.HYBRID:
+        bc.hybrid(_keys("m83_sup", bake_weapons.SUP_VARIANTS),
+                  lambda: bake_weapons.bake_sup_family(bc.LICENSED, "m83_shot", "m83_sup"), M83_NEEDS)
 
 
 # ============================================================ STALKER (bake_sfx.build_stalker)
