@@ -1,5 +1,7 @@
 # Ragdoll powalonego gracza
 
+**Plan zamknięty (16.12.2026).** G1–G5 wdrożone w 1.7.873 (#1045), poprawki: tłumienie nóg 1.7.875 (#1046), kolana jak zawiasy 1.7.876 (#1048), stopy bez skrętu z postoju 1.7.877 (#1049). Wyniki pomiarów — sekcje „Stan” na końcu.
+
 Punkt wyjścia to 1.7.872 (PR #1044, pełny ragdoll zwłok wrogów — `ENEMY_DEATH_PLAN.md` D8–D9). Powalony gracz (`player.gd` `dead` — wykrwawia się, kolega może go podnieść) miał dotąd sam klip upadku `down` odtwarzany postępem `_down` (`char3d.gd`), bez kolizji kończyn, bez zależności od kierunku trafienia i bez reakcji na ściany, pomosty i zwłoki. Gracz nie zostawia zwłok: po wykrwawieniu wstaje w punkcie odrodzenia.
 
 Zmiana dotyczy wyłącznie obrazu. Serwer i symulacja 2D nie widzą ciała 3D, a ułożenie liczy każdy klient osobno — jak u zwłok. Reguła R0 (`GATE0_PLAN.md`) pozwala na tę zmianę: to dopracowanie pozy upadku (decyzja 2026-12-09), bez nowych modeli, klipów i mechanik.
