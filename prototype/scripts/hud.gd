@@ -2178,6 +2178,9 @@ func _drive_cards() -> void:
 		_inspect.show_weapon(wid, String(gk) if gk != null and String(gk) != "" else String(nd.key), hand, Scrap.lock_text(wid) if locked else "", "", cab, wc, it)
 	else:
 		_inspect.close()
+	# przy otwartych oględzinach (gablota, stojak, broń z ziemi) karty odprawy i prognozy chowają się: karta zbrojowni stoi z boku ekranu,
+	# a kartka nad radiostacją obok gabloty III wchodziła na jej nagłówek (do 1.7.878); wraca papier w świecie (_wn_hide)
+	var inspecting := it != null
 	# --- odprawa przy tablicy
 	var near_board := false
 	var board: Node2D = null
@@ -2187,7 +2190,7 @@ func _drive_cards() -> void:
 			board = b
 			break
 	var bc: Control = _brief["card"]
-	bc.visible = near_board and Msg.current(Msg.Ch.ALERT).is_empty()      # alert (odliczanie wyjścia) ma pierwszeństwo przed notatką
+	bc.visible = near_board and not inspecting and Msg.current(Msg.Ch.ALERT).is_empty()      # alert (odliczanie wyjścia) ma pierwszeństwo przed notatką
 	_wn_hide("brief", bc.visible)
 	if bc.visible:
 		_dress_note(_brief)
@@ -2202,7 +2205,7 @@ func _drive_cards() -> void:
 		bc.scale = Vector2.ONE * MSG_SCALE
 		bc.pivot_offset = Vector2(bc.size.x * 0.5, bc.size.y)
 		bc.position = Vector2(clampf(btop.x / scale.x - bc.size.x * 0.5, 6.0, maxf(6.0, size.x - bc.size.x - 6.0)), maxf(6.0, btop.y / scale.y - bc.size.y - 12.0))
-	_drive_radio()
+	_drive_radio(inspecting)
 	_refresh_world_notes()
 
 ## Prognoza z radiostacji (weather.gd): nazwa pogody, jej plusy i minusy, tytuł następnej misji.
@@ -2214,7 +2217,8 @@ func _fill_radio(c: Dictionary, target: String) -> void:
 	var id: String = Weather.forecast
 	_fill_info(c, "WEATHER FORECAST", tag, [[Weather.color_of(id), Weather.name_of(id)]], Weather.text_of(id), UiTheme.ACCENT)
 
-func _drive_radio() -> void:
+## `inspecting`: otwarte oględziny broni — karta prognozy się chowa (_drive_cards).
+func _drive_radio(inspecting := false) -> void:
 	var near := false
 	var rset: Node2D = null
 	for rs in get_tree().get_nodes_in_group("radio_set"):
@@ -2223,7 +2227,7 @@ func _drive_radio() -> void:
 			rset = rs
 			break
 	var rc: Control = _radio["card"]
-	rc.visible = near and Msg.current(Msg.Ch.ALERT).is_empty()
+	rc.visible = near and not inspecting and Msg.current(Msg.Ch.ALERT).is_empty()
 	_wn_hide("radio", rc.visible)                  # papier w świecie chowa się, gdy ta sama treść jest czytelna w karcie HUD
 	if not rc.visible:
 		return
@@ -2266,8 +2270,9 @@ func _fill_brief(info: Dictionary, c := {}) -> void:
 	if rows.size() > BRIEF_ROWS:                  # krótka lista: karta nad tablicą ma się mieścić nad graczem
 		var extra := rows.size() - (BRIEF_ROWS - 1)
 		rows = rows.slice(0, BRIEF_ROWS - 1)
-		rows.append([Color(0, 0, 0, 0), "+%d more" % extra, "", "see the bestiary (Esc)"])
-	_fill_info(c, "BRIEFING  ·  " + String(info["title"]), "", rows, String(info["brief"]), UiTheme.ACCENT)
+		rows.append([Color(0, 0, 0, 0), tr("+%d more") % extra, "", Actions.fmt(tr("see the bestiary ({pause})"))])
+	# złożony tytuł tłumaczony po kawałku: Label tłumaczy tylko cały tekst, więc „BRIEFING · …” zostawał po angielsku (do 1.7.878)
+	_fill_info(c, tr("BRIEFING") + "  ·  " + tr(String(info["title"])), "", rows, String(info["brief"]), UiTheme.ACCENT)
 
 ## Pijawka trzymająca teraz kogoś (chwyt, QTE) albo null.
 ## Boss z trwającą falą przypływu (zapowiedź albo wysoka woda) — pasek ostrzeżenia w HUD.

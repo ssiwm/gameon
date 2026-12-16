@@ -4288,6 +4288,12 @@ const CAB_LED := Color(1.0, 0.84, 0.62)     ## punkty LED ok. 3000 K
 const CAB_ROMAN := ["I", "II", "III", "IV"]
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")   ## grupy gablot i krótkie stany blokady (D2, D6)
 const CAB_NEAR_OPEN := 0.16                 ## lokalny gracz w zasięgu [E]: drzwi uchylają się do tej części pełnego otwarcia (1.7.433)
+## Światła oględzin w gablocie (od 1.7.879): stożki lamp oględzin obejmują wszystkie trzy rzędy, a gablota ma własne LED-y — przy pełnej mocy
+## (klucz 2,2 × 0,75, kontra 5,0 × 0,75, odblask 1,6) 30–35% pikseli broni było białych. Klucz i kontra słabsze, odblask przygaszony.
+const CAB_INSP_KEY := 0.525                 ## część mocy światła kluczowego oględzin
+const CAB_INSP_RIM := 0.225                 ## część mocy kontry oględzin
+const CAB_INSP_SPEC := 0.3                  ## odblask obu świateł oględzin w gablocie (stojak: 1,6)
+const CAB_FILL := [0.1, 0.28, 0.25]         ## wypełnienie rzędów od góry; dolny do 1.7.878 0,4 — SINEW-6 z rudą miedzią i drewnem przepalał się na czerwono
 const RACK_LAMP_PX := 32.0                  ## spód lampy nad podłogą [px świata] (stojak kończy się ok. 24 px nad podłogą)
 
 ## Lampa wisząca nad stojakiem z bronią (kryjówka): emaliowany klosz z modelu `lamp`, przewód do stropu i ciepły reflektor w dół — stojak i broń
@@ -4511,7 +4517,7 @@ func _sync_guns() -> void:
 			lean = 0.0
 		(g[5] as Node3D).transform = Transform3D(turn, Vector3.ZERO) * Transform3D(Basis(Vector3.RIGHT, lean).scaled(Vector3.ONE * float(g[12])), g[11] as Vector3)
 		if sway > 0.0:
-			_place_inspect_lights(pv.position + (Vector3(0.0, 0.0, 0.0) if not in_cab else Vector3(0.0, 0.1, 0.0)), sway * (0.75 if in_cab else 1.0))
+			_place_inspect_lights(pv.position + (Vector3(0.0, 0.0, 0.0) if not in_cab else Vector3(0.0, 0.1, 0.0)), sway, in_cab)
 		var floor_px := (g[0] as Node2D).global_position
 		if in_cab:
 			# gablota: broń na haku w swoim rzędzie, na osi gabloty (meta „cab_x"), środek bryły na wysokości rzędu
@@ -4799,7 +4805,7 @@ func _build_cabinet(n: Node2D) -> Dictionary:
 		fill.position = Vector3(0.0, _cab_row(s) + 0.16, -0.06)
 		fill.omni_range = 0.85
 		fill.omni_attenuation = 1.4
-		fill.light_energy = [0.1, 0.28, 0.4][mini(s, 2)]
+		fill.light_energy = float(CAB_FILL[mini(s, CAB_FILL.size() - 1)])
 		fill.light_color = CAB_LED
 		fill.shadow_enabled = false
 		fill.light_specular = 0.0                         # bez odblasku na komorze (SPREAD-12 świecił plamą)
@@ -5150,7 +5156,8 @@ func _place_work_light(at: Vector3, k: float) -> void:
 	_sp_light.light_energy = SP_LIGHT * k
 
 ## Świecą tylko na oglądaną broń (wąski stożek), jasność rośnie i gaśnie razem z najazdem kamery.
-func _place_inspect_lights(at: Vector3, k: float) -> void:
+## `cab`: broń w gablocie — stożki obejmują też sąsiednie rzędy, więc słabiej i z przygaszonym odblaskiem (CAB_INSP_*).
+func _place_inspect_lights(at: Vector3, k: float, cab := false) -> void:
 	if _fp_lights.is_empty():
 		for spec in [[Color(1.0, 0.93, 0.82), 26.0], [Color(0.72, 0.84, 1.0), 34.0]]:
 			var sl := SpotLight3D.new()
@@ -5169,11 +5176,13 @@ func _place_inspect_lights(at: Vector3, k: float) -> void:
 	var key := _fp_lights[0] as SpotLight3D
 	key.global_position = at + Vector3(-1.0, 0.5, 1.5)
 	key.look_at(aim, Vector3.UP)
-	key.light_energy = 2.2 * k
+	key.light_energy = 2.2 * k * (CAB_INSP_KEY if cab else 1.0)
+	key.light_specular = CAB_INSP_SPEC if cab else 1.6
 	var rim := _fp_lights[1] as SpotLight3D
 	rim.global_position = at + Vector3(0.45, 0.85, 0.12)
 	rim.look_at(aim, Vector3.RIGHT)
-	rim.light_energy = 5.0 * k
+	rim.light_energy = 5.0 * k * (CAB_INSP_RIM if cab else 1.0)
+	rim.light_specular = CAB_INSP_SPEC if cab else 1.6
 
 ## Gruz po rozbitej ścianie: model `rubble` na podłodze przejścia (w głębi, żeby nie zasłaniał drogi) i dwa wyszczerbione fragmenty muru
 ## przy stropie — wyrwa zamiast gładkiego otworu. Żyje z geometrią mapy.
