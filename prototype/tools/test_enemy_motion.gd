@@ -255,6 +255,9 @@ func eye_lamps(kind: String) -> void:
 		hot = maxf(hot, ((eyes[0] as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier)
 	check(kind + " eyes flare in windup", hot > 3.0 * calm and light.visible and light.light_energy > 1.0)
 	e.motion_context({"grounded": true, "winding": false})
+	if kind == "stalker":
+		e.free()
+		return
 	e.die()
 	for f in 60: e.pose(1.0 / 60.0, "death", false, Color.WHITE)
 	check(kind + " eyes out after death", not (eyes[0] as Node3D).visible and not light.visible)
@@ -689,6 +692,9 @@ func hit_react() -> void:
 				check(kind + " hit: series within limits", absf(float((e.get("_hr_x") as Vector4).x)) <= Enemy.HIT_MAX.x + 0.001)
 		elif kind != "stalker" and Enemy.SPEC[kind].get("clips", false):
 			check(kind + " hit: clip unchanged", String(e.get("_clip")) == "hit")
+		if kind == "stalker":
+			e.free()
+			continue
 		e.die()
 		check(kind + " hit: dead no reaction", e.track_hits({"hit_seq": 40, "hit_from": 1, "alive": false}) == 0)
 		e.free()
@@ -720,6 +726,51 @@ func hit_react() -> void:
 	check("flash fallback: one reaction per flash", a == 1 and b == 0 and String(v.get("_clip")) == "hit")
 	st.free()
 	v.free()
+
+## D1–D7. Nie wystarczy poprawny pierwszy krok i brak penetracji skóry.
+func death_weight() -> void:
+	for kind: String in ["wolek", "slepiec", "podsluchacz", "kaplan", "mimik", "skoczek", "zerca", "lupacz", "trzosek"]:
+		for sp in ([0, 2] if kind == "wolek" else [0]):
+			var e := Enemy.new()
+			root.add_child(e)
+			e.life_seed = 5
+			e.setup(kind)
+			var speed := 0.0
+			if kind == "wolek":
+				speed = float(Defs.DEFS.wolek.speed) * (float(Defs.DEFS.wolek.charge.mult) if sp == 2 else 1.0)
+			var dt := 1.0 / 60.0
+			for f in 60:
+				e.position.x += speed * Enemy.PX * dt
+				e.pose(dt, "walk" if speed > 0 else "idle", false, Color.WHITE, 0.0, 1, true, 0.0, sp, false, speed)
+			e.die(1.0)
+			e.corpse_hold = 4.0
+			var events := 0
+			var elbow := Vector3.ZERO
+			var step := 0.0
+			# ragdoll (D9): zwłoki zastygają najpóźniej RAG_REST_MAX s po upadku — tyle czekamy, plus zapas
+			for f in maxi(120, ceili((e._settle_t() + Enemy.RAG_REST_MAX + 0.15) / dt)):
+				e.pose(dt, "death", false, Color.WHITE)
+				if e.take_death_contact(): events += 1
+				if kind == "wolek":
+					var pos := e._sk.global_transform * e._gp(e._b["LeftForeArm"]).origin
+					if f >= 9 and f < 36: step = maxf(step, elbow.distance_to(pos))
+					elbow = pos
+			check(kind + " one floor contact", events == 1)
+			check(kind + " rests without sinking", e._death_rest and not e.finished and is_zero_approx(e._sink_y))
+			if kind == "wolek":
+				check("wolek death elbow step %.3f" % step, step < 0.20)
+			if kind in ["slepiec", "podsluchacz", "kaplan", "mimik"]:
+				var low := INF
+				for key in ["RightFoot", "LeftFoot"]:
+					low = minf(low, (e._sk.global_transform * e._gp(e._b[key]).origin).y)
+				check(kind + " relaxed heel %.3f" % low, low < (0.46 if kind == "kaplan" else 0.37))
+			e.shorten_corpse()
+			for f in 32: e.pose(dt, "death", false, Color.WHITE)
+			check(kind + " fades in place", e.finished and e._mesh.transparency > 0.99)
+			e.revive()
+			check(kind + " revive opaque", not e._death_rest and e._mesh.transparency == 0.0)
+			e.free()
+
 
 ## Śmierć od strony trafienia (przegląd animacji 2026-12-08, P2): szarpnięcie od kuli; rodzaje padające z profilu na plecy z tyłu i w biegu
 ## na strzelającego (rozpęd) padają twarzą w przód, z przodu na plecy; Wołek i Rzeźnik zawsze w przód jak w profilu. Żaden wariant nie
@@ -808,7 +859,7 @@ func bone_step(a: PackedVector3Array, b: PackedVector3Array) -> float:
 ## Teraz pierwsza klatka upadku przesuwa kości najwyżej o kilka cm, a całe przejście nie szybciej niż marsz.
 func death_entry() -> void:
 	for kind in Enemy.SPEC:
-		if kind == "corpse" or Enemy.SPEC[kind].has("deform"): continue
+		if kind in ["corpse", "stalker"] or Enemy.SPEC[kind].has("deform"): continue
 		for anim in ["walk", "idle"]:
 			var e: Node3D = Enemy.new()
 			root.add_child(e)
@@ -842,7 +893,7 @@ func death_entry() -> void:
 ## Zabity zwinięty zostaje kłębkiem, zabity na grzbiecie — na grzbiecie od pierwszej klatki.
 func burrow_death() -> void:
 	var Mole = Defs.Mole
-	for c in [["flat", Vector2.ZERO, 0], ["tunnel 45 up", Vector2(0.7071, -0.7071), -1], ["tunnel 80 down", Vector2(0.17, 0.98), -1],
+	for c in [["rest", Vector2.ZERO, 0], ["flat", Vector2.ZERO, 0], ["tunnel 45 up", Vector2(0.7071, -0.7071), -1], ["tunnel 80 down", Vector2(0.17, 0.98), -1],
 			["ball", Vector2.ZERO, Mole.SP_ROLL], ["belly", Vector2.ZERO, Mole.SP_BELLY]]:
 		var e: Node3D = Enemy.new()
 		root.add_child(e)
@@ -854,7 +905,7 @@ func burrow_death() -> void:
 			e.position.x += (40.0 if sp == Mole.SP_ROLL else 0.0) * Enemy.PX / 60.0
 			e.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, sp)
 		var tilt0: Basis = (e.get("_tilt") as Node3D).basis
-		e.die(1.0, 0.6, 0.0)
+		e.die(1.0, 0.0 if c[0] == "rest" else 0.6, 0.0)
 		e.pose(1.0 / 60.0, "death", false, Color.WHITE)
 		var label := "lupacz death " + String(c[0])
 		var snap := rad_to_deg(Quaternion(tilt0.orthonormalized()).angle_to(Quaternion((e.get("_tilt") as Node3D).basis.orthonormalized())))
@@ -868,10 +919,13 @@ func burrow_death() -> void:
 			lowest = minf(lowest, float(e.call("_hull_lowest_in", frame)))
 		var up := ((e.get("_tilt") as Node3D).basis.y).dot(frame.basis.y)
 		var mode := String(e.get("_bdeath_mode"))
-		if sp == Mole.SP_ROLL:
+		if c[0] == "rest":
+			check("slow burrower rests on flank", up > -0.65 and up < -0.1)
+		elif sp == Mole.SP_ROLL:
 			check("%s: stays curled (%s)" % [label, mode], mode == "ball" and String((e.get("_ap") as AnimationPlayer).assigned_animation) == "curl")
 		else:
-			check("%s: lies on its back, up·ground up=%.2f" % [label, up], up < -0.9 and mode == ("back" if sp == Mole.SP_BELLY else "stand"))
+			# ragdoll D9: martwe stawy (CONE_LIMP) — łapy opadają na bok i przechylają leżącego na grzbiecie o kilka stopni więcej
+			check("%s: lies on its back, up·ground up=%.2f" % [label, up], up < -0.85 and mode == ("back" if sp == Mole.SP_BELLY else "stand"))
 		check("%s: skin on the ground, lowest=%.3f m" % [label, lowest], lowest > -0.03 and lowest < 0.03)
 		if c[1] != Vector2.ZERO:
 			check("%s: no fall inside the tunnel" % label, float(e.get("_drop_total")) == 0.0)
@@ -1760,6 +1814,7 @@ func _process(_dt: float) -> bool:
 	stalker_facing()
 	hit_react()
 	death_side()
+	death_weight()
 	death_entry()
 	burrow_death()
 	corpse_fall()
@@ -1849,6 +1904,11 @@ func _process(_dt: float) -> bool:
 					var up := (sk.global_transform.basis * foot.basis * rest.basis.inverse() * Vector3.UP).normalized()
 					check(kind + " ground normal", up.angle_to(normal) < 0.02)
 				e.set("ground_profile", {})
+		if kind == "stalker":
+			e.die(1.0, 3.0)
+			check("stalker ignores death", not e.get("_dead") and not e.get("finished") and not Enemy.SPEC[kind].has("death"))
+			e.free()
+			continue
 		e.die()
 		check(kind + " death remains visible", not bool(e.get("finished")))
 		for f in 15: e.pose(1.0 / 60.0, "death", false, Color.WHITE)

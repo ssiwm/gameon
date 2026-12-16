@@ -246,6 +246,10 @@ var _probe_q := PhysicsRayQueryParameters2D.new()   ## jedno zapytanie promienia
 ## bez muru ognia; zaczęty w bryle trafia od razu (spadania brak). Bez gruntu w zasięgu — spada CORPSE_DROP_MAX_PX i znika w przepaści.
 const CORPSE_DROP_MAX_PX := 400.0
 const CORPSE_DROP_MIN_PX := 1.5          ## px: krótsza droga to stanie na gruncie (zaokrąglenia pozycji, pochyłość)
+const MAX_RESTING_BODIES := 8
+var _resting_ids: Array = []           ## Najstarsze leżące ciało ustępuje miejsca następnemu.
+const EnemyRagdoll := preload("res://scripts/enemy_ragdoll.gd")
+var _rag_space: EnemyRagdoll.Space     ## zwłoki 3D: kafle mapy (ściany, pomosty) i ciała do wzajemnych kolizji (`_corpse_space`)
 var _estate := {}                        ## id węzła wroga 2D → stan do wykrywania zdarzeń (żyje, błysk trafienia, zapowiedź ataku)
 var _fog_dens := 1.0                     ## gęstość bryły mgły względem bazowej (`_sync_weather`): MGŁA podnosi ją do ok. 10×
 var fog_sym := 1                         ## bryła symetryczna kamery świata (`_sync_camera`): 0 — nigdy (dawny „shift”), 1 — w gęstej mgle, 2 — zawsze (pomiary)
@@ -598,6 +602,8 @@ func release() -> void:
 			(pr[1] as Node).queue_free()
 	_enemies.clear()
 	_estate.clear()
+	_resting_ids.clear()
+	_rag_space = null
 	_corpses.clear()
 	queue_free()
 
@@ -1861,6 +1867,7 @@ func _sync_enemies(delta: float) -> void:
 				e.ceiling = Callable(n, "headroom_at")
 			if n.has_method("wall_at"):
 				e.wall = Callable(n, "wall_at")
+			e.rag_space = _corpse_space()         # pełny ragdoll zwłok: ściany i pomosty z kafli mapy, inne zwłoki (enemy_ragdoll.gd)
 			if EnemyDefs.DEFS.has(k):
 				e.body_half = ((EnemyDefs.DEFS[k] as Dictionary).get("size", Vector2(16, 16)) as Vector2).x * 0.5
 			if k == "stalker" and _level != null and _level.has_method("cell_shape"):
@@ -1882,6 +1889,7 @@ func _sync_enemies(delta: float) -> void:
 				(e_v as Node).queue_free()
 			_enemies.erase(id)
 			_estate.erase(id)
+			_resting_ids.erase(id)
 			continue
 		if e_v == null:
 			continue
@@ -1904,6 +1912,7 @@ func _sync_enemies(delta: float) -> void:
 			e.queue_free()                                                     # Mimik położył się jako powalony kolega (M9): model wroga od nowa w jego stroju
 			_enemies.erase(id)
 			_estate.erase(id)
+			_resting_ids.erase(id)
 			_enemy_scan = true
 			continue
 		var alive: bool = bool(info["alive"])
@@ -1912,6 +1921,8 @@ func _sync_enemies(delta: float) -> void:
 			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
 			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, body.global_position if body != null else src.global_position), float(st["vy"]))
 		elif not bool(st["alive"]) and alive:
+			_resting_ids.erase(id)
+			st.erase("rested")
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
 		var flash: bool = body != null and bool(info["flash"])
@@ -1943,6 +1954,7 @@ func _sync_enemies(delta: float) -> void:
 		var show: bool = (src.is_visible_in_tree() or dying) and body != null and not bool(info.get("as_corpse", false)) 				and not bool(info.get("as_downed", false)) and float(info.get("rise", -1.0)) < 0.0     # Mimik-zwłoki i powalony (także wstający, M7, M9): `_sync_corpses`, `_sync_downed`
 		var near: bool = absf(pos.x - cam_x) < 90.0
 		if dying and not near:
+			_resting_ids.erase(id)
 			e.set("finished", true)
 		if not (show and near and not (not alive and bool(e.get("finished")))):
 			e.visible = false
@@ -2013,8 +2025,49 @@ func _sync_enemies(delta: float) -> void:
 		e.set("lit", float(info.get("lit", 0.0)))                        # Ćma w snopie latarki świeci (enemy_moth.gd: view_extra)
 		e.set("heed", info.get("heed", Vector3.ZERO))                     # śpiący „prawie usłyszał” hałas: głowa w stronę źródła (IDLE_PLAN.md A5)
 		e.call("pose", enemy_dt, anim, body.flip_h, md, float(body.frame) + body.frame_progress, nfr, lp, float(st["vy"]), int(info["sp"]), bool(info.get("alert", false)), vx_now, float(st["gd"]))      # faza kroku z przebytej drogi, także u obserwatora sieciowego
+		if dying:
+			if e.call("take_death_contact") and on_screen:
+				var feet := body.global_position + Vector2.DOWN * float(e.call("death_drop")) / Level3D.PX
+				_corpse_sound(String(info["kind"]), feet)
+			if not on_screen or bool(e.get("finished")):
+				if _resting_ids.has(id):
+					e.call("shorten_corpse")
+					_resting_ids.erase(id)
+			elif bool(e.get("_death_rest")) and not bool(st.get("rested", false)):
+				st["rested"] = true
+				e.set("corpse_hold", 6.0 if String(info["kind"]) in ["wolek", "rzeznik", "lupacz"] else 4.0)
+				_resting_ids.append(id)
+				if _resting_ids.size() > MAX_RESTING_BODIES:
+					var old: Variant = _resting_ids.pop_front()
+					if _enemies.has(old) and is_instance_valid(_enemies[old][1]):
+						_enemies[old][1].call("shorten_corpse")
 		if crate_grip_id != 0 and on_screen:
 			_crate_grips[crate_grip_id] = [e, crate_grip_prog]
+
+## Wspólna przestrzeń zwłok widoku (enemy_ragdoll.gd `Space`): zajętość kafli z poziomu (`cell_shape`: lite kafle, pomosty) i lista
+## ciał, które opierają się o siebie. Świat 3D widoku leży w początku układu, płaszczyzna gry: x = px · PX, y = −px · PX.
+func _corpse_space() -> EnemyRagdoll.Space:
+	if _rag_space == null:
+		_rag_space = EnemyRagdoll.Space.new()
+	if not _rag_space.cells.is_valid() and is_instance_valid(_level) and _level.has_method("cell_shape"):
+		_rag_space.cells = Callable(_level, "cell_shape")
+	if _world != null and _world.is_inside_tree():
+		_rag_space.plane = _world.global_transform.affine_inverse()
+	return _rag_space
+
+## Oddzielny od trafienia, wyłącznie lokalny dźwięk pierwszego kontaktu z podłożem.
+func _corpse_sound(k: String, feet: Vector2) -> void:
+	var surface := "dirt"
+	if k == "leech" or Level3D.wade_at(_wade, feet) > 0.0:
+		surface = "water"
+	elif _level != null and _level.has_method("surface_at"):
+		surface = String(_level.call("surface_at", feet))
+		if surface not in ["metal", "concrete", "dirt", "water"]:
+			surface = "concrete"
+	var heavy := k in ["wolek", "rzeznik", "lupacz"]
+	Audio.play_variant_at("step_" + surface, 5, feet, Audio.BUS_WORLD, -8.0 if heavy else -13.0, 0.68 if heavy else 0.86)
+	if heavy and surface != "water":
+		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, -10.0, 0.78)
 
 ## Sylwetka Stalkera w linii drzew pod raportem po akcji (RESULTS_PLAN.md §15 pomysł 1, zasada grozy nr 3 — obecność na krawędziach,
 ## nigdy nagły skok): po udanej misji, w której Stalker się obudził, po LURK_FROM s od otwarcia raportu staje kilka metrów za płaszczyzną

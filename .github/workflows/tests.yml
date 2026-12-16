@@ -191,7 +191,7 @@ jobs:
       - name: Animacje wrogów — tempo, podparcie i śmierć
         run: |
           set -o pipefail
-          timeout 120 godot --headless --path prototype -s tools/test_enemy_motion.gd 2>&1 | tee enemy-motion.log
+          timeout 240 godot --headless --path prototype -s tools/test_enemy_motion.gd 2>&1 | tee enemy-motion.log  # od 1.7.872 ragdoll przy każdej śmierci: lokalnie 73 s zamiast 45
           grep -a "^PASS enemy motion" enemy-motion.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|FAIL enemy motion" enemy-motion.log
       - name: Animacje wrogów — wtórny ruch (sprężyny Kapłana)
@@ -200,6 +200,12 @@ jobs:
           timeout 120 godot --headless --path prototype -s tools/test_enemy_springs.gd 2>&1 | tee enemy-springs.log
           grep -a "^\[ENEMY-SPRINGS\] PASS$" enemy-springs.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|ENEMY-SPRINGS\] FAIL" enemy-springs.log
+      - name: Pełny ragdoll zwłok — ściany, stos, pomost i krawędź (test_enemy_ragdoll.gd)
+        run: |
+          set -o pipefail
+          timeout 300 godot --headless --path prototype -s tools/test_enemy_ragdoll.gd 2>&1 | tee enemy-ragdoll.log  # lokalnie ok. 65 s
+          grep -a "^PASS ragdoll" enemy-ragdoll.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error|^FAIL" enemy-ragdoll.log
       - name: Wrogowie mieszczą się w świecie (test_headroom.gd)
         run: |
           set -o pipefail
