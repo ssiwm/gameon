@@ -36,6 +36,9 @@ const TRACER_SEC := 0.022           ## s lotu, które obejmuje smuga (długość
 const TRACE_LIFE := 0.08            ## s dogasania śladu po trafieniu / końcu zasięgu
 const WHIZZ_PX := 18.0              ## px (ok. 1,5 m): kula przelatująca tak blisko głowy gracza świszczy mu koło ucha
 const WHIZZ_MIN_FLIGHT := 30.0      ## px lotu, poniżej których świstu nie ma (stoisz przy lufie — słychać wystrzał)
+const FLYBY_PX := 26.0              ## px (ok. 2 m): wolny pocisk (bełt, granat 40 mm) mijający głowę szumi przelotem (`flyby`)
+const STEEP_X := 0.35               ## |kierunek.x| poniżej — lot stromo w górę / w dół: świst bez przejścia przez panoramę (`whizz_3`)
+const REACQUIRE_S := 0.1            ## s między próbami nowego celu rakiety, której cel zginął
 ## Przebijalność (GUNSMITH_PLAN.md §5.7, od 1.7.327): ile energii przebicia (WeaponDef.pen) zabiera przeszkoda. Ściany z kafli zatrzymują każdą kulę
 ## (tylko szyna z ulepszeniem przebija cienką warstwę — Combat.trace).
 const PEN_BODY := 1.0               ## ciało wroga
@@ -74,9 +77,27 @@ var _done := false
 var _whizzed := false
 var _seg_from := Vector2.INF          ## początek odcinka lotu bieżącej klatki (świst sprawdzany też, gdy kula kończy lot w tej klatce)
 static var whizz_count := 0           ## licznik świstów (testy headless)
+static var last_pass_key := ""        ## ostatni dźwięk przelotu: whizz_1/2/3, flyby_1/2 (testy headless)
 static var dud_count := 0             ## licznik nieuzbrojonych granatów, które trafiły bez wybuchu (testy headless)
 var lag := 0.0                      ## s kompensacji opóźnienia (serwer, strzał klienta) — patrz lag_comp.gd
 var _comp_rids: Array[RID] = []     ## wrogowie z historią: w trakcie dogonienia pomijamy ich ciała fizyczne
+## Chwyt broni (dłoń strzelca). Ustawiany przed add_child: odcinek chwyt → wylot sprawdzamy przy starcie, więc wróg wtulony w strzelca
+## (między dłonią a wylotem lufy) też dostaje kulę. INF = bez chwytu (tylko punkt wylotu, jak do 1.7.877).
+var grip := Vector2.INF
+## Naboje naprowadzane: nazwa węzła wroga-celu w poziomie (wybrana przez strzelca, zatwierdzona przez serwer i rozesłana klientom), więc rakieta
+## u każdego peera leci w ten sam cel. "" albo cel niedostępny u tego peera — wybór lokalny (`_acquire_target`).
+var target_name := ""
+## Serwer, strzał klienta z kompensacją opóźnienia: autorytatywna kopia dogania czas strzału (`_catch_up`) bez obrazu i dźwięku, a host widzi
+## i słyszy drugą, kosmetyczną kopię lecącą od lufy w czasie rzeczywistym (weapon_controller.gd `_spawn_projectiles`). Do 1.7.877 host widział
+## tylko koniec lotu kul klienta (M-83 przelatuje cały zasięg w ok. 0,1 s, dogonienie zjadało 0,05–0,15 s), a granat i bełt pojawiały się
+## 1,5–4,5 m przed lufą.
+var shadow := false
+static var mirror_count := 0          ## licznik kopii od lufy dla hosta (testy)
+var _stuck := false                   ## bełt już został w świecie (jedna znajdźka na bełt)
+var _prev_pos := Vector2.INF          ## pozycja na początku bieżącego kroku fizyki — obraz 3D interpoluje między nią a bieżącą (`vis_pos`)
+var _had_target := false
+var _reacq_t := 0.0
+var _loop_id := ""                    ## pętla silnika rakiety (Audio.start_loop_at)
 
 ## Ustawia pocisk przed add_child. `auth` = serwer rozstrzyga trafienia.
 func launch(w: int, from: Vector2, dir: Vector2, shooter: int, auth: bool, lag_s := 0.0, build_code := 0) -> void:
@@ -95,24 +116,45 @@ func launch(w: int, from: Vector2, dir: Vector2, shooter: int, auth: bool, lag_s
 	_pen_left = float(_def.pen)
 
 func _ready() -> void:
-	add_to_group("projectiles")            # widok 3D (view3d.gd) odzwierciedla pociski jako smugi 3D
+	if not shadow:
+		add_to_group("projectiles")            # widok 3D (view3d.gd) odzwierciedla pociski jako smugi 3D; cień (`shadow`) nie ma obrazu
 	# smuga widoczna w ciemności
 	material = Lights.unshaded()
 	z_index = 3
 	rotation = _vel.angle()
-	if float(_def.homing) > 0.0 or float(_def.blast_radius) > 0.0:          # żar rakiety i zapalnik granatu (bełt nie świeci, choć też opada)
+	if not shadow and (float(_def.homing) > 0.0 or float(_def.blast_radius) > 0.0):          # żar rakiety i zapalnik granatu (bełt nie świeci, choć też opada)
 		_light = Lights.make_light(Lights.radial(), 1.8, _def.flash_color, 0.7, false)
 		add_child(_light)
 	if float(_def.homing) > 0.0:
-		_target = _acquire_target()
+		_target = _resolve_target()
+		_had_target = _target != null
 	_check_origin()
 	if authoritative and lag > 0.0 and not _done:
 		_catch_up(lag)
+	_prev_pos = global_position
+	if not _done and not shadow and float(_def.homing) > 0.0:
+		# silnik mikrorakiety: syk z trzaskiem przypięty do pocisku (panorama i okluzja jak pętla w świecie), gaśnie z końcem lotu
+		_loop_id = "rocket_%d" % get_instance_id()
+		Audio.start_loop_at("rocket_loop", self, Audio.BUS_WORLD, -13.0, true, _loop_id)
 	queue_redraw()
+
+func _exit_tree() -> void:
+	if _loop_id != "":
+		Audio.stop_loop(_loop_id)
+		_loop_id = ""
+
+## Pozycja do obrazu 3D (view3d.gd `_sync_projectiles`): między początkiem a końcem bieżącego kroku fizyki wg
+## `Engine.get_physics_interpolation_fraction()`. Do 1.7.877 obraz brał surową pozycję z fizyki 60 Hz, więc przy 120–240 Hz smuga M-83
+## stała w miejscu przez kilka klatek i skakała o ok. 40 px (3,3 m) na krok.
+func vis_pos() -> Vector2:
+	if _prev_pos == Vector2.INF:
+		return global_position
+	return _prev_pos.lerp(global_position, clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0))
 
 func _physics_process(delta: float) -> void:
 	if _done:
 		return
+	_prev_pos = global_position
 	_age += delta
 	_boost()
 	if float(_def.homing) > 0.0 and _age > HOMING_DELAY:
@@ -233,8 +275,6 @@ func _sweep(from: Vector2, to: Vector2, rewind := -1.0) -> bool:
 					_skip.append(hit["rid"])         # cel przepuszczający pociski (wynik `pass`): pocisk leci dalej
 					cur = p
 					continue
-				if sticks_on_hit():
-					_stick(p)
 				if String(_def.payload) != "":
 					_release(p)
 					return true
@@ -254,6 +294,8 @@ func _sweep(from: Vector2, to: Vector2, rewind := -1.0) -> bool:
 					_skip.append(hit["rid"])
 					cur = p
 					continue
+				if sticks_on_hit():
+					_stick(p)                       # bełt zostaje w ostatnim celu — przebity wróg nie dostaje drugiej znajdźki
 				_finish(p)
 				return true
 			# cel nie przyjął obrażeń (martwy, nietykalny) — przelot
@@ -339,9 +381,12 @@ func _ricochet(p: Vector2, n: Vector2) -> bool:
 	origin = global_position                                    # smuga nie sięga za punkt odbicia
 	rotation = _vel.angle()
 	_skip.clear()
-	Vfx.sparks(lvl, p, out)
-	if lvl != null:
-		Vfx.graze(p, n, out - n * 2.0 * out.dot(n), String(lvl.surface_at_hit(p, n)))   # rysa: kierunek przed odbiciem
+	_prev_pos = global_position                                 # obraz nie interpoluje przez róg odbicia (stary tor z nowym kierunkiem smugi)
+	if shadow:
+		return true
+	# iskry lecą z kulą wzdłuż odbicia (Vfx.sparks rozrzuca je przeciwnie do podanego kierunku — do 1.7.877 leciały w ścianę)
+	Vfx.sparks(lvl, p, -out)
+	Vfx.graze(p, n, out - n * 2.0 * out.dot(n), String(lvl.surface_at_hit(p, n)))   # rysa: kierunek przed odbiciem
 	Audio.play_variant_at("ricochet", 2, p, Audio.BUS_WORLD, -9.0, 1.0, 0.12)
 	return true
 
@@ -358,6 +403,8 @@ func _hit_target(node: Node, p: Vector2, at_dist: float) -> Dictionary:
 ## Pocisk przechodzi przez przegrodę (przebicie albo krawędź dziury): odpryski przy wlocie, a przy przebiciu także drzazgi po drugiej
 ## stronie (wylot na krawędzi prostokąta przegrody). Lot trwa dalej.
 func _barrier_fx(bw: Node, p: Vector2, n: Vector2, surface: String, exit: bool) -> void:
+	if shadow:
+		return
 	var lvl := get_tree().get_first_node_in_group("level")
 	var parent: Node = lvl if lvl != null else get_parent()
 	Vfx.impact(parent, p, n, surface, false, false)                # przegroda: ślad w masce uszkodzeń, bez dekala
@@ -377,7 +424,8 @@ func _world_hit(p: Vector2, n: Vector2, surface_override := "", barrier := false
 	elif lvl != null:
 		surface = lvl.surface_at_hit(p, n)
 	var mark_size: float = ImpactMarks.caliber_scale(String(_def.caliber), int(_def.pellets))
-	Vfx.impact(lvl if lvl != null else get_parent(), p, n, surface, _def.pellets >= 5, not barrier, direction, mark_size)
+	if not shadow:                                                # cień serwera: odprysk, ślad i dźwięk daje kopia od lufy
+		Vfx.impact(lvl if lvl != null else get_parent(), p, n, surface, _def.pellets >= 5, not barrier, direction, mark_size)
 	if authoritative and sticks_on_hit():
 		_stick(p)
 	if String(_def.payload) != "":
@@ -391,69 +439,154 @@ func _world_hit(p: Vector2, n: Vector2, surface_override := "", barrier := false
 		return
 	_finish(p)
 
-## Strzał z odległości zerowej: wylot wewnątrz wroga lub ściany promień pominąłby.
+## Strzał z bliska, zanim ruszy lot (ten zaczyna się od wylotu): wróg między chwytem a wylotem lufy (`_check_grip`) oraz wylot wewnątrz
+## wroga lub ściany. Do 1.7.877 sprawdzany był tylko punkt wylotu, a wrogowie poza Łupaczem nie zderzają się z graczem (body_clash.gd) —
+## Trzosek wtulony 0–6 px przed M-83 albo SPREAD-12 był nietrafialny.
 func _check_origin() -> void:
+	if grip != Vector2.INF and _check_grip():
+		return
 	var space := get_world_2d().direct_space_state
 	var pq := PhysicsPointQueryParameters2D.new()
 	pq.position = global_position
 	pq.collision_mask = Combat.LAYER_WORLD | Combat.LAYER_TARGET
 	pq.collide_with_areas = true
+	var ex: Array[RID] = _skip.duplicate()
+	if grip != Vector2.INF and authoritative and lag > 0.0:
+		ex.append_array(LagComp.rewound_rids())                   # wrogów z historią sprawdził już odcinek chwytu w pozycjach sprzed `lag`
+	pq.exclude = Hurtbox.with_areas(ex)
 	var found := space.intersect_point(pq, 8)
 	var seen := {}
 	for f0 in found:
 		var f := Hurtbox.resolve(f0)
-		if seen.has(f.get("rid")):
+		if seen.has(f.get("rid")) or _skip.has(f.get("rid")):
 			continue                                          # ciało i jego strefa trafień — jeden cel
 		seen[f.get("rid")] = true
 		var node := f["collider"] as Node
 		if node == null:
 			continue
 		if node.is_in_group("enemies"):
-			if not authoritative:
-				_finish(global_position)
-				return
-			var res := _hit_target(node, global_position, 0.0)
-			if bool(res.get("hit", false)):
-				_skip.append(f["rid"])
-				if bool(res.get("pass", false)) and _def.blast_radius <= 0.0:
-					continue
-				if sticks_on_hit():
-					_stick(global_position)
-				if String(_def.payload) != "":
-					_release(global_position)
-					return
-				if _def.blast_radius > 0.0:
-					_dud(global_position)                       # przy wylocie zapalnik nigdy nie jest uzbrojony
-					return
-				if _def.pen > 0.0:
-					if _pass_through(node):
-						continue
-				elif _pierce_left > 0:
-					_pierce_left -= 1
-					continue
-				_finish(global_position)
+			if _origin_enemy(node, global_position, f["rid"]):
 				return
 		elif not node.is_in_group("players"):
 			_world_hit(global_position, -direction)
 			return
 
+## Odcinek chwyt → wylot: promień po warstwie celów z trafieniem od środka (`hit_from_inside` — dłoń może już być w sylwetce wroga). Ściany
+## sprawdził wylot (weapon_controller.gd `muzzle_pos` stawia go przed przeszkodą). Strzał klienta na serwerze: wrogowie z historią w pozycjach
+## sprzed `lag` s, jak w dogonieniu. Zwraca true, gdy pocisk się skończył.
+func _check_grip() -> bool:
+	var to := global_position
+	if grip.distance_squared_to(to) < 0.25:
+		return false
+	var space := get_world_2d().direct_space_state
+	var comp := authoritative and lag > 0.0
+	var rewound: Array[RID] = []
+	if comp:
+		rewound = LagComp.rewound_rids()
+	var cur := grip
+	for _i in MAX_SEGMENTS:
+		var q := PhysicsRayQueryParameters2D.create(cur, to, Combat.LAYER_TARGET)
+		q.collide_with_areas = true
+		q.hit_from_inside = true
+		var ex: Array[RID] = _skip.duplicate()
+		ex.append_array(rewound)
+		q.exclude = Hurtbox.with_areas(ex)
+		var hit := Hurtbox.resolve(space.intersect_ray(q))
+		if comp:
+			var lim: Vector2 = to if hit.is_empty() else hit["position"]
+			var eh := LagComp.enemy_hit(cur, lim, LagComp.now() - lag, _skip)
+			if not eh.is_empty() and (hit.is_empty() or cur.distance_to(eh["pos"]) <= cur.distance_to(hit["position"])):
+				hit = {"collider": eh["node"], "position": eh["pos"], "rid": (eh["node"] as CollisionObject2D).get_rid()}
+		if hit.is_empty():
+			return false
+		var node := hit["collider"] as Node
+		var p: Vector2 = hit["position"]
+		cur = p
+		if node != null and node.is_in_group("enemies"):
+			if _origin_enemy(node, p, hit["rid"]):
+				return true
+			continue
+		_skip.append(hit["rid"])                                # klosz lampy, stempel przy dłoni: lot zaczyna się za nimi
+		if node != null and node.is_in_group("shootables") and authoritative:
+			_hit_target(node, p, 0.0)
+	return false
+
+## Wróg przy starcie (`_check_origin`, `_check_grip`): ta sama decyzja co w locie (`_sweep`) — przelot, przebicie, ładunek, niewypał, bełt
+## w ostatnim celu. Kopia kosmetyczna leci dalej tam, gdzie kula serwera przebija. Zwraca true, gdy pocisk się skończył.
+func _origin_enemy(node: Node, p: Vector2, rid: RID) -> bool:
+	_skip.append(rid)
+	if not authoritative:
+		if _def.pen > 0.0 and _def.blast_radius <= 0.0 and _pass_through(node):
+			return false
+		_finish(p)
+		return true
+	var res := _hit_target(node, p, 0.0)
+	if not bool(res.get("hit", false)):
+		return false                                              # martwy, nietykalny — przelot
+	if bool(res.get("pass", false)) and _def.blast_radius <= 0.0:
+		return false
+	if String(_def.payload) != "":
+		_release(p)
+		return true
+	if _def.blast_radius > 0.0:
+		_dud(p)                                                   # przy wylocie zapalnik nigdy nie jest uzbrojony
+		return true
+	if _def.pen > 0.0:
+		if _pass_through(node):
+			return false
+	elif _pierce_left > 0:
+		_pierce_left -= 1
+		return false
+	if sticks_on_hit():
+		_stick(p)
+	_finish(p)
+	return true
+
 # ---------------------------------------------------------------- koniec lotu
 
-## Świst koło ucha (od 1.7.312): kula cudzego strzału (kolega, bot) przelatuje w odległości WHIZZ_PX od głowy lokalnego gracza.
-## Każdy peer ma jedną kopię pocisku (autorytatywną albo kosmetyczną), więc każdy słyszy świst przy własnej postaci; strzelec — nigdy.
+## Świst koło ucha (od 1.7.312): kula cudzego strzału (kolega, bot) przelatuje w odległości WHIZZ_PX od głowy lokalnego gracza; wolny pocisk
+## (bełt, granat 40 mm) w FLYBY_PX szumi przelotem. Każdy peer słyszy jedną kopię pocisku (autorytatywną albo kosmetyczną; cień serwera
+## milczy), więc każdy słyszy świst przy własnej postaci; strzelec — nigdy. Rakieta ma własny syk silnika (pętla), bez przelotu.
 func _near_miss(a: Vector2, b: Vector2) -> void:
-	if _whizzed or not is_fast() or _dist + a.distance_to(b) < WHIZZ_MIN_FLIGHT:
+	if _whizzed or shadow or float(_def.homing) > 0.0 or _dist + a.distance_to(b) < WHIZZ_MIN_FLIGHT:
 		return
+	var reach := WHIZZ_PX if is_fast() else FLYBY_PX
 	for p in get_tree().get_nodes_in_group("players"):
 		if p.is_bot or not p.is_multiplayer_authority() or int(p.player_id) == shooter_id or p.dead:
 			continue
 		var ear: Vector2 = (p as Node2D).global_position + Vector2(0.0, -16.0)
 		var c := Geometry2D.get_closest_point_to_segment(ear, a, b)
-		if c.distance_to(ear) <= WHIZZ_PX:
+		if c.distance_to(ear) <= reach:
 			_whizzed = true
 			whizz_count += 1
-			Audio.play_variant_at("whizz", 3, c, Audio.BUS_WORLD, -8.0, 1.0, 0.12)
+			last_pass_key = pass_key()
+			_pass_sound(c, last_pass_key)
 		return
+
+## Klucz dźwięku przelotu dla bieżącego lotu. Panorama jest wypalona w próbce (bake_weapons.py: `whizz_1` / `flyby_1` z lewej w prawo,
+## `_2` odwrotnie, `whizz_3` prawie w miejscu), więc wariant wybiera kierunek lotu — do 1.7.877 losowy, często na odwrót niż leciała kula.
+## Kula naddźwiękowa (≥ Weapons.SOUND_PX) dokłada trzask fali uderzeniowej (`crack`); poddźwiękowa (P-83, US) — tylko cichszy, niższy świst.
+func pass_key() -> String:
+	var v := _vel if _vel.length() > 1.0 else direction
+	if not is_fast():
+		return "flyby_1" if v.x >= 0.0 else "flyby_2"
+	if absf(v.normalized().x) < STEEP_X:
+		return "whizz_3"
+	return "whizz_1" if v.x > 0.0 else "whizz_2"
+
+func is_supersonic() -> bool:
+	return is_fast() and _vel.length() >= Weapons.SOUND_PX
+
+func _pass_sound(c: Vector2, key: String) -> void:
+	var j := randf_range(-0.06, 0.06)
+	if not is_fast():
+		Audio.play_at(key, c, Audio.BUS_WORLD, -9.0, 1.0 + j)
+		return
+	if is_supersonic():
+		Audio.play_at(key, c, Audio.BUS_WORLD, -8.0, 1.0 + j * 2.0)
+		Audio.play_variant_at("crack", 3, c, Audio.BUS_WORLD, -5.0, 1.0, 0.08)
+	else:
+		Audio.play_at(key, c, Audio.BUS_WORLD, -14.0, 0.8 + j)
 
 ## Szybka kula (broń palna): w locie smuga, nie widoczny pocisk. Rakieta, bełt i granat mają własne bryły (view3d.gd `_make_proj`).
 func is_fast() -> bool:
@@ -466,7 +599,7 @@ func tracer_len_at(at: Vector2) -> float:
 func _finish(at: Vector2) -> void:
 	if not _done and _seg_from != Vector2.INF:
 		_near_miss(_seg_from, at)               # kula minęła ucho i w tej samej klatce trafiła w mur za graczem
-	if is_fast() and not _done:
+	if is_fast() and not _done and not shadow:
 		# ostatni odcinek lotu dogasa: kula trafiająca w pierwszej klatce (z bliska) też zostawia widoczny tor od lufy
 		var tail := tracer_len_at(at)
 		if tail > 1.0:
@@ -546,34 +679,53 @@ func _scatter_cluster(at: Vector2) -> void:
 		tree.create_timer(0.12 * float(i + 1)).timeout.connect(func() -> void:
 			Combat.explode(tree, pos, r, dmg, sid, w, true))
 
-## Bełt zostaje w świecie jako skrzynka z 1 nabojem (GDD §6.1: „bełt do odzysku”).
+## Bełt zostaje w świecie jako skrzynka z 1 nabojem (GDD §6.1: „bełt do odzysku”) — raz, tam, gdzie się zatrzymał. Do 1.7.877 bełt
+## przebijający wroga (część „Barbed tether”, przebicie +1) zostawiał znajdźkę w nim i drugą przy ścianie / na końcu zasięgu.
 func _stick(at: Vector2) -> void:
+	if _stuck:
+		return
+	_stuck = true
 	var lvl := get_tree().get_first_node_in_group("level")
 	if lvl != null:
 		lvl.spawn_item("ammo", weapon, at + Vector2(0, -2), 1)
 
 # ---------------------------------------------------------------- naprowadzanie
 
+## Cel z `target_name` (ten sam u wszystkich peerów), a gdy go tu nie ma albo nie jest zagrożeniem — wybór lokalny.
+func _resolve_target() -> Node2D:
+	if target_name != "":
+		var lvl := get_tree().get_first_node_in_group("level")
+		var n: Node2D = lvl.get_node_or_null(NodePath(target_name)) as Node2D if lvl != null else null
+		if is_target_ok(n):
+			return n
+	return _acquire_target()
+
+## Wróg nadaje się na cel rakiety: żywy węzeł z grupy wrogów (bez skrzyń i beczek), aktywne zagrożenie.
+static func is_target_ok(n: Node2D) -> bool:
+	return n != null and is_instance_valid(n) and n.is_in_group("enemies") and not n.is_in_group("props") and n.has_method("is_threat") \
+		and bool(n.call("is_threat"))
+
 ## Najbliższy w kącie celowania wróg-zagrożenie (żywy, aktywny, w zasięgu, w linii wzroku).
 func _acquire_target() -> Node2D:
+	return find_target(get_tree(), get_world_2d().direct_space_state, global_position, direction, _def)
+
+## Wybór celu bez pocisku (weapon_controller.gd: strzelec wybiera cel przy strzale i wysyła go serwerowi).
+static func find_target(tree: SceneTree, space: PhysicsDirectSpaceState2D, from: Vector2, dir: Vector2, d: RefCounted) -> Node2D:
 	var best: Node2D = null
 	var best_score := INF
-	var space := get_world_2d().direct_space_state
-	for e in get_tree().get_nodes_in_group("enemies"):
+	for e in tree.get_nodes_in_group("enemies"):
 		var n := e as Node2D
-		if n == null or not is_instance_valid(n) or not n.has_method("is_threat") or not n.call("is_threat"):
-			continue
-		if n.is_in_group("props"):
+		if not is_target_ok(n):
 			continue
 		var c := Combat.center_of(n)
-		var v := c - global_position
+		var v := c - from
 		var dist := v.length()
-		if dist > float(_def.homing_range) or dist < 4.0:
+		if dist > float(d.homing_range) or dist < 4.0:
 			continue
-		var ang := absf(rad_to_deg(direction.angle_to(v)))
-		if ang > float(_def.homing_cone):
+		var ang := absf(rad_to_deg(dir.angle_to(v)))
+		if ang > float(d.homing_cone):
 			continue
-		if not Combat.clear_line(space, global_position, c):
+		if not Combat.clear_line(space, from, c):
 			continue
 		var score := ang * 2.0 + dist * 0.1
 		if n.get("kind") in EVASIVE_KINDS:
@@ -583,9 +735,14 @@ func _acquire_target() -> Node2D:
 			best = n
 	return best
 
+## Skręt ku celowi. Cel, który zginął albo zniknął, rakieta zastępuje najbliższym zagrożeniem w kącie przed sobą (co REACQUIRE_S) — do
+## 1.7.877 leciała dalej prosto. Rakieta wystrzelona bez celu nie szuka go w locie.
 func _steer(delta: float) -> void:
 	if _target != null and (not is_instance_valid(_target) or not _target.visible or not _target.call("is_threat")):
 		_target = null
+	if _target == null and _had_target and _age - _reacq_t >= REACQUIRE_S:
+		_reacq_t = _age
+		_target = _acquire_target()
 	if _target == null:
 		return
 	var want := (Combat.center_of(_target) - global_position).angle()

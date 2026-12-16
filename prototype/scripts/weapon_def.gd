@@ -154,6 +154,8 @@ var reload_sfx := "reload"
 var reload_sfx_count := 3
 var sfx_cycle := ""           ## dźwięk po strzale (przeładowanie zamka, pompka)
 var sfx_cycle_count := 0
+var sfx_sup := ""            ## strzał z tłumikiem (część z `suppressor` > 0): rodzina wersji stłumionej (bake_weapons.py SUP_FAMILIES), "" = brak
+var sfx_sup_count := 0
 
 
 ## Buduje definicję ze słownika; literówka w kluczu = natychmiastowy błąd,
@@ -167,6 +169,14 @@ static func make(wid: int, data: Dictionary) -> RefCounted:
 	return d
 
 # --- wielkości pochodne (HUD, balans, testy)
+
+## Dźwięk strzału: z tłumikiem — wersja stłumiona (`sfx_sup`: mniej huku, bez dalekiej wersji `_far`), inaczej zwykła.
+## Do 1.7.877 tłumik i nabój poddźwiękowy zmieniały tylko hałas dla wrogów i błysk — gracz słyszał ten sam pełny strzał.
+func shot_sfx() -> String:
+	return sfx_sup if suppressor > 0.0 and sfx_sup != "" else sfx
+
+func shot_sfx_count() -> int:
+	return sfx_sup_count if suppressor > 0.0 and sfx_sup != "" else sfx_count
 
 func is_continuous() -> bool:
 	return kind == Kind.BEAM or kind == Kind.FLAME

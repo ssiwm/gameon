@@ -1120,18 +1120,19 @@ func _fire_shot(d: WeaponDef) -> void:
 	if range_sink != null:
 		# strzelnica: dźwięk i odrzut modelu jak zwykle, kula leci w tunelu 3D (bez pocisku 2D, efektów w kryjówce i pchnięcia postaci)
 		recoil = 1.0
-		Audio.play_variant(d.sfx, d.sfx_count, Audio.BUS_WEAPONS, d.sfx_vol, d.sfx_pitch)
+		Audio.play_variant(d.shot_sfx(), d.shot_sfx_count(), Audio.BUS_WEAPONS, d.sfx_vol, d.sfx_pitch)
 		range_sink.range_shot(d, seed, extra)
 		shot.emit(d.id)
 		if d.sfx_cycle != "":
 			_schedule_cycle(d, muzzle, dir)
 		return
 	_own_shot_fx(d, muzzle, dir)
+	var tgt := _homing_pick(d, muzzle, dir)
 	if NoiseMgr.is_server():
-		_server_fire(muzzle, dir, d.id, seed, extra, player.player_id, true, 0.0, d.build)
+		_server_fire(muzzle, dir, d.id, seed, extra, player.player_id, true, 0.0, d.build, tgt)
 	else:
-		_predict(d, muzzle, dir, seed, extra)
-		_fire_request.rpc_id(1, muzzle, dir, d.id, seed, extra, d.build)
+		_predict(d, muzzle, dir, seed, extra, tgt)
+		_fire_request.rpc_id(1, muzzle, dir, d.id, seed, extra, d.build, tgt)
 	shot.emit(d.id)
 	if d.sfx_cycle != "":
 		_schedule_cycle(d, muzzle, dir)
@@ -1159,7 +1160,7 @@ func bot_fire(dir: Vector2) -> bool:
 ## Efekty strzelca (jego własny peer): dźwięk niepozycyjny, rozbłysk, kamera, odrzut, łuska.
 func _own_shot_fx(d: WeaponDef, muzzle: Vector2, dir: Vector2) -> void:
 	recoil = 1.0
-	Audio.play_variant(d.sfx, d.sfx_count, Audio.BUS_WEAPONS, d.sfx_vol, d.sfx_pitch)
+	Audio.play_variant(d.shot_sfx(), d.shot_sfx_count(), Audio.BUS_WEAPONS, d.sfx_vol, d.sfx_pitch)
 	Feel.shake(d.shake)
 	if d.cam_kick > 0.0:
 		Feel.kick(-dir * d.cam_kick)
@@ -1169,7 +1170,7 @@ func _own_shot_fx(d: WeaponDef, muzzle: Vector2, dir: Vector2) -> void:
 
 ## Efekty cudzego strzału (inny człowiek, bot): pozycyjny dźwięk + rozbłysk + łuska.
 func _remote_shot_fx(d: WeaponDef, muzzle: Vector2, dir: Vector2) -> void:
-	Audio.play_variant_at(d.sfx, d.sfx_count, muzzle, Audio.BUS_WEAPONS, d.sfx_vol - 3.0, d.sfx_pitch)
+	Audio.play_variant_at(d.shot_sfx(), d.shot_sfx_count(), muzzle, Audio.BUS_WEAPONS, d.sfx_vol - 3.0, d.sfx_pitch)
 	recoil = 1.0
 	_cosmetic_fx(d, muzzle, dir, d.sfx_cycle == "")
 	shot.emit(d.id)
@@ -1202,20 +1203,65 @@ func _cycle_fx() -> void:
 # ---------------------------------------------------------------- strzał: serwer i sieć
 
 ## Strzelec-klient: kosmetyczne kopie pocisków od razu (predykcja).
-func _predict(d: WeaponDef, muzzle: Vector2, dir: Vector2, seed: int, extra: float) -> void:
+func _predict(d: WeaponDef, muzzle: Vector2, dir: Vector2, seed: int, extra: float, tgt := "") -> void:
 	match d.kind:
 		WeaponDef.Kind.RAIL:
 			var tr := Combat.trace(player.get_world_2d().direct_space_state, muzzle, dir, d.range_px, int(d.pierce), d.wall_pierce, [player.get_rid()])
 			_rail_visual(d, muzzle, tr["end"], tr)
 		_:
-			_spawn_projectiles(d, muzzle, dir, seed, extra, player.player_id, false)
+			_spawn_projectiles(d, muzzle, dir, seed, extra, player.player_id, false, 0.0, tgt)
 
-func _spawn_projectiles(d: WeaponDef, muzzle: Vector2, dir: Vector2, seed: int, extra: float, shooter: int, auth: bool, lag := 0.0) -> void:
+## Cel naboju naprowadzanego wybrany przez strzelca w chwili strzału (nazwa węzła wroga w poziomie albo ""): ten sam idzie do serwera
+## i od serwera do pozostałych klientów, więc rakieta u każdego leci w to samo.
+func _homing_pick(d: WeaponDef, muzzle: Vector2, dir: Vector2) -> String:
+	if d.homing <= 0.0 or not player.is_inside_tree():
+		return ""
+	var t := Projectile.find_target(get_tree(), player.get_world_2d().direct_space_state, muzzle, dir, d)
+	return String(t.name) if t != null else ""
+
+## Cel od klienta (RPC): bezpośrednie dziecko poziomu (bez ścieżek), zagrożenie w zasięgu naprowadzania od wylotu (z zapasem na opóźnienie).
+## Inaczej "" — serwer wybiera sam.
+func _homing_check(d: WeaponDef, muzzle: Vector2, tgt: String) -> String:
+	if d.homing <= 0.0 or tgt == "" or tgt.length() > 64 or tgt.validate_node_name() != tgt:
+		return ""
+	var lvl := get_tree().get_first_node_in_group("level")
+	var n: Node2D = lvl.get_node_or_null(NodePath(tgt)) as Node2D if lvl != null else null
+	if not Projectile.is_target_ok(n) or Combat.center_of(n).distance_to(muzzle) > d.homing_range * 1.25:
+		return ""
+	return tgt
+
+## Pociski strzału (śrut: jeden na śrucinę). Każdy dostaje chwyt (dłoń) — odcinek chwyt → wylot sprawdza wroga wtulonego w strzelca; na
+## peerze, który nie zna dokładnej pozy strzelca, chwyt leży na linii strzału w odległości dłoń–wylot (nie dalej niż długość broni).
+## Serwer przy strzale klienta z kompensacją (`lag` > 0): kopia autorytatywna jest cieniem (dogania czas strzału bez obrazu i dźwięku), a host
+## dostaje drugą, kosmetyczną kopię od lufy w czasie rzeczywistym — widzi i słyszy cały lot jak klienci. Zwraca nazwę celu naprowadzania
+## pierwszego pocisku ("" bez celu), którą serwer rozsyła klientom.
+func _spawn_projectiles(d: WeaponDef, muzzle: Vector2, dir: Vector2, seed: int, extra: float, shooter: int, auth: bool, lag := 0.0,
+		tgt := "") -> String:
 	var scene := get_tree().current_scene
+	var ht := _hand_tip(dir, d)
+	var hand: Vector2 = ht[0]
+	var grip := muzzle - dir * minf(hand.distance_to(muzzle), hand.distance_to(ht[1]))
+	var used := tgt
+	var first := true
 	for dd in Weapons.pellet_dirs(d, dir, seed, extra):
 		var p := Projectile.new()
 		p.launch(d.id, muzzle, dd, shooter, auth, lag, d.build)
+		p.grip = grip
+		p.target_name = tgt
+		p.shadow = auth and lag > 0.0
 		scene.add_child(p)
+		if first and d.homing > 0.0:
+			var t: Node2D = p.get("_target")
+			used = String(t.name) if t != null and is_instance_valid(t) else ""
+		first = false
+		if p.shadow:
+			Projectile.mirror_count += 1
+			var m := Projectile.new()
+			m.launch(d.id, muzzle, dd, shooter, false, 0.0, d.build)
+			m.grip = grip
+			m.target_name = used
+			scene.add_child(m)
+	return used
 
 ## Kierunek z RPC klienta: skończony i niezerowy (dopiero wtedy `normalized()` daje wektor jednostkowy).
 static func net_dir_ok(v: Vector2) -> bool:
@@ -1223,7 +1269,7 @@ static func net_dir_ok(v: Vector2) -> bool:
 
 ## Serwer: waliduje (liczby, tempo, wylot) i wykonuje strzał; resztę peerów informuje o kosmetyce.
 @rpc("any_peer", "call_remote", "reliable")
-func _fire_request(muzzle: Vector2, dir: Vector2, w: int, seed: int, extra: float, build: int) -> void:
+func _fire_request(muzzle: Vector2, dir: Vector2, w: int, seed: int, extra: float, build: int, tgt := "") -> void:
 	if not NoiseMgr.is_server() or player == null or player.dead:
 		return
 	if multiplayer.get_remote_sender_id() != player.player_id or not Weapons.is_valid(w):
@@ -1254,33 +1300,36 @@ func _fire_request(muzzle: Vector2, dir: Vector2, w: int, seed: int, extra: floa
 		muzzle = expect
 	# kompensacja opóźnienia: serwer sam mierzy RTT strzelca (lag_comp.gd), klient niczego nie deklaruje
 	var lag := LagComp.rewind_for(player.player_id)
-	_server_fire(muzzle, dir.normalized(), w, seed, clampf(extra, 0.0, 12.0), player.player_id, false, lag, d.build)
+	_server_fire(muzzle, dir.normalized(), w, seed, clampf(extra, 0.0, 12.0), player.player_id, false, lag, d.build, _homing_check(d, muzzle, tgt))
 
 ## Autorytatywny strzał (serwer). `own_fx_done` = strzelec (host) już zagrał swoje efekty. `build` = części i typ naboju (Weapons.build_of).
-func _server_fire(muzzle: Vector2, dir: Vector2, w: int, seed: int, extra: float, shooter: int, own_fx_done: bool, lag := 0.0, build := 0) -> void:
+## `tgt` — cel naprowadzania wybrany przez strzelca (zatwierdzony); klienci dostają cel, w który naprawdę leci rakieta serwera.
+func _server_fire(muzzle: Vector2, dir: Vector2, w: int, seed: int, extra: float, shooter: int, own_fx_done: bool, lag := 0.0, build := 0,
+		tgt := "") -> void:
 	var d := Weapons.def_build(w, build)
 	srv_shots += 1
 	Lights.add_flash(muzzle, d.flash_light, player)
+	var used := ""
 	match d.kind:
 		WeaponDef.Kind.RAIL:
 			_server_rail(d, muzzle, dir, shooter, lag)
 		_:
-			_spawn_projectiles(d, muzzle, dir, seed, extra, shooter, true, lag)
+			used = _spawn_projectiles(d, muzzle, dir, seed, extra, shooter, true, lag, tgt)
 	if not own_fx_done:
 		_remote_shot_fx(d, muzzle, dir)
 	if NoiseMgr.has_network():
 		for peer in multiplayer.get_peers():
 			if peer != shooter:
-				_fire_remote.rpc_id(peer, muzzle, dir, w, seed, extra, shooter, d.build)
+				_fire_remote.rpc_id(peer, muzzle, dir, w, seed, extra, shooter, d.build, used)
 
 ## Kosmetyka cudzego strzału u klientów (serwer wywołuje na węźle należącym do KLIENTA).
 @rpc("any_peer", "call_remote", "unreliable")
-func _fire_remote(muzzle: Vector2, dir: Vector2, w: int, seed: int, extra: float, shooter: int, build: int) -> void:
+func _fire_remote(muzzle: Vector2, dir: Vector2, w: int, seed: int, extra: float, shooter: int, build: int, tgt := "") -> void:
 	if NoiseMgr.is_server() or multiplayer.get_remote_sender_id() != 1 or not Weapons.is_valid(w):
 		return
 	var d := Weapons.def_build(w, build)
 	if d.kind != WeaponDef.Kind.RAIL:
-		_spawn_projectiles(d, muzzle, dir, seed, extra, shooter, false)
+		_spawn_projectiles(d, muzzle, dir, seed, extra, shooter, false, 0.0, tgt.substr(0, 64))
 	_remote_shot_fx(d, muzzle, dir)
 
 ## Szyna: trafienie natychmiastowe, przebija wszystkich (i opcjonalnie cienką ścianę).

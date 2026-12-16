@@ -1591,7 +1591,10 @@ func take_hit(info: Dictionary) -> Dictionary:
 	_beh.took_hit(info, dmg)
 	if bool(_def.get("elite", false)):
 		var w_hit := int(info.get("w", -1))
-		_note_elite_dmg(dmg, String(Weapons.base_def(w_hit).key) if Weapons.is_valid(w_hit) else String(info.get("type", "other")))
+		var src_key := String(info.get("src", ""))
+		if src_key == "":
+			src_key = String(Weapons.base_def(w_hit).key) if Weapons.is_valid(w_hit) else String(info.get("type", "other"))
+		_note_elite_dmg(dmg, src_key)
 	_flash = 0.1
 	var hdir: Vector2 = info.get("dir", Vector2.ZERO)
 	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0)        # `dir` biegnie od strzelca do wroga

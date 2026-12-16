@@ -242,7 +242,7 @@ względem tabel powyżej — **wartości z kodu są nadrzędne** (`scripts/weapo
 - **Amunicja:** magazynki i przeładowanie (tryb taktyczny: z nabojem w komorze szybciej), **wspólny zapas drużyny**. Od 1.7.326 (M-83, SPREAD-12):
   krótkie [R] to szybkie przeładowanie — magazynek z resztkami spada na ziemię i trzeba po niego kucnąć; przytrzymane [R] — wolniejsze, resztki zostają
 - **Przebijalność (od 1.7.327):** kula 7,62 przechodzi przez skrzynię albo jedno ciało (słabsza za nim), BZ przez dwa ciała albo stalową beczkę,
-  9×18 i śrut zostają w pierwszym celu; kula od blachy pod ostrym kątem odbija się (rykoszet z połową siły)
+  9×18 i śrut zostają w pierwszym celu; kula od blachy pod ostrym kątem odbija się (rykoszet z połową siły); od 1.7.878 trafia też wroga wtulonego w strzelca (między dłonią a wylotem lufy)
 - **Stan broni (od 1.7.328, ustawienie „Weapon reliability”):** każdy strzał trochę zużywa broń; poniżej 70 % stanu broń palna czasem się zacina
   (niewypał, zacięta łuska, podwójne podanie) — krótkie [R] przeładowuje rączką, P-83 strzela przy drugim pociągnięciu spustu. Brudną broń
   czyści się przy stole konserwacji w kryjówce (od 1.7.347 bez złomu, za to kilka sekund: 1,5 s na każde 10 % zużycia; od 1.7.350 zmęczone sprężyny ograniczają stan po czyszczeniu, a zużyta lufa rozrzuca — obie części wymienia się za złom) albo w misji zestawem do czyszczenia (od 1.7.329: 6 s, +40 %). Brodzenie w wodzie

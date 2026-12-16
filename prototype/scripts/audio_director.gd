@@ -112,6 +112,10 @@ const VOICE := {
 	"land_hard": [40, 2, 100], "dry_fire": [40, 1, 90],
 	"impact_hard": [35, 6, 25], "step_": [30, 6, 0], "ricochet": [30, 3, 60],
 	"whizz": [25, 3, 70], "amb_": [20, 3, 0], "foley_gear": [10, 2, 120], "shell_": [8, 4, 60],
+	# strzał z tłumikiem jak zwykły strzał tej broni; trzask kuli i przelot jak świst; brzęk blachy jak trafienie; deski, woda i odłamki pancerza
+	# z odstępem (śrut trafia kilkoma śrucinami naraz — do 1.7.877 bez wpisu grały one 5–8 głosów jednocześnie)
+	"m83_sup": [60, 8, 0], "p64_sup": [65, 5, 0], "crack": [28, 3, 70], "flyby": [25, 2, 120], "impact_metal": [35, 5, 30],
+	"wood_hit": [35, 4, 30], "step_water": [30, 6, 25], "shell_ricochet": [30, 3, 40],
 	# głosy gatunków: krzyk alarmu i bossowie jak Stalker; zwykli wrogowie niżej, z odstępem — wataha nie robi ściany dźwięku
 	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "rzeznik_roar": [70, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],

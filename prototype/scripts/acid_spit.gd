@@ -36,14 +36,15 @@ func _physics_process(delta: float) -> void:
 		return
 	global_position = to
 	queue_redraw()
-	if NoiseMgr.is_server():
-		for p in get_tree().get_nodes_in_group("players"):
-			if p.dead or p.is_queued_for_deletion():
-				continue
-			if p.hurt_point(global_position).distance_to(global_position) <= HIT_R + 3.0:
+	# trafienie rozstrzyga serwer; kopia u klienta też rozpryskuje się na graczu (bez obrażeń) — do 1.7.877 leciała przez trafionego dalej
+	for p in get_tree().get_nodes_in_group("players"):
+		if p.dead or p.is_queued_for_deletion():
+			continue
+		if p.hurt_point(global_position).distance_to(global_position) <= HIT_R + 3.0:
+			if NoiseMgr.is_server():
 				p.deliver_hit(1, global_position, "acid")
-				_splash()
-				return
+			_splash()
+			return
 
 func _splash() -> void:
 	Vfx.splash(get_parent(), global_position, 0.8, false)

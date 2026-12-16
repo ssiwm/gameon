@@ -73,7 +73,7 @@ static func _table() -> Array:
 			"reload_time": 1.35, "reload_empty_extra": 0.45,
 			"shake": 0.7, "cam_kick": 0.5, "recoil": 2.5, "flash_size": 3.5, "flash_light": 1.3,
 			"tracer_len": 12.0, "casing": 1, "gun_len": 12.0, "gun_row": 0,
-			"sfx": "m83_shot", "sfx_count": 6, "sfx_vol": -7.0,
+			"sfx": "m83_shot", "sfx_count": 6, "sfx_sup": "m83_sup", "sfx_sup_count": 3, "sfx_vol": -7.0,
 		},
 		{
 			"key": "spread12", "mass": 5.2, "name": "SPREAD-12", "slot": Slot.PRIMARY, "kind": Kind.BULLET, "caliber": "12g",
@@ -101,7 +101,7 @@ static func _table() -> Array:
 			"wear": 0.7,
 			"shake": 0.5, "cam_kick": 0.4, "recoil": 2.5, "flash_size": 3.0, "flash_light": 1.2,
 			"tracer_len": 9.0, "casing": 1, "eject_frac": 0.45, "gun_len": 7.0, "gun_row": 2,
-			"sfx": "p64_shot", "sfx_count": 4, "sfx_vol": -8.0,
+			"sfx": "p64_shot", "sfx_count": 4, "sfx_sup": "p64_sup", "sfx_sup_count": 3, "sfx_vol": -8.0,
 		},
 		{
 			"key": "srut8", "mass": 3.5, "name": "PELLET-8", "slot": Slot.PRIMARY, "kind": Kind.BULLET, "caliber": "12g",
@@ -147,7 +147,7 @@ static func _table() -> Array:
 			"auto": false, "cooldown": 1.2, "draw_time": 0.55,
 			"damage": 25.0, "knock": 160.0, "stun": 0.5,
 			"jitter_deg": 0.5, "speed": 368.0, "range_px": 330.0, "gravity": 520.0,      # grawitacja jak granat ręczny i flara (grenade.gd); prędkość tak, by v²/g (kształt łuku) został jak przy 280 / 300
-			"blast_radius": 48.0, "blast_damage": 80.0, "fuse": 1.6, "arm_dist": 80.0,     # zapalnik uzbraja się po ok. 6,5 m lotu (prawdziwy 40 mm: 14–27 m, VOG-25 10–40 m — skrócone do skali ekranu)
+			"blast_radius": 48.0, "blast_damage": 80.0, "arm_dist": 80.0,     # zapalnik uzbraja się po ok. 6,5 m lotu (prawdziwy 40 mm: 14–27 m, VOG-25 10–40 m — skrócone do skali ekranu); bez celu wybucha w powietrzu na końcu zasięgu (projectile.gd `_expire`, ok. 0,9 s lotu) — zapalnik czasowy 1,6 s (do 1.7.877) nigdy nie zdążył zadziałać
 			"n_min": 3.0, "n_max": 3.0, "heat_gain": 0.0,
 			"mag": 6, "reserve_start": 12, "reserve_max": 24, "pickup_rounds": 6,
 			"reload_time": 0.7, "reload_per_round": true, "reload_sfx": "reload_launcher", "reload_sfx_count": 1,

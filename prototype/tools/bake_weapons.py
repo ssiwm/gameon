@@ -101,12 +101,48 @@ def bake_far_family(root: str, near: str, far: str) -> None:
         finalize("%s_%d" % (far, i + 1), far_version(x, i), lufs=lufs, fade_out_ms=300)
 
 
+# ============================================================ STRZAŁ Z TŁUMIKIEM (od 1.7.878)
+# Tłumik na lufie (część `suppressor`: PBS-1 M-83, tłumik P-83) zmieniał do 1.7.877 tylko hałas dla wrogów i błysk — gracz słyszał pełny
+# strzał. Wersja stłumiona pochodzi z bliskiej, którą gra gra (synteza albo nagranie): komory zjadają podmuch, kopnięcie korpusu i górę pasma
+# trzasku wylotowego, zostaje głuche „pff” gazów, szczęk mechanizmu i krótki ogon; dalekiej wersji nie ma (stłumiony strzał nie niesie się
+# po kompleksie). Trzask kuli naddźwiękowej mijającej słuchacza to osobna rodzina (`crack`) — z nabojem PS słychać go mimo tłumika.
+
+SUP_FAMILIES = (("m83_shot", "m83_sup"), ("p64_shot", "p64_sup"))
+SUP_VARIANTS = 3
+SUP_DB = -9.0                     # głośność wersji stłumionej względem zmierzonej bliskiej [LU]
+
+
+def sup_version(x: np.ndarray, i: int, rng: Rng) -> np.ndarray:
+    """Stłumiony strzał z gotowej bliskiej wersji (jedna funkcja dla syntezy i nagrań, jak `far_version`)."""
+    x = d.to_mono(x)
+    n = min(len(x), sec(0.30))
+    x = x[:n]
+    body = d.transient_shape(x, attack_gain_db=-14.0, slow_ms=20.0)      # bez czubka podmuchu
+    body = d.lp(d.filt(body, "hp", 140.0 + 25.0 * i, order=2), 1900.0 - 150.0 * i)
+    gn = ms(60)
+    gas = d.sweep(d.white(gn, rng), "bp", d.glide_exp(2600.0, 900.0, gn, 0.02), q=0.9) * d.env_perc(gn, 0.0008, 0.018)
+    mech = d.mix([(tick(rng, vary(rng, 3400, .1), 2.2, 12.0, 0.002), .8),
+                  (ring(rng, [vary(rng, 2100, .08), vary(rng, 4700, .08)], [.03, .02], dur=.08), .3)])
+    y = d.mix([(body, 1.0), (gas, .5), (mech, .45, rng.uniform(0.010, 0.020))], n)
+    return y * d.env_pts(n, [(0, 1), (n / SR - .08, 1), (n / SR, 0)])
+
+
+def bake_sup_family(root: str, near: str, sup: str) -> None:
+    """Rodzina stłumiona z plików bliskich w `root` (audio/ albo audio_licensed/), SUP_DB ciszej niż bliska."""
+    xs = [d.read_audio(os.path.join(root, bc.REG["%s_%d" % (near, i + 1)][0] + ".wav")) for i in range(SUP_VARIANTS)]
+    lufs = float(np.mean([d.active_lufs(x) for x in xs])) + SUP_DB
+    for i, x in enumerate(xs):
+        finalize("%s_%d" % (sup, i + 1), sup_version(x, i, Rng(0x5A00 + i * 7919 + len(near) * 131)), lufs=lufs)
+
+
 def build_weapons() -> None:
     group("sfx/weapons")
     _build_core_weapons()
     build_weapons_ext()
     for near, far in FAR_FAMILIES:
         bake_far_family(bc.AUDIO, near, far)
+    for near, sup in SUP_FAMILIES:
+        bake_sup_family(bc.AUDIO, near, sup)
     bake_hybrid.weapons()                                   # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
 
 
@@ -237,6 +273,44 @@ def _build_core_weapons() -> None:
         th = (np.linspace(pa, pb, n) + 1.0) * np.pi / 4.0
         x = np.stack([zip_ * np.cos(th), zip_ * np.sin(th)])
         finalize("whizz_%d" % (i + 1), x, peak=-2.0)
+
+    # Trzask kuli naddźwiękowej mijającej ucho (od 1.7.878): fala N (skok ciśnienia, liniowy spadek, skok z powrotem) ok. 0,3–0,5 ms,
+    # krótki jasny „snap” i odbicie od ziemi. Gra razem ze świstem kul ≥ prędkości dźwięku (projectile.gd `_pass_sound`); poddźwiękowe (P-83,
+    # nabój US) go nie mają — tak jak obiecuje opis amunicji.
+    for i in range(3):
+        r = Rng(0x6200 + i * 7717)
+        n = ms(160)
+        nl_ = max(8, ms(vary(r, 0.42, .2)))
+        nw = np.zeros(n)
+        nw[:nl_] = np.linspace(1.0, -1.0, nl_)
+        nw = d.lp(nw, 9000.0)
+        snap = d.filt(d.white(ms(6), r), "hp", 3000.0, order=2) * d.env_perc(ms(6), .00005, .0012) * .6
+        x = d.mix([(nw, 1.0), (snap, 1.0), (d.lp(nw, 3500.0) * .4, 1.0, vary(r, .004, .3))], n)
+        finalize("crack_%d" % (i + 1), d.reverb(x, ir("room"), wet=.22), peak=-1.5, fade_in_ms=0.0)
+
+    # Przelot wolnego pocisku (bełt, granat 40 mm) koło głowy (od 1.7.878): szum powietrza niżej i dłużej niż świst kuli, z lekkim
+    # spadkiem wysokości (Doppler) i wypaloną panoramą jak `whizz` — gra wybiera wariant wg kierunku lotu (projectile.gd `pass_key`):
+    # 1 z lewej w prawo, 2 odwrotnie.
+    for i, (pa, pb) in enumerate(((-.85, .85), (.85, -.85))):
+        r = Rng(0x6300 + i * 6007)
+        n = ms(420)
+        fz = d.env_pts(n, [(0, 1500), (.16, 1100), (.24, 700), (.42, 380)])
+        z = d.sweep(d.colored(n, r, .5), "bp", fz, q=.9)
+        z = z + .35 * d.sweep(d.colored(n, r, .9), "lp", fz * .6, q=.7)
+        w = z * d.env_pts(n, [(0, 0), (.14, .7), (.2, 1.0), (.27, .5), (.42, 0)]) ** 1.3
+        th = (np.linspace(pa, pb, n) + 1.0) * np.pi / 4.0
+        finalize("flyby_%d" % (i + 1), np.stack([w * np.cos(th), w * np.sin(th)]), lufs=-17.0)
+
+    # Kula w blachę (od 1.7.878; kafle „metal”, Vfx.impact): ostry klik, jasny niesharmoniczny dźwięk cienkiej blachy i krótki „bong” —
+    # bez świstu rykoszetu, który do 1.7.877 grał przy każdym trafieniu w metal; prawdziwe odbicie ma własny dźwięk (projectile.gd `_ricochet`).
+    for i in range(3):
+        r = Rng(0x7300 + i * 5303)
+        n = ms(320)
+        hit = tick(r, vary(r, 5200, .1), 1.0, 10, .0015) * 1.2
+        plate = ring(r, [vary(r, f, .08) for f in (1150, 2650, 4300, 6900)], [.22, .16, .11, .07], [1.0, .7, .5, .3], dur=.3) * .5
+        bong = thump(.12, vary(r, 420, .12), 300, .02, .045) * .45
+        x = d.mix([(hit, 1.0), (plate, 1.0, .0008), (bong, 1.0)], n)
+        finalize("impact_metal_%d" % (i + 1), d.reverb(x, ir("close"), wet=.16), lufs=-22.0)
 
     # Uderzenie pocisku w twardą powierzchnię: tarcie/odłamki + ton materiału
     for i in range(3):
@@ -384,6 +458,17 @@ def build_weapons_ext() -> None:
     spit = d.circ_filter(d.white(n, r), lambda z: d.hp(z, 3500.0)) * (np.maximum(0, np.sin(TAU * 7.0 * t + 1.0)) ** 8) * .5
     x = (hum * amod + whine + spit)
     finalize("lr7_beam_loop", x, loop=True, lufs=-20.0)
+
+    # FALCON-6 (od 1.7.878): silnik mikrorakiety w locie — syk dyszy, niski szum spalania i trzask paliwa; pętla przypięta do pocisku
+    # (projectile.gd, Audio.start_loop_at), więc panorama i odległość idą za rakietą. Modulacje w całkowitej liczbie cykli na pętlę.
+    asset("rocket_loop", "sfx/weapons/rocket_loop", loop=True)
+    n = sec(2.0)
+    t = np.arange(n) / SR
+    r = Rng(0x3420)
+    hiss = d.circ_filter(d.white(n, r), lambda z: d.bp(z, 3200.0, .7)) * (.8 + .2 * np.sin(TAU * 9.0 * t))          # 18 cykli
+    roar = d.circ_filter(d.colored(n, r, .8), lambda z: d.lp(z, 420.0)) * 1.1
+    crackle = d.circ_filter(d.white(n, r), lambda z: d.hp(z, 4500.0)) * (np.maximum(0, np.sin(TAU * 23.0 * t + .7)) ** 14) * .9   # 46 cykli
+    finalize("rocket_loop", d.mix([(hiss, 1.0), (roar, .7), (crackle, .6)], n), loop=True, lufs=-20.0)
 
     # HKM-9: zapłon „whump” i pętla płomienia (szum szerokopasmowy z trzepotem)
     r = Rng(0x3010)

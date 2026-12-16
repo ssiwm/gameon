@@ -147,6 +147,18 @@
   "sfx/world/collapse",
   0
  ],
+ "crack_1": [
+  "sfx/weapons/crack_1",
+  0
+ ],
+ "crack_2": [
+  "sfx/weapons/crack_2",
+  0
+ ],
+ "crack_3": [
+  "sfx/weapons/crack_3",
+  0
+ ],
  "cue_elite": [
   "music/cue_elite",
   0
@@ -267,6 +279,14 @@
   "sfx/world/flare_loop",
   1
  ],
+ "flyby_1": [
+  "sfx/weapons/flyby_1",
+  0
+ ],
+ "flyby_2": [
+  "sfx/weapons/flyby_2",
+  0
+ ],
  "foley_gear_1": [
   "sfx/weapons/foley_gear_1",
   0
@@ -385,6 +405,18 @@
  ],
  "impact_hard_3": [
   "sfx/weapons/impact_hard_3",
+  0
+ ],
+ "impact_metal_1": [
+  "sfx/weapons/impact_metal_1",
+  0
+ ],
+ "impact_metal_2": [
+  "sfx/weapons/impact_metal_2",
+  0
+ ],
+ "impact_metal_3": [
+  "sfx/weapons/impact_metal_3",
   0
  ],
  "item_pickup": [
@@ -513,6 +545,18 @@
  ],
  "m83_shot_6": [
   "sfx/weapons/m83_shot_6",
+  0
+ ],
+ "m83_sup_1": [
+  "sfx/weapons/m83_sup_1",
+  0
+ ],
+ "m83_sup_2": [
+  "sfx/weapons/m83_sup_2",
+  0
+ ],
+ "m83_sup_3": [
+  "sfx/weapons/m83_sup_3",
   0
  ],
  "maczeta_1": [
@@ -751,6 +795,18 @@
   "sfx/weapons/p64_shot_4",
   0
  ],
+ "p64_sup_1": [
+  "sfx/weapons/p64_sup_1",
+  0
+ ],
+ "p64_sup_2": [
+  "sfx/weapons/p64_sup_2",
+  0
+ ],
+ "p64_sup_3": [
+  "sfx/weapons/p64_sup_3",
+  0
+ ],
  "pin_punch_1": [
   "sfx/world/pin_punch_1",
   0
@@ -934,6 +990,10 @@
  "ricochet_2": [
   "sfx/weapons/ricochet_2",
   0
+ ],
+ "rocket_loop": [
+  "sfx/weapons/rocket_loop",
+  1
  ],
  "rzeznik_roar_1": [
   "sfx/enemies/rzeznik_roar_1",

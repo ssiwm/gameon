@@ -73,9 +73,16 @@ static func apply(target: Node, info: Dictionary) -> Dictionary:
 		# historia broni (GUNSMITH_PLAN §7.4): boss = 2, elita = 1 — nacięcie na kolbie broni strzelca
 		res["rank"] = 2 if target.is_in_group("boss") else (1 if EnemyDefs.is_elite(String(target.get("kind")) if target.get("kind") != null else "") else 0)
 	if bool(res["hit"]):
-		var w := int(info.get("w", -1))
-		SessionLog.note_damage(int(info.get("shooter", -1)), String(Weapons.base_def(w).key) if Weapons.is_valid(w) else "other", float(res["dealt"]), bool(res["killed"]))
+		SessionLog.note_damage(int(info.get("shooter", -1)), source_key(info), float(res["dealt"]), bool(res["killed"]))
 	return res
+
+## Klucz źródła obrażeń do dziennika sesji i statystyk elit: `src` (granat ręczny „frag”), inaczej klucz broni, inaczej „other”.
+static func source_key(info: Dictionary) -> String:
+	var src := String(info.get("src", ""))
+	if src != "":
+		return src
+	var w := int(info.get("w", -1))
+	return String(Weapons.base_def(w).key) if Weapons.is_valid(w) else "other"
 
 ## Linka SINEW-6: kreska od trafionego wroga do strzelca (u wszystkich peerów) przez chwilę.
 static func _tether_fx(target: Node, info: Dictionary) -> void:
@@ -281,7 +288,7 @@ static func in_cone(tree: SceneTree, space: PhysicsDirectSpaceState2D, origin: V
 ## Ściana (warstwa świata) zasłania przed wybuchem wrogów i graczy — jak przed ciosem i płomieniem (`in_cone`);
 ## zamurowane przejścia (`breakables`) są same przeszkodą i obrywają bez sprawdzania linii.
 static func explode(tree: SceneTree, pos: Vector2, radius: float, damage: float, shooter: int, w: int,
-		silent_for_noise := false, demolition := false) -> void:
+		silent_for_noise := false, demolition := false, src := "") -> void:
 	if not NoiseMgr.is_server():
 		return
 	if not silent_for_noise:
@@ -305,6 +312,8 @@ static func explode(tree: SceneTree, pos: Vector2, radius: float, damage: float,
 		var away := (c - pos)
 		away = away.normalized() if away.length() > 0.5 else Vector2.UP
 		var info := make_info(w, damage * f, c, away, shooter, "blast")
+		if src != "":
+			info["src"] = src                                     # źródło w dzienniku: granat ręczny pożycza odrzut WRATH-4, nie jego statystyki
 		info["knock"] = d.knock * f
 		info["stun"] = d.stun * f
 		info["heavy"] = true
