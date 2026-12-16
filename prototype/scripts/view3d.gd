@@ -242,6 +242,10 @@ var _enemies := {}                       ## id węzła wroga 2D → [węzeł, En
 var _enemy_scan := true                  ## trzeba przejrzeć grupy wrogów (`_on_node_added`, model czekający na kolejkę, zapas co ENEMY_RESCAN_EVERY)
 var _no_model := {}                      ## id węzłów z grup wrogów bez modelu (rekwizyty w „enemies”) — przegląd ich pomija
 var _probe_q := PhysicsRayQueryParameters2D.new()   ## jedno zapytanie promienia dla podpór stóp wrogów (bez nowego obiektu na każdą stopę)
+## Zwłoki spadają na grunt (enemy3d.gd CORPSE_G): w chwili śmierci promień spod stóp w dół, w masce ruchu wroga (bryły, kładki, skrzynie)
+## bez muru ognia; zaczęty w bryle trafia od razu (spadania brak). Bez gruntu w zasięgu — spada CORPSE_DROP_MAX_PX i znika w przepaści.
+const CORPSE_DROP_MAX_PX := 400.0
+const CORPSE_DROP_MIN_PX := 1.5          ## px: krótsza droga to stanie na gruncie (zaokrąglenia pozycji, pochyłość)
 var _estate := {}                        ## id węzła wroga 2D → stan do wykrywania zdarzeń (żyje, błysk trafienia, zapowiedź ataku)
 var _fog_dens := 1.0                     ## gęstość bryły mgły względem bazowej (`_sync_weather`): MGŁA podnosi ją do ok. 10×
 var fog_sym := 1                         ## bryła symetryczna kamery świata (`_sync_camera`): 0 — nigdy (dawny „shift”), 1 — w gęstej mgle, 2 — zawsze (pomiary)
@@ -1779,6 +1783,32 @@ const CLASH_NEAR_PX := 14.0               ## px do ciała gracza, od których tw
 const CLASH_DEEP_PX := 6.0                ## …i px zachodzenia, przy których jest już w głębi
 const CLASH_BACK_Z := -0.45               ## m: pół szerokości Łupacza i gracza
 
+## m spadania zwłok spod stóp `at` (px świata 2D) do gruntu, którego trzyma się wróg `src` (CORPSE_DROP_MAX_PX bez gruntu; 0 — stoi).
+## Promienie spod środka i obu krańców kształtu ruchu (`CollisionShape2D`, 1 px od boków): najbliższy grunt pod ciałem podpiera zwłoki,
+## więc wróg na krawędzi kładki albo stopnia, z kształtem jeszcze na niej, nie zsuwa się w dół w ścianę stopnia.
+## Raz na śmierć, więc zapytanie bez wspólnego obiektu (test_enemy_motion.gd woła bez widoku 3D).
+static func corpse_drop(src: Node2D, at: Vector2) -> float:
+	var co := src as CollisionObject2D
+	if co == null or not co.is_inside_tree():
+		return 0.0
+	var half := 0.0
+	var cs := co.get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if cs != null and cs.shape is RectangleShape2D:
+		half = maxf((cs.shape as RectangleShape2D).size.x * 0.5 * absf(cs.global_scale.x) - 1.0, 0.0)
+	var space := co.get_world_2d().direct_space_state
+	var px := CORPSE_DROP_MAX_PX
+	for dx in [0.0, -half, half]:
+		var foot := at + Vector2(dx, 0.0)
+		var q := PhysicsRayQueryParameters2D.create(foot + Vector2(0.0, -6.0), foot + Vector2(0.0, CORPSE_DROP_MAX_PX),
+				co.collision_mask & ~(1 << 9), [co.get_rid()])        # bez muru ognia (enemy.gd FIRE_BIT 10): ogień nie podtrzymuje zwłok
+		q.hit_from_inside = true                                     # zaczęty w bryle: trafia od razu, zwłoki nie spadają
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			px = minf(px, float((hit["position"] as Vector2).y) - at.y)
+		if half == 0.0:
+			break
+	return px * Level3D.PX if px > CORPSE_DROP_MIN_PX else 0.0
+
 static func clash_z(gap: float) -> float:
 	if gap >= CLASH_NEAR_PX:
 		return ENEMY_Z
@@ -1879,7 +1909,8 @@ func _sync_enemies(delta: float) -> void:
 		var alive: bool = bool(info["alive"])
 		var winding: bool = bool(info["winding"])
 		if bool(st["alive"]) and not alive:
-			e.call("die", float(info.get("hit_from", 0)))                     # upadek od strony zabójczego trafienia (enemy3d.gd `die`)
+			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
+			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, body.global_position if body != null else src.global_position), float(st["vy"]))
 		elif not bool(st["alive"]) and alive:
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
@@ -1933,7 +1964,7 @@ func _sync_enemies(delta: float) -> void:
 		# kontakt z graczem (`clash_gap`, enemy_mole.gd): modele wrogów stoją 0,3 m przed płaszczyzną gry i z bliska łapa mijała nogę gracza.
 		# Twardy wróg wchodzi w jego płaszczyznę, a gdy gracz przeciska się obok — ustępuje w głąb (gracz rysuje się zawsze przed wrogami)
 		st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
-		var desired := pos + Vector3(0.0, -float(st["wade"]), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi
+		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
 		# Serwer po trafieniu natychmiast odsuwa Stalkera. Model najpierw pokazuje kontakt,
 		# potem płynnie odtwarza cofnięcie; klienci już interpolują pozycję symulacji.
 		if String(info["kind"]) == "stalker" and NoiseMgr.is_server() and String(e.get("_clip")) == "attack" and e.position.distance_to(desired) < 4.0:

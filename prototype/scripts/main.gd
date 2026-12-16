@@ -640,8 +640,10 @@ func _result_net_step() -> void:
 		mission.result_levels.size(), str(mission.result_info.get("gain", "-")), str(rs != null and rs.visible)])
 
 ## Test sieci pracy przy stanowisku (--stationnet=N, tools/test_net_session.sh, WORKSHOP_IMMERSION_PLAN.md R2): po N s host otwiera kartę
-## ławy, klient — prasy (każdy przy swoim stole); po 2 s obie strony wypisują `station` kolegi i czy kolega stoi przy swoim stole;
-## klient zagrywa dźwięk stanowiska (RPC) i zamyka kartę — host wypisuje, gdzie zagrał dźwięk klienta i jego `station` po zamknięciu.
+## ławy, klient — prasy (każdy przy swoim stole); obie strony czekają (`_station_net_mate`), aż zobaczą kolegę przy jego stole, i wypisują
+## jego `station` i czy stoi przy blacie. Klient po 1,5 s zagrywa dźwięk stanowiska (RPC) i zamyka kartę — host czeka na puste `station`
+## i wypisuje, gdzie zagrał dźwięk klienta. Czekanie zamiast stałych przerw: procesy testu wczytują się w różnym tempie, a przy hoście
+## wolniejszym o 0,3 s klient zamykał kartę, zanim host spojrzał (CI #1042).
 ## Wydatki drużyny (STATION_UX_PLAN.md S2, D8a): klient zamawia partię w prasie za złom drużyny (host ma złom od startu, `_station_net_bank`)
 ## — host wypisuje wpis z dziennika o wydatku P2, klient — ile ma własnych wpisów (ma być 0) i czy zamówienie doszło.
 func _station_net_step() -> void:
@@ -657,16 +659,31 @@ func _station_net_step() -> void:
 	me.global_position = st.global_position + Vector2(0.0, -2.0)
 	await get_tree().physics_frame
 	ui.open(mode)
-	await get_tree().create_timer(2.0).timeout
+	await get_tree().create_timer(1.0 if multiplayer.is_server() else 2.0).timeout
 	var other: Node2D = null
-	for c in _players.get_children():
-		if not c.is_bot and c != me:
-			other = c
-	var ows: Node2D = other.work_station() if other != null else null
+	var at_table := false
+	var waited := 0.0
+	while true:                                                 # kolega przy swoim stole (po replikacji) albo 8 s
+		other = _station_net_mate(me)
+		var ows: Node2D = other.work_station() if other != null else null
+		at_table = ows != null and absf(other.global_position.x - float(ows.work_x(other))) < 3.0
+		if (at_table and String(other.station) == ("press" if multiplayer.is_server() else "bench")) or waited >= 8.0:
+			break
+		await get_tree().create_timer(0.1).timeout
+		if not is_inside_tree():
+			return
+		waited += 0.1
 	print("[STATION-NET] %s sees %s at_table=%s" % ["host" if multiplayer.is_server() else "client", String(other.station) if other != null else "-",
-		str(ows != null and absf(other.global_position.x - float(ows.work_x(other))) < 3.0)])
+		str(at_table)])
 	if multiplayer.is_server():
-		await get_tree().create_timer(2.0).timeout
+		waited = 0.0
+		while is_instance_valid(other) and String(other.station) != "" and waited < 8.0:      # klient zamyka kartę po swoim wydruku
+			await get_tree().create_timer(0.1).timeout
+			if not is_inside_tree():
+				return
+			waited += 0.1
+		if not is_instance_valid(other):
+			other = null
 		var snd: Vector2 = other.last_station_sound if other != null else Vector2.INF
 		var press: Node2D = get_tree().get_first_node_in_group("press_bench") as Node2D
 		print("[STATION-NET] host after_close=%s sound_at_press=%s" % [String(other.station) if other != null else "-",
@@ -675,6 +692,9 @@ func _station_net_step() -> void:
 		var spent: Array = Msg.journal.filter(func(e: Dictionary) -> bool: return String(e["text"]).begins_with("P2 · ") and String(e["text"]).contains("−"))
 		print("[STATION-NET] host spent=%s" % (String(spent.back()["text"]) if not spent.is_empty() else "-"))
 	else:
+		await get_tree().create_timer(1.5).timeout          # host ogląda nas przy prasie, zanim zamkniemy kartę
+		if not is_inside_tree() or not is_instance_valid(me):
+			return
 		me.station_sound("reload_shell", 3, -6.0)
 		Scrap.request_order("ammo_slug")
 		await get_tree().create_timer(0.3).timeout
@@ -682,6 +702,13 @@ func _station_net_step() -> void:
 		await get_tree().create_timer(1.0).timeout
 		var own: Array = Msg.journal.filter(func(e: Dictionary) -> bool: return String(e["text"]).contains(" · −"))
 		print("[STATION-NET] client own_spent=%d orders=%d" % [own.size(), Scrap.orders.size()])
+
+## Drugi człowiek w sesji testu --stationnet (bez bota) albo null.
+func _station_net_mate(me: Node2D) -> Node2D:
+	for c in _players.get_children():
+		if not c.is_bot and c != me:
+			return c
+	return null
 
 ## Host testu --stationnet: złom drużyny na zamówienie klienta i pusty zapas kul, zanim ktokolwiek dołączy (zapis headless się nie wczytuje).
 func _station_net_bank() -> void:
