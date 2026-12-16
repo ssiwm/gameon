@@ -141,5 +141,25 @@ Zmiana dotyczy wyłącznie obrazu. Serwer i symulacja 2D nie widzą ciała 3D, a
   własnego skrętu względem goleni celuje w cząstkę palców (z zapasem `RAG_ANKLE_SLACK` 10° na różnicę miar).
 - Wynik (`test_knee_hinge.gd`, `test_player_ragdoll.gd` (12)): we wszystkich stanach bez przeprostu, wygięcie w bok ≤ 0,7°, skręt kolana ≤ 0,7°,
   stopa ≤ 25° (ragdoll ≤ 35°). Koszt uśpionego ciała bez zmian (ok. +0,03 ms ponad klip).
-- Do rozważenia osobno: poprawka „stopy płasko” mogłaby przenosić tylko pochylenie stopy, bez skrętu wokół pionu — wtedy prawa stopa w klipach
-  nie byłaby skręcona i granica `ANKLE_TWIST` pracowałaby rzadziej.
+- Prawa stopa w klipach skręcona przez poprawkę „stopy płasko” — naprawione w 1.7.877 (niżej).
+
+## Stan 1.7.877 — stopy bez skrętu z postoju
+
+- Poprawka „stopy płasko” (`char_clips.gd` `_flat_ref`) przenosiła stopy względem pełnego obrotu z 1. klatki postoju źródła. W tej klatce
+  biodra są obrócone o 13°, stopy o 26–28°, a palce do 44° wokół pionu, wszystko w tę samą stronę: każdy klip dostawał ten skręt — lewa stopa
+  na zewnątrz, prawa do środka. Na surowym klipie (bez IK): w biegu i kucaniu prawa stopa 29–51° do środka względem przodu zgiętego kolana,
+  lewa do 25° na zewnątrz, różnica stron 51–71°.
+- Teraz z obrotu spoczynek → postój zostaje samo pochylenie (rozkład swing–twist wokół pionu, `CharClips.yaw_part`): przód–tył ok. 23°,
+  na boki ok. 6°. Stopy w postoju dalej płasko (do 2,8° od spoczynku modelu), kierunek stopy daje klip: w biegu 6–17° do środka, w kucaniu
+  24–29°, w marszu w kucki do 6°, różnica stron do 6°.
+- Odrzucone: poprawka liczona względem goleni (twist wokół osi goleni albo samo zgięcie w kostce) — podnosiła palce w postoju o 10–20°;
+  obrót kości goleni w danych mocapu jest dowolny (goleń to walec), więc miara „stopa względem kości goleni” sama w sobie myli.
+- W grze (po `_align_knees`, model męski i kobiecy, 10 stanów): prawa stopa na granicy `ANKLE_TWIST` w 12% klatek zamiast 39%, średni
+  skręt stopy 12,6° zamiast 16,6° (lewa 13,8° zamiast 16,5°; na granicy dalej 20% — w reanimacji i kucaniu mężczyzny lewa stopa klipu
+  patrzy do środka, a stary skręt maskował to przypadkiem).
+- Te same klipy grają wrogowie z biblioteki UAL (zestawy `zombie`, `human`, `mimic`). Poślizg stóp w podporze bez zmian poza Kapłanem: inna
+  poza palców obniżyła kotwicę prawej stopy o 0,3 mm, a pod koniec podpory kotwica wymagała obniżenia bioder o 0,0301 m przy progu
+  `LOCK_SINK` 0,03 — puszczała klatkę przed oderwaniem i stopa przeskakiwała 0,15 m po ziemi (`test_enemy_motion.gd` „kaplan foot does not
+  slide”). Próg 0,035; jego zadaniem jest przysiad 0,6 m przy ruszaniu z postoju. Samo przeskoczenie stopy przy oderwaniu (krok klipu Kapłana
+  krótszy niż droga ciała, ok. 0,2 m w jednej klatce, w powietrzu) było już wcześniej i zostaje.
+- Test: `test_knee_hinge.gd` (5)–(7).

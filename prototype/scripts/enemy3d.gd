@@ -1400,7 +1400,9 @@ const HIT_SPRING_KINDS := ["wolek", "skoczek", "zerca", "slepiec", "podsluchacz"
 ## Szczyt pojedynczego trafienia (× `clip_amp`): tułów (°, od źródła), ugięcie (m), ręce (m, dłonie odrzucone od źródła i w górę), biodra (m, od źródła)
 const HIT_REACT := Vector4(13.0, 0.04, 0.15, 0.035)
 const HIT_MAX := Vector4(22.0, 0.09, 0.26, 0.06)    ## limity serii trafień
-const LOCK_SINK := 0.03                          ## m modelu: najwięcej, o ile kotwica stopy może obniżyć biodra ponad wolną stopę (`_apply_biped`)
+const LOCK_SINK := 0.035                         ## m modelu: najwięcej, o ile kotwica stopy może obniżyć biodra ponad wolną stopę (`_apply_biped`);
+                                                 ## przy 0,03 prawa stopa Kapłana pod koniec podpory wymagała 0,0301 — kotwica puszczała klatkę przed
+                                                 ## oderwaniem i łapała stopę klipu 0,15 m dalej, po ziemi (1.7.877)
 const HIP_RISE := 1.0                            ## m modelu/s: biodra wracają z obniżenia do zasięgu nóg płynnie (zerwana kotwica — bez podskoku)
 var _hip_lower := 0.0
 var _pose_dt := 1.0 / 60.0
