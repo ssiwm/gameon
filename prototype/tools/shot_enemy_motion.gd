@@ -162,8 +162,8 @@ func _process(_dt: float) -> bool:
 		if kind == "vein" and time >= 0.8 and time < 2.8: anim = "spit"
 		if kind == "leech" and time >= 0.8 and time < 2.8: anim = "strike"
 		if kind == "nest": anim = "open" if time >= 0.8 and time < 2.8 else "idle"
-		if frame == 306: e.die(death_hit * (-1.0 if flip else 1.0))
-		if time >= 5.1: anim = "death"
+		if frame == 306 and kind != "stalker": e.die(death_hit * (-1.0 if flip else 1.0))
+		if time >= 5.1: anim = "idle" if kind == "stalker" else "death"
 		e.pose(1.0 / 60.0, anim, flip, Color.WHITE, fposmod(frame / 10.0, 6.0), 6, true, vy, 0, false, speed)
 		var h: float = cell[4]
 		var offset := e.position

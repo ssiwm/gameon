@@ -1,0 +1,385 @@
+extends SceneTree
+## godot --headless --path prototype -s tools/test_enemy_ragdoll.gd [-- --verbose]
+## Pełny ragdoll zwłok (enemy_ragdoll.gd, ENEMY_DEATH_PLAN.md D8–D9): budowa ciała 14 gatunków bez Stalkera, fizyka tułowia i kończyn,
+## ściana za plecami i przed twarzą (lita kolumna kafli — z kolizjami skóra zostaje przed licem, bez nich wchodzi w mur), stos
+## dwóch zwłok, pomost od góry, upadek z krawędzi pomostu i stopnia, uśpienie i zastygnięcie, reset po `revive`, wirtualne kości
+## organizmów i koszt klatki.
+const Enemy := preload("res://scripts/enemy3d.gd")
+const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
+const PX := 1.8 / 22.0
+const DT := 1.0 / 60.0
+const WALL_TOL := 0.10          ## m: skóra najwyżej tyle za licem ściany (kule cząstek przybliżają ciało)
+const PILE_TOL := 0.035         ## m: nakładanie kul cząstek dwóch zwłok
+const EDGE_TOL := 0.05          ## m: skóra najwyżej tyle pod podporą przy krawędzi (pomost, stopień, dolny grunt)
+const EDGE_LIE := 1.0           ## m: środek tułowia zwłok na dolnym gruncie najwyżej tyle nad nim
+const EDGE_KINDS := ["kaplan", "slepiec", "wolek", "rzeznik", "podsluchacz", "mimik", "zerca"]
+var failures := 0
+var verbose := false
+
+func check(ok: bool, label: String) -> void:
+	if not ok:
+		failures += 1
+		print("FAIL ", label)
+
+func _initialize() -> void:
+	verbose = "--verbose" in OS.get_cmdline_user_args()
+	call_deferred("_run")
+
+## Uskok: grunt układu (y = 0) jako pomost (płyta 0,24 kafla) albo stopień (bryła), za kolumną `edge_c` w stronę `dir` powietrze
+## do gruntu `drop` kafli niżej.
+class Ledge:
+	var edge_c := 0
+	var dir := 1
+	var drop := 4
+	var solid := false
+
+	func shape(c: int, r: int) -> float:
+		if r >= drop:
+			return 1.0
+		if (c - edge_c) * dir >= 0:
+			return 0.0
+		if solid:
+			return 1.0 if r >= 0 else 0.0
+		return 0.24 if r == 0 else 0.0
+
+## Mapa testowa: grunt w wierszach ≥ 0 (wierzch y = 0), lita kolumna kafli od `wall_c` w stronę `wall_dir`, pomost w `deck`.
+class Grid:
+	var wall_c := 1 << 20
+	var wall_dir := 0
+	var deck := Vector2i(1 << 20, 0)
+
+	func shape(c: int, r: int) -> float:
+		if r >= 0:
+			return 1.0
+		if wall_dir != 0 and r >= -12 and (c - wall_c) * wall_dir >= 0:
+			return 1.0
+		if Vector2i(c, r) == deck or Vector2i(c - 1, r) == deck:
+			return 0.24
+		return 0.0
+
+func _spawn(kind: String, x: float, space: Ragdoll.Space, z := 0.0) -> Enemy:
+	var e := Enemy.new()
+	root.add_child(e)
+	e.life_seed = 11
+	e.setup(kind)
+	e.position = Vector3(x, 0.0, z)
+	e.rag_space = space
+	e.corpse_hold = 30.0                 # jak widok dla widocznych zwłok: leżą, póki test nie skończy
+	for f in 12:
+		e.pose(DT, "idle", false, Color.WHITE)
+	return e
+
+## Zasięg skóry stojącego wroga od osi ciała w stronę `dir` (m).
+func _reach(e: Enemy, dir: int) -> float:
+	var far := 0.0
+	var poses := {}
+	var tr := e._sk.global_transform
+	for sample in e._hull:
+		far = maxf(far, ((tr * e._hull_point(sample, poses)).x - e.position.x) * dir)
+	return far
+
+func _run_death(e: Enemy, seconds: float) -> void:
+	for f in int(seconds / DT):
+		e.pose(DT, "death", false, Color.WHITE)
+		if e._death_rest:
+			break
+
+## Najgłębsze wejście skóry w ścianę (m): lico w x = `face`, mur w stronę `dir`, ponad gruntem.
+var deepest_bone := ""
+func _skin_in_wall(e: Enemy, face: float, dir: int) -> float:
+	var deepest := 0.0
+	var poses := {}
+	var tr := e._sk.global_transform
+	var owners := e._hull_owner_map()
+	for sample in e._hull:
+		var p: Vector3 = tr * e._hull_point(sample, poses)
+		if p.y > 0.02 and (p.x - face) * dir > deepest:
+			deepest = (p.x - face) * dir
+			if verbose:
+				deepest_bone = "%s@%.2fs" % [e._sk.get_bone_name(e._hull_main(sample, owners)), e._dead_t]
+	return deepest
+
+func _run() -> void:
+	var costs := {}
+	for kind in Enemy.SPEC:
+		if kind == "corpse":
+			continue
+		var e := _spawn(kind, 0.0, null)
+		e.die(1.0)
+		if kind == "stalker":
+			check(e._ragdoll == null and not e._dead, "Stalker")
+			e.free()
+			continue
+		var soft: bool = Enemy.SPEC[kind].has("deform")
+		var rag: Ragdoll = e._ragdoll
+		if soft:
+			check(rag != null and rag.soft_chain() != null, kind + " soft chain")
+			var driven := false
+			for f in 80:
+				e.pose(DT, "death", false, Color.WHITE)
+				var tip: Vector3 = e._mats[0].get_shader_parameter("rag_tip")
+				driven = driven or tip.length_squared() > 0.000001
+			check(driven, kind + " shader driven by physics")
+			e.revive()
+			e.pose(DT, "idle", false, Color.WHITE)
+			check(e._ragdoll == null and e._mats[0].get_shader_parameter("rag_tip") == Vector3.ZERO, kind + " shader reset")
+			e.free()
+			continue
+		check(rag != null and rag.valid(), kind + " full body")
+		if rag == null:
+			e.free()
+			continue
+		var torso := rag.rigid.size()
+		check(torso >= 7 and rag.links.size() >= 9, kind + " topology torso=%d links=%d" % [torso, rag.links.size()])
+		# Kość obracana przez łańcuch nie może nieść w poddrzewie stawu tułowia (inaczej ramię ciągnęłoby głowę).
+		var anchors := {}
+		for i in rag.rigid:
+			anchors[rag.bones[i]] = true
+		for i in rag.links:
+			var bone: int = rag.bones[rag.parent[i]]
+			for b in e._sk.get_bone_count():
+				var up := e._sk.get_bone_parent(b)
+				while up >= 0 and up != bone:
+					up = e._sk.get_bone_parent(up)
+				if up == bone and anchors.has(b):
+					check(false, kind + " chain bone %s carries torso joint %s" % [e._sk.get_bone_name(bone), e._sk.get_bone_name(b)])
+		var driven := false
+		var moved := false
+		var valid := true
+		var stretch := 0.0
+		var t0 := Time.get_ticks_usec()
+		var frames := 0
+		for f in 150:
+			var dt := 1.0 / 30.0 if f % 2 == 0 else 1.0 / 120.0
+			e.pose(dt, "death", false, Color.WHITE)
+			frames += 1
+			if e._death_rest:
+				break
+			if e._dead_t > 0.32:
+				for i in rag.joints.size():
+					driven = driven or e._sk.get_bone_pose_rotation(rag.joints[i]).angle_to(rag.rest_rotations[i]) > 0.02
+				moved = moved or rag.torso.origin.length() > 0.01 or rag.torso.basis.get_rotation_quaternion().angle_to(Quaternion.IDENTITY) > 0.02
+			for i in rag.pos.size():
+				valid = valid and rag.pos[i].is_finite() and rag.vel[i].is_finite()
+			for i in rag.links:
+				var p := rag.parent[i]
+				var rest: float = rag._goal_prev[i].distance_to(rag._goal_prev[p])
+				stretch = maxf(stretch, absf(rag.pos[i].distance_to(rag.pos[p]) - rest))
+		costs[kind] = float(Time.get_ticks_usec() - t0) / 1000.0 / maxf(frames, 1)
+		print("%s torso=%d links=%d stretch=%.3f rest=%s t=%.2f cost=%.2f ms" % [kind, torso, rag.links.size(), stretch, e._death_rest, e._dead_t, costs[kind]])
+		if verbose:
+			var radii := []
+			for i in rag.bones.size():
+				radii.append("%s %.2f" % [e._sk.get_bone_name(rag.bones[i]).trim_prefix("mixamorig_").trim_prefix("tripo__"), rag.radius[i]])
+			print("   ", ", ".join(radii))
+		check(driven, kind + " limbs driven by physics")
+		check(moved, kind + " torso driven by physics")
+		check(valid and stretch < 0.03 * e._model_h * e._scale, kind + " constraints stretch=%.3f" % stretch)
+		check(e._death_rest and e._dead_t <= e._settle_t() + Enemy.RAG_REST_MAX + 0.1, kind + " rests")
+		e.revive()
+		e.pose(DT, "idle", false, Color.WHITE)
+		check(e._ragdoll == null, kind + " reset")
+		e.free()
+	_walls()
+	_pile()
+	_deck()
+	_edge()
+	var space := Ragdoll.Space.new()
+	var e1 := _spawn("slepiec", 0.0, space)
+	e1.die(1.0)
+	e1.pose(DT, "death", false, Color.WHITE)
+	check(space.size() == 1, "space joined")
+	e1.revive()
+	e1.pose(DT, "idle", false, Color.WHITE)
+	check(space.size() == 0, "space released on revive")
+	e1.free()
+	print("PASS ragdoll" if failures == 0 else "FAIL ragdoll %d" % failures)
+	root.get_node("Audio").quit_game(0 if failures == 0 else 1)
+
+## Ściana tuż za plecami i tuż przed twarzą: z przestrzenią zwłok skóra zostaje przed licem, bez niej ten sam upadek wchodzi w mur.
+func _walls() -> void:
+	for kind in Enemy.SPEC:
+		if kind in ["corpse", "stalker"] or Enemy.SPEC[kind].has("deform"):
+			continue
+		var worst := 0.0
+		var free_worst := 0.0
+		var wall_hits := 0
+		for dir in [-1, 1]:
+			# lico kolumny kafli 0,12 m przed skórą stojącego wroga
+			var grid := Grid.new()
+			grid.wall_dir = dir
+			grid.wall_c = 2 if dir > 0 else -3
+			var face := (32.0 if dir > 0 else -32.0) * PX
+			var probe := _spawn(kind, 0.0, null)
+			var x0: float = face - dir * (_reach(probe, dir) + 0.12)
+			probe.free()
+			for with_space in [true, false]:
+				var space := Ragdoll.Space.new()
+				space.cells = Callable(grid, "shape")
+				var e := _spawn(kind, x0, space if with_space else null)
+				e.die(1.0)
+				var deepest := 0.0
+				var where := ""
+				for f in int(3.0 / DT):
+					e.pose(DT, "death", false, Color.WHITE)
+					var now := _skin_in_wall(e, face, dir)
+					if now > deepest:
+						deepest = now
+						where = deepest_bone
+					if e._death_rest:
+						break
+				if verbose and with_space:
+					print("   dir %d: %.3f m %s" % [dir, deepest, where])
+				if with_space:
+					worst = maxf(worst, deepest)
+					wall_hits += int(e._ragdoll.contacts["wall"]) if e._ragdoll != null else 0
+				else:
+					free_worst = maxf(free_worst, deepest)
+				e.free()
+		print("%s wall: skin %.3f m (bez kolizji %.3f m), styki %d" % [kind, worst, free_worst, wall_hits])
+		check(worst <= WALL_TOL, kind + " skin in wall %.3f m" % worst)
+		if free_worst > 0.1:
+			check(free_worst > worst + 0.05 and wall_hits > 0, kind + " wall collision changes the fall (%.3f vs %.3f)" % [worst, free_worst])
+
+## Drugie ciało pada na pierwsze, uśpione: kule cząstek się nie przenikają, tułów leży wyżej niż na gołym gruncie. Pierwsze leży tam,
+## gdzie drugie upadłoby samo (próba na gołym gruncie, także w głąb sceny — zwłoki padają na bok), a drugie stoi jak w grze, w płaszczyźnie gry.
+func _pile() -> void:
+	for pair in [["slepiec", "slepiec"], ["wolek", "zerca"], ["trzosek", "lupacz"], ["mimik", "skoczek"]]:
+		var landing := Vector3.ZERO
+		for k in 2:
+			var solo := _spawn(pair[k], 0.0, null)
+			solo.die(1.0)
+			_run_death(solo, 4.0)
+			landing += _torso(solo) * (1.0 if k == 1 else -1.0)
+			solo.free()
+		var space := Ragdoll.Space.new()
+		var below := _spawn(pair[0], landing.x, space, landing.z)
+		below.die(1.0)
+		_run_death(below, 4.0)
+		var height := 0.0
+		var overlap := 0.0
+		for with_body in [true, false]:
+			var top := _spawn(pair[1], 0.0, space if with_body else null)
+			top.die(1.0)
+			_run_death(top, 4.0)
+			var rag: Ragdoll = top._ragdoll
+			var low := _torso(top).y
+			if with_body:
+				height = low
+				var lower: Ragdoll = below._ragdoll
+				for i in rag.world_pos.size():
+					for j in lower.world_pos.size():
+						overlap = maxf(overlap, rag.radius[i] + lower.radius[j] - rag.world_pos[i].distance_to(lower.world_pos[j]))
+				check(int(rag.contacts["body"]) > 0, "%s on %s touches" % [pair[1], pair[0]])
+			else:
+				print("%s on %s: torso centre %.3f m (bare ground %.3f m), overlap %.3f m" % [pair[1], pair[0], height, low, overlap])
+				check(height > low + 0.04, "%s on %s lies higher (%.3f vs %.3f)" % [pair[1], pair[0], height, low])
+			top.free()
+		check(overlap <= PILE_TOL, "%s on %s overlap %.3f m" % [pair[1], pair[0], overlap])
+		below.free()
+
+## Środek cząstek tułowia w świecie (m).
+func _torso(e: Enemy) -> Vector3:
+	var rag: Ragdoll = e._ragdoll
+	var c := Vector3.ZERO
+	for i in rag.rigid:
+		c += rag.world_pos[i] / rag.rigid.size()
+	return c
+
+## Pomost na wysokości tułowia za plecami: ciało opada na niego od góry (podparcie).
+func _deck() -> void:
+	var grid := Grid.new()
+	var space := Ragdoll.Space.new()
+	space.cells = Callable(grid, "shape")
+	var e := _spawn("kaplan", 0.0, space)
+	var height: float = e._model_h * e._scale
+	grid.deck = Vector2i(floori(-height * 0.45 / PX / 16.0) - 1, -1)
+	e.die(1.0)
+	_run_death(e, 4.0)
+	var rag: Ragdoll = e._ragdoll
+	var high := -INF
+	for i in rag.rigid:
+		high = maxf(high, rag.world_pos[i].y)
+	print("kaplan deck: torso high %.3f m, supported %s" % [high, rag.supported])
+	check(high > 0.9, "kaplan rests on deck edge (%.3f m)" % high)
+	e.free()
+
+## Wróg ginie 0,25 m przed krawędzią pomostu albo stopnia, przodem i tyłem do niej: zwłoki zostają na górze (środek tułowia nad podporą)
+## albo spadają na dolny grunt i tam leżą — nie wiszą w powietrzu na wysokości pomostu ani nie stoją na krawędzi. Skóra nie wchodzi
+## w deskę, stopień ani dolny grunt; ciało zastyga. Każdy gatunek choć raz spada. Z domyślnym leżeniem zwłoki z wysokiej kładki znikają
+## dopiero na ziemi.
+func _edge() -> void:
+	for kind in EDGE_KINDS:
+		var falls := 0
+		var worst := 0.0
+		for solid in [false, true]:
+			for dir in [1, -1]:
+				for side in [1.0, -1.0]:
+					var ledge := Ledge.new()
+					ledge.dir = dir
+					ledge.solid = solid
+					ledge.edge_c = 1 if dir > 0 else -2
+					var face := (16.0 if dir > 0 else -16.0) * PX
+					var ground := -float(ledge.drop) * 16.0 * PX
+					var space := Ragdoll.Space.new()
+					space.cells = Callable(ledge, "shape")
+					var e := _spawn(kind, face - dir * 0.25, space)
+					e.die(side)
+					_run_death(e, 5.0)
+					var label := "%s %s dir %+d side %+d" % [kind, "step" if solid else "deck", dir, side]
+					var torso := _torso(e)
+					var past: float = (torso.x - face) * dir
+					var fell := torso.y < ground + EDGE_LIE
+					if fell:
+						falls += 1
+					else:
+						check(torso.y > -0.5 and past < 0.1, label + " lies on top or below (torso %+.2f m past edge, %+.2f m high)" % [past, torso.y])
+					var poses := {}
+					var tr := e._sk.global_transform
+					for sample in e._hull:
+						var p: Vector3 = tr * e._hull_point(sample, poses)
+						var x: float = (p.x - face) * dir
+						var under := 0.0
+						if x > 0.05:
+							under = ground - p.y
+						elif x < -0.05:
+							var slab := 0.24 * 16.0 * PX
+							if solid or p.y > -slab * 0.5:
+								under = -p.y                    # wierzch stopnia albo deski
+							elif p.y > -slab:
+								under = p.y + slab              # w desce od spodu
+							else:
+								under = ground - p.y            # pod deską: dolny grunt
+						worst = maxf(worst, under)
+					check(e._death_rest, label + " rests")
+					if verbose:
+						print("   %s: torso %+.2f m past edge, %+.2f m high, rest %s t=%.2f" % [label, past, torso.y, e._death_rest, e._dead_t])
+					e.free()
+		print("%s edge: %d/8 fall, skin under support %.3f m" % [kind, falls, worst])
+		check(falls > 0, kind + " falls off an edge")
+		check(worst <= EDGE_TOL, kind + " skin under support at edge %.3f m" % worst)
+	# zwłoki z domyślnym leżeniem (CORPSE_HOLD, jak poza kadrem widoku) spadają z kładki 8 kafli: nie znikają w powietrzu — zapadanie
+	# zaczyna się dopiero po zastygnięciu na dolnym gruncie (`_lie_t`)
+	var deep := Ledge.new()
+	deep.drop = 8
+	deep.edge_c = 1
+	var space := Ragdoll.Space.new()
+	space.cells = Callable(deep, "shape")
+	var e := _spawn("kaplan", 16.0 * PX - 0.25, space)
+	e.corpse_hold = Enemy.CORPSE_HOLD
+	e.die(-1.0)
+	var rested_at := INF
+	var fade_high := -INF
+	for f in int(8.0 / DT):
+		e.pose(DT, "death", false, Color.WHITE)
+		if e._death_rest:
+			rested_at = minf(rested_at, e._dead_t)
+		if e._mesh.transparency > 0.01:
+			fade_high = maxf(fade_high, _torso(e).y)
+		if e.finished:
+			break
+	var ground := -8.0 * 16.0 * PX
+	print("kaplan deep drop: rests at %.2f s, finished %s at %.2f s, torso while fading %.2f m (ground %.2f m)" % [rested_at, e.finished, e._dead_t, fade_high, ground])
+	check(e.finished and is_finite(rested_at), "kaplan deep drop rests, then fades")
+	check(fade_high < ground + EDGE_LIE, "kaplan deep drop fades on the ground (%.2f m)" % fade_high)
+	e.free()
