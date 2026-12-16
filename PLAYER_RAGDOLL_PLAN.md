@@ -119,3 +119,27 @@ Zmiana dotyczy wyłącznie obrazu. Serwer i symulacja 2D nie widzą ciała 3D, a
   zwłok i Mimika bez zmian).
 - Otoczka gracza pomija plecak, sakwy i kopie siatek z przebiegu normalnych (`_normal_clones`, warstwa 2). Z kopią plecaka ciało leżało na nim
   0,33 m nad gruntem.
+
+## Stan 1.7.876 — kolana jak zawiasy
+
+- Kolana gracza wyginały się niefizjologicznie we wszystkich stanach, nie tylko w ragdollu (miary: zgięcie wokół anatomicznej osi kolana,
+  wygięcie goleni z płaszczyzny zgięcia uda, skręt goleni względem uda, skręt stopy względem goleni):
+  - surowe klipy zginają prawie prostą nogę w bok (do 19°), a biegun IK z kolana klipu powiększał to przy innym celu stopy — bieg: kolano
+    54–72° w bok i przeprost 27°; reanimacja: skręt kolana 51°;
+  - klip `down` wygina kolano w bok do 35° i skręca je do 43°; ragdoll dokładał przeprost 10–16° i wygięcie w bok do 58°;
+  - stopa skręcona względem goleni do 68° w ruchu i do 99° w ragdollu. Prawa stopa we wszystkich klipach stale ok. 35°: poprawka „stopy płasko”
+    (`char_clips.gd` `_flat_ref`) przenosi stopy względem 1. klatki postoju, a goleń źródła jest w niej skręcona o 56°.
+- Samo obracanie kości do płaszczyzny zgięcia (pierwsza próba) przenosiło skręt do kostki — do 120° w biegu i 155° w ragdollu.
+- Poprawka (`char3d.gd` `_align_knees`, po IK nóg, przed ragdollem i po nim):
+  - kolano obraca się wokół linii biodro–kostka (biodro, kostka i długości bez zmian) najdalej `KNEE_SWIVEL` 20° od przodu — przodu kolana
+    z miednicy bez obrotu uda (`Ragdoll.hip_front`), w połowie (`KNEE_FOOT`) z kierunku stopy, więc stopa na gruncie prowadzi kolano nad palce;
+  - udo i goleń obracają się wokół własnych osi tak, żeby anatomiczna oś kolana (`_leg_hinge`) leżała w osi zgięcia;
+  - stopa skręcona względem goleni ponad `ANKLE_TWIST` 25° wraca do granicy (obrót wokół osi goleni, zgięcie w kostce zostaje).
+- Ragdoll (`enemy_ragdoll.gd` `_solve_knees`, tylko gracz — `knee_legs`; zwłoki wrogów bez zmian): raz na podkrok, przed kolizjami (wcześniej
+  w pętli iteracji stopa wchodziła w zwłoki pod plecami na 0,13 m) kolano najdalej `RAG_KNEE_SWIVEL` 30° od przodu z miednicy (układ miednicy
+  z cząstek bioder, kręgosłupa i ud), palce najdalej 25° od przodu kolana wokół osi goleni. Po ragdollu kolano zostaje na cząstce, a stopa bez
+  własnego skrętu względem goleni celuje w cząstkę palców (z zapasem `RAG_ANKLE_SLACK` 10° na różnicę miar).
+- Wynik (`test_knee_hinge.gd`, `test_player_ragdoll.gd` (12)): we wszystkich stanach bez przeprostu, wygięcie w bok ≤ 0,7°, skręt kolana ≤ 0,7°,
+  stopa ≤ 25° (ragdoll ≤ 35°). Koszt uśpionego ciała bez zmian (ok. +0,03 ms ponad klip).
+- Do rozważenia osobno: poprawka „stopy płasko” mogłaby przenosić tylko pochylenie stopy, bez skrętu wokół pionu — wtedy prawa stopa w klipach
+  nie byłaby skręcona i granica `ANKLE_TWIST` pracowałaby rzadziej.

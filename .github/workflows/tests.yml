@@ -212,6 +212,12 @@ jobs:
           timeout 240 godot --headless --path prototype -s tools/test_player_ragdoll.gd 2>&1 | tee player-ragdoll.log  # lokalnie ok. 10 s
           grep -a "^\[PLAYER-RAG\] PASS (0 błędów)$" player-ragdoll.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|PLAYER-RAG\] FAIL" player-ragdoll.log
+      - name: Kolana jak zawiasy, stopa przy goleni — stany z klipem (test_knee_hinge.gd)
+        run: |
+          set -o pipefail
+          timeout 300 godot --headless --path prototype -s tools/test_knee_hinge.gd 2>&1 | tee knee-hinge.log
+          grep -a "^\[KNEE\] PASS$" knee-hinge.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error|KNEE\] FAIL" knee-hinge.log
       - name: Wrogowie mieszczą się w świecie (test_headroom.gd)
         run: |
           set -o pipefail
