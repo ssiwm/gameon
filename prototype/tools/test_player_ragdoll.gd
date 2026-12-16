@@ -8,7 +8,8 @@ extends SceneTree
 ##  plecami: skóra przed licem (sam klip wchodzi w mur); (5) uskok za plecami — pada na podporę; wąski słup — uwięź przy ciele 2D;
 ##  (6) zwłoki wroga pod plecami: styk z ciałem, wyżej niż na gruncie, bez wnikania kul; (7) trafienie leżącego budzi ciało i pcha je
 ##  z dala od źródła; (8) wstawanie, porwanie przez Żercę (wyjście i powrót leżącego ragdolla) i wymiana modelu bez skoku kości;
-##  (9) koszt klatki w upadku i uśpionego ciała ponad sam klip; (10) sam klip: ręce przechodzą z chwytu broni do klipu i z powrotem bez skoku (G3).
+##  (9) koszt klatki w upadku i uśpionego ciała ponad sam klip; (10) sam klip: ręce przechodzą z chwytu broni do klipu i z powrotem bez skoku (G3);
+##  (11) wymach nogi przy lądowaniu na plecach (tłumienie nóg, char3d.gd RAG_LEG_ZETA): stopa nie wyżej i nie dłużej w górze niż w klipie.
 const Char3D := preload("res://scripts/char3d.gd")
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
@@ -27,10 +28,15 @@ const WALL_FACE := 0.6           ## m: lico ściany za plecami
 const WALL_TOL := 0.10           ## m: skóra najwyżej tyle za licem
 const TETHER_TOL := 0.05
 const PILE_TOL := 0.035
+const LEG_UP_Y := 0.4            ## m: stopa wyżej niż tyle nad gruntem — noga w górze (klip pada na plecy i wybija nogę na ok. 0,68 m)
+const LEG_PEAK_TOL := 0.08       ## m: szczyt stopy ragdolla najwyżej tyle ponad szczyt klipu (bez tłumienia nóg 0,88 przy 0,68 m)
+const LEG_UP_TOL := 0.25         ## s: noga w górze najwyżej tyle dłużej niż w klipie (z tłumieniem ok. 0,2 s — tułów kołysze się na łopatkach;
+                                 ## bez tłumienia nóg ok. 0,36 s)
 const COST_FALL := 3.0           ## ms na klatkę ponad sam klip: upadek (lokalnie ok. 1 ms; zapas na wolniejszy runner CI)
 const COST_IDLE := 0.3           ## ms na klatkę ponad sam klip: uśpione ciało tylko powtarza ułożenie (lokalnie ok. 0,05 ms)
 var failures := 0
 var verbose := false
+var _feet := PackedFloat32Array()    ## wysokość wyższej stopy nad gruntem w każdej klatce ostatniego `_run_anim`
 
 func check(ok: bool, label: String) -> void:
 	print("[PLAYER-RAG] %s  %s" % ["PASS" if ok else "FAIL", label])
@@ -100,9 +106,11 @@ func _pose(r: Rig) -> Dictionary:
 func _run_anim(r: Rig, anim: String, frames: int, facing := 1.0) -> float:
 	var worst := 0.0
 	var last := _pose(r)
+	_feet.resize(frames)
 	for f in frames:
 		_frame(r, anim, facing)
 		var now := _pose(r)
+		_feet[f] = maxf((now["LeftFoot"] as Vector3).y, (now["RightFoot"] as Vector3).y) - r.actor.position.y
 		for n in TRACK:
 			worst = maxf(worst, (now[n] as Vector3).distance_to(last[n]))
 		last = now
@@ -155,6 +163,7 @@ func _flat() -> void:
 	var t0 := Time.get_ticks_usec()
 	var clip_jump := _run_anim(clip, "down", 150)
 	var clip_fall_ms := (Time.get_ticks_usec() - t0) / 1000.0 / 150.0
+	var clip_leg := _leg_kick(_feet)
 	var end := _pose(clip)
 	_run_anim(clip, "down", 90)
 	var clip_idle_ms := _idle_cost(clip)
@@ -164,6 +173,9 @@ func _flat() -> void:
 	t0 = Time.get_ticks_usec()
 	var jump := _run_anim(r, "down", 150)
 	var fall_ms := (Time.get_ticks_usec() - t0) / 1000.0 / 150.0
+	var leg := _leg_kick(_feet)
+	check(leg.x <= clip_leg.x + LEG_PEAK_TOL, "wymach nogi przy lądowaniu: stopa %.2f m (klip %.2f)" % [leg.x, clip_leg.x])
+	check(leg.y <= clip_leg.y + LEG_UP_TOL, "noga w górze %.2f s (klip %.2f)" % [leg.y, clip_leg.y])
 	var rag: Ragdoll = r.c._rag
 	check(rag != null and rag.valid(), "ragdoll z pozy klipu")
 	if rag == null:
@@ -195,6 +207,15 @@ func _flat() -> void:
 	check(fall_ms - clip_fall_ms <= COST_FALL, "koszt upadku: +%.2f ms/klatkę ponad sam klip (%.2f / %.2f)" % [fall_ms - clip_fall_ms, fall_ms, clip_fall_ms])
 	check(idle_ms - clip_idle_ms <= COST_IDLE, "koszt uśpionego: +%.2f ms/klatkę ponad sam klip (%.2f / %.2f)" % [idle_ms - clip_idle_ms, idle_ms, clip_idle_ms])
 	_free(r)
+
+## Wymach nogi z `_feet`: [najwyższa stopa po pierwszych 20 klatkach (m), czas ze stopą powyżej LEG_UP_Y (s)].
+func _leg_kick(feet: PackedFloat32Array) -> Vector2:
+	var out := Vector2.ZERO
+	for f in range(20, feet.size()):
+		out.x = maxf(out.x, feet[f])
+		if feet[f] > LEG_UP_Y:
+			out.y += DT
+	return out
 
 ## ms na klatkę leżącego: najmniejsza średnia z trzech serii po 60 klatek (pojedyncza seria to ok. 10 ms i łapie szum systemu).
 func _idle_cost(r: Rig) -> float:

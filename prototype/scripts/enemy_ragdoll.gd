@@ -247,6 +247,9 @@ var _limp_cone := 0.0                    ## rad: CONE_LIMP × (1 − limb) w bie
 var edge := false                        ## pod częścią ciała podpora leży niżej niż grunt układu (krawędź pomostu, stopień w dół): grunt
                                          ## z kafli (`ground_y`), nie płaszczyzna y = 0 pod całym ciałem
 var limb_k := LIMB_K                     ## 1/s²: napęd kończyn ku pozie animowanej (powalony gracz — mocniejszy: żyje i trzyma pozę)
+var limb_zeta := PackedFloat32Array()    ## na cząstkę: tłumienie napędu kończyny względem ruchu jej celu (PD, ułamek tłumienia krytycznego
+                                         ## `limb_k`); puste albo 0 — sama sprężyna (zwłoki). Powalony gracz: nogi bez przerzutu ponad klip
+var _limb_prev := PackedVector3Array()   ## cel napędu kończyn z poprzedniego podkroku (prędkość celu dla `limb_zeta`)
 var tether := INF                        ## m: najdalej tyle w poziomie środek tułowia od środka pozy animowanej (powalony gracz leży tam,
                                          ## gdzie jego ciało 2D — tam go podnoszą); INF bez uwięzi (zwłoki)
 var tether_drop := INF                   ## m: środek tułowia najniżej tyle pod środkiem pozy animowanej (powalony na wąskim słupie zwisa
@@ -479,9 +482,20 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 		_match(ref, c0)
 		var r := Basis(_rot)
 		muscle.fill(Vector3.ZERO)
+		var zeta := limb_zeta.size() == n
+		if zeta and _limb_prev.size() != n:
+			_limb_prev.resize(n)
+			for i in links:
+				_limb_prev[i] = r * (ref_last[i] - c0) + _center
 		for i in links:
 			var target := r * (ref[i] - c0) + _center
 			muscle[i] = (target - pos[i]) * (limb_k * limb * h * h)
+			if zeta and limb_zeta[i] > 0.0:
+				# PD: prędkość cząstki dąży do prędkości celu (ruch tułowia + klip), więc kopnięcie nogi z klipu nie przelatuje celu
+				# i nie szarpie tułowia; c·h < 1 przy limb_k do ok. 900 1/s²
+				var c := 2.0 * limb_zeta[i] * sqrt(limb_k * limb)
+				muscle[i] += ((target - _limb_prev[i]) / h - vel[i]) * (c * h * h)
+				_limb_prev[i] = target
 			pos[i] += vel[i] * h + gravity * h * h
 		if free > 0.0 and limb > 0.0:
 			# po lądowaniu mięśnie zmieniają tylko pozę: bez przesunięcia i obrotu całego ciała (kopnięcie nogi z animacji nie wyrzuca zwłok)

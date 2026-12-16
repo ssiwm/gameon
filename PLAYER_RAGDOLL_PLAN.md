@@ -70,6 +70,7 @@ Zmiana dotyczy wyłącznie obrazu. Serwer i symulacja 2D nie widzą ciała 3D, a
   - sam klip wchodzi w mur (kontrola, że test coś mierzy).
 - Uskok za plecami i podpora przed twarzą: postać pada na podporę. Uskok z obu stron: środek tułowia najdalej `RAG_TETHER` + 5 cm od klipu.
 - Zwłoki pod plecami: ciało opiera się o nie (styk z ciałem) i nie wchodzi w nie głębiej niż kule cząstek.
+- Wymach nogi przy lądowaniu na plecach: stopa najwyżej 8 cm ponad szczyt klipu i najwyżej 0,25 s dłużej powyżej 0,4 m.
 - Koszt ponad sam klip (headless, jeden powalony, mierzony w tym samym przebiegu):
   - średnio ≤ 3 ms na klatkę w upadku;
   - ≤ 0,3 ms dla uśpionego ciała (najmniejsza średnia z trzech serii po 60 klatek).
@@ -95,9 +96,25 @@ Zmiana dotyczy wyłącznie obrazu. Serwer i symulacja 2D nie widzą ciała 3D, a
   zmieniają skórę przedramienia, więc ułożenie fizyczne różni się o 5–23 mm. Sam klip z przejściem rąk różni się o 0,00 mm.
 - Film w oknie gry (1.2, lampa nad postacią i `--nofx` tylko na potrzeby nagrania), lokalnie w `C:/deadair87/reports/player-ragdoll/`:
   trafienie z przodu i od tyłu, wybuch u leżącego, ściana za plecami, krawędź pomostu za plecami.
-- Do obserwacji na playteście: sam klip `down` przy lądowaniu na plecach wybija nogę (stopa 0,66 m, na ziemi po 0,3 s). Ragdoll niesie
-  ten pęd do 0,88 m, a stopa wraca na ziemię ok. 0,4 s później, mniej więcej w czasie swobodnego spadku z tej wysokości. Jeśli na playteście
-  noga będzie wisieć zbyt długo, można dodać tłumienie kończyn w fazie upadku.
+- Sam klip `down` przy lądowaniu na plecach wybija nogę (stopa 0,68 m, powyżej 0,4 m przez 0,22 s). W 1.7.873 ragdoll niósł ten pęd do
+  0,88 m i trzymał nogę w górze 0,58 s — poprawka w 1.7.874 (niżej).
+
+## Stan 1.7.874 — tłumienie nóg
+
+- Napęd kończyn był samą sprężyną (`RAG_LIMB_K` 150 1/s²) z oporem `DRAG` 6 1/s, czyli ok. 0,25 tłumienia krytycznego. Stopa przelatywała
+  cel o 0,22 m.
+- Nogi powalonego dostały tłumienie PD względem ruchu celu (`enemy_ragdoll.gd` `limb_zeta`, `char3d.gd` `RAG_LEG_ZETA` 1,0):
+  - prędkość cząstek podudzia, stopy i palców dąży do prędkości celu (ruch tułowia + klip);
+  - zwłoki wrogów bez zmian (`limb_zeta` puste).
+- Wynik:
+  - szczyt stopy 0,67 m (klip 0,68);
+  - noga powyżej 0,4 m przez 0,42 s zamiast 0,58 s;
+  - stopa na ziemi ok. 0,2 s wcześniej.
+- Reszta czasu (ok. 0,2 s ponad klip) to kołysanie tułowia na łopatkach po lądowaniu:
+  - miednica unosi się o 7–10 cm, tułów obraca się do 12° i wraca w ok. 0,3 s;
+  - bez tłumienia nóg było takie samo, a mniejszy udział stawu tułowia w korekcie łańcucha (`ROOT_SHARE`) go nie zmienia;
+  - to odruch tułowia, nie nogi, więc zostaje.
+- Wartości 0,7–1,5 dają szczyt 0,66–0,70 m.
 - Zmiana wspólna z wrogami: `skin_hull.gd` (otoczka skóry). `enemy3d.gd` deleguje do niej bez zmiany wyniku (test ragdolla zwłok, ruchu wrogów,
   zwłok i Mimika bez zmian).
 - Otoczka gracza pomija plecak, sakwy i kopie siatek z przebiegu normalnych (`_normal_clones`, warstwa 2). Z kopią plecaka ciało leżało na nim
