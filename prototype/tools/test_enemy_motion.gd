@@ -888,6 +888,116 @@ func death_entry() -> void:
 			check("%s death entry from %s: blend bone step %.3f m < 0.35" % [kind, anim, peak], peak < 0.35)
 			e.free()
 
+## Łupacz korzysta z osobnych klipów także wtedy, gdy AnimatedSprite2D zgłasza tylko „walk”.
+func burrow_motion() -> void:
+	var mole = Defs.Mole
+	for fps in [30, 60, 120]:
+		var dt := 1.0 / float(fps)
+		var e := Enemy.new()
+		root.add_child(e)
+		check("lupacz setup", e.setup("lupacz"))
+		var ap: AnimationPlayer = e.get("_ap")
+		for clip in ["sleep", "idle", "walk", "trot", "bound", "turn", "fall", "land", "grip", "cling", "attack", "dig", "emerge", "curl", "belly_up"]:
+			check("lupacz clip " + clip, ap.has_animation(clip))
+		for g in [[18.0, "walk", 8.0], [30.0, "trot", 12.0], [22.0, "trot", 12.0], [70.0, "bound", 20.0], [42.0, "bound", 20.0], [38.0, "trot", 12.0], [18.0, "walk", 8.0]]:
+			var speed: float = g[0]
+			var before: float = e.get("_phase")
+			for i in fps:
+				e.position.x += speed * dt * Enemy.PX
+				e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
+			check("lupacz %d fps %s" % [fps, g], String(ap.assigned_animation) == g[1] and absf(e.get("_phase") - before - TAU * speed / g[2]) < 0.0001)
+		e.pose(dt, "sleep", false, Color.WHITE)
+		check("lupacz sleep", ap.assigned_animation == &"sleep")
+		e.pose(dt, "idle", true, Color.WHITE)
+		check("lupacz turn", ap.assigned_animation == &"turn")
+		e.motion_context({"grounded": false})
+		e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 180.0)
+		check("lupacz fall", ap.assigned_animation == &"fall")
+		e.motion_context({"grounded": true})
+		e.pose(dt, "idle", false, Color.WHITE)
+		check("lupacz land", ap.assigned_animation == &"land")
+		e.motion_context({"burrow_time": 0.75})
+		e.pose(dt, "walk", false, Color.WHITE)
+		check("lupacz emerge", ap.assigned_animation == &"emerge" and is_equal_approx(ap.current_animation_position, 0.75))
+		e.motion_context({"grab_hold": true})
+		e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, mole.SP_GRAB)
+		check("lupacz grip", ap.assigned_animation == &"grip")
+		e.motion_context({"grounded": true})
+		e.pose(dt, "idle", false, Color.WHITE)
+		check("lupacz release", e._tilt.position.y < -0.3)
+		for f in fps / 4:
+			e.pose(dt, "idle", false, Color.WHITE)
+		check("lupacz back up", is_zero_approx(e._tilt.position.y))
+		var at_sink := e.position
+		check("lupacz sink", e.burrow_sink(dt) and e._tilt.position.y < 0.0 and e._tilt.basis.x.y < 0.0)
+		for f in fps / 4:
+			e.burrow_sink(dt)
+		check("lupacz hidden", not e.burrow_sink(dt) and e.position == at_sink)
+		e.motion_context({"sp": mole.SP_GWARN})
+		e.motion_context({"sp": 0})
+		e.pose(dt, "idle", false, Color.WHITE)
+		check("lupacz miss", ap.assigned_animation == &"grip")
+		for f in fps / 3:
+			e.pose(dt, "idle", false, Color.WHITE)
+		check("lupacz miss release", ap.assigned_animation == &"idle" and is_zero_approx(e._tilt.position.y))
+		e.motion_context({})
+		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, -mole.Dig.FLAT)
+		var legacy := ap.current_animation_position / ap.current_animation_length
+		e.pose(mole.DIG_EVERY, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, -mole.Dig.FLAT)
+		check("lupacz dig fallback", is_equal_approx(fposmod(ap.current_animation_position / ap.current_animation_length - legacy, 1.0), 0.5))
+		var info := {"dig_dir": Vector2.RIGHT, "dig_stroke": 0.0, "dig_every": mole.DIG_EVERY, "dig_floor": 5.0}
+		for n in [15, 0]:
+			info.dig_n = n
+			info.dig_stroke = 0.0
+			e.motion_context(info)
+			e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, -mole.Dig.FLAT)
+			var phase := ap.current_animation_position / ap.current_animation_length
+			check("lupacz dig %d" % n, ap.assigned_animation == &"dig" and is_equal_approx(phase, 0.42 if n == 0 else 0.92))
+			var sk: Skeleton3D = e.get("_sk")
+			var foot := sk.find_bone("Hindpaw.L" if n == 0 else "Hindpaw.R")
+			var at := sk.global_transform * sk.get_bone_global_pose(foot).origin
+			# Połowa prędkości w tunelu wymaga korekty podporu względem wypieku.
+			for i in range(1, roundi(fps * 0.10) + 1):
+				e.position.x += 11.0 * dt * Enemy.PX
+				info.dig_stroke = i * dt
+				e.motion_context(info)
+				e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, -mole.Dig.FLAT, false, 11.0)
+			var now := sk.global_transform * sk.get_bone_global_pose(foot).origin
+			check("lupacz dig lock %d fps %.4f" % [fps, now.x - at.x], absf(now.x - at.x) < 0.006)
+		info.dig_stroke = 1.0
+		e.motion_context(info)
+		for f in fps / 4:
+			e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, -mole.Dig.FLAT)
+		check("lupacz no strokes while blocked", ap.assigned_animation == &"cling")
+		e.position.x += 0.02
+		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, -mole.Dig.FLAT)
+		check("lupacz open tunnel", ap.assigned_animation == &"walk")
+		e.motion_context({"winding": true, "windup_remaining": 0.0, "windup_duration": mole.CONTACT})
+		e.pose(dt, "windup", false, Color.WHITE)
+		check("lupacz waits for contact", ap.current_animation_position < mole.CONTACT)
+		e.trigger("attack", "swipe")
+		e.motion_context({})
+		e.pose(dt, "idle", false, Color.WHITE)
+		check("lupacz exact swipe", ap.assigned_animation == &"attack" and is_equal_approx(ap.current_animation_position, mole.CONTACT))
+		e.revive()
+		e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, mole.SP_ROLL)
+		check("lupacz join roll", ap.assigned_animation == &"curl" and is_equal_approx(ap.current_animation_position, ap.current_animation_length))
+		for i in fps:
+			e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, mole.SP_BELLY)
+		check("lupacz belly", ap.assigned_animation == &"belly_up" and e._tilt.basis.y.y < -0.9)
+		for i in fps:
+			e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, mole.SP_BELLY)
+		check("lupacz righting", e._tilt.basis.y.y > 0.95)
+		e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, mole.SP_ROLL)
+		e.motion_context({"grounded": false})
+		for f in fps / 3:
+			e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 180.0)
+		check("lupacz drop curled", ap.assigned_animation == &"curl")
+		e.motion_context({"grounded": true})
+		e.pose(dt, "idle", false, Color.WHITE)
+		check("lupacz landing from roll", ap.assigned_animation == &"land")
+		e.free()
+
 ## Śmierć Łupacza (BURROW_DEATH_TIP): na płaskim gruncie, w tunelu 45° w górę i 80° w dół przechył nie wraca skokiem do poziomu,
 ## zwłoki leżą na grzbiecie (oś y ciała przeciwnie do osi y układu gruntu), skóra nie wchodzi w grunt tego układu, a w tunelu nie spadają.
 ## Zabity zwinięty zostaje kłębkiem, zabity na grzbiecie — na grzbiecie od pierwszej klatki.
@@ -1643,7 +1753,7 @@ func gait_slip_all() -> void:
 		["stalker", float(stalker["HUNT_SPEED"]), {}], ["stalker", float(stalker["LURK_SPEED"]), {}],
 		["mimik", 0.0, {"disguised": false, "since_reveal": 5.0}], ["mimik", 57.0, {"disguised": false, "since_reveal": 5.0}],
 		["mimik", 110.0, {"disguised": false, "since_reveal": 0.5}],
-		["zerca", 0.0, {}], ["skoczek", 0.0, {}], ["trzosek", 0.0, {}], ["lupacz", 0.0, {}]]
+		["zerca", 0.0, {}], ["skoczek", 0.0, {}], ["trzosek", 0.0, {}], ["lupacz", 18.0, {}], ["lupacz", 0.0, {}], ["lupacz", 70.0, {}]]
 	var dt := 1.0 / 60.0
 	var summary: Array[String] = []
 	for case in cases:
@@ -1816,6 +1926,7 @@ func _process(_dt: float) -> bool:
 	death_side()
 	death_weight()
 	death_entry()
+	burrow_motion()
 	burrow_death()
 	corpse_fall()
 	corpse_drop_ray()
@@ -1844,6 +1955,8 @@ func _process(_dt: float) -> bool:
 			for rate in [0.0, 0.25, 1.0, 1.5]:
 				e.set("_phase", 0.0)
 				var expected: float = TAU / float(Enemy.SPEC[kind].get("cycle", 1.0)) * rate
+				if kind == "lupacz":   # kolejne prędkości 0 / 7,5 / 30 / 45, bez przejścia przez próg zrywu
+					expected = TAU * reference * float(rate) / (8.0 if rate < 1.0 else 12.0)
 				# czworonóg z klipami (Trzosek): chód ustalony przed pomiarem (bez przejścia QUAD_GAIT_FADE), krok zależy od chodu i prędkości
 				if Enemy.SPEC[kind].get("quad", false) and e.call("_qhas", "gallop"):
 					var speed: float = reference * float(rate)

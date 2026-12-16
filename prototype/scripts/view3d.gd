@@ -1958,6 +1958,9 @@ func _sync_enemies(delta: float) -> void:
 			_resting_ids.erase(id)
 			e.set("finished", true)
 		if not (show and near and not (not alive and bool(e.get("finished")))):
+			if alive and near and not show and e.visible and info["kind"] == "lupacz" and int(info["sp"]) == EnemyDefs.Mole.SP_UNDER:
+				if e.call("burrow_sink", enemy_dt):
+					continue
 			e.visible = false
 			st["off"] = not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker"
 			continue

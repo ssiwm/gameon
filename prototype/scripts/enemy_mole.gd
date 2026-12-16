@@ -22,8 +22,7 @@ var hurt: CollisionShape2D
 ## po dnie wykopu. Do 1.7.847 pięć stałych wyrw (płasko, rampa, stopień w dół, szyb, wspinaczka) zostawiało lukę 40–79°: tam stał po 5–11 s.
 ## `Dig` zostaje jako kod stanu `_sp` (−Dig.FLAT = kopie tunel; widok bez kierunku z migawki pochyla model po starych kodach).
 enum Dig { NONE, FLAT, UP, DOWN, SHAFT, CLIMB, CLING }   ## CLING (1.7.853): nie kopie, trzyma się ściany stromego tunelu (`_cling`)
-const DIG_EVERY := 0.25                 ## s na cios pazura: 15 taktów przy 60 Hz (do 1.7.847: 1/3 s). Klip `dig` (16 klatek = dwa pociągnięcia
-                                        ## przy 24 kl./s) widok przyspiesza do tego rytmu i zgrywa z ciosem (enemy3d.gd `_pose_burrower`)
+const DIG_EVERY := 0.25                 ## s na cios (15 taktów przy 60 Hz), dwa naprzemienne zagarnięcia na cykl klipu dig
 const DIG_HALF := Vector2(6.0, 7.0)     ## px: wyrwa prostokątna (dołek zanurzenia, test K3c): połowy boków, z zaokrągleniem 16 × 18 px
 const DIG_ROUND := 2.0
 const BODY_MID := Vector2(0.0, -5.0)    ## px: środek ciała (13 × 10) względem stóp
@@ -1180,7 +1179,7 @@ func view_extra(d: Dictionary) -> void:
 		d["dig_every"] = DIG_EVERY
 		d["dig_n"] = (strokes & 15) if e.is_multiplayer_authority() else _net_strokes
 		d["dig_floor"] = dig_floor(v)                        # stopy modelu na ścianie tunelu po stronie brzucha
-		d["cling"] = e._sp == -Dig.CLING                     # trzyma się ściany: ta sama poza co w tunelu, klip spoczynku
+		d["cling"] = e._sp == -Dig.CLING                     # trzyma się ściany: klip cling w osi tunelu
 	elif e._sp == 0 and surf_dir != Vector2.ZERO:
 		d["surf"] = surf_dir                                 # spoczynek, chód i cios w wyrobisku: model wzdłuż powierzchni pod ciałem
 		d["dig_floor"] = surf_gap
