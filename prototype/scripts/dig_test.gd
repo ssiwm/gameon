@@ -2755,6 +2755,23 @@ func _wake_k3() -> void:
 	await _frames(0.1)
 	check("G2: kieszeń z podejścia przy tym samym odnowieniu — 40 podejść %s, wipe losuje sól (%d różnych w 4), progi bez zmian" % [str(seen_s), salts.size()],
 		seen_s.has("mole") and seen_s.has("trzoski") and seen_s.has("empty") and int(seen_s["mole"]) >= 12 and salts.size() >= 3 and zone.wake_t == t0)
+	# od 1.7.881: komora — pierwsza pula (odnowienie 0) to gniazdo ćm, dalsze odnowienia z ziarna (oba rodzaje), opcja mapy wygrywa
+	var fixed0: String = zone._chamber_fixed
+	var kind0: String = zone.chamber_kind
+	zone._chamber_fixed = ""
+	var seen_c := {}
+	for r in range(1, 41):
+		zone.find_round = r
+		var ck: String = zone._roll_chamber()
+		seen_c[ck] = int(seen_c.get(ck, 0)) + 1
+	zone.find_round = 0
+	var c_first: String = zone._roll_chamber()
+	zone._chamber_fixed = "crate"
+	var c_fixed: String = zone._roll_chamber()
+	zone._chamber_fixed = fixed0
+	zone.find_round = r0
+	check("G2: komora — odnowienie 0: %s, odnowienia 1–40: %s, opcja mapy {\"chamber_kind\": \"crate\"}: %s" % [c_first, str(seen_c), c_fixed],
+		c_first == "nest" and seen_c.has("nest") and seen_c.has("crate") and c_fixed == "crate" and zone.chamber_kind == kind0)
 	zone.pocket = "mole"                                    # główny przebieg: Łupacz; para Trzosków i pusta wnęka niżej
 	wt = zone.wake_t
 	# prawdziwy cios liczy się do budzenia; wyłączone (testy liczby ciosów) — nie

@@ -151,7 +151,8 @@ const CHAMBER_MOTHS := 8              ## ćm w gnieździe komory (zwykłe gniazd
 const CHAMBER_NEST := 1000            ## meta „nest” ćm komory: CHAMBER_NEST + numer strefy (gniazda `Z` mapy mają 1, 2, …)
 const CHAMBER_TOAST_R := 260.0        ## px od komory: tak blisko człowiek dostaje napis o gnieździe
 ## G2: zawartość komory z ziarna strefy i odnowienia — gniazdo ćm albo cisza ze skrzynią po górnikach (do 1.7.827 23 / 23 razy ten sam rój).
-## Opcja strefy {"chamber_kind": "nest" | "crate"} ustala ją na stałe (mapa testowa).
+## Pierwsza pula strefy (odnowienie 0) to zawsze gniazdo (od 1.7.881, `_roll_chamber`). Opcja strefy {"chamber_kind": "nest" | "crate"}
+## ustala ją na stałe (mapa testowa).
 const CHAMBER_KINDS := [["nest", 60], ["crate", 40]]
 const FIND_BLAST_PUSH := 10.0         ## px: wybuch odrzuca odkopaną znajdźkę od środka
 ## Złom ze znajdźki „scrap” — zakopany pakunek (DIG_LOOT_PLAN.md K1). Do 1.7.600: 1–3, mniej niż skrzynia przy drodze; w 74 próbach
@@ -375,7 +376,7 @@ func setup(def: Array, solid_at: Callable, zone_solid: Callable) -> void:
 	find_round = Scrap.dig_round(pool_key)
 	wake_salt = randi()
 	_plan_wake()
-	chamber_kind = _chamber_fixed if _chamber_fixed in ["nest", "crate"] else String(_roll(CHAMBER_KINDS, "chamber"))
+	chamber_kind = _roll_chamber()
 	_plan_finds(solid_at)
 	_apply_pool()
 	Scrap.changed.connect(_apply_pool)                         # pula z zapisu hosta albo z sync (klient), odnowienie po misji
@@ -407,6 +408,17 @@ func _plan_wake() -> void:
 ## Kieszeń z ziarna strefy, odnowienia puli i soli podejścia (`wake_salt`).
 func _roll_pocket() -> void:
 	pocket = String(_roll(POCKETS, "pocket%d" % wake_salt))
+
+## Każdy peer, przy wczytaniu: zawartość komory (CHAMBER_KINDS). Musi wyjść tak samo u wszystkich, bo od niej zależą skrzynia
+## i ćmy budowane z mapą — więc bez soli podejścia, tylko z ziarna strefy i odnowienia (pule przychodzą do dołączającego przed mapą).
+## Od 1.7.881 pierwsza pula (odnowienie 0) to zawsze gniazdo ćm: pula odnawia się rzadko (w dziennikach ani razu), więc każda postać
+## miała na 1.1 na zawsze cichą skrzynię i nie widziała roju.
+func _roll_chamber() -> String:
+	if _chamber_fixed in ["nest", "crate"]:
+		return _chamber_fixed
+	if find_round == 0:
+		return "nest"
+	return String(_roll(CHAMBER_KINDS, "chamber"))
 
 ## Losowanie z wag [[wartość, waga], …] z ziarna strefy, numeru odnowienia i soli `salt` (ten sam wynik u każdego peera).
 func _roll(table: Array, salt: String) -> Variant:
