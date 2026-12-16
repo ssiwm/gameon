@@ -263,6 +263,39 @@ func _unit() -> void:
 	await frames()
 	check("powrót do kryjówki przywraca rzędy", item(Weapons.SRUT8) != null and level._cabinet_issued.is_empty())
 	await _hook_and_switch()
+	await _notes_hidden()
+
+## 1.7.879: przy gablocie III stoi radiostacja — jej karta prognozy w HUD-zie wchodziła na nagłówek karty zbrojowni. W oględzinach
+## karty notatek (prognoza, odprawa) się chowają, a kartka prognozy w świecie 3D wraca; po zamknięciu karta HUD-u znów widoczna.
+## Tytuł prognozy ma polskie tłumaczenie (do 1.7.878 „WEATHER FORECAST” po angielsku także w PL).
+func _notes_hidden() -> void:
+	var hud: Node = main.get_node("UI").find_child("HUD", false, false)
+	var rs: Node2D = get_tree().get_first_node_in_group("radio_set")
+	var cabinets: Array = get_tree().get_nodes_in_group("cabinets")
+	cabinets.sort_custom(func(a: Node, b: Node) -> bool: return int(a.get("index")) < int(b.get("index")))
+	var cab2: Node2D = cabinets[2]
+	var spec: Node2D = item(Weapons.WIDMO1)
+	_drive_input = true
+	wc.inspect_item = null
+	player.global_position = cab2.global_position + Vector2(20, -2)      # prawy bok gabloty III: w zasięgu jej [E] i radiostacji (jak na zgłoszonym zrzucie)
+	await frames(4)
+	var near: bool = rs != null and bool(rs.local_in_range)
+	var card: Control = hud._radio["card"] if hud != null else null
+	var shown: bool = card != null and card.visible
+	wc.inspect_item = spec
+	await frames(4)
+	var during: bool = card != null and card.visible
+	var wn: Dictionary = hud._wn.get("radio", {}) if hud != null else {}
+	var paper_hidden: bool = wn.is_empty() or bool((wn["vp"] as SubViewport).get_meta("hide", false))
+	var open_ok: bool = wc.inspect_item == spec
+	wc.inspect_item = null
+	await frames(4)
+	var after: bool = card != null and card.visible
+	check("gablota III przy radiostacji: karta prognozy %s → w oględzinach %s (kartka w świecie %s) → po zamknięciu %s" % [shown, during, "ukryta" if paper_hidden else "widoczna", after],
+		near and open_ok and shown and not during and not paper_hidden and after)
+	var pl := TranslationServer.get_translation_object("pl")
+	check("tytuł prognozy po polsku", pl != null and String(pl.get_message("WEATHER FORECAST")) == "PROGNOZA POGODY")
+	_drive_input = false
 
 ## 1.7.432: broń z gabloty wraca na hak przy zamianie w gablocie, startowa ląduje obok gablot (poza ich [E]), [A] / [D] zmienia gablotę,
 ## a karta broni i cel misji znikają w oględzinach gabloty.
