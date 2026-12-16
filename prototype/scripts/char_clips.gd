@@ -83,7 +83,7 @@ static var _src := {}                        ## plik → {"anim": Animation, "re
 static var _libs := {}                       ## nazwa modelu → AnimationLibrary (klipy przeliczone na ten szkielet + "rest")
 static var _means := {}                      ## nazwa modelu → {stan → średnie pionowe przesunięcie bioder w klipie względem spoczynku (m)}
 static var _blends := {}                     ## zestaw → AnimationNodeBlendTree
-static var _flat := {}                       ## kość stopy / palców → globalny obrót w 1. klatce klipu FLAT_REF (stopa płasko na ziemi); {} = brak klipu
+static var _flat := {}                       ## kość stopy / palców → globalny obrót „stoi płasko” (spoczynek pochylony jak w 1. klatce klipu FLAT_REF, bez skrętu wokół pionu); {} = brak klipu
 static var _orders := {}                     ## zestaw → klipy w kolejności grafu: [stan, ścieżka wagi, ścieżka czasu, długość (s), czy pętla kroku, phase0, scrub albo null, hold albo null, additive, rev]
 
 static func has(state: String, set_name := "player") -> bool:
@@ -161,9 +161,12 @@ static func _load(file: String) -> Dictionary:
 ## szkieletu, więc poprawka jest wspólna); postój w grze to od 1.7.709 mocap `idle_swat`, ale odniesienie stóp zostaje to samo.
 const FLAT_REF := "idle"
 
-## Stopy i palce źródła w pozie „stoi płasko” (1. klatka klipu FLAT_REF, globalnie w przestrzeni szkieletu źródła). Poza spoczynkowa
-## szkieletu biblioteki ma stopy inaczej ustawione niż przy staniu — przeniesienie względem spoczynku wyprostowywało stopy o ~19°
-## w każdym klipie (postać stała na palcach, czubki pod podłogą). Stopy przenosimy więc względem tej pozy.
+## Stopy i palce źródła w pozie „stoi płasko” (globalnie w przestrzeni szkieletu źródła). Poza spoczynkowa szkieletu biblioteki ma stopy
+## inaczej ustawione niż przy staniu — przeniesienie względem spoczynku wyprostowywało stopy o ~19° w każdym klipie (postać stała na palcach,
+## czubki pod podłogą). Stopy przenosimy więc względem spoczynku pochylonego tak jak w 1. klatce klipu FLAT_REF: z obrotu spoczynek → ta klatka
+## zostaje samo pochylenie (przód–tył ok. 23°, na boki ok. 6°), bez skrętu wokół pionu. Pełny obrót niósł też ustawienie ciała w tej jednej
+## klatce (biodra obrócone o 13°, stopy o 26–28°, palce do 44° wokół pionu, wszystko w tę samą stronę): w biegu i kucaniu prawa stopa
+## patrzyła 29–51° do środka względem przodu kolana, lewa do 25° na zewnątrz (`test_knee_hinge.gd`, przeniesienie stóp).
 static func _flat_ref() -> Dictionary:
 	if not _flat.is_empty():
 		return _flat
@@ -187,9 +190,16 @@ static func _flat_ref() -> Dictionary:
 		g[bone] = gp * q
 	for bone: String in g:
 		if _is_foot(bone):
-			_flat[bone] = (g[bone] as Quaternion).normalized()
+			var gr: Quaternion = (grest_s[bone] as Transform3D).basis.get_rotation_quaternion()
+			var c: Quaternion = (g[bone] as Quaternion) * gr.inverse()   # spoczynek → stoi płasko, w przestrzeni szkieletu (pion = Y)
+			_flat[bone] = (yaw_part(c).inverse() * c * gr).normalized()
 	_flat["_grest"] = grest_s                      # spoczynek szkieletu idle: inne pliki z tym samym spoczynkiem dostają tę samą poprawkę
 	return _flat
+
+## Część obrotu wokół pionu (Y przestrzeni szkieletu) z rozkładu swing–twist: q = yaw · pochylenie, pochylenie wokół osi poziomej.
+static func yaw_part(q: Quaternion) -> Quaternion:
+	var t := Quaternion(0.0, q.y, 0.0, q.w)
+	return t.normalized() if t.length_squared() > 1e-12 else Quaternion.IDENTITY
 
 static func _is_foot(bone: String) -> bool:
 	return bone.ends_with("Foot") or bone.contains("ToeBase")
