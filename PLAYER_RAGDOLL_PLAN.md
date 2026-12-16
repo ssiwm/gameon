@@ -97,9 +97,9 @@ Zmiana dotyczy wyłącznie obrazu. Serwer i symulacja 2D nie widzą ciała 3D, a
 - Film w oknie gry (1.2, lampa nad postacią i `--nofx` tylko na potrzeby nagrania), lokalnie w `C:/deadair87/reports/player-ragdoll/`:
   trafienie z przodu i od tyłu, wybuch u leżącego, ściana za plecami, krawędź pomostu za plecami.
 - Sam klip `down` przy lądowaniu na plecach wybija nogę (stopa 0,68 m, powyżej 0,4 m przez 0,22 s). W 1.7.873 ragdoll niósł ten pęd do
-  0,88 m i trzymał nogę w górze 0,58 s — poprawka w 1.7.874 (niżej).
+  0,88 m i trzymał nogę w górze 0,58 s — poprawka w 1.7.875 (niżej).
 
-## Stan 1.7.874 — tłumienie nóg
+## Stan 1.7.875 — tłumienie nóg
 
 - Napęd kończyn był samą sprężyną (`RAG_LIMB_K` 150 1/s²) z oporem `DRAG` 6 1/s, czyli ok. 0,25 tłumienia krytycznego. Stopa przelatywała
   cel o 0,22 m.
