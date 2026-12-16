@@ -250,6 +250,12 @@ var limb_k := LIMB_K                     ## 1/s²: napęd kończyn ku pozie anim
 var limb_zeta := PackedFloat32Array()    ## na cząstkę: tłumienie napędu kończyny względem ruchu jej celu (PD, ułamek tłumienia krytycznego
                                          ## `limb_k`); puste albo 0 — sama sprężyna (zwłoki). Powalony gracz: nogi bez przerzutu ponad klip
 var _limb_prev := PackedVector3Array()   ## cel napędu kończyn z poprzedniego podkroku (prędkość celu dla `limb_zeta`)
+## Kolana jako zawiasy (gracz — char3d.gd `_rag_start`; u wrogów puste): po cztery cząstki na nogę — biodro, kolano, kostka, palce.
+var knee_legs := PackedInt32Array()
+var knee_rest := PackedVector3Array()    ## po dwa na nogę, w układzie miednicy spoczynku (`pelvis`): przód kolana i linia biodro–kostka
+var knee_pelvis := PackedInt32Array()    ## cząstki układu miednicy: biodra, kręgosłup, lewe udo, prawe udo
+var knee_swivel := 0.0                   ## rad: kolano najdalej tyle od przodu z miednicy wokół linii biodro–kostka (obrót uda w biodrze)
+var knee_ankle := 0.0                    ## rad: palce najdalej tyle od przodu kolana wokół osi goleni (skręt stopy)
 var tether := INF                        ## m: najdalej tyle w poziomie środek tułowia od środka pozy animowanej (powalony gracz leży tam,
                                          ## gdzie jego ciało 2D — tam go podnoszą); INF bez uwięzi (zwłoki)
 var tether_drop := INF                   ## m: środek tułowia najniżej tyle pod środkiem pozy animowanej (powalony na wąskim słupie zwisa
@@ -366,6 +372,57 @@ func apply(actor: Node3D, sk: Skeleton3D, tilt: Node3D, frame: Transform3D, dt: 
 		var dir := (correction.basis * (goal[i] - goal[p])).lerp(pos[i] - pos[p], weight)
 		if dir.length_squared() > 1e-9:
 			(actor if poser == null else poser)._point_bone(bones[p], bones[i], sk.get_bone_global_pose(bones[p]).origin + inv * dir)
+
+## Układ miednicy z czterech punktów: x od lewego do prawego uda, y od bioder ku kręgosłupowi (prostopadle do x).
+static func pelvis(hips: Vector3, spine: Vector3, l_up: Vector3, r_up: Vector3) -> Basis:
+	var x := (r_up - l_up).normalized()
+	var y := spine - hips
+	y = (y - x * y.dot(x)).normalized()
+	return Basis(x, y, x.cross(y))
+
+## Przód kolana bez obrotu uda w biodrze: przód spoczynku `front_p` (układ miednicy) niesiony najkrótszym obrotem linii biodro–kostka
+## ze spoczynku (`line_p`, układ miednicy) do bieżącej (`line`).
+static func hip_front(pel: Basis, line: Vector3, front_p: Vector3, line_p: Vector3) -> Vector3:
+	var now := (pel.inverse() * line).normalized()
+	if now.dot(line_p) < -0.999:
+		return pel * front_p
+	return pel * (Quaternion(line_p, now) * front_p)
+
+## Kolano jako zawias: obraca kolano `k` wokół linii biodro `h` – kostka `a` (długości obu odcinków bez zmian) tak, żeby odchodziło od
+## niej najdalej `limit` rad od kierunku `front`. Przeprost (kolano za linią) i wygięcie w bok wracają ku przodowi.
+static func swivel_knee(h: Vector3, k: Vector3, a: Vector3, front: Vector3, limit: float) -> Vector3:
+	var line := a - h
+	if line.length_squared() < 1e-8:
+		return k
+	line = line.normalized()
+	var base := h + line * (k - h).dot(line)
+	var p := k - base
+	var f := front - line * front.dot(line)
+	if p.length_squared() < 1e-12 or f.length_squared() < 1e-8:
+		return k
+	var e := f.signed_angle_to(p, line)
+	var c := clampf(e, -limit, limit)
+	return k if absf(c - e) < 1e-5 else base + p.rotated(line, c - e)
+
+## Przód kolana do pomiaru skrętu stopy: kierunek ugięcia (kolano od linii biodro–kostka), przy prawie prostej nodze — `front`.
+static func knee_dir(h: Vector3, k: Vector3, a: Vector3, front: Vector3) -> Vector3:
+	var line := (a - h).normalized()
+	var p := k - h - line * (k - h).dot(line)
+	var f := front - line * front.dot(line)
+	var s := smoothstep(0.005, 0.03, p.length())                # m: ok. 1°…8° zgięcia
+	return p.normalized() * s + f.normalized() * (1.0 - s)
+
+## Palce `t` najdalej `limit` rad od przodu kolana `front` wokół osi goleni `k`→`a` (odległość od kostki bez zmian).
+static func clamp_toe(k: Vector3, a: Vector3, t: Vector3, front: Vector3, limit: float) -> Vector3:
+	var s := (a - k).normalized()
+	var d := t - a
+	var dp := d - s * d.dot(s)
+	var f := front - s * front.dot(s)
+	if dp.length_squared() < 1e-10 or f.length_squared() < 1e-8:
+		return t
+	var e := f.signed_angle_to(dp, s)
+	var c := clampf(e, -limit, limit)
+	return t if absf(c - e) < 1e-5 else a + d.rotated(s, c - e)
 
 ## Przekształcenie całego szkieletu w jego przestrzeni (`xf`): na każdą kość bez rodzica (biodra i luźne korzenie) — jak przechył
 ## węzła modelu, ale w pozie kości.
@@ -506,6 +563,7 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 			pos[i] += muscle[i]
 		if tether < INF or tether_drop < INF:
 			_tether(c0)
+		_solve_knees()                       # przed kolizjami: ściana i zwłoki wygrywają z zawiasem kolana
 		for iteration in ITERATIONS:
 			_solve_links(ref)
 			_match(ref, c0)
@@ -671,6 +729,22 @@ func _solve_links(ref: PackedVector3Array, cones := true) -> void:
 		var share := ROOT_SHARE if parent[p] < 0 else LINK_SHARE
 		pos[p] += error * share
 		pos[i] -= error * (1.0 - share)
+
+## Kolana jako zawiasy (`knee_legs`): kolano obraca się wokół linii biodro–kostka najwyżej `knee_swivel` od przodu z miednicy — bez
+## przeprostu i wygięcia w bok, które zostawiały stożki odcinków — a palce wokół osi goleni najwyżej `knee_ankle` od przodu kolana.
+## Długości odcinków bez zmian.
+func _solve_knees() -> void:
+	if knee_legs.is_empty():
+		return
+	var pel := pelvis(pos[knee_pelvis[0]], pos[knee_pelvis[1]], pos[knee_pelvis[2]], pos[knee_pelvis[3]])
+	for j in knee_legs.size() / 4:
+		var h := pos[knee_legs[4 * j]]
+		var ki := knee_legs[4 * j + 1]
+		var a := pos[knee_legs[4 * j + 2]]
+		var ti := knee_legs[4 * j + 3]
+		var front := hip_front(pel, a - h, knee_rest[2 * j], knee_rest[2 * j + 1])
+		pos[ki] = swivel_knee(h, pos[ki], a, front, knee_swivel)
+		pos[ti] = clamp_toe(pos[ki], a, pos[ti], knee_dir(h, pos[ki], a, front), knee_ankle)
 
 ## Obrót każdego odcinka kończyny z pozy animowanej do symulowanej, po kolei od tułowia — jak `_point_bone` w enemy3d.gd: kość
 ## odcinka najpierw niesie obrót rodzica (tułowia albo poprzedniego odcinka), potem najkrótszy obrót na kierunek cząstek.

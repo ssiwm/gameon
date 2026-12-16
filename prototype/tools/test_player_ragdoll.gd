@@ -10,9 +10,12 @@ extends SceneTree
 ##  z dala od źródła; (8) wstawanie, porwanie przez Żercę (wyjście i powrót leżącego ragdolla) i wymiana modelu bez skoku kości;
 ##  (9) koszt klatki w upadku i uśpionego ciała ponad sam klip; (10) sam klip: ręce przechodzą z chwytu broni do klipu i z powrotem bez skoku (G3);
 ##  (11) wymach nogi przy lądowaniu na plecach (tłumienie nóg, char3d.gd RAG_LEG_ZETA): stopa nie wyżej i nie dłużej w górze niż w klipie.
+##  (12) kolana ragdolla jak zawiasy we wszystkich scenach (enemy_ragdoll.gd `_solve_knees`, char3d.gd `_align_knees`): bez przeprostu,
+##       bez wygięcia w bok i skrętu kolana, stopa skręcona względem goleni najwyżej ANKLE_TWIST + RAG_ANKLE_SLACK (tools/test_knee_hinge.gd).
 const Char3D := preload("res://scripts/char3d.gd")
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
+const Knee := preload("res://tools/test_knee_hinge.gd")
 const SkinHull := preload("res://scripts/skin_hull.gd")
 const DT := 1.0 / 60.0
 const PX := 1.8 / 22.0
@@ -37,6 +40,11 @@ const COST_IDLE := 0.3           ## ms na klatkę ponad sam klip: uśpione ciał
 var failures := 0
 var verbose := false
 var _feet := PackedFloat32Array()    ## wysokość wyższej stopy nad gruntem w każdej klatce ostatniego `_run_anim`
+var _knees := true                   ## `_run_anim` mierzy kolana leżącego (bez tego w pomiarach kosztu klatki)
+var _knee_lo := INF                  ## ° najmniejsze zgięcie kolana w ragdollu (ujemne — przeprost)
+var _knee_hi := Vector3.ZERO         ## ° największe: wygięcie w bok, skręt kolana, skręt stopy
+var _knee_at := ["", "", "", ""]
+var _scene := ""
 
 func check(ok: bool, label: String) -> void:
 	print("[PLAYER-RAG] %s  %s" % ["PASS" if ok else "FAIL", label])
@@ -114,6 +122,18 @@ func _run_anim(r: Rig, anim: String, frames: int, facing := 1.0) -> float:
 		for n in TRACK:
 			worst = maxf(worst, (now[n] as Vector3).distance_to(last[n]))
 		last = now
+		if _knees and r.c._rag != null:
+			for side in ["Left", "Right"]:
+				var v := Knee.knee_state(r.c, side)
+				var tag := "%s %s" % [_scene, side]
+				if v.x < _knee_lo:
+					_knee_lo = v.x
+					_knee_at[0] = tag
+				for k in 3:
+					var a := absf(v[k + 1])
+					if a > _knee_hi[k]:
+						_knee_hi[k] = a
+						_knee_at[k + 1] = tag
 	return worst
 
 ## Najniższy punkt otoczki skóry nad gruntem układu (m).
@@ -148,17 +168,20 @@ func _torso(r: Rig) -> Vector3:
 
 func _run() -> void:
 	await process_frame
-	_flat()
-	_direction()
-	_wall()
-	_ledge()
-	_corpse()
-	_transitions()
+	for scene in ["_flat", "_direction", "_wall", "_ledge", "_corpse", "_transitions"]:
+		_scene = scene.trim_prefix("_")
+		call(scene)
+	check(_knee_lo >= Knee.FLEX_MIN, "kolana ragdolla bez przeprostu: zgięcie od %.1f° (%s)" % [_knee_lo, _knee_at[0]])
+	check(_knee_hi.x <= Knee.SIDE_MAX, "kolana ragdolla bez wygięcia w bok: %.1f° (%s)" % [_knee_hi.x, _knee_at[1]])
+	check(_knee_hi.y <= Knee.TWIST_MAX, "kolana ragdolla bez skrętu: %.1f° (%s)" % [_knee_hi.y, _knee_at[2]])
+	var ankle_max := Char3D.ANKLE_TWIST + Char3D.RAG_ANKLE_SLACK + Knee.ANKLE_SLACK
+	check(_knee_hi.z <= ankle_max, "stopy ragdolla przy goleni: skręt %.1f° (%s)" % [_knee_hi.z, _knee_at[3]])
 	print("[PLAYER-RAG] %s (%d błędów)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures > 0 else 0)
 
 ## (1), (2), (9): równy grunt bez kafli, porównanie z samym klipem.
 func _flat() -> void:
+	_knees = false                        # pomiar kosztu klatki: bez pomiaru kolan
 	var clip := _spawn(0.0, null, false)
 	var t0 := Time.get_ticks_usec()
 	var clip_jump := _run_anim(clip, "down", 150)
@@ -173,6 +196,7 @@ func _flat() -> void:
 	t0 = Time.get_ticks_usec()
 	var jump := _run_anim(r, "down", 150)
 	var fall_ms := (Time.get_ticks_usec() - t0) / 1000.0 / 150.0
+	_knees = true
 	var leg := _leg_kick(_feet)
 	check(leg.x <= clip_leg.x + LEG_PEAK_TOL, "wymach nogi przy lądowaniu: stopa %.2f m (klip %.2f)" % [leg.x, clip_leg.x])
 	check(leg.y <= clip_leg.y + LEG_UP_TOL, "noga w górze %.2f s (klip %.2f)" % [leg.y, clip_leg.y])
@@ -220,10 +244,13 @@ func _leg_kick(feet: PackedFloat32Array) -> Vector2:
 ## ms na klatkę leżącego: najmniejsza średnia z trzech serii po 60 klatek (pojedyncza seria to ok. 10 ms i łapie szum systemu).
 func _idle_cost(r: Rig) -> float:
 	var best := INF
+	var knees := _knees
+	_knees = false
 	for k in 3:
 		var t0 := Time.get_ticks_usec()
 		_run_anim(r, "down", 60)
 		best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0 / 60.0)
+	_knees = knees
 	return best
 
 ## (3): strona trafienia. Postać patrzy w prawo (+x); klip pada na plecy.
@@ -312,13 +339,17 @@ func _corpse() -> void:
 	var rag: Ragdoll = r.c._rag
 	var lower: Ragdoll = below._ragdoll
 	var overlap := 0.0
+	var deep := ""
 	for i in rag.world_pos.size():
 		for j in lower.world_pos.size():
-			overlap = maxf(overlap, rag.radius[i] + lower.radius[j] - rag.world_pos[i].distance_to(lower.world_pos[j]))
+			var o := rag.radius[i] + lower.radius[j] - rag.world_pos[i].distance_to(lower.world_pos[j])
+			if o > overlap:
+				overlap = o
+				deep = String(r.c._sk.get_bone_name(rag.bones[i])).trim_prefix("mixamorig_")
 	var top := _torso(r)
 	check(int(rag.contacts["body"]) > 0, "zwłoki pod plecami: styk")
 	check(top.y > bare.y + 0.04, "zwłoki pod plecami: tułów wyżej (%.3f vs %.3f m)" % [top.y, bare.y])
-	check(overlap <= PILE_TOL, "zwłoki pod plecami: kule bez wnikania (%.3f m)" % overlap)
+	check(overlap <= PILE_TOL, "zwłoki pod plecami: kule bez wnikania (%.3f m, %s)" % [overlap, deep])
 	_free(r)
 	below.free()
 

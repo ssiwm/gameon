@@ -252,6 +252,10 @@ static var _gun_infos := {}                  ## klucz broni → dane z gun_<kluc
 var _b := {}                                 ## nazwa kości → indeks
 var _leg_len := {}                           ## długości [udo, goleń] (m)
 var _leg_hinge := {}                         ## anatomiczna oś kolana w układzie uda i goleni
+var _knee_rest := {}                         ## strona → [przód kolana, linia biodro–kostka] w układzie miednicy spoczynku (Ragdoll.pelvis)
+var _foot_front := {}                        ## strona → przód kolana spoczynku w układzie stopy: dokąd stopa kieruje kolano
+var _foot_rel := {}                          ## strona → stopa w układzie goleni w spoczynku (skręt stopy względem goleni)
+var _shin_ax := {}                           ## strona → oś goleni w jej własnym układzie
 var _stand_foot := {}                        ## strona → docelowe podparcie stopy, dopasowane do szerokości bioder
 var _leg_toe := {}                           ## kość palców: przy podparciu zachowuje płaską podeszwę z pozy spoczynkowej
 var _stand_w := 0.0                          ## udział korekty postoju; wygaszany przy kroku, skoku, upadku i chwytaniu
@@ -646,6 +650,12 @@ var _rag_snap := []                          ## [kość, pozycja, obrót] po uł
 var _rag_hull_key := ""
 var _was_down := false
 var _down_turn := 1.0                        ## −1: trafiony od tyłu (albo nad uskokiem) pada odwrócony — `_face` idzie do px_flip × to
+const KNEE_BENT := Vector2(0.01, 0.035)      ## sin zgięcia kolana (0,6°…2°): poniżej oś zawiasu z przodu kolana, powyżej z ugięcia (`_align_knees`)
+const KNEE_SWIVEL := 20.0                    ## °: kolano najdalej tyle od przodu (miednica i stopa) wokół linii biodro–kostka
+const KNEE_FOOT := 0.5                       ## udział stopy w przodzie kolana (reszta — miednica): stopa na gruncie prowadzi kolano nad palce
+const RAG_KNEE_SWIVEL := 30.0                ## °: to samo w ragdollu, względem samej miednicy (enemy_ragdoll.gd `knee_swivel`) — leżący rozkłada kolana
+const ANKLE_TWIST := 25.0                    ## °: stopa najdalej tyle skręcona względem goleni (klipy mają do 50°, prawa stopa stale ok. 35°)
+const RAG_ANKLE_SLACK := 10.0                ## °: ragdoll — palce na cząstce trzyma fizyka (enemy_ragdoll.gd `knee_ankle`), kość stopy dostaje tyle zapasu
 const ARM_SWAP_T := 0.25                     ## s: ręce przy upadku i wstawaniu przechodzą z ostatniej pozy (chwyt broni ↔ klip) zamiast skoku
 const ARM_SWAP_BONES := ["Shoulder", "Arm", "ForeArm", "Hand"]
 var _hold_was := false
@@ -1169,6 +1179,8 @@ func set_look(char_name: String) -> bool:
 	_leg_hinge.clear()
 	_stand_foot.clear()
 	_leg_toe.clear()
+	var pelvis := Ragdoll.pelvis(_sk.get_bone_global_rest(_b["Hips"]).origin, _sk.get_bone_global_rest(_b["Spine1"]).origin,
+			_sk.get_bone_global_rest(_b["LeftUpLeg"]).origin, _sk.get_bone_global_rest(_b["RightUpLeg"]).origin)
 	for side in ["Left", "Right"]:
 		_leg_len[side] = [_rest_dist(side + "UpLeg", side + "Leg"), _rest_dist(side + "Leg", side + "Foot")]
 		var thigh := _sk.get_bone_global_rest(_b[side + "UpLeg"])
@@ -1179,6 +1191,12 @@ func set_look(char_name: String) -> bool:
 			knee_axis = Vector3.RIGHT.cross(foot.origin - thigh.origin)
 		knee_axis = knee_axis.normalized()
 		_leg_hinge[side] = [thigh.basis.orthonormalized().inverse() * knee_axis, shin.basis.orthonormalized().inverse() * knee_axis]
+		var line := (foot.origin - thigh.origin).normalized()
+		var front := line.cross(knee_axis).normalized()          # kolano od linii biodro–kostka (przód)
+		_knee_rest[side] = [pelvis.inverse() * front, pelvis.inverse() * line]
+		_foot_front[side] = foot.basis.orthonormalized().inverse() * front
+		_foot_rel[side] = shin.basis.orthonormalized().inverse() * foot.basis.orthonormalized()
+		_shin_ax[side] = (shin.basis.orthonormalized().inverse() * (foot.origin - shin.origin)).normalized()
 		var length: float = _leg_len[side][0] + _leg_len[side][1]
 		var outward := -1.0 if side == "Left" else 1.0
 		var yaw := -outward * deg_to_rad(6.0)
@@ -2172,7 +2190,9 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		elif _pump_w > 0.01:
 			_pose_pump_hands()
 	_arm_swap(holding, anim, delta)
+	_align_knees()
 	_rag_apply(anim, delta)
+	_align_knees(true)
 	_apply_fingers()
 	_apply_twist()
 	if holding and _parts_pose != null:
@@ -2802,6 +2822,72 @@ static func _swing_twist(q: Quaternion, ax: Vector3) -> Array:
 	t = t.normalized() if t.length_squared() > 1e-9 else Quaternion.IDENTITY
 	return [q * t.inverse(), t]
 
+## Kolano to zawias: zgina się tylko do przodu, w swojej osi, a stopa niewiele skręca się względem goleni. Klipy (także surowe) zginają
+## prawie prostą nogę w bok, a biegun IK z kolana klipu powiększa to przy innym celu stopy (bieg: kolano 50–70° w bok, przeprost 27°);
+## klip upadku i ragdoll dokładały przeprost 10–16° i skręt kolana do 50°. Obrót samych kości do płaszczyzny zgięcia przenosił ten
+## skręt do kostki (do 120° w biegu). Dlatego: (1) kolano obraca się wokół linii biodro–kostka (biodro, kostka i długości bez zmian)
+## najdalej KNEE_SWIVEL od przodu z miednicy i stopy — przeprost i wygięcie w bok wracają na przód; (2) udo i goleń obracają się wokół
+## własnych osi tak, żeby anatomiczna oś kolana (`_leg_hinge`) leżała w osi zgięcia (prawie prosta noga — w osi z przodu); (3) stopa
+## skręcona względem goleni ponad ANKLE_TWIST wraca do granicy (obrót wokół osi goleni). Najpierw na pozie animowanej (cel ragdolla),
+## potem `rag` = true po ragdollu: cząstki trzyma już zawias w fizyce (enemy_ragdoll.gd `_solve_knees`), więc kolano zostaje na
+## cząstce, a stopa bez własnego skrętu względem goleni celuje w cząstkę palców — z wagą ragdolla.
+func _align_knees(rag := false) -> void:
+	var w := smoothstep(0.0, 1.0, _rag_w) if rag and _rag != null else 0.0
+	if (rag and w <= 0.0) or _knee_rest.size() < 2 or int(_b.get("Spine1", -1)) < 0:
+		return
+	var pel := Ragdoll.pelvis(_gp(_b["Hips"]).origin, _gp(_b["Spine1"]).origin, _gp(_b["LeftUpLeg"]).origin, _gp(_b["RightUpLeg"]).origin)
+	for side in ["Left", "Right"]:
+		var up: int = _b[side + "UpLeg"]
+		var kn: int = _b[side + "Leg"]
+		var ft: int = _b[side + "Foot"]
+		var toe: int = _leg_toe[side]
+		var h := _gp(up).origin
+		var k := _gp(kn).origin
+		var a := _gp(ft).origin
+		var foot_g := _gp(ft).basis.orthonormalized()
+		var toe_p := _gp(toe).origin if toe >= 0 else a
+		var line := (a - h).normalized()
+		var rest: Array = _knee_rest[side]
+		var front := Ragdoll.hip_front(pel, a - h, rest[0], rest[1])
+		var limit := lerpf(180.0, RAG_KNEE_SWIVEL + 5.0, w)
+		if not rag:
+			var ff: Vector3 = foot_g * (_foot_front[side] as Vector3)   # przód, w który stopa kieruje kolano
+			ff -= line * ff.dot(line)
+			var fw := KNEE_FOOT * smoothstep(0.2, 0.5, ff.length())     # stopa prawie w linii nogi nie wskazuje przodu
+			var mix := front * (1.0 - fw) + ff.normalized() * fw
+			front = mix.normalized() if mix.length() > 0.1 else front
+			limit = KNEE_SWIVEL
+		var k2 := Ragdoll.swivel_knee(h, k, a, front, deg_to_rad(limit))
+		if k2.distance_squared_to(k) > 1e-10:
+			_point_bone(up, kn, k2)
+			k = _gp(kn).origin                                      # `_point_bone` pomija obroty poniżej ok. 0,3°
+		var thigh := (k - h).normalized()
+		var bend := thigh.cross((a - k).normalized())
+		var s := smoothstep(KNEE_BENT.x, KNEE_BENT.y, bend.length())
+		var want := bend.normalized() * s + front.cross(line).normalized() * (1.0 - s)
+		_roll_to(up, thigh, _leg_hinge[side][0], want)
+		_point_bone(kn, ft, a)                                      # obrót uda niesie goleń — z powrotem na kostkę
+		_roll_to(kn, (a - k).normalized(), _leg_hinge[side][1], want)
+		var shin_b := _gp(kn).basis.orthonormalized()
+		var foot := _clamp_ankle(side, shin_b, foot_g)
+		if w > 0.0:
+			_set_global_basis(ft, shin_b * (_foot_rel[side] as Basis))
+			if toe >= 0:
+				_point_bone(ft, toe, toe_p)                         # palce na cząstce, stopa bez skrętu względem goleni
+			# granicę palców trzyma fizyka (miara z kierunku palców); kość mierzy cały obrót stopy — zapas na różnicę miar
+			foot = foot.slerp(_clamp_ankle(side, shin_b, _gp(ft).basis.orthonormalized(), ANKLE_TWIST + RAG_ANKLE_SLACK), w)
+		_set_global_basis(ft, foot)
+
+## Stopa (`foot`, przestrzeń szkieletu) skręcona względem goleni (`shin_b`) najwyżej o `limit` (°): skręt to obrót stopy względem
+## spoczynku w układzie goleni rozłożony na skręt wokół osi goleni i wychylenie (zgięcie w kostce zostaje).
+func _clamp_ankle(side: String, shin_b: Basis, foot: Basis, limit := ANKLE_TWIST) -> Basis:
+	var q := ((shin_b.inverse() * foot) * (_foot_rel[side] as Basis).inverse()).get_rotation_quaternion()
+	var ax: Vector3 = _shin_ax[side]
+	var tw := wrapf(2.0 * atan2(Vector3(q.x, q.y, q.z).dot(ax), q.w), -PI, PI)
+	var lim := deg_to_rad(limit)
+	var c := clampf(tw, -lim, lim)
+	return foot if absf(c - tw) < 1e-5 else Basis((shin_b * ax).normalized(), c - tw) * foot
+
 ## Trafienie bez reakcji sprężyny (player.gd: trafienie, które powaliło — `dead` już ustawione — albo trafienie leżącego): strona i rodzaj
 ## dla kierunku upadku ragdolla (`_rag_start`), a leżącego pchnięcie z dala od źródła. `hit` woła to samo przed reakcją.
 func down_hit(from_side: float, kind: String) -> void:
@@ -2859,6 +2945,26 @@ func _rag_start(anim: String, delta: float) -> void:
 		var bn := String(_sk.get_bone_name(_rag.bones[i]))
 		zeta[i] = RAG_LEG_ZETA if _rag.parent[i] >= 0 and (bn.contains("Leg") or bn.contains("Foot") or bn.contains("Toe")) else 0.0
 	_rag.limb_zeta = zeta
+	# kolana jako zawiasy w fizyce (enemy_ragdoll.gd `_solve_knees`): ten sam przód kolana co `_align_knees`
+	var at := {}
+	for i in _rag.bones.size():
+		at[_rag.bones[i]] = i
+	var pel := PackedInt32Array()
+	for n in ["Hips", "Spine1", "LeftUpLeg", "RightUpLeg"]:
+		pel.append(int(at.get(_b[n], -1)))
+	var legs := PackedInt32Array()
+	var rest := PackedVector3Array()
+	for side in ["Left", "Right"]:
+		for n in ["UpLeg", "Leg", "Foot"]:
+			legs.append(int(at.get(_b[side + n], -1)))
+		legs.append(int(at.get(_leg_toe[side], -1)))
+		rest.append_array(PackedVector3Array(_knee_rest[side]))
+	if not legs.has(-1) and not pel.has(-1):
+		_rag.knee_legs = legs
+		_rag.knee_rest = rest
+		_rag.knee_pelvis = pel
+		_rag.knee_swivel = deg_to_rad(RAG_KNEE_SWIVEL)
+		_rag.knee_ankle = deg_to_rad(ANKLE_TWIST)
 	_rag_snap.clear()
 	_rag.solid = false                       # zwłoki nie leżą na powalonym: po jego wstaniu zostałyby w powietrzu (zastygają)
 	var lying := not fresh and _down > 0.5
