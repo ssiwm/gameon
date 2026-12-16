@@ -499,6 +499,7 @@ func _look_code() -> int:
 var _c3_hit_seq := -1                  ## ostatnie `hit_seq` widziane przez animację 3D (pierwsza wartość po pojawieniu się bez reakcji)
 var _synced := false                   ## u zdalnego peera: przyszła już pierwsza paczka stanu (licznik trafień z niej to punkt wyjścia, A1)
 var _hit_new := false                  ## w tej klatce przyszło nowe trafienie do pokazania (`_track_hit`)
+var _hit_down := false                 ## … trafienie, które powaliło (albo trafienie leżącego): tylko kierunek ragdolla, bez reakcji sprężyny
 var hit_reacts := 0                    ## ile reakcji na trafienie pokazał ten peer dla tej postaci (testy sieci, także bez modelu 3D)
 var _c3_was_air := false
 var _c3_air_vy := 0.0                  ## największa prędkość spadania w ostatnim locie (siła lądowania)
@@ -642,6 +643,8 @@ func _update_char3d() -> void:
 	# zdarzenia dla animacji 3D: reakcja na trafienie (`_track_hit`), amortyzacja lądowania, bieg tyłem (z replikowanego stanu — także zdalni gracze)
 	if _hit_new:
 		c3d.hit(float(hit_from), String(Char3D.HIT_KINDS[clampi(hit_kind, 0, Char3D.HIT_KINDS.size() - 1)]))
+	elif _hit_down:
+		c3d.down_hit(float(hit_from), String(Char3D.HIT_KINDS[clampi(hit_kind, 0, Char3D.HIT_KINDS.size() - 1)]))
 	if not grounded:
 		_c3_air_vy = maxf(_c3_air_vy, velocity.y)
 	elif _c3_was_air:
@@ -3177,6 +3180,7 @@ static func hit_kind_for(source: String, force := false) -> String:
 ## (dołączający, nowa scena) przyjmuje bez reakcji; martwa postać nie reaguje (upadek ma własny ruch).
 func _track_hit() -> void:
 	_hit_new = false
+	_hit_down = false
 	if NoiseMgr.has_network() and not is_multiplayer_authority() and not _synced:
 		return                                         # postać dołączającego przed pierwszą paczką ma domyślne 0 (spawn własnym RPC, bez stanu)
 	if _c3_hit_seq < 0:
@@ -3184,6 +3188,7 @@ func _track_hit() -> void:
 	elif hit_seq != _c3_hit_seq:
 		_c3_hit_seq = hit_seq
 		_hit_new = not dead
+		_hit_down = dead                               # trafienie i `_go_down` w tej samej klatce: strona upadku ragdolla (char3d.gd `down_hit`)
 		if _hit_new:
 			hit_reacts += 1
 

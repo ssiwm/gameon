@@ -742,7 +742,6 @@ var _hull: Array = []                        ## próbki otoczki skóry (śmierć
 var _floor_cand := PackedInt32Array()         ## indeksy próbek `_hull` przy gruncie z ostatniego pełnego przebiegu (_floor_penetration)
 var _floor_t := 0.0                           ## s do następnego pełnego przebiegu otoczki w _floor_penetration
 var _floor_seen := -1.0                       ## `_t` ostatniego wywołania _floor_penetration (przerwa = kandydaci nieaktualni)
-static var _hull_cache: Dictionary = {}
 ## Kod shadera → Shader wspólny dla wszystkich egzemplarzy (rodzaj deformacji, przezroczystość, culling). Dawniej każdy wróg dostawał
 ## własny Shader z tym samym kodem — Godot kompilował go od nowa (8 wariantów SceneForwardClustered), ok. 60 ms na wroga przy pojawieniu się.
 static var _shader_cache: Dictionary = {}
@@ -1079,127 +1078,22 @@ func _sole_flat(key: String) -> Array:
 ## Kości-liście postaci gracza (ANIM_QUALITY_PLAN.md A5: skręt rąk, sprężyny ekwipunku) → rodzic. Nie mają własnej otoczki: ich wagi liczą się
 ## do rodzica jak przed podziałem wag, więc główna kość próbki i zestaw skrajnych punktów są te same co bez nich (zwłoki leżą jak dawniej).
 func _hull_owner_map() -> Dictionary:
-	var owner_of := {}
-	for bone in _sk.get_bone_count():
-		var bone_name := String(_sk.get_bone_name(bone))
-		if bone_name.ends_with("Twist") or bone_name.begins_with("gear_"):
-			owner_of[bone] = _sk.get_bone_parent(bone)
-	return owner_of
+	return SkinHull.owner_map(_sk)
 
 ## Główna kość próbki otoczki (największa waga, liście doliczone do rodzica).
 func _hull_main(sample: Array, owner_of: Dictionary) -> int:
-	var per_owner := {}
-	var best := -1
-	var bw := -1.0
-	for inf in sample:
-		var o: int = owner_of.get(int(inf[0]), int(inf[0]))
-		per_owner[o] = float(per_owner.get(o, 0.0)) + float(inf[2])
-		if per_owner[o] > bw:
-			bw = per_owner[o]
-			best = o
-	return best
+	return SkinHull.main_of(sample, owner_of)
 
 ## Co który wierzchołek siatki bierze otoczka skóry. 2 wystarcza gęstym siatkom wrogów; zwłoki (corpse3d.gd) biorą każdy — przy co drugim
 ## skrajne punkty zależały od kolejności wierzchołków po imporcie (łatka GLB z wagami kości skrętu ją zmieniła), a z nimi ułożenie ciała.
 var hull_stride := 2
 
-## Otoczka całej skóry: dla każdej kości skrajne punkty jej wierzchołków w 26 kierunkach (rogi, pięści, garb), jak próbki podeszwy.
-## Liczona raz na rodzaj przy budowie modelu (SPEC `death_floor`, ok. 40 ms); koszt w klatce upadku to kilkaset punktów, nie cała siatka.
+## Otoczka całej skóry (skin_hull.gd `build`): dla każdej kości skrajne punkty jej wierzchołków w 50 kierunkach (rogi, pięści, garb),
+## jak próbki podeszwy. Liczona raz na rodzaj przy budowie modelu (SPEC `death_floor`, ok. 40 ms); koszt w klatce upadku to kilkaset punktów,
+## nie cała siatka.
 func _prepare_hull() -> void:
 	_floor_cand.clear()
-	var cache_key := kind + model_path + ",".join(hull_skip) + "/%d" % hull_stride
-	if _hull_cache.has(cache_key):
-		_hull = _hull_cache[cache_key]
-		return
-	var directions: Array[Vector3] = []
-	for x in [-1.0, 0.0, 1.0]:
-		for y in [-1.0, 0.0, 1.0]:
-			for z in [-1.0, 0.0, 1.0]:
-				if Vector3(x, y, z) != Vector3.ZERO: directions.append(Vector3(x, y, z))
-	# Upadek to obrót wokół osi do kamery (z), więc w płaszczyźnie xy co 22,5° zamiast co 45°: między kierunkami siatki 3×3×3 najniższy
-	# wierzchołek w połowie przewrotu nie był skrajny w żadnym z nich (Wołek padający w przód wbijał się w ruchu do 7 cm, teraz ok. 1 cm).
-	for i in 8:
-		var ang := PI / 8.0 + i * PI / 4.0
-		for z in [-0.6, 0.0, 0.6]:
-			directions.append(Vector3(cos(ang), sin(ang), z))
-	# Pierwszy przebieg tylko szuka skrajnych wierzchołków (bez tablic na wierzchołek); co drugi wierzchołek gęstej siatki wystarcza.
-	var best := {}                               ## kość → [PackedFloat32Array iloczynów, Array [siatka, powierzchnia, wierzchołek]]
-	var owner_of := _hull_owner_map()
-	var meshes := []
-	for node in _model.find_children("*", "MeshInstance3D", true, false):
-		var mi := node as MeshInstance3D
-		if mi.skin == null or mi.mesh == null or hull_skip.has(String(mi.name)): continue
-		var xf := _transform_under(_sk, _model).affine_inverse() * _transform_under(mi, _model)
-		var bind_bone := PackedInt32Array()
-		var bind_rest: Array[Transform3D] = []
-		for bind in mi.skin.get_bind_count():
-			var bone := mi.skin.get_bind_bone(bind)
-			if bone < 0: bone = _sk.find_bone(mi.skin.get_bind_name(bind))
-			bind_bone.append(bone)
-			bind_rest.append((_sk.get_bone_global_rest(bone) if bone >= 0 else Transform3D.IDENTITY) * mi.skin.get_bind_pose(bind) * xf)
-		var surfaces := []
-		for surface in mi.mesh.get_surface_count():
-			var arrays := mi.mesh.surface_get_arrays(surface)
-			surfaces.append(arrays)
-			if arrays[Mesh.ARRAY_BONES] == null: continue
-			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
-			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
-			var per := bones.size() / vertices.size()
-			for vertex in range(0, vertices.size(), hull_stride):
-				var point := Vector3.ZERO
-				var main := -1
-				var main_w := 0.0
-				var per_owner := {}
-				for slot in per:
-					var index := vertex * per + slot
-					var weight := weights[index]
-					if weight < 0.0001 or bind_bone[bones[index]] < 0: continue
-					point += bind_rest[bones[index]] * vertices[vertex] * weight
-					var o: int = owner_of.get(bind_bone[bones[index]], bind_bone[bones[index]])
-					per_owner[o] = float(per_owner.get(o, 0.0)) + weight
-					if per_owner[o] > main_w:
-						main_w = per_owner[o]
-						main = o
-				if main < 0: continue
-				if not best.has(main):
-					var dots := PackedFloat32Array()
-					dots.resize(directions.size())
-					dots.fill(-INF)
-					var refs := []
-					refs.resize(directions.size())
-					best[main] = [dots, refs]
-				var entry: Array = best[main]
-				var dots: PackedFloat32Array = entry[0]
-				for d in directions.size():
-					var value := point.dot(directions[d])
-					if value > dots[d]:
-						dots[d] = value
-						entry[1][d] = Vector3i(meshes.size(), surface, vertex)
-		meshes.append([mi, xf, surfaces, bind_bone])
-	# Drugi przebieg: próbki skinningu (kość, punkt w przestrzeni kości, waga) tylko dla wybranych wierzchołków.
-	var hull := []
-	var seen := {}
-	for bone in best:
-		for ref in (best[bone] as Array)[1]:
-			if ref == null or seen.has(ref): continue
-			seen[ref] = true
-			var at: Vector3i = ref
-			var mi: MeshInstance3D = meshes[at.x][0]
-			var arrays: Array = meshes[at.x][2][at.y]
-			var bind_bone: PackedInt32Array = meshes[at.x][3]
-			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
-			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
-			var per := bones.size() / vertices.size()
-			var sample := []
-			for slot in per:
-				var index := at.z * per + slot
-				if weights[index] < 0.0001 or bind_bone[bones[index]] < 0: continue
-				sample.append([bind_bone[bones[index]], mi.skin.get_bind_pose(bones[index]) * ((meshes[at.x][1] as Transform3D) * vertices[at.z]), weights[index]])
-			hull.append(sample)
-	_hull = hull
-	_hull_cache[cache_key] = hull
+	_hull = SkinHull.build(_model, _sk, hull_skip, hull_stride, kind + model_path + ",".join(hull_skip) + "/%d" % hull_stride)
 
 ## Broń przypięta do dłoni (SPEC `death_blade`): oś od rękojeści do czubka i szerokość ostrza w przestrzeni kości dłoni. Oś: od kości dłoni
 ## do najdalszego wierzchołka broni; szerokość: ku wierzchołkowi najdalszemu od tej osi (krawędź albo grzbiet). Tasak v1 wisiał ostrzem
@@ -1367,12 +1261,7 @@ func _hull_lowest() -> float:
 
 ## Działa również podczas setup() przed wejściem modelu do drzewa.
 static func _transform_under(node: Node3D, ancestor: Node3D) -> Transform3D:
-	var result := Transform3D.IDENTITY
-	var current := node
-	while current != null and current != ancestor:
-		result = current.transform * result
-		current = current.get_parent() as Node3D
-	return result
+	return SkinHull.transform_under(node, ancestor)
 var _eyes: Array = []
 var _eye_bone := -1                          ## kość, z którą jadą oczy (SPEC `eye_bone`, domyślnie Head)
 var _eye_fwd := Vector3.RIGHT                ## przód i bok modelu w przestrzeni szkieletu (Trzosek ma `yaw` −90°: przód to −Z)
@@ -1539,6 +1428,7 @@ var _death_side := 1.0
 var _death_slide := 0.0
 var _death_hit := false
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
+const SkinHull := preload("res://scripts/skin_hull.gd")
 ## Napęd tułowia ragdolla ku pozie upadku (1/s²): do kontaktu z gruntem (x) i po osłabnięciu w RAG_RELAX s (y) — wtedy o ułożeniu
 ## decydują ciężar, ściany i inne zwłoki (enemy_ragdoll.gd).
 const RAG_TORSO_K := Vector2(220.0, 22.0)

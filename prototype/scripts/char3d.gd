@@ -53,6 +53,8 @@ const IdleLife := preload("res://scripts/idle_life.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const CombatMotion := preload("res://art/char3d/anim/combat_motion.gd")
+const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
+const SkinHull := preload("res://scripts/skin_hull.gd")
 static var _combat_motion: Dictionary = CombatMotion.CURVES
 
 ## Materiał modelu z paletą kolorów (look.gd, PALETTES): kolor + normalne + ORM z modelu, metaliczność 0 (bez sondy odbić czarna).
@@ -606,6 +608,50 @@ var _aw_key_t := 0.0                         ## s od ostatniej zmiany stanu doce
 const INERTIA_MIN_T := 0.06                  ## s: krótszy stan pośredni (np. jedna klatka postoju przy nawrocie w biegu) nie przerywa przejścia
 var _aw := {}                                ## wagi póz bazowych — płynne przejścia zamiast przeskoków
 var _down := 0.0                             ## 0..1 postęp upadku (rośnie przy „down”, maleje przy wstawaniu po reanimacji)
+## Ragdoll powalonego (PLAYER_RAGDOLL_PLAN.md, enemy_ragdoll.gd): klip „down” jest celem napędu jak poza upadku zwłok, a o ułożeniu
+## decydują ciężar, pchnięcie trafienia, ściany, pomosty i zwłoki. Powalony żyje: po upadku napięcie mięśni zostaje (RAG_TONE), więc na
+## równym gruncie leży jak w klipie (Mimik w przebraniu powalonego, corpse3d.gd „downed”, wygląda tak samo), a przeszkody pozę zmieniają.
+## Ciało 3D trzyma się ciała 2D (RAG_TETHER) — tam kolega podnosi rannego. Wyłącznie obraz, liczony u każdego klienta.
+const RAG_TORSO_K := Vector2(220.0, 22.0)    ## 1/s²: napęd tułowia ku klipowi do kontaktu z gruntem i po rozluźnieniu (enemy3d.gd)
+const RAG_CONTACT := 0.5                     ## s od początku upadku: tułów klipu „down” na gruncie (wcześniej — oparcie o zwłoki, pomost, uskok)
+const RAG_RELAX := 0.35                      ## s po kontakcie: napęd przestaje ciągnąć położenie ciała, zostaje obrót
+const RAG_FADE := 0.6                        ## s po rozluźnieniu: napięcie mięśni schodzi do RAG_TONE
+const RAG_TONE := 0.8                        ## napęd tułowia i kończyn leżącego (zwłoki: 0) — ranny trzyma pozę, ale ciężar i przeszkody ją zmieniają
+const RAG_LIMB_K := 150.0                    ## 1/s²: napęd kończyn ku klipowi (zwłoki 38 — opadają do granic stożków; ranny trzyma kolano i dłoń)
+const RAG_TETHER := 0.35                     ## m: środek tułowia najdalej tyle w poziomie od środka tułowia klipu (enemy_ragdoll.gd `tether`)
+const RAG_HANG := 0.5                        ## m: tułów najniżej tyle pod tułowiem klipu (wąski słup — zwisa przez krawędź, nie spada)
+const RAG_IN := 0.12                         ## s: wejście ragdolla (startuje z pozy klipu, więc bez skoku)
+const RAG_OUT := 0.35                        ## s: przejście z ułożenia ragdolla w klip wstawania albo w pozę ciągniętego przez Żercę
+const RAG_PULL := 0.25                       ## m: przy uskoku skóra ściągana w dół tylko z tej wysokości nad podporą (enemy3d.gd)
+const RAG_KICK := 1.3                        ## m/s: pchnięcie trafienia, które powaliło (wybuch × 2), z dala od źródła
+const RAG_HIT_KICK := 0.5                    ## m/s: pchnięcie trafienia leżącego
+const RAG_HIT_T := 0.4                       ## s: trafienie najwyżej tyle przed upadkiem wyznacza jego kierunek
+const DOWN_TURN_T := 0.3                     ## s: obrót trafionego od tyłu ku źródłu w pierwszej fazie upadku (klip pada na plecy)
+const RAG_FALL_X := [0.45, 0.9]              ## m od stóp w stronę upadku: tu musi być podpora (bez uskoku), inaczej pada w drugą stronę
+const RAG_GEAR := ["backpack", "gear", "canteen", "medbag", "pouch_L", "pouch_R"]   ## siatki bez otoczki skóry (= corpse3d.gd GEAR)
+var ragdoll_on := true                       ## false = sam klip upadku (porównania, testy)
+var rag_space: Ragdoll.Space                 ## wspólna przestrzeń ciał widoku 3D (view3d.gd): kafle mapy i zwłoki; null — sam grunt
+var _rag: Ragdoll
+var _rag_t := 0.0                            ## s od początku ragdolla (harmonogram napędu)
+var _rag_w := 0.0                            ## 0..1 udział ragdolla w pozie
+var _rag_land := INF                         ## s: tułów oparł się o zwłoki albo pomost ponad gruntem (wcześniej niż w klipie)
+var _rag_edge := INF                         ## s: środek tułowia nad uskokiem
+var _rag_lift := 0.0                         ## m: otoczka skóry nad gruntem — przesunięcie całego szkieletu (w górę od razu, w dół jak spadek)
+var _rag_drop_v := 0.0                       ## m/s
+var _rag_hull: SkinHull
+var _rag_snap := []                          ## [kość, pozycja, obrót] po ułożeniu uśpionego ciała: kolejne klatki tylko je powtarzają
+var _rag_hull_key := ""
+var _was_down := false
+var _down_turn := 1.0                        ## −1: trafiony od tyłu (albo nad uskokiem) pada odwrócony — `_face` idzie do px_flip × to
+const ARM_SWAP_T := 0.25                     ## s: ręce przy upadku i wstawaniu przechodzą z ostatniej pozy (chwyt broni ↔ klip) zamiast skoku
+const ARM_SWAP_BONES := ["Shoulder", "Arm", "ForeArm", "Hand"]
+var _hold_was := false
+var _arm_last := {}                          ## kość ręki → obrót lokalny z ostatniej klatki (przed ragdollem); dłoń — względem klatki piersiowej
+var _arm_snap := {}                          ## … zapamiętany w chwili zmiany (początek przejścia)
+var _arm_snap_t := -1.0                      ## s od zmiany, <0 = brak przejścia
+var _hit_side := 0.0                         ## ostatnie trafienie: strona świata (`hit`)
+var _hit_kind := ""
+var _hit_t := INF                            ## s od ostatniego trafienia
 ## Klipy animacji (char_clips.gd): drzewo daje ruch ciała w stanach, które mają klip (bieg); IK rąk i stóp liczymy na wierzchu.
 var clips_on := true                         ## false = same pozy z kodu (porównania w tools/shot_anim3d.gd)
 var clips_raw := false                       ## true = klipy bez tłumienia tułowia (ustaw przed setup; tylko do porównań)
@@ -1103,6 +1149,7 @@ func set_look(char_name: String) -> bool:
 	if _char_node != null:
 		_char_node.queue_free()
 	_char_node = scene
+	_rag = null                                                     # nowy szkielet: ragdoll i otoczka od nowa (leżący — bez pchnięcia)
 	_char_name = char_name
 	_grip_depth_offset = 0.0
 	_sk = sk
@@ -2013,7 +2060,9 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	if _snap_turn:
 		_snap_turn = false
 		_face = px_flip
-	_face = move_toward(_face, px_flip, delta * 2.0 / TURN_TIME) if _posed and delta < 0.1 else px_flip
+	_rag_start(anim, delta)
+	var face_to := px_flip * _down_turn
+	_face = move_toward(_face, face_to, delta * 2.0 / (DOWN_TURN_T if anim == "down" else TURN_TIME)) if _posed and delta < 0.1 else face_to
 	_turn_step(delta, anim, speed, px_flip != flip_was)
 	if absf(_face - px_flip) > 0.001:
 		_acc_turning = true
@@ -2119,6 +2168,8 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 			_pose_work_hands()
 		elif _pump_w > 0.01:
 			_pose_pump_hands()
+	_arm_swap(holding, anim, delta)
+	_rag_apply(anim, delta)
 	_apply_fingers()
 	_apply_twist()
 	if holding and _parts_pose != null:
@@ -2690,9 +2741,218 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			if h.length() > 0.05:
 				_rot_world(up_leg, h.normalized().cross(Vector3.UP), deg_to_rad(DRAG_LEG_LIFT) * smoothstep(0.0, 1.0, _drag_lift_w))
 
+## Ręce przy upadku i wstawaniu (PLAYER_RAGDOLL_PLAN.md G3): przy `_down` 0,2 broń znika, a ręce przechodziły w jednej klatce z chwytu
+## do pozy klipu (dłonie o ok. 0,45 m, przy wstawaniu do 0,9 m). Teraz ręce przechodzą z ostatniej klatki w ARM_SWAP_T. Z kośćmi skrętu
+## `_set_hand` oddaje część skrętu dłoni przedramieniu, więc przejście nie może zależeć od tego podziału (test_twist_bones.gd): przedramię
+## przechodzi osobno kierunkiem i skrętem wokół własnej osi, a dłoń — obrotem względem klatki piersiowej (rodzica obojczyka).
+func _arm_swap(holding: bool, anim: String, delta: float) -> void:
+	var near_down := anim == "down" or _down > 0.0
+	if holding != _hold_was and near_down and _posed and delta < 0.1 and not _arm_last.is_empty():
+		_arm_snap = _arm_last.duplicate()
+		_arm_snap_t = 0.0
+	_hold_was = holding
+	if _arm_snap_t >= 0.0:
+		_arm_snap_t += delta
+		var k := smoothstep(0.0, ARM_SWAP_T, _arm_snap_t)
+		if k >= 1.0 or delta >= 0.1 or _arm_snap.is_empty():
+			_arm_snap_t = -1.0
+		else:
+			for side in ["Left", "Right"]:
+				var sh: int = _b[side + "Shoulder"]
+				var f: int = _b[side + "ForeArm"]
+				var hnd: int = _b[side + "Hand"]
+				var hand_to := _arm_hand(side)                           # cel dłoni, zanim ruszą kości wyżej
+				for b: int in [sh, _b[side + "Arm"]]:
+					if b >= 0:
+						_sk.set_bone_pose_rotation(b, (_arm_snap[b] as Quaternion).slerp(_sk.get_bone_pose_rotation(b), k))
+				var ax := _sk.get_bone_rest(hnd).origin.normalized()   # oś przedramienia w jego układzie (ku nadgarstkowi)
+				var fa := _swing_twist(_arm_snap[f], ax)
+				var fb := _swing_twist(_sk.get_bone_pose_rotation(f), ax)
+				_sk.set_bone_pose_rotation(f, (fa[0] as Quaternion).slerp(fb[0], k) * (fa[1] as Quaternion).slerp(fb[1], k))
+				var up := _arm_hand(side, false)
+				_sk.set_bone_pose_rotation(hnd, (up.inverse() * (_arm_snap[hnd] as Quaternion).slerp(hand_to, k)).normalized())
+	if not near_down:
+		_arm_last.clear()                                           # przejście tylko przy upadku i wstawaniu — poza nimi bez zapisu
+		return
+	for side in ["Left", "Right"]:
+		for part in ARM_SWAP_BONES:
+			var b: int = _b[side + part]
+			if b >= 0:
+				_arm_last[b] = _arm_hand(side) if part == "Hand" else _sk.get_bone_pose_rotation(b)
+
+## Obrót dłoni (`hand` = false: przedramienia) względem klatki piersiowej — rodzica obojczyka — złożony z obrotów lokalnych łańcucha
+## ręki, bez przeliczania póz globalnych szkieletu.
+func _arm_hand(side: String, hand := true) -> Quaternion:
+	var q := Quaternion.IDENTITY
+	for part in ARM_SWAP_BONES:
+		if part == "Hand" and not hand:
+			break
+		var b: int = _b[side + part]
+		if b >= 0:
+			q = q * _sk.get_bone_pose_rotation(b)
+	return q
+
+## Rozkład obrotu na wychylenie i skręt wokół osi `ax` (q = wychylenie × skręt): skręt kości wokół własnej osi nie zmienia jej kierunku.
+static func _swing_twist(q: Quaternion, ax: Vector3) -> Array:
+	var p := Vector3(q.x, q.y, q.z).dot(ax) * ax
+	var t := Quaternion(p.x, p.y, p.z, q.w)
+	t = t.normalized() if t.length_squared() > 1e-9 else Quaternion.IDENTITY
+	return [q * t.inverse(), t]
+
+## Trafienie bez reakcji sprężyny (player.gd: trafienie, które powaliło — `dead` już ustawione — albo trafienie leżącego): strona i rodzaj
+## dla kierunku upadku ragdolla (`_rag_start`), a leżącego pchnięcie z dala od źródła. `hit` woła to samo przed reakcją.
+func down_hit(from_side: float, kind: String) -> void:
+	_hit_side = from_side
+	_hit_kind = kind
+	_hit_t = 0.0
+	if _rag != null and _was_down and from_side != 0.0:
+		var actor := _rag_actor()
+		if actor != null:                                         # ragdoll w układzie aktora
+			_rag.push(actor.global_transform.basis.inverse() * Vector3(-signf(from_side) * RAG_HIT_KICK * _kick_k(kind), 0.15, 0.0))
+
+## Węzeł 3D, pod którym wisi model (view3d.gd `Actor_*` na stopach postaci; w podglądzie — świat Char3D): układ gruntu ragdolla.
+func _rag_actor() -> Node3D:
+	if _char_node == null or not is_instance_valid(_char_node) or _sk == null:
+		return null
+	var actor := _char_node.get_parent() as Node3D
+	return actor if actor != null and actor.is_inside_tree() else null
+
+## Siła pchnięcia trafienia wg rodzaju (wybuch rzuca mocniej).
+static func _kick_k(kind: String) -> float:
+	return 2.0 if kind == "blast" else (0.6 if kind == "chip" or kind == "grab" else 1.0)
+
+## Początek upadku (PLAYER_RAGDOLL_PLAN.md G1–G2): ragdoll z pozy klipu i strona, na którą postać pada. Klip „down” pada na plecy, więc
+## trafiony od tyłu w pierwszej fazie upadku obraca się ku źródłu (DOWN_TURN_T) i leci z dala od niego. Strona z uskokiem (krawędź pomostu,
+## stopień w dół) przegrywa ze stroną z podporą: ciało 2D zostaje na pomoście i tam podnoszą je koledzy. Po porwaniu przez Żercę albo
+## wymianie modelu ragdoll rusza od nowa z pozy leżącej — bez pchnięcia, od razu rozluźniony.
+func _rag_start(anim: String, delta: float) -> void:
+	_hit_t += delta
+	var down := anim == "down"
+	var fresh := down and not _was_down
+	_was_down = down
+	if fresh:
+		_rag = null
+		var rel := signf(_hit_side) * px_flip if _hit_t < RAG_HIT_T else 0.0
+		_down_turn = -1.0 if rel < 0.0 else 1.0
+	if not down:
+		if _down < 0.01:
+			_down_turn = 1.0
+		return
+	if _rag != null or not ragdoll_on or drag_lift > 0.0 or _drag_lift_w > 0.0:
+		return
+	var actor := _rag_actor()
+	if actor == null:
+		return
+	var rag := Ragdoll.new("player", _sk, Vector3.ZERO, CHAR_H_M, rag_space)
+	if not rag.valid():
+		return
+	_rag = rag
+	_rag.tether = RAG_TETHER
+	_rag.limb_k = RAG_LIMB_K
+	_rag.tether_drop = RAG_HANG
+	_rag_snap.clear()
+	_rag.solid = false                       # zwłoki nie leżą na powalonym: po jego wstaniu zostałyby w powietrzu (zastygają)
+	var lying := not fresh and _down > 0.5
+	_rag_t = RAG_CONTACT + RAG_RELAX + RAG_FADE if lying else 0.0
+	_rag_w = 0.0
+	_rag_land = INF
+	_rag_edge = INF
+	_rag_lift = 0.0
+	_rag_drop_v = 0.0
+	_rag.place((rag_space.plane if rag_space != null else Transform3D.IDENTITY) * actor.global_transform)
+	if fresh:
+		var back := -px_flip * _down_turn                         # x świata, w którą stronę leci głowa
+		if _fall_drop(back) > Ragdoll.DROP_EDGE and _fall_drop(-back) <= Ragdoll.DROP_EDGE:
+			_down_turn = -_down_turn
+		var rel_end := signf(_hit_side) * px_flip * _down_turn if _hit_t < RAG_HIT_T else 0.0
+		_rag.impulse = Vector3(-rel_end * RAG_KICK * _kick_k(_hit_kind), 0.32 if rel_end != 0.0 else 0.0, 0.0)
+	var key := _char_node.scene_file_path + "/" + _char_name
+	if _rag_hull == null or _rag_hull_key != key:
+		var skip_mesh := PackedStringArray(RAG_GEAR)
+		for mi in _char_node.find_children("*", "MeshInstance3D", true, false):
+			if (mi as MeshInstance3D).layers == 2:
+				skip_mesh.append(String(mi.name))                 # kopie z przebiegu normalnych (`_normal_clones`), także plecaka
+		_rag_hull = SkinHull.new(SkinHull.build(_char_node as Node3D, _sk, skip_mesh, 2, "char3d:" + key))
+		_rag_hull_key = key
+	_rag_hull.reset()
+	var to := actor.global_transform.affine_inverse() * _sk.global_transform
+	var pm := _rag_hull.points_in(_sk, to)
+	var skip := PackedByteArray()
+	skip.resize(_sk.get_bone_count())
+	for b in _sk.get_bone_count():
+		var n := String(_sk.get_bone_name(b))
+		skip[b] = 1 if n.begins_with("braid") or n.begins_with("gear_") else 0     # warkocz i ekwipunek na sprężynach — bez wpływu na promienie
+	_rag.fit_skin(_sk, to, pm[0], pm[1], skip)
+
+## Największy uskok pod linią upadku (m): podpora w RAG_FALL_X od stóp w stronę `dir` (x świata).
+func _fall_drop(dir: float) -> float:
+	var worst := 0.0
+	for d in RAG_FALL_X:
+		worst = maxf(worst, _rag.drop_at(dir * float(d)))
+	return worst
+
+## Ragdoll na pozie upadku (po pozie ciała i rąk): napęd tułowia jak u zwłok (enemy3d.gd `_apply_ragdoll`) do kontaktu, potem tylko obrót
+## i napięcie RAG_TONE; otoczka skóry nad gruntem. Wstawanie i porwanie przez Żercę: napęd znów pełny (ragdoll dogania klip),
+## a udział schodzi do zera w RAG_OUT.
+func _rag_apply(anim: String, delta: float) -> void:
+	if _rag == null:
+		return
+	var actor := _rag_actor()
+	if actor == null:
+		return
+	_rag_t += delta
+	var leaving := anim != "down" or drag_lift > 0.0 or not ragdoll_on
+	_rag_w = move_toward(_rag_w, 0.0 if leaving else 1.0, delta / (RAG_OUT if leaving else RAG_IN))
+	if leaving and _rag_w <= 0.0:
+		_rag = null
+		return
+	var contact := minf(RAG_CONTACT, minf(_rag_land, _rag_edge))
+	var hold := _rag_land < RAG_CONTACT and not leaving
+	var free := 0.0 if leaving else smoothstep(contact, contact + RAG_RELAX, _rag_t)
+	var limb := 1.0 if leaving else lerpf(1.0, RAG_TONE, smoothstep(contact + RAG_RELAX, contact + RAG_RELAX + RAG_FADE, _rag_t))
+	var torso_k := lerpf(RAG_TORSO_K.x, RAG_TORSO_K.y, free) * limb
+	var w := smoothstep(0.0, 1.0, _rag_w)
+	# uśpione ciało (leży, nic go nie rusza) tylko powtarza ułożenie: bez kroku fizyki i otoczki skóry (ok. 1 ms na klatkę mniej);
+	# budzi je trafienie (`push`), drgawki wykrwawiania, wstawanie i porwanie
+	var idle := _rag.asleep and not leaving and dying <= 0.0 and w >= 1.0
+	if idle and not _rag_snap.is_empty():
+		for s in _rag_snap:
+			_sk.set_bone_pose_position(s[0], s[1])
+			_sk.set_bone_pose_rotation(s[0], s[2])
+		return
+	_rag_snap.clear()
+	_rag.apply(actor, _sk, null, Transform3D.IDENTITY, 0.0 if idle else delta, w, w, false, torso_k, free, limb, hold, self)
+	if _rag.supported:
+		_rag_land = minf(_rag_land, _rag_t)
+	if _rag.over_drop:
+		_rag_edge = minf(_rag_edge, _rag_t)
+	# Resztę skóry pod gruntem (poza punktami skóry z fizyki) wyrównuje otoczka: w górę od razu, w dół nie szybciej niż swobodny spadek;
+	# na zwłokach, pomoście i nad uskokiem — tylko w górę (enemy3d.gd `_apply_ragdoll`).
+	var to := actor.global_transform.affine_inverse() * _sk.global_transform
+	_rag_hull.tick(delta)
+	var low := INF if idle else _rag_hull.lowest_in(_sk, to, true, _rag if _rag.edge else null)
+	if is_finite(low):
+		var want := 0.003 - low
+		if _rag.supported or (_rag.edge and low > RAG_PULL):
+			want = maxf(want, 0.0)
+		_rag_drop_v = _rag_drop_v + 9.81 * delta if want < _rag_lift else 0.0
+		_rag_lift = maxf(want, _rag_lift - _rag_drop_v * delta)
+	Ragdoll.move_roots(_sk, Transform3D(Basis.IDENTITY, to.basis.inverse() * Vector3(0.0, _rag_lift * w, 0.0)))
+	if idle:
+		# poza klipu pod uśpionym ciałem stoi (koniec klipu), więc lokalne pozy kości ragdolla wystarczy powtarzać
+		var moved := {}
+		for b in _sk.get_bone_count():
+			if _sk.get_bone_parent(b) < 0:
+				moved[b] = true
+		for b in _rag.joints:
+			moved[b] = true
+		for b: int in moved:
+			_rag_snap.append([b, _sk.get_bone_pose_position(b), _sk.get_bone_pose_rotation(b)])
+
 ## Reakcja na trafienie (A1) — z player.gd po zmianie replikowanego `hit_seq`. `from_side`: −1 / +1 strona świata, z której przyszło
 ## trafienie (0 = z góry albo z miejsca: tylko ugięcie i głowa w dół), `kind`: jeden z HIT_KINDS. Impuls dodaje się do trwającego ruchu.
 func hit(from_side: float, kind: String) -> void:
+	down_hit(from_side, kind)
 	var r: Dictionary = HIT_REACT.get(kind, HIT_REACT["bullet"])
 	var rel := signf(from_side) * px_flip                          # +1 z przodu, −1 z tyłu (oś szkieletu: +x = przód)
 	var dir_t := -rel if rel != 0.0 else 0.3                       # z przodu tułów w tył, z tyłu do przodu; z góry lekko do przodu

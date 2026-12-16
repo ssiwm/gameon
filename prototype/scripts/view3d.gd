@@ -1665,6 +1665,7 @@ func _sync_rigs() -> void:
 			_make_rig(p, c3)
 		var rig: Dictionary = _rigs[p]
 		var actor: Node3D = rig["actor"]
+		c3.rag_space = _corpse_space()             # ragdoll powalonego (PLAYER_RAGDOLL_PLAN.md): ściany i pomosty z kafli mapy, zwłoki wrogów
 		var model_now = c3._char_node                      # zmiana wyglądu (warsztat): Char3D buduje nowy model w swoim świecie — przepinamy go do aktora
 		if model_now != null and is_instance_valid(model_now) and (model_now as Node).get_parent() != actor:
 			(model_now as Node).reparent(actor, false)

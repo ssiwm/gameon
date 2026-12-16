@@ -11,6 +11,8 @@ extends RefCounted
 ## oraz cząstki innych zwłok ze wspólnej przestrzeni widoku. Poza kulami cząstek w kolizjach biorą udział punkty skóry (`fit_skin`):
 ## końce pazurów, tasaka, palców, uszu i obrys tułowia, sztywno związane z odcinkiem kończyny albo z bryłą tułowia.
 ## Wyłącznie obraz: serwer i symulacja 2D nie widzą ciał 3D, więc ułożenie zwłok może się różnić między klientami.
+## Ten sam ragdoll kładzie powalonego gracza (char3d.gd, PLAYER_RAGDOLL_PLAN.md): bez węzła przechyłu (korekta tułowia na kościach-korzeniach),
+## z uwięzią przy ciele 2D (`tether`) i z napięciem mięśni, które nie gaśnie do zera — powalony żyje.
 
 const PX := 1.8 / 22.0                 ## m na piksel świata (jak Level3D.PX)
 const TILE := 16.0                     ## px kafla (level.gd TILE)
@@ -244,6 +246,11 @@ var _held_rot := Quaternion.IDENTITY     ## obrót pozy animowanej na zamrożon�
 var _limp_cone := 0.0                    ## rad: CONE_LIMP × (1 − limb) w bieżącej klatce
 var edge := false                        ## pod częścią ciała podpora leży niżej niż grunt układu (krawędź pomostu, stopień w dół): grunt
                                          ## z kafli (`ground_y`), nie płaszczyzna y = 0 pod całym ciałem
+var limb_k := LIMB_K                     ## 1/s²: napęd kończyn ku pozie animowanej (powalony gracz — mocniejszy: żyje i trzyma pozę)
+var tether := INF                        ## m: najdalej tyle w poziomie środek tułowia od środka pozy animowanej (powalony gracz leży tam,
+                                         ## gdzie jego ciało 2D — tam go podnoszą); INF bez uwięzi (zwłoki)
+var tether_drop := INF                   ## m: środek tułowia najniżej tyle pod środkiem pozy animowanej (powalony na wąskim słupie zwisa
+                                         ## przez krawędź, ale nie spada na dolny grunt — ciało 2D zostaje na górze)
 var over_drop := false                   ## środek tułowia nad uskokiem o co najmniej DROP_EDGE (enemy3d.gd kończy wtedy choreografię upadku)
 var _ground := {}                        ## Vector2i(kolumna, wiersz) → px wierzchu pierwszego kafla od tego wiersza w dół (`_top_from`)
 var _walls_near := false                 ## lity kafel w zasięgu skóry (inaczej kule i punkty skóry sprawdzają tylko grunt)
@@ -311,7 +318,9 @@ func valid() -> bool:
 ## (gdzie ciało leży, decydują ciężar, tarcie i przeszkody); limb: udział napędu kończyn (LIMB_K) — 0 to martwe mięśnie.
 ## hold: ciało wylądowało wcześniej niż w animacji (na zwłokach, pomoście) — poza odniesienia zostaje ta z chwili lądowania, reszta
 ## upadku z animacji (kopnięcia, przewrót) nie steruje już stożkami ani napędami.
-func apply(actor: Node3D, sk: Skeleton3D, tilt: Node3D, frame: Transform3D, dt: float, weight: float, torso_weight: float, airborne: bool, torso_k: float, free := 0.0, limb := 1.0, hold := false) -> void:
+## tilt = null: korekta tułowia idzie na kości-korzenie szkieletu (postać gracza — model bez węzła przechyłu). poser: obiekt z
+## `_point_bone(kość, dziecko, cel)` w przestrzeni szkieletu (domyślnie `actor`, jak w enemy3d.gd; gracz — char3d.gd).
+func apply(actor: Node3D, sk: Skeleton3D, tilt: Node3D, frame: Transform3D, dt: float, weight: float, torso_weight: float, airborne: bool, torso_k: float, free := 0.0, limb := 1.0, hold := false, poser: Object = null) -> void:
 	var to := frame.affine_inverse() * actor.global_transform.affine_inverse() * sk.global_transform
 	var goal := PackedVector3Array()
 	goal.resize(bones.size())
@@ -340,7 +349,10 @@ func apply(actor: Node3D, sk: Skeleton3D, tilt: Node3D, frame: Transform3D, dt: 
 	var gravity := frame.basis.inverse() * (actor.global_transform.basis.inverse() * Vector3.DOWN).normalized() * (0.0 if airborne else 9.81)
 	step(goal, dt, gravity, torso_k, free, limb)
 	var correction := Transform3D.IDENTITY.interpolate_with(torso * live, torso_weight)
-	tilt.transform = (frame * correction * frame.affine_inverse()) * tilt.transform
+	if tilt != null:
+		tilt.transform = (frame * correction * frame.affine_inverse()) * tilt.transform
+	else:
+		move_roots(sk, to.affine_inverse() * correction * to)
 	rest_rotations.clear()
 	for id in joints:
 		rest_rotations.append(sk.get_bone_pose_rotation(id))
@@ -350,12 +362,44 @@ func apply(actor: Node3D, sk: Skeleton3D, tilt: Node3D, frame: Transform3D, dt: 
 		var p := parent[i]
 		var dir := (correction.basis * (goal[i] - goal[p])).lerp(pos[i] - pos[p], weight)
 		if dir.length_squared() > 1e-9:
-			actor._point_bone(bones[p], bones[i], sk.get_bone_global_pose(bones[p]).origin + inv * dir)
+			(actor if poser == null else poser)._point_bone(bones[p], bones[i], sk.get_bone_global_pose(bones[p]).origin + inv * dir)
+
+## Przekształcenie całego szkieletu w jego przestrzeni (`xf`): na każdą kość bez rodzica (biodra i luźne korzenie) — jak przechył
+## węzła modelu, ale w pozie kości.
+static func move_roots(sk: Skeleton3D, xf: Transform3D) -> void:
+	if xf.is_equal_approx(Transform3D.IDENTITY):
+		return
+	for b in sk.get_bone_count():
+		if sk.get_bone_parent(b) >= 0:
+			continue
+		var g := xf * sk.get_bone_global_pose(b)
+		sk.set_bone_pose_position(b, g.origin)
+		sk.set_bone_pose_rotation(b, g.basis.get_rotation_quaternion())
+
+## Pchnięcie leżącego ciała (trafienie powalonego): prędkość jak przy śmierci — tułów TORSO_KICK, kończyny całe; budzi uśpione.
+func push(kick: Vector3) -> void:
+	if pos.is_empty():
+		impulse += kick
+		return
+	for i in pos.size():
+		vel[i] += kick * (TORSO_KICK if parent[i] < 0 else 1.0)
+	_still_pos = PackedVector3Array()
+	_still = 0.0
+	asleep = false
+
+## m: o ile niżej od gruntu układu leży podpora w punkcie płaszczyzny gry `x_m` od początku układu (w osi x gry) — 0 na równym, DROP_ROWS
+## kafli przy przepaści. Po `place`; bez kafli mapy zawsze 0 (wybór strony upadku powalonego: na podporę, nie z pomostu).
+func drop_at(x_m: float) -> float:
+	if not world_ok or space == null or not space.cells.is_valid():
+		return 0.0
+	var top := _top_from(floori((_to_plane.origin.x + x_m) / PX / TILE), _floor_row())
+	return maxf(top - _floor_px, 0.0) * PX
 
 ## Układ gruntu → płaszczyzna gry (m) w tej klatce; testy ustawiają go bez węzła wroga.
 func place(to_plane: Transform3D) -> void:
 	_to_plane = to_plane
 	_from_plane = to_plane.affine_inverse()
+	_floor_px = -(_to_plane * Vector3.ZERO).y / PX
 
 ## Symulacja jednej klatki w układzie gruntu (testy wołają ją bezpośrednio, bez szkieletu).
 func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float, free := 0.0, limb := 1.0) -> void:
@@ -437,7 +481,7 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 		muscle.fill(Vector3.ZERO)
 		for i in links:
 			var target := r * (ref[i] - c0) + _center
-			muscle[i] = (target - pos[i]) * (LIMB_K * limb * h * h)
+			muscle[i] = (target - pos[i]) * (limb_k * limb * h * h)
 			pos[i] += vel[i] * h + gravity * h * h
 		if free > 0.0 and limb > 0.0:
 			# po lądowaniu mięśnie zmieniają tylko pozę: bez przesunięcia i obrotu całego ciała (kopnięcie nogi z animacji nie wyrzuca zwłok)
@@ -446,6 +490,8 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 				muscle[i] -= ((part[0] as Vector3) + (part[1] as Vector3).cross(pos[i] - part[2])) * free
 		for i in n:
 			pos[i] += muscle[i]
+		if tether < INF or tether_drop < INF:
+			_tether(c0)
 		for iteration in ITERATIONS:
 			_solve_links(ref)
 			_match(ref, c0)
@@ -496,6 +542,21 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 		_still += dt
 	asleep = _still >= SLEEP_TIME
 	_publish()
+
+## Uwięź (`tether`): środek tułowia w poziomie (x, z układu gruntu) najdalej `tether` od środka pozy animowanej `c0`, a w pionie najniżej
+## `tether_drop` pod nim; nadmiar cofa całe ciało, a prędkość z tego cofnięcia (przed kolizjami — ściana wygrywa) gasi ruch na zewnątrz
+## jak styk.
+func _tether(c0: Vector3) -> void:
+	var off := _centroid(pos) - c0
+	var back := Vector3(0.0, maxf(-tether_drop - off.y, 0.0), 0.0)
+	off.y = 0.0
+	var excess := off.length() - tether
+	if excess > 0.0:
+		back -= off.normalized() * excess
+	if back == Vector3.ZERO:
+		return
+	for i in pos.size():
+		pos[i] += back
 
 ## Tłumienie odkształcenia (Müller i in. 2007, PBD §3.5): prędkość każdej cząstki zbliża się do ruchu sztywnego całego ciała
 ## (środek masy + obrót), więc gasną drgania kończyn względem tułowia, a ciało dalej spada, zsuwa się i przetacza bez zwolnionego tempa.
