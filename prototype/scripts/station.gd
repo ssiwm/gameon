@@ -2,6 +2,8 @@ extends Node2D
 ## Stanowisko warsztatu w kryjówce (WORKSHOP_IMMERSION_PLAN.md R0.1): wspólna część siedmiu stanowisk — ława, konserwacja, prasa,
 ## pirotechnika, pracownia, tokarka i szafki. Podklasa podaje dane w `_init()` (tryb panelu, grupa, zasięg, modele 3D, prostokąt klawisza)
 ## i własną `interact_hint()`; stała `REACH_X` zostaje w podklasie, bo czyta ją test odstępów zasięgów (tools/test_interact.gd).
+## Napis przy podejściu (STATION_UX_PLAN.md S2, D7a): `interact_hint` pokazuje jedną rzecz — do odebrania → pilne → cel ulepszeń → opis
+## mebla — z kolorem i polem `cue` (`_hint`); `cue` idzie też do dziennika sesji przy otwarciu karty (`hub_station`).
 ## Gdy lokalny gracz stoi w zasięgu, [E] otwiera panel stanowisk (workshop_ui.gd) w trybie `mode`; odejście, śmierć albo uśpienie
 ## stanowiska wysyła `left_range` — panel się wtedy zamyka (R0.2: panel nie sprawdza już zasięgu sam co klatkę).
 
@@ -11,6 +13,8 @@ const Interact := preload("res://scripts/interact.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
+const Throwables := preload("res://scripts/throwables.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 const TILE := 16.0
 
 ## Lokalny gracz przestał być w zasięgu stanowiska (odszedł, zginął albo stanowisko zasnęło).
@@ -138,6 +142,50 @@ func interact_offer(me: Node2D) -> Dictionary:
 		return {}
 	return Interact.offer(self, me, Interact.Kind.PRESS, Interact.P_STATION, true, Rect2(global_position + key_box.position, key_box.size))
 
+## Stany napisu przy podejściu (S2): `collect` — coś czeka do odebrania, `urgent` — pilne, `goal` — cel ulepszeń prowadzi tutaj (wiersz
+## „CEL · …” dopisuje hud.gd `_goal_line`), `idle` — sam opis mebla. Kolor paska akcji wg stanu (D7a; złoty cel to ACCENT, jak dotąd).
+const CUES := ["collect", "urgent", "goal", "idle"]
+const CUE_COL := {"collect": UiTheme.OK, "urgent": UiTheme.DANGER, "goal": UiTheme.ACCENT, "idle": UiTheme.ACCENT}
+
+## Podpowiedź paska akcji, gdy stanowisko jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2) — nadpisuje każda podklasa.
+func interact_hint(_me: Node2D) -> Dictionary:
+	return {}
+
+## Podpowiedź z napisem `text` (pełne zdanie z klawiszem) w stanie `cue`; "" — bez stanu: `goal`, gdy cel ulepszeń gracza (Profile.target)
+## prowadzi do tego stanowiska, inaczej `idle`.
+func _hint(text: String, cue := "") -> Dictionary:
+	if cue == "":
+		cue = "goal" if Profile.target != "" and Upgrades.goal_caption(Profile.target, group) != "" else "idle"
+	return {"text": text, "col": CUE_COL[cue], "cue": cue}
+
+## Stan napisu przy podejściu dla gracza `me` (pole `cue` podpowiedzi) — do dziennika sesji przy otwarciu karty.
+func approach_cue(me: Node2D) -> String:
+	var cue := String(interact_hint(me).get("cue", "idle"))
+	return cue if cue in CUES else "idle"
+
+## Dostawy z prasy czekające przy tym stanowisku (Scrap.deliveries: naboje, które po misji nie zmieściły się we wspólnym zapasie) i możliwe
+## do odebrania teraz (zapas niepełny): [[rodzaj, naboje]] w kolejności sklepu. Prasa wydaje swoje naboje, pirotechnika 40 mm.
+func _ready_deliveries() -> Array:
+	var out: Array = []
+	for kind in Throwables.AMMO_ORDER:
+		var n := int(Scrap.deliveries.get(kind, 0))
+		if n > 0 and Scrap.supply_station(kind) == group and Arsenal.get_throwable(kind) < int(Throwables.KINDS[kind]["max"]):
+			out.append([kind, n])
+	return out
+
+## Napis „do odebrania” z `_ready_deliveries`: jedna dostawa — `one` z nazwą i nabojami, kilka — `many` z ich liczbą (zdania stanowiska,
+## już przetłumaczone, z klawiszem na początku).
+func _collect_hint(ready: Array, one: String, many: String) -> Dictionary:
+	var k := Actions.key("interact")
+	if ready.size() == 1:
+		return _hint(one % [k, tr(String(Throwables.KINDS[String(ready[0][0])]["name"])), int(ready[0][1])], "collect")
+	return _hint(many % [k, ready.size()], "collect")
+
+## Kontroler broni gracza `me` (bronie przy sobie: `loadout`, `melee_id`) albo null (atrapa gracza w teście, gracz bez broni).
+static func _gear(me: Node2D) -> Object:
+	var wc = me.get("weapons") if me != null else null
+	return wc as Object if wc is Object else null
+
 func _physics_process(_delta: float) -> void:
 	var was := local_in_range
 	local_in_range = false
@@ -153,4 +201,4 @@ func _physics_process(_delta: float) -> void:
 	if local_in_range and Interact.pressed(self):
 		var ui := get_tree().get_first_node_in_group("workshop_ui")
 		if ui != null and not ui.is_open():
-			ui.open(mode)
+			ui.open(mode, approach_cue(me))

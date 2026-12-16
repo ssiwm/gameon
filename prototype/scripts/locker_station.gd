@@ -11,6 +11,7 @@ const REACH_Y := 40.0
 ## świetlicy. Bez modeli: trzy szafki z przedmiotów HD (`props`).
 const MODELS := [["locker_row", 8.0, -1.1], ["locker_bench", -15.0, -0.6]]
 const MODEL_CHECK := "res://art/items3d/locker_row.glb"
+const Perks := preload("res://scripts/perks.gd")
 
 func _init() -> void:
 	mode = "locker"
@@ -68,6 +69,22 @@ func work_x(p: Node2D = null) -> float:
 func work_face(_p: Node2D = null) -> float:
 	return -1.0                                            # szafka na lewo od miejsca pracy
 
-## Podpowiedź paska akcji, gdy szafka jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
+## Podpowiedź paska akcji, gdy szafka jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2). Napis przy podejściu
+## (STATION_UX_PLAN.md S2): do odebrania — wolny slot perku, inaczej opis szafki.
 func interact_hint(_me: Node2D) -> Dictionary:
-	return {"text": tr("[%s]  Locker  ·  perks and look") % Actions.key("interact"), "col": UiTheme.ACCENT}
+	var k := Actions.key("interact")
+	if free_perk_slot():
+		return _hint(tr("[%s]  Locker  ·  free perk slot") % k, "collect")
+	return _hint(tr("[%s]  Locker  ·  perks and look") % k)
+
+## Otwarty slot perku stoi pusty (Profile.slots, Profile.equipped), a gracz ma odblokowany perk, którego nie nosi.
+static func free_perk_slot() -> bool:
+	var empty := false
+	for i in Profile.slots():
+		empty = empty or String(Profile.equipped[i]) == ""
+	if not empty:
+		return false
+	for id in Perks.ORDER:
+		if Profile.is_unlocked(String(id)) and not Profile.has_perk(String(id)):
+			return true
+	return false

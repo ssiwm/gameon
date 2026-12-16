@@ -141,4 +141,4 @@ func focus_target() -> Vector3:
 
 ## Podpowiedź paska akcji, gdy warsztat jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
 func interact_hint(_me: Node2D) -> Dictionary:
-	return {"text": tr("[%s]  Workshop  ·  SCRAP %d") % [Actions.key("interact"), Scrap.bank], "col": UiTheme.ACCENT, "station": true}
+	return _hint(tr("[%s]  Workshop  ·  SCRAP %d") % [Actions.key("interact"), Scrap.bank]).merged({"station": true})

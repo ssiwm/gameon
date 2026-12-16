@@ -308,6 +308,7 @@ func _ready() -> void:
 	_summary.add_theme_constant_override("separation", 4)
 	pad.add_child(_summary)
 	_details = _button(tr("All parameters"), _toggle_details)
+	_secondary(_details)
 	card.add_child(_details)
 	_scroll_hint = _ink("", 7)
 	_scroll_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -315,6 +316,7 @@ func _ready() -> void:
 	card.add_child(_scroll_hint)
 	content.get_v_scroll_bar().changed.connect(_update_scroll_hint)
 	_save = _button(tr("Save current set"), func(): save_requested.emit())
+	_secondary(_save)
 	card.add_child(_save)
 	visibility_changed.connect(_visibility)
 	stage.set_reduced_motion(Settings.reduce_fx)
@@ -387,6 +389,25 @@ func _button(text: String, callback: Callable) -> Button:
 	b.add_theme_color_override("font_disabled_color", UiTheme.MUTED)        # wyłączony = stan („oglądasz”), musi dać się przeczytać
 	b.pressed.connect(callback)
 	return b
+
+## Przycisk drugiego rzędu na karcie ewidencyjnej (STATION_UX_PLAN.md S3.4): papier z obwódką atramentu zamiast ciemnego pełnego paska,
+## żeby pomarańczowy pasek akcji pod kartą był jedynym przyciskiem głównym. Najechanie i wciśnięcie — plama lampy jak wiersz na papierze;
+## wyłączony — blada obwódka, napis dalej czytelny (stan, nie ozdoba).
+func _secondary(b: Button) -> void:
+	for state_name in ["normal", "hover", "pressed", "disabled"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = UiTheme.PAPER_SEL if state_name in ["hover", "pressed"] else Color(0, 0, 0, 0)
+		box.border_color = Color(UiTheme.PAPER_EDGE, 0.7) if state_name == "disabled" else UiTheme.INK
+		box.set_border_width_all(1)
+		box.content_margin_left = 4
+		box.content_margin_right = 4
+		box.content_margin_top = 3
+		box.content_margin_bottom = 3
+		b.add_theme_stylebox_override(state_name, box)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, UiTheme.INK)
+	b.add_theme_color_override("font_disabled_color", UiTheme.INK_MUTED)
+	b.add_theme_constant_override("outline_size", 0)          # obrys czytelności z motywu brudzi jasne tło (jak UiTheme.ink)
 
 func _paper_box() -> StyleBoxFlat:
 	return UiTheme.paper_box()

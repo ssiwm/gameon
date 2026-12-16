@@ -79,7 +79,9 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 	ui._dossier_head.visible = false                         # P12: akta w jednej linijce (`_redacted`)
 	ui._redacted.visible = lab
 	ui._legacy_stage.visible = ui._mode not in ["service", "lathe", "lab"]
-	ui._blueprint.visible = lathe and part
+	# S3.3: rysunek tylko przy części ze schematem (gotowym, na tokarce albo już wykonanej); bez schematu był bladym zarysem na ok. 110 px,
+	# a co zrobić, mówią wiersz części i droga PRÓBKI › BADANIE › SCHEMAT pod nim — karta przy 720p nie musi się przewijać
+	ui._blueprint.visible = lathe and part and _schematic_ready(String(o["id"]))
 	_lathe_layout(lathe)
 	if ui._d_stats.get_parent() != ui._arms_detail:
 		ui._d_stats.reparent(ui._arms_detail)
@@ -174,8 +176,12 @@ func _dress_lathe(w: int, o: Dictionary, key: String, part: bool) -> void:
 	bp.line2 = "%s · %s · %s" % [String(base.name), ui._slot_label(key, String(o["slot"])).to_upper(), tr("1 PC.")]
 	var hsh = absi(hash(id))
 	bp.dims = Vector2(30 + hsh % 30, 12 + (hsh / 31) % 20)
-	bp.has_schematic = Scrap.schematics.has(id) or Scrap.lathe.has(id) or Scrap.has_part(id)
+	bp.has_schematic = _schematic_ready(id)
 	bp.queue_redraw()
+
+## Część ma rysunek dla tokarki: schemat z pracowni, zlecenie na tokarce albo część już wykonana.
+static func _schematic_ready(id: String) -> bool:
+	return Scrap.schematics.has(id) or Scrap.lathe.has(id) or Scrap.has_part(id)
 
 ## Napisy pod wydrukiem / rysunkiem: kolory atramentu na papierze zamienione na kolory wydruku (zielony na ciemnym).
 func _recolor_printout(root: Node) -> void:

@@ -110,7 +110,8 @@ class Blueprint extends Control:
 	var dims := Vector2(42, 18)
 	var has_schematic := true
 	## Tusz na karcie zlecenia tokarki (LATHE_CLARITY_PLAN.md D3): bez arkusza wydruku i perforacji, niższy; rysunek na lewo od tabliczki
-	## rysunkowej (L9 — tytuł części nachodził na liczbę wymiaru). Bez schematu — sam blady zarys części, bez wymiarów (brak schematu mówi wiersz części).
+	## rysunkowej (L9 — tytuł części nachodził na liczbę wymiaru). Bez schematu — sam blady zarys części, bez wymiarów; od S3.3 (STATION_UX_PLAN.md)
+	## karta tokarki chowa wtedy cały rysunek (lab_view.gd `_dress_lab_lathe`), a brak schematu mówi wiersz części.
 	var paper := false
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE

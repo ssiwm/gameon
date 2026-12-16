@@ -6,7 +6,8 @@ extends Node
 ## Wybrane narzędzie (apteczka, defibrylator, skaner, zestaw czyszczący) nie zasłania opisu generatora ani broni na ziemi; jego opis wraca, gdy
 ## przed graczem nic nie ma, i ustępuje ładowarce. Narzędzie w użyciu wygrywa z celem. Skończona i porzucona czynność znika z paska od razu,
 ## a komunikat ładowarki zostaje. Kto pracuje (work_state.gd): ja, kolega, cofanie; [E] trzymane bez skutku — „puść, potem przytrzymaj”. Ratowanie: zachęta → „Podnosisz…”, bot nazwany po polsku tak samo jak Mimik, który go udaje.
-## Napis: rozmiar bez MSG_SCALE i najdłuższe teksty w kadrze przy UI LARGE. Wynik: linie [ACTIONBAR-TEST] i kod wyjścia.
+## Napis: rozmiar bez MSG_SCALE i najdłuższe teksty w kadrze przy UI LARGE. Napis przy podejściu do stanowiska (STATION_UX_PLAN.md S2): pasek
+## pokazuje tekst `interact_hint` w stylu stanu. Wynik: linie [ACTIONBAR-TEST] i kod wyjścia.
 
 const Interact := preload("res://scripts/interact.gd")
 const Throwables := preload("res://scripts/throwables.gd")
@@ -60,6 +61,7 @@ func run(m: Node2D) -> void:
 	await _no_ghosts()
 	await _work_states()
 	await _revive()
+	await _station_cue()
 	_texts()
 	await _size()
 	_finish()
@@ -286,6 +288,38 @@ func _revive() -> void:
 # ---------------------------------------------------------------- nazwy klawiszy, cel misji
 
 ## Ramka klawisza dla najdłuższych nazw z `Actions.key`; podpis celu w Nocnym Dyżurze przetłumaczony w środku złożonego wiersza.
+# ---------------------------------------------------------------- napis przy podejściu (S2)
+
+## Stanowiska stoją w kryjówce, więc test stawia prasę przy graczu na tej mapie: z dostawą do odebrania pasek pokazuje ten sam tekst co
+## `interact_hint` w stylu SUCCESS (kolor OK), bez stanu — opis prasy w stylu ACTION; cel ulepszeń zdjęty, żeby nie dopisał wiersza „CEL”.
+func _station_cue() -> void:
+	var spot := _free_spot()
+	var press: Node2D = (load("res://scripts/press_bench.gd") as GDScript).new()
+	press.name = "S2Press"
+	level.add_child(press)
+	press.global_position = spot
+	var keep := [Scrap.deliveries.duplicate(), Arsenal.stock.duplicate(), Profile.target]
+	Profile.target = ""
+	Scrap.deliveries = {"ammo_slug": 30}
+	Arsenal.stock.erase("ammo_slug")
+	await _stand(spot + Vector2(-4.0, 0.0))
+	await _frames(3)
+	var h: Dictionary = press.interact_hint(player)
+	var m: Dictionary = Msg.current(Msg.Ch.ACTION)
+	check("stanowisko: pasek = napis przy podejściu, do odebrania w stylu SUCCESS", Interact.target(player) == press and String(h.get("cue", "")) == "collect"
+		and _bar() == String(h["text"]) and int(m.get("style", -1)) == Msg.Style.SUCCESS and hud._prompt_color(m.get("color", UiTheme.TEXT)) == UiTheme.OK, _bar())
+	Scrap.deliveries = {}
+	await _frames(3)
+	h = press.interact_hint(player)
+	m = Msg.current(Msg.Ch.ACTION)
+	check("stanowisko bez stanu: pasek wraca do opisu prasy w stylu ACTION", String(h.get("cue", "")) == "idle" and _bar() == String(h["text"])
+		and int(m.get("style", -1)) == Msg.Style.ACTION, _bar())
+	Scrap.deliveries = keep[0]
+	Arsenal.stock = keep[1]
+	Profile.target = keep[2]
+	press.queue_free()
+	await _frames(2)
+
 func _texts() -> void:
 	var names := ["−", "+", "D-PAD ↑", "CIRCLE", "L-CTRL"]
 	for code in [KEY_BACKSPACE, KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_APOSTROPHE, KEY_SCROLLLOCK, KEY_KP_SUBTRACT, KEY_KP_MULTIPLY, KEY_ASCIITILDE]:

@@ -36,6 +36,13 @@ func work_light() -> float:
 func shot_exposure() -> float:
 	return EXPOSURE
 
-## Podpowiedź paska akcji, gdy prasa jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2): tekst, postęp, kolor.
+## Podpowiedź paska akcji, gdy prasa jest celem [E] (hud.gd czyta ją od celu arbitra, INTERACT_PLAN.md I2). Napis przy podejściu
+## (STATION_UX_PLAN.md S2): dostawa do odebrania → partie w toku → opis prasy.
 func interact_hint(_me: Node2D) -> Dictionary:
-	return {"text": tr("[%s]  Reloading press  ·  %d / %d batches ordered") % [Actions.key("interact"), Scrap.orders.size(), Scrap.PRESS_SLOTS], "col": UiTheme.ACCENT}
+	var ready := _ready_deliveries()
+	if not ready.is_empty():
+		return _collect_hint(ready, tr("[%s]  Reloading press  ·  %s: %d rounds to collect"), tr("[%s]  Reloading press  ·  %d deliveries to collect"))
+	var k := Actions.key("interact")
+	if not Scrap.orders.is_empty():
+		return _hint(tr("[%s]  Reloading press  ·  %d / %d batches ordered") % [k, Scrap.orders.size(), Scrap.PRESS_SLOTS])
+	return _hint(tr("[%s]  Reloading press  ·  special ammo batches") % k)
