@@ -54,6 +54,15 @@ func run(m: Node2D) -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		e.queue_free()
 	Director.set_process(false)
+	# Przy wolniejszym wczytywaniu po 2 s _rows bywa jeszcze puste. Wtedy dach
+	# z blachy uchodzi za strop, a pomiar pierwszej serii obejmuje rozgrzewkę mapy.
+	var deadline := Time.get_ticks_msec() + 90000
+	while (v3d.get("_rows") as Array).is_empty() or v3d.call("curtain_up"):
+		if Time.get_ticks_msec() > deadline:
+			check("widok 3D gotowy do testu", false)
+			_finish()
+			return
+		await get_tree().process_frame
 	var lamp: Node2D = null                             # lampa pod litym stropem (nie pod dachem z blachy) w najniższym pomieszczeniu — strop w kadrze
 	var roofed: Node2D = null
 	var rows: Array = v3d.get("_rows")
@@ -203,8 +212,14 @@ func _chips() -> void:
 		var fade := 0
 		for p in made:
 			var pp := p as CPUParticles3D
-			if pp.mesh is BoxMesh and pp.particle_flag_disable_z:
+			if pp.particle_flag_disable_z:
 				solid += 1
+				if s == "concrete" or s == "dirt":
+					var points := PackedVector2Array()
+					for v in pp.mesh.get_faces():
+						points.append(Vector2(v.x, v.y))
+					# Otoczka powtarza pierwszy punkt na końcu.
+					check("%s: okruch ma co najmniej pięć boków" % s, Geometry2D.convex_hull(points).size() >= 6)
 			if pp.color_ramp != null:
 				fade += 1
 		if s == "metal":
@@ -240,7 +255,18 @@ func _decals() -> void:
 	check("ziemia większy ślad, blacha mniejszy", float(View3D.HOLE_SIZE["dirt"]) > 1.0 and float(View3D.HOLE_SIZE["metal"]) < 1.0)
 	var holes: Array = v3d.get("_holes")
 	var before := holes.size()
-	v3d.call("mark_hit", player.global_position + Vector2(20.0, 0.0), Vector2.UP, "metal")
+	# Materiał kafla ma pierwszeństwo przed argumentem. Pod lampą bywa beton.
+	var rows: Array = v3d.get("_rows")
+	var metal := Vector2.INF
+	for r in rows.size():
+		var c := String(rows[r]).find("=")
+		if c >= 0:
+			metal = Vector2(c * 16 + 8, r * 16)
+			break
+	if metal == Vector2.INF:
+		check("brak metalowego pomostu na mapie 1.2", false)
+		return
+	v3d.call("mark_hit", metal, Vector2.UP, "metal")
 	var d := (v3d.get("_holes") as Array).back() as Decal
 	var tp := String(d.texture_albedo.resource_path) if d != null and d.texture_albedo != null else ""
 	check("mark_hit kładzie ślad blachy (%d → %d, %s)" % [before, (v3d.get("_holes") as Array).size(), tp.get_file()],
@@ -280,10 +306,15 @@ func _ceiling(lamp: Node2D, roofed: Node2D) -> void:
 	await _frames(0.6)
 	var dust := _box_bursts(b0)
 	var top := INF
+	var has_rock := false
+	var has_dust := false
 	for p in dust:
-		top = minf(top, -(p as CPUParticles3D).position.y / Level3D.PX)
+		var pp := p as CPUParticles3D
+		top = minf(top, -pp.position.y / Level3D.PX)
+		has_rock = has_rock or (pp.particle_flag_disable_z and pp.mesh is ArrayMesh)
+		has_dust = has_dust or (pp.mesh is QuadMesh and pp.color_ramp != null)
 	info("pod stropem: %d obłoczków z pasa stropu, najwyżej y = %.0f px (lampa %.0f px)" % [dust.size(), top, lamp.global_position.y])
-	check("wybuch pod stropem sypie pył i kamyki", dust.size() >= 2)
+	check("wybuch pod stropem sypie pył i kamyki", has_rock and has_dust)
 	check("pył leci z wysokości stropu (najwyżej %.0f px nad wybuchem)" % (under.y - top), top < under.y - 8.0 and top >= lamp.global_position.y - 32.0)
 	if roofed != null:                                  # dach szopy z blachy: słaby pył, bez kamyków
 		var b2 := _burst_count()
@@ -292,7 +323,7 @@ func _ceiling(lamp: Node2D, roofed: Node2D) -> void:
 		var rd := _box_bursts(b2)
 		var chips := 0
 		for p in rd:
-			if (p as CPUParticles3D).mesh is BoxMesh:
+			if (p as CPUParticles3D).particle_flag_disable_z:
 				chips += 1
 		check("pod dachem z blachy (%s) sam pył bez kamyków (%d obłoczków, kamyki %d)" % [roofed.name, rd.size(), chips], rd.size() >= 1 and chips == 0)
 	var sky := _open_sky()
@@ -363,8 +394,8 @@ func _lamps(lamp: Node2D) -> void:
 	var rest_x := li.position.x
 	var rest_rot := mdl.rotation.z
 	var light2d := (lamp.get("_light") as Node2D).global_position
-	# daleki wybuch: poza zasięgiem
-	v3d.call("kick_lamps", lamp.global_position + Vector2(1200.0, 0.0), 48.0)
+	# Poza zasięgiem wszystkich lamp. 1200 px w prawo na mapie 1.2 trafia w inną lampę.
+	v3d.call("kick_lamps", lamp.global_position + Vector2(0.0, -1200.0), 48.0)
 	check("daleki wybuch lampy nie rusza", int(v3d.call("swaying_lamps")) == 0)
 	# wybuch z lewej: dół lampy odchyla się w prawo
 	Vfx.explosion(level, lamp.global_position + Vector2(-70.0, 40.0), 48.0)
