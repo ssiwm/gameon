@@ -618,6 +618,9 @@ const RAG_RELAX := 0.35                      ## s po kontakcie: napęd przestaje
 const RAG_FADE := 0.6                        ## s po rozluźnieniu: napięcie mięśni schodzi do RAG_TONE
 const RAG_TONE := 0.8                        ## napęd tułowia i kończyn leżącego (zwłoki: 0) — ranny trzyma pozę, ale ciężar i przeszkody ją zmieniają
 const RAG_LIMB_K := 150.0                    ## 1/s²: napęd kończyn ku klipowi (zwłoki 38 — opadają do granic stożków; ranny trzyma kolano i dłoń)
+const RAG_LEG_ZETA := 1.0                    ## tłumienie napędu nóg (enemy_ragdoll.gd `limb_zeta`): sama sprężyna RAG_LIMB_K z oporem DRAG to ok. 0,25
+                                             ## tłumienia krytycznego — kopnięcie nogi z klipu przy lądowaniu na plecach przelatywało cel (stopa 0,88 m
+                                             ## zamiast 0,66 m) i szarpało tułów, który unosił cel jeszcze wyżej
 const RAG_TETHER := 0.35                     ## m: środek tułowia najdalej tyle w poziomie od środka tułowia klipu (enemy_ragdoll.gd `tether`)
 const RAG_HANG := 0.5                        ## m: tułów najniżej tyle pod tułowiem klipu (wąski słup — zwisa przez krawędź, nie spada)
 const RAG_IN := 0.12                         ## s: wejście ragdolla (startuje z pozy klipu, więc bez skoku)
@@ -2850,6 +2853,12 @@ func _rag_start(anim: String, delta: float) -> void:
 	_rag.tether = RAG_TETHER
 	_rag.limb_k = RAG_LIMB_K
 	_rag.tether_drop = RAG_HANG
+	var zeta := PackedFloat32Array()
+	zeta.resize(_rag.bones.size())
+	for i in _rag.bones.size():
+		var bn := String(_sk.get_bone_name(_rag.bones[i]))
+		zeta[i] = RAG_LEG_ZETA if _rag.parent[i] >= 0 and (bn.contains("Leg") or bn.contains("Foot") or bn.contains("Toe")) else 0.0
+	_rag.limb_zeta = zeta
 	_rag_snap.clear()
 	_rag.solid = false                       # zwłoki nie leżą na powalonym: po jego wstaniu zostałyby w powietrzu (zastygają)
 	var lying := not fresh and _down > 0.5
