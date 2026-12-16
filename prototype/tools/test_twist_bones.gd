@@ -32,6 +32,8 @@ func _initialize() -> void:
 func _new_char(look: String, gun: String) -> Node2D:
 	var c: Node2D = Char3D.new()
 	c.life_seed = 7
+	c.ragdoll_on = false        # ragdoll powalonego (PLAYER_RAGDOLL_PLAN.md) koliduje skórą, a kości skrętu z założenia zmieniają skórę przedramienia —
+	                            # tu porównujemy pozę klipu i IK; ragdoll sprawdza test_player_ragdoll.gd
 	root.add_child(c)
 	if not c.setup(look, gun):
 		return null

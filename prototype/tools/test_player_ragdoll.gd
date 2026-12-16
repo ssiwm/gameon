@@ -1,0 +1,364 @@
+extends SceneTree
+## godot --headless --path prototype -s tools/test_player_ragdoll.gd [-- --verbose]
+## Ragdoll powalonego gracza (PLAYER_RAGDOLL_PLAN.md G1–G5, char3d.gd `_rag_start` / `_rag_apply`, enemy_ragdoll.gd). Model wisi pod
+## aktorem jak w view3d.gd (`Actor_*`: pozycja stóp, obrót `model_yaw`). Sprawdza:
+##  (1) równy grunt: ragdoll powstaje z pozy klipu, biodra i każdy staw blisko końca klipu (Mimik „downed” leży w czystym klipie), skóra
+##      nad gruntem, kości na cząstkach, ciało usypia; (2) wejście w upadek bez skoku kości większego niż przy samym klipie;
+##  (3) kierunek: trafiony od tyłu obraca się ku źródłu, z przodu — nie; głowa po stronie przeciwnej do źródła; (4) ściana 0,6 m za
+##  plecami: skóra przed licem (sam klip wchodzi w mur); (5) uskok za plecami — pada na podporę; wąski słup — uwięź przy ciele 2D;
+##  (6) zwłoki wroga pod plecami: styk z ciałem, wyżej niż na gruncie, bez wnikania kul; (7) trafienie leżącego budzi ciało i pcha je
+##  z dala od źródła; (8) wstawanie, porwanie przez Żercę (wyjście i powrót leżącego ragdolla) i wymiana modelu bez skoku kości;
+##  (9) koszt klatki w upadku i uśpionego ciała ponad sam klip; (10) sam klip: ręce przechodzą z chwytu broni do klipu i z powrotem bez skoku (G3).
+const Char3D := preload("res://scripts/char3d.gd")
+const Enemy := preload("res://scripts/enemy3d.gd")
+const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
+const SkinHull := preload("res://scripts/skin_hull.gd")
+const DT := 1.0 / 60.0
+const PX := 1.8 / 22.0
+const TILE_M := 16.0 * PX
+const TRACK := ["Hips", "Spine2", "Neck", "Head", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "LeftLeg", "RightLeg", "LeftFoot", "RightFoot"]
+const FLAT_HIPS := 0.15          ## m: biodra ragdolla na równym gruncie najdalej tyle od końca klipu
+const FLAT_JOINT := 0.25         ## m: każdy staw
+const SKIN_TOL := 0.02           ## m: skóra najwyżej tyle pod gruntem
+const BONE_TOL := 0.02           ## m: kość od cząstki
+const JUMP_TOL := 0.03           ## m na klatkę ponad skok samego klipu
+const ARM_JUMP := 0.16           ## m na klatkę: sam klip przy upadku i wstawaniu (ręce z chwytu broni do klipu skakały o 0,45 i 0,9 m)
+const WALL_FACE := 0.6           ## m: lico ściany za plecami
+const WALL_TOL := 0.10           ## m: skóra najwyżej tyle za licem
+const TETHER_TOL := 0.05
+const PILE_TOL := 0.035
+const COST_FALL := 3.0           ## ms na klatkę ponad sam klip: upadek (lokalnie ok. 1 ms; zapas na wolniejszy runner CI)
+const COST_IDLE := 0.3           ## ms na klatkę ponad sam klip: uśpione ciało tylko powtarza ułożenie (lokalnie ok. 0,05 ms)
+var failures := 0
+var verbose := false
+
+func check(ok: bool, label: String) -> void:
+	print("[PLAYER-RAG] %s  %s" % ["PASS" if ok else "FAIL", label])
+	if not ok:
+		failures += 1
+
+func _initialize() -> void:
+	verbose = "--verbose" in OS.get_cmdline_user_args()
+	_run.call_deferred()
+
+## Mapa testowa w płaszczyźnie gry: grunt w wierszach ≥ `low` (dolny grunt), pas gruntu układu (wiersze 0…low−1) w kolumnach
+## `lo`…`hi`, lita ściana w kolumnach ≤ `wall_c` (wiersze −12…−1).
+class Grid:
+	var lo := -(1 << 20)
+	var hi := 1 << 20
+	var low := 6
+	var wall_c := -(1 << 20)
+
+	func shape(c: int, r: int) -> float:
+		if r >= low:
+			return 1.0
+		if r >= 0:
+			return 1.0 if c >= lo and c <= hi else 0.0
+		if c <= wall_c and r >= -12:
+			return 1.0
+		return 0.0
+
+class Rig:
+	var c: Node2D
+	var actor: Node3D
+
+## Postać pod aktorem jak w view3d.gd `_make_rig`.
+func _spawn(x: float, space: Ragdoll.Space, rag := true, look := "male_scav") -> Rig:
+	var r := Rig.new()
+	r.c = Char3D.new()
+	root.add_child(r.c)
+	r.c.setup(look, "m83")
+	r.c.ragdoll_on = rag
+	r.c.rag_space = space
+	r.actor = Node3D.new()
+	root.add_child(r.actor)
+	r.c._char_node.reparent(r.actor, false)
+	r.actor.position = Vector3(x, 0.0, 0.0)
+	for f in 30:
+		_frame(r, "idle", 1.0)
+	return r
+
+func _frame(r: Rig, anim: String, facing: float) -> void:
+	r.c.update(DT, anim, facing, Vector2(facing, 0.0), 0.0)
+	r.actor.basis = Basis(Vector3.UP, float(r.c.model_yaw))
+
+func _free(r: Rig) -> void:
+	r.actor.free()
+	r.c.free()
+
+func _bone(r: Rig, name: String) -> Vector3:
+	var sk: Skeleton3D = r.c._sk
+	return sk.global_transform * sk.get_bone_global_pose(sk.find_bone("mixamorig_" + name)).origin
+
+func _pose(r: Rig) -> Dictionary:
+	var out := {}
+	for n in TRACK:
+		out[n] = _bone(r, n)
+	return out
+
+## Największy przeskok śledzonych kości między klatkami (m) w `frames` klatkach stanu `anim`.
+func _run_anim(r: Rig, anim: String, frames: int, facing := 1.0) -> float:
+	var worst := 0.0
+	var last := _pose(r)
+	for f in frames:
+		_frame(r, anim, facing)
+		var now := _pose(r)
+		for n in TRACK:
+			worst = maxf(worst, (now[n] as Vector3).distance_to(last[n]))
+		last = now
+	return worst
+
+## Najniższy punkt otoczki skóry nad gruntem układu (m).
+func _skin_low(r: Rig) -> float:
+	var sk: Skeleton3D = r.c._sk
+	var to: Transform3D = r.actor.global_transform.affine_inverse() * sk.global_transform
+	return (r.c._rag_hull as SkinHull).lowest_in(sk, to, false)
+
+var deepest_bone := ""
+
+## Najgłębsze wejście skóry za lico `face` w stronę `dir` (świat, ponad gruntem).
+func _skin_past(r: Rig, face: float, dir: float) -> float:
+	var sk: Skeleton3D = r.c._sk
+	var hull: SkinHull = r.c._rag_hull                # skóra bez ekwipunku i kopii przebiegu normalnych (char3d.gd `_rag_start`)
+	var deepest := -INF
+	var poses := {}
+	var owners := SkinHull.owner_map(sk)
+	for sample in hull.samples:
+		var p: Vector3 = sk.global_transform * SkinHull.point(sample, sk, poses)
+		if p.y > 0.02 and (p.x - face) * dir > deepest:
+			deepest = (p.x - face) * dir
+			deepest_bone = String(sk.get_bone_name(SkinHull.main_of(sample, owners)))
+	return deepest
+
+## Środek cząstek tułowia ragdolla (świat) i środek tułowia klipu (te same stawy w pozie animowanej).
+func _torso(r: Rig) -> Vector3:
+	var rag: Ragdoll = r.c._rag
+	var c := Vector3.ZERO
+	for i in rag.rigid:
+		c += rag.world_pos[i] / rag.rigid.size()
+	return c
+
+func _run() -> void:
+	await process_frame
+	_flat()
+	_direction()
+	_wall()
+	_ledge()
+	_corpse()
+	_transitions()
+	print("[PLAYER-RAG] %s (%d błędów)" % ["PASS" if failures == 0 else "FAIL", failures])
+	quit(1 if failures > 0 else 0)
+
+## (1), (2), (9): równy grunt bez kafli, porównanie z samym klipem.
+func _flat() -> void:
+	var clip := _spawn(0.0, null, false)
+	var t0 := Time.get_ticks_usec()
+	var clip_jump := _run_anim(clip, "down", 150)
+	var clip_fall_ms := (Time.get_ticks_usec() - t0) / 1000.0 / 150.0
+	var end := _pose(clip)
+	_run_anim(clip, "down", 90)
+	var clip_idle_ms := _idle_cost(clip)
+	_free(clip)
+	check(clip_jump <= ARM_JUMP, "upadek: ręce bez skoku przy chowaniu broni (%.3f m)" % clip_jump)
+	var r := _spawn(0.0, null)
+	t0 = Time.get_ticks_usec()
+	var jump := _run_anim(r, "down", 150)
+	var fall_ms := (Time.get_ticks_usec() - t0) / 1000.0 / 150.0
+	var rag: Ragdoll = r.c._rag
+	check(rag != null and rag.valid(), "ragdoll z pozy klipu")
+	if rag == null:
+		_free(r)
+		return
+	check(jump <= clip_jump + JUMP_TOL, "wejście bez skoku kości: %.3f m (klip %.3f)" % [jump, clip_jump])
+	_run_anim(r, "down", 90)
+	var now := _pose(r)
+	var worst := 0.0
+	var worst_n := ""
+	for n in TRACK:
+		var d: float = (now[n] as Vector3).distance_to(end[n])
+		if d > worst:
+			worst = d
+			worst_n = n
+	var hips: float = (now["Hips"] as Vector3).distance_to(end["Hips"])
+	check(hips <= FLAT_HIPS, "biodra przy końcu klipu: %.3f m" % hips)
+	check(worst <= FLAT_JOINT, "stawy przy końcu klipu: %.3f m (%s)" % [worst, worst_n])
+	var low := _skin_low(r)
+	check(low >= -SKIN_TOL, "skóra nad gruntem: %.3f m" % low)
+	var off := 0.0
+	var sk: Skeleton3D = r.c._sk
+	var to: Transform3D = r.actor.global_transform.affine_inverse() * sk.global_transform
+	for i in rag.bones.size():
+		off = maxf(off, rag.pos[i].distance_to(to * sk.get_bone_global_pose(rag.bones[i]).origin))
+	check(off <= BONE_TOL, "kości na cząstkach: %.3f m" % off)
+	check(rag.asleep, "ciało usypia")
+	var idle_ms := _idle_cost(r)
+	check(fall_ms - clip_fall_ms <= COST_FALL, "koszt upadku: +%.2f ms/klatkę ponad sam klip (%.2f / %.2f)" % [fall_ms - clip_fall_ms, fall_ms, clip_fall_ms])
+	check(idle_ms - clip_idle_ms <= COST_IDLE, "koszt uśpionego: +%.2f ms/klatkę ponad sam klip (%.2f / %.2f)" % [idle_ms - clip_idle_ms, idle_ms, clip_idle_ms])
+	_free(r)
+
+## ms na klatkę leżącego: najmniejsza średnia z trzech serii po 60 klatek (pojedyncza seria to ok. 10 ms i łapie szum systemu).
+func _idle_cost(r: Rig) -> float:
+	var best := INF
+	for k in 3:
+		var t0 := Time.get_ticks_usec()
+		_run_anim(r, "down", 60)
+		best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0 / 60.0)
+	return best
+
+## (3): strona trafienia. Postać patrzy w prawo (+x); klip pada na plecy.
+func _direction() -> void:
+	for from_side in [1.0, -1.0]:
+		var r := _spawn(0.0, null)
+		if from_side > 0.0:
+			r.c.hit(from_side, "bullet")
+		else:
+			r.c.down_hit(from_side, "bullet")               # ścieżka gry: trafienie, które powaliło, przychodzi z `dead` (player.gd `_hit_down`)
+		_run_anim(r, "down", 150)
+		var yaw := float(r.c.model_yaw)
+		var turned := absf(wrapf(yaw, -PI, PI)) > PI * 0.5
+		var head := _bone(r, "Head").x
+		if verbose:
+			print("  hit %+.0f: yaw %.2f, head x %.2f" % [from_side, yaw, head])
+		check(turned == (from_side < 0.0), "trafiony %s: %s" % ["z przodu" if from_side > 0.0 else "od tyłu", "obrót ku źródłu" if from_side < 0.0 else "bez obrotu"])
+		check(head * from_side < -0.5, "głowa z dala od źródła (x %.2f)" % head)
+		_free(r)
+
+## (4): ściana za plecami. Lico w x = 0, postać WALL_FACE przed nim.
+func _wall() -> void:
+	var grid := Grid.new()
+	grid.wall_c = -1
+	var space := Ragdoll.Space.new()
+	space.cells = Callable(grid, "shape")
+	var deep := {}
+	for rag in [false, true]:
+		var r := _spawn(WALL_FACE, space, rag)
+		_run_anim(r, "down", 240)
+		if not rag:
+			r.c._rag_hull = SkinHull.new(SkinHull.build(r.c._char_node, r.c._sk, PackedStringArray(Char3D.RAG_GEAR), 2, "test-clip"))
+		deep[rag] = _skin_past(r, 0.0, -1.0)
+		if verbose:
+			print("  ściana (ragdoll %s): %.3f m, %s" % [rag, deep[rag], deepest_bone])
+		if rag:
+			check(int(r.c._rag.contacts["wall"]) > 0, "ściana: styk")
+		_free(r)
+	check(float(deep[false]) > 0.3, "ściana: sam klip wchodzi w mur (%.2f m)" % float(deep[false]))
+	check(float(deep[true]) <= WALL_TOL, "ściana: skóra przed licem (%.3f m)" % float(deep[true]))
+
+## (5): uskok za plecami — pada na podporę; wąski słup — uwięź.
+func _ledge() -> void:
+	var grid := Grid.new()
+	grid.lo = 0                                       # grunt od x = 0 w prawo, za plecami (−x) przepaść
+	var space := Ragdoll.Space.new()
+	space.cells = Callable(grid, "shape")
+	var r := _spawn(0.25, space)
+	_run_anim(r, "down", 240)
+	var turned := absf(wrapf(float(r.c.model_yaw), -PI, PI)) > PI * 0.5
+	check(turned and _bone(r, "Head").x > 0.25, "uskok za plecami: pada na podporę (głowa x %.2f)" % _bone(r, "Head").x)
+	_free(r)
+	grid.lo = 0
+	grid.hi = 0                                       # słup szerokości kafla (1,31 m): uskok z obu stron
+	var clip := _spawn(TILE_M * 0.5, null, false)
+	_run_anim(clip, "down", 150)
+	var hips0 := _bone(clip, "Hips")
+	_free(clip)
+	r = _spawn(TILE_M * 0.5, space)
+	_run_anim(r, "down", 300)
+	var rag: Ragdoll = r.c._rag
+	var anim := Vector3.ZERO
+	var sk: Skeleton3D = r.c._sk
+	var tc := _torso(r)
+	var hips := _bone(r, "Hips")
+	var d := Vector2(hips.x - hips0.x, hips.z - hips0.z).length()
+	if verbose:
+		print("  słup: tułów %s, biodra %s (klip %s), uskok %s" % [tc, hips, hips0, rag.edge])
+	check(d <= Char3D.RAG_TETHER + FLAT_HIPS + TETHER_TOL, "wąski słup: ciało przy ciele 2D (biodra %.2f m od klipu)" % d)
+	check(tc.y > -1.0, "wąski słup: tułów nie spada na dolny grunt (y %.2f)" % tc.y)
+	_free(r)
+
+## (6): zwłoki wroga pod plecami.
+func _corpse() -> void:
+	var probe := _corpse_at(0.0, null)
+	var tx := _enemy_torso(probe).x
+	probe.free()
+	var r0 := _spawn(0.0, null)
+	_run_anim(r0, "down", 150)
+	var bare := _torso(r0)
+	_free(r0)
+	var space := Ragdoll.Space.new()
+	var below := _corpse_at(bare.x - tx, space)
+	var r := _spawn(0.0, space)
+	_run_anim(r, "down", 240)
+	var rag: Ragdoll = r.c._rag
+	var lower: Ragdoll = below._ragdoll
+	var overlap := 0.0
+	for i in rag.world_pos.size():
+		for j in lower.world_pos.size():
+			overlap = maxf(overlap, rag.radius[i] + lower.radius[j] - rag.world_pos[i].distance_to(lower.world_pos[j]))
+	var top := _torso(r)
+	check(int(rag.contacts["body"]) > 0, "zwłoki pod plecami: styk")
+	check(top.y > bare.y + 0.04, "zwłoki pod plecami: tułów wyżej (%.3f vs %.3f m)" % [top.y, bare.y])
+	check(overlap <= PILE_TOL, "zwłoki pod plecami: kule bez wnikania (%.3f m)" % overlap)
+	_free(r)
+	below.free()
+
+func _corpse_at(x: float, space: Ragdoll.Space) -> Enemy:
+	var e := Enemy.new()
+	root.add_child(e)
+	e.life_seed = 11
+	e.setup("slepiec")
+	e.position = Vector3(x, 0.0, 0.0)
+	e.rag_space = space
+	e.corpse_hold = 30.0
+	for f in 12:
+		e.pose(DT, "idle", false, Color.WHITE)
+	e.die(1.0)
+	for f in 240:
+		e.pose(DT, "death", false, Color.WHITE)
+		if e._death_rest:
+			break
+	return e
+
+func _enemy_torso(e: Enemy) -> Vector3:
+	var rag: Ragdoll = e._ragdoll
+	var c := Vector3.ZERO
+	for i in rag.rigid:
+		c += rag.world_pos[i] / rag.rigid.size()
+	return c
+
+## (7), (8): trafienie leżącego, wstawanie, porwanie, wymiana modelu.
+func _transitions() -> void:
+	var clip := _spawn(0.0, null, false)
+	_run_anim(clip, "down", 200)
+	var clip_up := _run_anim(clip, "idle", 90)
+	_free(clip)
+	check(clip_up <= ARM_JUMP, "wstawanie: ręce bez skoku przy chwycie broni (%.3f m)" % clip_up)
+	var r := _spawn(0.0, null)
+	_run_anim(r, "down", 240)
+	var rag: Ragdoll = r.c._rag
+	var hips := _bone(r, "Hips")
+	r.c.hit(1.0, "blast")
+	check(not rag.asleep, "trafienie leżącego budzi ciało")
+	_run_anim(r, "down", 60)
+	var moved := _bone(r, "Hips").x - hips.x
+	check(moved < 0.005, "trafienie leżącego: z dala od źródła (%.3f m)" % moved)
+	# porwanie przez Żercę: ragdoll ustępuje pozie ciągniętego, potem wraca z pozy leżącej
+	r.c.drag_lift = 1.0
+	var drag_jump := _run_anim(r, "down", 40)
+	check(r.c._rag == null, "porwanie: ragdoll wygaszony")
+	r.c.drag_lift = 0.0
+	drag_jump = maxf(drag_jump, _run_anim(r, "down", 60))
+	var back: Ragdoll = r.c._rag
+	check(back != null and back != rag and back.impulse == Vector3.ZERO and float(r.c._rag_t) >= Char3D.RAG_CONTACT + Char3D.RAG_RELAX, "po porwaniu: ragdoll leżącego od nowa")
+	check(drag_jump <= 0.06, "porwanie: bez skoku kości (%.3f m)" % drag_jump)
+	# wymiana modelu w trakcie leżenia
+	r.c.set_look("female_scav")
+	var look_jump := _run_anim(r, "down", 30)
+	check(r.c._rag != null and r.c._rag != back and r.c._rag._soft == null, "wymiana modelu: nowy ragdoll")
+	if verbose:
+		print("  wymiana modelu: przeskok %.3f m" % look_jump)
+	# wstawanie po podniesieniu
+	_run_anim(r, "down", 60)
+	var up_jump := _run_anim(r, "idle", 90)
+	check(r.c._rag == null, "wstawanie: ragdoll wygaszony")
+	check(up_jump <= clip_up + JUMP_TOL, "wstawanie bez skoku kości: %.3f m (klip %.3f)" % [up_jump, clip_up])
+	_free(r)

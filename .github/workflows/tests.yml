@@ -206,6 +206,12 @@ jobs:
           timeout 300 godot --headless --path prototype -s tools/test_enemy_ragdoll.gd 2>&1 | tee enemy-ragdoll.log  # lokalnie ok. 65 s
           grep -a "^PASS ragdoll" enemy-ragdoll.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|^FAIL" enemy-ragdoll.log
+      - name: Ragdoll powalonego gracza — strona trafienia, ściana, uskok, zwłoki, wstawanie (test_player_ragdoll.gd)
+        run: |
+          set -o pipefail
+          timeout 240 godot --headless --path prototype -s tools/test_player_ragdoll.gd 2>&1 | tee player-ragdoll.log  # lokalnie ok. 10 s
+          grep -a "^\[PLAYER-RAG\] PASS (0 błędów)$" player-ragdoll.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error|PLAYER-RAG\] FAIL" player-ragdoll.log
       - name: Wrogowie mieszczą się w świecie (test_headroom.gd)
         run: |
           set -o pipefail

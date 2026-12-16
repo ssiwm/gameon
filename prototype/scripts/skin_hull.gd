@@ -1,0 +1,220 @@
+extends RefCounted
+## Otoczka skóry modelu ze szkieletem (ENEMY_DEATH_PLAN.md D8–D9, PLAYER_RAGDOLL_PLAN.md G1): dla każdej kości skrajne wierzchołki
+## jej skóry w 50 kierunkach jako próbki skinningu (kość, punkt w przestrzeni kości, waga). Wspólna dla wrogów (enemy3d.gd — zwłoki
+## i ragdoll), zwłok (corpse3d.gd) i postaci gracza (char3d.gd — ragdoll powalonego). Instancja to stan szukania najniższego punktu
+## w ruchu (`lowest_in`): pełny przebieg co FULL_EVERY s, pomiędzy tylko kandydaci przy gruncie.
+
+const FULL_EVERY := 0.1                     ## s: pełny przebieg otoczki w `lowest_in`, pomiędzy tylko próbki przy gruncie
+const BAND := 0.35                          ## m: próbki do tylu nad najniższą zostają kandydatami (ciało obraca się szybko w upadku)
+const CAND := 128                           ## najwięcej kandydatów — najniższe z pasa (leżące ciało ma w nim prawie całą skórę)
+const STALE := 0.02                         ## m: kandydaci najniżej wyżej niż tyle nad gruntem — ciało się obróciło, pełny przebieg od razu
+
+static var _cache: Dictionary = {}
+
+var samples: Array = []                     ## próbki otoczki: [[kość, punkt w przestrzeni kości, waga], …] na próbkę
+var _cand := PackedInt32Array()             ## indeksy próbek przy gruncie z ostatniego pełnego przebiegu
+var _full_t := 0.0                          ## s do następnego pełnego przebiegu
+
+
+func _init(hull: Array = []) -> void:
+	samples = hull
+
+
+## Kości-liście postaci gracza (ANIM_QUALITY_PLAN.md A5: skręt rąk, sprężyny ekwipunku) → rodzic. Nie mają własnej otoczki: ich wagi liczą się
+## do rodzica jak przed podziałem wag, więc główna kość próbki i zestaw skrajnych punktów są te same co bez nich (zwłoki leżą jak dawniej).
+static func owner_map(sk: Skeleton3D) -> Dictionary:
+	var owner_of := {}
+	for bone in sk.get_bone_count():
+		var bone_name := String(sk.get_bone_name(bone))
+		if bone_name.ends_with("Twist") or bone_name.begins_with("gear_"):
+			owner_of[bone] = sk.get_bone_parent(bone)
+	return owner_of
+
+
+## Główna kość próbki otoczki (największa waga, liście doliczone do rodzica).
+static func main_of(sample: Array, owner_of: Dictionary) -> int:
+	var per_owner := {}
+	var best := -1
+	var bw := -1.0
+	for inf in sample:
+		var o: int = owner_of.get(int(inf[0]), int(inf[0]))
+		per_owner[o] = float(per_owner.get(o, 0.0)) + float(inf[2])
+		if per_owner[o] > bw:
+			bw = per_owner[o]
+			best = o
+	return best
+
+
+## Punkt otoczki w bieżącej pozie (przestrzeń szkieletu); poses: pamięć póz kości na jeden przebieg.
+static func point(sample: Array, sk: Skeleton3D, poses: Dictionary) -> Vector3:
+	var p := Vector3.ZERO
+	for influence in sample:
+		var bone: int = influence[0]
+		if not poses.has(bone): poses[bone] = sk.get_bone_global_pose(bone)
+		p += (poses[bone] as Transform3D) * (influence[1] as Vector3) * float(influence[2])
+	return p
+
+
+## Działa również podczas setup() przed wejściem modelu do drzewa.
+static func transform_under(node: Node3D, ancestor: Node3D) -> Transform3D:
+	var result := Transform3D.IDENTITY
+	var current := node
+	while current != null and current != ancestor:
+		result = current.transform * result
+		current = current.get_parent() as Node3D
+	return result
+
+
+## Otoczka całej skóry: dla każdej kości skrajne punkty jej wierzchołków w 26 kierunkach (rogi, pięści, garb) i 24 kierunkach płaszczyzny
+## upadku, jak próbki podeszwy. Pamięć pod `cache_key` (rodzaj, plik modelu, pominięte siatki) — raz na model w sesji.
+## skip: nazwy siatek bez otoczki (plecak, sakwy — zwłoki i powalony opierają się ciałem); stride: co który wierzchołek.
+static func build(model: Node3D, sk: Skeleton3D, skip: PackedStringArray, stride: int, cache_key: String) -> Array:
+	if _cache.has(cache_key):
+		return _cache[cache_key]
+	var directions: Array[Vector3] = []
+	for x in [-1.0, 0.0, 1.0]:
+		for y in [-1.0, 0.0, 1.0]:
+			for z in [-1.0, 0.0, 1.0]:
+				if Vector3(x, y, z) != Vector3.ZERO: directions.append(Vector3(x, y, z))
+	# Upadek to obrót wokół osi do kamery (z), więc w płaszczyźnie xy co 22,5° zamiast co 45°: między kierunkami siatki 3×3×3 najniższy
+	# wierzchołek w połowie przewrotu nie był skrajny w żadnym z nich (Wołek padający w przód wbijał się w ruchu do 7 cm, teraz ok. 1 cm).
+	for i in 8:
+		var ang := PI / 8.0 + i * PI / 4.0
+		for z in [-0.6, 0.0, 0.6]:
+			directions.append(Vector3(cos(ang), sin(ang), z))
+	# Pierwszy przebieg tylko szuka skrajnych wierzchołków (bez tablic na wierzchołek); co drugi wierzchołek gęstej siatki wystarcza.
+	var best := {}                               ## kość → [PackedFloat32Array iloczynów, Array [siatka, powierzchnia, wierzchołek]]
+	var owner_of := owner_map(sk)
+	var meshes := []
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.skin == null or mi.mesh == null or skip.has(String(mi.name)): continue
+		var xf := transform_under(sk, model).affine_inverse() * transform_under(mi, model)
+		var bind_bone := PackedInt32Array()
+		var bind_rest: Array[Transform3D] = []
+		for bind in mi.skin.get_bind_count():
+			var bone := mi.skin.get_bind_bone(bind)
+			if bone < 0: bone = sk.find_bone(mi.skin.get_bind_name(bind))
+			bind_bone.append(bone)
+			bind_rest.append((sk.get_bone_global_rest(bone) if bone >= 0 else Transform3D.IDENTITY) * mi.skin.get_bind_pose(bind) * xf)
+		var surfaces := []
+		for surface in mi.mesh.get_surface_count():
+			var arrays := mi.mesh.surface_get_arrays(surface)
+			surfaces.append(arrays)
+			if arrays[Mesh.ARRAY_BONES] == null: continue
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+			var per := bones.size() / vertices.size()
+			for vertex in range(0, vertices.size(), stride):
+				var at := Vector3.ZERO
+				var main := -1
+				var main_w := 0.0
+				var per_owner := {}
+				for slot in per:
+					var index := vertex * per + slot
+					var weight := weights[index]
+					if weight < 0.0001 or bind_bone[bones[index]] < 0: continue
+					at += bind_rest[bones[index]] * vertices[vertex] * weight
+					var o: int = owner_of.get(bind_bone[bones[index]], bind_bone[bones[index]])
+					per_owner[o] = float(per_owner.get(o, 0.0)) + weight
+					if per_owner[o] > main_w:
+						main_w = per_owner[o]
+						main = o
+				if main < 0: continue
+				if not best.has(main):
+					var dots := PackedFloat32Array()
+					dots.resize(directions.size())
+					dots.fill(-INF)
+					var refs := []
+					refs.resize(directions.size())
+					best[main] = [dots, refs]
+				var entry: Array = best[main]
+				var dots: PackedFloat32Array = entry[0]
+				for d in directions.size():
+					var value := at.dot(directions[d])
+					if value > dots[d]:
+						dots[d] = value
+						entry[1][d] = Vector3i(meshes.size(), surface, vertex)
+		meshes.append([mi, xf, surfaces, bind_bone])
+	# Drugi przebieg: próbki skinningu (kość, punkt w przestrzeni kości, waga) tylko dla wybranych wierzchołków.
+	var hull := []
+	var seen := {}
+	for bone in best:
+		for ref in (best[bone] as Array)[1]:
+			if ref == null or seen.has(ref): continue
+			seen[ref] = true
+			var at: Vector3i = ref
+			var mi: MeshInstance3D = meshes[at.x][0]
+			var arrays: Array = meshes[at.x][2][at.y]
+			var bind_bone: PackedInt32Array = meshes[at.x][3]
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+			var per := bones.size() / vertices.size()
+			var sample := []
+			for slot in per:
+				var index := at.z * per + slot
+				if weights[index] < 0.0001 or bind_bone[bones[index]] < 0: continue
+				sample.append([bind_bone[bones[index]], mi.skin.get_bind_pose(bones[index]) * ((meshes[at.x][1] as Transform3D) * vertices[at.z]), weights[index]])
+			hull.append(sample)
+	_cache[cache_key] = hull
+	return hull
+
+
+## Najniższy punkt otoczki nad podporą w układzie `to` (szkielet → układ gruntu). fast: pełny przebieg co FULL_EVERY s (licznik zmniejsza
+## `tick`), pomiędzy tylko próbki do BAND nad najniższą, najwyżej CAND najniższych (ragdoll w każdej klatce upadku); kandydaci uniesieni
+## ponad STALE — ciało obróciło się szybciej — od razu pełny przebieg. ground: ragdoll przy uskoku — wysokość punktu nad podporą pod nim
+## (`ground_y`), nie nad y = 0.
+func lowest_in(sk: Skeleton3D, to: Transform3D, fast := false, ground: RefCounted = null) -> float:
+	var poses := {}
+	var lowest := INF
+	if fast and not _cand.is_empty() and _full_t > 0.0:
+		for i in _cand:
+			var q := to * point(samples[i], sk, poses)
+			lowest = minf(lowest, q.y - (float(ground.ground_y(q)) if ground != null else 0.0))
+		if lowest < STALE:
+			return lowest
+		lowest = INF
+	var ys := PackedFloat32Array()
+	ys.resize(samples.size())
+	for i in samples.size():
+		var q := to * point(samples[i], sk, poses)
+		ys[i] = q.y - (float(ground.ground_y(q)) if ground != null else 0.0)
+		lowest = minf(lowest, ys[i])
+	if fast:
+		_full_t = FULL_EVERY
+		_cand.clear()
+		var band := []
+		for i in ys.size():
+			if ys[i] < lowest + BAND:
+				band.append(i)
+		if band.size() > CAND:
+			band.sort_custom(func(a: int, b: int) -> bool: return ys[a] < ys[b])
+			band.resize(CAND)
+		for i: int in band:
+			_cand.append(i)
+	return lowest
+
+
+## Upływ czasu do następnego pełnego przebiegu `lowest_in`.
+func tick(dt: float) -> void:
+	_full_t -= dt
+
+
+## Kandydaci nieaktualni (nowa poza, nowy ragdoll): następny `lowest_in` robi pełny przebieg.
+func reset() -> void:
+	_cand.clear()
+	_full_t = 0.0
+
+
+## Punkty otoczki w układzie `to` i główna kość każdej próbki (enemy_ragdoll.gd `fit_skin`).
+func points_in(sk: Skeleton3D, to: Transform3D) -> Array:
+	var owners := owner_map(sk)
+	var poses := {}
+	var pts := PackedVector3Array()
+	var mains := PackedInt32Array()
+	for sample in samples:
+		pts.append(to * point(sample, sk, poses))
+		mains.append(main_of(sample, owners))
+	return [pts, mains]
