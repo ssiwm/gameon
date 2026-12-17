@@ -75,11 +75,6 @@ VARIANTS = {
         'limb': {'lateral': (.14,.22), 'low': (.52,.72), 'x_in': (-.32,-.22), 'x_out': (.78,.90), 'hind_x': (.04,.12), 'front_x': (.16,.26),
                  'sole_z': (.12,.18), 'shell_fade': .10, 'split_k': 8},
         'reach': .85, 'stride': .88, 'plates': True, 'keep_pbr': True,
-        # Chód v3 to kłus (1.7.864): podpora 45% cyklu zamiast 61%, krok 1,2 zamiast 0,88 i przednia łapa stawiana 5 cm bliżej barku
-        # (bez tego wyprost łapy 1,03 — cel poza zasięgiem, z przesunięciem 0,98 jak w dawnym chodzie). `lift` 1: łapa od razu odrywa się
-        # od podłoża; przy s² przez pierwsze ~12% przenoszenia sunęła w przód niżej niż 2 cm, co test liczył jako poślizg w podporze (0,13).
-        # Do 1.7.863 krok 0,27 m w 61% cyklu wymagał cyklu 0,18 s: 5,6 Hz przy 30 px/s i 13 Hz w zrywie (`enemy3d.gd` SPEC `cycle`).
-        'walk': {'stance': .45, 'stride': 1.2, 'front_x': -.06, 'lift': 1.0},
         # Pancerz z brył węgla i hełmu: podział geometryczny nad pasem żeber i barków (zad+lampa | środkowe głazy | hełm+kark).
         'shell': {'mode': 'geom', 'x': (-.44, .67), 'split': (-.07, .29),
                   'rear_z': .60, 'mid_z': .68, 'front_z': .82, 'front_y': .30},
@@ -320,6 +315,12 @@ for vertex in body.data.vertices:
         # ataku i kuli skóra brzucha ciągnęła się za łapami w błony (rozciąganie krawędzi do ×16–43).
         limb=low*(lateral+(1-lateral)*(1-ramp(z,*L['sole_z'])))
         hind_w=ramp(x,*L['x_in'])*(1-ramp(x,*L['hind_x']))
+        if VARIANT_NAME=='predator' and x<.16:
+            # Tylna pięta i wewnętrzna strona goleni mają iść z łapą aż do fałdu pachwiny.
+            heel=ramp(abs(y),.116,.147)*(1-ramp(z,.25,.435))
+            heel*=ramp(x,-.34,-.277)*(1-ramp(x,.135,.16))
+            hind_w=max(hind_w,heel)
+            limb=max(limb,heel)
         front_w=ramp(x,*L['front_x'])*(1-ramp(x,*L['x_out']))
     else:
         limb=low*(lateral+(1-lateral)*(1-ramp(z,.15,.34)))
@@ -414,7 +415,7 @@ ATTACK_BODY = [
     (14, (-.10,  .045, -.018, -25, -27, -25, -23,  25,  12)),
     (19, ( .33, -.055, -.020,   7,  12,  25,  18, -17, -18)),
     (21, ( .36, -.065, -.037,   8,  12,  28,  16, -18, -18)),
-    (25, ( .22, -.015, -.025,   6,   7,  14,   9,  -8, -11)),
+    (25, ( .17, -.016, -.056,   4,   6,  11,   7,  -5,  -9)),
     (32, (   0,     0,     0,   0,   0,   0,   0,   0,   0)),
 ]
 # Ścieżki nadgarstków w przestrzeni podłoża względem pozycji spoczynkowej.
@@ -424,45 +425,63 @@ ATTACK_STRIKE_PAW = [
     (0,  (   0,    0,     0,   0,   0)),
     (4,  (   0,    0,     0,   0,   0)),
     (9,  (-.22,  .24,   .80, -40,  28)),
-    (13, (-.37,  .25,  1.46, -70,  24)),
-    (15, (-.06,  .41,  1.31, -42,  32)),
-    (17, ( .78,  .16,   .71,  -5,   8)),
+    (13, (-.29,  .14,  1.25, -56,  18)),
+    (15, (-.082, .17,  1.18, -36,  24)),
+    (17, ( .59,  .12,   .82, -11,  10)),
+    (18, ( .77,  .04,   .48,  5.5, -10)),
     (19, ( .76, -.08,   .25,  16, -28)),
     (21, ( .48, -.20,   .08,  15, -46)),
     (24, ( .41, -.17,  .015,   3, -28)),
-    (28, ( .19,  .02,   .18, -13,   3)),
+    (27, ( .17,  .02,   .13, -10,   3)),
+    (30, ( .00,  .00,   .00,   0,   0)),
     (32, (   0,    0,     0,   0,   0)),
 ]
 ATTACK_BRACE_PAW = [
     (0,  (   0,    0,    0,   0,   0)),
     (5,  (   0,    0,    0,   0,   0)),
-    (12, (-.13,  .07,  .62,  25,  12)),
-    (14, (-.03,  .09,  .58,  20,  10)),
+    (12, (-.08,  .06,  .48,  19,  10)),
+    (14, ( .04,  .04,  .44,  15,   7)),
+    (16, ( .15,  .075, .25,  10,   6)),
     (18, ( .25,  .10,    0,   0,   6)),
     (25, ( .25,  .10,    0,   0,   6)),
-    (28, ( .17,  .07,  .10, -11,   5)),
+    (29, ( .16,  .04,  .10, -10,   3)),
     (32, (   0,    0,    0,   0,   0)),
 ]
 
-DIG_FRAMES = 16
-# Kopanie w pościgu (enemy_mole.gd): pętla dwóch pociągnięć — przednie łapy na zmianę sięgają w przód na wysokość piersi
-# i grabią skałę w dół i pod siebie. Faza łapy, potem pozycja (przód, góra) i pochylenie pazurów w stopniach.
-# Cios w grze pada w fazie DIG_HIT (enemy3d.gd DIG_RAKE): łapa wyprostowana, barki wysunięte, łeb schowany pod nią — pazury są wtedy
-# najdalej z całego ciała i sięgają czoła skały (enemy_mole.gd TUN_FACE). Do 1.7.851 barki cofały się w tej fazie, a pazury nie wychodziły przed ryj.
-DIG_PAW = [(0, (-.06, .02, 4)), (.30, (.46, .33, -26)), (.42, (.58, .27, -12)), (.70, (.06, .03, 16)), (1, (-.06, .02, 4))]
+# 100 próbek roboczych. Czas w grze wynika z DIG_EVERY i numeru ruchu.
+DIG_FRAMES = 100
 DIG_HIT = .42
-
+# Faza, przesunięcie nadgarstka do przodu, w górę, obrót palców, odwiedzenie.
+DIG_PAW=[
+    (.11,(-.238,.002,0,.045)),
+    (.20,(-.20,.135,-12,.105)),
+    (.30,(-.055,.33,-32,.129)),
+    (.37,(.149,.33,-28,.075)),
+    (.42,(.221,.266,-13,.02)),
+    (.46,(.206,.196,3,.001)),
+    (.55,(.135,.098,17,-.025)),
+    (.64,(.042,.035,6,-.005)),
+    (.73,(-.012,.002,0,.032)),
+    (.88,(-.105,.002,0,.045)),
+    (1.11,(-.238,.002,0,.045))]
 CURL_FRAMES = 14                                     # 0,58 s przy 24 kl./s — zapowiedź kuli trwa 0,6 s (enemy_mole.gd ROLL_WINDUP)
 CURL_LIFT = .10                                      # podniesienie bioder w kłębku: zwinięty ryj nie wchodzi w podłoże
 BELLY_FRAMES = 24
 
 def dig_paw(f):
-    f %= 1.0
-    for (start, pose_a), (end, pose_b) in zip(DIG_PAW, DIG_PAW[1:]):
-        if f <= end:
-            blend = ramp(f, start, end)
-            return tuple(a + (b-a)*blend for a, b in zip(pose_a, pose_b))
-    return DIG_PAW[-1][1]
+    f%=1.
+    if f<.11: f+=1.
+    # Hermite z ograniczeniem stycznych dla monotonicznych przedziałów.
+    def slope(i,n):
+        if i==0 or i==len(DIG_PAW)-1: return -.51 if n==0 else 0
+        a,b,c=DIG_PAW[i-1:i+2]
+        p=(b[1][n]-a[1][n])/(b[0]-a[0])
+        q=(c[1][n]-b[1][n])/(c[0]-b[0])
+        return 2*p*q/(p+q) if p*q>0 else 0
+    for i,((a,u),(b,v)) in enumerate(zip(DIG_PAW,DIG_PAW[1:])):
+        if f<=b:
+            s=(f-a)/(b-a)
+            return tuple(u[n]+(v[n]-u[n])*ease(s)+(b-a)*s*(1-s)*((1-s)*slope(i,n)-s*slope(i+1,n)) for n in range(4))
 
 def attack_pose(frame, keys):
     for (start, pose_a), (end, pose_b) in zip(keys, keys[1:]):
@@ -471,6 +490,29 @@ def attack_pose(frame, keys):
             return tuple(a + (b-a)*blend for a, b in zip(pose_a, pose_b))
     return keys[-1][1]
 
+
+# Odległość/cykl w px, czas podparcia, fazy lądowań PR, PL, TR, TL.
+GAITS={
+    'walk':(8,.60,(.25,.75,.0,.50)),
+    'trot':(12,.39,(.035,.535,.50,.0)),
+    'bound':(20,.24,(.42,.51,.0,.085)),
+}
+def step(action,t,front,sign):
+    travel,stance,touch=GAITS[action]
+    phase=(t-touch[(0 if front else 2)+(sign>0)])%1.
+    v=travel*1.90346/20
+    bias=-.112 if front else .023
+    half=stance*v*.5
+    if phase<stance:
+        return bias+half-v*phase,0.,0.,0.
+    # Hermite z prędkością gruntu na obu końcach. Krótki wyprost za ciałem i zejście wstecz.
+    u=(phase-stance)/(1-stance)
+    s=math.sin(math.pi*u)
+    sweep=2*half*ease(u)-v*(1-stance)*u*(1-u)*(1-2*u)*math.exp(-6*u*(1-u))
+    h={'walk':.099,'trot':.144,'bound':.200}[action]*(1 if front else .83)
+    return bias-half+sweep,h*s*(1+.18*math.cos(math.pi*u)),(.034 if front else .019)*s,-13*s*math.cos(math.pi*u)
+
+
 def build_pose(action,t):
     wave=math.sin(TAU*t)
     dx=dy=dz=0.0
@@ -478,21 +520,82 @@ def build_pose(action,t):
     pelvis_pitch=tail_yaw=tail_tilt=0.0
     tail_yaw=3.4*wave
     if action=='idle':
-        sniff=math.exp(-((t-.32)/.076)**2)+.75*math.exp(-((t-.49)/.070)**2)
-        dz=.014*wave
-        chest_pitch=-2.8*wave
-        head_pitch=-6*sniff+2*wave
-        head_yaw=12*(math.exp(-((t-.53)/.23)**2)-.0049)
-        chest_roll=1.6*wave
-    elif action=='walk':
-        dz=.016*(1-math.cos(2*TAU*t))
-        dy=.023*wave
-        chest_roll=5*wave
-        chest_pitch=2.8*math.sin(2*TAU*t)
-        pelvis_pitch=-.9*math.sin(2*TAU*t)
-        head_pitch=-.65*chest_pitch
-        head_yaw=-2.8*wave
-        tail_yaw=9*math.sin(TAU*t+.35)
+        breathe=math.sin(TAU*t-.4)
+        sample=math.exp(-((t-.34)/.087)**2)+.55*math.exp(-((t-.49)/.047)**2)
+        dz=-.018+.009*breathe
+        dy=.015*wave
+        chest_pitch=2-1.6*wave
+        head_pitch=7+9*sample-10*math.exp(-((t-.75)/.105)**2)
+        head_yaw=9*math.sin(TAU*t-.7)
+        chest_roll=1.5*math.sin(TAU*t+.6)
+        tail_yaw=3*math.sin(TAU*t-.7)
+    elif action=='sleep':
+        dz=-.097+.009*wave
+        chest_pitch=11-1.6*wave
+        head_pitch=22+2*wave
+        head_yaw=-7
+        tail_tilt=6
+    elif action=='turn':
+        # Nos prowadzi obrót, łapy przestawiają się parami po przekątnej.
+        dz=-.042*math.sin(math.pi*t)
+        head_yaw=14*math.sin(TAU*t)
+        chest_yaw=6*math.sin(TAU*t)
+        tail_yaw=-11*math.sin(math.pi*t)
+    elif action=='fall':
+        chest_pitch=5+3*t
+        head_pitch=8-9*t
+        tail_tilt=6-10*t
+    elif action=='land':
+        dz=-.086*math.sin(math.pi*t)**2
+        chest_pitch=6*math.sin(math.pi*min(t*1.6,1))
+        head_pitch=4*math.sin(math.pi*t)
+        tail_tilt=-6*math.sin(math.pi*t)
+    elif action in GAITS:
+        if action=='walk':
+            dz=-.036-.012*math.cos(2*TAU*(t-.12))
+            dy=-.029*math.cos(TAU*(t-.36))
+            chest_roll=3.5*math.cos(TAU*(t-.38))
+            chest_yaw=-4.5*math.sin(TAU*t)
+            chest_pitch=2.2+1.9*math.cos(2*TAU*(t-.37))
+            pelvis_pitch=-1.1*math.cos(2*TAU*(t-.27))
+            head_pitch=4-.8*chest_pitch+1.5*math.sin(2*TAU*(t-.05))
+            tail_yaw=7*math.sin(TAU*t-.8)
+        elif action=='trot':
+            dz=-.006-.034*math.cos(2*TAU*(t-.19))
+            chest_roll=4*math.cos(TAU*(t-.13))
+            dy=-.018*math.cos(TAU*(t-.18))
+            chest_yaw=-3.8*math.cos(TAU*t)
+            chest_pitch=2.6+2.3*math.sin(2*TAU*(t-.12))
+            pelvis_pitch=-1.6*math.sin(2*TAU*(t-.07))
+            head_pitch=3-.85*chest_pitch
+            tail_yaw=6*math.sin(TAU*t-.7)
+        else:
+            dz=.004-.070*math.cos(TAU*(t-.16))
+            pelvis_pitch=4.8*math.sin(TAU*(t-.27))
+            chest_pitch=1.6+6.6*math.sin(TAU*(t-.38))
+            chest_roll=2.6*math.sin(TAU*(t-.45))
+            chest_yaw=3*math.sin(TAU*(t-.24))
+            head_pitch=3.5-.85*(pelvis_pitch+chest_pitch)
+            tail_yaw=4*math.sin(TAU*t-.35)
+            tail_tilt=6+6*math.sin(TAU*t-1)
+        head_yaw=-.73*chest_yaw
+    elif action in ('cling','grip'):
+        if action=='cling':
+            dz=-.076+.008*wave
+            chest_pitch=2+1.5*wave
+            head_pitch=4*math.sin(TAU*t+.5)
+            chest_roll=2.4*wave
+            head_yaw=-5*wave
+        else:
+            pull=math.exp(-((t-.25)/.105)**2)+.64*math.exp(-((t-.73)/.15)**2)
+            dx=-.035-.06*pull
+            dz=-.018-.085*pull
+            pelvis_pitch=-18+3*pull
+            chest_pitch=-20+6*pull
+            head_pitch=18+7*pull
+            chest_roll=4.5*wave
+            head_yaw=-6*wave
+            tail_tilt=18
     elif action=='attack':
         attack_frame = t * ATTACK_FRAMES
         (dx, dy, dz, pelvis_pitch, chest_pitch, chest_yaw, chest_roll,
@@ -500,28 +603,29 @@ def build_pose(action,t):
         dx *= V['reach']; dy *= V['reach']; dz *= V['reach']        # wypad tułowia w zasięgu krótszych tylnych łap
         tail_yaw = -.65 * chest_yaw
     elif action=='dig':
-        stroke=math.sin(2*TAU*t)
-        hit=math.cos(2*TAU*(t-DIG_HIT))                  # 1 w chwili ciosu (dwa na pętlę)
-        side=math.cos(TAU*(t-DIG_HIT))                   # 1 — cios prawą łapą, -1 — lewą: bark idzie za łapą
-        dx=.06+.06*hit
-        dz=-.045+.012*stroke
-        pelvis_pitch=-3
-        chest_pitch=11+3.5*stroke
-        chest_yaw=14*side
-        chest_roll=6*math.sin(TAU*t)
-        head_pitch=17+4*hit
-        head_yaw=-.7*chest_yaw
-        tail_yaw=7*math.sin(TAU*t+.6)
+        phase=t-DIG_HIT
+        dx=.020+.048*math.cos(2*TAU*(phase-.065))
+        dz=-.064-.022*math.cos(2*TAU*(phase-.102))
+        dy=.023*math.cos(TAU*(phase-.03))
+        pelvis_pitch=-2.5+1.4*math.sin(2*TAU*phase)
+        chest_pitch=8+4*math.cos(2*TAU*(phase-.07))
+        chest_yaw=13*math.cos(TAU*(phase+.035))
+        chest_roll=5*math.cos(TAU*(phase-.045))
+        head_pitch=21+9*math.cos(2*TAU*(phase+.018))
+        head_yaw=-.9*chest_yaw
+        tail_yaw=-8*math.cos(TAU*(phase-.12))
+        tail_tilt=6+3*math.sin(2*TAU*(phase-.09))
     elif action=='curl':
         # Pancerna kula (LUPACZ_PLAN.md L4): w 0,6 s zapowiedzi zwija się w kłębek — ryj pod brzuch, zad i ogon pod siebie, łapy
         # podciągnięte; grzbiet z płytami robi kopułę. Ostatnia klatka to poza toczenia (enemy3d.gd obraca całość wokół środka kuli).
         k=ease(t)
         if VARIANT_NAME == 'predator':
+            # Przód chowa się przed tyłem. Nie zmieniaj obwiedni końcowej kuli.
             dz=-0.08*k
             pelvis_pitch=-42*k
             chest_pitch=54*k
-            head_pitch=82*k
-            tail_tilt=-138*k
+            head_pitch=82*ease(t/.78)
+            tail_tilt=-138*ramp(t,.15,1)
         else:
             dz=CURL_LIFT*k
             pelvis_pitch=-38*k
@@ -568,15 +672,30 @@ def build_pose(action,t):
         add('TailEnd',tilt=tail_lift*.35+tail_tilt*.45,yaw=tail_yaw*.65)
     for front,sign,chain,pts in legs:
         fx=fy=fz=toe=toe_yaw=0.0
-        if action=='walk':
-            offset=(0.0 if sign<0 else .5) if front else (.58 if sign<0 else .08)
-            walk=V.get('walk',{})
-            fx,fz,fy,toe=gait(t,offset,walk.get('stance',.61),walk.get('stride'),walk.get('lift',2.0))
+        if action=='turn':
+            u=2*t-(0 if front==(sign<0) else 1)
+            if 0<u<1:
+                fz=.098*math.sin(math.pi*u)
+                fy=.046*math.sin(math.pi*u)
+                fx=-.045*math.sin(TAU*u)
+        elif action=='fall':
+            fx=(-.09+.13*t if front else .09)
+            fz=(.18-.16*t if front else .15-.07*t)
+            toe=-12*(1-t)
+        elif action in GAITS:
+            fx,fz,fy,toe=step(action,t,front,sign)
+        elif action=='cling':
+            fx=(-.09 if front else .02)+sign*.10
+            fy=.035
+        elif action=='grip':
             if front:
-                fx+=walk.get('front_x',0.0)
+                fx=.206-dx
+                fy=-.21+.014*wave
+                fz=.64+.04*sign-.015*pull
+                toe=24
+                toe_yaw=-25
             else:
-                fz*=.76
-                fy*=.55
+                fx=-dx
         elif action=='attack':
             if front:
                 keys = ATTACK_STRIKE_PAW if sign < 0 else ATTACK_BRACE_PAW
@@ -586,14 +705,25 @@ def build_pose(action,t):
             fx -= dx
         elif action=='dig':
             if front:
-                fx, fz, toe = dig_paw(t + (0.0 if sign < 0 else .5))
-                fy = .03 * (1 - fz / .25)
-                fx *= V['reach']; fz *= V['reach']
-            # Tylne łapy stoją, a przednia w podporze trzyma ciężar pochylonego ciała.
-            fx -= dx
+                fx,fz,toe,fy=dig_paw(t+(0 if sign<0 else .5))
+                toe_yaw=-5*math.cos(TAU*(t-DIG_HIT))
+            else:
+                # Podparcie przeciwległej łapy od 60 ms przed ciosem.
+                phase=(t-.30-(.50 if sign<0 else 0))%1.
+                v=11*1.90346/20
+                stance=.52
+                fx=.018+v*(.5*stance-phase)
+                if phase>=stance:
+                    u=(phase-stance)/(1-stance)
+                    fx+=v*ease(u)
+                    fz=.122*math.sin(math.pi*u)
+                    fy=.026*math.sin(math.pi*u)
+                    toe=-10*math.sin(TAU*u)
+            fx-=dx
         elif action=='curl':
             k=ease(t)                                        # przednie łapy pod pierś, tylne pod brzuch — wszystkie w kłębku
             if VARIANT_NAME == 'predator':
+                k=ease(t/.86) if front else ramp(t,.10,1)
                 fx=(-.44 if front else .34)*k
                 fz=(.46 if front else .34)*k
                 fy=-.09*k
@@ -605,8 +735,9 @@ def build_pose(action,t):
                 toe=(-50 if front else -35)*k
         elif action=='belly_up':
             offset=(0.0 if sign<0 else .5) if front else (.25 if sign<0 else .75)
-            fx,fz,fy,toe=gait(2*t,offset)                    # dwa szybkie cykle na pętlę, wyżej niż w chodzie — młóci powietrze
-            fx*=1.4; fz=fz*2.2+.05
+            # Dwa nierówne szarpnięcia, krótkie zawahanie pomiędzy nimi.
+            fx,fz,fy,toe=gait(2*t+.09*math.sin(TAU*t),offset)                    # dwa szybkie cykle na pętlę, wyżej niż w chodzie — młóci powietrze
+            fx*=1.24; fz=fz*2.2+.085
         elif action=='emerge':
             offset=(.01 if sign<0 else .43) if front else (.56 if sign<0 else .08)
             if front and sign<0 and t < .58:
@@ -617,8 +748,14 @@ def build_pose(action,t):
                 fx,fz,fy,toe=gait(1.85*t,offset)
                 fade=math.sin(math.pi*min(1,t))**.65
                 fx*=fade; fz*=fade; fy*=fade; toe*=fade
+                if front and sign<0:
+                    # Łapa zakotwiczona na krawędzi przechodzi płynnie do kroku.
+                    pull=ramp(t,.58,.72)
+                    fx=-.10*(1-pull)+fx*pull
+                    fz=.009*(1-pull)+fz*pull
+                    fy*=pull; toe*=pull
         # Czubek pazura obracanego w dół nadal opiera się o ziemię.
-        fz=max(fz,.245*math.sin(math.radians(toe)))-(.010 if front else 0.0)
+        fz=max(fz,.245*math.sin(math.radians(toe)))-(.0005 if front and (action in GAITS or action in ("idle","cling","dig","turn","land","sleep","fall")) else .010 if front else 0.0)
         target=pts[2]+vec(dx+fx,sign*fy,fz)
         solve_leg(rig,chain,pts,target,toe,sign*toe_yaw)
     return rig
@@ -626,7 +763,11 @@ def build_pose(action,t):
 scene=bpy.context.scene
 scene.render.fps=FPS
 arm.animation_data_create()
-for clip, duration in [('idle',72),('walk',24),('emerge',48),('attack',ATTACK_FRAMES),('dig',DIG_FRAMES),('curl',CURL_FRAMES),('belly_up',BELLY_FRAMES)]:
+CLIPS = [('idle',72), ('sleep',96), ('walk',60), ('trot',60), ('bound',60),
+         ('turn',12), ('fall',12), ('land',8), ('cling',48), ('grip',36),
+         ('emerge',48), ('attack',ATTACK_FRAMES), ('dig',DIG_FRAMES),
+         ('curl',CURL_FRAMES), ('belly_up',BELLY_FRAMES)]
+for clip, duration in CLIPS:
     BAKING[0]=clip
     action=bpy.data.actions.new(clip)
     arm.animation_data.action=action
@@ -651,8 +792,8 @@ for clip, duration in [('idle',72),('walk',24),('emerge',48),('attack',ATTACK_FR
     strip.name=clip
     track.mute=True
 BAKING[0]=''
-for clip in ('walk','attack','dig'):
-    print('REACH '+clip+':', ' '.join(f"{bone}={value:.3f}" for (c,bone),value in sorted(REACH.items()) if c==clip and bone.endswith('.L')))
+for clip, _ in CLIPS:
+    print('REACH '+clip+':', ' '.join(f"{bone}={value:.3f}" for (c,bone),value in sorted(REACH.items()) if c==clip))
 arm.animation_data.action=None
 for pb in arm.pose.bones:
     pb.matrix_basis=Matrix.Identity(4)
@@ -667,7 +808,7 @@ cz0, cz1 = min(p.z for p in cpts), max(p.z for p in cpts)
 print(f"CURL_BALL_M: x=[{cx0:.3f},{cx1:.3f}] z=[{cz0:.3f},{cz1:.3f}] center=({(cx0+cx1)/2:.3f},{(cz0+cz1)/2:.3f}) r={max(cx1-cx0,cz1-cz0)/2:.3f}")
 ev.to_mesh_clear()
 
-scene.frame_start,scene.frame_end=0,72
+scene.frame_start,scene.frame_end=0,max(n for _, n in CLIPS)
 arm.animation_data.action=bpy.data.actions['idle']
 scene.frame_set(0)
 bpy.ops.object.select_all(action='DESELECT')
@@ -681,6 +822,6 @@ bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(filepath=str(destination/'lupacz.blend'))
 settings=dict(filepath=str(destination/'lupacz.glb'),export_format='GLB',use_selection=True,export_animations=True,
               export_animation_mode='ACTIONS',export_image_format='JPEG',export_jpeg_quality=92,
-              export_skins=True,export_all_influences=False)
+              export_apply=False,export_skins=True,export_all_influences=False)
 bpy.ops.export_scene.gltf(**settings)
 print('LUPACZ',VARIANT_NAME,len(body.data.vertices),'vertices,',len(arm.data.bones),'bones, clips:',[a.name for a in bpy.data.actions])

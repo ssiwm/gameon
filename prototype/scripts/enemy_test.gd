@@ -2657,8 +2657,8 @@ func _test_mole_swipe() -> void:
 	var model := preload("res://scripts/enemy3d.gd").new()
 	level.add_child(model)
 	var built := model.setup("lupacz")
-	check("Łupacz: model i pięć klipów z GLB (z pętlą kopania)", built and model._qhas("emerge") and model._qhas("idle")
-		and model._qhas("walk") and model._qhas("attack") and model._qhas("dig") and is_equal_approx(model._qlen("attack"), 32.0 / 24.0))
+	check("Łupacz: model i klipy z GLB do wyjścia, ruchu, ataku, kopania i zaparcia", built and model._qhas("emerge") and model._qhas("idle")
+		and model._qhas("walk") and model._qhas("attack") and model._qhas("dig") and model._qhas("cling") and is_equal_approx(model._qlen("attack"), 32.0 / 24.0))
 	if built:
 		model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, -EnemyDefs.Mole.Dig.UP)
 		var dig_ok: bool = model._ap.assigned_animation == "dig" and model._tilt.basis.get_euler().z > 0.1
@@ -2675,9 +2675,13 @@ func _test_mole_swipe() -> void:
 		var pivot_ok: bool = (model._tilt.transform * mid).is_equal_approx(mid)          # środek ciała zostaje na osi tunelu
 		var rake: float = model._ap.current_animation_position / len_dig
 		var rake_ok: bool = is_equal_approx(rake, 0.92)
+		# Klip przesuwa biodra wzdłuż osi +X szkieletu. Dodatkowy ruch całego modelu zerwałby podporę łap.
+		var hips := model._sk.find_bone("Hips")
+		var hip_at_contact := model._gp(hips).origin.x
 		model.motion_context({"shell": 7, "dig_dir": Vector2(1.0, -1.0).normalized(), "dig_stroke": 0.05, "dig_n": 1, "dig_every": Mole.DIG_EVERY})
 		model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, -Mole.Dig.FLAT)
-		var surge: Vector3 = model._tilt.transform * mid - mid
+		var surge := model._gp(hips).origin.x - hip_at_contact
+		pivot_ok = pivot_ok and (model._tilt.transform * mid).is_equal_approx(mid)
 		var clip_step: float = fposmod(model._ap.current_animation_position - 0.92 * len_dig, len_dig)
 		model.motion_context({"shell": 7, "dig_dir": Vector2(-1.0, 0.0), "dig_stroke": 0.3, "dig_n": 2, "dig_every": Mole.DIG_EVERY})
 		model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, -Mole.Dig.FLAT)
@@ -2706,11 +2710,12 @@ func _test_mole_swipe() -> void:
 		var clips: Array[String] = []
 		for cs in [["idle", {"surf": Vector2(1.0, -1.0).normalized()}, 0], ["walk", {"surf": Vector2(1.0, 1.0).normalized()}, 0],
 				["special", {"dig_dir": Vector2(0.5, -0.866), "cling": true}, -Mole.Dig.CLING], ["windup", {"surf": Vector2(1.0, -1.0).normalized(), "winding": true, "windup_duration": 0.6, "windup_remaining": 0.3}, 0]]:
+			var speed := 18.0 if cs[0] == "walk" else 0.0
 			var ctx: Dictionary = (cs[1] as Dictionary).duplicate()
 			ctx.merge({"shell": 7, "dig_floor": 9.0})
 			for i in 90:
 				model.motion_context(ctx)
-				model.pose(1.0 / 60.0, String(cs[0]), false, Color.WHITE, 0.0, 1, true, 0.0, int(cs[2]))
+				model.pose(1.0 / 60.0, String(cs[0]), false, Color.WHITE, 0.0, 1, true, 0.0, int(cs[2]), false, speed)
 			leans.append(model._tilt.basis.get_euler().z)
 			clips.append(String(model._ap.assigned_animation))
 			if rest_sink == 0.0:
@@ -2718,12 +2723,12 @@ func _test_mole_swipe() -> void:
 		check("Łupacz: wyrobisko — spoczynek na zboczu %.2f rad (zsunięcie %.2f px), chód w dół %.2f, przy ścianie %.2f (klip %s), cios %.2f" % [
 			leans[0], rest_sink, leans[1], leans[2], clips[2], leans[3]],
 			absf(leans[0] - PI * 0.25) < 0.02 and absf(rest_sink - 4.0) < 0.1 and absf(leans[1] + PI * 0.25) < 0.02 and absf(leans[2] - PI / 3.0) < 0.03
-			and clips == (["idle", "walk", "idle", "attack"] as Array[String]) and absf(leans[3] - 0.7) < 0.02)
+			and clips == (["idle", "walk", "cling", "attack"] as Array[String]) and absf(leans[3] - 0.7) < 0.02)
 		model.motion_context({"shell": 7})
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
-		check("Łupacz: tunel — przechył do osi (45° w górę %.2f rad), obrót wokół środka ciała, grabnięcie w chwili ciosu (klatka %.2f cyklu), pchnięcie wzdłuż osi (%.3f m), klip w rytmie pazura (+%.3f s), wygładzanie (%.2f → 0), szyb w dół do granicy (%.2f), potem spoczynek" % [
-			up45, rake, surge.length(), clip_step, eased, down],
-			is_equal_approx(up45, PI * 0.25) and pivot_ok and rake_ok and surge.x > 0.0 and surge.y > 0.0 and is_equal_approx(clip_step, 0.5 * 0.05 / Mole.DIG_EVERY * len_dig)
+		check("Łupacz: tunel — przechył do osi (45° w górę %.2f rad), obrót wokół środka ciała, grabnięcie w chwili ciosu (klatka %.2f cyklu), ruch bioder wzdłuż osi (%.4f m), stały punkt obrotu (%s), klip w rytmie pazura (+%.3f s), wygładzanie (%.2f → 0), szyb w dół do granicy (%.2f), potem spoczynek" % [
+			up45, rake, surge, str(pivot_ok), clip_step, eased, down],
+			is_equal_approx(up45, PI * 0.25) and pivot_ok and rake_ok and surge > 0.001 and is_equal_approx(clip_step, 0.5 * 0.05 / Mole.DIG_EVERY * len_dig)
 			and eased > 0.0 and eased < up45 and is_equal_approx(down, model.DIG_PITCH_MAX.x) and model._tilt.basis.is_equal_approx(Basis.IDENTITY))
 	var saved_pos := player.global_position
 	var saved_hp := int(player.hp)

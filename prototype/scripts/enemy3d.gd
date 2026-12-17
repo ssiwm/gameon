@@ -57,13 +57,12 @@ const SPEC := {
 	# świeci, dopóki płyta zadu (bit 2 maski `shell`) jest cała.
 	# `ball` (L4): środek (x, y) i promień kłębka z ostatniej klatki klipu `curl` w metrach modelu (rig_lupacz.py „predator”, obwiednia siatki) —
 	# wokół niego model obraca się w toczeniu; `belly_y`: połowa wysokości grzbietu — oś, wokół której przewraca się na plecy po zderzeniu.
-	# Krok v3 (1.7.864): kłus z `rig_lupacz.py` — 0,364 m ruchu łapy w podporze (45% cyklu), czyli 0,81 m drogi ciała na cykl: 0,33 s przy
-	# 30 px/s (3,0 Hz, poślizg w podporze 0,06), w zrywie 70 px/s 7,1 Hz. Do 1.7.863 krok 0,267 m w 61% cyklu i 0,18 s (5,6 / 13 Hz).
+	# Łupacz: 12 px na cykl przy 30 px/s. Osobne stęp i sus dobiera _burrow_stride.
 	# AO (E6): ORM v3 ma AO ze źródła (`prep_lupacz_v3.py`), a albedo nie ma cienia we wnękach, więc `ao_strength` zostaje domyślne 1,0
 	# (w snopie latarki wnęki ciemnieją o 4%, czernie bez zgniecenia).
 	# Śmierć (BURROW_DEATH_TIP, `_pose_burrow_death`): `death_floor` — otoczka skóry gotowa przy budowie modelu, nie w klatce śmierci.
 	"lupacz": {"fit": ["length", EnemyDefs.Mole.LENGTH_PX], "quad": true, "clips": true, "burrow_clips": true, "death_floor": true, "death_dur": 1.3,
-		"cycle": 0.33, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0)},
+		"cycle": 0.4, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0)},
 		"ball": Vector3(0.063, 0.555, 0.560), "belly_y": 0.49},
 	# Chód z kodu (`gait: heavy`, `_heavy_gait`): ciężki, kołyszący krok goryli z wymachem długich rąk. Klip `zombie` dawał drobny
 	# krok na palcach z głową opuszczoną pod barki (krótkie nogi Wołka). Cykl 0.62 s: podpora przesuwa stopę z prędkością ciała z DEFS.
@@ -691,10 +690,10 @@ var _grab_hold := false                      ## Łupacz chwyta spod ziemi (enemy
 var _dig_dir := Vector2.ZERO                 ## Łupacz kopie tunel: oś z symulacji (enemy_mole.gd `view_extra` „dig_dir”; ZERO — bez kierunku)
 var _dig_age := 99.0                         ## s od ostatniego ciosu pazura („dig_stroke”)
 var _dig_n := 0                              ## licznik ciosów (reszta z 16): który z dwóch grabnięć klipu `dig` trafia w cios
-var _dig_every := 1.0 / 3.0                  ## s między ciosami (enemy_mole.gd DIG_EVERY)
+var _dig_every := EnemyDefs.Mole.DIG_EVERY     ## s między ciosami (enemy_mole.gd DIG_EVERY)
 var _dig_pitch := 0.0                        ## rad: wygładzony przechył do osi tunelu
 var _dig_shown := false                      ## w poprzedniej klatce kopał (przechył z ciągłego kierunku) — nowy tunel zaczyna bez wygładzania
-var _cling := false                          ## trzyma się ściany stromego tunelu bez kopania (enemy_mole.gd Dig.CLING): poza osi tunelu, klip spoczynku
+var _cling := false                          ## trzyma się ściany stromego tunelu bez kopania (enemy_mole.gd Dig.CLING): wzdłuż osi tunelu, klip cling
 var _strike := Vector2.ZERO                  ## kierunek ciosu względem zwrotu modelu (enemy_mole.gd `strike_dir`; ZERO — nie bije)
 var _strike_gap := INF                       ## px od bryły do ciała gracza
 var _strike_out := 0.0                       ## px wypadu w tym ciosie
@@ -706,6 +705,8 @@ var _ball_sp := 0                            ## Łupacz (L4): faza kuli w poprze
 var _ball_t0 := 0.0
 var _ball_ang := 0.0                         ## rad: obrót kłębka wg przebytej drogi
 var _ball_x := NAN
+var _roll_exit := Transform3D.IDENTITY
+var _roll_exit_age := INF
 const BELLY_TIP := 0.18                      ## s przewrotu na grzbiet po zderzeniu
 const BELLY_WOBBLE := 0.12                   ## rad: kołysanie leżącego na kopule
 ## Śmierć Łupacza (przegląd animacji śmierci 2026-12-15): dotąd szedł zapasową ścieżką czworonoga (`_pose_quad`, pisaną pod Trzoska) —
@@ -772,10 +773,14 @@ func motion_context(info: Dictionary) -> void:
 		_burrow_time = float(info.get("burrow_time", -1.0))
 		_swipe_recovery = float(info.get("swipe_recovery", 0.0))
 		_grab_hold = bool(info.get("grab_hold", false))
+		var state := int(info.get("sp", 0))
+		if _grab_warned and state == 0:
+			_grab_miss = 0.16
+		_grab_warned = state == EnemyDefs.Mole.SP_GWARN
 		_dig_dir = info.get("dig_dir", Vector2.ZERO)
 		_dig_age = float(info.get("dig_stroke", 99.0))
 		_dig_n = int(info.get("dig_n", 0))
-		_dig_every = float(info.get("dig_every", 1.0 / 3.0))
+		_dig_every = float(info.get("dig_every", EnemyDefs.Mole.DIG_EVERY))
 		_dig_floor = float(info.get("dig_floor", -1.0))
 		_cling = bool(info.get("cling", false))
 		_surf = info.get("surf", Vector2.ZERO)
@@ -2267,6 +2272,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		if absf(dxw) > 0.0005:
 			_move_sign = signf(dxw) * (1.0 if _face >= 0.0 else -1.0)
 		_fwd_speed = (absf(horizontal_speed) if is_finite(horizontal_speed) else 0.0) * _move_sign
+	if _spec.get("burrow_clips", false) and not _dead:
+		_burrow_step(global_position - _last_position, turned and sp == 0, delta)
 	_last_position = global_position
 	if not _spec.has("deform"):
 		# Mimik udaje gracza, więc odwraca się jak postać gracza (char3d.gd): obrót przodem do kamery w TURN_TIME, tułów zwrócony ku kamerze
@@ -2369,7 +2376,9 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			var clip_px := _clip_cycle_px(speed_px, delta)
 			if clip_px > 0.0:
 				cycle_px = clip_px
-		if _spec.get("quad", false) and _qhas("gallop"):
+		if _spec.get("burrow_clips", false):
+			cycle_px = _burrow_stride(speed_px)
+		elif _spec.get("quad", false) and _qhas("gallop"):
 			if speed_px > QUAD_GAIT_PX[1]:
 				_gallop_on = true
 			elif speed_px < QUAD_GAIT_PX[0]:
@@ -2722,7 +2731,7 @@ func _burrow_death_start(in_tunnel: bool) -> void:
 	_bdeath_frame = Transform3D.IDENTITY
 	if _ball_sp == Mole.SP_CURL or _ball_sp == Mole.SP_ROLL:
 		_bdeath_mode = "ball"
-		_bdeath_clip_t = minf(_t - _ball_t0, _qlen("curl")) if _qhas("curl") else 0.0
+		_bdeath_clip_t = _qlen("curl") if _ball_sp == Mole.SP_ROLL else minf(_t - _ball_t0, _qlen("curl"))
 		return
 	if _ball_sp == Mole.SP_BELLY:
 		_bdeath_mode = "back"
@@ -2860,6 +2869,21 @@ func revive() -> void:
 	_bdeath_frame = Transform3D.IDENTITY
 	_bdeath_lift = 0.0
 	_ball_sp = 0
+	_ball_ang = 0.0
+	_roll_exit_age = INF
+	_burrow_clip = ""
+	_burrow_previous = ""
+	_burrow_sub_time = 0.0
+	_grab_warned = false
+	_grab_miss = 0.0
+	_roll_drop = false
+	_burrow_from.clear()
+	_burrow_gait = "walk"
+	_burrow_turn = 0.0
+	_tunnel_phase = 0.0
+	_tunnel_move = 0.0
+	_dig_shown = false
+	_dig_locks.clear()
 	_landing_t = 10.0
 	_landing_strength = 0.0
 	_motion_name = ""
@@ -3341,6 +3365,9 @@ static func _untwist(a: Animation, t1: int, t2: int, rest_q: Quaternion, axis: V
 func _sample_quad(t: float, clip := "") -> Array:
 	_ap.assigned_animation = clip if clip != "" else _ap_name
 	_ap.seek(t, true)
+	return _quad_snapshot()
+
+func _quad_snapshot() -> Array:
 	var rots := []
 	var poss := []
 	for bi in _sk.get_bone_count():
@@ -3365,7 +3392,7 @@ func _mix_quad(sample: Array, w: float) -> void:
 ## stopień w dół, szyb pod sobą, wspinaczka w szybie (przodem w górę).
 const BURROW_DIG_TILT := [0.0, 0.0, 0.24, -0.22, -0.42, 0.75]
 ## Tunel pod dowolnym kątem (LUPACZ_PLAN.md L6 §4a): model pochylony do osi tunelu wokół środka ciała (DIG_MID_PX nad stopami — ciało 13 × 10
-## w kapsule tunelu), wygładzony, bo ruch w skale ma przerwy między ciosami. Klip `dig` (16 klatek = dwa grabnięcia, łapy na zmianę) zgrany
+## w kapsule tunelu), wygładzony, bo ruch w skale ma przerwy między ciosami. Klip `dig` (dwa grabnięcia, łapy na zmianę) zgrany
 ## z ciosem: grabnięcie zaczyna się w chwili zmiany terenu (DIG_RAKE cyklu), pół cyklu na jeden rytm pazura.
 const DIG_PITCH_MAX := Vector2(-1.15, 1.25)  ## rad: najmocniej w dół / w górę (szyb: prawie pionowo, łapy przy ścianach)
 const DIG_PITCH_RATE := 9.0                  ## 1/s: wygładzanie przechyłu
@@ -3375,31 +3402,122 @@ const DIG_MID_PX := 5.0
 const DIG_SINK_MAX := 6.0
 const DIG_SINK_RATE := 10.0                  ## 1/s: wygładzanie (ściana z pikseli strefy ma schodki)
 const DIG_RAKE := [0.42, 0.92]               ## część cyklu klipu `dig`, w której łapa zaczyna grabić (rig_lupacz.py DIG_PAW)
-## Oprawa ciosu (§4b): po ciosie tylne łapy pchają ciało do przodu wzdłuż osi (DIG_SURGE px w DIG_SURGE_T s), grzbiet garbi się i prostuje
-## (przeniesienie ciężaru na przód), łeb wbija się w czoło, uda idą w tył, a lampa na grzbiecie szarpie się z ruchem grzbietu i przygasa.
-const DIG_SURGE := 1.6
-const DIG_SURGE_T := 0.22
-const DIG_HUNCH := 0.14
-const DIG_THIGH := 0.5
-const DIG_HEAD := 0.16
 const DIG_LAMP_DIP := 0.4
+const BURROW_BLEND := 0.10
+var _burrow_gait := "walk"
+var _burrow_clip := ""
+var _burrow_from: Array = []
+var _burrow_start := 0.0
+var _burrow_previous := ""
+var _burrow_sub_time := 0.0
+var _burrow_sub_pose := Transform3D.IDENTITY
+var _grab_warned := false
+var _grab_miss := 0.0
+var _roll_drop := false
+var _burrow_turn := 0.0
+var _tunnel_phase := 0.0
+var _tunnel_move := 0.0
+var _dig_legs: Array = []
+var _dig_locks: Dictionary[int, Vector3] = {}
+
+## Długości cyklu w px z rig_lupacz.py GAITS. Histereza zapobiega migotaniu na granicach.
+func _burrow_stride(speed: float) -> float:
+	if speed >= 48.0 or (_burrow_gait == "bound" and speed >= 40.0):
+		_burrow_gait = "bound"
+		return 20.0
+	if speed >= 24.0 or (_burrow_gait != "walk" and speed >= 21.0):
+		_burrow_gait = "trot"
+		return 12.0
+	_burrow_gait = "walk"
+	return 8.0
+
+## W pustej części tunelu także ruch pionowy przesuwa łapy. Cofnięcie od skały odwraca krok.
+func _burrow_step(travel: Vector3, turned: bool, delta: float) -> void:
+	_burrow_turn = maxf(0.0, _burrow_turn - delta)
+	if turned and _t > delta:
+		_burrow_turn = TURN_TIME
+	if _dig_dir == Vector2.ZERO or travel.length_squared() > 0.8 * 0.8:
+		_tunnel_move = 0.0
+		return
+	var step := Vector2(travel.x, -travel.y).dot(_dig_dir) / PX
+	_tunnel_phase = fposmod(_tunnel_phase + step / 8.0, 1.0)
+	_tunnel_move = 0.08 if absf(step) > 0.005 else maxf(0.0, _tunnel_move - delta)
+
+## Zmiana klipu z ostatniej wyświetlonej pozy. Nie opóźniaj kontaktu ani pojawienia się w dołku.
+func _burrow_sample(clip: String, time: float) -> void:
+	if _burrow_clip != clip:
+		var snap := clip in ["emerge", "grip", "dig"] or (clip == "attack" and time >= EnemyDefs.Mole.CONTACT)
+		_burrow_from = [] if snap or _burrow_clip == "" else _quad_snapshot()
+		_burrow_previous = _burrow_clip
+		_burrow_clip = clip
+		_burrow_start = _t - _pose_dt
+		_dig_locks.clear()
+	_ap.assigned_animation = clip
+	_ap.seek(time, true)
+	if not _burrow_from.is_empty():
+		var age := _t - _burrow_start
+		var wake := _burrow_previous == "sleep" and (clip == "idle" or clip == "walk")
+		var fade := smoothstep(0.0, 0.18 if wake else BURROW_BLEND, age)
+		if clip == "attack":
+			fade = maxf(fade, smoothstep(0.0, 4.0 / 24.0, time))
+		if fade >= 1.0:
+			_burrow_from.clear()
+		else:
+			# Przy pobudce najpierw podnosi nos. Przy hamowaniu łokcie przejmują ciężar przed zadem.
+			if wake or (clip == "idle" and _burrow_previous in ["walk", "trot", "bound"]):
+				var lead := _sk.find_bone("Head" if wake else "Chest")
+				var rot := _sk.get_bone_pose_rotation(lead)
+				_mix_quad(_burrow_from, 1.0 - fade)
+				_sk.set_bone_pose_rotation(lead, _sk.get_bone_pose_rotation(lead).slerp(rot, smoothstep(0.0, 0.065, age)))
+			else:
+				_mix_quad(_burrow_from, 1.0 - fade)
+
+## Ostatnia widoczna poza w miejscu wejścia. Nigdy nie śledź ukrytego ciała ani celu pod ziemią.
+func burrow_sink(delta: float) -> bool:
+	if _burrow_clip == "" or _dead:
+		return false
+	if _burrow_sub_time == 0.0:
+		_burrow_sub_pose = _tilt.transform
+	_burrow_sub_time += delta
+	var u := clampf(_burrow_sub_time / 0.16, 0.0, 1.0)
+	var bend := Basis(Vector3.BACK, -0.66 * sin(PI * u))
+	_tilt.basis = bend * _burrow_sub_pose.basis
+	_tilt.position = _burrow_sub_pose.origin + Vector3(0.12 * u, -1.6 * smoothstep(0.0, 1.0, u), 0.0)
+	if _back_lamp != null:
+		_place_back_lamp(delta)
+	if u < 1.0:
+		return true
+	_burrow_clip = ""
+	_burrow_from.clear()
+	_dig_locks.clear()
+	return false
 
 ## Klipy z własnego szkieletu. W animacji wyjścia Root zawiera już przesunięcie
 ## ciała, więc odejmujemy drogę przebytą przez kolizję. Trafienie otwiera klatkę 19.
-## Kopanie w pościgu (ujemne `_sp`) to pętla `dig` z ciałem pochylonym w stronę wyrwy.
+## Kopanie w pościgu odtwarza jedno grabnięcie na zdarzenie pazura, bez kolejnych uderzeń w pustym tunelu.
 func _pose_burrower(anim: String) -> void:
 	var clip := "idle"
 	var t := fmod(_t, _qlen("idle"))
+	_burrow_sub_time = 0.0
+	_grab_miss = maxf(0.0, _grab_miss - _pose_dt) if _sp == 0 else 0.0
+	# Przy spadnięciu z krawędzi zachowaj zwinięte łapy do lądowania.
+	_roll_drop = _airborne and _sp == 0 and (_roll_drop or _ball_sp == EnemyDefs.Mole.SP_ROLL)
+	# Wyjście z obrotu z ostatniego kąta kuli.
+	if _ball_sp == EnemyDefs.Mole.SP_ROLL and _sp != _ball_sp:
+		_roll_exit = _tilt.transform
+		_roll_exit_age = 0.0
+	_roll_exit_age += _pose_dt
 	_tilt.position = Vector3.ZERO
 	_tilt.basis = Basis.IDENTITY
 	_pivot.basis = Basis.from_scale(Vector3.ONE * _scale)
 	if _pose_ball():
+		_blend_roll_exit()
 		_hr_x = Vector4.ZERO                                     # kula: płyty przyjmują kulę bez wzdrygnięcia (×0,15), po rozwinięciu bez zaległej reakcji
 		_hr_v = Vector4.ZERO
 		return
 	if _grab_hold:
-		clip = "attack"                                          # stoi dęba w dołku: przednie łapy trzymają nogę, ryj w górę, szarpie
-		t = EnemyDefs.Mole.CONTACT * (0.7 + 0.06 * sin(_t * 9.0))
+		clip = "grip"
+		t = fmod(_t, _qlen(clip))
 		_tilt.position.y = -GRAB_LOWER * PX
 	elif _burrow_time >= 0.0:
 		clip = "emerge"
@@ -3412,40 +3530,87 @@ func _pose_burrower(anim: String) -> void:
 		clip = "attack"
 		# Nawet gdy kolejny pakiet spóźni się o klatkę, kontakt zaczyna dopiero zdarzenie serwera.
 		t = EnemyDefs.Mole.CONTACT * clampf(1.0 - _motion_remaining / _motion_duration, 0.0, 0.999)
-	elif _sp < 0 and not _cling and _qhas("dig"):
-		clip = "dig"
-		t = _dig_pose()
+	elif _grab_miss > 0.0:
+		clip = "grip"
+		t = 0.16 - _grab_miss
+		_tilt.position.y = -GRAB_LOWER * PX
+	elif _roll_drop:
+		clip = "curl"
+		t = _qlen(clip)
+		_tilt.transform = _roll_exit
+	elif _cling:
+		clip = "cling"
+		t = fmod(_t, _qlen(clip))
+	elif _sp < 0 and _sp > EnemyDefs.Mole.SP_CURL:
+		if _dig_dir == Vector2.ZERO or _dig_age <= _dig_every + 0.04:
+			clip = "dig"
+			t = _dig_pose()
+		elif _tunnel_move > 0.0:
+			clip = "walk"
+			t = _tunnel_phase * _qlen(clip)
+		else:
+			clip = "cling"
+			t = fmod(_t, _qlen(clip))
+	elif anim == "sleep":
+		clip = "sleep"
+		t = fmod(_lt(), _qlen(clip))
+	elif _airborne and _surf == Vector2.ZERO:
+		clip = "fall"
+		t = clampf(0.5 + _air_vy / 500.0, 0.0, 1.0) * _qlen(clip)
+	elif _landing_t < 0.16 and _landing_strength > 0.0:
+		clip = "land"
+		t = _landing_t / 0.16 * _qlen(clip)
+	elif _burrow_turn > 0.0 and anim == "idle":
+		clip = "turn"
+		t = (1.0 - _burrow_turn / TURN_TIME) * _qlen(clip)
 	elif anim == "walk" or anim == "run":
-		clip = "walk"
+		clip = _burrow_gait
 		t = fposmod(_phase / TAU, 1.0) * _qlen(clip)
 	if clip == "attack" and _strike != Vector2.ZERO and not _grab_hold:
 		_strike_lean(t)
-	elif clip != "dig":
+	elif clip not in ["dig", "grip", "curl"]:
 		_rest_lean(clip)
-	_ap.assigned_animation = clip
-	_ap.seek(t, true)
+	_burrow_sample(clip, t)
+	var age := _t - _burrow_start
+	if _burrow_previous == "grip" and _grab_miss == 0.0 and clip in ["idle", "land", "walk", "turn"] and age < 0.12:
+		_tilt.position.y -= GRAB_LOWER * PX * (1.0 - smoothstep(0.0, 0.12, age))
+	elif _burrow_previous == "idle" and clip in ["walk", "trot", "bound"] and age < 0.14:
+		# Krótkie cofnięcie ciężaru przed odbiciem.
+		_tilt.position.x -= 0.028 * sin(PI * age / 0.14)
 	if clip == "dig" and _dig_dir != Vector2.ZERO:
-		_dig_body()
+		_dig_support(t / _qlen(clip))
 	elif clip == "attack":
 		_strike_tail()
+	_blend_roll_exit()
 	_burrow_hit()
 
-## Przechył i czas klipu `dig`: z kierunku tunelu (ciągły kąt, wygładzony, wokół środka ciała) albo ze starego kodu `_sp`; pchnięcie po ciosie
-## przesuwa model wzdłuż osi. Zwraca czas klipu.
+func _blend_roll_exit() -> void:
+	if _roll_exit_age >= BURROW_BLEND:
+		return
+	if _roll_drop:
+		_roll_exit_age = 0.0
+		return
+	if _burrow_clip in ["attack", "dig", "grip", "emerge", "curl"]:
+		_roll_exit_age = INF
+		return
+	_tilt.transform = _roll_exit.interpolate_with(_tilt.transform, smoothstep(0.0, BURROW_BLEND, _roll_exit_age))
+
+## Przechył i czas klipu `dig`: z kierunku tunelu (ciągły kąt, wygładzony, wokół środka ciała) albo ze starego kodu `_sp`.
+## Pchnięcie jest w klipie. Gdy migawka się spóźnia, zatrzymaj łapę przed następnym kontaktem.
 func _dig_pose() -> float:
 	if _dig_dir == Vector2.ZERO:
 		_tilt.basis = Basis(Vector3.BACK, float(BURROW_DIG_TILT[clampi(-_sp, 0, BURROW_DIG_TILT.size() - 1)]))
-		return fmod(_t, _qlen("dig"))
-	_lean_to(_dig_dir, DIG_PITCH_MAX, dig_surge(_dig_age) * DIG_SURGE)
+		return fposmod(_t / (2.0 * maxf(_dig_every, 0.05)), 1.0) * _qlen("dig")
+	_lean_to(_dig_dir, DIG_PITCH_MAX, 0.0)
 	var rake: float = DIG_RAKE[_dig_n & 1]
-	return fposmod(rake + 0.5 * _dig_age / maxf(_dig_every, 0.05), 1.0) * _qlen("dig")
+	return fposmod(rake + 0.5 * clampf(_dig_age / maxf(_dig_every, 0.05), 0.0, 0.94), 1.0) * _qlen("dig")
 
 ## Spoczynek, chód i cios w wyrobisku: ten sam przechył i zsunięcie co w kopaniu, wg ściany, której się trzyma, albo powierzchni pod ciałem —
 ## do 1.7.851 po ostatnim ciosie model wracał do poziomu i wisiał w skośnym tunelu. W ciosie staje dęba, więc pochyla się mniej.
 const ATTACK_PITCH_MAX := Vector2(-0.7, 0.7)
 const GRIP_STEEP := 0.8                     ## |y| osi od ok. 53°: tu może tylko wisieć na pazurach, nie stać
 func _rest_lean(clip: String) -> void:
-	var dir := _dig_dir if _cling else _surf
+	var dir := _dig_dir if _dig_dir != Vector2.ZERO else _surf
 	if dir == Vector2.ZERO or clip == "emerge" or _grab_hold:
 		_dig_shown = false
 		return
@@ -3507,29 +3672,32 @@ func _lean_to(dir: Vector2, limit: Vector2, push: float, signed := false) -> voi
 	_tilt.basis = b
 	_tilt.position = mid - b * mid + b * Vector3(push * PX, -_dig_sink * PX, 0.0)
 
-## Pchnięcie po ciosie (0..1..0 w DIG_SURGE_T s): szybki wyrzut i wolniejszy powrót, jak odbicie tylnymi łapami.
-static func dig_surge(age: float) -> float:
-	if age < 0.0 or age >= DIG_SURGE_T:
-		return 0.0
-	var u := age / DIG_SURGE_T
-	return sin(PI * sqrt(u))
-
-## Ciało przy ciosie (po klipie): garb grzbietu i przeniesienie ciężaru, łeb w czoło tunelu, uda w tył przy pchnięciu.
-func _dig_body() -> void:
-	_burrow_rig()
-	var k := dig_surge(_dig_age)
-	var hit := exp(-_dig_age * 14.0) if _dig_age >= 0.0 else 0.0           # chwila ciosu: łeb i barki w czoło
-	if _burrow_bones[0] >= 0 and _burrow_bones[1] >= 0:
-		_rot_world(_burrow_bones[0], Vector3.BACK, DIG_HUNCH * (k - 0.6 * hit))
-		_rot_world(_burrow_bones[1], Vector3.BACK, -DIG_HUNCH * (1.4 * k + 0.5 * hit))
-	if _burrow_bones[2] >= 0:
-		_rot_world(_burrow_bones[2], Vector3.BACK, -DIG_HEAD * hit)
-	if _dig_thighs.is_empty():
-		for n in ["Thigh.L", "Thigh.R"]:
-			_dig_thighs.append(_sk.find_bone(n))
-	for i in _dig_thighs:
-		if i >= 0:
-			_rot_world(i, Vector3.BACK, -DIG_THIGH * k)
+## Wypiek zakłada 22 px/s. W wolniejszym ruchu lub przy przeszkodzie tylna łapa
+## zostaje na skale przez podporę. Ogranicz korektę przy zmianie kąta i wygaś ją przed oderwaniem.
+func _dig_support(phase: float) -> void:
+	if _dig_legs.is_empty():
+		for side in [".L", ".R"]:
+			var hip := _sk.find_bone("Thigh" + side)
+			var knee := _sk.find_bone("Shin" + side)
+			var foot := _sk.find_bone("Hindpaw" + side)
+			_dig_legs.append([hip, knee, foot, _sk.get_bone_rest(knee).origin.length(), _sk.get_bone_rest(foot).origin.length()])
+	var to_world := _sk.global_transform
+	for i in _dig_legs.size():
+		var u := fposmod(phase - 0.30 - 0.5 * i, 1.0)    # rig_lupacz.py: podpora 52% cyklu
+		if u >= 0.52:
+			_dig_locks.erase(i)
+			continue
+		var leg: Array = _dig_legs[i]
+		var paw := _gp(leg[2])
+		if not _dig_locks.has(i):
+			_dig_locks[i] = to_world * paw.origin
+			continue
+		var lock: Vector3 = to_world.affine_inverse() * _dig_locks[i]
+		var dx := clampf(lock.x - paw.origin.x, -0.13, 0.13) * (1.0 - smoothstep(0.44, 0.52, u))
+		if absf(dx) > 0.001:
+			var pole := _gp(leg[1]).origin - _gp(leg[0]).origin
+			_two_bone(leg[0], leg[1], leg[2], leg[3], leg[4], paw.origin + Vector3.RIGHT * dx, pole)
+			_set_global_basis(leg[2], paw.basis)
 
 ## Reakcja Łupacza na trafienie (ANIM_QUALITY_PLAN.md A6h): sprężyna `_hr_x` (jak u dwunożnych, `hit`) na pozie z klipu. Ciało przechyla się
 ## od źródła wokół łap po drugiej stronie (z przodu — przód w górę wokół tylnych łap, z tyłu — zad w górę wokół przednich) i odsuwa się od
@@ -3539,7 +3707,6 @@ const BURROW_HIT := Vector4(0.8, 2.5, 1.2, 2.0)   ## mnożniki sprężyny: przec
 ## czubki pazurów, bo oś za nimi wbijała je w podłogę przy zadzie w górze
 const BURROW_HIT_PIVOT := Vector2(-0.19, 0.66)
 var _burrow_bones := PackedInt32Array()           ## Spine, Chest, Head, Tail (−1: brak kości)
-var _dig_thighs := PackedInt32Array()             ## Thigh.L, Thigh.R (pchnięcie po ciosie)
 
 func _burrow_hit() -> void:
 	if _hr_x == Vector4.ZERO:
@@ -3551,7 +3718,7 @@ func _burrow_hit() -> void:
 	_tilt.position = r * (_tilt.position - c) + c + Vector3(-_hr_x.w * BURROW_HIT.w * _scale, 0.0, 0.0)
 	_burrow_rig()
 	if lean > 0.0 and _burrow_bones[3] >= 0:
-		_rot_world(_burrow_bones[3], Vector3.BACK, -lean)             # ogon za osią przechyłu zostaje poziomo, nie wchodzi w podłogę
+		_rot_world(_burrow_bones[3], Vector3.BACK, -1.35 * lean)      # kompensuje też obniżenie nasady ogona za osią tylnych łap
 	var hunch := absf(_hr_x.y) * BURROW_HIT.y
 	if _burrow_bones[0] >= 0 and _burrow_bones[1] >= 0:
 		_rot_world(_burrow_bones[0], Vector3.BACK, hunch)             # grzbiet w górę od bioder
@@ -3570,23 +3737,30 @@ func _pose_ball() -> bool:
 	if sp != _ball_sp:
 		if sp == Mole.SP_CURL or sp == Mole.SP_BELLY:
 			_ball_t0 = _t
-		if sp == Mole.SP_ROLL and _ball_sp != Mole.SP_CURL:
-			_ball_t0 = _t - _qlen("curl")                         # dołączył w trakcie toczenia: od razu kłębek
+		if sp == Mole.SP_CURL or (sp == Mole.SP_ROLL and _ball_sp != Mole.SP_CURL):
+			_ball_ang = 0.0
 		_ball_sp = sp
 		_ball_x = global_position.x
 	if sp == 0:
 		return false
 	var ball: Vector3 = _spec.get("ball", Vector3(0.0, 0.5, 0.5))
 	if sp == Mole.SP_BELLY:
-		var tip := smoothstep(0.0, BELLY_TIP, _t - _ball_t0)
+		var age := _t - _ball_t0
+		var tip := smoothstep(0.0, BELLY_TIP, age)
+		# Przy końcu ogłuszenia oprzyj łokieć i wróć przez bok, bez skracania podatności.
+		var rise := smoothstep(Mole.BELLY_S - 0.26, Mole.BELLY_S, age)
+		tip *= 1.0 - rise
 		var c := Vector3(0.0, float(_spec.get("belly_y", 0.4)) * _scale, 0.0)
 		_tilt.basis = Basis(Vector3.BACK, BELLY_WOBBLE * sin((_t - _ball_t0) * 7.0) * tip) * Basis(Vector3.RIGHT, PI * tip)
 		_tilt.position = c - _tilt.basis * c
-		_ap.assigned_animation = "belly_up"
-		_ap.seek(fmod(_t - _ball_t0, _qlen("belly_up")), true)
+		_burrow_sample("belly_up", fmod(maxf(0.0, age - 0.045), _qlen("belly_up")))
+		if rise > 0.0:
+			var back := _quad_snapshot()
+			_ap.assigned_animation = "land"
+			_ap.seek(rise * _qlen("land"), true)
+			_mix_quad(back, 1.0 - rise)
 		return true
-	_ap.assigned_animation = "curl"
-	_ap.seek(minf(_t - _ball_t0, _qlen("curl")), true)
+	_burrow_sample("curl", _qlen("curl") if sp == Mole.SP_ROLL else minf(_t - _ball_t0, _qlen("curl")))
 	if sp == Mole.SP_ROLL:
 		var r := maxf(ball.z * _scale, 0.001)
 		if is_finite(_ball_x):
