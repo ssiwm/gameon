@@ -14,6 +14,7 @@ const Parts := preload("res://scripts/parts.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const LampTokens := preload("res://scripts/lamp_tokens.gd")
+const SaveFile := preload("res://scripts/save_file.gd")
 
 signal xp_gained(amount: int, reason: String)
 signal leveled_up(level: int)
@@ -184,7 +185,7 @@ func _flush_kill_xp() -> void:
 	_kill_xp = 0
 	xp_gained.emit(n, "Kill")
 	changed.emit()
-	save()
+	_cond_dirty = true                  # zapis jak stanu broni (co COND_SAVE_EVERY s i przy wyjściu): walka nie czeka na dysk
 
 ## Wynik misji (u właściciela profilu): XP za ukończenie + bonusy; pierwsze ukończenie danej misji daje dodatkowe XP. Nocny Dyżur: połowa.
 ## `time` (s): czas misji — rekord osobisty na mapie (tylko kampania, raport po akcji).
@@ -619,13 +620,11 @@ func _process(delta: float) -> void:
 	_cond_save_t += delta
 	if _cond_save_t >= COND_SAVE_EVERY:
 		_cond_save_t = 0.0
-		_cond_dirty = false
 		save()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
 		if _cond_dirty:
-			_cond_dirty = false
 			save()
 
 # ---------------------------------------------------------------- zapis
@@ -633,9 +632,14 @@ func _notification(what: int) -> void:
 func save_path() -> String:
 	return Characters.file(SAVE_FILE)
 
+## Każdy zapis niesie cały profil, więc gasi też odroczony (`_cond_dirty`). Nieudany (save_file.gd) wraca do kolejki: następna próba
+## najdalej za COND_SAVE_EVERY s albo przy wyjściu z gry.
 func save() -> void:
-	if persist:
-		save_to(save_path())
+	var path := save_path() if persist else ""
+	_cond_save_t = 0.0
+	_cond_dirty = path != "" and not save_to(path)
+	if _cond_dirty and is_inside_tree():       # przy zamykaniu gry (PREDELETE) autoload komunikatów może już nie istnieć
+		Msg.post("save.failed", Msg.Ch.TOAST, tr(SaveFile.notice()), {"style": Msg.Style.DANGER, "ttl": 6.0, "prio": 90, "icon": "glyph:warn"})
 
 ## Wybór części w gnieździe broni `key` (montaż prywatny gracza). `id` = "" — element fabryczny.
 func set_fit(key: String, slot: String, id: String) -> void:
@@ -724,7 +728,7 @@ func fit_code(w: int) -> int:
 		choice[s] = fitted(key, String(s))
 	return Parts.encode(key, choice)
 
-func save_to(path: String) -> void:
+func save_to(path: String) -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value("profile", "xp", xp)
 	cfg.set_value("profile", "completed", completed.keys())
@@ -746,12 +750,14 @@ func save_to(path: String) -> void:
 	cfg.set_value("profile", "lamp_tokens", lamp_tokens.keys())
 	if not _seen_baseline:
 		cfg.set_value("profile", "seen", seen.keys())
-	cfg.save(path)
+	return SaveFile.write(cfg, path)
 
+## Uszkodzony plik nie zeruje profilu: save_file.gd oddaje kopię `.bak`, a bez niej klucze odczytane przed błędem.
 func load_from(path: String) -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(path) != OK:
-		if not FileAccess.file_exists(path) and Scrap.legacy_fits:
+	var got := SaveFile.read(cfg, path)
+	if got == SaveFile.MISSING or not cfg.has_section("profile"):
+		if got == SaveFile.MISSING and Scrap.legacy_fits:
 			migrate_fits()             # postęp sprzed wprowadzenia pliku profilu
 			save_to(path)
 		return
@@ -774,7 +780,7 @@ func load_from(path: String) -> void:
 		# Zapis wersji od razu: ponowny start nie powtarza migracji po nowych zakupach drużyny.
 		cfg.set_value("profile", "fits", fits)
 		cfg.set_value("profile", "fits_version", 1)
-		cfg.save(path)
+		SaveFile.write(cfg, path)
 	presets = (cfg.get_value("profile", "presets", {}) as Dictionary).duplicate(true)
 	edge = {}
 	var ed_in := cfg.get_value("profile", "edge", {}) as Dictionary

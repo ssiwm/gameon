@@ -6,6 +6,7 @@ extends RefCounted
 ##   godot --headless --path prototype -- --uifittest     → ostatni wiersz: PASS / FAIL (flaga w main.gd, bo menu potrzebuje autoloadów)
 
 const PauseMenu := preload("res://scripts/pause_menu.gd")
+const SaveFile := preload("res://scripts/save_file.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const OperatorsScreen := preload("res://scripts/operators_screen.gd")
 const Codex := preload("res://scripts/codex.gd")
@@ -1053,7 +1054,7 @@ func _bestiary_checks() -> void:
 		Profile.load_from(path)
 		ok = ok and Profile.knows(String(c[1])) == bool(c[2])
 	ok = ok and Profile.beast_kills("skoczek") == 3
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	SaveFile.erase(path)                              # z kopią `.bak` (save_file.gd)
 	Profile.reset_for_test()
 	if ok:
 		print("[UI-FIT] PASS  bestiariusz: nieznany wpis zakryty, spotkanie odsłania, zabójstwa liczone, stary profil z postępem zna wszystko")
@@ -1079,7 +1080,7 @@ func _new_marks_checks() -> void:
 	ok = ok and not Profile.is_new("perk:smith") and not Profile.is_new("beast:wolek")
 	Profile.discover("skoczek")
 	ok = ok and Profile.is_new("beast:skoczek")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	SaveFile.erase(path)                              # z kopią `.bak` (save_file.gd)
 	Profile.reset_for_test()
 	if ok:
 		print("[UI-FIT] PASS  znaczniki „nowe”: nowy perk i wróg z kropką do obejrzenia, stary profil bez kropek")

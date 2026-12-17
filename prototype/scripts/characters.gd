@@ -13,6 +13,8 @@ extends Node
 
 signal changed                        ## inna aktywna postać albo zmiana listy / kryptonimu (menu odświeża kartę i panel)
 
+const SaveFile := preload("res://scripts/save_file.gd")
+
 const ROOT := "user://characters/"
 const LEGACY_DIR := "user://"
 const BACKUP_DIR := "user://backup_characters_migration/"
@@ -89,7 +91,7 @@ func migrate_legacy(legacy_dir := LEGACY_DIR, backup_dir := BACKUP_DIR) -> Strin
 			DirAccess.remove_absolute(src)
 			moved.append(f)
 	var settings := ConfigFile.new()
-	if settings.load(legacy_dir + "settings.cfg") == OK:
+	if SaveFile.read(settings, legacy_dir + "settings.cfg") != SaveFile.MISSING:
 		var player := ConfigFile.new()
 		var any := false
 		for k in PLAYER_KEYS:
@@ -100,8 +102,8 @@ func migrate_legacy(legacy_dir := LEGACY_DIR, backup_dir := BACKUP_DIR) -> Strin
 		if any:
 			DirAccess.make_dir_recursive_absolute(backup_dir)
 			DirAccess.copy_absolute(legacy_dir + "settings.cfg", backup_dir + "settings.cfg")
-			player.save(dir_of(id) + "player.cfg")
-			settings.save(legacy_dir + "settings.cfg")
+			SaveFile.write(player, dir_of(id) + "player.cfg")
+			SaveFile.write(settings, legacy_dir + "settings.cfg")
 			moved.append("settings.cfg (klucze gracza)")
 	print("[CHARS] migracja do postaci %s: %s" % [id, ", ".join(moved) if not moved.is_empty() else "świeży start"])
 	return id
@@ -121,7 +123,7 @@ func create(name: String, needs_name := false) -> String:
 	cf.set_value("character", "last_played", now)
 	cf.set_value("character", "play_time", 0.0)
 	cf.set_value("character", "promotions", 0)
-	cf.save(dir_of(id) + "character.cfg")
+	SaveFile.write(cf, dir_of(id) + "character.cfg")
 	_order.append(id)
 	if active_id == "":
 		active_id = id
@@ -137,7 +139,7 @@ func list() -> Array:
 
 func meta(id: String) -> Dictionary:
 	var cf := ConfigFile.new()
-	cf.load(dir_of(id) + "character.cfg")
+	SaveFile.read(cf, dir_of(id) + "character.cfg")
 	return {"id": id, "name": String(cf.get_value("character", "name", "")), "needs_name": bool(cf.get_value("character", "needs_name", false)),
 		"created": int(cf.get_value("character", "created", 0)), "last_played": int(cf.get_value("character", "last_played", 0)),
 		"play_time": float(cf.get_value("character", "play_time", 0.0)), "promotions": int(cf.get_value("character", "promotions", 0))}
@@ -184,9 +186,9 @@ func _auto(n: String) -> Node:
 func summary(id: String) -> Dictionary:
 	var m := meta(id)
 	var pf := ConfigFile.new()
-	pf.load(dir_of(id) + "profile.cfg")
+	SaveFile.read(pf, dir_of(id) + "profile.cfg")
 	var gf := ConfigFile.new()
-	gf.load(dir_of(id) + "progress.cfg")
+	SaveFile.read(gf, dir_of(id) + "progress.cfg")
 	if id == active_id and persist and not _time_saved:
 		m["play_time"] = float(m["play_time"]) + float(Time.get_ticks_msec() - _start_ms) / 1000.0     # bieżąca sesja (zapis dopiero przy wyjściu)
 	m["xp"] = maxi(0, int(pf.get_value("profile", "xp", 0)))
@@ -263,7 +265,7 @@ func validate_name(s: String, except_id := "") -> String:
 func reset_campaign(id: String) -> bool:
 	if not _order.has(id) or not _backup("campaign", id):
 		return false
-	DirAccess.remove_absolute(dir_of(id) + "progress.cfg")
+	SaveFile.erase(dir_of(id) + "progress.cfg")          # razem z kopią `.bak` — inaczej stara kampania wróciłaby przy odczycie
 	_after_change(id)
 	return true
 
@@ -273,13 +275,13 @@ func reset_character(id: String) -> bool:
 	if not _order.has(id) or not _backup("character", id):
 		return false
 	var pf := ConfigFile.new()
-	pf.load(dir_of(id) + "profile.cfg")
+	SaveFile.read(pf, dir_of(id) + "profile.cfg")
 	var look := int(pf.get_value("profile", "look", 0))
 	for f in ["profile.cfg", "progress.cfg", "player.cfg"]:
-		DirAccess.remove_absolute(dir_of(id) + f)
+		SaveFile.erase(dir_of(id) + f)
 	var fresh := ConfigFile.new()
 	fresh.set_value("profile", "look", look)
-	fresh.save(dir_of(id) + "profile.cfg")
+	SaveFile.write(fresh, dir_of(id) + "profile.cfg")
 	_set_meta(id, "play_time", 0.0)
 	_set_meta(id, "promotions", 0)
 	if id == active_id:
@@ -341,7 +343,7 @@ func undo() -> bool:
 		_order.insert(clampi(int(_undo["index"]), 0, _order.size()), id)
 		# pusta postać utworzona po usunięciu ostatniej znika razem z cofnięciem
 		for other in _order.duplicate():
-			if String(other) != id and bool(meta(String(other))["needs_name"]) and not FileAccess.file_exists(dir_of(String(other)) + "profile.cfg"):
+			if String(other) != id and bool(meta(String(other))["needs_name"]) and not SaveFile.exists(dir_of(String(other)) + "profile.cfg"):
 				_rm_tree(dir_of(String(other)))
 				_order.erase(other)
 	_save_index()
@@ -420,26 +422,50 @@ func _flush_time() -> void:
 
 func _set_meta(id: String, key: String, value: Variant) -> void:
 	var cf := ConfigFile.new()
-	cf.load(dir_of(id) + "character.cfg")
+	SaveFile.read(cf, dir_of(id) + "character.cfg")
 	cf.set_value("character", key, value)
-	cf.save(dir_of(id) + "character.cfg")
+	SaveFile.write(cf, dir_of(id) + "character.cfg")
 
 func _load_index() -> void:
 	var cf := ConfigFile.new()
 	_order.clear()
 	active_id = ""
-	if cf.load(root + "index.cfg") != OK:
-		return
+	SaveFile.read(cf, root + "index.cfg")
 	for id in Array(cf.get_value("characters", "order", [])):
-		if DirAccess.dir_exists_absolute(dir_of(String(id))):
+		if DirAccess.dir_exists_absolute(dir_of(String(id))) and not _order.has(String(id)):
 			_order.append(String(id))
 	active_id = String(cf.get_value("characters", "active", ""))
+	if _order.is_empty():
+		_adopt_folders()
+
+## Lista przepadła (brak albo uszkodzony `index.cfg`), a foldery postaci stoją: wracają na listę w kolejności założenia, zamiast zniknąć
+## za nową pustą postacią nr 1 (do 1.7.887 utrata samej listy chowała cały postęp). Aktywna zostaje ostatnio grana.
+func _adopt_folders() -> void:
+	var d := DirAccess.open(root)
+	if d == null:
+		return
+	var found: Array = []
+	for sub in d.get_directories():
+		if sub.begins_with("_") or not SaveFile.exists(dir_of(sub) + "character.cfg"):
+			continue                            # `_trash`, `_restore_*` i foldery bez mety to nie postacie
+		found.append(meta(sub))
+	if found.is_empty():
+		return
+	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["created"]) < int(b["created"]) or (int(a["created"]) == int(b["created"]) and String(a["id"]) < String(b["id"])))
+	var last: Dictionary = found[0]
+	for m in found.slice(0, MAX):
+		_order.append(String(m["id"]))
+		if int(m["last_played"]) > int(last["last_played"]):
+			last = m
+	active_id = String(last["id"])
+	_save_index()
+	print("[CHARS] lista postaci odtworzona z folderów: %d, aktywna %s" % [_order.size(), active_id])
 
 func _save_index() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("characters", "order", _order)
 	cf.set_value("characters", "active", active_id)
-	cf.save(root + "index.cfg")
+	SaveFile.write(cf, root + "index.cfg")
 
 func _new_id() -> String:
 	var id := ""

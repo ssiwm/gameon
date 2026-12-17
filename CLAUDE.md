@@ -116,6 +116,7 @@ godot --path prototype --script tools/shot_mocap.gd -- --anim=run|idle|crouch_wa
 godot --path prototype --script tools/shot_mimic_morph.gd -- --out=C:/tmp/mimic_morph.png […]  # stykówka przemiany Mimika (MIMIC_PLAN.md M7) — okno, override.cfg
 godot --path prototype --script tools/shot_corpses.gd -- --out=C:/tmp/corpses.png […]  # stykówka zwłok — okno, override.cfg
 godot --headless --path prototype -s tools/test_characters.gd  # postacie
+godot --headless --path prototype -s tools/test_save_file.gd  # trwały zapis plików gracza (save_file.gd): plik tymczasowy i kopia `.bak`, uszkodzony / pusty / brakujący plik, nieudany zapis, lista postaci z folderów, profil i kampania
 godot --headless --path prototype -s tools/test_interact.gd  # cel interakcji [E] (INTERACT_PLAN.md, interact.gd), napis przy podejściu do stanowisk (STATION_UX_PLAN.md S2)
 godot --path prototype -- --host --nobot --mission=z1_hub --lang=pl --ekeyshots=KATALOG […]  # zrzuty stanów znacznika [E] / [H] / [B] nad obiektem… — okno, override.cfg
 godot --headless --path prototype -s tools/test_messages.gd  # arbiter komunikatów (priorytet, duplikaty, czas…

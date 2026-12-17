@@ -8,6 +8,8 @@ extends Node
 
 signal changed(level: int)
 
+const SaveFile := preload("res://scripts/save_file.gd")
+
 enum Level { EASY, NORMAL, HARD }
 
 const NAMES := ["EASY", "NORMAL", "HARD"]
@@ -59,7 +61,7 @@ func _ready() -> void:
 		return                          # testy zawsze startują na NORMAL
 	var cf := ConfigFile.new()
 	var path := Characters.file(SAVE_FILE)
-	level = saved_level(cf if path != "" and cf.load(path) == OK else null)
+	level = saved_level(cf if SaveFile.read(cf, path) != SaveFile.MISSING else null)
 
 ## Poziom przy starcie gry: zapamiętany wybór gracza, a bez niego (brak pliku albo klucza) FIRST_RUN.
 static func saved_level(cf: ConfigFile) -> int:
@@ -73,7 +75,7 @@ func reload_saved() -> void:
 		return
 	var cf := ConfigFile.new()
 	var path := Characters.file(SAVE_FILE)
-	set_level(saved_level(cf if path != "" and cf.load(path) == OK else null))
+	set_level(saved_level(cf if SaveFile.read(cf, path) != SaveFile.MISSING else null))
 
 ## Wybór gracza (menu główne, lobby): ustawia poziom i zapamiętuje go na następne uruchomienie.
 func choose(new_level: int) -> void:
@@ -84,9 +86,9 @@ func choose(new_level: int) -> void:
 	if path == "":
 		return
 	var cf := ConfigFile.new()
-	cf.load(path)
+	SaveFile.read(cf, path)
 	cf.set_value("game", "difficulty", level)
-	cf.save(path)
+	SaveFile.write(cf, path)
 
 func set_level(new_level: int) -> void:
 	new_level = clampi(new_level, 0, TABLE.size() - 1)

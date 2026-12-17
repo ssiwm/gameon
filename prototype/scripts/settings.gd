@@ -72,6 +72,7 @@ const UI_MULT := [0.72, 0.85, 1.0]
 const BRIGHTNESS_EV := [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]
 const BRIGHTNESS_DEFAULT := 4
 const Actions := preload("res://scripts/actions.gd")
+const SaveFile := preload("res://scripts/save_file.gd")
 
 var volume := {"master": 1.0, "music": 1.0, "ambience": 1.0, "weather": 1.0, "sfx": 1.0}
 var shake_idx := 0
@@ -604,7 +605,7 @@ func _load() -> void:
 func _load_player() -> void:
 	var path := Characters.file(PLAYER_FILE)
 	var cf := ConfigFile.new()
-	if path == "" or cf.load(path) != OK:
+	if SaveFile.read(cf, path) == SaveFile.MISSING:
 		return
 	seen_tips = Array(cf.get_value("game", "seen_tips", []))
 	shift_best_cleared = int(cf.get_value("shift", "best_cleared", 0))
@@ -626,16 +627,16 @@ func _save_player() -> void:
 	if path == "":
 		return
 	var cf := ConfigFile.new()
-	cf.load(path)                       # trudność (difficulty.gd) leży w tym samym pliku
+	SaveFile.read(cf, path)             # trudność (difficulty.gd) leży w tym samym pliku
 	cf.set_value("game", "seen_tips", seen_tips)
 	cf.set_value("shift", "best_cleared", shift_best_cleared)
 	cf.set_value("shift", "best_time", shift_best_time)
 	cf.set_value("range", "board", range_board)
-	cf.save(path)
+	SaveFile.write(cf, path)
 
 func _load_global() -> void:
 	var cf := ConfigFile.new()
-	if is_test_run() or cf.load(SAVE_PATH) != OK:
+	if is_test_run() or SaveFile.read(cf, SAVE_PATH) == SaveFile.MISSING:
 		locale_idx = system_locale_idx(OS.get_locale_language())
 		var gfx := first_run_graphics(RenderingServer.get_video_adapter_type())
 		quality_idx = int(gfx[0])
@@ -695,7 +696,7 @@ func _save() -> void:
 	if is_test_run():
 		return
 	var cf := ConfigFile.new()
-	cf.load(SAVE_PATH)
+	SaveFile.read(cf, SAVE_PATH)
 	for kind in volume:
 		cf.set_value("game", "vol_" + kind, volume[kind])
 	cf.set_value("game", "shake", shake_idx)
@@ -736,5 +737,5 @@ func _save() -> void:
 		for k in Characters.PLAYER_KEYS:
 			if cf.has_section_key(k[0], k[1]):
 				cf.erase_section_key(k[0], k[1])
-	cf.save(SAVE_PATH)
+	SaveFile.write(cf, SAVE_PATH)
 	_save_player()

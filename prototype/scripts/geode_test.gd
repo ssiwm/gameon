@@ -7,6 +7,7 @@ extends Node
 ## przy pracowni, wiersz raportu po akcji, dziennik `hub_buy`, zapis i odczyt banku. W oknie z `--geodeshots=KATALOG`: zrzut `k4_geode_lab`.
 
 const Parts := preload("res://scripts/parts.gd")
+const SaveFile := preload("res://scripts/save_file.gd")
 const DigZone := preload("res://scripts/dig_zone.gd")
 const Actions := preload("res://scripts/actions.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
@@ -233,7 +234,7 @@ func _save_load() -> void:
 	Scrap.load_progress(path)
 	var back := Scrap.geodes
 	Scrap.persist = p0
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	SaveFile.erase(path)                              # z kopią `.bak` (save_file.gd)
 	check("zapis banku: geody wracają po odczycie (%d)" % back, back == 3)
 
 # ---------------------------------------------------------------- 6. zrzut (okno)

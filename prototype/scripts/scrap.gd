@@ -1,6 +1,7 @@
 extends Node
 const Ammo := preload("res://scripts/ammo.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
+const SaveFile := preload("res://scripts/save_file.gd")
 ## Autoload „Scrap": złom — waluta drużyny (GDD §10.1). Portfel jest WSPÓLNY, autorytet ma serwer, klienci dostają stan przez sync.
 ##
 ## Dwa stany: `loot` to złom zebrany w TEJ misji (jeszcze nie bezpieczny) i `bank` — portfel, z którego płaci się w warsztacie.
@@ -1401,7 +1402,8 @@ func load_progress(path := "") -> void:
 	if path == "":
 		path = Characters.file(SAVE_FILE)
 	var cfg := ConfigFile.new()
-	var ok: bool = persist and cfg.load(path) == OK
+	# uszkodzony plik nie zeruje kampanii: save_file.gd oddaje kopię `.bak`, a bez niej klucze odczytane przed błędem
+	var ok: bool = persist and SaveFile.read(cfg, path) != SaveFile.MISSING
 	legacy_fits = ok and int(cfg.get_value("workshop", "fit_policy_version", 0)) < 1
 	_delivery_snapshot.clear()
 	_delivery_checkpointed = false
@@ -1499,7 +1501,7 @@ func save_progress(path := "") -> void:
 	var cfg := ConfigFile.new()
 	# Np. trofeum bossa może zapisać postęp jeszcze przed ekstrakcją. Nie utrwalamy przy tym tymczasowych nabojów.
 	var use_checkpoint := _delivery_checkpointed and not NoiseMgr.safe_zone and not _delivery_committed
-	cfg.load(path)
+	SaveFile.read(cfg, path)
 	cfg.set_value("scrap", "bank", bank)
 	cfg.set_value("workshop", "unlocked", unlocked.keys())
 	cfg.set_value("workshop", "trophies", trophies.keys())
@@ -1522,4 +1524,6 @@ func save_progress(path := "") -> void:
 	cfg.set_value("dig", "ver", DIG_VER)
 	if cfg.has_section_key("workshop", "levels"):
 		cfg.erase_section_key("workshop", "levels")             # przeniesione do części (migracja w load_progress)
-	cfg.save(path)
+	if not SaveFile.write(cfg, path):
+		# stan zostaje w pamięci i wejdzie do pliku przy następnym zapisie kampanii; gracz ma wiedzieć, zanim wyjdzie z gry
+		Msg.post("save.failed", Msg.Ch.TOAST, tr(SaveFile.notice()), {"style": Msg.Style.DANGER, "ttl": 6.0, "prio": 90, "icon": "glyph:warn"})

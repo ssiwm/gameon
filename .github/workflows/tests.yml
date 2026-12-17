@@ -409,6 +409,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_characters.gd 2>&1 | tee characters.log
           grep -a "\[CHARS-TEST\] PASS (0" characters.log
+      - name: Trwały zapis plików gracza — kopia, uszkodzony plik, nieudany zapis (test_save_file.gd)
+        run: |
+          timeout 120 godot --headless --path prototype -s tools/test_save_file.gd 2>&1 | tee save-file.log
+          grep -a "\[SAVE-TEST\] PASS (0" save-file.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" save-file.log
       - name: Menu pauzy mieści się po angielsku i po polsku (--uifittest)
         run: |
           timeout 300 godot --headless --path prototype -- --uifittest 2>&1 | tee uifit.log

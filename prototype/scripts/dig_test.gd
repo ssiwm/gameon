@@ -43,6 +43,7 @@ extends "res://scripts/stalker_test.gd"
 ## Wynik: linie [DIG-TEST] (PASS / FAIL / INFO) i kod wyjścia.
 
 const Weapons := preload("res://scripts/weapons.gd")
+const SaveFile := preload("res://scripts/save_file.gd")
 const Level3D := preload("res://scripts/level3d.gd")
 
 const DigMats := preload("res://scripts/dig_materials.gd")
@@ -2365,7 +2366,7 @@ func _pools() -> void:
 	Scrap.dig_since.clear()
 	Scrap.load_progress(path)
 	Scrap.persist = persist0
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	SaveFile.erase(path)                              # z kopią `.bak` (save_file.gd)
 	await _frames(0.05)
 	var kinds_ok := true
 	for i in zone.finds.size():
