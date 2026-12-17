@@ -65,7 +65,8 @@ extends RefCounted
 ##                  (klient zgłasza hostowi przez Scrap); raport: sekcja „Kryjówka” w tools/session_progress.py
 ##   hub_station_end s, who, station, time (s przy stanowisku), first_act (s do pierwszej akcji: zakup, montaż, zamówienie, czyszczenie,
 ##                  perk, wygląd; -1 — nic) — zamknięty panel stanowiska (od 1.7.702, WORKSHOP_IMMERSION_PLAN.md R5); raport: hub_moves
-##   system         gpu, gpu_vendor, cpu, threads, ram_gb, os, screen, window, fullscreen, quality, render_scale, vsync, fps_cap — raz na plik, przy jego otwarciu
+##   system         gpu, gpu_vendor, cpu, threads, ram_gb, os, screen, window, fullscreen, quality, render_scale, vsync, fps_cap, cpu_awake
+##                  (od 1.7.886: ustawienie „Full CPU speed”) — raz na plik, przy jego otwarciu
 ##   perf           map („menu” poza sesją, od 1.7.461; wcześniej domyślna mapa spod menu), fps, avg, p50, p95, p99 (od 1.7.461), max (ms klatki),
 ##                  spikes (klatki > PERF_SPIKE_MS), gpu (ms GPU viewportów widoku 3D), up (s od startu gry); raport: tools/session_perf.py
 ##                  Od 1.7.462 także główny wątek: v3d (ms skryptu widoku 3D), rcpu (ms CPU renderu), proc i phys (ms, średnie z sekundowych szczytów
@@ -74,6 +75,8 @@ extends RefCounted
 ##                  Od 1.7.733 rozbicie GPU: gpu_w (świat), gpu_a (warstwa graczy) — razem `gpu` — i gpu_ui (okno: złożenie warstw,
 ##                  efekty ekranu, interfejs; poza `gpu`), draws (wywołań rysowania na klatkę), prims (tys. prymitywów na klatkę), vram (MB w chwili
 ##                  próbki). Skok `gpu` bez zmiany draws / prims / vram wskazuje obce obciążenie karty (inny program), nie scenę gry
+##                  Od 1.7.886 spin: część klatek próbki (0–1), w których pracował wątek pełnego taktowania procesora (cpu_awake.gd);
+##                  0 przy wyłączonym ustawieniu, w tle i w menu — takich próbek nie porównuj z resztą bez tego pola
 ##                  — próbka co PERF_EVERY s, także w kryjówce i u klienta (od 1.7.367): klient pisze własny plik z samymi wierszami system i perf,
 ##                  bo wydajność jest jego sprzętu, a reszta dziennika to symulacja hosta
 ##   boot           menu_s — s od startu procesu do pierwszej klatki interfejsu bez planszy wczytywania (menu albo pierwsze uruchomienie);
@@ -148,6 +151,7 @@ static var v3d_us := 0                 ## µs skryptu widoku 3D od ostatniej pr�
 static var mouse_events := 0           ## zdarzenia ruchu myszy od ostatniej próbki (dopisuje input_setup._input)
 static var awake_ticks := 0            ## suma obudzonych wrogów po krokach fizyki od ostatniej próbki (dopisuje enemy.gd)
 static var screen_enemies := 0         ## suma wrogów w kadrze po klatkach od ostatniej próbki (dopisuje view3d._sync_enemies)
+static var spin_frames := 0            ## klatki z pracującym wątkiem pełnego taktowania od ostatniej próbki (dopisuje cpu_awake._process)
 
 static func active() -> bool:
 	return enabled and not _open_failed and NoiseMgr.is_server()
@@ -189,7 +193,7 @@ static func _open() -> bool:
 		"cpu": OS.get_processor_name(), "threads": OS.get_processor_count(), "ram_gb": snappedf(float(mem.get("physical", 0)) / 1073741824.0, 0.1),
 		"os": OS.get_name(), "screen": xy(Vector2(DisplayServer.screen_get_size())), "window": xy(Vector2(DisplayServer.window_get_size())),
 		"fullscreen": Settings.fullscreen, "quality": Settings.QUALITY_NAMES[Settings.quality_idx], "render_scale": Settings.render_scale(), "vsync": Settings.VSYNC_NAMES[Settings.vsync_idx],
-		"fps_cap": Settings.FPS_LIST[Settings.fps_idx], "char": Characters.active_id,       # anonimowy id postaci (PROFILES_PLAN.md D2), nie kryptonim
+		"fps_cap": Settings.FPS_LIST[Settings.fps_idx], "cpu_awake": Settings.cpu_awake, "char": Characters.active_id,       # anonimowy id postaci (PROFILES_PLAN.md D2), nie kryptonim
 		"mic": Voice.log_state()}                                                            # GATE0_PLAN.md E0: kto grał z mikrofonem
 	_file.store_line(JSON.stringify(row))
 	return true
@@ -473,6 +477,7 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		mouse_events = 0
 		awake_ticks = 0
 		screen_enemies = 0
+		spin_frames = 0
 		_phys_frame0 = Engine.get_physics_frames()
 		return
 	if _phys_frame0 < 0:
@@ -522,7 +527,8 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 	row.merge({"gpu_w": snappedf(_gpu_each[0] / float(n), 0.01) if _gpu_each.size() > 0 else 0.0,
 		"gpu_a": snappedf(_gpu_each[1] / float(n), 0.01) if _gpu_each.size() > 1 else 0.0, "gpu_ui": snappedf(_gpu_ui / float(n), 0.01),
 		"draws": roundi(_draws / float(n)), "prims": roundi(_prims / float(n) / 1000.0),
-		"vram": roundi(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)})
+		"vram": roundi(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0),
+		"spin": snappedf(minf(float(spin_frames) / float(n), 1.0), 0.01)})
 	if _load_t > 0.0:
 		row["load_s"] = snappedf(_load_t, 0.1)
 	_load_t = 0.0
@@ -540,6 +546,7 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 	mouse_events = 0
 	awake_ticks = 0
 	screen_enemies = 0
+	spin_frames = 0
 	_perf_t = 0.0
 	_write("perf", row)
 

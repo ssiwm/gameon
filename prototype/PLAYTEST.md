@@ -97,6 +97,16 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 ## 5. Wydajność i komfort
 
 - [ ] Stabilne 60 fps na najsłabszym dostępnym komputerze (walka z wieloma wrogami + boss + flary).
+- [ ] **Zasilanie i szybkość procesora (od 1.7.886).** Na domyślnym planie zasilania Windows procesor zwalnia między klatkami:
+      na i9-11900KF 95% klatek misji 1.2 mieściło się w 33 ms zamiast w 17,5 ms. Przed sesją na każdym komputerze:
+      laptop do zasilacza; w grze (ustawienia → OBRAZ) „Pełna szybkość procesora” zostaje włączona (domyślne; na procesorze
+      z mniej niż 6 wątkami startuje wyłączona i tak ma zostać); w Windows plan „Wysoka wydajność” (Panel sterowania → Sprzęt i dźwięk →
+      Opcje zasilania, czasem pod „Pokaż plany dodatkowe”), a gdy go nie ma — Ustawienia → System → Zasilanie → Tryb zasilania →
+      „Najlepsza wydajność” (tego trybu nie mierzyliśmy). Zapisz w karcie sesji plan albo tryb każdego komputera.
+      Ustawienie w grze sprawdziliśmy na jednym komputerze, dlatego plan Windows zostaje w instrukcji.
+- [ ] Po sesji `python tools/session_perf.py --dir KATALOG`: kolumna „rdzeń” mówi, w ilu procentach klatek pracował wątek pełnej
+      szybkości (0% — ustawienie wyłączone albo gra w tle). Do odbioru `GATE0_PLAN.md` §2 licz sesje z wątkiem albo na planie
+      „Wysoka wydajność” i zapisz, które to były; sesji z 0% na planie domyślnym nie mieszaj z resztą.
 - [ ] 1080p i 1440p: HUD czytelny? (menu pauzy → HUD size: L, jeśli za mały).
 - [ ] Wczytywanie mapy: plansza z kanałem radiowym misji (od 1.7.825) — ile trwa u testera (dziennik sesji: zdarzenie `load`,
       raport `tools/session_perf.py`, sekcja „Wczytywanie”) i czy Windows pokazuje „Nie odpowiada”. Od 1.7.399 świat buduje się krokami
@@ -145,7 +155,8 @@ Nie wliczaj do tych sesji automatycznych prób ENet ani pomiarów wydajności.
 | S4 | 2–4 osoby | — |
 | S5 | 4 osoby przez Steam P2P | — |
 
-**Zapis na osobę.** Użyj oznaczeń P1–P4. Zanotuj język, klawiaturę lub pada, nowy profil i doświadczenie z grą.
+**Zapis na osobę.** Użyj oznaczeń P1–P4. Zanotuj język, klawiaturę lub pada, nowy profil i doświadczenie z grą,
+a dla komputera zasilanie: zasilacz czy bateria oraz plan albo tryb zasilania Windows.
 Dla każdej obserwacji zapisz czas od startu misji, sytuację, decyzję i źródło pomocy.
 
 | Odcinek | Obserwacja | Czas, decyzja i pomoc |

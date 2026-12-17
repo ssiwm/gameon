@@ -66,8 +66,8 @@ Szczegóły warstw, `shader_globals` i sieci: zob. [references/view3d-and-net.md
 
 ## Autoloady (`project.godot`)
 
-Zanim dodasz nowy stan globalny, sprawdź istniejące 15 autoloadów:
-`Characters`, `InputSetup`, `Settings`, `FpsOverlay`, `NoiseMgr`, `Audio`, `Feel`, `Arsenal`, `Scrap`, `Profile`, `Difficulty`, `Voice`, `LagComp`, `Director`, `Msg`.
+Zanim dodasz nowy stan globalny, sprawdź istniejące 16 autoloadów:
+`Characters`, `InputSetup`, `Settings`, `FpsOverlay`, `NoiseMgr`, `Audio`, `Feel`, `Arsenal`, `Scrap`, `Profile`, `Difficulty`, `Voice`, `LagComp`, `Director`, `Msg`, `CpuAwake`.
 
 ## Eksport i szybka weryfikacja
 

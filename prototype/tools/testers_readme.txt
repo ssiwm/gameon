@@ -11,6 +11,11 @@ Dziękujemy za pomoc w testach. To wczesna wersja gry: co-op dla 1–4 osób.
   kliknij „Więcej informacji", potem „Uruchom mimo to".
 - Wymagania: Windows 10 albo 11 (64-bit), karta graficzna z obsługą Vulkan albo DirectX 12.
 - Graj w słuchawkach — dźwięk jest częścią rozgrywki.
+- PŁYNNOŚĆ: laptop podłącz do zasilacza. W Windows wybierz plan zasilania „Wysoka wydajność" (Panel sterowania →
+  Sprzęt i dźwięk → Opcje zasilania; czasem trzeba rozwinąć „Pokaż plany dodatkowe"). Jeśli takiego planu nie ma:
+  Ustawienia → System → Zasilanie → Tryb zasilania → „Najlepsza wydajność". Na planie domyślnym procesor zwalnia
+  i gra potrafi się przycinać. W ustawieniach gry (OBRAZ) nie zmieniaj opcji „Pełna szybkość procesora";
+  wyłącz ją tylko wtedy, gdy grasz na baterii.
 - PIERWSZE WCZYTANIE trwa dłużej, zwykle do minuty: karta graficzna przygotowuje grę. Obraz może stanąć
   na kilka sekund, a Windows może napisać „Nie odpowiada" — poczekaj, nie zamykaj gry. Następnym razem
   mapa wczyta się w kilkanaście sekund. Tak samo jest po aktualizacji sterownika karty.
@@ -48,6 +53,7 @@ F1 w grze pokazuje listę klawiszy. Zmienisz je w ustawieniach, w zakładce STER
 - Każdy gracz (najważniejszy jest dziennik hosta): folder z dziennikiem sesji
   %APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\sessions\
   (wklej tę ścieżkę w pasek adresu Eksploratora; pliki nigdzie nie są wysyłane same).
+- Plan albo tryb zasilania Windows, na którym grałeś, i czy laptop był podłączony do zasilacza.
 - Opis błędu: co robiłeś, co się stało, ilu było graczy i kto był hostem.
   Zrzut ekranu albo nagranie bardzo pomagają.
 - Kilka zdań o postępie (każdy gracz):

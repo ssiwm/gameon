@@ -41,6 +41,9 @@ const WINDOW_DECO_FALLBACK := [Vector2i(16, 46), Vector2i(8, 38)]
 const VSYNC_NAMES := ["ON", "OFF", "ADAPTIVE"]
 const VSYNC_MODES := [DisplayServer.VSYNC_ENABLED, DisplayServer.VSYNC_DISABLED, DisplayServer.VSYNC_ADAPTIVE]
 const FPS_LIST := [0, 30, 60, 120, 144, 240]                       ## 0 = bez limitu
+## Od tylu wątków procesora „Full CPU speed” startuje włączone: wątek pomocniczy (cpu_awake.gd) zajmuje cały rdzeń, a silnik na Windows
+## nie obniża mu priorytetu, więc na mniejszym procesorze zabierałby czas grze.
+const CPU_AWAKE_MIN_THREADS := 6
 ## Widok z oczu (strzelnica FPP, scripts/range3d/): kąt widzenia w pionie (°) i mnożnik czułości myszy i drążka.
 const FP_FOV_LIST := [60, 65, 70, 74, 80, 85, 90, 100]
 const FP_FOV_DEFAULT := 3                                          ## 74° — tunel jak w szpicu (RANGE_FPS_PLAN.md §7)
@@ -86,6 +89,7 @@ var last_join_ip := ""                 ## DOŁĄCZ PO IP: ostatni adres, z któr
 var res_idx := 0                       ## rozmiar okna z RES_LIST (tylko tryb okienkowy)
 var vsync_idx := 0
 var fps_idx := 0
+var cpu_awake := true                  ## „Full CPU speed”: wątek pomocniczy trzyma pełne taktowanie procesora podczas gry (cpu_awake.gd)
 var fp_fov_idx := FP_FOV_DEFAULT       ## widok z oczu: indeks FP_FOV_LIST
 var fp_sens_idx := FP_SENS_DEFAULT     ## widok z oczu: indeks FP_SENS_LIST
 var fp_brace_toggle := false          ## osobny tryb oparcia na strzelnicy: HOLD domyślnie, TOGGLE opcjonalnie
@@ -296,6 +300,10 @@ func render_scale() -> float:
 
 func toggle_mono_audio() -> void:
 	mono_audio = not mono_audio
+	_commit()
+
+func toggle_cpu_awake() -> void:
+	cpu_awake = not cpu_awake
 	_commit()
 
 func toggle_show_fps() -> void:
@@ -569,6 +577,10 @@ static func first_run_graphics(adapter: int) -> Array:
 		return [1, RENDER_SCALE_LIST.find(0.75)]
 	return [2, 0]
 
+## „Full CPU speed” bez zapisu gracza (pierwszy start albo plik sprzed 1.7.886): włączone od CPU_AWAKE_MIN_THREADS wątków procesora.
+static func first_run_cpu_awake(threads: int) -> bool:
+	return threads >= CPU_AWAKE_MIN_THREADS
+
 ## Ekran do FIRST_RUN_UI_MAX_H px wysokości (Steam Deck 1280 × 800, laptop 1366 × 768) dostaje przy pierwszym starcie rozmiar LARGE.
 const FIRST_RUN_UI_MAX_H := 900
 ## Rozmiar interfejsu, gdy w ustawieniach nie ma jeszcze wyboru gracza (STATION_UX_PLAN.md S0, D1a): na małym ekranie LARGE — karty
@@ -628,6 +640,7 @@ func _load_global() -> void:
 		var gfx := first_run_graphics(RenderingServer.get_video_adapter_type())
 		quality_idx = int(gfx[0])
 		render_scale_idx = int(gfx[1])
+		cpu_awake = first_run_cpu_awake(OS.get_processor_count())
 		if not is_test_run():                                   # testy headless zostają przy NORMAL (stałe układy)
 			ui_idx = first_run_ui(_screen_h())
 		return
@@ -652,6 +665,7 @@ func _load_global() -> void:
 	_res_dirty = cf.has_section_key("game", "res")
 	vsync_idx = clampi(int(cf.get_value("game", "vsync", 0)), 0, VSYNC_NAMES.size() - 1)
 	fps_idx = clampi(int(cf.get_value("game", "fps", 0)), 0, FPS_LIST.size() - 1)
+	cpu_awake = bool(cf.get_value("game", "cpu_awake", first_run_cpu_awake(OS.get_processor_count())))
 	fp_fov_idx = clampi(int(cf.get_value("fp", "fov", FP_FOV_DEFAULT)), 0, FP_FOV_LIST.size() - 1)
 	fp_sens_idx = clampi(int(cf.get_value("fp", "sens", FP_SENS_DEFAULT)), 0, FP_SENS_LIST.size() - 1)
 	fp_brace_toggle = bool(cf.get_value("fp", "brace_toggle", false))
@@ -698,6 +712,7 @@ func _save() -> void:
 		cf.set_value("game", "res", res_idx)
 	cf.set_value("game", "vsync", vsync_idx)
 	cf.set_value("game", "fps", fps_idx)
+	cf.set_value("game", "cpu_awake", cpu_awake)
 	cf.set_value("fp", "fov", fp_fov_idx)
 	cf.set_value("fp", "sens", fp_sens_idx)
 	cf.set_value("fp", "brace_toggle", fp_brace_toggle)

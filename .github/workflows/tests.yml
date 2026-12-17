@@ -317,6 +317,10 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_fps.gd 2>&1 | tee fps.log
           grep -a "^PASS" fps.log
+      - name: Wątek pełnego taktowania procesora (test_cpu_awake.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_cpu_awake.gd 2>&1 | tee cpu_awake.log
+          grep -a "^PASS" cpu_awake.log
       - name: Rozmiar i położenie okna na różnych ekranach (test_window_fit.gd)
         run: |
           godot --headless --path prototype -s tools/test_window_fit.gd 2>&1 | tee window_fit.log
