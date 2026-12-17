@@ -249,6 +249,10 @@ const CORPSE_DROP_MIN_PX := 1.5          ## px: krótsza droga to stanie na grun
 const MAX_RESTING_BODIES := 8
 var _resting_ids: Array = []           ## Najstarsze leżące ciało ustępuje miejsca następnemu.
 const EnemyRagdoll := preload("res://scripts/enemy_ragdoll.gd")
+## Najwięcej ciał w ruchu naraz we wspólnej przestrzeni zwłok (enemy_ragdoll.gd `Space.has_room`; powalony gracz też się liczy).
+## Granat w grupie 8 wrogów z pełnym ragdollem każdego ciała to 17 kl./s przez ok. 2 s (bench_corpse_crowd.gd --realtime, build z edytora);
+## nadmiarowe ciała padają samym klipem śmierci i dołączają w locie, gdy któreś zastygnie.
+const MAX_ACTIVE_RAGDOLLS := 4
 var _rag_space: EnemyRagdoll.Space     ## zwłoki 3D: kafle mapy (ściany, pomosty) i ciała do wzajemnych kolizji (`_corpse_space`)
 var _estate := {}                        ## id węzła wroga 2D → stan do wykrywania zdarzeń (żyje, błysk trafienia, zapowiedź ataku)
 var _fog_dens := 1.0                     ## gęstość bryły mgły względem bazowej (`_sync_weather`): MGŁA podnosi ją do ok. 10×
@@ -2053,6 +2057,7 @@ func _sync_enemies(delta: float) -> void:
 func _corpse_space() -> EnemyRagdoll.Space:
 	if _rag_space == null:
 		_rag_space = EnemyRagdoll.Space.new()
+		_rag_space.max_active = MAX_ACTIVE_RAGDOLLS
 	if not _rag_space.cells.is_valid() and is_instance_valid(_level) and _level.has_method("cell_shape"):
 		_rag_space.cells = Callable(_level, "cell_shape")
 	if _world != null and _world.is_inside_tree():

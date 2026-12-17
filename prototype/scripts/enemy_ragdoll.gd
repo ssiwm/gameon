@@ -17,7 +17,9 @@ extends RefCounted
 const PX := 1.8 / 22.0                 ## m na piksel świata (jak Level3D.PX)
 const TILE := 16.0                     ## px kafla (level.gd TILE)
 const SUBSTEP := 1.0 / 60.0            ## s: najdłuższy podkrok (przy 60 kl./s jeden na klatkę)
-const MAX_SUBSTEPS := 8                ## nadmiar czasu po zacięciu klatki pomijamy (ciało nie wystrzeli)
+const MAX_SUBSTEPS := 2                ## najwięcej podkroków na klatkę: do 30 kl./s czas biegnie równo, przy wolniejszej klatce ciało
+                                       ## na chwilę zwalnia. Więcej podkroków po wolnej klatce spowalniało następną: tłum 8 upadków spadał
+                                       ## do 17 kl./s (bench_corpse_crowd.gd --realtime); nadmiar czasu po zacięciu też nie wystrzeli ciała
 const ITERATIONS := 3
 const LIMB_K := 38.0                   ## 1/s²: napęd kończyn ku pozie animowanej względem tułowia; po lądowaniu wewnętrzny (bez części
                                        ## sztywnej, `_rigid_part`) i gaśnie razem z napędem tułowia — martwe mięśnie
@@ -66,10 +68,32 @@ const BODY_PUSH := 0.05                ## m: najdłuższe wypchnięcie z innych 
 class Space extends RefCounted:
 	var cells := Callable()            ## (c, r) → 1 bryła, ułamek 0…1 pomost tej grubości pod wierzchem kafla, 0 powietrze (level.gd `cell_shape`)
 	var plane := Transform3D.IDENTITY  ## świat 3D → płaszczyzna gry w metrach (x = px · PX, y = −px · PX)
+	var max_active := 0                ## najwięcej ciał w ruchu naraz (`has_room`); 0 — bez limitu. view3d.gd: MAX_ACTIVE_RAGDOLLS
 	var _bodies: Array[WeakRef] = []
 
 	func join(body: RefCounted) -> void:
 		_bodies.append(weakref(body))
+
+	## Ciała w ruchu: widoczne, nieuśpione i liczone w tej albo poprzedniej klatce silnika (świeżo utworzone też). Zastygłe zwłoki,
+	## ukryte i te poza kadrem, których szkielet nie jest liczony, miejsca nie zajmują.
+	func active() -> int:
+		var now := Engine.get_process_frames()
+		var count := 0
+		var i := 0
+		while i < _bodies.size():
+			var other: Variant = _bodies[i].get_ref()
+			if other == null:
+				_bodies.remove_at(i)
+				continue
+			i += 1
+			if other.solid and not other.asleep and now - int(other.awake_frame) <= 1:
+				count += 1
+		return count
+
+	## Miejsce na kolejne ciało w ruchu. Koszt ragdolla rośnie z liczbą ciał (ok. 2–3 ms na ciało i podkrok w buildzie z edytora),
+	## więc w tłumie wróg bez miejsca pada samym klipem i dołącza, gdy któreś ciało zastygnie (enemy3d.gd `_rag_wait`).
+	func has_room() -> bool:
+		return max_active <= 0 or active() < max_active
 
 	## Inne ciała z pudłem (płaszczyzna gry, m) nachodzącym na `box`.
 	func near(body: RefCounted, box: AABB) -> Array:
@@ -212,6 +236,7 @@ var _overlap := PackedVector3Array()     ## nakładanie na inne zwłoki z począ
 var torso := Transform3D.IDENTITY        ## korekta tułowia: poza animowana → symulowana (układ gruntu)
 var supported := false                   ## tułów leży na zwłokach albo pomoście ponad gruntem układu (enemy3d: otoczka tylko w górę)
 var asleep := false
+var awake_frame := 0                     ## klatka silnika ostatniego kroku albo powstania ciała (Space.active)
 var world_pos := PackedVector3Array()    ## m, płaszczyzna gry — dla innych zwłok
 var world_r := PackedFloat32Array()
 var world_box := AABB()
@@ -267,6 +292,7 @@ var _walls_near := false                 ## lity kafel w zasięgu skóry (inacze
 func _init(kind_name: String, sk: Skeleton3D, kick: Vector3, height: float, world: Space = null) -> void:
 	kind = kind_name
 	impulse = kick
+	awake_frame = Engine.get_process_frames()
 	if sk == null:
 		soft_height = maxf(height, 0.04)
 		_soft = Soft.new(0.52 if kind == "leech" else 0.32)
@@ -464,6 +490,7 @@ func place(to_plane: Transform3D) -> void:
 ## Symulacja jednej klatki w układzie gruntu (testy wołają ją bezpośrednio, bez szkieletu).
 func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float, free := 0.0, limb := 1.0) -> void:
 	var n := bones.size()
+	awake_frame = Engine.get_process_frames()
 	if pos.is_empty():
 		pos = goal.duplicate()
 		_goal_prev = goal.duplicate()

@@ -2972,12 +2972,30 @@ func _perf_run(secs: float, col: int) -> void:
 				break
 	var vfx := load("res://scripts/vfx.gd")
 	var pf: Node2D = _players.get_node_or_null("1")
+	var kill_at := -1.0                    # --perfkill=S: po S s pomiaru wybuch w środku tłumu --perfmobs (koszt wielu upadków naraz)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--perfkill="):
+			kill_at = float(a.substr("--perfkill=".length()))
+	var kill_t0 := -1
+	var kill_idx := 0                      # klatek przed wybuchem
+	var killed := Vector2i.ZERO            # zabici, wszyscy z --perfmobs
+	var kill_frames: Array[float] = []
+	var kill_rag := -1                     # najwięcej ciał w ruchu naraz (enemy_ragdoll.gd `Space.active`; −1 — build bez licznika)
 	while Time.get_ticks_msec() < t_end:
 		await get_tree().process_frame
 		var now := Time.get_ticks_usec()
 		times.append(float(now - last) / 1000.0)
 		var dt_s := float(now - last) / 1e6
 		last = now
+		if kill_at >= 0.0 and kill_t0 < 0 and Time.get_ticks_msec() - t_start >= int(kill_at * 1000.0):
+			kill_t0 = Time.get_ticks_msec()
+			kill_idx = times.size()
+			killed = _perf_kill()
+		elif kill_t0 >= 0 and Time.get_ticks_msec() - kill_t0 <= int(PERF_KILL_WINDOW * 1000.0):
+			kill_frames.append(times[times.size() - 1])
+			var space: Variant = v3d.get("_rag_space") if v3d != null else null
+			if space != null and (space as Object).has_method("active"):
+				kill_rag = maxi(kill_rag, int(space.call("active")))
 		if drag and v3d != null and pf != null:
 			var dx := randf_range(-200.0, 200.0)
 			v3d.call("_drag_smear", pf.global_position + Vector2(dx, 0.0), pf.global_position + Vector2(dx + 16.0, 0.0))
@@ -3013,6 +3031,21 @@ func _perf_run(secs: float, col: int) -> void:
 		phys_t += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
 		calls += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 		prims += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+	if kill_t0 >= 0:
+		var before := times.slice(maxi(kill_idx - 120, 0), kill_idx)
+		var b_sum := 0.0
+		for t in before:
+			b_sum += t
+		var k_sum := 0.0
+		for t in kill_frames:
+			k_sum += t
+		var b_avg := b_sum / float(maxi(before.size(), 1))
+		var k_avg := k_sum / float(maxi(kill_frames.size(), 1))
+		kill_frames.sort()
+		print("[PERF-KILL] zabici %d z %d | %.1f s po wybuchu: %d klatek, śr. %.2f ms (%.0f kl./s), p95 %.2f, max %.2f ms | przed wybuchem śr. %.2f ms (%.0f kl./s) | ciał w ruchu naraz najwięcej %s" % [
+			killed.x, killed.y, PERF_KILL_WINDOW, kill_frames.size(), k_avg, 1000.0 / maxf(k_avg, 0.001),
+			kill_frames[int(float(kill_frames.size()) * 0.95)] if not kill_frames.is_empty() else 0.0, kill_frames.back() if not kill_frames.is_empty() else 0.0,
+			b_avg, 1000.0 / maxf(b_avg, 0.001), str(kill_rag) if kill_rag >= 0 else "—"])
 	times.sort()
 	var n := times.size()
 	var sum := 0.0
@@ -3044,6 +3077,27 @@ func _perf_run(secs: float, col: int) -> void:
 	if "--perfreport" in OS.get_cmdline_user_args():
 		await _perf_report(vps, v3d)
 	Audio.quit_game()
+
+const PERF_KILL_WINDOW := 3.0              ## s po wybuchu --perfkill liczone osobno: upadek i zastygnięcie zwłok (ragdoll do ok. 2,7 s)
+
+## Dev (--perfkill): wybuch w środku tłumu --perfmobs — wszyscy żywi giną w tej samej klatce, a widok 3D kładzie ich naraz
+## (ENEMY_DEATH_PLAN.md D9, enemy_ragdoll.gd). Zwraca (zabici, wszyscy).
+func _perf_kill() -> Vector2i:
+	var mobs: Array[Node2D] = []
+	var center := Vector2.ZERO
+	for en in level.get_children():
+		if String(en.name).begins_with("PerfMob") and bool(en.get("alive")):
+			mobs.append(en)
+			center += (en as Node2D).global_position
+	if mobs.is_empty():
+		return Vector2i.ZERO
+	center /= float(mobs.size())
+	for en in mobs:
+		en.call("take_bullet", center, 100000.0)
+	var dead := 0
+	for en in mobs:
+		dead += 0 if bool(en.get("alive")) else 1
+	return Vector2i(dead, mobs.size())
 
 ## Dev (--perf=SEK --perfreport): po pomiarze rozbicie kosztu klatki — czas GPU każdego viewportu, najcięższe siatki w kadrze każdej kamery
 ## widoku 3D (prymitywy wg nazwy węzła, cienie), światła z cieniami w kadrze, największe tekstury materiałów sceny (szacunek pamięci z wymiarów
