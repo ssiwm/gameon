@@ -2738,6 +2738,40 @@ func _wake_k3() -> void:
 	zone._plan_wake()
 	check("G2: progi z ziarna w przedziale %s (%d różnych w 40 odnowieniach), kieszenie %s" % [str(DigZone.WAKE_SCRATCH_RANGE), seen_t.size(), str(seen_p)],
 		t_ok and seen_t.size() >= 4 and seen_p.has("mole") and seen_p.has("trzoski") and seen_p.has("empty"))
+	# od 1.7.880: kieszeń zmienia się z podejściem (sól `wake_salt`) bez odnowienia puli; wipe losuje nową sól, progi zostają
+	var salt0: int = zone.wake_salt
+	var t0: Vector3i = zone.wake_t
+	var seen_s := {}
+	for s in 40:
+		zone.wake_salt = s
+		zone._roll_pocket()
+		seen_s[zone.pocket] = int(seen_s.get(zone.pocket, 0)) + 1
+	zone.wake_salt = salt0
+	zone._roll_pocket()
+	var salts := {}
+	for _i in 4:
+		zone.reset_to(PackedByteArray())
+		salts[zone.wake_salt] = true
+	await _frames(0.1)
+	check("G2: kieszeń z podejścia przy tym samym odnowieniu — 40 podejść %s, wipe losuje sól (%d różnych w 4), progi bez zmian" % [str(seen_s), salts.size()],
+		seen_s.has("mole") and seen_s.has("trzoski") and seen_s.has("empty") and int(seen_s["mole"]) >= 12 and salts.size() >= 3 and zone.wake_t == t0)
+	# od 1.7.881: komora — pierwsza pula (odnowienie 0) to gniazdo ćm, dalsze odnowienia z ziarna (oba rodzaje), opcja mapy wygrywa
+	var fixed0: String = zone._chamber_fixed
+	var kind0: String = zone.chamber_kind
+	zone._chamber_fixed = ""
+	var seen_c := {}
+	for r in range(1, 41):
+		zone.find_round = r
+		var ck: String = zone._roll_chamber()
+		seen_c[ck] = int(seen_c.get(ck, 0)) + 1
+	zone.find_round = 0
+	var c_first: String = zone._roll_chamber()
+	zone._chamber_fixed = "crate"
+	var c_fixed: String = zone._roll_chamber()
+	zone._chamber_fixed = fixed0
+	zone.find_round = r0
+	check("G2: komora — odnowienie 0: %s, odnowienia 1–40: %s, opcja mapy {\"chamber_kind\": \"crate\"}: %s" % [c_first, str(seen_c), c_fixed],
+		c_first == "nest" and seen_c.has("nest") and seen_c.has("crate") and c_fixed == "crate" and zone.chamber_kind == kind0)
 	zone.pocket = "mole"                                    # główny przebieg: Łupacz; para Trzosków i pusta wnęka niżej
 	wt = zone.wake_t
 	# prawdziwy cios liczy się do budzenia; wyłączone (testy liczby ciosów) — nie
@@ -2838,6 +2872,30 @@ func _wake_k3() -> void:
 	zone.reset_to(PackedByteArray())
 	await _frames(0.1)
 	check("K3: wipe — strefa znów może obudzić", zone.wake_stage == 0 and zone.wake_hits == 0.0 and zone.wake_spawned.is_empty())
+	# od 1.7.880: postać, która nie zna wroga strefy (bestiariusz), przy pierwszym wybudzeniu spotyka jego, nie Trzoski z losowania
+	var best0: Dictionary = Profile.bestiary.duplicate()
+	Profile.bestiary.erase("lupacz")
+	zone.apply_dig(Vector2(cx, TOP + 22.0), Vector2(18.0, 14.0), 0.0, DigMats.Tool.BLAST)
+	zone.pocket = "trzoski"
+	SessionLog.mission_start({"map": level.map_id, "test": "dig_first"})
+	while zone.wake_stage < 3:
+		zone._wake_hit(feet, Vector2.RIGHT)
+	await _frames(0.1)
+	var first: Array = zone.wake_spawned.duplicate()
+	var first_ok := first.size() == 1
+	for n in first:
+		var e := level.get_node_or_null(String(n)) as Node2D
+		first_ok = first_ok and e != null and String(e.kind) == "lupacz" and bool(e.active)
+	check("G2: nowa postać (bez Łupacza w bestiariuszu) — z kieszeni „trzoski” wychodzi Łupacz (%s, kieszeń %s)" % [str(first), zone.pocket],
+		first_ok and zone.pocket == "mole" and zone.wake_fx_last == 3)
+	for n in first:
+		var e := level.get_node_or_null(String(n))
+		if e != null:
+			e.queue_free()
+	SessionLog.mission_end({"result": "test"})
+	Profile.bestiary["lupacz"] = int(best0.get("lupacz", 0))   # zna go: dalej kieszeń z losowania (Trzoski i pusta wnęka poniżej)
+	zone.reset_to(PackedByteArray())
+	await _frames(0.1)
 	# G2: para Trzosków z kieszeni
 	zone.apply_dig(Vector2(cx, TOP + 22.0), Vector2(18.0, 14.0), 0.0, DigMats.Tool.BLAST)
 	zone.pocket = "trzoski"
@@ -2877,6 +2935,7 @@ func _wake_k3() -> void:
 	await _frames(0.1)
 	zone._plan_wake()
 	zone.wakes_on = false
+	Profile.bestiary = best0
 	player.hp = player.MAX_HP
 	_place_player(pp0)
 	level.reset_breakables()

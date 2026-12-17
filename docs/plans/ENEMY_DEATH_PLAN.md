@@ -1,5 +1,7 @@
 # Śmierć wrogów • ciężar i kontakt z podłożem
 
+**Plan zamknięty (16.12.2026).** D1–D9 wdrożone w 1.7.872 (#1044); punkt wyjścia 1.7.871 (#1042). Ten sam ragdoll kładzie powalonego gracza — `docs/plans/PLAYER_RAGDOLL_PLAN.md`. Bez osobnego odbioru zostały dwa punkty z końca D9: koszt wielu upadków naraz w tłumie i porównanie hosta z klientem.
+
 Punkt wyjścia to 1.7.871 (PR #1042, `fix/enemy-death-anim`). Zmiany dotyczą obrazu i lokalnego dźwięku. Serwer nadal decyduje o śmierci, uwolnieniu ofiary, łupie i kwasie. Stalker pozostaje nieśmiertelny. Zachować rozróżnienie zwłok interaktywnych i Mimika.
 
 ## Kolejność i kryteria odbioru
