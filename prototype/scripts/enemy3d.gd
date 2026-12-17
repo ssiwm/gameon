@@ -1461,6 +1461,9 @@ var _rag_edge := INF                       ## s od śmierci: tułów pierwszy ra
                                            ## inaczej napęd trzymałby go w powietrzu na wysokości pomostu
 var _ragdoll: Ragdoll
 var rag_space: Ragdoll.Space               ## wspólna przestrzeń zwłok widoku (view3d.gd): kafle mapy i inne ciała; null — bez tych kolizji
+var _rag_wait := false                     ## w chwili śmierci w przestrzeni zwłok zabrakło miejsca (Space.has_room): pada samym klipem,
+                                           ## a ragdoll dołącza w locie, gdy któreś ciało zastygnie (`_apply_ragdoll`)
+var _rag_t0 := 0.0                         ## s od śmierci: start ragdolla (później, jeśli czekał na miejsce) — od niego rośnie udział fizyki
 var _death_rest := false
 var _rest_at := INF                        ## s od śmierci: zwłoki zastygły (`_death_rest`) — od tej chwili liczy się leżenie (`_lie_t`)
 var corpse_hold := CORPSE_HOLD  ## Widok przedłuża leżenie tylko dla widocznych zwłok.
@@ -2581,17 +2584,14 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_clip = ""
 	_dead_from = _last_p.duplicate()
 	if kind != "corpse":
-		var kick := Vector3(_death_slide * 3.0 - signf(from_side) * 1.3, 0.32, _death_side * 0.54)
-		var soft: bool = _spec.has("deform")
-		_ragdoll = Ragdoll.new(kind, null if soft else _sk, kick, _model_h * _scale, null if soft else rag_space)
 		_rag_land = INF
 		_rag_edge = INF
 		_rag_drop_v = 0.0
-		_ragdoll.world_ok = _bdeath_frame == Transform3D.IDENTITY        # Łupacz w tunelu i na zboczu wykopu: kafle wykopu nie są ścianami
-		if not soft and not _ragdoll.valid():
-			_ragdoll = null
-		elif not soft and is_inside_tree():
-			_fit_ragdoll()
+		_ragdoll = null
+		# organizmy z deformacją mają dwa punkty bez kolizji — zawsze; pełne ciało tylko przy wolnym miejscu (tłum: Space.max_active)
+		_rag_wait = not _spec.has("deform") and rag_space != null and not rag_space.has_room()
+		if not _rag_wait:
+			_start_ragdoll(Vector3(_death_slide * 3.0 - signf(from_side) * 1.3, 0.32, _death_side * 0.54))
 	_death_rel = signf(from_side) * (1.0 if _face >= 0.0 else -1.0)
 	var dk: Dictionary = _spec.get("death", {})
 	_death_dir = float(dk.get("dir", -1.0))
@@ -2642,15 +2642,30 @@ func _capture_death_pose() -> void:
 		_death_rot.append(_sk.get_bone_pose_rotation(i))
 		_death_pos.append(_sk.get_bone_pose_position(i))
 
+## Ragdoll od tej chwili śmierci (`_rag_t0`): pchnięcie `kick` w układzie wroga, promienie ze skóry bieżącej pozy (`_fit_ragdoll`).
+func _start_ragdoll(kick: Vector3) -> void:
+	var soft: bool = _spec.has("deform")
+	_ragdoll = Ragdoll.new(kind, null if soft else _sk, kick, _model_h * _scale, null if soft else rag_space)
+	_rag_t0 = _dead_t
+	_ragdoll.world_ok = _bdeath_frame == Transform3D.IDENTITY        # Łupacz w tunelu i na zboczu wykopu: kafle wykopu nie są ścianami
+	if not soft and not _ragdoll.valid():
+		_ragdoll = null
+	elif not soft and is_inside_tree():
+		_fit_ragdoll()
+
 ## Pełny ragdoll na pozie upadku (enemy_ragdoll.gd): korekta tułowia na `_tilt`, kości łańcuchów, na końcu otoczka skóry na gruncie
 ## układu — na innych zwłokach albo pomoście tylko w górę. Napęd tułowia słabnie po kontakcie z gruntem (RAG_TORSO_K); Łupacz
 ## w kłębku trzyma pozę (kula jest sztywna).
 func _apply_ragdoll() -> void:
+	if _rag_wait and _sk != null and is_inside_tree() and rag_space != null and rag_space.has_room():
+		_rag_wait = false
+		_start_ragdoll(Vector3.ZERO)             # dołącza w locie: ruch niesie poza upadku, pchnięcie trafienia już minęło
 	if _ragdoll == null or not _ragdoll.valid() or _sk == null or not is_inside_tree():
 		return
 	_ragdoll.solid = not finished
 	var frame := _bdeath_frame if kind == "lupacz" else Transform3D.IDENTITY
-	var weight := smoothstep(0.0, 0.12, _dead_t)
+	var rag_t := _dead_t - _rag_t0               # udział fizyki rośnie od startu ragdolla — spóźniony nie przeskakuje z pozy klipu
+	var weight := smoothstep(0.0, 0.12, rag_t)
 	var torso_k := RAG_TORSO_K.x
 	var free := 0.0
 	var limb := 1.0
@@ -2666,7 +2681,7 @@ func _apply_ragdoll() -> void:
 		free = smoothstep(contact, contact + RAG_RELAX, _dead_t)
 		limb = 1.0 - smoothstep(contact + RAG_RELAX, contact + RAG_RELAX + RAG_FADE, _dead_t)
 		torso_k = lerpf(RAG_TORSO_K.x, RAG_TORSO_K.y, free) * limb
-	_ragdoll.apply(self, _sk, _tilt, frame, _pose_dt, weight, smoothstep(0.0, 0.08, _dead_t), _dead_t < _land_t, torso_k, free, limb, hold)
+	_ragdoll.apply(self, _sk, _tilt, frame, _pose_dt, weight, smoothstep(0.0, 0.08, rag_t), _dead_t < _land_t, torso_k, free, limb, hold)
 	if _ragdoll.supported:
 		_rag_land = minf(_rag_land, _dead_t)
 	if _ragdoll.over_drop:
@@ -2847,6 +2862,7 @@ func _fit_ragdoll() -> void:
 ## Powrót do życia (respawn / reset wroga).
 func revive() -> void:
 	_ragdoll = null
+	_rag_wait = false
 	_hr_x = Vector4.ZERO
 	_hr_v = Vector4.ZERO
 	_death_hanging = false

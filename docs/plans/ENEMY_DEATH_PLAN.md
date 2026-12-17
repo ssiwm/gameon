@@ -1,6 +1,6 @@
 # Śmierć wrogów • ciężar i kontakt z podłożem
 
-**Plan zamknięty (16.12.2026).** D1–D9 wdrożone w 1.7.872 (#1044); punkt wyjścia 1.7.871 (#1042). Ten sam ragdoll kładzie powalonego gracza — `docs/plans/PLAYER_RAGDOLL_PLAN.md`. Bez osobnego odbioru zostały dwa punkty z końca D9: koszt wielu upadków naraz w tłumie i porównanie hosta z klientem.
+**Plan zamknięty (16.12.2026).** D1–D9 wdrożone w 1.7.872 (#1044); punkt wyjścia 1.7.871 (#1042). Ten sam ragdoll kładzie powalonego gracza — `docs/plans/PLAYER_RAGDOLL_PLAN.md`. Bez osobnego odbioru zostało porównanie hosta z klientem. Koszt wielu upadków naraz w tłumie zmierzony i ograniczony w 1.7.884 — sekcja „Tłum” na końcu.
 
 Punkt wyjścia to 1.7.871 (PR #1042, `fix/enemy-death-anim`). Zmiany dotyczą obrazu i lokalnego dźwięku. Serwer nadal decyduje o śmierci, uwolnieniu ofiary, łupie i kwasie. Stalker pozostaje nieśmiertelny. Zachować rozróżnienie zwłok interaktywnych i Mimika.
 
@@ -109,3 +109,28 @@ Ograniczenia:
 - W tunelu i na zboczu wykopu Łupacz nie zderza się z kaflami (`world_ok`).
 
 Filmy z okna gry: `reports/ragdoll-d9/` (ściana, stos, przegląd gatunków; krawędź kładki w 1.2 po poprawce, także zwolniona). Do odbioru zostają: koszt wielu upadków naraz w tłumie oraz porównanie hosta i klienta.
+
+## Tłum — koszt wielu upadków naraz (1.7.884)
+
+Pomiar 17.12.2026: i9-11900KF, RTX 3080, Godot 4.7.2. Narzędzie `prototype/tools/bench_corpse_crowd.gd`: N wrogów co 0,6 m obok ściany, wybuch w środku tłumu zabija wszystkich w tej samej klatce, a ten sam tłum mierzymy żywy, z ragdollem i bez niego (sam klip śmierci). `--realtime` daje krok jak w grze (czas poprzedniej klatki), `--active=N` — limit ciał w ruchu. W grze: `--perf=8 --perfmobs=N --perfspan=6N --perfkill=4` na z1_m2; wiersz `[PERF-KILL]` liczy 3 s po wybuchu.
+
+Przed zmianą (build z edytora, `--realtime`): 1, 4, 8 i 12 ciał to 60, 50, 17 i 9 kl./s w upadku, średnio 1,0 / 1,55 / 3,97 / 6,74 podkroku na klatkę. Ragdoll kosztował ok. 2–3 ms na ciało i podkrok ponad sam klip. `die()` kosztował 4–7 ms na ciało w klatce wybuchu (budowa ragdolla i dopasowanie do skóry). Leżące zwłoki to ok. 0,04 ms, a ciała zastygały po 1,6–2,7 s. Tłum rozsunięty co 3 m (10× mniej styków między ciałami) kosztował tyle samo, więc piętrzenie nie jest przyczyną. Przyczyną była spirala podkroków: wolna klatka dawała następnej więcej podkroków (do `MAX_SUBSTEPS` = 8), a ta zwalniała jeszcze bardziej.
+
+Zmiana:
+- `MAX_SUBSTEPS` 8 → 2. Do 30 kl./s czas ragdolla biegnie równo; przy wolniejszej klatce ciało na chwilę zwalnia, zamiast dokładać pracy następnej klatce.
+- `Space.max_active` (view3d.gd MAX_ACTIVE_RAGDOLLS = 4) — najwięcej ciał w ruchu naraz; powalony gracz też się liczy. Wróg bez miejsca pada samym klipem i dołącza w locie, gdy któreś ciało zastygnie albo zniknie. Udział fizyki rośnie wtedy od zera, więc kości nie skaczą (`test_enemy_ragdoll.gd`). Ciało bez miejsca nie buduje ragdolla w klatce wybuchu, więc ta klatka ma najwyżej 4 dopasowania do skóry. Kolejność jest zgodna z kolejnością śmierci, nie z odległością od kamery.
+
+Po zmianie, build z edytora (`--realtime`): 1, 4, 8, 12 i 16 ciał to 60, 59, 51, 45 i 43 kl./s, 1,0–1,5 podkroku na klatkę. `die()` w klatce wybuchu to 13–15 ms przy 4–16 ciałach; wcześniej 17, 36 i 49 ms przy 4, 8 i 12 ciałach.
+
+Build release (eksport `tools/export_build.sh`). „Przed” to `main` f6a2b1a5 z tym samym `--perfkill`. Liczby to średnie kl./s przez 3 s po wybuchu, 2–3 przebiegi:
+
+| Wrogów | okno: przed → po | headless z widokiem 3D: przed → po | najdłuższa klatka w oknie: przed → po |
+|---|---|---|---|
+| 4 | 30–31 → 31–33 | 40–52 → 42–46 | 72–84 → 59–70 ms |
+| 8 | 22–23 → 27–29 | 28–37 → 42–50 | 146–167 → 105–115 ms |
+| 12 | 6–8 → 26–29 | 8–12 → 39–49 | 200–208 → 151–171 ms |
+
+Zostaje:
+- **Żywy tłum przy graczu.** Ściśnięty tłum jest drogi sam w sobie. Przed wybuchem gra miała w oknie 24–27, 17–19 i 12–15 kl./s przy 4, 8 i 12 wrogach. Przy 8 wrogach `enemies` w widoku zajmowało ok. 16 ms, a fizyka 2,6 kroku na klatkę. Po wybuchu tempo wraca do poziomu, który wyznacza reszta gry, nie ragdoll.
+- **Klatka wybuchu.** Nadal przycina: dopasowanie 4 ciał do skóry trwa ok. 13–15 ms w edytorze, a najdłuższa klatka w oknie release to 105–171 ms. Następny krok: dopasowanie liczone z góry dla rodzaju.
+- **Host i klient.** Porównanie wciąż do zrobienia.

@@ -3,7 +3,7 @@ extends SceneTree
 ## Pełny ragdoll zwłok (enemy_ragdoll.gd, ENEMY_DEATH_PLAN.md D8–D9): budowa ciała 14 gatunków bez Stalkera, fizyka tułowia i kończyn,
 ## ściana za plecami i przed twarzą (lita kolumna kafli — z kolizjami skóra zostaje przed licem, bez nich wchodzi w mur), stos
 ## dwóch zwłok, pomost od góry, upadek z krawędzi pomostu i stopnia, uśpienie i zastygnięcie, reset po `revive`, wirtualne kości
-## organizmów i koszt klatki.
+## organizmów i koszt klatki. Tłum: limit ciał w ruchu (`Space.max_active`) i spóźniony ragdoll dołączający w locie bez skoku kości.
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
 const PX := 1.8 / 22.0
@@ -184,6 +184,7 @@ func _run() -> void:
 	_pile()
 	_deck()
 	_edge()
+	_crowd_limit()
 	var space := Ragdoll.Space.new()
 	var e1 := _spawn("slepiec", 0.0, space)
 	e1.die(1.0)
@@ -195,6 +196,64 @@ func _run() -> void:
 	e1.free()
 	print("PASS ragdoll" if failures == 0 else "FAIL ragdoll %d" % failures)
 	root.get_node("Audio").quit_game(0 if failures == 0 else 1)
+
+## Kości szkieletu w świecie (do ciągłości pozy).
+func _bone_points(e: Enemy) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for b in e._sk.get_bone_count():
+		out.append(e._sk.global_transform * e._sk.get_bone_global_pose(b).origin)
+	return out
+
+static func _max_move(a: PackedVector3Array, b: PackedVector3Array) -> float:
+	var far := 0.0
+	for i in a.size():
+		far = maxf(far, a[i].distance_to(b[i]))
+	return far
+
+## Tłum (view3d.gd MAX_ACTIVE_RAGDOLLS): w klatce wybuchu pełne ciało dostają pierwsze upadki do limitu `Space.max_active`, następny pada
+## samym klipem i czeka. Ukryte zwłoki zwalniają miejsce od razu, a czekający dołącza w locie — udział fizyki rośnie od zera, więc kości nie
+## skaczą. Zastygłe ciała miejsca nie zajmują. Podkroki: do 30 kl./s czas ragdolla biegnie równo (Ragdoll.MAX_SUBSTEPS).
+func _crowd_limit() -> void:
+	check(Ragdoll.MAX_SUBSTEPS * Ragdoll.SUBSTEP >= 1.0 / 30.0 - 1e-6, "crowd: substeps keep real time at 30 fps")
+	var space := Ragdoll.Space.new()
+	space.max_active = 2
+	var a := _spawn("slepiec", -1.5, space)
+	var b := _spawn("trzosek", 0.0, space)
+	var c := _spawn("kaplan", 1.5, space)
+	a.die(1.0)
+	b.die(1.0)
+	c.die(-1.0)
+	check(a._ragdoll != null and b._ragdoll != null and space.active() == 2 and not space.has_room(), "crowd: first two falls get a ragdoll")
+	check(c._ragdoll == null and c._rag_wait, "crowd: third falls on its clip and waits")
+	var before := 0.0
+	var prev := _bone_points(c)
+	for f in 9:
+		for e: Enemy in [a, b, c]:
+			e.pose(DT, "death", false, Color.WHITE)
+		var now := _bone_points(c)
+		before = maxf(before, _max_move(prev, now))
+		prev = now
+	check(c._ragdoll == null, "crowd: still waiting while two bodies fall")
+	a.finished = true                     # widok ukrył zwłoki (poza zasięgiem kamery): ciało nie podpiera innych, miejsce wolne
+	var after := 0.0
+	for f in 9:
+		for e: Enemy in [b, c]:
+			e.pose(DT, "death", false, Color.WHITE)
+		var now := _bone_points(c)
+		after = maxf(after, _max_move(prev, now))
+		prev = now
+	print("crowd: kaplan joins at %.2f s, bone step before %.3f m, after %.3f m" % [c._rag_t0, before, after])
+	check(c._ragdoll != null and not c._rag_wait and c._rag_t0 > 0.1 and c._rag_t0 < c._settle_t(), "crowd: waiting body joins in flight")
+	check(after < maxf(before * 1.6, 0.04), "crowd: no bone jump when the ragdoll joins (%.3f vs %.3f m)" % [after, before])
+	for f in int(4.0 / DT):
+		for e: Enemy in [b, c]:
+			if not e._death_rest:
+				e.pose(DT, "death", false, Color.WHITE)
+		if b._death_rest and c._death_rest:
+			break
+	check(b._death_rest and c._death_rest and space.active() == 0 and space.has_room(), "crowd: rested bodies free their places")
+	for e: Enemy in [a, b, c]:
+		e.free()
 
 ## Ściana tuż za plecami i tuż przed twarzą: z przestrzenią zwłok skóra zostaje przed licem, bez niej ten sam upadek wchodzi w mur.
 func _walls() -> void:
