@@ -16,8 +16,15 @@ const DEBRIS_MASK := 1 | 16
 const MAX_DEBRIS := 140
 const DEBRIS_LIFE := 9.0
 const MAX_DECALS := 260
+## Szczątki ciał w jednej klatce (`gibs`): kawałek to ciało fizyki, model 3D i tween zanikania. Wybuch w tłumie kładzie wielu wrogów
+## naraz — 12 zabitych po 11 kawałków dokładało w release ok. 30–40 ms do klatki wybuchu (ENEMY_DEATH_PLAN.md, klatka wybuchu). Pierwsze ciała
+## w klatce rozrzucają pełną liczbę, po wyczerpaniu budżetu każde następne GIBS_CROWD; krew i plama zostają pełne.
+const GIBS_FRAME := 36
+const GIBS_CROWD := 2
 
 static var _debris: Array = []
+static var _gib_frame := -1
+static var _gib_used := 0
 static var _blob: Texture2D
 ## Widok 3D (view3d.gd) ustawia tu siebie: wybuchy cząsteczek (krew, iskry, kurz, dym) są wtedy odzwierciedlane jako cząsteczki 3D z głębią,
 ## a 2D-owa wersja jest ukrywana.
@@ -171,7 +178,7 @@ static func _track(b: Node) -> void:
 
 ## Szczątki wroga: kilka kawałków rozrzuconych od trafienia + krew na podłożu.
 static func gibs(parent: Node, pos: Vector2, color: Color, count: int, push := Vector2.ZERO) -> void:
-	count = maxi(1, int(round(float(count) * Settings.vfx_mult())))
+	count = gib_budget(maxi(1, int(round(float(count) * Settings.vfx_mult()))))
 	if Sprites.newitem:
 		_gibs_hd(parent, pos, color, count, push)
 		return
@@ -183,6 +190,16 @@ static func gibs(parent: Node, pos: Vector2, color: Color, count: int, push := V
 			func(b: RigidBody2D) -> void: splat(b.get_parent(), b.global_position, 2.5))
 	blood(parent, pos + Vector2(0, -6), Vector2.UP, 14)
 	splat(parent, pos, 6.0)
+
+## Ile z `want` kawałków ciała zmieści się w budżecie tej klatki (GIBS_FRAME); po jego wyczerpaniu GIBS_CROWD (nie więcej niż `want`).
+static func gib_budget(want: int) -> int:
+	var frame := Engine.get_process_frames()
+	if frame != _gib_frame:
+		_gib_frame = frame
+		_gib_used = 0
+	var n := clampi(GIBS_FRAME - _gib_used, mini(GIBS_CROWD, want), want)
+	_gib_used += n
+	return n
 
 ## Grafika HD szczątków: kawałki mięsa (nieregularne, z połyskiem), kości (z zgrubieniami na końcach) i wnętrzności (falujące, wilgotne).
 ## Kolor mięsa wynika z koloru stwora; kości są zawsze kościane, flaki różowo-czerwone (zmieszane z kolorem stwora).

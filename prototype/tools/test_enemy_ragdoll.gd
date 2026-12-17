@@ -185,6 +185,8 @@ func _run() -> void:
 	_deck()
 	_edge()
 	_crowd_limit()
+	await _start_limit()
+	_gib_budget()
 	var space := Ragdoll.Space.new()
 	var e1 := _spawn("slepiec", 0.0, space)
 	e1.die(1.0)
@@ -254,6 +256,55 @@ func _crowd_limit() -> void:
 	check(b._death_rest and c._death_rest and space.active() == 0 and space.has_room(), "crowd: rested bodies free their places")
 	for e: Enemy in [a, b, c]:
 		e.free()
+
+## Limit startów (view3d.gd MAX_RAGDOLL_STARTS): w klatce wybuchu pełne ciało dostają dwa pierwsze upadki, trzeci pada klipem
+## i dołącza w następnej klatce silnika z pchnięciem trafienia (enemy3d.gd RAG_KICK_LATE), bez skoku kości.
+func _start_limit() -> void:
+	var space := Ragdoll.Space.new()
+	space.max_starts = 2
+	var a := _spawn("slepiec", -1.5, space)
+	var b := _spawn("trzosek", 0.0, space)
+	var c := _spawn("kaplan", 1.5, space)
+	await process_frame                    # nowa klatka silnika: starty liczone od zera
+	a.die(1.0)
+	b.die(1.0)
+	c.die(-1.0)
+	check(a._ragdoll != null and b._ragdoll != null and space.starts() == 2 and not space.has_room(), "starts: first two falls start a ragdoll this frame")
+	check(c._ragdoll == null and c._rag_wait and c._rag_kick != Vector3.ZERO, "starts: third falls on its clip and keeps the hit kick")
+	var prev := _bone_points(c)
+	for e: Enemy in [a, b, c]:
+		e.pose(DT, "death", false, Color.WHITE)
+	var before := _max_move(prev, _bone_points(c))
+	prev = _bone_points(c)
+	check(c._ragdoll == null, "starts: no third start in the same frame")
+	await process_frame
+	for e: Enemy in [a, b, c]:
+		e.pose(DT, "death", false, Color.WHITE)
+	var after := _max_move(prev, _bone_points(c))
+	print("starts: kaplan starts at %.3f s, bone step before %.3f m, after %.3f m" % [c._rag_t0, before, after])
+	check(c._ragdoll != null and not c._rag_wait and space.starts() == 1, "starts: third starts in the next frame")
+	check(c._ragdoll != null and c._ragdoll.impulse == c._rag_kick and c._rag_t0 <= Enemy.RAG_KICK_LATE, "starts: late start keeps the hit kick")
+	check(after < maxf(before * 1.6, 0.04), "starts: no bone jump at the late start (%.3f vs %.3f m)" % [after, before])
+	for e: Enemy in [a, b, c]:
+		e.free()
+
+## Szczątki ciał w jednej klatce (vfx.gd `gib_budget`): pierwsze ciała pełna liczba do GIBS_FRAME, potem po GIBS_CROWD, w następnej
+## klatce znów pełna. vfx.gd wczytany w biegu — `preload` w skrypcie -s kompiluje go przed autoloadami (Settings).
+func _gib_budget() -> void:
+	var vfx := load("res://scripts/vfx.gd") as GDScript
+	var consts := vfx.get_script_constant_map()
+	var budget: int = consts["GIBS_FRAME"]
+	var crowd: int = consts["GIBS_CROWD"]
+	var got: Array[int] = []
+	var total := 0
+	for i in 12:
+		var n := int(vfx.call("gib_budget", 11))
+		got.append(n)
+		total += n
+	print("gibs: 12 deaths in one frame -> %s (%d instead of %d)" % [str(got), total, 12 * 11])
+	check(got[0] == 11 and got[1] == 11 and got[2] == 11, "gibs: first deaths in a frame get all pieces")
+	check(got.back() == crowd and total <= budget + 12 * crowd, "gibs: crowd deaths past the frame budget get %d pieces" % crowd)
+	check(int(vfx.call("gib_budget", 1)) == 1, "gibs: never more than asked")
 
 ## Ściana tuż za plecami i tuż przed twarzą: z przestrzenią zwłok skóra zostaje przed licem, bez niej ten sam upadek wchodzi w mur.
 func _walls() -> void:

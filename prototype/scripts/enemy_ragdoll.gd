@@ -69,10 +69,24 @@ class Space extends RefCounted:
 	var cells := Callable()            ## (c, r) → 1 bryła, ułamek 0…1 pomost tej grubości pod wierzchem kafla, 0 powietrze (level.gd `cell_shape`)
 	var plane := Transform3D.IDENTITY  ## świat 3D → płaszczyzna gry w metrach (x = px · PX, y = −px · PX)
 	var max_active := 0                ## najwięcej ciał w ruchu naraz (`has_room`); 0 — bez limitu. view3d.gd: MAX_ACTIVE_RAGDOLLS
+	var max_starts := 0                ## najwięcej nowych ciał w jednej klatce silnika (`has_room`); 0 — bez limitu. view3d.gd: MAX_RAGDOLL_STARTS
 	var _bodies: Array[WeakRef] = []
+	var _start_frame := -1
+	var _starts := 0
 
+	## Nowe ciało (zwłoki albo powalony gracz) liczy się też do startów tej klatki (`starts`).
 	func join(body: RefCounted) -> void:
 		_bodies.append(weakref(body))
+		var now := Engine.get_process_frames()
+		if now != _start_frame:
+			_start_frame = now
+			_starts = 0
+		_starts += 1
+
+	## Ciała dołączone w tej klatce silnika. Start to budowa ragdolla i dopasowanie do skóry (ok. 3 ms na ciało w release) — wybuch
+	## w tłumie kładzie kilku wrogów w jednej klatce, a z limitem startów reszta dołącza w następnych (enemy3d.gd `_rag_wait`).
+	func starts() -> int:
+		return _starts if Engine.get_process_frames() == _start_frame else 0
 
 	## Ciała w ruchu: widoczne, nieuśpione i liczone w tej albo poprzedniej klatce silnika (świeżo utworzone też). Zastygłe zwłoki,
 	## ukryte i te poza kadrem, których szkielet nie jest liczony, miejsca nie zajmują.
@@ -91,9 +105,10 @@ class Space extends RefCounted:
 		return count
 
 	## Miejsce na kolejne ciało w ruchu. Koszt ragdolla rośnie z liczbą ciał (ok. 2–3 ms na ciało i podkrok w buildzie z edytora),
-	## więc w tłumie wróg bez miejsca pada samym klipem i dołącza, gdy któreś ciało zastygnie (enemy3d.gd `_rag_wait`).
+	## więc w tłumie wróg bez miejsca pada samym klipem i dołącza, gdy któreś ciało zastygnie (enemy3d.gd `_rag_wait`). Po `max_starts`
+	## nowych ciałach w tej klatce miejsca też nie ma — do następnej.
 	func has_room() -> bool:
-		return max_active <= 0 or active() < max_active
+		return (max_starts <= 0 or starts() < max_starts) and (max_active <= 0 or active() < max_active)
 
 	## Inne ciała z pudłem (płaszczyzna gry, m) nachodzącym na `box`.
 	func near(body: RefCounted, box: AABB) -> Array:

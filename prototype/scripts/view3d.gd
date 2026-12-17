@@ -253,6 +253,9 @@ const EnemyRagdoll := preload("res://scripts/enemy_ragdoll.gd")
 ## Granat w grupie 8 wrogów z pełnym ragdollem każdego ciała to 17 kl./s przez ok. 2 s (bench_corpse_crowd.gd --realtime, build z edytora);
 ## nadmiarowe ciała padają samym klipem śmierci i dołączają w locie, gdy któreś zastygnie.
 const MAX_ACTIVE_RAGDOLLS := 4
+## Najwięcej nowych ragdolli w jednej klatce (`Space.max_starts`): start to budowa i dopasowanie do skóry, ok. 3 ms na ciało w release.
+## Wybuch kładący kilku wrogów naraz rozkłada starty na kolejne klatki — reszta pada klipem i dołącza w następnej z pchnięciem trafienia.
+const MAX_RAGDOLL_STARTS := 2
 var _rag_space: EnemyRagdoll.Space     ## zwłoki 3D: kafle mapy (ściany, pomosty) i ciała do wzajemnych kolizji (`_corpse_space`)
 var _estate := {}                        ## id węzła wroga 2D → stan do wykrywania zdarzeń (żyje, błysk trafienia, zapowiedź ataku)
 var _fog_dens := 1.0                     ## gęstość bryły mgły względem bazowej (`_sync_weather`): MGŁA podnosi ją do ok. 10×
@@ -2088,6 +2091,7 @@ func _corpse_space() -> EnemyRagdoll.Space:
 	if _rag_space == null:
 		_rag_space = EnemyRagdoll.Space.new()
 		_rag_space.max_active = MAX_ACTIVE_RAGDOLLS
+		_rag_space.max_starts = MAX_RAGDOLL_STARTS
 	if not _rag_space.cells.is_valid() and is_instance_valid(_level) and _level.has_method("cell_shape"):
 		_rag_space.cells = Callable(_level, "cell_shape")
 	if _world != null and _world.is_inside_tree():
@@ -10649,8 +10653,12 @@ func _item_ready(name: String) -> bool:
 	return ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS
 
 ## Modele wczytywać od razu (w tej klatce): pod planszą wczytywania albo tam, gdzie planszy nie ma (zrzuty, pomiary, nagrania).
+## W oknie pomiaru --perf (`perf_live`) jak w grze — w tle: łup z wybuchu w tłumie (--perfkill) wczytywany w wątku gry dokładał
+## do klatki wybuchu 4–40 ms, których w grze nie ma.
 func _load_now() -> bool:
-	return not curtain_enabled or curtain_up()
+	return curtain_up() or (not curtain_enabled and not perf_live)
+
+static var perf_live := false              ## dev (main.gd `_perf_run`): trwa okno pomiaru — nowe modele przedmiotów wczytują się w tle
 
 ## Egzemplarz modelu przedmiotu na warstwie świata; `glow` > 0 dodaje słabą emisję z koloru (przedmioty widoczne w ciemności).
 func _item_model(name: String, glow := 0.0) -> Node3D:

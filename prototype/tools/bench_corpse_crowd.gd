@@ -8,10 +8,13 @@ extends SceneTree
 ## `delta` klatki, a ragdoll dzieli go na podkroki po 1/60 s, najwyżej MAX_SUBSTEPS): pokazuje, czy wolna klatka nie spowalnia następnych.
 ## `--active=N`: najwięcej ciał w ruchu naraz (`Space.max_active`, domyślnie jak w grze view3d.gd MAX_ACTIVE_RAGDOLLS; 0 — bez limitu):
 ## nadmiarowe ciała padają samym klipem i dołączają w locie, gdy któreś zastygnie.
+## `--starts=N`: najwięcej nowych ragdolli w jednej klatce (`Space.max_starts`, domyślnie view3d.gd MAX_RAGDOLL_STARTS; 0 — bez limitu):
+## reszta zabitych w wybuchu dołącza w następnych klatkach.
 ## `pose` — wywołania `pose()` całego tłumu; `klatka` — cała klatka silnika od początku do początku (z aktualizacją szkieletów
-## i sprężyn); `die` — same wywołania `die()` w klatce wybuchu (budowa ragdolla i dopasowanie do skóry).
+## i sprężyn); `die` — same wywołania `die()` w klatce wybuchu (budowa ragdolla i dopasowanie do skóry); `klatka wybuchu` — `die()`
+## i pierwsza `pose()` tłumu po nim, `następne` — `pose()` dwóch kolejnych klatek (tam startują ragdolle ponad limit startów).
 ## godot --headless --path prototype -s tools/bench_corpse_crowd.gd [-- --counts=4,8,12,16 --fps=60,30 --runs=3 --gap=0.6
-##     --kinds=slepiec,trzosek --realtime --active=4 --out=WYNIK.json]
+##     --kinds=slepiec,trzosek --realtime --active=4 --starts=2 --out=WYNIK.json]
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
 const PX := 1.8 / 22.0
@@ -34,6 +37,7 @@ var kinds: Array = MIX
 var output := ""
 var realtime := false
 var active := -1
+var starts := -1
 
 ## Mapa: grunt w wierszach ≥ 0 (wierzch y = 0), lita kolumna od `wall_c` w prawo.
 class Grid:
@@ -68,9 +72,13 @@ func _initialize() -> void:
 			realtime = true
 		elif arg.begins_with("--active="):
 			active = clampi(arg.substr(9).to_int(), 0, 48)
+		elif arg.begins_with("--starts="):
+			starts = clampi(arg.substr(9).to_int(), 0, 48)
 	if active < 0:
 		# view3d.gd wczytany dopiero teraz: `preload` w skrypcie -s kompiluje go przed rejestracją autoloadów
 		active = int((load("res://scripts/view3d.gd") as Script).get_script_constant_map().get("MAX_ACTIVE_RAGDOLLS", 0))
+	if starts < 0:
+		starts = int((load("res://scripts/view3d.gd") as Script).get_script_constant_map().get("MAX_RAGDOLL_STARTS", 0))
 	Engine.max_fps = 0
 	call_deferred("_run")
 
@@ -78,6 +86,7 @@ func _run() -> void:
 	print("[CROWD] CPU: %s, %d wątków, Godot %s" % [OS.get_processor_name(), OS.get_processor_count(), Engine.get_version_info()["string"]])
 	print("[CROWD] skład: %s, odstęp %.2f m, %d przebiegi na wariant%s" % [", ".join(PackedStringArray(kinds)), gap, runs,
 			", krok = czas poprzedniej klatki (--realtime)" if realtime else ""])
+	print("[CROWD] nowych ciał na klatkę: %s" % (str(starts) if starts > 0 else "bez limitu"))
 	print("[CROWD] ciał w ruchu naraz: %s, podkroków na klatkę najwyżej %d, build %s" % [str(active) if active > 0 else "bez limitu",
 			Ragdoll.MAX_SUBSTEPS, "debug" if OS.is_debug_build() else "release"])
 	var results := []
@@ -116,6 +125,7 @@ func _space(n: int) -> Ragdoll.Space:
 	grid.wall_c = ceili((0.5 * (n - 1) * gap + WALL_GAP) / TILE_M)
 	var space := Ragdoll.Space.new()
 	space.set("max_active", active)          # set/get: narzędzie działa też na kodzie sprzed limitu (porównanie buildów)
+	space.set("max_starts", starts)
 	space.cells = Callable(grid, "shape")
 	space.set_meta("grid", grid)           # Callable nie trzyma obiektu RefCounted
 	return space
@@ -264,7 +274,14 @@ func _summary(n: int, fps: int, per_run: Array) -> Dictionary:
 	var contacts: Array[float] = []
 	var at_die: Array[float] = []
 	var total: Array[float] = []
+	var blast: Array[float] = []
+	var next1: Array[float] = []
+	var next2: Array[float] = []
 	for run: Dictionary in per_run:
+		var fall: Array = run["fall"]
+		blast.append(float(run["die_ms"]) + (float(fall[0][0]) if fall.size() > 0 else 0.0))
+		next1.append(float(fall[1][0]) if fall.size() > 1 else 0.0)
+		next2.append(float(fall[2][0]) if fall.size() > 2 else 0.0)
 		at_die.append(float(run["rag_at_die"]))
 		total.append(float(run["rag_total"]))
 		dies.append(float(run["die_ms"]))
@@ -273,6 +290,7 @@ func _summary(n: int, fps: int, per_run: Array) -> Dictionary:
 		contacts.append(float(run["body_contacts"]))
 		all_ok = all_ok and bool(run["all_rested"])
 	row["die_ms"] = {"mean": _median(dies), "max": _pct(dies, 1.0)}
+	row["blast_ms"] = {"mean": _median(blast), "max": _pct(blast, 1.0), "next": [_median(next1), _median(next2)]}
 	for phase in ["fall", "plain"]:
 		var rates: Array[float] = []
 		var steps: Array[float] = []
@@ -303,8 +321,9 @@ func _print_row(r: Dictionary) -> void:
 	var s: Dictionary = r["rest_pose"]
 	var ff: Dictionary = r["fall_frame"]
 	var pf: Dictionary = r["plain_frame"]
-	print("[CROWD] n=%2d %d kl./s | żywi pose %.2f ms | wybuch die() %.2f ms (max %.2f) | upadek pose %.2f ms (p95 %.2f, max %.2f), bez ragdolla %.2f (p95 %.2f) → narzut %.2f ms, %.3f ms/ciało | klatka %.2f vs %.2f ms (max %.2f) | zastygnięcie %.2f–%.2f s%s, styki ciał %d | ragdoll %d od razu, %d razem | leżenie pose %.3f ms%s" % [
-		n, r["fps"], a["mean"], r["die_ms"]["mean"], r["die_ms"]["max"], f["mean"], f["p95"], f["max"], p["mean"], p["p95"],
+	print("[CROWD] n=%2d %d kl./s | żywi pose %.2f ms | wybuch die() %.2f ms (max %.2f), klatka wybuchu %.2f ms (max %.2f), następne %.2f, %.2f | upadek pose %.2f ms (p95 %.2f, max %.2f), bez ragdolla %.2f (p95 %.2f) → narzut %.2f ms, %.3f ms/ciało | klatka %.2f vs %.2f ms (max %.2f) | zastygnięcie %.2f–%.2f s%s, styki ciał %d | ragdoll %d od razu, %d razem | leżenie pose %.3f ms%s" % [
+		n, r["fps"], a["mean"], r["die_ms"]["mean"], r["die_ms"]["max"], r["blast_ms"]["mean"], r["blast_ms"]["max"], r["blast_ms"]["next"][0],
+		r["blast_ms"]["next"][1], f["mean"], f["p95"], f["max"], p["mean"], p["p95"],
 		f["mean"] - p["mean"], (f["mean"] - p["mean"]) / n, ff["mean"], pf["mean"], ff["max"],
 		r["first_rest_t"], r["rest_t"], "" if r["all_rested"] else " (nie wszystkie)", int(r["body_contacts"]), int(r["rag_at_die"]), int(r["rag_total"]), s["mean"],
 		" | w upadku %.0f kl./s (bez ragdolla %.0f), podkroki %.2f" % [r["fall_fps"], r["plain_fps"], r["fall_steps"]] if realtime else ""])
