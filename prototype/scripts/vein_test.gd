@@ -190,7 +190,7 @@ func _stalker_hold() -> void:
 	var lvl0 := NoiseMgr.level
 	NoiseMgr.level = 95.0
 	await get_tree().create_timer(0.4).timeout
-	check("hałas 95 w walce przed fazą 3 nie budzi Stalkera", not bool(stalker.awake))
+	check("hałas 95 w walce przed fazą 3 nie budzi Stalkera ani alarmu", not bool(stalker.awake) and not NoiseMgr.hunting() and not Msg.has("hud.noise.awake"))
 	stalker.awake = true                          # obudzony wcześniej (np. przed wejściem do hali)
 	stalker.global_position = level.vein_entry(0) + Vector2(-200, 0)
 	await _ticks(3)

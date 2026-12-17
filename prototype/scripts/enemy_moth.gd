@@ -211,6 +211,9 @@ func _set_mode(m: int) -> void:
 		e._sp = SP_CLING if m == Mode.CLING else (SP_DIVE if m == Mode.WIND or m == Mode.DIVE else 0)
 
 func _moth_tick(delta: float) -> void:
+	# Ćma reaguje na światło zamiast _check_wake. Bez potwierdzenia pierwszy hałas
+	# na mapie wyłączał rzadsze tykanie wszystkich dalekich śpiących rojów do końca misji.
+	e._seen_serial = NoiseMgr.noise_serial
 	t_moth += delta
 	_mode_t += delta
 	var lt := _light(delta)

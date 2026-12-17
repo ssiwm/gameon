@@ -127,6 +127,11 @@ godot --headless --path prototype -s tools/test_window_fit.gd  # okno na ekranac
 godot --headless --path prototype -- --uifittest  # menu pauzy (ustawienia, kodeks z archiwum taśm…
 godot --headless --path prototype -- --host --rangetest --autoquit=60  # strzelnica FPP
 godot --headless --path prototype -- --host --port=8952 --workshoptest --autoquit=90  # warsztat i karty stanowisk, w tym czytelność kart (STATION_UX_PLAN.md S0), gramatyka klawiszy (S1), `cue` / wydatki drużyny (S2) i porządki kart (S3)
+# U1/U4. Uruchom hosta i klienta w dwóch terminalach z korzenia repo, drugi po starcie hosta.
+godot --headless --path prototype -s tools/test_hunt_net.gd -- --host --mission=z1_m1 --nobot --port=19886 --autoquit=90
+godot --headless --path prototype -s tools/test_hunt_net.gd -- --join=127.0.0.1 --mission=z1_m1 --nobot --port=19886 --autoquit=90
+# Oba procesy [HUNT-NET] PASS. Sprawdza hałas przed celem, alarm, Q klienta, jeden ratunek, pamięć miejsca i odwrót.
+python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik Gate 0
 godot --headless --path prototype -s tools/test_input_bindings.gd  # wiązania klawiszy, konteksty, zamiany, menu pada stanowisk (S1), nazwy View / Menu (S3)
 prototype/tools/test_weapons.sh  # bronie + sieć (~3 min); audyt pocisków (WEAPONS.md §39): strzał z bliska, cień serwera i kopia od lufy, cel rakiety, przelot, tłumik, toczenie granatu
 prototype/tools/test_cabinets.sh  # gabloty; karty prognozy i odprawy chowają się w oględzinach gabloty

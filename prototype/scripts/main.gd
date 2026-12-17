@@ -4515,6 +4515,13 @@ func _leech_test() -> void:
 	var lc: Node2D = get_tree().get_first_node_in_group("boss")
 	check.call("start: mapa B1, cel boss, Pijawka śpi (stan %d), basen %.0f–%.0f px" % [lc.state, lc.pool_x0, lc.pool_x1],
 		level.map_id == "z1_b1" and mission.kind == "boss" and lc != null and lc.state == lc.State.DORMANT and lc.pool_x1 > lc.pool_x0)
+	NoiseMgr.script_spike(75.0, p.global_position)
+	NoiseMgr.use_overcharge(p.global_position, p)
+	await get_tree().create_timer(0.35).timeout
+	check.call("B1: sam hałas i Q nie ogłaszają pościgu ani przyjęcia wabika",
+		$UI/HUD._noise_state.text != "HUNTED" and not Msg.has("hud.lured") and not Msg.has("hud.noise.lured")
+		and not mission.stalker_woke and int(mission._stat(p)["lures"]) == 0)
+	NoiseMgr.reset_mission()
 	var surf: float = lc.surf_y
 	# stoimy daleko od basenu, więc walka rusza dopiero po czasie / zbliżeniu — wymuszamy start
 	mission._start_boss()
@@ -4991,9 +4998,11 @@ func _pass_test() -> void:
 	shout.call(70.0)
 	await get_tree().create_timer(0.4).timeout
 	check.call("Uwaga 70 (próg 80): nie wychodzi", not st.awake)
+	check.call("70% bez pościgu i bez utraty Ducha", $UI/HUD._noise_state.text != "HUNTED" and not mission.stalker_woke)
 	shout.call(92.0)
 	await get_tree().create_timer(0.4).timeout
 	check.call("Uwaga 92 przed pierwszym nieśmiertelnikiem: nie wychodzi", not st.awake)
+	check.call("92% przed celem bez fałszywego alarmu", not Msg.has("hud.noise.awake") and not mission.stalker_woke)
 	mission.on_tag_taken(p, p.global_position)                    # pierwszy nieśmiertelnik (after_goal = 1)
 	NoiseMgr.level = 50.0
 	await get_tree().create_timer(0.3).timeout
@@ -5003,6 +5012,7 @@ func _pass_test() -> void:
 	var dy: float = st.global_position.y - p.global_position.y
 	check.call("Uwaga 92: wychodzi za plecami drużyny, poza kadrem (dx %.0f, dy %.0f)" % [dx, dy],
 		st.awake and st.visible and int(st.pass_state) == HUNT and dx <= -380.0 and dx >= -640.0 and absf(dy) <= 96.0)
+	check.call("po wejściu jest pościg i utrata Ducha", $UI/HUD._noise_state.text == "HUNTED" and mission.stalker_woke)
 	var d0: float = st.global_position.distance_to(p.global_position)
 	for i in 4:
 		shout.call(92.0)
@@ -5011,6 +5021,7 @@ func _pass_test() -> void:
 	check.call("idzie na hałas (%.0f → %.0f px)" % [d0, d1], d1 < d0 - 60.0)
 	st._pass_t = 0.05
 	await get_tree().create_timer(0.3).timeout
+	check.call("odwrót kończy alarm mimo hałasu", $UI/HUD._noise_state.text != "HUNTED")
 	check.call("po czasie polowania wycofuje się tam, skąd wyszedł", int(st.pass_state) == LEAVE and st.target_pos == st._pass_from)
 	st._pass_t = 0.05
 	await get_tree().create_timer(0.3).timeout
@@ -5327,7 +5338,7 @@ func _gen_test() -> void:
 	if alcove.size() > 0:
 		sealed = level.nav.get_id_path(start_id, level.nav.get_closest_point(alcove[0])).is_empty()
 	var wall_node := level.get_node_or_null("BrickWall1")
-	check.call("zamurowane przejście: ściana + skrytka za nią (%d × złom), nawigacja jej nie widzi (szczelna: %s)" % [alcove.size(), str(sealed)], wall_node != null and alcove.size() == 2 and sealed and level.walls_total() == 5)      # zamurowanie, kratka wentylacji, deski w szybie (D2), pusty otwór na barykadę (D2b) i strefa zawału (D3)
+	check.call("zamurowane przejście: ściana + skrytka za nią (%d × złom), nawigacja jej nie widzi (szczelna: %s)" % [alcove.size(), str(sealed)], wall_node != null and alcove.size() == 2 and sealed and level.walls_total() == 10)      # 5 przegród z mapy (q, +, :, 2 × %) i 5 drzwi DOORS
 	level.break_wall("BrickWall1")
 	await get_tree().create_timer(0.3).timeout
 	var open_id: int = level.nav.get_closest_point(alcove[0]) if alcove.size() > 0 else -1
@@ -5455,7 +5466,7 @@ func _gen_test() -> void:
 	var wk_node: Node2D = get_tree().get_first_node_in_group("workshop")
 	var wmodels: Array = wk_node.get("station_props")
 	check.call("ława: modele 3D stanowiska %s (art/items3d)" % str(wmodels.map(func(e: Array) -> String: return String(e[0]))),
-		wmodels.size() == 2 and wmodels.all(func(e: Array) -> bool: return ResourceLoader.exists("res://art/items3d/%s.glb" % String(e[0]))))
+		wmodels.map(func(e: Array) -> String: return String(e[0])) == ["gunsmith_bench", "bench_vice", "tool_pegboard", "scrap_bin"] and wmodels.all(func(e: Array) -> bool: return ResourceLoader.exists("res://art/items3d/%s.glb" % String(e[0]))))
 	p.global_position = wk_node.global_position + Vector2(0, -2)
 	p.velocity = Vector2.ZERO
 	await get_tree().create_timer(0.5).timeout
@@ -5472,8 +5483,10 @@ func _gen_test() -> void:
 	wui._input(tab_ev)
 	var bench_tab1: int = wui._page
 	wui._input(tab_ev)
-	check.call("ława (1.7.349): zakładki %s, Tab ARMS → SUPPLIES → ARMS (%d, %d)" % [str(bench_tabs), bench_tab1, wui._page],
-		bench_tabs == ["ARMS", "SUPPLIES"] and bench_tab1 == 1 and wui._page == 0)
+	var bench_tab2: int = wui._page
+	wui._input(tab_ev)
+	check.call("ława: zakładki %s, Tab ARMS → SUPPLIES → DEVELOPMENT → ARMS (%d, %d, %d)" % [str(bench_tabs), bench_tab1, bench_tab2, wui._page],
+		bench_tabs == ["ARMS", "SUPPLIES", "DEVELOPMENT"] and bench_tab1 == 1 and bench_tab2 == 4 and wui._page == 0)
 	wui.close()
 	# szafki osobiste (WORKSHOP_PLAN.md W1): znacznik „p" w świetlicy, [E] otwiera panel z zakładkami PERKS i LOOK
 	var lockers := get_tree().get_nodes_in_group("locker_station")
@@ -5558,7 +5571,7 @@ func _gen_test() -> void:
 	var tab_wrapped: bool = tab_to_look and wui._page == 2              # 3 → 2 (szafki mają tylko PERKS i LOOK)
 	var pm_node: Node = $UI.get_node("PauseMenu")
 	check.call("zakładka PERKS: %d kafli, załóż → %s, zdejmij → %s, perk L6 przy L4 zablokowany → %s, Tab przechodzi PERKS → LOOK → PERKS → %s; menu pauzy ma %d kart, kodeks %d perków" % [perk_tiles_n, str(perk_on), str(perk_off), str(perk_locked), str(tab_wrapped), pm_node._pages.size(), Codex.perks().size()],
-		perk_tiles_n == 8 and perk_on and perk_off and perk_locked and tab_wrapped and pm_node._pages.size() == 6 and Codex.perks().size() == 8)
+		perk_tiles_n == 8 and perk_on and perk_off and perk_locked and tab_wrapped and pm_node._pages.size() == 7 and Codex.perks().size() == 8)
 	Profile.reset_for_test()
 	wui.close()
 	check.call("panel warsztatu: otwiera się przy ławie, 12 kafli, kliknięcie kafla wybiera broń (sel %d), mysz widoczna; po zamknięciu zamknięty" % wui._sel, opened_ok and not wui.is_open())

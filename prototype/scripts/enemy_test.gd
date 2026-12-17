@@ -244,10 +244,12 @@ func _test_moth_swarm() -> void:
 	player.aim_dir = Vector2.RIGHT
 	var wall := _block(Vector2(x0 + 100.0, y - 40.0), Vector2(24.0, 400.0))
 	var hidden := _spawn("cma", Vector2(x0 + 200.0, y - 20.0))
+	NoiseMgr.add_noise(1.0, player.global_position)
 	player.flashlight = true
 	for i in 6:
 		await get_tree().physics_frame
 	check("ćma: latarka za ścianą jej nie budzi", not hidden.active)
+	check("ćma: po hałasie może wrócić do rzadszego tiku", hidden._seen_serial == NoiseMgr.noise_serial)
 	player.flashlight = false
 	hidden.queue_free()
 	wall.queue_free()

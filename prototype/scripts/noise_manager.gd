@@ -11,7 +11,10 @@ signal level_changed(level: float, awake: bool)
 signal overcharge_used(charges: int)
 signal overcharge_stale                  ## wabik użyty drugi raz w tym samym miejscu — „przestaje działać"
 signal flares_changed(n: int)
-signal lure_used(by: Node)                  ## serwer: udane Q (nie „zwietrzałe”); `by` = gracz, który je użył (mission.gd: wyróżnienie BAIT)
+signal lure_started
+signal lure_confirmed(by: Node)
+signal interrupted(actor: String, saved: bool)
+signal lure_used(by: Node)                  ## serwer: świeże Q może przerwać zamach, BAIT dopiero po lure_confirmed
 signal lured(lock: float)                   ## każdy peer: Stalker przytrzymany na wabiku przez `lock` s (0 = przytrzymanie przerwane)
 signal lure_broken_by_light                  ## każdy peer: Stalker dostrzegł światło w trakcie przytrzymania
 signal noise_added(amount: float, pos: Vector2, tag: String)   ## serwer: każde zdarzenie hałasu po mnożnikach (mission.gd: hałas graczy)
@@ -80,7 +83,7 @@ var last_tremor_strength := 0.0
 var last_tremor_tag := ""
 var tremor_serial := 0
 var _tremor_frame := -1
-var stalker_awake := false
+var stalker_awake := false           ## stan progów hałasu, rzeczywisty pościg zwraca hunting()
 ## Serwer: walka w hali Żyły przed fazą 3 (`VEIN_PLAN.md` §12) — hałas nie budzi Stalkera, a obudzony wcześniej wraca do legowiska.
 ## Ustawia mission.gd przy starcie walki, zdejmuje krzyk fazy 3, śmierć Żyły i każdy restart (`reset_mission`).
 var stalker_hold := false
@@ -102,6 +105,9 @@ var last_overcharge_pos := Vector2.ZERO
 ## i przez `lure_left` s nie zawraca go nowy hałas — tylko snop latarki (`break_lure`) albo kolejne Q. Serwer rozstrzyga, klienci dostają
 ## odliczanie w `_lure_rpc` i liczą je sami (HUD).
 const LURE_LOCK := 15.0
+var last_q_actor := ""
+var lure_taken := false
+var _lure_by: Node
 var lure_left := 0.0
 var lure_pos := Vector2.ZERO
 
@@ -152,7 +158,7 @@ func add_noise(amount: float, pos: Vector2, tag := "") -> void:
 	if is_server():
 		_apply(amount, pos, true, tag)
 		if has_network():
-			_push.rpc(level, last_noise_pos, stalker_awake, overcharge_charges)
+			_push.rpc(level, last_noise_pos, stalker_awake, overcharge_charges, stalker_hold)
 	else:
 		_report.rpc_id(1, amount, pos, tag)
 
@@ -181,6 +187,58 @@ func _apply_tremor(strength: float, pos: Vector2, tag: String) -> void:
 	tremor_serial += 1
 	tremor_added.emit(strength, pos, tag)
 
+func hunting() -> bool:
+	var st := get_tree().get_first_node_in_group("stalker")
+	return st != null and not st.is_queued_for_deletion() and st.hunting()
+
+func stale_at(pos: Vector2) -> bool:
+	var now := Time.get_ticks_msec() / 1000.0
+	for v: Vector3 in _q_log:
+		if now - v.z < Q_MEMORY and Vector2(v.x, v.y).distance_squared_to(pos) < Q_RADIUS * Q_RADIUS:
+			return true
+	return false
+
+## Klient zna miejsca drużyny do ostrzeżenia, serwer sprawdza ponownie przy użyciu.
+@rpc("authority", "call_remote", "reliable")
+func _remember_q(pos: Vector2, actor: String) -> void:
+	last_q_actor = actor
+	_q_log.append(Vector3(pos.x, pos.y, Time.get_ticks_msec() / 1000.0))
+	if _q_log.size() > 6:
+		_q_log.pop_front()
+
+func _actor(by: Node) -> String:
+	return ("bot" if by.is_bot else "human") if is_instance_valid(by) else "unknown"
+
+func confirm_lure() -> void:
+	if not is_server() or lure_taken or lure_left <= 0.0:
+		return
+	var by: Node = _lure_by if is_instance_valid(_lure_by) else null
+	lure_confirmed.emit(by)
+	SessionLog.event("stalker", {"what": "lure_taken", "actor": _actor(by)})
+	if has_network():
+		_taken.rpc()
+	_taken()
+
+@rpc("authority", "call_remote", "reliable")
+func _taken() -> void:
+	lure_taken = true
+	lured.emit(lure_left)
+
+func _actor_label(by: Node) -> String:
+	if not is_instance_valid(by):
+		return ""
+	return "BOT" if by.is_bot else "P%d" % int(by.display_id)
+
+func announce_interrupt(by: Node, saved: bool) -> void:
+	var actor := _actor_label(by)
+	if has_network():
+		_interrupt.rpc(actor, saved)
+	_interrupt(actor, saved)
+
+@rpc("authority", "call_remote", "reliable")
+func _interrupt(actor: String, saved: bool) -> void:
+	interrupted.emit(actor, saved)
+
 ## Przesterowanie: celowy +12 Uwagi i przekierowanie stalkera na to źródło.
 ## Zwraca true, jeśli ładunek był dostępny.
 func use_overcharge(pos: Vector2, by: Node = null) -> bool:
@@ -196,15 +254,10 @@ func use_overcharge(pos: Vector2, by: Node = null) -> bool:
 		_regen_timer = OVERCHARGE_REGEN
 	# habituacja: wabik użyty ponownie w tym samym miejscu (Q_RADIUS) w ciągu Q_MEMORY s nie przekierowuje
 	# nikogo — kosztuje ładunek i trochę Uwagi, a wrogowie „już to znają". Zmusza do zmiany miejsca.
-	var now_s := Time.get_ticks_msec() / 1000.0
-	var stale := false
-	for e in _q_log:
-		var v: Vector3 = e
-		if now_s - v.z < Q_MEMORY and Vector2(v.x, v.y).distance_to(pos) < Q_RADIUS:
-			stale = true
-	_q_log.append(Vector3(pos.x, pos.y, now_s))
-	if _q_log.size() > 6:
-		_q_log.pop_front()
+	var stale := stale_at(pos)
+	_remember_q(pos, _actor_label(by))
+	if has_network():
+		_remember_q.rpc(pos, last_q_actor)
 	if stale:
 		_apply(N_OVERCHARGE_STALE, pos, false, "q")
 		overcharge_stale.emit()
@@ -214,15 +267,17 @@ func use_overcharge(pos: Vector2, by: Node = null) -> bool:
 		_apply(N_OVERCHARGE, pos, true, "q")
 		lure_pos = pos
 		lure_left = LURE_LOCK
-		lure_used.emit(by)
+		lure_taken = false
+		_lure_by = by
 		if has_network():
 			_lure_rpc.rpc(pos, LURE_LOCK)
-		lured.emit(LURE_LOCK)
+		lure_started.emit()
+		lure_used.emit(by)
 	SessionLog.event("overcharge", {"pos": SessionLog.xy(pos), "noise": roundi(level), "stale": stale, "charges": overcharge_charges,
-		"awake": stalker_awake, "locked": LURE_LOCK if not stale else 0.0})
+		"actor": _actor(by), "by": last_q_actor, "awake": hunting(), "locked": LURE_LOCK if not stale else 0.0})
 	# przekieruj: last_noise_pos już = pos, stalker pójdzie tutaj (GDD §8.4)
 	if has_network():
-		_push.rpc(level, last_noise_pos, stalker_awake, overcharge_charges)
+		_push.rpc(level, last_noise_pos, stalker_awake, overcharge_charges, stalker_hold)
 	overcharge_used.emit(overcharge_charges)
 	print("[NOISE] overcharge used, charges=%d level=%.0f" % [overcharge_charges, level])
 	return true
@@ -266,13 +321,16 @@ func calm() -> void:
 
 func _push_now() -> void:
 	if has_network():
-		_push.rpc(level, last_noise_pos, stalker_awake, overcharge_charges)
+		_push.rpc(level, last_noise_pos, stalker_awake, overcharge_charges, stalker_hold)
 
 ## Ile sekund minęło od ostatniego Q (serwer). Boty wstrzymują wtedy ogień.
 func seconds_since_overcharge() -> float:
 	return Time.get_ticks_msec() / 1000.0 - _last_overcharge
 
 func reset_mission() -> void:
+	last_q_actor = ""
+	lure_taken = false
+	_lure_by = null
 	_last_overcharge = -INF
 	stalker_hold = false
 	lure_left = 0.0
@@ -313,7 +371,7 @@ func _apply_scream(amount: float, pos: Vector2) -> void:
 		if e.has_method("hear_scream"):
 			e.hear_scream(pos)
 	if has_network():
-		_push.rpc(level, last_noise_pos, stalker_awake, overcharge_charges)
+		_push.rpc(level, last_noise_pos, stalker_awake, overcharge_charges, stalker_hold)
 
 ## Największy hałas, jaki klient może zgłosić jednym zdarzeniem (SPECTER-1 ≈ 14, granat 15, krzyk 20, skok skryptowy 30 idzie z serwera).
 const MAX_REPORT := 30.0
@@ -340,7 +398,8 @@ func _report(amount: float, pos: Vector2, tag := "") -> void:
 			_apply(a, sane_pos(pos), true, tag)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _push(new_level: float, noise_pos: Vector2, awake: bool, charges: int) -> void:
+func _push(new_level: float, noise_pos: Vector2, awake: bool, charges: int, held := false) -> void:
+	stalker_hold = held
 	level = new_level
 	last_noise_pos = noise_pos
 	stalker_awake = awake
@@ -383,6 +442,8 @@ func _apply(amount: float, pos: Vector2, track := true, tag := "") -> void:
 
 func _process(delta: float) -> void:
 	lure_left = maxf(0.0, lure_left - delta)          # każdy peer odlicza sam (HUD); serwer rozstrzyga
+	if lure_left <= 0.0:
+		lure_taken = false
 	breath_left = maxf(0.0, breath_left - delta)
 	if not is_server():
 		return
@@ -411,7 +472,7 @@ func _process(delta: float) -> void:
 		_sync_timer -= delta
 		if _sync_timer <= 0.0:
 			_sync_timer = 0.1
-			_push.rpc(level, last_noise_pos, stalker_awake, overcharge_charges)
+			_push.rpc(level, last_noise_pos, stalker_awake, overcharge_charges, stalker_hold)
 
 
 ## Serwer: Uwaga na maksimum dłużej niż PEAK_HOLD s → oddech (spadek do PEAK_RELEASE i pół hałasu przez BREATH_TIME s).
@@ -472,12 +533,16 @@ func break_lure(by_light := false) -> void:
 		_lure_rpc.rpc(lure_pos, 0.0, by_light)
 	_lure_rpc(lure_pos, 0.0, by_light)
 
-## Wabik wzięty (`lock` > 0) albo przerwany (0): odliczanie dla HUD i sygnał `lured` (hud.gd: komunikat, warkot Stalkera, który zawraca).
+## Aktywacja albo przerwanie. Przyjęcie przez Stalkera przychodzi osobno w _taken.
 @rpc("authority", "call_remote", "reliable")
 func _lure_rpc(pos: Vector2, lock: float, by_light := false) -> void:
 	lure_pos = pos
 	lure_left = lock
-	lured.emit(lock)
+	lure_taken = false
+	if lock > 0.0:
+		lure_started.emit()
+	else:
+		lured.emit(0.0)
 	if by_light:
 		lure_broken_by_light.emit()
 

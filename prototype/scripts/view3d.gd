@@ -1589,7 +1589,28 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	]
 	if not hub:
 		steps.append_array([
-			["forest_floor", func() -> void: Level3D.build_forest_floor(root, rows_bg)],
+			["forest_floor", func() -> void:
+				Level3D.build_forest_floor(root, rows_bg)
+				if _level.get("map_id") == "z1_m1":
+					# Chłodna plama na skraju polany pokazuje drogę do brodu. Tylko oprawa.
+					var rim := OmniLight3D.new()
+					rim.name = "PatrolClearing"
+					rim.light_color = Color(0.48, 0.65, 1.0)
+					rim.light_energy = 1.25
+					rim.omni_range = 5.5
+					rim.light_cull_mask = LAYER_WORLD | Level3D.LAYER_FOREST
+					rim.position = Level3D.px_to_m(_level.spawn_for(1) + Vector2(100, -26)) + Vector3(0, 0, -0.5)
+					root.add_child(rim)
+					# Skarpa po drugiej stronie brodu (W na 1.1). Kontra za sylwetką,
+					# nieruchoma nawet po przebudzeniu Wołka. Nie jest źródłem dla AI.
+					var bank := OmniLight3D.new()
+					bank.name = "FordBank"
+					bank.light_color = rim.light_color
+					bank.light_energy = 1.6
+					bank.omni_range = 5.0
+					bank.light_cull_mask = rim.light_cull_mask
+					bank.position = Level3D.px_to_m(Vector2(34.5 * 16.0, 19.0 * 16.0 - 20.0)) + Vector3(0, 0, -2.0)
+					root.add_child(bank)],
 			["streams", func() -> void: Level3D.build_streams(root, rows_bg)],
 			["forest", func() -> void: Level3D.build_forest(root, rows_bg)],
 			["canopy_haze", func() -> void: Level3D.build_canopy_haze(root, rows_bg)],
@@ -1907,6 +1928,12 @@ func _sync_enemies(delta: float) -> void:
 		var enemy_dt: float = delta + float(st_skip.get("off_dt", 0.0))
 		var e: Node3D = e_v
 		var src: Node2D = src_v
+		# Śpiący daleko za kadrem nie potrzebuje kolejnego opisu pozy. Zachowaj
+		# sprawdzenia śmierci, pobudki i powrotu kamery. AI nadal pracuje w 2D.
+		if st_skip.get("off", false) and not e.visible and absf(src.global_position.x * PX - cam_x) > 95.0 \
+				and st_skip.get("alive", false) and src.get("alive") == true and src.get("active") == false:
+			st_skip["off_dt"] = 0.0
+			continue
 		var body := src.get_node_or_null("Body") as AnimatedSprite2D
 		var pos := Level3D.px_to_m(body.global_position if body != null else src.global_position)
 		# zdarzenia z symulacji 2D → klipy modelu: śmierć (alive = false; węzeł jest tylko chowany), trafienie (błysk), atak (koniec zapowiedzi)
@@ -8397,7 +8424,8 @@ func _sync_leech_fx(delta: float) -> void:
 				var ph := fposmod(float(b._ripple_t) * float(fs[1]) * 0.9 + float(i) * 0.33, 1.0)
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX, 0.035, Color(0.55, 0.75, 0.72, (1.0 - ph) * 0.55 * strength))
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX * 0.8, 0.025, Color(0.4, 0.6, 0.58, (1.0 - ph) * 0.3 * strength))
-		var sa := float(fs[2])
+		# Wzmocnij narastający cień, bez ujawniania ukrytej Pijawki.
+		var sa := sqrt(clampf(float(fs[2]), 0.0, 1.0))
 		for nm in ["Shadow", "Head"]:
 			(root.get_node(nm) as MeshInstance3D).visible = sa > 0.0
 		((root.get_node("Shadow") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = 0.9 * sa

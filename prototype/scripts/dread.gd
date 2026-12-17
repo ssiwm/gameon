@@ -70,7 +70,7 @@ func _process(delta: float) -> void:
 	if _t_flicker <= 0.0:
 		_t_flicker = randf_range(70.0, 120.0)
 		_flicker(pl)
-	if _t_eyes <= 0.0 and _eyes_life <= 0.0 and not NoiseMgr.stalker_awake:
+	if _t_eyes <= 0.0 and _eyes_life <= 0.0 and not NoiseMgr.hunting():
 		_t_eyes = randf_range(45.0, 80.0)
 		_spawn_eyes(pl)
 
@@ -89,7 +89,7 @@ func _fake_sound(pl: Node2D, deep: bool) -> void:
 	var roll := randf()
 	var here := pl.global_position
 	var behind := Vector2(-signf(pl.aim_dir.x) if absf(pl.aim_dir.x) > 0.1 else 1.0, 0.0)
-	var stalker_asleep := not NoiseMgr.stalker_awake
+	var stalker_asleep := not NoiseMgr.hunting()
 	if stalker_asleep and roll < 0.30:
 		_steps_behind(pl, behind)
 	elif roll < 0.50:

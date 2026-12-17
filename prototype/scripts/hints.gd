@@ -21,15 +21,14 @@ const TIPS := [
 	["hub", "Safe room — nothing hunts you here. Read the board, spend scrap at the workshop bench ({interact}), then press {restart} to ready up"],
 	["dig_roof", "The roof is creaking — it will come down. Prop it with a support (hold {interact}: a plank or scrap) or get out from under it"],
 	["noise", "Every shot makes NOISE. Watch the meter in the top-left corner"],
-	["ford", "Water slows you and splashes — running through it is loud. Mud muffles your steps but drags you down. Something big sleeps on the bank: hold {crouch} under it. Crouched in the reeds, eyes slide past you"],
+	["ford", "Splashes wake the sleepers. Hold {crouch} through the reeds"],
 	["camp", "A pack sleeps under the broken bridge and the gap is too wide to jump. Go up into the branches — or hold {crouch} on the bridge and they stay asleep"],
 	["culvert", "A pack sleeps across the yard. The hatch at your feet drops into an old culvert that runs under them to the station well — {crouch} all the way through: they hear you through the ground"],
 	["sneak", "Something is asleep close by — hold {crouch} and walk: a crouching step is silent and wakes it from half the distance"],
 	["quiet", "Attention is up. Stop shooting — in silence the meter drains fast. Sneaking ({crouch}) is silent too"],
-	["broadcast", "He heard the transmitter. Activate the lure here ({overcharge}), then move away toward the exit."],
 	["handcar", "Stand on the handcar and HOLD {interact} to pump — more hands, more speed. You cannot shoot while pumping"],
 	["generator", "Hold {interact} at a generator to start it. The work is loud, and a running generator keeps humming"],
-	["uneasy", "Something is listening. Stop shooting, sneak ({crouch}) — or press {overcharge} to lure it away"],
+	["uneasy", "Something is listening. Stop shooting and sneak ({crouch})"],
 	["revive", "A friend is down — stand next to them and HOLD {interact} to revive"],
 	["downed", "You are down. Stay still — a teammate can revive you before you bleed out"],
 	["downed_solo", "You are down and no one can revive you. Bleed out and you wake up further back (the start, the last generator, the handcar) — fall again and the attempt is lost"],
@@ -61,6 +60,8 @@ var alpha := 0.0
 var _id := ""
 var _t := 0.0                        ## ile już wisi bieżąca podpowiedź
 var _gap := 1.5                      ## odliczanie do następnej
+var _dark_idle := 0.0
+var _collect_left := 0.0
 var _session := 0.0
 var _noise_seen := 0.0
 var _queued := {}                    ## id → true (warunek spełniony, czeka na swoją kolej)
@@ -72,17 +73,44 @@ func reset() -> void:
 	_t = 0.0
 	_gap = 1.5
 	_session = 0.0
+	_collect_left = 0.0
+	_dark_idle = 0.0
 	_queued.clear()
 
 ## `p` = lokalny gracz (może być null).
-func update(delta: float, p: Node) -> String:
+func update(delta: float, p: Node, busy := false) -> String:
 	if not Settings.hints_on or p == null:
 		alpha = maxf(0.0, alpha - delta / FADE_S)
 		if alpha <= 0.0:
 			current = ""
 		return current
+	# Skanuj otoczenie także pod komunikatem, wstrzymaj tylko czas wyświetlania.
+	_collect_left -= delta
+	if _collect_left <= 0.0:
+		_collect_left = 0.1
+		_collect(p)
+	if busy:
+		delta = 0.0
 	_session += delta
-	_collect(p)
+	var mission := p.get_tree().get_first_node_in_group("mission")
+	if mission != null and mission.kind == "tags" and mission.elapsed < 30.0 and mission.goal_left == mission.goal_total and not p.dead and not p.flashlight and absf(p.velocity.x) < 1.0:
+		_dark_idle += delta
+	else:
+		_dark_idle = 0.0
+	if _dark_idle >= 3.0 and not Settings.tip_seen("start_light"):
+		if _id != "start_light":
+			if _id != "":
+				_queued[_id] = true
+			_id = "start_light"
+			_t = 0.0
+			SessionLog.event("hint", {"id": _id})
+			current = Actions.fmt(tr("{flashlight}  Light the path"))
+	elif _id == "start_light":
+		Settings.mark_tip(_id)
+		_id = ""
+		current = ""
+		alpha = 0.0
+		_gap = GAP_S
 	if _id != "":
 		_t += delta
 		alpha = clampf(minf(_t / FADE_S, (SHOW_S - _t) / FADE_S), 0.0, 1.0)
@@ -163,7 +191,7 @@ func _collect(p: Node) -> void:
 	_queue("magdrop", p.weapons != null and int(p.weapons.dropped_mags) > 0, true)
 	_queue("dud", p.weapons != null and int(p.weapons.duds) > 0, true)                       # niewypał WRATH-4 z bliska (1.7.737)          # szybkie przeładowanie upuściło magazynek z nabojami (etap 3c)
 	# chwilowe: gdy sytuacja minie, zanim przyjdzie kolej, podpowiedź przepada
-	_queue("uneasy", NoiseMgr.level >= NoiseMgr.UNEASY_THRESHOLD or NoiseMgr.stalker_awake, false)
+	_queue("uneasy", NoiseMgr.level >= NoiseMgr.UNEASY_THRESHOLD and not NoiseMgr.hunting() and not NoiseMgr.stalker_hold and mn != null and mn.kind in ["generators", "nests"], false)
 	var alone := p.get_tree().get_nodes_in_group("players").filter(func(q: Node) -> bool: return not q.is_queued_for_deletion()).size() == 1
 	_queue("downed", bool(p.dead) and not alone, false)
 	_queue("downed_solo", bool(p.dead) and alone, false)             # sam bez bota (NOBOT_PLAN.md D1a): nikt nie podniesie
@@ -251,7 +279,6 @@ func _collect(p: Node) -> void:
 	var m = p.get_tree().current_scene.get("mission") if p.get_tree().current_scene else null
 	var car = p.get_tree().get_first_node_in_group("handcar")
 	_queue("handcar", car != null and car.enabled and not car.arrived and car.local_state != "", false)
-	_queue("broadcast", m != null and m.kind == "generators" and m.phase == m.Phase.EXTRACT and NoiseMgr.stalker_awake, false)
 
 func _queue(id: String, cond: bool, sticky: bool) -> void:
 	if cond:

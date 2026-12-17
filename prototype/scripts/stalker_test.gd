@@ -15,6 +15,7 @@ extends Node
 ## Mapa 1.3 (ma Stalkera, długi pas wody i błoto). Zwykli wrogowie i gniazda są usuwani, bot i Dyrektor grozy stoją —
 ## każdy obcy hałas zmieniłby cel Stalkera. Wynik: linie [STALKER-TEST] i kod wyjścia (0 = OK) — nadaje się do CI.
 
+const Weather := preload("res://scripts/weather.gd")
 const HIT_EVERY := 0.6                ## s między trafieniami w pomiarze ostrzału (rytm spokojnego ognia z P-83)
 const HIT_NOISE := 0.5                ## Uwaga jednego takiego strzału (zimna lufa P-83)
 const FIRE_TIME := 12.0
@@ -49,6 +50,7 @@ func run(m: Node2D) -> void:
 		return
 	_isolate()
 	await get_tree().create_timer(0.3).timeout
+	await _weather_hunt()
 	var ground := _longest_run(["dirt", "concrete"])
 	check("pas zwykłego gruntu do pomiarów (%d kafli)" % int(ground.get("len", 0)), int(ground.get("len", 0)) >= 16)
 	if int(ground.get("len", 0)) >= 16:
@@ -132,6 +134,25 @@ func _place_stalker(pos: Vector2) -> void:
 	stalker._path_goal = Vector2.INF
 
 ## Budzi Stalkera hałasem w `target` (Uwaga 95: faza polowania, pełna prędkość).
+func _weather_hunt() -> void:
+	var saved := Weather.current
+	var hud := main.get_node("UI/HUD")
+	for fog in [false, true]:
+		_sleep()
+		Weather.current = "fog" if fog else "clear"
+		var wake := 50.0 if fog else 60.0
+		var sleep_at := 20.0 if fog else 30.0
+		for point in [[wake - 1.0, false], [wake + 2.0, true], [sleep_at + 2.0, true], [sleep_at, false]]:
+			NoiseMgr.level = point[0]
+			await _frames(0.1)
+			check("pogoda %s, Uwaga %.0f, pościg %s" % [Weather.current, point[0], point[1]],
+				NoiseMgr.hunting() == point[1] and (hud._noise_state.text == "HUNTED") == point[1])
+		var marks: Array = hud._noise_bar.ticks
+		check("progi wskaźnika zgodne z pogodą " + Weather.current,
+			is_equal_approx(marks[0][0], sleep_at / 100.0) and is_equal_approx(marks[2][0], wake / 100.0))
+	Weather.current = saved
+	_sleep()
+
 func _wake(target: Vector2) -> void:
 	NoiseMgr.level = 20.0
 	NoiseMgr.add_noise(75.0, target)

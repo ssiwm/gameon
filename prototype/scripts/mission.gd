@@ -141,7 +141,7 @@ func _ready() -> void:
 	_exit_fx.name = "ExitFlare"
 	add_child(_exit_fx)
 	_exit_fx.setup(self)
-	NoiseMgr.lure_used.connect(_on_lure_used)
+	NoiseMgr.lure_confirmed.connect(_on_lure_used)
 	NoiseMgr.noise_added.connect(_on_noise_added)
 	rebind()
 
@@ -208,7 +208,7 @@ func _physics_process(delta: float) -> void:
 		elapsed += delta
 	_track_downs()
 	_peak_all = maxf(_peak_all, NoiseMgr.level)
-	if NoiseMgr.stalker_awake and _live():
+	if NoiseMgr.hunting() and _live():
 		if not stalker_woke:
 			mark("woke")
 		stalker_woke = true
@@ -931,7 +931,7 @@ func note_save(by: Node) -> void:
 	if NoiseMgr.is_server() and kind != "hub" and _live() and by != null and is_instance_valid(by) and not by.is_bot:
 		_stat(by)["saves"] += 1
 
-## Serwer: udane Q (nie „zwietrzałe”) — wyróżnienie BAIT (FUN_PLAN.md P0.5).
+## Serwer: Stalker rzeczywiście podjął wabik — wyróżnienie BAIT (FUN_PLAN.md P0.5).
 func _on_lure_used(by: Node) -> void:
 	if by != null and is_instance_valid(by) and not by.is_bot and kind != "hub" and _live():
 		_stat(by)["lures"] += 1
@@ -1224,6 +1224,7 @@ func _event(kind: String) -> void:
 		"generator":
 			Audio.play("ui_confirm", Audio.BUS_UI, -6.0)
 		"broadcast":
+			Msg.post("mission.shaft", Msg.Ch.TOAST, tr("He heard the signal. Get to the shaft!"), {"ttl": 3.5, "prio": 75, "icon": "glyph:flag"})
 			Audio.play("alarm_bell", Audio.BUS_UI, -6.0)          # muzyka: odwrót (E4)
 		"silent_lost":
 			Msg.post("mission.silent", Msg.Ch.TOAST, tr("SILENT RUN LOST"), {"sub": tr("Attention reached 60% — the quiet bonus is gone for this attempt"), "style": Msg.Style.WARN, "ttl": 3.5, "prio": 45,
@@ -1329,14 +1330,18 @@ func objective_hint() -> String:
 			return "Nests are loud when destroyed — they wake what's nearby"
 		Phase.BOSS:
 			if kind == "boss":
-				return "Light shows its shadow, but only a surfaced leech takes full damage"
+				if is_instance_valid(_boss) and _boss.has_method("surfaced_now") and _boss.surfaced_now():
+					return tr("Surfaced! Fire for full damage")
+				return tr("Underwater · reduced damage · light reveals the shadow")
+			if is_instance_valid(_boss) and _boss.get("taught_stun") == true:
+				return ""
 			return Actions.fmt(tr("Light her mouth mid wind-up to stun  ·  {overcharge} lures her away"))
 		Phase.EXTRACT:
 			if kind == "generators":
 				var car2 := get_tree().get_first_node_in_group("handcar")
 				if car2 != null and not car2.arrived:
-					return Actions.fmt(tr("Hold {interact} aboard to pump  ·  more hands = faster  ·  he is coming — {overcharge} lures him"))
-				return Actions.fmt(tr("The transmitter is live — he heard it  ·  {overcharge} lures him away"))
+					return Actions.fmt(tr("Hold {interact} to pump  ·  let go to shoot"))
+				return tr("Reach the exit with your squad")
 			if finale:
 				return "The mine is coming down — the way back is gone. Climb the shaft to the flare!"
 			return "The whole squad, standing, at the flare for 3 s"
