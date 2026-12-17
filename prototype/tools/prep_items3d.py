@@ -55,10 +55,7 @@ TRIPO_MODELS = {
     "stool": ("stool.glb", "-Y", 9.6, 5000, 10.5),
     "bones": ("bones.glb", "-Y", 17.7, 5000, 8.0),
     "flare": ("flare.glb", "-Y", 3.4, 2000, 15.8),
-    # trzecia partia: tablice, lampa, sprzęt z diodami, strzelnica, drezyna (korpus + osobno koło i dźwignia)
-    "handcar": ("handcar.glb", "-Y", 92.4, 12000),             # kształt dopasowuje reshape_handcar (bez kół, pokład na wysokości stóp)
-    "handcar_wheel": ("handcar_wheel.glb", "+X", 6.8, 4000, 6.8, True),
-    "handcar_lever": ("handcar_lever.glb", "+X", 46.0, 4000, 8.0),
+    # trzecia partia: tablice, lampa, sprzęt z diodami, strzelnica (drezynę od 1.7.887 buduje z brył tools/handcar3d.py)
     "board": ("board.glb", "+X", 60.0, 5000, 40.0),
     "results_board": ("results_board.glb", "+X", 116.0, 5000, 66.0, True, 5.0),
     "lamp": ("lamp.glb", "-Y", 9.5, 4000, 11.7),
@@ -216,7 +213,7 @@ STATION_2K = {"lathe", "bench_grinder", "lathe_cart", "drill_chest"}
 ALBEDO_GAIN = {"bench_grinder": 0.62}
 BENCH_2K = {"scanner", "cleankit"}                              # przedmioty ławy ZAOPATRZENIE (A3): z bliska jak meble stanowisk
 # przedmioty proceduralne o większej teksturze (duże bryły blisko kamery)
-BIG = {"generator", "handcar", "shelf", "locker", "table", "cot", "results_board", "board", "rack", "tools_wall"}
+BIG = {"generator", "shelf", "locker", "table", "cot", "results_board", "board", "rack", "tools_wall"}
 
 if "bpy" not in sys.modules and not any(a.endswith("blender") or a.endswith("blender.exe") for a in sys.argv[:1]):
     try:
@@ -435,46 +432,6 @@ def build_proc(ns, name, builder):
 
 # ------------------------------------------------------------------ modele z Tripo
 
-def reshape_handcar(obj):
-    """Korpus drezyny z Tripo → kształt, którego wymaga gra (`handcar.gd`): bez własnych kół (koła i dźwignia to osobne, animowane modele),
-    pokład o grubości 3,35 px (góra pokładu = stopy graczy, 5,35 px nad torem przy korpusie 2 px nad torem), słup latarni skrócony przez
-    usunięcie środkowego odcinka pręta (latarnia zostaje nieściśnięta). Liczby to ułamki wysokości modelu źródłowego (pomiar przekrojów)."""
-    import bmesh
-    me = obj.data
-    vs = np.array([v.co[:] for v in me.vertices])
-    lo, hi = vs.min(axis=0), vs.max(axis=0)
-    H = hi[2] - lo[2]
-    px = 92.4 / (hi[0] - lo[0])                               # pikseli świata na jednostkę modelu (szerokość pokładu jak sprite)
-    z_cut = lo[2] + 0.111 * H                                 # poniżej: koła, osie, belka ramy i wsporniki resorów (nadkola)
-    z_deck = lo[2] + 0.167 * H                                # góra pokładu
-    z_p0, z_p1 = lo[2] + 0.333 * H, lo[2] + 0.733 * H         # usuwany odcinek pręta latarni
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < z_cut], context="VERTS")
-    z_bot = lo[2] + 0.1155 * H                                # spód desek pokładu: strzępy ramy tuż pod nim spłaszczamy do tej płaszczyzny
-    xc, xh = (lo[0] + hi[0]) * 0.5, (hi[0] - lo[0]) * 0.5
-    top = [v.co.x for v in bm.verts if z_deck - 0.012 * H < v.co.z <= z_deck]          # zasięg desek pokładu w x
-    x_a, x_b = min(top) - 0.004 * xh, max(top) + 0.004 * xh
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < z_deck and not (x_a <= v.co.x <= x_b)], context="VERTS")      # zderzaki za końcami pokładu
-    for v in bm.verts:
-        if v.co.z < z_bot:
-            v.co.z = z_bot
-    z_cut = z_bot
-    deck_k = 3.35 / ((z_deck - z_cut) * px)
-    for v in bm.verts:
-        z = v.co.z
-        if z <= z_deck:
-            nz = (z - z_cut) * deck_k
-        else:
-            zz = min(z, z_p0) + max(z - z_p1, 0.0)             # pręt między z_p0 a z_p1 zapada się do z_p0
-            nz = (z_deck - z_cut) * deck_k + (zz - z_deck)
-        v.co.z = nz
-        v.co.y *= 0.62                                         # płytszy pokład (ok. 14 px)
-    bm.to_mesh(me)
-    bm.free()
-    me.update()
-
-
 def _join(meshes):
     bpy.ops.object.select_all(action="DESELECT")
     for o in meshes:
@@ -532,8 +489,6 @@ def build_tripo(name, fname, cam, width_wp, faces, height_wp=None, stretch=False
     # strona, z której patrzy wypiek 2D, ma trafić na −Y (ku kamerze gry)
     rot = {"-Y": 0.0, "+Y": 180.0, "+X": -90.0, "-X": 90.0}[cam]
     me.transform(Matrix.Rotation(math.radians(rot), 4, "Z"))
-    if name == "handcar":
-        reshape_handcar(obj)
     if name == "walkway_plank":                                  # bez nóg: zostają deski i belki nośne (kładka wisi na słupach mapy)
         import bmesh
         vz = np.array([v.co.z for v in me.vertices])

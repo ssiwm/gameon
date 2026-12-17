@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://btsq7y8e2lhba"
-path.s3tc="res://.godot/imported/handcar_ORM_e11da829-12e6-4d45-b09b-5ef45f0681d4.jpg-129cdd6cfa6e838a37dd0c8169cf0431.s3tc.ctex"
+uid="uid://c3ffpnienn7kq"
+path.s3tc="res://.godot/imported/handcar_lever_rusty_metal_04_nor_gl.jpg-ec0e0f83c3c5e91b5b7d1ca2c6e5150c.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "5e0111aeb5135a6046679a02007d50d1"
+"md5": "ad9a20df6406443ac7a0473c7def0749"
 }
 
 [deps]
 
-source_file="res://art/items3d/handcar_ORM_e11da829-12e6-4d45-b09b-5ef45f0681d4.jpg"
-dest_files=["res://.godot/imported/handcar_ORM_e11da829-12e6-4d45-b09b-5ef45f0681d4.jpg-129cdd6cfa6e838a37dd0c8169cf0431.s3tc.ctex"]
+source_file="res://art/items3d/handcar_lever_rusty_metal_04_nor_gl.jpg"
+dest_files=["res://.godot/imported/handcar_lever_rusty_metal_04_nor_gl.jpg-ec0e0f83c3c5e91b5b7d1ca2c6e5150c.s3tc.ctex"]
 
 [params]
 
@@ -25,7 +25,7 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

@@ -70,7 +70,7 @@ Analiza na `main` ba04bb91 (1.7.830): `handcar.gd`, `player.gd`, `char3d.gd`, `v
 - `ride_x() = start_x − position.x`; u klienta to wygładzone położenie, które i tak rysujemy;
 - `lever_angle() = sin(TAU · ride_x / STROKE_PX) · LEVER_AMP`: `STROKE_PX` 105 px daje 0,9 Hz przy 95 px/s, 1,1 Hz przy 115 i 1,24 Hz przy 130.
   Amplituda stała: kąt jest funkcją drogi, więc ciągły (sprzężenie z kołami, D1), bez skoku 0,05 → 0,38 i bez kiwania na postoju;
-- koła: toczenie z drogi (`WHEEL_R` 2 px, promień koła 3D) do limitu `WHEEL_W_MAX` 16 rad/s. D4: wariant (b) bez filmu, z rachunku —
+- koła: toczenie z drogi (`WHEEL_R` 2 px, promień koła 3D; od 1.7.887 2,75 px — koło 0,45 m z `tools/handcar3d.py`, po dwa na każdej szynie, przy 115 px/s 42 rad/s, limit bez zmian) do limitu `WHEEL_W_MAX` 16 rad/s. D4: wariant (b) bez filmu, z rachunku —
   przy 115 px/s koło robi 57,5 rad/s, czyli 55° na klatkę przy 60 FPS i 73° przy 45 FPS, a szprychy są co 60°, więc obraz kręciłby się
   wstecz albo stał. 16 rad/s to do 30° na klatkę przy 30 FPS. Do 32 px/s (ruszanie, hamowanie) koła toczą się dokładnie, wyżej obraz
   nie nadąża za drogą. Kąt kół wynika z drogi klatki, nie musi być wspólny między peerami. Przy okazji: kierunek był odwrotny, koła jadącej
