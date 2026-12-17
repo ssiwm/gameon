@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://4c4f6hs2xaw5"
-path.s3tc="res://.godot/imported/handcar_NormalGL_e11da829-12e6-4d45-b09b-5ef45f0681d4.jpg-0cf5f5fae4d9b599de15af58e4307312.s3tc.ctex"
+uid="uid://qw1jpk8sfgr1"
+path.s3tc="res://.godot/imported/handcar_rough_wood_nor_gl.jpg-d13dca7b8180f4a9a1bdb97c8bb1caf7.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "1d22991a9da66270c1f574d7217f6bda"
+"md5": "813264fb4b0e48e53e02627980431f51"
 }
 
 [deps]
 
-source_file="res://art/items3d/handcar_NormalGL_e11da829-12e6-4d45-b09b-5ef45f0681d4.jpg"
-dest_files=["res://.godot/imported/handcar_NormalGL_e11da829-12e6-4d45-b09b-5ef45f0681d4.jpg-0cf5f5fae4d9b599de15af58e4307312.s3tc.ctex"]
+source_file="res://art/items3d/handcar_rough_wood_nor_gl.jpg"
+dest_files=["res://.godot/imported/handcar_rough_wood_nor_gl.jpg-d13dca7b8180f4a9a1bdb97c8bb1caf7.s3tc.ctex"]
 
 [params]
 

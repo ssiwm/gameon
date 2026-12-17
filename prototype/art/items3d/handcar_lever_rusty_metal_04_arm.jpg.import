@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://curypiq2g147x"
-path.s3tc="res://.godot/imported/handcar_Color_e11da829-12e6-4d45-b09b-5ef45f0681d4.jpg-03456a960e4fc14bd52972b55bbf8be8.s3tc.ctex"
+uid="uid://dk71ab6bdahes"
+path.s3tc="res://.godot/imported/handcar_lever_rusty_metal_04_arm.jpg-d8f852ce11a86630acad577c81fef032.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "2fc465fd17cef96d68a3a1c86878e1d8"
+"md5": "66a9da76b966dda552f563c84f288d46"
 }
 
 [deps]
 
-source_file="res://art/items3d/handcar_Color_e11da829-12e6-4d45-b09b-5ef45f0681d4.jpg"
-dest_files=["res://.godot/imported/handcar_Color_e11da829-12e6-4d45-b09b-5ef45f0681d4.jpg-03456a960e4fc14bd52972b55bbf8be8.s3tc.ctex"]
+source_file="res://art/items3d/handcar_lever_rusty_metal_04_arm.jpg"
+dest_files=["res://.godot/imported/handcar_lever_rusty_metal_04_arm.jpg-d8f852ce11a86630acad577c81fef032.s3tc.ctex"]
 
 [params]
 

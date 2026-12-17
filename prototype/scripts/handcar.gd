@@ -48,8 +48,8 @@ const LEVER_AMP := 0.30              ## rad: wychylenie dźwigni; przy 0,38 koni
 const LEVER_PIVOT := Vector2(0.0, -15.0)   ## przegub dźwigni względem stóp drezyny (2D); w 3D 15 − DECK_TOP = 9,65 px (0,79 m) nad pokładem, belka na słupie pompy
 const GRIP := Vector2(15.0, -3.7)    ## środek poprzecznego drążka rączki względem przegubu (koniec belki, wierzch słupka uchwytu modelu); x ze znakiem strony
 const PUMP_DX := 19.0                ## px: stopy pompującego od środka drezyny — drążek 0,29 m przed stopami w dole, 0,47 m w górze (zasięg ręki 0,53 m)
-const PUMP_DZ := 0.18                ## m: dwóch pompujących przy jednej rączce stoi o tyle w głąb od osi toru (pokład ma ±0,41 m)
-const WHEEL_R := 2.0                 ## px: promień koła 3D (view3d.gd WHEEL_D / 2) — toczenie bez poślizgu to droga / WHEEL_R
+const PUMP_DZ := 0.18                ## m: dwóch pompujących przy jednej rączce stoi o tyle w głąb od osi toru (deski pokładu: ±0,265 m, między kołami — tools/handcar3d.py)
+const WHEEL_R := 2.75                ## px: promień bieżni koła 3D (0,225 m, tools/handcar3d.py) — toczenie bez poślizgu to droga / WHEEL_R
 const WHEEL_W_MAX := 16.0            ## rad/s: koła kręcą się najwyżej tak szybko — szybciej sześć szprych przeskakuje o pół podziałki na klatkę (stroboskop)
 const BOT_GAP := 16.0                ## minimalny odstęp celu bota od pasażera w px, jeśli jest miejsce
 const GUARD_DX := 30.0
@@ -107,12 +107,17 @@ func _setup_hd() -> void:
 	if not (Sprites.newitem and ItemsHd.has("handcar") and ItemsHd.has("handcar_wheel") and ItemsHd.has("handcar_lever")):
 		return
 	_hd = true
-	for wx in [-HALF_W + 13.0, HALF_W - 13.0]:
-		var w := ItemsHd.make("handcar_wheel", self)
-		w.offset = Vector2.ZERO                       # środek tekstury = oś obrotu
-		w.position = Vector2(wx, -2.5)
-		w.z_index = FRONT_Z + 1                       # koła przed graczami i przed belką podwozia (niżej)
-		_hd_wheels.append(w)
+	# Dwie osie, na każdej koło na szynie bliższej (rail 0) i dalszej (rail 1) — view3d.gd stawia je na RAIL_Z[rail]. Koła są wyższe od pokładu,
+	# więc para z dalszej szyny wystaje nad deski za graczami. Koła jednej osi są sztywno sprzężone: ten sam kąt (`phase` osi).
+	for a in 2:
+		for r in 2:
+			var w := ItemsHd.make("handcar_wheel", self)
+			w.offset = Vector2.ZERO                       # środek tekstury = oś obrotu
+			w.position = Vector2(-HALF_W + 13.0 if a == 0 else HALF_W - 13.0, -(WHEEL_R + 0.5))   # oś: bieżnia na główce szyny (view3d.gd RAIL_H = 0,5 px)
+			w.z_index = FRONT_Z + 1                       # koła przed graczami i przed belką podwozia (niżej)
+			w.set_meta("rail", r)
+			w.set_meta("phase", float(a) * 0.7)
+			_hd_wheels.append(w)
 	var body := ItemsHd.make("handcar", self)
 	body.position = Vector2(0.0, -2.0)                # spód korpusu = dolna krawędź ramy (2 px nad torem)
 	# Osłona pokładu: pokład jest równo z torem (stopy graczy na y = 0 drezyny), a rama i deski sięgają ok. 5,3 px nad tor — bez osłony stopy i łydki
@@ -131,7 +136,7 @@ func _update_hd(delta: float) -> void:
 	if not _hd:
 		return
 	for i in _hd_wheels.size():
-		(_hd_wheels[i] as Node2D).rotation = -_wheel_a + float(i) * 0.7
+		(_hd_wheels[i] as Node2D).rotation = -_wheel_a + float((_hd_wheels[i] as Node2D).get_meta("phase", 0.0))
 	_hd_lever.rotation = lever_angle()
 
 ## px drogi od stacji na zachód (u klienta z położenia, które rysujemy: wygładzone ku serwerowi).
