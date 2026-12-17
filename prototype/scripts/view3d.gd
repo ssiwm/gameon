@@ -308,6 +308,9 @@ var _rack_probe: ReflectionProbe         ## sonda odbić przy stojakach kryjówk
 var _dots_mi: MeshInstance3D             ## świecące punkty (lampki, diody, oczy w mroku) i znaczniki na podłodze — jedna siatka
 var _hid2d: Array = []                   ## węzły 2D schowane przez `self_modulate` (do przywrócenia w widoku 2D)
 var _worldfx := {}                       ## id obiektu → {"src", "nodes": [węzły 3D], …} (dym generatora, tablica wyników)
+## Węzły z main.gd szukane po nazwie (`_named_node`): nazwa → [węzeł, klatka ostatniego szukania].
+var _named := {}
+const NAMED_RETRY_FRAMES := 30
 var _surf_t := 0.0                       ## do następnego odświeżenia tekstur z rysunkiem 2D [s]
 var _nestfx := {}                        ## id gniazda → [węzeł 2D, żar 3D]
 var _ring_mi: MeshInstance3D             ## wiązki leczenia Kapłana (jedna siatka na wszystkie)
@@ -1589,7 +1592,28 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	]
 	if not hub:
 		steps.append_array([
-			["forest_floor", func() -> void: Level3D.build_forest_floor(root, rows_bg)],
+			["forest_floor", func() -> void:
+				Level3D.build_forest_floor(root, rows_bg)
+				if _level.get("map_id") == "z1_m1":
+					# Chłodna plama na skraju polany pokazuje drogę do brodu. Tylko oprawa.
+					var rim := OmniLight3D.new()
+					rim.name = "PatrolClearing"
+					rim.light_color = Color(0.48, 0.65, 1.0)
+					rim.light_energy = 1.25
+					rim.omni_range = 5.5
+					rim.light_cull_mask = LAYER_WORLD | Level3D.LAYER_FOREST
+					rim.position = Level3D.px_to_m(_level.spawn_for(1) + Vector2(100, -26)) + Vector3(0, 0, -0.5)
+					root.add_child(rim)
+					# Skarpa po drugiej stronie brodu (W na 1.1). Kontra za sylwetką,
+					# nieruchoma nawet po przebudzeniu Wołka. Nie jest źródłem dla AI.
+					var bank := OmniLight3D.new()
+					bank.name = "FordBank"
+					bank.light_color = rim.light_color
+					bank.light_energy = 1.6
+					bank.omni_range = 5.0
+					bank.light_cull_mask = rim.light_cull_mask
+					bank.position = Level3D.px_to_m(Vector2(34.5 * 16.0, 19.0 * 16.0 - 20.0)) + Vector3(0, 0, -2.0)
+					root.add_child(bank)],
 			["streams", func() -> void: Level3D.build_streams(root, rows_bg)],
 			["forest", func() -> void: Level3D.build_forest(root, rows_bg)],
 			["canopy_haze", func() -> void: Level3D.build_canopy_haze(root, rows_bg)],
@@ -1907,6 +1931,12 @@ func _sync_enemies(delta: float) -> void:
 		var enemy_dt: float = delta + float(st_skip.get("off_dt", 0.0))
 		var e: Node3D = e_v
 		var src: Node2D = src_v
+		# Śpiący daleko za kadrem nie potrzebuje kolejnego opisu pozy. Zachowaj
+		# sprawdzenia śmierci, pobudki i powrotu kamery. AI nadal pracuje w 2D.
+		if st_skip.get("off", false) and not e.visible and absf(src.global_position.x * PX - cam_x) > 95.0 \
+				and st_skip.get("alive", false) and src.get("alive") == true and src.get("active") == false:
+			st_skip["off_dt"] = 0.0
+			continue
 		var body := src.get_node_or_null("Body") as AnimatedSprite2D
 		var pos := Level3D.px_to_m(body.global_position if body != null else src.global_position)
 		# zdarzenia z symulacji 2D → klipy modelu: śmierć (alive = false; węzeł jest tylko chowany), trafienie (błysk), atak (koniec zapowiedzi)
@@ -8397,7 +8427,8 @@ func _sync_leech_fx(delta: float) -> void:
 				var ph := fposmod(float(b._ripple_t) * float(fs[1]) * 0.9 + float(i) * 0.33, 1.0)
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX, 0.035, Color(0.55, 0.75, 0.72, (1.0 - ph) * 0.55 * strength))
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX * 0.8, 0.025, Color(0.4, 0.6, 0.58, (1.0 - ph) * 0.3 * strength))
-		var sa := float(fs[2])
+		# Wzmocnij narastający cień, bez ujawniania ukrytej Pijawki.
+		var sa := sqrt(clampf(float(fs[2]), 0.0, 1.0))
 		for nm in ["Shadow", "Head"]:
 			(root.get_node(nm) as MeshInstance3D).visible = sa > 0.0
 		((root.get_node("Shadow") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = 0.9 * sa
@@ -8699,7 +8730,7 @@ func _sync_world_fx(delta: float) -> void:
 			_dot(im, ppos, 1.9 * PX, Color(pc.r, pc.g, pc.b, 0.45))
 			_dot(im, ppos + Vector3(0.0, 0.0, 0.01), 0.7 * PX, Color(1.0, 0.85, 0.7, 0.95))
 	# --- oczy w mroku
-	var dread := get_tree().root.find_child("Dread", true, false)
+	var dread := _named_node("Dread")
 	var eyes = dread.get("_eyes") if dread != null else null
 	if eyes != null and is_instance_valid(eyes) and not ResultScreen.showing():     # pod raportem po akcji oczy w lesie należą do Stalkera (_sync_lurker)
 		if (eyes as Node2D).visible and float(dread.get("_eyes_life")) > 0.0:
@@ -9576,8 +9607,22 @@ func moon_depth_k() -> float:
 		return 1.0
 	return clampf((float(deep) - Dread.DEEP_DARK) / (1.0 - Dread.DEEP_DARK), 0.0, 1.0)
 
+## Węzeł z main.gd po nazwie (Dread, WeatherFx), zapamiętany. `find_child` od korzenia idzie w głąb przez cały poziom
+## (ok. 6400 węzłów na 1.2) i był wołany w każdej klatce (U2). Brak węzła — kolejna próba po NAMED_RETRY_FRAMES klatkach.
+func _named_node(nm: String) -> Node:
+	var e: Array = _named.get(nm, [null, -NAMED_RETRY_FRAMES])
+	var n: Node = e[0] if is_instance_valid(e[0]) else null
+	if n != null and n.is_inside_tree():
+		return n
+	var frame := Engine.get_process_frames()
+	if frame - int(e[1]) < NAMED_RETRY_FRAMES and e[0] == null:
+		return null
+	n = get_tree().root.find_child(nm, true, false)
+	_named[nm] = [n, frame]
+	return n
+
 func _sync_weather(delta: float) -> void:
-	var wx := get_tree().root.find_child("WeatherFx", true, false)
+	var wx := _named_node("WeatherFx")
 	if wx == null:
 		return
 	var id := String(wx.get("_id"))

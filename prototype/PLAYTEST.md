@@ -130,3 +130,44 @@ Wypełnij tabelę w GDD §23.3 (data, osoby, moment nudy, moment strachu, wniose
 Do wniosków dołącz liczby z dziennika sesji: trafienia Stalkera w ludzi na misję, źródła upadków, czas faz, użycia Q, udział broni
 w obrażeniach i w Uwadze. Karta celów Gate 0: `python tools/fun_report.py --dir KATALOG --gate0 --by-map` (z `prototype/`, katalog
 z dziennikami od wszystkich uczestników) — PASS / FAIL dla każdego celu z `GATE0_PLAN.md` §2. Pytania, na które sesja ma odpowiedzieć, są w `REVIEW_PLAN.md` (etap R6).
+
+## Karta obserwacji U3–U6 od 1.7.885
+
+Wypełnij po jednej karcie na sesję. Nie podpowiadaj przed grą, jak działa wabik. Osobno zaznacz
+wskazówkę z gry i interwencję prowadzącego. Gdy grupa nie dotarła do miejsca, wpisz „nie dotyczy”.
+Nie wliczaj do tych sesji automatycznych prób ENet ani pomiarów wydajności.
+
+| Sesja | Skład docelowy | Data, build, mapa, trudność, skład rzeczywisty i katalog logów hosta |
+|---|---|---|
+| S1 | solo z botem | — |
+| S2 | solo z botem | — |
+| S3 | 2 osoby | — |
+| S4 | 2–4 osoby | — |
+| S5 | 4 osoby przez Steam P2P | — |
+
+**Zapis na osobę.** Użyj oznaczeń P1–P4. Zanotuj język, klawiaturę lub pada, nowy profil i doświadczenie z grą.
+Dla każdej obserwacji zapisz czas od startu misji, sytuację, decyzję i źródło pomocy.
+
+| Odcinek | Obserwacja | Czas, decyzja i pomoc |
+|---|---|---|
+| Początek 1.1 | Pierwszy ruch i latarka. Czy widać drogę i śpiącego Wołka przed pluskiem? | — |
+| Hałas | Kiedy gracz po raz pierwszy zmienił zachowanie? Co uznał za początek pościgu? | — |
+| Nadajnik i Q | Kierunek po sygnale, kto użył ładunku, czy zmienił miejsce, skutek i reakcja | — |
+| Drezyna | Kto pompuje, kto broni, próby strzelania w czasie pompowania | — |
+| Żyła | Ile prób do pierwszego celowego ogłuszenia? Potwierdź zamiar w rozmowie. | — |
+| Pijawka | Faza, zapas amunicji, czy gracz zaczął czekać na wynurzenie | — |
+| Kryjówka | Sekundy do gotowości, stanowiska zamknięte bez akcji i powód | — |
+| Wrażenia | Moment nudy, moment strachu i co bezpośrednio je poprzedzało | — |
+
+Po grze zapytaj „Po czym poznałeś, że on naprawdę ruszył za tobą?” oraz „Kiedy wolałeś milczeć, a kiedy zrobić hałas?”.
+Porównaj odpowiedzi z zapisem hosta i nagraniem. Jeden wpis w [GDD §23.3](../GDD.md) na sesję.
+Wniosek o roli na drezynie lub kierunku do wyjścia oprzyj na powtarzającym się problemie.
+
+**Odczyt logów.** `overcharge` wskazuje wykonawcę (`actor`, `by`) i zużycie, także przy `stale=true`.
+`stalker.what=lure_taken` potwierdza zmianę celu, `baited` przerwanie ciosu, `save=true` ratunek innej osoby.
+Nie sumuj ich jako kolejnych użyć. `pass_in` to wejście w 1.1, `awake` to zwykłe przebudzenie.
+`light_stun` rejestruje ogłuszenie Żyły, `pos.p[].lamp` jest próbką stanu latarki, a `hub_station_end.first_act=-1`
+oznacza zamknięcie panelu bez akcji. Brak pola w starszych logach nie dowodzi braku działania.
+
+Raporty uruchamiaj na kopiach logów hostów, osobno dla każdej wersji i trudności.
+Komendy i kryteria są w [planie ulepszeń](../GAMEPLAY_IMPROVEMENTS_PLAN.md).

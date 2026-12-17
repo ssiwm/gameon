@@ -107,12 +107,39 @@ def awake_minutes(a):
             continue
         if e.get("what") in ("awake", "pass_in") and since is None:
             since = float(e.get("t", 0))
-        elif e.get("what") in ("asleep", "pass_out") and since is not None:
+        elif e.get("what") in ("asleep", "pass_out", "hold") and since is not None:
             total += float(e.get("t", 0)) - since
             since = None
     if since is not None:
         total += float(a["end"].get("time", since)) - since
     return max(0.0, total) / 60.0
+
+
+def lure_report(attempts):
+    """Próby ze starym, nierozpoznanym wykonawcą Q nie rozstrzygają celu ludzi w Gate 0."""
+    actors = Counter()
+    usable = human_uses = 0
+    outcomes = Counter()
+    for attempt in attempts:
+        current = Counter()
+        for event in attempt["events"]:
+            if event["ev"] == "overcharge":
+                actor = event.get("actor")
+                current[actor if actor in ("bot", "human") else "unknown"] += 1
+            elif event["ev"] == "stalker":
+                if event.get("what") == "lure_taken":
+                    outcomes["taken"] += 1
+                elif event.get("what") == "baited":
+                    outcomes["interrupts"] += 1
+                    if event.get("save"):
+                        outcomes["saves"] += 1
+        actors.update(current)
+        if not current["unknown"]:
+            usable += 1
+            human_uses += current["human"]
+    return {"by_actor": {key: actors[key] for key in ("human", "bot", "unknown")},
+            "taken": outcomes["taken"], "interrupts": outcomes["interrupts"], "saves": outcomes["saves"],
+            "human_attempts": usable, "human_per_attempt": rate(human_uses, usable)}
 
 
 def group_report(attempts, n_sessions):
@@ -155,7 +182,7 @@ def group_report(attempts, n_sessions):
                     "swings_at_humans": len(swings), "hit_rate": rate(sum(1 for s in swings if s.get("what") == "swing_hit"), len(swings))}
     # --- Q
     q = [e for a in attempts for e in a["events"] if e.get("ev") == "overcharge"]
-    r["lure"] = {"uses": len(q), "per_attempt": rate(len(q), len(attempts)), "fresh_share": rate(sum(1 for e in q if not e.get("stale")), len(q)),
+    r["lure"] = {**lure_report(attempts), "uses": len(q), "per_attempt": rate(len(q), len(attempts)), "fresh_share": rate(sum(1 for e in q if not e.get("stale")), len(q)),
                  "awake_share": rate(sum(1 for e in q if e.get("awake")), sum(1 for e in q if "awake" in e))}
     # --- wyniki
     by = defaultdict(lambda: [0, 0])
@@ -271,10 +298,12 @@ def map_report(attempts):
         if "battery" in a["end"]:
             bat_n += 1
             empty += int(a["end"]["battery"].get("empty", 0))
+    lure = lure_report(attempts)
     shares = dmg_share(attempts, 0)
     return {"attempts": n, "success": res["success"], "wipe": res["wipe"], "quit": res["quit"],
             "wipe_per_success": rate(res["wipe"], res["success"]) if res["success"] else (None if not res["wipe"] else float("inf")),
-            "q_per_attempt": rate(len(ev("overcharge")), n), "stalker_awake_per_attempt": rate(len(ev("stalker", ("awake",))), n),
+            "lure": lure, "passes": len(ev("stalker", ("pass_in",))),
+            "q_per_attempt": lure["human_per_attempt"], "stalker_awake_per_attempt": rate(len(ev("stalker", ("awake",))), n),
             "swings": len(swings), "hit_rate": rate(sum(1 for s in swings if s.get("what") == "swing_hit"), len(swings)),
             "baited": len(ev("stalker", ("baited",))),
             "human_downs": len(downs), "stalker_downs": sum(1 for d in downs if d.get("source") == "stalker"),
@@ -305,7 +334,7 @@ def gate0(attempts, sessions_coop):
 
     for k in ("z1_m2", "z1_m3"):
         r = m.get(k, {})
-        check("Q na próbę %s" % k, r.get("q_per_attempt"), lambda v: v >= 0.5, "≥ 0,5", r.get("attempts", 0))
+        check("Q ludzi na próbę %s" % k, r.get("q_per_attempt"), lambda v: v >= 0.5, "≥ 0,5", r.get("lure", {}).get("human_attempts", 0))
     sd = [m.get(k, {}) for k in ("z1_m2", "z1_m3")]
     downs, st = sum(r.get("human_downs", 0) for r in sd), sum(r.get("stalker_downs", 0) for r in sd)
     check("Udział Stalkera w upadkach 1.2+1.3", rate(st, downs), lambda v: 0.15 <= v <= 0.30, "15–30%", downs)
@@ -351,6 +380,9 @@ def print_by_map(rows):
         print("   %-6s %5d %5d %5d %6s %6s %6s %7d %6s %7d %6s %7s %6s %6s" % (
             m, r["attempts"], r["success"], r["wipe"], r["wipe_per_success"], r["q_per_attempt"], r["stalker_awake_per_attempt"], r["swings"],
             pct(r["hit_rate"]), r["human_downs"], pct(r["stalker_down_share"]), pct(r["melee_dmg_share"]), r["scrap_per_min_median"], r["battery_min_median"]))
+        lure = r["lure"]
+        print("          Q (ludzie / bot / nieznany): %d / %d / %d, przejęcia %d, ratunki %d, wejścia Stalkera %d"
+              % (*lure["by_actor"].values(), lure["taken"], lure["saves"], r["passes"]))
         print("          obrażenia wg broni %s;  Q przerwało cios %d×" % ({w: pct(v) for w, v in r["dmg_share"].items()}, r["baited"]))
 
 
@@ -386,7 +418,9 @@ def print_report(rep):
         print("   Stalker: obudzony %s min;  ucieczki o włos %s (%s/min);  zamachy w ludzi %s, trafione %s;  udział w upadkach ludzi %s (z %d)"
               % (st["awake_minutes"], st["close_calls"], st["close_calls_per_awake_min"], st["swings_at_humans"], st["hit_rate"],
                  st["stalker_down_share"], st["human_downs"]))
-        print("   Q: %d użyć (%s na próbę), udane %s, przy obudzonym %s" % (lu["uses"], lu["per_attempt"], lu["fresh_share"], lu["awake_share"]))
+        print("   Q razem: %d użyć (%s na próbę), świeże %s, przy obudzonym %s" % (lu["uses"], lu["per_attempt"], lu["fresh_share"], lu["awake_share"]))
+        print("   Q wg wykonawcy %s, przyjęte przez Stalkera %d, przerwane ciosy %d, ratunki %d"
+              % (lu["by_actor"], lu["taken"], lu["interrupts"], lu["saves"]))
         print("   wyniki: %s" % rs["by_map"])
         print("           prób na plik %s;  od punktu kontrolnego %d (sukcesy %d);  „od razu następna misja” %d"
               % (rs["attempts_per_session"], rs["checkpoint_attempts"], rs["checkpoint_success"], rs["direct_next"]))

@@ -165,6 +165,7 @@ var _leg_for := -1
 
 func _ready() -> void:
 	add_to_group("enemies")
+	add_to_group("stalker")
 	Hurtbox.add(self, 14.0, HURT_H)                           # strefa trafień na wysokość modelu (54 px), ciało ruchu 30 px
 	target_pos = global_position
 	_remote_pos = global_position
@@ -201,6 +202,10 @@ static func eye_alpha(distance: float, hunting: bool, winding_now: bool) -> floa
 func _grab_target_y(player: Node2D) -> float:
 	if not is_instance_valid(player): return NAN
 	return player.global_position.y - (float(player.HURT_H_CROUCH) if player.crouching else float(player.HURT_H)) * 0.65
+
+## Wysoka Uwaga nie oznacza pościgu na mapie z przejściem ani w hali Żyły.
+func hunting() -> bool:
+	return awake and (not pass_mode or pass_state == Pass.HUNT)
 
 ## Skaner z perkiem „Scout" pokazuje śpiącego (niewidocznego) Stalkera z bliska.
 func is_stalker() -> bool:
@@ -290,6 +295,8 @@ func _physics_process(delta: float) -> void:
 			_arrived = false
 			_listen = 0.0
 
+	if not hunting() and NoiseMgr.lure_taken:
+		NoiseMgr.break_lure()
 	if awake:
 		# Udane Q przytrzymuje go na wabiku (FUN_PLAN.md P0.2): nowy hałas w tym czasie go nie zawraca, a po przytrzymaniu
 		# nasłuchuje przy wabiku, aż padnie kolejny hałas (stary serial jest już „zjedzony”).
@@ -299,6 +306,8 @@ func _physics_process(delta: float) -> void:
 				target_pos = NoiseMgr.lure_pos
 				_arrived = false
 				_listen = 0.0
+			if not NoiseMgr.lure_taken:
+				NoiseMgr.confirm_lure()
 		# Idzie do ostatniego NOWEGO źródła hałasu — nigdy do gracza.
 		elif NoiseMgr.noise_serial != _seen_serial and not leaving:
 			_seen_serial = NoiseMgr.noise_serial
@@ -726,7 +735,7 @@ func _lunge(pp: Node2D) -> void:
 ## (przytrzymanie `NoiseMgr.LURE_LOCK` w `_physics_process`). Q kolegi daleko — Stalker odchodzi od celu; Q celu — zostaje na miejscu
 ## wabika, a cel ma czas uciec. Dziennik `stalker` `baited` (target, by), `player_stats[by].saves`, gdy uratował kogoś innego.
 func _on_lure_used(by: Node) -> void:
-	if not NoiseMgr.is_server() or _windup <= 0.0:
+	if not NoiseMgr.is_server() or not hunting() or _windup <= 0.0:
 		return
 	var pp := _windup_target
 	_windup = 0.0
@@ -742,6 +751,9 @@ func _on_lure_used(by: Node) -> void:
 		row["bot"] = bool(pp.is_bot)
 	if by != null and is_instance_valid(by) and by.get("display_id") != null:
 		row["by"] = "P%d" % int(by.display_id)
+		row["by_bot"] = bool(by.is_bot)
+		row["save"] = is_instance_valid(pp) and by != pp
+		NoiseMgr.announce_interrupt(by, bool(row["save"]))
 	print("[STALKER] swing baited off by overcharge")
 	SessionLog.event("stalker", row)
 	var m: Node = get_tree().current_scene.get("mission") if get_tree().current_scene else null
@@ -869,10 +881,11 @@ func _send_state(delta: float) -> void:
 	if _net_timer > 0.0:
 		return
 	_net_timer = 0.05
-	_sync.rpc(global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, LagComp.snap_t())
+	_sync.rpc(global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, LagComp.snap_t(), pass_state)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0, wind_duration := 0.0, target_y := NAN, t := -1.0) -> void:
+func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0, wind_duration := 0.0, target_y := NAN, t := -1.0, passing := Pass.IDLE) -> void:
+	pass_state = passing
 	if pos.distance_to(global_position) > 200.0:
 		global_position = pos                 # przeskok (wyjście z ciemności, zniknięcie, restart): bez przelotu przez mapę
 	_remote_pos = pos

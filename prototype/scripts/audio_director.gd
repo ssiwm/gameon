@@ -1925,7 +1925,7 @@ func _update_emitters(delta: float) -> void:
 	for e in EMITTERS:
 		if lvl < float(e[6]):
 			continue
-		if bool(e[7]) and NoiseMgr.stalker_awake:
+		if bool(e[7]) and NoiseMgr.hunting():
 			continue
 		cand.append(e)
 		total += _emitter_weight(e)

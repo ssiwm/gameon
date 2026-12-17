@@ -2092,12 +2092,12 @@ func _try_overcharge() -> void:
 	elif multiplayer.is_server():
 		NoiseMgr.use_overcharge(pos, self)
 	else:
-		_noise_manager_request.rpc_id(1, pos)
+		_noise_manager_request.rpc_id(1)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _noise_manager_request(pos: Vector2) -> void:
-	if multiplayer.is_server() and multiplayer.get_remote_sender_id() == get_multiplayer_authority():
-		NoiseMgr.use_overcharge(pos, self)
+func _noise_manager_request() -> void:
+	if multiplayer.is_server() and multiplayer.get_remote_sender_id() == get_multiplayer_authority() and not dead:
+		NoiseMgr.use_overcharge(global_position, self)
 
 # ---------------------------------------------------------------- down / revive
 

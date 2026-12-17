@@ -40,15 +40,17 @@ func _draw() -> void:
 	draw_arc(c, r, A0, A1, 28, Color(0, 0, 0, 0.55), sw + 3.0, true)
 	draw_arc(c, r, _ang(0.0), _ang(uneasy), 16, UiTheme.CALM.darkened(0.15), sw, true)
 	draw_arc(c, r, _ang(uneasy), _ang(awake), 10, UiTheme.ACCENT, sw, true)
-	draw_arc(c, r, _ang(awake), _ang(1.0), 12, UiTheme.DANGER, sw, true)
+	if awake < 1.0:
+		draw_arc(c, r, _ang(awake), _ang(1.0), 12, UiTheme.DANGER, sw, true)
 	# kreski: co 10%, próg ciszy dłuższą
 	for i in range(0, 11):
 		var f := float(i) / 10.0
 		var a := _ang(f)
 		var d := Vector2(cos(a), sin(a))
 		draw_line(c + d * (r - 5.0), c + d * (r - (8.0 if i % 5 == 0 else 6.5)), Color(UiTheme.TEXT, 0.55), 1.0)
-	var sa := _ang(sleep)
-	draw_line(c + Vector2(cos(sa), sin(sa)) * (r - 5.0), c + Vector2(cos(sa), sin(sa)) * (r - 11.0), Color(UiTheme.TEXT, 0.9), 1.0)
+	if sleep >= 0.0:
+		var sa := _ang(sleep)
+		draw_line(c + Vector2(cos(sa), sin(sa)) * (r - 5.0), c + Vector2(cos(sa), sin(sa)) * (r - 11.0), Color(UiTheme.TEXT, 0.9), 1.0)
 	if ghost >= 0.0:
 		var ga := _ang(ghost)
 		draw_line(c, c + Vector2(cos(ga), sin(ga)) * (r - 1.0), Color(fill, 0.3), 1.6, true)

@@ -130,6 +130,7 @@ const VEINS := [
 ## state, hp, max_hp, phase (1 / 2 furia <66% / 3 krzyk <33%) — w boss_base.gd
 var atk: int = Atk.NONE           ## trwająca zapowiedź ataku (synchronizowane)
 var maw_open := false
+var taught_stun := false
 var stunned := false
 var nests_left := 3
 ## Hala Żyły (`VEIN_PLAN.md` §6.3, stan CZEKA): gniazda zniszczone, ale żaden człowiek nie wszedł do hali — śpi dalej (nietykalna),
@@ -335,6 +336,7 @@ func awaken() -> void:
 	_sweep_cd = 3.0
 	_idle_t = 0.0
 	_brood_t = 2.0
+	taught_stun = false
 	_stun_cd = 0.0                    # po wipe poprzednia próba nie może zostawić cooldownu oślepienia
 	_light_check = 0.0
 	NoiseMgr.add_noise(N_SCREAM, global_position, "boss")
@@ -664,6 +666,7 @@ func _tick_flashlight(delta: float) -> void:
 	_open_maw(STUN_TIME, true)
 	NoiseMgr.add_noise(N_STUN, global_position, "boss")
 	print("[BOSS] oślepiona latarką (P%d)" % lighter.display_id)
+	SessionLog.event("light_stun", {"by": int(lighter.display_id), "bot": bool(lighter.is_bot), "first": not taught_stun})
 	_event.rpc("blinded")
 
 ## Q w pobliżu: przez DIVERT_TIME atakuje miejsce Przesterowania, nie graczy.
@@ -1031,11 +1034,12 @@ func _send_state(now: bool) -> void:
 	if not now and _net_t > 0.0:
 		return
 	_net_t = 0.1
-	_sync.rpc(state, hp, max_hp, atk, maw_open, stunned, phase, nests_left, spit_mark, position, move, sink, emerge_mark, face, hump_lit, LagComp.snap_t())
+	_sync.rpc(state, hp, max_hp, atk, maw_open, stunned, phase, nests_left, spit_mark, position, move, sink, emerge_mark, face, hump_lit, LagComp.snap_t(), taught_stun)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl: int, sm := Vector2.INF, pos := Vector2.INF,
-		mv := 0, sk := 0.0, em := Vector2.INF, fc := 0.0, hl := false, t := -1.0) -> void:
+		mv := 0, sk := 0.0, em := Vector2.INF, fc := 0.0, hl := false, t := -1.0, learned := false) -> void:
+	taught_stun = learned
 	if pos.is_finite():
 		if _remote_pos.distance_to(pos) > 200.0:
 			position = pos                       # dołączający / restart: bez przeciągania przez halę
@@ -1107,6 +1111,7 @@ func _event(kind: String) -> void:
 			_burst(global_position + Vector2(0, -4), Color(0.7, 0.85, 0.95), 28)
 			_shake_near(3.0)
 		"blinded":
+			taught_stun = true
 			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, -6.0, 1.2)
 		"enrage":
 			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, -2.0, 1.0)

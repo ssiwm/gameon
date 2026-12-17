@@ -146,7 +146,7 @@ func on_packmate_died(was_alpha: bool, pos: Vector2) -> void:
 
 ## Strach przed Stalkerem: gdy ON jest aktywny i blisko, Trzoski uciekają od niego.
 func check_stalker_fear() -> void:
-	if not e._def.get("fears", false) or not NoiseMgr.stalker_awake:
+	if not e._def.get("fears", false) or not NoiseMgr.hunting():
 		return
 	var st := e.get_parent().get_node_or_null("Stalker") as Node2D
 	if st != null and e.global_position.distance_to(st.global_position) < STALKER_FEAR_R:

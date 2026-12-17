@@ -5,7 +5,7 @@ extends RefCounted
 ## Z T wybiera warstwę stemów z histerezą; bez zagrożenia muzyka milknie (D1, warstwa -1), a co 2–4 min gra krótki „oddech”
 ## (warstwa 0, dron `mus_silence`). T jest wygładzany (szybciej w górę, wolno w dół), a muzyka, która weszła, gra co najmniej
 ## MIN_ON s: pierwszy odsłuch 1.7.578 (dziennik sesji 1.1) dał 28 wejść w 6 min, mediana 3,6 s, 30 zmian warstwy w < 1 s od
-## poprzedniej — stan wrogów migocze (zauważył → zgubił), a muzyka szła za nim „jak wyłącznik”. Stan każdego wroga liczy serwer i replikuje (`enemy._ai`, `boss.state`, `NoiseMgr.stalker_awake`),
+## poprzedniej — stan wrogów migocze (zauważył → zgubił), a muzyka szła za nim „jak wyłącznik”. Stan każdego wroga liczy serwer i replikuje (`enemy._ai`, `boss.state`, `NoiseMgr.hunting()`),
 ## więc u klienta wynik wychodzi taki sam jak u hosta dla tej samej pozycji.
 ## E1: motyw Stalkera (dalszy / bliższy wg odległości, tylko gdy poluje — D3), jednorazowe sygnały elity i hordy oraz stan
 ## życia lokalnego gracza (ostatnie serce, leży) — wyjście w `motif_far`, `motif_near`, `cue`, `health`, czyta je HUD.
@@ -110,11 +110,11 @@ func update(delta: float, me: Node2D, in_session: bool) -> int:
 	var scored := threats
 	if scene == "boss":
 		scored = threats.filter(func(th: Dictionary) -> bool: return String(th["what"]) != "boss")
-	raw_threat = score(me.global_position, scored, NoiseMgr.level, NoiseMgr.stalker_awake, _hit_k)
+	raw_threat = score(me.global_position, scored, NoiseMgr.level, NoiseMgr.hunting(), _hit_k)
 	step(delta, raw_threat)
 	layer = scene_layer(layer, scene)
 	health = 2 if me.get("dead") == true else (1 if hp == 1 else 0)
-	motif(me.global_position, threats, NoiseMgr.stalker_awake)
+	motif(me.global_position, threats, NoiseMgr.hunting())
 	cues(delta, me.global_position, threats)
 	return layer
 

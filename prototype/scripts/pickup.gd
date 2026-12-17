@@ -218,7 +218,8 @@ func _physics_process(delta: float) -> void:
 		if kind == "cache" and NoiseMgr.safe_zone:
 			_glow.energy = 0.0                                  # ARMORY_CLARITY_PLAN.md D10: skrzynki amunicji kryjówki to wyposażenie, nie łup — bez poświaty
 	if _landed and NoiseMgr.is_server():
-		_try_pickup()
+		if _player_close():
+			_try_pickup()
 		if kind == "mag" and rounds <= 0 and _t > MAG_EMPTY_LIFE and not is_queued_for_deletion():
 			_level().take_item(name, true)
 
@@ -500,6 +501,24 @@ func _try_tag() -> void:
 
 func _near(p: Node2D) -> bool:
 	return (p.global_position + Vector2(0, -8)).distance_to(global_position + Vector2(0, -6)) <= PICK_R + 6.0
+
+## Wstępne sito przed `_try_pickup` (U2): każdy rodzaj działa tylko na gracza w zasięgu `_near` (ok. 20 px), a ok. 30 leżących znajdziek
+## przeglądało graczy, stan zapasów i ekwipunek co krok fizyki. Pozycje graczy raz na krok, dla wszystkich znajdziek.
+const TRY_GATE_R := 40.0
+static var _gate_pos: Array[Vector2] = []
+static var _gate_frame := -1
+
+func _player_close() -> bool:
+	var frame := Engine.get_physics_frames()
+	if frame != _gate_frame:
+		_gate_frame = frame
+		_gate_pos.clear()
+		for p in get_tree().get_nodes_in_group("players"):
+			_gate_pos.append((p as Node2D).global_position)
+	for at in _gate_pos:
+		if at.distance_squared_to(global_position) < TRY_GATE_R * TRY_GATE_R:
+			return true
+	return false
 
 func _level() -> Node:
 	return get_tree().get_first_node_in_group("level")

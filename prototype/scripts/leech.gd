@@ -675,10 +675,13 @@ func _release(success: bool) -> void:
 
 ## Pełne obrażenia tylko wynurzona (zasadzka, chwyt, plucie); zanurzona: w świetle flary 40%, w ciemności 5%.
 ## Światło służy więc do przewidzenia zasadzki i podcinania, a prawdziwe okno obrażeń trzeba wywołać (przynęta) i wykorzystać.
+func surfaced_now() -> bool:
+	return mode == Mode.UP or mode == Mode.GRAB
+
 func take_hit(info: Dictionary) -> Dictionary:
 	if not NoiseMgr.is_server():
 		return {}
-	var surfaced := mode == Mode.UP or mode == Mode.GRAB
+	var surfaced := surfaced_now()
 	var before := hp
 	if mode == Mode.GRAB and _grab_victim != null and String(info.get("type", "")) == "melee" and int(info.get("shooter", -1)) == int(_grab_victim.player_id):
 		_grab_dmg += float(info["amount"]) * (GRAB_MELEE_MULT - 1.0)       # cios chwyconego liczy się podwójnie (reszta w _hit)

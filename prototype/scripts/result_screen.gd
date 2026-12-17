@@ -609,7 +609,7 @@ func collect(m: Node) -> Dictionary:
 		"xp": {"ready": xp_ready, "mission": Profile.last_mission_xp, "run": Profile.last_run_xp, "rows": Profile.last_mission_rows.duplicate(true),
 			"end": Profile.xp},
 		"record": Profile.last_record.duplicate() if success else {}, "gains": Profile.mission_gains() if success else {},
-		"players": players, "awards": Mission.awards(m.player_stats, bool(m.stalker_woke)), "levels": (m.result_levels as Dictionary).duplicate(),
+		"players": players, "awards": Mission.awards(m.player_stats, bool(m.stalker_woke) or m.kind == "boss"), "levels": (m.result_levels as Dictionary).duplicate(),
 		"timeline": (m.result_info as Dictionary).get("timeline", []),
 		"companion": main == null or main.get("companion_on") != false, "server": not multiplayer.has_multiplayer_peer() or multiplayer.is_server(),
 		"local_ready": bool((m.result_ready as Dictionary).get(NoiseMgr.local_id(), false)), "demo_last": demo_last,
