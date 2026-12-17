@@ -740,6 +740,7 @@ static var _sole_cache: Dictionary = {}
 ## koniec próbki] — `_sole_penetration` w klatce liczy po jednym iloczynie skalarnym na wpływ zamiast tablic tablic i słownika póz.
 static var _sole_flat_cache: Dictionary = {}
 var _hull: Array = []                        ## próbki otoczki skóry (śmierć: ciało nie wchodzi w podłogę)
+var _hull_key := ""                          ## klucz pamięci otoczki (`_prepare_hull`): rodzaj, model, pominięte siatki, krok
 var _floor_cand := PackedInt32Array()         ## indeksy próbek `_hull` przy gruncie z ostatniego pełnego przebiegu (_floor_penetration)
 var _floor_t := 0.0                           ## s do następnego pełnego przebiegu otoczki w _floor_penetration
 var _floor_seen := -1.0                       ## `_t` ostatniego wywołania _floor_penetration (przerwa = kandydaci nieaktualni)
@@ -1098,7 +1099,14 @@ var hull_stride := 2
 ## nie cała siatka.
 func _prepare_hull() -> void:
 	_floor_cand.clear()
-	_hull = SkinHull.build(_model, _sk, hull_skip, hull_stride, kind + model_path + ",".join(hull_skip) + "/%d" % hull_stride)
+	_hull_key = kind + model_path + ",".join(hull_skip) + "/%d" % hull_stride
+	_hull = SkinHull.build(_model, _sk, hull_skip, hull_stride, _hull_key)
+
+## Główne kości próbek `_hull` z pamięci na model (skin_hull.gd `mains_for`) — nie liczone od nowa w klatce śmierci.
+func _hull_mains() -> PackedInt32Array:
+	if _hull.is_empty():
+		_prepare_hull()
+	return SkinHull.mains_for(_hull_key, _hull, _sk)
 
 ## Broń przypięta do dłoni (SPEC `death_blade`): oś od rękojeści do czubka i szerokość ostrza w przestrzeni kości dłoni. Oś: od kości dłoni
 ## do najdalszego wierzchołka broni; szerokość: ku wierzchołkowi najdalszemu od tej osi (krawędź albo grzbiet). Tasak v1 wisiał ostrzem
@@ -1462,8 +1470,11 @@ var _rag_edge := INF                       ## s od śmierci: tułów pierwszy ra
 var _ragdoll: Ragdoll
 var rag_space: Ragdoll.Space               ## wspólna przestrzeń zwłok widoku (view3d.gd): kafle mapy i inne ciała; null — bez tych kolizji
 var _rag_wait := false                     ## w chwili śmierci w przestrzeni zwłok zabrakło miejsca (Space.has_room): pada samym klipem,
-                                           ## a ragdoll dołącza w locie, gdy któreś ciało zastygnie (`_apply_ragdoll`)
+                                           ## a ragdoll dołącza w locie, gdy któreś ciało zastygnie albo w następnej klatce (limit startów)
 var _rag_t0 := 0.0                         ## s od śmierci: start ragdolla (później, jeśli czekał na miejsce) — od niego rośnie udział fizyki
+var _rag_kick := Vector3.ZERO              ## pchnięcie trafienia z chwili śmierci — dostaje je też ragdoll spóźniony o RAG_KICK_LATE s
+const RAG_KICK_LATE := 0.1                 ## s: start ragdolla do tylu po śmierci (limit startów na klatkę) zachowuje pchnięcie trafienia;
+                                           ## później ruch niesie już sama poza upadku
 var _death_rest := false
 var _rest_at := INF                        ## s od śmierci: zwłoki zastygły (`_death_rest`) — od tej chwili liczy się leżenie (`_lie_t`)
 var corpse_hold := CORPSE_HOLD  ## Widok przedłuża leżenie tylko dla widocznych zwłok.
@@ -2588,10 +2599,12 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 		_rag_edge = INF
 		_rag_drop_v = 0.0
 		_ragdoll = null
-		# organizmy z deformacją mają dwa punkty bez kolizji — zawsze; pełne ciało tylko przy wolnym miejscu (tłum: Space.max_active)
+		# organizmy z deformacją mają dwa punkty bez kolizji — zawsze; pełne ciało tylko przy wolnym miejscu (tłum: Space.max_active,
+		# Space.max_starts — wybuch kładzie wielu naraz, a dopasowanie do skóry rozkłada się na kolejne klatki)
+		_rag_kick = Vector3(_death_slide * 3.0 - signf(from_side) * 1.3, 0.32, _death_side * 0.54)
 		_rag_wait = not _spec.has("deform") and rag_space != null and not rag_space.has_room()
 		if not _rag_wait:
-			_start_ragdoll(Vector3(_death_slide * 3.0 - signf(from_side) * 1.3, 0.32, _death_side * 0.54))
+			_start_ragdoll(_rag_kick)
 	_death_rel = signf(from_side) * (1.0 if _face >= 0.0 else -1.0)
 	var dk: Dictionary = _spec.get("death", {})
 	_death_dir = float(dk.get("dir", -1.0))
@@ -2659,7 +2672,8 @@ func _start_ragdoll(kick: Vector3) -> void:
 func _apply_ragdoll() -> void:
 	if _rag_wait and _sk != null and is_inside_tree() and rag_space != null and rag_space.has_room():
 		_rag_wait = false
-		_start_ragdoll(Vector3.ZERO)             # dołącza w locie: ruch niesie poza upadku, pchnięcie trafienia już minęło
+		# dołącza w locie: po klatce czy dwóch (limit startów) z pchnięciem trafienia, później ruch niesie już poza upadku
+		_start_ragdoll(_rag_kick if _dead_t <= RAG_KICK_LATE else Vector3.ZERO)
 	if _ragdoll == null or not _ragdoll.valid() or _sk == null or not is_inside_tree():
 		return
 	_ragdoll.solid = not finished
@@ -2849,14 +2863,11 @@ func _fit_ragdoll() -> void:
 		_prepare_hull()
 	var frame := _bdeath_frame if kind == "lupacz" else Transform3D.IDENTITY
 	var to := frame.affine_inverse() * global_transform.affine_inverse() * _sk.global_transform
-	var owners := _hull_owner_map()
 	var poses := {}
 	var points := PackedVector3Array()
-	var mains := PackedInt32Array()
 	for sample in _hull:
 		points.append(to * _hull_point(sample, poses))
-		mains.append(_hull_main(sample, owners))
-	_ragdoll.fit_skin(_sk, to, points, mains, _death_skip)
+	_ragdoll.fit_skin(_sk, to, points, _hull_mains(), _death_skip)
 	_rag_cand.clear()
 
 ## Powrót do życia (respawn / reset wroga).
@@ -4420,12 +4431,13 @@ func _body_contact_phase() -> float:
 
 ## Próbki kończyn obejmują palce, pazury i stopy. Przypisanie jest stałe dla szkieletu.
 func _prepare_limb_hulls() -> void:
-	var owners := _hull_owner_map()
+	var mains := _hull_mains()
 	for side: String in ["Right", "Left"]:
 		for part: String in ["UpLeg", "Arm"]:
 			_limb_hulls[_b[side + part]] = []
-	for sample in _hull:
-		var bone := _hull_main(sample, owners)
+	for i in _hull.size():
+		var sample: Array = _hull[i]
+		var bone := mains[i]
 		while bone >= 0 and not _limb_hulls.has(bone):
 			bone = _sk.get_bone_parent(bone)
 		if bone >= 0:

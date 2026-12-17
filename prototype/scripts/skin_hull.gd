@@ -10,8 +10,10 @@ const CAND := 128                           ## najwięcej kandydatów — najni�
 const STALE := 0.02                         ## m: kandydaci najniżej wyżej niż tyle nad gruntem — ciało się obróciło, pełny przebieg od razu
 
 static var _cache: Dictionary = {}
+static var _mains: Dictionary = {}          ## klucz otoczki z `build` → główne kości próbek (`mains_for`)
 
 var samples: Array = []                     ## próbki otoczki: [[kość, punkt w przestrzeni kości, waga], …] na próbkę
+var _sample_mains := PackedInt32Array()     ## główne kości `samples` (`points_in`) — liczone raz na otoczkę
 var _cand := PackedInt32Array()             ## indeksy próbek przy gruncie z ostatniego pełnego przebiegu
 var _full_t := 0.0                          ## s do następnego pełnego przebiegu
 
@@ -43,6 +45,21 @@ static func main_of(sample: Array, owner_of: Dictionary) -> int:
 			bw = per_owner[o]
 			best = o
 	return best
+
+
+## Główna kość każdej próbki otoczki spod `cache_key` (`main_of`). Nie zależy od pozy, więc liczona raz na model w sesji, a nie w klatce
+## śmierci: przypisanie próbek do kości to ok. 40% kosztu dopasowania ragdolla do skóry (ENEMY_DEATH_PLAN.md, klatka wybuchu).
+static func mains_for(cache_key: String, hull: Array, sk: Skeleton3D) -> PackedInt32Array:
+	var cached: PackedInt32Array = _mains.get(cache_key, PackedInt32Array())
+	if cached.size() == hull.size() and not hull.is_empty():
+		return cached
+	var owners := owner_map(sk)
+	var out := PackedInt32Array()
+	out.resize(hull.size())
+	for i in hull.size():
+		out[i] = main_of(hull[i], owners)
+	_mains[cache_key] = out
+	return out
 
 
 ## Punkt otoczki w bieżącej pozie (przestrzeń szkieletu); poses: pamięć póz kości na jeden przebieg.
@@ -210,11 +227,13 @@ func reset() -> void:
 
 ## Punkty otoczki w układzie `to` i główna kość każdej próbki (enemy_ragdoll.gd `fit_skin`).
 func points_in(sk: Skeleton3D, to: Transform3D) -> Array:
-	var owners := owner_map(sk)
+	if _sample_mains.size() != samples.size():
+		var owners := owner_map(sk)
+		_sample_mains.resize(samples.size())
+		for i in samples.size():
+			_sample_mains[i] = main_of(samples[i], owners)
 	var poses := {}
 	var pts := PackedVector3Array()
-	var mains := PackedInt32Array()
 	for sample in samples:
 		pts.append(to * point(sample, sk, poses))
-		mains.append(main_of(sample, owners))
-	return [pts, mains]
+	return [pts, _sample_mains]

@@ -2956,6 +2956,7 @@ func _perf_run(secs: float, col: int) -> void:
 	VIEW3D.stat_near = 0
 	VIEW3D.stat_screen = 0
 	VIEW3D.stat_parts.clear()
+	VIEW3D.perf_live = true                       # od teraz łup i inne nowe przedmioty wczytują się w tle, jak w grze (view3d.gd `_load_now`)
 	var t_end := Time.get_ticks_msec() + int(secs * 1000.0)
 	var last := Time.get_ticks_usec()
 	var fxs := ""
@@ -3041,9 +3042,11 @@ func _perf_run(secs: float, col: int) -> void:
 			k_sum += t
 		var b_avg := b_sum / float(maxi(before.size(), 1))
 		var k_avg := k_sum / float(maxi(kill_frames.size(), 1))
+		# klatka z wybuchem (śmierć w symulacji, upadki w widoku, szczątki) i dwie następne — przed sortowaniem
+		var first := ", ".join(kill_frames.slice(0, 3).map(func(t: float) -> String: return "%.1f" % t))
 		kill_frames.sort()
-		print("[PERF-KILL] zabici %d z %d | %.1f s po wybuchu: %d klatek, śr. %.2f ms (%.0f kl./s), p95 %.2f, max %.2f ms | przed wybuchem śr. %.2f ms (%.0f kl./s) | ciał w ruchu naraz najwięcej %s" % [
-			killed.x, killed.y, PERF_KILL_WINDOW, kill_frames.size(), k_avg, 1000.0 / maxf(k_avg, 0.001),
+		print("[PERF-KILL] zabici %d z %d | klatka wybuchu i następne: %s ms | %.1f s po wybuchu: %d klatek, śr. %.2f ms (%.0f kl./s), p95 %.2f, max %.2f ms | przed wybuchem śr. %.2f ms (%.0f kl./s) | ciał w ruchu naraz najwięcej %s" % [
+			killed.x, killed.y, first, PERF_KILL_WINDOW, kill_frames.size(), k_avg, 1000.0 / maxf(k_avg, 0.001),
 			kill_frames[int(float(kill_frames.size()) * 0.95)] if not kill_frames.is_empty() else 0.0, kill_frames.back() if not kill_frames.is_empty() else 0.0,
 			b_avg, 1000.0 / maxf(b_avg, 0.001), str(kill_rag) if kill_rag >= 0 else "—"])
 	times.sort()

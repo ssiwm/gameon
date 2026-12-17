@@ -1,6 +1,6 @@
 # Śmierć wrogów • ciężar i kontakt z podłożem
 
-**Plan zamknięty (16.12.2026).** D1–D9 wdrożone w 1.7.872 (#1044); punkt wyjścia 1.7.871 (#1042). Ten sam ragdoll kładzie powalonego gracza — `docs/plans/PLAYER_RAGDOLL_PLAN.md`. Bez osobnego odbioru zostało porównanie hosta z klientem. Koszt wielu upadków naraz w tłumie zmierzony i ograniczony w 1.7.884 — sekcja „Tłum” na końcu.
+**Plan zamknięty (16.12.2026).** D1–D9 wdrożone w 1.7.872 (#1044); punkt wyjścia 1.7.871 (#1042). Ten sam ragdoll kładzie powalonego gracza — `docs/plans/PLAYER_RAGDOLL_PLAN.md`. Bez osobnego odbioru zostało porównanie hosta z klientem. Koszt wielu upadków naraz w tłumie zmierzony i ograniczony w 1.7.884, klatka wybuchu skrócona w 1.7.887 — sekcje „Tłum” i „Klatka wybuchu” na końcu.
 
 Punkt wyjścia to 1.7.871 (PR #1042, `fix/enemy-death-anim`). Zmiany dotyczą obrazu i lokalnego dźwięku. Serwer nadal decyduje o śmierci, uwolnieniu ofiary, łupie i kwasie. Stalker pozostaje nieśmiertelny. Zachować rozróżnienie zwłok interaktywnych i Mimika.
 
@@ -132,5 +132,37 @@ Build release (eksport `tools/export_build.sh`). „Przed” to `main` f6a2b1a5 
 
 Zostaje:
 - **Żywy tłum przy graczu.** Ściśnięty tłum jest drogi sam w sobie. Przed wybuchem gra miała w oknie 24–27, 17–19 i 12–15 kl./s przy 4, 8 i 12 wrogach. Przy 8 wrogach `enemies` w widoku zajmowało ok. 16 ms, a fizyka 2,6 kroku na klatkę. Po wybuchu tempo wraca do poziomu, który wyznacza reszta gry, nie ragdoll.
-- **Klatka wybuchu.** Nadal przycina: dopasowanie 4 ciał do skóry trwa ok. 13–15 ms w edytorze, a najdłuższa klatka w oknie release to 105–171 ms. Następny krok: dopasowanie liczone z góry dla rodzaju.
+- **Klatka wybuchu.** Skrócona w 1.7.887 — sekcja niżej.
 - **Host i klient.** Porównanie wciąż do zrobienia.
+
+## Klatka wybuchu (1.7.887)
+
+Rozbiórka 17.12.2026 na `main` 1.7.886 (release w oknie, z1_m2, tymczasowe liczniki w kodzie). Przy 12 zabitych klatka wybuchu trwała 113–141 ms przy zwykłej ok. 50 ms. Dopasowanie ragdolli do skóry było tylko częścią tego kosztu:
+- **Szczątki ciał, 20–40 ms, rosły z liczbą zabitych.** `Vfx.gibs` rozrzucało 11 fizycznych kawałków na wroga, czyli 132 przy 12 zabitych: ich budowa 12–16 ms, dodanie w kolejce odroczonej i tweeny 3–19 ms, potem 6–7 kroków fizyki zamiast 3.
+- **Ragdolle, ok. 12 ms, stałe dzięki limitowi 4 ciał.** Pierwsze pozy śmierci wszystkich ciał dokładały 5–25 ms.
+- **Rysowanie 0–15 ms, łup, krew i dźwięki 1–5 ms.**
+- **Błąd pomiaru.** Każda flaga `--perf*` wyłącza planszę wczytywania, więc modele łupu z wybuchu wczytywały się w wątku gry (+4–40 ms), a w grze idą w tle. Stąd zawyżone 105–171 ms w sekcji „Tłum”.
+
+Zmiana:
+- **Budżet szczątków na klatkę** (vfx.gd `gib_budget`, GIBS_FRAME = 36). Pierwsze ciała w klatce rozrzucają pełną liczbę, każde następne GIBS_CROWD = 2; krew i plama zostają pełne. 12 zabitych to 52 kawałki zamiast 132.
+- **Najwyżej 2 nowe ragdolle na klatkę** (`Space.max_starts`, view3d.gd MAX_RAGDOLL_STARTS). Reszta pada klipem i dołącza w następnej klatce z pchnięciem trafienia (enemy3d.gd `_rag_kick`, RAG_KICK_LATE = 0,1 s), bez skoku kości.
+- **Główne kości próbek otoczki z pamięci na model** (skin_hull.gd `mains_for`). Przypisanie nie zależy od pozy, a było ok. 40% dopasowania do skóry; korzysta z niego też `_prepare_limb_hulls` i ragdoll gracza.
+- **Pomiar jak w grze.** W oknie `--perf` (view3d.gd `perf_live`) łup wczytuje się w tle, a `[PERF-KILL]` drukuje klatkę wybuchu i dwie następne.
+
+Build z edytora (`bench_corpse_crowd.gd --realtime`, same upadki bez szczątków; `klatka wybuchu` to `die()` i pierwsza `pose()` tłumu):
+
+| Ciał | `die()` przed → po | klatka wybuchu przed → po | upadek, kl./s przed → po |
+|---|---|---|---|
+| 4 | 18,3 → 6,7 ms | 35,7 → 17,9 ms | 59 → 58 |
+| 8 | 17,5 → 4,4 ms | 49,5 → 24,6 ms | 45 → 52 |
+| 12 | 26,5 → 4,2 ms | 65,5 → 31,7 ms | 34 → 47 |
+
+Release w oknie, z1_m2, `--perf=8 --perfmobs=N --perfspan=6N --perfkill=4`, 6 przebiegów na wariant. „Przed” to kod gry z `main` 1.7.886 z tym samym pomiarem (łup w tle). Klatka wybuchu (mediana, w nawiasie zakres):
+
+| Wrogów | przed | po | zwykła klatka przed wybuchem |
+|---|---|---|---|
+| 4 | 47,5 ms (45–62) | 37,5 ms (34–57) | 25–37 ms |
+| 8 | 89 ms (68–107) | 57,5 ms (48–75) | 36–44 ms |
+| 12 | 99 ms (94–123) | 78,5 ms (61–104) | 44–58 ms |
+
+Dwie następne klatki zostały na tym samym poziomie (spóźnione starty ragdolli ich nie wydłużają), a średnia przez 3 s po wybuchu przy 12 wrogach wzrosła z 33–41 do 39–43 kl./s. Zostaje: przy 12 zabitych klatka wybuchu wciąż trwa 60–100 ms. Największa pozostała część w widoku to pierwsze pozy śmierci całego tłumu (ok. 27 ms w edytorze przy 12 ciałach), poza widokiem — fizyka nadrabiająca długą klatkę i rysowanie.
