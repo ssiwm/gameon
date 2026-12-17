@@ -8709,9 +8709,9 @@ func _sync_world_fx(delta: float) -> void:
 			continue
 		var on: bool = hc.get("enabled") == true
 		var hcol := Color(1.0, 0.85, 0.5) if on else Color(0.5, 0.15, 0.12)
-		var hpos := Level3D.px_to_m((hc as Node2D).global_position + (hc.LANTERN as Vector2)) + Vector3(0.0, -Level3D.TRENCH_D, TRACK_ZC + 0.15)      # przed szkłem latarni modelu (drezyna stoi w korycie)
-		_dot(im, hpos, (3.8 if on else 2.4) * PX, Color(hcol.r, hcol.g, hcol.b, 0.38 if on else 0.25))      # mniejsza niż obudowa latarni (8 px)
-		_dot(im, hpos + Vector3(0.0, 0.0, 0.01), 1.3 * PX, hcol)
+		var hpos := Level3D.px_to_m((hc as Node2D).global_position + (hc.LANTERN as Vector2)) + Vector3(0.0, -Level3D.TRENCH_D, TRACK_ZC + 0.17)      # tuż przed soczewką latarni modelu (drezyna stoi w korycie)
+		_dot(im, hpos, (2.2 if on else 1.6) * PX, Color(hcol.r, hcol.g, hcol.b, 0.38 if on else 0.25))      # poświata ledwie większa od soczewki (Ø 0,17 m), obudowa 0,3 m zostaje widoczna
+		_dot(im, hpos + Vector3(0.0, 0.0, 0.01), 0.9 * PX, hcol)
 	# --- miny i ładunki: dioda
 	for pl in get_tree().get_nodes_in_group("placed"):
 		if pl.get("_hd") == null or not (pl is Node2D):
@@ -10322,10 +10322,9 @@ func _sync_blood(delta: float) -> void:
 
 # ---------------------------------------------------------------- tor drezyny
 
-const RAIL_H := 0.5 * PX                    ## wysokość szyny [m] — koło drezyny (oś 2,5 px nad torem) stoi na jej główce
-const RAIL_Z := [0.98, 0.38]                ## szyna bliższa kamerze (pod kołami) i dalsza — obie w korycie przed peronem
-const TRACK_ZC := 0.68                      ## oś toru: tu stoi korpus drezyny i pasażerowie
-const WHEEL_D := 4.0                        ## średnica koła drezyny w widoku 3D [px świata] (sprite 2D: 6,8 px — sięgał poniżej posadzki)
+const RAIL_H := 0.5 * PX                    ## wysokość szyny [m] — bieżnia koła drezyny (oś handcar.gd WHEEL_R + 0,5 px nad torem) stoi na jej główce
+const RAIL_Z := [0.98, 0.32]                ## szyna bliższa kamerze i dalsza (koła drezyny na obu: handcar.gd meta `rail`) — obie w korycie przed peronem (TRENCH_Z0 0,22)
+const TRACK_ZC := 0.65                      ## oś toru (w pół drogi między RAIL_Z): tu stoi korpus drezyny i pasażerowie
 
 const PUMP_BAR_LEN := 0.76                  ## m: poprzeczny drążek rączki dźwigni na całą szerokość pokładu (±0,41 m) — dwie osoby obok siebie
 const PUMP_BAR_R := 0.035                   ## m: promień drążka (chwyt dłonią)
@@ -10473,7 +10472,7 @@ func _sync_items() -> void:
 			if nm3.begins_with("handcar"):                         # drezyna stoi w korycie: pokład równo z peronem
 				(it[1] as Node3D).position.y -= Level3D.TRENCH_D
 			(it[1] as Node3D).rotation = Vector3(0.0, 0.0, -xf.get_rotation())
-			(it[1] as Node3D).scale = Vector3(k * fl, k, k * (0.7 if nm3 == "handcar" else 1.0))      # korpus drezyny węższy — mieści się w korycie
+			(it[1] as Node3D).scale = Vector3(k * fl, k, k)
 			continue
 		var ts := ItemsHd.frame_px(String(sp.hd_name))
 		var centre := xf * sp.offset
@@ -10937,23 +10936,28 @@ func _make_item(sp: ItemsHd.ItemMark) -> void:
 			for n in model.find_children("*", "MeshInstance3D", true, false):
 				(n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if sp.offset == Vector2.ZERO:
-			# sprite obracany wokół środka (koło, dźwignia drezyny): model wisi na przegubie w swoim środku, żeby obrót szedł wokół osi
-			var box := AABB()
-			var first := true
-			for n in model.find_children("*", "MeshInstance3D", true, false):
-				var bb := _local_xf(n as Node3D, model) * (n as MeshInstance3D).get_aabb()
-				box = bb if first else box.merge(bb)
-				first = false
-			var k0 := WHEEL_D / maxf(box.size.y, 0.001) if name == "handcar_wheel" else 1.0
+			# sprite obracany wokół środka (koło, dźwignia drezyny): model wisi na przegubie, żeby obrót szedł wokół osi. Koło i dźwignia z
+			# tools/handcar3d.py mają początek w osi obrotu i skalę gry; inny model obracany wisi w środku swojej bryły.
+			var centre := Vector3.ZERO
+			if not name.begins_with("handcar"):
+				var box := AABB()
+				var first := true
+				for n in model.find_children("*", "MeshInstance3D", true, false):
+					var bb := _local_xf(n as Node3D, model) * (n as MeshInstance3D).get_aabb()
+					box = bb if first else box.merge(bb)
+					first = false
+				centre = box.get_center()
 			_world.remove_child(model)
 			var pivot := Node3D.new()
 			_world.add_child(pivot)
 			pivot.add_child(model)
-			model.scale = Vector3(k0, k0, k0)
-			model.position = Vector3(-box.get_center().x * k0, -box.get_center().y * k0, 0.0)
+			model.position = Vector3(-centre.x, -centre.y, 0.0)
+			var rail := int(sp.get_meta("rail", 0))
+			if name == "handcar_wheel" and rail == 1:              # koło dalszej szyny: obrzeże do środka toru, czyli ku kamerze
+				model.rotation.y = PI
 			if name == "handcar_lever":
 				_add_pump_bars(pivot, sp.get_parent())
-			_items[sp.get_instance_id()] = [sp, pivot, null, RAIL_Z[0] if name == "handcar_wheel" else zoff, hid, true, true]
+			_items[sp.get_instance_id()] = [sp, pivot, null, RAIL_Z[rail] if name == "handcar_wheel" else zoff, hid, true, true]
 			return
 		_items[sp.get_instance_id()] = [sp, model, null, zoff, hid, true, false]
 		return

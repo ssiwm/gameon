@@ -42,6 +42,7 @@ Referencja dla skilla `blender`. Zamiast pisać nowy skrypt `bpy` od zera, spraw
 | Skrypt | Co robi | Uruchomienie | Uwagi |
 |---|---|---|---|
 | `prep_items3d.py` | Wypieka proceduralne bryły (Cycles → albedo/normal/ORM/emissive) i przygotowuje modele Tripo | `python prototype/tools/prep_items3d.py [--only=shelf,stash] [--tex=1024]` | Wrapper: `build_items.sh` |
+| `handcar3d.py` | Drezyna z fazowanych brył: korpus z latarnią, dźwignia, koło (`handcar*.glb`); tekstury Poly Haven w metrach, wymiary z `handcar.gd` / `view3d.gd` | `blender -b --factory-startup -P prototype/tools/handcar3d.py -- [--only=body,lever,wheel] [--preview=KATALOG]` | Potem cykl importu + `tex_vram.py`; testy: `--ridetest`, `test_pump_pose.gd` |
 | `fracture_gen.py`, `rubble_pile_gen.py` | Pre-fraktura Voronoi / ukośne drzazgi desek / bryły gruzu zawału (`bmesh.bisect_plane`, bez UV — triplanarny shader w grze) | `blender -b --factory-startup -P prototype/tools/fracture_gen.py -- ...` | Test: `--destructiontest` |
 | `station_furniture.py`, `front_parts.py`, `pine_cards.py`, `mblock_bake.py`, `polyhaven_fetch.py` | Meble stanowisk kryjówki, rury/elementy pierwszego planu, karty igliwia sosen z Poly Haven, wypiek bloków | `blender -b --factory-startup -P prototype/tools/<skrypt>.py -- ...` | Testy: `test_front.gd`, `test_structures.gd` |
 

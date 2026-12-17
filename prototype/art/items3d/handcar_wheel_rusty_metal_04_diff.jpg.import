@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dx3nfb1q5nlg7"
-path.s3tc="res://.godot/imported/handcar_lever_ORM_665ae0c3-e052-48f0-ae6a-2e8cf1ba33c4.jpg-0e8d0152f8c2fadedba63969a7580dbc.s3tc.ctex"
+uid="uid://dkbd7ike64tyy"
+path.s3tc="res://.godot/imported/handcar_wheel_rusty_metal_04_diff.jpg-d32852def3e49be841ee8278f95588c4.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "ba78101000c3783b25788eafb58b360a"
+"md5": "4b34f262671b8426aad1bc8013646659"
 }
 
 [deps]
 
-source_file="res://art/items3d/handcar_lever_ORM_665ae0c3-e052-48f0-ae6a-2e8cf1ba33c4.jpg"
-dest_files=["res://.godot/imported/handcar_lever_ORM_665ae0c3-e052-48f0-ae6a-2e8cf1ba33c4.jpg-0e8d0152f8c2fadedba63969a7580dbc.s3tc.ctex"]
+source_file="res://art/items3d/handcar_wheel_rusty_metal_04_diff.jpg"
+dest_files=["res://.godot/imported/handcar_wheel_rusty_metal_04_diff.jpg-d32852def3e49be841ee8278f95588c4.s3tc.ctex"]
 
 [params]
 
