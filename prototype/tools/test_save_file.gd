@@ -110,7 +110,7 @@ func _file_checks() -> void:
 		ok and _v(p) == 2 and _v(p + SaveFile.BAK) == 1 and not FileAccess.file_exists(p + SaveFile.TMP))
 	_check("bez kłopotów `notice` milczy", SaveFile.notice() == "")
 
-	# plik ucięty w środku wartości (do 1.7.887 tak kończył się zapis przerwany awarią) — wraca kopia
+	# plik ucięty w środku wartości (do 1.7.888 tak kończył się zapis przerwany awarią) — wraca kopia
 	_check("ucięty plik: parser zgłasza błąd", _cut(p, "tail=[\"z1_m1\", ") and ConfigFile.new().load(p) != OK)
 	var broken := _raw(p)
 	var got := SaveFile.read(cf, p)
@@ -289,7 +289,7 @@ func _profile_checks() -> void:
 	profile.save()
 	_check("profil: dwa zapisy — plik %d XP, kopia %d XP" % [_xp(p), _xp(p + SaveFile.BAK)], _xp(p) == 900 and _xp(p + SaveFile.BAK) == 500)
 
-	# ucięty profil z kopią: do 1.7.887 gra startowała z zerem i nadpisywała plik przy pierwszym zapisie
+	# ucięty profil z kopią: do 1.7.888 gra startowała z zerem i nadpisywała plik przy pierwszym zapisie
 	_cut(p, "cond=")
 	profile.reset_for_test()
 	profile.load_from(p)

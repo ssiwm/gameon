@@ -439,7 +439,7 @@ func _load_index() -> void:
 		_adopt_folders()
 
 ## Lista przepadła (brak albo uszkodzony `index.cfg`), a foldery postaci stoją: wracają na listę w kolejności założenia, zamiast zniknąć
-## za nową pustą postacią nr 1 (do 1.7.887 utrata samej listy chowała cały postęp). Aktywna zostaje ostatnio grana.
+## za nową pustą postacią nr 1 (do 1.7.888 utrata samej listy chowała cały postęp). Aktywna zostaje ostatnio grana.
 func _adopt_folders() -> void:
 	var d := DirAccess.open(root)
 	if d == null:

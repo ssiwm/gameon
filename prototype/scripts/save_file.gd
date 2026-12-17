@@ -3,7 +3,7 @@ extends RefCounted
 ##
 ## Zapis (`write`) nie pisze po żywym pliku. Treść idzie do `<plik>.tmp` i zapis sprawdza, czy plik ma na dysku pełną długość; dopiero
 ## potem poprzedni zapis staje się kopią `<plik>.bak`, a plik tymczasowy wchodzi na jego miejsce. Zapis przerwany w dowolnej chwili (awaria,
-## brak prądu, pełny dysk) zostawia na dysku poprzedni stan w całości — do 1.7.887 `ConfigFile.save` ucinał plik w miejscu, a jego
+## brak prądu, pełny dysk) zostawia na dysku poprzedni stan w całości — do 1.7.888 `ConfigFile.save` ucinał plik w miejscu, a jego
 ## wyniku nikt nie sprawdzał.
 ##
 ## Odczyt (`read`) sam sięga po kopię, gdy główny plik zniknął albo się nie parsuje. Pusty plik (0 B — ConfigFile wczytuje go bez błędu)
