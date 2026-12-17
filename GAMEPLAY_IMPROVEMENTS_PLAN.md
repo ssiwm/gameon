@@ -111,6 +111,47 @@ i drezynę. Do Gate 0 §2 nadal daleko: p95 30–40 ms przy celu 18,5 ms.
 | pogoda w widoku 3D | 0,26–0,28 ms | 0,13 ms |
 | średnia klatka | 9,95 / 10,15 ms | 8,67 / 8,58 ms |
 
+**Taktowanie procesora (1.7.886).** W najwolniejszych 5% klatek 1.7.885 (okno ze źródeł) każdy skrypt liczył się ok. 2× dłużej naraz
+(`view3d` 8,9 zamiast 3,7 ms, `hud` 3,5 zamiast 2,0 ms, fizyka wrogów 7,1 zamiast 2,3 ms), więc nie zawiniał żaden z nich.
+Gdy wątek główny czeka na wyświetlenie obrazu, procesor obniża taktowanie; następna klatka liczy się dłużej, nie zdąża
+na odświeżenie i znów czeka. Stała pętla pomiarowa w GDScript (headless) trwała 80 µs po czekaniu krótszym niż 1,3 ms
+i 340–360 µs po dłuższym niż 1,8 ms. Komputer: i9-11900KF (wspólny zegar rdzeni), plan „ASUS Recommended”; fabryczny „Zrównoważony”
+daje to samo (start p95 33,1–33,2 ms). Eksport 1.7.885 na przemian na dwóch planach, okno 1280 × 720:
+
+| Scenariusz, mediana p95 | Plan domyślny | „Wysoka wydajność” |
+|---|---:|---:|
+| Start misji (po 3 przebiegi) | 33,0 ms | 17,5 ms |
+| Tłum: 12 wrogów i wybuch (3 i 2 przebiegi) | 39,1 ms | 27,1 ms |
+| Jazda drezyną (3 i 2 przebiegi) | 36,3 ms | 20,2 ms |
+
+Na „Wysokiej wydajności” `_process` spada z 9,7–10,5 do 4,4–4,5 ms, a krok fizyki z 3,3–3,5 do 1,5 ms.
+
+- [x] Wątek pełnego taktowania: autoload `CpuAwake` ([cpu_awake.gd](prototype/scripts/cpu_awake.gd)) zajmuje pustą pętlą
+  jeden rdzeń, więc system trzyma zegar. Pracuje tylko w sesji, w aktywnym oknie i poza pauzą. Ustawienie „Full CPU speed”
+  (OBRAZ), domyślnie włączone od 6 wątków procesora. Dziennik: `system.cpu_awake`, `perf.spin`, kolumna „rdzeń”
+  w [session_perf.py](prototype/tools/session_perf.py). Pomiar eksportu 1.7.886 na planie domyślnym, na przemian
+  `--cpuawake=0` i `--cpuawake=1`:
+
+| Scenariusz | Bez wątku | Z wątkiem |
+|---|---:|---:|
+| Start misji (3 pary) | 50–57 FPS, p95 27,5–31,6 ms, `_process` 8,0–9,5 ms | 60 FPS, p95 20,9–21,1 ms, `_process` 5,0 ms |
+| Tłum (2 pary) | 41–43 FPS, p95 38,6–39,1 ms, `_process` 13,5–14,7 ms | 50–51 FPS, p95 28,6–29,8 ms, `_process` 9,7–10,1 ms |
+| Jazda drezyną (2 pary) | 49–51 FPS, p95 30,1–32,8 ms | 60 FPS, p95 17,9–18,2 ms |
+
+  Tego dnia tło komputera podnosiło p95 także na „Wysokiej wydajności” bez wątku: start 20,9–21,0 ms, `_process` 4,4 ms,
+  krok fizyki 1,6 ms. Wątek dorównuje więc zmianie planu w p95 i FPS, a skrypty zostają o 13–16% wolniejsze
+  (`_process` 5,0 ms, krok 1,85 ms). Osobny proces zajmujący rdzeń daje to samo co wątek w grze (p95 21,2–21,4 ms).
+- Ograniczenia wątku: sprawdzony na jednym komputerze; na procesorze z osobnym zegarem każdego rdzenia może nic nie dać.
+  Silnik 4.7.2 nie podaje stanu zasilania (`OS.get_power_state` nie istnieje), więc gra nie wyłącza go na baterii sama.
+  `Thread.PRIORITY_LOW` jest na Windows pomijany — pętla ma zwykły priorytet, stąd próg 6 wątków. Okno gry uruchomionej
+  ze skryptu zwykle nie jest aktywne: pomiar `--perf` bez `--cpuawake=1` idzie bez wątku (w dzienniku `spin` 0).
+- Odrzucone: osobny wątek renderowania (`rendering/driver/threads/thread_model=2`). Dokumentacja 4.7.2 oznacza go jako
+  eksperymentalny. Na „Wysokiej wydajności” nie dał zysku: tłum p95 25,2–26,5 wobec 26,3–27,8 ms, start gorzej (21,8–24,8
+  wobec 17,5 ms). W grze daje ok. 25 błędów `_texture_2d_update` na przebieg i błąd `finalize` z wyciekiem przy zamykaniu.
+  Wcześniejszy zysk na planie domyślnym był skutkiem ubocznym taktowania: dodatkowy wątek trzymał zegar.
+- [ ] Zostaje tłum: przy pełnym taktowaniu p95 27–30 ms, `_process` ok. 9,5 ms, z tego `_sync_enemies` 4,4 ms przy ok. 6 wrogach
+  w kadrze. Start i drezyna są przy progu i zależą od tła komputera (17,5–21 ms).
+
 **Odbiór według Gate 0 §2.** W misjach na RTX 3080 przy rozdzielczości autora ≥58 FPS, p95 ≤18,5 ms
 i ≤5 przestojów powyżej 50 ms na minutę. Wyniki eksportu zebrać przez [session_perf.py](prototype/tools/session_perf.py).
 

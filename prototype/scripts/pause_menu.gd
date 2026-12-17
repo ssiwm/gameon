@@ -347,6 +347,8 @@ func _build_settings(scroll: ScrollContainer) -> void:
 	_drop(right, tr("Frame rate limit"), func() -> String:
 			return "UNLIMITED" if Settings.FPS_LIST[Settings.fps_idx] == 0 else "%d" % Settings.FPS_LIST[Settings.fps_idx],
 		Settings.cycle_fps, "Caps frames per second: less heat and fan noise.")
+	_toggle(right, tr("Full CPU speed"), func() -> bool: return Settings.cpu_awake, Settings.toggle_cpu_awake,
+		"Keeps one processor core busy during play, so that power saving does not slow the game down between frames. Uses more power: turn it off on battery. Impact on performance: high when the system saves power.")
 	_seg(right, tr("Effects quality"), ["LOW", "MED", "HIGH"], func() -> int: return Settings.quality_idx,
 		func(i: int) -> void: _to_idx(func() -> int: return Settings.quality_idx, Settings.cycle_quality, i, 3),
 		"Particles, chromatic aberration and weather effects. Impact on performance: medium.")
