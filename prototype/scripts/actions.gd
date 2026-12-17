@@ -129,6 +129,7 @@ const DEV_KEY := 0                   ## klawiatura i mysz
 const DEV_PAD := 1                   ## pad
 
 const MOVE_IDS := ["move_up", "move_left", "move_down", "move_right"]
+static var _fmt_tokens := {}             ## id akcji → "{id}" (`fmt`), w kolejności DEFS
 const AIM_IDS := ["aim_up", "aim_left", "aim_down", "aim_right"]
 const WEAPON_IDS := ["weapon_1", "weapon_2", "weapon_3"]
 
@@ -359,9 +360,17 @@ static func _join(parts: Array, sep := " / ") -> String:
 ## klawiszem tej samej podpowiedzi znika razem z nawiasem: "[{inspect_weapon}] [{pause}]  Close" na padzie Classic → "[START]  Close",
 ## nie „[—] [START]” (INTERACT_PLAN.md I4).
 static func fmt(template: String) -> String:
-	var out := template.replace("{move}", cluster(MOVE_IDS, "", true).to_upper())
-	for id in DEFS:
-		var token := "{%s}" % id
+	# HUD formatuje podpowiedzi co klatkę (U2): bez znacznika nic do zrobienia, a `{move}` i nazwy znaczników liczymy tylko raz.
+	if not template.contains("{"):
+		return template
+	var out := template
+	if out.contains("{move}"):
+		out = out.replace("{move}", cluster(MOVE_IDS, "", true).to_upper())
+	if _fmt_tokens.is_empty():
+		for id in DEFS:
+			_fmt_tokens[id] = "{%s}" % id
+	for id in _fmt_tokens:
+		var token: String = _fmt_tokens[id]
 		if out.contains(token):
 			var k := key(id)
 			if k == "—":

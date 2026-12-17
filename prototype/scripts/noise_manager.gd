@@ -129,19 +129,33 @@ const BREATH_MULT := 0.5
 var _peak_t := 0.0
 var breath_left := 0.0                 ## s oddechu (serwer liczy, klienci dostają start w `_peak_rpc` i odliczają sami)
 
+## MultiplayerAPI drzewa. `Node.multiplayer` buduje przy każdym odczycie ścieżkę węzła, a `has_network` i `is_server` wołają wrogowie,
+## znajdźki i HUD kilkaset razy na krok fizyki (GAMEPLAY_IMPROVEMENTS_PLAN.md U2: 0,94 → 0,47 µs na `is_server`). Gra nie ustawia
+## własnych API poddrzew, więc to ten sam obiekt.
+var _mp: MultiplayerAPI
+
+func _api() -> MultiplayerAPI:
+	if _mp == null:
+		_mp = get_tree().get_multiplayer()
+	return _mp
+
 func has_network() -> bool:
-	var peer := multiplayer.multiplayer_peer
+	var peer := _api().multiplayer_peer
 	if peer == null or peer is OfflineMultiplayerPeer:
 		return false
 	return peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 func is_server() -> bool:
-	return not has_network() or multiplayer.is_server()
+	return not has_network() or _api().is_server()
+
+## Czy serwer ma choć jednego podłączonego klienta (gra solo też jest hostem ENet).
+func has_remote_peers() -> bool:
+	return has_network() and not _api().get_peers().is_empty()
 
 func local_id() -> int:
 	if not has_network():
 		return 1
-	return multiplayer.get_unique_id()
+	return _api().get_unique_id()
 
 ## Czy lokalny gracz jest „cichy": kucanie/chód i brak strzału w ostatnich 1,5 s.
 func is_local_player_quiet() -> bool:

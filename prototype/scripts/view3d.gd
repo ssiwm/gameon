@@ -308,6 +308,9 @@ var _rack_probe: ReflectionProbe         ## sonda odbić przy stojakach kryjówk
 var _dots_mi: MeshInstance3D             ## świecące punkty (lampki, diody, oczy w mroku) i znaczniki na podłodze — jedna siatka
 var _hid2d: Array = []                   ## węzły 2D schowane przez `self_modulate` (do przywrócenia w widoku 2D)
 var _worldfx := {}                       ## id obiektu → {"src", "nodes": [węzły 3D], …} (dym generatora, tablica wyników)
+## Węzły z main.gd szukane po nazwie (`_named_node`): nazwa → [węzeł, klatka ostatniego szukania].
+var _named := {}
+const NAMED_RETRY_FRAMES := 30
 var _surf_t := 0.0                       ## do następnego odświeżenia tekstur z rysunkiem 2D [s]
 var _nestfx := {}                        ## id gniazda → [węzeł 2D, żar 3D]
 var _ring_mi: MeshInstance3D             ## wiązki leczenia Kapłana (jedna siatka na wszystkie)
@@ -8727,7 +8730,7 @@ func _sync_world_fx(delta: float) -> void:
 			_dot(im, ppos, 1.9 * PX, Color(pc.r, pc.g, pc.b, 0.45))
 			_dot(im, ppos + Vector3(0.0, 0.0, 0.01), 0.7 * PX, Color(1.0, 0.85, 0.7, 0.95))
 	# --- oczy w mroku
-	var dread := get_tree().root.find_child("Dread", true, false)
+	var dread := _named_node("Dread")
 	var eyes = dread.get("_eyes") if dread != null else null
 	if eyes != null and is_instance_valid(eyes) and not ResultScreen.showing():     # pod raportem po akcji oczy w lesie należą do Stalkera (_sync_lurker)
 		if (eyes as Node2D).visible and float(dread.get("_eyes_life")) > 0.0:
@@ -9604,8 +9607,22 @@ func moon_depth_k() -> float:
 		return 1.0
 	return clampf((float(deep) - Dread.DEEP_DARK) / (1.0 - Dread.DEEP_DARK), 0.0, 1.0)
 
+## Węzeł z main.gd po nazwie (Dread, WeatherFx), zapamiętany. `find_child` od korzenia idzie w głąb przez cały poziom
+## (ok. 6400 węzłów na 1.2) i był wołany w każdej klatce (U2). Brak węzła — kolejna próba po NAMED_RETRY_FRAMES klatkach.
+func _named_node(nm: String) -> Node:
+	var e: Array = _named.get(nm, [null, -NAMED_RETRY_FRAMES])
+	var n: Node = e[0] if is_instance_valid(e[0]) else null
+	if n != null and n.is_inside_tree():
+		return n
+	var frame := Engine.get_process_frames()
+	if frame - int(e[1]) < NAMED_RETRY_FRAMES and e[0] == null:
+		return null
+	n = get_tree().root.find_child(nm, true, false)
+	_named[nm] = [n, frame]
+	return n
+
 func _sync_weather(delta: float) -> void:
-	var wx := get_tree().root.find_child("WeatherFx", true, false)
+	var wx := _named_node("WeatherFx")
 	if wx == null:
 		return
 	var id := String(wx.get("_id"))

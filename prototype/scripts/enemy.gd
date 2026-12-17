@@ -431,6 +431,9 @@ var _asleep_far := false
 var _lod_dt := 0.0
 var _present_dt := 0.0
 var _lod_slot := randi() % ASLEEP_LOD_EVERY
+const SQUEEZE_REFRESH_MS := 500           ## `_squeeze_tick`: stojący wróg mierzy prześwit nad ciałem najwyżej co tyle
+var _squeeze_at := Vector2.INF            ## pozycja ostatniego pomiaru prześwitu (INF = jeszcze nie mierzony)
+var _squeeze_ms := 0
 const SLEEP_SOUND_R := 240.0             ## px (~20 m): odgłos snu (IDLE_PLAN.md C1) słychać tylko z bliska — ściszany do zera na tej granicy
 const SLEEP_SOUND_GAP := Vector2(4.5, 10.0)   ## s między odgłosami snu jednego wroga (losowo, z ziarnem z nazwy — sąsiedzi się rozjeżdżają)
 var _sleep_snd_t := -1.0                 ## s do następnego odgłosu snu (<0: rozlosować przy zaśnięciu)
@@ -682,6 +685,14 @@ func room_over_body(limit: float) -> float:
 func _squeeze_tick() -> void:
 	if String(_def.get("tall", "")) != "squeeze" or not alive:
 		return
+	# Prześwit zależy tylko od kafli nad ciałem: stojący (sen, nasłuch, zapowiedź) nie liczy go co tik — trzy przejścia po
+	# kolumnach kafli na tik kosztowały ok. 1 ms na krok w profilu 1.2 (U2). Zmiana kafli bez ruchu (zawał, zniszczenie) dochodzi
+	# najpóźniej po SQUEEZE_REFRESH_MS.
+	var now := Time.get_ticks_msec()
+	if global_position.distance_squared_to(_squeeze_at) < 0.25 and now - _squeeze_ms < SQUEEZE_REFRESH_MS:
+		return
+	_squeeze_at = global_position
+	_squeeze_ms = now
 	var need := EnemyDefs.tall_need(kind)
 	Hurtbox.set_height(self, maxf(room_over_body(need), (_def["size"] as Vector2).y))
 
@@ -1753,12 +1764,14 @@ func _local_player_pos() -> Vector2:
 	return Vector2(INF, INF)
 
 func _send_state(delta: float) -> void:
-	if not NoiseMgr.has_network() or not NoiseMgr.is_server():
-		return
+	# Najpierw zegar: sieć sprawdzamy 20 razy na sekundę, nie co tik. Gra solo też hostuje ENet, a bez klientów
+	# `view_info` i RPC to czysty koszt (GAMEPLAY_IMPROVEMENTS_PLAN.md U2). Po dołączeniu klienta paczki ruszają w ciągu 50 ms.
 	_net_timer -= delta
 	if _net_timer > 0.0:
 		return
 	_net_timer = 0.05
+	if not NoiseMgr.is_server() or not NoiseMgr.has_remote_peers():
+		return
 	var info := view_info()
 	_sync.rpc(global_position, hp, active, alive, winding, _sp, _ai, _facing, float(info["windup_remaining"]), float(info["windup_duration"]), bool(info["grounded"]), _beh.net_bits(), hit_seq, hit_from, LagComp.snap_t())
 
