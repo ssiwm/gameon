@@ -223,6 +223,10 @@ z `override.cfg` QA), a nie samych danych:
 `{"plug": true}`, wariant A — z objazdem bez kopania): 1.3 — ziemia w chodniku między szybem 1 a salą 2 i zasypany szyb ze startu do sali 1;
 1.2 — zasypany właz w piwnicy do tunelu drezyny; 1.1 bez zawału. Drugie miejsce głębokiej strefy (P4) — po E6.
 
+**Stan G5 (1.7.883).** Głęboka strefa 1.3 (skała z żyłą, 3 kafle głębi wszerz) dostała geodę: `_plan_geode` przy braku pełnego
+odstępu FIND_SPACING schodzi do 2, a potem 1 kafla (jak taśma). Geoda jest w 40 / 40 odnowieniach puli na 1.1 i 1.3 (`--maptest`;
+na 1.1 wcześniej 35 / 40, przy odnowieniu 0 to samo miejsce).
+
 ### G6 — po Gate 0 (tylko z danymi z E6)
 
 - **Postęp kopania:** część do kilofa w warsztacie (np. „hartowane ostrze”: −25% ciosów, szczelina widoczna dalej). Najsilniejszy znany

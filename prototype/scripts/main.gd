@@ -6243,6 +6243,27 @@ func _map_test() -> void:
 						tf.size() == 1 and int(tf[0]["state"]) == 0, z.wakes_on])
 			if tape_zones.size() != 1:
 				dig_bad.append("K4: stref z taśmą %d — powinna być 1 (głęboka)" % tape_zones.size())
+			for z in zs:                                            # K1: głęboka strefa z żyłą ma geodę na narożniku żyły (1.3 od 1.7.883 — wąska, odstęp maleje)
+				if not bool(z.wakes_on) or int(z.inc_corners) == 0 or String(DigMats.MATS[String(z.mat_key)]["inclusion"]) != "vein":
+					continue
+				var gf: Array = (z.finds as Array).filter(func(f: Dictionary) -> bool: return String(f["kind0"]) == "geode")
+				var on_vein: bool = gf.size() == 1 and int(z._m0[int(gf[0]["j"]) * int(z._w) + int(gf[0]["i"])]) == DigMats.code("vein")
+				print("[MAPTEST] %s: %s geoda %s (na żyle: %s)" % [id, z.name, str(gf[0]["pos"]) if gf.size() == 1 else "BRAK", on_vein])
+				if gf.size() != 1 or int(gf[0]["state"]) != 0 or not on_vein:
+					dig_bad.append("K1: głęboka strefa %s z żyłą (narożników %d) — geod %d, zakopana i na żyle: %s" % [z.name, int(z.inc_corners), gf.size(), on_vein])
+				var r0 := int(z.find_round)                           # każde odnowienie puli (nowe ziarno znajdziek) ma geodę, nie tylko pierwsze
+				var keep: Array = (z.finds as Array).duplicate()      # te same wpisy (stan, „small” z puli) wracają po pomiarze
+				var geo_n := 0
+				for r in 40:
+					z.find_round = r
+					z._plan_finds(z._solid_at)
+					geo_n += (z.finds as Array).filter(func(f: Dictionary) -> bool: return String(f["kind0"]) == "geode").size()
+				z.find_round = r0
+				z.finds.clear()
+				z.finds.append_array(keep)
+				print("[MAPTEST] %s: %s geoda w odnowieniach 0–39: %d / 40" % [id, z.name, geo_n])
+				if geo_n != 40:
+					dig_bad.append("K1: głęboka strefa %s ma geodę w %d / 40 odnowieniach puli" % [z.name, geo_n])
 			if id == "z1_m1" and not zs.any(func(z: Node) -> bool: return (z.chamber_px() as Rect2).size != Vector2.ZERO):
 				dig_bad.append("K5b: głęboka strefa 1.1 bez komory")
 			if zs.size() != 2 or short_n != 1 or deep_n != 1:

@@ -164,7 +164,7 @@ const FIND_SCRAP := Vector2i(12, 20)
 ## to jedna pewna rzecz zamiast losu z wag.
 const FIND_MAIN := "main"
 const FIND_MAIN_SCRAP := Vector2i(25, 30)
-## Geoda (K1): jedno miejsce w żyle strefy (tylko strefy, w których jest żyła — dziś 1.1). Odkopana idzie do łupu misji jako geoda
+## Geoda (K1): jedno miejsce w żyle strefy (tylko strefy, w których jest żyła — głębokie 1.1 i 1.3). Odkopana idzie do łupu misji jako geoda
 ## (Scrap.geodes_loot, od 1.7.608; wcześniej od razu próbka), a otwiera się ją w pracowni w kryjówce (K4: próbki, złom albo część).
 ## W puli jak każda cenna znajdźka, więc nie da się jej farmić.
 const FIND_GEODE := "geode"
@@ -3081,28 +3081,34 @@ func _plan_tape(cands: Array[Vector2i], taken: Array[Vector2i]) -> void:
 
 ## K1: jedna geoda w żyle — narożnik żyły (z danych mapy) we wnętrzu kafla z głębi skały, z odstępem od pozostałych znajdziek.
 ## Strefy bez żyły w głębi skały nie dostają geody. Maska wyjętych znajdziek w stanie strefy ma 8 bitów, więc geoda jest dopiero po FIND_MAX.
+## Od 1.7.883 odstęp maleje jak przy taśmie (FIND_SPACING → 2 → 1), gdy pełnego nie ma: wąska głęboka strefa 1.3 (3 kafle głębi wszerz,
+## główna, druga znajdźka i taśma) nie miała geody w żadnym ziarnie. Strefa, w której geoda mieści się z pełnym odstępem (1.1), losuje ją
+## jak dotąd — to samo miejsce, a geoda dochodzi na końcu listy, więc zapisane maski wyjętych znajdziek się nie przesuwają.
 func _plan_geode(rng: RandomNumberGenerator, cands: Array[Vector2i], taken: Array[Vector2i]) -> void:
-	var vein := Mats.code("vein")
-	for t in cands:
-		if taken.has(t) or finds.size() >= 8:
-			continue
-		var ok := true
-		for q in taken:
-			if maxi(absi(q.x - t.x), absi(q.y - t.y)) < FIND_SPACING:
-				ok = false
-				break
-		if not ok:
-			continue
-		var spots: Array[Vector2i] = []
-		for j in range(t.y * PER_TILE + 2, t.y * PER_TILE + PER_TILE + 1):
-			for i in range(t.x * PER_TILE + 2, t.x * PER_TILE + PER_TILE + 1):
-				if _m0[j * _w + i] == vein:
-					spots.append(Vector2i(i, j))
-		if spots.is_empty():
-			continue
-		var s := spots[rng.randi_range(0, spots.size() - 1)]
-		finds.append({"i": s.x, "j": s.y, "pos": global_position + _corner_px(s.x, s.y), "kind": FIND_GEODE, "kind0": FIND_GEODE, "state": Find.BURIED})
+	if finds.size() >= 8:
 		return
+	var vein := Mats.code("vein")
+	for gap in [FIND_SPACING, 2, 1]:
+		for t in cands:
+			if taken.has(t):
+				continue
+			var ok := true
+			for q in taken:
+				if maxi(absi(q.x - t.x), absi(q.y - t.y)) < gap:
+					ok = false
+					break
+			if not ok:
+				continue
+			var spots: Array[Vector2i] = []
+			for j in range(t.y * PER_TILE + 2, t.y * PER_TILE + PER_TILE + 1):
+				for i in range(t.x * PER_TILE + 2, t.x * PER_TILE + PER_TILE + 1):
+					if _m0[j * _w + i] == vein:
+						spots.append(Vector2i(i, j))
+			if spots.is_empty():
+				continue
+			var s := spots[rng.randi_range(0, spots.size() - 1)]
+			finds.append({"i": s.x, "j": s.y, "pos": global_position + _corner_px(s.x, s.y), "kind": FIND_GEODE, "kind0": FIND_GEODE, "state": Find.BURIED})
+			return
 
 ## Każdy peer: pula strefy (Scrap) — nowe ziarno po odnowieniu (nowe miejsca, stan z gęstości bez wypadania) i drobnica w miejscach
 ## już wykopanych. Amunicja nie jest cenna, więc nie znika z puli.
