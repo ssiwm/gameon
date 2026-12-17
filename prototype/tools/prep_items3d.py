@@ -55,7 +55,7 @@ TRIPO_MODELS = {
     "stool": ("stool.glb", "-Y", 9.6, 5000, 10.5),
     "bones": ("bones.glb", "-Y", 17.7, 5000, 8.0),
     "flare": ("flare.glb", "-Y", 3.4, 2000, 15.8),
-    # trzecia partia: tablice, lampa, sprzęt z diodami, strzelnica (drezynę od 1.7.887 buduje z brył tools/handcar3d.py)
+    # trzecia partia: tablice, lampa, sprzęt z diodami, strzelnica (drezynę od 1.7.888 buduje z brył tools/handcar3d.py)
     "board": ("board.glb", "+X", 60.0, 5000, 40.0),
     "results_board": ("results_board.glb", "+X", 116.0, 5000, 66.0, True, 5.0),
     "lamp": ("lamp.glb", "-Y", 9.5, 4000, 11.7),
