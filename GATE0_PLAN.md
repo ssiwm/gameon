@@ -1,5 +1,8 @@
 # GATE0_PLAN — rdzeń, płynność i playtest przed kolejną zawartością
 
+Uzupełnienie z 17.12.2026 w [planie ulepszeń rozgrywki](GAMEPLAY_IMPROVEMENTS_PLAN.md) obejmuje wiarygodność pościgu,
+płynność misji 1.2, pierwszą minutę gry, pomiar użycia wabika i kryteria oceny sesji E6.
+
 Analiza 2026-12-08 na 1.7.811: GDD (§2, §16, §19, §23), kod (`stalker.gd`, `noise_manager.gd`, `weapons.gd`, `enemy.gd`, `leech.gd`,
 `player.gd`, `voice.gd`) i dzienniki sesji `user://sessions/*.jsonl` od 1.11 (342 pliki) przepuszczone przez `session_progress.py`,
 `fun_report.py` i `session_perf.py`. Zastrzeżenie jak w `FUN_PLAN.md`: to sesje autora, część z nich to testy funkcji — liczby przerwanych
