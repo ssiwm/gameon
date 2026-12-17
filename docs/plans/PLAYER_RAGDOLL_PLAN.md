@@ -1,6 +1,6 @@
 # Ragdoll powalonego gracza
 
-**Plan zamknięty (16.12.2026).** G1–G5 wdrożone w 1.7.873 (#1045), poprawki: tłumienie nóg 1.7.875 (#1046), kolana jak zawiasy 1.7.876 (#1048), stopy bez skrętu z postoju 1.7.877 (#1049). Wyniki pomiarów — sekcje „Stan” na końcu.
+**Plan zamknięty (16.12.2026).** G1–G5 wdrożone w 1.7.873 (#1045), poprawki: tłumienie nóg 1.7.875 (#1046), kolana jak zawiasy 1.7.876 (#1048), stopy bez skrętu z postoju 1.7.877 (#1049), pierwsze powalenie bez zacięcia 1.7.890. Wyniki pomiarów — sekcje „Stan” na końcu.
 
 Punkt wyjścia to 1.7.872 (PR #1044, pełny ragdoll zwłok wrogów — `ENEMY_DEATH_PLAN.md` D8–D9). Powalony gracz (`player.gd` `dead` — wykrwawia się, kolega może go podnieść) miał dotąd sam klip upadku `down` odtwarzany postępem `_down` (`char3d.gd`), bez kolizji kończyn, bez zależności od kierunku trafienia i bez reakcji na ściany, pomosty i zwłoki. Gracz nie zostawia zwłok: po wykrwawieniu wstaje w punkcie odrodzenia.
 
@@ -165,3 +165,27 @@ Zmiana dotyczy wyłącznie obrazu. Serwer i symulacja 2D nie widzą ciała 3D, a
   slide”). Próg 0,035; jego zadaniem jest przysiad 0,6 m przy ruszaniu z postoju. Samo przeskoczenie stopy przy oderwaniu (krok klipu Kapłana
   krótszy niż droga ciała, ok. 0,2 m w jednej klatce, w powietrzu) było już wcześniej i zostaje.
 - Test: `test_knee_hinge.gd` (5)–(7).
+
+## Stan 1.7.890 — pierwsze powalenie bez zacięcia
+
+- Pomiar: release w oknie, mapa 1.2, `--perf=8 --perfmobs=N --perfspan=6N --perfkill=4`, po 4 przebiegi dla 4 i 8 wrogów. Każdy przebieg
+  miał jedną klatkę 144–181 ms w chwili zdarzenia `down` z dziennika sesji: przy 4 wrogach ok. 1,85 s od startu pomiaru, przy 8 ok. 0,47 s.
+  Przy 12 wrogach gracz pada zwykle przed oknem pomiaru, dlatego część tamtych przebiegów nie miała zacięcia.
+- W tej klatce nic się nie wczytywało (`--verbose`: bez zasobów i shaderów). Widok 3D zajął 22 ms jak w sąsiednich klatkach, GPU bez zmian.
+  Koszt dawał `char3d.gd` `_rag_start`: przy pierwszym upadku budował otoczkę skóry (`SkinHull.build`, co drugi z 54 tys. wierzchołków
+  skóry mężczyzny i 67 tys. kobiety). Bez okna to 40–55 ms. W oknie więcej, bo `surface_get_arrays` czyta siatki z karty graficznej.
+  Wrogowie budują otoczkę przy budowie modelu (`enemy3d.gd` `_prepare_hull`), więc ich pierwsza śmierć tego kosztu nie ma.
+- Teraz `char3d.gd` `prepare_rag_hull` buduje otoczkę i główne kości próbek (`SkinHull.mains`). Woła ją `view3d.gd` przy budowie aktora
+  (`_make_rig`, w etapach rozgrzewki pod planszą) i po zmianie wyglądu. `_rag_start` korzysta z gotowej otoczki, a buduje ją sam tylko
+  wtedy, gdy nikt jej nie przygotował (testy). Pamięć `SkinHull` jest wspólna dla modelu, więc kolejne mapy i gracze w tym samym
+  wyglądzie jej nie liczą.
+- Pierwsza klatka upadku bez okna: 42–54 ms → 4,7–4,9 ms (sam klip ok. 0,5 ms). Release w oknie, najdłuższa klatka przy powaleniu:
+
+  | Wrogów | Przed | Po | Zwykła klatka |
+  |---|---|---|---|
+  | 4 | 144–162 ms | ≤ 40 ms (żadnej klatki > 40 ms) | ok. 25 ms |
+  | 8 | 161–181 ms | 42–46 ms | ok. 36 ms |
+
+- Zostaje: pierwsza klatka okna `--perf` (ok. 0,07 s, 65–71 ms) była też przed zmianą. Przypada na start samego pomiaru, nie na zdarzenie
+  w grze.
+- Test: `test_player_ragdoll.gd` (9) — otoczka gotowa przed upadkiem i ta sama po pierwszej klatce, pierwsza klatka ≤ 20 ms ponad klip.

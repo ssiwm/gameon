@@ -1708,6 +1708,7 @@ func _sync_rigs() -> void:
 					m.layers = LAYER_ACTORS
 			rig["model"] = model_now
 			rig["casts"].append_array(ShadowCasts.add(model_now, LAYER_ACTORS, LAYER_WORLD))
+			c3.prepare_rag_hull()                         # nowy wygląd: otoczka powalonego od razu, razem z budową modelu
 		var gun_now = c3._gun                              # zmiana broni: Char3D tworzy nowy model w swoim świecie — przepinamy go do aktora
 		if gun_now != null and is_instance_valid(gun_now) and (gun_now as Node).get_parent() != actor:
 			(gun_now as Node).reparent(actor, false)
@@ -1769,6 +1770,7 @@ func _make_rig(p: Node, c3: Node) -> void:
 	c3._sprite.visible = false
 	# cień gracza w świecie: kopie siatek „tylko cień” w warstwie świata (lampy z cieniem świecą tylko na nią) — `shadow_casts.gd`
 	_rigs[p] = {"actor": actor, "model": model, "gun": gun, "root": root, "casts": ShadowCasts.add(actor, LAYER_ACTORS, LAYER_WORLD)}
+	c3.prepare_rag_hull()                         # otoczka skóry ragdolla powalonego teraz (zwykle pod planszą), nie przy pierwszym upadku w walce
 
 func _release_rig(p) -> void:
 	if not _rigs.has(p):
