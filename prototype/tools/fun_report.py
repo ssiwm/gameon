@@ -111,8 +111,93 @@ def awake_minutes(a):
             total += float(e.get("t", 0)) - since
             since = None
     if since is not None:
-        total += float(a["end"].get("time", since)) - since
+        total += end_t(a, since) - since
     return max(0.0, total) / 60.0
+
+
+def end_t(a, default=0.0):
+    """Koniec próby na zegarze zdarzeń (`t` od startu misji). `mission_end.time` to zegar misji bez pauz — krótszy, więc dawniej
+    czuwanie trwające do końca próby wychodziło za krótkie (albo ujemne)."""
+    return float(a["end"].get("t", a["end"].get("time", default)))
+
+
+ENCOUNTER_GAP = 20.0                                      # s: zamachy w ludzi bliżej siebie to jedno spotkanie (STALKER_PLAN.md ST0.3)
+AWAKE_START = ("awake", "pass_in")
+AWAKE_END = ("asleep", "pass_out", "hold")
+
+
+def stalker_episodes(a):
+    """Czuwania Stalkera w próbie: [{t0, dur, swings: [t…]}] — od przebudzenia (albo wejścia) do snu, zniknięcia, odwołania albo końca próby.
+    Zamachy tylko w ludzi."""
+    out, cur = [], None
+    for e in a["events"]:
+        if e.get("ev") != "stalker":
+            continue
+        t, w = float(e.get("t", 0)), e.get("what")
+        if w in AWAKE_START and cur is None:
+            cur = {"t0": t, "swings": []}
+        elif w in AWAKE_END and cur is not None:
+            cur["dur"] = t - cur["t0"]
+            out.append(cur)
+            cur = None
+        elif w in ("swing_hit", "swing_miss") and not e.get("bot") and cur is not None:
+            cur["swings"].append(t)
+    if cur is not None:
+        cur["dur"] = end_t(a, cur["t0"]) - cur["t0"]
+        out.append(cur)
+    return out
+
+
+def encounters(times, gap=ENCOUNTER_GAP):
+    """Zamachy (chwile, s) → spotkania: listy kolejnych zamachów z przerwami < gap."""
+    out = []
+    for t in sorted(times):
+        if out and t - out[-1][-1] < gap:
+            out[-1].append(t)
+        else:
+            out.append([t])
+    return out
+
+
+def miss_cause(e):
+    """Przyczyna pudła z telemetrii zamachu (od ST0, 1.7.896): crouch — kucał, stood — nie odszedł (np. wypad zatrzymany ścianą),
+    moving — był już w ruchu (odszedł w ≤ 0,1 s albo v0 ≥ 20 px/s), react — odszedł w trakcie zapowiedzi; ? — stary dziennik."""
+    if "react" not in e:
+        return "?"
+    if e.get("crouch"):
+        return "crouch"
+    react = float(e.get("react", -1))
+    if react < 0:
+        return "stood"
+    if react <= 0.1 or float(e.get("v0", 0)) >= 20:
+        return "moving"
+    return "react"
+
+
+def stalker_arc(attempts):
+    """Łuk spotkań ze Stalkerem (STALKER_PLAN.md F3, §2 B1–B2): czuwania, zamachy na minutę czuwania, spotkania i przerwy między nimi,
+    wycofania (`withdraw`, od ST2b) i przyczyny pudeł."""
+    eps = [ep for a in attempts for ep in stalker_episodes(a)]
+    per_ep = [len(ep["swings"]) for ep in eps]
+    awake = sum(awake_minutes(a) for a in attempts)
+    swings = [e for a in attempts for e in a["events"] if e.get("ev") == "stalker" and e.get("what") in ("swing_hit", "swing_miss") and not e.get("bot")]
+    enc, gaps = [], []
+    for a in attempts:
+        series = encounters([float(e.get("t", 0)) for e in a["events"] if e.get("ev") == "stalker"
+                             and e.get("what") in ("swing_hit", "swing_miss") and not e.get("bot")])
+        enc.extend(len(s) for s in series)
+        gaps.extend(b[0] - a_[-1] for a_, b in zip(series, series[1:]))
+    misses = Counter(miss_cause(e) for e in swings if e.get("what") == "swing_miss")
+    hits = [e for e in swings if e.get("what") == "swing_hit"]
+    return {"episodes": len(eps), "episode_s_median": med([ep["dur"] for ep in eps]),
+            "swings_per_episode_median": med(per_ep), "swings_per_episode_mean": round(sum(per_ep) / len(per_ep), 1) if per_ep else None,
+            "swings_per_episode_max": max(per_ep) if per_ep else None, "episodes_no_swing": rate(sum(1 for n in per_ep if n == 0), len(per_ep)),
+            "swings_per_awake_min": rate(len(swings), awake),
+            "encounters": len(enc), "encounters_per_attempt": rate(len(enc), len(attempts)),
+            "swings_per_encounter_median": med(enc), "swings_per_encounter_max": max(enc) if enc else None,
+            "encounter_gap_s_median": med(gaps),
+            "withdrawals": sum(1 for a in attempts for e in a["events"] if e.get("ev") == "stalker" and e.get("what") == "withdraw"),
+            "miss_causes": dict(misses), "hits_busy": sum(1 for e in hits if e.get("busy")), "hits_with_data": sum(1 for e in hits if "react" in e)}
 
 
 def lure_report(attempts):
@@ -310,7 +395,8 @@ def map_report(attempts):
             "stalker_down_share": rate(sum(1 for d in downs if d.get("source") == "stalker"), len(downs)),
             "dmg_share": dict(list(shares.items())[:4]), "melee_dmg_share": shares.get(MELEE_KEY, 0.0) if shares else None,
             "scrap_per_min_median": med(per_min), "success_time_median_s": med([float(a["end"].get("time", 0)) for a in succ]),
-            "battery_min_median": med(mins) if mins else None, "battery_empty_per_attempt": rate(empty, bat_n)}
+            "battery_min_median": med(mins) if mins else None, "battery_empty_per_attempt": rate(empty, bat_n),
+            "stalker_arc": stalker_arc(attempts)}
 
 
 def by_map(attempts):
@@ -384,6 +470,15 @@ def print_by_map(rows):
         print("          Q (ludzie / bot / nieznany): %d / %d / %d, przejęcia %d, ratunki %d, wejścia Stalkera %d"
               % (*lure["by_actor"].values(), lure["taken"], lure["saves"], r["passes"]))
         print("          obrażenia wg broni %s;  Q przerwało cios %d×" % ({w: pct(v) for w, v in r["dmg_share"].items()}, r["baited"]))
+        sa = r["stalker_arc"]
+        if sa["episodes"]:
+            print("          Stalker: czuwania %d (mediana %s s), zamachy w ludzi na czuwanie mediana %s / średnio %s / maks %s, bez zamachu %s;"
+                  " zamachy na minutę czuwania %s" % (sa["episodes"], sa["episode_s_median"], sa["swings_per_episode_median"], sa["swings_per_episode_mean"],
+                                                      sa["swings_per_episode_max"], pct(sa["episodes_no_swing"]), sa["swings_per_awake_min"]))
+            print("                   spotkania %d (%s na próbę), zamachy w spotkaniu mediana %s / maks %s, przerwa między spotkaniami mediana %s s;"
+                  " wycofania %d; pudła wg przyczyny %s; trafienia zajętych %d z %d z danymi"
+                  % (sa["encounters"], sa["encounters_per_attempt"], sa["swings_per_encounter_median"], sa["swings_per_encounter_max"],
+                     sa["encounter_gap_s_median"], sa["withdrawals"], sa["miss_causes"], sa["hits_busy"], sa["hits_with_data"]))
 
 
 def print_gate0(rows):

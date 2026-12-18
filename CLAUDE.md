@@ -35,7 +35,7 @@ otwierają okno i piszą do profilu gracza: uruchamiaj je tylko z `override.cfg`
 ```bash
 godot --headless --path prototype --import  # po zmianach zasobów
 godot --headless --path prototype -- --maptest --autoquit=4  # mapy
-godot --headless --path prototype -- --host --stalkertest --autoquit=70  # Stalker
+godot --headless --path prototype -- --host --stalkertest --autoquit=70  # Stalker; jawny stan `st` zgodny z ruchem w każdej klatce i liczniki widoku (STALKER_PLAN.md ST0)
 godot --headless --path prototype -- --host --veintest --autoquit=90  # hala Żyły (VEIN_PLAN.md E1–E2b)
 godot --headless --path prototype -- --host --funtest --autoquit=100  # FUN_PLAN.md P0–P2
 godot --headless --path prototype -- --host --mission=z1_m1 --batterytest --autoquit=40  # baterie 4,5 V (BATTERY_PLAN.md B0–B2)
@@ -104,6 +104,7 @@ godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --mot
 godot --path prototype --script tools/shot_enemy_motion.gd -- --audit --dir=C:/deadair87/reports/enemy-polish-before  # 5 plansz odbioru wrogów (ENEMY_POLISH_PLAN.md E0 i E5b) — okno, override.cfg
 godot --fixed-fps 60 --path prototype --script tools/shot_wolek_grab.gd -- --host --nobot --nohud --brightness=8 --mission=z1_m1 --out=C:/tmp/grab [--side=behind] [--boulder]  # rzut skrzynią Wołka w grze: podejście, chwyt, lot z dłoni (raport Wolek-AAA L5) — okno, override.cfg
 godot --fixed-fps 60 --resolution 1920x1080 --path prototype --script tools/shot_wolek_body.gd -- --host --nobot --nohud --brightness=8 --mission=z1_m1 --out=C:/tmp/body [--walk] [--key]  # ciało Wołka w grze: głowa, śrut, wybuch, rany, zadyszka, przepaska w marszu (raport Wolek-AAA etap 5) — okno, override.cfg
+godot --fixed-fps 60 --resolution 1920x1080 --path prototype --script tools/shot_stalker.gd -- --host --nobot --nohud --mission=z1_m3 --out=C:/tmp/st --case=hunt|dodge|fire|light|wake|climb|bait|smash|lowceil|grate [--key]  # przegląd Stalkera z kamery gry, dziennik każdej klatki ze stanem `st`; stykówki `python prototype/tools/stalker_sheet.py KATALOG OUT.png` (STALKER_PLAN.md ST0.4) — okno, override.cfg
 godot --headless --path prototype -s tools/test_enemy_springs.gd  # wtórny ruch wrogów: Kapłan, Rzeźnik, E7 włosy i przepaska Stalkera, uszy Podsłuchacza, łachman Ślepca, przepaska Wołka (ANIM_QUALITY_PLAN.md…
 godot --headless --path prototype -s tools/test_headroom.gd  # wrogowie mieszczą się w świecie (`tall`, `room_above`, `wall_scan`…
 godot --headless --path prototype -s tools/clip_audit.gd -- --check  # audyt kolizji modeli wrogów ze światem na mapach…
@@ -134,8 +135,8 @@ godot --headless --path prototype -- --host --port=8952 --workshoptest --autoqui
 # U1/U4. Uruchom hosta i klienta w dwóch terminalach z korzenia repo, drugi po starcie hosta.
 godot --headless --path prototype -s tools/test_hunt_net.gd -- --host --mission=z1_m1 --nobot --port=19886 --autoquit=90
 godot --headless --path prototype -s tools/test_hunt_net.gd -- --join=127.0.0.1 --mission=z1_m1 --nobot --port=19886 --autoquit=90
-# Oba procesy [HUNT-NET] PASS. Sprawdza hałas przed celem, alarm, Q klienta, jeden ratunek, pamięć miejsca i odwrót.
-python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik Gate 0
+# Oba procesy [HUNT-NET] PASS. Sprawdza hałas przed celem, alarm, Q klienta, jeden ratunek, pamięć miejsca i odwrót; u klienta stan zamachu i licznik przerwań z `_sync` (STALKER_PLAN.md ST0.2).
+python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik Gate 0, łuk spotkań Stalkera (ST0.3)
 godot --headless --path prototype -s tools/test_input_bindings.gd  # wiązania klawiszy, konteksty, zamiany, menu pada stanowisk (S1), nazwy View / Menu (S3)
 prototype/tools/test_weapons.sh  # bronie + sieć (~3 min); audyt pocisków (WEAPONS.md §39): strzał z bliska, cień serwera i kopia od lufy, cel rakiety, przelot, tłumik, toczenie granatu
 prototype/tools/test_cabinets.sh  # gabloty; karty prognozy i odprawy chowają się w oględzinach gabloty

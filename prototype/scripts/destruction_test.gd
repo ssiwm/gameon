@@ -1058,14 +1058,30 @@ func _barricade() -> void:
 	s._seen_serial = NoiseMgr.noise_serial
 	var tb := -1.0
 	var t := 0.0
+	var seq_t: Array[float] = []                                    # chwile `smash_seq` (zamach widoku) i ciosów serwera (STALKER_PLAN.md ST0.2)
+	var hit_t: Array[float] = []
+	var smash_st := false
 	while t < 10.0 and s.global_position.x <= feet.x + 40.0:       # do 10 s: rozbicie i przejście na drugą stronę
 		NoiseMgr.level = maxf(float(NoiseMgr.level), 70.0)          # poluje dalej (nie zasypia)
+		var seq_was: int = s.smash_seq
+		var hits_was: int = s.smash_hits
 		await get_tree().physics_frame
 		t += 1.0 / float(Engine.physics_ticks_per_second)
+		if int(s.smash_seq) != seq_was:
+			seq_t.append(t)
+		if int(s.smash_hits) != hits_was:
+			hit_t.append(t)
+		smash_st = smash_st or int(s.st) == StalkerScript.St.SMASH
 		if tb < 0.0 and level._opened_walls.has(on):
 			tb = t
 	check("Stalker rozbija barykadę na drodze do hałasu po %.1f s (dojście + 3 ciosy — sekundy, nie azyl) i idzie dalej (x %+.0f)" % [tb, s.global_position.x - feet.x],
 		tb >= 2.5 and tb <= 8.0 and s.global_position.x > feet.x + 40.0)
+	var leads: Array = []
+	for i in mini(seq_t.size(), hit_t.size()):
+		leads.append(snappedf(hit_t[i] - seq_t[i], 0.01))
+	var lead_ok := not leads.is_empty() and leads.all(func(v: float) -> bool: return absf(v - StalkerScript.SMASH_LEAD) <= 0.02)
+	check("barykada w stanie SMASH: %s, smash_seq %d na %d ciosów, wyprzedzenie %s s (cel %.2f)" % [smash_st, seq_t.size(), hit_t.size(), str(leads), StalkerScript.SMASH_LEAD],
+		smash_st and seq_t.size() == hit_t.size() and lead_ok)
 	s.queue_free()
 	NoiseMgr.level = 0.0
 	level.reset_breakables()

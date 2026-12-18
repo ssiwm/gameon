@@ -19,6 +19,11 @@ extends CharacterBody2D
 ## tylko czeka poza nią. Gdy w fazie celu Uwaga przekroczy próg, wychodzi z ciemności za plecami drużyny (poza kadrem), przez
 ## `time` s poluje na hałas jak zwykle, potem cofa się tam, skąd przyszedł, i znika. Następne przejście dopiero po `cooldown` s
 ## i po tym, jak Uwaga spadnie poniżej progu — lekcja „hałas ściąga Istotę", nie stałe zagrożenie samouczka.
+##
+## Stan (STALKER_PLAN.md ST0.1): jeden i jawny (`st`, enum St). Liczy go `_resolve_state` na końcu kroku serwera z liczników ruchu
+## (zapowiedź, zatrzymanie, cofnięcie, barykada, odcinek wspinaczki, dotarcie do celu) w stałej kolejności, więc stan zawsze zgadza
+## się z tym, co Stalker robi w tej klatce. Przejście woła `_enter_state`. Klient dostaje stan, czas w stanie i rosnące liczniki
+## zdarzeń (`hit_seq`, `lit_seq`, `bait_seq`, `smash_seq`) w `_sync` — kontrakt widoku i sieci z ST0.2.
 
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
@@ -29,6 +34,7 @@ const Nav := preload("res://scripts/nav.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Surfaces := preload("res://scripts/surfaces.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
+const WeaponCtl := preload("res://scripts/weapon_controller.gd")
 
 const AWAKE_THRESHOLD := 60.0
 const SLEEP_THRESHOLD := 30.0
@@ -107,6 +113,8 @@ var target_pos := Vector2.ZERO
 var close_calls := 0
 ## Ciosy przerwane przez Q od wczytania mapy (serwer; licznik dla `--stalkertest`, GATE0_PLAN.md E1 S2).
 var baits := 0
+## Ciosy w barykadę od wczytania mapy (serwer; licznik dla `--destructiontest`: każdy poprzedza `smash_seq`).
+var smash_hits := 0
 ## Zapowiedź ataku trwa (synchronizowane, żeby klient grał sygnał i rysował błysk)
 var winding := false
 var visual_attack_seq := 0
@@ -163,6 +171,33 @@ var _smash_check := Vector2.INF
 var _leg: Array[Vector2] = []
 var _leg_for := -1
 
+## Stan (ST0.1). Kolejność w `_state_now` rozstrzyga, gdy działa kilka liczników naraz: zapowiedź nie ustępuje kuli (jak dotąd), kula
+## w cofnięciu daje STAGGER, a resztę cofnięcia odczekuje potem jako RECOVER.
+enum St { DORMANT, LURK, HUNT, LISTEN, WINDUP, RECOVER, STAGGER, SMASH, CLIMB }
+const ST_NAMES: PackedStringArray = ["dormant", "lurk", "hunt", "listen", "windup", "recover", "stagger", "smash", "climb"]
+var st: int = St.DORMANT
+var st_t := 0.0                        ## s w bieżącym stanie (klient: od ostatniego `_sync`, potem liczy sam)
+## Kontrakt widoku i sieci (ST0.2): liczniki tylko rosną, więc zgubiona paczka nie gubi zdarzenia — widok porównuje z ostatnim widzianym
+## (jak `hit_seq` wrogów, ANIM_QUALITY_PLAN.md A6). W sieci idą modulo 256 i klient je rozwija (`_unwrap`).
+var hit_seq := 0                       ## kule w Stalkera (najwyżej jedna na klatkę fizyki: śrut to jedno trafienie)
+var hit_at := Vector2.ZERO             ## px od stóp: punkt ostatniej kuli
+var hit_from := 0                      ## −1 / +1: strona świata, z której przyszła ostatnia kula; 0 = z góry albo z miejsca
+var lit_seq := 0                       ## światło przestawiło mu cel (latarka, broń świecąca, lampa misji), nie częściej niż co LIT_GAP s
+var bait_seq := 0                      ## Q przerwało zapowiedź
+var smash_seq := 0                     ## SMASH_LEAD s przed każdym ciosem w barykadę
+var climb := 0                         ## Nav.Edge bieżącego odcinka drogi (0 = marsz); `grounded` w widoku przyjdzie z klipami wspinaczki (ST2c)
+var look := Vector3.ZERO               ## cel wzroku jak enemy_priest.gd: (dx, dy) px od stóp, z = 1 (z = 0: brak celu)
+const LIT_GAP := 1.5                   ## s: najkrótsza przerwa między kolejnymi `lit_seq` (snop przesuwany po nim nie szarpie co 0,25 s)
+const SMASH_LEAD := 0.35               ## s przed ciosem w barykadę: zamach widoku (ST2.6)
+var _stagger_t := 0.0                  ## s zatrzymania po kuli (HIT_STAGGER); `_hesitate` to już tylko pauza po dotarciu do celu
+var _lit_by: Node2D = null             ## kto ostatnio świecił (nowy świecący = nowe `lit_seq`)
+var _lit_at := -INF                    ## s (zegar `st_t`-niezależny, `_clock`) ostatniego `lit_seq`
+var _clock := 0.0                      ## s symulacji serwera od wczytania mapy
+var _beam_frame := -1                  ## klatka obrazu ostatniego sprawdzenia snopu latarki (`_beam`)
+var _beam_by: Node2D = null
+## Telemetria zamachu (ST0.3): stan celu na starcie zapowiedzi i jego reakcja, dopisywane do `swing_hit` / `swing_miss`.
+var _sw := {}
+
 func _ready() -> void:
 	add_to_group("enemies")
 	add_to_group("stalker")
@@ -183,12 +218,16 @@ func _ready() -> void:
 	_overlay = Lights.add_overlay(self)
 
 ## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info. Stalker jest nieśmiertelny i nie błyska po trafieniu.
+## Stan i liczniki (ST0.2): `st`, `st_t`, `lit_seq`, `bait_seq`, `smash_seq`, `climb`, `look`. `hit_seq` / `hit_at` / `hit_from` i prawdziwe
+## `grounded` zna już węzeł i sieć, ale do kontraktu wejdą razem z reakcją widoku (ST1, ST2c) — wspólny kod widoku wrogów od razu je czyta
+## (`track_hits` gra klip „hit”, `grounded` = false daje pozę lotu).
 func view_info() -> Dictionary:
 	return {"kind": "stalker", "alive": true, "winding": winding, "sp": 0, "flash": false, "attack_seq": visual_attack_seq,
 		"target_y": _grab_target_y(_windup_target) if NoiseMgr.is_server() and winding else _visual_target_y,
 		"grounded": true, "windup_remaining": maxf(_windup, 0.0) if NoiseMgr.is_server() else _view_windup_remaining,
 		"windup_duration": maxf(_windup_duration, _windup) if NoiseMgr.is_server() else _view_windup_duration,
-		"eye_a": eye_alpha(global_position.distance_to(_local_player_pos()), NoiseMgr.level >= HUNT_NOISE, winding)}
+		"eye_a": eye_alpha(global_position.distance_to(_local_player_pos()), NoiseMgr.level >= HUNT_NOISE, winding),
+		"st": st, "st_t": st_t, "lit_seq": lit_seq, "bait_seq": bait_seq, "smash_seq": smash_seq, "climb": climb, "look": look}
 
 ## Jasność oczu (0..1, GDD §8.5 „słabo błyszczące oczy”): z bliska jak ciało, dalej 0,18 do 260 px i 0,06 poza tym, poza polowaniem
 ## ×0,45, w zapowiedzi 1,0 (rozbłysk). Liczona u każdego klienta od jego gracza — obraz, bez synchronizacji (ENEMY_POLISH_PLAN.md E2).
@@ -224,11 +263,21 @@ func reset_enemy() -> void:
 	_remote_pos = _home
 	_attack_timer = 0.0
 	_stagger_cd = 0.0
+	_stagger_t = 0.0
+	_hesitate = 0.0
+	_retreat_timer = 0.0
+	_slow = 0.0
 	_windup = 0.0
 	_windup_target = null
 	_listen = 0.0
 	_grab_recovery_t = 0.0
 	_arrived = false
+	climb = 0
+	look = Vector3.ZERO
+	_lit_by = null
+	_sw = {}
+	st = St.DORMANT                       # liczniki zdarzeń zostają: widok porównuje je z ostatnio widzianymi
+	st_t = 0.0
 	visible = false
 	_path = []
 	_path_goal = Vector2.INF
@@ -247,11 +296,14 @@ func _physics_process(delta: float) -> void:
 	if not NoiseMgr.is_server():
 		global_position = _snaps.pos(_remote_pos)          # droga z bufora stanów (net_snaps.gd)
 		_view_windup_remaining = maxf(0.0, _view_windup_remaining - delta)
+		st_t += delta
 		_redraw()
 		return
 
+	_clock += delta
 	_attack_timer = maxf(0.0, _attack_timer - delta)
 	_hesitate = maxf(0.0, _hesitate - delta)
+	_stagger_t = maxf(0.0, _stagger_t - delta)
 	_slow = maxf(0.0, _slow - delta)
 	_stagger_cd = maxf(0.0, _stagger_cd - delta)
 	_retreat_timer = maxf(0.0, _retreat_timer - delta)
@@ -284,16 +336,21 @@ func _physics_process(delta: float) -> void:
 		# jedyny wyjątek od reguły „tylko hałas" — snop latarki na Stalkerze
 		# ściąga go na świecącego. Sprawdzamy 4×/s, nie co klatkę.
 		_lit_cd = 0.25
-		var lighter := Lights.flashlight_on(global_position + Vector2(0, -20), get_tree(), get_world_2d().direct_space_state)
+		var src := "flashlight"
+		var lighter := _beam()
 		if lighter == null:
 			lighter = Lights.light_weapon_on(global_position + Vector2(0, -20), get_tree(), get_world_2d().direct_space_state)   # LR-7 i HKM-9 świecą bez hałasu
+			src = "weapon"
 		if lighter == null:
 			lighter = Lights.lamp_lit_player(global_position + Vector2(0, -20), get_tree(), get_world_2d().direct_space_state)   # gracz pod zapaloną lampą misji
+			src = "lamp"
 		if lighter != null:
 			NoiseMgr.break_lure(true)
 			target_pos = lighter.global_position
 			_arrived = false
 			_listen = 0.0
+			_note_lit(lighter, src)
+		_lit_by = lighter
 
 	if not hunting() and NoiseMgr.lure_taken:
 		NoiseMgr.break_lure()
@@ -318,15 +375,93 @@ func _physics_process(delta: float) -> void:
 
 		if _windup > 0.0:
 			_tick_windup(delta)
-		elif _retreat_timer <= 0.0 and _hesitate <= 0.0:
+		elif _retreat_timer <= 0.0 and _hesitate <= 0.0 and _stagger_t <= 0.0:
 			_move_toward_target(delta, noise)
 			if _retreat_timer <= 0.0:
 				_try_begin_windup()
 
+	_resolve_state(delta, noise)
 	visible = awake
 	_update_audio(delta, awake, noise)
 	_redraw()
 	_send_state(delta)
+
+## Stan na końcu kroku serwera (ST0.1): z liczników ruchu, w kolejności od najsilniejszego. Zmiana zeruje `st_t` i woła `_enter_state`.
+func _resolve_state(delta: float, noise: float) -> void:
+	var now := _state_now(noise)
+	if now != st:
+		var prev := st
+		st = now
+		st_t = 0.0
+		_enter_state(prev)
+	else:
+		st_t += delta
+	look = _look_now()
+
+func _state_now(noise: float) -> int:
+	if not awake:
+		return St.DORMANT
+	if _windup > 0.0:
+		return St.WINDUP
+	if _stagger_t > 0.0:
+		return St.STAGGER
+	if _retreat_timer > 0.0:
+		return St.RECOVER
+	if _smash != null:
+		return St.SMASH
+	if climb != 0:
+		return St.CLIMB
+	if _arrived:
+		return St.LISTEN
+	return St.HUNT if noise >= HUNT_NOISE else St.LURK
+
+## Wejście w stan (serwer). Tu zawisną zapowiedzi ST1–ST3; dziś stan czyta widok, sieć i telemetria.
+func _enter_state(prev: int) -> void:
+	if prev == St.WINDUP:
+		_sw = {}                                        # zapowiedź skończona albo przerwana (Q, sen, odwrót): pomiar reakcji nie przechodzi dalej
+	if st == St.DORMANT:
+		winding = false                                 # każde zaśnięcie kończy zapowiedź — także `awake` ustawione z zewnątrz (testy)
+		_windup = 0.0
+		_windup_target = null
+
+## Cel wzroku dla widoku (ST0.2; głowa za celem w ST4.2): w zapowiedzi — cel ciosu, przy barykadzie — barykada, w ruchu i nasłuchu — cel
+## ruchu (źródło hałasu, wabik, świecący). Uśpiony: brak celu.
+func _look_now() -> Vector3:
+	var at := Vector2.INF
+	match st:
+		St.DORMANT:
+			return Vector3.ZERO
+		St.WINDUP:
+			if is_instance_valid(_windup_target):
+				at = _windup_target.global_position + Vector2(0.0, -20.0)
+		St.SMASH:
+			if is_instance_valid(_smash):
+				at = (_smash.call("hit_rect") as Rect2).get_center()
+	if at == Vector2.INF:
+		at = target_pos + Vector2(0.0, -12.0)
+	return Vector3(at.x - global_position.x, at.y - global_position.y, 1.0)
+
+## Snop latarki na Stalkerze: gracz, który świeci, albo null. Jedno sprawdzenie na klatkę fizyki dla wszystkich (światło celu serwera,
+## odsłonięcie ciała i „pojawienie się” u każdego peera) — wcześniej `_reveal` puszczał osobny promień w każdej klatce obrazu (ST0.5).
+func _beam() -> Node2D:
+	var f := Engine.get_physics_frames()
+	if f != _beam_frame:
+		_beam_frame = f
+		_beam_by = Lights.flashlight_on(global_position + Vector2(0, -20), get_tree(), get_world_2d().direct_space_state) if is_inside_tree() else null
+	return _beam_by if is_instance_valid(_beam_by) else null
+
+## Światło przestawiło cel (serwer): początek oświetlenia (nowy świecący albo światło po przerwie), nie częściej niż co LIT_GAP s →
+## `lit_seq` dla widoku (ST1.3) i dziennik `lit`. Ciągłe świecenie tego samego gracza to jedno zdarzenie.
+func _note_lit(lighter: Node2D, src: String) -> void:
+	if lighter == _lit_by or _clock - _lit_at < LIT_GAP:
+		return
+	_lit_at = _clock
+	lit_seq += 1
+	var row := {"what": "lit", "src": src, "noise": roundi(NoiseMgr.level), "d": roundi(global_position.distance_to(lighter.global_position))}
+	if lighter.get("display_id") != null:
+		row["target"] = "P%d" % int(lighter.display_id)
+		row["bot"] = bool(lighter.is_bot)
+	SessionLog.event("stalker", row)
 
 ## Parametr trybu przechodzącego (mapa albo PASS_DEFAULTS).
 func pass_param(key: String) -> float:
@@ -545,12 +680,17 @@ func _smash_tick(delta: float, speed: float, nav: AStar2D) -> bool:
 			_smash = null                               # pod barykadę też nie dojdzie
 			return false
 		return true
+	climb = 0
 	if absf(global_position.x - stand.x) > 0.5:
 		global_position = global_position.move_toward(Vector2(stand.x, global_position.y), speed * delta)
 		return true
+	var before := _smash_cd
 	_smash_cd -= delta
+	if before > SMASH_LEAD and _smash_cd <= SMASH_LEAD:
+		smash_seq += 1                                  # zamach widoku SMASH_LEAD s przed obrażeniami (ST2.6)
 	if _smash_cd <= 0.0:
 		_smash_cd = SMASH_EVERY
+		smash_hits += 1
 		var at := Vector2(rc.position.x if _smash_side < 0.0 else rc.end.x, rc.end.y - 26.0)
 		var metal := String(_smash.get("mat_id")) == "door_metal"   # drzwi metalowe: barkiem (szarża), dwa razy dłużej niż drewniane (W1)
 		_smash.call("take_hit", {"type": "charge" if metal else "claw", "amount": SMASH_DMG, "pos": at, "dir": Vector2(-_smash_side, 0.0), "src": "stalker"})
@@ -592,6 +732,7 @@ func _follow_path(delta: float, speed: float, nav: AStar2D, goal := Vector2.INF)
 		_path_i = 1
 		_leg_for = -1
 	if _path_i >= _path.size():
+		climb = 0
 		if not _arrived and goal == Vector2.INF:
 			# dotarł do źródła hałasu (najbliższy punkt na powierzchni): NASŁUCHUJE
 			_arrived = true
@@ -602,6 +743,7 @@ func _follow_path(delta: float, speed: float, nav: AStar2D, goal := Vector2.INF)
 	var kind: int = _path[_path_i].kind
 	var v := speed
 	var aim := wp
+	climb = kind if kind != Nav.Edge.WALK else 0
 	if kind != Nav.Edge.WALK:
 		v = minf(speed, CLIMB_SPEED)
 		if _leg_for != _path_i:
@@ -630,6 +772,7 @@ func _leg_points(from: Vector2, to: Vector2, kind: int) -> Array[Vector2]:
 
 ## Bez grafu (np. stara scena): prosto do celu.
 func _move_direct(delta: float, speed: float) -> void:
+	climb = 0
 	var to_target := target_pos - global_position
 	if to_target.length() <= 5.0:
 		if not _arrived:
@@ -660,10 +803,54 @@ func _try_begin_windup() -> void:
 			_windup_duration = _windup
 			_windup_target = pp
 			winding = true
+			_sw = {"d0": global_position.distance_to(pp.global_position), "t": 0.0, "react": -1.0, "busy": busy_of(pp), "crouch": bool(pp.crouching)}
 			return
+
+## Co zajmuje gracza (telemetria zamachu, ST0.3): pompowanie drezyny, chwyt Pijawki, praca z [E] / apteczką / ratunek, przeładowanie; "" — nic.
+## Pola replikowane (`work_pose`, `w_state`), więc serwer zna je także u zdalnych graczy.
+static func busy_of(pp: Node) -> String:
+	if bool(pp.get("pumping")):
+		return "pump"
+	if bool(pp.get("grabbed")):
+		return "grab"
+	if int(pp.get("work_pose") if pp.get("work_pose") != null else 0) != 0:      # player.gd WorkPose.NONE
+		return "work"
+	if int(pp.get("w_state") if pp.get("w_state") != null else 0) == WeaponCtl.State.RELOAD:
+		return "reload"
+	return ""
+
+## Reakcja celu w zapowiedzi (ST0.3): `v0` — prędkość oddalania się w pierwszych 0,1 s (px/s, ujemna = podchodzi), `react` — chwila, gdy
+## odległość od Stalkera pierwszy raz urosła o 2 px (s od startu; gracz już w ruchu ≈ 0).
+func _track_swing(delta: float) -> void:
+	if _sw.is_empty() or not is_instance_valid(_windup_target):
+		return
+	var t := float(_sw["t"]) + delta
+	_sw["t"] = t
+	var d := global_position.distance_to(_windup_target.global_position)
+	if float(_sw["react"]) < 0.0 and d > float(_sw["d0"]) + 2.0:
+		_sw["react"] = t
+	if not _sw.has("v0") and t >= 0.1:
+		_sw["v0"] = (d - float(_sw["d0"])) / t
+
+## Pola telemetrii do `swing_hit` / `swing_miss`: odległość na starcie (`d0`) i w kontakcie po wypadzie (`d1`), wypad, reakcja, zajętość, przysiad.
+func _swing_fields(row: Dictionary, pp: Node2D, lunge_px: float) -> void:
+	if _sw.is_empty():
+		return
+	var t := maxf(float(_sw["t"]), 0.001)
+	row["d0"] = snappedf(float(_sw["d0"]), 0.1)
+	row["v0"] = roundi(float(_sw["v0"]) if _sw.has("v0") else ((global_position.distance_to(pp.global_position) - float(_sw["d0"])) / t if is_instance_valid(pp) else 0.0))
+	row["react"] = snappedf(float(_sw["react"]), 0.01)
+	row["lunge"] = snappedf(lunge_px, 0.1)
+	if is_instance_valid(pp):
+		row["d1"] = snappedf(global_position.distance_to(pp.global_position), 0.1)
+	if String(_sw["busy"]) != "":
+		row["busy"] = String(_sw["busy"])
+	if bool(_sw["crouch"]):
+		row["crouch"] = true
 
 func _tick_windup(delta: float) -> void:
 	_windup -= delta
+	_track_swing(delta)
 	if _windup > 0.0:
 		return
 	winding = false
@@ -677,12 +864,17 @@ func _tick_windup(delta: float) -> void:
 	if NoiseMgr.has_network() and NoiseMgr.is_server():
 		_visual_attack.rpc(visual_attack_seq, _visual_target_y, _grab_face)
 	_windup_target = null
+	var x_before := global_position.x
 	_lunge(pp)
+	var lunge_px := absf(global_position.x - x_before)
 	# cios trafia tylko jeśli gracz nie zdążył odejść poza zasięg (+ mała tolerancja) — po wypadzie (S1)
 	if pp != null and is_instance_valid(pp) and not pp.dead \
 			and global_position.distance_to(pp.global_position) <= _reach_for(pp) + REACH_SLACK:
 		print("[STALKER] attack player %d (noise NOT raised)" % pp.display_id)
-		SessionLog.event("stalker", {"what": "swing_hit", "noise": roundi(NoiseMgr.level), "target": "P%d" % int(pp.display_id), "bot": bool(pp.is_bot)})
+		var hit_row := {"what": "swing_hit", "noise": roundi(NoiseMgr.level), "target": "P%d" % int(pp.display_id), "bot": bool(pp.is_bot)}
+		_swing_fields(hit_row, pp, lunge_px)
+		_sw = {}
+		SessionLog.event("stalker", hit_row)
 		# Atak nie podnosi hałasu (GDD §8.5). Obrażenia idą do właściciela postaci; serca wg trudności (S3: EASY 1, NORMAL 2, HARD 3).
 		pp.deliver_hit(hit_damage(), global_position, "stalker")
 		# cofnij się, dając graczowi okno na decyzję
@@ -696,6 +888,8 @@ func _tick_windup(delta: float) -> void:
 		if pp != null and is_instance_valid(pp):
 			miss["target"] = "P%d" % int(pp.display_id)
 			miss["bot"] = bool(pp.is_bot)
+		_swing_fields(miss, pp, lunge_px)
+		_sw = {}
 		SessionLog.event("stalker", miss)
 		_attack_timer = MISS_COOLDOWN * Difficulty.m("stalker_cd")
 		if pp != null and is_instance_valid(pp) and not pp.is_bot and not pp.dead \
@@ -744,6 +938,7 @@ func _on_lure_used(by: Node) -> void:
 	_attack_timer = ATTACK_COOLDOWN * Difficulty.m("stalker_cd")
 	_retreat_timer = BAIT_RETREAT
 	baits += 1
+	bait_seq += 1
 	var row := {"what": "baited", "noise": roundi(NoiseMgr.level)}
 	if pp != null and is_instance_valid(pp):
 		global_position += (global_position - pp.global_position).normalized() * RETREAT_DIST
@@ -862,17 +1057,37 @@ func _local_player_pos() -> Vector2:
 func take_hit(info: Dictionary) -> Dictionary:
 	if not NoiseMgr.is_server():
 		return {}
-	take_bullet(info["pos"], 0.0)
+	var dir: Vector2 = info.get("dir", Vector2.ZERO)
+	_note_hit(-signf(dir.x) if absf(dir.x) > 0.2 else 0.0, info.get("pos", global_position))      # `dir` biegnie od strzelca do Stalkera
+	_apply_hit()
 	return {"hit": true, "dealt": 0.0, "killed": false, "mat": Arsenal.Mat.FLESH}
 
-## Serwer (combat.gd): spowalnia i zatrzymuje na chwilę. Bez RPC: wcześniej każdy klient mógł tak trzymać Stalkera bez strzału.
-func take_bullet(_from_pos: Vector2, _dmg: float = 0.0) -> void:
+## Serwer (combat.gd, wybuchy otoczenia): spowalnia i zatrzymuje na chwilę. Bez RPC: wcześniej każdy klient mógł tak trzymać Stalkera bez strzału.
+func take_bullet(from_pos: Vector2, _dmg: float = 0.0) -> void:
 	if not NoiseMgr.is_server():
 		return
+	var dx := from_pos.x - global_position.x
+	_note_hit(0.0 if absf(dx) < 1.0 else signf(dx), from_pos)
+	_apply_hit()
+
+## Spowolnienie zawsze, zatrzymanie najwyżej raz na STAGGER_COOLDOWN (dziennik `stagger`).
+func _apply_hit() -> void:
 	_slow = HIT_SLOW_TIME
 	if _stagger_cd <= 0.0:
-		_hesitate = HIT_STAGGER
+		_stagger_t = HIT_STAGGER
 		_stagger_cd = STAGGER_COOLDOWN
+		SessionLog.event("stalker", {"what": "stagger", "noise": roundi(NoiseMgr.level), "st": ST_NAMES[st]})
+
+## Kula w Stalkera (ST0.2): `hit_seq` najwyżej raz na klatkę fizyki (śrut, odłamki), punkt trafienia od stóp w obrysie modelu, strona strzelca.
+var _hit_frame := -1
+func _note_hit(from_side: float, at: Vector2) -> void:
+	hit_from = int(from_side)
+	var rel := at - global_position
+	hit_at = Vector2(clampf(rel.x, -14.0, 14.0), clampf(rel.y, -HURT_H, 0.0))
+	var f := Engine.get_physics_frames()
+	if f != _hit_frame:
+		_hit_frame = f
+		hit_seq += 1
 
 func _send_state(delta: float) -> void:
 	if not NoiseMgr.has_network() or not NoiseMgr.is_server():
@@ -881,11 +1096,35 @@ func _send_state(delta: float) -> void:
 	if _net_timer > 0.0:
 		return
 	_net_timer = 0.05
-	_sync.rpc(global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, LagComp.snap_t(), pass_state)
+	_sync.rpc(global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, LagComp.snap_t(), pass_state,
+		state_bits(), seq_bits(), st_t, hit_at, Vector2(look.x, look.y))
+
+## Stan do sieci (ST0.2): bity 0–3 `st`, 4–5 `climb`, 6–7 `hit_from` + 1, 8 — jest cel wzroku.
+func state_bits() -> int:
+	return (st & 15) | ((climb & 3) << 4) | (((hit_from + 1) & 3) << 6) | (256 if look.z > 0.5 else 0)
+
+## Liczniki zdarzeń do sieci: po 8 bitów (hit, lit, bait, smash); klient rozwija je w `_unwrap`.
+func seq_bits() -> int:
+	return (hit_seq & 255) | ((lit_seq & 255) << 8) | ((bait_seq & 255) << 16) | ((smash_seq & 255) << 24)
+
+## Licznik klienta po paczce z młodszymi 8 bitami licznika serwera: rośnie o różnicę modulo 256 (pierwsza paczka ustawia punkt wyjścia).
+static func _unwrap(cur: int, low8: int) -> int:
+	return cur + ((low8 - (cur & 255)) & 255)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0, wind_duration := 0.0, target_y := NAN, t := -1.0, passing := Pass.IDLE) -> void:
+func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0, wind_duration := 0.0, target_y := NAN, t := -1.0, passing := Pass.IDLE,
+		bits := 0, seqs := 0, state_t := 0.0, new_hit_at := Vector2.ZERO, new_look := Vector2.ZERO) -> void:
 	pass_state = passing
+	st = bits & 15
+	climb = (bits >> 4) & 3
+	hit_from = ((bits >> 6) & 3) - 1
+	look = Vector3(new_look.x, new_look.y, 1.0) if bits & 256 else Vector3.ZERO
+	st_t = state_t
+	hit_at = new_hit_at
+	hit_seq = _unwrap(hit_seq, seqs & 255)
+	lit_seq = _unwrap(lit_seq, (seqs >> 8) & 255)
+	bait_seq = _unwrap(bait_seq, (seqs >> 16) & 255)
+	smash_seq = _unwrap(smash_seq, (seqs >> 24) & 255)
 	if pos.distance_to(global_position) > 200.0:
 		global_position = pos                 # przeskok (wyjście z ciemności, zniknięcie, restart): bez przelotu przez mapę
 	_remote_pos = pos
@@ -949,7 +1188,7 @@ func _reveal() -> float:
 	var reveal := clampf(1.0 - (d - SEE_FULL) / (SEE_NONE - SEE_FULL), 0.0, 1.0)
 	if winding:
 		reveal = 1.0
-	elif is_inside_tree() and Lights.flashlight_on(global_position + Vector2(0, -20), get_tree(), get_world_2d().direct_space_state) != null:
+	elif is_inside_tree() and _beam() != null:
 		reveal = 1.0
 	return reveal
 
