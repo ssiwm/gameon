@@ -2,7 +2,8 @@ extends "res://scripts/enemy_behavior.gd"
 ## Wołek i Rzeźnik (GDD §7.1–7.2, bruiser; Rzeźnik to te same fazy z danymi `charge`, `throws: false`, `breaks_barricades`): szarża z zapowiedzią (rozbija skrzynie i beczki,
 ## łamie przegrody, które przyjmuje — `charge_through`; o ścianę i kratkę się ogłusza), rzut skrzynią także w górę i w dół oraz — gdy w pobliżu nie
 ## ma skrzyni — rzut głazem (F3.9; 0,5 HP, przerwa wg trudności). Stan replikowany (`_sp`: 0 nic, 1 zapowiedź szarży, 2 szarża, 3 zapowiedź rzutu, 4 ogłuszony
-## albo zachwiany, 5 hamowanie po szarży) zostaje w `enemy.gd`; tu są liczniki i logika faz. Dane w `enemy_defs.gd`: `boulder`, `charge`, `poise`.
+## albo zachwiany, 5 hamowanie po szarży, 6 podejście do skrzyni) zostaje w `enemy.gd`; tu są liczniki i logika faz. Dane w `enemy_defs.gd`: `boulder`, `charge`,
+## `poise`, `grab`. Etap 4 (L5): po skrzynię podchodzi i rzuca nią z dłoni (`grab`), a nie przyciąga jej z odległości.
 ## Rytm walki Wołka (raport Wolek-AAA 2026-12-18, etap 2): szarża rozpędza się (`charge.accel`) i kończy poślizgiem (`charge.skid`, stan 5), trafiony nią
 ## gracz odlatuje (`charge.knock`), pełna równowaga (`poise_break`) zachwiewa go poza szarżą, a koniec ogłuszenia to otrząśnięcie (`charge.recover`, gest `shake`).
 
@@ -24,6 +25,7 @@ const THROW_GRAV := 980.0            ## grawitacja lotu skrzyni i głazu (ciała
 const ARC_STEPS := 10                ## odcinki toru przy sprawdzaniu, czy łuk rzutu nie zahacza o mur (`_arc_clear`)
 const CHARGE_START := 0.35           ## ułamek prędkości szarży na starcie rozpędu (`charge.accel`)
 const SKID_FLOOR := 28.0             ## px w dół od stóp: dalej przepaść — poślizg staje na krawędzi zamiast z niej zjechać
+const GRAB_ARRIVE := 0.5             ## px: tak blisko miejsca chwytu podejście (stan 6) się kończy — dłonie trafiają w środek skrzyni
 const CHARGE_DUCK := 0.8             ## szarża wchodzi pod strop najwyżej tak niski względem modelu (`tall_need`); niżej — uderza w belkę (CLEARANCE_PLAN.md D2)
 const Nav := preload("res://scripts/nav.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
@@ -46,6 +48,12 @@ var climb_check_t := 0.0     ## s do następnego sprawdzenia trasy do domu
 var climb_plan := false      ## idzie do początku wyskoku albo się zbiera (`_tick_climb`)
 var climb_air := false       ## jest w powietrzu po wyskoku
 var climb_from := Vector2.ZERO
+var grab_side := -1.0        ## stan 6 (L5): po której stronie skrzyni staje (−1 lewa, +1 prawa), ustalona na początku podejścia
+var grab_t := 0.0            ## s podchodzenia do skrzyni (stan 6); po `grab.time` rezygnuje
+var grab_prev := INF         ## px do miejsca chwytu w poprzednim tiku podejścia — bez postępu w zasięgu `grab.tol` to też „doszedł”
+var skip_crate: Node = null  ## skrzynia, do której nie doszedł — `_find_crate` pomija ją przez `grab.skip` s
+var skip_t := 0.0
+var sp_target: Node2D = null ## cel rzutu skrzynią z chwili decyzji (L5): idąc po skrzynię plecami do gracza i schylając się po nią, traci go z oczu
 var climb_dir := 1.0
 
 ## Parametr szarży z danych rodzaju (`charge`: min, max, windup, time, mult, cd, crash_stun, damage); brak wpisu = stałe Wołka. Dzięki temu Rzeźnik to ten sam kod z innymi liczbami.
@@ -91,6 +99,7 @@ func fx(event: String) -> void:
 
 func on_death() -> void:
 	sp_crate = null
+	sp_target = null
 	sp_boulder = false
 	e.set_throw_crate("")
 
@@ -108,10 +117,15 @@ func reset() -> void:
 	climb_plan = false
 	climb_air = false
 	climb_check_t = 0.0
+	grab_t = 0.0
+	skip_crate = null
+	skip_t = 0.0
+	sp_target = null
 
 ## Zwraca true, gdy faza specjalna przejęła ruch w tej klatce.
 func tick_phase(delta: float, target: Node2D) -> bool:
 	charge_cd = maxf(0.0, charge_cd - delta)
+	skip_t = maxf(0.0, skip_t - delta)
 	throw_cd = maxf(0.0, throw_cd - delta)
 	boulder_cd = maxf(0.0, boulder_cd - delta)
 	match e._sp:
@@ -137,14 +151,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 				var c := _find_crate()
 				if c != null:
 					if throw_cd <= 0.0 and _throw_clear(target, false):
-						e._sp = 3
-						sp_t = THROW_WINDUP * Difficulty.m("enemy_windup")
-						sp_duration = sp_t
-						sp_dir = signf(d.x) if absf(d.x) > 1.0 else e._facing
-						sp_crate = c
-						sp_boulder = false
-						e.set_throw_crate(String(c.name))
-						e.winding = true
+						_begin_crate(c, target)
 						return true
 				elif _boulder_ready(ax) and _throw_clear(target, true):
 					# głaz (F3.9): zawsze pod ręką, gdy w pobliżu nie ma skrzyni — słabszy, ale częstszy; przerwa zależy od trudności
@@ -182,8 +189,10 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 			e.velocity.x = 0.0
 			sp_t -= delta
 			if sp_t <= 0.0:
-				_throw_crate(target)
+				_throw_crate(_throw_target(target))
 			return true
+		6:
+			return _tick_approach(delta, _throw_target(target))
 		4:
 			e.velocity.x = 0.0
 			sp_t -= delta
@@ -248,6 +257,10 @@ func poise_break(daze: float) -> bool:
 			sp_crate = null
 			sp_boulder = false
 			e.set_throw_crate("")
+		6:
+			throw_cd = maxf(throw_cd, THROW_CD * Difficulty.m("enemy_cd") * 0.5)       # zachwiany w drodze do skrzyni: zaczyna od nowa po przerwie
+			sp_crate = null
+	sp_target = null
 	if e._sp == 0 and e._windup > 0.0:
 		e._interrupt_windup()
 		if e._windup > 0.0:                                   # zamach bez celu (np. w barykadę) też przerwany — zachwiany nie bije
@@ -432,17 +445,139 @@ func _crash() -> void:
 	else:
 		e._crash_fx()
 
+## Najbliższa skrzynia do rzutu (do 60 px w poziomie). Z polem `grab` (Wołek, L5) tylko na jego poziomie (`grab.dy`), bez gracza na wierzchu
+## i bez skrzyni, do której właśnie nie doszedł (`skip_crate`); bez pola — do 30 px w pionie jak dawniej.
 func _find_crate() -> Node:
 	var best: Node = null
 	var best_d := 60.0
+	var g := _grab()
+	var max_dy := float(g.get("dy", 18.0)) if not g.is_empty() else 30.0
 	for p in e.get_tree().get_nodes_in_group("props"):
 		if p.get("kind") != "crate" or p.get("exploded") or float(p.get("thrown_t")) > 0.0:
 			continue
+		if not g.is_empty() and ((p == skip_crate and skip_t > 0.0) or _crate_carries_player(p)):
+			continue
 		var dx: float = absf(p.global_position.x - e.global_position.x)
-		if dx < best_d and absf(p.global_position.y - e.global_position.y) < 30.0:
+		if dx < best_d and absf(p.global_position.y - e.global_position.y) < max_dy:
 			best_d = dx
 			best = p
 	return best
+
+## Pole `grab` rodzaju (Wołek); puste = rzut skrzynią bez podejścia (dawne zachowanie, testy rodzajów bez pola).
+func _grab() -> Dictionary:
+	return e._def.get("grab", {}) as Dictionary
+
+## Czy na skrzyni stoi żywy gracz (ten sam zakres co `view3d.gd: _prop_has_player`) — takiej Wołek nie podnosi.
+func _crate_carries_player(c: Node) -> bool:
+	var cp: Vector2 = (c as Node2D).global_position
+	for p in e.get_tree().get_nodes_in_group("players"):
+		if not is_instance_valid(p) or bool(p.get("dead")):
+			continue
+		var pos: Vector2 = (p as Node2D).global_position
+		if absf(pos.x - cp.x) < 16.0 and pos.y <= cp.y + 4.0 and pos.y >= cp.y - 26.0:
+			return true
+	return false
+
+## Rzut skrzynią: bez pola `grab` od razu zapowiedź (jak przed etapem 4); z nim — gdy nie stoi jeszcze w miejscu chwytu — podejście (stan 6).
+## Strona chwytu to strona, po której stoi: nie obchodzi skrzyni (zderza się z nią), a cel za plecami dostaje zwrot w zapowiedzi (`look_at_point`).
+func _begin_crate(c: Node, target: Node2D) -> void:
+	sp_crate = c
+	sp_boulder = false
+	sp_target = target
+	if _grab().is_empty():
+		_crate_windup(target)
+		return
+	grab_side = signf(e.global_position.x - (c as Node2D).global_position.x)
+	if grab_side == 0.0:
+		grab_side = -(e._facing if e._facing != 0.0 else 1.0)
+	grab_t = 0.0
+	grab_prev = INF
+	if absf(_grab_x() - e.global_position.x) <= float(_grab().get("tol", 3.0)):
+		_crate_windup(target)
+	else:
+		e._sp = 6
+		e.winding = false
+
+## x środka Wołka w miejscu chwytu: `grab.dx` px od środka skrzyni po stronie `grab_side`.
+func _grab_x() -> float:
+	return (sp_crate as Node2D).global_position.x + grab_side * float(_grab().get("dx", 18.0))
+
+## Zapowiedź rzutu skrzynią (stan 3, W5): nazwa skrzyni idzie do klientów (`set_throw_crate`), widok podnosi ją dłońmi.
+func _crate_windup(target: Node2D) -> void:
+	var dx: float = target.global_position.x - e.global_position.x
+	e._sp = 3
+	sp_t = THROW_WINDUP * Difficulty.m("enemy_windup")
+	sp_duration = sp_t
+	sp_dir = signf(dx) if absf(dx) > 1.0 else e._facing
+	e.set_throw_crate(String(sp_crate.name))
+	e.winding = true
+
+## Stan 6 (L5): kilka kroków do miejsca chwytu tempem chodu, bez przestrzelenia. Na miejscu (GRAB_ARRIVE px albo `grab.tol` px, gdy dalej nie idzie
+## — coś go blokuje tuż przed celem) zapowiedź rzutu, o ile cel wciąż jest w zasięgu
+## i łuk jest wolny. Skrzynia zniknęła, przesunęła się poza zasięg albo ma na sobie gracza, cel przepadł — rezygnuje; nie doszedł w `grab.time` s
+## (przeszkoda, inny wróg) — rezygnuje i pomija tę skrzynię przez `grab.skip` s. Rezygnacja oddaje ruch zwykłej logice w tej samej klatce.
+func _tick_approach(delta: float, target: Node2D) -> bool:
+	var g := _grab()
+	grab_t += delta
+	if target == null or not is_instance_valid(target) or e._panic > 0.0 or not _crate_usable(sp_crate):
+		_end_approach(false)
+		return false
+	var dx: float = _grab_x() - e.global_position.x
+	var stuck := absf(dx) <= float(g.get("tol", 3.0)) and absf(dx) > grab_prev - 0.05
+	grab_prev = absf(dx)
+	if absf(dx) <= GRAB_ARRIVE or stuck:
+		e.velocity.x = 0.0
+		var dt: Vector2 = target.global_position - e.global_position
+		if absf(dt.y) <= THROW_DY_MAX and absf(dt.x) < 260.0 and _throw_clear(target, false):
+			_crate_windup(target)
+			return true
+		_end_approach(false)
+		return false
+	if grab_t > float(g.get("time", 1.6)):
+		_end_approach(true)
+		return false
+	var speed: float = float(e._def["speed"]) * Difficulty.m("enemy_speed") * speed_mult() * e._surface_speed() * (0.25 if e._stagger > 0.0 else 1.0)
+	e.velocity.x = signf(dx) * minf(speed, absf(dx) / maxf(delta, 0.001))          # tempo zwykłego chodu (błoto i trafienia spowalniają), bez przestrzelenia
+	return true
+
+## Cel rzutu skrzynią: bieżący, a gdy zniknął z oczu (`enemy.gd: _perceive` widzi tylko przed sobą) — zapamiętany z początku rzutu, póki żyje.
+## Zasięg i wolny łuk do niego sprawdza i tak `_tick_approach` przed zapowiedzią, a lot liczy `_throw_crate` z jego bieżącej pozycji.
+func _throw_target(target: Node2D) -> Node2D:
+	if target != null and is_instance_valid(target):
+		return target
+	if sp_target != null and is_instance_valid(sp_target) and sp_target.get("dead") != true:
+		return sp_target
+	return null
+
+## Skrzynia nadal nadaje się do podniesienia: istnieje, cała, nie leci, na jego poziomie, blisko i bez gracza na wierzchu.
+func _crate_usable(c: Node) -> bool:
+	if c == null or not is_instance_valid(c) or c.get("exploded") or float(c.get("thrown_t")) > 0.0 or not (c as Node2D).visible:
+		return false
+	var rel: Vector2 = (c as Node2D).global_position - e.global_position
+	return absf(rel.x) < 90.0 and absf(rel.y) < float(_grab().get("dy", 18.0)) + 6.0 and not _crate_carries_player(c)
+
+## Koniec podejścia bez rzutu: krótka przerwa przed następnym rzutem; `skip` — ta skrzynia jest pomijana przez `grab.skip` s.
+func _end_approach(skip: bool) -> void:
+	if skip:
+		skip_crate = sp_crate
+		skip_t = float(_grab().get("skip", 8.0))
+	e._sp = 0
+	sp_crate = null
+	sp_target = null
+	throw_cd = maxf(throw_cd, 1.0)
+
+## Zwrot w zapowiedzi rzutu (L5, tylko z polem `grab`): najpierw ku skrzyni — schyla się po nią — a od `grab.turn` zapowiedzi, gdy skrzynia jest
+## już nad głową, ku celowi; głaz od razu ku celowi. Serwer liczy zwrot, klienci biorą go z `_sync` (`server_facing`).
+func look_at_point() -> Vector2:
+	if e._sp != 3 or _grab().is_empty():
+		return Vector2(INF, INF)
+	var prog := 1.0 - sp_t / maxf(sp_duration, 0.001)
+	if not sp_boulder and sp_crate != null and is_instance_valid(sp_crate) and prog < float(_grab().get("turn", 0.5)):
+		return (sp_crate as Node2D).global_position
+	return e.global_position + Vector2(sp_dir * 100.0, 0.0)
+
+func server_facing() -> bool:
+	return e._sp == 3 and not _grab().is_empty()
 
 ## Czy rzut ma sens: prosta od ramienia do celu bez ściany (nie zaczyna rzutu w mur ani w zamknięty strop) albo — gdy prostą zasłania róg — wolny sam łuk
 ## rzutu (`_arc_clear`, od 1.7.833). Wołek w szybie do drezyny 1.2 z graczem na krawędzi nad sobą: prosta szła przez róg gruntu, a łuk znad głowy go mija.
@@ -452,15 +587,20 @@ func _throw_clear(target: Node2D, boulder: bool) -> bool:
 	if space.intersect_ray(PhysicsRayQueryParameters2D.create(e.global_position + Vector2(0, -26.0), aim, 1)).is_empty():
 		return true
 	var dx: float = target.global_position.x - e.global_position.x
-	var from := _throw_from(signf(dx) if absf(dx) > 1.0 else e._facing)
+	var from := _throw_from(signf(dx) if absf(dx) > 1.0 else e._facing, boulder)
 	var arc := _throw_vel(from, aim, boulder)
 	return _arc_clear(from, arc[0], arc[1])
 
-## Punkt wyrzutu: ręka 10 px przed osią na wysokości ramienia; gdy tam jest mur (Wołek przyciśnięty do ściany szybu), rzuca znad głowy, z osi ciała.
-func _throw_from(dir: float) -> Vector2:
+## Punkt wyrzutu (pozycja spodu skrzyni albo środka głazu). Z polem `grab` (L5) — dłonie w klatce kontaktu klipu (`grab.crate` / `grab.rock`, px względem
+## stóp w kierunku zwrotu), więc lot zaczyna się tam, gdzie obraz trzyma skrzynię albo głaz; bez pola — ręka 10 px przed osią na wysokości ramienia.
+## Gdy na drodze do dłoni jest mur (Wołek przyciśnięty do ściany szybu), rzuca znad głowy, z osi ciała.
+func _throw_from(dir: float, boulder := false) -> Vector2:
 	var mid: Vector2 = e.global_position + Vector2(0, -26.0)
-	var hand := mid + Vector2(dir * 10.0, 0.0)
-	var q := PhysicsRayQueryParameters2D.create(mid, hand + Vector2(dir * 2.0, 0.0), 1)
+	var g := _grab()
+	var off: Vector2 = (g.get("rock" if boulder else "crate", Vector2(10.0, -26.0)) as Vector2) if not g.is_empty() else Vector2(10.0, -26.0)
+	var hand: Vector2 = e.global_position + Vector2(dir * off.x, off.y)
+	var axis: Vector2 = e.global_position + Vector2(0.0, off.y)
+	var q := PhysicsRayQueryParameters2D.create(axis, hand + Vector2(dir * 2.0, 0.0), 1)
 	return hand if e.get_world_2d().direct_space_state.intersect_ray(q).is_empty() else mid
 
 ## Łuk z `from` w `aim`: [prędkość początkowa, czas lotu]. Głaz leci szybciej i płaściej niż skrzynia; rzut pionowy dostaje więcej czasu lotu
@@ -502,7 +642,7 @@ func _throw_boulder(target: Node2D) -> void:
 	boulder_cd = boulder_cooldown(cfg, Difficulty.level)
 	if target == null or not is_instance_valid(target):
 		return
-	var from := _throw_from(sp_dir)
+	var from := _throw_from(sp_dir, true)
 	var vel: Vector2 = _throw_vel(from, target.global_position + Vector2(0, -10.0), true)[0]
 	var lvl = e.get_tree().get_first_node_in_group("level")
 	if lvl != null and lvl.has_method("spawn_boulder"):
@@ -520,6 +660,7 @@ func _throw_crate(target: Node2D) -> void:
 	e.winding = false
 	throw_cd = THROW_CD * Difficulty.m("enemy_cd")
 	sp_crate = null
+	sp_target = null
 	e.set_throw_crate("")
 	if crate == null or not is_instance_valid(crate) or crate.exploded or target == null or not is_instance_valid(target):
 		return

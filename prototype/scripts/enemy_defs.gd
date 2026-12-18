@@ -127,6 +127,13 @@ const DEFS := {
 		# równowaga (L1): kule poniżej WINDUP_INTERRUPT_STUN nie chwieją go pojedynczo, tylko napełniają kubełek `max` (obrażenia po pancerzu),
 		# który wycieka `leak`/s; pełny = zachwianie na `daze` s (przerywa zapowiedź rzutu i szarży, nie samą szarżę), potem `immune` s spokoju
 		"poise": {"max": 30.0, "leak": 18.0, "daze": 0.8, "immune": 3.0},
+		# rzut skrzynią z ziemi (etap 4, raport Wolek-AAA L5; enemy_bruiser.gd `_grab_*`): podchodzi (stan 6) tak, żeby skrzynia stała `dx` px
+		# przed nim (od środka do środka; bliżej nie wejdzie — kolizja ciała 20 px i skrzyni 14 px), z tolerancją `tol`; najdłużej `time` s, potem
+		# rezygnuje z tej skrzyni na `skip` s. Skrzynia tylko na jego poziomie (`dy` px — obraz chwyta ją dłońmi z gruntu). Od `turn` zapowiedzi
+		# (skrzynia nad głową) zwraca się ku celowi. `crate` / `rock`: punkt wyrzutu względem stóp w kierunku zwrotu (px, y w dół) — spód skrzyni
+		# pod środkiem dłoni w klatce kontaktu klipu `throw` i głaz w prawej dłoni w ostatniej klatce zapowiedzi `throw_boulder` (pomiar modelu;
+		# pilnuje `test_enemy_motion.gd`). Klatka chwytu klipu `throw` (−0.74) kładzie dłonie na środku skrzyni stojącej `dx` px przed nim.
+		"grab": {"dx": 18.0, "tol": 3.0, "time": 1.6, "skip": 8.0, "dy": 18.0, "turn": 0.5, "crate": Vector2(22.6, -19.3), "rock": Vector2(24.7, -28.9)},
 		# „zauważył cię” (L4): staje na `alert` s z rykiem (gest `alert_gesture`, głos `alert`); jego trafienie nie przerywa (`poise`)
 		"alert": 0.7, "alert_gesture": "roar",
 		# głaz (F3.9): zawsze dostępny, gdy w pobliżu brak skrzyni; `dmg` HP (0,5 = ukryte „stłuczenie", dwa trafienia = serce), `cd` s przerwy wg trudności
