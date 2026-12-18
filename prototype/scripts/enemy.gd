@@ -259,7 +259,7 @@ func wake(cause := "other") -> void:
 		var p := _nearest_player()
 		if p != null:
 			_lead_at(p.global_position)
-	_begin_alert()                       # obudzony hałasem lub światłem: chwila na zorientowanie się, zanim ruszy
+	_begin_alert(true)                   # obudzony hałasem lub światłem: chwila na zorientowanie się, zanim ruszy
 	# cała wataha budzi się razem
 	for e in _near(global_position, SIBLING_WAKE_RADIUS):
 		if is_instance_valid(e) and e != self and e.has_method("wake") and e.global_position.distance_to(global_position) < SIBLING_WAKE_RADIUS 				and _beh.sibling_wake_ok(e) and (e.get("_beh") == null or e._beh.sibling_wake_ok(self)):
@@ -544,9 +544,10 @@ func _set_ai_state(s: int) -> void:
 
 ## Reakcja „zauważył cię" (F3.1b): wróg z polem `alert` w `enemy_defs.gd` staje na ten czas (skalowany trudnością jak zapowiedź ciosu, ±ALERT_JITTER)
 ## i odwraca się ku źródłu (cel, inaczej ślad), a dopiero potem goni albo sprawdza ślad. Nie dotyczy przywołanych przez bossa (wiedzą, gdzie są gracze)
-## ani rodzajów bez pola; po reakcji ALERT_COOLDOWN s spokoju, a trafienie ją przerywa.
-func _begin_alert() -> void:
-	var base := float(_def.get("alert", 0.0))
+## ani rodzajów bez pola; po reakcji ALERT_COOLDOWN s spokoju, a trafienie ją przerywa. `waking`: po przebudzeniu — pole `wake_alert`, jeśli jest
+## (Kapłan wstaje z klęczek w widoku 3D dłużej, niż trwa zwykła reakcja).
+func _begin_alert(waking := false) -> void:
+	var base := float(_def.get("wake_alert" if waking and _def.has("wake_alert") else "alert", 0.0))
 	if base <= 0.0 or summoned or omniscient or _alert > 0.0 or _alert_cd > 0.0 or not alive:
 		return
 	_alert = base * Difficulty.m("enemy_windup") * randf_range(1.0 - ALERT_JITTER, 1.0 + ALERT_JITTER)
