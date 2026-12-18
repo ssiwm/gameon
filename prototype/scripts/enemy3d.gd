@@ -75,6 +75,9 @@ const SPEC := {
 		"sleep_pose": "knuckle",
 		"idle": {"breath": 3.2, "tics": ["heave", "look"], "rate": [4.0, 9.0]},
 		"eyes": true, "eye_off": [0.33, 0.118, 0.073], "eye_r": 0.028, "eye_lamp": true, "flare": 0.7,
+		# `steps`: kroki z fazy kroku (postawienie stopy co pół cyklu) — dźwięk, pył i wstrząs (enemy_fx.gd `step`, raport Wolek-AAA S1/V3):
+		# `db` głośność kroku, `pitch` wysokość, `thud` dB tąpnięcia ciężaru względem kroku. `breath_fx`: para z nozdrzy (`EnemyFx.breath`).
+		"steps": {"db": -9.0, "pitch": 0.62, "thud": -3.0}, "breath_fx": true,
 		"death": {"dir": -1.0, "lean": 2.0, "tilt": 89.0, "dur": 1.2, "hands": [0.22, 1.18, 0.86], "feet": [0.12, 0.04], "shift": 0.02, "straighten": 0.80, "toe": 22.0}, "death_floor": true},
 	# Rzeźnik (F4e): model z osobnym tasakiem przypiętym do prawej dłoni (`tools/rig_trellis.py --attach`, art/enemy3d/rzeznik.glb)
 	# Śmierć: domyślny przewrót (lean 32 + tilt 84) stawiał go na głowie ok. 1 m pod podłogą; teraz pada na twarz z prostymi nogami
@@ -818,6 +821,58 @@ const VEIN_FACE_YAW := 35.0                  ## °: nie pełny profil — paszcz
 var _blade: Array = []                       ## SPEC `death_blade`: [kość dłoni, oś ostrza, jego szerokość] w przestrzeni kości
 var _blade_fix := Basis.IDENTITY             ## stały obrót lokalny dłoni z bronią do kierunku `death_blade.rest_dir` (`_aim_blade`)
 
+## Zdarzenia efektów (SPEC `steps`, `breath_fx`; raport Wolek-AAA S1/V3), czytane przez view3d `take_fx`: postawienie stopy to zmiana
+## ⌊faza kroku / π⌋ — w chodzie (`_heavy_gait`) i w szarży stopa staje co pół cyklu, a fazę liczy przebyta droga, więc krok słychać dokładnie
+## z ruchem przy każdym FPS i u obserwatora sieciowego. Bez kroków: w locie, w ogłuszeniu (stan 4), w poślizgu (5 — ten ma własny zgrzyt) i we śnie.
+## Para: w spoczynku przy wydechu (zawinięcie fazy oddechu `IdleLife`), w marszu co 4. krok, w zadyszce po szarży co 2. krok albo co PANT_GAP s.
+func _fx_step(delta: float, anim: String, moving: bool) -> void:
+	_pant_t = PANT_T if _sp == 2 else maxf(0.0, _pant_t - delta)
+	var breath := bool(_spec.get("breath_fx", false))
+	var stepped := false
+	if _spec.has("steps"):
+		var n := floori(_phase / PI)
+		if _step_seen and n != _step_n and moving and not _airborne and _sp != 4 and _sp != 5 and anim != "sleep":
+			stepped = true
+			_step_count += 1
+			_push_fx({"ev": "step", "charge": _sp == 2})
+		_step_seen = true
+		_step_n = n
+	if not breath or _life == null:
+		return
+	var bp := _life.breath_phase()
+	var exhale := bp < _breath_prev - PI
+	_breath_prev = bp
+	if stepped:
+		if _step_count % (2 if _pant_t > 0.0 else 4) == 0:
+			_push_fx({"ev": "breath", "k": 1.4 if _pant_t > 0.0 else 0.8})
+	elif not moving or _sp == 4 or _sp == 5:
+		if _pant_t > 0.0:
+			_pant_puff_t -= delta
+			if _pant_puff_t <= 0.0:
+				_pant_puff_t = PANT_GAP
+				_push_fx({"ev": "breath", "k": 1.3})
+		elif exhale:
+			_push_fx({"ev": "breath", "k": 0.45 if anim == "sleep" else 0.65})
+
+func _push_fx(ev: Dictionary) -> void:
+	if _fx.size() >= FX_MAX:
+		_fx.pop_front()
+	_fx.append(ev)
+
+## Zdarzenia efektów od ostatniego wywołania (view3d po `pose`): kroki i para z nozdrzy. Lista się czyści.
+func take_fx() -> Array:
+	var out := _fx
+	_fx = []
+	return out
+
+## Pysk w świecie 3D (m): środek między oczami, trochę niżej i przed nimi w stronę zwrotu modelu; bez oczu — nad modelem.
+func mouth_world() -> Vector3:
+	var fwd := 1.0 if _face >= 0.0 else -1.0
+	if _eyes.size() >= 2 and is_inside_tree():
+		var mid: Vector3 = ((_eyes[0] as Node3D).global_position + (_eyes[1] as Node3D).global_position) * 0.5
+		return mid + Vector3(fwd * 0.07, -0.07, 0.0) * _scale
+	return global_position + Vector3(fwd * 0.2, 1.0, 0.0) * _scale
+
 ## Migawka zapowiedzi z symulacji. Zegar modelu nie rozstrzyga trafień.
 func motion_context(info: Dictionary) -> void:
 	if _spec.has("track"):
@@ -1493,6 +1548,12 @@ const BLEND_RATE := 9.0                    ## 1/s: tempo przechodzenia między p
 ## Wołek i czworonogi zostają przy klipie „hit” (CLIP_DUR); Stalker nie reaguje wcale — jest nieśmiertelny i nie podaje `hit_seq` ani błysku.
 ## Łupacz (A6h) ma tę samą sprężynę, ale nakładaną na pozę z własnych klipów (`_burrow_hit`) — klipu trafienia nie ma, a `_pose_burrower`
 ## nie pokazywał żadnej reakcji.
+## Gesty z `trigger("attack", nazwa)`, które nie są ciosem (ryk Wołka przy „zauważył cię”, otrząśnięcie po ogłuszeniu): bez obwódki zapowiedzi
+## i z przejściem z bieżącej pozy (`_start_blend`), a nie skokiem do pierwszej klatki gestu.
+const GESTURES := ["roar", "shake"]
+const FX_MAX := 8                            ## najwięcej zdarzeń efektów (`take_fx`) czekających na widok — dalej najstarsze przepadają
+const PANT_T := 3.0                          ## s zadyszki po szarży: para z nozdrzy co drugi krok, a w miejscu co PANT_GAP
+const PANT_GAP := 0.55                       ## s między obłoczkami pary w zadyszce na stojąco (ogłuszony, hamuje, czeka)
 const HIT_SPRING_KINDS := ["wolek", "skoczek", "zerca", "slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik", "lupacz"]
 ## Szczyt pojedynczego trafienia (× `clip_amp`): tułów (°, od źródła), ugięcie (m), ręce (m, dłonie odrzucone od źródła i w górę), biodra (m, od źródła)
 const HIT_REACT := Vector4(13.0, 0.04, 0.15, 0.035)
@@ -1581,6 +1642,14 @@ var _drop_v0 := 0.0                        ## m/s prędkości w dół w chwili �
 var _land_t := 0.0                         ## s od śmierci do lądowania zwłok
 var _fwd_speed := 0.0                      ## prędkość do przodu z ostatniej pozy (px/s, < 0 w tył) — rozpęd w chwili śmierci
 var _move_sign := 1.0                      ## znak ostatniego ruchu względem przodu (prędkość z okna symulacji jest bez znaku)
+var fx_on := false                         ## model wysyła zdarzenia efektów (SPEC `steps` / `breath_fx`) — view3d czyta je `take_fx`
+var _fx: Array = []                          ## zdarzenia od ostatniego `take_fx`: {"ev": "step"/"breath", …}
+var _step_n := 0                             ## ⌊faza kroku / π⌋ z poprzedniej klatki: zmiana = postawienie stopy (`_heavy_gait`, szarża)
+var _step_seen := false
+var _breath_prev := 0.0                      ## faza oddechu z poprzedniej klatki (`IdleLife.breath_phase`): zawinięcie = wydech
+var _pant_t := 0.0                           ## s zadyszki po szarży (PANT_T)
+var _step_count := 0                         ## kroki od początku — co który para z nozdrzy w marszu
+var _pant_puff_t := 0.0                         ## s do następnego obłoczka w zadyszce na stojąco
 var finished := false:                     ## martwy i po animacji — można ukryć (zwłoki przestają podpierać inne ciała)
 	set(value):
 		finished = value
@@ -2030,6 +2099,7 @@ func setup(k: String, translucent := false) -> bool:
 	_spec = SPEC.get(k, PROP_SPEC.get(k, {}))
 	if _spec.is_empty():
 		return false
+	fx_on = _spec.has("steps") or bool(_spec.get("breath_fx", false))
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
 		_scene_cache[mp] = load(mp) as PackedScene
@@ -2535,6 +2605,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead else 1.0)     # ciągnie tyłem: krok wstecz
 		if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5:
 			anim = "idle"
+	if fx_on and not _dead:
+		_fx_step(delta, anim, moving)
 	if _spec.get("burrow_clips", false):
 		if _spec.has("flare"):
 			_update_flare(anim)
@@ -2581,8 +2653,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 ## Obwódka tuż przed ciosem: rośnie w ostatnich FLARE_LEAD s zapowiedzi (czas z symulacji, a bez niego z zegara klipu) i gaśnie po kontakcie.
 func _update_flare(anim: String) -> void:
 	var f := 0.0
-	if _motion_name == "bless":
-		f = 0.0                                                    # gest leczenia nie jest atakiem, więc obwódka go nie zapowiada
+	if _motion_name == "bless" or _motion_name in GESTURES:
+		f = 0.0                                                    # gest leczenia, ryk i otrząśnięcie nie są atakiem, więc obwódka ich nie zapowiada
 	elif not _dead and anim == "windup" and (_motion_name != "" or (_spec.get("burrow_clips", false) and is_finite(_motion_remaining) and _motion_duration > 0.0)):
 		var left := _motion_remaining if is_finite(_motion_remaining) else Motion.contact(_motion_name) - _motion_time
 		f = 1.0 - smoothstep(0.0, FLARE_LEAD, left)
@@ -2607,9 +2679,10 @@ func trigger(clip: String, action := "") -> void:
 		_hit_side += 1
 	if clip == "attack":
 		var next := action if action != "" else (_motion_pending if _motion_pending != "" else Motion.action(kind))
-		if (next != _motion_name and _motion_weight > 0.01) or (_motion_weight <= 0.01 and _spec.has("gesture_in")):
+		if (next != _motion_name and _motion_weight > 0.01) or (_motion_weight <= 0.01 and (_spec.has("gesture_in") or next in GESTURES)):
 			# E2: gest przerywa powrót innego (łapa, leczenie po krzyku) — z bieżącej pozy. Gest bez zapowiedzi (leczenie w marszu) wchodzi
-			# z pełną wagą od razu: z `gesture_in` też z bieżącej pozy (dłonie Kapłana skakały o 98 cm); bez niego jak dotąd
+			# z pełną wagą od razu: z `gesture_in` też z bieżącej pozy (dłonie Kapłana skakały o 98 cm); bez niego jak dotąd. Ryk i otrząśnięcie
+			# Wołka (GESTURES) zawsze z bieżącej pozy — z ogłuszenia i ze spoczynku
 			_start_blend()
 		_motion_name = next
 		_motion_pending = ""
@@ -4971,6 +5044,23 @@ func _biped_params(anim: String) -> Dictionary:
 						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (0.62 + 0.10 * cos(ph) * sg) * h, (0.78 + 0.06 * sin(ph) * sg) * h, hy * 0.8 * sg)
 					else:
 						p["hR" if side == "Right" else "hL"] = hand + Vector3(0.16 + 0.12 * cos(ph) * sg, 0.20, 0.0)
+		"skid":
+			# hamowanie po szarży (Wołek, stan 5; raport Wolek-AAA L3): ciężar odrzucony w tył nad tylną, ugiętą nogą, przednia zaparta daleko
+			# przed biodrami, ramiona rozrzucone nisko na boki dla równowagi. Stopy jadą z ciałem (poślizg) — bez fazy kroku; drżenie z wysiłku.
+			var h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
+			var jit := 0.012 * sin(_t * 41.0)
+			p["lean"] = -12.0 + 3.0 * sin(_t * 23.0)
+			p["drop"] = 0.17 * h
+			p["bob"] = jit * h
+			p["hk"] = 0.6
+			p["shift"] = -0.10 * h
+			for side in ["Right", "Left"]:
+				var sg := 1.0 if side == "Right" else -1.0
+				var foot := _sk.get_bone_global_rest(_b[side + "Foot"]).origin
+				var hip := _sk.get_bone_global_rest(_b[side + "UpLeg"]).origin
+				var lead: bool = side == "Right"
+				p["fR" if lead else "fL"] = Vector3(hip.x - foot.x + (0.70 if lead else -0.22) * h, 0.0, 0.06 * sg)
+				p["hR" if lead else "hL"] = Vector3(_x0 + (0.45 + 0.06 * sg) * h, (0.55 + jit) * h, 1.05 * h * sg)
 		"air":
 			# skok / spadanie: tułów lekko do przodu, kolana podciągnięte przy wznoszeniu i sięgające w dół przy spadaniu, ręce unoszone
 			var rise := clampf(-_air_vy / 275.0, 0.0, 1.0)
@@ -5744,7 +5834,7 @@ func _heft_step(delta: float, speed: float) -> void:
 	var heft := float(_spec.get("heft", 0.0))
 	if heft <= 0.0:
 		return
-	if _dead or delta >= 0.1 or not is_finite(speed) or _airborne or _sp == 2 or _sp == 4:
+	if _dead or delta >= 0.1 or not is_finite(speed) or _airborne or _sp == 2 or _sp == 4 or _sp == 5:
 		_heft_speed = speed if is_finite(speed) else NAN
 		_heft_push = 0.0
 		_heft_lean = move_toward(_heft_lean, 0.0, delta * 40.0)
@@ -5885,7 +5975,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 		_foot_ease.clear()
 	_skipped = false
 	var key := "walk" if anim == "run" else anim
-	if not ["idle", "walk", "windup", "sleep", "air", "stun", "charge"].has(key):
+	if not ["idle", "walk", "windup", "sleep", "air", "stun", "charge", "skid"].has(key):
 		key = "idle"                                  # nazwa spoza zestawu (np. sprite bossa) — stoi
 	if _airborne and not _dead:
 		key = "air"                                   # skok / spadanie: poza lotu
@@ -5893,6 +5983,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		key = "stun"                                  # oszołomiony po uderzeniu szarżą
 	elif _sp == 2 and not _dead and _spec.get("stun", false):
 		key = "charge"                                # szarża: tułów nisko, ręce odrzucone, długie kroki
+	elif _sp == 5 and not _dead and _spec.get("stun", false):
+		key = "skid"                                  # hamowanie po szarży: odchylony, zaparty, pięści orzą grunt (stan 5, Wołek)
 	elif anim == "run" and not _dead and _spec.has("lunge_pose"):
 		key = "charge"                                # Ślepiec w szarży `Ai.LUNGE`: pochylony, pazury przed sobą, długi krok (E4)
 	if _w.is_empty():
@@ -5900,7 +5992,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 	# wagi póz bazowych dążą do 1 dla bieżącej animacji (płynne przejścia idle ↔ chód ↔ zapowiedź ↔ sen)
 	var kk := 1.0 - exp(-BLEND_RATE * delta)
 	var sum := 0.0
-	for n in ["idle", "walk", "windup", "sleep", "air", "stun", "charge"]:
+	for n in ["idle", "walk", "windup", "sleep", "air", "stun", "charge", "skid"]:
 		var cur := float(_w.get(n, 0.0))
 		_w[n] = lerpf(cur, 1.0 if n == key else 0.0, kk)
 		sum += float(_w[n])
@@ -5946,7 +6038,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 		_crise = CharClips.param("walk", "rise", 0.0, _cset) * _sk.get_bone_global_rest(_b["Hips"]).origin.y * w_walk
 	var p := {}
 	var acc := 0.0
-	for n in ["idle", "walk", "windup", "sleep", "air", "stun", "charge"]:
+	for n in ["idle", "walk", "windup", "sleep", "air", "stun", "charge", "skid"]:
 		var w := float(_w[n]) / maxf(sum, 0.0001)
 		if w < 0.004:
 			continue

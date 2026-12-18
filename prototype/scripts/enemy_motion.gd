@@ -6,7 +6,8 @@ const KIND := {"wolek": "smash", "rzeznik": "cleave", "slepiec": "claw", "stalke
 	"podsluchacz": "scream", "kaplan": "ritual", "skoczek": "pounce", "zerca": "snatch", "trzosek": "bite", "cma": "dive"}
 const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.64], "claw": [0.35, 0.46], "grab": [0.40, 0.68],
 	"grab_hold": [0.40, 0.55], "jab": [0.40, 0.40], "morph": [0.90, 0.55], "scream": [0.90, 0.60], "ritual": [0.70, 0.82], "summon": [1.20, 0.70], "bless": [0.05, 0.85], "pounce": [0.30, 0.38],
-	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24]}
+	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24],
+	"roar": [0.05, 0.80], "shake": [0.05, 0.55]}
 ## Klatki: [ułamek zapowiedzi lub odzyskania równowagi, kanały riga]. Ujemny czas = przed kontaktem.
 const KEYS := {
 	"landing": [[-1.0,{"drop": 0.0,"lean": 0.0,"pitch": 0.0}],[0.25,{"drop": 0.09,"lean": 6.0,"pitch": -7.0}],[0.58,{"drop": 0.03,"lean": 2.0,"pitch": -2.0}]],
@@ -112,7 +113,27 @@ const KEYS := {
 		[-0.24,{"lean": -12.0,"drop": 0.02,"shift": -0.06,"pelvis_yaw": -10.0,"chest_yaw": -18.0,"wristR": -14.0,"wristL": 0.0,"claw": 1.30,"hR": Vector3(-0.22,2.66,0.74),"hL": Vector3(0.74,1.42,-0.66),"fR": Vector3(0.06,0.06,0.0)}],
 		[0.0,{"lean": 17.0,"drop": 0.07,"shift": 0.10,"pelvis_yaw": 10.0,"chest_yaw": 16.0,"wristR": 10.0,"wristL": -6.0,"claw": -0.30,"hR": Vector3(1.60,1.94,0.44),"hL": Vector3(-0.10,0.96,-0.78),"fR": Vector3(0.22,0.0,0.0)}],
 		[0.26,{"lean": 20.0,"drop": 0.09,"shift": 0.09,"pelvis_yaw": 12.0,"chest_yaw": 18.0,"wristR": 4.0,"wristL": -4.0,"claw": -0.15,"hR": Vector3(1.36,1.26,0.28),"hL": Vector3(-0.08,0.92,-0.80),"fR": Vector3(0.18,0.0,0.0)}],
-		[0.72,{"lean": 5.0,"drop": 0.03,"shift": 0.02,"pelvis_yaw": 3.0,"chest_yaw": 4.0,"wristR": 2.0,"wristL": 0.0,"claw": 0.22,"hR": Vector3(0.44,1.00,0.88),"hL": Vector3(0.42,1.00,-0.88),"fR": Vector3(0.04,0.0,0.0)}]]}
+		[0.72,{"lean": 5.0,"drop": 0.03,"shift": 0.02,"pelvis_yaw": 3.0,"chest_yaw": 4.0,"wristR": 2.0,"wristL": 0.0,"claw": 0.22,"hR": Vector3(0.44,1.00,0.88),"hL": Vector3(0.42,1.00,-0.88),"fR": Vector3(0.04,0.0,0.0)}]],
+	# Gesty (enemy3d.gd GESTURES — bez obwódki, waga wchodzi płynnie; raport Wolek-AAA 2026-12-18). Kontakt 0,05 s to tylko początek: cały gest leży
+	# w części „odzyskania”, jak `bless` Kapłana.
+	# Ryk Wołka przy „zauważył cię” (L4): krótkie zebranie się z głową w dół (wdech), potem pierś do góry, łeb odrzucony, ramiona szeroko w górze
+	# z zaciśniętymi pięściami — z boku sylwetka rośnie ponad garb; na końcu osiada i rusza.
+	"roar": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"head": 0.6,"claw": 0.22,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.33,1.02,1.04),"hL": Vector3(0.30,1.02,-1.04)}],
+		[0.0,{"lean": 2.0,"drop": 0.03,"shift": 0.0,"head": 0.5,"claw": 0.5,"hR": Vector3(0.36,0.96,1.0),"hL": Vector3(0.33,0.96,-1.0)}],
+		[0.16,{"lean": 10.0,"drop": 0.08,"shift": 0.03,"head": 0.3,"claw": 1.0,"hR": Vector3(0.42,0.80,0.92),"hL": Vector3(0.40,0.80,-0.92)}],
+		[0.36,{"lean": -22.0,"drop": 0.0,"shift": -0.08,"head": 2.0,"claw": 1.35,"wristR": -24.0,"wristL": -24.0,"hR": Vector3(0.30,2.05,1.18),"hL": Vector3(0.26,2.00,-1.18)}],
+		[0.62,{"lean": -18.0,"drop": 0.01,"shift": -0.07,"head": 1.85,"claw": 1.30,"wristR": -20.0,"wristL": -20.0,"hR": Vector3(0.34,1.92,1.20),"hL": Vector3(0.30,1.88,-1.20)}],
+		[0.84,{"lean": -2.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"claw": 0.5,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.30,1.08,1.08),"hL": Vector3(0.28,1.06,-1.06)}]],
+	# Otrząśnięcie na końcu ogłuszenia (A5): z pozy `stun` (nisko, łeb zwisa) kilka coraz słabszych przechyłów łba, prostowanie i krótkie parsknięcie
+	# z głową w górze. Bez kanałów dłoni — ręce zostają z pozy pod spodem (ogłuszenie → spoczynek).
+	"shake": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"head": 0.6,"head_roll": 0.0}],
+		[0.0,{"lean": 18.0,"drop": 0.26,"shift": 0.02,"head": -0.15,"head_roll": 0.0}],
+		[0.12,{"lean": 16.0,"drop": 0.22,"head": 0.15,"head_roll": 24.0}],
+		[0.26,{"lean": 13.0,"drop": 0.17,"head": 0.35,"head_roll": -26.0}],
+		[0.40,{"lean": 9.0,"drop": 0.12,"head": 0.5,"head_roll": 18.0}],
+		[0.54,{"lean": 6.0,"drop": 0.07,"head": 0.6,"head_roll": -9.0}],
+		[0.70,{"lean": -6.0,"drop": 0.03,"shift": -0.03,"head": 1.1,"head_roll": 0.0}],
+		[0.86,{"lean": 0.0,"drop": 0.01,"shift": 0.0,"head": 0.7,"head_roll": 0.0}]]}
 static var _library: AnimationLibrary
 
 static func action(kind: String) -> String:

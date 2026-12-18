@@ -3324,9 +3324,10 @@ func hurt_point(pos: Vector2) -> Vector2:
 
 ## `source`: kto zadaje cios (rodzaj wroga, "stalker", "blast"…) — serwer zapamiętuje go dla dziennika sesji.
 ## `force`: cios omija niewrażliwość po trafieniu (kara za nieudane QTE Pijawki nie może zniknąć, bo chwilę wcześniej ugryzł trzosek).
-func deliver_hit(amount: int, from_pos: Vector2, source := "", force := false) -> void:
+## `kind_override`: rodzaj reakcji postaci zamiast `hit_kind_for(source)` (szarża Wołka — „blast”, a dziennik nadal pisze „wolek”).
+func deliver_hit(amount: int, from_pos: Vector2, source := "", force := false, kind_override := "") -> void:
 	last_hit_source = source
-	var kind := hit_kind_for(source, force)
+	var kind := kind_override if kind_override != "" else hit_kind_for(source, force)        # szarża Wołka: źródło „wolek” w dzienniku, reakcja jak na wybuch
 	if not NoiseMgr.has_network() or is_multiplayer_authority():
 		apply_hit(amount, from_pos, force, kind)
 	else:

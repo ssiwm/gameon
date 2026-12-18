@@ -1,8 +1,10 @@
 extends "res://scripts/enemy_behavior.gd"
 ## Wołek i Rzeźnik (GDD §7.1–7.2, bruiser; Rzeźnik to te same fazy z danymi `charge`, `throws: false`, `breaks_barricades`): szarża z zapowiedzią (rozbija skrzynie i beczki,
 ## łamie przegrody, które przyjmuje — `charge_through`; o ścianę i kratkę się ogłusza), rzut skrzynią także w górę i w dół oraz — gdy w pobliżu nie
-## ma skrzyni — rzut głazem (F3.9; 0,5 HP, przerwa wg trudności). Stan replikowany (`_sp`: 0 nic, 1 zapowiedź szarży, 2 szarża, 3 zapowiedź rzutu, 4 ogłuszony)
-## zostaje w `enemy.gd`; tu są liczniki i logika faz. Dane w `enemy_defs.gd`: `boulder`.
+## ma skrzyni — rzut głazem (F3.9; 0,5 HP, przerwa wg trudności). Stan replikowany (`_sp`: 0 nic, 1 zapowiedź szarży, 2 szarża, 3 zapowiedź rzutu, 4 ogłuszony
+## albo zachwiany, 5 hamowanie po szarży) zostaje w `enemy.gd`; tu są liczniki i logika faz. Dane w `enemy_defs.gd`: `boulder`, `charge`, `poise`.
+## Rytm walki Wołka (raport Wolek-AAA 2026-12-18, etap 2): szarża rozpędza się (`charge.accel`) i kończy poślizgiem (`charge.skid`, stan 5), trafiony nią
+## gracz odlatuje (`charge.knock`), pełna równowaga (`poise_break`) zachwiewa go poza szarżą, a koniec ogłuszenia to otrząśnięcie (`charge.recover`, gest `shake`).
 
 const CHARGE_WINDUP := 0.7
 const CHARGE_TIME := 0.9
@@ -20,9 +22,12 @@ const CLIMB_CHECK := 0.5             ## s między sprawdzeniami trasy do domu (t
 const CLIMB_REACH := 120.0           ## px: tak daleko na swoim poziomie może być początek wyskoku
 const THROW_GRAV := 980.0            ## grawitacja lotu skrzyni i głazu (ciała fizyczne, `boulder.gd` GRAVITY)
 const ARC_STEPS := 10                ## odcinki toru przy sprawdzaniu, czy łuk rzutu nie zahacza o mur (`_arc_clear`)
+const CHARGE_START := 0.35           ## ułamek prędkości szarży na starcie rozpędu (`charge.accel`)
+const SKID_FLOOR := 28.0             ## px w dół od stóp: dalej przepaść — poślizg staje na krawędzi zamiast z niej zjechać
 const CHARGE_DUCK := 0.8             ## szarża wchodzi pod strop najwyżej tak niski względem modelu (`tall_need`); niżej — uderza w belkę (CLEARANCE_PLAN.md D2)
 const Nav := preload("res://scripts/nav.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
+const EnemyFx := preload("res://scripts/enemy_fx.gd")
 
 var sp_t := 0.0
 var sp_duration := 0.0
@@ -33,6 +38,9 @@ var boulder_cd := 2.0        ## przerwa między głazami (wg trudności, `enemy_
 var charge_cd := 3.0
 var throw_cd := 2.0
 var charge_hit := false
+var charge_t := 99.0         ## s od początku szarży (rozpęd `charge.accel`); duża wartość = pełna prędkość, gdy test ustawia stan 2 wprost
+var skid_v0 := 0.0           ## px/s na początku poślizgu (stan 5) — hamuje liniowo do zera w `charge.skid` s
+var recover_cued := false    ## otrząśnięcie (gest `shake`) już zagrane w tym ogłuszeniu
 var climb_t := 0.0           ## s zbierania się do wyskoku
 var climb_check_t := 0.0     ## s do następnego sprawdzenia trasy do domu
 var climb_plan := false      ## idzie do początku wyskoku albo się zbiera (`_tick_climb`)
@@ -59,6 +67,18 @@ func net_bits() -> int:
 func apply_net_bits(bits: int) -> void:
 	sp_boulder = (bits & 1) != 0
 
+## Efekty faz u każdego peera (`enemy.gd: behavior_fx`, niezawodne RPC). Zwrot z replikowanego `_facing` — `sp_dir` zna tylko serwer.
+func fx(event: String) -> void:
+	var feet: Vector2 = e.global_position
+	var dir: float = e._facing if e._facing != 0.0 else 1.0
+	match event:
+		"skid":
+			EnemyFx.skid(e.get_parent(), feet, dir, EnemyFx.surface(e.get_tree(), feet))
+		"charge_hit":
+			EnemyFx.charge_hit(e.get_parent(), feet + Vector2(dir * 10.0, -8.0))
+		"daze", "recover":
+			e._voice(event)
+
 func on_death() -> void:
 	sp_crate = null
 	sp_boulder = false
@@ -72,6 +92,9 @@ func reset() -> void:
 	boulder_cd = 2.0
 	charge_cd = 3.0
 	throw_cd = 2.0
+	charge_t = 99.0
+	skid_v0 = 0.0
+	recover_cued = false
 	climb_plan = false
 	climb_air = false
 	climb_check_t = 0.0
@@ -130,14 +153,16 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 			sp_t -= delta
 			if sp_t <= 0.0:
 				e._sp = 2
-				sp_t = _c("time", CHARGE_TIME)
+				charge_t = 0.0
+				sp_t = _c("time", CHARGE_TIME) + _c("accel", 0.0) * (1.0 - CHARGE_START) * 0.5    # rozpęd zjada drogę — szarża trwa o tyle dłużej
 				sp_duration = sp_t
 				e.winding = false
 				e.visual_attack("charge")
 			return true
 		2:
 			sp_t -= delta
-			e.velocity.x = sp_dir * float(e._def["speed"]) * Difficulty.m("enemy_speed") * _c("mult", CHARGE_MULT)
+			charge_t += delta
+			e.velocity.x = sp_dir * float(e._def["speed"]) * Difficulty.m("enemy_speed") * _c("mult", CHARGE_MULT) * charge_ramp()
 			if _low_at(sp_dir * ((e._def["size"] as Vector2).x * 0.5 + 1.0) + e.velocity.x * delta):
 				_crash()                                      # w pędzie nie zdąży się schylić: belka kraty działa jak ściana
 			elif sp_t <= 0.0:
@@ -152,11 +177,77 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 		4:
 			e.velocity.x = 0.0
 			sp_t -= delta
+			var rec := _c("recover", 0.0)
+			if rec > 0.0 and not recover_cued and sp_t <= rec:
+				recover_cued = true                           # A5: otrząsa łeb i parska, zanim wróci do walki
+				e.visual_attack("shake")
+				e.behavior_fx("recover")
 			if sp_t <= 0.0:
 				e._sp = 0
 				e.winding = false
 			return true
+		5:
+			sp_t -= delta
+			var k := clampf(sp_t / maxf(sp_duration, 0.001), 0.0, 1.0)
+			e.velocity.x = skid_v0 * k
+			if e.is_on_wall() or not _floor_ahead(signf(skid_v0)):
+				e.velocity.x = 0.0                            # poślizg staje na ścianie i na krawędzi (bez ogłuszenia i bez zjazdu w przepaść)
+				skid_v0 = 0.0
+			if sp_t <= 0.0:
+				e._sp = 0
+				e.velocity.x = 0.0
+			return true
 	return false
+
+## Mnożnik prędkości szarży w rozpędzie (`charge.accel` s od CHARGE_START do pełnej); bez pola — od razu pełna (Rzeźnik).
+func charge_ramp() -> float:
+	var accel := _c("accel", 0.0)
+	if accel <= 0.0:
+		return 1.0
+	return lerpf(CHARGE_START, 1.0, smoothstep(0.0, 1.0, charge_t / accel))
+
+## Czy przed stopami (w stronę `dir`) jest podłoga albo kładka na głębokość SKID_FLOOR.
+func _floor_ahead(dir: float) -> bool:
+	if dir == 0.0:
+		return true
+	var top: Vector2 = e.global_position + Vector2(dir * ((e._def["size"] as Vector2).x * 0.5 + 4.0), -4.0)
+	var q := PhysicsRayQueryParameters2D.create(top, top + Vector2(0, SKID_FLOOR), 1 | (1 << (e.PLATFORM_BIT - 1)))
+	return not e.get_world_2d().direct_space_state.intersect_ray(q).is_empty()
+
+## Ogłuszenie albo zachwianie (stan 4) na `t` s; ostatnie `charge.recover` s to otrząśnięcie.
+func _stun(t: float) -> void:
+	e._sp = 4
+	sp_t = t
+	sp_duration = t
+	e.winding = false
+	recover_cued = false
+
+## Pełna równowaga (L1, enemy.gd `_add_poise`): poza szarżą zachwiewa go (stan 4) i przerywa zapowiedź rzutu, szarży albo ciosu.
+## W szarży odmawia — pęd jest jego pancerzem, a gracz ma wtedy uskoczyć, nie zatrzymać go ogniem.
+func poise_break(daze: float) -> bool:
+	if e._sp == 2:
+		return false
+	match e._sp:
+		1:
+			charge_cd = maxf(charge_cd, _c("cd", CHARGE_CD) * Difficulty.m("enemy_cd") * 0.5)       # przerwana zapowiedź: krótsza przerwa niż po szarży
+		3:
+			if sp_boulder:
+				boulder_cd = maxf(boulder_cd, boulder_cooldown(e._def.get("boulder", {}), Difficulty.level) * 0.5)
+			else:
+				throw_cd = maxf(throw_cd, THROW_CD * Difficulty.m("enemy_cd") * 0.5)
+			sp_crate = null
+			sp_boulder = false
+			e.set_throw_crate("")
+	if e._sp == 0 and e._windup > 0.0:
+		e._interrupt_windup()
+		if e._windup > 0.0:                                   # zamach bez celu (np. w barykadę) też przerwany — zachwiany nie bije
+			e._windup = 0.0
+			e._windup_target = null
+			e._windup_wall = null
+	_stun(daze)
+	e.velocity.x = 0.0
+	e.behavior_fx("daze")
+	return true
 
 ## Rzeźnik (`climbs_out`) nie rzuca, więc w szybie 2 kafle pod gruntem był bezbronny i bezgroźny: gracz na krawędzi strzelał do niego w dół (playtesty 1.7.466: trzy zabicia w tym samym punkcie,
 ## bez utraty HP). Wyskakuje tylko, gdy z tego miejsca nie dojdzie pieszo do domu, więc półka nad podłogą w pompowni dalej chroni gracza. Własna faza, a nie krawędź JUMP w `_steer_to`:
@@ -273,6 +364,17 @@ func _end_charge() -> void:
 	e._sp = 0
 	e.winding = false
 	charge_cd = _c("cd", CHARGE_CD) * Difficulty.m("enemy_cd")
+	if _c("skid", 0.0) > 0.0:
+		_begin_skid()
+
+## Hamowanie po szarży (L3, stan 5): pięści i stopy orzą grunt, prędkość spada liniowo do zera w `charge.skid` s.
+func _begin_skid() -> void:
+	e._sp = 5
+	sp_t = _c("skid", 0.0)
+	sp_duration = sp_t
+	skid_v0 = e.velocity.x if absf(e.velocity.x) > 1.0 else sp_dir * float(e._def["speed"]) * Difficulty.m("enemy_speed") * _c("mult", CHARGE_MULT)
+	e.winding = false
+	e.behavior_fx("skid")
 
 ## Po ruchu: szarża rozbija skrzynie, detonuje beczki (wybuch rani też Wołka), uderza gracza; ściana ogłusza.
 func after_phase_move() -> void:
@@ -291,19 +393,27 @@ func after_phase_move() -> void:
 			col.get_parent().take_hit({"type": "charge", "amount": 400.0, "src": String(e.kind), "dir": Vector2(signf((col.get_parent() as Node2D).global_position.x - e.global_position.x), 0.0)})       # przegroda, którą szarża łamie (`breakable.gd`), zamiast ogłuszenia
 		elif absf(c.get_normal().x) > 0.7:
 			crashed = true
+	var struck := false
 	if not charge_hit:
+		var knock := _c("knock", 0.0)
 		for p in e.get_tree().get_nodes_in_group("players"):
 			if not p.dead and absf(p.global_position.x - e.global_position.x) < 16.0 and absf(p.global_position.y - e.global_position.y) < 18.0:
-				p.deliver_hit(e._scaled_damage(int(_c("damage", 2.0))), e.global_position, e.kind)
+				# L2: z `charge.knock` gracz odlatuje w kierunku szarży i reaguje jak na wybuch (char3d.gd HIT_KINDS „blast”), a Wołek hamuje —
+				# nie przebiega przez niego (do 1.7.891 szarża mijała trafionego i biegła dalej)
+				p.deliver_hit(e._scaled_damage(int(_c("damage", 2.0))), e.global_position, e.kind, false, "blast" if knock > 0.0 else "")
+				if knock > 0.0:
+					p.deliver_knock(sp_dir * knock)
 				charge_hit = true
+				struck = true
 	if crashed:
 		_crash()
+	elif struck and _c("skid", 0.0) > 0.0:
+		e.behavior_fx("charge_hit")
+		charge_cd = _c("cd", CHARGE_CD) * Difficulty.m("enemy_cd")
+		_begin_skid()
 
 func _crash() -> void:
-	e._sp = 4
-	sp_t = _c("crash_stun", CRASH_STUN)
-	sp_duration = sp_t
-	e.winding = false
+	_stun(_c("crash_stun", CRASH_STUN))
 	charge_cd = _c("cd", CHARGE_CD) * Difficulty.m("enemy_cd")
 	e.velocity.x = -sp_dir * 40.0
 	NoiseMgr.add_noise(7.0, e.global_position, "enemy")

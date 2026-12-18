@@ -119,12 +119,21 @@ const DEFS := {
 		"hp": 140.0, "speed": 36.0, "damage": 2, "windup": 0.6, "reach": 20.0,
 		"cooldown": 1.6, "leap": false, "hear": 150.0, "wake_near": 70.0, "sight": 200.0,
 		# `climbs_out` (od 1.7.833): z dołu, z którego pieszo nie wróci na swoje miejsce (szyb do drezyny 1.2), wyskakuje jak Rzeźnik
-		"behavior": "bruiser", "armor": 3.0, "charge": {"mult": 3.4}, "charge_breaks": ["planks", "door_wood"], "claw_barricade": 20.0, "climbs_out": true,
+		"behavior": "bruiser", "armor": 3.0, "charge_breaks": ["planks", "door_wood"], "claw_barricade": 20.0, "climbs_out": true,
+		# szarża (WOLEK_AAA, etap 2): `accel` s rozpędu od CHARGE_START prędkości, `skid` s hamowania po szarży i po trafieniu gracza (stan 5),
+		# `knock` px/s odrzutu gracza trafionego szarżą, `recover` s otrząsania się na końcu ogłuszenia (gest `shake`). Rzeźnik bez tych pól — jak dawniej.
+		"charge": {"mult": 3.4, "accel": 0.22, "skid": 0.45, "knock": 220.0, "recover": 0.4},
+		# równowaga (L1): kule poniżej WINDUP_INTERRUPT_STUN nie chwieją go pojedynczo, tylko napełniają kubełek `max` (obrażenia po pancerzu),
+		# który wycieka `leak`/s; pełny = zachwianie na `daze` s (przerywa zapowiedź rzutu i szarży, nie samą szarżę), potem `immune` s spokoju
+		"poise": {"max": 30.0, "leak": 18.0, "daze": 0.8, "immune": 3.0},
+		# „zauważył cię” (L4): staje na `alert` s z rykiem (gest `alert_gesture`, głos `alert`); jego trafienie nie przerywa (`poise`)
+		"alert": 0.7, "alert_gesture": "roar",
 		# głaz (F3.9): zawsze dostępny, gdy w pobliżu brak skrzyni; `dmg` HP (0,5 = ukryte „stłuczenie", dwa trafienia = serce), `cd` s przerwy wg trudności
 		# [EASY, NORMAL, HARD], `windup` s zapowiedzi (× `enemy_windup`), `range` px poziomo, `noise` hałas rzutu
 		"boulder": {"dmg": 0.5, "cd": [8.0, 5.0, 3.2], "windup": 0.6, "range": 220.0, "noise": 2.0},
 		"color": Color(0.36, 0.27, 0.34), "size": Vector2(20, 26), "hurt_h": 32.0, "knock": 14.0, "knock_mult": 0.2, "head": 0.28,
-		"xp": 12, "scrap": 6, "supply": 0.35, "battery": 0.12, "ammo": 0.6, "health": 0.75, "hear_error": 96.0, "voice": {"attack": ["wolek_attack", 2, -3.0, 1.0], "death": ["wolek_death", 2, -2.0, 1.0], "sleep": ["wolek_sleep", 3, -3.0, 1.0]},
+		"xp": 12, "scrap": 6, "supply": 0.35, "battery": 0.12, "ammo": 0.6, "health": 0.75, "hear_error": 96.0, "voice": {"attack": ["wolek_attack", 2, -3.0, 1.0], "death": ["wolek_death", 2, -2.0, 1.0], "sleep": ["wolek_sleep", 3, -3.0, 1.0],
+			"alert": ["wolek_attack", 2, 1.0, 0.8], "recover": ["wolek_attack", 2, -9.0, 1.18], "daze": ["wolek_death", 2, -10.0, 1.3]},
 	},
 	# Kapłan (GDD §7.2, F4b, ELITE_PLACEMENT_PLAN.md K2): dowódca watahy. Idzie ku graczowi i stoi (z gotowym krzykiem podchodzi w pole zapowiedzi), leczy Trzoski, z bliska krzyczy falą ogłuszającą, a gdy krzyk jest w przerwie, bije.
 	# `priest`: radius px fali, trigger px (gracz bliżej niż to → zapowiedź), stun s, tele s zapowiedzi, scream_cd s przerwy krzyku, heal_r px zasięgu leczenia, heal_pct maks. HP na tik,
