@@ -168,7 +168,8 @@ pieką się deterministycznie (dwa przebiegi = te same sumy).
 | `reload_bolt`, `reload_launcher`, `reload_cell` ×2, `reload_rail` | synteza (bez kandydata) | brak nagrań mechanizmu naciągu kuszy i granatnika; ogniwa i działo szynowe nie mają odpowiednika |
 | `stalker_shriek` ×2 | z nagrań | skrzek + ryk + pisk suchego lodu + sub, hala; ten sam autor nagrań co warkot |
 | `amb_far_cry` ×2 | z nagrań | ten sam krzyk przefiltrowany, w długim pogłosie |
-| `stalker_step` ×3 | z nagrań | ciężkie, mokre kroki stwora + sub-uderzenie |
+| `stalker_step` ×3 | z nagrań | ciężkie, mokre kroki stwora + sub-uderzenie; od 1.7.898 w chwili kontaktu stopy, pod nimi `step_<podłoże>` (STALKER_PLAN.md ST2.2) |
+| `stalker_drag` ×2 | z nagrań | szurnięcie ciągniętej prawej stopy przed jej krokiem (1.7.898) |
 | `stalker_whisper_loop` | z nagrań | niski, powolny oddech: nagrany wydech obniżony o oktawę, wdech to ten sam wydech odwrócony, pod spodem falujący niski ton; cykl 7 s. Wcześniej: nagrany ludzki szept odrzucony na rzecz syntezy, a jasny syk syntezy okazał się w grze za mało mroczny. Synteza w repo też jest teraz o oktawę niżej, z dronem |
 | `step_metal` ×5, `step_dirt` ×5, `step_water` ×5 | z nagrań | pojedyncze kroki z nagranych marszów (blacha, ziemia, kałuża), jak beton z bramki A |
 | `land_hard` | z nagrań | lądowanie w butach na obie stopy, obniżone, z uderzeniem w dole pasma (pierwsza wersja — nagrany upadek ciała — w grze brzmiała jak przewrócenie się po każdym podskoku) |

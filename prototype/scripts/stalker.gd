@@ -83,6 +83,8 @@ var _x_max := 1470.0
 const SEE_FULL := 60.0
 const APPEAR_COOLDOWN := 20.0   ## s między kolejnymi „pojawieniami się" (dźwięk stalker_appear)
 const SEE_NONE := 160.0
+const SHADOW_LEAD := 0.25       ## o tyle odsłonięcia cień wyprzedza ciało: na ścianie widać go od 185 px (ST2.1, „sylwetka, dźwięk, cień” z GDD §7.3)
+const VEIL_MID := 27.0          ## px: środek ciała nad stopami — od niego kierunek do gracza, z którego ciało wychodzi z mroku (`veil_to`)
 
 # nad tym progiem hałasu stalker poluje (szybko), poniżej — czatuje (wolno)
 const HUNT_NOISE := 45.0
@@ -147,8 +149,6 @@ var _windup_target: Node2D = null
 ## (GDD §13). Subtitle trzymamy osobno, bo _sync() też je aktualizuje.
 var _audible := false
 var _growl_timer := 0.0
-var _step_accum := 0.0
-var _last_aud_pos := Vector2.ZERO
 var _hunting_cached := false
 var _winding_cached := false
 var _shown := false          ## czy lokalny gracz właśnie go widzi (zbocze gra „stalker_appear")
@@ -213,7 +213,6 @@ func _ready() -> void:
 		_x_min = lvl.bounds.position.x + 40.0
 		_x_max = lvl.bounds.end.x - 40.0
 	visible = false
-	_last_aud_pos = global_position
 	NoiseMgr.lure_used.connect(_on_lure_used)                # serwer: Q w trakcie zapowiedzi przerywa cios (S2)
 	if Sprites.has(Sprites.enemy_sheet("stalker")):
 		_spr = Sprites.attach(self, Sprites.enemy_sheet("stalker"))
@@ -234,15 +233,20 @@ func view_info() -> Dictionary:
 		"eye_a": eye_alpha(global_position.distance_to(_local_player_pos()), NoiseMgr.level >= HUNT_NOISE, winding),
 		"st": st if known else -1, "st_t": st_t, "lit_seq": lit_seq if known else -1, "bait_seq": bait_seq if known else -1,
 		"smash_seq": smash_seq if known else -1, "climb": climb, "look": look,
-		"hit_seq": hit_seq if known else -1, "hit_at": hit_at, "hit_from": hit_from, "slow": (_slow > 0.0) if srv else _view_slow}
+		"hit_seq": hit_seq if known else -1, "hit_at": hit_at, "hit_from": hit_from, "slow": (_slow > 0.0) if srv else _view_slow,
+		"shadow_a": _reveal(SHADOW_LEAD), "veil_to": _local_player_pos() - global_position + Vector2(0.0, VEIL_MID),
+		"tread": 1.0 if awake and climb == 0 and NoiseMgr.level >= HUNT_NOISE else 0.0}
 
 ## Jasność oczu (0..1, GDD §8.5 „słabo błyszczące oczy”): z bliska jak ciało, dalej 0,18 do 260 px i 0,06 poza tym, poza polowaniem
 ## ×0,45, w zapowiedzi 1,0 (rozbłysk). Liczona u każdego klienta od jego gracza — obraz, bez synchronizacji (ENEMY_POLISH_PLAN.md E2).
 static func eye_alpha(distance: float, hunting: bool, winding_now: bool) -> float:
 	if winding_now:
 		return 1.0
-	var near := clampf(1.0 - (distance - SEE_FULL) / (SEE_NONE - SEE_FULL), 0.0, 1.0)
-	return maxf(near, 0.18 if distance < 260.0 else 0.06) * (1.0 if hunting else 0.45)
+	return maxf(reveal_at(distance), 0.18 if distance < 260.0 else 0.06) * (1.0 if hunting else 0.45)
+
+## Odsłonięcie z odległości od lokalnego gracza: 1 do SEE_FULL, 0 od SEE_NONE; `lead` przesuwa je dalej (cień, SHADOW_LEAD).
+static func reveal_at(distance: float, lead := 0.0) -> float:
+	return clampf(1.0 + lead - (distance - SEE_FULL) / (SEE_NONE - SEE_FULL), 0.0, 1.0)
 
 ## Wysokość tułowia rzeczywistej ofiary, także w przysiadzie i na innym poziomie mapy.
 func _grab_target_y(player: Node2D) -> float:
@@ -978,7 +982,7 @@ func _close_call(pp: Node2D) -> void:
 	pp.deliver_close_call()
 
 ## Dźwięk stalkera: szept gdy czatuje (też w fazie niepokoju, zanim się obudzi),
-## ryk przy przebudzeniu i zapowiedzi ataku, kroki gdy poluje.
+## ryk przy przebudzeniu i zapowiedzi ataku. Kroki gra widok 3D z kontaktów stóp (`tread` w `view_info`, enemy_fx.gd `tread`, ST2.2).
 ## Wszystko idzie na bus „Stalker" (poza Ambience), żeby przebić się przez tło.
 func _update_audio(delta: float, is_awake: bool, noise: float) -> void:
 	var hunting := is_awake and noise >= HUNT_NOISE
@@ -1031,14 +1035,6 @@ func _update_audio(delta: float, is_awake: bool, noise: float) -> void:
 		Audio.set_loop_volume("stalker_whisper_loop", wv)
 	else:
 		Audio.start_loop_at("stalker_whisper_loop", self, Audio.BUS_STALKER, wv)
-
-	# kroki: co ~26 px drogi, tylko w fazie polowania
-	if hunting:
-		_step_accum += global_position.distance_to(_last_aud_pos)
-		if _step_accum >= 26.0:
-			_step_accum = 0.0
-			Audio.play_variant_at("stalker_step", 3, global_position, Audio.BUS_STALKER, -11.0, 0.88)
-	_last_aud_pos = global_position
 
 	# warczanie: gdy jest blisko i głośno
 	_growl_timer -= delta
@@ -1221,15 +1217,11 @@ func _sprite_frame(reveal: float, hunting: bool, t: float) -> void:
 		glow.modulate = Color(1.0 + pulse, 1.0, 1.0, eye_alpha(global_position.distance_to(_local_player_pos()), hunting, winding))
 
 ## „Słyszysz, nigdy nie widzisz": ciało z bliska, w snopie latarki
-## i w zapowiedzi ataku; z daleka same oczy.
-func _reveal() -> float:
-	var d := global_position.distance_to(_local_player_pos())
-	var reveal := clampf(1.0 - (d - SEE_FULL) / (SEE_NONE - SEE_FULL), 0.0, 1.0)
-	if winding:
-		reveal = 1.0
-	elif is_inside_tree() and _beam() != null:
-		reveal = 1.0
-	return reveal
+## i w zapowiedzi ataku; z daleka same oczy. `lead` — odsłonięcie cienia wyprzedza ciało (ST2.1).
+func _reveal(lead := 0.0) -> float:
+	if winding or (is_inside_tree() and _beam() != null):
+		return 1.0
+	return reveal_at(global_position.distance_to(_local_player_pos()), lead)
 
 ## Oczy świecą w modelu 3D (enemy3d.gd); nakładka 2D nic nie rysuje.
 func _draw_overlay(_ov: Node2D) -> void:

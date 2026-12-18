@@ -1,7 +1,8 @@
 extends RefCounted
 ## Odgłosy, pył i wstrząsy ciężkich wrogów u każdego peera (raport Wolek-AAA 2026-12-18, etap 1 „Czuć masę”): kroki Wołka z fazy kroku modelu 3D
 ## (S1, V3), skutki uderzenia pięściami w grunt (`smash`, L6), poślizg po szarży i trafienie szarżą (L2–L3), para z nozdrzy (V3); etap 3: kontakty
-## galopu na kostkach (A1, `step` z `hand`) i grzebnięcia stopą w zapowiedzi szarży (A2, `paw`). Czysta kosmetyka:
+## galopu na kostkach (A1, `step` z `hand`) i grzebnięcia stopą w zapowiedzi szarży (A2, `paw`). Kroki Stalkera: `tread` i `drag`
+## (STALKER_PLAN.md ST2.2). Czysta kosmetyka:
 ## symulacji nie dotyka; bez widoku 3D (tryb headless) cząstki nie powstają (`Vfx.burst_fx`), a wstrząs kamery dostaje tylko lokalny gracz.
 
 const Vfx := preload("res://scripts/vfx.gd")
@@ -13,6 +14,7 @@ const STEP_SHAKE := Vector2(0.45, 70.0)      ## wstrząs kamery od zwykłego kro
 const CHARGE_SHAKE := Vector2(1.4, 170.0)    ## krok w szarży
 const SMASH_SHAKE := Vector2(3.0, 220.0)     ## pięści w grunt
 const SKID_SHAKE := Vector2(1.6, 150.0)      ## początek poślizgu po szarży
+const TREAD_SHAKE := Vector2(0.4, 110.0)     ## krok Stalkera w polowaniu: ledwie drgnięcie, ale czuć go z ok. 9 m
 const SMASH_REACH := 15.0                    ## px przed osią: tam pięści uderzają w grunt (`enemy_motion.gd` smash: dłonie 0,98 wysokości bioder przed ciałem)
 const SMASH_MARK := 2.4                      ## mnożnik średnicy śladu w gruncie (`view3d.mark_hit`)
 const KNUCKLE_DB := 3.0                      ## o tyle dB ciszej i trochę wyżej brzmi para kostek dłoni w galopie niż para stóp (`step`, `hand`)
@@ -60,17 +62,39 @@ static func step(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, cha
 	if surf != "water":
 		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, db + float(cfg.get("thud", -3.0)), pitch * 1.1 * randf_range(0.95, 1.05))
 	if parent != null and on_screen:
-		var k := (0.7 if hand else 1.0) if charging else 0.55
-		if surf == "water":
-			Vfx.splash(parent, feet, 0.35 + 0.4 * k)
-		else:
-			var col: Color = DUST.get(surf, DUST["dirt"])
-			# niski, szeroki obłoczek przy gruncie: cieniowany (nocą widać go tylko w świetle), rośnie i rozwiewa się
-			Vfx.burst(parent, feet + Vector2(0, -1), col, int(round(3.0 + 4.0 * k)), 6.0, 26.0 * k, Vector2(-dir * 0.4, -1.0).normalized(), 70.0, 30.0,
-				0.6 + 0.4 * k, Vector2(1.6, 3.0) * (0.8 + 0.4 * k), false, true, {"fade": true, "explosiveness": 0.9})
-			if charging and surf == "dirt" and not hand:
-				Vfx.chips(parent, feet, Vector2(-dir, -1.4).normalized(), Color(0.3, 0.23, 0.16), 3, "chip", 70.0, Vector2(0.5, 1.0))
+		_step_dust(parent, feet, surf, (0.7 if hand else 1.0) if charging else 0.55, dir)
+		if charging and surf == "dirt" and not hand:
+			Vfx.chips(parent, feet, Vector2(-dir, -1.4).normalized(), Color(0.3, 0.23, 0.16), 3, "chip", 70.0, Vector2(0.5, 1.0))
 	_shake(parent.get_tree() if parent != null else null, feet, CHARGE_SHAKE if charging else STEP_SHAKE)
+
+## Niski, szeroki obłoczek pyłu spod stopy (`k` 0..1 — siła), w wodzie bryzg. Cieniowany: nocą widać go tylko w świetle; rośnie i rozwiewa się.
+static func _step_dust(parent: Node, feet: Vector2, surf: String, k: float, dir: float) -> void:
+	if surf == "water":
+		Vfx.splash(parent, feet, 0.35 + 0.4 * k)
+		return
+	var col: Color = DUST.get(surf, DUST["dirt"])
+	Vfx.burst(parent, feet + Vector2(0, -1), col, int(round(3.0 + 4.0 * k)), 6.0, 26.0 * k, Vector2(-dir * 0.4, -1.0).normalized(), 70.0, 30.0,
+		0.6 + 0.4 * k, Vector2(1.6, 3.0) * (0.8 + 0.4 * k), false, true, {"fade": true, "explosiveness": 0.9})
+
+## Stąpnięcie Stalkera w chwili kontaktu stopy (ST2.2): głos stwora (SPEC `steps.voice`: mokre cielsko i ciężar) i pod nim odgłos podłoża
+## (`ground` dB względem głosu, nisko przestrojony). `light` — prawa, ciągnięta stopa: 3 dB ciszej i trochę wyżej, więc krok jest nierówny.
+## `k` — głośność z kontraktu widoku (`tread`), `shown` — ciało albo jego cień widać w kadrze (bez tego ani pyłu, ani bryzgu: nie zdradzają go).
+static func tread(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, light: bool, k: float, dir: float, shown: bool) -> void:
+	var db := float(cfg.get("db", -8.0)) + linear_to_db(clampf(k, 0.02, 1.0)) - (3.0 if light else 0.0)
+	var pitch := float(cfg.get("pitch", 0.86)) * (1.08 if light else 1.0)
+	Audio.play_variant_at(String(cfg["voice"]), 3, feet, Audio.BUS_STALKER, db, pitch, 0.04)
+	Audio.play_variant_at("step_" + surf, 5, feet, Audio.BUS_STALKER, db + float(cfg.get("ground", 0.0)), pitch * 0.76, 0.05)
+	if parent != null and shown:
+		_step_dust(parent, feet, surf, 0.3 if light else 0.5, dir)
+	_shake(parent.get_tree() if parent != null else null, feet, Vector2(TREAD_SHAKE.x * k * (0.6 if light else 1.0), TREAD_SHAKE.y))
+
+## Szurnięcie ciągniętej stopy Stalkera (ST2.2): w wodzie cichy plusk, na metalu wyżej.
+static func drag(feet: Vector2, surf: String, cfg: Dictionary, k: float) -> void:
+	var db := float(cfg.get("db", -8.0)) + linear_to_db(clampf(k, 0.02, 1.0))
+	if surf == "water":
+		Audio.play_variant_at("step_water", 5, feet, Audio.BUS_STALKER, db - 5.0, 0.7, 0.06)
+	else:
+		Audio.play_variant_at("stalker_drag", 2, feet, Audio.BUS_STALKER, db, 1.15 if surf == "metal" else 1.0, 0.08)
 
 ## Pięści w grunt (L6): huk, pył i okruchy na powierzchni, ślad w gruncie, pył ze stropu i rozbujane lampy wokół (`Vfx.quake`), wstrząs z odległości.
 ## `at` — punkt uderzenia na gruncie (px), `dir` — zwrot Wołka.

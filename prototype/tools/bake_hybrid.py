@@ -524,6 +524,19 @@ def _stalker_step_bake() -> None:
         finalize("stalker_step_%d" % (i + 1), d.filt(x, "hp", 28.0, order=2), lufs=-19.0)
 
 
+# --- Szurnięcie ciągniętej stopy (STALKER_PLAN.md ST2.2): kamień ciągnięty po kamieniu obniżony do ciężaru stopy i mokre mlaśnięcie spod kroku.
+STALKER_DRAG_NEEDS = ["rock_drag_029", "rock_drag_003", "creature_step_mud"]
+_DRAG = (("rock_drag_029", 0.74, -6.0, 0.55), ("rock_drag_003", 0.53, -7.0, 0.34))   # (nagranie, początek [s], półtony, chlupnięcie creature_step_mud [s])
+
+
+def _stalker_drag_bake() -> None:
+    for i, (sid, t0, semis, m0) in enumerate(_DRAG):
+        rub = _clip(sid, t0, 0.35, semis, 0.28, tail=.16)
+        mud = _clip("creature_step_mud", m0, 0.3, -3.0, 0.26, tail=.2, onset=False)
+        x = d.mix([(d.lp(rub, 3400.0), 1.0), (_unit(d.lp(mud, 1500.0)), .4, .02)], ms(310))
+        finalize("stalker_drag_%d" % (i + 1), d.filt(_unit(x), "hp", 60.0, order=2), lufs=-23.0, fade_out_ms=40)
+
+
 # --- „Szept” (klucz stalker_whisper_loop): powolny, niski oddech — wdech i wydech złej istoty. Nagrany wydech obniżony
 # o oktawę; wdech to ten sam wydech odwrócony; pod spodem cichy, falujący niski ton. Cykl 7 s. Pierwsza wersja z nagrań
 # (ludzki szept) przegrała z syntezą, a jasny syk syntezy okazał się w grze za mało mroczny.
@@ -652,6 +665,7 @@ def stalker() -> None:
     bc.hybrid(_keys("stalker_shriek", 2), _shriek_bake, SHRIEK_NEEDS)
     bc.hybrid(_keys("amb_far_cry", 2), _far_cry_bake, SHRIEK_NEEDS)
     bc.hybrid(_keys("stalker_step", 3), _stalker_step_bake, [sid for sid, _ in STALKER_STEP_SRC])
+    bc.hybrid(_keys("stalker_drag", len(_DRAG)), _stalker_drag_bake, STALKER_DRAG_NEEDS)
     bc.hybrid(["stalker_appear"], _stalker_appear_bake, APPEAR_NEEDS)
     bc.hybrid(_keys("stalker_hit", len(_HIT_BITES)), _stalker_hit_bake, STALKER_HIT_NEEDS)
     bc.hybrid(_keys("stalker_hiss", len(_HISS)), _stalker_hiss_bake, STALKER_HISS_NEEDS)
