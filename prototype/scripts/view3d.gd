@@ -2139,7 +2139,7 @@ func feet_surface(feet: Vector2) -> String:
 	return "dirt"
 
 ## Zdarzenia efektów modelu wroga po `pose` (enemy3d.gd `take_fx`, SPEC `steps` / `breath_fx`): krok — dźwięk zawsze (słychać go też zza kadru),
-## pył i wstrząs przez `EnemyFx.step`; para z nozdrzy tylko w kadrze.
+## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread` i `drag`); para z nozdrzy tylko w kadrze.
 func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 	var evs: Array = e.call("take_fx")
 	if evs.is_empty():
@@ -2152,7 +2152,13 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 		match String(ev.get("ev", "")):
 			"step":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)          # galop: pod parą dłoni albo stóp (enemy3d.gd `_limb_dx`)
+				if cfg.has("voice"):                                           # Stalker (ST2.2): własny głos kroku
+					EnemyFx.tread(parent, at, feet_surface(at), cfg, bool(ev["light"]), float(ev["tread"]), dir, on_screen and float(ev["seen"]) > 0.1)
+					continue
 				EnemyFx.step(parent, at, feet_surface(at), cfg, bool(ev.get("charge", false)), dir, on_screen, bool(ev.get("hand", false)))
+			"drag":
+				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
+				EnemyFx.drag(at, feet_surface(at), cfg, float(ev["tread"]))
 			"paw":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.paw(parent if on_screen else null, at, dir, feet_surface(at))

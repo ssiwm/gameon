@@ -127,7 +127,21 @@ def build_stalker() -> None:
         x = d.reverb(x, ir("cave"), wet=.7, keep_len=False)
         finalize("amb_far_cry_%d" % (i + 1), x, lufs=-26.0, fade_out_ms=400)
     _stalker_events()
+    _stalker_drag()
     bake_hybrid.stalker()                                   # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
+
+
+def _stalker_drag() -> None:
+    """Szurnięcie ciągniętej prawej stopy (ST2.2, enemy_fx.gd `drag`): szorstki szum z drgawką przyczepności i mokrym ogonem, ok. 0,3 s."""
+    for i in range(2):
+        r = Rng(0xCF00 + i * 2399)
+        n = ms(300)
+        t = np.arange(n) / SR
+        rub = d.sweep(d.colored(n, r, .8), "bp", d.glide_exp(vary(r, 1250, .1), 420, n, .09), 1.3)
+        rub = rub * (0.65 + 0.35 * np.sin(TAU * (31.0 + 6.0 * i) * t)) * d.env_pts(n, [(0, 0), (.02, 1), (.12, .8), (.3, 0)])
+        wet = d.sweep(d.colored(n, r, 1.1), "bp", d.glide_exp(760, 240, n, .10), 2.6) * d.env_pts(n, [(0, 0), (.06, 1), (.3, 0)])
+        x = d.saturate(d.mix([(rub, 1.0), (wet, .6, .02)], n), 1.4)
+        finalize("stalker_drag_%d" % (i + 1), d.filt(x, "hp", 60.0, order=2), lufs=-23.0, fade_out_ms=40)
 
 
 def _stalker_events() -> None:
