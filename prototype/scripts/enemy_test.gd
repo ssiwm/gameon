@@ -716,6 +716,7 @@ func _test_wolek_rhythm() -> void:
 	for i in 3:
 		await get_tree().physics_frame
 	check("Wołek/szarża: start z rozpędu (< 50% pełnej prędkości w pierwszych klatkach)", w._sp == 2 and absf(w.velocity.x) > 0.0 and absf(w.velocity.x) < full * 0.5, "sp %d vx %.0f / %.0f" % [w._sp, w.velocity.x, full])
+	check("Wołek/szarża: kontakt gra klip zapowiedzi na kostkach (`charge_paw`, potem galop modelu)", w.visual_attack_action == "charge_paw", w.visual_attack_action)
 	await get_tree().create_timer(0.3).timeout
 	check("Wołek/szarża: po `charge.accel` pełna prędkość", w._sp == 2 and absf(w.velocity.x) > full * 0.97, "vx %.0f / %.0f" % [w.velocity.x, full])
 	w._beh.sp_t = 0.0
@@ -780,9 +781,30 @@ func _test_wolek_rhythm() -> void:
 	w2.take_hit({"amount": 8.0, "dir": Vector2.RIGHT, "pos": w2.global_position, "shooter": int(player.player_id), "type": "bullet"})
 	check("Wołek/ryk: kula nie przerywa ryku (Trzosek przerywa)", w2._alert > 0.0 and is_equal_approx(w2._alert, left), "%.2f" % w2._alert)
 
+	# etap 3 (A2/A3): zapowiedź szarży na kostkach i osobny głos każdej zapowiedzi — wybór z `_sp`, który zna każdy peer
+	w._sp = 1
+	w._beh.sp_t = 0.5
+	w._beh.sp_duration = 0.7
+	var charge_view: String = String(w.view_info().get("motion_action", ""))
+	var charge_voice: String = w._beh.windup_voice()
+	w._sp = 3
+	w._beh.sp_boulder = false
+	var throw_voice: String = w._beh.windup_voice()
+	w._sp = 0
+	var smash_voice: String = w._beh.windup_voice()
+	check("Wołek/zapowiedzi: szarża — klip `charge_paw` i prychnięcie, rzut — stęk, cios — ryk (osobne głosy)",
+		charge_view == "charge_paw" and charge_voice == "charge" and throw_voice == "throw" and smash_voice == "attack"
+		and Defs.voice("wolek", "charge")[0] == "wolek_snort" and Defs.voice("wolek", "throw")[0] == "wolek_strain" and Defs.voice("wolek", "daze")[0] == "wolek_hurt",
+		"%s %s %s %s" % [charge_view, charge_voice, throw_voice, smash_voice])
+
 	# Rzeźnik: te same fazy bez nowych pól
 	var r := _spawn("rzeznik", Vector2(x0 - 200.0, y))
 	await get_tree().physics_frame
+	r._sp = 1
+	r._beh.sp_t = 0.5
+	r._beh.sp_duration = 0.7
+	check("Rzeźnik: zapowiedź szarży jak dawniej — klip `charge`, głos `attack` (ryk)", r.view_info().get("motion_action") == "charge" and r._beh.windup_voice() == "attack" and r._beh.charge_clip() == "charge")
+	r._sp = 0
 	check("Rzeźnik: bez rozpędu, poślizgu, odrzutu, otrząśnięcia i równowagi (jak przed 1.7.892)",
 		is_equal_approx(r._beh.charge_ramp(), 1.0) and r._beh._c("skid", 0.0) == 0.0 and r._beh._c("knock", 0.0) == 0.0 and r._beh._c("recover", 0.0) == 0.0 and not Defs.DEFS["rzeznik"].has("poise"))
 	r._beh._end_charge()
@@ -3536,7 +3558,7 @@ func _test_defs() -> void:
 			problems.append("%s bez wpisu SPEC (model 3D)" % k)
 		if not GOLDEN.has(k):
 			problems.append("%s: brak wzorca w teście" % k)
-		for ev in ["attack", "alert", "death", "scream", "warn", "sleep"]:
+		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "charge", "throw", "daze", "recover"]:
 			var v: Array = Defs.voice(k, ev)
 			if v.is_empty():
 				continue

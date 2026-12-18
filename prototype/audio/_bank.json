@@ -1523,6 +1523,14 @@
   "sfx/enemies/wolek_death_2",
   0
  ],
+ "wolek_hurt_1": [
+  "sfx/enemies/wolek_hurt_1",
+  0
+ ],
+ "wolek_hurt_2": [
+  "sfx/enemies/wolek_hurt_2",
+  0
+ ],
  "wolek_sleep_1": [
   "sfx/enemies/wolek_sleep_1",
   0
@@ -1533,6 +1541,22 @@
  ],
  "wolek_sleep_3": [
   "sfx/enemies/wolek_sleep_3",
+  0
+ ],
+ "wolek_snort_1": [
+  "sfx/enemies/wolek_snort_1",
+  0
+ ],
+ "wolek_snort_2": [
+  "sfx/enemies/wolek_snort_2",
+  0
+ ],
+ "wolek_strain_1": [
+  "sfx/enemies/wolek_strain_1",
+  0
+ ],
+ "wolek_strain_2": [
+  "sfx/enemies/wolek_strain_2",
   0
  ],
  "wood_break_1": [

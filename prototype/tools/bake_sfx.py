@@ -226,6 +226,47 @@ def build_enemies() -> None:
         x = d.saturate(d.mix([(v * env, 1.0), (fall, .6, .72 + .06 * i)], n) * 1.6, 2.8)
         finalize("wolek_death_%d" % (i + 1), d.reverb(x, ir("room"), wet=.2, keep_len=True), lufs=-14.0, fade_out_ms=80)
 
+    # --- Wołek, osobne głosy zapowiedzi (raport Wolek-AAA A3/S2, 2026-12-18): przed szarżą podwójne prychnięcie nozdrzami (trzepot warg
+    # i nozdrzy ~26 Hz, pasmo nosowe, pod spodem krótki pomruk z piersi), przed rzutem stęk wysiłku przy zamkniętym pysku (wdech, potem
+    # dźwięczne „mmh” narastające i ucięte zwarciem krtani), przy zachwianiu krótki ryk bólu (skok wysokości i opadanie)
+    for i in range(2):
+        r = Rng(0xE900 + 0x30 + i * 3361)
+        n = ms(620 + 40 * i)
+        x = np.zeros(n)
+        for k, (t0, g) in enumerate(((.02, .8), (.20 + .02 * i, 1.0))):
+            m = ms(170 + 20 * k)
+            sn = _snore(m, r, 26.0 + 3 * i + 4 * k, (("u", .6), ("gutt", 1.0)), voiced=.25, breath_f=620.0 + 80 * k, sharp=2.0)
+            air = d.filt(d.colored(m, r, .5), "bp", 900.0 + 150 * k, 1.1)
+            _put(x, d.mix([(sn, 1.0), (air, .7)], m) * d.env_pts(m, [(0, 0), (.006, 1), (.05, .7), (m / SR, 0)]), t0, g)
+        f0 = d.env_pts(n, [(0, 72 + 5 * i), (.25, 64), (n / SR, 52)])
+        rum = _voice(n, f0, r, (("gutt", 1.0), ("o", .5)), jitter=.05, shimmer=.5, breath=.2, rough_hz=21.0, rough=.6, bw=6.0)
+        rum = rum * d.env_pts(n, [(0, 0), (.18, 0), (.26, .35), (.45, .2), (n / SR, 0)])
+        x = d.saturate(d.mix([(x, 1.0), (rum, .6)], n) * 1.3, 2.0)
+        finalize("wolek_snort_%d" % (i + 1), d.reverb(x, ir("room"), wet=.15, keep_len=True), lufs=-15.0, fade_out_ms=50)
+    for i in range(2):
+        r = Rng(0xE900 + 0x60 + i * 2711)
+        n = ms(820 + 60 * i)
+        T = n / SR
+        x = np.zeros(n)
+        k = ms(180)
+        _put(x, d.lp(_puff(k, r, 520.0, .8), 1500.0) * d.env_pts(k, [(0, 0), (.12, 1), (.18, 0)]), .0, .35)      # wdech nosem
+        f0 = d.env_pts(n, [(0, 66 + 6 * i), (.2, 66 + 6 * i), (.55, 84 + 8 * i), (T, 96 + 6 * i)])
+        v = _voice(n, f0, r, (("u", 1.0), ("gutt", .9)), jitter=.05, shimmer=.55, breath=.12, rough_hz=17.0 + 3 * i, rough=.65, bw=5.5)
+        env = d.env_pts(n, [(0, 0), (.18, 0), (.26, .5), (.62 + .03 * i, 1.0), (T - .02, .9), (T, 0)])   # narasta, ucięty zwarciem krtani
+        sub = d.osc("sine", f0 * .5, n) * .35
+        x = d.saturate(d.mix([(x, 1.0), (v * env, 1.0), (sub * env, .5)], n) * 1.4, 2.4)
+        finalize("wolek_strain_%d" % (i + 1), d.reverb(x, ir("room"), wet=.15, keep_len=True), lufs=-15.0, fade_out_ms=20)
+    for i in range(2):
+        r = Rng(0xE900 + 0x90 + i * 1409)
+        n = ms(600 + 50 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 150 + 12 * i), (.06, 168 + 10 * i), (.3, 118), (T, 82)])
+        v = _voice(n, f0, r, (("a", 1.0), ("o", .6), ("gutt", .5)), jitter=.06, shimmer=.5, breath=.25, rough_hz=27.0, rough=.55, bw=6.5)
+        env = d.env_pts(n, [(0, 0), (.012, 1), (.18, .8), (.38, .35), (T, 0)])
+        hit = d.filt(d.colored(ms(90), r, .5), "bp", 700.0, 1.0) * d.env_perc(ms(90), .002, .03)       # wybity oddech na początku
+        x = d.saturate(d.mix([(v * env, 1.0), (d.osc("sine", f0 * .5, n) * env, .4), (hit, .5)], n) * 1.5, 2.6)
+        finalize("wolek_hurt_%d" % (i + 1), d.reverb(x, ir("room"), wet=.2, keep_len=True), lufs=-14.0, fade_out_ms=60)
+
     # --- Ślepiec: zapowiedź ciosu (klikanie coraz szybsze + świst wdechu) i śmierć (wydech, klikanie zwalnia i gaśnie)
     for i in range(2):
         r = Rng(0xE500 + i * 5119)

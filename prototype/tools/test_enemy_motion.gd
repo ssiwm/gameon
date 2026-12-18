@@ -22,6 +22,11 @@ func charge_motion(kind: String) -> void:
 		var high := -INF
 		var anchor := {}
 		var drift := 0.0
+		var gallop: Dictionary = (Enemy.SPEC[kind] as Dictionary).get("gallop", {})
+		var h := sk.get_bone_global_rest(bones["Hips"]).origin.y
+		var hand_anchor := {}
+		var hand_drift := 0.0
+		var hand_low := INF
 		for frame in fps * 2:
 			e.position.x += reference * multiplier * Enemy.PX / fps
 			e.pose(1.0 / fps, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 2, false, reference * multiplier)
@@ -37,9 +42,25 @@ func charge_motion(kind: String) -> void:
 						drift = maxf(drift, Vector2(foot.x - (anchor[side] as Vector3).x, foot.z - (anchor[side] as Vector3).z).length())
 					else:
 						anchor.erase(side)
+					if not gallop.is_empty():
+						# galop (A1): dłoń w podporze (nadgarstek na GALLOP_WRIST) stoi w świecie jak stopa z kotwicą, a kostki dotykają gruntu
+						var hand := sk.global_transform * sk.get_bone_global_pose(bones[side + "Hand"]).origin
+						if (p["h" + side.left(1)] as Vector3).y <= Enemy.GALLOP_WRIST * h + 0.001:
+							hand_low = minf(hand_low, absf(_hull_low(e, side)))
+							if not hand_anchor.has(side): hand_anchor[side] = hand
+							hand_drift = maxf(hand_drift, absf(hand.x - (hand_anchor[side] as Vector3).x))
+						else:
+							hand_anchor.erase(side)
 			if frame % 10 == 0: geometry(e, kind)
-		var distance := 2.0 * (high - low) * float(e.get("_scale"))
-		check(kind + " charge stride follows root at " + str(fps), absf(distance - reference * Enemy.PX) / distance < 0.05)
+		if gallop.is_empty():
+			var distance := 2.0 * (high - low) * float(e.get("_scale"))
+			check(kind + " charge stride follows root at " + str(fps), absf(distance - reference * Enemy.PX) / distance < 0.05)
+		else:
+			# galop: stopa przechodzi pod biodrem drogę podparcia = ułamek podparcia × droga na cykl
+			var stance := (high - low) * float(e.get("_scale"))
+			var want := float(Enemy.GALLOP_LIMBS["fR"][1]) * float(gallop["cycle"]) * Enemy.PX
+			check("%s gallop stance %.3f m = %.3f m at %d fps" % [kind, stance, want, fps], absf(stance - want) / want < 0.05)
+			check("%s gallop knuckles planted at %d fps: drift %.3f m, knuckles %.3f m from ground" % [kind, fps, hand_drift, hand_low], hand_drift < 0.06 and hand_low < 0.04)
 		check("%s charge stance drift at %d fps=%.3f" % [kind, fps, drift], drift < 0.04)
 		e.free()
 
@@ -47,6 +68,24 @@ func charge_motion(kind: String) -> void:
 ## i w szarży), przy 30/60/120 kl./s, w szarży z flagą; bez kroków w poślizgu (stan 5) i w ogłuszeniu (4); para z nozdrzy w spoczynku
 ## i gęściej w zadyszce po szarży; poza poślizgu (ciężar w tył, przednia stopa przed tylną); ryk i otrząśnięcie to gesty bez obwódki zapowiedzi,
 ## wchodzą z bieżącej pozy (`_start_blend`), ryk unosi dłonie nad barki, otrząśnięcie przechyla łeb. Rzeźnik bez SPEC `steps` nie wysyła zdarzeń.
+## Najniższy punkt otoczki dłoni (`_hand_hull`, jak `_arm_above_floor`) nad stopami wroga, m świata.
+static func _hull_low(e: Node3D, side: String) -> float:
+	var sk: Skeleton3D = e.get("_sk")
+	var lowest := INF
+	for sample in (e.get("_hand_hull") as Dictionary).get(side, []):
+		var point := Vector3.ZERO
+		for inf in sample:
+			point += sk.get_bone_global_pose(inf[0]) * (inf[1] as Vector3) * float(inf[2])
+		lowest = minf(lowest, (sk.global_transform * point).y)
+	return lowest - e.global_position.y
+
+## Licznik zdarzeń kroku z fazy (enemy3d.gd `_fx_step`): galop — para dłoni i para stóp na cykl (GALLOP_CONTACTS), chód — co pół cyklu.
+static func _step_index(ph: float, gallop: bool) -> int:
+	if not gallop:
+		return floori(ph / PI)
+	var c := floori(ph / TAU)
+	return 2 * c + (1 if ph / TAU - float(c) >= float(Enemy.GALLOP_CONTACTS[1]) else 0)
+
 func wolek_fx() -> void:
 	var reference: float = Defs.DEFS["wolek"].speed
 	var charge: float = reference * float((Defs.DEFS["wolek"]["charge"] as Dictionary)["mult"])
@@ -59,9 +98,16 @@ func wolek_fx() -> void:
 		e.pose(dt, "idle", false, Color.WHITE)
 		e.call("take_fx")
 		for mode in [[0, reference], [2, charge]]:
+			var gallop: bool = int(mode[0]) == 2
+			var dx0: float = float(mode[1]) * dt
+			e.position.x += dx0 * Enemy.PX
+			e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, int(mode[0]), false, float(mode[1]), dx0)
+			e.call("take_fx")                         # pierwsza klatka trybu: zmiana rachuby (galop) nie daje zdarzenia
 			var ph0 := float(e.get("_phase"))
 			var steps := 0
 			var charged := 0
+			var hands := 0
+			var hand_ahead := true
 			for frame in fps * 2:
 				var dx: float = float(mode[1]) * dt
 				e.position.x += dx * Enemy.PX
@@ -70,8 +116,13 @@ func wolek_fx() -> void:
 					if ev["ev"] == "step":
 						steps += 1
 						charged += int(bool(ev["charge"]))
-			var expect := floori(float(e.get("_phase")) / PI) - floori(ph0 / PI)
-			check("wolek steps %s at %d fps: %d = π crossings %d" % ["charge" if mode[0] == 2 else "walk", fps, steps, expect], steps == expect and expect >= 3 and charged == (steps if mode[0] == 2 else 0))
+						if bool(ev.get("hand", false)):
+							hands += 1
+							hand_ahead = hand_ahead and float(ev.get("dx", 0.0)) > 4.0      # para kostek przed osią (dłonie przed barkami)
+			var expect := _step_index(float(e.get("_phase")), gallop) - _step_index(ph0, gallop)
+			check("wolek steps %s at %d fps: %d = contacts %d" % ["gallop" if gallop else "walk", fps, steps, expect], steps == expect and expect >= 3 and charged == (steps if gallop else 0))
+			if gallop:
+				check("wolek gallop at %d fps: knuckle pairs %d of %d, ahead of body" % [fps, hands, steps], absi(2 * hands - steps) <= 1 and hand_ahead)
 		var quiet := 0
 		for sp in [5, 4]:
 			for frame in fps:
@@ -140,6 +191,26 @@ func wolek_fx() -> void:
 		roll = maxf(roll, absf(float((b.get("_last_p") as Dictionary).get("head_roll", 0.0))))
 	check("wolek shake: head roll %.0f°, no flare" % roll, roll > 12.0 and is_zero_approx(flare))
 	b.free()
+	# zapowiedź szarży na kostkach (A2): jedno prychnięcie parą i dwa grzebnięcia prawą stopą (zdarzenia `paw` za osią), przy 30/60/120 kl./s
+	for fps in [30, 60, 120]:
+		var c: Node3D = Enemy.new()
+		root.add_child(c)
+		c.setup("wolek")
+		c.pose(1.0 / fps, "idle", false, Color.WHITE)
+		c.call("take_fx")
+		var snorts := 0
+		var paws := 0
+		var behind := true
+		for k in roundi(0.7 * fps):
+			c.motion_context({"winding": true, "windup_remaining": maxf(0.7 - float(k) / fps, 0.0), "windup_duration": 0.7, "motion_action": "charge_paw", "grounded": true})
+			c.pose(1.0 / fps, "windup", false, Color.WHITE, 0.0, 1, true, 0.0, 1, false, 0.0, 0.0)
+			for ev in c.call("take_fx"):
+				snorts += int(ev["ev"] == "breath" and float(ev["k"]) > 1.5)
+				if ev["ev"] == "paw":
+					paws += 1
+					behind = behind and float(ev["dx"]) < 0.0
+		check("wolek charge windup at %d fps: %d snort, %d paw scrapes behind the hips" % [fps, snorts, paws], snorts == 1 and paws == 2 and behind)
+		c.free()
 	var r: Node3D = Enemy.new()
 	root.add_child(r)
 	r.setup("rzeznik")
@@ -1617,6 +1688,7 @@ func wolek_audit() -> void:
 	var smash_contact_high := -INF
 	var charge_hand_over_head := -INF
 	var sample_cache := {}
+	var paw := String((Defs.DEFS["wolek"].get("charge", {}) as Dictionary).get("clip", "charge"))      # zapowiedź na kostkach (A2)
 	for flip in [false, true]:
 		var dir := -1.0 if flip else 1.0
 		for fps in [30, 60, 120]:
@@ -1712,7 +1784,7 @@ func wolek_audit() -> void:
 				elif t < 9.5:
 					anim = "windup"
 					sp = 1
-					action = "charge"
+					action = paw
 					dur = 0.7
 					rem = maxf(9.5 - t, 0.0)
 					state = "charge_wind"
@@ -1720,7 +1792,7 @@ func wolek_audit() -> void:
 					if not did_charge:
 						did_charge = true
 						e.motion_context({"winding": false, "grounded": true})
-						e.trigger("attack", "charge")
+						e.trigger("attack", paw)
 						key_frame = true
 					anim = "walk"
 					sp = 2
@@ -1779,10 +1851,10 @@ func wolek_audit() -> void:
 			for early_crash in [true, false]:
 				e.revive()
 				for k in roundi(0.7 * fps):
-					e.motion_context({"winding": true, "windup_remaining": maxf(0.7 - k * dt, 0.0), "windup_duration": 0.7, "motion_action": "charge", "grounded": true})
+					e.motion_context({"winding": true, "windup_remaining": maxf(0.7 - k * dt, 0.0), "windup_duration": 0.7, "motion_action": paw, "grounded": true})
 					e.pose(dt, "windup", flip, Color.WHITE, 0.0, 1, true, 0.0, 1, false, 0.0, 0.0)
 				e.motion_context({"winding": false, "grounded": true})
-				e.trigger("attack", "charge")
+				e.trigger("attack", paw)
 				var run_s := 0.35 if early_crash else 0.9
 				for k in roundi(run_s * fps):
 					e.position.x += dir * charge_speed * Enemy.PX * dt

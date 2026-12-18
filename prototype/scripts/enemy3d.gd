@@ -78,6 +78,9 @@ const SPEC := {
 		# `steps`: kroki z fazy kroku (postawienie stopy co pół cyklu) — dźwięk, pył i wstrząs (enemy_fx.gd `step`, raport Wolek-AAA S1/V3):
 		# `db` głośność kroku, `pitch` wysokość, `thud` dB tąpnięcia ciężaru względem kroku. `breath_fx`: para z nozdrzy (`EnemyFx.breath`).
 		"steps": {"db": -9.0, "pitch": 0.62, "thud": -3.0}, "breath_fx": true,
+		# `gallop` (raport Wolek-AAA A1): szarża to galop na kostkach jak u goryla zamiast truchtu w kucki — `cycle` px drogi na cykl
+		# (2,75 cyklu/s przy pełnej szarży 122 px/s), `lean` stopni pochylenia, w którym dłonie sięgają gruntu; tory w `_gallop_params`.
+		"gallop": {"cycle": 44.0, "lean": 42.0},
 		"death": {"dir": -1.0, "lean": 2.0, "tilt": 89.0, "dur": 1.2, "hands": [0.22, 1.18, 0.86], "feet": [0.12, 0.04], "shift": 0.02, "straighten": 0.80, "toe": 22.0}, "death_floor": true},
 	# Rzeźnik (F4e): model z osobnym tasakiem przypiętym do prawej dłoni (`tools/rig_trellis.py --attach`, art/enemy3d/rzeznik.glb)
 	# Śmierć: domyślny przewrót (lean 32 + tilt 84) stawiał go na głowie ok. 1 m pod podłogą; teraz pada na twarz z prostymi nogami
@@ -830,13 +833,26 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 	var breath := bool(_spec.get("breath_fx", false))
 	var stepped := false
 	if _spec.has("steps"):
+		# galop (A1): dwa zdarzenia na cykl — para dłoni i para stóp (GALLOP_CONTACTS); chód i trucht — postawienie stopy co pół cyklu
+		var gallop := _spec.has("gallop") and _sp == 2
 		var n := floori(_phase / PI)
+		if gallop:
+			var c := floori(_phase / TAU)
+			n = 2 * c + (1 if _phase / TAU - float(c) >= float(GALLOP_CONTACTS[1]) else 0)
+		if gallop != _step_gallop:
+			_step_gallop = gallop
+			_step_seen = false                        # inna rachuba kroków: bez zdarzenia z samej zmiany licznika
 		if _step_seen and n != _step_n and moving and not _airborne and _sp != 4 and _sp != 5 and anim != "sleep":
 			stepped = true
 			_step_count += 1
-			_push_fx({"ev": "step", "charge": _sp == 2})
+			var hand := gallop and n % 2 == 0
+			var ev := {"ev": "step", "charge": _sp == 2, "hand": hand}
+			if gallop:
+				ev["dx"] = _limb_dx(["RightHand", "LeftHand"] if hand else ["RightFoot", "LeftFoot"])
+			_push_fx(ev)
 		_step_seen = true
 		_step_n = n
+	_paw_cues(anim)
 	if not breath or _life == null:
 		return
 	var bp := _life.breath_phase()
@@ -853,6 +869,27 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 				_push_fx({"ev": "breath", "k": 1.3})
 		elif exhale:
 			_push_fx({"ev": "breath", "k": 0.45 if anim == "sleep" else 0.65})
+
+## Zdarzenia zapowiedzi szarży (A2, PAW_CUES): prychnięcie (para z nozdrzy) i grzebnięcia prawą stopą (grudki, zgrzyt) — raz na próg postępu.
+func _paw_cues(anim: String) -> void:
+	var prog := _motion_time / maxf(Motion.contact("charge_paw"), 0.001) if anim == "windup" and _motion_name == "charge_paw" and not _dead else -1.0
+	if prog >= 0.0 and _paw_prev >= 0.0 and prog > _paw_prev:
+		for cue in PAW_CUES:
+			if _paw_prev < float(cue[0]) and prog >= float(cue[0]):
+				if cue[1] == "snort":
+					_push_fx({"ev": "breath", "k": 1.8})
+				else:
+					_push_fx({"ev": "paw", "dx": _limb_dx(["RightFoot"])})
+	_paw_prev = prog
+
+## Średnie przesunięcie kości `bones` od osi wroga wzdłuż świata (px, z ostatniej pozy) — miejsce pyłu i dźwięku kontaktu w galopie.
+func _limb_dx(bones: Array) -> float:
+	if _sk == null or not is_inside_tree():
+		return 0.0
+	var x := 0.0
+	for bone in bones:
+		x += (_sk.global_transform * _gp(_b[bone]).origin).x
+	return (x / float(bones.size()) - global_position.x) / PX
 
 func _push_fx(ev: Dictionary) -> void:
 	if _fx.size() >= FX_MAX:
@@ -1551,6 +1588,10 @@ const BLEND_RATE := 9.0                    ## 1/s: tempo przechodzenia między p
 ## Gesty z `trigger("attack", nazwa)`, które nie są ciosem (ryk Wołka przy „zauważył cię”, otrząśnięcie po ogłuszeniu): bez obwódki zapowiedzi
 ## i z przejściem z bieżącej pozy (`_start_blend`), a nie skokiem do pierwszej klatki gestu.
 const GESTURES := ["roar", "shake"]
+## Zapowiedzi, które w kontakcie oddają ciało pozie ruchu z przejściem (`_start_blend`) zamiast grać powrót klipu: `charge_paw` → galop (A2).
+const RELEASES := ["charge_paw"]
+## Chwile zapowiedzi `charge_paw` (ułamek zapowiedzi → zdarzenie efektu, `_fx_step`): prychnięcie parą przy odchyleniu i dwa grzebnięcia stopą.
+const PAW_CUES := [[0.14, "snort"], [0.56, "paw"], [0.78, "paw"]]
 const FX_MAX := 8                            ## najwięcej zdarzeń efektów (`take_fx`) czekających na widok — dalej najstarsze przepadają
 const PANT_T := 3.0                          ## s zadyszki po szarży: para z nozdrzy co drugi krok, a w miejscu co PANT_GAP
 const PANT_GAP := 0.55                       ## s między obłoczkami pary w zadyszce na stojąco (ogłuszony, hamuje, czeka)
@@ -1646,6 +1687,8 @@ var fx_on := false                         ## model wysyła zdarzenia efektów (
 var _fx: Array = []                          ## zdarzenia od ostatniego `take_fx`: {"ev": "step"/"breath", …}
 var _step_n := 0                             ## ⌊faza kroku / π⌋ z poprzedniej klatki: zmiana = postawienie stopy (`_heavy_gait`, szarża)
 var _step_seen := false
+var _step_gallop := false                    ## ostatnie zdarzenie kroku liczone galopem (`_fx_step`)
+var _paw_prev := -1.0                        ## postęp zapowiedzi `charge_paw` z poprzedniej klatki (`_paw_cues`); −1 poza nią
 var _breath_prev := 0.0                      ## faza oddechu z poprzedniej klatki (`IdleLife.breath_phase`): zawinięcie = wydech
 var _pant_t := 0.0                           ## s zadyszki po szarży (PANT_T)
 var _step_count := 0                         ## kroki od początku — co który para z nozdrzy w marszu
@@ -2584,7 +2627,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		var speed_px := rate * maxf(reference, 1.0)
 		var cycle_px := maxf(reference, 1.0) * cycle
 		var charge := _charge_step(anim)
-		if charge > 0.0:
+		if charge > 0.0 and _spec.has("gallop"):
+			_charge_m = charge
+			cycle_px = float((_spec["gallop"] as Dictionary)["cycle"])   # galop na kostkach (A1): stała droga na cykl, kadencja rośnie z rozpędem
+		elif charge > 0.0:
 			_charge_m = charge
 			cycle_px = 4.0 * charge * _scale / PX                       # szarża: liniowa podpora przesuwa stopę o 4 × pół wykroku na cykl
 		elif _spec.get("crawler", false) and _leg_len.has("Right"):
@@ -2688,6 +2734,13 @@ func trigger(clip: String, action := "") -> void:
 		_motion_pending = ""
 		_motion_weight = 1.0 if clips_on and _motion_name != "" else 0.0
 		_contact_frame = _motion_weight > 0.0 or bool(_spec.get("burrow_clips", false))
+		if next in RELEASES and _motion_weight > 0.0:
+			# zapowiedź szarży Wołka (A2): z postawy na kostkach od razu galop — przejście z ostatniej pozy zapowiedzi, bez części „odzyskania”
+			# klipu (wraca do pozy stojącej i na 0,1 s prostowała go w pierwszym susie)
+			_start_blend()
+			_clip = ""
+			_motion_weight = 0.0
+			_w.clear()                                # od razu poza ruchu (galop); bez tego 0,2 s mieszała się goła poza zapowiedzi — prosty tułów
 	if not _is_biped():
 		_foot_locks.clear()                    # dwunożny przestawia stopy krokiem (E1); przy kontakcie zerwanie kotwic zamieniało je miejscami
 		_q_anchor.clear()
@@ -5044,6 +5097,8 @@ func _biped_params(anim: String) -> Dictionary:
 						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (0.62 + 0.10 * cos(ph) * sg) * h, (0.78 + 0.06 * sin(ph) * sg) * h, hy * 0.8 * sg)
 					else:
 						p["hR" if side == "Right" else "hL"] = hand + Vector3(0.16 + 0.12 * cos(ph) * sg, 0.20, 0.0)
+			if _spec.has("gallop") and _sp == 2:
+				_gallop_params(p, ph)
 		"skid":
 			# hamowanie po szarży (Wołek, stan 5; raport Wolek-AAA L3): ciężar odrzucony w tył nad tylną, ugiętą nogą, przednia zaparta daleko
 			# przed biodrami, ramiona rozrzucone nisko na boki dla równowagi. Stopy jadą z ciałem (poślizg) — bez fazy kroku; drżenie z wysiłku.
@@ -5943,6 +5998,53 @@ func _spread_foot(cf: Transform3D, side: String, share: float) -> Transform3D:
 	var mid := float(sd[1 if side == "Left" else 2])
 	cf.origin.x = mid + (cf.origin.x - mid) * lerpf(1.0, _stride_k, share)
 	return cf
+
+## Galop na kostkach (SPEC `gallop`, raport Wolek-AAA A1): ułamki cyklu, w których kończyna stoi na gruncie — [początek, długość].
+## Najpierw lewa, potem prawa dłoń (galop poprzeczny, „ta-dam” kostek), potem obie stopy odbijają ciało, na końcu lot bez podparcia.
+const GALLOP_LIMBS := {"hL": [0.00, 0.26], "hR": [0.07, 0.26], "fL": [0.45, 0.30], "fR": [0.52, 0.30]}
+## Nadgarstek w podporze kostek (ułamek wysokości bioder): pięść z pazurami Wołka sięga ok. 0,7 wysokości bioder pod nadgarstek, więc kostki
+## stają na gruncie przy prawie prostej ręce; resztę dociąga `_arm_above_floor` (otoczka dłoni nad podłożem).
+const GALLOP_WRIST := 0.52
+const GALLOP_CONTACTS := [0.0, 0.45]          ## ułamki cyklu zdarzeń kroku galopu: para dłoni, para stóp (`_fx_step`)
+
+## Tor kończyny w galopie: [przesunięcie wzdłuż ruchu względem środka podparcia (m), uniesienie (m)]. Podpora przesuwa kończynę liniowo
+## z prędkością ciała (stoi w świecie), przenoszenie wraca łukiem. `amp` — pół drogi podparcia.
+static func _gallop_track(u: float, start: float, span: float, amp: float, lift: float) -> Vector2:
+	var v := fposmod(u - start, 1.0)
+	if v < span:
+		return Vector2(amp * (1.0 - 2.0 * v / span), 0.0)
+	var w := (v - span) / (1.0 - span)
+	return Vector2(-amp + 2.0 * amp * (0.5 - 0.5 * cos(PI * w)), lift * sin(PI * w))
+
+## Poza galopu (A1): tułów nisko i pochylony do dłoni, rogi w przód, dłonie zaciśnięte w pięści podpierają się kostkami przed barkami,
+## stopy odbijają pod biodrami; w locie ciało idzie w górę, przy podporze dłoni przód opada, przy podporze stóp się podnosi.
+## Pół drogi podparcia z drogi na cykl, więc kończyna w podporze stoi w świecie przy każdej prędkości i każdym FPS.
+func _gallop_params(p: Dictionary, ph: float) -> void:
+	var cfg: Dictionary = _spec["gallop"]
+	var h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
+	var u := fposmod(ph / TAU, 1.0)
+	var cycle_m := float(cfg["cycle"]) * PX / _scale
+	p["lean"] = float(cfg["lean"]) + 4.0 * cos(TAU * (u - 0.15))
+	p["drop"] = 0.13 * h
+	p["bob"] = 0.035 * h * cos(2.0 * TAU * (u - 0.40))
+	p["hk"] = 0.45
+	p["shift"] = 0.04 * h
+	p["pelvis_yaw"] = 4.0 * sin(TAU * (u - 0.45))
+	p["chest_yaw"] = -5.0 * sin(TAU * (u - 0.05))
+	for key in GALLOP_LIMBS:
+		var window: Array = GALLOP_LIMBS[key]
+		var side := "Right" if String(key).ends_with("R") else "Left"
+		var sg := 1.0 if side == "Right" else -1.0
+		var amp := float(window[1]) * cycle_m * 0.5
+		if String(key).begins_with("f"):
+			var t := _gallop_track(u, float(window[0]), float(window[1]), amp, 0.24 * h)
+			var foot := _sk.get_bone_global_rest(_b[side + "Foot"]).origin
+			var hip := _sk.get_bone_global_rest(_b[side + "UpLeg"]).origin
+			p[key] = Vector3(hip.x - foot.x - 0.08 * h + t.x, t.y, 0.0)
+		else:
+			var t := _gallop_track(u, float(window[0]), float(window[1]), amp, 0.26 * h)
+			p[key] = Vector3(_x0 + 0.66 * h + t.x, GALLOP_WRIST * h + t.y, 0.62 * h * sg)
+			p["wrist" + ("R" if side == "Right" else "L")] = 10.0 if t.y <= 0.0 else -20.0 * t.y / (0.26 * h)
 
 ## Szarża z liniową podporą (`charge` w `_biped_params`): pół wykroku stopy w m szkieletu albo 0 (nie szarżuje). Wołek i Rzeźnik (`body_motion`
 ## + `stun`, `_sp` 2): droga ciała na cykl = prędkość rodzaju z DEFS (jak dawny cykl 1,0), najwyżej 0,9 długości nogi. Ślepiec w szarży

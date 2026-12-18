@@ -1,6 +1,7 @@
 extends RefCounted
 ## Odgłosy, pył i wstrząsy ciężkich wrogów u każdego peera (raport Wolek-AAA 2026-12-18, etap 1 „Czuć masę”): kroki Wołka z fazy kroku modelu 3D
-## (S1, V3), skutki uderzenia pięściami w grunt (`smash`, L6), poślizg po szarży i trafienie szarżą (L2–L3), para z nozdrzy (V3). Czysta kosmetyka:
+## (S1, V3), skutki uderzenia pięściami w grunt (`smash`, L6), poślizg po szarży i trafienie szarżą (L2–L3), para z nozdrzy (V3); etap 3: kontakty
+## galopu na kostkach (A1, `step` z `hand`) i grzebnięcia stopą w zapowiedzi szarży (A2, `paw`). Czysta kosmetyka:
 ## symulacji nie dotyka; bez widoku 3D (tryb headless) cząstki nie powstają (`Vfx.burst_fx`), a wstrząs kamery dostaje tylko lokalny gracz.
 
 const Vfx := preload("res://scripts/vfx.gd")
@@ -14,6 +15,7 @@ const SMASH_SHAKE := Vector2(3.0, 220.0)     ## pięści w grunt
 const SKID_SHAKE := Vector2(1.6, 150.0)      ## początek poślizgu po szarży
 const SMASH_REACH := 15.0                    ## px przed osią: tam pięści uderzają w grunt (`enemy_motion.gd` smash: dłonie 0,98 wysokości bioder przed ciałem)
 const SMASH_MARK := 2.4                      ## mnożnik średnicy śladu w gruncie (`view3d.mark_hit`)
+const KNUCKLE_DB := 3.0                      ## o tyle dB ciszej i trochę wyżej brzmi para kostek dłoni w galopie niż para stóp (`step`, `hand`)
 
 ## Powierzchnia pod `feet` dla dźwięku i pyłu: widok 3D zna brodzenie (`view3d.feet_surface`), bez niego — kafel mapy.
 static func surface(tree: SceneTree, feet: Vector2) -> String:
@@ -50,14 +52,15 @@ static func _shake(tree: SceneTree, pos: Vector2, cfg: Vector2) -> void:
 
 ## Krok ciężkiego wroga (S1 + V3): stąpnięcie po powierzchni, głuche tąpnięcie ciężaru i pył spod stopy (tylko w kadrze). W szarży głośniej,
 ## z grudkami spod stopy i mocniejszym wstrząsem. `cfg` — SPEC `steps` modelu (`db`, `pitch`, `thud` dB tąpnięcia względem kroku).
-static func step(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, charging: bool, dir: float, on_screen: bool) -> void:
-	var db := float(cfg.get("db", -9.0)) + (4.0 if charging else 0.0)
-	var pitch := float(cfg.get("pitch", 0.62))
+## `hand`: para kostek dłoni w galopie (A1) — ciszej, mniej pyłu, bez grudek.
+static func step(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, charging: bool, dir: float, on_screen: bool, hand := false) -> void:
+	var db := float(cfg.get("db", -9.0)) + (4.0 if charging else 0.0) - (KNUCKLE_DB if hand else 0.0)
+	var pitch := float(cfg.get("pitch", 0.62)) * (1.12 if hand else 1.0)
 	Audio.play_variant_at("step_" + surf, 5, feet, Audio.BUS_WORLD, db, pitch, 0.07)
 	if surf != "water":
 		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, db + float(cfg.get("thud", -3.0)), pitch * 1.1 * randf_range(0.95, 1.05))
 	if parent != null and on_screen:
-		var k := 1.0 if charging else 0.55
+		var k := (0.7 if hand else 1.0) if charging else 0.55
 		if surf == "water":
 			Vfx.splash(parent, feet, 0.35 + 0.4 * k)
 		else:
@@ -65,7 +68,7 @@ static func step(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, cha
 			# niski, szeroki obłoczek przy gruncie: cieniowany (nocą widać go tylko w świetle), rośnie i rozwiewa się
 			Vfx.burst(parent, feet + Vector2(0, -1), col, int(round(3.0 + 4.0 * k)), 6.0, 26.0 * k, Vector2(-dir * 0.4, -1.0).normalized(), 70.0, 30.0,
 				0.6 + 0.4 * k, Vector2(1.6, 3.0) * (0.8 + 0.4 * k), false, true, {"fade": true, "explosiveness": 0.9})
-			if charging and surf == "dirt":
+			if charging and surf == "dirt" and not hand:
 				Vfx.chips(parent, feet, Vector2(-dir, -1.4).normalized(), Color(0.3, 0.23, 0.16), 3, "chip", 70.0, Vector2(0.5, 1.0))
 	_shake(parent.get_tree() if parent != null else null, feet, CHARGE_SHAKE if charging else STEP_SHAKE)
 
@@ -108,6 +111,25 @@ static func skid(parent: Node, feet: Vector2, dir: float, surf: String) -> void:
 			if surf in ["dirt", "concrete"]:
 				Vfx.chips(parent, feet + Vector2(dir * 8.0, 0.0), Vector2(dir, -1.0).normalized(), col.darkened(0.45), 7, "chip", 110.0, Vector2(0.5, 1.1))
 	_shake(parent.get_tree() if parent != null else null, feet, SKID_SHAKE)
+
+## Grzebnięcie stopą przed szarżą (A2): zgrzyt i grudki ziemi wyrzucone w tył spod stopy, niski obłoczek; bez wstrząsu kamery.
+## `at` — stopa na gruncie (px), `dir` — zwrot Wołka (grudki lecą przeciwnie).
+static func paw(parent: Node, at: Vector2, dir: float, surf: String) -> void:
+	if surf == "water":
+		Audio.play_variant_at("step_water", 5, at, Audio.BUS_WORLD, -8.0, 0.6)
+	else:
+		Audio.play_variant_at("dig_gravel", 3, at, Audio.BUS_WORLD, -9.0, 0.7, 0.06)
+		Audio.play_variant_at("step_" + surf, 5, at, Audio.BUS_WORLD, -10.0, 0.5, 0.05)
+	if parent == null:
+		return
+	if surf == "water":
+		Vfx.splash(parent, at, 0.5)
+		return
+	var col: Color = DUST.get(surf, DUST["dirt"])
+	Vfx.burst(parent, at + Vector2(0, -1), col, 5, 6.0, 40.0, Vector2(-dir * 0.9, -0.6).normalized(), 70.0, 40.0, 0.7, Vector2(1.4, 2.6), false, true,
+		{"fade": true, "explosiveness": 0.8})
+	if surf in ["dirt", "concrete"]:
+		Vfx.chips(parent, at, Vector2(-dir, -1.1).normalized(), col.darkened(0.45), 4, "chip", 85.0, Vector2(0.5, 1.0))
 
 ## Gracz trafiony szarżą (L2): głuchy łomot ciała o ciało i pył spod nóg Wołka (sam gracz ma swój krzyk, krew i wstrząs w `apply_hit`).
 static func charge_hit(parent: Node, at: Vector2) -> void:

@@ -7,7 +7,7 @@ const KIND := {"wolek": "smash", "rzeznik": "cleave", "slepiec": "claw", "stalke
 const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.64], "claw": [0.35, 0.46], "grab": [0.40, 0.68],
 	"grab_hold": [0.40, 0.55], "jab": [0.40, 0.40], "morph": [0.90, 0.55], "scream": [0.90, 0.60], "ritual": [0.70, 0.82], "summon": [1.20, 0.70], "bless": [0.05, 0.85], "pounce": [0.30, 0.38],
 	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24],
-	"roar": [0.05, 0.80], "shake": [0.05, 0.55]}
+	"roar": [0.05, 0.80], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25]}
 ## Klatki: [ułamek zapowiedzi lub odzyskania równowagi, kanały riga]. Ujemny czas = przed kontaktem.
 const KEYS := {
 	"landing": [[-1.0,{"drop": 0.0,"lean": 0.0,"pitch": 0.0}],[0.25,{"drop": 0.09,"lean": 6.0,"pitch": -7.0}],[0.58,{"drop": 0.03,"lean": 2.0,"pitch": -2.0}]],
@@ -99,6 +99,18 @@ const KEYS := {
 		[-0.45,{"lean": 18.0,"drop": 0.10,"claw": 0.95,"hR": Vector3(-0.14,0.78,0.62),"hL": Vector3(-0.14,0.78,-0.62)}],
 		[0.0,{"lean": 28.0,"drop": 0.15,"claw": 1.15,"hR": Vector3(-0.26,0.76,0.66),"hL": Vector3(-0.26,0.76,-0.66)}],
 		[0.55,{"lean": 28.0,"drop": 0.16,"claw": 1.15,"hR": Vector3(-0.20,0.74,0.68),"hL": Vector3(-0.20,0.74,-0.68)}]],
+	# Zapowiedź szarży Wołka (raport Wolek-AAA A2, `charge.clip` w enemy_defs): odchylenie z prychnięciem (łeb w górę, para z nozdrzy),
+	# opad na kostki dłoni przed barkami, dwa grzebnięcia prawą stopą w tył (stopa tuż nad gruntem, żeby kotwica jej nie trzymała),
+	# na koniec zaparcie stopy za biodrem. Kontakt oddaje ciało galopowi z przejściem (enemy3d.gd RELEASES), więc dalsza część klipu nie gra.
+	"charge_paw": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"head": 0.6,"claw": 0.22,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.33,1.02,1.04),"hL": Vector3(0.30,1.02,-1.04),"fR": Vector3.ZERO,"fL": Vector3.ZERO}],
+		[-0.86,{"lean": -10.0,"drop": 0.0,"shift": -0.06,"head": 1.6,"claw": 0.8,"hR": Vector3(0.44,1.22,0.96),"hL": Vector3(0.41,1.20,-0.96)}],
+		[-0.66,{"lean": 32.0,"drop": 0.13,"shift": 0.02,"head": 0.35,"claw": 1.2,"wristR": 10.0,"wristL": 10.0,"hR": Vector3(0.70,0.52,0.66),"hL": Vector3(0.66,0.52,-0.66),"fR": Vector3.ZERO,"fL": Vector3.ZERO}],
+		[-0.56,{"lean": 34.0,"drop": 0.13,"fR": Vector3(0.10,0.15,0.0)}],
+		[-0.44,{"lean": 36.0,"drop": 0.14,"fR": Vector3(-0.40,0.04,0.0)}],
+		[-0.34,{"lean": 35.0,"drop": 0.13,"fR": Vector3(0.08,0.14,0.0)}],
+		[-0.22,{"lean": 37.0,"drop": 0.14,"fR": Vector3(-0.42,0.04,0.0)}],
+		[-0.10,{"lean": 38.0,"drop": 0.15,"shift": 0.04,"head": 0.3,"hR": Vector3(0.72,0.52,0.66),"hL": Vector3(0.68,0.52,-0.66),"fR": Vector3(-0.24,0.0,0.0),"fL": Vector3(0.04,0.0,0.0)}],
+		[0.0,{"lean": 39.0,"drop": 0.15,"shift": 0.05,"head": 0.3,"claw": 1.2,"wristR": 10.0,"wristL": 10.0,"hR": Vector3(0.74,0.52,0.66),"hL": Vector3(0.70,0.52,-0.66),"fR": Vector3(-0.26,0.0,0.0),"fL": Vector3(0.04,0.0,0.0)}]],
 	# Rzut skrzynią (WOLEK_PLAN.md W5): szeroki chwyt oburącz nisko, dźwignięcie nad głowę, pełne wypchnięcie w przód i otwarcie palców.
 	"throw": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"wristR": 0.0,"wristL": 0.0,"claw": 0.22,"hR": Vector3(0.32,0.98,0.94),"hL": Vector3(0.30,0.98,-0.94),"fR": Vector3.ZERO}],
 		[-0.74,{"lean": 22.0,"drop": 0.18,"shift": 0.04,"wristR": 10.0,"wristL": 10.0,"claw": 0.95,"hR": Vector3(0.84,0.58,0.66),"hL": Vector3(0.82,0.58,-0.66),"fR": Vector3(0.08,0.0,0.0)}],

@@ -95,6 +95,10 @@ func view_extra(_d: Dictionary) -> void:
 func anim(a: String, _moving: bool) -> String:
 	return a
 
+## Zdarzenie głosu przy początku zapowiedzi (`enemy_defs.gd` voice, `enemy.gd: _present_tick`); Wołek wybiera wg ataku.
+func windup_voice() -> String:
+	return "attack"
+
 ## Klip kontaktu zwykłego ciosu (`enemy_motion.gd`); pusty = klip rodzaju z `EnemyMotion.KIND`.
 func attack_action() -> String:
 	return ""

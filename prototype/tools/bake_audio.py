@@ -78,7 +78,7 @@ CAPTIONS = {
     "stalker_step": ["[Heavy footsteps]", 3], "stalker_whisper": ["[Low breathing]", 2],
     "stalker_appear": ["[Something appears]", 3], "amb_far_cry": ["[Distant cry]", 2],
     "trzosek_attack": ["[Snarl]", 2], "trzosek_death": ["[Dying yelp]", 1], "wolek_attack": ["[Bellow]", 2],
-    "wolek_death": ["[Dying groan]", 1], "slepiec_attack": ["[Rapid clicking]", 2], "slepiec_death": ["[Dying wheeze]", 1],
+    "wolek_death": ["[Dying groan]", 1], "wolek_snort": ["[Snorting]", 2], "wolek_strain": ["[Straining grunt]", 2], "wolek_hurt": ["[Pained bellow]", 2], "slepiec_attack": ["[Rapid clicking]", 2], "slepiec_death": ["[Dying wheeze]", 1],
     "podsluchacz_scream": ["[Alarm scream]", 3], "leech_growl": ["[Wet growl]", 3], "leech_shriek": ["[Screech]", 3],
     "zyla_growl": ["[Deep throbbing rumble]", 3], "zyla_roar": ["[Roar]", 3],
     "kaplan_scream": ["[Wailing scream]", 3], "rzeznik_roar": ["[Heavy roar]", 3], "zerca_grab": ["[Rasping screech]", 3], "zerca_warn": ["[Something breathes nearby]", 1], "moth_flutter": ["[Fluttering wings]", 1], "moth_dust": ["[Coughing]", 2], "moth_crack": ["[Wings crackle]", 0],

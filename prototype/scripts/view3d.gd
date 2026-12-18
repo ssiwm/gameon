@@ -2137,7 +2137,11 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 	for ev in evs:
 		match String(ev.get("ev", "")):
 			"step":
-				EnemyFx.step(parent, feet, feet_surface(feet), cfg, bool(ev.get("charge", false)), dir, on_screen)
+				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)          # galop: pod parą dłoni albo stóp (enemy3d.gd `_limb_dx`)
+				EnemyFx.step(parent, at, feet_surface(at), cfg, bool(ev.get("charge", false)), dir, on_screen, bool(ev.get("hand", false)))
+			"paw":
+				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
+				EnemyFx.paw(parent if on_screen else null, at, dir, feet_surface(at))
 			"breath":
 				if on_screen:
 					var m: Vector3 = e.call("mouth_world")
