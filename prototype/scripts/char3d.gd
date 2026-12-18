@@ -2981,14 +2981,7 @@ func _rag_start(anim: String, delta: float) -> void:
 			_down_turn = -_down_turn
 		var rel_end := signf(_hit_side) * px_flip * _down_turn if _hit_t < RAG_HIT_T else 0.0
 		_rag.impulse = Vector3(-rel_end * RAG_KICK * _kick_k(_hit_kind), 0.32 if rel_end != 0.0 else 0.0, 0.0)
-	var key := _char_node.scene_file_path + "/" + _char_name
-	if _rag_hull == null or _rag_hull_key != key:
-		var skip_mesh := PackedStringArray(RAG_GEAR)
-		for mi in _char_node.find_children("*", "MeshInstance3D", true, false):
-			if (mi as MeshInstance3D).layers == 2:
-				skip_mesh.append(String(mi.name))                 # kopie z przebiegu normalnych (`_normal_clones`), także plecaka
-		_rag_hull = SkinHull.new(SkinHull.build(_char_node as Node3D, _sk, skip_mesh, 2, "char3d:" + key))
-		_rag_hull_key = key
+	prepare_rag_hull()                           # zwykle gotowa od budowy aktora (view3d.gd) — tu tylko gdy nikt jej nie przygotował (testy)
 	_rag_hull.reset()
 	var to := actor.global_transform.affine_inverse() * _sk.global_transform
 	var pm := _rag_hull.points_in(_sk, to)
@@ -2998,6 +2991,23 @@ func _rag_start(anim: String, delta: float) -> void:
 		var n := String(_sk.get_bone_name(b))
 		skip[b] = 1 if n.begins_with("braid") or n.begins_with("gear_") else 0     # warkocz i ekwipunek na sprężynach — bez wpływu na promienie
 	_rag.fit_skin(_sk, to, pm[0], pm[1], skip)
+
+## Otoczka skóry ragdolla powalonego (`_rag_start`) — raz na model i wygląd. view3d.gd woła to przy budowie aktora i po zmianie wyglądu,
+## jak enemy3d.gd `_prepare_hull` przy budowie modelu: budowa z 54–67 tys. wierzchołków skóry trwa ok. 40–55 ms (w oknie dłużej — siatki
+## czytane z karty), więc przy pierwszym powaleniu gracza przycinała grę do ok. 150 ms.
+func prepare_rag_hull() -> void:
+	if _char_node == null or not is_instance_valid(_char_node) or _sk == null:
+		return
+	var key := _char_node.scene_file_path + "/" + _char_name
+	if _rag_hull != null and _rag_hull_key == key:
+		return
+	var skip_mesh := PackedStringArray(RAG_GEAR)
+	for mi in _char_node.find_children("*", "MeshInstance3D", true, false):
+		if (mi as MeshInstance3D).layers == 2:
+			skip_mesh.append(String(mi.name))                 # kopie z przebiegu normalnych (`_normal_clones`), także plecaka
+	_rag_hull = SkinHull.new(SkinHull.build(_char_node as Node3D, _sk, skip_mesh, 2, "char3d:" + key))
+	_rag_hull_key = key
+	_rag_hull.mains(_sk)
 
 ## Największy uskok pod linią upadku (m): podpora w RAG_FALL_X od stóp w stronę `dir` (x świata).
 func _fall_drop(dir: float) -> float:

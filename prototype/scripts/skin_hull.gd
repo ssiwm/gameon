@@ -225,15 +225,20 @@ func reset() -> void:
 	_full_t = 0.0
 
 
-## Punkty otoczki w układzie `to` i główna kość każdej próbki (enemy_ragdoll.gd `fit_skin`).
-func points_in(sk: Skeleton3D, to: Transform3D) -> Array:
+## Główna kość każdej próbki (`points_in`) — liczona raz na otoczkę.
+func mains(sk: Skeleton3D) -> PackedInt32Array:
 	if _sample_mains.size() != samples.size():
 		var owners := owner_map(sk)
 		_sample_mains.resize(samples.size())
 		for i in samples.size():
 			_sample_mains[i] = main_of(samples[i], owners)
+	return _sample_mains
+
+
+## Punkty otoczki w układzie `to` i główna kość każdej próbki (enemy_ragdoll.gd `fit_skin`).
+func points_in(sk: Skeleton3D, to: Transform3D) -> Array:
 	var poses := {}
 	var pts := PackedVector3Array()
 	for sample in samples:
 		pts.append(to * point(sample, sk, poses))
-	return [pts, _sample_mains]
+	return [pts, mains(sk)]

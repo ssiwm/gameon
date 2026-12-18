@@ -8,7 +8,7 @@ extends SceneTree
 ##  plecami: skóra przed licem (sam klip wchodzi w mur); (5) uskok za plecami — pada na podporę; wąski słup — uwięź przy ciele 2D;
 ##  (6) zwłoki wroga pod plecami: styk z ciałem, wyżej niż na gruncie, bez wnikania kul; (7) trafienie leżącego budzi ciało i pcha je
 ##  z dala od źródła; (8) wstawanie, porwanie przez Żercę (wyjście i powrót leżącego ragdolla) i wymiana modelu bez skoku kości;
-##  (9) koszt klatki w upadku i uśpionego ciała ponad sam klip; (10) sam klip: ręce przechodzą z chwytu broni do klipu i z powrotem bez skoku (G3);
+##  (9) koszt klatki w upadku i uśpionego ciała ponad sam klip, pierwsza klatka upadku bez budowy otoczki skóry (`prepare_rag_hull`); (10) sam klip: ręce przechodzą z chwytu broni do klipu i z powrotem bez skoku (G3);
 ##  (11) wymach nogi przy lądowaniu na plecach (tłumienie nóg, char3d.gd RAG_LEG_ZETA): stopa nie wyżej i nie dłużej w górze niż w klipie.
 ##  (12) kolana ragdolla jak zawiasy we wszystkich scenach (enemy_ragdoll.gd `_solve_knees`, char3d.gd `_align_knees`): bez przeprostu,
 ##       bez wygięcia w bok i skrętu kolana, stopa skręcona względem goleni najwyżej ANKLE_TWIST + RAG_ANKLE_SLACK (tools/test_knee_hinge.gd).
@@ -37,9 +37,12 @@ const LEG_UP_TOL := 0.25         ## s: noga w górze najwyżej tyle dłużej ni�
                                  ## bez tłumienia nóg ok. 0,36 s)
 const COST_FALL := 3.0           ## ms na klatkę ponad sam klip: upadek (lokalnie ok. 1 ms; zapas na wolniejszy runner CI)
 const COST_IDLE := 0.3           ## ms na klatkę ponad sam klip: uśpione ciało tylko powtarza ułożenie (lokalnie ok. 0,05 ms)
+const COST_FIRST := 20.0         ## ms ponad sam klip: pierwsza klatka upadku z otoczką gotową od budowy aktora (lokalnie ok. 4 ms; z budową
+                                 ## otoczki w tej klatce 40–55 ms, w oknie gry ok. 150 ms)
 var failures := 0
 var verbose := false
 var _feet := PackedFloat32Array()    ## wysokość wyższej stopy nad gruntem w każdej klatce ostatniego `_run_anim`
+var _first_ms := 0.0                 ## ms pierwszej klatki ostatniego `_run_anim`
 var _knees := true                   ## `_run_anim` mierzy kolana leżącego (bez tego w pomiarach kosztu klatki)
 var _knee_lo := INF                  ## ° najmniejsze zgięcie kolana w ragdollu (ujemne — przeprost)
 var _knee_hi := Vector3.ZERO         ## ° największe: wygięcie w bok, skręt kolana, skręt stopy
@@ -116,7 +119,10 @@ func _run_anim(r: Rig, anim: String, frames: int, facing := 1.0) -> float:
 	var last := _pose(r)
 	_feet.resize(frames)
 	for f in frames:
+		var t0 := Time.get_ticks_usec()
 		_frame(r, anim, facing)
+		if f == 0:
+			_first_ms = (Time.get_ticks_usec() - t0) / 1000.0
 		var now := _pose(r)
 		_feet[f] = maxf((now["LeftFoot"] as Vector3).y, (now["RightFoot"] as Vector3).y) - r.actor.position.y
 		for n in TRACK:
@@ -186,6 +192,7 @@ func _flat() -> void:
 	var t0 := Time.get_ticks_usec()
 	var clip_jump := _run_anim(clip, "down", 150)
 	var clip_fall_ms := (Time.get_ticks_usec() - t0) / 1000.0 / 150.0
+	var clip_first_ms := _first_ms
 	var clip_leg := _leg_kick(_feet)
 	var end := _pose(clip)
 	_run_anim(clip, "down", 90)
@@ -194,8 +201,14 @@ func _flat() -> void:
 	check(clip_jump <= ARM_JUMP, "upadek: ręce bez skoku przy chowaniu broni (%.3f m)" % clip_jump)
 	var r := _spawn(0.0, null)
 	t0 = Time.get_ticks_usec()
+	r.c.prepare_rag_hull()                # jak view3d.gd `_make_rig`: otoczka skóry przy budowie aktora, nie w klatce upadku
+	var prep_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	var hull: SkinHull = r.c._rag_hull
+	t0 = Time.get_ticks_usec()
 	var jump := _run_anim(r, "down", 150)
 	var fall_ms := (Time.get_ticks_usec() - t0) / 1000.0 / 150.0
+	check(hull != null and r.c._rag_hull == hull, "otoczka skóry gotowa przed upadkiem (%.1f ms przy budowie aktora), upadek jej nie buduje" % prep_ms)
+	check(_first_ms - clip_first_ms <= COST_FIRST, "pierwsza klatka upadku: +%.2f ms ponad sam klip (%.2f / %.2f)" % [_first_ms - clip_first_ms, _first_ms, clip_first_ms])
 	_knees = true
 	var leg := _leg_kick(_feet)
 	check(leg.x <= clip_leg.x + LEG_PEAK_TOL, "wymach nogi przy lądowaniu: stopa %.2f m (klip %.2f)" % [leg.x, clip_leg.x])
