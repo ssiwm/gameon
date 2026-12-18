@@ -1917,6 +1917,7 @@ func _sync_enemies(delta: float) -> void:
 			if k == "stalker" and _level != null and _level.has_method("cell_shape"):
 				e.cells = Callable(_level, "cell_shape")
 			_set_layer(e, LAYER_WORLD)
+			e.eye_light_layers(LAYER_WORLD, LAYER_ACTORS)
 			_world.add_child(e)
 			_enemies[id] = [n, e]
 	var cam_x := _cam_a.global_position.x

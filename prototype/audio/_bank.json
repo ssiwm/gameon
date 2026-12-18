@@ -1163,12 +1163,48 @@
   "sfx/stalker/stalker_appear",
   0
  ],
+ "stalker_bait_1": [
+  "sfx/stalker/stalker_bait_1",
+  0
+ ],
+ "stalker_bait_2": [
+  "sfx/stalker/stalker_bait_2",
+  0
+ ],
  "stalker_growl_1": [
   "sfx/stalker/stalker_growl_1",
   0
  ],
  "stalker_growl_2": [
   "sfx/stalker/stalker_growl_2",
+  0
+ ],
+ "stalker_hiss_1": [
+  "sfx/stalker/stalker_hiss_1",
+  0
+ ],
+ "stalker_hiss_2": [
+  "sfx/stalker/stalker_hiss_2",
+  0
+ ],
+ "stalker_hit_1": [
+  "sfx/stalker/stalker_hit_1",
+  0
+ ],
+ "stalker_hit_2": [
+  "sfx/stalker/stalker_hit_2",
+  0
+ ],
+ "stalker_hit_3": [
+  "sfx/stalker/stalker_hit_3",
+  0
+ ],
+ "stalker_lit_1": [
+  "sfx/stalker/stalker_lit_1",
+  0
+ ],
+ "stalker_lit_2": [
+  "sfx/stalker/stalker_lit_2",
   0
  ],
  "stalker_shriek_1": [
@@ -1191,9 +1227,29 @@
   "sfx/stalker/stalker_step_3",
   0
  ],
+ "stalker_swipe_1": [
+  "sfx/stalker/stalker_swipe_1",
+  0
+ ],
+ "stalker_swipe_2": [
+  "sfx/stalker/stalker_swipe_2",
+  0
+ ],
  "stalker_whisper_loop": [
   "sfx/stalker/stalker_whisper_loop",
   1
+ ],
+ "stalker_windup_1": [
+  "sfx/stalker/stalker_windup_1",
+  0
+ ],
+ "stalker_windup_2": [
+  "sfx/stalker/stalker_windup_2",
+  0
+ ],
+ "stalker_windup_3": [
+  "sfx/stalker/stalker_windup_3",
+  0
  ],
  "step_concrete_1": [
   "sfx/player/step_concrete_1",

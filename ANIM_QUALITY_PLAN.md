@@ -397,7 +397,7 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
    - **Dane:** wrogów rozstrzyga serwer, więc `view_info` dostaje od niego `hit_seq` (licznik trafień) i `hit_from`. `view3d.gd`
      wyzwala reakcję po zmianie `hit_seq`, a nie na początku błysku — dziś kolejne trafienie w trakcie błysku ginie.
    - **Stalker bez reakcji.** Jest nieśmiertelny i celowo nie błyska (`stalker.gd view_info`); wzdrygnięcie sugerowałoby, że kule go
-     ranią.
+     ranią. Od 1.7.897 reakcja oporu (decyzja 9, `STALKER_PLAN.md` ST1).
    - Wołek i czworonogi bez zmian. Reakcja nie może zasłonić zapowiedzi ciosu (`windup`): w czasie zapowiedzi najwyżej połowa siły.
 2. **Najpierw jeden wróg i jedna zapowiedź — Rzeźnik:** czy zapowiedź ciosu (`enemy3d.gd`, `windup`) czyta się w trakcie ostrzału
    w skali gry. Punkt wyjścia: ujęcie z A0.
@@ -631,4 +631,6 @@ Przyjęte zgodnie z rekomendacjami planu.
 7. **PR-y:** A0 + A1 razem, A3a osobno, potem po jednym na etap; A5 jako jeden PR po próbie na `male_scav`.
 8. **Strzał w trakcie zwrotu (2026-11-29):** kończy obrót modelu od razu (A3a) — widoczna lufa w klatce strzału spełnia ten sam próg
    ≤ 1,5 px co w każdej innej sytuacji. Odrzucone: błysk z pozy nominalnej (błysk obok widocznej lufy) i „nie gorzej niż baza”.
-9. **Stalker (2026-11-29):** bez reakcji na trafienie — jest nieśmiertelny i celowo nie błyska.
+9. **Stalker (2026-11-29):** bez reakcji na trafienie — jest nieśmiertelny i celowo nie błyska. **Zmienione 2026-12-18**
+   (`STALKER_PLAN.md` D1 a, 1.7.897): reakcja oporu, nie bólu — słaba sprężyna trafienia, rany z mazią zasklepiają się na oczach,
+   pod ogniem napiera, w zatrzymaniu zasłania się i syczy. Nadal nie błyska.

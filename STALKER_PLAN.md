@@ -1,6 +1,6 @@
 # STALKER_PLAN — Stalker na poziomie gier AAA
 
-**Stan (2026-12-18): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
+**Stan (2026-12-18): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897); ST2–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
 na `main` 1.7.895 (`36ec18ba`). Materiał:
 - film studyjny;
 - 11 nagrań z kamery gry na z1_m3;
@@ -87,7 +87,7 @@ Cel: nic się nie zmienia w zachowaniu. Powstaje to, na czym stoją ST1–ST6.
 | # | Zmiana | Gdzie |
 |---|---|---|
 | ST0.1 | **Jawna maszyna stanów.** `enum St { DORMANT, LURK, HUNT, LISTEN, WINDUP, RECOVER, STAGGER, SMASH, CLIMB }` z `_enter` / `_exit` zastępuje mieszankę `_windup`, `_retreat_timer`, `_hesitate`, `_arrived`, `_listen` i `_smash`. Zachowanie 1:1. To nie porządek dla porządku (Gate 0 §5): na przejściach wiszą zapowiedzi ST1–ST3, a klient dziś widzi tylko `awake` i `winding` | `stalker.gd` |
-| ST0.2 | **Kontrakt widoku i sieci.** `view_info` i `_sync` dostają: `st`, `st_t`, rosnące liczniki `hit_seq`, `lit_seq`, `bait_seq`, `smash_seq` (odporne na zgubione paczki, jak `hit_seq` wrogów z ANIM_QUALITY A6), `hit_at` i `hit_from` (miejsce rany i strona strzelca), `look`, prawdziwe `grounded` i `climb`. Ok. 14 B więcej co 50 ms. Nowe pozy idą istniejącymi kanałami `motion_context` / `motion_action`, jak u Mimika i Wołka. Zrobione w 1.7.896: serwer liczy i wysyła wszystko; `hit_seq`, `hit_at` i `hit_from` wchodzą do `view_info` dopiero z ST1.1, a prawdziwe `grounded` z ST2c, bo czyta je ogólny kod widoku (`track_hits` odpaliłby klip trafienia, `grounded = false` pozę lotu) | `stalker.gd`, `enemy3d.gd`, `view3d.gd` |
+| ST0.2 | **Kontrakt widoku i sieci.** `view_info` i `_sync` dostają: `st`, `st_t`, rosnące liczniki `hit_seq`, `lit_seq`, `bait_seq`, `smash_seq` (odporne na zgubione paczki, jak `hit_seq` wrogów z ANIM_QUALITY A6), `hit_at` i `hit_from` (miejsce rany i strona strzelca), `look`, prawdziwe `grounded` i `climb`. Ok. 14 B więcej co 50 ms. Nowe pozy idą istniejącymi kanałami `motion_context` / `motion_action`, jak u Mimika i Wołka. Zrobione w 1.7.896: serwer liczy i wysyła wszystko; `hit_seq`, `hit_at` i `hit_from` wchodzą do `view_info` dopiero z ST1.1 (weszły w 1.7.897), a prawdziwe `grounded` z ST2c, bo czyta je ogólny kod widoku (`track_hits` odpaliłby klip trafienia, `grounded = false` pozę lotu) | `stalker.gd`, `enemy3d.gd`, `view3d.gd` |
 | ST0.3 | **Telemetria spotkań.** Do `swing_hit` / `swing_miss` dochodzą: odległość i prędkość celu na starcie zapowiedzi, czas pierwszego ruchu od Stalkera, odległość w kontakcie, czy cel był zajęty (interakcja, ratunek, przeładowanie, drezyna) i czy kucał. Nowe zdarzenia `stalker` (od etapu, który je wprowadza): `stagger`, `lit`, `emerge`, `withdraw`, `search`, `cower`. `fun_report.py --by-map` dostaje: zamachy na minutę czuwania, spotkania na próbę, zamachy w spotkaniu (mediana, maksimum), przerwę między spotkaniami, wycofania i przyczyny pudeł. Spotkanie to seria zamachów w ludzi z przerwami < 20 s. Pola w 1.7.896: `d0`, `v0` (prędkość celu w pierwszych 0,1 s), `react` (cel oddalił się o 2 px; −1 — wcale), `lunge`, `d1`, `busy`, `crouch`. Zegar epizodów i minut czuwania to `t` dziennika (`mission_end.time` pomija pauzy) | `stalker.gd`, `fun_report.py`, `tools/test_fun_lures.py` |
 | ST0.4 | **Przegląd w obrazie.** `tools/shot_stalker.gd` (z sondy raportu). Przypadki: `hunt`, `dodge`, `fire`, `light`, `wake`, `climb`, `bait`, `smash`, `lowceil`, `grate`, później `search` i `withdraw`. Opcja `--key` (lampa przeglądowa), dziennik każdej klatki, stykówki z `tools/stalker_sheet.py`. Uruchamiany w oknie, tylko z `override.cfg` QA. Plansze „przed” trafiają do `C:\deadair87\reports\stalker-plan\st0\` | `tools/` |
 | ST0.5 | **Drobne.** GDD §8.5 „zamach 1 HP” → serca wg trudności (§7.3); z §7.3 znika „3 formy zależnie od strefy” (D6). `_reveal` korzysta z wyniku sprawdzenia światła zamiast drugiego promienia latarki w każdej klatce | `GDD.md`, `stalker.gd` |
@@ -121,11 +121,12 @@ Zasady:
 - `test_enemy_motion.gd` (Stalker):
   - klipy `recoil`, naparcie i wabik są w wypieku `motion.tres`;
   - `_listen_w` < 0,05 w STAGGER;
-  - od 30% zapowiedzi dłonie są nad linią barków (jest od E5b), a biodra niżej niż w chodzie;
+  - od 30% do 68% zapowiedzi dłonie są nad linią barków (potem sięgają do wysokości celu, jak od E5b), a biodra niżej niż w chodzie;
   - światło oczu wynosi 0 poza zapowiedzią i kontaktem;
   - rana znika w 1,6 s.
 - `--stalkertest`: `hit_seq` rośnie o 1 na kulę, `lit_seq` przy przestawieniu na latarkę, `bait_seq` przy `baited`.
-- Sieć: klient gra reakcje z liczników (`test_enemy_motion_network.gd`).
+- Sieć: klient dostaje kulę i spowolnienie w kontrakcie widoku (`test_hunt_net.gd`). Reakcje grają z liczników `view_info`, więc
+  `test_enemy_motion.gd` sprawdza je na tym samym słowniku, a nie przez `test_enemy_motion_network.gd`.
 - `audio_audit.py` bez uwag, głośność jak pozostałe głosy Stalkera.
 
 **Odbiór:** plansze `fire`, `light`, `bait` i `hunt` przed i po. Ślepy test autora (A/B jak AUDIO_PLAN F5): zapowiedź, warkot tła,
@@ -133,6 +134,28 @@ Zasady:
 
 Koszt: średni (3–4 dni). Balans: czasy bez zmian. Lepsza czytelność może jeszcze obniżyć trafienia, dlatego ST3.2 stroi cios
 na podstawie telemetrii.
+
+**Zrobione w 1.7.897:**
+- Maź to nowy `Arsenal.Mat.GOO`, nie wariant `FLESH`: czarne krople `Vfx.goo` i `stalker_hit` przy każdej kuli, u wszystkich graczy
+  (`_hit_fx`). Dla doświadczenia broni (`combat.gd`) i hałasu ciosu wręcz liczy się jak ciało. Limit głosu `stalker_hit`: 3 naraz,
+  co najmniej 160 ms odstępu.
+- Rany: SPEC `wounds` z `heal` 1,3 s i kolorami mazi (`goo`). Rana ściąga brzeg do 45% promienia i znika. Kula w gojącą się ranę
+  otwiera ją od nowa.
+- Naparcie gra z prawdziwego spowolnienia: serwer wysyła je jako bit 9 `state_bits`, a `view_info` ma pole `slow`. Osłania twarz dłoń
+  bliżej kamery. Gdy strzelec jest za plecami, zostaje sama głowa w dół.
+- `stalker_lit` to osobny dźwięk, nie `stalker_hiss`, żeby w ślepym teście dało się odróżnić światło od zatrzymania.
+- Zapowiedź: dłonie nad barkami od ok. 28% do 68%, potem sięgnięcie do wysokości celu (jak od E5b). `stalker_windup` zastępuje warkot
+  z podniesioną wysokością. Świst `stalker_swipe` u klienta gra od razu z `_visual_attack`.
+- Światło oczu: SPEC `eye_light` (OmniLight3D bez cieni) rośnie z postępem zapowiedzi i gaśnie ok. 0,2 s po kontakcie.
+  - Zasięg 2,6 m zamiast „ok. 1 m” z tabeli: ciało ma 4,4 m, a uniesione dłonie są 1,6–1,9 m od oczu. Przy 1,1 m w ciemności widać było
+    samą twarz, bez rąk.
+  - Świeci tylko na ciało Stalkera i na graczy (dodatkowa warstwa `EYE_LIT_LAYER`), bez mgły wolumetrycznej. Dzięki temu na ścianie i we
+    mgle nie ma czerwonej aureoli, a graczowi w zasięgu czerwienieje hełm i ramiona.
+- U klienta `st`, `lit_seq`, `bait_seq`, `smash_seq` i `hit_seq` wynoszą −1 do pierwszej paczki `_sync`, więc model nie reaguje
+  na stan sprzed dołączenia.
+- Testy Wołka (bliźniaki „plant”) i Kapłana (tiki walki) w `test_enemy_motion.gd` nie zależą już od ziarna `IdleLife`, które
+  przesuwają nowe modele Stalkera w tym samym teście.
+- Ślepy test autora (≥ 9 z 10) — przy buildzie E6.
 
 ### ST2 · Istota w świecie (V1, L3, A2, A3, S1): trzy PR-y
 

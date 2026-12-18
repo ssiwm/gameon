@@ -182,11 +182,14 @@ func wolek_body() -> void:
 		e.call("hit", 1.0, Enemy.HIT_HEAVY)
 		check("wolek heavy hit in %s: no recovery step" % state, float(e.get("_hr_step_t")) < 0.0)
 		e.free()
-	# osiadanie klatki po kroku
+	# osiadanie klatki po kroku; bliźnięta z tym samym ziarnem spoczynku (bez niego ziarno szło z numeru egzemplarza, więc każdy nowy model
+	# we wcześniejszych testach zmieniał oddech obu i próg)
 	var pb: Node3D = Enemy.new()
+	pb.life_seed = 4242
 	root.add_child(pb)
 	pb.setup("wolek")
 	var pe: Node3D = Enemy.new()
+	pe.life_seed = 4242
 	root.add_child(pe)
 	pe.setup("wolek")
 	for f in 30:
@@ -963,6 +966,10 @@ func priest_look() -> void:
 	check("kaplan look: with lag, not snapped (first frame %.1f°)" % rad_to_deg(first), first < settled * 0.2)
 	var life: RefCounted = e.get("_life")
 	var tics := {}
+	var guard := 0
+	while String(life.get("tic")) != "" and guard < 600:       # tik rozpoczęty przed walką (np. drzemka) gra do końca — liczą się dopiero nowe
+		e.pose(dt, "idle", false, Color.WHITE)
+		guard += 1
 	for f in 60 * 40:
 		e.pose(dt, "idle", false, Color.WHITE)
 		if String(life.get("tic")) != "": tics[String(life.get("tic"))] = true
@@ -1162,6 +1169,159 @@ func stalker_listen() -> void:
 	check("stalker walks again: listening pose gone in 0.2 s (w=%.2f)" % float(e.get("_listen_w")), float(e.get("_listen_w")) == 0.0)
 	e.free()
 
+## ST1 (STALKER_PLAN.md): reakcje Stalkera z kontraktu widoku. Kula — słaba sprężyna i rana mazi (kolory mazi w shaderze), która zasklepia
+## się w `heal` s (przy 0,65 s mniejsza i słabsza, po 1,6 s nie ma jej wcale). Wejście w STAGGER — gest odrzutu (tułów w tył), nasłuch milknie
+## w 0,15 s, jeden odrzut na zatrzymanie. Światło (`lit_seq`) — szarpnięcie głowy i rozbłysk oczu, po 0,6 s spokój. Q (`bait_seq`) — gest
+## wabika. Naparcie pod ogniem (`slow`) — pełne w PRESS_IN, dłoń przy kamerze w górę, po ogniu wraca. Zapowiedź (ST1.5) — od 30% dłonie nad
+## barkami (do 68%: potem sięgają w dół do tułowia ofiary, `_authored_biped`) i biodra niżej niż w spoczynku do końca, światło oczu rośnie
+## z zapowiedzią i gaśnie po ciosie; poza zapowiedzią nie świeci. Stała widoku
+## STALKER_STAGGER = `stalker.gd` St.STAGGER; stan i liczniki −1 (klient przed pierwszą paczką) i pierwsze wartości nie dają reakcji.
+func stalker_react() -> void:
+	var consts: Dictionary = (load("res://scripts/stalker.gd") as Script).get_script_constant_map()
+	var st_enum: Dictionary = consts["St"]
+	check("stalker react: STALKER_STAGGER = stalker.gd St.STAGGER (%d / %d)" % [int(Enemy.STALKER_STAGGER), int(st_enum["STAGGER"])],
+		int(Enemy.STALKER_STAGGER) == int(st_enum["STAGGER"]))
+	var hunt := int(st_enum["HUNT"])
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	if not e.setup("stalker"):
+		check("stalker setup (react)", false)
+		e.free()
+		return
+	var b: Dictionary = e.get("_b")
+	var sk: Skeleton3D = e.get("_sk")
+	var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": -1, "lit_seq": -1, "bait_seq": -1,
+		"hit_seq": -1, "hit_at": Vector2(2.0, -32.0), "hit_from": 1, "slow": false, "look": Vector3.ZERO}
+	_st_step(e, info, 10)
+	info.merge({"st": hunt, "lit_seq": 4, "bait_seq": 2, "hit_seq": 7}, true)
+	_st_step(e, info, 30)
+	check("stalker react: first values are a baseline (recoils %d, light %d, bait %d, hits %d)" % [int(e.get("recoils")), int(e.get("lit_jerks")),
+		int(e.get("bait_flinches")), int(e.get("hit_reacts"))],
+		int(e.get("recoils")) == 0 and int(e.get("lit_jerks")) == 0 and int(e.get("bait_flinches")) == 0 and int(e.get("hit_reacts")) == 0)
+	# kula: sprężyna i rana mazi, która się zasklepia
+	var mats: Array = e.get("_mats")
+	var bruise: Variant = (mats[0] as ShaderMaterial).get_shader_parameter("wound_bruise")
+	check("stalker goo: wound colours in the shader (bruise %s)" % str(bruise), bruise is Vector3 and (bruise as Vector3).is_equal_approx(Enemy.GOO_BRUISE))
+	info["hit_seq"] = 8
+	_st_step(e, info, 1)
+	var wl: Array = e.get("_wounds")
+	check("stalker hit: one spring reaction and one goo wound (%d, %d)" % [int(e.get("hit_reacts")), wl.size()],
+		int(e.get("hit_reacts")) == 1 and wl.size() == 1 and (e.get("_hr_v") as Vector4) != Vector4.ZERO)
+	var full: Vector4 = (e.get("_wound_full") as Array)[0] if wl.size() == 1 else Vector4.ZERO
+	_st_step(e, info, 38)
+	wl = e.get("_wounds")
+	var half: Vector4 = wl[0] if wl.size() == 1 else Vector4.ZERO
+	check("stalker goo: wound closing at 0.65 s (r %.4f < %.4f, strength %.2f < %.2f)" % [half.z, full.z, half.w, full.w],
+		wl.size() == 1 and half.z < full.z * 0.95 and half.z >= full.z * Enemy.WOUND_SHRINK - 0.0001 and half.w < full.w * 0.8)
+	_st_step(e, info, 58)
+	check("stalker goo: healed in 1.6 s (%d left, shader n=%d)" % [(e.get("_wounds") as Array).size(), int((mats[0] as ShaderMaterial).get_shader_parameter("wound_n"))],
+		(e.get("_wounds") as Array).is_empty() and int((mats[0] as ShaderMaterial).get_shader_parameter("wound_n")) == 0)
+	# wejście w STAGGER: odrzut, nasłuch milknie
+	_st_step(e, info, 70)
+	var lw0 := float(e.get("_listen_w"))
+	var head0 := (e.call("_gp", b["Head"]) as Transform3D).origin
+	info["st"] = int(Enemy.STALKER_STAGGER)
+	_st_step(e, info, 1)
+	check("stalker stagger: recoil gesture (%s / %s)" % [String(e.get("_clip")), String(e.get("_motion_name"))],
+		int(e.get("recoils")) == 1 and String(e.get("_clip")) == "attack" and String(e.get("_motion_name")) == "recoil")
+	_st_step(e, info, 6)
+	var head1 := (e.call("_gp", b["Head"]) as Transform3D).origin
+	check("stalker stagger: torso thrown back (head x %.3f -> %.3f m)" % [head0.x, head1.x], head1.x < head0.x - 0.03)
+	_st_step(e, info, 2)
+	check("stalker stagger: listening stops in 0.15 s (%.2f -> %.2f)" % [lw0, float(e.get("_listen_w"))], lw0 > 0.9 and float(e.get("_listen_w")) < 0.05)
+	_st_step(e, info, 40)
+	info["st"] = hunt
+	_st_step(e, info, 20)
+	check("stalker stagger: gesture ends (clip '%s'), one recoil per stagger (%d)" % [String(e.get("_clip")), int(e.get("recoils"))],
+		String(e.get("_clip")) == "" and int(e.get("recoils")) == 1)
+	# światło: szarpnięcie głowy i rozbłysk oczu
+	var hq0 := (e.call("_gp", b["Head"]) as Transform3D).basis.get_rotation_quaternion()
+	info.merge({"lit_seq": 5, "look": Vector3(-80.0, -10.0, 1.0)}, true)
+	_st_step(e, info, 6)
+	var hq1 := (e.call("_gp", b["Head"]) as Transform3D).basis.get_rotation_quaternion()
+	check("stalker light: head jerks toward the light (%.1f° > 8)" % rad_to_deg(hq0.angle_to(hq1)), int(e.get("lit_jerks")) == 1 and rad_to_deg(hq0.angle_to(hq1)) > 8.0)
+	check("stalker light: eyes flash (%.2f)" % float(e.call("_eye_flash")), float(e.call("_eye_flash")) > 0.99)
+	_st_step(e, info, 30)
+	check("stalker light: calm after 0.6 s (jerk %.2f, flash %.2f)" % [float(e.call("_lit_jerk")), float(e.call("_eye_flash"))],
+		float(e.call("_lit_jerk")) == 0.0 and float(e.call("_eye_flash")) == 0.0)
+	# Q: gest wabika
+	info["bait_seq"] = 3
+	_st_step(e, info, 1)
+	check("stalker bait: flinch gesture (%s)" % String(e.get("_motion_name")),
+		int(e.get("bait_flinches")) == 1 and String(e.get("_clip")) == "attack" and String(e.get("_motion_name")) == "bait")
+	_st_step(e, info, 50)
+	# naparcie pod ogniem
+	var hand0 := (e.call("_gp", b["RightHand"]) as Transform3D).origin
+	info["slow"] = true
+	_st_step(e, info, 18)
+	var hand1 := (e.call("_gp", b["RightHand"]) as Transform3D).origin
+	check("stalker press: full in %.2f s (w=%.2f)" % [Enemy.PRESS_IN, float(e.get("_press_w"))], float(e.get("_press_w")) >= 0.999)
+	check("stalker press: near hand guards the face (%.3f -> %.3f m)" % [hand0.y, hand1.y], hand1.y > hand0.y + 0.15)
+	info["slow"] = false
+	_st_step(e, info, 15)
+	check("stalker press: off when the fire stops (w=%.2f)" % float(e.get("_press_w")), float(e.get("_press_w")) <= 0.001)
+	# zapowiedź: dłonie nad barkami, biodra niżej, światło oczu
+	var lamp: OmniLight3D = e.get("_eye_light")
+	check("stalker eye light: dark outside the windup (w=%.2f, light %s)" % [float(e.get("_lamp_w")), str(lamp != null)], lamp != null and float(e.get("_lamp_w")) == 0.0 and not lamp.visible)
+	var hips_rest := sk.get_bone_global_rest(b["Hips"]).origin.y
+	var dur := 0.55
+	var frames := 0
+	var hip_frames := 0
+	var hands_ok := 0
+	var hips_ok := 0
+	var lamp_85 := -1.0
+	var hand_k := -1.0
+	var head_k := -1.0
+	for f in 33:
+		var rem := dur - float(f) / 60.0
+		info.merge({"winding": true, "windup_remaining": rem, "windup_duration": dur, "st": int(st_enum["WINDUP"])}, true)
+		_st_step(e, info, 1, "windup")
+		var prog := 1.0 - rem / dur
+		if prog >= 0.30:
+			hip_frames += 1
+			hips_ok += int((e.call("_gp", b["Hips"]) as Transform3D).origin.y < hips_rest - 0.03)
+		if prog >= 0.30 and prog < 0.68:
+			frames += 1
+			var up_r := (e.call("_gp", b["RightHand"]) as Transform3D).origin.y > (e.call("_gp", b["RightArm"]) as Transform3D).origin.y
+			var up_l := (e.call("_gp", b["LeftHand"]) as Transform3D).origin.y > (e.call("_gp", b["LeftArm"]) as Transform3D).origin.y
+			hands_ok += int(up_r and up_l)
+		if prog >= 0.85 and lamp_85 < 0.0:
+			lamp_85 = float(e.get("_lamp_w"))
+		if prog >= 0.5 and hand_k < 0.0:                             # szczyt uniesienia: światło oczu ma sięgać obu dłoni (1,6–1,9 m od oczu)
+			var at_bone := func(n: String) -> Vector3: return sk.global_transform * (e.call("_gp", b[n]) as Transform3D).origin
+			hand_k = minf(_omni_k(lamp, at_bone.call("RightHand")), _omni_k(lamp, at_bone.call("LeftHand")))
+			head_k = _omni_k(lamp, at_bone.call("Head"))
+	check("stalker windup: hands above the shoulders at 30-68%% (%d / %d frames)" % [hands_ok, frames], frames > 0 and hands_ok == frames)
+	check("stalker windup: crouched hips from 30%% (%d / %d frames)" % [hips_ok, hip_frames], hip_frames > 0 and hips_ok == hip_frames)
+	check("stalker eye light: grows with the windup (w=%.2f at 85%%)" % lamp_85, lamp_85 > 0.8)
+	check("stalker eye light: reaches both raised hands, the face stays brightest (hand %.2f, head %.2f)" % [hand_k, head_k],
+		hand_k > 0.10 and head_k > hand_k * 2.0)
+	e.eye_light_layers(1, 2)                                          # jak view3d.gd po `_set_layer`: warstwa świata i graczy
+	var own := true
+	for mi in (e.get("_model") as Node).find_children("*", "MeshInstance3D", true, false):
+		own = own and (mi as MeshInstance3D).layers & Enemy.EYE_LIT_LAYER != 0
+	check("stalker eye light: lights the body and players, not the wall or the fog (mask %d, layers %d, fog %.1f)" % [lamp.light_cull_mask, lamp.layers,
+		lamp.light_volumetric_fog_energy], own and lamp.light_cull_mask == (Enemy.EYE_LIT_LAYER | 2) and lamp.layers == 3 and lamp.light_volumetric_fog_energy == 0.0)
+	info.merge({"winding": false, "windup_remaining": 0.0, "st": int(st_enum["RECOVER"])}, true)
+	e.trigger("attack", "grab")
+	_st_step(e, info, 18)
+	check("stalker eye light: off 0.3 s after the strike (w=%.2f, visible %s)" % [float(e.get("_lamp_w")), str(lamp.visible)],
+		float(e.get("_lamp_w")) == 0.0 and not lamp.visible)
+	e.free()
+
+## Natężenie światła omni w punkcie, bez energii (wzór Forward+: okno (1 − (d/zasięg)^4)^2 i spadek d^−`omni_attenuation`).
+func _omni_k(l: OmniLight3D, p: Vector3) -> float:
+	var d := l.global_position.distance_to(p)
+	var w := maxf(1.0 - pow(d / l.omni_range, 4.0), 0.0)
+	return w * w * pow(maxf(d, 0.0001), -l.omni_attenuation)
+
+## Klatki 60 kl./s widoku Stalkera z kontraktem `info` (jak view3d.gd: kontekst, trafienia, poza).
+func _st_step(e: Node3D, info: Dictionary, n: int, anim := "idle") -> void:
+	for f in n:
+		e.motion_context(info)
+		e.track_hits(info)
+		e.pose(1.0 / 60.0, anim, false, Color.WHITE)
+
 func landing(e: Node3D, kind: String) -> void:
 	if Enemy.SPEC[kind].has("deform"): return
 	for vy in [-250.0, 0.0, 250.0]:
@@ -1292,7 +1452,8 @@ func _burrow_hit_check(e: Node3D, sk: Skeleton3D) -> void:
 	check("lupacz hit: curled ball no reaction", (e.get("_hr_x") as Vector4) == Vector4.ZERO and (e.get("_hr_v") as Vector4) == Vector4.ZERO)
 	e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 
-## Reakcja na trafienie (ANIM_QUALITY_PLAN.md A6): licznik z kontraktu widoku, sprężyna dwunożnych, Stalker bez reakcji.
+## Reakcja na trafienie (ANIM_QUALITY_PLAN.md A6): licznik z kontraktu widoku, sprężyna dwunożnych; Stalker od ST1 też (słaba, `hit_amp` 0,45,
+## reszta jego reakcji: `stalker_react`).
 func hit_react() -> void:
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()
@@ -1340,15 +1501,6 @@ func hit_react() -> void:
 		check(kind + " hit: second hit in one flash adds, %.2f > %.2f" % [two, one], two > one * 1.3)
 		check(kind + " hit: from behind leans forward, peak=" + str(back), back < -3.0)
 		check(kind + " hit: half strength in windup, %.2f vs %.2f" % [wind, one], absf(wind) < absf(one) * 0.6)
-	# Stalker: nieśmiertelny, bez błysku i bez `hit_seq` — żadnej reakcji, także wywołanej wprost.
-	var st: Node3D = Enemy.new()
-	root.add_child(st)
-	st.setup("stalker")
-	for f in 5: st.pose(1.0 / 60.0, "idle", false, Color.WHITE)
-	var n: int = st.track_hits({"kind": "stalker", "alive": true, "flash": false})
-	st.call("hit", 1.0)
-	st.pose(1.0 / 60.0, "idle", false, Color.WHITE)
-	check("stalker hit: no reaction", n == 0 and int(st.get("hit_reacts")) == 0 and (st.get("_hr_x") as Vector4) == Vector4.ZERO and String(st.get("_clip")) == "")
 	# Rodzaje bez licznika (Żyła, Pijawka, gniazdo): reakcja na początek błysku, raz na błysk.
 	var v: Node3D = Enemy.new()
 	root.add_child(v)
@@ -1356,7 +1508,6 @@ func hit_react() -> void:
 	var a: int = v.track_hits({"alive": true, "flash": true})
 	var b: int = v.track_hits({"alive": true, "flash": true})
 	check("flash fallback: one reaction per flash", a == 1 and b == 0 and String(v.get("_clip")) == "hit")
-	st.free()
 	v.free()
 
 ## D1–D7. Nie wystarczy poprawny pierwszy krok i brak penetracji skóry.
@@ -2580,6 +2731,7 @@ func _process(_dt: float) -> bool:
 	for kind in ["wolek", "rzeznik", "kaplan", "slepiec"]:
 		heft_lean(kind)
 	stalker_listen()
+	stalker_react()
 	polish_audits()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()
