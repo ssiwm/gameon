@@ -1766,7 +1766,7 @@ func _server_melee(origin: Vector2, dir: Vector2, w: int, shooter: int, e: float
 		var res := Combat.apply(t, info)
 		Combat.report(info, res)
 		hit_any = hit_any or bool(res["hit"])
-		if bool(res["hit"]) and t.is_in_group("enemies") and not bool(res.get("silent", false)) and int(res.get("mat", 0)) == Arsenal.Mat.FLESH \
+		if bool(res["hit"]) and t.is_in_group("enemies") and not bool(res.get("silent", false)) and int(res.get("mat", 0)) in [Arsenal.Mat.FLESH, Arsenal.Mat.GOO] \
 				and loud_at == Vector2.INF:
 			loud_at = c
 	if d.hit_noise > 0.0 and loud_at != Vector2.INF:

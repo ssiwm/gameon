@@ -126,7 +126,85 @@ def build_stalker() -> None:
         x = d.lp(x, 1800.0, order=4)
         x = d.reverb(x, ir("cave"), wet=.7, keep_len=False)
         finalize("amb_far_cry_%d" % (i + 1), x, lufs=-26.0, fade_out_ms=400)
+    _stalker_events()
     bake_hybrid.stalker()                                   # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
+
+
+def _stalker_events() -> None:
+    """Dźwięki zdarzeń Stalkera (STALKER_PLAN.md ST1.4) — wersja syntetyczna (publiczna); z nagrań: bake_hybrid.stalker()."""
+    # Trafienie (Mat.GOO, Vfx.hit): mokre, głuche plaśnięcie w gęstą maź — niskie uderzenie, mlaśnięcie szumu z opadającym pasmem
+    # i lepki ogon. Nie krew: krótsze i ciemniejsze niż impact_flesh.
+    for i in range(3):
+        r = Rng(0xC500 + i * 3301)
+        th = thump(.16, vary(r, 92, .1), 38, .03, .05) * 1.1
+        sq = d.sweep(d.colored(ms(220), r, .9), "bp", d.glide_exp(vary(r, 1500, .12), 260, ms(220), .04), 2.2) * d.env_perc(ms(220), .002, .06)
+        goo = d.sweep(d.colored(ms(300), r, 1.2), "bp", d.glide_exp(700, 180, ms(300), .12), 3.0) * d.env_pts(ms(300), [(0, 0), (.02, 1), (.3, 0)])
+        tk = tick(r, vary(r, 1900, .15), 1.2, 30, .006) * .35
+        x = d.mix([(th, 1.0), (sq, .85, .003), (goo, .45, .05), (tk, 1.0)], ms(380))
+        x = d.saturate(d.reverb(x, ir("close"), wet=.12), 1.7)
+        finalize("stalker_hit_%d" % (i + 1), d.filt(x, "hp", 30.0, order=2), lufs=-15.0)
+
+    # Syk po kuli (wejście w STAGGER): ostre wypuszczenie powietrza przez zęby, opadające pasmo i krtaniowy charkot pod spodem — gniew,
+    # nie ból. Dłuższy i niższy niż syk na światło.
+    for i in range(2):
+        r = Rng(0xC600 + i * 2777)
+        n = ms(820)
+        air = d.sweep(d.colored(n, r, .3), "bp", d.env_pts(n, [(0, 2600 + 300 * i), (.12, 3400), (.82, 1500)]), 1.4)
+        air = air * d.env_pts(n, [(0, 0), (.015, 1), (.25, .8), (.82, 0)])
+        f0 = d.env_pts(n, [(0, 62 + 6 * i), (.3, 54), (.82, 44)])
+        fry = vowel(glottal(n, f0, r, jitter=.06, shimmer=.5, breath=.1), "gutt", bw=6.0) * d.env_pts(n, [(0, 0), (.04, 1), (.35, .6), (.82, 0)])
+        x = d.saturate(d.mix([(air, 1.0), (fry, .55, .01)], n), 2.2)
+        finalize("stalker_hiss_%d" % (i + 1), d.reverb(x, ir("room"), wet=.12), lufs=-15.0, fade_out_ms=120)
+
+    # Światło przestawiło mu cel (`lit_seq`): krótki, jasny, ostry wdech przez zęby z kliknięciem i metalicznym połyskiem jak pisk
+    # w krzyku — bez charkotu, żeby ślepy test ST1 odróżniał światło od kuli.
+    for i in range(2):
+        r = Rng(0xC700 + i * 1913)
+        inh = d.sweep(d.colored(ms(140), r, .6), "bp", d.glide_exp(1800, 3600, ms(140), .05), 2.0) * d.env_pts(ms(140), [(0, 0), (.12, 1), (.14, 0)])
+        clk = tick(r, 3800, 1.5, 12, .002)
+        hs = d.filt(d.white(ms(300), r), "bp", 5200 + 500 * i, 1.6) * d.env_pts(ms(300), [(0, 0), (.006, 1), (.08, .7), (.3, 0)])
+        gl = ring(r, [2310 + 90 * i, 3120, 4480], [.18, .12, .08], dur=.3) * .25
+        x = d.mix([(inh, .5), (clk, .8, .135), (hs, 1.0, .14), (gl, 1.0, .145)], ms(460))
+        finalize("stalker_lit_%d" % (i + 1), d.saturate(x, 1.6), lufs=-16.0)
+
+    # Q przerwało zapowiedź (`bait_seq`): zduszony pisk „przez eter” — głos w górę i w dół z modulacją kołową (zgrzyt radia), kruszeniem
+    # bitów i urywanym szumem strojenia.
+    for i in range(2):
+        r = Rng(0xC900 + i * 2111)
+        n = ms(820)
+        t = np.arange(n) / SR
+        contour = d.env_pts(n, [(0, 380 + 40 * i), (.07, 980 - 60 * i), (.3, 720), (.82, 300)])
+        voice = vowel(glottal(n, contour * (1 + .04 * np.sin(TAU * 9.0 * t)), r, jitter=.03, breath=.25), "e", bw=7.0)
+        voice = voice * d.env_pts(n, [(0, 0), (.01, 1), (.4, .7), (.82, 0)])
+        rm = voice * (0.55 + 0.45 * np.sin(TAU * (63.0 + 11.0 * i) * t))
+        crushed = d.bitcrush(rm / (d.peak(rm) + 1e-9), bits=6, hold=3)
+        chop = d.lp((np.sin(TAU * 17.0 * t) > -0.2).astype(float), 200.0)
+        stat = d.filt(d.white(n, r), "bp", 2100.0, 0.9) * chop * d.env_pts(n, [(0, 1), (.5, .6), (.82, 0)])
+        finalize("stalker_bait_%d" % (i + 1), d.saturate(d.mix([(crushed, 1.0), (stat, .35)], n), 2.0), lufs=-14.0, fade_out_ms=100)
+
+    # Zapowiedź ciosu (do 1.7.896 warkot o 15% wyżej — nie do odróżnienia od zwykłego warczenia): ostry wdech, dwa trzaski stawów
+    # i narastający charkot urwany tuż przed ciosem — sygnał „odskocz” czytelny bez obrazu. Trzy warianty.
+    for i in range(3):
+        r = Rng(0xCA00 + i * 3907)
+        inh = d.sweep(d.colored(ms(300), r, .5), "bp", d.glide_exp(900, 2600 + 200 * i, ms(300), .15), 1.8) * d.env_pts(ms(300), [(0, 0), (.25, 1), (.3, 0)])
+        cr1 = tick(r, vary(r, 2400, .2), 2.0, 20, .004) + tick(r, vary(r, 900, .2), 1.5, 20, .008) * .6
+        cr2 = tick(r, vary(r, 2900, .2), 2.0, 18, .003) + tick(r, vary(r, 1100, .2), 1.5, 18, .007) * .6
+        f0 = d.env_pts(ms(400), [(0, 48 + 3 * i), (.3, 74 + 4 * i), (.4, 66)])
+        snarl = vowel(glottal(ms(400), f0, r, jitter=.05, shimmer=.45, breath=.15), "gutt", bw=6.0)
+        snarl = snarl * d.env_pts(ms(400), [(0, 0), (.05, .5), (.32, 1), (.4, 0)])
+        x = d.mix([(inh, .8), (cr1, .9, .06 + .02 * i), (cr2, .8, .17 + .015 * i), (snarl, 1.0, .22)], ms(640))
+        finalize("stalker_windup_%d" % (i + 1), d.reverb(d.saturate(x, 2.4), ir("room"), wet=.15), lufs=-13.0, fade_out_ms=60)
+
+    # Cios (`attack_seq`): ciężki świst ramienia (pasmo w górę i w dół), grzechot pazurów i krótki wydech wysiłku.
+    for i in range(2):
+        r = Rng(0xCB00 + i * 1621)
+        n = ms(460)
+        wh = d.sweep(d.colored(n, r, .7), "bp", d.env_pts(n, [(0, 300), (.13, 1700 + 200 * i), (.3, 700), (.46, 300)]), 1.3)
+        wh = wh * d.env_pts(n, [(0, 0), (.11, 1), (.18, .7), (.46, 0)])
+        clicks = [(tick(r, vary(r, 3300, .2), 2.5, 14, .002), .55, .10 + .012 * j + .004 * i) for j in range(3)]
+        g = ms(220)
+        grunt = vowel(glottal(g, d.env_pts(g, [(0, 70), (.22, 52)]), r, jitter=.05, breath=.3), "gutt") * d.env_pts(g, [(0, 0), (.02, 1), (.22, 0)])
+        finalize("stalker_swipe_%d" % (i + 1), d.saturate(d.mix([(wh, 1.0), (grunt, .4, .02)] + clicks, n), 1.5), lufs=-15.0)
 
 # ============================================================ WROGOWIE
 

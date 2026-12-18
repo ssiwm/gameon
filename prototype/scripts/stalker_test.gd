@@ -14,6 +14,8 @@ extends Node
 ## 8. Stan i liczniki (STALKER_PLAN.md ST0): przez cały test stan zgadza się z ruchem w każdej klatce (stoi w zapowiedzi, zatrzymaniu,
 ##    cofnięciu i nasłuchu; w polowaniu, czatowaniu i wspinaczce nie szybciej niż pozwala stan), `hit_seq` rośnie o 1 na kulę,
 ##    `bait_seq` z każdym przerwaniem, `lit_seq` raz na oświetlenie (miganie snopem w LIT_GAP s się nie liczy).
+## 9. Kontrakt widoku pod ogniem (ST1): kula zwraca materiał mazi (`Arsenal.Mat.GOO`), `view_info` ma `hit_seq` / `hit_at` / `hit_from`
+##    i `slow` (bit 9 `state_bits`) — spowolnienie trwa HIT_SLOW_TIME s po ostatniej kuli, potem znika z kontraktu i z bitów.
 ##
 ## Mapa 1.3 (ma Stalkera, długi pas wody i błoto). Zwykli wrogowie i gniazda są usuwani, bot i Dyrektor grozy stoją —
 ## każdy obcy hałas zmieniłby cel Stalkera. Wynik: linie [STALKER-TEST] i kod wyjścia (0 = OK) — nadaje się do CI.
@@ -258,7 +260,9 @@ func _measure_fire(ground: Dictionary) -> void:
 		if t >= float(st["next"]):
 			st["next"] = float(st["next"]) + HIT_EVERY
 			st["hits"] = int(st["hits"]) + 1
-			stalker.take_hit({"amount": 11.0, "pos": stalker.global_position + Vector2(0, -30), "dir": Vector2.LEFT, "w": 2, "shooter": 1})
+			var res: Dictionary = stalker.take_hit({"amount": 11.0, "pos": stalker.global_position + Vector2(0, -30), "dir": Vector2.LEFT, "w": 2, "shooter": 1})
+			if not st.has("mat"):
+				st["mat"] = int(res.get("mat", -1))
 			NoiseMgr.add_noise(HIT_NOISE, p0)
 		if stalker.winding and not bool(st["was"]):
 			st["windups"] = int(st["windups"]) + 1
@@ -270,6 +274,14 @@ func _measure_fire(ground: Dictionary) -> void:
 	check("hit_seq rośnie o 1 na kulę (%d kul, +%d), ostatnia: %s px od stóp, ze strony %+d" % [int(st["hits"]), int(stalker.hit_seq) - seq0,
 		str(stalker.hit_at), int(stalker.hit_from)], int(stalker.hit_seq) - seq0 == int(st["hits"]) and int(stalker.hit_from) == 1 \
 		and is_equal_approx(float(stalker.hit_at.y), -30.0))
+	var vi: Dictionary = stalker.view_info()
+	check("kontrakt widoku pod ogniem (ST1): slow %s, bit 9 %s, hit_seq %s = %d, maź %s" % [str(vi.get("slow")), str(stalker.state_bits() & 512 != 0),
+		str(vi.get("hit_seq")), int(stalker.hit_seq), str(int(st.get("mat", -1)) == Arsenal.Mat.GOO)],
+		bool(vi.get("slow", false)) and stalker.state_bits() & 512 != 0 and int(vi.get("hit_seq", -1)) == int(stalker.hit_seq) and vi.has("hit_at") \
+		and vi.has("hit_from") and int(st.get("mat", -1)) == Arsenal.Mat.GOO)
+	await _frames(Stalker.HIT_SLOW_TIME + 0.1)
+	check("spowolnienie znika %.1f s po ostatniej kuli (slow %s, bit 9 %s)" % [Stalker.HIT_SLOW_TIME, str(stalker.view_info().get("slow")), str(stalker.state_bits() & 512 != 0)],
+		not bool(stalker.view_info().get("slow", true)) and stalker.state_bits() & 512 == 0)
 	_sleep()
 	await _frames(0.2)
 

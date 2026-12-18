@@ -179,7 +179,15 @@ const SPEC := {
 	# w zamachu. Kapsuły tułowia (`spring_caps`, promień = skóra pleców + 0,005 m) i nóg (`skirt.legs`) — włosy nie wchodzą w plecy w garbie.
 	# Sprężyny liczą w świecie, więc opór działa jak wiatr przy stałej prędkości: przy sztywności 1,5 włosy w pościgu (88 px/s) odginały się
 	# o 40° (60 kl./s) — sztywność 6 / opór 0,4 daje ok. 24°, przepaska 8 / 0,3 ok. 23° (test_enemy_springs.gd).
+	# Zapowiedzi (STALKER_PLAN.md ST1, decyzja D1 a): rany `wounds` z czarnej mazi zasklepiają się w `heal` s, każda kula to słaby odrzut sprężyny
+	# (`hit_amp` 0,45 — masa, nie ból), `react` — odrzut, wabik, światło i naparcie z liczników kontraktu (`_react_info`), `eye_light` —
+	# czerwone światło oczu w zapowiedzi, rośnie razem z nią: przed twarzą i bliżej kamery (`at` m: w przód, w górę, ku kamerze), zasięg 2,6 m
+	# obejmuje uniesione dłonie (1,6–1,9 m od oczu, ciało ma 4,4 m), a łagodny spadek `atten` trzyma twarz najjaśniejszą. Świeci tylko na
+	# Stalkera i graczy (`eye_light_layers`): graczowi w zasięgu czerwienieje hełm i ramiona, a ściana zostaje ciemna. `fog` 0: mgła
+	# wolumetryczna nie zna masek warstw i rysowała czerwoną aureolę obok twarzy, przy nogach gracza (do 1.7.896 wyglądała jak interfejs).
 	"stalker": {"ao_strength": 0.6, "body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
+		"wounds": {"r": 0.04, "heal": 1.3, "goo": true, "drip": [0.9, 1.8, 1.3]}, "hit_amp": 0.45, "react": true,
+		"eye_light": {"range": 2.6, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.15, 0.15, 0.35]},
 		"springs": [["hair_1_1", "hair_1_3", 6.0, 0.4, 0.6, 0.25], ["hair_2_1", "hair_2_3", 6.0, 0.4, 0.6, 0.25], ["hair_3_1", "hair_3_3", 6.0, 0.4, 0.6, 0.25]],
 		"skirt": {"name": "cloth", "count": 6, "spring": [8.0, 0.3, 0.5, 0.1], "legs": [0.05, 0.045]},
 		"spring_caps": [["Hips", "Spine1", 0.095], ["Spine1", "Neck", 0.095]],
@@ -958,6 +966,8 @@ func motion_context(info: Dictionary) -> void:
 		_surf = info.get("surf", Vector2.ZERO)
 		_strike = info.get("strike", Vector2.ZERO)
 		_strike_gap = float(info.get("clash_gap", INF))
+	if _spec.has("react"):
+		_react_info(info)
 	_vein_face = float(info.get("face", 0.0))
 	_eye_a = clampf(float(info.get("eye_a", 1.0)), 0.0, 1.0)
 	_drag_to = float(info.get("drag_to", 0.0))
@@ -1495,6 +1505,8 @@ var _carry_gun: Node3D                       ## SPEC `carry`: broń w dłoniach 
 var _eye_light: OmniLight3D                  ## SPEC `eye_lamp`: ciepłe światło z pyska w zapowiedzi ciosu
 const EYE_LIGHT_RANGE := 2.6                 ## m: pysk, ręce i grunt pod Wołkiem
 const EYE_LIGHT_ENERGY := 2.2
+const EYE_LIGHT_OFF := 5.0                   ## 1/s: gaśnięcie światła oczu po kontakcie (SPEC `eye_light`, ok. 0,2 s)
+const EYE_LIT_LAYER := 2048                  ## dodatkowa warstwa siatek Stalkera: świeci na nie tylko światło jego oczu (`eye_light_layers`)
 const EYE_FADE_POWER := 6.0                ## moc emisji oczu Stalkera przy `eye_a` = 1 (zapowiedź); dalej 0,18 / 0,06 tej mocy
 const BODY_HIDE_A := 0.004                 ## `mod.a`, poniżej którego przezroczyste ciało (Stalker) jest ukryte zamiast rysowane
 const FLARE_LEAD := 0.25                     ## s przed ciosem: narasta obwódka (SPEC `flare`)
@@ -1509,6 +1521,38 @@ const LISTEN_ROLL := 20.0                    ## °: przechył głowy ku barkowi
 const LISTEN_PITCH := 7.0                    ## °: głowa w przód przy przechyle (ucho ku źródłu)
 const LISTEN_TREMBLE := 0.06                 ## rad: drżenie członów pazurów (ok. 3,5 Hz, każdy palec we własnej fazie)
 var _listen_w := 0.0                         ## 0..1 waga pozy nasłuchu Stalkera (test_enemy_motion.gd `stalker_listen`)
+## Reakcje Stalkera (STALKER_PLAN.md ST1, SPEC `react`; decyzja D1 a — opór, nie ból). Zdarzenia z rosnących liczników kontraktu widoku (ST0.2):
+## każdy peer gra je u siebie, a pierwszą wartość (nowy model, dołączający klient) przyjmuje bez reakcji, jak `hit_seq`.
+## - `st` wchodzi w STAGGER → gest `recoil` (0,7 s; GESTURES — bez obwódki), poza nasłuchu gaśnie;
+## - `bait_seq` +1 → gest `bait` (dłonie do skroni, ok. 0,47 s);
+## - `lit_seq` +1 → szarpnięcie głowy ku źródłu światła (`look`) i odchylenie, oczy na pełnej jasności przez LIT_FLASH s;
+## - `slow` (spowolnienie po kuli, 1,2 s) → poza naparcia `_press_w`: głowa w dół, przedramię przed twarzą, tułów w przód.
+## W zapowiedzi i w ciosie reakcje działają najwyżej z połową siły (HIT_WINDUP_K), a gest oddaje miejsce zapowiedzi: nic jej nie zasłania.
+## Trafienia (`hit_seq`) to zwykła sprężyna HIT_SPRING_KINDS ze słabym `hit_amp` i rany SPEC `wounds`, które się zasklepiają (`heal`).
+const STALKER_STAGGER := 6                   ## stalker.gd St.STAGGER (test_enemy_motion.gd sprawdza zgodność)
+const LIT_JERK_T := 0.4                      ## s szarpnięcia na światło
+const LIT_FLASH := 0.4                       ## s oczu na pełnej jasności po przestawieniu celu na świecącego
+const PRESS_IN := 0.18                       ## s wejścia i wyjścia pozy naparcia
+const PRESS_GUARD := Vector3(0.40, 1.50, 0.16)   ## ułamki wysokości bioder: przedramię przed twarzą (barki 1,37 H, oczy ok. 1,57 H)
+const PRESS_LEAN := 6.0                      ## °: tułów w przód pod ogniem
+const PRESS_HEAD := 16.0                     ## °: głowa w dół (broda do piersi)
+const LIT_LEAN := 9.0                        ## °: odchylenie od światła w szczycie szarpnięcia
+const LIT_PITCH_MAX := 35.0                  ## °: najwięcej, o ile głowa celuje w źródło w pionie
+const LIT_BACK_YAW := 55.0                   ## °: źródło za plecami — głowa przez bark ku kamerze
+const RECOIL_SHRUG := 0.30                   ## rad: barki w górę w odrzucie
+var _st_seen := -1
+var _lit_seen := -1
+var _bait_seen := -1
+var _st_now := -1
+var _lit_t := INF                            ## s od szarpnięcia na światło
+var _lit_dir := Vector2.ZERO                 ## px od stóp do źródła światła (`look` z serwera)
+var _press_on := false
+var _press_w := 0.0
+var _press_side := 1.0                       ## strzelec względem twarzy: +1 z przodu, −1 z tyłu (`hit_from`)
+var _heals := false                          ## SPEC `wounds.heal` > 0: rany się zasklepiają
+var lit_jerks := 0                           ## reakcje w obrazie (testy): światło, zatrzymanie, wabik
+var recoils := 0
+var bait_flinches := 0
 var _flare := 0.0                            ## bieżąca siła obwódki (testy, zrzuty)
 ## Przemiana Mimika po demaskacji (MIMIC_PLAN.md M7, SPEC `morph`): czas od demaskacji z symulacji (`since_reveal`) → waga przemiany.
 ## Przedramiona wydłużają się (skala kości), głowa skręca się za daleko w szarpnięciu, plecak spada i zostaje na ziemi, mundur szarzeje,
@@ -1609,7 +1653,7 @@ const BLEND_RATE := 9.0                    ## 1/s: tempo przechodzenia między p
 ## nie pokazywał żadnej reakcji.
 ## Gesty z `trigger("attack", nazwa)`, które nie są ciosem (ryk Wołka przy „zauważył cię”, otrząśnięcie po ogłuszeniu): bez obwódki zapowiedzi
 ## i z przejściem z bieżącej pozy (`_start_blend`), a nie skokiem do pierwszej klatki gestu.
-const GESTURES := ["roar", "shake"]
+const GESTURES := ["roar", "shake", "recoil", "bait"]      ## odrzut i wabik Stalkera (ST1.2, ST1.4) — reakcje, nie zapowiedź
 ## Zapowiedzi, które w kontakcie oddają ciało pozie ruchu z przejściem (`_start_blend`) zamiast grać powrót klipu: `charge_paw` → galop (A2).
 const RELEASES := ["charge_paw"]
 ## Chwile zapowiedzi `charge_paw` (ułamek zapowiedzi → zdarzenie efektu, `_fx_step`): prychnięcie parą przy odchyleniu i dwa grzebnięcia stopą.
@@ -1617,7 +1661,7 @@ const PAW_CUES := [[0.14, "snort"], [0.56, "paw"], [0.78, "paw"]]
 const FX_MAX := 8                            ## najwięcej zdarzeń efektów (`take_fx`) czekających na widok — dalej najstarsze przepadają
 const PANT_T := 3.0                          ## s zadyszki po szarży: para z nozdrzy co drugi krok, a w miejscu co PANT_GAP
 const PANT_GAP := 0.55                       ## s między obłoczkami pary w zadyszce na stojąco (ogłuszony, hamuje, czeka)
-const HIT_SPRING_KINDS := ["wolek", "skoczek", "zerca", "slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik", "lupacz"]
+const HIT_SPRING_KINDS := ["wolek", "skoczek", "zerca", "slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik", "lupacz", "stalker"]
 ## Szczyt pojedynczego trafienia (× `clip_amp`): tułów (°, od źródła), ugięcie (m), ręce (m, dłonie odrzucone od źródła i w górę), biodra (m, od źródła)
 const HIT_REACT := Vector4(13.0, 0.04, 0.15, 0.035)
 const HIT_MAX := Vector4(22.0, 0.09, 0.26, 0.06)    ## limity serii trafień
@@ -1647,6 +1691,9 @@ uniform vec4 wounds[12];          // xy: UV środka rany, z: promień w UV, w: s
 uniform int wound_n = 0;
 uniform float wound_grow = 1.0;   // mnożnik promieni: rośnie, gdy spada zdrowie
 uniform vec4 wound_dir[12];       // xy: kierunek spływu krwi w UV (w dół ciała), z: długość strużki teraz, w: docelowa (promienie rany)
+uniform vec3 wound_bruise = vec3(0.52, 0.16, 0.14);   // mnożnik albedo wokół rany (siniak); Stalker: przyciemnienie bez czerwieni (ST1.1)
+uniform vec3 wound_run = vec3(0.13, 0.010, 0.008);    // strużka; Stalker: czarna maź
+uniform vec3 wound_core = vec3(0.075, 0.006, 0.005);  // otwarta rana
 """
 const WOUND_FRAG := """
 	if (wound_n > 0) {
@@ -1672,15 +1719,23 @@ const WOUND_FRAG := """
 				dk = max(dk, max(run, bead * step(0.5, wd.z)) * w.w);
 			}
 		}
-		ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.52, 0.16, 0.14), wb * 0.8);
-		ALBEDO = mix(ALBEDO, vec3(0.13, 0.010, 0.008), dk * 0.9);
-		ALBEDO = mix(ALBEDO, vec3(0.075, 0.006, 0.005), wk * 0.95);
+		ALBEDO = mix(ALBEDO, ALBEDO * wound_bruise, wb * 0.8);
+		ALBEDO = mix(ALBEDO, wound_run, dk * 0.9);
+		ALBEDO = mix(ALBEDO, wound_core, wk * 0.95);
 		EMISSION *= 1.0 - 0.8 * max(wb, dk);
 		gore_k = max(gore_k, max(max(wk, dk), wb * 0.55));
 	}
 """
 static var _wound_cache := {}              ## rodzaj → {binds: [[kość, bind pose, próbki (m siatki), UV], ...], uv_m: UV na metr siatki}
+## Czarna maź Stalkera (ST1.1, SPEC `wounds.goo`): kolory shadera zamiast krwi Wołka; mokrość daje to samo `gore_k`.
+const GOO_BRUISE := Vector3(0.42, 0.42, 0.46)
+const GOO_RUN := Vector3(0.010, 0.010, 0.013)
+const GOO_CORE := Vector3(0.004, 0.004, 0.006)
+const WOUND_SHRINK := 0.45                 ## zasklepiona rana (SPEC `wounds.heal`) ściąga brzeg do tej części promienia, zanim zniknie
 var _wounds: Array[Vector4] = []
+var _wound_full: Array[Vector4] = []       ## rana w chwili otwarcia (zasklepianie `_heal_step` liczy od niej), te same indeksy co `_wounds`
+var _wound_age: Array[float] = []          ## s od otwarcia albo pogłębienia rany
+var _wound_run0: Array[float] = []         ## docelowa długość strużki w chwili otwarcia (promienie rany)
 var _wound_dirs: Array[Vector4] = []       ## spływ krwi z ran (shader `wound_dir`), te same indeksy co `_wounds`
 var _drip_grow := false                    ## któraś strużka jeszcze rośnie
 var _wound_ring := 0
@@ -2238,6 +2293,7 @@ func setup(k: String, translucent := false) -> bool:
 	if _spec.is_empty():
 		return false
 	fx_on = _spec.has("steps") or bool(_spec.get("breath_fx", false))
+	_heals = float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0)) > 0.0
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
 		_scene_cache[mp] = load(mp) as PackedScene
@@ -2384,7 +2440,9 @@ func setup(k: String, translucent := false) -> bool:
 			# zapowiedź ciosu oświetla pysk i grunt przed potworem — sygnał czytelny w nocy, gdy samo ciało ginie w ciemności
 			_eye_light = OmniLight3D.new()
 			_eye_light.light_color = _eye_color(Color(1.0, 0.45, 0.15))
-			_eye_light.omni_range = EYE_LIGHT_RANGE
+			_eye_light.omni_range = float((_spec.get("eye_light", {}) as Dictionary).get("range", EYE_LIGHT_RANGE))
+			_eye_light.omni_attenuation = float((_spec.get("eye_light", {}) as Dictionary).get("atten", 1.0))
+			_eye_light.light_volumetric_fog_energy = float((_spec.get("eye_light", {}) as Dictionary).get("fog", 1.0))
 			_eye_light.light_energy = 0.0
 			_eye_light.shadow_enabled = false
 			_eye_light.visible = false
@@ -2459,6 +2517,11 @@ func _prepare_materials(translucent: bool) -> void:
 		# Maska HSV jest bezpieczna tylko dla palet z odrębnym kolorem oczu;
 		# pomarańczowa skóra Rzeźnika nie może świecić jak jego oczy.
 		sm.set_shader_parameter("eye_glow", float(_spec.get("eye_glow", 1.4)))
+		if bool((_spec.get("wounds", {}) as Dictionary).get("goo", false)):
+			# Stalker (ST1.1, D1 a): zamiast krwi czarna, gęsta maź — siniak tylko przyciemnia skórę, rdzeń i strużka prawie czarne
+			sm.set_shader_parameter("wound_bruise", GOO_BRUISE)
+			sm.set_shader_parameter("wound_run", GOO_RUN)
+			sm.set_shader_parameter("wound_core", GOO_CORE)
 		if src is StandardMaterial3D:
 			var s := src as StandardMaterial3D
 			sm.set_shader_parameter("albedo_tex", s.albedo_texture)
@@ -2582,8 +2645,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		var listening := alert and not _dead and anim in ["idle", "walk"] and _clip == ""
 		_alert_w = move_toward(_alert_w, 1.0 if listening else 0.0, delta * (14.0 if listening else 7.0))
 	elif kind == "stalker":
-		var still := not _dead and anim == "idle" and _clip == "" and not _airborne
-		_listen_w = move_toward(_listen_w, 1.0 if still else 0.0, delta / (0.6 if still else 0.2))
+		# w zatrzymaniu po kuli (STAGGER, ST1.2) Stalker nie nasłuchuje, tylko się zasłania: poza nasłuchu gaśnie w 0,1 s
+		var staggered := _st_now == STALKER_STAGGER
+		var still := not _dead and anim == "idle" and _clip == "" and not _airborne and not staggered
+		_listen_w = move_toward(_listen_w, 1.0 if still else 0.0, delta / (0.6 if still else (0.1 if staggered else 0.2)))
 	_heed_step(delta, anim == "sleep" or anim == "idle")
 	if _spec.get("eye_shine", false) or _spec.has("carry"):
 		_disguise_w = move_toward(_disguise_w, 1.0 if _disguised and not _dead else 0.0, delta / 0.25)
@@ -2708,12 +2773,18 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			_eye_open = move_toward(_eye_open, 0.0 if anim == "sleep" and not _dead else 1.0, delta / 0.15)
 			lamp *= lerpf(sleep_eyes, 1.0, _eye_open)
 		if _spec.get("eye_fade", false):
-			lamp = EYE_FADE_POWER * _eye_a                    # Stalker: rozbłysk w zapowiedzi to `eye_a` = 1 z `stalker.gd eye_alpha`
+			lamp = EYE_FADE_POWER * maxf(_eye_a, _eye_flash())     # Stalker: rozbłysk w zapowiedzi to `eye_a` = 1 z `stalker.gd eye_alpha`; światło celu (ST1.3)
 		if _dead:
 			lamp = lamp_base * (1.0 - smoothstep(0.0, 0.35, _dead_t))
 		for e in _eyes:
 			((e as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = lamp
-		_lamp_w = move_toward(_lamp_w, 1.0 if anim == "windup" and not _dead else 0.0, delta * (8.0 if anim == "windup" else 5.0))
+		if _spec.has("eye_light"):
+			# światło oczu Stalkera (ST1.5, raport V4): rośnie przez całą zapowiedź (czas z symulacji), w kontakcie jest pełne, po nim gaśnie
+			var winding_now := anim == "windup" and not _dead and is_finite(_motion_remaining)
+			var prog := clampf(1.0 - _motion_remaining / maxf(_motion_duration, 0.001), 0.0, 1.0) if winding_now else 0.0
+			_lamp_w = move_toward(_lamp_w, smoothstep(0.0, 0.85, prog) if winding_now else 0.0, delta * (12.0 if winding_now else EYE_LIGHT_OFF))
+		else:
+			_lamp_w = move_toward(_lamp_w, 1.0 if anim == "windup" and not _dead else 0.0, delta * (8.0 if anim == "windup" else 5.0))
 	var moving := anim == "walk" or anim == "run"
 	if moving:
 		var reference: float = float((EnemyDefs.DEFS.get(kind, {}) as Dictionary).get("speed", 95.0))
@@ -2751,6 +2822,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			anim = "idle"
 	if _drip_grow:
 		_drip_step(delta)
+	if not _wounds.is_empty() and _heals:
+		_heal_step(delta)
+	if _spec.has("react"):
+		_react_step(delta)
 	if _pl_x != 0.0 or _pl_v != 0.0:
 		_plant_step(delta)
 	if fx_on and not _dead:
@@ -2916,6 +2991,110 @@ func hit(from_side: float, zone := 0) -> void:
 	var amp := Vector4(HIT_REACT.x * dir, HIT_REACT.y, HIT_REACT.z * dir, HIT_REACT.w * dir) * k
 	_hr_v += amp * (Char3D.HIT_OMEGA / Char3D._hit_peak_k())
 
+## Zdarzenia reakcji Stalkera z kontraktu widoku (SPEC `react`, opis przy STALKER_STAGGER).
+func _react_info(info: Dictionary) -> void:
+	var s := int(info.get("st", -1))
+	if s == STALKER_STAGGER and _st_seen >= 0 and _st_seen != STALKER_STAGGER and not _dead:
+		recoils += 1
+		trigger("attack", "recoil")
+	if s >= 0:
+		_st_seen = s
+	_st_now = s
+	var l := int(info.get("lit_seq", -1))
+	if _lit_seen >= 0 and l > _lit_seen and not _dead:
+		lit_jerks += 1
+		_lit_t = 0.0
+		var lk: Vector3 = info.get("look", Vector3.ZERO)
+		_lit_dir = Vector2(lk.x, lk.y) if lk.z > 0.5 else Vector2.ZERO
+	if l >= 0:
+		_lit_seen = l
+	var b := int(info.get("bait_seq", -1))
+	if _bait_seen >= 0 and b > _bait_seen and not _dead:
+		bait_flinches += 1
+		trigger("attack", "bait")
+	if b >= 0:
+		_bait_seen = b
+	_press_on = bool(info.get("slow", false))
+	var hf := float(info.get("hit_from", 0))
+	if hf != 0.0:
+		_press_side = signf(hf) * (1.0 if _face >= 0.0 else -1.0)
+
+func _react_step(delta: float) -> void:
+	_lit_t += delta
+	_press_w = move_toward(_press_w, 1.0 if _press_on and not _dead else 0.0, delta / PRESS_IN)
+
+func _react_reset() -> void:
+	_st_seen = -1
+	_lit_seen = -1
+	_bait_seen = -1
+	_st_now = -1
+	_lit_t = INF
+	_press_on = false
+	_press_w = 0.0
+
+## 0..1: szarpnięcie na światło — skok w 0,06 s, potem wygasa do LIT_JERK_T.
+func _lit_jerk() -> float:
+	if _lit_t >= LIT_JERK_T:
+		return 0.0
+	return smoothstep(0.0, 0.06, _lit_t) * (1.0 - smoothstep(0.12, LIT_JERK_T, _lit_t))
+
+## 0..1: oczy na pełnej jasności po przestawieniu na świecącego (ST1.3), w ostatnich 40% czasu gasną do zwykłej jasności.
+func _eye_flash() -> float:
+	return 1.0 - smoothstep(LIT_FLASH * 0.6, LIT_FLASH, _lit_t) if _lit_t < LIT_FLASH else 0.0
+
+## Siła reakcji: w zapowiedzi i w ciosie połowa (HIT_WINDUP_K), w geście (odrzut, wabik) poza naparcia ustępuje gestowi.
+func _react_k() -> float:
+	return HIT_WINDUP_K if _prev_anim == "windup" or (_clip == "attack" and not _motion_name in GESTURES) else 1.0
+
+func _gesture_w() -> float:
+	return _motion_weight if _clip == "attack" and _motion_name in GESTURES else 0.0
+
+## Addytywne pozy reakcji Stalkera na pozie z klipów (`_pose_biped`): naparcie pod ogniem (ST1.1) i odchylenie od światła (ST1.3).
+## Dłoń osłony to ta bliżej kamery (przy zwrocie przechodzi płynnie z jednej na drugą); strzelec z tyłu — sama głowa w dół, bez osłony.
+func _react_pose(p: Dictionary) -> void:
+	var k := _react_k()
+	var h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
+	var pw := _press_w * k * (1.0 - _gesture_w())
+	if pw > 0.001:
+		p["lean"] = float(p["lean"]) + PRESS_LEAN * pw
+		var guard_w := pw * (1.0 if _press_side >= 0.0 else 0.35)
+		var near_r := smoothstep(-1.0, 1.0, _cam_c)                    # +1: prawa dłoń przy kamerze (szkielet +z → kamera)
+		for hand in ["hR", "hL"]:
+			var wh := guard_w * (near_r if hand == "hR" else 1.0 - near_r)
+			if wh > 0.001:
+				var g := Vector3(_x0, 0.0, 0.0) + Vector3(PRESS_GUARD.x, PRESS_GUARD.y, PRESS_GUARD.z * (1.0 if hand == "hR" else -1.0)) * h
+				p[hand] = (p[hand] as Vector3).lerp(g, wh)
+				var wk := "wristR" if hand == "hR" else "wristL"
+				p[wk] = float(p[wk]) - 24.0 * wh
+	var lj := _lit_jerk() * k
+	if lj > 0.001:
+		p["lean"] = float(p["lean"]) - LIT_LEAN * lj
+		for hand in ["hR", "hL"]:
+			var v: Vector3 = p[hand]
+			p[hand] = v + Vector3(-0.06, 0.14, 0.10 * signf(v.z)) * h * lj      # ręce w górę i na boki: zryw, nie cofnięcie
+
+## Kości reakcji (`_apply_biped`, po nasłuchu): głowa w dół pod ogniem, szarpnięcie głowy ku źródłu światła, barki w górę w odrzucie.
+func _react_bones() -> void:
+	var k := _react_k()
+	var pw := _press_w * k * (1.0 - _gesture_w())
+	if pw > 0.001:
+		_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(PRESS_HEAD) * pw)
+	var lj := _lit_jerk() * k
+	if lj > 0.001 and _lit_dir != Vector2.ZERO:
+		var head := _gp(_b["Head"]).origin
+		var feet_px := ((_sk.global_transform * head).y - global_position.y) / PX if is_inside_tree() else head.y * _scale / PX     # głowa nad stopami (px)
+		var dx := _lit_dir.x * (1.0 if _face >= 0.0 else -1.0)            # + przed twarzą
+		var dy := _lit_dir.y + feet_px                                     # + źródło niżej niż głowa
+		var pitch := clampf(rad_to_deg(atan2(dy, maxf(absf(dx), 1.0))), -LIT_PITCH_MAX, LIT_PITCH_MAX)
+		_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(pitch) * lj)
+		if dx < 0.0:
+			_rot_world(_b["Head"], Vector3.UP, -deg_to_rad(LIT_BACK_YAW) * _cam_c * lj)      # za plecami: przez bark ku kamerze
+	if _clip == "attack" and _motion_name == "recoil":
+		var shrug := RECOIL_SHRUG * _motion_weight * (1.0 - smoothstep(0.30, 0.50, _clip_t))
+		for side in ["Left", "Right"]:
+			if _b.has(side + "Shoulder"):
+				_rot_world(_b[side + "Shoulder"], Vector3.RIGHT, (shrug if side == "Left" else -shrug))
+
 ## Zdrowie z kontraktu widoku (rany Wołka, V1): rany rosną, gdy spada, a poniżej `low` zaczyna się zadyszka.
 func _set_hp_frac(f: float) -> void:
 	f = clampf(f, 0.0, 1.0)
@@ -2972,14 +3151,21 @@ func add_wound(at: Vector2) -> bool:
 	var drip: Array = cfg.get("drip", [])
 	wounds_added += 1
 	last_wound_uv = uv
+	var heals := float(cfg.get("heal", 0.0)) > 0.0
 	for i in _wounds.size():
 		var w: Vector4 = _wounds[i]
 		if Vector2(w.x, w.y).distance_to(uv) < w.z * 0.9:
-			_wounds[i] = Vector4(w.x, w.y, minf(w.z * 1.12, r * 2.0), minf(w.w + 0.2, 1.0))      # ta sama rana: głębsza i szersza
+			var base: Vector4 = _wound_full[i] if heals else w                           # zasklepiająca się rana otwiera się od nowa (ST1.1)
+			_wounds[i] = Vector4(base.x, base.y, minf(base.z * 1.12, r * 2.0), minf(base.w + 0.2, 1.0))      # ta sama rana: głębsza i szersza
+			_wound_full[i] = _wounds[i]
+			_wound_age[i] = 0.0
 			var od: Vector4 = _wound_dirs[i]
+			if heals:
+				od.w = _wound_run0[i]
 			if od.w > 0.0:
 				var room := _drip_room(data, Vector2(w.x, w.y), Vector2(od.x, od.y), _wounds[i].z * (1.0 + float(cfg.get("grow", 0.0))), float(drip[1]) * 1.3)
 				od.w = maxf(od.w, minf(od.w + 0.5, room))                               # i dłuższa strużka (dalej tylko po tej samej skórze)
+				_wound_run0[i] = od.w
 				_wound_dirs[i] = od
 				_drip_grow = true
 			_push_wounds()
@@ -2996,13 +3182,45 @@ func add_wound(at: Vector2) -> bool:
 	if _wounds.size() < WOUND_MAX:
 		_wounds.append(nw)
 		_wound_dirs.append(nd)
+		_wound_full.append(nw)
+		_wound_age.append(0.0)
+		_wound_run0.append(nd.w)
 	else:
 		_wounds[_wound_ring] = nw
 		_wound_dirs[_wound_ring] = nd
+		_wound_full[_wound_ring] = nw
+		_wound_age[_wound_ring] = 0.0
+		_wound_run0[_wound_ring] = nd.w
 		_wound_ring = (_wound_ring + 1) % WOUND_MAX
 	_drip_grow = _drip_grow or nd.w > 0.0
 	_push_wounds()
 	return true
+
+## Zasklepianie ran (ST1.1, SPEC `wounds.heal` s; Stalker, decyzja D1 a): siła rany maleje do zera, brzeg ściąga się do WOUND_SHRINK
+## promienia, a strużka mazi cofa się razem z nią. Zamknięta rana wypada z tablic — po ostatniej shader nie liczy ran wcale.
+func _heal_step(delta: float) -> void:
+	var heal := float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0))
+	var i := _wounds.size() - 1
+	while i >= 0:
+		_wound_age[i] += delta
+		var k := 1.0 - smoothstep(0.0, heal, _wound_age[i])
+		if k <= 0.0:
+			_wounds.remove_at(i)
+			_wound_dirs.remove_at(i)
+			_wound_full.remove_at(i)
+			_wound_age.remove_at(i)
+			_wound_run0.remove_at(i)
+		else:
+			var f: Vector4 = _wound_full[i]
+			_wounds[i] = Vector4(f.x, f.y, f.z * lerpf(WOUND_SHRINK, 1.0, k), f.w * k)
+			var d: Vector4 = _wound_dirs[i]
+			if d.w > 0.0:
+				d.w = _wound_run0[i] * k
+				d.z = minf(d.z, d.w)
+				_wound_dirs[i] = d
+		i -= 1
+	_wound_ring = 0 if _wounds.size() < WOUND_MAX else _wound_ring
+	_push_wounds()
 
 ## Kierunek spływu krwi w UV od rany `uv0` (V1): wierzchołki tej samej wyspy UV wokół rany (do 3 promieni `r_uv`; w spoczynku najwyżej
 ## tak daleko, jak wynika z drogi w UV) — średnia kierunków w UV do tych, które leżą niżej, ważona tym, jak stromo w dół. „W dół” to pion
@@ -3636,9 +3854,13 @@ func revive() -> void:
 	_hr_cap = 1.0
 	_pl_x = 0.0
 	_pl_v = 0.0
+	_react_reset()
 	if not _wounds.is_empty() or _hp_frac < 1.0:
 		_wounds.clear()
 		_wound_dirs.clear()
+		_wound_full.clear()
+		_wound_age.clear()
+		_wound_run0.clear()
 		_drip_grow = false
 		_wound_ring = 0
 		_hp_frac = 1.0
@@ -3750,7 +3972,7 @@ func _place_eyes() -> void:
 		var mid := float(off[3]) if off.size() > 3 else 0.0                  # środek między oczami w bok od kości (głowa modelu poza osią kości)
 		var p := rest.origin + _eye_fwd * float(off[0]) + Vector3.UP * float(off[1]) + _eye_side * (mid + float(off[2]) * float(mi.get_meta("side")))
 		mi.position = rel * (hp * (rest.affine_inverse() * p))
-		mi.visible = (not _dead or _dead_t < 0.35) and (_eye_a > 0.003 or not _spec.get("eye_fade", false))     # zgaszone oczy nie sterczą z ciała
+		mi.visible = (not _dead or _dead_t < 0.35) and (maxf(_eye_a, _eye_flash()) > 0.003 or not _spec.get("eye_fade", false))     # zgaszone oczy nie sterczą z ciała
 		if _spec.get("eye_shine", false):
 			# przebrany: tylko połysk w snopie latarki (blady, zielonkawy — jak oczy zwierzęcia); zdemaskowany: stały żółty żar
 			var shine := maxf(_lit_w, 1.0 - _disguise_w)
@@ -3759,13 +3981,26 @@ func _place_eyes() -> void:
 			mi.scale = Vector3.ONE * (1.0 + MORPH_EYE * _morph_w)          # po przemianie oczy większe i jaśniejsze (M7)
 			mi.visible = mi.visible and shine > 0.02
 	if _eye_light != null:
+		var el: Dictionary = _spec.get("eye_light", {})
 		_eye_light.visible = _lamp_w > 0.01
-		_eye_light.light_energy = EYE_LIGHT_ENERGY * _lamp_w * (0.85 + 0.15 * sin(_t * 24.0))
+		_eye_light.light_energy = float(el.get("energy", EYE_LIGHT_ENERGY)) * _lamp_w * (0.85 + 0.15 * sin(_t * 24.0))
 		if _eye_light.visible and is_inside_tree():
-			# przed pyskiem, by światło padało na ręce i grunt, a nie od środka głowy
+			# przed pyskiem, by światło padało na ręce i grunt, a nie od środka głowy; Stalker (SPEC `eye_light.at`: m świata w przód, w górę
+			# i ku kamerze) — tuż przed twarzą i bliżej kamery, żeby krótki zasięg oświetlał twarz, pierś i dłonie od widocznej strony
 			var eyes_at: Vector3 = ((_eyes[0] as Node3D).global_position + (_eyes[1] as Node3D).global_position) * 0.5
-			var forward := global_transform.basis * Vector3(1.0, 0.0, 0.0)
-			_eye_light.global_position = eyes_at + forward.normalized() * 0.25
+			var forward := (global_transform.basis * Vector3(1.0, 0.0, 0.0)).normalized()
+			var at: Array = el.get("at", [0.25, 0.0, 0.0])
+			_eye_light.global_position = eyes_at + forward * float(at[0]) + Vector3.UP * float(at[1]) + Vector3.BACK * float(at[2])
+
+## Światło oczu w zapowiedzi tylko na ciało i graczy (SPEC `eye_light`, ST1.5): siatki modelu dostają dodatkową warstwę EYE_LIT_LAYER,
+## a światło widzą obie kamery widoku. Woła view3d.gd po ustawieniu warstw modelu (`_set_layer` zeruje je też światłu).
+func eye_light_layers(world_layer: int, actors_layer: int) -> void:
+	if _eye_light == null or not _spec.has("eye_light"):
+		return
+	for mi in _model.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).layers |= EYE_LIT_LAYER
+	_eye_light.light_cull_mask = EYE_LIT_LAYER | actors_layer
+	_eye_light.layers = world_layer | actors_layer
 
 ## Wartość z tabeli klatek (liniowo między klatkami; loop: ostatnia łączy się z pierwszą).
 func _tab(a: Array, f: float, loop: bool) -> float:
@@ -6684,6 +6919,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		p["fL"].y = 0.0
 	if not _dead and _heft_lean != 0.0:
 		p["lean"] = float(p["lean"]) + _heft_lean * (1.0 - float(_w["sleep"]) / maxf(sum, 0.0001))
+	if not _dead and _spec.has("react"):
+		_react_pose(p)
 	if not _dead and _wake_t < float((_spec.get("wake", {}) as Dictionary).get("dur", 0.0)):
 		p = _wake_pose(p)
 	if not _dead and _face_chest != _face:
@@ -7564,6 +7801,8 @@ func _apply_biped(p: Dictionary) -> void:
 	if head_roll != 0.0:
 		_rot_world(_b["Head"], Vector3.RIGHT, deg_to_rad(head_roll))
 	_rot_world(_b["Head"], Vector3.BACK, lean * float(p["hk"]))
+	if not _dead and _spec.has("react"):
+		_react_bones()
 	if not _dead and _hd_x != Vector2.ZERO:
 		_rot_world(_b["Head"], Vector3.BACK, _hd_x.x)                  # trafienie w głowę (A6): twarz odskakuje od źródła
 		_rot_world(_b["Head"], Vector3.UP, _hd_x.y)

@@ -101,6 +101,13 @@ static func steam(parent: Node, pos: Vector2) -> void:
 static func blood(parent: Node, pos: Vector2, dir: Vector2, amount := 8) -> void:
 	burst(parent, pos, Color(0.45, 0.04, 0.06), amount, 30.0, 110.0, dir, 45.0, 520.0, 0.5, Vector2(1.0, 2.0))
 
+## Czarna maź Stalkera przy trafieniu (STALKER_PLAN.md ST1.1, `Arsenal.Mat.GOO`): mniej kropel niż krwi, wolniej, ciężej i dłużej (gęsta ciecz).
+## Cieniowane — w ciemności nie świecą jak krew; widać je w snopie latarki i w błysku strzału („słyszysz, nigdy nie widzisz”, GDD §13).
+static func goo(parent: Node, pos: Vector2, dir: Vector2, amount := 4) -> void:
+	burst(parent, pos, GOO_COLOR, amount, 16.0, 62.0, dir, 32.0, 640.0, 0.7, Vector2(1.2, 2.4), false, true)
+
+const GOO_COLOR := Color(0.06, 0.05, 0.065, 0.95)
+
 ## Smuga dymu po strzale.
 static func smoke(parent: Node, pos: Vector2, dir: Vector2) -> void:
 	burst(parent, pos, Color(0.7, 0.7, 0.72, 0.25), 4, 8.0, 24.0, dir, 25.0, -20.0, 0.7, Vector2(1.5, 3.0))
@@ -311,6 +318,12 @@ static func hit(parent: Node, pos: Vector2, dir: Vector2, mat: int, crit: bool, 
 			if crit:
 				# złoty błysk — trafienie w głowę ma być widać i słychać
 				burst(parent, pos, Color(1.0, 0.88, 0.45), 7, 40.0, 120.0, -dir, 90.0, 160.0, 0.18, Vector2(0.8, 1.6), true)
+		Arsenal.Mat.GOO:
+			# Stalker (ST1.2): maź zamiast krwi i mokre, głuche plaśnięcie na szynie Stalkera; seria z karabinu najwyżej ok. 6 dźwięków na sekundę
+			# (odstęp rodziny `stalker_hit` w AudioDirector.VOICE), śrut — jeden
+			goo(parent, pos, dir, 3 + (3 if heavy else 0))
+			if snd:
+				Audio.play_variant_at("stalker_hit", 3, pos, Audio.BUS_STALKER, -10.0 + (3.0 if heavy else 0.0))
 		Arsenal.Mat.ARMOR, Arsenal.Mat.METAL:
 			sparks(parent, pos, dir)
 			if snd:

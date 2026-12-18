@@ -77,6 +77,8 @@ CAPTIONS = {
     "thunder": ["[Thunder]", 1], "quake": ["[Tremor]", 3], "collapse": ["[Cave-in]", 3], "explosion": ["[Explosion]", 3], "stalker_growl": ["[Low growl]", 3], "stalker_shriek": ["[Shriek]", 3],
     "stalker_step": ["[Heavy footsteps]", 3], "stalker_whisper": ["[Low breathing]", 2],
     "stalker_appear": ["[Something appears]", 3], "amb_far_cry": ["[Distant cry]", 2],
+    "stalker_windup": ["[Sharp inhale, joints crack]", 3], "stalker_swipe": ["[Claw swipe]", 3], "stalker_hit": ["[Wet thud]", 1],
+    "stalker_hiss": ["[Angry hiss]", 3], "stalker_lit": ["[Startled hiss]", 3], "stalker_bait": ["[Distorted squeal]", 3],
     "trzosek_attack": ["[Snarl]", 2], "trzosek_death": ["[Dying yelp]", 1], "wolek_attack": ["[Bellow]", 2],
     "wolek_death": ["[Dying groan]", 1], "wolek_snort": ["[Snorting]", 2], "wolek_strain": ["[Straining grunt]", 2], "wolek_hurt": ["[Pained bellow]", 2], "slepiec_attack": ["[Rapid clicking]", 2], "slepiec_death": ["[Dying wheeze]", 1],
     "podsluchacz_scream": ["[Alarm scream]", 3], "leech_growl": ["[Wet growl]", 3], "leech_shriek": ["[Screech]", 3],
