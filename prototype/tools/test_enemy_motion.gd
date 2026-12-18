@@ -86,6 +86,57 @@ static func _step_index(ph: float, gallop: bool) -> int:
 	var c := floori(ph / TAU)
 	return 2 * c + (1 if ph / TAU - float(c) >= float(Enemy.GALLOP_CONTACTS[1]) else 0)
 
+## Etap 4 (raport Wolek-AAA L5): punkty z `enemy_defs.gd` `grab`, których używa serwer, zgadzają się z modelem w obie strony (±1,5 px). Klatka chwytu klipu
+## `throw` (−0.74) — środek dłoni w środku skrzyni stojącej `grab.dx` px przed stopami (7 px nad gruntem), dłonie po bokach skrzyni (rozstaw ≥ 14 px);
+## kontakt `throw` — spód skrzyni (środek dłoni − 7 px) w `grab.crate`; ostatnia klatka zapowiedzi `throw_boulder` — kamień w dłoni w `grab.rock`.
+func wolek_grab_points() -> void:
+	var g: Dictionary = Defs.DEFS["wolek"]["grab"]
+	var dt := 1.0 / 60.0
+	for flip in [false, true]:
+		var sgn := -1.0 if flip else 1.0
+		for action in ["throw", "throw_boulder"]:
+			var e: Node3D = Enemy.new()
+			root.add_child(e)
+			e.setup("wolek")
+			for i in 30:
+				e.motion_context({"winding": false, "sp": 0, "grounded": true})
+				e.pose(dt, "idle", flip, Color.WHITE)
+			var boulder: bool = action == "throw_boulder"
+			var dur := 0.6 if boulder else 0.8
+			var frames := int(round(dur / dt))
+			var grab_f := int(round(frames * (1.0 - 0.74)))
+			var grab_err := INF
+			var spread := 0.0
+			var contact_err := INF
+			var rock_err := INF
+			for f in frames + 1:
+				var winding: bool = f < frames
+				var rem := maxf(dur - f * dt, 0.0)
+				e.motion_context({"winding": winding, "windup_remaining": rem, "windup_duration": dur, "motion_action": action, "throw_boulder": winding and boulder, "grounded": true, "sp": 3 if winding else 0})
+				if f == frames:
+					e.trigger("attack", action)
+				e.pose(dt, "windup" if winding else "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, 3 if winding else 0)
+				var r: Vector3 = e.call("palm_world", "Right") as Vector3 - e.global_position
+				var l: Vector3 = e.call("palm_world", "Left") as Vector3 - e.global_position
+				var mid := Vector2((r.x + l.x) * 0.5 / Enemy.PX * sgn, -(r.y + l.y) * 0.5 / Enemy.PX)        # px 2D: x w stronę zwrotu, y w dół
+				if not boulder and f == grab_f:
+					grab_err = mid.distance_to(Vector2(float(g["dx"]), -7.0))
+					spread = absf(r.z - l.z) / Enemy.PX
+				if not boulder and f == frames:
+					contact_err = (mid + Vector2(0.0, 7.0)).distance_to(g["crate"])
+				if boulder and f == frames - 1:
+					var rk: Node3D = e.get("_throw_rock")
+					if rk != null and rk.visible:
+						var rp: Vector3 = rk.global_position - e.global_position
+						rock_err = Vector2(rp.x / Enemy.PX * sgn, -rp.y / Enemy.PX).distance_to(g["rock"])
+			if boulder:
+				check("wolek grab: kamień w dłoni w ostatniej klatce zapowiedzi `throw_boulder` w `grab.rock` (flip=%s, %.2f px)" % [flip, rock_err], rock_err <= 1.5)
+			else:
+				check("wolek grab: klatka chwytu `throw` — dłonie w środku skrzyni `grab.dx` px przed stopami (flip=%s, %.2f px)" % [flip, grab_err], grab_err <= 1.5)
+				check("wolek grab: dłonie po bokach skrzyni, nie w niej (rozstaw %.1f px ≥ 14)" % spread, spread >= 14.0 and spread <= 20.0)
+				check("wolek grab: kontakt `throw` — spód skrzyni w dłoniach w `grab.crate` (flip=%s, %.2f px)" % [flip, contact_err], contact_err <= 1.5)
+			e.queue_free()
+
 func wolek_fx() -> void:
 	var reference: float = Defs.DEFS["wolek"].speed
 	var charge: float = reference * float((Defs.DEFS["wolek"]["charge"] as Dictionary)["mult"])
@@ -2278,6 +2329,7 @@ func _process(_dt: float) -> bool:
 	zerca_drag()
 	wolek_audit()
 	wolek_fx()
+	wolek_grab_points()
 	for kind in TURN_KINDS:
 		turn_steps(kind)
 		state_feet(kind)

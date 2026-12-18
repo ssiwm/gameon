@@ -113,7 +113,7 @@ const KEYS := {
 		[0.0,{"lean": 39.0,"drop": 0.15,"shift": 0.05,"head": 0.3,"claw": 1.2,"wristR": 10.0,"wristL": 10.0,"hR": Vector3(0.74,0.52,0.66),"hL": Vector3(0.70,0.52,-0.66),"fR": Vector3(-0.26,0.0,0.0),"fL": Vector3(0.04,0.0,0.0)}]],
 	# Rzut skrzynią (WOLEK_PLAN.md W5): szeroki chwyt oburącz nisko, dźwignięcie nad głowę, pełne wypchnięcie w przód i otwarcie palców.
 	"throw": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"wristR": 0.0,"wristL": 0.0,"claw": 0.22,"hR": Vector3(0.32,0.98,0.94),"hL": Vector3(0.30,0.98,-0.94),"fR": Vector3.ZERO}],
-		[-0.74,{"lean": 22.0,"drop": 0.18,"shift": 0.04,"wristR": 10.0,"wristL": 10.0,"claw": 0.95,"hR": Vector3(0.84,0.58,0.66),"hL": Vector3(0.82,0.58,-0.66),"fR": Vector3(0.08,0.0,0.0)}],
+		[-0.74,{"lean": 30.0,"drop": 0.20,"shift": 0.06,"wristR": 10.0,"wristL": 10.0,"claw": 0.95,"hR": Vector3(1.17,0.62,0.66),"hL": Vector3(1.15,0.62,-0.66),"fR": Vector3(0.10,0.0,0.0)}],
 		[-0.38,{"lean": -10.0,"drop": 0.02,"shift": -0.05,"wristR": -12.0,"wristL": -12.0,"claw": 1.10,"hR": Vector3(0.28,2.34,0.72),"hL": Vector3(0.26,2.34,-0.72),"fR": Vector3(0.04,0.04,0.0)}],
 		[-0.14,{"lean": -14.0,"drop": 0.0,"shift": -0.07,"wristR": -16.0,"wristL": -16.0,"claw": 1.10,"hR": Vector3(0.14,2.50,0.70),"hL": Vector3(0.12,2.50,-0.70),"fR": Vector3(0.10,0.06,0.0)}],
 		[0.0,{"lean": 16.0,"drop": 0.07,"shift": 0.10,"wristR": 12.0,"wristL": 12.0,"claw": -0.30,"hR": Vector3(1.52,1.88,0.62),"hL": Vector3(1.50,1.88,-0.62),"fR": Vector3(0.20,0.0,0.0)}],

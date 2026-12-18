@@ -93,6 +93,7 @@ func run(m: Node2D) -> void:
 	await _test_mimic_downed()
 	await _test_devourer()
 	await _test_wolek_throw_vertical()
+	await _test_wolek_crate_grab()
 	await _test_slepiec_mechanics()
 	await _test_slepiec_listen()
 	await _test_slepiec_step()
@@ -844,7 +845,7 @@ func _test_wolek_boulder() -> void:
 	dummy.global_position = Vector2(x0 + 300.0, y)
 	check("głaz/zasięg: cel dalej niż 220 px → bez rzutu", not w._beh.tick_phase(0.016, dummy) and w._sp == 0)
 	dummy.global_position = Vector2(x0 + 120.0, y)
-	var crate := _crate_at(Vector2(x0 + 10.0, y - 7.0))
+	var crate := _crate_at(Vector2(x0 + 18.0, y - 7.0))       # w miejscu chwytu (`grab.dx`) — bez podejścia (stan 6, `_test_wolek_crate_grab`)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	check("głaz/pierwszeństwo: skrzynia obok → rzut skrzynią, nie głazem", w._beh.tick_phase(0.016, dummy) and w._sp == 3 and not w._beh.sp_boulder and w._beh.sp_crate != null, "boulder=%s" % w._beh.sp_boulder)
@@ -4266,7 +4267,7 @@ func _test_wolek_throw_vertical() -> void:
 	var x0 := FAR_X + 21200.0
 	var w := _spawn("wolek", Vector2(x0, y))
 	w.set_physics_process(false)
-	var crate := _crate_at(Vector2(x0 + 10.0, y - 7.0))
+	var crate := _crate_at(Vector2(x0 + 18.0, y - 7.0))     # w miejscu chwytu (`grab.dx`): zapowiedź od razu, bez podejścia (stan 6)
 	var dummy := Node2D.new()                              # cel: wystarczy pozycja (`_bruiser_tick` czyta tylko `global_position`)
 	level.add_child(dummy)
 	await get_tree().physics_frame
@@ -4302,6 +4303,175 @@ func _test_wolek_throw_vertical() -> void:
 	await get_tree().physics_frame
 	check("Wołek: ściana na linii rzutu → bez rzutu", not w._beh.tick_phase(0.016, dummy) and w._sp == 0)
 	for n in [w, crate, dummy, wall, strip, strip2]:
+		n.queue_free()
+	await get_tree().physics_frame
+
+## Etap 4 (raport Wolek-AAA L5): po skrzynię Wołek podchodzi (stan 6) tempem chodu na `grab.dx` px od jej środka, bez przestrzelenia, i dopiero tam zaczyna
+## zapowiedź (stan 3) — zwrócony ku skrzyni, a od `grab.turn` zapowiedzi ku celowi; lot skrzyni i głazu zaczyna się z dłoni (`grab.crate` / `grab.rock`),
+## przy murze tuż przed nim — z osi ciała. Rezygnuje, gdy nie dojdzie w `grab.time` s (i pomija tę skrzynię przez `grab.skip` s), gdy skrzynia zniknie
+## albo stoi na niej gracz; pełna równowaga przerywa podejście. Rzeźnik (bez pola `grab`) zostaje przy dawnym zachowaniu.
+func _test_wolek_crate_grab() -> void:
+	var Defs := load("res://scripts/enemy_defs.gd")
+	var g: Dictionary = Defs.DEFS["wolek"]["grab"]
+	var gdx := float(g["dx"])
+	var y := -18500.0
+	var strip := _floor(FAR_X + 40000.0, FAR_X + 40600.0, y)
+	var x0 := FAR_X + 40200.0
+	var w := _spawn("wolek", Vector2(x0, y))
+	w.set_physics_process(false)
+	var crate := _crate_at(Vector2(x0 + 56.0, y))
+	var dummy := Node2D.new()
+	level.add_child(dummy)
+	dummy.global_position = Vector2(x0 + 200.0, y)
+	for i in 3:
+		await get_tree().physics_frame
+	w._beh.charge_cd = 99.0
+	w._beh.throw_cd = 0.0
+	w._beh.boulder_cd = 99.0
+	w._facing = -1.0
+	check("chwyt/start: skrzynia 56 px przed nim → podejście (stan 6), bez obwódki i bez nazwy skrzyni w kontrakcie",
+		w._beh.tick_phase(0.016, dummy) and w._sp == 6 and not w.winding and w.throw_crate_name == "" and w._beh.sp_crate == crate and w._beh.grab_side == -1.0,
+		"sp=%d side=%.0f" % [w._sp, w._beh.grab_side])
+	w.active = true                                            # w walce (fazę specjalną liczy tylko aktywny wróg)
+	check("chwyt/start: podejście to faza specjalna AI (SPECIAL)", w._derive_ai_state() == Enemy.Ai.SPECIAL, Enemy.AI_NAMES[w._derive_ai_state()])
+
+	# podejście tempem chodu, bez przestrzelenia miejsca chwytu
+	var speed := float(Defs.DEFS["wolek"]["speed"]) * Difficulty.m("enemy_speed")
+	var spot := x0 + 56.0 - gdx
+	var max_v := 0.0
+	var max_x := -INF
+	var t := 0.0
+	var dt := 1.0 / 60.0
+	while t < 3.0 and w._sp == 6:
+		await get_tree().physics_frame
+		if not w._beh.tick_phase(dt, dummy):
+			break
+		max_v = maxf(max_v, absf(w.velocity.x))
+		w._apply_gravity(dt)
+		w._slide()
+		w._update_facing()
+		max_x = maxf(max_x, w.global_position.x)
+		t += dt
+	var arrive := t
+	check("chwyt/podejście: dochodzi i zaczyna zapowiedź rzutu skrzynią z nazwą skrzyni (W5)", w._sp == 3 and w.winding and w.throw_crate_name == String(crate.name) and not w._beh.sp_boulder,
+		"sp=%d t=%.2f" % [w._sp, t])
+	check("chwyt/podejście: staje %.0f px od środka skrzyni (±0,5 px — dłonie w jej środku), nie wchodzi dalej" % gdx, absf(w.global_position.x - spot) <= Bruiser.GRAB_ARRIVE + 0.05 and max_x <= spot + 0.5,
+		"x-spot=%.1f max=%.1f" % [w.global_position.x - spot, max_x - spot])
+	check("chwyt/podejście: tempem zwykłego chodu (nie szybciej) i w czasie krótszym niż limit", max_v <= speed * 1.01 and arrive < float(g["time"]) and arrive > (56.0 - gdx) / speed * 0.95,
+		"v=%.1f/%.1f t=%.2f" % [max_v, speed, arrive])
+	check("chwyt/podejście: idąc patrzy na skrzynię", w._facing == 1.0)
+	check("chwyt/zapowiedź: zwrot liczy serwer (`server_facing`), a na początku patrzy na skrzynię", w._beh.server_facing() and w._beh.look_at_point() == crate.global_position)
+
+	# zwrot ku celowi za plecami w połowie zapowiedzi
+	dummy.global_position = Vector2(x0 - 150.0, y)
+	w._beh.sp_dir = -1.0
+	w._beh.sp_t = w._beh.sp_duration * (1.0 - float(g["turn"]) * 0.5)
+	w._update_facing()
+	var face_early: float = w._facing
+	w._beh.sp_t = w._beh.sp_duration * (1.0 - float(g["turn"]) - 0.05)
+	w._update_facing()
+	check("chwyt/zwrot: cel za plecami — do `grab.turn` zapowiedzi zwrócony ku skrzyni, potem ku celowi", face_early == 1.0 and w._facing == -1.0, "early=%.0f late=%.0f" % [face_early, w._facing])
+	check("chwyt/zwrot: klient zna zwrot z `_sync` (kierunek serwera w obrazie)", w._beh.server_facing())
+
+	# punkt wyrzutu z dłoni: skrzynia i głaz
+	var f_r: Vector2 = w._beh._throw_from(1.0, false)
+	var f_l: Vector2 = w._beh._throw_from(-1.0, false)
+	var b_r: Vector2 = w._beh._throw_from(1.0, true)
+	var pc: Vector2 = g["crate"]
+	var pr: Vector2 = g["rock"]
+	check("chwyt/wyrzut: skrzynia z dłoni (`grab.crate`) w obie strony, głaz z prawej dłoni (`grab.rock`)",
+		f_r.distance_to(w.global_position + pc) < 0.01 and f_l.distance_to(w.global_position + Vector2(-pc.x, pc.y)) < 0.01 and b_r.distance_to(w.global_position + pr) < 0.01,
+		"%s %s %s" % [f_r - w.global_position, f_l - w.global_position, b_r - w.global_position])
+	w._beh.sp_dir = 1.0
+	dummy.global_position = Vector2(x0 + 200.0, y)
+	w._beh.sp_t = 0.001
+	w._beh.tick_phase(0.016, dummy)
+	check("chwyt/wyrzut: rzut przenosi skrzynię do dłoni i nadaje jej lot", w._sp == 0 and crate.thrown_t > 0.0 and (crate.get("_throw_pos") as Vector2).distance_to(w.global_position + pc) < 0.01,
+		"%s" % [(crate.get("_throw_pos") as Vector2) - w.global_position])
+	var wall := _block(w.global_position + Vector2(16.0, -20.0), Vector2(4.0, 40.0))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	check("chwyt/wyrzut: mur tuż przed dłonią → rzut znad głowy z osi ciała (jak dawniej)", w._beh._throw_from(1.0, false).distance_to(w.global_position + Vector2(0.0, -26.0)) < 0.01)
+	wall.queue_free()
+	crate.queue_free()
+	await get_tree().physics_frame
+
+	# nie doszedł w `grab.time` s (stoi w miejscu — przeszkoda): rezygnuje i pomija tę skrzynię
+	var c2 := _crate_at(Vector2(w.global_position.x + 50.0, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	w._beh.throw_cd = 0.0
+	w.winding = false
+	dummy.global_position = Vector2(w.global_position.x + 180.0, y)
+	w._beh.tick_phase(0.016, dummy)
+	var began: bool = w._sp == 6
+	t = 0.0
+	while t < float(g["time"]) + 0.3 and w._sp == 6:
+		w._beh.tick_phase(dt, dummy)                         # bez `_slide` — nie rusza się z miejsca
+		t += dt
+	check("chwyt/limit: utknął → po `grab.time` s rezygnuje, przerwa rzutu ≥ 1 s, ta skrzynia pominięta przez `grab.skip` s",
+		began and w._sp == 0 and w._beh.sp_crate == null and absf(t - float(g["time"])) < 0.05 and w._beh.throw_cd >= 1.0 and w._beh.skip_crate == c2 and is_equal_approx(w._beh.skip_t, float(g["skip"])),
+		"began=%s sp=%d t=%.2f cd=%.2f" % [began, w._sp, t, w._beh.throw_cd])
+	check("chwyt/limit: pominiętej skrzyni nie wybiera, póki trwa `grab.skip`", w._beh._find_crate() == null)
+	w._beh.skip_t = 0.0
+	check("chwyt/limit: po `grab.skip` znów ją widzi", w._beh._find_crate() == c2)
+
+	# gracz na skrzyni: Wołek jej nie podnosi; skrzynia zajęta w trakcie podejścia — rezygnuje bez pomijania
+	var orig := player.global_position
+	player.global_position = c2.global_position + Vector2(0.0, -14.0)
+	check("chwyt/gracz: na skrzyni stoi gracz → nie wybiera jej", w._beh._find_crate() == null)
+	player.global_position = orig
+	w._beh.throw_cd = 0.0
+	w._beh.tick_phase(0.016, dummy)
+	began = w._sp == 6
+	player.global_position = c2.global_position + Vector2(0.0, -14.0)
+	var took: bool = w._beh.tick_phase(dt, dummy)
+	player.global_position = orig
+	check("chwyt/gracz: gracz wskoczył na skrzynię w trakcie podejścia → rezygnuje (bez pomijania skrzyni)", began and not took and w._sp == 0 and w._beh.skip_t == 0.0)
+
+	# cel znika z oczu (idzie po skrzynię plecami do gracza): podejście trwa z celem z chwili decyzji, a bez żywego celu — rezygnuje
+	w._beh.throw_cd = 0.0
+	w._beh.tick_phase(0.016, dummy)
+	began = w._sp == 6
+	var kept: bool = w._beh.tick_phase(dt, null) and w._sp == 6
+	var aim_kept: bool = w._beh._throw_target(null) == dummy
+	w._beh.sp_target = null
+	took = w._beh.tick_phase(dt, null)
+	check("chwyt/cel: gracz zniknął z oczu w trakcie podejścia → idzie dalej z zapamiętanym celem; bez niego rezygnuje",
+		began and kept and aim_kept and not took and w._sp == 0, "began=%s kept=%s aim=%s took=%s" % [began, kept, aim_kept, took])
+
+	# skrzynia znika w trakcie podejścia
+	w._beh.throw_cd = 0.0
+	w._beh.tick_phase(0.016, dummy)
+	began = w._sp == 6
+	c2.exploded = true
+	took = w._beh.tick_phase(dt, dummy)
+	c2.exploded = false
+	check("chwyt/skrzynia: rozbita w trakcie podejścia → rezygnuje", began and not took and w._sp == 0 and w._beh.sp_crate == null)
+
+	# równowaga (L1) przerywa podejście
+	w._beh.throw_cd = 0.0
+	w._beh.tick_phase(0.016, dummy)
+	began = w._sp == 6
+	var broke: bool = w._beh.poise_break(0.8)
+	check("chwyt/równowaga: pełna równowaga w podejściu → zachwiany (stan 4), skrzynia puszczona, przerwa rzutu",
+		began and broke and w._sp == 4 and w._beh.sp_crate == null and w._beh.throw_cd >= Bruiser.THROW_CD * Difficulty.m("enemy_cd") * 0.5 - 0.01)
+	w._sp = 0
+	w.winding = false
+
+	# skrzynia za wysoko (poza `grab.dy`): obraz nie chwyta jej z gruntu, więc jej nie wybiera
+	c2.global_position = Vector2(c2.global_position.x, y - float(g["dy"]) - 4.0)
+	check("chwyt/poziom: skrzynia ponad `grab.dy` px nad stopami → nie wybiera jej", w._beh._find_crate() == null)
+
+	# Rzeźnik: bez pola `grab` (nie rzuca), zwrot z ruchu
+	var r := _spawn("rzeznik", Vector2(x0 - 150.0, y))
+	r.set_physics_process(false)
+	await get_tree().physics_frame
+	r._sp = 3
+	check("chwyt/Rzeźnik: bez pola `grab` — zwrot z ruchu, wyrzut jak dawniej (10 px przed osią)",
+		not Defs.DEFS["rzeznik"].has("grab") and not r._beh.server_facing() and not is_finite(r._beh.look_at_point().x) and r._beh._throw_from(1.0).distance_to(r.global_position + Vector2(10.0, -26.0)) < 0.01)
+	r._sp = 0
+	for n in [w, c2, dummy, strip, r]:
 		n.queue_free()
 	await get_tree().physics_frame
 

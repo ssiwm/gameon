@@ -97,6 +97,13 @@ const LAYER_CARD := 16                     ## ekrany odbić widziane tylko przez
 const ACTOR_LIGHT := 1.0                   ## mnożnik świateł pomocniczych graczy (kontra, wypełnienie, obrys)
 const AURA_RANGE_M := 2.6                   ## zasięg aury gracza na terenie w widoku 3D [m] (w 2D: 6 m)
 const PROP_Z := 0.0                         ## oś skrzyń i beczek: płaszczyzna gry (postacie stoją na nich i przez nie skaczą)
+const CRATE_LIFT := Vector2(0.20, 0.30)      ## ułamki zapowiedzi rzutu: dłonie obejmują skrzynię (klip `throw`, klatka −0.74), dalej niosą ją w płaszczyźnie gry
+const CRATE_LIFT_Z := Vector2(0.20, 0.45)    ## …a w głąb (z osi rekwizytów do głębi wroga) wolniej, żeby nie przeskoczyła ku kamerze
+const CRATE_WAIT := 0.3                      ## s czekania po końcu chwytu na rzut (u klienta `_sync` i `visual_attack` przychodzą osobno)
+const CRATE_HOLD_MAX := 0.4                  ## s najdłużej w punkcie wyrzutu, zanim obraz lotu (u klienta bufor stanów) dojdzie do dłoni
+const CRATE_BLEND := Vector2(0.12, 0.3)      ## s wygaszenia różnicy dłonie → lot: w płaszczyźnie gry, w głąb
+const BOULDER_BLEND := Vector2(0.12, 0.3)    ## s wygaszenia różnicy kamień w dłoni → głaz w locie: w płaszczyźnie gry, w głąb
+const CRATE_DROP := 0.25                     ## s opadania na miejsce, gdy chwyt skończył się bez rzutu (zachwianie, śmierć)
 const FLASH_UP_PX := 15.5                   ## wysokość źródła latarki nad stopami gracza w widoku 3D [px świata] (bark / broń)
 ## Poświata znajdźki (pickup.gd, światło 2D 8 px nad podłogą): w 3D wisi tuż przed przedmiotem i nad nim (przedmiot stoi na z −0,2), a nie 1 m
 ## przed płaszczyzną gry jak zwykłe światło — kamera patrzy lekko z góry, więc plama na ziemi bliżej kamery wypadała na ekranie POD przedmiotem
@@ -272,7 +279,8 @@ var _lights := {}                        ## id światła gry (Lights.GameLight) 
 var _frames_cache := {}
 var _proj := {}                          ## id pocisku 2D → [Node2D, Node3D proxy]
 var _props := {}                         ## id obiektu fizycznego 2D (prop.gd) → [Node2D, Node3D bryła, czy widoczny, gdzie zniknął (drzazgi do sprzątnięcia),
-var _crate_grips := {}                   ## id skrzyni 2D → [Enemy3D Wołka, postęp zapowiedzi 0..1] (WOLEK_PLAN.md W5: wizualne podniesienie bez duplikatu)
+var _crate_grips := {}                   ## id skrzyni 2D → [Enemy3D Wołka, postęp zapowiedzi 0..1, id wroga 2D] (WOLEK_PLAN.md W5: wizualne podniesienie bez duplikatu)
+var _crate_holds := {}                   ## id skrzyni 2D → obraz skrzyni w dłoniach Wołka po końcu chwytu (etap 4, L5; `_crate_hold`): st, pos, enemy, t, thrown, off
                                          ##   węzły wraku beczki (sadza, żar), skala bryły]
 var _cabinets := {}                      ## id gabloty (cabinet.gd) → {node, root, door, ghosts: [Node3D], open}
 var _guns := {}                          ## id pickupu z bronią → [pickup, Node3D przegub modelu, sprite 2D, z]
@@ -550,6 +558,7 @@ func release() -> void:
 		if is_instance_valid(pp[0]):
 			(pp[0] as CanvasItem).modulate = Color.WHITE
 	_props.clear()
+	_crate_holds.clear()
 	for id in _drawn.keys():
 		if is_instance_valid(_drawn[id][0]):
 			(_drawn[id][0] as CanvasItem).modulate = Color.WHITE
@@ -733,7 +742,7 @@ func _tick(delta: float) -> void:
 	tp = _tp("mud_prints", tp)
 	_sync_projectiles()
 	tp = _tp("projectiles", tp)
-	_sync_props()
+	_sync_props(delta)
 	tp = _tp("props", tp)
 	_sync_dig_zones()
 	_tick_dig_dust(delta)
@@ -786,7 +795,7 @@ func _tick(delta: float) -> void:
 	tp = _tp("mine_dust", tp)
 	_sync_globs()
 	tp = _tp("globs", tp)
-	_sync_boulders()
+	_sync_boulders(delta)
 	tp = _tp("boulders", tp)
 	_sync_boss_fx()
 	_sync_vein_gate(delta)
@@ -1988,6 +1997,10 @@ func _sync_enemies(delta: float) -> void:
 		if alive and body != null:
 			if (info.has("attack_seq") and int(info["attack_seq"]) > int(st.get("attack_seq", 0))) or (not info.has("attack_seq") and bool(st["wind"]) and not winding):
 				e.call("trigger", "attack", String(info.get("attack_action", "")))
+				if String(info.get("attack_action", "")) == "throw":
+					for cid in _crate_holds:                               # rzut skrzynią (L5): skrzynia w jego dłoniach przechodzi w lot (`_crate_hold`)
+						if int(_crate_holds[cid]["enemy"]) == id:
+							_crate_holds[cid]["thrown"] = true
 				if String(info.get("attack_action", "")) == "smash" and int(st.get("attack_seq", -1)) >= 0:
 					# pięści Wołka w grunt (raport Wolek-AAA L6): huk, pył, okruchy, ślad, pył ze stropu i wstrząs — u każdego peera z kontraktu widoku
 					var at := src.global_position + Vector2((-1.0 if body.flip_h else 1.0) * EnemyFx.SMASH_REACH, 0.0)
@@ -2092,7 +2105,7 @@ func _sync_enemies(delta: float) -> void:
 					if _enemies.has(old) and is_instance_valid(_enemies[old][1]):
 						_enemies[old][1].call("shorten_corpse")
 		if crate_grip_id != 0 and on_screen:
-			_crate_grips[crate_grip_id] = [e, crate_grip_prog]
+			_crate_grips[crate_grip_id] = [e, crate_grip_prog, id]
 
 ## Wspólna przestrzeń zwłok widoku (enemy_ragdoll.gd `Space`): zajętość kafli z poziomu (`cell_shape`: lite kafle, pomosty) i lista
 ## ciał, które opierają się o siebie. Świat 3D widoku leży w początku układu, płaszczyzna gry: x = px · PX, y = −px · PX.
@@ -7934,7 +7947,9 @@ func _sync_globs() -> void:
 		g3.position = Level3D.px_to_m((src as Node2D).global_position) + Vector3(0.0, 0.0, 0.3)
 
 ## Głaz Wołka (`boulder.gd`, grupa „boulders"): kamień z modelu `rock_b` (skan Poly Haven) o średnicy ok. 16 px, obracający się w locie. Lot liczy węzeł 2D.
-func _sync_boulders() -> void:
+## Głaz rodzi się w punkcie wyrzutu z serwera (`grab.rock` — tam, gdzie obraz trzymał kamień w prawej dłoni), ale prawa dłoń jest bliżej
+## albo dalej od kamery niż oś głazów (0,3 m): różnicę do kamienia z dłoni (enemy3d.gd `_throw_rock`) bryła wygasza w BOULDER_BLEND s.
+func _sync_boulders(delta: float) -> void:
 	for n in get_tree().get_nodes_in_group("boulders"):
 		if not (n is Node2D) or n.is_queued_for_deletion() or _boulders.has(n.get_instance_id()):
 			continue
@@ -7953,6 +7968,8 @@ func _sync_boulders() -> void:
 			_sphere(root, 7.0 * PX, Vector3.ZERO, Color(0.45, 0.42, 0.38))
 		_world.add_child(root)
 		(n as CanvasItem).self_modulate = Color(1, 1, 1, 0)
+		root.set_meta("off", _boulder_hand_offset(Level3D.px_to_m((n as Node2D).global_position) + Vector3(0.0, 0.0, 0.3)))
+		root.set_meta("age", 0.0)
 		_boulders[n.get_instance_id()] = [n, root]
 	for id in _boulders.keys():
 		var src = _boulders[id][0]
@@ -7962,9 +7979,25 @@ func _sync_boulders() -> void:
 				b3.queue_free()
 			_boulders.erase(id)
 			continue
-		b3.position = Level3D.px_to_m((src as Node2D).global_position) + Vector3(0.0, 0.0, 0.3)
+		var age := float(b3.get_meta("age", 9.0)) + delta
+		b3.set_meta("age", age)
+		var off: Vector3 = b3.get_meta("off", Vector3.ZERO)
+		var kxy := 1.0 - smoothstep(0.0, BOULDER_BLEND.x, age)
+		var kz := 1.0 - smoothstep(0.0, BOULDER_BLEND.y, age)
+		b3.position = Level3D.px_to_m((src as Node2D).global_position) + Vector3(off.x * kxy, off.y * kxy, 0.3 + off.z * kz)
 		b3.rotation.z -= 0.25 * (1.0 if (src as Node2D).get("vel").x >= 0.0 else -1.0) * 0.5
 		b3.rotation.x += 0.1
+
+## Różnica: kamień w prawej dłoni Wołka, który właśnie rzucił (najbliższy, do 0,6 m) − miejsce narodzin głazu; bez takiego Wołka zero.
+func _boulder_hand_offset(at: Vector3) -> Vector3:
+	for eid in _enemies:
+		var e3: Variant = _enemies[eid][1]
+		if e3 == null or not is_instance_valid(e3) or String((e3 as Node).get("kind")) != "wolek":
+			continue
+		var rk: Variant = (e3 as Node).get("_throw_rock")
+		if rk is Node3D and (rk as Node3D).global_position.distance_to(at) < 0.6:
+			return (rk as Node3D).global_position - at
+	return Vector3.ZERO
 
 ## Efekty Żyły w scenie 3D (stan z `boss.gd`):
 ##  - żar paszczy (słaby punkt): poświata i światło przed pyskiem — tli się, gdy zamknięta; płonie, gdy otwarta; zielona przy pluciu; biała, gdy oślepiona;
@@ -11872,7 +11905,7 @@ func _dig_find_model(nm: String, k: int) -> Node3D:
 
 ## Skrzynie i beczki (`prop.gd`, grupa „props”) jako bryły 3D: rzucają cień, łapią światło flary i latarki, obracają się jak ciało 2D.
 ## Wersja 2D zostaje (fizyka, trafienia), tylko jest przezroczysta.
-func _sync_props() -> void:
+func _sync_props(delta: float) -> void:
 	for n in get_tree().get_nodes_in_group("props"):
 		if n is Node2D and not n.is_queued_for_deletion() and not _props.has(n.get_instance_id()):
 			var kind := String(n.get("kind"))
@@ -11896,6 +11929,7 @@ func _sync_props() -> void:
 			if is_instance_valid(px):
 				px.queue_free()
 			_props.erase(id)
+			_crate_holds.erase(id)
 			continue
 		var s2 := src as Node2D
 		if s2.visible != bool(pr[2]):
@@ -11910,13 +11944,88 @@ func _sync_props() -> void:
 		px.visible = s2.visible or wr
 		px.position = Level3D.px_to_m(s2.global_position) + Vector3(0.0, 0.0, PROP_Z)      # na drodze gracza: przeszkoda, przez którą się skacze i na której się stoi
 		px.rotation = Vector3(0.0, float(px.get_meta("yaw", 0.0)), -s2.global_rotation + float(px.get_meta("tilt", 0.0)))
-		if _crate_grips.has(id) and s2.visible and not bool(s2.get("exploded")):
-			var cg: Array = _crate_grips[id]
-			var we: Node3D = cg[0]
-			var lift_w := smoothstep(0.24, 0.56, float(cg[1]))
-			if lift_w > 0.001 and is_instance_valid(we):
-				var mid: Vector3 = (we.call("palm_world", "Right") as Vector3 + we.call("palm_world", "Left") as Vector3) * 0.5 - Vector3(0.0, 7.0 * PX, 0.0)
-				px.position = px.position.lerp(mid, lift_w)
+		_crate_hold(id, px, s2, delta)
+
+## Skrzynia w dłoniach Wołka (W5, etap 4 — raport Wolek-AAA L5). Chwyt (`_crate_grips`, zapowiedź rzutu): od klatki chwytu klipu `throw` (CRATE_LIFT)
+## bryła idzie za środkiem dłoni (spód 7 px pod nim), w głąb wolniej (CRATE_LIFT_Z). Po końcu chwytu: rzut (`attack_action` „throw” tego Wołka albo
+## skrzynia 2D już ruszyła) — bryła czeka w punkcie wyrzutu, aż obraz lotu (u klienta z bufora stanów, z opóźnieniem) dojdzie do dłoni, i wygasza
+## różnicę (CRATE_BLEND); bez rzutu przez CRATE_WAIT s (zachwianie, śmierć) — idzie jeszcze za dłońmi, potem opada na miejsce (CRATE_DROP).
+## Serwer rzuca z tego samego punktu (`enemy_bruiser.gd: _throw_from`, `grab.crate`), więc różnica to ułamki piksela, nie skok.
+func _crate_hold(id: int, px: Node3D, s2: Node2D, delta: float) -> void:
+	var base := px.position
+	var gone: bool = not s2.visible or bool(s2.get("exploded"))
+	var h: Dictionary = _crate_holds.get(id, {})
+	if _crate_grips.has(id) and not gone:
+		var cg: Array = _crate_grips[id]
+		var we: Node3D = cg[0]
+		var prog := float(cg[1])
+		var wxy := smoothstep(CRATE_LIFT.x, CRATE_LIFT.y, prog)
+		var wz := smoothstep(CRATE_LIFT_Z.x, CRATE_LIFT_Z.y, prog)
+		if wxy <= 0.001 or not is_instance_valid(we):
+			_crate_holds.erase(id)
+			return
+		var mid := _crate_palms(we)
+		px.position = Vector3(lerpf(base.x, mid.x, wxy), lerpf(base.y, mid.y, wxy), lerpf(base.z, mid.z, wz))
+		if h.is_empty() or String(h["st"]) != "grip":
+			h = {"st": "grip", "enemy": int(cg[2]), "thrown": false, "rest": s2.global_position}
+		h["we"] = we
+		h["pos"] = px.position
+		h["t"] = 0.0
+		_crate_holds[id] = h
+		return
+	if h.is_empty():
+		return
+	if gone:
+		_crate_holds.erase(id)
+		return
+	h["t"] = float(h["t"]) + delta
+	var held: Vector3 = h["pos"]
+	var rest: Vector2 = h["rest"]
+	var rel2 := Vector2(held.x / PX, -held.y / PX)                       # punkt wyrzutu w px 2D (spód skrzyni w dłoniach)
+	var moved := s2.global_position.distance_to(rest) > 3.0
+	match String(h["st"]):
+		"grip", "wait":
+			if bool(h["thrown"]) or moved:
+				h["st"] = "thrown"
+				h["t"] = 0.0
+			elif float(h["t"]) >= CRATE_WAIT:
+				h["st"] = "drop"
+				h["t"] = 0.0
+			else:
+				h["st"] = "wait"
+				var we2: Node3D = h.get("we")
+				if is_instance_valid(we2):
+					h["pos"] = _crate_palms(we2)                          # nie wiadomo jeszcze, czy rzuci: skrzynia zostaje w dłoniach
+				px.position = h["pos"]
+				return
+	match String(h["st"]):
+		"thrown":
+			# lot (u klienta z opóźnieniem bufora) ruszył spod miejsca, w którym stała, ku dłoniom — dopóki ich nie dogoni, skrzynia czeka w dłoniach
+			var reach := s2.global_position.distance_to(rest) >= rest.distance_to(rel2) - 2.0
+			if reach or float(h["t"]) >= CRATE_HOLD_MAX:
+				h["st"] = "blend"
+				h["t"] = 0.0
+				h["off"] = held - base
+			else:
+				px.position = held
+				return
+	match String(h["st"]):
+		"blend":
+			var off: Vector3 = h["off"]
+			var kxy := 1.0 - smoothstep(0.0, CRATE_BLEND.x, float(h["t"]))
+			var kz := 1.0 - smoothstep(0.0, CRATE_BLEND.y, float(h["t"]))
+			px.position = base + Vector3(off.x * kxy, off.y * kxy, off.z * kz)
+			if kz <= 0.0:
+				_crate_holds.erase(id)
+		"drop":
+			var k := smoothstep(0.0, CRATE_DROP, float(h["t"]))
+			px.position = held.lerp(base, k)
+			if k >= 1.0:
+				_crate_holds.erase(id)
+
+## Środek dłoni Wołka obejmujących skrzynię, przesunięty do jej spodu (7 px — pół boku), w metrach świata.
+func _crate_palms(we: Node3D) -> Vector3:
+	return (we.call("palm_world", "Right") as Vector3 + we.call("palm_world", "Left") as Vector3) * 0.5 - Vector3(0.0, 7.0 * PX, 0.0)
 
 ## Szuka skrzyni 2D po stabilnej nazwie z serwera (WOLEK_PLAN.md W5 — nigdy lokalny wybór najbliższej).
 func _find_prop_by_name(cname: String) -> Node2D:
