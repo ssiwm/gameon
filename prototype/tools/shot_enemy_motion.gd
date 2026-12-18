@@ -1,7 +1,8 @@
 extends SceneTree
 ## Odbiór 14 modeli: chód, zapowiedź, kontakt, przerwanie, obrót, lot/lądowanie i śmierć.
 ## Godot -s tools/shot_enemy_motion.gd -- --dir=KATALOG [--frames=240] [--kinds=wolek,rzeznik --closeup --angle=35]
-## [--wolek] — pełna sekwencja przeglądu Wołka (profil + ¾, sen → pobudka z rykiem → chód → smash → rzuty → szarża → poślizg → ogłuszenie
+## [--wolek] — pełna sekwencja przeglądu Wołka (profil + ¾, sen → pobudka z rykiem → chód → smash → rzuty → zapowiedź na kostkach z grzebaniem
+## nogą → galop szarży → poślizg → ogłuszenie
 ## z otrząśnięciem → trafienie → śmierć).
 ## [--deathhit=front|back] — zabójcze trafienie z przodu / z tyłu (enemy3d.gd `die`); [--deathrun] — przed śmiercią bieg do przodu.
 ## Każda komórka ma własną skalę kamery; atlas nie porównuje wzrostu gatunków.
@@ -221,7 +222,7 @@ func _step_wolek(time: float) -> void:
 			duration = 0.6
 			title = "Rzut / głaz"
 		elif frame >= 528 and frame < 624:
-			action = "charge"
+			action = String((Defs.DEFS["wolek"].get("charge", {}) as Dictionary).get("clip", "charge"))       # zapowiedź na kostkach (A2)
 			end_f = 570
 			duration = 0.7
 			sp = 1 if frame < end_f else 2

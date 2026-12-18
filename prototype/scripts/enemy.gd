@@ -204,7 +204,7 @@ func _ready() -> void:
 	ai_changed.connect(_on_ai_changed)
 	_def = KINDS.get(kind, KINDS["trzosek"])
 	_beh = Behavior.create(String(_def.get("behavior", "")), self)
-	for ev in ["attack", "alert", "death"]:                 # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
+	for ev in ["attack", "alert", "death", "charge", "throw", "daze"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
 		var vo: Array = EnemyDefs.voice(kind, ev)
 		if not vo.is_empty():
 			Audio.warm_family(String(vo[0]), int(vo[1]))
@@ -1973,7 +1973,7 @@ func _present_tick(delta: float) -> void:
 	if winding != _voiced_winding:
 		_voiced_winding = winding
 		if winding and alive and _ring <= 0.0:                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
-			_voice("attack")
+			_voice(_beh.windup_voice())                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
 	_ring = maxf(0.0, _ring - delta)
 	_heal_fx_t = maxf(0.0, _heal_fx_t - delta)
 	var hid: bool = alive and _beh.is_hidden()

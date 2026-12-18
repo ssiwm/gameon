@@ -30,7 +30,7 @@ impact_flesh, shell, reload, reload_shell, maczeta, hkm9_flame_loop, foley_gear,
 item_pickup, medkit_pickup, scrap_pickup, tag_pickup;
 stalker_growl, stalker_shriek, stalker_step,
 stalker_whisper_loop (niski oddech),
-amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trzosek_attack, trzosek_death (wilkołak), wolek_attack, wolek_death, slepiec_death, podsluchacz_scream, leech_growl,
+amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trzosek_attack, trzosek_death (wilkołak), wolek_attack, wolek_death, wolek_snort, wolek_strain, wolek_hurt, slepiec_death, podsluchacz_scream, leech_growl,
 leech_shriek, zyla_roar; door, glass_break, thunder, amb_creak, amb_gust, amb_thud; step_concrete, step_metal, step_dirt,
 step_water, land_hard (buty), player_hurt, player_down; ui_confirm, mission_start; amb_forest, amb_rain, amb_rain_roof, amb_wind.
 Odsłuch 2026-11-02 (rodziny dotąd tylko syntetyczne), z nagrań: mech_* (strzelnica FPP), plate_ring, plate_fall; stalker_appear
@@ -819,6 +819,40 @@ def _wolek_death_bake() -> None:
         finalize("wolek_death_%d" % (i + 1), d.reverb(x, ir("room"), wet=.2, keep_len=True), lufs=-14.3, fade_out_ms=80)
 
 
+# Wołek, głosy zapowiedzi (raport Wolek-AAA A3/S2): prychnięcie konia obniżone o 6–7 półtonów z tąpnięciem piersi pod spodem (szarża),
+# stęk orka z warkotem trolla na zamkniętym pysku (rzut), ból trolla — tego samego, którego głosem Wołek ginie (zachwianie).
+WOLEK_SNORT_NEEDS = ["horse_snort_mare", "horse_snort_03"]
+WOLEK_STRAIN_NEEDS = ["orc_grunt_003", "troll_taunt_03"]
+WOLEK_HURT_NEEDS = ["troll_hurt_01"]
+
+
+def _wolek_snort_bake() -> None:
+    a = _clip("horse_snort_mare", 0.0, 0.6, -7.0, 0.55, tail=.15)
+    b = _clip("horse_snort_03", 0.70, 0.7, -6.0, 0.62, tail=.18)
+    for i, x in enumerate((a, b)):
+        x = d.mix([(x, 1.0), (thump(.22, 70, 38, .04, .07), 0.35)], ms(650))
+        x = d.saturate(_unit(d.filt(x, "hp", 45.0, order=2)), 1.6)
+        finalize("wolek_snort_%d" % (i + 1), d.reverb(x, ir("room"), wet=.15, keep_len=True), lufs=-15.0, fade_out_ms=50)
+
+
+def _wolek_strain_bake() -> None:
+    grunt = _clip("orc_grunt_003", 0.0, 1.1, -5.0, 0.85, tail=.12)
+    growl = _clip("troll_taunt_03", 1.2, 0.9, -4.0, 0.85, tail=.2, onset=False)
+    a = d.mix([(grunt, 1.0), (growl, 0.35)], ms(880))
+    b = d.mix([(_clip("troll_taunt_03", 2.4, 0.9, -6.0, 0.8, tail=.12, onset=False), 1.0), (_clip("orc_grunt_003", 0.0, 1.1, -8.0, 0.8, tail=.15), 0.45)], ms(820))
+    for i, x in enumerate((a, b)):
+        x = d.saturate(_unit(d.filt(x, "hp", 40.0, order=2)), 1.8)
+        finalize("wolek_strain_%d" % (i + 1), d.reverb(x, ir("room"), wet=.15, keep_len=True), lufs=-15.0, fade_out_ms=40)
+
+
+def _wolek_hurt_bake() -> None:
+    for i, semis in enumerate((-3.0, -5.5)):
+        x = _clip("troll_hurt_01", 0.0, 0.8, semis, 0.62 + 0.06 * i, tail=.2)
+        x = d.mix([(x, 1.0), (thump(.25, 90, 40, .05, .08), 0.3)], ms(720))
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 40.0, order=2)), 1.7), -4.0)
+        finalize("wolek_hurt_%d" % (i + 1), d.reverb(x, ir("room"), wet=.2, keep_len=True), lufs=-14.0, fade_out_ms=60)
+
+
 SLEPIEC_DEATH_NEEDS = ["flutter_death_05"]
 
 
@@ -1216,6 +1250,9 @@ def enemies() -> None:
     bc.hybrid(_keys("trzosek_eat", 3), _eat_layers_bake, EAT_LAYER_NEEDS)
     bc.hybrid(_keys("wolek_attack", 2), _wolek_attack_bake, WOLEK_ATTACK_NEEDS)
     bc.hybrid(_keys("wolek_death", 2), _wolek_death_bake, WOLEK_DEATH_NEEDS)
+    bc.hybrid(_keys("wolek_snort", 2), _wolek_snort_bake, WOLEK_SNORT_NEEDS)
+    bc.hybrid(_keys("wolek_strain", 2), _wolek_strain_bake, WOLEK_STRAIN_NEEDS)
+    bc.hybrid(_keys("wolek_hurt", 2), _wolek_hurt_bake, WOLEK_HURT_NEEDS)
     bc.hybrid(_keys("slepiec_death", 2), _slepiec_death_bake, SLEPIEC_DEATH_NEEDS)
     bc.hybrid(_keys("podsluchacz_scream", 2), _scream_bake, SCREAM_NEEDS)
     bc.hybrid(_keys("leech_growl", 2), _leech_growl_bake, LEECH_GROWL_NEEDS)

@@ -593,6 +593,22 @@
    "supplier": "SmartSoundFX",
    "license": "sonniss-gdc-2.0"
   },
+  "horse_snort_03": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 4of9/G4F SFX - Horses/G4F SFX06 - HORSES - Snort 03.wav",
+   "sha256": "89f5ca2d14f8426f2106d4e8073255dd2b91a372d5705b2ff4aaa914f1da7ed6",
+   "pack": "Sonniss GDC 2017 — Horses",
+   "supplier": "G4F SFX",
+   "license": "sonniss-gdc-2.0"
+  },
+  "horse_snort_mare": {
+   "kind": "lib",
+   "file": "sonniss/2024/UberDuo - Horsin’ Around – Character Play Set/ANMLHors_Horse, Quarter Horse, Mare, Snort_Uberduo_HORS_Mono-002.wav",
+   "sha256": "7c092518862bf92471d5b711ab3b0a75fd9d88c3a9297928036476ea38ce0db1",
+   "pack": "Sonniss GDC 2024 — Horsin’ Around – Character Play Set",
+   "supplier": "UberDuo",
+   "license": "sonniss-gdc-2.0"
+  },
   "hvac_roomtone": {
    "kind": "lib",
    "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 4of9/Hzandbits - Hvac Elements/Roomtone,Hvac,Drone,Hum,Low Mids,Loop.wav",
@@ -1317,6 +1333,22 @@
    "kind": "lib",
    "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 4of9/Gamemaster Audio - Troll Monster Vocalizations/troll_monster_growl_long_05.wav",
    "sha256": "917a95969b4e939be23d8c6733291a6323f7d0de7086614e3622507369aace4d",
+   "pack": "Sonniss GDC 2017 — Troll Monster Vocalizations",
+   "supplier": "Gamemaster Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "troll_hurt_01": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 4of9/Gamemaster Audio - Troll Monster Vocalizations/troll_monster_hurt_pain_01.wav",
+   "sha256": "8507176b5063ea9587250e5daf4a40147eb349cac2e550525fe846e7a46106e1",
+   "pack": "Sonniss GDC 2017 — Troll Monster Vocalizations",
+   "supplier": "Gamemaster Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "troll_taunt_03": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 4of9/Gamemaster Audio - Troll Monster Vocalizations/troll_monster_taunt_03.wav",
+   "sha256": "a9e12c2e1efb180a8d8a16ee29943302719136fa2435eb296804b30467718579",
    "pack": "Sonniss GDC 2017 — Troll Monster Vocalizations",
    "supplier": "Gamemaster Audio",
    "license": "sonniss-gdc-2.0"

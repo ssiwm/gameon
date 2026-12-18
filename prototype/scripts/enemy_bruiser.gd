@@ -52,11 +52,21 @@ var climb_dir := 1.0
 func _c(key: String, base: float) -> float:
 	return float((e._def.get("charge", {}) as Dictionary).get(key, base))
 
+## Klip zapowiedzi i kontaktu szarży (`charge.clip`): Wołek grzebie nogą na kostkach (`charge_paw`, A2), Rzeźnik — wspólny `charge`.
+func charge_clip() -> String:
+	return String((e._def.get("charge", {}) as Dictionary).get("clip", "charge"))
+
+## Głos zapowiedzi wg ataku (raport Wolek-AAA A3/S2): szarża — prychnięcie (`charge`), rzut — stęk wysiłku (`throw`), cios — ryk (`attack`).
+## Rodzaj bez osobnego głosu (Rzeźnik) gra `attack`. `_sp` zna każdy peer, więc wybór jest lokalny.
+func windup_voice() -> String:
+	var ev := "charge" if e._sp == 1 else ("throw" if e._sp == 3 else "attack")
+	return ev if not EnemyDefs.voice(String(e.kind), ev).is_empty() else "attack"
+
 func view_extra(d: Dictionary) -> void:
 	if e._sp in [1, 3]:
 		d["windup_remaining"] = maxf(sp_t, 0.0)
 		d["windup_duration"] = maxf(sp_duration, sp_t)
-		d["motion_action"] = "charge" if e._sp == 1 else ("throw_boulder" if sp_boulder else "throw")
+		d["motion_action"] = charge_clip() if e._sp == 1 else ("throw_boulder" if sp_boulder else "throw")
 		d["throw_boulder"] = e._sp == 3 and sp_boulder
 		if e._sp == 3 and not sp_boulder and String(e.throw_crate_name) != "":
 			d["throw_crate"] = String(e.throw_crate_name)
@@ -157,7 +167,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 				sp_t = _c("time", CHARGE_TIME) + _c("accel", 0.0) * (1.0 - CHARGE_START) * 0.5    # rozpęd zjada drogę — szarża trwa o tyle dłużej
 				sp_duration = sp_t
 				e.winding = false
-				e.visual_attack("charge")
+				e.visual_attack(charge_clip())
 			return true
 		2:
 			sp_t -= delta
