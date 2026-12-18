@@ -18,6 +18,8 @@ extends Node
 
 signal changed
 
+const SaveFile := preload("res://scripts/save_file.gd")
+
 const SCREAM_NOISE := 20.0           ## GDD §8.2: krzyk = Uwaga +20
 const SCREAM_COOLDOWN := 2.5
 const SUSTAIN := 0.18                ## s powyżej progu, zanim uznamy to za krzyk (kliknięcia i kaszel odpadają)
@@ -105,18 +107,18 @@ func threshold_db() -> float:
 
 func _load() -> void:
 	var cf := ConfigFile.new()
-	if cf.load(SAVE_PATH) == OK:
+	if SaveFile.read(cf, SAVE_PATH) != SaveFile.MISSING:
 		enabled = bool(cf.get_value("voice", "mic", false))
 		sens = clampi(int(cf.get_value("voice", "sens", 1)), 0, 2)
 		asked = bool(cf.get_value("voice", "asked", cf.has_section_key("voice", "mic")))
 
 func _save() -> void:
 	var cf := ConfigFile.new()
-	cf.load(SAVE_PATH)
+	SaveFile.read(cf, SAVE_PATH)
 	cf.set_value("voice", "mic", enabled)
 	cf.set_value("voice", "sens", sens)
 	cf.set_value("voice", "asked", asked)
-	cf.save(SAVE_PATH)
+	SaveFile.write(cf, SAVE_PATH)
 
 # ---------------------------------------------------------------- mikrofon
 

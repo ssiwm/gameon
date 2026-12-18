@@ -24,6 +24,7 @@ const NightShift := preload("res://scripts/night_shift.gd")
 const Look := preload("res://scripts/look.gd")
 const Ops := preload("res://scripts/operators_screen.gd")
 const Actions := preload("res://scripts/actions.gd")
+const SaveFile := preload("res://scripts/save_file.gd")
 const QUIT_CONFIRM_S := 3.0
 const DRAWER_DELAY := 0.12            ## s: kursor musi chwilę zostać na karcie, zanim szuflada zmieni treść (pad i klawiatura — od razu)
 
@@ -67,6 +68,7 @@ var _pending_t := 0.0
 var _focus_last: Control              ## ostatni element z fokusem — dźwięk ruchu raz na element
 var _quiet := false                   ## fokus ustawiany z kodu (otwarcie menu) — bez dźwięku
 var _hints_pad := false
+var _save_note := ""                  ## kłopot z plikiem zapisu pokazany w stopce (save_file.gd `notice`); "" = stopka z cytatem jak zwykle
 
 ## Rysowanie tekstu z zapisem: co narysowano, najmniejszy rozmiar i napisy szersze niż dostępne miejsce (`avail`, domyślnie `max_w`)
 ## — sprawdza je --uifittest (tools/test_ui_fit.gd), bo tekst rysowany w _draw nie ma własnego prostokąta.
@@ -351,7 +353,8 @@ func _layout() -> void:
 	for ch in _quote.get_parent().get_children():
 		if ch == _quote:
 			break
-		x += (ch as Control).get_combined_minimum_size().x + 18.0
+		if (ch as Control).visible:
+			x += (ch as Control).get_combined_minimum_size().x + 18.0
 	_quote.custom_minimum_size.x = maxf(0.0, _hints.position.x - x - 24.0)
 
 func _build_title() -> void:
@@ -564,7 +567,7 @@ func _on_focus(n: Control) -> void:
 	Audio.play("ui_tick", Audio.BUS_UI, -16.0)
 
 func _show_quote(on: bool) -> void:
-	_quote.modulate.a = 1.0 if on or _settings.has_focus() or _quit.has_focus() else 0.0
+	_quote.modulate.a = 1.0 if on or _settings.has_focus() or _quit.has_focus() or _save_note != "" else 0.0
 
 func _play(which: String) -> void:
 	entry = which
@@ -641,6 +644,16 @@ func _refresh() -> void:
 	_player.portrait.set_code(Profile.look)
 	_player.queue_redraw()
 	_join.queue_redraw()
+	# kłopot z plikiem zapisu zajmuje miejsce cytatu i nie gaśnie: gracz ma go zobaczyć bez najeżdżania na stopkę. Wskaźnik „ostatni
+	# komunikat" ustępuje mu miejsca — całe zdanie nie mieściło się obok niego (po polsku zostawało „Zapis uszkodzony — wczytano …")
+	var note := SaveFile.notice()
+	if note != _save_note:
+		_save_note = note
+		_quote.text = tr(note)
+		_quote.add_theme_color_override("font_color", UiTheme.DANGER if note != "" else Color("bdb8a6"))
+		_ticker.visible = note == ""
+		_show_quote(false)
+		_layout()
 	if _quote.text == "":
 		_quote.text = tr(_NOTES[int(Time.get_ticks_msec() / 1000) % _NOTES.size()])
 

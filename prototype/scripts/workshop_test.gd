@@ -1,6 +1,7 @@
 extends Node
 ## Regresje warsztatu na rzeczywistym graczu i stanowiskach: --host --workshoptest.
 const Weapons := preload("res://scripts/weapons.gd")
+const SaveFile := preload("res://scripts/save_file.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Ammo := preload("res://scripts/ammo.gd")
@@ -1005,7 +1006,7 @@ func _delivery_wipe() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(path)
 	check("zapis w trakcie misji nie utrwala tymczasowego zwrotu", int((cfg.get_value("workshop", "deliveries", {}) as Dictionary).get("ammo_slug", 0)) == 3)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	SaveFile.erase(path)                              # z kopią `.bak` (save_file.gd)
 	Arsenal.begin_mission(false)
 	check("wipe cofa zwrot i zachowuje wcześniej opłaconą dostawę", int(Scrap.deliveries.get("ammo_slug", 0)) == 3 and Arsenal.get_throwable("ammo_slug") == int(Throwables.KINDS["ammo_slug"]["max"]))
 	main._set_map("z1_hub")
@@ -1035,7 +1036,7 @@ func _migration() -> void:
 	Profile.fits = {}
 	Scrap.changed.emit()
 	check("nowy profil i współdzielone odblokowanie pozostają przy fabrycznej broni", Profile.fit_code(Weapons.M83) == 0 and wc.fit_of(Weapons.M83) == 0)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	SaveFile.erase(path)                              # z kopią `.bak` (save_file.gd)
 
 func _jobs_deliveries() -> void:
 	station("lab_bench")
@@ -1094,7 +1095,7 @@ func _jobs_deliveries() -> void:
 	Scrap.load_progress(path)
 	Scrap.persist = false
 	check("oczekująca dostawa przechodzi zapis i odczyt", int(Scrap.deliveries.get("ammo_slug", 0)) == 5)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	SaveFile.erase(path)                              # z kopią `.bak` (save_file.gd)
 	var stock: Dictionary = Arsenal.stock.duplicate()
 	Scrap._sync(Scrap.bank, Scrap.loot, Scrap.last_gain, Scrap.unlocked.keys(), Scrap.parts.keys(), Scrap.trophies.keys(), [], [], {}, Scrap.samples, 0, [], Scrap.schematics.keys(), [], {"ammo_slug": 5})
 	check("snapshot dla ponownie dołączającego zawiera dostawy", int(Scrap.deliveries.get("ammo_slug", 0)) == 5 and Arsenal.stock == stock)
@@ -1204,7 +1205,7 @@ func _chain_order() -> void:
 	Scrap.persist = false
 	check("E3: zapis — kolejka przechodzi zapis i odczyt (%s); stary zapis bez `chain` → SCHEMAT do ręcznego toczenia (%s)" % [saved_ok, Upgrades.stage_word(Upgrades.stage("lr7_lens"))],
 		saved_ok and Scrap.chain.is_empty() and Upgrades.stage("lr7_lens") == Upgrades.Stage.SCHEMATIC)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	SaveFile.erase(path)                              # z kopią `.bak` (save_file.gd)
 	Scrap.parts = keep["parts"]
 	Scrap.bank = keep["bank"]
 	Scrap.samples = keep["samples"]
@@ -1360,7 +1361,7 @@ func _target_goal() -> void:
 	cfg.save(path)
 	Profile.load_from(path)
 	check("E4: cel w zapisie profilu (%s), nieznany id → bez celu" % saved_ok, saved_ok and Profile.target == "")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	SaveFile.erase(path)                              # z kopią `.bak` (save_file.gd)
 	Profile.target = ""
 	Scrap.parts = keep["parts"]
 	Scrap.bank = keep["bank"]
@@ -3037,7 +3038,7 @@ func _progression() -> void:
 	cfg.load(path)
 	var saved: Array = Array(cfg.get_value("campaign", "cleared", []))
 	check("postęp kampanii w zapisie hosta (%s)" % str(saved), saved.has("z1_m1") and saved.has("z1_m2") and saved.size() == 2)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	SaveFile.erase(path)                              # z kopią `.bak` (save_file.gd)
 	Scrap.add_cleared("z1_m3")
 	Scrap.add_cleared("z1_b1")
 	check("po bossie: start znowu od 1.1, do wyboru cała Strefa I", main.campaign_start_map() == "z1_m1" and main.campaign_unlocked().size() == 4)
