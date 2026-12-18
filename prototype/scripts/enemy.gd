@@ -68,6 +68,8 @@ const LAND_OVERLAP := 4.0         ## px: tyle ciała musi zachodzić na kafel ce
 ## ścieżki po grafie nawigacji, nie linia prosta. Bez ścieżki (brak węzła) — tłumienie przez mur.
 const SOUND_MUFFLE := 3.0
 const WINDUP_INTERRUPT_STUN := 0.4   ## s ogłuszenia z trafienia, od którego przerywa się zapowiedź ciosu (strzelba, szyna, harpun, maczeta; F3.6)
+const HIT_HEAD := 1                  ## `hit_zone`: punkt trafienia w strefie głowy (`head_y`, pocisk lub cios — nie wybuch)
+const HIT_HEAVY := 2                 ## `hit_zone`: wybuch, śrut (≥ 5 śrucin), szyna albo ogłuszenie ≥ WINDUP_INTERRUPT_STUN
 const WINDUP_INTERRUPT_CD := 0.6     ## s przerwy po przerwanym ciosie (× enemy_cd trudności)
 const LIGHT_LURE_R := 360.0          ## ciekawość Trzosków: flara w tym promieniu (po trasie) daje im ślad
 ## Pamięć: wracający do domu wróg sprawdza „gorące miejsce" (gdzie ostatnio strzelano)
@@ -101,9 +103,15 @@ var throw_crate_name := ""       ## Wołek (WOLEK_PLAN.md W5): stabilna nazwa sk
 ## modelu 3D — także kolejne trafienie w trakcie błysku. Śrut i seria w jednej klatce fizyki to jeden krok.
 var hit_seq := 0
 var hit_from := 0               ## −1 / +1: strona świata, z której przyszło ostatnie trafienie; 0 = z góry albo z miejsca
+## Strefa trafień z ostatniej klatki z trafieniem (raport Wolek-AAA A6, bity HIT_HEAD / HIT_HEAVY; śrut w jednej klatce sumuje bity)
+## i punkt ostatniego trafienia względem stóp (px świata, V1: rany na skórze) — sam obraz, obrażenia liczy `take_hit` jak dotąd.
+var hit_zone := 0
+var hit_at := Vector2.ZERO
 var _hit_frame := -1            ## klatka fizyki ostatniego kroku `hit_seq`
 var _view_hit_seq := -1         ## klient: `hit_seq` z ostatniej paczki (−1 przed pierwszą — dołączający nie reaguje na stare trafienia)
 var _view_hit_from := 0
+var _view_hit_zone := 0
+var _view_hit_at := Vector2.ZERO
 var _windup_duration := 0.0
 var _view_windup_remaining := 0.0
 var _view_windup_duration := 0.0
@@ -1621,7 +1629,7 @@ func take_hit(info: Dictionary) -> Dictionary:
 		_note_elite_dmg(dmg, src_key)
 	_flash = 0.1
 	var hdir: Vector2 = info.get("dir", Vector2.ZERO)
-	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0)        # `dir` biegnie od strzelca do wroga
+	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0, _hit_zone_of(info), _hit_point(info))        # `dir` biegnie od strzelca do wroga
 	if not bool(_def.get("stun_resist", false)):                       # elita (Rzeźnik) nie chwieje się od trafień i nie traci zapowiedzi od ogłuszenia
 		var stun := float(info.get("stun", 0.0))
 		if not _def.has("poise") or stun >= WINDUP_INTERRUPT_STUN:
@@ -1701,7 +1709,7 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	_beh.on_damaged()
 	_flash = 0.1
 	var dxh := from_pos.x - global_position.x
-	_note_hit(0.0 if absf(dxh) < 1.0 else signf(dxh))
+	_note_hit(0.0 if absf(dxh) < 1.0 else signf(dxh), HIT_HEAVY, _hit_point({"type": "blast", "pos": from_pos}))
 	if not bool(_def.get("stun_resist", false)):
 		_stagger = 0.12
 		if hp > 0.0:
@@ -1717,12 +1725,40 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 		_beh.on_hit(false)
 
 ## Serwer przyjął trafienie: następny krok `hit_seq` dla widoku (A6), najwyżej jeden na klatkę fizyki (śrut, wybuch z odłamkami).
-func _note_hit(from_side: float) -> void:
+## `zone` (bity HIT_HEAD / HIT_HEAVY) sumuje się w obrębie klatki — jedna śrucina w głowę wystarczy; `at` — punkt ostatniego trafienia.
+func _note_hit(from_side: float, zone := 0, at := Vector2.ZERO) -> void:
 	hit_from = int(from_side)
+	hit_at = at
 	var f := Engine.get_physics_frames()
 	if f != _hit_frame:
 		_hit_frame = f
 		hit_seq += 1
+		hit_zone = zone
+	else:
+		hit_zone |= zone
+
+## Strefa trafienia dla widoku (Wolek-AAA A6): głowa z punktu trafienia w strefie `head_y` (jak trafienie krytyczne w `Combat.apply`,
+## ale dla każdej broni), ciężkie z rodzaju trafienia. Rodzaj bez `head` w definicji nie ma strefy głowy.
+func _hit_zone_of(info: Dictionary) -> int:
+	var zone := 0
+	var ty := String(info.get("type", "bullet"))
+	if ty != "blast" and info.has("pos") and (info["pos"] as Vector2).y <= head_y():
+		zone |= HIT_HEAD
+	if ty == "blast" or bool(info.get("heavy", false)) or int(info.get("pellets", 1)) >= 5 or float(info.get("stun", 0.0)) >= WINDUP_INTERRUPT_STUN:
+		zone |= HIT_HEAVY
+	return zone
+
+## Punkt trafienia względem stóp (px świata) w obrębie strefy trafień: kula i cios — tam, gdzie trafiły; wybuch — bok od strony wybuchu
+## w połowie wysokości; bez punktu — środek ciała.
+func _hit_point(info: Dictionary) -> Vector2:
+	var h := _hurt_h()
+	var w := (_def["size"] as Vector2).x * 0.5
+	if not info.has("pos"):
+		return Vector2(0.0, -h * 0.5)
+	var rel: Vector2 = (info["pos"] as Vector2) - global_position
+	if String(info.get("type", "bullet")) == "blast":
+		rel = Vector2(signf(rel.x) * w if absf(rel.x) > 0.5 else 0.0, -h * 0.5)
+	return Vector2(clampf(rel.x, -w * 1.5, w * 1.5), clampf(rel.y, -h, 0.0))
 
 func _die() -> void:
 	_log_elite_kill()
@@ -1807,15 +1843,17 @@ func _send_state(delta: float) -> void:
 	if not NoiseMgr.is_server() or not NoiseMgr.has_remote_peers():
 		return
 	var info := view_info()
-	_sync.rpc(global_position, hp, active, alive, winding, _sp, _ai, _facing, float(info["windup_remaining"]), float(info["windup_duration"]), bool(info["grounded"]), _beh.net_bits(), hit_seq, hit_from, LagComp.snap_t())
+	_sync.rpc(global_position, hp, active, alive, winding, _sp, _ai, _facing, float(info["windup_remaining"]), float(info["windup_duration"]), bool(info["grounded"]), _beh.net_bits(), hit_seq, hit_from, LagComp.snap_t(), hit_zone, hit_at)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_winding: bool, new_sp := 0, new_ai := -1, new_face := 0.0, wind_remaining := 0.0, wind_duration := 0.0, grounded := true, beh_bits := -1, new_hit_seq := -1, new_hit_from := 0, t := -1.0) -> void:
+func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_winding: bool, new_sp := 0, new_ai := -1, new_face := 0.0, wind_remaining := 0.0, wind_duration := 0.0, grounded := true, beh_bits := -1, new_hit_seq := -1, new_hit_from := 0, t := -1.0, new_hit_zone := 0, new_hit_at := Vector2.ZERO) -> void:
 	_remote_pos = pos
 	_snaps.push(t, pos)                   # `t` < 0: stan wstawiony lokalnie (pierwsza migawka wędrowca) — obraz staje od razu
 	if new_hit_seq >= 0:
 		_view_hit_seq = new_hit_seq       # licznik, nie zdarzenie: zgubiona paczka nie gubi trafienia, kolejna niesie sumę
 		_view_hit_from = new_hit_from
+		_view_hit_zone = new_hit_zone     # strefa i punkt ostatniego trafienia (A6, V1); zgubiona paczka — obraz bierze z kolejnej
+		_view_hit_at = new_hit_at
 	if beh_bits >= 0:
 		_beh.apply_net_bits(beh_bits)     # stan zachowania (skorupa Łupacza) — także u dołączającego w trakcie walki
 	if new_hp < hp - 0.01:
@@ -1847,7 +1885,8 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 ## (`_sp`), z koloru sprite'a (błysk trafienia) i ze ścieżki skryptu (rodzaj). Tę samą metodę mają Stalker, Żyła, Pijawka i gniazdo.
 ## Klucze: kind (rodzaj modelu), alive, winding (zapowiedź ciosu), sp (stan specjalny Wołka), flash (świeże trafienie), ai (stan AI, `Ai`),
 ## alert (reakcja „zauważył cię": oczy rozżarzone, wróg stoi i patrzy na źródło), hit_seq / hit_from (licznik trafień i strona ostatniego, A6;
-## bez nich — Stalker, Żyła, Pijawka, gniazdo — widok reaguje na początek błysku).
+## bez nich — Stalker, Żyła, Pijawka, gniazdo — widok reaguje na początek błysku), hit_zone / hit_at (strefa i punkt ostatniego trafienia,
+## raport Wolek-AAA A6 i V1), hp_frac (zdrowie 0..1: rany i zadyszka Wołka).
 ## Zdarzenie prezentacji rozstrzygniętego ataku, także chybionego; przerwanie nie wysyła zdarzenia.
 func visual_attack(action := "") -> void:
 	if not NoiseMgr.is_server():
@@ -1894,6 +1933,9 @@ func view_info() -> Dictionary:
 	var srv := NoiseMgr.is_server()
 	d["hit_seq"] = hit_seq if srv else _view_hit_seq           # −1: klient przed pierwszą paczką (enemy3d.gd `track_hits`)
 	d["hit_from"] = hit_from if srv else _view_hit_from
+	d["hit_zone"] = hit_zone if srv else _view_hit_zone
+	d["hit_at"] = hit_at if srv else _view_hit_at
+	d["hp_frac"] = clampf(hp / maxf(_max_hp, 0.001), 0.0, 1.0)
 	return d
 
 ## Rola jedzącego (TRZOSEK_REST_PLAN.md T2): stanowisko `spot` przy zwłokach `cp`, zwrot `dir` ku ich brzuchowi. Wołane z level.gd zaraz po

@@ -78,6 +78,22 @@ const SPEC := {
 		# `steps`: kroki z fazy kroku (postawienie stopy co pół cyklu) — dźwięk, pył i wstrząs (enemy_fx.gd `step`, raport Wolek-AAA S1/V3):
 		# `db` głośność kroku, `pitch` wysokość, `thud` dB tąpnięcia ciężaru względem kroku. `breath_fx`: para z nozdrzy (`EnemyFx.breath`).
 		"steps": {"db": -9.0, "pitch": 0.62, "thud": -3.0}, "breath_fx": true,
+		# `skirt` (raport Wolek-AAA A4): przepaska na 8 łańcuchach `cloth_<i>` z `rig_secondary.py` (wcześniej sztywno z udami i biodrami).
+		# Ciężka poszarpana skóra: sztywniejsza od szaty Kapłana, krótki koniec (płaty do połowy ud); kapsuły grube jak uda i łydki Wołka.
+		"skirt": {"name": "cloth", "count": 8, "spring": [4.0, 0.25, 0.5, 0.12], "legs": [0.11, 0.09]},
+		# `plant` (A4): klatka i brzuch osiadają przy postawieniu stopy — [szczyt opadu klatki °, ω 1/s, tłumienie ζ, udział dłoni w galopie].
+		# Sprężyna z kodu (brzuch i futro karku nie mają kości: wagi płaszcza siedzą na barkach i ramionach, `rig_secondary.py`).
+		"plant": [2.4, 15.0, 0.3, 0.5],
+		# `hit_zones` (raport Wolek-AAA A6): strefa trafienia z serwera (`hit_zone` w kontrakcie widoku). `head`: [szarpnięcie głowy od źródła °,
+		# skręt głowy °, udział tułowia]; `heavy` (śrut, szyna, wybuch, mocne ogłuszenie): [mnożnik reakcji tułowia i jej limitów, krok stopy
+		# po stronie pchnięcia (m modelu), czas kroku s]. Bez stref sama sprężyna ×0,6 (`clip_amp`) była prawie niewidoczna.
+		"hit_zones": {"head": [26.0, 11.0, 0.55], "heavy": [1.8, 0.24, 0.75]},
+		# `wounds` (raport Wolek-AAA V1): rany na skórze w punktach trafień (`hit_at`), ciało jako pasek zdrowia. `r`: promień rany (m modelu),
+		# `grow`: o ile rosną wszystkie rany przy zdrowiu 0; `low`: zdrowie (ułamek), od którego zaczyna się i w którym jest pełna zadyszka
+		# (smoothstep od `low[1]` w dół do `low[0]`); `breath`: [dodatkowa głębokość oddechu klatki, dodatkowe tempo oddechu] przy pełnej zadyszce;
+		# `drip`: spływ krwi w dół ciała z każdej rany — [najkrótszy, najdłuższy w promieniach rany, przyrost promieni/s]. Same plamy (r 0,034,
+		# bez spływu) w grze czytały się jak cętki skóry Wołka.
+		"wounds": {"r": 0.04, "grow": 0.7, "low": [0.15, 0.45], "breath": [1.6, 0.9], "drip": [1.6, 3.2, 1.7]},
 		# `gallop` (raport Wolek-AAA A1): szarża to galop na kostkach jak u goryla zamiast truchtu w kucki — `cycle` px drogi na cykl
 		# (2,75 cyklu/s przy pełnej szarży 122 px/s), `lean` stopni pochylenia, w którym dłonie sięgają gruntu; tory w `_gallop_params`.
 		"gallop": {"cycle": 44.0, "lean": 42.0},
@@ -236,6 +252,7 @@ uniform float raw = 0.0;               // 0..1: powierzchnia jako surowe, mokre 
 uniform float char_amt = 0.0;          // 0..1: zwęglenie (płonące gniazdo, nest.gd `char`)
 uniform float ember = 0.0;             // żar w ciemnych szczelinach (płonące gniazdo; po zgaśnięciu słabo tli się w zwęglonym)
 uniform vec4 gore = vec4(0.0);         // xyz: koniec pyska w świecie, w: promień (m) — krew na pysku jedzącego Trzoska (TRZOSEK_REST_PLAN.md T2); 0 = bez
+//WOUNDFN
 //PHASEFN
 //VERTEX
 vec3 rgb2hsv(vec3 c) {
@@ -269,6 +286,7 @@ void fragment() {
 		gore_k = 1.0 - smoothstep(0.55, 1.0, gd);
 		ALBEDO = mix(ALBEDO, vec3(0.055, 0.004, 0.005) * (0.6 + 0.8 * dot(c, vec3(0.333))), gore_k * 0.95);
 	}
+	//WOUNDFRAG
 	if (ember > 0.0) {
 		// szczeliny = ciemniejsze od otoczenia (różnica z mipem ~32× mniejszym), nie cała ciemna tekstura; żar wędruje plamami
 		float lum = dot(c, vec3(0.333));
@@ -830,6 +848,8 @@ var _blade_fix := Basis.IDENTITY             ## stały obrót lokalny dłoni z b
 ## Para: w spoczynku przy wydechu (zawinięcie fazy oddechu `IdleLife`), w marszu co 4. krok, w zadyszce po szarży co 2. krok albo co PANT_GAP s.
 func _fx_step(delta: float, anim: String, moving: bool) -> void:
 	_pant_t = PANT_T if _sp == 2 else maxf(0.0, _pant_t - delta)
+	if low_hp > 0.5 and not _dead and anim != "sleep":
+		_pant_t = maxf(_pant_t, 0.3)                  # rany (V1): przy niskim zdrowiu zadyszka trwa — para co drugi krok i na postoju
 	var breath := bool(_spec.get("breath_fx", false))
 	var stepped := false
 	if _spec.has("steps"):
@@ -850,6 +870,8 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 			if gallop:
 				ev["dx"] = _limb_dx(["RightHand", "LeftHand"] if hand else ["RightFoot", "LeftFoot"])
 			_push_fx(ev)
+			if _spec.has("plant"):
+				plant_kick(float((_spec["plant"] as Array)[3]) if hand else 1.0)
 		_step_seen = true
 		_step_n = n
 	_paw_cues(anim)
@@ -1606,6 +1628,66 @@ const HIP_RISE := 1.0                            ## m modelu/s: biodra wracają 
 var _hip_lower := 0.0
 var _pose_dt := 1.0 / 60.0
 const HIT_WINDUP_K := 0.5                  ## w zapowiedzi i w ciosie najwyżej połowa siły: reakcja nie zasłania zapowiedzi
+const HIT_HEAD := 1                        ## bity `hit_zone` (enemy.gd HIT_HEAD / HIT_HEAVY)
+const HIT_HEAVY := 2
+const HEAD_OMEGA := 19.0                   ## 1/s: sprężyna głowy szybsza od tułowia (to samo tłumienie Char3D.HIT_ZETA) — szarpnięcie, nie skłon
+const HEAD_MAX := Vector2(0.75, 0.4)       ## rad: limity serii trafień w głowę (odchylenie, skręt)
+const HIT_STEP_PHASE := Vector2(0.27, 0.6) ## ułamki czasu kroku ratunkowego (`heavy[2]`): stopa doszła, zaczyna wracać
+const HIT_STEP_LIFT := 0.06                ## ułamek długości nogi: uniesienie stopy w kroku ratunkowym
+## Rany na skórze (raport Wolek-AAA V1, SPEC `wounds`): punkt trafienia z serwera (`hit_at`, px względem stóp) → najbliższy kamerze punkt skóry
+## (próbki wierzchołków przy kościach w bieżącej pozie) → jego UV; shader rysuje tam ranę z mokrym, ciemnym brzegiem. Bez nowych tekstur.
+## Trafienie obok istniejącej rany ją pogłębia i poszerza; ponad WOUND_MAX nowa rana zastępuje najstarszą. Z rany krew spływa w dół
+## ciała w bieżącej pozie (kierunek w UV z sąsiednich próbek skóry, `_drip_dir`), strużka rośnie przez ok. 1–2 s.
+const WOUND_MAX := 12
+const WOUND_STEP := 5                      ## co który wierzchołek siatki jest próbką skóry
+const WOUND_LAT := 0.35                    ## m świata: najdalej w poprzek promienia od kamery, z którego bierzemy punkt skóry
+const WOUND_IN := 0.6                      ## punkt trafienia przesunięty ku osi ciała (kula trafia brzeg prostokąta strefy, skóra jest bliżej osi)
+const WOUND_FN := """
+uniform vec4 wounds[12];          // xy: UV środka rany, z: promień w UV, w: siła 0..1 (rany Wołka, V1)
+uniform int wound_n = 0;
+uniform float wound_grow = 1.0;   // mnożnik promieni: rośnie, gdy spada zdrowie
+uniform vec4 wound_dir[12];       // xy: kierunek spływu krwi w UV (w dół ciała), z: długość strużki teraz, w: docelowa (promienie rany)
+"""
+const WOUND_FRAG := """
+	if (wound_n > 0) {
+		// otwarta rana: ciemna czerwień z poszarpanym brzegiem; wokół krew i siniak; całość mokra (niska chropowatość przez gore_k)
+		float wk = 0.0;
+		float wb = 0.0;
+		float dk = 0.0;
+		for (int i = 0; i < wound_n; i++) {
+			vec4 w = wounds[i];
+			vec2 q = (UV - w.xy) / max(w.z * wound_grow, 1.0e-4);
+			float r = length(q);
+			r += 0.26 * sin(UV.x * 900.0 + w.x * 311.0) * sin(UV.y * 830.0 - w.y * 257.0);
+			wk = max(wk, (1.0 - smoothstep(0.30, 0.52, r)) * w.w);
+			wb = max(wb, (1.0 - smoothstep(0.45, 1.25, r)) * w.w);
+			vec4 wd = wound_dir[i];
+			if (wd.z > 0.05) {
+				// strużka: wężyk wzdłuż kierunku spływu, cieńsza ku dołowi, z kroplą na końcu
+				float a = dot(q, wd.xy);
+				float c = dot(q, vec2(-wd.y, wd.x)) - 0.09 * sin(a * 6.0 + w.x * 517.0);
+				float wid = mix(0.19, 0.07, clamp(a / max(wd.w, 0.1), 0.0, 1.0));
+				float run = (1.0 - smoothstep(wid * 0.5, wid, abs(c))) * smoothstep(0.1, 0.35, a) * (1.0 - smoothstep(wd.z - 0.15, wd.z, a));
+				float bead = 1.0 - smoothstep(0.08, 0.14, length(vec2(a - wd.z + 0.1, c)));
+				dk = max(dk, max(run, bead * step(0.5, wd.z)) * w.w);
+			}
+		}
+		ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.52, 0.16, 0.14), wb * 0.8);
+		ALBEDO = mix(ALBEDO, vec3(0.13, 0.010, 0.008), dk * 0.9);
+		ALBEDO = mix(ALBEDO, vec3(0.075, 0.006, 0.005), wk * 0.95);
+		EMISSION *= 1.0 - 0.8 * max(wb, dk);
+		gore_k = max(gore_k, max(max(wk, dk), wb * 0.55));
+	}
+"""
+static var _wound_cache := {}              ## rodzaj → {binds: [[kość, bind pose, próbki (m siatki), UV], ...], uv_m: UV na metr siatki}
+var _wounds: Array[Vector4] = []
+var _wound_dirs: Array[Vector4] = []       ## spływ krwi z ran (shader `wound_dir`), te same indeksy co `_wounds`
+var _drip_grow := false                    ## któraś strużka jeszcze rośnie
+var _wound_ring := 0
+var wounds_added := 0                      ## rany dodane (testy)
+var last_wound_uv := Vector2(-1.0, -1.0)   ## UV ostatniej rany (testy)
+var _hp_frac := 1.0                        ## zdrowie z kontraktu widoku (`hp_frac`)
+var low_hp := 0.0                          ## 0..1: zadyszka przy niskim zdrowiu (SPEC `wounds.low`)
 const HIT_BURST := 3                       ## najwięcej reakcji z jednego skoku `hit_seq` (zaległe paczki, wejście w kadr)
 
 var _tilt: Node3D                          ## przechył całego ciała (upadek) wokół stóp
@@ -1614,6 +1696,19 @@ var _clip := ""
 var _clip_t := 0.0
 var _hr_x := Vector4.ZERO                  ## sprężyna reakcji (HIT_SPRING_KINDS): tułów (°, + w tył), ugięcie (m), ręce (m, + w tył), biodra (m, + w tył)
 var _hr_v := Vector4.ZERO
+var _pl_x := 0.0                           ## rad: opad klatki po postawieniu stopy (SPEC `plant`, A4)
+var _pl_v := 0.0
+var plant_kicks := 0                       ## postawienia stopy, które poruszyły klatką (testy)
+var _hr_cap := 1.0                         ## mnożnik limitów HIT_MAX (ciężkie trafienie: `hit_zones.heavy[0]`), wraca do 1 po wygaśnięciu
+var _hd_x := Vector2.ZERO                  ## sprężyna głowy (strefa głowy, A6): odchylenie (rad, + od przodu w tył) i skręt (rad)
+var _hd_v := Vector2.ZERO
+var _hd_twist := 0.0                       ## znak skrętu głowy: na zmianę przy kolejnych trafieniach w głowę
+var _hr_step_t := -1.0                     ## s od ciężkiego trafienia z krokiem ratunkowym, < 0 — brak
+var _hr_step := 0.0                        ## m modelu kroku w osi szkieletu (znak = kierunek)
+var _hr_step_side := "Left"
+var _hr_step_dur := 0.75
+var head_hits := 0                         ## reakcje na trafienie w głowę (testy)
+var heavy_hits := 0                        ## reakcje na ciężkie trafienie (testy)
 var _hit_seen := -1                        ## ostatni `hit_seq` z kontraktu widoku (−1: jeszcze żaden — pierwszy przyjmujemy bez reakcji)
 var _hit_flash := false                    ## rodzaje bez `hit_seq`: błysk w poprzedniej klatce (reakcja na zbocze)
 var hit_reacts := 0                        ## liczba reakcji na trafienie (testy)
@@ -2338,6 +2433,7 @@ func _prepare_materials(translucent: bool) -> void:
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
+	code = code.replace("//WOUNDFN", WOUND_FN if _spec.has("wounds") else "").replace("//WOUNDFRAG", WOUND_FRAG if _spec.has("wounds") else "")
 	if _spec.get("phase", false):
 		code = code.replace("//PHASEFN", PHASE_FN).replace("//PHASEFRAG", PHASE_FRAG)
 	code = code.replace("//ALPHA", "ALPHA = clamp(mod.a, 0.0, 1.0);" if translucent else "")
@@ -2478,6 +2574,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_life = IdleLife.new(life_seed if life_seed >= 0 else (hash(kind) ^ (_life_count * 7919)) & 0x7fffffff, _spec.get("idle", {}))
 	if _spec.has("track"):
 		_look_step(delta, anim)
+	if _spec.has("wounds"):
+		_life.rate = 1.0 + float(((_spec["wounds"] as Dictionary).get("breath", [0.0, 0.0]) as Array)[1]) * low_hp      # zadyszka (V1)
 	_life.step(delta, anim == "sleep", not _dead and not alert and anim != "windup" and _clip == "" and _hr_x == Vector4.ZERO and _sp == 0 and not _airborne,
 			_look_w > 0.5)
 	if kind == "slepiec":
@@ -2651,6 +2749,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead else 1.0)     # ciągnie tyłem: krok wstecz
 		if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5:
 			anim = "idle"
+	if _drip_grow:
+		_drip_step(delta)
+	if _pl_x != 0.0 or _pl_v != 0.0:
+		_plant_step(delta)
 	if fx_on and not _dead:
 		_fx_step(delta, anim, moving)
 	if _spec.get("burrow_clips", false):
@@ -2762,11 +2864,15 @@ func track_hits(info: Dictionary) -> int:
 	var seq := int(info["hit_seq"])
 	if seq < 0:
 		return 0
+	if _spec.has("wounds"):
+		_set_hp_frac(float(info.get("hp_frac", 1.0)))
+		if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at"):
+			add_wound(info["hit_at"])                   # także zabójcze trafienie: rana zostaje na zwłokach
 	if _hit_seen >= 0 and seq > _hit_seen and not _dead and bool(info.get("alive", true)):
 		n = mini(seq - _hit_seen, HIT_BURST)
 		for i in n:
 			if kind in HIT_SPRING_KINDS:
-				hit(float(info.get("hit_from", 0)))
+				hit(float(info.get("hit_from", 0)), int(info.get("hit_zone", 0)) if i == n - 1 else 0)      # strefa — tylko najnowszego
 			else:
 				hit_reacts += 1
 				trigger("hit")
@@ -2774,37 +2880,405 @@ func track_hits(info: Dictionary) -> int:
 	return n
 
 ## Reakcja na trafienie sprężyną (HIT_SPRING_KINDS). `from_side`: −1 / +1 strona świata, z której przyszło trafienie (0 = z miejsca).
-func hit(from_side: float) -> void:
+## `zone`: bity HIT_HEAD / HIT_HEAVY z serwera — tylko z SPEC `hit_zones` (Wołek, raport Wolek-AAA A6): trafienie w głowę szarpie głową
+## (osobna, szybsza sprężyna) przy słabszym tułowiu, ciężkie mocniej odrzuca tułów i na postoju cofa stopę po stronie pchnięcia (krok
+## ratunkowy jak u postaci gracza: wychodzi, stoi, wraca).
+func hit(from_side: float, zone := 0) -> void:
 	if _dead or not kind in HIT_SPRING_KINDS:
 		return
 	hit_reacts += 1
 	var rel := signf(from_side) * (1.0 if _face >= 0.0 else -1.0)      # +1 z przodu, −1 z tyłu (oś szkieletu: +x = przód)
 	var dir := rel if rel != 0.0 else -0.3                              # z przodu w tył, z tyłu do przodu; z miejsca lekko do przodu
 	var k := _hit_amp()
-	if is_finite(_motion_remaining) or _prev_anim == "windup" or _clip == "attack":
+	var busy := is_finite(_motion_remaining) or _prev_anim == "windup" or _clip == "attack"
+	if busy:
 		k *= HIT_WINDUP_K
+	var zones: Dictionary = _spec.get("hit_zones", {})
+	if zone & HIT_HEAD and zones.has("head"):
+		var hd: Array = zones["head"]
+		head_hits += 1
+		k *= float(hd[2])
+		_hd_twist = (-1.0 if (hash([life_seed, kind]) & 2) == 0 else 1.0) if _hd_twist == 0.0 else -_hd_twist
+		var hk := HIT_WINDUP_K if busy else 1.0
+		_hd_v += Vector2(deg_to_rad(float(hd[0])) * (1.0 if rel >= 0.0 else -1.0), deg_to_rad(float(hd[1])) * _hd_twist) * hk * (HEAD_OMEGA / Char3D._hit_peak_k())
+	if zone & HIT_HEAVY and zones.has("heavy"):
+		var hv: Array = zones["heavy"]
+		heavy_hits += 1
+		k *= float(hv[0])
+		_hr_cap = maxf(_hr_cap, float(hv[0]))
+		if rel != 0.0 and not busy and not _airborne and _gait_w < STEP_GAIT and _sp != 2 and _sp != 5 and _hr_step_t < 0.0 and _is_biped():
+			var lx := _gp(_b["LeftFoot"]).origin.x
+			var rx := _gp(_b["RightFoot"]).origin.x
+			_hr_step = float(hv[1]) * -rel
+			_hr_step_side = ("Left" if lx < rx else "Right") if rel > 0.0 else ("Left" if lx > rx else "Right")
+			_hr_step_dur = float(hv[2])
+			_hr_step_t = 0.0
 	var amp := Vector4(HIT_REACT.x * dir, HIT_REACT.y, HIT_REACT.z * dir, HIT_REACT.w * dir) * k
 	_hr_v += amp * (Char3D.HIT_OMEGA / Char3D._hit_peak_k())
 
-## Krok sprężyny reakcji (podkroki jak w char3d.gd), z limitami serii trafień.
-func _hit_step(delta: float) -> void:
-	if _hr_x == Vector4.ZERO and _hr_v == Vector4.ZERO:
+## Zdrowie z kontraktu widoku (rany Wołka, V1): rany rosną, gdy spada, a poniżej `low` zaczyna się zadyszka.
+func _set_hp_frac(f: float) -> void:
+	f = clampf(f, 0.0, 1.0)
+	if absf(f - _hp_frac) < 0.0001:
 		return
-	var w := Char3D.HIT_OMEGA
+	_hp_frac = f
+	var cfg: Dictionary = _spec.get("wounds", {})
+	var low: Array = cfg.get("low", [0.0, 0.0])
+	low_hp = 1.0 - smoothstep(float(low[0]), float(low[1]), f) if float(low[1]) > float(low[0]) else 0.0
+	for m in _mats:
+		(m as ShaderMaterial).set_shader_parameter("wound_grow", 1.0 + float(cfg.get("grow", 0.0)) * (1.0 - f))
+
+## Rana w punkcie trafienia `at` (px świata względem stóp, `hit_at` z serwera). Zwraca, czy znalazła skórę.
+func add_wound(at: Vector2) -> bool:
+	var cfg: Dictionary = _spec.get("wounds", {})
+	if cfg.is_empty() or _mesh == null or _sk == null:
+		return false
+	var data := _wound_data()
+	if data.is_empty():
+		return false
+	var me := global_transform if is_inside_tree() else transform      # poza drzewem (narzędzia) — układ rodzica
+	var hit_w := me.origin + Vector3(at.x * WOUND_IN * PX, -at.y * PX, 0.0)
+	var toward := Vector3.BACK                     # kamera patrzy wzdłuż −z świata
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam != null and cam.global_position.distance_to(hit_w) > 0.5:
+		toward = (cam.global_position - hit_w).normalized()
+	var to_w := me * _transform_under(_sk, self)
+	var best := -INF
+	var uv := Vector2(-1.0, -1.0)
+	var best_rest := Transform3D.IDENTITY          # siatka w spoczynku → świat dla kości wybranej próbki (kierunek „w dół” dla spływu)
+	for bind in data["binds"]:
+		var bi := int(bind[0])
+		var xf := to_w * _gp(bi) * (bind[1] as Transform3D)
+		var c := xf * (bind[4] as Vector3)
+		var dc := c - hit_w
+		if (dc - toward * dc.dot(toward)).length() > WOUND_LAT + float(bind[5]) * _scale:
+			continue                                 # cała grupa próbek tej kości daleko od promienia
+		var pts: PackedVector3Array = xf * (bind[2] as PackedVector3Array)
+		var uvs: PackedVector2Array = bind[3]
+		for j in pts.size():
+			var d := pts[j] - hit_w
+			var along := d.dot(toward)
+			var lat := (d - toward * along).length()
+			if lat > WOUND_LAT:
+				continue
+			var score := along - 4.0 * lat             # najbliżej kamery i promienia: widoczna strona ciała
+			if score > best:
+				best = score
+				uv = uvs[j]
+				best_rest = xf * (bind[6] as Transform3D)
+	if uv.x < 0.0:
+		return false
+	var r := float(cfg.get("r", 0.03)) * float(data["uv_m"])
+	var drip: Array = cfg.get("drip", [])
+	wounds_added += 1
+	last_wound_uv = uv
+	for i in _wounds.size():
+		var w: Vector4 = _wounds[i]
+		if Vector2(w.x, w.y).distance_to(uv) < w.z * 0.9:
+			_wounds[i] = Vector4(w.x, w.y, minf(w.z * 1.12, r * 2.0), minf(w.w + 0.2, 1.0))      # ta sama rana: głębsza i szersza
+			var od: Vector4 = _wound_dirs[i]
+			if od.w > 0.0:
+				var room := _drip_room(data, Vector2(w.x, w.y), Vector2(od.x, od.y), _wounds[i].z * (1.0 + float(cfg.get("grow", 0.0))), float(drip[1]) * 1.3)
+				od.w = maxf(od.w, minf(od.w + 0.5, room))                               # i dłuższa strużka (dalej tylko po tej samej skórze)
+				_wound_dirs[i] = od
+				_drip_grow = true
+			_push_wounds()
+			return true
+	var jit := float(hash([life_seed, kind, wounds_added]) % 1000) / 1000.0
+	var nw := Vector4(uv.x, uv.y, r * (0.8 + 0.4 * jit), 0.8 + 0.15 * jit)
+	var dd := _drip_dir(data, uv, nw.z, best_rest) if drip.size() >= 3 else Vector2.ZERO
+	var nd := Vector4.ZERO
+	if dd != Vector2.ZERO:
+		var want := lerpf(float(drip[0]), float(drip[1]), fmod(jit * 7.31, 1.0))
+		var room := _drip_room(data, uv, dd, nw.z * (1.0 + float(cfg.get("grow", 0.0))), float(drip[1]) * 1.3)
+		if room >= 0.8:
+			nd = Vector4(dd.x, dd.y, 0.0, minf(want, room))
+	if _wounds.size() < WOUND_MAX:
+		_wounds.append(nw)
+		_wound_dirs.append(nd)
+	else:
+		_wounds[_wound_ring] = nw
+		_wound_dirs[_wound_ring] = nd
+		_wound_ring = (_wound_ring + 1) % WOUND_MAX
+	_drip_grow = _drip_grow or nd.w > 0.0
+	_push_wounds()
+	return true
+
+## Kierunek spływu krwi w UV od rany `uv0` (V1): wierzchołki tej samej wyspy UV wokół rany (do 3 promieni `r_uv`; w spoczynku najwyżej
+## tak daleko, jak wynika z drogi w UV) — średnia kierunków w UV do tych, które leżą niżej, ważona tym, jak stromo w dół. „W dół” to pion
+## świata przeniesiony do siatki w spoczynku przez bieżącą pozę kości rany (`rest_w`). Zero, gdy w dół nie ma skóry albo kierunki się znoszą.
+func _drip_dir(data: Dictionary, uv0: Vector2, r_uv: float, rest_w: Transform3D) -> Vector2:
+	var v0 := _uv_vertex(data, uv0, r_uv)
+	if v0 < 0 or r_uv <= 0.0:
+		return Vector2.ZERO
+	var down := (rest_w.basis.inverse() * Vector3.DOWN).normalized()
+	var rest: PackedVector3Array = data["rest"]
+	var uvs: PackedVector2Array = data["uv"]
+	var grid: Dictionary = data["grid"]
+	var cell := float(data["cell"])
+	var uv_m := float(data["uv_m"])
+	var lim := r_uv * 3.0
+	var n := ceili(lim / cell)
+	var cx := floori(uv0.x / cell)
+	var cy := floori(uv0.y / cell)
+	var acc := Vector2.ZERO
+	var sum := 0.0
+	for gx in range(cx - n, cx + n + 1):
+		for gy in range(cy - n, cy + n + 1):
+			var key := gx * 100003 + gy
+			if not grid.has(key):
+				continue
+			for vi in grid[key]:
+				var du: Vector2 = uvs[vi] - uv0
+				var lu := du.length()
+				if lu < r_uv * 0.25 or lu > lim:
+					continue
+				var dp: Vector3 = rest[vi] - rest[v0]
+				var l := dp.length()
+				if l < 0.001 or l > 1.6 * lu / uv_m + 0.005:
+					continue                               # inna wyspa UV (blisko w UV, daleko na ciele)
+				var dn := dp.dot(down) / l
+				if dn <= 0.3:
+					continue
+				var wgt := dn * dn * dn
+				acc += du / lu * wgt
+				sum += wgt
+	return acc.normalized() if sum > 2.0 and acc.length() > 0.3 * sum else Vector2.ZERO
+
+## Ile promieni rany (`r_uv` — największy promień w UV, z `wound_grow` przy zdrowiu 0) strużka może biec w UV wzdłuż `dir`, zanim zejdzie
+## z wyspy UV: co pół promienia najbliższy wierzchołek w UV (siatka `grid` z `_wound_data`) musi leżeć blisko w UV i na siatce w spoczynku
+## dalej od rany najwyżej tyle, ile wynika z drogi w UV (×1,6). Atlas Wołka jest pocięty na drobne wyspy: bez tego strużka za brzegiem
+## wyspy malowała kreskę w innym miejscu ciała.
+func _drip_room(data: Dictionary, uv0: Vector2, dir: Vector2, r_uv: float, max_r: float) -> float:
+	var v0 := _uv_vertex(data, uv0, r_uv)
+	if v0 < 0:
+		return 0.0
+	var rest: PackedVector3Array = data["rest"]
+	var uv_m := float(data["uv_m"])
+	var ok := 0.0
+	var t := 0.5
+	while t <= max_r + 0.001:
+		var vi := _uv_vertex(data, uv0 + dir * r_uv * t, r_uv * 0.5)
+		if vi < 0 or rest[vi].distance_to(rest[v0]) > 1.6 * t * r_uv / uv_m + 0.01:
+			break
+		ok = t
+		t += 0.5
+	return ok
+
+## Wierzchołek najbliższy w UV punktowi `uv` w promieniu `lim` (siatka komórek `cell` z `_wound_data`); −1, gdy nie ma.
+func _uv_vertex(data: Dictionary, uv: Vector2, lim: float) -> int:
+	var cell := float(data["cell"])
+	var grid: Dictionary = data["grid"]
+	var uvs: PackedVector2Array = data["uv"]
+	var cx := floori(uv.x / cell)
+	var cy := floori(uv.y / cell)
+	var n := ceili(lim / cell)
+	var best := lim
+	var out := -1
+	for gx in range(cx - n, cx + n + 1):
+		for gy in range(cy - n, cy + n + 1):
+			var key := gx * 100003 + gy
+			if not grid.has(key):
+				continue
+			for vi in grid[key]:
+				var d := uvs[vi].distance_to(uv)
+				if d < best:
+					best = d
+					out = vi
+	return out
+
+## Pchnięcie sprężyny osiadania (SPEC `plant`, A4): `k` 1 — stopa, `plant[3]` — kostki dłoni w galopie. Prędkość tak dobrana, że
+## pojedyncze pchnięcie daje szczyt `plant[0]` stopni; seria w galopie najwyżej dwa szczyty.
+func plant_kick(k := 1.0) -> void:
+	var pl: Array = _spec.get("plant", [])
+	if pl.size() < 4 or _dead or _airborne:
+		return
+	var w := float(pl[1])
+	var z := clampf(float(pl[2]), 0.05, 0.95)
+	var wd := w * sqrt(1.0 - z * z)
+	var tp := atan2(wd, z * w) / wd
+	var peak := exp(-z * w * tp) * sin(wd * tp) / wd            # szczyt odpowiedzi na jednostkowe pchnięcie
+	_pl_v += deg_to_rad(float(pl[0])) * k / peak
+	_pl_v = clampf(_pl_v, -2.0 * deg_to_rad(float(pl[0])) / peak, 2.0 * deg_to_rad(float(pl[0])) / peak)
+	plant_kicks += 1
+
+func _plant_step(delta: float) -> void:
+	var pl: Array = _spec.get("plant", [0.0, 15.0, 0.3, 0.0])
+	var w := float(pl[1])
+	var z := float(pl[2])
+	var n := maxi(1, ceili(delta / Char3D.AIM_STEP))
+	var h := delta / float(n)
+	for i in n:
+		_pl_v += (-w * w * _pl_x - 2.0 * z * w * _pl_v) * h
+		_pl_x += _pl_v * h
+	var lim := 2.0 * deg_to_rad(float(pl[0]))
+	_pl_x = clampf(_pl_x, -lim, lim)
+	if absf(_pl_x) < 0.0005 and absf(_pl_v) < 0.005:
+		_pl_x = 0.0
+		_pl_v = 0.0
+
+## Strużki krwi rosną do długości docelowej (SPEC `wounds.drip[2]` promieni/s).
+func _drip_step(delta: float) -> void:
+	var rate := float((_spec.get("wounds", {}).get("drip", [0.0, 0.0, 1.0]) as Array)[2])
+	var growing := false
+	for i in _wound_dirs.size():
+		var d: Vector4 = _wound_dirs[i]
+		if d.z < d.w:
+			d.z = minf(d.w, d.z + rate * delta)
+			_wound_dirs[i] = d
+			growing = growing or d.z < d.w
+	_drip_grow = growing
+	_push_wound_dirs()
+
+func _push_wounds() -> void:
+	var arr: Array[Vector4] = _wounds.duplicate()
+	while arr.size() < WOUND_MAX:
+		arr.append(Vector4.ZERO)
+	for m in _mats:
+		(m as ShaderMaterial).set_shader_parameter("wounds", arr)
+		(m as ShaderMaterial).set_shader_parameter("wound_n", _wounds.size())
+	_push_wound_dirs()
+
+func _push_wound_dirs() -> void:
+	var arr: Array[Vector4] = _wound_dirs.duplicate()
+	while arr.size() < WOUND_MAX:
+		arr.append(Vector4.ZERO)
+	for m in _mats:
+		(m as ShaderMaterial).set_shader_parameter("wound_dir", arr)
+
+## Próbki skóry rodzaju (raz na rodzaj): co WOUND_STEP-ty wierzchołek pierwszej powierzchni przy kości o największej wadze, z UV;
+## środek i promień grupy (odrzucenie dalekich kości jednym testem); UV na metr siatki z pól trójkątów (promień rany w UV); wszystkie
+## wierzchołki w siatce komórek UV z pozycją w spoczynku (`_drip_room`: strużka nie wychodzi za brzeg wyspy UV).
+func _wound_data() -> Dictionary:
+	if _wound_cache.has(kind):
+		return _wound_cache[kind]
+	var out := {}
+	var mesh := _mesh.mesh
+	var skin := _mesh.skin
+	if mesh == null or skin == null or mesh.get_surface_count() < 1:
+		_wound_cache[kind] = out
+		return out
+	var arr := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	if verts.is_empty() or uvs.size() != verts.size() or bones.is_empty():
+		_wound_cache[kind] = out
+		return out
+	var nb := bones.size() / verts.size()
+	var groups := {}
+	for i in range(0, verts.size(), WOUND_STEP):
+		var top := 0
+		for j in range(1, nb):
+			if weights[i * nb + j] > weights[i * nb + top]:
+				top = j
+		var b := bones[i * nb + top]
+		if not groups.has(b):
+			groups[b] = []                             # indeksy (tablice Packed* to wartości — `append` na kopii by przepadł)
+		(groups[b] as Array).append(i)
+	var binds := []
+	for b in groups:
+		var bone := skin.get_bind_bone(b)
+		if bone < 0:
+			bone = _sk.find_bone(skin.get_bind_name(b))
+		if bone < 0:
+			continue
+		var pts := PackedVector3Array()
+		var guv := PackedVector2Array()
+		for i in groups[b]:
+			pts.append(verts[i])
+			guv.append(uvs[i])
+		var bp := skin.get_bind_pose(b)
+		var local: PackedVector3Array = bp * pts
+		var c := Vector3.ZERO
+		for p in local:
+			c += p
+		c /= float(local.size())
+		var rad := 0.0
+		for p in local:
+			rad = maxf(rad, p.distance_to(c))
+		binds.append([bone, Transform3D.IDENTITY, local, guv, c, rad, bp])
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	var a3 := 0.0
+	var a2 := 0.0
+	for t in range(0, idx.size() - 2, 3 * 7):
+		var p0 := verts[idx[t]]
+		var p1 := verts[idx[t + 1]]
+		var p2 := verts[idx[t + 2]]
+		var u0 := uvs[idx[t]]
+		var u1 := uvs[idx[t + 1]]
+		var u2 := uvs[idx[t + 2]]
+		a3 += (p1 - p0).cross(p2 - p0).length() * 0.5
+		a2 += absf((u1 - u0).cross(u2 - u0)) * 0.5
+	var uv_m := sqrt(a2 / a3) if a3 > 0.0 else 1.0
+	var cell := 0.02 * uv_m                            # komórka siatki UV ≈ 2 cm skóry (zasięg strużki w `_drip_room`)
+	var grid := {}
+	for i in uvs.size():
+		var key := floori(uvs[i].x / cell) * 100003 + floori(uvs[i].y / cell)
+		if not grid.has(key):
+			grid[key] = []
+		(grid[key] as Array).append(i)
+	out = {"binds": binds, "uv_m": uv_m, "cell": cell, "grid": grid, "rest": verts, "uv": uvs}
+	_wound_cache[kind] = out
+	return out
+
+## Krok sprężyny reakcji (podkroki jak w char3d.gd), z limitami serii trafień; sprężyna głowy i zegar kroku ratunkowego (A6).
+func _hit_step(delta: float) -> void:
+	if _hr_step_t >= 0.0:
+		_hr_step_t += delta
+		if _hr_step_t >= _hr_step_dur or _dead or _airborne:
+			_hr_step_t = -1.0
 	var z := Char3D.HIT_ZETA
 	var n := maxi(1, ceili(delta / Char3D.AIM_STEP))
 	var h := delta / float(n)
+	if _hd_x != Vector2.ZERO or _hd_v != Vector2.ZERO:
+		var wh := HEAD_OMEGA
+		for i in n:
+			_hd_v += (-wh * wh * _hd_x - 2.0 * z * wh * _hd_v) * h
+			_hd_x += _hd_v * h
+		for i in 2:
+			if absf(_hd_x[i]) > HEAD_MAX[i]:
+				_hd_x[i] = signf(_hd_x[i]) * HEAD_MAX[i]
+				if signf(_hd_v[i]) == signf(_hd_x[i]):
+					_hd_v[i] = 0.0
+		if _hd_x.abs().dot(Vector2.ONE) < 0.002 and _hd_v.abs().dot(Vector2.ONE) < 0.02:
+			_hd_x = Vector2.ZERO
+			_hd_v = Vector2.ZERO
+	if _hr_x == Vector4.ZERO and _hr_v == Vector4.ZERO:
+		_hr_cap = 1.0
+		return
+	var w := Char3D.HIT_OMEGA
 	for i in n:
 		_hr_v += (-w * w * _hr_x - 2.0 * z * w * _hr_v) * h
 		_hr_x += _hr_v * h
 	for i in 4:
-		if absf(_hr_x[i]) > HIT_MAX[i]:
-			_hr_x[i] = signf(_hr_x[i]) * HIT_MAX[i]
+		var cap := HIT_MAX[i] * _hr_cap
+		if absf(_hr_x[i]) > cap:
+			_hr_x[i] = signf(_hr_x[i]) * cap
 			if signf(_hr_v[i]) == signf(_hr_x[i]):
 				_hr_v[i] = 0.0
 	if _hr_x.abs().dot(Vector4(1.0, 100.0, 100.0, 100.0)) < 0.01 and _hr_v.abs().dot(Vector4(1.0, 100.0, 100.0, 100.0)) < 0.05:
 		_hr_x = Vector4.ZERO
 		_hr_v = Vector4.ZERO
+		_hr_cap = 1.0
+
+## Przesunięcie stopy w kroku ratunkowym (A6, oś szkieletu, m modelu): wychodzi z uniesieniem, stoi, wraca. `leg`: długość nogi.
+func _hit_step_off(side: String, leg: float) -> Vector3:
+	if _hr_step_t < 0.0 or side != _hr_step_side or _dead:
+		return Vector3.ZERO
+	var t := _hr_step_t / maxf(_hr_step_dur, 0.01)
+	var k := 1.0
+	var lift := 0.0
+	if t < HIT_STEP_PHASE.x:
+		var u := t / HIT_STEP_PHASE.x
+		k = smoothstep(0.0, 1.0, u)
+		lift = sin(PI * u)
+	elif t >= HIT_STEP_PHASE.y:
+		var u := clampf((t - HIT_STEP_PHASE.y) / (1.0 - HIT_STEP_PHASE.y), 0.0, 1.0)
+		k = 1.0 - smoothstep(0.0, 1.0, u)
+		lift = sin(PI * u)
+	return Vector3(_hr_step * k, HIT_STEP_LIFT * leg * lift, 0.0)
 
 ## Siła reakcji na trafienie: SPEC `hit_amp` (Kapłan 1,4 — przegląd ruchu E7: 10 trafień wychylało głowę o ok. 15 cm, tyle co oddech),
 ## inaczej `clip_amp`.
@@ -2863,6 +3337,12 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_dead_spring = _hr_x
 	_hr_x = Vector4.ZERO
 	_hr_v = Vector4.ZERO
+	_hd_x = Vector2.ZERO
+	_hd_v = Vector2.ZERO
+	_hr_step_t = -1.0
+	_hr_cap = 1.0
+	_pl_x = 0.0
+	_pl_v = 0.0
 	_dead = true
 	_dead_t = 0.0
 	_clip = ""
@@ -3150,6 +3630,20 @@ func revive() -> void:
 	_rag_wait = false
 	_hr_x = Vector4.ZERO
 	_hr_v = Vector4.ZERO
+	_hd_x = Vector2.ZERO
+	_hd_v = Vector2.ZERO
+	_hr_step_t = -1.0
+	_hr_cap = 1.0
+	_pl_x = 0.0
+	_pl_v = 0.0
+	if not _wounds.is_empty() or _hp_frac < 1.0:
+		_wounds.clear()
+		_wound_dirs.clear()
+		_drip_grow = false
+		_wound_ring = 0
+		_hp_frac = 1.0
+		low_hp = 0.0
+		_push_wounds()
 	_death_hanging = false
 	_death_dir = 0.0
 	corpse_hold = CORPSE_HOLD
@@ -5326,6 +5820,11 @@ func _idle_post(w: float) -> void:
 		return
 	var b: float = _life.breath()
 	var chest := 1.8
+	var deep := 1.0
+	if low_hp > 0.0:
+		var br: Array = (_spec.get("wounds", {}) as Dictionary).get("breath", [0.0, 0.0])
+		deep = 1.0 + float(br[0]) * low_hp             # rany (V1): ciężki, głęboki oddech przy niskim zdrowiu
+		chest *= deep
 	if _spec.get("eye_shine", false):
 		# przebrany Mimik nie oddycha, chyba że trzyma go snop latarki — wtedy klatka unosi się głęboko („przyłapany”, MIMIC_PLAN.md M1)
 		var bk := lerpf(1.0, 2.2 * _lit_w, _disguise_w)
@@ -5342,7 +5841,7 @@ func _idle_post(w: float) -> void:
 	for side in ["Right", "Left"]:
 		if _b.has(side + "Shoulder"):
 			var ss := 1.0 if side == "Right" else -1.0
-			_rot_world(_b[side + "Shoulder"], Vector3.RIGHT, -ss * deg_to_rad(2.2 + (3.0 * tk if tic == "heave" else 0.0)) * b * w)
+			_rot_world(_b[side + "Shoulder"], Vector3.RIGHT, -ss * deg_to_rad(2.2 * deep + (3.0 * tk if tic == "heave" else 0.0)) * b * w)
 	if tk < 0.002:
 		return
 	var head: int = _b["Head"]
@@ -7038,6 +7537,14 @@ func _apply_biped(p: Dictionary) -> void:
 			_set_global_basis(bone, chest * _gp(bone).basis)
 		if roll != 0.0:
 			_rot_world(_b["Head"], Vector3.RIGHT, -roll * 0.7)           # głowa trzyma poziom
+		if _pl_x != 0.0 and not _dead:
+			# osiadanie po kroku (A4): klatka opada w przód, wyżej odbicie z opóźnieniem, barki w dół, głowa trzyma kierunek
+			_rot_world(_b["Spine1"], Vector3.BACK, -_pl_x)
+			_rot_world(_b["Spine2"], Vector3.BACK, _pl_x * 0.35)
+			for side in ["Right", "Left"]:
+				if _b.has(side + "Shoulder"):
+					_rot_world(_b[side + "Shoulder"], Vector3.RIGHT, (1.0 if side == "Right" else -1.0) * _pl_x * 0.9)
+			_rot_world(_b["Head"], Vector3.BACK, _pl_x * 0.5)
 	else:
 		_rot_world(hips, Vector3.BACK, -lean)
 	if bool(_spec.get("turn", false)):                            # jak postać gracza: tułów zwrócony ku kamerze (Char3D.BODY_YAW)
@@ -7057,6 +7564,9 @@ func _apply_biped(p: Dictionary) -> void:
 	if head_roll != 0.0:
 		_rot_world(_b["Head"], Vector3.RIGHT, deg_to_rad(head_roll))
 	_rot_world(_b["Head"], Vector3.BACK, lean * float(p["hk"]))
+	if not _dead and _hd_x != Vector2.ZERO:
+		_rot_world(_b["Head"], Vector3.BACK, _hd_x.x)                  # trafienie w głowę (A6): twarz odskakuje od źródła
+		_rot_world(_b["Head"], Vector3.UP, _hd_x.y)
 	if not _dead and _face_head != _face:
 		_rot_world(_b["Head"], Vector3.UP, _turn_lead_yaw(_face_head) - _turn_lead_yaw(_face_chest))      # głowa prowadzi zwrot (E4)
 	_clamp_head()
@@ -7180,6 +7690,13 @@ func _apply_biped(p: Dictionary) -> void:
 			# podeszwy w podłodze (niżej) przepisywała ją na stopę przytrzymaną i nogi zostawały skrzyżowane (Podsłuchacz, Rzeźnik)
 			target = _turn_foot(side, target)
 			_foot_locks.erase(side)
+		var rs := _hit_step_off(side, leg)
+		if rs != Vector3.ZERO and own:
+			# krok ratunkowy (A6): ciężkie trafienie cofa stopę po stronie pchnięcia pod odrzucone ciało; kotwica wraca w celu postoju
+			target += rs
+			_foot_locks.erase(side)
+			_steps.erase(side)
+			stepping = true
 		# Cel ograniczamy zawsze, także przy proceduralnym kroku bez biblioteki klipów.
 		if grounded:
 			target.y = maxf(target.y, _ground_y(side))

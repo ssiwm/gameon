@@ -30,6 +30,7 @@ const DEFAULT := {"breath": 2.4, "tics": ["jerk"], "rate": [4.0, 10.0], "awake_t
 var seed := 0
 var t := 0.0                         ## zegar spoczynku egzemplarza (s)
 var period := 2.4                    ## okres oddechu czuwającego (s), już z rozrzutem egzemplarza
+var rate := 1.0                      ## mnożnik tempa oddechu (rany Wołka: zadyszka przy niskim zdrowiu, raport Wolek-AAA V1)
 var shift := 0.0                     ## −1..1: ciężar na lewej (−) / prawej (+) nodze
 var tic := ""                        ## bieżący tik ("" = brak)
 var tic_k := 0.0                     ## 0..1 obwiednia tiku × spokój
@@ -76,7 +77,7 @@ func step(dt: float, asleep: bool, still := true, combat := false) -> void:
 	if dt <= 0.0:
 		return
 	t += dt
-	_bphase = fposmod(_bphase + dt / (period * (SLEEP_BREATH if asleep else 1.0)), 1.0)
+	_bphase = fposmod(_bphase + dt * rate / (period * (SLEEP_BREATH if asleep else 1.0)), 1.0)
 	calm = move_toward(calm, 1.0 if still else 0.0, dt * CALM_RATE)
 	# ciężar: stoi na jednej nodze SHIFT_HOLD s, potem w SHIFT_MOVE s przenosi go na drugą
 	_shift_t += dt

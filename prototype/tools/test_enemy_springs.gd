@@ -10,7 +10,8 @@ extends SceneTree
 ## sześciu wrogów z `--claws` (1.7.831, `_check_bend`) zginają się do wnętrza dłoni, nie w bok. E7 (ENEMY_POLISH_PLAN.md): włosy i przepaska
 ## Stalkera, uszy Podsłuchacza i łachman na barkach Ślepca (`rig_secondary.py` kind `strands` / `skirt`) — liczba łańcuchów i kapsuł,
 ## brak wag rąk na łańcuchach, w ruchu odchylenie od spoczynku w granicach, dół przepaski i łachmana nad podłogą, włosy poza plecami
-## w garbie; po zatrzymaniu łańcuch rusza się najwyżej o tyle, o ile jego rodzic (Stalker nasłuchuje z przekrzywioną głową). Klatki jak w grze
+## w garbie; po zatrzymaniu łańcuch rusza się najwyżej o tyle, o ile jego rodzic (Stalker nasłuchuje z przekrzywioną głową). Wołek (raport
+## Wolek-AAA A4): przepaska — pierścień 8 łańcuchów `cloth_<i>` z kapsułami ud i goleni, te same pomiary co E7. Klatki jak w grze
 ## (SpringBoneSimulator3D działa przy aktualizacji szkieletu). Pozę po modyfikatorach daje tylko `skeleton_updated`, a ten przychodzi
 ## dwa razy na klatkę (drzewo klipów `advance(0)` też aktualizuje szkielet) — liczy się ostatni, czyli to, co idzie do renderu.
 ##   godot --headless --path prototype -s tools/test_enemy_springs.gd
@@ -50,6 +51,8 @@ const E7 := {
 	"stalker": [9, 6, {"hair_1_1": [1.0, 35.0], "hair_2_1": [1.0, 35.0], "hair_3_1": [1.0, 35.0], "cloth_1_1": [1.0, 32.0], "cloth_4_1": [1.0, 32.0]}, 88.0],
 	"podsluchacz": [2, 0, {"ear_1_1": [0.5, 25.0], "ear_2_1": [0.5, 25.0]}, 0.0],
 	"slepiec": [5, 1, {"rag_1_1": [1.0, 25.0], "rag_3_1": [1.0, 25.0], "rag_5_1": [1.0, 25.0]}, 70.0],
+	# Wołek: przód, lewy bok, tył i prawy bok przepaski; chód 36 px/s (enemy_defs.gd)
+	"wolek": [8, 4, {"cloth_1_1": [1.0, 30.0], "cloth_3_1": [1.0, 30.0], "cloth_5_1": [1.0, 30.0], "cloth_7_1": [1.0, 30.0]}, 36.0],
 }
 const HAIR_BACK := 0.07                      ## m modelu: kości włosów najbliżej osi pleców (kapsuły `spring_caps` 0,095, skóra pleców ok. 0,09)
 var _e7 := {}                                ## rodzaj → stan pomiaru (`_add_e7`)
@@ -93,13 +96,12 @@ func _initialize() -> void:
 	lo_st.setup("stalker")
 	_check("niska jakość: Stalker bez sprężyn włosów i przepaski", lo_st.springs == null)
 	lo_st.free()
+	var lo_wo: Node3D = Enemy3D.new()
+	root.add_child(lo_wo)
+	lo_wo.setup("wolek")
+	_check("niska jakość: Wołek bez sprężyn przepaski", lo_wo.springs == null)
+	lo_wo.free()
 	Char3D.braid_spring = true
-	# inne rodzaje bez `springs` — bez węzła
-	var wo: Node3D = Enemy3D.new()
-	root.add_child(wo)
-	wo.setup("wolek")
-	_check("Wołek bez sprężyn", wo.springs == null)
-	wo.free()
 	var z := 6.0
 	for k in E7:
 		_add_e7(k, z)

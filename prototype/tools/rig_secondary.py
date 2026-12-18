@@ -1,11 +1,14 @@
 """Wtórny ruch wrogów (ANIM_QUALITY_PLAN.md A6b): dokłada do gotowego modelu łańcuchy kości dla luźnych części i przelicza ich wagi.
 Kości łańcuchów prowadzi w grze SpringBoneSimulator3D (`enemy3d.gd`, SPEC `springs`) — sam widok.
 
-    blender -b --factory-startup -P prototype/tools/rig_secondary.py -- kaplan|rzeznik|stalker|podsluchacz|slepiec [--preview=PREFIX] [--src=GLB] [--dst=GLB]
+    blender -b --factory-startup -P prototype/tools/rig_secondary.py -- kaplan|rzeznik|stalker|podsluchacz|slepiec|wolek [--preview=PREFIX] [--src=GLB] [--dst=GLB]
 
 Źródło: `art_src/enemies_f4/<rodzaj>_base.glb` — model po `prep_enemy3d.py` bez łańcuchów (prep zapisuje go tam sam dla rodzajów z `SECONDARY`
 i potem uruchamia ten skrypt). Wynik: `prototype/art/enemy3d/<rodzaj>.glb`; `--src` / `--dst` podmieniają ścieżki (próby poza repo).
 Po przebudowie AO w ORM dokłada `bake_enemy_ao.py` (ENEMY_POLISH_PLAN.md E6), potem cykl importu.
+Rodzaje z `KEEP_IMAGES` (Wołek) dostają obrazy źródła bajt w bajt (`keep_images`): eksport z Blendera zapisuje wszystkie obrazy jako JPEG 88,
+a mapa normalnych Wołka jest bezstratnym WebP — w JPEG miałaby bloki. Znacznik `asset.extras` źródła przechodzi razem z nimi, więc
+`bake_enemy_ao.py` nie koduje ich drugi raz.
 
 Rodzaje łańcuchów:
 - `hang` (przedmiot na sznurku: czaszka, kość) — wierzchołki w elipsoidzie przedmiotu przechodzą na kości łańcucha, brzeg elipsoidy miękko
@@ -14,6 +17,8 @@ Rodzaje łańcuchów:
   przechodzą na nie z udziałem rosnącym do `share` w `full`, rozdzielone po kącie między dwa sąsiednie łańcuchy (Kapłan v2);
   z `arc` (rad, względem przodu) to łuk zamiast pierścienia — łańcuchy rozstawione od `arc[0]` do `arc[1]`, poza łukiem udział gaśnie
   w `arc_fade`, a `min_x` bierze tylko wierzchołki przed biodrem (fartuch Rzeźnika v2: 5 łańcuchów z przodu, plecy zostają przy ciele);
+  `hem` to dolny brzeg tkaniny zależny od odległości od osi bioder w bok (`y` → `front` / `back`, z): niżej tylko płaty między nogami
+  (przepaska Wołka), a kolana, kolce na skórze i łydki pod brzegiem zostają przy nogach, choć leżą dalej od osi kości niż `leg_r`;
 - `hem` (dół szaty przy nodze) — łańcuch wisi z bioder; wierzchołki szaty tej nogi (dalej od osi goleni niż `leg_r`) poniżej `top`
   oddają mu część wagi (`share`) rosnącą ku dołowi, a reszta zostaje przy nodze — szata częściowo idzie z krokiem, a częściowo wisi
   i się kołysze. Łańcuch jako dziecko uda dostawał każde szarpnięcie IK nogi (wahania do 60° w trzy klatki);
@@ -30,8 +35,10 @@ Współrzędne: układ modelu z gry (Blender po imporcie glTF): +X przód, +Y le
 `--preview=PREFIX`: rendery kontrolne wag (spoczynek i łańcuchy odchylone o 35°) — PREFIX_rest.png, PREFIX_swing.png (z pasmami
 także widok z tyłu: PREFIX_rest_back.png, PREFIX_swing_back.png).
 """
+import json
 import math
 import os
+import struct
 import sys
 
 import bpy
@@ -42,6 +49,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 SRC_DIR = os.path.join(ROOT, "art_src", "enemies_f4")
 OUT_DIR = os.path.join(ROOT, "prototype", "art", "enemy3d")
+## rodzaje, których obrazy przechodzą ze źródła bez ponownego kodowania (`keep_images`)
+KEEP_IMAGES = {"wolek"}
 
 # Punkty łańcucha: głowa pierwszej kości, potem końce kolejnych. Nazwy kości bez przedrostka `mixamorig:` — gra rozpoznaje je po nazwie
 # (SPEC „springs” w enemy3d.gd: korzeń i koniec łańcucha).
@@ -103,6 +112,17 @@ CHAINS = {
                      [(-0.10, -0.10, 1.44), (-0.12, -0.10, 1.28), (-0.125, -0.10, 1.12)],
                      [(-0.05, -0.20, 1.44), (-0.06, -0.21, 1.28), (-0.06, -0.21, 1.12)]],
          "mask": {"z": (1.07, 1.50), "x": (-1.0, 0.02), "s_max": 0.3, "arm_r": 0.05}},
+    ],
+    # Wołek (Tripo → `prep_enemy3d.py --hero`, 1,8 m, pochylony; raport Wolek-AAA A4): przepaska — pierścień poszarpanej tkaniny spod pasa
+    # (z ≈ 0,86; pas zostaje na biodrach) do połowy ud (z ≈ 0,58), płaty z przodu i z tyłu do z ≈ 0,37. Uda są grube i w chodzie idą
+    # daleko w przód, a tkanina na bokach leży na nich: 0,10–0,15 m od osi kości ud, skóra ud 0,07–0,11 — `leg_r` zostawia skórę przy nogach,
+    # tkanina na udach dzieli wagę z nogą, płaty między nogami wiszą w całości. Kolor nie rozdziela skóry i tkaniny (odcień 0,04 kontra 0,09).
+    # `hem`: kolana (z ≈ 0,4) i łydki (z 0,3–0,38 z tyłu) są dalej od osi kości niż tkanina — bez brzegu szły z przepaską i rozciągały się.
+    # Narzuta na barkach zostaje bez łańcuchów: każdy jej wierzchołek ma wagi barków i ramion (mediana 0,4–0,9), więc łańcuch zrywałby skórę
+    # przy zamachu.
+    "wolek": [
+        {"kind": "skirt", "name": "cloth", "parent": "mixamorig:Hips", "count": 8, "levels": (0.84, 0.64, 0.42), "top": 0.86, "full": 0.70,
+         "share": 1.0, "leg_r": (0.11, 0.17), "hem": {"y": (0.11, 0.16), "front": (0.33, 0.55), "back": (0.44, 0.55)}},
     ],
 }
 
@@ -435,6 +455,11 @@ def reweight(body, arm, chains):
                 take *= smoothstep(ch["min_x"] - 0.01, ch["min_x"] + 0.01, pts[:, 0] - hip[0])
             if "min_z" in ch:                       # krótka przepaska (Stalker): łydki pod nią są dalej od osi goleni niż `leg_r`
                 take *= smoothstep(ch["min_z"] - 0.03, ch["min_z"] + 0.03, pts[:, 2])
+            if "hem" in ch:                         # brzeg zależny od |y| (Wołek): niżej tylko płaty między nogami
+                hm = ch["hem"]
+                ay = np.abs(pts[:, 1] - hip[1])
+                hz = np.where(pts[:, 0] >= hip[0], np.interp(ay, hm["y"], hm["front"]), np.interp(ay, hm["y"], hm["back"]))
+                take *= smoothstep(hz - 0.03, hz + 0.03, pts[:, 2])
             k2 = smoothstep(ch["levels"][1] + 0.06, ch["levels"][1] - 0.06, pts[:, 2])
             parts = []
             for j in range(n_sub):
@@ -560,6 +585,92 @@ def preview(arm, chains, prefix):
             arm.pose.bones[name].rotation_euler = (0.0, 0.0, 0.0)
 
 
+def read_glb(path):
+    """GLB → (JSON, bajty bufora BIN)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    json_len = struct.unpack_from("<I", data, 12)[0]
+    doc = json.loads(data[20:20 + json_len])
+    bin_data = b""
+    off = 20 + json_len
+    if off < len(data):
+        bin_len = struct.unpack_from("<I", data, off)[0]
+        bin_data = data[off + 8:off + 8 + bin_len]
+    return doc, bin_data
+
+
+def keep_images(src, dst):
+    """Obrazy, tekstury i próbniki `src` zamiast zakodowanych przez eksport w `dst` (materiały po nazwie), `asset.extras` ze źródła.
+    Bufor BIN składany od nowa: widoki obrazów eksportu wypadają, widoki obrazów źródła dochodzą na końcu (wyrównanie do 4 bajtów)."""
+    s_doc, s_bin = read_glb(src)
+    d_doc, d_bin = read_glb(dst)
+    s_mats = {m.get("name"): m for m in s_doc.get("materials", [])}
+    for m in d_doc.get("materials", []):
+        sm = s_mats[m.get("name")]
+        for k in ("normalTexture", "occlusionTexture", "emissiveTexture"):
+            m.pop(k, None)
+            if k in sm:
+                m[k] = sm[k]
+        pbr = m.setdefault("pbrMetallicRoughness", {})
+        for k in ("baseColorTexture", "metallicRoughnessTexture"):
+            pbr.pop(k, None)
+            if k in sm.get("pbrMetallicRoughness", {}):
+                pbr[k] = sm["pbrMetallicRoughness"][k]
+    drop = {im["bufferView"] for im in d_doc.get("images", []) if "bufferView" in im}
+    out = bytearray()
+    views = []
+    remap = {}
+
+    def add(raw, view):
+        while len(out) % 4:
+            out.append(0)
+        v = {k: val for k, val in view.items() if k not in ("byteOffset", "buffer")}
+        v.update({"buffer": 0, "byteOffset": len(out), "byteLength": len(raw)})
+        out.extend(raw)
+        views.append(v)
+        return len(views) - 1
+    for i, view in enumerate(d_doc.get("bufferViews", [])):
+        if i not in drop:
+            off = view.get("byteOffset", 0)
+            remap[i] = add(d_bin[off:off + view["byteLength"]], view)
+    for acc in d_doc.get("accessors", []):
+        if "bufferView" in acc:
+            acc["bufferView"] = remap[acc["bufferView"]]
+        sp = acc.get("sparse")
+        if sp:
+            sp["indices"]["bufferView"] = remap[sp["indices"]["bufferView"]]
+            sp["values"]["bufferView"] = remap[sp["values"]["bufferView"]]
+    images = []
+    for im in s_doc.get("images", []):
+        sv = s_doc["bufferViews"][im["bufferView"]]
+        off = sv.get("byteOffset", 0)
+        n = {k: val for k, val in im.items() if k != "bufferView"}
+        n["bufferView"] = add(s_bin[off:off + sv["byteLength"]], {})
+        images.append(n)
+    d_doc["images"] = images
+    d_doc["textures"] = s_doc.get("textures", [])
+    d_doc["samplers"] = s_doc.get("samplers", [])
+    d_doc["bufferViews"] = views
+    d_doc["buffers"] = [{"byteLength": len(out)}]
+    for key in ("extensionsUsed", "extensionsRequired"):
+        names = [e for e in d_doc.get(key, []) if e != "EXT_texture_webp"] + [e for e in s_doc.get(key, []) if e == "EXT_texture_webp"]
+        if names:
+            d_doc[key] = names
+        else:
+            d_doc.pop(key, None)
+    if "extras" in s_doc.get("asset", {}):
+        d_doc.setdefault("asset", {})["extras"] = s_doc["asset"]["extras"]
+    js = json.dumps(d_doc, separators=(",", ":")).encode("utf-8")
+    js += b" " * (-len(js) % 4)
+    while len(out) % 4:
+        out.append(0)
+    with open(dst, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(out)))
+        f.write(struct.pack("<II", len(js), 0x4E4F534A) + js)
+        f.write(struct.pack("<II", len(out), 0x004E4942) + bytes(out))
+    print("KEEP_IMAGES", dst, "obrazy:", [im.get("mimeType") for im in images], "rozmiar", os.path.getsize(dst))
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     kind = argv[0]
@@ -586,6 +697,8 @@ def main():
     bpy.ops.object.select_all(action="DESELECT")
     bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format="JPEG", export_jpeg_quality=88,
                               export_animations=False, export_apply=False)
+    if kind in KEEP_IMAGES:
+        keep_images(src, dst)
     print("OK", dst)
 
 

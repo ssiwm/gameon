@@ -2846,6 +2846,38 @@ func _test_view_contract() -> void:
 	check("kontrakt widoku: klient bierze hit_seq i hit_from z `_sync`", int(client._view_hit_seq) == 9 and int(client._view_hit_from) == 1)
 	client._sync(server.global_position, server.hp, true, true, false)
 	check("kontrakt widoku: paczka bez licznika (starszy nadawca) go nie zeruje", int(client._view_hit_seq) == 9)
+	# Wolek-AAA A6 i V1: strefa trafień (głowa z `head_y`, ciężkie: śrut, szyna, wybuch, mocne ogłuszenie) i punkt trafienia względem stóp
+	var gp := server.global_position
+	await get_tree().physics_frame
+	server.take_hit({"amount": 0.5, "dir": Vector2.RIGHT, "type": "bullet", "pos": Vector2(gp.x - 9.0, server.head_y() - 1.0)})
+	var iz: Dictionary = server.view_info()
+	check("strefy: kula w głowę — bit głowy, bez ciężkiego; punkt względem stóp",
+		int(iz["hit_zone"]) == server.HIT_HEAD and (iz["hit_at"] as Vector2).y < -float(server._hurt_h()) * 0.7 and (iz["hit_at"] as Vector2).x < 0.0, str(iz))
+	await get_tree().physics_frame
+	server.take_hit({"amount": 0.5, "dir": Vector2.RIGHT, "type": "bullet", "pos": gp + Vector2(-9.0, -10.0)})
+	check("strefy: kula w tułów — bez bitów", int(server.view_info()["hit_zone"]) == 0, str(server.view_info()))
+	await get_tree().physics_frame
+	for i in 6:
+		server.take_hit({"amount": 0.2, "dir": Vector2.LEFT, "type": "bullet", "pellets": 6, "heavy": true, "pos": gp + Vector2(9.0, -10.0 - 3.0 * float(i))})
+	check("strefy: śrut — ciężkie w tej samej klatce", int(server.view_info()["hit_zone"]) & server.HIT_HEAVY != 0)
+	server.take_hit({"amount": 0.2, "dir": Vector2.LEFT, "type": "bullet", "pellets": 6, "heavy": true, "pos": Vector2(gp.x + 9.0, server.head_y() - 2.0)})
+	check("strefy: śrucina w głowę w tej samej klatce dokłada bit głowy", int(server.view_info()["hit_zone"]) == server.HIT_HEAD | server.HIT_HEAVY)
+	await get_tree().physics_frame
+	server.take_hit({"amount": 0.5, "dir": Vector2.UP, "type": "blast", "pos": gp + Vector2(30.0, 4.0)})
+	var ib: Dictionary = server.view_info()
+	check("strefy: wybuch — ciężkie bez głowy, rana na boku od wybuchu w połowie wysokości",
+		int(ib["hit_zone"]) == server.HIT_HEAVY and (ib["hit_at"] as Vector2).x > 0.0 and absf((ib["hit_at"] as Vector2).y + float(server._hurt_h()) * 0.5) < 0.5, str(ib))
+	await get_tree().physics_frame
+	server.take_hit({"amount": 0.5, "dir": Vector2.RIGHT, "type": "melee", "stun": 0.6, "pos": gp + Vector2(-9.0, -12.0)})
+	check("strefy: mocne ogłuszenie (maczeta) — ciężkie", int(server.view_info()["hit_zone"]) == server.HIT_HEAVY)
+	await get_tree().physics_frame
+	server.take_bullet(gp + Vector2(-40.0, 0.0), 0.5)
+	check("strefy: wybuch otoczenia (take_bullet) — ciężkie, bok od wybuchu",
+		int(server.view_info()["hit_zone"]) == server.HIT_HEAVY and (server.view_info()["hit_at"] as Vector2).x < 0.0)
+	check("strefy: zdrowie dla widoku 0..1", float(server.view_info()["hp_frac"]) > 0.0 and float(server.view_info()["hp_frac"]) < 1.0)
+	client._sync(server.global_position, server.hp, true, true, false, 0, -1, 0.0, 0.0, 0.0, true, -1, 11, 1, -1.0, server.HIT_HEAD, Vector2(-3.0, -28.0))
+	check("strefy: klient bierze strefę i punkt trafienia z `_sync`",
+		int(client._view_hit_zone) == server.HIT_HEAD and client._view_hit_at == Vector2(-3.0, -28.0))      # test jest hostem: `view_info` poda pola serwera
 	server.queue_free()
 	client.queue_free()
 	await get_tree().physics_frame

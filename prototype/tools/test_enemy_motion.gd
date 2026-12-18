@@ -86,6 +86,246 @@ static func _step_index(ph: float, gallop: bool) -> int:
 	var c := floori(ph / TAU)
 	return 2 * c + (1 if ph / TAU - float(c) >= float(Enemy.GALLOP_CONTACTS[1]) else 0)
 
+## Etap 5 (raport Wolek-AAA A4, A6, V1): osiadanie klatki, strefy trafień i rany. Trafienie w głowę (bit HIT_HEAD z serwera) szarpie głową od źródła o ≥ 12°
+## (z przodu twarz w tył, z tyłu w dół), a tułów słabiej niż zwykłe trafienie; ciężkie (HIT_HEAVY) odrzuca tułów ≥ 1,5× mocniej i na postoju
+## cofa tylną stopę o ≥ 0,15 m modelu z uniesieniem, druga stoi, po kroku stopa wraca (≤ 3 cm), nic pod podłogą; w marszu i w szarży
+## bez kroku. Rana (`add_wound`) trafia w widoczną stronę ciała blisko punktu trafienia, to samo miejsce ją pogłębia, liczba ran ≤ WOUND_MAX,
+## shader dostaje liczbę ran; z większości ran krew spływa w dół w świecie (punkt skóry 2 promienie dalej wzdłuż `wound_dir` leży niżej),
+## bez zejścia z wyspy UV (punkty strużki na siatce w spoczynku blisko rany) i strużka rośnie do długości docelowej; niskie zdrowie
+## (`hp_frac`) poszerza rany, przyspiesza i pogłębia oddech i włącza zadyszkę. Osiadanie (A4, SPEC `plant`): jedno pchnięcie pochyla
+## klatkę (Spine1) o 1,8–3,0° względem tej samej klatki bez pchnięcia, sprężyna gaśnie w 1 s, a w marszu każde postawienie stopy
+## (zdarzenie `step`) pcha sprężynę.
+func wolek_body() -> void:
+	var dt := 1.0 / 60.0
+	# głowa: kąt kości głowy względem tej samej klatki bez trafienia
+	for side in [1, -1]:
+		var base: Node3D = Enemy.new()
+		root.add_child(base)
+		base.setup("wolek")
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		e.setup("wolek")
+		for f in 30:
+			base.pose(dt, "idle", false, Color.WHITE)
+			e.pose(dt, "idle", false, Color.WHITE)
+		e.call("hit", float(side), Enemy.HIT_HEAD)
+		var sk: Skeleton3D = e.get("_sk")
+		var bsk: Skeleton3D = base.get("_sk")
+		var hb: int = (e.get("_b") as Dictionary)["Head"]
+		var peak := 0.0
+		var pitch := 0.0
+		var torso := 0.0
+		for f in 30:
+			base.pose(dt, "idle", false, Color.WHITE)
+			e.pose(dt, "idle", false, Color.WHITE)
+			var rel := sk.get_bone_global_pose(hb).basis.get_rotation_quaternion() * bsk.get_bone_global_pose(hb).basis.get_rotation_quaternion().inverse()
+			var ang := rad_to_deg(rel.get_angle())
+			if ang > peak:
+				peak = ang
+				pitch = rel.get_axis().z * float(side)
+			torso = maxf(torso, absf(float((e.get("_hr_x") as Vector4).x)))
+		check("wolek head hit %+d: head jerks %.1f deg >= 12" % [side, peak], peak >= 12.0)
+		check("wolek head hit %+d: away from source (pitch axis %.2f > 0.5)" % [side, pitch], pitch > 0.5)
+		var plain := absf(_hit_peak("wolek", [0], side))
+		check("wolek head hit %+d: torso weaker than body hit, %.2f < %.2f" % [side, torso, plain], torso < plain)
+		check("wolek head hit %+d: head reactions counted" % side, int(e.get("head_hits")) == 1)
+		for f in 60: e.pose(dt, "idle", false, Color.WHITE)
+		check("wolek head hit %+d: head spring settles" % side, (e.get("_hd_x") as Vector2) == Vector2.ZERO)
+		base.free()
+		e.free()
+	# ciężkie: tułów i krok ratunkowy
+	for side in [1, -1]:
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		e.setup("wolek")
+		for f in 40: e.pose(dt, "idle", false, Color.WHITE)
+		var sk: Skeleton3D = e.get("_sk")
+		var b: Dictionary = e.get("_b")
+		var start := {}
+		for f in ["Left", "Right"]:
+			start[f] = (e.call("_gp", b[f + "Foot"]) as Transform3D).origin
+		e.call("hit", float(side), Enemy.HIT_HEAVY)
+		var stepper := String(e.get("_hr_step_side"))
+		var other := "Left" if stepper == "Right" else "Right"
+		var far := 0.0
+		var lift := 0.0
+		var still := 0.0
+		var low := INF
+		var torso := 0.0
+		for f in 60:
+			e.pose(dt, "idle", false, Color.WHITE)
+			var o: Vector3 = (e.call("_gp", b[stepper + "Foot"]) as Transform3D).origin
+			far = maxf(far, (o.x - (start[stepper] as Vector3).x) * -float(side))
+			lift = maxf(lift, o.y - (start[stepper] as Vector3).y)
+			still = maxf(still, (e.call("_gp", b[other + "Foot"]) as Transform3D).origin.distance_to(start[other]))
+			for ft in ["Left", "Right"]:
+				low = minf(low, (sk.global_transform * (e.call("_gp", b[ft + "Foot"]) as Transform3D).origin).y - e.global_position.y)
+			torso = maxf(torso, absf(float((e.get("_hr_x") as Vector4).x)))
+		var back := (e.call("_gp", b[stepper + "Foot"]) as Transform3D).origin.distance_to(start[stepper])
+		var plain := absf(_hit_peak("wolek", [0], side))
+		var cap := Enemy.HIT_MAX.x * float((Enemy.SPEC["wolek"]["hit_zones"]["heavy"] as Array)[0]) + 0.001
+		check("wolek heavy hit %+d: torso %.2f >= 1.5x body hit %.2f, <= cap %.1f" % [side, torso, plain, cap], torso >= 1.5 * plain and torso <= cap)
+		check("wolek heavy hit %+d: %s foot steps %.3f m (>= 0.15) with the push" % [side, stepper, far], far >= 0.15)
+		check("wolek heavy hit %+d: foot lifted %.3f m in the step" % [side, lift], lift > 0.01)
+		check("wolek heavy hit %+d: other foot stays, %.3f m" % [side, still], still < 0.03)
+		check("wolek heavy hit %+d: foot back after the step, %.3f m" % [side, back], back < 0.03)
+		check("wolek heavy hit %+d: feet above floor, lowest %.3f" % [side, low], low > -0.02)
+		e.free()
+	for state in ["walk", "charge"]:
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		e.setup("wolek")
+		var sp := 2 if state == "charge" else 0
+		for f in 40:
+			e.position.x += (110.0 if sp == 2 else 36.0) * Enemy.PX * dt
+			e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, sp, false, 110.0 if sp == 2 else 36.0)
+		e.call("hit", 1.0, Enemy.HIT_HEAVY)
+		check("wolek heavy hit in %s: no recovery step" % state, float(e.get("_hr_step_t")) < 0.0)
+		e.free()
+	# osiadanie klatki po kroku
+	var pb: Node3D = Enemy.new()
+	root.add_child(pb)
+	pb.setup("wolek")
+	var pe: Node3D = Enemy.new()
+	root.add_child(pe)
+	pe.setup("wolek")
+	for f in 30:
+		pb.pose(dt, "idle", false, Color.WHITE)
+		pe.pose(dt, "idle", false, Color.WHITE)
+	var s1: int = (pe.get("_b") as Dictionary)["Spine1"]
+	var psk: Skeleton3D = pe.get("_sk")
+	var pbsk: Skeleton3D = pb.get("_sk")
+	var base0 := rad_to_deg((psk.get_bone_global_pose(s1).basis.get_rotation_quaternion() * pbsk.get_bone_global_pose(s1).basis.get_rotation_quaternion().inverse()).get_angle())
+	pe.call("plant_kick", 1.0)
+	var settle := 0.0
+	for f in 30:
+		pb.pose(dt, "idle", false, Color.WHITE)
+		pe.pose(dt, "idle", false, Color.WHITE)
+		var rel := psk.get_bone_global_pose(s1).basis.get_rotation_quaternion() * pbsk.get_bone_global_pose(s1).basis.get_rotation_quaternion().inverse()
+		settle = maxf(settle, rad_to_deg(rel.get_angle()))
+	check("wolek plant: chest settles %.2f deg in 1.8..3.0 (twins differ %.2f before)" % [settle, base0], settle - base0 >= 1.8 and settle - base0 <= 3.0)
+	for f in 40: pe.pose(dt, "idle", false, Color.WHITE)
+	check("wolek plant: spring dies out in 1 s", float(pe.get("_pl_x")) == 0.0 and float(pe.get("_pl_v")) == 0.0)
+	var ref: float = Defs.DEFS["wolek"].speed
+	var kicks0 := int(pe.get("plant_kicks"))
+	var walk_steps := 0
+	for f in 120:
+		pe.position.x += ref * dt * Enemy.PX
+		pe.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, ref, ref * dt)
+		for ev in pe.call("take_fx"):
+			if ev["ev"] == "step":
+				walk_steps += 1
+	check("wolek plant: every step kicks the chest (%d / %d)" % [int(pe.get("plant_kicks")) - kicks0, walk_steps], walk_steps >= 3 and int(pe.get("plant_kicks")) - kicks0 == walk_steps)
+	pb.free()
+	pe.free()
+	# rany
+	var w: Node3D = Enemy.new()
+	root.add_child(w)
+	w.setup("wolek")
+	for f in 20: w.pose(dt, "idle", false, Color.WHITE)
+	var data: Dictionary = w.call("_wound_data")
+	check("wolek wounds: skin samples (%d bone groups), UV per m %.2f" % [(data.get("binds", []) as Array).size(), float(data.get("uv_m", 0.0))],
+		(data.get("binds", []) as Array).size() >= 10 and float(data.get("uv_m", 0.0)) > 0.05)
+	var chest := Vector2(3.0, -20.0)
+	check("wolek wounds: chest hit finds skin", bool(w.call("add_wound", chest)))
+	var where := _wound_world(w, data, w.get("last_wound_uv"))
+	var hit_w: Vector3 = w.position + Vector3(chest.x * Enemy.WOUND_IN * Enemy.PX, -chest.y * Enemy.PX, 0.0)
+	var body_z := w.position.z
+	check("wolek wounds: wound near the hit (%.3f m across the view)" % Vector2(where.x - hit_w.x, where.y - hit_w.y).length(),
+		Vector2(where.x - hit_w.x, where.y - hit_w.y).length() < Enemy.WOUND_LAT)
+	check("wolek wounds: wound on the camera side (z %.3f > %.3f)" % [where.z, body_z], where.z > body_z)
+	var wl: Array = w.get("_wounds")
+	var r0 := (wl[0] as Vector4).z
+	check("wolek wounds: one drip slot per wound", (w.get("_wound_dirs") as Array).size() == 1)
+	w.call("add_wound", chest)
+	wl = w.get("_wounds")
+	check("wolek wounds: same spot deepens one wound (%d, r %.4f > %.4f)" % [wl.size(), (wl[0] as Vector4).z, r0], wl.size() == 1 and (wl[0] as Vector4).z > r0)
+	for i in 16:
+		w.call("add_wound", Vector2(-8.0 + float(i % 4) * 5.0, -6.0 - float(i / 4) * 6.0))
+	wl = w.get("_wounds")
+	check("wolek wounds: at most %d wounds (%d)" % [Enemy.WOUND_MAX, wl.size()], wl.size() <= Enemy.WOUND_MAX and wl.size() >= 6)
+	var dl: Array = w.get("_wound_dirs")
+	var drips := 0
+	var down_ok := 0
+	var on_island := 0
+	var rest: PackedVector3Array = data["rest"]
+	for i in wl.size():
+		var wv: Vector4 = wl[i]
+		var dv: Vector4 = dl[i]
+		if dv.w <= 0.0:
+			continue
+		drips += 1
+		var c_uv := Vector2(wv.x, wv.y)
+		var top := _wound_world_near(w, data, c_uv)
+		var low := _wound_world_near(w, data, c_uv + Vector2(dv.x, dv.y) * wv.z * 2.0)
+		if top.y - low.y > 0.02:
+			down_ok += 1
+		# cała strużka przy zdrowiu 0 (promienie × `wound_grow` 1 + grow): co ćwierć promienia skóra w spoczynku blisko rany
+		var full := wv.z * (1.0 + float(Enemy.SPEC["wolek"]["wounds"]["grow"]))
+		var v0 := int(w.call("_uv_vertex", data, c_uv, wv.z))
+		var same := v0 >= 0
+		var t := 0.25
+		while same and t <= dv.w:
+			var vt := int(w.call("_uv_vertex", data, c_uv + Vector2(dv.x, dv.y) * full * t, full))
+			same = vt < 0 or rest[v0].distance_to(rest[vt]) < 2.0 * full * t / float(data["uv_m"]) + 0.02
+			t += 0.25
+		if same:
+			on_island += 1
+	check("wolek wounds: most wounds drip (%d / %d)" % [drips, wl.size()], drips * 2 >= wl.size())
+	check("wolek wounds: drips run down the body (%d / %d)" % [down_ok, drips], down_ok * 4 >= drips * 3)
+	check("wolek wounds: drips end on the same skin (%d / %d)" % [on_island, drips], on_island == drips)
+	for f in 120: w.pose(dt, "idle", false, Color.WHITE)
+	var grown := 0
+	for dv in (w.get("_wound_dirs") as Array):
+		if (dv as Vector4).w > 0.0 and (dv as Vector4).z >= (dv as Vector4).w - 0.001:
+			grown += 1
+	check("wolek wounds: drips grow to their length (%d / %d)" % [grown, drips], grown == drips and not bool(w.get("_drip_grow")))
+	var mats: Array = w.get("_mats")
+	check("wolek wounds: shader gets wound count", int((mats[0] as ShaderMaterial).get_shader_parameter("wound_n")) == wl.size())
+	# zdrowie: rany rosną, oddech i zadyszka
+	w.track_hits({"hit_seq": 0, "hit_from": 1, "alive": true, "hp_frac": 1.0})
+	for f in 30: w.pose(dt, "idle", false, Color.WHITE)
+	var rate0 := float((w.get("_life") as RefCounted).get("rate"))
+	w.track_hits({"hit_seq": 0, "hit_from": 1, "alive": true, "hp_frac": 0.2})
+	for f in 30: w.pose(dt, "idle", false, Color.WHITE)
+	var grow := float((mats[0] as ShaderMaterial).get_shader_parameter("wound_grow"))
+	check("wolek low hp: low_hp %.2f > 0.8" % float(w.get("low_hp")), float(w.get("low_hp")) > 0.8)
+	check("wolek low hp: wounds grow x%.2f" % grow, grow > 1.4)
+	check("wolek low hp: faster breath %.2f > %.2f" % [float((w.get("_life") as RefCounted).get("rate")), rate0], float((w.get("_life") as RefCounted).get("rate")) > rate0 + 0.5)
+	check("wolek low hp: panting", float(w.get("_pant_t")) > 0.0)
+	var before := int(w.get("wounds_added"))
+	w.track_hits({"hit_seq": 1, "hit_from": 1, "alive": false, "hp_frac": 0.0, "hit_at": Vector2(2.0, -12.0)})
+	check("wolek wounds: killing hit leaves a wound", int(w.get("wounds_added")) == before + 1)
+	w.call("revive")
+	check("wolek wounds: revive clears wounds", (w.get("_wounds") as Array).is_empty() and float(w.get("low_hp")) == 0.0)
+	w.free()
+
+## Położenie (świat) próbki skóry o danym UV w bieżącej pozie — sprawdzenie, gdzie leży rana.
+func _wound_world(e: Node3D, data: Dictionary, uv: Vector2) -> Vector3:
+	var sk: Skeleton3D = e.get("_sk")
+	for bind in data["binds"]:
+		var uvs: PackedVector2Array = bind[3]
+		for j in uvs.size():
+			if uvs[j] == uv:
+				var xf: Transform3D = e.transform * Enemy._transform_under(sk, e) * (e.call("_gp", int(bind[0])) as Transform3D) * (bind[1] as Transform3D)
+				return xf * (bind[2] as PackedVector3Array)[j]
+	return Vector3(INF, INF, INF)
+
+## Położenie (świat) próbki skóry najbliższej w UV — z tej samej wyspy UV co rana (najbliższa w UV).
+func _wound_world_near(e: Node3D, data: Dictionary, uv: Vector2) -> Vector3:
+	var sk: Skeleton3D = e.get("_sk")
+	var best := INF
+	var out := Vector3(INF, INF, INF)
+	for bind in data["binds"]:
+		var uvs: PackedVector2Array = bind[3]
+		for j in uvs.size():
+			var d := uvs[j].distance_to(uv)
+			if d < best:
+				best = d
+				var xf: Transform3D = e.transform * Enemy._transform_under(sk, e) * (e.call("_gp", int(bind[0])) as Transform3D) * (bind[1] as Transform3D)
+				out = xf * (bind[2] as PackedVector3Array)[j]
+	return out
+
 ## Etap 4 (raport Wolek-AAA L5): punkty z `enemy_defs.gd` `grab`, których używa serwer, zgadzają się z modelem w obie strony (±1,5 px). Klatka chwytu klipu
 ## `throw` (−0.74) — środek dłoni w środku skrzyni stojącej `grab.dx` px przed stopami (7 px nad gruntem), dłonie po bokach skrzyni (rozstaw ≥ 14 px);
 ## kontakt `throw` — spód skrzyni (środek dłoni − 7 px) w `grab.crate`; ostatnia klatka zapowiedzi `throw_boulder` — kamień w dłoni w `grab.rock`.
@@ -2330,6 +2570,7 @@ func _process(_dt: float) -> bool:
 	wolek_audit()
 	wolek_fx()
 	wolek_grab_points()
+	wolek_body()
 	for kind in TURN_KINDS:
 		turn_steps(kind)
 		state_feet(kind)
