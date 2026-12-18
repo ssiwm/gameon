@@ -131,14 +131,18 @@ const SPEC := {
 	# [korzeń, koniec, sztywność, opór, grawitacja, długość końca w m modelu] dla SpringBoneSimulator3D (`_add_springs`). `skirt`: pierścień
 	# `count` łańcuchów dołu szaty `<name>_<i>_1..2` (A6c, `rig_secondary.py` kind `skirt`) z ustawieniami `spring`; `legs`: promień kapsuł
 	# na udach i goleniach [udo, goleń] w m modelu — nogi w kroku odpychają szatę zamiast przez nią przechodzić.
+	# Przegląd ruchu 2026-12-18: `wake` (E3), `turn_*` (E4), `track` i `awake_tics` (E5) opisane przy swoim kodzie; `clasp` — dłonie złożone
+	# [x od bioder, wysokość, rozstaw] w m modelu (`_biped_params`), `gesture_in` s wejścia gestu (`_advance_motion`), `hit_amp` — siła reakcji na trafienie, `death`: `knees` część upadku do
+	# klęku, `kpole` kierunek kolan w klęku, `start` / `contact` początek przewrotu i przejęcie ciężaru przez tułów (części czasu `dur`).
 	"kaplan": {"ao_strength": 0.45, "heft": 0.6, "body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
 		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
 		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.6,
 		"eye_glow": 0.0, "lamp_glow": 1.4,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "human",
-		"sleep_pose": "kneel",
-		"idle": {"breath": 2.8, "tics": ["nod", "look"], "rate": [4.0, 10.0]},
-		"death": {"dir": 1.0, "lean": -4.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
+		"sleep_pose": "kneel", "wake": {"dur": 1.0, "eyes": 0.5}, "turn_time": 0.45, "turn_lead": 0.35, "turn_step": 0.2, "turn_windup": true,
+		"idle": {"breath": 2.8, "tics": ["nod", "look"], "rate": [4.0, 10.0], "awake_tics": ["tilt", "twitch"]}, "track": [40.0, 14.0, 55.0, 30.0],
+		"death": {"dir": 1.0, "lean": -4.0, "dur": 1.3, "tilt": 88.0, "start": 0.46, "contact": 0.80, "knees": 0.5, "feet": [-0.20, -0.26],
+			"kpole": Vector3(1.0, -0.3, 0.0)}, "death_floor": true, "hit_amp": 1.4, "clasp": [0.26, 1.16, 0.06], "gesture_in": 0.25},
 	# Stalker v2 (ANIM_QUALITY_PLAN.md A6g): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 20 kości pazurów (5 palców, `--claw-min=0.03`)
 	# z `tools/rig_trellis.py --joints --claws`. Stary model miał w siatce stopy 0,29 m za biodrami (całe ciało ok. 9° w przód) i ugięte kolana;
 	# nowy stoi prosto, więc pochylenie i przysiad daje profil `hunch` / `crouch`.
@@ -652,6 +656,16 @@ var _turn_w := 0.0                           ## udział stóp zwrotu w celu stop
 var _turn_feet := {}                         ## strona → stopa w świecie z chwili zwrotu (kotwica podpory)
 var _turn_gap := {}                          ## strona → odległość przytrzymanej stopy od celu pod koniec obrotu
 var _turn_first := "Right"                   ## stopa dostawiana jako pierwsza
+## Zwrot ciężkiego wroga (przegląd Kapłana 2026-12-18, E4; SPEC `turn_time` s obrotu, `turn_lead` — część obrotu, po której rusza pierwsza
+## stopa, `turn_step` s kroku stopy, `turn_windup` — zwrot z krokami także w zapowiedzi). Kapłan 3,6 m obracał się o 180° w 0,16 s jak
+## postać gracza, a stopy kręciły się z ciałem albo stały skrzyżowane do końca obrotu. Teraz: głowa prowadzi (TURN_HEAD czasu obrotu), barki
+## za nią (TURN_CHEST), biodra na końcu, stopy przestawiają się w trakcie.
+const TURN_HEAD := 0.55
+const TURN_CHEST := 0.8
+const TURN_HEAD_MAX := 1.1                   ## rad: najdalej o tyle głowa wyprzedza biodra
+var _face_head := 1.0                        ## −1..1 jak `_face`, dla głowy (wyprzedza)
+var _face_chest := 1.0                       ## …dla barków
+var _face_goal := 1.0                        ## zwrot, do którego obraca się ciało (±1)
 ## Ciężar przy ruszaniu i hamowaniu (E7, SPEC `heft` — mnożnik; wzorem char3d.gd A4): zmiana prędkości z okna `GaitSpeed` napina sprężynę
 ## pochylenia — przy ruszaniu z postoju tułów idzie w przód, przy hamowaniu odchyla się w tył i po zatrzymaniu wraca z lekkim wybiegiem.
 const HEFT_LEAN := Vector2(5.0, 8.0)         ## °: pełne pochylenie przy ruszaniu (x) i odchylenie przy hamowaniu (y)
@@ -666,11 +680,37 @@ var _drag_to := 0.0                          ## −1/1: strona ciągniętej ofia
 var _drag_w := 0.0                           ## 0…1: poza ciągnięcia
 var _prev_anim := ""
 var _foot_locks: Dictionary = {}
+## Krok zamiast przeskoku stopy (przegląd ruchu Kapłana 2026-12-18, E1). Dwunożny nie zrywa już kotwic przy zmianie animacji: stopa w podporze,
+## której cel odszedł od kotwicy o STEP_AT długości nogi (ruszanie i zatrzymanie, zapowiedź, kontakt, przeniesienie ciężaru), idzie do celu
+## krokiem z uniesieniem w STEP_T s — póki pozę niesie postawa (udział chodu < STEP_GAIT); w chodzie stopę podnosi klip. Druga stopa czeka
+## na koniec kroku pierwszej, chyba że jej cel odjechał o STEP_FORCE nogi. Stopa zwolniona z kotwicy (klip ją unosi, kotwica za daleko)
+## dochodzi do celu w FOOT_EASE_T s. Do 1.7.890 `pose()` czyścił kotwice przy każdej zmianie animacji, a kotwica puszczała dopiero 0,55 m
+## od celu: stopy Kapłana przeskakiwały w jednej klatce o 9–86 cm (ruszanie, zatrzymanie, zapowiedź, kontakt krzyku).
+const STEP_T := 0.18
+const STEP_AT := 0.12                        ## ułamek długości nogi (Kapłan: 9 cm modelu, ok. 2 px świata)
+const STEP_FORCE := 0.35
+const STEP_LIFT := 0.08                      ## ułamek długości nogi: uniesienie w połowie kroku (pełne od kroku 0,2 nogi, krótszy — niżej)
+const STEP_GAIT := 0.5
+const FOOT_EASE_T := 0.12
+var _steps := {}                             ## strona → [start w świecie (Vector3), s od początku kroku, długość kroku (m szkieletu)]
+var _foot_ease := {}                         ## strona → [odsunięcie od celu (Vector3, m szkieletu), s od zwolnienia]
+var _gait_w := 0.0                           ## udział póz chodu (walk + charge) w bieżącej klatce (`_pose_biped`)
+var _foot_world := {}                        ## strona → stopa w świecie po IK z ostatniej klatki (stopa w kroku jako podpora zwrotu)
+var _still_view := 0.0                       ## s bez drogi w klatkach (`step_px`): sprite trzyma jeszcze „walk” (MOVE_HOLD), a ciało stoi
+const STILL_IDLE := 0.05                     ## s: po tylu bez ruchu poza przechodzi w spoczynek (noga nie wisi w powietrzu do końca MOVE_HOLD)
 var _last_position := Vector3.ZERO
 var _last_flip := false
 var ground_profile: Dictionary = {}
 var lit := 0.0                             ## 0..1: model w snopie latarki (enemy_moth.gd `view_extra` → view3d.gd); Ćma świeci wtedy własnym kolorem
 var heed := Vector3.ZERO                   ## z view3d (enemy.gd `view_info["heed"]`): (dx, dy) px do „prawie usłyszanego" hałasu, z = 1 póki śpiący nasłuchuje
+## Śledzenie celu głową w walce (przegląd Kapłana 2026-12-18, E5; SPEC `track`: [oczy px nad stopami, cel px nad stopami celu, ° w bok,
+## ° w pionie]). `look` z `view_info["look"]` (enemy_priest.gd: `look_at_point` − pozycja, z = 1). Głowa i szyja idą za celem
+## z opóźnieniem LOOK_LAG (nie przyklejone do gracza); wysoki Kapłan patrzy w dół na bliskiego gracza. Do 1.7.890 głowa stała prosto,
+## a w spoczynku walki kiwała się jak w drzemce (tik `nod`).
+const LOOK_LAG := 5.0                      ## 1/s: pościg kierunku głowy za celem
+var look := Vector3.ZERO
+var _look_rel := Vector2.ZERO
+var _look_w := 0.0
 const HEED_YAW := 70.0                     ## ° obrotu głowy za hałasem zza pleców (IDLE_PLAN.md A5) — przez stronę kamery, żeby było widać twarz
 const HEED_PITCH := 35.0                   ## ° najwyżej w górę / w dół
 var _heed_w := 0.0
@@ -722,6 +762,21 @@ var _bdeath_frame := Transform3D.IDENTITY    ## układ gruntu (przechył tunelu 
 var _bdeath_clip_t := 0.0                    ## s klipu `belly_up` / `curl` w upadku (zegar zwalnia razem z łapami)
 var _bdeath_lift := 0.0                      ## m podparcia wzdłuż osi y układu gruntu (otoczka skóry)
 var _motion_values: Dictionary = {}
+## Przejście między gestami (przegląd Kapłana 2026-12-18, E2): nowy gest, który zaczyna się, zanim poprzedni wrócił do postawy (leczenie po
+## krzyku, zapowiedź w trakcie powrotu po geście, kontakt innego gestu niż zapowiedź), wychodzi z bieżącej pozy — przez XF_T s poza mieszana
+## jest z migawką ostatniej klatki (`_last_p`). Do 1.7.890 dłonie Kapłana skakały wtedy o 70–118 cm w jednej klatce.
+const XF_T := 0.15
+const MOTION_HANDOFF := 0.15                ## s klipu kontaktu, po których nowa zapowiedź przejmuje pozę (wcześniej: spóźniony stan `winding` klienta)
+var _xf_from := {}                          ## migawka pozy (jak `_last_p`); pusta — bez przejścia
+var _xf_t := XF_T
+var _motion_drawn := ""                     ## gest próbkowany w poprzedniej klatce (zmiana nazwy przy niezerowej wadze → przejście)
+## Pobudka z pozy snu (przegląd Kapłana 2026-12-18, E3; SPEC `wake`: `dur` s wstawania, `eyes` jasność oczu we śnie). Do 1.7.890 klęczący
+## stawał w 0,25 s (wagi BLEND_RATE), jakby go poderwało. Teraz: oczy i głowa, przyklęk (prawa stopa przed kolano, dłoń na kolanie),
+## odepchnięcie i dostawienie lewej nogi; symulacja trzyma go w miejscu `wake_alert` s. Ruch albo zapowiedź w trakcie — reszta ×WAKE_RUSH.
+const WAKE_RUSH := 2.5
+var _wake_t := INF                          ## s od przebudzenia (INF: nie wstaje)
+var _wake_start := false                    ## przebudzenie w tej klatce: start z pozy snu, bez starych wag i kotwic
+var _eye_open := 1.0                        ## 0 we śnie → 1 po przebudzeniu (SPEC `wake.eyes`)
 var _throw_boulder := false                 ## Wołek (WOLEK_PLAN.md W5): zapowiedź rzutu głazem — tymczasowy kamień w prawej dłoni
 var _throw_crate_rel := Vector2.ZERO        ## kierunek skrzyni w zapowiedzi rzutu (px względem Wołka), gdy skrzynia nie jest unoszona
 var _throw_rock: Node3D                     ## lokalny model `rock_b.glb` w prawej dłoni Wołka podczas zapowiedzi rzutu głazem
@@ -765,6 +820,8 @@ var _blade_fix := Basis.IDENTITY             ## stały obrót lokalny dłoni z b
 
 ## Migawka zapowiedzi z symulacji. Zegar modelu nie rozstrzyga trafień.
 func motion_context(info: Dictionary) -> void:
+	if _spec.has("track"):
+		look = info.get("look", Vector3.ZERO)
 	if not _plate_mats.is_empty():
 		var mask := int(info.get("shell", 7))                             # enemy_mole.gd `view_extra`: bit = płyta cała
 		for i in _plate_mats:
@@ -828,6 +885,13 @@ func motion_phase() -> String:
 
 func _advance_motion(delta: float, anim: String) -> void:
 	var active := false
+	if anim == "windup" and not _dead and _clip == "attack" and is_finite(_motion_remaining) and _clip_t > MOTION_HANDOFF \
+			and not _spec.get("burrow_clips", false):
+		# nowa zapowiedź w trakcie powrotu po geście (E2): powrót ustępuje jej z przejściem — do 1.7.890 zapowiedź pazura po krzyku
+		# chowała się w powrocie klipu krzyku i cios przychodził bez widocznego zamachu
+		_clip = ""
+		_motion_wind_clock = 0.0
+		_start_blend()
 	if anim == "windup" and not _dead and _clip != "attack":             # klip trafienia leży na wierzchu: przy serii trafień zapowiedź nadal musi być widoczna
 		_motion_wind_clock += delta
 		_motion_name = _motion_pending if _motion_pending != "" else Motion.action(kind)
@@ -839,8 +903,28 @@ func _advance_motion(delta: float, anim: String) -> void:
 		active = _motion_name != ""
 	else:
 		_motion_wind_clock = 0.0
-	_motion_weight = move_toward(_motion_weight, 1.0 if active and clips_on else 0.0, delta * 12.0)
+	if active and _motion_drawn != "" and _motion_name != _motion_drawn and _motion_weight > 0.01:
+		_start_blend()                                                 # inny gest, zanim poprzedni wygasł
+	# SPEC `gesture_in` s: wolniejsze wejście gestu — złożone dłonie Kapłana (`clasp`) leżą ok. 1 m od pozy startowej gestu i przy 12/s
+	# dłoń przeskakiwała 34 cm w pierwszej klatce zapowiedzi; wygaszanie zostaje 12/s
+	var rate := 1.0 / float(_spec["gesture_in"]) if active and _spec.has("gesture_in") else 12.0
+	_motion_weight = move_toward(_motion_weight, 1.0 if active and clips_on else 0.0, delta * rate)
 	_motion_values = Motion.sample(_motion_name, _motion_time) if _motion_weight > 0.001 else {}
+	_motion_drawn = _motion_name if _motion_weight > 0.001 else ""
+
+## Przejście z bieżącej pozy (E2): od tej klatki przez XF_T s poza mieszana z migawką ostatniej.
+func _start_blend() -> void:
+	if _last_p.is_empty() or _skipped or _dead or not _is_biped():
+		return
+	_xf_from = _last_p.duplicate()
+	_xf_t = 0.0
+
+static func _blend_from(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
+	var o := b.duplicate()
+	for key in b:
+		if a.has(key) and typeof(a[key]) == typeof(b[key]) and (b[key] is float or b[key] is Vector3):
+			o[key] = lerp(a[key], b[key], k)
+	return o
 
 func _authored_biped(p: Dictionary) -> Dictionary:
 	var out := p.duplicate()
@@ -1434,6 +1518,10 @@ var hit_reacts := 0                        ## liczba reakcji na trafienie (testy
 var _dead := false
 var _dead_t := 0.0
 var _dead_from := {}                       ## poza w chwili śmierci (płynne wejście w upadek)
+## Odchylenie sprężyny trafienia w chwili śmierci: wygasa w pozie upadku przez DEATH_SPRING_T s. Do 1.7.890 znikało w klatce `die()` —
+## zabójcza kula w trakcie reakcji na poprzednią szarpała tułowiem i pazurami (Kapłan z `hit_amp`: 6,6 cm w pierwszej klatce).
+const DEATH_SPRING_T := 0.3
+var _dead_spring := Vector4.ZERO
 ## Dane bieżącego upadku. Kotwica jest lokalna, a drogę ogranicza najbliższa ściana.
 var _limb_hulls := {}
 var _death_hanging := false
@@ -1499,6 +1587,8 @@ var finished := false:                     ## martwy i po animacji — można uk
 		if _ragdoll != null:
 			_ragdoll.solid = not value
 var skip_skeleton := false                 ## poza kadrem (view3d.gd): `pose` prowadzi tylko zegary klipów, fazę kroku i wagi, bez szkieletu i materiałów
+var _skipped := false                      ## był poza kadrem: pierwsza poza po powrocie bez mieszania ze starą (`_pose_biped`) — stare wagi spoczynku
+                                           ## z chwili zniknięcia mieszały się z chodem przez 0,3 s i stopa leciała 65 cm w klatce (wejście w kadr)
 var _qsamp := {}                           ## próbki animacji czworonoga: nazwa → [rotacje, pozycje]
 var _eye_w := 0.0                          ## waga rozżarzenia oczu przy zapowiedzi ciosu 0..1
 var _qs := 0.0                             ## waga siadu czworonoga 0..1 (idle = siedzi i czeka)
@@ -1520,6 +1610,10 @@ var _cset := ""                            ## zestaw klipów tego wroga
 var _tree: AnimationTree
 var _ck := 0.0                             ## 0..1 udział klipów w stanach, które je mają (gaśnie po śmierci)
 var _cwalk := 0.0                          ## 0..1 łączna waga klipów w tej klatce (stopy i kolana z klipu)
+var _cwalk_raw := 0.0                      ## …przed przejęciem przez gest z `motion.tres` (czy `_cfoot`, `_chand` i `_chips` są z tej klatki)
+var _cfoot_k := 1.0                        ## 0..1: udział stóp klipu wobec gestu (1 − `_motion_weight`, gest bez kanałów stóp w marszu: 1); do 1.7.890
+                                           ## stopy klipu znikały naraz, gdy waga gestu doszła do 1 — stopa w kroku spadała o 41 cm (Kapłan: chód → krzyk)
+var _chand_k := 1.0                        ## 0..1: udział dłoni i kołysania bioder klipu wobec gestu (1 − `_motion_weight`)
 var _carm := 0.0                           ## 0..1 waga stanów, w których ręce idą z klipu (zapowiedź i cios)
 var _catt := false                         ## rodzaj ma zapowiedź i cios z klipu
 var _windup_t := 0.0                       ## s od wejścia w zapowiedź ciosu (czas klipu)
@@ -2250,13 +2344,29 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	_ground_cache.clear()
 	_t += delta
 	_pose_dt = delta
+	if is_finite(step_px):
+		_still_view = 0.0 if step_px > 0.0005 else _still_view + delta
+	if (anim == "walk" or anim == "run") and _is_biped() and is_finite(step_px) and _still_view >= STILL_IDLE and not _dead:
+		anim = "idle"                          # ciało stoi, a sprite czeka jeszcze MOVE_HOLD: faza kroku stała, noga wisiała w powietrzu (E1)
+	if _spec.has("wake"):
+		if anim == "sleep" or _dead:
+			_wake_t = INF
+			_wake_start = false
+		elif _prev_anim == "sleep":
+			_wake_t = 0.0                          # zegar idzie także poza kadrem: model wchodzący w kadr wstaje dalej, nie od nowa
+			_wake_start = true
+		elif _wake_t < INF:
+			_wake_t += delta * (1.0 if anim == "idle" else WAKE_RUSH)
 	if _spring_floor != null and is_inside_tree():
 		_spring_floor.global_transform = Transform3D(Basis.IDENTITY, global_position + Vector3(0.0, 0.01, 0.0))
 	if _life == null:
 		# bez ziarna z view3d (narzędzia, testy): rodzaj + kolejny numer egzemplarza — różne fazy, ale ten sam wynik w każdym przebiegu
 		_life_count += 1
 		_life = IdleLife.new(life_seed if life_seed >= 0 else (hash(kind) ^ (_life_count * 7919)) & 0x7fffffff, _spec.get("idle", {}))
-	_life.step(delta, anim == "sleep", not _dead and not alert and anim != "windup" and _clip == "" and _hr_x == Vector4.ZERO and _sp == 0 and not _airborne)
+	if _spec.has("track"):
+		_look_step(delta, anim)
+	_life.step(delta, anim == "sleep", not _dead and not alert and anim != "windup" and _clip == "" and _hr_x == Vector4.ZERO and _sp == 0 and not _airborne,
+			_look_w > 0.5)
 	if kind == "slepiec":
 		var listening := alert and not _dead and anim in ["idle", "walk"] and _clip == ""
 		_alert_w = move_toward(_alert_w, 1.0 if listening else 0.0, delta * (14.0 if listening else 7.0))
@@ -2277,9 +2387,18 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		flip = _drag_to < 0.0                  # przodem do ofiary, którą ciągnie za sobą — idzie tyłem
 	var turned := flip != _last_flip
 	var turn_from: Dictionary = _foot_locks.duplicate() if turned else {}     # podpory sprzed zwrotu (`_turn_update`)
-	if flip != _last_flip or anim != _prev_anim or global_position.distance_to(_last_position) > 0.8:
+	if turned:
+		for side in _steps:
+			if _foot_world.has(side):
+				turn_from[side] = _foot_world[side]                       # stopa w kroku też jest podporą zwrotu (E1)
+	var jumped := global_position.distance_to(_last_position) > 0.8
+	# dwunożny trzyma kotwice przy zmianie animacji (E1: krok `_foot_step`), pozostali — jak dotąd
+	if turned or jumped or (anim != _prev_anim and not _is_biped()):
 		_foot_locks.clear()
 		_q_anchor.clear()
+	if turned or jumped:
+		_steps.clear()
+		_foot_ease.clear()
 	_last_flip = flip
 	if not _dead:
 		var dxw := global_position.x - _last_position.x
@@ -2293,7 +2412,16 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		# Mimik udaje gracza, więc odwraca się jak postać gracza (char3d.gd): obrót przodem do kamery w TURN_TIME, tułów zwrócony ku kamerze
 		# w obie strony (_apply_biped). Odbicie lustrem w jednej klatce zdradzało go na tle graczy, którzy od 1.7.216 się obracają.
 		if not (_clip == "attack" and _clip_t < clip_duration("attack") * 0.25):
-			_face = move_toward(_face, -1.0 if flip else 1.0, delta * 2.0 / TURN_TIME) if _t > delta else (-1.0 if flip else 1.0)
+			var tt := float(_spec.get("turn_time", TURN_TIME))
+			var goal := -1.0 if flip else 1.0
+			_face_goal = goal
+			_face = move_toward(_face, goal, delta * 2.0 / tt) if _t > delta else goal
+			if tt > TURN_TIME and _t > delta:
+				_face_head = move_toward(_face_head, goal, delta * 2.0 / (tt * TURN_HEAD))
+				_face_chest = move_toward(_face_chest, goal, delta * 2.0 / (tt * TURN_CHEST))
+			else:
+				_face_head = _face
+				_face_chest = _face
 		_cam_c = sin(PI * 0.5 * _face)
 		scale.x = 1.0
 		rotation.y = -PI * 0.5 + PI * 0.5 * _cam_c
@@ -2363,6 +2491,11 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		# kulki oczu mogą świecić, gdy maska żaru w shaderze jest wyłączona (`eye_glow` 0: Rzeźnik — maska ciepłych pikseli zapalała czerwoną skórę)
 		var lamp_base := float(_spec.get("lamp_glow", eye_base))
 		var lamp := lamp_base + _eye_w * ((4.2 + 1.4 * sin(_t * 24.0)) if anim == "windup" else 3.0) * (lamp_base / 1.4)
+		var sleep_eyes := float((_spec.get("wake", {}) as Dictionary).get("eyes", 1.0))
+		if sleep_eyes < 1.0:
+			# E3: we śnie oczy przygaszone (powieki), przy przebudzeniu zapalają się pierwsze — przed głową i wstawaniem
+			_eye_open = move_toward(_eye_open, 0.0 if anim == "sleep" and not _dead else 1.0, delta / 0.15)
+			lamp *= lerpf(sleep_eyes, 1.0, _eye_open)
 		if _spec.get("eye_fade", false):
 			lamp = EYE_FADE_POWER * _eye_a                    # Stalker: rozbłysk w zapowiedzi to `eye_a` = 1 z `stalker.gd eye_alpha`
 		if _dead:
@@ -2417,6 +2550,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		return
 	_advance_motion(delta, anim)
 	if skip_skeleton:
+		_skipped = true
 		_prev_anim = anim
 		return
 	if _spec.has("flare"):
@@ -2472,12 +2606,18 @@ func trigger(clip: String, action := "") -> void:
 	if clip == "hit":
 		_hit_side += 1
 	if clip == "attack":
-		_motion_name = action if action != "" else (_motion_pending if _motion_pending != "" else Motion.action(kind))
+		var next := action if action != "" else (_motion_pending if _motion_pending != "" else Motion.action(kind))
+		if (next != _motion_name and _motion_weight > 0.01) or (_motion_weight <= 0.01 and _spec.has("gesture_in")):
+			# E2: gest przerywa powrót innego (łapa, leczenie po krzyku) — z bieżącej pozy. Gest bez zapowiedzi (leczenie w marszu) wchodzi
+			# z pełną wagą od razu: z `gesture_in` też z bieżącej pozy (dłonie Kapłana skakały o 98 cm); bez niego jak dotąd
+			_start_blend()
+		_motion_name = next
 		_motion_pending = ""
 		_motion_weight = 1.0 if clips_on and _motion_name != "" else 0.0
 		_contact_frame = _motion_weight > 0.0 or bool(_spec.get("burrow_clips", false))
-	_foot_locks.clear()
-	_q_anchor.clear()
+	if not _is_biped():
+		_foot_locks.clear()                    # dwunożny przestawia stopy krokiem (E1); przy kontakcie zerwanie kotwic zamieniało je miejscami
+		_q_anchor.clear()
 
 ## Trafienia z kontraktu widoku (view3d.gd, co klatkę): każdy krok `hit_seq` to jedna reakcja (najwyżej HIT_BURST naraz). Pierwszą wartość
 ## (nowy model, dołączający klient, −1 przed pierwszą paczką) przyjmuje bez reakcji. Rodzaje bez `hit_seq` reagują na początek błysku.
@@ -2514,7 +2654,7 @@ func hit(from_side: float) -> void:
 	hit_reacts += 1
 	var rel := signf(from_side) * (1.0 if _face >= 0.0 else -1.0)      # +1 z przodu, −1 z tyłu (oś szkieletu: +x = przód)
 	var dir := rel if rel != 0.0 else -0.3                              # z przodu w tył, z tyłu do przodu; z miejsca lekko do przodu
-	var k := float(_spec.get("clip_amp", 1.0))
+	var k := _hit_amp()
 	if is_finite(_motion_remaining) or _prev_anim == "windup" or _clip == "attack":
 		k *= HIT_WINDUP_K
 	var amp := Vector4(HIT_REACT.x * dir, HIT_REACT.y, HIT_REACT.z * dir, HIT_REACT.w * dir) * k
@@ -2540,20 +2680,25 @@ func _hit_step(delta: float) -> void:
 		_hr_x = Vector4.ZERO
 		_hr_v = Vector4.ZERO
 
+## Siła reakcji na trafienie: SPEC `hit_amp` (Kapłan 1,4 — przegląd ruchu E7: 10 trafień wychylało głowę o ok. 15 cm, tyle co oddech),
+## inaczej `clip_amp`.
+func _hit_amp() -> float:
+	return float(_spec.get("hit_amp", _spec.get("clip_amp", 1.0)))
+
 ## 0..1: jak mocno trwa reakcja sprężyną (warstwa spoczynku i nasłuch ustępują jak przy klipie „hit”).
 func _hit_busy() -> float:
 	return clampf(absf(_hr_x.x) / (HIT_REACT.x * 0.25) + absf(_hr_x.z) / (HIT_REACT.z * 0.25), 0.0, 1.0)
 
 ## Sprężyna reakcji na pozie dwunożnego (`_pose_biped`, po klipach i ciosie).
-func _apply_hit_spring(p: Dictionary) -> void:
-	var amp := HIT_REACT.x * float(_spec.get("clip_amp", 1.0))
-	p["lean"] = float(p["lean"]) - _hr_x.x
-	p["drop"] = float(p["drop"]) + absf(_hr_x.y)
-	p["hk"] = float(p["hk"]) - 0.9 * clampf(absf(_hr_x.x) / maxf(amp, 0.001), 0.0, 1.0)     # głowa dostaje szarpnięcie z opóźnieniem tułowia
-	var arms := Vector3(-_hr_x.z, 0.6 * absf(_hr_x.z), 0.0)
+func _apply_hit_spring(p: Dictionary, x: Vector4) -> void:
+	var amp := HIT_REACT.x * _hit_amp()
+	p["lean"] = float(p["lean"]) - x.x
+	p["drop"] = float(p["drop"]) + absf(x.y)
+	p["hk"] = float(p["hk"]) - 0.9 * clampf(absf(x.x) / maxf(amp, 0.001), 0.0, 1.0)     # głowa dostaje szarpnięcie z opóźnieniem tułowia
+	var arms := Vector3(-x.z, 0.6 * absf(x.z), 0.0)
 	p["hR"] = (p["hR"] as Vector3) + arms
 	p["hL"] = (p["hL"] as Vector3) + arms
-	p["shift"] = float(p["shift"]) - _hr_x.w
+	p["shift"] = float(p["shift"]) - x.w
 
 ## Śmierć: odtwarza upadek, potem leży, zapada się i `finished` = true. Modele bez klipów kończą od razu.
 ## `from_side`: −1 / +1 strona świata, z której przyszło zabójcze trafienie (`hit_from` z kontraktu widoku), 0 = nieznana — wtedy upadek
@@ -2588,12 +2733,13 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 		_death_slide = signf(_death_slide) * minf(absf(_death_slide), maxf(0.0, room - 5.0) * PX)
 	if _spec.get("burrow_clips", false):
 		_burrow_death_start(in_tunnel)
+	_dead_from = _last_p.duplicate()
+	_dead_spring = _hr_x
 	_hr_x = Vector4.ZERO
 	_hr_v = Vector4.ZERO
 	_dead = true
 	_dead_t = 0.0
 	_clip = ""
-	_dead_from = _last_p.duplicate()
 	if kind != "corpse":
 		_rag_land = INF
 		_rag_edge = INF
@@ -2623,10 +2769,12 @@ func _death_flips() -> bool:
 	var dk: Dictionary = _spec.get("death", {})
 	if dk.is_empty() or _spec.has("death_blade") or float(dk.get("dir", -1.0)) < 0.0:
 		return false
-	for key in ["hands", "feet", "shift", "straighten"]:
+	for key in ["hands", "shift", "straighten"]:
 		if dk.has(key):
 			return false
-	return true
+	# upadek na kolana (`kpole`, Kapłan) trzyma stopy za biodrami w obu kierunkach, a na twarz DEATH_PRONE i tak podmienia `feet` —
+	# bez tego wyjątku kula w plecy kładła go na plecy, w stronę strzelca
+	return not dk.has("feet") or dk.has("kpole")
 
 ## Poza z chwili śmierci (DEATH_BLEND): lokalne pozy kości oraz przechył i obrót modelu, zanim zgasną IK, kotwice i sprężyna trafienia.
 ## Kości łańcuchów sprężyn pomijamy — prowadzi je symulator, a ich poza po nim nie jest celem.
@@ -2931,6 +3079,13 @@ func revive() -> void:
 	_air_w = 0.0
 	_foot_locks.clear()
 	_q_anchor.clear()
+	_steps.clear()
+	_foot_ease.clear()
+	_foot_world.clear()
+	_wake_t = INF
+	_wake_start = false
+	_eye_open = 1.0
+	_dead_spring = Vector4.ZERO
 	_dead = false
 	_dead_t = 0.0
 	_clip = ""
@@ -4420,6 +4575,9 @@ func _contact_at() -> float:
 
 ## Moment przejęcia ciężaru przez tułów, w części czasu animacji.
 func _body_contact_phase() -> float:
+	var dk: Dictionary = _spec.get("death", {})
+	if dk.has("contact"):
+		return float(dk["contact"])
 	match kind:
 		"slepiec": return 0.60
 		"podsluchacz": return 0.65
@@ -4749,6 +4907,12 @@ func _biped_params(anim: String) -> Dictionary:
 				p["lean"] = -8.0
 				p["hR"] = Vector3(_x0 - 0.15, 1.85, hy * 0.8)
 				p["hL"] = Vector3(_x0 + 0.18, 1.05, -hy)
+			if _spec.has("clasp") and clips_on:
+				# dłonie złożone (Kapłan): gesty prowadzą ręce kanałami ruchu z `gesture_in`, więc poza zapowiedzi zostawia je złożone —
+				# z `point` w pierwszych klatkach zapowiedzi dłoń leciała ku wskazaniu (0,13 m modelu w klatce)
+				var cl: Array = _spec["clasp"]
+				p["hR"] = Vector3(_x0 + float(cl[0]), float(cl[1]), float(cl[2]))
+				p["hL"] = Vector3(_x0 + float(cl[0]) - 0.02, float(cl[1]) - 0.02, -float(cl[2]))
 		"stun":
 			# oszołomiony: tułów zgarbiony, głowa zwisa i kołysze się, kolana ugięte, ręce bezwładne; ciało zatacza się na boki
 			var dz := sin(_t * 3.4)
@@ -4843,6 +5007,15 @@ func _biped_params(anim: String) -> Dictionary:
 		if moving and _spec.get("stun", false): p["drop"] = 0.01
 		if moving and String(_spec.get("gait", "")) == "heavy":
 			_heavy_gait(p, ph)
+		if _spec.has("clasp"):
+			# chód procesyjny (przegląd Kapłana E7): dłonie złożone przed brzuchem, w marszu tylko lekko kołyszą się z krokiem;
+			# do 1.7.890 zwykły ludzki marsz z opuszczonymi rękami
+			var cl: Array = _spec["clasp"]
+			var bob := (0.012 * sin(2.0 * ph)) if moving else 0.0
+			var sway := (0.02 * sin(ph)) if moving else 0.0
+			p["hR"] = Vector3(_x0 + float(cl[0]) + sway, float(cl[1]) + bob, float(cl[2]))
+			p["hL"] = Vector3(_x0 + float(cl[0]) - 0.02 + sway, float(cl[1]) - 0.02 + bob, -float(cl[2]))
+			p["chest_yaw"] = float(p["chest_yaw"]) * 0.4                 # barki nie kontrują kroku, jak przy opuszczonych rękach
 	if (anim == "idle" or anim == "sleep") and _life != null:
 		_idle_shift(p)
 	if _morph_w > 0.001 and anim in ["idle", "walk", "run"]:
@@ -4930,6 +5103,60 @@ func _sleep_pose(p: Dictionary, style: String, ph: float) -> void:
 	p["drop"] = r_hip.y - floor_y - hip_h
 	p["bob"] = 0.004 * sin(ph)
 
+## Wstawanie z pozy snu `kneel` (przegląd ruchu E3): `stand` — poza, do której wstaje (bieżąca animacja). Fazy wg ułamka `wake.dur`:
+##   0–0,25   oczy (`_eye_open`) i głowa: głowa unosi się, plecy prostują;
+##   0,18–0,55 przyklęk: prawe kolano w górę, stopa łukiem przed siebie i staje płasko, ciężar na lewym kolanie, prawa dłoń na kolanie;
+##   0,42–1   odepchnięcie: tułów nad przednią stopą, biodra w górę (najszybciej w połowie), lewa noga krokiem z klęczek do postawy.
+## Prawa stopa stoi od przyklęku do końca (kotwica E1); dosunięcie do postawy robi po pobudce zwykły krok `_begin_step`.
+func _wake_pose(stand: Dictionary) -> Dictionary:
+	var u := clampf(_wake_t / float(_spec["wake"]["dur"]), 0.0, 1.0)
+	var l1: float = _leg_len["Right"][0]
+	var l2: float = _leg_len["Right"][1]
+	var r_hip := _sk.get_bone_global_rest(_b["RightUpLeg"]).origin
+	var r_foot := _sk.get_bone_global_rest(_b["RightFoot"]).origin
+	var l_foot := _sk.get_bone_global_rest(_b["LeftFoot"]).origin
+	var floor_y := _sleep_floor()
+	var k0 := stand.duplicate()
+	_sleep_pose(k0, String(_spec.get("sleep_pose", "kneel")), _life.breath_phase() if _life != null else 0.0)
+	k0["toeR"] = 0.0
+	k0["toeL"] = 0.0
+	var k1 := k0.duplicate()
+	k1["hk"] = -0.1
+	k1["lean"] = 5.0
+	var sh := 0.05 * l1                                   # biodra cofają się nad lewe kolano
+	var k2 := k1.duplicate()
+	k2["shift"] = float(stand["shift"]) + sh
+	k2["drop"] = r_hip.y - floor_y - (l1 + 0.10 * l2)
+	k2["lean"] = 16.0
+	k2["hk"] = 0.2
+	k2["bob"] = 0.0
+	k2["toe"] = 0.0
+	k2["toeL"] = deg_to_rad(60.0)                         # lewa noga dalej klęczy na palcach
+	k2["kpole"] = Vector3(1.0, 0.0, 0.0)
+	k2["fR"] = Vector3(r_hip.x + sh + 0.35 * l1 - r_foot.x, 0.0, 0.06 * l1)
+	k2["fL"] = Vector3(r_hip.x + sh - 0.92 * l2 - l_foot.x, 0.10 * l2, -0.04 * l1)
+	k2["hR"] = Vector3(r_hip.x + sh + 0.55 * l1, floor_y + 0.85 * l2, r_hip.z + 0.02)
+	k2["hL"] = (k0["hL"] as Vector3).lerp(stand["hL"], 0.6)
+	var a := smoothstep(0.0, 0.25, u)
+	var b := smoothstep(0.18, 0.55, u)
+	var c := smoothstep(0.42, 1.0, u)
+	var p := _blend_from(k0, k1, a)
+	if b > 0.0:
+		p = _blend_from(p, k2, b)
+		p["fR"] = (p["fR"] as Vector3) + Vector3(0.0, 0.30 * l2 * sin(PI * b), 0.0)      # kolano w górę, stopa łukiem nad ziemią
+	if c > 0.0:
+		var q := _blend_from(p, stand, c)
+		q["fR"] = k2["fR"]                                # podpora
+		var s := smoothstep(0.15, 0.75, c)
+		q["fL"] = (k2["fL"] as Vector3).lerp(stand["fL"], s) + Vector3(0.0, 0.18 * l2 * sin(PI * s), 0.0)
+		q["toeL"] = lerpf(float(k2["toeL"]), 0.0, smoothstep(0.1, 0.6, c))
+		q["drop"] = lerpf(float(p["drop"]), float(stand["drop"]), c)
+		q["lean"] = float(q["lean"]) + 12.0 * sin(PI * minf(c / 0.7, 1.0))     # tułów nad przednią stopę, potem wyprost
+		q["shift"] = float(q["shift"]) + 0.12 * l1 * sin(PI * c)
+		q["hR"] = (k2["hR"] as Vector3).lerp(stand["hR"], smoothstep(0.35, 1.0, c))      # dłoń odpycha się od kolana
+		p = q
+	return p
+
 ## Podłoga pod wrogiem w przestrzeni szkieletu (węzeł wroga stoi na podłodze); poza snu liczy od niej wysokość bioder i dłoni.
 func _sleep_floor() -> float:
 	return (_sk.global_transform.affine_inverse() * global_position).y
@@ -4992,6 +5219,8 @@ func _idle_post(w: float) -> void:
 			_rot_world(head, Vector3.BACK, deg_to_rad(4.0) * tk)
 		"nod":                                        # głowa opada w drzemce, potem się podrywa
 			_rot_world(head, Vector3.BACK, deg_to_rad(-14.0) * tk)
+		"tilt":                                       # przechył głowy ku barkowi — przygląda się celowi (E5)
+			_rot_world(head, Vector3.RIGHT, deg_to_rad(13.0) * sg * tk)
 
 ## Broń przebranego Mimika (SPEC `carry`, MIMIC_PLAN.md M1): model broni gracza, widoczny od pierwszej pozy.
 func _build_carry() -> void:
@@ -5311,7 +5540,12 @@ func _heed_step(delta: float, rest: bool) -> void:
 ## zza pleców do HEED_YAW przez stronę kamery (twarz widać, ciało stoi); w pionie do HEED_PITCH. Obrót w przestrzeni szkieletu,
 ## więc działa przy odbiciu lustrem (scale.x = −1) i w trakcie obrotu ciała.
 func _apply_heed(w: float) -> void:
-	if w < 0.001 or _heed_rel.length() < 1.0:
+	_turn_head(_heed_rel, w, HEED_YAW, HEED_PITCH)
+
+## Obrót szyi i głowy ku punktowi `rel` (px względem wroga, y w dół) z wagą `w`; `yaw_max` ° — zza pleców przez stronę kamery,
+## `pitch_max` ° w pionie (`_apply_heed`, śledzenie celu E5).
+func _turn_head(rel: Vector2, w: float, yaw_max: float, pitch_max: float) -> void:
+	if w < 0.001 or rel.length() < 1.0:
 		return
 	if _heed_bones.is_empty():
 		var quad := bool(_spec.get("quad", false))
@@ -5324,10 +5558,10 @@ func _apply_heed(w: float) -> void:
 	if f.length() < 0.01:
 		return
 	f = f.normalized()
-	var n := Vector3(_heed_rel.x, -_heed_rel.y, 0.0).normalized()
+	var n := Vector3(rel.x, -rel.y, 0.0).normalized()
 	var front := n.x * signf(f.x) if absf(f.x) > 0.05 else 0.0
-	var yaw := deg_to_rad(HEED_YAW) * smoothstep(0.3, -0.7, front)
-	var pitch := clampf(atan2(n.y, maxf(absf(n.x), 0.05)), -deg_to_rad(HEED_PITCH), deg_to_rad(HEED_PITCH))
+	var yaw := deg_to_rad(yaw_max) * smoothstep(0.3, -0.7, front)
+	var pitch := clampf(atan2(n.y, maxf(absf(n.x), 0.05)), -deg_to_rad(pitch_max), deg_to_rad(pitch_max))
 	var horiz := (f * cos(yaw) + Vector3.BACK * sin(yaw)).normalized()
 	var want := horiz * cos(pitch) + Vector3.UP * sin(pitch)
 	var inv := _sk.global_transform.basis.inverse()
@@ -5341,6 +5575,16 @@ func _apply_heed(w: float) -> void:
 	if int(_heed_bones[0]) >= 0:
 		_rot_world(int(_heed_bones[0]), axis, ang * 0.35)
 	_rot_world(int(_heed_bones[1]), axis, ang * 0.65)
+
+## Kierunek i waga śledzenia celu (E5): od oczu do celu, z opóźnieniem LOOK_LAG; we śnie, w trakcie wstawania i po śmierci — nie.
+func _look_step(delta: float, anim: String) -> void:
+	var tr: Array = _spec["track"]
+	var wake_dur := float((_spec.get("wake", {}) as Dictionary).get("dur", 0.0))
+	var want := look.z > 0.5 and not _dead and anim != "sleep" and _inv_w < 0.01 and (_wake_t >= 0.25 * wake_dur)
+	if want:
+		var to := Vector2(look.x, look.y + float(tr[0]) - float(tr[1]))
+		_look_rel = to if _look_w <= 0.0 else _look_rel.lerp(to, 1.0 - exp(-LOOK_LAG * delta))
+	_look_w = move_toward(_look_w, 1.0 if want else 0.0, delta / (0.4 if want else 0.6))
 
 ## Zegar spoczynku egzemplarza (oddech czworonoga i pełzacza): bez wspólnej fazy przy wczytaniu mapy.
 func _lt() -> float:
@@ -5398,8 +5642,8 @@ func _mix_p(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
 ## Zwrot w miejscu (E7): start przy zmianie strony na postoju z obiema stopami w podporze (`feet` — kotwice sprzed zwrotu), potem
 ## dostawianie stóp po końcu obrotu. Ruszenie, cios, lot albo sen w trakcie: stopy płynnie wracają do celu stanu.
 func _turn_update(delta: float, anim: String, turned: bool, feet: Dictionary, speed: float, flip: bool) -> void:
-	var standing := anim == "idle" and (not is_finite(speed) or absf(speed) < 10.0) and not _dead and not _airborne and _clip == "" \
-			and _inv_w < 0.01 and _drag_to == 0.0 and delta < 0.1
+	var standing := (anim == "idle" or anim == "windup" and bool(_spec.get("turn_windup", false))) and (not is_finite(speed) or absf(speed) < 10.0) \
+			and not _dead and not _airborne and _clip == "" and _inv_w < 0.01 and _drag_to == 0.0 and delta < 0.1
 	if turned and standing and feet.has("Right") and feet.has("Left"):
 		_turn_on = true
 		_turn_tail = 0.0
@@ -5416,11 +5660,13 @@ func _turn_update(delta: float, anim: String, turned: bool, feet: Dictionary, sp
 		if _turn_w <= 0.0:
 			_turn_on = false
 		return
-	if absf(_face - (-1.0 if flip else 1.0)) < 0.001:
+	var lead := float(_spec.get("turn_lead", 1.0))
+	var left := absf(_face - (-1.0 if flip else 1.0))
+	if left < 0.001 or lead < 1.0 and 1.0 - 0.5 * left >= lead:
 		if _turn_tail <= 0.0:
 			_turn_first = "Right" if float(_turn_gap.get("Right", 0.0)) >= float(_turn_gap.get("Left", 0.0)) else "Left"
 		_turn_tail += delta
-		if _turn_tail >= TURN_STEP_T * 2.0:
+		if _turn_tail >= _turn_step_t() * 2.0 and left < 0.001:
 			_turn_on = false
 			_turn_w = 0.0
 
@@ -5428,17 +5674,70 @@ func _turn_update(delta: float, anim: String, turned: bool, feet: Dictionary, sp
 func _turn_foot(side: String, target: Vector3) -> Vector3:
 	var held: Vector3 = _sk.global_transform.affine_inverse() * (_turn_feet[side] as Vector3)
 	held.y = target.y
-	var gap := held.distance_to(target)
+	var dest := target
+	if float(_spec.get("turn_lead", 1.0)) < 1.0 and absf(_face - _face_goal) > 0.001:
+		# krok w trakcie obrotu (E4) celuje tam, gdzie stopa stanie po obrocie: postawiona nie jedzie już z obracającym się ciałem
+		var turn := -PI * 0.5 + PI * 0.5 * sin(PI * 0.5 * _face_goal) - rotation.y
+		var pivot := global_position
+		var world := pivot + Basis(Vector3.UP, turn) * (_sk.global_transform * target - pivot)
+		dest = _sk.global_transform.affine_inverse() * world
+		dest.y = target.y
+	var gap := held.distance_to(dest)
 	if gap > 1.5 * (float(_leg_len[side][0]) + float(_leg_len[side][1])):
 		return target                                   # przeniesienie (skok pozycji): bez przytrzymania; Wołek w rozkroku przestawia stopy o 0,55 m
 	if _turn_tail <= 0.0:
 		_turn_gap[side] = gap
-	var t0 := 0.0 if side == _turn_first else TURN_STEP_T
-	var u := clampf((_turn_tail - t0) / TURN_STEP_T, 0.0, 1.0)
-	var p := held.lerp(target, smoothstep(0.0, 1.0, u))
+	var st := _turn_step_t()
+	var t0 := 0.0 if side == _turn_first else st
+	var u := clampf((_turn_tail - t0) / st, 0.0, 1.0)
+	var p := held.lerp(dest, smoothstep(0.0, 1.0, u))
 	if u > 0.0 and u < 1.0:
 		p.y += TURN_LIFT * sin(PI * u) * minf(gap / 0.08, 1.0)
 	return target.lerp(p, _turn_w)
+
+func _turn_step_t() -> float:
+	return float(_spec.get("turn_step", TURN_STEP_T))
+
+## Głowa i barki wyprzedzają biodra w zwrocie (E4): odchylenie (rad wokół pionu szkieletu) ich zwrotu od zwrotu ciała.
+func _turn_lead_yaw(face: float) -> float:
+	return clampf(PI * 0.5 * (sin(PI * 0.5 * face) - sin(PI * 0.5 * _face)), -TURN_HEAD_MAX, TURN_HEAD_MAX)
+
+## Dwunożny z pozą z `_pose_biped` (kotwice stóp przetrwają zmianę animacji, E1); czworonogi, pełzacze, Łupacz i modele deformowane — nie.
+func _is_biped() -> bool:
+	return not (_spec.has("deform") or bool(_spec.get("quad", false)) or bool(_spec.get("crawler", false)) or bool(_spec.get("burrow_clips", false)))
+
+## Krok stopy z kotwicy do celu (E1): kotwica (miejsce w świecie) staje się początkiem kroku.
+func _begin_step(side: String, gap: float) -> void:
+	if not _foot_locks.has(side):
+		return
+	_steps[side] = [_foot_locks[side], 0.0, gap]
+	_foot_locks.erase(side)
+
+## Cel stopy w kroku (przestrzeń szkieletu): z miejsca startu do bieżącego celu stanu `target` (ten jedzie z ciałem), z uniesieniem
+## w połowie drogi; po STEP_T s stopa staje w celu i dostaje kotwicę.
+func _foot_step(side: String, target: Vector3, leg: float) -> Vector3:
+	var s: Array = _steps[side]
+	var u := clampf(float(s[1]) / STEP_T, 0.0, 1.0)
+	if u >= 1.0:
+		_steps.erase(side)
+		_foot_locks[side] = _sk.global_transform * target
+		return target
+	var from: Vector3 = _sk.global_transform.affine_inverse() * (s[0] as Vector3)
+	var k := u * u * (3.0 - 2.0 * u)
+	var p := from.lerp(target, k)
+	p.y += STEP_LIFT * leg * sin(PI * u) * minf(float(s[2]) / (0.2 * leg), 1.0)
+	return p
+
+## Stopa zwolniona z podpory albo z kroku (`ofs`: miejsce, w którym była, minus nowy cel; m szkieletu) dochodzi do celu w FOOT_EASE_T s.
+func _ease_from(side: String, ofs: Vector3) -> void:
+	if ofs.length() < 0.01:
+		_foot_ease.erase(side)
+		return
+	_foot_ease[side] = [ofs, 0.0]
+
+func _ease_ofs(side: String) -> Vector3:
+	var e: Array = _foot_ease[side]
+	return (e[0] as Vector3) * (1.0 - smoothstep(0.0, FOOT_EASE_T, float(e[1])))
 
 ## Sprężyna pochylenia przy ruszaniu i hamowaniu (SPEC `heft`). Szarża i ogłuszenie mają własne pozy, w locie i po śmierci sprężyna gaśnie.
 func _heft_step(delta: float, speed: float) -> void:
@@ -5571,6 +5870,20 @@ func _charge_step(anim: String) -> float:
 
 func _pose_biped(anim: String, delta: float) -> void:
 	_sk.reset_bone_poses()
+	if _skipped and not _dead:
+		_w.clear()                                    # wejście w kadr (sfera cięcia ma zapas ok. 40 px): od razu bieżąca poza, bez starych kotwic
+		_steps.clear()
+		_foot_ease.clear()
+		_foot_locks.clear()
+		_hip_lower = 0.0
+	if _wake_start:
+		_wake_start = false
+		_start_blend()                                # pierwsza klatka wstawania z ostatniej klatki snu
+		_w.clear()                                    # wstaje choreografią `_wake_pose` do postawy, nie wagami z pozy snu (E3)
+		_foot_locks.clear()
+		_steps.clear()
+		_foot_ease.clear()
+	_skipped = false
 	var key := "walk" if anim == "run" else anim
 	if not ["idle", "walk", "windup", "sleep", "air", "stun", "charge"].has(key):
 		key = "idle"                                  # nazwa spoza zestawu (np. sprite bossa) — stoi
@@ -5591,6 +5904,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 		var cur := float(_w.get(n, 0.0))
 		_w[n] = lerpf(cur, 1.0 if n == key else 0.0, kk)
 		sum += float(_w[n])
+	_gait_w = (float(_w["walk"]) + float(_w["charge"])) / maxf(sum, 0.0001)
 	# klipy: drzewo ustawia biodra, tułów i nogi (chód wg fazy kroku; zapowiedź i cios — klip ataku); stopy, kolana i dłonie z klipu
 	# zapamiętujemy jako cele IK
 	var has_clip := _tree != null and clips_on and CharClips.has("walk", _cset)
@@ -5615,10 +5929,12 @@ func _pose_biped(anim: String, delta: float) -> void:
 	if w_att > 0.002:
 		_cw["attack"] = w_att
 	_cwalk = 0.0
+	_cwalk_raw = 0.0
 	_carm = 0.0
 	_crise = 0.0
 	if not _cw.is_empty():
 		_cwalk = w_walk + w_wind + w_att
+		_cwalk_raw = _cwalk
 		_carm = w_wind + w_att
 		CharClips.drive(_tree, _cw, _phase / TAU, _t, _cprog)
 		for side in ["Left", "Right"]:
@@ -5647,7 +5963,17 @@ func _pose_biped(anim: String, delta: float) -> void:
 		p = _biped_params("idle")
 	if not _dead and not _motion_values.is_empty():
 		p = _authored_biped(p)
-		_cwalk *= 1.0 - _motion_weight
+		# gest bez kanałów stóp (Kapłan: ritual, summon, bless) w marszu nie zatrzymuje kroku: stopy dalej z klipu chodu, a gest niesie
+		# tułów i dłonie — do 1.7.890 stopy stawały w spoczynku, ciało jechało dalej i kotwice zrywały się co krok (10–17 cm w klatce)
+		var mk := _motion_weight
+		if not (_motion_values.has("fR") or _motion_values.has("fL")) and _cwalk_raw > 0.0:
+			mk *= 1.0 - clampf(w_walk / _cwalk_raw, 0.0, 1.0)
+		_cwalk *= 1.0 - mk
+		_cfoot_k = 1.0 - mk
+		_chand_k = 1.0 - _motion_weight
+	else:
+		_cfoot_k = 1.0
+		_chand_k = 1.0
 	# `hunch` (°) i `crouch` (m modelu) z profilu (A6e): stały garb i ugięte kolana dla modeli wyprostowanych w spoczynku — Ślepiec z Tripo
 	# miał garb ok. 21° i ugięte nogi w samej siatce, a model z Meshy stoi prosto. Po zapowiedzi z `motion.tres` (ta nadpisuje pochylenie),
 	# poza snem (poza snu ma własny przysiad i mieści się w hitboxie).
@@ -5665,6 +5991,13 @@ func _pose_biped(anim: String, delta: float) -> void:
 		p["fL"].y = 0.0
 	if not _dead and _heft_lean != 0.0:
 		p["lean"] = float(p["lean"]) + _heft_lean * (1.0 - float(_w["sleep"]) / maxf(sum, 0.0001))
+	if not _dead and _wake_t < float((_spec.get("wake", {}) as Dictionary).get("dur", 0.0)):
+		p = _wake_pose(p)
+	if not _dead and _face_chest != _face:
+		p["chest_yaw"] = float(p["chest_yaw"]) + rad_to_deg(_turn_lead_yaw(_face_chest))      # barki przed biodrami w zwrocie (E4)
+	if not _dead and not _xf_from.is_empty() and _xf_t < XF_T:
+		p = _blend_from(_xf_from, p, smoothstep(0.0, XF_T, _xf_t))
+	_xf_t += delta
 	_last_p = p.duplicate()
 	var tilt := 0.0
 	var lift := 0.0
@@ -5680,8 +6013,10 @@ func _pose_biped(anim: String, delta: float) -> void:
 		var dlean := float(dk.get("lean", 32.0)) + _death_var.x
 		if not _dead_from.is_empty():
 			p = _dead_from.duplicate()
+		if _dead_spring != Vector4.ZERO and _dead_t < DEATH_SPRING_T:
+			_apply_hit_spring(p, _dead_spring * (1.0 - smoothstep(0.0, DEATH_SPRING_T, _dead_t)))
 		var jerk := smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.14, 0.34, u))     # szarpnięcie od trafienia: z przodu w tył, z tyłu w przód
-		var knees_end := 0.55 if kind == "kaplan" else 0.48
+		var knees_end := float(dk.get("knees", 0.55 if kind == "kaplan" else 0.48))
 		var buckle := smoothstep(0.16, 0.60 if kind == "mimik" else knees_end, u)
 		# z przodu (i ze strony nieznanej) tułów odskakuje do −16° jak dotąd; z tyłu — 16° w przód od bieżącego pochylenia (garbaty Ślepiec
 		# stoi pochylony bardziej niż 16°, więc cel bezwzględny prostował go w tył mimo kuli w plecy)
@@ -5708,9 +6043,12 @@ func _pose_biped(anim: String, delta: float) -> void:
 		var feet: Array = dk.get("feet", [0.20, 0.12] if back else [0.16, -0.20])
 		p["fR"] = (p["fR"] as Vector3).lerp(Vector3(float(feet[0]), 0.0, 0.0), buckle)
 		p["fL"] = (p["fL"] as Vector3).lerp(Vector3(float(feet[1]), 0.0, 0.0), buckle)
+		if dk.has("kpole"):
+			# upadek na kolana (przegląd Kapłana E7): kolana w przód i w dół, stopy za biodrami — klęka, zanim przewróci się na plecy
+			p["kpole"] = (p["kpole"] as Vector3).lerp(dk["kpole"], buckle)
 		if back or dk.has("shift"):
 			p["shift"] = lerp(float(p["shift"]), float(dk.get("shift", -0.10)), buckle)
-		var start := 0.32 if kind == "kaplan" else (0.17 if kind == "slepiec" else 0.25)
+		var start := float(dk.get("start", 0.32 if kind == "kaplan" else (0.17 if kind == "slepiec" else 0.25)))
 		var contact := _body_contact_phase()
 		# Przyspieszenie w trakcie przewrotu, krótka kompresja na końcu.
 		var topple := clampf((u - start) / (contact - start), 0.0, 1.0)
@@ -5793,7 +6131,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 		p["fL"] = (p["fL"] as Vector3).lerp(Vector3(float(a[6]), 0.0, 0.0), w * 0.8)
 		p["hk"] = lerp(float(p["hk"]), float(a[7]), w)
 	if not _dead and _hr_x != Vector4.ZERO:
-		_apply_hit_spring(p)
+		_apply_hit_spring(p, _hr_x)
 	if not _dead:
 		_sink_y = 0.0
 	_tilt.basis = Basis(Vector3.BACK, tilt)
@@ -5818,6 +6156,10 @@ func _pose_biped(anim: String, delta: float) -> void:
 		var calm := (0.0 if _clip == "hit" else 1.0) * (1.0 - _hit_busy())
 		_idle_post(rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
 		_apply_heed(_heed_w * rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
+		if _look_w > 0.001:
+			# w geście głowa dalej patrzy na cel, ale słabiej (gest niesie własny ruch głowy)
+			var tr: Array = _spec["track"]
+			_turn_head(_look_rel, _look_w * (1.0 - _air_w) * (1.0 - 0.6 * maxf(_motion_weight, w_att)) * (1.0 - _hit_busy()), float(tr[2]), float(tr[3]))
 		_avert(_lit_w * _disguise_w * rest_w)
 		if _spec.get("morph", false):
 			_morph_post()
@@ -6521,12 +6863,22 @@ func _apply_biped(p: Dictionary) -> void:
 	if head_roll != 0.0:
 		_rot_world(_b["Head"], Vector3.RIGHT, deg_to_rad(head_roll))
 	_rot_world(_b["Head"], Vector3.BACK, lean * float(p["hk"]))
+	if not _dead and _face_head != _face:
+		_rot_world(_b["Head"], Vector3.UP, _turn_lead_yaw(_face_head) - _turn_lead_yaw(_face_chest))      # głowa prowadzi zwrot (E4)
 	_clamp_head()
 	_clamp_body()
 	# Stopa stoi (kotwica w świecie), gdy cel jest najwyżej `stance_tol` nad gruntem. SPEC `stance_tol` (E4): klip `human` na krótkich nogach
 	# Rzeźnika unosi stopę podporową w połowie podpory o ok. 3 cm — przy 1,5 cm kotwica puszczała i stopa sunęła z klipem. Tylko w udziale
 	# klipu chodu: w szarży stopa z kodu przenoszona jest nisko i kotwica łapała ją w locie.
 	var stance_tol := lerpf(0.015, float(_spec.get("stance_tol", 0.015)), clampf(float(_cw.get("walk", 0.0)), 0.0, 1.0))
+	var level := absf(rotation.y) < 0.05 or absf(rotation.y + PI) < 0.05
+	for side in _steps:
+		(_steps[side] as Array)[1] = float((_steps[side] as Array)[1]) + _pose_dt
+	for side in _foot_ease.keys():
+		var ease: Array = _foot_ease[side]
+		ease[1] = float(ease[1]) + _pose_dt
+		if float(ease[1]) >= FOOT_EASE_T:
+			_foot_ease.erase(side)
 	if not _dead and not _airborne:
 		# Korekta bioder do zasięgu obu nóg; samo ograniczenie celu IK unosiłoby podporową stopę.
 		var lower := 0.0
@@ -6536,8 +6888,8 @@ func _apply_biped(p: Dictionary) -> void:
 			var hip := _gp(_b[side + "UpLeg"]).origin
 			var target := rest.origin + off
 			target.y += _ground_y(side) - rest.origin.y
-			if _cwalk > 0.0:
-				target += (_cfoot[side] as Transform3D).origin - rest.origin
+			if _cwalk_raw > 0.0:
+				target += ((_cfoot[side] as Transform3D).origin - rest.origin) * _cfoot_k
 			var reach: float = (_leg_len[side][0] + _leg_len[side][1]) * 0.97
 			var free := hip.y - target.y - sqrt(maxf(reach * reach - Vector2(hip.x - target.x, hip.z - target.z).length_squared(), 0.0))
 			if _foot_locks.has(side) and target.y <= _ground_y(side) + stance_tol:
@@ -6547,7 +6899,10 @@ func _apply_biped(p: Dictionary) -> void:
 					# Podpora, która wymaga obniżenia bioder ponad krok (LOCK_SINK), kończy się: przy ruszaniu z postoju stopa stała
 					# w miejscu, a Kapłan przysiadał przez 0,4 s o ćwierć wysokości bioder i podskakiwał przy zerwaniu kotwicy (0,55).
 					if held - maxf(free, 0.0) > LOCK_SINK:
-						_foot_locks.erase(side)
+						if level and _inv_w < 0.01 and not (_turn_on and _turn_w > 0.0 and _turn_feet.has(side)):
+							_begin_step(side, Vector2(locked.x - target.x, locked.z - target.z).length())      # E1: krok, nie zerwanie
+						else:
+							_foot_locks.erase(side)
 					else:
 						target = locked
 						free = held
@@ -6565,16 +6920,23 @@ func _apply_biped(p: Dictionary) -> void:
 		target.y += _ground_y(side) - rest.origin.y
 		var fb := rest.basis
 		var pole: Vector3 = p.get("kpole", Vector3(1.0, 0.1, 0.0))
-		if _cwalk > 0.0:                                          # stopa i kolano z klipu (odchylenie od spoczynku niesie już wagę klipu)
+		if _cwalk_raw > 0.0 and _cfoot_k > 0.0:                   # stopa i kolano z klipu (odchylenie od spoczynku niesie już wagę klipu)
 			var cf: Transform3D = _cfoot[side]
-			target += cf.origin - rest.origin
+			target += (cf.origin - rest.origin) * _cfoot_k        # gest przejmuje stopy płynnie, nie w klatce, w której jego waga dochodzi do 1
 			target.y = maxf(target.y, _ground_y(side))
-			fb = cf.basis
+			fb = rest.basis.orthonormalized().slerp(cf.basis.orthonormalized(), _cfoot_k) if _cfoot_k < 1.0 else cf.basis
 			var ck: Vector3 = _cknee[side]
 			if ck.length() > 0.02:
 				pole = pole.lerp(ck.normalized(), _cwalk)
 		var grounded := not _dead and not _airborne and _inv_w < 0.01
 		var planted := grounded and target.y <= _ground_y(side) + stance_tol
+		# E1: krok i wygaszanie stopy tylko na stojąco w osi (obrót ciała i zwrot w miejscu prowadzą stopy po swojemu)
+		var own := grounded and level and not (_turn_on and _turn_w > 0.0 and _turn_feet.has(side))
+		var leg: float = float(_leg_len[side][0]) + float(_leg_len[side][1])
+		var stepping := false
+		if not own:
+			_steps.erase(side)
+			_foot_ease.erase(side)
 		if planted:
 			target.y = _ground_y(side)
 			fb = rest.basis
@@ -6582,19 +6944,43 @@ func _apply_biped(p: Dictionary) -> void:
 			var local_normal := (_sk.global_transform.basis.inverse() * normal).normalized()
 			fb = Basis(Quaternion(Vector3.UP, local_normal)) * fb
 			var world_target := _sk.global_transform * target
-			if not _foot_locks.has(side):
-				_foot_locks[side] = world_target
-			var locked: Vector3 = _sk.global_transform.affine_inverse() * (_foot_locks[side] as Vector3)
-			if absf(locked.y - target.y) > 0.02:
-				locked = target
-				_foot_locks[side] = world_target
-			# Skok pozycji, obrót albo przekroczenie zasięgu kończy podporę zamiast rozciągać kończynę.
-			if locked.distance_to(target) < 0.55 and (absf(rotation.y) < 0.05 or absf(rotation.y + PI) < 0.05):
-				target = locked
+			if _steps.has(side):
+				target = _foot_step(side, target, leg)
+				stepping = _steps.has(side)
 			else:
-				_foot_locks.erase(side)
+				if _foot_ease.has(side) and not _foot_locks.has(side):
+					# stopa w drodze do celu wraca na ziemię: podpora tam, gdzie jest; resztę drogi zrobi krok
+					var eased := target + _ease_ofs(side)
+					eased.y = target.y
+					_foot_locks[side] = _sk.global_transform * eased
+				_foot_ease.erase(side)
+				if not _foot_locks.has(side):
+					_foot_locks[side] = world_target
+				var locked: Vector3 = _sk.global_transform.affine_inverse() * (_foot_locks[side] as Vector3)
+				if absf(locked.y - target.y) > 0.02:
+					locked = target
+					_foot_locks[side] = world_target
+				var gap := Vector2(locked.x - target.x, locked.z - target.z).length()
+				var other := "Left" if side == "Right" else "Right"
+				if own and gap >= STEP_AT * leg and _gait_w < STEP_GAIT and (not _steps.has(other) or gap >= STEP_FORCE * leg):
+					_begin_step(side, gap)
+					target = locked
+					stepping = true
+				# Skok pozycji, obrót albo przekroczenie zasięgu kończy podporę zamiast rozciągać kończynę.
+				elif locked.distance_to(target) < 0.55 and level:
+					target = locked
+				else:
+					if own:
+						_ease_from(side, locked - target)
+					_foot_locks.erase(side)
 		else:
+			if own and (_foot_locks.has(side) or _steps.has(side)) and _foot_world.has(side):
+				# klip unosi stopę z podpory albo z kroku: dochodzi do celu z miejsca, w którym stała (bez skoku)
+				_ease_from(side, _sk.global_transform.affine_inverse() * (_foot_world[side] as Vector3) - target)
 			_foot_locks.erase(side)
+			_steps.erase(side)
+		if own and not stepping and not _foot_locks.has(side) and _foot_ease.has(side):
+			target += _ease_ofs(side)
 		if _turn_on and _turn_w > 0.0 and _turn_feet.has(side):
 			# zwrot w miejscu (E7): stopa stoi w świecie, potem krok. Kotwicę zdejmujemy — wraca w celu postoju po kroku; inaczej poprawka
 			# podeszwy w podłodze (niżej) przepisywała ją na stopę przytrzymaną i nogi zostawały skrzyżowane (Podsłuchacz, Rzeźnik)
@@ -6603,8 +6989,8 @@ func _apply_biped(p: Dictionary) -> void:
 		# Cel ograniczamy zawsze, także przy proceduralnym kroku bez biblioteki klipów.
 		if grounded:
 			target.y = maxf(target.y, _ground_y(side))
-		var tilt_f := 0.0 if planted else 0.2 * maxf(0.0, (target.y - _ground_y(side)) / 0.14)
-		fb = Basis(Vector3.BACK, -tilt_f - float(p.get("toe", 0.0))) * fb
+		var tilt_f := 0.0 if planted and not stepping else 0.2 * maxf(0.0, (target.y - _ground_y(side)) / 0.14)
+		fb = Basis(Vector3.BACK, -tilt_f - float(p.get("toe", 0.0)) - float(p.get("toeR" if side == "Right" else "toeL", 0.0))) * fb
 		if grounded and _sole_points.has(side):
 			var world := _sk.global_transform * target
 			world.y = maxf(world.y, _sole_floor(side, fb))
@@ -6624,13 +7010,14 @@ func _apply_biped(p: Dictionary) -> void:
 				_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], target, pole)
 				_set_global_basis(foot, fb)
 				if _foot_locks.has(side): _foot_locks[side] = world
+		_foot_world[side] = _sk.global_transform * _gp(foot).origin
 	for side in ["Right", "Left"]:
 		var sg := 1.0 if side == "Right" else -1.0                # prawa ręka po stronie kamery (+z)
 		var target: Vector3 = p["hR"] if side == "Right" else p["hL"]
-		if _cwalk > 0.0:
-			target += _chips                                      # ręce idą za biodrami z klipu (kołysanie kroku)
+		if _cwalk_raw > 0.0 and _chand_k > 0.0:
+			target += _chips * _chand_k                           # ręce idą za biodrami z klipu (kołysanie kroku)
 			if _carm > 0.0:
-				target = target.lerp(_chand[side], _carm)         # zapowiedź i cios: dłoń tam, gdzie w klipie
+				target = target.lerp(_chand[side], _carm * _chand_k)      # zapowiedź i cios: dłoń tam, gdzie w klipie
 		target = _cap_hand(target, side)
 		var elevation := smoothstep(_gp(_b[side + "Arm"]).origin.y - 0.12, _gp(_b[side + "Arm"]).origin.y + 0.45, target.y)
 		var pole := Vector3(-0.4, -0.5, sg * 0.8)

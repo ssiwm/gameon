@@ -317,7 +317,8 @@ func authored(e: Node3D, kind: String) -> void:
 			check(kind + " recovery clears", e.motion_phase() == "idle")
 		# Seria trafień w trakcie zapowiedzi nie zasłania klipu, a kontakt zostaje przy czasie z symulacji.
 		e.motion_context({"winding": true, "windup_remaining": 0.4, "windup_duration": 0.8, "grounded": true})
-		for frame in 12:
+		# Kapłan (`gesture_in` 0,25 s) wchodzi w gest wolniej niż 12/s — seria trwa, aż waga dojdzie do pełnej
+		for frame in maxi(12, ceili(float(Enemy.SPEC[kind].get("gesture_in", 0.0)) * fps) + 2):
 			if frame % 4 == 0: e.trigger("hit")
 			e.pose(dt, "windup", false, Color.WHITE)
 		check(kind + " hit keeps anticipation", e.motion_phase() == "anticipation" and float(e.get("_motion_weight")) > 0.9)
@@ -387,8 +388,162 @@ func stalker_facing() -> void:
 	actor.free()
 	target.free()
 
+## Przegląd ruchu Kapłana 2026-12-18, E1: zmiana stanu (zatrzymanie, zapowiedź, kontakt, powrót) nie przenosi stopy stojącej na ziemi —
+## do 1.7.890 zmiana animacji czyściła kotwice stóp, a stopa odchodząca od celu zrywała kotwicę na 0,55 m i spadała w nowe miejsce
+## w jednej klatce (Kapłan: 12–41 cm, stara waga póz po wejściu w kadr do 65 cm). Teraz stopa dochodzi krokiem `_foot_step`
+## z uniesieniem. Ciało stoi w miejscu; mierzymy poziome przesunięcie stopy, która w obu klatkach jest przy ziemi.
+func state_feet(kind: String) -> void:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	if not e.setup(kind):
+		e.free()
+		return
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var k := float(e.get("_scale"))
+	var dt := 1.0 / 60.0
+	var speed := float((Defs.DEFS.get(kind, {}) as Dictionary).get("speed", 60.0))
+	var feet := func() -> Dictionary:
+		var out := {}
+		for side in ["Right", "Left"]:
+			var w: Vector3 = sk.global_transform * (e.call("_gp", b[side + "Foot"]) as Transform3D).origin
+			var rest: Vector3 = sk.global_transform * sk.get_bone_global_rest(b[side + "Foot"]).origin
+			out[side] = [w, (w.y - rest.y) / k]
+		return out
+	for f in 60: e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0, 0.0)
+	for f in 45:
+		e.position.x += speed * Enemy.PX * dt
+		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
+	var worst := 0.0
+	var where := ""
+	var prev: Dictionary = feet.call()
+	# postój (sprite czeka MOVE_HOLD w `walk`), zapowiedź, kontakt i powrót — ciało stoi
+	var plan := [["walk", 6], ["idle", 40], ["windup", 30], ["attack", 50], ["idle", 30]]
+	for step in plan:
+		for f in int(step[1]):
+			var an := String(step[0])
+			if an == "attack":
+				if f == 0: e.trigger("attack")
+				an = "idle"
+			e.pose(dt, an, false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0, 0.0)
+			var now: Dictionary = feet.call()
+			for side in now:
+				if float(prev[side][1]) < 0.02 and float(now[side][1]) < 0.02:
+					var a: Vector3 = prev[side][0]
+					var c: Vector3 = now[side][0]
+					var d := Vector2(c.x - a.x, c.z - a.z).length() / k
+					if d > worst:
+						worst = d
+						where = "%s %s f%d" % [step[0], side, f]
+			prev = now
+	print("state feet: %s worst planted-foot jump %.3f m model (%s)" % [kind, worst, where])
+	check("%s state change: planted foot moves %.3f m model per frame <= 0.03 (%s)" % [kind, worst, where], worst <= 0.03)
+	e.free()
+
+## E3: Kapłan wstaje z klęczek ok. 1 s (oczy, głowa, przyklęk, odepchnięcie), a nie w 0,25 s wagami póz; biodra bez skoku.
+func priest_wake() -> void:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.setup("kaplan")
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var dt := 1.0 / 60.0
+	for f in 120: e.pose(dt, "sleep", false, Color.WHITE)
+	var hips := func() -> float: return (sk.global_transform * (e.call("_gp", b["Hips"]) as Transform3D).origin).y - e.global_position.y
+	var low: float = hips.call()
+	var stand_y := (sk.global_transform * sk.get_bone_global_rest(b["Hips"]).origin).y - e.global_position.y
+	var half := -1.0
+	var up := -1.0
+	var step := 0.0
+	var last: float = low
+	for f in 90:
+		e.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0, 0.0)
+		var y: float = hips.call()
+		step = maxf(step, absf(y - last))
+		last = y
+		if half < 0.0 and y > low + 0.5 * (stand_y - low): half = (f + 1) * dt
+		if up < 0.0 and y > stand_y - 0.06 * (stand_y - low): up = (f + 1) * dt
+	print("priest wake: hips %.2f → %.2f m, half at %.2f s, up at %.2f s, max hip step %.3f m" % [low, stand_y, half, up, step])
+	check("kaplan wake: hips halfway up at 0.6–0.95 s (%.2f)" % half, half >= 0.6 and half <= 0.95)
+	check("kaplan wake: standing by 0.8–1.25 s (%.2f)" % up, up >= 0.8 and up <= 1.25)
+	check("kaplan wake: hips rise without a jump (%.3f m/frame)" % step, step < 0.08)
+	var rush := 0.0
+	e.revive()
+	for f in 60: e.pose(dt, "sleep", false, Color.WHITE)
+	for f in 10: e.pose(dt, "idle", false, Color.WHITE)
+	for f in 30:
+		e.position.x += 42.0 * Enemy.PX * dt
+		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 42.0, 42.0 * dt)
+		if float(e.get("_wake_t")) >= 1.0 and rush == 0.0: rush = (f + 11) * dt
+	check("kaplan wake: walking speeds up the rest of the rise (done at %.2f s)" % rush, rush > 0.0 and rush < 0.6)
+	e.free()
+
+## E5: Kapłan w walce śledzi cel głową (z opóźnieniem), a tiki spoczynku w walce to przechył głowy i drgnięcie dłoni, nie drzemka.
+func priest_look() -> void:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.setup("kaplan")
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var dt := 1.0 / 60.0
+	for f in 60: e.pose(dt, "idle", false, Color.WHITE)
+	var head0: Basis = (e.call("_gp", b["Head"]) as Transform3D).basis
+	e.motion_context({"look": Vector3(40.0, 0.0, 1.0)})                # gracz tuż przed nim: wysoki Kapłan patrzy w dół
+	e.pose(dt, "idle", false, Color.WHITE)
+	var first := head0.get_rotation_quaternion().angle_to((e.call("_gp", b["Head"]) as Transform3D).basis.get_rotation_quaternion())
+	for f in 60: e.pose(dt, "idle", false, Color.WHITE)
+	var settled := head0.get_rotation_quaternion().angle_to((e.call("_gp", b["Head"]) as Transform3D).basis.get_rotation_quaternion())
+	print("priest look: head turn first frame %.1f°, after 1 s %.1f°" % [rad_to_deg(first), rad_to_deg(settled)])
+	check("kaplan look: head turns toward a close target (%.1f°)" % rad_to_deg(settled), rad_to_deg(settled) > 8.0)
+	check("kaplan look: with lag, not snapped (first frame %.1f°)" % rad_to_deg(first), first < settled * 0.2)
+	var life: RefCounted = e.get("_life")
+	var tics := {}
+	for f in 60 * 40:
+		e.pose(dt, "idle", false, Color.WHITE)
+		if String(life.get("tic")) != "": tics[String(life.get("tic"))] = true
+	check("kaplan look: combat tics only tilt / twitch (%s)" % str(tics.keys()), not tics.is_empty() and not tics.has("nod") and not tics.has("look"))
+	e.motion_context({"look": Vector3.ZERO})
+	for f in 60: e.pose(dt, "idle", false, Color.WHITE)
+	check("kaplan look: without a target the head goes back (w=%.2f)" % float(e.get("_look_w")), float(e.get("_look_w")) == 0.0)
+	e.free()
+
+## E2: złożone dłonie Kapłana (`clasp`) wchodzą w gest bez skoku — zapowiedź narasta `gesture_in` s, a leczenie bez zapowiedzi rusza
+## z bieżącej pozy (sonda przed poprawką: dłoń 34 cm świata w pierwszej klatce zapowiedzi, 98 cm przy leczeniu w marszu).
+func priest_gesture_in() -> void:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.setup("kaplan")
+	var b: Dictionary = e.get("_b")
+	var dt := 1.0 / 60.0
+	var hands := func() -> PackedVector3Array:
+		return PackedVector3Array([(e.call("_gp", b["LeftHand"]) as Transform3D).origin, (e.call("_gp", b["RightHand"]) as Transform3D).origin])
+	for action in ["ritual", "bless"]:
+		e.revive()
+		for f in 60: e.pose(dt, "idle", false, Color.WHITE)
+		var last: PackedVector3Array = hands.call()
+		var worst := 0.0
+		var first := 0.0
+		for f in 10:                                                       # wejście w gest; dalej szybki ruch samego gestu (zamach)
+			if action == "ritual":
+				e.motion_context({"winding": true, "windup_remaining": 0.7 - f * dt, "windup_duration": 0.7, "motion_action": action, "grounded": true})
+				e.pose(dt, "windup", false, Color.WHITE)
+			else:
+				if f == 0: e.trigger("attack", action)
+				e.pose(dt, "idle", false, Color.WHITE)
+			var now: PackedVector3Array = hands.call()
+			for i in 2:
+				worst = maxf(worst, now[i].distance_to(last[i]))
+				if f == 0: first = maxf(first, now[i].distance_to(last[i]))
+			last = now
+		print("priest gesture in: %s first frame %.3f, worst %.3f m model per frame" % [action, first, worst])
+		check("kaplan %s from clasped hands: first frame %.3f m model < 0.05" % [action, first], first < 0.05)
+		check("kaplan %s from clasped hands: entry %.3f m model per frame < 0.10" % [action, worst], worst < 0.10)
+	e.free()
+
 ## E7 (ENEMY_POLISH_PLAN.md): zwrot w miejscu dwunożnego (jak char3d.gd A3a). W TURN_TIME stopy stoją w świecie (do 1.7.861 kręciły się
 ## z ciałem o 0,2–0,3 m), potem dostawiane po kolei z uniesieniem, a na końcu stoją w pozie postoju (bez późniejszego dosuwania).
+## Kapłan (przegląd ruchu 2026-12-18, E4; SPEC `turn_time` / `turn_lead`): obrót 0,45 s, stopy stoją do `turn_lead` obrotu, potem kroki
+## jeszcze w trakcie obrotu — postawiona stopa nie jedzie z obracającym się ciałem; głowa i barki wyprzedzają biodra.
 const TURN_KINDS := ["slepiec", "podsluchacz", "stalker", "wolek", "kaplan", "rzeznik", "mimik"]
 func turn_steps(kind: String) -> void:
 	var e: Node3D = Enemy.new()
@@ -410,16 +565,23 @@ func turn_steps(kind: String) -> void:
 	var ended := -1
 	var at_end := {}
 	var moved := {}                                   # strona → pierwsza klatka po obrocie, w której stopa odeszła o > 1 cm
+	var lead := float(Enemy.SPEC[kind].get("turn_lead", 1.0))
+	var turn_frames := 0
+	var head_ahead := 0.0                             # najdalej, o ile zwrot głowy wyprzedził zwrot ciała (−1..1, jak `_face`)
 	for f in 50:
 		e.pose(dt, "idle", true, Color.WHITE)
 		var turning := absf(e.rotation.y + PI) > 0.001
-		if not turning and ended < 0:
+		if turning: turn_frames += 1
+		head_ahead = maxf(head_ahead, float(e.get("_face")) - float(e.get("_face_head")))
+		var progress := 1.0 - absf(float(e.get("_face")) + 1.0) * 0.5
+		var stepping := not turning or (lead < 1.0 and progress >= lead)
+		if stepping and ended < 0:
 			ended = f
 			for side in start:
 				at_end[side] = sk.global_transform * (e.call("_gp", b[side + "Foot"]) as Transform3D).origin
 		for side in start:
 			var w: Vector3 = sk.global_transform * (e.call("_gp", b[side + "Foot"]) as Transform3D).origin
-			if turning:
+			if not stepping:
 				held = maxf(held, Vector2(w.x - start[side].x, w.z - start[side].z).length() / k)
 			elif ended >= 0:
 				lift = maxf(lift, (w.y - float(start[side].y)) / k)
@@ -435,6 +597,11 @@ func turn_steps(kind: String) -> void:
 	check("%s turn in place: feet held in the world while turning (%.3f m <= 0.025)" % [kind, held], held <= 0.025)   # Rzeźnik: zasięg IK krótkich nóg
 	check("%s turn in place: both feet step after the turn, one after another (%s)" % [kind, str(moved)],
 		moved.size() == 2 and absi(int(moved["Right"]) - int(moved["Left"])) >= 3)
+	var tt := float(Enemy.SPEC[kind].get("turn_time", Enemy.TURN_TIME))
+	check("%s turn in place: turn takes %d frames (turn_time %.2f s)" % [kind, turn_frames, tt], absi(turn_frames - roundi(tt * 60.0)) <= 2)
+	if lead < 1.0:
+		check("%s turn in place: first step during the turn (frame %d of %d)" % [kind, ended, turn_frames], ended >= 0 and ended < turn_frames)
+		check("%s turn in place: head leads the hips (%.2f)" % [kind, head_ahead], head_ahead > 0.25)
 	check("%s turn in place: step lift %.3f m in (0.01, %.2f]" % [kind, lift, Enemy.TURN_LIFT + 0.03], lift > 0.01 and lift <= Enemy.TURN_LIFT + 0.03)
 	check("%s turn in place: feet in the standing pose after the steps (later drift %.3f m <= 0.01)" % [kind, drift], drift <= 0.01)
 	e.free()
@@ -792,6 +959,9 @@ func death_side() -> void:
 				e.pose(1.0 / 60.0, "walk" if speed > 0.0 else "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed)
 			var label := "%s death hit %s" % [kind, c[0]]
 			var flips: bool = e.call("_death_flips")
+			if kind == "kaplan":
+				# klęk przed upadkiem (stopy `feet` za biodrami) nie blokuje wyboru strony: kula w plecy kładzie na twarz, nie na strzelca
+				check(label + ": kneel death still follows the hit side", flips)
 			var expected := float(dk.get("dir", -1.0))
 			if flips and float(c[1]) < 0.0: expected = -1.0
 			elif flips and float(c[1]) > 0.0: expected = -1.0 if speed > Enemy.DEATH_RUN_PX else 1.0
@@ -1934,6 +2104,10 @@ func _process(_dt: float) -> bool:
 	wolek_audit()
 	for kind in TURN_KINDS:
 		turn_steps(kind)
+		state_feet(kind)
+	priest_wake()
+	priest_look()
+	priest_gesture_in()
 	for kind in ["wolek", "rzeznik", "kaplan", "slepiec"]:
 		heft_lean(kind)
 	stalker_listen()
@@ -1981,7 +2155,7 @@ func _process(_dt: float) -> bool:
 		var sk: Skeleton3D = e.get("_sk")
 		var bones: Dictionary = e.get("_b")
 		if not Enemy.SPEC[kind].has("deform"):
-			e.pose(0.04, "idle", true, Color.WHITE)
+			e.pose(0.04 * float(Enemy.SPEC[kind].get("turn_time", Enemy.TURN_TIME)) / Enemy.TURN_TIME, "idle", true, Color.WHITE)      # ¼ obrotu (Kapłan wolniej, E4)
 			check(kind + " continuous turn", e.rotation.y < -0.1 and e.rotation.y > -PI + 0.1)
 			for f in 30: e.pose(1.0 / 60.0, "idle", true, Color.WHITE)
 			check(kind + " turn completes", absf(e.rotation.y + PI) < 0.001 and e.scale.x > 0.0)

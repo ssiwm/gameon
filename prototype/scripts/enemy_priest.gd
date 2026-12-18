@@ -7,6 +7,7 @@ extends "res://scripts/enemy_behavior.gd"
 ## go przerywa), po czym idą z ciemności poza kadrem. Wezwani są jak Trzoski bossa: wiedzą, gdzie są gracze, bez XP i łupu. Kontra: cofnąć się z pierścienia i zabić go pierwszego —
 ## zabity przestaje leczyć, wezwani padają razem z nim, a Trzoski z mapy w pobliżu tracą morale. Dane w `enemy_defs.gd`: `priest`.
 
+const EnemyMotion := preload("res://scripts/enemy_motion.gd")
 const SP_SCREAM := 1
 const SP_SUMMON := 2
 
@@ -22,6 +23,11 @@ var minions: Array = []      ## wezwani (serwer)
 
 var tele_duration := 0.0
 var holding := false         ## stoi na progu dystansu (`chase_hold`); rusza dopiero, gdy cel odejdzie o `slack` px dalej
+## s do końca powrotu po geście (krzyk, wezwanie, leczenie — czas klipu z `enemy_motion.gd`). Przegląd ruchu 2026-12-18 (E2): pazur dopiero po
+## powrocie, a gest leczenia nie przerywa trwającego. Do 1.7.890 zapowiedź pazura (0,5 s) chowała się w powrocie krzyku (0,82 s) — ogłuszony
+## gracz dostawał cios bez widocznego zamachu.
+var gesture_t := 0.0
+var _vx := 0.0               ## px/s po ostatnim ruchu (przyspieszenie `accel`)
 
 func cfg() -> Dictionary:
 	return e._def.get("priest", {}) as Dictionary
@@ -33,6 +39,8 @@ func reset() -> void:
 	e._sp = 0
 	scream_cd = 3.0
 	holding = false
+	gesture_t = 0.0
+	_vx = 0.0
 	heal_t = 0.0
 	tele_t = 0.0
 	summon_t = float(summon_cfg().get("first", 6.0))
@@ -49,9 +57,14 @@ func on_wake() -> void:
 	if waves == 0:
 		summon_t = float(summon_cfg().get("first", 6.0))
 
-## Bije tylko, gdy krzyk jest w przerwie: z bliska najpierw ogłusza.
+## Bije tylko, gdy krzyk jest w przerwie (z bliska najpierw ogłusza) i po powrocie z gestu — zamach pazura musi być widoczny.
 func may_attack() -> bool:
-	return e._sp == 0 and scream_cd > 0.0
+	return e._sp == 0 and scream_cd > 0.0 and gesture_t <= 0.0
+
+## Gest z klipem kontaktu (`enemy_motion.gd`): widok gra go `recovery` s, w tym czasie bez pazura i bez kolejnego leczenia.
+func _gesture(action: String) -> void:
+	e.visual_attack(action)
+	gesture_t = EnemyMotion.recovery(action) + (EnemyMotion.contact(action) if action == "bless" else 0.0)
 
 ## Cios łapą: bez tego kontakt grałby klip krzyku (`EnemyMotion.KIND`).
 func attack_action() -> String:
@@ -65,6 +78,7 @@ func tick_phase(delta: float, _target: Node2D) -> bool:
 	scream_cd = maxf(0.0, scream_cd - delta)
 	summon_t = maxf(0.0, summon_t - delta)
 	bless_t = maxf(0.0, bless_t - delta)
+	gesture_t = maxf(0.0, gesture_t - delta)
 	if e._sp == SP_SUMMON:
 		e.velocity.x = move_toward(e.velocity.x, 0.0, 800.0 * delta)
 		if channel_hp - e.hp >= float(summon_cfg().get("break", 60.0)):
@@ -122,7 +136,7 @@ func _break_summon() -> void:
 ## Koniec gestu: kontakt klipu, głos, hałas i Trzoski w punkcie poza kadrem i linią wzroku (jak wędrowcy Dyrektora); bez miejsca następna próba po `summon.retry` s.
 func _finish_summon() -> void:
 	var sc := summon_cfg()
-	e.visual_attack("summon")
+	_gesture("summon")
 	e._sp = 0
 	e.winding = false
 	summon_t = float(sc.get("every", 14.0)) * Difficulty.m("enemy_cd")
@@ -191,18 +205,35 @@ func clear_minions() -> void:
 func hold_distance() -> float:
 	if scream_cd <= 0.0:
 		return float(cfg().get("close", 80.0))
-	return float(cfg().get("hold", 190.0))
+	return float(cfg().get("hold", 145.0))
 
 ## Idzie ku graczowi do progu (`hold_distance`) i tam stoi; nie cofa się. Stojący rusza dopiero, gdy cel odejdzie dalej niż próg + `slack` —
 ## bez zapasu przy oddalającym się graczu szedł i stawał na zmianę co tik fizyki. Dalej zostawia pościg rdzeniowi.
 func chase_hold(_target: Node2D, d: Vector2, _speed: float) -> bool:
 	var limit := hold_distance()
 	if holding:
-		limit += float(cfg().get("slack", 24.0))
+		limit += float(cfg().get("slack", 12.0))
 	holding = absf(d.x) <= limit
 	if holding:
 		e.velocity.x = 0.0
 	return holding
+
+## Łagodne ruszanie, zawracanie i stawanie na progu (`accel` px/s², przegląd ruchu E7): pościg rdzenia ustawia pełną prędkość w jednym tiku,
+## a Kapłan w szacie ruszał i stawał w klatce (0 ↔ 42 px/s). Hamowanie z innych powodów (ściana, niski strop, reakcja „zauważył”) — jak dotąd.
+func before_slide(delta: float) -> void:
+	var acc := float(cfg().get("accel", 0.0))
+	if acc <= 0.0:
+		return
+	var want: float = e.velocity.x
+	var speeding := absf(want) > absf(_vx) + 0.01 or want * _vx < 0.0
+	if speeding or (holding and absf(want) < absf(_vx)):
+		e.velocity.x = move_toward(_vx, want, acc * delta)
+
+func after_slide() -> void:
+	_vx = e.velocity.x
+
+func after_phase_move() -> void:
+	_vx = e.velocity.x
 
 ## Stoi albo szykuje krzyk: patrzy na cel, ślad lub najbliższego gracza. W marszu patrzy tam, dokąd idzie.
 func look_at_point() -> Vector2:
@@ -217,6 +248,17 @@ func look_at_point() -> Vector2:
 	var p = e._nearest_player()
 	return p.global_position if p != null else Vector2(INF, INF)
 
+## Cel wzroku widoku (E5): jak `look_at_point`, ale także w marszu (głowa patrzy na cel, ciało idzie przodem).
+func _look_target() -> Vector2:
+	if not e.active or not e.alive:
+		return Vector2(INF, INF)
+	if e._target != null and is_instance_valid(e._target) and not e._target.dead:
+		return e._target.global_position
+	if e._has_lead:
+		return e._last_known
+	var p = e._nearest_player()
+	return p.global_position if p != null and p.global_position.distance_to(e.global_position) <= float(e._def.get("sight", 260.0)) else Vector2(INF, INF)
+
 ## Kierunek modelu liczy serwer (`_update_facing`): w ruchu z przesunięcia, a stojąc z `look_at_point`.
 func server_facing() -> bool:
 	return true
@@ -230,11 +272,24 @@ func view_extra(d: Dictionary) -> void:
 	d["alert"] = bool(d["alert"]) or e._sp != 0                                      # w zapowiedzi oczy żarzą się
 	d["tele"] = float(cfg().get("radius", 96.0)) if (e._sp == SP_SCREAM and e.winding) else 0.0   # promień (px) pierścienia zapowiedzi fali
 	d["beams"] = e._heal_pts if e._heal_fx_t > 0.0 else PackedVector2Array()         # punkty leczonych Trzosków (zielone wiązki)
+	# głowa śledzi cel (przegląd ruchu E5, enemy3d.gd SPEC `track`): także w marszu, bo `look_at_point` ślepnie tylko na kierunek ciała
+	var lp := _look_target()
+	d["look"] = Vector3(lp.x - e.global_position.x, lp.y - e.global_position.y, 1.0) if is_finite(lp.x) else Vector3.ZERO
 
 ## Śmierć: wezwani padają razem z nim (jak potomstwo bossa), a Trzoski z mapy w pobliżu tracą morale jak po śmierci kolegi z watahy.
+## Wezwani padają po kolei (przegląd ruchu E7): najbliższy po `minion_death` [0] s, najdalszy po [1] s, pozostali równo pomiędzy, z rozrzutem
+## ±0,03 s — do 1.7.890 padali w tej samej klatce co on.
 func on_death() -> void:
-	for m in alive_minions().duplicate():
-		m.take_bullet(e.global_position, 9999.0)
+	var at: Vector2 = e.global_position
+	var spread: Array = cfg().get("minion_death", [0.1, 0.5])
+	var left: Array = alive_minions().duplicate()
+	left.sort_custom(func(a: Node2D, b: Node2D) -> bool: return a.global_position.distance_squared_to(at) < b.global_position.distance_squared_to(at))
+	for i in left.size():
+		var m: Node2D = left[i]
+		var delay := lerpf(float(spread[0]), float(spread[1]), float(i) / maxf(1.0, float(left.size() - 1))) + randf_range(-0.03, 0.03)
+		e.get_tree().create_timer(maxf(delay, 0.02), false, true).timeout.connect(func() -> void:
+			if is_instance_valid(m) and m.alive:
+				m.take_bullet(at, 9999.0))
 	minions.clear()
 	var pack_r := 220.0
 	for o in e._near(e.global_position, pack_r):
@@ -255,7 +310,7 @@ func _player_in_trigger() -> bool:
 
 ## Koniec zapowiedzi: fala krzyku — hałas, ogłuszenie graczy w zasięgu, dźwięk i pierścień na wszystkich peerach.
 func _scream() -> void:
-	e.visual_attack("ritual")
+	_gesture("ritual")
 	var c := cfg()
 	e._sp = 0
 	e.winding = false
@@ -299,10 +354,11 @@ func _tick_heal(delta: float) -> void:
 			e._heal_fx.rpc(pts)
 		else:
 			e._heal_fx(pts)
-		# Gest raz na `bless_every` s, tylko gdy nie zasłoni zapowiedzi: klip kontaktu wstrzymuje klip zapowiedzi (`enemy3d.gd: _advance_motion`).
-		if bless_t <= 0.0 and not e.winding and scream_cd > 1.0 and summon_t > 1.0 and not _player_in_trigger():
+		# Gest raz na `bless_every` s, tylko gdy nie zasłoni zapowiedzi (klip kontaktu wstrzymuje klip zapowiedzi, `enemy3d.gd: _advance_motion`)
+		# i nie przerwie powrotu po innym geście (E2: dłonie skakały o 1 m).
+		if bless_t <= 0.0 and gesture_t <= 0.0 and not e.winding and scream_cd > 1.0 and summon_t > 1.0 and not _player_in_trigger():
 			bless_t = float(c.get("bless_every", 3.0))
-			e.visual_attack("bless")
+			_gesture("bless")
 
 func _line_clear(o: Node2D) -> bool:
 	var from: Vector2 = e.global_position + Vector2(0.0, -20.0)

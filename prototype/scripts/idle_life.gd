@@ -5,7 +5,8 @@ extends RefCounted
 ## rozjeżdżają fazy — grupa nie oddycha równo jak manekiny (P2).
 ##
 ## Użycie: `step(dt, asleep, calm)` co klatkę widoku; potem `breath()`, `breath_phase()`, `shift`, `tic`, `tic_k`, `tic_sign`, `tic_osc()`.
-## Profil rodzaju (SPEC `idle` w enemy3d.gd): `breath` (okres oddechu, s), `tics` (nazwy z TICS), `rate` ([min, max] s między tikami u czuwającego).
+## Profil rodzaju (SPEC `idle` w enemy3d.gd): `breath` (okres oddechu, s), `tics` (nazwy z TICS), `rate` ([min, max] s między tikami u czuwającego),
+## `awake_tics` — tiki w walce (`step(…, combat)`: wróg śledzi cel), np. Kapłan zamiast drzemki (`nod`) przechyla głowę ku graczowi.
 
 const BREATH_SPREAD := 0.15          ## ± ułamek okresu oddechu między egzemplarzami
 const SLEEP_BREATH := 1.25           ## śpiący oddycha wolniej
@@ -22,8 +23,9 @@ const TICS := {
 	"look": [0.55, 1.6, 0.7],        ## powolny obrót głowy i powrót
 	"heave": [0.45, 0.25, 1.1],      ## głęboki, ciężki wdech (sapnięcie dużych)
 	"nod": [0.9, 0.5, 0.25],         ## głowa opada (drzemka) i podrywa się
+	"tilt": [0.35, 0.9, 0.6],        ## przechył głowy ku barkowi (przygląda się celowi; przegląd Kapłana E5)
 }
-const DEFAULT := {"breath": 2.4, "tics": ["jerk"], "rate": [4.0, 10.0]}
+const DEFAULT := {"breath": 2.4, "tics": ["jerk"], "rate": [4.0, 10.0], "awake_tics": []}
 
 var seed := 0
 var t := 0.0                         ## zegar spoczynku egzemplarza (s)
@@ -37,6 +39,7 @@ var pick := 0.0                      ## 0..1: stały wybór wariantu pozy egzemp
 
 var _rng := RandomNumberGenerator.new()
 var _tics: Array = []
+var _awake_tics: Array = []
 var _rate: Array = []
 var _bphase := 0.0                   ## faza oddechu 0..1
 var _shift_from := 0.0
@@ -57,6 +60,7 @@ func _init(seed_value: int, profile: Dictionary = {}) -> void:
 	prof.merge(profile, true)
 	period = float(prof["breath"]) * _rng.randf_range(1.0 - BREATH_SPREAD, 1.0 + BREATH_SPREAD)
 	_tics = Array(prof["tics"])
+	_awake_tics = Array(prof["awake_tics"])
 	_rate = Array(prof["rate"])
 	_bphase = _rng.randf()
 	t = _rng.randf_range(0.0, 10.0)
@@ -67,8 +71,8 @@ func _init(seed_value: int, profile: Dictionary = {}) -> void:
 	_tic_wait = _rng.randf_range(float(_rate[0]), float(_rate[1])) * _rng.randf_range(0.2, 1.0)
 
 ## Jeden krok zegara. `asleep`: wolniejszy oddech, rzadsze tiki i rzadsza zmiana nogi; `still`: wróg stoi spokojnie (bez zapowiedzi,
-## reakcji „zauważył”, trafienia) — inaczej tiki gasną, a nowe się nie zaczynają.
-func step(dt: float, asleep: bool, still := true) -> void:
+## reakcji „zauważył”, trafienia) — inaczej tiki gasną, a nowe się nie zaczynają; `combat`: nowy tik z `awake_tics`, jeśli rodzaj je ma.
+func step(dt: float, asleep: bool, still := true, combat := false) -> void:
 	if dt <= 0.0:
 		return
 	t += dt
@@ -104,8 +108,9 @@ func step(dt: float, asleep: bool, still := true) -> void:
 		_tic_wait -= dt
 		if _tic_wait <= 0.0:
 			_tic_wait = _rng.randf_range(float(_rate[0]), float(_rate[1])) * (SLEEP_TIC_RATE if asleep else 1.0)
-			if calm > 0.95 and not _tics.is_empty():
-				tic = String(_tics[_rng.randi() % _tics.size()])
+			var pool: Array = _awake_tics if combat and not _awake_tics.is_empty() else _tics
+			if calm > 0.95 and not pool.is_empty():
+				tic = String(pool[_rng.randi() % pool.size()])
 				tic_sign = -1.0 if _rng.randf() < 0.5 else 1.0
 				_tic_t = 0.0
 				_env = 0.0

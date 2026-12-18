@@ -996,7 +996,11 @@ func _test_priest() -> void:
 	player.global_position = Vector2(x0 + 40.0, y)
 	check("Kapłan/przerwa: w czasie przerwy krzyku nie zaczyna zapowiedzi", not k._beh.tick_phase(0.016, player) and k._sp == 0)
 	player.global_position = Vector2(x0 + 10.0, y)
-	check("Kapłan/zwarcie: gdy krzyk jest w przerwie, bije łapą; zapowiedź gra klip `claw`", k._beh.may_attack() and (func():
+	# łapa dopiero po powrocie z gestu krzyku (przegląd ruchu E2: klip `claw` w trakcie powrotu `ritual` szarpał dłonie o 0,7–1,2 m)
+	var blocked: bool = k._beh.gesture_t > 0.0 and not k._beh.may_attack()
+	check("Kapłan/zwarcie: w czasie powrotu z gestu krzyku nie bije łapą", blocked and k._beh.gesture_t > EnemyMotion.recovery("ritual") - 0.1, "%.2f" % k._beh.gesture_t)
+	k._beh.tick_phase(EnemyMotion.recovery("ritual") + 0.01, player)
+	check("Kapłan/zwarcie: gdy krzyk jest w przerwie, bije łapą; zapowiedź gra klip `claw`", k._beh.gesture_t == 0.0 and k._beh.may_attack() and (func():
 		k._cd = 0.0
 		k._try_begin_attack(player)
 		return k._windup > 0.0 and k.winding and k.view_info().get("motion_action") == "claw" and k._beh.attack_action() == "claw").call())
@@ -1011,18 +1015,42 @@ func _test_priest() -> void:
 	var near_hold: bool = k._beh.chase_hold(player, Vector2(60.0, 0.0), 42.0)
 	var near_v: float = k.velocity.x
 	k.velocity = Vector2(5.0, 0.0)
-	var mid_hold: bool = k._beh.chase_hold(player, Vector2(150.0, 0.0), 42.0)
+	var mid_hold: bool = k._beh.chase_hold(player, Vector2(140.0, 0.0), 42.0)
 	var mid_v: float = k.velocity.x
 	var far_hold: bool = k._beh.chase_hold(player, Vector2(260.0, 0.0), 42.0)
-	check("Kapłan/dystans: gracz 60 i 150 px → stoi, nie cofa się, 260 px → pościg rdzenia", near_hold and near_v == 0.0 and mid_hold and mid_v == 0.0 and not far_hold, "%s %.0f / %s %.0f / %s" % [near_hold, near_v, mid_hold, mid_v, far_hold])
-	# zapas progu: stojący na 190 px rusza dopiero za 190 + 24 px (bez kroku i postoju na zmianę co tik przy oddalającym się graczu)
+	check("Kapłan/dystans: gracz 60 i 140 px → stoi, nie cofa się, 260 px → pościg rdzenia", near_hold and near_v == 0.0 and mid_hold and mid_v == 0.0 and not far_hold, "%s %.0f / %s %.0f / %s" % [near_hold, near_v, mid_hold, mid_v, far_hold])
+	# próg 145 px (przegląd ruchu E6: gracz widzi Kapłana w kadrze, ok. 160 px w bok); stojący rusza dopiero za 145 + 12 px
+	# (bez kroku i postoju na zmianę co tik przy oddalającym się graczu)
 	k._beh.holding = false
-	var at_hold: bool = k._beh.chase_hold(player, Vector2(188.0, 0.0), 42.0)
-	var in_slack: bool = k._beh.chase_hold(player, Vector2(205.0, 0.0), 42.0)
-	var past_slack: bool = k._beh.chase_hold(player, Vector2(220.0, 0.0), 42.0)
-	var back_in: bool = k._beh.chase_hold(player, Vector2(200.0, 0.0), 42.0)
-	check("Kapłan/dystans: zapas progu — staje na 188 px, stoi dalej na 205 px, rusza za 214 px i idący nie staje na 200 px", at_hold and in_slack and not past_slack and not back_in, "%s %s %s %s" % [at_hold, in_slack, past_slack, back_in])
-	# gotowy krzyk: podchodzi w pole zapowiedzi (`close` 80 px < `trigger` 110 px), gracz 110–190 px nie stoi już poza zasięgiem fali
+	var at_hold: bool = k._beh.chase_hold(player, Vector2(143.0, 0.0), 42.0)
+	var in_slack: bool = k._beh.chase_hold(player, Vector2(152.0, 0.0), 42.0)
+	var past_slack: bool = k._beh.chase_hold(player, Vector2(160.0, 0.0), 42.0)
+	var back_in: bool = k._beh.chase_hold(player, Vector2(150.0, 0.0), 42.0)
+	check("Kapłan/dystans: próg 140–150 px i zapas — staje na 143 px, stoi dalej na 152 px, rusza za 157 px i idący nie staje na 150 px",
+		at_hold and in_slack and not past_slack and not back_in and float(Defs.DEFS["kaplan"]["priest"]["hold"]) >= 140.0 and float(Defs.DEFS["kaplan"]["priest"]["hold"]) <= 150.0,
+		"%s %s %s %s" % [at_hold, in_slack, past_slack, back_in])
+	# rozpęd (przegląd ruchu E7): pościg rdzenia daje pełną prędkość w jednym tiku, a Kapłan w szacie przyspiesza o `accel` px/s²;
+	# na progu hamuje tak samo, zamiast stawać w klatce
+	k._beh._vx = 0.0
+	k._beh.holding = false
+	k.velocity = Vector2(42.0, 0.0)
+	k._beh.before_slide(0.1)
+	var start_v: float = k.velocity.x
+	k._beh._vx = 42.0
+	k._beh.holding = true
+	k.velocity = Vector2.ZERO
+	k._beh.before_slide(0.1)
+	var stop_v: float = k.velocity.x
+	k._beh._vx = 42.0
+	k._beh.holding = false
+	k.velocity = Vector2(-42.0, 0.0)
+	k._beh.before_slide(0.1)
+	var turn_v: float = k.velocity.x
+	check("Kapłan/rozpęd: rusza, staje i zawraca z przyspieszeniem `accel` (0,1 s → 30 px/s zmiany), nie w jednym tiku",
+		is_equal_approx(start_v, 30.0) and is_equal_approx(stop_v, 12.0) and is_equal_approx(turn_v, 12.0), "%.1f %.1f %.1f" % [start_v, stop_v, turn_v])
+	k._beh._vx = 0.0
+	k.velocity = Vector2.ZERO
+	# gotowy krzyk: podchodzi w pole zapowiedzi (`close` 80 px < `trigger` 110 px), gracz 110–145 px nie stoi już poza zasięgiem fali
 	k._beh.scream_cd = 0.0
 	k._beh.holding = true
 	var ready_mid: bool = k._beh.chase_hold(player, Vector2(150.0, 0.0), 42.0)
@@ -1053,6 +1081,15 @@ func _test_priest() -> void:
 	k._beh.heal_t = 0.0
 	k._beh.scream_cd = 5.0
 	k._beh.summon_t = 5.0
+	k._beh.gesture_t = 0.4
+	k.visual_attack_action = ""
+	k._beh._tick_heal(0.016)
+	var healed_in_gesture: float = hurt.hp
+	check("Kapłan/leczenie: w trakcie innego gestu leczy bez gestu `bless` (nie przerywa powrotu dłoni)",
+		healed_in_gesture > 10.0 and k.visual_attack_action == "" and k._beh.bless_t <= 0.0, "%.2f %s" % [healed_in_gesture, k.visual_attack_action])
+	hurt.hp = 10.0
+	k._beh.gesture_t = 0.0
+	k._beh.heal_t = 0.0
 	k._beh._tick_heal(0.016)
 	var max_hp: float = hurt._max_hp
 	check("Kapłan/leczenie: ranny Trzosek w zasięgu +10% maks. HP, cały bez zmian, daleki i Ślepiec nie leczeni",
@@ -1131,7 +1168,10 @@ func _test_priest_stance() -> void:
 		player.global_position = Vector2(px, y)
 		player.velocity = Vector2.ZERO
 		await get_tree().physics_frame
-	check("Kapłan/postawa: gracz na 90 px — nie cofa się i patrzy na niego", absf(k.global_position.x - start_x) < 3.0 and k._facing < 0.0 and not k._is_behind(Vector2(1.0, 0.0)), "dx=%.1f facing=%.0f" % [k.global_position.x - start_x, k._facing])
+	# hamuje z rozpędu `accel` (E7) — dojeżdża najwyżej drogę hamowania ku graczowi, nigdy od niego
+	var brake: float = pow(float(k._def["speed"]), 2.0) / (2.0 * float(EnemyDefs.DEFS["kaplan"]["priest"]["accel"])) + 3.0
+	check("Kapłan/postawa: gracz na 90 px — nie cofa się, staje w drodze hamowania i patrzy na niego",
+		k.global_position.x - start_x < 0.5 and start_x - k.global_position.x < brake and k._facing < 0.0 and not k._is_behind(Vector2(1.0, 0.0)), "dx=%.1f facing=%.0f" % [k.global_position.x - start_x, k._facing])
 	check("Kapłan/postawa: widok bierze kierunek z serwera", k._beh.server_facing())
 	k.hp = 100000.0
 	k._max_hp = 100000.0
@@ -1236,10 +1276,24 @@ func _test_priest_summon() -> void:
 	check("Kapłan/wzywanie: 60 obrażeń przerywa gest, następne po 6 s", k._sp == 0 and not k.winding and b.waves == waves0 and is_equal_approx(b.summon_t, 6.0), "sp=%d t=%.1f" % [k._sp, b.summon_t])
 	var left: Array = b.alive_minions().duplicate()
 	b.on_death()
-	var all_dead := not left.is_empty()
+	var none_yet := not left.is_empty()
 	for m in left:
-		all_dead = all_dead and not m.alive
-	check("Kapłan/wzywanie: śmierć Kapłana zabija wezwanych", all_dead and b.alive_minions().is_empty())
+		none_yet = none_yet and m.alive
+	# padają po kolei w 0,1–0,5 s od śmierci Kapłana, bliżsi pierwsi (przegląd ruchu E7) — nie wszyscy w jednej klatce
+	var t_dead := {}
+	var waited := 0.0
+	while waited < 0.8 and t_dead.size() < left.size():
+		await get_tree().physics_frame
+		waited += get_physics_process_delta_time()
+		for m in left:
+			if not t_dead.has(m) and (not is_instance_valid(m) or not m.alive):
+				t_dead[m] = waited
+	var all_dead := t_dead.size() == left.size()
+	var times: Array = t_dead.values()
+	times.sort()
+	var spread_ok: bool = all_dead and float(times[0]) >= 0.04 and float(times[0]) <= 0.2 and float(times[-1]) >= 0.4 and float(times[-1]) <= 0.6
+	check("Kapłan/wzywanie: śmierć Kapłana zabija wezwanych po kolei w 0,1–0,5 s, nie w tej samej klatce",
+		none_yet and all_dead and spread_ok and b.alive_minions().is_empty(), "%s %s %s" % [none_yet, all_dead, str(times)])
 	b.waves = 0
 	b.spawn_wave(Vector2(x0 + 300.0, y))
 	var prefix: String = b._minion_prefix()
