@@ -43,6 +43,109 @@ func charge_motion(kind: String) -> void:
 		check("%s charge stance drift at %d fps=%.3f" % [kind, fps, drift], drift < 0.04)
 		e.free()
 
+## Raport Wolek-AAA 2026-12-18 (etapy 1–2): kroki z fazy kroku — tyle, ile razy faza przeszła przez wielokrotność π (postawienie stopy w chodzie
+## i w szarży), przy 30/60/120 kl./s, w szarży z flagą; bez kroków w poślizgu (stan 5) i w ogłuszeniu (4); para z nozdrzy w spoczynku
+## i gęściej w zadyszce po szarży; poza poślizgu (ciężar w tył, przednia stopa przed tylną); ryk i otrząśnięcie to gesty bez obwódki zapowiedzi,
+## wchodzą z bieżącej pozy (`_start_blend`), ryk unosi dłonie nad barki, otrząśnięcie przechyla łeb. Rzeźnik bez SPEC `steps` nie wysyła zdarzeń.
+func wolek_fx() -> void:
+	var reference: float = Defs.DEFS["wolek"].speed
+	var charge: float = reference * float((Defs.DEFS["wolek"]["charge"] as Dictionary)["mult"])
+	for fps in [30, 60, 120]:
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		e.setup("wolek")
+		check("wolek fx_on", bool(e.get("fx_on")))
+		var dt: float = 1.0 / fps
+		e.pose(dt, "idle", false, Color.WHITE)
+		e.call("take_fx")
+		for mode in [[0, reference], [2, charge]]:
+			var ph0 := float(e.get("_phase"))
+			var steps := 0
+			var charged := 0
+			for frame in fps * 2:
+				var dx: float = float(mode[1]) * dt
+				e.position.x += dx * Enemy.PX
+				e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, int(mode[0]), false, float(mode[1]), dx)
+				for ev in e.call("take_fx"):
+					if ev["ev"] == "step":
+						steps += 1
+						charged += int(bool(ev["charge"]))
+			var expect := floori(float(e.get("_phase")) / PI) - floori(ph0 / PI)
+			check("wolek steps %s at %d fps: %d = π crossings %d" % ["charge" if mode[0] == 2 else "walk", fps, steps, expect], steps == expect and expect >= 3 and charged == (steps if mode[0] == 2 else 0))
+		var quiet := 0
+		for sp in [5, 4]:
+			for frame in fps:
+				var dx: float = charge * 0.5 * dt
+				e.position.x += dx * Enemy.PX
+				e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, sp, false, charge * 0.5, dx)
+				for ev in e.call("take_fx"):
+					quiet += int(ev["ev"] == "step")
+		check("wolek no steps in skid / stun at %d fps (%d)" % [fps, quiet], quiet == 0)
+		e.free()
+	# para: zadyszka po szarży (gęsto, mocno), potem spokojny oddech
+	var b: Node3D = Enemy.new()
+	root.add_child(b)
+	b.setup("wolek")
+	for frame in 30:
+		b.pose(1.0 / 60.0, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 2, false, charge, charge / 60.0)
+	b.call("take_fx")
+	var pant := 0
+	for frame in 90:
+		b.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		for ev in b.call("take_fx"):
+			pant += int(ev["ev"] == "breath" and float(ev["k"]) > 1.0)
+	check("wolek pants after charge (%d puffs in 1.5 s)" % pant, pant >= 2)
+	for frame in 240:
+		b.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	b.call("take_fx")
+	var calm := 0
+	for frame in 600:
+		b.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		for ev in b.call("take_fx"):
+			calm += int(ev["ev"] == "breath" and float(ev["k"]) < 1.0)
+	check("wolek calm breath vapor (%d in 10 s)" % calm, calm >= 2 and calm <= 6)
+	var m: Vector3 = b.call("mouth_world")
+	check("wolek mouth above hips", m.y > b.global_position.y + 0.4)
+	# poza poślizgu
+	for frame in 40:
+		b.pose(1.0 / 60.0, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 5, false, charge * 0.3, charge * 0.3 / 60.0)
+	var lp: Dictionary = b.get("_last_p")
+	check("wolek skid pose: lean back %.1f°, lead foot ahead" % float(lp["lean"]), float(lp["lean"]) < -5.0 and (lp["fR"] as Vector3).x > (lp["fL"] as Vector3).x + 0.2)
+	# gesty
+	for frame in 40:
+		b.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var sk: Skeleton3D = b.get("_sk")
+	var bones: Dictionary = b.get("_b")
+	var hand0 := sk.get_bone_global_pose(bones["RightHand"]).origin
+	b.trigger("attack", "roar")
+	b.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, true)
+	var w0 := sk.get_bone_global_pose(bones["RightHand"]).origin.distance_to(hand0)      # skok dłoni w pierwszej klatce gestu
+	var flare := 0.0
+	var lift := -INF
+	for frame in 50:
+		b.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, true)
+		flare = maxf(flare, float(b.get("_flare")))
+		var hand := minf(sk.get_bone_global_pose(bones["RightHand"]).origin.y, sk.get_bone_global_pose(bones["LeftHand"]).origin.y)
+		var shoulder := maxf(sk.get_bone_global_pose(bones["RightArm"]).origin.y, sk.get_bone_global_pose(bones["LeftArm"]).origin.y)
+		lift = maxf(lift, hand - shoulder)
+	check("wolek roar: gesture blends from current pose (hand step %.3f m), no flare, fists above shoulders (%.2f m)" % [w0, lift], w0 < 0.06 and is_zero_approx(flare) and lift > 0.05)
+	for frame in 30:
+		b.pose(1.0 / 60.0, "stun", false, Color.WHITE, 0.0, 1, true, 0.0, 4)
+	b.trigger("attack", "shake")
+	var roll := 0.0
+	flare = 0.0
+	for frame in 36:
+		b.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 4)
+		flare = maxf(flare, float(b.get("_flare")))
+		roll = maxf(roll, absf(float((b.get("_last_p") as Dictionary).get("head_roll", 0.0))))
+	check("wolek shake: head roll %.0f°, no flare" % roll, roll > 12.0 and is_zero_approx(flare))
+	b.free()
+	var r: Node3D = Enemy.new()
+	root.add_child(r)
+	r.setup("rzeznik")
+	check("rzeznik without fx events", not bool(r.get("fx_on")))
+	r.free()
+
 ## Kapłan: obie stopy odrywają się od ziemi, a stojąca nie sunie (klip `zombie` wlókł prawą o 1,27 m na cykl).
 func priest_gait() -> void:
 	var e := Enemy.new()
@@ -2102,6 +2205,7 @@ func _process(_dt: float) -> bool:
 	corpse_drop_ray()
 	zerca_drag()
 	wolek_audit()
+	wolek_fx()
 	for kind in TURN_KINDS:
 		turn_steps(kind)
 		state_feet(kind)

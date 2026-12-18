@@ -170,7 +170,9 @@ var _drop_t := 0.0
 var _blocked := false         ## następny krok grafu to skok, którego nie potrafi
 var _hist: Array[Vector4] = []  ## czas, x, y i wysokość strefy trafień z ostatnich HISTORY_S s (serwer)
 var _flee_src := Vector2.ZERO ## od czego ucieka w panice (ZERO = od gracza)
-var _sp := 0                  ## Wołek: 0 nic, 1 zapowiedź szarży, 2 szarża, 3 zapowiedź rzutu, 4 ogłuszony po uderzeniu
+var _sp := 0                  ## Wołek: 0 nic, 1 zapowiedź szarży, 2 szarża, 3 zapowiedź rzutu, 4 ogłuszony po uderzeniu, 5 hamowanie po szarży (enemy_bruiser.gd)
+var _poise := 0.0             ## równowaga (`poise` w enemy_defs, Wołek): kule bez mocnego ogłuszenia napełniają kubełek obrażeniami po pancerzu, wycieka `leak`/s (serwer)
+var _poise_lock := 0.0        ## s spokoju po zachwianiu — seria nie trzyma ciężkiego wroga w ciągłym zachwianiu (serwer)
 var _ai: int = Ai.SLEEP       ## bieżący stan AI (patrz `Ai`)
 var _ai_t := 0.0              ## s w bieżącym stanie AI (serwer)
 var _alert := 0.0             ## s reakcji „zauważył cię" (stan Ai.ALERT): wróg stoi i patrzy na źródło, zanim ruszy (serwer)
@@ -336,6 +338,8 @@ func reset_enemy() -> void:
 	_panic = 0.0
 	_alert = 0.0
 	_alert_cd = 0.0
+	_poise = 0.0
+	_poise_lock = 0.0
 	_target = null
 	_hist.clear()
 	_has_lead = false
@@ -449,6 +453,7 @@ const HEED_RPC_GAP_MS := 350             ## serwer: najczęstsze powiadomienie k
 var _heed_pos := Vector2.ZERO            ## ostatni „prawie usłyszany" hałas (świat, px)
 var _heed_t := 0.0                       ## s do końca patrzenia w jego stronę (widok: `view_info["heed"]`)
 var _heed_sent_ms := -100000
+static var stat_poise_breaks := 0        ## licznik zachwiań z pełnego kubełka równowagi (enemy_test)
 static var stat_heeds := 0               ## licznik nasłuchów (enemy_test)
 
 func _physics_process(delta: float) -> void:
@@ -556,6 +561,9 @@ func _begin_alert(waking := false) -> void:
 	if absf(src_x - global_position.x) > 4.0:
 		_facing = signf(src_x - global_position.x)
 	_set_ai_state(Ai.ALERT)                      # od razu, żeby `_sync` i głos w tym tiku niosły nowy stan
+	var gesture := String(_def.get("alert_gesture", ""))
+	if gesture != "" and _sp == 0:
+		visual_attack(gesture)                   # ryk Wołka (L4): gest modelu 3D z kontraktu widoku, głos `alert` gra `_on_ai_changed`
 
 ## Nazwa stanu AI do logów i testów.
 func ai_name() -> String:
@@ -572,6 +580,9 @@ func _tick_server(delta: float) -> void:
 	_panic = maxf(0.0, _panic - delta)
 	_alert = maxf(0.0, _alert - delta)
 	_alert_cd = maxf(0.0, _alert_cd - delta)
+	_poise_lock = maxf(0.0, _poise_lock - delta)
+	if _poise > 0.0:
+		_poise = maxf(0.0, _poise - float((_def["poise"] as Dictionary).get("leak", 0.0)) * delta)
 	_beh.tick_prelude(delta)
 	_tick_drop(delta)
 	_tick_burn(delta)
@@ -1564,8 +1575,9 @@ func take_hit(info: Dictionary) -> Dictionary:
 		return {}                        # Łupacz w skale: wybuch w dołek nad nim go nie sięga
 	var dmg: float = info["amount"]
 	var silent: bool = info.get("silent", false)
-	_alert = 0.0                                                       # trafiony nie stoi i nie patrzy — walczy (i nie dostaje reakcji przy budzeniu od tego trafienia)
-	_alert_cd = ALERT_COOLDOWN
+	if not _def.has("poise"):
+		_alert = 0.0                                                   # trafiony nie stoi i nie patrzy — walczy (i nie dostaje reakcji przy budzeniu od tego trafienia)
+	_alert_cd = ALERT_COOLDOWN                                         # ciężki z równowagą (Wołek) kończy ryk — kula go nie wybija z reakcji (L4)
 	_beh.on_damaged()
 	_last_attacker = int(info.get("shooter", _last_attacker))          # kto dobił (też od podpalenia) dostaje XP w _die
 	if info.get("backstab", false):
@@ -1611,9 +1623,13 @@ func take_hit(info: Dictionary) -> Dictionary:
 	var hdir: Vector2 = info.get("dir", Vector2.ZERO)
 	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0)        # `dir` biegnie od strzelca do wroga
 	if not bool(_def.get("stun_resist", false)):                       # elita (Rzeźnik) nie chwieje się od trafień i nie traci zapowiedzi od ogłuszenia
-		_stagger = maxf(_stagger, 0.12 + float(info.get("stun", 0.0)))
-		if float(info.get("stun", 0.0)) >= WINDUP_INTERRUPT_STUN:
+		var stun := float(info.get("stun", 0.0))
+		if not _def.has("poise") or stun >= WINDUP_INTERRUPT_STUN:
+			_stagger = maxf(_stagger, 0.12 + stun)                     # ciężki z równowagą chwieje się tylko od mocnego ogłuszenia (strzelba, maczeta)
+		if stun >= WINDUP_INTERRUPT_STUN:
 			_interrupt_windup()
+		if hp > 0.0:
+			_add_poise(dmg)                                            # równowaga (L1): seria kul chwieje go dopiero po napełnieniu kubełka
 	velocity.x += signf(info["dir"].x) * float(info.get("knock", 0.0)) * float(_def["knock_mult"])
 	var pull: float = info.get("pull", 0.0)
 	if pull > 0.0:
@@ -1657,6 +1673,21 @@ func _tick_burn(delta: float) -> void:
 func _ignite_fx(seconds: float) -> void:
 	Vfx.burning(self, seconds)
 
+## Równowaga (WOLEK_AAA L1, `poise` w enemy_defs): obrażenia napełniają kubełek, który wycieka `leak`/s. Pełny — zachwianie przez zachowanie
+## (`_beh.poise_break`, Wołek: stan 4 na `daze` s, przerwana zapowiedź rzutu i szarży), potem `daze` + `immune` s spokoju. W szarży zachowanie
+## odmawia (pancerz pędu) — kubełek zostaje pełny i pierwsza kula po szarży go przelewa. Rodzaj bez `poise` nic tu nie robi.
+func _add_poise(amount: float) -> void:
+	var cfg: Dictionary = _def.get("poise", {})
+	if cfg.is_empty() or _poise_lock > 0.0 or not alive or amount <= 0.0:
+		return
+	var cap := float(cfg.get("max", 30.0))
+	_poise = minf(_poise + amount, cap)
+	if _poise < cap or not _beh.poise_break(float(cfg.get("daze", 0.8))):
+		return
+	_poise = 0.0
+	_poise_lock = float(cfg.get("daze", 0.8)) + float(cfg.get("immune", 3.0))
+	stat_poise_breaks += 1
+
 ## Trafienie pociskiem (tylko serwer). Odrzut i krótkie ogłuszenie dają
 ## „mięso" strzałowi (GDD §23).
 func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
@@ -1673,6 +1704,8 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	_note_hit(0.0 if absf(dxh) < 1.0 else signf(dxh))
 	if not bool(_def.get("stun_resist", false)):
 		_stagger = 0.12
+		if hp > 0.0:
+			_add_poise(dmg)                                            # wybuch beczki też podcina równowagę
 	Vfx.blood(get_parent(), global_position + Vector2(0, -8), (global_position - from_pos).normalized(), 5)
 	var knock: float = _def["knock"] * (float(_def["knock_mult"]) if bool(_def.get("stun_resist", false)) else 1.0)        # elita odporna na zatrzymywanie (Rzeźnik, Żerca) prawie nie jest odrzucana
 	velocity.x += signf(global_position.x - from_pos.x) * knock

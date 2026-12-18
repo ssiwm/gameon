@@ -4427,6 +4427,10 @@ func _dev_clip(en: Node, what: String) -> void:
 			en.set("_sp", 4)
 		"charge":                                          # szarża Wołka (stan `_sp` = 2; AI zamrożone, więc stoi w miejscu)
 			en.set("_sp", 2)
+		"skid":                                            # hamowanie Wołka po szarży (stan `_sp` = 5)
+			en.set("_sp", 5)
+		"roar", "shake":                                   # gesty Wołka: ryk przy „zauważył cię”, otrząśnięcie po ogłuszeniu
+			en.call("visual_attack", what)
 		"jump":                                            # skok wroga (poza lotu): wznosi się z prędkością 260 px/s
 			en.set_physics_process(true)
 			en.velocity.y = -260.0

@@ -1,7 +1,8 @@
 extends SceneTree
 ## Odbiór 14 modeli: chód, zapowiedź, kontakt, przerwanie, obrót, lot/lądowanie i śmierć.
 ## Godot -s tools/shot_enemy_motion.gd -- --dir=KATALOG [--frames=240] [--kinds=wolek,rzeznik --closeup --angle=35]
-## [--wolek] — pełna sekwencja przeglądu Wołka (profil + ¾, sen → chód → smash → rzuty → szarża → ogłuszenie → trafienie → śmierć).
+## [--wolek] — pełna sekwencja przeglądu Wołka (profil + ¾, sen → pobudka z rykiem → chód → smash → rzuty → szarża → poślizg → ogłuszenie
+## z otrząśnięciem → trafienie → śmierć).
 ## [--deathhit=front|back] — zabójcze trafienie z przodu / z tyłu (enemy3d.gd `die`); [--deathrun] — przed śmiercią bieg do przodu.
 ## Każda komórka ma własną skalę kamery; atlas nie porównuje wzrostu gatunków.
 ## [--audit] — zamiast filmu 5 plansz odbioru ENEMY_POLISH_PLAN.md (E0): `audit_1_lineup.png` (15 rodzajów w studiu),
@@ -188,11 +189,15 @@ func _step_wolek(time: float) -> void:
 		var end_f := 0
 		var title := "Czuwanie"
 		var boulder := false
+		var alert := false
 		if frame < 90:
 			anim = "sleep"
 			title = "Sen"
 		elif frame < 144:
-			title = "Pobudka"
+			title = "Pobudka / ryk"
+			alert = frame < 132
+			if frame == 96:
+				e.trigger("attack", "roar")
 		elif frame < 216:
 			anim = "walk"
 			speed = walk_speed
@@ -222,11 +227,18 @@ func _step_wolek(time: float) -> void:
 			sp = 1 if frame < end_f else 2
 			title = "Szarża"
 			if sp == 2:
-				speed = charge_speed
+				speed = charge_speed * lerpf(0.35, 1.0, smoothstep(0.0, 1.0, (frame - end_f) / (60.0 * 0.22)))
 				anim = "walk"
-		elif frame >= 624 and frame < 702:
+		elif frame >= 624 and frame < 651:
+			sp = 5
+			title = "Poślizg"
+			speed = charge_speed * (1.0 - (frame - 624) / 27.0)
+			anim = "walk"
+		elif frame >= 651 and frame < 726:
 			sp = 4
-			title = "Ogłuszenie"
+			title = "Ogłuszenie / otrząśnięcie"
+			if frame == 702:
+				e.trigger("attack", "shake")
 		elif frame >= 732 and frame < 774:
 			if frame == 732:
 				if i == 0: _wolek_hit_seq += 1
@@ -245,7 +257,7 @@ func _step_wolek(time: float) -> void:
 			"windup_duration": duration, "motion_action": action, "grounded": true, "sp": sp, "throw_boulder": boulder})
 		if end_f > 0 and frame == end_f:
 			e.trigger("attack", action)
-		e.pose(dt, anim, false, Color.WHITE, 0.0, 1, true, 0.0, sp, false, speed, speed * dt)
+		e.pose(dt, anim, false, Color.WHITE, 0.0, 1, true, 0.0, sp, alert, speed, speed * dt)
 		var h: float = cell[4]
 		var offset := e.position
 		(cell[6] as MeshInstance3D).position.x = offset.x

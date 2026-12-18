@@ -30,6 +30,7 @@ const DigEntrance3D := preload("res://scripts/dig_entrance3d.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
+const EnemyFx := preload("res://scripts/enemy_fx.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
 const GaitSpeed := preload("res://scripts/gait_speed.gd")
@@ -1987,6 +1988,10 @@ func _sync_enemies(delta: float) -> void:
 		if alive and body != null:
 			if (info.has("attack_seq") and int(info["attack_seq"]) > int(st.get("attack_seq", 0))) or (not info.has("attack_seq") and bool(st["wind"]) and not winding):
 				e.call("trigger", "attack", String(info.get("attack_action", "")))
+				if String(info.get("attack_action", "")) == "smash" and int(st.get("attack_seq", -1)) >= 0:
+					# pięści Wołka w grunt (raport Wolek-AAA L6): huk, pył, okruchy, ślad, pył ze stropu i wstrząs — u każdego peera z kontraktu widoku
+					var at := src.global_position + Vector2((-1.0 if body.flip_h else 1.0) * EnemyFx.SMASH_REACH, 0.0)
+					EnemyFx.smash(src.get_parent(), at, -1.0 if body.flip_h else 1.0, feet_surface(at))
 		st["alive"] = alive
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
@@ -2068,6 +2073,8 @@ func _sync_enemies(delta: float) -> void:
 		e.set("lit", float(info.get("lit", 0.0)))                        # Ćma w snopie latarki świeci (enemy_moth.gd: view_extra)
 		e.set("heed", info.get("heed", Vector3.ZERO))                     # śpiący „prawie usłyszał” hałas: głowa w stronę źródła (IDLE_PLAN.md A5)
 		e.call("pose", enemy_dt, anim, body.flip_h, md, float(body.frame) + body.frame_progress, nfr, lp, float(st["vy"]), int(info["sp"]), bool(info.get("alert", false)), vx_now, float(st["gd"]))      # faza kroku z przebytej drogi, także u obserwatora sieciowego
+		if alive and bool(e.get("fx_on")):
+			_enemy_fx(e, src, body.flip_h, on_screen)
 		if dying:
 			if e.call("take_death_contact") and on_screen:
 				var feet := body.global_position + Vector2.DOWN * float(e.call("death_drop")) / Level3D.PX
@@ -2102,17 +2109,39 @@ func _corpse_space() -> EnemyRagdoll.Space:
 
 ## Oddzielny od trafienia, wyłącznie lokalny dźwięk pierwszego kontaktu z podłożem.
 func _corpse_sound(k: String, feet: Vector2) -> void:
-	var surface := "dirt"
-	if k == "leech" or Level3D.wade_at(_wade, feet) > 0.0:
-		surface = "water"
-	elif _level != null and _level.has_method("surface_at"):
-		surface = String(_level.call("surface_at", feet))
-		if surface not in ["metal", "concrete", "dirt", "water"]:
-			surface = "concrete"
+	var surface := "water" if k == "leech" else feet_surface(feet)
 	var heavy := k in ["wolek", "rzeznik", "lupacz"]
 	Audio.play_variant_at("step_" + surface, 5, feet, Audio.BUS_WORLD, -8.0 if heavy else -13.0, 0.68 if heavy else 0.86)
 	if heavy and surface != "water":
 		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, -10.0, 0.78)
+
+## Powierzchnia pod stopami (px) dla dźwięku kroku, upadku i pyłu (`enemy_fx.gd`): woda tam, gdzie postać brodzi (`Level3D.wade_at`),
+## inaczej kafel mapy sprowadzony do metal / beton / ziemia / woda (`EnemyFx.to_step_surface`).
+func feet_surface(feet: Vector2) -> String:
+	if Level3D.wade_at(_wade, feet) > 0.0:
+		return "water"
+	if _level != null and _level.has_method("surface_at"):
+		return EnemyFx.to_step_surface(String(_level.call("surface_at", feet)))
+	return "dirt"
+
+## Zdarzenia efektów modelu wroga po `pose` (enemy3d.gd `take_fx`, SPEC `steps` / `breath_fx`): krok — dźwięk zawsze (słychać go też zza kadru),
+## pył i wstrząs przez `EnemyFx.step`; para z nozdrzy tylko w kadrze.
+func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
+	var evs: Array = e.call("take_fx")
+	if evs.is_empty():
+		return
+	var parent := src.get_parent()
+	var feet := src.global_position
+	var dir := -1.0 if flip else 1.0
+	var cfg: Dictionary = (Enemy3D.SPEC.get(String(e.get("kind")), {}) as Dictionary).get("steps", {})
+	for ev in evs:
+		match String(ev.get("ev", "")):
+			"step":
+				EnemyFx.step(parent, feet, feet_surface(feet), cfg, bool(ev.get("charge", false)), dir, on_screen)
+			"breath":
+				if on_screen:
+					var m: Vector3 = e.call("mouth_world")
+					EnemyFx.breath(parent, Vector2(m.x / PX, -m.y / PX), dir, float(ev.get("k", 1.0)))
 
 ## Sylwetka Stalkera w linii drzew pod raportem po akcji (RESULTS_PLAN.md §15 pomysł 1, zasada grozy nr 3 — obecność na krawędziach,
 ## nigdy nagły skok): po udanej misji, w której Stalker się obudził, po LURK_FROM s od otwarcia raportu staje kilka metrów za płaszczyzną

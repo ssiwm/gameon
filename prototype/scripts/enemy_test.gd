@@ -101,6 +101,7 @@ func run(m: Node2D) -> void:
 	await _test_trzosek_feed()
 	await _test_listener()
 	await _test_wolek_boulder()
+	await _test_wolek_rhythm()
 	await _test_ledge_fall()
 	await _test_reed_cover()
 	await _test_moth_swarm()
@@ -634,6 +635,161 @@ func _test_listener() -> void:
 	await get_tree().physics_frame
 
 # ---------------------------------------------------------------- Głaz Wołka (ENEMY_PLAN.md F3.9)
+
+## Rytm walki Wołka (raport Wolek-AAA 2026-12-18, etap 2): równowaga zamiast chwiania od każdej kuli (L1), rozpęd i poślizg szarży (L3),
+## odrzut gracza trafionego szarżą (L2), ryk przy „zauważył cię”, którego kula nie przerywa (L4), i otrząśnięcie na końcu ogłuszenia (A5).
+## Rzeźnik bez nowych pól (`charge.accel`, `skid`, `knock`, `recover`, `poise`) działa jak dawniej.
+func _test_wolek_rhythm() -> void:
+	var Defs := load("res://scripts/enemy_defs.gd")
+	var y := -5600.0
+	var x0 := FAR_X + 13000.0
+	var strip := _floor(x0 - 300.0, x0 + 700.0, y)
+	var w := _spawn("wolek", Vector2(x0, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	w.active = true
+	w._beh.charge_cd = 99.0
+	w._beh.throw_cd = 99.0
+	w._beh.boulder_cd = 99.0
+	var cfg: Dictionary = Defs.DEFS["wolek"]["poise"]
+	var shot := func() -> Dictionary:
+		return {"amount": 8.0, "dir": Vector2.RIGHT, "pos": w.global_position, "shooter": int(player.player_id), "type": "bullet"}
+	w.take_hit(shot.call())
+	var per := maxf(8.0 - float(Defs.DEFS["wolek"]["armor"]), 8.0 * 0.4)
+	check("Wołek/równowaga: kula M-83 bez ogłuszenia go nie chwieje (stagger 0), kubełek rośnie o obrażenia po pancerzu (%.0f)" % per,
+		w._stagger == 0.0 and is_equal_approx(w._poise, per) and w._sp == 0, "stagger %.2f poise %.1f sp %d" % [w._stagger, w._poise, w._sp])
+	var breaks0: int = Enemy.stat_poise_breaks
+	var n := 1
+	while w._sp == 0 and n < 20:
+		w.take_hit(shot.call())
+		n += 1
+	check("Wołek/równowaga: seria %d kul (%.0f ≥ %.0f) → zachwianie (stan 4 na `daze`), kubełek pusty, potem spokój" % [n, per * n, float(cfg["max"])],
+		w._sp == 4 and n == ceili(float(cfg["max"]) / per) and w._poise == 0.0 and is_equal_approx(w._poise_lock, float(cfg["daze"]) + float(cfg["immune"]))
+		and Enemy.stat_poise_breaks == breaks0 + 1 and is_equal_approx(w._beh.sp_t, float(cfg["daze"])), "sp %d n %d lock %.2f" % [w._sp, n, w._poise_lock])
+	w.take_hit(shot.call())
+	check("Wołek/równowaga: w czasie spokoju kule nie napełniają kubełka", w._poise == 0.0)
+	# wyciek: po 1 s bez trafień kubełek traci `leak`
+	w._sp = 0
+	w._poise_lock = 0.0
+	w._poise = 20.0
+	await get_tree().create_timer(0.5).timeout
+	check("Wołek/równowaga: kubełek wycieka %.0f/s" % float(cfg["leak"]), w._poise < 20.0 - float(cfg["leak"]) * 0.4 and w._poise > 20.0 - float(cfg["leak"]) * 0.7, "%.1f" % w._poise)
+	# szarża: pancerz pędu — kubełek pełny, ale bez zachwiania; pierwsza kula po szarży go przelewa
+	w.hp = w._max_hp
+	w._poise = 0.0
+	w._sp = 2
+	w._beh.sp_t = 99.0
+	w._beh.sp_dir = 1.0
+	w._beh.charge_hit = true
+	for i in 8:
+		w.take_hit(shot.call())
+	check("Wołek/równowaga: w szarży kule go nie zatrzymują (stan 2, kubełek pełny)", w._sp == 2 and is_equal_approx(w._poise, float(cfg["max"])), "sp %d poise %.1f" % [w._sp, w._poise])
+	w._sp = 0
+	w.take_hit(shot.call())
+	check("Wołek/równowaga: pierwsza kula po szarży przelewa pełny kubełek", w._sp == 4)
+	# zapowiedź rzutu głazem przerwana zachwianiem: bez rzutu, krótsza przerwa
+	w._sp = 3
+	w._beh.sp_boulder = true
+	w._beh.boulder_cd = 0.0
+	w._poise_lock = 0.0
+	w._poise = float(cfg["max"]) - 1.0
+	w.take_hit(shot.call())
+	check("Wołek/równowaga: zachwianie przerywa zapowiedź rzutu (stan 4, bez głazu, przerwa)", w._sp == 4 and not w._beh.sp_boulder and w._beh.boulder_cd > 0.0, "sp %d boulder %s cd %.1f" % [w._sp, w._beh.sp_boulder, w._beh.boulder_cd])
+	# mocne ogłuszenie (strzelba, maczeta) chwieje jak dawniej
+	w._sp = 0
+	w._poise_lock = 99.0
+	w.take_hit({"amount": 8.0, "dir": Vector2.RIGHT, "pos": w.global_position, "shooter": int(player.player_id), "type": "bullet", "stun": 0.5})
+	check("Wołek/równowaga: mocne ogłuszenie (≥ %.1f s) dalej chwieje" % Enemy.WINDUP_INTERRUPT_STUN, w._stagger >= 0.6, "%.2f" % w._stagger)
+	w._stagger = 0.0
+	w._poise_lock = 0.0
+	w._poise = 0.0
+	w.hp = w._max_hp
+
+	# L3: rozpęd i poślizg
+	var full: float = float(Defs.DEFS["wolek"]["speed"]) * Difficulty.m("enemy_speed") * float(Defs.DEFS["wolek"]["charge"]["mult"])
+	w.global_position = Vector2(x0, y)
+	w.velocity = Vector2.ZERO
+	w._sp = 1
+	w._beh.sp_t = 0.0
+	w._beh.sp_dir = 1.0
+	w._beh.charge_hit = true
+	for i in 3:
+		await get_tree().physics_frame
+	check("Wołek/szarża: start z rozpędu (< 50% pełnej prędkości w pierwszych klatkach)", w._sp == 2 and absf(w.velocity.x) > 0.0 and absf(w.velocity.x) < full * 0.5, "sp %d vx %.0f / %.0f" % [w._sp, w.velocity.x, full])
+	await get_tree().create_timer(0.3).timeout
+	check("Wołek/szarża: po `charge.accel` pełna prędkość", w._sp == 2 and absf(w.velocity.x) > full * 0.97, "vx %.0f / %.0f" % [w.velocity.x, full])
+	w._beh.sp_t = 0.0
+	for i in 3:
+		await get_tree().physics_frame
+	var skid_x: float = w.global_position.x
+	check("Wołek/szarża: koniec szarży → poślizg (stan 5) z hamowaniem, nie stop w miejscu", w._sp == 5 and w.velocity.x > 0.0 and w.velocity.x < full, "sp %d vx %.0f" % [w._sp, w.velocity.x])
+	await get_tree().create_timer(0.6).timeout
+	var slid: float = w.global_position.x - skid_x
+	check("Wołek/szarża: poślizg kończy się postojem po kilkunastu px (stan 0)", w._sp == 0 and slid > 10.0 and slid < 45.0, "sp %d, %.1f px" % [w._sp, slid])
+
+	# L2: trafiony szarżą gracz odlatuje (reakcja „blast”), Wołek hamuje zamiast przebiec przez niego
+	var keep_pos: Vector2 = player.global_position
+	var keep_hp: int = player.hp
+	player.hp = 5
+	player._invuln = 0.0
+	w._beh.charge_cd = 99.0
+	w.global_position = Vector2(x0 + 200.0, y)
+	player.global_position = Vector2(x0 + 230.0, y)
+	w.velocity = Vector2.ZERO
+	w._sp = 2
+	w._beh.charge_t = 99.0
+	w._beh.sp_t = 1.0
+	w._beh.sp_dir = 1.0
+	w._beh.charge_hit = false
+	var kicked := 0.0
+	for i in 40:
+		await get_tree().physics_frame
+		kicked = maxf(kicked, float(player._kick))
+		if w._beh.charge_hit:
+			break
+	check("Wołek/szarża: trafiony gracz dostaje odrzut %.0f px/s w kierunku szarży i reakcję „blast”" % float(Defs.DEFS["wolek"]["charge"]["knock"]),
+		w._beh.charge_hit and kicked > float(Defs.DEFS["wolek"]["charge"]["knock"]) * 0.85 and player.hp < 5 and Char3D.HIT_KINDS[player.hit_kind] == "blast" and player.last_hit_source == "wolek",
+		"hit %s kick %.0f hp %d kind %s src %s" % [w._beh.charge_hit, kicked, player.hp, Char3D.HIT_KINDS[player.hit_kind], player.last_hit_source])
+	check("Wołek/szarża: po trafieniu hamuje (poślizg), a nie biegnie dalej", w._sp == 5, "sp %d" % w._sp)
+	player.global_position = keep_pos
+	player.hp = keep_hp
+	player._kick = 0.0
+	player._invuln = 0.0
+	await get_tree().create_timer(0.6).timeout
+
+	# A5: otrząśnięcie na końcu ogłuszenia
+	w._beh.sp_dir = 1.0
+	w._beh._crash()
+	var rec := float(Defs.DEFS["wolek"]["charge"]["recover"])
+	var stun := float(Defs.DEFS["wolek"]["charge"].get("crash_stun", Bruiser.CRASH_STUN))
+	check("Wołek/ogłuszenie: na początku bez otrząśnięcia", w._sp == 4 and w.visual_attack_action != "shake" and not w._beh.recover_cued)
+	await get_tree().create_timer(stun - rec + 0.1).timeout
+	check("Wołek/ogłuszenie: ostatnie %.1f s to otrząśnięcie (gest `shake`), dalej stan 4" % rec, w._sp == 4 and w.visual_attack_action == "shake" and w._beh.recover_cued, "sp %d akcja %s" % [w._sp, w.visual_attack_action])
+	await get_tree().create_timer(rec).timeout
+	check("Wołek/ogłuszenie: po otrząśnięciu wraca do walki", w._sp == 0)
+
+	# L4: ryk przy „zauważył cię” — kula go nie przerywa
+	var w2 := _spawn("wolek", Vector2(x0 + 500.0, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	w2._lead_at(w2.global_position + Vector2(-60.0, 0.0))
+	w2.wake()
+	await get_tree().physics_frame
+	check("Wołek/ryk: obudzony staje w alercie ~0,7 s z gestem `roar`", w2.ai_name() == "alert" and w2._alert > 0.5 and w2.visual_attack_action == "roar", "%s %.2f %s" % [w2.ai_name(), w2._alert, w2.visual_attack_action])
+	var left: float = w2._alert
+	w2.take_hit({"amount": 8.0, "dir": Vector2.RIGHT, "pos": w2.global_position, "shooter": int(player.player_id), "type": "bullet"})
+	check("Wołek/ryk: kula nie przerywa ryku (Trzosek przerywa)", w2._alert > 0.0 and is_equal_approx(w2._alert, left), "%.2f" % w2._alert)
+
+	# Rzeźnik: te same fazy bez nowych pól
+	var r := _spawn("rzeznik", Vector2(x0 - 200.0, y))
+	await get_tree().physics_frame
+	check("Rzeźnik: bez rozpędu, poślizgu, odrzutu, otrząśnięcia i równowagi (jak przed 1.7.892)",
+		is_equal_approx(r._beh.charge_ramp(), 1.0) and r._beh._c("skid", 0.0) == 0.0 and r._beh._c("knock", 0.0) == 0.0 and r._beh._c("recover", 0.0) == 0.0 and not Defs.DEFS["rzeznik"].has("poise"))
+	r._beh._end_charge()
+	check("Rzeźnik: koniec szarży od razu stan 0 (bez poślizgu)", r._sp == 0)
+	for node in [w, w2, r, strip]:
+		node.queue_free()
+	await get_tree().physics_frame
 
 ## Wołek bez skrzyni w pobliżu rzuca głazem (0,5 HP = ukryte „stłuczenie” gracza, dwa głazy = serce), z przerwą zależną od trudności; skrzynia obok ma pierwszeństwo.
 func _test_wolek_boulder() -> void:
@@ -3541,7 +3697,7 @@ func _test_alert() -> void:
 	var y := -5000.0
 	var strip := _floor(FAR_X + 12000.0, FAR_X + 12600.0, y)
 	var Defs := load("res://scripts/enemy_defs.gd")
-	check("alert: Trzosek ma pole `alert` ≈ 0,4 s, reszta rodzajów bez reakcji", is_equal_approx(Defs.value("trzosek", "alert"), 0.4) and Defs.value("wolek", "alert") == 0.0 and Defs.value("slepiec", "alert") == 0.0)
+	check("alert: Trzosek ma pole `alert` ≈ 0,4 s, Wołek 0,7 s z rykiem (od 1.7.892), Ślepiec bez reakcji", is_equal_approx(Defs.value("trzosek", "alert"), 0.4) and is_equal_approx(Defs.value("wolek", "alert"), 0.7) and Defs.value("slepiec", "alert") == 0.0)
 	var e := _spawn("trzosek", Vector2(FAR_X + 12100.0, y))
 	await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -3581,9 +3737,9 @@ func _test_alert() -> void:
 	e.summoned = true
 	e._begin_alert()
 	check("alert: przywołany przez bossa nie staje", e._alert == 0.0)
-	var w := _spawn("wolek", Vector2(FAR_X + 12300.0, y))
+	var w := _spawn("slepiec", Vector2(FAR_X + 12300.0, y))
 	w._begin_alert()
-	check("alert: rodzaj bez pola `alert` (Wołek) nie staje", w._alert == 0.0)
+	check("alert: rodzaj bez pola `alert` (Ślepiec) nie staje", w._alert == 0.0)
 
 	# trafienie przerywa reakcję i budzenie od trafienia jej nie daje
 	e.summoned = false

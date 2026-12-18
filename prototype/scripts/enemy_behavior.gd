@@ -80,6 +80,13 @@ func can_interrupt_windup() -> bool:
 func on_hit(_silent: bool) -> void:
 	pass
 
+## Pełna równowaga (enemy.gd `_add_poise`, pole `poise` rodzaju): zachwianie na `daze` s. Zwraca false, gdy rodzaj teraz go nie przyjmuje
+## (Wołek w szarży) — kubełek zostaje wtedy pełny. Domyślnie: długie chwianie i przerwany zwykły cios.
+func poise_break(daze: float) -> bool:
+	e._interrupt_windup()
+	e._stagger = maxf(e._stagger, daze)
+	return true
+
 ## Zachowanie dopisuje klucze do `view_info` (stan pola, rozżarzone oczy…).
 func view_extra(_d: Dictionary) -> void:
 	pass
