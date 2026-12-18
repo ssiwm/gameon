@@ -1,7 +1,11 @@
-"""Regresja U4. Nowe próby z botem i archiwum bez pól wykonawcy."""
+"""Regresja U4 i łuku spotkań Stalkera (STALKER_PLAN.md ST0.3). Nowe próby z botem, archiwum bez pól wykonawcy, czuwania i spotkania."""
 import unittest
 
-from fun_report import lure_report
+from fun_report import awake_minutes, encounters, lure_report, miss_cause, stalker_arc, stalker_episodes
+
+
+def st(t, what, **kw):
+    return {"ev": "stalker", "t": t, "what": what, **kw}
 
 
 class Lures(unittest.TestCase):
@@ -22,6 +26,44 @@ class Lures(unittest.TestCase):
     def test_unknown(self):
         self.assertIsNone(lure_report([{"events": [{"ev": "overcharge"}]}])["human_per_attempt"])
         self.assertEqual(lure_report([{"events": []}])["human_per_attempt"], 0)
+
+
+class StalkerArc(unittest.TestCase):
+    # próba: czuwanie 10–70 s z serią 4 zamachów (co 3 s) i po 30 s ciszy jednym; drugie czuwanie od 100 s do końca próby (t = 160) —
+    # mission_end.time (zegar misji bez pauz) jest krótszy od t i nie może skracać czuwania
+    ATTEMPT = {"end": {"t": 160.0, "time": 120.0}, "events": [
+        st(10.0, "awake"), st(12.0, "swing_miss"), st(15.0, "swing_hit"), st(18.0, "swing_miss"), st(21.0, "swing_miss"),
+        st(22.0, "swing_miss", bot=True), st(51.0, "swing_hit"), st(70.0, "asleep"),
+        st(100.0, "awake"), st(130.0, "swing_miss"),
+    ]}
+
+    def test_episodes(self):
+        eps = stalker_episodes(self.ATTEMPT)
+        self.assertEqual([round(e["dur"]) for e in eps], [60, 60])
+        self.assertEqual([len(e["swings"]) for e in eps], [5, 1])           # zamach w bota się nie liczy
+        self.assertAlmostEqual(awake_minutes(self.ATTEMPT), 2.0)
+
+    def test_encounters(self):
+        self.assertEqual(encounters([12.0, 15.0, 18.0, 21.0, 51.0, 130.0]), [[12.0, 15.0, 18.0, 21.0], [51.0], [130.0]])
+        self.assertEqual(encounters([0.0, 19.9, 39.8]), [[0.0, 19.9, 39.8]])
+        self.assertEqual(encounters([]), [])
+
+    def test_arc(self):
+        r = stalker_arc([self.ATTEMPT])
+        self.assertEqual(r["episodes"], 2)
+        self.assertEqual(r["swings_per_episode_max"], 5)
+        self.assertEqual(r["encounters"], 3)
+        self.assertEqual(r["swings_per_encounter_max"], 4)
+        self.assertEqual(r["encounter_gap_s_median"], 54.5)                # przerwy 21 → 51 (30 s) i 51 → 130 (79 s)
+        self.assertEqual(r["swings_per_awake_min"], 3.0)                    # 6 zamachów w ludzi na 2 minuty czuwania
+        self.assertEqual(r["miss_causes"], {"?": 4})
+
+    def test_miss_cause(self):
+        self.assertEqual(miss_cause({"what": "swing_miss"}), "?")
+        self.assertEqual(miss_cause({"react": 0.42, "v0": 0, "crouch": True}), "crouch")
+        self.assertEqual(miss_cause({"react": -1.0, "v0": 0}), "stood")
+        self.assertEqual(miss_cause({"react": 0.03, "v0": 95}), "moving")
+        self.assertEqual(miss_cause({"react": 0.3, "v0": 0}), "react")
 
 
 if __name__ == "__main__":
