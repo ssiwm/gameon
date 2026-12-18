@@ -56,6 +56,8 @@ func _start() -> void:
 	root.add_child(actor)
 	actor.set_physics_process(false)
 	actor.set_process(false)
+	# Wołek już w walce: inaczej przywołany Trzosek Kapłana budzi go „watahą” i ryk (`alert_gesture`) zajmuje numer w `attack_seq`.
+	actor.active = true
 	stalker = (load("res://scenes/stalker.tscn") as PackedScene).instantiate()
 	stalker.name = "MotionStalker"
 	root.add_child(stalker)
