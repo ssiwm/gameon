@@ -14,7 +14,8 @@ extends SceneTree
 ## Wolek-AAA A4): przepaska — pierścień 8 łańcuchów `cloth_<i>` z kapsułami ud i goleni, te same pomiary co E7. Stalker ST3
 ## (STALKER_PLAN.md ST3.5, `rig_secondary.py` LOOSE): czaszka i nasada włosów w całości na kości głowy, włosy oddzielone od ciała siatką,
 ## dwa kosmyki `lock_<i>` z przodu; w klęku (`_kneel`) mało krawędzi rozciągniętych (dawniej do 463, płachty do 0,54 H), żadnej między
-## włosami a ciałem, a włosy kładą się na ziemi (cztery człony; z trzema końce wchodziły w nią na 0,2 H).
+## włosami a ciałem, a włosy kładą się na ziemi (cztery człony; z trzema końce wchodziły w nią na 0,2 H). ST5: pod brodą nic nie idzie za
+## głową (kosmyk rozciągał się w zamachu w kreskę).
 ## Klatki jak w grze (SpringBoneSimulator3D działa przy aktualizacji szkieletu). Pozę po modyfikatorach daje tylko `skeleton_updated`,
 ## a ten przychodzi dwa razy na klatkę (drzewo klipów `advance(0)` też aktualizuje szkielet) — liczy się ostatni, czyli to, co idzie do renderu.
 ##   godot --headless --path prototype -s tools/test_enemy_springs.gd
@@ -68,6 +69,8 @@ const KNEEL_LOOK := [14, 20, 40, 78]
 const STRETCH_MAX := 110                     ## krawędzi dłuższych niż 0,12 H i 2,5 × spoczynek (przód przepaski na udach; najwięcej w opadaniu)
 const STRETCH_LEN := 0.32                    ## × H: najdłuższa taka krawędź
 const SKULL_FROM := 1.62                     ## m modelu w spoczynku: wyżej jest tylko głowa z nasadą włosów
+const CHIN := 1.42                           ## m modelu w spoczynku: niżej są już tylko pasma, klatka i barki
+const HEAD_HOLD := 0.15                      ## największa waga głowy niżej (włosy na karku przechodzą z głowy na pasmo: do 0,11)
 var _k: Node3D
 var _k_info := {}
 var _k_now := {}                             ## kość → poza po sprężynach z ostatniej klatki
@@ -299,6 +302,15 @@ func _add_kneel(z: float) -> void:
 			loose += 1
 	_check("stalker: czaszka z nasadą włosów w całości na głowie (%d z %d wierzchołków powyżej %.2f m poza nią)" % [loose, skull, SKULL_FROM],
 		skull > 500 and loose == 0)
+	# ST5: kosmyk pod brodą w połowie na głowie ciągnął w zamachu poziomą kreskę do klatki, a odłamek końca włosów wisiał na obu łydkach
+	var on_head := _weights_of(mi, sk, Enemy3D.PRE + "Head")
+	var feet := [_weights_of(mi, sk, Enemy3D.PRE + "LeftFoot"), _weights_of(mi, sk, Enemy3D.PRE + "RightFoot")]
+	var below := 0
+	var astride := 0
+	for v in on_head.size():
+		below += int(rest["pos"][v].y < CHIN and on_head[v] > HEAD_HOLD)
+		astride += int(feet[0][v] > 0.05 and feet[1][v] > 0.05)
+	_check("stalker: pod brodą (niżej niż %.2f m) nic nie idzie za głową (%d), nic nie wisi na obu stopach (%d)" % [CHIN, below, astride], below == 0 and astride == 0)
 	sk.skeleton_updated.connect(func() -> void:
 		for i in sk.get_bone_count():
 			_k_now[i] = sk.get_bone_global_pose(i))
@@ -352,6 +364,25 @@ func _check_stretch(f: int) -> void:
 	_check("stalker na kolanach %.2f s: żadnej między włosami a ciałem (%d)" % [f / 60.0, torn], torn == 0)
 	_check("stalker na kolanach %.2f s: włosy na ziemi, nie pod nią (%d z %d wierzchołków niżej niż −0,02 H)" % [f / 60.0, under, strands],
 		strands > 4000 and under <= strands / 50)
+
+## Waga kości `bone` (pełna nazwa) w każdym wierzchołku.
+func _weights_of(mi: MeshInstance3D, sk: Skeleton3D, bone: String) -> PackedFloat32Array:
+	var arr := mi.mesh.surface_get_arrays(0)
+	var bs: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var ws: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var n := (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	var per := bs.size() / n
+	var mine := {}
+	for k in mi.skin.get_bind_count():
+		var b := sk.find_bone(mi.skin.get_bind_name(k)) if mi.skin.get_bind_name(k) != &"" else mi.skin.get_bind_bone(k)
+		if b >= 0 and sk.get_bone_name(b) == bone:
+			mine[k] = true
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in bs.size():
+		if mine.has(bs[i]):
+			out[i / per] += ws[i]
+	return out
 
 ## Siatka po skinningu w układzie szkieletu: `poses` — kość → poza (puste: spoczynek); `head`, `hair` — waga głowy z włosami i samych włosów.
 func _skin_now(mi: MeshInstance3D, sk: Skeleton3D, poses: Dictionary) -> Dictionary:

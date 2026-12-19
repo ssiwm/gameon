@@ -201,10 +201,16 @@ const SPEC := {
 	# ST2 (1.7.898): `rim` — siła blasku krawędzi w mroku (VEIL_LIGHT). `steps`: krok z kontaktu stopy (`EnemyFx.tread`), nie z drogi co 26 px:
 	# `voice` głos stwora, `ground` dB odgłosu podłoża względem niego, `drag` ułamek cyklu, w którym ciągnięta prawa stopa zaczyna szurać
 	# (klip `zombie_walk`: lewa staje na początku cyklu, prawa w połowie, prawa sunie po ziemi od 0,12 do 0,27 cyklu). Głośność daje `tread`.
+	# ST5 (1.7.905): `wet` — warstwa wody na skórze (WET_*): siła, szorstkość, udział wypukłości, rozmycie normalnych w mipach. `wet_fx` (stalker_wet.gd):
+	# skąd kapie woda (`tips`: końce pasm i pazurów), kącik ust i środek poduszki stopy — kość i punkt w jej układzie, z siatki GLB.
 	"stalker": {"ao_strength": 0.6, "body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.95, 0.13, 0.7, 2.8, 0.65, 1.2],
 		"tempo_lurk": [0.42, 0.12, 0.5, 2.0, 0.8, 1.5], "plant": [1.8, 16.0, 0.35, 0.5], "gaze": [70.0, 62.0, 48.0], "duck": 10.0,
 		"wounds": {"r": 0.04, "heal": 1.3, "goo": true, "drip": [0.9, 1.8, 1.3]}, "hit_amp": 0.45, "react": true, "climbs": true,
-		"eye_light": {"range": 2.6, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.15, 0.15, 0.35]}, "rim": 0.05,
+		"eye_light": {"range": 2.6, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.15, 0.15, 0.35]}, "rim": 0.05, "wet": [1.3, 0.22, 0.8, 1.4],
+		"wet_fx": {"tips": [["hair_3_4", 0.016, 0.371, -0.008], ["hair_3_4", 0.115, 0.501, -0.136], ["hair_1_3", 0.067, 0.142, 0.025],
+			["lock_1_2", -0.002, 0.2, -0.001], ["lock_2_2", -0.025, 0.169, 0.0], ["LeftClaw1_2", 0.001, 0.071, 0.0], ["LeftClaw3_2", 0.0, 0.06, 0.0],
+			["RightClaw1_2", 0.002, 0.068, -0.002], ["RightClaw3_2", 0.002, 0.058, -0.003]],
+			"mouth": ["Head", 0.114, 0.018, 0.01], "sole": [["LeftToeBase", -0.019, 0.03, -0.021], ["RightToeBase", 0.016, 0.039, -0.023]]},
 		"steps": {"voice": "stalker_step", "db": -8.0, "pitch": 0.86, "ground": 2.0, "drag": 0.12},
 		"springs": [["hair_1_1", "hair_1_4", 20.0, 0.6, 2.0, 0.36], ["hair_2_1", "hair_2_4", 20.0, 0.6, 2.0, 0.36], ["hair_3_1", "hair_3_4", 20.0, 0.6, 2.0, 0.36],
 			["lock_1_1", "lock_1_2", 6.0, 0.4, 0.6, 0.1], ["lock_2_1", "lock_2_2", 6.0, 0.4, 0.6, 0.1]],
@@ -284,6 +290,7 @@ uniform vec4 gore = vec4(0.0);         // xyz: koniec pyska w świecie, w: promi
 //SKINFN
 //PHASEFN
 //VEILFN
+//WETFN
 //VERTEX
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -325,6 +332,7 @@ void fragment() {
 		EMISSION += vec3(1.0, 0.34, 0.07) * ember * crev * wander;
 	}
 	//FRAG
+	float shown = 1.0;                     // ile połysku wody widać (przenikanie, wyłanianie z mroku)
 	//PHASEFRAG
 	//VEILFRAG
 	if (has_normal) {
@@ -337,6 +345,7 @@ void fragment() {
 		AO_LIGHT_AFFECT = ao_light;
 		ROUGHNESS = o.g;
 		METALLIC = o.b * metallic_factor;
+		//WETFRAG
 	} else {
 		ROUGHNESS = 0.85;
 		METALLIC = metallic_factor;
@@ -389,6 +398,7 @@ void light() {
 			SPECULAR_LIGHT = _soft_add(SPECULAR_LIGHT, spec_add, 0.35, 0.45);
 		}
 	}
+	//WETLIGHT
 	//VEILLIGHT
 }
 """
@@ -513,6 +523,7 @@ const PHASE_FRAG := """
 			}
 			ALBEDO *= 1.0 - 0.8 * pk;
 			EMISSION *= 1.0 - pk;
+			shown *= 1.0 - pk;
 		}
 	}
 """
@@ -543,6 +554,7 @@ const VEIL_FRAG := """
 		float skin = smoothstep(0.0, 0.35, rv * 1.35 - vn) * smoothstep(0.15, 0.9, rv);
 		ALBEDO *= mix(0.12, 1.0, skin);
 		EMISSION *= skin;
+		shown *= smoothstep(0.2, 0.8, rv);
 		v_rim = veil_rim * smoothstep(0.2, 0.8, rv) * pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 3.0);
 	}
 """
@@ -550,6 +562,49 @@ const VEIL_FRAG := """
 ## siatki, nie z mapy normalnych (`v_rim` z fragment()): z mapą krawędzie goleni i żeber iskrzyły pojedynczymi kropkami.
 const VEIL_LIGHT := """
 	SPECULAR_LIGHT = _soft_add(SPECULAR_LIGHT, LIGHT_COLOR * (ATTENUATION * v_rim * smoothstep(-0.35, 0.45, dot(NORMAL, LIGHT)) * SPECULAR_AMOUNT), 0.35, 0.45);
+"""
+
+## Mokra skóra (SPEC `wet`, STALKER_PLAN.md ST5.1): druga, gładka warstwa odbicia nad skórą, jak clearcoat w StandardMaterial3D — własne `light()`
+## nie liczy wbudowanej. Maska z ORM.B (`tools/enemy_skin.py`: skóra tak, włosy i tkanina nie), więc `metallic_factor` takiego modelu jest 0.
+## - Woda wygładza drobne nierówności: jej normalna bierze mapę z mipu o WET_BLUR dalej i tylko w części WET_BUMP, więc odblask biegnie po żebrach
+##   i ścięgnach, a nie iskrzy na porach.
+## - `v_wet.w` to kwadrat chropowatości po poprawce na gęstość pikseli (jak `screen_space_roughness_limiter` silnika, którego warstwa wody nie
+##   dostaje): z daleka odblask mięknie zamiast migotać.
+## - W trakcie wyłaniania (`veil`) połysk pojawia się po sylwetce, razem z blikiem krawędzi; w szczelinie przenikania gaśnie.
+const WET_FN := """
+uniform float wet = 1.0;                // siła warstwy wody: 0 sucha, 1 jak prawdziwa woda
+uniform float wet_rough = 0.2;          // chropowatość tafli
+uniform float wet_bump = 0.8;           // ile mapy normalnych widać pod wodą
+uniform float wet_blur = 1.4;           // o tyle mipów rozmyta mapa normalnych
+varying vec4 v_wet;                     // xyz: normalna warstwy wody (przestrzeń kamery), w: α² po poprawce
+varying float v_coat;
+"""
+const WET_FRAG := """
+		v_coat = o.b * wet * shown;
+		{
+			vec3 gn = normalize(NORMAL);
+			vec2 wm = texture(normal_tex, UV, wet_blur).xy * 2.0 - 1.0;
+			vec3 wn = normalize(gn + (TANGENT * wm.x + BINORMAL * wm.y) * (normal_strength * wet_bump));
+			vec3 wx = dFdx(wn);
+			vec3 wy = dFdy(wn);
+			float wa = wet_rough * wet_rough;
+			v_wet = vec4(wn, min(wa * wa + min(0.5 * (dot(wx, wx) + dot(wy, wy)), 0.18), 1.0));
+		}
+"""
+const WET_LIGHT := """
+	if (v_coat > 0.001 && SPECULAR_AMOUNT > 0.0) {
+		vec3 wn = normalize(v_wet.xyz);
+		float wl = dot(wn, LIGHT);
+		if (wl > 0.0) {
+			vec3 wh = normalize(LIGHT + VIEW);
+			float wnh = max(dot(wn, wh), 0.0);
+			float wlh = max(dot(LIGHT, wh), 0.0);
+			float wd = wnh * wnh * (v_wet.w - 1.0) + 1.0;
+			float wf = 0.04 + 0.96 * pow(1.0 - wlh, 5.0);                 // woda: 4% na wprost, przy krawędzi całość
+			float ws = v_wet.w / (PI * wd * wd) * 0.25 / max(wlh * wlh, 0.1) * wf;      // GGX i widoczność Kelemena
+			SPECULAR_LIGHT = _soft_add(SPECULAR_LIGHT, LIGHT_COLOR * (ATTENUATION * wl * ws * v_coat * SPECULAR_AMOUNT), 0.35, 0.45);
+		}
+	}
 """
 
 ## Dopiski do `fragment()` modeli deformowanych (po kolorze i emisji, przed przezroczystością).
@@ -1092,6 +1147,19 @@ func mouth_world() -> Vector3:
 		var mid: Vector3 = ((_eyes[0] as Node3D).global_position + (_eyes[1] as Node3D).global_position) * 0.5
 		return mid + Vector3(fwd * 0.07, -0.07, 0.0) * _scale
 	return global_position + Vector3(fwd * 0.2, 1.0, 0.0) * _scale
+
+## Punkt skóry z SPEC `wet_fx` w świecie 3D, z bieżącej pozy: `at` — kość (bez przedrostka) i punkt w jej układzie. Osie wyniku to osie kości
+## (u palców stopy oś Y patrzy w przód stopy).
+func skin_at(at: Array) -> Transform3D:
+	var n := String(at[0])
+	if not _b.has(n):
+		_b[n] = maxi(_sk.find_bone(n), _sk.find_bone(PRE + n))
+	var xf := _sk.global_transform * _gp(_b[n])
+	return Transform3D(xf.basis, xf * Vector3(float(at[1]), float(at[2]), float(at[3])))
+
+## Na ile widać samo ciało (0..1): Stalkera zasłania mrok (`_veil_step`), pozostali są widoczni zawsze.
+func shown() -> float:
+	return _veil if _veiled else 1.0
 
 ## Migawka zapowiedzi z symulacji. Zegar modelu nie rozstrzyga trafień.
 func motion_context(info: Dictionary) -> void:
@@ -2780,6 +2848,8 @@ func _prepare_materials(veiled: bool) -> void:
 		code = code.replace("//VEILFN", VEIL_FN).replace("//VEILFRAG", VEIL_FRAG).replace("//VEILLIGHT", VEIL_LIGHT)
 	if veiled or _spec.get("phase", false):
 		code = code.replace("//SKINFN", SKIN_NOISE)
+	if _spec.has("wet"):
+		code = code.replace("//WETFN", WET_FN).replace("//WETFRAG", WET_FRAG).replace("//WETLIGHT", WET_LIGHT)
 	var shaders: Dictionary = {}
 	for i in _mesh.mesh.get_surface_count():
 		var src := _mesh.mesh.surface_get_material(i)
@@ -2803,6 +2873,12 @@ func _prepare_materials(veiled: bool) -> void:
 		sm.set_shader_parameter("eye_glow", float(_spec.get("eye_glow", 1.4)))
 		if veiled:
 			sm.set_shader_parameter("veil_rim", float(_spec.get("rim", 0.0)))
+		if _spec.has("wet"):
+			var w: Array = _spec["wet"]
+			sm.set_shader_parameter("wet", float(w[0]))
+			sm.set_shader_parameter("wet_rough", float(w[1]))
+			sm.set_shader_parameter("wet_bump", float(w[2]))
+			sm.set_shader_parameter("wet_blur", float(w[3]))
 		if bool((_spec.get("wounds", {}) as Dictionary).get("goo", false)):
 			# Stalker (ST1.1, D1 a): zamiast krwi czarna, gęsta maź — siniak tylko przyciemnia skórę, rdzeń i strużka prawie czarne
 			sm.set_shader_parameter("wound_bruise", GOO_BRUISE)
@@ -2811,7 +2887,7 @@ func _prepare_materials(veiled: bool) -> void:
 		if src is StandardMaterial3D:
 			var s := src as StandardMaterial3D
 			sm.set_shader_parameter("albedo_tex", s.albedo_texture)
-			sm.set_shader_parameter("metallic_factor", s.metallic)
+			sm.set_shader_parameter("metallic_factor", 0.0 if _spec.has("wet") else s.metallic)      # mokry model ma w ORM.B maskę wody
 			sm.set_shader_parameter("normal_strength", s.normal_scale)
 			if s.normal_texture != null:
 				sm.set_shader_parameter("normal_tex", s.normal_texture)

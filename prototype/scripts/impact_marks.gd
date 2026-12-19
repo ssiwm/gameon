@@ -13,6 +13,7 @@ const GRAZE_VARIANTS := 2
 const CLUSTER_VARIANTS := 2
 const SCORCH_VARIANTS := 2
 const POCK_VARIANTS := 3
+const WET_NAMES := ["wet_foot_0", "wet_foot_1", "wet_drag_0", "wet_drag_1"]   ## mokre ślady Stalkera (stalker_wet.gd): lewa i prawa stopa, smuga ciągniętej nogi
 const HOLE_KINDS := ["concrete", "rock", "dirt", "wood", "metal", "ice"]
 const GRAZE_KINDS := ["concrete", "rock", "metal"]
 const CLUSTER_KINDS := ["concrete", "rock", "dirt", "wood", "metal"]
@@ -162,6 +163,7 @@ static func all_names() -> PackedStringArray:
 			out.append(scorch_name(k, v))
 	for v in POCK_VARIANTS:
 		out.append("pock_%d" % v)
+	out.append_array(WET_NAMES)
 	return out
 
 # ---------------------------------------------------------------- wybuch (E2)

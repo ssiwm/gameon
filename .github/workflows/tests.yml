@@ -200,6 +200,12 @@ jobs:
           timeout 120 godot --headless --path prototype -s tools/test_enemy_springs.gd 2>&1 | tee enemy-springs.log
           grep -a "^\[ENEMY-SPRINGS\] PASS$" enemy-springs.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|ENEMY-SPRINGS\] FAIL" enemy-springs.log
+      - name: Krople, ślina i mokre ślady Stalkera (test_stalker_wet.gd)
+        run: |
+          set -o pipefail
+          timeout 120 godot --headless --path prototype -s tools/test_stalker_wet.gd 2>&1 | tee stalker-wet.log
+          grep -a "^\[STALKER-WET\] PASS$" stalker-wet.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error|STALKER-WET\] FAIL" stalker-wet.log
       - name: Pełny ragdoll zwłok — ściany, stos, pomost i krawędź (test_enemy_ragdoll.gd)
         run: |
           set -o pipefail

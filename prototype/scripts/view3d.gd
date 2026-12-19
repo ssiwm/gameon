@@ -31,6 +31,7 @@ const Vfx := preload("res://scripts/vfx.gd")
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const EnemyFx := preload("res://scripts/enemy_fx.gd")
+const StalkerWet := preload("res://scripts/stalker_wet.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
 const GaitSpeed := preload("res://scripts/gait_speed.gd")
@@ -747,6 +748,7 @@ func _tick(delta: float) -> void:
 	_sync_dig_zones()
 	_tick_dig_dust(delta)
 	_tick_dig_drips(delta)
+	_sync_damp(delta)
 	_sync_items()
 	_sync_loot_glints()
 	_sync_interact_mark(delta)
@@ -2097,6 +2099,8 @@ func _sync_enemies(delta: float) -> void:
 		e.call("pose", enemy_dt, anim, body.flip_h, md, float(body.frame) + body.frame_progress, nfr, lp, float(st["vy"]), int(info["sp"]), bool(info.get("alert", false)), vx_now, float(st["gd"]))      # faza kroku z przebytej drogi, także u obserwatora sieciowego
 		if alive and bool(e.get("fx_on")):
 			_enemy_fx(e, src, body.flip_h, on_screen)
+		if alive and on_screen and not Settings.reduce_fx and String(info["kind"]) == "stalker":
+			_damp_node().follow(e, _damp_cfg(), enemy_dt, winding)
 		if dying:
 			if e.call("take_death_contact") and on_screen:
 				var feet := body.global_position + Vector2.DOWN * float(e.call("death_drop")) / Level3D.PX
@@ -2173,17 +2177,21 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)          # galop: pod parą dłoni albo stóp (enemy3d.gd `_limb_dx`)
 				if cfg.has("voice"):                                           # Stalker (ST2.2): własny głos kroku
 					EnemyFx.tread(parent, at, feet_surface(at), cfg, bool(ev["light"]), float(ev["tread"]), dir, on_screen and float(ev["seen"]) > 0.1)
+					_damp_step(e, feet, dir, bool(ev["light"]), on_screen)
 					continue
 				EnemyFx.step(parent, at, feet_surface(at), cfg, bool(ev.get("charge", false)), dir, on_screen, bool(ev.get("hand", false)))
 			"drag":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.drag(at, feet_surface(at), cfg, float(ev["tread"]))
+				_damp_drag(e, feet, dir, on_screen)
 			"climb":                                                           # krawędź (ST2.5): stopy, pazury i lądowanie w miejscu podpory
 				var at: Vector2 = ev["at"]
 				if ev.has("air"):                                              # lico muru, przez który przechodzi (ST2.3)
 					EnemyFx.stone(parent, at, wall_surface(at, float(ev["air"])), String(ev["cue"]), float(ev["k"]), float(ev["air"]), on_screen)
 					continue
 				EnemyFx.climb(parent, at, feet_surface(at), _wood_at(at), cfg, String(ev["cue"]), float(ev["k"]), dir, on_screen and float(ev["seen"]) > 0.1)
+				if String(ev["cue"]) == "land" and on_screen and not Settings.reduce_fx:
+					_damp_node().shake(e, _damp_cfg(), 7)
 			"rend":                                                            # cios Stalkera w barykadę (ST2.6)
 				EnemyFx.rend(parent, feet + (ev["at"] as Vector2), String(ev["cue"]), bool(ev["ram"]), dir, on_screen and float(ev["seen"]) > 0.1)
 			"paw":
@@ -2193,6 +2201,86 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 				if on_screen:
 					var m: Vector3 = e.call("mouth_world")
 					EnemyFx.breath(parent, Vector2(m.x / PX, -m.y / PX), dir, float(ev.get("k", 1.0)))
+
+## Mokre detale Stalkera (STALKER_PLAN.md ST5.3, stalker_wet.gd): krople i ślina z pozy modelu, odciski stóp jako dekale jak ślady po kulach. Poza
+## kadrem szkielet stoi, więc ślad kładzie się w miejscu zmierzonym z klipu kroku: DAMP_AHEAD m przed osią ciała, DAMP_SIDE m w bok, smuga prawej
+## nogi od DAMP_TRAIL.x do .y. Gracz, który tam dojdzie, zobaczy trop.
+const DAMP_PRINTS := [20, 32, 44]            ## śladów naraz wg jakości
+const DAMP_DARK := {"dirt": 0.92, "concrete": 0.85, "metal": 0.6}  ## na ile woda przyciemnia podłoże (połysk ma pełny)
+const DAMP_DEPTH := 0.16                     ## m: grubość dekala
+const DAMP_DROP_PX := 200.0                  ## px w dół: dalej pod kroplą nikt nie szuka podłoża
+const DAMP_AHEAD := 1.55
+const DAMP_SIDE := 0.24
+const DAMP_TRAIL := Vector2(-0.85, 1.3)
+const DAMP_FOOT_M := 0.71                    ## bok odcisku (stalker_wet.gd SOLE_M × SPREAD × skala modelu)
+var _damp: Node3D
+var _damp_q := PhysicsRayQueryParameters2D.new()
+
+func _damp_cfg() -> Dictionary:
+	return (Enemy3D.SPEC["stalker"] as Dictionary)["wet_fx"]
+
+func _damp_node() -> Node3D:
+	if _damp == null or not is_instance_valid(_damp):
+		_damp_q.collision_mask = 1
+		_damp_q.hit_from_inside = true                                    # stopa w murze, przez który przenika: trafienie bez normalnej, więc bez śladu
+		_damp = StalkerWet.new()
+		_damp.name = "StalkerWet"
+		_damp.floor_at = damp_floor
+		_damp.mark = damp_mark
+		_damp.set_layer(LAYER_WORLD)
+		_world.add_child(_damp)
+	_damp.max_prints = DAMP_PRINTS[clampi(Settings.quality_idx, 0, DAMP_PRINTS.size() - 1)]
+	return _damp
+
+func _sync_damp(delta: float) -> void:
+	if _damp != null and is_instance_valid(_damp):
+		_damp.tick(delta, Settings.reduce_fx)
+
+func _damp_ray(from: Vector2, reach: float) -> Dictionary:
+	_damp_q.from = from
+	_damp_q.to = from + Vector2(0.0, reach)
+	return _level.get_world_2d().direct_space_state.intersect_ray(_damp_q) if _level != null else {}
+
+## Wysokość podłoża pod punktem świata 3D (m); −INF, gdy do DAMP_DROP_PX w dół nic nie ma.
+func damp_floor(p: Vector3) -> float:
+	var hit := _damp_ray(Vector2(p.x, -p.y) / PX, DAMP_DROP_PX)
+	return -INF if hit.is_empty() else -(hit["position"] as Vector2).y * PX
+
+## Dekal mokrego śladu na podłożu pod `at`, osią U w stronę `fwd`; `size` m wzdłuż i w poprzek. Null: za krawędzią, w murze, w cieczy.
+func damp_mark(at: Vector3, fwd: Vector3, size: Vector2, tex: String) -> Decal:
+	var texs := ImpactMarks.textures(tex)
+	var hit := _damp_ray(Vector2(at.x, -at.y) / PX - Vector2(0.0, 8.0), 18.0)
+	if texs.is_empty() or hit.is_empty():
+		return null
+	var n: Vector2 = hit["normal"]
+	var spot: Vector2 = hit["position"]
+	if n.y > -0.5 or _liquid_kind(spot) >= 0:
+		return null
+	var d := _mark(spot, n, size.y, null, DAMP_DEPTH, texs, Vector2(signf(fwd.x), 0.0), size.x / size.y)
+	var up := d.basis.y
+	var ahead := (fwd - up * fwd.dot(up)).normalized()
+	d.basis = Basis(ahead, up, ahead.cross(up))                          # `_mark` zna tylko kierunek w płaszczyźnie gry, a stopa skręca też w głąb
+	d.position.z = at.z
+	d.albedo_mix = float(DAMP_DARK.get(feet_surface(spot), 0.6))
+	return d
+
+func _damp_step(e: Node3D, feet: Vector2, dir: float, right: bool, on_screen: bool) -> void:
+	if Settings.reduce_fx:
+		return
+	if on_screen:
+		_damp_node().step(e, right)
+		return
+	var at := Level3D.px_to_m(feet) + Vector3(dir * DAMP_AHEAD, 0.0, ENEMY_Z + dir * (DAMP_SIDE if right else -DAMP_SIDE))
+	_damp_node().stamp(at, Vector3(dir, 0.0, 0.0), Vector2(DAMP_FOOT_M, DAMP_FOOT_M), "wet_foot_%d" % int(right), false)
+
+func _damp_drag(e: Node3D, feet: Vector2, dir: float, on_screen: bool) -> void:
+	if Settings.reduce_fx:
+		return
+	if on_screen:
+		_damp_node().drag(e)
+		return
+	var at := Level3D.px_to_m(feet) + Vector3(dir * (DAMP_TRAIL.x + DAMP_TRAIL.y) * 0.5, 0.0, ENEMY_Z + dir * DAMP_SIDE)
+	_damp_node().stamp(at, Vector3(dir, 0.0, 0.0), Vector2(DAMP_TRAIL.y - DAMP_TRAIL.x, DAMP_FOOT_M), "wet_drag_%d" % (randi() % 2), false)
 
 ## Sylwetka Stalkera w linii drzew pod raportem po akcji (RESULTS_PLAN.md §15 pomysł 1, zasada grozy nr 3 — obecność na krawędziach,
 ## nigdy nagły skok): po udanej misji, w której Stalker się obudził, po LURK_FROM s od otwarcia raportu staje kilka metrów za płaszczyzną
@@ -6252,6 +6340,12 @@ func _warm_destruction(mat_id: String) -> void:
 			wd.texture_emission = tx.get("emission")
 			wd.size = Vector3(0.002, 0.002, 0.002)
 			_destr_warm.add_child(wd)
+		var wet := StalkerWet.water(1)                        # krople i ślina Stalkera (STALKER_PLAN.md ST5.3)
+		wet.multimesh.set_instance_transform(0, Transform3D(tiny, Vector3.ZERO))
+		wet.multimesh.set_instance_color(0, StalkerWet.WATER)
+		wet.multimesh.visible_instance_count = 1
+		wet.layers = LAYER_WORLD
+		_destr_warm.add_child(wet)
 		return
 	var meshes := _fracture_meshes(mat_id)
 	if not meshes.is_empty():
@@ -7163,6 +7257,8 @@ func clear_marks() -> void:
 	_pellets.clear()
 	_scorches.clear()
 	_marks_dug.clear()
+	if _damp != null and is_instance_valid(_damp):
+		_damp.clear()
 
 ## Liczba śladów w scenie (testy): [po kulach, osmalenia].
 func marks_count() -> Vector2i:

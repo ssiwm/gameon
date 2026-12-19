@@ -4,6 +4,8 @@ extends SceneTree
 ## Wołek w JPEG z mapą normalnych w bezstratnym WebP (≤ 6,5 MB) i materiały z `ao_strength` / `AO_LIGHT_AFFECT`.
 ## Stare siatki Tripo (E8, `_tripo_seams`): Skoczek, Żyła i Pijawka scalone (`prep_enemy3d.py --clean`) — otwarte krawędzie ≤ 10% stanu
 ## z E0, bez oderwanych fragmentów, bliźniaki szwów UV z tą samą normalną.
+## Skóra Stalkera (STALKER_PLAN.md ST5.1–ST5.2, `_stalker_skin`, tekstury z `tools/enemy_skin.py`): mokra skóra gładka, włosy i przepaska suche
+## i ciemne, woda w materiale gry, a kanał B ORM nie jest metalem.
 ## Godot --headless --path prototype -s tools/test_enemy_surface.gd [-- --report=PLIK]
 const Enemy := preload("res://scripts/enemy3d.gd")
 ## Otwarte krawędzie: Wołek ma odtworzoną zamkniętą bryłę (`enemy_hero_mesh.py`). Rzeźnik v2 (Meshy, ANIM_QUALITY_PLAN.md A6c) to siatka
@@ -19,6 +21,10 @@ const AO_KINDS := ["wolek", "rzeznik", "kaplan", "slepiec", "podsluchacz", "stal
 const AO_FLAT := 0.97          ## średnie R mapy ORM powyżej — płaskie AO (przed E6: 0,997–1,0)
 const AO_DEEP := 0.85          ## 5. percentyl R poniżej — są wnęki
 const VEIN_ROUGH := [0.24, 0.45]
+const STALKER_ROUGH := [0.25, 0.40]        ## mediana chropowatości tekseli pod wodą (B > 0,3); do 1.7.904 cała skóra miała 0,49–0,66
+const STALKER_WET := [0.35, 0.70]          ## ich udział w obrazie
+const STALKER_DAMP := 0.10                 ## udział wierzchołków pasm i przepaski z maską wody: brzegi wysp, linia rozcięcia i wyspy, które Meshy nałożył na siebie (5,8%)
+const STALKER_DARK := 0.05                 ## 95. percentyl luminancji włosów i przepaski; do 1.7.904 było 0,115 i 0,187 (kremowa szmata w mroku)
 const WOLEK_MAX_BYTES := 6815744   ## 6,5 MB
 ## E8: otwarte krawędzie przed scaleniem (ENEMY_POLISH_PLAN.md §2, 1.7.854); odbiór −90%. Fragment — spójna składowa (po scaleniu pozycji)
 ## z prostopadłościanem otaczającym poniżej 0,1% objętości całej siatki, jak `drop_fragments` w `enemy_mesh_repair.py`.
@@ -425,8 +431,82 @@ func _ao_maps() -> void:
 		e.free()
 	report["ao"] = out
 
+## Percentyl `q` posortowanej kopii.
+static func _pct(values: PackedFloat32Array, q: float) -> float:
+	var v := values.duplicate()
+	v.sort()
+	return v[clampi(int(v.size() * q), 0, v.size() - 1)] if not v.is_empty() else NAN
+
+func _stalker_skin() -> void:
+	var glb := _glb("res://art/enemy3d/stalker.glb")
+	check("stalker GLB readable (skin)", not glb.is_empty())
+	if glb.is_empty(): return
+	var doc: Dictionary = glb[0]
+	var pbr: Dictionary = doc["materials"][0]["pbrMetallicRoughness"]
+	var orm: Image = _glb_image(glb, _tex_image(doc, int(pbr["metallicRoughnessTexture"]["index"])))[0]
+	var alb: Image = _glb_image(glb, _tex_image(doc, int(pbr["baseColorTexture"]["index"])))[0]
+	check("stalker textures decode", orm != null and alb != null)
+	if orm == null or alb == null: return
+	var rough := PackedFloat32Array()
+	var n := 0
+	for y in range(0, orm.get_height(), 8):
+		for x in range(0, orm.get_width(), 8):
+			var c := orm.get_pixel(x, y)
+			n += 1
+			if c.b > 0.3: rough.append(c.g)
+	var mid := _pct(rough, 0.5)
+	var share := float(rough.size()) / n
+	check("stalker wet skin roughness median %.3f in %s" % [mid, str(STALKER_ROUGH)], mid >= STALKER_ROUGH[0] and mid <= STALKER_ROUGH[1])
+	check("stalker wet share %.2f in %s" % [share, str(STALKER_WET)], share >= STALKER_WET[0] and share <= STALKER_WET[1])
+	# włosy i przepaska: próbki w UV wierzchołków, które w większości wiszą na łańcuchach
+	var e := Enemy.new()
+	root.add_child(e)
+	check("stalker setup (skin)", e.setup("stalker", true))
+	var mi: MeshInstance3D = e.get("_mesh")
+	var sk: Skeleton3D = e.get("_sk")
+	var arr := mi.mesh.surface_get_arrays(0)
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var per := bones.size() / uv.size()
+	var part: Array[String] = []                                   # część ciała na wiązanie: włosy, przepaska, reszta
+	for k in mi.skin.get_bind_count():
+		var bn := String(mi.skin.get_bind_name(k)) if mi.skin.get_bind_name(k) != &"" else sk.get_bone_name(mi.skin.get_bind_bone(k))
+		part.append("hair" if bn.begins_with("hair_") or bn.begins_with("lock_") else ("cloth" if bn.begins_with("cloth_") else "body"))
+	var lum := {"hair": PackedFloat32Array(), "cloth": PackedFloat32Array()}
+	var dry := {"hair": PackedFloat32Array(), "cloth": PackedFloat32Array()}
+	var under := {"hair": 0, "cloth": 0}
+	for v in uv.size():
+		var w := {"hair": 0.0, "cloth": 0.0, "body": 0.0}
+		for k in per: w[part[bones[v * per + k]]] += weights[v * per + k]
+		for key: String in lum:
+			if w[key] < 0.8: continue
+			var at := Vector2i((uv[v] * Vector2(alb.get_size())).floor()).clamp(Vector2i.ZERO, alb.get_size() - Vector2i.ONE)
+			lum[key].append(alb.get_pixelv(at).srgb_to_linear().get_luminance())
+			var c := orm.get_pixelv(at * orm.get_size() / alb.get_size())
+			dry[key].append(c.g)
+			under[key] += int(c.b > 0.3)
+	var rep := {"rough_median": snappedf(mid, 0.001), "wet_share": snappedf(share, 0.001)}
+	for key: String in lum:
+		var top := _pct(lum[key], 0.95)
+		var g := _pct(dry[key], 0.5)
+		rep[key] = {"samples": lum[key].size(), "lum_p95": snappedf(top, 0.0001), "rough_median": snappedf(g, 0.001), "wet": under[key]}
+		check("stalker %s samples" % key, lum[key].size() > 500)
+		check("stalker %s dark (p95 %.3f <= %.2f)" % [key, top, STALKER_DARK], top <= STALKER_DARK)
+		check("stalker %s stays dry (%d of %d under water)" % [key, under[key], lum[key].size()], under[key] <= lum[key].size() * STALKER_DAMP)
+	check("stalker cloth rougher than hair, hair rougher than skin", rep["cloth"]["rough_median"] > rep["hair"]["rough_median"] + 0.2 and rep["hair"]["rough_median"] > mid + 0.03)
+	var spec: Array = Enemy.SPEC["stalker"]["wet"]
+	for sm in e.get("_mats"):
+		var m := sm as ShaderMaterial
+		check("stalker water layer in the game material", is_equal_approx(float(m.get_shader_parameter("wet")), float(spec[0])) and is_equal_approx(float(m.get_shader_parameter("wet_rough")), float(spec[1])))
+		check("stalker ORM.B is the wet mask, not metal", is_zero_approx(float(m.get_shader_parameter("metallic_factor"))))
+		check("stalker shader has the water hooks filled", m.shader.code.contains("v_wet") and not m.shader.code.contains("//WET"))
+	e.free()
+	report["stalker_skin"] = rep
+
 func _run() -> void:
 	_ao_maps()
+	_stalker_skin()
 	_tripo_seams()
 	for kind in BUDGET:
 		var e := Enemy.new()

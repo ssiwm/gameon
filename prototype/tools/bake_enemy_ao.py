@@ -16,6 +16,8 @@ Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowne JPEG p
 - Wołek ma AO ze źródła (`enemy_hero_mesh.py`): tylko albedo i ORM jako JPEG 92, mapa normalnych bezstratnie w WebP (`EXT_texture_webp`,
   jak modele postaci) — JPEG daje bloki w normalnych, a PNG nie mieści pliku w 6,5 MB.
 - Żyła: chropowatość G z lustra (0,04) na mokre ciało 0,24–0,45 (zastępuje `rough_min` z E5a).
+- Stalker (STALKER_PLAN.md ST5): po wypieku AO materiał skóry od nowa — chropowatość w G, maska warstwy wody w B i ciemne albedo włosów
+  i przepaski. Liczy to `enemy_skin.py` z AO, wag kości i tekstur źródłowych `art_src/enemies_f4/stalker_base.glb`.
 - Wypisuje proponowaną siłę AO (`ao_strength` w SPEC `enemy3d.gd`): albedo z generatorów ma już część cienia we wnękach, więc AO dokłada
   tylko brakującą część ściemnienia (`_strength`).
 - Łupacz ma AO ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`, 1.7.864): bez wypieku, tylko w `--check`; Mimik nie ma własnego
@@ -43,6 +45,9 @@ AO_DIST = 0.10            ## zasięg promieni AO jako ułamek największego wymi
 JPEG_Q = 92
 ROUGH_FIX = {"vein": (0.24, 0.45)}   ## G → zakres chropowatości (min, max) z percentyli 1–99 źródła
 FLAT_R = 0.97             ## średnie R powyżej = płaskie AO (`--check`)
+SKIN_DIR = os.path.join(ROOT, "art_src", "enemies_f4")   ## źródła tekstur dla `enemy_skin.py`: `<rodzaj>_base.glb`
+## `--check` modeli z `enemy_skin.RECIPES`: zakres mediany chropowatości skóry (teksele z wodą, B > 0,3) i udziału tych tekseli w obrazie
+SKIN_OK = {"stalker": {"rough": (0.25, 0.40), "share": (0.35, 0.70)}}
 WOLEK_MAX = 6.5 * 1024 * 1024
 
 
@@ -270,6 +275,24 @@ def _strength(ao, covered, albedo):
     return min(1.0, max(0.25, s)), d_alb, ao_occ
 
 
+def _skin(kind, doc, bin_data, orm):
+    """Materiał z `enemy_skin.py`: ORM z nową chropowatością (G) i maską warstwy wody (B) oraz albedo, oba z tekstur źródłowych modelu."""
+    import numpy as np
+    import enemy_skin
+    base, base_bin = read_glb(os.path.join(SKIN_DIR, kind + "_base.glb"))
+    _mi, _name, _t, orm_i, alb_i = orm_materials(base)[0]
+
+    def source(i):
+        return np.asarray(_decode(image_bytes(base, base_bin, i)).convert("RGB")).astype(np.float32) / 255.0
+    rough, wet, alb, masks, covered = enemy_skin.paint(kind, doc, bin_data, orm[:, :, 0], source(orm_i)[:, :, 1], source(alb_i))
+    orm[:, :, 1] = _fill(rough.astype(np.float32), covered)
+    orm[:, :, 2] = _fill(wet.astype(np.float32), covered)
+    for name, m in masks.items():
+        sel = covered & (m > 0.8)
+        print("SKÓRA", kind, "%-6s %4.1f%% wysp, chropowatość %.3f" % (name, 100.0 * sel.sum() / covered.sum(), float(np.median(rough[sel]))))
+    return orm, np.stack([_fill(alb[:, :, i].astype(np.float32), covered) for i in range(3)], 2)
+
+
 def _jpeg(img):
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=JPEG_Q, optimize=True)
@@ -332,6 +355,10 @@ def bake_kind(kind, samples, force):
                 g = orm[:, :, 1]
                 g0, g1 = np.percentile(g[covered], [1, 99])
                 orm[:, :, 1] = lo + (hi - lo) * np.clip((g - g0) / max(g1 - g0, 1e-4), 0.0, 1.0)
+            if kind in SKIN_OK:
+                orm, skin_alb = _skin(kind, doc, bin_data, orm)
+                replace[doc["images"][alb_i]["bufferView"]] = _jpeg(Image.fromarray(np.round(np.clip(skin_alb, 0.0, 1.0) * 255.0).astype(np.uint8)))
+                doc["images"][alb_i]["mimeType"] = "image/jpeg"
             raw = _jpeg(Image.fromarray(np.round(orm * 255.0).astype(np.uint8)))
             replace[doc["images"][img_i]["bufferView"]] = raw
             doc["images"][img_i]["mimeType"] = "image/jpeg"
@@ -401,6 +428,13 @@ def check():
                 line += " G %.3f" % g
                 if not lo - 0.02 <= g <= hi + 0.02:
                     bad.append(line + " — chropowatość poza %.2f–%.2f" % (lo, hi))
+            if kind in SKIN_OK:
+                wet = orm[:, :, 2] > 0.3
+                g = float(np.median(orm[:, :, 1][wet])) if wet.any() else 1.0
+                line += " skóra G %.3f, pod wodą %.0f%% obrazu" % (g, 100.0 * wet.mean())
+                ok = SKIN_OK[kind]
+                if not (ok["rough"][0] <= g <= ok["rough"][1] and ok["share"][0] <= wet.mean() <= ok["share"][1]):
+                    bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             print(line)
     path = os.path.join(OUT, "wolek.glb")
     doc, bin_data = read_glb(path)

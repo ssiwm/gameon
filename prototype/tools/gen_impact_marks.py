@@ -1,6 +1,7 @@
 """Generator śladów trafień w świecie 3D (IMPACT_MARKS_PLAN.md E1–E2): dekale po kulach, rysy rykoszetów, gniazda śrutu i osmalenia wybuchów.
+Także mokre ślady stóp Stalkera (STALKER_PLAN.md ST5.3).
 
-Uruchomienie (numpy + scipy + Pillow): python prototype/tools/gen_impact_marks.py [--out=prototype/art/world3d/marks] [--preview]
+Uruchomienie (numpy + scipy + Pillow): python prototype/tools/gen_impact_marks.py [--out=prototype/art/world3d/marks] [--only=wet_] [--preview]
 Wynik (dla każdego śladu trzy pliki PNG):
   <nazwa>_albedo.png  — RGBA: kolor i krycie (alfa maskuje też normalną i ORM dekala — tak działa `Decal` w Godocie)
   <nazwa>_normal.png  — normalna z mapy wysokości (konwencja OpenGL, Y w górę)
@@ -11,6 +12,8 @@ Nazwy:
   cluster_<rodzaj>_<w>  — gniazdo śrutu (kilka dziurek): concrete, rock, dirt, wood, metal
   scorch_<rodzaj>_<w>   — osmalenie wybuchu z dziobakami odłamków: concrete, rock, dirt, metal, wood (E2)
   pock_<w>              — pojedynczy dziobak odłamka na ścianie poza pierścieniem (E2)
+  wet_foot_<w>          — mokry odcisk stopy Stalkera: 0 lewa, 1 prawa; oś U w stronę palców, obrys z podeszwy `art/enemy3d/stalker.glb`
+  wet_drag_<w>          — smuga ciągniętej stopy wzdłuż osi U
 Ślad leży w środku obrazu, poza kołem o promieniu 1 (w jednostkach obrazu) alfa = 0 — dekal można obracać.
 Wszystko deterministyczne (ziarno z nazwy): ponowne uruchomienie daje te same pliki.
 """
@@ -32,6 +35,10 @@ GRAZE_VARIANTS = 2
 CLUSTER_VARIANTS = 2
 SCORCH_VARIANTS = 2
 POCK_VARIANTS = 3
+WET_RES = 128
+WET_DRAG_VARIANTS = 2
+SOLE_M = 0.2                             # bok obrazu podeszwy w metrach modelu (stalker_wet.gd SOLE_M: ten sam bok w świecie)
+SOLE_AT = (0.086, 0.098)                 # środek obrazu: przed osią modelu i w bok od niej (poduszka stopy z palcami)
 
 HOLE_KINDS = ["concrete", "rock", "dirt", "wood", "metal", "ice"]
 GRAZE_KINDS = ["concrete", "rock", "metal"]
@@ -340,6 +347,78 @@ def pock(v):
     return pack(alb, alpha, h, np.full((n, n), 0.95, np.float32), np.zeros((n, n), np.float32), ns=2.0)
 
 
+# ---------------------------------------------------------------- mokre ślady Stalkera (STALKER_PLAN.md ST5.3)
+
+WET = (0.020, 0.021, 0.024)
+
+
+def sole(v):
+    """Podeszwa z modelu gry widziana od spodu: wysokość nad podłożem (m) w kwadracie SOLE_M; poza stopą 1. Stalker chodzi na palcach, więc
+    pięta do odcisku nie wchodzi."""
+    import bake_enemy_ao as bake
+    import enemy_skin
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "art", "enemy3d", "stalker.glb")
+    pos, _uv, tris, names, weights = enemy_skin.mesh(*bake.read_glb(path))
+    side = ["Left", "Right"][v]
+    foot = weights[:, [names.index("mixamorig:%s%s" % (side, b)) for b in ("Foot", "ToeBase")]].sum(1) > 0.5
+    tris = tris[foot[tris].all(1)]
+    tris = tris[np.argsort(-pos[tris][:, :, 1].mean(1))]                        # najniższe na końcu, czyli na wierzchu
+    at = np.array([SOLE_AT[0], SOLE_AT[1] * (-1 if v == 0 else 1)])
+    uv = (pos[:, [0, 2]] - at) / SOLE_M + 0.5                                   # U w stronę palców, V = +Z modelu
+    h, covered = enemy_skin.raster(uv, tris, pos[:, 1:2], WET_RES * 2)
+    h = np.where(covered, h[..., 0], 1.0)
+    return h.reshape(WET_RES, 2, WET_RES, 2).min(axis=(1, 3))
+
+
+def film(alpha, wet, rough):
+    """Warstwa wody na podłożu: ciemny kolor pod spodem, gładka powierzchnia, wypukły brzeg."""
+    n = WET_RES
+    alb = np.broadcast_to(np.array(WET, np.float32), (n, n, 3)).copy()
+    return pack(alb, np.clip(alpha, 0, 1), 0.5 + 0.12 * blur(wet, 1.2), rough, np.zeros((n, n), np.float32), np.ones((n, n), np.float32), ns=1.5)
+
+
+def wet_foot(v):
+    n = WET_RES
+    rng = np.random.default_rng(seed_of("wet_foot_%d" % v))
+    x, y = grid(n)
+    nz = noise(n, 5, seed_of("wet") + v * 13)
+    h = sole(v)
+    touch = blur(G.smoothstep(0.036, 0.010, h), 0.8)                            # poduszka i palce; śródstopie tylko muska podłoże
+    touch = touch * (0.72 + 0.5 * nz)
+    halo = blur((h < 0.03).astype(np.float32), 5.0) * 0.4                       # woda rozpływa się wokół stopy
+    drops = np.zeros((n, n), np.float32)
+    for _k in range(16):                                                       # kropelki strząśnięte przed palce i na boki
+        p = np.array([rng.uniform(-0.1, 0.85), rng.normal(0.0, 0.42)])
+        sz = rng.uniform(0.018, 0.045)
+        drops = np.maximum(drops, G.smoothstep(sz, sz * 0.5, np.hypot(x - p[0], y - p[1])) * 0.8)
+    wet = np.maximum(np.clip(touch, 0, 1), drops)
+    edge = np.maximum(np.abs(x), np.abs(y))
+    alpha = np.maximum(wet * 0.95, halo) * np.clip((1.0 - edge) / 0.08, 0, 1)
+    return film(alpha, wet, 0.10 + 0.25 * (1.0 - np.clip(wet, 0, 1)))
+
+
+def wet_drag(v):
+    """Prawa stopa sunie po ziemi: pięć smug palców i szersza pod poduszką; na początku mokra, na końcu się rwie."""
+    n = WET_RES
+    rng = np.random.default_rng(seed_of("wet_drag_%d" % v))
+    x, y = grid(n)
+    u = (x + 1.0) * 0.5
+    wander = (noise(n, 2, seed_of("wander") + v * 7)[:, :1].T - 0.5) * 0.12      # smuga lekko faluje wzdłuż drogi
+    torn = noise(n, 7, seed_of("torn") + v * 17)
+    wet = np.zeros((n, n), np.float32)
+    for k, z in enumerate((-0.62, -0.02, 0.22, 0.44, 0.60)):                    # rozstaw palców prawej stopy (obraz `wet_foot_1`)
+        w = rng.uniform(0.05, 0.085)
+        a, b = rng.uniform(0.0, 0.12), rng.uniform(0.72, 0.98)
+        line = np.clip(1.0 - np.abs(y - z - wander) / w, 0, 1) ** 0.7
+        span = G.smoothstep(a, a + 0.06, u) * G.smoothstep(b, b - 0.35, u)
+        wet = np.maximum(wet, line * span * np.clip(1.45 * torn + 0.35 - 0.55 * u, 0, 1))
+    pad = np.clip(1.0 - np.abs(y + 0.05 - wander) / 0.5, 0, 1) ** 0.6 * G.smoothstep(0.02, 0.1, u) * G.smoothstep(0.62, 0.12, u)
+    wet = np.maximum(wet, pad * (0.35 + 0.5 * torn))
+    edge = np.maximum(np.abs(x), np.abs(y))
+    alpha = blur(wet, 0.7) * 0.9 * np.clip((1.0 - edge) / 0.06, 0, 1)
+    return film(alpha, wet, 0.12 + 0.3 * (1.0 - np.clip(wet, 0, 1)))
+
+
 # ---------------------------------------------------------------- zapis
 
 def to8(a):
@@ -396,6 +475,10 @@ def all_marks():
             items.append(("scorch_%s_%d" % (k, v), lambda k=k, v=v: scorch(k, v)))
     for v in range(POCK_VARIANTS):
         items.append(("pock_%d" % v, lambda v=v: pock(v)))
+    for v in range(2):
+        items.append(("wet_foot_%d" % v, lambda v=v: wet_foot(v)))
+    for v in range(WET_DRAG_VARIANTS):
+        items.append(("wet_drag_%d" % v, lambda v=v: wet_drag(v)))
     return items
 
 
