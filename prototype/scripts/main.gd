@@ -2467,9 +2467,9 @@ func _stealth_test_loop(duration: float) -> void:
 	while t < duration and is_inside_tree():
 		await get_tree().create_timer(0.5).timeout
 		t += 0.5
-		if fired and slept_at < 0.0 and stalker != null and not stalker.awake:
+		if fired and slept_at < 0.0 and stalker != null and not stalker.hunting():          # od 1.7.901 najpierw odchodzi, a zasypia dopiero w ukryciu
 			slept_at = t
-			print("[TEST] stealth: stalker asleep at t=%.1fs noise=%.0f" % [t, NoiseMgr.level])
+			print("[TEST] stealth: stalker gives up at t=%.1fs noise=%.0f" % [t, NoiseMgr.level])
 		if not fired:
 			NoiseMgr.add_noise(70.0, noise_at)
 			fired = true
@@ -2478,7 +2478,7 @@ func _stealth_test_loop(duration: float) -> void:
 			var ok := NoiseMgr.use_overcharge(q_at)
 			overcharged = true
 			print("[TEST] overcharge accepted=%s charges=%d target=x=%.0f" % [str(ok), NoiseMgr.overcharge_charges, q_at.x])
-	print("[TEST] stealth result: slept=%s hp_lost=%d (PASS = zasnął i 0 HP straty)" % [
+	print("[TEST] stealth result: slept=%s hp_lost=%d (PASS = odpuścił i 0 HP straty)" % [
 		"t=%.1fs" % slept_at if slept_at >= 0.0 else "NIE", hp_start - _total_hp()])
 
 func _total_hp() -> int:

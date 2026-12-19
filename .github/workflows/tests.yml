@@ -38,7 +38,7 @@ jobs:
           ! grep -a -E "SCRIPT ERROR|Parse Error" collapse-view.log
       - name: Stalker (--stalkertest)
         run: |
-          godot --headless --path prototype -- --host --stalkertest --autoquit=150 2>&1 | tee stalkertest.log
+          godot --headless --path prototype -- --host --stalkertest --autoquit=200 2>&1 | tee stalkertest.log
           grep -a "\[STALKER-TEST\] ==== PASS" stalkertest.log
       - name: Pakiet P0–P2 z FUN_PLAN.md — ucieczka o włos, wabik, wyróżnienia, rytm Uwagi, śrut na pancerz, skrzynia mocy, cichy cel, sejf, punkt kontrolny bossa, następna misja (--funtest)
         run: |

@@ -77,6 +77,7 @@ CAPTIONS = {
     "thunder": ["[Thunder]", 1], "quake": ["[Tremor]", 3], "collapse": ["[Cave-in]", 3], "explosion": ["[Explosion]", 3], "stalker_growl": ["[Low growl]", 3], "stalker_shriek": ["[Shriek]", 3],
     "stalker_step": ["[Heavy footsteps]", 3], "stalker_whisper": ["[Low breathing]", 2],
     "stalker_climb": ["[Claws scrape the ledge]", 3], "stalker_land": ["[Something heavy lands]", 3],
+    "stalker_emerge": ["[The wall cracks from inside]", 3], "stalker_sink": ["[Something sinks into the wall]", 2], "stalker_leave": ["[Long exhale, fading away]", 2],
     "stalker_appear": ["[Something appears]", 3], "amb_far_cry": ["[Distant cry]", 2],
     "stalker_windup": ["[Sharp inhale, joints crack]", 3], "stalker_swipe": ["[Claw swipe]", 3], "stalker_hit": ["[Wet thud]", 1],
     "stalker_hiss": ["[Angry hiss]", 3], "stalker_lit": ["[Startled hiss]", 3], "stalker_bait": ["[Distorted squeal]", 3],

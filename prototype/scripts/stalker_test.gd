@@ -1,7 +1,7 @@
 extends Node
 ## Test headless Stalkera (REVIEW_PLAN.md R1): mierzy trzy zachowania, które GDD §8.5 opisuje regułami.
 ##
-##   godot --headless --path . -- --host --stalkertest --autoquit=150
+##   godot --headless --path . -- --host --stalkertest --autoquit=200
 ##
 ## 1. Ostrzał: trafienia go spowalniają, ale nie zatrzymują — przy trafieniu co 0,6 s dochodzi do strzelca i zamachuje się.
 ## 2. Teren: na zwykłym gruncie, w wodzie i w błocie biegnący gracz jest szybszy od Stalkera.
@@ -20,6 +20,10 @@ extends Node
 ##    w celu; nowy cel odwołuje ją, póki stoi na podłożu startu, a po oderwaniu dochodzi do końca; seria strzałów z przesuwającym się celem
 ##    nie trzyma go na rancie; kula w locie zatrzymuje dopiero po lądowaniu, a na podporze od razu; cios nie zaczyna się w trakcie ruchu;
 ##    zaśnięcie w powietrzu odstawia go na cel. Strażnik z punktu 8 porównuje każdą klatkę wspinaczki z torem i czasem modelu.
+## 11. Kryjówki (ST2b, stalker_lair.gd): dla wielu losowych ustawień 1–3 ludzi punkt wyjścia nigdy nie jest w kadrze ani bliżej niż 300 px,
+##    a ściana bliżej niż 120 px; pobudka w grze zaczyna się tam, a ze ściany — po ≥ 1,0 s, w których nic nie widać; w fazie niepokoju śpiący
+##    przenosi się z kadru; w odejściu ani jednej zapowiedzi obok gracza, sen dopiero poza kadrem albo w murze, a hałas zawraca go z miejsca;
+##    śpiącego nie dotykają kule. Punkty 1–10 mierzą go z `lair_on = false`: budzi się i zasypia tam, gdzie stoi.
 ##
 ## Mapa 1.3 (ma Stalkera, długi pas wody i błoto). Zwykli wrogowie i gniazda są usuwani, bot i Dyrektor grozy stoją —
 ## każdy obcy hałas zmieniłby cel Stalkera. Wynik: linie [STALKER-TEST] i kod wyjścia (0 = OK) — nadaje się do CI.
@@ -27,6 +31,7 @@ extends Node
 const Weather := preload("res://scripts/weather.gd")
 const Stalker := preload("res://scripts/stalker.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
+const Lair := preload("res://scripts/stalker_lair.gd")
 const Nav := preload("res://scripts/nav.gd")
 const Surfaces := preload("res://scripts/surfaces.gd")
 const HIT_EVERY := 0.6                ## s między trafieniami w pomiarze ostrzału (rytm spokojnego ognia z P-83)
@@ -66,6 +71,7 @@ func run(m: Node2D) -> void:
 		_finish()
 		return
 	_isolate()
+	stalker.lair_on = false
 	get_tree().physics_frame.connect(_watch_state)
 	await get_tree().create_timer(0.3).timeout
 	await _weather_hunt()
@@ -81,6 +87,7 @@ func run(m: Node2D) -> void:
 		await _measure_lit(ground)
 	await _measure_terrain(ground)
 	await _measure_edges()
+	await _measure_lairs()
 	get_tree().physics_frame.disconnect(_watch_state)
 	info("klatki wg stanu: %s" % str(_watch["hist"]))
 	check("stan zgodny z ruchem w każdej klatce (%d klatek, naruszeń %d%s)" % [int(_watch["frames"]), int(_watch["bad"]),
@@ -89,8 +96,9 @@ func run(m: Node2D) -> void:
 
 ## Para kolejnych klatek fizyki w tym samym stanie (bez ingerencji testu): zapowiedź, zatrzymanie, cofnięcie, nasłuch i sen — Stalker stoi;
 ## polowanie, barykada i czatowanie — droga najwyżej tyle, ile daje prędkość stanu; wspinaczka — miejsce dokładnie z toru krawędzi
-## (stalker_climb.gd `Plan.at`), a postęp najwyżej CLIMB_SPEED (w locie równo tyle). Do tego `winding` tylko w zapowiedzi i cel wzroku tylko
-## u obudzonego.
+## (stalker_climb.gd `Plan.at`), a postęp najwyżej CLIMB_SPEED (w locie równo tyle). Wyjście ze ściany to taki sam tor, odejście — tor albo marsz
+## tempem czatowania. Śpiący przenosi się tylko między kryjówkami, w fazie niepokoju. Do tego `winding` tylko w zapowiedzi i cel wzroku
+## tylko u obudzonego.
 func _watch_state() -> void:
 	if not is_instance_valid(stalker):
 		return
@@ -107,13 +115,13 @@ func _watch_state() -> void:
 		match s:
 			Stalker.St.HUNT, Stalker.St.SMASH:
 				limit += Stalker.HUNT_SPEED * m * dt
-			Stalker.St.LURK:
+			Stalker.St.LURK, Stalker.St.WITHDRAW:
 				limit += Stalker.LURK_SPEED * m * dt
-			Stalker.St.CLIMB:
-				limit = INF
+			Stalker.St.DORMANT:
+				limit = INF if stalker.lair_on and NoiseMgr.level >= NoiseMgr.UNEASY_THRESHOLD - 1.0 else limit
 		var d := pos.distance_to(w["pos"])
 		var why := ""
-		if s == Stalker.St.CLIMB:
+		if s in [Stalker.St.CLIMB, Stalker.St.EMERGE] or (s == Stalker.St.WITHDRAW and stalker._edge != null):
 			why = _edge_fault(pos, dt)
 		elif d > limit:
 			why = "%s: %.2f px na klatkę (limit %.2f)" % [Stalker.ST_NAMES[s], d, limit]
@@ -218,6 +226,7 @@ func _place_stalker(pos: Vector2) -> void:
 	stalker._windup_target = null
 	stalker.winding = false
 	stalker._arrived = false
+	stalker._in_wall = 0
 	stalker._drop_path()
 
 ## Budzi Stalkera hałasem w `target` (Uwaga 95: faza polowania, pełna prędkość).
@@ -642,7 +651,7 @@ func _loud() -> void:
 func _measure_edges() -> void:
 	var edges := _pick_edges()
 	var names := edges.keys().map(func(m: int) -> String: return Climb.MOVE_NAMES[m])
-	check("rodzaje ruchu po krawędziach tej mapy: %s" % ", ".join(PackedStringArray(names)), edges.size() == Climb.MOVE_NAMES.size())
+	check("rodzaje ruchu po krawędziach tej mapy: %s" % ", ".join(PackedStringArray(names)), edges.size() == Climb.EDGE_MOVES)
 	player.set_physics_process(false)
 	_place_player(Vector2(-3000, -3000))
 	# czas i koniec każdej krawędzi; potem to samo z celem przestawianym co klatkę (seria strzałów)
@@ -840,3 +849,225 @@ func _measure_edge_sleep(edges: Dictionary) -> void:
 	var ground_y: float = stalker.global_position.y
 	check("zaśnięcie w locie odstawia na cel (z %.0f px nad nim, %.1f px od celu), na rancie zostaje na podłożu (%.1f px w pionie)" % [e.to.y - mid.y,
 		air_at.distance_to(e.to), ground_y - e.from.y], mid.distance_to(e.to) > 4.0 and air_at.distance_to(e.to) < 0.01 and absf(ground_y - e.from.y) < 0.01)
+
+# ---------------------------------------------------------------- 11. kryjówki: wyjście i odejście (ST2b)
+
+class Human extends Node2D:
+	var is_bot := false
+	var dead := false
+
+const LAIR_CASES := 240                ## losowych ustawień ludzi na mapie
+const LAIR_WAKES := 10                 ## pobudek w grze
+
+func _measure_lairs() -> void:
+	player.set_physics_process(false)
+	player.hp = 6
+	player._invuln = 1000.0                          # liczą się zapowiedzi, nie ciosy
+	_sleep()
+	stalker.lair_on = true
+	await _frames(0.1)
+	await _lair_choice()
+	await _lair_wakes()
+	await _lair_wall()
+	await _lair_uneasy()
+	await _lair_leave()
+	_sleep()
+	stalker.lair_on = false
+	player._invuln = 0.0
+	player.set_physics_process(true)
+	await _frames(0.1)
+
+## Węzły, do których Stalker dochodzi z legowiska: tam stawiamy ludzi.
+func _lair_spots() -> Array:
+	var nav: Nav = level.nav
+	return Lair.flood(nav, [nav.nearest_id(stalker._home)], INF).keys()
+
+## Wybór bez gry: 1–3 ludzi w losowych miejscach, śpiący w losowym miejscu (albo w ścianie). Reguły uczciwości i czas wyboru.
+func _lair_choice() -> void:
+	var nav: Nav = level.nav
+	var spots := _lair_spots()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var hows := {}
+	var bad: Array[String] = []
+	var near := INF
+	var wall_near := INF
+	var slow := 0.0
+	var exits := {}
+	for i in LAIR_CASES:
+		var team: Array = []
+		var at: Vector2 = nav.get_point_position(spots[rng.randi() % spots.size()])
+		for k in 1 + i % 3:
+			var h := Human.new()
+			h.global_position = at if k == 0 else nav.get_point_position(nav.get_closest_point(at + Vector2(rng.randf_range(-260.0, 260.0), 0.0)))
+			team.append(h)
+		var here: Vector2 = nav.get_point_position(spots[rng.randi() % spots.size()])
+		var s := Lair.scene(level, team, at)
+		var in_wall := Lair.wall_side(s, here) if i % 4 == 0 else 0
+		var t0 := Time.get_ticks_usec()
+		var w := Lair.wake(s, here, in_wall, stalker._home, -1.0 if i % 2 == 0 else 1.0)
+		slow = maxf(slow, float(Time.get_ticks_usec() - t0) / 1000.0)
+		var how := String(w["how"])
+		hows[how] = int(hows.get(how, 0)) + 1
+		var d := s.near(w["at"])
+		if how == "wall":
+			wall_near = minf(wall_near, d)
+			if d < Lair.WALL_R or not Lair.wall_ok(s, w["at"], int(w["wall"])):
+				bad.append("%s %s: %.0f px" % [how, w["at"], d])
+		elif how != "dark":
+			near = minf(near, d)
+			if d < Lair.CLEAR_R or s.seen(w["at"]) or int(w["wall"]) != 0:
+				bad.append("%s %s: %.0f px, w kadrze %s" % [how, w["at"], d, s.seen(w["at"])])
+		var e := Lair.exit(s, at)                            # odchodzi sprzed samego gracza
+		var out := String(e.get("how", "none"))
+		exits[out] = int(exits.get(out, 0)) + 1
+		if (out == "away" and s.seen(e["at"])) or (out == "wall" and not Lair.wall_ok(s, e["at"], int(e["wall"]))):
+			bad.append("wyjście %s %s" % [out, e["at"]])
+		for h: Human in team:
+			h.free()
+	check("kryjówka przy %d ustawieniach ludzi: %s, najbliżej %.0f px (ściana %.0f px), najdłuższy wybór %.1f ms; odejścia %s%s" % [LAIR_CASES, str(hows), near,
+		wall_near, slow, str(exits), (", błędy: " + "; ".join(bad.slice(0, 3))) if not bad.is_empty() else ""],
+		bad.is_empty() and not hows.has("dark") and not exits.has("none") and near >= Lair.CLEAR_R)
+
+## Pobudka w grze: w pierwszej klatce jest poza kadrem, daleko, i poluje na hałas przy graczu.
+func _lair_wakes() -> void:
+	var nav: Nav = level.nav
+	var spots := _lair_spots()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var bad: Array[String] = []
+	var near := INF
+	var walls := 0
+	for i in LAIR_WAKES:
+		_sleep()
+		_place_player(nav.get_point_position(spots[rng.randi() % spots.size()]))
+		_place_stalker(player.global_position + Vector2(40.0, 0.0))                       # śpi obok gracza: do 1.7.899 wstawał w kadrze
+		await _frames(0.05)
+		_wake(player.global_position)
+		await _until(func() -> bool: return stalker.awake, 0.2)
+		var at: Vector2 = stalker.global_position
+		var wall: bool = stalker._edge != null and stalker._edge.walled()
+		walls += int(wall)
+		near = minf(near, at.distance_to(player.global_position))
+		var ok: bool = stalker.hunting() and (at.distance_to(player.global_position) >= Lair.WALL_R if wall
+			else at.distance_to(player.global_position) >= Lair.CLEAR_R and not Lair.frame(player.global_position, level).has_point(at))
+		if not ok:
+			bad.append("gracz %s, on %s" % [player.global_position, at])
+	check("pobudka obok gracza, %d razy: wychodzi poza kadrem (najbliżej %.0f px, ze ściany %d)%s" % [LAIR_WAKES, near, walls,
+		(", błędy: " + "; ".join(bad.slice(0, 3))) if not bad.is_empty() else ""], bad.is_empty())
+
+## Ściana przy podłodze, do której dochodzi, z miejscem dla gracza 130–260 px od niej na tym samym poziomie: {at, wall, player}.
+func _lair_wall_site() -> Dictionary:
+	var nav: Nav = level.nav
+	var s := Lair.scene(level, [], stalker._home)
+	for id: int in _lair_spots():
+		var at := nav.get_point_position(id)
+		var side := Lair.wall_side(s, at)
+		if side == 0 or not Lair.wall_room(s, id, side):
+			continue
+		for px: float in [200.0, 160.0, 240.0]:
+			var p := at - Vector2(px * float(side), 0.0)
+			if nav.get_point_position(nav.get_closest_point(p)).distance_to(p) < 9.0 and not nav.find_path(at, p).is_empty():
+				return {"at": at, "wall": side, "player": p}
+	return {}
+
+## Wyjście ze ściany na oczach gracza: OUT_WARN s bez ciała i oczu, potem wychodzi i staje przed ścianą; kula w trakcie działa po wyjściu.
+func _lair_wall() -> void:
+	var site := _lair_wall_site()
+	check("mapa ma ścianę do wyjścia przy graczu", not site.is_empty())
+	if site.is_empty():
+		return
+	_sleep()
+	_place_player(site["player"])
+	_place_stalker(site["at"])
+	stalker._in_wall = site["wall"]
+	await _frames(0.05)
+	_wake(player.global_position)
+	await _until(func() -> bool: return stalker.st == Stalker.St.EMERGE, 0.2)
+	var st := {"t": 0.0, "seen": -1.0, "eyes": -1.0, "hit": false, "stop": 0}
+	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	var out := await _until(func() -> bool: return stalker.st != Stalker.St.EMERGE, Climb.OUT_T + 0.5, func() -> void:
+		_loud()
+		st["t"] = float(st["t"]) + dt
+		if float(st["seen"]) < 0.0 and float(stalker._reveal()) > 0.0:
+			st["seen"] = st["t"]
+		if float(st["eyes"]) < 0.0 and float(stalker.view_info()["eye_a"]) > 0.0:
+			st["eyes"] = st["t"]
+		if not bool(st["hit"]) and float(st["t"]) > 1.6:
+			st["hit"] = true
+			stalker.take_hit({"amount": 11.0, "pos": stalker.global_position + Vector2(0, -30), "dir": Vector2.LEFT, "w": 2, "shooter": 1}))
+	var at: Vector2 = stalker.global_position
+	check("wyjście ze ściany %.0f px od gracza: widać go po %.2f s, oczy po %.2f s, trwa %.2f s z kulą w trakcie, staje %.1f px od miejsca, potem %s" % [
+		(site["at"] as Vector2).distance_to(player.global_position), float(st["seen"]), float(st["eyes"]), float(st["t"]), at.distance_to(site["at"]), Stalker.ST_NAMES[stalker.st]],
+		out and float(st["seen"]) >= 1.0 and float(st["eyes"]) >= 1.0 and absf(float(st["t"]) - Climb.OUT_T) <= 0.05 and at.distance_to(site["at"]) < 1.0 \
+		and stalker.st == Stalker.St.STAGGER)
+	_sleep()
+	await _frames(0.1)
+
+## Uwaga 45 (szept): śpiący w kadrze gracza przenosi się tam, skąd wyjdzie, i dalej śpi. Kule i wybuchy przez niego przechodzą.
+func _lair_uneasy() -> void:
+	_sleep()
+	_place_stalker(player.global_position + Vector2(40.0, 0.0))
+	await _frames(0.05)
+	var shape := stalker.get_node("CollisionShape2D") as CollisionShape2D
+	var res: Dictionary = stalker.take_hit({"amount": 11.0, "pos": stalker.global_position, "dir": Vector2.LEFT, "w": 2, "shooter": 1})
+	check("śpiącego nie dotykają kule: wynik %s, kształt wyłączony %s" % [str(res), shape.disabled], res.is_empty() and shape.disabled)
+	var from: Vector2 = stalker.global_position
+	NoiseMgr.add_noise(45.0, player.global_position)
+	await _frames(Stalker.LAIR_EVERY + 0.2, func(_t: float, _dt: float) -> void: NoiseMgr.level = 45.0)
+	var s := Lair.scene(level, [player], player.global_position)
+	var ok: bool = not stalker.awake and (s.hidden(stalker.global_position) or (int(stalker._in_wall) != 0 and s.near(stalker.global_position) >= Lair.WALL_R))
+	check("faza niepokoju: śpiący %.0f px od gracza przenosi się %.0f px od niego, dalej śpi" % [from.distance_to(player.global_position),
+		stalker.global_position.distance_to(player.global_position)], ok)
+	_sleep()
+	await _frames(0.1)
+
+## Odejście: gracz przykleja się do niego przez 2 s (żadnej zapowiedzi), potem zostaje. Stalker zasypia poza kadrem albo w ścianie. Drugi raz:
+## po sekundzie odejścia hałas zawraca go z miejsca.
+func _lair_leave() -> void:
+	var site := _lair_wall_site()
+	if site.is_empty():
+		return
+	for k in 3:                                                    # 0: daleko od ściany, 1: przy ścianie, 2: zawrócony
+		_sleep()
+		await _frames(0.05)
+		var side := float(site["wall"])
+		var at: Vector2 = (site["at"] as Vector2) - Vector2(side * (30.0 if k == 1 else 190.0), 0.0)
+		var nav: Nav = level.nav
+		at = nav.get_point_position(nav.get_closest_point(at))
+		_place_player(at + Vector2(side * -12.0, 0.0))
+		stalker.lair_on = false
+		_place_stalker(at)
+		_wake(at)
+		await _frames(0.1)
+		stalker.lair_on = true
+		_placed += 1
+		stalker._windup = 0.0
+		stalker.winding = false
+		NoiseMgr.level = 25.0
+		var st := {"t": 0.0, "wind": 0, "hunt": 0, "how": "", "last": Stalker.St.HUNT, "edge": false}
+		var dt := 1.0 / float(Engine.physics_ticks_per_second)
+		var each := func() -> void:
+			if stalker.awake:
+				st["t"] = float(st["t"]) + dt
+				st["wind"] = int(st["wind"]) + int(stalker.winding)
+				st["hunt"] = int(st["hunt"]) + int(float(st["t"]) > 0.05 and (stalker.hunting() or NoiseMgr.hunting()))
+				st["edge"] = bool(st["edge"]) or (stalker._edge != null and stalker._edge.walled())
+				if float(st["t"]) < 2.0 and k < 2 and not bool(st["edge"]):
+					_place_player(stalker.global_position + Vector2(side * -10.0, 0.0))
+		if k == 2:
+			await _until(func() -> bool: return float(st["t"]) >= 1.0, 2.0, each)
+			var from: Vector2 = stalker.global_position
+			var was: bool = stalker.leaving
+			NoiseMgr.add_noise(60.0, player.global_position)
+			await _frames(0.05)
+			check("hałas zawraca odchodzącego: odchodził %s, poluje %s (%s), %.1f px od miejsca, zapowiedzi w odejściu %d" % [was, stalker.hunting(),
+				Stalker.ST_NAMES[stalker.st], stalker.global_position.distance_to(from), int(st["wind"])],
+				was and stalker.hunting() and stalker.st == Stalker.St.HUNT and stalker.global_position.distance_to(from) < 8.0 and int(st["wind"]) == 0)
+			continue
+		var slept := await _until(func() -> bool: return not stalker.awake, Stalker.LEAVE_MAX + 1.0, each)
+		var view := Lair.frame(player.global_position, level)
+		var gone: bool = int(stalker._in_wall) != 0 or not view.has_point(stalker.global_position)
+		check("odejście %s: zasypia po %.1f s %s, zapowiedzi %d, „poluje” %d klatek" % ["sprzed ściany" if k == 1 else "ze środka korytarza", float(st["t"]),
+			"w ścianie" if int(stalker._in_wall) != 0 else ("poza kadrem" if gone else "W KADRZE"), int(st["wind"]), int(st["hunt"])],
+			slept and gone and int(st["wind"]) == 0 and int(st["hunt"]) == 0 and float(st["t"]) > Stalker.HESITATION and float(st["t"]) < Stalker.LEAVE_MAX)

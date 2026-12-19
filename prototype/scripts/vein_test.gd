@@ -194,8 +194,13 @@ func _stalker_hold() -> void:
 	stalker.awake = true                          # obudzony wcześniej (np. przed wejściem do hali)
 	stalker.global_position = level.vein_entry(0) + Vector2(-200, 0)
 	await _ticks(3)
-	check("obudzony wcześniej wraca do legowiska (%.0f px od niego)" % stalker.global_position.distance_to(stalker._home),
-		not bool(stalker.awake) and stalker.global_position.distance_to(stalker._home) < 2.0)
+	check("obudzony wcześniej od razu przestaje polować", not NoiseMgr.hunting())
+	var t := 0.0
+	while bool(stalker.awake) and t < stalker.LEAVE_HOLD + 1.0:            # w kadrze hali odchodzi, zamiast zniknąć (STALKER_PLAN.md ST2.4)
+		await get_tree().physics_frame
+		t += 1.0 / float(Engine.physics_ticks_per_second)
+	check("obudzony wcześniej wraca do legowiska (%.0f px od niego) po %.1f s" % [stalker.global_position.distance_to(stalker._home), t],
+		not bool(stalker.awake) and stalker.global_position.distance_to(stalker._home) < 2.0 and t <= stalker.LEAVE_HOLD + 0.2)
 	NoiseMgr.level = lvl0
 
 # ---------------------------------------------------------------- E2: ruch

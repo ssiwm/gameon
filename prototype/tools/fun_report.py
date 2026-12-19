@@ -100,14 +100,14 @@ def keep(a, args):
 
 
 def awake_minutes(a):
-    """Minuty obudzonego Stalkera w próbie (zdarzenia stalker awake / asleep, koniec próby zamyka przedział)."""
+    """Minuty polowania Stalkera w próbie (zdarzenia stalker AWAKE_START / AWAKE_END, koniec próby zamyka przedział)."""
     total, since = 0.0, None
     for e in a["events"]:
         if e.get("ev") != "stalker":
             continue
-        if e.get("what") in ("awake", "pass_in") and since is None:
+        if e.get("what") in AWAKE_START and since is None:
             since = float(e.get("t", 0))
-        elif e.get("what") in ("asleep", "pass_out", "hold") and since is not None:
+        elif e.get("what") in AWAKE_END and since is not None:
             total += float(e.get("t", 0)) - since
             since = None
     if since is not None:
@@ -122,8 +122,8 @@ def end_t(a, default=0.0):
 
 
 ENCOUNTER_GAP = 20.0                                      # s: zamachy w ludzi bliżej siebie to jedno spotkanie (STALKER_PLAN.md ST0.3)
-AWAKE_START = ("awake", "pass_in")
-AWAKE_END = ("asleep", "pass_out", "hold")
+AWAKE_START = ("awake", "pass_in", "return")               # return: hałas zawrócił go z odejścia (od 1.7.901)
+AWAKE_END = ("withdraw", "asleep", "pass_out", "hold")     # withdraw: od 1.7.901 najpierw odchodzi i już nie poluje, potem zasypia
 
 
 def stalker_episodes(a):
