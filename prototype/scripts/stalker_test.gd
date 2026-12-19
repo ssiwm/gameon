@@ -1,7 +1,7 @@
 extends Node
 ## Test headless Stalkera (REVIEW_PLAN.md R1): mierzy trzy zachowania, które GDD §8.5 opisuje regułami.
 ##
-##   godot --headless --path . -- --host --stalkertest --autoquit=60
+##   godot --headless --path . -- --host --stalkertest --autoquit=150
 ##
 ## 1. Ostrzał: trafienia go spowalniają, ale nie zatrzymują — przy trafieniu co 0,6 s dochodzi do strzelca i zamachuje się.
 ## 2. Teren: na zwykłym gruncie, w wodzie i w błocie biegnący gracz jest szybszy od Stalkera.
@@ -16,12 +16,19 @@ extends Node
 ##    `bait_seq` z każdym przerwaniem, `lit_seq` raz na oświetlenie (miganie snopem w LIT_GAP s się nie liczy).
 ## 9. Kontrakt widoku pod ogniem (ST1): kula zwraca materiał mazi (`Arsenal.Mat.GOO`), `view_info` ma `hit_seq` / `hit_at` / `hit_from`
 ##    i `slow` (bit 9 `state_bits`) — spowolnienie trwa HIT_SLOW_TIME s po ostatniej kuli, potem znika z kontraktu i z bitów.
+## 10. Krawędzie grafu (ST2c, stalker_climb.gd): po jednej każdego rodzaju ruchu z tej mapy — czas równy długości / 60 px/s i koniec dokładnie
+##    w celu; nowy cel odwołuje ją, póki stoi na podłożu startu, a po oderwaniu dochodzi do końca; seria strzałów z przesuwającym się celem
+##    nie trzyma go na rancie; kula w locie zatrzymuje dopiero po lądowaniu, a na podporze od razu; cios nie zaczyna się w trakcie ruchu;
+##    zaśnięcie w powietrzu odstawia go na cel. Strażnik z punktu 8 porównuje każdą klatkę wspinaczki z torem i czasem modelu.
 ##
 ## Mapa 1.3 (ma Stalkera, długi pas wody i błoto). Zwykli wrogowie i gniazda są usuwani, bot i Dyrektor grozy stoją —
 ## każdy obcy hałas zmieniłby cel Stalkera. Wynik: linie [STALKER-TEST] i kod wyjścia (0 = OK) — nadaje się do CI.
 
 const Weather := preload("res://scripts/weather.gd")
 const Stalker := preload("res://scripts/stalker.gd")
+const Climb := preload("res://scripts/stalker_climb.gd")
+const Nav := preload("res://scripts/nav.gd")
+const Surfaces := preload("res://scripts/surfaces.gd")
 const HIT_EVERY := 0.6                ## s między trafieniami w pomiarze ostrzału (rytm spokojnego ognia z P-83)
 const HIT_NOISE := 0.5                ## Uwaga jednego takiego strzału (zimna lufa P-83)
 const FIRE_TIME := 12.0
@@ -37,7 +44,7 @@ var total := 0
 ## Monitor stanu (ST0): próbka na początku każdej klatki fizyki (przed ruchem testu i Stalkera). `_placed` rośnie, gdy test sam przestawia
 ## Stalkera (teleport, sen) — wtedy para klatek nie jest porównywana.
 var _placed := 0
-var _watch := {"st": -1, "pos": Vector2.ZERO, "placed": -1, "bait": -1, "frames": 0, "bad": 0, "first": "", "hist": {}}
+var _watch := {"st": -1, "pos": Vector2.ZERO, "placed": -1, "bait": -1, "edge_n": -1, "edge_u": 0.0, "frames": 0, "bad": 0, "first": "", "hist": {}}
 
 func check(label: String, ok: bool) -> void:
 	total += 1
@@ -73,6 +80,7 @@ func run(m: Node2D) -> void:
 		await _measure_bot_dodge(ground)
 		await _measure_lit(ground)
 	await _measure_terrain(ground)
+	await _measure_edges()
 	get_tree().physics_frame.disconnect(_watch_state)
 	info("klatki wg stanu: %s" % str(_watch["hist"]))
 	check("stan zgodny z ruchem w każdej klatce (%d klatek, naruszeń %d%s)" % [int(_watch["frames"]), int(_watch["bad"]),
@@ -80,8 +88,9 @@ func run(m: Node2D) -> void:
 	_finish()
 
 ## Para kolejnych klatek fizyki w tym samym stanie (bez ingerencji testu): zapowiedź, zatrzymanie, cofnięcie, nasłuch i sen — Stalker stoi;
-## polowanie, barykada, czatowanie i wspinaczka — droga najwyżej tyle, ile daje prędkość stanu. Do tego `winding` tylko w zapowiedzi i cel
-## wzroku tylko u obudzonego.
+## polowanie, barykada i czatowanie — droga najwyżej tyle, ile daje prędkość stanu; wspinaczka — miejsce dokładnie z toru krawędzi
+## (stalker_climb.gd `Plan.at`), a postęp najwyżej CLIMB_SPEED (w locie równo tyle). Do tego `winding` tylko w zapowiedzi i cel wzroku tylko
+## u obudzonego.
 func _watch_state() -> void:
 	if not is_instance_valid(stalker):
 		return
@@ -101,10 +110,12 @@ func _watch_state() -> void:
 			Stalker.St.LURK:
 				limit += Stalker.LURK_SPEED * m * dt
 			Stalker.St.CLIMB:
-				limit += Stalker.CLIMB_SPEED * dt
+				limit = INF
 		var d := pos.distance_to(w["pos"])
 		var why := ""
-		if d > limit:
+		if s == Stalker.St.CLIMB:
+			why = _edge_fault(pos, dt)
+		elif d > limit:
 			why = "%s: %.2f px na klatkę (limit %.2f)" % [Stalker.ST_NAMES[s], d, limit]
 		elif (s == Stalker.St.WINDUP) != bool(stalker.winding):
 			why = "%s przy winding = %s" % [Stalker.ST_NAMES[s], stalker.winding]
@@ -118,6 +129,24 @@ func _watch_state() -> void:
 	w["pos"] = pos
 	w["placed"] = _placed
 	w["bait"] = int(stalker.bait_seq)
+	w["edge_n"] = int(stalker._edge_n) if stalker._edge != null else -1
+	w["edge_u"] = float(stalker._edge_u)
+
+## Klatka wspinaczki niezgodna z modelem krawędzi: miejsce poza torem, postęp za szybki albo (w locie) inny niż CLIMB_SPEED. "" = zgodna.
+func _edge_fault(pos: Vector2, dt: float) -> String:
+	var e: Climb.Plan = stalker._edge
+	if e == null:
+		return "climb bez krawędzi"
+	var u: float = stalker._edge_u
+	if pos.distance_to(e.at(u)) > 0.01:
+		return "climb (%s): %.2f px poza torem" % [Climb.MOVE_NAMES[e.move], pos.distance_to(e.at(u))]
+	if int(_watch["edge_n"]) != int(stalker._edge_n):
+		return ""
+	var u0: float = _watch["edge_u"]
+	var v := (u - u0) * e.px / dt
+	if v > Stalker.CLIMB_SPEED + 0.1 or (e.flying(u0) and v < Stalker.CLIMB_SPEED - 0.1):
+		return "climb (%s): postęp %.1f px/s%s" % [Climb.MOVE_NAMES[e.move], v, " w locie" if e.flying(u0) else ""]
+	return ""
 
 func _finish() -> void:
 	print("[STALKER-TEST] ==== %s (%d/%d) ====" % ["PASS" if failed == 0 else "FAIL", total - failed, total])
@@ -189,7 +218,7 @@ func _place_stalker(pos: Vector2) -> void:
 	stalker._windup_target = null
 	stalker.winding = false
 	stalker._arrived = false
-	stalker._path_goal = Vector2.INF
+	stalker._drop_path()
 
 ## Budzi Stalkera hałasem w `target` (Uwaga 95: faza polowania, pełna prędkość).
 func _weather_hunt() -> void:
@@ -551,3 +580,263 @@ func _measure_bot_dodge(ground: Dictionary) -> void:
 	player.hp = player.max_hp()
 	_sleep()
 	await _frames(0.2)
+
+# ---------------------------------------------------------------- 10. krawędzie grafu (ST2c)
+
+## Po jednej krawędzi na rodzaj ruchu (`Climb.Move` → `Plan`): rozmiar najczęstszy na tej mapie, droga z jej początku prowadzi prosto nią,
+## a pod stopami nie ma wody ani błota (czas krawędzi liczy się wtedy przy pełnej prędkości wspinaczki).
+func _pick_edges() -> Dictionary:
+	var nav: AStar2D = level.nav
+	var groups := {}
+	for id in nav.get_point_ids():
+		var from := nav.get_point_position(id)
+		for nb in nav.get_point_connections(id):
+			var kind: int = nav.edge_kind(id, nb)
+			if kind == Nav.Edge.WALK:
+				continue
+			var to := nav.get_point_position(nb)
+			var bits := Climb.scan(kind, from, to, Callable(level, "cell_shape"))
+			var key := Vector4i(Climb.move_of(kind, from, to, bits), roundi(absf(to.x - from.x)), roundi(from.y - to.y), bits)
+			if not groups.has(key):
+				groups[key] = []
+			(groups[key] as Array).append([kind, from, to, bits])
+	var keys := groups.keys()
+	keys.sort_custom(func(x: Vector4i, y: Vector4i) -> bool: return (groups[x] as Array).size() > (groups[y] as Array).size())
+	var out := {}
+	for key: Vector4i in keys:
+		if out.has(key.x):
+			continue
+		for e: Array in groups[key]:
+			var path: Array = nav.find_path(e[1], e[2])
+			if path.size() != 2 or int(path[1].kind) != int(e[0]) or (path[1].pos as Vector2).distance_to(e[2]) > 0.5 \
+					or float(Surfaces.of(level.surface_at(e[1]))["speed"]) < 1.0 or float(Surfaces.of(level.surface_at(e[2]))["speed"]) < 1.0:
+				continue
+			out[key.x] = Climb.plan(e[0], e[1], e[2], e[3])
+			break
+	return out
+
+## Czeka klatki fizyki, aż `cond` będzie prawdą (najwyżej `limit` s); `each` co klatkę.
+func _until(cond: Callable, limit: float, each := Callable()) -> bool:
+	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	var t := 0.0
+	while t < limit and is_inside_tree():
+		if bool(cond.call()):
+			return true
+		if each.is_valid():
+			each.call()
+		await get_tree().physics_frame
+		t += dt
+	return bool(cond.call())
+
+## Stalker na początku krawędzi, obudzony hałasem na jej końcu; wraca, gdy krawędź się zaczęła.
+func _on_edge(e: Climb.Plan) -> bool:
+	_sleep()
+	await _frames(0.05)
+	_place_stalker(e.from)
+	_wake(e.to)
+	return await _until(func() -> bool: return stalker._edge != null, 0.3)
+
+func _loud() -> void:
+	NoiseMgr.level = 95.0
+
+func _measure_edges() -> void:
+	var edges := _pick_edges()
+	var names := edges.keys().map(func(m: int) -> String: return Climb.MOVE_NAMES[m])
+	check("rodzaje ruchu po krawędziach tej mapy: %s" % ", ".join(PackedStringArray(names)), edges.size() == Climb.MOVE_NAMES.size())
+	player.set_physics_process(false)
+	_place_player(Vector2(-3000, -3000))
+	# czas i koniec każdej krawędzi; potem to samo z celem przestawianym co klatkę (seria strzałów)
+	for mv: int in edges:
+		var e: Climb.Plan = edges[mv]
+		var want := int(round(e.sec * Engine.physics_ticks_per_second))
+		var took := [0, 0]
+		var ended := [Vector2.INF, Vector2.INF]
+		for pass_i in 2:
+			if not await _on_edge(e):
+				continue
+			var n: int = stalker._edge_n
+			var st := {"frames": 1, "flip": false}
+			var each := func() -> void:
+				_loud()
+				st["frames"] = int(st["frames"]) + 1
+				if pass_i == 1:
+					st["flip"] = not bool(st["flip"])
+					NoiseMgr.add_noise(HIT_NOISE, e.to + Vector2(3.0 if bool(st["flip"]) else -3.0, 0.0))
+			await _until(func() -> bool: return stalker._edge == null or int(stalker._edge_n) != n, e.sec + 1.0, each)
+			took[pass_i] = int(st["frames"])
+			ended[pass_i] = stalker.global_position
+		check("krawędź %s (%.0f px w bok, %.0f w górę): %d klatek z %d, pod ostrzałem %d; koniec %.1f / %.1f px od celu" % [Climb.MOVE_NAMES[mv],
+			absf(e.to.x - e.from.x), e.from.y - e.to.y, int(took[0]), want, int(took[1]), (ended[0] as Vector2).distance_to(e.to), (ended[1] as Vector2).distance_to(e.to)],
+			absi(int(took[0]) - want) <= 1 and absi(int(took[1]) - want) <= 1 and (ended[0] as Vector2).distance_to(e.to) < 0.01 \
+			and (ended[1] as Vector2).distance_to(e.to) < 0.01)
+	await _measure_edge_cancel(edges)
+	await _measure_edge_hits(edges)
+	await _measure_edge_swing(edges)
+	await _measure_edge_sleep(edges)
+	_measure_edge_view(edges)
+	player.set_physics_process(true)
+	_sleep()
+	await _frames(0.2)
+
+## Nowy cel za plecami: przed oderwaniem krawędź przepada i Stalker zostaje na swoim podłożu, po oderwaniu dochodzi najpierw do jej końca.
+func _measure_edge_cancel(edges: Dictionary) -> void:
+	for mv: int in [Climb.Move.MANTLE, Climb.Move.LOWER]:
+		var e: Climb.Plan = edges.get(mv)
+		if e == null:
+			continue
+		var back := _walk_neighbour(e)
+		if back == Vector2.INF:
+			info("krawędź %s: brak miejsca za plecami do odwołania" % Climb.MOVE_NAMES[mv])
+			continue
+		await _on_edge(e)
+		await _frames(0.05)
+		var early: bool = stalker._edge != null and not stalker._edge.committed(stalker._edge_u)
+		NoiseMgr.add_noise(HIT_NOISE, back)
+		var off := [0.0]
+		await _frames(0.4, func(_t: float, _dt: float) -> void:
+			_loud()
+			off[0] = maxf(off[0], absf(stalker.global_position.y - e.from.y)))
+		var dropped: bool = stalker._edge == null and stalker.global_position.distance_to(back) < 1.0
+		await _on_edge(e)
+		var n: int = stalker._edge_n
+		await _until(func() -> bool: return stalker._edge == null or stalker._edge.committed(stalker._edge_u), 2.0, _loud)
+		NoiseMgr.add_noise(HIT_NOISE, back)
+		var last := [Vector2.INF]
+		await _until(func() -> bool: return stalker._edge == null or int(stalker._edge_n) != n, e.sec + 1.0, func() -> void: _loud())
+		last[0] = stalker.global_position
+		check("krawędź %s: nowy cel przed oderwaniem odwołuje ją (wcześnie %s, przepadła %s, w pionie %.1f px), po oderwaniu dochodzi do końca (%.1f px od celu)" % [
+			Climb.MOVE_NAMES[mv], early, dropped, float(off[0]), (last[0] as Vector2).distance_to(e.to)],
+			early and dropped and float(off[0]) < 0.5 and (last[0] as Vector2).distance_to(e.to) < 0.01)
+
+## Klient na złym łączu (bez czekania, zegar liczony w pętli): co dziesiąta paczka ginie, część spóźnia się o 0,12 s, a znacznik czasu ma
+## rozrzut ±8 ms. Postęp krawędzi nie może się cofnąć, krawędź pokazana do końca nie może wrócić, a obraz ma iść za serwerem.
+func _measure_edge_view(edges: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	var runs := 0
+	var back := 0.0
+	var again := 0
+	var missed := 0
+	var lag := 0.0
+	for mv: int in edges:
+		var e: Climb.Plan = edges[mv]
+		for k in 12:
+			runs += 1
+			stalker._edge_n += 1
+			stalker._edge_buf = []
+			stalker._edge_show(0.0)
+			var inbox: Array = []
+			var send := -0.3
+			var entries := 0
+			var last: Climb.Plan = null
+			var u := 0.0
+			for f in range(-18, int((e.sec + 0.5) * 60.0)):
+				var now := f / 60.0
+				if now >= send:
+					send += 0.05
+					stalker._edge = e if now >= 0.0 and now < e.sec else null
+					stalker._edge_u = clampf(now / e.sec, 0.0, 1.0)
+					if rng.randf() > 0.1:
+						inbox.append([now + 0.02 + (0.12 if rng.randf() < 0.15 else rng.randf() * 0.03), now + rng.randf_range(-0.008, 0.008), stalker.edge_pack()])
+				while not inbox.is_empty() and float(inbox[0][0]) <= now:
+					var got: Array = inbox.pop_front()
+					stalker._edge_note(got[1], got[2])
+				stalker._edge_show(now - 0.1)
+				if stalker._edge_shown != null:
+					if stalker._edge_shown != last:
+						entries += 1
+					elif stalker._edge_shown_u < u:
+						back = maxf(back, (u - stalker._edge_shown_u) * e.sec)
+					u = stalker._edge_shown_u
+					lag = maxf(lag, absf(u * e.sec - (now - 0.1)))
+				last = stalker._edge_shown
+			again += maxi(entries - 1, 0)
+			missed += 1 if entries == 0 else 0
+	stalker._edge = null
+	stalker._edge_u = 0.0
+	stalker._edge_buf = []
+	stalker._edge_show(NAN)
+	check("krawędzie u klienta na złym łączu: %d przejść, cofnięcie %.3f s, powrotów po końcu %d, niepokazanych %d, najdalej od serwera %.2f s" % [runs, back, again, missed, lag],
+		back == 0.0 and again == 0 and missed == 0 and lag <= 0.15)
+
+## Sąsiedni kafel na poziomie startu, po stronie przeciwnej do ruchu.
+func _walk_neighbour(e: Climb.Plan) -> Vector2:
+	var nav: AStar2D = level.nav
+	for side: float in [-e.dir, e.dir]:
+		var at := e.from + Vector2(side * Climb.TILE, 0.0)
+		var path: Array = nav.find_path(e.from, at)
+		if path.size() == 2 and int(path[1].kind) == Nav.Edge.WALK and (path[1].pos as Vector2).distance_to(at) < 0.5:
+			return at
+	return Vector2.INF
+
+## Kula w locie: leci dalej tą samą drogą, zatrzymuje się dopiero po lądowaniu. Kula, gdy trzyma się krawędzi: zastyga w miejscu od razu.
+func _measure_edge_hits(edges: Dictionary) -> void:
+	for mv: int in [Climb.Move.LEAP, Climb.Move.LOWER, Climb.Move.MANTLE]:
+		var e: Climb.Plan = edges.get(mv)
+		if e == null:
+			continue
+		var air := is_finite(e.fly.x)
+		await _on_edge(e)
+		if air:
+			await _until(func() -> bool: return stalker._edge == null or stalker._edge.flying(stalker._edge_u), 3.0, _loud)
+		else:
+			await _until(func() -> bool: return stalker._edge == null or stalker._edge.time(stalker._edge_u) > 0.45, 3.0, _loud)
+		var started: bool = stalker._edge != null
+		stalker.take_hit({"amount": 11.0, "pos": stalker.global_position + Vector2(0, -30), "dir": Vector2.LEFT, "w": 2, "shooter": 1})
+		var st := {"frames": 0, "early": 0, "u0": -1.0, "u1": -1.0, "wait": 0}
+		await _until(func() -> bool: return stalker.st == Stalker.St.STAGGER, 1.5, func() -> void:
+			_loud()
+			st["wait"] = int(st["wait"]) + 1
+			if stalker.st == Stalker.St.STAGGER and stalker._edge != null and stalker._edge.flying(stalker._edge_u):
+				st["early"] = int(st["early"]) + 1)
+		st["u0"] = float(stalker._edge_u)
+		var at: Vector2 = stalker.global_position
+		var landed: bool = not air or float(stalker._edge.time(stalker._edge_u)) >= e.fly.y - 0.001
+		await _frames(Stalker.HIT_STAGGER - 0.1, func(_t: float, _dt: float) -> void: _loud())
+		var still: bool = stalker.st == Stalker.St.STAGGER and stalker.global_position.distance_to(at) < 0.01
+		await _until(func() -> bool: return stalker._edge == null, 3.0, _loud)
+		check("kula %s (%s): zatrzymanie po %d klatkach, %s, stoi w miejscu %s, potem kończy %.1f px od celu" % ["w locie" if air else "na rękach", Climb.MOVE_NAMES[mv],
+			int(st["wait"]), "po lądowaniu" if landed else "w powietrzu", still, stalker.global_position.distance_to(e.to)],
+			started and landed and int(st["early"]) == 0 and still and (air or int(st["wait"]) <= 2) and stalker.global_position.distance_to(e.to) < 0.01)
+		await _frames(0.05)
+
+## Gracz stoi u celu krawędzi: przez cały właściwy ruch Stalker nie zaczyna ciosu, zaczyna dopiero na podłożu.
+func _measure_edge_swing(edges: Dictionary) -> void:
+	var e: Climb.Plan = edges.get(Climb.Move.THROUGH)
+	if e == null:
+		return
+	_place_player(e.to)
+	player.hp = player.max_hp()
+	await _on_edge(e)
+	var st := {"acting": 0, "bad": 0}
+	var began := await _until(func() -> bool: return stalker.winding and (stalker._edge == null or not stalker._edge.acting(stalker._edge_u)), e.sec + 1.5, func() -> void:
+		_loud()
+		if stalker._edge != null and stalker._edge.acting(stalker._edge_u):
+			st["acting"] = int(st["acting"]) + 1
+			if stalker.winding:
+				st["bad"] = int(st["bad"]) + 1)
+	check("gracz u celu krawędzi: zapowiedzi w trakcie ruchu %d (%d klatek), po staniu na podłożu zaczyna cios %s, %.1f px od celu" % [
+		int(st["bad"]), int(st["acting"]), began, stalker.global_position.distance_to(e.to)],
+		int(st["bad"]) == 0 and int(st["acting"]) > 20 and began and stalker.global_position.distance_to(e.to) < 1.0)
+	_sleep()
+	_place_player(Vector2(-3000, -3000))
+	await _frames(0.1)
+
+## Zaśnięcie (Uwaga spadła, restart, hala Żyły) w powietrzu: stoi u celu krawędzi, a nie w locie; przed oderwaniem zostaje, gdzie stał.
+func _measure_edge_sleep(edges: Dictionary) -> void:
+	var e: Climb.Plan = edges.get(Climb.Move.LEAP)
+	if e == null:
+		return
+	await _on_edge(e)
+	await _until(func() -> bool: return stalker._edge == null or stalker._edge.flying(stalker._edge_u), 3.0, _loud)
+	var mid: Vector2 = stalker.global_position
+	_sleep()
+	await _frames(0.05)
+	var air_at: Vector2 = stalker.global_position
+	await _on_edge(e)
+	await _frames(0.05)
+	_sleep()
+	await _frames(0.05)
+	var ground_y: float = stalker.global_position.y
+	check("zaśnięcie w locie odstawia na cel (z %.0f px nad nim, %.1f px od celu), na rancie zostaje na podłożu (%.1f px w pionie)" % [e.to.y - mid.y,
+		air_at.distance_to(e.to), ground_y - e.from.y], mid.distance_to(e.to) > 4.0 and air_at.distance_to(e.to) < 0.01 and absf(ground_y - e.from.y) < 0.01)

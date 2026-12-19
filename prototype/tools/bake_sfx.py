@@ -128,6 +128,7 @@ def build_stalker() -> None:
         finalize("amb_far_cry_%d" % (i + 1), x, lufs=-26.0, fade_out_ms=400)
     _stalker_events()
     _stalker_drag()
+    _stalker_climb()
     bake_hybrid.stalker()                                   # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
 
 
@@ -142,6 +143,40 @@ def _stalker_drag() -> None:
         wet = d.sweep(d.colored(n, r, 1.1), "bp", d.glide_exp(760, 240, n, .10), 2.6) * d.env_pts(n, [(0, 0), (.06, 1), (.3, 0)])
         x = d.saturate(d.mix([(rub, 1.0), (wet, .6, .02)], n), 1.4)
         finalize("stalker_drag_%d" % (i + 1), d.filt(x, "hp", 60.0, order=2), lufs=-23.0, fade_out_ms=40)
+
+
+def _stalker_climb() -> None:
+    """Pazury na krawędzi (beton i drewno) oraz lądowanie (ST2.5, enemy_fx.gd `climb`): kilka stuknięć jedno po drugim, zgrzyt i ciężar
+    ciała pod spodem; na drewnie głucho i z trzaskiem włókien. Lądowanie: dwa stąpnięcia tuż po sobie, niskie uderzenie i okruchy."""
+    for wood in (False, True):
+        for i in range(2 if wood else 3):
+            r = Rng((0xD100 if wood else 0xD000) + i * 1487)
+            n = ms(380)
+            t = np.arange(n) / SR
+            parts = []
+            for j in range(4):                                             # cztery palce trafiają w krawędź w ciągu ok. 60 ms
+                f = vary(r, 1500 if wood else 2700, .2)
+                parts.append((tick(r, f, 2.2, 18, .0035) + .6 * tick(r, f * .41, 1.8, 18, .007), .9 - .12 * j, .004 + .016 * j + .006 * r.bipolar(1.0)))
+            lo, hi = (380, 1500) if wood else (900, 3000)
+            grit = d.sweep(d.colored(n, r, .7), "bp", d.glide_exp(vary(r, hi, .1), lo, n, .13), 1.5)
+            grit = grit * (0.6 + 0.4 * np.sin(TAU * (38.0 + 7.0 * i) * t + 3.0 * np.sin(TAU * 5.0 * t))) * d.env_pts(n, [(0, 0), (.05, .2), (.10, 1), (.2, .6), (.38, 0)])
+            parts += [(grit, .55, 0.0), (thump(.14, 150 if wood else 130, 62, .03, .035), .34 if wood else .2, .01)]
+            if wood:
+                parts.append((ring(r, [212, 347, 518], [.07, .05, .04], dur=.2) * .5, 1.0, .006))
+                parts += [(tick(r, vary(r, 900, .3), 1.6, 12, .003), .4, t0) for t0 in (.11, .17 + .02 * i)]      # trzask włókien
+            x = d.saturate(d.mix(parts, n), 1.5)
+            finalize("stalker_climb_%s%d" % ("wood_" if wood else "", i + 1), d.filt(x, "hp", 55.0, order=2), lufs=-21.0, fade_out_ms=50)
+    for i in range(2):
+        r = Rng(0xD200 + i * 2203)
+        n = ms(620)
+        body = thump(.30, 104 - 8 * i, 38, .045, .085)
+        feet = [(d.sweep(d.colored(ms(190), r, .8), "bp", d.glide_exp(vary(r, 1400, .1), 210, ms(190), .05), 1.2) * d.env_perc(ms(190), .002, .055), g, t0)
+                for g, t0 in ((3.4, 0.0), (2.6, .055 + .012 * i))]
+        wet = d.sweep(d.colored(ms(260), r, 1.2), "bp", d.glide_exp(640, 170, ms(260), .1), 2.8) * d.env_pts(ms(260), [(0, 0), (.02, 1), (.26, 0)])
+        dust = d.filt(d.white(n, r), "bp", 2600.0, 0.8) * d.env_pts(n, [(0, 0), (.04, .5), (.12, 1), (.62, 0)])
+        crumbs = [(tick(r, vary(r, 3100, .35), 2.0, 10, .002), .22 * (1.0 - .12 * j), .12 + .055 * j + .02 * r.bipolar(1.0)) for j in range(6)]
+        x = d.saturate(d.mix([(body, .7), (wet, 1.3, .02), (dust, .16)] + feet + crumbs, n), 1.8)
+        finalize("stalker_land_%d" % (i + 1), d.filt(x, "hp", 28.0, order=2), lufs=-16.0, fade_out_ms=80)
 
 
 def _stalker_events() -> None:

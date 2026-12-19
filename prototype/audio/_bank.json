@@ -1171,6 +1171,26 @@
   "sfx/stalker/stalker_bait_2",
   0
  ],
+ "stalker_climb_1": [
+  "sfx/stalker/stalker_climb_1",
+  0
+ ],
+ "stalker_climb_2": [
+  "sfx/stalker/stalker_climb_2",
+  0
+ ],
+ "stalker_climb_3": [
+  "sfx/stalker/stalker_climb_3",
+  0
+ ],
+ "stalker_climb_wood_1": [
+  "sfx/stalker/stalker_climb_wood_1",
+  0
+ ],
+ "stalker_climb_wood_2": [
+  "sfx/stalker/stalker_climb_wood_2",
+  0
+ ],
  "stalker_drag_1": [
   "sfx/stalker/stalker_drag_1",
   0
@@ -1205,6 +1225,14 @@
  ],
  "stalker_hit_3": [
   "sfx/stalker/stalker_hit_3",
+  0
+ ],
+ "stalker_land_1": [
+  "sfx/stalker/stalker_land_1",
+  0
+ ],
+ "stalker_land_2": [
+  "sfx/stalker/stalker_land_2",
   0
  ],
  "stalker_lit_1": [

@@ -9,6 +9,10 @@ extends SceneTree
 ##   climb   — hałas na pomoście 20–90 px nad podłogą blisko gracza: wspinaczka, skoki i zeskoki po krawędziach nawigacji
 ##   bait    — jak hunt, w połowie pierwszej zapowiedzi Q (wabik) na drugim końcu pasa: przerwany cios, zwrot ku wabikowi
 ##   smash   — tylko 1.2 (`--mission=z1_m2`): trzy deski w otworze Opening1 na jedynej drodze do gracza — dojście, ciosy, przejście
+##   ram     — mapa z zamkniętymi drzwiami metalowymi (1.2, 1.3): taranuje je barkiem (ST2.6). Gracz stoi za drzwiami, więc słyszy i widzi
+##             tylko pył; z `--key` stoi po stronie Stalkera, żeby było widać pozę
+##   edges   — po kolei wszystkie ruchy po krawędziach nawigacji, które są na mapie (ST2.5, stalker_climb.gd `Move`), gracz stoi z boku;
+##             nie na 1.1, gdzie Stalker jest przechodzący i hałas budzi go tylko poza kadrem
 ##   lowceil — lita skała 44–54 px nad stopami (ST4.1): Stalker idzie pod nią do gracza stojącego 2 kafle za niskim miejscem
 ##   grate   — pomost albo krata niżej niż 54 px nad stopami: przenikanie (enemy3d.gd `phase`) w drodze do gracza
 ## `--key` dokłada lampę przeglądową przy modelu (kształt i materiał w ciemności), `--every=N` zapisuje JPG okna co N klatek (domyślnie 3).
@@ -18,7 +22,10 @@ extends SceneTree
 ##   godot --fixed-fps 60 --resolution 1920x1080 --path prototype --script tools/shot_stalker.gd -- --host --nobot --nohud --mission=z1_m3 --out=C:/tmp/st --case=hunt [--key]
 
 const Level3D := preload("res://scripts/level3d.gd")
-const DUR := {"hunt": 660, "dodge": 600, "fire": 480, "light": 600, "wake": 420, "climb": 420, "bait": 540, "smash": 720, "lowceil": 600, "grate": 600}
+const Climb := preload("res://scripts/stalker_climb.gd")
+const Nav := preload("res://scripts/nav.gd")
+const DUR := {"hunt": 660, "dodge": 600, "fire": 480, "light": 600, "wake": 420, "climb": 420, "bait": 540, "smash": 720, "ram": 900, "edges": 2100,
+	"lowceil": 600, "grate": 600}
 const DIST := {"hunt": 280.0, "dodge": 280.0, "fire": 240.0, "light": 115.0, "wake": 45.0, "climb": 150.0, "bait": 280.0}
 const SETUP_FROM := 300                 ## klatki na wczytanie misji
 const SETUP_UNTIL := 900                ## bez gracza, poziomu albo Stalkera do tej klatki — błąd
@@ -50,6 +57,9 @@ var _was_wind := false
 var _was_awake := false
 var _was_st := -1
 var _seqs := Vector4i.ZERO
+var _edges: Array = []                  ## `edges`: [Plan, skąd podchodzi, gdzie stoi gracz]
+var _edge_i := -1
+var _edge_t := 0
 var _hp_seen := -1                     ## zdrowie gracza w tej klatce przed odnowieniem (dziennik `hp`, zdarzenie `hurt`)
 var _hp_last := -1
 var _done := false                      ## Audio.quit_game opróżnia miks przez kilka klatek — w tym czasie nic już nie rób
@@ -202,6 +212,27 @@ func _setup() -> bool:
 			_s0 = feet + Vector2(-160, 0)
 			_p0 = feet + Vector2(80, 0)
 			_why = "Opening1 %s, deski %d" % [feet, int(_lvl.boards_of("Opening1"))]
+		"ram":
+			var door: Node2D = null
+			for b in get_nodes_in_group("breakables"):
+				if String((b as Node).get("mat_id")) == "door_metal" and float((b as Node).get("hp")) > 0.0:
+					door = b
+					break
+			if door == null:
+				_why = "brak zamkniętych drzwi metalowych na tej mapie"
+				return false
+			_s0 = door.global_position + Vector2(-70, 0)
+			_p0 = door.global_position + Vector2(-125 if _key else 50, 0)
+			_s.set_meta("ram", door)
+			_why = "%s w %s" % [door.name, door.global_position]
+		"edges":
+			_find_edges()
+			if _edges.is_empty():
+				_why = "brak krawędzi na tej mapie"
+				return false
+			_p0 = _edges[0][2]
+			_s0 = _edges[0][1]
+			_why = ", ".join(PackedStringArray(_edges.map(func(e: Array) -> String: return "%s %s" % [Climb.MOVE_NAMES[(e[0] as Climb.Plan).move], (e[0] as Climb.Plan).from])))
 		"lowceil", "grate":
 			if not _find_low(_case):
 				return false
@@ -245,7 +276,55 @@ func _place_stalker(pos: Vector2) -> void:
 	_s._windup_target = null
 	_s.winding = false
 	_s._arrived = false
-	_s._path_goal = Vector2.INF
+	_s._drop_path()
+
+## Najczęstsza krawędź każdego ruchu (`Climb.Move`) z miejscem podejścia (węzeł marszu za plecami) i punktem dla gracza z boku: węzeł
+## 30–75 px od środka krawędzi, poza jej torem — stamtąd ciało jest odsłonięte, a kamera stoi w miejscu.
+func _find_edges() -> void:
+	var nav: AStar2D = _lvl.nav
+	var groups := {}
+	for id in nav.get_point_ids():
+		var from := nav.get_point_position(id)
+		for nb in nav.get_point_connections(id):
+			var kind: int = nav.call("edge_kind", id, nb)
+			if kind == Nav.Edge.WALK:
+				continue
+			var to := nav.get_point_position(nb)
+			var bits := Climb.scan(kind, from, to, Callable(_lvl, "cell_shape"))
+			var key := Vector3i(Climb.move_of(kind, from, to, bits), roundi(absf(to.x - from.x)), roundi(from.y - to.y))
+			if not groups.has(key):
+				groups[key] = []
+			(groups[key] as Array).append([kind, from, to, bits, id])
+	var keys := groups.keys()
+	keys.sort_custom(func(x: Vector3i, y: Vector3i) -> bool: return (groups[x] as Array).size() > (groups[y] as Array).size())
+	var found := {}
+	for key: Vector3i in keys:
+		if found.has(key.x):
+			continue
+		for e: Array in groups[key]:
+			var plan := Climb.plan(e[0], e[1], e[2], e[3])
+			var start := Vector2.INF
+			for nb in nav.get_point_connections(int(e[4])):
+				var q := nav.get_point_position(nb)
+				if int(nav.call("edge_kind", int(e[4]), nb)) == Nav.Edge.WALK and (q.x - (e[1] as Vector2).x) * plan.dir < -1.0:
+					start = q
+			var mid := ((e[1] as Vector2) + (e[2] as Vector2)) * 0.5
+			var stand := Vector2.INF
+			for pid in nav.get_point_ids():
+				var q := nav.get_point_position(pid)
+				var d := q.distance_to(mid)
+				if d < 30.0 or d > 75.0 or absf(q.x - (e[1] as Vector2).x) < 14.0 or absf(q.x - (e[2] as Vector2).x) < 14.0:
+					continue
+				if stand == Vector2.INF or d < stand.distance_to(mid):
+					stand = q
+			var path: Array = nav.call("find_path", e[1], e[2])
+			if start == Vector2.INF or stand == Vector2.INF or path.size() != 2:
+				continue
+			found[key.x] = [plan, start, stand]
+			break
+	for mv in Climb.MOVE_NAMES.size():
+		if found.has(mv):
+			_edges.append(found[mv])
 
 # ---------------------------------------------------------------- scenariusz
 
@@ -260,6 +339,18 @@ func _step(t: int) -> void:
 			if t == 10:
 				_wake(_p0, 90.0)
 				_ev.append("wake")
+		"ram":
+			if t == 10:
+				_wake((_s.get_meta("ram") as Node2D).global_position + Vector2(50, 0), 90.0)
+				_ev.append("wake")
+			if t == 12:
+				_s._smash = _s.get_meta("ram")                  # także gdy obok jest inna droga: pokaz samego taranowania
+				_s._smash_side = -1.0
+				_s._smash_for = _s.target_pos
+				_s._smash_cd = float(_s.SMASH_FIRST)
+				_s.smash_move = int(_s.Smash.RAM)
+		"edges":
+			_step_edges()
 		"dodge":
 			if t == 10:
 				_wake(_p0, 90.0)
@@ -324,6 +415,30 @@ func _step(t: int) -> void:
 	_was_st = st
 	_was_wind = _s.winding
 	_was_awake = _s.awake
+
+## `edges`: gracz i uśpiony Stalker na miejscach, 24 klatki na kamerę, hałas na końcu krawędzi; 30 klatek po niej następna.
+func _step_edges() -> void:
+	_s._attack_timer = 5.0                                          # sam ruch, bez ciosów w gracza
+	_edge_t += 1
+	var over := _edge_i < 0 or _edge_t > 330 or (_edge_t > 40 and _s._edge == null and _s.global_position.distance_to((_edges[_edge_i][0] as Climb.Plan).to) < 6.0)
+	if over and _edge_i + 1 < _edges.size():
+		if _edge_i >= 0 and _edge_t < 330 and not _s.has_meta("rest"):
+			_s.set_meta("rest", _edge_t + 30)
+			return
+		if _s.has_meta("rest") and _edge_t < int(_s.get_meta("rest")):
+			return
+		_s.remove_meta("rest")
+		_edge_i += 1
+		_edge_t = 0
+		_nm.level = 0.0
+		_noise = -1.0
+		_s.awake = false
+		_place_stalker(_edges[_edge_i][1])
+		_p.global_position = _edges[_edge_i][2]
+		_p.velocity = Vector2.ZERO
+	if _edge_t == 24:
+		_wake((_edges[_edge_i][0] as Climb.Plan).to, 90.0)
+		_ev.append("edge_" + String(Climb.MOVE_NAMES[(_edges[_edge_i][0] as Climb.Plan).move]))
 
 func _process(_d: float) -> bool:
 	if _done:
@@ -411,7 +526,7 @@ func _key_step() -> void:
 		_key_light.light_color = Color(1.0, 0.93, 0.84)
 		_key_light.light_energy = 2.2
 		_key_light.omni_range = 7.0
-		_key_light.shadow_enabled = true
+		_key_light.shadow_enabled = not _case in ["smash", "ram"]        # przy drzwiach i w korytarzu mur zasłoniłby mu lampę
 		e.get_parent().add_child(_key_light)
 	_key_light.global_position = e.global_position + Vector3(-1.6, 2.2, 2.4)
 

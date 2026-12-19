@@ -13,6 +13,7 @@ const BODY_YAW := -22.0                      ## °: tułów zwrócony ku kamerze
 const CharClips := preload("res://scripts/char_clips.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
+const Climb := preload("res://scripts/stalker_climb.gd")
 const IdleLife := preload("res://scripts/idle_life.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
@@ -189,7 +190,7 @@ const SPEC := {
 	# `voice` głos stwora, `ground` dB odgłosu podłoża względem niego, `drag` ułamek cyklu, w którym ciągnięta prawa stopa zaczyna szurać
 	# (klip `zombie_walk`: lewa staje na początku cyklu, prawa w połowie, prawa sunie po ziemi od 0,12 do 0,27 cyklu). Głośność daje `tread`.
 	"stalker": {"ao_strength": 0.6, "body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
-		"wounds": {"r": 0.04, "heal": 1.3, "goo": true, "drip": [0.9, 1.8, 1.3]}, "hit_amp": 0.45, "react": true,
+		"wounds": {"r": 0.04, "heal": 1.3, "goo": true, "drip": [0.9, 1.8, 1.3]}, "hit_amp": 0.45, "react": true, "climbs": true,
 		"eye_light": {"range": 2.6, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.15, 0.15, 0.35]}, "rim": 0.05,
 		"steps": {"voice": "stalker_step", "db": -8.0, "pitch": 0.86, "ground": 2.0, "drag": 0.12},
 		"springs": [["hair_1_1", "hair_1_3", 6.0, 0.4, 0.6, 0.25], ["hair_2_1", "hair_2_3", 6.0, 0.4, 0.6, 0.25], ["hair_3_1", "hair_3_3", 6.0, 0.4, 0.6, 0.25]],
@@ -401,6 +402,8 @@ float skin_noise(vec2 uv) {
 ## góry — 1 lity, grubość pomostu, 0 powietrze), `_phase_update`. Fragment, do którego promień z rdzenia ciała (`phase_core`) wchodzi przez
 ## przeszkodę, ma głębokość > 0 (px od wejścia); w powietrzu — minus odległość do najbliższej ściany albo stropu (podłoga i stopnie pod nim się
 ## nie liczą). W pasie ±`phase_band` ciało ciemnieje i rozpływa się w szumie, dalej znika. `phase_depth_px` w GDScript liczy to samo (testy).
+## `phase_gate` (ST2.5): wiersz okna, przez który właśnie przechodzi (deski nad nim albo pod nim, krawędź półki) — ciało widać po obu jego
+## stronach, znika tylko to, co jest w środku materiału. Reszta przeszkód (strop nad półką, ściany) działa jak zwykle.
 const PHASE_FN := """
 uniform bool phase_on = false;
 uniform sampler2D phase_cells : filter_nearest, repeat_disable;
@@ -408,6 +411,7 @@ uniform vec4 phase_grid = vec4(0.0, 0.0, 1.0, 1.0);   // px świata gry: lewy g�
 uniform vec2 phase_core = vec2(0.0);                    // px: rdzeń ciała (biodra)
 uniform float phase_band = 1.8;                         // px: pół szerokości krawędzi
 uniform float phase_px = 12.2222;                       // px świata gry na metr
+uniform int phase_gate = -1;                            // wiersz okna przekraczanej powierzchni, -1: brak
 float _phase_cell(ivec2 c) {
 	if (c.x < 0 || c.y < 0 || c.x >= int(phase_grid.z) || c.y >= int(phase_grid.w)) {
 		return 0.0;
@@ -434,6 +438,9 @@ float _phase_depth(vec2 q) {
 		if (cy > hi.y) {
 			break;
 		}
+		if (cy == phase_gate) {
+			continue;
+		}
 		for (int i = 0; i < 10; i++) {
 			int cx = lo.x + i;
 			if (cx > hi.x) {
@@ -449,6 +456,23 @@ float _phase_depth(vec2 q) {
 		return (1.0 - te) * length(g - a) * 16.0;
 	}
 	ivec2 qc = ivec2(floor(g));
+	if (qc.y == phase_gate) {
+		float gv = _phase_cell(qc);
+		vec2 f = g - vec2(qc);
+		if (f.y < gv) {
+			float inside = f.y;                              // od wierzchu; spód i boki tylko tam, gdzie obok jest powietrze
+			if (gv < 1.0 || _phase_cell(qc + ivec2(0, 1)) <= 0.0) {
+				inside = min(inside, gv - f.y);
+			}
+			if (_phase_cell(qc + ivec2(-1, 0)) <= 0.0) {
+				inside = min(inside, f.x);
+			}
+			if (_phase_cell(qc + ivec2(1, 0)) <= 0.0) {
+				inside = min(inside, 1.0 - f.x);
+			}
+			return inside * 16.0;
+		}
+	}
 	float dmin = 1000.0;
 	for (int j = -1; j <= 1; j++) {
 		for (int i = -1; i <= 1; i++) {
@@ -734,6 +758,8 @@ var _phase_tex: ImageTexture
 var phase_on := false                        ## Stalker: w oknie wokół niego jest przeszkoda — shader liczy krawędź przenikania
 var phase_grid := Vector4.ZERO               ## px: lewy górny róg okna (x, y), kolumny, wiersze (jak uniform `phase_grid`)
 var phase_core := Vector2.ZERO               ## px: rdzeń ciała (uniform `phase_core`)
+var phase_gate := -1                         ## wiersz okna przekraczanej powierzchni (uniform `phase_gate`), −1: brak
+var _phase_gate_set := -1
 static var _life_count := 0                  ## licznik egzemplarzy bez ziarna (deterministyczne ziarno w narzędziach i testach)
 var _life: IdleLife                          ## oddech, ciężar i tiki w spoczynku (IDLE_PLAN.md warstwa A)
 var _face := 1.0                             ## −1..1: zwrot w trakcie obrotu (SPEC „turn": Mimik), jak Char3D._face
@@ -862,6 +888,7 @@ const XF_T := 0.15
 const MOTION_HANDOFF := 0.15                ## s klipu kontaktu, po których nowa zapowiedź przejmuje pozę (wcześniej: spóźniony stan `winding` klienta)
 var _xf_from := {}                          ## migawka pozy (jak `_last_p`); pusta — bez przejścia
 var _xf_t := XF_T
+var _xf_len := XF_T                         ## s bieżącego przejścia (po zejściu pod deski dłuższe)
 var _motion_drawn := ""                     ## gest próbkowany w poprzedniej klatce (zmiana nazwy przy niezerowej wadze → przejście)
 ## Pobudka z pozy snu (przegląd Kapłana 2026-12-18, E3; SPEC `wake`: `dur` s wstawania, `eyes` jasność oczu we śnie). Do 1.7.890 klęczący
 ## stawał w 0,25 s (wagi BLEND_RATE), jakby go poderwało. Teraz: oczy i głowa, przyklęk (prawa stopa przed kolano, dłoń na kolanie),
@@ -921,6 +948,10 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 		_pant_t = maxf(_pant_t, 0.3)                  # rany (V1): przy niskim zdrowiu zadyszka trwa — para co drugi krok i na postoju
 	var breath := bool(_spec.get("breath_fx", false))
 	var stepped := false
+	if _act != null:
+		_climb_cues()
+	if _spec.has("react"):
+		_smash_cues()
 	if _spec.has("steps"):
 		_drag_cue(anim, moving)
 		# galop (A1): dwa zdarzenia na cykl — para dłoni i para stóp (GALLOP_CONTACTS); chód i trucht — postawienie stopy co pół cyklu
@@ -1065,6 +1096,8 @@ func motion_context(info: Dictionary) -> void:
 	_since_reveal = float(info.get("since_reveal", -1.0))
 	_lit_target = float(info.get("lit", 0.0)) if _disguised else 0.0
 	_grounded_hint = int(bool(info["grounded"])) if info.has("grounded") else -1
+	if _spec.get("climbs", false):
+		_climb_info(info)
 	_target_world_y = -float(info.get("target_y", NAN)) * PX
 	_motion_remaining = float(info.get("windup_remaining", NAN)) if bool(info.get("winding", false)) else NAN
 	_motion_duration = float(info.get("windup_duration", 0.0))
@@ -1119,11 +1152,12 @@ func _advance_motion(delta: float, anim: String) -> void:
 	_motion_drawn = _motion_name if _motion_weight > 0.001 else ""
 
 ## Przejście z bieżącej pozy (E2): od tej klatki przez XF_T s poza mieszana z migawką ostatniej.
-func _start_blend() -> void:
+func _start_blend(dur := XF_T) -> void:
 	if _last_p.is_empty() or _skipped or _dead or not _is_biped():
 		return
 	_xf_from = _last_p.duplicate()
 	_xf_t = 0.0
+	_xf_len = dur
 
 static func _blend_from(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
 	var o := b.duplicate()
@@ -1653,7 +1687,21 @@ var _listen_w := 0.0                         ## 0..1 waga pozy nasłuchu Stalker
 ## - `slow` (spowolnienie po kuli, 1,2 s) → poza naparcia `_press_w`: głowa w dół, przedramię przed twarzą, tułów w przód.
 ## W zapowiedzi i w ciosie reakcje działają najwyżej z połową siły (HIT_WINDUP_K), a gest oddaje miejsce zapowiedzi: nic jej nie zasłania.
 ## Trafienia (`hit_seq`) to zwykła sprężyna HIT_SPRING_KINDS ze słabym `hit_amp` i rany SPEC `wounds`, które się zasklepiają (`heal`).
+## - `smash_seq` +1 → cios w barykadę (ST2.6): gest SMASH_CLIPS[`smash_move`], strony na przemian z parzystości licznika. Licznik rośnie
+##   SMASH_LEAD = 0,35 s przed ciosem serwera i tyle trwa zamach w klipie; `smash_age` dosuwa zegar gestu, gdy paczka przyszła później.
 const STALKER_STAGGER := 6                   ## stalker.gd St.STAGGER (test_enemy_motion.gd sprawdza zgodność)
+const STALKER_SMASH := 7                     ## …i St.SMASH
+const SMASH_CLIPS := ["rend", "rend_both", "ram"]   ## gest wg stalker.gd Smash: pazury, oburęczny na koniec, bark w drzwi metalowe
+const SMASH_SWING := 0.20                    ## s gestu: świst zamachu…
+const SMASH_HIT := 0.35                      ## …i uderzenie (stalker.gd SMASH_LEAD)
+const SMASH_Y := 26.0                        ## px nad podłogą: wysokość ciosu (jak `pos` trafienia w stalker.gd `_smash_tick`)
+const SMASH_NEAR := 24.0                     ## px: bliżej środka barykady przyjmuje postawę (`_smash_w`): rozkrok, a przy deskach pazury w drewnie
+const SMASH_IN := 0.22                       ## s wejścia i wyjścia z tej postawy
+const SMASH_FEET := Vector3(-0.22, 0.22, 0.12)   ## ułamki wysokości bioder: prawa stopa w tył, lewa w przód, ugięcie kolan
+const SMASH_HANDS := Vector3(0.28, 1.06, 0.34)   ## …i dłonie na deskach między ciosami (jak klucz 0.0 klipu `rend`)
+const SMASH_LEAN := Vector2(19.0, 17.0)      ## ° pochylenia między ciosami: na deskach, przed drzwiami (klucz 0.0). Przejście ma 48 px, on 54
+const SMASH_BACK := 0.05                     ## ułamek wysokości bioder: biodra cofnięte, żeby głowa nie wchodziła w deski
+const SMASH_CLAW := 0.35                     ## zgięcie palców na deskach (kanał `claw` tego samego klucza)
 const STALKER_DORMANT := 0                   ## …i St.DORMANT: śpi poza światem (ST2.1)
 const LIT_JERK_T := 0.4                      ## s szarpnięcia na światło
 const LIT_FLASH := 0.4                       ## s oczu na pełnej jasności po przestawieniu celu na świecącego
@@ -1668,6 +1716,11 @@ const RECOIL_SHRUG := 0.30                   ## rad: barki w górę w odrzucie
 var _st_seen := -1
 var _lit_seen := -1
 var _bait_seen := -1
+var _smash_seen := -1
+var _smash_prev := -1.0                      ## zegar ciosu w barykadę z poprzedniej klatki (`_smash_cues`)
+var _smash_look := 0.0                       ## px od osi ciała do środka barykady (`look` w stanie SMASH)
+var _smash_w := 0.0                          ## 0..1: postawa pod barykadą
+var _smash_ram := false                      ## drzwi metalowe: rozpycha barkiem, bez dłoni na licu
 var _st_now := -1
 var _lit_t := INF                            ## s od szarpnięcia na światło
 var _lit_dir := Vector2.ZERO                 ## px od stóp do źródła światła (`look` z serwera)
@@ -1678,6 +1731,7 @@ var _heals := false                          ## SPEC `wounds.heal` > 0: rany si�
 var lit_jerks := 0                           ## reakcje w obrazie (testy): światło, zatrzymanie, wabik
 var recoils := 0
 var bait_flinches := 0
+var smashes := 0                             ## ciosy w barykadę
 var _flare := 0.0                            ## bieżąca siła obwódki (testy, zrzuty)
 ## Przemiana Mimika po demaskacji (MIMIC_PLAN.md M7, SPEC `morph`): czas od demaskacji z symulacji (`since_reveal`) → waga przemiany.
 ## Przedramiona wydłużają się (skala kości), głowa skręca się za daleko w szarpnięciu, plecak spada i zostaje na ziemi, mundur szarzeje,
@@ -1778,7 +1832,9 @@ const BLEND_RATE := 9.0                    ## 1/s: tempo przechodzenia między p
 ## nie pokazywał żadnej reakcji.
 ## Gesty z `trigger("attack", nazwa)`, które nie są ciosem (ryk Wołka przy „zauważył cię”, otrząśnięcie po ogłuszeniu): bez obwódki zapowiedzi
 ## i z przejściem z bieżącej pozy (`_start_blend`), a nie skokiem do pierwszej klatki gestu.
-const GESTURES := ["roar", "shake", "recoil", "bait"]      ## odrzut i wabik Stalkera (ST1.2, ST1.4) — reakcje, nie zapowiedź
+## Gesty bez obwódki i z wejściem z bieżącej pozy: ryk i otrząśnięcie Wołka, odrzut i wabik Stalkera (ST1.2, ST1.4) oraz jego ciosy
+## w barykadę (ST2.6) — żaden nie zapowiada ciosu w gracza.
+const GESTURES := ["roar", "shake", "recoil", "bait", "rend", "rend_l", "rend_both", "ram", "ram_l"]
 ## Zapowiedzi, które w kontakcie oddają ciało pozie ruchu z przejściem (`_start_blend`) zamiast grać powrót klipu: `charge_paw` → galop (A2).
 const RELEASES := ["charge_paw"]
 ## Chwile zapowiedzi `charge_paw` (ułamek zapowiedzi → zdarzenie efektu, `_fx_step`): prychnięcie parą przy odchyleniu i dwa grzebnięcia stopą.
@@ -2037,6 +2093,7 @@ const CLAW_WALK := 0.12                    ## dodatkowe zgięcie w chodzie
 const CLAW_SPREAD := -0.32                 ## zapowiedź i krzyk: pazury rozczapierzone (wyprostowane do tyłu)
 const CLAW_SLEEP := 0.55
 const CLAW_HIT := 1.0                      ## odruch przy trafieniu: zacisk
+const CLAW_CLIMB := 0.75                   ## chwyt krawędzi, desek i ziemi przy lądowaniu (ST2.5)
 const CLAW_DEAD := 1.15                    ## pośmiertny przykurcz
 ## Dłoń z rękojeścią (SPEC `grip`, Rzeźnik v2): pierwszy staw ok. 80°, drugi ok. 63° — pazury obejmują rękojeść tasaka
 ## (`rig_trellis.py --attach` kładzie ją tam, gdzie zamyka się pięść). Przy trafieniu zacisk mocniej, drganie słabsze niż w wolnej dłoni.
@@ -2375,6 +2432,11 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 	goal = lerpf(goal, 0.0, 0.7 * _listen_w)                      # nasłuch Stalkera: palce prawie proste, rozchylone
 	goal = lerpf(goal, CLAW_SPREAD, clampf(w_wind + w_att, 0.0, 1.0))
 	var rate := 6.0
+	if _grip_w > 0.01:
+		goal = lerpf(goal, CLAW_CLIMB, _grip_w)                    # palce zagięte na krawędzi, której się trzyma (ST2.5)
+		rate = 16.0
+	if _smash_w > 0.01 and not _smash_ram:
+		goal = lerpf(goal, SMASH_CLAW, _smash_w)                   # między ciosami pazury tkwią w deskach (ST2.6)
 	if kind == "wolek" and not _dead and float(_w["charge"]) > 0.05:
 		goal = lerpf(goal, 1.15, float(_w["charge"]))
 		rate = 14.0
@@ -2846,6 +2908,9 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	var previous_vy := _air_vy
 	_air_vy = air_vy
 	_airborne = (_grounded_hint == 0 if _grounded_hint >= 0 else absf(air_vy) > 55.0) and not _spec.has("deform") and not _dead and not hang
+	_hand_t += delta
+	if _act == null:
+		_grip_w = move_toward(_grip_w, 0.0, delta * 8.0)
 	if was_airborne and not _airborne and previous_vy > 55.0 and not _dead:
 		_landing_t = 0.0
 		_landing_strength = clampf(previous_vy / 380.0, 0.2, 1.0)
@@ -2953,7 +3018,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if not _wounds.is_empty() and _heals:
 		_heal_step(delta)
 	if _spec.has("react"):
-		_react_step(delta)
+		_react_step(delta, anim == "idle")
 	if _pl_x != 0.0 or _pl_v != 0.0:
 		_plant_step(delta)
 	if fx_on and not _dead:
@@ -3119,6 +3184,293 @@ func hit(from_side: float, zone := 0) -> void:
 	var amp := Vector4(HIT_REACT.x * dir, HIT_REACT.y, HIT_REACT.z * dir, HIT_REACT.w * dir) * k
 	_hr_v += amp * (Char3D.HIT_OMEGA / Char3D._hit_peak_k())
 
+## Ruch po krawędziach (STALKER_PLAN.md ST2.5, SPEC `climbs`, stalker_climb.gd). Kontrakt widoku niesie krawędź (`edge`) i postęp (`edge_u`);
+## w jej właściwym ruchu biodra, stopy i dłonie idą z tabel `Climb.act` w układzie świata, więc podpory stoją w miejscu także wtedy, gdy
+## pozycja ciała przychodzi z sieci. Wejście i wyjście z bieżącej pozy: tułów przez `_start_blend`, dłonie przez HAND_BLEND, stopy z miejsc,
+## w których stały (`_foot_world`) — po ruchu dostają kotwice, a faza chodu zaczyna się od nogi, która stoi z przodu.
+const HAND_BLEND := 0.15                     ## s: dłonie między marszem a ruchem po krawędzi
+const CLIMB_FREE_Z := 0.36                   ## m modelu: rozstaw wolnych rąk od osi ciała
+const CLIMB_ROLL := 68.0                     ## °: najwięcej, o ile pięta podnosi się nad palcami, gdy noga nie sięga podpory
+const CLIMB_BALL := 5.0                      ## px: palce przed kostką (oś przetoczenia stopy)
+const CLIMB_KNEE := Vector2(8.0, 20.0)       ## px: od takiego obniżenia bioder kolana rozchodzą się na boki (przysiad)
+const CLIMB_SETTLE := Vector2(15.0, 24.0)    ## 1/s: tak szybko gaśnie różnica między rozpędem z marszu a tabelą ruchu (biodra, stopy)
+const CLIMB_TRACK := 0.04                    ## s: stała czasowa pomiaru prędkości bioder i stóp
+var _edge: Climb.Plan = null
+var _act: Climb.Act = null                   ## ruch w toku; null — marsz, postój albo dojście do krawędzi
+var _act_t := 0.0                            ## s ruchu (`Plan.time`)
+var _act_side: Array = ["Right", "Left"]     ## [noga prowadząca, noga tylna]
+var _act_basis := {}                         ## strona → obrót stopy w chwili startu
+var _act_z := {}                             ## strona → px świata w głąb w chwili startu
+var _act_cue := 0
+var _act_in := {}                            ## „Hips” / strona → [różnica px, różnica px/s] od tabeli w chwili startu (`_climb_settle`)
+var _track := {}                             ## „Hips” / strona → [punkt świata m, prędkość m/s] z ostatniej klatki
+var _hand_from := {}                         ## strona → dłoń względem barku (układ szkieletu) w chwili wejścia albo wyjścia z ruchu
+var _hand_t := INF
+var _hand_len := HAND_BLEND                  ## s bieżącego przejścia dłoni
+var _grip_w := 0.0                           ## 0..1: dłonie trzymają (zgięcie pazurów)
+var _climb_k := 1.0                          ## głośność zdarzeń z kontraktu (`climb_k`: w czatowaniu ciszej)
+var climb_sink := 0.0                        ## m brodzenia (view3d.gd `_wade_step`): podpory schodzą z ciałem pod taflę
+var climbs_seen := 0                         ## ruchy po krawędziach w obrazie (testy)
+
+func _climb_reset() -> void:
+	_edge = null
+	_act = null
+	_hand_t = INF
+	_hand_from.clear()
+	_act_in.clear()
+	_track.clear()
+	_grip_w = 0.0
+
+## Punkt i prędkość bioder oraz stóp w świecie po pozie tej klatki: wejście w ruch po krawędzi zaczyna się z tym rozpędem, a nie od zera.
+func _climb_track() -> void:
+	var g := _sk.global_transform
+	var k := 1.0 - exp(-_pose_dt / CLIMB_TRACK)
+	for key in ["Hips", "Right", "Left"]:
+		var at: Vector3 = g * _gp(_b["Hips" if key == "Hips" else key + "Foot"]).origin
+		var old: Array = _track.get(key, [])
+		var v := Vector3.ZERO
+		if not old.is_empty() and _pose_dt > 0.0001 and at.distance_to(old[0]) < 1.5:
+			v = (old[1] as Vector3).lerp((at - (old[0] as Vector3)) / _pose_dt, k)
+		_track[key] = [at, v]
+
+## Przesunięcie (px) względem tabeli `t` s po wejściu: różnica położenia i prędkości z chwili startu gaśnie jak tłumiona krytycznie sprężyna.
+func _climb_settle(key: String, t: float, rate: float) -> Vector2:
+	if not _act_in.has(key):
+		return Vector2.ZERO
+	var d: Vector2 = _act_in[key][0]
+	var v: Vector2 = _act_in[key][1]
+	return (d + (v + d * rate) * t) * exp(-rate * t)
+
+func _climb_info(info: Dictionary) -> void:
+	var e: Climb.Plan = info.get("edge")
+	var u := float(info.get("edge_u", 0.0))
+	var on := e != null and e.acting(u) and not _dead
+	_climb_k = float(info.get("climb_k", 1.0))
+	if _act != null and (not on or e != _edge):
+		_climb_end()
+	if on and _act == null:
+		_climb_begin(e)
+	_edge = e
+	if _act != null:
+		_act_t = e.time(u)
+
+## Punkt świata (m) → układ ruchu `e`: (x, h) px.
+func _climb_rel(e: Climb.Plan, w: Vector3) -> Vector2:
+	return Vector2((w.x / PX - e.from.x) * e.dir - e.x0, (w.y + climb_sink) / PX + e.from.y)
+
+func _climb_world(e: Climb.Plan, x: float, h: float, z: float) -> Vector3:
+	return Vector3((e.from.x + e.dir * (e.x0 + x)) * PX, (h - e.from.y) * PX - climb_sink, global_position.z + z * PX)
+
+## Wysokość kostki nad podeszwą (px) stopy stojącej płasko.
+func _ankle_px(side: String) -> float:
+	var offset := INF
+	var basis := _sk.global_transform.basis * _sk.get_bone_global_rest(_b[side + "Foot"]).basis
+	for point in _sole_points.get(side, []):
+		offset = minf(offset, (basis * (point as Vector3)).y)
+	return (-offset + 0.003) / PX if is_finite(offset) else _sk.get_bone_global_rest(_b[side + "Foot"]).origin.y * _scale / PX
+
+func _climb_begin(e: Climb.Plan) -> void:
+	var sides := ["Right", "Left"]
+	var at := {}
+	var down := {}
+	for side in sides:
+		var p := Vector2(3.0 if side == "Right" else -6.0, 0.0)
+		down[side] = true
+		_act_basis.erase(side)
+		_act_z.erase(side)
+		if _foot_world.has(side) and not _skipped and is_inside_tree():
+			var w: Vector3 = _foot_world[side]
+			var q := _climb_rel(e, w) - Vector2(0.0, _ankle_px(side))
+			if absf(q.x) < 22.0 and absf(q.y) < 14.0:
+				p = q
+				down[side] = _foot_locks.has(side)
+				_act_basis[side] = _gp(_b[side + "Foot"]).basis
+				_act_z[side] = (w.z - global_position.z) / PX
+		at[side] = p
+	var lead := Climb.choose_lead(e, at["Right"], bool(down["Right"]), at["Left"], bool(down["Left"]))
+	_act_side = [sides[lead], sides[1 - lead]]
+	_act = Climb.act(e, at[_act_side[0]], at[_act_side[1]])
+	_act_in.clear()
+	if not _skipped:
+		for key in _track:
+			var v: Vector3 = _track[key][1]
+			var vel := Vector2(v.x * e.dir, v.y) / PX
+			if key == "Hips":
+				_act_in[key] = [_climb_rel(e, _track[key][0]) - Vector2(float(_act.hip[0][1]), float(_act.hip[0][2])), vel]
+			elif _act_basis.has(key) and not bool(down[key]):
+				_act_in[key] = [Vector2.ZERO, vel]                # stopa w kroku dobiega jeszcze kawałek; stojąca nie drgnie
+	_act_cue = 0
+	climbs_seen += 1
+	_climb_cut(XF_T)
+	_foot_locks.clear()
+	_steps.clear()
+	_foot_ease.clear()
+
+## Przejście z bieżącej pozy w ruch po krawędzi i z powrotem: tułów i dłonie.
+func _climb_cut(dur: float) -> void:
+	_start_blend(dur)
+	_hand_from.clear()
+	_hand_t = INF
+	_hand_len = dur
+	if _skipped or _last_p.is_empty():
+		return
+	for side in ["Right", "Left"]:
+		_hand_from[side] = _gp(_b[side + "Hand"]).origin - _gp(_b[side + "Arm"]).origin
+	_hand_t = 0.0
+
+## Cel dłoni `t` (układ szkieletu) w przejściu `_climb_cut`: od pozycji względem barku z chwili wejścia. Wolna ręka marszu liczy się od
+## barku na jego zwykłej wysokości, więc póki ciało jest jeszcze nisko, jej cel schodzi z barkiem — nie zostaje w powietrzu nad głową.
+func _hand_blend(side: String, t: Vector3, free: bool) -> Vector3:
+	if _hand_t >= _hand_len or not _hand_from.has(side):
+		return t
+	var k := smoothstep(0.0, _hand_len, _hand_t)
+	var at := _gp(_b[side + "Arm"]).origin
+	if free:
+		t = (at + t - _sk.get_bone_global_rest(_b[side + "Arm"]).origin).lerp(t, k)
+	return (at + (_hand_from[side] as Vector3)).lerp(t, k)
+
+func _climb_end() -> void:
+	var crouch := _act.end_crouch
+	_act = null
+	_climb_cut(0.30 if crouch else 0.20)
+	if _skipped or _edge == null:
+		return
+	# stopy stoją tam, gdzie je postawił; faza chodu od nogi, która stoi z przodu (w klipie lewa staje na początku cyklu, prawa w połowie)
+	var front := ""
+	var ahead := -INF
+	for side in _act_side:
+		if _foot_world.has(side):
+			if _climb_rel(_edge, _foot_world[side]).y - _ankle_px(side) > _edge.h + 1.0:
+				_steps[side] = [_foot_world[side], 0.0, 0.0]               # jeszcze w powietrzu: dochodzi do celu klipu z tego miejsca
+				continue
+			_foot_locks[side] = _foot_world[side]
+			var x := (float((_foot_world[side] as Vector3).x) - global_position.x) / PX * _edge.dir
+			if x > ahead:
+				ahead = x
+				front = side
+	if front != "":
+		var cyc := maxf(_cycle_px, 20.0)
+		_phase = TAU * (clampf((CLIMB_CONTACT * cyc - ahead) / cyc, 0.02, 0.40) + (0.0 if front == "Left" else 0.5))
+	_step_seen = false
+
+const CLIMB_CONTACT := 0.27                  ## ułamek drogi cyklu: o tyle przed biodrami klip stawia stopę
+
+## Kanały tułowia z tabeli bioder (`Act.hip`): biodra w punkcie świata, pochylenie, głowa i barki. Nadpisuje pozę bazową; reakcje dochodzą po niej.
+func _climb_pose(p: Dictionary) -> void:
+	var hip: Array = _act.hip
+	var g := _sk.global_transform
+	var cur := g * (_gp(_b["Hips"]).origin + Vector3(0.0, _crise, 0.0))          # klip chodu gaśnie jeszcze 0,25 s i też przesuwa biodra
+	var run := _climb_settle("Hips", _act_t, CLIMB_SETTLE.x)
+	var want := _climb_world(_edge, Climb.curve(hip, 1, _act_t) + run.x, Climb.curve(hip, 2, _act_t) + run.y, 0.0)
+	var d := g.basis.inverse() * Vector3(want.x - cur.x, want.y - cur.y, 0.0)
+	p["shift"] = d.x
+	p["drop"] = -d.y
+	p["sway"] = d.z
+	p["bob"] = 0.0
+	p["lean"] = Climb.curve(hip, 3, _act_t)
+	p["hk"] = Climb.curve(hip, 4, _act_t)
+	p["chest_yaw"] = Climb.curve(hip, 5, _act_t) * (1.0 if _act_side[1] == "Right" else -1.0)
+	p["pelvis_yaw"] = 0.0
+	p["roll"] = 0.0
+	p["head_roll"] = 0.0
+
+## Nogi i ręce w ruchu po krawędzi (IK do tabel `Act.foot` i `Act.hand`).
+func _climb_limbs(p: Dictionary) -> void:
+	_hip_lower = 0.0
+	var g := _sk.global_transform
+	var inv := g.affine_inverse()
+	var px := PX / _scale                                             # m modelu na px świata
+	var hips := _climb_rel(_edge, g * _gp(_b["Hips"]).origin)
+	for i in 2:
+		var side: String = _act_side[i]
+		var sg := 1.0 if side == "Right" else -1.0
+		var foot: int = _b[side + "Foot"]
+		var keys: Array = _act.foot[i]
+		var run := _climb_settle(side, _act_t, CLIMB_SETTLE.y)
+		var x := Climb.curve(keys, 1, _act_t) + run.x
+		var h := maxf(Climb.curve(keys, 2, _act_t) + run.y, minf(Climb.curve(keys, 2, _act_t), 0.0))
+		var pitch := Climb.curve(keys, 3, _act_t)
+		var rest := _sk.get_bone_global_rest(foot)
+		var ankle := _ankle_px(side)
+		var z_rest := rest.origin.z * _scale / PX * _edge.dir
+		var moved := smoothstep(1.0, 9.0, Vector2(x - float(keys[0][1]), h - float(keys[0][2])).length())
+		var z := lerpf(float(_act_z.get(side, z_rest)), z_rest, moved)
+		var target := inv * _climb_world(_edge, x, h + ankle, z)
+		var la: float = _leg_len[side][0]
+		var lb: float = _leg_len[side][1]
+		var hip := _gp(_b[side + "UpLeg"]).origin
+		var reach := (la + lb) * 0.985
+		if hip.distance_to(target) > reach and pitch > -1.0:
+			# podpora za daleko: pięta podnosi się nad palcami, ciało przetacza się nad nimi
+			var arm := Vector3(-CLIMB_BALL * px, ankle * px, 0.0)
+			var ball := target - Basis(Vector3.BACK, -deg_to_rad(pitch)) * arm
+			var lo := pitch
+			# najdalej do kąta, przy którym kostka leży na linii palce–biodro: dalej znów się od biodra oddala (stopa przed biodrem)
+			var best := rad_to_deg(angle_difference(Vector2(hip.x - ball.x, hip.y - ball.y).angle(), Vector2(arm.x, arm.y).angle()))
+			var hi := clampf(best, pitch, maxf(CLIMB_ROLL, pitch))
+			for it in 6:
+				var mid := (lo + hi) * 0.5
+				if hip.distance_to(ball + Basis(Vector3.BACK, -deg_to_rad(mid)) * arm) > reach:
+					lo = mid
+				else:
+					hi = mid
+			pitch = hi
+			target = ball + Basis(Vector3.BACK, -deg_to_rad(hi)) * arm
+		var fb := Basis(Vector3.BACK, -deg_to_rad(pitch)) * rest.basis
+		if _act_basis.has(side) and _act_t < 0.14:
+			fb = (_act_basis[side] as Basis).orthonormalized().slerp(fb.orthonormalized(), smoothstep(0.0, 0.14, _act_t))
+		var squat := smoothstep(CLIMB_KNEE.x, CLIMB_KNEE.y, 32.0 - (hips.y - h))
+		# kolano w przód względem osi biodro–stopa (stopa przed biodrem: w górę), w przysiadzie także na bok
+		var axis := Vector2(target.x - hip.x, target.y - hip.y).normalized()
+		var pole := Vector3(-axis.y, axis.x, sg * 0.75 * squat)
+		_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, la, lb, target, pole)
+		_set_global_basis(foot, fb)
+		_foot_world[side] = g * _gp(foot).origin
+	var grip := 0.0
+	for i in 2:
+		var side: String = _act_side[1 - i]                              # pierwsza dłoń po stronie nogi tylnej
+		var sg := 1.0 if side == "Right" else -1.0
+		var keys: Array = _act.hand[i]
+		var k := Climb.curve(keys, 1, _act_t)
+		var shoulder := _gp(_b[side + "Arm"]).origin
+		var free := Vector3(shoulder.x + Climb.curve(keys, 4, _act_t) * px, shoulder.y + Climb.curve(keys, 5, _act_t) * px, sg * CLIMB_FREE_Z)
+		var held := inv * _climb_world(_edge, Climb.curve(keys, 2, _act_t), Climb.curve(keys, 3, _act_t), sg * _edge.dir * _act.hand_z)
+		var target := _hand_blend(side, free.lerp(held, k), false)
+		var up := smoothstep(-2.0 * px, 10.0 * px, target.y - shoulder.y)
+		var pole := Vector3(-0.4, -0.5, sg * 0.8).lerp(Vector3(-0.35, 0.55, sg * 0.8), k * (1.0 - up)).lerp(Vector3(0.1, -0.35, sg * 0.9), up)
+		if _b.has(side + "Shoulder"):
+			_rot_world(_b[side + "Shoulder"], Vector3.RIGHT, -sg * deg_to_rad(14.0) * up)
+		_solve_arm(side, target, pole, p, true)
+		grip = maxf(grip, k)
+		if k > 0.01:
+			_climb_palm(side, k)
+	_grip_w = grip
+
+## Dłoń na krawędzi: palce do przodu i lekko w dół, a nie wzdłuż przedramienia (najkrótszy obrót, najwyżej `k`).
+func _climb_palm(side: String, k: float) -> void:
+	var hand: int = _b[side + "Hand"]
+	var tip := Vector3.ZERO
+	var n := 0
+	for c in _sk.get_bone_children(hand):
+		tip += _sk.get_bone_rest(c).origin
+		n += 1
+	if n == 0 or tip.length() < 0.0001:
+		return
+	var gb := _gp(hand).basis
+	var now := (gb * tip).normalized()
+	var want := Vector3(1.0, -0.35, 0.0).normalized()
+	if now.dot(want) < -0.95:
+		return
+	_set_global_basis(hand, Basis(Quaternion.IDENTITY.slerp(Quaternion(now, want), 0.75 * k)) * gb)
+
+## Zdarzenia ruchu po krawędzi dla dźwięku i pyłu (`Act.cues`): kontakt stopy, pazury na krawędzi, odbicie, lądowanie.
+func _climb_cues() -> void:
+	while _act_cue < _act.cues.size() and _act_t >= float(_act.cues[_act_cue][0]):
+		var c: Array = _act.cues[_act_cue]
+		_act_cue += 1
+		var at := _climb_world(_edge, float(c[2]), float(c[3]), 0.0)
+		_push_fx({"ev": "climb", "cue": String(c[1]), "at": Vector2(at.x / PX, -(at.y + climb_sink) / PX), "k": float(c[4]) * _climb_k, "seen": _veil_sh if _veiled else 1.0})
+
 ## Zdarzenia reakcji Stalkera z kontraktu widoku (SPEC `react`, opis przy STALKER_STAGGER).
 func _react_info(info: Dictionary) -> void:
 	var s := int(info.get("st", -1))
@@ -3142,23 +3494,50 @@ func _react_info(info: Dictionary) -> void:
 		trigger("attack", "bait")
 	if b >= 0:
 		_bait_seen = b
+	var sm := int(info.get("smash_seq", -1))
+	if _smash_seen >= 0 and sm > _smash_seen and s == STALKER_SMASH and not _dead:
+		smashes += 1
+		var clip := String(SMASH_CLIPS[clampi(int(info.get("smash_move", 0)), 0, SMASH_CLIPS.size() - 1)])
+		trigger("attack", clip + "_l" if sm % 2 == 1 and Motion.MIRRORS.has(clip + "_l") else clip)
+		_clip_t = clampf(float(info.get("smash_age", 0.0)), 0.0, SMASH_HIT)
+		_smash_prev = -1.0
+	if sm >= 0:
+		_smash_seen = sm
+	_smash_look = float((info.get("look", Vector3.ZERO) as Vector3).x) if s == STALKER_SMASH else 0.0
+	_smash_ram = int(info.get("smash_move", 0)) == 2
 	_press_on = bool(info.get("slow", false))
 	var hf := float(info.get("hit_from", 0))
 	if hf != 0.0:
 		_press_side = signf(hf) * (1.0 if _face >= 0.0 else -1.0)
 
-func _react_step(delta: float) -> void:
+## Dźwięk i drzazgi ciosu w barykadę (ST2.6) z zegara gestu: świst w zamachu, uderzenie w chwili ciosu serwera — punkt na licu desek
+## (`look` w SMASH celuje w środek przegrody). Samą przegrodę (stuk, kurz, spadające deski) robi breakable.gd.
+func _smash_cues() -> void:
+	var t := _clip_t if _clip == "attack" and (_motion_name in SMASH_CLIPS or Motion.MIRRORS.has(_motion_name)) else -1.0
+	for cue: Array in [["swing", SMASH_SWING], ["hit", SMASH_HIT]]:
+		if t >= float(cue[1]) and _smash_prev < float(cue[1]):
+			var side := 1.0 if _face >= 0.0 else -1.0
+			var reach := absf(_smash_look) - 1.5 if _smash_look != 0.0 else 13.5
+			_push_fx({"ev": "rend", "cue": cue[0], "at": Vector2(side * reach, -SMASH_Y), "ram": _motion_name.begins_with("ram"),
+				"seen": _veil_sh if _veiled else 1.0})
+	_smash_prev = t
+
+func _react_step(delta: float, standing: bool) -> void:
 	_lit_t += delta
 	_press_w = move_toward(_press_w, 1.0 if _press_on and not _dead else 0.0, delta / PRESS_IN)
+	var near := _smash_look != 0.0 and absf(_smash_look) < SMASH_NEAR
+	_smash_w = move_toward(_smash_w, 1.0 if near and standing and not _dead else 0.0, delta / SMASH_IN)
 
 func _react_reset() -> void:
 	_st_seen = -1
 	_lit_seen = -1
 	_bait_seen = -1
+	_smash_seen = -1
 	_st_now = -1
 	_lit_t = INF
 	_press_on = false
 	_press_w = 0.0
+	_smash_w = 0.0
 
 ## 0..1: szarpnięcie na światło — skok w 0,06 s, potem wygasa do LIT_JERK_T.
 func _lit_jerk() -> float:
@@ -3182,6 +3561,21 @@ func _gesture_w() -> float:
 func _react_pose(p: Dictionary) -> void:
 	var k := _react_k()
 	var h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
+	if _smash_w > 0.001:
+		# postawa pod barykadą (ST2.6): rozkrok i ugięte kolana przez cały czas bicia, a między ciosami pazury w deskach (gest ma własne dłonie)
+		var sw := smoothstep(0.0, 1.0, _smash_w)
+		p["fR"] = (p["fR"] as Vector3) + Vector3(SMASH_FEET.x * h * sw, 0.0, 0.0)
+		p["fL"] = (p["fL"] as Vector3) + Vector3(SMASH_FEET.y * h * sw, 0.0, 0.0)
+		p["drop"] = float(p["drop"]) + SMASH_FEET.z * h * sw
+		var hw := sw * (1.0 - _gesture_w())
+		if hw > 0.001:
+			p["lean"] = lerpf(float(p["lean"]), SMASH_LEAN.y if _smash_ram else SMASH_LEAN.x, hw)
+			p["shift"] = lerpf(float(p["shift"]), -SMASH_BACK * h, hw)
+		if not _smash_ram and hw > 0.001:
+			p["hR"] = (p["hR"] as Vector3).lerp(Vector3(_x0, 0.0, 0.0) + SMASH_HANDS * h, hw)
+			p["hL"] = (p["hL"] as Vector3).lerp(Vector3(_x0, 0.0, 0.0) + SMASH_HANDS * Vector3(1.0, 1.0, -1.0) * h, hw)
+			p["wristR"] = lerpf(float(p["wristR"]), -20.0, hw)
+			p["wristL"] = lerpf(float(p["wristL"]), -20.0, hw)
 	var pw := _press_w * k * (1.0 - _gesture_w())
 	if pw > 0.001:
 		p["lean"] = float(p["lean"]) + PRESS_LEAN * pw
@@ -3983,6 +4377,7 @@ func revive() -> void:
 	_pl_x = 0.0
 	_pl_v = 0.0
 	_react_reset()
+	_climb_reset()
 	if not _wounds.is_empty() or _hp_frac < 1.0:
 		_wounds.clear()
 		_wound_dirs.clear()
@@ -6947,7 +7342,9 @@ func _pose_biped(anim: String, delta: float) -> void:
 	var key := "walk" if anim == "run" else anim
 	if not ["idle", "walk", "windup", "sleep", "air", "stun", "charge", "skid"].has(key):
 		key = "idle"                                  # nazwa spoza zestawu (np. sprite bossa) — stoi
-	if _airborne and not _dead:
+	if _act != null and not _dead:
+		key = "idle"                                  # krawędź (ST2.5): klip chodu gaśnie, pozę niesie `_climb_pose`
+	elif _airborne and not _dead:
 		key = "air"                                   # skok / spadanie: poza lotu
 	elif _sp == 4 and not _dead and _spec.get("stun", false):
 		key = "stun"                                  # oszołomiony po uderzeniu szarżą
@@ -7053,14 +7450,21 @@ func _pose_biped(anim: String, delta: float) -> void:
 		p["fL"].y = 0.0
 	if not _dead and _heft_lean != 0.0:
 		p["lean"] = float(p["lean"]) + _heft_lean * (1.0 - float(_w["sleep"]) / maxf(sum, 0.0001))
+	if not _dead and _act != null:
+		_climb_pose(p)
 	if not _dead and _spec.has("react"):
 		_react_pose(p)
 	if not _dead and _wake_t < float((_spec.get("wake", {}) as Dictionary).get("dur", 0.0)):
 		p = _wake_pose(p)
 	if not _dead and _face_chest != _face:
 		p["chest_yaw"] = float(p["chest_yaw"]) + rad_to_deg(_turn_lead_yaw(_face_chest))      # barki przed biodrami w zwrocie (E4)
-	if not _dead and not _xf_from.is_empty() and _xf_t < XF_T:
-		p = _blend_from(_xf_from, p, smoothstep(0.0, XF_T, _xf_t))
+	if not _dead and not _xf_from.is_empty() and _xf_t < _xf_len:
+		var at := [p["shift"], p["drop"], p["bob"]]
+		p = _blend_from(_xf_from, p, smoothstep(0.0, _xf_len, _xf_t))
+		if _act != null:
+			p["shift"] = at[0]                          # biodra wchodzą w ruch po krawędzi z rozpędem (`_climb_settle`), nie z migawki
+			p["drop"] = at[1]
+			p["bob"] = at[2]
 	_xf_t += delta
 	_last_p = p.duplicate()
 	var tilt := 0.0
@@ -7209,6 +7613,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 	_curl_claws(delta, float(_w["walk"]) / maxf(sum, 0.0001), float(_w["windup"]) / maxf(sum, 0.0001), 1.0 if _clip == "attack" else 0.0,
 			float(_w["sleep"]) / maxf(sum, 0.0001))
 	_apply_biped(p)
+	if not _dead and _spec.get("climbs", false):
+		_climb_track()
 	if _dead:
 		var phase := clampf(_dead_t / _death_dur(), 0.0, 1.0)
 		var delay := 0.76 if kind == "podsluchacz" else 0.65
@@ -7216,7 +7622,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 		_rot_world(_b["Neck"], Vector3.UP, deg_to_rad(13.0) * _death_side * turn)
 		_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(6.0) * sin(turn * PI))
 	if not _dead:
-		var rest_w := (float(_w["idle"]) + float(_w["sleep"])) / maxf(sum, 0.0001)
+		var rest_w := (float(_w["idle"]) + float(_w["sleep"])) / maxf(sum, 0.0001) * (0.0 if _act != null else 1.0)
 		var calm := (0.0 if _clip == "hit" else 1.0) * (1.0 - _hit_busy())
 		_idle_post(rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
 		_apply_heed(_heed_w * rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
@@ -7826,8 +8232,13 @@ func _phase_update() -> void:
 			any = any or v > 0.0
 			_phase_img.set_pixel(i, j, Color(v, 0.0, 0.0))
 	var hip := _sk.global_transform * _gp(_b["Hips"]).origin
-	phase_core = Vector2(hip.x, -hip.y) / PX
+	phase_core = _phase_core_free(Vector2(hip.x, -hip.y) / PX, c0, r0)
 	phase_grid = Vector4(float(c0) * 16.0, float(r0) * 16.0, float(PHASE_COLS), float(PHASE_ROWS))
+	phase_gate = -1
+	if _act != null and is_finite(_act.gate_h) and _act_t >= _act.gate.x and _act_t < _act.gate.y:
+		phase_gate = roundi((_edge.from.y - _act.gate_h) / 16.0) - r0
+		if phase_gate < 0 or phase_gate >= PHASE_ROWS:
+			phase_gate = -1
 	var was := phase_on
 	phase_on = any
 	if any:
@@ -7844,8 +8255,23 @@ func _phase_update() -> void:
 				sm.set_shader_parameter("phase_px", 1.0 / PX)
 			sm.set_shader_parameter("phase_grid", phase_grid)
 			sm.set_shader_parameter("phase_core", phase_core)
+		if phase_gate != _phase_gate_set:
+			sm.set_shader_parameter("phase_gate", phase_gate)
 		if any != was:
 			sm.set_shader_parameter("phase_on", any)
+	_phase_gate_set = phase_gate
+
+## Rdzeń poza materiałem: biodra w grubości desek (kładka 2 kafle nad podłogą, ok. 5 px) chowały całe ciało na kilka klatek. Rdzeń schodzi
+## wtedy tuż pod deski, od strony stóp.
+func _phase_core_free(core: Vector2, c0: int, r0: int) -> Vector2:
+	var i := int(floor(core.x / 16.0)) - c0
+	var j := int(floor(core.y / 16.0)) - r0
+	if i < 0 or j < 0 or i >= PHASE_COLS or j >= PHASE_ROWS:
+		return core
+	var v := _phase_img.get_pixel(i, j).r
+	if v > 0.0 and v < 1.0 and core.y < (float(r0 + j) + v) * 16.0:
+		return Vector2(core.x, (float(r0 + j) + v) * 16.0 + 0.5)
+	return core
 
 ## To samo co `_phase_depth` w shaderze, po stronie CPU (testy): px > 0 — punkt świata gry `q` jest za przeszkodą patrząc z rdzenia ciała
 ## (odległość od wejścia promienia), < 0 — w powietrzu (minus odległość do najbliższej ściany albo stropu w sąsiednich kaflach).
@@ -7861,6 +8287,8 @@ func phase_depth_px(q: Vector2) -> float:
 	var a := (phase_core - o) / 16.0
 	var te := 2.0
 	for cy in range(int(floor(minf(a.y, g.y))), int(floor(maxf(a.y, g.y))) + 1):
+		if cy == phase_gate:
+			continue
 		for cx in range(int(floor(minf(a.x, g.x))), int(floor(maxf(a.x, g.x))) + 1):
 			var v: float = cell.call(Vector2i(cx, cy))
 			if v > 0.0:
@@ -7868,6 +8296,18 @@ func phase_depth_px(q: Vector2) -> float:
 	if te <= 1.0:
 		return (1.0 - te) * (g - a).length() * 16.0
 	var qc := Vector2i(int(floor(g.x)), int(floor(g.y)))
+	if qc.y == phase_gate:
+		var gv: float = cell.call(qc)
+		var f := g - Vector2(qc)
+		if f.y < gv:
+			var inside := f.y
+			if gv < 1.0 or float(cell.call(qc + Vector2i(0, 1))) <= 0.0:
+				inside = minf(inside, gv - f.y)
+			if float(cell.call(qc + Vector2i(-1, 0))) <= 0.0:
+				inside = minf(inside, f.x)
+			if float(cell.call(qc + Vector2i(1, 0))) <= 0.0:
+				inside = minf(inside, 1.0 - f.x)
+			return inside * 16.0
 	var dmin := 1000.0
 	for j in range(-1, 2):
 		for i in range(-1, 2):
@@ -7944,6 +8384,9 @@ func _apply_biped(p: Dictionary) -> void:
 		_rot_world(_b["Head"], Vector3.UP, _turn_lead_yaw(_face_head) - _turn_lead_yaw(_face_chest))      # głowa prowadzi zwrot (E4)
 	_clamp_head()
 	_clamp_body()
+	if _act != null and not _dead:
+		_climb_limbs(p)
+		return
 	# Stopa stoi (kotwica w świecie), gdy cel jest najwyżej `stance_tol` nad gruntem. SPEC `stance_tol` (E4): klip `human` na krótkich nogach
 	# Rzeźnika unosi stopę podporową w połowie podpory o ok. 3 cm — przy 1,5 cm kotwica puszczała i stopa sunęła z klipem. Tylko w udziale
 	# klipu chodu: w szarży stopa z kodu przenoszona jest nisko i kotwica łapała ją w locie.
@@ -8102,7 +8545,7 @@ func _apply_biped(p: Dictionary) -> void:
 			target += _chips * _chand_k                           # ręce idą za biodrami z klipu (kołysanie kroku)
 			if _carm > 0.0:
 				target = target.lerp(_chand[side], _carm * _chand_k)      # zapowiedź i cios: dłoń tam, gdzie w klipie
-		target = _cap_hand(target, side)
+		target = _cap_hand(_hand_blend(side, target, true), side)                  # po ruchu po krawędzi ręka wraca do marszu z barkiem (ST2.5)
 		var elevation := smoothstep(_gp(_b[side + "Arm"]).origin.y - 0.12, _gp(_b[side + "Arm"]).origin.y + 0.45, target.y)
 		var pole := Vector3(-0.4, -0.5, sg * 0.8)
 		if body_motion:

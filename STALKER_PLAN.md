@@ -1,6 +1,6 @@
 # STALKER_PLAN — Stalker na poziomie gier AAA
 
-**Stan (2026-12-18): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897), ST2a (1.7.898); reszta ST2 i ST3–ST6
+**Stan (2026-12-19): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897), ST2a (1.7.898), ST2c (1.7.899); ST2b i ST3–ST6
 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
 na `main` 1.7.895 (`36ec18ba`). Materiał:
 - film studyjny;
@@ -201,6 +201,25 @@ trzeba sprawdzić `--funtest` i dzienniki. Dlatego ST2b idzie bezpośrednio prze
 - Kroki: kontakty klipu `zombie` (lewa stopa w fazie 0, prawa w 0,5) i szurnięcie prawej w fazie 0,12. Głos kroku ma pod spodem
   `step_<podłoże>`. Nowy dźwięk: `stalker_drag` ×2. Napis daje `stalker_step`, osobnego nie ma.
 - Cisza w czatowaniu: pole `tread` w `view_info` (0 poza polowaniem i na odcinkach wspinaczki). ST3.4 poda tu wartość pośrednią.
+
+**Zrobione w 1.7.899 (ST2c):**
+- Krawędź grafu to jeden wspólny model (`stalker_climb.gd`): z rodzaju krawędzi i kafli wokół niej wynika ruch, tor ciała dla serwera
+  oraz tabele bioder, dłoni i stóp dla widoku. Serwer liczy tylko postęp 0…1. Prędkość 60 px/s i długości krawędzi zostały, więc czasy
+  przejść też.
+- Zamiast klipów `climb`, `drop` i `land` jest dziewięć ruchów: stopień, wciągnięcie na krawędź, wyjście przez deski, długi krok przez
+  lukę, skok, zejście, zeskok z rantu, opuszczenie przez deski, skok z chwytem za krawędź. Wszystkie są na mapach kampanii.
+- Odstępstwo od planu: na pomost nie wspina się przed nim jak gracz, tylko wychodzi przez deski i tak samo przez nie schodzi. Graf
+  prowadzi go w osi pomostu, a przez przeszkody przenika i tak (GDD §7.3).
+- Tabele są w miejscach świata i zależą tylko od postępu, więc dłonie i stopy nie suną nawet między paczkami sieci. Ręka sięga 16 px od
+  barku, dlatego przy krawędzi kuca głęboko i mocno się pochyla: dłoń „trzyma” tylko tam, gdzie naprawdę sięga.
+- Nowy hałas odwołuje krawędź, dopóki Stalker stoi na podłożu startu; oderwany kończy ruch. Zapowiedź nie zaczyna się w trakcie ruchu,
+  a kula w locie działa po lądowaniu.
+- Klient dostaje opis krawędzi i postęp (`edge_pack`) i buduje z nich ten sam ruch. Przy spóźnionych paczkach postęp czeka, zamiast się
+  cofać, a skończona krawędź nie wraca.
+- Barykada: trzy klipy (`rend`, `rend_both`, `ram`) mieszczą się pod nadprożem 48 px, pazury są na licu desek w chwili obrażeń. Od
+  stanięcia do rozbicia 2,65 s jak dotąd. Kula przerywa zamach, który zaczyna się potem od nowa: razem z zatrzymaniem do 1,05 s zwłoki.
+- Dźwięki: `stalker_climb` ×3, `stalker_climb_wood` ×2, `stalker_land` ×2, z napisami. W czatowaniu krawędzie grają ciszej (0,4), ale
+  grają. Kurz z przegród oświetla teraz scena; w ciemności świecił białymi kulkami.
 
 ### ST3 · Łuk spotkania (L1, L2, L4; U6 przesądzone w D4)
 
