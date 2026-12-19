@@ -65,27 +65,28 @@ static func light_weapon_on(pos: Vector2, tree: SceneTree, space: PhysicsDirectS
 ## Gracz stojący w świetle zapalonej lampy misji (`lamp.gd`, znacznik „I"): do `LAMP_SEE_M` od żarówki bez ściany po drodze, a od `pos`
 ## nie dalej niż `reach_m` i też bez ściany — albo null. Stalker idzie do takiego gracza jak do latarki; zgaszona (stłuczona) lampa go chowa.
 static func lamp_lit_player(pos: Vector2, tree: SceneTree, space: PhysicsDirectSpaceState2D, reach_m := LAMP_STALKER_M) -> Node2D:
-	var lamps := tree.get_nodes_in_group("mission_lamps")
-	if lamps.is_empty():
-		return null
 	for p in tree.get_nodes_in_group("players"):
 		if p.dead:
 			continue
 		var c: Vector2 = p.global_position + Vector2(0, -9)
-		if c.distance_to(pos) > reach_m * PX_PER_M:
-			continue
-		for l in lamps:
-			if not l.lit:
-				continue
-			var b: Vector2 = l.bulb_pos()
-			if c.distance_to(b) > LAMP_SEE_M * PX_PER_M:
-				continue
-			if not Sight.clear(space, b, c):
-				continue
-			if not Sight.clear(space, pos, c):
-				continue
+		if c.distance_to(pos) <= reach_m * PX_PER_M and under_lamp(c, tree, space) and Sight.clear(space, pos, c):
 			return p
 	return null
+
+## Czy punkt leży w świetle zapalonej lampy misji: do `LAMP_SEE_M` od żarówki, bez ściany po drodze.
+static func under_lamp(at: Vector2, tree: SceneTree, space: PhysicsDirectSpaceState2D) -> bool:
+	for l in tree.get_nodes_in_group("mission_lamps"):
+		if l.lit and at.distance_to(l.bulb_pos()) <= LAMP_SEE_M * PX_PER_M and Sight.clear(space, l.bulb_pos(), at):
+			return true
+	return false
+
+## Czy gracza widać w świetle — po cichu Stalker bije tylko takich (STALKER_PLAN.md ST3.4): sam świeci (latarka, wiązka, płomień), stoi pod
+## zapaloną lampą misji albo w snopie kolegi.
+static func is_lit(p: Node2D, tree: SceneTree, space: PhysicsDirectSpaceState2D) -> bool:
+	if p.flashlight or (p.w_firing and int(Weapons.def(int(p.weapon)).kind) in [Weapons.Kind.BEAM, Weapons.Kind.FLAME]):
+		return true
+	var c: Vector2 = p.global_position + Vector2(0, -9)
+	return under_lamp(c, tree, space) or flashlight_on(c, tree, space) != null
 
 ## Migotanie wszystkich świateł graczy do tej chwili (ms) — krzyk Żyły w fazie 3.
 static var flicker_until_ms := 0

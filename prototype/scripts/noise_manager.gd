@@ -17,6 +17,7 @@ signal interrupted(actor: String, saved: bool)
 signal lure_used(by: Node)                  ## serwer: świeże Q może przerwać zamach, BAIT dopiero po lure_confirmed
 signal lured(lock: float)                   ## każdy peer: Stalker przytrzymany na wabiku przez `lock` s (0 = przytrzymanie przerwane)
 signal lure_broken_by_light                  ## każdy peer: Stalker dostrzegł światło w trakcie przytrzymania
+signal spiked                               ## serwer: skryptowy skok Uwagi (`script_spike`) — misja woła Stalkera, więc kończy też jego odpoczynek (ST3.1)
 signal noise_added(amount: float, pos: Vector2, tag: String)   ## serwer: każde zdarzenie hałasu po mnożnikach (mission.gd: hałas graczy)
 signal tremor_added(strength: float, pos: Vector2, tag: String)   ## serwer: drganie gruntu (`tremor`) — test, dziennik
 signal peak_released                        ## każdy peer: Uwaga za długo na 100 — sama opadła do PEAK_RELEASE (hud.gd: komunikat „oddech”)
@@ -319,6 +320,7 @@ func script_spike(min_level: float, pos: Vector2) -> void:
 	noise_serial += 1
 	if level >= NightShift.awake_threshold(AWAKE_THRESHOLD):
 		stalker_awake = true
+	spiked.emit()
 	level_changed.emit(level, stalker_awake)
 	_push_now()
 

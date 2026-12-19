@@ -30,20 +30,32 @@ Rodzaje łańcuchów:
   `strip_arms`: auto-wagi `rig_trellis.py` dały włosom Stalkera ok. 50% wag rąk, a uszom Podsłuchacza 15–20% wag barków (szły za
   uniesionymi rękami) — w wierzchołkach pasma wagi rąk przechodzą na pozostałe kości; skóra rąk (bliżej kości rąk niż `mask.arm_r`) nie
   należy do pasma. Pozycja, której zostaje i ręka, i pasmo, idzie w całości do przeważającego (żaden wierzchołek łańcucha nie ma wag rąk).
+- `LOOSE` (Stalker, STALKER_PLAN.md ST3): zamiast obrysu i koloru — luźne części po grubości siatki (`loose_parts`). Wierzchołek cienki
+  (< `thin` m do przeciwnej strony) należy do włosów albo do tkaniny, zależnie od tego, skąd wisi: droga po cienkiej siatce od włosów na plecach
+  (`roots`) albo od pasa (`belt`), wygrywa mniejszy objazd. Łańcuch z polem `loose` bierze swoją część: `back` włosy za osią szyi, `front` pasma
+  od skroni na klatkę, `cloth` tkaninę (także strzępy poniżej `min_z`). Skóra pleców wychodzi z pasm, a wszystkie cienkie części tracą wagi rąk
+  (tkanina także szyi, głowy i tułowia): w klęku i w zamachu pasma przy barkach szły za uniesioną ręką, a koniec płata stawał na sztorc
+  za biodrami. Meshy skleił włosy z plecami i przepaską w jedną powłokę, więc poniżej karku (`cut`) siatka jest rozcięta wzdłuż granicy
+  (`cut_loose`) — inaczej między głową a biodrami ciągnęła się płachta trójkątów. `head`: czaszka i włosy idą sztywno z głową — auto-wagi dały
+  czubkowi głowy 70% kości głowy, a resztę szyi, tułowiowi i barkom, więc przy ruchu ręki spod włosów wychodziła wewnętrzna warstwa czaszki,
+  a oczy z kodu (w całości na kości głowy) wysuwały się z oczodołów.
 
 Współrzędne: układ modelu z gry (Blender po imporcie glTF): +X przód, +Y lewa strona postaci, +Z w górę, metry.
 `--preview=PREFIX`: rendery kontrolne wag (spoczynek i łańcuchy odchylone o 35°) — PREFIX_rest.png, PREFIX_swing.png (z pasmami
 także widok z tyłu: PREFIX_rest_back.png, PREFIX_swing_back.png).
 """
+import heapq
 import json
 import math
 import os
 import struct
 import sys
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -81,18 +93,22 @@ CHAINS = {
     # Stalker v2 (Meshy, 1,8 m po `prep_enemy3d.py`): włosy spadają z tyłu głowy płatem za plecami do z ≈ 0,5 (x −0,10 przy karku,
     # −0,20 na dole, |y| < 0,12), przepaska wokół bioder od z ≈ 1,1 do 0,6 (z przodu ciemny płat, z tyłu i po bokach jasne strzępy).
     "stalker": [
-        # trzy pasma od kości głowy przez środek płata włosów (rzut z boku); obrys pleców `back` odcina skórę pleców, pośladków i ud,
-        # `v_max` — jasne strzępy przepaski za włosami (V 0,37–0,49, włosy i skóra < 0,3)
+        # trzy pasma po cztery człony od kości głowy przez środek płata włosów (rzut z boku); co jest włosami, rozstrzyga `LOOSE`. Włosy sięgają
+        # z ≈ 0,65 (pojedyncze kosmyki 0,35): z trzema członami wszystko poniżej 1,05 było sztywne i w klęku wbijało się 0,2 m w ziemię
         {"kind": "strands", "name": "hair", "parent": "mixamorig:Head", "ramp": (0.03, 0.22), "share": 1.0, "smooth": 3, "strip_arms": True,
-         "strands": [[(-0.10, 0.065, 1.62), (-0.145, 0.07, 1.35), (-0.17, 0.055, 1.05), (-0.185, 0.035, 0.75)],
-                     [(-0.10, 0.0, 1.62), (-0.145, 0.0, 1.35), (-0.17, 0.0, 1.05), (-0.185, 0.0, 0.75)],
-                     [(-0.10, -0.065, 1.62), (-0.145, -0.07, 1.35), (-0.17, -0.055, 1.05), (-0.185, -0.035, 0.75)]],
-         "mask": {"back": [(0.45, 0.6, 0.9, 1.1, 1.3, 1.45, 1.6, 1.7), (-0.15, -0.15, -0.145, -0.12, -0.11, -0.11, -0.10, -0.10)],
-                  "z": (0.45, 1.66), "abs_y": (0.0, 0.17), "v_max": 0.3, "arm_r": 0.04}},
+         "strands": [[(-0.10, 0.065, 1.62), (-0.142, 0.07, 1.37), (-0.165, 0.06, 1.11), (-0.18, 0.045, 0.86), (-0.19, 0.03, 0.60)],
+                     [(-0.10, 0.0, 1.62), (-0.142, 0.0, 1.37), (-0.165, 0.0, 1.11), (-0.18, 0.0, 0.86), (-0.19, 0.0, 0.60)],
+                     [(-0.10, -0.065, 1.62), (-0.142, -0.07, 1.37), (-0.165, -0.06, 1.11), (-0.18, -0.045, 0.86), (-0.19, -0.03, 0.60)]],
+         "mask": {"z": (0.25, 1.66), "abs_y": (0.0, 0.23), "arm_r": 0.04}, "loose": "back"},
+        # pasma od skroni na klatkę, prawe i lewe (środki z siatki): w ukłonie głowy i w klęku wiszą z głowy zamiast ciągnąć się do barków
+        {"kind": "strands", "name": "lock", "parent": "mixamorig:Head", "ramp": (0.0, 0.14), "share": 1.0, "smooth": 3, "strip_arms": True,
+         "strands": [[(0.03, -0.08, 1.60), (0.06, -0.082, 1.43), (0.08, -0.108, 1.25)],
+                     [(0.02, 0.078, 1.60), (0.07, 0.073, 1.43), (0.088, 0.078, 1.27)]],
+         "mask": {"z": (1.13, 1.62), "abs_y": (0.052, 0.17), "arm_r": 0.04}, "loose": "front"},
         # przepaska: pierścień 6 łańcuchów z bioder jak dół szaty Kapłana; uda Stalkera są cienkie (promień ok. 0,045 m), a pod przepaską
         # (strzępy do z ≈ 0,58) `min_z` zostawia łydki przy nogach
         {"kind": "skirt", "name": "cloth", "parent": "mixamorig:Hips", "count": 6, "levels": (1.0, 0.84, 0.68), "top": 1.02, "full": 0.88,
-         "share": 1.0, "leg_r": (0.05, 0.075), "min_z": 0.55},
+         "share": 1.0, "leg_r": (0.05, 0.075), "min_z": 0.55, "loose": "cloth"},
     ],
     # Podsłuchacz v2 (Meshy, 1,8 m): uszy jak skrzydła nietoperza — płaty od boków czaszki (|y| ≈ 0,11, z 1,6) do czubków
     # (|y| ≈ 0,5, z 1,77), nieco za głową (x −0,2…−0,02)
@@ -124,6 +140,17 @@ CHAINS = {
         {"kind": "skirt", "name": "cloth", "parent": "mixamorig:Hips", "count": 8, "levels": (0.84, 0.64, 0.42), "top": 0.86, "full": 0.70,
          "share": 1.0, "leg_r": (0.11, 0.17), "hem": {"y": (0.11, 0.16), "front": (0.33, 0.55), "back": (0.44, 0.55)}},
     ],
+}
+
+## luźne części rodzaju (`loose_parts`): pasma i strzępy są jedną powłoką z ciałem, ale mają 3–18 mm grubości (ciało ≥ 30 mm). `roots` — pas wysokości,
+## z którego liczy się droga włosów, `belt` — brzeg tkaniny przy pasie, `front` — x, między którymi włosy z tyłu przechodzą w pasma z przodu,
+## `bright` — jaśniejsze teksele to tkanina (V 0,37–0,49, włosy i skóra < 0,3); rozstrzyga tylko tam, gdzie pasmo jest sklejone z tkaniną,
+## `cut` — poniżej tej wysokości (na karku, gdzie indziej) siatka jest rozcięta między włosami a resztą; wyżej włosy wyrastają z głowy; kark to
+## |y| ≤ `nape` za osią szyi — dalej w bok jest już bark,
+## `head` — przejście szyi w czaszkę: (od, do) wysokości liczonej po skosie od karku do brody (z + `tilt` · x)
+LOOSE = {
+    "stalker": {"thin": 0.018, "roots": (1.15, 1.35), "belt": (0.93, 1.07), "front": (-0.055, -0.02), "abs_y": 0.23, "bright": 0.3, "cut": (1.40, 1.52), "nape": 0.10,
+                "head": {"from": 1.50, "to": 1.57, "tilt": 0.35}},
 }
 
 
@@ -259,9 +286,164 @@ def arm_distance(pts, arm):
     return d
 
 
-def strand_parts(ch, pts, body, arm, me, pid):
-    """Udziały kości pasm `strands` (kolejność jak `bone_names`) i maska poza skórą rąk (1 — wolno przepiąć)."""
+def place_graph(pts, me, pid):
+    """Sąsiedzi miejsc (`weld`) po krawędziach siatki z długością: lista list (miejsce, m)."""
+    n = int(pid.max()) + 1
+    at = np.zeros((n, 3))
+    at[pid] = pts
+    e = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get("vertices", e)
+    e = np.unique(np.sort(pid[e.reshape(-1, 2)], axis=1), axis=0)
+    e = e[e[:, 0] != e[:, 1]]
+    out = [[] for _ in range(n)]
+    for a, b in e:
+        d = float(np.linalg.norm(at[a] - at[b]))
+        out[a].append((int(b), d))
+        out[b].append((int(a), d))
+    return at, out
+
+
+def thickness(pts, me, pid):
+    """Grubość siatki pod miejscem (m): droga promienia w głąb, przeciwnie do normalnej, do przeciwnej strony powłoki; 1,0 bez trafienia."""
+    n = int(pid.max()) + 1
+    nrm = np.zeros((n, 3))
+    tree = BVHTree.FromPolygons([Vector(p) for p in pts], [tuple(p.vertices) for p in me.polygons])
+    for p in me.polygons:
+        a, b, c = (pts[i] for i in p.vertices[:3])
+        f = np.cross(b - a, c - a)                    # długość = 2 × pole, więc suma jest ważona polem
+        for i in p.vertices:
+            nrm[pid[i]] += f
+    at = np.zeros((n, 3))
+    at[pid] = pts
+    out = np.ones(n)
+    for i in range(n):
+        ln = float(np.linalg.norm(nrm[i]))
+        if ln < 1e-12:
+            out[i] = 0.0
+            continue
+        d = Vector(-nrm[i] / ln)
+        hit = tree.ray_cast(Vector(at[i]) + d * 2e-4, d, 1.0)
+        out[i] = hit[3] if hit[0] is not None else 1.0
+    return out
+
+
+def walk(graph, seeds, inside):
+    """Najkrótsza droga po krawędziach od miejsc `seeds` przez miejsca `inside` (Dijkstra); nieosiągalne — inf."""
+    dist = np.full(len(graph), np.inf)
+    heap = []
+    for s in np.nonzero(seeds & inside)[0]:
+        dist[s] = 0.0
+        heap.append((0.0, int(s)))
+    heapq.heapify(heap)
+    while heap:
+        d, i = heapq.heappop(heap)
+        if d > dist[i]:
+            continue
+        for j, step in graph[i]:
+            if inside[j] and d + step < dist[j]:
+                dist[j] = d + step
+                heapq.heappush(heap, (dist[j], j))
+    return dist
+
+
+def loose_parts(spec, pts, body, pid, arm):
+    """Luźne części ciała (STALKER_PLAN.md ST3): (włosy 0..1, luźny 0/1) na wierzchołek. Cienkie miejsca (po dwóch przebiegach średniej
+    sąsiadów, bez pojedynczych trafień w bok pasma) dzieli objazd: o ile droga po cienkiej siatce od włosów na plecach i od pasa jest dłuższa
+    od spadku w pionie. Pasmo sklejone z tkaniną przechodzi płynnie (±2 cm objazdu). Odłamki bez połączenia biorą udział z najbliższego
+    osiągniętego miejsca (do 30 cm — końce pasm wiszą w kawałkach)."""
+    me = body.data
+    at, graph = place_graph(pts, me, pid)
+    bright = np.bincount(pid, weights=vertex_rgb(body).max(axis=1)) / np.bincount(pid) > spec["bright"]
+    thin = (thickness(pts, me, pid) < spec["thin"]).astype(float)
+    for _ in range(2):
+        thin = np.array([(thin[i] + sum(thin[j] for j, _d in graph[i])) / (1 + len(graph[i])) for i in range(len(graph))])
+    far = arm_distance(at, arm) > 0.04
+    # odłamki: małe składowe całe są luźne (promień z ich brzegu często mija drugą stronę)
+    label = np.full(len(graph), -1)
+    sizes = []
+    for s in range(len(graph)):
+        if label[s] >= 0:
+            continue
+        label[s] = len(sizes)
+        stack, count = [s], 0
+        while stack:
+            i = stack.pop()
+            count += 1
+            for j, _d in graph[i]:
+                if label[j] < 0:
+                    label[j] = label[s]
+                    stack.append(j)
+        sizes.append(count)
+    shard = np.array(sizes)[label] < 400
+    loose = ((thin > 0.5) | shard) & far & (np.abs(at[:, 1]) <= spec["abs_y"])
+    z = at[:, 2]
+    roots = loose & (z > spec["roots"][0]) & (z < spec["roots"][1]) & (at[:, 0] < spec["front"][0])
+    edge = np.array([any(not loose[j] for j, _d in graph[i]) for i in range(len(graph))])
+    belt = loose & edge & (z > spec["belt"][0]) & (z < spec["belt"][1])
+    by_hair = walk(graph, roots, loose) - np.maximum(spec["roots"][0] - z, 0.0)
+    by_belt = walk(graph, belt, loose) - np.maximum(spec["belt"][0] - z, 0.0)
+    known = loose & (np.isfinite(by_hair) | np.isfinite(by_belt))
+    hair = np.zeros(len(graph))
+    a, b = np.where(np.isfinite(by_hair), by_hair, 9.0), np.where(np.isfinite(by_belt), by_belt, 9.0)
+    hair[known] = smoothstep(-0.02, 0.02, (b - a + np.where(bright, -0.04, 0.02))[known])
+    hair[loose & (z > spec["belt"][1])] = 1.0                           # nad pasem luźne są tylko włosy
+    lost = np.nonzero(loose & ~known & (z <= spec["belt"][1]))[0]
+    ref = np.nonzero(known)[0]
+    for i in lost:
+        d = np.linalg.norm(at[ref] - at[i], axis=1)
+        k = int(np.argmin(d))
+        if d[k] < 0.3:
+            hair[i] = hair[ref[k]]
+        else:
+            loose[i] = False
+    print("LOOSE miejsca: %d luźnych z %d, włosy %d, odłamki %d" % (int(loose.sum()), len(graph), int((hair > 0.5).sum()), len(lost)))
+    return hair[pid], loose[pid]
+
+
+def cut_loose(spec, body, hair, loose):
+    """Rozcięcie siatki między ścianami włosów a resztą poniżej `cut`: wierzchołki granicy dostają po kopii na każdą stronę. Zwraca
+    (włosy, luźny, strona) na wierzchołek nowej siatki — poniżej cięcia włosy to 0 albo 1. Normalne narożników wracają bez zmian."""
+    me = body.data
+    normals = [c.vector[:] for c in me.corner_normals]
+    mw = body.matrix_world
+
+    def under(p):
+        return p.z < spec["cut"][1 if p.x > sum(spec["front"]) * 0.5 or abs(p.y) > spec["nape"] else 0]
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    origin = bm.verts.layers.int.new("loose_from")
+    for v in bm.verts:
+        v[origin] = v.index
+    bm.faces.ensure_lookup_table()
+    strand = [sum(hair[v.index] for v in f.verts) / len(f.verts) > 0.5 for f in bm.faces]
+    border = [e for e in bm.edges if len({strand[f.index] for f in e.link_faces}) > 1 and all(under(mw @ v.co) for v in e.verts)]
+    bmesh.ops.split_edges(bm, edges=border)
+    # ściany obu stron stykające się samym wierzchołkiem (bez wspólnej krawędzi) zostałyby połączone nitką
+    touch = 0
+    for v in [v for v in bm.verts if under(mw @ v.co) and len({strand[f.index] for f in v.link_faces}) > 1]:
+        for f in [f for f in v.link_faces if strand[f.index]]:
+            if len({strand[g.index] for g in v.link_faces}) > 1:
+                bmesh.utils.face_vert_separate(f, v)
+                touch += 1
+    bm.verts.ensure_lookup_table()
+    came = np.array([v[origin] for v in bm.verts])
+    side = np.array([sum(strand[f.index] for f in v.link_faces) * 2 > len(v.link_faces) for v in bm.verts])
+    bm.verts.layers.int.remove(origin)
+    added = len(bm.verts) - len(me.vertices)
+    bm.to_mesh(me)
+    bm.free()
+    me.normals_split_custom_set(normals)
+    below = np.array([under(mw @ v.co) for v in me.vertices])
+    print("LOOSE rozcięte krawędzie: %d, rozdzielone narożniki: %d, nowe wierzchołki: %d" % (len(border), touch, added))
+    return np.where(below, side.astype(float), hair[came]), loose[came] | (below & side), below & side
+
+
+def strand_parts(ch, pts, body, arm, me, pid, hair=None):
+    """Udziały kości pasm `strands` (kolejność jak `bone_names`) i maska poza skórą rąk (1 — wolno przepiąć). `hair` — udział włosów
+    tego łańcucha z `loose_parts`, mnożony przez maskę."""
     mask = strand_mask(ch["mask"], pts, body, arm)
+    if hair is not None:
+        mask = mask * hair
     near = [polyline(pts, sub["points"]) for sub in ch["subs"]]
     d = np.array([q[0] for q in near])
     inv = 1.0 / (d + 0.01) ** 4                       # najbliższe pasmo przeważa, między pasmami miękko
@@ -276,10 +458,13 @@ def strand_parts(ch, pts, body, arm, me, pid):
     return [part * skin for part in parts], skin
 
 
-def weld(pts):
+def weld(pts, side=None):
     """Wierzchołki w tym samym miejscu (rozcięte na szwach UV przy imporcie glTF): id miejsca na wierzchołek. Wagi łańcuchów muszą być
-    w nich równe, inaczej szew pęka przy wahnięciu."""
-    _, pid = np.unique(np.round(pts, 5), axis=0, return_inverse=True)
+    w nich równe, inaczej szew pęka przy wahnięciu. `side` (0/1) rozdziela kopie po dwóch stronach cięcia `cut_loose`."""
+    key = np.round(pts, 5)
+    if side is not None:
+        key = np.column_stack([key, side.astype(float)])
+    _, pid = np.unique(key, axis=0, return_inverse=True)
     return pid.ravel()
 
 
@@ -396,8 +581,14 @@ def seg_dist(p, a, b):
     return np.linalg.norm(p - (a + t[:, None] * ab), axis=1), t
 
 
-def reweight(body, arm, chains):
+def reweight(body, arm, chains, spec=None):
     me = body.data
+    hair = side = None
+    if spec:
+        pts = np.array([(body.matrix_world @ v.co)[:] for v in me.vertices])
+        hair, thin = loose_parts(spec, pts, body, weld(pts), arm)
+        hair, thin, side = cut_loose(spec, body, hair, thin)
+        me = body.data
     pts = np.array([(body.matrix_world @ v.co)[:] for v in me.vertices])
     n = len(pts)
     groups = {g.name: g.index for g in body.vertex_groups}
@@ -412,7 +603,7 @@ def reweight(body, arm, chains):
     arm_cols = [gi for gname, gi in groups.items() if gname.endswith(("Arm", "ForeArm", "Hand", "Shoulder")) or "Claw" in gname]
     arm_w = w[:, arm_cols].sum(axis=1)
     free = np.where(arm_w > 0.0, 0.0, 1.0)            # nawet śladowa waga ręki (Rzeźnik: < 0,02 przy pazurach) wyklucza wierzchołek
-    pid = weld(pts)
+    pid = weld(pts, side)
     not_arm = (1.0 - np.isin(np.arange(w.shape[1]), arm_cols))[None, :]
 
     def strip(f, parent):
@@ -425,6 +616,33 @@ def reweight(body, arm, chains):
         w[has] += w[has] * (gone[has] / rest[has])[:, None] * not_arm
         w[(gone > 0.0) & ~has, groups[parent]] += gone[(gone > 0.0) & ~has]
         return gone
+    # luźne części (`LOOSE`): cienkie wierzchołki tracą wagi rąk, a tkanina także szyi, głowy i tułowia — wisi od pasa
+    loose = {}
+    changed = np.zeros(n, dtype=bool)
+    if spec:
+        cloth = np.where(thin & (pts[:, 2] <= spec["belt"][1]), 1.0 - hair, 0.0)
+        ahead = smoothstep(spec["front"][0], spec["front"][1], pts[:, 0])
+        loose = {"back": hair * (1.0 - ahead), "front": hair * ahead, "cloth": cloth}
+        # biodra i uda poniżej pasa też nie idą za ręką (auto-wagi sięgały z dłoni wiszącej obok)
+        low = (pts[:, 2] < spec["belt"][1]) & (np.abs(pts[:, 1]) < spec["abs_y"]) & (arm_distance(pts, arm) > 0.1)
+        gone = strip(np.maximum(np.clip(hair + cloth, 0.0, 1.0), low), chains[0]["parent"])
+        up_cols = [gi for gname, gi in groups.items() if gname.endswith(("Neck", "Head")) or "Spine" in gname]
+        cut = w[:, up_cols] * cloth[:, None]
+        w[:, up_cols] -= cut
+        w[:, groups["mixamorig:Hips"]] += cut.sum(axis=1)
+        changed = (gone > 0.0) | (cut.sum(axis=1) > 0.0)
+        hd = spec["head"]
+        ay = np.abs(pts[:, 1])
+        throat = (1.0 - smoothstep(0.055, 0.075, ay)) * smoothstep(1.47, 1.51, pts[:, 2])            # gardło nie idzie za ręką
+        changed |= strip(throat, "mixamorig:Neck") > 0.0
+        skull = smoothstep(hd["from"], hd["to"], pts[:, 2] + hd["tilt"] * pts[:, 0]) * (ay < 0.16)
+        skull = np.maximum(skull, hair)                                     # włosy: głowa, a niżej łańcuchy
+        w[:] *= (1.0 - skull)[:, None]
+        w[:, groups["mixamorig:Head"]] += skull
+        changed |= skull > 0.0
+        arm_w = w[:, arm_cols].sum(axis=1)
+        free = np.where(arm_w > 0.0, 0.0, 1.0)
+        print("LOOSE wagi rąk przeniesione: %.1f, szyi, głowy i tułowia z tkaniny na biodra: %.1f" % (gone.sum(), cut.sum()))
     for ch in chains:
         names = bone_names(ch)
         for name in names:
@@ -454,7 +672,8 @@ def reweight(body, arm, chains):
             if "min_x" in ch:                       # fartuch: tylko płat przed nogami (spodnie pod nim zostają przy nogach)
                 take *= smoothstep(ch["min_x"] - 0.01, ch["min_x"] + 0.01, pts[:, 0] - hip[0])
             if "min_z" in ch:                       # krótka przepaska (Stalker): łydki pod nią są dalej od osi goleni niż `leg_r`
-                take *= smoothstep(ch["min_z"] - 0.03, ch["min_z"] + 0.03, pts[:, 2])
+                low = smoothstep(ch["min_z"] - 0.03, ch["min_z"] + 0.03, pts[:, 2])
+                take *= np.maximum(low, loose[ch["loose"]]) if "loose" in ch else low       # cienkie strzępy poniżej idą z tkaniną
             if "hem" in ch:                         # brzeg zależny od |y| (Wołek): niżej tylko płaty między nogami
                 hm = ch["hem"]
                 ay = np.abs(pts[:, 1] - hip[1])
@@ -489,7 +708,7 @@ def reweight(body, arm, chains):
             k2 = smoothstep(p[1][2] + 0.06, p[1][2] - 0.06, pts[:, 2])
             parts = [take * (1.0 - k2), take * k2]
         if ch["kind"] == "strands":
-            parts, skin = strand_parts(ch, pts, body, arm, me, pid)
+            parts, skin = strand_parts(ch, pts, body, arm, me, pid, loose.get(ch.get("loose")))
             if ch.get("strip_arms", False):
                 # wagi rąk w pasmie przechodzą na pozostałe kości dotychczasowych wag (przy braku — na kość `parent`), płynnie z udziałem
                 gone = strip(smoothstep(0.02, 0.35, sum(parts)) * skin, ch["parent"])
@@ -517,13 +736,13 @@ def reweight(body, arm, chains):
             new_cols[name] = new_cols.get(name, np.zeros(n)) + part * scale
         take_total += take
         print("CHAIN", ch["name"], "wierzchołki > 0,95: %d, > 0,5: %d, > 0,05: %d" % (int((take > 0.95).sum()), int((take > 0.5).sum()), int((take > 0.05).sum())))
-    # stare wagi zmniejszone o to, co przejęły łańcuchy; potem maks. cztery wpływy i normalizacja — tylko w wierzchołkach łańcuchów,
-    # reszta siatki zostaje bit w bit jak w bazie
+    # stare wagi zmniejszone o to, co przejęły łańcuchy; potem maks. cztery wpływy i normalizacja — tylko w wierzchołkach łańcuchów
+    # i luźnych części, reszta siatki zostaje bit w bit jak w bazie
     w *= (1.0 - take_total)[:, None]
     for name, col in new_cols.items():
         w[:, groups[name]] = col
-    touched = np.nonzero(take_total > 1e-9)[0]
-    bad = w[touched][:, arm_cols].sum(axis=1) > 0.0
+    touched = np.nonzero((take_total > 1e-9) | changed)[0]
+    bad = w[take_total > 1e-9][:, arm_cols].sum(axis=1) > 0.0
     if bad.any():
         raise RuntimeError("wierzchołki rąk na łańcuchach: %d" % int(bad.sum()))
     for i in touched:
@@ -690,7 +909,7 @@ def main():
         elif ch["kind"] == "strands":
             expand_strands(ch)
     add_bones(arm, chains)
-    reweight(body, arm, chains)
+    reweight(body, arm, chains, LOOSE.get(kind))
     pre = arg("--preview")
     if pre:
         preview(arm, chains, pre)

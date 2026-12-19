@@ -129,7 +129,9 @@ Dev: `--nofar` wyłącza dalekie wersje — do porównania w grze. Progi i chara
 
 Tło wg miejsca (`weather_fx.gd: _beds()`, niezależnie od pogody): pod dachem gra `amb_air`, w podziemiach `amb_drips`, a `amb_forest`
 cichnie pod dachem (−13 → −19 dB). Pętle pozycyjne przedmiotów: uzbrojona mina (`mine_beep_loop`), radiostacja w kryjówce
-(`radio_static_loop`). `stalker_appear` gra, gdy przebudzony Stalker wychodzi z mroku dla lokalnego gracza.
+(`radio_static_loop`). `stalker_appear` gra, gdy przebudzony Stalker wychodzi z mroku dla lokalnego gracza. `stalker_cower` (od 1.7.903, dwa
+warianty) gra, gdy skupiony ogień rzuca go na kolana: ryk, który 0,32 s później, w chwili uderzenia kolana, urywa się o ok. 10 dB
+przez zaciśnięte zęby. Kolano i pazury o podłoże odzywają się osobno, z modelu i z odgłosem podłoża.
 
 Podnoszenie przedmiotów: dźwięk zależy od rodzaju (`level.gd: PICKUP_SOUND`) — amunicja i skrzynia `ammo_pickup`, broń
 `weapon_pickup`, apteczka `medkit_pickup`, złom i skrytka `scrap_pickup`, nieśmiertelnik `tag_pickup`, reszta `item_pickup`.

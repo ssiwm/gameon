@@ -75,7 +75,7 @@ Kierunek: zamach Stalkera ma kosztować, a Q ma być na niego odpowiedzią w chw
 
 | # | Zmiana | Gdzie | Start (do strojenia) |
 |---|---|---|---|
-| S1 | **Wypad w ciosie:** po zapowiedzi Stalker doskakuje do celu o `LUNGE` px; odejście w ostatniej chwili już nie wystarcza, trzeba zareagować na początku zapowiedzi | `stalker.gd` `_tick_windup`, `Difficulty` `stalker_lunge` | 16 px; EASY ×0,5, HARD ×1,3 |
+| S1 | **Wypad w ciosie:** po zapowiedzi Stalker doskakuje do celu o `LUNGE` px; odejście w ostatniej chwili już nie wystarcza, trzeba zareagować na początku zapowiedzi | `stalker.gd` `_tick_windup`, `Difficulty` `stalker_lunge` | 16 px; EASY ×0,5, HARD ×1,3 (od 1.7.903 ×0,8, `STALKER_PLAN.md` ST3.2) |
 | S2 | **Q przerywa zapowiedź:** udane (nie „zwietrzałe”) Przesterowanie w trakcie `_windup` odwołuje cios i zawraca Stalkera na wabik; dziennik `stalker` `what: "baited"`, `player_stats[id].saves`, gdy celem był ktoś inny | `stalker.gd` (sprawdzenie `NoiseMgr.lure_left` przed `_tick_windup`), `mission.gd` | — |
 | S3 | **Cios mocniejszy wg trudności:** `deliver_hit(Difficulty.m("stalker_dmg"))` | `stalker.gd`, `difficulty.gd` | EASY 1, NORMAL 2, HARD 3 serca |
 | S4 | **Podpowiedź ratunku:** pierwsza zapowiedź ciosu na mnie, gdy mam ładunek → „{overcharge} — odciągnij go”; raz na misję, aż do pierwszego udanego Q | `hints.gd`, `ui.csv` | — |

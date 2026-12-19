@@ -1355,7 +1355,7 @@ func _drive_chat(delta: float) -> void:
 ## Poziomy HUD: T1 (zdrowie, amunicja, wskaźnik hałasu) zawsze w pełni; T2 (karta celu) i T3 (zegar, XP, sesja, sterowanie)
 ## przygasają po 4 s spokoju — bez wystrzałów i bez Uwagi ponad próg niepokoju — i wracają przy pierwszym hałasie.
 func _drive_tiers(delta: float) -> void:
-	var calm: bool = NoiseMgr.level < NoiseMgr.UNEASY_THRESHOLD and not NoiseMgr.hunting() \
+	var calm: bool = NoiseMgr.level < _uneasy_noise() and not NoiseMgr.hunting() \
 			and not Input.is_action_pressed("fire") and _hit_flash <= 0.01
 	_calm_t = _calm_t + delta if calm else 0.0
 	var target := 0.5 if _calm_t > 4.0 else 1.0
@@ -1525,22 +1525,24 @@ func _drive_noise() -> void:
 	var awake: bool = st != null and st.hunting()
 	var regular: bool = st != null and not st.pass_mode and not NoiseMgr.stalker_hold
 	# Na 1.1 wyjście zależy też od celu i przerwy. Nie obiecuj alarmu przy samym przekroczeniu progu.
-	var threshold := NightShift.awake_threshold(NoiseMgr.AWAKE_THRESHOLD) if regular else 101.0
+	var threshold: float = st.wake_noise() if regular else 101.0
 	if st != null and st.pass_mode and not NoiseMgr.stalker_hold and st._goal_ok():
 		threshold = st.pass_noise()
+	var uneasy := _uneasy_noise()
 	_noise_bar.ticks[0][0] = NightShift.sleep_threshold(NoiseMgr.SLEEP_THRESHOLD) / 100.0 if regular else -1.0
+	_noise_bar.ticks[1][0] = uneasy / 100.0
 	_noise_bar.ticks[2][0] = threshold / 100.0
 	var col := UiTheme.CALM
 	if awake or lvl >= threshold:
 		col = UiTheme.DANGER.lerp(Color.WHITE, 0.25 * (0.5 + 0.5 * sin(_blink * 8.0)) * Settings.fx_mult())
-	elif lvl >= NoiseMgr.UNEASY_THRESHOLD:
+	elif lvl >= uneasy:
 		col = UiTheme.ACCENT
 	_noise_bar.fill = col
-	_noise_state.text = "HUNTED" if awake else ("UNEASY" if lvl >= NoiseMgr.UNEASY_THRESHOLD else "CALM")
+	_noise_state.text = "HUNTED" if awake else ("UNEASY" if lvl >= uneasy else "CALM")
 	# ostrzeżenie pulsuje tylko w pościgu (HUNTED); „Reduce effects" zostawia stałą jasność
 	_noise_state.modulate.a = lerpf(1.0, 0.55 + 0.45 * sin(_blink * 6.0), Settings.fx_mult()) if awake else 1.0
-	_noise_state.add_theme_color_override("font_color", UiTheme.DANGER if awake else (UiTheme.ACCENT if lvl >= NoiseMgr.UNEASY_THRESHOLD else UiTheme.MUTED))
-	_noise_val.add_theme_color_override("font_color", col if lvl >= NoiseMgr.UNEASY_THRESHOLD else UiTheme.TEXT)
+	_noise_state.add_theme_color_override("font_color", UiTheme.DANGER if awake else (UiTheme.ACCENT if lvl >= uneasy else UiTheme.MUTED))
+	_noise_val.add_theme_color_override("font_color", col if lvl >= uneasy else UiTheme.TEXT)
 	_noise_bar.queue_redraw()
 	# pogoda misji (weather.gd): nazwa w kolorze pogody + skutki, żeby gracz widział, dlaczego hałas działa inaczej
 	var wid := Weather.active_id()
@@ -1764,6 +1766,11 @@ func _on_lured(lock: float) -> void:
 func _stalker() -> Node2D:
 	return get_tree().get_first_node_in_group("stalker") as Node2D
 
+## Od tej Uwagi Stalker nasłuchuje (szept, ostrzeżenie, kolor wskaźnika); po odejściu z pełną groźbą wyżej (stalker.gd `uneasy_noise`).
+func _uneasy_noise() -> float:
+	var st := _stalker()
+	return float(st.uneasy_noise()) if st != null else NoiseMgr.UNEASY_THRESHOLD
+
 ## Stalker poluje tuż przy koledze, a ja mam ładunek Q: nazwa kolegi do podpowiedzi „odciągnij go” ("" = nie ma kogo ratować).
 func _teammate_hunted() -> String:
 	if _player == null or _player.dead or NoiseMgr.overcharge_charges <= 0 or NoiseMgr.lure_left > 0.0:
@@ -1819,6 +1826,9 @@ func _drive_warning() -> void:
 	elif hunted != "":
 		Msg.hold("hud.noise.hunted", Msg.Ch.ALERT, tr("He's on %s!") % hunted,
 			{"sub": Actions.fmt(tr("{overcharge} lures him away from them")), "style": Msg.Style.DANGER, "prio": 70, "icon": "beast:stalker"})
+	elif awake and st.searching():
+		Msg.hold("hud.noise.awake", Msg.Ch.ALERT, tr("He's looking for you…"),
+			{"sub": tr("Stay quiet and keep your light off — he'll move on"), "style": Msg.Style.WARN, "prio": 60, "icon": "beast:stalker"})
 	elif awake:
 		var advice := tr("Move quietly. Keep your light off him.")
 		if stale:
@@ -1826,8 +1836,8 @@ func _drive_warning() -> void:
 		elif nearby:
 			advice = Actions.fmt(tr("Set the lure here ({overcharge}), then move away"))
 		Msg.hold("hud.noise.awake", Msg.Ch.ALERT, tr("He hears you…"), {"sub": advice, "style": Msg.Style.DANGER, "prio": 60, "icon": "beast:stalker"})
-	elif st != null and not st.pass_mode and not NoiseMgr.stalker_hold and NoiseMgr.level >= NoiseMgr.UNEASY_THRESHOLD:
-		Msg.hold("hud.noise.uneasy", Msg.Ch.ALERT, tr("Something is listening…"), {"sub": tr("Wakes at %d%% noise") % roundi(NightShift.awake_threshold(NoiseMgr.AWAKE_THRESHOLD)), "style": Msg.Style.WARN, "prio": 40, "icon": "beast:stalker", "dim": 0.3})
+	elif st != null and not st.pass_mode and not NoiseMgr.stalker_hold and NoiseMgr.level >= _uneasy_noise():
+		Msg.hold("hud.noise.uneasy", Msg.Ch.ALERT, tr("Something is listening…"), {"sub": tr("Wakes at %d%% noise") % roundi(st.wake_noise()), "style": Msg.Style.WARN, "prio": 40, "icon": "beast:stalker", "dim": 0.3})
 	if awake and not _warn_was:
 		Audio.play("warn_pulse", Audio.BUS_UI, -12.0)
 	_warn_was = awake

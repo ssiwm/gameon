@@ -7,10 +7,13 @@ const KIND := {"wolek": "smash", "rzeznik": "cleave", "slepiec": "claw", "stalke
 const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.64], "claw": [0.35, 0.46], "grab": [0.40, 0.68],
 	"grab_hold": [0.40, 0.55], "jab": [0.40, 0.40], "morph": [0.90, 0.55], "scream": [0.90, 0.60], "ritual": [0.70, 0.82], "summon": [1.20, 0.70], "bless": [0.05, 0.85], "pounce": [0.30, 0.38],
 	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24],
-	"roar": [0.05, 0.80], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "recoil": [0.05, 0.65], "bait": [0.05, 0.42],
+	"roar": [0.05, 0.80], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "cower": [0.05, 1.75], "bait": [0.05, 0.42],
 	"rend": [0.05, 1.0], "rend_both": [0.05, 1.0], "ram": [0.05, 1.0]}
 ## Klipy z odbicia lewo–prawo innego klipu (`keys_of`): te same klucze i czasy, strony ciała zamienione.
-const MIRRORS := {"rend_l": "rend", "ram_l": "ram"}
+const MIRRORS := {"rend_l": "rend", "ram_l": "ram", "cower_l": "cower"}
+## Poprawki kanałów w odbiciu (mnożnik), gdy model nie jest symetryczny: lewa goleń Stalkera jest o 3% dłuższa od prawej i przy nodze złożonej
+## w klęku kolano zostawało 0,17 H nad ziemią zamiast 0,07 H — stopa sięga dalej w tył.
+const MIRROR_FIT := {"cower_l": {"fL": Vector3(1.25, 1.0, 1.0)}}
 ## Klatki: [ułamek zapowiedzi lub odzyskania równowagi, kanały riga]. Ujemny czas = przed kontaktem.
 const KEYS := {
 	"landing": [[-1.0,{"drop": 0.0,"lean": 0.0,"pitch": 0.0}],[0.25,{"drop": 0.09,"lean": 6.0,"pitch": -7.0}],[0.58,{"drop": 0.03,"lean": 2.0,"pitch": -2.0}]],
@@ -153,16 +156,22 @@ const KEYS := {
 		[0.54,{"lean": 6.0,"drop": 0.07,"head": 0.6,"head_roll": -9.0}],
 		[0.70,{"lean": -6.0,"drop": 0.03,"shift": -0.03,"head": 1.1,"head_roll": 0.0}],
 		[0.86,{"lean": 0.0,"drop": 0.01,"shift": 0.0,"head": 0.7,"head_roll": 0.0}]],
-	# Stalker po kuli (STALKER_PLAN.md ST1.2, decyzja D1 a — opór, nie ból): zatrzymanie STAGGER 0,7 s. Odchyla się z barkami w górę,
-	# przedramię zasłania twarz, druga ręka z rozczapierzonymi pazurami odrzucona w bok, krok w tył; w ostatnich 0,2 s otrząsa łbem i rusza.
-	"recoil": [[-1.0,{"lean": 5.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"head_roll": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.05,0.94,0.44),"hL": Vector3(0.05,0.94,-0.44),"fR": Vector3(0.04,0,0),"fL": Vector3(-0.04,0,0)}],
-		[0.0,{"lean": -2.0,"drop": 0.03,"shift": -0.02,"head": 1.1,"claw": -0.15,"hR": Vector3(0.18,1.12,0.34),"hL": Vector3(0.05,1.02,-0.55)}],
-		[0.12,{"lean": -14.0,"drop": 0.06,"shift": -0.07,"head": 1.55,"head_roll": 9.0,"claw": -0.35,"wristR": -32.0,"wristL": -18.0,"hR": Vector3(0.32,1.62,0.12),"hL": Vector3(-0.04,1.24,-0.80),"fR": Vector3(0.10,0,0),"fL": Vector3(-0.22,0,0)}],
-		[0.40,{"lean": -12.0,"drop": 0.05,"shift": -0.065,"head": 1.45,"head_roll": 5.0,"claw": -0.35,"wristR": -30.0,"wristL": -16.0,"hR": Vector3(0.34,1.58,0.14),"hL": Vector3(-0.02,1.20,-0.76),"fR": Vector3(0.10,0,0),"fL": Vector3(-0.22,0,0)}],
-		[0.62,{"lean": -5.0,"drop": 0.04,"shift": -0.04,"head": 1.0,"head_roll": -15.0,"claw": 0.05,"wristR": -10.0,"wristL": -6.0,"hR": Vector3(0.22,1.18,0.32),"hL": Vector3(0.04,1.02,-0.56),"fR": Vector3(0.08,0,0),"fL": Vector3(-0.16,0,0)}],
-		[0.72,{"lean": 2.0,"head": 0.9,"head_roll": 16.0}],
-		[0.82,{"lean": 6.0,"head": 0.85,"head_roll": -10.0}],
-		[0.92,{"lean": 5.0,"head": 0.8,"head_roll": 4.0}]],
+	# Stalker na kolanach (STALKER_PLAN.md ST3.5, stalker.gd COWER_TIME 1,8 s; do 1.7.901 na miejscu tego klipu był `recoil`, odrzut 0,7 s):
+	# szarpnięcie, biodra spadają na piętę, kolano od strony kamery uderza o ziemię w KNEE_AT, a pazury drugiej ręki wbijają się w nią chwilę
+	# potem; przedramię od strony kamery nad głową, łokieć ku strzelcowi. Pod koniec podnosi głowę i patrzy spod ręki na strzelca (decyzja D1 a:
+	# opór, nie ból), odpycha się od ziemi i wstaje z krokiem. Klęczy prawe kolano; zwrócony w lewo gra odbicie `cower_l`. Kanały tylko tego
+	# klipu: `toeR` (rad, pięta w górę), `kpole` (kolana w przód i w dół), `elbowR` (kierunek łokcia, długość = waga).
+	"cower": [[-1.0,{"lean": 5.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"head_roll": 0.0,"claw": 0.2,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"roll": 0.0,"hR": Vector3(0.05,0.94,0.44),"hL": Vector3(0.05,0.94,-0.44),"fR": Vector3(0.04,0,0),"fL": Vector3(-0.04,0,0),"toeR": 0.0,"kpole": Vector3(1.0,0.1,0.0),"elbowR": Vector3.ZERO}],
+		[0.0,{"lean": 12.0,"drop": 0.07,"shift": -0.02,"head": 0.7,"head_roll": 4.0,"claw": -0.2,"hR": Vector3(0.20,1.24,0.30),"hL": Vector3(0.12,0.98,-0.50),"fR": Vector3(0.0,0.03,0),"fL": Vector3(0.04,0,0),"toeR": 0.25,"elbowR": Vector3(0.45,0.10,0.15)}],
+		[0.075,{"lean": 34.0,"drop": 0.24,"shift": -0.04,"head": 0.5,"head_roll": 7.0,"chest_yaw": 6.0,"roll": -5.0,"hR": Vector3(0.28,1.34,0.12),"hL": Vector3(0.30,0.66,-0.36),"fR": Vector3(-0.12,0.06,0),"fL": Vector3(0.22,0,0),"toeR": 0.9,"kpole": Vector3(1.0,-0.2,0.0),"elbowR": Vector3(0.90,0.20,0.30)}],
+		[0.155,{"lean": 55.0,"drop": 0.555,"shift": -0.05,"head": 0.36,"head_roll": 5.0,"claw": 0.15,"chest_yaw": 10.0,"roll": -9.0,"hR": Vector3(0.22,0.93,0.07),"hL": Vector3(0.36,0.27,-0.24),"fR": Vector3(-0.16,0.05,0),"fL": Vector3(0.32,0,0),"toeR": 1.13,"kpole": Vector3(1.0,-0.3,0.0),"elbowR": Vector3(0.95,0.15,0.28)}],
+		[0.20,{"lean": 60.0,"drop": 0.57,"head": 0.30,"hR": Vector3(0.22,0.80,0.06),"hL": Vector3(0.37,0.20,-0.22),"claw": 0.55}],
+		[0.28,{"lean": 54.0,"drop": 0.55,"head": 0.34,"head_roll": 4.0,"hR": Vector3(0.20,0.86,0.06),"hL": Vector3(0.36,0.20,-0.22)}],
+		[0.56,{"lean": 56.0,"drop": 0.56,"shift": -0.05,"head": 0.32,"head_roll": 6.0,"chest_yaw": 10.0,"roll": -9.0,"hR": Vector3(0.21,0.84,0.06),"hL": Vector3(0.36,0.20,-0.22),"claw": 0.65}],
+		[0.67,{"lean": 49.0,"drop": 0.54,"head": 1.02,"head_roll": -4.0,"claw": 0.35,"hR": Vector3(0.14,1.00,0.10)}],
+		[0.79,{"lean": 50.0,"drop": 0.55,"shift": -0.04,"head": 1.04,"head_roll": -6.0,"chest_yaw": 8.0,"roll": -7.0,"hR": Vector3(0.15,0.99,0.10),"hL": Vector3(0.36,0.20,-0.22),"fR": Vector3(-0.16,0.05,0),"fL": Vector3(0.32,0,0),"toeR": 1.13,"kpole": Vector3(1.0,-0.3,0.0),"elbowR": Vector3(0.90,0.10,0.35)}],
+		[0.885,{"lean": 44.0,"drop": 0.30,"shift": 0.02,"head": 0.95,"head_roll": -2.0,"hR": Vector3(0.26,1.00,0.30),"hL": Vector3(0.36,0.46,-0.32),"fR": Vector3(-0.15,0.04,0),"fL": Vector3(0.28,0,0),"toeR": 0.95,"kpole": Vector3(1.0,-0.1,0.0),"elbowR": Vector3(0.40,0.0,0.3)}],
+		[0.955,{"lean": 20.0,"drop": 0.10,"shift": 0.02,"head": 0.85,"claw": 0.2,"chest_yaw": 2.0,"roll": -1.0,"hR": Vector3(0.12,0.94,0.42),"hL": Vector3(0.12,0.86,-0.42),"fR": Vector3(0.0,0.04,0),"fL": Vector3(0.06,0,0),"toeR": 0.3,"elbowR": Vector3.ZERO}]],
 	# Stalker po udanym Q (ST1.4): sprzężenie w eterze — wzdrygnięcie i dłonie do skroni (oczy ok. 1,57 H), łeb wciśnięty między dłonie
 	# i szarpany na boki, pół kroku w tył; po 0,4 s ręce opadają. Zwrot ku wabikowi niesie ruch z serwera.
 	"bait": [[-1.0,{"lean": 5.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"head_roll": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.05,0.94,0.44),"hL": Vector3(0.05,0.94,-0.44),"fR": Vector3(0.04,0,0),"fL": Vector3(-0.04,0,0)}],
@@ -204,6 +213,8 @@ const KEYS := {
 		[0.41,{"lean": 33.0,"drop": 0.10,"shift": 0.07,"head": 0.5,"head_roll": -14.0,"chest_yaw": 41.0,"hR": Vector3(0.16,0.90,0.04),"hL": Vector3(-0.22,0.78,-0.46)}],
 		[0.58,{"lean": 18.0,"drop": 0.06,"shift": -0.07,"head": 0.75,"head_roll": -4.0,"claw": 0.5,"pelvis_yaw": 4.0,"chest_yaw": 14.0,"wristR": 4.0,"hR": Vector3(0.08,0.92,0.28),"hL": Vector3(-0.04,0.86,-0.46)}],
 		[0.88,{"lean": 17.0,"drop": 0.02,"shift": -0.05,"head": 0.8,"head_roll": 0.0,"claw": 0.2,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.05,0.90,0.44),"hL": Vector3(0.05,0.90,-0.44)}]]}
+## Kanały z osobną prawą i lewą stroną.
+const SIDED := ["hR", "hL", "fR", "fL", "wristR", "wristL", "toeR", "toeL", "elbowR", "elbowL"]
 static var _library: AnimationLibrary
 
 static func action(kind: String) -> String:
@@ -225,19 +236,21 @@ static func recovery(name: String) -> float:
 static func names() -> Array:
 	return KEYS.keys() + MIRRORS.keys()
 
-## Klucze klipu; dla odbicia z `MIRRORS` — źródłowe z zamienionymi stronami (dłonie, stopy, nadgarstki) i odwróconymi skrętami.
+## Klucze klipu; dla odbicia z `MIRRORS` — źródłowe z zamienionymi stronami (dłonie, łokcie, stopy, palce, nadgarstki) i odwróconymi skrętami.
 static func keys_of(name: String) -> Array:
 	if not MIRRORS.has(name): return KEYS[name]
+	var fit: Dictionary = MIRROR_FIT.get(name, {})
 	var out := []
 	for entry in KEYS[MIRRORS[name]]:
 		var flipped := {}
 		for channel: String in entry[1]:
 			var value = entry[1][channel]
 			var other := channel
-			if channel in ["hR", "hL", "fR", "fL", "wristR", "wristL"]:
+			if channel in SIDED:
 				other = channel.left(-1) + ("L" if channel.ends_with("R") else "R")
 			if value is Vector3: value.z = -value.z
 			elif channel in ["pelvis_yaw", "chest_yaw", "head_roll", "roll", "sway"]: value = -float(value)
+			if fit.has(other): value *= fit[other]
 			flipped[other] = value
 		out.append([entry[0], flipped])
 	return out

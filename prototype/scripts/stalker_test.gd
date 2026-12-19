@@ -1,7 +1,9 @@
 extends Node
 ## Test headless Stalkera (REVIEW_PLAN.md R1): mierzy trzy zachowania, które GDD §8.5 opisuje regułami.
 ##
-##   godot --headless --path . -- --host --stalkertest --autoquit=200
+##   godot --headless --path . -- --host --stalkertest --autoquit=300 [--stalkeronly=hits|edges|lairs|arc]
+##
+## `--stalkeronly`: tylko jedna część — punkty 1–9, 10, 11 albo 12.
 ##
 ## 1. Ostrzał: trafienia go spowalniają, ale nie zatrzymują — przy trafieniu co 0,6 s dochodzi do strzelca i zamachuje się.
 ## 2. Teren: na zwykłym gruncie, w wodzie i w błocie biegnący gracz jest szybszy od Stalkera.
@@ -24,6 +26,11 @@ extends Node
 ##    a ściana bliżej niż 120 px; pobudka w grze zaczyna się tam, a ze ściany — po ≥ 1,0 s, w których nic nie widać; w fazie niepokoju śpiący
 ##    przenosi się z kadru; w odejściu ani jednej zapowiedzi obok gracza, sen dopiero poza kadrem albo w murze, a hałas zawraca go z miejsca;
 ##    śpiącego nie dotykają kule. Punkty 1–10 mierzą go z `lair_on = false`: budzi się i zasypia tam, gdzie stoi.
+## 12. Łuk spotkania (ST3): dwa pełne trafienia śrutem rzucają go na kolana, a potem przez COWER_IMMUNE s ogień już nie; każda broń poza cichą
+##    kuszą robi to celnym ogniem w 0,2–1,2 s, a jeden pocisk nigdy; pełny kubełek nie przerywa zapowiedzi; okno reakcji na cios na trzech trudnościach (prawdziwy gracz biegnie po r s); w uciekającego biegiem nie zamachuje się wcale;
+##    po cichu obwąchuje człowieka w ciemności i idzie dalej, a w świetle (własna latarka, snop kolegi) bije; dwa pudła kończą spotkanie:
+##    odchodzi, hałas < 90 go nie zawraca ani nie budzi, a po odpoczynku znów tak; nasłuch 4 s, potem te same miejsca szukania bez względu na
+##    to, gdzie stoi gracz, i odejście, z którego zawraca go dopiero nowy hałas.
 ##
 ## Mapa 1.3 (ma Stalkera, długi pas wody i błoto). Zwykli wrogowie i gniazda są usuwani, bot i Dyrektor grozy stoją —
 ## każdy obcy hałas zmieniłby cel Stalkera. Wynik: linie [STALKER-TEST] i kod wyjścia (0 = OK) — nadaje się do CI.
@@ -34,6 +41,7 @@ const Climb := preload("res://scripts/stalker_climb.gd")
 const Lair := preload("res://scripts/stalker_lair.gd")
 const Nav := preload("res://scripts/nav.gd")
 const Surfaces := preload("res://scripts/surfaces.gd")
+const Guns := preload("res://scripts/weapons.gd")           ## nie „Weapons”: testy dziedziczące po tym skrypcie mają własną stałą
 const HIT_EVERY := 0.6                ## s między trafieniami w pomiarze ostrzału (rytm spokojnego ognia z P-83)
 const HIT_NOISE := 0.5                ## Uwaga jednego takiego strzału (zimna lufa P-83)
 const FIRE_TIME := 12.0
@@ -74,20 +82,29 @@ func run(m: Node2D) -> void:
 	stalker.lair_on = false
 	get_tree().physics_frame.connect(_watch_state)
 	await get_tree().create_timer(0.3).timeout
-	await _weather_hunt()
 	var ground := _longest_run(["dirt", "concrete"])
 	check("pas zwykłego gruntu do pomiarów (%d kafli)" % int(ground.get("len", 0)), int(ground.get("len", 0)) >= 16)
 	if int(ground.get("len", 0)) >= 16:
-		await _measure_fire(ground)
-		await _measure_after_hit(ground)
-		await _measure_lunge(ground)
-		await _measure_bait(ground)
-		await _measure_bot_bait(ground)
-		await _measure_bot_dodge(ground)
-		await _measure_lit(ground)
-	await _measure_terrain(ground)
-	await _measure_edges()
-	await _measure_lairs()
+		var only := ""
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--stalkeronly="):
+				only = a.trim_prefix("--stalkeronly=")
+		if only in ["", "hits"]:
+			await _weather_hunt()
+			await _measure_fire(ground)
+			await _measure_after_hit(ground)
+			await _measure_lunge(ground)
+			await _measure_bait(ground)
+			await _measure_bot_bait(ground)
+			await _measure_bot_dodge(ground)
+			await _measure_lit(ground)
+			await _measure_terrain(ground)
+		if only in ["", "edges"]:
+			await _measure_edges()
+		if only in ["", "lairs"]:
+			await _measure_lairs()
+		if only in ["", "arc"]:
+			await _measure_arc(ground)
 	get_tree().physics_frame.disconnect(_watch_state)
 	info("klatki wg stanu: %s" % str(_watch["hist"]))
 	check("stan zgodny z ruchem w każdej klatce (%d klatek, naruszeń %d%s)" % [int(_watch["frames"]), int(_watch["bad"]),
@@ -115,7 +132,7 @@ func _watch_state() -> void:
 		match s:
 			Stalker.St.HUNT, Stalker.St.SMASH:
 				limit += Stalker.HUNT_SPEED * m * dt
-			Stalker.St.LURK, Stalker.St.WITHDRAW:
+			Stalker.St.LURK, Stalker.St.WITHDRAW, Stalker.St.SEARCH:
 				limit += Stalker.LURK_SPEED * m * dt
 			Stalker.St.DORMANT:
 				limit = INF if stalker.lair_on and NoiseMgr.level >= NoiseMgr.UNEASY_THRESHOLD - 1.0 else limit
@@ -217,9 +234,7 @@ func _place_stalker(pos: Vector2) -> void:
 	stalker.global_position = pos
 	stalker._attack_timer = 0.0
 	stalker._hesitate = 0.0
-	stalker._stagger_t = 0.0
 	stalker._slow = 0.0
-	stalker._stagger_cd = 0.0
 	stalker._retreat_timer = 0.0
 	stalker._listen = 0.0
 	stalker._windup = 0.0
@@ -227,6 +242,7 @@ func _place_stalker(pos: Vector2) -> void:
 	stalker.winding = false
 	stalker._arrived = false
 	stalker._in_wall = 0
+	stalker._forget_arc()
 	stalker._drop_path()
 
 ## Budzi Stalkera hałasem w `target` (Uwaga 95: faza polowania, pełna prędkość).
@@ -778,36 +794,45 @@ func _walk_neighbour(e: Climb.Plan) -> Vector2:
 			return at
 	return Vector2.INF
 
-## Kula w locie: leci dalej tą samą drogą, zatrzymuje się dopiero po lądowaniu. Kula, gdy trzyma się krawędzi: zastyga w miejscu od razu.
+## Pełny kubełek równowagi (ST3.5) w trakcie krawędzi: oderwany od podłoża kończy ruch i klęka dopiero u celu, a póki stoi na starcie — klęka od
+## razu tam, gdzie stoi, i po chwili przechodzi krawędź od początku. Nigdy nie klęczy w powietrzu ani z dłońmi na rancie.
 func _measure_edge_hits(edges: Dictionary) -> void:
-	for mv: int in [Climb.Move.LEAP, Climb.Move.LOWER, Climb.Move.MANTLE]:
-		var e: Climb.Plan = edges.get(mv)
+	for row: Array in [[Climb.Move.LEAP, true], [Climb.Move.LOWER, true], [Climb.Move.MANTLE, true], [Climb.Move.MANTLE, false]]:
+		var e: Climb.Plan = edges.get(row[0])
 		if e == null:
 			continue
-		var air := is_finite(e.fly.x)
+		var off: bool = row[1]
 		await _on_edge(e)
-		if air:
-			await _until(func() -> bool: return stalker._edge == null or stalker._edge.flying(stalker._edge_u), 3.0, _loud)
+		if off:
+			await _until(func() -> bool: return stalker._edge == null or stalker._edge.committed(stalker._edge_u), 3.0, _loud)
 		else:
-			await _until(func() -> bool: return stalker._edge == null or stalker._edge.time(stalker._edge_u) > 0.45, 3.0, _loud)
-		var started: bool = stalker._edge != null
-		stalker.take_hit({"amount": 11.0, "pos": stalker.global_position + Vector2(0, -30), "dir": Vector2.LEFT, "w": 2, "shooter": 1})
-		var st := {"frames": 0, "early": 0, "u0": -1.0, "u1": -1.0, "wait": 0}
-		await _until(func() -> bool: return stalker.st == Stalker.St.STAGGER, 1.5, func() -> void:
+			await _frames(0.05)
+		var started: bool = stalker._edge != null and stalker._edge.committed(stalker._edge_u) == off
+		var n: int = stalker._edge_n
+		_floor_hit()
+		var st := {"wait": 0, "hang": 0}
+		var each := func() -> void:
 			_loud()
 			st["wait"] = int(st["wait"]) + 1
-			if stalker.st == Stalker.St.STAGGER and stalker._edge != null and stalker._edge.flying(stalker._edge_u):
-				st["early"] = int(st["early"]) + 1)
-		st["u0"] = float(stalker._edge_u)
+			st["hang"] = int(st["hang"]) + int(stalker.st == Stalker.St.COWER and stalker._edge != null)
+		await _until(func() -> bool: return stalker.st == Stalker.St.COWER, 2.0, each)
+		var wait := int(st["wait"])
 		var at: Vector2 = stalker.global_position
-		var landed: bool = not air or float(stalker._edge.time(stalker._edge_u)) >= e.fly.y - 0.001
-		await _frames(Stalker.HIT_STAGGER - 0.1, func(_t: float, _dt: float) -> void: _loud())
-		var still: bool = stalker.st == Stalker.St.STAGGER and stalker.global_position.distance_to(at) < 0.01
-		await _until(func() -> bool: return stalker._edge == null, 3.0, _loud)
-		check("kula %s (%s): zatrzymanie po %d klatkach, %s, stoi w miejscu %s, potem kończy %.1f px od celu" % ["w locie" if air else "na rękach", Climb.MOVE_NAMES[mv],
-			int(st["wait"]), "po lądowaniu" if landed else "w powietrzu", still, stalker.global_position.distance_to(e.to)],
-			started and landed and int(st["early"]) == 0 and still and (air or int(st["wait"]) <= 2) and stalker.global_position.distance_to(e.to) < 0.01)
+		var stands := e.to if off else e.from
+		await _frames(Stalker.COWER_TIME - 0.1, func(_t: float, _dt: float) -> void: each.call())
+		var still: bool = stalker.st == Stalker.St.COWER and stalker.global_position.distance_to(at) < 0.01
+		await _until(func() -> bool: return stalker._edge == null and stalker.global_position.distance_to(e.to) < 0.01, e.sec + 2.0, _loud)
+		check("pełny kubełek %s (%s): klęka po %d klatkach, %.1f px od %s, %.1f s bez ruchu %s, z krawędzią w toku %d klatek, kończy %.1f px od celu (krawędź %s)" % [
+			"po oderwaniu" if off else "jeszcze na podłożu", Climb.MOVE_NAMES[row[0]], wait, at.distance_to(stands), "celu" if off else "startu",
+			Stalker.COWER_TIME - 0.1, still, int(st["hang"]), stalker.global_position.distance_to(e.to), "ta sama" if int(stalker._edge_n) == n else "od nowa"],
+			started and still and int(st["hang"]) == 0 and at.distance_to(stands) < (0.01 if off else 1.0) and absf(at.y - stands.y) < 0.01 \
+			and (int(stalker._edge_n) == n) == off and (off or wait <= 2) \
+			and stalker.global_position.distance_to(e.to) < 0.01)
 		await _frames(0.05)
+
+## Cios, który sam napełnia kubełek równowagi (wybuch granatu).
+func _floor_hit() -> void:
+	stalker.take_hit({"type": "blast", "amount": 60.0, "pos": stalker.global_position + Vector2(0, -30), "dir": Vector2.LEFT, "w": 2, "shooter": 1})
 
 ## Gracz stoi u celu krawędzi: przez cały właściwy ruch Stalker nie zaczyna ciosu, zaczyna dopiero na podłożu.
 func _measure_edge_swing(edges: Dictionary) -> void:
@@ -971,7 +996,8 @@ func _lair_wall_site() -> Dictionary:
 				return {"at": at, "wall": side, "player": p}
 	return {}
 
-## Wyjście ze ściany na oczach gracza: OUT_WARN s bez ciała i oczu, potem wychodzi i staje przed ścianą; kula w trakcie działa po wyjściu.
+## Wyjście ze ściany na oczach gracza: OUT_WARN s bez ciała i oczu, potem wychodzi i staje przed ścianą; pełny kubełek w trakcie rzuca go na kolana
+## dopiero po wyjściu.
 func _lair_wall() -> void:
 	var site := _lair_wall_site()
 	check("mapa ma ścianę do wyjścia przy graczu", not site.is_empty())
@@ -995,12 +1021,12 @@ func _lair_wall() -> void:
 			st["eyes"] = st["t"]
 		if not bool(st["hit"]) and float(st["t"]) > 1.6:
 			st["hit"] = true
-			stalker.take_hit({"amount": 11.0, "pos": stalker.global_position + Vector2(0, -30), "dir": Vector2.LEFT, "w": 2, "shooter": 1}))
+			_floor_hit())
 	var at: Vector2 = stalker.global_position
-	check("wyjście ze ściany %.0f px od gracza: widać go po %.2f s, oczy po %.2f s, trwa %.2f s z kulą w trakcie, staje %.1f px od miejsca, potem %s" % [
+	check("wyjście ze ściany %.0f px od gracza: widać go po %.2f s, oczy po %.2f s, trwa %.2f s z wybuchem w trakcie, staje %.1f px od miejsca, potem %s" % [
 		(site["at"] as Vector2).distance_to(player.global_position), float(st["seen"]), float(st["eyes"]), float(st["t"]), at.distance_to(site["at"]), Stalker.ST_NAMES[stalker.st]],
 		out and float(st["seen"]) >= 1.0 and float(st["eyes"]) >= 1.0 and absf(float(st["t"]) - Climb.OUT_T) <= 0.05 and at.distance_to(site["at"]) < 1.0 \
-		and stalker.st == Stalker.St.STAGGER)
+		and stalker.st == Stalker.St.COWER)
 	_sleep()
 	await _frames(0.1)
 
@@ -1071,3 +1097,343 @@ func _lair_leave() -> void:
 		check("odejście %s: zasypia po %.1f s %s, zapowiedzi %d, „poluje” %d klatek" % ["sprzed ściany" if k == 1 else "ze środka korytarza", float(st["t"]),
 			"w ścianie" if int(stalker._in_wall) != 0 else ("poza kadrem" if gone else "W KADRZE"), int(st["wind"]), int(st["hunt"])],
 			slept and gone and int(st["wind"]) == 0 and int(st["hunt"]) == 0 and float(st["t"]) > Stalker.HESITATION and float(st["t"]) < Stalker.LEAVE_MAX)
+
+# ---------------------------------------------------------------- 12. łuk spotkania (ST3)
+
+## s od startu zapowiedzi: reakcja, która jeszcze ratuje gracza stojącego 12 px od Stalkera, i spóźniona — EASY, NORMAL, HARD. Zmierzone granice
+## (prawdziwy gracz rusza z miejsca): 0,49 / 0,26 / 0,21 s (z 6 px 0,45 / 0,21 / 0,16 s).
+const WINDOWS := [[0.42, 0.58], [0.20, 0.33], [0.15, 0.27]]
+
+func _measure_arc(ground: Dictionary) -> void:
+	player._invuln = 0.0
+	check("prędkości bez zmian: polowanie %.0f, czatowanie %.0f, wspinaczka %.0f px/s" % [Stalker.HUNT_SPEED, Stalker.LURK_SPEED, Stalker.CLIMB_SPEED],
+		Stalker.HUNT_SPEED == 88.0 and Stalker.LURK_SPEED == 55.0 and Stalker.CLIMB_SPEED == 60.0)
+	_arc_guns()
+	await _arc_poise(ground)
+	await _arc_windows(ground)
+	await _arc_choice(ground)
+	await _arc_quiet(ground)
+	await _arc_menace(ground)
+	await _arc_search(ground)
+	_sleep()
+	stalker.lair_on = false
+	player.flashlight = false
+	player.set_physics_process(true)
+	await _frames(0.1)
+
+## Stalker w `at` budzi się tam, gdzie stoi; potem działa z kryjówkami (`lair`): odchodzi i szuka.
+func _rise(at: Vector2, noise_at: Vector2, lair := false) -> void:
+	_sleep()
+	stalker.lair_on = false
+	await _frames(0.05)
+	_place_stalker(at)
+	_wake(noise_at)
+	await _until(func() -> bool: return stalker.awake, 0.2)
+	stalker.lair_on = lair
+
+## Ogień broń po broni (ST3.5): czas do pełnego kubełka, gdy z GUN_DIST px wchodzi cały ładunek, w tempie broni (z jednym nabojem — w tempie
+## przeładowania). Liczony wprost na kubełku, bez czekania klatek. Cicha kusza go nie zatrzyma, szyna i granat robią to od razu.
+const GUN_DIST := 45.0
+const GUN_ONCE := ["widmo1", "gniew4"]
+const GUN_NEVER := ["ciegno6"]
+func _arc_guns() -> void:
+	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	var said: PackedStringArray = []
+	var bad: PackedStringArray = []
+	for d in Guns.defs():
+		if d.kind == Guns.Kind.MELEE:
+			continue
+		stalker._poise = 0.0
+		stalker._poise_due = false
+		stalker._poise_lock = 0.0
+		var type: String = {Guns.Kind.BEAM: "beam", Guns.Kind.FLAME: "fire", Guns.Kind.RAIL: "rail", Guns.Kind.LAUNCHER: "blast"}.get(d.kind, "bullet")
+		var amount: float = d.blast_damage * 0.5 if type == "blast" else d.damage * d.falloff(GUN_DIST)      # wybuch na brzegu promienia
+		var pace: float = maxf(d.cooldown, d.reload_time) if d.mag == 1 else d.cooldown
+		var t := 0.0
+		var next := 0.0
+		var shots := 0
+		while t < 4.0 and not stalker._poise_due:
+			if t >= next - 0.0001:
+				next += pace
+				shots += 1
+				stalker._poise_frame = -1                                    # każdy strzał w innej klatce
+				for k in maxi(1, d.pellets):
+					stalker._add_poise(amount * (Stalker.POISE_FIRE if type == "fire" else 1.0), type == "bullet")
+				if stalker._poise_due:
+					break
+			stalker._poise = maxf(0.0, stalker._poise - Stalker.POISE_LEAK * dt)
+			t += dt
+		var full: bool = stalker._poise_due
+		said.append("%s %s" % [d.name, "%.2f s (%d)" % [t, shots] if full else "nigdy"])
+		var ok := not full if d.key in GUN_NEVER else (full and shots == 1 if d.key in GUN_ONCE else full and shots > 1 and t >= 0.2 and t <= 1.2)
+		if not ok:
+			bad.append(d.name)
+	stalker._poise = 0.0
+	stalker._poise_due = false
+	stalker._poise_frame = -1
+	check("celny ogień z %.0f px do klęku: %s%s" % [GUN_DIST, ", ".join(said), "" if bad.is_empty() else "; źle: " + ", ".join(bad)], bad.is_empty())
+
+## Śrut (ST3.5): PELLET-8 w swoim tempie rzuca go na kolana drugim trafieniem na COWER_TIME s (po pierwszym napiera), a w odporności ten sam
+## ogień już nie. Pełny kubełek nie odwołuje zapowiedzi: cios pada, a on klęka w klatce po nim.
+func _arc_poise(ground: Dictionary) -> void:
+	var s0: Vector2 = (ground["a"] as Vector2) + Vector2(24, 0)
+	var gun := Guns.def(Guns.index_of("srut8"))
+	var shot := func() -> void:
+		for k in gun.pellets:
+			stalker.take_hit({"type": "bullet", "amount": gun.damage, "pos": stalker.global_position + Vector2(0, -30), "dir": Vector2.LEFT, "w": 3, "shooter": 1})
+	_place_player(s0 + Vector2(FIRE_DIST, 0))
+	await _rise(s0, player.global_position)
+	var down := func() -> bool: return stalker.st == Stalker.St.COWER
+	var shots := 0
+	var half := false
+	while shots < 5 and not bool(down.call()):
+		shot.call()
+		shots += 1
+		await _frames(0.05)
+		half = half or (shots == 1 and stalker.pressed and not bool(down.call()))
+		await _until(down, gun.cooldown - 0.05, _loud)
+	var at: Vector2 = stalker.global_position
+	var st := {"t": 0.0, "off": 0.0}
+	await _until(func() -> bool: return stalker.st != Stalker.St.COWER, 3.0, func() -> void:
+		_loud()
+		st["t"] = float(st["t"]) + 1.0 / float(Engine.physics_ticks_per_second)
+		st["off"] = maxf(float(st["off"]), stalker.global_position.distance_to(at)))
+	var again := 0
+	for k in 3:
+		shot.call()
+		again += int(await _until(down, gun.cooldown, _loud))
+	stalker._poise_lock = 0.0
+	_floor_hit()
+	var after := await _until(down, 0.1, _loud)
+	check("PELLET-8 co %.1f s: po pierwszym trafieniu napiera %s, na kolanach po %d na %.2f s (drgnął o %.1f px), w odporności %d razy, po niej znowu %s" % [
+		gun.cooldown, half, shots, float(st["t"]), float(st["off"]), again, after],
+		half and shots == 2 and float(st["t"]) >= 1.6 and float(st["off"]) < 0.01 and again == 0 and after)
+	_place_player(s0 + Vector2(10, 0))
+	player.hp = 6
+	player._invuln = 0.0
+	await _rise(s0, player.global_position)
+	await _until(func() -> bool: return stalker.winding, 1.5, _loud)
+	var left := float(stalker._windup)
+	_floor_hit()
+	var took := {"t": 0.0}
+	await _until(func() -> bool: return not stalker.winding, 1.5, func() -> void:
+		_loud()
+		took["t"] = float(took["t"]) + 1.0 / float(Engine.physics_ticks_per_second))
+	check("pełny kubełek w zapowiedzi: cios pada po swoim czasie (%.2f s z %.2f), gracz trafiony %s, zaraz potem %s" % [float(took["t"]), left, int(player.hp) < 6,
+		Stalker.ST_NAMES[stalker.st]], absf(float(took["t"]) - left) < 0.04 and int(player.hp) < 6 and stalker.st == Stalker.St.COWER)
+
+## Cios do czytania (ST3.2): gracz stoi, a po `react` s od startu zapowiedzi biegnie od Stalkera. true — uciekł.
+func _escapes(ground: Dictionary, react: float) -> bool:
+	var s0: Vector2 = (ground["a"] as Vector2) + Vector2(60, 0)
+	_place_player(s0 + Vector2(12, 0))
+	_sleep()
+	await _frames(0.2)                                      # gracz staje na podłożu
+	player.hp = 6
+	player._invuln = 0.0
+	await _rise(s0, player.global_position)
+	await _until(func() -> bool: return stalker.winding, 1.5, _loud)
+	var st := {"t": 0.0, "run": false}
+	await _until(func() -> bool: return not stalker.winding, 1.5, func() -> void:
+		_loud()
+		if float(st["t"]) >= react and not bool(st["run"]):
+			st["run"] = true
+			Input.action_press("move_right")
+		st["t"] = float(st["t"]) + 1.0 / float(Engine.physics_ticks_per_second))
+	Input.action_release("move_right")
+	return bool(st["run"]) and int(player.hp) == 6
+
+func _arc_windows(ground: Dictionary) -> void:
+	player.set_physics_process(true)
+	var lvl := Difficulty.level
+	for l in 3:
+		Difficulty.level = l
+		var quick: bool = await _escapes(ground, WINDOWS[l][0])
+		var late: bool = await _escapes(ground, WINDOWS[l][1])
+		check("okno reakcji %s: po %.2f s ucieka %s, po %.2f s %s" % [Difficulty.NAMES[l], WINDOWS[l][0], quick, WINDOWS[l][1], late], quick and not late)
+	Difficulty.level = lvl
+
+## Wybór ciosu (ST3.2): biegnącego, którego i tak nie dosięgnie, goni bez zamachu i zamachuje się, gdy ten stanie. W kogoś, kto przez niego
+## przebiega, uderza — ucieczka o włos zostaje w grze.
+func _arc_choice(ground: Dictionary) -> void:
+	var s0: Vector2 = (ground["a"] as Vector2) + Vector2(24, 0)
+	var runs := []
+	for toward in [false, true]:
+		_place_player(s0 + Vector2(70.0 if toward else 0.0, 0))
+		_sleep()
+		await _frames(0.15)
+		player.hp = 6
+		player._invuln = 0.0
+		var key := "move_left" if toward else "move_right"
+		Input.action_press(key)
+		await _frames(0.2)                                  # pełna prędkość
+		await _rise(player.global_position + Vector2(-58.0 if toward else -13.0, 0), player.global_position)
+		stalker._attack_timer = 0.12                        # w grze podchodzi z daleka, więc prędkość celu już zna
+		var st := {"wind": 0}
+		var count := func(_t: float, _dt: float) -> void:
+			_loud()
+			NoiseMgr.add_noise(0.1, player.global_position)
+			st["wind"] = int(st["wind"]) + int(stalker.winding)
+		if toward:
+			await _until(func() -> bool: return stalker.winding, 0.6, func() -> void: count.call(0.0, 0.0))
+			runs.append(stalker.winding)
+		else:
+			await _frames(0.8, count)
+			runs.append(int(st["wind"]))
+		Input.action_release(key)
+		if not toward:
+			runs.append(await _until(func() -> bool: return stalker.winding, 1.0, func() -> void: count.call(0.0, 0.0)))
+	check("biegnącego goni bez zamachu (%d klatek zapowiedzi w 0,8 s), gdy ten stanie — zamachuje się %s; w przebiegającego przez niego też %s" % runs,
+		int(runs[0]) == 0 and bool(runs[1]) and bool(runs[2]))
+
+## Czatowanie (ST3.4, Uwaga 40): droga prowadzi przez kucającego gracza. W ciemności go obwąchuje i idzie dalej, bez zapowiedzi; z własną latarką
+## (świeci w drugą stronę) i w snopie kolegi dostaje cios.
+func _arc_quiet(ground: Dictionary) -> void:
+	var s0: Vector2 = (ground["a"] as Vector2) + Vector2(24, 0)
+	var p0 := s0 + Vector2(60, 0)
+	var mate: Node2D = null
+	for p in get_tree().get_nodes_in_group("players"):
+		if p.is_bot:
+			mate = p
+	player.set_physics_process(false)
+	var out := {}
+	for how: String in ["dark", "own", "mate"]:
+		_place_player(p0)
+		player.hp = 6
+		player._invuln = 0.0
+		player.crouching = true
+		player.aim_dir = Vector2.RIGHT
+		player.flashlight = how == "own"
+		if mate != null:
+			mate.global_position = p0 + Vector2(70, 0) if how == "mate" else Vector2(-4000, -4000)
+			mate.aim_dir = Vector2.LEFT
+			mate.flashlight = how == "mate"
+		await _rise(s0, p0 + Vector2(45, 0))
+		var st := {"wind": 0, "sniff": 0, "runs": 0, "was": false, "d": 0.0, "look": true}
+		await _until(func() -> bool: return stalker.global_position.x > p0.x + 30.0 or stalker.winding, 5.0, func() -> void:
+			NoiseMgr.level = 40.0
+			var now: bool = stalker.st == Stalker.St.SNIFF
+			st["sniff"] = int(st["sniff"]) + int(now)
+			st["runs"] = int(st["runs"]) + int(now and not bool(st["was"]))
+			st["was"] = now
+			if now:
+				st["d"] = stalker.global_position.distance_to(p0)
+				st["look"] = bool(st["look"]) and signf(stalker.look.x) == signf(p0.x - stalker.global_position.x))
+		st["wind"] = int(stalker.winding)
+		st["past"] = stalker.global_position.x - p0.x
+		out[how] = st
+	player.flashlight = false
+	player.crouching = false
+	if mate != null:
+		mate.flashlight = false
+		mate.global_position = Vector2(-4000, -4000)
+	var dark: Dictionary = out["dark"]
+	var sniff := int(dark["sniff"]) / float(Engine.physics_ticks_per_second)
+	check("po cichu w ciemności: zapowiedzi %d, obwąchuje %d raz przez %.2f s z %.0f px (głowa do gracza %s) i idzie dalej (%+.0f px za nim)" % [int(dark["wind"]),
+		int(dark["runs"]), sniff, float(dark["d"]), dark["look"], float(dark["past"])], int(dark["wind"]) == 0 and int(dark["runs"]) == 1 \
+		and absf(sniff - Stalker.SNIFF_TIME) <= 0.05 and bool(dark["look"]) and float(dark["past"]) >= 30.0)
+	check("po cichu w świetle: z własną latarką zapowiedź %d (obwąchań %d), w snopie kolegi %d (%d)" % [int(out["own"]["wind"]), int(out["own"]["runs"]),
+		int(out["mate"]["wind"]), int(out["mate"]["runs"])], mate != null and int(out["own"]["wind"]) == 1 and int(out["own"]["runs"]) == 0 \
+		and int(out["mate"]["wind"]) == 1 and int(out["mate"]["runs"]) == 0)
+
+## Groźba (ST3.1): dwa pudła i odchodzi; przy Uwadze 85 i świeżym hałasie nie zawraca, zasypia i śpi dalej. Huk, który już trwał, go nie budzi — dopiero
+## nowy, po ciszy. Bez huku wstaje po odpoczynku, a skok skryptowy misji budzi go od razu.
+func _arc_menace(ground: Dictionary) -> void:
+	var s0: Vector2 = (ground["a"] as Vector2) + Vector2(60, 0)
+	_place_player(s0 + Vector2(10, 0))
+	player.hp = 6
+	player._invuln = 0.0
+	var each := func() -> void: NoiseMgr.level = 85.0
+	await _rise(s0, player.global_position, true)
+	var swings := 0
+	var far: float = Stalker.REACH_STAND + Stalker.REACH_SLACK + Stalker.LUNGE + 14.0
+	while swings < 5 and await _until(func() -> bool: return stalker.winding or stalker.leaving, 4.0, each) and not stalker.leaving:
+		swings += 1
+		await _until(func() -> bool: return float(stalker._windup) <= 0.08, 1.0, each)
+		_place_player(stalker.global_position + Vector2(far, 0))
+		await _until(func() -> bool: return not stalker.winding, 0.5, each)
+		await _frames(0.05, func(_t: float, _dt: float) -> void: each.call())
+		if not stalker.leaving:
+			_place_player(stalker.global_position + Vector2(10, 0))
+	var gone: bool = stalker.leaving and stalker.resting and stalker._leave_why == "menace"
+	var st := {"wind": 0, "hunt": 0, "n": 0}
+	var slept := await _until(func() -> bool: return not stalker.awake, Stalker.LEAVE_MAX + 1.0, func() -> void:
+		each.call()
+		st["n"] = int(st["n"]) + 1
+		if int(st["n"]) % 15 == 0:
+			NoiseMgr.add_noise(0.1, player.global_position)
+		st["wind"] = int(st["wind"]) + int(stalker.winding)
+		st["hunt"] = int(st["hunt"]) + int(stalker.hunting() or NoiseMgr.hunting()))
+	check("dwa pudła (%d) i odchodzi z pełną groźbą %s; Uwaga 85 i nowy hałas go nie zawracają: zapowiedzi %d, polowania %d klatek, zasnął %s" % [swings, gone,
+		int(st["wind"]), int(st["hunt"]), slept], swings == 2 and gone and slept and int(st["wind"]) == 0 and int(st["hunt"]) == 0 and is_zero_approx(stalker.menace))
+	var rest0 := float(stalker._rest)
+	await _frames(0.5, func(_t: float, _dt: float) -> void: each.call())
+	var calm: bool = not stalker.awake
+	var ran := rest0 - float(stalker._rest)
+	await _frames(0.2, func(_t: float, _dt: float) -> void: _loud())
+	var old_loud: bool = not stalker.awake                       # ten sam zgiełk, w którym odszedł
+	NoiseMgr.level = 70.0
+	await _frames(0.05)
+	NoiseMgr.add_noise(25.0, player.global_position)
+	await _frames(0.05)
+	check("odpoczynek: śpi przy Uwadze 85 %s (zostało %.0f s, ubywa %.2f s w 0,5 s) i w zgiełku, który już trwał %s; nowy huk 95 go budzi %s" % [calm, rest0, ran,
+		old_loud, stalker.awake], calm and rest0 > 30.0 and absf(ran - 0.5) < 0.05 and old_loud and stalker.awake)
+	for how: String in ["time", "spike"]:
+		_sleep()
+		await _frames(0.05)
+		_place_stalker(s0)
+		stalker.resting = true
+		stalker._rest = 0.3 if how == "time" else 30.0
+		each.call()
+		await _frames(0.2, func(_t: float, _dt: float) -> void: each.call())
+		var early: bool = stalker.awake
+		if how == "spike":
+			NoiseMgr.script_spike(70.0, player.global_position)
+		await _frames(0.2, func(_t: float, _dt: float) -> void: each.call())
+		check("%s: wcześniej śpi %s, potem budzi się przy Uwadze 85 %s" % ["po odpoczynku" if how == "time" else "skok skryptowy misji w odpoczynku", not early, stalker.awake],
+			not early and stalker.awake and not stalker.resting)
+
+## Nasłuch i szukanie (ST3.3): w źródle hałasu 4 s nasłuchuje, potem obchodzi 2–3 miejsca tempem czatowania, w każdym węszy SEARCH_SNIFF s, i odchodzi.
+## Miejsca są te same, gdziekolwiek stoi gracz. Uwaga, przy której odszedł, go nie zawraca — dopiero nowy hałas.
+func _arc_search(ground: Dictionary) -> void:
+	var goal: Vector2 = ((ground["a"] as Vector2) + (ground["b"] as Vector2)) * 0.5
+	var nav: Nav = level.nav
+	goal = nav.get_point_position(nav.nearest_id(goal))
+	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	var found := []
+	for k in 2:
+		_place_player(goal + Vector2(-900.0 if k == 0 else 900.0, -700.0))
+		await _rise(goal + Vector2(-20, 0), goal, true)
+		var hold := func() -> void: NoiseMgr.level = 50.0
+		await _until(func() -> bool: return stalker.st == Stalker.St.LISTEN, 2.0, hold)
+		if k == 1:
+			stalker._listen = 0.1
+		var st := {"listen": 0.0, "sniffs": [], "t": 0.0}
+		await _until(func() -> bool: return stalker.st == Stalker.St.SEARCH, 5.0, func() -> void:
+			hold.call()
+			st["listen"] = float(st["listen"]) + dt)
+		found.append((stalker._search as Array).duplicate())
+		if k == 1:
+			break
+		var stood := {"n": 0.0, "left": int((stalker._search as Array).size())}
+		var went := await _until(func() -> bool: return stalker.leaving, 14.0, func() -> void:
+			hold.call()
+			st["t"] = float(st["t"]) + dt
+			if float(stalker._search_t) > 0.0:
+				stood["n"] = float(stood["n"]) + dt
+			if (stalker._search as Array).size() < int(stood["left"]):
+				stood["left"] = (stalker._search as Array).size()
+				(st["sniffs"] as Array).append(snappedf(float(stood["n"]), 0.01))
+				stood["n"] = 0.0)
+		(st["sniffs"] as Array).append(snappedf(float(stood["n"]), 0.01))
+		var n := (found[0] as Array).size()
+		check("nasłuch %.1f s, potem szuka w %d miejscach przez %.1f s (węszy po %s s) i odchodzi %s („%s”)" % [float(st["listen"]), n, float(st["t"]), str(st["sniffs"]),
+			went, stalker._leave_why], absf(float(st["listen"]) - Stalker.LISTEN_TIME) <= 0.1 and n >= 2 and n <= 3 and went and stalker._leave_why == "search" \
+			and (st["sniffs"] as Array).size() == n and (st["sniffs"] as Array).all(func(v: float) -> bool: return absf(v - Stalker.SEARCH_SNIFF) <= 0.05))
+		NoiseMgr.level = 72.0
+		await _frames(0.3, func(_t: float, _dt: float) -> void: NoiseMgr.level = 72.0)
+		var quiet: bool = not stalker.hunting()
+		NoiseMgr.add_noise(5.0, goal)
+		await _frames(0.05)
+		check("po szukaniu Uwaga 72 bez nowego hałasu go nie zawraca (%s), a nowy hałas tak (%s)" % [quiet, stalker.hunting()], quiet and stalker.hunting())
+	var d := (found[0] as Array).map(func(p: Vector2) -> int: return roundi(p.distance_to(goal)))
+	check("miejsca szukania takie same przy graczu z lewej i z prawej: %s (%s px od hałasu)" % [str(found[0]), str(d)], not (found[0] as Array).is_empty() and found[0] == found[1])

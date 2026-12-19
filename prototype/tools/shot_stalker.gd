@@ -3,7 +3,11 @@ extends SceneTree
 ## wyłączony, gracz po lewej stronie najdłuższego płaskiego pasa mapy, Stalker po prawej. Przypadki `--case=`:
 ##   hunt    — budzi go hałas przy graczu z 280 px: podejście z ciemności, zapowiedź, wypad, cios, cofnięcie, drugi cios (gracz stoi)
 ##   dodge   — jak hunt, ale z początkiem zapowiedzi gracz ucieka biegiem 0,7 s: pudło, ucieczka o włos, nasłuch
-##   fire    — z 240 px gracz strzela do niego (naciśnięcia co 10 klatek): spowolnienie i zatrzymanie (STAGGER)
+##   fire    — z 240 px gracz strzela do niego (naciśnięcia co 10 klatek): spowolnienie, od połowy kubełka równowagi pełne naparcie i syk
+##   cower   — PELLET-8 w swoim tempie od 170 px: trzeci strzał rzuca go na kolana (ST3.5), potem wstaje i idzie dalej, odporny
+##   menace  — gracz odskakuje przed dwoma ciosami (bieg 0,7 s od startu zapowiedzi): druga groźba jest pełna i odchodzi mimo hałasu 90 (ST3.1)
+##   search  — hałas 110 px od nieruchomego gracza: dochodzi, 4 s nasłuchuje, obchodzi 2–3 miejsca, w każdym węszy, i odchodzi (ST3.3)
+##   sniff   — czatuje (Uwaga 40) i idzie na hałas za plecami przykucniętego gracza: obwąchuje go z 24 px i idzie dalej (ST3.4)
 ##   light   — czatuje (Uwaga 40) 115 px od gracza: same oczy; po 1,5 s gracz zapala latarkę — odsłonięcie, Stalker idzie na światło
 ##   wake    — śpi 45 px od gracza: hałas przy graczu go budzi, ale wychodzi dopiero spoza kadru (ST2.3) i przychodzi; po 10 s Uwaga spada do 10
 ##             i odchodzi w ciemność (ST2.4)
@@ -19,7 +23,8 @@ extends SceneTree
 ##             nie na 1.1, gdzie Stalker jest przechodzący i hałas budzi go tylko poza kadrem
 ##   lowceil — lita skała 44–54 px nad stopami (ST4.1): Stalker idzie pod nią do gracza stojącego 2 kafle za niskim miejscem
 ##   grate   — pomost albo krata niżej niż 54 px nad stopami: przenikanie (enemy3d.gd `phase`) w drodze do gracza
-## Poza `wake`, `emerge` i `withdraw` budzi się i zasypia w miejscu (`lair_on = false`), żeby plansze kolejnych etapów miały te same ujęcia.
+## Poza `wake`, `emerge`, `withdraw`, `menace` i `search` budzi się i zasypia w miejscu (`lair_on = false`; nie ma wtedy też groźby ani
+## szukania), żeby plansze kolejnych etapów miały te same ujęcia.
 ## `--key` dokłada lampę przeglądową przy modelu (kształt i materiał w ciemności), `--every=N` zapisuje JPG okna co N klatek (domyślnie 3).
 ## Dziennik `log.txt`: wiersz na każdą klatkę — stan `st`, liczniki kontraktu widoku, prześwit nad głową, prostokąty modelu i gracza
 ## na ekranie (`img=1`: jest kadr `f_NNNN.jpg`). Stykówki: `python tools/stalker_sheet.py`.
@@ -30,9 +35,15 @@ const Level3D := preload("res://scripts/level3d.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
 const Lair := preload("res://scripts/stalker_lair.gd")
 const Nav := preload("res://scripts/nav.gd")
+const Guns := preload("res://scripts/weapons.gd")
 const DUR := {"hunt": 660, "dodge": 600, "fire": 480, "light": 600, "wake": 960, "emerge": 330, "withdraw": 330, "climb": 420, "bait": 540, "smash": 720, "ram": 900, "edges": 2100,
-	"lowceil": 600, "grate": 600}
-const DIST := {"hunt": 280.0, "dodge": 280.0, "fire": 240.0, "light": 115.0, "wake": 45.0, "climb": 150.0, "bait": 280.0}
+	"lowceil": 600, "grate": 600, "cower": 480, "menace": 900, "search": 1260, "sniff": 420}
+const DIST := {"hunt": 280.0, "dodge": 280.0, "fire": 240.0, "light": 115.0, "wake": 45.0, "climb": 150.0, "bait": 280.0, "cower": 240.0, "menace": 280.0,
+	"search": 260.0, "sniff": 110.0}
+const SHOT_FROM := 92.0                 ## px: `cower` — z tej odległości gracz zaczyna strzelać (dalej śrut PELLET-8 słabnie)…
+const SHOT_EVERY := 48                  ## …co tyle klatek (tempo PELLET-8, 0,8 s), aż Stalker padnie na kolana, najwyżej SHOT_MAX razy
+const SHOT_MAX := 6
+const RUN_AWAY := 42                    ## klatek ucieczki w `dodge` i `menace`
 const SETUP_FROM := 300                 ## klatki na wczytanie misji
 const SETUP_UNTIL := 900                ## bez gracza, poziomu albo Stalkera do tej klatki — błąd
 
@@ -58,6 +69,9 @@ var _noise := -1.0
 var _ev: PackedStringArray = []
 var _why := ""
 var _dodge_t := -1
+var _dodge_key := ""
+var _shots := 0
+var _knelt := false
 var _baited := false
 var _was_wind := false
 var _was_awake := false
@@ -275,6 +289,9 @@ func _setup() -> bool:
 				return false
 			if _case == "withdraw":
 				_s0 -= Vector2(float(_wall) * 80.0, 0.0)
+		"menace":
+			_p0 = _a + Vector2(minf(200.0, (_b.x - _a.x) * 0.45), 0)          # ucieka w lewo, potem dalej w lewo: ma dokąd
+			_s0 = Vector2(minf(_p0.x + float(DIST[_case]), _b.x - 8.0), _a.y)
 		_:
 			_p0 = _a + Vector2(24, 0)
 			_s0 = Vector2(minf(_p0.x + float(DIST.get(_case, 200.0)), _b.x - 8.0), _a.y)
@@ -310,8 +327,7 @@ func _place_stalker(pos: Vector2) -> void:
 	_s._attack_timer = 0.0
 	_s._hesitate = 0.0
 	_s._slow = 0.0
-	_s._stagger_cd = 0.0
-	_s._stagger_t = 0.0
+	_s._forget_arc()
 	_s._retreat_timer = 0.0
 	_s._listen = 0.0
 	_s._windup = 0.0
@@ -375,6 +391,17 @@ func _wake(at: Vector2, pin: float) -> void:
 	_nm.add_noise(75.0, at)
 	_noise = pin
 
+## Broń z pełnym magazynkiem w dłoni gracza (jak weapon_test.gd `equip`).
+func _take_gun(key: String) -> void:
+	var w: int = Guns.index_of(key)
+	var wc: Node = _p.get("weapons")
+	wc.loadout[0] = w
+	wc.slot = 0
+	wc.mags[w] = Guns.def(w).mag
+	wc.loaded.erase(w)
+	wc.cd = 0.0
+	wc.firing = false
+
 func _step(t: int) -> void:
 	match _case:
 		"hunt", "lowceil", "grate", "smash":
@@ -393,17 +420,50 @@ func _step(t: int) -> void:
 				_s.smash_move = int(_s.Smash.RAM)
 		"edges":
 			_step_edges()
-		"dodge":
+		"dodge", "menace":
 			if t == 10:
 				_wake(_p0, 90.0)
 				_ev.append("wake")
-			if _s.winding and not _was_wind and _dodge_t < 0:
+			if t == 14 and _case == "menace":
+				_s.lair_on = true
+			if _s.winding and not _was_wind and (_dodge_t < 0 or _case == "menace"):
 				_dodge_t = t
-				Input.action_press("move_left")
+				_dodge_key = "move_left" if _s.global_position.x >= _p.global_position.x else "move_right"
+				Input.action_press(_dodge_key)
 				_ev.append("dodge")
-			if _dodge_t >= 0 and t == _dodge_t + 42:
-				Input.action_release("move_left")
+			if _dodge_t >= 0 and t == _dodge_t + RUN_AWAY:
+				Input.action_release(_dodge_key)
 				_ev.append("stop")
+		"cower":
+			if t == 10:
+				_take_gun("srut8")
+				_p.set("flashlight", true)                         # kto strzela, ten się nie chowa — klęk widać w snopie
+				_wake(_p0, 90.0)
+				_ev.append("wake")
+			if _shots == 0 and t > 20 and _s.global_position.distance_to(_p.global_position) <= SHOT_FROM:
+				_dodge_t = t
+			_knelt = _knelt or int(_s.st) == int(_s.St.COWER)
+			if _dodge_t >= 0 and not _knelt and _shots < SHOT_MAX and (t - _dodge_t) % SHOT_EVERY == 0:
+				_shots += 1
+				Input.action_press("fire")
+				_ev.append("shot%d" % _shots)
+			elif _dodge_t >= 0 and (t - _dodge_t) % SHOT_EVERY == 2:
+				Input.action_release("fire")
+		"search":
+			if t == 10:
+				_wake(_p0 + Vector2(110, 0), 90.0)
+				_ev.append("wake")
+			if t == 14:
+				_s.lair_on = true
+				_noise = 50.0
+		"sniff":
+			if t == 2:
+				Input.action_press("crouch")
+			if t == 10:
+				_wake(_p0 + Vector2(-60, 0), 90.0)                  # dalej niż gracz: mija go po drodze
+				_ev.append("wake_lurk")
+			if t == 16:
+				_noise = 40.0
 		"bait":
 			if t == 10:
 				_wake(_p0, 90.0)
@@ -463,7 +523,7 @@ func _step(t: int) -> void:
 	if _s.awake != _was_awake:
 		_ev.append("awake" if _s.awake else "asleep")
 	var st := int(_s.st)
-	if st != _was_st and st in [int(_s.St.STAGGER), int(_s.St.EMERGE), int(_s.St.WITHDRAW)]:
+	if st != _was_st and st in [int(_s.St.COWER), int(_s.St.EMERGE), int(_s.St.WITHDRAW), int(_s.St.LISTEN), int(_s.St.SEARCH), int(_s.St.SNIFF)]:
 		_ev.append(_s.ST_NAMES[st])
 	var seqs := Vector4i(int(_s.hit_seq), int(_s.lit_seq), int(_s.bait_seq), int(_s.smash_seq))
 	for i in 4:
@@ -541,8 +601,8 @@ func _process(_d: float) -> bool:
 
 func _quit(code: int) -> void:
 	_done = true
-	Input.action_release("fire")
-	Input.action_release("move_left")
+	for a: String in ["fire", "move_left", "move_right", "crouch"]:
+		Input.action_release(a)
 	root.get_node("Audio").quit_game(code)
 
 ## Wiersz dziennika: pola `klucz=wartość` bez spacji w wartościach (zdarzenia łączy „+”); czyta je `tools/stalker_sheet.py`.
@@ -552,11 +612,11 @@ func _row(t: int, img: bool) -> String:
 	var lk: Vector3 = _s.look
 	var room := float(_lvl.headroom(_s.global_position.x, _s.global_position.y, 64.0))
 	return ("t=%d ev=%s d=%.0f st=%s st_t=%.2f awake=%d wind=%d climb=%d anim=%s reveal=%.2f eye=%.2f vis=%d hp=%d y=%.0f air=%s room=%.0f "
-		+ "look=%.0f,%.0f,%.0f seq=%d/%d/%d/%d img=%d box=%s pbox=%s") % [t, "+".join(_ev) if not _ev.is_empty() else "-",
+		+ "menace=%.2f poise=%.0f look=%.0f,%.0f,%.0f seq=%d/%d/%d/%d img=%d box=%s pbox=%s") % [t, "+".join(_ev) if not _ev.is_empty() else "-",
 		_s.global_position.distance_to(_p.global_position), _s.ST_NAMES[int(_s.st)], float(_s.st_t), int(_s.awake), int(_s.winding), int(_s.climb),
 		body.animation if body != null else "-", body.modulate.a if body != null else -1.0, float(e.get("_eye_a")) if e != null else -1.0,
 		int(e.visible) if e != null else 0, _hp_seen, _s.global_position.y, str(e.get("_airborne")) if e != null else "-", room,
-		lk.x, lk.y, lk.z, _seqs.x, _seqs.y, _seqs.z, _seqs.w, int(img), _screen_box(), _player_box()]
+		float(_s.menace), float(_s._poise), lk.x, lk.y, lk.z, _seqs.x, _seqs.y, _seqs.z, _seqs.w, int(img), _screen_box(), _player_box()]
 
 func _model() -> Node3D:
 	var v := _m.get_node_or_null("View3D")
