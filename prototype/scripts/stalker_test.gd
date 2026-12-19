@@ -11,11 +11,15 @@ extends Node
 ##    trafienie zabiera serca wg trudności (S3).
 ## 6. Q przerywa zapowiedź (S2): udane Q odwołuje cios, gracz cały, licznik `baits`; „zwietrzałe” Q nie przerywa.
 ## 7. Bot z Q (S6): Stalker zapowiada cios w człowieka obok bota, drużyna ma 2 ładunki — bot przesterowuje i cios przepada.
+## 8. Stan i liczniki (STALKER_PLAN.md ST0): przez cały test stan zgadza się z ruchem w każdej klatce (stoi w zapowiedzi, zatrzymaniu,
+##    cofnięciu i nasłuchu; w polowaniu, czatowaniu i wspinaczce nie szybciej niż pozwala stan), `hit_seq` rośnie o 1 na kulę,
+##    `bait_seq` z każdym przerwaniem, `lit_seq` raz na oświetlenie (miganie snopem w LIT_GAP s się nie liczy).
 ##
 ## Mapa 1.3 (ma Stalkera, długi pas wody i błoto). Zwykli wrogowie i gniazda są usuwani, bot i Dyrektor grozy stoją —
 ## każdy obcy hałas zmieniłby cel Stalkera. Wynik: linie [STALKER-TEST] i kod wyjścia (0 = OK) — nadaje się do CI.
 
 const Weather := preload("res://scripts/weather.gd")
+const Stalker := preload("res://scripts/stalker.gd")
 const HIT_EVERY := 0.6                ## s między trafieniami w pomiarze ostrzału (rytm spokojnego ognia z P-83)
 const HIT_NOISE := 0.5                ## Uwaga jednego takiego strzału (zimna lufa P-83)
 const FIRE_TIME := 12.0
@@ -28,6 +32,10 @@ var player: CharacterBody2D
 var stalker: CharacterBody2D
 var failed := 0
 var total := 0
+## Monitor stanu (ST0): próbka na początku każdej klatki fizyki (przed ruchem testu i Stalkera). `_placed` rośnie, gdy test sam przestawia
+## Stalkera (teleport, sen) — wtedy para klatek nie jest porównywana.
+var _placed := 0
+var _watch := {"st": -1, "pos": Vector2.ZERO, "placed": -1, "bait": -1, "frames": 0, "bad": 0, "first": "", "hist": {}}
 
 func check(label: String, ok: bool) -> void:
 	total += 1
@@ -49,6 +57,7 @@ func run(m: Node2D) -> void:
 		_finish()
 		return
 	_isolate()
+	get_tree().physics_frame.connect(_watch_state)
 	await get_tree().create_timer(0.3).timeout
 	await _weather_hunt()
 	var ground := _longest_run(["dirt", "concrete"])
@@ -60,8 +69,53 @@ func run(m: Node2D) -> void:
 		await _measure_bait(ground)
 		await _measure_bot_bait(ground)
 		await _measure_bot_dodge(ground)
+		await _measure_lit(ground)
 	await _measure_terrain(ground)
+	get_tree().physics_frame.disconnect(_watch_state)
+	info("klatki wg stanu: %s" % str(_watch["hist"]))
+	check("stan zgodny z ruchem w każdej klatce (%d klatek, naruszeń %d%s)" % [int(_watch["frames"]), int(_watch["bad"]),
+		(", pierwsze: " + String(_watch["first"])) if int(_watch["bad"]) > 0 else ""], int(_watch["bad"]) == 0 and int(_watch["frames"]) > 600)
 	_finish()
+
+## Para kolejnych klatek fizyki w tym samym stanie (bez ingerencji testu): zapowiedź, zatrzymanie, cofnięcie, nasłuch i sen — Stalker stoi;
+## polowanie, barykada, czatowanie i wspinaczka — droga najwyżej tyle, ile daje prędkość stanu. Do tego `winding` tylko w zapowiedzi i cel
+## wzroku tylko u obudzonego.
+func _watch_state() -> void:
+	if not is_instance_valid(stalker):
+		return
+	var w := _watch
+	var s: int = stalker.st
+	var pos: Vector2 = stalker.global_position
+	w["frames"] = int(w["frames"]) + 1
+	var hist: Dictionary = w["hist"]
+	hist[Stalker.ST_NAMES[s]] = int(hist.get(Stalker.ST_NAMES[s], 0)) + 1
+	if int(w["st"]) == s and int(w["placed"]) == _placed and int(w["bait"]) == int(stalker.bait_seq):
+		var dt := 1.0 / float(Engine.physics_ticks_per_second)
+		var m := Difficulty.m("stalker_speed")
+		var limit := 0.01
+		match s:
+			Stalker.St.HUNT, Stalker.St.SMASH:
+				limit += Stalker.HUNT_SPEED * m * dt
+			Stalker.St.LURK:
+				limit += Stalker.LURK_SPEED * m * dt
+			Stalker.St.CLIMB:
+				limit += Stalker.CLIMB_SPEED * dt
+		var d := pos.distance_to(w["pos"])
+		var why := ""
+		if d > limit:
+			why = "%s: %.2f px na klatkę (limit %.2f)" % [Stalker.ST_NAMES[s], d, limit]
+		elif (s == Stalker.St.WINDUP) != bool(stalker.winding):
+			why = "%s przy winding = %s" % [Stalker.ST_NAMES[s], stalker.winding]
+		elif (s == Stalker.St.DORMANT) != (float(stalker.look.z) < 0.5):
+			why = "%s z celem wzroku %s" % [Stalker.ST_NAMES[s], str(stalker.look)]
+		if why != "":
+			w["bad"] = int(w["bad"]) + 1
+			if String(w["first"]) == "":
+				w["first"] = "klatka %d — %s" % [int(w["frames"]), why]
+	w["st"] = s
+	w["pos"] = pos
+	w["placed"] = _placed
+	w["bait"] = int(stalker.bait_seq)
 
 func _finish() -> void:
 	print("[STALKER-TEST] ==== %s (%d/%d) ====" % ["PASS" if failed == 0 else "FAIL", total - failed, total])
@@ -120,9 +174,11 @@ func _place_player(pos: Vector2) -> void:
 
 ## Stalker w `pos`, bez rozpędu, zamachu i przerw — jak tuż po przebudzeniu.
 func _place_stalker(pos: Vector2) -> void:
+	_placed += 1
 	stalker.global_position = pos
 	stalker._attack_timer = 0.0
 	stalker._hesitate = 0.0
+	stalker._stagger_t = 0.0
 	stalker._slow = 0.0
 	stalker._stagger_cd = 0.0
 	stalker._retreat_timer = 0.0
@@ -158,6 +214,7 @@ func _wake(target: Vector2) -> void:
 	NoiseMgr.add_noise(75.0, target)
 
 func _sleep() -> void:
+	_placed += 1
 	NoiseMgr.level = 0.0
 	NoiseMgr.lure_left = 0.0                         # wabik z pomiaru 6 nie może trzymać Stalkera w następnych
 	NoiseMgr._q_log.clear()
@@ -195,11 +252,13 @@ func _measure_fire(ground: Dictionary) -> void:
 	player.hp = 6                                     # serca ponad MAX_HP (apteczki, STACK_HP): dwa ciosy po 2 serca (E1 S3) nie kładą gracza
 	var hp0: int = player.hp
 	var noise0 := NoiseMgr.level
-	var st := {"next": 0.0, "windups": 0, "was": false}
+	var seq0: int = stalker.hit_seq
+	var st := {"next": 0.0, "windups": 0, "was": false, "hits": 0}
 	await _frames(FIRE_TIME, func(t: float, _dt: float) -> void:
 		if t >= float(st["next"]):
 			st["next"] = float(st["next"]) + HIT_EVERY
-			stalker.take_hit({"amount": 11.0, "pos": stalker.global_position, "dir": Vector2.LEFT, "w": 2, "shooter": 1})
+			st["hits"] = int(st["hits"]) + 1
+			stalker.take_hit({"amount": 11.0, "pos": stalker.global_position + Vector2(0, -30), "dir": Vector2.LEFT, "w": 2, "shooter": 1})
 			NoiseMgr.add_noise(HIT_NOISE, p0)
 		if stalker.winding and not bool(st["was"]):
 			st["windups"] = int(st["windups"]) + 1
@@ -208,6 +267,9 @@ func _measure_fire(ground: Dictionary) -> void:
 	check("ostrzał co %.1f s przez %.0f s nie zatrzymuje Stalkera: przeszedł %.0f px z %.0f, zamachów %d, gracz stracił %d HP, Uwaga %.0f -> %.0f" % [
 		HIT_EVERY, FIRE_TIME, fire_px, FIRE_DIST, int(st["windups"]), hp0 - int(player.hp), noise0, NoiseMgr.level],
 		fire_px >= FIRE_DIST * 0.75 and int(st["windups"]) >= 1)
+	check("hit_seq rośnie o 1 na kulę (%d kul, +%d), ostatnia: %s px od stóp, ze strony %+d" % [int(st["hits"]), int(stalker.hit_seq) - seq0,
+		str(stalker.hit_at), int(stalker.hit_from)], int(stalker.hit_seq) - seq0 == int(st["hits"]) and int(stalker.hit_from) == 1 \
+		and is_equal_approx(float(stalker.hit_at.y), -30.0))
 	_sleep()
 	await _frames(0.2)
 
@@ -334,6 +396,7 @@ func _bait_once(ground: Dictionary, q_at: Vector2) -> Dictionary:
 	_place_stalker(s0)
 	_wake(s0 + Vector2(10, 0))
 	var baits0: int = stalker.baits
+	var seq0: int = stalker.bait_seq
 	var st := {"hp": int(player.hp), "q": false, "winding_after": true, "ok": false}
 	await _frames(2.0, func(_t: float, _dt: float) -> void:
 		if stalker.winding and not bool(st["q"]) and float(stalker._windup) <= float(stalker._windup_duration) * 0.5:
@@ -341,7 +404,7 @@ func _bait_once(ground: Dictionary, q_at: Vector2) -> Dictionary:
 			st["ok"] = NoiseMgr.use_overcharge(q_at, player)
 			st["winding_after"] = stalker.winding)
 	var out := {"q": bool(st["q"]) and bool(st["ok"]), "cancelled": not bool(st["winding_after"]), "hit": int(player.hp) < int(st["hp"]),
-		"baits": int(stalker.baits) - baits0, "lure": NoiseMgr.lure_left}
+		"baits": int(stalker.baits) - baits0, "bait_seq": int(stalker.bait_seq) - seq0, "lure": NoiseMgr.lure_left}
 	return out
 
 func _measure_bait(ground: Dictionary) -> void:
@@ -353,6 +416,7 @@ func _measure_bait(ground: Dictionary) -> void:
 	NoiseMgr.overcharge_charges = 2
 	var s: Dictionary = await _bait_once(ground, far)
 	check("„zwietrzałe” Q nie przerywa ciosu: przerwany %s, trafiony %s" % [s["cancelled"], s["hit"]], bool(s["q"]) and not bool(s["cancelled"]) and bool(s["hit"]))
+	check("bait_seq dla widoku: +%d przy przerwaniu, +%d przy zwietrzałym Q" % [int(r["bait_seq"]), int(s["bait_seq"])], int(r["bait_seq"]) == 1 and int(s["bait_seq"]) == 0)
 	_sleep()
 	await _frames(0.2)
 
@@ -388,6 +452,48 @@ func _measure_bot_bait(ground: Dictionary) -> void:
 	bot.set_physics_process(false)
 	bot.set_process(false)
 	bot.global_position = Vector2(-4000, -4000)
+	_sleep()
+	await _frames(0.2)
+
+# ---------------------------------------------------------------- 8. światło: `lit_seq` (ST0.2)
+
+## Czatuje 110 px od gracza (Stalker trzymany w miejscu, żeby nie doszedł do gracza w czasie pomiaru). Latarka na niego: jedno `lit_seq`
+## na ciągłe świecenie i cel na świecącym; mignięcie (zgaszenie i zapalenie w LIT_GAP s) się nie liczy, światło po dłuższej przerwie — tak.
+func _measure_lit(ground: Dictionary) -> void:
+	var s0: Vector2 = (ground["a"] as Vector2) + Vector2(150, 0)
+	var p0 := s0 + Vector2(-110, 0)
+	player.set_physics_process(false)
+	_place_player(p0)
+	_place_stalker(s0)
+	_wake(s0)
+	await _frames(0.3)
+	var hold := func(_t: float, _dt: float) -> void:
+		NoiseMgr.level = 40.0                                 # czatowanie, nie zaśnie
+		if stalker.global_position.distance_to(s0) > 0.01:
+			_placed += 1
+			stalker.global_position = s0
+	await _frames(0.3, hold)
+	var lit0: int = stalker.lit_seq
+	player.aim_dir = (s0 + Vector2(0, -20) - (p0 + Vector2(0, -9))).normalized()
+	player.flashlight = true
+	stalker._lit_cd = 0.0
+	await _frames(0.8, hold)
+	var once: int = int(stalker.lit_seq) - lit0
+	var toward: bool = stalker.target_pos.distance_to(p0) < 4.0
+	player.flashlight = false
+	await _frames(0.35, hold)
+	player.flashlight = true                                  # mignięcie: 1,15 s od pierwszego zdarzenia (< LIT_GAP)
+	await _frames(0.6, hold)
+	var blink: int = int(stalker.lit_seq) - lit0
+	player.flashlight = false
+	await _frames(0.35, hold)
+	player.flashlight = true                                  # 2,1 s od pierwszego: nowe oświetlenie
+	await _frames(0.5, hold)
+	var again: int = int(stalker.lit_seq) - lit0
+	check("lit_seq: ciągłe światło +%d (cel na świecącym %s), mignięcie +%d, po przerwie +%d" % [once, toward, blink, again],
+		once == 1 and toward and blink == 1 and again == 2)
+	player.flashlight = false
+	player.set_physics_process(true)
 	_sleep()
 	await _frames(0.2)
 

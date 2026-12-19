@@ -1,6 +1,6 @@
 # STALKER_PLAN — Stalker na poziomie gier AAA
 
-**Stan (2026-12-18): decyzje podjęte (§3), etapy ST0–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
+**Stan (2026-12-18): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
 na `main` 1.7.895 (`36ec18ba`). Materiał:
 - film studyjny;
 - 11 nagrań z kamery gry na z1_m3;
@@ -24,7 +24,7 @@ materiał w shaderze, tekstury z generatora. Jedyna nowa mechanika (ST7) czeka n
 |---|---|---|---|
 | F1 | **Istota, nie zjawa** | ciało z masą: stąpa, wspina się, schyla, rozdziera deski | 0 klatek pojawienia w miejscu (skok `reveal` > 0,15 na klatkę bez latarki i zapowiedzi); 0 klatek lewitacji (poza `idle` przy \|vy\| > 20 px/s); materiał bez `blend_mix` |
 | F2 | **Każda decyzja ma zapowiedź** | wiem, co zrobi, zanim to zrobi | każda zmiana stanu AI ma swoją pozę i swój dźwięk najpóźniej 0,25 s po zmianie; ślepy test: autor rozpoznaje z samego dźwięku zapowiedź ciosu, światło, wabik i zatrzymanie (≥ 9 z 10) |
-| F3 | **Spotkanie ma łuk** | narastanie, szczyt, ulga, cisza | 1–3 zamachy na minutę czuwania (dziś 1,6 na 1.2 i 9,1 na 1.3); najwyżej 4 zamachy w spotkaniu (dziś do 58); ≥ 30 s ciszy między spotkaniami |
+| F3 | **Spotkanie ma łuk** | narastanie, szczyt, ulga, cisza | 1–3 zamachy na minutę czuwania (dziś 1,1 na 1.2 i 6,7 na 1.3); najwyżej 4 zamachy w spotkaniu (dziś do 41 na 1.3); ≥ 30 s ciszy między spotkaniami (dziś mediana 27 s na 1.3). Pomiar: `fun_report.py --by-map` (ST0.3) |
 | F4 | **Kara rzadka, ale pewna** | jego cios kosztuje, a uniknąć go mogę tylko dobrą reakcją | Gate 0 §2: trafione 20–35%, udział w upadkach ludzi 15–30%; wipe'y na sukces 1.2 ≤ 0,6 |
 | F5 | **Słyszysz, zanim zobaczysz** | dźwięk mówi, gdzie jest i co robi | kroki z kontaktów stóp i zależne od podłoża; każda akcja ma własny dźwięk; `audio_audit.py` bez uwag |
 
@@ -46,7 +46,7 @@ Obowiązują też zasady grozy z [UI_PLAN.md](UI_PLAN.md) §5:
 | # | Obserwacja | Liczby | Raport |
 |---|---|---|---|
 | B1 | Zamach prawie nigdy nie trafia | ludzie: 42 trafienia na 536 zamachów (8%), od 1.7.813 0 na 17; Stalker w 5 z 60 upadków ludzi | L1 |
-| B2 | Na 1.3 zapętla zamachy | epizod czuwania: mediana 92 s i 5 zamachów (średnio 13, rekord 58), mediana przerwy 3,3 s. 1.2: 83 s, mediana 1 zamach, 41% epizodów bez zamachu | L1 |
+| B2 | Na 1.3 zapętla zamachy | epizod czuwania: mediana 92 s i 5 zamachów (średnio 13, rekord 58), mediana przerwy 3,3 s. 1.2: 83 s, mediana 1 zamach, 42% epizodów bez zamachu | L1 |
 | B3 | Unik to bieg | gracz w zapowiedzi odbiega ok. 52 px, a zasięg to 14 + 6 + 16 = 36 px. Gracz już w ruchu ucieka zawsze; stojący, jeśli zareaguje w 0,3 s (§4 ST3.2) | L1 |
 | B4 | Stoi do snu | `_listen` jest liczone, ale nikt go nie czyta; po pudle Stalker stoi 35 px od gracza | L2 |
 | B5 | Pojawia się w miejscu | `visible = awake`: ciało zjawia się w jednej klatce 41 px od gracza i tak samo znika | L3 |
@@ -87,8 +87,8 @@ Cel: nic się nie zmienia w zachowaniu. Powstaje to, na czym stoją ST1–ST6.
 | # | Zmiana | Gdzie |
 |---|---|---|
 | ST0.1 | **Jawna maszyna stanów.** `enum St { DORMANT, LURK, HUNT, LISTEN, WINDUP, RECOVER, STAGGER, SMASH, CLIMB }` z `_enter` / `_exit` zastępuje mieszankę `_windup`, `_retreat_timer`, `_hesitate`, `_arrived`, `_listen` i `_smash`. Zachowanie 1:1. To nie porządek dla porządku (Gate 0 §5): na przejściach wiszą zapowiedzi ST1–ST3, a klient dziś widzi tylko `awake` i `winding` | `stalker.gd` |
-| ST0.2 | **Kontrakt widoku i sieci.** `view_info` i `_sync` dostają: `st`, `st_t`, rosnące liczniki `hit_seq`, `lit_seq`, `bait_seq`, `smash_seq` (odporne na zgubione paczki, jak `hit_seq` wrogów z ANIM_QUALITY A6), `hit_at` i `hit_from` (miejsce rany i strona strzelca), `look`, prawdziwe `grounded` i `climb`. Ok. 14 B więcej co 50 ms. Nowe pozy idą istniejącymi kanałami `motion_context` / `motion_action`, jak u Mimika i Wołka | `stalker.gd`, `enemy3d.gd`, `view3d.gd` |
-| ST0.3 | **Telemetria spotkań.** Do `swing_hit` / `swing_miss` dochodzą: odległość i prędkość celu na starcie zapowiedzi, czas pierwszego ruchu od Stalkera, odległość w kontakcie, czy cel był zajęty (interakcja, ratunek, przeładowanie, drezyna) i czy kucał. Nowe zdarzenia `stalker` (od etapu, który je wprowadza): `stagger`, `lit`, `emerge`, `withdraw`, `search`, `cower`. `fun_report.py --by-map` dostaje: zamachy na minutę czuwania, spotkania na próbę, zamachy w spotkaniu (mediana, maksimum), przerwę między spotkaniami, wycofania i przyczyny pudeł. Spotkanie to seria zamachów w ludzi z przerwami < 20 s | `stalker.gd`, `fun_report.py`, `tools/test_fun_lures.py` |
+| ST0.2 | **Kontrakt widoku i sieci.** `view_info` i `_sync` dostają: `st`, `st_t`, rosnące liczniki `hit_seq`, `lit_seq`, `bait_seq`, `smash_seq` (odporne na zgubione paczki, jak `hit_seq` wrogów z ANIM_QUALITY A6), `hit_at` i `hit_from` (miejsce rany i strona strzelca), `look`, prawdziwe `grounded` i `climb`. Ok. 14 B więcej co 50 ms. Nowe pozy idą istniejącymi kanałami `motion_context` / `motion_action`, jak u Mimika i Wołka. Zrobione w 1.7.896: serwer liczy i wysyła wszystko; `hit_seq`, `hit_at` i `hit_from` wchodzą do `view_info` dopiero z ST1.1, a prawdziwe `grounded` z ST2c, bo czyta je ogólny kod widoku (`track_hits` odpaliłby klip trafienia, `grounded = false` pozę lotu) | `stalker.gd`, `enemy3d.gd`, `view3d.gd` |
+| ST0.3 | **Telemetria spotkań.** Do `swing_hit` / `swing_miss` dochodzą: odległość i prędkość celu na starcie zapowiedzi, czas pierwszego ruchu od Stalkera, odległość w kontakcie, czy cel był zajęty (interakcja, ratunek, przeładowanie, drezyna) i czy kucał. Nowe zdarzenia `stalker` (od etapu, który je wprowadza): `stagger`, `lit`, `emerge`, `withdraw`, `search`, `cower`. `fun_report.py --by-map` dostaje: zamachy na minutę czuwania, spotkania na próbę, zamachy w spotkaniu (mediana, maksimum), przerwę między spotkaniami, wycofania i przyczyny pudeł. Spotkanie to seria zamachów w ludzi z przerwami < 20 s. Pola w 1.7.896: `d0`, `v0` (prędkość celu w pierwszych 0,1 s), `react` (cel oddalił się o 2 px; −1 — wcale), `lunge`, `d1`, `busy`, `crouch`. Zegar epizodów i minut czuwania to `t` dziennika (`mission_end.time` pomija pauzy) | `stalker.gd`, `fun_report.py`, `tools/test_fun_lures.py` |
 | ST0.4 | **Przegląd w obrazie.** `tools/shot_stalker.gd` (z sondy raportu). Przypadki: `hunt`, `dodge`, `fire`, `light`, `wake`, `climb`, `bait`, `smash`, `lowceil`, `grate`, później `search` i `withdraw`. Opcja `--key` (lampa przeglądowa), dziennik każdej klatki, stykówki z `tools/stalker_sheet.py`. Uruchamiany w oknie, tylko z `override.cfg` QA. Plansze „przed” trafiają do `C:\deadair87\reports\stalker-plan\st0\` | `tools/` |
 | ST0.5 | **Drobne.** GDD §8.5 „zamach 1 HP” → serca wg trudności (§7.3); z §7.3 znika „3 formy zależnie od strefy” (D6). `_reveal` korzysta z wyniku sprawdzenia światła zamiast drugiego promienia latarki w każdej klatce | `GDD.md`, `stalker.gd` |
 
