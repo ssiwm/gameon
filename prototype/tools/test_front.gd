@@ -83,6 +83,7 @@ func _process(_dt: float) -> bool:
 	_check_terrain_cut()
 	_check_erode()
 	_check_graffiti_pl()
+	_check_mirrored_decals()
 	_check_grime()
 	_check_stream()
 	_check_front_stream()
@@ -1446,6 +1447,29 @@ func _check_graffiti_pl() -> void:
 	_check(n >= 2, "1.2: %d napisów grafiti do sprawdzenia" % n)
 	TranslationServer.set_locale(loc0)
 	root.queue_free()
+
+## Ślady odbite lustrzanie (ujemna skala x w `MultiMesh`): kwadrat `Level3D.decal_quad` ma dla obu znaków skali dokładnie jedną ściankę
+## zwróconą do kamery, z normalną +Z. Zwykły QuadMesh po odbiciu nie ma żadnej — tak do 1.7.900 znikała ok. 1/3 śladów.
+func _check_mirrored_decals() -> void:
+	var plain := QuadMesh.new()
+	plain.size = Vector2.ONE
+	var old := plain.get_mesh_arrays()
+	var arr := Level3D.decal_quad().surface_get_arrays(0)
+	_check(is_equal_approx(_front_area(old, 1.0), 1.0) and is_zero_approx(_front_area(old, -1.0)), "QuadMesh: odbity ma mieć tył do kamery (założenie testu)")
+	for sx: float in [1.0, -1.0]:
+		_check(is_equal_approx(_front_area(arr, sx), 1.0), "ślad przy skali x %.0f: do kamery zwrócone %.2f m² zamiast 1" % [sx, _front_area(arr, sx)])
+	for n: Vector3 in arr[Mesh.ARRAY_NORMAL]:
+		_check(n.distance_to(Vector3.BACK) < 0.001, "ślad: normalna %s zamiast +Z" % n)
+
+## Pole (m²) ścianek zwróconych do kamery (+Z) po przeskalowaniu x przez `sx`: przód w Godocie ma wierzchołki zgodnie z ruchem wskazówek zegara.
+func _front_area(arr: Array, sx: float) -> float:
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var s := Vector3(sx, 1.0, 1.0)
+	var out := 0.0
+	for t in range(0, idx.size(), 3):
+		out += maxf(-(v[idx[t + 1]] * s - v[idx[t]] * s).cross(v[idx[t + 2]] * s - v[idx[t]] * s).z * 0.5, 0.0)
+	return out
 
 ## Strumień 1.1 (przegląd spójności, pkt 6): przy bryle woda ma szerokość niecki, mokry brzeg ma stałą szerokość w metrach (bez wachlarza
 ## błota 3,9 m z każdej strony), wstęga zostaje na warstwie lasu, a kontra księżyca (`MoonRim`) nie daje odbić (przepalona plama w nurcie).
