@@ -1,6 +1,7 @@
 extends RefCounted
-## Kryjówki Stalkera (STALKER_PLAN.md ST2.3–ST2.4): skąd wychodzi po pobudce i dokąd odchodzi, gdy Uwaga spadnie. Same zapytania o graf,
-## kafle mapy i kadry ludzi — bez stanu i bez węzłów. Wołane rzadko (pobudka, początek odejścia), nie co klatkę.
+## Kryjówki Stalkera (STALKER_PLAN.md ST2.3–ST2.4): skąd wychodzi po pobudce i dokąd odchodzi, gdy Uwaga spadnie; do tego miejsca, które
+## obchodzi w szukaniu (ST3.3). Same zapytania o graf, kafle mapy i kadry ludzi — bez stanu i bez węzłów. Wołane rzadko (pobudka, początek
+## odejścia albo szukania), nie co klatkę.
 ##
 ## Zasada uczciwości: pojawia się tylko tam, dokąd sam by doszedł ze swojego miejsca albo z legowiska (`reach`), więc drzwi i barykada dalej
 ## kupują czas — nie wyrasta za nimi. Nikt nie widzi, jak się pojawia: miejsce leży poza kadrem każdego człowieka i co najmniej CLEAR_R od
@@ -27,6 +28,9 @@ const LEAVE_WALL := 64.0                   ## px: o tyle dalszą ścianę woli o
 const LEAVE_R := 48.0                      ## px od człowieka: w ścianę tuż przy nim nie wchodzi
 const AVOID_R := 72.0                      ## px: odchodząc, omija ludzi z tej odległości, jeśli ma którędy…
 const AVOID_COST := 9.0                    ## …bo droga obok nich liczy się tyle razy drożej
+const SEARCH_MIN := 60.0                   ## px drogi od źródła hałasu do miejsc, które obchodzi w szukaniu…
+const SEARCH_MAX := 120.0
+const SEARCH_APART := 40.0                 ## …i najmniejszy odstęp między nimi
 
 ## Kto patrzy i skąd: żywi ludzie, kadry wszystkich ludzi i człowiek, do którego prowadzi ostatni hałas.
 class Scene:
@@ -228,6 +232,32 @@ static func wake(s: Scene, here: Vector2, wall: int, home: Vector2, back: float)
 	if not found.is_empty():
 		return found
 	return {"how": "dark", "at": here if wall == 0 else s.nav.get_point_position(from), "wall": 0}
+
+## Miejsca do przeszukania wokół `at` (ST3.3): 2 albo 3 węzły SEARCH_MIN–SEARCH_MAX px drogi stąd, na przemian po obu stronach; [] — nie ma
+## dokąd iść (półka, mała wnęka). Zależą tylko od miejsca i ziarna, nigdy od graczy: szuka po omacku, nie wie, gdzie są.
+static func search_points(nav: Nav, at: Vector2, seed_n: int) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if nav == null or nav.get_point_count() == 0:
+		return out
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_n
+	var from := nav.nearest_id(at)
+	var ring: Array[Vector2] = []
+	var cost := flood(nav, [from], SEARCH_MAX)
+	for id: int in cost:
+		if float(cost[id]) >= SEARCH_MIN:
+			ring.append(nav.get_point_position(id))
+	var x0 := nav.get_point_position(from).x
+	var side := 1.0 if rng.randf() < 0.5 else -1.0
+	for k in rng.randi_range(2, 3):
+		var free := ring.filter(func(p: Vector2) -> bool: return out.all(func(q: Vector2) -> bool: return q.distance_to(p) >= SEARCH_APART))
+		if free.is_empty():
+			break
+		var ahead := free.filter(func(p: Vector2) -> bool: return (p.x - x0) * side > 0.0)
+		var pool: Array = ahead if not ahead.is_empty() else free
+		out.append(pool[rng.randi() % pool.size()])
+		side = -side
+	return out
 
 ## Dokąd odchodzi z `here`: najbliższa drogą ściana albo miejsce poza wszystkimi kadrami (ta sama postać wyniku co `wake`, `how` „wall” /
 ## „away”); {} — nie ma dokąd. Gdy z obu stron stoją ludzie, przechodzi obok nich.

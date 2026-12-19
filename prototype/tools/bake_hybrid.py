@@ -711,6 +711,27 @@ def _stalker_hiss_bake() -> None:
         finalize("stalker_hiss_%d" % (i + 1), d.reverb(x, ir("room"), wet=.12), lufs=-15.0, fade_out_ms=120)
 
 
+# Na kolanach (ST3.5): ryk oporu z tego samego nagrania co korpus krzyku, 5–7 półtonów niżej i bez skrzeku ani lodu — uderzenie kolana
+# o ziemię (bake_sfx.STALKER_KNEE) go ucina, dalej warkot przez zęby z wypychanym powietrzem.
+STALKER_COWER_NEEDS = ["blackboss_scream_04", "monster_growls_4", "evil_exhale"]
+_COWER = ((0.06, -5.0, 5.30, 1.30), (0.98, -7.0, 8.20, 1.75))        # (ryk [s], półtony, warkot [s], wydech [s])
+
+
+def _stalker_cower_bake() -> None:
+    from bake_sfx import STALKER_CHOKE, STALKER_KNEE as knee
+    for i, (b0, semis, g0, e0) in enumerate(_COWER):
+        roar = _clip("blackboss_scream_04", b0, 0.9, semis, 0.62, tail=.30, onset=False)
+        growl = _clip("monster_growls_4", g0, 1.0, -3.0, 1.0, tail=.45, onset=False)
+        growl = growl * d.env_pts(len(growl), [(0, 0), (.10, 1), (10, 1)])
+        air = _clip("evil_exhale", e0, 1.0, -1.0, 0.95, tail=.6, onset=False)
+        push = d.filt(air, "hp", 700.0, order=2) * d.env_pts(len(air), [(0, 1), (.12, .45), (10, .45)])
+        voice = d.mix([(roar, 1.0), (_unit(growl), .80, knee + .04)], ms(1400))
+        teeth = d.filt(d.saturate(d.filt(voice, "hp", 180.0, order=2), 6.0), "bp", 1500.0, .6)        # zaciśnięte zęby: głos słychać też w środku pasma
+        x = d.mix([(d.filt(voice, "hp", 85.0, order=2), .75), (_unit(teeth), .70), (_unit(push), .40, knee)], ms(1400))
+        x = d.saturate(_unit(x), 2.0) * d.env_pts(ms(1400), STALKER_CHOKE)
+        finalize("stalker_cower_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14), lufs=-13.0, fade_out_ms=160)
+
+
 STALKER_LIT_NEEDS = ["male_breath_gasping", "dry_ice_shriek_3"]
 _LIT = ((10.35, 0.9), (16.63, 2.1))                                  # (jasny wdech male_breath_gasping [s] — inny niż oddech gracza, pisk [s])
 
@@ -785,6 +806,7 @@ def stalker() -> None:
     bc.hybrid(["stalker_appear"], _stalker_appear_bake, APPEAR_NEEDS)
     bc.hybrid(_keys("stalker_hit", len(_HIT_BITES)), _stalker_hit_bake, STALKER_HIT_NEEDS)
     bc.hybrid(_keys("stalker_hiss", len(_HISS)), _stalker_hiss_bake, STALKER_HISS_NEEDS)
+    bc.hybrid(_keys("stalker_cower", len(_COWER)), _stalker_cower_bake, STALKER_COWER_NEEDS)
     bc.hybrid(_keys("stalker_lit", len(_LIT)), _stalker_lit_bake, STALKER_LIT_NEEDS)
     bc.hybrid(_keys("stalker_bait", len(_BAIT)), _stalker_bait_bake, STALKER_BAIT_NEEDS)
     bc.hybrid(_keys("stalker_windup", len(_WINDUP)), _stalker_windup_bake, STALKER_WINDUP_NEEDS)

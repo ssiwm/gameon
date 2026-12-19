@@ -1063,15 +1063,15 @@ func _barricade() -> void:
 	level.reset_breakables()
 	await _frames(0.1)
 
-	# kula w trakcie zamachu: przerywa go, po zatrzymaniu zamach idzie od nowa — cios nie pada znikąd, a ostrzał kupuje najwyżej tyle
+	# wybuch w trakcie zamachu rzuca go na kolana (ST3.5): potem zamach idzie od nowa — cios nie pada znikąd, a ogień kupuje najwyżej tyle
 	level.plank_stock = 3
 	for k in 3:
 		level.nail_board(on)
 	s = await _smasher(feet + Vector2(-60, 0))
 	run = await _smash_run(s, on, goal, feet.x + 40.0, 0.15)
 	var late := float(run["broke"]) - float(run["stand"]) - hold
-	var late_want := 0.15 + StalkerScript.HIT_STAGGER
-	check("kula %.2f s po zamachu: przerwany bez ciosu, potem od nowa (zamachów %d na %d ciosów, wyprzedzenie %s s), rozbicie %.2f s później (cel %.2f)" % [
+	var late_want := 0.15 + float(StalkerScript.COWER_TIME)
+	check("wybuch %.2f s po zamachu: przerwany bez ciosu, potem od nowa (zamachów %d na %d ciosów, wyprzedzenie %s s), rozbicie %.2f s później (cel %.2f)" % [
 		float(run["shot"]) - float((run["swing"] as Array)[0]) if not (run["swing"] as Array).is_empty() else -1.0, (run["swing"] as Array).size(), (run["hit"] as Array).size(),
 		str(run["lead"]), late, late_want], float(run["shot"]) > 0.0 and (run["swing"] as Array).size() == (run["hit"] as Array).size() + 1 and _led(run["lead"]) and absf(late - late_want) <= 0.06)
 	s.queue_free()
@@ -1092,7 +1092,7 @@ func _smasher(at: Vector2) -> CharacterBody2D:
 
 ## Przebieg rozbijania klatka po klatce (STALKER_PLAN.md ST0.2, ST2.6), do przejścia za `past_x` albo 10 s: chwila stanięcia pod przegrodą
 ## `wname` (`stand`), zamachy widoku (`swing` = `smash_seq`) z rodzajem ciosu (`move`), ciosy serwera (`hit`), ich odstęp od ostatniego
-## zamachu (`lead`) i rozbicie (`broke`). `shot_after` ≥ 0: tyle sekund po pierwszym zamachu dostaje kulę (`shot`).
+## zamachu (`lead`) i rozbicie (`broke`). `shot_after` ≥ 0: tyle sekund po pierwszym zamachu dostaje wybuchem (`shot`) — pełny kubełek równowagi.
 func _smash_run(s: CharacterBody2D, wname: String, goal: Vector2, past_x: float, shot_after := -1.0) -> Dictionary:
 	var out := {"stand": -1.0, "broke": -1.0, "shot": -1.0, "swing": [], "move": [], "hit": [], "lead": [], "smash": false}
 	var rc: Rect2 = (level.get_node(wname) as Node2D).call("hit_rect")
@@ -1121,7 +1121,7 @@ func _smash_run(s: CharacterBody2D, wname: String, goal: Vector2, past_x: float,
 		out["smash"] = bool(out["smash"]) or int(s.st) == StalkerScript.St.SMASH
 		if shot_after >= 0.0 and float(out["shot"]) < 0.0 and not swings.is_empty() and t - float(swings[0]) >= shot_after:
 			out["shot"] = t
-			s.take_hit({"pos": s.global_position + Vector2(-4, -30), "dir": Vector2.RIGHT})
+			s.take_hit({"type": "blast", "amount": 60.0, "pos": s.global_position + Vector2(-4, -30), "dir": Vector2.RIGHT})
 	return out
 
 ## Każdy cios ma zamach SMASH_LEAD s wcześniej (± klatka).

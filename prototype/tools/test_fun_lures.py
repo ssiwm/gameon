@@ -1,7 +1,7 @@
 """Regresja U4 i łuku spotkań Stalkera (STALKER_PLAN.md ST0.3). Nowe próby z botem, archiwum bez pól wykonawcy, czuwania i spotkania."""
 import unittest
 
-from fun_report import awake_minutes, encounters, lure_report, miss_cause, stalker_arc, stalker_episodes
+from fun_report import arc_verdicts, awake_minutes, encounters, lure_report, miss_cause, stalker_arc, stalker_episodes
 
 
 def st(t, what, **kw):
@@ -64,6 +64,25 @@ class StalkerArc(unittest.TestCase):
         self.assertEqual(r["encounter_gap_s_median"], 54.5)                # przerwy 21 → 51 (30 s) i 51 → 130 (79 s)
         self.assertEqual(r["swings_per_awake_min"], 3.0)                    # 6 zamachów w ludzi na 2 minuty czuwania
         self.assertEqual(r["miss_causes"], {"?": 4})
+
+    def test_meeting(self):
+        # od 1.7.903 (ST3): odejścia z przyczyną, klęknięcia, szukania, obwąchania; obwąchany bot się nie liczy, stare `stagger` osobno
+        a = {"end": {"t": 200.0}, "events": [
+            st(10.0, "awake"), st(12.0, "cower", st="hunt"), st(20.0, "swing_miss"), st(24.0, "swing_miss"), st(25.0, "withdraw", why="menace", menace=1.0),
+            st(30.0, "asleep", how="away"), st(80.0, "awake"), st(84.0, "search", n=3), st(88.0, "sniff", target="P1", bot=False),
+            st(89.0, "sniff", target="P2", bot=True), st(95.0, "withdraw", why="search", menace=0.2), st(97.0, "return"), st(99.0, "stagger"),
+            st(110.0, "withdraw", why="sleep")]}
+        r = stalker_arc([a])
+        self.assertEqual((r["withdrawals"], r["withdraw_causes"]), (3, {"menace": 1, "search": 1, "sleep": 1}))
+        self.assertEqual((r["returns"], r["cowers"], r["staggers"], r["searches"], r["sniffs"]), (1, 1, 1, 1, 1))
+        self.assertEqual(r["swings_per_encounter_max"], 2)
+        old = stalker_arc([{"end": {"t": 60.0}, "events": [st(10.0, "awake"), st(50.0, "withdraw")]}])
+        self.assertEqual(old["withdraw_causes"], {"?": 1})
+
+    def test_verdicts(self):
+        v = arc_verdicts({"swings_per_awake_min": 2.0, "swings_per_encounter_max": 5, "encounter_gap_s_median": None})
+        self.assertEqual([x[3] for x in v], ["PASS", "FAIL", "—"])
+        self.assertEqual([x[2] for x in v], ["1.0–3.0", "≤ 4", "≥ 30.0"])
 
     def test_miss_cause(self):
         self.assertEqual(miss_cause({"what": "swing_miss"}), "?")

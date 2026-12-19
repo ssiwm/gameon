@@ -4,7 +4,7 @@
     python tools/stalker_sheet.py KATALOG WYJŚCIE.png [--frames=t0:t1:krok | t,t,t | auto] [--count=18] [--cols=6]
                                   [--crop=x0,y0,x1,y1 | auto | follow[:W,H]] [--scale=0.5] [--bright=1.0] [--title=TEKST]
 
-`--frames=auto` (domyślnie): klatki zdarzeń (pobudka, zapowiedź, cios, liczniki widoku, zmiana stanu na STAGGER…) i równe odstępy
+`--frames=auto` (domyślnie): klatki zdarzeń (pobudka, zapowiedź, cios, liczniki widoku, wejście w COWER, SEARCH, SNIFF, WITHDRAW…) i równe odstępy
 do `--count`. `--crop=auto`: prostokąt obejmujący model Stalkera i gracza we wszystkich wybranych klatkach (pola `box` / `pbox`) z marginesem.
 `--crop=follow[:W,H]`: w każdej klatce kadr W×H px ekranu (domyślnie 760×460) wokół Stalkera, a gdy go nie widać — wokół gracza (pozy z bliska).
 Kadry ze zdarzeniem bez zrzutu biorą najbliższą późniejszą klatkę z `img=1`.

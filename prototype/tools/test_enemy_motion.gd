@@ -1373,17 +1373,18 @@ func stalker_steps() -> void:
 			e.free()
 
 ## ST1 (STALKER_PLAN.md): reakcje Stalkera z kontraktu widoku. Kula — słaba sprężyna i rana mazi (kolory mazi w shaderze), która zasklepia
-## się w `heal` s (przy 0,65 s mniejsza i słabsza, po 1,6 s nie ma jej wcale). Wejście w STAGGER — gest odrzutu (tułów w tył), nasłuch milknie
-## w 0,15 s, jeden odrzut na zatrzymanie. Światło (`lit_seq`) — szarpnięcie głowy i rozbłysk oczu, po 0,6 s spokój. Q (`bait_seq`) — gest
-## wabika. Naparcie pod ogniem (`slow`) — pełne w PRESS_IN, dłoń przy kamerze w górę, po ogniu wraca. Zapowiedź (ST1.5) — od 30% dłonie nad
+## się w `heal` s (przy 0,65 s mniejsza i słabsza, po 1,6 s nie ma jej wcale). Na kolanach, węszenie — `stalker_kneel`, `stalker_sniff` (ST3).
+## Światło (`lit_seq`) — szarpnięcie głowy i rozbłysk oczu, po 0,6 s spokój. Q (`bait_seq`) — gest wabika. Naparcie pod ogniem: po kuli
+## (`slow`) do PRESS_SLOW, z kubełkiem w połowie (`pressed`) pełne, dłoń przy kamerze w górę, po ogniu wraca. Zapowiedź (ST1.5) — od 30% dłonie nad
 ## barkami (do 68%: potem sięgają w dół do tułowia ofiary, `_authored_biped`) i biodra niżej niż w spoczynku do końca, światło oczu rośnie
-## z zapowiedzią i gaśnie po ciosie; poza zapowiedzią nie świeci. Stała widoku
-## STALKER_STAGGER = `stalker.gd` St.STAGGER; stan i liczniki −1 (klient przed pierwszą paczką) i pierwsze wartości nie dają reakcji.
+## z zapowiedzią i gaśnie po ciosie; poza zapowiedzią nie świeci. Stałe widoku
+## STALKER_COWER, _SEARCH, _SNIFF = `stalker.gd` St; stan i liczniki −1 (klient przed pierwszą paczką) i pierwsze wartości nie dają reakcji.
 func stalker_react() -> void:
 	var consts: Dictionary = (load("res://scripts/stalker.gd") as Script).get_script_constant_map()
 	var st_enum: Dictionary = consts["St"]
-	check("stalker react: STALKER_STAGGER = stalker.gd St.STAGGER (%d / %d)" % [int(Enemy.STALKER_STAGGER), int(st_enum["STAGGER"])],
-		int(Enemy.STALKER_STAGGER) == int(st_enum["STAGGER"]))
+	for pair in [["COWER", Enemy.STALKER_COWER], ["SEARCH", Enemy.STALKER_SEARCH], ["SNIFF", Enemy.STALKER_SNIFF]]:
+		check("stalker react: STALKER_%s = stalker.gd St.%s (%d / %d)" % [pair[0], pair[0], int(pair[1]), int(st_enum[pair[0]])],
+			int(pair[1]) == int(st_enum[pair[0]]))
 	var hunt := int(st_enum["HUNT"])
 	var e: Node3D = Enemy.new()
 	root.add_child(e)
@@ -1398,9 +1399,9 @@ func stalker_react() -> void:
 	_st_step(e, info, 10)
 	info.merge({"st": hunt, "lit_seq": 4, "bait_seq": 2, "hit_seq": 7}, true)
 	_st_step(e, info, 30)
-	check("stalker react: first values are a baseline (recoils %d, light %d, bait %d, hits %d)" % [int(e.get("recoils")), int(e.get("lit_jerks")),
+	check("stalker react: first values are a baseline (kneels %d, light %d, bait %d, hits %d)" % [int(e.get("cowers")), int(e.get("lit_jerks")),
 		int(e.get("bait_flinches")), int(e.get("hit_reacts"))],
-		int(e.get("recoils")) == 0 and int(e.get("lit_jerks")) == 0 and int(e.get("bait_flinches")) == 0 and int(e.get("hit_reacts")) == 0)
+		int(e.get("cowers")) == 0 and int(e.get("lit_jerks")) == 0 and int(e.get("bait_flinches")) == 0 and int(e.get("hit_reacts")) == 0)
 	# kula: sprężyna i rana mazi, która się zasklepia
 	var mats: Array = e.get("_mats")
 	var bruise: Variant = (mats[0] as ShaderMaterial).get_shader_parameter("wound_bruise")
@@ -1419,24 +1420,6 @@ func stalker_react() -> void:
 	_st_step(e, info, 58)
 	check("stalker goo: healed in 1.6 s (%d left, shader n=%d)" % [(e.get("_wounds") as Array).size(), int((mats[0] as ShaderMaterial).get_shader_parameter("wound_n"))],
 		(e.get("_wounds") as Array).is_empty() and int((mats[0] as ShaderMaterial).get_shader_parameter("wound_n")) == 0)
-	# wejście w STAGGER: odrzut, nasłuch milknie
-	_st_step(e, info, 70)
-	var lw0 := float(e.get("_listen_w"))
-	var head0 := (e.call("_gp", b["Head"]) as Transform3D).origin
-	info["st"] = int(Enemy.STALKER_STAGGER)
-	_st_step(e, info, 1)
-	check("stalker stagger: recoil gesture (%s / %s)" % [String(e.get("_clip")), String(e.get("_motion_name"))],
-		int(e.get("recoils")) == 1 and String(e.get("_clip")) == "attack" and String(e.get("_motion_name")) == "recoil")
-	_st_step(e, info, 6)
-	var head1 := (e.call("_gp", b["Head"]) as Transform3D).origin
-	check("stalker stagger: torso thrown back (head x %.3f -> %.3f m)" % [head0.x, head1.x], head1.x < head0.x - 0.03)
-	_st_step(e, info, 2)
-	check("stalker stagger: listening stops in 0.15 s (%.2f -> %.2f)" % [lw0, float(e.get("_listen_w"))], lw0 > 0.9 and float(e.get("_listen_w")) < 0.05)
-	_st_step(e, info, 40)
-	info["st"] = hunt
-	_st_step(e, info, 20)
-	check("stalker stagger: gesture ends (clip '%s'), one recoil per stagger (%d)" % [String(e.get("_clip")), int(e.get("recoils"))],
-		String(e.get("_clip")) == "" and int(e.get("recoils")) == 1)
 	# światło: szarpnięcie głowy i rozbłysk oczu
 	var hq0 := (e.call("_gp", b["Head"]) as Transform3D).basis.get_rotation_quaternion()
 	info.merge({"lit_seq": 5, "look": Vector3(-80.0, -10.0, 1.0)}, true)
@@ -1453,14 +1436,19 @@ func stalker_react() -> void:
 	check("stalker bait: flinch gesture (%s)" % String(e.get("_motion_name")),
 		int(e.get("bait_flinches")) == 1 and String(e.get("_clip")) == "attack" and String(e.get("_motion_name")) == "bait")
 	_st_step(e, info, 50)
-	# naparcie pod ogniem
+	# naparcie pod ogniem: po kuli częściowe, z kubełkiem równowagi w połowie pełne
 	var hand0 := (e.call("_gp", b["RightHand"]) as Transform3D).origin
 	info["slow"] = true
 	_st_step(e, info, 18)
+	var part := float(e.get("_press_w"))
+	var hand_p := (e.call("_gp", b["RightHand"]) as Transform3D).origin
+	info["pressed"] = true
+	_st_step(e, info, 18)
 	var hand1 := (e.call("_gp", b["RightHand"]) as Transform3D).origin
-	check("stalker press: full in %.2f s (w=%.2f)" % [Enemy.PRESS_IN, float(e.get("_press_w"))], float(e.get("_press_w")) >= 0.999)
-	check("stalker press: near hand guards the face (%.3f -> %.3f m)" % [hand0.y, hand1.y], hand1.y > hand0.y + 0.15)
-	info["slow"] = false
+	check("stalker press: single bullet %.2f, full with half the poise bucket in %.2f s (w=%.2f)" % [part, Enemy.PRESS_IN, float(e.get("_press_w"))],
+		absf(part - Enemy.PRESS_SLOW) < 0.001 and float(e.get("_press_w")) >= 0.999)
+	check("stalker press: near hand guards the face (%.3f -> %.3f -> %.3f m)" % [hand0.y, hand_p.y, hand1.y], hand_p.y > hand0.y + 0.08 and hand1.y > hand0.y + 0.15)
+	info.merge({"slow": false, "pressed": false}, true)
 	_st_step(e, info, 15)
 	check("stalker press: off when the fire stops (w=%.2f)" % float(e.get("_press_w")), float(e.get("_press_w")) <= 0.001)
 	# zapowiedź: dłonie nad barkami, biodra niżej, światło oczu
@@ -1512,6 +1500,142 @@ func stalker_react() -> void:
 		float(e.get("_lamp_w")) == 0.0 and not lamp.visible)
 	e.free()
 
+## ST3.5: Stalker na kolanach. Miary w ułamkach wysokości bioder (H), zwrot w prawo i w lewo (odbicie: klęka i zasłania się strona od kamery).
+## Wejście w COWER — jeden gest na zatrzymanie; nasłuch milknie w 0,15 s; od uderzenia kolana (0,32 s) kolano przy ziemi, głowa poniżej 0,8 H,
+## dłoń przy kamerze wyżej niż głowa, nadgarstek drugiej najwyżej 0,3 H (pazury sięgają ziemi); kolano i pazury dają zdarzenia kontaktu we
+## właściwej chwili i miejscu. Pod koniec podnosi głowę. Gest kończy się razem ze stanem (1,8 s); serwer, który każe mu wstać wcześniej,
+## nie daje skoku ciała, a po 0,35 s stoi.
+func stalker_kneel() -> void:
+	var st_enum: Dictionary = ((load("res://scripts/stalker.gd") as Script).get_script_constant_map())["St"]
+	var hunt := int(st_enum["HUNT"])
+	for flip in [false, true]:
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		if not e.setup("stalker"):
+			check("stalker setup (kneel)", false)
+			e.free()
+			return
+		var b: Dictionary = e.get("_b")
+		var h := (e.get("_sk") as Skeleton3D).get_bone_global_rest(b["Hips"]).origin.y
+		var at := func(n: String) -> Vector3: return (e.call("_gp", b[n]) as Transform3D).origin / h
+		var near := "Left" if flip else "Right"
+		var far := "Right" if flip else "Left"
+		var tag := "stalker kneel (%s)" % ("left" if flip else "right")
+		var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": hunt, "lit_seq": 0, "bait_seq": 0,
+			"hit_seq": 0, "hit_at": Vector2(2.0, -32.0), "hit_from": 1, "slow": false, "pressed": false, "look": Vector3(-80.0 if flip else 80.0, -14.0, 1.0)}
+		_st_step(e, info, 90, "idle", flip)
+		var listen := float(e.get("_listen_w"))
+		info["st"] = int(Enemy.STALKER_COWER)
+		_st_step(e, info, 1, "idle", flip)
+		check("%s: gesture %s on the cower state" % [tag, String(e.get("_motion_name"))],
+			int(e.get("cowers")) == 1 and String(e.get("_clip")) == "attack" and String(e.get("_motion_name")) == ("cower_l" if flip else "cower"))
+		e.call("take_fx")
+		var cues := {}
+		var heard := 1.0
+		var down := 0
+		var knee := 0.0
+		var head := 0.0
+		var guard := INF
+		var claws := 0.0
+		var up0 := 0.0
+		for f in range(2, 106):                                           # 0,03–1,75 s; stan trwa 1,8 s
+			_st_step(e, info, 1, "idle", flip)
+			var t := f / 60.0
+			for ev in e.call("take_fx"):
+				if ev["ev"] == "climb": cues[String(ev["cue"])] = [t, (ev["at"] as Vector2).x]
+			if f == 9: heard = float(e.get("_listen_w"))
+			if t >= 0.35 and t <= 1.05:
+				down += 1
+				knee = maxf(knee, at.call(near + "Leg").y)
+				head = maxf(head, at.call("Head").y)
+				guard = minf(guard, at.call(near + "Hand").y - at.call("Head").y)
+				claws = maxf(claws, at.call(far + "Hand").y)
+			if f == 54: up0 = _face_pitch(e)
+		check("%s: listening stops in 0.15 s (%.2f -> %.2f)" % [tag, listen, heard], listen > 0.9 and heard < 0.05)
+		check("%s: on one knee for %d frames (knee <= %.2f H, head <= %.2f H)" % [tag, down, knee, head], knee < 0.12 and head < 0.8)
+		check("%s: near hand over the head (%.2f H), far claws on the ground (wrist %.2f H)" % [tag, guard, claws], guard > 0.04 and claws < 0.3)
+		var side := -1.0 if flip else 1.0
+		for c: Array in Enemy.COWER_CUES:
+			var got: Array = cues.get(String(c[1]), [-1.0, 0.0])
+			var want := float(c[2]) * h * float(e.get("_scale")) / Enemy.PX
+			check("%s: %s contact at %.2f s, %.0f px ahead" % [tag, c[1], got[0], float(got[1]) * side],
+				absf(float(got[0]) - float(c[0])) <= 0.035 and absf(float(got[1]) * side - want) < 1.0)
+		check("%s: no other contacts (%s)" % [tag, ",".join(cues.keys())], cues.size() == Enemy.COWER_CUES.size())
+		_st_step(e, info, 3, "idle", flip)
+		info["st"] = hunt
+		_st_step(e, info, 14, "idle", flip)
+		check("%s: gesture ends with the state (clip '%s'), one per stop (%d), hips %.2f H" % [tag, String(e.get("_clip")), int(e.get("cowers")), at.call("Hips").y],
+			String(e.get("_clip")) == "" and int(e.get("cowers")) == 1 and at.call("Hips").y > 0.85)
+		# drugi klęk: podniesiona głowa, potem wstanie przed końcem klipu
+		_st_step(e, info, 60, "idle", flip)
+		info["st"] = int(Enemy.STALKER_COWER)
+		_st_step(e, info, 72, "idle", flip)                               # 1,2 s: patrzy spod ręki
+		var up1 := _face_pitch(e)
+		check("%s: raises the head towards the shooter (face %.0f° -> %.0f°)" % [tag, up0, up1], up1 > up0 + 15.0)
+		var was: Vector3 = at.call("Hips")
+		var head_was: Vector3 = at.call("Head")
+		info["st"] = hunt
+		_st_step(e, info, 1, "idle", flip)
+		var jump := maxf((at.call("Hips") as Vector3).distance_to(was), (at.call("Head") as Vector3).distance_to(head_was))
+		_st_step(e, info, 20, "idle", flip)
+		check("%s: early release without a jump (%.3f H in the first frame), standing in 0.35 s (hips %.2f H)" % [tag, jump, at.call("Hips").y],
+			String(e.get("_clip")) == "" and jump < 0.05 and at.call("Hips").y > 0.85)
+		e.free()
+
+## ST3.3–ST3.4: węszenie. W SNIFF schyla się nad tym, na co patrzy serwer (`look`): twarz co najmniej 0,12 H niżej i skierowana na cel
+## (≤ 25°), także za plecami (wtedy odwraca się przez stronę kamery), nasłuch milczy; po wyjściu pozy nie ma w 0,3 s. Na przystanku
+## w SEARCH ta sama poza słabiej (SNIFF_SEARCH), w marszu szukania wcale.
+func stalker_sniff() -> void:
+	var st_enum: Dictionary = ((load("res://scripts/stalker.gd") as Script).get_script_constant_map())["St"]
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	if not e.setup("stalker"):
+		check("stalker setup (sniff)", false)
+		e.free()
+		return
+	var b: Dictionary = e.get("_b")
+	var sk: Skeleton3D = e.get("_sk")
+	var h := sk.get_bone_global_rest(b["Hips"]).origin.y
+	var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": int(st_enum["LURK"]), "lit_seq": 0,
+		"bait_seq": 0, "hit_seq": 0, "hit_at": Vector2(2.0, -32.0), "hit_from": 1, "slow": false, "pressed": false, "look": Vector3.ZERO}
+	for look in [Vector3(18.0, -14.0, 1.0), Vector3(-18.0, -14.0, 1.0)]:
+		info.merge({"st": int(st_enum["LURK"]), "look": Vector3.ZERO}, true)
+		_st_step(e, info, 60, "walk")
+		_st_step(e, info, 30)
+		var high := (e.call("_gp", b["Head"]) as Transform3D).origin.y / h
+		info.merge({"st": int(Enemy.STALKER_SNIFF), "look": look}, true)
+		_st_step(e, info, 40)
+		var low := (e.call("_gp", b["Head"]) as Transform3D).origin.y / h
+		var head_at := sk.global_transform * (e.call("_gp", b["Head"]) as Transform3D).origin - e.global_position
+		var to := Vector3(look.x * Enemy.PX, -look.y * Enemy.PX, 0.0) - head_at
+		var face := _face_dir(e)
+		var where := "ahead" if look.x > 0.0 else "behind"
+		# za plecami skręt jest ograniczony (SNIFF_YAW), więc liczy się pochylenie twarzy i odwrócenie ku kamerze
+		var off := rad_to_deg(face.angle_to(to)) if look.x > 0.0 else absf(rad_to_deg(asin(face.y)) - rad_to_deg(asin(to.normalized().y)))
+		check("stalker sniff %s: bends over the player (head %.2f -> %.2f H)" % [where, high, low], low < high - 0.12 and float(e.get("_sniff_w")) >= 0.999)
+		check("stalker sniff %s: face on the player (off by %.0f°, towards the camera %.2f)" % [where, off, face.z], off <= 25.0 and (look.x > 0.0 or face.z > 0.5))
+		check("stalker sniff %s: no listening pose (%.2f)" % [where, float(e.get("_listen_w"))], float(e.get("_listen_w")) < 0.05)
+	info["st"] = int(st_enum["LURK"])
+	_st_step(e, info, 18)
+	check("stalker sniff: over in 0.3 s (w=%.2f)" % float(e.get("_sniff_w")), float(e.get("_sniff_w")) == 0.0)
+	info.merge({"st": int(Enemy.STALKER_SEARCH), "look": Vector3(40.0, -10.0, 1.0)}, true)
+	_st_step(e, info, 30, "walk")
+	var walking := float(e.get("_sniff_w"))
+	_st_step(e, info, 30)
+	check("stalker search: sniffs only on a stop (walk %.2f, stop %.2f)" % [walking, float(e.get("_sniff_w"))],
+		walking == 0.0 and absf(float(e.get("_sniff_w")) - Enemy.SNIFF_SEARCH) < 0.001)
+	e.free()
+
+## Kierunek twarzy w świecie: oś +X modelu w układzie kości głowy z pozy spoczynkowej.
+func _face_dir(e: Node3D) -> Vector3:
+	var sk: Skeleton3D = e.get("_sk")
+	var hi: int = (e.get("_b") as Dictionary)["Head"]
+	return (sk.global_transform.basis * (e.call("_gp", hi) as Transform3D).basis * sk.get_bone_global_rest(hi).basis.inverse() * Vector3.RIGHT).normalized()
+
+## Pochylenie twarzy (°): + w górę.
+func _face_pitch(e: Node3D) -> float:
+	return rad_to_deg(asin(clampf(_face_dir(e).y, -1.0, 1.0)))
+
 ## Natężenie światła omni w punkcie, bez energii (wzór Forward+: okno (1 − (d/zasięg)^4)^2 i spadek d^−`omni_attenuation`).
 func _omni_k(l: OmniLight3D, p: Vector3) -> float:
 	var d := l.global_position.distance_to(p)
@@ -1519,11 +1643,11 @@ func _omni_k(l: OmniLight3D, p: Vector3) -> float:
 	return w * w * pow(maxf(d, 0.0001), -l.omni_attenuation)
 
 ## Klatki 60 kl./s widoku Stalkera z kontraktem `info` (jak view3d.gd: kontekst, trafienia, poza).
-func _st_step(e: Node3D, info: Dictionary, n: int, anim := "idle") -> void:
+func _st_step(e: Node3D, info: Dictionary, n: int, anim := "idle", flip := false) -> void:
 	for f in n:
 		e.motion_context(info)
 		e.track_hits(info)
-		e.pose(1.0 / 60.0, anim, false, Color.WHITE)
+		e.pose(1.0 / 60.0, anim, flip, Color.WHITE)
 
 func landing(e: Node3D, kind: String) -> void:
 	if Enemy.SPEC[kind].has("deform"): return
@@ -2686,7 +2810,7 @@ func motion_overshoot() -> void:
 		var where := ""
 		for track in clip.get_track_count():
 			var channel := String(clip.track_get_path(track).get_concatenated_subnames())
-			var vector := channel in ["hR", "hL", "fR", "fL"]
+			var vector := clip.track_get_key_value(track, 0) is Vector3       # dłonie, stopy, a w klęku Stalkera także łokcie i kolana
 			var values: Array = [(keys[0][1] as Dictionary).get(channel, Vector3.ZERO if vector else 0.0)]
 			for entry in keys:
 				if (entry[1] as Dictionary).has(channel): values.append(entry[1][channel])
@@ -3276,7 +3400,10 @@ func _process(_dt: float) -> bool:
 		print("%s enemy polish: %d checks, %d failed" % ["PASS" if failed == 0 else "FAIL", total, failed])
 		quit(0 if failed == 0 else 1)
 		return false
-	if "--stalker" in OS.get_cmdline_user_args():         # szybki przebieg: mrok, ruch po krawędziach i przez mur, ciosy w barykadę
+	if "--stalker" in OS.get_cmdline_user_args():         # szybki przebieg: reakcje, klęk i węszenie, mrok, ruch po krawędziach i przez mur, ciosy w barykadę
+		stalker_react()
+		stalker_kneel()
+		stalker_sniff()
 		stalker_veil()
 		stalker_ghost()
 		stalker_climb()
@@ -3310,6 +3437,8 @@ func _process(_dt: float) -> bool:
 		heft_lean(kind)
 	stalker_listen()
 	stalker_react()
+	stalker_kneel()
+	stalker_sniff()
 	stalker_veil()
 	stalker_ghost()
 	stalker_steps()

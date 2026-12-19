@@ -6,6 +6,8 @@ extends SceneTree
 ## kafle, jeden obiekt na krawędź), postęp tylko rośnie od początku do końca, ciało idzie po torze planu, a zamach ma rodzaj i wiek z serwera.
 ## ST2b: na koniec Stalker jak na mapie z legowiskiem (`pass_mode` wyłączony u obu) wychodzi ze ściany przy hoście, a potem Uwaga spada i odchodzi.
 ## Klient widzi ten sam ruch przez ścianę, przez OUT_WARN s nie widzi ciała ani oczu, a w odejściu alarm milknie, choć Stalker jeszcze nie śpi.
+## ST3: dwa śruty w sekundzie dają klientowi `pressed` (bit 18), wybuch klęknięcie (COWER). Na koniec pełna groźba: odchodzi mimo hałasu 85, a
+## klient z `resting` (bit 17) wie, że obudzi go dopiero 90, więc HUD nie straszy.
 
 const Climb := preload("res://scripts/stalker_climb.gd")
 const Lair := preload("res://scripts/stalker_lair.gd")
@@ -49,7 +51,7 @@ func _run() -> void:
 			await create_timer(1.5).timeout
 			_check(not noise.hunting() and not current_scene.mission.stalker_woke, "przed celem cisza")
 			st._emerge(host.global_position + Vector2(6, 0), 92.0)
-			st._try_begin_windup()
+			st._begin_windup(host)
 			st._windup = 4.0
 			st._windup_duration = 4.0
 			st._windup_target = host
@@ -63,6 +65,15 @@ func _run() -> void:
 			_check(st.bait_seq == 1 and st.st != st.St.WINDUP, "licznik przerwań w kontrakcie widoku i koniec zamachu (ST0.2)")
 			st.take_hit({"pos": st.global_position + Vector2(0, -30), "dir": Vector2.LEFT})      # ST1: kula — klient dostaje `hit_seq` i spowolnienie
 			_check(st.hit_seq == 1 and bool(st.view_info()["slow"]), "kula i spowolnienie u serwera (ST1)")
+			await create_timer(0.5).timeout
+			for _shot in 2:                                                  # ST3.5: dwa strzały (osobne klatki fizyki) to ponad pół kubełka
+				st.take_hit({"pos": st.global_position + Vector2(0, -30), "dir": Vector2.LEFT, "amount": 11.0, "type": "bullet"})
+				await physics_frame
+			await physics_frame
+			_check(st.pressed and st.st != st.St.COWER, "dwa strzały: naparty, ale nie klęka (ST3.5)")
+			await create_timer(0.3).timeout
+			st.take_bullet(st.global_position + Vector2(40, -20), 60.0)
+			_check(await _until(func(): return st.st == st.St.COWER), "wybuch: klęka (ST3.5)")
 			await create_timer(0.5).timeout
 			st._pass_t = 0.01
 			await create_timer(2.0).timeout
@@ -82,6 +93,8 @@ func _run() -> void:
 			_check(await _until(func(): return st.bait_seq == baited + 1 and st.st != st.St.WINDUP), "licznik przerwań +1 i koniec zamachu u klienta (ST0.2)")
 			_check(await _until(func(): return st.hit_seq == 1 and bool(st.view_info()["slow"]) and int(st.view_info()["hit_seq"]) == 1),
 				"kula i spowolnienie z serwera w kontrakcie widoku klienta (ST1)")
+			_check(await _until(func(): return bool(st.view_info()["pressed"]) and st.st != st.St.COWER), "naparcie pod ogniem z serwera (bit 18, ST3.5)")
+			_check(await _until(func(): return st.st == st.St.COWER), "klęknięcie z serwera (ST3.5)")
 			_check(await _until(func(): return st.pass_state == st.Pass.LEAVE and not noise.lure_taken and hud._noise_state.text != "HUNTED"), "odwrót bez alarmu")
 			await _watch_edges(st, current_scene.level)
 			await _watch_wall(st, noise, hud)
@@ -97,7 +110,7 @@ func _walk_edges(st: Node2D, noise: Node, level: Node, players: Node) -> void:
 			continue
 		st._emerge(e.from, 92.0)
 		st._pass_t = 60.0
-		st._stagger_t = 0.0
+		st._cower_t = 0.0
 		st._slow = 0.0
 		st._hesitate = 0.4                                    # stoi na starcie, aż przeniesienie dojdzie do klienta: w grze na krawędź się wchodzi
 		st._retreat_timer = 0.0
@@ -113,7 +126,8 @@ func _walk_edges(st: Node2D, noise: Node, level: Node, players: Node) -> void:
 	st.smash_seq += 1
 	await create_timer(1.5).timeout
 
-## Host (ST2b): ściana z podłogą dla gracza 96–176 px od niej, gracz hosta staje przy niej, Stalker z niej wychodzi. Potem cisza: odejście i sen.
+## Host (ST2b): ściana z podłogą dla gracza 96–176 px od niej, gracz hosta staje przy niej, Stalker z niej wychodzi. Potem pełna groźba (ST3.1):
+## odchodzi, choć hałas trzyma się na 85, i zasypia.
 func _come_and_go(st: Node2D, noise: Node, level: Node, host: Node2D) -> void:
 	var nav: Nav = level.nav
 	var s := Lair.scene(level, [], Vector2.ZERO)
@@ -147,10 +161,14 @@ func _come_and_go(st: Node2D, noise: Node, level: Node, host: Node2D) -> void:
 	_check(await _until(func() -> bool:
 			noise.level = 92.0
 			return st._edge == null), "host: wyszedł ze ściany")
-	noise.level = 20.0
-	var went := await _until(func() -> bool: return st.leaving)
-	_check(went and not noise.hunting(), "host: cisza, odchodzi bez alarmu")
-	_check(await _until(func() -> bool: return not st.awake), "host: zasnął")
+	st.menace = 1.0
+	var went := await _until(func() -> bool:
+			noise.level = 85.0
+			return st.leaving)
+	_check(went and st._leave_why == "menace" and st.resting and not noise.hunting(), "host: pełna groźba, odchodzi bez alarmu mimo hałasu 85")
+	_check(await _until(func() -> bool:
+			noise.level = 85.0
+			return not st.awake), "host: zasnął mimo hałasu 85")
 	await create_timer(1.5).timeout                           # klient kończy swoje sprawdzenia, zanim host zamknie sesję
 
 ## Klient (ST2b): wyjście ze ściany, potem odejście.
@@ -175,6 +193,8 @@ func _watch_wall(st: Node2D, noise: Node, hud: Node) -> void:
 	_check(done and bool(r["state"]) and float(r["u0"]) <= 0.15 and int(r["back"]) == 0 and int(r["warn"]) > 10 and int(r["early"]) == 0,
 		"wyjście ze ściany z paczek: postęp %.2f → %.2f, cofnięć %d, w zapowiedzi %d klatek, coś widać w %d" % [float(r["u0"]), float(r["u1"]), int(r["back"]), int(r["warn"]), int(r["early"])])
 	_check(await _until(func() -> bool: return st.leaving and st.awake and not noise.hunting() and hud._noise_state.text != "HUNTED"), "odejście bez alarmu, choć jeszcze nie śpi (bit 16)")
+	_check(st.resting and is_equal_approx(st.wake_noise(), st.REST_NOISE) and noise.level > 80.0,
+		"odpoczynek z serwera (bit 17): przy hałasie %.0f obudzi go dopiero %.0f" % [noise.level, st.wake_noise()])
 	_check(await _until(func() -> bool: return not st.awake and not st.visible), "zasnął")
 
 ## Pierwsza krawędź rodzaju `move`, której droga prowadzi prosto nią, co najmniej 260 px od graczy (w zasięgu zacząłby cios).

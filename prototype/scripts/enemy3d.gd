@@ -175,11 +175,14 @@ const SPEC := {
 	# (`eye_fade`: moc ∝ `eye_a`, liczona lokalnie od własnego gracza), a przy `mod.a` = 0 ciało jest ukryte — z daleka same oczy
 	# Krok (E4): `tempo` z klipu `zombie_walk` — w pościgu (88 px/s) i podchodzeniu (55 px/s) stopa w podporze stoi; dawny cykl 1,1 s
 	# przy prędkości odniesienia 95 px/s (Stalker nie ma wpisu w DEFS) dawał 64% poślizgu.
-	# Włosy i przepaska (E7): płat włosów za plecami na trzech łańcuchach `hair_<i>` od kości głowy, przepaska na pierścieniu 6 łańcuchów
-	# `cloth_<i>` z bioder (`rig_secondary.py` kind `strands` i `skirt`). Włosy miały ok. 50% wag rąk z auto-wag i unosiły się z rękami
+	# Włosy i przepaska (E7): płat włosów za plecami na trzech łańcuchach `hair_<i>` (po 4 człony) od kości głowy, przepaska na pierścieniu 6
+	# łańcuchów `cloth_<i>` z bioder (`rig_secondary.py` kind `strands` i `skirt`). Włosy miały ok. 50% wag rąk z auto-wag i unosiły się z rękami
 	# w zamachu. Kapsuły tułowia (`spring_caps`, promień = skóra pleców + 0,005 m) i nóg (`skirt.legs`) — włosy nie wchodzą w plecy w garbie.
+	# Pasma `lock_<i>` (ST3, `rig_secondary.py` `LOOSE`): od skroni na klatkę, też od głowy — w klęku i w ukłonie wiszą wokół twarzy. Dawniej
+	# miały wagi barków i ciągnęły się między głową a uniesioną ręką.
 	# Sprężyny liczą w świecie, więc opór działa jak wiatr przy stałej prędkości: przy sztywności 1,5 włosy w pościgu (88 px/s) odginały się
-	# o 40° (60 kl./s) — sztywność 6 / opór 0,4 daje ok. 24°, przepaska 8 / 0,3 ok. 23° (test_enemy_springs.gd).
+	# o 40° (60 kl./s), przepaska 8 / 0,3 ok. 23° (test_enemy_springs.gd). Włosy: 20 / 0,6 z grawitacją 2 (ST3) to długie, ciężkie, mokre pasma;
+	# przy 6 / 0,4 szarpnięcie głową raz na krok biegło po nich jak po bacie — człony łamały się do 79°, a końce leciały 0,4 m nad biodra.
 	# Zapowiedzi (STALKER_PLAN.md ST1, decyzja D1 a): rany `wounds` z czarnej mazi zasklepiają się w `heal` s, każda kula to słaby odrzut sprężyny
 	# (`hit_amp` 0,45 — masa, nie ból), `react` — odrzut, wabik, światło i naparcie z liczników kontraktu (`_react_info`), `eye_light` —
 	# czerwone światło oczu w zapowiedzi, rośnie razem z nią: przed twarzą i bliżej kamery (`at` m: w przód, w górę, ku kamerze), zasięg 2,6 m
@@ -193,7 +196,9 @@ const SPEC := {
 		"wounds": {"r": 0.04, "heal": 1.3, "goo": true, "drip": [0.9, 1.8, 1.3]}, "hit_amp": 0.45, "react": true, "climbs": true,
 		"eye_light": {"range": 2.6, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.15, 0.15, 0.35]}, "rim": 0.05,
 		"steps": {"voice": "stalker_step", "db": -8.0, "pitch": 0.86, "ground": 2.0, "drag": 0.12},
-		"springs": [["hair_1_1", "hair_1_3", 6.0, 0.4, 0.6, 0.25], ["hair_2_1", "hair_2_3", 6.0, 0.4, 0.6, 0.25], ["hair_3_1", "hair_3_3", 6.0, 0.4, 0.6, 0.25]],
+		"springs": [["hair_1_1", "hair_1_4", 20.0, 0.6, 2.0, 0.36], ["hair_2_1", "hair_2_4", 20.0, 0.6, 2.0, 0.36], ["hair_3_1", "hair_3_4", 20.0, 0.6, 2.0, 0.36],
+			["lock_1_1", "lock_1_2", 6.0, 0.4, 0.6, 0.1], ["lock_2_1", "lock_2_2", 6.0, 0.4, 0.6, 0.1]],
+		"drape": {"hair": ["Spine2", "Spine1", "Hips", ""], "lock": ["", ""]},
 		"skirt": {"name": "cloth", "count": 6, "spring": [8.0, 0.3, 0.5, 0.1], "legs": [0.05, 0.045]},
 		"spring_caps": [["Hips", "Spine1", 0.095], ["Spine1", "Neck", 0.095]],
 		"eyes": true, "eye_off": [0.141, 0.111, 0.037], "eye_r": 0.012, "eye_lamp": true, "eye_fade": true, "eye_color": [1.0, 0.1, 0.05],
@@ -952,6 +957,7 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 		_climb_cues()
 	if _spec.has("react"):
 		_smash_cues()
+		_cower_cues()
 	if _spec.has("steps"):
 		_drag_cue(anim, moving)
 		# galop (A1): dwa zdarzenia na cykl — para dłoni i para stóp (GALLOP_CONTACTS); chód i trucht — postawienie stopy co pół cyklu
@@ -1699,15 +1705,18 @@ const LISTEN_TREMBLE := 0.06                 ## rad: drżenie członów pazurów
 var _listen_w := 0.0                         ## 0..1 waga pozy nasłuchu Stalkera (test_enemy_motion.gd `stalker_listen`)
 ## Reakcje Stalkera (STALKER_PLAN.md ST1, SPEC `react`; decyzja D1 a — opór, nie ból). Zdarzenia z rosnących liczników kontraktu widoku (ST0.2):
 ## każdy peer gra je u siebie, a pierwszą wartość (nowy model, dołączający klient) przyjmuje bez reakcji, jak `hit_seq`.
-## - `st` wchodzi w STAGGER → gest `recoil` (0,7 s; GESTURES — bez obwódki), poza nasłuchu gaśnie;
+## - `st` wchodzi w COWER (ST3.5) → gest `cower` (1,8 s; GESTURES — bez obwódki): pada na kolana, a kolano i pazury uderzają o ziemię
+##   (`_cower_cues`); wyjście z COWER przed końcem klipu oddaje ciało ruchowi z przejściem. Poza nasłuchu gaśnie;
+## - SNIFF i przystanki w SEARCH (ST3.3–ST3.4) → `_sniff_w`: pochyla się i węszy krótkimi wdechami z głową ku `look`;
 ## - `bait_seq` +1 → gest `bait` (dłonie do skroni, ok. 0,47 s);
 ## - `lit_seq` +1 → szarpnięcie głowy ku źródłu światła (`look`) i odchylenie, oczy na pełnej jasności przez LIT_FLASH s;
-## - `slow` (spowolnienie po kuli, 1,2 s) → poza naparcia `_press_w`: głowa w dół, przedramię przed twarzą, tułów w przód.
+## - `slow` (spowolnienie po kuli, 1,2 s) → poza naparcia `_press_w`: głowa w dół, przedramię przed twarzą, tułów w przód; po pojedynczej
+##   kuli PRESS_SLOW jej siły, pełna dopiero z kubełkiem równowagi w połowie (`pressed`, ST3.5) — widać, że ogień zaraz rzuci go na kolana.
 ## W zapowiedzi i w ciosie reakcje działają najwyżej z połową siły (HIT_WINDUP_K), a gest oddaje miejsce zapowiedzi: nic jej nie zasłania.
 ## Trafienia (`hit_seq`) to zwykła sprężyna HIT_SPRING_KINDS ze słabym `hit_amp` i rany SPEC `wounds`, które się zasklepiają (`heal`).
 ## - `smash_seq` +1 → cios w barykadę (ST2.6): gest SMASH_CLIPS[`smash_move`], strony na przemian z parzystości licznika. Licznik rośnie
 ##   SMASH_LEAD = 0,35 s przed ciosem serwera i tyle trwa zamach w klipie; `smash_age` dosuwa zegar gestu, gdy paczka przyszła później.
-const STALKER_STAGGER := 6                   ## stalker.gd St.STAGGER (test_enemy_motion.gd sprawdza zgodność)
+const STALKER_COWER := 6                     ## stalker.gd St.COWER (test_enemy_motion.gd sprawdza zgodność)
 const STALKER_SMASH := 7                     ## …i St.SMASH
 const SMASH_CLIPS := ["rend", "rend_both", "ram"]   ## gest wg stalker.gd Smash: pazury, oburęczny na koniec, bark w drzwi metalowe
 const SMASH_SWING := 0.20                    ## s gestu: świst zamachu…
@@ -1721,16 +1730,33 @@ const SMASH_LEAN := Vector2(19.0, 17.0)      ## ° pochylenia między ciosami: n
 const SMASH_BACK := 0.05                     ## ułamek wysokości bioder: biodra cofnięte, żeby głowa nie wchodziła w deski
 const SMASH_CLAW := 0.35                     ## zgięcie palców na deskach (kanał `claw` tego samego klucza)
 const STALKER_DORMANT := 0                   ## …i St.DORMANT: śpi poza światem (ST2.1)
+const STALKER_SEARCH := 11                   ## …i St.SEARCH
+const STALKER_SNIFF := 12                    ## …i St.SNIFF
+const COWERS := ["cower", "cower_l"]         ## klęka kolanem od strony kamery: zwrócony w prawo, w lewo
+const COWER_OUT := 0.22                      ## s przejścia, gdy serwer każe mu wstać przed końcem klipu (paczka doszła później niż początek)
+const COWER_CUES := [[0.32, "land", 0.20, 0.75], [0.385, "claw", 0.42, 0.8]]   ## [s gestu, zdarzenie EnemyFx.climb, x od osi w ułamkach wysokości bioder, siła]
+const COWER_SHAKE := Vector3(1.3, 0.008, 12.0)   ## drżenie z napięcia: ° tułowia, ułamek wysokości bioder (dłoń), Hz
+const SNIFF_IN := 0.28                       ## s wejścia i wyjścia z węszenia
+const SNIFF_LEAN := 36.0                     ## °: w przód nad obwąchiwanego (twarz z 48 px nad podłogą schodzi do ok. 37)…
+const SNIFF_DROP := 0.14                     ## …ułamek wysokości bioder: kolana…
+const SNIFF_HANDS := Vector3(-0.20, 0.06, 0.16)   ## …i dłonie: w tył, w górę i na boki, żeby go nie dotknąć
+const SNIFF_SEARCH := 0.55                   ## siła tej pozy na przystanku w szukaniu
+const SNIFF_PITCH := 65.0                    ## °: najwięcej, o ile głowa schyla się ku `look`…
+const SNIFF_YAW := 70.0                      ## …i odwraca za siebie, przez stronę kamery
+const SNIFF_PULSE := Vector3(0.24, 3.0, 1.0)   ## s jednego wdechu, ile wdechów w serii, s od serii do serii
+const SNIFF_NOD := 5.0                       ## °: głowa podrywa się w każdym wdechu…
+const SNIFF_SHRUG := 0.09                    ## …a barki idą w górę (rad)
 const LIT_JERK_T := 0.4                      ## s szarpnięcia na światło
 const LIT_FLASH := 0.4                       ## s oczu na pełnej jasności po przestawieniu celu na świecącego
 const PRESS_IN := 0.18                       ## s wejścia i wyjścia pozy naparcia
+const PRESS_SLOW := 0.65                     ## siła pozy po pojedynczej kuli (pełna z `pressed`)
 const PRESS_GUARD := Vector3(0.40, 1.50, 0.16)   ## ułamki wysokości bioder: przedramię przed twarzą (barki 1,37 H, oczy ok. 1,57 H)
 const PRESS_LEAN := 6.0                      ## °: tułów w przód pod ogniem
 const PRESS_HEAD := 16.0                     ## °: głowa w dół (broda do piersi)
 const LIT_LEAN := 9.0                        ## °: odchylenie od światła w szczycie szarpnięcia
 const LIT_PITCH_MAX := 35.0                  ## °: najwięcej, o ile głowa celuje w źródło w pionie
 const LIT_BACK_YAW := 55.0                   ## °: źródło za plecami — głowa przez bark ku kamerze
-const RECOIL_SHRUG := 0.30                   ## rad: barki w górę w odrzucie
+const COWER_SHRUG := 0.22                    ## rad: barki ku głowie na kolanach
 var _st_seen := -1
 var _lit_seen := -1
 var _bait_seen := -1
@@ -1743,12 +1769,17 @@ var _st_now := -1
 var _lit_t := INF                            ## s od szarpnięcia na światło
 var _lit_dir := Vector2.ZERO                 ## px od stóp do źródła światła (`look` z serwera)
 var _press_on := false
+var _press_full := false                     ## kubełek równowagi co najmniej w połowie (`pressed`)
 var _press_w := 0.0
 var _press_side := 1.0                       ## strzelec względem twarzy: +1 z przodu, −1 z tyłu (`hit_from`)
 var _heals := false                          ## SPEC `wounds.heal` > 0: rany się zasklepiają
 var lit_jerks := 0                           ## reakcje w obrazie (testy): światło, zatrzymanie, wabik
-var recoils := 0
+var cowers := 0
 var bait_flinches := 0
+var _cower_prev := -1.0                      ## zegar gestu `cower` z poprzedniej klatki (`_cower_cues`)
+var _sniff_w := 0.0                          ## 0..1: poza węszenia (na przystanku w szukaniu do SNIFF_SEARCH)
+var _sniff_t := 0.0                          ## s od początku węszenia (`_sniff_pulse`)
+var _sniff_rel := Vector2.ZERO               ## px od stóp do tego, co węszy (`look` z serwera)
 var smashes := 0                             ## ciosy w barykadę
 var _flare := 0.0                            ## bieżąca siła obwódki (testy, zrzuty)
 ## Przemiana Mimika po demaskacji (MIMIC_PLAN.md M7, SPEC `morph`): czas od demaskacji z symulacji (`since_reveal`) → waga przemiany.
@@ -1850,9 +1881,9 @@ const BLEND_RATE := 9.0                    ## 1/s: tempo przechodzenia między p
 ## nie pokazywał żadnej reakcji.
 ## Gesty z `trigger("attack", nazwa)`, które nie są ciosem (ryk Wołka przy „zauważył cię”, otrząśnięcie po ogłuszeniu): bez obwódki zapowiedzi
 ## i z przejściem z bieżącej pozy (`_start_blend`), a nie skokiem do pierwszej klatki gestu.
-## Gesty bez obwódki i z wejściem z bieżącej pozy: ryk i otrząśnięcie Wołka, odrzut i wabik Stalkera (ST1.2, ST1.4) oraz jego ciosy
+## Gesty bez obwódki i z wejściem z bieżącej pozy: ryk i otrząśnięcie Wołka, klęknięcie i wabik Stalkera (ST3.5, ST1.4) oraz jego ciosy
 ## w barykadę (ST2.6) — żaden nie zapowiada ciosu w gracza.
-const GESTURES := ["roar", "shake", "recoil", "bait", "rend", "rend_l", "rend_both", "ram", "ram_l"]
+const GESTURES := ["roar", "shake", "cower", "cower_l", "bait", "rend", "rend_l", "rend_both", "ram", "ram_l"]
 ## Zapowiedzi, które w kontakcie oddają ciało pozie ruchu z przejściem (`_start_blend`) zamiast grać powrót klipu: `charge_paw` → galop (A2).
 const RELEASES := ["charge_paw"]
 ## Chwile zapowiedzi `charge_paw` (ułamek zapowiedzi → zdarzenie efektu, `_fx_step`): prychnięcie parą przy odchyleniu i dwa grzebnięcia stopą.
@@ -2852,16 +2883,20 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_look_step(delta, anim)
 	if _spec.has("wounds"):
 		_life.rate = 1.0 + float(((_spec["wounds"] as Dictionary).get("breath", [0.0, 0.0]) as Array)[1]) * low_hp      # zadyszka (V1)
-	_life.step(delta, anim == "sleep", not _dead and not alert and anim != "windup" and _clip == "" and _hr_x == Vector4.ZERO and _sp == 0 and not _airborne,
+	_life.step(delta, anim == "sleep", not _dead and not alert and anim != "windup" and _clip == "" and _hr_x == Vector4.ZERO and _sp == 0 and not _airborne and _sniff_w == 0.0,
 			_look_w > 0.5)
 	if kind == "slepiec":
 		var listening := alert and not _dead and anim in ["idle", "walk"] and _clip == ""
 		_alert_w = move_toward(_alert_w, 1.0 if listening else 0.0, delta * (14.0 if listening else 7.0))
 	elif kind == "stalker":
-		# w zatrzymaniu po kuli (STAGGER, ST1.2) Stalker nie nasłuchuje, tylko się zasłania: poza nasłuchu gaśnie w 0,1 s
-		var staggered := _st_now == STALKER_STAGGER
-		var still := not _dead and anim == "idle" and _clip == "" and not _airborne and not staggered
-		_listen_w = move_toward(_listen_w, 1.0 if still else 0.0, delta / (0.6 if still else (0.1 if staggered else 0.2)))
+		# na kolanach (COWER, ST3.5) Stalker nie nasłuchuje, tylko się zasłania: poza nasłuchu gaśnie w 0,1 s; węsząc ma własny ruch głowy
+		var cowering := _st_now == STALKER_COWER
+		var idle_on := not _dead and anim == "idle" and _clip == "" and not _airborne and not cowering
+		var sniff := 1.0 if _st_now == STALKER_SNIFF else (SNIFF_SEARCH if _st_now == STALKER_SEARCH else 0.0)
+		var still := idle_on and sniff == 0.0
+		_listen_w = move_toward(_listen_w, 1.0 if still else 0.0, delta / (0.6 if still else (0.1 if cowering else 0.2)))
+		_sniff_t = _sniff_t + delta if _sniff_w > 0.0 else 0.0
+		_sniff_w = move_toward(_sniff_w, sniff if idle_on else 0.0, delta / SNIFF_IN)
 	_heed_step(delta, anim == "sleep" or anim == "idle")
 	if _spec.get("eye_shine", false) or _spec.has("carry"):
 		_disguise_w = move_toward(_disguise_w, 1.0 if _disguised and not _dead else 0.0, delta / 0.25)
@@ -3499,12 +3534,18 @@ func _climb_cues() -> void:
 			ev.merge({"k": float(c[4]), "seen": 1.0, "air": _edge.air()}, true)      # mur pęka i pyli także wtedy, gdy ciała jeszcze nie widać
 		_push_fx(ev)
 
-## Zdarzenia reakcji Stalkera z kontraktu widoku (SPEC `react`, opis przy STALKER_STAGGER).
+## Zdarzenia reakcji Stalkera z kontraktu widoku (SPEC `react`, opis przy STALKER_COWER).
 func _react_info(info: Dictionary) -> void:
 	var s := int(info.get("st", -1))
-	if s == STALKER_STAGGER and _st_seen >= 0 and _st_seen != STALKER_STAGGER and not _dead:
-		recoils += 1
-		trigger("attack", "recoil")
+	if s == STALKER_COWER and _st_seen >= 0 and _st_seen != STALKER_COWER and not _dead:
+		cowers += 1
+		trigger("attack", COWERS[0 if _face >= 0.0 else 1])
+		_cower_prev = -1.0
+	elif s != STALKER_COWER and _st_seen == STALKER_COWER and _clip == "attack" and _motion_name in COWERS:
+		# wstaje wcześniej, niż kończy się klip (u klienta początek dochodzi z opóźnieniem): od razu ruch, z przejściem z ostatniej pozy
+		_start_blend(COWER_OUT)
+		_clip = ""
+		_motion_weight = 0.0
 	if s >= 0:
 		_st_seen = s
 	_st_now = s
@@ -3534,6 +3575,11 @@ func _react_info(info: Dictionary) -> void:
 	_smash_look = float((info.get("look", Vector3.ZERO) as Vector3).x) if s == STALKER_SMASH else 0.0
 	_smash_ram = int(info.get("smash_move", 0)) == 2
 	_press_on = bool(info.get("slow", false))
+	_press_full = bool(info.get("pressed", false))
+	if s == STALKER_SNIFF or s == STALKER_SEARCH:
+		var at: Vector3 = info.get("look", Vector3.ZERO)
+		if at.z > 0.5:
+			_sniff_rel = Vector2(at.x, at.y)
 	var hf := float(info.get("hit_from", 0))
 	if hf != 0.0:
 		_press_side = signf(hf) * (1.0 if _face >= 0.0 else -1.0)
@@ -3550,9 +3596,27 @@ func _smash_cues() -> void:
 				"seen": _veil_sh if _veiled else 1.0})
 	_smash_prev = t
 
+## Uderzenia klęknięcia (ST3.5) z zegara gestu: kolano od strony kamery, potem pazury drugiej ręki — pył i dźwięk w miejscu styku.
+func _cower_cues() -> void:
+	var t := _clip_t if _clip == "attack" and _motion_name in COWERS else -1.0
+	var h := _sk.get_bone_global_rest(_b["Hips"]).origin.y * _scale / PX if t >= 0.0 else 0.0
+	for c: Array in COWER_CUES:
+		if t >= float(c[0]) and _cower_prev < float(c[0]):
+			_push_fx({"ev": "climb", "cue": c[1], "at": Vector2((1.0 if _face >= 0.0 else -1.0) * float(c[2]) * h, 0.0), "k": c[3], "seen": _veil_sh if _veiled else 1.0})
+	_cower_prev = t
+
+## 0..1: serie krótkich wdechów (SNIFF_PULSE); wdech wchodzi szybko, a puszcza wolniej.
+func _sniff_pulse() -> float:
+	var u := fposmod(_sniff_t, SNIFF_PULSE.z)
+	if u >= SNIFF_PULSE.x * SNIFF_PULSE.y:
+		return 0.0
+	var k := fposmod(u, SNIFF_PULSE.x) / SNIFF_PULSE.x
+	return smoothstep(0.0, 0.35, k) * (1.0 - smoothstep(0.45, 1.0, k))
+
 func _react_step(delta: float, standing: bool) -> void:
 	_lit_t += delta
-	_press_w = move_toward(_press_w, 1.0 if _press_on and not _dead else 0.0, delta / PRESS_IN)
+	var press := (1.0 if _press_full else PRESS_SLOW) if _press_on and not _dead else 0.0
+	_press_w = move_toward(_press_w, press, delta / PRESS_IN)
 	var near := _smash_look != 0.0 and absf(_smash_look) < SMASH_NEAR
 	_smash_w = move_toward(_smash_w, 1.0 if near and standing and not _dead else 0.0, delta / SMASH_IN)
 
@@ -3564,8 +3628,12 @@ func _react_reset() -> void:
 	_st_now = -1
 	_lit_t = INF
 	_press_on = false
+	_press_full = false
 	_press_w = 0.0
 	_smash_w = 0.0
+	_sniff_w = 0.0
+	_sniff_t = 0.0
+	_cower_prev = -1.0
 
 ## 0..1: szarpnięcie na światło — skok w 0,06 s, potem wygasa do LIT_JERK_T.
 func _lit_jerk() -> float:
@@ -3622,8 +3690,26 @@ func _react_pose(p: Dictionary) -> void:
 		for hand in ["hR", "hL"]:
 			var v: Vector3 = p[hand]
 			p[hand] = v + Vector3(-0.06, 0.14, 0.10 * signf(v.z)) * h * lj      # ręce w górę i na boki: zryw, nie cofnięcie
+	if _sniff_w > 0.001:
+		# węszenie (ST3.3–ST3.4): tułów nad obwąchiwanego, ręce cofnięte, stopy w rozkroku; głowę ku niemu prowadzi `_turn_head`
+		var sn := smoothstep(0.0, 1.0, _sniff_w)
+		p["lean"] = float(p["lean"]) + (SNIFF_LEAN - 2.0 * _sniff_pulse()) * sn
+		p["drop"] = float(p["drop"]) + SNIFF_DROP * h * sn
+		p["hk"] = lerpf(float(p["hk"]), 1.0, sn)
+		p["fR"] = (p["fR"] as Vector3) + Vector3(-0.10 * h * sn, 0.0, 0.0)
+		p["fL"] = (p["fL"] as Vector3) + Vector3(0.14 * h * sn, 0.0, 0.0)
+		for hand in ["hR", "hL"]:
+			var v: Vector3 = p[hand]
+			p[hand] = v + Vector3(SNIFF_HANDS.x, SNIFF_HANDS.y, SNIFF_HANDS.z * signf(v.z)) * h * sn
+	if _clip == "attack" and _motion_name in COWERS:
+		# drży z napięcia, odkąd pazury wbiły się w ziemię, aż podniesie głowę
+		var sh := smoothstep(0.35, 0.5, _clip_t) * (1.0 - smoothstep(1.05, 1.25, _clip_t)) * _motion_weight
+		var tr := sin(TAU * COWER_SHAKE.z * _clip_t) * (0.7 + 0.3 * sin(_clip_t * 31.0))
+		p["lean"] = float(p["lean"]) + COWER_SHAKE.x * tr * sh
+		var up := "hR" if _motion_name == "cower" else "hL"
+		p[up] = (p[up] as Vector3) + Vector3(0.4, 1.0, 0.0) * COWER_SHAKE.y * h * tr * sh
 
-## Kości reakcji (`_apply_biped`, po nasłuchu): głowa w dół pod ogniem, szarpnięcie głowy ku źródłu światła, barki w górę w odrzucie.
+## Kości reakcji (`_apply_biped`, po nasłuchu): głowa w dół pod ogniem, szarpnięcie głowy ku źródłu światła, barki na kolanach i we wdechu.
 func _react_bones() -> void:
 	var k := _react_k()
 	var pw := _press_w * k * (1.0 - _gesture_w())
@@ -3639,8 +3725,10 @@ func _react_bones() -> void:
 		_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(pitch) * lj)
 		if dx < 0.0:
 			_rot_world(_b["Head"], Vector3.UP, -deg_to_rad(LIT_BACK_YAW) * _cam_c * lj)      # za plecami: przez bark ku kamerze
-	if _clip == "attack" and _motion_name == "recoil":
-		var shrug := RECOIL_SHRUG * _motion_weight * (1.0 - smoothstep(0.30, 0.50, _clip_t))
+	var shrug := SNIFF_SHRUG * _sniff_w * _sniff_pulse() if _sniff_w > 0.001 else 0.0
+	if _clip == "attack" and _motion_name in COWERS:
+		shrug += COWER_SHRUG * _motion_weight * smoothstep(0.05, 0.25, _clip_t) * (1.0 - smoothstep(1.45, 1.75, _clip_t))
+	if shrug > 0.0001:
 		for side in ["Left", "Right"]:
 			if _b.has(side + "Shoulder"):
 				_rot_world(_b[side + "Shoulder"], Vector3.RIGHT, (shrug if side == "Left" else -shrug))
@@ -6276,6 +6364,7 @@ func _biped_params(anim: String) -> Dictionary:
 	var stride: float = prof.get("stride", 0.22)
 	var p := {"lean": l0, "bob": 0.0, "drop": 0.0, "hk": 0.8, "head_roll": 0.0,
 		"pelvis_yaw": 0.0, "chest_yaw": 0.0, "shift": 0.0, "sway": 0.0, "roll": 0.0, "wristR": 0.0, "wristL": 0.0, "kpole": Vector3(1.0, 0.1, 0.0), "toe": 0.0,
+		"toeR": 0.0, "toeL": 0.0, "elbowR": Vector3.ZERO, "elbowL": Vector3.ZERO,
 		"fR": Vector3.ZERO, "fL": Vector3.ZERO,
 		"hR": Vector3(_x0 + 0.05, hz, hy), "hL": Vector3(_x0 + 0.05, hz, -hy)}
 	match anim:
@@ -7016,6 +7105,14 @@ func _turn_head(rel: Vector2, w: float, yaw_max: float, pitch_max: float) -> voi
 		_rot_world(int(_heed_bones[0]), axis, ang * 0.35)
 	_rot_world(int(_heed_bones[1]), axis, ang * 0.65)
 
+## Głowa węszącego Stalkera (ST3.3–ST3.4) ku temu, na co patrzy serwer (`look`), w każdym wdechu z krótkim podrywem.
+func _sniff_head() -> void:
+	var head := _sk.global_transform * _gp(_b["Head"]).origin if is_inside_tree() else Vector3(0.0, _gp(_b["Head"]).origin.y * _scale, 0.0)
+	var up := (head.y - global_position.y) / PX if is_inside_tree() else head.y / PX
+	var ahead := (head.x - global_position.x) / PX if is_inside_tree() else 0.0
+	_turn_head(_sniff_rel + Vector2(-ahead, up), smoothstep(0.0, 1.0, _sniff_w), SNIFF_YAW, SNIFF_PITCH)
+	_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(SNIFF_NOD) * _sniff_pulse() * _sniff_w)
+
 ## Kierunek i waga śledzenia celu (E5): od oczu do celu, z opóźnieniem LOOK_LAG; we śnie, w trakcie wstawania i po śmierci — nie.
 func _look_step(delta: float, anim: String) -> void:
 	var tr: Array = _spec["track"]
@@ -7662,6 +7759,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 			# w geście głowa dalej patrzy na cel, ale słabiej (gest niesie własny ruch głowy)
 			var tr: Array = _spec["track"]
 			_turn_head(_look_rel, _look_w * (1.0 - _air_w) * (1.0 - 0.6 * maxf(_motion_weight, w_att)) * (1.0 - _hit_busy()), float(tr[2]), float(tr[3]))
+		if _sniff_w > 0.001:
+			_sniff_head()
 		_avert(_lit_w * _disguise_w * rest_w)
 		if _spec.get("morph", false):
 			_morph_post()
@@ -7705,6 +7804,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 				_settle_limbs(progress, contact)
 				_tilt.position.y += _hull_penetration()
 		_tilt.position.y += _sink_y
+	_drape_hair()
 	_chains_above_floor()
 	if _dead and _spec.has("skirt") and is_inside_tree():
 		# Złożenie płata zmienia najniższy punkt także po ustawieniu tułowia.
@@ -7712,6 +7812,29 @@ func _pose_biped(anim: String, delta: float) -> void:
 	if not _spring_list().is_empty():
 		_clamp_body()                 # fartuch i szata ze sprężyn po pozie: wypad ciosu kładł dół fartucha w ścianę przy ziemi
 	_squeeze_feedback()
+
+## Włosy (SPEC `drape`: rdzeń nazwy pasma → kość odniesienia na człon, STALKER_PLAN.md ST3): cel pasma nie idzie za obrotem głowy. Płat z tyłu
+## leży na grzbiecie (człon odchylony od spoczynku tak jak jego kręg), więc w klęku, przy węszeniu i przy spojrzeniu w górę nie wychodzi
+## przez kark na przód; pasma przy twarzy („”) wiszą pionowo. Resztę robią sprężyny i kapsuły tułowia, a w niskiej jakości zostaje ta poza.
+func _drape_hair() -> void:
+	var drape: Dictionary = _spec.get("drape", {})
+	if drape.is_empty():
+		return
+	for s in _spec.get("springs", []):
+		var first := String(s[0])
+		var part := first.get_slice("_", 0)
+		if not drape.has(part):
+			continue
+		var refs: Array = drape[part]
+		for k in refs.size():
+			var bi := _sk.find_bone("%s_%d" % [first.left(first.rfind("_")), k + 1])
+			if bi < 0:
+				break
+			var turn := Basis.IDENTITY
+			if String(refs[k]) != "":
+				var ref: int = _b[String(refs[k])]
+				turn = _gp(ref).basis.orthonormalized() * _sk.get_bone_global_rest(ref).basis.orthonormalized().inverse()
+			_set_global_basis(bi, turn * _sk.get_bone_global_rest(bi).basis)
 
 ## Łańcuchy `springs` nad podłogą także bez sprężyn (niska jakość) i jako cel sprężyn: kość, której koniec schodzi pod grunt, obraca się
 ## wokół swojej głowy w przód modelu na wierzch gruntu. Dół szaty wisi z bioder, więc w klęku snu wchodził 0,2 m w podłogę; położony
@@ -7737,13 +7860,28 @@ func _chains_above_floor() -> void:
 		var out := g * _gp(root).origin - axis
 		out.y = 0.0
 		# Fartuch (`fold: out`) to jeden płat przed udami: do środka szedłby w uda, więc kładzie się na zewnątrz, przed kolana.
+		# Włosy z grzbietu (`drape`) opadają za biodrami, więc kładą się w tył — w przód szły między nogami — i człon po członie: każdy ma
+		# własny kierunek, więc załamują się dopiero przy gruncie.
 		var sk: Dictionary = _spec.get("skirt", {})
-		var dir := fwd
+		var drape: bool = (_spec.get("drape", {}) as Dictionary).has(String(s[0]).get_slice("_", 0))
+		var dir := -fwd if drape else fwd
 		if String(s[0]).begins_with(String(sk.get("name", "hem")) + "_") and out.length() > 0.01:
 			dir = out.normalized() * (1.0 if String(sk.get("fold", "in")) == "out" else -1.0)
-		for i in [root, end]:
+		var bones: Array[int] = [root, end]
+		if drape:
+			bones = [end]
+			while bones[0] != root and _sk.get_bone_parent(bones[0]) >= 0:
+				bones.push_front(_sk.get_bone_parent(bones[0]))
+		for n in bones.size():
+			var i := bones[n]
 			var head := g * _gp(i).origin
-			var tip := g * _gp(end).origin if i == root else head + (head - g * _gp(root).origin).normalized() * float(s[5]) * g.basis.get_scale().x
+			var tip := g * _gp(bones[mini(n + 1, bones.size() - 1)]).origin
+			if i == end:
+				var along := head - g * _gp(root).origin
+				if drape:
+					var rest := _sk.get_bone_global_rest(i)
+					along = g.basis * (_gp(i).basis * rest.basis.inverse() * (rest.origin - _sk.get_bone_global_rest(_sk.get_bone_parent(i)).origin))
+				tip = head + along.normalized() * float(s[5]) * g.basis.get_scale().x
 			if tip.y >= floor_y:
 				continue
 			var d := tip - head
@@ -8589,6 +8727,9 @@ func _apply_biped(p: Dictionary) -> void:
 			if _b.has(side + "Shoulder"):
 				_rot_world(_b[side + "Shoulder"], Vector3.RIGHT, -sg * deg_to_rad(14.0) * elevation)
 			pole = pole.lerp(Vector3(0.1, -0.35, sg * 0.9), elevation)
+		var elbow: Vector3 = p.get("elbowR" if side == "Right" else "elbowL", Vector3.ZERO)
+		if elbow != Vector3.ZERO:
+			pole = pole.lerp(elbow, minf(elbow.length(), 1.0))          # kierunek łokcia z klipu (`cower`), długość = waga
 		_solve_arm(side, target, pole, p, body_motion)
 		for it in 3:                                              # dłoń, pazury i przedramię przed ścianą (D5), pod stropem i nad podłożem (W2)
 			var moved := _arm_above_floor(side, _arm_under_ceiling(side, _arm_off_wall(side, target)))
