@@ -54,12 +54,15 @@ const SEAM := 0.55                         ## m: pas ściemnienia przy stropie i
 const RES := 5                             ## tekseli mapy pasa na kafel
 const PAD := 2                             ## kolumn mapy pasa poza jego końcami
 const PATCH_MAX := 24                      ## kafli: największa łata gruntu, która przy skale z modeli zamienia się w skałę (`patches`)
+const LOD := 0.09                          ## `lod_bias` modułów: w 4K rysuje się pierwszy poziom uproszczenia z importu (połowa trójkątów), w 1080p drugi. Na zrzutach
+										   ## 4K w skali 1:1 bez różnicy; od 0,05 zmieniał się już kształt pojedynczych szczelin. Brzegi modułów są na tych poziomach całe.
 const NEAR4: Array[Vector2i] = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 
 static var force := false                  ## testy headless (`tools/test_rockskin.gd`): skała bez flagi
 static var zones: Array[Rect2i] = []       ## kafle bieżącej mapy, które zmieniają się w czasie gry (`set_zones`): strefy wydobycia i zawały
 static var digs: Array[Rect2i] = []        ## z tego same strefy wydobycia
 static var backed: Array[Rect2i] = []      ## strefy wydobycia, za którymi biegnie skała z modeli (`behind_zone`)
+static var _plan := {}                     ## dane i wyniki z ostatniego `prepare`: key, rows, front, crates, areas i segments (`Rockring3D`)
 static var _meshes := {}                   ## nazwa modułu → Mesh
 static var _cuts := {}                     ## nazwa modułu i otwory → ArrayMesh z wyciętą wnęką (powrót na mapę nie wycina jej drugi raz)
 static var _paint := {}                    ## ścieżka napisu → zmniejszona tekstura
@@ -70,6 +73,7 @@ static func on() -> bool:
 
 ## Miejsca, w których kafle zmieniają się w czasie gry: strefy wydobycia (`DIG_ZONES`) i zawały (`COLLAPSE`) jako [c0, r0, c1, r1, …]. Przed `cells`.
 static func set_zones(dig: Array, fall: Array) -> void:
+	_plan = {}
 	digs = []
 	for z: Array in dig:
 		digs.append(_rect(z))
@@ -81,20 +85,35 @@ static func _rect(z: Array) -> Rect2i:
 	return Rect2i(int(z[0]), int(z[1]), int(z[2]) - int(z[0]) + 1, int(z[3]) - int(z[1]) + 1)
 
 ## Stan statyczny widoku dla siatki `rows`, od którego zależy wszystko poniżej i `Rockring3D`: miejsca zmienne w czasie gry (`set_zones`),
-## warstwy skały (`build_level` ustawia je dopiero dla siebie), łaty gruntu (`patches`) i strefy ze skałą w tle. Po `Level3D.set_niches`
-## i `set_shells`.
+## warstwy skały (`build_level` ustawia je dopiero dla siebie), obszary, łaty gruntu (`patches`) i strefy ze skałą w tle. Po
+## `Level3D.set_niches` i `set_shells`. Drugi raz dla tych samych danych (wersja „po zawale”, powrót na mapę) zostaje gotowy plan.
 static func prepare(rows: Array, front: Array, dig: Array, fall: Array) -> void:
+	var key := hash([on(), rows, front, dig, fall, Level3D.niche_cells, Level3D.rock_rects, Level3D.rail_trench, Level3D.tower_skip])
+	if _plan.get("key") == key:
+		_plan["rows"] = rows
+		_plan["front"] = front
+		return
 	Level3D.skin_rock = {}
 	backed = []
 	set_zones(dig, fall)
 	if not on():
 		return
 	Level3D.set_strata(rows)
+	_plan = {"key": key, "rows": rows, "front": front, "crates": _crates(rows)}
 	var list := areas(front, rows)
+	_plan["areas"] = list
 	for z in digs:
 		if list.any(func(a: Dictionary) -> bool: return inside(a, z.position.x, z.position.y)):
 			backed.append(z)
 	Level3D.skin_rock = patches(rows, list)
+
+## Czy `front` i `rows` to tablice z ostatniego `prepare` (te same, nie kopie) — wtedy wyniki są w `_plan`.
+static func planned(front: Array, rows: Array) -> bool:
+	return _plan.has("areas") and is_same(front, _plan["front"]) and is_same(rows, _plan["rows"])
+
+## Obszary mapy (`areas`) policzone w `prepare`, a dla innych danych od nowa.
+static func plan(front: Array, rows: Array) -> Array:
+	return _plan["areas"] if planned(front, rows) else areas(front, rows)
 
 static func in_zone(c: int, r: int) -> bool:
 	for z in zones:
@@ -223,7 +242,7 @@ static func cells(front: Array, rows: Array) -> Dictionary:
 	if not on():
 		return out
 	var crates := _crates(rows)
-	for a: Dictionary in areas(front, rows):
+	for a: Dictionary in plan(front, rows):
 		for k: Vector2i in a["cells"]:
 			if Level3D.back_wall_at(rows, k.x, k.y) or crates.has(k):
 				out[k] = true
@@ -263,6 +282,8 @@ static func _ground(rows: Array, k: Vector2i) -> bool:
 
 ## Kafle skrzyń z modelu: bryła dla fizyki, ale płytsza niż kafel — za nią widać ścianę tła.
 static func _crates(rows: Array) -> Dictionary:
+	if _plan.has("crates") and is_same(rows, _plan["rows"]):
+		return _plan["crates"]
 	var out := {}
 	for g: Dictionary in Level3D.crate_blocks(rows):
 		for c in range(int(g["c0"]), int(g["c1"]) + 1):
@@ -308,7 +329,7 @@ static func build(root: Node3D, rows: Array, front: Array, niches: Array) -> voi
 	if not on():
 		return
 	var crates := _crates(rows)
-	var list := areas(front, rows)
+	var list := plan(front, rows)
 	var rock := all_cells(list)
 	var paint := signs()
 	var cut: Array[Rect2] = []                                    # otwory wycinają się we wszystkich obszarach: moduły szybu sięgają za sąsiedni pas
@@ -343,6 +364,7 @@ static func build(root: Node3D, rows: Array, front: Array, niches: Array) -> voi
 				mi.mesh = mesh
 				mi.material_override = mats[key]
 				mi.position = at
+				mi.lod_bias = LOD
 				root.add_child(mi)
 
 ## Czy w polu modułu `q` (m, układ widoku 3D) albo tuż obok leży jakaś komórka obszaru: nad pomieszczeniem bywa lita skała, a wyżej drugie.
@@ -434,6 +456,7 @@ static func all_cells(list: Array) -> Dictionary:
 static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Array, rock: Dictionary, paint: Array[Rect2]) -> Image:
 	var cut := holes(a, niches)
 	var behind := rooms(a, niches)
+	var frames := cut + behind
 	var c0 := int(a["c0"]) - PAD
 	var r0 := int(a["r0"])
 	var r1 := int(a["r1"])
@@ -448,6 +471,14 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 	for r in nr + 2:
 		for c in wide:
 			kinds[r * wide + c] = _kind(rows, a, crates, c0 + c - 1, r0 + r - 1)
+	var close := PackedByteArray()                               # 1 — wnętrze i komórki tuż obok niego
+	close.resize(kinds.size())
+	for r in range(1, nr + 1):
+		for c in range(1, nc + 1):
+			if kinds[r * wide + c] == 0:
+				for dr in [-wide, 0, wide]:
+					for dc in [-1, 0, 1]:
+						close[r * wide + c + dr + dc] = 1
 	var laps := PackedFloat32Array()                             # linie, na których wzór się powtarza (m, układ widoku 3D)
 	var lap := ROWS[-1].y
 	while lap < float(nr) * T:
@@ -458,6 +489,10 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 		for c in nc:
 			var kind := kinds[(r + 1) * wide + c + 1]
 			var meet := kind == 2 and rock.has(Vector2i(c0 + c, r0 + r))
+			if close[(r + 1) * wide + c + 1] == 0:                 # z dala od wnętrza
+				if kind == 2:
+					img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(Z_OPEN - OPEN_DROP - OPEN_DEEP, 0.0 if meet else RELIEF_OPEN, 0.0))
+				continue
 			var wob := OPEN_WOB if kind == 2 and _ragged(c0 + c, r0 + r) else 0.0   # styk wędruje tylko na płaską skałę: na mur skała nie włazi
 			var near: Array[Array] = [[], [], []]                 # prostokąty sąsiadów wg rodzaju (m, układ widoku 3D)
 			for dr in [-1, 0, 1]:
@@ -471,16 +506,15 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 			if meet:
 				wob = MEET_WOB
 			var here := Rect2(float(c0 + c) * T, -float(r0 + r + 1) * T, T, T)
-			if kind != 0 and near[0].is_empty():
-				if kind == 2:
-					img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(Z_OPEN - OPEN_DROP - OPEN_DEEP, 0.0 if meet else RELIEF_OPEN, 0.0))
-				continue
 			var edge := not near[1].is_empty() or not near[2].is_empty()
-			for q in cut + behind:
+			for q: Rect2 in frames:
 				edge = edge or q.intersects(here.grow(IN_NICHE))
 			for y in laps:
 				edge = edge or (y > here.position.y - IN_LAP and y < here.end.y + IN_LAP)
-			var read := paint.filter(func(q: Rect2) -> bool: return q.intersects(here.grow(IN_SIGN)))
+			var read: Array[Rect2] = []
+			for q in paint:
+				if q.intersects(here.grow(IN_SIGN)):
+					read.append(q)
 			edge = edge or not read.is_empty()
 			if kind == 0 and not edge:                             # większość pola: pełny relief
 				img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(zm, 1.0, 0.0))
@@ -550,7 +584,7 @@ static func module_mesh(key: String) -> Mesh:
 	return _meshes[key]
 
 ## Moduł `key` w miejscu `at` z otworami wnęk: trójkąty przycięte do krawędzi otworu (prostokąt w xy). Moduł bez otworów wraca bez zmian
-## (z LOD-ami z importu); przycięty ma tylko pełną siatkę.
+## (z LOD-ami z importu); przycięty ma jedną siatkę, z pierwszego poziomu uproszczenia — tego samego, który w 4K mają moduły obok (`LOD`).
 static func _cut(key: String, mesh: Mesh, at: Vector3, cut: Array[Rect2]) -> Mesh:
 	var bb := mesh.get_aabb()
 	var here: Array[Rect2] = []
@@ -562,14 +596,40 @@ static func _cut(key: String, mesh: Mesh, at: Vector3, cut: Array[Rect2]) -> Mes
 	var id := key + str(here)
 	if _cuts.has(id):
 		return _cuts[id]
-	var arr := mesh.surface_get_arrays(0)
+	var src := ImporterMesh.from_mesh(mesh)                      # tylko stąd skrypt dostaje poziomy uproszczenia
+	var arr := src.get_surface_arrays(0)
 	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
-	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var idx: PackedInt32Array = src.get_surface_lod_indices(0, 0) if src.get_surface_lod_count(0) > 0 else arr[Mesh.ARRAY_INDEX]
 	var out := PackedInt32Array()
+	var side := PackedInt32Array()                               # wierzchołek → za którymi krawędziami leży, po 4 bity na otwór
+	side.resize(v.size())
+	for h in here.size():
+		var lo := here[h].position
+		var hi := here[h].end
+		for i in side.size():
+			var p := v[i]
+			side[i] |= ((1 if p.x <= lo.x else 0) | (2 if p.x >= hi.x else 0) | (4 if p.y <= lo.y else 0) | (8 if p.y >= hi.y else 0)) << (4 * h)
 	for t in range(0, idx.size(), 3):
-		var polys: Array[PackedInt32Array] = [PackedInt32Array([idx[t], idx[t + 1], idx[t + 2]])]
+		var ia := idx[t]
+		var ib := idx[t + 1]
+		var ic := idx[t + 2]
+		var both := side[ia] & side[ib] & side[ic]
+		var any := side[ia] | side[ib] | side[ic]
+		var clear := true                                           # cały za jedną z krawędzi każdego otworu: zostaje bez zmian
+		var gone := false                                           # cały w którymś otworze: znika
+		for h in here.size():
+			clear = clear and (both >> (4 * h)) & 15 != 0
+			gone = gone or (any >> (4 * h)) & 15 == 0
+		if gone:
+			continue
+		if clear:
+			out.append(ia)
+			out.append(ib)
+			out.append(ic)
+			continue
+		var polys: Array[PackedInt32Array] = [PackedInt32Array([ia, ib, ic])]
 		for q in here:
 			var kept: Array[PackedInt32Array] = []
 			for poly in polys:

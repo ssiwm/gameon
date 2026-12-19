@@ -3,13 +3,15 @@ extends SceneTree
 ## (1) bez flagi nic się nie zmienia: brak przyciętych kafli, brak węzłów, moduły z dysku nawet się nie wczytują,
 ## (2) pliki: komplet modułów każdego pasa z trzema teksturami i dwiema siatkami (`skin`, `cap`), budżet trójkątów, szwy sąsiednich modułów
 ##     szczelne; model tylko się cofa: nic w otworze (y) ani przed płaszczyzną przekroju (z), i nie głębiej niż wycięcie w kaflu (`CUT`), bo na
-##     dnie wyłomu widać by było równą krawędź kafla; `cap` leży dokładnie w płaszczyznach cięcia,
+##     dnie wyłomu widać by było równą krawędź kafla; `cap` leży dokładnie w płaszczyznach cięcia; poziomy uproszczenia, których używa gra,
+##     mają cały brzeg,
 ## (3) obrys: krawędzie odcinka idą po kolei, każda ma otwartą komórkę i bryłę; w narożniku odcinki stykają się w jednym punkcie mapy i wzoru,
 ##     a ścięcie (`bend`) przenosi ich końce w to samo miejsce świata — pas jest szczelny; wolny koniec schodzi do linii kafla, a klin pod nim
 ##     nie wychodzi za przekątną narożnika na sąsiedni pas,
 ## (4) przekrój bez dziur: każdy punkt wycięty z kafla (`boxes`) zasłania `cap` albo odłupana powierzchnia za nim, a tuż przy linii kafla,
 ##     gdzie pas cofa się na całej głębokości, skała ściany tła (`Rockskin3D`),
-## (5) budowa: w żadną otwartą komórkę nic nie wchodzi, cienie włączone, odcinek ma moduły na całej długości,
+## (5) budowa: w żadną otwartą komórkę nic nie wchodzi, cienie włączone, odcinek ma moduły na całej długości, a przekrój jest w kawałkach —
+##     jedna siatka na całą mapę rysowałaby się cała w każdym kadrze i w każdym cieniu,
 ## (6) ślady na przekroju (pęknięcia, zacieki) nie wiszą na odłupanej krawędzi, a kałuże leżą w zagłębieniach podłogi, nie nad nią,
 ## (7) przy kaflach, które zmieniają się w czasie gry (zawał, strefa kopania), nie ma pasów: skała z modeli powstaje raz, we wspólnej części
 ##     świata (`view3d.gd`, krok `rock`), a za cofniętym pasem widać by było szparę nad zasypanym kaflem.
@@ -105,6 +107,10 @@ func _check_files(strip: String, concrete: bool) -> void:
 		var n := ((arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() + (part["i"] as PackedInt32Array).size()) / 3
 		_check(n <= MAX_TRIS, "moduł %s: %d trójkątów, budżet %d" % [key, n, MAX_TRIS])
 		tris += n
+		var loss := RockskinTest.lod_loss(part["skin"], Rockring3D.LOD_CROOF if strip == "croof" else Rockskin3D.LOD)
+		_check(loss == "", "moduł %s: skin, %s" % [key, loss])
+		loss = RockskinTest.lod_loss(part["cap"], 1.0)
+		_check(loss == "", "moduł %s: cap, %s" % [key, loss])
 	var leaks := PackedStringArray()
 	for i in Rockring3D.COLS.size():
 		var miss := _seam(strip, Rockring3D.COLS[i], Rockring3D.COLS[(i + 1) % Rockring3D.COLS.size()])
@@ -153,6 +159,7 @@ func _check_map(id: String, consts: Dictionary) -> void:
 	_crates = Rockskin3D._crates(rows)
 	var segs := Rockring3D.segments(rows, front)
 	_check(segs.size() >= 4, "%s: tylko %d odcinków pasów" % [id, segs.size()])
+	_check(is_same(Rockring3D.segments(rows, front), segs), "%s: odcinki liczone drugi raz dla tej samej mapy" % id)
 	var boxes := Rockring3D.boxes(rows, front)
 	var root := Node3D.new()
 	Rockring3D.build(root, rows, front)
@@ -219,7 +226,7 @@ func _check_wedge(id: String, i: int, g: Dictionary) -> void:
 	var s0 := float(g["s"])
 	var len := float(g["len"])
 	var strip: String = g["strip"]
-	var acc := [PackedVector3Array(), PackedVector3Array()]
+	var acc := [PackedVector3Array(), PackedVector3Array(), PackedInt32Array()]
 	for j in range(floori((s0 - Rockring3D.RAG) / Rockring3D.MOD), floori((s0 + len + Rockring3D.RAG) / Rockring3D.MOD) + 1):
 		var ofs := float(j) * Rockring3D.MOD - s0
 		Rockring3D._cap(acc, Rockring3D.parts(strip + "_" + String(Rockring3D.COLS[posmod(j, Rockring3D.COLS.size())])), Transform3D(Basis.IDENTITY, Vector3(ofs, 0.0, 0.0)),
@@ -267,9 +274,13 @@ func _check_section(id: String, consts: Dictionary, root: Node3D, segs: Array[Di
 		var cap := String(mi.name).begins_with("RockRingCap_")
 		var arr := mi.mesh.surface_get_arrays(0)
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-		var idx := PackedInt32Array(range(v.size())) if cap else arr[Mesh.ARRAY_INDEX] as PackedInt32Array
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
 		var seg := Vector4(-1e3, 1e3, 3.0, 3.0)
-		if not cap:
+		if cap:
+			v = mi.transform * v
+			var wide := (mi.transform * mi.mesh.get_aabb()).size.x
+			_check(wide < Rockring3D.CHUNK + Rockring3D.MOD + 1.0, "%s: %s — kawałek przekroju szeroki na %.0f m" % [id, mi.name, wide])
+		else:
 			mods += 1
 			var s: Variant = mi.get_instance_shader_parameter("seg")
 			if s != null:

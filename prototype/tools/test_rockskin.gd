@@ -2,12 +2,14 @@ extends SceneTree
 ## Test skały ścian tła z modeli (`scripts/rockskin3d.gd`, za flagą `--rockskin`, wyjątek R0 w `GDD.md` §23.3):
 ## (1) bez flagi nic się nie zmienia: brak kafli skały, brak węzłów, moduły z dysku nawet się nie wczytują,
 ## (2) pliki: komplet 12 modułów z trzema teksturami, jedna powierzchnia, rozmiar modułu pokrywa swoje pole z zakładem, budżet trójkątów,
+##     a poziomy uproszczenia, których używa gra, mają cały brzeg (bez szpar na szwach modułów),
 ## (3) mapy z `"skin": true`: pasy z danych `FRONT`, kafle skały = ściana tła w pasie (ze skrzyniami przy ścianie), każdy kafel leży w polu
 ##     któregoś modułu, płyt płaskiej ściany ubywa dokładnie o te kafle, za skrzynią nie zostaje cegła; skała jest w każdym tunelu kampanii,
-##     w szybach nad nimi i za strefami wydobycia obok, a jej stopa z głazami nie wisi nad otworem w podłodze,
+##     w szybach nad nimi i za strefami wydobycia obok, a jej stopa z głazami nie wisi nad otworem w podłodze; obszary liczą się raz dla tych
+##     samych danych mapy i od nowa po zmianie siatki,
 ## (4) mapa pasa (`area_map`): środek hali — pełna głębokość i relief; przy stropie powierzchnia w grubości bryły kafla; poza końcem pasa skała
-##     chowa się za płyty sąsiedniej ściany, a na styku dwóch obszarów za skałę sąsiada; przy ramie wnęki leży za jej licem; pod napisem
-##     relief jest płytki, żeby litery nie rozjeżdżały się w perspektywie,
+##     schodzi łagodnie i chowa się za płyty sąsiedniej ściany, a na styku dwóch obszarów za skałę sąsiada; przy ramie wnęki leży za jej licem;
+##     pod napisem relief jest płytki, żeby litery nie rozjeżdżały się w perspektywie,
 ## (5) wnęka: żaden trójkąt nie wchodzi w otwór, a brzeg skały chowa się pod ramą (ościeże, nadproże); bryły wnęki poza otworem (pokój za
 ##     oknem jest szerszy od okna) leżą za skałą,
 ## (6) grafiti: na skale zostają same napisy, każdy jako rzut z teksturą nie szerszą niż DECAL_PX (atlas dekali silnika); płaskich dekali
@@ -26,6 +28,8 @@ const RELIEF_UP := 0.5                     ## m: najdalszy wyskok bryły przed p
 const RELIEF_DOWN := 0.54                  ## m: najgłębsza szczelina za powierzchnią średnią (`rs_d1.glb`)
 const FLOOR_BACK := -3.6                   ## m: przed tą głębokością za skałą z modeli nie ma dna lasu (najgłębsza szczelina ok. −3,31)
 const PAINT_MIN := 0.4                     ## najjaśniejszy kanał farby napisu (sRGB): poniżej litery zlewają się ze spękaniami
+const LOD_FAR := 27.0                      ## m: od kamery do najdalszego modułu w kadrze
+const LOD_WIDTH := 640.0                   ## px: najwęższy obraz 3D (okno 1280 × 720 przy skali renderowania 50%)
 var _frames := 0
 var _fail := 0
 var _turned := 0                           ## napisy na skale odbite lustrzanie (strzałki w lewo) na wszystkich mapach
@@ -109,7 +113,49 @@ func _check_files() -> void:
 			var n := (mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
 			_check(n <= MAX_TRIS, "moduł %s: %d trójkątów, budżet %d" % [key, n, MAX_TRIS])
 			tris += n
+			var loss := lod_loss(mesh, Rockskin3D.LOD)
+			_check(loss == "", "moduł %s: %s" % [key, loss])
 	print("moduły: %d trójkątów w %d modułach" % [tris, Rockskin3D.COLS.size() * Rockskin3D.ROWS.size()])
+
+## Poziom uproszczenia siatki, którego gra użyje przy `lod_bias` = `bias` (obraz od LOD_WIDTH px), a który gubi brzeg — tam siatki stykają się
+## ze sobą, więc powstałaby szpara. Do 5% punktów brzegu to pojedyncze kamyki przy podłodze. Pusty napis: wszystkie poziomy w porządku.
+static func lod_loss(mesh: Mesh, bias: float) -> String:
+	var src := ImporterMesh.from_mesh(mesh)
+	var v: PackedVector3Array = src.get_surface_arrays(0)[Mesh.ARRAY_VERTEX]
+	var ids := {}                                              # położenie → numer: szew UV rozdziela wierzchołki, a nie powierzchnię
+	var num := PackedInt32Array()
+	for p in v:
+		var k := Vector3i((p * 5000.0).round())
+		if not ids.has(k):
+			ids[k] = ids.size()
+		num.append(ids[k])
+	var full := _border(src.get_surface_arrays(0)[Mesh.ARRAY_INDEX], num)
+	for i in src.get_surface_lod_count(0):
+		var size := src.get_surface_lod_size(0, i)
+		if size * bias * LOD_WIDTH > LOD_FAR * 2.0 * tan(deg_to_rad(20.0)) * 16.0 / 9.0:      # `view3d.gd` FOV 40° w pionie
+			break
+		var now := _border(src.get_surface_lod_indices(0, i), num)
+		var lost := full.keys().filter(func(k: int) -> bool: return not now.has(k)).size()
+		if lost > full.size() / 20:
+			return "poziom uproszczenia %d (błąd %.2f m) gubi %d z %d punktów brzegu" % [i + 1, size, lost, full.size()]
+	return ""
+
+## Wierzchołki na brzegu siatki: krawędzie, które ma tylko jeden trójkąt.
+static func _border(idx: PackedInt32Array, num: PackedInt32Array) -> Dictionary:
+	var count := {}
+	for t in range(0, idx.size(), 3):
+		for k in 3:
+			var a := num[idx[t + k]]
+			var b := num[idx[t + (k + 1) % 3]]
+			if a != b:
+				var e := Vector2i(mini(a, b), maxi(a, b))
+				count[e] = int(count.get(e, 0)) + 1
+	var out := {}
+	for e: Vector2i in count:
+		if int(count[e]) == 1:
+			out[e.x] = true
+			out[e.y] = true
+	return out
 
 ## (6) farba każdego napisu, który mapa może wylosować na skałę (tło „b”), w obu językach.
 func _check_paint() -> void:
@@ -160,6 +206,7 @@ func _check_map(id: String, consts: Dictionary) -> void:
 	var areas := Rockskin3D.areas(front, rows)
 	_check(not areas.is_empty(), "%s: brak pasa „skin” w FRONT" % id)
 	_check_reach(id, rows, front, areas)
+	_check_plan(id, consts, areas)
 	var skin := Rockskin3D.cells(front, rows)
 	var crates := Rockskin3D._crates(rows)
 	var plates := 0
@@ -279,6 +326,21 @@ func _check_reach(id: String, rows: Array, front: Array, areas: Array) -> void:
 	var mixed := front.duplicate()
 	mixed.reverse()
 	_check(str(Rockskin3D.areas(mixed, rows)) == str(areas), "%s: obszary zależą od kolejności wpisów FRONT" % id)
+
+## (3) `prepare` liczy obszary raz: druga budowa z tych samych danych (wersja „po zawale”, powrót na mapę) dostaje gotowy plan, a po zmianie
+## siatki — także w tej samej tablicy — powstaje nowy.
+func _check_plan(id: String, consts: Dictionary, areas: Array) -> void:
+	var plan := Rockskin3D.plan(consts["FRONT"], consts["MAP"])
+	_check(str(plan) == str(areas), "%s: plan inny niż obszary policzone od nowa" % id)
+	var copy := consts.duplicate(true)
+	setup(copy)
+	_check(is_same(Rockskin3D.plan(copy["FRONT"], copy["MAP"]), plan), "%s: obszary liczone drugi raz dla tych samych danych" % id)
+	var k: Vector2i = (areas[0]["cells"] as Dictionary).keys()[0]
+	var rows: Array = copy["MAP"]
+	rows[k.y] = (rows[k.y] as String).substr(0, k.x) + "#" + (rows[k.y] as String).substr(k.x + 1)
+	setup(copy)
+	_check(not Rockskin3D.all_cells(Rockskin3D.plan(copy["FRONT"], rows)).has(k), "%s: po zasypaniu komórki %s został stary plan" % [id, k])
+	setup(consts)
 
 ## (7) grunt obok skały i dno lasu za nią.
 func _check_ground(id: String, rows: Array, areas: Array, skin: Dictionary) -> void:
@@ -422,6 +484,8 @@ func _check_area(id: String, rows: Array, areas: Array, j: int, crates: Dictiona
 					_count(bad, "pełny relief poza powierzchnią średnią", what)
 			if kind == 1 and _to_inside(rows, a, crates, c, r, at) < 0.3 and (p.r < PLATE_BACK or p.r > PLATE_FACE + 0.1 or p.g > Rockskin3D.RELIEF_OPEN + 0.001):
 				_count(bad, "przy stropie albo boku skała nie kończy się w grubości bryły", what)
+			if kind == 2 and _to_inside(rows, a, crates, c, r, at) < 0.3 and p.r < Rockskin3D.Z_OPEN - Rockskin3D.OPEN_DROP:
+				_count(bad, "tuż za końcem pasa skała spada uskokiem", what)
 			if kind == 2 and _to_inside(rows, a, crates, c, r, at) > Rockskin3D.OPEN_OUT + Rockskin3D.OPEN_WOB and p.r + p.g * RELIEF_UP > PLATE_FACE:
 				_count(bad, "za końcem pasa skała nie chowa się za płyty", what)
 			if kind == 2 and rock.has(Vector2i(c, r)):
