@@ -57,7 +57,8 @@ const ALERT_JITTER := 0.15       ## ±: rozrzut czasu reakcji, żeby wataha nie 
 const CROUCH_SIGHT := 0.6        ## kucającego widać z mniejszej odległości
 const REED_SIGHT := 0.5          ## kucający w trzcinie przy cieczy (`level.in_reeds`): jeszcze ×0,5 — razem 0,3 zasięgu wzroku (od 1.7.306)
 const JUMP_V := -275.0           ## skok po grafie A* (42 px, tyle co gracz)
-const STEP_HOP_V := -200.0           ## przeskok na stopień o 1 kafel dla wrogów, którzy nie skaczą (Ślepiec, Wołek): szczyt ≈ 22 px nad podłogą
+const STEP_HOP_V := -200.0           ## przeskok na stopień o 1 kafel, każdy rodzaj (Trzosek od 1.7.909, raport Trzosek-AAA L4): szczyt ≈ 22 px nad podłogą
+const OVER_HOP_V := -240.0           ## skok przez skrzynkę albo przerwę szeroką na 1 kafel (`jump_v`): szczyt 32 px, stopy 16 px nad przeszkodą wysoką na kafel
 const STEP_MAX_RISE := 16.5          ## px: najwyższy stopień (1 kafel)
 const PLATFORM_BIT := 5          ## warstwa kładek w masce (zeskok)
 const FIRE_BIT := 10             ## warstwa „muru ognia” (fire_patch.gd FIRE_LAYER = 512): blokuje wrogów z flagą fire_shy, drużyny nie rusza
@@ -730,7 +731,7 @@ func _scaled_damage(base: int) -> int:
 func _update_facing() -> void:
 	var dx := global_position.x - _phys_x
 	_phys_x = global_position.x
-	if winding and _def.get("frontal", false):
+	if (winding and _def.get("frontal", false)) or _beh.holds_facing():
 		return
 	if absf(dx) > 0.05:
 		_facing = signf(dx)
@@ -1229,7 +1230,9 @@ func _steer_to(goal: Vector2, speed: float, delta: float) -> void:
 	var d := goal - global_position
 	var lvl := get_tree().get_first_node_in_group("level")
 	var nav = lvl.get("nav") if lvl != null else null
-	if nav == null or (absf(d.y) < 20.0 and absf(d.x) < 48.0):
+	# ślad na stopniu tuż obok: „prosto” pchało wroga w bok stopnia bez końca (do 1.7.907) — oparty o niego idzie trasą z grafu i przeskakuje
+	var step_up := d.y < -8.0 and is_on_wall() and signf(get_wall_normal().x) == -signf(d.x)
+	if nav == null or (absf(d.y) < 20.0 and absf(d.x) < 48.0 and not step_up):
 		_blocked = false
 		velocity.x = signf(d.x) * speed if absf(d.x) > 3.0 else 0.0
 		return
@@ -1270,11 +1273,8 @@ func _steer_to(goal: Vector2, speed: float, delta: float) -> void:
 				velocity.x = signf(step.pos.x - prev.pos.x) * speed          # zejście z rozbiegu: idzie do krawędzi i spada łukiem na kładkę po drugiej stronie przerwy
 			elif not _at_node_x(px):
 				velocity.x = signf(px) * speed
-			elif _def["leap"]:
-				velocity.y = JUMP_V
-				velocity.x = signf(sx) * speed
-			elif _is_step(prev.pos, step.pos):
-				velocity.y = STEP_HOP_V                 # stopień o jeden kafel (metalowy blok, krawężnik): wróg, który nie skacze, przechodzi go małym przeskokiem
+			elif _def["leap"] or _is_step(prev.pos, step.pos):
+				velocity.y = jump_v(prev.pos, step.pos, speed, (_def["size"] as Vector2).x)      # stopień o jeden kafel przeskakują też ci, co nie skaczą
 				velocity.x = signf(sx) * speed
 			else:
 				_blocked = true
@@ -1342,6 +1342,17 @@ func walk_off_ok(nav, a: Vector2, b: Vector2, speed: float) -> bool:
 static func _is_step(a: Vector2, b: Vector2) -> bool:
 	var rise := a.y - b.y
 	return rise > 0.0 and rise <= STEP_MAX_RISE and absf(b.x - a.x) <= STEP_MAX_RISE + 1.0
+
+## Prędkość wybicia na krawędzi JUMP `a` → `b`: najniższy skok, który wystarczy (raport Trzosek-AAA L4). Stopień o kafel — STEP_HOP_V. Skok
+## o dwie kolumny na ten sam poziom albo w dół (skrzynka lub przerwa na jeden kafel; nav.gd `_jump_clear` nie dopuszcza tam wyższej przeszkody) —
+## OVER_HOP_V, o ile ciało szerokie na `width` zdąży przelecieć nad przeszkodą przy prędkości `speed`. Reszta (półka, szersza przerwa) — JUMP_V.
+static func jump_v(a: Vector2, b: Vector2, speed: float, width: float) -> float:
+	if _is_step(a, b):
+		return STEP_HOP_V
+	if a.y - b.y > 0.5 or absf(b.x - a.x) > 2.0 * float(Nav.TILE) + 1.0:
+		return JUMP_V
+	var above := 2.0 * sqrt(OVER_HOP_V * OVER_HOP_V - 2.0 * GRAVITY * float(Nav.TILE)) / GRAVITY        # s, przez które stopy są wyżej niż przeszkoda
+	return OVER_HOP_V if above * speed >= float(Nav.TILE) + width + 1.0 else JUMP_V
 
 func _start_drop() -> void:
 	if _drop_t > 0.0:
@@ -1488,8 +1499,8 @@ func _resolve_attack() -> void:
 	if _beh.strike(pp):
 		return
 	if pp != null and is_instance_valid(pp) and not pp.dead and _in_reach(pp, 6.0) and not _wall_between(pp):
-		if _def.get("frontal", false) and (pp.global_position.x - global_position.x) * _facing < -1.0:
-			return
+		if (_def.get("frontal", false) or _def.get("front_only", false)) and (pp.global_position.x - global_position.x) * _facing < -1.0:
+			return                                     # cel zdążył minąć wroga: cios idzie w drugą stronę
 		pp.deliver_hit(_scaled_damage(int(_def["damage"])), global_position, kind)
 
 ## Barykada na drodze do celu albo śladu (`claw_barricade` w danych rodzaju — obrażenia ciosu, DESTRUCTION_PLAN.md D2): wróg podchodzi i bije

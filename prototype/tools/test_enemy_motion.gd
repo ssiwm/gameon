@@ -3008,10 +3008,10 @@ func stun_and_quad_floor() -> void:
 		var e := Enemy.new()
 		root.add_child(e)
 		e.setup("trzosek")
-		for anim in ["idle", "sleep"]:
+		for pose in [["idle", true], ["idle", false], ["sleep", true]]:          # siad bez celu, postawa bojowa z celem (raport Trzosek-AAA A1), sen
 			for frame in fps * 2:
-				e.motion_context({"grounded": true})
-				e.pose(dt, anim, false, Color.WHITE)
+				e.motion_context({"grounded": true, "rest": pose[1]})
+				e.pose(dt, String(pose[0]), false, Color.WHITE)
 				if frame >= fps and frame % maxi(1, fps / 4) == 0: rest = minf(rest, lowest_skin(e))
 		e.motion_context({"grounded": true})
 		e.die()
@@ -3022,7 +3022,7 @@ func stun_and_quad_floor() -> void:
 			frame += 1
 		e.free()
 	print("[ENEMY-POLISH] floor: rzeznik stun skin %.3f / cleaver %.3f, trzosek rest %.3f / death %.3f" % [skin, tip, rest, death])
-	polish("floor", "trzosek idle/sleep: lowest skin=%.3f m >= -0.015" % rest, rest >= -0.015)
+	polish("floor", "trzosek idle/guard/sleep: lowest skin=%.3f m >= -0.015" % rest, rest >= -0.015)
 	polish("floor", "trzosek death: lowest skin=%.3f m >= -0.025" % death, death >= -0.025)
 
 ## Splajny (E3): każdy klip `motion.tres` próbkowany w 480 Hz zostaje w zakresie swoich kluczy z `Motion.KEYS` (z pozą startową, którą
@@ -3212,7 +3212,7 @@ func false_glow() -> void:
 		polish("glow", "%s HSV eye mask off (eye_glow=%.2f)" % [kind, glow], glow == 0.0)
 
 func combat_cues() -> void:
-	for kind in ["slepiec", "podsluchacz", "stalker", "zerca", "skoczek"]:
+	for kind in ["slepiec", "podsluchacz", "stalker", "zerca", "skoczek", "trzosek"]:
 		var e: Node3D = Enemy.new()
 		root.add_child(e)
 		check(kind + " cue setup", e.setup(kind))

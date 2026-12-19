@@ -72,6 +72,10 @@ func damage_mult() -> float:
 func look_at_point() -> Vector2:
 	return Vector2(INF, INF)
 
+## Serwer: zwrot zamrożony w tym tiku — ani ruch, ani cel go nie zmieniają (Trzosek tuż przed kłapnięciem rzuca się tam, gdzie celował).
+func holds_facing() -> bool:
+	return false
+
 ## Czy mocne ogłuszenie może przerwać zapowiedź ciosu.
 func can_interrupt_windup() -> bool:
 	return true
