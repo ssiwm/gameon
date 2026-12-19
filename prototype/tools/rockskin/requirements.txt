@@ -1,0 +1,9 @@
+# Skała ścian tła `--rockskin` (rock_gen.py, rock_bake.py). Osobne środowisko: python -m venv … && pip install -r requirements.txt
+numpy==2.3.3
+scipy==1.16.2
+scikit-image==0.26.0
+trimesh==5.2.5
+fast-simplification==0.2.0
+xatlas==0.0.11
+numba==0.68.0
+pillow==11.3.0
