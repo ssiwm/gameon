@@ -28,6 +28,7 @@ const HEAT_R := 0.25                       ## m: promień rury ciepłociągu w p
 const HEAT_SPAN := 3.0                     ## m: najdłuższy odstęp wsporników Γ
 const HEAT_MAIN_Y := 0.55                  ## m: oś magistrali za placem nad gruntem
 const VEIN_STEP := 1.3                     ## m: odstęp półłuków narośli Żyły
+const VEIN_HANG := 1.2                     ## m: najdalej tyle korzeń narośli zwisa z krawędzi szybu
 const PORCH_Z := Vector2(-1.0, -3.8)       ## m: przedni i tylny rząd słupów schodów na dach (spocznik od tylnego do przedniej krawędzi)
 const PORCH_BANDS := [Vector2(-2.05, -2.8), Vector2(-3.0, -3.7)]   ## m: pasy biegów schodów w głębi (przód, tył), na zmianę
 const POLE_Z := Vector2(-1.3, -2.9)        ## m: żerdzie bramki stacji słupowej (przednia, tylna)
@@ -1290,9 +1291,11 @@ static func _heat(sts: Dictionary, rows: Array, ds: Array) -> void:
 	var ym := main_y + HEAT_MAIN_Y                           # magistrala za placem na betonowych podporach
 	_pipe_run(sts, Vector3(main_x.x - 1.5, ym, -2.4), Vector3(main_x.y + 1.5, ym, -2.4), [])
 	var xs := main_x.x - 1.0
+	var ground := func(x: float) -> float: return floor_y(rows, int(x / T), int(ds[0]["r"]), false)
 	while xs < main_x.y + 1.0:
-		var gy := floor_y(rows, int(xs / T), int(ds[0]["r"]), false)
-		_box(_st(sts, "concrete"), Vector3(xs - 0.2, gy - 0.05, -2.75), Vector3(xs + 0.2, ym - HEAT_R + 0.02, -2.05), "heat sleeper")
+		while minf(ground.call(xs - 0.2), ground.call(xs + 0.2)) < main_y - T and xs < main_x.y + 1.0:   # nad szybem: podpora na jego brzegu, nie słup do dna tunelu
+			xs += 0.1
+		_box(_st(sts, "concrete"), Vector3(xs - 0.2, float(ground.call(xs)) - 0.05, -2.75), Vector3(xs + 0.2, ym - HEAT_R + 0.02, -2.05), "heat sleeper")
 		xs += rng.randf_range(3.6, 4.4)
 
 ## Odcinek rury w płaszczu od `a` do `b` z opaskami co ok. 1 m; `gaps` (Vector2 x0–x1, tylko odcinki wzdłuż x) — płaszcz zdarty, widać watę.
@@ -1388,7 +1391,7 @@ static func _vein(sts: Dictionary, rows: Array, ds: Array) -> void:
 	var foot: Vector3 = flow[flow.size() - 1]
 	for k in 5:                                             # korzenie rozchodzące się po placu, za pasem gry
 		var e := foot + Vector3(rng.randf_range(-2.2, 2.2), 0.0, rng.randf_range(-1.6, -0.2))
-		e.y = floor_y(rows, int(e.x / T), int(lo["r"]), false) + 0.04
+		e.y = maxf(floor_y(rows, int(e.x / T), int(lo["r"]), false) + 0.04, yg - VEIN_HANG)   # nad szybem zwisa; do jego dna byłby to prosty pręt długości 18 m
 		var m := foot.lerp(e, 0.5) + Vector3(0.0, 0.08, 0.0)
 		_tube(tissue, _crom([foot + Vector3(0.0, 0.1, 0.0), m, e], 4), rng.randf_range(0.08, 0.14), 0.02, "vein root", 7)
 	for d: Dictionary in sorted:

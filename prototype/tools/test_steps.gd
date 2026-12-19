@@ -6,7 +6,8 @@ extends SceneTree
 ## (3) wierzch: nad każdym kaflem pomostu wpisu jest element w pasie gry z wierzchem na wysokości pokładu (−6 cm … +TOP_TOL);
 ##     w 1.2 czoło pokładu pokrywa się z punktem chwytu dłoni;
 ## (4) Level3D: pomosty wpisów bez nóg (`deck_supports`) i bez modelu desek, ukryte słupy i sosny w miejscu słupów konarów;
-## (5) głazy ze skanów odbite lustrzanie mają własną siatkę (`Level3D.flipped_mesh`), więc pokazują lico, a nie wnętrze.
+## (5) głazy ze skanów odbite lustrzanie mają własną siatkę (`Level3D.flipped_mesh`), więc pokazują lico, a nie wnętrze;
+## (6) żaden element nie schodzi do szybu obok pomostu: podpora ciepłociągu i korzenie narośli sięgały jego dna, a w tunelu stał słup i wisiały pręty.
 ## godot --headless --path prototype -s tools/test_steps.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
@@ -100,6 +101,13 @@ func _process(_dt: float) -> bool:
 						_check(false, "%s: %s w pasie gry nad poziomem %.2f m w kolumnie %d (y %.2f…%.2f, z %.2f…%.2f)" % [map, String(p[1]), y, c,
 							bb.position.y, bb.end.y, bb.position.z, bb.end.z])
 		_check(checked > 0, "%s: żaden element nie niesie pomostu w pasie gry" % map)
+		var ground := INF                                          # (6) najniższe podłoże pod pomostami wpisów
+		for e in steps:
+			for d in Step3D.decks_of(rows, e):
+				ground = minf(ground, Step3D.floor_y(rows, (int(d["c0"]) + int(d["c1"])) / 2, int(d["r"]), false))
+		for p in Step3D.parts:
+			var bb: AABB = p[0]
+			_check(bb.position.y > ground - 2.0, "%s: %s w kolumnie %.1f schodzi %.1f m pod plac (do szybu)" % [map, String(p[1]), bb.get_center().x / T, ground - bb.position.y])
 		var check_edge := map == "z1_m2"
 		for e in steps:
 			for d in Step3D.decks_of(rows, e):

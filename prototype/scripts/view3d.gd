@@ -1544,6 +1544,12 @@ func _front_tick(delta: float) -> void:
 	var frame_h := vis.y / maxf(c2.zoom.y, 0.01) * PX
 	Front3D.update(pts, -ctr.y * PX, frame_h, Settings.front_idx)
 
+## Wpisy przekroju i pierwszego planu mapy (`FRONT`); dev `--nofront`: mapa bez nich (porównanie A/B, `FOREGROUND_PLAN.md`).
+func _front_defs() -> Array:
+	if _level == null or _level.get("front") == null or "--nofront" in OS.get_cmdline_user_args():
+		return []
+	return _level.get("front")
+
 ## Kroki wersji „po zawale” (`_build_world` z `pair`): poza `_load_steps`, osobno jako `after_ms`.
 const AFTER_STEPS := ["level_after", "patch"]
 
@@ -1560,11 +1566,9 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	var niches: Array = _level.get("niches") if _level != null and _level.get("niches") != null else []
 	if "--noniches" in OS.get_cmdline_user_args():
 		niches = []                                         # dev: mapa bez wnęk (porównanie A/B, `DEPTH_PLAN.md`)
-	var front: Array = _level.get("front") if _level != null and _level.get("front") != null else []
+	var front := _front_defs()
 	var caves: Array = _level.get("caves") if _level != null and _level.get("caves") != null else []
 	var front_skip: Array = _level.get("front_skip") if _level != null and _level.get("front_skip") != null else []
-	if "--nofront" in OS.get_cmdline_user_args():
-		front = []                                          # dev: mapa bez pierwszego planu (porównanie A/B, `FOREGROUND_PLAN.md`)
 	var nat_steps: Array = _level.get("steps") if _level != null and _level.get("steps") != null else []
 	if "--nosteps" in OS.get_cmdline_user_args():
 		nat_steps = []                                      # dev: pomosty na nogach jak dawniej (porównanie A/B, `STEPS_PLAN.md`)
@@ -1592,8 +1596,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		["wade_veils", func() -> void: Level3D.build_wade_veils(root, rows, LAYER_ACTORS)],
 		["decals", func() -> void:
 			Level3D.decal_skip = _decal_skip()
-			Level3D.build_decals(root, rows, roundi(float(_level.get("underground_y")) * PX / Level3D.T))
-			Rockskin3D.build_graffiti(root)],
+			Level3D.build_decals(root, rows, roundi(float(_level.get("underground_y")) * PX / Level3D.T))],
 		["undergrowth", func() -> void: _with_patch(pair, 1, func() -> void: Level3D.build_undergrowth(root, rows))],
 		["front_edge", func() -> void: _with_patch(pair, 1, func() -> void: Level3D.build_front_edge(root, rows))],
 		["deco", func() -> void: _build_deco(root)],
@@ -1612,8 +1615,9 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 				pair["front_before"] = Front3D.world_state()],
 	]
 	if Rockskin3D.on():                                     # skała z modeli (próba, `--rockskin`); raz na mapę: zawał nie rusza jej pasów (`test_rockring.gd`)
-		steps.insert(1, ["rock", func() -> void:
-			Rockskin3D.build(root, rows, front, niches)        # ściana tła
+		steps.insert(steps.find_custom(func(s: Array) -> bool: return s[0] == "decals") + 1, ["rock", func() -> void:
+			Rockskin3D.build(root, rows, front, niches)        # ściana tła; po dekalach, bo pod napisami jest równiejsza
+			Rockskin3D.build_graffiti(root)
 			Rockring3D.build(root, rows, front)])              # strop, boki, podłoga i krawędź przekroju
 	if not hub:
 		steps.append_array([
@@ -1649,7 +1653,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	if paired:
 		var ra: Node3D = pair["after"]
 		steps.append_array([
-			["level_after", func() -> void: _level_step(ra, rows_after, trench, niches, caves, front, nat_steps)],
+			["level_after", func() -> void: _level_step(ra, rows_after, trench, niches, caves, front, nat_steps, rows)],
 			["patch", func() -> void:
 				_with_patch(pair, 2, func() -> void:
 					Level3D.build_undergrowth(ra, rows_after)
@@ -1660,7 +1664,8 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	return steps
 
 ## Kafle mapy z `rows` pod `root` i stan statyczny, z którego korzystają dalsze kroki (wnęki, przekrój, pomosty, strażnica, drzwi).
-func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, caves: Array, front: Array, nat_steps: Array) -> void:
+## `rows_rock` — siatka, z której powstała skała z modeli (`rock`): przy wersji „po zawale” wiersze sprzed zawału, bo skała jest jedna dla obu.
+func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, caves: Array, front: Array, nat_steps: Array, rows_rock := rows) -> void:
 	Level3D.set_grime_offset(String(_level.get("map_id")) if _level != null and _level.get("map_id") != null else "")
 	Level3D.set_niches(Niches3D.cells(niches), Niches3D.forest_holes(niches) + Cave3D.forest_holes(caves))
 	Level3D.rock_rects = Cave3D.rock_rects(caves)
@@ -1670,7 +1675,10 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	var wt0: Dictionary = _level.get("watchtower") if _level != null and _level.get("watchtower") != null else {}
 	Level3D.tower_skip = Watchtower3D.rect(wt0) if not Watchtower3D.disabled() and not wt0.is_empty() else Rect2i()   # strażnica (TOWER_PLAN.md) zamiast ogólnych reguł
 	Level3D.rail_trench = trench                           # `Rockring3D` omija koryto torów; `build_level` ustawia to samo
-	Level3D.set_skin(Rockskin3D.cells(front, rows), Rockring3D.boxes(rows, front))
+	var digs: Array = _level.get("_dig_defs") if _level != null and _level.get("_dig_defs") != null else []
+	var falls: Array = _level.get("collapse_rects") if _level != null and _level.get("collapse_rects") != null else []
+	Rockskin3D.prepare(rows_rock, front, digs, falls)
+	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), Rockring3D.boxes(rows_rock, front))
 	Level3D.build_level(root, rows, trench)
 	Building3D.build(root, rows)
 
@@ -11238,17 +11246,18 @@ func _sync_dig_zones() -> void:
 				_geo.add_child(mi)
 				mis.append(mi)
 			var rc: Rect2 = z.rect_px()
-			var back := MeshInstance3D.new()
-			back.name = "DigBack"
-			var bm := BoxMesh.new()
-			bm.size = Vector3(rc.size.x * PX, rc.size.y * PX, 0.3)
-			back.mesh = bm
-			# tło wykopu: skała jak ściana tła podziemi (`Level3D.back_rock`), nie mur — za ogniskiem w kieszeni strefy 1.1 i za czołem
-			# strefy przy tunelu była cegła (zrzuty 2026-11-22)
-			back.material_override = Level3D.rock_back_material()
-			back.layers = LAYER_WORLD
-			back.position = Level3D.px_to_m(rc.get_center()) + Vector3(0.0, 0.0, -Level3D.DEPTH_BACK + 0.15)
-			_geo.add_child(back)
+			if not Rockskin3D.behind_zone(Rect2i(rc.position / 16.0, rc.size / 16.0)):   # przy skale z modeli biegnie ona też za strefą
+				var back := MeshInstance3D.new()
+				back.name = "DigBack"
+				var bm := BoxMesh.new()
+				bm.size = Vector3(rc.size.x * PX, rc.size.y * PX, 0.3)
+				back.mesh = bm
+				# tło wykopu: skała jak ściana tła podziemi (`Level3D.back_rock`), nie mur — za ogniskiem w kieszeni strefy 1.1 i za czołem
+				# strefy przy tunelu była cegła (zrzuty 2026-11-22)
+				back.material_override = Level3D.rock_back_material()
+				back.layers = LAYER_WORLD
+				back.position = Level3D.px_to_m(rc.get_center()) + Vector3(0.0, 0.0, -Level3D.DEPTH_BACK + 0.15)
+				_geo.add_child(back)
 			# strefa przy przekroju (koniec sali podziemi 1.3) sięga przodu przekroju — w jednym planie z podłogą i stropem. Do 1.7.616 cała
 			# bryła stała w warstwie świata aż do SHELL_Z: nieodkopana skała 4,5 m przed graczem zasłaniała tunel czarnym prostokątem (latarka
 			# świeci zza jej czoła), a ściany przekroju obok wygaszały się przy postaci (uwaga z gry 2026-11-19). Teraz w świecie jak każda

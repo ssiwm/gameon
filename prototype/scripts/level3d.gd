@@ -1313,9 +1313,10 @@ static func set_steps(cells: Dictionary, posts: Dictionary, trunks: Dictionary) 
 ## Bez flagi pusty. Ustawia `view3d.gd` przed `build_level`.
 static var skin_cells := {}
 static var skin_decals: Array = []         ## grafiti na tej skale: [nazwa, Transform3D kwadratu, Decal] — rzutuje je `Rockskin3D.build_graffiti`
-const SKIN_RIB_BACK := -3.1                ## m: tył pilastra przy skale z modeli (najgłębsze miejsce reliefu ok. −3,05)
+const SKIN_RIB_BACK := -3.35               ## m: tył pilastra przy skale z modeli (najgłębsza szczelina ok. −3,31)
 const SKIN_FLOOR_SEAM := 0.45              ## ściemnienie podłogi przy skale z modeli: cień u stóp urobku zamiast ciemnego pasa przed nim
 const PUDDLE_SINK := 0.022                 ## lustro kałuży pod linią kafla na podłodze z modeli (m): tor gry leży 1–4 cm pod linią
+static var skin_rock := {}                 ## kafle `#`, które przy tej skale też są skałą (`Rockskin3D.patches` → `rock_at`)
 static var skin_boxes := {}                ## kafle przycięte pod pasami stropu, boków i podłogi (`rockring3d.gd`): Vector2i → Array[Rect2] (reszta kafla, m od lewego dolnego rogu)
 static func set_skin(cells: Dictionary, boxes := {}) -> void:
 	skin_cells = cells
@@ -3038,7 +3039,9 @@ static func back_rock(c: int, r: int) -> bool:
 			deep = true
 	return deep
 
-## Najbliższy lity kafel w wierszu `r` w stronę `dir` (do 40 kolumn): grunt `#` co najmniej STRATA_DEPTH pod wierzchem `solid_top`.
+## Najbliższy lity kafel w wierszu `r` w stronę `dir` (do 40 kolumn): grunt `#` co najmniej STRATA_DEPTH pod wierzchem `solid_top`. Wnętrze
+## pasa `tunnel` albo `mine` po drodze liczy się jak skała: dół szybu wejściowego 1.1 (kol. 40–43, wiersze 31–33) miał po prawej samą galerię
+## i zostawał ceglanym prostokątem pod skałą.
 static func _flank_deep(c: int, r: int, dir: int) -> bool:
 	for k in range(1, 41):
 		var cc := c + dir * k
@@ -3047,11 +3050,15 @@ static func _flank_deep(c: int, r: int, dir: int) -> bool:
 		var ch := _ch(_strata_rows, cc, r)
 		if is_solid_ch(ch):
 			return ch == "#" and r - solid_top[cc] >= STRATA_DEPTH
+		if shell_bands.any(func(e: Dictionary) -> bool:
+				return String(e.get("set", "")) in ["tunnel", "mine"] and cc >= int(e["c0"]) and cc <= int(e["c1"]) and r > int(e["r0"]) and r < int(e["r1"])):
+			return true
 	return false
 
-## Kafel `#` w skale (`mats["R"]`): płyta nawisu, przekrój podziemi albo głębiej pod wierzchem kolumny.
+## Kafel `#` w skale (`mats["R"]`): płyta nawisu, przekrój podziemi albo głębiej pod wierzchem kolumny. Także łata gruntu między skałą
+## z modeli (`Rockskin3D.patches`; bez flagi pusto).
 static func rock_at(c: int, r: int) -> bool:
-	return in_rock_rect(c, r) or shell_rock(c, r) or strata_rock(c, r)
+	return in_rock_rect(c, r) or shell_rock(c, r) or strata_rock(c, r) or skin_rock.has(Vector2i(c, r))
 
 static func in_rock_rect(c: int, r: int) -> bool:
 	for q in rock_rects:
@@ -5450,7 +5457,20 @@ static func _floor_dip(x: float) -> float:
 		if absf(x - stream_x(st, DEPTH_BACK)) < stream_hw(st, DEPTH_BACK) + STREAM_BANK_M - T:
 			return 0.06
 	return 0.0
+## Skała z modeli (`skin_cells`) ma szczeliny głębsze niż płyty ściany tła, a dno lasu za szybem opada do jego podłogi: w hali 1.2 jego skarpy
+## prześwitywały przez nią ukośnymi smugami. Najniższe dno [m] w punkcie x w pierwszych SKIN_FLOOR_D metrach za ścianą: pół kafla nad skałą.
+const SKIN_FLOOR_D := 4.6
+static func _skin_floor(tops: Dictionary, x: float) -> float:
+	var y := -INF
+	for c in range(floori(x / T) - 1, floori(x / T) + 2):
+		if tops.has(c):
+			y = maxf(y, (0.5 - float(tops[c])) * T)
+	return y
+
 static func build_forest_floor(parent: Node3D, rows: Array) -> void:
+	var tops := {}                                        # kolumna → najwyższy wiersz skały z modeli
+	for k: Vector2i in skin_cells:
+		tops[k.x] = mini(int(tops.get(k.x, k.y)), k.y)
 	var ft := forest_terrain(rows)
 	if ft.is_empty() or "--noforestfloor" in OS.get_cmdline_user_args():      # dev: bez dna lasu (porównanie)
 		return
@@ -5468,6 +5488,8 @@ static func build_forest_floor(parent: Node3D, rows: Array) -> void:
 	for j in nz:
 		for i in nx:
 			hs[j * nx + i] = forest_ground_y(ft, x0 + float(i) * T, depths[j], false) - (0.03 if j == 0 else 0.0) - (_floor_dip(x0 + float(i) * T) if j == 0 else 0.0)
+			if depths[j] < SKIN_FLOOR_D and not tops.is_empty():
+				hs[j * nx + i] = maxf(hs[j * nx + i], _skin_floor(tops, x0 + float(i) * T))
 	var verts := PackedVector3Array()
 	var nrms := PackedVector3Array()
 	var cols_c := PackedColorArray()

@@ -1,7 +1,8 @@
 extends RefCounted
-## Skała ścian tła podziemi z modeli — wersja próbna za flagą `--rockskin` (wyjątek R0 w `GDD.md` §23.3). W pasach `FRONT` z kluczem
-## `"skin": true` płaskie płyty ściany tła (`Level3D.build_level`) zastępują moduły wymodelowanej skały z `tools/rockskin/`: 4 kolumny × 3 rzędy,
-## razem 32 × 12 m, powtarzalne w poziomie — kadr ma ok. 26 m, więc powtórki nie widać. Bez flagi albo bez plików modułów nic się nie zmienia.
+## Skała ścian tła podziemi z modeli — za flagą `--rockskin` (wyjątek R0 w `GDD.md` §23.3), od 1.7.909 we wszystkich tunelach kampanii.
+## W pasach `FRONT` z kluczem `"skin": true` płaskie płyty ściany tła (`Level3D.build_level`) zastępują moduły wymodelowanej skały
+## z `tools/rockskin/`: 4 kolumny × 3 rzędy, razem 32 × 12 m, powtarzalne w poziomie — kadr ma ok. 29 m, więc powtórki nie widać; w wyższym
+## szybie rzędy wracają z innych kolumn (`tier`). Bez flagi albo bez plików modułów nic się nie zmienia.
 ## Tylko widok: kolizja, wzrok wrogów i nawigacja idą z siatki mapy jak dotąd.
 ##
 ## Moduły nie znają kształtu wnętrza. Przy stropie, bokach, wnęce i na końcach pasa dociąga je do krawędzi shader wierzchołków według mapy
@@ -17,22 +18,34 @@ const DIR := "res://art/world3d/rockskin/"
 const COLS := ["a", "b", "c", "d"]
 const MOD := 8.01                          ## m: szerokość modułu (`rock_bake.py`: PERIOD / COLS)
 const ROWS: Array[Vector2] = [Vector2(-0.12, 4.25), Vector2(4.25, 8.2), Vector2(8.2, 12.1)]   ## m nad podłogą: rzędy modułów (`rock_bake.py` ROWS)
+const LAP := 7.85                          ## m: w szybie wyższym niż trzy rzędy drugi i trzeci wracają o tyle wyżej (`tier`)
 const Z_OFS := -2.72                       ## m: z początku modułu w świecie
 const Z_REF := -0.05                       ## m (układ modułu): średnia głębokość powierzchni skały
 const Z_WALL := -2.28                      ## m: powierzchnia przy stropie i bokach — przed tyłem bryły kafla (−DEPTH_BACK), żeby nie było szpary
 const Z_OPEN := -2.02                      ## m: na końcu pasa — przed licem płyt ściany tła (−2,1)
 const Z_NICHE := -2.28                     ## m: przy ramie wnęki — za jej licem (−2,1), ale przed jej tyłem (−2,4)
+const Z_ROOM := -2.16                      ## m: wokół okna — przed czołem pokoju za nim (−2,4), który jest szerszy i wyższy od otworu
 const OPEN_DROP := 0.55                    ## m: o tyle skała cofa się za płyty na OPEN_OUT m poza pasem
 const OPEN_OUT := 0.5
+const OPEN_DEEP := 1.35                    ## m: jeszcze głębiej na kolejnych OPEN_OUT m — za szybem dwóch pasów nie ma płyt, tylko skała drugiego pasa
 const OPEN_WOB := 0.8                      ## m: o tyle najdalej linia styku wędruje na sąsiednią ścianę ze skały (do muru styk zostaje prosty)
+const MEET_WOB := T - 2.0 * OPEN_OUT       ## jak OPEN_WOB, na styku dwóch obszarów: skała ma zejść za sąsiednią w granicach jednej komórki
 const IN_WALL := 1.0                       ## m: od tylu od stropu i boków relief ma pełną głębokość
 const IN_OPEN := 1.2                       ## jak IN_WALL, od końca pasa
 const IN_NICHE := 0.8                      ## jak IN_WALL, od ramy wnęki
+const IN_LAP := 0.7                        ## jak IN_WALL, od linii, na której wzór się powtarza (LAP)
+const IN_SIGN := 0.6                       ## jak IN_WALL, od napisu
 const RELIEF_WALL := 0.4                   ## siła reliefu przy samym stropie i bokach
 const RELIEF_OPEN := 0.5                   ## jak RELIEF_WALL, na końcu pasa
 const RELIEF_NICHE := 0.3                  ## jak RELIEF_WALL, przy ramie wnęki
+const RELIEF_ROOM := 0.4                   ## jak RELIEF_WALL, wokół okna: najgłębsza szczelina sięga −2,38
+const RELIEF_LAP := 0.45                   ## jak RELIEF_WALL, na linii powtórzenia: rzędy nie pasują do siebie, więc styk wygląda jak fuga między ławicami
+const RELIEF_SIGN := 0.4                   ## jak RELIEF_WALL, pod napisem: na pełnym reliefie litery rozjeżdżały się w perspektywie i z boku nie dało się ich przeczytać
+const ROOM_PAD := 0.15                     ## m: zapas wokół czoła pokoju (filtr mapy pasa)
+const ROOM_FRAME := 0.4                    ## m: na tylu od ramy okna skała przechodzi z Z_NICHE na Z_ROOM
 const FRAME_IN := 0.12                     ## m: tyle skała zachodzi pod ramę wnęki (ościeże 0,26 m, nadproże 0,38 m)
 const TONE := Vector3(0.97, 1.15, 1.36)    ## mnożnik albedo: ton i jasność płaskiej skały obok (pomiar w grze 2026-12-19)
+const TONE_VAR := 0.09                     ## o tyle jaśnieje i ciemnieje skała wzdłuż tunelu, falami dłuższymi niż kadr: w tunelu 1.2 (360 m) ten sam wzór wraca co 32 m
 const DECAL_Z := -2.6                      ## m: środek rzutu grafiti na skałę
 const DECAL_PX := 480                      ## szerokość napisu w atlasie dekali silnika (`graffiti_tex`)
 const PAINT_GAIN := {"g_patrol7": 3.8}     ## rozjaśnienie farby: czarny szablon ginął między cieniami spękań, więc na skale jest jasny jak żółte napisy
@@ -40,8 +53,13 @@ const DECAL_DEPTH := 1.5                   ## m: głębokość rzutu (−3,35…
 const SEAM := 0.55                         ## m: pas ściemnienia przy stropie i bokach (jak `Level3D._back_seams`)
 const RES := 5                             ## tekseli mapy pasa na kafel
 const PAD := 2                             ## kolumn mapy pasa poza jego końcami
+const PATCH_MAX := 24                      ## kafli: największa łata gruntu, która przy skale z modeli zamienia się w skałę (`patches`)
+const NEAR4: Array[Vector2i] = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 
 static var force := false                  ## testy headless (`tools/test_rockskin.gd`): skała bez flagi
+static var zones: Array[Rect2i] = []       ## kafle bieżącej mapy, które zmieniają się w czasie gry (`set_zones`): strefy wydobycia i zawały
+static var digs: Array[Rect2i] = []        ## z tego same strefy wydobycia
+static var backed: Array[Rect2i] = []      ## strefy wydobycia, za którymi biegnie skała z modeli (`behind_zone`)
 static var _meshes := {}                   ## nazwa modułu → Mesh
 static var _cuts := {}                     ## nazwa modułu i otwory → ArrayMesh z wyciętą wnęką (powrót na mapę nie wycina jej drugi raz)
 static var _paint := {}                    ## ścieżka napisu → zmniejszona tekstura
@@ -50,33 +68,198 @@ static var _shader: Shader
 static func on() -> bool:
 	return (force or "--rockskin" in OS.get_cmdline_user_args()) and ResourceLoader.exists(DIR + "rs_a0.glb")
 
-## Pasy skały z wpisów `FRONT` (`"skin": true`); sąsiednie wpisy z tą samą podłogą łączą się w jeden (strop może mieć uskok, np. mijanka 1.1).
-static func areas(front: Array) -> Array:
+## Miejsca, w których kafle zmieniają się w czasie gry: strefy wydobycia (`DIG_ZONES`) i zawały (`COLLAPSE`) jako [c0, r0, c1, r1, …]. Przed `cells`.
+static func set_zones(dig: Array, fall: Array) -> void:
+	digs = []
+	for z: Array in dig:
+		digs.append(_rect(z))
+	zones = digs.duplicate()
+	for z: Array in fall:
+		zones.append(_rect(z))
+
+static func _rect(z: Array) -> Rect2i:
+	return Rect2i(int(z[0]), int(z[1]), int(z[2]) - int(z[0]) + 1, int(z[3]) - int(z[1]) + 1)
+
+## Stan statyczny widoku dla siatki `rows`, od którego zależy wszystko poniżej i `Rockring3D`: miejsca zmienne w czasie gry (`set_zones`),
+## warstwy skały (`build_level` ustawia je dopiero dla siebie), łaty gruntu (`patches`) i strefy ze skałą w tle. Po `Level3D.set_niches`
+## i `set_shells`.
+static func prepare(rows: Array, front: Array, dig: Array, fall: Array) -> void:
+	Level3D.skin_rock = {}
+	backed = []
+	set_zones(dig, fall)
+	if not on():
+		return
+	Level3D.set_strata(rows)
+	var list := areas(front, rows)
+	for z in digs:
+		if list.any(func(a: Dictionary) -> bool: return inside(a, z.position.x, z.position.y)):
+			backed.append(z)
+	Level3D.skin_rock = patches(rows, list)
+
+static func in_zone(c: int, r: int) -> bool:
+	for z in zones:
+		if z.has_point(Vector2i(c, r)):
+			return true
+	return false
+
+## Czy skała z modułów biegnie też za strefą wydobycia `z` (kafle) — wtedy wykop nie potrzebuje własnej płaskiej ściany tła.
+static func behind_zone(z: Rect2i) -> bool:
+	return on() and backed.has(z)
+
+## Obszary skały z wpisów `FRONT` z `"skin": true`: {cells (komórka → true), c0, c1, r0 (wiersz nad najwyższą komórką), r1 (podłoga), tops, ph}.
+## Wpisy z tą samą podłogą obok siebie to jeden obszar, w dowolnej kolejności na liście. Do wnętrza pasa dochodzi to, co z niego widać przez
+## otwory w stropie: szyby i pomieszczenia wyżej, dopóki ich ściana tła jest skałą — na murze skała się kończy — i strefy wydobycia obok
+## (`_join`). Obszar nie schodzi pod podłogę pasa (stopa skały jest w najniższym rzędzie modułów) ani nie wchodzi w sąsiedni pas.
+## `tops` — najwyższa komórka każdej kolumny. `ph` — o tyle modułów przesunięty wzór: dwa pasy jeden nad drugim w tym samym kadrze nie mają
+## tych samych brył w tych samych kolumnach. Wynik zależy od `Level3D.set_strata`, `set_niches` i `set_shells` tej samej siatki.
+static func areas(front: Array, rows: Array) -> Array:
+	var list: Array = front.filter(func(e: Dictionary) -> bool: return bool(e.get("skin", false)))
+	list.sort_custom(func(p: Dictionary, q: Dictionary) -> bool:
+		return int(p["r1"]) < int(q["r1"]) or (int(p["r1"]) == int(q["r1"]) and int(p["c0"]) < int(q["c0"])))
+	var crates := _crates(rows)
 	var out: Array = []
-	for e: Dictionary in front:
-		if not bool(e.get("skin", false)):
-			continue
-		var a := {"c0": int(e["c0"]), "c1": int(e["c1"]), "r0": int(e["r0"]), "r1": int(e["r1"])}
-		if not out.is_empty() and int(out[-1]["r1"]) == int(a["r1"]) and int(out[-1]["c1"]) + 1 == int(a["c0"]):
-			out[-1]["c1"] = a["c1"]
-			out[-1]["r0"] = mini(int(out[-1]["r0"]), int(a["r0"]))
-		else:
-			out.append(a)
+	var taken := {}                                              # komórka → jej obszar
+	for e: Dictionary in list:
+		if out.is_empty() or int(out[-1]["r1"]) != int(e["r1"]) or int(out[-1]["c1"]) + 1 != int(e["c0"]):
+			out.append({"cells": {}, "r1": int(e["r1"]), "ph": 2 * out.size()})
+		var a: Dictionary = out[-1]
+		a["c1"] = int(e["c1"])
+		for c in range(int(e["c0"]), int(e["c1"]) + 1):
+			for r in range(int(e["r0"]) + 1, int(e["r1"])):
+				var k := Vector2i(c, r)
+				if not Level3D.is_solid_ch(Level3D._ch(rows, c, r)) or crates.has(k):
+					a["cells"][k] = true
+					taken[k] = a
+	for a: Dictionary in out:
+		_spread(rows, a, taken)
+	for z in digs:
+		_join(rows, out, taken, z)
+	for a: Dictionary in out:
+		for k: Vector2i in (a["cells"] as Dictionary).keys():     # otwór w podłodze nad niższym obszarem: stopa skały z głazami wisiałaby nad szybem
+			if k.y == int(a["r1"]) - 1 and taken.has(k + Vector2i.DOWN) and not in_zone(k.x, k.y + 1):
+				a["cells"].erase(k)
+				taken[k] = taken[k + Vector2i.DOWN]
+				taken[k]["cells"][k] = true
+	for a: Dictionary in out:
+		var tops := {}
+		for k: Vector2i in a["cells"]:
+			tops[k.x] = mini(int(tops.get(k.x, k.y)), k.y)
+		a["tops"] = tops
+		a["c0"] = int(tops.keys().min())
+		a["c1"] = int(tops.keys().max())
+		a["r0"] = int(tops.values().min()) - 1
 	return out
 
+## Rozlanie obszaru `a` przez otwory stropu (`areas`). Pojedynczy wiersz skały pod murem odpada: z muru nad nim i podłogi pod nim zostałby sam brzeg.
+static func _spread(rows: Array, a: Dictionary, taken: Dictionary) -> void:
+	var cells: Dictionary = a["cells"]
+	var more := {}
+	var todo: Array = cells.keys()
+	while not todo.is_empty():
+		var k: Vector2i = todo.pop_back()
+		for d: Vector2i in NEAR4:
+			var n := k + d
+			if taken.has(n) or n.y >= int(a["r1"]):
+				continue
+			if Level3D.niche_cells.has(n) or (Level3D.back_wall_at(rows, n.x, n.y) and Level3D.back_rock(n.x, n.y)):
+				more[n] = true
+				taken[n] = a
+				todo.append(n)
+	for k: Vector2i in more:
+		if more.has(k + Vector2i.UP) or more.has(k + Vector2i.DOWN) or cells.has(k + Vector2i.DOWN):
+			cells[k] = true
+		else:
+			taken.erase(k)
+
+## Strefa wydobycia `z` obok skały z modeli: ta sama ściana biegnie dalej za wykopem, jeżeli strefa leży cała w skale (tuż pod powierzchnią
+## zostaje płaskie tło z `view3d.gd`). Dochodzi do obszaru, którego dotyka, a gdy jej dno jest niżej niż jego podłoga, tworzy własny —
+## stopa skały ma leżeć na dnie wykopu.
+static func _join(rows: Array, out: Array, taken: Dictionary, z: Rect2i) -> void:
+	var more: Array[Vector2i] = []
+	var near := false
+	var host := {}
+	for c in range(z.position.x, z.end.x):
+		for r in range(z.position.y, z.end.y):
+			var k := Vector2i(c, r)
+			if taken.has(k) or Level3D.is_solid_ch(Level3D._ch(rows, c, r)):
+				continue
+			if not Level3D.back_rock(c, r):
+				return
+			more.append(k)
+			for d: Vector2i in NEAR4:
+				if taken.has(k + d):
+					near = true
+					if int(taken[k + d]["r1"]) >= z.end.y:
+						host = taken[k + d]
+	if not near:
+		return
+	if host.is_empty():
+		host = {"cells": {}, "r1": z.end.y, "ph": 2 * out.size()}
+		out.append(host)
+	for k in more:
+		host["cells"][k] = true
+		taken[k] = host
+
+## Czy komórka leży w obszarze skały.
+static func inside(a: Dictionary, c: int, r: int) -> bool:
+	return (a["cells"] as Dictionary).has(Vector2i(c, r))
+
+## Rząd modułów `n`, licząc od podłogi: x — rząd plików, y — o ile m wyżej niż wypalony, z — przesunięcie kolumn wzoru. Trzy rzędy sięgają
+## 12,1 m; w wyższym szybie wracają drugi i trzeci, z innych kolumn, żeby ta sama bryła nie stała nad sobą.
+static func tier(n: int) -> Vector3:
+	if n < ROWS.size():
+		return Vector3(float(n), 0.0, 0.0)
+	return Vector3(float(1 + (n - 1) % 2), LAP * float((n - 1) / 2), float((n - 1) / 2))
+
+## Pole rzędu `n` (m nad podłogą).
+static func tier_span(n: int) -> Vector2:
+	var t := tier(n)
+	return ROWS[int(t.x)] + Vector2(t.y, t.y)
+
 ## Kafle ściany tła ze skałą z modułów (razem z kaflami skrzyń przy ścianie): `Level3D.build_level` nie stawia tu płyt (`set_skin`).
-## Po `Level3D.set_niches` i `set_shells`.
+## Po `Level3D.set_niches`, `set_strata` i `set_shells`.
 static func cells(front: Array, rows: Array) -> Dictionary:
 	var out := {}
 	if not on():
 		return out
 	var crates := _crates(rows)
-	for a: Dictionary in areas(front):
-		for c in range(int(a["c0"]), int(a["c1"]) + 1):
-			for r in range(int(a["r0"]) + 1, int(a["r1"])):
-				if Level3D.back_wall_at(rows, c, r) or crates.has(Vector2i(c, r)):
-					out[Vector2i(c, r)] = true
+	for a: Dictionary in areas(front, rows):
+		for k: Vector2i in a["cells"]:
+			if Level3D.back_wall_at(rows, k.x, k.y) or crates.has(k):
+				out[k] = true
 	return out
+
+## Łaty gruntu w skale: kafle `#`, które `Level3D.strata_rock` ma za wierzch gruntu, bo nad nimi jest szyb albo fundament (podłoga szybu
+## wejściowego 1.1, strop pod studnią 1.2, ściana między salą a szybem 1.3). Przy skale z modeli brązowy prostokąt wyglądał jak dziura,
+## więc grupa do PATCH_MAX kafli, która jej dotyka, też jest skałą. Większe grupy to prawdziwy grunt: rampa, skarpa, podłoga ceglanej galerii.
+static func patches(rows: Array, list: Array) -> Dictionary:
+	var out := {}
+	var seen := {}
+	for a: Dictionary in list:
+		for k: Vector2i in a["cells"]:
+			for d: Vector2i in NEAR4:
+				if seen.has(k + d) or not _ground(rows, k + d):
+					continue
+				var group: Array[Vector2i] = [k + d]
+				seen[k + d] = true
+				var i := 0
+				while i < group.size():
+					for e: Vector2i in NEAR4:
+						var n := group[i] + e
+						if not seen.has(n) and _ground(rows, n):
+							seen[n] = true
+							group.append(n)
+					i += 1
+				if group.size() <= PATCH_MAX:
+					for n in group:
+						out[n] = true
+	return out
+
+## Kafel gruntu na mapie. Poza jej krawędzią `_ch` też zwraca `#`, więc bez granicy `patches` szukałoby w nieskończoność.
+static func _ground(rows: Array, k: Vector2i) -> bool:
+	if k.y < 0 or k.y >= rows.size() or k.x < 0 or k.x >= (rows[k.y] as String).length():
+		return false
+	return Level3D._ch(rows, k.x, k.y) == "#" and not Level3D.rock_at(k.x, k.y)
 
 ## Kafle skrzyń z modelu: bryła dla fizyki, ale płytsza niż kafel — za nią widać ścianę tła.
 static func _crates(rows: Array) -> Dictionary:
@@ -91,7 +274,7 @@ static func _crates(rows: Array) -> Dictionary:
 static func holes(a: Dictionary, niches: Array) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	for n: Dictionary in niches:
-		if int(n["c0"]) < int(a["c0"]) or int(n["c1"]) > int(a["c1"]) or int(n["r0"]) <= int(a["r0"]) or int(n["r1"]) >= int(a["r1"]):
+		if not inside(a, int(n["c0"]), int(n["r0"])) or not inside(a, int(n["c1"]), int(n["r1"])):
 			continue
 		var x0 := float(int(n["c0"])) * T + FRAME_IN
 		var x1 := float(int(n["c1"]) + 1) * T - FRAME_IN
@@ -102,14 +285,38 @@ static func holes(a: Dictionary, niches: Array) -> Array[Rect2]:
 		out.append(Rect2(x0, y0, x1 - x0, y1 - y0))
 	return out
 
-## Moduły skały pod węzłem `root` (po `Level3D.build_level` z `set_skin`).
+## Czoła pokoi za oknami w pasie (m): pokój wystaje poza otwór, a płaskie płyty zasłaniały go z przodu — tu musi to zrobić skała.
+static func rooms(a: Dictionary, niches: Array) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for n: Dictionary in niches:
+		var q := Niches3D.room_rect(n)
+		if q.has_area() and inside(a, int(n["c0"]), int(n["r0"])) and inside(a, int(n["c1"]), int(n["r1"])):
+			out.append(q.grow(ROOM_PAD))
+	return out
+
+## Pola napisów na skale (m): `Level3D.skin_decals` po `build_decals`.
+static func signs() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for d: Array in Level3D.skin_decals:
+		var xf: Transform3D = d[1]
+		var s := Vector2(xf.basis.x.length(), xf.basis.y.length())
+		out.append(Rect2(Vector2(xf.origin.x, xf.origin.y) - s * 0.5, s))
+	return out
+
+## Moduły skały pod węzłem `root` (po `Level3D.build_level` z `set_skin` i po `build_decals`: pod napisami relief jest płytszy).
 static func build(root: Node3D, rows: Array, front: Array, niches: Array) -> void:
 	if not on():
 		return
 	var crates := _crates(rows)
-	for a: Dictionary in areas(front):
-		var cut := holes(a, niches)
-		var tex := ImageTexture.create_from_image(area_map(rows, a, crates, cut))
+	var list := areas(front, rows)
+	var rock := all_cells(list)
+	var paint := signs()
+	var cut: Array[Rect2] = []                                    # otwory wycinają się we wszystkich obszarach: moduły szybu sięgają za sąsiedni pas
+	for a: Dictionary in list:
+		cut.append_array(holes(a, niches))
+	for j in list.size():
+		var a: Dictionary = list[j]
+		var tex := ImageTexture.create_from_image(area_map(rows, a, crates, niches, rock, paint))
 		var mx := float(int(a["c0"]) - PAD) * T
 		var my := -float(int(a["r0"])) * T
 		var rect := Vector4(mx, my, 1.0 / (float(int(a["c1"]) - int(a["c0"]) + 1 + 2 * PAD) * T), 1.0 / (float(int(a["r1"]) - int(a["r0"])) * T))
@@ -118,27 +325,36 @@ static func build(root: Node3D, rows: Array, front: Array, niches: Array) -> voi
 		var x1 := float(int(a["c1"]) + 1) * T + OPEN_OUT + OPEN_WOB
 		var mats := {}
 		for i in range(floori(x0 / MOD), floori(x1 / MOD) + 1):
-			var top := _height(rows, a, crates, float(i) * MOD, float(i + 1) * MOD)
-			for k in ROWS.size():
-				if k > 0 and ROWS[k].x >= top:
-					break
-				var key := String(COLS[posmod(i, COLS.size())]) + str(k)
-				var mesh := module_mesh(key)
+			var n := 0
+			while tier_span(n).x < _height(a, float(i) * MOD, float(i + 1) * MOD) or n == 0:
+				var t := tier(n)
+				var key := String(COLS[posmod(i + int(a["ph"]) + int(t.z), COLS.size())]) + str(int(t.x))
+				var at := Vector3(float(i) * MOD, yf + t.y, Z_OFS)
+				n += 1
+				var mesh := module_mesh(key) if _used(a, Rect2(at.x, yf + tier_span(n - 1).x, MOD, tier_span(n - 1).y - tier_span(n - 1).x)) else null
 				if mesh == null:
 					continue
-				var at := Vector3(float(i) * MOD, yf, Z_OFS)
 				if not cut.is_empty():
 					mesh = _cut(key, mesh, at, cut)
 				if not mats.has(key):
 					mats[key] = _material(key, tex, rect)
 				var mi := MeshInstance3D.new()
-				mi.name = "RockSkin_%d_%d" % [i, k]
+				mi.name = "RockSkin_%d_%d_%d" % [j, i, n - 1]             # obszar, kolumna i rząd (`tier`) modułu
 				mi.mesh = mesh
 				mi.material_override = mats[key]
 				mi.position = at
 				root.add_child(mi)
 
-## Grafiti na skale: miejsca i losowanie jak na płaskiej ścianie (`Level3D.build_decals` przed tym krokiem zapisuje je w `skin_decals`).
+## Czy w polu modułu `q` (m, układ widoku 3D) albo tuż obok leży jakaś komórka obszaru: nad pomieszczeniem bywa lita skała, a wyżej drugie.
+static func _used(a: Dictionary, q: Rect2) -> bool:
+	var g := q.grow(OPEN_OUT + OPEN_WOB)
+	for c in range(floori(g.position.x / T), floori(g.end.x / T) + 1):
+		for r in range(floori(-g.end.y / T), floori(-g.position.y / T) + 1):
+			if inside(a, c, r):
+				return true
+	return false
+
+## Grafiti na skale: miejsca i losowanie jak na płaskiej ścianie (`Level3D.build_decals` przed skałą zapisuje je w `skin_decals`).
 static func build_graffiti(root: Node3D) -> void:
 	for d: Array in Level3D.skin_decals:
 		var n := _graffiti(String(d[0]), d[1])
@@ -155,6 +371,8 @@ static func _graffiti(nm: String, xf: Transform3D) -> Decal:
 	d.lower_fade = 0.0
 	d.normal_fade = 0.1                                          # na bokach brył farba słabnie, ale litery zostają całe
 	d.basis = Basis(Vector3.BACK, atan2(xf.basis.y.y, xf.basis.y.x) - PI * 0.5) * Basis(Vector3.RIGHT, PI * 0.5)   # rzut −Y dekala → −Z świata
+	if xf.basis.determinant() < 0.0:                             # znak odbity na ścianie (strzałka w lewo) odbija się też na skale
+		d.basis = d.basis * Basis.from_scale(Vector3(-1.0, 1.0, 1.0))
 	d.position = Vector3(xf.origin.x, xf.origin.y, DECAL_Z)
 	return d
 
@@ -185,54 +403,91 @@ static func relocalize() -> void:
 		if d.size() > 2 and is_instance_valid(d[2]):
 			(d[2] as Decal).texture_albedo = graffiti_tex(String(d[0]))
 
-## Wysokość wnętrza (m od podłogi pasa) w najwyższej kolumnie odcinka x0–x1.
-static func _height(rows: Array, a: Dictionary, crates: Dictionary, x0: float, x1: float) -> float:
+## Wysokość obszaru (m od podłogi) w najwyższej kolumnie odcinka x0–x1; poza obszarem liczy się jego skrajna kolumna.
+static func _height(a: Dictionary, x0: float, x1: float) -> float:
 	var h := 0
 	for c in range(clampi(floori(x0 / T), int(a["c0"]), int(a["c1"])), clampi(floori(x1 / T), int(a["c0"]), int(a["c1"])) + 1):
-		var n := 0
-		while _kind(rows, a, crates, c, int(a["r1"]) - 1 - n) == 0 and n < int(a["r1"]) - int(a["r0"]):
-			n += 1
-		h = maxi(h, n)
+		h = maxi(h, int(a["r1"]) - int((a["tops"] as Dictionary).get(c, a["r1"])))
 	return float(h) * T
 
-## Rodzaj komórki dla mapy pasa: 0 — wnętrze pasa (skała z modułów), 1 — bryła (strop, bok), 2 — ściana tła poza pasem.
+## Rodzaj komórki dla mapy obszaru: 0 — wnętrze (skała z modułów), 1 — bryła (strop, bok), 2 — ściana tła poza obszarem.
 static func _kind(rows: Array, a: Dictionary, crates: Dictionary, c: int, r: int) -> int:
-	if Level3D.is_solid_ch(Level3D._ch(rows, c, r)) and not crates.has(Vector2i(c, r)):
-		return 1
-	return 0 if c >= int(a["c0"]) and c <= int(a["c1"]) and r > int(a["r0"]) and r < int(a["r1"]) else 2
+	if inside(a, c, r):
+		return 0
+	return 1 if Level3D.is_solid_ch(Level3D._ch(rows, c, r)) and not crates.has(Vector2i(c, r)) else 2
 
 ## Odległość (m) punktu p od prostokąta (0 w środku).
 static func _dist(p: Vector2, q: Rect2) -> float:
 	return Vector2(maxf(maxf(q.position.x - p.x, p.x - q.end.x), 0.0), maxf(maxf(q.position.y - p.y, p.y - q.end.y), 0.0)).length()
 
-## Mapa pasa dla shadera wierzchołków (RES tekseli na kafel, wiersze od stropu r0 do podłogi): R — z powierzchni średniej (m, świat),
-## G — siła reliefu, B — ściemnienie przy stropie i bokach.
-static func area_map(rows: Array, a: Dictionary, crates: Dictionary, cut: Array[Rect2]) -> Image:
+## Komórki wszystkich obszarów razem.
+static func all_cells(list: Array) -> Dictionary:
+	var out := {}
+	for a: Dictionary in list:
+		out.merge(a["cells"])
+	return out
+
+## Mapa obszaru dla shadera wierzchołków (RES tekseli na kafel, wiersze od r0 do podłogi): R — z powierzchni średniej (m, świat),
+## G — siła reliefu, B — ściemnienie przy stropie i bokach. `rock` — komórki wszystkich obszarów (`all_cells`): na styku z drugim obszarem
+## nie ma płyt, więc skała szybciej schodzi za sąsiednią i traci relief — inaczej jej stopa wisiała nad niższą podłogą sąsiada jak półka.
+## `paint` — pola napisów (`signs`).
+static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Array, rock: Dictionary, paint: Array[Rect2]) -> Image:
+	var cut := holes(a, niches)
+	var behind := rooms(a, niches)
 	var c0 := int(a["c0"]) - PAD
 	var r0 := int(a["r0"])
+	var r1 := int(a["r1"])
 	var nc := int(a["c1"]) - int(a["c0"]) + 1 + 2 * PAD
-	var nr := int(a["r1"]) - r0
-	var w := nc * RES
-	var px := PackedFloat32Array()
-	px.resize(w * nr * RES * 4)
+	var nr := r1 - r0
+	var zm := Z_OFS + Z_REF
+	var img := Image.create_empty(nc * RES, nr * RES, false, Image.FORMAT_RGBAF)
+	img.fill(Color(Z_WALL, RELIEF_WALL, 1.0))                    # w głębi bryły: tak jak przy jej brzegu
+	var wide := nc + 2
+	var kinds := PackedByteArray()
+	kinds.resize(wide * (nr + 2))
+	for r in nr + 2:
+		for c in wide:
+			kinds[r * wide + c] = _kind(rows, a, crates, c0 + c - 1, r0 + r - 1)
+	var laps := PackedFloat32Array()                             # linie, na których wzór się powtarza (m, układ widoku 3D)
+	var lap := ROWS[-1].y
+	while lap < float(nr) * T:
+		laps.append(lap - float(r1) * T)
+		lap += LAP
 	var step := T / float(RES)
-	var rl := int(a["r1"]) - 1                                   # wędrówka styku tylko na sąsiednią skałę: na cegłę szybu skała nie włazi
-	var wob_l := OPEN_WOB if Level3D.back_rock(int(a["c0"]) - 1, rl) else 0.0
-	var wob_r := OPEN_WOB if Level3D.back_rock(int(a["c1"]) + 1, rl) else 0.0
 	for r in nr:
 		for c in nc:
-			var kind := _kind(rows, a, crates, c0 + c, r0 + r)
+			var kind := kinds[(r + 1) * wide + c + 1]
+			var meet := kind == 2 and rock.has(Vector2i(c0 + c, r0 + r))
+			var wob := OPEN_WOB if kind == 2 and _ragged(c0 + c, r0 + r) else 0.0   # styk wędruje tylko na płaską skałę: na mur skała nie włazi
 			var near: Array[Array] = [[], [], []]                 # prostokąty sąsiadów wg rodzaju (m, układ widoku 3D)
 			for dr in [-1, 0, 1]:
-				if r0 + r + dr >= int(a["r1"]):
-					continue                                        # podłoga: stopa skały i urobek są w modułach
 				for dc in [-1, 0, 1]:
-					var k := _kind(rows, a, crates, c0 + c + dc, r0 + r + dr)
-					if k != kind:
-						near[k].append(Rect2(float(c0 + c + dc) * T, -float(r0 + r + dr + 1) * T, T, T))
+					var k := kinds[(r + 1 + dr) * wide + c + 1 + dc]
+					if k == kind or (k == 1 and r0 + r + dr >= r1):   # podłoga: stopa skały i urobek są w modułach
+						continue
+					near[k].append(Rect2(float(c0 + c + dc) * T, -float(r0 + r + dr + 1) * T, T, T))
+					if k == 2 and _ragged(c0 + c + dc, r0 + r + dr):
+						wob = OPEN_WOB
+			if meet:
+				wob = MEET_WOB
+			var here := Rect2(float(c0 + c) * T, -float(r0 + r + 1) * T, T, T)
+			if kind != 0 and near[0].is_empty():
+				if kind == 2:
+					img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(Z_OPEN - OPEN_DROP - OPEN_DEEP, 0.0 if meet else RELIEF_OPEN, 0.0))
+				continue
+			var edge := not near[1].is_empty() or not near[2].is_empty()
+			for q in cut + behind:
+				edge = edge or q.intersects(here.grow(IN_NICHE))
+			for y in laps:
+				edge = edge or (y > here.position.y - IN_LAP and y < here.end.y + IN_LAP)
+			var read := paint.filter(func(q: Rect2) -> bool: return q.intersects(here.grow(IN_SIGN)))
+			edge = edge or not read.is_empty()
+			if kind == 0 and not edge:                             # większość pola: pełny relief
+				img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(zm, 1.0, 0.0))
+				continue
 			for j in RES:
 				for i in RES:
-					var p := Vector2(float(c0 + c) * T + (float(i) + 0.5) * step, -float(r0 + r) * T - (float(j) + 0.5) * step)
+					var p := Vector2(here.position.x + (float(i) + 0.5) * step, here.end.y - (float(j) + 0.5) * step)
 					var d: Array[float] = [INF, INF, INF]
 					d[kind] = 0.0
 					for k in 3:
@@ -241,27 +496,43 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, cut: Array[
 					var dn := INF
 					for q in cut:
 						dn = minf(dn, _dist(p, q))
+					var dl := INF
+					for y in laps:
+						dl = minf(dl, absf(p.y - y))
 					var s_wall := smoothstep(0.0, IN_WALL, d[1])
 					var s_open := smoothstep(0.0, IN_OPEN, d[2])
-					var s_niche := smoothstep(0.0, IN_NICHE, dn)
-					var s := s_wall * s_open * s_niche
-					var ze := Z_OFS + Z_REF
-					var ge := 1.0
-					var tot := 3.0 - s_wall - s_open - s_niche
+					var z := zm
+					var g := 1.0
+					var tot := 2.0 - s_wall - s_open
 					if tot > 0.0001:
-						var left := p.x < float(int(a["c0"])) * T
-						var wob := (wob_l if left else wob_r) * (0.7 * Level3D._vn1(p.y * 0.8, float(c0)) + 0.3 * Level3D._vn1(p.y * 2.6, float(c0) + 5.0))
-						var zo := Z_OPEN - OPEN_DROP * clampf((d[0] - wob) / OPEN_OUT, 0.0, 1.0)
-						ze = (Z_WALL * (1.0 - s_wall) + zo * (1.0 - s_open) + Z_NICHE * (1.0 - s_niche)) / tot
-						ge = (RELIEF_WALL * (1.0 - s_wall) + RELIEF_OPEN * (1.0 - s_open) + RELIEF_NICHE * (1.0 - s_niche)) / tot
-					var o := ((r * RES + j) * w + c * RES + i) * 4
-					px[o] = lerpf(ze, Z_OFS + Z_REF, s)
-					px[o + 1] = lerpf(ge, 1.0, s)
-					px[o + 2] = 1.0 - smoothstep(0.0, SEAM, d[1])
-					px[o + 3] = 1.0
-	var img := Image.create_from_data(w, nr * RES, false, Image.FORMAT_RGBAF, px.to_byte_array())
+						var at := p.x + p.y                            # wędrówka styku tak samo wzdłuż boku i wzdłuż stropu
+						var out := d[0] - wob * (0.7 * Level3D._vn1(at * 0.8, float(c0)) + 0.3 * Level3D._vn1(at * 2.6, float(c0) + 5.0))
+						var zo := Z_OPEN - OPEN_DROP * clampf(out / OPEN_OUT, 0.0, 1.0) - OPEN_DEEP * clampf(out / OPEN_OUT - 1.0, 0.0, 1.0)
+						var s := s_wall * s_open
+						z = lerpf((Z_WALL * (1.0 - s_wall) + zo * (1.0 - s_open)) / tot, zm, s)
+						g = lerpf((RELIEF_WALL * (1.0 - s_wall) + RELIEF_OPEN * (1.0 - s_open)) / tot, 1.0, s)
+						if meet:
+							g *= 1.0 - clampf(out / OPEN_OUT, 0.0, 1.0)
+					g = minf(g, lerpf(RELIEF_LAP, 1.0, smoothstep(0.0, IN_LAP, dl)))
+					for q: Rect2 in read:
+						g = minf(g, lerpf(RELIEF_SIGN, 1.0, smoothstep(0.0, IN_SIGN, _dist(p, q))))
+					var s_niche := smoothstep(0.0, IN_NICHE, dn)        # na końcu: przy ramie wnęki skała zawsze leży w jej grubości
+					var zn := Z_NICHE
+					var gn := RELIEF_NICHE
+					for q in behind:                                  # a wokół okna przed czołem pokoju
+						var s_room := smoothstep(0.0, IN_NICHE, _dist(p, q))
+						if s_room < 1.0:
+							var s_frame := smoothstep(0.0, ROOM_FRAME, dn)
+							zn = lerpf(Z_NICHE, Z_ROOM, s_frame)
+							gn = lerpf(RELIEF_NICHE, RELIEF_ROOM, s_frame)
+							s_niche = minf(s_niche, s_room)
+					img.set_pixel(c * RES + i, r * RES + j, Color(lerpf(zn, z, s_niche), lerpf(gn, g, s_niche), 1.0 - smoothstep(0.0, SEAM, d[1])))
 	img.convert(Image.FORMAT_RGBAH)                              # 16 bitów filtruje każda karta, 32 bity — nie każda
 	return img
+
+## Czy na ścianę tła poza obszarem skała z modeli może wejść postrzępionym brzegiem: płaska skała i tło strefy kopania; mur zostaje z prostym stykiem.
+static func _ragged(c: int, r: int) -> bool:
+	return Level3D.back_rock(c, r) or in_zone(c, r)
 
 static func module_mesh(key: String) -> Mesh:
 	if not _meshes.has(key):
@@ -365,6 +636,7 @@ static func _material(key: String, area: Texture2D, rect: Vector4) -> ShaderMate
 	m.set_shader_parameter("z_ofs", Z_OFS)
 	m.set_shader_parameter("z_ref", Z_REF)
 	m.set_shader_parameter("tone", TONE)
+	m.set_shader_parameter("tone_var", TONE_VAR)
 	return m
 
 const SHADER := """
@@ -380,8 +652,10 @@ uniform vec4 area_rect;           // lewy i górny brzeg mapy pasa (m), 1 / szer
 uniform float z_ofs = -2.72;
 uniform float z_ref = -0.05;
 uniform vec3 tone = vec3(1.0);    // `Rockskin3D.TONE`
+uniform float tone_var = 0.0;     // `Rockskin3D.TONE_VAR`
 uniform float ao_light = 0.25;
 uniform float seam_k = 0.55;      // jak `ROCK_SHADER`
+varying vec3 v_tone;
 varying vec3 v_def;               // xy — nachylenie dodane przez dociągnięcie do krawędzi, z — siła reliefu
 varying float v_seam;
 
@@ -399,6 +673,8 @@ void vertex() {
 	vec4 ay = area(p + vec2(0.0, D)) - area(p - vec2(0.0, D));
 	v_def = vec3(vec2(ax.r + ax.g * rel, ay.r + ay.g * rel) / (2.0 * D), a.g);
 	v_seam = a.b;
+	float w = 0.6 * sin(0.083 * p.x + 1.9 * sin(0.031 * p.x)) + 0.4 * sin(0.27 * p.x + 0.23 * p.y + 1.3);   // fale ok. 76 i 23 m
+	v_tone = tone * (1.0 + tone_var * w * vec3(1.25, 1.0, 0.7));   // jaśniejsza skała jest też cieplejsza
 	VERTEX.z = a.r - z_ofs + a.g * rel;
 	NORMAL = bent(NORMAL, v_def);
 }
@@ -406,7 +682,7 @@ void vertex() {
 void fragment() {
 	vec3 n = bent(texture(osn_tex, UV).rgb * 2.0 - 1.0, v_def);
 	vec3 o = texture(orm_tex, UV).rgb;
-	ALBEDO = texture(alb_tex, UV).rgb * tone * (1.0 - seam_k * v_seam);
+	ALBEDO = texture(alb_tex, UV).rgb * v_tone * (1.0 - seam_k * v_seam);
 	NORMAL = normalize((VIEW_MATRIX * vec4(mat3(MODEL_MATRIX) * n, 0.0)).xyz);
 	ROUGHNESS = o.g;
 	AO = o.r * (1.0 - 0.7 * v_seam);
