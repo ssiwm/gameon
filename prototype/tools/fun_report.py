@@ -122,6 +122,9 @@ def end_t(a, default=0.0):
 
 
 ENCOUNTER_GAP = 20.0                                      # s: zamachy w ludzi bliżej siebie to jedno spotkanie (STALKER_PLAN.md ST0.3)
+# Odbiór łuku spotkania (STALKER_PLAN.md ST3): klucz `stalker_arc` → (opis, od, do)
+ARC_TARGETS = {"swings_per_awake_min": ("zamachy na minutę czuwania", 1.0, 3.0), "swings_per_encounter_max": ("zamachy w spotkaniu (maks.)", None, 4),
+               "encounter_gap_s_median": ("cisza między spotkaniami (s)", 30.0, None)}
 AWAKE_START = ("awake", "pass_in", "return")               # return: hałas zawrócił go z odejścia (od 1.7.901)
 AWAKE_END = ("withdraw", "asleep", "pass_out", "hold")     # withdraw: od 1.7.901 najpierw odchodzi i już nie poluje, potem zasypia
 
@@ -176,7 +179,8 @@ def miss_cause(e):
 
 def stalker_arc(attempts):
     """Łuk spotkań ze Stalkerem (STALKER_PLAN.md F3, §2 B1–B2): czuwania, zamachy na minutę czuwania, spotkania i przerwy między nimi,
-    wycofania (`withdraw`, od ST2b) i przyczyny pudeł."""
+    wycofania (`withdraw`, od ST2b) z przyczyną — sleep: ucichło, menace: pełna groźba, search: nic nie znalazł, hold: walka z Żyłą —
+    i przyczyny pudeł. Od ST3 także klęknięcia pod ogniem (`cower`; przedtem zatrzymania `stagger`, osobno), szukania i obwąchania ludzi."""
     eps = [ep for a in attempts for ep in stalker_episodes(a)]
     per_ep = [len(ep["swings"]) for ep in eps]
     awake = sum(awake_minutes(a) for a in attempts)
@@ -189,6 +193,8 @@ def stalker_arc(attempts):
         gaps.extend(b[0] - a_[-1] for a_, b in zip(series, series[1:]))
     misses = Counter(miss_cause(e) for e in swings if e.get("what") == "swing_miss")
     hits = [e for e in swings if e.get("what") == "swing_hit"]
+    what = Counter(e.get("what") for a in attempts for e in a["events"] if e.get("ev") == "stalker" and not e.get("bot"))
+    left = Counter(e.get("why", "?") for a in attempts for e in a["events"] if e.get("ev") == "stalker" and e.get("what") == "withdraw")
     return {"episodes": len(eps), "episode_s_median": med([ep["dur"] for ep in eps]),
             "swings_per_episode_median": med(per_ep), "swings_per_episode_mean": round(sum(per_ep) / len(per_ep), 1) if per_ep else None,
             "swings_per_episode_max": max(per_ep) if per_ep else None, "episodes_no_swing": rate(sum(1 for n in per_ep if n == 0), len(per_ep)),
@@ -196,8 +202,20 @@ def stalker_arc(attempts):
             "encounters": len(enc), "encounters_per_attempt": rate(len(enc), len(attempts)),
             "swings_per_encounter_median": med(enc), "swings_per_encounter_max": max(enc) if enc else None,
             "encounter_gap_s_median": med(gaps),
-            "withdrawals": sum(1 for a in attempts for e in a["events"] if e.get("ev") == "stalker" and e.get("what") == "withdraw"),
+            "withdrawals": sum(left.values()), "withdraw_causes": dict(left), "returns": what["return"],
+            "cowers": what["cower"], "staggers": what["stagger"], "searches": what["search"], "sniffs": what["sniff"],
             "miss_causes": dict(misses), "hits_busy": sum(1 for e in hits if e.get("busy")), "hits_with_data": sum(1 for e in hits if "react" in e)}
+
+
+def arc_verdicts(arc):
+    """Odbiór ST3: [(opis, wartość, cel, PASS / FAIL / —)] — „—”, gdy dziennik nie ma tej miary."""
+    out = []
+    for key, (name, lo, hi) in ARC_TARGETS.items():
+        v = arc.get(key)
+        goal = "%s–%s" % (lo, hi) if lo is not None and hi is not None else ("≥ %s" % lo if lo is not None else "≤ %s" % hi)
+        ok = None if v is None else (lo is None or v >= lo) and (hi is None or v <= hi)
+        out.append((name, v, goal, "—" if ok is None else "PASS" if ok else "FAIL"))
+    return out
 
 
 def lure_report(attempts):
@@ -476,9 +494,12 @@ def print_by_map(rows):
                   " zamachy na minutę czuwania %s" % (sa["episodes"], sa["episode_s_median"], sa["swings_per_episode_median"], sa["swings_per_episode_mean"],
                                                       sa["swings_per_episode_max"], pct(sa["episodes_no_swing"]), sa["swings_per_awake_min"]))
             print("                   spotkania %d (%s na próbę), zamachy w spotkaniu mediana %s / maks %s, przerwa między spotkaniami mediana %s s;"
-                  " wycofania %d; pudła wg przyczyny %s; trafienia zajętych %d z %d z danymi"
+                  " pudła wg przyczyny %s; trafienia zajętych %d z %d z danymi"
                   % (sa["encounters"], sa["encounters_per_attempt"], sa["swings_per_encounter_median"], sa["swings_per_encounter_max"],
-                     sa["encounter_gap_s_median"], sa["withdrawals"], sa["miss_causes"], sa["hits_busy"], sa["hits_with_data"]))
+                     sa["encounter_gap_s_median"], sa["miss_causes"], sa["hits_busy"], sa["hits_with_data"]))
+            print("                   wycofania %d %s, zawrócenia %d; klęknięcia pod ogniem %d (zatrzymania sprzed ST3: %d), szukania %d, obwąchania ludzi %d"
+                  % (sa["withdrawals"], sa["withdraw_causes"], sa["returns"], sa["cowers"], sa["staggers"], sa["searches"], sa["sniffs"]))
+            print("                   odbiór ST3: %s" % ";  ".join("%s %s (cel %s) %s" % v for v in arc_verdicts(sa)))
 
 
 def print_gate0(rows):

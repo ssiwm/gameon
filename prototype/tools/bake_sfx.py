@@ -244,6 +244,10 @@ def _stalker_walls() -> None:
         finalize("stalker_leave_%d" % (i + 1), d.filt(d.saturate(d.reverb(x, ir("room"), wet=.15), 1.5), "hp", 40.0, order=2), lufs=-18.0, fade_out_ms=300)
 
 
+STALKER_KNEE = 0.32                                          # s od wejścia w COWER: kolano o ziemię (enemy3d.gd COWER_CUES `land`)
+STALKER_CHOKE = [(0, 1), (STALKER_KNEE - .05, 1), (STALKER_KNEE + .02, .34), (STALKER_KNEE + .06, .34), (.50, .85), (10, .85)]   # uderzenie dławi głos
+
+
 def _stalker_events() -> None:
     """Dźwięki zdarzeń Stalkera (STALKER_PLAN.md ST1.4) — wersja syntetyczna (publiczna); z nagrań: bake_hybrid.stalker()."""
     # Trafienie (Mat.GOO, Vfx.hit): mokre, głuche plaśnięcie w gęstą maź — niskie uderzenie, mlaśnięcie szumu z opadającym pasmem
@@ -258,7 +262,7 @@ def _stalker_events() -> None:
         x = d.saturate(d.reverb(x, ir("close"), wet=.12), 1.7)
         finalize("stalker_hit_%d" % (i + 1), d.filt(x, "hp", 30.0, order=2), lufs=-15.0)
 
-    # Syk po kuli (wejście w STAGGER): ostre wypuszczenie powietrza przez zęby, opadające pasmo i krtaniowy charkot pod spodem — gniew,
+    # Syk pod ogniem (`pressed`, kubełek równowagi w połowie): ostre wypuszczenie powietrza przez zęby, opadające pasmo i krtaniowy charkot pod spodem — gniew,
     # nie ból. Dłuższy i niższy niż syk na światło.
     for i in range(2):
         r = Rng(0xC600 + i * 2777)
@@ -269,6 +273,23 @@ def _stalker_events() -> None:
         fry = vowel(glottal(n, f0, r, jitter=.06, shimmer=.5, breath=.1), "gutt", bw=6.0) * d.env_pts(n, [(0, 0), (.04, 1), (.35, .6), (.82, 0)])
         x = d.saturate(d.mix([(air, 1.0), (fry, .55, .01)], n), 2.2)
         finalize("stalker_hiss_%d" % (i + 1), d.reverb(x, ir("room"), wet=.12), lufs=-15.0, fade_out_ms=120)
+
+    # Na kolanach (wejście w COWER, ST3.5): niski ryk oporu, który urywa uderzenie kolana (STALKER_KNEE), a potem przechodzi w charkot
+    # przez zaciśnięte zęby z wypychanym powietrzem. Nie skowyt: mówi „zatrzymałeś go”, nie „boli go”. Kolano i pazury o ziemię grają osobno
+    # (enemy3d.gd COWER_CUES).
+    for i in range(2):
+        r = Rng(0xCC00 + i * 2393)
+        n = ms(1400)
+        f0 = d.env_pts(n, [(0, 118 - 10 * i), (.07, 172 - 14 * i), (STALKER_KNEE, 118 - 8 * i), (.50, 74), (1.4, 46)])
+        roar = vowel(glottal(n, f0, r, jitter=.05, shimmer=.45, breath=.22), "o", bw=5.0)
+        roar = roar * d.env_pts(n, [(0, 0), (.02, 1), (.24, .95), (STALKER_KNEE, .30), (.44, .16), (.62, 0)])
+        rasp = vowel(glottal(n, f0 * .5, r, jitter=.08, shimmer=.6, breath=.15), "gutt", bw=6.0)
+        rasp = rasp * d.env_pts(n, [(0, 0), (.05, .45), (STALKER_KNEE, .25), (.46, 1), (.80, .75), (1.4, 0)])
+        air = d.sweep(d.colored(n, r, .4), "bp", d.env_pts(n, [(0, 900), (.06, 1500), (STALKER_KNEE, 2300), (.48, 3000), (1.4, 1700)]), 1.5)
+        air = air * d.env_pts(n, [(0, 0), (.03, .30), (.28, .25), (STALKER_KNEE + .02, 1), (.46, .45), (.95, .40), (1.4, 0)])
+        x = d.mix([(_norm_std(roar), .34), (_norm_std(rasp), .24), (_norm_std(air), .13)], n)
+        x = d.saturate(d.filt(x, "hp", 34.0, order=2), 2.4) * d.env_pts(n, STALKER_CHOKE)
+        finalize("stalker_cower_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14), lufs=-13.0, fade_out_ms=160)
 
     # Światło przestawiło mu cel (`lit_seq`): krótki, jasny, ostry wdech przez zęby z kliknięciem i metalicznym połyskiem jak pisk
     # w krzyku — bez charkotu, żeby ślepy test ST1 odróżniał światło od kuli.

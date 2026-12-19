@@ -191,7 +191,9 @@ func _collect(p: Node) -> void:
 	_queue("magdrop", p.weapons != null and int(p.weapons.dropped_mags) > 0, true)
 	_queue("dud", p.weapons != null and int(p.weapons.duds) > 0, true)                       # niewypał WRATH-4 z bliska (1.7.737)          # szybkie przeładowanie upuściło magazynek z nabojami (etap 3c)
 	# chwilowe: gdy sytuacja minie, zanim przyjdzie kolej, podpowiedź przepada
-	_queue("uneasy", NoiseMgr.level >= NoiseMgr.UNEASY_THRESHOLD and not NoiseMgr.hunting() and not NoiseMgr.stalker_hold and mn != null and mn.kind in ["generators", "nests"], false)
+	var beast := p.get_tree().get_first_node_in_group("stalker")
+	var uneasy: float = beast.uneasy_noise() if beast != null else NoiseMgr.UNEASY_THRESHOLD          # po odejściu z pełną groźbą wyżej (ST3.1)
+	_queue("uneasy", NoiseMgr.level >= uneasy and not NoiseMgr.hunting() and not NoiseMgr.stalker_hold and mn != null and mn.kind in ["generators", "nests"], false)
 	var alone := p.get_tree().get_nodes_in_group("players").filter(func(q: Node) -> bool: return not q.is_queued_for_deletion()).size() == 1
 	_queue("downed", bool(p.dead) and not alone, false)
 	_queue("downed_solo", bool(p.dead) and alone, false)             # sam bez bota (NOBOT_PLAN.md D1a): nikt nie podniesie

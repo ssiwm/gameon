@@ -1,7 +1,7 @@
 # STALKER_PLAN — Stalker na poziomie gier AAA
 
-**Stan (2026-12-19): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897), ST2a (1.7.898), ST2c (1.7.899), ST2b (1.7.901);
-ST3–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
+**Stan (2026-12-19): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897), ST2a (1.7.898), ST2c (1.7.899), ST2b (1.7.901),
+ST3 (1.7.903); ST4–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
 na `main` 1.7.895 (`36ec18ba`). Materiał:
 - film studyjny;
 - 11 nagrań z kamery gry na z1_m3;
@@ -279,6 +279,31 @@ trzeba sprawdzić `--funtest` i dzienniki. Dlatego ST2b idzie bezpośrednio prze
 po ST3 druga połowa misji jest za łatwa.
 
 Koszt: średni do dużego (4–5 dni i strojenie).
+
+**Zrobione w 1.7.903 (ST3):**
+- **Groźba** z wartościami z tabeli: dwa pudła (0,15 + 0,35 każde) albo dwa trafienia ją napełniają, więc spotkanie ma najczęściej 2 zamachy,
+  a więcej tylko wtedy, gdy zapowiedzi przerywa Q (przerwana dodaje samo 0,15). Odchodzi po ciosie, klęku i krawędzi, nie w ich trakcie. Odpoczynek 45 s × trudność (EASY 1,35, HARD 0,67)
+  liczy się dopiero, gdy śpi. Próg powrotu to nie samo „≥ 90”: Uwaga musi najpierw spaść poniżej 80. Bez tego wracałby od razu, bo spotkanie
+  kończy się zwykle przy 90–100. Skok alarmu ze scenariusza misji kończy odpoczynek. Na 1.1 (`pass_mode`) groźby nie ma.
+- **Cios do czytania — wybór z analizy, nie z telemetrii.** Sesji z pomiarem ST0.3 jeszcze nie ma, a stary dziennik mówi, że gracz odbiega
+  52 px przy zasięgu 36 px. Dlatego Stalker nie zamierza się na kogoś, kto w swoim tempie i tak wyjdzie poza zasięg z wypadem (`_outruns`,
+  prędkość z ostatnich 0,12 s drogi). Wypad i tolerancja bez zmian. HARD `stalker_lunge` 1,3 → 0,8. Zmierzone okna reakcji stojącego gracza
+  (12 px / 6 px od niego): EASY 0,49 / 0,45 s, NORMAL 0,26 / 0,21 s, HARD 0,21 / 0,16 s (przedtem 0,13 / 0,08 s). Do sprawdzenia w sesjach.
+- **Szukanie:** miejsca losuje ziarno z położenia hałasu i numeru szukania, więc nie zależą od graczy. HUD ma wtedy własny stan „Szuka cię…”.
+  Po szukaniu nie budzi go Uwaga, która już była, tylko nowy hałas.
+- **Obwąchanie** 1,0 s z 24 px, tego samego człowieka najwcześniej po 7 s. W świetle jest też gracz w snopie kolegi. Stąpnięcia −8 dB.
+- **Kubełek równowagi** 30 pkt, wyciek 18/s, z jednego strzału (cały śrut) najwyżej 24, klęk 1,8 s, potem 7 s odporności. Pełny kubełek czeka na
+  koniec ciosu i krawędzi, więc ogień nie zastępuje Q. Narastanie widać: spowolniony (poza 0,65), od połowy kubełka pełna poza i syk, potem klęk.
+  Celny ogień z 45 px napełnia go w 0,27 s (SPREAD-12), 0,45 s (M-83), 0,6 s (P-83, LR-7), 0,8 s (PELLET-8, FALCON-6) i 0,9 s (HKM-9). Limit 20
+  wymagał od PELLET-8 trzech strzałów bez jednej chybionej śruciny; w nagraniu z gry nie wystarczyły cztery. Płomień liczy się podwójnie, bo
+  Stalkera nie podpala — inaczej HKM-9 nie zatrzymałby go wcale. Kusza nie zatrzymuje go nigdy: jest cicha i ma to swoją cenę.
+- Klip `recoil` (zatrzymanie z ST1) zniknął, bo nie ma już takiego stanu. Jest `cower` z lustrem; lewy goleń modelu jest o 3% dłuższy, więc
+  lustro ma poprawkę kanału stopy.
+- **Wagi włosów i głowy (miały być w ST5.2) poprawione teraz**, bo klęk je odsłonił: czaszka miała tylko 70% wagi głowy, a włosy były zszyte z barkami
+  i biodrami. Siatka jest rozcięta między włosami a ciałem, włosy mają 4 człony i dwa przednie pasma. Geometria i UV te same, modelu nie ma
+  nowego. Szczegóły: `art_src/enemies_f4/STALKER_REPAIR.md`. Maski materiału w ST5.1–ST5.2 muszą objąć także `lock_*` i `hair_*_4`.
+- Nowy dźwięk `stalker_cower` ×2 z napisem. Węszenie (`stalker_sniff`) zostaje w ST6.1, głowa za celem w ST4.2, chód czatowania w ST4.3.
+- `fun_report.py --by-map` liczy odbiór: zamachy na minutę czuwania, zamachy w spotkaniu, ciszę między spotkaniami, odejścia z przyczyną.
 
 ### ST4 · Ciało w ciasnym świecie (A4, A5)
 

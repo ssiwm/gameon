@@ -118,8 +118,9 @@ const VOICE := {
 	"wood_hit": [35, 4, 30], "step_water": [30, 6, 25], "shell_ricochet": [30, 3, 40],
 	# głosy gatunków: krzyk alarmu i bossowie jak Stalker; zwykli wrogowie niżej, z odstępem — wataha nie robi ściany dźwięku
 	# zdarzenia Stalkera (STALKER_PLAN.md ST1.4): zapowiedź i cios jak krzyk (sygnał do uniku nie może zginąć w strzelaninie), syki i pisk
-	# wabika wysoko, trafienie w maź z odstępem 160 ms — seria z karabinu najwyżej ok. 6 plaśnięć na sekundę
-	"stalker_windup": [96, 2, 0], "stalker_swipe": [92, 2, 0], "stalker_bait": [88, 1, 0], "stalker_hiss": [86, 1, 300], "stalker_lit": [84, 1, 400],
+	# wabika wysoko, trafienie w maź z odstępem 160 ms — seria z karabinu najwyżej ok. 6 plaśnięć na sekundę; ryk na kolanach (ST3.5) to
+	# nagroda za ogień drużyny, więc tylko pod krzykiem, zapowiedzią i ciosem
+	"stalker_windup": [96, 2, 0], "stalker_cower": [90, 1, 0], "stalker_swipe": [92, 2, 0], "stalker_bait": [88, 1, 0], "stalker_hiss": [86, 1, 300], "stalker_lit": [84, 1, 400],
 	"stalker_hit": [60, 3, 160], "stalker_drag": [45, 2, 200],
 	# krawędzie (ST2.5): dłoń za dłonią co ok. 60 ms to dwa głosy; lądowanie ważniejsze od kroków, bo zdradza, gdzie jest
 	"stalker_climb": [74, 3, 30], "stalker_land": [82, 2, 100],

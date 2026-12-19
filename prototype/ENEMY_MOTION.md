@@ -10,6 +10,7 @@
 | Rzeźnik | cleave | 0,50 / 0,64 |
 | Ślepiec | claw | 0,35 / 0,46 |
 | Stalker | grab | 0,40 / 0,68 |
+| Stalker — na kolanach pod skupionym ogniem | cower, `cower_l` (lustro) | 0,05 / 1,75 |
 | Mimik — chwyt z przebrania / zwykły cios | grab_hold / jab | 0,40 / 0,55; 0,40 / 0,40 |
 | Podsłuchacz | scream | 0,90 / 0,60 |
 | Kapłan | ritual | 0,70 / 0,82 |
@@ -52,6 +53,16 @@ Kamera gry patrzy z boku, więc pięści Wołka w szczycie `smash` stoją wysoko
 
 Przewrót wokół stóp wbijał zgarbionego Wołka głową i rogami ok. 1 m w podłogę. SPEC `death_floor` liczy przy budowie modelu otoczkę skóry (skrajne wierzchołki każdej kości w 26 kierunkach, ok. 400 próbek, ok. 40 ms raz na rodzaj) i w czasie upadku podnosi ciało do najniższego punktu; zapadanie zwłok liczy się od tego podparcia. Od 1.7.381 flagę mają wszystkie dwunożne (Wołek, Rzeźnik, Podsłuchacz, Kapłan, Stalker, Mimik, Ślepiec); otoczka obejmuje każdą siatkę ze skórą (u Mimika ciało i 13 elementów ekwipunku — leży na plecaku). Samo podparcie nie wystarczało: biodra kończą upadek mniej więcej tak wysoko, jak daleko leżą od stopy po stronie upadku, a wspólne ugięcie (krok w tył) zostawiało tylną stopę ok. 0,5 m za biodrami, więc zwłoki padające na plecy leżały oparte na złożonej nodze. Teraz przy upadku na plecy obie stopy idą przed biodra (pośladki ku piętom), przewrót obraca się wokół stopy po stronie upadku (stopa nie ślizga się po ziemi), a stałe podniesienie `0,22·sin` zastąpiła otoczka. Profil `death` może podać `feet` (x stóp), `shift` (biodra), `hands` (rozrzucone ręce: x, wysokość, rozstaw) i `straighten` (nogi prostują się w przewrocie, stopy wyprostowane). Rzeźnik pada na twarz z prostymi nogami i rozrzuconymi rękami — opuszczone pod klatkę dłonie podpierały go jak przy pompce, a domyślny profil (pochylenie 32° + przewrót 84°) stawiał go na głowie. SPEC `death_blade` kładzie tasak (osobna powierzchnia, waga 1 do prawej dłoni): w przewrocie dłoń obraca ostrze szerokością poziomo, czubkiem do ziemi przed nim; wcześniej wisiało ostrzem w dół i podpierało zwłoki na sztorc ok. 1,3 m nad ziemią. Otoczka: Rzeźnik ok. 48 ms, Mimik ok. 42 ms, pozostali 6–23 ms, raz na rodzaj przy budowie modelu. `test_enemy_motion.gd` mierzy najniższy punkt całej skóry po skinningu w upadku i leżeniu rodzajów z tą flagą.
 
+## Klęknięcie Stalkera
+
+Klip `cower` (od 1.7.903, STALKER_PLAN.md ST3.5) trwa tyle co `stalker.gd` `COWER_TIME`: prawe kolano dotyka ziemi po 0,32–0,35 s, pazury dalszej ręki
+po 0,39–0,42 s, bliższa ręka zasłania głowę, a przed końcem wstaje. Strzelec po drugiej stronie włącza lustro `cower_l`. Model nie jest
+symetryczny (lewy goleń o 3% dłuższy), więc lustro ma poprawkę kanału stopy (`MIRROR_FIT` w `enemy_motion.gd`) — bez niej kolano wisiało 0,17 H
+nad ziemią. Odgłosy kolana i pazurów wychodzą z modelu w tych samych chwilach (`enemy3d.gd` `COWER_CUES`), a ryk `stalker_cower` urywa się
+w chwili uderzenia kolana. Klęknięcie zaczyna się tylko na podłożu: z krawędzi i z zapowiedzi serwer czeka na ich koniec.
+
+Włosy i przednie pasma układają się wtedy na ziemi kość po kości (`_drape_hair`, SPEC `drape`), a nie przechodzą przez nią.
+
 ## Testy i narzędzia odbioru
 
 ```text
@@ -63,7 +74,7 @@ python3 prototype/tools/test_enemy_motion_proxy.py
 godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --motion-server
 godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --motion-client --motion-port=19074
 godot --headless --path prototype -- --host --enemytest --autoquit=150
-godot --headless --path prototype -- --host --stalkertest --autoquit=200
+godot --headless --path prototype -- --host --stalkertest --autoquit=300
 godot --path prototype -s tools/shot_enemy_motion.gd -- --dir=/tmp/enemy-film
 godot --path prototype -s tools/bench_enemy_motion.gd -- --count=36 --out=/tmp/enemy-bench.json
 godot --path prototype -s tools/shot_enemies.gd -- --mission=z1_m2 --dir=/tmp/enemy-map --reveal
