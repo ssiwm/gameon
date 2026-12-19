@@ -43,7 +43,7 @@ const PAD := 2                             ## kolumn mapy pasa poza jego końcam
 
 static var force := false                  ## testy headless (`tools/test_rockskin.gd`): skała bez flagi
 static var _meshes := {}                   ## nazwa modułu → Mesh
-static var _cuts := {}                     ## nazwa modułu i otwory → ArrayMesh z wyciętą wnęką (mapa z zawałem buduje poziom dwa razy)
+static var _cuts := {}                     ## nazwa modułu i otwory → ArrayMesh z wyciętą wnęką (powrót na mapę nie wycina jej drugi raz)
 static var _paint := {}                    ## ścieżka napisu → zmniejszona tekstura
 static var _shader: Shader
 

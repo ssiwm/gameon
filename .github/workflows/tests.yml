@@ -279,6 +279,10 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_rockskin.gd 2>&1 | tee rockskin.log
           grep -a "^PASS" rockskin.log
+      - name: Strop, podłoga i przekrój z modeli (test_rockring.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_rockring.gd 2>&1 | tee rockring.log
+          grep -a "^PASS" rockring.log
       - name: Pomosty z natury (test_steps.gd)
         run: |
           godot --headless --path prototype -s tools/test_steps.gd 2>&1 | tee steps.log

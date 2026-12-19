@@ -1,4 +1,6 @@
-"""Skała ścian podziemi (`--rockskin`), krok 1: geometria pasa powtarzalnego w poziomie (PERIOD = 32,04 m × 12,2 m). Krok 2: `rock_bake.py`.
+"""Skała podziemi (`--rockskin`), krok 1: geometria pasa powtarzalnego w poziomie (PERIOD = 32,04 m). Krok 2: `rock_bake.py`.
+Rodzaje (`--kind`): ściana tła (12,2 m wysokości) oraz pasy obrzeża wnętrza: strop i boki (`roof`), podłoga (`floor`) i to samo z betonu
+(`croof`, `cfloor`).
 
 Powierzchnia powstaje jak przy strzelaniu i obrywce: koperta wyrobiska + kolejne skale odprysków (1,9 m → 19 cm). Każdy odprysk to wycięty
 wypukły wielościan: płaszczyzna przełomu (część wzdłuż jednego z trzech systemów spękań, reszta świeży przełom pod losowym kątem), 4–6 ścianek
@@ -9,8 +11,13 @@ lista operacji trafia do npz, żeby wypiek liczył dokładne pole w każdym teks
 Okres: liczymy [−XM, PERIOD + XM]; operacje stawiamy tylko w [0, PERIOD), a te przy brzegu dostają kopię przesuniętą o ±PERIOD (`push`).
 Marginesy na koniec są przepisane z obrazu okresowego, więc lewy brzeg modułu 0 pasuje do prawego brzegu ostatniego.
 
-Oś z modelu: 0 = tył skały, +z ku kamerze; gra stawia model na `Rockskin3D.Z_OFS`. y = 0 to wierzch podłogi.
-Użycie: python rock_gen.py <katalog roboczy> [--seed 101] [--tris 190000]   (ok. 1,5 min, 8 GB RAM; wynik: strip.npz)
+Oś z modelu ściany: 0 = tył skały, +z ku kamerze; gra stawia model na `Rockskin3D.Z_OFS`. y = 0 to wierzch podłogi.
+
+Pas obrzeża: x wzdłuż obrysu, y = 0 na linii kafla (strop: skała nad nią, podłoga: pod nią), z jak w grze, przekrój na ZF = 1,1 m. Skała tylko
+się cofa: nic nie wychodzi w otwór ani przed przekrój. Na krawędzi przekroju (warga) dochodzą odpryski ukośne do obu powierzchni; szum
+wzdłuż krawędzi zostawia między nimi bloki sięgające linii kafla. Podłoga jest płytka (głębokości: `rock_lib._prof`), a w zagłębieniach leży
+miał z kamieniami. Płaszczyzna przekroju zostaje idealnie równa: ten kawałek siatki dostaje w grze materiał sąsiednich kafli.
+Użycie: python rock_gen.py <katalog roboczy> [--kind wall] [--seed 101] [--tris 190000]   (ściana: ok. 1,5 min, 8 GB RAM; wynik: strip.npz)
 """
 import argparse
 import math
@@ -27,12 +34,25 @@ import fast_simplification
 
 import rock_lib as R
 
-V = 0.03                                           # woksel (m)
+ap = argparse.ArgumentParser()
+ap.add_argument("work")
+ap.add_argument("--kind", choices=list(R.KIND), default="wall")
+ap.add_argument("--seed", type=int, default=0)
+ap.add_argument("--tris", type=int, default=0)
+ap.add_argument("--relief", type=float, default=0.0)
+ap.add_argument("--fiss", type=float, default=5.0)     # szczelin na 180 m² ściany
+ap.add_argument("--cracks", type=float, default=90.0)  # rys (tylko tekstura) na 180 m²
+A = ap.parse_args()
+RING = A.kind != "wall"                            # pas obrzeża
+ROOF = A.kind in ("roof", "croof")
+CONC = A.kind in ("croof", "cfloor")
+SG = -1.0 if ROOF else 1.0                         # zwrot osi y na zewnątrz skały (strop: w dół)
+V = 0.03 if not RING else (0.02 if ROOF else 0.015)   # woksel (m); podłoga jest płytka, więc gęściej
 NPER = int(round(R.PERIOD / V))                    # wokseli na okres
-MG = 74                                            # margines po obu stronach okresu (wokseli)
+MG = int(round(2.22 / V))                          # margines po obu stronach okresu (wokseli)
 XM = MG * V
-Y0, Y1 = -0.36, 12.24
-Z0, Z1 = -1.20, 1.71
+Y0, Y1 = (-0.36, 12.24) if not RING else ((-0.10, 0.94) if ROOF else (-0.345, 0.09))
+Z0, Z1 = (-1.20, 1.71) if not RING else (-2.90, 1.26)
 ZFRONT = 0.92                                      # urobek nie dalej ku kamerze (m, układ modelu): na podłodze gry to z = −1,8
 OCT = (1.9, 1.05, 0.6, 0.34, 0.19)                 # skale odprysków (m)
 DENS = (1.0, 1.15, 1.05, 0.75, 0.5)                # odprysków na s² powierzchni
@@ -46,20 +66,29 @@ OPEN = 0.04                                        # promień otwarcia morfologi
 FABRIC = 0.75                                      # jaka część odprysków ciągnie się wzdłuż łupliwości
 FLAT = 0.8                                         # gęstość dodatkowych odprysków na zbyt płaskich miejscach
 
-ap = argparse.ArgumentParser()
-ap.add_argument("work")
-ap.add_argument("--seed", type=int, default=101)
-ap.add_argument("--tris", type=int, default=190000)
-ap.add_argument("--relief", type=float, default=0.65)
-ap.add_argument("--fiss", type=float, default=5.0)     # szczelin na 180 m² ściany
-ap.add_argument("--cracks", type=float, default=90.0)  # rys (tylko tekstura) na 180 m²
-A = ap.parse_args()
+# pasy obrzeża: mniejsze skale i płaskie łuszczyny (głębokość od 4% szerokości), na największych prawie bez przechyłu — strop pęka warstwami
+AMIN = 0.12                                        # najmniejszy zapas głębokości, przy którym odprysk ma sens (część s)
+if RING:
+    OCT, AMIN = ((1.5, 0.85, 0.48, 0.27, 0.15) if ROOF else (0.9, 0.5, 0.3, 0.17, 0.10)), 0.04
+    TILT = (7, 12, 24, 38, 48)
+    OPEN = max(0.5 * OPEN, 1.5 * V)
+# krawędź przekroju (warga)
+EDGE = {"roof": 0.44, "floor": 0.10, "croof": 0.27, "cfloor": 0.09}.get(A.kind, 0.0)   # głębokość po skosie (m)
+EDGE_N = (1.6, 2.0, 2.2, 2.2, 2.0)                 # prób na odcinek krawędzi długości s
+EDGE_Z = (0.30, 0.80) if ROOF else (0.45, 0.90)    # od tyłu odprysk wargi zamyka spękanie w tym pasie z: nad postaciami strop zostaje cały
+REACH = 0.60 if ROOF else 0.12                     # do tylu m od linii kafla odłupany jest przekrój
+FACE = 0.32 if ROOF else 0.12                      # największe wcięcie w przekrój (m)
+DK = (0.5, 0.72, 0.86, 0.95, 1.0)                  # część największej głębokości po każdej skali
+DEEPEST = 0.80 if ROOF else 0.26                   # najgłębszy wyłom w przekroju (m): gra wycina z kafli `Rockring3D.CUT` = 0,82 i 0,27 m
+
 t0 = time.time()
-S, RELIEF = A.seed, A.relief
+S = A.seed or {"wall": 101, "roof": 211, "floor": 307, "croof": 401, "cfloor": 503}[A.kind]
+RELIEF = A.relief or (1.0 if RING else 0.65)
+TRIS = A.tris or {"wall": 190000, "roof": 40000, "floor": 36000, "croof": 24000, "cfloor": 20000}[A.kind]
 DMAX = tuple(v * RELIEF for v in DMAX)
-AREA = R.PERIOD * Y1                               # pole ściany w rzucie (m²)
+AREA = R.PERIOD * (Y1 if not RING else 4.6)        # pole w rzucie (m²)
 rng = np.random.default_rng(S)
-CFG = {"seed": S, "relief": RELIEF}
+CFG = {"seed": S, "relief": RELIEF, "kind": A.kind}
 xs = ((np.arange(NPER + 2 * MG + 1) - MG) * V).astype(np.float32)
 ys = (Y0 + np.arange(int(round((Y1 - Y0) / V)) + 1) * V).astype(np.float32)
 zs = (Z0 + np.arange(int(round((Z1 - Z0) / V)) + 1) * V).astype(np.float32)
@@ -212,7 +241,7 @@ def apply_grid(ids):
     return n
 
 
-def make_chip(q, N, s, tilt, pj, grid=True, depth=(0.06, 0.28), lat=(0.28, 0.56), lim=None, floor=(0.03, 0.14)):
+def make_chip(q, N, s, tilt, pj, grid=True, depth=(0.06, 0.28), lat=(0.28, 0.56), lim=None, floor=(0.03, 0.14), walls=()):
     Jl = joints_at(q)
     if rng.random() < pj:
         w = np.abs(Jl @ N) ** 2 + 0.12
@@ -229,7 +258,7 @@ def make_chip(q, N, s, tilt, pj, grid=True, depth=(0.06, 0.28), lat=(0.28, 0.56)
     h = s * rng.uniform(*depth)
     if lim is not None:                                # lim = (normalna koperty, pozostały zapas głębokości)
         Nb, allow = lim
-        if allow < 0.12 * s:
+        if allow < AMIN * s:
             return []
         h = min(h, 0.8 * allow / max(float(Nb @ N), 0.3))
     c = q - h * N
@@ -279,6 +308,8 @@ def make_chip(q, N, s, tilt, pj, grid=True, depth=(0.06, 0.28), lat=(0.28, 0.56)
     if lim is not None:                                # limit głębokości pod kopertą, płaszczyzna lekko przechylona
         Nj = jitter(Nb, 7.0)
         planes.append((-Nj, max(0.02 * s, allow * rng.uniform(0.75, 1.0) + float(Nj @ (c - q))), R.L_FRESH))
+    for nw, pw in walls:                               # dodatkowe ścianki przez zadany punkt
+        planes.append((nw, float(nw @ (pw - c)), R.L_JOINT))
     planes.append((N, tp + h, R.L_FRESH))              # góra: ogranicza obszar (powietrze)
     if s > 0.35:
         bb = bbox(c, planes, 0.03 + 0.04 * s, 0.02 * s * n + 0.01 * s * N)
@@ -318,7 +349,7 @@ def fib(n):
     return np.stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)], 1).astype(np.float32)
 
 
-def make_stone(c, s, flat=0.4):
+def make_stone(c, s, flat=0.4, grid=True):
     Q, _ = np.linalg.qr(rng.normal(size=(3, 3)))
     a = R.nrm(np.array([0.0, 1.0, 0.0]) + 0.35 * rng.normal(size=3))
     planes = []
@@ -326,7 +357,7 @@ def make_stone(c, s, flat=0.4):
         u = jitter(u, 12.0)
         planes.append((u, 0.5 * s * rng.uniform(0.72, 1.0) * (1 - flat * float(u @ a) ** 2), R.L_RUB))
     bb = (c - 0.95 * s, c + 0.95 * s) if s < 0.06 else bbox(c, planes, 0.02 + 0.3 * s, np.zeros(3))
-    return [] if bb is None else push(R.ADD, c, planes, bb[0], bb[1], prm=(s, 0.0, 0.0, 0.0))
+    return [] if bb is None else push(R.ADD, c, planes, bb[0], bb[1], grid, prm=(s, 0.0, 0.0, 0.0))
 
 
 def make_fissure(q, N):
@@ -334,12 +365,31 @@ def make_fissure(q, N):
     w = (1.0 - np.abs(Jl @ N) ** 2 + 0.05) * np.array([0.6, 1.0, 1.0])
     J = jitter(Jl[rng.choice(3, p=w / w.sum())], 4.0)
     Rd, w0, dep = rng.uniform(0.8, 2.6), rng.uniform(0.05, 0.085), rng.uniform(0.12, 0.3)
+    if RING and not ROOF:                              # płytka podłoga: wąska i płytka rysa
+        w0, dep = 0.6 * w0, 0.28 * dep
     ext = np.minimum(Rd * np.sqrt(np.clip(1 - J ** 2, 0, 1)) + w0 + 0.04 + 2 * V, 0.95 * XM)
-    return push(R.FISS, q, [(J, 0.0, R.L_FISS)], q - ext, q + ext, prm=(w0, dep, Rd, float(S * 7 + len(ops))))
+    return push(R.FISS, q, [(J, 0.0, R.L_FISS)], q - ext, q + ext, prm=(w0, -dep if RING else dep, Rd, float(S * 7 + len(ops))))
 
 
 def skip(q):
+    if RING:
+        return q[2] < Z0 + 0.15 or abs(q[1]) > REACH + 0.05
     return q[1] < -0.2 or q[1] > Y1 - 0.12
+
+
+def ss(a, b, x):
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def allowed(k, q, gb, bv, extra):
+    """Ile jeszcze można odłupać w punkcie q (m): ściana liczy od koperty, pas obrzeża od linii kafla albo od płaszczyzny przekroju."""
+    if not RING:
+        return DMAX[k] + extra + float(bv)
+    if gb[2] > 0.9:
+        return DK[k] * FACE * (1.0 - ss(0.1, REACH, abs(float(q[1])))) + R.ZF_LOOSE + float(bv)
+    lim, step = R.depth_max(q, S, A.kind)
+    return DK[k] * lim + extra + step + SG * float(q[1])
 
 
 def mark_wet(q, r, val, inside):
@@ -366,16 +416,48 @@ def place(P, Nn, k, s, padd=None, extra=0.0):
             continue
         if samp(d, q[None])[0] > 0.25 * s:             # powierzchnia już wycięta przez wcześniejszy odprysk tej skali
             continue
-        if k > 0 and samp(d, (q + 0.6 * s * N)[None])[0] < 0.33 * s:   # dno zagłębienia: bez kolejnych odprysków (inaczej studnie)
+        off = min(0.6 * s, 0.08) if RING else 0.6 * s   # powietrze pod stropem i nad podłogą ma w siatce tylko 9–10 cm
+        if k > 0 and samp(d, (q + off * N)[None])[0] < (0.55 * off if RING else 0.33 * s):   # dno zagłębienia: bez kolejnych odprysków (inaczej studnie)
             continue
         if rng.random() < (PADD[k] if padd is None else padd):
             ids = make_knob(Pw[i], N, s)
             nkn += len(ids) > 0
         else:
-            ids = make_chip(Pw[i], N, s, TILT[k], PJ[k], depth=DEP[k], lim=(gb[i], DMAX[k] + extra + float(bv[i])))
+            ids = make_chip(Pw[i], N, s, TILT[k], PJ[k], depth=DEP[k], lim=(gb[i], allowed(k, Pw[i], gb[i], bv[i], extra)))
             nch += len(ids) > 0
         apply_grid(ids)
     return nch, nkn
+
+
+def edge_pass(k, s):
+    """Warga przekroju: odpryski na krawędzi, ukośne do obu powierzchni. Szum wzdłuż krawędzi daje na przemian wyłomy i prawie całe bloki."""
+    D = R.nrm(np.array([0.0, SG, 1.0], np.float32))
+    n = int(round(EDGE_N[k] * R.PERIOD / s * (0.55 if CONC else 1.0)))
+    P = np.stack([rng.uniform(0, R.PERIOD, n), np.zeros(n), np.full(n, R.ZF + R.ZF_LOOSE)], 1).astype(np.float32)
+    amp = np.clip(0.5 + 1.7 * R.fbm(P, 2.1 if ROOF else 1.3, S + 61, 2), 0.0, 1.0) ** (1.0 if A.kind == "roof" else 1.6)
+    amp = 0.10 + 1.05 * amp if A.kind == "roof" else 1.1 * amp
+    t = np.zeros(n, np.float32)
+    for _ in range(40):                                # od krawędzi w głąb do powierzchni po wcześniejszych odpryskach
+        v = np.maximum(samp(d, P - t[:, None] * D), 0.0)
+        t += v
+    P = P - t[:, None] * D
+    G = gnormal(P, max(1.5 * V, s / 3.0))
+    Pw = R.warp(P, CFG)
+    made = 0
+    for i in range(n):
+        allow = DK[k] * EDGE * float(amp[i]) + R.ZF_LOOSE + ((0.3 if ROOF else 0.06) * s if k >= 2 else 0.0) - float(t[i])
+        if allow <= 0.0:
+            continue
+        N = jitter(R.nrm(0.55 * D + 0.45 * G[i]), 12.0)
+        wall = jitter(np.array([0.0, 0.0, -1.0], np.float32), 14.0).astype(np.float32)
+        pw = np.array([Pw[i, 0], 0.0, rng.uniform(*EDGE_Z)], np.float32)
+        if float(wall @ (pw - Pw[i])) < 0.04:          # ścianka wypadła przed punktem odprysku
+            continue
+        ids = make_chip(Pw[i], N.astype(np.float32), s, TILT[k] + 12, PJ[k], depth=(0.10, 0.36), lat=(0.26, 0.58), lim=(D, allow), floor=(0.02, 0.10),
+                        walls=((wall, pw),))
+        apply_grid(ids)
+        made += len(ids) > 0
+    return made
 
 
 def flat_points(s, dens):
@@ -389,26 +471,67 @@ def flat_points(s, dens):
     return P, Nn, area
 
 
+def core(under):
+    """Rdzeń: skała głębiej niż `under` m pod kopertą (w pasie obrzeża: pod `rock_lib._core_dep`) wraca."""
+    k = ops.add(R.CORE, (0.0, 0.0, 0.0), [(np.array([0.0, 1.0, 0.0], np.float32), 0.0, R.L_FRESH)], (-1e3,) * 3, (1e3,) * 3,
+                True, prm=(float(R.KIND[A.kind]), under, RELIEF, float(S)))
+    return apply_grid([k])
+
+
+def break_straight():
+    """Krawędź przekroju prosta na odcinku ok. pół metra (dno jednego odprysku) wygląda jak ucięta nożem: drobne odpryski ją łamią."""
+    kz = int(round((R.ZF - zs[0]) / V)) - 1
+    rock = d[:, :, kz] < 0
+    jj = np.argmax(rock, 1) if ROOF else ny - 1 - np.argmax(rock[:, ::-1], 1)   # pierwsza skała od strony otworu
+    prof = ndimage.median_filter(ys[jj], 3, mode="nearest")
+    h = int(round(0.13 / V))                           # odchyłka od cięciwy w trzech punktach odcinka 52 cm
+    p = [np.roll(prof, -h * k) for k in (-2, -1, 0, 1, 2)]
+    dev = np.max([np.abs(p[k] - (p[0] + (p[4] - p[0]) * 0.25 * k)) for k in (1, 2, 3)], axis=0)
+    ok = np.flatnonzero((dev < 0.013) & (xs >= 0.0) & (xs < R.PERIOD))
+    D, taken, made = R.nrm(np.array([0.0, SG, 1.0], np.float32)), [], 0
+    for i in rng.permutation(ok):
+        x = float(xs[i])
+        if any(abs(x - t) < 0.17 for t in taken):
+            continue
+        taken.append(x)
+        dep = -SG * float(prof[i])
+        s = min(rng.uniform(0.13, 0.27), (DEEPEST - dep) / 0.6)   # odprysk sięga w głąb najwyżej o 0,6 swojej szerokości
+        if s < 0.07:
+            continue
+        allow = 0.42 * s
+        q = np.array([[x, float(prof[i]), R.ZF - 0.02]], np.float32)
+        N = jitter(R.nrm(0.7 * D + 0.3 * gnormal(q, 2.0 * V)[0]), 16.0)
+        ids = make_chip(R.warp(q, CFG)[0], N.astype(np.float32), s, 40.0, 0.35, depth=(0.12, 0.34), lat=(0.26, 0.55), lim=(D, allow), floor=(0.02, 0.10))
+        apply_grid(ids)
+        made += len(ids) > 0
+    return len(ok) / NPER, made
+
+
 # ---------- odpryski i bloki: skale od największej ----------
 for k, s in enumerate(OCT):
+    ne = edge_pass(k, s) if RING else 0                # pas obrzeża: najpierw warga, potem reszta
     fi = band()
     area = len(fi) * V * V
     wgt = None
     if k >= 3:
         lap = (ndimage.laplace(ndimage.gaussian_filter(d, 1.2)) / (V * V)).astype(np.float32)
-        wgt = (np.clip(lap.ravel()[fi] * s * 0.5, 0, 2.0) + 0.25).astype(np.float64)
+        wgt = (np.clip(lap.ravel()[fi] * s * 0.5, 0, 2.0) + (0.25 if not CONC else 0.004)).astype(np.float64)   # beton: drobne tylko przy wyłomach
         del lap
-    P, Nn = surface_points(DENS[k] * area / (s * s), max(1.5 * V, s / 2.5), w=wgt, fi=fi)
-    nch, nkn = place(P, Nn, k, s)
-    log(f"skala {s:.2f} m: odprysków {nch}, bloków {nkn} (powierzchnia ~{area:.0f} m²)")
-    if k in (2, 3):
+    if RING:                                           # bez bloków: nie mogą wystawać w otwór
+        dk = 0.05 * k if CONC else (1.0 if ROOF else (0.5, 0.4, 0.3, 0.45, 0.6)[k])   # podłoga: zostają płaty litej skały z uskokami
+        P, Nn = surface_points(DENS[k] * area / (s * s) * dk, max(1.5 * V, s / 2.5), w=wgt, fi=fi)
+        nch, _ = place(P, Nn, k, s, padd=0.0)
+        log(f"skala {s:.2f} m: odprysków {nch}, na wardze {ne} (powierzchnia ~{area:.0f} m²)")
+    else:
+        P, Nn = surface_points(DENS[k] * area / (s * s), max(1.5 * V, s / 2.5), w=wgt, fi=fi)
+        nch, nkn = place(P, Nn, k, s)
+        log(f"skala {s:.2f} m: odprysków {nch}, bloków {nkn} (powierzchnia ~{area:.0f} m²)")
+    if k in (2, 3) and not (RING and not ROOF) and not CONC:
         P, Nn, fa = flat_points(s, FLAT)
-        nch, nkn = place(P, Nn, k, s, padd=0.12 if k == 2 else 0.0, extra=0.15 * RELIEF)
+        nch, nkn = place(P, Nn, k, s, padd=0.12 if k == 2 and not RING else 0.0, extra=0.06 * s if RING else 0.15 * RELIEF)
         log(f"   płaskie miejsca (~{fa:.0f} m²): odprysków {nch}, bloków {nkn}")
     if k == 2:                                         # rdzeń: potem jeszcze dwie skale drobnych odprysków łamią jego gładkość
-        kid = ops.add(R.CORE, (0.0, 0.0, 0.0), [(np.array([0.0, 1.0, 0.0], np.float32), 0.0, R.L_FRESH)], (-1e3,) * 3, (1e3,) * 3,
-                      True, prm=(0.0, 0.75 * RELIEF, RELIEF, float(S)))
-        log(f"rdzeń {0.75 * RELIEF:.2f} m pod kopertą: {apply_grid([kid])} wokseli")
+        log(f"rdzeń: {core(0.0 if RING else 0.75 * RELIEF)} wokseli")
         nf = int(round(A.fiss * AREA / 180.0))
         P, Nn = surface_points(nf * 3, 0.1)
         made = 0
@@ -430,6 +553,13 @@ for k, s in enumerate(OCT):
                     return (np.abs(dist) < w0 + 0.05 + 2 * V) & (X * X + Y * Y + Z * Z - dist * dist < rw * rw)
                 mark_wet(c, rw, 1.0, near)
         log(f"szczeliny: {made}")
+
+if RING:
+    for _ in range(2):
+        part, made = break_straight()
+        log(f"prosta krawędź przekroju: {part * 100:.0f}% długości, dodatkowych odprysków {made}")
+    # drobne odpryski schodziły miejscami głębiej, niż gra wycina z kafla — na dnie wyłomu widać by było jego równą krawędź
+    log(f"drugi rdzeń: {core(DEEPEST - R.core_max(A.kind))} wokseli")
 
 # ---------- otwarcie morfologiczne: cienkie płatki i igły odpadają ----------
 rock = d < 0
@@ -466,12 +596,32 @@ if nl > 1:
     del main
 del lab
 
+# ---------- podłoga: miał w zagłębieniach i kamienie (wierzch nie wyżej niż linia kafla) ----------
+MUCK = -1
+if A.kind == "floor":
+    ids = [ops.add(R.FILL, (0.0, 0.0, 0.0), [(np.array([0.0, 1.0, 0.0], np.float32), 0.0, R.L_MUCK)], (-1e3,) * 3, (1e3,) * 3, True,
+                   prm=(0.0, 0.0, 0.0, float(S)))]
+    MUCK = ids[0]
+    log(f"miał: {apply_grid(ids) / (nx * nz) * 100:.0f}% pola podłogi")
+    ns = 0
+    for _ in range(int(round(26 * R.PERIOD))):
+        sz = 0.06 * (0.24 / 0.06) ** (rng.random() ** 1.6)
+        z = rng.uniform(-2.5, 0.8)
+        if abs(z) < 0.5 and rng.random() < 0.65:      # w pasie chodzenia wydeptane
+            continue
+        q = np.array([[rng.uniform(0.0, R.PERIOD), 0.0, z]], np.float32)
+        y = -float(samp(d, q)[0])                       # głębokość powierzchni pod punktem (skała albo miał)
+        ids = make_stone(np.array([q[0, 0], min(y + 0.08 * sz, -0.42 * sz - 0.004), z], np.float32), sz, flat=0.55)
+        apply_grid(ids)
+        ns += len(ids) > 0
+    log(f"kamienie: {ns}")
+
 # ---------- urobek przy ociosie ----------
 nr = 0
-jy = int(round((0.06 - Y0) / V))
+jy = int(round((0.06 - Y0) / V)) if not RING else 0
 rows = d[:, jy, :] < 0
 zf = zs[np.where(rows.any(1), nz - 1 - np.argmax(rows[:, ::-1], 1), 0)]
-for _ in range(int(round(420 * R.PERIOD / 30.0))):
+for _ in range(0 if RING else int(round(420 * R.PERIOD / 30.0))):
     s = 0.035 * (0.5 / 0.035) ** (rng.random() ** 1.8)
     x = rng.uniform(0.0, R.PERIOD)
     zw = float(zf[int(round((x - X0) / V))])
@@ -487,6 +637,9 @@ fi = band()
 lap = (ndimage.laplace(ndimage.gaussian_filter(d, 1.0)) / (V * V)).astype(np.float32)
 cv = lap.ravel()[fi]
 del lap
+if MUCK >= 0:                                          # na miale zamiast odprysków drobne kamyki
+    on = OWN.ravel()[fi] == MUCK
+    fmuck, fi, cv = fi[on], fi[~on], cv[~on]
 nmic = 0
 MIC0 = len(ops)
 for k, s in enumerate(MICRO):
@@ -497,6 +650,12 @@ for k, s in enumerate(MICRO):
         if not skip(P[i]):
             nmic += len(make_chip(Pw[i], Nn[i], s, 35.0, 0.3, grid=False, depth=(0.03, 0.11), lat=(0.35, 0.65), floor=(0.01, 0.05))) > 0
 log(f"mikroodpryski: {nmic}")
+if MUCK >= 0:
+    P, _ = surface_points(150 * len(fmuck) * V * V, 0.03, fi=fmuck)
+    for q in R.warp(P, CFG):
+        sz = rng.uniform(0.022, 0.065)
+        make_stone(np.array([q[0], min(q[1] + 0.05 * sz, -0.35 * sz), q[2]], np.float32), sz, flat=0.45, grid=False)
+    log(f"kamyki w teksturze: {len(P)}")
 
 # ---------- rysy (tylko tekstura) ----------
 nc = int(round(A.cracks * AREA / 180.0))
@@ -515,12 +674,17 @@ for q, N in zip(P, Nn):
     CRW.append(rng.uniform(0.6, 1.0))
 
 # ---------- woda: sączenia ----------
-P, Nn = surface_points(int(round(14 * AREA / 180.0)), 0.1)
+P, Nn = surface_points(0 if RING and not ROOF else int(round(14 * AREA / 180.0)), 0.1)   # mokre miejsca podłogi daje wypiek
 for q in P:
     r = rng.uniform(0.05, 0.16)
     mark_wet(q, r, 0.8, lambda X, Y, Z: X * X + Y * Y + Z * Z < r * r)
 sync(d)
 sync(WET)
+if RING:                                               # równe cięcia: płaszczyzna przekroju, a w betonie także lico płyty
+    eps = 0.02 * V                                     # zero dokładnie w węźle siatki dawało zdegenerowane trójkąty
+    np.maximum(d, (zs - R.ZF - eps)[None, None, :], out=d)
+    if CONC:
+        np.maximum(d, (SG * ys - eps)[None, :, None], out=d)
 PK = ops.pack()
 log(f"tył siatki przebity przez odpryski: {np.mean(d[:, :, 0] > 0) * 100:.3f}%; operacji {len(ops)} (na siatce {int(PK['G'].sum())}), "
     f"nieudane obwiednie {STAT['bbox_fail']}")
@@ -553,11 +717,24 @@ verts, faces = compact(verts, faces[keep[faces].all(1)])
 if outward(verts, faces) < 0.5:
     faces = faces[:, [0, 2, 1]]
 log(f"marching cubes: {len(faces)} trójkątów")
-pv, pf = fast_simplification.simplify(verts, faces.astype(np.int32), target_reduction=max(0.0, 1.0 - A.tris / len(faces)))
+pv, pf = fast_simplification.simplify(verts, faces.astype(np.int32), target_reduction=max(0.0, 1.0 - TRIS / len(faces)))
 pv, pf = pv.astype(np.float32), pf.astype(np.int64)
+if RING:                                               # płaszczyzny cięcia co do joty; nic nie wystaje w otwór ani przed przekrój
+    near = np.abs(pv[:, 2] - R.ZF) < 0.25 * V
+    pv[near, 2] = R.ZF
+    pv[:, 2] = np.minimum(pv[:, 2], R.ZF)
+    if CONC:
+        pv[np.abs(pv[:, 1]) < 0.25 * V, 1] = 0.0
+    log(f"wystaje w otwór: {np.mean(SG * pv[:, 1] > 0) * 100:.1f}% wierzchołków, najwięcej {max((SG * pv[:, 1]).max(), 0) * 100:.1f} cm (dociśnięte)")
+    pv[:, 1] = SG * np.minimum(SG * pv[:, 1], 0.0)
+    on = pv[:, 2] >= R.ZF - 1e-6                       # pojedyncze wierzchołki brzegu, które decymacja przeciągnęła w głąb płaszczyzny przekroju
+    rim = np.zeros(len(pv), bool)
+    rim[pf[~on[pf].all(1)]] = True
+    deep = rim & on & (-SG * pv[:, 1] > DEEPEST)
+    pv[deep, 1] = -SG * DEEPEST
 share = outward(pv, pf)
 log(f"decymacja: {len(pf)} trójkątów, {share * 100:.1f}% zwróconych na zewnątrz")
-if share < 0.9:
+if share < (0.9 if not RING else 0.8):                # pas obrzeża ma rzadszą siatkę, więc drobne fałdy częściej mijają pole o 2 cm
     sys.exit("siatka zwrócona do środka skały: wypiek wyszedłby czarny")
 fn = np.cross(pv[pf[:, 1]] - pv[pf[:, 0]], pv[pf[:, 2]] - pv[pf[:, 0]])   # długość = podwojone pole: waga większych trójkątów
 vn = np.zeros((len(pv), 3))
@@ -566,13 +743,19 @@ for c in range(3):
 vn = R.nrm(vn).astype(np.float32)
 os.makedirs(A.work, exist_ok=True)
 out = os.path.join(A.work, "strip.npz")
-np.savez(out, d=d, wet=WET, org=np.array([X0, Y0, Z0, V], np.float64), seed=np.int64(S), relief=np.float64(RELIEF), J0=J0,
+np.savez(out, kind=np.array(A.kind), d=d, wet=WET, org=np.array([X0, Y0, Z0, V], np.float64), seed=np.int64(S), relief=np.float64(RELIEF), J0=J0,
          mic=np.array([MIC0, len(ops)]), verts=pv, faces=pf, normals=vn, CRC=np.array(CRC, np.float32), CRN=np.array(CRN, np.float32),
          CRR=np.array(CRR, np.float32), CRW=np.array(CRW, np.float32), **{"op_" + k: v for k, v in PK.items()})
 i0, i1 = MG, MG + NPER
 solid = d[i0:i1] < 0
 front = zs[np.where(solid.any(2), nz - 1 - np.argmax(solid[:, :, ::-1], 2), 0)]
-for a, b in ((-0.1, 0.1), (0.1, 0.8), (0.8, 4.0), (4.0, 8.0), (8.0, 12.0)):
+for a, b in () if RING else ((-0.1, 0.1), (0.1, 0.8), (0.8, 4.0), (4.0, 8.0), (8.0, 12.0)):
     f = front[:, (ys >= a) & (ys < b)]
     log(f"   przód skały na wysokości {a:.1f}–{b:.1f} m: z od {f.min():.2f} do {f.max():.2f}, średnio {f.mean():.2f}")
+if RING:                                               # głębokość powierzchni pod linią kafla, patrząc od strony otworu
+    lin = np.argmax(solid, 1) if ROOF else ny - 1 - np.argmax(solid[:, ::-1], 1)
+    dp = -SG * ys[np.where(solid.any(1), lin, 0)]
+    for a, b in ((-2.4, -1.8), (-1.8, -0.6), (-0.6, 0.3), (0.3, 0.7), (0.7, 0.95), (0.95, 1.09)):
+        f = dp[:, (zs >= a) & (zs < b)]
+        log(f"   z {a:.2f}…{b:.2f}: głębokość od {f.min():.3f} do {f.max():.3f} m, średnio {f.mean():.3f}, 95% do {np.percentile(f, 95):.3f}")
 log(f"zapisano {out}")

@@ -1199,8 +1199,11 @@ static var skin_cells := {}
 static var skin_decals: Array = []         ## grafiti na tej skale: [nazwa, Transform3D kwadratu, Decal] — rzutuje je `Rockskin3D.build_graffiti`
 const SKIN_RIB_BACK := -3.1                ## m: tył pilastra przy skale z modeli (najgłębsze miejsce reliefu ok. −3,05)
 const SKIN_FLOOR_SEAM := 0.45              ## ściemnienie podłogi przy skale z modeli: cień u stóp urobku zamiast ciemnego pasa przed nim
-static func set_skin(cells: Dictionary) -> void:
+const PUDDLE_SINK := 0.022                 ## lustro kałuży pod linią kafla na podłodze z modeli (m): tor gry leży 1–4 cm pod linią
+static var skin_boxes := {}                ## kafle przycięte pod pasami stropu, boków i podłogi (`rockring3d.gd`): Vector2i → Array[Rect2] (reszta kafla, m od lewego dolnego rogu)
+static func set_skin(cells: Dictionary, boxes := {}) -> void:
 	skin_cells = cells
+	skin_boxes = boxes
 
 static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary:
 	rail_trench = trench
@@ -1251,6 +1254,14 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 			# miała w miejscu radiostacji sześcian granitu na całą wysokość kafla (zrzut 2026-11-22)
 			if groups.has(ch) and ch != "R" and bld_cells.has(Vector2i(c, r)):
 				pass                                                # dach i ściana szczytowa budynku 3D (`building3d.gd`)
+			elif skin_boxes.has(Vector2i(c, r)):                  # część kafla zastępuje pas skały z modeli
+				var bk := "R" if ch == "#" and rock_at(c, r) else ch
+				for q: Rect2 in skin_boxes[Vector2i(c, r)]:
+					var qc := Vector3(float(c) * T + q.get_center().x, -float(r + 1) * T + q.get_center().y, zc)
+					groups[bk].append(Transform3D(Basis.from_scale(Vector3(q.size.x / T, q.size.y / T, 1.0)), qc))
+					if bk == "R":
+						rock_seams.append(Color(0.0, 0.0, 0.0, 0.0))
+				continue
 			elif groups.has(ch) and ch != "R":
 				# bryły tylko dla odsłoniętych kafli (sąsiad z powietrzem lub tłem); wnętrza skał zamyka od frontu płaski przekrój (`caps`),
 				# bez niego pod skorupą gruntu widać było pustkę zamiast ziemi (flara czy wybuch nie miały czego oświetlić)
@@ -2125,7 +2136,8 @@ static func _decal_hidden(k: Vector2i, wt: int, ht: int, kind: String) -> bool:
 		return false
 	for dy in ht:
 		for dx in wt:
-			if bld_cells.has(Vector2i(k.x + dx, k.y + dy)):
+			var t := Vector2i(k.x + dx, k.y + dy)
+			if bld_cells.has(t) or skin_boxes.has(t):           # skin_boxes: krawędź przekroju jest tu odłupana (`rockring3d.gd`)
 				return true
 	return false
 
@@ -2471,7 +2483,7 @@ static func _back_seams(rows: Array, c: int, r: int, crate_cells := {}) -> Color
 ## i tylko od strony powietrza pod stropem (`_roofed`) — na powierzchni krawędzie stykają się z pierwszym planem lasu i zostają proste.
 ## Ciecze i skrzynie są w mapie bryłą, więc brzeg wody i skrzyni też zostaje prosty. Dev `--noerode`: bez nadgryzienia (A/B).
 static func _erode_bits(rows: Array, c: int, r: int, roof: Dictionary) -> int:
-	if _ch(rows, c, r) != "#" or not rock_at(c, r) or in_rock_rect(c, r) or in_trench(c, r) or bld_cells.has(Vector2i(c, r)):
+	if _ch(rows, c, r) != "#" or not rock_at(c, r) or in_rock_rect(c, r) or in_trench(c, r) or bld_cells.has(Vector2i(c, r)) or skin_boxes.has(Vector2i(c, r)):
 		return 0
 	var air := func(cc: int, rr: int) -> bool: return not is_solid_ch(_ch(rows, cc, rr)) and _roofed(rows, cc, rr, roof)
 	var b := 0
@@ -4725,6 +4737,8 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 			var dp := rng.randf_range(0.5, 1.5)
 			var x := (float(c) + rng.randf()) * T
 			var y := -float(r) * T + (0.105 if ch == "#" else 0.012)
+			if skin_boxes.has(Vector2i(c, r)):                  # podłoga z modeli: woda stoi w zagłębieniach, kamienie wystają
+				y = -float(r) * T - PUDDLE_SINK
 			var z := rng.randf_range(zb + 0.9, zf - 0.35)
 			var b := Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3(wd, dp, 1.0))
 			pud.append([Transform3D(b, Vector3(x, y, z)), rng.randf() * 50.0])

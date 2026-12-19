@@ -54,6 +54,7 @@ const Backdrop3D := preload("res://scripts/backdrop3d.gd")
 const Watchtower3D := preload("res://scripts/watchtower3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
+const Rockring3D := preload("res://scripts/rockring3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
@@ -1608,6 +1609,10 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			if paired:
 				pair["front_before"] = Front3D.world_state()],
 	]
+	if Rockskin3D.on():                                     # skała z modeli (próba, `--rockskin`); raz na mapę: zawał nie rusza jej pasów (`test_rockring.gd`)
+		steps.insert(1, ["rock", func() -> void:
+			Rockskin3D.build(root, rows, front, niches)        # ściana tła
+			Rockring3D.build(root, rows, front)])              # strop, boki, podłoga i krawędź przekroju
 	if not hub:
 		steps.append_array([
 			["forest_floor", func() -> void:
@@ -1662,9 +1667,9 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	Level3D.set_steps(Step3D.cells(rows, nat_steps), Step3D.hidden_posts(rows, nat_steps), Step3D.trunk_cells(rows, nat_steps))
 	var wt0: Dictionary = _level.get("watchtower") if _level != null and _level.get("watchtower") != null else {}
 	Level3D.tower_skip = Watchtower3D.rect(wt0) if not Watchtower3D.disabled() and not wt0.is_empty() else Rect2i()   # strażnica (TOWER_PLAN.md) zamiast ogólnych reguł
-	Level3D.set_skin(Rockskin3D.cells(front, rows))
+	Level3D.rail_trench = trench                           # `Rockring3D` omija koryto torów; `build_level` ustawia to samo
+	Level3D.set_skin(Rockskin3D.cells(front, rows), Rockring3D.boxes(rows, front))
 	Level3D.build_level(root, rows, trench)
-	Rockskin3D.build(root, rows, front, niches)            # skała ścian tła z modeli (próba, `--rockskin`)
 	Building3D.build(root, rows)
 
 ## Łatka zawału (E2): `f` buduje w trybie `mode` (1 — cała mapa z oknem pod `pair.before`, 2 — samo okno pod `pair.after`); bez `pair`
