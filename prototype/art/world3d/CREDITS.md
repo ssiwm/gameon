@@ -29,6 +29,9 @@ Strefy wydobycia (`dig_ground.gd`, od 1.7.559) — Poly Haven (CC0), 1K po gradi
 i `dig_gravel` (żwir) `floor_pebbles_01` (Rob Tuytel), `dig_rock` (skała i żyła) `quarry_wall` (Dimitrios Savva); mieszane triplanarnie z `terrain`
 w ścianach wykopu i bryłkach urobku; `world_pbr_import.py --only=dig_dirt,dig_gravel,dig_rock`.
 
+Skała ścian tła z modeli (`rockskin/`, próba za flagą `--rockskin`): geometria proceduralna z `tools/rockskin/`, kolor i faktura wypalone ze skanów
+Poly Haven (CC0) `rock_face` (stare ściany spękań) i `rock_face_03` (świeże przełomy); źródła w `art_src/world/polyhaven/tex/`.
+
 Pierwszy plan (`front/pipe_parts.glb`, od 1.7.519): części rur z modelu Poly Haven `modular_industrial_pipes_01` (CC0) — sama geometria wycięta przez `tools/front_parts.py`; tekstury te same co dekoracji `pipes` w `art/items3d/`.
 
 

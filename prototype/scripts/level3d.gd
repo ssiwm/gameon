@@ -1024,6 +1024,8 @@ static func _build_crates(parent: Node3D, rows: Array) -> bool:
 		if inside:                                          # w hali blok jest płytszy niż dawne pudło — za nim musi stać ściana tła
 			for k in range(c0, int(g["c1"]) + 1):
 				for q in range(int(g["r0"]), int(g["r1"]) + 1):
+					if skin_cells.has(Vector2i(k, q)):
+						continue                                # skała z modeli sięga za skrzynię (`rockskin3d.gd`)
 					walls.append(Transform3D(Basis().scaled(Vector3(T, T, 0.3)), cell_pos(k, q) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15)))
 		var nw := int(g["c1"]) - c0 + 1
 		var nh := int(g["r1"]) - int(g["r0"]) + 1
@@ -1154,7 +1156,8 @@ static func _build_ribs(parent: Node3D, rows: Array, mat: Material) -> void:
 		var x := (float(int(rb["c"])) + 0.5) * T
 		var y_top := -float(int(rb["top"])) * T
 		var y_bot := -float(int(rb["bot"])) * T
-		xf.append(_span_box(Vector3(x - 0.3, y_bot, -DEPTH_BACK + 0.3), Vector3(x + 0.3, y_top, RIB_Z)))               # pilaster przy ścianie
+		var zb := SKIN_RIB_BACK if skin_cells.has(Vector2i(int(rb["c"]), int(rb["top"]))) else -DEPTH_BACK + 0.3
+		xf.append(_span_box(Vector3(x - 0.3, y_bot, zb), Vector3(x + 0.3, y_top, RIB_Z)))               # pilaster przy ścianie
 		xf.append(_span_box(Vector3(x - 0.25, y_top - 0.42, -DEPTH_BACK + 0.3), Vector3(x + 0.25, y_top, front_z(int(rb["c"]), int(rb["top"]) - 1))))  # belka pod stropem (do przodu przekroju)
 		for sx in [-1.0, 1.0]:                                  # skosy (wuty) między pilastrem a belką
 			xf.append(_strut(Vector3(x + sx * 0.3, y_top - 1.0, (-DEPTH_BACK + 0.3 + RIB_Z) * 0.5), Vector3(x + sx * 0.75, y_top - 0.42, (-DEPTH_BACK + 0.3 + RIB_Z) * 0.5), 0.22))
@@ -1189,6 +1192,15 @@ static func set_steps(cells: Dictionary, posts: Dictionary, trunks: Dictionary) 
 	step_cells = cells
 	step_posts = posts
 	step_trunks = trunks
+
+## Kafle ściany tła ze skałą z modeli (`rockskin3d.gd`, próba za flagą `--rockskin`): bez płyt i płaskich dekali, a pilastry sięgają w głąb skały.
+## Bez flagi pusty. Ustawia `view3d.gd` przed `build_level`.
+static var skin_cells := {}
+static var skin_decals: Array = []         ## grafiti na tej skale: [nazwa, Transform3D kwadratu, Decal] — rzutuje je `Rockskin3D.build_graffiti`
+const SKIN_RIB_BACK := -3.1                ## m: tył pilastra przy skale z modeli (najgłębsze miejsce reliefu ok. −3,05)
+const SKIN_FLOOR_SEAM := 0.45              ## ściemnienie podłogi przy skale z modeli: cień u stóp urobku zamiast ciemnego pasa przed nim
+static func set_skin(cells: Dictionary) -> void:
+	skin_cells = cells
 
 static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary:
 	rail_trench = trench
@@ -1263,6 +1275,8 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				var gx := Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.0, zc))   # R: płyta nawisu (`cave3d.gd`) i skała przekroju podziemi
 				if gk == "R":
 					var seam := 1.0 if not is_solid_ch(_ch(rows, c, r - 1)) and back_wall_at(rows, c, r - 1) else 0.0
+					if seam > 0.0 and skin_cells.has(Vector2i(c, r - 1)):
+						seam = SKIN_FLOOR_SEAM
 					var eb := int(ebits.call(c, r)) if erode else 0
 					if eb != 0:                                     # odsłonięta krawędź pod ziemią: siatka z gęstszym czołem (`_rock_tile_mesh`)
 						rock_er.append(gx)
@@ -1272,7 +1286,7 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 						groups[gk].append(gx)
 				else:
 					groups[gk].append(gx)
-			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)):
+			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)) and not skin_cells.has(Vector2i(c, r)):
 				var wx := Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15))
 				if in_rock_rect(c, r) or back_rock(c, r):
 					rock_walls.append(wx)
@@ -1943,6 +1957,7 @@ static func relocalize_decals() -> void:
 ## każdy peer widzi to samo; tylko widok. `--nodecals` wyłącza.
 static func build_decals(parent: Node3D, rows: Array) -> void:
 	_decal_mats = {}
+	skin_decals = []
 	if "--nodecals" in OS.get_cmdline_user_args():
 		return
 	var nrows := rows.size()
@@ -2006,7 +2021,12 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 			var sx := T * float(wt) * (-1.0 if (bool(d[4]) and rng.randf() < 0.5) else 1.0)
 			var rot := rng.randf_range(-0.05, 0.05) if bool(d[4]) else 0.0
 			var bas := Basis(Vector3.BACK, rot) * Basis.from_scale(Vector3(sx, T * float(ht), 1.0))
-			if not _decal_hidden(k, wt, ht, kind):             # ukryty: miejsce, losowanie i licznik powtórzeń jak dla widocznego
+			if _decal_hidden(k, wt, ht, kind):
+				pass                                            # ukryty: miejsce, losowanie i licznik powtórzeń jak dla widocznego
+			elif kind == "b" and _decal_on_skin(k, wt, ht):
+				if name.begins_with("g_"):                      # pęknięcia, zacieki i odpryski tynku skała z modeli ma własne
+					skin_decals.append([name, Transform3D(bas, ctr)])
+			else:
 				if not inst.has(name):
 					inst[name] = []
 				inst[name].append(Transform3D(bas, ctr))
@@ -2067,6 +2087,15 @@ static func _decal_fits(k: Vector2i, wt: int, ht: int, kind: String, surf: Dicti
 			if kind == "b" and (niche_cells.has(p) or decal_skip.has(p)):   # decal_skip: tabliczki i meble kryjówki
 				return false                                    # w otworze wnęki nie ma ściany, na której wisiałby dekal
 	return true
+
+## Czy dekal (b) zachodzi na skałę z modeli (`set_skin`): płaski kwadrat wisiałby przed jej wgłębieniami.
+static func _decal_on_skin(k: Vector2i, wt: int, ht: int) -> bool:
+	if not skin_cells.is_empty():
+		for dy in ht:
+			for dx in wt:
+				if skin_cells.has(Vector2i(k.x + dx, k.y + dy)):
+					return true
+	return false
 
 ## Czy dekal, który już zajął miejsce (`_decal_fits`), ma zostać bez obrazu: część na kaflu budynku 3D bez pudła (strop, ściana szczytowa —
 ## wisiałby w powietrzu, pompownia 1.2) albo na tle, gdy słup budynku (`bld_col_spans`) wchodzi w jego środek (napis ucięty słupem, przegląd

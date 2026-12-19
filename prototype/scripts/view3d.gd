@@ -53,6 +53,7 @@ const WeatherClock := preload("res://scripts/weather_clock.gd")
 const Backdrop3D := preload("res://scripts/backdrop3d.gd")
 const Watchtower3D := preload("res://scripts/watchtower3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
+const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
@@ -533,6 +534,7 @@ func player_model(p: Node) -> Node:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED:
 		Level3D.relocalize_decals()
+		Rockskin3D.relocalize()
 
 func _exit_tree() -> void:
 	_free_bars()
@@ -1321,6 +1323,7 @@ func _use_world(key: String) -> void:
 	_set_static_lists(_shown["lists"])
 	Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)      # ustawienie i język mogły się zmienić, gdy ta wersja była ukryta
 	Level3D.relocalize_decals()
+	Rockskin3D.relocalize()
 	_apply_geo_state(_shown)
 	if curtain_up() and _curtain_key != PRE_CURTAIN_KEY:
 		_curtain_key = key                                # zawał przyszedł w trakcie wczytywania: plansza czeka na świat, który widać
@@ -1426,7 +1429,7 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 ## dostaje wiatr razem.
 func _static_lists() -> Dictionary:
 	return {"cards": Level3D._wind_cards.duplicate(), "grass": Level3D._wind_grass.duplicate(), "reeds": Level3D.reed_spots, "bd": Backdrop3D._mats.duplicate(),
-		"decals": Level3D._decal_mats, "front": Front3D.world_state()}
+		"decals": Level3D._decal_mats, "skin_decals": Level3D.skin_decals, "front": Front3D.world_state()}
 
 func _set_static_lists(l: Dictionary) -> void:
 	Level3D._wind_cards = l["cards"]
@@ -1434,6 +1437,7 @@ func _set_static_lists(l: Dictionary) -> void:
 	Level3D.reed_spots = l["reeds"]
 	Backdrop3D._mats = l["bd"]
 	Level3D._decal_mats = l["decals"]
+	Level3D.skin_decals = l["skin_decals"]
 	Front3D.use_world_state(l["front"])
 	for m in Level3D._wind_cards + Level3D._wind_grass:                 # wiatr mógł się zmienić od zbudowania tej geometrii
 		(m as ShaderMaterial).set_shader_parameter("amp", Level3D._wind.x)
@@ -1585,7 +1589,8 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		["wade_veils", func() -> void: Level3D.build_wade_veils(root, rows, LAYER_ACTORS)],
 		["decals", func() -> void:
 			Level3D.decal_skip = _decal_skip()
-			Level3D.build_decals(root, rows)],
+			Level3D.build_decals(root, rows)
+			Rockskin3D.build_graffiti(root)],
 		["undergrowth", func() -> void: _with_patch(pair, 1, func() -> void: Level3D.build_undergrowth(root, rows))],
 		["front_edge", func() -> void: _with_patch(pair, 1, func() -> void: Level3D.build_front_edge(root, rows))],
 		["deco", func() -> void: _build_deco(root)],
@@ -1657,7 +1662,9 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	Level3D.set_steps(Step3D.cells(rows, nat_steps), Step3D.hidden_posts(rows, nat_steps), Step3D.trunk_cells(rows, nat_steps))
 	var wt0: Dictionary = _level.get("watchtower") if _level != null and _level.get("watchtower") != null else {}
 	Level3D.tower_skip = Watchtower3D.rect(wt0) if not Watchtower3D.disabled() and not wt0.is_empty() else Rect2i()   # strażnica (TOWER_PLAN.md) zamiast ogólnych reguł
+	Level3D.set_skin(Rockskin3D.cells(front, rows))
 	Level3D.build_level(root, rows, trench)
+	Rockskin3D.build(root, rows, front, niches)            # skała ścian tła z modeli (próba, `--rockskin`)
 	Building3D.build(root, rows)
 
 ## Łatka zawału (E2): `f` buduje w trybie `mode` (1 — cała mapa z oknem pod `pair.before`, 2 — samo okno pod `pair.after`); bez `pair`
