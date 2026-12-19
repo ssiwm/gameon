@@ -1024,6 +1024,8 @@ static func _build_crates(parent: Node3D, rows: Array) -> bool:
 		if inside:                                          # w hali blok jest płytszy niż dawne pudło — za nim musi stać ściana tła
 			for k in range(c0, int(g["c1"]) + 1):
 				for q in range(int(g["r0"]), int(g["r1"]) + 1):
+					if skin_cells.has(Vector2i(k, q)):
+						continue                                # skała z modeli sięga za skrzynię (`rockskin3d.gd`)
 					walls.append(Transform3D(Basis().scaled(Vector3(T, T, 0.3)), cell_pos(k, q) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15)))
 		var nw := int(g["c1"]) - c0 + 1
 		var nh := int(g["r1"]) - int(g["r0"]) + 1
@@ -1154,7 +1156,8 @@ static func _build_ribs(parent: Node3D, rows: Array, mat: Material) -> void:
 		var x := (float(int(rb["c"])) + 0.5) * T
 		var y_top := -float(int(rb["top"])) * T
 		var y_bot := -float(int(rb["bot"])) * T
-		xf.append(_span_box(Vector3(x - 0.3, y_bot, -DEPTH_BACK + 0.3), Vector3(x + 0.3, y_top, RIB_Z)))               # pilaster przy ścianie
+		var zb := SKIN_RIB_BACK if skin_cells.has(Vector2i(int(rb["c"]), int(rb["top"]))) else -DEPTH_BACK + 0.3
+		xf.append(_span_box(Vector3(x - 0.3, y_bot, zb), Vector3(x + 0.3, y_top, RIB_Z)))               # pilaster przy ścianie
 		xf.append(_span_box(Vector3(x - 0.25, y_top - 0.42, -DEPTH_BACK + 0.3), Vector3(x + 0.25, y_top, front_z(int(rb["c"]), int(rb["top"]) - 1))))  # belka pod stropem (do przodu przekroju)
 		for sx in [-1.0, 1.0]:                                  # skosy (wuty) między pilastrem a belką
 			xf.append(_strut(Vector3(x + sx * 0.3, y_top - 1.0, (-DEPTH_BACK + 0.3 + RIB_Z) * 0.5), Vector3(x + sx * 0.75, y_top - 0.42, (-DEPTH_BACK + 0.3 + RIB_Z) * 0.5), 0.22))
@@ -1189,6 +1192,18 @@ static func set_steps(cells: Dictionary, posts: Dictionary, trunks: Dictionary) 
 	step_cells = cells
 	step_posts = posts
 	step_trunks = trunks
+
+## Kafle ściany tła ze skałą z modeli (`rockskin3d.gd`, próba za flagą `--rockskin`): bez płyt i płaskich dekali, a pilastry sięgają w głąb skały.
+## Bez flagi pusty. Ustawia `view3d.gd` przed `build_level`.
+static var skin_cells := {}
+static var skin_decals: Array = []         ## grafiti na tej skale: [nazwa, Transform3D kwadratu, Decal] — rzutuje je `Rockskin3D.build_graffiti`
+const SKIN_RIB_BACK := -3.1                ## m: tył pilastra przy skale z modeli (najgłębsze miejsce reliefu ok. −3,05)
+const SKIN_FLOOR_SEAM := 0.45              ## ściemnienie podłogi przy skale z modeli: cień u stóp urobku zamiast ciemnego pasa przed nim
+const PUDDLE_SINK := 0.022                 ## lustro kałuży pod linią kafla na podłodze z modeli (m): tor gry leży 1–4 cm pod linią
+static var skin_boxes := {}                ## kafle przycięte pod pasami stropu, boków i podłogi (`rockring3d.gd`): Vector2i → Array[Rect2] (reszta kafla, m od lewego dolnego rogu)
+static func set_skin(cells: Dictionary, boxes := {}) -> void:
+	skin_cells = cells
+	skin_boxes = boxes
 
 static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary:
 	rail_trench = trench
@@ -1239,6 +1254,14 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 			# miała w miejscu radiostacji sześcian granitu na całą wysokość kafla (zrzut 2026-11-22)
 			if groups.has(ch) and ch != "R" and bld_cells.has(Vector2i(c, r)):
 				pass                                                # dach i ściana szczytowa budynku 3D (`building3d.gd`)
+			elif skin_boxes.has(Vector2i(c, r)):                  # część kafla zastępuje pas skały z modeli
+				var bk := "R" if ch == "#" and rock_at(c, r) else ch
+				for q: Rect2 in skin_boxes[Vector2i(c, r)]:
+					var qc := Vector3(float(c) * T + q.get_center().x, -float(r + 1) * T + q.get_center().y, zc)
+					groups[bk].append(Transform3D(Basis.from_scale(Vector3(q.size.x / T, q.size.y / T, 1.0)), qc))
+					if bk == "R":
+						rock_seams.append(Color(0.0, 0.0, 0.0, 0.0))
+				continue
 			elif groups.has(ch) and ch != "R":
 				# bryły tylko dla odsłoniętych kafli (sąsiad z powietrzem lub tłem); wnętrza skał zamyka od frontu płaski przekrój (`caps`),
 				# bez niego pod skorupą gruntu widać było pustkę zamiast ziemi (flara czy wybuch nie miały czego oświetlić)
@@ -1263,6 +1286,8 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				var gx := Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.0, zc))   # R: płyta nawisu (`cave3d.gd`) i skała przekroju podziemi
 				if gk == "R":
 					var seam := 1.0 if not is_solid_ch(_ch(rows, c, r - 1)) and back_wall_at(rows, c, r - 1) else 0.0
+					if seam > 0.0 and skin_cells.has(Vector2i(c, r - 1)):
+						seam = SKIN_FLOOR_SEAM
 					var eb := int(ebits.call(c, r)) if erode else 0
 					if eb != 0:                                     # odsłonięta krawędź pod ziemią: siatka z gęstszym czołem (`_rock_tile_mesh`)
 						rock_er.append(gx)
@@ -1272,7 +1297,7 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 						groups[gk].append(gx)
 				else:
 					groups[gk].append(gx)
-			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)):
+			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)) and not skin_cells.has(Vector2i(c, r)):
 				var wx := Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15))
 				if in_rock_rect(c, r) or back_rock(c, r):
 					rock_walls.append(wx)
@@ -1943,6 +1968,7 @@ static func relocalize_decals() -> void:
 ## każdy peer widzi to samo; tylko widok. `--nodecals` wyłącza.
 static func build_decals(parent: Node3D, rows: Array) -> void:
 	_decal_mats = {}
+	skin_decals = []
 	if "--nodecals" in OS.get_cmdline_user_args():
 		return
 	var nrows := rows.size()
@@ -2006,7 +2032,12 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 			var sx := T * float(wt) * (-1.0 if (bool(d[4]) and rng.randf() < 0.5) else 1.0)
 			var rot := rng.randf_range(-0.05, 0.05) if bool(d[4]) else 0.0
 			var bas := Basis(Vector3.BACK, rot) * Basis.from_scale(Vector3(sx, T * float(ht), 1.0))
-			if not _decal_hidden(k, wt, ht, kind):             # ukryty: miejsce, losowanie i licznik powtórzeń jak dla widocznego
+			if _decal_hidden(k, wt, ht, kind):
+				pass                                            # ukryty: miejsce, losowanie i licznik powtórzeń jak dla widocznego
+			elif kind == "b" and _decal_on_skin(k, wt, ht):
+				if name.begins_with("g_"):                      # pęknięcia, zacieki i odpryski tynku skała z modeli ma własne
+					skin_decals.append([name, Transform3D(bas, ctr)])
+			else:
 				if not inst.has(name):
 					inst[name] = []
 				inst[name].append(Transform3D(bas, ctr))
@@ -2028,12 +2059,10 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 		m.roughness = 0.95
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		m.render_priority = 1
-		var q := QuadMesh.new()
-		q.size = Vector2.ONE
 		var arr: Array = inst[name]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = q
+		mm.mesh = decal_quad()
 		fill_multimesh(mm, arr)
 		var mi := MultiMeshInstance3D.new()
 		mi.name = "Decals_" + String(name)
@@ -2041,6 +2070,19 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 		mi.material_override = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mi)
+
+## Kwadrat dekala 1 × 1 m z dwiema ściankami: ta sama normalna +Z, odwrotna kolejność wierzchołków. Ślad odbity lustrzanie ma ujemną skalę x,
+## a silnik nie prostuje kolejności wierzchołków pojedynczej instancji `MultiMesh` — na zwykłym `QuadMesh` odbite ślady (ok. 1/3) znikały jako
+## tył ściany. Tu zawsze rysuje się dokładnie jedna ścianka. `CULL_DISABLED` to nie to samo: odwraca normalną tyłu i ślad wychodzi ciemny.
+static func decal_quad() -> ArrayMesh:
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	var arr := q.get_mesh_arrays()
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	arr[Mesh.ARRAY_INDEX] = idx + _rewind(idx.duplicate())
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 ## Czy nad kaflem `k` w jego kolumnie jest grunt `#` (sztolnia, tunel, piwnica pod ziemią).
 static func _under_terrain(rows: Array, k: Vector2i) -> bool:
@@ -2068,6 +2110,15 @@ static func _decal_fits(k: Vector2i, wt: int, ht: int, kind: String, surf: Dicti
 				return false                                    # w otworze wnęki nie ma ściany, na której wisiałby dekal
 	return true
 
+## Czy dekal (b) zachodzi na skałę z modeli (`set_skin`): płaski kwadrat wisiałby przed jej wgłębieniami.
+static func _decal_on_skin(k: Vector2i, wt: int, ht: int) -> bool:
+	if not skin_cells.is_empty():
+		for dy in ht:
+			for dx in wt:
+				if skin_cells.has(Vector2i(k.x + dx, k.y + dy)):
+					return true
+	return false
+
 ## Czy dekal, który już zajął miejsce (`_decal_fits`), ma zostać bez obrazu: część na kaflu budynku 3D bez pudła (strop, ściana szczytowa —
 ## wisiałby w powietrzu, pompownia 1.2) albo na tle, gdy słup budynku (`bld_col_spans`) wchodzi w jego środek (napis ucięty słupem, przegląd
 ## budynków 2026-11-17).
@@ -2085,7 +2136,8 @@ static func _decal_hidden(k: Vector2i, wt: int, ht: int, kind: String) -> bool:
 		return false
 	for dy in ht:
 		for dx in wt:
-			if bld_cells.has(Vector2i(k.x + dx, k.y + dy)):
+			var t := Vector2i(k.x + dx, k.y + dy)
+			if bld_cells.has(t) or skin_boxes.has(t):           # skin_boxes: krawędź przekroju jest tu odłupana (`rockring3d.gd`)
 				return true
 	return false
 
@@ -2431,7 +2483,7 @@ static func _back_seams(rows: Array, c: int, r: int, crate_cells := {}) -> Color
 ## i tylko od strony powietrza pod stropem (`_roofed`) — na powierzchni krawędzie stykają się z pierwszym planem lasu i zostają proste.
 ## Ciecze i skrzynie są w mapie bryłą, więc brzeg wody i skrzyni też zostaje prosty. Dev `--noerode`: bez nadgryzienia (A/B).
 static func _erode_bits(rows: Array, c: int, r: int, roof: Dictionary) -> int:
-	if _ch(rows, c, r) != "#" or not rock_at(c, r) or in_rock_rect(c, r) or in_trench(c, r) or bld_cells.has(Vector2i(c, r)):
+	if _ch(rows, c, r) != "#" or not rock_at(c, r) or in_rock_rect(c, r) or in_trench(c, r) or bld_cells.has(Vector2i(c, r)) or skin_boxes.has(Vector2i(c, r)):
 		return 0
 	var air := func(cc: int, rr: int) -> bool: return not is_solid_ch(_ch(rows, cc, rr)) and _roofed(rows, cc, rr, roof)
 	var b := 0
@@ -4685,6 +4737,8 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 			var dp := rng.randf_range(0.5, 1.5)
 			var x := (float(c) + rng.randf()) * T
 			var y := -float(r) * T + (0.105 if ch == "#" else 0.012)
+			if skin_boxes.has(Vector2i(c, r)):                  # podłoga z modeli: woda stoi w zagłębieniach, kamienie wystają
+				y = -float(r) * T - PUDDLE_SINK
 			var z := rng.randf_range(zb + 0.9, zf - 0.35)
 			var b := Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3(wd, dp, 1.0))
 			pud.append([Transform3D(b, Vector3(x, y, z)), rng.randf() * 50.0])
@@ -5548,21 +5602,58 @@ static func build_forest(parent: Node3D, rows: Array) -> void:
 		if vi != null:
 			vi.layers = 1 | LAYER_FOREST
 
+## Kopia siatki `mesh` z odwrotną kolejnością wierzchołków w trójkątach (także w LOD-ach z importu), z tymi samymi materiałami — dla odbitych
+## lustrzanie instancji `MultiMesh`. Ujemna skala odwraca kolejność, a silnik prostuje to tylko dla całego węzła, nie dla pojedynczej instancji:
+## na zwykłej siatce odbity głaz rysował się na lewą stronę i zamiast lica widać było ciemne wnętrze (w 1.1 odbite są 243 z 507 modeli skałek i pomostów).
+static var _flipped := {}
+static func flipped_mesh(mesh: Mesh) -> Mesh:
+	if _flipped.has(mesh):
+		return _flipped[mesh]
+	var out := ArrayMesh.new()
+	for s in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(s)
+		arr[Mesh.ARRAY_INDEX] = _rewind(arr[Mesh.ARRAY_INDEX])
+		var lods := {}
+		var wide: bool = (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 65536
+		for l: Dictionary in RenderingServer.mesh_get_surface(mesh.get_rid(), s).get("lods", []):      # bez okna silnik ich nie trzyma
+			var raw: PackedByteArray = l["index_data"]
+			var idx := PackedInt32Array()
+			if wide:
+				idx = raw.to_int32_array()
+			else:
+				idx.resize(raw.size() / 2)
+				for i in idx.size():
+					idx[i] = raw.decode_u16(i * 2)
+			lods[float(l["edge_length"])] = _rewind(idx)
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], lods)
+		out.surface_set_material(s, mesh.surface_get_material(s))
+	_flipped[mesh] = out
+	return out
+
+## Trójkąty `idx` z odwrotną kolejnością wierzchołków.
+static func _rewind(idx: PackedInt32Array) -> PackedInt32Array:
+	for t in range(0, idx.size(), 3):
+		var k := idx[t + 1]
+		idx[t + 1] = idx[t + 2]
+		idx[t + 2] = k
+	return idx
+
 ## Egzemplarze lasu (`list`: [[Transform3D, Color], …]) w odcinkach FOREST_CHUNK wzdłuż osi x — każdy odcinek to osobna `MultiMesh` z własnym
 ## AABB, więc silnik rysuje tylko odcinki w kadrze. Kolor egzemplarza mnoży albedo (lekko różne odcienie drzew). `local`: przekształcenie siatki w scenie modelu.
 static func _forest_chunks(parent: Node3D, mesh: Mesh, mat: Material, list: Array, shadows: bool, local := Transform3D.IDENTITY) -> void:
 	var groups := {}
 	for e in list:
-		var key := int(floor((e[0] as Transform3D).origin.x / FOREST_CHUNK))
+		var flip := ((e[0] as Transform3D) * local).basis.determinant() < 0.0      # odbite egzemplarze mają własną siatkę (`flipped_mesh`)
+		var key := Vector2i(int(floor((e[0] as Transform3D).origin.x / FOREST_CHUNK)), 1 if flip else 0)
 		if not groups.has(key):
 			groups[key] = []
 		(groups[key] as Array).append(e)
-	for key in groups:
+	for key: Vector2i in groups:
 		var g: Array = groups[key]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		mm.mesh = mesh
+		mm.mesh = flipped_mesh(mesh) if key.y == 1 else mesh
 		mm.instance_count = g.size()
 		for i in g.size():
 			mm.set_instance_transform(i, (g[i][0] as Transform3D) * local)

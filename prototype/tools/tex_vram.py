@@ -29,6 +29,9 @@ DIRS = ["art/enemy3d", "art/items3d", "art/world3d", "art/char3d"]
 # BC7 zamiast BC1/DXT5 (compress/high_quality): ręce i bronie strzelnicy FPP (char3d/fp, 4K) ogląda się z bliska — BC1 dawał „kostkę”
 # na ciemnym metalu broni. Dwa razy więcej pamięci niż BC1, wciąż 4× mniej niż RGBA8.
 HQ_DIRS = {"fp"}
+# jak HQ_DIRS, ale tylko wybrane mapy: normalna w przestrzeni obiektu (`_osn`, skała ścian `--rockskin`) ma trzy równorzędne kanały,
+# więc nie idzie jako mapa RG, a w BC1 fasetki łamały się w kostkę
+HQ_SUFFIXES = ("_osn",)
 # roughness/mode w imporcie Godota: 0 wykryj, 1 wyłączone, 2 R, 3 G, 4 B, 5 A, 6 szarość — w ORM chropowatość leży w G
 ROUGHNESS_GREEN = 3
 # katalog z ORM świata (`Level3D.make_pbr`): tylko tu nazwa ORM i normalnej jest stała, w GLB pary wyznacza materiał
@@ -109,7 +112,7 @@ def main():
             is_normal = stem in normals or "normal" in stem.lower() or re.search(r"[-_]norm$", stem.lower()) is not None
             want = s.replace("\ncompress/mode=0\n", "\ncompress/mode=2\n").replace("\ncompress/mode=1\n", "\ncompress/mode=2\n")
             want = want.replace("\ndetect_3d/compress_to=1", "\ndetect_3d/compress_to=0")
-            if os.path.basename(d) in HQ_DIRS:
+            if os.path.basename(d) in HQ_DIRS or stem.endswith(HQ_SUFFIXES):
                 want = want.replace("\ncompress/high_quality=false\n", "\ncompress/high_quality=true\n")
             if is_normal:
                 want = want.replace("\ncompress/normal_map=0\n", "\ncompress/normal_map=1\n")
