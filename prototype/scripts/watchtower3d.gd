@@ -272,6 +272,13 @@ static func parts(rows: Array, d: Dictionary) -> Dictionary:
 		p["fascia"].append(Level3D._strut(ea[i] + Vector3(0, -0.1, 0), ea[(i + 1) % 4] + Vector3(0, -0.1, 0), 0.2))
 	return p
 
+## Listwa czy powierzchnia z desek: listwa ma dwa wymiary nie większe niż STICK_W.
+const STICK_W := 0.26                      ## m
+static func is_stick(x: Transform3D) -> bool:
+	var s := [x.basis.x.length(), x.basis.y.length(), x.basis.z.length()]
+	s.sort()
+	return float(s[1]) <= STICK_W
+
 static func build(parent: Node3D, rows: Array, d: Dictionary) -> void:
 	var root := Node3D.new()
 	root.name = "Watchtower"
@@ -280,13 +287,14 @@ static func build(parent: Node3D, rows: Array, d: Dictionary) -> void:
 	var wood: Array = []
 	for k in ["legs", "girts", "braces", "joists", "front", "beams"]:
 		wood.append_array(p[k])
-	var boards: Array = []
+	var sticks: Array = []                                      # listwy: poręcze, drabiny, schody, okapnice, słupki okien, parapety
+	var boards: Array = []                                      # powierzchnie z desek: podłogi i ściany kabiny
 	for k in ["rails", "ladders", "floor", "walls", "fascia"]:
-		boards.append_array(p[k])
+		for x: Transform3D in p[k]:
+			(sticks if is_stick(x) else boards).append(x)
 	var box := BoxMesh.new()
-	var post := Level3D.make_pbr("post", 0.9, Color(0.20, 0.14, 0.09), 1.0, 1.0, 1.0, false, "organic").duplicate() as StandardMaterial3D
-	post.albedo_color = Color(0.5, 0.44, 0.38)
-	Level3D._multimesh(root, box, wood, post)
+	Level3D.build_timber(root, "TowerTimber", wood, Color(0.5, 0.44, 0.38))
+	Level3D.build_timber(root, "TowerSticks", sticks)
 	Level3D._multimesh(root, box, boards, Level3D.make_pbr("plank", 0.8, Color(0.34, 0.24, 0.14), 0.9, 1.0, 1.0, false, "organic"))
 	Level3D._multimesh(root, box, p["footings"], Level3D.make_pbr("concrete", 0.33, Color(0.30, 0.31, 0.33), 0.9, 1.0, 1.0, false, "stone"))
 	var rf: Array = p["roof"]

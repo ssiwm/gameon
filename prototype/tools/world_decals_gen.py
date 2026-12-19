@@ -1,4 +1,5 @@
-"""Generator śladów zniszczeń świata 3D: grafiti, pęknięcia, ślady po kulach, sadza, zacieki, odpryski, wilgoć + mapy „brudu” (warstwa detalu materiałów).
+"""Generator śladów zniszczeń świata 3D: grafiti, pęknięcia, sadza, zacieki, odpryski, wilgoć + mapy „brudu” (warstwa detalu materiałów).
+Ślady kul na ścianach to pojedyncze trafienia z `gen_impact_marks.py` (układ: `Level3D.wall_shots`).
 
 Uruchomienie (numpy + scipy + Pillow): python prototype/tools/world_decals_gen.py [--out=prototype/art/world3d]
 Wynik:
@@ -331,31 +332,6 @@ def d_crack_cave(out, name="d_crack_cave"):
     save(img, out, name)
 
 
-def d_bullets(out, name="d_bullets"):
-    w, h = 512, 512
-    r = np.random.default_rng(77)
-    im = Image.new("L", (w, h), 0)
-    chip = Image.new("L", (w, h), 0)
-    d = ImageDraw.Draw(im)
-    dc = ImageDraw.Draw(chip)
-    cx, cy = w // 2, h // 2
-    for k in range(int(r.integers(6, 10))):
-        x = cx + r.normal(0, 85)
-        y = cy + r.normal(0, 70)
-        rad = r.uniform(7, 13)
-        d.ellipse((x - rad, y - rad, x + rad, y + rad), fill=255)
-        for _ in range(int(r.integers(4, 8))):
-            ang = r.uniform(0, 6.283)
-            ln = r.uniform(rad * 1.2, rad * 3.4)
-            dc.line((x, y, x + math.cos(ang) * ln, y + math.sin(ang) * ln), fill=255, width=2)
-        dc.ellipse((x - rad * 1.8, y - rad * 1.8, x + rad * 1.8, y + rad * 1.8), outline=255, width=3)
-    m = gaussian_filter(np.asarray(im, np.float32) / 255.0, 1.2)
-    c = gaussian_filter(np.asarray(chip, np.float32) / 255.0, 1.0)
-    img = paint_img(np.clip(c * 0.55, 0, 1), (0.42, 0.40, 0.37), name, var=0.2)
-    img.alpha_composite(paint_img(np.clip(m * 1.4, 0, 1), (0.01, 0.01, 0.01), name, var=0.05))
-    save(img, out, name)
-
-
 def d_plaster(out, name="d_plaster"):
     w, h = 512, 512
     n = noise_rect(w, h, 5, 5, 61)
@@ -506,7 +482,6 @@ def main():
     d_crack(out, "d_crack_a", 1)
     d_crack(out, "d_crack_b", 2)
     d_crack_cave(out)
-    d_bullets(out)
     d_plaster(out)
     d_rustbleed(out)
     d_damp(out)
