@@ -18,6 +18,8 @@ extends Node
 ##    `bait_seq` z każdym przerwaniem, `lit_seq` raz na oświetlenie (miganie snopem w LIT_GAP s się nie liczy).
 ## 9. Kontrakt widoku pod ogniem (ST1): kula zwraca materiał mazi (`Arsenal.Mat.GOO`), `view_info` ma `hit_seq` / `hit_at` / `hit_from`
 ##    i `slow` (bit 9 `state_bits`) — spowolnienie trwa HIT_SLOW_TIME s po ostatniej kuli, potem znika z kontraktu i z bitów.
+##    Schylenie (ST4.1): pod litą skałą 48 px strefa trafień sięga stropu, pod kratą i w otwartym miejscu całego modelu, a pod niższą
+##    skałą schodzi najwyżej o DUCK.
 ## 10. Krawędzie grafu (ST2c, stalker_climb.gd): po jednej każdego rodzaju ruchu z tej mapy — czas równy długości / 60 px/s i koniec dokładnie
 ##    w celu; nowy cel odwołuje ją, póki stoi na podłożu startu, a po oderwaniu dochodzi do końca; seria strzałów z przesuwającym się celem
 ##    nie trzyma go na rancie; kula w locie zatrzymuje dopiero po lądowaniu, a na podporze od razu; cios nie zaczyna się w trakcie ruchu;
@@ -98,6 +100,7 @@ func run(m: Node2D) -> void:
 			await _measure_bot_bait(ground)
 			await _measure_bot_dodge(ground)
 			await _measure_lit(ground)
+			await _measure_duck(ground)
 			await _measure_terrain(ground)
 		if only in ["", "edges"]:
 			await _measure_edges()
@@ -221,6 +224,46 @@ func _walkable(c: int, r: int, surfaces: Array) -> bool:
 		if level._is_solid(c, r - up):
 			return false
 	return true
+
+## Miejsce dla stojącego Stalkera, nad którym jest [strop ze skały `rock` px, najbliższy pomost albo skała `any` px] wg warunku; INF — brak.
+func _roof_spot(ok: Callable) -> Vector2:
+	var t := float(level.TILE)
+	for r in range(4, level._map.size()):
+		for c in range(2, (level._map[r] as String).length() - 2):
+			if not level._is_solid(c, r):
+				continue
+			var feet := Vector2(c * t + t * 0.5, r * t)
+			var free := true
+			for dc in [-1, 0, 1]:
+				free = free and level._is_solid(c + dc, r) and not level._is_solid(c + dc, r - 1) and not level._is_solid(c + dc, r - 2)
+				free = free and level.rock_headroom(feet.x + dc * t, feet.y, 90.0) == level.rock_headroom(feet.x, feet.y, 90.0)
+			if free and ok.call(level.rock_headroom(feet.x, feet.y, 90.0), level.headroom(feet.x, feet.y, 90.0)):
+				return level.to_global(feet)
+	return Vector2.INF
+
+func _hurt_height() -> float:
+	return ((stalker.get_meta("hurt_shape") as CollisionShape2D).shape as RectangleShape2D).size.y
+
+## ST4.1: strefa trafień schylonego (`_duck_tick`) na prawdziwej mapie.
+func _measure_duck(ground: Dictionary) -> void:
+	_sleep()
+	_place_player(ground["a"])
+	for case in [["pod skałą 48 px", func(rock: float, _any: float) -> bool: return rock == 48.0, 48.0],
+			["pod kratą niższą niż on, skała wysoko", func(rock: float, any: float) -> bool: return rock >= 64.0 and any < 48.0, Stalker.HURT_H],
+			["w otwartym miejscu", func(rock: float, any: float) -> bool: return rock >= 90.0 and any >= 90.0, Stalker.HURT_H],
+			["pod skałą 32 px", func(rock: float, _any: float) -> bool: return rock == 32.0, Stalker.HURT_H - Stalker.DUCK]]:
+		var at := _roof_spot(case[1])
+		if not is_finite(at.x):
+			info("schylenie: mapa nie ma miejsca „%s”" % case[0])
+			continue
+		_place_stalker(at)
+		_wake(at + Vector2(4.0, 0.0))
+		NoiseMgr.level = 95.0
+		await _frames(0.2)
+		var got := _hurt_height()
+		check("schylenie: %s — strefa trafień %.1f px (ma być %.1f)" % [case[0], got, case[2]], stalker.awake and is_equal_approx(got, case[2]))
+		_sleep()
+		await _frames(0.1)
 
 func _place_player(pos: Vector2) -> void:
 	if player.dead:

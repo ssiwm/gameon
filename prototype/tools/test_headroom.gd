@@ -11,8 +11,11 @@ extends SceneTree
 ## - widok, schylanie (E4): każdy „squeeze” i Kapłan (gdy trafi pod kratę) pod stropem 28 px — wierzch ≤ 28,5 px w spoczynku, marszu,
 ##   zapowiedzi i ciosie, stopy na ziemi jak bez stropu (±1,5 px); po wyjściu spod kraty się prostuje;
 ## - widok, ściana (E2): ściana przed nim w zasięgu jego gestów — dłonie, głowa i ciało wchodzą w nią najwyżej 2 px, tasak 4 px;
-## - Stalker przenika (E5): z sondami stropu i ściany poza identyczna jak bez nich; krawędź przenikania — okno kafli, rdzeń, głębokość za kratą
-##   i w ścianie (`phase_depth_px`), bez przeszkody efekt wyłączony.
+## - Stalker przenika (E5): z sondą ściany poza identyczna jak bez niej; krawędź przenikania — okno kafli, rdzeń, głębokość za kratą
+##   i w ścianie (`phase_depth_px`), bez przeszkody efekt wyłączony;
+## - Stalker pod litą skałą (STALKER_PLAN.md ST4.1, SPEC `duck`): pod 48 px cała siatka w spoczynku i marszu pod stropem, w zapowiedzi i ciosie
+##   głowa i barki, pod 28 px schyla się najwyżej o 10 px i resztę przenika; wejście i wyjście płynne i takie same przy 30 i 120 kl./s;
+##   `level.gd _no_deck`: kładki i kraty nie są dla niego stropem.
 ## Wejście pod niską kładkę w symulacji, strefę trafień schylonego i szarżę w kratę sprawdza `--enemytest`, modele na prawdziwych mapach —
 ## `tools/clip_audit.gd`.
 ##   godot --headless --path prototype -s tools/test_headroom.gd
@@ -53,6 +56,7 @@ func _process(_d: float) -> bool:
 	_test_squeeze()
 	_test_walls()
 	_test_stalker()
+	_test_duck()
 	_test_phase()
 	_finish()
 	return true
@@ -93,6 +97,10 @@ func _test_room_above() -> void:
 		got.append(snappedf(Level.room_above(c, feet, 80.0, solid, deck), 0.01))
 	var want := [80.0, 80.0, snappedf(feet - (2.0 + float(Level3D.DECK_H["-"])) * TILE, 0.01), snappedf(feet - (2.0 + float(Level3D.DECK_H["="])) * TILE, 0.01), 48.0, 0.0]
 	_check("room_above: bez stropu limit, pod `-` 29,2 px, pod `=` 28,2 px (spód deski jak w 3D), skała 3 kafle wyżej 48 px, ściana 0 — %s" % str(got), got == want)
+	var rock := []
+	for c in 6:
+		rock.append(Level.room_above(c, feet, 80.0, solid, Callable(Level, "_no_deck")))
+	_check("rock_headroom (Stalker): pod kładką i kratą limit, pod skałą 48 px, ściana 0 — %s" % str(rock), rock == [80.0, 80.0, 80.0, 80.0, 48.0, 0.0])
 	_check("room_above: limit 44 przycina skałę 48 px do 44", is_equal_approx(Level.room_above(4, feet, 44.0, solid, deck), 44.0))
 	_check("room_above: poza siatką (synteza testów daleko od mapy) — 0", is_equal_approx(Level.room_above(-5, feet, 44.0, solid, deck), 0.0))
 
@@ -263,17 +271,80 @@ func _test_walls() -> void:
 		_check("%s przy ścianie %.1f px: bez niej sięga %.1f px, z nią ciało %.1f px, broń %s" % [kind, wall, free, worst.x, ("%.1f px" % worst.y) if is_finite(worst.y) else "—"],
 			free > wall + 2.0 and worst.x <= wall + 2.0 and (not is_finite(worst.y) or worst.y <= wall + 4.0))
 
-## Stalker (SPEC `phase`) przenika: z sondami stropu 28 px i ściany 14 px poza identyczna jak bez nich.
+## Stalker (SPEC `phase`) przenika: z sondą ściany 14 px i wysokiego stropu poza identyczna jak bez nich.
 func _test_stalker() -> void:
 	_prep_kind("stalker")
 	var same := true
 	var notes: Array = []
 	for phase in ["idle", "walk", "windup", "attack"]:
 		var a := _sequence("stalker", phase, INF, INF)
-		var b := _sequence("stalker", phase, 28.0, 14.0)
+		var b := _sequence("stalker", phase, 72.0, 14.0)
 		same = same and a.is_equal_approx(b)
 		notes.append("%s %.1f/%.1f" % [phase, b.x, b.y])
-	_check("Stalker z sondami stropu 28 px i ściany 14 px — poza bez zmian (wierzch / przód: %s)" % ", ".join(notes), same)
+	_check("Stalker z sondami stropu 72 px i ściany 14 px — poza bez zmian (wierzch / przód: %s)" % ", ".join(notes), same)
+
+## Stalker pod litą skałą (ST4.1): `_ceiling` udaje tu bryłę (stalker.gd `headroom_at` pomosty pomija).
+func _test_duck() -> void:
+	var most := float((Enemy3D.SPEC["stalker"] as Dictionary)["duck"])
+	_check("Stalker: SPEC `duck` %.0f px = stalker.gd DUCK" % most, is_equal_approx(most, float((load("res://scripts/stalker.gd") as Script).get_script_constant_map()["DUCK"])))
+	for phase in ["idle", "walk"]:
+		var a := _sequence("stalker", phase, INF, INF)
+		var b := _sequence("stalker", phase, 48.0, INF)
+		_check("Stalker pod skałą 48 px, %s: wierzch siatki %.1f → %.1f px (≤ 48,5), stopy bez zmian (%.1f / %.1f px)" % [phase, a.x, b.x, a.z, b.z],
+			b.x <= 48.0 + TOL and absf(a.z - b.z) <= 1.5)
+	# strop pojawia się i znika w marszu, zapowiedzi i ciosie: głowa pod nim, najwyżej `most` px niżej, bez skoku i tak samo przy każdym FPS
+	var ends := []
+	for fps in [60.0, 30.0, 120.0]:
+		for room in [48.0, 28.0]:
+			var r := _duck_run(room, fps)
+			ends.append(r["deep"])
+			_check("Stalker pod skałą %.0f px, %.0f kl./s: schyla się o %.1f px (≤ %.0f), głowa i barki %.1f px, najszybciej %.0f px/s, prostuje się w %.2f s (≤ 0,6)" % [room, fps, r["deep"], most, r["top"], r["rate"], r["back"]],
+				float(r["deep"]) <= most + 0.05 and float(r["deep"]) > 0.5 and (room < 40.0 or float(r["top"]) <= 48.0 + TOL) and float(r["rate"]) <= 80.0 and float(r["back"]) <= 0.6)
+	_check("Stalker: schylenie takie samo przy 30, 60 i 120 kl./s (%s px)" % str(ends.map(func(v): return snappedf(v, 0.1))),
+		absf(ends[0] - ends[2]) <= 0.8 and absf(ends[0] - ends[4]) <= 0.8 and absf(ends[1] - ends[3]) <= 0.1 and absf(ends[1] - ends[5]) <= 0.1)
+
+## Marsz 0,5 s bez stropu, 1,5 s pod skałą `room` px (w tym zapowiedź i cios), potem znów bez: {deep — największe schylenie, top — najwyższa
+## głowa od 0,3 s pod stropem, rate — największa prędkość schylenia px/s, back — s do wyprostowania}.
+func _duck_run(room: float, fps: float) -> Dictionary:
+	_room = INF
+	_from = -INF
+	var e: Node3D = Enemy3D.new()
+	e.set("life_seed", 3)
+	root.add_child(e)
+	e.setup("stalker", true)
+	e.set("ceiling", func(_dx: float, limit: float) -> float: return minf(_room, limit))
+	var dt := 1.0 / fps
+	var out := {"deep": 0.0, "top": 0.0, "rate": 0.0, "back": 9.0}
+	var ctx := {"st": 2, "look": Vector3(90.0, -12.0, 1.0), "grounded": true, "windup_duration": 0.5}
+	var was := 0.0
+	var t := 0.0
+	var hit := false
+	while t < 3.0:
+		_room = room if t >= 0.5 and t < 2.0 else INF
+		var wind := t >= 1.2 and t < 1.7
+		ctx["winding"] = wind
+		ctx["windup_remaining"] = 1.7 - t
+		ctx["st"] = 4 if wind else 2
+		e.call("motion_context", ctx)
+		if t >= 1.7 and not hit:
+			hit = true
+			e.call("trigger", "attack", "")
+		if wind or (t >= 1.7 and t < 2.2):
+			e.call("pose", dt, "windup" if wind else "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0)
+		else:
+			e.position.x += 88.0 * PX * dt
+			e.call("pose", dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 88.0, 88.0 * dt)
+		var d := float(e.get("duck_px"))
+		out["deep"] = maxf(out["deep"], d)
+		out["rate"] = maxf(out["rate"], absf(d - was) / dt)
+		was = d
+		if t >= 0.8 and t < 2.0:
+			out["top"] = maxf(out["top"], float(e.get("squeeze_top")))
+		if t >= 2.0 and d < 0.3 and float(out["back"]) > 8.0:
+			out["back"] = t - 2.0
+		t += dt
+	e.free()
+	return out
 
 ## Krawędź przenikania Stalkera (E5, D3): podłoga w wierszu 10, krata `=` w wierszu 7 nad nim (kolumny 6–10, spód 44,2 px nad stopami — nad
 ## biodrami), lita ściana w kolumnie 12 (stopy w kolumnie 8). Okno kafli 9 × 7, rdzeń w biodrach, głębokość: głowa nad kratą i punkt w ścianie

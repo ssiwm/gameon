@@ -324,9 +324,15 @@ pochylić się. Rozmiar modeli bez zmian. Tylko obraz: zasięg i linia ciosu bez
   zapowiedzi, przysiad poza zasięgiem albo **Q, które przerywa zapowiedź** (§8.4). Trafienie zabiera **serca wg trudności: EASY 1, NORMAL 2,
   HARD 3**. Powód: w dziennikach 1.2 trafiał 10% zamachów za jedno serce i dawał 5% upadków — nie było po co wydawać hałasu.
 - Porusza się poza kadrem (dźwięk z głośników 3D), atakuje znienacka.
-- **Jako jedyny przenika kładki, kraty, stropy i ściany (od 1.7.827, `CLEARANCE_PLAN.md`):** model idzie w pełnej wysokości i pełnym geście
-  przez przeszkody, a część ciała za kratą albo w ścianie ciemnieje i rozpływa się w szumie (krawędź przenikania). Tylko obraz: ruch,
-  nawigacja i strefa trafień (54 px) bez zmian, barykady nadal rozbija.
+- **Jako jedyny przenika kładki, kraty i ściany (od 1.7.827, `CLEARANCE_PLAN.md`):** model idzie w pełnym geście przez przeszkody, a część
+  ciała za kratą albo w ścianie ciemnieje i rozpływa się w szumie (krawędź przenikania). Ruch i nawigacja bez zmian, barykady nadal rozbija.
+- **Pod litą skałą się schyla (od 1.7.904, `STALKER_PLAN.md` ST4):** w korytarzu niższym niż on sam opuszcza głowę i barki o tyle, ile trzeba,
+  najwyżej o 10 px, i prostuje się dopiero za nim. Strefa trafień schodzi razem z nim: 48 px w korytarzu na 3 kafle, najmniej 44 px. Czego
+  nie zmieści w tych 10 px, to przenika jak przedtem. Pod kładką i kratą idzie wyprostowany.
+- **Patrzy na to, na co poluje (od 1.7.904, ST4):** twarz z oczami trzyma cel w marszu i w zapowiedzi, w szukaniu patrzy na miejsce, które sprawdza,
+  a gdy cel jest za jego plecami — odwraca głowę przez bark. Z bliska patrzy na gracza spod czoła. Po samym kierunku oczu widać, czy to za tobą idzie.
+- **Skrada się inaczej, niż goni (od 1.7.904, ST4):** w czatowaniu, szukaniu i odejściu idzie nisko, długim i rzadkim krokiem, z rękami zwieszonymi
+  przed ciałem. W polowaniu prostuje się i stawia kroki szybko i twardo. Prędkości bez zmian.
 - **Mechanika tropu:** idzie do ostatniego głośnego punktu. Udane przesterowanie (§8.4) przyciąga go do miejsca aktywacji przez maksymalnie 15 s (`NoiseMgr.LURE_LOCK`). W tym czasie ignoruje nowy hałas. Wykrycie światła przerywa działanie wabika, a kolejny udany wabik przenosi źródło dźwięku. Po upływie czasu nasłuchuje przy wabiku, potem szuka wokół niego jak po każdym innym hałasie.
 - **Światło go przyciąga** (latarka na wrogu = śmierć). Ciemność i kucanie = szansa ucieczki. Od 1.7.487 widzi też gracza stojącego w świetle zapalonej lampy misji (znacznik `I`, do 8 m od żarówki, z 12 m, bez ściany) — lampę można zestrzelić: gaśnie, sypie szkłem, hałas mały.
 - Można go „uspokoić": obniżyć Uwagę poniżej progu przez 60 s (żadnych strzałów, wabik gdzieś daleko).

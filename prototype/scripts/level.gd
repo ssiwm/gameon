@@ -1024,6 +1024,14 @@ func _deck_thickness(c: int, r: int) -> float:
 func headroom(x: float, feet_y: float, limit: float) -> float:
 	return room_above(int(floor(x / TILE)), feet_y, limit, _is_solid, _deck_thickness)
 
+## `headroom` bez pomostów: tylko lita skała i mur. Pod nimi schyla się Stalker (STALKER_PLAN.md ST4.1, decyzja D3 a) — przez kładki
+## i kraty dalej przenika.
+func rock_headroom(x: float, feet_y: float, limit: float) -> float:
+	return room_above(int(floor(x / TILE)), feet_y, limit, _is_solid, _no_deck)
+
+static func _no_deck(_c: int, _r: int) -> float:
+	return 0.0
+
 ## Odległość (px) od `x` do lica pierwszej litej kolumny w stronę `dir` (±1), sprawdzanej w pasie `h0…h1` px nad stopami `feet_y`; własna
 ## kolumna się nie liczy (stoi w niej ciało, a strop nad nim to `headroom`). Pomost liczy się tylko krawędzią zwróconą do ciała, gdy jego
 ## płyta leży w pasie: stopień schodów albo koniec kładki przed piersią (clip_audit: Wołek u stóp schodów kryjówki tułowiem 10,8 px w kracie,
