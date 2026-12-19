@@ -47,7 +47,7 @@ const FRAME_IN := 0.12                     ## m: tyle skała zachodzi pod ramę 
 const TONE := Vector3(0.97, 1.15, 1.36)    ## mnożnik albedo: ton i jasność płaskiej skały obok (pomiar w grze 2026-12-19)
 const TONE_VAR := 0.09                     ## o tyle jaśnieje i ciemnieje skała wzdłuż tunelu, falami dłuższymi niż kadr: w tunelu 1.2 (360 m) ten sam wzór wraca co 32 m
 const DECAL_Z := -2.6                      ## m: środek rzutu grafiti na skałę
-const DECAL_PX := 480                      ## szerokość napisu w atlasie dekali silnika (`graffiti_tex`)
+const DECAL_PX := 446                      ## szerokość napisu w atlasie dekali silnika (`graffiti_tex`)
 const PAINT_GAIN := {"g_patrol7": 3.8}     ## rozjaśnienie farby: czarny szablon ginął między cieniami spękań, więc na skale jest jasny jak żółte napisy
 const DECAL_DEPTH := 1.5                   ## m: głębokość rzutu (−3,35…−1,85) — bez rekwizytów przy ścianie (plecy na −1,8)
 const SEAM := 0.55                         ## m: pas ściemnienia przy stropie i bokach (jak `Level3D._back_seams`)
@@ -399,8 +399,9 @@ static func _graffiti(nm: String, xf: Transform3D) -> Decal:
 	return d
 
 ## Napis zmniejszony do DECAL_PX. Silnik trzyma tekstury wszystkich węzłów `Decal` w jednym atlasie RGBA8 o bokach 2^n, więc napisy 1024 px
-## z `art/world3d/decals` powiększały go o 40 MB w 1.1 i 80 MB w 1.3 — więcej niż tekstury całej skały. 480 px daje ok. 3 MB, a na ścianie
-## to nadal ok. 1 teksel na piksel kadru 4K.
+## z `art/world3d/decals` powiększały go o 40 MB w 1.1 i 80 MB w 1.3. Podczas wczytywania są w nim naraz napisy i 167 tekstur efektów (ślady kul,
+## krew): komplet 13 napisów mieści się obok nich w 4096 × 2048 px, czyli w atlasie takim jak bez skały, dopiero przy 446 px. Przy 480 px atlas
+## podwajał się w 1.2 i 1.3 (+43 MB). Na ścianie to nadal prawie 1 teksel na piksel kadru 4K.
 static func graffiti_tex(nm: String) -> Texture2D:
 	var path := Level3D.decal_path(nm)
 	if not _paint.has(path):
