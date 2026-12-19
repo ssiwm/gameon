@@ -12,6 +12,8 @@ extends CharacterBody2D
 ##   Trafienie go spowalnia, ale zatrzymuje najwyżej raz na STAGGER_COOLDOWN — ostrzałem nie da się go unieruchomić
 ##   Teren spowalnia go tak samo jak gracza (woda, błoto) — na każdej powierzchni zostaje wolniejszy od biegnącego
 ##   Ciało widać tylko z bliska; z daleka są same oczy
+##   Po krawędziach (pomost, rant, dziura, spadek) wspina się, skacze i opuszcza (stalker_climb.gd): póki stoi, może zawrócić, oderwany
+##   kończy ruch, w locie kula go nie zatrzyma, a cios zaczyna dopiero na podłożu
 ##   Barykada z desek na drodze do hałasu go nie zatrzymuje: podchodzi i rozbija ją (deska na cios co SMASH_EVERY s) — kupuje sekundy,
 ##   nie azyl (DESTRUCTION_PLAN.md D2b). Mur i kratka zostają dla niego ścianą.
 ##
@@ -27,6 +29,7 @@ extends CharacterBody2D
 
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
+const Climb := preload("res://scripts/stalker_climb.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
 const HURT_H := 54.0                         ## px: wysokość strefy trafień = model (enemy3d.gd SPEC „fit")
 const Lights := preload("res://scripts/lights.gd")
@@ -41,7 +44,7 @@ const SLEEP_THRESHOLD := 30.0
 const NightShift := preload("res://scripts/night_shift.gd")
 const HUNT_SPEED := 88.0
 const LURK_SPEED := 55.0
-const CLIMB_SPEED := 60.0
+const CLIMB_SPEED := Climb.SPEED     ## px/s po krawędziach grafu (60): krawędź trwa swoją długość / prędkość, tor i poza w stalker_climb.gd
 const ATTACK_COOLDOWN := 1.5
 const RETREAT_DIST := 6.0
 const HESITATION := 0.45
@@ -84,6 +87,7 @@ const SEE_FULL := 60.0
 const APPEAR_COOLDOWN := 20.0   ## s między kolejnymi „pojawieniami się" (dźwięk stalker_appear)
 const SEE_NONE := 160.0
 const SHADOW_LEAD := 0.25       ## o tyle odsłonięcia cień wyprzedza ciało: na ścianie widać go od 185 px (ST2.1, „sylwetka, dźwięk, cień” z GDD §7.3)
+const CLIMB_QUIET := 0.4        ## głośność pazurów i lądowania, gdy czatuje (w polowaniu 1): kroków wtedy nie słychać, ale deski nad głową — tak
 const VEIL_MID := 27.0          ## px: środek ciała nad stopami — od niego kierunek do gracza, z którego ciało wychodzi z mroku (`veil_to`)
 
 # nad tym progiem hałasu stalker poluje (szybko), poniżej — czatuje (wolno)
@@ -168,10 +172,19 @@ var _smash: Node2D = null
 var _smash_side := -1.0
 var _smash_for := Vector2.INF
 var _smash_cd := 0.0
+var _smash_frame := 0                  ## klatka fizyki ostatniego kroku rozbijania (przerwany zamach zaczyna się od nowa)
 var _smash_check := Vector2.INF
-## Tor bieżącej krawędzi skoku/spadku jako łamana (punkty pośrednie).
-var _leg: Array[Vector2] = []
-var _leg_for := -1
+## Krawędź w toku (skok, spadek, zejście przez kładkę; ST2.5): ruch, tor i czas liczy wspólny model. Póki stoi na podłożu startu
+## (`Plan.committed`), nowy cel może ją odwołać; potem dochodzi do końca. W locie (`Plan.flying`) spowolnienie i zatrzymanie po kuli
+## czekają na lądowanie.
+var _edge: Climb.Plan = null
+var _edge_u := 0.0                     ## postęp 0..1
+var _edge_n := 0                       ## numer krawędzi od wczytania mapy (w sieci modulo 256)
+var _edge_at := Vector2.ZERO           ## gdzie stanął po ostatnim kroku krawędzi; przeniesiony z zewnątrz liczy drogę od nowa
+var _edge_buf: Array = []              ## klient: [[t serwera, krawędź albo null, postęp], …] do odczytu w chwili obrazu (`_edge_show`)
+var _edge_shown: Climb.Plan = null     ## klient: krawędź i postęp pokazywane w tej klatce
+var _edge_shown_u := 0.0
+var _edge_over: Climb.Plan = null      ## klient: ostatnia krawędź, której obraz już się skończył
 
 ## Stan (ST0.1). Kolejność w `_state_now` rozstrzyga, gdy działa kilka liczników naraz: zapowiedź nie ustępuje kuli (jak dotąd), kula
 ## w cofnięciu daje STAGGER, a resztę cofnięcia odczekuje potem jako RECOVER.
@@ -187,7 +200,10 @@ var hit_from := 0                      ## −1 / +1: strona świata, z której p
 var lit_seq := 0                       ## światło przestawiło mu cel (latarka, broń świecąca, lampa misji), nie częściej niż co LIT_GAP s
 var bait_seq := 0                      ## Q przerwało zapowiedź
 var smash_seq := 0                     ## SMASH_LEAD s przed każdym ciosem w barykadę
-var climb := 0                         ## Nav.Edge bieżącego odcinka drogi (0 = marsz); `grounded` w widoku przyjdzie z klipami wspinaczki (ST2c)
+enum Smash { CLAW, BOTH, RAM }         ## rodzaj ciosu dla widoku (ST2.6): pazury na przemian, oburęczny na koniec, barkiem w drzwi metalowe
+var smash_move: int = Smash.CLAW
+var smash_age := 1.0                   ## s od ostatniego `smash_seq` (w sieci klatki, najwyżej 15)
+var climb := 0                         ## Nav.Edge bieżącego odcinka drogi (0 = marsz)
 var look := Vector3.ZERO               ## cel wzroku jak enemy_priest.gd: (dx, dy) px od stóp, z = 1 (z = 0: brak celu)
 const LIT_GAP := 1.5                   ## s: najkrótsza przerwa między kolejnymi `lit_seq` (snop przesuwany po nim nie szarpie co 0,25 s)
 const SMASH_LEAD := 0.35               ## s przed ciosem w barykadę: zamach widoku (ST2.6)
@@ -222,20 +238,25 @@ func _ready() -> void:
 ## Stan i liczniki (ST0.2): `st`, `st_t`, `lit_seq`, `bait_seq`, `smash_seq`, `climb`, `look`. Od ST1 także `hit_seq` / `hit_at` / `hit_from`
 ## (wspólny `track_hits`: słaba sprężyna trafienia i rana mazi, która się zasklepia) i `slow` — spowolnienie po kuli (naparcie pod ogniem,
 ## enemy3d.gd `_react_pose`). U klienta przed pierwszą paczką `_sync` stan i liczniki są −1: widok przyjmuje pierwszą wartość bez reakcji,
-## więc dołączający gracz nie ogląda starych zdarzeń. `grounded` zostaje true do klipów wspinaczki (ST2c; false daje pozę lotu).
+## więc dołączający gracz nie ogląda starych zdarzeń. Krawędź (ST2.5): `edge` (stalker_climb.gd `Plan`) i `edge_u`; w jej właściwym ruchu
+## `grounded` jest false i pozę prowadzą tabele modelu, dojście i odejście to zwykły marsz.
 func view_info() -> Dictionary:
 	var srv := NoiseMgr.is_server()
 	var known := srv or _synced
+	var edge := _edge if srv else _edge_shown
+	var edge_u := _edge_u if srv else _edge_shown_u
+	var acting := edge != null and edge.acting(edge_u)
+	var loud := awake and NoiseMgr.level >= HUNT_NOISE
 	return {"kind": "stalker", "alive": true, "winding": winding, "sp": 0, "flash": false, "attack_seq": visual_attack_seq,
 		"target_y": _grab_target_y(_windup_target) if srv and winding else _visual_target_y,
-		"grounded": true, "windup_remaining": maxf(_windup, 0.0) if srv else _view_windup_remaining,
+		"grounded": not acting, "edge": edge, "edge_u": edge_u, "windup_remaining": maxf(_windup, 0.0) if srv else _view_windup_remaining,
 		"windup_duration": maxf(_windup_duration, _windup) if srv else _view_windup_duration,
 		"eye_a": eye_alpha(global_position.distance_to(_local_player_pos()), NoiseMgr.level >= HUNT_NOISE, winding),
 		"st": st if known else -1, "st_t": st_t, "lit_seq": lit_seq if known else -1, "bait_seq": bait_seq if known else -1,
-		"smash_seq": smash_seq if known else -1, "climb": climb, "look": look,
+		"smash_seq": smash_seq if known else -1, "smash_move": smash_move, "smash_age": smash_age, "climb": climb, "look": look,
 		"hit_seq": hit_seq if known else -1, "hit_at": hit_at, "hit_from": hit_from, "slow": (_slow > 0.0) if srv else _view_slow,
 		"shadow_a": _reveal(SHADOW_LEAD), "veil_to": _local_player_pos() - global_position + Vector2(0.0, VEIL_MID),
-		"tread": 1.0 if awake and climb == 0 and NoiseMgr.level >= HUNT_NOISE else 0.0}
+		"tread": 1.0 if loud and not acting else 0.0, "climb_k": 1.0 if loud else CLIMB_QUIET}
 
 ## Jasność oczu (0..1, GDD §8.5 „słabo błyszczące oczy”): z bliska jak ciało, dalej 0,18 do 260 px i 0,06 poza tym, poza polowaniem
 ## ×0,45, w zapowiedzi 1,0 (rozbłysk). Liczona u każdego klienta od jego gracza — obraz, bez synchronizacji (ENEMY_POLISH_PLAN.md E2).
@@ -290,8 +311,7 @@ func reset_enemy() -> void:
 	st = St.DORMANT                       # liczniki zdarzeń zostają: widok porównuje je z ostatnio widzianymi
 	st_t = 0.0
 	visible = false
-	_path = []
-	_path_goal = Vector2.INF
+	_drop_path()
 	_smash = null
 	_smash_check = Vector2.INF
 	pass_state = Pass.IDLE
@@ -306,16 +326,20 @@ func _physics_process(delta: float) -> void:
 	# więc cache'owany _server_sim bywał błędny i klient wysyłał _sync do serwera
 	if not NoiseMgr.is_server():
 		global_position = _snaps.pos(_remote_pos)          # droga z bufora stanów (net_snaps.gd)
+		_edge_show(LagComp.view_t())
 		_view_windup_remaining = maxf(0.0, _view_windup_remaining - delta)
 		st_t += delta
+		smash_age = minf(smash_age + delta, 1.0)
 		_redraw()
 		return
 
 	_clock += delta
+	smash_age = minf(smash_age + delta, 1.0)
 	_attack_timer = maxf(0.0, _attack_timer - delta)
 	_hesitate = maxf(0.0, _hesitate - delta)
-	_stagger_t = maxf(0.0, _stagger_t - delta)
-	_slow = maxf(0.0, _slow - delta)
+	if not _flying():                                     # kula w locie zadziała po lądowaniu
+		_stagger_t = maxf(0.0, _stagger_t - delta)
+		_slow = maxf(0.0, _slow - delta)
 	_stagger_cd = maxf(0.0, _stagger_cd - delta)
 	_retreat_timer = maxf(0.0, _retreat_timer - delta)
 	_listen = maxf(0.0, _listen - delta)
@@ -386,7 +410,7 @@ func _physics_process(delta: float) -> void:
 
 		if _windup > 0.0:
 			_tick_windup(delta)
-		elif _retreat_timer <= 0.0 and _hesitate <= 0.0 and _stagger_t <= 0.0:
+		elif _flying() or (_retreat_timer <= 0.0 and _hesitate <= 0.0 and _stagger_t <= 0.0):
 			_move_toward_target(delta, noise)
 			if _retreat_timer <= 0.0:
 				_try_begin_windup()
@@ -414,7 +438,7 @@ func _state_now(noise: float) -> int:
 		return St.DORMANT
 	if _windup > 0.0:
 		return St.WINDUP
-	if _stagger_t > 0.0:
+	if _stagger_t > 0.0 and not _flying():
 		return St.STAGGER
 	if _retreat_timer > 0.0:
 		return St.RECOVER
@@ -434,6 +458,9 @@ func _enter_state(prev: int) -> void:
 		winding = false                                 # każde zaśnięcie kończy zapowiedź — także `awake` ustawione z zewnątrz (testy)
 		_windup = 0.0
 		_windup_target = null
+		if _edge != null:
+			global_position = _edge.to if _edge.committed(_edge_u) else global_position      # nie zasypia w powietrzu
+			_drop_path()
 
 ## Cel wzroku dla widoku (ST0.2; głowa za celem w ST4.2): w zapowiedzi — cel ciosu, przy barykadzie — barykada, w ruchu i nasłuchu — cel
 ## ruchu (źródło hałasu, wabik, świecący). Uśpiony: brak celu.
@@ -601,8 +628,7 @@ func _emerge(at: Vector2, noise: float) -> void:
 	_seen_serial = NoiseMgr.noise_serial
 	_arrived = false
 	_listen = 0.0
-	_path = []
-	_path_goal = Vector2.INF
+	_drop_path()
 	print("[STALKER] passing: emerges at %s (noise %.0f)" % [str(at.round()), noise])
 	SessionLog.event("stalker", {"what": "pass_in", "noise": roundi(noise), "pos": SessionLog.xy(at)})
 
@@ -621,8 +647,7 @@ func _hold_away() -> void:
 	global_position = _home
 	_remote_pos = _home
 	target_pos = _home
-	_path = []
-	_path_goal = Vector2.INF
+	_drop_path()
 	print("[STALKER] held off (vein arena)")
 	SessionLog.event("stalker", {"what": "hold", "noise": roundi(NoiseMgr.level)})
 
@@ -638,8 +663,7 @@ func _vanish() -> void:
 	global_position = _home
 	_remote_pos = _home
 	target_pos = _home
-	_path = []
-	_path_goal = Vector2.INF
+	_drop_path()
 
 ## Ruch po powierzchniach poziomu: poziomo w stronę celu, wspinaczka tylko
 ## gdy jest już blisko celu w poziomie (cel na platformie). Ograniczony ścianami.
@@ -648,12 +672,17 @@ func _vanish() -> void:
 ## własną prędkością, skoki/spadki/zeskoki „wspinaczką" (CLIMB_SPEED).
 ## Wcześniej szedł prosto i przenikał przez ściany (maska kolizji 0).
 func _move_toward_target(delta: float, noise: float) -> void:
+	if _edge != null and global_position.distance_to(_edge_at) > 1.0:
+		_drop_path()                                        # ktoś go przeniósł w trakcie krawędzi
 	var speed := (HUNT_SPEED if noise >= HUNT_NOISE else LURK_SPEED) * Difficulty.m("stalker_speed")
 	if _slow > 0.0:
 		speed *= HIT_SLOW
 	var lvl := get_tree().get_first_node_in_group("level")
 	if lvl != null:
 		speed *= float(Surfaces.of(lvl.surface_at(global_position))["speed"])      # woda i błoto hamują go jak gracza (GDD §8.5)
+	if _edge != null and _edge.committed(_edge_u):
+		_edge_step(delta, speed)                            # oderwał się od podłoża: kończy ruch, nawet gdy cel się zmienił
+		return
 	if lvl != null and lvl.nav != null:
 		if _smash_tick(delta, speed, lvl.nav):
 			return
@@ -665,6 +694,7 @@ func _move_toward_target(delta: float, noise: float) -> void:
 			if _smash != null:
 				_smash_for = target_pos
 				_smash_cd = SMASH_FIRST
+				smash_move = Smash.RAM if String(_smash.get("mat_id")) == "door_metal" else Smash.CLAW      # postawa w widoku jeszcze przed ciosem
 				_arrived = false
 				_listen = 0.0
 				_hesitate = 0.0
@@ -695,15 +725,21 @@ func _smash_tick(delta: float, speed: float, nav: AStar2D) -> bool:
 	if absf(global_position.x - stand.x) > 0.5:
 		global_position = global_position.move_toward(Vector2(stand.x, global_position.y), speed * delta)
 		return true
+	var metal := String(_smash.get("mat_id")) == "door_metal"   # drzwi metalowe: barkiem (szarża), dwa razy dłużej niż drewniane (W1)
+	var frame := Engine.get_physics_frames()
+	if _smash_cd < SMASH_LEAD and frame - _smash_frame > 1:
+		_smash_cd = SMASH_LEAD + delta * 0.5            # kula albo zapowiedź przerwała zamach: zaczyna go od nowa, cios nie pada znikąd
+	_smash_frame = frame
 	var before := _smash_cd
 	_smash_cd -= delta
 	if before > SMASH_LEAD and _smash_cd <= SMASH_LEAD:
+		smash_move = Smash.RAM if metal else (Smash.BOTH if float(_smash.get("hp")) <= SMASH_DMG else Smash.CLAW)
 		smash_seq += 1                                  # zamach widoku SMASH_LEAD s przed obrażeniami (ST2.6)
+		smash_age = 0.0
 	if _smash_cd <= 0.0:
 		_smash_cd = SMASH_EVERY
 		smash_hits += 1
-		var at := Vector2(rc.position.x if _smash_side < 0.0 else rc.end.x, rc.end.y - 26.0)
-		var metal := String(_smash.get("mat_id")) == "door_metal"   # drzwi metalowe: barkiem (szarża), dwa razy dłużej niż drewniane (W1)
+		var at := Vector2(rc.get_center().x + _smash_side, rc.end.y - 26.0)      # lico desek w połowie kafla: tam sięgają pazury i stąd lecą drzazgi
 		_smash.call("take_hit", {"type": "charge" if metal else "claw", "amount": SMASH_DMG, "pos": at, "dir": Vector2(-_smash_side, 0.0), "src": "stalker"})
 		_seen_serial = NoiseMgr.noise_serial            # własne uderzenia (i trzask rozbitych desek) nie przestawiają mu celu
 	return true
@@ -739,11 +775,17 @@ func _follow_path(delta: float, speed: float, nav: AStar2D, goal := Vector2.INF)
 	var to := target_pos if goal == Vector2.INF else goal
 	if to != _path_goal:
 		_path_goal = to
-		_path = nav.find_path(global_position, to)
+		# Na początku krawędzi stoi jeszcze na jej podłożu, więc drogę liczy z jej początku. Ta sama krawędź na początku nowej drogi biegnie
+		# dalej (seria strzałów przestawia cel co chwilę i nie może trzymać go na rancie), inna ją odwołuje.
+		_path = nav.find_path(_edge.from if _edge != null else global_position, to)
 		_path_i = 1
-		_leg_for = -1
+		if _edge != null and not (_path.size() > 1 and int(_path[1].kind) == _edge.kind and (_path[1].pos as Vector2).distance_to(_edge.to) < 0.5):
+			_edge = null
+	climb = 0
+	if _edge != null:
+		_edge_step(delta, speed)
+		return
 	if _path_i >= _path.size():
-		climb = 0
 		if not _arrived and goal == Vector2.INF:
 			# dotarł do źródła hałasu (najbliższy punkt na powierzchni): NASŁUCHUJE
 			_arrived = true
@@ -752,34 +794,45 @@ func _follow_path(delta: float, speed: float, nav: AStar2D, goal := Vector2.INF)
 		return
 	var wp: Vector2 = _path[_path_i].pos
 	var kind: int = _path[_path_i].kind
-	var v := speed
-	var aim := wp
-	climb = kind if kind != Nav.Edge.WALK else 0
 	if kind != Nav.Edge.WALK:
-		v = minf(speed, CLIMB_SPEED)
-		if _leg_for != _path_i:
-			_leg_for = _path_i
-			_leg = _leg_points(global_position, wp, kind)
-		while not _leg.is_empty() and global_position.distance_to(_leg[0]) <= 0.5:
-			_leg.remove_at(0)
-		if not _leg.is_empty():
-			aim = _leg[0]
-	global_position = global_position.move_toward(aim, v * delta)
+		var base: Vector2 = _path[_path_i - 1].pos
+		if global_position.distance_to(base) <= 0.5:
+			_edge_start(kind, base, wp)
+			_edge_step(delta, speed)
+		else:
+			global_position = global_position.move_toward(base, speed * delta)      # najpierw na miejsce, z którego krawędź się zaczyna
+		return
+	global_position = global_position.move_toward(wp, speed * delta)
 	if global_position.distance_to(wp) < 0.5:
 		_path_i += 1
 
-## Tor krawędzi zamiast skosu (skos ścinał rogi kafli i przechodził przez
-## skrzynie). Odcinki biegną dokładnie korytarzami sprawdzanymi przy budowie
-## grafu (nav._jump_clear, spadek w kolumnie obok, zeskok w pionie).
-func _leg_points(from: Vector2, to: Vector2, kind: int) -> Array[Vector2]:
-	var up := 16.0   # kafel nad wyższym poziomem — przelot nad przeszkodą
-	match kind:
-		Nav.Edge.JUMP:
-			var top := minf(from.y, to.y) - up
-			return [Vector2(from.x, top), Vector2(to.x, top), to]
-		Nav.Edge.FALL:
-			return [Vector2(to.x, from.y), to]
-	return [to]
+## Krawędź grafu z punktu `from` do `to`: opis kafli i rodzaj ruchu raz, na wejściu (stalker_climb.gd).
+func _edge_start(kind: int, from: Vector2, to: Vector2) -> void:
+	var lvl := get_tree().get_first_node_in_group("level")
+	_edge = Climb.plan(kind, from, to, Climb.scan(kind, from, to, Callable(lvl, "cell_shape")), _facing)
+	_edge_u = 0.0
+	_edge_n += 1
+
+## Krok po krawędzi. W locie prędkość jest stała: bez spowolnienia po kuli i bez wody pod stopami.
+func _edge_step(delta: float, speed: float) -> void:
+	climb = _edge.kind
+	_edge_u = minf(_edge_u + (CLIMB_SPEED if _flying() else minf(speed, CLIMB_SPEED)) * delta / _edge.px, 1.0)
+	global_position = _edge.at(_edge_u)
+	_edge_at = global_position
+	if _edge_u >= 1.0:
+		_edge = null
+		climb = 0
+		_path_i += 1
+
+func _flying() -> bool:
+	return _edge != null and _edge.flying(_edge_u)
+
+## Droga i krawędź od nowa: przeniesienie, sen, restart, cios.
+func _drop_path() -> void:
+	_path = []
+	_path_goal = Vector2.INF
+	_edge = null
+	climb = 0
 
 ## Bez grafu (np. stara scena): prosto do celu.
 func _move_direct(delta: float, speed: float) -> void:
@@ -805,6 +858,8 @@ func _reach_for(pp: Node2D) -> float:
 func _try_begin_windup() -> void:
 	if _attack_timer > 0.0 or _windup > 0.0:
 		return
+	if _edge != null and _edge.acting(_edge_u):
+		return                                              # w trakcie wspinaczki i skoku nie bije: najpierw staje (ST2.5)
 	for p in get_tree().get_nodes_in_group("players"):
 		var pp := p as Node2D
 		if pp == null or pp.dead:
@@ -814,6 +869,8 @@ func _try_begin_windup() -> void:
 			_windup_duration = _windup
 			_windup_target = pp
 			winding = true
+			if _edge != null:
+				_drop_path()                                    # zatrzymał się na dojściu do krawędzi: po ciosie droga od nowa
 			_sw = {"d0": global_position.distance_to(pp.global_position), "t": 0.0, "react": -1.0, "busy": busy_of(pp), "crouch": bool(pp.crouching)}
 			return
 
@@ -1128,15 +1185,96 @@ func _send_state(delta: float) -> void:
 		return
 	_net_timer = 0.05
 	_sync.rpc(global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, LagComp.snap_t(), pass_state,
-		state_bits(), seq_bits(), st_t, hit_at, Vector2(look.x, look.y))
+		state_bits(), seq_bits(), st_t, hit_at, Vector2(look.x, look.y), edge_pack())
 
-## Stan do sieci (ST0.2): bity 0–3 `st`, 4–5 `climb`, 6–7 `hit_from` + 1, 8 — jest cel wzroku, 9 — spowolnienie po kuli (ST1.1).
+## Stan do sieci (ST0.2): bity 0–3 `st`, 4–5 `climb`, 6–7 `hit_from` + 1, 8 — jest cel wzroku, 9 — spowolnienie po kuli (ST1.1),
+## 10–13 — klatki 1/60 s od `smash_seq` (do 15), 14–15 — `smash_move` (ST2.6).
 func state_bits() -> int:
-	return (st & 15) | ((climb & 3) << 4) | (((hit_from + 1) & 3) << 6) | (256 if look.z > 0.5 else 0) | (512 if _slow > 0.0 else 0)
+	return (st & 15) | ((climb & 3) << 4) | (((hit_from + 1) & 3) << 6) | (256 if look.z > 0.5 else 0) | (512 if _slow > 0.0 else 0) \
+		| (mini(roundi(smash_age * 60.0), 15) << 10) | ((smash_move & 3) << 14)
 
 ## Liczniki zdarzeń do sieci: po 8 bitów (hit, lit, bait, smash); klient rozwija je w `_unwrap`.
 func seq_bits() -> int:
 	return (hit_seq & 255) | ((lit_seq & 255) << 8) | ((bait_seq & 255) << 16) | ((smash_seq & 255) << 24)
+
+## Krawędź do sieci: [numer (8 bitów) + opis kafli << 8 + zwrot << 14 + rodzaj << 15, postęp, skąd x, y, dokąd x, y]; pusta — brak krawędzi.
+## Klient buduje z tego ten sam `Plan`, więc poza i tor są wspólne, a w paczce leci tylko postęp.
+func edge_pack() -> PackedFloat32Array:
+	if _edge == null:
+		return PackedFloat32Array()
+	var head := (_edge_n & 255) | (_edge.bits << 8) | (16384 if _edge.dir > 0.0 else 0) | (_edge.kind << 15)
+	return PackedFloat32Array([head, _edge_u, _edge.from.x, _edge.from.y, _edge.to.x, _edge.to.y])
+
+## Klient: stan krawędzi z paczki `t` (czas serwera). Ta sama krawędź w kolejnych paczkach to ten sam obiekt — widok rozpoznaje po nim ruch.
+func _edge_note(t: float, pack: PackedFloat32Array) -> void:
+	if t < 0.0 or (not _edge_buf.is_empty() and t <= float(_edge_buf[-1][0])):
+		return
+	var plan: Climb.Plan = null
+	if pack.size() >= 6:
+		var head := int(pack[0])
+		for row in _edge_buf:
+			if row[1] != null and (row[1] as Climb.Plan).id == head:
+				plan = row[1]
+		if plan == null:
+			plan = Climb.plan(head >> 15, Vector2(pack[2], pack[3]), Vector2(pack[4], pack[5]), (head >> 8) & 63, 1.0 if head & 16384 else -1.0)
+			plan.id = head
+	_edge_buf.append([t, plan, pack[1] if plan != null else 0.0])
+	while _edge_buf.size() > NetSnaps.BUF:
+		_edge_buf.pop_front()
+
+## Klient: krawędź i postęp w chwili obrazu `t` (`LagComp.view_t`, jak droga w NetSnaps). Między paczkami tej samej krawędzi postęp idzie
+## liniowo. Gdy w następnej paczce jej już nie ma, dochodzi do końca (o ile zdążyła — inaczej została odwołana na podłożu), a nowa zaczyna
+## się tyle wcześniej, ile przeszła. Po ostatniej paczce przewiduje najwyżej NetSnaps.EXTRAP s. Przewidywanie bywa za szybkie: wtedy
+## obraz czeka, aż serwer go dogoni (postęp się nie cofa), a krawędź pokazana do końca nie zaczyna się drugi raz.
+func _edge_show(t: float) -> void:
+	var was := _edge_shown
+	var was_u := _edge_shown_u
+	_edge_shown = null
+	_edge_shown_u = 0.0
+	_edge_read(t)
+	if _edge_shown != null and _edge_shown == _edge_over:
+		_edge_shown = null
+		_edge_shown_u = 0.0
+	elif _edge_shown != null and _edge_shown == was:
+		_edge_shown_u = maxf(_edge_shown_u, was_u)
+	if was != null and _edge_shown != was:
+		_edge_over = was
+
+func _edge_read(t: float) -> void:
+	if is_nan(t) or _edge_buf.is_empty():
+		return
+	var i := _edge_buf.size() - 1
+	while i >= 0 and float(_edge_buf[i][0]) > t:
+		i -= 1
+	var b: Array = _edge_buf[i + 1] if i + 1 < _edge_buf.size() else []
+	if i >= 0 and _edge_buf[i][1] != null:
+		var a: Array = _edge_buf[i]
+		var plan: Climb.Plan = a[1]
+		var dt := t - float(a[0])
+		var u := float(a[2])
+		if b.is_empty():
+			var rate := CLIMB_SPEED / plan.px
+			if i > 0 and _edge_buf[i - 1][1] == plan:
+				rate = (u - float(_edge_buf[i - 1][2])) / maxf(float(a[0]) - float(_edge_buf[i - 1][0]), 0.001)      # wisi po kuli: stoi i tu
+			u += rate * minf(dt, NetSnaps.EXTRAP)
+		else:
+			var gap := maxf(float(b[0]) - float(a[0]), 0.001)
+			if b[1] == plan:
+				u = lerpf(u, float(b[2]), dt / gap)
+			elif u + CLIMB_SPEED / plan.px * (gap + 0.05) >= 1.0:
+				u += CLIMB_SPEED / plan.px * dt
+			else:
+				u = 1.0
+		if u < 1.0:
+			_edge_shown = plan
+			_edge_shown_u = u
+			return
+	if not b.is_empty() and b[1] != null:
+		var ahead: Climb.Plan = b[1]
+		var u0 := float(b[2]) - CLIMB_SPEED / ahead.px * (float(b[0]) - t)
+		if u0 >= 0.0:
+			_edge_shown = ahead
+			_edge_shown_u = u0
 
 ## Licznik klienta po paczce z młodszymi 8 bitami licznika serwera: rośnie o różnicę modulo 256 (pierwsza paczka ustawia punkt wyjścia).
 static func _unwrap(cur: int, low8: int) -> int:
@@ -1144,24 +1282,29 @@ static func _unwrap(cur: int, low8: int) -> int:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0, wind_duration := 0.0, target_y := NAN, t := -1.0, passing := Pass.IDLE,
-		bits := 0, seqs := 0, state_t := 0.0, new_hit_at := Vector2.ZERO, new_look := Vector2.ZERO) -> void:
+		bits := 0, seqs := 0, state_t := 0.0, new_hit_at := Vector2.ZERO, new_look := Vector2.ZERO, edge := PackedFloat32Array()) -> void:
 	pass_state = passing
 	st = bits & 15
 	climb = (bits >> 4) & 3
 	hit_from = ((bits >> 6) & 3) - 1
 	look = Vector3(new_look.x, new_look.y, 1.0) if bits & 256 else Vector3.ZERO
 	_view_slow = bits & 512 != 0
+	var blows := _unwrap(smash_seq, (seqs >> 24) & 255)
+	if blows != smash_seq or not _synced:
+		smash_age = float((bits >> 10) & 15) / 60.0              # zamach zaczął się przed wysłaniem paczki: widok dogania o tyle
+	smash_move = (bits >> 14) & 3
+	smash_seq = blows
 	_synced = true
 	st_t = state_t
 	hit_at = new_hit_at
 	hit_seq = _unwrap(hit_seq, seqs & 255)
 	lit_seq = _unwrap(lit_seq, (seqs >> 8) & 255)
 	bait_seq = _unwrap(bait_seq, (seqs >> 16) & 255)
-	smash_seq = _unwrap(smash_seq, (seqs >> 24) & 255)
 	if pos.distance_to(global_position) > 200.0:
 		global_position = pos                 # przeskok (wyjście z ciemności, zniknięcie, restart): bez przelotu przez mapę
 	_remote_pos = pos
 	_snaps.push(t, pos)                   # większy skok (> NetSnaps.SNAP_PX) czyści bufor: obraz staje od razu w nowym miejscu
+	_edge_note(t, edge)
 	awake = is_awake
 	winding = is_winding
 	_view_windup_remaining = maxf(wind_remaining, 0.0)
@@ -1201,11 +1344,16 @@ func _sprite_frame(reveal: float, hunting: bool, t: float) -> void:
 	if absf(dx) > 0.05:
 		_facing = signf(dx)
 		_moved_t = t
+	var edge := _edge if NoiseMgr.is_server() else _edge_shown
+	if edge != null and edge.acting(_edge_u if NoiseMgr.is_server() else _edge_shown_u):
+		_facing = edge.dir                                 # tabele ruchu są liczone w jego stronę (także w pionie, gdy x stoi)
 	if winding and is_instance_valid(_windup_target):
 		var to_target := _windup_target.global_position.x - global_position.x
 		if not is_zero_approx(to_target): _facing = signf(to_target)
 	elif _grab_recovery_t > 0.0:
 		_facing = _grab_face
+	elif st == St.SMASH and dx == 0.0 and look.z > 0.5:
+		_facing = signf(look.x)                            # stoi pod barykadą: przodem do niej, także po cofnięciu o piksel na miejsce ciosu
 	var anim := "windup" if winding else ("walk" if _moved_t >= 0.0 and t - _moved_t < 0.1 else "idle")      # 0,1 s jak MOVE_HOLD w enemy.gd
 	Sprites.play(_spr, anim, _facing < 0.0)
 	var body: AnimatedSprite2D = _spr[0]

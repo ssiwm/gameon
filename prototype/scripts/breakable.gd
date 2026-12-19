@@ -483,7 +483,7 @@ func _splat_rpc(data: PackedFloat32Array, frac: float, b: PackedFloat32Array) ->
 	var lvl := get_tree().get_first_node_in_group("level")
 	var dust: float = (m["dust"] as Array)[0]
 	if dust > 0.0:
-		Vfx.dust(lvl if lvl != null else self, at / float(n), dust)
+		Vfx.dust(lvl if lvl != null else self, at / float(n), dust, true)
 	_play(m["hit_snd"])
 	queue_redraw()
 
@@ -702,7 +702,7 @@ func crumble() -> void:
 		Vfx.chip(parent, p, Vector2(randf_range(-60.0, 60.0), randf_range(-90.0, -20.0)), 3.0, m["debris"], mat_id)
 	var dust: float = (m["dust"] as Array)[1]
 	if dust > 0.0:
-		Vfx.dust(parent, rc.get_center(), dust)
+		Vfx.dust(parent, rc.get_center(), dust, true)
 	_play(m["break_snd"])
 	queue_free()
 

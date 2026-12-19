@@ -2005,6 +2005,8 @@ func _sync_enemies(delta: float) -> void:
 						crate_grip_prog = clampf(1.0 - float(info.get("windup_remaining", 0.0)) / wdur, 0.0, 1.0)
 					else:
 						info["throw_crate_rel"] = rel
+		if String(info["kind"]) == "stalker":
+			e.set("climb_sink", float(st.get("wade", 0.0)))                    # podpory na krawędzi schodzą pod taflę razem z ciałem (ST2.5)
 		e.call("motion_context", info)
 		e.call("track_hits", info)                                         # reakcja na każde trafienie (`hit_seq`, A6); bez licznika — na początek błysku
 		if alive and body != null:
@@ -2047,13 +2049,17 @@ func _sync_enemies(delta: float) -> void:
 		var sp_v2 = float(st.get("vx", 0.0))
 		var wades: bool = not ["cma", "nest", "vein", "leech"].has(String(e.get("kind")))
 		st["wade"] = _wade_step(float(st.get("wade", 0.0)), src.global_position) if wades else 0.0
+		if String(info["kind"]) == "stalker":
+			e.set("climb_sink", float(st["wade"]))
 		# kontakt z graczem (`clash_gap`, enemy_mole.gd): modele wrogów stoją 0,3 m przed płaszczyzną gry i z bliska łapa mijała nogę gracza.
 		# Twardy wróg wchodzi w jego płaszczyznę, a gdy gracz przeciska się obok — ustępuje w głąb (gracz rysuje się zawsze przed wrogami)
 		st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
 		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
 		# Serwer po trafieniu natychmiast odsuwa Stalkera. Model najpierw pokazuje kontakt,
 		# potem płynnie odtwarza cofnięcie; klienci już interpolują pozycję symulacji.
-		if String(info["kind"]) == "stalker" and NoiseMgr.is_server() and String(e.get("_clip")) == "attack" and e.position.distance_to(desired) < 4.0:
+		# Tylko chwyt: gesty (odrzut, wabik, cios w barykadę) też są klipem „attack”, a model wlókłby się za ciałem i skakał na końcu gestu.
+		if String(info["kind"]) == "stalker" and NoiseMgr.is_server() and String(e.get("_clip")) == "attack" and String(e.get("_motion_name")) == "grab" \
+				and e.position.distance_to(desired) < 4.0:
 			var retreat_weight := 0.0 if bool(e.get("_contact_frame")) else 1.0 - exp(-14.0 * delta)
 			e.position = e.position.lerp(desired, retreat_weight)
 		else:
@@ -2150,8 +2156,12 @@ func feet_surface(feet: Vector2) -> String:
 		return EnemyFx.to_step_surface(String(_level.call("surface_at", feet)))
 	return "dirt"
 
+## Deski pod `feet` (px): pazury na drewnie brzmią inaczej niż na betonie (`EnemyFx.climb`).
+func _wood_at(feet: Vector2) -> bool:
+	return _level != null and _level.has_method("surface_at") and String(_level.call("surface_at", feet)) == "wood"
+
 ## Zdarzenia efektów modelu wroga po `pose` (enemy3d.gd `take_fx`, SPEC `steps` / `breath_fx`): krok — dźwięk zawsze (słychać go też zza kadru),
-## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread` i `drag`); para z nozdrzy tylko w kadrze.
+## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread`, `drag` i `climb`); para z nozdrzy tylko w kadrze.
 func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 	var evs: Array = e.call("take_fx")
 	if evs.is_empty():
@@ -2171,6 +2181,11 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 			"drag":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.drag(at, feet_surface(at), cfg, float(ev["tread"]))
+			"climb":                                                           # krawędź (ST2.5): stopy, pazury i lądowanie w miejscu podpory
+				var at: Vector2 = ev["at"]
+				EnemyFx.climb(parent, at, feet_surface(at), _wood_at(at), cfg, String(ev["cue"]), float(ev["k"]), dir, on_screen and float(ev["seen"]) > 0.1)
+			"rend":                                                            # cios Stalkera w barykadę (ST2.6)
+				EnemyFx.rend(parent, feet + (ev["at"] as Vector2), String(ev["cue"]), bool(ev["ram"]), dir, on_screen and float(ev["seen"]) > 0.1)
 			"paw":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.paw(parent if on_screen else null, at, dir, feet_surface(at))

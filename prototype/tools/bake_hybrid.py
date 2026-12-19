@@ -537,6 +537,54 @@ def _stalker_drag_bake() -> None:
         finalize("stalker_drag_%d" % (i + 1), d.filt(_unit(x), "hp", 60.0, order=2), lufs=-23.0, fade_out_ms=40)
 
 
+# --- Pazury na krawędzi i lądowanie (STALKER_PLAN.md ST2.5): pazury zwierzęcia obniżone o kwintę, kamień ciągnięty po kamieniu albo
+# głuche drewno ze skrzypnięciem, pod spodem ciężar. Lądowanie to krok stwora o pół oktawy niżej, dwa razy tuż po sobie, i okruchy.
+STALKER_CLIMB_NEEDS = ["claws_anf003", "rock_drag_029", "rock_drag_003"]
+_CLIMB = ((0.02, 0.18, "rock_drag_003", 0.55, -2.0), (0.36, 0.02, "rock_drag_029", 0.88, -4.0), (0.18, 0.66, "rock_drag_003", 0.70, -3.5))   # (pazury 1 i 2 [s], nagranie zgrzytu, początek [s], półtony)
+STALKER_CLIMB_WOOD_NEEDS = ["claws_anf003", "wood_impact_23", "blocked_door_creaks_09"]
+_CLIMB_WOOD = ((0.36, 0.02, 4.80, 0.0), (0.02, 0.66, 2.98, -2.0))      # (pazury 1 i 2 [s], skrzypnięcie [s], półtony drewna)
+
+
+def _claws_pair(t0: float, t1: float, semis: float) -> list:
+    """Dwie dłonie pazurów tuż po sobie: [(próbki, wzmocnienie, przesunięcie s), …] do `d.mix`."""
+    out = []
+    for k, t in enumerate((t0, t1)):
+        c = d.filt(_clip("claws_anf003", max(t - 0.015, 0.0), 0.3, semis, 0.14, tail=.08), "hp", 500.0, order=2)
+        out.append((_unit(c), 1.0 - .3 * k, .045 * k))
+    return out
+
+
+def _stalker_climb_bake() -> None:
+    for i, (a, b, sid, t0, semis) in enumerate(_CLIMB):
+        rub = d.lp(_clip(sid, t0, 0.35, semis, 0.28, tail=.16), 5200.0)
+        x = d.mix(_claws_pair(a, b, -6.0 - .5 * i) + [(_unit(rub), .6, .05), (thump(.14, 92, 46, .03, .05), .4, .01)], ms(380))
+        finalize("stalker_climb_%d" % (i + 1), d.filt(_unit(x), "hp", 55.0, order=2), lufs=-21.0, fade_out_ms=50)
+
+
+def _stalker_climb_wood_bake() -> None:
+    for i, (a, b, c0, semis) in enumerate(_CLIMB_WOOD):
+        knock = _clip("wood_impact_23", 0.0, 0.4, semis, 0.22, tail=.12)
+        creak = d.filt(_clip("blocked_door_creaks_09", c0, 0.35, -3.0, 0.26, tail=.14, onset=False), "hp", 180.0, order=2)
+        x = d.mix(_claws_pair(a, b, -8.0) + [(_unit(knock), .8, .01), (_unit(creak), .45, .07)], ms(380))
+        finalize("stalker_climb_wood_%d" % (i + 1), d.filt(_unit(x), "hp", 55.0, order=2), lufs=-21.0, fade_out_ms=50)
+
+
+STALKER_LAND_NEEDS = ["creature_step_damp", "creature_step_mud", "boulder_stones_14", "crushed_rock_drop"]
+_LAND = ((-6.0, 0.0, 1.00), (-7.5, 0.10, 1.30))                       # (półtony kroku, kamienie boulder_stones_14 [s], okruchy crushed_rock_drop [s])
+
+
+def _stalker_land_bake() -> None:
+    for i, (semis, b0, c0) in enumerate(_LAND):
+        step = _unit(_fade(d.repitch(d.from_onset(bc.src("creature_step_damp", 0.09, 0.6), 1.0, thr_db=-12.0), semis), 0.26, 0.42))
+        slap = _clip("creature_step_mud", 0.02, 0.35, semis + 2.0, 0.28, tail=.18)
+        stone = d.lp(_clip("boulder_stones_14", b0, 0.5, -4.0, 0.4, tail=.25), 2400.0)
+        crumbs = d.filt(_clip("crushed_rock_drop", c0, 0.6, -2.0, 0.5, tail=.4, onset=False), "hp", 900.0, order=2)
+        x = d.mix([(step, 1.0), (step * .75, 1.0, .060 + .012 * i), (_unit(slap), .45, .02), (_unit(stone), .45, .01), (_unit(crumbs), .12, .09),
+            (thump(.30, 84, 30, .05, .11), 1.0)], ms(620))
+        x = d.saturate(_unit(d.filt(x, "hp", 28.0, order=2)), 1.5)
+        finalize("stalker_land_%d" % (i + 1), x, lufs=-16.0, fade_out_ms=80)
+
+
 # --- „Szept” (klucz stalker_whisper_loop): powolny, niski oddech — wdech i wydech złej istoty. Nagrany wydech obniżony
 # o oktawę; wdech to ten sam wydech odwrócony; pod spodem cichy, falujący niski ton. Cykl 7 s. Pierwsza wersja z nagrań
 # (ludzki szept) przegrała z syntezą, a jasny syk syntezy okazał się w grze za mało mroczny.
@@ -666,6 +714,9 @@ def stalker() -> None:
     bc.hybrid(_keys("amb_far_cry", 2), _far_cry_bake, SHRIEK_NEEDS)
     bc.hybrid(_keys("stalker_step", 3), _stalker_step_bake, [sid for sid, _ in STALKER_STEP_SRC])
     bc.hybrid(_keys("stalker_drag", len(_DRAG)), _stalker_drag_bake, STALKER_DRAG_NEEDS)
+    bc.hybrid(_keys("stalker_climb", len(_CLIMB)), _stalker_climb_bake, STALKER_CLIMB_NEEDS)
+    bc.hybrid(_keys("stalker_climb_wood", len(_CLIMB_WOOD)), _stalker_climb_wood_bake, STALKER_CLIMB_WOOD_NEEDS)
+    bc.hybrid(_keys("stalker_land", len(_LAND)), _stalker_land_bake, STALKER_LAND_NEEDS)
     bc.hybrid(["stalker_appear"], _stalker_appear_bake, APPEAR_NEEDS)
     bc.hybrid(_keys("stalker_hit", len(_HIT_BITES)), _stalker_hit_bake, STALKER_HIT_NEEDS)
     bc.hybrid(_keys("stalker_hiss", len(_HISS)), _stalker_hiss_bake, STALKER_HISS_NEEDS)

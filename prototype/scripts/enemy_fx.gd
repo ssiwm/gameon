@@ -1,8 +1,8 @@
 extends RefCounted
 ## Odgłosy, pył i wstrząsy ciężkich wrogów u każdego peera (raport Wolek-AAA 2026-12-18, etap 1 „Czuć masę”): kroki Wołka z fazy kroku modelu 3D
 ## (S1, V3), skutki uderzenia pięściami w grunt (`smash`, L6), poślizg po szarży i trafienie szarżą (L2–L3), para z nozdrzy (V3); etap 3: kontakty
-## galopu na kostkach (A1, `step` z `hand`) i grzebnięcia stopą w zapowiedzi szarży (A2, `paw`). Kroki Stalkera: `tread` i `drag`
-## (STALKER_PLAN.md ST2.2). Czysta kosmetyka:
+## galopu na kostkach (A1, `step` z `hand`) i grzebnięcia stopą w zapowiedzi szarży (A2, `paw`). Stalker: kroki `tread` i `drag`
+## (STALKER_PLAN.md ST2.2), krawędzie `climb` (ST2.5). Czysta kosmetyka:
 ## symulacji nie dotyka; bez widoku 3D (tryb headless) cząstki nie powstają (`Vfx.burst_fx`), a wstrząs kamery dostaje tylko lokalny gracz.
 
 const Vfx := preload("res://scripts/vfx.gd")
@@ -15,6 +15,9 @@ const CHARGE_SHAKE := Vector2(1.4, 170.0)    ## krok w szarży
 const SMASH_SHAKE := Vector2(3.0, 220.0)     ## pięści w grunt
 const SKID_SHAKE := Vector2(1.6, 150.0)      ## początek poślizgu po szarży
 const TREAD_SHAKE := Vector2(0.4, 110.0)     ## krok Stalkera w polowaniu: ledwie drgnięcie, ale czuć go z ok. 9 m
+const LAND_SHAKE := Vector2(1.5, 170.0)      ## lądowanie Stalkera z pełnej wysokości (ok. 7 m); z niższej słabiej
+const REND_SHAKE := Vector2(0.7, 120.0)      ## cios Stalkera w deski (ST2.6)…
+const RAM_SHAKE := Vector2(1.4, 170.0)       ## …i barkiem w drzwi metalowe
 const SMASH_REACH := 15.0                    ## px przed osią: tam pięści uderzają w grunt (`enemy_motion.gd` smash: dłonie 0,98 wysokości bioder przed ciałem)
 const SMASH_MARK := 2.4                      ## mnożnik średnicy śladu w gruncie (`view3d.mark_hit`)
 const KNUCKLE_DB := 3.0                      ## o tyle dB ciszej i trochę wyżej brzmi para kostek dłoni w galopie niż para stóp (`step`, `hand`)
@@ -95,6 +98,51 @@ static func drag(feet: Vector2, surf: String, cfg: Dictionary, k: float) -> void
 		Audio.play_variant_at("step_water", 5, feet, Audio.BUS_STALKER, db - 5.0, 0.7, 0.06)
 	else:
 		Audio.play_variant_at("stalker_drag", 2, feet, Audio.BUS_STALKER, db, 1.15 if surf == "metal" else 1.0, 0.08)
+
+## Zdarzenie ruchu Stalkera po krawędzi (ST2.5, stalker_climb.gd `Act.cues`) w miejscu podpory `at`: `foot` — stopa staje, `claw` — pazury łapią
+## krawędź, `scrape` — stopa drze po ścianie, `push` — wybicie, `land` — lądowanie (ciężar, pył na boki, wstrząs z odległości). `k` — siła razem
+## z głośnością z kontraktu (w czatowaniu ciszej), `wood` — deski zamiast betonu, `shown` jak w `tread`.
+static func climb(parent: Node, at: Vector2, surf: String, wood: bool, cfg: Dictionary, cue: String, k: float, dir: float, shown: bool) -> void:
+	var db := linear_to_db(clampf(k, 0.02, 1.0))
+	match cue:
+		"foot":
+			tread(parent, at, surf, cfg, false, k, dir, shown)
+		"claw":
+			Audio.play_variant_at("stalker_climb_wood" if wood else "stalker_climb", 2 if wood else 3, at, Audio.BUS_STALKER, db - 4.0, 1.0, 0.06)
+			if parent != null and shown and surf != "water":
+				Vfx.chips(parent, at, Vector2(-dir * 0.7, -0.6).normalized(), Color(0.32, 0.23, 0.14) if wood else (DUST.get(surf, DUST["dirt"]) as Color).darkened(0.35),
+					2, "chip", 45.0, Vector2(0.35, 0.7))
+		"scrape":
+			Audio.play_variant_at("stalker_climb", 3, at, Audio.BUS_STALKER, db - 9.0, 0.8, 0.06)
+			if parent != null and shown:
+				_step_dust(parent, at, surf, 0.25, dir)
+		"push":
+			drag(at, surf, cfg, k)
+		"land":
+			Audio.play_variant_at("stalker_land", 2, at, Audio.BUS_STALKER, db - 3.0, 1.0, 0.05)
+			Audio.play_variant_at("step_" + surf, 5, at, Audio.BUS_STALKER, db - 4.0, 0.62, 0.05)
+			if parent != null and shown:
+				_step_dust(parent, at, surf, k, -1.0)
+				if surf != "water":
+					_step_dust(parent, at, surf, k, 1.0)
+			_shake(parent.get_tree() if parent != null else null, at, Vector2(LAND_SHAKE.x * k, LAND_SHAKE.y))
+
+## Cios Stalkera w barykadę (ST2.6) w punkcie uderzenia `at`: `swing` — świst zamachu, `hit` — pazury w drewno albo bark w blachę (`ram`),
+## drzazgi w jego stronę i wstrząs z odległości. Stuk przegrody, kurz i spadające deski robi breakable.gd.
+static func rend(parent: Node, at: Vector2, cue: String, ram: bool, dir: float, shown: bool) -> void:
+	if cue == "swing":
+		Audio.play_variant_at("stalker_swipe", 2, at, Audio.BUS_STALKER, -13.0 if ram else -9.0, 0.8 if ram else 0.92, 0.05)
+		return
+	if ram:
+		Audio.play_at("land_hard", at, Audio.BUS_STALKER, -4.0, 0.62)
+	else:
+		Audio.play_variant_at("stalker_climb_wood", 2, at, Audio.BUS_STALKER, -2.0, 0.94, 0.06)
+	if parent != null and shown:
+		if ram:
+			Vfx.dust(parent, at + Vector2(0.0, 14.0), 0.5, true)
+		else:
+			Vfx.chips(parent, at, Vector2(-dir, -0.45).normalized(), Color(0.45, 0.34, 0.21), 5, "chip", 95.0, Vector2(0.5, 1.3))
+	_shake(parent.get_tree() if parent != null else null, at, RAM_SHAKE if ram else REND_SHAKE)
 
 ## Pięści w grunt (L6): huk, pył i okruchy na powierzchni, ślad w gruncie, pył ze stropu i rozbujane lampy wokół (`Vfx.quake`), wstrząs z odległości.
 ## `at` — punkt uderzenia na gruncie (px), `dir` — zwrot Wołka.
