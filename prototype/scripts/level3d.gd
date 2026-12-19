@@ -2048,12 +2048,10 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 		m.roughness = 0.95
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		m.render_priority = 1
-		var q := QuadMesh.new()
-		q.size = Vector2.ONE
 		var arr: Array = inst[name]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = q
+		mm.mesh = decal_quad()
 		fill_multimesh(mm, arr)
 		var mi := MultiMeshInstance3D.new()
 		mi.name = "Decals_" + String(name)
@@ -2061,6 +2059,19 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 		mi.material_override = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mi)
+
+## Kwadrat dekala 1 × 1 m z dwiema ściankami: ta sama normalna +Z, odwrotna kolejność wierzchołków. Ślad odbity lustrzanie ma ujemną skalę x,
+## a silnik nie prostuje kolejności wierzchołków pojedynczej instancji `MultiMesh` — na zwykłym `QuadMesh` odbite ślady (ok. 1/3) znikały jako
+## tył ściany. Tu zawsze rysuje się dokładnie jedna ścianka. `CULL_DISABLED` to nie to samo: odwraca normalną tyłu i ślad wychodzi ciemny.
+static func decal_quad() -> ArrayMesh:
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	var arr := q.get_mesh_arrays()
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	arr[Mesh.ARRAY_INDEX] = idx + _rewind(idx.duplicate())
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 ## Czy nad kaflem `k` w jego kolumnie jest grunt `#` (sztolnia, tunel, piwnica pod ziemią).
 static func _under_terrain(rows: Array, k: Vector2i) -> bool:
@@ -5577,21 +5588,58 @@ static func build_forest(parent: Node3D, rows: Array) -> void:
 		if vi != null:
 			vi.layers = 1 | LAYER_FOREST
 
+## Kopia siatki `mesh` z odwrotną kolejnością wierzchołków w trójkątach (także w LOD-ach z importu), z tymi samymi materiałami — dla odbitych
+## lustrzanie instancji `MultiMesh`. Ujemna skala odwraca kolejność, a silnik prostuje to tylko dla całego węzła, nie dla pojedynczej instancji:
+## na zwykłej siatce odbity głaz rysował się na lewą stronę i zamiast lica widać było ciemne wnętrze (w 1.1 odbite są 243 z 507 modeli skałek i pomostów).
+static var _flipped := {}
+static func flipped_mesh(mesh: Mesh) -> Mesh:
+	if _flipped.has(mesh):
+		return _flipped[mesh]
+	var out := ArrayMesh.new()
+	for s in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(s)
+		arr[Mesh.ARRAY_INDEX] = _rewind(arr[Mesh.ARRAY_INDEX])
+		var lods := {}
+		var wide: bool = (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 65536
+		for l: Dictionary in RenderingServer.mesh_get_surface(mesh.get_rid(), s).get("lods", []):      # bez okna silnik ich nie trzyma
+			var raw: PackedByteArray = l["index_data"]
+			var idx := PackedInt32Array()
+			if wide:
+				idx = raw.to_int32_array()
+			else:
+				idx.resize(raw.size() / 2)
+				for i in idx.size():
+					idx[i] = raw.decode_u16(i * 2)
+			lods[float(l["edge_length"])] = _rewind(idx)
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], lods)
+		out.surface_set_material(s, mesh.surface_get_material(s))
+	_flipped[mesh] = out
+	return out
+
+## Trójkąty `idx` z odwrotną kolejnością wierzchołków.
+static func _rewind(idx: PackedInt32Array) -> PackedInt32Array:
+	for t in range(0, idx.size(), 3):
+		var k := idx[t + 1]
+		idx[t + 1] = idx[t + 2]
+		idx[t + 2] = k
+	return idx
+
 ## Egzemplarze lasu (`list`: [[Transform3D, Color], …]) w odcinkach FOREST_CHUNK wzdłuż osi x — każdy odcinek to osobna `MultiMesh` z własnym
 ## AABB, więc silnik rysuje tylko odcinki w kadrze. Kolor egzemplarza mnoży albedo (lekko różne odcienie drzew). `local`: przekształcenie siatki w scenie modelu.
 static func _forest_chunks(parent: Node3D, mesh: Mesh, mat: Material, list: Array, shadows: bool, local := Transform3D.IDENTITY) -> void:
 	var groups := {}
 	for e in list:
-		var key := int(floor((e[0] as Transform3D).origin.x / FOREST_CHUNK))
+		var flip := ((e[0] as Transform3D) * local).basis.determinant() < 0.0      # odbite egzemplarze mają własną siatkę (`flipped_mesh`)
+		var key := Vector2i(int(floor((e[0] as Transform3D).origin.x / FOREST_CHUNK)), 1 if flip else 0)
 		if not groups.has(key):
 			groups[key] = []
 		(groups[key] as Array).append(e)
-	for key in groups:
+	for key: Vector2i in groups:
 		var g: Array = groups[key]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		mm.mesh = mesh
+		mm.mesh = flipped_mesh(mesh) if key.y == 1 else mesh
 		mm.instance_count = g.size()
 		for i in g.size():
 			mm.set_instance_transform(i, (g[i][0] as Transform3D) * local)
