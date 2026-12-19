@@ -63,6 +63,7 @@ godot --headless --path prototype -s tools/test_proportions.gd  # hitboxy kontra
 godot --headless --path prototype -s tools/test_loot_rarity.gd  # klasy rzadkości znajdziek (DIG_LOOT_PLAN.md K6…
 godot --headless --path prototype -s tools/test_structures.gd  # słupy widoku 3D
 godot --headless --path prototype -s tools/test_niches.gd  # wnęki w ścianie tła (DEPTH_PLAN.md)
+godot --headless --path prototype -s tools/test_rockskin.gd  # skała ścian tła z modeli za flagą --rockskin (rockskin3d.gd): bez flagi bez zmian, moduły, mapa pasa, wnęka, grafiti
 godot --headless --path prototype -s tools/test_steps.gd  # pomosty z natury (STEPS_PLAN.md, step3d.gd)
 godot --headless --path prototype -s tools/test_watchtower.gd  # strażnica 1.1 (TOWER_PLAN.md, watchtower3d.gd)
 godot --headless --path prototype -s tools/test_front.gd  # pierwszy plan przed płaszczyzną gry…
