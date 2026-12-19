@@ -35,6 +35,7 @@ const FRAME_IN := 0.12                     ## m: tyle skała zachodzi pod ramę 
 const TONE := Vector3(0.97, 1.15, 1.36)    ## mnożnik albedo: ton i jasność płaskiej skały obok (pomiar w grze 2026-12-19)
 const DECAL_Z := -2.6                      ## m: środek rzutu grafiti na skałę
 const DECAL_PX := 480                      ## szerokość napisu w atlasie dekali silnika (`graffiti_tex`)
+const PAINT_GAIN := {"g_patrol7": 3.8}     ## rozjaśnienie farby: czarny szablon ginął między cieniami spękań, więc na skale jest jasny jak żółte napisy
 const DECAL_DEPTH := 1.5                   ## m: głębokość rzutu (−3,35…−1,85) — bez rekwizytów przy ścianie (plecy na −1,8)
 const SEAM := 0.55                         ## m: pas ściemnienia przy stropie i bokach (jak `Level3D._back_seams`)
 const RES := 5                             ## tekseli mapy pasa na kafel
@@ -152,7 +153,7 @@ static func _graffiti(nm: String, xf: Transform3D) -> Decal:
 	d.size = Vector3(xf.basis.x.length(), DECAL_DEPTH, xf.basis.y.length())
 	d.upper_fade = 0.0
 	d.lower_fade = 0.0
-	d.normal_fade = 0.25                                         # farba z szablonu nie siada na bokach brył
+	d.normal_fade = 0.1                                          # na bokach brył farba słabnie, ale litery zostają całe
 	d.basis = Basis(Vector3.BACK, atan2(xf.basis.y.y, xf.basis.y.x) - PI * 0.5) * Basis(Vector3.RIGHT, PI * 0.5)   # rzut −Y dekala → −Z świata
 	d.position = Vector3(xf.origin.x, xf.origin.y, DECAL_Z)
 	return d
@@ -170,6 +171,8 @@ static func graffiti_tex(nm: String) -> Texture2D:
 		if img.is_compressed():
 			img.decompress()
 		img.resize(DECAL_PX, roundi(float(DECAL_PX) * float(img.get_height()) / float(img.get_width())), Image.INTERPOLATE_LANCZOS)
+		if PAINT_GAIN.has(nm):
+			img.adjust_bcs(PAINT_GAIN[nm], 1.0, 0.0)               # bez barwy: wzmocniony błąd kompresji dawał zielone plamy
 		img.generate_mipmaps()
 		var tex := ImageTexture.create_from_image(img)
 		tex.resource_name = path.get_file()

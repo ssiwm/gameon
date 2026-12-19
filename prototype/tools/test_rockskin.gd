@@ -8,7 +8,8 @@ extends SceneTree
 ##     chowa się za płyty sąsiedniej ściany; przy ramie wnęki leży za jej licem,
 ## (5) wnęka: żaden trójkąt nie wchodzi w otwór, a brzeg skały chowa się pod ramą (ościeże, nadproże),
 ## (6) grafiti: na skale zostają same napisy, każdy jako rzut z teksturą nie szerszą niż DECAL_PX (atlas dekali silnika); płaskich dekali
-##     ubywa co najmniej o tyle, a zmiana języka podmienia napisy na polskie i z powrotem.
+##     ubywa co najmniej o tyle, a zmiana języka podmienia napisy na polskie i z powrotem. Każdy napis z listy ma farbę jaśniejszą
+##     niż cienie między bryłami (PAINT_MIN).
 ## godot --headless --path prototype -s tools/test_rockskin.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -18,6 +19,7 @@ const MAX_TRIS := 26000                    ## trójkątów na moduł (12 moduł�
 const PLATE_BACK := -Level3D.DEPTH_BACK     ## m: tył płyt ściany tła i bryły kafla
 const PLATE_FACE := PLATE_BACK + 0.3       ## m: lico płyt i ramy wnęki
 const RELIEF_UP := 0.5                     ## m: najdalszy wyskok bryły przed powierzchnię średnią (bez urobku u stóp ściany)
+const PAINT_MIN := 0.4                     ## najjaśniejszy kanał farby napisu (sRGB): poniżej litery zlewają się ze spękaniami
 var _frames := 0
 var _fail := 0
 
@@ -38,6 +40,7 @@ func _process(_dt: float) -> bool:
 	_check(Rockskin3D.on(), "brak plików modułów w " + Rockskin3D.DIR)
 	if _fail == 0:
 		_check_files()
+		_check_paint()
 		for id: String in maps:
 			_check_map(id, maps[id])
 	Rockskin3D.force = false
@@ -82,6 +85,27 @@ func _check_files() -> void:
 			_check(n <= MAX_TRIS, "moduł %s: %d trójkątów, budżet %d" % [key, n, MAX_TRIS])
 			tris += n
 	print("moduły: %d trójkątów w %d modułach" % [tris, Rockskin3D.COLS.size() * Rockskin3D.ROWS.size()])
+
+## (6) farba każdego napisu, który mapa może wylosować na skałę (tło „b”), w obu językach.
+func _check_paint() -> void:
+	var loc := TranslationServer.get_locale()
+	for l: String in ["pl", "en"]:
+		TranslationServer.set_locale(l)
+		for nm: String in Level3D.DECALS:
+			if not nm.begins_with("g_") or not String(Level3D.DECALS[nm][2]).contains("b"):
+				continue
+			var img := Rockskin3D.graffiti_tex(nm).get_image()
+			var sum := Vector3.ZERO
+			var n := 0
+			for y in range(0, img.get_height(), 3):
+				for x in range(0, img.get_width(), 3):
+					var c := img.get_pixel(x, y)
+					if c.a > 0.5:
+						sum += Vector3(c.r, c.g, c.b)
+						n += 1
+			var m := sum / float(maxi(n, 1))
+			_check(n > 100 and maxf(m.x, maxf(m.y, m.z)) >= PAINT_MIN, "napis %s (%s): farba %.2f %.2f %.2f za ciemna na skałę (pikseli %d)" % [nm, l, m.x, m.y, m.z, n])
+	TranslationServer.set_locale(loc)
 
 ## Instancje płyt skalnej ściany tła i wszystkich płaskich dekali w poziomie oraz napisy odłożone dla skały.
 func _level(rows: Array, niches: Array, front: Array, skin: Dictionary) -> Dictionary:
