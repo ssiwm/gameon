@@ -12,6 +12,12 @@ w siatce) → normalna aktywnej płaszczyzny: ostre krawędzie fasetek niezależ
 strefowy i bloku → naloty żelaziste i manganowe → jaśniejsze świeże przełomy → rysy z obwódką → brud we wnękach → starte krawędzie → pył na
 półkach → zacieki i mokra podstawa. Liczone w podwójnej rozdzielczości i uśredniane.
 
+Pasy obrzeża (`rock_gen.py --kind roof|floor|croof|cfloor`) mają jeden rząd: rs_<rodzaj>_<k>.*. Strona frontowa jest rzutowana skośnie (strop
+i boki z dołu, podłoga z góry), bo tak widzi je kamera. Nietknięta płaszczyzna przekroju (w betonie też lico płyty) jest w GLB osobną siatką `cap`
+bez tekstur: gra daje jej materiał sąsiednich kafli, więc na złączu nie ma szwu. Miał na podłodze: skan Poly Haven gravel_road, kamyki z operacji.
+Beton: skan rough_concrete, ziarna kruszywa liczone w bryle (przełom odsłania przekrój tych samych ziaren), a w odłupanych miejscach pręty
+zbrojenia (`rebars`): osobne rurki w tej samej siatce, z jednolitymi polami tekstury dla każdego kierunku ścianki, więc bez dodatkowego materiału.
+
 Użycie: python rock_bake.py <katalog z strip.npz> <katalog wyjściowy> --scans <katalog ze skanami> [--only a0,b0] [--detail 0.8]
 """
 import argparse
@@ -89,6 +95,30 @@ def _bil(I, su, sv):
         a1, b1 = (a + 1) % W, (b + 1) % H
         for c in range(C):
             out[i, c] = (I[b, a, c] * (1 - u) + I[b, a1, c] * u) * (1 - v) + (I[b1, a, c] * (1 - u) + I[b1, a1, c] * u) * v
+    return out
+
+
+@njit(parallel=True, cache=True)
+def _stones(P, cell, sd):
+    """Kruszywo: najbliższe ziarno z komórek wokół punktu → (odległość / promień, skrót ziarna, kierunek od środka)."""
+    out = np.empty((P.shape[0], 5), np.float32)
+    for i in prange(P.shape[0]):
+        x, y, z = P[i, 0] / cell, P[i, 1] / cell, P[i, 2] / cell
+        a, b, c = int(math.floor(x)), int(math.floor(y)), int(math.floor(z))
+        best, bid, bx, by, bz = 9.0, 0.0, 0.0, 1.0, 0.0
+        for da in range(-1, 2):
+            for db in range(-1, 2):
+                for dc in range(-1, 2):
+                    u, v, w = a + da, b + db, c + dc
+                    r = 0.22 + 0.34 * R._h(u, v, w, sd + 3) ** 1.5
+                    ex = x - (u + 0.2 + 0.6 * R._h(u, v, w, sd))
+                    ey = y - (v + 0.2 + 0.6 * R._h(u, v, w, sd + 1))
+                    ez = z - (w + 0.2 + 0.6 * R._h(u, v, w, sd + 2))
+                    sx, sy = 0.8 + 0.5 * R._h(u, v, w, sd + 4), 0.8 + 0.5 * R._h(u, v, w, sd + 5)
+                    q = math.sqrt((ex * sx) ** 2 + (ey * sy) ** 2 + (ez / (0.5 * (sx + sy))) ** 2) / r
+                    if q < best:
+                        best, bid, bx, by, bz = q, R._h(u, v, w, sd + 6), ex / r, ey / r, ez / r
+        out[i, 0], out[i, 1], out[i, 2], out[i, 3], out[i, 4] = best, bid, bx, by, bz
     return out
 
 
@@ -172,16 +202,37 @@ S = int(Z["seed"])
 ops = {k[3:]: Z[k] for k in Z.files if k.startswith("op_")}
 CRC, CRN, CRR, CRW = Z["CRC"], Z["CRN"], Z["CRR"], Z["CRW"]
 MIC0, MIC1 = [int(v) for v in Z["mic"]]
+KIND = str(Z["kind"]) if "kind" in Z.files else "wall"
+RING = KIND != "wall"
+ROOF = KIND in ("roof", "croof")
+CONC = KIND in ("croof", "cfloor")
+ROT = None                                         # obrót do układu strony frontowej: wiersze = oś u, oś v, kierunek do kamery
+if RING:
+    TH, SIDE, ang = {"roof": (512, 512, 40.0), "floor": (448, 448, 35.0), "croof": (448, 448, 40.0), "cfloor": (320, 320, 35.0)}[KIND]
+    sa, ca = math.sin(math.radians(ang)) * (-1.0 if ROOF else 1.0), math.cos(math.radians(ang))
+    ROT = np.array([[1, 0, 0], [0, ca, -sa], [0, sa, ca]], np.float32)
+    ROWS = ((-9.0, 9.0),)
+    Z_CUT = -2.5 if ROOF else -2.9                 # m: dalej pas chowa się za ścianą tła
+    Z_WALL = -2.35 if ROOF else -2.5               # m: ściana tła jako przesłona dla AO
 JF = R.nrm(Z["J0"].astype(np.float32))             # osie rzutu skanu = systemy spękań
 verts, faces, normals = Z["verts"], Z["faces"], Z["normals"]
 nx, ny, nz = d.shape
-CFG = {"seed": S, "relief": float(Z["relief"])}
+CFG = {"seed": S, "relief": float(Z["relief"]), "kind": KIND}
 nrm = R.nrm
 log(f"siatka pola {d.shape}, {len(faces)} trójkątów, operacji {len(ops['T'])}, rys {len(CRC)}")
 
 
 def samp(grid, p):
     return _tri(grid, p, X0, Y0, Z0, V)
+
+
+def clear(q):
+    """Odległość do najbliższej przesłony (AO): pole skały i podłoga gry, a przy pasie obrzeża ściana tła."""
+    if not RING:
+        return np.minimum(samp(d, q), np.maximum(q[:, 1], 0.0))
+    out = -q[:, 1] + Y0 if ROOF else q[:, 1] - (Y0 + (ny - 1) * V)          # siatka pola ma tylko 9–10 cm powietrza: dalej dolicza odległość
+    away = np.maximum(np.maximum(out, q[:, 2] - (Z0 + (nz - 1) * V)), 0.0)
+    return np.minimum(samp(d, q) + away, np.maximum(q[:, 2] - Z_WALL, 0.0))
 
 
 # ---------- siatki pomocnicze ----------
@@ -212,7 +263,8 @@ def scan(name, kind):
 
 
 SC = []
-for name, tile in (("rock_face", 2.38), ("rock_face_03", 2.70)):
+SCANS = (("rock_face", 2.38), ("rock_face_03", 2.70)) + ((("gravel_road", 2.00),) if KIND == "floor" else ())
+for name, tile in (("rough_concrete", 1.23),) if CONC else SCANS:
     alb = srgb2lin(np.asarray(scan(name, "diff").convert("RGB")).astype(np.float32) / 255.0)
     lm = alb.mean(2, keepdims=True)
     alb = (alb + (lm - alb) * 0.22) * (0.095 / lm.mean())
@@ -226,7 +278,7 @@ for name, tile in (("rock_face", 2.38), ("rock_face_03", 2.70)):
     log(f"skan {name}: {alb.shape[1]} px / {tile} m")
 
 
-def scan_one(p, n, fresh, key):
+def scan_one(p, n, src, key):
     """Trójpłaszczyznowo w stałym układzie spękań. Każdy odprysk i blok (`key`) ma własne miejsce w skanie: kafel 2,4–2,7 m powtarzał się inaczej
     dziesięć razy w kadrze gry, a granica obrazu wypada na krawędzi przełomu, więc jej nie widać."""
     m = len(p)
@@ -242,7 +294,7 @@ def scan_one(p, n, fresh, key):
         e1, e2 = R.basis(a)
         sel_all = np.flatnonzero(wk[:, k] > 0.03)
         for j, (ch, tile) in enumerate(SC):
-            sel = sel_all[fresh[sel_all] == (j == 1)]
+            sel = sel_all[src[sel_all] == j]
             if len(sel) == 0:
                 continue
             H, W = ch.shape[:2]
@@ -257,15 +309,15 @@ def scan_one(p, n, fresh, key):
     return out / tot, nd / tot
 
 
-def scan_sample(p, n, fresh, key):
+def scan_sample(p, n, src, key):
     """Skan nie ma okresu ściany, więc ostatni metr okresu przechodzi w obraz z początku: brzegi okresu pasują do siebie."""
     q = p.copy()
     q[:, 0] = np.mod(q[:, 0], R.PERIOD)
-    out, nd = scan_one(q, n, fresh, key)
+    out, nd = scan_one(q, n, src, key)
     w = smooth(R.PERIOD - 1.0, R.PERIOD, q[:, 0])
     ii = np.flatnonzero(w > 0)
     if len(ii):
-        o2, n2 = scan_one(q[ii] - np.array([R.PERIOD, 0, 0], np.float32), n[ii], fresh[ii], key[ii])
+        o2, n2 = scan_one(q[ii] - np.array([R.PERIOD, 0, 0], np.float32), n[ii], src[ii], key[ii])
         out[ii] += (o2 - out[ii]) * w[ii, None]
         nd[ii] += (n2 - nd[ii]) * w[ii, None]
     return out, nd
@@ -296,17 +348,140 @@ def crack_field(p, pidx):
     return line, halo
 
 
+BAR_R, BAR_Y = 0.011, 0.052                        # pręty zbrojenia: promień i otulina do osi pręta podłużnego (m)
+BAR_PX = 8                                         # bok pola tekstury jednej ścianki pręta (teksele)
+BAR_Z = (0.98, 0.70, 0.42, 0.14)                   # pręty podłużne; poprzeczne co PERIOD / 120 (26,7 cm), tuż nad nimi
+
+
+def bar_axis(i, t, along):
+    """Punkty osi pręta: podłużny `i` w x = t albo poprzeczny `i` w z = t. Lekkie wygięcie ma okres pasa."""
+    k = 2 * math.pi / R.PERIOD
+    if along:
+        wob = 0.006 * np.sin(5 * k * t + 1.7 * i) + 0.004 * np.sin(17 * k * t + 2.9 * i)
+        return np.stack([t, BAR_Y + 0.6 * wob, BAR_Z[i] + wob], 1).astype(np.float32)
+    wob = 0.007 * np.sin(2.1 * t + 2.3 * i)
+    return np.stack([i * R.PERIOD / 120 + wob, np.full(len(t), BAR_Y + 2 * BAR_R), t], 1).astype(np.float32)
+
+
+def rebars(x0, x1):
+    """Odsłonięte odcinki prętów w module: (wierzchołki, normalne, trójkąty, numer pola tekstury wierzchołka). Schowane w betonie nie powstają."""
+    V3, N3, F3, K3 = [], [], [], []
+    th = np.radians(30 + 60 * np.arange(6))
+
+    def tube(q, along, at_cut):
+        e1 = np.array([0, 1, 0], np.float32)
+        e2 = np.array([0, 0, 1], np.float32) if along else np.array([1, 0, 0], np.float32)
+        ring = [q + BAR_R / math.cos(math.pi / 6) * (math.cos(a) * e1 + math.sin(a) * e2) for a in np.radians(60 * np.arange(7))]
+        for j in range(6):                             # ścianka j: normalna pod kątem 30° + 60°·j
+            nrm_j = math.cos(th[j]) * e1 + math.sin(th[j]) * e2
+            base = sum(len(v) for v in V3)
+            V3.append(np.concatenate([ring[j], ring[j + 1]]))
+            N3.append(np.tile(nrm_j.astype(np.float32), (2 * len(q), 1)))
+            K3.append(np.full(2 * len(q), j + (0 if along else 6)))
+            m = len(q)
+            for a in range(m - 1):
+                t = np.array([[a, a + 1, m + a], [a + 1, m + a + 1, m + a]]) + base
+                p0, p1, p2 = (np.concatenate([ring[j], ring[j + 1]])[t[0] - base])
+                F3.append(t if float(np.cross(p1 - p0, p2 - p0) @ nrm_j) > 0 else t[:, ::-1])
+        if at_cut:                                     # pręt ucięty płaszczyzną przekroju: zaślepka
+            base = sum(len(v) for v in V3)
+            V3.append(np.stack([r[-1] for r in ring[:6]]))
+            N3.append(np.tile(np.array([[0, 0, 1]], np.float32), (6, 1)))
+            K3.append(np.full(6, 12))
+            f = np.array([[0, a, a + 1] for a in range(1, 5)]) + base
+            p0, p1, p2 = V3[-1][0], V3[-1][1], V3[-1][2]
+            F3.append(f if float(np.cross(p1 - p0, p2 - p0)[2]) > 0 else f[:, ::-1])
+
+    for along in (True, False):
+        n = range(len(BAR_Z)) if along else range(int(math.floor(x0 / (R.PERIOD / 120))), int(math.ceil(x1 / (R.PERIOD / 120))) + 1)
+        st = 0.06
+        for i in n:
+            t = np.arange(x0, x1 + 1e-6, st) if along else np.append(np.arange(-1.2, 1.085, st), 1.085)
+            q = bar_axis(i, t, along)
+            if not along and not (x0 <= i * R.PERIOD / 120 < x1):
+                continue
+            out = samp(d, q) > -BAR_R
+            if along:                                  # pręt przerwany korozją: bez tego jedna pomarańczowa linia przez cały kadr
+                out &= R.fbm(np.stack([np.mod(t, R.PERIOD), np.full(len(t), 7.3 * i), np.zeros(len(t))], 1).astype(np.float32), 1.5, S + 751, 2) > -0.02
+            out = ndimage.binary_dilation(out)         # końce wchodzą w beton
+            lab, cnt = ndimage.label(out)
+            for r in range(1, cnt + 1):
+                ii = np.flatnonzero(lab == r)
+                if len(ii) < 4:                        # krótsze od 18 cm wyglądały jak śmieci
+                    continue
+                keep = ii[(ii - ii[0]) % 2 == 0]       # co 12 cm
+                if keep[-1] != ii[-1]:
+                    keep = np.append(keep, ii[-1])
+                tube(q[keep], along, not along and ii[-1] == len(t) - 1)
+    if not V3:
+        return None
+    return np.concatenate(V3).astype(np.float32), np.concatenate(N3).astype(np.float32), np.concatenate(F3), np.concatenate(K3)
+
+
+def bar_patches(kind):
+    """Pola tekstury prętów (BAR_PX × 13·BAR_PX × 3): ścianki podłużnych 0–5, poprzecznych 6–11, ucięty koniec 12."""
+    g = np.random.default_rng(S + 741).uniform(0.7, 1.35, (BAR_PX, 13 * BAR_PX, 1)).astype(np.float32)
+    if kind == "albedo.jpg":
+        img = lin2srgb(np.array([0.072, 0.045, 0.032], np.float32) * g)
+    elif kind == "orm.jpg":
+        img = np.broadcast_to(np.array([0.8, 0.82, 0.0], np.float32), (BAR_PX, 13 * BAR_PX, 3))
+    else:
+        a = np.radians(30 + 60 * np.arange(6))
+        nor = np.concatenate([np.stack([0 * a, np.cos(a), np.sin(a)], 1), np.stack([np.sin(a), np.cos(a), 0 * a], 1), [[0.0, 0.0, 1.0]]])
+        img = np.repeat(nor, BAR_PX, 0)[None] * 0.5 + 0.5
+        img = np.broadcast_to(img, (BAR_PX, 13 * BAR_PX, 3))
+    return (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)
+
+
+def concrete(p, na, salb, srou, shgt, aos, wet):
+    """Przełom betonu: zaczyn ze skanu, ziarna kruszywa (przekrój brył z `_stones`), dziury po ziarnach, rdza przy prętach. Zwraca (albedo, szorstkość, normalna)."""
+    q = p.copy()
+    q[:, 0] = np.mod(q[:, 0], R.PERIOD)
+    lum = salb.mean(1, keepdims=True)
+    paste = (lum + (salb - lum) * 0.5) * np.array([2.45, 2.48, 2.50], np.float32)   # jak płaski beton gry (luminancja 0,235), minus brud we wnękach
+    paste *= (1.0 + 0.30 * R.fbm(p, 0.8, S + 701, 3) + 0.16 * R.fbm(p, 0.11, S + 702, 2))[:, None]
+    alb, n, rough = paste, na, np.clip(srou * 0.9 + 0.12, 0.6, 1.0)
+    pal = np.array([[0.31, 0.30, 0.28], [0.115, 0.112, 0.110], [0.22, 0.165, 0.13], [0.20, 0.197, 0.192], [0.25, 0.22, 0.175]], np.float32)
+    for cell, sd in ((0.042, 711), (0.021, 721)):      # grube kruszywo i drobne
+        st = _stones(q.astype(np.float32), cell, R._sd(S + sd))
+        h = st[:, 1]
+        m = smooth(1.0, 0.82, st[:, 0] + 0.10 * R.vnoise(p, 0.02, S + sd + 5))[:, None]
+        hole = (np.mod(h * 37.0, 1.0) < 0.16)[:, None]      # ziarno wypadło: ciemne gniazdo
+        col = pal[(np.mod(h * 11.0, 1.0) * 4.999).astype(np.int64)] * (0.8 + 0.45 * np.mod(h * 23.0, 1.0))[:, None]
+        col = np.where(hole, alb * 0.5, col)
+        alb = alb + (col - alb) * m * 0.85
+        out = nrm(st[:, 2:5] + 1e-6)
+        out = out - (out * n).sum(1, keepdims=True) * n
+        n = nrm(n + out * (m * np.where(hole, -0.7, 0.42) * smooth(0.15, 0.9, st[:, 0])[:, None]))
+        rough = rough + (0.72 - rough) * (m[:, 0] * ~hole[:, 0]) * 0.6
+    if ROOF:                                           # rdza z odsłoniętego zbrojenia
+        t = p[:, 0]
+        dist = np.full(len(p), 9.0, np.float32)
+        for i in range(len(BAR_Z)):
+            a = bar_axis(i, t, True)
+            dist = np.minimum(dist, np.hypot(p[:, 1] - a[:, 1], p[:, 2] - a[:, 2]))
+        stp = R.PERIOD / 120
+        i = np.round(t / stp)
+        dist = np.minimum(dist, np.hypot(t - i * stp, p[:, 1] - BAR_Y - 2 * BAR_R))
+        rust = smooth(0.11, 0.015, dist + 0.05 * R.fbm(p, 0.16, S + 731, 2)) * smooth(-0.25, 0.3, R.fbm(p, 0.7, S + 732, 2))
+        alb = alb + (np.array([0.150, 0.082, 0.046], np.float32) * (lum / 0.095).clip(0.6, 1.5) - alb) * (0.55 * rust)[:, None]
+    alb = alb * (0.42 + 0.58 * aos)[:, None]
+    return alb, rough, n
+
+
 def layout(sv, sf, sn):
     """UV modułu w pikselach tekstury (TW × TH). Zwraca wierzchołki, normalne, trójkąty, UV, gęstość, udział strony bocznej, gęstość boku."""
     fw = TW - SIDE - 2 * PAD                       # strona frontowa razem z marginesem
-    lo, hi = sv.min(0), sv.max(0)
-    D = min((fw - 2 * PAD) / (hi[0] - lo[0]), (TH - 2 * PAD) / (hi[1] - lo[1]))
-    fuv = np.stack([(sv[:, 0] - lo[0]) * D + PAD, (hi[1] - sv[:, 1]) * D + PAD], 1)
-    n = np.cross(sv[sf[:, 1]] - sv[sf[:, 0]], sv[sf[:, 2]] - sv[sf[:, 0]])
+    pv = sv if ROT is None else (sv @ ROT.T).astype(np.float32)
+    lo, hi = pv.min(0), pv.max(0)
+    res = BAR_PX + 2 if CONC and ROOF else 0       # dolny pasek tekstury: pola prętów zbrojenia
+    D = min((fw - 2 * PAD) / (hi[0] - lo[0]), (TH - 2 * PAD - res) / (hi[1] - lo[1]))
+    fuv = np.stack([(pv[:, 0] - lo[0]) * D + PAD, (hi[1] - pv[:, 1]) * D + PAD], 1)
+    n = np.cross(pv[sf[:, 1]] - pv[sf[:, 0]], pv[sf[:, 2]] - pv[sf[:, 0]])
     ar = np.linalg.norm(n, axis=1) + 1e-12
     front = n[:, 2] / ar >= NZ_FRONT
     fi = np.flatnonzero(front)
-    bad = _covered((fuv[sf[fi]] * SS).astype(np.float64), sv[sf[fi]][:, :, 2].astype(np.float64), fw * SS, TH * SS, 0.012)
+    bad = _covered((fuv[sf[fi]] * SS).astype(np.float64), pv[sf[fi]][:, :, 2].astype(np.float64), fw * SS, TH * SS, 0.012)
     front[fi[bad > COVER]] = False
     ff, fs = sf[front], sf[~front]
     u1 = np.unique(ff)
@@ -342,8 +517,9 @@ def layout(sv, sf, sn):
     return v3, n3, tri, uvp, D, float(ar[~front].sum() / ar.sum()), D * k, atlas.chart_count, len(ff)
 
 
-def bake(tag, sv, sf, sn, xofs):
-    """Wypiek modułu w układzie pasa; model zapisuje od lewego brzegu modułu (xofs). Zwraca liczbę trójkątów: wszystkich i na stronie frontowej."""
+def bake(tag, sv, sf, sn, xofs, cap=None):
+    """Wypiek modułu w układzie pasa; model zapisuje od lewego brzegu modułu (xofs). Zwraca liczbę trójkątów: wszystkich i na stronie frontowej.
+    cap = (wierzchołki, normalne, trójkąty) nietkniętych płaszczyzn pasa obrzeża."""
     v3, n3, tri, uvp, D, side, D2, charts, nfront = layout(sv, sf, sn)
     Ht, Wt = TH * SS, TW * SS
     fid = np.full((Ht, Wt), -1, np.int32)
@@ -379,6 +555,9 @@ def bake(tag, sv, sf, sn, xofs):
     val, own, opl = R.eval_ops(ops, pwi, np.arange(MIC0, MIC1), val, own, opl)
     na, _ = R.owner_normal(pw, own, opl, ops, CFG)
     na = R.warp_jt(p, na, CFG)
+    if RING:                                       # kamyk w miale ma własny kolor, mikroodprysk skały nie
+        peb = R.owner_normal(pw, own, opl, ops, CFG)[1] == R.L_RUB
+        base_own[peb], base_opl[peb] = own[peb], opl[peb]
     own, opl = base_own, base_opl                  # materiał bierze odcień z większej operacji, mikroodprysk daje tylko kształt
     _, lab = R.owner_normal(pw, own, opl, ops, CFG)
     del pwi, pw
@@ -395,7 +574,7 @@ def bake(tag, sv, sf, sn, xofs):
     wt = 0.0
     for h, w in ((0.02, 0.9), (0.04, 0.9), (0.08, 0.8), (0.16, 0.65), (0.3, 0.5), (0.55, 0.35), (1.1, 0.25)):
         q = p + ng * h
-        o = w * np.clip((h - np.minimum(samp(d, q), np.maximum(q[:, 1], 0.0))) / h, 0, 1)
+        o = w * np.clip((h - clear(q)) / h, 0, 1)
         occ += o
         if h <= 0.08:
             occs += o
@@ -410,7 +589,15 @@ def bake(tag, sv, sf, sn, xofs):
     fresh = np.isin(lab, (R.L_FRESH, R.L_STEP, R.L_RUB))
     osz = np.where(own >= 0, ops["PRM"][k0, 0], 2.0)               # wielkość bloku / odprysku
     osz = np.where((own >= 0) & (ops["T"][k0] == R.FISS), 1.0, osz)
-    sc, ndet = scan_sample(p, ng, fresh, key)
+    muck = lab == R.L_MUCK
+    src = np.zeros(len(p), np.int64) if CONC else np.where(muck, 2, fresh.astype(np.int64))
+    sc, ndet = scan_sample(p, ng, src, key)
+    if muck.any():                                 # miał: drugi obraz skanu z innego miejsca, żeby kafel 2 m się nie powtarzał
+        ii = np.flatnonzero(muck)
+        o2, n2 = scan_sample(p[ii] + np.array([0.0, 0.0, 3.1], np.float32), ng[ii], src[ii], key[ii] + 7)
+        wm = smooth(-0.06, 0.06, R.fbm(p[ii], 0.9, S + 561, 2) + 0.03 * (o2[:, 8] - sc[ii, 8]))[:, None]
+        sc[ii] += (o2 - sc[ii]) * wm
+        ndet[ii] += (n2 - ndet[ii]) * wm
     salb, srou, sao, shgt = sc[:, 0:3], sc[:, 6], sc[:, 7], sc[:, 8]
     line, halo = crack_field(p, pidx)
     # ---------- materiał ----------
@@ -444,11 +631,25 @@ def bake(tag, sv, sf, sn, xofs):
     alb *= (1.0 + 0.22 * conv)[:, None]
     up = smooth(0.25, 0.85, na[:, 1])
     dust_n = smooth(-0.2, 0.25, R.fbm(p, 0.8, S + 541, 3) - 0.35 * shgt / 3.0)
-    dust = np.clip(up * (0.35 + 0.65 * dust_n) + 0.10 + 0.35 * smooth(0.9, 0.1, p[:, 1]), 0, 1) * (1.0 - smooth(0.2, 0.6, wet))
+    foot = smooth(0.9, 0.1, p[:, 1]) if not RING else np.zeros(len(p), np.float32)   # pył i wilgoć przy podstawie ściany
+    dust = np.clip(up * (0.35 + 0.65 * dust_n) + 0.10 + 0.35 * foot, 0, 1) * (1.0 - smooth(0.2, 0.6, wet))
     dust_col = np.array([0.205, 0.172, 0.132], np.float32) * (0.85 + 0.3 * lum / 0.095).clip(0.8, 1.2)
+    if KIND == "floor":                            # wilgotna podłoga: pył ciemniejszy niż na ścianach, ton jak płaska skała przekroju
+        dust_col = dust_col * np.array([0.66, 0.68, 0.72], np.float32)
     alb = alb + (dust_col - alb) * (0.42 * dust)[:, None]
+    if muck.any():                                 # ubity miał: skan bez pomarańczowej barwy, w łatach jaśniejszy i ciemniejszy
+        m = salb.mean(1, keepdims=True)
+        soil = (m + (salb - m) * 0.45) * np.array([0.70, 0.66, 0.60], np.float32) * (1.08 + 0.8 * R.fbm(p, 1.6, S + 571, 3)[:, None])
+        alb = np.where(muck[:, None], soil * (0.5 + 0.5 * aos)[:, None], alb)
+        dust = np.where(muck, 0.35 * dust, dust)
+    if CONC:                                       # beton: własny kolor, szorstkość i ziarna zamiast warstw skały
+        alb, srou, na = concrete(p, na, salb, srou, shgt, aos, wet)
+        fresh, dust = np.zeros(len(p), bool), 0.15 * dust
     streak = smooth(-0.1, 0.25, R.vnoise(p, (0.13, 1.3, 0.13), S + 551))
-    W = np.clip(wet * (0.35 + 0.65 * streak) + 0.75 * smooth(0.35, 0.0, p[:, 1]), 0, 1)
+    base_wet = 0.75 * smooth(0.35, 0.0, p[:, 1]) if not RING else 0.0
+    if KIND == "floor":                            # wilgotne plamy w zagłębieniach podłogi
+        base_wet = 0.85 * smooth(0.10, 0.24, R.fbm(p, 2.7, S + 581, 3)) * smooth(0.010, 0.035, -p[:, 1])
+    W = np.clip(wet * (0.35 + 0.65 * streak) + base_wet, 0, 1)
     sat = alb.mean(1, keepdims=True)
     alb = (sat + (alb - sat) * (1.0 + 0.35 * W)[:, None]) * (1.0 - 0.5 * W[:, None])
     alb = np.clip(alb, 0.01, 0.85)
@@ -472,32 +673,85 @@ def bake(tag, sv, sf, sn, xofs):
     _, (iy, ix) = ndimage.distance_transform_edt(~full, return_indices=True)
     nimg = nrm(down(nfin))
     maps = {"albedo.jpg": lin2srgb(down(alb)), "osn.png": nimg * 0.5 + 0.5, "orm.jpg": down(np.stack([aofin, rough, W], 1))}
+    bars = rebars(xofs, xofs + MOD) if CONC and ROOF else None
     for k, img in maps.items():
         im8 = (np.clip(img[iy, ix], 0, 1) * 255 + 0.5).astype(np.uint8)
+        if bars is not None:
+            im8[TH - BAR_PX:, :13 * BAR_PX] = bar_patches(k)
         kw = dict(quality=95, subsampling=0) if k.endswith("jpg") else dict(optimize=True)
         Image.fromarray(im8).save(os.path.join(A.out, f"rs_{tag}_{k}"), **kw)
+    if bars is not None:
+        bv, bn, bf, bk = bars
+        jit = np.random.default_rng(S + int(round(xofs * 100))).uniform(-0.25, 0.25, (len(bv), 2)) * BAR_PX   # nierówna rdza wzdłuż pręta
+        tri = np.concatenate([tri, bf + len(v3)])
+        v3, n3 = np.concatenate([v3, bv]), np.concatenate([n3, bn])
+        uvp = np.concatenate([uvp, np.stack([(bk + 0.5) * BAR_PX, np.full(len(bk), TH - 0.5 * BAR_PX)], 1) + jit])
+        log(f"[{tag}] pręty zbrojenia: {len(bf)} trójkątów")
     uvt = np.stack([uvp[:, 0] / TW, 1.0 - uvp[:, 1] / TH], 1)      # trimesh odwraca V przy zapisie glTF
     mesh = trimesh.Trimesh(vertices=v3 - np.array([xofs, 0, 0], np.float32), faces=tri, vertex_normals=n3, process=False,
                            visual=trimesh.visual.TextureVisuals(uv=uvt, material=trimesh.visual.material.PBRMaterial(name="rock")))   # bez obrazka zastępczego w GLB
+    if cap is not None:
+        cv, cn, cf = cap
+        flat = trimesh.Trimesh(vertices=cv - np.array([xofs, 0, 0], np.float32), faces=cf, vertex_normals=cn, process=False,
+                               visual=trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(name="cap")))
+        both = trimesh.Scene()
+        both.add_geometry(mesh, geom_name="skin", node_name="skin")
+        both.add_geometry(flat, geom_name="cap", node_name="cap")
+        mesh = both
     mesh.export(os.path.join(A.out, f"rs_{tag}.glb"))
     return len(tri), int(nfront)
 
 
+def split_cap(sv, sf):
+    """Pas obrzeża: (siatka odłupana: normalne i trójkąty, nietknięte płaszczyzny: wierzchołki, normalne, trójkąty)."""
+    on = [(np.abs(sv[:, 2] - R.ZF) < 1e-5, (0.0, 0.0, 1.0))]
+    if KIND in ("croof", "cfloor"):
+        on.append((np.abs(sv[:, 1]) < 1e-5, (0.0, -1.0 if ROOF else 1.0, 0.0)))
+    rest = np.ones(len(sf), bool)
+    cv, cn, cf, k = [], [], [], 0
+    for flag, nor in on:
+        f = flag[sf].all(1) & rest
+        rest &= ~f
+        used, ind = np.unique(sf[f], return_inverse=True)
+        cv.append(sv[used])
+        cn.append(np.tile(np.array([nor], np.float32), (len(used), 1)))
+        cf.append(ind.reshape(-1, 3) + k)
+        k += len(used)
+    f = sf[rest]
+    fn = np.cross(sv[f[:, 1]] - sv[f[:, 0]], sv[f[:, 2]] - sv[f[:, 0]])   # normalne bez wpływu płaszczyzn: cień i rzut mają krawędź, nie zaokrąglenie
+    vn = np.zeros((len(sv), 3))
+    for c in range(3):
+        np.add.at(vn, f[:, c], fn)
+    return nrm(vn).astype(np.float32), f, (np.concatenate(cv), np.concatenate(cn), np.concatenate(cf))
+
+
 os.makedirs(A.out, exist_ok=True)
 cen = verts[faces].mean(1)
+ext = np.stack([verts[faces][:, :, 0].min(1), verts[faces][:, :, 0].max(1)], 1)
 only = set(A.only.split(",")) if A.only else None
 total = 0
 for r, (ya, yb) in enumerate(ROWS):
     for c in range(COLS):
-        tag = "abcd"[c] + str(r)
+        tag = "abcd"[c] + str(r) if not RING else f"{KIND}_{'abcd'[c]}"
         if only and tag not in only:
             continue
         sel = (cen[:, 0] >= c * MOD - LAP) & (cen[:, 0] < (c + 1) * MOD + LAP) & (cen[:, 1] >= ya - (LAP if r else 0.0)) & (cen[:, 1] < yb + LAP)
+        if RING:                                       # każdy trójkąt, który sięga modułu: na szwie okresu siatka z obu stron jest inna i duże trójkąty
+            sel |= (ext[:, 1] > c * MOD - 0.02) & (ext[:, 0] < (c + 1) * MOD + 0.02)   # płaszczyzny przekroju, brane po środku, zostawiały dziurę
         used = np.unique(faces[sel])
         remap = np.full(len(verts), -1, np.int64)
         remap[used] = np.arange(len(used))
         sv = verts[used]
-        n, nf = bake(tag, sv, remap[faces[sel]], normals[used], c * MOD)
+        sf, sn, cap = remap[faces[sel]], normals[used], None
+        if RING:
+            sf = sf[(sv[sf][:, :, 2] > Z_CUT).any(1)]
+            sn, sf, cap = split_cap(sv, sf)
+            keep = np.unique(sf)
+            remap = np.full(len(sv), -1, np.int64)
+            remap[keep] = np.arange(len(keep))
+            sv, sn, sf = sv[keep], sn[keep], remap[sf]
+            log(f"[{tag}] nietknięte płaszczyzny: {len(cap[2])} trójkątów")
+        n, nf = bake(tag, sv, sf, sn, c * MOD, cap)
         total += n
         log(f"[{tag}] zapisano: {n} trójkątów ({nf} na stronie frontowej), x {sv[:, 0].min():.2f}…{sv[:, 0].max():.2f}, "
             f"y {sv[:, 1].min():.2f}…{sv[:, 1].max():.2f}, z {sv[:, 2].min():.2f}…{sv[:, 2].max():.2f}")

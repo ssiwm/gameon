@@ -1,10 +1,14 @@
-"""Skała ścian podziemi (`--rockskin`): wspólne funkcje generatora (`rock_gen.py`) i wypieku (`rock_bake.py`).
+"""Skała podziemi (`--rockskin`): wspólne funkcje generatora (`rock_gen.py`) i wypieku (`rock_bake.py`).
 
-Pole odległości = koperta ściany + lista operacji w ustalonej kolejności:
+Rodzaje pasów (`KIND`): ściana tła oraz pasy obrzeża — strop i boki (`roof`) i podłoga (`floor`) ze skały, strop i boki (`croof`)
+i podłoga (`cfloor`) z wyszczerbionego betonu. Pas obrzeża ma x wzdłuż obrysu wnętrza, y = 0 na linii kafla i z świata gry (przekrój na ZF).
+
+Pole odległości = koperta + lista operacji w ustalonej kolejności:
   SUB  – odprysk: wycięcie wypukłego wielościanu (płaszczyzna przełomu, ścianki rozchylone na zewnątrz, dno),
   ADD  – wypukły blok: wystający fragment calizny albo okruch urobku,
   FISS – szczelina w kształcie V wzdłuż spękania (szerokość maleje z głębokością pod powierzchnią),
-  CORE – nienaruszalny rdzeń: skała głębiej niż zadany zapas pod kopertą wraca (bez niej zdarzały się wnęki po 2 m).
+  CORE – nienaruszalny rdzeń: skała głębiej niż zadany zapas pod kopertą wraca (bez niej zdarzały się wnęki po 2 m),
+  FILL – podłoga: ubity miał wypełnia zagłębienia do falującego poziomu.
 Pole liczone jest w przestrzeni lekko pofalowanej (`warp`): płaszczyzny przełomów wyginają się o kilka stopni jak w naturze, a krawędzie
 zostają ostre. Te same operacje działają na siatce wokseli (geometria) i dokładnie w punktach tekseli (wypiek): normalna to gradient
 aktywnej płaszczyzny, więc krawędzie fasetek w teksturze są ostre, a odpryski mniejsze od woksela też widać.
@@ -19,13 +23,18 @@ from numba import njit, prange
 
 PERIOD = 32.04                                     # m: okres ściany; wielokrotność woksela (0,03 m) i czterech modułów
 M32 = np.int64(0xFFFFFFFF)
-SUB, ADD, FISS, CORE = 0, 1, 2, 3
+SUB, ADD, FISS, CORE, FILL = 0, 1, 2, 3, 4
 MAXP = 16
-L_BASE, L_JOINT, L_FRESH, L_STEP, L_FISS, L_KNOB, L_RUB = 1, 2, 3, 4, 5, 6, 7
-LAB_NAMES = {1: "baza", 2: "spękanie", 3: "świeży przełom", 4: "ścianka odprysku", 5: "szczelina", 6: "blok", 7: "urobek"}
+L_BASE, L_JOINT, L_FRESH, L_STEP, L_FISS, L_KNOB, L_RUB, L_MUCK = 1, 2, 3, 4, 5, 6, 7, 8
+LAB_NAMES = {1: "baza", 2: "spękanie", 3: "świeży przełom", 4: "ścianka odprysku", 5: "szczelina", 6: "blok", 7: "urobek", 8: "miał"}
+KIND = {"wall": 0, "roof": 1, "floor": 2, "croof": 3, "cfloor": 4}
+ZF = 1.1                                           # m: płaszczyzna przekroju = `Level3D.DEPTH_FRONT`
+ZF_LOOSE = 0.04                                    # m: koperta wystaje tyle przed przekrój; równo docina ją generator (pofalowanie ma ±3,3 cm)
+BLOCKS = 27                                        # bloków stropu na okres (średnio co 1,19 m): `_step`
 WARP_A = np.array([0.050, 0.016], np.float64)      # amplituda pofalowania (m, ±połowa)
 WARP_C = np.array([0.36, 0.105], np.float64)       # długość fali (m)
 WMAX = float(0.5 * WARP_A.sum())                   # największe przesunięcie na oś
+WARP_K = {"wall": 1.0, "roof": 0.5, "floor": 0.4, "croof": 0.35, "cfloor": 0.3}   # pas jest prawie płaski: pełne falowanie wyglądało jak plastelina
 
 
 def hash3(ix, iy, iz, seed):
@@ -186,11 +195,12 @@ def _warp_jt(P, G, S, A, C):
 
 
 def warp(P, cfg):
-    return _warp(np.ascontiguousarray(P, np.float32), int(cfg["seed"]), WARP_A, WARP_C)
+    return _warp(np.ascontiguousarray(P, np.float32), int(cfg["seed"]), WARP_A * WARP_K[cfg.get("kind", "wall")], WARP_C)
 
 
 def warp_jt(P, G, cfg):
-    return _warp_jt(np.ascontiguousarray(P, np.float32), np.ascontiguousarray(G, np.float32), int(cfg["seed"]), WARP_A, WARP_C)
+    return _warp_jt(np.ascontiguousarray(P, np.float32), np.ascontiguousarray(G, np.float32), int(cfg["seed"]),
+                    WARP_A * WARP_K[cfg.get("kind", "wall")], WARP_C)
 
 
 # ---------- koperta ściany ----------
@@ -208,8 +218,90 @@ def _zs(x, y, S, rel):
 
 
 @njit(cache=True)
-def _base1(x, y, z, S, rel):
+def _ss(a, b, x):
+    t = _clip01((x - a) / (b - a))
+    return t * t * (3 - 2 * t)
+
+
+@njit(cache=True)
+def _prof(z, kind):
+    """Pas obrzeża w przekroju: (średnia głębokość, amplituda wybrzuszeń, największa głębokość) w m od linii kafla. Przy płaszczyźnie gry
+    (z = 0) płytko, bo tam stoją i wiszą postacie; głębiej na wardze przekroju i przy ścianie tła."""
+    lip, back = _ss(0.30, 1.0, z), _ss(-0.6, -1.7, z)
+    if kind == 1:
+        return 0.012 + 0.076 * lip + 0.056 * back, 0.02 + 0.17 * lip + 0.13 * back, 0.08 + 0.54 * lip + 0.20 * back
+    if kind == 2:
+        return 0.007 + 0.004 * lip + 0.015 * back, 0.012 + 0.010 * lip + 0.04 * back, 0.05 + 0.10 * lip + 0.08 * back
+    if kind == 3:
+        return 0.0, 0.0, 0.07 + 0.33 * lip
+    return 0.0, 0.0, 0.05 + 0.085 * lip
+
+
+@njit(cache=True)
+def _block(i, u, S):
+    """Blok `i` stropu: wysokość (m nad linią kafla) w miejscu `u` (w szerokościach bloku) i jego lewa granica."""
+    k, n = i % BLOCKS, (i + 1) % BLOCKS
+    lo = i + 0.6 * (_h(k, 0, 0, _sd(S + 36)) - 0.5)
+    hi = i + 1 + 0.6 * (_h(n, 0, 0, _sd(S + 36)) - 0.5)
+    tilt = 0.20 * (_h(k, 2, 0, _sd(S + 36)) - 0.5)
+    return max(0.15 * _h(k, 1, 0, _sd(S + 36)) + tilt * (u - 0.5 * (lo + hi)) * PERIOD / BLOCKS, 0.0), lo, hi
+
+
+@njit(cache=True)
+def _step(x, z, S, kind):
+    """Uskoki stropu ze skały (m nad linią kafla): kolejne bloki trzymają się na różnej wysokości, lekko przechylone, a granice idą skosem
+    w głąb. Kamera stoi na wysokości stropu i widzi jego sylwetkę, czyli najniższe miejsca, więc uskok musi iść przez całą szerokość chodnika:
+    bez nich strop wyglądał na ucięty od linijki. Na wardze przekroju gasną, bo tam rysunek dają wyłomy."""
+    k = 1.0 - _ss(0.30, 0.80, z)
+    if kind != 1 or k <= 0.0:
+        return 0.0
+    u = (x + 0.20 * z + 0.30 * _vn1(x, 0.0, z, 0.9, _sd(S + 35))) * BLOCKS / PERIOD
+    i = int(math.floor(u))
+    v, lo, hi = _block(i, u, S)
+    if u < lo:
+        i -= 1
+        v, lo, hi = _block(i, u, S)
+    elif u >= hi:
+        i += 1
+        v, lo, hi = _block(i, u, S)
+    w = 0.035 * BLOCKS / PERIOD                    # połowa szerokości uskoku: 3,5 cm
+    if u - lo < w:
+        v += (_block(i - 1, u, S)[0] - v) * 0.5 * (1.0 - (u - lo) / w)
+    elif hi - u < w:
+        v += (_block(i + 1, u, S)[0] - v) * 0.5 * (1.0 - (hi - u) / w)
+    return k * v
+
+
+@njit(cache=True)
+def _dep(x, z, S, rel, kind):
+    """Głębokość koperty pasa obrzeża pod linią kafla (m, nie mniej niż zero)."""
+    b, a, _ = _prof(z, kind)
+    n = 0.62 * _vn1(x, 0.0, z, 5.5, _sd(S + 1)) + 0.52 * _vn1(x, 0.0, z, 2.4, _sd(S + 2)) + 0.26 * _vn1(x, 0.0, z, 1.15, _sd(S + 3))
+    return max(b + rel * a * n, 0.0) + _step(x, z, S, kind)
+
+
+@njit(cache=True)
+def _fill_y(x, z, S):
+    """Poziom miału na podłodze (m; ujemny): w pasie chodzenia 1–4 cm pod linią kafla. Na wardze przekroju zsypał się: schodzi głębiej niż
+    wyłomy, bo gładkie lustro miału dawało tam krawędź prostą jak od linijki."""
+    n = 0.6 * _vn1(x, 0.0, z, 1.7, _sd(S + 21)) + 0.4 * _vn1(x, 0.0, z, 0.55, _sd(S + 22))
+    return -(0.026 + 0.034 * n + 0.42 * _ss(0.35, 0.95, z) + 0.030 * _ss(-0.6, -1.7, z))
+
+
+@njit(cache=True)
+def _base1(x, y, z, S, rel, kind):
     h = 0.006
+    if kind > 0:                                   # pas obrzeża: strop (skała nad y) albo podłoga (skała pod y), przycięte płaszczyzną przekroju
+        sg = -1.0 if kind == 1 or kind == 3 else 1.0
+        dep = _dep(x, z, S, rel, kind)
+        gx = (_dep(x + h, z, S, rel, kind) - _dep(x - h, z, S, rel, kind)) / (2 * h)
+        gz = (_dep(x, z + h, S, rel, kind) - _dep(x, z - h, S, rel, kind)) / (2 * h)
+        k = math.sqrt(1 + gx * gx + gz * gz)
+        v = (sg * y + dep) / k
+        f = z - (ZF + ZF_LOOSE)
+        if f > v:
+            return f, 0.0, 0.0, 1.0
+        return v, gx / k, sg / k, gz / k
     gx = (_zs(x + h, y, S, rel) - _zs(x - h, y, S, rel)) / (2 * h)
     gy = (_zs(x, y + h, S, rel) - _zs(x, y - h, S, rel)) / (2 * h)
     k = math.sqrt(1 + gx * gx + gy * gy)
@@ -217,19 +309,67 @@ def _base1(x, y, z, S, rel):
 
 
 @njit(parallel=True, cache=True)
-def _base(P, S, rel):
+def _base(P, S, rel, kind):
     n = P.shape[0]
     val = np.empty(n, np.float32)
     g = np.empty((n, 3), np.float32)
     for i in prange(n):
-        val[i], g[i, 0], g[i, 1], g[i, 2] = _base1(float(P[i, 0]), float(P[i, 1]), float(P[i, 2]), S, rel)
+        val[i], g[i, 0], g[i, 1], g[i, 2] = _base1(float(P[i, 0]), float(P[i, 1]), float(P[i, 2]), S, rel, kind)
     return val, g
 
 
 def base_eval(P, cfg, grad=False):
     """Wartość koperty (i gradient) w punktach przestrzeni pofalowanej; ujemne = skała."""
-    val, g = _base(np.ascontiguousarray(P, np.float32), int(cfg["seed"]), float(cfg["relief"]))
+    val, g = _base(np.ascontiguousarray(P, np.float32), int(cfg["seed"]), float(cfg["relief"]), KIND[cfg.get("kind", "wall")])
     return (val, g) if grad else val
+
+
+def depth_max(q, S, kind):
+    """Największa głębokość pasa obrzeża w punkcie q (m od linii kafla) i sam uskok stropu w tym miejscu — dla `rock_gen.py`. Głębokość jest
+    zaokrąglona do float32: od ostatnich cyfr zależą dalsze losowania, a gotowe pasy mają dać się odtworzyć co do bitu."""
+    k = KIND[kind]
+    return float(np.float32(_prof(float(q[2]), k)[2])), float(_step(float(q[0]), float(q[2]), S, k))
+
+
+@njit(cache=True)
+def _core_dep(x, z, S, kind):
+    """Rdzeń pasa obrzeża: najgłębsze miejsce (m pod linią kafla), z falowaniem. Na wardze wychodzi na wierzch w najgłębszych wyłomach, więc ma
+    tam własny relief; gładki dawał krawędź przekroju prostą jak od linijki przez ponad metr."""
+    lim = (1.07 if kind == 1 else 1.15) * _prof(z, kind)[2] * (1.0 + 0.10 * _vn1(x, 0.0, z, 1.4, _sd(S + 31)))
+    return lim + _step(x, z, S, kind) + _ss(0.30, 1.0, z) * (0.034 * _vn1(x, 0.0, z, 0.52, _sd(S + 32)) + 0.022 * _vn1(x, 0.0, z, 0.19, _sd(S + 33)))
+
+
+def core_max(kind):
+    """Najgłębszy możliwy punkt rdzenia na wardze (m pod linią kafla)."""
+    k = KIND[kind]
+    return 1.10 * (1.07 if k == 1 else 1.15) * float(_prof(ZF, k)[2]) + 0.034 + 0.022
+
+
+@njit(parallel=True, cache=True)
+def _core_grad(P, S, kind):
+    h = 0.006
+    sg = -1.0 if kind == 1 or kind == 3 else 1.0
+    out = np.empty((P.shape[0], 3), np.float32)
+    for i in prange(P.shape[0]):
+        x, z = float(P[i, 0]), float(P[i, 2])
+        gx = (_core_dep(x + h, z, S, kind) - _core_dep(x - h, z, S, kind)) / (2 * h)
+        gz = (_core_dep(x, z + h, S, kind) - _core_dep(x, z - h, S, kind)) / (2 * h)
+        k = math.sqrt(1 + gx * gx + gz * gz)
+        out[i, 0], out[i, 1], out[i, 2] = gx / k, sg / k, gz / k
+    return out
+
+
+@njit(parallel=True, cache=True)
+def _fill_grad(P, S):
+    h = 0.006
+    out = np.empty((P.shape[0], 3), np.float32)
+    for i in prange(P.shape[0]):
+        x, z = float(P[i, 0]), float(P[i, 2])
+        gx = (_fill_y(x + h, z, S) - _fill_y(x - h, z, S)) / (2 * h)
+        gz = (_fill_y(x, z + h, S) - _fill_y(x, z - h, S)) / (2 * h)
+        k = math.sqrt(1 + gx * gx + gz * gz)
+        out[i, 0], out[i, 1], out[i, 2] = -gx / k, 1.0 / k, -gz / k
+    return out
 
 
 # ---------- operacje ----------
@@ -271,7 +411,10 @@ def _fiss(x, y, z, c, J, prm, cur):
     dist = J[0] * X + J[1] * Y + J[2] * Z
     rad = math.sqrt(max(X * X + Y * Y + Z * Z - dist * dist, 0.0))
     dist += 0.05 * _vn1(x, y, z, 0.45, _sd(sd)) + 0.02 * _vn1(x, y, z, 0.13, _sd(sd + 1))
-    w = w0 * _clip01(1.0 + cur / dep) * _clip01((Rd - rad) / (0.3 * Rd))
+    strip = dep < 0.0                              # pas obrzeża: szczelina gaśnie przed przekrojem (liczy się jak powierzchnia, więc cięłaby go bez końca)
+    w = w0 * _clip01(1.0 + cur / abs(dep)) * _clip01((Rd - rad) / (0.3 * Rd))
+    if strip:
+        w *= _clip01((ZF - 0.05 - z) / 0.18)
     if w <= 0.0:
         return -1e9, 0
     return -(abs(dist) - 0.5 * w), (1 if dist < 0 else 0)
@@ -284,7 +427,15 @@ def _apply1(x, y, z, t, c, N, O, npl, prm, v):
         cand, a = _fiss(x, y, z, c, N[0], prm, v)
         return cand > v, cand, a
     if t == CORE:                                  # przy podłodze zapas maleje do zera: za tylną krawędzią kafla podłogi nie zostaje szpara
-        cand = _base1(x, y, z, int(prm[3]), float(prm[2]))[0] + float(prm[1]) * (0.05 + 0.95 * _clip01(y / 0.7))
+        kind = int(prm[0])
+        if kind > 0:                               # pas obrzeża: głębokość liczona od linii kafla
+            cand = _core_dep(x, z, int(prm[3]), kind) + float(prm[1]) + (-y if kind == 1 or kind == 3 else y)
+            cand = max(cand, z - (ZF + ZF_LOOSE))
+        else:
+            cand = _base1(x, y, z, int(prm[3]), float(prm[2]), 0)[0] + float(prm[1]) * (0.05 + 0.95 * _clip01(y / 0.7))
+        return cand < v, cand, 0
+    if t == FILL:
+        cand = max(y - _fill_y(x, z, int(prm[3])), z - (ZF + ZF_LOOSE))
         return cand < v, cand, 0
     X, Y, Z = x - c[0], y - c[1], z - c[2]
     lim = -v if t == SUB else v
@@ -464,5 +615,10 @@ def owner_normal(Pw, own, opl, ops, cfg):
         lab[o] = np.where(fis, L_FISS, ops["L"][k, opl[o]])
         co = t == CORE
         if co.any():
-            g[o[co]] = base_eval(Pw[o[co]], cfg, grad=True)[1]
+            kn = KIND[cfg["kind"]]
+            g[o[co]] = _core_grad(Pw[o[co]], int(cfg["seed"]), kn) if kn > 0 else base_eval(Pw[o[co]], cfg, grad=True)[1]
+        fi = t == FILL
+        if fi.any():
+            g[o[fi]] = _fill_grad(Pw[o[fi]], int(cfg["seed"]))
+            lab[o[fi]] = L_MUCK
     return g, lab
