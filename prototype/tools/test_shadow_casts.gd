@@ -6,9 +6,12 @@ extends SceneTree
 ##     widoczność za oryginałem, sprzątanie zwolnionych par i `clear`,
 ## (3) view3d.gd: lampy nie dostają cienia przy tworzeniu (tylko `_pick_shadows`), rig gracza ma kopie cienia, lampa omni świata ma
 ##     `shadow_caster_mask = LAYER_WORLD` (od 1.7.865: VpActors nie rysuje do jej map cieni oryginałów graczy), model lampy i poświata
-##     sejfu nie rzucają cienia od własnego światła.
+##     sejfu nie rzucają cienia od własnego światła,
+## (4) Stalker (STALKER_PLAN.md ST2.1): cień ciała z tym samym progiem szumu co kolor (dither), o `SHADOW_LEAD` przed ciałem; do 1.7.897
+##     ciało w połowie przezroczyste rzucało pełny cień.
 ## godot --headless --path prototype -s tools/test_shadow_casts.gd      → ma wypisać PASS
 const ShadowCasts := preload("res://scripts/shadow_casts.gd")
+const Enemy := preload("res://scripts/enemy3d.gd")
 var _fail := 0
 var _frames := 0
 
@@ -29,6 +32,7 @@ func _process(_dt: float) -> bool:
 	_test_pick()
 	_test_casts()
 	_test_view3d_source()
+	_test_stalker_shadow()
 	print("PASS" if _fail == 0 else "FAILED: %d" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
@@ -118,3 +122,25 @@ func _test_view3d_source() -> void:
 	_check(src.contains("if name == \"lamp\":"), "view3d: model lampy nie rzuca cienia od własnej żarówki")
 	var sb := FileAccess.get_file_as_string("res://scripts/strongbox.gd")
 	_check(sb.contains("_light.no_shadow = true"), "strongbox: poświata sejfu bez cienia")
+
+func _test_stalker_shadow() -> void:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.setup("stalker", true)
+	var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 0.2, "st": 2, "shadow_a": 0.5, "veil_to": Vector2(130.0, 0.0)}
+	for f in 30:                                    # 135 px od gracza: ciało odsłonięte w 1/4, cień w połowie
+		e.motion_context(info)
+		e.pose(1.0 / 60.0, "idle", false, Color(1.0, 1.0, 1.0, 0.25))
+	for m in e.get("_mats"):
+		var sm := m as ShaderMaterial
+		var code := sm.shader.code
+		var pick := code.find("IN_SHADOW_PASS ? veil_shadow : veil")
+		_check(pick >= 0 and code.find("discard", pick) > pick, "stalker: przebieg cieni odrzuca fragmenty progiem `veil_shadow`")
+		_check(not code.contains("shadows_disabled"), "stalker: materiał rzuca cień")
+		_check(absf(float(sm.get_shader_parameter("veil")) - 0.25) < 0.01 and absf(float(sm.get_shader_parameter("veil_shadow")) - 0.5) < 0.01,
+			"stalker: ciało 0,25, cień 0,5 (jest %s / %s)" % [sm.get_shader_parameter("veil"), sm.get_shader_parameter("veil_shadow")])
+	var meshes: Array = e.get("_body_meshes")
+	_check(not meshes.is_empty(), "stalker: ma siatki ciała")
+	for mi in meshes:
+		_check((mi as MeshInstance3D).visible and (mi as MeshInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "stalker: siatka ciała rzuca cień")
+	e.free()

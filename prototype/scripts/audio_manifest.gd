@@ -296,6 +296,8 @@ const PATHS := {
 	"stalker_appear": "res://audio/sfx/stalker/stalker_appear.wav",
 	"stalker_bait_1": "res://audio/sfx/stalker/stalker_bait_1.wav",
 	"stalker_bait_2": "res://audio/sfx/stalker/stalker_bait_2.wav",
+	"stalker_drag_1": "res://audio/sfx/stalker/stalker_drag_1.wav",
+	"stalker_drag_2": "res://audio/sfx/stalker/stalker_drag_2.wav",
 	"stalker_growl_1": "res://audio/sfx/stalker/stalker_growl_1.wav",
 	"stalker_growl_2": "res://audio/sfx/stalker/stalker_growl_2.wav",
 	"stalker_hiss_1": "res://audio/sfx/stalker/stalker_hiss_1.wav",

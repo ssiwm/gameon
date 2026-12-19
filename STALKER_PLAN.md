@@ -1,6 +1,7 @@
 # STALKER_PLAN — Stalker na poziomie gier AAA
 
-**Stan (2026-12-18): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897); ST2–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
+**Stan (2026-12-18): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897), ST2a (1.7.898); reszta ST2 i ST3–ST6
+w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
 na `main` 1.7.895 (`36ec18ba`). Materiał:
 - film studyjny;
 - 11 nagrań z kamery gry na z1_m3;
@@ -185,6 +186,21 @@ na podstawie telemetrii.
 
 Koszt: duży (5–7 dni, trzy PR-y). Balans: ST2b wydłuża czas od pobudki do kontaktu (dziś mediana 21–30 s do pierwszego zamachu), więc
 trzeba sprawdzić `--funtest` i dzienniki. Dlatego ST2b idzie bezpośrednio przed ST3 i oba stroi się razem.
+
+**Zrobione w 1.7.898 (ST2a):**
+- Próg szumu (`skin_noise`) jest przyklejony do skóry przez UV, więc nie płynie po ciele w ruchu: pół na pół plamy ok. 4 cm i ziarno
+  1,3 cm. Ten sam próg ma krawędź przenikania (`PHASE_FRAG`).
+- Próba z cieniem przyjęta: odsłonięcie cienia wyprzedza ciało o 0,25, czyli cień widać od 185 px, a ciało od 160 px. Gdy widać sam cień,
+  siatki mają `SHADOWS_ONLY`.
+- Odsłonięcie goni cel w widoku (`_veil_step`, 9/s w górę, 4/s w dół). Sen je zeruje, więc pobudka przy graczu zaczyna od mroku. Samo
+  wyjście w miejscu naprawia dopiero ST2b.
+- Blik krawędzi (`rim` 0,05) liczy kąt z normalnej siatki. Z mapą normalnych krawędzie goleni i żeber iskrzyły kropkami.
+- Po zmianie na pełne ciało głowa zasłaniała oczy od ok. 93 px (przedtem od ok. 60 px). Dopóki odsłonięcie nie dojdzie do 0,85–1, oczy
+  wysuwają się o 0,35 m ku kamerze (`VEIL_EYES`): w `hunt` widać je w 29 z 44 klatek, jak przed zmianą. Bliżej niż 60 px pochylona głowa
+  dalej je zasłania (ST4.2).
+- Kroki: kontakty klipu `zombie` (lewa stopa w fazie 0, prawa w 0,5) i szurnięcie prawej w fazie 0,12. Głos kroku ma pod spodem
+  `step_<podłoże>`. Nowy dźwięk: `stalker_drag` ×2. Napis daje `stalker_step`, osobnego nie ma.
+- Cisza w czatowaniu: pole `tread` w `view_info` (0 poza polowaniem i na odcinkach wspinaczki). ST3.4 poda tu wartość pośrednią.
 
 ### ST3 · Łuk spotkania (L1, L2, L4; U6 przesądzone w D4)
 

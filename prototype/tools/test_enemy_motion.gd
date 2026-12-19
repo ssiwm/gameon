@@ -1169,6 +1169,152 @@ func stalker_listen() -> void:
 	check("stalker walks again: listening pose gone in 0.2 s (w=%.2f)" % float(e.get("_listen_w")), float(e.get("_listen_w")) == 0.0)
 	e.free()
 
+## ST2.1 (STALKER_PLAN.md): Stalker wyłania się z mroku bez przezroczystości. Materiał: odrzucanie fragmentów jednym progiem (`skin_noise`)
+## w kolorze, głębi i cieniu, bez `blend_mix` i `ALPHA`; ten sam próg w krawędzi przenikania. Odsłonięcie rośnie o najwyżej 0,15 na klatkę
+## 60 kl./s (filar F1) i dochodzi do 1; przy samym cieniu siatki są SHADOWS_ONLY; sen (DORMANT) zeruje odsłonięcie, więc pobudka przy graczu
+## zaczyna od mroku. `stalker.gd reveal_at`: 60 / 110 / 160 px = 1 / 0,5 / 0, cień (SHADOW_LEAD) do 185 px.
+func stalker_veil() -> void:
+	var script := load("res://scripts/stalker.gd") as Script
+	var consts: Dictionary = script.get_script_constant_map()
+	var st_enum: Dictionary = consts["St"]
+	check("stalker veil: STALKER_DORMANT = stalker.gd St.DORMANT", int(Enemy.STALKER_DORMANT) == int(st_enum["DORMANT"]))
+	var lead := float(consts["SHADOW_LEAD"])
+	var curve: Array[float] = []
+	for d in [60.0, 110.0, 160.0, 185.0]:
+		curve.append(float(script.call("reveal_at", d)))
+		curve.append(float(script.call("reveal_at", d, lead)))
+	var expect: Array[float] = [1.0, 1.0, 0.5, 0.75, 0.0, 0.25, 0.0, 0.0]
+	var curve_ok := true
+	for i in expect.size(): curve_ok = curve_ok and absf(curve[i] - expect[i]) < 0.001
+	check("stalker veil: body 60-160 px, shadow 25%% ahead, up to 185 px (%s)" % str(curve), curve_ok)
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.setup("stalker", true)
+	var code := ((e.get("_mats") as Array)[0] as ShaderMaterial).shader.code
+	check("stalker veil: no blend_mix, depth_prepass_alpha or ALPHA in the material",
+		not code.contains("blend_mix") and not code.contains("depth_prepass") and not code.contains("ALPHA ="))
+	check("stalker veil: one skin threshold for colour, depth, shadow and the phase edge",
+		code.contains("IN_SHADOW_PASS ? veil_shadow : veil") and code.count("skin_noise(UV)") == 2 and not code.contains("//VEIL") and not code.contains("//SKINFN"))
+	var plain: Node3D = Enemy.new()
+	root.add_child(plain)
+	plain.setup("wolek")
+	check("stalker veil: other enemies without the veil", not (((plain.get("_mats") as Array)[0] as ShaderMaterial).shader.code as String).contains("skin_noise"))
+	plain.free()
+	var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 0.2, "st": int(st_enum["DORMANT"]), "shadow_a": 0.0,
+		"veil_to": Vector2(80.0, 0.0)}
+	var dt := 1.0 / 60.0
+	e.motion_context(info)
+	e.pose(dt, "idle", false, Color.WHITE)                               # śpi obok gracza: `_reveal` daje 1, ale nic nie widać
+	check("stalker veil: asleep next to the player stays in the dark", float(e.get("_veil")) <= 0.15)
+	e.motion_context(info)
+	info["st"] = int(st_enum["HUNT"])
+	info["shadow_a"] = 1.0
+	var jump := 0.0
+	var prev := 0.0
+	for f in 12:
+		e.motion_context(info)
+		e.pose(dt, "idle", false, Color.WHITE)
+		jump = maxf(jump, float(e.get("_veil")) - prev)
+		prev = float(e.get("_veil"))
+	check("stalker veil: wakes out of the dark (%.3f per frame <= 0.15, %.2f after 0.2 s)" % [jump, prev], jump <= 0.1501 and prev == 1.0)
+	var meshes: Array = e.get("_body_meshes")
+	var on := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var only := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	check("stalker veil: full body casts a normal shadow (%d meshes)" % meshes.size(), not meshes.is_empty() and _veil_state(e, true, on))
+	info["shadow_a"] = 0.25
+	for f in 40:
+		e.motion_context(info)
+		e.pose(dt, "idle", false, Color(1.0, 1.0, 1.0, 0.0))
+	check("stalker veil: 160 px away only the shadow is left (body %.2f, shadow %.2f)" % [float(e.get("_veil")), float(e.get("_veil_sh"))],
+		_veil_state(e, true, only) and absf(float(e.get("_veil_sh")) - 0.25) < 0.01)
+	info["shadow_a"] = 0.0
+	for f in 20:
+		e.motion_context(info)
+		e.pose(dt, "idle", false, Color(1.0, 1.0, 1.0, 0.0))
+	check("stalker veil: farther away nothing is drawn but the eyes", _veil_state(e, false, on))
+	info["shadow_a"] = 1.0
+	for f in 12:
+		e.motion_context(info)
+		e.pose(dt, "idle", false, Color.WHITE)
+	check("stalker veil: back in view", _veil_state(e, true, on))
+	var from: Vector4 = ((e.get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("veil_from")
+	check("stalker veil: the side facing the player comes first (%s)" % str(from), from.x > 0.99 and absf(from.z - Enemy.VEIL_SKEW) < 0.001)
+	info["st"] = int(st_enum["DORMANT"])
+	e.motion_context(info)
+	check("stalker veil: sleep resets the reveal", float(e.get("_veil")) == 0.0 and float(e.get("_veil_sh")) == 0.0)
+	e.free()
+
+func _veil_state(e: Node3D, shown: bool, cast: int) -> bool:
+	for mi in e.get("_body_meshes"):
+		if (mi as MeshInstance3D).visible != shown or (shown and int((mi as MeshInstance3D).cast_shadow) != cast): return false
+	return true
+
+## ST2.2: krok Stalkera gra w chwili kontaktu stopy, nie co 26 px drogi. Kontakt liczony z ruchu kości: stopa, która wyprzedzała ciało
+## (≥ 0,9 prędkości marszu), staje (≤ 0,3). W 10 s przy 55 i 88 px/s zdarzeń tyle co kontaktów ±1, każde najwyżej 60 ms od kontaktu właściwej
+## stopy (lewa ciężka, prawa lżejsza); szurnięcie prawej raz na cykl, gdy ta stopa sunie nisko nad ziemią. `tread` 0 (czatowanie) — cisza.
+func stalker_steps() -> void:
+	var dt := 1.0 / 60.0
+	for speed in [55.0, 88.0]:
+		for flip in [false, true]:
+			var e: Node3D = Enemy.new()
+			root.add_child(e)
+			e.life_seed = 1
+			e.setup("stalker")
+			var sk: Skeleton3D = e.get("_sk")
+			var b: Dictionary = e.get("_b")
+			var dir := -1.0 if flip else 1.0
+			var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": 2, "tread": 1.0}
+			var prev := {}
+			var swing := {"Left": false, "Right": false}
+			var low := {"Left": INF, "Right": INF}
+			var contacts := []                                   # [czas, stopa]
+			var steps := []
+			var drags := []                                      # [czas, prędkość i wysokość prawej stopy]
+			var t := 0.0
+			while t < 12.0:
+				t += dt
+				e.position.x += dir * speed * dt * Enemy.PX
+				e.motion_context(info)
+				e.pose(dt, "walk", flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
+				var vel := {}
+				for s in swing:
+					var p: Vector3 = sk.global_transform * (e.call("_gp", b[s + "Foot"]) as Transform3D).origin
+					low[s] = minf(float(low[s]), p.y)
+					vel[s] = 0.0
+					if prev.has(s):
+						vel[s] = dir * (p.x - (prev[s] as Vector3).x) / (speed * dt * Enemy.PX)
+						if float(vel[s]) >= 0.9: swing[s] = true
+						elif swing[s] and float(vel[s]) <= 0.3:
+							swing[s] = false
+							if t > 2.0: contacts.append([t, s])
+					prev[s] = p
+				for ev in e.call("take_fx"):
+					if t <= 2.0: continue
+					if ev["ev"] == "step": steps.append([t, "Right" if bool(ev["light"]) else "Left"])
+					elif ev["ev"] == "drag": drags.append([t, float(vel["Right"]), (prev["Right"] as Vector3).y - float(low["Right"])])
+			var worst := 0.0
+			for st in steps:
+				if float(st[0]) > 11.8: continue
+				var gap := INF
+				for c in contacts:
+					if c[1] == st[1]: gap = minf(gap, absf(float(c[0]) - float(st[0])))
+				worst = maxf(worst, gap)
+			check("stalker steps at %.0f px/s (flip %s): %d events = %d contacts ±1, at most %.0f ms apart (<= 60)" % [speed, flip, steps.size(), contacts.size(), worst * 1000.0],
+				absi(steps.size() - contacts.size()) <= 1 and contacts.size() >= 20 and worst <= 0.0601)
+			var sliding := 0
+			for d in drags: sliding += int(float(d[1]) > 0.5 and float(d[2]) < 0.12)
+			check("stalker drag at %.0f px/s (flip %s): %d scrapes for %d steps, %d with the right foot sliding low" % [speed, flip, drags.size(), steps.size(), sliding],
+				absi(drags.size() * 2 - steps.size()) <= 2 and sliding == drags.size())
+			info["tread"] = 0.0
+			var quiet := 0
+			for f in 180:
+				e.position.x += dir * speed * dt * Enemy.PX
+				e.motion_context(info)
+				e.pose(dt, "walk", flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
+				quiet += (e.call("take_fx") as Array).size()
+			check("stalker lurking: silent feet (%d events)" % quiet, quiet == 0)
+			e.free()
+
 ## ST1 (STALKER_PLAN.md): reakcje Stalkera z kontraktu widoku. Kula — słaba sprężyna i rana mazi (kolory mazi w shaderze), która zasklepia
 ## się w `heal` s (przy 0,65 s mniejsza i słabsza, po 1,6 s nie ma jej wcale). Wejście w STAGGER — gest odrzutu (tułów w tył), nasłuch milknie
 ## w 0,15 s, jeden odrzut na zatrzymanie. Światło (`lit_seq`) — szarpnięcie głowy i rozbłysk oczu, po 0,6 s spokój. Q (`bait_seq`) — gest
@@ -2608,7 +2754,7 @@ func gait_slip_all() -> void:
 
 ## Oczy Stalkera (E2, GDD §8.5): poza SEE_NONE widać tylko słabo błyszczące oczy. `stalker.gd` liczy ich jasność lokalnie
 ## (`eye_alpha(odległość, polowanie, zapowiedź)`: 0,18 do 260 px, 0,06 dalej, 1,0 w zapowiedzi) i podaje ją widokowi jako `eye_a`;
-## model przy `mod.a = 0` ukrywa siatki ciała (`visible = false`), a oczy świecą z mocą proporcjonalną do `eye_a`.
+## model przy `mod.a = 0` ukrywa siatki ciała (`visible = false`; `_veil` gaśnie w ok. 0,25 s), a oczy świecą z mocą proporcjonalną do `eye_a`.
 func stalker_eyes() -> void:
 	var script := load("res://scripts/stalker.gd") as Script
 	var has_alpha := false
@@ -2732,6 +2878,8 @@ func _process(_dt: float) -> bool:
 		heft_lean(kind)
 	stalker_listen()
 	stalker_react()
+	stalker_veil()
+	stalker_steps()
 	polish_audits()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()

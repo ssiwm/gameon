@@ -185,9 +185,13 @@ const SPEC := {
 	# obejmuje uniesione dłonie (1,6–1,9 m od oczu, ciało ma 4,4 m), a łagodny spadek `atten` trzyma twarz najjaśniejszą. Świeci tylko na
 	# Stalkera i graczy (`eye_light_layers`): graczowi w zasięgu czerwienieje hełm i ramiona, a ściana zostaje ciemna. `fog` 0: mgła
 	# wolumetryczna nie zna masek warstw i rysowała czerwoną aureolę obok twarzy, przy nogach gracza (do 1.7.896 wyglądała jak interfejs).
+	# ST2 (1.7.898): `rim` — siła blasku krawędzi w mroku (VEIL_LIGHT). `steps`: krok z kontaktu stopy (`EnemyFx.tread`), nie z drogi co 26 px:
+	# `voice` głos stwora, `ground` dB odgłosu podłoża względem niego, `drag` ułamek cyklu, w którym ciągnięta prawa stopa zaczyna szurać
+	# (klip `zombie_walk`: lewa staje na początku cyklu, prawa w połowie, prawa sunie po ziemi od 0,12 do 0,27 cyklu). Głośność daje `tread`.
 	"stalker": {"ao_strength": 0.6, "body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
 		"wounds": {"r": 0.04, "heal": 1.3, "goo": true, "drip": [0.9, 1.8, 1.3]}, "hit_amp": 0.45, "react": true,
-		"eye_light": {"range": 2.6, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.15, 0.15, 0.35]},
+		"eye_light": {"range": 2.6, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.15, 0.15, 0.35]}, "rim": 0.05,
+		"steps": {"voice": "stalker_step", "db": -8.0, "pitch": 0.86, "ground": 2.0, "drag": 0.12},
 		"springs": [["hair_1_1", "hair_1_3", 6.0, 0.4, 0.6, 0.25], ["hair_2_1", "hair_2_3", 6.0, 0.4, 0.6, 0.25], ["hair_3_1", "hair_3_3", 6.0, 0.4, 0.6, 0.25]],
 		"skirt": {"name": "cloth", "count": 6, "spring": [8.0, 0.3, 0.5, 0.1], "legs": [0.05, 0.045]},
 		"spring_caps": [["Hips", "Spine1", 0.095], ["Spine1", "Neck", 0.095]],
@@ -261,7 +265,9 @@ uniform float char_amt = 0.0;          // 0..1: zwęglenie (płonące gniazdo, n
 uniform float ember = 0.0;             // żar w ciemnych szczelinach (płonące gniazdo; po zgaśnięciu słabo tli się w zwęglonym)
 uniform vec4 gore = vec4(0.0);         // xyz: koniec pyska w świecie, w: promień (m) — krew na pysku jedzącego Trzoska (TRZOSEK_REST_PLAN.md T2); 0 = bez
 //WOUNDFN
+//SKINFN
 //PHASEFN
+//VEILFN
 //VERTEX
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -304,7 +310,7 @@ void fragment() {
 	}
 	//FRAG
 	//PHASEFRAG
-	//ALPHA
+	//VEILFRAG
 	if (has_normal) {
 		NORMAL_MAP = texture(normal_tex, UV).xyz;
 		NORMAL_MAP_DEPTH = normal_strength;
@@ -367,6 +373,27 @@ void light() {
 			SPECULAR_LIGHT = _soft_add(SPECULAR_LIGHT, spec_add, 0.35, 0.45);
 		}
 	}
+	//VEILLIGHT
+}
+"""
+
+## Szum przyklejony do skóry (STALKER_PLAN.md ST2.1): próg 0..1 z UV, ten sam w kolorze, głębi i cieniu, więc nie płynie po ciele w ruchu.
+## Siatka Stalkera ma równe UV (mediana 6,1 m na jednostkę, 5,5–7,6), stąd rozmiary: pół na pół miękkie plamy ok. 4 cm i ziarno 1,3 cm
+## (ok. 1 px kadru 1080p) — ciało rozpada się jak dym, a nie w mozaikę kwadratów (próby: scena z ośmioma odsłonięciami). Skrót liczony na
+## liczbach całkowitych zamiast sin(): ten sam wzór na każdej karcie.
+const SKIN_NOISE := """
+float skin_cell(ivec2 c) {
+	uvec2 q = uvec2(c + ivec2(4096)) * uvec2(1597334673u, 3812015801u);
+	uint n = (q.x ^ q.y) * 1597334673u;
+	return float(n >> 8u) / 16777216.0;
+}
+float skin_noise(vec2 uv) {
+	vec2 p = uv * 150.0;
+	ivec2 i = ivec2(floor(p));
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float blob = mix(mix(skin_cell(i), skin_cell(i + ivec2(1, 0)), f.x), mix(skin_cell(i + ivec2(0, 1)), skin_cell(i + ivec2(1, 1)), f.x), f.y);
+	return min(0.5 * smoothstep(0.12, 0.88, blob) + 0.5 * skin_cell(ivec2(floor(uv * 450.0))), 0.9999);
 }
 """
 
@@ -442,14 +469,48 @@ const PHASE_FRAG := """
 		vec3 pw = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float pk = smoothstep(-phase_band, phase_band, _phase_depth(vec2(pw.x, -pw.y) * phase_px));
 		if (pk > 0.0) {
-			float pn = fract(sin(dot(floor(pw * 70.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-			if (pn < pk) {
+			if (skin_noise(UV) < pk) {
 				discard;
 			}
 			ALBEDO *= 1.0 - 0.8 * pk;
 			EMISSION *= 1.0 - pk;
 		}
 	}
+"""
+
+## Wyłanianie się Stalkera z mroku (STALKER_PLAN.md ST2.1, raport V1). Ciało jest zawsze nieprzezroczyste: odsłonięcie to udział fragmentów,
+## które przechodzą próg z `skin_noise`; reszta jest odrzucana tak samo w kolorze, głębi i cieniu. Do 1.7.897 był tu `ALPHA` z `blend_mix`:
+## przez tułów widać było ścianę, pasma włosów nakładały się warstwami, a cień był pełny przy połowie ciała.
+## - `veil_from`: xy kierunek do lokalnego gracza, z skos VEIL_SKEW, w pół rozmiaru ciała (m) — strona od gracza wychodzi z mroku pierwsza;
+## - kolejność: czarna sylwetka, potem blik krawędzi (`v_rim`, światło z boku i z tyłu), na końcu skóra. Świeżo odsłonięta komórka jest czarna;
+## - cień ma własne odsłonięcie `veil_shadow` (stalker.gd `SHADOW_LEAD`): widać go przed ciałem (GDD §7.3 „sylwetka, dźwięk, cień”).
+const VEIL_FN := """
+uniform float veil = 1.0;
+uniform float veil_shadow = 1.0;
+uniform vec4 veil_from = vec4(1.0, 0.0, 0.0, 1.0);
+uniform vec2 veil_at = vec2(0.0);
+uniform float veil_rim = 0.0;
+varying float v_rim;
+"""
+const VEIL_FRAG := """
+	{
+		vec3 vw = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		float front = clamp(dot(vw.xy - veil_at, veil_from.xy) / max(veil_from.w, 0.01), -1.0, 1.0);
+		float rv = (IN_SHADOW_PASS ? veil_shadow : veil) * (1.0 + veil_from.z) - veil_from.z * (0.5 - 0.5 * front);
+		float vn = skin_noise(UV);
+		if (rv <= vn) {
+			discard;
+		}
+		float skin = smoothstep(0.0, 0.35, rv * 1.35 - vn) * smoothstep(0.15, 0.9, rv);
+		ALBEDO *= mix(0.12, 1.0, skin);
+		EMISSION *= skin;
+		v_rim = veil_rim * smoothstep(0.2, 0.8, rv) * pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 3.0);
+	}
+"""
+## Blik krawędzi mokrej skóry w `light()`: rysuje sylwetkę światłem z boku i z tyłu, także zanim widać samą skórę. Kąt do kamery z normalnej
+## siatki, nie z mapy normalnych (`v_rim` z fragment()): z mapą krawędzie goleni i żeber iskrzyły pojedynczymi kropkami.
+const VEIL_LIGHT := """
+	SPECULAR_LIGHT = _soft_add(SPECULAR_LIGHT, LIGHT_COLOR * (ATTENUATION * v_rim * smoothstep(-0.35, 0.45, dot(NORMAL, LIGHT)) * SPECULAR_AMOUNT), 0.35, 0.45);
 """
 
 ## Dopiski do `fragment()` modeli deformowanych (po kolorze i emisji, przed przezroczystością).
@@ -861,6 +922,7 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 	var breath := bool(_spec.get("breath_fx", false))
 	var stepped := false
 	if _spec.has("steps"):
+		_drag_cue(anim, moving)
 		# galop (A1): dwa zdarzenia na cykl — para dłoni i para stóp (GALLOP_CONTACTS); chód i trucht — postawienie stopy co pół cyklu
 		var gallop := _spec.has("gallop") and _sp == 2
 		var n := floori(_phase / PI)
@@ -870,13 +932,16 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 		if gallop != _step_gallop:
 			_step_gallop = gallop
 			_step_seen = false                        # inna rachuba kroków: bez zdarzenia z samej zmiany licznika
-		if _step_seen and n != _step_n and moving and not _airborne and _sp != 4 and _sp != 5 and anim != "sleep":
+		if _step_seen and n != _step_n and moving and not _airborne and _sp != 4 and _sp != 5 and anim != "sleep" and _tread > 0.0:
 			stepped = true
 			_step_count += 1
 			var hand := gallop and n % 2 == 0
-			var ev := {"ev": "step", "charge": _sp == 2, "hand": hand}
+			var ev := {"ev": "step", "charge": _sp == 2, "hand": hand, "light": n & 1 == 1, "tread": _tread}
 			if gallop:
 				ev["dx"] = _limb_dx(["RightHand", "LeftHand"] if hand else ["RightFoot", "LeftFoot"])
+			elif (_spec["steps"] as Dictionary).has("voice"):
+				ev["dx"] = _limb_dx(["RightFoot" if n & 1 == 1 else "LeftFoot"])
+				ev["seen"] = _veil_sh if _veiled else 1.0
 			_push_fx(ev)
 			if _spec.has("plant"):
 				plant_kick(float((_spec["plant"] as Array)[3]) if hand else 1.0)
@@ -899,6 +964,16 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 				_push_fx({"ev": "breath", "k": 1.3})
 		elif exhale:
 			_push_fx({"ev": "breath", "k": 0.45 if anim == "sleep" else 0.65})
+
+## Szurnięcie ciągniętej stopy (Stalker, ST2.2): raz na cykl, gdy faza mija `steps.drag` — tylko w marszu z głośnością `tread`.
+func _drag_cue(anim: String, moving: bool) -> void:
+	var at := float((_spec["steps"] as Dictionary).get("drag", -1.0))
+	if at < 0.0:
+		return
+	var n := floori(_phase / TAU - at)
+	if _step_seen and n != _drag_n and moving and not _airborne and anim != "sleep" and _tread > 0.0:
+		_push_fx({"ev": "drag", "tread": _tread, "dx": _limb_dx(["RightFoot"])})
+	_drag_n = n
 
 ## Zdarzenia zapowiedzi szarży (A2, PAW_CUES): prychnięcie (para z nozdrzy) i grzebnięcia prawą stopą (grudki, zgrzyt) — raz na próg postępu.
 func _paw_cues(anim: String) -> void:
@@ -970,6 +1045,13 @@ func motion_context(info: Dictionary) -> void:
 		_react_info(info)
 	_vein_face = float(info.get("face", 0.0))
 	_eye_a = clampf(float(info.get("eye_a", 1.0)), 0.0, 1.0)
+	_tread = clampf(float(info.get("tread", 1.0)), 0.0, 1.0)
+	if _veiled:
+		_shadow_a = float(info.get("shadow_a", -1.0))
+		_veil_to = info.get("veil_to", Vector2.ZERO)
+		if int(info.get("st", -1)) == STALKER_DORMANT:
+			_veil = 0.0                            # śpi poza światem: pobudka wyłania go od zera, nie z odsłonięcia sprzed snu
+			_veil_sh = 0.0
 	_drag_to = float(info.get("drag_to", 0.0))
 	_rest_ok = bool(info.get("rest", false))
 	_feed_on = bool(info.get("feed", false))
@@ -1488,9 +1570,22 @@ var _eye_bone := -1                          ## kość, z którą jadą oczy (SP
 var _eye_fwd := Vector3.RIGHT                ## przód i bok modelu w przestrzeni szkieletu (Trzosek ma `yaw` −90°: przód to −Z)
 var _eye_side := Vector3.BACK
 var _eye_a := 1.0                              ## SPEC `eye_fade` (Stalker): jasność oczu 0..1 z `view_info` (`eye_a`); bez niej pełna
-var _translucent := false                      ## setup(translucent): ciało znika z `mod.a` (Stalker)
-var _body_meshes: Array = []                   ## siatki ciała bez oczu — ukrywane przy `mod.a` ≈ 0 (zamiast rysowania z ALPHA = 0)
+## Wyłanianie się z mroku (VEIL_FRAG, ST2.1). `_veil` goni odsłonięcie z `mod.a` (stalker.gd `_reveal`), więc ciało nie przeskakuje w jednej
+## klatce: pobudka przy graczu zaczyna od zera, a po zejściu snopu latarki wraca w mrok w ok. 0,25 s.
+const VEIL_IN := 9.0                           ## 1/s: odsłanianie (od zera do całości ok. 0,11 s — snop latarki)
+const VEIL_OUT := 4.0                          ## 1/s: powrót w mrok
+const VEIL_SKEW := 0.8                         ## skos: o tyle odsłonięcia strona od gracza wyprzedza plecy
+const VEIL_HALF := Vector2(1.2, 2.2)           ## m: pół szerokości i pół wysokości ciała (zasięg skosu)
+const VEIL_NEAR := 40.0                        ## px: bliżej gracza niż tyle skos wygasa (gracz przechodzi na drugą stronę)
+const VEIL_EYES := Vector3(0.35, 0.85, 1.0)    ## oczy świecą przez głowę, która się jeszcze nie domknęła: m ku kamerze i odsłonięcie, przy którym cofają się w oczodoły
+var _veiled := false                           ## setup(veiled): ciało wyłania się z mroku z `mod.a` (Stalker)
+var _veil := -1.0                              ## 0..1 bieżące odsłonięcie ciała; < 0 — jeszcze nie było klatki
+var _veil_sh := -1.0                           ## …i jego cienia (`shadow_a` z `view_info`; bez niego jak ciało)
+var _shadow_a := -1.0
+var _veil_to := Vector2.ZERO                   ## px: wektor od środka ciała do lokalnego gracza (`veil_to` z `view_info`)
+var _body_meshes: Array = []                   ## siatki ciała bez oczu — schowane przy zerowym odsłonięciu, „sam cień”, gdy widać tylko cień
 var _body_hidden := false
+var _shadow_only := false
 ## Przebranie Mimika (MIMIC_PLAN.md M1–M2; `view_info` „disguised” i „lit” przez `motion_context`).
 const CARRY_R := Vector3(0.05, 1.12, 0.14)   ## m (szkielet, od `_x0`): dłoń na chwycie broni opuszczonej lufą w dół, przy pasie
 const CARRY_L := Vector3(0.30, 1.00, 0.00)   ## m: dłoń na łożu, przed biodrem — lufa ok. 25° w dół, nie celuje
@@ -1508,10 +1603,39 @@ const EYE_LIGHT_ENERGY := 2.2
 const EYE_LIGHT_OFF := 5.0                   ## 1/s: gaśnięcie światła oczu po kontakcie (SPEC `eye_light`, ok. 0,2 s)
 const EYE_LIT_LAYER := 2048                  ## dodatkowa warstwa siatek Stalkera: świeci na nie tylko światło jego oczu (`eye_light_layers`)
 const EYE_FADE_POWER := 6.0                ## moc emisji oczu Stalkera przy `eye_a` = 1 (zapowiedź); dalej 0,18 / 0,06 tej mocy
-const BODY_HIDE_A := 0.004                 ## `mod.a`, poniżej którego przezroczyste ciało (Stalker) jest ukryte zamiast rysowane
+const BODY_HIDE_A := 0.004                 ## odsłonięcie, poniżej którego ciało Stalkera (albo jego cień) nie jest w ogóle rysowane
 const FLARE_LEAD := 0.25                     ## s przed ciosem: narasta obwódka (SPEC `flare`)
 var _lamp_w := 0.0                           ## 0..1 waga światła z pyska (tylko zapowiedź, nie „zauważył")
 var _alert_w := 0.0
+## Odsłonięcie ciała i cienia (VEIL_FRAG): `_veil` i `_veil_sh` gonią cel, shader dostaje skos w stronę lokalnego gracza. Ciało bez
+## odsłonięcia nie jest rysowane (zostają same oczy, GDD §8.5); gdy widać już cień, siatki rzucają sam cień (SHADOWS_ONLY).
+func _veil_step(delta: float, reveal: float) -> void:
+	var a := clampf(reveal, 0.0, 1.0)
+	var sh := clampf(_shadow_a, a, 1.0) if _shadow_a >= 0.0 else a
+	_veil = a if _veil < 0.0 else move_toward(_veil, a, delta * (VEIL_IN if a > _veil else VEIL_OUT))
+	_veil_sh = sh if _veil_sh < 0.0 else move_toward(_veil_sh, sh, delta * (VEIL_IN if sh > _veil_sh else VEIL_OUT))
+	_veil_sh = maxf(_veil_sh, _veil)
+	var hidden := _veil_sh < BODY_HIDE_A
+	var only := not hidden and _veil < BODY_HIDE_A
+	if hidden != _body_hidden or only != _shadow_only:
+		_body_hidden = hidden
+		_shadow_only = only
+		for mi in _body_meshes:
+			(mi as MeshInstance3D).visible = not hidden
+			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if only else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if skip_skeleton or hidden:
+		return
+	var dir := Vector2(_veil_to.x, -_veil_to.y)
+	var skew := VEIL_SKEW * clampf(dir.length() / VEIL_NEAR, 0.0, 1.0)
+	dir = dir.normalized() if dir.length() > 0.001 else Vector2.RIGHT
+	var at := global_position
+	for m in _mats:
+		var sm := m as ShaderMaterial
+		sm.set_shader_parameter("veil", _veil)
+		sm.set_shader_parameter("veil_shadow", _veil_sh)
+		sm.set_shader_parameter("veil_from", Vector4(dir.x, dir.y, skew, absf(dir.x) * VEIL_HALF.x + absf(dir.y) * VEIL_HALF.y))
+		sm.set_shader_parameter("veil_at", Vector2(at.x, at.y + VEIL_HALF.y))
+
 ## Nasłuch Stalkera (ENEMY_POLISH_PLAN.md E7): stoi, gdy nasłuchuje po dotarciu do źródła hałasu (`stalker.gd` LISTEN_TIME 4 s) albo czatuje.
 ## Odliczanie `_listen` żyje tylko na serwerze, ale widoczny Stalker nie śpi, a sprite daje „idle”, gdy przez 0,1 s się nie ruszył — więc
 ## nasłuch wynika z samej animacji, bez nowego pola w sieci. Głowa przekrzywia się powoli ku jednemu barkowi, trzyma i przechodzi ku drugiemu
@@ -1530,6 +1654,7 @@ var _listen_w := 0.0                         ## 0..1 waga pozy nasłuchu Stalker
 ## W zapowiedzi i w ciosie reakcje działają najwyżej z połową siły (HIT_WINDUP_K), a gest oddaje miejsce zapowiedzi: nic jej nie zasłania.
 ## Trafienia (`hit_seq`) to zwykła sprężyna HIT_SPRING_KINDS ze słabym `hit_amp` i rany SPEC `wounds`, które się zasklepiają (`heal`).
 const STALKER_STAGGER := 6                   ## stalker.gd St.STAGGER (test_enemy_motion.gd sprawdza zgodność)
+const STALKER_DORMANT := 0                   ## …i St.DORMANT: śpi poza światem (ST2.1)
 const LIT_JERK_T := 0.4                      ## s szarpnięcia na światło
 const LIT_FLASH := 0.4                       ## s oczu na pełnej jasności po przestawieniu celu na świecącego
 const PRESS_IN := 0.18                       ## s wejścia i wyjścia pozy naparcia
@@ -1842,6 +1967,8 @@ var _paw_prev := -1.0                        ## postęp zapowiedzi `charge_paw` 
 var _breath_prev := 0.0                      ## faza oddechu z poprzedniej klatki (`IdleLife.breath_phase`): zawinięcie = wydech
 var _pant_t := 0.0                           ## s zadyszki po szarży (PANT_T)
 var _step_count := 0                         ## kroki od początku — co który para z nozdrzy w marszu
+var _tread := 1.0                            ## głośność kroków 0..1 z `view_info` (`tread`; Stalker: 1 w polowaniu, 0 w czatowaniu i wspinaczce)
+var _drag_n := 0                             ## ⌊faza − `steps.drag`⌋ z poprzedniej klatki: zmiana = szurnięcie ciągniętej stopy (`_drag_cue`)
 var _pant_puff_t := 0.0                         ## s do następnego obłoczka w zadyszce na stojąco
 var finished := false:                     ## martwy i po animacji — można ukryć (zwłoki przestają podpierać inne ciała)
 	set(value):
@@ -2286,8 +2413,8 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 static func has_model(k: String) -> bool:
 	return SPEC.has(k) and ResourceLoader.exists(String((SPEC[k] as Dictionary).get("model", DIR + k + ".glb")))
 
-## Buduje model. translucent: materiał z przezroczystością (Stalker znika bez światła).
-func setup(k: String, translucent := false) -> bool:
+## Buduje model. veiled: ciało wyłania się z mroku z `mod.a` (Stalker, VEIL_FRAG) — bez tego `mod.a` nic nie zmienia.
+func setup(k: String, veiled := false) -> bool:
 	kind = k
 	_spec = SPEC.get(k, PROP_SPEC.get(k, {}))
 	if _spec.is_empty():
@@ -2384,7 +2511,7 @@ func setup(k: String, translucent := false) -> bool:
 			var bi := _sk.find_bone(n)
 			if bi >= 0:
 				_spine.append(bi)
-	_prepare_materials(translucent)
+	_prepare_materials(veiled)
 	if _spec.get("quad", false):
 		for pre in ["tripo__0_Left", "tripo__0_Right", "tripo__1_Left", "tripo__1_Right"]:
 			var chain := []
@@ -2447,8 +2574,8 @@ func setup(k: String, translucent := false) -> bool:
 			_eye_light.shadow_enabled = false
 			_eye_light.visible = false
 			add_child(_eye_light)                     # pod węzłem bez skali: zasięg w metrach świata
-	_translucent = translucent
-	if translucent:
+	_veiled = veiled
+	if veiled:
 		for node in _model.find_children("*", "MeshInstance3D", true, false):
 			if not node in _eyes: _body_meshes.append(node)
 	if _spec.has("back_lamp"):
@@ -2481,7 +2608,7 @@ func setup(k: String, translucent := false) -> bool:
 func _rest_dist(a: String, b: String) -> float:
 	return _sk.get_bone_global_rest(_b[a]).origin.distance_to(_sk.get_bone_global_rest(_b[b]).origin)
 
-func _prepare_materials(translucent: bool) -> void:
+func _prepare_materials(veiled: bool) -> void:
 	if _spec.get("human", false):
 		_prepare_human_materials()
 		return
@@ -2494,7 +2621,10 @@ func _prepare_materials(translucent: bool) -> void:
 	code = code.replace("//WOUNDFN", WOUND_FN if _spec.has("wounds") else "").replace("//WOUNDFRAG", WOUND_FRAG if _spec.has("wounds") else "")
 	if _spec.get("phase", false):
 		code = code.replace("//PHASEFN", PHASE_FN).replace("//PHASEFRAG", PHASE_FRAG)
-	code = code.replace("//ALPHA", "ALPHA = clamp(mod.a, 0.0, 1.0);" if translucent else "")
+	if veiled:
+		code = code.replace("//VEILFN", VEIL_FN).replace("//VEILFRAG", VEIL_FRAG).replace("//VEILLIGHT", VEIL_LIGHT)
+	if veiled or _spec.get("phase", false):
+		code = code.replace("//SKINFN", SKIN_NOISE)
 	var shaders: Dictionary = {}
 	for i in _mesh.mesh.get_surface_count():
 		var src := _mesh.mesh.surface_get_material(i)
@@ -2503,7 +2633,6 @@ func _prepare_materials(translucent: bool) -> void:
 		if _spec.get("two_sided", false): cull = BaseMaterial3D.CULL_DISABLED      # gniazdo: po rozerwaniu widać wnętrze
 		if not shaders.has(cull):
 			var modes: Array[String] = []
-			if translucent: modes.append_array(["blend_mix", "depth_prepass_alpha"])
 			if cull == BaseMaterial3D.CULL_DISABLED: modes.append("cull_disabled")
 			elif cull == BaseMaterial3D.CULL_FRONT: modes.append("cull_front")
 			var full := code.replace("//RENDER", "render_mode " + ", ".join(modes) + ";" if not modes.is_empty() else "")
@@ -2517,6 +2646,8 @@ func _prepare_materials(translucent: bool) -> void:
 		# Maska HSV jest bezpieczna tylko dla palet z odrębnym kolorem oczu;
 		# pomarańczowa skóra Rzeźnika nie może świecić jak jego oczy.
 		sm.set_shader_parameter("eye_glow", float(_spec.get("eye_glow", 1.4)))
+		if veiled:
+			sm.set_shader_parameter("veil_rim", float(_spec.get("rim", 0.0)))
 		if bool((_spec.get("wounds", {}) as Dictionary).get("goo", false)):
 			# Stalker (ST1.1, D1 a): zamiast krwi czarna, gęsta maź — siniak tylko przyciemnia skórę, rdzeń i strużka prawie czarne
 			sm.set_shader_parameter("wound_bruise", GOO_BRUISE)
@@ -2750,6 +2881,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	eye += _eye_w * ((4.2 + 1.4 * sin(_t * 24.0)) if anim == "windup" else 3.0) * (eye_base / 1.4)        # zapowiedź ciosu pulsuje; reakcja „zauważył" (alert) żarzy się równo i słabiej
 	if _dead:
 		eye = eye_base * (1.0 - smoothstep(0.0, 0.35, _dead_t))        # oczy gasną po śmierci
+	if _veiled:
+		_veil_step(delta, mod.a)
 	if not skip_skeleton:
 		var sil := HUMAN_SIL * (1.0 - _disguise_w) if _human and _spec.get("morph", false) else -1.0      # zwłoki (bez przebrania) — bez sylwetki
 		for m in _mats:
@@ -2758,11 +2891,6 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			sm.set_shader_parameter("eye_glow", eye)
 			if sil >= 0.0:
 				sm.set_shader_parameter("sil", sil)
-	if _translucent and (mod.a < BODY_HIDE_A) != _body_hidden:
-		# niewidoczne ciało (Stalker poza SEE_NONE) nie jest rysowane z ALPHA = 0 — zostają same oczy (GDD §8.5)
-		_body_hidden = mod.a < BODY_HIDE_A
-		for mi in _body_meshes:
-			(mi as MeshInstance3D).visible = not _body_hidden
 	if _spec.get("eye_lamp", false):
 		# kulki oczu mogą świecić, gdy maska żaru w shaderze jest wyłączona (`eye_glow` 0: Rzeźnik — maska ciepłych pikseli zapalała czerwoną skórę)
 		var lamp_base := float(_spec.get("lamp_glow", eye_base))
@@ -3966,12 +4094,18 @@ func _place_eyes() -> void:
 	var hp := _sk.get_bone_global_pose(_eye_bone)
 	var rest := _sk.get_bone_global_rest(_eye_bone)
 	var rel := _model.global_transform.affine_inverse() * _sk.global_transform
+	# ST2.1: w pasie odsłaniania ciało jest już lite, a głowa pochylona w marszu zasłaniałaby oczy — zanim się domknie, oczy są bliżej kamery
+	# na tej samej linii wzroku (ten sam punkt na ekranie), potem wracają w oczodoły
+	var through := VEIL_EYES.x * (1.0 - smoothstep(VEIL_EYES.y, VEIL_EYES.z, _veil)) if _veiled else 0.0
+	var cam := get_viewport().get_camera_3d() if through > 0.0 and is_inside_tree() else null
 	for e in _eyes:
 		var mi := e as MeshInstance3D
 		var off: Array = _spec.get("eye_off", [0.085, 0.115, 0.035])
 		var mid := float(off[3]) if off.size() > 3 else 0.0                  # środek między oczami w bok od kości (głowa modelu poza osią kości)
 		var p := rest.origin + _eye_fwd * float(off[0]) + Vector3.UP * float(off[1]) + _eye_side * (mid + float(off[2]) * float(mi.get_meta("side")))
 		mi.position = rel * (hp * (rest.affine_inverse() * p))
+		if cam != null:
+			mi.global_position = mi.global_position.move_toward(cam.global_position, through)
 		mi.visible = (not _dead or _dead_t < 0.35) and (maxf(_eye_a, _eye_flash()) > 0.003 or not _spec.get("eye_fade", false))     # zgaszone oczy nie sterczą z ciała
 		if _spec.get("eye_shine", false):
 			# przebrany: tylko połysk w snopie latarki (blady, zielonkawy — jak oczy zwierzęcia); zdemaskowany: stały żółty żar
