@@ -7,7 +7,10 @@ const KIND := {"wolek": "smash", "rzeznik": "cleave", "slepiec": "claw", "stalke
 const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.64], "claw": [0.35, 0.46], "grab": [0.40, 0.68],
 	"grab_hold": [0.40, 0.55], "jab": [0.40, 0.40], "morph": [0.90, 0.55], "scream": [0.90, 0.60], "ritual": [0.70, 0.82], "summon": [1.20, 0.70], "bless": [0.05, 0.85], "pounce": [0.30, 0.38],
 	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24],
-	"roar": [0.05, 0.80], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "recoil": [0.05, 0.65], "bait": [0.05, 0.42]}
+	"roar": [0.05, 0.80], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "recoil": [0.05, 0.65], "bait": [0.05, 0.42],
+	"rend": [0.05, 1.0], "rend_both": [0.05, 1.0], "ram": [0.05, 1.0]}
+## Klipy z odbicia lewo–prawo innego klipu (`keys_of`): te same klucze i czasy, strony ciała zamienione.
+const MIRRORS := {"rend_l": "rend", "ram_l": "ram"}
 ## Klatki: [ułamek zapowiedzi lub odzyskania równowagi, kanały riga]. Ujemny czas = przed kontaktem.
 const KEYS := {
 	"landing": [[-1.0,{"drop": 0.0,"lean": 0.0,"pitch": 0.0}],[0.25,{"drop": 0.09,"lean": 6.0,"pitch": -7.0}],[0.58,{"drop": 0.03,"lean": 2.0,"pitch": -2.0}]],
@@ -166,7 +169,41 @@ const KEYS := {
 		[0.0,{"lean": 2.0,"head": 0.6,"claw": 0.4,"hR": Vector3(0.10,1.15,0.36),"hL": Vector3(0.08,1.12,-0.36)}],
 		[0.18,{"lean": -9.0,"drop": 0.05,"shift": -0.04,"head": 1.5,"head_roll": 9.0,"claw": 0.9,"wristR": -40.0,"wristL": -40.0,"hR": Vector3(0.14,1.64,0.19),"hL": Vector3(0.12,1.62,-0.19),"fR": Vector3(0.08,0,0),"fL": Vector3(-0.14,0,0)}],
 		[0.45,{"lean": -7.0,"drop": 0.05,"head": 1.45,"head_roll": -12.0,"claw": 0.95,"hR": Vector3(0.15,1.66,0.18),"hL": Vector3(0.13,1.62,-0.18)}],
-		[0.72,{"lean": -1.0,"drop": 0.03,"head": 1.0,"head_roll": 5.0,"claw": 0.45,"wristR": -12.0,"wristL": -12.0,"hR": Vector3(0.12,1.18,0.34),"hL": Vector3(0.10,1.10,-0.40),"fR": Vector3(0.06,0,0),"fL": Vector3(-0.10,0,0)}]]}
+		[0.72,{"lean": -1.0,"drop": 0.03,"head": 1.0,"head_roll": 5.0,"claw": 0.45,"wristR": -12.0,"wristL": -12.0,"hR": Vector3(0.12,1.18,0.34),"hL": Vector3(0.10,1.10,-0.40),"fR": Vector3(0.06,0,0),"fL": Vector3(-0.10,0,0)}]],
+	# Stalker rozbija barykadę (STALKER_PLAN.md ST2.6). Gest startuje z `smash_seq`, SMASH_LEAD = 0,35 s przed ciosem serwera, więc uderzenie
+	# leży w kluczu 0.35 (część „odzyskania” trwa 1,0 s). Stoi 7 px przed kaflem desek, a ich lico ok. 14 px (0,43 H) od osi ciała: nadgarstek
+	# w uderzeniu 0,30 H przed biodrami, pazury sięgają lica. Klucz −1.0 to poza końcowa (klip zaczyna się od 0.0). Bez kanałów stóp: rozkrok
+	# daje enemy3d.gd `_react_pose`, a po rozbiciu rusza w trakcie powrotu i nogi niosą marsz.
+	# `rend`: między ciosami pazury obu rąk tkwią w deskach; jedna ręka zostaje, druga bierze zamach zza barku, wbija się i rwie w dół
+	# (`rend_l` to odbicie, ciosy na przemian). Przejście z barykadą ma 48 px, a on 54: bije zgarbiony, zamach idzie bokiem, nie nad głową.
+	"rend": [[-1.0,{"lean": 19.0,"drop": 0.02,"shift": -0.05,"head": 0.8,"head_roll": 0.0,"claw": 0.35,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": -20.0,"wristL": -20.0,"hR": Vector3(0.28,1.06,0.34),"hL": Vector3(0.28,1.06,-0.34)}],
+		[0.0,{"lean": 19.0,"drop": 0.02,"shift": -0.05,"head": 0.8,"head_roll": 0.0,"claw": 0.35,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": -20.0,"wristL": -20.0,"hR": Vector3(0.28,1.06,0.34),"hL": Vector3(0.28,1.06,-0.34)}],
+		[0.13,{"lean": 13.0,"drop": 0.07,"shift": -0.09,"head": 0.95,"head_roll": -5.0,"claw": -0.35,"pelvis_yaw": 4.0,"chest_yaw": -24.0,"wristR": -14.0,"hR": Vector3(-0.08,1.12,0.58),"hL": Vector3(0.29,1.07,-0.32)}],
+		[0.23,{"lean": 8.0,"drop": 0.07,"shift": -0.12,"head": 1.05,"head_roll": -8.0,"claw": -0.35,"pelvis_yaw": 7.0,"chest_yaw": -38.0,"wristR": -18.0,"wristL": -22.0,"hR": Vector3(-0.42,1.12,0.50),"hL": Vector3(0.29,1.08,-0.31)}],
+		[0.30,{"lean": 19.0,"drop": 0.08,"shift": -0.04,"chest_yaw": -6.0,"wristR": -8.0,"hR": Vector3(0.06,1.14,0.48)}],
+		[0.35,{"lean": 31.0,"drop": 0.10,"shift": 0.0,"head": 0.65,"head_roll": 4.0,"claw": 0.1,"pelvis_yaw": -5.0,"chest_yaw": 26.0,"wristR": 14.0,"hR": Vector3(0.285,0.97,0.12),"hL": Vector3(0.28,1.04,-0.33)}],
+		[0.46,{"lean": 37.0,"drop": 0.15,"shift": -0.02,"head": 0.55,"head_roll": 6.0,"claw": 1.0,"pelvis_yaw": -6.0,"chest_yaw": 28.0,"wristR": 32.0,"wristL": -18.0,"hR": Vector3(0.28,0.50,0.08),"hL": Vector3(0.28,1.02,-0.33)}],
+		[0.62,{"lean": 27.0,"drop": 0.09,"shift": -0.04,"head": 0.7,"head_roll": 0.0,"claw": 0.8,"pelvis_yaw": -2.0,"chest_yaw": 10.0,"wristR": 6.0,"hR": Vector3(0.10,0.66,0.38)}],
+		[0.84,{"lean": 19.0,"drop": 0.02,"shift": -0.05,"head": 0.8,"head_roll": 0.0,"claw": 0.35,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": -20.0,"wristL": -20.0,"hR": Vector3(0.27,1.04,0.35),"hL": Vector3(0.28,1.06,-0.34)}]],
+	# Ostatni cios (deski zaraz puszczą): obie łapy zza barków w otwór i rozdarcie na boki, ciałem w przejście — idzie dalej bez zatrzymania.
+	"rend_both": [[-1.0,{"lean": 12.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"claw": 0.2,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.05,0.92,0.44),"hL": Vector3(0.05,0.92,-0.44)}],
+		[0.0,{"lean": 19.0,"drop": 0.02,"shift": -0.05,"head": 0.8,"claw": 0.35,"chest_yaw": 0.0,"wristR": -20.0,"wristL": -20.0,"hR": Vector3(0.28,1.06,0.34),"hL": Vector3(0.28,1.06,-0.34)}],
+		[0.13,{"lean": 11.0,"drop": 0.08,"shift": -0.10,"head": 0.95,"claw": -0.35,"chest_yaw": -5.0,"wristR": -14.0,"wristL": -14.0,"hR": Vector3(-0.06,1.12,0.62),"hL": Vector3(-0.08,1.10,-0.62)}],
+		[0.23,{"lean": 5.0,"drop": 0.06,"shift": -0.14,"head": 1.15,"claw": -0.35,"chest_yaw": -7.0,"wristR": -18.0,"wristL": -18.0,"hR": Vector3(-0.40,1.14,0.56),"hL": Vector3(-0.42,1.12,-0.56)}],
+		[0.30,{"lean": 19.0,"drop": 0.08,"shift": -0.04,"wristR": -8.0,"wristL": -8.0,"hR": Vector3(0.08,1.14,0.46),"hL": Vector3(0.06,1.12,-0.46)}],
+		[0.35,{"lean": 33.0,"drop": 0.11,"shift": 0.0,"head": 0.65,"claw": 0.1,"chest_yaw": 4.0,"wristR": 14.0,"wristL": 14.0,"hR": Vector3(0.30,1.00,0.16),"hL": Vector3(0.29,0.98,-0.16)}],
+		[0.47,{"lean": 38.0,"drop": 0.13,"shift": 0.0,"head": 0.6,"claw": 1.0,"chest_yaw": 2.0,"wristR": 24.0,"wristL": 24.0,"hR": Vector3(0.36,0.74,0.52),"hL": Vector3(0.35,0.72,-0.52)}],
+		[0.62,{"lean": 25.0,"drop": 0.08,"shift": 0.0,"head": 0.7,"claw": 0.7,"chest_yaw": 0.0,"wristR": 8.0,"wristL": 8.0,"hR": Vector3(0.20,0.80,0.58),"hL": Vector3(0.19,0.79,-0.58)}],
+		[0.86,{"lean": 12.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"claw": 0.2,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.05,0.92,0.44),"hL": Vector3(0.05,0.92,-0.44)}]],
+	# Drzwi metalowe (cios serwera `charge`): cofa biodra i skręca się, potem barkiem w blachę z ręką złożoną przy piersi; odbija się od drzwi.
+	"ram": [[-1.0,{"lean": 17.0,"drop": 0.02,"shift": -0.05,"head": 0.8,"head_roll": 0.0,"claw": 0.2,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.05,0.90,0.44),"hL": Vector3(0.05,0.90,-0.44)}],
+		[0.0,{"lean": 17.0,"drop": 0.02,"shift": -0.05,"head": 0.8,"head_roll": 0.0,"claw": 0.2,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.05,0.90,0.44),"hL": Vector3(0.05,0.90,-0.44)}],
+		[0.17,{"lean": 9.0,"drop": 0.10,"shift": -0.15,"head": 0.9,"head_roll": 5.0,"claw": 0.5,"pelvis_yaw": -8.0,"chest_yaw": -22.0,"wristR": 10.0,"wristL": -8.0,"hR": Vector3(0.00,0.96,0.30),"hL": Vector3(0.20,1.06,-0.40)}],
+		[0.25,{"lean": 12.0,"drop": 0.12,"shift": -0.17,"chest_yaw": -15.0,"hR": Vector3(0.04,1.00,0.22),"hL": Vector3(0.16,1.00,-0.44)}],
+		[0.35,{"lean": 32.0,"drop": 0.08,"shift": 0.08,"head": 0.55,"head_roll": -12.0,"claw": 0.8,"pelvis_yaw": 14.0,"chest_yaw": 40.0,"wristR": 14.0,"wristL": 0.0,"hR": Vector3(0.16,0.92,0.04),"hL": Vector3(-0.20,0.80,-0.46)}],
+		[0.41,{"lean": 33.0,"drop": 0.10,"shift": 0.07,"head": 0.5,"head_roll": -14.0,"chest_yaw": 41.0,"hR": Vector3(0.16,0.90,0.04),"hL": Vector3(-0.22,0.78,-0.46)}],
+		[0.58,{"lean": 18.0,"drop": 0.06,"shift": -0.07,"head": 0.75,"head_roll": -4.0,"claw": 0.5,"pelvis_yaw": 4.0,"chest_yaw": 14.0,"wristR": 4.0,"hR": Vector3(0.08,0.92,0.28),"hL": Vector3(-0.04,0.86,-0.46)}],
+		[0.88,{"lean": 17.0,"drop": 0.02,"shift": -0.05,"head": 0.8,"head_roll": 0.0,"claw": 0.2,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.05,0.90,0.44),"hL": Vector3(0.05,0.90,-0.44)}]]}
 static var _library: AnimationLibrary
 
 static func action(kind: String) -> String:
@@ -177,10 +214,33 @@ static func library() -> AnimationLibrary:
 	return _library
 
 static func contact(name: String) -> float:
+	name = String(MIRRORS.get(name, name))
 	return float(TIMING[name][0]) if TIMING.has(name) else 0.0
 
 static func recovery(name: String) -> float:
+	name = String(MIRRORS.get(name, name))
 	return float(TIMING[name][1]) if TIMING.has(name) else 0.42
+
+## Wszystkie klipy zasobu: własne klucze i odbicia.
+static func names() -> Array:
+	return KEYS.keys() + MIRRORS.keys()
+
+## Klucze klipu; dla odbicia z `MIRRORS` — źródłowe z zamienionymi stronami (dłonie, stopy, nadgarstki) i odwróconymi skrętami.
+static func keys_of(name: String) -> Array:
+	if not MIRRORS.has(name): return KEYS[name]
+	var out := []
+	for entry in KEYS[MIRRORS[name]]:
+		var flipped := {}
+		for channel: String in entry[1]:
+			var value = entry[1][channel]
+			var other := channel
+			if channel in ["hR", "hL", "fR", "fL", "wristR", "wristL"]:
+				other = channel.left(-1) + ("L" if channel.ends_with("R") else "R")
+			if value is Vector3: value.z = -value.z
+			elif channel in ["pelvis_yaw", "chest_yaw", "head_roll", "roll", "sway"]: value = -float(value)
+			flipped[other] = value
+		out.append([entry[0], flipped])
+	return out
 
 static func sample(name: String, time: float) -> Dictionary:
 	var lib := library()
@@ -194,14 +254,15 @@ static func sample(name: String, time: float) -> Dictionary:
 ## Generator tworzy zasób, runtime go tylko wczytuje. Końcowa klatka wraca do pierwszej pozy.
 static func build() -> AnimationLibrary:
 	var lib := AnimationLibrary.new()
-	for name in KEYS:
+	for name: String in names():
+		var keys := keys_of(name)
 		var clip := Animation.new()
 		clip.length = contact(name) + recovery(name)
 		clip.set_meta("contact", contact(name))
 		clip.set_meta("recovery", recovery(name))
 		var tracks := {}
-		var first: Dictionary = KEYS[name][0][1]
-		for entry in KEYS[name]:
+		var first: Dictionary = keys[0][1]
+		for entry in keys:
 			for channel in entry[1]:
 				if not tracks.has(channel):
 					var track := clip.add_track(Animation.TYPE_VALUE)
@@ -211,7 +272,7 @@ static func build() -> AnimationLibrary:
 		for channel in tracks:
 			var initial = first.get(channel, Vector3.ZERO if channel in ["hR","hL","fR","fL"] else 0.0)
 			clip.track_insert_key(tracks[channel], 0.0, initial)
-			for entry in KEYS[name]:
+			for entry in keys:
 				if entry[1].has(channel):
 					var t: float = contact(name) * (1.0 + float(entry[0])) if float(entry[0]) < 0.0 else contact(name) + recovery(name) * float(entry[0])
 					clip.track_insert_key(tracks[channel], t, entry[1][channel])

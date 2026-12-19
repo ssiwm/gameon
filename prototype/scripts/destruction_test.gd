@@ -1045,47 +1045,86 @@ func _barricade() -> void:
 	for k in 3:
 		level.nail_board(on)
 	_place_player(feet + Vector2(400, -2000))
-	var s: CharacterBody2D = level.STALKER_SCENE.instantiate()
-	s.name = "TStalker"
-	s.position = feet + Vector2(-160, 0)
-	level.add_child(s)
-	await _frames(0.1)
 	var goal := feet + Vector2(120, 0)
+	var s: CharacterBody2D = await _smasher(feet + Vector2(-160, 0))
 	check("pełna barykada zamyka jedyną drogę z korytarza na wschód (%d deski, ścieżka %d punktów)" % [level.boards_of(on), (level.nav.find_path(s.global_position, goal) as Array).size()],
 		level.boards_of(on) == 3 and (level.nav.find_path(s.global_position, goal) as Array).is_empty())
+	var run := await _smash_run(s, on, goal, feet.x + 40.0)
+	var tb := float(run["broke"])
+	check("Stalker rozbija barykadę na drodze do hałasu po %.1f s (dojście + 3 ciosy — sekundy, nie azyl) i idzie dalej (x %+.0f)" % [tb, s.global_position.x - feet.x],
+		tb >= 2.5 and tb <= 8.0 and s.global_position.x > feet.x + 40.0)
+	check("barykada w stanie SMASH: %s, smash_seq %d na %d ciosów, wyprzedzenie %s s (cel %.2f)" % [run["smash"], (run["swing"] as Array).size(), (run["hit"] as Array).size(),
+		str(run["lead"]), StalkerScript.SMASH_LEAD], bool(run["smash"]) and (run["swing"] as Array).size() == (run["hit"] as Array).size() and _led(run["lead"]))
+	var hold := tb - float(run["stand"])                             # od stanięcia pod deskami do rozbicia: tyle samo co przed ST2c
+	var hold_want := StalkerScript.SMASH_FIRST + 2.0 * StalkerScript.SMASH_EVERY
+	check("barykada: od stanięcia do rozbicia %.2f s (cel %.2f), ciosy %s (pazury na przemian, ostatni oburącz)" % [hold, hold_want, str(run["move"])],
+		absf(hold - hold_want) <= 0.1 and run["move"] == [StalkerScript.Smash.CLAW, StalkerScript.Smash.CLAW, StalkerScript.Smash.BOTH])
+	s.queue_free()
+	level.reset_breakables()
+	await _frames(0.1)
+
+	# kula w trakcie zamachu: przerywa go, po zatrzymaniu zamach idzie od nowa — cios nie pada znikąd, a ostrzał kupuje najwyżej tyle
+	level.plank_stock = 3
+	for k in 3:
+		level.nail_board(on)
+	s = await _smasher(feet + Vector2(-60, 0))
+	run = await _smash_run(s, on, goal, feet.x + 40.0, 0.15)
+	var late := float(run["broke"]) - float(run["stand"]) - hold
+	var late_want := 0.15 + StalkerScript.HIT_STAGGER
+	check("kula %.2f s po zamachu: przerwany bez ciosu, potem od nowa (zamachów %d na %d ciosów, wyprzedzenie %s s), rozbicie %.2f s później (cel %.2f)" % [
+		float(run["shot"]) - float((run["swing"] as Array)[0]) if not (run["swing"] as Array).is_empty() else -1.0, (run["swing"] as Array).size(), (run["hit"] as Array).size(),
+		str(run["lead"]), late, late_want], float(run["shot"]) > 0.0 and (run["swing"] as Array).size() == (run["hit"] as Array).size() + 1 and _led(run["lead"]) and absf(late - late_want) <= 0.06)
+	s.queue_free()
+	NoiseMgr.level = 0.0
+	level.reset_breakables()
+	await _frames(0.1)
+
+## Stalker do prób rozbijania w punkcie `at` (własny egzemplarz — ten z mapy jest zdjęty na czas testu).
+func _smasher(at: Vector2) -> CharacterBody2D:
+	var s: CharacterBody2D = level.STALKER_SCENE.instantiate()
+	s.name = "TStalker%d" % Time.get_ticks_usec()
+	s.position = at
+	level.add_child(s)
+	await _frames(0.1)
+	return s
+
+## Przebieg rozbijania klatka po klatce (STALKER_PLAN.md ST0.2, ST2.6), do przejścia za `past_x` albo 10 s: chwila stanięcia pod przegrodą
+## `wname` (`stand`), zamachy widoku (`swing` = `smash_seq`) z rodzajem ciosu (`move`), ciosy serwera (`hit`), ich odstęp od ostatniego
+## zamachu (`lead`) i rozbicie (`broke`). `shot_after` ≥ 0: tyle sekund po pierwszym zamachu dostaje kulę (`shot`).
+func _smash_run(s: CharacterBody2D, wname: String, goal: Vector2, past_x: float, shot_after := -1.0) -> Dictionary:
+	var out := {"stand": -1.0, "broke": -1.0, "shot": -1.0, "swing": [], "move": [], "hit": [], "lead": [], "smash": false}
+	var rc: Rect2 = (level.get_node(wname) as Node2D).call("hit_rect")
+	var stand_x := rc.position.x - StalkerScript.SMASH_STAND
 	s.awake = true
 	s.target_pos = goal
 	s._seen_serial = NoiseMgr.noise_serial
-	var tb := -1.0
 	var t := 0.0
-	var seq_t: Array[float] = []                                    # chwile `smash_seq` (zamach widoku) i ciosów serwera (STALKER_PLAN.md ST0.2)
-	var hit_t: Array[float] = []
-	var smash_st := false
-	while t < 10.0 and s.global_position.x <= feet.x + 40.0:       # do 10 s: rozbicie i przejście na drugą stronę
+	while t < 10.0 and s.global_position.x <= past_x:
 		NoiseMgr.level = maxf(float(NoiseMgr.level), 70.0)          # poluje dalej (nie zasypia)
 		var seq_was: int = s.smash_seq
 		var hits_was: int = s.smash_hits
 		await get_tree().physics_frame
 		t += 1.0 / float(Engine.physics_ticks_per_second)
+		var swings: Array = out["swing"]
 		if int(s.smash_seq) != seq_was:
-			seq_t.append(t)
+			swings.append(t)
+			(out["move"] as Array).append(int(s.smash_move))
 		if int(s.smash_hits) != hits_was:
-			hit_t.append(t)
-		smash_st = smash_st or int(s.st) == StalkerScript.St.SMASH
-		if tb < 0.0 and level._opened_walls.has(on):
-			tb = t
-	check("Stalker rozbija barykadę na drodze do hałasu po %.1f s (dojście + 3 ciosy — sekundy, nie azyl) i idzie dalej (x %+.0f)" % [tb, s.global_position.x - feet.x],
-		tb >= 2.5 and tb <= 8.0 and s.global_position.x > feet.x + 40.0)
-	var leads: Array = []
-	for i in mini(seq_t.size(), hit_t.size()):
-		leads.append(snappedf(hit_t[i] - seq_t[i], 0.01))
-	var lead_ok := not leads.is_empty() and leads.all(func(v: float) -> bool: return absf(v - StalkerScript.SMASH_LEAD) <= 0.02)
-	check("barykada w stanie SMASH: %s, smash_seq %d na %d ciosów, wyprzedzenie %s s (cel %.2f)" % [smash_st, seq_t.size(), hit_t.size(), str(leads), StalkerScript.SMASH_LEAD],
-		smash_st and seq_t.size() == hit_t.size() and lead_ok)
-	s.queue_free()
-	NoiseMgr.level = 0.0
-	level.reset_breakables()
-	await _frames(0.1)
+			(out["hit"] as Array).append(t)
+			(out["lead"] as Array).append(snappedf(t - float(swings[-1]), 0.01) if not swings.is_empty() else -1.0)
+		if float(out["stand"]) < 0.0 and absf(s.global_position.x - stand_x) <= 0.5:
+			out["stand"] = t
+		if float(out["broke"]) < 0.0 and level._opened_walls.has(wname):
+			out["broke"] = t
+		out["smash"] = bool(out["smash"]) or int(s.st) == StalkerScript.St.SMASH
+		if shot_after >= 0.0 and float(out["shot"]) < 0.0 and not swings.is_empty() and t - float(swings[0]) >= shot_after:
+			out["shot"] = t
+			s.take_hit({"pos": s.global_position + Vector2(-4, -30), "dir": Vector2.RIGHT})
+	return out
+
+## Każdy cios ma zamach SMASH_LEAD s wcześniej (± klatka).
+func _led(leads: Array) -> bool:
+	return not leads.is_empty() and leads.all(func(v: float) -> bool: return absf(v - StalkerScript.SMASH_LEAD) <= 0.02)
 
 # ---------------------------------------------------------------- 14. zawał (D3)
 
@@ -1423,6 +1462,20 @@ func _doors() -> void:
 	check("metalowe: pazury Trzoska nic, szarża (Rzeźnik, Stalker barkiem) rani",
 		not bool(Combat.apply(dm, {"type": "claw", "amount": 4.0, "pos": mc, "dir": Vector2.RIGHT}).get("hit"))
 		and bool(Combat.apply(dm, {"type": "charge", "amount": 20.0, "pos": mc, "dir": Vector2.RIGHT, "src": "stalker"}).get("hit")))
+	level.reset_breakables()
+	await _frames(0.1)
+	# Stalker na jedynej drodze: drzwi metalowe barkiem (STALKER_PLAN.md ST2.6); tu po 160 z 220 HP, żeby próba trwała 3 ciosy
+	dm = level.get_node_or_null("Door3")
+	Combat.apply(dm, {"type": "charge", "amount": 160.0, "pos": mc, "dir": Vector2.RIGHT})
+	var left := float(dm.hp)
+	var ram: CharacterBody2D = await _smasher(feet_m + Vector2(-70, 0))
+	var rr := await _smash_run(ram, "Door3", feet_m + Vector2(50, 0), feet_m.x + 30.0)
+	check("metalowe: Stalker taranuje barkiem (%s, ciosów %d przy %.0f HP), zamach %s s przed ciosem, rozbicie %.2f s od stanięcia, idzie dalej (x %+.0f)" % [str(rr["move"]),
+		(rr["hit"] as Array).size(), left, str(rr["lead"]), float(rr["broke"]) - float(rr["stand"]), ram.global_position.x - feet_m.x],
+		left == 60.0 and rr["move"] == [StalkerScript.Smash.RAM, StalkerScript.Smash.RAM, StalkerScript.Smash.RAM] and _led(rr["lead"])
+		and absf(float(rr["broke"]) - float(rr["stand"]) - StalkerScript.SMASH_FIRST - 2.0 * StalkerScript.SMASH_EVERY) <= 0.1 and ram.global_position.x > feet_m.x + 30.0)
+	ram.queue_free()
+	NoiseMgr.level = 0.0
 	level.reset_breakables()
 	await _frames(0.1)
 	dm = level.get_node_or_null("Door3")

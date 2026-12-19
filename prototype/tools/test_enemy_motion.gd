@@ -4,6 +4,7 @@ extends SceneTree
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Defs := preload("res://scripts/enemy_defs.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
+const Climb := preload("res://scripts/stalker_climb.gd")
 var ran := false
 var failed := 0
 var total := 0
@@ -806,7 +807,7 @@ func library_check() -> void:
 	for kind in ["wolek", "rzeznik", "slepiec", "podsluchacz", "kaplan", "stalker", "mimik"]:
 		check(kind + " articulated torso", Enemy.SPEC[kind].get("body_motion", false))
 	var generated := Motion.build()
-	for name in Motion.KEYS:
+	for name in Motion.names():
 		check(name + " clip present", library.has_animation(name))
 		var clip := library.get_animation(name)
 		var reference := generated.get_animation(name)
@@ -2621,10 +2622,10 @@ func stun_and_quad_floor() -> void:
 func motion_overshoot() -> void:
 	var library := Motion.library()
 	if library == null: return
-	for name in Motion.KEYS:
+	for name in Motion.names():
 		if not library.has_animation(name): continue
 		var clip := library.get_animation(name)
-		var keys: Array = Motion.KEYS[name]
+		var keys: Array = Motion.keys_of(name)
 		var worst := 0.0
 		var where := ""
 		for track in clip.get_track_count():
@@ -2841,7 +2842,297 @@ func check(label: String, ok: bool) -> void:
 	total += 1
 	if not ok:
 		failed += 1
-		if failed < 25: print("FAIL enemy motion: ", label)
+		if failed < 25 or "--stalker" in OS.get_cmdline_user_args(): print("FAIL enemy motion: ", label)
+	elif "--stalker" in OS.get_cmdline_user_args():
+		print("ok   ", label)
+
+## Ruch Stalkera po krawędziach (STALKER_PLAN.md ST2.5, stalker_climb.gd): model przechodzi każdy rodzaj ruchu z drogi serwera (`Plan.at`)
+## w obie strony. Stopa i dłoń, które według tabel stoją, nie ślizgają się w świecie; stawy nie skaczą, kolano nie zgina się w tył, na końcu
+## stopy stoją na podłodze, a krawędź przenikania rozdziela ciało na stropie, przez który przechodzi.
+const EDGE_CASES := [  # nazwa, rodzaj nav.gd, dx, dy (px, w dół +), opis kafli (`Climb.scan`)
+	["step", 1, 16, -16, 1 | 4], ["step over a gap", 1, 32, -16, 2 | 32], ["mantle", 1, 16, -32, 1 | 4], ["mantle, deck 2 tiles away", 1, 32, -32, 2],
+	["catch", 1, 32, -32, 2 | 32], ["catch, wall", 1, 32, -32, 2 | 4 | 32], ["through a deck", 1, 0, -32, 0], ["through a deck, 2 tiles", 1, 32, -32, 0],
+	["stride", 1, 32, 0, 0], ["stride over a crate", 1, 32, 0, 8], ["leap", 1, 48, 0, 0], ["leap down", 1, 32, 32, 0], ["down", 2, 16, 16, 4],
+	["lower 2 tiles", 2, 16, 32, 0], ["lower 8 tiles", 2, 16, 128, 4], ["sink 2 tiles", 3, 0, 32, 0], ["sink 6 tiles", 3, 0, 96, 0], ["sink after a walk", 1, 32, 32, 16]]
+const EDGE_STEP := 7.0               ## px na klatkę 60 kl./s: najszybszy staw (420 px/s)
+const EDGE_JOLT := 5.0               ## px na klatkę: największa zmiana kroku stawu między klatkami
+const EDGE_SLIP := 1.2               ## px: tyle wolno zejść z miejsca stopie, która stoi, i dłoni, która trzyma
+const EDGE_CYCLE := 0.6              ## s: cykl marszu przy 88 px/s
+
+func stalker_climb() -> void:
+	var seen := {}
+	for c: Array in EDGE_CASES:
+		for i in 4:                                                 # dojście w czterech fazach kroku: co pół cyklu w prawo i między nimi w lewo
+			seen[_climb_case(c, 1.0 if i % 2 == 0 else -1.0, 0.80 + EDGE_CYCLE * 0.25 * float(i))] = true
+	check("stalker climb: every move covered (%d of %d)" % [seen.size(), Climb.MOVE_NAMES.size()], seen.size() == Climb.MOVE_NAMES.size())
+
+func _climb_case(c: Array, dir: float, walk: float) -> int:
+	const DT := 1.0 / 60.0
+	var cells := _climb_cells(c, dir)
+	var tag := "stalker climb, %s %s after %.2f s" % [String(c[0]), "right" if dir > 0.0 else "left", walk]
+	var e: Node3D = Enemy.new()
+	e.life_seed = 87
+	root.add_child(e)
+	if not e.setup("stalker"):
+		check(tag + " setup", false)
+		e.free()
+		return -1
+	e.cells = func(col: int, row: int) -> float: return float(cells.get(Vector2i(col, row), 0.0))
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var from := Vector2(8.0, 0.0)
+	var plan := Climb.plan(int(c[1]), from, from + Vector2(float(c[2]) * dir, float(c[3])), int(c[4]), dir)
+	var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": 2, "lit_seq": 0, "bait_seq": 0, "smash_seq": 0,
+		"hit_seq": 0, "hit_at": Vector2.ZERO, "hit_from": 0, "slow": false, "look": Vector3.ZERO, "shadow_a": 1.0, "tread": 1.0, "edge": null, "edge_u": 0.0}
+	var flat := {"Right": {"height": 0.0, "normal": Vector3.UP}, "Left": {"height": 0.0, "normal": Vector3.UP}}
+	var pos := from - Vector2(dir * 88.0 * walk, 0.0)
+	var u := -1.0
+	var after := 0
+	var track := {}                                                # staw → [ostatnia pozycja, ostatni krok]
+	var fast := [0.0, ""]
+	var jolt := [0.0, ""]
+	var slip := {}                                                 # podpora → [największe zejście z miejsca px, od kiedy ponad CLIMB_SLIP s]
+	var hold := {}                                                 # podpora → [klucz odcinka, pozycja na jego początku]
+	var bent := 0
+	var posed := 0
+	var acting := 0
+	var gates := 0
+	var cues := 0
+	var heard := 0
+	var gate_h := NAN
+	var floor_gap := Vector2(INF, 0.0)                             # po zejściu z krawędzi: stopa najbliżej podłogi i najgłębsza pod nią (px)
+	var px_m: float = Enemy.PX / float(e.get("_scale"))
+	var ball := {}                                                 # śródstopie w układzie kości: nad nim przetacza się pięta, ono stoi
+	for side in ["Right", "Left"]:
+		ball[side] = sk.get_bone_global_rest(b[side + "Foot"]).basis.inverse() * Vector3(Enemy.CLIMB_BALL * px_m, -float(e.call("_ankle_px", side)) * px_m, 0.0)
+	while after < 24:
+		var was := pos
+		if u < 0.0:
+			pos.x += dir * minf(88.0 * DT, absf(from.x - pos.x))
+			if absf(pos.x - from.x) < 0.01:
+				u = 0.0
+		elif u < 1.0:
+			u = minf(u + Climb.SPEED * DT / plan.px, 1.0)
+			pos = plan.at(u)
+		else:
+			after += 1
+			pos.x += dir * 88.0 * DT
+		var on := u >= 0.0 and u < 1.0
+		var act := on and plan.acting(u)
+		info.merge({"edge": plan if on else null, "edge_u": maxf(u, 0.0) if on else 0.0, "grounded": not act}, true)
+		e.position = Vector3(pos.x * Enemy.PX, -pos.y * Enemy.PX, 0.3)
+		var dx := absf(pos.x - was.x)
+		e.motion_context(info)
+		e.set("ground_profile", {} if act else flat)
+		e.pose(DT, "walk" if dx > 0.05 else "idle", dir < 0.0, Color.WHITE, 0.0, 1, true, (pos.y - was.y) / DT, 0, false, dx / DT, dx * Enemy.PX)
+		for ev: Dictionary in e.take_fx():
+			cues += int(String(ev.get("ev", "")) == "climb")
+		var a: Climb.Act = e.get("_act")
+		acting += int(act)
+		posed += int(act and a != null)
+		if a != null:
+			heard = a.cues.size()
+			gate_h = a.gate_h
+		gates += int(int(e.get("phase_gate")) >= 0)
+		var joint := {}
+		for n in ["Hips", "Head", "RightHand", "LeftHand", "RightLeg", "LeftLeg", "RightFoot", "LeftFoot", "RightUpLeg", "LeftUpLeg"]:
+			var w: Vector3 = sk.global_transform * (e.call("_gp", b[n]) as Transform3D).origin / Enemy.PX
+			joint[n] = Vector2(w.x, w.y)
+		for side in ["Right", "Left"]:
+			var w: Vector3 = sk.global_transform * ((e.call("_gp", b[side + "Foot"]) as Transform3D) * (ball[side] as Vector3)) / Enemy.PX
+			joint[side + "Ball"] = Vector2(w.x, w.y)
+		for n: String in joint:
+			if n.ends_with("UpLeg"):
+				continue
+			if track.has(n) and (act or after in range(1, 12)):
+				var step: Vector2 = joint[n] - track[n][0]
+				if step.length() > float(fast[0]):
+					fast = [step.length(), "%s u=%.2f" % [n, u]]
+				var dv := (step - (track[n][1] as Vector2)).length()
+				if a != null and (n.ends_with("Foot") or n.ends_with("Ball")) and a.cues.any(func(q: Array) -> bool: return absf(float(q[0]) - plan.time(u)) < 0.034):
+					dv -= 2.0
+				if dv > float(jolt[0]):
+					jolt = [dv, "%s u=%.2f" % [n, u]]
+			track[n] = [joint[n], (joint[n] - track[n][0]) if track.has(n) else Vector2.ZERO]
+		if act and a != null:
+			var t := plan.time(u)
+			var sides: Array = e.get("_act_side")
+			for i in 2:
+				for limb in [[a.foot[i], "Foot"], [a.hand[i], "Hand"]]:
+					var foot: bool = limb[1] == "Foot"
+					var side := String(sides[i if foot else 1 - i])      # pierwsza dłoń idzie z tylną nogą
+					var part := side + String(limb[1])
+					var k := _climb_hold(limb[0], t, not foot)
+					if k < 0 or (foot and t < 0.14):                        # 0,14 s: stopa układa się jeszcze z pozy marszu
+						hold.erase(part)
+						continue
+					var at: Vector2 = joint[side + "Ball" if foot else part]
+					if not foot:                                              # dłoń: nadgarstek w punkcie z tabeli
+						var q := limb[0][k] as Array
+						hold[part] = [k, plan.from + Vector2((plan.x0 + float(q[2])) * dir, float(q[3]) - 2.0 * plan.from.y)]
+					elif not hold.has(part) or int(hold[part][0]) != k:
+						hold[part] = [k, at]
+					var off: float = at.distance_to(hold[part][1])
+					var worst: Array = slip.get(part, [0.0, INF])
+					slip[part] = [maxf(worst[0], off), minf(worst[1], t) if off >= EDGE_SLIP else worst[1]]
+			for side in ["Right", "Left"]:                              # kolano przed prostą biodro–kostka (w stronę ruchu)
+				var hip: Vector2 = joint[side + "UpLeg"]
+				var leg: Vector2 = (joint[side + "Foot"] as Vector2) - hip
+				var knee: Vector2 = (joint[side + "Leg"] as Vector2) - hip
+				bent += int((leg.x * knee.y - leg.y * knee.x) * dir < -6.0)
+		elif after > 5:
+			var low := INF
+			for side in ["Right", "Left"]:
+				var foot_g: Transform3D = sk.global_transform * (e.call("_gp", b[side + "Foot"]) as Transform3D)
+				for q in (e.get("_sole_points") as Dictionary).get(side, []):
+					low = minf(low, (foot_g * (q as Vector3)).y / Enemy.PX + pos.y)
+			floor_gap = Vector2(minf(floor_gap.x, low), minf(floor_gap.y, low))
+	var m := Climb.MOVE_NAMES[plan.move]
+	check("%s (%s): posed in every frame of the move (%d / %d)" % [tag, m, posed, acting], acting > 20 and posed == acting)
+	var slid := 0.0
+	var where: Array[String] = []
+	for part: String in slip:
+		slid = maxf(slid, slip[part][0])
+		if float(slip[part][0]) >= EDGE_SLIP:
+			where.append("%s %.1f px from t=%.2f" % [part, slip[part][0], slip[part][1]])
+	check("%s (%s): planted feet and gripping hands stay put (%.2f px of %.1f; %s)" % [tag, m, slid, EDGE_SLIP, ", ".join(where)], slid < EDGE_SLIP)
+	check("%s (%s): no joint leaps (%.1f px per frame, %s; change %.1f, %s)" % [tag, m, fast[0], fast[1], jolt[0], jolt[1]],
+		float(fast[0]) < EDGE_STEP and float(jolt[0]) < EDGE_JOLT)
+	check("%s (%s): knees never bend backwards (%d frames)" % [tag, m, bent], bent == 0)
+	check("%s (%s): marches off the edge on the floor (lowest sole %.2f px)" % [tag, m, floor_gap.x], absf(floor_gap.x) < 1.5)
+	check("%s (%s): sounds of the contacts (%d of %d)" % [tag, m, cues, heard], cues == heard and heard > 0)
+	if is_finite(gate_h):
+		check("%s (%s): the phase edge splits the body at the deck (%d frames), off after the move" % [tag, m, gates], gates > 10 and int(e.get("phase_gate")) == -1)
+	e.free()
+	return plan.move
+
+## Odcinek tabeli kończyny, w którym ona stoi: oba klucze mają ten sam punkt, a dłoń pełny chwyt (w = 1). Zwraca numer odcinka albo −1;
+## pierwsze 0,05 s się nie liczy (kończyna dogania punkt z poprzedniej pozy).
+func _climb_hold(keys: Array, t: float, hand: bool) -> int:
+	var x := 2 if hand else 1                                       # dłoń [t, w, x, h, …], stopa [t, x, h, …]
+	for i in range(keys.size() - 1):
+		var p: Array = keys[i]
+		var q: Array = keys[i + 1]
+		if t < float(p[0]) + 0.05 or t > float(q[0]):
+			continue
+		if hand and (float(p[1]) < 1.0 or float(q[1]) < 1.0):
+			return -1
+		return i if absf(float(p[x]) - float(q[x])) < 0.01 and absf(float(p[x + 1]) - float(q[x + 1])) < 0.01 else -1
+	return -1
+
+## Kafle pod krawędź przenikania: strop albo podłoga, którą ciało przekracza (pozostałe ruchy dostają samą podłogę startu i celu).
+func _climb_cells(c: Array, dir: float) -> Dictionary:
+	var out := {}
+	var goal := floori((8.0 + float(c[2]) * dir) / 16.0)
+	for i in range(-8, 9):
+		out[Vector2i(i, 0)] = 0.3 if int(c[3]) > 0 else 1.0
+		if int(c[3]) != 0 and (int(c[3]) > 0 or (i - goal) * dir >= 0.0 or int(c[4]) & 3 == 0):
+			out[Vector2i(i, int(c[3]) / 16)] = 1.0 if int(c[3]) > 0 else 0.3
+	return out
+
+## Ciosy Stalkera w barykadę (ST2.6, klipy `rend`, `rend_both`, `ram`): stałe jak na serwerze, pazury na licu desek w klatce ciosu, strony na
+## przemian, późna paczka, jeden świst i jedno uderzenie, stopy w miejscu, a głowa i pazury pod stropem przejścia (48 px, on ma 54).
+const SMASH_FACE := 13.8             ## px od osi ciała do lica przegrody (stalker.gd: staje 7 px przed kaflem, deski w jego środku)
+const SMASH_ROOM := 48.0             ## px: wysokość każdego przejścia z barykadą (3 kafle)
+
+func stalker_smash() -> void:
+	var consts: Dictionary = (load("res://scripts/stalker.gd") as Script).get_script_constant_map()
+	var kinds: Dictionary = consts["Smash"]
+	check("stalker smash: state, lead and moves match stalker.gd", int(Enemy.STALKER_SMASH) == int(consts["St"]["SMASH"])
+		and is_equal_approx(float(Enemy.SMASH_HIT), float(consts["SMASH_LEAD"])) and Enemy.SMASH_CLIPS.size() == kinds.size()
+		and String(Enemy.SMASH_CLIPS[int(kinds["CLAW"])]) == "rend" and String(Enemy.SMASH_CLIPS[int(kinds["BOTH"])]) == "rend_both"
+		and String(Enemy.SMASH_CLIPS[int(kinds["RAM"])]) == "ram")
+	for c: Array in [["claws", "CLAW", 8, 0.0, "rend"], ["claws, other side", "CLAW", 9, 0.0, "rend_l"], ["both hands", "BOTH", 8, 0.0, "rend_both"],
+			["shoulder", "RAM", 8, 0.0, "ram"], ["shoulder, other side", "RAM", 9, 0.0, "ram_l"], ["late packet", "CLAW", 8, 0.10, "rend"]]:
+		for dir in [1.0, -1.0]:
+			_smash_case("stalker smash, %s %s" % [c[0], "right" if dir > 0.0 else "left"], int(kinds[c[1]]), int(c[2]), float(c[3]), String(c[4]), dir)
+
+func _smash_case(tag: String, move: int, seq: int, age: float, clip: String, dir: float) -> void:
+	var e: Node3D = Enemy.new()
+	e.life_seed = 87
+	root.add_child(e)
+	if not e.setup("stalker"):
+		check(tag + " setup", false)
+		e.free()
+		return
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var hull: Array = e.get("_hull")
+	var mains: PackedInt32Array = e.call("_hull_mains")
+	hull = e.get("_hull")
+	var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": int(Enemy.STALKER_SMASH), "lit_seq": 0, "bait_seq": 0,
+		"smash_seq": seq - 1, "smash_move": move, "smash_age": 1.0, "hit_seq": 0, "hit_at": Vector2.ZERO, "hit_from": 0, "slow": false,
+		"look": Vector3(15.0 * dir, -24.0, 1.0), "shadow_a": 1.0}
+	var flat := {"Right": {"height": 0.0, "normal": Vector3.UP}, "Left": {"height": 0.0, "normal": Vector3.UP}}
+	var step := func() -> void:
+		e.motion_context(info)
+		e.set("ground_profile", flat)
+		e.pose(1.0 / 60.0, "idle", dir < 0.0, Color.WHITE)
+	for f in 45:
+		step.call()
+	e.take_fx()
+	check(tag + ": the first counter value is a baseline (%d)" % int(e.get("smashes")), int(e.get("smashes")) == 0)
+	info.merge({"smash_seq": seq, "smash_age": age}, true)
+	var feet := {}
+	var last := {}
+	var slide := 0.0
+	var fast := 0.0
+	var top := 0.0
+	var reach := -INF                                                 # najdalszy pazur (bark przy taranowaniu) w klatce uderzenia
+	var cues := {}
+	var name_at := ""
+	for f in 60:
+		step.call()
+		if f == 0:
+			name_at = String(e.get("_motion_name"))
+		info["smash_age"] = minf(float(info["smash_age"]) + 1.0 / 60.0, 1.0)
+		for ev: Dictionary in e.take_fx():
+			if String(ev.get("ev", "")) == "rend":
+				var cue := String(ev["cue"])
+				cues[cue] = (cues.get(cue, []) as Array) + [f]
+		var poses := {}
+		var ahead := -INF
+		for i in hull.size():
+			var pt := Vector3.ZERO
+			for inf: Array in hull[i]:
+				if not poses.has(inf[0]):
+					poses[inf[0]] = sk.global_transform * (e.call("_gp", inf[0]) as Transform3D)
+				pt += (poses[inf[0]] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
+			top = maxf(top, pt.y / Enemy.PX)
+			if clip.begins_with("ram"):
+				continue
+			var bone := mains[i]
+			while bone >= 0 and bone != int(b["RightHand"]) and bone != int(b["LeftHand"]):
+				bone = sk.get_bone_parent(bone)
+			if bone == int(b["LeftHand"] if clip == "rend_l" else b["RightHand"]):
+				ahead = maxf(ahead, pt.x * dir / Enemy.PX)
+		if clip.begins_with("ram"):
+			var arm: int = b["LeftArm" if clip == "ram_l" else "RightArm"]
+			ahead = (sk.global_transform * (e.call("_gp", arm) as Transform3D)).origin.x * dir / Enemy.PX
+		if f == roundi((float(Enemy.SMASH_HIT) - age) * 60.0):
+			reach = ahead
+		for n in ["RightFoot", "LeftFoot", "RightHand", "LeftHand"]:
+			var w: Vector3 = (sk.global_transform * (e.call("_gp", b[n]) as Transform3D)).origin / Enemy.PX
+			if n.ends_with("Foot"):
+				if not feet.has(n):
+					feet[n] = w
+				slide = maxf(slide, Vector2(w.x - feet[n].x, w.y - feet[n].y).length())
+			elif last.has(n):
+				fast = maxf(fast, Vector2(w.x - last[n].x, w.y - last[n].y).length())
+			last[n] = w
+	var hit := roundi((float(Enemy.SMASH_HIT) - age) * 60.0)
+	var hits: Array = cues.get("hit", [])
+	var swings: Array = cues.get("swing", [])
+	check("%s: gesture %s (%s)" % [tag, clip, name_at], int(e.get("smashes")) == 1 and name_at == clip)
+	check("%s: one swing and one hit sound, the hit %.2f s after the counter (%s, %s)" % [tag, float(Enemy.SMASH_HIT) - age, swings, hits],
+		swings.size() == 1 and hits.size() == 1 and absi(int(hits[0]) - hit) <= 1)
+	if clip.begins_with("ram"):
+		check("%s: shoulder at the door when it hits (joint %.1f px ahead of %.1f)" % [tag, reach, SMASH_FACE], reach > SMASH_FACE - 4.5 and reach < SMASH_FACE - 0.5)
+	else:
+		check("%s: claws on the boards when it hits (%.1f px, face %.1f)" % [tag, reach, SMASH_FACE], absf(reach - SMASH_FACE) < 1.8)
+	check("%s: head and claws under the opening (%.1f < %.0f px)" % [tag, top, SMASH_ROOM], top < SMASH_ROOM)
+	check("%s: feet stay put (%.2f px), hands at most %.1f px per frame" % [tag, slide, fast], slide < 1.0 and fast < 9.5)
+	e.free()
 
 func _process(_dt: float) -> bool:
 	if ran: return false
@@ -2850,6 +3141,12 @@ func _process(_dt: float) -> bool:
 		polish_audits()
 		polish_summary()
 		print("%s enemy polish: %d checks, %d failed" % ["PASS" if failed == 0 else "FAIL", total, failed])
+		quit(0 if failed == 0 else 1)
+		return false
+	if "--stalker" in OS.get_cmdline_user_args():         # szybki przebieg: ruch po krawędziach i ciosy w barykadę
+		stalker_climb()
+		stalker_smash()
+		print("%s enemy motion (stalker): %d checks, %d failed" % ["PASS" if failed == 0 else "FAIL", total, failed])
 		quit(0 if failed == 0 else 1)
 		return false
 	library_check()
@@ -2880,6 +3177,8 @@ func _process(_dt: float) -> bool:
 	stalker_react()
 	stalker_veil()
 	stalker_steps()
+	stalker_climb()
+	stalker_smash()
 	polish_audits()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()

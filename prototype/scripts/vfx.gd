@@ -77,8 +77,13 @@ static func burst_fx(pos: Vector2, cfg: Dictionary) -> void:
 	if view3d != null and is_instance_valid(view3d):
 		view3d.call("spawn_burst", pos, cfg)
 
-## Kurz przy lądowaniu / zeskoku.
-static func dust(parent: Node, pos: Vector2, strength := 1.0) -> void:
+## Kurz przy lądowaniu / zeskoku. `lit` — kurz z przegrody (breakable.gd, bark Stalkera w drzwi): cieniowany obłok jak `puff`, w ciemności
+## nie świeci białymi kulkami, widać go w snopie latarki.
+static func dust(parent: Node, pos: Vector2, strength := 1.0, lit := false) -> void:
+	if lit:
+		burst(parent, pos + Vector2(0, -1), Color(0.55, 0.5, 0.42, 0.75), int(5 + 5 * strength), 10.0, 40.0 * strength, Vector2.UP, 80.0, 40.0, 0.7,
+			Vector2(1.6, 3.2), false, true, {"fade": true, "explosiveness": 0.9})
+		return
 	burst(parent, pos + Vector2(0, -1), Color(0.55, 0.5, 0.42, 0.75), int(6 + 6 * strength), 15.0, 45.0 * strength,
 		Vector2.UP, 80.0, 60.0, 0.45, Vector2(1.0, 2.2))
 
