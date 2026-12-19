@@ -10,6 +10,8 @@ extends SceneTree
 ## po ogonie, zwykłe wyciszenie bez zwycięstwa, paleta czeka na ciszę scen, pliki scen na siatce (odwrót = dwie pętle).
 ## E5: temat menu (wejście, pętla spod szumu, wyciszenie przy starcie sesji, bez uruchamiania stemów), kadencja raportu (gra cichnie),
 ## wipe jak zatrzymana taśma (wysokość, cisza, mus_wipe, bez kadencji, powrót), dyrektor milknie po końcu misji, pliki E5 i program radia.
+## ST6 (STALKER_PLAN.md): Stalker przestaje polować → motyw trzyma się do taktu i wybrzmiewa jedną kadencją, pod którą schodzi walka; kiedy ulgi
+## nie ma (inni wrogowie, scena, gracz leży, koniec misji, zaraz wrócił) i co ją odwołuje; im ważniejszy głos, tym głębiej ustępuje muzyka.
 ##   godot --headless --path prototype -s tools/test_music.gd     → ostatni wiersz: PASS / FAIL
 
 var _fails := 0
@@ -30,6 +32,146 @@ func _check(name: String, ok: bool) -> void:
 
 func _enemy(pos: Vector2, aware: int, elite := false) -> Dictionary:
 	return {"pos": pos, "what": "enemy", "aware": aware, "elite": elite}
+
+
+## Koniec polowania (ST6.2) i miks pod głosem Stalkera (ST6.3).
+func _relief(audio: Node, man: GDScript) -> void:
+	var re = MD.new(5)
+	for i in 60:
+		re.step(0.1, 40.0)
+	re.relief_step(0.1, true)
+	_check("polowanie trwa: bez ulgi, gra walka", not re.relief and re.layer == 2)
+	re.step(0.1, 4.0)
+	re.relief_step(0.1, false)
+	_check("przestał polować: ulga, a walka od razu schodzi do napięcia (T %.0f)" % re.threat,
+		re.relief and re.layer == 1 and re.threat < float(MD.UP[1]))
+	re.step(0.1, 4.0)
+	re.relief_step(0.1, false)
+	_check("ulga trwa jedną klatkę, napięcie zostaje", not re.relief and re.layer == 1)
+	re.relief_step(1.0, true)
+	re.relief_step(1.0, false)
+	_check("wrócił i zaraz odszedł: bez drugiej ulgi", not re.relief)
+	re.relief_step(MD.RELIEF_GAP, true)
+	re.relief_step(0.1, false)
+	_check("po %.0f s znowu ulga" % MD.RELIEF_GAP, re.relief)
+	var chase = MD.new(5)
+	for i in 60:
+		chase.step(0.1, 90.0)
+	chase.relief_step(0.1, true)
+	chase.raw_threat = 0.0
+	chase.relief_step(0.1, false)
+	_check("ulga kończy też pościg (bez czekania %.0f s)" % MD.CHASE_MIN_ON, chase.relief and chase.layer == 1 and chase._chase_rest > 0.0)
+	var asked := func(raw: float, scene_id: String, hp_state: int) -> bool:
+		var q = MD.new(5)
+		q.raw_threat = raw
+		q.scene = scene_id
+		q.health = hp_state
+		q.relief_step(0.1, true)
+		q.relief_step(0.1, false)
+		return q.relief
+	_check("ulga także na ostatnim sercu", asked.call(0.0, "", 1))
+	_check("bez ulgi: inni wrogowie walczą dalej, trwa scena bossa albo odwrotu, gracz leży", not asked.call(float(MD.UP[1]), "", 0)
+		and not asked.call(0.0, "boss", 0) and not asked.call(0.0, "retreat", 0) and not asked.call(0.0, "", 2))
+	var over = MD.new(5)
+	over.relief_step(0.1, true)
+	over.reset()
+	over.relief_step(0.1, false)
+	_check("koniec misji w trakcie polowania: bez ulgi", not over.relief)
+
+	audio.shutdown()
+	audio.set_enabled(true)
+	var key: String = audio.RELIEF
+	var bar: float = audio._bar_len()
+	_check("kadencja ulgi w manifeście, jednorazowa", man.PATHS.has(key) and not man.LOOPS.has(key))
+	var hunt := func(far: float, near: float) -> void:                # gra motyw i walka, jak w polowaniu; bez kadencji w drodze
+		audio._clock += 60.0
+		audio.music_set_motif(far, near)
+		audio.music_set_layer(2)
+		audio._motif_x[0] = far
+		audio._motif_x[1] = near
+		audio._stem_gain[1] = 1.0
+		audio._stem_gain[2] = 1.0
+	var ends := func() -> void:                                       # kolejność z `hud.gd` _drive_music
+		audio.music_relief()
+		audio.music_set_layer(1)
+		audio.music_set_motif(0.0, 0.0)
+	hunt.call(0.3, 0.9)
+	ends.call()
+	var land: float = audio._relief_land
+	_check("ulga: kadencja na najbliższym takcie (za %.2f s)" % (land - audio._clock),
+		land > audio._clock and land - audio._clock <= bar + float(man.MUSIC_CADENCE_PRE) + 0.1 and audio._hits.size() == 1 and String(audio._hits[0]["key"]) == key)
+	audio._update_music(0.5)
+	_check("do taktu motyw i walka trzymają się (%.2f, %.2f)" % [audio._motif_x[1], audio._stem_gain[2]],
+		is_equal_approx(audio._motif_x[1], 0.9) and audio._stem_gain[2] == 1.0 and audio._music_layer == 2)
+	audio._clock = land - 0.1
+	audio._update_music(0.0)
+	_check("kadencja rusza z przedbiegiem przed taktem", audio._hits.is_empty() and audio._hit_p.any(func(hp: AudioStreamPlayer) -> bool:
+		return hp.playing and hp.stream != null and hp.stream.resource_path.contains(key)))
+	audio._clock = land + 0.01
+	audio._update_music(0.0)
+	audio._update_music(0.5)
+	_check("na takcie motyw (%.2f) i walka (%.2f) gasną pod nią, bez własnej kadencji walki" % [audio._motif_x[1], audio._stem_gain[2]],
+		audio._motif_x[1] < 0.6 and audio._motif_x[1] > 0.0 and audio._stem_gain[2] < 0.4 and audio._stem_gain[1] == 1.0 and audio._music_layer == 1 and audio._cad_key == "")
+	audio._update_music(audio.RELIEF_CUT)
+	_check("po kadencji cisza motywu i walki", audio._motif_x[0] == 0.0 and audio._motif_x[1] == 0.0 and audio._stem_gain[2] == 0.0)
+	audio.music_set_layer(2)
+	audio._stem_gain[2] = 1.0
+	audio.music_set_layer(1)
+	audio._clock = audio._drop_at
+	audio._update_music(0.0)
+	_check("przez %.0f s po uldze walka schodzi bez drugiej kadencji" % audio.RELIEF_REST, audio._cad_key == "" and audio._stem_target[2] == 0.0 and not audio._stem_fast[2])
+
+	hunt.call(0.3, 0.9)
+	ends.call()
+	audio.music_set_motif(0.3, 0.9)
+	_check("poluje znowu przed taktem: kadencja odwołana", audio._relief_land < 0.0 and audio._hits.is_empty())
+	hunt.call(0.3, 0.9)
+	ends.call()
+	audio.music_set_layer(2)
+	_check("walka wraca przed taktem: kadencja odwołana", audio._relief_land < 0.0 and audio._hits.is_empty() and audio._drop_to == audio.NO_DROP)
+	audio._update_music(1.0)
+	_check("…a motyw gaśnie zwyczajnie (po 1 s %.2f)" % audio._motif_x[1], audio._motif_x[1] > 0.6 and audio._motif_x[1] < 0.9)
+	hunt.call(0.3, 0.9)
+	audio.music_set_layer(1)
+	audio._clock = audio._drop_at
+	audio._update_music(0.0)
+	var own: String = audio._cad_key
+	audio.music_relief()
+	_check("walka już schodziła z własną kadencją (%s): zostaje jedna, ulgi" % own, own != "" and audio._cad_key == "" and audio._drop_at == audio._relief_land and audio._hits.size() == 1)
+	audio._clock = audio._relief_land + 0.01
+	audio._update_music(0.0)
+	hunt.call(0.75, 0.0)
+	ends.call()
+	_check("grał tylko motyw daleki: ulga też z daleka (%.0f dB)" % float(audio._hits[0]["db"]), is_equal_approx(float(audio._hits[0]["db"]), audio.RELIEF_FAR_DB))
+	audio.music_tape_stop()
+	audio._update_tape(audio.TAPE_STOP_S + 0.01)
+	_check("wipe przed taktem: kadencji ulgi nie ma", audio._relief_land < 0.0 and audio._hits.is_empty())
+	ends.call()
+	_check("…i w trakcie wipe'u nowej też nie", audio._relief_land < 0.0)
+	audio._tape = -1.0
+	audio._tape_gain = 1.0
+	hunt.call(0.2, 0.0)
+	ends.call()
+	_check("motywu prawie nie słychać: nie ma czego rozwiązywać", audio._relief_land < 0.0 and audio._hits.is_empty())
+
+	# miks: im ważniejszy głos, tym głębiej ustępuje muzyka
+	var duck := func(voice: String) -> float:
+		for q in audio._pool + audio._pos_pool:
+			q.stop()
+		audio._duck_db = 0.0
+		audio.play(voice, audio.BUS_STALKER, -30.0)
+		audio._duck_under_stalker()
+		return audio._duck_db
+	var d_step: float = duck.call("stalker_step_1")
+	var d_sniff: float = duck.call("stalker_sniff_1")
+	var d_wind: float = duck.call("stalker_windup_1")
+	_check("muzyka ustępuje krokom %.1f dB, węszeniu %.1f dB, zapowiedzi %.1f dB" % [d_step, d_sniff, d_wind],
+		is_equal_approx(d_step, audio.STALKER_DUCK_DB) and d_sniff < d_step - 1.0 and d_wind < d_sniff - 1.0)
+	_check("węszenie i „pojawienie się” nie giną w strzelaninie, przeciskanie najwyżej jedno naraz",
+		[audio._voice("stalker_sniff_1"), audio._voice("stalker_sniff_air_1"), audio._voice("stalker_appear")].all(func(v: Array) -> bool: return int(v[0]) >= 80)
+		and int(audio._voice("stalker_squeeze_1")[1]) == 1)
+	for q in audio._pool + audio._pos_pool:
+		q.stop()
 
 
 func _initialize() -> void:
@@ -625,6 +767,8 @@ func _initialize() -> void:
 	mis2.queue_free()
 	me3.queue_free()
 
+	_relief(audio, man)
+
 	lvl.queue_free()
 	audio.shutdown()
 	_check("wyłączenie: temat menu i kadencje stoją", not audio._menu_p.playing and not audio._one_p.playing and audio._tape < 0.0)
@@ -633,4 +777,4 @@ func _initialize() -> void:
 	_check("wyłączenie: wszystkie warianty i kadencja stoją", audio._seg.all(func(a: Array) -> bool: return a.all(func(p: AudioStreamPlayer) -> bool: return not p.playing and p.stream == null)) and not audio._cad.playing)
 
 	print("%s (test_music: %d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])
-	quit(0 if _fails == 0 else 1)
+	audio.quit_game(0 if _fails == 0 else 1)           # mikser oddaje odtwarzacze dopiero po chwili: gołe quit() zostawiało je w pamięci

@@ -1450,9 +1450,10 @@ func _arc_search(ground: Dictionary) -> void:
 		await _until(func() -> bool: return stalker.st == Stalker.St.LISTEN, 2.0, hold)
 		if k == 1:
 			stalker._listen = 0.1
-		var st := {"listen": 0.0, "sniffs": [], "t": 0.0}
+		var st := {"listen": 0.0, "sniffs": [], "t": 0.0, "growl": INF}
 		await _until(func() -> bool: return stalker.st == Stalker.St.SEARCH, 5.0, func() -> void:
 			hold.call()
+			st["growl"] = minf(float(st["growl"]), float(stalker._growl_timer))
 			st["listen"] = float(st["listen"]) + dt)
 		found.append((stalker._search as Array).duplicate())
 		if k == 1:
@@ -1460,6 +1461,7 @@ func _arc_search(ground: Dictionary) -> void:
 		var stood := {"n": 0.0, "left": int((stalker._search as Array).size())}
 		var went := await _until(func() -> bool: return stalker.leaving, 14.0, func() -> void:
 			hold.call()
+			st["growl"] = minf(float(st["growl"]), float(stalker._growl_timer))
 			st["t"] = float(st["t"]) + dt
 			if float(stalker._search_t) > 0.0:
 				stood["n"] = float(stood["n"]) + dt
@@ -1472,6 +1474,7 @@ func _arc_search(ground: Dictionary) -> void:
 		check("nasłuch %.1f s, potem szuka w %d miejscach przez %.1f s (węszy po %s s) i odchodzi %s („%s”)" % [float(st["listen"]), n, float(st["t"]), str(st["sniffs"]),
 			went, stalker._leave_why], absf(float(st["listen"]) - Stalker.LISTEN_TIME) <= 0.1 and n >= 2 and n <= 3 and went and stalker._leave_why == "search" \
 			and (st["sniffs"] as Array).size() == n and (st["sniffs"] as Array).all(func(v: float) -> bool: return absf(v - Stalker.SEARCH_SNIFF) <= 0.05))
+		check("nasłuchuje i szuka bez warczenia: słychać samo węszenie (do warknięcia zawsze co najmniej %.2f s)" % float(st["growl"]), float(st["growl"]) >= 0.98)
 		NoiseMgr.level = 72.0
 		await _frames(0.3, func(_t: float, _dt: float) -> void: NoiseMgr.level = 72.0)
 		var quiet: bool = not stalker.hunting()

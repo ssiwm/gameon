@@ -569,6 +569,14 @@
    "supplier": "344 Audio",
    "license": "sonniss-gdc-2.0"
   },
+  "gore_squeeze_air": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 1of8/Articulated Sounds - Bones & Blood - Gore Elements/GORE Squeeze flesh with squealing air pressure.wav",
+   "sha256": "379a56faa8f4d421b78fbb4f6ee0f5978fa9c6c9b8e34415402f025005cd14b1",
+   "pack": "Sonniss GDC 2018 — Bones & Blood - Gore Elements",
+   "supplier": "Articulated Sounds",
+   "license": "sonniss-gdc-2.0"
+  },
   "grenade_launcher_smoke": {
    "kind": "lib",
    "file": "sonniss/2023/BluezoneCorp - Detonation - Explosion/Bluezone_BC0277_weapon_smoke_grenade_launcher_003.wav",
@@ -1605,6 +1613,14 @@
    "kind": "lib",
    "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 1of8/Articulated Sounds - Yeti Monster/MONSTER Yeti grumble 02.wav",
    "sha256": "e5bf5e2989901ab6e54f0ea6f3373ab71d49f840220ef186c536c25fdd53e10f",
+   "pack": "Sonniss GDC 2018 — Yeti Monster",
+   "supplier": "Articulated Sounds",
+   "license": "sonniss-gdc-2.0"
+  },
+  "yeti_sniff_04": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 1of8/Articulated Sounds - Yeti Monster/MONSTER Yeti sniff 04.wav",
+   "sha256": "fa1956f08d6e73f12849589d61585890ba4e448f4dcda5aea4223c6d0d9ec103",
    "pack": "Sonniss GDC 2018 — Yeti Monster",
    "supplier": "Articulated Sounds",
    "license": "sonniss-gdc-2.0"

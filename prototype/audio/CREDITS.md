@@ -86,6 +86,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | gore_crunch_rip | nagranie | Sonniss GDC 2016 — Just Gore _ Add On | SoundBits | sonniss-gdc-2.0 | Crunch_Rip_024.wav |
 | gore_flesh_rip | nagranie | Sonniss GDC 2019 — Gore | Sound Spark LLC | sonniss-gdc-2.0 | Attack_Gore_Flesh_Rip_01.wav |
 | gore_skin_peel | nagranie | Sonniss GDC 2023 — Flesh, Bones & Gore | 344 Audio | sonniss-gdc-2.0 | Skin Peel 04.wav |
+| gore_squeeze_air | nagranie | Sonniss GDC 2018 — Bones & Blood - Gore Elements | Articulated Sounds | sonniss-gdc-2.0 | GORE Squeeze flesh with squealing air pressure.wav |
 | grenade_launcher_smoke | nagranie | Sonniss GDC 2023 — Detonation - Explosion | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0277_weapon_smoke_grenade_launcher_003.wav |
 | heartbeat_stetho | nagranie | Sonniss GDC 2016 — STETHOSCOPE | ShapingWaves | sonniss-gdc-2.0 | SW002_Stethoscope_Chest_Heart_Heartbeat_Blood_Flow_A.wav |
 | hellhound_idle | nagranie | Sonniss GDC 2020 — Monsters | SmartSoundFX | sonniss-gdc-2.0 | HELLHOUND Idle Weak 03.wav |
@@ -216,5 +217,6 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | ws_velcro_squeeze | nagranie | Sonniss GDC 2026 — Velcro | InMotionAudio | sonniss-gdc-2.0 | OBJTape_VelcroSqueeze01_InMotionAudio_Velcro.wav |
 | ws_wire_brush | nagranie | Sonniss GDC 2019 — Hand Tools | Cfry | sonniss-gdc-2.0 | wire brush 1.wav |
 | yeti_grumble_02 | nagranie | Sonniss GDC 2018 — Yeti Monster | Articulated Sounds | sonniss-gdc-2.0 | MONSTER Yeti grumble 02.wav |
+| yeti_sniff_04 | nagranie | Sonniss GDC 2018 — Yeti Monster | Articulated Sounds | sonniss-gdc-2.0 | MONSTER Yeti sniff 04.wav |
 | zipper_smallbag | nagranie | Sonniss GDC 2017 — Open & Close | SoundBits | sonniss-gdc-2.0 | Zipper_SmallBag_01_04.wav |
 | zombie_b_hiss_1 | nagranie | Sonniss GDC 2019 — Zombie | Glitchedtones | sonniss-gdc-2.0 | Zombie Subject B Hiss (1).wav |

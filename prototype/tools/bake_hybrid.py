@@ -647,6 +647,56 @@ def _stalker_leave_bake() -> None:
         finalize("stalker_leave_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14), lufs=-18.0, fade_out_ms=300)
 
 
+# --- Węszenie i przeciskanie (STALKER_PLAN.md ST6.1). Seria: nagrane wdechy nosem jednego potwora, 5–7 półtonów niżej i w rytmie głowy
+# (bake_sfx.STALKER_SNIFF_GAP), po nich cichy wydech z rodziny szeptu. Nasłuch: odwrócony wydech (wdech jak w zapowiedzi ciosu)
+# z tym samym nosem na wierzchu. Przeciskanie: ściskane mięso, kamień pod spodem i mokra faktura.
+STALKER_SNIFF_NEEDS = ["yeti_sniff_04", "evil_exhale"]
+_SNIFF = (((1.78, 2.02, 2.77), -5.0, 1.10), ((2.20, 1.78, 3.16), -6.0, 1.60), ((0.53, 2.02, 1.24), -7.0, 0.85))   # (wdechy yeti_sniff_04 [s], półtony, wydech evil_exhale [s])
+
+
+def _stalker_sniff_bake() -> None:
+    from bake_sfx import STALKER_SNIFF_GAP as gap
+    for i, (cuts, semis, e0) in enumerate(_SNIFF):
+        parts = []
+        for j, c in enumerate(cuts):
+            s = _clip("yeti_sniff_04", c, 0.17, semis + .8 * j, 0.225, tail=.05, onset=False)
+            parts.append((_unit(d.lp(s * d.env_pts(len(s), [(0, 0), (.02, 1), (10, 1)]), 5200.0)), .80 + .10 * j, gap * j))
+        ex = d.lp(_clip("evil_exhale", e0, 0.5, -4.0, 0.55, tail=.40, onset=False), 1700.0)
+        parts.append((_unit(ex * d.env_pts(len(ex), [(0, 0), (.10, 1), (10, 1)])), .15, .80))
+        x = d.saturate(_unit(d.filt(d.mix(parts, ms(1400)), "hp", 120.0, order=2)), 1.5)
+        finalize("stalker_sniff_%d" % (i + 1), d.reverb(x, ir("close"), wet=.10), lufs=-20.0, fade_out_ms=80)
+
+
+_SNIFF_AIR = ((0.60, -3.0, 2.02), (1.30, -4.5, 1.78))                # (wydech evil_exhale — odwrócony [s], półtony, nos yeti_sniff_04 [s])
+
+
+def _stalker_sniff_air_bake() -> None:
+    for i, (e0, semis, y0) in enumerate(_SNIFF_AIR):
+        inh = d.repitch(bc.src("evil_exhale", e0, 0.60)[::-1].copy(), semis)
+        n = min(len(inh), ms(620))
+        inh = _unit(inh[:n] * d.env_pts(n, [(0, 0), (.12, .35), (.42, 1), (.55, .85), (.62, 0)]))
+        nose = _clip("yeti_sniff_04", y0, 0.17, -12.0, 0.33, tail=.06, onset=False)
+        nose = _unit(d.filt(nose * d.env_pts(len(nose), [(0, 0), (.10, 1), (10, 1)]), "hp", 500.0, order=2))
+        x = d.saturate(_unit(d.filt(d.mix([(inh, 1.0), (nose, .40, .24)], ms(700)), "hp", 70.0, order=2)), 1.4)
+        finalize("stalker_sniff_air_%d" % (i + 1), d.reverb(x, ir("close"), wet=.10), lufs=-21.0, fade_out_ms=60)
+
+
+STALKER_SQUEEZE_NEEDS = ["gore_squeeze_air", "rock_drag_029", "rock_drag_003", "organic_texture_041"]
+_SQUEEZE = ((0.30, -7.0, "rock_drag_029", 0.74), (1.36, -8.0, "rock_drag_003", 0.53), (2.62, -6.0, "rock_drag_029", 0.90))   # (gore_squeeze_air [s], półtony, kamień, początek [s])
+
+
+def _stalker_squeeze_bake() -> None:
+    for i, (g0, semis, sid, t0) in enumerate(_SQUEEZE):
+        flesh = d.lp(_clip("gore_squeeze_air", g0, 0.85, semis, 1.20, tail=.50, onset=False), 3000.0)
+        flesh = flesh * d.env_pts(len(flesh), [(0, 0), (.08, 1), (10, 1)])
+        # kamień i faktura mają w nagraniach głównie dół pasma: bez odcięcia słychać pomruk zamiast tarcia
+        stone = d.filt(d.lp(_clip(sid, t0, 0.5, -9.0 - i, 0.80, tail=.45, onset=False), 1500.0), "hp", 190.0, order=4)
+        wet = d.filt(d.lp(_clip("organic_texture_041", .15 + .25 * i, 1.1, 0.0, 1.10, tail=.45, onset=False), 1400.0), "hp", 190.0, order=4)
+        x = d.mix([(_unit(d.filt(flesh, "hp", 130.0, order=2)), 1.0), (_unit(stone), .60, .06), (_unit(wet), .30, .02)], ms(1250))
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 90.0, order=2)), 1.5), -5.0)
+        finalize("stalker_squeeze_%d" % (i + 1), x, lufs=-21.0, fade_out_ms=160)
+
+
 # --- „Szept” (klucz stalker_whisper_loop): powolny, niski oddech — wdech i wydech złej istoty. Nagrany wydech obniżony
 # o oktawę; wdech to ten sam wydech odwrócony; pod spodem cichy, falujący niski ton. Cykl 7 s. Pierwsza wersja z nagrań
 # (ludzki szept) przegrała z syntezą, a jasny syk syntezy okazał się w grze za mało mroczny.
@@ -803,6 +853,9 @@ def stalker() -> None:
     bc.hybrid(_keys("stalker_emerge", len(_EMERGE)), _stalker_emerge_bake, STALKER_EMERGE_NEEDS)
     bc.hybrid(_keys("stalker_sink", len(_SINK)), _stalker_sink_bake, STALKER_SINK_NEEDS)
     bc.hybrid(_keys("stalker_leave", len(_LEAVE)), _stalker_leave_bake, STALKER_LEAVE_NEEDS)
+    bc.hybrid(_keys("stalker_sniff", len(_SNIFF)), _stalker_sniff_bake, STALKER_SNIFF_NEEDS)
+    bc.hybrid(_keys("stalker_sniff_air", len(_SNIFF_AIR)), _stalker_sniff_air_bake, STALKER_SNIFF_NEEDS)
+    bc.hybrid(_keys("stalker_squeeze", len(_SQUEEZE)), _stalker_squeeze_bake, STALKER_SQUEEZE_NEEDS)
     bc.hybrid(["stalker_appear"], _stalker_appear_bake, APPEAR_NEEDS)
     bc.hybrid(_keys("stalker_hit", len(_HIT_BITES)), _stalker_hit_bake, STALKER_HIT_NEEDS)
     bc.hybrid(_keys("stalker_hiss", len(_HISS)), _stalker_hiss_bake, STALKER_HISS_NEEDS)

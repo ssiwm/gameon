@@ -2174,7 +2174,8 @@ func _wood_at(feet: Vector2) -> bool:
 	return _level != null and _level.has_method("surface_at") and String(_level.call("surface_at", feet)) == "wood"
 
 ## Zdarzenia efektów modelu wroga po `pose` (enemy3d.gd `take_fx`, SPEC `steps` / `breath_fx`): krok — dźwięk zawsze (słychać go też zza kadru),
-## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread`, `drag` i `climb`); para z nozdrzy tylko w kadrze.
+## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread`, `drag`, `climb`, `sniff` i `squeeze`); para z nozdrzy tylko w kadrze.
+const SNIFF_AT := Vector2(12.0, -38.0)       ## px od stóp Stalkera: pysk w pozie węszenia
 func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 	var evs: Array = e.call("take_fx")
 	if evs.is_empty():
@@ -2204,6 +2205,11 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 				EnemyFx.climb(parent, at, feet_surface(at), _wood_at(at), cfg, String(ev["cue"]), float(ev["k"]), dir, on_screen and float(ev["seen"]) > 0.1)
 				if String(ev["cue"]) == "land" and on_screen and not Settings.reduce_fx:
 					_damp_node().shake(e, _damp_cfg(), 7)
+			"sniff":                                                           # węszenie Stalkera (ST6.1): pysk przed osią ciała, nisko
+				EnemyFx.sniff(feet + Vector2(dir * SNIFF_AT.x, SNIFF_AT.y), bool(ev["air"]), float(ev["k"]))
+			"squeeze":                                                         # …i przeciskanie pod skałą: `at` tuż pod jej spodem
+				var at: Vector2 = feet + (ev["at"] as Vector2)
+				EnemyFx.squeeze(parent, at, wall_surface(at - Vector2(0.0, 4.0), 0.0), on_screen and float(ev["seen"]) > 0.1)
 			"rend":                                                            # cios Stalkera w barykadę (ST2.6)
 				EnemyFx.rend(parent, feet + (ev["at"] as Vector2), String(ev["cue"]), bool(ev["ram"]), dir, on_screen and float(ev["seen"]) > 0.1)
 			"paw":

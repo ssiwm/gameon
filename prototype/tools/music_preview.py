@@ -1,10 +1,10 @@
 """
 music_preview.py — podgląd muzyki adaptacyjnej poza grą (MUSIC_PLAN.md §8, E3a).
 
-Odtwarza przebieg z dziennika sesji (zdarzenia `music`, `music_motif`, `music_cue`) przez kopię logiki
+Odtwarza przebieg z dziennika sesji (zdarzenia `music`, `music_motif`, `music_relief`, `music_cue`) przez kopię logiki
 MusicDirector (wygładzenie T, progi, MIN_ON / MIN_STEP, pościg ≥ CHASE_MIN_ON, przerwa CHASE_REST) i AudioDirector
-(kwantyzacja wejść, przenikanie w dB, sekcje na początku pętli, kadencja na takcie, motyw Stalkera, sygnały z wyciszeniem)
-i składa z tego stereo WAV. Bez efektów świata — tylko szyna muzyki, tak jak by grała w tej sesji.
+(kwantyzacja wejść, przenikanie w dB, sekcje na początku pętli, kadencja na takcie, motyw Stalkera i ulga po polowaniu,
+sygnały z wyciszeniem) i składa z tego stereo WAV. Bez efektów świata — tylko szyna muzyki, tak jak by grała w tej sesji.
 
 Surowe T w dzienniku jest zapisane tylko przy zmianie warstwy; między zdarzeniami trzymamy ostatnią wartość.
 
@@ -12,6 +12,11 @@ Surowe T w dzienniku jest zapisane tylko przy zmianie warstwy; między zdarzenia
     python tools/music_preview.py --script "0:0,8:20,40:45,75:80,115:30,150:0" --out pokaz.wav
 
 `--script` zamiast dziennika: surowe T w punktach czas:wartość (pokaz warstw po kolei: cisza → napięcie → walka → pościg → koniec).
+`--motif` (STALKER_PLAN.md ST6.2): motyw Stalkera w punktach czas:stan — 0 brak, 1 daleki, 2 bliski. Powrót do 0 to koniec polowania,
+czyli ulga na najbliższym takcie; w dzienniku ulgę zapisuje gra.
+
+    python tools/music_preview.py --script "0:20,10:45,40:20,60:0" --motif "8:1,16:2,40:0" --out ulga.wav
+
 `--scene` (E4): sceny w punktach czas:scena — boss1 / boss2 / boss3 (faza bossa), won (boss padł → odwrót z kadencją),
 retreat (odwrót bez bossa), none (koniec sceny). Z dziennika sceny czyta zdarzenie `music_scene`.
 
@@ -52,6 +57,8 @@ SEG_RUN = (2, 4)
 CADENCE_CUT = 0.7
 CADENCE_MIN_GAIN = 0.6
 MOTIF_FADE_IN, MOTIF_FADE_OUT = 3.0, 6.0
+RELIEF = "mus_stalker_end"                         # ulga po polowaniu (ST6.2): kadencja motywu i warstw na jednym takcie
+RELIEF_MIN, RELIEF_CUT, RELIEF_FAR_DB, RELIEF_REST = 0.3, 1.2, -6.0, 12.0
 CUE_DB = -2.0
 DT = 0.01
 # --- sceny E4 (music_director.gd SCENE_LAYERS, audio_director.gd SCENE_*)
@@ -99,7 +106,7 @@ def parse_scene(tok: str):
 
 
 def read_log(path: str):
-    raw_pts, motif_pts, cue_pts, scene_pts = [(0.0, 0.0)], [(0.0, 0)], [], []
+    raw_pts, motif_pts, cue_pts, scene_pts, relief_pts = [(0.0, 0.0)], [(0.0, 0)], [], [], []
     end = 0.0
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -114,11 +121,19 @@ def read_log(path: str):
                 raw_pts.append((t, float(r.get("raw", 0.0))))
             elif ev == "music_motif":
                 motif_pts.append((t, int(r.get("to", 0))))
+            elif ev == "music_relief":
+                relief_pts.append(t)
             elif ev == "music_cue":
                 cue_pts.append((t, str(r.get("cue", ""))))
             elif ev == "music_scene":
                 scene_pts.append((t, (str(r.get("to", "")), int(r.get("phase", 0)), bool(r.get("won", False)))))
-    return raw_pts, motif_pts, cue_pts, scene_pts, end
+    return raw_pts, motif_pts, cue_pts, scene_pts, relief_pts, end
+
+
+def relief_of(motif_pts, raw_pts) -> list[float]:
+    """Koniec polowania w `--motif`: ulga (MusicDirector.relief_step), chyba że coś innego trzyma muzykę w walce."""
+    ends = [t for (_, a), (t, b) in zip(motif_pts, motif_pts[1:]) if a > 0 and b == 0]
+    return [t for t in ends if step_at(raw_pts, t) < UP[1]]
 
 
 def step_at(pts, t):
@@ -136,7 +151,7 @@ def load(key: str, folder: str) -> np.ndarray:
     return x.T.astype(np.float64)
 
 
-def simulate(raw_pts, motif_pts, cue_pts, scene_pts, end: float, cfg: dict, seed: int):
+def simulate(raw_pts, motif_pts, cue_pts, scene_pts, relief_pts, end: float, cfg: dict, seed: int):
     """Przebieg sterowania: per krok DT głośności każdego wariantu, motywu i lista jednorazowych (czas, klucz, dB)."""
     rng = random.Random(seed)
     beat = 60.0 / cfg["bpm"]
@@ -173,6 +188,7 @@ def simulate(raw_pts, motif_pts, cue_pts, scene_pts, end: float, cfg: dict, seed
     next_ok = 0.0
     mx = [0.0, 0.0]
     duck_db, duck_hold = 0.0, 0.0
+    relief_i, relief_land, relief_until, mfast = 0, -1.0, -1.0, False
     log_layers = []
     for k in range(steps):
         t = k * DT
@@ -192,6 +208,14 @@ def simulate(raw_pts, motif_pts, cue_pts, scene_pts, end: float, cfg: dict, seed
         in_t = in_t + DT if want == base else 0.0
         on_t = on_t + DT if want >= 0 else 0.0
         base = want
+        # --- MusicDirector.relief_step: walka i pościg schodzą od razu do napięcia
+        relief = relief_i < len(relief_pts) and relief_pts[relief_i] <= t
+        if relief:
+            relief_i += 1
+            if base == 3:
+                chase_rest = CHASE_REST
+            if base > 1:
+                base, in_t, threat = 1, 0.0, min(threat, DOWN[1])
         # --- scena (MusicDirector.scene_step + scene_layer)
         new_scene = None
         while scene_i < len(scene_pts) and scene_pts[scene_i][0] <= t:
@@ -238,6 +262,16 @@ def simulate(raw_pts, motif_pts, cue_pts, scene_pts, end: float, cfg: dict, seed
                 elif want_s[i] < 0.5 and s_target[i] > 0.5:
                     s_cut[i] = land if won_boss else -1.0
                 s_target[i] = want_s[i]
+        # --- AudioDirector.music_relief (przed zmianą warstwy z tej klatki)
+        if relief and started and relief_land < 0.0 and scene == "" and cad_key == "" and max(mx) >= RELIEF_MIN:
+            wait = bar - (pos % bar)
+            relief_land = t + (wait + bar if wait < cfg["pre"] + 0.03 else wait)
+            shots.append((relief_land - cfg["pre"], RELIEF, RELIEF_FAR_DB * (1.0 - mx[1])))
+            if drop_to is not None:
+                drop_at = relief_land
+        if relief_land >= 0.0 and ((changed and out_layer >= layer and out_layer > 1) or (far > 0.0 or near > 0.0) and not relief):
+            shots = [s for s in shots if s[1] != RELIEF or s[0] <= t]      # walka albo on sam wrócił przed taktem
+            relief_land = -1.0
         # --- AudioDirector.music_set_layer
         if started and changed:
             log_layers.append((round(t, 1), out_layer))
@@ -252,12 +286,12 @@ def simulate(raw_pts, motif_pts, cue_pts, scene_pts, end: float, cfg: dict, seed
                         enter_at[i] = t + (0.0 if dq > grid - 0.02 else dq)
                 layer = out_layer
             else:
-                drop_to, drop_at = out_layer, t + DROP_HOLD[max(0, layer)]
+                drop_to, drop_at = out_layer, relief_land if relief_land >= 0.0 else t + DROP_HOLD[max(0, layer)]
         if not started:
             continue
         # --- zejście z kadencją
         if drop_to is not None and t >= drop_at:
-            if cad_key == "":
+            if cad_key == "" and relief_land < 0.0 and t >= relief_until:
                 for i in range(min(layer, n_layers - 1), drop_to, -1):
                     if cfg["cadences"][i] and gain[i] >= CADENCE_MIN_GAIN:
                         cad_key = cfg["cadences"][i]
@@ -276,9 +310,11 @@ def simulate(raw_pts, motif_pts, cue_pts, scene_pts, end: float, cfg: dict, seed
             if cad_key == "" or t >= cad_land:
                 for i in range(drop_to + 1, n_layers):
                     target[i] = 0.0
-                    fast[i] = bool(cad_key) and bool(cfg["cadences"][i])
+                    fast[i] = (bool(cad_key) or relief_land >= 0.0) and bool(cfg["cadences"][i])
                 layer, drop_to, drop_at = drop_to, None, -1.0
                 cad_key, cad_land = "", -1.0
+        if relief_land >= 0.0 and t >= relief_land:
+            relief_land, relief_until, mfast = -1.0, t + RELIEF_REST, True
         # --- sekcje na początku pętli
         if xf_end >= 0.0 and t >= xf_end:
             prev = [-1] * n_layers
@@ -332,8 +368,12 @@ def simulate(raw_pts, motif_pts, cue_pts, scene_pts, end: float, cfg: dict, seed
             for v in range(len(cfg["layers"][i])):
                 w = kx if v == cur[i] else (1.0 - kx if v == prev[i] else 0.0)
                 vols[i][v, k] = g * w
+        mfast = mfast and far <= 0.0 and near <= 0.0
         for j, tg in enumerate((far, near)):
-            mx[j] = min(tg, mx[j] + DT / MOTIF_FADE_IN) if mx[j] < tg else max(tg, mx[j] - DT / MOTIF_FADE_OUT)
+            if mx[j] < tg:
+                mx[j] = min(tg, mx[j] + DT / MOTIF_FADE_IN)
+            elif relief_land < 0.0:                      # czeka na takt ulgi: motyw trzyma się, żeby było co rozwiązać
+                mx[j] = max(tg, mx[j] - DT / (RELIEF_CUT if mfast else MOTIF_FADE_OUT))
             mvol[j, k] = fade_gain(mx[j]) * duck
         for i in range(len(SCENE_KEYS)):
             if s_target[i] > 0.5:
@@ -392,6 +432,7 @@ def main() -> None:
     ap.add_argument("--log", default="")
     ap.add_argument("--script", default="", help="surowe T: czas:wartość,czas:wartość,…")
     ap.add_argument("--scene", default="", help="sceny E4: czas:boss1|boss2|boss3|won|retreat|none,…")
+    ap.add_argument("--motif", default="", help="motyw Stalkera ze --script: czas:0|1|2,… (powrót do 0 — ulga)")
     ap.add_argument("--dir", default=MUSIC_DIR, help="katalog z WAV-ami muzyki (domyślnie audio/music)")
     ap.add_argument("--from", dest="t_from", type=float, default=0.0)
     ap.add_argument("--to", dest="t_to", type=float, default=0.0)
@@ -403,13 +444,17 @@ def main() -> None:
     if a.script:
         raw_pts = [(0.0, 0.0)] + [(float(p.split(":")[0]), float(p.split(":")[1])) for p in a.script.split(",")]
         motif_pts, cue_pts, scene_pts, end = [(0.0, 0)], [], [], raw_pts[-1][0] + 25.0
+        if a.motif:
+            motif_pts += [(float(p.split(":")[0]), int(p.split(":")[1])) for p in a.motif.split(",")]
+            end = max(end, motif_pts[-1][0] + 20.0)
+        relief_pts = relief_of(motif_pts, raw_pts)
     else:
-        raw_pts, motif_pts, cue_pts, scene_pts, end = read_log(a.log)
+        raw_pts, motif_pts, cue_pts, scene_pts, relief_pts, end = read_log(a.log)
     if a.scene:
         scene_pts = [(float(p.split(":")[0]), parse_scene(p.split(":")[1])) for p in a.scene.split(",")]
         end = max(end, scene_pts[-1][0] + 20.0)
     t_to = a.t_to if a.t_to > 0 else end
-    vols, mvol, svol, shots, t0, layers = simulate(raw_pts, motif_pts, cue_pts, scene_pts, t_to + 1.0, cfg, a.seed)
+    vols, mvol, svol, shots, t0, layers = simulate(raw_pts, motif_pts, cue_pts, scene_pts, relief_pts, t_to + 1.0, cfg, a.seed)
     x = render(cfg, folder, vols, mvol, svol, shots, t0, a.t_from, t_to)
     pk = np.abs(x).max()
     if pk > 0.97:

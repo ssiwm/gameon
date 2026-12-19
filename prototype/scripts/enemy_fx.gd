@@ -2,7 +2,7 @@ extends RefCounted
 ## Odgłosy, pył i wstrząsy ciężkich wrogów u każdego peera (raport Wolek-AAA 2026-12-18, etap 1 „Czuć masę”): kroki Wołka z fazy kroku modelu 3D
 ## (S1, V3), skutki uderzenia pięściami w grunt (`smash`, L6), poślizg po szarży i trafienie szarżą (L2–L3), para z nozdrzy (V3); etap 3: kontakty
 ## galopu na kostkach (A1, `step` z `hand`) i grzebnięcia stopą w zapowiedzi szarży (A2, `paw`). Stalker: kroki `tread` i `drag`
-## (STALKER_PLAN.md ST2.2), krawędzie `climb` (ST2.5). Czysta kosmetyka:
+## (STALKER_PLAN.md ST2.2), krawędzie `climb` (ST2.5), węszenie `sniff` i przeciskanie pod skałą `squeeze` (ST6.1). Czysta kosmetyka:
 ## symulacji nie dotyka; bez widoku 3D (tryb headless) cząstki nie powstają (`Vfx.burst_fx`), a wstrząs kamery dostaje tylko lokalny gracz.
 
 const Vfx := preload("res://scripts/vfx.gd")
@@ -157,6 +157,25 @@ static func stone(parent: Node, at: Vector2, surf: String, cue: String, k: float
 			Vfx.quake(at, 70.0, 0.4)
 	if cue != "seep":
 		_shake(parent.get_tree() if parent != null else null, at, Vector2(STONE_SHAKE.x * k * (0.35 if cue == "crack" else 1.0), STONE_SHAKE.y))
+
+## Węszenie Stalkera (ST6.1) przy jego pysku `at`: `air` — jeden długi wdech nosem w nasłuchu; bez niego seria trzech krótkich w rytmie głowy,
+## na przystanku w szukaniu (`k` 0) albo nad obwąchiwanym graczem (`k` 1: głośniej, tuż przy uchu).
+static func sniff(at: Vector2, air: bool, k: float) -> void:
+	if air:
+		Audio.play_variant_at("stalker_sniff_air", 2, at, Audio.BUS_STALKER, -6.0, 1.0, 0.04)
+	else:
+		Audio.play_variant_at("stalker_sniff", 3, at, Audio.BUS_STALKER, lerpf(-6.0, -2.0, k), 1.0, 0.02)
+
+## Stalker przeciska się pod skałą (ST6.1): mokre tarcie grzbietu o kamień w punkcie `at` pod stropem, a gdy go widać — pył i okruchy.
+static func squeeze(parent: Node, at: Vector2, surf: String, shown: bool) -> void:
+	Audio.play_variant_at("stalker_squeeze", 3, at, Audio.BUS_STALKER, -7.0, 1.12 if surf == "metal" else 1.0, 0.05)
+	if parent == null or not shown:
+		return
+	var col: Color = DUST.get(surf, DUST["dirt"])
+	Vfx.burst(parent, at + Vector2(0.0, 3.0), col, 6, 2.0, 14.0, Vector2.DOWN, 35.0, 80.0, 0.9, Vector2(1.2, 2.4), false, true,
+		{"fade": true, "explosiveness": 0.2, "box": Vector2(8.0, 1.0)})
+	if surf != "metal":
+		Vfx.chips(parent, at + Vector2(0.0, 2.0), Vector2.DOWN, col.darkened(0.4), 2, "chip", 30.0, Vector2(0.5, 0.9))
 
 ## Cios Stalkera w barykadę (ST2.6) w punkcie uderzenia `at`: `swing` — świst zamachu, `hit` — pazury w drewno albo bark w blachę (`ram`),
 ## drzazgi w jego stronę i wstrząs z odległości. Stuk przegrody, kurz i spadające deski robi breakable.gd.

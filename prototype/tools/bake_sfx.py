@@ -130,6 +130,7 @@ def build_stalker() -> None:
     _stalker_drag()
     _stalker_climb()
     _stalker_walls()
+    _stalker_scent()
     bake_hybrid.stalker()                                   # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
 
 
@@ -242,6 +243,64 @@ def _stalker_walls() -> None:
         x = d.mix([(_norm_std(breath) * d.env_pts(n, [(0, 0), (.16, 1), (.6, .8), (2.1, 0)]), .30),
             (_norm_std(fry) * d.env_pts(n, [(0, 0), (.25, .7), (1.0, .5), (2.1, 0)]), .22)], n)
         finalize("stalker_leave_%d" % (i + 1), d.filt(d.saturate(d.reverb(x, ir("room"), wet=.15), 1.5), "hp", 40.0, order=2), lufs=-18.0, fade_out_ms=300)
+
+
+STALKER_SNIFF_GAP = 0.24                                     # s między wdechami serii (enemy3d.gd SNIFF_PULSE: rytm ruchu głowy)
+
+
+def _stalker_scent() -> None:
+    """Węszenie i przeciskanie pod skałą (ST6.1, enemy_fx.gd `sniff` i `squeeze`) — wersja syntetyczna."""
+    # Seria: trzy wdechy nosem, każdy rośnie i urywa się, ciut jaśniejszy od poprzedniego; szum przez dwa rezonanse nozdrzy z mokrym
+    # trzepotaniem. Po serii cichy wydech.
+    for i in range(3):
+        r = Rng(0xD600 + i * 2957)
+        parts = []
+        for j in range(3):
+            m = ms(196 + 12 * j)
+            dur = m / SR
+            t = np.arange(m) / SR
+            f = d.env_pts(m, [(0, vary(r, 950, .08)), (dur, vary(r, 1750 + 130 * j, .06))])
+            nose = _norm_std(d.sweep(d.colored(m, r, .6), "bp", f, 2.4)) + .5 * _norm_std(d.sweep(d.colored(m, r, .4), "bp", f * 2.3, 3.0))
+            flut = 1.0 - .42 * np.maximum(0.0, np.sin(TAU * np.cumsum(vary(r, 36, .2) * (1.0 + .25 * np.sin(TAU * 4.0 * t))) / SR))
+            env = d.env_pts(m, [(0, 0), (.025, .45), (dur * .72, 1), (dur * .90, .8), (dur, 0)])
+            parts.append((nose * flut * env, .18 + .02 * j, STALKER_SNIFF_GAP * j))
+            parts += [(tick(r, vary(r, 1500, .4), 2.4, 10, .002), .10, STALKER_SNIFF_GAP * j + r.uniform(.05, .16)) for _ in range(3)]
+        m = ms(560)
+        out = _norm_std(d.sweep(d.colored(m, r, 1.0), "bp", d.glide_exp(640, 320, m, .25), 1.5)) * d.env_pts(m, [(0, 0), (.10, 1), (.25, .7), (.56, 0)])
+        parts.append((out, .055, .80))
+        x = d.saturate(d.reverb(d.mix(parts, ms(1400)), ir("close"), wet=.10), 1.5)
+        finalize("stalker_sniff_%d" % (i + 1), d.filt(x, "hp", 90.0, order=2), lufs=-20.0, fade_out_ms=80)
+    # Nasłuch: jeden długi wdech nosem, narasta i urywa się domknięciem krtani — dalej słucha w ciszy.
+    for i in range(2):
+        r = Rng(0xD700 + i * 2459)
+        n = ms(720)
+        t = np.arange(n) / SR
+        f = d.env_pts(n, [(0, 430 - 30 * i), (.40, 1250 + 120 * i), (.62, 1600)])
+        env = d.env_pts(n, [(0, 0), (.10, .35), (.40, 1), (.55, .9), (.62, 0), (.72, 0)])
+        air = _norm_std(d.sweep(d.colored(n, r, .8), "bp", f, 1.5)) * (1.0 - .25 * np.maximum(0.0, np.sin(TAU * (27.0 + 4.0 * i) * t)))
+        nose = _norm_std(d.sweep(d.colored(n, r, .3), "bp", f * 1.9, 7.0))
+        chest = _norm_std(d.sweep(d.colored(n, r, 1.3), "bp", d.env_pts(n, [(0, 150), (.6, 240)]), 2.0))
+        x = d.mix([(air * env, .20), (nose * env, .07), (chest * env, .08), (tick(r, 620, 1.6, 16, .004), .25, .612)], n)
+        finalize("stalker_sniff_air_%d" % (i + 1), d.filt(d.saturate(d.reverb(x, ir("close"), wet=.10), 1.4), "hp", 70.0, order=2), lufs=-21.0, fade_out_ms=40)
+    # Przeciska się pod skałą: grzbiet trze o kamień zrywami (przyczepia się i puszcza kilka–kilkanaście razy na sekundę), skóra skrzypi
+    # pod naporem, odkleja się mokro, a spod niej sypią się okruchy.
+    for i in range(3):
+        r = Rng(0xD800 + i * 3163)
+        n = ms(1250)
+        rate = d.env_pts(n, [(0, 8 + i), (.5, 15 - i), (1.25, 7)]) * np.maximum(.3, 1.0 + .35 * _norm_std(d.lp(d.white(n, r), 3.0)))
+        ph = np.cumsum(rate) / SR
+        slip = d.lp(np.exp(-4.0 * (ph - np.floor(ph))), 400.0)
+        body = d.env_pts(n, [(0, 0), (.10, .8), (.35, 1), (.80, .75), (1.25, 0)])
+        rub = _norm_std(d.sweep(d.colored(n, r, .9), "bp", d.env_pts(n, [(0, 360), (.4, 820 + 90 * i), (1.25, 300)]), 1.5)) * (.35 + .65 * slip)
+        grit = _norm_std(d.sweep(d.colored(n, r, .4), "bp", d.env_pts(n, [(0, 1700), (.4, 2900), (1.25, 1500)]), 1.8)) * slip ** 2
+        skin = vowel(glottal(n, d.env_pts(n, [(0, 62), (.4, 78 + 4 * i), (1.25, 50)]), r, jitter=.09, shimmer=.5, breath=.1), "u", bw=5.0)
+        parts = [(rub * body, .22), (grit * body, .06), (_norm_std(skin) * slip * body, .10)]
+        for j in range(3):
+            m = ms(260)
+            peel = _norm_std(d.sweep(d.colored(m, r, 1.1), "bp", d.glide_exp(vary(r, 980, .15), 230, m, .08), 3.0))
+            parts.append((peel * d.env_pts(m, [(0, 0), (.03, 1), (.11, .5), (.26, 0)]), .16, .12 + .34 * j + .05 * r.bipolar(1.0)))
+        parts += [(tick(r, vary(r, 2600, .4), 2.2, 12, .0025), .16 * (1.0 - .05 * q), .25 + .85 * (q / 10.0) ** 1.2 + .03 * r.bipolar(1.0)) for q in range(10)]
+        finalize("stalker_squeeze_%d" % (i + 1), d.filt(d.saturate(d.mix(parts, n), 1.6), "hp", 45.0, order=2), lufs=-21.0, fade_out_ms=140)
 
 
 STALKER_KNEE = 0.32                                          # s od wejścia w COWER: kolano o ziemię (enemy3d.gd COWER_CUES `land`)

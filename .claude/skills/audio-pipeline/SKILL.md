@@ -65,6 +65,7 @@ Podgląd adaptacyjnej muzyki poza grą (`prototype/`):
 ```bash
 python tools/music_preview.py --script "0:0,8:20,40:45,75:80,115:30,150:0" --out ../build/music_demo.wav
 python tools/music_preview.py --log sesja.jsonl --from 300 --to 480 --out ../build/music_sess.wav
+python tools/music_preview.py --script "0:20,10:45,40:20,60:0" --motif "8:1,16:2,40:0" --out ../build/ulga.wav   # motyw Stalkera i ulga po polowaniu
 ```
 
 ## 5. Weryfikacja w Godocie (po każdym `bake_audio.py`)

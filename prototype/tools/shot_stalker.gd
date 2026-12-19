@@ -8,6 +8,7 @@ extends SceneTree
 ##   menace  — gracz odskakuje przed dwoma ciosami (bieg 0,7 s od startu zapowiedzi): druga groźba jest pełna i odchodzi mimo hałasu 90 (ST3.1)
 ##   search  — hałas 110 px od nieruchomego gracza: dochodzi, 4 s nasłuchuje, obchodzi 2–3 miejsca, w każdym węszy, i odchodzi (ST3.3)
 ##   sniff   — czatuje (Uwaga 40) i idzie na hałas za plecami przykucniętego gracza: obwąchuje go z 24 px i idzie dalej (ST3.4)
+##   lurk    — Uwaga 40, hałas 60 px przed graczem: podchodzi z 440 px czatując i nasłuchuje w źródle
 ##   light   — czatuje (Uwaga 40) 115 px od gracza: same oczy; po 1,5 s gracz zapala latarkę — odsłonięcie, Stalker idzie na światło
 ##   wake    — śpi 45 px od gracza: hałas przy graczu go budzi, ale wychodzi dopiero spoza kadru (ST2.3) i przychodzi; po 10 s Uwaga spada do 10
 ##             i odchodzi w ciemność (ST2.4)
@@ -28,6 +29,8 @@ extends SceneTree
 ## `--key` dokłada lampę przeglądową przy modelu (kształt i materiał w ciemności), `--every=N` zapisuje JPG okna co N klatek (domyślnie 3).
 ## Dziennik `log.txt`: wiersz na każdą klatkę — stan `st`, liczniki kontraktu widoku, prześwit nad głową, prostokąty modelu i gracza
 ## na ekranie (`img=1`: jest kadr `f_NNNN.jpg`). Stykówki: `python tools/stalker_sheet.py`.
+## Z dźwiękiem (ST6.4): `--write-movie KATALOG/film.avi` przed `--path` i `--every=100000` zamiast kadrów; klatka t dziennika to klatka
+## `f0` + t − 1 filmu. Ślepy test sytuacji składa z takich nagrań `python tools/stalker_quiz.py`.
 ## Okno pisze do profilu gracza — uruchamiaj tylko z `override.cfg` QA (skill gameon-qa), np.:
 ##   godot --fixed-fps 60 --resolution 1920x1080 --path prototype --script tools/shot_stalker.gd -- --host --nobot --nohud --mission=z1_m3 --out=C:/tmp/st --case=hunt [--key]
 
@@ -37,9 +40,9 @@ const Lair := preload("res://scripts/stalker_lair.gd")
 const Nav := preload("res://scripts/nav.gd")
 const Guns := preload("res://scripts/weapons.gd")
 const DUR := {"hunt": 660, "dodge": 600, "fire": 480, "light": 600, "wake": 960, "emerge": 330, "withdraw": 330, "climb": 420, "bait": 540, "smash": 720, "ram": 900, "edges": 2100,
-	"lowceil": 600, "grate": 600, "cower": 480, "menace": 900, "search": 1260, "sniff": 420}
+	"lowceil": 600, "grate": 600, "cower": 480, "menace": 900, "search": 1260, "sniff": 420, "lurk": 570}
 const DIST := {"hunt": 280.0, "dodge": 280.0, "fire": 240.0, "light": 115.0, "wake": 45.0, "climb": 150.0, "bait": 280.0, "cower": 240.0, "menace": 280.0,
-	"search": 260.0, "sniff": 110.0}
+	"search": 260.0, "sniff": 110.0, "lurk": 440.0}
 const SHOT_FROM := 92.0                 ## px: `cower` — z tej odległości gracz zaczyna strzelać (dalej śrut PELLET-8 słabnie)…
 const SHOT_EVERY := 48                  ## …co tyle klatek (tempo PELLET-8, 0,8 s), aż Stalker padnie na kolana, najwyżej SHOT_MAX razy
 const SHOT_MAX := 6
@@ -318,7 +321,7 @@ func _setup() -> bool:
 				best = sc
 				_high = q
 		_why = "pomost %s" % _high
-	_log.append("setup case=%s run=%d a=%s b=%s player=%s stalker=%s%s" % [_case, n, _a, _b, _p0, _s0, (" | " + _why) if _why != "" else ""])
+	_log.append("setup case=%s f0=%d run=%d a=%s b=%s player=%s stalker=%s%s" % [_case, _f, n, _a, _b, _p0, _s0, (" | " + _why) if _why != "" else ""])
 	return true
 
 func _place_stalker(pos: Vector2) -> void:
@@ -461,6 +464,12 @@ func _step(t: int) -> void:
 				Input.action_press("crouch")
 			if t == 10:
 				_wake(_p0 + Vector2(-60, 0), 90.0)                  # dalej niż gracz: mija go po drodze
+				_ev.append("wake_lurk")
+			if t == 16:
+				_noise = 40.0
+		"lurk":
+			if t == 10:
+				_wake(_p0 + Vector2(60, 0), 90.0)
 				_ev.append("wake_lurk")
 			if t == 16:
 				_noise = 40.0

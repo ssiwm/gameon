@@ -85,6 +85,9 @@ bez crossfade'u i bez dziury w energii.
 * **Muzyka stemowa**: wszystkie stemy grają równolegle (start pod `AudioServer.lock()`), Uwaga steruje głośnością.
   Wejście kwantyzowane do beatu (1 / ½ / ¼), zejście z hold 2,5–8 s, crossfade liniowy w amplitudzie, ducking na stingery.
 * **Sidechain** w bus layout: Music ← SFX (−20 dB, 2,2:1), Ambience ← Weapons.
+* **Stalker przed muzyką** (`_duck_under_stalker`, od 1.7.907 stopniowane wg priorytetu głosu, `STALKER_DUCK_BY`): −9 dB pod krzykiem,
+  zapowiedzią, ciosem, klękiem i pękającym murem, −6,5 dB pod warkotem, węszeniem, sykiem i „pojawieniem się”, −5 dB pod krokami i resztą.
+  Głosy zza ściany nie przyciszają muzyki.
 * **Ogłuszenie**: LP na Music/Ambience/SFX + szum w uszach po wybuchu blisko słuchawki i mocnym trafieniu.
 * **Voice management**: priorytety, limity na rodzinę, minimalny odstęp, kradzież najsłabszego, brak powtórzeń tego
   samego wariantu, jitter głośności, pomijanie źródeł poza zasięgiem.
@@ -133,6 +136,12 @@ cichnie pod dachem (−13 → −19 dB). Pętle pozycyjne przedmiotów: uzbrojon
 warianty) gra, gdy skupiony ogień rzuca go na kolana: ryk, który 0,32 s później, w chwili uderzenia kolana, urywa się o ok. 10 dB
 przez zaciśnięte zęby. Kolano i pazury o podłoże odzywają się osobno, z modelu i z odgłosem podłoża.
 
+Węszenie i przeciskanie (od 1.7.907, `STALKER_PLAN.md` ST6.1) też wychodzą z modelu (`enemy3d.gd` `_sniff_cues`, `_rub_cue`), więc zgadzają się
+z ruchem przy każdym FPS i grają także spoza kadru. `stalker_sniff` to seria trzech wdechów co 0,24 s, po jednym na podryw głowy
+(`STALKER_SNIFF_GAP` w `bake_sfx.py` = `SNIFF_PULSE.x` w widoku), `stalker_sniff_air` jeden długi wdech w nasłuchu. Szept (`stalker_whisper_loop`)
+przycicha wtedy o 13 dB, a warkot (`stalker_growl`) w nasłuchu i szukaniu milczy (`NO_GROWL` w `stalker.gd`): zagłuszał węszenie i brzmiał jak
+pościg. `stalker_squeeze` gra, gdy idzie schylony pod litą skałą i trze o nią grzbietem: przy wejściu i dalej co 3,4–5,2 s.
+
 Podnoszenie przedmiotów: dźwięk zależy od rodzaju (`level.gd: PICKUP_SOUND`) — amunicja i skrzynia `ammo_pickup`, broń
 `weapon_pickup`, apteczka `medkit_pickup`, złom i skrytka `scrap_pickup`, nieśmiertelnik `tag_pickup`, reszta `item_pickup`.
 
@@ -173,6 +182,7 @@ python3 tools/comfy_gen.py audio "opis" --out ../art_src/audio_gen/x.flac --coun
 python3 tools/bake_audio.py --only alts --alts ../build/audio_alt   # wersje alternatywne przed decyzją (bake_hybrid.build_alts)
 python3 tools/audio_ab.py --alts ../build/audio_alt         # ich odsłuch
 python3 tools/audio_ab.py --ref origin/main                 # to samo dla assetów zmienionych względem gałęzi
+python3 tools/stalker_quiz.py KATALOG --out test.html       # ślepy test „co robi Stalker?” z nagrań gry (STALKER_PLAN.md ST6.4; jak nagrać: opis w pliku)
 ```
 
 Katalog nagrań: `DA87_AUDIO_LIB`, `art_src/audio_lib/` albo `audio_lib/` obok repo (wspólny dla kilku kopii roboczych). Bez nagrań
