@@ -1079,11 +1079,13 @@ func _barricade() -> void:
 	level.reset_breakables()
 	await _frames(0.1)
 
-## Stalker do prób rozbijania w punkcie `at` (własny egzemplarz — ten z mapy jest zdjęty na czas testu).
+## Stalker do prób rozbijania w punkcie `at` (własny egzemplarz — ten z mapy jest zdjęty na czas testu). Budzi się tam, gdzie stoi
+## (`lair_on = false`), a nie w kryjówce poza kadrem (ST2b).
 func _smasher(at: Vector2) -> CharacterBody2D:
 	var s: CharacterBody2D = level.STALKER_SCENE.instantiate()
 	s.name = "TStalker%d" % Time.get_ticks_usec()
 	s.position = at
+	s.lair_on = false
 	level.add_child(s)
 	await _frames(0.1)
 	return s
@@ -2471,11 +2473,7 @@ func _s3_enemies() -> void:
 		return
 	w.set_bands(PackedFloat32Array([0.0, 0.0, 20.0]))
 	_place_player(feet + Vector2(400, -2000))
-	var s: CharacterBody2D = level.STALKER_SCENE.instantiate()
-	s.name = "S3Stalker"
-	s.position = feet + Vector2(-160, 0)
-	level.add_child(s)
-	await _frames(0.1)
+	var s: CharacterBody2D = await _smasher(feet + Vector2(-160, 0))
 	var goal := feet + Vector2(120, 0)
 	s.awake = true
 	s.target_pos = goal

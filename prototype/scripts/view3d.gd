@@ -2021,6 +2021,8 @@ func _sync_enemies(delta: float) -> void:
 			if alive and near and not show and e.visible and info["kind"] == "lupacz" and int(info["sp"]) == EnemyDefs.Mole.SP_UNDER:
 				if e.call("burrow_sink", enemy_dt):
 					continue
+			if alive and near and not show and e.visible and info["kind"] == "stalker" and e.call("ghost_fade", enemy_dt):
+				continue                                                       # rozpływa się w mroku tam, gdzie go widziano (ST2.4)
 			e.visible = false
 			st["off"] = not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker"
 			continue
@@ -2144,6 +2146,13 @@ func feet_surface(feet: Vector2) -> String:
 		return EnemyFx.to_step_surface(String(_level.call("surface_at", feet)))
 	return "dirt"
 
+## Z czego jest ściana z licem w `at` (px), za którym od strony `air` jest powietrze: metal / beton / ziemia.
+func wall_surface(at: Vector2, air: float) -> String:
+	if _level != null and _level.has_method("surface_at_hit"):
+		var s := EnemyFx.to_step_surface(String(_level.call("surface_at_hit", at, Vector2(air, 0.0))))
+		return "dirt" if s == "water" else s
+	return "dirt"
+
 ## Deski pod `feet` (px): pazury na drewnie brzmią inaczej niż na betonie (`EnemyFx.climb`).
 func _wood_at(feet: Vector2) -> bool:
 	return _level != null and _level.has_method("surface_at") and String(_level.call("surface_at", feet)) == "wood"
@@ -2171,6 +2180,9 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 				EnemyFx.drag(at, feet_surface(at), cfg, float(ev["tread"]))
 			"climb":                                                           # krawędź (ST2.5): stopy, pazury i lądowanie w miejscu podpory
 				var at: Vector2 = ev["at"]
+				if ev.has("air"):                                              # lico muru, przez który przechodzi (ST2.3)
+					EnemyFx.stone(parent, at, wall_surface(at, float(ev["air"])), String(ev["cue"]), float(ev["k"]), float(ev["air"]), on_screen)
+					continue
 				EnemyFx.climb(parent, at, feet_surface(at), _wood_at(at), cfg, String(ev["cue"]), float(ev["k"]), dir, on_screen and float(ev["seen"]) > 0.1)
 			"rend":                                                            # cios Stalkera w barykadę (ST2.6)
 				EnemyFx.rend(parent, feet + (ev["at"] as Vector2), String(ev["cue"]), bool(ev["ram"]), dir, on_screen and float(ev["seen"]) > 0.1)

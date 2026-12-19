@@ -4,8 +4,11 @@ extends SceneTree
 ## (`slow`, bit 9 `state_bits`) w kontrakcie widoku — z nich klient rysuje sprężynę, ranę mazi i naparcie pod ogniem.
 ## ST2c: po odwrocie host przeprowadza Stalkera przez krawędzie `MOVES` i zaczyna cios w drzwi. Klient buduje z paczki ten sam `Plan` (te same
 ## kafle, jeden obiekt na krawędź), postęp tylko rośnie od początku do końca, ciało idzie po torze planu, a zamach ma rodzaj i wiek z serwera.
+## ST2b: na koniec Stalker jak na mapie z legowiskiem (`pass_mode` wyłączony u obu) wychodzi ze ściany przy hoście, a potem Uwaga spada i odchodzi.
+## Klient widzi ten sam ruch przez ścianę, przez OUT_WARN s nie widzi ciała ani oczu, a w odejściu alarm milknie, choć Stalker jeszcze nie śpi.
 
 const Climb := preload("res://scripts/stalker_climb.gd")
+const Lair := preload("res://scripts/stalker_lair.gd")
 const Nav := preload("res://scripts/nav.gd")
 const MOVES := [Climb.Move.MANTLE, Climb.Move.THROUGH, Climb.Move.LEAP, Climb.Move.LOWER]
 const EDGE_OFF := 2.0                  ## px: tyle ciało klienta (droga z migawek co 50 ms) może zejść z toru planu
@@ -65,6 +68,7 @@ func _run() -> void:
 			await create_timer(2.0).timeout
 			_check(not noise.hunting() and not noise.lure_taken, "odwrót kończy alarm")
 			await _walk_edges(st, noise, current_scene.level, players)
+			await _come_and_go(st, noise, current_scene.level, host)
 		else:
 			_check(await _until(func(): return noise.level > 70.0), "hałas z serwera")
 			await create_timer(0.25).timeout
@@ -80,6 +84,7 @@ func _run() -> void:
 				"kula i spowolnienie z serwera w kontrakcie widoku klienta (ST1)")
 			_check(await _until(func(): return st.pass_state == st.Pass.LEAVE and not noise.lure_taken and hud._noise_state.text != "HUNTED"), "odwrót bez alarmu")
 			await _watch_edges(st, current_scene.level)
+			await _watch_wall(st, noise, hud)
 	print("[HUNT-NET] ==== %s ====" % ("FAIL" if _failed else "PASS"))
 	root.get_node("Audio").quit_game(1 if _failed else 0)
 
@@ -106,7 +111,71 @@ func _walk_edges(st: Node2D, noise: Node, level: Node, players: Node) -> void:
 	st.smash_move = st.Smash.RAM
 	st.smash_age = SWING_AGE
 	st.smash_seq += 1
+	await create_timer(1.5).timeout
+
+## Host (ST2b): ściana z podłogą dla gracza 96–176 px od niej, gracz hosta staje przy niej, Stalker z niej wychodzi. Potem cisza: odejście i sen.
+func _come_and_go(st: Node2D, noise: Node, level: Node, host: Node2D) -> void:
+	var nav: Nav = level.nav
+	var s := Lair.scene(level, [], Vector2.ZERO)
+	var foot := Vector2.INF
+	var side := 0
+	for id in nav.get_point_ids():
+		var at := nav.get_point_position(id)
+		var w := Lair.wall_side(s, at)
+		if w == 0 or not Lair.wall_room(s, id, w):
+			continue
+		for px: float in [160.0, 128.0, 96.0, 176.0]:
+			var p := at - Vector2(px * float(w), 0.0)
+			var q := nav.get_point_position(nav.get_closest_point(p))
+			if foot == Vector2.INF and q.distance_to(p) < 1.0 and not nav.find_path(at, q).is_empty():
+				foot = at
+				side = w
+				host.set_physics_process(false)
+				host.global_position = q
+	_check(foot != Vector2.INF, "host: ściana na mapie (%s)" % foot)
+	if foot == Vector2.INF:
+		return
+	st.pass_mode = false
+	st.awake = false
+	st.global_position = foot
+	noise.level = 0.0
+	await create_timer(0.6).timeout
+	st.awake = true
+	st.target_pos = host.global_position
+	st._hesitate = 0.0
+	st._stone(Climb.WALL_OUT, foot, side)
+	_check(await _until(func() -> bool:
+			noise.level = 92.0
+			return st._edge == null), "host: wyszedł ze ściany")
+	noise.level = 20.0
+	var went := await _until(func() -> bool: return st.leaving)
+	_check(went and not noise.hunting(), "host: cisza, odchodzi bez alarmu")
+	_check(await _until(func() -> bool: return not st.awake), "host: zasnął")
 	await create_timer(1.5).timeout                           # klient kończy swoje sprawdzenia, zanim host zamknie sesję
+
+## Klient (ST2b): wyjście ze ściany, potem odejście.
+func _watch_wall(st: Node2D, noise: Node, hud: Node) -> void:
+	st.pass_mode = false
+	var r := {"u0": -1.0, "u1": -1.0, "back": 0, "early": 0, "warn": 0, "state": false}
+	var done := await _until(func() -> bool:
+		var vi: Dictionary = st.view_info()
+		var e: Climb.Plan = vi["edge"]
+		if e == null or e.kind != Climb.WALL_OUT:
+			return float(r["u1"]) >= 0.9
+		var u := float(vi["edge_u"])
+		if float(r["u0"]) < 0.0:
+			r["u0"] = u
+		r["back"] = int(r["back"]) + int(u < float(r["u1"]) - 0.0001)
+		r["u1"] = u
+		r["state"] = bool(r["state"]) or st.st == st.St.EMERGE
+		if e.time(u) < Climb.OUT_WARN - 0.02:
+			r["warn"] = int(r["warn"]) + 1
+			r["early"] = int(r["early"]) + int(float(vi["eye_a"]) > 0.0 or (float(st._reveal()) > 0.0 and st.global_position.distance_to(st._local_player_pos()) > 160.0))
+		return false)
+	_check(done and bool(r["state"]) and float(r["u0"]) <= 0.15 and int(r["back"]) == 0 and int(r["warn"]) > 10 and int(r["early"]) == 0,
+		"wyjście ze ściany z paczek: postęp %.2f → %.2f, cofnięć %d, w zapowiedzi %d klatek, coś widać w %d" % [float(r["u0"]), float(r["u1"]), int(r["back"]), int(r["warn"]), int(r["early"])])
+	_check(await _until(func() -> bool: return st.leaving and st.awake and not noise.hunting() and hud._noise_state.text != "HUNTED"), "odejście bez alarmu, choć jeszcze nie śpi (bit 16)")
+	_check(await _until(func() -> bool: return not st.awake and not st.visible), "zasnął")
 
 ## Pierwsza krawędź rodzaju `move`, której droga prowadzi prosto nią, co najmniej 260 px od graczy (w zasięgu zacząłby cios).
 func _edge_far(level: Node, move: int, players: Node) -> Climb.Plan:

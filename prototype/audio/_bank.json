@@ -1199,6 +1199,14 @@
   "sfx/stalker/stalker_drag_2",
   0
  ],
+ "stalker_emerge_1": [
+  "sfx/stalker/stalker_emerge_1",
+  0
+ ],
+ "stalker_emerge_2": [
+  "sfx/stalker/stalker_emerge_2",
+  0
+ ],
  "stalker_growl_1": [
   "sfx/stalker/stalker_growl_1",
   0
@@ -1235,6 +1243,14 @@
   "sfx/stalker/stalker_land_2",
   0
  ],
+ "stalker_leave_1": [
+  "sfx/stalker/stalker_leave_1",
+  0
+ ],
+ "stalker_leave_2": [
+  "sfx/stalker/stalker_leave_2",
+  0
+ ],
  "stalker_lit_1": [
   "sfx/stalker/stalker_lit_1",
   0
@@ -1249,6 +1265,14 @@
  ],
  "stalker_shriek_2": [
   "sfx/stalker/stalker_shriek_2",
+  0
+ ],
+ "stalker_sink_1": [
+  "sfx/stalker/stalker_sink_1",
+  0
+ ],
+ "stalker_sink_2": [
+  "sfx/stalker/stalker_sink_2",
   0
  ],
  "stalker_step_1": [

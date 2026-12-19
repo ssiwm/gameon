@@ -129,6 +129,7 @@ def build_stalker() -> None:
     _stalker_events()
     _stalker_drag()
     _stalker_climb()
+    _stalker_walls()
     bake_hybrid.stalker()                                   # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
 
 
@@ -177,6 +178,70 @@ def _stalker_climb() -> None:
         crumbs = [(tick(r, vary(r, 3100, .35), 2.0, 10, .002), .22 * (1.0 - .12 * j), .12 + .055 * j + .02 * r.bipolar(1.0)) for j in range(6)]
         x = d.saturate(d.mix([(body, .7), (wet, 1.3, .02), (dust, .16)] + feet + crumbs, n), 1.8)
         finalize("stalker_land_%d" % (i + 1), d.filt(x, "hp", 28.0, order=2), lufs=-16.0, fade_out_ms=80)
+
+
+# Chwile trzasków i wyłomów wyjścia z muru [s]: zdarzenia `crack` i `breach` tabeli OUT w stalker_climb.gd (obraz i dźwięk z tego samego zegara).
+STALKER_CRACKS = (0.06, 0.42, 0.74)
+STALKER_BREACHES = (1.04, 1.14, 1.35)
+# Wejście w mur liczy się od chwili, gdy głowa dotyka ściany (zdarzenie `sink`): mur zamyka się za barkami i za stopami.
+STALKER_SEEPS = (0.36, 0.74)
+
+
+def _stalker_walls() -> None:
+    """Wyjście z muru, wejście w mur i odejście (ST2.3–ST2.4; enemy_fx.gd `stone`, stalker.gd): wersja syntetyczna."""
+    # Wyjście: mur napiera i pęka w głębi (trzy trzaski, każdy bliżej i jaśniej), dwie dłonie i głowa z barkami przebijają lico, potem gruz
+    # i mokre odklejanie ciała. Bez głosu: krzyk gra osobno, gdy wychodzi głowa.
+    for i in range(2):
+        r = Rng(0xD300 + i * 3571)
+        n = ms(2500)
+        t = np.arange(n) / SR
+        parts = []
+        strain = d.sweep(d.colored(n, r, 1.1), "bp", d.env_pts(n, [(0, 150), (1.0, 430 + 40 * i), (1.4, 260), (2.5, 160)]), 1.8)
+        slip = 0.55 + 0.45 * np.sin(TAU * np.cumsum(d.env_pts(n, [(0, 11), (1.0, 23), (2.5, 9)])) / SR + 2.0 * np.sin(TAU * 3.1 * t))
+        parts.append((strain * slip * d.env_pts(n, [(0, 0), (.04, .3), (.95, 1), (1.36, .8), (2.0, .2), (2.5, 0)]), 2.2))
+        for j, t0 in enumerate(STALKER_CRACKS):
+            f = vary(r, 900 + 420 * j, .1)
+            snap = d.mix([(tick(r, f, 1.5, 30, .007), 1.0), (tick(r, f * 2.1, 1.8, 22, .004), .7)]
+                + [(tick(r, vary(r, f * 1.6, .35), 2.2, 12, .002), .5 - .07 * q, .018 + .022 * q + .006 * r.bipolar(1.0)) for q in range(5)], ms(190))
+            parts += [(d.lp(snap, 1500.0 + 1300.0 * j), 1.5 + .8 * j, t0), (thump(.20, vary(r, 132, .08), 52, .025, .05), .16 + .07 * j, t0)]
+        for j, t0 in enumerate(STALKER_BREACHES):
+            big = 1.0 if j == 2 else .62
+            m = ms(320)
+            rock = d.sweep(d.colored(m, r, .7), "bp", d.glide_exp(vary(r, 2500, .12), 380, m, .06), 1.0) * d.env_perc(m, .0015, .075)
+            parts += [(rock, 6.5 * big, t0), (thump(.30, 104 - 8 * j, 40, .04, .08), .62 * big, t0)]
+            parts += [(tick(r, vary(r, 2300, .35), 1.8, 12, .0025), 1.1 * big, t0 + .012 + .02 * q) for q in range(4)]
+        for j, (t0, f) in enumerate(((1.10, 1150.0), (1.42, 900.0), (1.80, 700.0))):
+            m = ms(340)
+            parts.append((d.sweep(d.colored(m, r, 1.1), "bp", d.glide_exp(f, 230, m, .11), 2.8) * d.env_pts(m, [(0, 0), (.03, 1), (.12, .5), (.34, 0)]), 1.0 - .2 * j, t0))
+        for q in range(22):                                                # gruz: coraz rzadszy i cichszy
+            t0 = 1.18 + 1.2 * (q / 22.0) ** 1.4 + .02 * r.bipolar(1.0)
+            parts.append((tick(r, vary(r, 2500, .45), 2.0, 12, .0025), .7 * (1.0 - .036 * q), t0))
+        parts.append((d.filt(d.white(n, r), "bp", 2300.0, .7) * d.env_pts(n, [(0, 0), (1.04, 0), (1.10, .6), (1.36, 1), (2.4, 0)]), .10))
+        x = d.saturate(d.mix(parts, n), 1.7)
+        finalize("stalker_emerge_%d" % (i + 1), d.filt(x, "hp", 30.0, order=2), lufs=-15.0, fade_out_ms=180)
+    # Wejście w mur: ciało wciskane w kamień — zgrzyt, który opada i cichnie, mokre zassanie i dwa głuche domknięcia.
+    for i in range(2):
+        r = Rng(0xD400 + i * 2909)
+        n = ms(960)
+        t = np.arange(n) / SR
+        grind = d.sweep(d.colored(n, r, .9), "bp", d.glide_exp(vary(r, 1250, .08), 190, n, .30), 1.4)
+        grind = grind * (0.6 + 0.4 * np.sin(TAU * np.cumsum(d.env_pts(n, [(0, 27), (.96, 10)])) / SR)) * d.env_pts(n, [(0, 0), (.04, 1), (.4, .75), (.96, 0)])
+        suck = d.sweep(d.colored(n, r, 1.1), "bp", d.env_pts(n, [(0, 300), (.16, 1050), (.45, 260), (.96, 180)]), 2.8) * d.env_pts(n, [(0, 0), (.14, 1), (.4, .3), (.96, 0)])
+        parts = [(grind, 2.0), (suck, 2.0, .02)]
+        for j, t0 in enumerate(STALKER_SEEPS):
+            parts += [(thump(.20, 96 - 12 * j, 42, .03, .06), .30 - .08 * j, t0), (tick(r, vary(r, 640, .15), 1.4, 26, .007), .9 - .2 * j, t0)]
+        x = d.saturate(d.mix(parts, n), 1.5)
+        finalize("stalker_sink_%d" % (i + 1), d.filt(x, "hp", 34.0, order=2), lufs=-19.0, fade_out_ms=120)
+    # Odejście: długi, niski wydech — szum przez opadające formanty i gasnący charkot krtani. Znak, że polowanie się kończy.
+    for i in range(2):
+        r = Rng(0xD500 + i * 2683)
+        n = ms(2100)
+        air = d.colored(n, r, .9)
+        breath = (d.sweep(air, "bp", d.glide_exp(780 - 70 * i, 260, n, .9), 2.4) + .55 * d.sweep(air, "bp", d.glide_exp(1900 - 120 * i, 820, n, .8), 3.0))
+        fry = vowel(glottal(n, d.env_pts(n, [(0, 52 - 4 * i), (2.1, 30)]), r, jitter=.07, shimmer=.5, breath=.2), "gutt", bw=6.0)
+        x = d.mix([(_norm_std(breath) * d.env_pts(n, [(0, 0), (.16, 1), (.6, .8), (2.1, 0)]), .30),
+            (_norm_std(fry) * d.env_pts(n, [(0, 0), (.25, .7), (1.0, .5), (2.1, 0)]), .22)], n)
+        finalize("stalker_leave_%d" % (i + 1), d.filt(d.saturate(d.reverb(x, ir("room"), wet=.15), 1.5), "hp", 40.0, order=2), lufs=-18.0, fade_out_ms=300)
 
 
 def _stalker_events() -> None:

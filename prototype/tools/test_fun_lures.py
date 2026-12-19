@@ -43,6 +43,13 @@ class StalkerArc(unittest.TestCase):
         self.assertEqual([len(e["swings"]) for e in eps], [5, 1])           # zamach w bota się nie liczy
         self.assertAlmostEqual(awake_minutes(self.ATTEMPT), 2.0)
 
+    def test_withdraw(self):
+        # od 1.7.901: odejście kończy czuwanie (nie sen), a hałas w odejściu zaczyna następne
+        a = {"end": {"t": 100.0}, "events": [st(10.0, "awake"), st(10.0, "emerge", how="spot", near=512), st(20.0, "swing_miss"), st(40.0, "withdraw", why="sleep"),
+                                             st(44.0, "return"), st(50.0, "swing_hit"), st(64.0, "withdraw", why="sleep"), st(70.0, "asleep", how="wall")]}
+        self.assertEqual([(e["t0"], round(e["dur"]), len(e["swings"])) for e in stalker_episodes(a)], [(10.0, 30, 1), (44.0, 20, 1)])
+        self.assertAlmostEqual(awake_minutes(a), 50.0 / 60.0)
+
     def test_encounters(self):
         self.assertEqual(encounters([12.0, 15.0, 18.0, 21.0, 51.0, 130.0]), [[12.0, 15.0, 18.0, 21.0], [51.0], [130.0]])
         self.assertEqual(encounters([0.0, 19.9, 39.8]), [[0.0, 19.9, 39.8]])

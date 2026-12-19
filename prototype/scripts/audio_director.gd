@@ -123,6 +123,8 @@ const VOICE := {
 	"stalker_hit": [60, 3, 160], "stalker_drag": [45, 2, 200],
 	# krawędzie (ST2.5): dłoń za dłonią co ok. 60 ms to dwa głosy; lądowanie ważniejsze od kroków, bo zdradza, gdzie jest
 	"stalker_climb": [74, 3, 30], "stalker_land": [82, 2, 100],
+	# mur (ST2.3–ST2.4): pękanie to ostrzeżenie przed wyjściem — ważne jak krzyk; wnikanie i odejście mówią, że polowanie się skończyło
+	"stalker_emerge": [94, 1, 0], "stalker_sink": [72, 1, 0], "stalker_leave": [70, 1, 0],
 	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "rzeznik_roar": [70, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# odgłosy snu (IDLE_PLAN.md I3): tło, pierwsze do kradzieży; najwyżej 2 z rodziny i odstęp, żeby śpiąca wataha nie chrapała chórem

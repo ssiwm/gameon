@@ -63,7 +63,7 @@ python3 prototype/tools/test_enemy_motion_proxy.py
 godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --motion-server
 godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --motion-client --motion-port=19074
 godot --headless --path prototype -- --host --enemytest --autoquit=150
-godot --headless --path prototype -- --host --stalkertest --autoquit=150
+godot --headless --path prototype -- --host --stalkertest --autoquit=200
 godot --path prototype -s tools/shot_enemy_motion.gd -- --dir=/tmp/enemy-film
 godot --path prototype -s tools/bench_enemy_motion.gd -- --count=36 --out=/tmp/enemy-bench.json
 godot --path prototype -s tools/shot_enemies.gd -- --mission=z1_m2 --dir=/tmp/enemy-map --reveal
