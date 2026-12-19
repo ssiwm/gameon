@@ -1,7 +1,7 @@
 # STALKER_PLAN — Stalker na poziomie gier AAA
 
 **Stan (2026-12-19): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897), ST2a (1.7.898), ST2c (1.7.899), ST2b (1.7.901),
-ST3 (1.7.903), ST4 (1.7.904); ST5–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
+ST3 (1.7.903), ST4 (1.7.904), ST5 (1.7.905); ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
 na `main` 1.7.895 (`36ec18ba`). Materiał:
 - film studyjny;
 - 11 nagrań z kamery gry na z1_m3;
@@ -356,6 +356,19 @@ Koszt: średni (2–3 dni). Balans: prawie bez zmian (pod skałą strefa trafie�
 **Odbiór:** plansze `light` i `hunt_key` przed i po; mediana szorstkości skóry 0,25–0,4.
 
 Koszt: średni (2–3 dni). Balans: bez zmian.
+
+**Zrobione w 1.7.905 (ST5):**
+- **Skóra** z generatora `tools/enemy_skin.py`, którego woła `bake_enemy_ao.py` zaraz po wypieku AO. Chropowatość 0,24 + 0,3 × (1 − AO) z drobnym
+  szumem; plan mówił 0,22, ale wtedy wypukłości wychodziły poniżej odbiorowych 0,25. Mediana 0,27 na połowie obrazu (było 0,49–0,66 na całym ciele).
+  Maska wody siedzi w kanale B ORM (metalu modele nie mają), a shader dokłada drugi, gładszy odblask, przerywany strużkami. Siła 1,3: przy 2–2,5
+  wyglądał jak chrom.
+- **Włosy i łachmany:** szorstkość 0,35 i 0,8, bez wody. Kremowa przepaska była w mroku najjaśniejszą częścią ciała (95. percentyl luminancji 0,19,
+  teraz 0,02), siwe końce pasm podobnie (0,12 → 0,02). Jasna plama na czubku głowy to odblask wypalony w teksturze przez Meshy; zdjęty.
+- **Krople, ślina i ślady** (`stalker_wet.gd`): kapie z pasm i pazurów, w zapowiedzi z pyska ciągną się 1–3 nitki śliny, a stopy zostawiają mokre
+  odciski i smugi schnące w 20 s. Tylko obraz z pozy modelu, u każdego peera osobno. Ślad niewidocznego Stalkera pojawia się 1,8 s później, czyli kilka
+  metrów za nim: mówi „był tu”, nie „jest tu”. Koszt 0,02 ms na klatkę; „Ogranicz efekty” wyłącza całość.
+- **Błędy wag z ST3**, które wyszły na zbliżeniach: węzeł przepaski na biodrze był przypięty do głowy, kosmyk pod brodą rysował w zamachu kreskę do
+  klatki, a kawałki włosów wisiały na ramionach i łydkach. Poprawia je `rig_secondary.py`, pilnuje `test_enemy_springs.gd`.
 
 ### ST6 · Dźwięk i miks całości (S1–S3)
 

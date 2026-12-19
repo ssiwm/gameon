@@ -333,6 +333,11 @@ pochylić się. Rozmiar modeli bez zmian. Tylko obraz: zasięg i linia ciosu bez
   a gdy cel jest za jego plecami — odwraca głowę przez bark. Z bliska patrzy na gracza spod czoła. Po samym kierunku oczu widać, czy to za tobą idzie.
 - **Skrada się inaczej, niż goni (od 1.7.904, ST4):** w czatowaniu, szukaniu i odejściu idzie nisko, długim i rzadkim krokiem, z rękami zwieszonymi
   przed ciałem. W polowaniu prostuje się i stawia kroki szybko i twardo. Prędkości bez zmian.
+- **Jest mokry (od 1.7.905, `STALKER_PLAN.md` ST5):** w snopie latarki blik biegnie po żebrach, kręgosłupie i barkach, a włosy i łachmany zostają
+  matowe. W ciemności widać tylko oczy; jasna przepaska już go nie zdradza. W świetle kapie z końców włosów i pazurów, a gdy zapowiada cios,
+  z pyska ciągnie mu się ślina.
+- **Zostawia trop (od 1.7.905, ST5):** mokre odciski bosych stóp i smugi ciągniętej prawej nogi schną w 20 s. Gdy go nie widać, ślad pojawia się
+  dopiero kilka metrów za nim, więc mówi „był tu i poszedł tam”, a nie „jest tutaj”. Na wodzie, oleju i błocie śladów nie ma.
 - **Mechanika tropu:** idzie do ostatniego głośnego punktu. Udane przesterowanie (§8.4) przyciąga go do miejsca aktywacji przez maksymalnie 15 s (`NoiseMgr.LURE_LOCK`). W tym czasie ignoruje nowy hałas. Wykrycie światła przerywa działanie wabika, a kolejny udany wabik przenosi źródło dźwięku. Po upływie czasu nasłuchuje przy wabiku, potem szuka wokół niego jak po każdym innym hałasie.
 - **Światło go przyciąga** (latarka na wrogu = śmierć). Ciemność i kucanie = szansa ucieczki. Od 1.7.487 widzi też gracza stojącego w świetle zapalonej lampy misji (znacznik `I`, do 8 m od żarówki, z 12 m, bez ściany) — lampę można zestrzelić: gaśnie, sypie szkłem, hałas mały.
 - Można go „uspokoić": obniżyć Uwagę poniżej progu przez 60 s (żadnych strzałów, wabik gdzieś daleko).

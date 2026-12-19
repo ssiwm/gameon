@@ -35,7 +35,8 @@ Rodzaje łańcuchów:
   (`roots`) albo od pasa (`belt`), wygrywa mniejszy objazd. Łańcuch z polem `loose` bierze swoją część: `back` włosy za osią szyi, `front` pasma
   od skroni na klatkę, `cloth` tkaninę (także strzępy poniżej `min_z`). Skóra pleców wychodzi z pasm, a wszystkie cienkie części tracą wagi rąk
   (tkanina także szyi, głowy i tułowia): w klęku i w zamachu pasma przy barkach szły za uniesioną ręką, a koniec płata stawał na sztorc
-  za biodrami. Meshy skleił włosy z plecami i przepaską w jedną powłokę, więc poniżej karku (`cut`) siatka jest rozcięta wzdłuż granicy
+  za biodrami. Skupisko grubszych miejsc otoczone pasmem (`loose_parts`, dziury) idzie za nim, a cienki węzeł przepaski z przodu (`knot`) zostaje
+  przy biodrach. Meshy skleił włosy z plecami i przepaską w jedną powłokę, więc poniżej karku (`cut`) siatka jest rozcięta wzdłuż granicy
   (`cut_loose`) — inaczej między głową a biodrami ciągnęła się płachta trójkątów. `head`: czaszka i włosy idą sztywno z głową — auto-wagi dały
   czubkowi głowy 70% kości głowy, a resztę szyi, tułowiowi i barkom, więc przy ruchu ręki spod włosów wychodziła wewnętrzna warstwa czaszki,
   a oczy z kodu (w całości na kości głowy) wysuwały się z oczodołów.
@@ -100,11 +101,12 @@ CHAINS = {
                      [(-0.10, 0.0, 1.62), (-0.142, 0.0, 1.37), (-0.165, 0.0, 1.11), (-0.18, 0.0, 0.86), (-0.19, 0.0, 0.60)],
                      [(-0.10, -0.065, 1.62), (-0.142, -0.07, 1.37), (-0.165, -0.06, 1.11), (-0.18, -0.045, 0.86), (-0.19, -0.03, 0.60)]],
          "mask": {"z": (0.25, 1.66), "abs_y": (0.0, 0.23), "arm_r": 0.04}, "loose": "back"},
-        # pasma od skroni na klatkę, prawe i lewe (środki z siatki): w ukłonie głowy i w klęku wiszą z głowy zamiast ciągnąć się do barków
+        # pasma od skroni na klatkę, prawe i lewe (środki z siatki): w ukłonie głowy i w klęku wiszą z głowy zamiast ciągnąć się do barków.
+        # `chin`: kosmyk pod brodą (|y| ok. 0,05) bez tego zostawał w połowie na głowie — w zamachu rozciągał się w poziomą kreskę (ST5)
         {"kind": "strands", "name": "lock", "parent": "mixamorig:Head", "ramp": (0.0, 0.14), "share": 1.0, "smooth": 3, "strip_arms": True,
          "strands": [[(0.03, -0.08, 1.60), (0.06, -0.082, 1.43), (0.08, -0.108, 1.25)],
                      [(0.02, 0.078, 1.60), (0.07, 0.073, 1.43), (0.088, 0.078, 1.27)]],
-         "mask": {"z": (1.13, 1.62), "abs_y": (0.052, 0.17), "arm_r": 0.04}, "loose": "front"},
+         "mask": {"z": (1.13, 1.62), "abs_y": (0.052, 0.17), "chin": (1.44, 1.50), "arm_r": 0.04}, "loose": "front"},
         # przepaska: pierścień 6 łańcuchów z bioder jak dół szaty Kapłana; uda Stalkera są cienkie (promień ok. 0,045 m), a pod przepaską
         # (strzępy do z ≈ 0,58) `min_z` zostawia łydki przy nogach
         {"kind": "skirt", "name": "cloth", "parent": "mixamorig:Hips", "count": 6, "levels": (1.0, 0.84, 0.68), "top": 1.02, "full": 0.88,
@@ -146,10 +148,10 @@ CHAINS = {
 ## z którego liczy się droga włosów, `belt` — brzeg tkaniny przy pasie, `front` — x, między którymi włosy z tyłu przechodzą w pasma z przodu,
 ## `bright` — jaśniejsze teksele to tkanina (V 0,37–0,49, włosy i skóra < 0,3); rozstrzyga tylko tam, gdzie pasmo jest sklejone z tkaniną,
 ## `cut` — poniżej tej wysokości (na karku, gdzie indziej) siatka jest rozcięta między włosami a resztą; wyżej włosy wyrastają z głowy; kark to
-## |y| ≤ `nape` za osią szyi — dalej w bok jest już bark,
+## |y| ≤ `nape` za osią szyi — dalej w bok jest już bark, `knot` — z przodu poniżej tej wysokości cienki jest tylko węzeł przepaski, nie pasma,
 ## `head` — przejście szyi w czaszkę: (od, do) wysokości liczonej po skosie od karku do brody (z + `tilt` · x)
 LOOSE = {
-    "stalker": {"thin": 0.018, "roots": (1.15, 1.35), "belt": (0.93, 1.07), "front": (-0.055, -0.02), "abs_y": 0.23, "bright": 0.3, "cut": (1.40, 1.52), "nape": 0.10,
+    "stalker": {"thin": 0.018, "roots": (1.15, 1.35), "belt": (0.93, 1.07), "front": (-0.055, -0.02), "abs_y": 0.23, "bright": 0.3, "cut": (1.40, 1.52), "nape": 0.10, "knot": 1.13,
                 "head": {"from": 1.50, "to": 1.57, "tilt": 0.35}},
 }
 
@@ -253,7 +255,8 @@ def vertex_rgb(body):
 
 def strand_mask(spec, pts, body, arm):
     """Maska wierzchołków pasma (0/1): obrys `back` (x poniżej granicy pleców w rzucie z boku), pasy `x`, `z`, `abs_y`, kolor `v_max`
-    (jasność), `s_max` (nasycenie), `arm_r` (skóra rąk — bliżej kości ramion, przedramion i dłoni)."""
+    (jasność), `s_max` (nasycenie), `arm_r` (skóra rąk — bliżej kości ramion, przedramion i dłoni). `chin` (z od, do): niżej nie ma już twarzy,
+    więc dolna granica |y| schodzi do zera."""
     m = np.ones(len(pts), dtype=bool)
     if "back" in spec:
         m &= pts[:, 0] < np.interp(pts[:, 2], spec["back"][0], spec["back"][1])
@@ -261,7 +264,8 @@ def strand_mask(spec, pts, body, arm):
         if key in spec:
             m &= (pts[:, col] >= spec[key][0]) & (pts[:, col] <= spec[key][1])
     if "abs_y" in spec:
-        m &= (np.abs(pts[:, 1]) >= spec["abs_y"][0]) & (np.abs(pts[:, 1]) <= spec["abs_y"][1])
+        near = spec["abs_y"][0] * (np.interp(pts[:, 2], spec["chin"], (0.0, 1.0)) if "chin" in spec else 1.0)
+        m &= (np.abs(pts[:, 1]) >= near) & (np.abs(pts[:, 1]) <= spec["abs_y"][1])
     if "v_max" in spec or "s_max" in spec:
         rgb = vertex_rgb(body)
         v = rgb.max(axis=1)
@@ -350,7 +354,7 @@ def loose_parts(spec, pts, body, pid, arm):
     """Luźne części ciała (STALKER_PLAN.md ST3): (włosy 0..1, luźny 0/1) na wierzchołek. Cienkie miejsca (po dwóch przebiegach średniej
     sąsiadów, bez pojedynczych trafień w bok pasma) dzieli objazd: o ile droga po cienkiej siatce od włosów na plecach i od pasa jest dłuższa
     od spadku w pionie. Pasmo sklejone z tkaniną przechodzi płynnie (±2 cm objazdu). Odłamki bez połączenia biorą udział z najbliższego
-    osiągniętego miejsca (do 30 cm — końce pasm wiszą w kawałkach)."""
+    osiągniętego miejsca (do 40 cm — końce pasm wiszą w kawałkach)."""
     me = body.data
     at, graph = place_graph(pts, me, pid)
     bright = np.bincount(pid, weights=vertex_rgb(body).max(axis=1)) / np.bincount(pid) > spec["bright"]
@@ -386,17 +390,40 @@ def loose_parts(spec, pts, body, pid, arm):
     hair = np.zeros(len(graph))
     a, b = np.where(np.isfinite(by_hair), by_hair, 9.0), np.where(np.isfinite(by_belt), by_belt, 9.0)
     hair[known] = smoothstep(-0.02, 0.02, (b - a + np.where(bright, -0.04, 0.02))[known])
-    hair[loose & (z > spec["belt"][1])] = 1.0                           # nad pasem luźne są tylko włosy
+    hair[loose & (z > spec["belt"][1]) & ((z > spec["knot"]) | (at[:, 0] < spec["front"][0]))] = 1.0      # nad pasem luźne są tylko włosy…
+    # …poza węzłem przepaski na biodrze: cienki, ale z przodu i niżej, niż sięgają pasma. Bez tego wyjątku odjeżdżał od bioder za głową.
     lost = np.nonzero(loose & ~known & (z <= spec["belt"][1]))[0]
     ref = np.nonzero(known)[0]
     for i in lost:
         d = np.linalg.norm(at[ref] - at[i], axis=1)
         k = int(np.argmin(d))
-        if d[k] < 0.3:
+        if d[k] < 0.4:
             hair[i] = hair[ref[k]]
         else:
             loose[i] = False
-    print("LOOSE miejsca: %d luźnych z %d, włosy %d, odłamki %d" % (int(loose.sum()), len(graph), int((hair > 0.5).sum()), len(lost)))
+    # dziury: skupisko do 40 miejsc, które wyszły za grube (zagięte pasmo), otoczone luźnymi — idzie za nimi. Zostawione na wagach ciała
+    # wystawało z włosów kolcem, gdy Stalker się schylał.
+    ok = far & (np.abs(at[:, 1]) <= spec["abs_y"])
+    seen = loose.copy()
+    holes = 0
+    for s in np.nonzero(~loose)[0]:
+        if seen[s]:
+            continue
+        seen[s] = True
+        stack, group, rim = [int(s)], [], set()
+        while stack:
+            i = stack.pop()
+            group.append(i)
+            for j, _d in graph[i]:
+                if loose[j]:
+                    rim.add(j)
+                elif not seen[j]:
+                    seen[j] = True
+                    stack.append(j)
+        if len(group) <= 40 and rim and ok[group].all():
+            loose[group], hair[group] = True, float(np.mean([hair[j] for j in rim]) > 0.5)
+            holes += len(group)
+    print("LOOSE miejsca: %d luźnych z %d, włosy %d, odłamki %d, w dziurach %d" % (int(loose.sum()), len(graph), int((hair > 0.5).sum()), len(lost), holes))
     return hair[pid], loose[pid]
 
 

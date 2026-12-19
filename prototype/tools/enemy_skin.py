@@ -1,0 +1,215 @@
+"""Materiał skóry wroga policzony z siatki, wag i tekstur źródłowych (STALKER_PLAN.md ST5.1–ST5.2): mokra skóra, włosy i łachmany Stalkera.
+
+Nie uruchamia się sam: woła go `bake_enemy_ao.py` zaraz po wypieku AO, dla rodzajów z `RECIPES`. Wynik trafia do tych samych obrazów GLB:
+- ORM.G — chropowatość: skóra 0,24 + 0,3 × (1 − AO) z drobnym szumem (gładko na wypukłościach, szorstko we wnękach), włosy, tkanina;
+- ORM.B — maska mokrej warstwy (shader `WET_*` w `enemy3d.gd`). Metaliczności modele nie mają, więc ten kanał był wolny;
+- albedo — jasna tkanina, siwe końce pasm i wypalony odblask na czole sprowadzone do koloru skóry.
+
+Albedo i chropowatość źródłowa zawsze z `art_src/enemies_f4/<rodzaj>_base.glb`, nie z modelu gry: drugi przebieg daje to samo co pierwszy.
+
+Skąd wiadomo, co jest czym: wagi kości łańcuchów (`hair_*`, `lock_*`, `cloth_*`) pokazują tylko to, co wisi luźno. Pas przepaski należy do bioder,
+a włosy na czaszce do głowy. Rozróżnia je chropowatość z Meshy: tkanina ma tam ok. 0,60–0,65, skóra bioder i ud 0,53, włosy równe 0,60, a kość
+czoła 0,49. Maska to więc chropowatość źródłowa (lekko rozmyta) w okolicy ciała, w której dany materiał w ogóle występuje.
+
+Szum liczony z położenia w pozie spoczynkowej, nie z UV, więc na szwach wysp nie ma uskoku.
+"""
+import numpy as np
+from scipy.ndimage import gaussian_filter
+
+LUM = np.array([0.2126, 0.7152, 0.0722], np.float32)
+
+## Przepis rodzaju. Wysokości i odległości w metrach modelu (Stalker: 1,8 m, +X przód, +Y góra), jasności liniowe.
+RECIPES = {
+    "stalker": {
+        "hair": ("hair_", "lock_"),          # kości luźnych pasm
+        "cloth": ("cloth_",),                # …i przepaski
+        "head": ("Head",),
+        "waist": (0.40, 1.155),              # w tym pasie wysokości szorstka powierzchnia to przepaska, także pas z wagą bioder
+        "cloth_g": (0.565, 0.595),           # chropowatość źródłowa: skóra poniżej, tkanina powyżej
+        "cloth_y": (0.05, 0.09),             # …a jasna na pewno jest tkaniną (kremowe płaty od spodu są gładsze)
+        "nape": 1.42,                        # powyżej: włosy na czaszce i karku, z wagą głowy
+        "hair_g": (0.555, 0.59, 0.64, 0.68),  # włosy na czaszce: pasmo chropowatości między kością czoła a żuchwą
+        "hair_y": (0.022, 0.045),            # …i ciemniejsze niż kość
+        "fringe": (1.725, 1.765),            # mokre pasma zachodzą na czoło: początek i pełne krycie, z postrzępionym brzegiem
+        "rough_skin": (0.24, 0.30),          # podstawa i przyrost we wnękach: 0,24 + 0,3 × (1 − AO)
+        "rough_bone": 0.06,                  # twarz (kość) trochę mniej gładka
+        "rough_hair": 0.35,
+        "rough_cloth": 0.80,
+        "noise": 0.07,                       # rozrzut szumu chropowatości (±połowa)
+        "lum_cloth": 0.016,                  # jasność tkaniny po przyciemnieniu (skóra ma 0,014–0,016)
+        "lum_hair": 0.0125,                  # …i włosów (tyle mają na czaszce)
+        "tint_cloth": (0.98, 1.0, 1.03),
+        "brow": (1.66, 1.74),                # od łuku brwi w górę: odblask wypalony w kolorze czoła
+        "lum_brow": 0.030,
+        "soak": 0.62,                        # mokra skóra jest ciemniejsza od suchej (twarz o połowę mniej, żeby było ją widać)
+        "streak": 0.45,                      # o tyle słabsza warstwa wody między strużkami
+    },
+}
+
+
+# ---------------------------------------------------------------- siatka z GLB
+
+_COMPONENT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+_WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+def accessor(doc, bin_data, index):
+    a = doc["accessors"][index]
+    view = doc["bufferViews"][a["bufferView"]]
+    t = np.dtype(_COMPONENT[a["componentType"]])
+    n = _WIDTH[a["type"]]
+    start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+    stride = view.get("byteStride", 0) or t.itemsize * n
+    raw = np.frombuffer(bin_data, np.uint8, count=stride * (a["count"] - 1) + t.itemsize * n, offset=start)
+    rows = np.lib.stride_tricks.as_strided(raw, (a["count"], t.itemsize * n), (stride, 1)).copy()
+    out = rows.view(t).reshape(a["count"], n)
+    return out.astype(np.float32) / np.iinfo(t).max if a.get("normalized") else out
+
+
+def mesh(doc, bin_data):
+    """Pierwsza siatka: pozycje, UV, trójkąty, nazwy kości i macierz wag (wierzchołek × kość)."""
+    prim = doc["meshes"][0]["primitives"][0]
+    at = {k: accessor(doc, bin_data, i) for k, i in prim["attributes"].items()}
+    tris = accessor(doc, bin_data, prim["indices"]).reshape(-1, 3).astype(np.int64)
+    names = [doc["nodes"][j].get("name", "") for j in doc["skins"][0]["joints"]]
+    weights = np.zeros((len(at["POSITION"]), len(names)), np.float32)
+    for k in range(4):
+        np.add.at(weights, (np.arange(len(weights)), at["JOINTS_0"][:, k].astype(int)), at["WEIGHTS_0"][:, k])
+    return at["POSITION"], at["TEXCOORD_0"], tris, names, weights
+
+
+def raster(uv, tris, values, size):
+    """Wartości wierzchołków (N × K) w UV: obraz size × size × K z interpolacją w trójkącie i maska pokrycia wysp."""
+    out = np.zeros((size, size, values.shape[1]), np.float32)
+    covered = np.zeros((size, size), bool)
+    q = uv * size - 0.5
+    for t in tris:
+        p = q[t]
+        x0, y0 = np.maximum(np.floor(p.min(0)).astype(int), 0)
+        x1, y1 = np.minimum(np.ceil(p.max(0)).astype(int), size - 1)
+        det = (p[1, 0] - p[0, 0]) * (p[2, 1] - p[0, 1]) - (p[2, 0] - p[0, 0]) * (p[1, 1] - p[0, 1])
+        if x1 < x0 or y1 < y0 or abs(det) < 1e-9:
+            continue
+        xx, yy = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+        b = ((xx - p[0, 0]) * (p[2, 1] - p[0, 1]) - (p[2, 0] - p[0, 0]) * (yy - p[0, 1])) / det
+        c = ((p[1, 0] - p[0, 0]) * (yy - p[0, 1]) - (xx - p[0, 0]) * (p[1, 1] - p[0, 1])) / det
+        a = 1.0 - b - c
+        m = (a >= -0.02) & (b >= -0.02) & (c >= -0.02)
+        if m.any():
+            out[yy[m], xx[m]] = a[m][:, None] * values[t[0]] + b[m][:, None] * values[t[1]] + c[m][:, None] * values[t[2]]
+            covered[yy[m], xx[m]] = True
+    return out, covered
+
+
+# ---------------------------------------------------------------- narzędzia
+
+def to_linear(c):
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).astype(np.float32)
+
+
+def to_srgb(c):
+    c = np.clip(c, 0.0, 1.0)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1.0 / 2.4) - 0.055).astype(np.float32)
+
+
+def step(lo, hi, x):
+    t = np.clip((x - lo) / (hi - lo), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def blur(v, covered, sigma):
+    """Rozmycie tylko po wyspach: tło między nimi nie wchodzi do średniej."""
+    w = gaussian_filter(covered.astype(np.float32), sigma)
+    if v.ndim == 3:
+        return np.stack([blur(v[:, :, i], covered, sigma) for i in range(v.shape[2])], 2)
+    return np.where(w > 1e-4, gaussian_filter(v * covered, sigma) / np.maximum(w, 1e-4), v)
+
+
+def noise3(p, freq, seed=0):
+    """Szum wartości 0..1 w przestrzeni (`p`: N × 3, `freq`: oczek na metr, liczba albo trójka)."""
+    q = p * np.asarray(freq, np.float32)
+    i = np.floor(q).astype(np.int64)
+    f = (q - i).astype(np.float32)
+    f = f * f * (3.0 - 2.0 * f)
+    out = np.zeros(len(p), np.float32)
+    for corner in range(8):
+        o = np.array([corner & 1, corner >> 1 & 1, corner >> 2 & 1])
+        c = i + o
+        h = (c[:, 0] * 73856093) ^ (c[:, 1] * 19349663) ^ (c[:, 2] * 83492791) ^ (seed * 2654435761)
+        h = (h ^ (h >> 13)) * 1274126177 & 0xFFFFFFFF
+        h = (h ^ (h >> 16)) & 0xFFFF
+        out += np.prod(np.where(o == 1, f, 1.0 - f), 1) * (h.astype(np.float32) / 65535.0)
+    return out
+
+
+# ---------------------------------------------------------------- przepis
+
+def masks(kind, doc, bin_data, rough_src, albedo_src):
+    """Maski materiału w UV (0..1): {"hair", "cloth", "bone", "skin"}, położenie tekseli i pokrycie wysp."""
+    r = RECIPES[kind]
+    size = rough_src.shape[0]
+    pos, uv, tris, names, weights = mesh(doc, bin_data)
+
+    def share(*prefixes):
+        cols = [i for i, n in enumerate(names) if n.split(":")[-1].startswith(prefixes)]
+        return weights[:, cols].sum(1)
+    img, covered = raster(uv, tris, np.column_stack([pos, share(*r["hair"]), share(*r["cloth"]), share(*r["head"])]).astype(np.float32), size)
+    p = img[:, :, :3]
+    rough = blur(rough_src, covered, 4.0)
+    lum = blur(to_linear(albedo_src) @ LUM, covered, 4.0)
+    loose = step(0.35, 0.6, img[:, :, 3])
+    y = p[:, :, 1]
+    scalp = step(0.3, 0.6, img[:, :, 3] + img[:, :, 5]) * step(r["nape"] - 0.02, r["nape"], y)
+    scalp *= step(r["hair_g"][0], r["hair_g"][1], rough) * (1.0 - step(r["hair_g"][2], r["hair_g"][3], rough))
+    scalp *= 1.0 - step(r["hair_y"][0], r["hair_y"][1], lum)
+    scalp = np.maximum(scalp, step(0.3, 0.6, img[:, :, 3] + img[:, :, 5]) * step(*r["cloth_y"], lum) * (1.0 - step(0.0, 0.03, p[:, :, 0])))      # siwe pasemko za żuchwą
+    strand = np.zeros_like(rough)
+    strand[covered] = noise3(p[covered], (14.0, 14.0, 110.0), 5)             # pasma biegną od czoła do tyłu
+    lo, hi = r["fringe"]
+    fringe = step(0.5, 0.9, img[:, :, 5]) * step(0.0, 0.25, (y - lo) / (hi - lo) - 0.75 * strand)
+    hair = np.maximum(np.maximum(loose, scalp), fringe)
+    lo, hi = r["waist"]
+    waist = step(lo - 0.02, lo, y) * (1.0 - step(hi, hi + 0.02, y))
+    ragged = np.maximum(step(r["cloth_g"][0], r["cloth_g"][1], rough), step(r["cloth_y"][0], r["cloth_y"][1], lum))
+    cloth = np.maximum(waist * ragged, step(0.35, 0.6, img[:, :, 4])) * (1.0 - hair)
+    bone = step(0.5, 0.9, img[:, :, 5]) * (1.0 - hair)
+    return {"hair": hair, "cloth": cloth, "bone": bone, "skin": np.clip(1.0 - hair - cloth, 0.0, 1.0)}, p, covered
+
+
+def paint(kind, doc, bin_data, ao, rough_src, albedo_src):
+    """(chropowatość, maska mokrej warstwy, albedo sRGB, maski, pokrycie) — obrazy size × size w zakresie 0..1; poza wyspami wartości surowe."""
+    r = RECIPES[kind]
+    m, p, covered = masks(kind, doc, bin_data, rough_src, albedo_src)
+    hair, cloth, bone, skin = m["hair"], m["cloth"], m["bone"], m["skin"]
+    pts = p[covered]
+    grain = np.zeros_like(ao)
+    grain[covered] = 0.6 * noise3(pts, 45.0, 1) + 0.4 * noise3(pts, 150.0, 2)
+    run = np.zeros_like(ao)
+    run[covered] = 0.65 * noise3(pts, (42.0, 5.0, 42.0), 3) + 0.35 * noise3(pts, (95.0, 11.0, 95.0), 4)       # strużki: wąskie, wyciągnięte w dół ciała
+
+    # chropowatość
+    base, rise = r["rough_skin"]
+    fibre = rough_src - blur(rough_src, covered, 6.0)                        # splot tkaniny i włókna pasm z tekstury źródłowej
+    g = base + rise * (1.0 - ao) + r["noise"] * (grain - 0.5) + r["rough_bone"] * bone
+    g = g * (1.0 - hair) + (r["rough_hair"] + np.clip(fibre, -0.06, 0.06) + 0.5 * r["noise"] * (grain - 0.5)) * hair
+    g = g * (1.0 - cloth) + (r["rough_cloth"] + np.clip(fibre, -0.08, 0.08)) * cloth
+    wet = skin * (1.0 - r["streak"] * step(0.35, 0.62, run)) * (0.45 + 0.55 * step(0.15, 0.6, ao))
+
+    # kolor: jasność sprowadzona do celu, rysunek (stosunek do otoczenia) zostaje
+    c = to_linear(albedo_src)
+    lum = np.maximum(c @ LUM, 1e-5)
+    around = np.maximum(blur(lum, covered, 9.0), 1e-4)
+    detail = np.clip((lum / around) ** 0.7, 0.45, 1.8)
+
+    def recolour(c, mask, target, tint, above):
+        """Teksele jaśniejsze niż `above` × cel dostają jasność celu z zachowanym rysunkiem; ciemne zostają."""
+        k = (mask * step(target * above, target * above * 1.8, around))[:, :, None]
+        flat = (target * detail)[:, :, None] * np.asarray(tint, np.float32)
+        return c * (1.0 - k) + flat * k
+    c = recolour(c, cloth, r["lum_cloth"], r["tint_cloth"], 0.9)
+    tint = np.clip(blur(c, covered, 9.0) / around[:, :, None], 0.7, 1.4)
+    c = recolour(c, bone * step(r["brow"][0], r["brow"][1], p[:, :, 1]), r["lum_brow"], tint, 1.0)
+    c = recolour(c, hair, r["lum_hair"], (0.95, 1.0, 1.1), 1.0)
+    glow = step(0.45, 0.6, (c.max(2) - c.min(2)) / np.maximum(c.max(2), 1e-4)) * step(0.02, 0.05, c.max(2))      # oczodoły: maska oczu w shaderze czyta ich barwę
+    c = c * (1.0 - (1.0 - r["soak"]) * skin * (1.0 - 0.5 * bone) * (1.0 - glow))[:, :, None]
+    return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), to_srgb(c), m, covered

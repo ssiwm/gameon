@@ -47,7 +47,29 @@ płachta trójkątów, bo Meshy skleił włosy z plecami i przepaską w jedną p
 
 Pilnuje tego `test_enemy_springs.gd`: 0 z 1879 wierzchołków powyżej 1,62 m poza głową, 0 krawędzi rozciągniętych między włosami a ciałem i włosy na
 ziemi, a nie pod nią, w czterech chwilach klęku. Wcześniej samo podniesienie głowy rozciągało 463 krawędzie, teraz 54. Wagi i cięcie zmieniają
-siatkę, więc po `rig_secondary.py` zawsze trzeba przeliczyć AO (`bake_enemy_ao.py`). Maski materiału na włosach i tkaninie (ST5) muszą objąć także
-`lock_*` i `hair_*_4`.
+siatkę, więc po `rig_secondary.py` zawsze trzeba przeliczyć AO (`bake_enemy_ao.py`).
+
+1.7.905 (ST5) poprawiło miejsca, które wtedy umknęły; widać je było dopiero na zbliżeniach w ruchu:
+
+- **kosmyk pod brodą** (|y| ok. 0,05 m) miał 60–97% wagi głowy, reszta pasma szła z `lock_2` — w zamachu rozciągał się w poziomą kreskę do klatki.
+  Pole `chin` maski: poniżej brody dolna granica |y| schodzi do zera;
+- **węzeł przepaski** na prawym biodrze (z ≈ 1,08, 83 wierzchołki) szedł w całości za głową i odjeżdżał od bioder, bo nad pasem wszystko, co cienkie,
+  uchodziło za włosy. Pole `knot`: z przodu, niżej niż sięgają pasma, to tkanina;
+- **dziury w pasmach**: skupiska do 40 miejsc, które przy zagięciu pasma wyszły za grube, zostawały na wagach ciała — kawałki przednich pasm szły za
+  ramieniem (w zamachu w górę), a odłamek końca włosów (z ≈ 0,31) wisiał na łydkach. Teraz idą za tym, co je otacza.
+
+Zmieniły się wagi ok. 400 z 25,9 tys. wierzchołków, siatka i UV nie. `test_enemy_springs.gd` pilnuje, że pod brodą nic nie ma wagi głowy.
+
+## Materiał: mokra skóra, włosy, łachmany (od 1.7.905, STALKER_PLAN.md ST5.1–ST5.2)
+
+Meshy dał wszystkiemu chropowatość 0,49–0,66 i kremową przepaskę (luminancja do 0,45), która w ciemności świeciła jaśniej niż ciało. Teksturę liczy
+teraz `prototype/tools/enemy_skin.py`, wołany przez `bake_enemy_ao.py` po wypieku AO. Albedo i chropowatość źródłową bierze zawsze z `stalker_base.glb`,
+więc drugi przebieg daje to samo. Skąd wiadomo, co jest czym i jakie są liczby — w nagłówku i w `RECIPES` tego pliku.
+
+- **Skóra:** chropowatość 0,24 + 0,3 × (1 − AO), mediana 0,26. Warstwa wody (ORM.B, 52% skóry, strużki) daje w shaderze drugi, ostry połysk —
+  `enemy3d.gd` SPEC `wet`. W całkowitej ciemności widać dalej tylko oczy.
+- **Włosy** (`hair_*`, `lock_*` i pasma na czaszce): 0,35 i jeden ciemny kolor, także na końcach. **Przepaska** (`cloth_*` i pas z wagą bioder): 0,80,
+  kolor skóry — sylwetkę czyta się z ciała, nie ze szmaty.
+- Wartości pilnuje `bake_enemy_ao.py --check` (mediana mokrej skóry 0,25–0,40) i `test_enemy_surface.gd`.
 
 Model stoi prosto (stary miał pochylenie i ugięte kolana w siatce) — daje je profil `hunch` / `crouch` w `enemy3d.gd` SPEC.
