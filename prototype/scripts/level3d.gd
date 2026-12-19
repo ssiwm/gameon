@@ -2021,10 +2021,12 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 			var sx := T * float(wt) * (-1.0 if (bool(d[4]) and rng.randf() < 0.5) else 1.0)
 			var rot := rng.randf_range(-0.05, 0.05) if bool(d[4]) else 0.0
 			var bas := Basis(Vector3.BACK, rot) * Basis.from_scale(Vector3(sx, T * float(ht), 1.0))
-			if kind == "b" and _decal_on_skin(k, wt, ht):
+			if _decal_hidden(k, wt, ht, kind):
+				pass                                            # ukryty: miejsce, losowanie i licznik powtórzeń jak dla widocznego
+			elif kind == "b" and _decal_on_skin(k, wt, ht):
 				if name.begins_with("g_"):                      # pęknięcia, zacieki i odpryski tynku skała z modeli ma własne
 					skin_decals.append([name, Transform3D(bas, ctr)])
-			elif not _decal_hidden(k, wt, ht, kind):           # ukryty: miejsce, losowanie i licznik powtórzeń jak dla widocznego
+			else:
 				if not inst.has(name):
 					inst[name] = []
 				inst[name].append(Transform3D(bas, ctr))
