@@ -117,6 +117,10 @@ const VOICE := {
 	"m83_sup": [60, 8, 0], "p64_sup": [65, 5, 0], "crack": [28, 3, 70], "flyby": [25, 2, 120], "impact_metal": [35, 5, 30],
 	"wood_hit": [35, 4, 30], "step_water": [30, 6, 25], "shell_ricochet": [30, 3, 40],
 	# głosy gatunków: krzyk alarmu i bossowie jak Stalker; zwykli wrogowie niżej, z odstępem — wataha nie robi ściany dźwięku
+	# zdarzenia Stalkera (STALKER_PLAN.md ST1.4): zapowiedź i cios jak krzyk (sygnał do uniku nie może zginąć w strzelaninie), syki i pisk
+	# wabika wysoko, trafienie w maź z odstępem 160 ms — seria z karabinu najwyżej ok. 6 plaśnięć na sekundę
+	"stalker_windup": [96, 2, 0], "stalker_swipe": [92, 2, 0], "stalker_bait": [88, 1, 0], "stalker_hiss": [86, 1, 300], "stalker_lit": [84, 1, 400],
+	"stalker_hit": [60, 3, 160],
 	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "rzeznik_roar": [70, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# odgłosy snu (IDLE_PLAN.md I3): tło, pierwsze do kradzieży; najwyżej 2 z rodziny i odstęp, żeby śpiąca wataha nie chrapała chórem

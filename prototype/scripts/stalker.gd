@@ -121,6 +121,8 @@ var visual_attack_seq := 0
 var _windup_duration := 0.0
 var _view_windup_remaining := 0.0
 var _view_windup_duration := 0.0
+var _view_slow := false               ## klient: spowolnienie po kuli z `_sync` (bit 9 `state_bits`) — naparcie pod ogniem w widoku (ST1.1)
+var _synced := false                  ## klient: przyszła już pierwsza paczka `_sync` (wcześniej kontrakt widoku podaje liczniki i stan −1)
 var _visual_target_y := NAN
 var _grab_recovery_t := 0.0
 var _grab_face := 1.0
@@ -218,16 +220,21 @@ func _ready() -> void:
 	_overlay = Lights.add_overlay(self)
 
 ## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info. Stalker jest nieśmiertelny i nie błyska po trafieniu.
-## Stan i liczniki (ST0.2): `st`, `st_t`, `lit_seq`, `bait_seq`, `smash_seq`, `climb`, `look`. `hit_seq` / `hit_at` / `hit_from` i prawdziwe
-## `grounded` zna już węzeł i sieć, ale do kontraktu wejdą razem z reakcją widoku (ST1, ST2c) — wspólny kod widoku wrogów od razu je czyta
-## (`track_hits` gra klip „hit”, `grounded` = false daje pozę lotu).
+## Stan i liczniki (ST0.2): `st`, `st_t`, `lit_seq`, `bait_seq`, `smash_seq`, `climb`, `look`. Od ST1 także `hit_seq` / `hit_at` / `hit_from`
+## (wspólny `track_hits`: słaba sprężyna trafienia i rana mazi, która się zasklepia) i `slow` — spowolnienie po kuli (naparcie pod ogniem,
+## enemy3d.gd `_react_pose`). U klienta przed pierwszą paczką `_sync` stan i liczniki są −1: widok przyjmuje pierwszą wartość bez reakcji,
+## więc dołączający gracz nie ogląda starych zdarzeń. `grounded` zostaje true do klipów wspinaczki (ST2c; false daje pozę lotu).
 func view_info() -> Dictionary:
+	var srv := NoiseMgr.is_server()
+	var known := srv or _synced
 	return {"kind": "stalker", "alive": true, "winding": winding, "sp": 0, "flash": false, "attack_seq": visual_attack_seq,
-		"target_y": _grab_target_y(_windup_target) if NoiseMgr.is_server() and winding else _visual_target_y,
-		"grounded": true, "windup_remaining": maxf(_windup, 0.0) if NoiseMgr.is_server() else _view_windup_remaining,
-		"windup_duration": maxf(_windup_duration, _windup) if NoiseMgr.is_server() else _view_windup_duration,
+		"target_y": _grab_target_y(_windup_target) if srv and winding else _visual_target_y,
+		"grounded": true, "windup_remaining": maxf(_windup, 0.0) if srv else _view_windup_remaining,
+		"windup_duration": maxf(_windup_duration, _windup) if srv else _view_windup_duration,
 		"eye_a": eye_alpha(global_position.distance_to(_local_player_pos()), NoiseMgr.level >= HUNT_NOISE, winding),
-		"st": st, "st_t": st_t, "lit_seq": lit_seq, "bait_seq": bait_seq, "smash_seq": smash_seq, "climb": climb, "look": look}
+		"st": st if known else -1, "st_t": st_t, "lit_seq": lit_seq if known else -1, "bait_seq": bait_seq if known else -1,
+		"smash_seq": smash_seq if known else -1, "climb": climb, "look": look,
+		"hit_seq": hit_seq if known else -1, "hit_at": hit_at, "hit_from": hit_from, "slow": (_slow > 0.0) if srv else _view_slow}
 
 ## Jasność oczu (0..1, GDD §8.5 „słabo błyszczące oczy”): z bliska jak ciało, dalej 0,18 do 260 px i 0,06 poza tym, poza polowaniem
 ## ×0,45, w zapowiedzi 1,0 (rozbłysk). Liczona u każdego klienta od jego gracza — obraz, bez synchronizacji (ENEMY_POLISH_PLAN.md E2).
@@ -986,10 +993,12 @@ func _update_audio(delta: float, is_awake: bool, noise: float) -> void:
 	_hunting_cached = hunting
 	_audible = is_awake
 
-	# zapowiedź ataku: ryk w momencie startu; szept milknie (poniżej)
+	# zapowiedź ataku: własny dźwięk zamachu w momencie startu (ST1.5: wdech, trzask stawów i charkot — do 1.7.896 ryk podniesiony o 15%,
+	# nie do odróżnienia od zwykłego warczenia); szept milknie (poniżej)
 	if winding and not _winding_cached:
-		Audio.play_variant_at("stalker_growl", 2, global_position, Audio.BUS_STALKER, -3.0, 1.15)
+		Audio.play_variant_at("stalker_windup", 3, global_position, Audio.BUS_STALKER, -3.0)
 	_winding_cached = winding
+	_event_audio(is_awake)
 
 	# „Coś się pojawia": chwila, gdy przebudzony Stalker wychodzi z mroku dla lokalnego gracza (z bliska albo w snopie
 	# latarki). Znowu dopiero po APPEAR_COOLDOWN — żeby nie grało przy każdym mignięciu latarką. Lokalne i kosmetyczne.
@@ -1039,6 +1048,32 @@ func _update_audio(delta: float, is_awake: bool, noise: float) -> void:
 			Audio.play_variant_at("stalker_growl", 2, global_position, Audio.BUS_STALKER, -11.0, 0.9)
 
 
+## Dźwięki zdarzeń z liczników kontraktu (ST1), u klienta z `_sync` (świst ciosu od razu z `_visual_attack`): świst ciosu,
+## syk przy zatrzymaniu po kuli (wejście w STAGGER — kula w zapowiedzi go nie daje, zapowiedź trwa), krótki ostry syk, gdy światło przestawi
+## mu cel (`lit_seq`; inny niż syk po kuli — ślepy test ST1 ma je rozróżnić), i zgrzyt eteru z piskiem, gdy Q przerwie zapowiedź (`bait_seq`).
+## Pierwsze wywołanie tylko ustawia punkt wyjścia, u klienta dopiero po pierwszej paczce `_sync` (wcześniej liczniki to zera z węzła, a nie
+## stan serwera) — dołączający nie słyszy starych zdarzeń. Dźwięk trafienia gra `Vfx.hit` (Mat.GOO).
+var _aud_attack := -1
+var _aud_lit := -1
+var _aud_bait := -1
+var _aud_st := -1
+func _event_audio(is_awake: bool) -> void:
+	if not (_synced or NoiseMgr.is_server()):
+		return
+	if _aud_st >= 0 and is_awake:
+		if visual_attack_seq > _aud_attack:
+			Audio.play_variant_at("stalker_swipe", 2, global_position, Audio.BUS_STALKER, -4.0)
+		if st == St.STAGGER and _aud_st != St.STAGGER:
+			Audio.play_variant_at("stalker_hiss", 2, global_position, Audio.BUS_STALKER, -6.0)
+		if lit_seq > _aud_lit:
+			Audio.play_variant_at("stalker_lit", 2, global_position, Audio.BUS_STALKER, -7.0)
+		if bait_seq > _aud_bait:
+			Audio.play_variant_at("stalker_bait", 2, global_position, Audio.BUS_STALKER, -4.0)
+	_aud_attack = visual_attack_seq
+	_aud_lit = lit_seq
+	_aud_bait = bait_seq
+	_aud_st = st
+
 func _whisper_volume(hunting: bool) -> float:
 	var d := global_position.distance_to(_local_player_pos())
 	var near := clampf(1.0 - d / 700.0, 0.0, 1.0)
@@ -1060,7 +1095,7 @@ func take_hit(info: Dictionary) -> Dictionary:
 	var dir: Vector2 = info.get("dir", Vector2.ZERO)
 	_note_hit(-signf(dir.x) if absf(dir.x) > 0.2 else 0.0, info.get("pos", global_position))      # `dir` biegnie od strzelca do Stalkera
 	_apply_hit()
-	return {"hit": true, "dealt": 0.0, "killed": false, "mat": Arsenal.Mat.FLESH}
+	return {"hit": true, "dealt": 0.0, "killed": false, "mat": Arsenal.Mat.GOO}      # maź zamiast krwi (ST1.1); wprawa i hałas ciosu jak za ciało
 
 ## Serwer (combat.gd, wybuchy otoczenia): spowalnia i zatrzymuje na chwilę. Bez RPC: wcześniej każdy klient mógł tak trzymać Stalkera bez strzału.
 func take_bullet(from_pos: Vector2, _dmg: float = 0.0) -> void:
@@ -1099,9 +1134,9 @@ func _send_state(delta: float) -> void:
 	_sync.rpc(global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, LagComp.snap_t(), pass_state,
 		state_bits(), seq_bits(), st_t, hit_at, Vector2(look.x, look.y))
 
-## Stan do sieci (ST0.2): bity 0–3 `st`, 4–5 `climb`, 6–7 `hit_from` + 1, 8 — jest cel wzroku.
+## Stan do sieci (ST0.2): bity 0–3 `st`, 4–5 `climb`, 6–7 `hit_from` + 1, 8 — jest cel wzroku, 9 — spowolnienie po kuli (ST1.1).
 func state_bits() -> int:
-	return (st & 15) | ((climb & 3) << 4) | (((hit_from + 1) & 3) << 6) | (256 if look.z > 0.5 else 0)
+	return (st & 15) | ((climb & 3) << 4) | (((hit_from + 1) & 3) << 6) | (256 if look.z > 0.5 else 0) | (512 if _slow > 0.0 else 0)
 
 ## Liczniki zdarzeń do sieci: po 8 bitów (hit, lit, bait, smash); klient rozwija je w `_unwrap`.
 func seq_bits() -> int:
@@ -1119,6 +1154,8 @@ func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0
 	climb = (bits >> 4) & 3
 	hit_from = ((bits >> 6) & 3) - 1
 	look = Vector3(new_look.x, new_look.y, 1.0) if bits & 256 else Vector3.ZERO
+	_view_slow = bits & 512 != 0
+	_synced = true
 	st_t = state_t
 	hit_at = new_hit_at
 	hit_seq = _unwrap(hit_seq, seqs & 255)
@@ -1150,6 +1187,8 @@ func _visual_attack(sequence: int, target_y := NAN, face := 0.0) -> void:
 		_grab_face = signf(face) if not is_zero_approx(face) else _facing
 		_facing = _grab_face
 		_grab_recovery_t = Motion.recovery("grab")
+		if _aud_st >= 0:
+			_event_audio(awake)                   # świst ciosu od razu z niezawodnego zdarzenia, nie z kolejnej paczki `_sync` (do 50 ms później)
 
 ## Sylwetka — cieniowana: w ciemności (CanvasModulate) niemal niewidoczna,
 ## w snopie latarki albo przy rozbłysku strzału wychodzi z mroku. Kolor jest

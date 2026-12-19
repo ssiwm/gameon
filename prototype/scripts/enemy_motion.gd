@@ -7,7 +7,7 @@ const KIND := {"wolek": "smash", "rzeznik": "cleave", "slepiec": "claw", "stalke
 const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.64], "claw": [0.35, 0.46], "grab": [0.40, 0.68],
 	"grab_hold": [0.40, 0.55], "jab": [0.40, 0.40], "morph": [0.90, 0.55], "scream": [0.90, 0.60], "ritual": [0.70, 0.82], "summon": [1.20, 0.70], "bless": [0.05, 0.85], "pounce": [0.30, 0.38],
 	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24],
-	"roar": [0.05, 0.80], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25]}
+	"roar": [0.05, 0.80], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "recoil": [0.05, 0.65], "bait": [0.05, 0.42]}
 ## Klatki: [ułamek zapowiedzi lub odzyskania równowagi, kanały riga]. Ujemny czas = przed kontaktem.
 const KEYS := {
 	"landing": [[-1.0,{"drop": 0.0,"lean": 0.0,"pitch": 0.0}],[0.25,{"drop": 0.09,"lean": 6.0,"pitch": -7.0}],[0.58,{"drop": 0.03,"lean": 2.0,"pitch": -2.0}]],
@@ -36,12 +36,16 @@ const KEYS := {
 		[-0.40,{"pelvis_yaw": 8.0,"chest_yaw": -22.0,"wristR": -32.0,"wristL": 7.0,"claw": -0.35,"lean": 1.0,"drop": 0.03,"hR": Vector3(-0.27,1.89,0.71),"hL": Vector3(0.26,0.99,-0.48)}],
 		[0.0,{"pelvis_yaw": -6.0,"chest_yaw": 19.0,"wristR": 24.0,"wristL": -8.0,"claw": -0.12,"lean": 15.0,"drop": 0.08,"hR": Vector3(0.98,1.06,0.10),"hL": Vector3(0.56,1.08,-0.34),"fR": Vector3(0.15,0,0),"fL": Vector3(-0.10,0,0)}],
 		[0.18,{"pelvis_yaw": -8.0,"chest_yaw": 20.0,"wristR": 31.0,"wristL": -6.0,"claw": 0.62,"lean": 19.0,"hR": Vector3(0.74,0.83,-0.08)}], [0.70,{"pelvis_yaw": 0.0,"chest_yaw": 3.0,"wristR": 4.0,"wristL": 0.0,"claw": 0.2,"lean": 7.0,"drop": 0.03,"hR": Vector3(0.25,0.96,0.34)}]],
-	"grab": [[-1.0,{"lean": 4.0,"drop": 0.02,"hR": Vector3(0.12,0.82,0.38),"hL": Vector3(0.12,0.82,-0.38)}],
-		[-0.45,{"pelvis_yaw": 4.0,"chest_yaw": -9.0,"wristR": -24.0,"wristL": -20.0,"claw": -0.35,"lean": -5.0,"hR": Vector3(0.32,1.92,0.72),"hL": Vector3(0.25,1.88,-0.72)}],
-		[-0.26,{"pelvis_yaw": 3.0,"chest_yaw": -6.0,"wristR": -19.0,"wristL": -16.0,"claw": -0.35,"lean": -4.0,"hR": Vector3(0.50,1.88,0.67),"hL": Vector3(0.43,1.84,-0.67)}],
-		[0.0,{"pelvis_yaw": -2.0,"chest_yaw": 6.0,"wristR": 12.0,"wristL": 12.0,"claw": 0.12,"lean": 12.0,"drop": 0.08,"hR": Vector3(1.02,1.28,0.20),"hL": Vector3(1.02,1.28,-0.20),"fR": Vector3(0.18,0,0),"fL": Vector3(-0.10,0,0)}],
-		[0.22,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 21.0,"wristL": 21.0,"claw": 1.05,"lean": 10.0,"hR": Vector3(0.88,1.24,0.13),"hL": Vector3(0.88,1.24,-0.13)}],
-		[0.67,{"pelvis_yaw": 0.0,"chest_yaw": 1.0,"wristR": 2.0,"wristL": 2.0,"claw": 0.25,"lean": 5.0,"drop": 0.03,"hR": Vector3(0.38,1.02,0.32),"hL": Vector3(0.38,1.02,-0.32)}]],
+	# Stalker (STALKER_PLAN.md ST1.5): przyczajenie całym ciałem zamiast wyciągniętych rąk — biodra w tył i w dół, tułów nad kolanami,
+	# głowa nisko, obie ręce szeroko ponad barkami (barki 1,37 H, oczy ok. 1,57 H) z rozczapierzonymi pazurami; w kontakcie wypad całym
+	# ciałem do chwytu (dłonie do celu prowadzi enemy3d.gd `_authored_biped` od 68% zapowiedzi).
+	"grab": [[-1.0,{"lean": 4.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"hR": Vector3(0.12,0.82,0.38),"hL": Vector3(0.12,0.82,-0.38),"fR": Vector3.ZERO,"fL": Vector3.ZERO}],
+		[-0.72,{"pelvis_yaw": 3.0,"chest_yaw": -6.0,"wristR": -18.0,"wristL": -15.0,"claw": -0.35,"lean": 9.0,"drop": 0.10,"shift": -0.07,"head": 0.40,"hR": Vector3(0.06,1.62,0.86),"hL": Vector3(0.03,1.58,-0.86),"fR": Vector3(0.12,0,0),"fL": Vector3(-0.14,0,0)}],
+		[-0.45,{"pelvis_yaw": 4.0,"chest_yaw": -9.0,"wristR": -24.0,"wristL": -20.0,"claw": -0.35,"lean": 13.0,"drop": 0.15,"shift": -0.10,"head": 0.28,"hR": Vector3(0.02,1.84,0.96),"hL": Vector3(-0.01,1.80,-0.96),"fR": Vector3(0.16,0,0),"fL": Vector3(-0.18,0,0)}],
+		[-0.18,{"pelvis_yaw": 3.0,"chest_yaw": -7.0,"wristR": -26.0,"wristL": -22.0,"claw": -0.35,"lean": 15.0,"drop": 0.16,"shift": -0.11,"head": 0.25,"hR": Vector3(0.08,1.88,0.92),"hL": Vector3(0.05,1.84,-0.92),"fR": Vector3(0.16,0,0),"fL": Vector3(-0.18,0,0)}],
+		[0.0,{"pelvis_yaw": -2.0,"chest_yaw": 6.0,"wristR": 12.0,"wristL": 12.0,"claw": 0.12,"lean": 18.0,"drop": 0.08,"shift": 0.09,"head": 0.7,"hR": Vector3(1.02,1.28,0.20),"hL": Vector3(1.02,1.28,-0.20),"fR": Vector3(0.24,0,0),"fL": Vector3(-0.14,0,0)}],
+		[0.22,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 21.0,"wristL": 21.0,"claw": 1.05,"lean": 13.0,"drop": 0.06,"shift": 0.06,"head": 0.75,"hR": Vector3(0.88,1.24,0.13),"hL": Vector3(0.88,1.24,-0.13)}],
+		[0.67,{"pelvis_yaw": 0.0,"chest_yaw": 1.0,"wristR": 2.0,"wristL": 2.0,"claw": 0.25,"lean": 5.0,"drop": 0.03,"shift": 0.01,"head": 0.8,"hR": Vector3(0.38,1.02,0.32),"hL": Vector3(0.38,1.02,-0.32),"fR": Vector3(0.04,0,0),"fL": Vector3(-0.02,0,0)}]],
 	# Mimik (MIMIC_PLAN.md M6): chwyt z przebrania obiema rękami (pierwszy cios po demaskacji; widok trzyma pozę tuż po kontakcie przez
 	# cały chwyt, enemy3d.gd `hold_sp`) i lżejszy zwykły cios jedną ręką. Zapowiedź obu jest ta sama — klient nie wie, który przyjdzie.
 	"grab_hold": [[-1.0,{"lean": 0.0,"drop": 0.0,"hR": Vector3(0.05,0.75,0.35),"hL": Vector3(0.05,0.75,-0.35)}],
@@ -145,7 +149,24 @@ const KEYS := {
 		[0.40,{"lean": 9.0,"drop": 0.12,"head": 0.5,"head_roll": 18.0}],
 		[0.54,{"lean": 6.0,"drop": 0.07,"head": 0.6,"head_roll": -9.0}],
 		[0.70,{"lean": -6.0,"drop": 0.03,"shift": -0.03,"head": 1.1,"head_roll": 0.0}],
-		[0.86,{"lean": 0.0,"drop": 0.01,"shift": 0.0,"head": 0.7,"head_roll": 0.0}]]}
+		[0.86,{"lean": 0.0,"drop": 0.01,"shift": 0.0,"head": 0.7,"head_roll": 0.0}]],
+	# Stalker po kuli (STALKER_PLAN.md ST1.2, decyzja D1 a — opór, nie ból): zatrzymanie STAGGER 0,7 s. Odchyla się z barkami w górę,
+	# przedramię zasłania twarz, druga ręka z rozczapierzonymi pazurami odrzucona w bok, krok w tył; w ostatnich 0,2 s otrząsa łbem i rusza.
+	"recoil": [[-1.0,{"lean": 5.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"head_roll": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.05,0.94,0.44),"hL": Vector3(0.05,0.94,-0.44),"fR": Vector3(0.04,0,0),"fL": Vector3(-0.04,0,0)}],
+		[0.0,{"lean": -2.0,"drop": 0.03,"shift": -0.02,"head": 1.1,"claw": -0.15,"hR": Vector3(0.18,1.12,0.34),"hL": Vector3(0.05,1.02,-0.55)}],
+		[0.12,{"lean": -14.0,"drop": 0.06,"shift": -0.07,"head": 1.55,"head_roll": 9.0,"claw": -0.35,"wristR": -32.0,"wristL": -18.0,"hR": Vector3(0.32,1.62,0.12),"hL": Vector3(-0.04,1.24,-0.80),"fR": Vector3(0.10,0,0),"fL": Vector3(-0.22,0,0)}],
+		[0.40,{"lean": -12.0,"drop": 0.05,"shift": -0.065,"head": 1.45,"head_roll": 5.0,"claw": -0.35,"wristR": -30.0,"wristL": -16.0,"hR": Vector3(0.34,1.58,0.14),"hL": Vector3(-0.02,1.20,-0.76),"fR": Vector3(0.10,0,0),"fL": Vector3(-0.22,0,0)}],
+		[0.62,{"lean": -5.0,"drop": 0.04,"shift": -0.04,"head": 1.0,"head_roll": -15.0,"claw": 0.05,"wristR": -10.0,"wristL": -6.0,"hR": Vector3(0.22,1.18,0.32),"hL": Vector3(0.04,1.02,-0.56),"fR": Vector3(0.08,0,0),"fL": Vector3(-0.16,0,0)}],
+		[0.72,{"lean": 2.0,"head": 0.9,"head_roll": 16.0}],
+		[0.82,{"lean": 6.0,"head": 0.85,"head_roll": -10.0}],
+		[0.92,{"lean": 5.0,"head": 0.8,"head_roll": 4.0}]],
+	# Stalker po udanym Q (ST1.4): sprzężenie w eterze — wzdrygnięcie i dłonie do skroni (oczy ok. 1,57 H), łeb wciśnięty między dłonie
+	# i szarpany na boki, pół kroku w tył; po 0,4 s ręce opadają. Zwrot ku wabikowi niesie ruch z serwera.
+	"bait": [[-1.0,{"lean": 5.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"head_roll": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.05,0.94,0.44),"hL": Vector3(0.05,0.94,-0.44),"fR": Vector3(0.04,0,0),"fL": Vector3(-0.04,0,0)}],
+		[0.0,{"lean": 2.0,"head": 0.6,"claw": 0.4,"hR": Vector3(0.10,1.15,0.36),"hL": Vector3(0.08,1.12,-0.36)}],
+		[0.18,{"lean": -9.0,"drop": 0.05,"shift": -0.04,"head": 1.5,"head_roll": 9.0,"claw": 0.9,"wristR": -40.0,"wristL": -40.0,"hR": Vector3(0.14,1.64,0.19),"hL": Vector3(0.12,1.62,-0.19),"fR": Vector3(0.08,0,0),"fL": Vector3(-0.14,0,0)}],
+		[0.45,{"lean": -7.0,"drop": 0.05,"head": 1.45,"head_roll": -12.0,"claw": 0.95,"hR": Vector3(0.15,1.66,0.18),"hL": Vector3(0.13,1.62,-0.18)}],
+		[0.72,{"lean": -1.0,"drop": 0.03,"head": 1.0,"head_roll": 5.0,"claw": 0.45,"wristR": -12.0,"wristL": -12.0,"hR": Vector3(0.12,1.18,0.34),"hL": Vector3(0.10,1.10,-0.40),"fR": Vector3(0.06,0,0),"fL": Vector3(-0.10,0,0)}]]}
 static var _library: AnimationLibrary
 
 static func action(kind: String) -> String:

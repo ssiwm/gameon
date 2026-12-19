@@ -558,6 +558,93 @@ def _stalker_appear_bake() -> None:
     finalize("stalker_appear", d.reverb(x, ir("hall"), wet=.2), lufs=-15.3)
 
 
+# --- Zdarzenia (STALKER_PLAN.md ST1.4): trafienie w maź, syk po kuli, wdech na światło, pisk przy przerwaniu Q, zapowiedź i cios.
+# Głos z nagrań rodziny Stalkera (wydech szeptu, warkot, pisk suchego lodu, skrzek krzyku) — nowe dźwięki brzmią jak ten sam stwór;
+# gore i świst z nagrań bez głosu. Bez nagrań Żercy (syk zombie, piskliwy wdech) i Pijawki (bulgot): gatunki mają się różnić.
+STALKER_HIT_NEEDS = ["impact_body_flesh_25", "gore_bite_juicy", "gore_flesh_rip"]
+# Szczyty warstw w pierwszych 20 ms (z progiem −24 dB uderzenie ciała grało 80 ms po starcie, mlaśnięcie 110 ms — za obrazem trafienia).
+_HIT_BITES = ((1.572, 0.38), (2.861, 0.84), (4.034, 0.38))          # (szczyt mlaśnięcia gore_bite_juicy − 20 ms [s], rozdarcie gore_flesh_rip [s])
+
+
+def _stalker_hit_bake() -> None:
+    for i, (b0, r0) in enumerate(_HIT_BITES):
+        body = _unit(_fade(d.repitch(d.from_onset(bc.src("impact_body_flesh_25", 0.12, 0.5), 1.0, thr_db=-10.0), -5.0 - 1.0 * i), 0.18, 0.32))
+        bite = d.lp(_clip("gore_bite_juicy", b0, 0.4, -4.0, 0.26, tail=.12, onset=False), 2600.0)
+        rip = _clip("gore_flesh_rip", r0, 0.3, -6.0 + 1.5 * i, 0.20, tail=.1, onset=False)
+        x = d.mix([(body, 1.0), (_unit(bite), .6, .008), (rip, .3, .03), (thump(.12, 84, 40, .025, .045), .5)], ms(360))
+        x = d.saturate(_unit(d.filt(x, "hp", 34.0, order=2)), 1.6)
+        finalize("stalker_hit_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12), lufs=-15.0, fade_out_ms=60)
+
+
+STALKER_HISS_NEEDS = ["evil_exhale", "monster_growls_4"]
+_HISS = ((1.05, -3.0, 3.10), (1.70, -4.0, 5.30))                    # (wydech evil_exhale [s], półtony, warkot monster_growls_4 [s])
+
+
+def _stalker_hiss_bake() -> None:
+    for i, (t0, semis, g0) in enumerate(_HISS):
+        air = _clip("evil_exhale", t0, 0.9, semis, 0.78, tail=.4, onset=False)       # środek wydechu: od razu pełny syk, bez narastania
+        throat = _clip("monster_growls_4", g0, 0.7, -4.0, 0.55, tail=.3, onset=False)
+        x = d.saturate(_unit(d.filt(d.mix([(air, 1.0), (throat, .45, .02)], ms(800)), "hp", 40.0, order=2)), 2.0)
+        finalize("stalker_hiss_%d" % (i + 1), d.reverb(x, ir("room"), wet=.12), lufs=-15.0, fade_out_ms=120)
+
+
+STALKER_LIT_NEEDS = ["male_breath_gasping", "dry_ice_shriek_3"]
+_LIT = ((10.35, 0.9), (16.63, 2.1))                                  # (jasny wdech male_breath_gasping [s] — inny niż oddech gracza, pisk [s])
+
+
+def _stalker_lit_bake() -> None:
+    for i, (g0, ice0) in enumerate(_LIT):
+        gasp = _clip("male_breath_gasping", g0 - 0.03, 0.4, -7.0, 0.30, tail=.12)
+        ice = d.filt(_clip("dry_ice_shriek_3", ice0, 0.4, 2.0 * i, 0.32, tail=.2, onset=False), "hp", 900.0, order=2)
+        x = d.mix([(gasp, 1.0), (_unit(ice), .55, .03)], ms(380))
+        finalize("stalker_lit_%d" % (i + 1), d.saturate(_unit(x), 1.5), lufs=-16.0, fade_out_ms=60)
+
+
+STALKER_BAIT_NEEDS = ["screeching_monster_2", "radio_tuning_static"]
+_BAIT = ((0.0, 2.0, 11.0), (0.25, 0.0, 13.6))                       # (skrzek [s], półtony, strojenie radia [s])
+
+
+def _stalker_bait_bake() -> None:
+    for i, (s0, semis, r0) in enumerate(_BAIT):
+        yelp = _clip("screeching_monster_2", s0, 0.8, semis, 0.62, tail=.3, onset=(i == 0))
+        t = np.arange(len(yelp)) / d.SR
+        yelp = d.bitcrush(_unit(yelp * (0.6 + 0.4 * np.sin(d.TAU * (58.0 + 9.0 * i) * t))), bits=7, hold=2)   # głos „przez eter”
+        stat = d.filt(bc.src("radio_tuning_static", r0, 0.8), "bp", 1900.0, 0.8)
+        chop = d.lp((np.sin(d.TAU * 16.0 * np.arange(len(stat)) / d.SR) > -0.3).astype(float), 180.0)
+        x = d.mix([(yelp, 1.0), (_unit(_fade(stat * chop, 0.35, 0.66)), .4)], ms(800))
+        finalize("stalker_bait_%d" % (i + 1), d.saturate(_unit(x), 1.8), lufs=-14.0, fade_out_ms=100)
+
+
+STALKER_WINDUP_NEEDS = ["evil_exhale", "gore_bones_crush", "monster_growls_4"]
+_WINDUP = ((0.60, (0.909, 2.220), 2.65), (1.40, (4.380, 7.620), 4.85), (2.20, (10.951, 13.194), 10.25))   # (wydech [s], szczyty trzasków [s], warkot [s])
+
+
+def _stalker_windup_bake() -> None:
+    for i, (e0, cracks, g0) in enumerate(_WINDUP):
+        inh = d.repitch(bc.src("evil_exhale", e0, 0.42)[::-1].copy(), -2.0)       # odwrócony wydech = wdech (jak w szepcie)
+        inh = _unit(inh[:ms(330)] * d.env_pts(ms(330), [(0, 0), (.26, 1), (.33, 0)]))
+        crack = [_unit(d.filt(_fade(d.repitch(d.from_onset(bc.src("gore_bones_crush", c - 0.03, 0.25), 0.5, thr_db=-8.0), -2.0), 0.05, 0.12),
+                              "hp", 400.0, order=2)) for c in cracks]
+        snarl = _clip("monster_growls_4", g0, 0.5, -2.0, 0.42, tail=.08, onset=False)
+        snarl = snarl * d.env_pts(len(snarl), [(0, .25), (.30, 1), (10, 1)])              # narasta do ciosu
+        x = d.mix([(inh, .75), (crack[0], 1.0, .07 + .015 * i), (crack[1], .9, .19 + .01 * i), (snarl, 1.0, .20)], ms(640))
+        x = d.saturate(_unit(d.filt(x, "hp", 35.0, order=2)), 1.9)
+        finalize("stalker_windup_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14), lufs=-13.0, fade_out_ms=60)
+
+
+STALKER_SWIPE_NEEDS = ["arrow_whoosh", "claws_anf003", "monster_growls_4"]
+_SWIPE = ((0.33, -6.0, 6.40, 8.15), (0.35, -8.0, 9.10, 11.15))      # (świst — szczyt ok. 60 ms po kontakcie [s], półtony, pazury [s], wydech [s])
+
+
+def _stalker_swipe_bake() -> None:
+    for i, (w0, semis, c0, g0) in enumerate(_SWIPE):
+        wh = _clip("arrow_whoosh", w0, 0.6, semis, 0.42, tail=.2)
+        claw = _unit(d.filt(_clip("claws_anf003", c0 - 0.05, 0.3, -2.0, 0.16, tail=.08), "hp", 1200.0, order=2))
+        grunt = _clip("monster_growls_4", g0, 0.3, -3.0, 0.22, tail=.12, onset=False)
+        x = d.saturate(_unit(d.filt(d.mix([(wh, 1.0), (claw, .45, .10), (grunt, .35)], ms(460)), "hp", 45.0, order=2)), 1.5)
+        finalize("stalker_swipe_%d" % (i + 1), x, lufs=-15.0, fade_out_ms=60)
+
+
 def stalker() -> None:
     """Wersje z nagrań dla Stalkera — wołane na końcu bake_sfx.build_stalker()."""
     bc.hybrid(["stalker_whisper_loop"], _whisper_bake, WHISPER_NEEDS)
@@ -566,6 +653,12 @@ def stalker() -> None:
     bc.hybrid(_keys("amb_far_cry", 2), _far_cry_bake, SHRIEK_NEEDS)
     bc.hybrid(_keys("stalker_step", 3), _stalker_step_bake, [sid for sid, _ in STALKER_STEP_SRC])
     bc.hybrid(["stalker_appear"], _stalker_appear_bake, APPEAR_NEEDS)
+    bc.hybrid(_keys("stalker_hit", len(_HIT_BITES)), _stalker_hit_bake, STALKER_HIT_NEEDS)
+    bc.hybrid(_keys("stalker_hiss", len(_HISS)), _stalker_hiss_bake, STALKER_HISS_NEEDS)
+    bc.hybrid(_keys("stalker_lit", len(_LIT)), _stalker_lit_bake, STALKER_LIT_NEEDS)
+    bc.hybrid(_keys("stalker_bait", len(_BAIT)), _stalker_bait_bake, STALKER_BAIT_NEEDS)
+    bc.hybrid(_keys("stalker_windup", len(_WINDUP)), _stalker_windup_bake, STALKER_WINDUP_NEEDS)
+    bc.hybrid(_keys("stalker_swipe", len(_SWIPE)), _stalker_swipe_bake, STALKER_SWIPE_NEEDS)
 
 
 # ============================================================ GRACZ (bake_sfx.build_player)
