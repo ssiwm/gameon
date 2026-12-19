@@ -196,7 +196,7 @@ const DEFS := {
 }
 
 ## Wysoki wróg (CLEARANCE_PLAN.md): „avoid” — niższe miejsce działa na niego jak ściana (Kapłan), „squeeze” — schyla się w nim i obniża
-## strefę trafień do prześwitu, „” — mieści się wszędzie. Stalker (stalker.gd) jest poza tym: jako jedyny przenika przeszkody (enemy3d.gd `phase`).
+## strefę trafień do prześwitu, „” — mieści się wszędzie. Stalker (stalker.gd) jest poza tym: przenika przeszkody, a schyla się tylko pod litą skałą (enemy3d.gd `phase`, `duck`).
 static func tall_mode(kind: String) -> String:
 	return String((DEFS.get(kind, {}) as Dictionary).get("tall", ""))
 

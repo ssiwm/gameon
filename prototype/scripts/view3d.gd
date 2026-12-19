@@ -1906,7 +1906,7 @@ func _sync_enemies(delta: float) -> void:
 				_enemies[id] = [n, null]                  # bez modelu nic nie widać (wszystkie rodzaje mają modele)
 				continue
 			# świat wokół modelu (CLEARANCE_PLAN.md): dłonie pod stropem i przed ścianą, schylanie wysokich (enemy3d `_cap_hand`, `_clamp_reach`,
-			# `_squeeze_pose`); Stalker przenika przeszkody — dostaje zajętość kafli do krawędzi przenikania (`cells`, `_phase_update`)
+			# `_squeeze_pose`); Stalker przenika przeszkody — dostaje zajętość kafli do krawędzi przenikania (`cells`, `_phase_update`), a strop tylko ze skały (ST4.1)
 			if n.has_method("headroom_at"):
 				e.ceiling = Callable(n, "headroom_at")
 			if n.has_method("wall_at"):

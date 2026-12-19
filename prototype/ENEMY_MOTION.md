@@ -63,6 +63,21 @@ w chwili uderzenia kolana. Klęknięcie zaczyna się tylko na podłożu: z kraw�
 
 Włosy i przednie pasma układają się wtedy na ziemi kość po kości (`_drape_hair`, SPEC `drape`), a nie przechodzą przez nią.
 
+## Stalker w ciasnym świecie: schylenie, wzrok i skradanie
+
+Od 1.7.904 (STALKER_PLAN.md ST4) na klip marszu nakładają się trzy rzeczy. Każda ma swoje miejsce w `_pose_biped`:
+
+- **Schylenie pod skałą** (`enemy3d.gd` `_duck_amount`, SPEC `duck`). Model mierzy wierzch własnej głowy i barków w bieżącej pozie i opuszcza się
+  tylko o tyle, ile wystają ponad strop, najwyżej o 10 px. Przygarbionemu w marszu wystarczy 1–3 px, stojącemu i zamierzającemu się 5–8 px.
+  Strop sprawdza też 0,25 s drogi przed sobą, więc schyla się, zanim wejdzie. Ruch daje sprężyna krytyczna liczona dokładnie: ta sama
+  droga przy 30, 60 i 120 kl./s. Strop podaje `stalker.gd` `headroom_at`: tylko lite kafle, a kolumna niższa niż 30 px to dla niego ściana.
+- **Wzrok** (`_gaze_head`, SPEC `gaze`, wagi stanów `GAZE_W`). Głowa i szyja obracają się od prawdziwego kierunku twarzy — po klipie, pochyleniu
+  i skłonie — do celu z serwera (`look`). Ciało się kołysze, a twarz trzyma cel. Za siebie patrzy zawsze przez bark od strony kamery, więc widać
+  oczy. Lokalnemu graczowi bliżej niż 70 px nie schyla głowy w dół o więcej niż 38° i odwraca ją lekko ku kamerze, żeby oczodoły zostały
+  widoczne. Gest (wabik, klęk), szarpnięcie na światło, krawędź i mur prowadzą głowę same.
+- **Skradanie** (`_lurk_pose`, SPEC `tempo_lurk`, wagi `LURK_W`). W czatowaniu, szukaniu i odejściu kolana są ugięte, tułów pochylony o 16°, szyja
+  wysunięta, a dłonie zwisają przed ciałem. Krok ma 57 px i 0,96 Hz przy 55 px/s. Polowanie: 47 px i 1,89 Hz przy 88 px/s.
+
 ## Testy i narzędzia odbioru
 
 ```text

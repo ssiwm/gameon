@@ -1,7 +1,7 @@
 # STALKER_PLAN — Stalker na poziomie gier AAA
 
 **Stan (2026-12-19): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897), ST2a (1.7.898), ST2c (1.7.899), ST2b (1.7.901),
-ST3 (1.7.903); ST4–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
+ST3 (1.7.903), ST4 (1.7.904); ST5–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
 na `main` 1.7.895 (`36ec18ba`). Materiał:
 - film studyjny;
 - 11 nagrań z kamery gry na z1_m3;
@@ -322,6 +322,22 @@ Koszt: średni do dużego (4–5 dni i strojenie).
 **Odbiór:** plansze `lowceil`, `grate` i `hunt`; oczy widoczne w ≥ 95% klatek w odległości 20–145 px.
 
 Koszt: średni (2–3 dni). Balans: prawie bez zmian (pod skałą strefa trafień niższa o najwyżej 10 px).
+
+**Zrobione w 1.7.904 (ST4):**
+- **Schylenie** liczy się z bieżącej pozy: opuszcza się o tyle, o ile wierzch jego głowy i barków wystaje ponad strop, a nie o stałą wartość.
+  W korytarzu na 3 kafle (48 px) to 2–3 px w marszu, 7–8 px w nasłuchu i w zapowiedzi. Sprawdza 0,25 s drogi przed sobą, więc schyla się, zanim
+  wejdzie. Strefa trafień: 48 px, najmniej 44 px.
+- **Odstępstwo od D3:** w pasie 30–44 px zostaje schylony o pełne 10 px i przenika tylko resztę. D3 mówiło, że przenika tam wyprostowany, ale wtedy
+  wstawałby, wchodząc w niższe miejsce. Kolumna niższa niż 30 px to dla niego ściana, próg albo barykada — poza się nie zmienia.
+- **Twarz** trzyma cel w każdym stanie poza klękiem, krawędzią i murem. Średni błąd w polowaniu: 4,6° z 145 px i 5,0° z 90 px (było 14,6° i 6,8°),
+  w nasłuchu 8° (było 26°). Przy lokalnym graczu błąd jest celowy (18° z 35 px, 39° z 20 px): nie schyla twarzy niżej niż o 38°, więc oczodoły
+  zostają widoczne. Gdy cel jest za plecami, oboje oczu widać zawsze; przedtem wcale.
+- **Chód:** czatowanie, szukanie i odejście 0,96 Hz i 57 px na cykl (było 1,24 Hz i 44 px), czubek głowy 39–43 px nad podłogą. Polowanie 1,89 Hz
+  i 47 px (było 1,67 Hz i 53 px), głowa 47–48 px. Prędkości bez zmian.
+- **Odbiór:** w 20–145 px od gracza oczy widać w 97% klatek pościgu, 95–98% szukania z odejściem i 98% obwąchania. W nagraniu groźby 92%,
+  bo Stalker staje tam pod kładką 28 px, którą przenika. Pod kratą przechodzi jak przedtem.
+- Koszt modelu: +0,01–0,03 ms na klatkę, pod skałą do +0,06 ms (cała poza ok. 0,43 ms).
+- Odgłosy węszenia i przeciskania zostają w ST6.1. Nagrania pokazują dwie rzeczy do ST5: jasną przepaskę i płaski połysk skóry.
 
 ### ST5 · Materiał i detal (V2, V3)
 

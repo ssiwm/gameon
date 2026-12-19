@@ -1311,7 +1311,8 @@ func _veil_state(e: Node3D, shown: bool, cast: int) -> bool:
 ## stopy (lewa ciężka, prawa lżejsza); szurnięcie prawej raz na cykl, gdy ta stopa sunie nisko nad ziemią. `tread` 0 (czatowanie) — cisza.
 func stalker_steps() -> void:
 	var dt := 1.0 / 60.0
-	for speed in [55.0, 88.0]:
+	for pace in [[55.0, 2], [88.0, 2], [55.0, 1]]:                   # px/s i stan: marsz, pościg, skradanie (LURK, ST4.3)
+		var speed: float = pace[0]
 		for flip in [false, true]:
 			var e: Node3D = Enemy.new()
 			root.add_child(e)
@@ -1320,7 +1321,7 @@ func stalker_steps() -> void:
 			var sk: Skeleton3D = e.get("_sk")
 			var b: Dictionary = e.get("_b")
 			var dir := -1.0 if flip else 1.0
-			var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": 2, "tread": 1.0}
+			var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": int(pace[1]), "tread": 1.0}
 			var prev := {}
 			var swing := {"Left": false, "Right": false}
 			var low := {"Left": INF, "Right": INF}
@@ -1356,11 +1357,12 @@ func stalker_steps() -> void:
 				for c in contacts:
 					if c[1] == st[1]: gap = minf(gap, absf(float(c[0]) - float(st[0])))
 				worst = maxf(worst, gap)
-			check("stalker steps at %.0f px/s (flip %s): %d events = %d contacts ±1, at most %.0f ms apart (<= 60)" % [speed, flip, steps.size(), contacts.size(), worst * 1000.0],
-				absi(steps.size() - contacts.size()) <= 1 and contacts.size() >= 20 and worst <= 0.0601)
+			var want := int(floor(10.0 * 2.0 * speed / maxf(float(e.call("gait_cycle_px")), 1.0))) - 2      # dwie stopy na cykl przez 10 s
+			check("stalker steps at %.0f px/s, st %d (flip %s): %d events = %d contacts ±1 (>= %d), at most %.0f ms apart (<= 60)" % [speed, int(pace[1]), flip, steps.size(), contacts.size(), want, worst * 1000.0],
+				absi(steps.size() - contacts.size()) <= 1 and contacts.size() >= want and worst <= 0.0601)
 			var sliding := 0
 			for d in drags: sliding += int(float(d[1]) > 0.5 and float(d[2]) < 0.12)
-			check("stalker drag at %.0f px/s (flip %s): %d scrapes for %d steps, %d with the right foot sliding low" % [speed, flip, drags.size(), steps.size(), sliding],
+			check("stalker drag at %.0f px/s, st %d (flip %s): %d scrapes for %d steps, %d with the right foot sliding low" % [speed, int(pace[1]), flip, drags.size(), steps.size(), sliding],
 				absi(drags.size() * 2 - steps.size()) <= 2 and sliding == drags.size())
 			info["tread"] = 0.0
 			var quiet := 0
@@ -1382,7 +1384,7 @@ func stalker_steps() -> void:
 func stalker_react() -> void:
 	var consts: Dictionary = (load("res://scripts/stalker.gd") as Script).get_script_constant_map()
 	var st_enum: Dictionary = consts["St"]
-	for pair in [["COWER", Enemy.STALKER_COWER], ["SEARCH", Enemy.STALKER_SEARCH], ["SNIFF", Enemy.STALKER_SNIFF]]:
+	for pair in [["LISTEN", Enemy.STALKER_LISTEN], ["COWER", Enemy.STALKER_COWER], ["SEARCH", Enemy.STALKER_SEARCH], ["SNIFF", Enemy.STALKER_SNIFF]]:
 		check("stalker react: STALKER_%s = stalker.gd St.%s (%d / %d)" % [pair[0], pair[0], int(pair[1]), int(st_enum[pair[0]])],
 			int(pair[1]) == int(st_enum[pair[0]]))
 	var hunt := int(st_enum["HUNT"])
@@ -1599,7 +1601,7 @@ func stalker_sniff() -> void:
 	var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": int(st_enum["LURK"]), "lit_seq": 0,
 		"bait_seq": 0, "hit_seq": 0, "hit_at": Vector2(2.0, -32.0), "hit_from": 1, "slow": false, "pressed": false, "look": Vector3.ZERO}
 	for look in [Vector3(18.0, -14.0, 1.0), Vector3(-18.0, -14.0, 1.0)]:
-		info.merge({"st": int(st_enum["LURK"]), "look": Vector3.ZERO}, true)
+		info.merge({"st": int(st_enum["HUNT"]), "look": Vector3.ZERO}, true)          # skradając się, jest już schylony (ST4.3)
 		_st_step(e, info, 60, "walk")
 		_st_step(e, info, 30)
 		var high := (e.call("_gp", b["Head"]) as Transform3D).origin.y / h
@@ -1610,7 +1612,7 @@ func stalker_sniff() -> void:
 		var to := Vector3(look.x * Enemy.PX, -look.y * Enemy.PX, 0.0) - head_at
 		var face := _face_dir(e)
 		var where := "ahead" if look.x > 0.0 else "behind"
-		# za plecami skręt jest ograniczony (SNIFF_YAW), więc liczy się pochylenie twarzy i odwrócenie ku kamerze
+		# za plecami skręt jest ograniczony (SPEC `gaze`), więc liczy się pochylenie twarzy i odwrócenie ku kamerze
 		var off := rad_to_deg(face.angle_to(to)) if look.x > 0.0 else absf(rad_to_deg(asin(face.y)) - rad_to_deg(asin(to.normalized().y)))
 		check("stalker sniff %s: bends over the player (head %.2f -> %.2f H)" % [where, high, low], low < high - 0.12 and float(e.get("_sniff_w")) >= 0.999)
 		check("stalker sniff %s: face on the player (off by %.0f°, towards the camera %.2f)" % [where, off, face.z], off <= 25.0 and (look.x > 0.0 or face.z > 0.5))
@@ -1635,6 +1637,143 @@ func _face_dir(e: Node3D) -> Vector3:
 ## Pochylenie twarzy (°): + w górę.
 func _face_pitch(e: Node3D) -> float:
 	return rad_to_deg(asin(clampf(_face_dir(e).y, -1.0, 1.0)))
+
+## Kąt (°) między twarzą i kierunkiem z głowy do `look` (px od stóp, y w dół).
+func _face_off(e: Node3D, look: Vector3) -> float:
+	var sk: Skeleton3D = e.get("_sk")
+	var at := sk.global_transform * (e.call("_gp", int((e.get("_b") as Dictionary)["Head"])) as Transform3D).origin - e.global_position
+	return rad_to_deg(_face_dir(e).angle_to(Vector3(look.x * Enemy.PX - at.x, -look.y * Enemy.PX - at.y, 0.0)))
+
+func _stalker_info(state: int, look: Vector3) -> Dictionary:
+	return {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": state, "lit_seq": 0, "bait_seq": 0, "hit_seq": 0,
+		"hit_at": Vector2(2.0, -32.0), "hit_from": 1, "slow": false, "pressed": false, "look": look, "tread": 1.0, "veil_to": Vector2(300.0, 0.0)}
+
+## `n` klatek marszu `speed` px/s (0 — stoi) w stronę `flip` ze stanem `info`; `each` (klatka) po każdej pozie.
+func _st_walk(e: Node3D, info: Dictionary, n: int, speed: float, flip: bool, each := Callable()) -> void:
+	for f in n:
+		e.position.x += (-1.0 if flip else 1.0) * speed * Enemy.PX / 60.0
+		e.motion_context(info)
+		e.track_hits(info)
+		e.pose(1.0 / 60.0, "walk" if speed > 0.0 else "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed / 60.0)
+		if each.is_valid():
+			each.call(f)
+
+## ST4.2 (STALKER_PLAN.md): twarz idzie za `look` z serwera. Po 0,5 s odchodzi od celu najwyżej o 15° — w marszu, skradaniu, szukaniu
+## i nasłuchu, w obie strony, także do celu wyżej i niżej — i tak już zostaje mimo kołysania ciała. Przy lokalnym graczu pochyla się najwyżej
+## o GAZE_DOWN (oczy widać z boku), a u innego peera (gracz daleko) do końca. Cel za plecami: twarz przez stronę kamery; gdy ciało się
+## odwróci, trafia na cel i w całym zwrocie ani razu nie odwraca się od kamery. Na kolanach i bez stanu (klient przed pierwszą paczką) nie patrzy.
+func stalker_gaze() -> void:
+	var st_enum: Dictionary = ((load("res://scripts/stalker.gd") as Script).get_script_constant_map())["St"]
+	for flip in [false, true]:
+		var fw := -1.0 if flip else 1.0
+		for case in [["HUNT", 88.0, Vector2(145.0, -12.0)], ["HUNT", 88.0, Vector2(60.0, -12.0)], ["HUNT", 88.0, Vector2(90.0, -110.0)],
+				["HUNT", 88.0, Vector2(100.0, 60.0)], ["LURK", 55.0, Vector2(90.0, -12.0)], ["SEARCH", 55.0, Vector2(60.0, -10.0)], ["LISTEN", 0.0, Vector2(60.0, -12.0)]]:
+			var e: Node3D = Enemy.new()
+			root.add_child(e)
+			e.life_seed = 4
+			e.setup("stalker")
+			var look := Vector3(fw * (case[2] as Vector2).x, (case[2] as Vector2).y, 1.0)
+			var info := _stalker_info(int(st_enum["HUNT"]), Vector3.ZERO)
+			_st_walk(e, info, 40, case[1], flip)                                     # najpierw bez celu: twarz z klipu
+			info.merge({"st": int(st_enum[case[0]]), "look": look}, true)
+			_st_walk(e, info, 30, case[1], flip)
+			var worst := [_face_off(e, look)]
+			_st_walk(e, info, 90, case[1], flip, func(_f: int) -> void: worst[0] = maxf(worst[0], _face_off(e, look)))
+			check("stalker gaze %s at %s (flip %s): face on the target after 0.5 s, worst %.1f° over 1.5 s (<= 15)" % [case[0], str(case[2]), flip, worst[0]], float(worst[0]) <= 15.0)
+			e.free()
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		e.life_seed = 4
+		e.setup("stalker", true)                                                         # jak view3d.gd: odległość od lokalnego gracza zna tylko model z wyłanianiem
+		# z bliska: u lokalnego gracza „spod czoła”, u innego peera prosto w dół
+		var close := Vector3(fw * 20.0, -12.0, 1.0)
+		var info := _stalker_info(int(st_enum["HUNT"]), close)
+		info["veil_to"] = Vector2(fw * 20.0, 10.0)
+		_st_walk(e, info, 60, 0.0, flip)
+		var shown := _face_pitch(e)
+		info["veil_to"] = Vector2(fw * 300.0, 10.0)
+		_st_walk(e, info, 60, 0.0, flip)
+		var bowed := _face_pitch(e)
+		check("stalker gaze (flip %s): near the local player the face stays up (%.0f° >= -%.0f), for a distant peer it bows to the victim (%.0f°)" % [flip, shown, Enemy.GAZE_DOWN + 2.0, bowed],
+			shown >= -(Enemy.GAZE_DOWN + 2.0) and shown < -20.0 and bowed < shown - 10.0)
+		# za plecami, potem zwrot
+		var behind := Vector3(-fw * 90.0, -12.0, 1.0)
+		info.merge({"st": int(st_enum["LURK"]), "look": behind}, true)
+		_st_walk(e, info, 60, 55.0, flip)
+		var over := _face_dir(e)
+		var away := [1.0, INF]
+		_st_walk(e, info, 60, 55.0, not flip, func(f: int) -> void:
+			away[0] = minf(away[0], _face_dir(e).z)
+			if f >= 40: away[1] = minf(away[1], 90.0 - _face_off(e, behind)))
+		check("stalker gaze (flip %s): a target behind is watched over the shoulder, towards the camera (z %.2f >= 0.7)" % [flip, over.z], over.z >= 0.7)
+		check("stalker gaze (flip %s): the turn never hides the face (z >= %.2f), on the target in 0.7 s (off by at most %.0f°)" % [flip, away[0], 90.0 - float(away[1])],
+			float(away[0]) >= -0.10 and 90.0 - float(away[1]) <= 15.0)
+		info.merge({"st": int(Enemy.STALKER_COWER), "look": close}, true)
+		_st_walk(e, info, 25, 0.0, not flip)
+		check("stalker gaze (flip %s): off on his knees (w=%.2f)" % [flip, float(e.get("_gaze_w"))], float(e.get("_gaze_w")) == 0.0)
+		info["st"] = -1
+		_st_walk(e, info, 30, 0.0, not flip)
+		check("stalker gaze (flip %s): off without a known state (w=%.2f)" % [flip, float(e.get("_gaze_w"))], float(e.get("_gaze_w")) == 0.0)
+		e.free()
+
+## ST4.3: skradanie. Przy tej samej prędkości (55 px/s) w LURK i SEARCH idzie wyraźnie niżej niż w marszu (czubek głowy ≥ 4 px, biodra niżej),
+## krokiem dłuższym co najmniej o 20% i rzadszym, z dłońmi przed biodrami; w pościgu (88 px/s) tempo powyżej 1,75 Hz. Przejście między
+## nimi trwa do 0,6 s i jest bez skoku: głowa najwyżej o 0,35 px na klatkę szybciej w pionie niż w samym kroku.
+func stalker_lurk() -> void:
+	var st_enum: Dictionary = ((load("res://scripts/stalker.gd") as Script).get_script_constant_map())["St"]
+	var got := {}
+	for case in [["HUNT", 55.0], ["LURK", 55.0], ["SEARCH", 55.0], ["HUNT", 88.0]]:
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		e.life_seed = 4
+		e.setup("stalker")
+		var sk: Skeleton3D = e.get("_sk")
+		var b: Dictionary = e.get("_b")
+		var info := _stalker_info(int(st_enum[case[0]]), Vector3(90.0, -12.0, 1.0))
+		_st_walk(e, info, 90, case[1], false)
+		var sum := {"head": 0.0, "hips": 0.0, "hand": 0.0}
+		_st_walk(e, info, 120, case[1], false, func(_f: int) -> void:
+			var at := func(n: String) -> Vector3: return (sk.global_transform * (e.call("_gp", b[n]) as Transform3D).origin - e.global_position) / Enemy.PX
+			sum["head"] += at.call("Head").y / 120.0
+			sum["hips"] += at.call("Hips").y / 120.0
+			sum["hand"] += (at.call("RightHand").x + at.call("LeftHand").x - 2.0 * at.call("Hips").x) / 240.0)
+		sum["cycle"] = float(e.call("gait_cycle_px"))
+		got["%s %.0f" % [case[0], case[1]]] = sum
+		e.free()
+	var walk: Dictionary = got["HUNT 55"]
+	for name in ["LURK 55", "SEARCH 55"]:
+		var g: Dictionary = got[name]
+		check("stalker %s: head %.1f -> %.1f px, hips %.1f -> %.1f px (lower by >= 4 and >= 2)" % [name, walk["head"], g["head"], walk["hips"], g["hips"]],
+			float(g["head"]) <= float(walk["head"]) - 4.0 and float(g["hips"]) <= float(walk["hips"]) - 2.0)
+		check("stalker %s: longer step (%.1f -> %.1f px a cycle, %.2f Hz), hands ahead of the hips by %.1f px (>= 5)" % [name, walk["cycle"], g["cycle"], 55.0 / float(g["cycle"]), g["hand"]],
+			float(g["cycle"]) >= float(walk["cycle"]) * 1.2 and float(g["hand"]) >= 5.0)
+	check("stalker hunt: quick march (%.2f Hz >= 1.75)" % (88.0 / float(got["HUNT 88"]["cycle"])), 88.0 / float(got["HUNT 88"]["cycle"]) >= 1.75)
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.life_seed = 4
+	e.setup("stalker")
+	var info := _stalker_info(int(st_enum["HUNT"]), Vector3(90.0, -12.0, 1.0))
+	_st_walk(e, info, 60, 55.0, false)
+	var hi: int = (e.get("_b") as Dictionary)["Head"]
+	var last := [NAN, 0.0]                                       # wysokość głowy w poprzedniej klatce, największa zmiana
+	var step := func(_f: int) -> void:
+		var y: float = ((e.get("_sk") as Skeleton3D).global_transform * (e.call("_gp", hi) as Transform3D).origin).y / Enemy.PX
+		if is_finite(last[0]): last[1] = maxf(last[1], absf(y - last[0]))
+		last[0] = y
+	var own := 0.0                                                # samo kołysanie kroku, bez zmiany chodu
+	var turn := 0.0
+	for state in ["HUNT", "LURK", "HUNT", "SEARCH", "HUNT"]:
+		info["st"] = int(st_enum[state])
+		last[1] = 0.0
+		_st_walk(e, info, 36, 55.0, false, step)
+		if state != "HUNT" or turn > 0.0: turn = maxf(turn, last[1])
+		var w := float(e.get("_lurk_w"))
+		check("stalker lurk: %s pose complete in 0.6 s (w=%.2f)" % [state, w], w == (0.0 if state == "HUNT" else 1.0))
+		last[1] = 0.0
+		_st_walk(e, info, 90, 55.0, false, step)
+		own = maxf(own, last[1])
+	check("stalker lurk: no jump between the gaits (head %.2f px a frame, the step itself %.2f, at most +0.35)" % [turn, own], turn <= own + 0.35)
+	e.free()
 
 ## Natężenie światła omni w punkcie, bez energii (wzór Forward+: okno (1 − (d/zasięg)^4)^2 i spadek d^−`omni_attenuation`).
 func _omni_k(l: OmniLight3D, p: Vector3) -> float:
@@ -2864,7 +3003,8 @@ func gait_slip_all() -> void:
 	var cases := [["wolek", 0.0, {}], ["rzeznik", 0.0, {}], ["rzeznik", float(Defs.DEFS["rzeznik"].speed) * 0.6, {}], ["kaplan", 0.0, {}],
 		["slepiec", 0.0, {}], ["slepiec", slepiec * 0.6, {}],
 		["slepiec", slepiec * float((Defs.DEFS["slepiec"].get("lunge", {}) as Dictionary).get("mult", 2.4)), {}, "run"],
-		["stalker", float(stalker["HUNT_SPEED"]), {}], ["stalker", float(stalker["LURK_SPEED"]), {}],
+		["stalker", float(stalker["HUNT_SPEED"]), {"st": 2}], ["stalker", float(stalker["LURK_SPEED"]), {"st": 2}],
+		["stalker", float(stalker["LURK_SPEED"]), {"st": 1}],                                       # skradanie (ST4.3): rzadszy, dłuższy krok
 		["mimik", 0.0, {"disguised": false, "since_reveal": 5.0}], ["mimik", 57.0, {"disguised": false, "since_reveal": 5.0}],
 		["mimik", 110.0, {"disguised": false, "since_reveal": 0.5}],
 		["zerca", 0.0, {}], ["skoczek", 0.0, {}], ["trzosek", 0.0, {}], ["lupacz", 18.0, {}], ["lupacz", 0.0, {}], ["lupacz", 70.0, {}]]
@@ -3404,6 +3544,9 @@ func _process(_dt: float) -> bool:
 		stalker_react()
 		stalker_kneel()
 		stalker_sniff()
+		stalker_gaze()
+		stalker_lurk()
+		stalker_steps()
 		stalker_veil()
 		stalker_ghost()
 		stalker_climb()
@@ -3439,6 +3582,8 @@ func _process(_dt: float) -> bool:
 	stalker_react()
 	stalker_kneel()
 	stalker_sniff()
+	stalker_gaze()
+	stalker_lurk()
 	stalker_veil()
 	stalker_ghost()
 	stalker_steps()

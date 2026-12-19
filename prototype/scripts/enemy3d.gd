@@ -30,7 +30,8 @@ const CEIL_HAND_R := 0.25                  ## m modelu: palce sięgają tyle w b
 const CEIL_PROBE := 80.0                   ## px: dalej nad stopami stropu nie szukamy (gest nie sięga)
 const CEIL_PLATE := 4.0                    ## px: najgrubsza płyta pomostu (Level3D.DECK_H „=” 0,24 kafla) — ręka wyżej nad jej krawędzią przechodzi nad nią
 ## Świat wokół modelu (CLEARANCE_PLAN.md): dłonie, głowa i tasak nie wchodzą w ścianę (`wall`), wysoki wróg schyla się pod niskim stropem
-## (`_squeeze_pose`). Stalker (SPEC `phase`) jako jedyny przenika przeszkody — bez tych ograniczeń, z krawędzią przenikania w shaderze.
+## (`_squeeze_pose`). Stalker (SPEC `phase`) jako jedyny przenika przeszkody — bez tych ograniczeń, z krawędzią przenikania w shaderze;
+## wyjątek to lita skała nad głową (SPEC `duck`).
 const BLADE_SLACK := 0.3                   ## px: tyle ostrza tasaka może wejść w świat, zanim obrócimy je w dłoni (cel planu: ≤ 4 px)
 const SQUEEZE_LEAD := 0.25                 ## s: prześwit sprawdzamy na drodze, jaką ciało przejdzie w tym czasie — schyla się, zanim wejdzie
 const SQUEEZE_RISE := 0.15                 ## s: wygładzenie powrotu prześwitu w górę (krawędź kraty bez drgań); w dół od razu (jest wyprzedzenie)
@@ -40,6 +41,12 @@ const SQUEEZE_LEAN_MAX := 72.0             ## °: najgłębszy skłon
 const SQUEEZE_DROP := 0.4                  ## część obniżenia brana z kolan (reszta ze skłonu)
 const SQUEEZE_DROP_MAX := 0.42             ## część wysokości bioder: najgłębszy przysiad
 const SQUEEZE_DROP_WALL := 0.6             ## …a ze ścianą tuż przed nim: skłon wkładałby głowę w ścianę, więc najpierw kolana i przysiad głębszy
+## Stalker pod litą skałą (SPEC `duck` = najwięcej px, STALKER_PLAN.md ST4.1, decyzja D3 a): opuszcza głowę i barki, gdy ich wierzch nie mieści
+## się pod stropem. `ceiling` daje mu tylko bryły (stalker.gd `headroom_at`) — kładki, kraty i resztę ponad `duck` dalej przenika, a dłonie
+## nad głową też.
+const DUCK_GAP := 2.5                      ## px: tyle zostaje między czaszką i skałą (lico skały w obrazie wystaje z kafla)
+const DUCK_W := 14.0                       ## 1/s: sprężyna krytyczna schylenia, bez odbicia — ok. 0,25 s do celu, tyle co wyprzedzenie SQUEEZE_LEAD
+const DUCK_FRONT := 8.0                    ## px: głowa wystaje przed ciało, więc strop sprawdzamy i przed nim
 const PHASE_COLS := 9                      ## Stalker: okno kafli wokół stóp dla krawędzi przenikania (kolumny, wiersze)
 const PHASE_ROWS := 7
 const PHASE_BAND := 0.15                   ## m: szerokość krawędzi przenikania (ciemnieje i rozpływa się w szumie)
@@ -169,8 +176,10 @@ const SPEC := {
 	# Stalker v2 (ANIM_QUALITY_PLAN.md A6g): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 20 kości pazurów (5 palców, `--claw-min=0.03`)
 	# z `tools/rig_trellis.py --joints --claws`. Stary model miał w siatce stopy 0,29 m za biodrami (całe ciało ok. 9° w przód) i ugięte kolana;
 	# nowy stoi prosto, więc pochylenie i przysiad daje profil `hunch` / `crouch`.
-	# `phase` (CLEARANCE_PLAN.md D3): jako jedyny przenika kładki, kraty, stropy i ściany — model w pełnej wysokości i geście, bez rąk pod
-	# stropem, cofania sprzed ściany i schylania; za przeszkodą ciemnieje i rozpływa się w szumie (`PHASE_FN`, `_phase_update`).
+	# `phase` (CLEARANCE_PLAN.md D3): jako jedyny przenika kładki, kraty i ściany — pełny gest, bez rąk pod stropem i cofania sprzed ściany;
+	# za przeszkodą ciemnieje i rozpływa się w szumie (`PHASE_FN`, `_phase_update`). Od 1.7.904 (STALKER_PLAN.md ST4): `duck` — pod litą skałą
+	# schyla się najwyżej o tyle px (`_duck_amount`), `gaze` — twarz trzyma cel (`_gaze_head`), `tempo_lurk` — krok w czatowaniu, szukaniu
+	# i odejściu (`_lurk_pose`).
 	# Oczy (ENEMY_POLISH_PLAN.md E2, GDD §8.5): czerwone jak w koncepcie A6g, w oczodołach modelu v2; jasność `eye_a` ze `stalker.gd`
 	# (`eye_fade`: moc ∝ `eye_a`, liczona lokalnie od własnego gracza), a przy `mod.a` = 0 ciało jest ukryte — z daleka same oczy
 	# Krok (E4): `tempo` z klipu `zombie_walk` — w pościgu (88 px/s) i podchodzeniu (55 px/s) stopa w podporze stoi; dawny cykl 1,1 s
@@ -192,7 +201,8 @@ const SPEC := {
 	# ST2 (1.7.898): `rim` — siła blasku krawędzi w mroku (VEIL_LIGHT). `steps`: krok z kontaktu stopy (`EnemyFx.tread`), nie z drogi co 26 px:
 	# `voice` głos stwora, `ground` dB odgłosu podłoża względem niego, `drag` ułamek cyklu, w którym ciągnięta prawa stopa zaczyna szurać
 	# (klip `zombie_walk`: lewa staje na początku cyklu, prawa w połowie, prawa sunie po ziemi od 0,12 do 0,27 cyklu). Głośność daje `tread`.
-	"stalker": {"ao_strength": 0.6, "body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.7, 0.12, 0.6, 2.5, 0.7, 1.3],
+	"stalker": {"ao_strength": 0.6, "body_motion": true, "flare": 0.18, "phase": true, "fit": ["height", 54.0], "frame_h": 60.0, "cycle": 1.1, "tempo": [0.95, 0.13, 0.7, 2.8, 0.65, 1.2],
+		"tempo_lurk": [0.42, 0.12, 0.5, 2.0, 0.8, 1.5], "plant": [1.8, 16.0, 0.35, 0.5], "gaze": [70.0, 62.0, 48.0], "duck": 10.0,
 		"wounds": {"r": 0.04, "heal": 1.3, "goo": true, "drip": [0.9, 1.8, 1.3]}, "hit_amp": 0.45, "react": true, "climbs": true,
 		"eye_light": {"range": 2.6, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.15, 0.15, 0.35]}, "rim": 0.05,
 		"steps": {"voice": "stalker_step", "db": -8.0, "pitch": 0.86, "ground": 2.0, "drag": 0.12},
@@ -758,6 +768,10 @@ var _sq_room := INF                          ## px: wygładzony prześwit nad dr
 var _sq_fb := 0.0                            ## m modelu: poprawka obniżenia ze sprzężenia zwrotnego (wierzch otoczki skóry kontra prześwit)
 var squeeze_low := 0.0                       ## m modelu: bieżące obniżenie wierzchu (skłon + przysiad; testy)
 var squeeze_top := NAN                       ## px: wierzch otoczki skóry w ostatniej klatce schylania (NAN — nie schyla się)
+var duck_px := 0.0                           ## px: bieżące schylenie Stalkera pod skałą (`_duck_amount`; testy)
+var _duck_v := 0.0                           ## px/s: prędkość sprężyny schylenia
+var _duck_top := NAN                         ## px nad stopami: wierzch głowy i barków bez schylenia (wygładzony pomiar z otoczki)
+var _duck_near := false                      ## skała niższa niż on nad drogą ciała: wtedy mierzy wierzch głowy
 var _phase_img: Image
 var _phase_tex: ImageTexture
 var phase_on := false                        ## Stalker: w oknie wokół niego jest przeszkoda — shader liczy krawędź przenikania
@@ -835,6 +849,33 @@ const LOOK_LAG := 5.0                      ## 1/s: pościg kierunku głowy za ce
 var look := Vector3.ZERO
 var _look_rel := Vector2.ZERO
 var _look_w := 0.0
+## Wzrok Stalkera (SPEC `gaze` = [° odwrócenia za siebie, ° w dół, ° w górę], STALKER_PLAN.md ST4.2): twarz idzie za `look` z serwera —
+## w marszu za celem, w zapowiedzi za ofiarą, w szukaniu za sprawdzanym miejscem. Liczona od prawdziwego kierunku twarzy po klipie,
+## pochyleniu i skłonie, więc ciało się kołysze, a twarz trzyma cel. Cel za plecami: przez bark od strony kamery. Siła wg stanu `st`
+## (stalker.gd St): na kolanach, na krawędzi i w murze 0.
+const GAZE_W := {1: 1.0, 2: 1.0, 3: 0.85, 4: 1.0, 5: 0.8, 7: 0.6, 10: 0.8, 11: 1.0, 12: 1.0}
+const GAZE_IN := 0.3                       ## s do pełnej siły
+const GAZE_LAG := 9.0                      ## 1/s: pościg kierunku twarzy za celem (0,5 s — cel złapany)
+const GAZE_SIDE := Vector2(2.0, 14.0)      ## px od głowy w poziomie: bliżej (cel pod nim) nie odwraca się na bok, dalej w pełni
+const GAZE_STEEP := 4.0                    ## px: najmniejsza odległość w poziomie do kąta w pionie
+const GAZE_FEET := Vector2(10.0, 30.0)     ## px: nasłuchuje źródła pod nogami — wtedy słucha (przekrzywiona głowa), zamiast patrzeć w ziemię
+const GAZE_MAX := 1.5                      ## rad: najwięcej, o ile szyja i głowa odchodzą od klipu
+const GAZE_NEAR := Vector2(70.0, 45.0)     ## px od ciała do lokalnego gracza: od dalszej do bliższej głowa przestaje się pochylać…
+const GAZE_DOWN := 38.0                    ## …° w dół najwyżej tyle z bliska: oczodoły zostają widoczne z boku, spojrzenie „spod czoła”
+const GAZE_CAM := Vector2(4.0, 14.0)       ## ° ku kamerze: z daleka i z bliska (twarz trzy czwarte, nie czysty profil)
+const GAZE_LAMP := Vector2(0.165, 0.071)   ## m modelu od kości głowy: środek między oczami w zapowiedzi z klipu (światło oczu, SPEC `eye_light`)
+var _gaze_w := 0.0
+var _gaze_dir := Vector3.ZERO              ## kierunek twarzy w świecie (wygładzony); zero — zaczyna od bieżącego
+## Skradanie (ST4.3): czatuje, szuka i odchodzi nisko — ugięte kolana, tułów w przód, szyja wysunięta, ręce zwisają przed nim i ledwie się
+## kołyszą, długi krok z własnym tempem (SPEC `tempo_lurk`). Polowanie ma tempo szybsze i szarpane (SPEC `tempo`, `plant`).
+const LURK_W := {1: 1.0, 10: 1.0, 11: 1.0, 12: 0.4}
+const LURK_IN := 0.4                       ## s przejścia między skradaniem i marszem
+const LURK_LEAN := 16.0                    ## ° tułowia w przód
+const LURK_DROP := 0.10                    ## m modelu: niżej na kolanach
+const LURK_NECK := 20.0                    ## ° szyi w przód (twarz i tak trzyma cel)
+const LURK_HANDS := Vector3(0.34, 0.74, 0.30)   ## m modelu: nadgarstki przed ciałem (x od osi, wysokość, rozstaw)
+const LURK_SWING := 0.09                   ## m modelu: kołysanie rąk
+var _lurk_w := 0.0
 const HEED_YAW := 70.0                     ## ° obrotu głowy za hałasem zza pleców (IDLE_PLAN.md A5) — przez stronę kamery, żeby było widać twarz
 const HEED_PITCH := 35.0                   ## ° najwyżej w górę / w dół
 var _heed_w := 0.0
@@ -981,7 +1022,7 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 				ev["seen"] = _veil_sh if _veiled else 1.0
 			_push_fx(ev)
 			if _spec.has("plant"):
-				plant_kick(float((_spec["plant"] as Array)[3]) if hand else 1.0)
+				plant_kick(float((_spec["plant"] as Array)[3]) if hand else 1.0 - _lurk_w)      # skradający się Stalker stawia stopy miękko
 		_step_seen = true
 		_step_n = n
 	_paw_cues(anim)
@@ -1054,7 +1095,7 @@ func mouth_world() -> Vector3:
 
 ## Migawka zapowiedzi z symulacji. Zegar modelu nie rozstrzyga trafień.
 func motion_context(info: Dictionary) -> void:
-	if _spec.has("track"):
+	if _spec.has("track") or _spec.has("gaze"):
 		look = info.get("look", Vector3.ZERO)
 	if not _plate_mats.is_empty():
 		var mask := int(info.get("shell", 7))                             # enemy_mole.gd `view_extra`: bit = płyta cała
@@ -1716,7 +1757,8 @@ var _listen_w := 0.0                         ## 0..1 waga pozy nasłuchu Stalker
 ## Trafienia (`hit_seq`) to zwykła sprężyna HIT_SPRING_KINDS ze słabym `hit_amp` i rany SPEC `wounds`, które się zasklepiają (`heal`).
 ## - `smash_seq` +1 → cios w barykadę (ST2.6): gest SMASH_CLIPS[`smash_move`], strony na przemian z parzystości licznika. Licznik rośnie
 ##   SMASH_LEAD = 0,35 s przed ciosem serwera i tyle trwa zamach w klipie; `smash_age` dosuwa zegar gestu, gdy paczka przyszła później.
-const STALKER_COWER := 6                     ## stalker.gd St.COWER (test_enemy_motion.gd sprawdza zgodność)
+const STALKER_LISTEN := 3                    ## stalker.gd St.LISTEN (test_enemy_motion.gd sprawdza zgodność)…
+const STALKER_COWER := 6                     ## …St.COWER…
 const STALKER_SMASH := 7                     ## …i St.SMASH
 const SMASH_CLIPS := ["rend", "rend_both", "ram"]   ## gest wg stalker.gd Smash: pazury, oburęczny na koniec, bark w drzwi metalowe
 const SMASH_SWING := 0.20                    ## s gestu: świst zamachu…
@@ -1739,10 +1781,9 @@ const COWER_SHAKE := Vector3(1.3, 0.008, 12.0)   ## drżenie z napięcia: ° tu�
 const SNIFF_IN := 0.28                       ## s wejścia i wyjścia z węszenia
 const SNIFF_LEAN := 36.0                     ## °: w przód nad obwąchiwanego (twarz z 48 px nad podłogą schodzi do ok. 37)…
 const SNIFF_DROP := 0.14                     ## …ułamek wysokości bioder: kolana…
+const SNIFF_NECK := 14.0                     ## …° szyi w przód…
 const SNIFF_HANDS := Vector3(-0.20, 0.06, 0.16)   ## …i dłonie: w tył, w górę i na boki, żeby go nie dotknąć
 const SNIFF_SEARCH := 0.55                   ## siła tej pozy na przystanku w szukaniu
-const SNIFF_PITCH := 65.0                    ## °: najwięcej, o ile głowa schyla się ku `look`…
-const SNIFF_YAW := 70.0                      ## …i odwraca za siebie, przez stronę kamery
 const SNIFF_PULSE := Vector3(0.24, 3.0, 1.0)   ## s jednego wdechu, ile wdechów w serii, s od serii do serii
 const SNIFF_NOD := 5.0                       ## °: głowa podrywa się w każdym wdechu…
 const SNIFF_SHRUG := 0.09                    ## …a barki idą w górę (rad)
@@ -1779,7 +1820,6 @@ var bait_flinches := 0
 var _cower_prev := -1.0                      ## zegar gestu `cower` z poprzedniej klatki (`_cower_cues`)
 var _sniff_w := 0.0                          ## 0..1: poza węszenia (na przystanku w szukaniu do SNIFF_SEARCH)
 var _sniff_t := 0.0                          ## s od początku węszenia (`_sniff_pulse`)
-var _sniff_rel := Vector2.ZERO               ## px od stóp do tego, co węszy (`look` z serwera)
 var smashes := 0                             ## ciosy w barykadę
 var _flare := 0.0                            ## bieżąca siła obwódki (testy, zrzuty)
 ## Przemiana Mimika po demaskacji (MIMIC_PLAN.md M7, SPEC `morph`): czas od demaskacji z symulacji (`since_reveal`) → waga przemiany.
@@ -2635,8 +2675,10 @@ func setup(k: String, veiled := false) -> bool:
 	_prepare_soles()
 	if _spec.get("death_floor", false) or EnemyDefs.tall_mode(k) != "":
 		_prepare_hull()                           # przy budowie modelu, jak podeszwy — nie przycina gry w chwili pierwszej śmierci ani pierwszego schylenia
-	if deform == "" and not _spec.get("quad", false) and not _spec.get("phase", false):
+	if deform == "" and not _spec.get("quad", false) and (not _spec.get("phase", false) or _spec.has("duck")):
 		_prepare_clip_sets()                      # dwunożni i pełzacze: dłonie, głowa i ciało przed ścianą (raz na rodzaj, z otoczki skóry)
+		if _spec.has("duck"):
+			_clip_sets = {"head": _clip_sets.get("head", [])}      # Stalker: sama głowa pod skałę; z zestawami dłoni liczyłby też `_arm_above_floor` (+0,25 ms)
 	if _spec.has("death_blade"):
 		_prepare_blade()
 	if _spec.has("grip") and not _claws.is_empty():
@@ -2881,6 +2923,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_life = IdleLife.new(life_seed if life_seed >= 0 else (hash(kind) ^ (_life_count * 7919)) & 0x7fffffff, _spec.get("idle", {}))
 	if _spec.has("track"):
 		_look_step(delta, anim)
+	if _spec.has("gaze"):
+		_gaze_step(delta)
 	if _spec.has("wounds"):
 		_life.rate = 1.0 + float(((_spec["wounds"] as Dictionary).get("breath", [0.0, 0.0]) as Array)[1]) * low_hp      # zadyszka (V1)
 	_life.step(delta, anim == "sleep", not _dead and not alert and anim != "windup" and _clip == "" and _hr_x == Vector4.ZERO and _sp == 0 and not _airborne and _sniff_w == 0.0,
@@ -3576,10 +3620,6 @@ func _react_info(info: Dictionary) -> void:
 	_smash_ram = int(info.get("smash_move", 0)) == 2
 	_press_on = bool(info.get("slow", false))
 	_press_full = bool(info.get("pressed", false))
-	if s == STALKER_SNIFF or s == STALKER_SEARCH:
-		var at: Vector3 = info.get("look", Vector3.ZERO)
-		if at.z > 0.5:
-			_sniff_rel = Vector2(at.x, at.y)
 	var hf := float(info.get("hit_from", 0))
 	if hf != 0.0:
 		_press_side = signf(hf) * (1.0 if _face >= 0.0 else -1.0)
@@ -3633,6 +3673,8 @@ func _react_reset() -> void:
 	_smash_w = 0.0
 	_sniff_w = 0.0
 	_sniff_t = 0.0
+	_gaze_w = 0.0
+	_lurk_w = 0.0
 	_cower_prev = -1.0
 
 ## 0..1: szarpnięcie na światło — skok w 0,06 s, potem wygasa do LIT_JERK_T.
@@ -3725,6 +3767,9 @@ func _react_bones() -> void:
 		_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(pitch) * lj)
 		if dx < 0.0:
 			_rot_world(_b["Head"], Vector3.UP, -deg_to_rad(LIT_BACK_YAW) * _cam_c * lj)      # za plecami: przez bark ku kamerze
+	var neck := LURK_NECK * _lurk_k() + SNIFF_NECK * smoothstep(0.0, 1.0, _sniff_w)
+	if neck > 0.01:
+		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(neck))          # szyja wysunięta; twarz i tak trzyma cel (`_gaze_head`)
 	var shrug := SNIFF_SHRUG * _sniff_w * _sniff_pulse() if _sniff_w > 0.001 else 0.0
 	if _clip == "attack" and _motion_name in COWERS:
 		shrug += COWER_SHRUG * _motion_weight * smoothstep(0.05, 0.25, _clip_t) * (1.0 - smoothstep(1.45, 1.75, _clip_t))
@@ -4639,6 +4684,9 @@ func _place_eyes() -> void:
 			var eyes_at: Vector3 = ((_eyes[0] as Node3D).global_position + (_eyes[1] as Node3D).global_position) * 0.5
 			var forward := (global_transform.basis * Vector3(1.0, 0.0, 0.0)).normalized()
 			var at: Array = el.get("at", [0.25, 0.0, 0.0])
+			if _spec.has("gaze"):
+				# głowa schylona ku ofierze (ST4.2) nie zabiera światła spod uniesionych dłoni: oczy liczone jak przy twarzy na wprost
+				eyes_at = _sk.global_transform * hp.origin + (forward * GAZE_LAMP.x + Vector3.UP * GAZE_LAMP.y) * _scale
 			_eye_light.global_position = eyes_at + forward * float(at[0]) + Vector3.UP * float(at[1]) + Vector3.BACK * float(at[2])
 
 ## Światło oczu w zapowiedzi tylko na ciało i graczy (SPEC `eye_light`, ST1.5): siatki modelu dostają dodatkową warstwę EYE_LIT_LAYER,
@@ -7105,12 +7153,76 @@ func _turn_head(rel: Vector2, w: float, yaw_max: float, pitch_max: float) -> voi
 		_rot_world(int(_heed_bones[0]), axis, ang * 0.35)
 	_rot_world(int(_heed_bones[1]), axis, ang * 0.65)
 
-## Głowa węszącego Stalkera (ST3.3–ST3.4) ku temu, na co patrzy serwer (`look`), w każdym wdechu z krótkim podrywem.
+## Siła wzroku i skradania Stalkera (ST4.2–ST4.3) ze stanu `st`: klęk, krawędź, mur i śmierć puszczają obie.
+func _gaze_step(delta: float) -> void:
+	var free := not _dead and _act == null
+	var w := float(GAZE_W.get(_st_now, 0.0)) if free and look.z > 0.5 else 0.0
+	if _st_now == STALKER_LISTEN:
+		w *= lerpf(0.25, 1.0, smoothstep(GAZE_FEET.x, GAZE_FEET.y, absf(look.x)))
+	_gaze_w = move_toward(_gaze_w, w, delta / GAZE_IN)
+	_lurk_w = move_toward(_lurk_w, float(LURK_W.get(_st_now, 0.0)) if free else 0.0, delta / LURK_IN)
+
+## Twarz ku `look` (ST4.2) z siłą `_gaze_w` × `hold`: szyja 35%, głowa 65% kąta od bieżącego kierunku twarzy do celu. Kierunek celu jest
+## wygładzany w świecie, więc obrót ciała w zwrocie go nie ciągnie za sobą.
+func _gaze_head(hold: float) -> void:
+	var w := smoothstep(0.0, 1.0, _gaze_w) * hold
+	if w < 0.001 or not is_inside_tree():
+		_gaze_dir = Vector3.ZERO
+		return
+	var cfg: Array = _spec["gaze"]
+	var head: int = _b["Head"]
+	var g := _sk.global_transform
+	var at := g * _gp(head).origin - global_position
+	var face := (g.basis.orthonormalized() * _gp(head).basis.orthonormalized() * _sk.get_bone_global_rest(head).basis.orthonormalized().inverse() * Vector3.RIGHT).normalized()
+	var fwd := global_transform.basis.x
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var dx := look.x * PX - at.x
+	var dy := -look.y * PX - at.y
+	var yaw_max := deg_to_rad(float(cfg[0]))
+	var a := fwd.signed_angle_to(Vector3(1.0 if dx >= 0.0 else -1.0, 0.0, 0.0), Vector3.UP)
+	if absf(a) > deg_to_rad(150.0):
+		a = -absf(a) * signf(fwd.x)                          # za siebie zawsze przez stronę kamery
+	var yaw := clampf(a, -yaw_max, yaw_max) * smoothstep(GAZE_SIDE.x * PX, GAZE_SIDE.y * PX, absf(dx))
+	var back := absf(yaw) / yaw_max
+	var near := (1.0 - smoothstep(GAZE_NEAR.y, GAZE_NEAR.x, _veil_to.length())) if _veil_to != Vector2.ZERO else 0.0
+	yaw -= deg_to_rad(lerpf(GAZE_CAM.x, GAZE_CAM.y, near)) * fwd.x * (1.0 - back)
+	var down := deg_to_rad(lerpf(float(cfg[1]), GAZE_DOWN, near * (1.0 - _sniff_w)))      # węszy z twarzą przy graczu: pochyla się do końca
+	var pitch := clampf(atan2(dy, maxf(absf(dx), GAZE_STEEP * PX)), -down, deg_to_rad(float(cfg[2]))) * (1.0 - 0.35 * back)
+	var want := (fwd.rotated(Vector3.UP, yaw) * cos(pitch) + Vector3.UP * sin(pitch)).normalized()
+	if _gaze_dir == Vector3.ZERO:
+		_gaze_dir = face
+	if _gaze_dir.angle_to(want) > 0.001:
+		_gaze_dir = _gaze_dir.slerp(want, 1.0 - exp(-GAZE_LAG * _pose_dt)).normalized()
+	var inv := g.basis.inverse()
+	var f_sk := (inv * face).normalized()
+	var d_sk := (inv * _gaze_dir).normalized()
+	var axis := f_sk.cross(d_sk)
+	if axis.length() < 0.0001:
+		return
+	axis = axis.normalized()
+	var ang := minf(f_sk.angle_to(d_sk), GAZE_MAX) * w
+	_rot_world(_b["Neck"], axis, ang * 0.35)
+	_rot_world(head, axis, ang * 0.65)
+
+## Siła pozy skradania: węszenie (ST3) ma własną, więc jej ustępuje.
+func _lurk_k() -> float:
+	return smoothstep(0.0, 1.0, _lurk_w) * (1.0 - _sniff_w)
+
+func _lurk_pose(p: Dictionary) -> void:
+	var w := _lurk_k()
+	if w < 0.001:
+		return
+	p["lean"] = float(p["lean"]) + LURK_LEAN * w
+	p["drop"] = float(p["drop"]) + LURK_DROP * w
+	var free := w * (1.0 - _press_w)                          # osłona przedramieniem pod ogniem ma pierwszeństwo
+	var swing := LURK_SWING * sin(_phase) * _gait_w
+	for hand in ["hR", "hL"]:
+		var sg := 1.0 if hand == "hR" else -1.0
+		p[hand] = (p[hand] as Vector3).lerp(Vector3(_x0 + LURK_HANDS.x + swing * sg, LURK_HANDS.y + 0.04 * absf(swing) / LURK_SWING, LURK_HANDS.z * sg), free)
+
+## Głowa węszącego Stalkera (ST3.3–ST3.4): ku obwąchiwanemu prowadzi ją wzrok (`_gaze_head`), tu krótki podryw w każdym wdechu.
 func _sniff_head() -> void:
-	var head := _sk.global_transform * _gp(_b["Head"]).origin if is_inside_tree() else Vector3(0.0, _gp(_b["Head"]).origin.y * _scale, 0.0)
-	var up := (head.y - global_position.y) / PX if is_inside_tree() else head.y / PX
-	var ahead := (head.x - global_position.x) / PX if is_inside_tree() else 0.0
-	_turn_head(_sniff_rel + Vector2(-ahead, up), smoothstep(0.0, 1.0, _sniff_w), SNIFF_YAW, SNIFF_PITCH)
 	_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(SNIFF_NOD) * _sniff_pulse() * _sniff_w)
 
 ## Kierunek i waga śledzenia celu (E5): od oczu do celu, z opóźnieniem LOOK_LAG; we śnie, w trakcie wstawania i po śmierci — nie.
@@ -7365,6 +7477,12 @@ func _clip_cycle_px(speed_px: float, delta: float) -> float:
 	if sd.is_empty() or float(sd[0]) < 0.01:
 		_stride_k = 1.0
 		return 0.0
+	if _lurk_w > 0.0:
+		var slow: Array = _spec.get("tempo_lurk", g)             # skradanie Stalkera (ST4.3): rzadszy, dłuższy krok
+		var mix := []
+		for i in g.size():
+			mix.append(lerpf(float(g[i]), float(slow[i]), smoothstep(0.0, 1.0, _lurk_w)))
+		g = mix
 	return _tempo_px(g, float(sd[0]), speed_px, delta)
 
 ## Tempo `g` (SPEC `tempo`) dla kroku klipu `stride_m` (m szkieletu na cykl): ustawia `_stride_k` i zwraca drogę ciała na cykl (px).
@@ -7583,6 +7701,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		_climb_pose(p)
 	if not _dead and _spec.has("react"):
 		_react_pose(p)
+	if _lurk_w > 0.0 and not _dead:
+		_lurk_pose(p)
 	if not _dead and _wake_t < float((_spec.get("wake", {}) as Dictionary).get("dur", 0.0)):
 		p = _wake_pose(p)
 	if not _dead and _face_chest != _face:
@@ -7753,6 +7873,9 @@ func _pose_biped(anim: String, delta: float) -> void:
 	if not _dead:
 		var rest_w := (float(_w["idle"]) + float(_w["sleep"])) / maxf(sum, 0.0001) * (0.0 if _act != null else 1.0)
 		var calm := (0.0 if _clip == "hit" else 1.0) * (1.0 - _hit_busy())
+		if _spec.has("gaze"):
+			# pod kulami patrzy dalej, tylko słabiej; gest (wabik, klęk), szarpnięcie na światło i krawędź prowadzą głowę same
+			_gaze_head((1.0 - 0.5 * _hit_busy()) * (1.0 - _gesture_w()) * (1.0 - _lit_jerk()) * (1.0 - 0.6 * _press_w))
 		_idle_post(rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
 		_apply_heed(_heed_w * rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
 		if _look_w > 0.001:
@@ -8277,11 +8400,22 @@ func _fit_px() -> float:
 ## w stronę ruchu — schyla się, zanim wejdzie. Omijający (Kapłan) liczy tylko nad sobą: staje na skraju kładki wyprostowany, a schyla się,
 ## gdy trafił pod nią (spadł, pchnięty). W dół od razu, w górę z wygładzeniem SQUEEZE_RISE (krawędź kraty bez drgań).
 func _squeeze_room(need: float) -> float:
-	var lim := need + 2.0
-	var a := -body_half + 0.5
-	var b := body_half - 0.5
-	if EnemyDefs.tall_mode(kind) == "squeeze":
-		var lead := _fwd_speed * (1.0 if _face >= 0.0 else -1.0) * SQUEEZE_LEAD      # px w świecie (+ w prawo)
+	var room := _path_room(need + 2.0, EnemyDefs.tall_mode(kind) == "squeeze")
+	if room <= _sq_room:
+		_sq_room = room
+	else:
+		_sq_room = lerpf(_sq_room, room, 1.0 - exp(-_pose_dt / SQUEEZE_RISE))
+		if room - _sq_room < 0.05:
+			_sq_room = room
+	return _sq_room
+
+## Najmniejszy `ceiling` (px, najwyżej `lim`) nad ciałem, z `ahead` także nad drogą SQUEEZE_LEAD s w stronę ruchu i `front` px przed twarzą.
+func _path_room(lim: float, ahead: bool, front := 0.0) -> float:
+	var fw := 1.0 if _face >= 0.0 else -1.0
+	var a := -body_half + 0.5 - (front if fw < 0.0 else 0.0)
+	var b := body_half - 0.5 + (front if fw > 0.0 else 0.0)
+	if ahead:
+		var lead := _fwd_speed * fw * SQUEEZE_LEAD      # px w świecie (+ w prawo)
 		if lead > 0.0:
 			b += lead
 		else:
@@ -8293,21 +8427,62 @@ func _squeeze_room(need: float) -> float:
 		if x >= b:
 			break
 		x = minf(x + 8.0, b)
-	if room <= _sq_room:
-		_sq_room = room
-	else:
-		_sq_room = lerpf(_sq_room, room, 1.0 - exp(-_pose_dt / SQUEEZE_RISE))
-		if room - _sq_room < 0.05:
-			_sq_room = room
-	return _sq_room
+	return room
+
+## Schylenie Stalkera pod skałą (SPEC `duck`, ST4.1; m modelu): tyle, ile wierzch głowy i barków bieżącej pozy (`_duck_top`) ma ponad prześwit,
+## najwyżej `duck` px — resztę przenika. Sprężyna krytyczna z rozwiązaniem dokładnym: ten sam ruch przy każdym FPS. Na krawędzi (wspinaczka,
+## skok, mur) i po śmierci się prostuje.
+func _duck_amount() -> float:
+	var want := 0.0
+	var need := _fit_px()
+	_duck_near = false
+	if ceiling.is_valid() and not _dead and _act == null:
+		var room := _path_room(need + 2.0, true, DUCK_FRONT)
+		_duck_near = room < need + 1.5
+		if _duck_near:
+			want = clampf((_duck_top if is_finite(_duck_top) else need) - (room - DUCK_GAP), 0.0, float(_spec["duck"]))
+	var e := exp(-DUCK_W * _pose_dt)
+	var d := duck_px - want
+	var c := _duck_v + DUCK_W * d
+	duck_px = want + (d + c * _pose_dt) * e
+	_duck_v = (_duck_v - c * DUCK_W * _pose_dt) * e
+	if want == 0.0 and absf(duck_px) < 0.02 and absf(_duck_v) < 0.1:
+		duck_px = 0.0
+		_duck_v = 0.0
+	squeeze_low = maxf(duck_px, 0.0) / (_scale / PX)
+	return squeeze_low
+
+## Wierzch głowy i barków po pełnej pozie (zestaw „head” otoczki skóry: od Spine2 w górę, bez rąk) — z niego `_duck_amount` następnej klatki.
+## Liczony tylko pod skałą i dopóki się nie wyprostuje.
+func _duck_feedback() -> void:
+	if not (_duck_near or duck_px > 0.0) or not is_inside_tree():
+		_duck_top = NAN
+		squeeze_top = NAN
+		return
+	var g := _sk.global_transform
+	var poses := {}
+	var top := -INF
+	for sample in _clip_sets["head"]:
+		var point := Vector3.ZERO
+		for inf in sample:
+			var bone: int = inf[0]
+			if not poses.has(bone):
+				poses[bone] = _gp(bone)
+			point += (poses[bone] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
+		top = maxf(top, (g * point).y)
+	squeeze_top = (top - global_position.y) / PX
+	var free := squeeze_top + maxf(duck_px, 0.0)
+	_duck_top = free if not is_finite(_duck_top) else lerpf(_duck_top, free, 1.0 - exp(-10.0 * _pose_dt))
 
 ## Przy skręcie klatki Kapłana w rytuale szczyt siatki wychodzi wyżej niż próbka otoczki.
 func _squeeze_gap() -> float:
 	return 1.4 if kind == "kaplan" else SQUEEZE_GAP
 
 ## Obniżenie wierzchu (m modelu) wysokiego wroga (`tall` w enemy_defs) pod niskim stropem (CLEARANCE_PLAN.md E4): brak do prześwitu nad drogą
-## ciała + poprawka sprzężenia zwrotnego (`_squeeze_feedback`). Stalker (SPEC `phase`) się nie schyla — przenika.
+## ciała + poprawka sprzężenia zwrotnego (`_squeeze_feedback`). Stalker (SPEC `duck`) liczy swoje: `_duck_amount`.
 func _squeeze_amount() -> float:
+	if _spec.has("duck"):
+		return _duck_amount()
 	var need := _fit_px()
 	if not ceiling.is_valid() or _dead or _spec.get("phase", false) or need <= 0.0 or EnemyDefs.tall_mode(kind) == "":
 		_sq_fb = 0.0
@@ -8343,11 +8518,21 @@ func _squeeze_pose(p: Dictionary) -> void:
 			share = 1.0
 			drop_max = hips_h * SQUEEZE_DROP_WALL
 	var drop := minf(low * share, drop_max)
-	var c := 1.0 - (low - drop) / arm
+	# wysocy schylają się od pozy wyprostowanej (brak do `_fit_px`), Stalker od bieżącej, już zgarbionej
+	var top0 := cos(deg_to_rad(clampf(float(p["lean"]), 0.0, SQUEEZE_LEAN_MAX))) if _spec.has("duck") else 1.0
+	var c := top0 - (low - drop) / arm
 	if c < cmin:
-		drop = clampf(low - arm * (1.0 - cmin), drop, drop_max)
-		c = maxf(1.0 - (low - drop) / arm, cmin)
+		drop = clampf(low - arm * (top0 - cmin), drop, drop_max)
+		c = maxf(top0 - (low - drop) / arm, cmin)
 	var d_lean := maxf(rad_to_deg(acos(clampf(c, -1.0, 1.0))) - float(p["lean"]), 0.0)
+	if _spec.has("duck"):
+		# dłonie idą za barkami: zostawione na wysokości pasa zginały łokcie za plecy
+		var l0 := deg_to_rad(float(p["lean"]))
+		var l1 := l0 + deg_to_rad(d_lean)
+		var sh := _sk.get_bone_global_rest(_b["RightArm"]).origin.y - hips_h
+		var by := Vector3(sh * (sin(l1) - sin(l0)), -sh * (cos(l0) - cos(l1)) - drop, 0.0)
+		p["hR"] = (p["hR"] as Vector3) + by
+		p["hL"] = (p["hL"] as Vector3) + by
 	p["drop"] = float(p["drop"]) + drop
 	p["lean"] = float(p["lean"]) + d_lean
 	if not _last_p.is_empty():
@@ -8357,6 +8542,9 @@ func _squeeze_pose(p: Dictionary) -> void:
 ## Sprzężenie zwrotne schylania: wierzch otoczki skóry po pełnej pozie (klip, dłonie pod stropem, tasak) kontra prześwit — nadmiar albo
 ## zapas poprawia obniżenie w następnej klatce (SQUEEZE_GAIN). Liczone tylko pod stropem niższym niż model, otoczka to kilkaset punktów.
 func _squeeze_feedback() -> void:
+	if _spec.has("duck"):
+		_duck_feedback()
+		return
 	if squeeze_low <= 0.0 and _sq_fb == 0.0 or not is_finite(_sq_room) or _sq_room >= _fit_px() + 1.0 or not is_inside_tree():
 		squeeze_top = NAN
 		return

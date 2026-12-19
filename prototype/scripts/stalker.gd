@@ -38,6 +38,11 @@ const Climb := preload("res://scripts/stalker_climb.gd")
 const Lair := preload("res://scripts/stalker_lair.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
 const HURT_H := 54.0                         ## px: wysokość strefy trafień = model (enemy3d.gd SPEC „fit")
+## Schylenie pod litą skałą (STALKER_PLAN.md ST4.1, decyzja D3 a): w korytarzu na 3 kafle (48 px) pochyla głowę i barki, najwyżej o DUCK,
+## a strefa trafień schodzi razem z nimi. Przez kładki, kraty i wszystko, co niższe, dalej przenika.
+const DUCK := 10.0                           ## px: najwięcej, o ile obniża głowę (= enemy3d.gd SPEC `duck`)
+const DUCK_MIN := 30.0                       ## px: niższa kolumna skały to ściana, próg albo barykada przed nim, a nie strop
+const DUCK_REFRESH := 0.5                    ## s: stojący mierzy prześwit najwyżej co tyle (zawał, rozbita przegroda)
 const Lights := preload("res://scripts/lights.gd")
 const Nav := preload("res://scripts/nav.gd")
 const Sprites := preload("res://scripts/sprites.gd")
@@ -288,6 +293,8 @@ var _lit_at := -INF                    ## s (zegar `st_t`-niezależny, `_clock`)
 var _clock := 0.0                      ## s symulacji serwera od wczytania mapy
 var _beam_frame := -1                  ## klatka obrazu ostatniego sprawdzenia snopu latarki (`_beam`)
 var _beam_by: Node2D = null
+var _duck_at := Vector2.INF            ## miejsce ostatniego pomiaru stropu (`_duck_tick`)
+var _duck_t := 0.0
 ## Telemetria zamachu (ST0.3): stan celu na starcie zapowiedzi i jego reakcja, dopisywane do `swing_hit` / `swing_miss`.
 var _sw := {}
 
@@ -516,6 +523,7 @@ func _physics_process(delta: float) -> void:
 				_touch(noise)
 
 	_tick_poise(delta)                                        # po ruchu: pełny kubełek rzuca go na kolana w tej samej klatce, w której kończy się zamach albo krawędź
+	_duck_tick(delta)
 	_resolve_state(delta, noise)
 	visible = awake
 	_update_audio(delta, awake, noise)
@@ -1085,6 +1093,31 @@ func _set_solid(on: bool) -> void:
 	if on != _solid_on:
 		_solid_on = on
 		Hurtbox.set_enabled(self, on)
+
+## Wolne miejsce nad stopami do litej skały w kolumnie `dx` px od osi ciała (px, najwyżej `limit`) — każdy peer. Widok schyla nim głowę
+## (enemy3d.gd `ceiling`, SPEC `duck`), serwer strefę trafień (`_duck_tick`). Ściana, próg i barykada (poniżej DUCK_MIN) stropem nie są.
+func headroom_at(dx: float, limit: float) -> float:
+	var lvl := get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	if lvl == null or not lvl.has_method("rock_headroom"):
+		return limit
+	var room := float(lvl.rock_headroom(global_position.x + dx, global_position.y, limit))
+	return room if room >= DUCK_MIN else limit
+
+## Strefa trafień schylonego (ST4.1, serwer): od podłogi do stropu ze skały nad ciałem, najwyżej DUCK px niżej niż model — kule nie trafiają
+## w skałę nad głową. Na krawędzi (wspinaczka, skok) i w ścianie ma pełną wysokość, jak jego poza.
+func _duck_tick(delta: float) -> void:
+	_duck_t -= delta
+	var still := global_position.distance_squared_to(_duck_at) < 0.25
+	if still and _duck_t > 0.0:
+		return
+	_duck_at = global_position
+	_duck_t = DUCK_REFRESH
+	var low := 0.0
+	if awake and _edge == null:
+		var lim := HURT_H + 2.0
+		var room := minf(headroom_at(0.0, lim), minf(headroom_at(-6.5, lim), headroom_at(6.5, lim)))
+		low = clampf(HURT_H - room, 0.0, DUCK)
+	Hurtbox.set_height(self, HURT_H - low)
 
 ## Tempo marszu (px/s): `base` × trudność, po kuli wolniej, w wodzie i błocie hamuje go jak gracza (GDD §8.5).
 func _pace(base: float, lvl: Node) -> float:
