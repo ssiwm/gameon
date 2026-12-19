@@ -739,6 +739,10 @@
   "music/mus_silence_b",
   1
  ],
+ "mus_stalker_end": [
+  "music/mus_stalker_end",
+  0
+ ],
  "mus_stalker_far": [
   "music/mus_stalker_far",
   1
@@ -1281,6 +1285,38 @@
  ],
  "stalker_sink_2": [
   "sfx/stalker/stalker_sink_2",
+  0
+ ],
+ "stalker_sniff_1": [
+  "sfx/stalker/stalker_sniff_1",
+  0
+ ],
+ "stalker_sniff_2": [
+  "sfx/stalker/stalker_sniff_2",
+  0
+ ],
+ "stalker_sniff_3": [
+  "sfx/stalker/stalker_sniff_3",
+  0
+ ],
+ "stalker_sniff_air_1": [
+  "sfx/stalker/stalker_sniff_air_1",
+  0
+ ],
+ "stalker_sniff_air_2": [
+  "sfx/stalker/stalker_sniff_air_2",
+  0
+ ],
+ "stalker_squeeze_1": [
+  "sfx/stalker/stalker_squeeze_1",
+  0
+ ],
+ "stalker_squeeze_2": [
+  "sfx/stalker/stalker_squeeze_2",
+  0
+ ],
+ "stalker_squeeze_3": [
+  "sfx/stalker/stalker_squeeze_3",
   0
  ],
  "stalker_step_1": [

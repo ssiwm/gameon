@@ -305,6 +305,26 @@ def cadence_chase(rng: Rng) -> np.ndarray:
     return d.reverb_stereo(x, ir("hall_st"), wet=0.35, dry=1.0)
 
 
+def cadence_stalker(rng: Rng) -> np.ndarray:
+    """Ulga po polowaniu (STALKER_PLAN.md ST6.2). Motyw kończy się zawieszonym A; tu E z jego środka opada na D nad pustą kwintą D / A,
+    a serce z motywu bliskiego (co 2 beaty) zwalnia i cichnie pod długim wydechem. Bez rury, blachy i tercji: poszedł, ale żyje."""
+    x = oneshot(8.5)
+    n = sec(3.6)
+    t = np.arange(n) / SR
+    fall = mtof(52) * 2.0 ** (-2.0 / 12.0 * np.clip((t - 1.25) / 0.22, 0.0, 1.0))
+    put1(x, bowed(fall, 3.6, rng, 0.25) * d.env_pts(n, [(0, 0.5), (0.35, 1.0), (1.8, 0.9), (3.6, 0.0)]), 0.0, 0.26, pan=0.15)
+    n = sec(7.4)
+    for i, (m, g) in enumerate(((38, 0.36), (45, 0.20))):
+        put1(x, bowed(mtof(m), 7.4, rng, 0.2) * d.env_pts(n, [(0, 0.15), (0.7, 1.0), (3.0, 0.75), (7.4, 0.0)]), 0.0, g, pan=(-0.25, 0.25)[i])
+    for at, g in ((0.0, 0.85), (1.95, 0.60), (4.20, 0.38), (6.85, 0.20)):
+        put1(x, thump(0.36, 60.0, 34.0, 0.04, 0.10, attack=0.003), at, g)
+        put1(x, thump(0.30, 56.0, 33.0, 0.04, 0.08, attack=0.003), at + 0.30, g * 0.55)
+    n = sec(3.4)
+    sigh = d.sweep(d.colored(n, rng, 1.0), "bp", d.glide_exp(820.0, 300.0, n, 1.1), 1.4)
+    put1(x, sigh / d.peak(sigh) * d.env_pts(n, [(0, 0.0), (0.8, 1.0), (3.4, 0.0)]), 2.2, 0.10)
+    return tape(d.reverb_stereo(x, ir("cave_st"), wet=0.45, dry=1.0), 0.002, 1.1)
+
+
 def cue_horde(rng: Rng) -> np.ndarray:
     """Horda: tłok przyspiesza (alarm się niesie), na końcu rura i blacha."""
     x = oneshot(4.5)
@@ -833,7 +853,7 @@ def build_music() -> None:
     # kadencje: przedbieg PRE ciszy musi zostać (runtime startuje je z przesunięciem), więc bez narastania na początku;
     # ogon pogłosu w całości (trim przy −55 dBFS przed normalizacją ucinał go słyszalnie)
     for key, fn, target in (("mus_combat_end", cadence_combat, -19.0), ("mus_chase_end", cadence_chase, -17.0),
-                            ("mus_boss_end", cadence_boss, -16.0), ("mus_hit", hit_moment, -15.0)):
+                            ("mus_boss_end", cadence_boss, -16.0), ("mus_hit", hit_moment, -15.0), ("mus_stalker_end", cadence_stalker, -20.0)):
         asset(key, "music/" + key)
         finalize(key, fn(_rng(key)), lufs=target, fade_out_ms=600, fade_in_ms=0.0, trim=False)
     # E5: grane od razu (bez siatki), więc bez przedbiegu; program radia to pętla mono (głośnik w świecie)

@@ -1628,6 +1628,95 @@ func stalker_sniff() -> void:
 		walking == 0.0 and absf(float(e.get("_sniff_w")) - Enemy.SNIFF_SEARCH) < 0.001)
 	e.free()
 
+## ST6.1 (STALKER_PLAN.md): węszenie i przeciskanie w dźwięku. Seria wdechów gra raz na przystanek (obwąchanie i szukanie) i zaczyna się
+## z pierwszym podrywem głowy; w nasłuchu jeden długi wdech co pół cyklu przechylania, w szczycie głowa mija pion; w marszu, czatowaniu
+## i polowaniu żadnego. Przeciskanie: w marszu pod litą skałą na 2 i 3 kafle, raz przy wejściu i dalej co RUB_LONG s, a przy filarach nad
+## drogą najwyżej co RUB_GAP s; w wyższym korytarzu, pod pomostem i w miejscu wcale. Wszystko także poza kadrem, gdy szkielet stoi
+## (`skip_skeleton`).
+func stalker_scent() -> void:
+	var st_enum: Dictionary = ((load("res://scripts/stalker.gd") as Script).get_script_constant_map())["St"]
+	for seen in [true, false]:
+		var where := "on screen" if seen else "off screen"
+		var e: Node3D = Enemy.new()
+		root.add_child(e)
+		if not e.setup("stalker"):
+			check("stalker setup (scent)", false)
+			e.free()
+			return
+		e.set("skip_skeleton", not seen)
+		var got := []                                            # [klatka, zdarzenie, podryw głowy w szukaniu, w nasłuchu] z ostatniego przebiegu
+		var beat := []
+		var act := func(info: Dictionary, n: int, speed := 0.0) -> Array:
+			got.clear()
+			beat.clear()
+			_st_walk(e, info, n, speed, false, func(f: int) -> void:
+				beat.append([float(e.call("_sniff_pulse")) * float(e.get("_sniff_w")), float(e.call("_scent_pulse")) * float(e.get("_scent_w")), float(e.call("_lt"))])
+				for ev: Dictionary in e.take_fx():
+					if String(ev["ev"]) in ["sniff", "squeeze"]:
+						got.append([f, ev]))
+			return got.duplicate()
+		var look := Vector3(18.0, -14.0, 1.0)
+		act.call(_stalker_info(int(st_enum["HUNT"]), Vector3.ZERO), 60, 55.0)
+		var sniff: Array = act.call(_stalker_info(int(Enemy.STALKER_SNIFF), look), 60)
+		var ok := sniff.size() == 1 and not bool(sniff[0][1]["air"]) and float(sniff[0][1]["k"]) == 1.0
+		check("stalker scent %s: one series over the player (%d)" % [where, sniff.size()], ok)
+		if ok:
+			var f0: int = sniff[0][0]
+			var nods: Array[float] = []
+			for j in int(Enemy.SNIFF_PULSE.y):
+				nods.append(float(beat[mini(f0 + roundi((float(j) + 0.45) * Enemy.SNIFF_PULSE.x * 60.0), beat.size() - 1)][0]))
+			var after := float(beat[mini(f0 + roundi((Enemy.SNIFF_PULSE.y * Enemy.SNIFF_PULSE.x + 0.03) * 60.0), beat.size() - 1)][0])
+			check("stalker scent %s: inhales with the head nods (start %.2f s, nods %s, after %.2f)" % [where, f0 / 60.0, str(nods.map(func(v: float) -> String: return "%.2f" % v)), after],
+				f0 <= 12 and nods.min() > 0.5 and after < 0.05)
+		var walk: Array = act.call(_stalker_info(int(Enemy.STALKER_SEARCH), Vector3(40.0, -10.0, 1.0)), 90, 55.0)
+		var stops := []
+		for stop in 2:
+			stops.append((act.call(_stalker_info(int(Enemy.STALKER_SEARCH), Vector3(40.0, -10.0, 1.0)), 75) as Array).size())
+			act.call(_stalker_info(int(Enemy.STALKER_SEARCH), Vector3(40.0, -10.0, 1.0)), 40, 55.0)
+		check("stalker scent %s: searching, one series per stop and none on the way (stops %s, walk %d)" % [where, str(stops), walk.size()], walk.is_empty() and stops == [1, 1])
+		act.call(_stalker_info(int(Enemy.STALKER_LISTEN), Vector3(40.0, -10.0, 1.0)), 30)
+		var listen: Array = act.call(_stalker_info(int(Enemy.STALKER_LISTEN), Vector3(40.0, -10.0, 1.0)), 480)
+		var upright := 1.0
+		var full := 1.0
+		for ev: Array in listen:
+			var mid: int = int(ev[0]) + roundi(Enemy.SCENT_T * 30.0)
+			if mid < beat.size():
+				upright = minf(upright, 1.0 - absf(sin(TAU * float(beat[mid][2]) / Enemy.LISTEN_PERIOD)))
+				full = minf(full, float(beat[mid][1]))
+		check("stalker scent %s: listening, a long inhale every %.0f s as the head passes upright (%d in 8 s, upright %.2f, inhale %.2f)" % [where, Enemy.LISTEN_PERIOD * 0.5, listen.size(), upright, full],
+			listen.size() == 4 and listen.all(func(ev: Array) -> bool: return bool(ev[1]["air"])) and upright > 0.85 and full > 0.95)
+		var idle: Array = act.call(_stalker_info(int(st_enum["LURK"]), Vector3(40.0, -10.0, 1.0)), 300)
+		var hunt: Array = act.call(_stalker_info(int(st_enum["HUNT"]), Vector3(40.0, -10.0, 1.0)), 300, 55.0)
+		check("stalker scent %s: silent while lurking and hunting (%d, %d)" % [where, idle.size(), hunt.size()], idle.is_empty() and hunt.is_empty())
+
+		# przeciskanie: korytarz na 2 i 3 kafle (strop 32 i 48 px nad stopami), filary nad drogą co 4 kafle, korytarz na 4 kafle, pomost, ściana
+		var rub := func(shape: Callable, n: int, speed: float) -> Array:
+			e.position = Vector3.ZERO
+			e.set("cells", shape)
+			e.call("_react_reset")
+			return act.call(_stalker_info(int(st_enum["HUNT"]), Vector3.ZERO), n, speed)
+		for tiles: int in [2, 3]:
+			var low: Array = rub.call(func(_c: int, r: int) -> float: return 1.0 if r < -tiles or r >= 0 else 0.0, 600, 55.0)
+			var waits: Array[float] = []
+			for i in range(1, low.size()):
+				waits.append(float(int(low[i][0]) - int(low[i - 1][0])) / 60.0)
+			check("stalker squeeze %s: %d-tile rock tunnel, at once and then unevenly (first %.2f s, waits %s)" % [where, tiles, float(low[0][0]) / 60.0 if not low.is_empty() else -1.0, str(waits.map(func(w: float) -> String: return "%.2f" % w))],
+				waits.size() == 2 and int(low[0][0]) <= 12 and absf(waits[0] - float(Enemy.RUB_LONG[0])) < 0.05 and absf(waits[1] - float(Enemy.RUB_LONG[1])) < 0.05
+				and low.all(func(ev: Array) -> bool: return String(ev[1]["ev"]) == "squeeze" and is_equal_approx((ev[1]["at"] as Vector2).y, 1.0 - 16.0 * tiles)))
+		var posts: Array = rub.call(func(c: int, r: int) -> float: return 1.0 if r < -3 and posmod(c, 4) == 0 else 0.0, 600, 55.0)
+		var gap := INF
+		for i in range(1, posts.size()):
+			gap = minf(gap, float(int(posts[i][0]) - int(posts[i - 1][0])) / 60.0)
+		check("stalker squeeze %s: under posts every %.1f s at most (%d in 10 s, gap %.2f s)" % [where, Enemy.RUB_GAP, posts.size(), gap],
+			posts.size() >= 4 and gap >= Enemy.RUB_GAP - 0.02 and gap < float(Enemy.RUB_LONG[0]))
+		var still: Array = rub.call(func(_c: int, r: int) -> float: return 1.0 if r < -3 else 0.0, 180, 0.0)
+		var open: Array = rub.call(func(_c: int, r: int) -> float: return 1.0 if r < -4 or r >= 0 else 0.0, 300, 55.0)
+		var deck: Array = rub.call(func(_c: int, r: int) -> float: return 0.4 if r == -3 else 0.0, 300, 55.0)
+		var wall: Array = rub.call(func(c: int, _r: int) -> float: return 1.0 if c == 5 or c == 6 else 0.0, 300, 55.0)
+		check("stalker squeeze %s: once through a wall, never standing, in a 4-tile corridor or under a deck (%d; %d, %d, %d)" % [where, wall.size(), still.size(), open.size(), deck.size()],
+			wall.size() == 1 and still.is_empty() and open.is_empty() and deck.is_empty())
+		e.free()
+
 ## Kierunek twarzy w świecie: oś +X modelu w układzie kości głowy z pozy spoczynkowej.
 func _face_dir(e: Node3D) -> Vector3:
 	var sk: Skeleton3D = e.get("_sk")
@@ -3544,6 +3633,7 @@ func _process(_dt: float) -> bool:
 		stalker_react()
 		stalker_kneel()
 		stalker_sniff()
+		stalker_scent()
 		stalker_gaze()
 		stalker_lurk()
 		stalker_steps()
@@ -3582,6 +3672,7 @@ func _process(_dt: float) -> bool:
 	stalker_react()
 	stalker_kneel()
 	stalker_sniff()
+	stalker_scent()
 	stalker_gaze()
 	stalker_lurk()
 	stalker_veil()

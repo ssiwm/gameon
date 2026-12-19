@@ -122,6 +122,9 @@ const VOICE := {
 	# nagroda za ogień drużyny, więc tylko pod krzykiem, zapowiedzią i ciosem
 	"stalker_windup": [96, 2, 0], "stalker_cower": [90, 1, 0], "stalker_swipe": [92, 2, 0], "stalker_bait": [88, 1, 0], "stalker_hiss": [86, 1, 300], "stalker_lit": [84, 1, 400],
 	"stalker_hit": [60, 3, 160], "stalker_drag": [45, 2, 200],
+	# węszenie i przeciskanie (ST6.1): węszenie zdradza, że szuka i gdzie stoi — nad krokami i strzałami; tarcie o skałę to tylko trop.
+	# „Pojawienie się” (do 1.7.905 bez wpisu, z priorytetem 40) ginęło w strzelaninie pierwsze
+	"stalker_sniff": [83, 2, 250], "stalker_squeeze": [62, 1, 1800], "stalker_appear": [87, 1, 0],
 	# krawędzie (ST2.5): dłoń za dłonią co ok. 60 ms to dwa głosy; lądowanie ważniejsze od kroków, bo zdradza, gdzie jest
 	"stalker_climb": [74, 3, 30], "stalker_land": [82, 2, 100],
 	# mur (ST2.3–ST2.4): pękanie to ostrzeżenie przed wyjściem — ważne jak krzyk; wnikanie i odejście mówią, że polowanie się skończyło
@@ -201,12 +204,25 @@ const HEALTH_DB := [0.0, -7.0, -12.0]
 const HEALTH_LP_HZ := [20500.0, 1500.0, 650.0]
 const HEALTH_HEART_DB := [-80.0, -17.0, -12.0]
 const STALKER_DUCK_DB := -5.0                     ## muzyka ustępuje głosowi Stalkera (jednorazowe dźwięki na szynie Stalker, nie pętle)
+## …a im ważniejszy głos (priorytet z VOICE), tym głębiej (ST6.3): pod krokami jak dotąd, pod warkotem, sykiem i węszeniem niżej,
+## a krzyk, zapowiedź, cios i pękający mur robią w muzyce dziurę. [od priorytetu, dB]
+const STALKER_DUCK_BY := [[90, -9.0], [80, -6.5], [0, STALKER_DUCK_DB]]
+## Ulga (ST6.2): Stalker przestał polować. Motyw trzyma się do najbliższego taktu, tam trafia kadencja (motyw rozwiązuje się na D, serce
+## zwalnia), a pod nią gaśnie motyw i schodzą walka z pościgiem — już bez własnej kadencji.
+const RELIEF := "mus_stalker_end"
+const RELIEF_MIN := 0.3                          ## motyw ciszej niż tyle (postęp 0..1) nie ma czego rozwiązywać
+const RELIEF_CUT := 1.2                          ## s gaśnięcia motywu pod kadencją (zamiast MOTIF_FADE_OUT)
+const RELIEF_FAR_DB := -6.0                      ## dB: grał tylko motyw daleki, więc i ulga z daleka
+const RELIEF_REST := 12.0                        ## s po kadencji bez kadencji zejścia warstw
 const NO_DROP := -2                    # _drop_to: brak zaplanowanego zejścia (-1 to zejście do ciszy)
 var _drop_to := NO_DROP
 var _drop_at := -1.0
 var _motif: Array[AudioStreamPlayer] = []
 var _motif_x: Array[float] = [0.0, 0.0]          # postęp przejścia 0..1 (krzywa `_fade_gain`)
 var _motif_target: Array[float] = [0.0, 0.0]     # docelowy postęp = głośność z odległości
+var _motif_fast := false                          # gaśnie pod kadencją ulgi (RELIEF_CUT)
+var _relief_land := -1.0                          # zegar: takt, w który trafia kadencja ulgi (-1 nie ma jej w drodze)
+var _relief_until := -1.0                         # zegar: do kiedy zejście warstw nie gra własnej kadencji
 var _health := 0
 var _health_db := 0.0                             # wygładzone
 var _music_lp_hz := 20500.0                       # wygładzone; łączy się z głuchotą (min)
@@ -472,6 +488,7 @@ func _shutdown() -> void:
 	_music_layer = -1
 	_music_started = false
 	_drop_to = NO_DROP
+	_forget_relief()
 	for wp in _warm_paths:                 # wczytywanie w tle (`_warm_all`) odbieramy przed wyjściem — wątek nie trzyma zasobu przy zamykaniu
 		ResourceLoader.load_threaded_get(wp)
 	_warm.clear()
@@ -943,6 +960,7 @@ func stop_all() -> void:
 	_music_started = false
 	_drop_to = NO_DROP
 	_drop_at = -1.0
+	_forget_relief()
 	_deaf = 0.0
 	_duck_db = 0.0
 	_one_duck_db = 0.0
@@ -1289,6 +1307,8 @@ func music_set_layer(layer: int) -> void:
 	if layer == _music_layer and _drop_to == NO_DROP:
 		return
 	if layer >= _music_layer:
+		if layer > 1:
+			_cancel_relief()                                 # walka wróciła przed taktem: nie ma ulgi
 		_drop_to = NO_DROP
 		_drop_at = -1.0
 		_cad_key = ""                                        # walka wróciła: zejście odwołane (zagrana kadencja wybrzmiewa sama)
@@ -1302,7 +1322,7 @@ func music_set_layer(layer: int) -> void:
 	else:
 		var hold: float = MUSIC_DROP_HOLD[clampi(_music_layer, 0, MUSIC_DROP_HOLD.size() - 1)]
 		_drop_to = layer
-		_drop_at = _clock + hold
+		_drop_at = _relief_land if _relief_land >= 0.0 else _clock + hold
 
 
 func _music_start() -> bool:
@@ -1434,8 +1454,8 @@ func _cadence_wait(pos: float) -> float:
 
 ## Kadencja przy zejściu z `from` do `to`: najwyższa gasnąca warstwa, która ma kadencję i była słychać.
 func _cadence_key(from: int, to: int) -> String:
-	if _tape >= 0.0:
-		return ""                                            # wipe: taśma stoi, zejścia bez kadencji
+	if _tape >= 0.0 or _relief_land >= 0.0 or _clock < _relief_until:
+		return ""                                            # wipe: taśma stoi, zejścia bez kadencji; ulga już zamknęła walkę
 	var cads: Array = Manifest.MUSIC_CADENCES
 	for i in range(mini(from, _stem_gain.size() - 1), to, -1):
 		if i < cads.size() and String(cads[i]) != "" and _stem_gain[i] >= CADENCE_MIN_GAIN and Manifest.PATHS.has(cads[i]):
@@ -1547,12 +1567,16 @@ func _update_music(delta: float) -> void:
 			var cads: Array = Manifest.MUSIC_CADENCES
 			for i in range(_drop_to + 1, _stem_target.size()):
 				_stem_target[i] = 0.0
-				_stem_fast[i] = _cad_key != "" and i < cads.size() and String(cads[i]) != ""
+				_stem_fast[i] = (_cad_key != "" or _relief_land >= 0.0) and i < cads.size() and String(cads[i]) != ""
 			_music_layer = _drop_to
 			_drop_to = NO_DROP
 			_drop_at = -1.0
 			_cad_key = ""
 			_cad_land = -1.0
+	if _relief_land >= 0.0 and _clock >= _relief_land:       # po zejściu warstw wyżej: ono gaśnie pod tą samą kadencją
+		_relief_land = -1.0
+		_relief_until = _clock + RELIEF_REST
+		_motif_fast = true
 	_update_cadence(pos)
 	_update_hits(pos)
 	_update_segments(pos)
@@ -1579,8 +1603,8 @@ func _update_music(delta: float) -> void:
 		var tgt: float = _motif_target[i]
 		if _motif_x[i] < tgt:
 			_motif_x[i] = minf(tgt, _motif_x[i] + delta / MOTIF_FADE_IN)
-		else:
-			_motif_x[i] = maxf(tgt, _motif_x[i] - delta / MOTIF_FADE_OUT)
+		elif _relief_land < 0.0:                             # czeka na takt ulgi: motyw trzyma się, żeby było co rozwiązać
+			_motif_x[i] = maxf(tgt, _motif_x[i] - delta / (RELIEF_CUT if _motif_fast else MOTIF_FADE_OUT))
 		var mg := _fade_gain(_motif_x[i]) * duck * life
 		_motif[i].volume_db = -80.0 if mg <= 0.0001 else linear_to_db(mg)
 	for i in _scene_p.size():
@@ -1606,6 +1630,8 @@ func music_set_scene(scene: String, phase := 0, won := false) -> void:
 		return
 	if scene != "" and not _music_start():
 		return
+	if scene != "":
+		_cancel_relief()
 	var prev := _scene
 	var prev_phase := _scene_phase
 	_scene = scene
@@ -1725,6 +1751,7 @@ func _update_tape(delta: float) -> void:
 		_tape_cut = true
 		_set_music_pitch(1.0)
 		_hits.clear()
+		_relief_land = -1.0
 		for n in _hit_p:
 			n.stop()
 		if _cad != null:
@@ -1758,6 +1785,7 @@ func _cut_game_music(now: bool) -> void:
 	_cad_land = -1.0
 	_cad_started = false
 	_hits.clear()
+	_relief_land = -1.0
 	_music_layer = -1
 	for i in _stem_target.size():
 		_stem_target[i] = 0.0
@@ -1799,11 +1827,11 @@ func _grid_wait(pos: float, grid: float, pre: float) -> float:
 
 
 ## Jednorazowy dźwięk sceny z przedbiegiem MUSIC_CADENCE_PRE, trafiający w następną kratkę `grid`. Zwraca zegar trafienia.
-func _schedule_hit(key: String, grid: float) -> float:
+func _schedule_hit(key: String, grid: float, db := 0.0) -> float:
 	var pre := float(Manifest.MUSIC_CADENCE_PRE)
 	var land := _clock + _grid_wait(_music_pos(), grid, pre)
 	if Manifest.PATHS.has(key):
-		_hits.append({"key": key, "land": land, "grid": grid})
+		_hits.append({"key": key, "land": land, "grid": grid, "db": db})
 	return land
 
 
@@ -1819,7 +1847,7 @@ func _update_hits(pos: float) -> void:
 		var lead := to_g if absf(to_g - est) < 0.2 else maxf(est, 0.0)
 		var p: AudioStreamPlayer = _hit_p[0] if not _hit_p[0].playing or (_hit_p[1].playing and _hit_p[0].get_playback_position() > _hit_p[1].get_playback_position()) else _hit_p[1]
 		p.stream = stream(String(h["key"]))
-		p.volume_db = _health_db
+		p.volume_db = _health_db + float(h["db"])
 		if p.stream != null:
 			p.play(clampf(pre - lead, 0.0, pre))
 		_hits.erase(h)
@@ -1836,6 +1864,34 @@ func music_set_motif(far: float, near: float) -> void:
 		return
 	_motif_target[0] = clampf(far, 0.0, 1.0)
 	_motif_target[1] = clampf(near, 0.0, 1.0)
+	if far > 0.0 or near > 0.0:
+		_motif_fast = false
+		_cancel_relief()                                     # poluje znowu
+
+
+## Ulga (ST6.2): Stalker przestał polować, a nic innego nie grozi (`MusicDirector.relief`). Wołać przed `music_set_layer` tej klatki.
+func music_relief() -> void:
+	if not _enabled or not _music_started or _tape >= 0.0 or _relief_land >= 0.0 or _scene != "" or _cad_started \
+			or maxf(_motif_x[0], _motif_x[1]) < RELIEF_MIN or not Manifest.PATHS.has(RELIEF):
+		return
+	_relief_land = _schedule_hit(RELIEF, _bar_len(), lerpf(RELIEF_FAR_DB, 0.0, _motif_x[1]))
+	if _drop_to != NO_DROP:                                  # zejście już w toku: trafia w ten sam takt, jego kadencja odpada
+		_drop_at = _relief_land
+		_cad_key = ""
+		_cad_land = -1.0
+
+
+func _forget_relief() -> void:
+	_relief_land = -1.0
+	_relief_until = -1.0
+	_motif_fast = false
+
+
+func _cancel_relief() -> void:
+	if _relief_land < 0.0:
+		return
+	_relief_land = -1.0
+	_hits = _hits.filter(func(h: Dictionary) -> bool: return h["key"] != RELIEF)
 
 
 ## Stan życia lokalnego gracza (E1): 0 zdrowy, 1 ostatnie serce, 2 leży — muzyka ciszej, za filtrem, a pod nią serce.
@@ -1861,15 +1917,21 @@ func music_cue(key: String) -> void:
 	duck_music(-6.0, 2.5)
 
 
-## Muzyka ustępuje głosowi Stalkera: wołany co klatkę, patrzy tylko na jednorazowe głosy (pule), nie na pętle (szept).
+## Muzyka ustępuje głosowi Stalkera, najgłębiej najważniejszemu z grających (STALKER_DUCK_BY): wołany co klatkę, patrzy tylko na
+## jednorazowe głosy (pule), nie na pętle (szept).
 func _duck_under_stalker() -> void:
+	var top := -1
 	for q in _pos_pool:
 		if q.playing and q.bus == BUS_STALKER:
-			duck_music(STALKER_DUCK_DB, 0.4)
-			return
+			top = maxi(top, int(q.get_meta("prio", 40)))
 	for q in _pool:
 		if q.playing and q.bus == BUS_STALKER:
-			duck_music(STALKER_DUCK_DB, 0.4)
+			top = maxi(top, int(q.get_meta("prio", 40)))
+	if top < 0:
+		return
+	for by: Array in STALKER_DUCK_BY:
+		if top >= int(by[0]):
+			duck_music(float(by[1]), 0.4)
 			return
 
 

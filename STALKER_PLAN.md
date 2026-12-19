@@ -1,7 +1,7 @@
 # STALKER_PLAN — Stalker na poziomie gier AAA
 
 **Stan (2026-12-19): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897), ST2a (1.7.898), ST2c (1.7.899), ST2b (1.7.901),
-ST3 (1.7.903), ST4 (1.7.904), ST5 (1.7.905); ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
+ST3 (1.7.903), ST4 (1.7.904), ST5 (1.7.905), ST6 (1.7.907) jako stos PR-ów. Zostają: ślepy odsłuch autora (§4 ST6.4) i ST7 po playteście.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
 na `main` 1.7.895 (`36ec18ba`). Materiał:
 - film studyjny;
 - 11 nagrań z kamery gry na z1_m3;
@@ -381,6 +381,23 @@ Koszt: średni (2–3 dni). Balans: bez zmian.
 
 Koszt: mały do średniego (ok. 2 dni). Eksperyment HRTF (AUDIO_PLAN F7) zostaje osobno.
 
+**Zrobione w 1.7.907 (ST6):**
+- **Węszenie** gra z ruchem głowy, nie z zegara stanu: w obwąchaniu i na przystankach szukania trzy krótkie wdechy, każdy z podrywem nosa
+  (`stalker_sniff`, co 0,24 s), a w nasłuchu jeden długi co 2 s, gdy głowa mija pion (`stalker_sniff_air`); broda i barki idą wtedy w górę. Szept
+  przycicha o 13 dB, dopóki stoi i węszy. W nasłuchu i szukaniu nie warczy: na nagraniach warkot zagłuszał węszenie i brzmiał jak pościg.
+  Kto się schował, słyszy, że go szuka, i kiedy znów rusza.
+- **Przeciskanie** (`stalker_squeeze`, z pyłem i okruchami spod stropu) gra w marszu pod litą skałą niższą niż on, a nie przy przenikaniu ściany.
+  Sonda na mapach kampanii pokazała, że graf nigdy nie prowadzi go przez ścianę, a od ST4.1 pod niski strop się schyla — trze więc o niego grzbietem.
+  Raz przy wejściu, potem co 3,4–5,2 s, nigdy częściej niż co 2 s: 3,9 razy na minutę marszu na 1.1, 0,7 na 1.2 i 1,3 na 1.3.
+- **Ulga w muzyce** (`mus_stalker_end`): po końcu polowania motyw trzyma się do najbliższego taktu i tam się rozwiązuje (E opada na D), a serce zwalnia
+  i milknie. Walka i pościg gasną pod tą samą kadencją. Nie ma jej, gdy wraca, gdy trwa inna walka albo scena, gdy gracz leży i częściej niż co 25 s.
+- **Miks:** muzyka ustępuje głosowi Stalkera tym głębiej, im ważniejszy: −9 dB pod krzykiem, zapowiedzią, ciosem, klękiem i pękającym murem,
+  −6,5 dB pod warkotem, węszeniem, sykiem i „pojawieniem się”, −5 dB pod krokami i resztą (jak dotąd). Nowe rodziny mają limity głosów i napisy
+  EN i PL; drogą po mapie (F6) idą jak wszystkie.
+- **Ślepy test** składa `tools/stalker_quiz.py` z nagrań gry (`shot_stalker.gd` w trybie filmowym): dziewięć sytuacji — siedem z ST6.4 oraz światło
+  i wabik z F2 — dziesięć losowych fragmentów na podejście, po odpowiedzi kadr i po czym poznać. Strona zawiera nagrania z licencją, więc powstaje
+  lokalnie i nie trafia do repo. Próg ≥ 9 z 10 sprawdza autor; brzmienie dobrane z pomiarów i spektrogramów, nie uchem.
+
 ### ST7 · Po playteście (warunkowe)
 
 - **Chwyt z ratunkiem kolegi (D5):**
@@ -423,7 +440,8 @@ Build E6 powstaje dopiero po scaleniu całego stosu. Wersję każdej sesji odczy
 | `test_hunt_net.gd`, `test_enemy_motion_network.gd` | ST0–ST3 | klient odtwarza stany i reakcje z liczników |
 | `tools/shot_stalker.gd` + `tools/stalker_sheet.py` | każdy etap | plansze przed i po; tylko okno z `override.cfg` QA |
 | `fun_report.py` + `tools/test_fun_lures.py` | ST0, ST3 | spotkania, przyczyny pudeł, wycofania; Gate 0 §2 |
-| `audio_audit.py`, `audio_ab.py` | ST1, ST2, ST6 | głośność, ślepy test |
+| `audio_audit.py`, `audio_ab.py`, `stalker_quiz.py` | ST1, ST2, ST6 | głośność, odsłuch A/B, ślepy test sytuacji z nagrań gry |
+| `test_music.gd` | ST6 | ulga po polowaniu: kiedy gra i kiedy nie, przyciszanie pod Stalkerem, limity głosów |
 | `--perf` (z `--cpuawake=1`, w oknie z `override.cfg` QA), `session_perf.py` | ST1, ST2, ST4 | widok Stalkera ≤ 0,3 ms CPU na klatkę (jak A1); światło oczu tylko w zapowiedzi |
 
 Każdy PR zmieniający grę podbija `config/version`, dopisuje wiersz do `CHANGELOG.md`, aktualizuje GDD, `TESTS.md` i `CLAUDE.md` (opis

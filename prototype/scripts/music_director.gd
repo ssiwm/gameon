@@ -9,6 +9,7 @@ extends RefCounted
 ## więc u klienta wynik wychodzi taki sam jak u hosta dla tej samej pozycji.
 ## E1: motyw Stalkera (dalszy / bliższy wg odległości, tylko gdy poluje — D3), jednorazowe sygnały elity i hordy oraz stan
 ## życia lokalnego gracza (ostatnie serce, leży) — wyjście w `motif_far`, `motif_near`, `cue`, `health`, czyta je HUD.
+## Koniec polowania to `relief` (STALKER_PLAN.md ST6.2): motyw wybrzmiewa kadencją zamiast ucichnąć w pół zdania.
 
 const Enemy := preload("res://scripts/enemy.gd")
 const BossBase := preload("res://scripts/boss_base.gd")
@@ -49,6 +50,7 @@ const MOTIF_RANGE := 1400.0      ## px: Stalker dalej słychać tylko jako cichy
 const MOTIF_NEAR := Vector2(700.0, 280.0)   ## px: od 700 motyw bliski zaczyna wchodzić, przy 280 gra w pełni
 const MOTIF_FAR_MIN := 0.75     ## głośność motywu dalekiego dla Stalkera za MOTIF_RANGE (krzywa dB: ≈ −10 dB)
 const MOTIF_NEAR_MIN := 0.6     ## głośność, od której wchodzi motyw bliski (≈ −16 dB)
+const RELIEF_GAP := 25.0        ## s: Stalker, który odchodzi i zaraz wraca, nie dostaje kadencji za każdym razem
 const CUE_RANGE := 620.0        ## px: wróg dalej nie wywołuje sygnału elity ani hordy
 const HORDE_N := 4              ## tylu nowych świadomych wrogów w HORDE_WINDOW s = horda
 const HORDE_WINDOW := 4.0
@@ -72,6 +74,9 @@ var _breath_left := 0.0
 var _rng := RandomNumberGenerator.new()
 var motif_far := 0.0            ## głośność motywu dalekiego 0..1 (dla AudioDirector.music_set_motif)
 var motif_near := 0.0
+var relief := false             ## w tej klatce Stalker przestał polować i robi się spokojniej (AudioDirector.music_relief)
+var _relief_cd := 0.0
+var _hunted := false            # polował w poprzedniej klatce
 var _chase_rest := 0.0          # s do ponownego wejścia pościgu
 var cue := ""                   ## sygnał do zagrania w tej klatce ("" = nic): cue_elite / cue_horde
 var health := 0                 ## 0 zdrowy, 1 ostatnie serce, 2 leży (AudioDirector.music_set_health)
@@ -115,6 +120,7 @@ func update(delta: float, me: Node2D, in_session: bool) -> int:
 	layer = scene_layer(layer, scene)
 	health = 2 if me.get("dead") == true else (1 if hp == 1 else 0)
 	motif(me.global_position, threats, NoiseMgr.hunting())
+	relief_step(delta, NoiseMgr.hunting())
 	cues(delta, me.global_position, threats)
 	return layer
 
@@ -187,6 +193,24 @@ func motif(me: Vector2, threats: Array, stalker_awake: bool) -> void:
 	var close := clampf(1.0 - dist / MOTIF_RANGE, 0.0, 1.0)
 	motif_far = lerpf(MOTIF_FAR_MIN, 1.0, clampf(close / 0.5, 0.0, 1.0)) * (1.0 - 0.85 * near)
 	motif_near = lerpf(MOTIF_NEAR_MIN, 1.0, near) if near > 0.0 else 0.0
+
+
+## Ulga (ST6.2): polowanie skończyło się w tej klatce, nic innego nie trzyma muzyki w walce, nie ma sceny, a gracz stoi na nogach. Walka
+## i pościg schodzą od razu do napięcia — kończy je ta sama kadencja, więc ich najkrótsze czasy (przeciw „pompowaniu”) nie są potrzebne.
+func relief_step(delta: float, hunting: bool) -> void:
+	_relief_cd = maxf(0.0, _relief_cd - delta)
+	relief = _hunted and not hunting and _relief_cd <= 0.0 and scene == "" and health < 2 and raw_threat < float(UP[1])
+	_hunted = hunting
+	if not relief:
+		return
+	_relief_cd = RELIEF_GAP
+	if _base == 3:
+		_chase_rest = CHASE_REST
+	if _base > 1:
+		_base = 1
+		_in_layer_t = 0.0
+		threat = minf(threat, float(DOWN[1]))
+		layer = 1
 
 
 ## Sygnały: elita, która pierwszy raz w tej próbie cię zauważyła; horda = krzyk alarmu albo HORDE_N nowych świadomych w HORDE_WINDOW s.
@@ -262,6 +286,9 @@ func reset() -> void:
 	_elite_cd = 0.0
 	_horde_cd = 0.0
 	_chase_rest = 0.0
+	relief = false
+	_relief_cd = 0.0
+	_hunted = false
 	_breath_in = 0.0
 	_breath_left = 0.0
 	scene = ""

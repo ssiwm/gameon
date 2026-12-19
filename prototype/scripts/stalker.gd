@@ -1585,12 +1585,16 @@ func _update_audio(delta: float, is_awake: bool, noise: float) -> void:
 
 	# szept: głośniejszy gdy bliżej, i tylko gdy stalker nie biega (inaczej
 	# szept ginie we własnych krokach). W zapowiedzi ataku zapada cisza, a na kolanach słychać tylko krzyk.
-	_whisper(-44.0 if winding or st == St.COWER else _whisper_volume(hunting), delta)
+	# Gdy stoi i węszy, szept przycicha (ST6.1): między wdechami słychać ciszę, a w niej gracza.
+	_hush = move_toward(_hush, SNIFF_HUSH if _sniffs() else 0.0, SNIFF_HUSH_RATE * delta)
+	_whisper(-44.0 if winding or st == St.COWER else _whisper_volume(hunting) - _hush, delta)
 
-	# warczanie: gdy jest blisko i głośno
+	# warczenie: gdy jest blisko, a nie nasłuchuje ani nie szuka
 	_growl_timer -= delta
-	if st == St.SNIFF or st == St.COWER:
-		_growl_timer = maxf(_growl_timer, 1.0)              # obwąchuje w ciszy, a na kolanach krzyczy
+	if st != St.CLIMB:
+		_no_growl = st in NO_GROWL                          # stopień po drodze nie zmienia tego, co robi
+	if _no_growl:
+		_growl_timer = maxf(_growl_timer, 1.0)
 	if _growl_timer <= 0.0:
 		_growl_timer = randf_range(3.5, 7.0)
 		if global_position.distance_to(_local_player_pos()) < 120.0:
@@ -1649,6 +1653,17 @@ func _whisper(to: float, delta: float, rate := INF) -> void:
 			Audio.stop_loop("stalker_whisper_loop")
 	elif _whisper_db > WHISPER_OFF:
 		Audio.start_loop_at("stalker_whisper_loop", self, Audio.BUS_STALKER, _whisper_db)
+
+## W tych stanach nie warczy: warkot zagłuszałby węszenie i brzmiał jak pościg (ST6.1), a na kolanach krzyczy.
+const NO_GROWL := [St.LISTEN, St.SEARCH, St.SNIFF, St.COWER]
+var _no_growl := false
+const SNIFF_HUSH := 13.0                                  ## dB: o tyle cichszy szept, gdy węszy…
+const SNIFF_HUSH_RATE := 40.0                             ## …dB/s w dół i z powrotem
+var _hush := 0.0
+
+## Stoi i węszy (nasłuch, przystanek w szukaniu, obwąchiwanie) — u każdego peera, bo czas przystanku zna tylko serwer.
+func _sniffs() -> bool:
+	return st == St.LISTEN or st == St.SNIFF or (st == St.SEARCH and Time.get_ticks_msec() / 1000.0 - _moved_t >= 0.1)
 
 func _whisper_volume(hunting: bool) -> float:
 	var d := global_position.distance_to(_local_player_pos())

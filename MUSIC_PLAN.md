@@ -1,7 +1,7 @@
 # Muzyka adaptacyjna — plan
 
 Status: **plan z 2026-11-15 (main 1.7.576, 35b8c6ff).** Decyzje D1–D7 (§6) przyjęte 2026-11-15 — wszystkie warianty zalecane.
-**E0 w 1.7.578** (`music_director.gd`, test `tools/test_music.gd`, zdarzenie `music` w dzienniku sesji). **E1 w 1.7.579** (motyw Stalkera `mus_stalker_far` / `mus_stalker_near`, sygnały `cue_elite` / `cue_horde`, ostatnie serce i leżenie; zdarzenia `music_motif`, `music_cue`). **E2 w 1.7.580** (sekcje A/B o tym samym rytmie zmieniane całą muzyką na początku pętli, spokojniejszy pościg, motyw Stalkera w d-moll, kadencje `mus_combat_end` / `mus_chase_end`, palety `MUSIC_SEGMENTS`, boss `z1_b1`); po odsłuchu nowy kierunek materiału (§8, PR #695): **E3a** podgląd poza grą (`tools/music_preview.py`, PR #696), **E3b w 1.7.581** — mroczny ambient w grze (64 BPM, pedał D, metal, smyczki). **E4 w 1.7.582** — boss wg faz i odwrót (§9). **E5 w 1.7.583** — temat menu, radio w kryjówce, kadencje wyniku i wipe (§10). Równolegle `amb_machine` (stałe buczenie pod całą grą) usunięta w PR #690 (1.7.577).
+**E0 w 1.7.578** (`music_director.gd`, test `tools/test_music.gd`, zdarzenie `music` w dzienniku sesji). **E1 w 1.7.579** (motyw Stalkera `mus_stalker_far` / `mus_stalker_near`, sygnały `cue_elite` / `cue_horde`, ostatnie serce i leżenie; zdarzenia `music_motif`, `music_cue`). **E2 w 1.7.580** (sekcje A/B o tym samym rytmie zmieniane całą muzyką na początku pętli, spokojniejszy pościg, motyw Stalkera w d-moll, kadencje `mus_combat_end` / `mus_chase_end`, palety `MUSIC_SEGMENTS`, boss `z1_b1`); po odsłuchu nowy kierunek materiału (§8, PR #695): **E3a** podgląd poza grą (`tools/music_preview.py`, PR #696), **E3b w 1.7.581** — mroczny ambient w grze (64 BPM, pedał D, metal, smyczki). **E4 w 1.7.582** — boss wg faz i odwrót (§9). **E5 w 1.7.583** — temat menu, radio w kryjówce, kadencje wyniku i wipe (§10). **Ulga po polowaniu w 1.7.907** (`mus_stalker_end`, §11). Równolegle `amb_machine` (stałe buczenie pod całą grą) usunięta w PR #690 (1.7.577).
 Muzyka nie zmienia rozgrywki, więc etapy nie czekają na playtest (GDD §16.0a), ale po E1 i E3 są punkty odsłuchu w grze z testerem.
 
 ## 1. Skąd to
@@ -229,3 +229,22 @@ Podgląd: `python prototype/tools/music_preview.py --script "0:22,45:30,100:45" 
 - Utwory radia są diegetyczne — mogą mieć akordy i melodię (D11 dotyczy muzyki rozgrywki); słychać je tylko przy odbiorniku.
 - Stan warstw i sceny przez wipe zostaje (HUD wysyła tylko zmiany); po nowej próbie wracają spod wspólnego wzmocnienia taśmy.
 - Śmierć bez wipe'u (gracz leży) — bez zmian z E1 (ciszej, filtr, serce).
+
+## 11. Ulga po polowaniu (1.7.907, `STALKER_PLAN.md` ST6.2)
+
+Motyw Stalkera kończy się na nierozwiązanym A i do 1.7.905 po polowaniu cichł w pół zdania przez 6 s. Teraz odejście słychać w muzyce: motyw
+trzyma się do najbliższego taktu i tam rozwiązuje go `mus_stalker_end` — E opada na D nad pustą kwintą, serce zwalnia (0 / 1,95 / 4,2 / 6,85 s)
+i milknie, na końcu długi wydech.
+
+| Co | Zasada |
+|---|---|
+| Kiedy (`MusicDirector.relief_step`) | w klatce, w której przestaje polować (odejście, sen, zniknięcie przechodzącego), gdy nie ma sceny, gracz nie leży, a surowe T jest poniżej progu walki; najwyżej raz na 25 s |
+| Warstwy | walka i pościg schodzą od razu do napięcia, bez czasów MIN_STEP i CHASE_MIN_ON, i gasną pod tą samą kadencją; przez 12 s zejście warstw nie gra własnej |
+| Głośność | −6 dB, gdy grał tylko motyw daleki; motyw ciszej niż 0,3 nie ma czego rozwiązywać, więc ulgi nie ma |
+| Odwołanie | zawraca albo wybucha inna walka przed taktem; także scena, wipe i raport po akcji |
+| Dziennik | zdarzenie `music_relief` |
+
+Przyciszanie pod Stalkerem (`AudioDirector.STALKER_DUCK_BY`, według priorytetu głosu z `VOICE`) ma od tej wersji trzy stopnie: −9 dB od 90 (krzyk,
+zapowiedź, cios, klęk, pękający mur), −6,5 dB od 80 (warkot, węszenie, syk, światło, wabik, „pojawienie się”, lądowanie), −5 dB pod resztą.
+
+Podgląd: `python prototype/tools/music_preview.py --script "0:20,10:45,40:20,60:0" --motif "8:1,16:2,40:0" --out ulga.wav`.

@@ -2698,6 +2698,9 @@ func _drive_music(delta: float) -> void:
 		SessionLog.event("music_scene", {"to": _music_dir.scene, "phase": _music_dir.boss_phase, "won": _music_dir.scene_won})
 		_music_scene = scene_now
 	Audio.music_set_scene(_music_dir.scene, _music_dir.boss_phase, _music_dir.scene_won)     # przed warstwą: scena może uruchomić stemy
+	if _music_dir.relief:                       # Stalker przestał polować: motyw wybrzmiewa (ST6.2), a warstwa z tej klatki schodzi pod kadencją
+		SessionLog.event("music_relief", {})
+		Audio.music_relief()
 	if layer != _music_layer:
 		SessionLog.event("music", {"from": _music_layer, "to": layer, "threat": roundi(_music_dir.threat), "raw": roundi(_music_dir.raw_threat)})
 		_music_layer = layer

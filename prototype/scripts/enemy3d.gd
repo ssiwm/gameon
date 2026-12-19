@@ -1054,6 +1054,8 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 	if _spec.has("react"):
 		_smash_cues()
 		_cower_cues()
+		_sniff_cues()
+		_rub_cue(delta, moving)
 	if _spec.has("steps"):
 		_drag_cue(anim, moving)
 		# galop (A1): dwa zdarzenia na cykl — para dłoni i para stóp (GALLOP_CONTACTS); chód i trucht — postawienie stopy co pół cyklu
@@ -1852,9 +1854,19 @@ const SNIFF_DROP := 0.14                     ## …ułamek wysokości bioder: ko
 const SNIFF_NECK := 14.0                     ## …° szyi w przód…
 const SNIFF_HANDS := Vector3(-0.20, 0.06, 0.16)   ## …i dłonie: w tył, w górę i na boki, żeby go nie dotknąć
 const SNIFF_SEARCH := 0.55                   ## siła tej pozy na przystanku w szukaniu
-const SNIFF_PULSE := Vector3(0.24, 3.0, 1.0)   ## s jednego wdechu, ile wdechów w serii, s od serii do serii
+const SNIFF_PULSE := Vector3(0.24, 3.0, 1.6)   ## s jednego wdechu, ile wdechów w serii, s od serii do serii (przystanek mieści jedną)
+const SNIFF_LAG := 0.14                      ## s od początku pochylania do pierwszego wdechu: twarz jest już w połowie drogi
 const SNIFF_NOD := 5.0                       ## °: głowa podrywa się w każdym wdechu…
 const SNIFF_SHRUG := 0.09                    ## …a barki idą w górę (rad)
+## Wdech w nasłuchu (ST6.1): gdy głowa mija pion między jednym barkiem a drugim, wciąga powietrze nosem; między wdechami słucha w ciszy.
+const SCENT_T := 0.62                        ## s wdechu (dźwięk `stalker_sniff_air`)
+const SCENT_NOD := 5.0                       ## °: broda idzie w górę…
+const SCENT_SHRUG := 0.07                    ## …i barki (rad)
+## Przeciskanie (ST6.1): nad idącym jest lita skała niższa niż on, więc trze o nią grzbietem, schylony (ST4.1). Sprawdzane wysokości (px nad
+## stopami, od najniższej): głowa schylonego — nadproże na 2 kafle, które przenika — i czubek wyprostowanego, czyli strop na 3 kafle.
+const RUB_AT := [41.0, 50.0]
+const RUB_GAP := 2.0                         ## s: najwyżej tak często słychać tarcie o skałę…
+const RUB_LONG := [3.4, 5.2, 4.2]            ## …a w długim przejściu co tyle, po kolei: nierówno, żeby nie tykało
 const LIT_JERK_T := 0.4                      ## s szarpnięcia na światło
 const LIT_FLASH := 0.4                       ## s oczu na pełnej jasności po przestawieniu celu na świecącego
 const PRESS_IN := 0.18                       ## s wejścia i wyjścia pozy naparcia
@@ -1888,6 +1900,12 @@ var bait_flinches := 0
 var _cower_prev := -1.0                      ## zegar gestu `cower` z poprzedniej klatki (`_cower_cues`)
 var _sniff_w := 0.0                          ## 0..1: poza węszenia (na przystanku w szukaniu do SNIFF_SEARCH)
 var _sniff_t := 0.0                          ## s od początku węszenia (`_sniff_pulse`)
+var _sniff_n := -1                           ## która seria wdechów w tym pochyleniu już zabrzmiała (`_sniff_cues`)
+var _scent_w := 0.0                          ## 0..1: nasłuchuje w źródle hałasu (LISTEN), więc między przechyleniami głowy wciąga powietrze
+var _scent_n := 0                            ## który wdech nasłuchu już zabrzmiał
+var _rub_t := INF                            ## s od ostatniego tarcia o skałę (`_rub_cue`)
+var _rub_n := 0                              ## które to tarcie (RUB_LONG)
+var _rub_new := true                         ## od ostatniego tarcia wyszedł spod skały
 var smashes := 0                             ## ciosy w barykadę
 var _flare := 0.0                            ## bieżąca siła obwódki (testy, zrzuty)
 ## Przemiana Mimika po demaskacji (MIMIC_PLAN.md M7, SPEC `morph`): czas od demaskacji z symulacji (`since_reveal`) → waga przemiany.
@@ -3015,6 +3033,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		var sniff := 1.0 if _st_now == STALKER_SNIFF else (SNIFF_SEARCH if _st_now == STALKER_SEARCH else 0.0)
 		var still := idle_on and sniff == 0.0
 		_listen_w = move_toward(_listen_w, 1.0 if still else 0.0, delta / (0.6 if still else (0.1 if cowering else 0.2)))
+		_scent_w = move_toward(_scent_w, 1.0 if still and _st_now == STALKER_LISTEN else 0.0, delta / SNIFF_IN)
 		_sniff_t = _sniff_t + delta if _sniff_w > 0.0 else 0.0
 		_sniff_w = move_toward(_sniff_w, sniff if idle_on else 0.0, delta / SNIFF_IN)
 	_heed_step(delta, anim == "sleep" or anim == "idle")
@@ -3723,11 +3742,49 @@ func _cower_cues() -> void:
 
 ## 0..1: serie krótkich wdechów (SNIFF_PULSE); wdech wchodzi szybko, a puszcza wolniej.
 func _sniff_pulse() -> float:
-	var u := fposmod(_sniff_t, SNIFF_PULSE.z)
+	if _sniff_t < SNIFF_LAG:
+		return 0.0
+	var u := fposmod(_sniff_t - SNIFF_LAG, SNIFF_PULSE.z)
 	if u >= SNIFF_PULSE.x * SNIFF_PULSE.y:
 		return 0.0
 	var k := fposmod(u, SNIFF_PULSE.x) / SNIFF_PULSE.x
 	return smoothstep(0.0, 0.35, k) * (1.0 - smoothstep(0.45, 1.0, k))
+
+## 0..1: wdech nosem w nasłuchu (ST6.1); w szczycie głowa mija pion.
+func _scent_pulse() -> float:
+	var k := fposmod(_lt() + SCENT_T * 0.5, LISTEN_PERIOD * 0.5) / SCENT_T
+	return smoothstep(0.0, 0.4, k) * (1.0 - smoothstep(0.6, 1.0, k)) if k < 1.0 else 0.0
+
+## Węszenie w dźwięku (ST6.1) z tego samego zegara co ruch głowy, więc idzie także poza kadrem: seria krótkich wdechów na przystanku
+## w szukaniu (`k` 0) i nad obwąchiwanym graczem (`k` 1), a w nasłuchu jeden długi wdech co pół cyklu przechylania głowy (`air`).
+func _sniff_cues() -> void:
+	var n := floori((_sniff_t - SNIFF_LAG) / SNIFF_PULSE.z) if _sniff_w > 0.0 else -1
+	if n > _sniff_n and (_st_now == STALKER_SNIFF or _st_now == STALKER_SEARCH):
+		_push_fx({"ev": "sniff", "air": false, "k": 1.0 if _st_now == STALKER_SNIFF else 0.0})
+	_sniff_n = n
+	var m := floori((_lt() + SCENT_T * 0.5) / (LISTEN_PERIOD * 0.5))
+	if m > _scent_n and _scent_w > 0.5 and _st_now == STALKER_LISTEN:
+		_push_fx({"ev": "sniff", "air": true, "k": 0.0})
+	_scent_n = m
+
+## Przeciska się pod skałą (ST6.1): tarcie przy wejściu pod niski strop i dalej co RUB_LONG s, tylko w marszu. Strop bierze z kafli mapy,
+## nie z pozy, bo poza kadrem szkielet stoi. Krawędzie, wyjście z muru i wejście w niego mają własne dźwięki.
+func _rub_cue(delta: float, moving: bool) -> void:
+	_rub_t += delta
+	if not moving or _act != null or not cells.is_valid() or not is_inside_tree():
+		return
+	var feet := Vector2(global_position.x, -global_position.y) / PX
+	for h: float in RUB_AT:
+		var r := floori((feet.y - h) / 16.0)
+		if float(cells.call(floori(feet.x / 16.0), r)) < 1.0:
+			continue
+		if _rub_t >= (RUB_GAP if _rub_new else float(RUB_LONG[_rub_n % RUB_LONG.size()])):
+			_rub_n += 0 if _rub_new else 1
+			_rub_new = false
+			_rub_t = 0.0
+			_push_fx({"ev": "squeeze", "at": Vector2(0.0, 16.0 * (r + 1) - feet.y + 1.0), "seen": _veil_sh if _veiled else 1.0})      # tuż pod skałą
+		return
+	_rub_new = true
 
 func _react_step(delta: float, standing: bool) -> void:
 	_lit_t += delta
@@ -3749,6 +3806,11 @@ func _react_reset() -> void:
 	_smash_w = 0.0
 	_sniff_w = 0.0
 	_sniff_t = 0.0
+	_sniff_n = -1
+	_scent_w = 0.0
+	_rub_t = INF
+	_rub_n = 0
+	_rub_new = true
 	_gaze_w = 0.0
 	_lurk_w = 0.0
 	_cower_prev = -1.0
@@ -3846,7 +3908,7 @@ func _react_bones() -> void:
 	var neck := LURK_NECK * _lurk_k() + SNIFF_NECK * smoothstep(0.0, 1.0, _sniff_w)
 	if neck > 0.01:
 		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(neck))          # szyja wysunięta; twarz i tak trzyma cel (`_gaze_head`)
-	var shrug := SNIFF_SHRUG * _sniff_w * _sniff_pulse() if _sniff_w > 0.001 else 0.0
+	var shrug := SNIFF_SHRUG * _sniff_w * _sniff_pulse() + SCENT_SHRUG * _scent_w * _scent_pulse()
 	if _clip == "attack" and _motion_name in COWERS:
 		shrug += COWER_SHRUG * _motion_weight * smoothstep(0.05, 0.25, _clip_t) * (1.0 - smoothstep(1.45, 1.75, _clip_t))
 	if shrug > 0.0001:
@@ -7297,9 +7359,10 @@ func _lurk_pose(p: Dictionary) -> void:
 		var sg := 1.0 if hand == "hR" else -1.0
 		p[hand] = (p[hand] as Vector3).lerp(Vector3(_x0 + LURK_HANDS.x + swing * sg, LURK_HANDS.y + 0.04 * absf(swing) / LURK_SWING, LURK_HANDS.z * sg), free)
 
-## Głowa węszącego Stalkera (ST3.3–ST3.4): ku obwąchiwanemu prowadzi ją wzrok (`_gaze_head`), tu krótki podryw w każdym wdechu.
+## Głowa węszącego Stalkera (ST3.3–ST3.4): ku obwąchiwanemu prowadzi ją wzrok (`_gaze_head`), tu podryw w każdym wdechu, w nasłuchu
+## powolniejszy (ST6.1).
 func _sniff_head() -> void:
-	_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(SNIFF_NOD) * _sniff_pulse() * _sniff_w)
+	_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(SNIFF_NOD * _sniff_pulse() * _sniff_w + SCENT_NOD * _scent_pulse() * _scent_w))
 
 ## Kierunek i waga śledzenia celu (E5): od oczu do celu, z opóźnieniem LOOK_LAG; we śnie, w trakcie wstawania i po śmierci — nie.
 func _look_step(delta: float, anim: String) -> void:
@@ -7958,7 +8021,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 			# w geście głowa dalej patrzy na cel, ale słabiej (gest niesie własny ruch głowy)
 			var tr: Array = _spec["track"]
 			_turn_head(_look_rel, _look_w * (1.0 - _air_w) * (1.0 - 0.6 * maxf(_motion_weight, w_att)) * (1.0 - _hit_busy()), float(tr[2]), float(tr[3]))
-		if _sniff_w > 0.001:
+		if _sniff_w > 0.001 or _scent_w > 0.001:
 			_sniff_head()
 		_avert(_lit_w * _disguise_w * rest_w)
 		if _spec.get("morph", false):
