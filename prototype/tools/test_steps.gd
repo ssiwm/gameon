@@ -5,7 +5,8 @@ extends SceneTree
 ## (2) wolny pas: żaden element nie wchodzi w pas gry (|z| < STRIP) od poziomu chodzenia (wierzch bryły albo pomostu) do CLEAR nad nim;
 ## (3) wierzch: nad każdym kaflem pomostu wpisu jest element w pasie gry z wierzchem na wysokości pokładu (−6 cm … +TOP_TOL);
 ##     w 1.2 czoło pokładu pokrywa się z punktem chwytu dłoni;
-## (4) Level3D: pomosty wpisów bez nóg (`deck_supports`) i bez modelu desek, ukryte słupy i sosny w miejscu słupów konarów.
+## (4) Level3D: pomosty wpisów bez nóg (`deck_supports`) i bez modelu desek, ukryte słupy i sosny w miejscu słupów konarów;
+## (5) głazy ze skanów odbite lustrzanie mają własną siatkę (`Level3D.flipped_mesh`), więc pokazują lico, a nie wnętrze.
 ## godot --headless --path prototype -s tools/test_steps.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
@@ -152,7 +153,45 @@ func _process(_dt: float) -> bool:
 		lv.queue_free()
 		Level3D.set_steps({}, {}, {})
 	_check(total > 0, "żadna mapa nie ma STEPS")
+	_check_flipped_rocks()
 	print("[STEPS] wpisów %d" % total)
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
+
+## (5) Odbity i zwykły egzemplarz w jednym odcinku lasu: dwie `MultiMesh`, każda z siatką zwróconą licem na zewnątrz po przekształceniu.
+func _check_flipped_rocks() -> void:
+	for key: String in Step3D.ROCK_SCANS:
+		var model := Level3D.model_mesh(key)
+		_check(not model.is_empty(), "brak modelu %s" % key)
+		if model.is_empty():
+			continue
+		var mesh: Mesh = model[0]
+		var local: Transform3D = model[1]
+		var vol := _volume(mesh, local)
+		var odb := Transform3D(Basis.from_scale(Vector3(-1.0, 1.0, 1.0)), Vector3(1.0, 0.0, 0.0))
+		_check(absf(vol) > 0.0 and is_equal_approx(_volume(mesh, odb * local), -vol), "%s: odbita zwykła siatka ma być wywrócona (założenie testu)" % key)
+		var root := Node3D.new()
+		Level3D._forest_chunks(root, mesh, null, [[Transform3D.IDENTITY, Color.WHITE], [odb, Color.WHITE]], true, local)
+		_check(root.get_child_count() == 2, "%s: %d MultiMesh zamiast dwóch (zwykła i odbita)" % [key, root.get_child_count()])
+		var meshes: Array = []
+		for n in root.get_children():
+			meshes.append((n as MultiMeshInstance3D).multimesh.mesh)
+			_check((n as MultiMeshInstance3D).multimesh.instance_count == 1, "%s: zwykły i odbity głaz w jednej MultiMesh" % key)
+		_check(meshes.has(mesh) and meshes.has(Level3D.flipped_mesh(mesh)), "%s: brak siatki zwykłej albo odwróconej" % key)
+		var flip := Level3D.flipped_mesh(mesh)
+		_check(is_equal_approx(_volume(flip, odb * local), vol), "%s: odbity głaz nadal na lewą stronę" % key)
+		_check(flip.get_surface_count() == mesh.get_surface_count() and flip.surface_get_material(0) == mesh.surface_get_material(0), "%s: kopia bez powierzchni albo materiału" % key)
+		root.free()
+
+## Objętość ze znakiem bryły `mesh` po przekształceniu `xf`: znak mówi, czy trójkąty są zwrócone na zewnątrz.
+func _volume(mesh: Mesh, xf: Transform3D) -> float:
+	var out := 0.0
+	var o := xf * mesh.get_aabb().get_center()
+	for s in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(s)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for t in range(0, idx.size(), 3):
+			out += (xf * v[idx[t]] - o).dot((xf * v[idx[t + 1]] - o).cross(xf * v[idx[t + 2]] - o)) / 6.0
+	return out
