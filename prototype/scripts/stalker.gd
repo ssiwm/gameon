@@ -14,6 +14,8 @@ extends CharacterBody2D
 ##   Ciało widać tylko z bliska; z daleka są same oczy
 ##   Po krawędziach (pomost, rant, dziura, spadek) wspina się, skacze i opuszcza (stalker_climb.gd): póki stoi, może zawrócić, oderwany
 ##   kończy ruch, w locie kula go nie zatrzyma, a cios zaczyna dopiero na podłożu
+##   Po pobudce nie pojawia się znikąd: wychodzi spoza kadru albo, gdy nie ma skąd, z litej ściany po sekundzie zapowiedzi (stalker_lair.gd)
+##   Gdy Uwaga spadnie, odchodzi tam, gdzie nikt go nie widzi, albo w mur, i dopiero tam zasypia; w odejściu nie bije, a hałas go zawraca
 ##   Barykada z desek na drodze do hałasu go nie zatrzymuje: podchodzi i rozbija ją (deska na cios co SMASH_EVERY s) — kupuje sekundy,
 ##   nie azyl (DESTRUCTION_PLAN.md D2b). Mur i kratka zostają dla niego ścianą.
 ##
@@ -30,6 +32,7 @@ extends CharacterBody2D
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
+const Lair := preload("res://scripts/stalker_lair.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
 const HURT_H := 54.0                         ## px: wysokość strefy trafień = model (enemy3d.gd SPEC „fit")
 const Lights := preload("res://scripts/lights.gd")
@@ -95,10 +98,6 @@ const HUNT_NOISE := 45.0
 
 ## Tryb przechodzący: domyślne wartości (mapa nadpisuje kluczami `STALKER_PASS`).
 const PASS_DEFAULTS := {"noise": 80.0, "time": 28.0, "leave": 8.0, "cooldown": 90.0, "after_goal": 0.0, "extract": 0.0}
-const PASS_DIST_MIN := 380.0          ## px od środka drużyny: poza kadrem (widok ≈ ±200 px) z zapasem — jak wędrowcy Dyrektora
-const PASS_DIST_MAX := 640.0
-const PASS_DY_MAX := 96.0             ## px w pionie: wychodzi na tym samym piętrze co drużyna (± 6 kafli)
-const PASS_CLEAR_R := 300.0           ## px: nie wychodzi bliżej żadnego człowieka
 const PASS_GONE_R := 420.0            ## px: wycofujący się znika, gdy jest dalej od wszystkich ludzi
 const PASS_RETRY := 1.0               ## s do kolejnej próby, gdy nie ma gdzie wyjść
 enum Pass { IDLE, HUNT, LEAVE }
@@ -186,10 +185,32 @@ var _edge_shown: Climb.Plan = null     ## klient: krawędź i postęp pokazywane
 var _edge_shown_u := 0.0
 var _edge_over: Climb.Plan = null      ## klient: ostatnia krawędź, której obraz już się skończył
 
+## Kryjówki (ST2.3–ST2.4, stalker_lair.gd) na mapach z legowiskiem; przechodzący ma własne wyjścia (`_tick_pass`). W fazie niepokoju śpiący
+## przenosi się tam, skąd wyjdzie, więc szept zdradza właściwą stronę. Odejście: staje, wydycha i czatując wraca do ciemności.
+const LAIR_EVERY := 1.0                ## s między sprawdzeniami w fazie niepokoju, czy kryjówka jest jeszcze dobra…
+const LAIR_RETRY := 3.0                ## …i po wyborze nowej
+const LAIR_FAR := 900.0                ## px od drużyny: śpiący dalej też szuka bliższej
+const LAIR_MOVED := 64.0               ## px: drużyna w tym samym miejscu — drugi raz nie szuka
+const LEAVE_MAX := 12.0                ## s odejścia: potem rozpływa się w mroku tam, gdzie jest…
+const LEAVE_HOLD := 4.0                ## …z walki z Żyłą szybciej…
+const LEAVE_FADE := 1.5                ## …a gdy nie ma dokąd odejść, po tylu bez drogi
+const LEAVE_LOOK := 0.25               ## s między sprawdzeniami, czy ktoś go jeszcze widzi
+const LEAVE_TREAD := 0.5               ## głośność kroków w odejściu (w polowaniu 1, w czatowaniu 0)
+var lair_on := true                    ## false: budzi się i zasypia w miejscu, jak do 1.7.899 (pomiary ruchu i ciosów, nagrania)
+var leaving := false                   ## odchodzi (w sieci bit 16 `state_bits`): nie poluje, nie bije, nie reaguje na światło
+var _leave_why := ""                   ## „sleep” — Uwaga spadła, „hold” — walka z Żyłą
+var _leave_t := 0.0                    ## s od początku odejścia
+var _leave_to := {}                    ## dokąd (`Lair.exit`); {} — nie ma dokąd
+var _leave_look := 0.0
+var _leave_lost := 0.0                 ## s bez drogi
+var _in_wall := 0                      ## śpi w litej ścianie po tej stronie (−1 / +1) miejsca, w którym stoi jego pozycja
+var _lair_cd := 0.0
+var _lair_team := Vector2.INF          ## gdzie była drużyna, gdy ostatnio szukał kryjówki
+
 ## Stan (ST0.1). Kolejność w `_state_now` rozstrzyga, gdy działa kilka liczników naraz: zapowiedź nie ustępuje kuli (jak dotąd), kula
 ## w cofnięciu daje STAGGER, a resztę cofnięcia odczekuje potem jako RECOVER.
-enum St { DORMANT, LURK, HUNT, LISTEN, WINDUP, RECOVER, STAGGER, SMASH, CLIMB }
-const ST_NAMES: PackedStringArray = ["dormant", "lurk", "hunt", "listen", "windup", "recover", "stagger", "smash", "climb"]
+enum St { DORMANT, LURK, HUNT, LISTEN, WINDUP, RECOVER, STAGGER, SMASH, CLIMB, EMERGE, WITHDRAW }
+const ST_NAMES: PackedStringArray = ["dormant", "lurk", "hunt", "listen", "windup", "recover", "stagger", "smash", "climb", "emerge", "withdraw"]
 var st: int = St.DORMANT
 var st_t := 0.0                        ## s w bieżącym stanie (klient: od ostatniego `_sync`, potem liczy sam)
 ## Kontrakt widoku i sieci (ST0.2): liczniki tylko rosną, więc zgubiona paczka nie gubi zdarzenia — widok porównuje z ostatnim widzianym
@@ -229,6 +250,7 @@ func _ready() -> void:
 		_x_min = lvl.bounds.position.x + 40.0
 		_x_max = lvl.bounds.end.x - 40.0
 	visible = false
+	_set_solid(false)
 	NoiseMgr.lure_used.connect(_on_lure_used)                # serwer: Q w trakcie zapowiedzi przerywa cios (S2)
 	if Sprites.has(Sprites.enemy_sheet("stalker")):
 		_spr = Sprites.attach(self, Sprites.enemy_sheet("stalker"))
@@ -246,17 +268,31 @@ func view_info() -> Dictionary:
 	var edge := _edge if srv else _edge_shown
 	var edge_u := _edge_u if srv else _edge_shown_u
 	var acting := edge != null and edge.acting(edge_u)
-	var loud := awake and NoiseMgr.level >= HUNT_NOISE
+	var loud := awake and not leaving and NoiseMgr.level >= HUNT_NOISE
 	return {"kind": "stalker", "alive": true, "winding": winding, "sp": 0, "flash": false, "attack_seq": visual_attack_seq,
 		"target_y": _grab_target_y(_windup_target) if srv and winding else _visual_target_y,
 		"grounded": not acting, "edge": edge, "edge_u": edge_u, "windup_remaining": maxf(_windup, 0.0) if srv else _view_windup_remaining,
 		"windup_duration": maxf(_windup_duration, _windup) if srv else _view_windup_duration,
-		"eye_a": eye_alpha(global_position.distance_to(_local_player_pos()), NoiseMgr.level >= HUNT_NOISE, winding),
+		"eye_a": _eyes_now(),
 		"st": st if known else -1, "st_t": st_t, "lit_seq": lit_seq if known else -1, "bait_seq": bait_seq if known else -1,
 		"smash_seq": smash_seq if known else -1, "smash_move": smash_move, "smash_age": smash_age, "climb": climb, "look": look,
 		"hit_seq": hit_seq if known else -1, "hit_at": hit_at, "hit_from": hit_from, "slow": (_slow > 0.0) if srv else _view_slow,
 		"shadow_a": _reveal(SHADOW_LEAD), "veil_to": _local_player_pos() - global_position + Vector2(0.0, VEIL_MID),
-		"tread": 1.0 if loud and not acting else 0.0, "climb_k": 1.0 if loud else CLIMB_QUIET}
+		"tread": 0.0 if acting else (1.0 if loud else (LEAVE_TREAD if leaving else 0.0)), "climb_k": 1.0 if loud else CLIMB_QUIET}
+
+## Oczy w tej klatce: `eye_alpha` z odległości, a gdy wychodzi ze ściany, zapalają się z głową w chwili, gdy przejdzie przez lico muru.
+func _eyes_now() -> float:
+	var a := eye_alpha(global_position.distance_to(_local_player_pos()), NoiseMgr.level >= HUNT_NOISE, winding)
+	var t := _stone_t()
+	if is_inf(t):
+		return a
+	return lerpf(smoothstep(Climb.OUT_HEAD - 0.1, Climb.OUT_HEAD + 0.1, t), a, smoothstep(Climb.OUT_T - 0.5, Climb.OUT_T, t))
+
+## Czas wyjścia ze ściany (s, w chwili obrazu); INF — nie wychodzi z niej.
+func _stone_t() -> float:
+	var srv := NoiseMgr.is_server()
+	var e := _edge if srv else _edge_shown
+	return e.time(_edge_u if srv else _edge_shown_u) if e != null and e.kind == Climb.WALL_OUT else INF
 
 ## Jasność oczu (0..1, GDD §8.5 „słabo błyszczące oczy”): z bliska jak ciało, dalej 0,18 do 260 px i 0,06 poza tym, poza polowaniem
 ## ×0,45, w zapowiedzi 1,0 (rozbłysk). Liczona u każdego klienta od jego gracza — obraz, bez synchronizacji (ENEMY_POLISH_PLAN.md E2).
@@ -274,9 +310,9 @@ func _grab_target_y(player: Node2D) -> float:
 	if not is_instance_valid(player): return NAN
 	return player.global_position.y - (float(player.HURT_H_CROUCH) if player.crouching else float(player.HURT_H)) * 0.65
 
-## Wysoka Uwaga nie oznacza pościgu na mapie z przejściem ani w hali Żyły.
+## Wysoka Uwaga nie oznacza pościgu na mapie z przejściem ani w hali Żyły. W odejściu już nie poluje.
 func hunting() -> bool:
-	return awake and (not pass_mode or pass_state == Pass.HUNT)
+	return awake and not leaving and (not pass_mode or pass_state == Pass.HUNT)
 
 ## Skaner z perkiem „Scout" pokazuje śpiącego (niewidocznego) Stalkera z bliska.
 func is_stalker() -> bool:
@@ -312,6 +348,11 @@ func reset_enemy() -> void:
 	st_t = 0.0
 	visible = false
 	_drop_path()
+	_forget_leave()
+	_in_wall = 0
+	_lair_cd = 0.0
+	_lair_team = Vector2.INF
+	_set_solid(false)
 	_smash = null
 	_smash_check = Vector2.INF
 	pass_state = Pass.IDLE
@@ -330,6 +371,8 @@ func _physics_process(delta: float) -> void:
 		_view_windup_remaining = maxf(0.0, _view_windup_remaining - delta)
 		st_t += delta
 		smash_age = minf(smash_age + delta, 1.0)
+		if _synced:
+			_update_audio(delta, awake, NoiseMgr.level)      # w kroku fizyki, nie w paczce `_sync`: ten sam zegar co u hosta i po `_edge_show`
 		_redraw()
 		return
 
@@ -350,23 +393,17 @@ func _physics_process(delta: float) -> void:
 		_hold_away()
 	elif pass_mode:
 		_tick_pass(delta, noise)
-	elif not awake and noise >= NightShift.awake_threshold(AWAKE_THRESHOLD):
-		awake = true
-		target_pos = NoiseMgr.last_noise_pos
-		_seen_serial = NoiseMgr.noise_serial
-		_arrived = false
-		print("[STALKER] awake at noise %.0f" % noise)
-		SessionLog.event("stalker", {"what": "awake", "noise": roundi(noise)})
-	if awake and not pass_mode and noise <= NightShift.sleep_threshold(SLEEP_THRESHOLD):
-		awake = false
-		winding = false
-		_windup = 0.0
-		print("[STALKER] asleep")
-		SessionLog.event("stalker", {"what": "asleep", "noise": roundi(noise)})
+	elif not awake:
+		if noise >= NightShift.awake_threshold(AWAKE_THRESHOLD):
+			_wake(noise)
+		elif noise >= NoiseMgr.UNEASY_THRESHOLD:
+			_settle(delta)
+	if awake and not pass_mode and not leaving and noise <= NightShift.sleep_threshold(SLEEP_THRESHOLD):
+		_withdraw("sleep")
 
 	_lit_cd = maxf(0.0, _lit_cd - delta)
-	var leaving := pass_mode and pass_state == Pass.LEAVE        # wycofujący się nie reaguje już na światło ani hałas
-	if awake and not leaving and _lit_cd <= 0.0:
+	var deaf := leaving or (pass_mode and pass_state == Pass.LEAVE)        # wycofujący się nie reaguje już na światło ani hałas
+	if awake and not deaf and _lit_cd <= 0.0:
 		# „Światło go przyciąga (latarka na wrogu = śmierć)" (GDD §7.3/§8.3):
 		# jedyny wyjątek od reguły „tylko hałas" — snop latarki na Stalkerze
 		# ściąga go na świecącego. Sprawdzamy 4×/s, nie co klatkę.
@@ -389,10 +426,12 @@ func _physics_process(delta: float) -> void:
 
 	if not hunting() and NoiseMgr.lure_taken:
 		NoiseMgr.break_lure()
-	if awake:
+	if awake and leaving:
+		_tick_leave(delta, noise)
+	elif awake:
 		# Udane Q przytrzymuje go na wabiku (FUN_PLAN.md P0.2): nowy hałas w tym czasie go nie zawraca, a po przytrzymaniu
 		# nasłuchuje przy wabiku, aż padnie kolejny hałas (stary serial jest już „zjedzony”).
-		if NoiseMgr.lure_left > 0.0 and not leaving:
+		if NoiseMgr.lure_left > 0.0 and not deaf:
 			_seen_serial = NoiseMgr.noise_serial
 			if NoiseMgr.lure_pos.distance_to(target_pos) > 2.0:
 				target_pos = NoiseMgr.lure_pos
@@ -401,7 +440,7 @@ func _physics_process(delta: float) -> void:
 			if not NoiseMgr.lure_taken:
 				NoiseMgr.confirm_lure()
 		# Idzie do ostatniego NOWEGO źródła hałasu — nigdy do gracza.
-		elif NoiseMgr.noise_serial != _seen_serial and not leaving:
+		elif NoiseMgr.noise_serial != _seen_serial and not deaf:
 			_seen_serial = NoiseMgr.noise_serial
 			if NoiseMgr.last_noise_pos.distance_to(target_pos) > 2.0:
 				target_pos = NoiseMgr.last_noise_pos
@@ -436,10 +475,14 @@ func _resolve_state(delta: float, noise: float) -> void:
 func _state_now(noise: float) -> int:
 	if not awake:
 		return St.DORMANT
+	if _edge != null and _edge.walled():
+		return St.EMERGE if _edge.kind == Climb.WALL_OUT else St.WITHDRAW
 	if _windup > 0.0:
 		return St.WINDUP
 	if _stagger_t > 0.0 and not _flying():
 		return St.STAGGER
+	if leaving:
+		return St.WITHDRAW
 	if _retreat_timer > 0.0:
 		return St.RECOVER
 	if _smash != null:
@@ -454,11 +497,16 @@ func _state_now(noise: float) -> int:
 func _enter_state(prev: int) -> void:
 	if prev == St.WINDUP:
 		_sw = {}                                        # zapowiedź skończona albo przerwana (Q, sen, odwrót): pomiar reakcji nie przechodzi dalej
+	_set_solid(st != St.DORMANT)
 	if st == St.DORMANT:
 		winding = false                                 # każde zaśnięcie kończy zapowiedź — także `awake` ustawione z zewnątrz (testy)
 		_windup = 0.0
 		_windup_target = null
-		if _edge != null:
+		_forget_leave()
+		_lair_team = Vector2.INF                        # zasnął w nowym miejscu: w fazie niepokoju sprawdzi je od razu
+		if _edge != null and _edge.kind == Climb.WALL_IN and _edge.committed(_edge_u):
+			_bury()
+		elif _edge != null:
 			global_position = _edge.to if _edge.committed(_edge_u) else global_position      # nie zasypia w powietrzu
 			_drop_path()
 
@@ -475,6 +523,9 @@ func _look_now() -> Vector3:
 		St.SMASH:
 			if is_instance_valid(_smash):
 				at = (_smash.call("hit_rect") as Rect2).get_center()
+		St.WITHDRAW:
+			if _hesitate <= 0.0 and _leave_to.has("at"):        # najpierw jeszcze patrzy na źródło hałasu, potem tam, dokąd odchodzi (w mur)
+				at = (_leave_to["at"] as Vector2) + Vector2(float(_leave_to["wall"]) * (Climb.WALL_FACE + Climb.WALL_SUNK), -12.0)
 	if at == Vector2.INF:
 		at = target_pos + Vector2(0.0, -12.0)
 	return Vector3(at.x - global_position.x, at.y - global_position.y, 1.0)
@@ -582,30 +633,8 @@ func pick_emerge_point() -> Variant:
 		c += (p as Node2D).global_position
 	c /= float(humans.size())
 	var goal := nav.get_closest_point(c)
-	var back := behind_side(c)
-	for side: float in [back, -back]:
-		var best: Variant = null
-		var best_score := INF
-		for id in nav.get_point_ids():
-			var pos := nav.get_point_position(id)
-			var dx := (pos.x - c.x) * side
-			var dy := absf(pos.y - c.y)
-			if dx < PASS_DIST_MIN or dx > PASS_DIST_MAX or dy > PASS_DY_MAX:
-				continue
-			var clear := true
-			for p in humans:
-				if (p as Node2D).global_position.distance_to(pos) < PASS_CLEAR_R:
-					clear = false
-					break
-			if not clear:
-				continue
-			var score := dy * 2.0 + absf(dx - (PASS_DIST_MIN + PASS_DIST_MAX) * 0.5)
-			if score < best_score and not nav.get_id_path(id, goal).is_empty():
-				best_score = score
-				best = pos
-		if best != null:
-			return best
-	return null
+	return Lair.spot(nav, c, behind_side(c), humans.map(func(p: Node2D) -> Vector2: return p.global_position),
+		func(id: int, _pos: Vector2) -> bool: return not nav.get_id_path(id, goal).is_empty())
 
 ## Strona „za plecami" drużyny o środku `c`: -1 = zachód, 1 = wschód. W ewakuacji — przeciwna do kierunku na wyjście misji.
 func behind_side(c: Vector2) -> float:
@@ -633,23 +662,210 @@ func _emerge(at: Vector2, noise: float) -> void:
 	SessionLog.event("stalker", {"what": "pass_in", "noise": roundi(noise), "pos": SessionLog.xy(at)})
 
 ## Walka w hali Żyły przed fazą 3 (`NoiseMgr.stalker_hold`, `VEIN_PLAN.md` §12): nie budzi się, a obudzony (także przechodzący
-## w Nocnym Dyżurze) wraca do legowiska — dziś Uwaga przekraczała próg po ~20 s walki i Stalker wchodził do niej od początku.
+## w Nocnym Dyżurze) wraca do legowiska — dziś Uwaga przekraczała próg po ~20 s walki i Stalker wchodził do niej od początku. Od razu
+## przestaje polować, a znika jak w każdym odejściu: w kadrze ma na to LEAVE_HOLD s (ST2.4).
 func _hold_away() -> void:
 	if pass_mode and pass_state != Pass.IDLE:
 		_vanish()
 		return
-	if not awake:
+	if not awake or _leave_why == "hold":
 		return
+	print("[STALKER] held off (vein arena)")
+	if leaving:
+		_leave_why = "hold"
+	else:
+		_withdraw("hold")
+
+## Pobudka (serwer): od tej chwili poluje i alarmuje drużynę, ale wychodzi z kryjówki (ST2.3, `Lair.wake`): z miejsca poza wszystkimi
+## kadrami albo ze ściany, z której przez OUT_WARN s słychać tylko pękanie. Krzyk pobudki pada, gdy naprawdę jest na mapie (`_update_audio`).
+func _wake(noise: float) -> void:
+	awake = true
+	target_pos = NoiseMgr.last_noise_pos
+	_seen_serial = NoiseMgr.noise_serial
+	_arrived = false
+	print("[STALKER] awake at noise %.0f" % noise)
+	SessionLog.event("stalker", {"what": "awake", "noise": roundi(noise)})
+	var s := _scene()
+	if s == null:
+		_in_wall = 0
+		return
+	var w := Lair.wake(s, global_position, _in_wall, _home, behind_side(s.team))
+	_in_wall = 0
+	_place(w["at"])
+	SessionLog.event("stalker", {"what": "emerge", "how": String(w["how"]), "noise": roundi(noise), "near": roundi(minf(s.near(global_position), 9999.0)), "pos": SessionLog.xy(global_position)})
+	if int(w["wall"]) != 0:
+		_stone(Climb.WALL_OUT, w["at"], int(w["wall"]))
+
+## Ruch przez ścianę stojącą po stronie `side` kafla `foot` (stalker_climb.gd `through_wall`).
+func _stone(kind: int, foot: Vector2, side: int) -> void:
+	_drop_path()
+	_edge = Climb.through_wall(kind, foot, side)
+	_edge_u = 0.0
+	_edge_n += 1
+	global_position = _edge.from
+	_edge_at = global_position
+
+## Kadry i stopy ludzi do wyboru kryjówki; null — kryjówki wyłączone albo mapa bez grafu.
+func _scene() -> Lair.Scene:
+	var lvl := get_tree().get_first_node_in_group("level") as Node2D
+	if not lair_on or pass_mode or lvl == null or lvl.nav == null:
+		return null
+	return Lair.scene(lvl, get_tree().get_nodes_in_group("players"), NoiseMgr.last_noise_pos)
+
+func _place(at: Vector2) -> void:
+	global_position = at
+	_remote_pos = at
+	_drop_path()
+
+## Faza niepokoju (Uwaga od UNEASY_THRESHOLD): śpiący, do którego drużyna zaszła albo od którego odeszła, przenosi się tam, skąd wyjdzie.
+func _settle(delta: float) -> void:
+	_lair_cd -= delta
+	if _lair_cd > 0.0:
+		return
+	_lair_cd = LAIR_EVERY
+	var s := _scene()
+	if s == null or s.humans.is_empty() or s.team.distance_to(_lair_team) < LAIR_MOVED:
+		return
+	var here := global_position
+	if (s.near(here) >= Lair.WALL_R if _in_wall != 0 else s.hidden(here)) and here.distance_to(s.team) <= LAIR_FAR:
+		return
+	_lair_cd = LAIR_RETRY
+	_lair_team = s.team
+	var w := Lair.wake(s, here, _in_wall, _home, behind_side(s.team))
+	if String(w["how"]) != "dark":
+		_place(w["at"])
+		_in_wall = int(w["wall"])
+
+## Koniec polowania (serwer, ST2.4): Uwaga spadła (`why` „sleep”) albo zaczęła się walka z Żyłą („hold”). Od razu przestaje polować i bić.
+func _withdraw(why: String) -> void:
+	_leave_why = why
+	_leave_t = 0.0
+	if not lair_on:
+		_doze("here")
+		return
+	leaving = true
+	_leave_to = {}
+	_leave_look = 0.0
+	_leave_lost = 0.0
+	_smash = null
+	if _edge != null and not _edge.committed(_edge_u):
+		_drop_path()                                        # stał na rancie: nie czeka z dłońmi na krawędzi
+	winding = false
+	_windup = 0.0
+	_windup_target = null
+	_arrived = false
+	_listen = 0.0
+	_hesitate = HESITATION
+	print("[STALKER] withdraws (%s)" % why)
+	SessionLog.event("stalker", {"what": "withdraw", "why": why, "noise": roundi(NoiseMgr.level), "pos": SessionLog.xy(global_position)})
+
+## Odejście: chwilę stoi, potem tempem czatowania idzie tam, gdzie nikt go nie widzi (`Lair.exit`), albo wchodzi w ścianę. Poza kadrem
+## zasypia od razu. Hałas ponad próg pobudki go zawraca, dopóki nie wszedł w mur. Nie ma dokąd albo trwa to za długo — rozpływa się w mroku.
+func _tick_leave(delta: float, noise: float) -> void:
+	_leave_t += delta
+	if _leave_why == "hold" and not NoiseMgr.stalker_hold:
+		_leave_why = "sleep"
+	if _edge != null and global_position.distance_to(_edge_at) > 1.0:
+		_drop_path()                                        # ktoś go przeniósł w trakcie krawędzi
+	var sinking := _edge != null and _edge.kind == Climb.WALL_IN
+	var off := _edge != null and _edge.committed(_edge_u)      # oderwał się od podłoża albo tkwi w murze: kończy ruch
+	if not NoiseMgr.stalker_hold and noise >= NightShift.awake_threshold(AWAKE_THRESHOLD) and not (sinking and off):
+		_turn_back(noise)
+		return
+	if _stagger_t > 0.0 and not _flying():
+		return
+	var lvl := get_tree().get_first_node_in_group("level")
+	var speed := _pace(LURK_SPEED, lvl)
+	if sinking or off:
+		if sinking and _edge_u + CLIMB_SPEED * delta / _edge.px >= 1.0:
+			_bury()
+			_doze("wall")
+		else:
+			_edge_step(delta, speed)
+		return
+	if _leave_t >= (LEAVE_HOLD if _leave_why == "hold" else LEAVE_MAX) or _leave_lost >= LEAVE_FADE:
+		_doze("dark")
+		return
+	_leave_look -= delta
+	if _leave_look <= 0.0:
+		_leave_look = LEAVE_LOOK
+		var s := _scene()
+		if s == null or not s.seen(global_position):
+			_doze("dark" if s == null else "away")
+			return
+		if _leave_to.is_empty() or (int(_leave_to["wall"]) == 0 and s.seen(_leave_to["at"])):
+			_leave_to = Lair.exit(s, global_position)
+	if _leave_to.is_empty():
+		_leave_lost += delta
+		return
+	if _hesitate > 0.0 or _retreat_timer > 0.0:
+		return
+	var wall := int(_leave_to["wall"])
+	var at: Vector2 = Climb.wall_stand(_leave_to["at"], wall) if wall != 0 else _leave_to["at"]
+	if _edge != null or absf(global_position.y - at.y) > 1.0 or absf(global_position.x - at.x) > Climb.TILE:
+		_follow_path(delta, speed, lvl.nav, at)
+		if _path.is_empty():
+			_leave_to = {}                                  # droga się zamknęła: szuka innej
+			return
+		_leave_lost = 0.0
+		if _edge != null or _path_i < _path.size():
+			return
+	_leave_lost = 0.0
+	if global_position.distance_to(at) > 0.1:
+		global_position = global_position.move_toward(at, speed * delta)      # ostatni kafel prosto: przed murem staje między węzłami grafu
+	elif wall != 0:
+		_stone(Climb.WALL_IN, _leave_to["at"], wall)
+
+## Hałas zawrócił odchodzącego: poluje dalej z miejsca, w którym jest.
+func _turn_back(noise: float) -> void:
+	SessionLog.event("stalker", {"what": "return", "noise": roundi(noise), "s": snappedf(_leave_t, 0.1), "pos": SessionLog.xy(global_position)})
+	print("[STALKER] turns back at noise %.0f" % noise)
+	_forget_leave()
+	if _edge != null and _edge.kind == Climb.WALL_IN:
+		_drop_path()                                        # dłonie na murze, ale jeszcze w nim nie tkwi
+	target_pos = NoiseMgr.last_noise_pos
+	_seen_serial = NoiseMgr.noise_serial
+	_arrived = false
+
+## Wszedł w mur: śpi w nim, a jego miejscem jest podłoga tuż przed ścianą (stąd liczą się drogi, szept i następne wyjście).
+func _bury() -> void:
+	_in_wall = int(_edge.dir)
+	_place(Vector2(_edge.face_x() - _edge.dir * Climb.WALL_FACE, _edge.from.y))
+
+## Zasypia (serwer). `how`: „away” — poza kadrem, „wall” — w ścianie, „dark” — rozpłynął się na oczach, „here” — bez kryjówek.
+func _doze(how: String) -> void:
 	awake = false
 	winding = false
 	_windup = 0.0
 	_windup_target = null
-	global_position = _home
-	_remote_pos = _home
-	target_pos = _home
-	_drop_path()
-	print("[STALKER] held off (vein arena)")
-	SessionLog.event("stalker", {"what": "hold", "noise": roundi(NoiseMgr.level)})
+	if _leave_why == "hold":
+		_in_wall = 0
+		_place(_home)
+		target_pos = _home
+	print("[STALKER] asleep")
+	SessionLog.event("stalker", {"what": "asleep", "noise": roundi(NoiseMgr.level), "how": how, "s": snappedf(_leave_t, 0.1)})
+	_forget_leave()
+
+func _forget_leave() -> void:
+	leaving = false
+	_leave_why = ""
+	_leave_to = {}
+
+## Śpiącego nie ma w świecie: kule i wybuchy go nie dotykają. Do 1.7.899 niewidzialne ciało w legowisku zatrzymywało pociski.
+var _solid_on := true
+func _set_solid(on: bool) -> void:
+	if on != _solid_on:
+		_solid_on = on
+		Hurtbox.set_enabled(self, on)
+
+## Tempo marszu (px/s): `base` × trudność, po kuli wolniej, w wodzie i błocie hamuje go jak gracza (GDD §8.5).
+func _pace(base: float, lvl: Node) -> float:
+	var speed := base * Difficulty.m("stalker_speed")
+	if _slow > 0.0:
+		speed *= HIT_SLOW
+	if lvl != null:
+		speed *= float(Surfaces.of(lvl.surface_at(global_position))["speed"])
+	return speed
 
 func _vanish() -> void:
 	print("[STALKER] passing: gone at %s" % str(global_position.round()))
@@ -674,12 +890,8 @@ func _vanish() -> void:
 func _move_toward_target(delta: float, noise: float) -> void:
 	if _edge != null and global_position.distance_to(_edge_at) > 1.0:
 		_drop_path()                                        # ktoś go przeniósł w trakcie krawędzi
-	var speed := (HUNT_SPEED if noise >= HUNT_NOISE else LURK_SPEED) * Difficulty.m("stalker_speed")
-	if _slow > 0.0:
-		speed *= HIT_SLOW
 	var lvl := get_tree().get_first_node_in_group("level")
-	if lvl != null:
-		speed *= float(Surfaces.of(lvl.surface_at(global_position))["speed"])      # woda i błoto hamują go jak gracza (GDD §8.5)
+	var speed := _pace(HUNT_SPEED if noise >= HUNT_NOISE else LURK_SPEED, lvl)
 	if _edge != null and _edge.committed(_edge_u):
 		_edge_step(delta, speed)                            # oderwał się od podłoża: kończy ruch, nawet gdy cel się zmienił
 		return
@@ -813,9 +1025,9 @@ func _edge_start(kind: int, from: Vector2, to: Vector2) -> void:
 	_edge_u = 0.0
 	_edge_n += 1
 
-## Krok po krawędzi. W locie prędkość jest stała: bez spowolnienia po kuli i bez wody pod stopami.
+## Krok po krawędzi. W locie prędkość jest stała: bez spowolnienia po kuli i bez wody pod stopami. Przejście przez ścianę to nie wspinaczka.
 func _edge_step(delta: float, speed: float) -> void:
-	climb = _edge.kind
+	climb = 0 if _edge.walled() else _edge.kind
 	_edge_u = minf(_edge_u + (CLIMB_SPEED if _flying() else minf(speed, CLIMB_SPEED)) * delta / _edge.px, 1.0)
 	global_position = _edge.at(_edge_u)
 	_edge_at = global_position
@@ -1042,13 +1254,18 @@ func _close_call(pp: Node2D) -> void:
 ## ryk przy przebudzeniu i zapowiedzi ataku. Kroki gra widok 3D z kontaktów stóp (`tread` w `view_info`, enemy_fx.gd `tread`, ST2.2).
 ## Wszystko idzie na bus „Stalker" (poza Ambience), żeby przebić się przez tło.
 func _update_audio(delta: float, is_awake: bool, noise: float) -> void:
-	var hunting := is_awake and noise >= HUNT_NOISE
+	var hunting := is_awake and not leaving and noise >= HUNT_NOISE
+	if is_awake and st == St.EMERGE and not _audible and not (_stone_t() >= Climb.OUT_HEAD and _stone_t() < INF):
+		_whisper(-80.0, delta, 40.0)                        # jeszcze w murze: szept milknie, słychać tylko, jak ściana pęka (zdarzenia ruchu w widoku)
+		_event_audio(is_awake)
+		return
 
 	if is_awake and not _audible:
 		# przebudzenie — krzyk + krótki stinger, potem szept
 		Audio.play_variant_at("stalker_shriek", 2, global_position, Audio.BUS_STALKER, -6.0)
 		Audio.sting(1)
-		_appear_cd = maxf(_appear_cd, 2.0)                  # krzyk przebudzenia nie zlewa się z „pojawieniem"
+		_appear_cd = maxf(_appear_cd, 2.0)                  # krzyk przebudzenia nie zlewa się z „pojawieniem"…
+		_growl_timer = maxf(_growl_timer, 2.5)              # …ani z warczeniem
 	elif hunting and not _hunting_cached:
 		Audio.play_variant_at("stalker_growl", 2, global_position, Audio.BUS_STALKER, -9.0)
 	_hunting_cached = hunting
@@ -1064,7 +1281,7 @@ func _update_audio(delta: float, is_awake: bool, noise: float) -> void:
 	# „Coś się pojawia": chwila, gdy przebudzony Stalker wychodzi z mroku dla lokalnego gracza (z bliska albo w snopie
 	# latarki). Znowu dopiero po APPEAR_COOLDOWN — żeby nie grało przy każdym mignięciu latarką. Lokalne i kosmetyczne.
 	_appear_cd = maxf(0.0, _appear_cd - delta)
-	var shown := is_awake and not winding and _reveal() >= 0.6
+	var shown := is_awake and not winding and not leaving and _reveal() >= 0.6
 	if shown and not _shown and _appear_cd <= 0.0:
 		Audio.play_at("stalker_appear", global_position, Audio.BUS_STALKER, -6.0)
 		_appear_cd = APPEAR_COOLDOWN
@@ -1075,23 +1292,19 @@ func _update_audio(delta: float, is_awake: bool, noise: float) -> void:
 		# to ostrzeżenie PRZED karą, okno na decyzję.
 		if noise >= NoiseMgr.UNEASY_THRESHOLD and not pass_mode:          # przechodzący czeka poza mapą — ostrzega alert hałasu w HUD
 			var t := clampf((noise - NoiseMgr.UNEASY_THRESHOLD) / (AWAKE_THRESHOLD - NoiseMgr.UNEASY_THRESHOLD), 0.0, 1.0)
-			var v := lerpf(-34.0, -20.0, t)
-			if Audio.loop_playing("stalker_whisper_loop"):
-				Audio.set_loop_volume("stalker_whisper_loop", v)
-			else:
-				Audio.start_loop_at("stalker_whisper_loop", self, Audio.BUS_STALKER, v)
+			_whisper(lerpf(-34.0, -20.0, t), delta, 24.0)
 		else:
-			Audio.stop_loop("stalker_whisper_loop")
+			_whisper(-80.0, delta, 12.0)
+		_growl_timer = 0.0
+		return
+	if leaving:
+		_whisper(-80.0, delta, 6.0)                         # odchodzi: szept cichnie razem z nim, bez warczenia
 		_growl_timer = 0.0
 		return
 
 	# szept: głośniejszy gdy bliżej, i tylko gdy stalker nie biega (inaczej
 	# szept ginie we własnych krokach). W zapowiedzi ataku zapada cisza.
-	var wv := -44.0 if winding else _whisper_volume(hunting)
-	if Audio.loop_playing("stalker_whisper_loop"):
-		Audio.set_loop_volume("stalker_whisper_loop", wv)
-	else:
-		Audio.start_loop_at("stalker_whisper_loop", self, Audio.BUS_STALKER, wv)
+	_whisper(-44.0 if winding else _whisper_volume(hunting), delta)
 
 	# warczanie: gdy jest blisko i głośno
 	_growl_timer -= delta
@@ -1105,11 +1318,13 @@ func _update_audio(delta: float, is_awake: bool, noise: float) -> void:
 ## syk przy zatrzymaniu po kuli (wejście w STAGGER — kula w zapowiedzi go nie daje, zapowiedź trwa), krótki ostry syk, gdy światło przestawi
 ## mu cel (`lit_seq`; inny niż syk po kuli — ślepy test ST1 ma je rozróżnić), i zgrzyt eteru z piskiem, gdy Q przerwie zapowiedź (`bait_seq`).
 ## Pierwsze wywołanie tylko ustawia punkt wyjścia, u klienta dopiero po pierwszej paczce `_sync` (wcześniej liczniki to zera z węzła, a nie
-## stan serwera) — dołączający nie słyszy starych zdarzeń. Dźwięk trafienia gra `Vfx.hit` (Mat.GOO).
+## stan serwera) — dołączający nie słyszy starych zdarzeń. Dźwięk trafienia gra `Vfx.hit` (Mat.GOO). Początek odejścia (`leaving`, ST2.4) to
+## długi wydech, który się oddala.
 var _aud_attack := -1
 var _aud_lit := -1
 var _aud_bait := -1
 var _aud_st := -1
+var _aud_leave := false
 func _event_audio(is_awake: bool) -> void:
 	if not (_synced or NoiseMgr.is_server()):
 		return
@@ -1122,10 +1337,26 @@ func _event_audio(is_awake: bool) -> void:
 			Audio.play_variant_at("stalker_lit", 2, global_position, Audio.BUS_STALKER, -7.0)
 		if bait_seq > _aud_bait:
 			Audio.play_variant_at("stalker_bait", 2, global_position, Audio.BUS_STALKER, -4.0)
+		if leaving and not _aud_leave:
+			Audio.play_variant_at("stalker_leave", 2, global_position, Audio.BUS_STALKER, -5.0)
+	_aud_leave = leaving
 	_aud_attack = visual_attack_seq
 	_aud_lit = lit_seq
 	_aud_bait = bait_seq
 	_aud_st = st
+
+## Pętla szeptu zmierza do głośności `to` (dB) w tempie `rate` dB/s (INF — od razu); poniżej WHISPER_OFF gaśnie.
+const WHISPER_OFF := -52.0
+var _whisper_db := -80.0
+func _whisper(to: float, delta: float, rate := INF) -> void:
+	_whisper_db = to if is_inf(rate) else move_toward(maxf(_whisper_db, WHISPER_OFF), to, rate * delta)
+	if Audio.loop_playing("stalker_whisper_loop"):
+		if _whisper_db > WHISPER_OFF:
+			Audio.set_loop_volume("stalker_whisper_loop", _whisper_db)
+		else:
+			Audio.stop_loop("stalker_whisper_loop")
+	elif _whisper_db > WHISPER_OFF:
+		Audio.start_loop_at("stalker_whisper_loop", self, Audio.BUS_STALKER, _whisper_db)
 
 func _whisper_volume(hunting: bool) -> float:
 	var d := global_position.distance_to(_local_player_pos())
@@ -1143,7 +1374,7 @@ func _local_player_pos() -> Vector2:
 
 ## Stalker nie ginie od broni (GDD §7.3) — trafienie tylko go spowalnia i zbija z tropu.
 func take_hit(info: Dictionary) -> Dictionary:
-	if not NoiseMgr.is_server():
+	if not NoiseMgr.is_server() or not awake:
 		return {}
 	var dir: Vector2 = info.get("dir", Vector2.ZERO)
 	_note_hit(-signf(dir.x) if absf(dir.x) > 0.2 else 0.0, info.get("pos", global_position))      # `dir` biegnie od strzelca do Stalkera
@@ -1152,7 +1383,7 @@ func take_hit(info: Dictionary) -> Dictionary:
 
 ## Serwer (combat.gd, wybuchy otoczenia): spowalnia i zatrzymuje na chwilę. Bez RPC: wcześniej każdy klient mógł tak trzymać Stalkera bez strzału.
 func take_bullet(from_pos: Vector2, _dmg: float = 0.0) -> void:
-	if not NoiseMgr.is_server():
+	if not NoiseMgr.is_server() or not awake:
 		return
 	var dx := from_pos.x - global_position.x
 	_note_hit(0.0 if absf(dx) < 1.0 else signf(dx), from_pos)
@@ -1188,10 +1419,10 @@ func _send_state(delta: float) -> void:
 		state_bits(), seq_bits(), st_t, hit_at, Vector2(look.x, look.y), edge_pack())
 
 ## Stan do sieci (ST0.2): bity 0–3 `st`, 4–5 `climb`, 6–7 `hit_from` + 1, 8 — jest cel wzroku, 9 — spowolnienie po kuli (ST1.1),
-## 10–13 — klatki 1/60 s od `smash_seq` (do 15), 14–15 — `smash_move` (ST2.6).
+## 10–13 — klatki 1/60 s od `smash_seq` (do 15), 14–15 — `smash_move` (ST2.6), 16 — odchodzi (`leaving`, ST2.4).
 func state_bits() -> int:
 	return (st & 15) | ((climb & 3) << 4) | (((hit_from + 1) & 3) << 6) | (256 if look.z > 0.5 else 0) | (512 if _slow > 0.0 else 0) \
-		| (mini(roundi(smash_age * 60.0), 15) << 10) | ((smash_move & 3) << 14)
+		| (mini(roundi(smash_age * 60.0), 15) << 10) | ((smash_move & 3) << 14) | (65536 if leaving else 0)
 
 ## Liczniki zdarzeń do sieci: po 8 bitów (hit, lit, bait, smash); klient rozwija je w `_unwrap`.
 func seq_bits() -> int:
@@ -1289,6 +1520,7 @@ func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0
 	hit_from = ((bits >> 6) & 3) - 1
 	look = Vector3(new_look.x, new_look.y, 1.0) if bits & 256 else Vector3.ZERO
 	_view_slow = bits & 512 != 0
+	leaving = bits & 65536 != 0
 	var blows := _unwrap(smash_seq, (seqs >> 24) & 255)
 	if blows != smash_seq or not _synced:
 		smash_age = float((bits >> 10) & 15) / 60.0              # zamach zaczął się przed wysłaniem paczki: widok dogania o tyle
@@ -1306,6 +1538,7 @@ func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0
 	_snaps.push(t, pos)                   # większy skok (> NetSnaps.SNAP_PX) czyści bufor: obraz staje od razu w nowym miejscu
 	_edge_note(t, edge)
 	awake = is_awake
+	_set_solid(is_awake)
 	winding = is_winding
 	_view_windup_remaining = maxf(wind_remaining, 0.0)
 	_view_windup_duration = maxf(wind_duration, _view_windup_remaining)
@@ -1313,9 +1546,6 @@ func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0
 	if _grab_recovery_t <= 0.0: _visual_target_y = target_y
 
 	visible = awake
-	# Klient nie symuluje AI (GDD §8.5), więc audio też musi iść tu —
-	# inaczej zdalny gracz usłyszy stalkera dopiero przy trafieniu.
-	_update_audio(get_process_delta_time(), awake, NoiseMgr.level)
 	_redraw()
 
 @rpc("authority", "call_remote", "reliable")
@@ -1352,6 +1582,8 @@ func _sprite_frame(reveal: float, hunting: bool, t: float) -> void:
 		if not is_zero_approx(to_target): _facing = signf(to_target)
 	elif _grab_recovery_t > 0.0:
 		_facing = _grab_face
+	elif st == St.WITHDRAW and absf(dx) > 0.05 and look.z > 0.5 and absf(look.x) < 40.0:
+		_facing = signf(look.x)                            # pół kroku w tył, gdy stał za blisko muru: bez odwracania się od niego
 	elif st == St.SMASH and dx == 0.0 and look.z > 0.5:
 		_facing = signf(look.x)                            # stoi pod barykadą: przodem do niej, także po cofnięciu o piksel na miejsce ciosu
 	var anim := "windup" if winding else ("walk" if _moved_t >= 0.0 and t - _moved_t < 0.1 else "idle")      # 0,1 s jak MOVE_HOLD w enemy.gd
@@ -1365,9 +1597,11 @@ func _sprite_frame(reveal: float, hunting: bool, t: float) -> void:
 		glow.modulate = Color(1.0 + pulse, 1.0, 1.0, eye_alpha(global_position.distance_to(_local_player_pos()), hunting, winding))
 
 ## „Słyszysz, nigdy nie widzisz": ciało z bliska, w snopie latarki
-## i w zapowiedzi ataku; z daleka same oczy. `lead` — odsłonięcie cienia wyprzedza ciało (ST2.1).
+## i w zapowiedzi ataku; z daleka same oczy. `lead` — odsłonięcie cienia wyprzedza ciało (ST2.1). Wychodzącego ze ściany widać całego,
+## od pazurów do kroku na podłogę (ST2.3) — potem znów ginie w mroku.
 func _reveal(lead := 0.0) -> float:
-	if winding or (is_inside_tree() and _beam() != null):
+	var t := _stone_t()
+	if winding or (t >= Climb.OUT_WARN and t < INF) or (is_inside_tree() and _beam() != null):
 		return 1.0
 	return reveal_at(global_position.distance_to(_local_player_pos()), lead)
 

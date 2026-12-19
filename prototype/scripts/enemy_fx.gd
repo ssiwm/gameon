@@ -18,6 +18,7 @@ const TREAD_SHAKE := Vector2(0.4, 110.0)     ## krok Stalkera w polowaniu: ledwi
 const LAND_SHAKE := Vector2(1.5, 170.0)      ## lądowanie Stalkera z pełnej wysokości (ok. 7 m); z niższej słabiej
 const REND_SHAKE := Vector2(0.7, 120.0)      ## cios Stalkera w deski (ST2.6)…
 const RAM_SHAKE := Vector2(1.4, 170.0)       ## …i barkiem w drzwi metalowe
+const STONE_SHAKE := Vector2(1.5, 200.0)     ## Stalker przebija lico muru (ST2.3), przy pękaniu słabiej
 const SMASH_REACH := 15.0                    ## px przed osią: tam pięści uderzają w grunt (`enemy_motion.gd` smash: dłonie 0,98 wysokości bioder przed ciałem)
 const SMASH_MARK := 2.4                      ## mnożnik średnicy śladu w gruncie (`view3d.mark_hit`)
 const KNUCKLE_DB := 3.0                      ## o tyle dB ciszej i trochę wyżej brzmi para kostek dłoni w galopie niż para stóp (`step`, `hand`)
@@ -126,6 +127,36 @@ static func climb(parent: Node, at: Vector2, surf: String, wood: bool, cfg: Dict
 				if surf != "water":
 					_step_dust(parent, at, surf, k, 1.0)
 			_shake(parent.get_tree() if parent != null else null, at, Vector2(LAND_SHAKE.x * k, LAND_SHAKE.y))
+
+## Stalker w litej ścianie (ST2.3–ST2.4, stalker_climb.gd `Act.cues`) w punkcie jej lica `at`; `air` — strona świata z powietrzem. `emerge`
+## i `sink` to po jednym dźwięku na całe wyjście i wejście, `crack` — mur pęka, zanim cokolwiek z niego wyjdzie, `breach` — pazury albo głowa
+## przechodzą przez lico, `seep` — pył, gdy się za nim zamyka. Mur pyli na oczach, choć samego ciała jeszcze nie widać.
+static func stone(parent: Node, at: Vector2, surf: String, cue: String, k: float, air: float, on_screen: bool) -> void:
+	if cue == "emerge" or cue == "sink":
+		Audio.play_variant_at("stalker_" + cue, 2, at, Audio.BUS_STALKER, -1.0 if cue == "emerge" else -5.0, 1.0, 0.0)
+		return
+	var col: Color = DUST.get(surf, DUST["dirt"])
+	var out := Vector2(air, -0.3).normalized()
+	if parent != null and on_screen:
+		# Pył ma zniknąć, zanim w tym miejscu pojawi się twarz: z pęknięcia sypie się w dół, z wyłomu leci w bok. Obłok `Vfx.puff` wisi 1,5 s
+		# i zakrywał głowę od chwili, gdy przeszła przez mur, aż do kroku na podłogę.
+		if cue == "seep":
+			Vfx.puff(parent, at, out, col, 0.9 * (0.6 + k))
+		elif cue == "crack":
+			Vfx.burst(parent, at + Vector2(air, 2.0), col, roundi(3.0 + 5.0 * k), 2.0, 16.0, Vector2(air * 0.35, 1.0).normalized(), 30.0, 70.0, 0.8, Vector2(1.2, 2.4), false, true,
+				{"fade": true, "explosiveness": 0.3, "box": Vector2(0.5, 4.0)})
+		else:
+			Vfx.burst(parent, at + Vector2(air * 2.0, 2.0), col, roundi(4.0 + 5.0 * k), 26.0, 70.0, Vector2(air, 0.3).normalized(), 55.0, 60.0, 0.5, Vector2(1.6, 3.0), false, true,
+				{"fade": true, "explosiveness": 0.95})
+		if cue != "seep":
+			Vfx.chips(parent, at, out, col.darkened(0.4), roundi(2.0 + (3.0 if cue == "crack" else 9.0) * k), "chip", 55.0 + 75.0 * k, Vector2(0.5, 0.9 + 0.7 * k))
+		if cue == "breach" and k > 0.8:
+			# głowa i barki: chmura od piersi w dół, a z sufitu obok sypie się pył
+			Vfx.burst(parent, at + Vector2(air * 2.0, 24.0), col, 12, 8.0, 40.0, Vector2(air, -0.05).normalized(), 40.0, 16.0, 1.2, Vector2(2.2, 4.0), false, true,
+				{"fade": true, "explosiveness": 0.9, "box": Vector2(1.0, 11.0)})
+			Vfx.quake(at, 70.0, 0.4)
+	if cue != "seep":
+		_shake(parent.get_tree() if parent != null else null, at, Vector2(STONE_SHAKE.x * k * (0.35 if cue == "crack" else 1.0), STONE_SHAKE.y))
 
 ## Cios Stalkera w barykadę (ST2.6) w punkcie uderzenia `at`: `swing` — świst zamachu, `hit` — pazury w drewno albo bark w blachę (`ram`),
 ## drzazgi w jego stronę i wstrząs z odległości. Stuk przegrody, kurz i spadające deski robi breakable.gd.

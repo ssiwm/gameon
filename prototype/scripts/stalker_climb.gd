@@ -11,6 +11,10 @@ extends RefCounted
 ##
 ## Wszystkie pozycje w tabelach są bezwzględne (od miejsca startu), więc podpory stoją w świecie niezależnie od tego, jak gładko obraz
 ## odtwarza pozycję ciała (sieć, 144 kl./s).
+##
+## Tym samym modelem idą dwa ruchy przez litą ścianę (ST2.3–ST2.4, `through_wall`): wyjście z muru po pobudce i wejście w niego na sen.
+## Nie są krawędziami grafu — zaczyna je stalker.gd, a miejsce wybiera stalker_lair.gd. Ciało widać tylko po stronie powietrza
+## (enemy3d.gd `_phase_update`, rdzeń przed licem muru `Plan.face_x`).
 
 const Nav := preload("res://scripts/nav.gd")
 const TILE := 16.0
@@ -18,8 +22,20 @@ const SPEED := 60.0                    ## px/s: prędkość, przy której płyni
 const HIP := 29.3                      ## px: biodra nad stopami w marszu (stojąc prosto 32)
 const GRIP := 4.5                      ## px: nadgarstek nad powierzchnią, którą trzymają palce
 
-enum Move { STEP, MANTLE, THROUGH, STRIDE, LEAP, DOWN, LOWER, SINK, CATCH }
-const MOVE_NAMES: PackedStringArray = ["step", "mantle", "through", "stride", "leap", "down", "lower", "sink", "catch"]
+enum Move { STEP, MANTLE, THROUGH, STRIDE, LEAP, DOWN, LOWER, SINK, CATCH, OUT, IN }
+const MOVE_NAMES: PackedStringArray = ["step", "mantle", "through", "stride", "leap", "down", "lower", "sink", "catch", "out", "in"]
+const EDGE_MOVES := 9                  ## tyle pierwszych ruchów to krawędzie grafu, dalej są ruchy przez ścianę
+
+const WALL_OUT := 4                    ## `Plan.kind` ruchów przez ścianę: za ostatnim Nav.Edge
+const WALL_IN := 5
+const WALL_FACE := 8.0                 ## px od środka kafla przed murem (tu staje po wyjściu) do jego lica
+const WALL_SUNK := 18.0                ## px za licem: tu mieści się całe ciało z rękami
+const WALL_STAND := 18.0               ## px przed licem: stąd wchodzi — bliżej pochylona głowa byłaby w murze, zanim położy na nim dłonie
+const OUT_T := 2.45                    ## s wyjścia: zapowiedź, pazury przez mur, głowa i barki, krok na podłogę
+const OUT_WARN := 1.0                  ## s zapowiedzi: do tej chwili z muru nic nie wystaje, słychać pękanie i sypie się pył
+const OUT_HEAD := 1.35                 ## s: głowa przeszła przez lico — oczy, krzyk
+const IN_T := 1.30                     ## s wejścia: dłonie na murze, ciało w mur, na końcu wsuwają się pazury
+const IN_COMMIT := 0.25                ## s: do tej chwili hałas jeszcze go zawróci
 
 ## Opis krawędzi (`scan`), liczony raz na serwerze i wysyłany klientom: bity 0–1 — kolumna krawędzi półki licząc od startu (0: półka
 ## nad głową), B_FACE — pod krawędzią jest lita ściana, B_OVER — po drodze stoi przeszkoda na wysokość kafla, B_DECK — skok w dół przez
@@ -31,6 +47,8 @@ const B_GAP := 32
 
 ## Długość krawędzi w px: dawna łamana toru, więc przy tej samej prędkości krawędź trwa tyle samo co przedtem.
 static func length(kind: int, from: Vector2, to: Vector2) -> float:
+	if kind >= WALL_OUT:
+		return (OUT_T if kind == WALL_OUT else IN_T) * SPEED
 	if kind == Nav.Edge.JUMP:
 		var top := minf(from.y, to.y) - TILE
 		return from.y - top + absf(to.x - from.x) + to.y - top
@@ -72,6 +90,8 @@ static func bits_over(bits: int) -> bool:
 	return bits & B_OVER != 0
 
 static func move_of(kind: int, from: Vector2, to: Vector2, bits: int) -> int:
+	if kind >= WALL_OUT:
+		return Move.OUT if kind == WALL_OUT else Move.IN
 	var up := from.y - to.y
 	var dx := absf(to.x - from.x)
 	if kind == Nav.Edge.DROP or bits & B_DECK != 0:
@@ -148,6 +168,17 @@ class Plan extends Keys:
 	var root: Array = []               ## klucze [t od t0, x od x0, h]: tor stóp ciała (pozycja serwera)
 	var commit := 0.0                  ## s od t0: do tej chwili stoi na podłożu startu i może jeszcze zawrócić
 	var fly := Vector2(INF, INF)       ## s od t0: początek i koniec lotu bez żadnej podpory
+	var face := NAN                    ## px od startu do lica muru, przez który przechodzi (OUT, IN); NAN — nie przechodzi przez ścianę
+
+	func walled() -> bool:
+		return not is_nan(face)
+
+	## x lica muru w świecie (px) i strona świata, po której jest przed nim powietrze.
+	func face_x() -> float:
+		return from.x + dir * face
+
+	func air() -> float:
+		return dir if move == Move.OUT else -dir
 
 	## Pozycja ciała (px świata) przy postępie `u` 0…1.
 	func at(u: float) -> Vector2:
@@ -211,8 +242,21 @@ static func plan(kind: int, from: Vector2, to: Vector2, bits: int, facing := 1.0
 			p.x0 = p.x
 			p.t0 = p.x0 / SPEED
 			p.x = 0.0
+		Move.OUT:
+			p.face = WALL_SUNK
+		Move.IN:
+			p.face = WALL_STAND
 	_root(p)
 	return p
+
+## Ruch przez litą ścianę, która stoi po stronie `side` (−1 / +1) kafla ze środkiem w `foot` (tuż przed nią).
+static func through_wall(kind: int, foot: Vector2, side: int) -> Plan:
+	var deep := foot + Vector2(float(side) * (WALL_FACE + WALL_SUNK), 0.0)
+	return plan(kind, deep, foot, 0) if kind == WALL_OUT else plan(kind, wall_stand(foot, side), deep, 0)
+
+## Skąd wchodzi w tę ścianę.
+static func wall_stand(foot: Vector2, side: int) -> Vector2:
+	return foot + Vector2(float(side) * (WALL_FACE - WALL_STAND), 0.0)
 
 ## Opuszczanie po krawędzi przed zeskokiem i amortyzacja po nim (s), przyspieszenie w locie (px/s²; w tej skali ciążenie to 120).
 const LOWER_T := 0.22
@@ -309,6 +353,15 @@ static func _root(p: Plan) -> void:
 				var t := tf * float(i) / 4.0
 				p.root.append([tr + t, 0.0, -HANG - HANG_V * t - 0.5 * FALL_G * t * t])
 			p.root.append([maxf(T, tr + tf + 0.01), 0.0, -down])
+		Move.OUT:
+			# od pierwszej chwili jest w murze: nic go nie odwoła ani nie zatrzyma (`commit`, `fly`)
+			p.commit = -1.0
+			p.fly = Vector2(0.0, INF)
+			p.root = [[0.0, 0.0, 0.0], [OUT_WARN, 0.0, 0.0], [1.42, 5.0, 0.0], [1.62, 9.5, 0.0], [1.86, 15.5, 0.0], [2.06, 19.6, 0.0], [2.28, 23.6, 0.0], [T, p.x, 0.0]]
+		Move.IN:
+			p.commit = IN_COMMIT
+			p.fly = Vector2(IN_COMMIT, INF)
+			p.root = [[0.0, 0.0, 0.0], [0.20, 3.0, 0.0], [0.44, 9.5, 0.0], [0.64, 17.0, 0.0], [0.86, 25.5, 0.0], [1.08, 32.5, 0.0], [T, p.x, 0.0]]
 
 ## Ruch kończyn i tułowia dla widoku. `hip`: [t, x, h, pochylenie °, głowa (hk), skręt barków °]; stopy [t, x, h, zgięcie palcami w dół °]
 ## (kostka jak w spoczynku, więc h to wysokość podeszwy); dłonie [t, w, x, h, rx, rh]: w = 1 — nadgarstek w punkcie świata (x, h),
@@ -322,6 +375,8 @@ class Act:
 	var gate_h := NAN                  ## h wierzchu tej powierzchni; NAN — krawędź jej nie przekracza
 	var cues: Array = []               ## [t, nazwa, x, h, siła]: zdarzenia dźwięku i pyłu, rosnąco w czasie
 	var end_crouch := false            ## kończy w przysiadzie pod deskami: wstaje wolniej
+	var open := false                  ## dłonie niczego nie trzymają: pazury rozczapierzone (wyjście ze ściany)
+	var palm: Array[Vector3] = [Vector3(1.0, -0.35, 0.0), Vector3(1.0, -0.35, 0.0)]      ## kierunek palców dłoni, która trzyma: x w stronę ruchu, y w górę
 
 const FREE := Vector2(5.0, -13.0)      ## px od barku: wolna ręka, zwisa trochę przed ciałem
 
@@ -469,8 +524,49 @@ static func act(p: Plan, lead: Vector2, trail: Vector2) -> Act:
 			_act_lower(a, p, T, lead, trail, L, S)
 		Move.SINK:
 			_act_sink(a, p, T, lead, trail, L, S)
+		Move.OUT:
+			_act_out(a, p, T, lead, trail, L, S)
+		Move.IN:
+			_act_in(a, p, T, lead, trail, L, S)
 	a.foot = [L, S]
 	return a
+
+## Ze ściany: w głębi muru zbiera się do wyjścia, pazury przebijają lico, między nimi głowa i barki, na końcu krok na podłogę. Zdarzenia
+## `crack` (pył i okruchy z lica), `breach` (część ciała przez mur) i `emerge` (jeden dźwięk na całe wyjście) leżą na licu muru.
+static func _act_out(a: Act, p: Plan, T: float, lead: Vector2, trail: Vector2, L: Array, S: Array) -> void:
+	a.open = true
+	a.hand_z = 8.0
+	a.palm = [Vector3(1.0, -0.15, 0.0), Vector3(1.0, -0.3, 0.0)]
+	a.hip = [[0.0, 0.0, 27.0, 40.0, 0.9, 0.0], [0.92, 1.0, 26.0, 54.0, 1.0, 8.0], [1.20, 2.6, 25.4, 62.0, 1.0, 10.0], [1.42, 6.2, 25.0, 64.0, 1.0, 2.0],
+		[1.62, 10.2, 24.8, 60.0, 0.95, -6.0], [1.86, 15.8, 25.4, 48.0, 0.9, -8.0], [2.06, 19.8, 26.8, 36.0, 0.85, -4.0], [2.28, 23.6, 28.4, 24.0, 0.8, 0.0],
+		[T, p.x, HIP, 17.0, 0.8, 0.0]]
+	L.append_array([[1.34, lead.x, 0.0, 0.0], [1.50, lerpf(lead.x, 30.0, 0.28), 4.5, 26.0], [1.70, lerpf(lead.x, 30.0, 0.80), 6.0, 2.0], [1.84, 30.0, 0.0, 0.0], [T, 30.0, 0.0, 0.0]])
+	S.append_array([[0.98, trail.x, 0.0, 0.0], [1.10, lerpf(trail.x, 6.0, 0.5), 3.0, 14.0], [1.24, 6.0, 0.0, 0.0], [1.92, 6.0, 0.0, 0.0], [2.04, 10.0, 4.5, 36.0],
+		[2.18, 17.5, 5.0, 12.0], [2.30, 21.5, 0.0, 0.0], [T, 21.5, 0.0, 0.0]])
+	a.hand[0] = [[0.0, 1.0, 5.0, 34.0, FREE.x, FREE.y], [OUT_WARN, 1.0, 8.0, 35.5, FREE.x, FREE.y], [1.11, 1.0, 20.5, 37.5, FREE.x, FREE.y], [1.30, 1.0, 21.5, 36.5, FREE.x, FREE.y],
+		[1.50, 1.0, 24.0, 35.0, FREE.x, FREE.y], [1.75, 1.0, 29.5, 33.0, FREE.x, FREE.y], [1.97, 0.5, 33.0, 31.0, FREE.x, FREE.y], [2.22, 0.0, 34.0, 30.0, FREE.x, FREE.y]]
+	a.hand[1] = [[0.0, 1.0, 5.0, 27.0, FREE.x, FREE.y], [1.10, 1.0, 8.0, 27.5, FREE.x, FREE.y], [1.21, 1.0, 19.5, 28.0, FREE.x, FREE.y], [1.42, 1.0, 21.0, 27.0, FREE.x, FREE.y],
+		[1.66, 1.0, 24.0, 25.5, FREE.x, FREE.y], [1.90, 0.5, 27.5, 25.0, FREE.x, FREE.y], [2.16, 0.0, 30.0, 25.0, FREE.x, FREE.y]]
+	var f := p.face
+	a.cues = [[0.0, "emerge", f, 32.0, 1.0], [0.06, "crack", f, 34.0, 0.4], [0.42, "crack", f, 42.0, 0.55], [0.74, "crack", f, 28.0, 0.75], [1.04, "breach", f, 36.5, 0.55],
+		[1.14, "breach", f, 28.0, 0.45], [OUT_HEAD, "breach", f, 36.0, 1.0], [1.84, "foot", 30.0, 0.0, 0.9], [2.30, "foot", 21.5, 0.0, 0.6]]
+
+## W ścianę: kładzie dłonie na murze (jedną nad głową, drugą przy biodrze), wchodzi w niego barkiem i głową, a ostatnie znikają pazury dłoni,
+## która została z tyłu. `sink` — jeden dźwięk na całe wejście, `seep` — pył, który mur oddaje.
+static func _act_in(a: Act, p: Plan, T: float, lead: Vector2, trail: Vector2, L: Array, S: Array) -> void:
+	a.hand_z = 7.0
+	a.palm = [Vector3(0.25, 1.0, 0.0), Vector3(-0.35, 1.0, 0.0)]
+	a.hip = [[0.0, 0.0, HIP, 17.0, 0.8, 0.0], [0.20, 3.0, 28.6, 28.0, 1.0, 8.0], [0.44, 9.5, 27.4, 42.0, 1.0, 9.0], [0.64, 17.0, 26.6, 48.0, 1.0, 4.0],
+		[0.86, 25.5, 26.8, 44.0, 0.95, -4.0], [1.08, 32.5, 28.0, 32.0, 0.9, -2.0], [T, p.x, 28.6, 20.0, 0.8, 0.0]]
+	L.append_array([[0.08, lead.x, 0.0, 0.0], [0.20, lerpf(lead.x, 14.0, 0.45), 5.0, 24.0], [0.31, lerpf(lead.x, 14.0, 0.9), 4.5, 0.0], [0.39, 14.0, 0.0, 0.0],
+		[0.80, 14.0, 0.0, 0.0], [0.92, 20.0, 6.0, 40.0], [1.04, 31.0, 6.0, 12.0], [1.14, 36.0, 0.0, 0.0], [T, 36.0, 0.0, 0.0]])
+	S.append_array([[0.42, trail.x, 0.0, 0.0], [0.54, lerpf(trail.x, 29.0, 0.25), 6.0, 44.0], [0.70, lerpf(trail.x, 29.0, 0.72), 7.0, 14.0], [0.84, 29.0, 0.0, 0.0], [T, 29.0, 0.0, 0.0]])
+	var x := p.face - 3.4                                         # nadgarstek dłoni płasko na licu muru
+	a.hand[0] = [[0.0, 0.0, x, 44.0, FREE.x, FREE.y], [0.12, 0.75, x - 1.5, 46.0, FREE.x, FREE.y], [0.21, 1.0, x, 47.0, FREE.x, FREE.y], [0.46, 1.0, x, 47.0, FREE.x, FREE.y],
+		[0.60, 1.0, 20.0, 45.5, FREE.x, FREE.y], [0.76, 1.0, 29.5, 41.0, FREE.x, FREE.y], [0.92, 0.5, 36.0, 35.0, FREE.x, FREE.y], [1.10, 0.0, 40.0, 31.0, FREE.x, FREE.y]]
+	a.hand[1] = [[0.0, 0.0, x, 28.0, FREE.x, FREE.y], [0.18, 0.75, x - 1.5, 31.0, FREE.x, FREE.y], [0.27, 1.0, x, 31.5, FREE.x, FREE.y], [0.78, 1.0, x, 31.5, FREE.x, FREE.y],
+		[0.92, 1.0, 17.0, 32.5, FREE.x, FREE.y], [1.04, 1.0, 21.5, 33.0, FREE.x, FREE.y], [1.17, 1.0, 28.0, 32.0, FREE.x, FREE.y], [T, 0.6, 32.0, 30.0, FREE.x, FREE.y]]
+	a.cues = [[0.21, "claw", p.face, 47.0, 0.5], [0.27, "claw", p.face, 31.5, 0.4], [0.34, "sink", p.face, 38.0, 1.0], [0.70, "seep", p.face, 34.0, 0.7], [1.08, "seep", p.face, 32.0, 1.0]]
 
 ## Wolne ręce w kroku: ręka po stronie nogi tylnej idzie w przód razem z nogą prowadzącą, potem odwrotnie.
 static func _swing(T: float) -> Array:

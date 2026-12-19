@@ -5,7 +5,11 @@ extends SceneTree
 ##   dodge   — jak hunt, ale z początkiem zapowiedzi gracz ucieka biegiem 0,7 s: pudło, ucieczka o włos, nasłuch
 ##   fire    — z 240 px gracz strzela do niego (naciśnięcia co 10 klatek): spowolnienie i zatrzymanie (STAGGER)
 ##   light   — czatuje (Uwaga 40) 115 px od gracza: same oczy; po 1,5 s gracz zapala latarkę — odsłonięcie, Stalker idzie na światło
-##   wake    — śpi 45 px od gracza: hałas budzi go przy graczu, po 4 s Uwaga spada do 10 i zasypia
+##   wake    — śpi 45 px od gracza: hałas przy graczu go budzi, ale wychodzi dopiero spoza kadru (ST2.3) i przychodzi; po 10 s Uwaga spada do 10
+##             i odchodzi w ciemność (ST2.4)
+##   emerge  — śpi w litej ścianie, hałas budzi go na oczach gracza stojącego 124 px od niej, z latarką na murze od pierwszych trzasków:
+##             zapowiedź, pazury, głowa, krok na podłogę (ST2.3)
+##   withdraw — poluje między ścianą a graczem, Uwaga spada do 10: staje, idzie do ściany i w nią wnika (ST2.4)
 ##   climb   — hałas na pomoście 20–90 px nad podłogą blisko gracza: wspinaczka, skoki i zeskoki po krawędziach nawigacji
 ##   bait    — jak hunt, w połowie pierwszej zapowiedzi Q (wabik) na drugim końcu pasa: przerwany cios, zwrot ku wabikowi
 ##   smash   — tylko 1.2 (`--mission=z1_m2`): trzy deski w otworze Opening1 na jedynej drodze do gracza — dojście, ciosy, przejście
@@ -15,6 +19,7 @@ extends SceneTree
 ##             nie na 1.1, gdzie Stalker jest przechodzący i hałas budzi go tylko poza kadrem
 ##   lowceil — lita skała 44–54 px nad stopami (ST4.1): Stalker idzie pod nią do gracza stojącego 2 kafle za niskim miejscem
 ##   grate   — pomost albo krata niżej niż 54 px nad stopami: przenikanie (enemy3d.gd `phase`) w drodze do gracza
+## Poza `wake`, `emerge` i `withdraw` budzi się i zasypia w miejscu (`lair_on = false`), żeby plansze kolejnych etapów miały te same ujęcia.
 ## `--key` dokłada lampę przeglądową przy modelu (kształt i materiał w ciemności), `--every=N` zapisuje JPG okna co N klatek (domyślnie 3).
 ## Dziennik `log.txt`: wiersz na każdą klatkę — stan `st`, liczniki kontraktu widoku, prześwit nad głową, prostokąty modelu i gracza
 ## na ekranie (`img=1`: jest kadr `f_NNNN.jpg`). Stykówki: `python tools/stalker_sheet.py`.
@@ -23,8 +28,9 @@ extends SceneTree
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
+const Lair := preload("res://scripts/stalker_lair.gd")
 const Nav := preload("res://scripts/nav.gd")
-const DUR := {"hunt": 660, "dodge": 600, "fire": 480, "light": 600, "wake": 420, "climb": 420, "bait": 540, "smash": 720, "ram": 900, "edges": 2100,
+const DUR := {"hunt": 660, "dodge": 600, "fire": 480, "light": 600, "wake": 960, "emerge": 330, "withdraw": 330, "climb": 420, "bait": 540, "smash": 720, "ram": 900, "edges": 2100,
 	"lowceil": 600, "grate": 600}
 const DIST := {"hunt": 280.0, "dodge": 280.0, "fire": 240.0, "light": 115.0, "wake": 45.0, "climb": 150.0, "bait": 280.0}
 const SETUP_FROM := 300                 ## klatki na wczytanie misji
@@ -60,6 +66,7 @@ var _seqs := Vector4i.ZERO
 var _edges: Array = []                  ## `edges`: [Plan, skąd podchodzi, gdzie stoi gracz]
 var _edge_i := -1
 var _edge_t := 0
+var _wall := 0                          ## `emerge`, `withdraw`: po której stronie `_s0` stoi ściana
 var _hp_seen := -1                     ## zdrowie gracza w tej klatce przed odnowieniem (dziennik `hp`, zdarzenie `hurt`)
 var _hp_last := -1
 var _done := false                      ## Audio.quit_game opróżnia miks przez kilka klatek — w tym czasie nic już nie rób
@@ -180,6 +187,33 @@ func _find_low(want: String) -> bool:
 		_why = "brak miejsca %s na tej mapie (niskich kafli %d)" % [want, seen]
 	return best >= 0
 
+## `emerge`, `withdraw`: ściana (stalker_lair.gd) przy długiej podłodze z ziemi albo betonu, gracz 124 px od niej, obaj w zasięgu legowiska.
+## `_wall` — strona ściany, `_s0` — węzeł przed nią.
+func _find_wall() -> bool:
+	var nav: Nav = _lvl.nav
+	var sc := Lair.scene(_lvl, [], _s._home)
+	var ids: Array = Lair.flood(nav, [nav.nearest_id(_s._home)], INF).keys()
+	ids.sort()
+	var best := -1
+	for id: int in ids:
+		var at := nav.get_point_position(id)
+		var side := Lair.wall_side(sc, at)
+		if side == 0 or not Lair.wall_room(sc, id, side):
+			continue
+		var t := float(_lvl.TILE)
+		var c := floori(at.x / t)
+		var r := roundi(at.y / t)
+		var n := 0
+		while n < 16 and _walkable(c - side * n, r):
+			n += 1
+		if n > 10 and n > best:
+			best = n
+			_wall = side
+			_s0 = at
+			_p0 = at - Vector2(float(side) * (Lair.WALL_R + 4.0), 0.0)
+	_why = "ściana %+d przy %s, podłogi %d kafli" % [_wall, _s0, best] if best > 0 else "brak ściany z podłogą dłuższą niż 10 kafli na tej mapie (z1_m3 ją ma)"
+	return best > 0
+
 ## Podłoga z prześwitem co najmniej `need` px nad stopami.
 func _fits(c: int, r: int, need: float) -> bool:
 	return _floor_ok(c, r) and float(_over(c, r)[0]) >= need
@@ -236,14 +270,22 @@ func _setup() -> bool:
 		"lowceil", "grate":
 			if not _find_low(_case):
 				return false
+		"emerge", "withdraw":
+			if not _find_wall():
+				return false
+			if _case == "withdraw":
+				_s0 -= Vector2(float(_wall) * 80.0, 0.0)
 		_:
 			_p0 = _a + Vector2(24, 0)
 			_s0 = Vector2(minf(_p0.x + float(DIST.get(_case, 200.0)), _b.x - 8.0), _a.y)
 	_p.global_position = _p0
 	_p.velocity = Vector2.ZERO
+	_s.lair_on = _case in ["wake", "emerge"]
 	_place_stalker(_s0)
 	_nm.level = 0.0
 	_s.awake = false
+	if _case == "emerge":
+		_s._in_wall = _wall
 	if _case == "climb":
 		var nav: AStar2D = _lvl.nav
 		var best := INF
@@ -322,7 +364,7 @@ func _find_edges() -> void:
 				continue
 			found[key.x] = [plan, start, stand]
 			break
-	for mv in Climb.MOVE_NAMES.size():
+	for mv in Climb.EDGE_MOVES:
 		if found.has(mv):
 			_edges.append(found[mv])
 
@@ -395,7 +437,23 @@ func _step(t: int) -> void:
 			if t == 60:
 				_wake(_p0, 90.0)
 				_ev.append("wake")
-			if t == 300:
+			if t == 600:
+				_noise = 10.0
+				_ev.append("quiet")
+		"emerge":
+			if t == 40:
+				_wake(_p0, 90.0)
+				_ev.append("wake")
+			if t == 60:
+				_p.set("flashlight", true)
+		"withdraw":
+			if t == 10:
+				_wake(_s0 - Vector2(float(_wall) * 24.0, 0.0), 90.0)
+				_ev.append("wake")
+			if t == 14:
+				_s.lair_on = true
+				_p.set("flashlight", true)
+			if t == 40:
 				_noise = 10.0
 				_ev.append("quiet")
 	if _s.winding and not _was_wind:
@@ -405,8 +463,8 @@ func _step(t: int) -> void:
 	if _s.awake != _was_awake:
 		_ev.append("awake" if _s.awake else "asleep")
 	var st := int(_s.st)
-	if st != _was_st and st == int(_s.St.STAGGER):
-		_ev.append("stagger")
+	if st != _was_st and st in [int(_s.St.STAGGER), int(_s.St.EMERGE), int(_s.St.WITHDRAW)]:
+		_ev.append(_s.ST_NAMES[st])
 	var seqs := Vector4i(int(_s.hit_seq), int(_s.lit_seq), int(_s.bait_seq), int(_s.smash_seq))
 	for i in 4:
 		if seqs[i] != _seqs[i] and t > 0:
@@ -528,7 +586,10 @@ func _key_step() -> void:
 		_key_light.omni_range = 7.0
 		_key_light.shadow_enabled = not _case in ["smash", "ram"]        # przy drzwiach i w korytarzu mur zasłoniłby mu lampę
 		e.get_parent().add_child(_key_light)
-	_key_light.global_position = e.global_position + Vector3(-1.6, 2.2, 2.4)
+	var at := Vector3(-1.6, 2.2, 2.4)
+	if _wall != 0:
+		at = Vector3(-2.6 * float(_wall), 2.6, 2.2)                          # przed licem ściany, z której wychodzi
+	_key_light.global_position = e.global_position + at
 
 func _cam() -> Camera3D:
 	var v := _m.get_node_or_null("View3D")

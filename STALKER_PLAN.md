@@ -1,7 +1,7 @@
 # STALKER_PLAN — Stalker na poziomie gier AAA
 
-**Stan (2026-12-19): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897), ST2a (1.7.898), ST2c (1.7.899); ST2b i ST3–ST6
-w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
+**Stan (2026-12-19): decyzje podjęte (§3); ST0 zrobiony (1.7.896), ST1 (1.7.897), ST2a (1.7.898), ST2c (1.7.899), ST2b (1.7.901);
+ST3–ST6 w realizacji jako stos PR-ów.** Podstawa: analiza `C:\deadair87\reports\stalker-aaa-2026-12-18\Stalker-AAA.md`
 na `main` 1.7.895 (`36ec18ba`). Materiał:
 - film studyjny;
 - 11 nagrań z kamery gry na z1_m3;
@@ -220,6 +220,29 @@ trzeba sprawdzić `--funtest` i dzienniki. Dlatego ST2b idzie bezpośrednio prze
   stanięcia do rozbicia 2,65 s jak dotąd. Kula przerywa zamach, który zaczyna się potem od nowa: razem z zatrzymaniem do 1,05 s zwłoki.
 - Dźwięki: `stalker_climb` ×3, `stalker_climb_wood` ×2, `stalker_land` ×2, z napisami. W czatowaniu krawędzie grają ciszej (0,4), ale
   grają. Kurz z przegród oświetla teraz scena; w ciemności świecił białymi kulkami.
+
+**Zrobione w 1.7.901 (ST2b):**
+- Kryjówki wybiera `stalker_lair.gd`: same zapytania o graf, kafle i kadry ludzi, bez stanu. Kolejność po pobudce: ściana, w której śpi;
+  miejsce, w którym śpi, jeśli nikt go nie widzi; punkt 380–640 px od gracza najbliżej hałasu poza wszystkimi kadrami; ściana ≥ 120 px od
+  człowieka; najbliższe ukryte miejsce dalej. Bierze tylko miejsca, dokąd sam by doszedł, więc drzwi i barykady dalej kupują czas.
+  Wybór trwa najwyżej ok. 11 ms i zdarza się raz na pobudkę.
+- Na 800 losowych pozycji z otwartymi drzwiami: punkt 75%, w miejscu 20%, ściana 2%, daleko 4%. Wyjście ze ściany jest więc rzadkie
+  i zostaje wydarzeniem.
+- Ze ściany wychodzi 2,45 s: przez 1,0 s mur tylko pęka i pyli, pazury widać od 1,03 s, oczy od 1,3 s razem z krzykiem pobudki. Plan
+  mówił o 1,2 s zapowiedzi w opisie i ≥ 1,0 s w teście; zostało 1,0 s, bo razem z wyjściem ciała gracz i tak ma ok. 2 s.
+- W ścianę wchodzi 1,30 s (plan: 0,8–1,2 s): krócej dłonie nie miały kiedy położyć się na murze.
+- Odstępstwo od planu: wychodzi tylko ze ścian, nie ze stropu. Sufity map rzadko mają nad sobą dwa kafle litej skały na całą
+  szerokość ciała, a strop przenika i tak, gdy pod nim idzie.
+- W fazie niepokoju śpiący przenosi się tam, skąd wyjdzie, więc szept dobiega z właściwej strony.
+- Odejście: pół sekundy stoi i wydycha, potem tempem czatowania idzie poza wszystkie kadry albo do ściany (najczęściej 2–6 s, najwyżej 12 s).
+  Omija ludzi, a obok nich przechodzi tylko wtedy, gdy nie ma innej drogi. `hunting()` jest od razu fałszywe, więc HUD, muzyka i misja
+  wiedzą, że polowanie się skończyło.
+- Przy okazji naprawiony błąd: niewidzialne ciało śpiącego Stalkera zatrzymywało pociski w legowisku. Teraz śpiący nie ma strefy trafień.
+- Głos u klienta liczy się w kroku fizyki, a nie w paczce `_sync`: zegar warczenia szedł tam ok. 3 razy wolniej niż u hosta.
+- **Balans (do strojenia razem z ST3):** od pobudki do hałasu ma 510–880 px, mediana 6–7 s. Przedtem szedł z legowiska: p10–p90 to
+  2–34 s, mediana 10–16 s. Zniknęły pobudki tuż obok, ale przeciętna pobudka szybciej kończy się spotkaniem. Pokrętła:
+  `Lair.SPOT_MIN`, `Lair.SPOT_MAX`. Dziennik ma teraz `emerge`, `withdraw` i `return`, więc sesje pokażą prawdziwy czas.
+- Dźwięki: `stalker_emerge` ×2, `stalker_sink` ×2, `stalker_leave` ×2, z napisami. Trzaski i wyłomy leżą w chwilach z tabeli ruchu.
 
 ### ST3 · Łuk spotkania (L1, L2, L4; U6 przesądzone w D4)
 

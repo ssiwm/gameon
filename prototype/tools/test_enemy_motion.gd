@@ -1204,10 +1204,12 @@ func stalker_veil() -> void:
 	var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 0.2, "st": int(st_enum["DORMANT"]), "shadow_a": 0.0,
 		"veil_to": Vector2(80.0, 0.0)}
 	var dt := 1.0 / 60.0
+	e.visible = false                                                    # śpi obok gracza: widok go nie rysuje, choć `_reveal` daje 1
 	e.motion_context(info)
-	e.pose(dt, "idle", false, Color.WHITE)                               # śpi obok gracza: `_reveal` daje 1, ale nic nie widać
+	e.pose(dt, "idle", false, Color.WHITE)
 	check("stalker veil: asleep next to the player stays in the dark", float(e.get("_veil")) <= 0.15)
 	e.motion_context(info)
+	e.visible = true
 	info["st"] = int(st_enum["HUNT"])
 	info["shadow_a"] = 1.0
 	var jump := 0.0
@@ -1241,9 +1243,63 @@ func stalker_veil() -> void:
 	var from: Vector4 = ((e.get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("veil_from")
 	check("stalker veil: the side facing the player comes first (%s)" % str(from), from.x > 0.99 and absf(from.z - Enemy.VEIL_SKEW) < 0.001)
 	info["st"] = int(st_enum["DORMANT"])
+	e.visible = false
 	e.motion_context(info)
 	check("stalker veil: sleep resets the reveal", float(e.get("_veil")) == 0.0 and float(e.get("_veil_sh")) == 0.0)
 	e.free()
+
+## ST2.4: gdy symulacja przestaje pokazywać Stalkera w zasięgu wzroku (zasnął, odszedł w mrok), `ghost_fade` zostawia model w ostatniej
+## pozie, a ciało, cień i oczy gasną bez skoku w 0,2–0,35 s; potem zwraca false i widok go chowa, a następna pobudka zaczyna od mroku.
+## Wrogowie bez wyłaniania z mroku znikają od razu jak dotąd.
+func stalker_ghost() -> void:
+	var st_enum: Dictionary = (load("res://scripts/stalker.gd") as Script).get_script_constant_map()["St"]
+	var dt := 1.0 / 60.0
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.setup("stalker", true)
+	var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 0.6, "st": int(st_enum["HUNT"]), "shadow_a": 1.0,
+		"veil_to": Vector2(60.0, 0.0)}
+	for f in 30:
+		e.motion_context(info)
+		e.pose(dt, "idle", false, Color.WHITE)
+	var eye: MeshInstance3D = (e.get("_eyes") as Array)[0]
+	var lamp := func() -> float:
+		return (eye.material_override as StandardMaterial3D).emission_energy_multiplier if eye.visible else 0.0
+	var sk: Skeleton3D = e.get("_sk")
+	var pose: Array[Transform3D] = []
+	for i in sk.get_bone_count(): pose.append(sk.get_bone_pose(i))
+	var lit: float = lamp.call()
+	var veil := float(e.get("_veil"))
+	var glow := lit
+	info.merge({"st": int(st_enum["DORMANT"]), "shadow_a": 0.0, "eye_a": 0.08}, true)
+	var n := 0
+	var step := 0.0
+	var smooth := lit > 0.0 and veil == 1.0
+	while n < 120:
+		e.motion_context(info)
+		var on: bool = e.call("ghost_fade", dt)
+		n += 1
+		var v := float(e.get("_veil"))
+		var g: float = lamp.call()
+		step = maxf(step, maxf(veil - v, (glow - g) / maxf(lit, 0.001)))
+		smooth = smooth and v <= veil and g <= glow + 0.0001
+		veil = v
+		glow = g
+		if not on: break
+	check("stalker ghost: body, shadow and eyes fade out in %.2f s (0.2-0.35), at most %.3f per frame" % [n * dt, step],
+		smooth and n * dt >= 0.2 and n * dt <= 0.35 and step < 0.11)
+	var kept := true
+	for i in pose.size(): kept = kept and sk.get_bone_pose(i).is_equal_approx(pose[i])
+	check("stalker ghost: nothing left to see, the pose did not move", bool(e.get("_body_hidden")) and glow == 0.0 and kept)
+	e.visible = false
+	e.motion_context(info)
+	check("stalker ghost: the next wake-up starts in the dark", float(e.get("_veil")) == 0.0 and float(e.get("_veil_sh")) == 0.0)
+	e.free()
+	var plain: Node3D = Enemy.new()
+	root.add_child(plain)
+	plain.setup("wolek")
+	check("stalker ghost: only the veiled body fades", not bool(plain.call("ghost_fade", dt)))
+	plain.free()
 
 func _veil_state(e: Node3D, shown: bool, cast: int) -> bool:
 	for mi in e.get("_body_meshes"):
@@ -2848,12 +2904,14 @@ func check(label: String, ok: bool) -> void:
 
 ## Ruch Stalkera po krawędziach (STALKER_PLAN.md ST2.5, stalker_climb.gd): model przechodzi każdy rodzaj ruchu z drogi serwera (`Plan.at`)
 ## w obie strony. Stopa i dłoń, które według tabel stoją, nie ślizgają się w świecie; stawy nie skaczą, kolano nie zgina się w tył, na końcu
-## stopy stoją na podłodze, a krawędź przenikania rozdziela ciało na stropie, przez który przechodzi.
+## stopy stoją na podłodze, a krawędź przenikania rozdziela ciało na stropie, przez który przechodzi. Tą samą drogą idą ruchy przez litą
+## ścianę (ST2.3–ST2.4, `Climb.through_wall`), z murem po obu stronach: wyjście po pobudce i wejście na sen (`_wall_seen`).
 const EDGE_CASES := [  # nazwa, rodzaj nav.gd, dx, dy (px, w dół +), opis kafli (`Climb.scan`)
 	["step", 1, 16, -16, 1 | 4], ["step over a gap", 1, 32, -16, 2 | 32], ["mantle", 1, 16, -32, 1 | 4], ["mantle, deck 2 tiles away", 1, 32, -32, 2],
 	["catch", 1, 32, -32, 2 | 32], ["catch, wall", 1, 32, -32, 2 | 4 | 32], ["through a deck", 1, 0, -32, 0], ["through a deck, 2 tiles", 1, 32, -32, 0],
 	["stride", 1, 32, 0, 0], ["stride over a crate", 1, 32, 0, 8], ["leap", 1, 48, 0, 0], ["leap down", 1, 32, 32, 0], ["down", 2, 16, 16, 4],
-	["lower 2 tiles", 2, 16, 32, 0], ["lower 8 tiles", 2, 16, 128, 4], ["sink 2 tiles", 3, 0, 32, 0], ["sink 6 tiles", 3, 0, 96, 0], ["sink after a walk", 1, 32, 32, 16]]
+	["lower 2 tiles", 2, 16, 32, 0], ["lower 8 tiles", 2, 16, 128, 4], ["sink 2 tiles", 3, 0, 32, 0], ["sink 6 tiles", 3, 0, 96, 0], ["sink after a walk", 1, 32, 32, 16],
+	["out of a wall", Climb.WALL_OUT, 0, 0, 0], ["into a wall", Climb.WALL_IN, 0, 0, 0]]
 const EDGE_STEP := 7.0               ## px na klatkę 60 kl./s: najszybszy staw (420 px/s)
 const EDGE_JOLT := 5.0               ## px na klatkę: największa zmiana kroku stawu między klatkami
 const EDGE_SLIP := 1.2               ## px: tyle wolno zejść z miejsca stopie, która stoi, i dłoni, która trzyma
@@ -2881,12 +2939,19 @@ func _climb_case(c: Array, dir: float, walk: float) -> int:
 	var sk: Skeleton3D = e.get("_sk")
 	var b: Dictionary = e.get("_b")
 	var from := Vector2(8.0, 0.0)
-	var plan := Climb.plan(int(c[1]), from, from + Vector2(float(c[2]) * dir, float(c[3])), int(c[4]), dir)
+	var walled := int(c[1]) >= Climb.WALL_OUT
+	var plan := Climb.through_wall(int(c[1]), from, int(dir) * (-1 if int(c[1]) == Climb.WALL_OUT else 1)) if walled \
+		else Climb.plan(int(c[1]), from, from + Vector2(float(c[2]) * dir, float(c[3])), int(c[4]), dir)
+	from = plan.from
 	var info := {"kind": "stalker", "alive": true, "winding": false, "grounded": true, "eye_a": 1.0, "st": 2, "lit_seq": 0, "bait_seq": 0, "smash_seq": 0,
 		"hit_seq": 0, "hit_at": Vector2.ZERO, "hit_from": 0, "slow": false, "look": Vector3.ZERO, "shadow_a": 1.0, "tread": 1.0, "edge": null, "edge_u": 0.0}
 	var flat := {"Right": {"height": 0.0, "normal": Vector3.UP}, "Left": {"height": 0.0, "normal": Vector3.UP}}
 	var pos := from - Vector2(dir * 88.0 * walk, 0.0)
 	var u := -1.0
+	if plan.move == Climb.Move.OUT:                                # budzi się w murze: bez dojścia
+		pos = from
+		u = 0.0
+	var seen: Array = []                                           # ściana: [t, ułamek ciała po stronie powietrza, ułamek dłoni w tej części, widać oczy]
 	var after := 0
 	var track := {}                                                # staw → [ostatnia pozycja, ostatni krok]
 	var fast := [0.0, ""]
@@ -2905,7 +2970,7 @@ func _climb_case(c: Array, dir: float, walk: float) -> int:
 	var ball := {}                                                 # śródstopie w układzie kości: nad nim przetacza się pięta, ono stoi
 	for side in ["Right", "Left"]:
 		ball[side] = sk.get_bone_global_rest(b[side + "Foot"]).basis.inverse() * Vector3(Enemy.CLIMB_BALL * px_m, -float(e.call("_ankle_px", side)) * px_m, 0.0)
-	while after < 24:
+	while after < 24 and not (u >= 1.0 and plan.move == Climb.Move.IN):      # w murze symulacja go usypia i obraz gaśnie
 		var was := pos
 		if u < 0.0:
 			pos.x += dir * minf(88.0 * DT, absf(from.x - pos.x))
@@ -2930,6 +2995,8 @@ func _climb_case(c: Array, dir: float, walk: float) -> int:
 		var a: Climb.Act = e.get("_act")
 		acting += int(act)
 		posed += int(act and a != null)
+		if walled and u >= 0.0:
+			seen.append([plan.time(minf(u, 1.0))] + _wall_seen(e))
 		if a != null:
 			heard = a.cues.size()
 			gate_h = a.gate_h
@@ -2999,12 +3066,70 @@ func _climb_case(c: Array, dir: float, walk: float) -> int:
 	check("%s (%s): no joint leaps (%.1f px per frame, %s; change %.1f, %s)" % [tag, m, fast[0], fast[1], jolt[0], jolt[1]],
 		float(fast[0]) < EDGE_STEP and float(jolt[0]) < EDGE_JOLT)
 	check("%s (%s): knees never bend backwards (%d frames)" % [tag, m, bent], bent == 0)
-	check("%s (%s): marches off the edge on the floor (lowest sole %.2f px)" % [tag, m, floor_gap.x], absf(floor_gap.x) < 1.5)
+	if plan.move == Climb.Move.IN:
+		_wall_check("%s (%s)" % [tag, m], plan, seen)
+	else:
+		check("%s (%s): marches off the edge on the floor (lowest sole %.2f px)" % [tag, m, floor_gap.x], absf(floor_gap.x) < 1.5)
+	if plan.move == Climb.Move.OUT:
+		_wall_check("%s (%s)" % [tag, m], plan, seen)
 	check("%s (%s): sounds of the contacts (%d of %d)" % [tag, m, cues, heard], cues == heard and heard > 0)
 	if is_finite(gate_h):
 		check("%s (%s): the phase edge splits the body at the deck (%d frames), off after the move" % [tag, m, gates], gates > 10 and int(e.get("phase_gate")) == -1)
 	e.free()
 	return plan.move
+
+## Co widać po stronie powietrza, gdy ciało przechodzi przez ścianę: ułamek punktów skóry przed licem muru (ta sama głębokość co w shaderze,
+## `phase_depth_px`), ile z nich to dłonie i czy świecą oczy.
+func _wall_seen(e: Node3D) -> Array:
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var mains: PackedInt32Array = e.call("_hull_mains")
+	var hull: Array = e.get("_hull")
+	var poses := {}
+	var out := 0
+	var claws := 0
+	for i in hull.size():
+		var pt := Vector3.ZERO
+		for inf: Array in hull[i]:
+			if not poses.has(inf[0]):
+				poses[inf[0]] = sk.global_transform * (e.call("_gp", inf[0]) as Transform3D)
+			pt += (poses[inf[0]] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
+		if float(e.call("phase_depth_px", Vector2(pt.x, -pt.y) / Enemy.PX)) > 0.0:
+			continue
+		out += 1
+		var bone := mains[i]
+		while bone >= 0 and bone != int(b["RightHand"]) and bone != int(b["LeftHand"]):
+			bone = sk.get_bone_parent(bone)
+		claws += int(bone >= 0)
+	var eyes := (e.get("_eyes") as Array).any(func(mi: MeshInstance3D) -> bool: return mi.visible)
+	return [float(out) / float(hull.size()), float(claws) / float(maxi(out, 1)), eyes]
+
+## Wyjście: do OUT_WARN s z muru nic nie wystaje i nie świecą oczy, pierwsze wychodzą pazury, oczy zapalają się z głową ok. OUT_HEAD s, na końcu
+## widać całe ciało. Wejście: na końcu nie widać nic, oczy gasną przed ostatnimi pazurami. Ciało nie cofa się za mur ani nie wraca z niego.
+func _wall_check(tag: String, plan: Climb.Plan, seen: Array) -> void:
+	var out := plan.move == Climb.Move.OUT
+	var back := 0.0
+	var first := INF                                               # pierwsza (OUT) albo ostatnia (IN) chwila, gdy coś widać…
+	var claws := 0.0                                               # …i ile z tego to dłonie
+	var lit := Vector2(INF, -INF)                                  # od kiedy do kiedy widać oczy
+	for i in seen.size():
+		var row: Array = seen[i]
+		if i > 0 and (out or float(row[0]) > 0.25):             # przed murem ręce z marszu raz są w nim, raz przed nim
+			back = maxf(back, (float(seen[i - 1][1]) - float(row[1])) * (1.0 if out else -1.0))
+		if float(row[1]) > 0.0 and (not out or is_inf(first)):
+			first = float(row[0])
+			claws = float(row[2])
+		if bool(row[3]):
+			lit = Vector2(minf(lit.x, float(row[0])), maxf(lit.y, float(row[0])))
+	var ends := Vector2(float(seen[0][1]), float(seen[-1][1]))
+	check("%s: nothing but claws comes %s the wall at %.2f s (%.0f%% hands)" % [tag, "first out of" if out else "last into", first, claws * 100.0],
+		claws > 0.95 and (first >= Climb.OUT_WARN and first < Climb.OUT_WARN + 0.15 if out else first > plan.t1 - 0.35 and first < plan.t1))
+	check("%s: the body starts %s and ends %s (%.3f, %.3f), never the other way (%.3f)" % [tag, "hidden" if out else "in view", "in view" if out else "hidden", ends.x, ends.y, back],
+		(ends.x == 0.0 and ends.y > 0.995 if out else ends.x > 0.98 and ends.y == 0.0) and back < 0.03)
+	if out:
+		check("%s: eyes light up with the head, at %.2f s (%.2f), and stay" % [tag, lit.x, Climb.OUT_HEAD], absf(lit.x - Climb.OUT_HEAD) < 0.10 and lit.y > plan.t1 - 0.05)
+	else:
+		check("%s: eyes go out with the head, at %.2f s" % [tag, lit.y], lit.x < 0.05 and lit.y > 0.2 and lit.y < first - 0.2)
 
 ## Odcinek tabeli kończyny, w którym ona stoi: oba klucze mają ten sam punkt, a dłoń pełny chwyt (w = 1). Zwraca numer odcinka albo −1;
 ## pierwsze 0,05 s się nie liczy (kończyna dogania punkt z poprzedniej pozy).
@@ -3023,6 +3148,14 @@ func _climb_hold(keys: Array, t: float, hand: bool) -> int:
 ## Kafle pod krawędź przenikania: strop albo podłoga, którą ciało przekracza (pozostałe ruchy dostają samą podłogę startu i celu).
 func _climb_cells(c: Array, dir: float) -> Dictionary:
 	var out := {}
+	if int(c[1]) >= Climb.WALL_OUT:                                # mur za plecami przy wyjściu, przed nim przy wejściu
+		var side := int(dir) * (-1 if int(c[1]) == Climb.WALL_OUT else 1)
+		for i in range(-8, 9):
+			out[Vector2i(i, 0)] = 1.0
+			for k in range(1, 6):
+				if i * side > 0:
+					out[Vector2i(i, -k)] = 1.0
+		return out
 	var goal := floori((8.0 + float(c[2]) * dir) / 16.0)
 	for i in range(-8, 9):
 		out[Vector2i(i, 0)] = 0.3 if int(c[3]) > 0 else 1.0
@@ -3143,7 +3276,9 @@ func _process(_dt: float) -> bool:
 		print("%s enemy polish: %d checks, %d failed" % ["PASS" if failed == 0 else "FAIL", total, failed])
 		quit(0 if failed == 0 else 1)
 		return false
-	if "--stalker" in OS.get_cmdline_user_args():         # szybki przebieg: ruch po krawędziach i ciosy w barykadę
+	if "--stalker" in OS.get_cmdline_user_args():         # szybki przebieg: mrok, ruch po krawędziach i przez mur, ciosy w barykadę
+		stalker_veil()
+		stalker_ghost()
 		stalker_climb()
 		stalker_smash()
 		print("%s enemy motion (stalker): %d checks, %d failed" % ["PASS" if failed == 0 else "FAIL", total, failed])
@@ -3176,6 +3311,7 @@ func _process(_dt: float) -> bool:
 	stalker_listen()
 	stalker_react()
 	stalker_veil()
+	stalker_ghost()
 	stalker_steps()
 	stalker_climb()
 	stalker_smash()

@@ -27,6 +27,7 @@ const GAP_SIDE := 4         ## kafle w bok przy skoku w dół przez przepaść
 var cols := 0
 var rows := 0
 var _edge := {}             ## (from << 20) | to  ->  Edge
+var _back := {}             ## węzeł -> PackedInt64Array węzłów, z których prowadzi do niego krawędź (`incoming`); puste — do policzenia od nowa
 
 var _solid: Callable        ## (c, r) -> bool
 var _platform: Callable     ## (c, r) -> bool
@@ -39,6 +40,7 @@ func build(c: int, r: int, is_solid: Callable, is_platform: Callable) -> void:
 	_platform = is_platform
 	clear()
 	_edge.clear()
+	_back.clear()
 	_cell.resize(cols * rows)
 	_cache_cells(Rect2i(0, 0, cols, rows))
 	for rr in rows:
@@ -68,6 +70,7 @@ const REBUILD_MARGIN := Vector2i(GAP_SIDE + 1, JUMP_UP + 3)
 func rebuild_region(rect: Rect2i) -> void:
 	if cols == 0 or rect.size.x <= 0 or rect.size.y <= 0:
 		return
+	_back.clear()
 	var box := rect.grow_individual(REBUILD_MARGIN.x, REBUILD_MARGIN.y, REBUILD_MARGIN.x, REBUILD_MARGIN.y)
 	var band := Rect2i(rect.position.x - 1, 0, rect.size.x + 2, rect.end.y + 1)
 	var all := Rect2i(0, 0, cols, rows)
@@ -167,6 +170,17 @@ func _connect(a: Vector2i, b: Vector2i, kind: int) -> void:
 
 func edge_kind(from_id: int, to_id: int) -> int:
 	return _edge.get((from_id << 20) | to_id, Edge.WALK)
+
+## Węzły, z których prowadzi krawędź do `id` (spadki i zeskoki są jednokierunkowe, więc to nie to samo co `get_point_connections`).
+## Odwrotny graf liczy się raz po zmianie mapy, przy pierwszym pytaniu (ok. 10 tys. krawędzi, kilka ms) — pyta o niego tylko stalker_lair.gd.
+func incoming(id: int) -> PackedInt64Array:
+	if _back.is_empty():
+		for key: int in _edge:
+			var to := key & 0xFFFFF
+			var list: PackedInt64Array = _back.get(to, PackedInt64Array())
+			list.append(key >> 20)
+			_back[to] = list
+	return _back.get(id, PackedInt64Array())
 
 var _no_jump := false       ## bieżące wyszukiwanie dla kogoś, kto nie skacze: skoki są bardzo drogie (trasa na piechotę, jeśli istnieje)
 const NO_JUMP_PENALTY := 60.0

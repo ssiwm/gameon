@@ -585,6 +585,68 @@ def _stalker_land_bake() -> None:
         finalize("stalker_land_%d" % (i + 1), x, lufs=-16.0, fade_out_ms=80)
 
 
+# --- Wyjście z muru, wejście w mur i odejście (STALKER_PLAN.md ST2.3–ST2.4). Trzaski i wyłomy w tych samych chwilach co w syntezie
+# (bake_sfx.STALKER_CRACKS / _BREACHES / _SEEPS = zdarzenia tabel ruchu w stalker_climb.gd). Pęknięcia: dachówka obniżona o 7–9 półtonów
+# (kamień, nie ceramika), łamane kości pod spodem; wyłomy: głaz w kamienie i sypiący się tłuczeń; ciało: mokra faktura organiczna i błoto.
+STALKER_EMERGE_NEEDS = ["tile_crack_roof", "gore_bones_crush", "boulder_stones_14", "crushed_rock_drop", "organic_texture_041", "rock_drag_003", "gore_bite_juicy"]
+_EMERGE = (((1.56, 4.66, 11.08), (4.34, 10.90, 12.04), 0.70, 0.0), ((16.70, 36.32, 34.54), (7.56, 13.12, 17.46), 7.60, 0.10))   # (pęknięcia tile_crack_roof [s], kości gore_bones_crush [s], tłuczeń crushed_rock_drop [s], głaz boulder_stones_14 [s])
+
+
+def _stalker_emerge_bake() -> None:
+    from bake_sfx import STALKER_BREACHES, STALKER_CRACKS
+    for i, (tiles, bones, c0, b0) in enumerate(_EMERGE):
+        parts = []
+        for j, t0 in enumerate(STALKER_CRACKS):
+            stone = d.lp(_clip("tile_crack_roof", tiles[j], 0.35, -9.0 + j, 0.30, tail=.18), 1300.0 + 1300.0 * j)          # pęka w głębi, potem coraz bliżej lica
+            bone = d.lp(_clip("gore_bones_crush", bones[j], 0.3, -6.0, 0.20, tail=.12), 1800.0 + 900.0 * j)
+            parts += [(_unit(stone), .50 + .20 * j, t0), (_unit(bone), .34 + .12 * j, t0 + .03), (thump(.20, 126, 52, .025, .05), .12 + .06 * j, t0)]
+        rub = d.lp(_clip("rock_drag_003", 0.52, 0.55, -14.0, 1.10, tail=.3, onset=False), 1400.0)                             # mur napiera przed wyłomem
+        parts.append((_unit(rub * d.env_pts(len(rub), [(0, .2), (.5, 1), (10, 1)])), .40, 0.0))
+        for j, t0 in enumerate(STALKER_BREACHES):
+            big = 1.0 if j == 2 else .62
+            rock = d.filt(d.lp(_clip("boulder_stones_14", b0, 0.7, -5.0 + 1.5 * j, 0.55, tail=.35), 4200.0), "hp", 90.0, order=2)
+            parts += [(_unit(rock), 1.15 * big, t0), (thump(.30, 100, 40, .04, .08), .42 * big, t0)]
+        rubble = d.filt(_clip("crushed_rock_drop", c0, 1.5, -4.0, 1.35, tail=1.0, onset=False), "hp", 320.0, order=2)
+        parts.append((_unit(rubble), .30, 1.10))
+        wet = d.lp(_clip("organic_texture_041", 0.0, 1.35, 0.0, 1.25, tail=.5, onset=False), 1400.0)
+        bite = d.lp(_clip("gore_bite_juicy", 1.572 if i == 0 else 4.034, 0.45, -5.0, 0.34, tail=.2, onset=False), 2200.0)
+        parts += [(_unit(wet), .20, 1.02), (_unit(bite), .45, 1.38)]
+        x = d.saturate(_unit(d.filt(d.mix(parts, ms(2500)), "hp", 30.0, order=2)), 1.6)
+        finalize("stalker_emerge_%d" % (i + 1), d.reverb(x, ir("close"), wet=.10), lufs=-15.0, fade_out_ms=180)
+
+
+STALKER_SINK_NEEDS = ["rock_drag_029", "rock_drag_003", "organic_texture_041", "creature_step_mud"]
+_SINK = (("rock_drag_029", 0.74, -10.0), ("rock_drag_003", 0.53, -11.0))        # (zgrzyt, początek [s], półtony)
+
+
+def _stalker_sink_bake() -> None:
+    from bake_sfx import STALKER_SEEPS
+    for i, (sid, t0, semis) in enumerate(_SINK):
+        rub = _clip(sid, t0, 0.5, semis, 0.60, tail=.4)
+        rub = _unit(d.sweep(rub, "lp", d.glide_exp(3000, 420, len(rub), .18), 0.7))                # zgrzyt ciemnieje: ciało jest coraz głębiej
+        low = d.lp(_clip("rock_drag_003" if i == 0 else "rock_drag_029", 0.50 if i == 0 else 0.70, 0.5, -15.0, 0.80, tail=.5, onset=False), 700.0)
+        suck = d.lp(_clip("organic_texture_041", 0.42, 0.9, 0.0, 0.70, tail=.4, onset=False), 1200.0)
+        mud = _clip("creature_step_mud", 0.02 if i == 0 else 0.34, 0.35, -6.0, 0.34, tail=.24)
+        parts = [(rub, 1.0), (_unit(d.filt(low, "hp", 120.0, order=2)), .55, .10), (_unit(suck), .22, .02), (_unit(d.lp(mud, 1900.0)), .55, .03)]
+        parts += [(thump(.20, 92 - 12 * j, 42, .03, .06), .26 - .08 * j, s0) for j, s0 in enumerate(STALKER_SEEPS)]
+        x = d.saturate(_unit(d.filt(d.mix(parts, ms(960)), "hp", 34.0, order=2)), 1.4)
+        finalize("stalker_sink_%d" % (i + 1), x, lufs=-19.0, fade_out_ms=140)
+
+
+STALKER_LEAVE_NEEDS = ["evil_exhale", "monster_growls_4"]
+_LEAVE = ((0.85, -7.0, 10.25), (1.15, -9.0, 4.85))                   # (wydech evil_exhale [s], półtony, charkot monster_growls_4 [s])
+
+
+def _stalker_leave_bake() -> None:
+    for i, (e0, semis, g0) in enumerate(_LEAVE):
+        ex = d.repitch(bc.src("evil_exhale", e0, 2.0), semis)
+        n = min(len(ex), ms(2200))
+        ex = _unit(d.lp(ex[:n], 2400.0) * d.env_pts(n, [(0, 0), (.14, 1), (.7, .85), (n / d.SR, 0)]))
+        rasp = d.lp(_clip("monster_growls_4", g0, 1.2, -7.0, 1.5, tail=1.1, onset=False), 900.0)
+        x = d.saturate(_unit(d.filt(d.mix([(ex, 1.0), (_unit(rasp), .30, .10)], n), "hp", 40.0, order=2)), 1.5)
+        finalize("stalker_leave_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14), lufs=-18.0, fade_out_ms=300)
+
+
 # --- „Szept” (klucz stalker_whisper_loop): powolny, niski oddech — wdech i wydech złej istoty. Nagrany wydech obniżony
 # o oktawę; wdech to ten sam wydech odwrócony; pod spodem cichy, falujący niski ton. Cykl 7 s. Pierwsza wersja z nagrań
 # (ludzki szept) przegrała z syntezą, a jasny syk syntezy okazał się w grze za mało mroczny.
@@ -717,6 +779,9 @@ def stalker() -> None:
     bc.hybrid(_keys("stalker_climb", len(_CLIMB)), _stalker_climb_bake, STALKER_CLIMB_NEEDS)
     bc.hybrid(_keys("stalker_climb_wood", len(_CLIMB_WOOD)), _stalker_climb_wood_bake, STALKER_CLIMB_WOOD_NEEDS)
     bc.hybrid(_keys("stalker_land", len(_LAND)), _stalker_land_bake, STALKER_LAND_NEEDS)
+    bc.hybrid(_keys("stalker_emerge", len(_EMERGE)), _stalker_emerge_bake, STALKER_EMERGE_NEEDS)
+    bc.hybrid(_keys("stalker_sink", len(_SINK)), _stalker_sink_bake, STALKER_SINK_NEEDS)
+    bc.hybrid(_keys("stalker_leave", len(_LEAVE)), _stalker_leave_bake, STALKER_LEAVE_NEEDS)
     bc.hybrid(["stalker_appear"], _stalker_appear_bake, APPEAR_NEEDS)
     bc.hybrid(_keys("stalker_hit", len(_HIT_BITES)), _stalker_hit_bake, STALKER_HIT_NEEDS)
     bc.hybrid(_keys("stalker_hiss", len(_HISS)), _stalker_hiss_bake, STALKER_HISS_NEEDS)

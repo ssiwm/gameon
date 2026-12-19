@@ -1080,8 +1080,8 @@ func motion_context(info: Dictionary) -> void:
 	if _veiled:
 		_shadow_a = float(info.get("shadow_a", -1.0))
 		_veil_to = info.get("veil_to", Vector2.ZERO)
-		if int(info.get("st", -1)) == STALKER_DORMANT:
-			_veil = 0.0                            # śpi poza światem: pobudka wyłania go od zera, nie z odsłonięcia sprzed snu
+		if int(info.get("st", -1)) == STALKER_DORMANT and not visible:
+			_veil = 0.0                            # śpi poza światem: pobudka wyłania go od zera, nie z odsłonięcia sprzed snu (`ghost_fade`)
 			_veil_sh = 0.0
 	_drag_to = float(info.get("drag_to", 0.0))
 	_rest_ok = bool(info.get("rest", false))
@@ -1669,6 +1669,24 @@ func _veil_step(delta: float, reveal: float) -> void:
 		sm.set_shader_parameter("veil_shadow", _veil_sh)
 		sm.set_shader_parameter("veil_from", Vector4(dir.x, dir.y, skew, absf(dir.x) * VEIL_HALF.x + absf(dir.y) * VEIL_HALF.y))
 		sm.set_shader_parameter("veil_at", Vector2(at.x, at.y + VEIL_HALF.y))
+
+## Symulacja już go nie pokazuje (zasnął, odszedł w mrok, hala Żyły): model zostaje w ostatniej pozie i miejscu, a ciało, cień i oczy gasną
+## w ok. GHOST_T s zamiast zniknąć w jednej klatce (ST2.4). Woła view3d.gd zamiast `pose`; false — nic już nie widać.
+const GHOST_T := 0.3
+var _eye_shown := 0.0                        ## jasność oczu z ostatniej pozy (`_eye_a` razem z rozbłyskiem)
+func ghost_fade(delta: float) -> bool:
+	if not _veiled or _dead or skip_skeleton:
+		return false
+	_shadow_a = 0.0
+	_veil_step(delta, 0.0)
+	_eye_shown = move_toward(_eye_shown, 0.0, delta / GHOST_T)
+	_lamp_w = 0.0
+	for e in _eyes:
+		((e as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = EYE_FADE_POWER * _eye_shown
+		(e as MeshInstance3D).visible = (e as MeshInstance3D).visible and _eye_shown > 0.003
+	if _eye_light != null:
+		_eye_light.visible = false
+	return not _body_hidden or _eye_shown > 0.003
 
 ## Nasłuch Stalkera (ENEMY_POLISH_PLAN.md E7): stoi, gdy nasłuchuje po dotarciu do źródła hałasu (`stalker.gd` LISTEN_TIME 4 s) albo czatuje.
 ## Odliczanie `_listen` żyje tylko na serwerze, ale widoczny Stalker nie śpi, a sprite daje „idle”, gdy przez 0,1 s się nie ruszył — więc
@@ -2435,6 +2453,8 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 	if _grip_w > 0.01:
 		goal = lerpf(goal, CLAW_CLIMB, _grip_w)                    # palce zagięte na krawędzi, której się trzyma (ST2.5)
 		rate = 16.0
+	if _act != null and _act.open:
+		goal = CLAW_SPREAD                                         # wychodzi ze ściany (ST2.3): rozczapierzone, niczego nie trzymają
 	if _smash_w > 0.01 and not _smash_ram:
 		goal = lerpf(goal, SMASH_CLAW, _smash_w)                   # między ciosami pazury tkwią w deskach (ST2.6)
 	if kind == "wolek" and not _dead and float(_w["charge"]) > 0.05:
@@ -2966,7 +2986,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			_eye_open = move_toward(_eye_open, 0.0 if anim == "sleep" and not _dead else 1.0, delta / 0.15)
 			lamp *= lerpf(sleep_eyes, 1.0, _eye_open)
 		if _spec.get("eye_fade", false):
-			lamp = EYE_FADE_POWER * maxf(_eye_a, _eye_flash())     # Stalker: rozbłysk w zapowiedzi to `eye_a` = 1 z `stalker.gd eye_alpha`; światło celu (ST1.3)
+			_eye_shown = maxf(_eye_a, _eye_flash())     # Stalker: rozbłysk w zapowiedzi to `eye_a` = 1 z `stalker.gd eye_alpha`; światło celu (ST1.3)
+			lamp = EYE_FADE_POWER * _eye_shown
 		if _dead:
 			lamp = lamp_base * (1.0 - smoothstep(0.0, 0.35, _dead_t))
 		for e in _eyes:
@@ -3060,10 +3081,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	else:
 		_pose_biped(anim, delta)
 		_blend_death_entry()
+		if _spec.get("phase", false):
+			_phase_update()                               # przed oczami: one też znikają w murze
 		if not _eyes.is_empty():
 			_place_eyes()
-		if _spec.get("phase", false):
-			_phase_update()
 	_prev_anim = anim
 
 ## Obwódka tuż przed ciosem: rośnie w ostatnich FLARE_LEAD s zapowiedzi (czas z symulacji, a bez niego z zegara klipu) i gaśnie po kontakcie.
@@ -3211,6 +3232,7 @@ var _grip_w := 0.0                           ## 0..1: dłonie trzymają (zgięci
 var _climb_k := 1.0                          ## głośność zdarzeń z kontraktu (`climb_k`: w czatowaniu ciszej)
 var climb_sink := 0.0                        ## m brodzenia (view3d.gd `_wade_step`): podpory schodzą z ciałem pod taflę
 var climbs_seen := 0                         ## ruchy po krawędziach w obrazie (testy)
+const STONE_CUES := ["emerge", "crack", "breach", "sink", "seep"]   ## zdarzenia na licu muru, przez który przechodzi (ST2.3, `EnemyFx.stone`)
 
 func _climb_reset() -> void:
 	_edge = null
@@ -3296,7 +3318,9 @@ func _climb_begin(e: Climb.Plan) -> void:
 			var v: Vector3 = _track[key][1]
 			var vel := Vector2(v.x * e.dir, v.y) / PX
 			if key == "Hips":
-				_act_in[key] = [_climb_rel(e, _track[key][0]) - Vector2(float(_act.hip[0][1]), float(_act.hip[0][2])), vel]
+				var off := _climb_rel(e, _track[key][0]) - Vector2(float(_act.hip[0][1]), float(_act.hip[0][2]))
+				if off.length() < 24.0:                          # dalej: pobudka w innym miejscu, ruch zaczyna się od tabeli
+					_act_in[key] = [off, vel]
 			elif _act_basis.has(key) and not bool(down[key]):
 				_act_in[key] = [Vector2.ZERO, vel]                # stopa w kroku dobiega jeszcze kawałek; stojąca nie drgnie
 	_act_cue = 0
@@ -3443,11 +3467,12 @@ func _climb_limbs(p: Dictionary) -> void:
 		_solve_arm(side, target, pole, p, true)
 		grip = maxf(grip, k)
 		if k > 0.01:
-			_climb_palm(side, k)
-	_grip_w = grip
+			_climb_palm(side, k, _act.palm[i])
+	_grip_w = 0.0 if _act.open else grip
 
-## Dłoń na krawędzi: palce do przodu i lekko w dół, a nie wzdłuż przedramienia (najkrótszy obrót, najwyżej `k`).
-func _climb_palm(side: String, k: float) -> void:
+## Dłoń na krawędzi: palce w stronę `to` z tabeli (na krawędzi do przodu i lekko w dół, na murze w górę), a nie wzdłuż przedramienia
+## (najkrótszy obrót, najwyżej `k`).
+func _climb_palm(side: String, k: float, to: Vector3) -> void:
 	var hand: int = _b[side + "Hand"]
 	var tip := Vector3.ZERO
 	var n := 0
@@ -3458,7 +3483,7 @@ func _climb_palm(side: String, k: float) -> void:
 		return
 	var gb := _gp(hand).basis
 	var now := (gb * tip).normalized()
-	var want := Vector3(1.0, -0.35, 0.0).normalized()
+	var want := to.normalized()
 	if now.dot(want) < -0.95:
 		return
 	_set_global_basis(hand, Basis(Quaternion.IDENTITY.slerp(Quaternion(now, want), 0.75 * k)) * gb)
@@ -3469,7 +3494,10 @@ func _climb_cues() -> void:
 		var c: Array = _act.cues[_act_cue]
 		_act_cue += 1
 		var at := _climb_world(_edge, float(c[2]), float(c[3]), 0.0)
-		_push_fx({"ev": "climb", "cue": String(c[1]), "at": Vector2(at.x / PX, -(at.y + climb_sink) / PX), "k": float(c[4]) * _climb_k, "seen": _veil_sh if _veiled else 1.0})
+		var ev := {"ev": "climb", "cue": String(c[1]), "at": Vector2(at.x / PX, -(at.y + climb_sink) / PX), "k": float(c[4]) * _climb_k, "seen": _veil_sh if _veiled else 1.0}
+		if _edge.walled() and String(c[1]) in STONE_CUES:
+			ev.merge({"k": float(c[4]), "seen": 1.0, "air": _edge.air()}, true)      # mur pęka i pyli także wtedy, gdy ciała jeszcze nie widać
+		_push_fx(ev)
 
 ## Zdarzenia reakcji Stalkera z kontraktu widoku (SPEC `react`, opis przy STALKER_STAGGER).
 func _react_info(info: Dictionary) -> void:
@@ -4492,6 +4520,8 @@ func _place_eyes() -> void:
 	# ST2.1: w pasie odsłaniania ciało jest już lite, a głowa pochylona w marszu zasłaniałaby oczy — zanim się domknie, oczy są bliżej kamery
 	# na tej samej linii wzroku (ten sam punkt na ekranie), potem wracają w oczodoły
 	var through := VEIL_EYES.x * (1.0 - smoothstep(VEIL_EYES.y, VEIL_EYES.z, _veil)) if _veiled else 0.0
+	if _act != null and _edge.kind == Climb.WALL_OUT:
+		through = maxf(through, VEIL_EYES.x * (1.0 - smoothstep(Climb.OUT_T - 0.4, Climb.OUT_T, _act_t)))      # z muru wychodzi czołem naprzód: oczy są pierwszym, co widać
 	var cam := get_viewport().get_camera_3d() if through > 0.0 and is_inside_tree() else null
 	for e in _eyes:
 		var mi := e as MeshInstance3D
@@ -4499,9 +4529,11 @@ func _place_eyes() -> void:
 		var mid := float(off[3]) if off.size() > 3 else 0.0                  # środek między oczami w bok od kości (głowa modelu poza osią kości)
 		var p := rest.origin + _eye_fwd * float(off[0]) + Vector3.UP * float(off[1]) + _eye_side * (mid + float(off[2]) * float(mi.get_meta("side")))
 		mi.position = rel * (hp * (rest.affine_inverse() * p))
+		# kulki oczu nie mają progu krawędzi przenikania: w murze i za stropem chowa je ta sama głębokość co głowę (ST2.3)
+		var sunk := phase_on and is_inside_tree() and phase_depth_px(Vector2(mi.global_position.x, -mi.global_position.y) / PX) > 0.0
 		if cam != null:
 			mi.global_position = mi.global_position.move_toward(cam.global_position, through)
-		mi.visible = (not _dead or _dead_t < 0.35) and (maxf(_eye_a, _eye_flash()) > 0.003 or not _spec.get("eye_fade", false))     # zgaszone oczy nie sterczą z ciała
+		mi.visible = (not _dead or _dead_t < 0.35) and not sunk and (maxf(_eye_a, _eye_flash()) > 0.003 or not _spec.get("eye_fade", false))     # zgaszone oczy nie sterczą z ciała
 		if _spec.get("eye_shine", false):
 			# przebrany: tylko połysk w snopie latarki (blady, zielonkawy — jak oczy zwierzęcia); zdemaskowany: stały żółty żar
 			var shine := maxf(_lit_w, 1.0 - _disguise_w)
@@ -8232,7 +8264,12 @@ func _phase_update() -> void:
 			any = any or v > 0.0
 			_phase_img.set_pixel(i, j, Color(v, 0.0, 0.0))
 	var hip := _sk.global_transform * _gp(_b["Hips"]).origin
-	phase_core = _phase_core_free(Vector2(hip.x, -hip.y) / PX, c0, r0)
+	var core := Vector2(hip.x, -hip.y) / PX
+	if _act != null and _edge.walled():
+		# przez ścianę (ST2.3) widać tylko to, co jest po stronie powietrza: rdzeń nie wchodzi za lico muru
+		var front := _edge.face_x() + 0.5 * _edge.air()
+		core.x = maxf(core.x, front) if _edge.air() > 0.0 else minf(core.x, front)
+	phase_core = _phase_core_free(core, c0, r0)
 	phase_grid = Vector4(float(c0) * 16.0, float(r0) * 16.0, float(PHASE_COLS), float(PHASE_ROWS))
 	phase_gate = -1
 	if _act != null and is_finite(_act.gate_h) and _act_t >= _act.gate.x and _act_t < _act.gate.y:

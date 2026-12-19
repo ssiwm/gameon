@@ -172,6 +172,9 @@ pieką się deterministycznie (dwa przebiegi = te same sumy).
 | `stalker_drag` ×2 | z nagrań | szurnięcie ciągniętej prawej stopy przed jej krokiem (1.7.898) |
 | `stalker_climb` ×3, `stalker_climb_wood` ×2 | z nagrań | pazury na krawędzi: zgrzyt i chwyt na betonie, skrzyp i drapanie na deskach (1.7.899, STALKER_PLAN.md ST2.5) |
 | `stalker_land` ×2 | z nagrań | ciężkie, mokre lądowanie po zeskoku, pod nim `step_<podłoże>` (1.7.899) |
+| `stalker_emerge` ×2 | z nagrań | wyjście ze ściany: trzy trzaski muru, każdy bliżej i jaśniej, wyłom dłoni i głowy, sypiący się gruz i mokre odklejanie; trzaski i wyłomy w chwilach z tabeli ruchu (1.7.901, STALKER_PLAN.md ST2.3) |
+| `stalker_sink` ×2 | z nagrań | wejście w mur: zgrzyt, który opada i cichnie, i dwa głuche domknięcia (1.7.901, ST2.4) |
+| `stalker_leave` ×2 | z nagrań | początek odejścia: długi, niski wydech z gasnącym charkotem; ten sam głos co szept (1.7.901, ST2.4) |
 | `stalker_whisper_loop` | z nagrań | niski, powolny oddech: nagrany wydech obniżony o oktawę, wdech to ten sam wydech odwrócony, pod spodem falujący niski ton; cykl 7 s. Wcześniej: nagrany ludzki szept odrzucony na rzecz syntezy, a jasny syk syntezy okazał się w grze za mało mroczny. Synteza w repo też jest teraz o oktawę niżej, z dronem |
 | `step_metal` ×5, `step_dirt` ×5, `step_water` ×5 | z nagrań | pojedyncze kroki z nagranych marszów (blacha, ziemia, kałuża), jak beton z bramki A |
 | `land_hard` | z nagrań | lądowanie w butach na obie stopy, obniżone, z uderzeniem w dole pasma (pierwsza wersja — nagrany upadek ciała — w grze brzmiała jak przewrócenie się po każdym podskoku) |

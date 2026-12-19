@@ -14,7 +14,9 @@ extends RefCounted
 ##   revive         who, bot, after (s leżenia)
 ##   bleed_out      who, bot (wykrwawienie: powrót na start misji)
 ##   stalker        what (awake / asleep / swing_hit / swing_miss / close_call — ucieczka o włos od 1.7.401 / pass_in / pass_out — przechodzący
-##                  Stalker 1.1), noise, target, bot, pos
+##                  Stalker 1.1), noise, target, bot, pos; od 1.7.901 (STALKER_PLAN.md ST2b) także emerge — skąd wyszedł po pobudce (how: here / spot /
+##                  far / wall / dark, near — px do najbliższego człowieka), withdraw — przestał polować i odchodzi (why: sleep / hold), return — hałas
+##                  zawrócił go z odejścia (s — po ilu), a asleep ma how (away — poza kadrem / wall — w ścianie / dark — rozpłynął się) i s odejścia
 ##   strongbox      pos, value, noise, workers — sejf wyważony (FUN_PLAN.md P2.2, od 1.7.403)
 ##   power          who, weapon, rounds — gracz wziął skrzynię mocy (FUN_PLAN.md P1.3, od 1.7.402)
 ##   peak           hold, to — Uwaga za długo na 100 opadła i zaczął się oddech (FUN_PLAN.md P1.2, od 1.7.402)
