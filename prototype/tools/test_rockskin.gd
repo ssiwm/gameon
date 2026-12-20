@@ -113,7 +113,7 @@ func _check_files() -> void:
 			var n := (mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
 			_check(n <= MAX_TRIS, "moduł %s: %d trójkątów, budżet %d" % [key, n, MAX_TRIS])
 			tris += n
-			var loss := lod_loss(mesh, Rockskin3D.LOD)
+			var loss := lod_loss(mesh, Rockskin3D.LOD if k == 0 else Rockskin3D.LOD_UP)
 			_check(loss == "", "moduł %s: %s" % [key, loss])
 	print("moduły: %d trójkątów w %d modułach" % [tris, Rockskin3D.COLS.size() * Rockskin3D.ROWS.size()])
 

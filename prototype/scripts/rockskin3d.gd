@@ -55,7 +55,9 @@ const RES := 5                             ## tekseli mapy pasa na kafel
 const PAD := 2                             ## kolumn mapy pasa poza jego końcami
 const PATCH_MAX := 24                      ## kafli: największa łata gruntu, która przy skale z modeli zamienia się w skałę (`patches`)
 const LOD := 0.09                          ## `lod_bias` modułów: w 4K rysuje się pierwszy poziom uproszczenia z importu (połowa trójkątów), w 1080p drugi. Na zrzutach
-										   ## 4K w skali 1:1 bez różnicy; od 0,05 zmieniał się już kształt pojedynczych szczelin. Brzegi modułów są na tych poziomach całe.
+										   ## w skali 1:1 bez różnicy. Brzegi modułów są na tych poziomach całe (`test_rockskin.gd`).
+const LOD_UP := 0.045                      ## jak LOD, rzędy od drugiego w górę (ponad 4 m od podłogi): o jeden poziom prostsze. W wysokiej hali 1.2 skała
+										   ## zajmuje cały kadr i w 4K oszczędza to ok. 0,1 ms, a na zrzutach 4K i 1080p obraz jest ten sam.
 const NEAR4: Array[Vector2i] = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 
 static var force := false                  ## testy headless (`tools/test_rockskin.gd`): skała bez flagi
@@ -364,7 +366,7 @@ static func build(root: Node3D, rows: Array, front: Array, niches: Array) -> voi
 				mi.mesh = mesh
 				mi.material_override = mats[key]
 				mi.position = at
-				mi.lod_bias = LOD
+				mi.lod_bias = LOD if n == 1 else LOD_UP              # `n` wskazuje już następny rząd
 				root.add_child(mi)
 
 ## Czy w polu modułu `q` (m, układ widoku 3D) albo tuż obok leży jakaś komórka obszaru: nad pomieszczeniem bywa lita skała, a wyżej drugie.
