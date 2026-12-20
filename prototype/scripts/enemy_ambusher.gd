@@ -2,8 +2,11 @@ extends "res://scripts/enemy_behavior.gd"
 ## Skoczek (GDD §7.1): zasadzka spod sufitu. Wisi, dopóki ktoś nie stanie (prawie) pod nim i go widać; wtedy odczepia się i spada (lądowanie rani, `land_hit`).
 ## Po zasadzce nie wraca na sufit — czatuje tam, gdzie wylądował.
 
+const Sight := preload("res://scripts/sight.gd")
+
 const AMBUSH_DX := 36.0
 const AMBUSH_DY_MAX := 220.0
+const DROP_MASK := 1 | 16    ## bryła i kładki (level.gd LAYER_SOLID | LAYER_PLATFORM) — na tym zatrzyma się spadający Skoczek
 
 var drop_attack := false     ## spada na gracza (obrażenia przy lądowaniu)
 
@@ -41,7 +44,7 @@ func land_hit() -> void:
 	else:
 		e._crash_fx()
 
-## Wiszący Skoczek spada, gdy ktoś stoi (prawie) pod nim i go widać (linia bez ściany).
+## Wiszący Skoczek spada, gdy ktoś stoi (prawie) pod nim, widać go (linia bez ściany) i spadnie na niego, a nie na kładkę nad nim (`lands_on`).
 func tick_hanging() -> void:
 	if not e._def.get("hang", false):
 		return
@@ -50,6 +53,19 @@ func tick_hanging() -> void:
 			continue
 		var dx: float = absf(p.global_position.x - e.global_position.x)
 		var dy: float = p.global_position.y - e.global_position.y
-		if dx < AMBUSH_DX and dy > 10.0 and dy < AMBUSH_DY_MAX and e._clear_line(p):
+		if dx < AMBUSH_DX and dy > 10.0 and dy < AMBUSH_DY_MAX and e._clear_line(p) and lands_on(p):
 			e.wake()
 			return
+
+## Czy spadający Skoczek doleci do stóp gracza `p` (raport Skoczek-AAA L3): w pionie pod nim i w linii do gracza nie ma bryły ani kładki.
+## Linia wzroku (`_clear_line`) przechodzi przez kładki, więc bez tego Skoczek skakał na pomost nad głową gracza i czatował tam, gdzie
+## lądowanie nie rani. Promienie kończą się 2 px nad stopami — kładka, na której gracz stoi, się nie liczy.
+func lands_on(p: Node2D) -> bool:
+	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
+	var top: Vector2 = e.global_position + Vector2(0.0, 1.0)
+	var feet_y: float = p.global_position.y - 2.0
+	for end in [Vector2(top.x, feet_y), Vector2(p.global_position.x, feet_y)]:
+		var q := PhysicsRayQueryParameters2D.create(top, end, DROP_MASK, [e.get_rid()])
+		if not Sight.first_hit(space, q).is_empty():
+			return false
+	return true
