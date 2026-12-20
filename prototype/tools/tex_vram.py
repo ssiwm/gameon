@@ -29,7 +29,7 @@ DIRS = ["art/enemy3d", "art/items3d", "art/world3d", "art/char3d"]
 # BC7 zamiast BC1/DXT5 (compress/high_quality): ręce i bronie strzelnicy FPP (char3d/fp, 4K) ogląda się z bliska — BC1 dawał „kostkę”
 # na ciemnym metalu broni. Dwa razy więcej pamięci niż BC1, wciąż 4× mniej niż RGBA8.
 HQ_DIRS = {"fp"}
-# jak HQ_DIRS, ale tylko wybrane mapy: normalna w przestrzeni obiektu (`_osn`, skała ścian `--rockskin`) ma trzy równorzędne kanały,
+# jak HQ_DIRS, ale tylko wybrane mapy: normalna w przestrzeni obiektu (`_osn`, skała ścian `rockskin/`) ma trzy równorzędne kanały,
 # więc nie idzie jako mapa RG, a w BC1 fasetki łamały się w kostkę
 HQ_SUFFIXES = ("_osn",)
 # roughness/mode w imporcie Godota: 0 wykryj, 1 wyłączone, 2 R, 3 G, 4 B, 5 A, 6 szarość — w ORM chropowatość leży w G

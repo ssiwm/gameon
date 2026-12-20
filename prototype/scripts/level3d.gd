@@ -1309,7 +1309,7 @@ static func set_steps(cells: Dictionary, posts: Dictionary, trunks: Dictionary) 
 	step_posts = posts
 	step_trunks = trunks
 
-## Kafle ściany tła ze skałą z modeli (`rockskin3d.gd`, próba za flagą `--rockskin`): bez płyt i płaskich dekali, a pilastry sięgają w głąb skały.
+## Kafle ściany tła ze skałą z modeli (`rockskin3d.gd`): bez płyt i płaskich dekali, a pilastry sięgają w głąb skały.
 ## Bez flagi pusty. Ustawia `view3d.gd` przed `build_level`.
 static var skin_cells := {}
 static var skin_decals: Array = []         ## grafiti na tej skale: [nazwa, Transform3D kwadratu, Decal] — rzutuje je `Rockskin3D.build_graffiti`
@@ -3056,7 +3056,7 @@ static func _flank_deep(c: int, r: int, dir: int) -> bool:
 	return false
 
 ## Kafel `#` w skale (`mats["R"]`): płyta nawisu, przekrój podziemi albo głębiej pod wierzchem kolumny. Także łata gruntu między skałą
-## z modeli (`Rockskin3D.patches`; bez flagi pusto).
+## z modeli (`Rockskin3D.patches`; z `--norockskin` pusto).
 static func rock_at(c: int, r: int) -> bool:
 	return in_rock_rect(c, r) or shell_rock(c, r) or strata_rock(c, r) or skin_rock.has(Vector2i(c, r))
 

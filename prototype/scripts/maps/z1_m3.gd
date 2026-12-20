@@ -81,7 +81,7 @@ const NICHES := [
 ## i Skład — zestaw stacji (Skład z plamą oleju i beczkami przy niecce w podłodze, `Level3D.oil_spills`); piwniczka pod posterunkiem
 ## tylko przekrój (za wąska na element). Podziemia osobno dla sal (strop w wierszu 30) i niskich tuneli między nimi (strop w wierszu 35,
 ## razem z szybami — pod otworem szybu element nie staje): jeden wpis na cały poziom wysunąłby strop sal nad skałą tuneli jak balkon.
-## "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`), tylko z flagą `--rockskin`.
+## "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`).
 const FRONT := [
 	{"set": "station", "c0": 18, "c1": 36, "r0": 21, "r1": 26, "shell": true, "build": "bunker"},     # posterunek (budynek 3D, `building3d.gd`)
 	{"set": "station", "c0": 159, "c1": 170, "r0": 31, "r1": 35, "shell": true, "build": "bunker"},  # skład saperów nad tunelem: drzwi zbrojone, łup (W2b)

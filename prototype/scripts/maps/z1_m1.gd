@@ -111,7 +111,7 @@ const FRONT := [
 	# do otworu `:` pod salą; strop wyżej w mijance, komorze pod niecką obozu (lej do włazu — otwór w stropie), wnęce z baterią i nad zalanym
 	# odcinkiem (gniazdo ćm pod stropem, woda w niecce podłogi). Od 1.7.623 zestaw `mine` (U4): drewniana obudowa zamiast rur; wschodni
 	# koniec dolnej galerii pod betonem bunkra zostaje przy `tunnel`.
-	# "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`), tylko z flagą `--rockskin`
+	# "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`)
 	{"set": "mine", "c0": 44, "c1": 75, "r0": 30, "r1": 34, "shell": true, "skin": true},
 	{"set": "mine", "c0": 76, "c1": 84, "r0": 28, "r1": 34, "shell": true, "skin": true},     # mijanka
 	{"set": "mine", "c0": 85, "c1": 99, "r0": 30, "r1": 34, "shell": true, "skin": true},

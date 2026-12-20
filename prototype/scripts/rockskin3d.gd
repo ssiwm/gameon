@@ -1,8 +1,9 @@
 extends RefCounted
-## Skała ścian tła podziemi z modeli — za flagą `--rockskin` (wyjątek R0 w `GDD.md` §23.3), od 1.7.911 we wszystkich tunelach kampanii.
+## Skała ścian tła podziemi z modeli (wyjątek R0 w `GDD.md` §23.3) — we wszystkich tunelach kampanii, od 1.7.916 na stałe. Dev `--norockskin`:
+## płaskie ściany jak dawniej, do porównań i pomiaru kosztu.
 ## W pasach `FRONT` z kluczem `"skin": true` płaskie płyty ściany tła (`Level3D.build_level`) zastępują moduły wymodelowanej skały
 ## z `tools/rockskin/`: 4 kolumny × 3 rzędy, razem 32 × 12 m, powtarzalne w poziomie — kadr ma ok. 29 m, więc powtórki nie widać; w wyższym
-## szybie rzędy wracają z innych kolumn (`tier`). Bez flagi albo bez plików modułów nic się nie zmienia.
+## szybie rzędy wracają z innych kolumn (`tier`). Bez plików modułów zostają płyty.
 ## Tylko widok: kolizja, wzrok wrogów i nawigacja idą z siatki mapy jak dotąd.
 ##
 ## Moduły nie znają kształtu wnętrza. Przy stropie, bokach, wnęce i na końcach pasa dociąga je do krawędzi shader wierzchołków według mapy
@@ -60,7 +61,7 @@ const LOD_UP := 0.045                      ## jak LOD, rzędy od drugiego w gór
 										   ## zajmuje cały kadr i w 4K oszczędza to ok. 0,1 ms, a na zrzutach 4K i 1080p obraz jest ten sam.
 const NEAR4: Array[Vector2i] = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 
-static var force := false                  ## testy headless (`tools/test_rockskin.gd`): skała bez flagi
+static var off := false                    ## testy headless (`tools/test_rockskin.gd`): płaskie ściany bez dopisku `--norockskin`
 static var zones: Array[Rect2i] = []       ## kafle bieżącej mapy, które zmieniają się w czasie gry (`set_zones`): strefy wydobycia i zawały
 static var digs: Array[Rect2i] = []        ## z tego same strefy wydobycia
 static var backed: Array[Rect2i] = []      ## strefy wydobycia, za którymi biegnie skała z modeli (`behind_zone`)
@@ -71,7 +72,7 @@ static var _paint := {}                    ## ścieżka napisu → zmniejszona t
 static var _shader: Shader
 
 static func on() -> bool:
-	return (force or "--rockskin" in OS.get_cmdline_user_args()) and ResourceLoader.exists(DIR + "rs_a0.glb")
+	return not off and not "--norockskin" in OS.get_cmdline_user_args() and ResourceLoader.exists(DIR + "rs_a0.glb")
 
 ## Miejsca, w których kafle zmieniają się w czasie gry: strefy wydobycia (`DIG_ZONES`) i zawały (`COLLAPSE`) jako [c0, r0, c1, r1, …]. Przed `cells`.
 static func set_zones(dig: Array, fall: Array) -> void:
