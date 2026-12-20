@@ -4441,6 +4441,23 @@ func _sync_doors() -> void:
 			(h as Node).call("dissolve")
 			e["hint"] = null
 
+## Środek napisu na tylnej ścianie (x) obok słupów budynku (`Level3D.bld_col_spans`): słup na środku bunkra łączności 1.2 zasłaniał litery
+## „SIGNALS”. Napis, którego żaden słup nie dotyka, zostaje na miejscu.
+func _sign_clear(cx: float, y: float, lbl: Label3D) -> float:
+	var font := lbl.font if lbl.font != null else ThemeDB.fallback_font
+	var hw := font.get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.font_size).x * lbl.pixel_size * 0.5 + 0.12
+	var row := int(floor(-y / Level3D.T))
+	var best := cx
+	var cost := 0.0
+	for s: Vector4 in Level3D.bld_col_spans:
+		if row < int(s.z) or row >= int(s.w) or s.y <= cx - hw or s.x >= cx + hw:
+			continue
+		var left := s.x - hw
+		var right := s.y + hw
+		best = left if absf(left - cx) <= absf(right - cx) else right
+		cost = maxf(cost, absf(best - cx))
+	return best
+
 const VAULT_LAMP := Color(1.0, 0.16, 0.08)    ## czerwona lampa nad drzwiami zbrojonymi z łupem (W2b)
 
 ## Pomieszczenie z łupem za drzwiami zbrojonymi (DESTRUCTION_CONTENT_PLAN.md W2b): czerwona lampa w koszu nad ościeżnicą od strony kamery
@@ -4485,10 +4502,10 @@ func _vault_marks(root: Node3D, at: Dictionary, sign_key: String, col: int) -> v
 	for b: Dictionary in Level3D.buildings:                    # środek wnętrza pomieszczenia (między ścianami szczytowymi)
 		if int(b["c0"]) == col or int(b["c1"]) == col:
 			cx = (float(int(b["c0"])) + float(int(b["c1"])) + 1.0) * 0.5 * Level3D.T
-	lbl.position = Vector3(cx, y0 + 1.9, -2.08)
 	var font := UiTheme.heading_font()
 	if font != null:
 		lbl.font = font
+	lbl.position = Vector3(_sign_clear(cx, y0 + 1.9, lbl), y0 + 1.9, -2.08)
 	root.add_child(lbl)
 
 ## Barykada w wyważonych drzwiach (W4): deski (`Building3D.door_boards`) stoją pasami jak pasy przegrody `planks` w otworze; bez barykady
@@ -5896,11 +5913,11 @@ func _nail_mat() -> StandardMaterial3D:
 		_nail_m.roughness = 0.55
 	return _nail_m
 
-## Deska wzdłuż korytarza (oś z): BoxMesh długością w x, obrócony o 90° wokół y — słoje idą wzdłuż deski, lico deski patrzy w ±x.
+## Deska wzdłuż korytarza (oś z): siatka długością w x, obrócona o 90° wokół y — słoje idą wzdłuż deski, lico deski patrzy w ±x.
+## Każda deska z innego kawałka tekstury (`Level3D.timber_piece`); do 1.7.917 były to klepki podłogi `plank` na pudle.
 func _bar_board(parent: Node3D, nm: String, len: float, bh: float, at: Vector3, tilt: float, mat: Material) -> MeshInstance3D:
-	var b := BoxMesh.new()
-	b.size = Vector3(len, bh, BAR_BOARD_T)
-	var bi := _prop_part(parent, b, at, mat)
+	var bi := _prop_part(parent, Level3D.timber_piece(Vector3(len, bh, BAR_BOARD_T), (String(parent.name) + nm).hash()), at, mat)
+	bi.set_meta("len", len)
 	bi.name = nm
 	bi.basis = Basis(Vector3.RIGHT, tilt) * Basis(Vector3.UP, PI * 0.5)
 	bi.set_meta("rest", bi.transform)
@@ -5935,10 +5952,9 @@ func _barricade(mi: MeshInstance3D, h: float, n: Node2D) -> void:
 	var zf := _bar_half()
 	var zb := -zf
 	var post_z := [zf - 0.09, zb + (zf - zb) * BAR_POST_MID, zb + 0.08]
-	var post_m := _prop_mat("post", 1.4, Color(0.55, 0.46, 0.36))
+	var post_m := Level3D.timber_material(Color(0.55, 0.46, 0.36), "")
 	for i in post_z.size():
-		var pm := BoxMesh.new()
-		pm.size = Vector3(BAR_POST, h, BAR_POST)
+		var pm := Level3D.timber_piece(Vector3(BAR_POST, h, BAR_POST), hash([String(n.name), i]))
 		_prop_part(mi, pm, Vector3(0.0, 0.0, float(post_z[i])), post_m).name = "Stud%d" % i
 	var x := side * (BAR_POST * 0.5 + BAR_BOARD_T * 0.5)
 	var y := -h * 0.5 + rng.randf_range(0.03, 0.08)
@@ -5947,7 +5963,7 @@ func _barricade(mi: MeshInstance3D, h: float, n: Node2D) -> void:
 		var bh := minf(rng.randf_range(0.17, 0.26), h * 0.5 - y)
 		var len := zf * 2.0 - rng.randf_range(0.0, 0.18)
 		var bi := _bar_board(mi, "Board%d" % k, len, bh, Vector3(x, y + bh * 0.5, rng.randf_range(-0.06, 0.06)), rng.randf_range(-0.03, 0.03),
-			_prop_mat("plank", 0.9, Color(0.62, 0.52, 0.4).lerp(Color(0.85, 0.72, 0.55), rng.randf())))
+			_timber_mat(Color(0.62, 0.52, 0.4).lerp(Color(0.85, 0.72, 0.55), rng.randf())))
 		bi.set_meta("dmg_part", true)
 		_bar_nails(bi, bh, post_z, side, rng)
 		y += bh + rng.randf_range(0.025, 0.07)
@@ -5958,7 +5974,7 @@ func _barricade(mi: MeshInstance3D, h: float, n: Node2D) -> void:
 			var z1 := float(post_z[b + 1])
 			var dy := h - 0.3
 			var br := _bar_board(mi, "Brace%d" % b, sqrt((z1 - z0) * (z1 - z0) + dy * dy), 0.15,
-				Vector3(side * (BAR_POST * 0.5 + BAR_BOARD_T + 0.02), 0.0, (z0 + z1) * 0.5), 0.0, _prop_mat("plank", 0.9, Color(0.5, 0.42, 0.32)))
+				Vector3(side * (BAR_POST * 0.5 + BAR_BOARD_T + 0.02), 0.0, (z0 + z1) * 0.5), 0.0, _timber_mat(Color(0.5, 0.42, 0.32)))
 			br.basis = Basis(Vector3.RIGHT, atan2(dy, z0 - z1)) * Basis(Vector3.UP, PI * 0.5)
 			br.set_meta("rest", br.transform)
 	mi.set_meta("post_z", post_z)
@@ -5971,7 +5987,7 @@ func _tear_board(bi: MeshInstance3D, h: float, front_z: float) -> bool:
 	if hs % 5 >= 3:
 		return false
 	var rest: Transform3D = bi.get_meta("rest")
-	var len := (bi.mesh as BoxMesh).size.x
+	var len := float(bi.get_meta("len"))
 	var p := Vector3(rest.origin.x, rest.origin.y, front_z)
 	var a := minf(1.3, asin(clampf((p.y + h * 0.5 - 0.05) / maxf(len - 0.1, 0.1), 0.0, 1.0)))
 	var r := Basis(Vector3.RIGHT, -a) * Basis(Vector3.FORWARD, float(hs % 7 - 3) * 0.02)
@@ -6453,10 +6469,11 @@ func _warm_destruction(mat_id: String) -> void:
 		hm.shader = Building3D.DoorHint3D.shader()
 		hm.set_shader_parameter("fade", 0.01)
 		var mats := Building3D.door_mats()
+		var wood := mat_id == "door_wood"                          # deski skrzydła mają inną siatkę (kolor wierzchołków), więc i potok
 		for k: int in 2:
 			var bx := MeshInstance3D.new()
-			bx.mesh = BoxMesh.new()
-			bx.material_override = hm if k == 0 else mats[String(Building3D.DOOR_KEY.get(mat_id.trim_prefix("door_"), "dmetal")) + "_burnt"]
+			bx.mesh = Level3D.timber_box(Vector3.ONE) if wood and k == 1 else BoxMesh.new()
+			bx.material_override = hm if k == 0 else mats["dleaf_burnt" if wood else String(Building3D.DOOR_KEY.get(mat_id.trim_prefix("door_"), "dmetal")) + "_burnt"]
 			bx.transform = Transform3D(tiny, Vector3(0.02 * float(k + 1), 0.01, 0.0))
 			bx.layers = LAYER_WORLD
 			bx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -11015,8 +11032,8 @@ func _team_primaries() -> Array:
 	keys.sort()
 	return keys.slice(0, CACHE_PILE_MAX)
 
-## Skrzynia z mapy (pickup „cache”) rysowana jako sterta tego, co daje: skrzynka amunicji na każdą broń główną drużyny (druga na pierwszej,
-## trzecia obok), przed nimi rozsypane naboje tych broni, flara oparta o stos. Jednostka modelu = piksel świata w skali skrzyni z mapy.
+## Skrzynia z mapy (pickup „cache”) rysowana jako sterta tego, co daje: skrzynka amunicji na każdą broń główną drużyny (jedna obok drugiej),
+## przed nimi rozsypane naboje tych broni, flara oparta o stos. Jednostka modelu = piksel świata w skali skrzyni z mapy.
 func _build_cache_pile(root: Node3D, keys: Array, glow: float) -> void:
 	for c in root.get_children():
 		root.remove_child(c)
@@ -11027,7 +11044,8 @@ func _build_cache_pile(root: Node3D, keys: Array, glow: float) -> void:
 	var crates: Array = keys.duplicate() if not keys.is_empty() else [""]
 	var size := Vector3(10.4, 8.6, 9.0)                        # bryła ammo.glb (tools/prep_items3d.py: szerokość 10,4 × wysokość 8,6)
 	var w := size.x * ka
-	var spots := [Vector3(-w * 0.28, 0.0, 0.0), Vector3(w * 0.12, size.y * ka * 0.97, 0.4), Vector3(w * 0.78, 0.0, -1.2)]
+	# wszystkie na ziemi obok siebie: druga stała na uchwycie pierwszej, a nie na wieku, i wisiała w powietrzu
+	var spots := [Vector3(-w * 0.28, 0.0, 0.0), Vector3(w * 0.78, 0.0, -1.2), Vector3(w * 1.80, 0.0, 0.3)]
 	var tilt := [0.06, -0.2, 0.14]
 	var right := -INF
 	for i in crates.size():
@@ -11279,15 +11297,18 @@ func _sync_dig_zones() -> void:
 					sm.vertex_color_use_as_albedo = true
 					_dig_mat = sm
 					_dig_spoil_mat = sm
+			var rc: Rect2 = z.rect_px()
+			var buried := Level3D._roofed(_rows, int(rc.get_center().x / 16.0), int(rc.position.y / 16.0), {})
 			var mis: Array = []
 			for ci in int(z.chunk_count()):
 				var mi := MeshInstance3D.new()
 				mi.name = "DigChunk%d" % ci          # czytelna nazwa każdego fragmentu (bez niej Godot nadaje drugiemu i dalszym @MeshInstance3D@…)
 				mi.material_override = _dig_mat
+				if buried:
+					mi.set_instance_shader_parameter("dry", 1.0)
 				mi.layers = LAYER_WORLD
 				_geo.add_child(mi)
 				mis.append(mi)
-			var rc: Rect2 = z.rect_px()
 			if not Rockskin3D.behind_zone(Rect2i(rc.position / 16.0, rc.size / 16.0)):   # przy skale z modeli biegnie ona też za strefą
 				var back := MeshInstance3D.new()
 				back.name = "DigBack"

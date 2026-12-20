@@ -84,7 +84,7 @@ const NICHES := [
 ## "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`).
 const FRONT := [
 	{"set": "station", "c0": 18, "c1": 36, "r0": 21, "r1": 26, "shell": true, "build": "bunker"},     # posterunek (budynek 3D, `building3d.gd`)
-	{"set": "station", "c0": 159, "c1": 170, "r0": 31, "r1": 35, "shell": true, "build": "bunker"},  # skład saperów nad tunelem: drzwi zbrojone, łup (W2b)
+	{"set": "station", "c0": 159, "c1": 170, "r0": 31, "r1": 35, "shell": true, "build": "bunker", "cut_cols": false, "near": true},  # skład saperów nad tunelem: drzwi zbrojone, łup (W2b)
 	{"set": "station", "c0": 32, "c1": 37, "r0": 26, "r1": 30, "shell": true, "wall": "bunker"},     # piwniczka pod posterunkiem (kratka do szybu); ściana tylna, podłoga i ściana zachodnia z betonu jak posterunek
 	{"set": "station", "c0": 112, "c1": 142, "r0": 18, "r1": 26, "shell": true, "build": "hall"},   # Skład (antresola, niecka oleju; budynek 3D: szkielet z cegłą)
 	{"set": "tunnel", "c0": 0, "c1": 30, "r0": 30, "r1": 40, "shell": true, "skin": true},       # zachodnia sala podziemi (gniazda) ze ścianą do kopania

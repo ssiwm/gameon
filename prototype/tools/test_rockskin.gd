@@ -10,7 +10,8 @@ extends SceneTree
 ##     samych danych mapy i od nowa po zmianie siatki,
 ## (4) mapa pasa (`area_map`): środek hali — pełna głębokość i relief; przy stropie powierzchnia w grubości bryły kafla; poza końcem pasa skała
 ##     schodzi łagodnie i chowa się za płyty sąsiedniej ściany, a na styku dwóch obszarów za skałę sąsiada; przy ramie wnęki leży za jej licem;
-##     pod napisem relief jest płytki, żeby litery nie rozjeżdżały się w perspektywie,
+##     pod napisem relief jest płytki, żeby litery nie rozjeżdżały się w perspektywie; w szybie pod gołym niebem skała kończy się na linii
+##     gruntu, a dno lasu za nią leży równo z tą linią (inaczej nad ziemią wystawał murek, a za nim uskok ściółki),
 ## (5) wnęka: żaden trójkąt nie wchodzi w otwór, a brzeg skały chowa się pod ramą (ościeże, nadproże); bryły wnęki poza otworem (pokój za
 ##     oknem jest szerszy od okna) leżą za skałą,
 ## (6) grafiti: na skale zostają same napisy, każdy jako rzut z teksturą nie szerszą niż DECAL_PX (atlas dekali silnika); płaskich dekali
@@ -33,6 +34,7 @@ const LOD_FAR := 27.0                      ## m: od kamery do najdalszego moduł
 const LOD_WIDTH := 640.0                   ## px: najwęższy obraz 3D (okno 1280 × 720 przy skali renderowania 50%)
 var _frames := 0
 var _fail := 0
+var _open := 0                             ## kolumny szybów pod gołym niebem na wszystkich mapach
 var _turned := 0                           ## napisy na skale odbite lustrzanie (strzałki w lewo) na wszystkich mapach
 
 func _check(ok: bool, msg: String) -> void:
@@ -56,6 +58,7 @@ func _process(_dt: float) -> bool:
 		_check_paint()
 		for id: String in maps:
 			_check_map(id, maps[id])
+		_check(_open > 0, "na żadnej mapie nie ma szybu pod gołym niebem — test linii gruntu nic nie sprawdza")
 		_check(_turned > 0, "na żadnej mapie nie ma odbitego napisu na skale — test odbicia nic nie sprawdza")
 	Level3D.set_skin({})
 	Level3D.set_niches({}, [])
@@ -383,7 +386,8 @@ func _check_ground(id: String, rows: Array, areas: Array, skin: Dictionary) -> v
 			for i in 13:                                       # punkty trójkąta co ok. 0,3 m na stromej skarpie szybu
 				for j in 13 - i:
 					var w := p + (q - p) * (float(i) / 12.0) + (s - p) * (float(j) / 12.0)
-					if w.z > FLOOR_BACK and skin.has(Vector2i(floori(w.x / T), floori(-w.y / T))):
+					# za szybem pod gołym niebem dno leży 3 cm pod linią gruntu, na której kończy się skała — to nie jest szczelina
+					if w.z > FLOOR_BACK and skin.has(Vector2i(floori(w.x / T), floori(-(w.y + 0.04) / T))):
 						bad += 1
 						what = str(w.snapped(Vector3.ONE * 0.01))
 	_check(bad == 0, "%s: dno lasu wchodzi w skałę z modeli (%d punktów, np. %s)" % [id, bad, what])
@@ -503,6 +507,20 @@ func _check_area(id: String, rows: Array, areas: Array, j: int, crates: Dictiona
 			for q in cut:
 				if Rockskin3D._dist(at, q) < 0.05 and kind == 0 and (p.r > PLATE_FACE - 0.1 or p.r < PLATE_BACK or p.g > 0.35):
 					_count(bad, "przy ramie wnęki skała przed licem ramy albo za jej tyłem", what)
+	var floor_tops := Level3D._skin_tops(rows)
+	for c: int in a["tops"]:                               # górny brzeg skały w każdej kolumnie (kanał A)
+		var top := int(a["tops"][c])
+		var k := Vector2i(c, top - 1)
+		var sky := not Level3D.is_solid_ch(Level3D._ch(rows, c, top - 1)) and not Level3D.back_wall_at(rows, c, top - 1) and not crates.has(k) \
+			and not rock.has(k) and not Level3D.niche_cells.has(k) and not Rockskin3D.in_zone(c, top - 1)
+		var lim := img.get_pixel((c - c0) * res, 0).a
+		var line := float(r0 - top) * T
+		if sky:
+			_open += 1
+			_check(absf(lim - line) < 0.02, "%s: szyb pod niebem, kolumna %d: skała kończy się %.2f m od linii gruntu" % [id, c, lim - line])
+			_check(float(floor_tops[c]) <= -float(top) * T, "%s: szyb pod niebem, kolumna %d: dno lasu %.2f m nad linią gruntu" % [id, c, float(floor_tops[c]) + float(top) * T])
+		else:
+			_check(lim >= line - 0.02, "%s: kolumna %d: skała ucięta %.2f m pod stropem" % [id, c, line - lim])
 	for k: String in bad:
 		_check(false, "%s: %s — %d tekseli, np. %s" % [id, k, bad[k][0], bad[k][1]])
 	_check(full > 0, "%s: pas %d–%d nigdzie nie ma pełnego reliefu" % [id, a["c0"], a["c1"]])

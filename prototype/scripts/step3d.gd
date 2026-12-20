@@ -257,6 +257,10 @@ static func _mat(key: String) -> Material:
 				cm.emission_enabled = true
 				cm.emission = Color(0.80, 0.68, 0.50)
 				cm.emission_energy_multiplier = 0.065 if key == "bough_wear" else 0.035
+				if key == "porch_edge" and cm.albedo_texture != null:     # świecą włókna deski, a nie równa plama: w ciemności belka wyglądała jak listwa LED
+					cm.emission_texture = cm.albedo_texture
+					cm.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+					cm.emission_energy_multiplier = 0.10
 				if key == "bough_wear" and cm.albedo_texture != null:
 					cm.albedo_color = Color(0.80, 0.66, 0.48)   # wytarte butami, przybrudzone (świeży jasny przekrój czytał się jak naklejka)
 					cm.emission_texture = cm.albedo_texture    # poza snopem dalej widać włókna w odsłoniętym drewnie
@@ -535,6 +539,38 @@ static func _tube(st: SurfaceTool, pts: Array, r0: float, r1: float, what: Strin
 		var f1 := float(i + 1) / float(pts.size() - 1)
 		_cone(st, pts[i], pts[i + 1], lerpf(r0, r1, f0), lerpf(r0, r1, f1), what, seg, 0.0)
 
+## Gięta rura o stałym promieniu `r` wzdłuż gęstej krzywej `pts`: kolejne okręgi są wspólne dla sąsiednich odcinków i leżą w dwusiecznej zakrętu,
+## więc kolano jest jedną gładką powierzchnią (`_tube` stawia osobne walce, które na zewnątrz zakrętu rozchodzą się w pierścienie). Końce wchodzą
+## `lap` metrów w proste rury `a_dir` przed początkiem i `b_dir` za końcem.
+static func _bend(st: SurfaceTool, pts: Array, a_dir: Vector3, b_dir: Vector3, r: float, what: String, seg := 16, lap := 0.03) -> void:
+	var p: Array = [(pts[0] as Vector3) - a_dir * lap]
+	p.append_array(pts)
+	p.append((pts[pts.size() - 1] as Vector3) + b_dir * lap)
+	var rings: Array = []
+	var side := a_dir.cross(Vector3.UP if absf(a_dir.y) < 0.9 else Vector3.BACK).normalized()
+	var prev := a_dir
+	var bb := AABB(p[0], Vector3.ZERO)
+	for i in p.size():
+		var d0: Vector3 = a_dir if i <= 1 else ((p[i] as Vector3) - (p[i - 1] as Vector3)).normalized()
+		var d1: Vector3 = b_dir if i >= p.size() - 2 else ((p[i + 1] as Vector3) - (p[i] as Vector3)).normalized()
+		var t := (d0 + d1).normalized()
+		side = (Quaternion(prev, t) * side).normalized()          # układ okręgu przeniesiony wzdłuż krzywej, bez skręcania rury
+		prev = t
+		var up := t.cross(side).normalized()
+		var ring: Array = []
+		for k in seg + 1:
+			var a := TAU * float(k) / float(seg)
+			var n := side * cos(a) + up * sin(a)
+			ring.append([(p[i] as Vector3) + n * r, n])
+			bb = bb.expand((p[i] as Vector3) + n * r)
+		rings.append(ring)
+	for i in rings.size() - 1:
+		for k in seg:
+			var q: Array = [rings[i][k], rings[i][k + 1], rings[i + 1][k + 1], rings[i + 1][k]]
+			_tri(st, [q[0][0], q[1][0], q[2][0]], [q[0][1], q[1][1], q[2][1]], q[0][1])
+			_tri(st, [q[0][0], q[2][0], q[3][0]], [q[0][1], q[2][1], q[3][1]], q[0][1])
+	_part(bb, what)
+
 ## Blok granitu: prostopadłościan a–b z zaokrąglonymi krawędziami i narożnikami (promień `rb`), obrócony `basis` wokół środka, z nierównością
 ## wzdłuż normalnej (`bump` — część promienia). `flat_top`: wierzch zostaje płaski i nie wychodzi ponad b.y (po nim się chodzi).
 static func _rbox(st: SurfaceTool, a: Vector3, b: Vector3, rb: float, what: String, basis := Basis.IDENTITY, bump := 0.0, flat_top := false, seed := 0.0) -> void:
@@ -594,6 +630,7 @@ static func _rbox(st: SurfaceTool, a: Vector3, b: Vector3, rb: float, what: Stri
 ## czytały się jak plastelina, a rzędy bloków masy ostańca — jak worki z piaskiem. `--procrocks`: bryły z kodu (porównanie A/B).
 const ROCK_SCANS := ["step_rock_a", "step_rock_b", "step_rock_c"]
 static var _models: Dictionary = {}
+static var _scan_near: Array = []                          ## [numer skanu, środek] głazów postawionych na tej mapie (`_scan_pick`)
 
 const SCAN_BACK := 0.15                                    # płyta tła z kodu w tylnych 15% głębi pudła, głazy przed nią
 ## Masa ostańca (rzędy pudeł za pasem gry): głazy muszą się stykać i nachodzić — bez prześwitów (uwaga z gry 2026-11-22).
@@ -609,7 +646,7 @@ static func _rock_scan(sts: Dictionary, a: Vector3, b: Vector3, rng: RandomNumbe
 	var size := (b - a).abs()
 	_part(AABB(lo, size), what)
 	if not what in SCAN_FILL:
-		_place_scan("step_scree" if scree else String(ROCK_SCANS[rng.randi() % ROCK_SCANS.size()]), lo, size, rng, false)
+		_place_scan("step_scree" if scree else _scan_pick(rng, lo + size * 0.5, size.x), lo, size, rng, false)
 		return true
 	# masa leży cała za pasem gry: w x i y głazy wychodzą poza pudło (nachodzą na sąsiednie pudła i rzędy), w z zostają w pudle
 	var n := clampi(ceili(size.x / maxf(size.y * 0.85, 0.45)), 1, 8)    # głazy o proporcjach skanu, nie rozciągnięte
@@ -627,7 +664,7 @@ static func _rock_scan(sts: Dictionary, a: Vector3, b: Vector3, rng: RandomNumbe
 		var cx := lo.x + w * (float(i) + 0.5) + rng.randf_range(-0.08, 0.08) * w
 		var y0 := lo.y - size.y * rng.randf_range(0.08, 0.2)
 		var sz := (zf - zb) * rng.randf_range(0.75, 1.0)
-		_place_scan(String(ROCK_SCANS[rng.randi() % ROCK_SCANS.size()]), Vector3(cx - sx * 0.5, y0, zf - sz), Vector3(sx, sy, sz), rng, true)
+		_place_scan(_scan_pick(rng, Vector3(cx, y0 + sy * 0.5, zf), sx), Vector3(cx - sx * 0.5, y0, zf - sz), Vector3(sx, sy, sz), rng, true)
 	# rząd głębszy na spoinach (także na brzegach pudła) zatyka prześwity; lico tuż za licem rzędu przedniego — głęboko schowany leżał
 	# w długim cieniu przednich głazów i czytał się jak dziura
 	for i in n + 1:
@@ -636,8 +673,26 @@ static func _rock_scan(sts: Dictionary, a: Vector3, b: Vector3, rng: RandomNumbe
 		var cx := lo.x + w * float(i)
 		var y0 := lo.y + size.y * 0.5 - sy * 0.5 + rng.randf_range(-0.08, 0.08) * size.y
 		var sz := (zf - zb) * 0.88
-		_place_scan(String(ROCK_SCANS[rng.randi() % ROCK_SCANS.size()]), Vector3(cx - sx * 0.5, y0, zb), Vector3(sx, sy, sz), rng, true)
+		_place_scan(_scan_pick(rng, Vector3(cx, y0 + sy * 0.5, zb + sz), sx), Vector3(cx - sx * 0.5, y0, zb), Vector3(sx, sy, sz), rng, true)
 	return true
+
+## Skan głazu w punkcie `at` (szerokość `w`): losowy, ale nie ten sam co najbliżsi sąsiedzi z tej samej mapy. Samo losowanie stawiało w ścianie
+## głazów 1.1 trzy jednakowe obok siebie. Ciąg `rng` bez zmian — układ pudeł zostaje.
+static func _scan_pick(rng: RandomNumberGenerator, at: Vector3, w: float) -> String:
+	var i := rng.randi() % ROCK_SCANS.size()
+	var cost := PackedFloat32Array()
+	cost.resize(ROCK_SCANS.size())
+	for e: Array in _scan_near:
+		var dist := (e[1] as Vector3).distance_to(at) / maxf(w, 0.5)
+		if dist < 2.5:
+			cost[int(e[0])] += 1.0 / maxf(dist, 0.2)
+	var first := i
+	for k in range(1, ROCK_SCANS.size()):
+		var j := (first + k) % ROCK_SCANS.size()
+		if cost[j] < cost[i] - 0.001:
+			i = j
+	_scan_near.append([i, at])
+	return String(ROCK_SCANS[i])
 
 ## Skan `key` dopasowany do pudła lo–size; `fill`: wypełnia pudło dokładnie w x i y (masa ostańca), bez tego mieści się w nim (x do +25%).
 static func _place_scan(key: String, lo: Vector3, size: Vector3, rng: RandomNumberGenerator, fill: bool) -> void:
@@ -657,6 +712,8 @@ static func _place_scan(key: String, lo: Vector3, size: Vector3, rng: RandomNumb
 	else:
 		k = Vector3(minf(k.x * 1.25, kf * 1.6) * flip, minf(k.y, kf * 1.4), minf(k.z, kf))
 	var yaw := Basis(Vector3.UP, rng.randf_range(-0.08, 0.08))
+	if fill:                                                   # masa głazów: każdy inaczej przechylony w płaszczyźnie kadru (z bez zmian, więc zostaje w pudle)
+		yaw = Basis(Vector3.BACK, 0.45 * sin(lo.x * 12.9 + lo.y * 7.3)) * yaw
 	var basis := yaw * Basis().scaled(k)
 	var ctr := lo + size * 0.5
 	var origin := ctr - basis * (bb.position + bb.size * 0.5)
@@ -714,9 +771,9 @@ static func _bank(sts: Dictionary, models: Dictionary, rows: Array, d: Dictionar
 	var yg := floor_y(rows, int((int(d["c0"]) + int(d["c1"])) / 2), int(d["r"]), false)
 	var h := top - yg
 	var z_face := -0.95
-	var poly := PackedVector2Array([Vector2(x0 - 3.0, yg - 0.4), Vector2(x1 + 3.0, yg - 0.4), Vector2(x1 + 3.0, yg + 0.05), Vector2(x1 + 1.6, yg + h * 0.45),
-		Vector2(x1 + 0.5, top - 0.4), Vector2(x1 - 0.3, top - 0.04), Vector2(x0 + 0.3, top - 0.04), Vector2(x0 - 0.5, top - 0.3),
-		Vector2(x0 - 1.5, yg + h * 0.5), Vector2(x0 - 3.0, yg + 0.05)])
+	var poly := PackedVector2Array([Vector2(x0 - 3.0, yg - 0.4), Vector2(x1 + 3.0, yg - 0.4)])
+	poly.append_array(_slope_line([Vector2(x1 + 3.0, yg + 0.05), Vector2(x1 + 1.6, yg + h * 0.45), Vector2(x1 + 0.5, top - 0.4), Vector2(x1 - 0.3, top - 0.04)], int(d["c0"]) + 1))
+	poly.append_array(_slope_line([Vector2(x0 + 0.3, top - 0.04), Vector2(x0 - 0.5, top - 0.3), Vector2(x0 - 1.5, yg + h * 0.5), Vector2(x0 - 3.0, yg + 0.05)], int(d["c0"])))
 	# lico skarpy: gęsta siatka wg obrysu z rzeźbą (garby, warstwy ziemi, rynny po spływie) przed bryłą z kodu (uwaga z gry 2026-11-22:
 	# płaska bryła czytała się jak nasyp z kartonu; płaty skanu korzeni dawały ciemne odłamki u podstawy)
 	_earth_face(_st(sts, "soil"), poly, z_face, int(d["c0"]))
@@ -750,9 +807,45 @@ static func _bank(sts: Dictionary, models: Dictionary, rows: Array, d: Dictionar
 	_pine(models, Vector3((x0 + x1) * 0.5 + 0.8, top, -3.6), 15.0, int(d["c0"]) * 7 + 1)
 	_pine(models, Vector3(x0 - 0.3, yg + h * 0.62, -4.8), 13.0, int(d["c0"]) * 7 + 2)
 
+## Zbocze skarpy w obrysie (x–y): krzywa przez punkty `pts` co ok. 0,15 m, z nierównością do SLOPE_WOB m, która znika na końcach (styk z darnią
+## i gruntem). Do 1.7.917 zbocze łączyło cztery punkty prostymi i na tle lasu było widać wielokąt.
+const SLOPE_WOB := 0.09
+static func _slope_line(pts: Array, seed: int) -> PackedVector2Array:
+	var nz := FastNoiseLite.new()
+	nz.seed = 700 + seed
+	nz.frequency = 0.9
+	nz.fractal_octaves = 3
+	var p3: Array = pts.map(func(p: Vector2) -> Vector3: return Vector3(p.x, p.y, 0.0))
+	var line := _crom(p3, 10)
+	var out := PackedVector2Array()
+	for i in line.size():
+		var p: Vector3 = line[i]
+		var f := float(i) / float(line.size() - 1)
+		out.append(Vector2(p.x, p.y + SLOPE_WOB * 2.0 * nz.get_noise_2d(p.x, p.y) * sin(f * PI)))
+	return out
+
+## Pionowa siatka `grid` ([wiersz od góry][kolumna] → Vector3) z gładkimi normalnymi w stronę +z: nawis skarpy.
+static func _sheet(st: SurfaceTool, grid: Array) -> void:
+	var nj := grid.size()
+	var ni := (grid[0] as Array).size()
+	var nrm: Array = []
+	for j in nj:
+		var row: Array = []
+		for i in ni:
+			var along: Vector3 = (grid[j][mini(i + 1, ni - 1)] as Vector3) - (grid[j][maxi(i - 1, 0)] as Vector3)
+			var down: Vector3 = (grid[mini(j + 1, nj - 1)][i] as Vector3) - (grid[maxi(j - 1, 0)][i] as Vector3)
+			var n := down.cross(along)
+			row.append((n if n.z > 0.0 else -n).normalized() if n.length() > 1e-6 else Vector3.BACK)
+		nrm.append(row)
+	for j in nj - 1:
+		for i in ni - 1:
+			_tri(st, [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1]], [nrm[j][i], nrm[j][i + 1], nrm[j + 1][i + 1]], Vector3.BACK)
+			_tri(st, [grid[j][i], grid[j + 1][i + 1], grid[j + 1][i]], [nrm[j][i], nrm[j + 1][i + 1], nrm[j + 1][i]], Vector3.BACK)
+
 ## Nawis skarpy nad ścieżką: ciągła darń (wierzch na pokładzie, poszarpany przód do z ≈ 0,7) i pod nią ziemia przerośnięta korzeniami,
 ## cofnięta i o zmiennej grubości, z garbami na licu. Profil co LIP_DX z szumu — rząd skrzynek czytał się jak klocki (uwaga z gry 2026-11-22).
-const LIP_DX := 0.12
+## Lico darni i ziemi jest jedną siatką z gładkimi normalnymi (`_sheet`): płaskie cieniowanie co LIP_DX rysowało na darni szachownicę.
+const LIP_DX := 0.08
 static func _bank_lip(sts: Dictionary, x0: float, x1: float, top: float, z_face: float, seed: int) -> void:
 	var nz := FastNoiseLite.new()
 	nz.seed = seed
@@ -770,12 +863,8 @@ static func _bank_lip(sts: Dictionary, x0: float, x1: float, top: float, z_face:
 		var zs := zf - 0.15 - 0.13 * (nz.get_noise_2d(x, 30.0) + 1.0)
 		var th := 0.28 + 0.14 * (nz.get_noise_2d(x * 0.7, 60.0) + 1.0)
 		prof.append([x, zf, zs, yt - th])
-	var nrm_of := func(a: Vector3, b: Vector3, c: Vector3, out: Vector3) -> Vector3:
-		var nn := (b - a).cross(c - a)
-		if nn.length() < 1e-6:
-			return out
-		nn = nn.normalized()
-		return -nn if nn.dot(out) < 0.0 else nn
+	var front: Array = [[], [], []]                          # lico darni: wierzch, środek (lekko wypukły), spód
+	var face: Array = [[], [], []]                           # lico ziemi: pod darnią, garb w połowie, spód
 	for i in n:
 		var p: Array = prof[i]
 		var q: Array = prof[i + 1]
@@ -783,23 +872,20 @@ static func _bank_lip(sts: Dictionary, x0: float, x1: float, top: float, z_face:
 		var xb: float = q[0]
 		# darń: wierzch, przód, spód przed licem ziemi
 		_quad(turf, Vector3(xa, top, zb), Vector3(xb, top, zb), Vector3(xb, top, q[1]), Vector3(xa, top, p[1]), Vector3.UP)
-		var fa := Vector3(xa, top, p[1])
-		var fb := Vector3(xb, top, q[1])
-		var fn: Vector3 = nrm_of.call(fa, fb, Vector3(xb, yt, q[1]), Vector3.BACK)
-		_quad(turf, fa, fb, Vector3(xb, yt, q[1] - 0.03), Vector3(xa, yt, p[1] - 0.03), fn)
 		_quad(turf, Vector3(xa, yt, p[1] - 0.03), Vector3(xb, yt, q[1] - 0.03), Vector3(xb, yt, q[2]), Vector3(xa, yt, p[2]), Vector3.DOWN)
-		# ziemia pod darnią: lico z garbami w dwóch rzędach, spód do skarpy
-		var ya: float = p[3]
-		var yb: float = q[3]
-		var ma := Vector3(xa, (yt + ya) * 0.5, float(p[2]) + 0.06 * nz.get_noise_2d(xa * 2.0, 90.0))
-		var mb := Vector3(xb, (yt + yb) * 0.5, float(q[2]) + 0.06 * nz.get_noise_2d(xb * 2.0, 90.0))
-		var ta := Vector3(xa, yt, p[2])
-		var tb := Vector3(xb, yt, q[2])
-		var ba := Vector3(xa, ya, float(p[2]) - 0.08)
-		var bb := Vector3(xb, yb, float(q[2]) - 0.08)
-		_quad(soil, ta, tb, mb, ma, nrm_of.call(ta, tb, mb, Vector3.BACK))
-		_quad(soil, ma, mb, bb, ba, nrm_of.call(ma, mb, bb, Vector3.BACK))
-		_quad(soil, ba, bb, Vector3(xb, yb, zb), Vector3(xa, ya, zb), Vector3.DOWN)
+		# ziemia pod darnią: spód do skarpy (lico z garbami niżej, jedną siatką)
+		_quad(soil, Vector3(xa, p[3], float(p[2]) - 0.08), Vector3(xb, q[3], float(q[2]) - 0.08), Vector3(xb, q[3], zb), Vector3(xa, p[3], zb), Vector3.DOWN)
+	for p: Array in prof:
+		var x: float = p[0]
+		var y: float = p[3]
+		(front[0] as Array).append(Vector3(x, top, p[1]))
+		(front[1] as Array).append(Vector3(x, (top + yt) * 0.5, float(p[1]) + 0.012))
+		(front[2] as Array).append(Vector3(x, yt, float(p[1]) - 0.03))
+		(face[0] as Array).append(Vector3(x, yt, p[2]))
+		(face[1] as Array).append(Vector3(x, (yt + y) * 0.5, float(p[2]) + 0.06 * nz.get_noise_2d(x * 2.0, 90.0)))
+		(face[2] as Array).append(Vector3(x, y, float(p[2]) - 0.08))
+	_sheet(turf, front)
+	_sheet(soil, face)
 	for e in [[prof[0], -1.0], [prof[n], 1.0]]:              # boki nawisu
 		var p: Array = e[0]
 		var sx := Vector3(float(e[1]), 0.0, 0.0)
@@ -1247,10 +1333,10 @@ static func _heat(sts: Dictionary, rows: Array, ds: Array) -> void:
 			var xk: float = e[0]
 			var s: float = e[1]
 			var bend := _crom([Vector3(xk, yc, 0.0), Vector3(xk + s * 0.3, yc, -0.12), Vector3(xk + s * 0.48, yc, -0.5)], 6)
-			_tube(_st(sts, "jacket"), bend, HEAT_R, HEAT_R, "heat elbow", 16)
+			_bend(_st(sts, "jacket"), bend, Vector3(s, 0.0, 0.0), Vector3(0.0, 0.0, -1.0), HEAT_R, "heat elbow")
 			_pipe_run(sts, Vector3(xk + s * 0.48, yc, -0.5), Vector3(xk + s * 0.48, yc, zb + 0.5), [])
 			var drop := _crom([Vector3(xk + s * 0.48, yc, zb + 0.5), Vector3(xk + s * 0.48, yc - 0.12, zb + 0.12), Vector3(xk + s * 0.48, yc - 0.5, zb)], 6)
-			_tube(_st(sts, "jacket"), drop, HEAT_R, HEAT_R, "heat elbow", 16)
+			_bend(_st(sts, "jacket"), drop, Vector3(0.0, 0.0, -1.0), Vector3(0.0, -1.0, 0.0), HEAT_R, "heat elbow")
 			_pipe_run(sts, Vector3(xk + s * 0.48, yc - 0.5, zb), Vector3(xk + s * 0.48, yg + HEAT_MAIN_Y, zb), [])
 		var n := maxi(2, int(ceil((x1 - x0 - 1.4) / HEAT_SPAN)) + 1)   # wsporniki Γ
 		for i in n:
@@ -1981,6 +2067,7 @@ static func build(parent: Node3D, rows: Array, steps: Array) -> Node3D:
 		return root
 	var sts := {}
 	var models := {}
+	_scan_near.clear()
 	_models = models                                        # głazy ze skanów (`_rock_scan`) trafiają do tych samych instancji co sosny
 	var sc := cells(rows, steps)
 	for e in steps:

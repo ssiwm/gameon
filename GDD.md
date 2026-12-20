@@ -408,7 +408,7 @@ pochylić się. Rozmiar modeli bez zmian. Tylko obraz: zasięg i linia ciosu bez
 ### 8.3 Ciemność
 - Widoczność bazowa: 6 m. Latarka: 8 m. Flara: 12 m.
 - Światło przyciąga wzrok Trzosków i Stalkera.
-- **Trzcina kryje kucającego** (od 1.7.306): przy brzegach wody i błota (kafel brzegu i pierwszy kafel cieczy) kucający jest widoczny z 0,3 zasięgu wzroku wroga zamiast 0,6 (przy oleju trzciny nie ma od 1.7.473). Stojącego nie kryje; słuchu (hałas, Ślepiec) ani budzenia z bliska nie zmienia. Stalker, który zauważa z bliska i idzie na hałas, działa bez zmian.
+- **Trzcina kryje kucającego** (od 1.7.306): przy brzegach wody i błota (kafel brzegu i pierwszy kafel cieczy) kucający jest widoczny z 0,3 zasięgu wzroku wroga zamiast 0,6 (przy oleju trzciny nie ma od 1.7.473, a pod dachem i pod ziemią od 1.7.918). Stojącego nie kryje; słuchu (hałas, Ślepiec) ani budzenia z bliska nie zmienia. Stalker, który zauważa z bliska i idzie na hałas, działa bez zmian.
 - Tilesety mają „dark zones” — pokoje, gdzie bez światła nie widzisz podłogowych pułapek.
 - CRT/scanline filter opcjonalny; głębia tła sterowana warstwami parallax.
 - **Pogoda nie rozjaśnia nocy (od 1.7.574, `WEATHER_PLAN.md` W5–W7):** deszcz, mgła i mokra ziemia nie świecą same — krople widać w snopie latarki, przy lampach i flarach, mgłę w ich halo, kałuże w ich odbiciu. W błysku burzy rozświetla się niebo i korony, a pas lasu za płaszczyzną gry zostaje ciemny, więc sylwetki wrogów nie odcinają się na jasnym tle (decyzja D1 a).

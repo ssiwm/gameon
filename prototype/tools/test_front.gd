@@ -71,6 +71,7 @@ func _process(_dt: float) -> bool:
 		_check_map(f.get_basename(), consts.get("MAP", []), front, consts.get("FRONT_SKIP", []))
 		_check_shell(f.get_basename(), consts.get("MAP", []), front, consts.get("FRONT_SKIP", []), consts.get("DIG_ZONES", []))
 		_check_sky_edges(f.get_basename(), consts.get("MAP", []))
+		_check_reeds(f.get_basename(), consts.get("MAP", []))
 		_check_dig_entrances(f.get_basename(), consts.get("MAP", []), front, consts.get("FRONT_SKIP", []), consts.get("DIG_ZONES", []))
 	_check(total > 0, "żadna mapa nie ma pierwszego planu (pilot na z1_m2)")
 	_check_skip()
@@ -481,6 +482,17 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 ## FRONT_SKIP: zakres bez pierwszego planu nie dostaje żadnego elementu (z zapasem MARGIN).
 ## Krawędzie mapy w widoku 3D (`Level3D.sky_edges`): nad gruntem sąsiedniej kolumny dwie skrajne kolumny to powietrze (bez słupa ziemi
 ## do nieba), od gruntu w dół bez zmian; poza krawędziami wiersze identyczne.
+## Trzcina rośnie tylko pod gołym niebem (1.7.918): pod dachem i w sztolni nie ma kęp, a więc i kryjówki (`level.gd _build_reed_cells`, ta sama reguła).
+func _check_reeds(map_id: String, rows: Array) -> void:
+	var root := Node3D.new()
+	Level3D.build_liquid_props(root, rows)
+	var roof := {}
+	for p in Level3D.reed_spots:
+		var c := floori(p.x / Level3D.T)
+		# wiersz brzegu: kępa stoi na jego wierzchu albo do pół kafla niżej, na dnie niecki
+		_check(not Level3D._roofed(rows, c, floori(-p.y / Level3D.T + 0.1), roof), "%s: trzcina pod dachem (kolumna %d, y %.2f)" % [map_id, c, p.y])
+	root.free()
+
 func _check_sky_edges(map_id: String, rows: Array) -> void:
 	var out := Level3D.sky_edges(rows)
 	var cols: int = (rows[0] as String).length()
@@ -686,7 +698,7 @@ func _check_ground(root: Node3D, y_floor: float) -> void:
 	var verts := PackedVector3Array()
 	for p: MeshInstance3D in plates:
 		_check(p.layers == LAYER_WORLD and p.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "podłoże: warstwa albo cień")
-		_check(p.material_override == Level3D.make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic"), "podłoże: inny materiał niż bryła gruntu")
+		_check(p.material_override == Level3D.terrain_cut_material(), "podłoże: inny materiał niż bryła gruntu")
 		bb = p.mesh.get_aabb() if bb.size == Vector3.ZERO else bb.merge(p.mesh.get_aabb())
 		verts.append_array(p.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 	_check(bb.end.z >= float(Front3D.GROUND_Z[Front3D.GROUND_Z.size() - 1]) - 0.01 and bb.position.z < Level3D.DEPTH_FRONT, "podłoże: nie sięga od bryły do %.0f m (%.2f..%.2f)" % [Front3D.GROUND_Z[Front3D.GROUND_Z.size() - 1], bb.position.z, bb.end.z])
@@ -1978,7 +1990,9 @@ func _check_back_rock() -> void:
 			_check(rock > 50, "%s: tylko %d kafli tła ze skały pod ziemią" % [m, rock])
 		if m == "z1_m3":
 			_check(Level3D.back_rock(40, 33) and Level3D.back_rock(40, 35), "1.3: szyb spod posterunku 3 kafle pod betonem z cegłą zamiast skały")
-			_check(not Level3D.back_rock(40, 27) and not Level3D.back_rock(40, 31) and not Level3D.back_rock(30, 23), "1.3: szyb w betonie albo wnętrze posterunku ze skałą")
+			_check(not Level3D.back_rock(40, 27) and not Level3D.back_rock(40, 29) and not Level3D.back_rock(30, 23), "1.3: szyb w betonie albo wnętrze posterunku ze skałą")
+			_check(Level3D.back_rock(40, 31), "1.3: szyb między gruntem z ceglanym murem")
+			_check(not Level3D.back_rock(97, 30) and not Level3D.back_rock(154, 30), "1.3: szyb z betonu ze skałą zamiast muru")
 			var mat := Niches3D._building_wall({"kind": "vent", "c0": 36, "c1": 36, "r0": 36, "r1": 36})
 			_check(mat == Level3D.rock_back_material(), "1.3: kratka w skalnym tunelu bez skalnych ościeży (ton ściany tła)")
 	Level3D.set_shells([], [])
@@ -2116,7 +2130,7 @@ func _check_terrain_cut() -> void:
 	_check(rd.contains("diffuse_burley") and rd.contains("up_k") and rd.contains("BACKLIGHT") and rd.substr(rd.find("void fragment()")).contains("NORMAL = "), "trzcina: bez normalnej ku górze, Burleya albo prześwitu — nocą czarna")
 	# skała, strefy kopania i ciecze z plamami: Burley jak StandardMaterial3D świata obok (Lambertem pod kątem do światła o 12–20% ciemniejsze)
 	var lv: Dictionary = (Level3D as Script).get_script_constant_map()
-	for nm: String in ["ROCK_SHADER", "WET_SHADER", "LIQUID_TOP", "LIQUID_FRONT", "LIQUID_DRIP", "POOL_BANK_SHADER", "STREAM_SHADER", "PUDDLE_SHADER", "SPLAT_SHADER", "OIL_STAIN_SHADER"]:
+	for nm: String in ["ROCK_SHADER", "WET_SHADER", "LIQUID_TOP", "LIQUID_FRONT", "LIQUID_DRIP", "POOL_BANK_SHADER", "STREAM_SHADER", "SPLAT_SHADER", "OIL_STAIN_SHADER"]:
 		_check(_render_mode(str(lv[nm])).contains("diffuse_burley"), "Burley: %s liczy rozproszenie Lambertem — ciemniejszy od świata obok" % nm)
 	var dg: Dictionary = (load("res://scripts/dig_ground.gd") as Script).get_script_constant_map()
 	_check(_render_mode(str(dg["SHADER"])).contains("diffuse_burley"), "Burley: dig_ground SHADER liczy rozproszenie Lambertem — szew na brzegu strefy")

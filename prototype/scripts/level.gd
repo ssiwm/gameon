@@ -910,11 +910,13 @@ const HD_CHUNK := 16                    ## kafli na bok fragmentu (16×16 kafli 
 
 ## Trzcina przy cieczach jako kryjówka (od 1.7.306): komórki [kolumna, wiersz kafla pod stopami], w których rośnie trzcina brzegowa — kafel brzegu
 ## i pierwszy kafel cieczy przy każdym brzegu ciągu wody albo błota, który graniczy z bryłą (przy oleju trzcina nie rośnie, od 1.7.473). To te same
-## miejsca, w których widok stawia kępy (`Level3D.build_liquid_props`). Kucającego w nich wrogowie widzą z mniejszej odległości (`enemy.gd` REED_SIGHT); rozstrzyga serwer.
+## miejsca, w których widok stawia kępy (`Level3D.build_liquid_props`), więc tylko pod gołym niebem (od 1.7.918; pod dachem i pod ziemią trzciny nie ma).
+## Kucającego w nich wrogowie widzą z mniejszej odległości (`enemy.gd` REED_SIGHT); rozstrzyga serwer.
 var _reed_cells := {}
 
 func _build_reed_cells() -> void:
 	_reed_cells.clear()
+	var roof := {}
 	var cols: int = (_map[0] as String).length()
 	for r in _map.size():
 		var c := 0
@@ -926,12 +928,12 @@ func _build_reed_cells() -> void:
 			var c1 := c
 			while c1 < cols and _ch(c1, r) == ch and not _is_solid(c1, r - 1):
 				c1 += 1
-			if _is_solid(c - 1, r):
-				_reed_cells[Vector2i(c - 1, r)] = true
-				_reed_cells[Vector2i(c, r)] = true
-			if _is_solid(c1, r):
-				_reed_cells[Vector2i(c1, r)] = true
-				_reed_cells[Vector2i(c1 - 1, r)] = true
+			for pair: Array in [[c - 1, c], [c1, c1 - 1]]:             # [kafel brzegu, pierwszy kafel cieczy]
+				if not _is_solid(int(pair[0]), r):
+					continue
+				for k: int in pair:
+					if not Level3D._roofed(_map, k, r, roof):
+						_reed_cells[Vector2i(k, r)] = true
 			c = c1
 
 ## Czy stopy w `pos` stoją w trzcinie brzegowej (kafel pod stopami jak w `surface_at`).
