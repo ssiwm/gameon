@@ -15,6 +15,8 @@ extends SceneTree
 ## (6) ślady na przekroju (pęknięcia, zacieki) nie wiszą na odłupanej krawędzi,
 ## (7) przy kaflach, które zmieniają się w czasie gry (zawał, strefa kopania), nie ma pasów: skała z modeli powstaje raz, we wspólnej części
 ##     świata (`view3d.gd`, krok `rock`), a za cofniętym pasem widać by było szparę nad zasypanym kaflem.
+## (8) peron przy torze drezyny (1.2): pas podłogi także na kaflach koryta, skruszona krawędź na jego brzegu, a tam, gdzie stają postacie,
+##     stopa nie wisi wyżej niż 4 cm nad betonem.
 ## godot --headless --path prototype -s tools/test_rockring.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -48,10 +50,12 @@ func _process(_dt: float) -> bool:
 	_check(Rockring3D.on(), "brak plików pasów w " + Rockring3D.DIR)
 	if _fail == 0:
 		for m: String in Rockring3D.STRIPS:
-			for strip: String in Rockring3D.STRIPS[m]:
-				_check_files(strip, m == "C")
+			if m != "T":                                       # peron przy torze: te same pliki co podłoga z betonu
+				for strip: String in Rockring3D.STRIPS[m]:
+					_check_files(strip, m == "C")
 		for id: String in maps:
 			_check_map(id, maps[id])
+		_check_platform(maps["z1_m2"])
 	Level3D.set_skin({})
 	Level3D.set_niches({}, [])
 	Level3D.set_shells([], [])
@@ -118,6 +122,36 @@ func _check_files(strip: String, concrete: bool) -> void:
 			leaks.append("%s|%s %d cm²" % [Rockring3D.COLS[i], Rockring3D.COLS[(i + 1) % Rockring3D.COLS.size()], miss * 4])
 	_check(leaks.is_empty(), "pas %s: dziury w płaszczyźnie przekroju na szwach modułów: %s" % [strip, ", ".join(leaks)])
 	print("pas %s: %d trójkątów w %d modułach" % [strip, tris, Rockring3D.COLS.size()])
+
+## (8) ta sama mapa z korytem toru, jak w grze (`view3d.gd` liczy je z położenia drezyny).
+func _check_platform(consts: Dictionary) -> void:
+	var trench := {"row": 51, "c0": 14, "c1": 277}
+	Level3D.rail_trench = trench
+	_check_map("z1_m2 z torem", consts)
+	Level3D.rail_trench = trench                                   # `_check_marks` buduje mapę bez koryta
+	var cells := {}
+	for g: Dictionary in Rockring3D.segments(consts["MAP"], consts["FRONT"]):
+		for e: Vector3i in g["edges"]:
+			var k := Rockring3D.solid_of(e)
+			_check((g["mat"] == "T") == Level3D.in_trench(k.x, k.y), "peron: kafel %s w pasie %s" % [k, g["mat"]])
+			if g["mat"] == "T":
+				cells[k] = true
+				_check(int(g["side"]) == Rockring3D.Side.FLOOR, "peron: pas %d na kaflu %s" % [g["side"], k])
+	_check(cells.size() == 264, "peron: pas na %d kaflach z 264" % cells.size())
+	Level3D.rail_trench = {}
+	var deep := 0.0
+	for col: String in Rockring3D.COLS:
+		var best := {}                                             # co 13 cm wzdłuż peronu najwyższy punkt pod stopą na linii gry (z = 0)
+		var part := Rockring3D.parts("cfloor_" + col)
+		for v: PackedVector3Array in [(part["skin"] as Mesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX], part["v"]]:
+			for p in v:
+				if absf(p.z + Rockring3D.TRACK_DZ) < 0.06:
+					var b := floori(p.x / 0.13)
+					best[b] = maxf(best.get(b, -INF), p.y * Rockring3D.WALK)
+		for b: int in best:                                         # stopa ma 26 cm: wisi na wyższym z dwóch sąsiednich pól
+			deep = minf(deep, maxf(best[b], best.get(b + 1, best[b])))
+	print("peron: stopa najwyżej %.1f cm nad betonem" % (-deep * 100.0))
+	_check(deep > -0.04, "peron: stopa wisi %.1f cm nad betonem" % (-deep * 100.0))
 
 ## Punkty płaszczyzny przekroju (co 2 cm, ±0,4 m od szwu) bez pokrycia modułem `l` po lewej i `r` po prawej. Mapy pokazują tylko część szwów,
 ## a na szwie okresu (d|a) siatki obu stron różnią się i duży trójkąt potrafił wypaść z obu modułów.

@@ -56,6 +56,7 @@ const Watchtower3D := preload("res://scripts/watchtower3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Rockring3D := preload("res://scripts/rockring3d.gd")
+const Track3D := preload("res://scripts/track3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
@@ -10666,43 +10667,16 @@ func _rail_span() -> Array:
 	_span_map = mid
 	return _span
 
-## Tor pod drezyną: dwie szyny i podkłady od stacji startowej do końca trasy (wyjście poziomu). Budowany raz na geometrię mapy.
+## Tor pod drezyną od stacji startowej do końca trasy (wyjście poziomu), w korycie z `_build_steps`. Budowany raz na geometrię mapy.
 func _build_rails() -> void:
-	var span := _rail_span()
-	if span.is_empty() or _geo.has_node("Rails"):
+	if _rail_span().is_empty() or _geo.has_node("Rails"):
 		return
-	var x0: float = span[0]
-	var x1: float = span[1]
 	var root := Node3D.new()
 	root.name = "Rails"
 	_geo.add_child(root)
-	var base := Level3D.px_to_m(Vector2(x0, float(span[2]))) - Vector3(0.0, Level3D.TRENCH_D, 0.0)      # dno koryta
-	var len_m := (x1 - x0) * PX
-	var steel := Level3D.make_pbr("metal", 0.6, Color(0.3, 0.3, 0.32), 0.45, 1.0, 1.0)
-	for z in RAIL_Z:
-		for part in [[0.045, RAIL_H * 0.75, RAIL_H * 0.625], [0.085, RAIL_H * 0.25, RAIL_H * 0.125]]:      # główka + stopka
-			var rb := BoxMesh.new()
-			rb.size = Vector3(len_m, float(part[1]), float(part[0]))
-			var ri := MeshInstance3D.new()
-			ri.mesh = rb
-			ri.material_override = steel
-			ri.position = base + Vector3(len_m * 0.5, float(part[2]) if part[0] == 0.045 else float(part[2]), float(z))
-			ri.layers = LAYER_WORLD
-			root.add_child(ri)
-	var tie := BoxMesh.new()
-	tie.size = Vector3(0.2, 0.03, absf(RAIL_Z[0] - RAIL_Z[1]) + 0.22)
-	var n := int(len_m / 0.62)
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = tie
-	mm.instance_count = n
-	for i in n:
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, sin(float(i) * 12.9898) * 0.04), base + Vector3(0.3 + float(i) * 0.62, 0.012, (RAIL_Z[0] + RAIL_Z[1]) * 0.5)))
-	var ti := MultiMeshInstance3D.new()
-	ti.multimesh = mm
-	ti.material_override = Level3D.make_pbr("post", 1.2, Color(0.2, 0.15, 0.1), 1.0, 1.0, 1.0, false, "organic")
-	ti.layers = LAYER_WORLD
-	root.add_child(ti)
+	Track3D.build(root, Level3D.rail_trench)
+	for n in root.get_children():
+		(n as MeshInstance3D).layers = LAYER_WORLD
 
 # ---------------------------------------------------------------- przedmioty HD (meble, skrytki, pickupy, generator, drezyna)
 
