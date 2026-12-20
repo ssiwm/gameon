@@ -4,6 +4,9 @@ extends RefCounted
 
 const EYE_UP_M := 2.2                      ## wysokość oka kamery 3D ponad środkiem kadru na misjach [m] (punkt zbiegu nad głowami postaci)
 
+const FOG_ROWS_STEP := 32                  ## wierszy: skok wysokości pasa nad kadrem gry (`fog_rows`)
+const FOG_ROWS_SLACK := 0.6                ## o tyle (część potrzebnej wysokości) pas może być za wysoki, zanim obraz świata się przebuduje
+
 static var _eye_arg := -2.0                ## `--eyeup=M` raz odczytane z wiersza poleceń (-2 = jeszcze nie, -1 = brak)
 
 ## Granice kamery w pionie [limit_top, limit_bottom] dla pasa `cam_lock` [wiersz stropu, wiersz podłogi] i wysokości kadru `view_h`
@@ -17,6 +20,19 @@ static func band(cam_lock: Vector2i, tile: float, view_h: float) -> Vector2i:
 		var t := int(round((top + bot - view_h) * 0.5))
 		return Vector2i(t, t + int(ceil(view_h - 0.001)))
 	return Vector2i(int(floor(top)), int(ceil(bot)))
+
+## Wysokość pasa obrazu świata poza kadrem gry [wiersze], przy którym bryła kamery jest symetryczna (mgła wolumetryczna, view3d.gd
+## `_sync_camera`). `cur` — dzisiejszy pas, `need` — potrzebny (zależy od zoomu i wysokości oka). Każda zmiana przebudowuje obraz świata, więc
+## pas rośnie skokami, a maleje dopiero, gdy jest za wysoki o FOG_ROWS_SLACK: kadr hali Żyły i powolny odjazd kamery pod raportem niczego
+## wtedy nie przebudowują. `hold` — najazd z bliska (oględziny broni, drzwi strzelnicy): pas zostaje, dopóki wystarcza, i nie rośnie.
+static func fog_rows(cur: int, need: float, hold := false) -> int:
+	if hold:
+		return cur if absf(need) <= float(cur) else 0
+	if need <= 0.5:
+		return 0
+	if float(cur) < need or float(cur) > need * (1.0 + FOG_ROWS_SLACK) + 48.0:
+		return ceili(need / float(FOG_ROWS_STEP)) * FOG_ROWS_STEP
+	return cur
 
 ## Wysokość oka kamery 3D nad środkiem kadru dla mapy (`EYE_UP` w danych, level.gd `eye_up`); dev `--eyeup=M` ma pierwszeństwo.
 static func eye_up_for(level: Object) -> float:

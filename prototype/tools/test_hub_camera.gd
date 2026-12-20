@@ -13,6 +13,8 @@ extends SceneTree
 ##     proporcji 16:9, 21:9, 16:10 i szerokości karty (wolny pas 36% i 50% ekranu): blat w środku wolnego pasa i w kadrze w pionie,
 ##     bryła stołu przed kamerą i w kadrze w pionie, gracz przy znaczniku nie zasłania blatu, oko przed płaszczyzną gry na wysokości
 ##     stojącego; tryb pracy stołu konserwacji (SERVICE_WORK_PLAN.md D1): płótno w kadrze, oko stojącego; najazd ≤ 0,45 s i przerywalny, „Reduce effects” — cięcie (StationShot.step). Zbliżenie gry (Settings.CAM_ZOOM) nie zmienia ujęcia — kamera jedzie do stałego kadru.
+## (6) [FOG-STRIP] pas obrazu poza kadrem gry dla mgły wolumetrycznej (`SectionCamera.fog_rows`): nigdy za niski, skokami, bez przebudowy
+##     obrazu w kadrze hali Żyły, przy powolnym odjeździe pod raportem i przy oględzinach broni.
 ## godot --headless --path prototype -s tools/test_hub_camera.gd   → ma wypisać PASS
 const SectionCamera := preload("res://scripts/section_camera.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
@@ -157,7 +159,38 @@ func _run() -> void:
 	hub_lvl.free()
 	m_lvl.free()
 	_station_shots(rows)
+	_fog_strip()
 	_finish()
+
+## (6) Pas nad kadrem: `need` jak w view3d.gd `_sync_camera` dla obrazu 2160 wierszy. Zwraca liczbę przebudów na drodze od zoomu `z0` do `z1`.
+func _fog_need(z: float) -> float:
+	return 2160.0 * 2.0 * SectionCamera.EYE_UP_M / (BASE.y / z * PX)
+
+func _fog_path(start: int, z0: float, z1: float) -> Array:
+	var rows := start
+	var changes := 0
+	var low := false
+	for i in 121:
+		var need := _fog_need(lerpf(z0, z1, i / 120.0))
+		var r := SectionCamera.fog_rows(rows, need)
+		changes += 1 if r != rows else 0
+		rows = r
+		low = low or float(rows) < need or rows % SectionCamera.FOG_ROWS_STEP != 0
+	return [rows, changes, low]
+
+func _fog_strip() -> void:
+	for z: float in _settings_array("CAM_ZOOM"):
+		var base := SectionCamera.fog_rows(0, _fog_need(z))
+		_check(base >= _fog_need(z) and base < _fog_need(z) + 32.0, "[FOG-STRIP] zoom %.1f: pas %d wierszy przy potrzebnych %.0f" % [z, base, _fog_need(z)])
+		var arena := _fog_path(base, z, minf(z, 1.5))             # hala Żyły: kadr całej hali, potem powrót
+		var back := _fog_path(int(arena[0]), minf(z, 1.5), z)
+		_check(int(arena[1]) + int(back[1]) == 0 and not arena[2] and not back[2], "[FOG-STRIP] zoom %.1f: kadr hali Żyły i powrót bez przebudowy obrazu" % z)
+		var res := _fog_path(SectionCamera.fog_rows(base, _fog_need(z * 1.75)), z * 1.75, z * 1.4)      # raport: skok zbliżenia, potem odjazd
+		_check(int(res[1]) == 0 and not res[2], "[FOG-STRIP] zoom %.1f: odjazd kamery pod raportem bez przebudowy obrazu" % z)
+		_check(SectionCamera.fog_rows(int(res[0]), _fog_need(z)) <= int(res[0]), "[FOG-STRIP] zoom %.1f: po raporcie pas nie rośnie" % z)
+	_check(SectionCamera.fog_rows(672, 0.0, true) == 672 and SectionCamera.fog_rows(672, -300.0, true) == 672, "[FOG-STRIP] oględziny broni: pas zostaje")
+	_check(SectionCamera.fog_rows(672, 900.0, true) == 0 and SectionCamera.fog_rows(0, 400.0, true) == 0, "[FOG-STRIP] oględziny: za niski pas znika, a nowy nie powstaje")
+	_check(SectionCamera.fog_rows(672, 0.0) == 0, "[FOG-STRIP] kamera bez przesunięcia obiektywu: bez pasa")
 
 ## (5) Ujęcia stanowisk (R1): bryły w przybliżeniu — stół ±0,7 m wokół punktu celowania, od podłogi do blatu, ±0,35 m w głąb; gracz
 ## ±0,25 m, 1,8 m wzrostu, na płaszczyźnie gry przy znaczniku.
