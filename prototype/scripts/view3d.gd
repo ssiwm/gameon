@@ -60,6 +60,7 @@ const Track3D := preload("res://scripts/track3d.gd")
 const Floor3D := preload("res://scripts/floor3d.gd")
 const Plaster3D := preload("res://scripts/plaster3d.gd")
 const LogStep3D := preload("res://scripts/logstep3d.gd")
+const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
@@ -3286,26 +3287,7 @@ func _build_launch_door(n: Node2D) -> Dictionary:
 	_geo.add_child(root)
 	var foot := Level3D.px_to_m(n.global_position)
 	root.position = Vector3(foot.x, foot.y, 0.0)
-	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color(0.17, 0.16, 0.15)
-	steel.metallic = 0.6
-	steel.roughness = 0.55
-	var leaf := StandardMaterial3D.new()
-	leaf.albedo_color = Color(0.21, 0.22, 0.18)
-	leaf.metallic = 0.4
-	leaf.roughness = 0.7
-	_ld_box(root, Vector3(2.1, 2.95, 0.25), Vector3(0.0, 1.475, -1.9), steel)           # rama w tylnej ścianie
-	_ld_box(root, Vector3(1.7, 2.65, 0.18), Vector3(0.0, 1.325, -1.76), leaf)           # skrzydło drzwi
-	var wheel := TorusMesh.new()
-	wheel.inner_radius = 0.17
-	wheel.outer_radius = 0.22
-	var wmi := MeshInstance3D.new()
-	wmi.mesh = wheel
-	wmi.material_override = steel
-	wmi.layers = LAYER_WORLD
-	wmi.position = Vector3(0.0, 1.35, -1.64)
-	wmi.rotation = Vector3(deg_to_rad(90.0), 0.0, 0.0)
-	root.add_child(wmi)
+	HubDoor3D.build(root, "launch", LAYER_WORLD)                                        # ościeżnica w murze, skrzydło z kołem zamka
 	var lamp_mat := StandardMaterial3D.new()
 	lamp_mat.emission_enabled = true
 	lamp_mat.albedo_color = LD_STATE_COLORS[0]
@@ -3448,19 +3430,7 @@ func _build_range_door(n: Node2D) -> Dictionary:
 	var foot := Level3D.px_to_m(n.global_position)
 	root.position = Vector3(foot.x, foot.y, 0.0)
 	var steel := _hp_mat(Color(0.17, 0.16, 0.15), 0.6, 0.55)
-	var leaf := _hp_mat(Color(0.24, 0.22, 0.17), 0.45, 0.65)
-	_ld_box(root, Vector3(1.6, 2.6, 0.25), Vector3(0.0, 1.3, -1.9), steel)                      # rama w tylnej ścianie
-	_ld_box(root, Vector3(1.25, 2.35, 0.14), Vector3(0.0, 1.175, -1.78), leaf)                 # skrzydło
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.02, 0.025, 0.03)
-	glass.metallic = 0.2
-	glass.roughness = 0.15
-	_ld_box(root, Vector3(0.16, 0.5, 0.02), Vector3(0.0, 1.75, -1.705), glass)                # wizjer
-	_ld_box(root, Vector3(0.9, 0.06, 0.08), Vector3(0.0, 1.05, -1.66), steel)                 # pochwyt
-	for sx in [-0.4, 0.4]:
-		_ld_box(root, Vector3(0.06, 0.06, 0.1), Vector3(sx, 1.05, -1.69), steel)
-	for yy in [0.35, 2.0]:
-		_ld_box(root, Vector3(0.08, 0.22, 0.05), Vector3(-0.6, yy, -1.69), steel)             # zawiasy
+	HubDoor3D.build(root, "range", LAYER_WORLD)                                         # ościeżnica, skrzydło z wizjerem i pochwytem
 	var font := UiTheme.heading_font()
 	var sign_l := Label3D.new()
 	sign_l.text = tr("RANGE")
@@ -3730,16 +3700,11 @@ func _build_hub_prop(n: Node2D) -> Dictionary:
 			for k in range(1, int(span / 3.2)):
 				_ld_box(root, Vector3(0.1, 0.36, 0.36), Vector3(float(k) * 3.2, yy, -2.0), _hp_mat(Color(0.14, 0.12, 0.10), 0.6, 0.6))
 	elif kind == "d7":
-		var plate := _hp_mat(Color(0.18, 0.17, 0.16), 0.6, 0.6)
-		_ld_box(root, Vector3(2.1, 2.95, 0.25), Vector3(0.0, 1.475, -1.9), plate)
-		_ld_box(root, Vector3(1.7, 2.65, 0.18), Vector3(0.0, 1.325, -1.76), _hp_mat(Color(0.13, 0.13, 0.12), 0.7, 0.5))
-		for sgn in [1.0, -1.0]:
-			var brace := _ld_box(root, Vector3(2.0, 0.12, 0.08), Vector3(0.0, 1.325, -1.64), plate)     # zakrzyżowane belki
-			brace.rotation = Vector3(0.0, 0.0, deg_to_rad(38.0) * sgn)
+		HubDoor3D.build(root, "d7", LAYER_WORLD)                                        # zardzewiałe skrzydło zabite krzyżem z desek
 		var pad := _item_model("padlock")
 		if pad != null:
 			pad.scale = Vector3(PX, PX, PX) * float(ITEM_SCALE.get("padlock", 0.4)) * 1.8
-			pad.position = Vector3(0.0, 1.2, -1.6)
+			pad.position = HubDoor3D.PADLOCK_AT                                             # na skobli przy zamku
 			root.add_child(pad)
 		var lab := Label3D.new()
 		lab.text = "D-7"

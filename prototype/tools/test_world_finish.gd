@@ -26,6 +26,9 @@ extends SceneTree
 ## (10) połączenia (punkt 8, 1.7.925): podpory pomostów (`Level3D.deck_support_parts`) z oczepem pod pomostem, zastrzałami od wysokości
 ##     `DECK_KNEE_FROM` z końcami w oczepie i w nodze, nogą w cieczy zanurzoną głęboko i podkładką na gruncie, nic w pasie chodu; słupy wiaty
 ##     1.2 (`Level3D.shed_posts`) z zastrzałami w oczepie i słupie, podwalinami na gruncie i słupami w cieczy pod powierzchnią.
+## (11) drzwi kryjówki (`hubdoor3d.gd`, 1.7.925): wyjście, strzelnica i D-7 w obrysie z 1.7.924, tył ościeżnicy w licu ściany, nic przed
+##     FRONT_MAX, bez kolizji, warstwa świata, blacha i drewno z tekstur gry, bez rdzy (minia), nity bez cienia, zawiasy, przody ścianek na
+##     zewnątrz, bez współpłaszczyznowych lic, siatki z pamięci przy drugiej budowie.
 ## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -37,6 +40,7 @@ const Floor3D := preload("res://scripts/floor3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
 const Plaster3D := preload("res://scripts/plaster3d.gd")
 const LogStep3D := preload("res://scripts/logstep3d.gd")
+const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
 const CAMPAIGN := ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]
 ## Sprawdzone ręcznie na mapach: [mapa, kolumna, wiersz, kierunek przejścia]. Kampania w 1.1–1.3 idzie górą w głąb mapy i wraca dołem.
 const WAYS := [["z1_m1", 100, 20, 1.0], ["z1_m1", 100, 32, -1.0], ["z1_m2", 120, 22, 1.0], ["z1_m2", 120, 47, -1.0],
@@ -66,6 +70,7 @@ func _process(_dt: float) -> bool:
 	_check_plaster()
 	_check_log_steps()
 	_check_supports()
+	_check_hub_doors()
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
@@ -1046,3 +1051,121 @@ func _ends_in(beam: Transform3D, end: float, box: Transform3D) -> bool:
 ## Prostopadłościan obejmujący pudło 1×1×1 przekształcone przez `x`.
 func _box_aabb(x: Transform3D) -> AABB:
 	return x * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
+
+## (11) Drzwi kryjówki (`hubdoor3d.gd`, 1.7.925): w obrysie z 1.7.924, ościeżnica w licu ściany, nic przed FRONT_MAX, bez kolizji, warstwa
+## świata, materiały z tekstur gry, nity bez cienia, przody ścianek na zewnątrz, bez współpłaszczyznowych lic z przodu i z boków, pamięć siatek.
+func _check_hub_doors() -> void:
+	var outline := {"launch": Rect2(-1.05, 0.0, 2.1, 2.95), "range": Rect2(-0.8, 0.0, 1.6, 2.6), "d7": Rect2(-1.05, 0.0, 2.1, 2.95)}
+	var min_rivets := {"launch": 100, "range": 80, "d7": 100}
+	var hinges := {"launch": 3, "range": 2, "d7": 3}
+	for kind: String in HubDoor3D.KINDS:
+		var root := Node3D.new()
+		var t0 := Time.get_ticks_usec()
+		HubDoor3D.build(root, kind)
+		var ms := float(Time.get_ticks_usec() - t0) * 0.001
+		var box := AABB()
+		var first := true
+		var by_name := {}
+		for c: Node in root.get_children():
+			by_name[String(c.name)] = c
+			_check(not (c is CollisionObject3D) and not (c is NavigationRegion3D), "drzwi %s: %s to kolizja albo nawigacja" % [kind, c.name])
+			var gi := c as GeometryInstance3D
+			_check(gi != null and gi.layers == 1, "drzwi %s: %s poza warstwą świata" % [kind, c.name])
+			if gi == null:
+				continue
+			if gi is MultiMeshInstance3D:                                   # bez renderera MultiMesh nie oddaje instancji: obrys z `parts` niżej
+				continue
+			var ab := (gi as Node3D).transform * (gi as VisualInstance3D).get_aabb()
+			box = ab if first else box.merge(ab)
+			first = false
+			var mi := gi as MeshInstance3D
+			if mi != null and mi.mesh is ArrayMesh:
+				for s in mi.mesh.get_surface_count():
+					var arr := mi.mesh.surface_get_arrays(s)
+					var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+					var nr: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+					var idx := _tri_idx(arr)
+					var flip := 0
+					for t in range(0, idx.size(), 3):
+						var g := (v[idx[t + 1]] - v[idx[t]]).cross(v[idx[t + 2]] - v[idx[t]])
+						if g.length_squared() > 1e-12 and g.dot(nr[idx[t]] + nr[idx[t + 1]] + nr[idx[t + 2]]) > 0.0:
+							flip += 1
+					_check(flip == 0, "drzwi %s: %s: %d z %d trójkątów odwróconych" % [kind, c.name, flip, idx.size() / 3])
+		var pr := HubDoor3D.parts(kind)
+		var hr: Vector2 = HubDoor3D.SPEC[kind]["hinge"]
+		for q: Vector3 in pr["rivets"]:
+			box = box.merge(AABB(q + Vector3(-HubDoor3D.RIVET.x, -HubDoor3D.RIVET.x, 0.0), Vector3(2.0 * HubDoor3D.RIVET.x, 2.0 * HubDoor3D.RIVET.x, HubDoor3D.RIVET.z)))
+		for q: Vector3 in pr["bolts"]:
+			box = box.merge(AABB(q + Vector3(-HubDoor3D.BOLT.x, -HubDoor3D.BOLT.x, 0.0), Vector3(2.0 * HubDoor3D.BOLT.x, 2.0 * HubDoor3D.BOLT.x, HubDoor3D.BOLT.y)))
+		for x: Transform3D in pr["hinges"]:
+			box = box.merge(AABB(x.origin - Vector3(hr.x, hr.y * 0.5, hr.x), Vector3(2.0 * hr.x, hr.y, 2.0 * hr.x)))
+		var o: Rect2 = outline[kind]
+		_check(box.position.x >= o.position.x - 0.005 and box.end.x <= o.end.x + 0.005 and box.position.y >= -0.005 and box.end.y <= o.end.y + 0.005,
+				"drzwi %s: części %s poza obrysem z 1.7.924 %s" % [kind, box, o])
+		_check(box.position.z >= HubDoor3D.FACE_Z - 0.03 and box.position.z <= HubDoor3D.FACE_Z + 0.005, "drzwi %s: tył %.3f m nie w licu ściany" % [kind, box.position.z])
+		_check(box.end.z <= HubDoor3D.FRONT_MAX, "drzwi %s: przód %.3f m przed %.2f m" % [kind, box.end.z, HubDoor3D.FRONT_MAX])
+		for nm: String in ["DoorSteel", "DoorPaint", "DoorRivets", "DoorHinges", "DoorSeal"] + ([] if kind == "d7" else ["DoorBare"]):
+			_check(by_name.has(nm), "drzwi %s: brak %s" % [kind, nm])
+		if not by_name.has("DoorPaint") or not by_name.has("DoorRivets"):
+			continue
+		for nm: String in ["DoorSteel", "DoorPaint", "DoorBare"]:
+			if not by_name.has(nm):
+				continue
+			var sm := (by_name[nm] as GeometryInstance3D).material_override as StandardMaterial3D
+			_check(sm != null and sm.albedo_texture != null and sm.albedo_texture.resource_path.ends_with("metal_albedo.png"), "drzwi %s: %s bez blachy z gry" % [kind, nm])
+		for nm: String in ["DoorSeal", "DoorGlass"]:
+			if by_name.has(nm):
+				var sm := (by_name[nm] as GeometryInstance3D).material_override as StandardMaterial3D
+				_check(sm != null and sm.albedo_texture == null, "drzwi %s: %s z teksturą" % [kind, nm])
+		var rust := false
+		var pm := (by_name["DoorPaint"] as GeometryInstance3D).material_override as Material
+		while pm != null:
+			if String(pm.get_meta("grime", "")) == "rust":
+				rust = true
+			pm = pm.next_pass
+		_check(not rust, "drzwi %s: przebieg rdzy na malowanej blasze (kolor minii)" % kind)
+		var rv := by_name["DoorRivets"] as MultiMeshInstance3D
+		_check(rv.multimesh.instance_count >= int(min_rivets[kind]) and rv.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				"drzwi %s: nitów %d (≥ %d), cień %d" % [kind, rv.multimesh.instance_count, int(min_rivets[kind]), rv.cast_shadow])
+		var hg := by_name["DoorHinges"] as MultiMeshInstance3D
+		_check(hg.multimesh.instance_count == int(hinges[kind]), "drzwi %s: zawiasów %d zamiast %d" % [kind, hg.multimesh.instance_count, int(hinges[kind])])
+		if kind == "d7":
+			_check(by_name.has("DoorWood") and by_name.has("DoorBolts"), "drzwi D-7 bez krzyża z desek i śrub")
+			if by_name.has("DoorWood"):
+				var wm := (by_name["DoorWood"] as GeometryInstance3D).material_override as StandardMaterial3D
+				_check(wm != null and wm.vertex_color_use_as_albedo and wm.albedo_texture != null and wm.albedo_texture.resource_path.ends_with("post_albedo.png"), "drzwi D-7: deski bez drewna z gry")
+		var bad := _coplanar(HubDoor3D.parts(kind)["boxes"])
+		_check(bad.is_empty(), "drzwi %s: %d współpłaszczyznowych lic, np. %s" % [kind, bad.size(), ", ".join(bad.slice(0, 3))])
+		var again := Node3D.new()
+		HubDoor3D.build(again, kind)
+		_check((again.get_node("DoorPaint") as MeshInstance3D).mesh == (by_name["DoorPaint"] as MeshInstance3D).mesh and (again.get_node("DoorRivets") as MultiMeshInstance3D).multimesh == rv.multimesh,
+				"drzwi %s: druga budowa liczy siatki od nowa" % kind)
+		print("drzwi %s: części %d, nitów %d, obrys %s, budowa %.1f ms" % [kind, root.get_child_count(), rv.multimesh.instance_count, box, ms])
+		again.free()
+		root.free()
+
+## Pary lic pudeł w jednej płaszczyźnie, zwróconych w tę samą stronę i nachodzących na siebie (migotanie): przody (+z) i boki (±x).
+func _coplanar(boxes: Dictionary) -> Array[String]:
+	var all: Array = []
+	for key: String in boxes.keys():
+		for x: Transform3D in boxes[key]:
+			all.append([key, _box_aabb(x)])
+	var out: Array[String] = []
+	for i in all.size():
+		for j in range(i + 1, all.size()):
+			var a: AABB = all[i][1]
+			var b: AABB = all[j][1]
+			for ax: int in [0, 2]:
+				for hi: bool in ([true] if ax == 2 else [false, true]):
+					var pa := a.end[ax] if hi else a.position[ax]
+					var pb := b.end[ax] if hi else b.position[ax]
+					if absf(pa - pb) > 0.0005:
+						continue
+					var ov := 1.0
+					for k: int in [0, 1, 2]:
+						if k == ax:
+							continue
+						ov *= maxf(0.0, minf(a.end[k], b.end[k]) - maxf(a.position[k], b.position[k]))
+					if ov > 1e-6:
+						out.append("%s %s / %s %s oś %d" % [all[i][0], a, all[j][0], b, ax])
+	return out
