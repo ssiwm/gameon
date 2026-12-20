@@ -361,6 +361,14 @@
    "supplier": "Bart Kamski",
    "license": "sonniss-gdc-2.0"
   },
+  "dog_collie_whine": {
+   "kind": "lib",
+   "file": "sonniss/2020/Soundopolis - Dogs/Dog_Border Collie Mix_Whining and Bark_Fienup_001.wav",
+   "sha256": "3440f417d21eb023025128eae728e1403ca48bc3e172b9075732da42b6045113",
+   "pack": "Sonniss GDC 2020 — Dogs",
+   "supplier": "Soundopolis",
+   "license": "sonniss-gdc-2.0"
+  },
   "dog_growl_shihtzu": {
    "kind": "lib",
    "file": "sonniss/2020/Soundopolis - Dogs/Dog_Shih Tzu_Growl_Fienup_002.wav",
@@ -375,6 +383,14 @@
    "sha256": "c3e9c5dbb693417f5d6f8ad7e807efb561b0f3c9eed4b6f45cb8b4ab20905e05",
    "pack": "Sonniss GDC 2020 — Dogs",
    "supplier": "Soundopolis",
+   "license": "sonniss-gdc-2.0"
+  },
+  "dog_lie_down": {
+   "kind": "lib",
+   "file": "sonniss/2026/344 Audio - Dog Vocalisations Vol. 1/ANMLDog_Dog Shuffle, Grunt, Movement, Lying Down_344 Audio_Dog Vocalisations.wav",
+   "sha256": "c186b959305df5dbe95feab22dd5c902be1ba4e9f3d0fb45fa41add995031822",
+   "pack": "Sonniss GDC 2026 — Dog Vocalisations Vol. 1",
+   "supplier": "344 Audio",
    "license": "sonniss-gdc-2.0"
   },
   "dog_whimper": {
@@ -895,6 +911,14 @@
    "sha256": "c589efc291124ab2e2e4eb5309be117ee4019d91441956da6edf4a30c6b5db60",
    "pack": "Sonniss GDC 2020 — Rocks and Debris",
    "supplier": "Tatak Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "pig_breath_02": {
+   "kind": "lib",
+   "file": "sonniss/2020/Articulated Sounds - Pig Farm Animal Groan/ANIMAL FARM Pig, Grunt, Breathe, Single, Isolated, 0.2m 02.wav",
+   "sha256": "80a98c3a22f15f68d11fb5e4ccca983515dc2dd55c4fb01add02f4c9e7063c6a",
+   "pack": "Sonniss GDC 2020 — Pig Farm Animal Groan",
+   "supplier": "Articulated Sounds",
    "license": "sonniss-gdc-2.0"
   },
   "pig_squeal_18": {

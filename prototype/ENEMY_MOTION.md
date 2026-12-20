@@ -106,6 +106,19 @@ Od 1.7.916 (raport Trzosek-AAA, etap 4).
   z barykady także u klienta (`claw_wall_near`). Łapy prowadzi IK w przestrzeni modelu po podparciu tylnych nóg. Drzazgi i dźwięk (`enemy_fx.gd` `rake`) daje każde pociągnięcie, obrażenia tylko cios.
   Przy deskach światło zapowiedzi świeci pięć razy słabiej, bo kurz z drewna 20 cm od niego wyglądał jak ogień.
 
+## Skóra Trzoska: rany, pysk, oddech
+
+Od 1.7.917 (raport Trzosek-AAA, etap 5). Sam obraz, serwer niczego nie liczy.
+
+- **Rany przypięte do kości** (`body_wounds.gd`, SPEC `wounds.pinned`): najwyżej trzy, dalsze trafienia pogłębiają najbliższą. Rana to kula w przestrzeni modelu, która idzie za kością, a shader
+  rysuje ją na skórze w jej zasięgu. Metoda Wołka (plama w UV) tu nie działa: atlas Trzoska jest pocięty na drobne wyspy, więc plama pokazywała średnio 27% powierzchni, a co trzecie trafienie prawie nic.
+  Kula pokazuje 56%, prawie nic w 5% trafień. Mięso jest czerwone z ciemnymi wnękami, dlatego rana jest prawie czarna i mokra, a strużka rośnie w dół przez ok. sekundę. Wołek i Stalker zostają przy UV.
+- **Pysk** (SPEC `maw`): krew pojawia się dopiero po ugryzieniu, które trafiło, i sięga dalej po drugim. Szum plamy liczy się względem pyska, więc w ruchu nie pełza po sierści.
+- **Oddech** (SPEC `breath_fx`, `RUN_PANT`): po 0,9 s biegu wilk ma zadyszkę i przez ok. 2 s po zatrzymaniu zieje żuchwą; para wychodzi z końca pyska. Jedzący i śpiący nie zieją.
+- **Ślina** (SPEC `spit_fx`, `stalker_wet.gd` `spit`): w postawie bojowej jedna nitka naraz, z żuchwy; w biegu, w spoczynku i we śnie żadnej. „Ogranicz efekty” ją wyłącza.
+- **Skóra** z `tools/enemy_skin.py` (`MUSCLE`), którą nakłada `bake_enemy_ao.py`: mięśnie mają chropowatość ok. 0,29, kolce i ścięgna ok. 0,6, do tego drobny relief włókien w mapie normalnych.
+  SPEC `sheen` podnosi odbicie na wprost, żeby mokry mięsień łapał latarkę. Model i rozmiar tekstur bez zmian.
+
 ## Chód Wołka
 
 Wołek chodzi pozą z kodu (SPEC `gait: heavy`, `enemy3d.gd::_heavy_gait`), nie klipem: klip `zombie` dawał przy jego krótkich nogach drobny krok na palcach z głową pod barkami. Każda stopa przez `GAIT_STANCE` (0,62) cyklu stoi w podporze i przesuwa się liniowo do tyłu z prędkością ciała — długość kroku to prędkość z `DEFS` × cykl (0,62 s) × podpora, więc stopa nie ślizga się w żadnym tempie — potem przenoszenie z uniesieniem. Ciało jest najniżej przy postawieniu stopy (krótkie osiadanie ciężaru) i najwyżej nad podporą, ciężar i barki przechylają się nad stopę podporową (kanał `roll`, głowa trzyma poziom), miednica i klatka skręcają się przeciwnie. Długie ręce zwisają nisko przy ciele i wymachują przeciwnie do nogi tej samej strony; dłoń z przodu unosi się. `test_enemy_motion.gd::heavy_gait` sprawdza brak poślizgu podpory przy 30/60/120 kl./s i tempie 0,5/1/1,5, udział podpory, wymach i kołysanie.

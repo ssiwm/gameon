@@ -60,8 +60,10 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | dig_spade_002 | nagranie | Sonniss GDC 2023 — Digging | TheWorkRoom Audio Post | sonniss-gdc-2.0 | DIG002.wav |
 | dirt_walk_loop | nagranie | Sonniss GDC 2019 — STEPS Dirt & Gravel | PMSFX | sonniss-gdc-2.0 | PM_SDNG_Stereo_Walk_Seamless_Loop_1.wav |
 | dog_bark_growl | nagranie | Sonniss GDC 2019 — Dogs - game ready | Bart Kamski | sonniss-gdc-2.0 | Dog_big_close_barking_growling.wav |
+| dog_collie_whine | nagranie | Sonniss GDC 2020 — Dogs | Soundopolis | sonniss-gdc-2.0 | Dog_Border Collie Mix_Whining and Bark_Fienup_001.wav |
 | dog_growl_shihtzu | nagranie | Sonniss GDC 2020 — Dogs | Soundopolis | sonniss-gdc-2.0 | Dog_Shih Tzu_Growl_Fienup_002.wav |
 | dog_growl_yorkshire | nagranie | Sonniss GDC 2020 — Dogs | Soundopolis | sonniss-gdc-2.0 | Dog_Yorkshire Terrier_Growl_Fienup_001.wav |
+| dog_lie_down | nagranie | Sonniss GDC 2026 — Dog Vocalisations Vol. 1 | 344 Audio | sonniss-gdc-2.0 | ANMLDog_Dog Shuffle, Grunt, Movement, Lying Down_344 Audio_Dog Vocalisations.wav |
 | dog_whimper | nagranie | Sonniss GDC 2020 — Dogs | Soundopolis | sonniss-gdc-2.0 | Dog_German Short-Haired Pointer_Bark and Whimper_Fienup_001.wav |
 | door_creak_metal | nagranie | Sonniss GDC 2018 — The Creepy Door | RZ Post | sonniss-gdc-2.0 | Creepy Door, Fast Metal Creak_02.wav |
 | door_impact_metal | nagranie | Sonniss GDC 2018 — The Creepy Door | RZ Post | sonniss-gdc-2.0 | Creepy Door, Metal,Door,Medium,Impact_01.wav |
@@ -127,6 +129,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | paw_wood_trot | nagranie | Sonniss GDC 2020 — Ultimate Creature Footstep and Movement Library | Joshua Reinhardt | sonniss-gdc-2.0 | Paw 1_Wood_Trot-Walk.wav |
 | paws_anf024 | nagranie | Sonniss GDC 2023 — Animal Footsteps Foley - Paws Without Claws | TheWorkRoom Audio Post | sonniss-gdc-2.0 | ANF024.wav |
 | pebbles_tumbling | nagranie | Sonniss GDC 2020 — Rocks and Debris | Tatak Audio | sonniss-gdc-2.0 | Tatak_ROCKS_Pebbles Dust Tumbling Rolling Debris.wav |
+| pig_breath_02 | nagranie | Sonniss GDC 2020 — Pig Farm Animal Groan | Articulated Sounds | sonniss-gdc-2.0 | ANIMAL FARM Pig, Grunt, Breathe, Single, Isolated, 0.2m 02.wav |
 | pig_squeal_18 | nagranie | Sonniss GDC 2024 — Farm Animals | Mechanical Wave | sonniss-gdc-2.0 | ANMLFarm_Pig Squeal and Snort-18_MWSFX_FA.wav |
 | puddle_splashes | nagranie | Sonniss GDC 2020 — Footsteps | Wav Junction Sound Effects | sonniss-gdc-2.0 | 0014_Footsteps_water_puddle_single_splashes.wav |
 | quake_rumble | nagranie | Sonniss GDC 2024 — Alien Tripod | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0292_alien_tripod_debris_rock_collapse_earthquake_rumble_large_005.wav |

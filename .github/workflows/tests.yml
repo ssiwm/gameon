@@ -379,6 +379,11 @@ jobs:
           godot --headless --path prototype -s tools/test_trzosek_motion.gd 2>&1 | tee trzosek_motion.log
           grep -a "\[TRZOSEK-MOTION\] PASS (0" trzosek_motion.log
           ! grep -a "SCRIPT ERROR" trzosek_motion.log
+      - name: Skóra Trzoska — rany przypięte do kości, krew na pysku, para i ślina (test_trzosek_skin.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_trzosek_skin.gd 2>&1 | tee trzosek_skin.log
+          grep -a "\[TRZOSEK-SKIN\] PASS$" trzosek_skin.log
+          ! grep -a "SCRIPT ERROR" trzosek_skin.log
       - name: Spoczynek Trzoska i postawa bojowa (test_trzosek_rest.gd)
         run: |
           godot --headless --path prototype -s tools/test_trzosek_rest.gd 2>&1 | tee trzosek_rest.log
