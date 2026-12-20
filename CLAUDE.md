@@ -55,7 +55,7 @@ godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --au
 godot --headless --path prototype -- --host --nobot --mission=z1_m2 --nobottest --autoquit=60  # bez AI towarzysza
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --nobottest --autoquit=30  # bez AI towarzysza w kryjówce
 godot --headless --path prototype -- --host --mission=z1_m2 --ridetest --autoquit=100  # jazda drezyną (rytm dźwigni i kół, miejsce przy rączce, bot przy wolnej rączce — HANDCAR_RIDE_PLAN.md) Sprawdza też odstęp bota na drezynie podczas osłony i powrotu do pompowania.
-godot --headless --path prototype -- --host --enemytest --autoquit=300  # wrogowie i hałas (walidacja, zasięgi…, zasadzka Skoczka bez skoku na kładkę nad graczem — raport Skoczek-AAA L3)
+godot --headless --path prototype -- --host --enemytest --autoquit=300  # wrogowie i hałas (walidacja, zasięgi…, zasadzka Skoczka bez skoku na kładkę nad graczem — raport Skoczek-AAA L3, poruszenie przed puszczeniem i spadek w pion — L1)
 godot --headless --path prototype -s tools/test_sound_grid.gd  # droga dźwięku po mapie
 godot --headless --path prototype -s tools/test_audio_loops.gd  # pętle dźwięku na całej długości i bez QOA…
 godot --headless --path prototype -s tools/test_aim_points.gd  # wylot pocisku
@@ -118,6 +118,7 @@ godot --headless --path prototype -s tools/test_trzosek_rest.gd  # spoczynek Trz
 godot --headless --path prototype -s tools/test_trzosek_bite.gd  # kłapnięcie Trzoska w widoku 3D: żuchwa, wypad do nogi gracza, sus w tył, cofanie, zwrot z krokami łap (raport Trzosek-AAA etap 1, 1.7.913)
 godot --headless --path prototype -s tools/test_trzosek_pack.gd  # wataha Trzoska w widoku 3D: pasy głębi i obieg za graczem, grunt pod łapami, poślizg w skręcie, warianty z numeru, przewodnik, poszczekiwanie i skowyt (raport Trzosek-AAA etap 2, 1.7.914)
 godot --headless --path prototype -s tools/test_trzosek_motion.gd  # ciężar i mowa ciała Trzoska w widoku 3D: przysiad, poślizg, przewrócenie, lot, szyja po zwrocie, pysk, uszy, ogon, kroki łap (raport Trzosek-AAA etap 3, 1.7.915), drapanie i kopanie desek (etap 4, 1.7.916)
+godot --headless --path prototype -s tools/test_skoczek_hang.gd  # Skoczek pod stropem w widoku 3D: łapy na stropie, krople, poruszenie (przyciśnięcie, przekładanie łap z pyłem, głowa za graczem), puszczenie dłońmi, połysk oczu (raport Skoczek-AAA etap 1, 1.7.925)
 godot --headless --path prototype -s tools/test_trzosek_skin.gd  # skóra Trzoska w widoku 3D: rany przypięte do kości, krew na pysku, para i ślina, koszt (raport Trzosek-AAA etap 5, 1.7.917)
 godot --path prototype --script tools/shot_trzosek_feed.gd -- --out=C:/tmp/feed.png […]  # stykówka jedzącego Trzoska… — okno, override.cfg
 godot --path prototype --script tools/shot_sleep3d.gd -- --out=C:/tmp/sleep.png […]  # stykówka póz snu wrogów (IDLE_PLAN.md I2; --heed — okno, override.cfg

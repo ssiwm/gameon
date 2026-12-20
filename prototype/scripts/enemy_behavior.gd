@@ -131,8 +131,8 @@ func on_wake() -> void:
 func tick_asleep(_delta: float) -> void:
 	pass
 
-## Tik wiszącego (uśpionego) wroga: zasadzka Skoczka.
-func tick_hanging() -> void:
+## Tik wiszącego (uśpionego) wroga: poruszenie i zasadzka Skoczka.
+func tick_hanging(_delta: float) -> void:
 	pass
 
 ## Po zwykłym ruchu (`move_and_slide`) w klatce aktywnego wroga: lądowanie Skoczka.

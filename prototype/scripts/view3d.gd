@@ -2285,6 +2285,24 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 				if on_screen:
 					var m: Vector3 = e.call("mouth_world")
 					EnemyFx.breath(parent, Vector2(m.x / PX, -m.y / PX), dir, float(ev.get("k", 1.0)))
+			"grip", "drip":                                                    # Skoczek pod stropem (raport Skoczek-AAA L1, S2, V3)
+				var at: Vector2 = ev["at"]
+				var fall := _fall_h(at)
+				if String(ev["ev"]) == "grip":
+					EnemyFx.grip(parent if on_screen else null, at, float(ev.get("k", 1.0)), fall)
+				else:
+					EnemyFx.drip(parent if on_screen else null, at, fall)
+
+## Wysokość spadku (px) z punktu `at` do pierwszej bryły albo pomostu pod nim, z mapy (najwyżej 16 kafli): okruchy i krople spod stropu lecą do podłogi.
+func _fall_h(at: Vector2) -> float:
+	if _rows.is_empty():
+		return 64.0
+	var c := int(floor(at.x / TILE_PX))
+	var r := int(floor(at.y / TILE_PX)) + 1
+	var r0 := r
+	while r < _rows.size() and r < r0 + 16 and not Level3D.is_solid_ch(Level3D._ch(_rows, c, r)) and not Level3D.is_platform_ch(Level3D._ch(_rows, c, r)):
+		r += 1
+	return maxf(float(r * TILE_PX) - at.y, 4.0)
 
 ## Mokre detale Stalkera (STALKER_PLAN.md ST5.3, stalker_wet.gd): krople i ślina z pozy modelu, odciski stóp jako dekale jak ślady po kulach. Poza
 ## kadrem szkielet stoi, więc ślad kładzie się w miejscu zmierzonym z klipu kroku: DAMP_AHEAD m przed osią ciała, DAMP_SIDE m w bok, smuga prawej

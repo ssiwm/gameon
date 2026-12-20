@@ -67,6 +67,7 @@ func run(m: Node2D) -> void:
 	await _test_pack_morale()
 	await _test_windup_interrupt()
 	await _test_skoczek_ambush()
+	await _test_skoczek_stir()
 	await _test_mole_swipe()
 	await _test_mole_strike()
 	await _test_mole_clash()
@@ -4137,8 +4138,8 @@ func _test_skoczek_ambush() -> void:
 	player.global_position = Vector2(x + 4.0, y)
 	check("Skoczek/zasadzka: linia wzroku przez kładkę wolna (deski nie zasłaniają)", hanger._clear_line(player))
 	check("Skoczek/zasadzka: kładka między nim a graczem — lądowanie nie doleci", not hanger._beh.lands_on(player))
-	hanger._beh.tick_hanging()
-	check("Skoczek/zasadzka: nad graczem pod kładką dalej wisi", hanger._hanging and not hanger._beh.drop_attack)
+	hanger._beh.tick_hanging(0.1)
+	check("Skoczek/zasadzka: nad graczem pod kładką dalej wisi, bez poruszenia", hanger._hanging and not hanger._beh.drop_attack and hanger._beh.stir_t < 0.0)
 	plank.queue_free()
 	var side := _plank(x + 35.0, y - 30.0, 40.0)         # kładka x+15…x+55: pion pod Skoczkiem wolny, skos do gracza ją przecina
 	player.global_position = Vector2(x + 34.0, y)
@@ -4153,11 +4154,125 @@ func _test_skoczek_ambush() -> void:
 	await get_tree().physics_frame
 	player.global_position = Vector2(x + 4.0, y - 30.0)
 	check("Skoczek/zasadzka: kładka pod stopami gracza się nie liczy", hanger._beh.lands_on(player))
-	hanger._beh.tick_hanging()
-	check("Skoczek/zasadzka: gracz pod nim na kładce → odczepia się i spada", not hanger._hanging and hanger._beh.drop_attack)
+	hanger._beh.tick_hanging(0.0)
+	hanger._beh.tick_hanging(0.8)
+	hanger._beh.tick_hanging(0.2)
+	check("Skoczek/zasadzka: gracz pod nim na kładce → poruszenie, puszczenie i spadek", not hanger._hanging and hanger._beh.drop_attack)
 	player.global_position = orig
 	for n in [hanger, under, strip]:
 		n.queue_free()
+	await get_tree().physics_frame
+
+## Poruszenie przed zasadzką Skoczka (raport Skoczek-AAA L1, etap 1): strefa 70 px, 0,5–0,7 s sygnału, puszczenie, gdy gracz jest pod nim albo stoi,
+## najpierw dłonie (LETGO), potem spadek w pion z poprawką ≤ 20 px/s do miejsca gracza z chwili puszczenia. Kto idzie dalej, mija go; kto się cofnie,
+## uspokaja go. Bliskość wiszącego nie budzi. Na końcu prawdziwy spadek: gracz, który przeszedł, bez obrażeń, gracz stojący pod nim — trafiony.
+func _test_skoczek_stir() -> void:
+	var y := -6500.0
+	var x := FAR_X + 17400.0
+	var strip := _floor(x - 300.0, x + 300.0, y)
+	var orig := player.global_position
+	var Amb := load("res://scripts/enemy_ambusher.gd")
+	var prev: int = Difficulty.level
+	var times := {}
+	for lvl in [Difficulty.Level.EASY, Difficulty.Level.NORMAL, Difficulty.Level.HARD]:
+		Difficulty.set_level(lvl)
+		times[lvl] = Amb.stir_time(Difficulty.m("enemy_windup"))
+	Difficulty.set_level(prev)
+	check("Skoczek/poruszenie: czas 0,7 / 0,6 / 0,5 s (łatwy / normalny / trudny)", is_equal_approx(times[Difficulty.Level.EASY], 0.7)
+		and is_equal_approx(times[Difficulty.Level.NORMAL], 0.6) and is_equal_approx(times[Difficulty.Level.HARD], 0.5), str(times))
+	var h := _spawn("skoczek", Vector2(x, y - 70.0))
+	h.set_physics_process(false)
+	var b = h._beh
+	var at := func(dx: float, vx: float) -> void:
+		player.global_position = Vector2(x + dx, y)
+		player.velocity = Vector2(vx, 0.0)
+	at.call(-120.0, 95.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	at.call(-120.0, 95.0)
+	b.tick_hanging(0.1)
+	check("Skoczek/poruszenie: gracz 120 px od niego — spokój", b.stir_t < 0.0 and h._hanging)
+	check("Skoczek/poruszenie: wiszącego nie budzi bliskość (`near_mult` 0)", b.near_mult() == 0.0)
+	at.call(-65.0, 95.0)
+	b.tick_hanging(0.0)
+	check("Skoczek/poruszenie: gracz wchodzi w strefę (65 px) — poruszenie, dalej wisi, bit dla klienta", b.stir_t >= 0.0 and h._hanging and b.net_bits() & 1 == 1)
+	var d := {}
+	b.view_extra(d)
+	check("Skoczek/poruszenie: widok dostaje `stir` i kierunek głowy do gracza", bool(d["stir"]) and (d["look"] as Vector3).z > 0.5 and (d["look"] as Vector3).x < 0.0, str(d["look"]))
+	at.call(-50.0, 95.0)
+	b.tick_hanging(0.7)
+	check("Skoczek/poruszenie: po czasie gracz 50 px przed nim w ruchu — jeszcze nie puszcza", h._hanging and b.letgo_t < 0.0)
+	at.call(-20.0, 95.0)
+	b.tick_hanging(0.02)
+	check("Skoczek/poruszenie: gracz pod nim (20 px) — dłonie puszczają, cel spadku = gracz z tej chwili", h._hanging and b.letgo_t > 0.0 and is_equal_approx(b.drop_x, x - 20.0) and b.net_bits() & 2 == 2)
+	at.call(10.0, 95.0)
+	b.tick_hanging(0.1)
+	check("Skoczek/poruszenie: przez LETGO stopy jeszcze trzymają", h._hanging and not b.drop_attack)
+	b.tick_hanging(0.1)
+	check("Skoczek/poruszenie: po LETGO spada (pobudka `ambush`, lot jako zapowiedź)", not h._hanging and b.drop_attack and h.winding and h.wake_cause == "ambush")
+	h.global_position.x = x
+	check("Skoczek/lot: poprawka do miejsca gracza najwyżej 20 px/s, zwrot zamrożony", b.tick_phase(0.016, player) and is_equal_approx(h.velocity.x, -20.0) and b.holds_facing(), str(h.velocity.x))
+	h.queue_free()
+
+	# wycofanie: gracz wychodzi ze strefy — po LOSE_T spokój i przerwa przed kolejnym poruszeniem; stojący w strefie dostaje zrzut przed siebie
+	var h2 := _spawn("skoczek", Vector2(x, y - 70.0))
+	h2.set_physics_process(false)
+	var b2 = h2._beh
+	await get_tree().physics_frame
+	at.call(-60.0, 95.0)
+	b2.tick_hanging(0.0)
+	at.call(-100.0, -95.0)
+	b2.tick_hanging(0.3)
+	check("Skoczek/poruszenie: gracz cofa się za strefę — jeszcze chwilę poruszony", b2.stir_t >= 0.0)
+	b2.tick_hanging(0.2)
+	check("Skoczek/poruszenie: po 0,4 s bez gracza się uspokaja", b2.stir_t < 0.0 and h2._hanging)
+	at.call(-55.0, 0.0)
+	b2.tick_hanging(0.5)
+	check("Skoczek/poruszenie: po uspokojeniu 1 s przerwy, zanim znów się poruszy", b2.stir_t < 0.0)
+	b2.tick_hanging(0.6)
+	b2.tick_hanging(0.0)
+	check("Skoczek/poruszenie: po przerwie gracz w strefie — znów poruszony", b2.stir_t >= 0.0)
+	b2.tick_hanging(0.7)
+	check("Skoczek/poruszenie: gracz stoi 55 px od niego — puszcza strop przed nim", b2.letgo_t > 0.0 and is_equal_approx(b2.drop_x, x - 55.0))
+	h2.queue_free()
+
+	# prawdziwy spadek: przechodzący mija go, stojący pod nim jest w zasięgu lądowania (gracz na czas testu niewrażliwy, serca wracają)
+	var keep_hp: int = player.hp
+	for case in ["walk", "stand"]:
+		player._invuln = 10.0
+		var h3 := _spawn("skoczek", Vector2(x, y - 70.0))
+		await get_tree().physics_frame
+		h3.set_physics_process(false)
+		var b3 = h3._beh
+		var px := -70.0
+		at.call(px, 95.0 if case == "walk" else 0.0)
+		if case == "stand":
+			px = -4.0
+			at.call(px, 0.0)
+		b3.tick_hanging(0.0)
+		h3.set_physics_process(true)
+		var landed := false
+		for i in 120:
+			if case == "walk":
+				px += 95.0 / 60.0
+			at.call(px, 95.0 if case == "walk" else 0.0)
+			await get_tree().physics_frame
+			if not h3._hanging and h3.is_on_floor() and not b3.drop_attack:
+				landed = true
+				break
+		var dist := absf(h3.global_position.x - (x + px))
+		if case == "walk":
+			check("Skoczek/spadek: przechodzący gracz go mija (lądowanie ≥ 16 px od gracza)", landed and dist >= 16.0, "%s, %.1f px" % [landed, dist])
+		else:
+			check("Skoczek/spadek: gracz stojący pod nim w zasięgu lądowania (< 16 px)", landed and dist < 16.0, "%s, %.1f px" % [landed, dist])
+		check("Skoczek/spadek: ląduje w pionie (≤ 12 px od miejsca na stropie)", absf(h3.global_position.x - x) <= 12.0, "%.1f px" % (h3.global_position.x - x))
+		h3.queue_free()
+		await get_tree().physics_frame
+	player.global_position = orig
+	player.velocity = Vector2.ZERO
+	player.hp = keep_hp
+	player._invuln = 0.0
+	strip.queue_free()
 	await get_tree().physics_frame
 
 ## Kładka jednokierunkowa jak `=` / `-` z mapy (level.gd: warstwa LAYER_PLATFORM, deska 4 px pod wierzchem kafla), wierzch na `top`.

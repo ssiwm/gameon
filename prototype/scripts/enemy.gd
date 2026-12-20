@@ -628,7 +628,7 @@ func _tick_server(delta: float) -> void:
 				wake(_wake_in_why)
 		_beh.tick_asleep(delta)
 		if _hanging:
-			_beh.tick_hanging()
+			_beh.tick_hanging(delta)
 			velocity = Vector2.ZERO          # wisi pod sufitem — bez grawitacji
 			_send_state(delta)
 			return

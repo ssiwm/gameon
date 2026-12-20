@@ -384,6 +384,11 @@ jobs:
           godot --headless --path prototype -s tools/test_trzosek_skin.gd 2>&1 | tee trzosek_skin.log
           grep -a "\[TRZOSEK-SKIN\] PASS$" trzosek_skin.log
           ! grep -a "SCRIPT ERROR" trzosek_skin.log
+      - name: Skoczek pod stropem — łapy, krople, poruszenie, puszczenie, połysk oczu (test_skoczek_hang.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_skoczek_hang.gd 2>&1 | tee skoczek_hang.log
+          grep -a "\[SKOCZEK-HANG\] PASS$" skoczek_hang.log
+          ! grep -a "SCRIPT ERROR" skoczek_hang.log
       - name: Spoczynek Trzoska i postawa bojowa (test_trzosek_rest.gd)
         run: |
           godot --headless --path prototype -s tools/test_trzosek_rest.gd 2>&1 | tee trzosek_rest.log
