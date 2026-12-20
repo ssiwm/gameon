@@ -23,6 +23,9 @@ extends SceneTree
 ##     na zewnątrz, krążki przodem i tyłem na zewnątrz, mokry przebieg; skarpa tylko przy rampie, pod wierzchem w pasie gry; runo i krawędź
 ##     przekroju nie stoją nad licem (korzenie całą szerokością), a reszta zostaje na tych samych miejscach; skarpa podnosi tylko runo z wierzchu
 ##     pod sobą, inne piętro w tych kolumnach (1.1: wiersz 23 nad rampą) zostaje.
+## (10) połączenia (punkt 8, 1.7.925): podpory pomostów (`Level3D.deck_support_parts`) z oczepem pod pomostem, zastrzałami od wysokości
+##     `DECK_KNEE_FROM` z końcami w oczepie i w nodze, nogą w cieczy zanurzoną głęboko i podkładką na gruncie, nic w pasie chodu; słupy wiaty
+##     1.2 (`Level3D.shed_posts`) z zastrzałami w oczepie i słupie, podwalinami na gruncie i słupami w cieczy pod powierzchnią.
 ## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -62,6 +65,7 @@ func _process(_dt: float) -> bool:
 	_check_floors()
 	_check_plaster()
 	_check_log_steps()
+	_check_supports()
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
@@ -929,3 +933,116 @@ func _on_slope(x: float, y0: float) -> bool:
 		if u > float(sl["ua"]) and u < float(sl["ub"]) and y0 <= tr + 0.001 and y0 >= tr - 0.45:
 			return true
 	return false
+
+## (10) Podpory pomostów i wiat (1.7.925): zastrzał kończy się w oczepie, dołem w nodze, oczep pod tylną krawędzią pokładu, podkładka
+## na suchym gruncie, w cieczy noga pod dnem niecki i bez podkładki, nic nowego w pasie gry.
+func _check_supports() -> void:
+	var T := Level3D.T
+	Level3D.set_steps({}, {}, {})
+	Level3D.tower_skip = Rect2i()
+	Level3D.set_niches({}, [])
+	Level3D.rock_rects = []
+	for ch: String in ["-", "="]:                                   # (10a) pomost na gruncie i nad wodą
+		var rows := ["..........", ".." + ch.repeat(5) + "...", "..........", "..........", "..........", "#####~~~##", "##########"]
+		Level3D.set_shells([], rows)
+		var p := Level3D.deck_support_parts(rows)
+		_check((p["caps"] as Array).size() == 1 and (p["knees"] as Array).size() == 2 and (p["feet"] as Array).size() == 1 and (p["legs"] as Array).size() == 2,
+				"podpory %s: oczepów %d, zastrzałów %d, podkładek %d, nóg %d zamiast 1, 2, 1, 2" % [ch, (p["caps"] as Array).size(), (p["knees"] as Array).size(), (p["feet"] as Array).size(), (p["legs"] as Array).size()])
+		_check_deck_parts("pomost %s" % ch, rows, p)
+		for l: Array in p["legs"]:
+			var post: Transform3D = l[0]
+			if String(l[2]) == "~":
+				_check(post.origin.y - post.basis.y.length() * 0.5 <= float(l[1]) - float(Level3D.LIQUID_POST_SINK["~"]) + 0.001, "pomost %s: noga w wodzie kończy się nad dnem niecki" % ch)
+	for m: String in ["z1_m1", "z1_m3"]:                             # (10b) jak w grze (`view3d.gd` `_level_step`)
+		var cm: Dictionary = (load("res://scripts/maps/%s.gd" % m) as Script).get_script_constant_map()
+		var rows: Array = cm["MAP"]
+		Level3D.set_shells(cm["FRONT"], rows)
+		var nat: Array = cm.get("STEPS", [])
+		Level3D.set_steps(Step3D.cells(rows, nat), Step3D.hidden_posts(rows, nat), Step3D.trunk_cells(rows, nat))
+		var wt: Dictionary = cm.get("WATCHTOWER", {})
+		Level3D.tower_skip = Watchtower3D.rect(wt) if not wt.is_empty() else Rect2i()
+		var p := Level3D.deck_support_parts(rows)
+		_check_deck_parts(m, rows, p)
+		var tall := 0
+		var braced := {}
+		for k: Array in p["knees"]:
+			braced[k[1]] = true
+		for l: Array in p["legs"]:
+			var post: Transform3D = l[0]
+			if post.origin.y + post.basis.y.length() * 0.5 - float(l[1]) > Level3D.DECK_KNEE_FROM:
+				tall += 1
+				_check(braced.has(post), "%s: noga w %.1f m bez zastrzału" % [m, post.origin.x])
+		print("%s: podpory pomostów: oczepów %d, nóg %d (wysokich %d), zastrzałów %d, podkładek %d" % [m, (p["caps"] as Array).size(), (p["legs"] as Array).size(), tall, (p["knees"] as Array).size(), (p["feet"] as Array).size()])
+		if m == "z1_m1":
+			_check((p["caps"] as Array).size() == 6 and (p["knees"] as Array).size() >= 16 and (p["feet"] as Array).size() >= 15, "z1_m1: podpory pomostów 1.1 zniknęły")
+	Level3D.set_steps({}, {}, {})
+	Level3D.tower_skip = Rect2i()
+	var cm2: Dictionary = (load("res://scripts/maps/z1_m2.gd") as Script).get_script_constant_map()   # (10c) wiata 1.2
+	var rows2: Array = cm2["MAP"]
+	Level3D.set_shells(cm2["FRONT"], rows2)
+	var sheds := 0
+	for run: Dictionary in Level3D.roof_runs(rows2):
+		if bool(run["steel"]) or (run["posts"] as Array).is_empty():
+			continue
+		sheds += 1
+		var sp := Level3D.shed_posts(rows2, run, 0.18)
+		var xr := Level3D.roof_x(rows2, run)
+		var y_bot := -float(int(run["r"]) + 1) * T
+		var caps := {}
+		for pz: float in [Level3D.POST_Z, Level3D.ROOF_POST_FRONT]:
+			caps[pz] = Level3D._span_box(Vector3(xr.x + 0.05, y_bot, pz - Level3D.ROOF_POST * 0.5), Vector3(xr.y - 0.05, y_bot + 0.18 * 1.4, pz + Level3D.ROOF_POST * 0.5))
+		for k: Array in sp["knees"]:
+			var kn: Transform3D = k[0]
+			var post: Transform3D = k[1]
+			_check(_ends_in(kn, 0.5, caps[Level3D.POST_Z if absf(post.origin.z - Level3D.POST_Z) < 0.01 else Level3D.ROOF_POST_FRONT]) and _ends_in(kn, -0.5, post), "wiata %d: zastrzał w %.1f m nie kończy się w oczepie i słupie" % [int(run["c0"]), kn.origin.x])
+		for l: Array in sp["posts"]:
+			var post: Transform3D = l[0]
+			var bot := post.origin.y - post.basis.y.length() * 0.5
+			if Level3D.LIQUID_POST_SINK.has(l[2]):
+				_check(bot <= float(l[1]) - float(Level3D.LIQUID_POST_SINK[l[2]]) + 0.001, "wiata: słup w „%s” kończy się nad dnem niecki" % l[2])
+		for f: Array in sp["feet"]:
+			var ab := _box_aabb(f[0])
+			_check(ab.end.z < Level3D.DEPTH_FRONT and (ab.position.z >= Step3D.STRIP or ab.end.z <= -Step3D.STRIP) and ab.end.y > float(f[2]) and ab.end.y <= float(f[2]) + 0.12 and ab.position.y < float(f[2]),
+					"wiata: podwalina %s poza miejscem" % ab)
+		print("z1_m2: wiata od %d: słupów %d, zastrzałów %d, podwalin %d" % [int(run["c0"]), (sp["posts"] as Array).size(), (sp["knees"] as Array).size(), (sp["feet"] as Array).size()])
+		_check((sp["knees"] as Array).size() == 20 and (sp["feet"] as Array).size() == 2, "z1_m2: wiata: %d zastrzałów i %d podwalin zamiast 20 i 2" % [(sp["knees"] as Array).size(), (sp["feet"] as Array).size()])
+	_check(sheds == 1, "z1_m2: %d drewnianych wiat zamiast 1" % sheds)
+
+## Oczepy, zastrzały, podkładki i nogi z `Level3D.deck_support_parts`.
+func _check_deck_parts(tag: String, rows: Array, p: Dictionary) -> void:
+	for k: Array in p["knees"]:
+		var kn: Transform3D = k[0]
+		_check(_ends_in(kn, 0.5, k[2]) and _ends_in(kn, -0.5, k[1]), "%s: zastrzał w %.1f m nie kończy się w oczepie i nodze" % [tag, kn.origin.x])
+		_check(absf(kn.basis.y.x) >= Level3D.KNEE_MIN - 0.001, "%s: zastrzał w %.1f m krótszy niż KNEE_MIN" % [tag, kn.origin.x])
+	for c: Array in p["caps"]:
+		var ab := _box_aabb(c[0])
+		var d: Dictionary = c[1]
+		var under: float = -float(int(d["r"])) * Level3D.T - float(Level3D.DECK_H[d["ch"]]) * Level3D.T + 0.01
+		_check(ab.end.y >= under - 0.011 and ab.end.y <= under + 0.001 and ab.end.z >= -Level3D.deck_half(d["ch"]), "%s: oczep %s nie pod tylną krawędzią pokładu" % [tag, ab])
+	for f: Array in p["feet"]:
+		var ab := _box_aabb(f[0])
+		var gy: float = f[2]
+		_check(ab.position.y < gy and ab.end.y > gy and ab.end.y <= gy + 0.12, "%s: podkładka %s nie na gruncie" % [tag, ab])
+	for key: String in ["caps", "knees", "feet"]:
+		for e: Array in p[key]:
+			var ab := _box_aabb(e[0])
+			_check(ab.position.z >= Step3D.STRIP or ab.end.z <= -Step3D.STRIP, "%s: %s %s w pasie gry" % [tag, key, ab])
+	for l: Array in p["legs"]:
+		var post: Transform3D = l[0]
+		if not Level3D.LIQUID_POST_SINK.has(l[2]) and Level3D.is_solid_ch(l[2]):
+			_check(p["feet"].any(func(f: Array) -> bool: return f[1] == post), "%s: noga w %.1f m na gruncie bez podkładki" % [tag, post.origin.x])
+
+## Cztery rogi końca belki (`end` 0,5 — górny, −0,5 — dolny wzdłuż osi y belki) w pudle `box` (2 mm zapasu).
+func _ends_in(beam: Transform3D, end: float, box: Transform3D) -> bool:
+	var inv := box.affine_inverse()
+	var tol := Vector3(0.002 / box.basis.x.length(), 0.002 / box.basis.y.length(), 0.002 / box.basis.z.length())
+	for sx: float in [-0.5, 0.5]:
+		for sz: float in [-0.5, 0.5]:
+			var q := inv * (beam.origin + beam.basis.y * end + beam.basis.x * sx + beam.basis.z * sz)
+			if absf(q.x) > 0.5 + tol.x or absf(q.y) > 0.5 + tol.y or absf(q.z) > 0.5 + tol.z:
+				return false
+	return true
+
+## Prostopadłościan obejmujący pudło 1×1×1 przekształcone przez `x`.
+func _box_aabb(x: Transform3D) -> AABB:
+	return x * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
