@@ -1,6 +1,6 @@
 extends RefCounted
 ## Masa i mowa ciała Trzoska w obrazie (raport Trzosek-AAA A4–A7 i S1, od 1.7.915). Symulacja (enemy_pack.gd) rozpędza wilka, hamuje go w poślizgu,
-## każe mu przysiąść przed skokiem i przewraca po ciężkim trafieniu; tu są pozy, które to pokazują, do tego pysk, uszy, ogon i łapy, które słychać.
+## każe mu przysiąść przed skokiem, przewraca po ciężkim trafieniu i stawia przy deskach; tu są pozy, które to pokazują, do tego pysk, uszy, ogon i łapy, które słychać.
 ## Nakłada się na pozę z klipów (enemy3d.gd `_pose_quad`). Pozy stałe (POSES) powstają raz na grę z pozy `idle`; lot, lądowanie i leżenie to
 ## chwile klipów `jump`, `land` i `death`. Czysty obraz: symulacji nie dotyka, a poza kadrem liczy tylko zegary i kroki.
 
@@ -13,6 +13,8 @@ const POSES := {
 	"coil": {"pitch": -5.0, "drop": 0.27, "fwd": -0.06, "arch": -6.0, "neck": 6.0, "head": 12.0, "tail": -14.0, "front": -0.02, "rear": 0.15, "wide": 0.02},
 	"skid": {"pitch": 17.0, "drop": 0.20, "fwd": -0.14, "arch": -9.0, "neck": -14.0, "head": -4.0, "tail": -30.0, "front": 0.27, "rear": 0.24, "wide": 0.03},
 	"cringe": {"pitch": 4.0, "drop": 0.21, "fwd": -0.08, "arch": -14.0, "neck": -18.0, "head": 2.0, "tail": 48.0, "front": 0.05, "rear": 0.12, "wide": 0.03},
+	"claw": {"pitch": 33.0, "drop": -0.02, "fwd": 0.20, "arch": 6.0, "neck": -10.0, "head": -18.0, "tail": -16.0, "front": 0.30, "rear": -0.04, "wide": 0.05},
+	"dig": {"pitch": -17.0, "drop": 0.15, "fwd": 0.08, "arch": -7.0, "neck": -16.0, "head": 6.0, "tail": -32.0, "front": 0.20, "rear": 0.06, "wide": 0.05},
 }
 const LIE_U := 0.50                           ## ułamek klipu `death`: leży na boku
 const TOUCH_U := 0.76                         ## ułamek klipu `land`: przednie łapy na ziemi, zad jeszcze w górze
@@ -20,6 +22,22 @@ const TOUCH_U := 0.76                         ## ułamek klipu `land`: przednie 
 ## w biegu sunęłyby po podłodze.
 const GATHER := Vector3(0.40, 0.10, -5.0)
 
+## Deski (L10): `claw` — przednie łapy na deskach, `dig` — pysk i łapy pod nimi (enemy_pack.gd `Boards`). Przednie łapy drapią na zmianę: pociągnięcie
+## w dół, powrót w powietrzu; w zapowiedzi faza tak przyspiesza albo zwalnia, żeby pazury wbiły się dokładnie w chwili ciosu. Miejsca łap: m nad
+## ziemią i m od lica desek na początku i na końcu pociągnięcia, kąt łapy w ° (0 — płasko na ziemi, 90 — płasko na ścianie), `wide` — × rozstaw barków.
+## Kopiący robi to seriami od zapowiedzi do DIG_T s po ciosie, a między nimi stoi na łapach (`rest`) i węszy.
+enum Boards { NONE, HIGH, LOW }
+const BOARD_PAWS := ["tripo__0_Left", "tripo__0_Right"]
+const BOARD_M := Vector2(1.55, 1.20)          ## m od osi wilka do desek: stąd sięga po nie łapami, stąd już na nich stoi
+const BOARD_T := Vector2(0.12, 0.20)          ## s wejścia i wyjścia
+const RAKE_HZ := Vector2(1.5, 2.4)            ## pociągnięć jednej łapy na sekundę: drapie, kopie
+const DIG_T := 0.42
+const RAKE_LEAD := 0.30                       ## cyklu: najkrótszy zamach przed ciosem
+const RAKE_DOWN := 0.55                       ## cyklu: pazury w desce
+const RAKE := {
+	"claw": {"from": Vector3(1.02, 0.03, 82.0), "to": Vector3(0.56, 0.04, 46.0), "out": 0.15, "up": 0.02, "big": 0.12, "wide": 1.15},
+	"dig": {"from": Vector3(0.36, 0.03, 62.0), "to": Vector3(0.05, 0.24, 14.0), "out": 0.08, "up": 0.06, "big": 0.06, "wide": 1.5, "rest": Vector3(0.05, 0.26, 0.0)},
+}
 ## Poślizg i skulenie: s wejścia i wyjścia z pozy.
 const SKID_T := Vector2(0.06, 0.12)
 const CRINGE_T := Vector2(0.05, 0.22)
@@ -79,6 +97,18 @@ var touch_w := 0.0                            ## 0..1: dopiero dotknął ziemi i
 var fallen := 0.0                             ## ułamek klipu `death`, od którego zaczyna się śmierć leżącego
 var _down_t := INF                            ## s od przewrócenia
 var _fell := false                            ## upadek już słychać
+var board_w := 0.0                            ## 0..1: stoi przy deskach
+var low_w := 0.0                              ## 0..1: kopie pod nimi
+var dig_w := 0.0                              ## 0..1: kopie (0 — węszy)
+var _hit_t := INF                             ## s od ciosu w deski
+var big_w := 0.0                              ## 0..1: zamach i cios, który liczy serwer
+var _boards := Boards.NONE
+var _wall := INF                              ## m od osi wilka do lica desek
+var _rake := 0.0                              ## cykle drapania: lewa łapa wbija się w całych, prawa w połówkach
+var _rake_to := NAN                           ## faza, w której wypada cios
+var _rake_n := 0
+var _clock := 0.0
+var _stand := {}                              ## przednia łapa → [baza śródstopia, baza palców, nadgarstek → palce] w pozie stojącej
 var _launch_t := INF
 var _still_t := INF                           ## s bez ruchu
 var _air := false
@@ -105,6 +135,8 @@ func info(d: Dictionary) -> void:
 		_fell = false
 	_down = down
 	_look = d.get("look", Vector3.ZERO)
+	_boards = int(d.get("boards", 0)) as Boards
+	_wall = float(d.get("wall", INF)) * PX
 	var ai := int(d.get("ai", -1))
 	_panic = ai == 10                         # enemy.gd Ai.PANIC
 	_alert = bool(d.get("alert", false))
@@ -158,8 +190,55 @@ func step(dt: float, moving: bool, airborne: bool, vy: float) -> void:
 		_paws(true, 0, true)                      # wybicie z tylnych łap
 	_air = airborne
 	touch_w = move_toward(touch_w, 0.0, dt / 0.2)
+	_board_step(dt, dead, airborne)
 	_look_step(dt, dead, biting)
 	_paw_beats(moving and not airborne and skid_w < 0.5 and lie_w < 0.1)
+
+func _board_step(dt: float, dead: bool, airborne: bool) -> void:
+	_clock += dt
+	var want := 0.0
+	if _boards != Boards.NONE and not dead and not airborne and lie_w < 0.1:
+		want = 1.0 - smoothstep(BOARD_M.y, BOARD_M.x, _wall)
+	board_w = move_toward(board_w, want, dt / (BOARD_T.x if want > board_w else BOARD_T.y))
+	if board_w <= 0.0:
+		low_w = 1.0 if _boards == Boards.LOW else 0.0
+		big_w = 0.0
+		_rake_to = NAN
+		return
+	low_w = move_toward(low_w, 1.0 if _boards == Boards.LOW else 0.0, dt / 0.3)
+	var left: float = _m._motion_remaining
+	var wind: bool = _m._prev_anim == "windup" and _m._clip != "attack" and is_finite(left)
+	big_w = move_toward(big_w, 1.0 if wind else 0.0, dt / (0.10 if wind else 0.35))
+	_hit_t += dt
+	dig_w = move_toward(dig_w, 1.0 if wind or _hit_t < DIG_T else 0.0, dt / 0.12)
+	if wind:
+		if is_nan(_rake_to):
+			_rake_to = ceilf((_rake + RAKE_LEAD) * 2.0) * 0.5
+		_rake = minf(_rake + (_rake_to - _rake) * minf(dt / maxf(left, 0.001), 1.0), _rake_to - 0.01)
+	else:
+		_rake_to = NAN
+		_rake += dt * lerpf(RAKE_HZ.x, RAKE_HZ.y * dig_w, low_w)
+	var n := int(floorf(_rake * 2.0))
+	if n != _rake_n:
+		_rake_n = n
+		if board_w > 0.6 and (_boards == Boards.HIGH or dig_w > 0.5):
+			_scratch(false)
+
+## Cios serwera w deski (enemy3d.gd `trigger`): pazury łapy, na którą czekała zapowiedź, wbijają się teraz.
+func rake_hit() -> void:
+	_rake = _rake_to if not is_nan(_rake_to) else ceilf(_rake * 2.0) * 0.5
+	_rake_to = NAN
+	_rake_n = int(roundf(_rake * 2.0))
+	big_w = 1.0
+	_hit_t = 0.0
+	_scratch(true)
+
+func _scratch(big: bool) -> void:
+	if not is_finite(_wall):
+		return
+	var low := _boards == Boards.LOW
+	var from: Vector3 = RAKE["dig" if low else "claw"]["from"]
+	_m._push_fx({"ev": "rake", "big": big, "low": low, "at": Vector2(_wall / PX * _m._face_goal, -(from.x - 0.1) / PX)})
 
 ## Pierwszy sus z postoju zaczyna się od zadnich łap i jest od razu galopem: stęp na 0,15 s przejścia wyglądał jak dreptanie w miejscu.
 func _start_run() -> void:
@@ -206,7 +285,7 @@ func _look_step(dt: float, dead: bool, biting: bool) -> void:
 			w = 0.6 if _m._prev_anim == "windup" and _m._bite_left() > 0.1 else 0.0      # w wypadzie pysk prowadzi klip
 		elif _m._prev_anim == "run" or _m._prev_anim == "walk":
 			w = 0.6
-		w *= (1.0 - 0.7 * cringe_w) * (1.0 - 0.5 * absf(_m._face_goal - _m._face))       # w zwrocie łeb prowadzi `_quad_turn`
+		w *= (1.0 - 0.7 * cringe_w) * (1.0 - lerpf(0.5, 1.0, low_w) * board_w) * (1.0 - 0.5 * absf(_m._face_goal - _m._face))       # w zwrocie łeb prowadzi `_quad_turn`
 		var to := Vector3(_look.x * PX, -_look.y * PX, -_m.position.z)
 		if to.length() > 0.1:
 			_look_dir = to.normalized() if _look_w < 0.01 else _look_dir.lerp(to.normalized(), 1.0 - exp(-12.0 * dt)).normalized()
@@ -214,6 +293,8 @@ func _look_step(dt: float, dead: bool, biting: bool) -> void:
 	var ear: float = EARS["rest"]
 	if cringe_w > 0.3 or lie_w > 0.3 or _m._hr_x.x != 0.0 and absf(_m._hr_x.x) > 2.0:
 		ear = EARS["hurt"]
+	elif board_w > 0.3:
+		ear = EARS["hark" if _boards == Boards.LOW else "guard"]
 	elif biting:
 		ear = EARS["bite"]
 	elif _panic:
@@ -242,7 +323,13 @@ func _pose(n: String) -> Array:
 func begin() -> void:
 	if _poses.has(_m.kind) or not _m._qsamp.has("idle"):
 		return
+	_m._mix_quad(_m._qsamp["idle"], 1.0)
 	var all := {}
+	var stand := {}
+	for key in BOARD_PAWS:
+		var c: Array = _m._q_limbs[key]
+		stand[key] = [_m._gp(c[2]).basis.orthonormalized(), _m._gp(c[3]).basis.orthonormalized(), _m._gp(c[4]).origin - _m._gp(c[2]).origin]
+	all["stand"] = stand
 	for n in POSES:
 		all[n] = _build(POSES[n])
 	all["lie"] = _m._sample_quad(LIE_U * _m._qlen("death"), "death") if _m._qhas("death") else []
@@ -306,6 +393,10 @@ func ground_layers() -> void:
 	var skid := _ease(skid_w) * absf(_m._cam_c)
 	if skid > 0.001:
 		_m._mix_quad(_pose("skid"), skid)
+	if board_w > 0.001:
+		_m._mix_quad(_pose("claw"), _ease(board_w))
+		if low_w > 0.001:
+			_m._mix_quad(_pose("dig"), _ease(board_w) * _ease(low_w))
 	if cringe_w > 0.001:
 		_m._mix_quad(_pose("cringe"), 0.9 * _ease(cringe_w))
 	if touch_w > 0.001 and not _pose("touch").is_empty():
@@ -331,6 +422,57 @@ func lie_layer() -> void:
 				deg_to_rad(KICK.x) * k * sin(TAU * KICK.y * _down_t + float(i) * 1.9))
 		i += 1
 
+## Po podparciu tylnych łap: przednie na deskach, w układzie modelu (x — w stronę desek, y — w górę od ziemi), więc sięgają ich przy każdej skali wilka.
+func paws_on_boards() -> void:
+	if board_w < 0.001 or not _poses.has(_m.kind) or not is_finite(_wall):
+		return
+	var sk: Skeleton3D = _m._sk
+	var inv: Transform3D = sk.global_transform.affine_inverse() * _m.global_transform
+	var w := _ease(board_w)
+	for i in 2:
+		var c: Array = _m._q_limbs[BOARD_PAWS[i]]
+		var st: Array = _poses[_m.kind]["stand"][BOARD_PAWS[i]]
+		var keep: Array = []
+		for j in 4:
+			keep.append(sk.get_bone_pose_rotation(c[j]))
+		var at := _paw_at("claw", i)
+		if low_w > 0.001:
+			at = at.lerp(_paw_at("dig", i), _ease(low_w))
+		var a: Vector3 = _m._gp(c[0]).origin
+		var z: float = (inv.affine_inverse() * a).z * lerpf(RAKE["claw"]["wide"], RAKE["dig"]["wide"], low_w)
+		var turn := Basis(Vector3.RIGHT, deg_to_rad(at.z))
+		var wrist: Vector3 = inv * Vector3(at.x, at.y, z) - turn * (st[2] as Vector3)
+		var mid: Vector3 = _m._gp(c[1]).origin
+		_m._two_bone(c[0], c[1], c[2], a.distance_to(mid), mid.distance_to(_m._gp(c[2]).origin), wrist, Vector3(signf(a.x) * 0.35, -0.6, 1.0).normalized())
+		_m._set_global_basis(c[2], turn * (st[0] as Basis))
+		_m._set_global_basis(c[3], turn * (st[1] as Basis))
+		if w < 0.999:
+			for j in 4:
+				sk.set_bone_pose_rotation(c[j], (keep[j] as Quaternion).slerp(sk.get_bone_pose_rotation(c[j]), w))
+
+## Łapa `i` w pociągnięciu: x — m od osi wilka, y — m nad ziemią, z — kąt łapy w °.
+func _paw_at(how: String, i: int) -> Vector3:
+	var r: Dictionary = RAKE[how]
+	var from: Vector3 = r["from"]
+	var to: Vector3 = r["to"]
+	var u := fposmod(_rake + 0.5 * float(i), 1.0)
+	var s := 0.0
+	var off := 0.0
+	if u < RAKE_DOWN:
+		var t := u / RAKE_DOWN
+		s = t + 0.035 * sin(TAU * 3.0 * t)             # pazury haczą i puszczają
+	else:
+		var t := (u - RAKE_DOWN) / (1.0 - RAKE_DOWN)
+		s = 1.0 - smoothstep(0.0, 0.85, t)
+		off = sin(PI * t)
+	var p := from.lerp(to, s)
+	var big: float = big_w * off
+	var at := Vector3(_wall - p.y - (float(r["out"]) + float(r["big"]) * big) * off, p.x + float(r["up"]) * off + float(r["big"]) * big_w * (1.0 - s), p.z)
+	if dig_w < 1.0 and r.has("rest"):
+		var q: Vector3 = r["rest"]
+		at = Vector3(_wall - q.y - 0.06 * float(i), q.x, q.z).lerp(at, _ease(dig_w))
+	return at
+
 static func _ease(w: float) -> float:
 	return w * w * (3.0 - 2.0 * w)
 
@@ -344,6 +486,15 @@ func body() -> Vector4:
 	if x != Vector4.ZERO:
 		var k := 1.0 - lie_w
 		o += Vector4(-deg_to_rad(x.x * HIT.x), deg_to_rad(absf(x.x) * HIT.w) * _side, -x.w * HIT.z, -absf(x.y) * HIT.y) * k
+	if board_w > 0.001:
+		# ciężar idzie za łapą, która ciągnie; w zamachu tułów wspina się, w ciosie opada
+		var hi := board_w * (1.0 - low_w)
+		o.y += deg_to_rad(3.5) * sin(TAU * _rake) * hi
+		o.w -= 0.018 * (0.5 - 0.5 * cos(2.0 * TAU * _rake)) * board_w
+		var nose := _ease(board_w) * _ease(low_w) * (1.0 - _ease(dig_w))
+		o += Vector4(-deg_to_rad(4.0), 0.0, 0.05, -0.03) * nose                 # węszy: pysk do samej szpary
+		if not is_nan(_rake_to):
+			o.x += deg_to_rad(5.0) * big_w * hi
 	if _launch_t < LAUNCH_T:
 		o.x += deg_to_rad(LAUNCH_PITCH) * smoothstep(0.0, 0.05, _launch_t) * (1.0 - smoothstep(0.1, LAUNCH_T, _launch_t)) * (1.0 - _m._air_w)
 	if _m._air_w > 0.002:
@@ -395,6 +546,16 @@ func head() -> void:
 				_m._rot_world(bi, Vector3.UP, deg_to_rad(HIT_HEAD.y * x) * _side * 0.5)
 	if _look_w > 0.001:
 		_aim_head(_ease(_look_w))
+	if board_w > 0.001:
+		# kopiący węszy wzdłuż szpary pod deskami: szybkie wciągnięcia powietrza i powolny ruch pyska w bok; drapiący szarpie łbem w ciosie
+		var sniff := _ease(board_w) * _ease(low_w) * (1.0 - 0.8 * _ease(dig_w))
+		var nod := deg_to_rad(5.0 * sin(TAU * 4.2 * _clock)) * sniff - deg_to_rad(9.0) * big_w * board_w * (1.0 - low_w) * float(is_nan(_rake_to))
+		var side := deg_to_rad(15.0 * sin(TAU * 0.4 * _clock)) * sniff
+		for n in ["tripo__Spine_4", "tripo__Head_0"]:
+			var bi := _bone(n)
+			if bi >= 0:
+				_m._rot_world(bi, Vector3.RIGHT, nod * 0.5)
+				_m._rot_world(bi, Vector3.UP, side * 0.5)
 	for n in ["bone_10", "bone_11"]:
 		var bi := _bone(n)
 		if bi >= 0:

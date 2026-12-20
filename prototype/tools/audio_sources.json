@@ -689,6 +689,14 @@
    "supplier": "Tovusound",
    "license": "sonniss-gdc-2.0"
   },
+  "knife_scratch_table": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 5of8/Sound Ex Machina - SCRATCHES/Scratching knife on wooden table.wav",
+   "sha256": "bf689b851ac951149e16b880e2e0785bdd405baa3c46f3f8e0f1f22991741564",
+   "pack": "Sonniss GDC 2019 — SCRATCHES",
+   "supplier": "Sound Ex Machina",
+   "license": "sonniss-gdc-2.0"
+  },
   "knife_swing_04": {
    "kind": "lib",
    "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 3of8/Gamemaster Audio - Punch and Combat Sounds/whoosh_weapon_knife_swing_04.wav",
@@ -1511,6 +1519,14 @@
    "sha256": "faf7b8ae2b6e9df6a7a0dceb1988c1e822acab44c3995cbb3254919b72811acd",
    "pack": "Sonniss GDC 2023 — Melee Weapons Sound Effects Pack 1",
    "supplier": "David Dumais Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "wood_scrape_09": {
+   "kind": "lib",
+   "file": "sonniss/2024/InMotionAudio - Wood/WOODFric_Scrapes09_InMotionAudio_Wood.wav",
+   "sha256": "266a78885ce27d7e8991d21465306d2369a2ce103ceef29e2acc23d0417f3ec8",
+   "pack": "Sonniss GDC 2024 — Wood",
+   "supplier": "InMotionAudio",
    "license": "sonniss-gdc-2.0"
   },
   "ws_ak74_strip": {

@@ -1245,7 +1245,7 @@ func _chase(target: Node2D, speed: float, delta: float) -> void:
 func _separation(speed: float, gap := 9.0) -> float:
 	var push := 0.0
 	for e in _near(global_position, gap + 3.0):
-		if not is_instance_valid(e) or e == self or e.get_script() != get_script() or not e.alive or not e.active:
+		if not is_instance_valid(e) or e == self or e.get_script() != get_script() or not e.alive or not e.active or e._beh.yields_way():
 			continue
 		var dx: float = global_position.x - e.global_position.x
 		if absf(dx) < gap and absf(global_position.y - e.global_position.y) < 12.0:
@@ -1613,6 +1613,20 @@ func _barricade_toward(goal: Vector2) -> Node2D:
 		if b == _claw_wall and absf(goal.x - rc.get_center().x) < rc.size.x * 0.5 + 24.0:
 			return b
 	return null
+
+## Barykada na poziomie wroga, najbliższa i najwyżej `reach` px od niego (widok u klienta: na czym leżą łapy Trzoska).
+func claw_wall_near(reach: float) -> Node2D:
+	var best: Node2D = null
+	for n in get_tree().get_nodes_in_group("breakables"):
+		var b := n as Node2D
+		if b == null or b.is_queued_for_deletion() or float(b.get("hp")) <= 0.0 or not (b.call("mat_def")["breaks"] as Array).has("claw"):
+			continue
+		var rc: Rect2 = b.call("hit_rect")
+		var dx := absf(rc.get_center().x - global_position.x)
+		if absf(rc.end.y - global_position.y) <= 6.0 and dx <= reach:
+			reach = dx
+			best = b
+	return best
 
 ## --- API walki (combat.gd) -------------------------------------------------
 

@@ -101,6 +101,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | impact_concrete_brick | nagranie | Sonniss GDC 2017 — Bullet Impact Sounds | Gamemaster Audio | sonniss-gdc-2.0 | bullet_impact_concrete_brick_01.wav |
 | impact_rock_4 | nagranie | Sonniss GDC 2020 — Hand Guns Sound Effects Pack | Olivier Girardot | sonniss-gdc-2.0 | Bullet rock Impact 4.wav |
 | jump_land_two_feet | nagranie | Sonniss GDC 2017 — Edward – Foleyart Collection Add-On Extended Footsteps | Tovusound | sonniss-gdc-2.0 | 289_Foley_Footsteps_Rocks_Sneaker_Jump_Land_On_Two_Feet_Close.wav |
+| knife_scratch_table | nagranie | Sonniss GDC 2019 — SCRATCHES | Sound Ex Machina | sonniss-gdc-2.0 | Scratching knife on wooden table.wav |
 | knife_swing_04 | nagranie | Sonniss GDC 2018 — Punch and Combat Sounds | Gamemaster Audio | sonniss-gdc-2.0 | whoosh_weapon_knife_swing_04.wav |
 | large_beast_taunt_03 | nagranie | Sonniss GDC 2018 — Monster Within | SoundMorph | sonniss-gdc-2.0 | Monster Within - Large Beast - Taunt2Stun03.wav |
 | large_monster11_roar03 | nagranie | Sonniss GDC 2023 — Monster Sound FX Pack 2 | David Dumais Audio | sonniss-gdc-2.0 | MonsterPack2_LargeMonster11_Roar03.wav |
@@ -204,6 +205,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | wind_pines | nagranie | Sonniss GDC 2019 — Winter textures vol.1 | Ivo Vicic | sonniss-gdc-2.0 | 58 Wind in pines_mid field_MS stereo.wav |
 | wood_crash_13 | nagranie | Sonniss GDC 2024 — Explosion SFX Pack | DavidDumais | sonniss-gdc-2.0 | WOODCrsh_Designed Wood Crash And Debris 13_DDUMAIS_NONE.wav |
 | wood_impact_23 | nagranie | Sonniss GDC 2023 — Melee Weapons Sound Effects Pack 1 | David Dumais Audio | sonniss-gdc-2.0 | WOODImpt_Impact Wood 23_DDUMAIS_NONE.wav |
+| wood_scrape_09 | nagranie | Sonniss GDC 2024 — Wood | InMotionAudio | sonniss-gdc-2.0 | WOODFric_Scrapes09_InMotionAudio_Wood.wav |
 | ws_ak74_strip | nagranie | Sonniss GDC 2020 — AK-74 | FLYSOUND | sonniss-gdc-2.0 | AK0709 AK-74 assemble disassemble.wav |
 | ws_chisel | nagranie | Sonniss GDC 2023 — Nuts And Bolts | 344 Audio | sonniss-gdc-2.0 | Hitting Chisel With Hammer Close.wav |
 | ws_cotton_rub | nagranie | Sonniss GDC 2017 — Parched | Eiravaein Sound | sonniss-gdc-2.0 | Parched,drawing,dense,paper,cotton,eraser,rubbing,short,smooth,alt2.wav |

@@ -44,7 +44,8 @@ Odsłuch 2026-11-25, z nagrań: Łupacz w skorupie — shell_ricochet, shell_cra
 Odsłuch 2026-11-26, z nagrań: pancerna kula Łupacza (LUPACZ_PLAN.md L4) — shell_curl, shell_roll_loop; chwyt spod ziemi (L2) — mole_grab.
 Odsłuch 2026-11-30, z nagrań: jedzący Trzosek (TRZOSEK_REST_PLAN.md T3) — trzosek_eat, wersja „warstwy” (rwanie, gryzienie, kość, warkot).
 Od 2026-12-19, z nagrań: Trzosek z bliska (raport Trzosek-AAA S2–S3) — trzosek_growl, trzosek_bite, trzosek_snap.
-Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap, trzosek_yelp; łapy w biegu (S1) — trzosek_step, trzosek_pad.
+Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap, trzosek_yelp; łapy w biegu (S1) — trzosek_step, trzosek_pad;
+pazury w deskach (L10) — trzosek_rake.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
@@ -1218,6 +1219,32 @@ def _trzosek_pad_bake() -> None:
         finalize("trzosek_pad_%d" % (i + 1), x, lufs=-25.0, fade_out_ms=25)
 
 
+# Pazury w deskach (raport Trzosek-AAA L10): jedno pociągnięcie łapy. Drewno ciągnięte po drewnie niesie ciało dźwięku, nóż po stole — cztery
+# pazury obok siebie, każdy chwilę po poprzednim; na początku wbicie (klik pazurów i krótki trzask drzazgi).
+TRZOSEK_RAKE_NEEDS = ["wood_scrape_09", "knife_scratch_table", "claws_anf003", "wood_impact_23"]
+_RAKES = ((.10, .30, .00), (.22, .26, .34), (.14, .34, .52), (.26, .24, .16), (.08, .36, .62))      # start drewna, długość, start noża [s]
+
+
+def _trzosek_rake_bake() -> None:
+    for i, (t0, dur, k0) in enumerate(_RAKES):
+        r = Rng(0xE1C0 + i * 1873)
+        n = ms(dur * 1000.0 + 170.0)
+        semis = (-3.0, 1.0, -1.0, 2.5, -4.5)[i]
+        body = _clip("wood_scrape_09", t0, dur + .10, semis, dur + .05, tail=dur * .6, onset=False)
+        parts = [(body, 1.0, .012)]
+        for j in range(3):                                       # pazury: to samo skrobnięcie nieco wyżej i później
+            claw = d.filt(_clip("knife_scratch_table", k0 + .05 * j, dur + .08, 3.0 + 2.5 * j + r.bipolar(.6), dur * r.uniform(.75, 1.0), tail=dur * .5, onset=False),
+                          "hp", 700.0, order=2)
+            parts.append((_unit(claw), .42 - .07 * j, .010 + .016 * j))
+        hit = d.filt(_clip("claws_anf003", _CLAW_HITS[i][0] - .012, .12, -2.0, .08, tail=.05), "hp", 500.0, order=2)
+        knock = d.lp(_clip("wood_impact_23", 0.0, .20, 2.0 + i, .09, tail=.07), 1400.0)
+        parts += [(_unit(hit), .8), (_unit(knock), .55)]
+        rate = d.env_pts(n, [(0, 26.0 + 3 * i), (dur, 14.0), (n / d.SR, 10.0)])
+        x = d.mix(parts, n) * (.62 + .38 * np.abs(np.sin(np.pi * np.cumsum(rate) / d.SR)))      # pazury haczą i puszczają
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 130.0, order=2)), 1.5), -6.0)
+        finalize("trzosek_rake_%d" % (i + 1), x, lufs=-20.0, fade_out_ms=50)
+
+
 WOLEK_ATTACK_NEEDS = ["beast01_attack_08", "beast01_threaten_06", "orc_grunt_003"]
 
 
@@ -1678,6 +1705,7 @@ def enemies() -> None:
     bc.hybrid(_keys("trzosek_yelp", 2), _trzosek_yelp_bake, TRZOSEK_YELP_NEEDS)
     bc.hybrid(_keys("trzosek_step", 5), _trzosek_step_bake, TRZOSEK_STEP_NEEDS)
     bc.hybrid(_keys("trzosek_pad", 5), _trzosek_pad_bake, TRZOSEK_PAD_NEEDS)
+    bc.hybrid(_keys("trzosek_rake", 5), _trzosek_rake_bake, TRZOSEK_RAKE_NEEDS)
     bc.hybrid(_keys("trzosek_eat", 3), _eat_layers_bake, EAT_LAYER_NEEDS)
     bc.hybrid(_keys("wolek_attack", 2), _wolek_attack_bake, WOLEK_ATTACK_NEEDS)
     bc.hybrid(_keys("wolek_death", 2), _wolek_death_bake, WOLEK_DEATH_NEEDS)

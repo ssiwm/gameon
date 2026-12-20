@@ -2,7 +2,7 @@ extends SceneTree
 ## Trzosek: ciężar i mowa ciała w widoku 3D (raport Trzosek-AAA etap 3, 1.7.915; wolf_motion.gd, enemy3d.gd `_still_bones`).
 ## Stałe i numery stanów zgodne z symulacją. Pozy: przysiad, poślizg, skulenie, lot za torem, leżenie po ciężkim trafieniu i zerwanie się — łapy stoją
 ## na ziemi, nic nie wchodzi w podłogę. Szyja prosta po zwrocie w galopie (kości bez ścieżek w klipach nie zbierają obrotów). Ruszanie od pierwszego
-## susa, lądowanie wprost w galop. Pysk za graczem, uszy i ogon wg stanu. Łapy słychać dwa razy na cykl, w chwili kontaktu, w postoju i w poślizgu nie.
+## susa, lądowanie wprost w galop. Pysk za graczem, uszy i ogon wg stanu. Deski (etap 4, 1.7.916): łapy na licu desek, na zmianę i w chwili ciosu. Łapy słychać dwa razy na cykl, w chwili kontaktu, w postoju i w poślizgu nie.
 ##   godot --headless --path prototype -s tools/test_trzosek_motion.gd     → ostatni wiersz: [TRZOSEK-MOTION] PASS / FAIL
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const WolfMotion := preload("res://scripts/wolf_motion.gd")
@@ -100,6 +100,7 @@ func _process(_delta: float) -> bool:
 	_flight()
 	_gaze()
 	_beats()
+	_boards()
 	print("[TRZOSEK-MOTION] %s (%d)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(0 if _fails == 0 else 1)
 	return true
@@ -109,6 +110,7 @@ func _contract() -> void:
 	var Enemy := load("res://scripts/enemy.gd") as GDScript
 	_ok(is_equal_approx(float(Pack.DOWN_T), WolfMotion.DOWN_T) and Pack.Mass == WolfMotion.Mass and is_equal_approx(WolfMotion.RISE.x + WolfMotion.RISE.y, 0.6),
 			"stałe widoku zgodne z symulacją: leży %.2f s, masa %s" % [WolfMotion.DOWN_T, str(WolfMotion.Mass.keys())])
+	_ok(Pack.Boards == WolfMotion.Boards, "role przy deskach te same co w symulacji: %s" % str(WolfMotion.Boards.keys()))
 	var ai: Dictionary = Enemy.Ai
 	_ok([ai["PANIC"], ai["LISTEN"], ai["INVESTIGATE"], ai["SEARCH"]] == [10, 3, 5, 6], "numery stanów AI, po których widok poznaje panikę i nasłuch")
 
@@ -318,4 +320,84 @@ func _beats() -> void:
 		skid.append_array(_events(e, ["paws", "scrape"]))
 	var scr := skid.filter(func(ev: Dictionary) -> bool: return String(ev["ev"]) == "scrape")
 	_ok(scr.size() == 1 and float(scr[0]["way"]) > 0.0 and skid.size() - scr.size() <= 1, "poślizg: jeden zgrzyt w stronę, w którą sunie (%d), łapy nie stukają (%d)" % [scr.size(), skid.size() - scr.size()])
+	e.free()
+
+const WALL := 12.5                                ## px od środka wilka do lica desek: odstęp z symulacji (enemy_pack.gd WALL_GAP + pół kafla − BOARDS_FACE)
+
+## Wilk przy deskach w rytmie serwera: zapowiedź 0,28 s, cios, przerwa 0,9 s. Zbiera zdarzenia pazurów i woła `probe` co klatkę.
+func _claw(e: Node3D, role: int, hits: int, probe: Callable, flip := false) -> Array:
+	var got: Array = []
+	for h in hits:
+		for f in 71:
+			var left := (71 - f) * DT
+			var wind := left <= 0.28
+			_step(e, "windup" if wind else "idle", 0.0, {"boards": role, "wall": WALL, "motion_action": "rake", "winding": wind, "windup_remaining": left, "windup_duration": 0.28}, flip)
+			if f == 70:
+				e.trigger("attack", "rake")
+			for ev in _events(e, ["rake", "paws"]):
+				ev["t"] = h * 71 + f
+				got.append(ev)
+			probe.call(wind)
+	return got
+
+func _boards() -> void:
+	var wall := WALL * PX
+	for who in [["zwykły", 4, false, false], ["przewodnik", 1, true, false], ["zwykły w lewo", 2, false, true]]:
+		var e := _make(who[1])
+		if who[2]:
+			e.leader = true
+			e.setup("trzosek")
+		_go(e, 0.6, 0.0, {}, who[3])
+		var way := -1.0 if who[3] else 1.0
+		# najbliżej lica: łapa i pysk (ujemne — za deskami); `alone` — klatki, w których żadna łapa nie trzyma desek. Słownik, bo lambda kopiuje liczby
+		var m := {"paw": INF, "mouth": INF, "feet": 0.0, "up": INF, "alone": 0, "n": 0, "lamp": 0.0}
+		_claw(e, WolfMotion.Boards.HIGH, 1, func(_w: bool) -> void: pass, who[3])
+		var got := _claw(e, WolfMotion.Boards.HIGH, 4, func(_w: bool) -> void:
+			m.n += 1
+			var gaps: Array = FRONT.map(func(p: String) -> float: return wall - _bone(e, p + "_Limb_4").x * way)
+			m.paw = minf(m.paw, minf(gaps[0], gaps[1]))
+			m.mouth = minf(m.mouth, wall - (e.mouth_world().x - e.global_position.x) * way)
+			m.alone += int(minf(gaps[0], gaps[1]) > 0.08)
+			for p in REAR:
+				m.feet = maxf(m.feet, absf(_paw(e, p)))
+			m.lamp = maxf(m.lamp, e._eye_light.light_energy if e._eye_light.visible else 0.0)
+			m.up = minf(m.up, _pitch(e)), who[3])
+		var big := got.filter(func(ev: Dictionary) -> bool: return bool(ev.get("big", false)))
+		_ok(m.n == 4 * 71 and m.up >= 20.0 and m.feet <= 0.05 and m.paw >= 0.0 and m.mouth >= 0.0 and m.alone <= m.n / 10,
+				"deski/%s: przód w górze (%.0f°), tylne łapy na ziemi (%.3f m), łapy i pysk przed licem (%.2f, %.2f m), zawsze któraś łapa trzyma (bez: %d z %d klatek)" % [who[0], m.up, m.feet, m.paw, m.mouth, m.alone, m.n])
+		_ok(big.size() == 4 and got.size() >= 12 and got.size() <= 18 and big.all(func(ev: Dictionary) -> bool: return int(ev["t"]) % 71 == 70 and signf((ev["at"] as Vector2).x) == way),
+				"deski/%s: cios w klatce serwera (%d z 4), między ciosami drapie na zmianę (%d pociągnięć w 4,7 s)" % [who[0], big.size(), got.size()])
+		var full := float(Enemy3D.SPEC["trzosek"]["eye_light"]["energy"])
+		_ok(m.lamp > 0.05 and m.lamp <= 0.25 * full, "deski/%s: światło zapowiedzi najwyżej %.2f z %.1f — kurz z desek obok lampy się nie pali" % [who[0], m.lamp, full])
+		# chwila ciosu: pazury jednej łapy na licu, wysoko, druga nisko
+		_claw(e, WolfMotion.Boards.HIGH, 1, func(_w: bool) -> void: pass, who[3])
+		_step(e, "idle", 0.0, {"boards": 1, "wall": WALL}, who[3])
+		var y: Array = FRONT.map(func(p: String) -> float: return _bone(e, p + "_Limb_4").y)
+		var g: Array = FRONT.map(func(p: String) -> float: return wall - _bone(e, p + "_Limb_4").x * way)
+		var in_contact: float = g[0] if y[0] > y[1] else g[1]
+		_ok(absf(y[0] - y[1]) >= 0.3 and in_contact <= 0.06, "deski/%s: w ciosie jedna łapa wysoko na deskach (%.2f m od lica), druga %.2f m niżej" % [who[0], in_contact, absf(y[0] - y[1])])
+		_go(e, 0.4, 0.0, {}, who[3])
+		var low := 0.0
+		for p in FRONT + REAR:
+			low = maxf(low, absf(_paw(e, p)))
+		_ok(low <= 0.05 and e._wolf.board_w == 0.0, "deski/%s: po deskach staje na czterech łapach (%.3f m)" % [who[0], low])
+		e.free()
+	# drugi wilk: kopie pod deskami przy ciosie, potem węszy z nosem przy ziemi
+	var e := _make(3)
+	_go(e, 0.6)
+	_claw(e, WolfMotion.Boards.LOW, 1, func(_w: bool) -> void: pass)
+	var nose := {"sniff": -INF, "pitch": -INF, "paw": 0.0, "n": 0, "deep": INF, "wall": -INF}
+	var got := _claw(e, WolfMotion.Boards.LOW, 4, func(_w: bool) -> void:
+		nose.pitch = maxf(float(nose.pitch), _pitch(e))
+		nose.deep = minf(float(nose.deep), _lowest(e))
+		nose.wall = maxf(float(nose.wall), e.mouth_world().x - e.global_position.x - wall)
+		if e._wolf.dig_w == 0.0:
+			nose.n = int(nose.n) + 1
+			nose.sniff = maxf(float(nose.sniff), e.mouth_world().y - e.global_position.y)
+			for p in FRONT:
+				nose.paw = maxf(float(nose.paw), absf(_paw(e, p))))
+	_ok(float(nose.pitch) <= -5.0 and float(nose.sniff) <= 0.25 and float(nose.paw) <= 0.06 and int(nose.n) >= 50 and float(nose.deep) > -0.04 and float(nose.wall) <= 0.0,
+			"drugi wilk: przód nisko (%.0f°), węszy %d klatek z pyskiem %.2f m nad ziemią i łapami na niej (%.3f m), nic w podłodze (%.3f m) ani w deskach" % [nose.pitch, nose.n, nose.sniff, nose.paw, nose.deep])
+	var big := got.filter(func(ev: Dictionary) -> bool: return bool(ev.get("big", false)))
+	_ok(big.size() == 4 and got.size() >= 8 and got.all(func(ev: Dictionary) -> bool: return bool(ev.get("low", false)) and (ev["at"] as Vector2).y > -5.0), "drugi wilk: kopie seriami (%d pociągnięć, %d ciosy), nisko" % [got.size(), big.size()])
 	e.free()

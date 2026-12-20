@@ -135,6 +135,8 @@ const VOICE := {
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
 	# łapy w biegu (S1): para wilków to ok. 12 uderzeń na sekundę, więc najwyżej 4 głosy i odstęp; nad krokami graczy, pod kłapnięciem
 	"trzosek_step": [32, 4, 22], "trzosek_pad": [32, 4, 22],
+	# pazury w deskach (L10): barykada puszcza powoli, więc skrobanie ma być słychać zza ściany, ale nie głośniej od kłapnięcia
+	"trzosek_rake": [38, 3, 60],
 	# odgłosy snu (IDLE_PLAN.md I3): tło, pierwsze do kradzieży; najwyżej 2 z rodziny i odstęp, żeby śpiąca wataha nie chrapała chórem
 	"wolek_sleep": [22, 2, 700], "rzeznik_sleep": [22, 2, 700], "trzosek_sleep": [22, 2, 700], "trzosek_eat": [24, 2, 500], "slepiec_sleep": [22, 2, 700], "kaplan_sleep": [22, 2, 700],
 }

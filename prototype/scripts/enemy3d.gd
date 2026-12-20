@@ -418,6 +418,7 @@ const VARY_FN := """
 uniform vec3 tint = vec3(1.0);
 uniform sampler2D scar_tex : hint_default_black, filter_linear_mipmap, repeat_enable;
 uniform vec3 scar_pick = vec3(0.0);    // który układ blizn (kanał maski)
+uniform float lead = 0.0;              // przewodnik: wybielone kolce, kły i pysk (wszystko, co w teksturze jest kością)
 """
 const VARY_FRAG := """
 	float scar = clamp(dot(texture(scar_tex, UV).rgb, scar_pick), 0.0, 1.0);
@@ -425,6 +426,11 @@ const VARY_FRAG := """
 	float scar_pale = smoothstep(0.52, 0.90, scar);
 	c *= tint * mix(vec3(1.0), vec3(0.30, 0.24, 0.26), scar_dead);
 	c = mix(c, vec3(0.40, 0.19, 0.135) * (0.40 + 3.2 * dot(c, vec3(0.333))), scar_pale);
+	if (lead > 0.0) {
+		float lum = dot(c, vec3(0.333));
+		float bone = smoothstep(0.42, 0.66, c.g / max(c.r, 0.001)) * smoothstep(0.03, 0.12, lum) * smoothstep(0.10, 0.25, c.b / max(c.g, 0.001));
+		c = mix(c, vec3(0.92, 0.88, 0.78) * (0.30 + 1.9 * lum), lead * bone);
+	}
 """
 const VARY_ROUGH := """
 	ROUGHNESS = clamp(ROUGHNESS + 0.10 * scar_dead - 0.22 * scar_pale, 0.1, 1.0);
@@ -2751,7 +2757,7 @@ func setup(k: String, veiled := false) -> bool:
 		# wysokością (prześwit `_fit_px`, clip_audit).
 		_scale = float(_spec["scale"])
 	if _spec.has("variants") and pack_no >= 0:
-		_vary = lerpf(VARY_SCALE.x, VARY_SCALE.y, _vary_pick(1))
+		_vary = LEAD_SCALE if leader else lerpf(VARY_SCALE.x, VARY_SCALE.y, _vary_pick(1))
 		_scale *= _vary
 		_phase = TAU * _vary_pick(2)
 	_pivot.scale = Vector3.ONE * _scale
@@ -3359,6 +3365,8 @@ func trigger(clip: String, action := "") -> void:
 		_hop_t = 0.0 if next == "bite" and _motion_weight > 0.0 else -1.0
 		_hop_x = -INF
 		_hop_v = 0.0
+		if next == "rake" and _wolf != null:
+			_wolf.rake_hit()
 		if next in RELEASES and _motion_weight > 0.0:
 			# zapowiedź szarży Wołka (A2): z postawy na kostkach od razu galop — przejście z ostatniej pozy zapowiedzi, bez części „odzyskania”
 			# klipu (wraca do pozy stojącej i na 0,1 s prostowała go w pierwszym susie)
@@ -4882,6 +4890,8 @@ func _place_eyes() -> void:
 		var el: Dictionary = _spec.get("eye_light", {})
 		_eye_light.visible = _lamp_w > 0.01
 		_eye_light.light_energy = float(el.get("energy", EYE_LIGHT_ENERGY)) * _lamp_w * (0.85 + 0.15 * sin(_t * 24.0))
+		if _wolf != null:
+			_eye_light.light_energy *= 1.0 - 0.8 * _wolf.board_w     # L10: kurz z drapanych desek, 20 cm od lampy, palił się jak kula ognia
 		if _eye_light.visible and is_inside_tree():
 			# przed pyskiem, by światło padało na ręce i grunt, a nie od środka głowy; Stalker (SPEC `eye_light.at`: m świata w przód, w górę
 			# i ku kamerze) — tuż przed twarzą i bliżej kamery, żeby krótki zasięg oświetlał twarz, pierś i dłonie od widocznej strony
@@ -5969,6 +5979,8 @@ func _pose_quad(anim: String, delta: float) -> void:
 		_tilt.position.y += _floor_penetration(true, _dead and _dead_t < _death_dur() or down > 0.001) * (1.0 if _dead or _qs > 0.001 else smoothstep(0.2, 0.8, down)) + _sink_y
 	if not _dead and not _airborne and lying < 0.5 and down < 0.4:
 		_quad_support()                           # leżący: łapy ułożone w próbce na ziemi, IK stojącego rozprostowałby je
+		if _wolf != null:
+			_wolf.paws_on_boards()
 		if _qs > 0.001 and _spec.get("death_floor", false) and is_inside_tree():
 			_tilt.position.y += _floor_penetration(false)     # bezpiecznik: przy siadaniu IK tylnych łap jeszcze działa i może docisnąć staw skokowy
 	else:
@@ -5984,6 +5996,9 @@ const VARY_LIGHT := Vector2(0.90, 1.08)      ## × jasność skóry…
 const VARY_WARM := 0.06                       ## …± przesunięcie między czerwienią a brązem
 var pack_no := -1
 var _vary := 1.0
+## Przewodnik (L8): o 12% większy od średniego wilka (największy zwykły: 6%), z jasnymi kolcami i pyskiem i z dwoma układami blizn. Ustawiać przed `setup`.
+const LEAD_SCALE := 1.12
+var leader := false
 
 static func pack_number(node_name: String) -> int:
 	var i := node_name.length()
@@ -6002,7 +6017,8 @@ func _vary_material(sm: ShaderMaterial) -> void:
 	sm.set_shader_parameter("tint", Vector3(1.0 + warm, 1.0 - warm, 1.0 - warm) * lerpf(VARY_LIGHT.x, VARY_LIGHT.y, _vary_pick(4)))
 	var pick := Vector3.ZERO
 	pick[pack_no % 3] = 1.0
-	sm.set_shader_parameter("scar_pick", pick)
+	sm.set_shader_parameter("scar_pick", Vector3(1.0, 0.0, 1.0) if leader else pick)
+	sm.set_shader_parameter("lead", 1.0 if leader else 0.0)
 
 ## Pasy w głębi sceny (SPEC `lanes`, m od płaszczyzny gry): `z` — trzy pasy watahy, `bite` — pas ofiary, do którego schodzi wchodzący na swoją kolej
 ## i gryzący, `circle` — obieg za plecami gracza (`post`: przy stemplu, przed nim), `deck` — na pomoście, skrzyni i krawędzi, gdzie grunt jest wąski,
@@ -6179,6 +6195,9 @@ func _jaw_step(delta: float, anim: String, running: bool) -> void:
 	if _dead:
 		want = -6.0
 		rate = 5.0
+	elif _wolf != null and _wolf.board_w > 0.5:   # drapie ze szczerzonymi kłami, w ciosie kłapie; kopiący węszy z zamkniętym pyskiem
+		want = lerpf(lerpf(13.0, -14.0, _wolf.big_w) + 2.5 * sin(_lt() * 47.0), 22.0, _wolf.low_w)
+		rate = 20.0
 	elif _hop_t >= 0.0:
 		want = JAW_SHUT if _hop_t < 0.17 else 6.0
 		rate = 70.0 if _hop_t < 0.17 else 14.0
@@ -6251,7 +6270,7 @@ func _quad_support() -> void:
 	for key in _q_limbs:
 		var chain: Array = _q_limbs[key]
 		var rear := String(key).begins_with("tripo__1")
-		if rear and rear_w < 0.001:
+		if rear and rear_w < 0.001 or not rear and _wolf != null and _wolf.board_w > 0.5:      # przednie na deskach: wolf_motion.gd `paws_on_boards`
 			_foot_locks.erase(key)
 			_q_anchor.erase(key)
 			continue
