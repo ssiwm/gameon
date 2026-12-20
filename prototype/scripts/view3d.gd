@@ -58,6 +58,7 @@ const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Rockring3D := preload("res://scripts/rockring3d.gd")
 const Track3D := preload("res://scripts/track3d.gd")
 const Floor3D := preload("res://scripts/floor3d.gd")
+const Plaster3D := preload("res://scripts/plaster3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
@@ -1723,10 +1724,12 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	Rockskin3D.prepare(rows_rock, front, digs, falls)
 	var boxes := Rockring3D.boxes(rows_rock, front)
 	Floor3D.prepare(rows, boxes)                           # posadzki hal: beton pod nimi kończy się niżej
+	Plaster3D.prepare(rows)                                # tynk kryjówki i B1: mur za nim stoi głębiej
 	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), boxes)
 	Level3D.build_level(root, rows, trench)
 	Building3D.build(root, rows)
 	Floor3D.build(root, rows)
+	Plaster3D.build(root, rows, niches)
 
 ## Łatka zawału (E2): `f` buduje w trybie `mode` (1 — cała mapa z oknem pod `pair.before`, 2 — samo okno pod `pair.after`); bez `pair`
 ## zwykła budowa. Okno pierwszego planu (`Front3D.patch_cols`) liczy tryb 1 i zostaje do trybu 2.
@@ -3236,6 +3239,25 @@ func _sync_launch_doors() -> void:
 		count.text = "%d / %d" % [ready_n, maxi(1, int(n.get("total")))]
 		count.modulate = Color(col.r, col.g, col.b, 0.85)
 
+## Szerokość napisu `lbl` w metrach (czcionka `font` albo domyślna).
+func _label_w(lbl: Label3D, font: Font) -> float:
+	var f := font if font != null else ThemeDB.fallback_font
+	return f.get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.font_size).x * lbl.pixel_size
+
+## Ciemna płyta z obrzeżem za napisem, jak tabliczki stanowisk: jasny napis na jasnym tynku (`plaster3d.gd`) tracił ok. 40% kontrastu.
+func _sign_plate(root: Node3D, lbl: Label3D, font: Font, at: Vector3) -> void:
+	var w := _label_w(lbl, font) + HubSigns.PAD_M * 2.0
+	var h := float(lbl.font_size) * lbl.pixel_size * 0.85
+	_ld_box(root, Vector3(w + 0.06, h + 0.06, 0.03), at + Vector3(0.0, 0.0, -0.02), _hp_mat(Color(0.2, 0.19, 0.17), 0.7, 0.5))
+	_ld_box(root, Vector3(w, h, 0.03), at, _hp_mat(Color(0.07, 0.075, 0.07), 0.3, 0.75))
+
+## Ciemny pas farby na ścianie pod napisem malowanym szablonem (z tego samego powodu co `_sign_plate`).
+func _paint_band(root: Node3D, lbl: Label3D, font: Font, at: Vector3) -> void:
+	var w := _label_w(lbl, font) + 0.5
+	var h := float(lbl.font_size) * lbl.pixel_size * 0.95
+	var mi := _ld_box(root, Vector3(w, h, 0.004), at, _hp_mat(Color(0.035, 0.04, 0.034), 0.0, 0.7))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 func _ld_box(root: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var bm := BoxMesh.new()
 	bm.size = size
@@ -3362,6 +3384,7 @@ func _build_launch_door(n: Node2D) -> Dictionary:
 	sign_l.outline_modulate = Color(0.0, 0.0, 0.0, 0.8)
 	sign_l.layers = LAYER_WORLD
 	sign_l.position = Vector3(cxm - wm * 0.5 + 3.2, 4.3, -1.88)
+	_paint_band(root, sign_l, font, Vector3(sign_l.position.x, sign_l.position.y, -2.095))
 	if font != null:
 		sign_l.font = font
 	root.add_child(sign_l)
@@ -3437,6 +3460,7 @@ func _build_range_door(n: Node2D) -> Dictionary:
 	sign_l.modulate = Color(0.86, 0.8, 0.66)
 	sign_l.layers = LAYER_WORLD
 	sign_l.position = Vector3(0.0, 2.95, -1.76)
+	_sign_plate(root, sign_l, font, Vector3(0.0, 2.95, -1.79))
 	if font != null:
 		sign_l.font = font
 	root.add_child(sign_l)

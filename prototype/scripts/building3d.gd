@@ -230,9 +230,10 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 				lines.append(x0 + float(g) * T)
 				break
 	var zin := zb + BACK
+	var zw := zin - (Level3D.plaster_cut if buried else 0.0)  # lico muru: za tynkiem z modeli (`plaster3d.gd`) stoi głębiej, a słupy i podciąg do niego dochodzą
 	var foot := Level3D.FLOOR_CUT if Level3D.floor_cuts.any(func(q: Vector3) -> bool: return int(q.x) == r1) else 0.0   # słup wchodzi w posadzkę z modeli
 	for x: float in lines:
-		box.call("col", Vector3(x - COL * 0.5, yf - foot, zin), Vector3(x + COL * 0.5, yc, zin + COL))   # słup przy ścianie tylnej
+		box.call("col", Vector3(x - COL * 0.5, yf - foot, zw), Vector3(x + COL * 0.5, yc, zin + COL))    # słup przy ścianie tylnej
 		if b.get("cut_cols", true):                                  # kryjówka bez niego: przed oboma pokładami stał czarny pas na całą wysokość kadru
 			box.call("cutcol", Vector3(x - COL * 0.5, yf - foot, zc - COL), Vector3(x + COL * 0.5, yc, zc))    # słup w płaszczyźnie przekroju (wariant A):
 			# buduje go `Front3D.build_cut_cols` w warstwie ścian przekroju — gaśnie na sylwetkach graczy i wrogów jak ściana przekroju
@@ -242,7 +243,7 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 			box.call("beam", Vector3(x - COL * 0.5, yc - 0.3, minf(zz, zz + zd)), Vector3(x + COL * 0.5, yc, maxf(zz, zz + zd)))
 	# podciąg wzdłuż ściany tylnej; w płaszczyźnie przekroju bez podciągu — pas 1,3 m nad salą zasłaniał strop z żebrami
 	for sp: Array in spans.call(x0 + WALL, x1 - WALL):
-		box.call("beam", Vector3(float(sp[0]), yc, zin), Vector3(float(sp[1]), ys, zin + 0.35))
+		box.call("beam", Vector3(float(sp[0]), yc, zw), Vector3(float(sp[1]), ys, zin + 0.35))
 	# stropy pośrednie (klucz "floors" wpisu: wiersze stropów piętra, pompownia 1.2): jak stropodach — płyta SLAB na górze kafla, podciągi
 	# w liniach słupów, żebra co kafel i podciąg przy ścianie tylnej do spodu kafla (kolizja kafla bez zmian), belka przy krawędzi otworu
 	# w stropie (wejście na piętro); płyta tylko nad litymi kaflami wiersza (do 1.7.594 strop był pełnym pudłem kafla 1,31 m)
@@ -296,7 +297,7 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 			var k1 := k
 			while k1 + 1 <= c1 and at.call(k1 + 1):
 				k1 += 1
-			box.call("back", Vector3(maxf(float(k) * T, xl), -float(r + 1) * T, zb), Vector3(minf(float(k1 + 1) * T, xr), y_hi, zin))
+			box.call("back", Vector3(maxf(float(k) * T, xl), -float(r + 1) * T, zb), Vector3(minf(float(k1 + 1) * T, xr), y_hi, zw))
 			k = k1 + 1
 	# ściany szczytowe z otworami (pas gry) i oknami w głębi
 	for side in [-1, 1]:
