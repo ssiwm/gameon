@@ -226,6 +226,16 @@ static func _geom(d: Dictionary) -> Dictionary:
 	return {"x0": x0, "x1": x1, "y_top": y_top, "y_floor": -float(int(d["r1"]) + 1) * T, "depth": depth, "z_back": WALL_Z - depth,
 			"ix0": x0 + JAMB, "ix1": x1 - JAMB, "iy1": y_top - LINTEL, "front": WALL_Z + 0.3}
 
+## Czoło pokoju za oknem na tylnej płaszczyźnie ściany tła (m): jego ściany, strop i podłoga sięgają poza otwór i chowają się za ścianą.
+## Pozostałe rodzaje mieszczą się w ramie otworu — pusty prostokąt.
+static func room_rect(d: Dictionary) -> Rect2:
+	if String(d["kind"]) != "window":
+		return Rect2()
+	var g := _geom(d)
+	var out := ROOM_SIDE + SKIN
+	var y0: float = g.y_floor - ROOM_DROP - SKIN
+	return Rect2(g.x0 - out, y0, g.x1 - g.x0 + 2.0 * out, g.y_top + ROOM_RISE + SKIN - y0)
+
 ## Materiał muru wnęki w budynku 3D (`Level3D.buildings`): ściana tylna typu budynku — w żelbetowym posterunku 1.3 beton zamiast cegły
 ## (przegląd budynków 2026-11-17: ceglane ościeża i boki wnęk w betonowej ścianie); w ścianie tła ze skały (`Level3D.back_rock`, od 1.7.630)
 ## skała — kratka w tunelu 1.3 miała ceglany kwadrat w skale; poza tym null (cegła). Ustawia `build` na czas wnęki.

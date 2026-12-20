@@ -1,5 +1,5 @@
 extends RefCounted
-## Strop, boki, podłoga i krawędź przekroju podziemi z modeli — drugi etap próby za flagą `--rockskin` (wyjątek R0 w `GDD.md` §23.3).
+## Strop, boki, podłoga i krawędź przekroju podziemi z modeli — za flagą `--rockskin` razem z `Rockskin3D` (wyjątek R0 w `GDD.md` §23.3).
 ## Obrys wnętrza w pasach `FRONT` z kluczem `"skin": true` dostaje pasy z `tools/rockskin/` (`rock_gen.py --kind`): odłupana warga
 ## przekroju, strop i boki z uskokami, podłoga z płyt skalnych i ubitego miału. Dev `--noring`: sama ściana tła, jak w 1.7.900 (A/B).
 ## Tylko widok: kolizja, wzrok wrogów i nawigacja idą z siatki mapy. Skała wyłącznie się cofa, więc nic nie wchodzi w otwór ani przed przekrój.
@@ -9,8 +9,9 @@ extends RefCounted
 ## samym przekrojem, a shader wierzchołków ścina je do przekątnej (wewnętrzny narożnik wydłuża, zewnętrzny skraca). Wolny koniec pasa schodzi
 ## do linii kafla i postrzępiony nachodzi na sąsiedni płaski kafel. Kafle pod pasem są przycięte (`boxes` → `Level3D.set_skin`).
 ##
-## GLB modułu ma dwie siatki: `skin` (odłupane powierzchnie, trzy wypalone tekstury) i `cap` (nietknięta płaszczyzna przekroju). `cap` wszystkich
-## odcinków składa się tu w jedną siatkę z materiałem sąsiednich kafli (projekcja w świecie), więc na złączu nie ma szwu.
+## GLB modułu ma dwie siatki: `skin` (odłupane powierzchnie, trzy wypalone tekstury) i `cap` (nietknięta płaszczyzna przekroju). `cap` ma materiał
+## sąsiednich kafli (projekcja w świecie), więc na złączu nie ma szwu. W środku odcinka jest to siatka z pliku, a przy końcach przycięta i złożona
+## w siatki po CHUNK m: jedna na całą mapę rysowała się cała w każdym kadrze i w każdym cieniu (1.2: do 0,3 ms, z pięcioma flarami 0,56 ms).
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
@@ -25,6 +26,7 @@ enum End { FREE, INNER, OUTER, THROUGH, BUTT }   ## koniec odcinka: postrzępion
 const STRIPS := {"R": ["roof", "floor"], "C": ["croof", "cfloor"]}   ## materiał kafla → pas stropu i boków, pas podłogi
 const CUT := {"roof": 0.82, "floor": 0.27, "croof": 0.82, "cfloor": 0.27}   ## m: tyle kafla znika pod pasem (głębiej niż najgłębszy wyłom)
 const CAP_OVER := 1.12                     ## tyle razy głębiej sięga `cap` modułu: zakład na kaflu, bo jego brzeg nie jest równy
+const CAP_STEP := 0.12                     ## m: bok trójkąta `cap` — między wierzchołkami jego brzeg idzie prosto, więc stopień zejścia zostaje za nim tyle w tyle
 const MITRE := 2.0                         ## m: od tylu od narożnika pas zaczyna się ścinać (na krótkim odcinku najwyżej połowa długości)
 const TAPER := 1.3                         ## m: najdalej na tym odcinku wolny koniec schodzi do linii kafla
 const STEPS := [Vector2(0.0, 0.0), Vector2(0.07, 0.20), Vector2(0.34, 0.27), Vector2(0.46, 0.58), Vector2(0.80, 0.66), Vector2(0.92, 1.0)]
@@ -33,12 +35,14 @@ const PHASE := [0.7, 2.1]
 const RAG := 0.75                          ## m: najdalej tyle postrzępiony koniec nachodzi na sąsiedni kafel
 const THROUGH := 0.95                      ## m: o tyle pas wchodzi w skałę sąsiedniego pasa w narożniku podłogi ze ścianą
 const SEAM_OVER := 0.01                    ## m: zakład w narożniku (trójkąty na linii cięcia różnią się o parę mm)
+const CHUNK := 16.0                        ## m: bok pola, z którego przycięte `cap` trafiają do jednej siatki
+const LOD_CROOF := 0.14                    ## jak `Rockskin3D.LOD`: drugi poziom uproszczenia betonowego stropu gubi brzegi wyłomów, więc gra nie może po niego sięgnąć
 ## Mnożnik albedo: ton sąsiednich płaskich kafli, zmierzony na zrzutach bez światła (skała przekroju 0,151; jej ton to `Rockskin3D.TONE` / 0,66).
 const TONE := {"roof": Vector3(1.40, 1.65, 1.96), "floor": Vector3(1.27, 1.50, 1.77), "croof": Vector3.ONE, "cfloor": Vector3.ONE}
 
-static var force := false                  ## testy headless
-static var _parts := {}                    ## "roof_a" → {"skin": Mesh, "v": PackedVector3Array, "i": PackedInt32Array}
+static var _parts := {}                    ## "roof_a" → {"skin": Mesh, "cap": Mesh i jego tablice "v", "n", "i"}
 static var _shaders := {}
+static var _made := {}                     ## materiał kafla → czy są na dysku moduły jego pasów
 
 static func on() -> bool:
 	return Rockskin3D.on() and not "--noring" in OS.get_cmdline_user_args() and ResourceLoader.exists(DIR + "rs_roof_a.glb")
@@ -66,73 +70,85 @@ static func _mat(rows: Array, k: Vector2i) -> String:
 		m = "R"
 	elif ch == "C" and not Level3D.is_roof_cell(rows, k.x, k.y):
 		m = "C"
-	return m if m != "" and ResourceLoader.exists(DIR + "rs_%s_a.glb" % STRIPS[m][0]) else ""
+	if m != "" and not _made.has(m):
+		_made[m] = ResourceLoader.exists(DIR + "rs_%s_a.glb" % STRIPS[m][0])
+	return m if m != "" and _made[m] else ""
 
 ## Sąsiednia krawędź obrysu: `step` 1 — następna, −1 — poprzednia. Zwraca [krawędź, narożnik (0 prosto, 1 wewnętrzny, −1 zewnętrzny)].
 static func _link(rows: Array, crates: Dictionary, e: Vector3i, step: int) -> Array:
 	var c := e.x
 	var r := e.y
-	var op := func(cc: int, rr: int) -> bool: return _open(rows, crates, cc, rr)
 	if e.z == Side.ROOF or e.z == Side.FLOOR:                    # w prawo; skała nad komórką (strop) albo pod nią (podłoga)
 		var up := -1 if e.z == Side.ROOF else 1
-		if not op.call(c + step, r):
+		if not _open(rows, crates, c + step, r):
 			return [Vector3i(c, r, Side.RIGHT if step > 0 else Side.LEFT), 1]
-		if not op.call(c + step, r + up):
+		if not _open(rows, crates, c + step, r + up):
 			return [Vector3i(c + step, r, e.z), 0]
 		return [Vector3i(c + step, r + up, Side.LEFT if step > 0 else Side.RIGHT), -1]
 	# boki: lewy idzie w górę, prawy w dół
 	var dy := -step if e.z == Side.LEFT else step
 	var out := -1 if e.z == Side.LEFT else 1
 	var ahead := Side.ROOF if dy < 0 else Side.FLOOR
-	if not op.call(c, r + dy):
+	if not _open(rows, crates, c, r + dy):
 		return [Vector3i(c, r, ahead), 1]
-	if not op.call(c + out, r + dy):
+	if not _open(rows, crates, c + out, r + dy):
 		return [Vector3i(c, r + dy, e.z), 0]
 	return [Vector3i(c + out, r + dy, Side.FLOOR if dy < 0 else Side.ROOF), -1]
 
 ## Odcinki pasów: {strip, mat, side, edges (krawędzie po kolei), o (m, początek), len, s (m wzdłuż wzoru), e0, e1 (`End`)}.
+## Dla mapy z `Rockskin3D.prepare` liczone raz.
 static func segments(rows: Array, front: Array) -> Array[Dictionary]:
+	var plan: Dictionary = Rockskin3D._plan if Rockskin3D.planned(front, rows) else {}
+	if plan.has("segments"):
+		return plan["segments"]
 	var out: Array[Dictionary] = []
 	var crates := Rockskin3D._crates(rows)
-	for a: Dictionary in Rockskin3D.areas(front):
+	for a: Dictionary in Rockskin3D.plan(front, rows):
 		var mats := {}                                             # krawędź → materiał
-		for c in range(int(a["c0"]), int(a["c1"]) + 1):
-			for r in range(int(a["r0"]) + 1, int(a["r1"])):
-				if not _open(rows, crates, c, r):
-					continue
-				for side: int in Side.values():
-					var e := Vector3i(c, r, side)
-					var k := solid_of(e)
-					if not _open(rows, crates, k.x, k.y) and _mat(rows, k) != "":
-						mats[e] = _mat(rows, k)
+		for o: Vector2i in a["cells"]:
+			# strefa kopania i zawał: ich skała kończy się równo z kaflem, więc nad nią i pod nią kafel zostaje płaski (cofnięty odsłoniłby szparę)
+			if Rockskin3D.in_zone(o.x, o.y):
+				continue
+			for side: int in Side.values():
+				var e := Vector3i(o.x, o.y, side)
+				var k := solid_of(e)
+				var m := _mat(rows, k) if not _open(rows, crates, k.x, k.y) else ""
+				if m != "":
+					mats[e] = m
 		for floor_only: bool in [false, true]:
-			_chains(rows, crates, mats, floor_only, out)
+			_chains(rows, crates, mats, floor_only, float(int(a["ph"])) * MOD, out)
+	plan["segments"] = out
 	return out
 
-## Łańcuchy krawędzi tego samego materiału: strop z bokami albo sama podłoga.
-static func _chains(rows: Array, crates: Dictionary, mats: Dictionary, floor_only: bool, out: Array[Dictionary]) -> void:
+## Łańcuchy krawędzi tego samego materiału: strop z bokami albo sama podłoga. `ph` — przesunięcie wzoru (m), jak w `Rockskin3D.areas`.
+static func _chains(rows: Array, crates: Dictionary, mats: Dictionary, floor_only: bool, ph: float, out: Array[Dictionary]) -> void:
 	var mine := {}
+	var prev := {}                                                 # krawędź → poprzednia i następna (`_link`)
+	var next := {}
 	for e: Vector3i in mats:
 		if (e.z == Side.FLOOR) == floor_only:
 			mine[e] = mats[e]
+			prev[e] = _link(rows, crates, e, -1)
+			next[e] = _link(rows, crates, e, 1)
 	# narożnik zewnętrzny z płaskim kaflem: kafel narożny zostaje płaski, bo odłupany odsłoniłby pustkę od strony tamtego boku
-	var dropped := true
-	while dropped:
-		dropped = false
-		for e: Vector3i in mine.keys():
-			for step in [-1, 1]:
-				var l := _link(rows, crates, e, step)
-				if int(l[1]) == -1 and mine.get(l[0], "") != mine[e]:
-					mine.erase(e)
-					dropped = true
-					break
+	var todo: Array = mine.keys()
+	while not todo.is_empty():
+		var e: Vector3i = todo.pop_back()
+		if not mine.has(e):
+			continue
+		for l: Array in [prev[e], next[e]]:
+			if int(l[1]) == -1 and mine.get(l[0], "") != mine[e]:
+				mine.erase(e)
+				todo.append(prev[e][0])                                  # po niej mogą odpaść tylko sąsiadki
+				todo.append(next[e][0])
+				break
 	var done := {}
 	for e0: Vector3i in mine.keys():
 		if done.has(e0):
 			continue
 		var first := e0
 		while true:                                                # początek łańcucha (obrys zamknięty nie występuje: podłoga ma osobny pas)
-			var p := _link(rows, crates, first, -1)
+			var p: Array = prev[first]
 			if mine.get(p[0], "") != mine[first] or p[0] == e0:
 				break
 			first = p[0]
@@ -144,7 +160,7 @@ static func _chains(rows: Array, crates: Dictionary, mats: Dictionary, floor_onl
 			if chain.is_empty() or corner != 0:
 				chain.append({"strip": STRIPS[mine[e]][1 if floor_only else 0], "mat": mine[e], "side": e.z, "edges": [], "e0": End.INNER if corner == 1 else End.OUTER, "e1": End.FREE})
 			(chain[-1]["edges"] as Array).append(e)
-			var n := _link(rows, crates, e, 1)
+			var n: Array = next[e]
 			if mine.get(n[0], "") != mine[e] or done.has(n[0]):
 				break
 			corner = int(n[1])
@@ -153,7 +169,7 @@ static func _chains(rows: Array, crates: Dictionary, mats: Dictionary, floor_onl
 			e = n[0]
 		chain[0]["e0"] = _free_end(rows, crates, mats, first, -1)
 		chain[-1]["e1"] = _free_end(rows, crates, mats, e, 1)
-		var s := float(first.x) * T
+		var s := float(first.x) * T + ph
 		var total := 0.0
 		for g: Dictionary in chain:
 			g["len"] = float((g["edges"] as Array).size()) * T
@@ -240,7 +256,8 @@ static func build(root: Node3D, rows: Array, front: Array) -> void:
 	if not on():
 		return
 	var mats := {}
-	var caps := {}                                                 # materiał kafla → [wierzchołki, normalne]
+	var caps := {}                                                 # Vector3i(pole x, pole y, 1 — beton) → [wierzchołki, normalne, indeksy]
+	var tile := {"R": Level3D.rock_material(), "C": Level3D.concrete_material()}
 	var segs := segments(rows, front)
 	for j in segs.size():
 		var g := segs[j]
@@ -265,15 +282,22 @@ static func build(root: Node3D, rows: Array, front: Array) -> void:
 			mi.mesh = part["skin"]
 			mi.material_override = mats[mk]
 			mi.transform = xf
+			mi.lod_bias = LOD_CROOF if strip == "croof" else Rockskin3D.LOD
 			if ends:
 				mi.set_instance_shader_parameter("seg", seg)
 				mi.extra_cull_margin = 1.0
 			root.add_child(mi)
-			if not caps.has(g["mat"]):
-				caps[g["mat"]] = [PackedVector3Array(), PackedVector3Array()]
-			_cap(caps[g["mat"]], part, xf, seg, float(CUT[strip]) * (-1.0 if int(g["side"]) == Side.FLOOR else 1.0))
-	for m: String in caps:
-		_cap_mesh(root, caps[m], Level3D.rock_material() if m == "R" else Level3D.concrete_material(), m)
+			if not ends:
+				_cap_node(root, part["cap"], tile[g["mat"]], xf, "%d_%s_%d" % [j, strip, i])
+				continue
+			var mid := xf * Vector3(MOD * 0.5, 0.0, 0.0)
+			var at := Vector3i(floori(mid.x / CHUNK), floori(mid.y / CHUNK), 1 if g["mat"] == "C" else 0)
+			if not caps.has(at):
+				caps[at] = [PackedVector3Array(), PackedVector3Array(), PackedInt32Array()]
+			_cap(caps[at], part, xf, seg, float(CUT[strip]) * (-1.0 if int(g["side"]) == Side.FLOOR else 1.0))
+	for at: Vector3i in caps:
+		if not (caps[at][2] as PackedInt32Array).is_empty():
+			_cap_node(root, _cap_mesh(caps[at]), tile["C" if at.z == 1 else "R"], Transform3D.IDENTITY, "%d_%d_%d" % [at.x, at.y, at.z])
 
 ## O ile pas wychodzi poza odcinek na końcu danego rodzaju (m).
 static func _over(e: int) -> float:
@@ -290,6 +314,7 @@ static func parts(key: String) -> Dictionary:
 				var mesh := (n as MeshInstance3D).mesh
 				if String(n.name).begins_with("cap"):
 					var arr := mesh.surface_get_arrays(0)
+					out["cap"] = mesh
 					out["v"] = arr[Mesh.ARRAY_VERTEX]
 					out["n"] = arr[Mesh.ARRAY_NORMAL]
 					out["i"] = arr[Mesh.ARRAY_INDEX]
@@ -314,21 +339,26 @@ static func taper(d: float, z: float, ph: float) -> float:
 
 ## Odkształcenie punktu pasa jak w shaderze (bez uniesienia końca): ścięcie do przekątnej narożnika i zejście wolnego końca do linii kafla.
 static func bend(p: Vector3, seg: Vector4) -> Vector3:
-	var m := minf(MITRE, 0.5 * (seg.y - seg.x))
-	var g := 0.0
 	var k := 1.0
 	for i in 2:
-		var d := p.x - seg.x if i == 0 else seg.y - p.x             # m od końca, dodatnie w głąb odcinka
 		var e := int(seg.z if i == 0 else seg.w)
-		var sg := -1.0 if i == 0 else 1.0
-		if e == End.INNER or e == End.OUTER:
-			g += sg * (1.0 if e == End.INNER else -1.0) * maxf(1.0 - d / m, 0.0)
-		elif e == End.FREE or e == End.BUTT:
-			k *= taper(d, p.z, PHASE[i])
-	return Vector3(p.x + g * p.y, p.y * k, p.z)
+		if e == End.FREE or e == End.BUTT:
+			k *= taper(p.x - seg.x if i == 0 else seg.y - p.x, p.z, PHASE[i])
+	return Vector3(p.x + mitre(p.x, seg) * p.y, p.y * k, p.z)
 
-## Nietknięta płaszczyzna przekroju modułu: trójkąty przycięte do odcinka, odkształcone jak skóra i dopisane do `acc`. `h` — grubość wycięcia
-## w kaflu (ze znakiem): pod wolnym końcem, gdzie pas zwęża się do linii kafla, resztę wycięcia zamyka klin.
+## Ścięcie do przekątnej narożnika w miejscu `x` odcinka: o tyle razy głębokość przesuwa się punkt wzdłuż pasa.
+static func mitre(x: float, seg: Vector4) -> float:
+	var m := minf(MITRE, 0.5 * (seg.y - seg.x))
+	var g := 0.0
+	for i in 2:
+		var d := x - seg.x if i == 0 else seg.y - x                 # m od końca, dodatnie w głąb odcinka
+		var e := int(seg.z if i == 0 else seg.w)
+		if e == End.INNER or e == End.OUTER:
+			g += (-1.0 if i == 0 else 1.0) * (1.0 if e == End.INNER else -1.0) * maxf(1.0 - d / m, 0.0)
+	return g
+
+## Nietknięta płaszczyzna przekroju modułu: trójkąty przycięte do odcinka, odkształcone jak skóra i dopisane do `acc` (wierzchołki, normalne,
+## indeksy). `h` — grubość wycięcia w kaflu (ze znakiem): pod wolnym końcem, gdzie pas zwęża się do linii kafla, resztę wycięcia zamyka klin.
 static func _cap(acc: Array, part: Dictionary, xf: Transform3D, seg: Vector4, h: float) -> void:
 	var v: PackedVector3Array = part["v"]
 	var n: PackedVector3Array = part["n"]
@@ -337,12 +367,29 @@ static func _cap(acc: Array, part: Dictionary, xf: Transform3D, seg: Vector4, h:
 	var hi := seg.y + (_over(int(seg.w)) if int(seg.w) != End.FREE else 0.0)
 	var vs: PackedVector3Array = acc[0]
 	var ns: PackedVector3Array = acc[1]
+	var ids: PackedInt32Array = acc[2]
+	var flat := xf * v                                             # dalej niż MITRE od końców odcinka `bend` nic nie zmienia
+	var moved := PackedInt32Array()                                # wierzchołek modułu → numer w `vs`
+	moved.resize(v.size())
+	moved.fill(-1)
 	for t in range(0, idx.size(), 3):
-		var poly := PackedVector3Array([v[idx[t]], v[idx[t + 1]], v[idx[t + 2]]])
-		var x0 := minf(poly[0].x, minf(poly[1].x, poly[2].x))
-		var x1 := maxf(poly[0].x, maxf(poly[1].x, poly[2].x))
+		var a := v[idx[t]]
+		var b := v[idx[t + 1]]
+		var c := v[idx[t + 2]]
+		var x0 := minf(a.x, minf(b.x, c.x))
+		var x1 := maxf(a.x, maxf(b.x, c.x))
 		if x1 <= lo or x0 >= hi:
 			continue
+		if x0 >= lo and x1 <= hi:
+			for k in 3:
+				var i := idx[t + k]
+				if moved[i] < 0:
+					moved[i] = vs.size()
+					vs.append(flat[i] if v[i].x > seg.x + MITRE and v[i].x < seg.y - MITRE else xf * bend(v[i], seg))
+					ns.append(xf.basis * n[i])
+				ids.append(moved[i])
+			continue
+		var poly := PackedVector3Array([a, b, c])
 		if x0 < lo:
 			poly = _clip_x(poly, lo, 1.0)
 		if x1 > hi:
@@ -350,11 +397,11 @@ static func _cap(acc: Array, part: Dictionary, xf: Transform3D, seg: Vector4, h:
 		if poly.size() < 3:
 			continue
 		var nw := xf.basis * n[idx[t]]
-		for i in poly.size():
-			poly[i] = xf * bend(poly[i], seg)
 		for i in range(1, poly.size() - 1):
-			vs.append_array(PackedVector3Array([poly[0], poly[i], poly[i + 1]]))
-			ns.append_array(PackedVector3Array([nw, nw, nw]))
+			ids.append_array(PackedInt32Array([vs.size(), vs.size() + i, vs.size() + i + 1]))
+		for p in poly:
+			vs.append(xf * bend(p, seg))
+			ns.append(nw)
 	for i in 2:                                                    # kliny wolnych końców, które leżą w polu tego modułu
 		var e := int(seg.z if i == 0 else seg.w)
 		if e != End.FREE and e != End.BUTT:
@@ -371,8 +418,9 @@ static func _cap(acc: Array, part: Dictionary, xf: Transform3D, seg: Vector4, h:
 			var d1 := TAPER * float(j + 1) / float(PARTS)
 			var q := PackedVector3Array()
 			for dk: Vector2 in [Vector2(d0, 0.0), Vector2(d1, 0.0), Vector2(d1, 1.0), Vector2(d0, 1.0)]:
-				var y := full if dk.y > 0.5 else maxf(0.86 * full * taper(dk.x, Level3D.DEPTH_FRONT, PHASE[i]) - 0.01, 0.0)
-				q.append(xf * Vector3(x + dir * dk.x, sg * y, Level3D.DEPTH_FRONT))
+				var y := full if dk.y > 0.5 else maxf(0.86 * full * taper(maxf(dk.x - CAP_STEP, 0.0), Level3D.DEPTH_FRONT, PHASE[i]) - 0.01, 0.0)
+				var at := x + dir * dk.x                              # na krótkim odcinku klin sięga narożnika: bez ścięcia wchodził na sąsiedni pas
+				q.append(xf * Vector3(at + mitre(at, seg) * sg * y, sg * y, Level3D.DEPTH_FRONT))
 			var nz := xf.basis * Vector3.BACK
 			for tri: Array in [[0, 1, 2], [0, 2, 3]]:
 				var p0 := q[tri[0]]
@@ -382,10 +430,12 @@ static func _cap(acc: Array, part: Dictionary, xf: Transform3D, seg: Vector4, h:
 					var sw := p1
 					p1 = p2
 					p2 = sw
+				ids.append_array(PackedInt32Array([vs.size(), vs.size() + 1, vs.size() + 2]))
 				vs.append_array(PackedVector3Array([p0, p1, p2]))
 				ns.append_array(PackedVector3Array([nz, nz, nz]))
 	acc[0] = vs
 	acc[1] = ns
+	acc[2] = ids
 
 ## Wielokąt przycięty do półprzestrzeni x ≥ at (`keep` 1) albo x ≤ at (−1).
 static func _clip_x(poly: PackedVector3Array, at: float, keep: float) -> PackedVector3Array:
@@ -401,19 +451,22 @@ static func _clip_x(poly: PackedVector3Array, at: float, keep: float) -> PackedV
 			out.append(a.lerp(b, da / (da - db)))
 	return out
 
-static func _cap_mesh(root: Node3D, acc: Array, mat: Material, m: String) -> void:
-	if (acc[0] as PackedVector3Array).is_empty():
-		return
+static func _cap_mesh(acc: Array) -> ArrayMesh:
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = acc[0]
 	arr[Mesh.ARRAY_NORMAL] = acc[1]
+	arr[Mesh.ARRAY_INDEX] = acc[2]
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
+
+static func _cap_node(root: Node3D, mesh: Mesh, mat: Material, xf: Transform3D, id: String) -> void:
 	var mi := MeshInstance3D.new()
-	mi.name = "RockRingCap_" + m
+	mi.name = "RockRingCap_" + id
 	mi.mesh = mesh
 	mi.material_override = mat
+	mi.transform = xf
 	root.add_child(mi)
 
 ## Kod GLSL stopni `STEPS` (wartość i pochodne w zmiennej `u`).

@@ -1,21 +1,26 @@
 extends SceneTree
-## Test stropu, boków, podłogi i krawędzi przekroju z modeli (`scripts/rockring3d.gd`, drugi etap próby za flagą `--rockskin`, `GDD.md` §23.3):
+## Test stropu, boków, podłogi i krawędzi przekroju z modeli (`scripts/rockring3d.gd`, za flagą `--rockskin`, `GDD.md` §23.3):
 ## (1) bez flagi nic się nie zmienia: brak przyciętych kafli, brak węzłów, moduły z dysku nawet się nie wczytują,
 ## (2) pliki: komplet modułów każdego pasa z trzema teksturami i dwiema siatkami (`skin`, `cap`), budżet trójkątów, szwy sąsiednich modułów
 ##     szczelne; model tylko się cofa: nic w otworze (y) ani przed płaszczyzną przekroju (z), i nie głębiej niż wycięcie w kaflu (`CUT`), bo na
-##     dnie wyłomu widać by było równą krawędź kafla; `cap` leży dokładnie w płaszczyznach cięcia,
+##     dnie wyłomu widać by było równą krawędź kafla; `cap` leży dokładnie w płaszczyznach cięcia; poziomy uproszczenia, których używa gra,
+##     mają cały brzeg,
 ## (3) obrys: krawędzie odcinka idą po kolei, każda ma otwartą komórkę i bryłę; w narożniku odcinki stykają się w jednym punkcie mapy i wzoru,
-##     a ścięcie (`bend`) przenosi ich końce w to samo miejsce świata — pas jest szczelny; wolny koniec schodzi do linii kafla,
+##     a ścięcie (`bend`) przenosi ich końce w to samo miejsce świata — pas jest szczelny; wolny koniec schodzi do linii kafla, a klin pod nim
+##     nie wychodzi za przekątną narożnika na sąsiedni pas,
 ## (4) przekrój bez dziur: każdy punkt wycięty z kafla (`boxes`) zasłania `cap` albo odłupana powierzchnia za nim, a tuż przy linii kafla,
 ##     gdzie pas cofa się na całej głębokości, skała ściany tła (`Rockskin3D`),
-## (5) budowa: w żadną otwartą komórkę nic nie wchodzi, cienie włączone, odcinek ma moduły na całej długości,
+## (5) budowa: w żadną otwartą komórkę nic nie wchodzi, cienie włączone, odcinek ma moduły na całej długości, a przekrój jest w kawałkach —
+##     jedna siatka na całą mapę rysowałaby się cała w każdym kadrze i w każdym cieniu,
 ## (6) ślady na przekroju (pęknięcia, zacieki) nie wiszą na odłupanej krawędzi, a kałuże leżą w zagłębieniach podłogi, nie nad nią,
-## (7) zawał mapy nie zmienia kafli przy skale z modeli: powstaje ona raz, we wspólnej części świata (`view3d.gd`, krok `rock`).
+## (7) przy kaflach, które zmieniają się w czasie gry (zawał, strefa kopania), nie ma pasów: skała z modeli powstaje raz, we wspólnej części
+##     świata (`view3d.gd`, krok `rock`), a za cofniętym pasem widać by było szparę nad zasypanym kaflem.
 ## godot --headless --path prototype -s tools/test_rockring.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Rockring3D := preload("res://scripts/rockring3d.gd")
+const RockskinTest := preload("res://tools/test_rockskin.gd")
 const T := Level3D.T
 const ZF := Level3D.DEPTH_FRONT
 const MAX_TRIS := 12500                    ## trójkątów na moduł (skin + cap); w kadrze gry ok. 3 moduły stropu i 3 podłogi
@@ -35,8 +40,8 @@ func _process(_dt: float) -> bool:
 	if _frames < 2:
 		return false
 	var maps := {}
-	for id in ["z1_m1", "z1_m3"]:
-		maps[id] = (load("res://scripts/maps/%s.gd" % id) as GDScript).get_script_constant_map()
+	for id in ["z1_m1", "z1_m2", "z1_m3"]:
+		maps[id] = RockskinTest.map_of(id)
 	_check_off(maps)
 	Rockskin3D.force = true
 	_check(Rockring3D.on(), "brak plików pasów w " + Rockring3D.DIR)
@@ -50,6 +55,7 @@ func _process(_dt: float) -> bool:
 	Level3D.set_skin({})
 	Level3D.set_niches({}, [])
 	Level3D.set_shells([], [])
+	Rockskin3D.set_zones([], [])
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
@@ -101,6 +107,10 @@ func _check_files(strip: String, concrete: bool) -> void:
 		var n := ((arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() + (part["i"] as PackedInt32Array).size()) / 3
 		_check(n <= MAX_TRIS, "moduł %s: %d trójkątów, budżet %d" % [key, n, MAX_TRIS])
 		tris += n
+		var loss := RockskinTest.lod_loss(part["skin"], Rockring3D.LOD_CROOF if strip == "croof" else Rockskin3D.LOD)
+		_check(loss == "", "moduł %s: skin, %s" % [key, loss])
+		loss = RockskinTest.lod_loss(part["cap"], 1.0)
+		_check(loss == "", "moduł %s: cap, %s" % [key, loss])
 	var leaks := PackedStringArray()
 	for i in Rockring3D.COLS.size():
 		var miss := _seam(strip, Rockring3D.COLS[i], Rockring3D.COLS[(i + 1) % Rockring3D.COLS.size()])
@@ -145,23 +155,20 @@ func _seam(strip: String, l: String, r: String) -> int:
 func _check_map(id: String, consts: Dictionary) -> void:
 	var rows: Array = consts["MAP"]
 	var front: Array = consts["FRONT"]
-	var niches: Array = consts.get("NICHES", [])
-	Level3D.set_niches(Niches3D.cells(niches), Niches3D.forest_holes(niches))
-	Level3D.set_shells(front, rows)
+	RockskinTest.setup(consts)
 	_crates = Rockskin3D._crates(rows)
 	var segs := Rockring3D.segments(rows, front)
 	_check(segs.size() >= 4, "%s: tylko %d odcinków pasów" % [id, segs.size()])
+	_check(is_same(Rockring3D.segments(rows, front), segs), "%s: odcinki liczone drugi raz dla tej samej mapy" % id)
 	var boxes := Rockring3D.boxes(rows, front)
 	var root := Node3D.new()
 	Rockring3D.build(root, rows, front)
 	_check_path(id, rows, segs, boxes)
 	_check_section(id, consts, root, segs, boxes)
 	_check_marks(id, rows, boxes)
-	for a: Dictionary in Rockskin3D.areas(front):              # (7)
-		var ra := Rect2i(int(a["c0"]), int(a["r0"]), int(a["c1"]) - int(a["c0"]) + 1, int(a["r1"]) - int(a["r0"]) + 1).grow(1)
-		for rc: Array in consts.get("COLLAPSE", []):
-			var rz := Rect2i(int(rc[0]), int(rc[1]), int(rc[2]) - int(rc[0]) + 1, int(rc[3]) - int(rc[1]) + 1)
-			_check(not ra.intersects(rz), "%s: zawał %s zmienia kafle przy skale %s" % [id, rz, ra])
+	for g in segs:                                             # (7)
+		for e: Vector3i in g["edges"]:
+			_check(not Rockskin3D.in_zone(e.x, e.y), "%s: pas przy kaflu %s, który zasypie zawał albo odsłoni kopanie" % [id, e])
 	root.free()
 
 func _open(rows: Array, k: Vector2i) -> bool:
@@ -209,7 +216,30 @@ func _check_path(id: String, rows: Array, segs: Array[Dictionary], boxes: Dictio
 				var b := _xf(h) * Rockring3D.bend(Vector3(0.0, float(y) * into, float(z)), seg2)
 				gap = maxf(gap, a.distance_to(b))
 		_check(gap < 0.001, "%s: narożnik za odcinkiem %d rozchodzi się o %.3f m" % [id, i, gap])
+	for i in segs.size():
+		_check_wedge(id, i, segs[i])
 	print("%s: odcinków %d, narożników %d, przyciętych kafli %d: %s" % [id, segs.size(), corners, boxes.size(), ", ".join(text)])
+
+## Nietknięta płaszczyzna przekroju odcinka razem z klinem wolnego końca (`_cap`) kończy się na przekątnej narożnika: dalej leży odłupana
+## skała drugiego ramienia, a płaski klin zasłaniał ją prostokątem. Głębiej niż połowa krótkiego odcinka ramiona i tak na siebie zachodzą.
+func _check_wedge(id: String, i: int, g: Dictionary) -> void:
+	var s0 := float(g["s"])
+	var len := float(g["len"])
+	var strip: String = g["strip"]
+	var acc := [PackedVector3Array(), PackedVector3Array(), PackedInt32Array()]
+	for j in range(floori((s0 - Rockring3D.RAG) / Rockring3D.MOD), floori((s0 + len + Rockring3D.RAG) / Rockring3D.MOD) + 1):
+		var ofs := float(j) * Rockring3D.MOD - s0
+		Rockring3D._cap(acc, Rockring3D.parts(strip + "_" + String(Rockring3D.COLS[posmod(j, Rockring3D.COLS.size())])), Transform3D(Basis.IDENTITY, Vector3(ofs, 0.0, 0.0)),
+			Vector4(-ofs, len - ofs, float(g["e0"]), float(g["e1"])), float(Rockring3D.CUT[strip]) * (-1.0 if int(g["side"]) == Rockring3D.Side.FLOOR else 1.0))
+	var far := 0.0
+	for p: Vector3 in acc[0]:
+		if absf(p.y) > minf(Rockring3D.MITRE, 0.5 * len):
+			continue
+		for at_end in 2:
+			var e := int(g["e1"] if at_end == 1 else g["e0"])
+			if e == Rockring3D.End.INNER or e == Rockring3D.End.OUTER:
+				far = maxf(far, (p.x - len if at_end == 1 else -p.x) - absf(p.y) * (1.0 if e == Rockring3D.End.INNER else -1.0))
+	_check(far < 0.03, "%s: odcinek %d: przekrój wychodzi %.2f m za przekątną narożnika" % [id, i, far])
 
 ## (4) i (5): trójkąty w świecie (jak po shaderze) → punkty wycięte z kafli zasłonięte, komórki wnętrza wolne.
 func _check_section(id: String, consts: Dictionary, root: Node3D, segs: Array[Dictionary], boxes: Dictionary) -> void:
@@ -244,9 +274,13 @@ func _check_section(id: String, consts: Dictionary, root: Node3D, segs: Array[Di
 		var cap := String(mi.name).begins_with("RockRingCap_")
 		var arr := mi.mesh.surface_get_arrays(0)
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-		var idx := PackedInt32Array(range(v.size())) if cap else arr[Mesh.ARRAY_INDEX] as PackedInt32Array
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
 		var seg := Vector4(-1e3, 1e3, 3.0, 3.0)
-		if not cap:
+		if cap:
+			v = mi.transform * v
+			var wide := (mi.transform * mi.mesh.get_aabb()).size.x
+			_check(wide < Rockring3D.CHUNK + Rockring3D.MOD + 1.0, "%s: %s — kawałek przekroju szeroki na %.0f m" % [id, mi.name, wide])
+		else:
 			mods += 1
 			var s: Variant = mi.get_instance_shader_parameter("seg")
 			if s != null:
@@ -304,8 +338,7 @@ func _wall_fields(rows: Array, consts: Dictionary) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	for n in root.get_children():
 		if n is MeshInstance3D:
-			var row: Vector2 = Rockskin3D.ROWS[int(String(n.name).get_slice("_", 2))]
-			out.append(Rect2((n as Node3D).position.x, (n as Node3D).position.y + row.x, Rockskin3D.MOD, row.y - row.x))
+			out.append(RockskinTest.field(n))
 	root.free()
 	return out
 
