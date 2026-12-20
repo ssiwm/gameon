@@ -123,6 +123,8 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | organic_texture_041 | nagranie | Sonniss GDC 2023 — Biohazard - Organic Textures and Ambiences | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0280_biohazard_creature_organic_texture_041.wav |
 | paper_crumple_02 | nagranie | Sonniss GDC 2016 — Paper Sound Effects | Sounds Hunter | sonniss-gdc-2.0 | Short Crumple 02.wav |
 | paper_rustle_50 | nagranie | Sonniss GDC 2017 — Paperlife | The Soundcatcher | sonniss-gdc-2.0 | Paper_Rustling_Movement_Handling_50.wav |
+| paw_wood_trot | nagranie | Sonniss GDC 2020 — Ultimate Creature Footstep and Movement Library | Joshua Reinhardt | sonniss-gdc-2.0 | Paw 1_Wood_Trot-Walk.wav |
+| paws_anf024 | nagranie | Sonniss GDC 2023 — Animal Footsteps Foley - Paws Without Claws | TheWorkRoom Audio Post | sonniss-gdc-2.0 | ANF024.wav |
 | pebbles_tumbling | nagranie | Sonniss GDC 2020 — Rocks and Debris | Tatak Audio | sonniss-gdc-2.0 | Tatak_ROCKS_Pebbles Dust Tumbling Rolling Debris.wav |
 | pig_squeal_18 | nagranie | Sonniss GDC 2024 — Farm Animals | Mechanical Wave | sonniss-gdc-2.0 | ANMLFarm_Pig Squeal and Snort-18_MWSFX_FA.wav |
 | puddle_splashes | nagranie | Sonniss GDC 2020 — Footsteps | Wav Junction Sound Effects | sonniss-gdc-2.0 | 0014_Footsteps_water_puddle_single_splashes.wav |

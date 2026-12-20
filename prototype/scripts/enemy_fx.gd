@@ -4,6 +4,7 @@ extends RefCounted
 ## galopu na kostkach (A1, `step` z `hand`) i grzebnięcia stopą w zapowiedzi szarży (A2, `paw`). Stalker: kroki `tread` i `drag`
 ## (STALKER_PLAN.md ST2.2), krawędzie `climb` (ST2.5), węszenie `sniff` i przeciskanie pod skałą `squeeze` (ST6.1). Czysta kosmetyka:
 ## symulacji nie dotyka; bez widoku 3D (tryb headless) cząstki nie powstają (`Vfx.burst_fx`), a wstrząs kamery dostaje tylko lokalny gracz.
+## Trzosek (raport Trzosek-AAA etap 3): łapy w biegu `paws`, zgrzyt w poślizgu `scrape`, upadek na bok i lądowanie `thump`.
 
 const Vfx := preload("res://scripts/vfx.gd")
 
@@ -252,6 +253,59 @@ static func paw(parent: Node, at: Vector2, dir: float, surf: String) -> void:
 		{"fade": true, "explosiveness": 0.8})
 	if surf in ["dirt", "concrete"]:
 		Vfx.chips(parent, at, Vector2(-dir, -1.1).normalized(), col.darkened(0.45), 4, "chip", 85.0, Vector2(0.5, 1.0))
+
+## Para łap Trzoska na ziemi (raport Trzosek-AAA S1): pazury na betonie i blasze, miękkie poduszki w ziemi, chlupnięcie w wodzie. Dwie pary na cykl
+## galopu, czyli ok. 6 uderzeń na sekundę: wilka słychać, zanim go widać. `run` — galop, w stępie ciszej o `walk` dB (SPEC `paws`); `hind` — tylna
+## para, niżej i mocniej, co drugi sus z pyłem; `n` — numer kontaktu. Bez wstrząsu kamery i bez hałasu w NoiseMgr: krok wilka nikogo nie budzi.
+static func paws(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, run: bool, hind: bool, n: int, dir: float, on_screen: bool) -> void:
+	var db := float(cfg.get("db", -8.0)) - (0.0 if run else float(cfg.get("walk", 6.0))) - (0.0 if hind else 1.5)
+	_paw_sound(feet, surf, db, float(cfg.get("pitch", 1.0)) * (0.96 if hind else 1.05))
+	if parent == null or not on_screen or not run or not hind:
+		return
+	if surf == "water":
+		Vfx.splash(parent, feet, 0.2)
+	elif n % 4 == 0:
+		_step_dust(parent, feet, surf, 0.35, dir)
+
+static func _paw_sound(at: Vector2, surf: String, db: float, pitch: float) -> void:
+	if surf == "water":
+		Audio.play_variant_at("step_water", 5, at, Audio.BUS_WORLD, db - 3.0, pitch * 1.35, 0.08)
+	elif surf == "dirt":
+		Audio.play_variant_at("trzosek_pad", 5, at, Audio.BUS_WORLD, db, pitch, 0.06)
+	else:
+		Audio.play_variant_at("trzosek_step", 5, at, Audio.BUS_WORLD, db, pitch * (1.15 if surf == "metal" else 1.0), 0.06)
+
+## Trzosek hamuje albo zawraca w biegu (A4): zgrzyt pazurów i pył przed łapami, w stronę `way`, w którą jeszcze sunie. Lżejszy `skid`, bez wstrząsu.
+static func scrape(parent: Node, feet: Vector2, surf: String, way: float, on_screen: bool) -> void:
+	if surf == "water":
+		Audio.play_variant_at("step_water", 5, feet, Audio.BUS_WORLD, -11.0, 0.9)
+	elif surf == "dirt":
+		Audio.play_variant_at("dig_gravel", 3, feet, Audio.BUS_WORLD, -15.0, 1.25, 0.06)
+	else:
+		Audio.play_variant_at("claw_scrape", 3, feet, Audio.BUS_WORLD, -15.0, 1.25 if surf == "metal" else 1.12, 0.07)
+	if parent == null or not on_screen:
+		return
+	if surf == "water":
+		Vfx.splash(parent, feet + Vector2(way * 6.0, 0.0), 0.5)
+		return
+	var col: Color = DUST.get(surf, DUST["dirt"])
+	Vfx.burst(parent, feet + Vector2(way * 8.0, -1.0), col, 6, 10.0, 42.0, Vector2(way * 0.9, -0.7).normalized(), 35.0, 60.0, 0.7, Vector2(1.4, 2.6), false, true,
+		{"fade": true, "explosiveness": 0.5, "box": Vector2(4.0, 1.0)})
+	if surf == "dirt":
+		Vfx.chips(parent, feet + Vector2(way * 8.0, 0.0), Vector2(way, -0.9).normalized(), col.darkened(0.45), 3, "chip", 70.0, Vector2(0.4, 0.8))
+
+## Trzosek spada na ziemię: `side` — ciężko trafiony pada na bok (A6), bez niego ląduje ze skoku na łapach (A5). `k` 0..1 — siła; pył na obie strony.
+static func thump(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, k: float, side: bool, on_screen: bool) -> void:
+	if side:
+		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, -8.0, 1.28 * randf_range(0.95, 1.05))
+		Audio.play_variant_at("impact_flesh", 3, feet, Audio.BUS_WORLD, -13.0, 0.72, 0.05)
+	else:
+		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, -19.0 + 7.0 * k, 1.5 * randf_range(0.95, 1.05))
+	_paw_sound(feet, surf, float(cfg.get("db", -8.0)) + 3.0 * k, 0.9)
+	if parent != null and on_screen:
+		_step_dust(parent, feet, surf, 0.35 + 0.5 * k, -1.0)
+		if surf != "water":
+			_step_dust(parent, feet, surf, 0.35 + 0.5 * k, 1.0)
 
 ## Gracz trafiony szarżą (L2): głuchy łomot ciała o ciało i pył spod nóg Wołka (sam gracz ma swój krzyk, krew i wstrząs w `apply_hit`).
 static func charge_hit(parent: Node, at: Vector2) -> void:

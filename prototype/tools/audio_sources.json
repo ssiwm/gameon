@@ -865,6 +865,22 @@
    "supplier": "The Soundcatcher",
    "license": "sonniss-gdc-2.0"
   },
+  "paw_wood_trot": {
+   "kind": "lib",
+   "file": "sonniss/2020/Joshua Reinhardt - Ultimate Creature Footstep and Movement Library/Paw 1_Wood_Trot-Walk.wav",
+   "sha256": "327b491c264c238646f1330cb7a5c558634ef5af26749505a916686ad4a5ca70",
+   "pack": "Sonniss GDC 2020 — Ultimate Creature Footstep and Movement Library",
+   "supplier": "Joshua Reinhardt",
+   "license": "sonniss-gdc-2.0"
+  },
+  "paws_anf024": {
+   "kind": "lib",
+   "file": "sonniss/2023/TheWorkRoom Audio Post - Animal Footsteps Foley - Paws Without Claws/ANF024.wav",
+   "sha256": "5a8479cb9d9c3ffa59bad1a9074d26966aef1c01d96c50ac20514681897c0190",
+   "pack": "Sonniss GDC 2023 — Animal Footsteps Foley - Paws Without Claws",
+   "supplier": "TheWorkRoom Audio Post",
+   "license": "sonniss-gdc-2.0"
+  },
   "pebbles_tumbling": {
    "kind": "lib",
    "file": "sonniss/2020/Tatak Audio - Rocks and Debris/Tatak_ROCKS_Pebbles Dust Tumbling Rolling Debris.wav",

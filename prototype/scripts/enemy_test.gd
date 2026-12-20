@@ -107,6 +107,7 @@ func run(m: Node2D) -> void:
 	await _test_trzosek_wave()
 	await _test_trzosek_flight()
 	await _test_trzosek_voice()
+	await _test_trzosek_weight()
 	await _test_return_home_stuck()
 	await _test_trzosek_feed()
 	await _test_listener()
@@ -5382,6 +5383,271 @@ func _test_trzosek_voice() -> void:
 	check("wataha/sieć: zwrot z bliska, obieg i wejście na swoją kolej dochodzą do klienta i do widoku", bits)
 	for w in pack + [last]:
 		w.queue_free()
+	await get_tree().physics_frame
+
+## Masa Trzoska (raport Trzosek-AAA A4–A6, 1.7.915, enemy_pack.gd): rusza przez ponad 0,1 s, a nie w jednej klatce; gdy gracz go przeskoczy, sunie jeszcze
+## ok. 8 px i zaczyna obrót, zanim stanie; odrzut broni zostaje w prędkości i nie odwraca go tyłem.
+func _test_trzosek_weight() -> void:
+	var y := -9500.0
+	var x := FAR_X + 33000.0
+	var hp0: int = player.hp
+	var orig := player.global_position
+	var strip := _floor(x - 400.0, x + 600.0, y)
+	player.set_physics_process(false)
+	player.velocity = Vector2.ZERO
+	player.hp = 5
+	player._invuln = 0.0
+	player.remove_meta(Pack.TURN)
+	player.global_position = Vector2(x + 190.0, y)
+	var e := _spawn("trzosek", Vector2(x, y))
+	await get_tree().physics_frame
+	e.active = true
+	var full: float = float(e._def["speed"]) * Difficulty.m("enemy_speed")
+	var r := {"start": 0.0, "gain": 0.0, "launch": false, "over": 0.0, "brake": 0.0, "skid": false, "veer": false, "turn_v": NAN, "back": NAN}
+	var t := 0.0
+	var v := 0.0
+	var dt := get_physics_process_delta_time()
+	while t < 3.0 and player.global_position.x - e.global_position.x > 60.0:
+		await get_tree().physics_frame
+		t += dt
+		r.gain = maxf(float(r.gain), (e.velocity.x - v) / dt)
+		r.launch = bool(r.launch) or int(e.view_info()["mass"]) == Pack.Mass.LAUNCH
+		if e.velocity.x > 1.0 and e.velocity.x < full * 0.97:
+			r.start += dt
+		v = e.velocity.x
+		dt = get_physics_process_delta_time()
+	check("Trzosek/masa: rozpęd do %.0f px/s trwa 0,10–0,20 s, najwyżej %.0f px/s², wybicie widać" % [full, Pack.ACCEL],
+		v >= full * 0.97 and float(r.start) >= 0.1 and float(r.start) <= 0.2 and float(r.gain) <= Pack.ACCEL * 1.05 and r.launch, "%.2f s, %.0f px/s², %s" % [r.start, r.gain, r.launch])
+	var from: float = e.global_position.x
+	player.global_position.x = from - 60.0                 # gracz przeskoczył nad wilkiem
+	t = 0.0
+	while t < 1.0 and is_nan(float(r.back)):
+		await get_tree().physics_frame
+		t += dt
+		r.over = maxf(float(r.over), e.global_position.x - from)
+		r.brake = maxf(float(r.brake), (v - e.velocity.x) / dt if e.velocity.x > 0.0 else 0.0)
+		r.skid = bool(r.skid) or int(e.view_info()["mass"]) == Pack.Mass.SKID
+		r.veer = bool(r.veer) or e._beh.veering and e._beh.server_facing()
+		if e._facing < 0.0 and is_nan(float(r.turn_v)):
+			r.turn_v = e.velocity.x
+		if e.velocity.x < -full * 0.9:
+			r.back = t
+		v = e.velocity.x
+		dt = get_physics_process_delta_time()
+	check("Trzosek/masa: gracz przeskakuje wilka — ten sunie jeszcze 5–11 px, hamuje najwyżej %.0f px/s² i wraca w pełnym biegu" % Pack.SKID,
+		float(r.over) >= 5.0 and float(r.over) <= 11.0 and float(r.brake) <= Pack.SKID * 1.05 and r.skid and not is_nan(float(r.back)),
+		"%.1f px, %.0f px/s², z powrotem po %.2f s" % [r.over, r.brake, r.back])
+	check("Trzosek/masa: obrót zaczyna się jeszcze w poślizgu, a klient dostaje zwrot z serwera", float(r.turn_v) > 0.0 and float(r.turn_v) <= Pack.TURN_V + 1.0 and r.veer, "przy %.0f px/s" % r.turn_v)
+	# seria z karabinu w biegnącego na gracza
+	player.global_position.x = e.global_position.x - 190.0
+	e.hp = 1000.0
+	var away := false
+	var kept := INF
+	var cringe := false
+	for shot in 6:
+		v = e.velocity.x
+		e.take_hit({"amount": 1.0, "dir": Vector2.RIGHT, "pos": e.global_position + Vector2(-8.0, -8.0), "shooter": int(player.player_id), "type": "bullet", "knock": 55.0})
+		for i in 7:
+			await get_tree().physics_frame
+			away = away or e._facing > 0.0
+			cringe = cringe or int(e.view_info()["mass"]) == Pack.Mass.CRINGE
+			if i == 1:
+				kept = minf(kept, e.velocity.x - v)                 # krok po trafieniu odrzut jeszcze w nim jest
+	check("Trzosek/masa: odrzut kuli zostaje w prędkości, wilk kuli się i ani na chwilę nie odwraca się tyłem do strzelca", not away and kept >= 25.0 and cringe and e._beh.down_t <= 0.0,
+		"tyłem %s, odrzut po kroku %.0f px/s, skulony %s" % [away, kept, cringe])
+	e.queue_free()
+	strip.queue_free()
+	await get_tree().physics_frame
+	await _trzosek_down(x, y)
+	await _trzosek_coil(x, y)
+	var w := _spawn("trzosek", Vector2(x, y))
+	w.set_physics_process(false)
+	var bits := true
+	for b in 256:
+		w._beh.apply_net_bits(b)
+		w._beh.apply_pose_bits(b)
+		var vi: Dictionary = w.view_info()
+		bits = bits and w._beh.net_bits() == b and bool(vi["coil"]) == (b & 8 != 0) and bool(vi["down"]) == (b & 16 != 0) and w._beh.veering == (b & 32 != 0) and int(vi["mass"]) == b >> 6
+	check("Trzosek/sieć: przysiad, przewrócenie, obrót w poślizgu i masa dochodzą do klienta i do widoku", bits)
+	w.queue_free()
+	player.hp = hp0
+	player._invuln = 0.0
+	player.global_position = orig
+	player.set_physics_process(true)
+	await get_tree().physics_frame
+
+## Ciężkie trafienie (A6): przewraca na DOWN_T, przerywa zapowiedź, leżący nie gryzie i nie odwraca się; w powietrzu najpierw spada. Maczeta
+## i jedna śrucina SPREAD-12 nie przewracają, dwie śruciny jednego strzału i wybuch tak.
+func _trzosek_down(x: float, y: float) -> void:
+	var strip := _floor(x - 300.0, x + 300.0, y)
+	var me := int(player.player_id)
+	player._invuln = 0.0
+	player.remove_meta(Pack.TURN)
+	player.global_position = Vector2(x + 18.0, y)
+	var e := _spawn("trzosek", Vector2(x, y))
+	e.active = true
+	e.hp = 1000.0
+	var t := 0.0
+	while t < 2.0 and not e.winding:
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	var began: bool = e.winding
+	var buck := {"amount": 4.0, "dir": Vector2.LEFT, "pos": e.global_position + Vector2(8.0, -8.0), "shooter": me, "type": "bullet", "pellets": 8, "stun": 0.5, "knock": 45.0, "heavy": true}
+	for i in 4:
+		e.take_hit(buck)
+	var at: float = e.global_position.x
+	var lay := 0.0
+	var bit := false
+	var turned := false
+	var shown := true
+	var dt := get_physics_process_delta_time()
+	while lay < 2.0 and e._beh.down_t > 0.0:
+		bit = bit or e.winding
+		turned = turned or e._facing < 0.0
+		shown = shown and bool(e.view_info()["down"])
+		await get_tree().physics_frame
+		lay += dt
+		dt = get_physics_process_delta_time()
+	var slid: float = at - e.global_position.x
+	check("Trzosek/ciężkie trafienie: śrut z bliska przerywa zapowiedź i kładzie go na %.2f s; leżąc nie gryzie i nie odwraca się" % Pack.DOWN_T,
+		began and not bit and not turned and shown and absf(lay - Pack.DOWN_T) <= 0.05, "zapowiedź %s, leżał %.2f s, gryzł %s, odwrócił się %s" % [began, lay, bit, turned])
+	check("Trzosek/ciężkie trafienie: sunie po ziemi za odrzutem", slid >= 8.0 and slid <= 60.0, "%.0f px" % slid)
+	t = 0.0
+	var seq: int = e.visual_attack_seq
+	player._invuln = 0.0
+	while t < 3.0 and e.visual_attack_seq == seq:
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	check("Trzosek/ciężkie trafienie: zrywa się i gryzie dalej", e.visual_attack_seq > seq, "po %.2f s" % t)
+	e.set_physics_process(false)
+	var falls: Array = []
+	var spread := {"amount": 7.0, "dir": Vector2.LEFT, "pos": e.global_position + Vector2(8.0, -8.0), "shooter": me, "type": "bullet", "pellets": 5, "heavy": true}
+	for c in [[spread], [spread, spread], [{"amount": 22.0, "dir": Vector2.LEFT, "pos": e.global_position, "shooter": me, "type": "melee", "knock": 60.0}], []]:
+		e._beh.down_t = 0.0
+		e._beh._volley_end = 0.0
+		await get_tree().physics_frame
+		if c.is_empty():
+			e.take_bullet(e.global_position + Vector2(30.0, 0.0), 1.0)
+		for info in c:
+			e.take_hit(info)
+		falls.append(e._beh.down_t > 0.0)
+	check("Trzosek/ciężkie trafienie: jedna śrucina i maczeta nie przewracają, dwie śruciny jednego strzału i wybuch tak", falls == [false, true, false, true], str(falls))
+	e.queue_free()
+	var air := _spawn("trzosek", Vector2(x - 100.0, y - 70.0))
+	air.active = true
+	air.hp = 1000.0
+	await get_tree().physics_frame
+	air.take_hit(buck)
+	var held := true
+	t = 0.0
+	while t < 2.0 and not air.is_on_floor():
+		held = held and is_equal_approx(air._beh.down_t, Pack.DOWN_T)
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	check("Trzosek/ciężkie trafienie: trafiony w powietrzu najpierw spada, potem leży całe %.2f s" % Pack.DOWN_T, held and t > 0.1 and air._beh.down_t > Pack.DOWN_T - 0.05, "spadał %.2f s" % t)
+	air.queue_free()
+	strip.queue_free()
+	await get_tree().physics_frame
+
+## Skok (A5): przysiad co najmniej 3 klatki przed wybiciem, z biegu bez utraty prędkości i bez obcierania się o stopień; oparty o stopień z miejsca
+## przysiada raz i skacze.
+func _trzosek_coil(x: float, y: float) -> void:
+	var t1 := float(level.TILE)
+	var strip := _floor(x - 300.0, x + 400.0, y)
+	var edge: float = x + 76.0
+	var block := _block(Vector2(edge + t1 * 5.0, y - t1 * 0.5), Vector2(t1 * 10.0, t1))
+	player.global_position = Vector2(edge + t1 * 8.0, y - t1)
+	for run in [true, false]:
+		player._invuln = 0.0
+		player.remove_meta(Pack.TURN)
+		var e := _spawn("trzosek", Vector2(x - 10.0 if run else edge - 6.0, y))
+		await get_tree().physics_frame
+		e.omniscient = true                                     # krawędź stopnia zasłania mu gracza, a graf nawigacji tu nie sięga
+		e.active = true
+		var coil := 0.0
+		var before := 0.0                                       # ile przysiadał tuż przed wybiciem
+		var slow := INF
+		var wall := 0
+		var top := 0.0
+		var t := 0.0
+		var up := NAN
+		while t < 3.0 and e.global_position.x < edge + 40.0:
+			await get_tree().physics_frame
+			t += 1.0 / Engine.physics_ticks_per_second
+			if e._beh.coiled:
+				coil += 1.0 / Engine.physics_ticks_per_second
+				slow = minf(slow, e.velocity.x)
+			elif e.is_on_floor():
+				coil = 0.0
+			if not e.is_on_floor() and is_nan(up) and top > 0.5:
+				up = t
+				before = coil
+			wall += int(e.is_on_wall())
+			top = maxf(top, y - e.global_position.y)
+		var there: bool = absf(y - t1 - e.global_position.y) < 8.0
+		if run:
+			check("Trzosek/skok: w biegu przysiada co najmniej 0,05 s przed wybiciem, nie zwalnia i nie dotyka stopnia", there and before >= 0.049 and slow > 80.0 * Difficulty.m("enemy_speed") and wall == 0 and top <= 25.0,
+				"przysiad %.2f s, najwolniej %.0f px/s, %d klatek przy ścianie, szczyt %.1f px" % [before, slow, wall, top])
+		else:
+			check("Trzosek/skok: z miejsca, oparty o stopień, przysiada raz i skacze", there and before >= 0.049 and before <= 0.2, "przysiad %.2f s, na górze po %.2f s" % [before, t])
+		e.queue_free()
+		await get_tree().physics_frame
+	block.queue_free()
+	await _trzosek_stairs(edge, y, false)
+	await _trzosek_stairs(edge, y, true)
+	strip.queue_free()
+	await get_tree().physics_frame
+
+## Schody: pięć stopni po kaflu co dwa kafle. Wilk skacze ze stopnia na stopień, nie uderza piersią w krawędź i nie zawraca w powietrzu —
+## na wprost za graczem dwa stopnie wyżej (`graph` = false) i po trasie z grafu (węzły jak z nav.gd).
+func _trzosek_stairs(edge: float, y: float, graph: bool) -> void:
+	var t1 := float(level.TILE)
+	var blocks: Array[Node] = []
+	for i in 5:
+		var left := edge + i * t1 * 2.0
+		blocks.append(_block(Vector2((left + edge + t1 * 18.0) * 0.5, y - t1 * (i + 0.5)), Vector2(edge + t1 * 18.0 - left, t1)))
+	var foot := func(px: float) -> float: return y - t1 * clampf(floorf((px - edge) / (t1 * 2.0)) + 1.0, 0.0, 5.0)
+	var e := _spawn("trzosek", Vector2(edge - 60.0, y))
+	player.remove_meta(Pack.TURN)
+	player.global_position = Vector2(edge + t1 * 16.0, y - t1 * 5.0)
+	await get_tree().physics_frame
+	e.omniscient = true
+	e.active = true
+	if graph:
+		var path: Array = []
+		for c in range(-4, 17):
+			var px := edge + (c + 0.5) * t1
+			var at := Vector2(px, foot.call(px))
+			path.append({"pos": at, "kind": Nav.Edge.JUMP if not path.is_empty() and path[-1].pos.y - at.y > 1.0 else Nav.Edge.WALK})
+		e._path = path
+		e._path_i = 1
+		e._path_goal = player.global_position
+		e._repath = 99.0
+		e._level_t = 1.0
+	var t := 0.0
+	var wall := 0
+	var back := 0.0
+	var from := NAN
+	var last: float = e.global_position.x
+	while t < 6.0 and e.global_position.x < edge + t1 * 9.0:
+		player._invuln = 0.0
+		if not graph:
+			player.global_position = Vector2(e.global_position.x + 62.0, foot.call(e.global_position.x + 62.0))
+			player.velocity = Vector2.ZERO
+			e._level_t = 0.0                                        # tu nie ma grafu: dwa stopnie wyżej dłużej niż 0,35 s kazałyby mu go szukać
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		wall += int(e.is_on_wall())
+		back = maxf(back, last - e.global_position.x)
+		last = e.global_position.x
+		if is_nan(from) and last >= edge - 16.0:
+			from = t
+	var v := t1 * 10.0 / maxf(t - from, 0.01)
+	check("Trzosek/skok: pięć stopni pod rząd (%s) bez uderzenia w krawędź i bez cofania" % ("z grafu" if graph else "na wprost"), t < 6.0 and wall == 0 and back <= 0.05 and v >= 0.7 * 88.0 * Difficulty.m("enemy_speed"),
+		"%d klatek przy ścianie, cofnął się o %.1f px, średnio %.0f px/s" % [wall, back, v])
+	e.queue_free()
+	for b in blocks:
+		b.queue_free()
 	await get_tree().physics_frame
 
 ## Na mapie 1.3 szyb po lewej stronie wyspy Ślepca: wróg słyszący strzał z drugiej strony szybu dochodzi do krawędzi, ale stawał na niej w miejscu (krawędź zejścia FALL

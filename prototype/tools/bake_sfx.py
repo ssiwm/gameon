@@ -529,6 +529,33 @@ def _trzosek_pack() -> None:
         finalize("trzosek_yelp_%d" % (i + 1), d.reverb(d.saturate(x * .35, 1.8), ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
 
 
+def _trzosek_paws() -> None:
+    """Łapy wilka w biegu (raport Trzosek-AAA S1). Jeden dźwięk to para łap, która w galopie staje niemal naraz: dwa stąpnięcia w odstępie
+    38–52 ms. `trzosek_step` — twardy grunt: po kilka klików pazurów i głuchy stuk poduszki; `trzosek_pad` — ziemia: sam stuk i chrzęst."""
+    def paw(r: Rng, hard: bool) -> np.ndarray:
+        n = ms(110)
+        out = np.zeros(n)
+        _put(out, d.lp(d.white(ms(50), r), vary(r, 900.0 if hard else 520.0, .15)) * d.env_perc(ms(50), .0015, .012), 0.0, 1.6)
+        _put(out, thump(.07, vary(r, 170.0 if hard else 120.0, .12), 75.0 if hard else 58.0, .015, .018), 0.0, .7 if hard else .9)
+        if hard:
+            for k in range(3):                          # pazury: trzy–cztery palce jeden po drugim
+                _put(out, tick(r, vary(r, 3600.0, .25), 2.4, 10, .0016), .0012 * k + r.uniform(0.0, .0015), r.uniform(.35, .6))
+        else:
+            for _ in range(int(r.integers(3, 7))):
+                _put(out, tick(r, r.uniform(1800.0, 5200.0), 1.2, 9, .0018), r.uniform(.002, .06), r.uniform(.05, .16))
+        return out
+
+    for base, hard, lufs, seed in (("trzosek_step", True, -24.0, 0xE1A0), ("trzosek_pad", False, -25.0, 0xE1B0)):
+        for i in range(5):
+            r = Rng(seed + i * 2221)
+            gap = (.038, .046, .042, .052, .040)[i]
+            n = ms(150.0 + gap * 1000.0)
+            x = np.zeros(n)
+            _put(x, paw(r, hard), 0.0, 1.0)
+            _put(x, paw(r, hard), gap, .75)
+            finalize("%s_%d" % (base, i + 1), d.filt(x, "hp", 60.0, order=2), lufs=lufs, fade_out_ms=20)
+
+
 def build_enemies() -> None:
     """Własne głosy gatunków (AUDIO_PLAN.md F5): każdy ma inne źródło i inny gest, żeby dało się je rozróżnić na ślepo.
     Trzosek — niskie, psie warknięcie i skowyt; Wołek — niski ryk byka z parsknięciem; Ślepiec — suche klikanie i świst oddechu;
@@ -559,6 +586,7 @@ def build_enemies() -> None:
         finalize("trzosek_death_%d" % (i + 1), d.reverb(x, ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
     _trzosek_close()
     _trzosek_pack()
+    _trzosek_paws()
 
     # --- Wołek: zapowiedź szarży / ciosu (parsknięcie + ryk) i śmierć (długi, opadający jęk + upadek cielska)
     for i in range(2):

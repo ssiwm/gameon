@@ -67,6 +67,8 @@ bez crossfade'u i bez dziury w energii.
   (`trzosek_snap`) — oba dokładnie w chwili kontaktu, u każdego gracza z tego samego zdarzenia `visual_attack_seq`,
   oraz dwa głosy watahy (1.7.914, S4): dwunutowe poszczekiwanie (`trzosek_yap`) 0,28 s po warknięciu „zauważył cię”, gdy wilk daje znać kolegom — raz na
   watahę na 3 s, samotny milczy — i jeden skowyt (`trzosek_yelp`), gdy pęka morale; model rusza wtedy pyskiem (`cry_seq` w kontrakcie widoku), a hałasu w `NoiseMgr` z nich nie ma,
+  oraz odgłos łap (1.7.915, S1): `trzosek_step` — pazury i opuszka na kamieniu, desce i blasze, `trzosek_pad` — głucho na ziemi, po pięć wariantów; w wodzie plusk z kroków
+  gracza, w galopie dwa uderzenia na cykl (przednie łapy ciszej i wyżej), w stępie o 6 dB ciszej, najwyżej 4 głosy naraz na całą watahę i bez hałasu w `NoiseMgr`,
   Wołek — parsknięcie i ryk byka (`wolek_*`), Ślepiec — przyspieszające klikanie i świst oddechu (`slepiec_*`), Podsłuchacz —
   dwugłosowy, drżący wrzask alarmu (`podsluchacz_scream`), Pijawka — bulgot i syk (`leech_growl`, `leech_shriek`), Żyła — tętniący
   pomruk i wielogłosowy ryk (`zyla_growl`, `zyla_roar`); elity: zawodzący krzyk Kapłana (`kaplan_scream`, zdarzenie `scream`), ryk szarży Rzeźnika (`rzeznik_roar`), chwyt Żercy (`zerca_grab`, `scream`) i jego cichy oddech przy tropieniu (`zerca_warn`, zdarzenie `warn` przez `_cue_fx`). `attack` gra przy zapowiedzi ciosu (zbocze `winding` w `enemy.gd`), `death`

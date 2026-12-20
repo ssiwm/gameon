@@ -239,6 +239,10 @@ func net_bits() -> int:
 func apply_net_bits(_bits: int) -> void:
 	pass
 
+## Klient: te same bity w chwili, którą pokazuje obraz (ok. 0,1 s po `apply_net_bits`) — dla stanów związanych z miejscem, np. przysiad przed skokiem.
+func apply_pose_bits(_bits: int) -> void:
+	pass
+
 ## Wróg dostał obrażenia (`dmg` po pancerzu i polu, przed sprawdzeniem śmierci), z pełnym `info` trafienia: uwolnienie z chwytu Mimika.
 func took_hit(_info: Dictionary, _dmg: float) -> void:
 	pass
@@ -304,6 +308,27 @@ func noise_wake_delay(_src: Vector2) -> float:
 ## Serwer: ucieczka w panice (`_panic` > 0); true = zachowanie ustawiło `velocity` (Trzosek: trasa do kryjówki), false = rdzeń biegnie wprost od źródła.
 func flee(_delta: float, _speed: float) -> bool:
 	return false
+
+## Serwer: kierunek patrzenia z ruchu (−1 / 1; 0 — zostaje dotychczasowy); `dx` — przesunięcie w ostatnim kroku.
+func heading(dx: float) -> float:
+	return signf(dx) if absf(dx) > 0.05 else 0.0
+
+## Serwer: biegnąc `way` px/s po podłodze, wróg ma tuż przed sobą stopień o jeden kafel i właśnie się przed nim wybija.
+func step_ahead(_way: float) -> bool:
+	return false
+
+## Serwer: wróg biegnie do miejsca wybicia (krawędź JUMP `_path[i]`) i ma do niego `left` px. true = skacze już stąd, nie ze środka węzła (o ile
+## pozwoli `take_off`).
+func gathers(_i: int, _left: float) -> bool:
+	return false
+
+## Serwer: wróg stoi w miejscu wybicia. false — jeszcze nie skacze: zachowanie samo ustawiło `velocity.x` (Trzosek przysiada przed skokiem).
+func take_off() -> bool:
+	return true
+
+## Serwer: prędkość w poziomie (px/s) w locie do węzła grafu oddalonego o `way`.
+func air_speed(way: Vector2, speed: float) -> float:
+	return signf(way.x) * speed if absf(way.x) > 3.0 else 0.0
 
 ## Rozsuwanie sąsiadów w pogoni (`enemy.gd: _separation`): x — odstęp (px), poniżej którego się rozpychają, y — najwyżej tyle razy szybciej niż
 ## zwykle biegnie ten, którego rozpychanie popycha do przodu.

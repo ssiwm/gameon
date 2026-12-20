@@ -1591,6 +1591,26 @@
   "sfx/enemies/trzosek_growl_3",
   0
  ],
+ "trzosek_pad_1": [
+  "sfx/enemies/trzosek_pad_1",
+  0
+ ],
+ "trzosek_pad_2": [
+  "sfx/enemies/trzosek_pad_2",
+  0
+ ],
+ "trzosek_pad_3": [
+  "sfx/enemies/trzosek_pad_3",
+  0
+ ],
+ "trzosek_pad_4": [
+  "sfx/enemies/trzosek_pad_4",
+  0
+ ],
+ "trzosek_pad_5": [
+  "sfx/enemies/trzosek_pad_5",
+  0
+ ],
  "trzosek_sleep_1": [
   "sfx/enemies/trzosek_sleep_1",
   0
@@ -1613,6 +1633,26 @@
  ],
  "trzosek_snap_3": [
   "sfx/enemies/trzosek_snap_3",
+  0
+ ],
+ "trzosek_step_1": [
+  "sfx/enemies/trzosek_step_1",
+  0
+ ],
+ "trzosek_step_2": [
+  "sfx/enemies/trzosek_step_2",
+  0
+ ],
+ "trzosek_step_3": [
+  "sfx/enemies/trzosek_step_3",
+  0
+ ],
+ "trzosek_step_4": [
+  "sfx/enemies/trzosek_step_4",
+  0
+ ],
+ "trzosek_step_5": [
+  "sfx/enemies/trzosek_step_5",
   0
  ],
  "trzosek_yap_1": [

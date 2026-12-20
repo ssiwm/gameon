@@ -44,7 +44,7 @@ Odsłuch 2026-11-25, z nagrań: Łupacz w skorupie — shell_ricochet, shell_cra
 Odsłuch 2026-11-26, z nagrań: pancerna kula Łupacza (LUPACZ_PLAN.md L4) — shell_curl, shell_roll_loop; chwyt spod ziemi (L2) — mole_grab.
 Odsłuch 2026-11-30, z nagrań: jedzący Trzosek (TRZOSEK_REST_PLAN.md T3) — trzosek_eat, wersja „warstwy” (rwanie, gryzienie, kość, warkot).
 Od 2026-12-19, z nagrań: Trzosek z bliska (raport Trzosek-AAA S2–S3) — trzosek_growl, trzosek_bite, trzosek_snap.
-Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap, trzosek_yelp.
+Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap, trzosek_yelp; łapy w biegu (S1) — trzosek_step, trzosek_pad.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
@@ -1182,6 +1182,42 @@ def _trzosek_yelp_bake() -> None:
         finalize("trzosek_yelp_%d" % (i + 1), d.reverb(x, ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
 
 
+# Łapy w biegu (raport Trzosek-AAA S1). Jeden dźwięk to para łap, która w galopie staje niemal naraz: dwa stąpnięcia w odstępie 38–52 ms. Twardy
+# grunt: pazury psa o twardą podłogę, pod nimi głuchy stuk łapy (trucht po deskach, sam dół). Ziemia: łapa bez pazurów i krótki chrzęst ziemi.
+TRZOSEK_STEP_NEEDS = ["claws_anf003", "paw_wood_trot"]
+TRZOSEK_PAD_NEEDS = ["paws_anf024", "paw_wood_trot", "dirt_walk_loop"]
+_PAW_GAPS = (.038, .046, .042, .052, .040)
+_CLAW_HITS = ((6.462, 7.322), (14.152, 2.026), (8.204, 15.002), (2.934, 16.386), (5.072, 4.630))      # czyste, pojedyncze stąpnięcia [s]
+_PAD_HITS = ((3.340, 8.106), (4.736, 12.650), (8.106, 3.340), (12.650, 4.736), (3.340, 4.736))
+_PAW_BODY = (3.530, 15.400, 25.094, 3.890)
+
+
+def _paw_body(i: int, semis: float, hz: float) -> np.ndarray:
+    return _unit(d.lp(_clip("paw_wood_trot", _PAW_BODY[i % len(_PAW_BODY)] - .012, .17, semis, .115, tail=.08), hz))
+
+
+def _trzosek_step_bake() -> None:
+    for i, (a, b) in enumerate(_CLAW_HITS):
+        gap = _PAW_GAPS[i]
+        n = ms(150.0 + gap * 1000.0)
+        x = d.mix([(_clip("claws_anf003", a - .012, .14, -3.0 + .4 * i, .095, tail=.05), 1.0), (_paw_body(i, -1.5, 700.0), .75, .002),
+                   (_clip("claws_anf003", b - .012, .14, -2.0 - .3 * i, .090, tail=.05), .8, gap), (_paw_body(i + 1, .5, 800.0), .5, gap + .002)], n)
+        x = d.limiter(_unit(d.filt(x, "hp", 75.0, order=2)), -6.0)
+        finalize("trzosek_step_%d" % (i + 1), x, lufs=-24.0, fade_out_ms=20)
+
+
+def _trzosek_pad_bake() -> None:
+    for i, (a, b) in enumerate(_PAD_HITS):
+        gap = _PAW_GAPS[-1 - i]
+        n = ms(160.0 + gap * 1000.0)
+        grit = d.filt(_clip("dirt_walk_loop", _STEPS_DIRT[i] - .04, .20, 5.0, .10, tail=.07), "hp", 900.0, order=2)
+        x = d.mix([(_clip("paws_anf024", a - .012, .15, -4.0 + .5 * i, .105, tail=.06), 1.0), (_paw_body(i + 2, -3.0, 420.0), .8, .002),
+                   (_clip("paws_anf024", b - .012, .15, -3.0 - .3 * i, .100, tail=.06), .75, gap), (_paw_body(i + 3, -1.5, 480.0), .5, gap + .002),
+                   (_unit(grit), .22, .006)], n)
+        x = d.limiter(_unit(d.filt(x, "hp", 60.0, order=2)), -6.0)
+        finalize("trzosek_pad_%d" % (i + 1), x, lufs=-25.0, fade_out_ms=25)
+
+
 WOLEK_ATTACK_NEEDS = ["beast01_attack_08", "beast01_threaten_06", "orc_grunt_003"]
 
 
@@ -1640,6 +1676,8 @@ def enemies() -> None:
     bc.hybrid(_keys("trzosek_snap", 3), _trzosek_snap_bake, TRZOSEK_SNAP_NEEDS)
     bc.hybrid(_keys("trzosek_yap", 3), _trzosek_yap_bake, TRZOSEK_YAP_NEEDS)
     bc.hybrid(_keys("trzosek_yelp", 2), _trzosek_yelp_bake, TRZOSEK_YELP_NEEDS)
+    bc.hybrid(_keys("trzosek_step", 5), _trzosek_step_bake, TRZOSEK_STEP_NEEDS)
+    bc.hybrid(_keys("trzosek_pad", 5), _trzosek_pad_bake, TRZOSEK_PAD_NEEDS)
     bc.hybrid(_keys("trzosek_eat", 3), _eat_layers_bake, EAT_LAYER_NEEDS)
     bc.hybrid(_keys("wolek_attack", 2), _wolek_attack_bake, WOLEK_ATTACK_NEEDS)
     bc.hybrid(_keys("wolek_death", 2), _wolek_death_bake, WOLEK_DEATH_NEEDS)
