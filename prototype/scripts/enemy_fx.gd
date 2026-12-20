@@ -265,7 +265,7 @@ static func paws(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, run
 	if surf == "water":
 		Vfx.splash(parent, feet, 0.2)
 	elif n % 4 == 0:
-		_step_dust(parent, feet, surf, 0.35, dir)
+		_low_dust(parent, feet, surf, 5.0, 0.3, -dir)
 
 static func _paw_sound(at: Vector2, surf: String, db: float, pitch: float) -> void:
 	if surf == "water":
@@ -288,11 +288,20 @@ static func scrape(parent: Node, feet: Vector2, surf: String, way: float, on_scr
 	if surf == "water":
 		Vfx.splash(parent, feet + Vector2(way * 6.0, 0.0), 0.5)
 		return
-	var col: Color = DUST.get(surf, DUST["dirt"])
-	Vfx.burst(parent, feet + Vector2(way * 8.0, -1.0), col, 6, 10.0, 42.0, Vector2(way * 0.9, -0.7).normalized(), 35.0, 60.0, 0.7, Vector2(1.4, 2.6), false, true,
-		{"fade": true, "explosiveness": 0.5, "box": Vector2(4.0, 1.0)})
+	_low_dust(parent, feet + Vector2(way * 9.0, 0.0), surf, 8.0, 0.7, way)
 	if surf == "dirt":
-		Vfx.chips(parent, feet + Vector2(way * 8.0, 0.0), Vector2(way, -0.9).normalized(), col.darkened(0.45), 3, "chip", 70.0, Vector2(0.4, 0.8))
+		Vfx.chips(parent, feet + Vector2(way * 8.0, 0.0), Vector2(way, -0.9).normalized(), (DUST["dirt"] as Color).darkened(0.45), 3, "chip", 70.0, Vector2(0.4, 0.8))
+
+## Pył Trzoska: niska, rzadka smuga na `half` px w obie strony, wleczona w stronę `way` (0 — rozchodzi się na boki). Obłoczek z jednego punktu
+## (`_step_dust`) był przy tak lekkim zwierzęciu jednym szarym krążkiem. W wodzie bryzg.
+static func _low_dust(parent: Node, feet: Vector2, surf: String, half: float, k: float, way: float) -> void:
+	if surf == "water":
+		Vfx.splash(parent, feet, 0.35 + 0.4 * k)
+		return
+	var dust: Color = DUST.get(surf, DUST["dirt"])
+	var col := Color(dust.lightened(0.35), dust.a * (0.34 + 0.16 * k))
+	Vfx.burst(parent, feet + Vector2(0.0, -1.5), col, int(round(8.0 + 10.0 * k)), 3.0, 10.0 + 22.0 * k, Vector2(way * 0.9, -0.35).normalized(), 30.0 if way != 0.0 else 85.0, -6.0,
+		0.55 + 0.35 * k, Vector2(2.0, 4.2) * (0.8 + 0.3 * k), false, true, {"fade": true, "explosiveness": 0.8, "box": Vector2(half, 1.5)})
 
 ## Trzosek spada na ziemię: `side` — ciężko trafiony pada na bok (A6), bez niego ląduje ze skoku na łapach (A5). `k` 0..1 — siła; pył na obie strony.
 static func thump(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, k: float, side: bool, on_screen: bool) -> void:
@@ -303,9 +312,7 @@ static func thump(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, k:
 		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, -19.0 + 7.0 * k, 1.5 * randf_range(0.95, 1.05))
 	_paw_sound(feet, surf, float(cfg.get("db", -8.0)) + 3.0 * k, 0.9)
 	if parent != null and on_screen:
-		_step_dust(parent, feet, surf, 0.35 + 0.5 * k, -1.0)
-		if surf != "water":
-			_step_dust(parent, feet, surf, 0.35 + 0.5 * k, 1.0)
+		_low_dust(parent, feet, surf, 13.0 if side else 8.0, 0.4 + 0.6 * k, 0.0)
 
 ## Gracz trafiony szarżą (L2): głuchy łomot ciała o ciało i pył spod nóg Wołka (sam gracz ma swój krzyk, krew i wstrząs w `apply_hit`).
 static func charge_hit(parent: Node, at: Vector2) -> void:
