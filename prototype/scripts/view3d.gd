@@ -57,6 +57,7 @@ const Niches3D := preload("res://scripts/niches3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Rockring3D := preload("res://scripts/rockring3d.gd")
 const Track3D := preload("res://scripts/track3d.gd")
+const Floor3D := preload("res://scripts/floor3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
@@ -1720,9 +1721,12 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	var digs: Array = _level.get("_dig_defs") if _level != null and _level.get("_dig_defs") != null else []
 	var falls: Array = _level.get("collapse_rects") if _level != null and _level.get("collapse_rects") != null else []
 	Rockskin3D.prepare(rows_rock, front, digs, falls)
-	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), Rockring3D.boxes(rows_rock, front))
+	var boxes := Rockring3D.boxes(rows_rock, front)
+	Floor3D.prepare(rows, boxes)                           # posadzki hal: beton pod nimi kończy się niżej
+	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), boxes)
 	Level3D.build_level(root, rows, trench)
 	Building3D.build(root, rows)
+	Floor3D.build(root, rows)
 
 ## Łatka zawału (E2): `f` buduje w trybie `mode` (1 — cała mapa z oknem pod `pair.before`, 2 — samo okno pod `pair.after`); bez `pair`
 ## zwykła budowa. Okno pierwszego planu (`Front3D.patch_cols`) liczy tryb 1 i zostaje do trybu 2.

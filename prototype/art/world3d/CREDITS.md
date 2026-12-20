@@ -34,6 +34,7 @@ Skała podziemi z modeli (`rockskin/`): geometria proceduralna z `tools/rockskin
 Poly Haven (CC0) `rock_face` (stare ściany spękań), `rock_face_03` (świeże przełomy), `gravel_road` (miał na podłodze) i `rough_concrete` (beton hali);
 źródła w `art_src/world/polyhaven/tex/`. Tor drezyny (`rockskin/rs_track_*`, od 1.7.921): geometria i kolory z `tools/rockskin/track_gen.py`,
 faktura kamieni z `rock_face`, podkładów z `rough_wood`, opaski peronu z `rough_concrete` (Poly Haven, CC0).
+Posadzki hal (`rockskin/rs_slabfloor_*`, od 1.7.922): geometria i kolory z `tools/rockskin/floor_gen.py`, faktura z `rough_concrete` (Poly Haven, CC0).
 
 Pierwszy plan (`front/pipe_parts.glb`, od 1.7.519): części rur z modelu Poly Haven `modular_industrial_pipes_01` (CC0) — sama geometria wycięta przez `tools/front_parts.py`; tekstury te same co dekoracji `pipes` w `art/items3d/`.
 
