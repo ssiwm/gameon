@@ -5,6 +5,7 @@ extends CanvasLayer
 ## Na czas strzelnicy widok kryjówki (view3d.gd) jest schowany i nie renderuje się. Geometria zgadza się z range_sim.gd (te same stałe).
 
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
+const Level3D := preload("res://scripts/level3d.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -772,7 +773,7 @@ func _build_tunnel() -> void:
 	var l := RangeSim.LANE_L
 	var back := 2.5                                              # m za linią ognia (ściana za plecami)
 	var concrete := _tex_mat("concrete", 0.5)
-	var wall := _tex_mat("wall", 0.4)
+	var wall := _tex_mat("wall", Level3D.BRICK_PER_M)
 	var metal := _tex_mat("metal", 0.7)
 	var plank := _tex_mat("plank", 0.9)
 	var mud := _tex_mat("mud", 0.45)

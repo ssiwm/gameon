@@ -510,7 +510,8 @@ uniform float ao_light = 0.25;
 instance uniform vec4 seg = vec4(-1000.0, 1000.0, 3.0, 3.0);   // początek i koniec odcinka (m, x modułu), rodzaje końców (`Rockring3D.End`)
 varying vec3 v_p;                 // położenie przed odkształceniem: x wzdłuż wzoru, y, z
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// hasz z liczb całkowitych jak w `Level3D.ROCK_SHADER`: z sin() szum pękał prostą kreską na granicy komórek
+float hash(vec2 p) { ivec2 q = ivec2(p); uint n = uint(q.x) * 1597334677u ^ uint(q.y) * 3812015801u; n = (n ^ (n >> 15u)) * 2246822519u; n ^= n >> 13u; return float(n & 16777215u) / 16777215.0; }
 float vnoise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
