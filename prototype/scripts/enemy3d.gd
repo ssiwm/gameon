@@ -234,7 +234,9 @@ const SPEC := {
 	# przegląd 0,24–0,45 s z kotwicami `_quad_support` i domkniętą pętlą klipu, `_fix_quad_clips`) przy każdej prędkości — dawne 0,55 s (48 px na cykl) dawało 59% poślizgu
 	# łap i przeskoki kotwic po 35 cm, a krok skracany jak √prędkości poślizg w błocie. Łap nie rozsuwamy jak stóp dwunożnych (`tempo`):
 	# tylne nie sięgają wtedy ziemi.
-	"trzosek": {"ao_strength": 0.5, "fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
+	# Światło zapowiedzi (raport Trzosek-AAA V2): do 1.7.907 domyślne, ustawione pod Wołka — 2,6 m zasięgu przy wilku długości 1,72 m, więc podłoga
+	# była jaśniejsza niż w snopie latarki, a kłów nie było widać. Teraz krótkie, tuż przed pyskiem od strony kamery, tylko na wilki i graczy.
+	"trzosek": {"ao_strength": 0.5, "flare": 0.35, "eye_light": {"range": 1.05, "energy": 2.6, "atten": 0.8, "fog": 0.0, "at": [0.30, -0.10, 0.26]}, "fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
 		"eyes": true, "eye_bone": "tripo__Head_2", "eye_off": [0.225, 0.0, 0.088, 0.016], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
 	# (`DEFORM`), tak jak wypiek `concept/static_tripo_bake.py` — poza z numeru klatki sprite'a 2D (animacja idzie w tempie gry).
@@ -5145,6 +5147,7 @@ var _run_rate := 1.0                         ## prędkość / prędkość rodzaj
 var _gallop_on := false                      ## wybrany chód czworonoga z klipami (histereza QUAD_GAIT_PX)
 var _gallop_w := 0.0                         ## 0..1: waga galopu, dąży do `_gallop_on` w QUAD_GAIT_FADE
 var _hit_side := 0                           ## naprzemiennie hit_l / hit_r
+var _qguard := 0.0                           ## 0..1: waga postawy bojowej w postoju (`_build_guard`)
 var _qlie := 0.0                             ## 0..1: waga leżenia „sfinks” (TRZOSEK_REST_PLAN.md T1)
 var _qcurl := 0.0                            ## 0..1: waga leżenia zwiniętego (łeb na ziemi, tułów w łuk)
 var _rest_t := 0.0                           ## s czuwania bez celu (idle przy `_rest_ok`) — po REST_LIE_AFTER kładzie się
@@ -5718,9 +5721,15 @@ func _pose_quad(anim: String, delta: float) -> void:
 			_mix_quad(s_gallop, _qw * _gallop_w)
 		if not s_eat.is_empty():
 			_mix_quad(s_eat, _qeat * _qeat * (3.0 - 2.0 * _qeat))
-	# siad: Trzosek nieobudzony (sleep — pozycja startowa na mapie) i obudzony czekający (idle) siedzi; wstaje do biegu, zapowiedzi ataku (windup), ciosu, trafienia i w locie
+	# postój: śpiący i obudzony bez celu (`_rest_ok`) siada albo leży, a wilk z celem albo śladem stoi w postawie bojowej — „zauważył cię”, przerwa
+	# między ciosami, deski, ściana w ucieczce. Do 1.7.907 siadał także wtedy (raport Trzosek-AAA A1)
+	if _qsamp.has("idle") and _qhas("idle_low"):
+		_qguard = move_toward(_qguard, 0.0 if _rest_ok or anim == "sleep" or _dead else 1.0, delta / GUARD_IN)
+		var g := _qguard * _qguard * (3.0 - 2.0 * _qguard) * (1.0 - _qw)          # bieg zdejmuje ją razem z postojem (`_qw`)
+		if g > 0.001:
+			_mix_quad(_rest_sample("guard"), g)
 	if _qsamp.has("idle"):
-		var want_sit := (anim == "idle" or anim == "sleep") and not _dead and _clip == "" and _air_w < 0.01 and not _no_sit and not (_feed_on and anim == "sleep" and _qhas("eat"))
+		var want_sit := (anim == "sleep" or (anim == "idle" and _rest_ok)) and not _dead and _clip == "" and _air_w < 0.01 and not _no_sit and not (_feed_on and anim == "sleep" and _qhas("eat"))
 		_qs = move_toward(_qs, 1.0 if want_sit else 0.0, delta * (3.0 if want_sit else 7.0))
 		if _qs > 0.001:
 			var k := _qs * _qs * (3.0 - 2.0 * _qs)
@@ -5910,7 +5919,23 @@ func _quad_support() -> void:
 		else:
 			_foot_locks[key] = _q_anchor[key]
 
-## Próbka „siad” czworonoga (Trzosek czeka na atak): budowana raz z pozy idle i zapamiętana jak próbki z animacji, więc `_pose_quad` miesza ją
+## Postawa bojowa czworonoga (raport Trzosek-AAA A1): klip `idle_low` z modelu (wilk Quaterniusa, do 1.7.907 nieużywany) w chwili GUARD_U — kark
+## poniżej barków; do tego przysiad z ciężarem na przodzie, pysk uniesiony z powrotem do poziomu (patrzy na ofiarę, nie w ziemię), uszy po sobie
+## i ogon odsunięty od zadu. Łapy dostawia `_quad_support`.
+const GUARD_U := 0.42                         ## ułamek klipu
+const GUARD_IN := 0.16                        ## s: w czasie reakcji „zauważył cię” (alert 0,4 s) wilk zdąży wstać i zamrzeć
+const GUARD_DROP := 0.14                      ## m szkieletu: tułów niżej
+const GUARD_BONES := [["", -8.0], ["tripo__Spine_4", -10.0], ["tripo__Head_0", 52.0], ["bone_10", 70.0], ["bone_11", 70.0], ["bone_31", -30.0]]     ## [kość ("" — korzeń), ° wokół osi poprzecznej: + nos w górę, uszy w tył, ogon w dół]
+func _build_guard() -> Array:
+	_mix_quad(_sample_quad(GUARD_U * _qlen("idle_low"), "idle_low"), 1.0)
+	_sk.set_bone_pose_position(0, _sk.get_bone_pose_position(0) + Vector3(0.0, -GUARD_DROP, 0.0))
+	for spec in GUARD_BONES:
+		var bi := 0 if String(spec[0]) == "" else _sk.find_bone(String(spec[0]))
+		if bi >= 0:
+			_rot_world(bi, Vector3.RIGHT, deg_to_rad(float(spec[1])))
+	return _quad_snapshot()
+
+## Próbka „siad” czworonoga (Trzosek czeka bez celu): budowana raz z pozy idle i zapamiętana jak próbki z animacji, więc `_pose_quad` miesza ją
 ## kość po kości z postawą stojącą i biegiem. Przestrzeń szkieletu: Y w górę, głowa w −Z, ogon w +Z.
 ##  - tułów obrócony o SIT_ANGLE wokół osi poprzecznej przez barki (barki zostają na wysokości, zad schodzi do ziemi),
 ##  - przednie nogi proste, obie łapy równo na ziemi pod barkami (IK; przy starym modelu próbka idle to klatka chodu z jedną łapą w górze),
@@ -5997,7 +6022,7 @@ func _rest_want(anim: String) -> String:
 		return "" if _life.pick < 1.0 / 3.0 else ("lie" if _life.pick < 2.0 / 3.0 else "curl")
 	return "lie" if anim == "idle" and _rest_t >= REST_LIE_AFTER else ""
 
-## Próbka spoczynku (siad, sfinks, zwinięty i jego lustro) budowana raz z pozy idle; budowa przestawia szkielet, więc poza bieżącej
+## Próbka postoju (postawa bojowa, siad, sfinks, zwinięty i jego lustro) budowana raz z pozy idle; budowa przestawia szkielet, więc poza bieżącej
 ## klatki wraca na miejsce.
 func _rest_sample(n: String) -> Array:
 	if _qsamp.has(n):
@@ -6008,6 +6033,7 @@ func _rest_sample(n: String) -> Array:
 		keep_r.append(_sk.get_bone_pose_rotation(bi))
 		keep_p.append(_sk.get_bone_pose_position(bi))
 	match n:
+		"guard": _qsamp[n] = _build_guard()
 		"sit": _qsamp[n] = _build_sit(_qsamp["idle"])
 		"lie": _qsamp[n] = _build_lie(_qsamp["idle"], 0.0)
 		"curl": _qsamp[n] = _build_lie(_qsamp["idle"], 1.0)

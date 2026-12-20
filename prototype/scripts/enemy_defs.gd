@@ -16,6 +16,8 @@ extends RefCounted
 ##   stun_resist / throws / breaks_barricades  Rzeźnik (F4c): brak chwiania od trafień i ogłuszeń / (false) bez rzutów skrzynią i głazem / szarża rozbija każdą przegrodę,
 ##             która przyjmuje szarżę (zamurowanie, deski — nie kratkę)
 ##   charge_breaks  materiały przegród (`breakable.gd`), które łamie szarża rodzaju bez `breaks_barricades` (Wołek: deski i drzwi drewniane)
+##   frontal / front_only  cios trafia tylko przed sobą; `frontal` (Łupacz) zamraża też zwrot na początku zamachu, `front_only` (Trzosek) śledzi cel
+##             do ostatniej chwili (enemy_pack.gd AIM_LOCK)
 ##   claw_barricade  obrażenia ciosu w barykadę (DESTRUCTION_PLAN.md D2): wróg, którego cel albo ślad jest za deskami, podchodzi i bije w nie (`enemy.gd: _barricade_tick`)
 ##   charge    parametry szarży bruisera {min, max, windup, time, mult, cd, crash_stun, damage}; brak = stałe Wołka (enemy_bruiser.gd)
 ##   elite     true = elita (GDD §7.2): pasek HP nad głową od początku spotkania, Dyrektor wypuszcza najwyżej jedną naraz (F4)
@@ -55,7 +57,7 @@ const DEFS := {
 	"trzosek": {
 		"hp": 30.0, "speed": 88.0, "damage": 1, "windup": 0.28, "reach": 13.0,
 		"cooldown": 0.9, "leap": true, "hear": 200.0, "wake_near": 90.0, "sight": 260.0,
-		"behavior": "pack", "death_fx": {"shake": 1.8, "hitstop": 0.05, "gibs": 6}, "fears": true, "phototaxis": true, "fire_shy": true, "claw_barricade": 4.0,
+		"behavior": "pack", "front_only": true, "death_fx": {"shake": 1.8, "hitstop": 0.05, "gibs": 6}, "fears": true, "phototaxis": true, "fire_shy": true, "claw_barricade": 4.0,
 		"color": Color(0.62, 0.2, 0.22), "size": Vector2(10, 14), "knock": 70.0, "knock_mult": 1.0, "head": 0.0,
 		"xp": 2, "scrap": 2, "ammo": 0.22, "battery": 0.04, "alert": 0.4, "voice": {"attack": ["trzosek_attack", 3, -6.0, 1.0], "alert": ["trzosek_attack", 3, -12.0, 1.35], "death": ["trzosek_death", 2, -4.0, 1.0], "sleep": ["trzosek_sleep", 3, -6.0, 1.0], "eat": ["trzosek_eat", 3, -6.0, 1.0]},
 	},

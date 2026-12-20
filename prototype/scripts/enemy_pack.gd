@@ -18,6 +18,10 @@ const FEAR_ALPHA := 0.75             ## śmierć przewodnika (najstarszy w watas
 const FEAR_DECAY := 0.05             ## /s
 const PANIC_TIME := 2.4
 const STALKER_FEAR_R := 260.0
+## Zwrot w zapowiedzi (raport Trzosek-AAA L2): wilk śledzi ofiarę do AIM_LOCK s przed kontaktem, potem rzuca się tam, gdzie celował. Do 1.7.907
+## patrzył tam, dokąd się ostatnio ruszył, a gracz w 0,28 s zapowiedzi przebiega 16–27 px: ok. 65% kłapnięć na graczu w ruchu szło tyłem do niego.
+## Kto uskoczy w ostatniej 0,1 s, ma okno — cios trafia tylko przed sobą (`front_only` w enemy_defs.gd).
+const AIM_LOCK := 0.1
 
 var share_cd := 0.0          ## s do następnego „dania znać" kolegom o zauważonym graczu (serwer)
 var fear := 0.0              ## morale watahy: śmierć kolegów go podnosi, 1.0 = ucieczka
@@ -40,6 +44,17 @@ func tick_awake(delta: float) -> void:
 	if stalker_t <= 0.0:
 		stalker_t = 0.3
 		check_stalker_fear()
+
+## Zapowiedź kłapnięcia na gracza: zwrot za nim, nie za własnym ruchem.
+func look_at_point() -> Vector2:
+	return e._windup_target.global_position if e.winding and is_instance_valid(e._windup_target) else super()
+
+func holds_facing() -> bool:
+	return e.winding and e._windup <= AIM_LOCK
+
+## Zwrot modelu z serwera w zapowiedzi i w postoju: stojący wilk patrzy tam, gdzie go zostawił ostatni ruch albo cel — tak samo u klienta.
+func server_facing() -> bool:
+	return e.winding or (e.active and e._still_t >= e.MOVE_HOLD)
 
 ## Uderz i uciekaj: po ciosie odskakuje, więc wataha nie stoi w miejscu.
 func drive(_delta: float, target: Node2D, speed: float) -> bool:

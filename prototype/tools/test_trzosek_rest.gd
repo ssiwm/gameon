@@ -3,6 +3,8 @@ extends SceneTree
 ## (siad, sfinks, zwinięty — także w lustrze przy zwrocie w lewo), leżący niski (najwyżej połowa wysokości strefy trafień), skóra nie
 ## wchodzi w podłogę, ten sam wariant i ta sama poza w dwóch oknach, obudzony zrywa się w czasie reakcji „zauważył” (alert 0,4 s),
 ## czuwający bez celu kładzie się w sfinksa po REST_LIE_AFTER s, a z celem (bez `rest`) nie kładzie się wcale.
+## Postawa bojowa (raport Trzosek-AAA A1, `_build_guard`): obudzony z celem (bez `rest`) w czasie reakcji „zauważył” wstaje z każdej pozy snu i zamiera
+## na czterech łapach z łbem poniżej barków, nie siada także po 3 s postoju, a bieg zaczyna bez resztki siadu.
 ## Jedzenie (T2, `_qeat`): na stanowisku przy zwłokach z obu stron pętla `eat` bez siadu, pysk sięga tułowia ciała (≤ FEED_REACH od odcinka
 ## biodra–pierś w którejś chwili pętli), łapy na ziemi, skóra nie wchodzi w podłogę, pobudka zdejmuje jedzenie w czasie reakcji „zauważył”.
 ##   godot --headless --path prototype -s tools/test_trzosek_rest.gd
@@ -11,6 +13,7 @@ const Corpse3D := preload("res://scripts/corpse3d.gd")
 const FEED_REACH := 0.08                     ## m: najbliżej pysk od tułowia ciała w pętli jedzenia
 const PX := 1.8 / 22.0
 const DT := 1.0 / 60.0
+const GUARD_HEAD_Y := 0.68                   ## m: kość głowy w postawie bojowej; stójka `idle` ma 0,83 m, siad 0,98 m
 ## ziarna z IdleLife.pick: 2 → 0,04 (siad), 13 → 0,51 (sfinks), 3 → 0,94 (zwinięty)
 const SEEDS := {"sit": 2, "lie": 13, "curl": 3}
 var EnemyDefs: GDScript                      ## enemy_defs.gd używa autoloadów: ładowany po pierwszej klatce
@@ -40,6 +43,10 @@ func _top(e: Node3D) -> float:
 	for i in sk.get_bone_count():
 		top = maxf(top, (sk.global_transform * sk.get_bone_global_pose(i).origin).y - e.global_position.y)
 	return top
+
+func _bone_y(e: Node3D, bone: String) -> float:
+	var sk: Skeleton3D = e.get("_sk")
+	return (sk.global_transform * sk.get_bone_global_pose(sk.find_bone(bone)).origin).y - e.global_position.y
 
 func _process(_delta: float) -> bool:
 	_frames += 1
@@ -110,6 +117,34 @@ func _process(_delta: float) -> bool:
 		_run(e, "idle", after + 2.0)
 		_ok(float(e.get("_qlie")) < 0.01, "ziarno %d: z celem kładzie się (%.2f)" % [seed_value, float(e.get("_qlie"))])
 		e.free()
+	# 4b) postawa bojowa z celem (raport Trzosek-AAA A1): z każdej pozy snu w 0,4 s reakcji „zauważył”, potem bez siadu i prosto do biegu
+	for want in ["sit", "lie", "curl"]:
+		for flip in [false, true]:
+			var e := _make(int(SEEDS[want]))
+			_run(e, "sleep", 3.0, flip)
+			e.motion_context({"rest": false, "grounded": true, "alert": true})
+			_run(e, "idle", 0.4, flip)
+			var label := "postawa z „%s”%s" % [want, " lustro" if flip else ""]
+			var qs := float(e.get("_qs"))
+			var qg := float(e.get("_qguard"))
+			var head := _bone_y(e, "tripo__Head_0")
+			var tip: float = (e.muzzle_world() as Vector3).y - e.global_position.y
+			var paw := 0.0
+			for pre in ["tripo__0_Left", "tripo__0_Right", "tripo__1_Left", "tripo__1_Right"]:
+				paw = maxf(paw, _bone_y(e, pre + "_Limb_4"))
+			var low: Array = _skin_low(e)
+			print("[TRZOSEK-REST] %s: po 0,4 s siad %.2f, postawa %.2f, łeb %.2f m, pysk %.2f m, łapa najwyżej %.3f m, skóra najniżej %.3f m (%s)" % [label, qs, qg, head, tip, paw, float(low[0]), low[1]])
+			_ok(qs < 0.01 and qg > 0.99, "%s: po 0,4 s siad %.2f, postawa %.2f" % [label, qs, qg])
+			_ok(head < GUARD_HEAD_Y and absf(tip - head) < 0.2, "%s: łeb %.2f m (ma być < %.2f), pysk %.2f m (ma patrzeć przed siebie)" % [label, head, GUARD_HEAD_Y, tip])
+			_ok(paw < 0.08 and float(low[0]) > -0.02, "%s: łapa %.3f m nad ziemią, skóra %.3f m (%s)" % [label, paw, float(low[0]), low[1]])
+			_run(e, "idle", 3.0, flip)
+			_ok(float(e.get("_qs")) < 0.01, "%s: z celem siada po 3 s (%.2f)" % [label, float(e.get("_qs"))])
+			_run(e, "run", 0.05, flip)
+			_ok(float(e.get("_qs")) < 0.01, "%s: rusza z resztką siadu (%.2f)" % [label, float(e.get("_qs"))])
+			e.motion_context({"rest": true, "grounded": true})
+			_run(e, "idle", 1.0, flip)
+			_ok(float(e.get("_qs")) > 0.99 and float(e.get("_qguard")) < 0.01, "%s: bez celu nie siada (siad %.2f, postawa %.2f)" % [label, float(e.get("_qs")), float(e.get("_qguard"))])
+			e.free()
 	# 5) jedzenie przy zwłokach (T2): wilk z prawej (zwrot w lewo) i z lewej, ciało w pozie „back” jak 1.3 (głowa w −x)
 	for from_right in [true, false]:
 		var cp: Node3D = (Corpse3D as Script).new()

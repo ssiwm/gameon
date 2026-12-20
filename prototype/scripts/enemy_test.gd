@@ -19,6 +19,7 @@ const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Bruiser := preload("res://scripts/enemy_bruiser.gd")
 const Codex := preload("res://scripts/codex.gd")
 const Blind := preload("res://scripts/enemy_blind.gd")
+const Pack := preload("res://scripts/enemy_pack.gd")
 const Nav := preload("res://scripts/nav.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const FAR_X := 30000.0                ## px: obszar testów fizycznych poza mapą
@@ -98,6 +99,8 @@ func run(m: Node2D) -> void:
 	await _test_slepiec_listen()
 	await _test_slepiec_step()
 	await _test_slepiec_shaft()
+	await _test_trzosek_step()
+	await _test_trzosek_aim()
 	await _test_return_home_stuck()
 	await _test_trzosek_feed()
 	await _test_listener()
@@ -4633,6 +4636,98 @@ func _test_slepiec_step() -> void:
 		await get_tree().physics_frame
 		tt += get_physics_process_delta_time()
 	check("stopień: Ślepiec wchodzi na metalowy blok o 1 kafel i idzie dalej za ślad (nie stoi pod nim)", e.global_position.x > 56.0 * t, "x = %.0f kafli %.1f po %.1f s, blocked=%s" % [e.global_position.x, e.global_position.x / t, tt, e._blocked])
+
+## Skok po grafie jest tak wysoki, jak trzeba (`jump_v`, raport Trzosek-AAA L4): stopień — szczyt 22 px, skrzynka i przerwa na jeden kafel — 32 px,
+## półka i szersza przerwa — 42 px. Do 1.7.907 rodzaje z `leap` robiły 42 px (3,4 m) nad wszystkim. Trzosek przechodzi tu przez blok 1.3 ze Ślepca
+## (jeden kafel; graf prowadzi górą, z kolumny na kolumnę za blokiem), a potem wchodzi na jego wierzch jak na stopień.
+func _test_trzosek_step() -> void:
+	var t := float(level.TILE)
+	var floor_y := 26.0 * t
+	var start := Vector2(51.0 * t + t * 0.5, floor_y)
+	var e := _spawn("trzosek", start)
+	await get_tree().physics_frame
+	e.active = true
+	e._lead_at(Vector2(60.0 * t + t * 0.5, floor_y))
+	var tt := 0.0
+	var top := 0.0
+	var air := 0.0
+	while tt < 6.0 and e.global_position.x < 57.0 * t:
+		await get_tree().physics_frame
+		tt += get_physics_process_delta_time()
+		top = maxf(top, floor_y - e.global_position.y)
+		air += 0.0 if e.is_on_floor() else get_physics_process_delta_time()
+	check("stopień: Trzosek przeskakuje blok o 1 kafel niskim skokiem (stopy najwyżej 35 px nad podłogą, nie 44)", e.global_position.x > 56.0 * t and top >= t and top <= 35.0,
+		"x = %.1f kafli, szczyt %.1f px, w powietrzu %.2f s z %.2f s" % [e.global_position.x / t, top, air, tt])
+	e.queue_free()
+	await get_tree().physics_frame
+	var E := load("res://scripts/enemy.gd") as GDScript
+	var o := Vector2(100.0, 320.0)
+	var v := [E.jump_v(o, o + Vector2(t, -t), 88.0, 10.0), E.jump_v(o, o + Vector2(2.0 * t, 0.0), 75.0, 10.0), E.jump_v(o, o + Vector2(-2.0 * t, 2.0 * t), 88.0, 10.0),
+		E.jump_v(o, o + Vector2(2.0 * t, 0.0), 40.0, 10.0), E.jump_v(o, o + Vector2(3.0 * t, 0.0), 88.0, 10.0), E.jump_v(o, o + Vector2(t, -2.0 * t), 88.0, 10.0)]
+	check("stopień: skok z grafu dobrany do krawędzi (stopień 200, blok i przerwa 240, za wolno na blok 275, szeroka przerwa i półka 275)",
+		v == [E.STEP_HOP_V, E.OVER_HOP_V, E.OVER_HOP_V, E.JUMP_V, E.JUMP_V, E.JUMP_V], str(v))
+	var w := _spawn("trzosek", start)
+	await get_tree().physics_frame
+	w.active = true
+	w._lead_at(Vector2(54.0 * t + t * 0.5, floor_y - t))
+	tt = 0.0
+	top = 0.0
+	while tt < 3.0 and not (w.is_on_floor() and w.global_position.y < floor_y - t * 0.5):
+		await get_tree().physics_frame
+		tt += get_physics_process_delta_time()
+		top = maxf(top, floor_y - w.global_position.y)
+	check("stopień: Trzosek wchodzi na blok o 1 kafel małym przeskokiem (stopy najwyżej 25 px nad podłogą)", w.is_on_floor() and absf(w.global_position.y - (floor_y - t)) < 1.5 and top <= 25.0,
+		"(%.1f, %.1f), szczyt %.1f px, po %.2f s" % [w.global_position.x / t, w.global_position.y / t, top, tt])
+	w.queue_free()
+	await get_tree().physics_frame
+
+## Zwrot Trzoska w zapowiedzi (raport Trzosek-AAA L2, enemy_pack.gd): gracz mija wilka, gdy do ciosu zostało więcej niż AIM_LOCK — zwrot idzie za nim
+## i cios trafia; mija go w ostatniej 0,1 s — wilk rzuca się tam, gdzie celował, a cios za plecy nie trafia (`front_only`).
+func _test_trzosek_aim() -> void:
+	var y := -9500.0
+	var x := FAR_X + 29000.0
+	var strip := _floor(x - 200.0, x + 200.0, y)
+	var hp0: int = player.hp
+	var orig := player.global_position
+	player.set_physics_process(false)
+	for late in [false, true]:
+		player.hp = 5
+		player._invuln = 0.0
+		player.global_position = Vector2(x + 12.0, y)
+		var e := _spawn("trzosek", Vector2(x, y))
+		e.active = true
+		var t := 0.0
+		while t < 2.0 and not e.winding:
+			await get_tree().physics_frame
+			t += get_physics_process_delta_time()
+		var face0: float = e._facing
+		var moved := false
+		var face1 := face0
+		var served := true                              # w zapowiedzi model bierze kierunek z serwera, nie z ruchu
+		while t < 3.0 and e.winding:
+			face1 = e._facing
+			served = served and e._beh.server_facing()
+			if not moved and e._windup <= (Pack.AIM_LOCK - 0.03 if late else Pack.AIM_LOCK + 0.08):
+				moved = true
+				player._invuln = 0.0
+				player.global_position.x = e.global_position.x - 12.0
+			await get_tree().physics_frame
+			t += get_physics_process_delta_time()
+		if late:
+			check("Trzosek/zwrot: gracz za plecami w ostatniej 0,1 s — wilk gryzie tam, gdzie celował, serce zostaje", moved and face0 > 0.0 and face1 > 0.0 and player.hp == 5,
+				"zwrot %+.0f → %+.0f, hp %d" % [face0, face1, player.hp])
+		else:
+			check("Trzosek/zwrot: gracz przebiega obok w zapowiedzi — wilk obraca się za nim i trafia", moved and face0 > 0.0 and face1 < 0.0 and player.hp == 4,
+				"zwrot %+.0f → %+.0f, hp %d" % [face0, face1, player.hp])
+			check("Trzosek/zwrot: przez całą zapowiedź model bierze kierunek z serwera", served)
+		e.queue_free()
+		await get_tree().physics_frame
+	player.hp = hp0
+	player._invuln = 0.0
+	player.global_position = orig
+	player.set_physics_process(true)
+	strip.queue_free()
+	await get_tree().physics_frame
 
 ## Na mapie 1.3 szyb po lewej stronie wyspy Ślepca: wróg słyszący strzał z drugiej strony szybu dochodzi do krawędzi, ale stawał na niej w miejscu (krawędź zejścia FALL
 ## kończyła marsz 3 px od środka węzła, czyli dokładnie na krawędzi). Teraz schodzi w szyb i idzie dalej ścieżką.
