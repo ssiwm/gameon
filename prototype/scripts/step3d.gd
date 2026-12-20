@@ -28,6 +28,7 @@ const HEAT_R := 0.25                       ## m: promień rury ciepłociągu w p
 const HEAT_SPAN := 3.0                     ## m: najdłuższy odstęp wsporników Γ
 const HEAT_MAIN_Y := 0.55                  ## m: oś magistrali za placem nad gruntem
 const VEIN_STEP := 1.3                     ## m: odstęp półłuków narośli Żyły
+const VEIN_HANG := 1.2                     ## m: najdalej tyle korzeń narośli zwisa z krawędzi szybu
 const PORCH_Z := Vector2(-1.0, -3.8)       ## m: przedni i tylny rząd słupów schodów na dach (spocznik od tylnego do przedniej krawędzi)
 const PORCH_BANDS := [Vector2(-2.05, -2.8), Vector2(-3.0, -3.7)]   ## m: pasy biegów schodów w głębi (przód, tył), na zmianę
 const POLE_Z := Vector2(-1.3, -2.9)        ## m: żerdzie bramki stacji słupowej (przednia, tylna)
@@ -92,6 +93,8 @@ static var parts: Array = []               ## [AABB, opis] — każdy element os
 static var _mats := {}
 static var _tint := Color.WHITE            ## kolor wierzchołków następnych trójkątów (odcień bloku granitu; shader skały mnoży nim albedo)
 static var _colored := {}                  ## SurfaceTool → true: siatki z kolorem wierzchołków (tylko skała; kora ma też wierzchołki `Front3D._cone`)
+static var _wood := {}                     ## SurfaceTool → true: drewno „plank”, UV ze słojami wzdłuż belki (`_wood_uv`, materiał `Level3D.timber_material`)
+static var _grain := [Vector3.RIGHT, Vector2.ZERO, 1.0]     ## bieżąca belka: kierunek słojów, przesunięcie tekstury, odcień (ustawia `_box`)
 
 ## Ciąg pomostu zaczynający się w (r, c0): {"r", "c0", "c1" (włącznie), "ch", "x0", "x1", "top" (y wierzchu pokładu)} albo {} bez takiego ciągu.
 static func deck_at(rows: Array, r: int, c0: int) -> Dictionary:
@@ -278,8 +281,8 @@ static func _mat(key: String) -> Material:
 				sh.code = Level3D.with_grime(Level3D.ROCK_SHADER).replace("\tALBEDO = col * COLOR.rgb;", OUTDOOR_ROCK)
 				sm.shader = sh
 				m = sm
-		"plank":
-			m = Level3D.make_pbr("plank", 0.8, Color(0.34, 0.24, 0.14), 0.9, 1.0, 1.0, false, "organic")
+		"plank":                                   # deski i belki pomostów: UV ze słojami wzdłuż każdej z nich (`_wood_uv`)
+			m = Level3D.timber_material()
 		"rope":
 			m = Level3D.make_mat(Color(0.40, 0.34, 0.22), 0.9)
 		"paint":
@@ -351,6 +354,9 @@ static func _st(sts: Dictionary, key: String) -> SurfaceTool:
 		sts[key] = st
 		if key == "rock":
 			_colored[st] = true
+		elif key == "plank":
+			_wood[st] = true
+			st.set_color(Color.WHITE)                  # kolor od pierwszego wierzchołka: także zastrzały z `Front3D._cone`
 	return sts[key]
 
 static func _part(aabb: AABB, what: String) -> void:
@@ -366,8 +372,25 @@ static func _tri(st: SurfaceTool, p: Array, n: Array, out: Vector3) -> void:
 			st.set_color(_tint)
 		st.set_normal(n[k])
 		var v: Vector3 = p[k]
-		st.set_uv(Vector2(v.x + v.z, v.y))
+		if _wood.has(st):
+			_wood_uv(st, v, n[k])
+		else:
+			st.set_uv(Vector2(v.x + v.z, v.y))
 		st.add_vertex(v)
+
+## UV drewna w metrach: słoje (V) wzdłuż belki z `_grain`, w poprzek niej U; czoło belki ciemniejsze. Jak w `Level3D.timber_mesh` (do 1.7.907
+## tekstura desek z rzutu świata: na słupach i stojakach poziome rzędy jak cegły).
+static func _wood_uv(st: SurfaceTool, v: Vector3, n: Vector3) -> void:
+	var g: Vector3 = _grain[0]
+	var shade: float = _grain[2]
+	var across := n.cross(g)
+	if across.length() < 0.5:
+		var e := g.cross(Vector3.UP if absf(g.y) < 0.9 else Vector3.RIGHT).normalized()
+		st.set_uv(Vector2(v.dot(e), v.dot(g.cross(e))) + (_grain[1] as Vector2))
+		st.set_color(Color(shade * 0.72, shade * 0.70, shade * 0.68))
+		return
+	st.set_uv(Vector2(v.dot(across.normalized()), -v.dot(g)) + (_grain[1] as Vector2))
+	st.set_color(Color(shade, shade, shade))
 
 static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
 	_tri(st, [a, b, c], [n, n, n], n)
@@ -378,6 +401,9 @@ static func _box(st: SurfaceTool, a: Vector3, b: Vector3, what: String, basis :=
 	var c := (a + b) * 0.5
 	var h := (b - a).abs() * 0.5
 	var ax := [basis.x.normalized(), basis.y.normalized(), basis.z.normalized()]
+	if _wood.has(st):                                       # słoje wzdłuż najdłuższego boku, każda belka z innego kawałka tekstury
+		var hs := absi(hash([Vector3i((c * 64.0).round()), Vector3i((h * 64.0).round())]))
+		_grain = [ax[h.max_axis_index()], Vector2(float(hs % 251) / 251.0, float((hs / 251) % 241) / 241.0) / Level3D.TIMBER_PER_M, 0.84 + 0.24 * float((hs / 7919) % 101) / 100.0]
 	var corner := func(sx: float, sy: float, sz: float) -> Vector3: return c + ax[0] * h.x * sx + ax[1] * h.y * sy + ax[2] * h.z * sz
 	for i in 3:
 		for s: float in [-1.0, 1.0]:
@@ -457,9 +483,15 @@ static func _cone(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float,
 	var up_ref := Vector3.UP if absf(d.y / length) < 0.9 else Vector3.BACK   # pień pionowy: odniesienie obwodu w głąb
 	# kora wzdłuż pnia (materiał „bark_uv”): obwód w metrach tekstury, ciągłość v między odcinkami z położenia wzdłuż osi
 	var v0 := (a.dot(d / length)) / BARK_TILE
+	var v1 := v0 + length / BARK_TILE
 	var u_rep := maxf(1.0, round(TAU * (ra + rb) * 0.5 / BARK_TILE * 2.0) * 0.5)
+	if _wood.has(st):                                       # zastrzał z drewna: UV w metrach jak belki z `_box`, słoje wzdłuż
+		v0 = a.dot(d / length)
+		v1 = v0 + length
+		u_rep = TAU * (ra + rb) * 0.5
+		st.set_color(Color(0.95, 0.95, 0.95))
 	# z bruzdami (kłody, konary): wzór i orientacja obwodu ciągłe między odcinkami — położenie wzdłuż osi zamiast od początku odcinka
-	Front3D._cone(st, a, d, length, ra, rb, seg, maxi(1, int(ceil(length / (0.15 if ridge > 0.0 else 0.6)))), Vector2(v0, v0 + length / BARK_TILE), u_rep, rough, ph,
+	Front3D._cone(st, a, d, length, ra, rb, seg, maxi(1, int(ceil(length / (0.15 if ridge > 0.0 else 0.6)))), Vector2(v0, v1), u_rep, rough, ph,
 		Vector3.ZERO, false, ridge, ridge > 0.0, up_ref if ridge > 0.0 else Vector3.ZERO, v0 * BARK_TILE if ridge > 0.0 else 0.0)
 	rough *= 1.0 + ridge
 	var ax := d / length                                    # obwiednia: okręgi końców prostopadłe do osi (konar poziomy ma wierzch równo z osią + r)
@@ -1259,9 +1291,11 @@ static func _heat(sts: Dictionary, rows: Array, ds: Array) -> void:
 	var ym := main_y + HEAT_MAIN_Y                           # magistrala za placem na betonowych podporach
 	_pipe_run(sts, Vector3(main_x.x - 1.5, ym, -2.4), Vector3(main_x.y + 1.5, ym, -2.4), [])
 	var xs := main_x.x - 1.0
+	var ground := func(x: float) -> float: return floor_y(rows, int(x / T), int(ds[0]["r"]), false)
 	while xs < main_x.y + 1.0:
-		var gy := floor_y(rows, int(xs / T), int(ds[0]["r"]), false)
-		_box(_st(sts, "concrete"), Vector3(xs - 0.2, gy - 0.05, -2.75), Vector3(xs + 0.2, ym - HEAT_R + 0.02, -2.05), "heat sleeper")
+		while minf(ground.call(xs - 0.2), ground.call(xs + 0.2)) < main_y - T and xs < main_x.y + 1.0:   # nad szybem: podpora na jego brzegu, nie słup do dna tunelu
+			xs += 0.1
+		_box(_st(sts, "concrete"), Vector3(xs - 0.2, float(ground.call(xs)) - 0.05, -2.75), Vector3(xs + 0.2, ym - HEAT_R + 0.02, -2.05), "heat sleeper")
 		xs += rng.randf_range(3.6, 4.4)
 
 ## Odcinek rury w płaszczu od `a` do `b` z opaskami co ok. 1 m; `gaps` (Vector2 x0–x1, tylko odcinki wzdłuż x) — płaszcz zdarty, widać watę.
@@ -1357,7 +1391,7 @@ static func _vein(sts: Dictionary, rows: Array, ds: Array) -> void:
 	var foot: Vector3 = flow[flow.size() - 1]
 	for k in 5:                                             # korzenie rozchodzące się po placu, za pasem gry
 		var e := foot + Vector3(rng.randf_range(-2.2, 2.2), 0.0, rng.randf_range(-1.6, -0.2))
-		e.y = floor_y(rows, int(e.x / T), int(lo["r"]), false) + 0.04
+		e.y = maxf(floor_y(rows, int(e.x / T), int(lo["r"]), false) + 0.04, yg - VEIN_HANG)   # nad szybem zwisa; do jego dna byłby to prosty pręt długości 18 m
 		var m := foot.lerp(e, 0.5) + Vector3(0.0, 0.08, 0.0)
 		_tube(tissue, _crom([foot + Vector3(0.0, 0.1, 0.0), m, e], 4), rng.randf_range(0.08, 0.14), 0.02, "vein root", 7)
 	for d: Dictionary in sorted:
@@ -1939,6 +1973,7 @@ static func _antenna(sts: Dictionary, rows: Array, e: Dictionary, ds: Array) -> 
 static func build(parent: Node3D, rows: Array, steps: Array) -> Node3D:
 	parts.clear()
 	_colored.clear()
+	_wood.clear()
 	var root := Node3D.new()
 	root.name = "Steps"
 	parent.add_child(root)

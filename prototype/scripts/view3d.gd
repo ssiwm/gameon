@@ -1544,6 +1544,12 @@ func _front_tick(delta: float) -> void:
 	var frame_h := vis.y / maxf(c2.zoom.y, 0.01) * PX
 	Front3D.update(pts, -ctr.y * PX, frame_h, Settings.front_idx)
 
+## Wpisy przekroju i pierwszego planu mapy (`FRONT`); dev `--nofront`: mapa bez nich (porównanie A/B, `FOREGROUND_PLAN.md`).
+func _front_defs() -> Array:
+	if _level == null or _level.get("front") == null or "--nofront" in OS.get_cmdline_user_args():
+		return []
+	return _level.get("front")
+
 ## Kroki wersji „po zawale” (`_build_world` z `pair`): poza `_load_steps`, osobno jako `after_ms`.
 const AFTER_STEPS := ["level_after", "patch"]
 
@@ -1560,11 +1566,9 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	var niches: Array = _level.get("niches") if _level != null and _level.get("niches") != null else []
 	if "--noniches" in OS.get_cmdline_user_args():
 		niches = []                                         # dev: mapa bez wnęk (porównanie A/B, `DEPTH_PLAN.md`)
-	var front: Array = _level.get("front") if _level != null and _level.get("front") != null else []
+	var front := _front_defs()
 	var caves: Array = _level.get("caves") if _level != null and _level.get("caves") != null else []
 	var front_skip: Array = _level.get("front_skip") if _level != null and _level.get("front_skip") != null else []
-	if "--nofront" in OS.get_cmdline_user_args():
-		front = []                                          # dev: mapa bez pierwszego planu (porównanie A/B, `FOREGROUND_PLAN.md`)
 	var nat_steps: Array = _level.get("steps") if _level != null and _level.get("steps") != null else []
 	if "--nosteps" in OS.get_cmdline_user_args():
 		nat_steps = []                                      # dev: pomosty na nogach jak dawniej (porównanie A/B, `STEPS_PLAN.md`)
@@ -1592,8 +1596,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		["wade_veils", func() -> void: Level3D.build_wade_veils(root, rows, LAYER_ACTORS)],
 		["decals", func() -> void:
 			Level3D.decal_skip = _decal_skip()
-			Level3D.build_decals(root, rows)
-			Rockskin3D.build_graffiti(root)],
+			Level3D.build_decals(root, rows, roundi(float(_level.get("underground_y")) * PX / Level3D.T))],
 		["undergrowth", func() -> void: _with_patch(pair, 1, func() -> void: Level3D.build_undergrowth(root, rows))],
 		["front_edge", func() -> void: _with_patch(pair, 1, func() -> void: Level3D.build_front_edge(root, rows))],
 		["deco", func() -> void: _build_deco(root)],
@@ -1612,8 +1615,9 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 				pair["front_before"] = Front3D.world_state()],
 	]
 	if Rockskin3D.on():                                     # skała z modeli (próba, `--rockskin`); raz na mapę: zawał nie rusza jej pasów (`test_rockring.gd`)
-		steps.insert(1, ["rock", func() -> void:
-			Rockskin3D.build(root, rows, front, niches)        # ściana tła
+		steps.insert(steps.find_custom(func(s: Array) -> bool: return s[0] == "decals") + 1, ["rock", func() -> void:
+			Rockskin3D.build(root, rows, front, niches)        # ściana tła; po dekalach, bo pod napisami jest równiejsza
+			Rockskin3D.build_graffiti(root)
 			Rockring3D.build(root, rows, front)])              # strop, boki, podłoga i krawędź przekroju
 	if not hub:
 		steps.append_array([
@@ -1649,7 +1653,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	if paired:
 		var ra: Node3D = pair["after"]
 		steps.append_array([
-			["level_after", func() -> void: _level_step(ra, rows_after, trench, niches, caves, front, nat_steps)],
+			["level_after", func() -> void: _level_step(ra, rows_after, trench, niches, caves, front, nat_steps, rows)],
 			["patch", func() -> void:
 				_with_patch(pair, 2, func() -> void:
 					Level3D.build_undergrowth(ra, rows_after)
@@ -1660,7 +1664,8 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	return steps
 
 ## Kafle mapy z `rows` pod `root` i stan statyczny, z którego korzystają dalsze kroki (wnęki, przekrój, pomosty, strażnica, drzwi).
-func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, caves: Array, front: Array, nat_steps: Array) -> void:
+## `rows_rock` — siatka, z której powstała skała z modeli (`rock`): przy wersji „po zawale” wiersze sprzed zawału, bo skała jest jedna dla obu.
+func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, caves: Array, front: Array, nat_steps: Array, rows_rock := rows) -> void:
 	Level3D.set_grime_offset(String(_level.get("map_id")) if _level != null and _level.get("map_id") != null else "")
 	Level3D.set_niches(Niches3D.cells(niches), Niches3D.forest_holes(niches) + Cave3D.forest_holes(caves))
 	Level3D.rock_rects = Cave3D.rock_rects(caves)
@@ -1670,7 +1675,10 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	var wt0: Dictionary = _level.get("watchtower") if _level != null and _level.get("watchtower") != null else {}
 	Level3D.tower_skip = Watchtower3D.rect(wt0) if not Watchtower3D.disabled() and not wt0.is_empty() else Rect2i()   # strażnica (TOWER_PLAN.md) zamiast ogólnych reguł
 	Level3D.rail_trench = trench                           # `Rockring3D` omija koryto torów; `build_level` ustawia to samo
-	Level3D.set_skin(Rockskin3D.cells(front, rows), Rockring3D.boxes(rows, front))
+	var digs: Array = _level.get("_dig_defs") if _level != null and _level.get("_dig_defs") != null else []
+	var falls: Array = _level.get("collapse_rects") if _level != null and _level.get("collapse_rects") != null else []
+	Rockskin3D.prepare(rows_rock, front, digs, falls)
+	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), Rockring3D.boxes(rows_rock, front))
 	Level3D.build_level(root, rows, trench)
 	Building3D.build(root, rows)
 
@@ -5475,7 +5483,7 @@ func _barrier_mat(mat_id: String) -> Material:
 			clear.albedo_color = Color(0, 0, 0, 0)
 			clear.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			return clear
-	return Level3D.make_pbr("wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone")
+	return Level3D.make_pbr("wall", Level3D.BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone")
 
 const RUBBLE_GRAVEL := 30                  ## drobnego gruzu przy podstawie (MultiMesh)
 const RUBBLE_CORE_BACK := 0.6              ## m: początek układu zawału (`tools/rubble_pile_gen.py`) za płaszczyzną przegrody
@@ -5745,22 +5753,19 @@ const SUPPORT_W := 0.2                     ## m: przekrój belki
 func _support_model(h: float, away: float, reach := 0.0) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Support3D"
-	var wood := _prop_mat("plank", 0.9, Color(0.62, 0.5, 0.36))
+	var wood := _timber_mat(Color(0.62, 0.5, 0.36))
 	var beam := Node3D.new()
 	beam.name = "Beam"
 	root.add_child(beam)
 	var post := MeshInstance3D.new()
-	var pm := BoxMesh.new()
-	pm.size = Vector3(SUPPORT_W, h, SUPPORT_W)
-	post.mesh = pm
+	post.mesh = Level3D.timber_box(Vector3(SUPPORT_W, h, SUPPORT_W))
 	post.material_override = wood
 	post.position = Vector3(0.0, h * 0.5, 0.0)
 	post.layers = LAYER_WORLD
 	beam.add_child(post)
 	var cap := MeshInstance3D.new()
-	var cm := BoxMesh.new()
 	var cap_len := maxf(1.1, reach + 1.0)                          # od 0,5 m za stemplem do 0,5 m za osią strefy zawału
-	cm.size = Vector3(cap_len, 0.14, 0.32)
+	var cm := Level3D.timber_box(Vector3(cap_len, 0.14, 0.32))
 	cap.mesh = cm
 	cap.material_override = wood
 	cap.position = Vector3(-away * (cap_len * 0.5 - 0.5) if reach > 0.0 else 0.0, h - 0.07, 0.0)
@@ -5777,10 +5782,8 @@ func _support_model(h: float, away: float, reach := 0.0) -> Node3D:
 	capf.rotation = Vector3(0.0, 0.08 * away, -away * asin(clampf(lift / cap_len, 0.0, 0.9)))
 	root.add_child(capf)
 	var stub := MeshInstance3D.new()
-	var sm := BoxMesh.new()
 	var sh := minf(h * 0.3, 0.6)                                   # kikut do kolan, nie do pasa — inaczej wygląda jak cały stempel
-	sm.size = Vector3(SUPPORT_W, sh, SUPPORT_W)
-	stub.mesh = sm
+	stub.mesh = Level3D.timber_box(Vector3(SUPPORT_W, sh, SUPPORT_W))
 	stub.material_override = wood
 	stub.name = "Stub"
 	stub.position = Vector3(0.0, sh * 0.5, 0.0)
@@ -5789,9 +5792,7 @@ func _support_model(h: float, away: float, reach := 0.0) -> Node3D:
 	stub.visible = false
 	root.add_child(stub)
 	var fallen := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	fm.size = Vector3(SUPPORT_W, h - sh, SUPPORT_W)
-	fallen.mesh = fm
+	fallen.mesh = Level3D.timber_box(Vector3(SUPPORT_W, h - sh, SUPPORT_W))
 	fallen.material_override = wood
 	fallen.name = "Fallen"
 	fallen.position = Vector3(away * (h - sh) * 0.45, SUPPORT_W * 0.5 + 0.02, 0.2)    # leży po stronie przejścia (`away`), nie w gruzie
@@ -6190,7 +6191,7 @@ func _spawn_rubble(floor_pos: Vector3, wall_h: float) -> void:
 		rb.position = Vector3(floor_pos.x, floor_pos.y - 0.02, -0.95)
 		rb.rotation.y = 0.3
 		_geo.add_child(rb)
-	var brick := Level3D.make_pbr("wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone")
+	var brick := Level3D.make_pbr("wall", Level3D.BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone")
 	for spec in [[-0.42, 0.34, 0.36, 0.12], [0.36, 0.26, 0.5, -0.1], [-0.1, 0.16, 0.3, 0.05]]:      # x, wysokość, szerokość, obrót
 		var bm := BoxMesh.new()
 		bm.size = Vector3(float(spec[2]), float(spec[1]), Level3D.DEPTH_BACK * 0.8)
@@ -6235,9 +6236,9 @@ func _fracture_meshes(mat_id: String) -> Array:
 			inner = outer.duplicate() as StandardMaterial3D
 			inner.albedo_color = Color(0.58, 0.55, 0.5)         # przełom: jaśniejszy, bez brudu
 		else:
-			outer = (Level3D.make_pbr("wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "")).duplicate() as StandardMaterial3D
+			outer = (Level3D.make_pbr("wall", Level3D.BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "")).duplicate() as StandardMaterial3D
 			outer.uv1_world_triplanar = false
-			outer.uv1_scale = Vector3.ONE * 0.7
+			outer.uv1_scale = Vector3.ONE * Level3D.BRICK_PER_M
 			inner = outer.duplicate() as StandardMaterial3D
 			inner.albedo_color = Color(1.35, 1.05, 0.9)          # świeży przełom: jaśniejszy i cieplejszy niż ściana z brudem
 		inner.normal_scale = 0.5
@@ -8722,15 +8723,13 @@ func _sync_windows() -> void:
 		root.name = "Window"
 		root.position = Level3D.px_to_m((n as Node2D).global_position) + Vector3(0.0, 0.0, WIN_FRONT_Z - WIN_FRAME_D * 0.5)
 		_world.add_child(root)
-		var wood := _prop_mat("plank", 0.9, Color(0.42, 0.34, 0.27))
+		var wood := _timber_mat(Color(0.42, 0.34, 0.27))
 		var f := WIN_FRAME_M
 		for b in [[Vector3(w, f, WIN_FRAME_D), Vector3(0.0, f * 0.5, 0.0)], [Vector3(w, f, WIN_FRAME_D), Vector3(0.0, h - f * 0.5, 0.0)],
 				[Vector3(f, h, WIN_FRAME_D), Vector3(-w * 0.5 + f * 0.5, h * 0.5, 0.0)], [Vector3(f, h, WIN_FRAME_D), Vector3(w * 0.5 - f * 0.5, h * 0.5, 0.0)],
 				[Vector3(w, f * 0.7, WIN_FRAME_D * 0.6), Vector3(0.0, h * 0.55, 0.0)], [Vector3(f * 0.7, h, WIN_FRAME_D * 0.6), Vector3(0.0, h * 0.5, 0.0)]]:
-			var bm := BoxMesh.new()
-			bm.size = b[0]
 			var mi := MeshInstance3D.new()
-			mi.mesh = bm
+			mi.mesh = Level3D.timber_box(b[0])
 			mi.material_override = wood
 			mi.layers = LAYER_WORLD
 			mi.position = b[1]
@@ -9794,6 +9793,10 @@ const CANOPY_HAZE_K := {"clear": 1.15, "rain": 0.7, "storm": 0.6, "fog": 0.35}  
 ## Mgła (W7): ławice i przyrost przy gruncie bryły mgły (`Level3D.FOG_VOLUME_SHADER`) wg pogody; w MGLE pełne, w deszczu słabe.
 const FOG_BANKS := {"clear": 0.0, "rain": 0.25, "storm": 0.3, "fog": 1.0}
 const FOG_GROUND := {"clear": 0.3, "rain": 0.6, "storm": 0.6, "fog": 1.4}
+## Gęstość bryły mgły pod gołym niebem względem tej pod dachem i w tunelach (`open` w `Level3D.FOG_VOLUME_SHADER`). W ulewie powietrze ma trzy
+## gęstości bazowe, a za postacią w lesie jest 11 m mgły, więc snop latarki zalewał tło za wrogiem. Pomiar w deszczu (Trzosek i Ślepiec 5 i 8 m
+## przed graczem, pięć miejsc w 1.1–1.3): widoczny obrys 79% jak przed 1.7.908, różnica jasności na obrysie 17,1 L* (było 16,7), tło 17,1 (było 18,6).
+const FOG_OPEN := {"clear": 1.0, "rain": 0.5, "storm": 0.5, "fog": 1.0}
 ## Mgła na LOW (bez mgły wolumetrycznej, W7 — parytet z HIGH, zasada 3): mgła głębi podchodzi bliżej i wstęgi przy ziemi są gęstsze.
 const FOG_LOW_BEGIN := 1.0
 const FOG_LOW_GROUND := 1.6
@@ -9887,6 +9890,7 @@ func _sync_weather(delta: float) -> void:
 		fm.set_shader_parameter("density", float(fv.get_meta("base_density", 0.035)) * _fog_dens)
 		fm.set_shader_parameter("banks", float(FOG_BANKS.get(id, 0.0)) * k * (0.6 + 0.4 * wi))
 		fm.set_shader_parameter("ground", float(FOG_GROUND.get(id, 0.3)) * k)
+		fm.set_shader_parameter("open", lerpf(1.0, float(FOG_OPEN.get(id, 1.0)), k))
 		_fog_drift += Vector3(-wdir * (0.006 + 0.03 * wind), 0.0, 0.004) * delta * k      # ławice płyną z wiatrem (wdir +1: w lewo)
 		fm.set_shader_parameter("drift", _fog_drift)
 	for gf in _world_nodes("GroundFog"):                           # wstęgi mgły przy ziemi (`Level3D.build_ground_fog`)
@@ -9902,12 +9906,7 @@ func _sync_weather(delta: float) -> void:
 				var wsp := float(gf.get_meta("base_speed")) * (clampf(float(WeatherClock.WIND_BASE.get(id, 0.5)) / 0.5, 0.3, 3.0) * wdir if id != "" else 1.0)
 				if absf(float(gm.get_shader_parameter("speed")) - wsp) > 0.0001:
 					gm.set_shader_parameter("speed", wsp)
-	var ff := _world_node("ForestFloor") as MeshInstance3D       # dno lasu (`Level3D.build_forest_floor`) tonie w mgle głębi tylko w mgle
-	if ff != null and ff.material_override is BaseMaterial3D:
-		var fog_on := id == "fog" and k > 0.5
-		if (ff.material_override as BaseMaterial3D).disable_fog == fog_on:
-			(ff.material_override as BaseMaterial3D).disable_fog = not fog_on
-			Backdrop3D.set_fog(fog_on)                             # punkty orientacyjne tła toną w mgle razem z dnem lasu
+	Backdrop3D.set_fog(id == "fog" and k > 0.5)                      # punkty orientacyjne tła toną w mgle głębi tylko w mgle
 	var env := _cam_a.environment
 	if env != null:
 		if not env.has_meta("base_amb"):
@@ -11247,17 +11246,18 @@ func _sync_dig_zones() -> void:
 				_geo.add_child(mi)
 				mis.append(mi)
 			var rc: Rect2 = z.rect_px()
-			var back := MeshInstance3D.new()
-			back.name = "DigBack"
-			var bm := BoxMesh.new()
-			bm.size = Vector3(rc.size.x * PX, rc.size.y * PX, 0.3)
-			back.mesh = bm
-			# tło wykopu: skała jak ściana tła podziemi (`Level3D.back_rock`), nie mur — za ogniskiem w kieszeni strefy 1.1 i za czołem
-			# strefy przy tunelu była cegła (zrzuty 2026-11-22)
-			back.material_override = Level3D.rock_back_material()
-			back.layers = LAYER_WORLD
-			back.position = Level3D.px_to_m(rc.get_center()) + Vector3(0.0, 0.0, -Level3D.DEPTH_BACK + 0.15)
-			_geo.add_child(back)
+			if not Rockskin3D.behind_zone(Rect2i(rc.position / 16.0, rc.size / 16.0)):   # przy skale z modeli biegnie ona też za strefą
+				var back := MeshInstance3D.new()
+				back.name = "DigBack"
+				var bm := BoxMesh.new()
+				bm.size = Vector3(rc.size.x * PX, rc.size.y * PX, 0.3)
+				back.mesh = bm
+				# tło wykopu: skała jak ściana tła podziemi (`Level3D.back_rock`), nie mur — za ogniskiem w kieszeni strefy 1.1 i za czołem
+				# strefy przy tunelu była cegła (zrzuty 2026-11-22)
+				back.material_override = Level3D.rock_back_material()
+				back.layers = LAYER_WORLD
+				back.position = Level3D.px_to_m(rc.get_center()) + Vector3(0.0, 0.0, -Level3D.DEPTH_BACK + 0.15)
+				_geo.add_child(back)
 			# strefa przy przekroju (koniec sali podziemi 1.3) sięga przodu przekroju — w jednym planie z podłogą i stropem. Do 1.7.616 cała
 			# bryła stała w warstwie świata aż do SHELL_Z: nieodkopana skała 4,5 m przed graczem zasłaniała tunel czarnym prostokątem (latarka
 			# świeci zza jej czoła), a ściany przekroju obok wygaszały się przy postaci (uwaga z gry 2026-11-19). Teraz w świecie jak każda
@@ -11334,7 +11334,8 @@ func _sync_dig_props(st: Dictionary, z: Node2D) -> void:
 		if is_instance_valid(n):
 			(n as Node).queue_free()
 	var nodes: Array = []
-	var wood := _prop_mat("plank", 0.9, Color(0.62, 0.5, 0.36))
+	var wood := _timber_mat(Color(0.62, 0.5, 0.36))
+	var wedge_wood := _prop_mat("plank", 0.9, Color(0.62, 0.5, 0.36))
 	for pr: Vector3 in z.props:
 		var top := Level3D.px_to_m(Vector2(pr.x, pr.y))
 		var bot := Level3D.px_to_m(Vector2(pr.x, pr.z))
@@ -11343,18 +11344,14 @@ func _sync_dig_props(st: Dictionary, z: Node2D) -> void:
 		root.name = "DigProp"
 		root.position = Vector3(bot.x, bot.y, 0.0)
 		var post := MeshInstance3D.new()
-		var pm := BoxMesh.new()
-		pm.size = Vector3(SUPPORT_W, h, SUPPORT_W)
-		post.mesh = pm
+		post.mesh = Level3D.timber_box(Vector3(SUPPORT_W, h, SUPPORT_W))
 		post.material_override = wood
 		post.position = Vector3(0.0, h * 0.5, DIG_PROP_Z)
 		post.rotation = Vector3(0.0, 0.3, 0.02)
 		post.layers = LAYER_WORLD
 		root.add_child(post)
 		var cap := MeshInstance3D.new()
-		var cm := BoxMesh.new()
-		cm.size = Vector3(0.3, DIG_PROP_CAP_H, DIG_PROP_CAP.y - DIG_PROP_CAP.x)
-		cap.mesh = cm
+		cap.mesh = Level3D.timber_box(Vector3(0.3, DIG_PROP_CAP_H, DIG_PROP_CAP.y - DIG_PROP_CAP.x))
 		cap.material_override = wood
 		cap.position = Vector3(0.0, h + DIG_PROP_CAP_H * 0.5, (DIG_PROP_CAP.x + DIG_PROP_CAP.y) * 0.5)
 		cap.layers = LAYER_WORLD
@@ -11363,7 +11360,7 @@ func _sync_dig_props(st: Dictionary, z: Node2D) -> void:
 		var wm := PrismMesh.new()
 		wm.size = Vector3(0.24, 0.1, 0.16)
 		wedge.mesh = wm
-		wedge.material_override = wood
+		wedge.material_override = wedge_wood
 		wedge.position = Vector3(0.0, h - 0.05, DIG_PROP_Z + 0.16)
 		wedge.rotation = Vector3(PI, 0.0, 0.0)
 		wedge.layers = LAYER_WORLD
@@ -11853,7 +11850,8 @@ func _build_dig_entrance(root: Node3D, z: Node2D, zf: float, bulge: Callable, e:
 	var beams := DigEntrance3D.frame(z, PX, -Level3D.DEPTH_BACK, bulge, func(c: int, r: int) -> bool: return Level3D.back_wall_at(_rows, c, r), e)
 	if beams.is_empty():
 		return
-	var wood := _prop_mat("plank", 0.9, Color(0.62, 0.5, 0.36))     # to samo drewno co stemple wykopu (`_sync_dig_props`)
+	var wood := _timber_mat(Color(0.62, 0.5, 0.36))          # to samo drewno co stemple wykopu (`_sync_dig_props`)
+	var wedge_wood := _prop_mat("plank", 0.9, Color(0.62, 0.5, 0.36))
 	for bi in beams.size():
 		var b: Dictionary = beams[bi]
 		var bm := MeshInstance3D.new()
@@ -11862,11 +11860,10 @@ func _build_dig_entrance(root: Node3D, z: Node2D, zf: float, bulge: Callable, e:
 			var pm := PrismMesh.new()
 			pm.size = b["size"]
 			bm.mesh = pm
+			bm.material_override = wedge_wood
 		else:
-			var box := BoxMesh.new()
-			box.size = b["size"]
-			bm.mesh = box
-		bm.material_override = wood
+			bm.mesh = Level3D.timber_box(b["size"])
+			bm.material_override = wood
 		bm.position = b["pos"]
 		bm.rotation = b["rot"]
 		root.add_child(bm)
@@ -12267,6 +12264,10 @@ func _prop_mat(name: String, per_m: float, tint := Color.WHITE) -> StandardMater
 	m.uv1_world_triplanar = false
 	m.albedo_color = m.albedo_color * tint
 	return m
+
+## Drewno belek rekwizytów (`Level3D.timber_box`: słoje wzdłuż belki) w odcieniu `tint` desek z `_prop_mat("plank")`.
+func _timber_mat(tint: Color) -> StandardMaterial3D:
+	return Level3D.timber_material(tint * Level3D.TIMBER_DECK, "")
 
 func _prop_part(parent: Node3D, mesh: Mesh, at: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

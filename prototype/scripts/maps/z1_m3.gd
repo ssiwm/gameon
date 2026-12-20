@@ -81,18 +81,19 @@ const NICHES := [
 ## i Skład — zestaw stacji (Skład z plamą oleju i beczkami przy niecce w podłodze, `Level3D.oil_spills`); piwniczka pod posterunkiem
 ## tylko przekrój (za wąska na element). Podziemia osobno dla sal (strop w wierszu 30) i niskich tuneli między nimi (strop w wierszu 35,
 ## razem z szybami — pod otworem szybu element nie staje): jeden wpis na cały poziom wysunąłby strop sal nad skałą tuneli jak balkon.
+## "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`), tylko z flagą `--rockskin`.
 const FRONT := [
 	{"set": "station", "c0": 18, "c1": 36, "r0": 21, "r1": 26, "shell": true, "build": "bunker"},     # posterunek (budynek 3D, `building3d.gd`)
 	{"set": "station", "c0": 159, "c1": 170, "r0": 31, "r1": 35, "shell": true, "build": "bunker"},  # skład saperów nad tunelem: drzwi zbrojone, łup (W2b)
 	{"set": "station", "c0": 32, "c1": 37, "r0": 26, "r1": 30, "shell": true, "wall": "bunker"},     # piwniczka pod posterunkiem (kratka do szybu); ściana tylna, podłoga i ściana zachodnia z betonu jak posterunek
 	{"set": "station", "c0": 112, "c1": 142, "r0": 18, "r1": 26, "shell": true, "build": "hall"},   # Skład (antresola, niecka oleju; budynek 3D: szkielet z cegłą)
-	{"set": "tunnel", "c0": 0, "c1": 30, "r0": 30, "r1": 40, "shell": true},       # zachodnia sala podziemi (gniazda) ze ścianą do kopania
-	{"set": "tunnel", "c0": 31, "c1": 62, "r0": 35, "r1": 40, "shell": true},      # niski tunel z pierwszym szybem
-	{"set": "tunnel", "c0": 63, "c1": 90, "r0": 30, "r1": 40, "shell": true, "skin": true},      # środkowa sala; "skin": skała z modeli (`rockskin3d.gd`) — próba, tylko z flagą `--rockskin`
-	{"set": "tunnel", "c0": 91, "c1": 108, "r0": 35, "r1": 40, "shell": true},     # tunel ze środkowym szybem
-	{"set": "tunnel", "c0": 109, "c1": 143, "r0": 30, "r1": 40, "shell": true},    # wschodnia sala (niecka oleju)
-	{"set": "tunnel", "c0": 144, "c1": 170, "r0": 35, "r1": 40, "shell": true},    # tunel z trzecim szybem
-	{"set": "tunnel", "c0": 171, "c1": 191, "r0": 30, "r1": 40, "shell": true},    # ślepa wschodnia sala pod tartakiem z końcową ścianą (skrytka — cel poboczny)
+	{"set": "tunnel", "c0": 0, "c1": 30, "r0": 30, "r1": 40, "shell": true, "skin": true},       # zachodnia sala podziemi (gniazda) ze ścianą do kopania
+	{"set": "tunnel", "c0": 31, "c1": 62, "r0": 35, "r1": 40, "shell": true, "skin": true},      # niski tunel z pierwszym szybem
+	{"set": "tunnel", "c0": 63, "c1": 90, "r0": 30, "r1": 40, "shell": true, "skin": true},      # środkowa sala
+	{"set": "tunnel", "c0": 91, "c1": 108, "r0": 35, "r1": 40, "shell": true, "skin": true},     # tunel ze środkowym szybem
+	{"set": "tunnel", "c0": 109, "c1": 143, "r0": 30, "r1": 40, "shell": true, "skin": true},    # wschodnia sala (niecka oleju)
+	{"set": "tunnel", "c0": 144, "c1": 170, "r0": 35, "r1": 40, "shell": true, "skin": true},    # tunel z trzecim szybem
+	{"set": "tunnel", "c0": 171, "c1": 191, "r0": 30, "r1": 40, "shell": true, "skin": true},    # ślepa wschodnia sala pod tartakiem z końcową ścianą (skrytka — cel poboczny)
 	# las z podłożem (F3) na powierzchni poza przekrojami posterunku i Składu: skraj lasu przy starcie, arena z kładkami, tartak nad stawem
 	{"set": "forest", "c0": 2, "c1": 17, "r0": 0, "r1": 26},
 	{"set": "forest", "c0": 38, "c1": 111, "r0": 0, "r1": 26, "skip": [[46, 86], [101, 111]]},   # STEPS_PLAN.md S2: bez pni przed pomostami placu i przy budynku (dół korony 6,5–8 m, pomosty do 7,9 m nad placem)

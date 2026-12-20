@@ -4,6 +4,7 @@ extends RefCounted
 ## oraz środowisko. Układ: x w prawo, y w górę (mapa ma y w dół), z = 0 płaszczyzna gry, kamera patrzy w −Z.
 ## Skala: 1 px świata = PX m (postać 22 px = 1,8 m), kafel 16 px = T m.
 
+const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const PX := 1.8 / 22.0
 const TILE := 16.0
 const T := TILE * PX
@@ -122,6 +123,9 @@ static func make_mat(col: Color, rough := 0.95, noise_freq := 0.06, bump := 0.6)
 	return m
 
 const PBR_DIR := "res://art/world3d/"
+## Powtórzeń tekstury cegły na metr. Na teksturze są 32 rzędy, więc 0,42 daje rząd 7,4 cm jak w prawdziwym murze. Do 1.7.907 było 0,7:
+## rząd 4,5 cm, czyli mur z cegieł wielkości klocków (przegląd świata 2026-12-19). Jedna liczba dla ścian, budynków, wnęk i gruzu.
+const BRICK_PER_M := 0.42
 ## Krycie warstwy brudu wg rodzaju: organiczny (grunt, błoto, drewno) dawał na przekroju gruntu wielkie ciemne plamy jak kamuflaż — widoczne
 ## w każdym świetle latarki i flary; kamień i rdza zostają pełne.
 const GRIME_ALPHA := {"organic": 0.5}
@@ -831,6 +835,118 @@ static func _strut(a: Vector3, b2: Vector3, w: float) -> Transform3D:
 	var xx := up.cross(zx).normalized()
 	return Transform3D(Basis(xx * w, up * d.length(), zx * w), (a + b2) * 0.5)
 
+## Belki z drewna (nogi pomostów, szkielety wiat, strażnica, pomosty z natury). Tekstura `post` to lite drewno ze słojami wzdłuż osi V, więc
+## siatka prowadzi V wzdłuż najdłuższego boku każdej belki. Do 1.7.907 belki były pudłami z rzutem tekstury z osi świata: słoje szły zawsze
+## w tę samą stronę, a na słupie tekstura desek `plank` układała się w poziome rzędy i wyglądała jak cegły (przegląd świata 2026-12-19).
+const TIMBER_PER_M := 0.9                  ## powtórzeń tekstury drewna na metr belki
+const TIMBER_EDGE := 0.012                 ## m: zaokrąglenie krawędzi belki (najwyżej 1/5 jej grubości)
+## Skręt słojów [m w bok na metr belki], w stronę losową dla belki. Bez niego na słupie ten sam sęk wracał co powtórzenie tekstury (1,1 m) w równym
+## rzędzie; w prawdziwej tarcicy słoje też nie biegną równo z krawędzią.
+const TIMBER_RUN := 0.09
+const TIMBER_DECK := Color(1.14, 1.14, 1.20)      ## belki obok desek `plank`: ten sam jasny odcień co deski pokładu
+const TIMBER_POST := Color(0.45, 0.40, 0.36)      ## belki przy słupach z modelu `post`: ciemne jak model (tekstura jest jaśniejsza)
+
+## Siatka belek z pudeł 1 × 1 × 1 (`_span_box`, `_strut`): UV w metrach, słoje wzdłuż belki, każda belka z innego kawałka tekstury i w trochę
+## innym odcieniu (kolor wierzchołków), krawędzie wzdłuż belki zaokrąglone normalnymi. Null, gdy nie ma ani jednej belki.
+static func timber_mesh(xforms: Array, edge := TIMBER_EDGE) -> ArrayMesh:
+	if xforms.is_empty():
+		return null
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := 0
+	for x: Transform3D in xforms:
+		base = _timber_beam(st, base, x, edge)
+	return st.commit() if base > 0 else null
+
+## Jedna belka; zwraca liczbę wierzchołków siatki po jej dodaniu.
+static func _timber_beam(st: SurfaceTool, base: int, x: Transform3D, edge: float) -> int:
+	var ax := [x.basis.x, x.basis.y, x.basis.z]
+	var sz := [(ax[0] as Vector3).length(), (ax[1] as Vector3).length(), (ax[2] as Vector3).length()]
+	if minf(sz[0], minf(sz[1], sz[2])) < 0.001:
+		return base
+	var l := 0                                              # oś słojów: najdłuższy bok
+	for i in 3:
+		if float(sz[i]) > float(sz[l]) + 0.0005:
+			l = i
+	var a := (l + 1) % 3
+	var b := (l + 2) % 3
+	var ul: Vector3 = (ax[l] as Vector3) / float(sz[l])
+	var ua: Vector3 = (ax[a] as Vector3) / float(sz[a])
+	var ub: Vector3 = (ax[b] as Vector3) / float(sz[b])
+	var hl := float(sz[l]) * 0.5
+	var ha := float(sz[a]) * 0.5
+	var hb := float(sz[b]) * 0.5
+	var e := minf(edge, minf(ha, hb) * 0.4)
+	# obwód przekroju: osiem punktów (każdy bok bez zaokrągleń krawędzi), z normalną swojego boku
+	var ring := [[ha, -hb + e, ua], [ha, hb - e, ua], [ha - e, hb, ub], [-ha + e, hb, ub], [-ha, hb - e, -ua], [-ha, -hb + e, -ua], [-ha + e, -hb, -ub], [ha - e, -hb, -ub]]
+	var h := absi(hash([Vector3i((x.origin * 64.0).round()), Vector3i(roundi(hl * 64.0), roundi(ha * 64.0), roundi(hb * 64.0))]))
+	var off := Vector2(float(h % 251) / 251.0, float((h / 251) % 241) / 241.0) / TIMBER_PER_M
+	var shade := 0.84 + 0.24 * float((h / 7919) % 101) / 100.0
+	var slip := float(sz[l]) * TIMBER_RUN * (1.0 if (h / 13) % 2 == 0 else -1.0)      # przesunięcie rysunku słojów w bok na całej długości
+	var col := Color(shade, shade, shade)
+	var cut := Color(shade * 0.72, shade * 0.70, shade * 0.68)   # czoło belki: ciemniejsze (drewno w przekroju chłonie wodę i brud)
+	var u := 0.0
+	for k in 8:
+		var p0: Array = ring[k]
+		var p1: Array = ring[(k + 1) % 8]
+		var q0: Vector3 = x.origin + ua * float(p0[0]) + ub * float(p0[1])
+		var q1: Vector3 = x.origin + ua * float(p1[0]) + ub * float(p1[1])
+		var du := q0.distance_to(q1)
+		var uv0 := off + Vector2(u, 0.0)
+		var uv1 := off + Vector2(u + du, float(sz[l]))
+		base = _timber_quad(st, base, [q0 + ul * hl, q1 + ul * hl, q1 - ul * hl, q0 - ul * hl], [p0[2], p1[2], p1[2], p0[2]],
+			[uv0, Vector2(uv1.x, uv0.y), uv1 + Vector2(slip, 0.0), Vector2(uv0.x + slip, uv1.y)], (q1 - q0) / maxf(du, 1e-5), -ul, col)
+		u += du
+	for s: float in [1.0, -1.0]:                             # czoła: ośmiokąt jako trzy czworokąty
+		var pt := func(i: int) -> Vector3: return x.origin + ua * float(ring[i][0]) + ub * float(ring[i][1]) + ul * (hl * s)
+		var tx := func(i: int) -> Vector2: return off + Vector2(float(ring[i][0]), float(ring[i][1]))
+		for f in [[0, 1, 2, 7], [7, 2, 3, 6], [6, 3, 4, 5]]:
+			base = _timber_quad(st, base, [pt.call(f[0]), pt.call(f[1]), pt.call(f[2]), pt.call(f[3])], [ul * s, ul * s, ul * s, ul * s],
+				[tx.call(f[0]), tx.call(f[1]), tx.call(f[2]), tx.call(f[3])], ua, ub, cut)
+	return base
+
+## Czworokąt belki: punkty po kolei dookoła, kierunki rosnącego U (`du`) i V (`dv`) tekstury na powierzchni.
+static func _timber_quad(st: SurfaceTool, base: int, p: Array, n: Array, uv: Array, du: Vector3, dv: Vector3, col: Color) -> int:
+	for k in 4:
+		var nk: Vector3 = n[k]
+		var tg := (du - nk * du.dot(nk)).normalized()
+		st.set_normal(nk)
+		st.set_tangent(Plane(tg, 1.0 if nk.cross(tg).dot(dv) < 0.0 else -1.0))
+		st.set_uv(uv[k])
+		st.set_color(col)
+		st.add_vertex(p[k])
+	var out: Vector3 = (n[0] as Vector3) + (n[1] as Vector3)
+	var flip := ((p[1] as Vector3) - (p[0] as Vector3)).cross((p[2] as Vector3) - (p[0] as Vector3)).dot(out) > 0.0      # przód: zgodnie z ruchem wskazówek zegara
+	for k: int in ([0, 2, 1, 0, 3, 2] if flip else [0, 1, 2, 0, 2, 3]):
+		st.add_index(base + k)
+	return base + 4
+
+## Jedna belka o wymiarach `size` wokół środka (rekwizyty: stemple, ramy okien i wykopów).
+static func timber_box(size: Vector3) -> ArrayMesh:
+	return timber_mesh([Transform3D(Basis.from_scale(size), Vector3.ZERO)])
+
+## Materiał belek z `timber_mesh`: drewno `post` na UV siatki, w odcieniu `tint`. Brud `grime` (jak w `make_pbr`) zostaje w rzucie świata.
+static func timber_material(tint := TIMBER_DECK, grime := "organic") -> StandardMaterial3D:
+	var m := make_pbr("post", TIMBER_PER_M, Color(0.20, 0.14, 0.09), 1.0, 1.0, 1.0, false, grime).duplicate() as StandardMaterial3D
+	m.uv1_triplanar = false
+	m.uv1_world_triplanar = false
+	m.uv1_scale = Vector3(TIMBER_PER_M, TIMBER_PER_M, 1.0)
+	m.vertex_color_use_as_albedo = true
+	m.albedo_color = tint
+	return m
+
+## Belki z pudeł `xforms` pod `parent` jedną siatką (jedno wywołanie rysowania).
+static func build_timber(parent: Node3D, name: String, xforms: Array, tint := TIMBER_DECK) -> MeshInstance3D:
+	var mesh := timber_mesh(xforms)
+	if mesh == null:
+		return null
+	var mi := MeshInstance3D.new()
+	mi.name = name
+	mi.mesh = mesh
+	mi.material_override = timber_material(tint)
+	parent.add_child(mi)
+	return mi
+
 ## Dach z blachy zamiast pudła kafla grubości 1,3 m: arkusz z okapem i blendą na górze kafla, pod nim płatwie, co ROOF_TRUSS kafli wiązar
 ## (pas dolny na dolnej krawędzi kafla — Skoczek dalej wisi „pod sufitem", słupki pod płatwiami). W budynkach ze ścianami `C` konstrukcja
 ## stalowa, a tylna ściana sięga pod blachę (bez niej przez wiązary prześwitywał las); w szopie drewniana, z podporami z tyłu (POST_Z) i z przodu
@@ -923,7 +1039,7 @@ static func _build_roofs(parent: Node3D, rows: Array, sheet_mat: Material, steel
 	_multimesh(parent, box, sheets, sheet_mat)
 	_multimesh(parent, box, boards, wood_mat)
 	_multimesh(parent, box, frame[true], steel_mat)
-	_multimesh(parent, box, frame[false], wood_mat)
+	build_timber(parent, "ShelterTimber", frame[false])
 
 ## Stopy ścian: ściana `C` (co najmniej dwa kafle w pionie), która kończy się nad otwartym parterem (wejście do chaty radiowej), wisiała
 ## w powietrzu. Od jej dołu do gruntu stoi filar z betonu w głębi (od tyłu bryły do WALL_FOOT_Z, za drogą postaci) — wejście zostaje otwarte.
@@ -1078,7 +1194,7 @@ static func _build_crates(parent: Node3D, rows: Array) -> bool:
 						xf_half.append(t)
 					else:
 						(xf_full[(hsh / 70) % 2] as Array).append(t)
-	_multimesh(parent, BoxMesh.new(), walls, make_pbr("wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"), false)
+	_multimesh(parent, BoxMesh.new(), walls, make_pbr("wall", BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"), false)
 	for i in 2:
 		_multimesh(parent, (full[i] as Array)[0], xf_full[i], null)
 	_multimesh(parent, half[0], xf_half, null)
@@ -1197,9 +1313,10 @@ static func set_steps(cells: Dictionary, posts: Dictionary, trunks: Dictionary) 
 ## Bez flagi pusty. Ustawia `view3d.gd` przed `build_level`.
 static var skin_cells := {}
 static var skin_decals: Array = []         ## grafiti na tej skale: [nazwa, Transform3D kwadratu, Decal] — rzutuje je `Rockskin3D.build_graffiti`
-const SKIN_RIB_BACK := -3.1                ## m: tył pilastra przy skale z modeli (najgłębsze miejsce reliefu ok. −3,05)
+const SKIN_RIB_BACK := -3.35               ## m: tył pilastra przy skale z modeli (najgłębsza szczelina ok. −3,31)
 const SKIN_FLOOR_SEAM := 0.45              ## ściemnienie podłogi przy skale z modeli: cień u stóp urobku zamiast ciemnego pasa przed nim
 const PUDDLE_SINK := 0.022                 ## lustro kałuży pod linią kafla na podłodze z modeli (m): tor gry leży 1–4 cm pod linią
+static var skin_rock := {}                 ## kafle `#`, które przy tej skale też są skałą (`Rockskin3D.patches` → `rock_at`)
 static var skin_boxes := {}                ## kafle przycięte pod pasami stropu, boków i podłogi (`rockring3d.gd`): Vector2i → Array[Rect2] (reszta kafla, m od lewego dolnego rogu)
 static func set_skin(cells: Dictionary, boxes := {}) -> void:
 	skin_cells = cells
@@ -1332,7 +1449,7 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 	_build_facades(parent, box, mats)
 	var wbox := BoxMesh.new()
 	wbox.size = Vector3(T, T, 0.3)
-	_multimesh(parent, wbox, walls, make_pbr("wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"), false)
+	_multimesh(parent, wbox, walls, make_pbr("wall", BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"), false)
 	_multimesh(parent, wbox, rock_walls, rock_back_material(), false, rock_wall_seams)
 	var pc := CylinderMesh.new()
 	pc.top_radius = 0.5                                     # równy promień: słup z kafli ma gładki zarys, a nie „stos kubków”
@@ -1382,11 +1499,9 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 		_forest_chunks(parent, tm[0], null, trunks[tk], true, tm[1])
 	if not _multimodel(parent, "post", beams):
 		_multimesh(parent, pc, posts, make_pbr("post", 0.9, Color(0.20, 0.14, 0.09), 1.0, 1.0, 1.0, false, "organic"))
-	var lm := make_pbr("post", 0.9, Color(0.20, 0.14, 0.09), 1.0, 1.0, 1.0, false, "organic").duplicate() as StandardMaterial3D
-	lm.albedo_color = Color(0.45, 0.40, 0.36)                  # belki pod kładkami ciemne jak model słupa (tekstura „post" jest jaśniejsza od modelu z Tripo)
-	_multimesh(parent, BoxMesh.new(), ledgers, lm)
+	build_timber(parent, "Ledgers", ledgers, TIMBER_POST)
 	_build_roofs(parent, rows, mats["roof"], make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"),
-			make_pbr("plank", 0.8, Color(0.34, 0.24, 0.14), 0.9, 1.0, 1.0, false, "organic"), make_pbr("wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"))
+			make_pbr("plank", 0.8, Color(0.34, 0.24, 0.14), 0.9, 1.0, 1.0, false, "organic"), make_pbr("wall", BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"))
 	_build_wall_feet(parent, rows, mats["C"])
 	if not crate_cells.is_empty() and not _build_crates(parent, rows):
 		push_warning("Level3D: brak modelu skrzyni — bloki M bez geometrii")
@@ -1445,8 +1560,7 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 		var rmi := _multimesh(parent, rb, rails, rail_material())
 		rmi.name = "MezzanineRails"
 		rmi.layers = RAIL_LAYER
-	_build_deck_supports(parent, rows, make_pbr("plank", 0.8, Color(0.34, 0.24, 0.14), 0.9, 1.0, 1.0, false, "organic"),
-			make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"))
+	_build_deck_supports(parent, rows, make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"))
 	return marks
 
 const DECK_LEG_EVERY := 4                  ## kafli: najwyżej tyle między nogami pomostu
@@ -1520,7 +1634,7 @@ static func deck_supports(rows: Array) -> Array:
 ## Nogi i wieszaki pomostów z `deck_supports` (wcześniej pomosty wisiały w powietrzu). Noga stoi tuż za tylną krawędzią pokładu (jak słup przy kładce),
 ## pod pokładem wspornik w poprzek do przedniej krawędzi, a przy dłuższej nodze zastrzał pod pokład. Drewno pod deskami `-`, stal pod kratą `=`.
 ## Tylko widok — kolizja kładki bez zmian.
-static func _build_deck_supports(parent: Node3D, rows: Array, wood: Material, steel: Material) -> void:
+static func _build_deck_supports(parent: Node3D, rows: Array, steel: Material) -> void:
 	var parts := {"-": [], "=": []}
 	for d in deck_supports(rows):
 		if tower_skip.has_point(Vector2i(int(d["c0"]), int(d["r"]))):
@@ -1550,9 +1664,8 @@ static func _build_deck_supports(parent: Node3D, rows: Array, wood: Material, st
 			else:
 				var top := -float(int(leg["to"]) + 1) * T
 				list.append(_span_box(Vector3(x - DECK_ROD_W * 0.5, under - w, z - DECK_ROD_W * 0.5), Vector3(x + DECK_ROD_W * 0.5, top, z + DECK_ROD_W * 0.5)))
-	var box := BoxMesh.new()
-	_multimesh(parent, box, parts["-"], wood)
-	_multimesh(parent, box, parts["="], steel)
+	build_timber(parent, "DeckTimber", parts["-"])
+	_multimesh(parent, BoxMesh.new(), parts["="], steel)
 
 ## Ciecze i błoto jako zagłębienia o profilu przekroju, a nie prostokątne kafle o innym kolorze. Dla ciągu kafli powstaje:
 ##  - bryła gruntu pod nieckę (siatka z profilem: łagodnie opadające brzegi, nierówne dno), jej front z kamery widać jako przekrój;
@@ -1933,6 +2046,7 @@ void fragment() {
 const DECAL_DIR := "res://art/world3d/decals/"
 ## Dekale (sprite'y z `tools/world_decals_gen.py`): [szerokość, wysokość w kaflach, powierzchnie (b tło, C beton, M metal), waga, odbicie dozwolone].
 ## Duży wariant (×1) wymaga wolnego prostokąta kafli tej samej powierzchni; gdy go nie ma, próbujemy połowy rozmiaru.
+## `d_bullets` nie ma obrazka: w jego polu stoją pojedyncze trafienia (`wall_shots`).
 const DECAL_SAME_GAP := 32                 ## kafle: grafiti tego samego rodzaju nie powtarza się bliżej (dwa „THEY HEAR” w jednym kadrze)
 const DECALS := {
 	"g_dont_listen": [4, 2, "bC", 1.0, false], "g_they_hear": [4, 2, "bC", 1.0, false], "g_silence": [4, 2, "bC", 0.8, false],
@@ -1964,13 +2078,31 @@ static func relocalize_decals() -> void:
 		if m != null and m.albedo_texture.resource_path != path:
 			m.albedo_texture = load(path) as Texture2D
 
-## Ślady zniszczeń na ścianach: grafiti, pęknięcia, ślady po kulach, sadza, zacieki, odpryski. Rozmieszczenie deterministyczne (ziarno z mapy), więc
-## każdy peer widzi to samo; tylko widok. `--nodecals` wyłącza.
-static func build_decals(parent: Node3D, rows: Array) -> void:
-	_decal_mats = {}
-	skin_decals = []
-	if "--nodecals" in OS.get_cmdline_user_args():
-		return
+const WAY_FAR := 60                        ## kafle: wyjście dalej od startu niż tyle — mapa prowadzi w jedną stronę, bliżej — w pętli
+
+## Kierunek przejścia w punkcie `k` (kolumna, wiersz): 1 w prawo, −1 w lewo, 0 — mapa bez startu albo wyjścia. Wyjście daleko od startu:
+## zawsze ku niemu. Wyjście przy starcie (1.1–1.3, trasa w pętli): na powierzchni w głąb mapy, a od wiersza podziemi `under_row` z powrotem ku wyjściu.
+static func way_dir(rows: Array, k: Vector2, under_row: int) -> float:
+	var s := _marker_col(rows, "S")
+	var e := _marker_col(rows, "E")
+	if s < 0 or e < 0:
+		return 0.0
+	if absi(e - s) >= WAY_FAR or (under_row >= 0 and k.y >= float(under_row)):
+		return 1.0 if float(e) > k.x else -1.0
+	return 1.0 if s < (rows[0] as String).length() / 2 else -1.0
+
+static func _marker_col(rows: Array, ch: String) -> int:
+	for r: String in rows:
+		var c := r.find(ch)
+		if c >= 0:
+			return c
+	return -1
+
+## Ślady na ścianach mapy: {"inst": {nazwa → [Transform3D kwadratu 1 × 1 m]}, "skin": [[nazwa, Transform3D]] — napisy na skale z modeli,
+## "shots": [[rodzaj śladu (`ImpactMarks`), kafel, szer., wys. pola (kafle), środek (m)]] — miejsca trafień}. Rozmieszczenie deterministyczne
+## (ziarno z mapy). Kolejność losowań jest stała: dodatkowe losowanie przetasowałoby wszystkie ślady na mapie.
+static func place_decals(rows: Array, under_row := -1) -> Dictionary:
+	var out := {"inst": {}, "skin": [], "shots": []}
 	var nrows := rows.size()
 	var cols: int = (rows[0] as String).length() if nrows > 0 else 0
 	var surf := {}                                              # (c, r) → powierzchnia: "b" (ściana tła), "C" / "M" (odsłonięty kafel)
@@ -1983,12 +2115,12 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 				if not (is_solid_ch(_ch(rows, c - 1, r)) and is_solid_ch(_ch(rows, c + 1, r)) and is_solid_ch(_ch(rows, c, r - 1)) and is_solid_ch(_ch(rows, c, r + 1))):
 					surf[Vector2i(c, r)] = ch
 	if surf.is_empty():
-		return
+		return out
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(rows))
 	var names: Array = DECALS.keys()
 	var used := {}
-	var inst := {}
+	var inst: Dictionary = out["inst"]
 	var placed := {}                                            # nazwa grafiti → kafle, w których już jest
 	var budget := 160
 	var anchors: Array = surf.keys()
@@ -2031,12 +2163,18 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 			ctr.z = z
 			var sx := T * float(wt) * (-1.0 if (bool(d[4]) and rng.randf() < 0.5) else 1.0)
 			var rot := rng.randf_range(-0.05, 0.05) if bool(d[4]) else 0.0
+			if name == "g_arrow":                               # strzałka wskazuje drogę; do 1.7.907 kierunek był z losowania (B1: trzy z trzech pod prąd)
+				var way := way_dir(rows, Vector2(float(k.x) + float(wt - 1) * 0.5, float(k.y) + float(ht - 1) * 0.5), under_row)
+				sx = absf(sx) * way if way != 0.0 else sx
 			var bas := Basis(Vector3.BACK, rot) * Basis.from_scale(Vector3(sx, T * float(ht), 1.0))
 			if _decal_hidden(k, wt, ht, kind):
 				pass                                            # ukryty: miejsce, losowanie i licznik powtórzeń jak dla widocznego
 			elif kind == "b" and _decal_on_skin(k, wt, ht):
 				if name.begins_with("g_"):                      # pęknięcia, zacieki i odpryski tynku skała z modeli ma własne
-					skin_decals.append([name, Transform3D(bas, ctr)])
+					(out["skin"] as Array).append([name, Transform3D(bas, ctr)])
+			elif name == "d_bullets":
+				var rock := kind == "b" and (in_rock_rect(k.x, k.y) or back_rock(k.x, k.y))
+				(out["shots"] as Array).append(["rock" if rock else "concrete", k, wt, ht, ctr])
 			else:
 				if not inst.has(name):
 					inst[name] = []
@@ -2047,6 +2185,19 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 				(placed[name] as Array).append(k)
 			budget -= 1
 			break
+	return out
+
+## Ślady zniszczeń na ścianach: grafiti, pęknięcia, ślady po kulach, sadza, zacieki, odpryski. Rozmieszczenie z `place_decals` jest takie samo
+## u każdego peera; tylko widok. `under_row` — pierwszy wiersz podziemi mapy (kierunek strzałek). `--nodecals` wyłącza.
+static func build_decals(parent: Node3D, rows: Array, under_row := -1) -> void:
+	_decal_mats = {}
+	skin_decals = []
+	if "--nodecals" in OS.get_cmdline_user_args():
+		return
+	var spots := place_decals(rows, under_row)
+	skin_decals = spots["skin"]
+	_build_shots(parent, spots["shots"])
+	var inst: Dictionary = spots["inst"]
 	for name in inst:
 		var path := DECAL_DIR + String(name) + ".png"
 		if not ResourceLoader.exists(path):
@@ -2070,6 +2221,90 @@ static func build_decals(parent: Node3D, rows: Array) -> void:
 		mi.material_override = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mi)
+
+const SHOT_M := 0.17                       ## m: bok kwadratu jednego trafienia; krater z odpryskiem zajmuje ok. 2/3 (ślad strzału gracza na czole bryły: 0,18)
+const SHOT_GAP := 0.06                     ## m: bliżej siebie środki trafień nie leżą
+
+## Trafienia w polu `wt` × `ht` kafli: [[położenie od środka pola (m), bok kwadratu (m), obrót (rad), rysa rykoszetu?], …]. Układ z ziarna kafla:
+## seria uniesiona odrzutem, skupienie z dwoma chybionymi, seria prowadzona w poziomie albo dwie krótkie serie. Do 1.7.907 był to jeden obrazek
+## z kółkami w białej obwódce, wszędzie ten sam (przegląd świata 2026-12-19).
+static func wall_shots(k: Vector2i, wt: int, ht: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([k, wt, ht])
+	var lim := Vector2(float(wt), float(ht)) * T * 0.5 - Vector2(0.2, 0.2)
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var pts: Array = []                                         # [położenie, kąt serii]
+	match absi(hash([k, "układ"])) % 4:
+		0:
+			var n := rng.randi_range(6, 10)
+			var step := Vector2(side * rng.randf_range(0.16, 0.30), rng.randf_range(0.07, 0.15))
+			step *= minf(1.0, minf(lim.x * 1.7 / (absf(step.x) * float(n)), lim.y * 1.7 / (step.y * float(n))))
+			for i in n:
+				pts.append([step * (float(i) - float(n - 1) * 0.5) + Vector2(rng.randfn(0.0, 0.05), rng.randfn(0.0, 0.05)), step.angle()])
+		1:
+			var at := Vector2(rng.randf_range(-0.3, 0.3) * lim.x, rng.randf_range(-0.3, 0.3) * lim.y)
+			var s := rng.randf_range(0.17, 0.28)
+			for i in rng.randi_range(5, 8):
+				pts.append([at + Vector2(rng.randfn(0.0, s), rng.randfn(0.0, s)), rng.randf() * TAU])
+			for i in 2:
+				pts.append([Vector2(rng.randf_range(-lim.x, lim.x), rng.randf_range(-lim.y, lim.y)), rng.randf() * TAU])
+		2:
+			var n := rng.randi_range(8, 12)
+			var ph := rng.randf() * TAU
+			var up := rng.randf_range(0.0, 0.14) * side
+			for i in n:
+				var x := lerpf(-lim.x, lim.x, (float(i) + rng.randf_range(-0.28, 0.28)) / float(n - 1))
+				pts.append([Vector2(x, x * up + 0.1 * sin(x * 2.3 + ph) + rng.randfn(0.0, 0.04)), atan2(up, side)])
+		_:
+			for b in 2:
+				var a := Vector2(side * cos(rng.randf_range(0.1, 1.0)), rng.randf_range(0.2, 0.8)).normalized() * rng.randf_range(0.12, 0.2)
+				var at := Vector2((float(b) - 0.5) * lim.x * rng.randf_range(0.7, 1.2), rng.randf_range(-0.6, 0.4) * lim.y)
+				for i in rng.randi_range(3, 4):
+					pts.append([at + a * float(i) + Vector2(rng.randfn(0.0, 0.025), rng.randfn(0.0, 0.025)), a.angle()])
+	var out: Array = []
+	for p: Array in pts:
+		var at: Vector2 = p[0]
+		if absf(at.x) > lim.x or absf(at.y) > lim.y or out.any(func(o: Array) -> bool: return (o[0] as Vector2).distance_to(at) < SHOT_GAP):
+			continue
+		var graze := rng.randf() < 0.14
+		out.append([at, SHOT_M * rng.randf_range(0.75, 1.3) * (1.5 if graze else 1.0), float(p[1]) + rng.randf_range(-0.3, 0.3) if graze else rng.randf() * TAU, graze])
+	return out
+
+## Ślady po kulach na ścianach (`place_decals` „shots”) z tych samych trafień, które zostawiają strzały w grze (`ImpactMarks`: krater z odpryskiem
+## i pyłem, z mapą normalnych i ORM), więc latarka z boku pokazuje ich głębokość. Jeden `MultiMesh` na teksturę trafienia.
+static func _build_shots(parent: Node3D, shots: Array) -> void:
+	var by := {}
+	for s: Array in shots:
+		var k: Vector2i = s[1]
+		for p: Array in wall_shots(k, int(s[2]), int(s[3])):
+			var at: Vector2 = p[0]
+			var nm := ImpactMarks.hole_name(String(s[0]), bool(p[3]), false, ImpactMarks.variant(Vector2(k) * 16.0 + at * 16.0, 6))
+			if not by.has(nm):
+				by[nm] = []
+			(by[nm] as Array).append(Transform3D(Basis(Vector3.BACK, float(p[2])) * Basis.from_scale(Vector3(float(p[1]), float(p[1]), 1.0)), (s[4] as Vector3) + Vector3(at.x, at.y, 0.0)))
+	for nm: String in by:
+		var tex := ImpactMarks.textures(nm)
+		if tex.is_empty():
+			continue
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = tex["albedo"]
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		if tex.has("normal"):
+			m.normal_enabled = true
+			m.normal_texture = tex["normal"]
+		if tex.has("orm"):
+			m.ao_enabled = true
+			m.ao_texture = tex["orm"]
+			m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+			m.roughness = 1.0
+			m.roughness_texture = tex["orm"]
+			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		m.render_priority = 1
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE
+		var mi := _multimesh(parent, q, by[nm], m, false)
+		mi.name = "Decals_shot_" + nm
 
 ## Kwadrat dekala 1 × 1 m z dwiema ściankami: ta sama normalna +Z, odwrotna kolejność wierzchołków. Ślad odbity lustrzanie ma ujemną skalę x,
 ## a silnik nie prostuje kolejności wierzchołków pojedynczej instancji `MultiMesh` — na zwykłym `QuadMesh` odbite ślady (ok. 1/3) znikały jako
@@ -2804,7 +3039,9 @@ static func back_rock(c: int, r: int) -> bool:
 			deep = true
 	return deep
 
-## Najbliższy lity kafel w wierszu `r` w stronę `dir` (do 40 kolumn): grunt `#` co najmniej STRATA_DEPTH pod wierzchem `solid_top`.
+## Najbliższy lity kafel w wierszu `r` w stronę `dir` (do 40 kolumn): grunt `#` co najmniej STRATA_DEPTH pod wierzchem `solid_top`. Wnętrze
+## pasa `tunnel` albo `mine` po drodze liczy się jak skała: dół szybu wejściowego 1.1 (kol. 40–43, wiersze 31–33) miał po prawej samą galerię
+## i zostawał ceglanym prostokątem pod skałą.
 static func _flank_deep(c: int, r: int, dir: int) -> bool:
 	for k in range(1, 41):
 		var cc := c + dir * k
@@ -2813,11 +3050,15 @@ static func _flank_deep(c: int, r: int, dir: int) -> bool:
 		var ch := _ch(_strata_rows, cc, r)
 		if is_solid_ch(ch):
 			return ch == "#" and r - solid_top[cc] >= STRATA_DEPTH
+		if shell_bands.any(func(e: Dictionary) -> bool:
+				return String(e.get("set", "")) in ["tunnel", "mine"] and cc >= int(e["c0"]) and cc <= int(e["c1"]) and r > int(e["r0"]) and r < int(e["r1"])):
+			return true
 	return false
 
-## Kafel `#` w skale (`mats["R"]`): płyta nawisu, przekrój podziemi albo głębiej pod wierzchem kolumny.
+## Kafel `#` w skale (`mats["R"]`): płyta nawisu, przekrój podziemi albo głębiej pod wierzchem kolumny. Także łata gruntu między skałą
+## z modeli (`Rockskin3D.patches`; bez flagi pusto).
 static func rock_at(c: int, r: int) -> bool:
-	return in_rock_rect(c, r) or shell_rock(c, r) or strata_rock(c, r)
+	return in_rock_rect(c, r) or shell_rock(c, r) or strata_rock(c, r) or skin_rock.has(Vector2i(c, r))
 
 static func in_rock_rect(c: int, r: int) -> bool:
 	for q in rock_rects:
@@ -5201,6 +5442,11 @@ static func forest_ground_y(ft: Dictionary, x: float, d: float, hill := true) ->
 ## wierzchołków. Przy bryle leży tuż pod jej wierzchem. Wychodzi FOREST_FLOOR_MARGIN poza brzegi mapy:
 ## w perspektywie daleki pas widać szerzej niż plan gry.
 const FOREST_FLOOR_MARGIN := 30.0
+## Pas mgły nad ostatnim rzędem dna lasu: wysokość [m] i krycie od dna ku górze. Dno bierze mgłę głębi, a niebo przy horyzoncie celowo nie (czarne
+## tło za postaciami), więc bez pasa dno kończyło się jaśniejszą, poziomą kreską. Pas ma materiał dna i stoi tak samo daleko, więc jego dół
+## zlewa się z dnem w każdej pogodzie.
+const FOREST_EDGE_M := 7.0
+const FOREST_EDGE_A := [1.0, 0.9, 0.65, 0.35, 0.1, 0.0]
 ## Przy niecce brodu z bokami: przedni rząd dna lasu pod wstęgą koryta schodzi 6 cm niżej (pod taflę brodu, LIQUID_SINK). Do 1.7.632 leżał
 ## 3 cm pod gruntem, czyli 1 cm nad taflą — jego krawędź rysowała się na tyle bryły przerywaną kreską między taflą a wstęgą. Tylko węzły,
 ## których sąsiedzi (co T) też leżą pod wstęgą — obniżenie nie wychodzi spod niej.
@@ -5211,7 +5457,20 @@ static func _floor_dip(x: float) -> float:
 		if absf(x - stream_x(st, DEPTH_BACK)) < stream_hw(st, DEPTH_BACK) + STREAM_BANK_M - T:
 			return 0.06
 	return 0.0
+## Skała z modeli (`skin_cells`) ma szczeliny głębsze niż płyty ściany tła, a dno lasu za szybem opada do jego podłogi: w hali 1.2 jego skarpy
+## prześwitywały przez nią ukośnymi smugami. Najniższe dno [m] w punkcie x w pierwszych SKIN_FLOOR_D metrach za ścianą: pół kafla nad skałą.
+const SKIN_FLOOR_D := 4.6
+static func _skin_floor(tops: Dictionary, x: float) -> float:
+	var y := -INF
+	for c in range(floori(x / T) - 1, floori(x / T) + 2):
+		if tops.has(c):
+			y = maxf(y, (0.5 - float(tops[c])) * T)
+	return y
+
 static func build_forest_floor(parent: Node3D, rows: Array) -> void:
+	var tops := {}                                        # kolumna → najwyższy wiersz skały z modeli
+	for k: Vector2i in skin_cells:
+		tops[k.x] = mini(int(tops.get(k.x, k.y)), k.y)
 	var ft := forest_terrain(rows)
 	if ft.is_empty() or "--noforestfloor" in OS.get_cmdline_user_args():      # dev: bez dna lasu (porównanie)
 		return
@@ -5229,6 +5488,8 @@ static func build_forest_floor(parent: Node3D, rows: Array) -> void:
 	for j in nz:
 		for i in nx:
 			hs[j * nx + i] = forest_ground_y(ft, x0 + float(i) * T, depths[j], false) - (0.03 if j == 0 else 0.0) - (_floor_dip(x0 + float(i) * T) if j == 0 else 0.0)
+			if depths[j] < SKIN_FLOOR_D and not tops.is_empty():
+				hs[j * nx + i] = maxf(hs[j * nx + i], _skin_floor(tops, x0 + float(i) * T))
 	var verts := PackedVector3Array()
 	var nrms := PackedVector3Array()
 	var cols_c := PackedColorArray()
@@ -5262,9 +5523,6 @@ static func build_forest_floor(parent: Node3D, rows: Array) -> void:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mat := make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic").duplicate() as StandardMaterial3D
 	mat.vertex_color_use_as_albedo = true
-	# bez mgły głębi: w noc pogodną dno ma być czarne jak dawniej niebo między pniami (mgła barwiłaby pas za postaciami, GDD §8.3);
-	# w pogodzie „mgła” `view3d._sync_weather` włącza ją z powrotem, żeby dno tonęło w mgle razem z drzewami
-	mat.disable_fog = true
 	var mi := MeshInstance3D.new()
 	mi.name = "ForestFloor"
 	mi.mesh = mesh
@@ -5272,6 +5530,15 @@ static func build_forest_floor(parent: Node3D, rows: Array) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.layers = 1 | LAYER_FAR                                  # w błysku burzy dno rozbłyskuje razem z lasem (`StormFlash`), plan gry nie
 	parent.add_child(mi)
+	var em := mat.duplicate() as StandardMaterial3D
+	em.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var edge := MeshInstance3D.new()
+	edge.name = "ForestEdge"
+	edge.mesh = _forest_edge_mesh(x0, hs.slice((nz - 1) * nx), depths[nz - 1], (cols_c[(nz - 1) * nx] as Color).r)
+	edge.material_override = em
+	edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	edge.layers = mi.layers
+	parent.add_child(edge)
 	set_hills(rows)
 	for i in hills.size():
 		var hm := hill_mesh(hills[i], false, func(x: float, d: float) -> float: return forest_ground_y(ft, x, d + DEPTH_BACK))
@@ -5284,6 +5551,35 @@ static func build_forest_floor(parent: Node3D, rows: Array) -> void:
 		hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		hmi.layers = 1 | LAYER_FAR
 		parent.add_child(hmi)
+
+## Siatka pasa mgły na skraju dna lasu (`FOREST_EDGE_M`): pionowa wstęga nad wierzchołkami ostatniego rzędu `ys` (co T od `x0`) na głębokości
+## `depth`, z normalną dna (to samo światło co dno) i jego przyciemnieniem `shade`.
+static func _forest_edge_mesh(x0: float, ys: PackedFloat32Array, depth: float, shade: float) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var nrms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	var nk := FOREST_EDGE_A.size()
+	for i in ys.size():
+		for k in nk:
+			verts.append(Vector3(x0 + float(i) * T, ys[i] + FOREST_EDGE_M * float(k) / float(nk - 1), -depth))
+			nrms.append(Vector3.UP)
+			cols.append(Color(shade, shade, shade, float(FOREST_EDGE_A[k])))
+			if i > 0 and k > 0:
+				var d := i * nk + k                              # a, b: dolny lewy i prawy; c, d: górne (od kamery zgodnie z ruchem wskazówek zegara)
+				var c := d - nk
+				var b := d - 1
+				var a := c - 1
+				idx.append_array(PackedInt32Array([a, c, d, a, d, b]))
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = nrms
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
 
 ## Pagórki ze schodków (przegląd spójności 2026-11-19, pkt 2: „schodki z kafli terenu obok skanów drzew”): piramidki stopni na powierzchni
 ## (1.1 kol. 85–96 i 125–136, 1.2 kol. 20–27) stały na płaskim dnie lasu i płaskiej płycie pierwszego planu jak wytłoczone pudełka —
@@ -6387,6 +6683,7 @@ uniform vec3 albedo : source_color = vec3(0.80, 0.86, 1.0);
 uniform float banks = 0.0;
 uniform float ground = 0.0;
 uniform vec3 drift = vec3(0.0);
+uniform float open = 1.0;           // gęstość pod gołym niebem względem gęstości pod dachem i w podziemiach (w deszczu mniejsza)
 uniform float edge = 0.6;           // [m] zanik przy ścianach bryły (SDF)
 global uniform sampler2D weather_roof : filter_nearest, repeat_disable;
 global uniform vec4 weather_roof_info;
@@ -6404,12 +6701,10 @@ void fog() {
 		float n = n3(q) * 0.65 + n3(q * 2.1 + vec3(5.3, 1.7, 3.1)) * 0.35;
 		d = mix(1.0, smoothstep(0.30, 0.72, n) * 1.7 + 0.15, banks);
 	}
-	if (ground > 0.001) {
-		float c = w.x / weather_roof_info.y;
-		if (c >= 0.0 && c < weather_roof_info.x) {
-			float h = w.y - texture(weather_roof, vec2((floor(c) + 0.5) / weather_roof_info.x, 0.5)).r;
-			d *= 1.0 + ground * (1.0 - smoothstep(0.0, 2.6, h)) * step(-0.3, h);
-		}
+	if (ground > 0.001 || open < 0.999) {
+		float c = clamp(floor(w.x / weather_roof_info.y), 0.0, weather_roof_info.x - 1.0);      // za brzegiem mapy jak w skrajnej kolumnie
+		float h = w.y - texture(weather_roof, vec2((c + 0.5) / weather_roof_info.x, 0.5)).r;
+		d *= mix(1.0, open * (1.0 + ground * (1.0 - smoothstep(0.0, 2.6, h))), step(-0.3, h));
 	}
 	DENSITY = density * d * clamp(-SDF / edge, 0.0, 1.0);
 	ALBEDO = albedo;
