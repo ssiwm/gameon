@@ -118,6 +118,7 @@ var _view_windup_remaining := 0.0
 var _view_windup_duration := 0.0
 var _view_grounded := true
 var _voiced_winding := false  ## czy zapowiedź ciosu już się odezwała (zbocze `winding`, lokalnie na każdym peerze)
+var _voiced_attack := 0       ## ostatni kontakt ciosu, który już zabrzmiał (`visual_attack_seq`, lokalnie na każdym peerze)
 var _was_hidden := false      ## zamaskowany (np. Żerca przed porwaniem): niewidoczny i nietrafialny — stan z zachowania, na każdym peerze
 var burning := false          ## replikowane wizualnie przez RPC (_ignite_fx); logika tylko na serwerze
 
@@ -213,7 +214,7 @@ func _ready() -> void:
 	ai_changed.connect(_on_ai_changed)
 	_def = KINDS.get(kind, KINDS["trzosek"])
 	_beh = Behavior.create(String(_def.get("behavior", "")), self)
-	for ev in ["attack", "alert", "death", "charge", "throw", "daze"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
+	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
 		var vo: Array = EnemyDefs.voice(kind, ev)
 		if not vo.is_empty():
 			Audio.warm_family(String(vo[0]), int(vo[1]))
@@ -1201,12 +1202,13 @@ func _chase(target: Node2D, speed: float, delta: float) -> void:
 	_blocked = false
 	if _beh.chase_hold(target, d, speed):
 		return
-	var want := signf(d.x) * speed if absf(d.x) > 3.0 else 0.0
+	var near: float = _beh.stop_gap()
+	var want := signf(d.x) * speed if absf(d.x) > near else 0.0
 	# rozsuwanie watahy: nie stają w jednym punkcie, tylko w szeregu (można strzelać po kolei)
-	if absf(d.x) > float(_def["reach"]):
+	if absf(d.x) > maxf(float(_def["reach"]), near + 1.0):
 		want += _separation(speed)
 	velocity.x = want
-	if is_on_wall() and is_on_floor() and _def["leap"]:
+	if is_on_wall() and is_on_floor() and _def["leap"] and signf(get_wall_normal().x) == -signf(d.x):      # ściana między nim a celem, nie za plecami
 		velocity.y = -230.0
 
 func _separation(speed: float) -> float:
@@ -1465,6 +1467,13 @@ func _wall_between(pp: Node2D) -> bool:
 	var q := PhysicsRayQueryParameters2D.create(a, Vector2(pp.global_position.x, a.y), 1 | 128)
 	return not get_world_2d().direct_space_state.intersect_ray(q).is_empty()
 
+## Czy zwykły cios dosięga teraz `pp`: zasięg z zapasem 6 px i bez ściany po drodze; `frontal` i `front_only` — tylko przed sobą, od `front_gap`
+## (cel, który zdążył minąć wroga, nie obrywa).
+func hit_lands(pp: Node2D) -> bool:
+	if pp.dead or not _in_reach(pp, 6.0) or _wall_between(pp):
+		return false
+	return not (_def.get("frontal", false) or _def.get("front_only", false)) or (pp.global_position.x - global_position.x) * _facing >= _beh.front_gap(pp)
+
 func _try_begin_attack(target: Node2D) -> void:
 	if _cd > 0.0 or _windup > 0.0 or not _beh.may_attack():
 		return
@@ -1498,9 +1507,7 @@ func _resolve_attack() -> void:
 		return
 	if _beh.strike(pp):
 		return
-	if pp != null and is_instance_valid(pp) and not pp.dead and _in_reach(pp, 6.0) and not _wall_between(pp):
-		if (_def.get("frontal", false) or _def.get("front_only", false)) and (pp.global_position.x - global_position.x) * _facing < -1.0:
-			return                                     # cel zdążył minąć wroga: cios idzie w drugą stronę
+	if pp != null and hit_lands(pp):
 		pp.deliver_hit(_scaled_damage(int(_def["damage"])), global_position, kind)
 
 ## Barykada na drodze do celu albo śladu (`claw_barricade` w danych rodzaju — obrażenia ciosu, DESTRUCTION_PLAN.md D2): wróg podchodzi i bije
@@ -2027,6 +2034,10 @@ func _present_tick(delta: float) -> void:
 		_voiced_winding = winding
 		if winding and alive and _ring <= 0.0:                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
 			_voice(_beh.windup_voice())                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
+	if visual_attack_seq != _voiced_attack:
+		_voiced_attack = visual_attack_seq
+		if alive:
+			_voice(_beh.contact_voice())                        # Trzosek: zęby w ciele albo w powietrzu, w klatce kontaktu
 	_ring = maxf(0.0, _ring - delta)
 	_heal_fx_t = maxf(0.0, _heal_fx_t - delta)
 	var hid: bool = alive and _beh.is_hidden()

@@ -446,6 +446,56 @@ def _bubbles(n: int, r: Rng, count: int, t0: float, t1: float) -> np.ndarray:
     return out
 
 
+def _trzosek_close() -> None:
+    """Trzosek z bliska (raport Trzosek-AAA S2 i S3). Warknięcie: ciągły, niski warkot z pulsującym gardłem, który rośnie i jaśnieje do 3/4
+    długości — groźba, nie szczeknięcie ataku. Kłapnięcie w ciało: trzask zębów, mokre szarpnięcie i warkot przez zaciśnięte zęby. Pudło: sam
+    suchy, głośny trzask zębów i sapnięcie. Po dźwięku słychać więc, czy wilk grozi, trafił, czy chybił."""
+    def clack(r: Rng, f: float) -> np.ndarray:
+        """Zęby o zęby: dwa rzędy w odstępie kilku ms i krótki, głuchy odzew szczęki."""
+        n = ms(60)
+        out = np.zeros(n)
+        _put(out, tick(r, vary(r, f, .06), 3.5, 14, .0032), 0.0, 1.0)
+        _put(out, tick(r, vary(r, f * 1.7, .08), 3.0, 10, .0018), .0025 + r.uniform(0.0, .0015), .7)
+        _put(out, tick(r, vary(r, f * .42, .08), 2.2, 40, .008), .001, .9)
+        return out
+
+    for i in range(3):
+        r = Rng(0xE150 + i * 2909)
+        n = ms(560 + 60 * i)
+        T = n / SR
+        swell = d.env_pts(n, [(0, 0), (.04, .22), (T * .75, 1), (T - .05, .45), (T, 0)])
+        f0 = d.env_pts(n, [(0, 58 + 5 * i), (T * .75, 82 + 6 * i), (T, 70)])
+        v = _voice(n, f0, r, (("gutt", 1.0), ("o", .45)), jitter=.05, shimmer=.5, breath=.35, rough_hz=24 + 3 * i, rough=.85, bw=6.0)
+        purr = _snore(n, r, 27.0 + 3 * i, (("gutt", 1.0), ("a", .3)), voiced=.5, breath_f=520.0, sharp=2.2)
+        x = d.mix([(_norm_std(v), 1.0), (_norm_std(purr), .8)], n)
+        x = d.sweep(x, "lp", d.env_pts(n, [(0, 800), (T * .75, 2900 + 300 * i), (T, 1500)]), .7) * swell
+        finalize("trzosek_growl_%d" % (i + 1), d.reverb(d.saturate(x * .35, 2.2), ir("close"), wet=.12), lufs=-18.0, fade_out_ms=50)
+
+    for i in range(3):
+        r = Rng(0xE160 + i * 3371)
+        n = ms(380 + 20 * i)
+        T = n / SR
+        x = np.zeros(n)
+        _put(x, clack(r, 1250.0 + 140 * i), 0.0, 1.7)
+        _put(x, _tear(r, .19 + .02 * i), .035, .8)
+        _put(x, _chew(r), .02, .7)
+        grip = _snore(n, r, 38.0 + 4 * i, (("gutt", 1.0), ("u", .4)), voiced=.9, breath_f=420.0, sharp=2.0)
+        x += _norm_std(d.lp(grip, 1100.0)) * d.env_pts(n, [(0, 0), (.04, .10), (.2, .13), (T, 0)])
+        _put(x, thump(.16, 130, 60, .02, .04), 0.0, .5)
+        finalize("trzosek_bite_%d" % (i + 1), d.reverb(d.saturate(x, 1.8), ir("close"), wet=.12), lufs=-15.0, fade_out_ms=40)
+
+    for i in range(3):
+        r = Rng(0xE170 + i * 2713)
+        n = ms(230 + 15 * i)
+        T = n / SR
+        x = np.zeros(n)
+        _put(x, clack(r, 1500.0 + 170 * i), 0.0, 1.6)
+        _put(x, clack(r, 1900.0 - 150 * i), .030 + .006 * i, .35)                    # szczęka odbija i domyka się drugi raz
+        huff = _puff(n, r, 900.0 + 80 * i, .8) * d.env_pts(n, [(0, 0), (.03, .05), (.07, 1), (.12, .5), (T, 0)])
+        x += _norm_std(huff) * .02
+        finalize("trzosek_snap_%d" % (i + 1), d.reverb(d.saturate(x, 1.5), ir("close"), wet=.14), lufs=-16.0, fade_out_ms=30)
+
+
 def build_enemies() -> None:
     """Własne głosy gatunków (AUDIO_PLAN.md F5): każdy ma inne źródło i inny gest, żeby dało się je rozróżnić na ślepo.
     Trzosek — niskie, psie warknięcie i skowyt; Wołek — niski ryk byka z parsknięciem; Ślepiec — suche klikanie i świst oddechu;
@@ -474,6 +524,7 @@ def build_enemies() -> None:
         gurgle = burst(ms(220), r, 1200, 250, .06, color=.6)
         x = d.saturate(d.mix([(v * env, 1.0), (gurgle, .4, .26 + .04 * i)], n) * 1.3, 2.2)
         finalize("trzosek_death_%d" % (i + 1), d.reverb(x, ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
+    _trzosek_close()
 
     # --- Wołek: zapowiedź szarży / ciosu (parsknięcie + ryk) i śmierć (długi, opadający jęk + upadek cielska)
     for i in range(2):

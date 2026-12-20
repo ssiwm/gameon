@@ -101,6 +101,9 @@ func run(m: Node2D) -> void:
 	await _test_slepiec_shaft()
 	await _test_trzosek_step()
 	await _test_trzosek_aim()
+	await _test_trzosek_bite()
+	await _test_trzosek_queue()
+	await _test_trzosek_voice()
 	await _test_return_home_stuck()
 	await _test_trzosek_feed()
 	await _test_listener()
@@ -3594,7 +3597,7 @@ func _test_defs() -> void:
 			problems.append("%s bez wpisu SPEC (model 3D)" % k)
 		if not GOLDEN.has(k):
 			problems.append("%s: brak wzorca w teście" % k)
-		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "charge", "throw", "daze", "recover"]:
+		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap"]:
 			var v: Array = Defs.voice(k, ev)
 			if v.is_empty():
 				continue
@@ -4693,7 +4696,7 @@ func _test_trzosek_aim() -> void:
 	for late in [false, true]:
 		player.hp = 5
 		player._invuln = 0.0
-		player.global_position = Vector2(x + 12.0, y)
+		player.global_position = Vector2(x + 18.0, y)
 		var e := _spawn("trzosek", Vector2(x, y))
 		e.active = true
 		var t := 0.0
@@ -4710,12 +4713,13 @@ func _test_trzosek_aim() -> void:
 			if not moved and e._windup <= (Pack.AIM_LOCK - 0.03 if late else Pack.AIM_LOCK + 0.08):
 				moved = true
 				player._invuln = 0.0
-				player.global_position.x = e.global_position.x - 12.0
+				player.global_position.x = e.global_position.x - 14.0
 			await get_tree().physics_frame
 			t += get_physics_process_delta_time()
 		if late:
 			check("Trzosek/zwrot: gracz za plecami w ostatniej 0,1 s — wilk gryzie tam, gdzie celował, serce zostaje", moved and face0 > 0.0 and face1 > 0.0 and player.hp == 5,
 				"zwrot %+.0f → %+.0f, hp %d" % [face0, face1, player.hp])
+			check("Trzosek/pudło: zęby w powietrzu (`snap`), bez susa w tył", e.visual_attack_action == "snap" and not e._beh.hopping and e._beh.retreat <= Pack.SKID_T, e.visual_attack_action)
 		else:
 			check("Trzosek/zwrot: gracz przebiega obok w zapowiedzi — wilk obraca się za nim i trafia", moved and face0 > 0.0 and face1 < 0.0 and player.hp == 4,
 				"zwrot %+.0f → %+.0f, hp %d" % [face0, face1, player.hp])
@@ -4727,6 +4731,308 @@ func _test_trzosek_aim() -> void:
 	player.global_position = orig
 	player.set_physics_process(true)
 	strip.queue_free()
+	await get_tree().physics_frame
+
+## Kłapnięcie Trzoska z doskoku (raport Trzosek-AAA L1 i A3, 1.7.913, enemy_pack.gd): staje STOP px przed graczem, w ostatniej AIM_LOCK rzuca się do
+## CONTACT, po trafieniu trzyma HOLD_T i odskakuje ok. HOP_PX w tył przodem do ofiary; nigdy nie jest bliżej niż NEAREST, a rytm jednego wilka
+## (ok. 1,3 s) zostaje. Nad krawędź i w ścianę nie skacze; gracz, który w niego wejdzie, spycha go tyłem, wciąż przodem do siebie.
+func _test_trzosek_bite() -> void:
+	var y := -9500.0
+	var x := FAR_X + 30000.0
+	var hp0: int = player.hp
+	var orig := player.global_position
+	var dt := 1.0 / Engine.physics_ticks_per_second          # nie `get_physics_process_delta_time()`: pauza trafienia z poprzedniej próby ją skraca
+	player.set_physics_process(false)
+	player.velocity = Vector2.ZERO
+	player.hp = 5
+	player._invuln = 0.0
+	player.remove_meta(Pack.TURN)
+	var strip := _floor(x - 300.0, x + 300.0, y)
+	player.global_position = Vector2(x + 110.0, y)
+	var e := _spawn("trzosek", Vector2(x, y))
+	e.active = true
+	var r := {"start": NAN, "lock": NAN, "contact": NAN, "near": INF, "away": false, "held": 0.0, "hop": 0.0, "next": NAN, "air": false}
+	var t := 0.0
+	var since := NAN
+	var cx := 0.0
+	while t < 5.0 and is_nan(float(r.next)):
+		await get_tree().physics_frame
+		t += dt
+		var gap: float = player.global_position.x - e.global_position.x
+		r.near = minf(float(r.near), absf(gap))
+		r.away = bool(r.away) or (e.ai_name() != "alert" and gap * e._facing < 0.0)
+		r.air = bool(r.air) or not e.is_on_floor() and t > 0.1
+		if e.winding and is_nan(float(r.start)):
+			r.start = gap
+		if e.winding and e._windup <= Pack.AIM_LOCK and is_nan(float(r.lock)):
+			r.lock = gap
+		if e.visual_attack_seq == 1 and is_nan(since):
+			since = 0.0
+			r.contact = gap
+			cx = e.global_position.x
+		elif not is_nan(since):
+			since += dt
+			if since <= Pack.HOLD_T - 0.02:
+				r.held = maxf(float(r.held), absf(e.global_position.x - cx))
+			r.hop = maxf(float(r.hop), cx - e.global_position.x)
+			if e.visual_attack_seq == 2:
+				r.next = since
+	check("Trzosek/kłapnięcie: z biegu hamuje i staje %.0f px przed graczem, rzuca się do %.0f px i trafia" % [Pack.STOP, Pack.CONTACT],
+		absf(float(r.lock) - Pack.STOP) <= 1.5 and absf(float(r.contact) - Pack.CONTACT) <= 1.0 and player.hp == 4 and e.visual_attack_action == "bite",
+		"zapowiedź z %.1f px, przed wypadem %.1f, w kontakcie %.1f, hp %d, %s" % [r.start, r.lock, r.contact, player.hp, e.visual_attack_action])
+	check("Trzosek/kłapnięcie: nigdy bliżej niż %.0f px" % Pack.NEAREST, float(r.near) >= Pack.NEAREST - 0.5, "najbliżej %.1f px" % r.near)
+	check("Trzosek/odskok: zęby trzymają %.2f s, potem jeden sus ok. %.0f px w tył, cały czas przodem do ofiary i po ziemi" % [Pack.HOLD_T, Pack.HOP_PX],
+		float(r.held) <= 0.6 and absf(float(r.hop) - Pack.HOP_PX) <= 3.0 and not r.away and not r.air, "przytrzymanie %.1f px, sus %.1f px, tyłem %s, w powietrzu %s" % [r.held, r.hop, r.away, r.air])
+	check("Trzosek/rytm: następny kontakt jednego wilka po ok. 1,3 s, jak przed 1.7.913", float(r.next) >= 1.15 and float(r.next) <= 1.5, "%.2f s" % r.next)
+	# gracz wchodzi w wilka: ten cofa się przodem do niego
+	e._beh._turn_rest = 9.0
+	while e.winding or e._beh.retreat > 0.0:
+		await get_tree().physics_frame
+	player.global_position.x = e.global_position.x + 5.0
+	var away := false
+	var fast := 0.0
+	for i in 15:
+		var was: float = e.global_position.x
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		fast = maxf(fast, absf(e.global_position.x - was) / (2.0 * dt))
+		away = away or e._facing < 0.0
+	var gap1: float = player.global_position.x - e.global_position.x
+	check("Trzosek/odstęp: gracz w jego ciele — wilk cofa się na co najmniej %.0f px, przodem do niego, wolniej niż bieg gracza" % Pack.NEAREST,
+		gap1 >= Pack.NEAREST - 0.6 and not away and fast <= Pack.BACK_V + 25.0, "odstęp %.1f px, tyłem %s, najszybciej %.0f px/s" % [gap1, away, fast])
+	# zęby są z przodu: biegnący, który minął już łeb, nie obrywa; przed łbem i stojący przy barku tak
+	var lands: Array = []
+	for c in [[1.0, 95.0], [Pack.TEETH + 1.0, 95.0], [1.0, 0.0]]:
+		player.global_position = e.global_position + Vector2(e._facing * float(c[0]), 0.0)
+		player.velocity = Vector2(-e._facing * float(c[1]), 0.0)
+		lands.append(e.hit_lands(player))
+	player.velocity = Vector2.ZERO
+	check("Trzosek/kłapnięcie: kto przebiegł już za łeb, nie obrywa; przed łbem i stojący przy barku tak", lands == [false, true, true], str(lands))
+	e.queue_free()
+	strip.queue_free()
+	await get_tree().physics_frame
+	# krawędź i ściana tuż za wilkiem
+	for wall in [false, true]:
+		var place := _floor(x - (300.0 if wall else 5.0), x + 300.0, y)
+		var block: Node2D = _block(Vector2(x - 12.0, y - 24.0), Vector2(8.0, 48.0)) if wall else null
+		player.hp = 5
+		player._invuln = 0.0
+		player.remove_meta(Pack.TURN)
+		player.global_position = Vector2(x + 18.0, y)
+		var w := _spawn("trzosek", Vector2(x, y))
+		w.active = true
+		t = 0.0
+		while t < 3.0 and w.visual_attack_seq == 0:
+			await get_tree().physics_frame
+			t += dt
+		var at: float = w.global_position.x
+		var back := 0.0
+		var dy := 0.0
+		for i in 34:
+			await get_tree().physics_frame
+			back = maxf(back, at - w.global_position.x)
+			dy = maxf(dy, absf(w.global_position.y - y))
+		if wall:
+			check("Trzosek/odskok: ściana tuż za nim — cofa się najwyżej do niej i nie wyskakuje", w.visual_attack_action == "bite" and back <= 8.0 and dy < 1.0, "%.1f px w tył, %.1f px w górę" % [back, dy])
+		else:
+			check("Trzosek/odskok: krawędź tuż za nim — zostaje na podłodze", w.visual_attack_action == "bite" and back <= 4.0 and dy < 1.0 and w.is_on_floor(), "%.1f px w tył, %.1f px w pionie" % [back, dy])
+		w.queue_free()
+		place.queue_free()
+		if block != null:
+			block.queue_free()
+		await get_tree().physics_frame
+	player.hp = hp0
+	player._invuln = 0.0
+	player.global_position = orig
+	player.set_physics_process(true)
+
+## Kolejka watahy (raport Trzosek-AAA L3.1, enemy_pack.gd): wspólny zegar kłapnięć na gracza (para co TURN_PAIR, trzy i więcej co TURN_PACK), czekający
+## w odstępach SLOT, po pudle nie wcześniej niż po TURN_PACK; co drugie kłapnięcie wyprzedza ofiarę, która od RUSH_T s biegnie wprost na wilka.
+func _test_trzosek_queue() -> void:
+	var y := -9500.0
+	var x := FAR_X + 31000.0
+	var hp0: int = player.hp
+	var orig := player.global_position
+	var dt := 1.0 / Engine.physics_ticks_per_second          # nie `get_physics_process_delta_time()`: pauza trafienia z poprzedniej próby ją skraca
+	var cd := Difficulty.m("enemy_cd")
+	var strip := _floor(x - 400.0, x + 400.0, y)
+	player.set_physics_process(false)
+	player.velocity = Vector2.ZERO
+	player.global_position = Vector2(x, y)
+	for n in [2, 3]:
+		player.remove_meta(Pack.TURN)
+		var pack: Array = []
+		for i in n:
+			var w := _spawn("trzosek", Vector2(x - 60.0 - i * 16.0, y))
+			w.active = true
+			pack.append(w)
+		var seen: Array = []
+		for w in pack:
+			seen.append(0)
+		var hits: Array = []
+		var t := 0.0
+		var pairs := 0
+		var close := 0
+		var near := INF
+		while t < (6.5 if n == 2 else 5.5) * cd:          # co najmniej cztery ciosy
+			await get_tree().physics_frame
+			t += dt
+			player.hp = 5
+			player._invuln = 0.0
+			for i in n:
+				var w: Node2D = pack[i]
+				near = minf(near, absf(w.global_position.x - player.global_position.x))
+				if w.visual_attack_seq > int(seen[i]):
+					seen[i] = w.visual_attack_seq
+					hits.append(Pack.clock)
+			if hits.size() > 0:
+				for i in n:
+					for j in range(i + 1, n):
+						pairs += 1
+						close += 1 if absf(pack[i].global_position.x - pack[j].global_position.x) < 8.0 else 0
+		var least := INF
+		var most := 0.0
+		for i in range(1, hits.size()):
+			least = minf(least, float(hits[i]) - float(hits[i - 1]))
+			most = maxf(most, float(hits[i]) - float(hits[i - 1]))
+		var want := maxf((Pack.TURN_PAIR if n == 2 else Pack.TURN_PACK) * cd, Pack.TURN_MIN)
+		check("wataha/zegar: %d wilki gryzą na zmianę co ok. %.2f s" % [n, want], hits.size() >= 4 and least >= want - 0.05 and most <= want + 0.5,
+			"%d ciosów, odstępy %.2f–%.2f s" % [hits.size(), least, most])
+		check("wataha/kolejka: %d wilki stoją w odstępach, nie jeden w drugim ani w graczu" % n, float(close) / maxf(pairs, 1.0) <= 0.35 and near >= Pack.NEAREST - 0.5,
+			"bliżej niż 8 px przez %.0f%% czasu, najbliżej gracza %.1f px" % [100.0 * close / maxf(pairs, 1.0), near])
+		for w in pack:
+			w.queue_free()
+		await get_tree().physics_frame
+	# miejsce w kolejce, przerwa po pudle i wyprzedzanie — bez fizyki
+	player.remove_meta(Pack.TURN)
+	var row: Array = []
+	for dx in [-30.0, -18.0, -44.0, 22.0]:
+		var w := _spawn("trzosek", Vector2(x + dx, y))
+		w.set_physics_process(false)
+		w.active = true
+		w._target = player
+		row.append(w)
+	await get_tree().physics_frame
+	var places: Array = []
+	for w in row:
+		places.append(w._beh._place(player, player.global_position - w.global_position))
+	check("wataha/kolejka: miejsce = ilu kolegów po tej samej stronie ma bliżej", places == [1, 0, 2, 0], str(places))
+	var a: Node2D = row[1]
+	var runs := func(w: Node2D) -> bool:             # true = wchodzi albo dobiega, false = czeka na swoim miejscu
+		return not w._beh.chase_hold(player, player.global_position - w.global_position, 88.0)
+	var order: Array = [runs.call(row[2]), runs.call(row[0])]
+	row[2].alive = false                               # wchodzący zginął w drodze
+	order.append_array([runs.call(row[0]), int(player.get_meta(Pack.TURN)[1]) == row[0].get_instance_id()])
+	check("wataha/zegar: po śmierci wchodzącego następny rusza od razu", order == [true, false, true, true], str(order))
+	row[2].alive = true
+	player.remove_meta(Pack.TURN)
+	row[2].global_position.x = x - 400.0
+	order = [runs.call(row[2]), player.has_meta(Pack.TURN), runs.call(row[0])]
+	row[2].global_position.x = x - 44.0
+	check("wataha/zegar: wilk dobiegający z daleka nie rezerwuje kolejki tym, którzy już stoją", order == [true, false, true], str(order))
+	a._windup_target = player
+	a._facing = -1.0                                   # ofiara za plecami: zęby w powietrzu
+	player.set_meta(Pack.TURN, [Pack.clock + Pack.TURN_PAIR * cd, a.get_instance_id(), Pack.clock])
+	var act: String = a._beh.attack_action()
+	var q: Array = player.get_meta(Pack.TURN)
+	check("wataha/zegar: po pudle kolejka wolna wcześniej, ale nie od razu (ofiara zdąży wylądować)", act == "snap" and not a._beh.hopping and int(q[1]) == 0
+		and absf(float(q[0]) - Pack.clock - maxf(Pack.TURN_PACK * cd, Pack.TURN_MIN)) < 0.01, "%s, następny za %.2f s" % [act, float(q[0]) - Pack.clock])
+	a._facing = 1.0
+	check("Trzosek/kłapnięcie: ofiara przed nim w zasięgu — `bite` i odskok", a._beh.attack_action() == "bite" and a._beh.hopping)
+	a._windup_target = null
+	for w in [row[0], row[2], row[3]]:
+		w.queue_free()
+	await get_tree().physics_frame
+	var lead: Array = []
+	a.global_position = Vector2(x - 40.0, y)
+	a.velocity = Vector2.ZERO
+	for c in [[true, Pack.RUSH_T * 2.0, -95.0], [false, Pack.RUSH_T * 2.0, -95.0], [true, Pack.RUSH_T * 0.5, -95.0], [true, Pack.RUSH_T * 2.0, 95.0], [true, Pack.RUSH_T * 2.0, 0.0]]:      # zgaduje, s biegu, prędkość ofiary
+		player.remove_meta(Pack.TURN)
+		a._beh.guess = c[0]
+		a._beh._rush = c[1]
+		player.velocity = Vector2(c[2], 0.0)
+		lead.append(a._beh.reaches(player, false))
+	player.velocity = Vector2(-95.0, 0.0)
+	a._beh.guess = true
+	a._beh._rush = 0.3
+	var early: Array = []
+	for free_in in [1.0, 0.2]:                         # kolejka wolna za tyle s: pierwszy kontakt wypadłby za wcześnie, drugi już nie
+		player.set_meta(Pack.TURN, [Pack.clock + free_in, 0, 0.0])
+		early.append(a._beh.reaches(player, false))
+	check("Trzosek/wyprzedzanie: też czeka na swoją kolej w zegarze watahy", early == [false, true], str(early))
+	player.velocity = Vector2.ZERO
+	check("Trzosek/wyprzedzanie: z 40 px zaczyna tylko na ofiarę, która od %.1f s biegnie wprost na niego, i tylko gdy zgaduje" % Pack.RUSH_T, lead == [true, false, false, false, false], str(lead))
+	a.queue_free()
+	await get_tree().physics_frame
+	# ten sam bieg gracza przez wilka: bez zgadywania zęby zamykają się za nim, ze zgadywaniem w nim
+	var acts: Array = []
+	for g in [false, true]:
+		player.remove_meta(Pack.TURN)
+		player.hp = 5
+		player._invuln = 0.0
+		player.velocity = Vector2.ZERO
+		player.global_position = Vector2(x + 110.0, y)
+		var w := _spawn("trzosek", Vector2(x, y))
+		w.active = true
+		var t := 0.0
+		while t < 2.0 and w.ai_name() != "chase":
+			await get_tree().physics_frame
+			t += dt
+		while t < 4.0 and w.visual_attack_seq == 0:
+			w._beh.guess = g
+			player.velocity = Vector2(-95.0, 0.0)
+			player.global_position.x -= 95.0 * dt
+			await get_tree().physics_frame
+			t += dt
+		acts.append("%s hp %d" % [w.visual_attack_action, player.hp])
+		w.queue_free()
+		await get_tree().physics_frame
+	player.velocity = Vector2.ZERO
+	check("Trzosek/wyprzedzanie: przebiegający obrywa tylko od wilka, który zgadł jego bieg", acts == ["snap hp 5", "bite hp 4"], str(acts))
+	player.remove_meta(Pack.TURN)
+	player.hp = hp0
+	player._invuln = 0.0
+	player.global_position = orig
+	player.set_physics_process(true)
+	strip.queue_free()
+	await get_tree().physics_frame
+
+## Dźwięki Trzoska (raport Trzosek-AAA S2–S3): ostrzegawczy warkot jako alert i w postawie, zęby w ciele i w powietrzu w klatce kontaktu u każdego
+## peera (raz na cios), warkot w postawie jeden na całą watahę co GROWL_GAP s.
+func _test_trzosek_voice() -> void:
+	var y := -9500.0
+	var at := Vector2(FAR_X + 32000.0, y)
+	var fam: Array = []
+	for ev in ["alert", "guard", "bite", "snap", "attack"]:
+		var v: Array = EnemyDefs.voice("trzosek", ev)
+		fam.append(String(v[0]) if not v.is_empty() else "")
+	check("Trzosek/dźwięk: warkot w alercie i postawie, zęby w ciele i w powietrzu, szczek w zapowiedzi",
+		fam == ["trzosek_growl", "trzosek_growl", "trzosek_bite", "trzosek_snap", "trzosek_attack"], str(fam))
+	var pair: Array = []
+	for i in 2:
+		var w := _spawn("trzosek", at + Vector2(i * 20.0, 0.0))
+		w.set_physics_process(false)
+		w.active = true
+		pair.append(w)
+	var a: Node2D = pair[0]
+	a._visual_attack(a.visual_attack_seq + 1, "snap")          # zdarzenie ciosu, jak u klienta
+	check("Trzosek/dźwięk: głos kontaktu z rodzaju ciosu", a._beh.contact_voice() == "snap" and a._voiced_attack != a.visual_attack_seq)
+	a._present_tick(0.016)
+	check("Trzosek/dźwięk: kontakt zabrzmiał raz", a._voiced_attack == a.visual_attack_seq)
+	for w in pair:
+		w._beh.face_off = true
+	Pack._growl_ms = Time.get_ticks_msec() - 10
+	a._beh.present(0.016)
+	var next: int = Pack._growl_ms
+	pair[1]._beh.present(0.016)
+	check("Trzosek/dźwięk: warkot w postawie — jeden głos na watahę, potem %.1f–%.1f s ciszy" % [Pack.GROWL_GAP.x, Pack.GROWL_GAP.y],
+		next - Time.get_ticks_msec() >= int(Pack.GROWL_GAP.x * 1000.0) - 60 and Pack._growl_ms == next, "następny za %d ms" % (next - Time.get_ticks_msec()))
+	Pack._growl_ms = 0
+	a.winding = true
+	a._beh.present(0.016)
+	check("Trzosek/dźwięk: w zapowiedzi nie warczy (szczeka)", Pack._growl_ms == 0)
+	for w in pair:
+		w.queue_free()
 	await get_tree().physics_frame
 
 ## Na mapie 1.3 szyb po lewej stronie wyspy Ślepca: wróg słyszący strzał z drugiej strony szybu dochodzi do krawędzi, ale stawał na niej w miejscu (krawędź zejścia FALL

@@ -129,7 +129,7 @@ func _process(_d: float) -> bool:
 	var dry := _run(func(_t): return ref, 3.0)
 	var cycle_px: float = ref * float(Enemy3D.SPEC["trzosek"].cycle)
 	_check("grunt NORMAL: %.2f cykli/s (88 / %.1f px = %.2f)" % [dry["hz"], cycle_px, ref / cycle_px], absf(dry["hz"] - ref / cycle_px) < 0.03)
-	# wataha krążąca w oczekiwaniu (enemy_pack.gd `_hover`: ±0,3 × prędkość, sinus) — stęp, bez skoków do galopu
+	# wataha krążąca w oczekiwaniu (enemy_pack.gd `_hover`: ±0,2 × prędkość, do 1.7.912 ±0,3; sinus) — stęp, bez skoków do galopu
 	_fresh()
 	var hover := _run(func(t): return absf(sin(t * 4.0)) * ref * 0.3 * 0.75, 4.0)      # okno 0,1 s ścina szczyty sinusa
 	_check("krążenie watahy (≤ 20 px/s): stęp (waga galopu %.2f), %d zmian chodu, przednie łapy %.1f zmian kierunku / cykl" % [hover["gw"], hover["flips"], hover["rev"]],

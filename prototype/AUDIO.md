@@ -60,8 +60,11 @@ bez crossfade'u i bez dziury w energii.
 * **Stalker i głosy** — źródło głosowe (jitter/shimmer) → formanty: growl z „vocal fry" i AM-szorstkością,
   krzyk z konturem wysokości, „szept” — niski, bezsłowny szum z wędrującymi formantami i dronem (pętla okresowa; z nagrań to powolny oddech), odległy zew.
   Głos gracza: ból (2 różne samogłoski/kontury), upadek. Skok jest niemy — słychać dopiero lądowanie.
-* **Głosy wrogów** (`sfx/enemies/`, `bake_sfx.build_enemies()`, 23 pliki) — każdy gatunek ma własny gest, żeby dało się go
+* **Głosy wrogów** (`sfx/enemies/`, `bake_sfx.build_enemies()`) — każdy gatunek ma własny gest, żeby dało się go
   rozpoznać na ślepo i nie pomylić ze Stalkerem: Trzosek — niskie, psie warknięcie i skowyt (`trzosek_attack`, `trzosek_death`),
+  a z bliska (1.7.913, raport Trzosek-AAA S2–S3) trzy dźwięki, po których słychać, co się stało: narastający warkot ostrzegawczy (`trzosek_growl`:
+  zauważył cię, czasem postawa po odskoku), zęby w ciele z szarpnięciem i warkotem (`trzosek_bite`) oraz suchy trzask zębów w powietrzu
+  (`trzosek_snap`) — oba dokładnie w chwili kontaktu, u każdego gracza z tego samego zdarzenia `visual_attack_seq`,
   Wołek — parsknięcie i ryk byka (`wolek_*`), Ślepiec — przyspieszające klikanie i świst oddechu (`slepiec_*`), Podsłuchacz —
   dwugłosowy, drżący wrzask alarmu (`podsluchacz_scream`), Pijawka — bulgot i syk (`leech_growl`, `leech_shriek`), Żyła — tętniący
   pomruk i wielogłosowy ryk (`zyla_growl`, `zyla_roar`); elity: zawodzący krzyk Kapłana (`kaplan_scream`, zdarzenie `scream`), ryk szarży Rzeźnika (`rzeznik_roar`), chwyt Żercy (`zerca_grab`, `scream`) i jego cichy oddech przy tropieniu (`zerca_warn`, zdarzenie `warn` przez `_cue_fx`). `attack` gra przy zapowiedzi ciosu (zbocze `winding` w `enemy.gd`), `death`

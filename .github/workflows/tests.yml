@@ -119,7 +119,7 @@ jobs:
           grep -a "\[RANGE-TEST\] ==== PASS" rangetest.log
       - name: Wrogowie i hałas (--enemytest)
         run: |
-          godot --headless --path prototype -- --host --enemytest --autoquit=150 2>&1 | tee enemytest.log
+          godot --headless --path prototype -- --host --enemytest --autoquit=240 2>&1 | tee enemytest.log
           grep -a "\[ENEMY-TEST\] ==== PASS" enemytest.log
       - name: Pętla misji i dziennik sesji (--missiontest, --sessionlog)
         run: |
@@ -363,6 +363,16 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_quad_gait.gd 2>&1 | tee quad_gait.log
           grep -a "\[QUAD-GAIT\] PASS (0" quad_gait.log
+      - name: Kłapnięcie Trzoska — żuchwa, wypad, sus w tył, zwrot z krokami łap (test_trzosek_bite.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_trzosek_bite.gd 2>&1 | tee trzosek_bite.log
+          grep -a "\[TRZOSEK-BITE\] PASS (0" trzosek_bite.log
+          ! grep -a "SCRIPT ERROR" trzosek_bite.log
+      - name: Spoczynek Trzoska i postawa bojowa (test_trzosek_rest.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_trzosek_rest.gd 2>&1 | tee trzosek_rest.log
+          grep -a "\[TRZOSEK-REST\] PASS (0" trzosek_rest.log
+          ! grep -a "SCRIPT ERROR" trzosek_rest.log
       - name: Podciąganie na pomost (test_mantle.gd)
         run: |
           godot --headless --path prototype -s tools/test_mantle.gd 2>&1 | tee mantle.log
