@@ -55,7 +55,7 @@ godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --au
 godot --headless --path prototype -- --host --nobot --mission=z1_m2 --nobottest --autoquit=60  # bez AI towarzysza
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --nobottest --autoquit=30  # bez AI towarzysza w kryjówce
 godot --headless --path prototype -- --host --mission=z1_m2 --ridetest --autoquit=100  # jazda drezyną (rytm dźwigni i kół, miejsce przy rączce, bot przy wolnej rączce — HANDCAR_RIDE_PLAN.md) Sprawdza też odstęp bota na drezynie podczas osłony i powrotu do pompowania.
-godot --headless --path prototype -- --host --enemytest --autoquit=240  # wrogowie i hałas (walidacja, zasięgi…
+godot --headless --path prototype -- --host --enemytest --autoquit=300  # wrogowie i hałas (walidacja, zasięgi…
 godot --headless --path prototype -s tools/test_sound_grid.gd  # droga dźwięku po mapie
 godot --headless --path prototype -s tools/test_audio_loops.gd  # pętle dźwięku na całej długości i bez QOA…
 godot --headless --path prototype -s tools/test_aim_points.gd  # wylot pocisku
@@ -116,6 +116,7 @@ godot --path prototype --script tools/shot_motion_review.gd -- --out=C:/tmp/ruch
 godot --headless --path prototype -s tools/test_idle_life.gd  # wrogowie w spoczynku, poza snu z nasłuchem Podsłuchacza (IDLE_PLAN.md I1–I2, I4, ENEMY_POLISH_PLAN.md E7…
 godot --headless --path prototype -s tools/test_trzosek_rest.gd  # spoczynek Trzoska (TRZOSEK_REST_PLAN.md T1–T2) i postawa bojowa zamiast siadu (raport Trzosek-AAA A1, 1.7.912)
 godot --headless --path prototype -s tools/test_trzosek_bite.gd  # kłapnięcie Trzoska w widoku 3D: żuchwa, wypad do nogi gracza, sus w tył, cofanie, zwrot z krokami łap (raport Trzosek-AAA etap 1, 1.7.913)
+godot --headless --path prototype -s tools/test_trzosek_pack.gd  # wataha Trzoska w widoku 3D: pasy głębi i obieg za graczem, grunt pod łapami, poślizg w skręcie, warianty z numeru, poszczekiwanie i skowyt (raport Trzosek-AAA etap 2, 1.7.914)
 godot --path prototype --script tools/shot_trzosek_feed.gd -- --out=C:/tmp/feed.png […]  # stykówka jedzącego Trzoska… — okno, override.cfg
 godot --path prototype --script tools/shot_sleep3d.gd -- --out=C:/tmp/sleep.png […]  # stykówka póz snu wrogów (IDLE_PLAN.md I2; --heed — okno, override.cfg
 godot --headless --path prototype -s tools/test_mimic3d.gd  # E8: koszt przebranego Mimika nie większy niż gracza w tym samym stroju. E5a: odbarwienie stroju bez nakładki, żyły na skórze. Mimik w przebraniu w widoku 3D (MIMIC_PLAN.md…

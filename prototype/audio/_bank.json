@@ -1615,6 +1615,26 @@
   "sfx/enemies/trzosek_snap_3",
   0
  ],
+ "trzosek_yap_1": [
+  "sfx/enemies/trzosek_yap_1",
+  0
+ ],
+ "trzosek_yap_2": [
+  "sfx/enemies/trzosek_yap_2",
+  0
+ ],
+ "trzosek_yap_3": [
+  "sfx/enemies/trzosek_yap_3",
+  0
+ ],
+ "trzosek_yelp_1": [
+  "sfx/enemies/trzosek_yelp_1",
+  0
+ ],
+ "trzosek_yelp_2": [
+  "sfx/enemies/trzosek_yelp_2",
+  0
+ ],
  "ui_click": [
   "sfx/ui/ui_click",
   0

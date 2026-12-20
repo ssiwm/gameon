@@ -496,6 +496,39 @@ def _trzosek_close() -> None:
         finalize("trzosek_snap_%d" % (i + 1), d.reverb(d.saturate(x, 1.5), ir("close"), wet=.14), lufs=-16.0, fade_out_ms=30)
 
 
+def _trzosek_pack() -> None:
+    """Głosy watahy (raport Trzosek-AAA S4). Poszczekiwanie: dwa krótkie, suche szczeknięcia, drugie o tercję–kwartę wyżej — „mam go” do kolegów,
+    wyżej i krócej niż warknięcie zapowiedzi, więc nie myli się z atakiem. Skowyt: ostry pisk ze spadającym końcem i drugi, cichszy — wataha
+    pękła i ucieka; krótszy i wyższy niż skowyt śmierci."""
+    def yip(r: Rng, dur: float, f: float) -> np.ndarray:
+        n = ms(dur * 1000.0)
+        v = _voice(n, d.env_pts(n, [(0, f * .78), (dur * .3, f * 1.16), (dur * .6, f), (dur, f * .72)]), r, (("a", 1.0), ("o", .5)),
+                   jitter=.05, shimmer=.45, breath=.28, rough_hz=46.0, rough=.45, bw=7.0)
+        x = v * d.env_pts(n, [(0, 0), (.006, 1), (dur * .55, .75), (dur, 0)])
+        return d.mix([(_norm_std(x), 1.0), (burst(ms(45), r, 3000, 700, .010, color=.4), .5)], n)
+
+    for i in range(3):
+        r = Rng(0xE180 + i * 2477)
+        a, b, gap = .115 + .008 * i, .105, .150 + .014 * i
+        n = ms((gap + b + .06) * 1000.0)
+        x = np.zeros(n)
+        _put(x, yip(r, a, 268.0 + 16 * i), 0.0, .8)
+        _put(x, yip(r, b, (268.0 + 16 * i) * (1.26 + .04 * i)), gap, 1.0)
+        finalize("trzosek_yap_%d" % (i + 1), d.reverb(d.saturate(x * .35, 2.2), ir("close"), wet=.14), lufs=-17.0, fade_out_ms=30)
+
+    for i in range(2):
+        r = Rng(0xE190 + i * 3109)
+        n = ms(470 + 40 * i)
+        T = n / SR
+        x = np.zeros(n)
+        for t0, dur, f, g in ((0.0, .21 + .02 * i, 610.0 - 40 * i, 1.0), (.26 + .03 * i, .15, 500.0 - 30 * i, .45)):
+            m = ms(dur * 1000.0)
+            v = _voice(m, d.env_pts(m, [(0, f * .8), (dur * .18, f * 1.22), (dur * .5, f), (dur, f * .66)]), r, (("a", 1.0), ("e", .5)),
+                       jitter=.03, shimmer=.3, breath=.22, rough_hz=60.0, rough=.2, bw=6.0)
+            _put(x, _norm_std(v) * d.env_pts(m, [(0, 0), (.008, 1), (dur * .6, .6), (dur, 0)]), t0, g)
+        finalize("trzosek_yelp_%d" % (i + 1), d.reverb(d.saturate(x * .35, 1.8), ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
+
+
 def build_enemies() -> None:
     """Własne głosy gatunków (AUDIO_PLAN.md F5): każdy ma inne źródło i inny gest, żeby dało się je rozróżnić na ślepo.
     Trzosek — niskie, psie warknięcie i skowyt; Wołek — niski ryk byka z parsknięciem; Ślepiec — suche klikanie i świst oddechu;
@@ -525,6 +558,7 @@ def build_enemies() -> None:
         x = d.saturate(d.mix([(v * env, 1.0), (gurgle, .4, .26 + .04 * i)], n) * 1.3, 2.2)
         finalize("trzosek_death_%d" % (i + 1), d.reverb(x, ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
     _trzosek_close()
+    _trzosek_pack()
 
     # --- Wołek: zapowiedź szarży / ciosu (parsknięcie + ryk) i śmierć (długi, opadający jęk + upadek cielska)
     for i in range(2):
