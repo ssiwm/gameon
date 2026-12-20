@@ -293,6 +293,23 @@ func immune(_info: Dictionary) -> bool:
 func sibling_wake_ok(_other) -> bool:
 	return true
 
+## Serwer: s, po których ten śpiący wstaje, gdy sąsiad `dist` px od niego właśnie się obudził; 0 — w tej samej klatce. Trzosek: fala po watasze.
+func sibling_wake_delay(_dist: float) -> float:
+	return 0.0
+
+## Serwer: s, po których wstaje śpiący, który sam usłyszał hałas z `_src`; 0 — od razu. Trzosek: najbliższy źródłu pierwszy, reszta za nim.
+func noise_wake_delay(_src: Vector2) -> float:
+	return 0.0
+
+## Serwer: ucieczka w panice (`_panic` > 0); true = zachowanie ustawiło `velocity` (Trzosek: trasa do kryjówki), false = rdzeń biegnie wprost od źródła.
+func flee(_delta: float, _speed: float) -> bool:
+	return false
+
+## Rozsuwanie sąsiadów w pogoni (`enemy.gd: _separation`): x — odstęp (px), poniżej którego się rozpychają, y — najwyżej tyle razy szybciej niż
+## zwykle biegnie ten, którego rozpychanie popycha do przodu.
+func spacing() -> Vector2:
+	return Vector2(9.0, 1.5)
+
 ## Czy snop latarki na śpiącym go budzi (serwer, co ok. 0,12 s, także z `lit` = false). Mimik w przebraniu wytrzymuje dłuższe światło.
 func light_wakes(lit: bool) -> bool:
 	return lit

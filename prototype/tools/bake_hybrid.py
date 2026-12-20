@@ -44,6 +44,7 @@ Odsłuch 2026-11-25, z nagrań: Łupacz w skorupie — shell_ricochet, shell_cra
 Odsłuch 2026-11-26, z nagrań: pancerna kula Łupacza (LUPACZ_PLAN.md L4) — shell_curl, shell_roll_loop; chwyt spod ziemi (L2) — mole_grab.
 Odsłuch 2026-11-30, z nagrań: jedzący Trzosek (TRZOSEK_REST_PLAN.md T3) — trzosek_eat, wersja „warstwy” (rwanie, gryzienie, kość, warkot).
 Od 2026-12-19, z nagrań: Trzosek z bliska (raport Trzosek-AAA S2–S3) — trzosek_growl, trzosek_bite, trzosek_snap.
+Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap, trzosek_yelp.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
@@ -1153,6 +1154,34 @@ def _trzosek_snap_bake() -> None:
         finalize("trzosek_snap_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-16.0, fade_out_ms=30)
 
 
+# Głosy watahy (raport Trzosek-AAA S4). Poszczekiwanie: dwa najczystsze, pojedyncze szczeknięcia owczarka, drugie o 4–5 półtonów wyżej, ucięte i suche;
+# pod spodem cichy warkot ogara trzyma je przy reszcie głosów wilka. Skowyt: piszczący wyżeł, głośny pisk i cichszy drugi, niżej i dalej.
+TRZOSEK_YAP_NEEDS = ["shepherd_barks", "hellhound_idle"]
+TRZOSEK_YELP_NEEDS = ["dog_whimper", "shepherd_barks"]
+_DOG_YAPS = ((5.95, 6.68), (13.50, 26.00), (15.66, 18.88))             # pary szczeknięć w shepherd_barks [s]
+_DOG_SQUEALS = ((29.00, 10.34), (19.48, 10.08))                       # piski w dog_whimper [s]: głośny i cichszy
+
+
+def _trzosek_yap_bake() -> None:
+    for i, (a, b) in enumerate(_DOG_YAPS):
+        gap = .150 + .014 * i
+        low, high = -4.0 + i * .5, .5 + i * .5
+        n = ms((gap + .20) * 1000.0)
+        x = d.mix([(_clip("shepherd_barks", a - .02, .20, low, .125, tail=.05), .75), (_clip("shepherd_barks", b - .02, .18, high, .115, tail=.05), 1.0, gap),
+                   (_clip("hellhound_idle", 3.6 + .5 * i, .5, 0.0, gap + .12, tail=.10, onset=False), .22)], n)
+        x = d.saturate(_unit(d.filt(x, "hp", 110.0, order=2)), 1.8)
+        finalize("trzosek_yap_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-17.0, fade_out_ms=30)
+
+
+def _trzosek_yelp_bake() -> None:
+    for i, (a, b) in enumerate(_DOG_SQUEALS):
+        n = ms(500 + 40 * i)
+        x = d.mix([(_clip("shepherd_barks", 22.77, .12, 1.0, .06, tail=.03), .35), (_clip("dog_whimper", a - .02, .32, -1.0 - i, .27, tail=.12, onset=False), 1.0, .012),
+                   (_clip("dog_whimper", b - .02, .28, -3.0 - i, .22, tail=.12, onset=False), .45, .27 + .03 * i)], n)
+        x = d.saturate(_unit(d.filt(x, "hp", 160.0, order=2)), 1.5)
+        finalize("trzosek_yelp_%d" % (i + 1), d.reverb(x, ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
+
+
 WOLEK_ATTACK_NEEDS = ["beast01_attack_08", "beast01_threaten_06", "orc_grunt_003"]
 
 
@@ -1609,6 +1638,8 @@ def enemies() -> None:
     bc.hybrid(_keys("trzosek_growl", 3), _trzosek_growl_bake, TRZOSEK_GROWL_NEEDS)
     bc.hybrid(_keys("trzosek_bite", 3), _trzosek_bite_bake, TRZOSEK_BITE_NEEDS)
     bc.hybrid(_keys("trzosek_snap", 3), _trzosek_snap_bake, TRZOSEK_SNAP_NEEDS)
+    bc.hybrid(_keys("trzosek_yap", 3), _trzosek_yap_bake, TRZOSEK_YAP_NEEDS)
+    bc.hybrid(_keys("trzosek_yelp", 2), _trzosek_yelp_bake, TRZOSEK_YELP_NEEDS)
     bc.hybrid(_keys("trzosek_eat", 3), _eat_layers_bake, EAT_LAYER_NEEDS)
     bc.hybrid(_keys("wolek_attack", 2), _wolek_attack_bake, WOLEK_ATTACK_NEEDS)
     bc.hybrid(_keys("wolek_death", 2), _wolek_death_bake, WOLEK_DEATH_NEEDS)

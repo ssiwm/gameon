@@ -31,7 +31,8 @@ DIRS = ["art/enemy3d", "art/items3d", "art/world3d", "art/char3d"]
 HQ_DIRS = {"fp"}
 # jak HQ_DIRS, ale tylko wybrane mapy: normalna w przestrzeni obiektu (`_osn`, skała ścian `--rockskin`) ma trzy równorzędne kanały,
 # więc nie idzie jako mapa RG, a w BC1 fasetki łamały się w kostkę
-HQ_SUFFIXES = ("_osn",)
+# maska blizn Trzoska (`_scars`): trzy niezależne układy w kanałach
+HQ_SUFFIXES = ("_osn", "_scars")
 # roughness/mode w imporcie Godota: 0 wykryj, 1 wyłączone, 2 R, 3 G, 4 B, 5 A, 6 szarość — w ORM chropowatość leży w G
 ROUGHNESS_GREEN = 3
 # katalog z ORM świata (`Level3D.make_pbr`): tylko tu nazwa ORM i normalnej jest stała, w GLB pary wyznacza materiał

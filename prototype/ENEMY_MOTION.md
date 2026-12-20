@@ -55,6 +55,23 @@ Od 1.7.913 (raport Trzosek-AAA, etap 1). Serwer (`enemy_pack.gd`) prowadzi wilka
 - **Zwrot** (SPEC `turn_time` 0,28 s, `_quad_turn`, `_turn_raise`): głowa wyprzedza barki, barki biodra, a łapy odrywają się i stają w nowym miejscu, przednie przed tylnymi. W zapowiedzi zwrot kończy się przed zamknięciem zębów.
 - **Cofanie** (`_backing`): tyłem wilk idzie stępem z krokiem wstecz, nie galopem.
 
+## Wataha Trzoska: pasy głębi, obieg, warianty, głosy
+
+Od 1.7.914 (raport Trzosek-AAA, etap 2). Symulacja zna tylko x i y, więc kilka wilków w jednym miejscu rysowało się jeden w drugim. Głębię liczy widok:
+
+- **Pasy** (SPEC `lanes`, `lane_step`): numer wilka (z nazwy węzła, więc u każdego gracza ten sam) wybiera pas 0,30 / −0,05 / 0,60 m przed płaszczyzną gry. Na swoją
+  kolej (`at_prey`) wilk schodzi do pasa 0,30, w którym gryzie, a obiegając gracza (`arcing`), idzie 0,5 m za płaszczyznę — gracz rysuje się w osobnej
+  warstwie nad wrogami, więc przed nim wilk przejść nie może. Przy stemplu obieg jest płytszy.
+- **Skręt**: głębia zmienia się tylko z drogą, nigdy w miejscu. Ciało skręca najwyżej o 22° (`LANE_SLOPE`), skręt i głębia są liczone wzorem od przebytej drogi,
+  więc tor jest ten sam przy każdej liczbie klatek, a łapy w podporze prawie się nie ślizgają. Przestawiony wilk (ponad 2 m naraz) staje od razu na swoim pasie.
+- **Grunt** (`view3d.gd` `_lane_ground`): na pomoście i kracie wszystkie pasy schodzą do 0,20 m, na peronie przy torowisku do −0,12 m — inaczej łapy wisiałyby
+  w powietrzu. Widok sprawdza kafle pod wilkiem, 24 px przed nim i 10 px za nim, więc zwężenie zaczyna się przed pomostem.
+- **Krew** z trafienia wychodzi przed wilka także na przednim pasie (`_lane_lift`).
+- **Warianty** (SPEC `variants`, `_vary`): z tego samego numeru skala 0,94–1,06, odcień (jasność 0,90–1,08, ±6% między czerwienią a brązem), faza początkowa kroku i jeden z trzech układów
+  blizn. Blizny to maska `trzosek_scars.png` (512 px; R, G, B — trzy układy) z generatora `tools/enemy_scars.py`, nakładana w shaderze; model i jego tekstury bez zmian. Model bez numeru
+  (bestiariusz, testy) jest wzorcowy.
+- **Głosy** (`CRIES`, `_cry_step`): poszczekiwanie otwiera pysk dwa razy, skowyt zadziera łeb. Zdarzenie niesie `cry_seq`, więc pysk rusza się u każdego gracza.
+
 ## Chód Wołka
 
 Wołek chodzi pozą z kodu (SPEC `gait: heavy`, `enemy3d.gd::_heavy_gait`), nie klipem: klip `zombie` dawał przy jego krótkich nogach drobny krok na palcach z głową pod barkami. Każda stopa przez `GAIT_STANCE` (0,62) cyklu stoi w podporze i przesuwa się liniowo do tyłu z prędkością ciała — długość kroku to prędkość z `DEFS` × cykl (0,62 s) × podpora, więc stopa nie ślizga się w żadnym tempie — potem przenoszenie z uniesieniem. Ciało jest najniżej przy postawieniu stopy (krótkie osiadanie ciężaru) i najwyżej nad podporą, ciężar i barki przechylają się nad stopę podporową (kanał `roll`, głowa trzyma poziom), miednica i klatka skręcają się przeciwnie. Długie ręce zwisają nisko przy ciele i wymachują przeciwnie do nogi tej samej strony; dłoń z przodu unosi się. `test_enemy_motion.gd::heavy_gait` sprawdza brak poślizgu podpory przy 30/60/120 kl./s i tempie 0,5/1/1,5, udział podpory, wymach i kołysanie.

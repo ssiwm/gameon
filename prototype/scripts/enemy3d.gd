@@ -237,7 +237,8 @@ const SPEC := {
 	# Światło zapowiedzi (raport Trzosek-AAA V2): do 1.7.907 domyślne, ustawione pod Wołka — 2,6 m zasięgu przy wilku długości 1,72 m, więc podłoga
 	# była jaśniejsza niż w snopie latarki, a kłów nie było widać. Teraz krótkie, tuż przed pyskiem od strony kamery, tylko na wilki i graczy.
 	"trzosek": {"ao_strength": 0.5, "flare": 0.35, "eye_light": {"range": 1.05, "energy": 2.6, "atten": 0.8, "fog": 0.0, "at": [0.30, -0.10, 0.26]}, "fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
-		"jaw": "tripo__Head_3", "turn_time": 0.28,
+		"jaw": "tripo__Head_3", "turn_time": 0.28, "variants": {"scars": "res://art/enemy3d/trzosek_scars.png"},
+		"lanes": {"z": [0.3, -0.05, 0.6], "bite": 0.3, "circle": -0.5, "post": -0.1, "deck": 0.2, "trench": -0.12},
 		"eyes": true, "eye_bone": "tripo__Head_2", "eye_off": [0.225, 0.0, 0.088, 0.016], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
 	# (`DEFORM`), tak jak wypiek `concept/static_tripo_bake.py` — poza z numeru klatki sprite'a 2D (animacja idzie w tempie gry).
@@ -294,6 +295,7 @@ uniform vec4 gore = vec4(0.0);         // xyz: koniec pyska w świecie, w: promi
 //PHASEFN
 //VEILFN
 //WETFN
+//VARYFN
 //VERTEX
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -310,6 +312,7 @@ void fragment() {
 		BINORMAL = -BINORMAL;
 	}
 	vec3 c = texture(albedo_tex, UV).rgb;
+	//VARYFRAG
 	vec3 h = rgb2hsv(c);
 	float eye = smoothstep(0.05, 0.075, h.x) * (1.0 - smoothstep(0.17, 0.2, h.x)) * smoothstep(0.55, 0.68, h.y) * smoothstep(0.5, 0.65, h.z);
 	ALBEDO = c * clamp(mod.rgb, 0.0, 1.0);
@@ -353,6 +356,7 @@ void fragment() {
 		ROUGHNESS = 0.85;
 		METALLIC = metallic_factor;
 	}
+	//VARYROUGH
 	ROUGHNESS = mix(ROUGHNESS, 0.28 + 0.30 * ROUGHNESS, raw);
 	ROUGHNESS = mix(ROUGHNESS, 0.92, char_amt);
 	ROUGHNESS = mix(ROUGHNESS, 0.18, gore_k);
@@ -404,6 +408,24 @@ void light() {
 	//WETLIGHT
 	//VEILLIGHT
 }
+"""
+
+## Odmiany jednego modelu (SPEC `variants`, raport Trzosek-AAA V1): odcień skóry i układ blizn. Maska (`tools/enemy_scars.py`): 0,5 — martwy, ciemny
+## mięsień, 1 — jasna, gładka blizna w kolorze ścięgien; rysunek skóry pod spodem zostaje.
+const VARY_FN := """
+uniform vec3 tint = vec3(1.0);
+uniform sampler2D scar_tex : hint_default_black, filter_linear_mipmap, repeat_enable;
+uniform vec3 scar_pick = vec3(0.0);    // który układ blizn (kanał maski)
+"""
+const VARY_FRAG := """
+	float scar = clamp(dot(texture(scar_tex, UV).rgb, scar_pick), 0.0, 1.0);
+	float scar_dead = smoothstep(0.08, 0.42, scar) * (1.0 - smoothstep(0.55, 0.85, scar));
+	float scar_pale = smoothstep(0.52, 0.90, scar);
+	c *= tint * mix(vec3(1.0), vec3(0.30, 0.24, 0.26), scar_dead);
+	c = mix(c, vec3(0.40, 0.19, 0.135) * (0.40 + 3.2 * dot(c, vec3(0.333))), scar_pale);
+"""
+const VARY_ROUGH := """
+	ROUGHNESS = clamp(ROUGHNESS + 0.10 * scar_dead - 0.22 * scar_pale, 0.1, 1.0);
 """
 
 ## Szum przyklejony do skóry (STALKER_PLAN.md ST2.1): próg 0..1 z UV, ten sam w kolorze, głębi i cieniu, więc nie płynie po ciele w ruchu.
@@ -1204,6 +1226,8 @@ func motion_context(info: Dictionary) -> void:
 			_veil = 0.0                            # śpi poza światem: pobudka wyłania go od zera, nie z odsłonięcia sprzed snu (`ghost_fade`)
 			_veil_sh = 0.0
 	_drag_to = float(info.get("drag_to", 0.0))
+	if _spec.has("variants"):
+		_cry_info(info)
 	_rest_ok = bool(info.get("rest", false))
 	_feed_on = bool(info.get("feed", false))
 	_fed = bool(info.get("fed", false))
@@ -2717,6 +2741,10 @@ func setup(k: String, veiled := false) -> bool:
 		# Jedna skala dla wszystkich strojów (ten sam człowiek MPFB), więc kombinezon z uciętym ciałem nie urośnie. `fit` zostaje nominalną
 		# wysokością (prześwit `_fit_px`, clip_audit).
 		_scale = float(_spec["scale"])
+	if _spec.has("variants") and pack_no >= 0:
+		_vary = lerpf(VARY_SCALE.x, VARY_SCALE.y, _vary_pick(1))
+		_scale *= _vary
+		_phase = TAU * _vary_pick(2)
 	_pivot.scale = Vector3.ONE * _scale
 	var yaw := deg_to_rad(float(_spec.get("yaw", 0.0)))
 	_pivot.rotation.y = yaw
@@ -2871,6 +2899,8 @@ func _prepare_materials(veiled: bool) -> void:
 		code = code.replace("//SKINFN", SKIN_NOISE)
 	if _spec.has("wet"):
 		code = code.replace("//WETFN", WET_FN).replace("//WETFRAG", WET_FRAG).replace("//WETLIGHT", WET_LIGHT)
+	if _spec.has("variants"):
+		code = code.replace("//VARYFN", VARY_FN).replace("//VARYFRAG", VARY_FRAG).replace("//VARYROUGH", VARY_ROUGH)
 	var shaders: Dictionary = {}
 	for i in _mesh.mesh.get_surface_count():
 		var src := _mesh.mesh.surface_get_material(i)
@@ -2900,6 +2930,8 @@ func _prepare_materials(veiled: bool) -> void:
 			sm.set_shader_parameter("wet_rough", float(w[1]))
 			sm.set_shader_parameter("wet_bump", float(w[2]))
 			sm.set_shader_parameter("wet_blur", float(w[3]))
+		if _spec.has("variants"):
+			_vary_material(sm)
 		if bool((_spec.get("wounds", {}) as Dictionary).get("goo", false)):
 			# Stalker (ST1.1, D1 a): zamiast krwi czarna, gęsta maź — siniak tylko przyciemnia skórę, rdzeń i strużka prawie czarne
 			sm.set_shader_parameter("wound_bruise", GOO_BRUISE)
@@ -3092,7 +3124,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				_face_chest = _face
 		_cam_c = sin(PI * 0.5 * _face)
 		scale.x = 1.0
-		rotation.y = -PI * 0.5 + PI * 0.5 * _cam_c
+		rotation.y = -PI * 0.5 + PI * 0.5 * _cam_c - atan(_lane_b)
 		_turn_update(delta, anim, turned, turn_from, horizontal_speed, flip)
 	else:
 		scale.x = -1.0 if flip else 1.0
@@ -3211,6 +3243,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			elif speed_px < QUAD_GAIT_PX[0]:
 				_gallop_on = false
 			cycle_px = lerpf(QUAD_WALK_STRIDE, cycle_px, _gallop_w)      # stęp ma krótszy krok niż galop; galop — krok łapy klipu przy każdej prędkości
+			cycle_px *= _vary / sqrt(1.0 + _lane_b * _lane_b)            # większy wilk robi dłuższe kroki, a na skos (`lane_step`) droga jest dłuższa niż w px
 		_cycle_px = cycle_px
 		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead or _backing() else 1.0)     # ciągnie albo cofa się tyłem: krok wstecz
 		if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5:
@@ -5846,6 +5879,7 @@ func _pose_quad(anim: String, delta: float) -> void:
 	if not _dead:
 		_quad_turn()
 		_head_shake()
+		_cry_step(delta)
 	_jaw_step(delta, anim, running)
 	var yaw := deg_to_rad(float(_spec.get("yaw", 0.0)))
 	_tilt.basis = Basis.IDENTITY
@@ -5880,6 +5914,106 @@ func _pose_quad(anim: String, delta: float) -> void:
 		_foot_locks.clear()
 		_q_anchor.clear()
 	_gore_update()
+
+## Wataha w obrazie (raport Trzosek-AAA V1, L3, S4). `pack_no` — numer z nazwy węzła (view3d), ten sam u każdego gracza i po restarcie; −1 (narzędzia,
+## testy) — model wzorcowy bez pasa. Z ziarna egzemplarza: faza kroku, skala i odcień; z numeru: pas i układ blizn, więc sąsiedzi ze znaczników
+## mapy zawsze się różnią. Strefa trafień jest u wszystkich ta sama.
+const VARY_SCALE := Vector2(0.94, 1.06)
+const VARY_LIGHT := Vector2(0.90, 1.08)      ## × jasność skóry…
+const VARY_WARM := 0.06                       ## …± przesunięcie między czerwienią a brązem
+var pack_no := -1
+var _vary := 1.0
+
+static func pack_number(node_name: String) -> int:
+	var i := node_name.length()
+	while i > 0 and node_name.unicode_at(i - 1) >= 48 and node_name.unicode_at(i - 1) <= 57:
+		i -= 1
+	return int(node_name.substr(i)) if i < node_name.length() else hash(node_name) & 0xffff
+
+func _vary_pick(salt: int) -> float:
+	return float(hash([life_seed, salt, "vary"]) & 0xffff) / 65535.0
+
+func _vary_material(sm: ShaderMaterial) -> void:
+	sm.set_shader_parameter("scar_tex", load(String((_spec["variants"] as Dictionary)["scars"])))
+	if pack_no < 0:
+		return
+	var warm := VARY_WARM * (2.0 * _vary_pick(3) - 1.0)
+	sm.set_shader_parameter("tint", Vector3(1.0 + warm, 1.0 - warm, 1.0 - warm) * lerpf(VARY_LIGHT.x, VARY_LIGHT.y, _vary_pick(4)))
+	var pick := Vector3.ZERO
+	pick[pack_no % 3] = 1.0
+	sm.set_shader_parameter("scar_pick", pick)
+
+## Pasy w głębi sceny (SPEC `lanes`, m od płaszczyzny gry): `z` — trzy pasy watahy, `bite` — pas ofiary, do którego schodzi wchodzący na swoją kolej
+## i gryzący, `circle` — obieg za plecami gracza (`post`: przy stemplu, przed nim), `deck` — na pomoście, skrzyni i krawędzi, gdzie grunt jest wąski,
+## `trench` — na peronie przy torowisku. Do 1.7.913 wszystkie wilki biegły jednym torem, jeden w drugim. Głębia i skręt ciała idą z przebytej drogi,
+## nie z zegara: wilk skręca jak w biegu, a stojący nie sunie bokiem. Tylko obraz — symulacja jest płaska.
+const LANE_SLOPE := 0.40                      ## m w głąb na metr biegu: skręt najwyżej 22°
+const LANE_AIM := 1.0                         ## m drogi: z takiej odległości celuje w pas…
+const LANE_TURN := 0.35                       ## …a tyle zajmuje mu skręt ciała (krótszy ślizgał łapy w podporze)
+const LANE_JUMP := 2.0                        ## m naraz: to przestawienie, nie bieg
+enum Ground { SOLID, NARROW, TRENCH }
+var _lane_z := NAN
+var _lane_x := 0.0
+var _lane_b := 0.0                            ## nachylenie osi ciała: m w głąb na metr w prawo
+
+## Krok pasa: `x` — miejsce w m, `ground` — grunt pod wilkiem i tuż przed nim, `post` — stempel obok. Zwraca głębię modelu.
+func lane_step(info: Dictionary, x: float, ground: int, post: bool) -> float:
+	if _dead and not is_nan(_lane_z):
+		return _lane_z                         # ciało zostaje tam, gdzie padło
+	var l: Dictionary = _spec["lanes"]
+	var want := float(l["bite"])
+	var arc := bool(info.get("arcing", false))
+	if arc:
+		want = float(l["post" if post else "circle"])
+	elif pack_no >= 0 and not (bool(info.get("at_prey", false)) or bool(info.get("feed", false))):
+		want = float((l["z"] as Array)[pack_no % 3])
+	if ground == Ground.NARROW:
+		want = -float(l["deck"]) if arc else float(l["deck"])
+	elif ground == Ground.TRENCH:
+		want = minf(want, float(l["trench"]))
+	var dx := x - _lane_x
+	_lane_x = x
+	if is_nan(_lane_z) or absf(dx) > LANE_JUMP:
+		_lane_z = want
+		_lane_b = 0.0
+	elif dx != 0.0:
+		var b := signf(dx) * clampf((want - _lane_z) / LANE_AIM, -LANE_SLOPE, LANE_SLOPE)
+		var k := 1.0 - exp(-absf(dx) / LANE_TURN)
+		var z := _lane_z + b * dx + (_lane_b - b) * signf(dx) * LANE_TURN * k      # całka po drodze: tor ten sam przy każdej liczbie klatek
+		_lane_b = lerpf(_lane_b, b, k)
+		_lane_z = want if (want - _lane_z) * (want - z) < 0.0 else z
+	return _lane_z
+
+## Poszczekiwanie („yap”: dwa krótkie, drugie wyżej) i skowyt („yelp”: długi, potem cichszy) — pysk i łeb w rytmie nagrania (`tools/bake_sfx.py`
+## `_trzosek_pack`). Licznik z kontraktu widoku; pierwszą wartość model przyjmuje bez reakcji.
+const CRIES := {"yap": [[0.0, 0.11, 1.0], [0.165, 0.32, 0.85]], "yelp": [[0.0, 0.24, 1.0], [0.27, 0.42, 0.6]]}     ## [od, do (s), siła]
+const CRY_HEAD := {"yap": 11.0, "yelp": 26.0}       ## ° łba w górę
+var _cry_seen := -1
+var _cry := ""
+var _cry_t := 9.0
+var _cry_open := 0.0
+func _cry_info(info: Dictionary) -> void:
+	var n := int(info.get("cry_seq", 0))
+	if _cry_seen >= 0 and n > _cry_seen and CRIES.has(String(info.get("cry", ""))):
+		_cry = String(info["cry"])
+		_cry_t = 0.0
+	_cry_seen = n
+
+func _cry_step(delta: float) -> void:
+	_cry_open = 0.0
+	if _cry_t > 1.0:
+		return
+	for part in CRIES[_cry]:
+		var u := (_cry_t - float(part[0])) / (float(part[1]) - float(part[0]))
+		if u > 0.0 and u < 1.0:
+			_cry_open = float(part[2]) * smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.6, 1.0, u))
+	_cry_t += delta
+	if _cry_open < 0.01:
+		return
+	for n in ["tripo__Spine_4", "tripo__Head_0"]:
+		var bi := _sk.find_bone(n)
+		if bi >= 0:
+			_rot_world(bi, Vector3.RIGHT, deg_to_rad(float(CRY_HEAD[_cry])) * 0.5 * _cry_open)
 
 ## Kłapnięcie Trzoska (raport Trzosek-AAA L1, A2, A3). Symulacja (enemy_pack.gd): zapowiedź, w ostatniej 0,1 s wypad do ciała gracza, po trafieniu
 ## 0,12 s przytrzymania i sus w tył na 20 px w 0,3 s, po pudle wyhamowanie. Obraz: przyczajenie z rozwarciem szczęk, wyciągnięcie w wypadzie,
@@ -5994,6 +6128,9 @@ func _jaw_step(delta: float, anim: String, running: bool) -> void:
 	elif _clip == "hit":
 		want = -18.0
 		rate = 30.0
+	elif _cry_open > 0.01:
+		want = lerpf(22.0, -20.0, _cry_open)
+		rate = 45.0
 	elif _qeat > 0.01:
 		want = 0.0
 	elif anim == "sleep" or _qs > 0.5:

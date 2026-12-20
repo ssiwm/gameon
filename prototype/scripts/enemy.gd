@@ -193,6 +193,8 @@ var _hanging := false         ## Skoczek / ćma wiszą pod sufitem, dopóki ich 
 var _patrolled := false       ## wracając do domu sprawdził już jedno gorące miejsce
 var _last_attacker := 0               ## player_id ostatniego trafiającego (XP za zabójstwo, profile.gd)
 var wake_cause := ""                  ## przyczyna ostatniego przebudzenia (`wake`), serwer
+var _wake_in := 0.0                   ## s do zapowiedzianej pobudki (`wake_in`), serwer; 0 = brak…
+var _wake_in_why := "pack"            ## …i jej przyczyna
 var _wake_ms := 0                     ## elita: zegar pierwszego przebudzenia w tej próbie (dziennik, `elite`), 0 = jeszcze śpi
 var _elite_dmg := {}                  ## elita: źródło → obrażenia w tej próbie (dziennik, `elite`)
 var _elite_last := ""                  ## elita: źródło ostatnich obrażeń (dziennik, `elite`)
@@ -214,7 +216,7 @@ func _ready() -> void:
 	ai_changed.connect(_on_ai_changed)
 	_def = KINDS.get(kind, KINDS["trzosek"])
 	_beh = Behavior.create(String(_def.get("behavior", "")), self)
-	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
+	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
 		var vo: Array = EnemyDefs.voice(kind, ev)
 		if not vo.is_empty():
 			Audio.warm_family(String(vo[0]), int(vo[1]))
@@ -265,6 +267,7 @@ func wake(cause := "other") -> void:
 	wake_cause = cause
 	if _wake_ms == 0:
 		_wake_ms = Time.get_ticks_msec()
+	_wake_in = 0.0
 	_log_elite("wake", {"noise": roundi(NoiseMgr.level)})
 	_beh.on_wake()
 	if not _has_lead:
@@ -272,10 +275,20 @@ func wake(cause := "other") -> void:
 		if p != null:
 			_lead_at(p.global_position)
 	_begin_alert(true)                   # obudzony hałasem lub światłem: chwila na zorientowanie się, zanim ruszy
-	# cała wataha budzi się razem
+	# cała okolica budzi się razem; Trzoski falą (`sibling_wake_delay`)
 	for e in _near(global_position, SIBLING_WAKE_RADIUS):
 		if is_instance_valid(e) and e != self and e.has_method("wake") and e.global_position.distance_to(global_position) < SIBLING_WAKE_RADIUS 				and _beh.sibling_wake_ok(e) and (e.get("_beh") == null or e._beh.sibling_wake_ok(self)):
-			e.wake("pack")
+			var wait: float = e._beh.sibling_wake_delay(e.global_position.distance_to(global_position)) if e.get("_beh") != null else 0.0
+			if wait > 0.0:
+				e.wake_in(wait)
+			else:
+				e.wake("pack")
+
+## Serwer: śpiący wstanie za `delay` s, obudzony przez sąsiada albo hałas; wcześniejsza pobudka wygrywa.
+func wake_in(delay: float, cause := "pack") -> void:
+	if alive and not active and (_wake_in <= 0.0 or delay < _wake_in):
+		_wake_in = delay
+		_wake_in_why = cause
 
 ## Skąd ta elita się wzięła (dziennik, ELITE_PLACEMENT_PLAN.md E0).
 func elite_source() -> String:
@@ -334,6 +347,7 @@ func reset_enemy() -> void:
 	_max_hp = _scaled_hp()
 	hp = _max_hp
 	_wake_ms = 0
+	_wake_in = 0.0
 	_elite_dmg = {}
 	_elite_last = ""
 	active = false
@@ -506,7 +520,7 @@ func _phys_tick(delta: float) -> void:
 ## Śpiący wróg daleko od graczy: stoi, nic go nie rusza, więc wystarczy tik co ASLEEP_LOD_EVERY kroków fizyki (z zebraną deltą). Nowy hałas wymusza
 ## pełny tik od razu, bo `_check_wake` zna tylko ostatni hałas. Na z1_m2 większość ze 100 wrogów śpi, a tik każdego to osobne `move_and_slide`.
 func _asleep_far_ok() -> bool:
-	if active or _sp != 0 or _burn > 0.0 or _drop_t > 0.0 or NoiseMgr.noise_serial != _seen_serial or not _beh.asleep_lod():
+	if active or _sp != 0 or _burn > 0.0 or _drop_t > 0.0 or _wake_in > 0.0 or NoiseMgr.noise_serial != _seen_serial or not _beh.asleep_lod():
 		return false
 	if _ai_t < 1.0:
 		return false                                 # świeży stan (nowy wróg, właśnie zasnął) najpierw się ustala
@@ -603,6 +617,10 @@ func _tick_server(delta: float) -> void:
 
 	if not active:
 		_check_wake()
+		if _wake_in > 0.0:
+			_wake_in -= delta
+			if _wake_in <= 0.0:
+				wake(_wake_in_why)
 		_beh.tick_asleep(delta)
 		if _hanging:
 			_beh.tick_hanging()
@@ -641,8 +659,9 @@ func _tick_server(delta: float) -> void:
 			_resolve_attack()
 	elif _panic > 0.0:
 		# ucieczka: płonący Trzosek (HKM-9), załamane morale watahy, strach przed Stalkerem
-		var src_x := _flee_src.x if _flee_src != Vector2.ZERO else (target.global_position.x if target != null else global_position.x - _facing)
-		velocity.x = -signf(src_x - global_position.x) * speed * 0.9
+		if not _beh.flee(delta, speed):
+			var src_x := _flee_src.x if _flee_src != Vector2.ZERO else (target.global_position.x if target != null else global_position.x - _facing)
+			velocity.x = -signf(src_x - global_position.x) * speed * 0.9
 	elif _alert > 0.0 or _beh.holds_still():
 		# „zauważył cię" / zapowiedź szarży na dźwięk: staje i patrzy na źródło, zanim ruszy (czas i odwrót w `_begin_alert` / `maybe_lunge`)
 		velocity.x = move_toward(velocity.x, 0.0, 800.0 * delta)
@@ -1206,18 +1225,19 @@ func _chase(target: Node2D, speed: float, delta: float) -> void:
 	var want := signf(d.x) * speed if absf(d.x) > near else 0.0
 	# rozsuwanie watahy: nie stają w jednym punkcie, tylko w szeregu (można strzelać po kolei)
 	if absf(d.x) > maxf(float(_def["reach"]), near + 1.0):
-		want += _separation(speed)
+		var room: Vector2 = _beh.spacing()
+		want = clampf(want + _separation(speed, room.x), -speed * room.y, speed * room.y)
 	velocity.x = want
 	if is_on_wall() and is_on_floor() and _def["leap"] and signf(get_wall_normal().x) == -signf(d.x):      # ściana między nim a celem, nie za plecami
 		velocity.y = -230.0
 
-func _separation(speed: float) -> float:
+func _separation(speed: float, gap := 9.0) -> float:
 	var push := 0.0
-	for e in _near(global_position, 12.0):
+	for e in _near(global_position, gap + 3.0):
 		if not is_instance_valid(e) or e == self or e.get_script() != get_script() or not e.alive or not e.active:
 			continue
 		var dx: float = global_position.x - e.global_position.x
-		if absf(dx) < 9.0 and absf(global_position.y - e.global_position.y) < 12.0:
+		if absf(dx) < gap and absf(global_position.y - e.global_position.y) < 12.0:
 			push += (signf(dx) if dx != 0.0 else (1.0 if get_instance_id() > e.get_instance_id() else -1.0))
 			if absf(push) >= 1.0:
 				break                                  # wynik jest przycięty do ±1 — dalsi sąsiedzi nic nie zmienią
@@ -1412,7 +1432,11 @@ func _check_wake() -> void:
 			var heard := _sound_distance(NoiseMgr.last_noise_pos, reach) if reach > 0.0 else INF
 			if reach > 0.0 and heard < reach:
 				_lead_at(_heard_pos(NoiseMgr.last_noise_pos, heard, reach, NoiseMgr.last_noise_amount))     # idzie w okolice źródła hałasu (z błędem), nie wprost do gracza
-				wake("noise")
+				var wait_mate: float = _beh.noise_wake_delay(NoiseMgr.last_noise_pos)
+				if wait_mate > 0.0:
+					wake_in(wait_mate, "noise")
+				else:
+					wake("noise")
 				return
 			_maybe_heed(NoiseMgr.last_noise_pos, NoiseMgr.last_noise_amount, heard if reach > 0.0 else -1.0)
 	for p in get_tree().get_nodes_in_group("players"):

@@ -1854,6 +1854,8 @@ const ENEMY_Z := 0.3                      ## m: modele wrogów przed płaszczyzn
 const CLASH_NEAR_PX := 14.0               ## px do ciała gracza, od których twardy wróg schodzi do płaszczyzny gry (0 przy styku)…
 const CLASH_DEEP_PX := 6.0                ## …i px zachodzenia, przy których jest już w głębi
 const CLASH_BACK_Z := -0.45               ## m: pół szerokości Łupacza i gracza
+const LANE_PROBE := [0.0, 24.0, -10.0]     ## px od środka wilka wzdłuż biegu: gdzie pod łapami sprawdza, czy grunt jest szeroki (`_lane_ground`)
+const LANE_POST_PX := 20.0                 ## px od osi stempla: tu obiegający mija go przodem
 
 ## m spadania zwłok spod stóp `at` (px świata 2D) do gruntu, którego trzyma się wróg `src` (CORPSE_DROP_MAX_PX bez gruntu; 0 — stoi).
 ## Promienie spod środka i obu krańców kształtu ruchu (`CollisionShape2D`, 1 px od boków): najbliższy grunt pod ciałem podpiera zwłoki,
@@ -1880,6 +1882,37 @@ static func corpse_drop(src: Node2D, at: Vector2) -> float:
 		if half == 0.0:
 			break
 	return px * Level3D.PX if px > CORPSE_DROP_MIN_PX else 0.0
+
+var _front_lane: Array[Vector3] = []       ## wilki na pasie bliżej kamery niż ENEMY_Z: [px x, px y stóp, m przed ENEMY_Z] (krew z trafień, `_lane_lift`)
+
+## Grunt pod wilkiem biegnącym w stronę `run` (enemy3d.gd `Ground`): lita bryła na całą głębokość, wąsko (pomost, skrzynia, krawędź) albo peron
+## przy torowisku, którego przednia część jest obniżona.
+func _lane_ground(feet: Vector2, run: float) -> int:
+	if _level == null or not _level.has_method("cell_shape"):
+		return Enemy3D.Ground.SOLID
+	var r := int(floorf((feet.y + 3.0) / 16.0))
+	var out: int = Enemy3D.Ground.SOLID
+	for at in LANE_PROBE:
+		var c := int(floorf((feet.x + float(at) * run) / 16.0))
+		if Level3D.in_trench(c, r):
+			return Enemy3D.Ground.TRENCH
+		if float(_level.call("cell_shape", c, r)) < 1.0:
+			out = Enemy3D.Ground.NARROW
+	return out
+
+func _post_near(feet: Vector2) -> bool:
+	for n in get_tree().get_nodes_in_group("supports"):
+		var at: Vector2 = (n as Node2D).global_position
+		if absf(at.x - feet.x) < LANE_POST_PX and absf(at.y - feet.y) < 24.0:
+			return true
+	return false
+
+## m, o które wybuch cząsteczek w `pos` (px) wychodzi ku kamerze: krew z wilka na przednim pasie nie może zostać w jego ciele.
+func _lane_lift(pos: Vector2) -> float:
+	for w in _front_lane:
+		if absf(w.x - pos.x) < 14.0 and pos.y < w.y + 4.0 and pos.y > w.y - 18.0:
+			return w.z
+	return 0.0
 
 static func clash_z(gap: float) -> float:
 	if gap >= CLASH_NEAR_PX:
@@ -1917,6 +1950,7 @@ func _sync_enemies(delta: float) -> void:
 			budget -= 1
 			var e := Enemy3D.new()
 			e.life_seed = hash(String(n.name)) & 0x7fffffff          # oddech i tiki w spoczynku (IDLE_PLAN.md A1): ziarno z nazwy wroga, nie wspólna faza
+			e.pack_no = Enemy3D.pack_number(String(n.name))              # wataha: pas w głębi i układ blizn (enemy3d.gd `lane_step`)
 			var outfit := String((n.call("view_info") as Dictionary).get("outfit_model", "")) if n.has_method("view_info") else ""
 			if Corpse3D.OUTFITS.has(outfit):
 				e.model_path = String(Corpse3D.OUTFITS[outfit])     # Mimik-zwłoki wstaje w stroju ciała, które udawał (MIMIC_PLAN.md M7)
@@ -1946,6 +1980,7 @@ func _sync_enemies(delta: float) -> void:
 	var planes := _cam_a.get_frustum()
 	var frame_no := Engine.get_process_frames()
 	var enemy_i := 0
+	_front_lane.clear()
 	for id in _enemies.keys():
 		enemy_i += 1
 		var pair: Array = _enemies[id]
@@ -2065,7 +2100,13 @@ func _sync_enemies(delta: float) -> void:
 			e.set("climb_sink", float(st["wade"]))
 		# kontakt z graczem (`clash_gap`, enemy_mole.gd): modele wrogów stoją 0,3 m przed płaszczyzną gry i z bliska łapa mijała nogę gracza.
 		# Twardy wróg wchodzi w jego płaszczyznę, a gdy gracz przeciska się obok — ustępuje w głąb (gracz rysuje się zawsze przed wrogami)
-		st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
+		if (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("lanes"):
+			var run := signf(pos.x - e.position.x)
+			st["cz"] = e.call("lane_step", info, pos.x, _lane_ground(src.global_position, run), bool(info.get("arcing", false)) and _post_near(src.global_position))
+			if alive and on_screen and float(st["cz"]) > ENEMY_Z:
+				_front_lane.append(Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z))
+		else:
+			st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
 		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
 		# Serwer po trafieniu natychmiast odsuwa Stalkera. Model najpierw pokazuje kontakt,
 		# potem płynnie odtwarza cofnięcie; klienci już interpolują pozycję symulacji.
@@ -2849,7 +2890,7 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 		p.mesh = q
 	else:
 		p.mesh = _burst_mesh(kind if solid else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
-	p.position = Level3D.px_to_m(pos) + Vector3(0.0, 0.0, 0.2)
+	p.position = Level3D.px_to_m(pos) + Vector3(0.0, 0.0, 0.2 + _lane_lift(pos))
 	p.visible = true
 	stat_burst_seq += 1
 	p.set_meta("seq", stat_burst_seq)
