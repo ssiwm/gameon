@@ -18,6 +18,7 @@ extends Node
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
+const LogStep3D := preload("res://scripts/logstep3d.gd")
 const Weather := preload("res://scripts/weather.gd")
 const GfxReady := preload("res://scripts/gfx_ready.gd")
 const LIGHTS := ["Moon", "MoonRim", "StormFlash"]
@@ -274,6 +275,7 @@ func _logs_of(v: Node, prefix: String) -> int:
 ## siatki — środek (bez dużych: dno lasu, mgła).
 func _hanging(shared: Node3D, skip: Array) -> PackedStringArray:
 	var win := Level3D.patch_window(level.rows_before(), level.rows_after(level.collapse_rects))
+	LogStep3D.widen(win, Level3D.sky_edges(level.rows_before()), Level3D.sky_edges(level.rows_after(level.collapse_rects)))
 	var fwin: Dictionary = Front3D.patch_cols
 	var hit := func(p: Vector3, ground: bool) -> bool:
 		var c := floori(p.x / Level3D.T)

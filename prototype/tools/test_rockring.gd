@@ -18,8 +18,10 @@ extends SceneTree
 ## (8) peron przy torze drezyny (1.2): pas podłogi także na kaflach koryta, skruszona krawędź na jego brzegu, a tam, gdzie stają postacie,
 ##     stopa nie wisi wyżej niż 4 cm nad betonem.
 ## (9) ściany po zawale (`Rockring3D.fall_segments`, od 1.7.924): dokładnie te krawędzie, które zawał zamyka bryłą (1.1: bok (231, 29–33),
-##     1.2: bok (66, 36–38) i strop komory (67–70, 41)), z końcami jak przy reszcie pasów; przycięte są tylko kafle, które przed zawałem były
-##     otwarte; przekrój bez dziur i nic w otworze w wierszach po zawale, wszystko pod jednym węzłem `RockFall`; przy tych samych wierszach nic.
+##     1.2: bok (66, 36–38) i strop (66–71, 41)) i krawędzie przy zawale, które przed nim nie miały pasa (strop (66, 41) i (71, 41)), z końcami
+##     jak przy reszcie pasów; przy zawale żadna krawędź z materiałem nie zostaje bez pasa poza `WANT_BARE`; przycięte są tylko kafle, które
+##     nie były już pod pasem; przekrój bez dziur i nic w otworze w wierszach po zawale, wszystko pod jednym węzłem `RockFall`; przy tych
+##     samych wierszach nic.
 ## godot --headless --path prototype -s tools/test_rockring.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -35,7 +37,10 @@ var _frames := 0
 var _fail := 0
 ## (9) [strona, pierwsza krawędź, ostatnia, koniec 0, koniec 1] ścian po zawale
 const WANT_FALL := {"z1_m1": [[2, Vector2i(231, 29), Vector2i(231, 33), 4, 4]],
-	"z1_m2": [[0, Vector2i(67, 41), Vector2i(70, 41), 0, 0], [2, Vector2i(66, 36), Vector2i(66, 38), 4, 4]], "z1_m3": []}
+	"z1_m2": [[0, Vector2i(66, 41), Vector2i(71, 41), 0, 0], [2, Vector2i(66, 36), Vector2i(66, 38), 4, 4]], "z1_m3": []}
+## Krawędzie przy zawale bez pasa w żadnej wersji, choć mają materiał: 1.2 — podłoga (66, 38) jest jednym kaflem między pasem sprzed zawału
+## a nową ścianą (pas na jednym kaflu miałby same dociągnięte końce).
+const WANT_BARE := {"z1_m2": [Vector3i(66, 38, 3)]}
 var _crates := {}                          ## skrzynie bieżącej mapy (`Rockskin3D._crates` przegląda całą mapę)
 
 func _check(ok: bool, msg: String) -> void:
@@ -230,8 +235,9 @@ func _check_fall(id: String, consts: Dictionary) -> void:
 	if not fall.is_empty():
 		var fb := {}
 		Rockring3D.cut(after, fall, fb)
+		var bb := Rockring3D.boxes(rows, front)
 		for k: Vector2i in fb:
-			_check(Rockring3D._open(rows, before_crates, k.x, k.y), "%s: po zawale przycięty kafel %s, który był bryłą (ma już pas)" % [id, k])
+			_check(Rockring3D._open(rows, before_crates, k.x, k.y) or not bb.has(k), "%s: po zawale przycięty kafel %s, który był już pod pasem" % [id, k])
 		var root := Node3D.new()
 		Rockring3D.build_fall(root, fall)
 		_check(root.get_child_count() == 1 and root.get_child(0).name == "RockFall" and root.get_child(0).get_child_count() > 0,
@@ -240,6 +246,28 @@ func _check_fall(id: String, consts: Dictionary) -> void:
 			_check_path(id + " po zawale", after, fall, fb)
 			_check_section(id + " po zawale", consts, root.get_child(0), fall, fb, after)
 		root.free()
+	# przy zawale każda krawędź z materiałem ma pas sprzed zawału albo po nim (strop (66, 41) i (71, 41) w 1.2 nie dostał żadnego)
+	var have := {}
+	for g: Dictionary in Rockring3D.segments(rows, front) + fall:
+		for e: Vector3i in g["edges"]:
+			have[e] = true
+	var bare: Array = []
+	for a: Dictionary in Rockskin3D.plan(front, rows):
+		var shut := {}
+		for o: Vector2i in a["cells"]:
+			if Rockring3D._open(rows, before_crates, o.x, o.y) and not _open(after, o):
+				shut[o] = true
+		for o: Vector2i in a["cells"]:
+			if shut.is_empty() or Rockskin3D.in_zone(o.x, o.y) or not _open(after, o) or not Rockring3D._near(shut, o):
+				continue
+			for side: int in Rockring3D.Side.values():
+				var e := Vector3i(o.x, o.y, side)
+				var k := Rockring3D.solid_of(e)
+				var m := "" if _open(after, k) else Rockring3D._mat(after, k)
+				if m != "" and (m != "T" or side == Rockring3D.Side.FLOOR) and not have.has(e):
+					bare.append(e)
+	bare.sort()
+	_check(bare == WANT_BARE.get(id.get_slice(" ", 0), []), "%s: przy zawale krawędzie bez pasa %s" % [id, bare])
 	_crates = before_crates
 	Level3D.set_strata(rows)                                   # `fall_segments` ustawia warstwy wierszy po zawale
 

@@ -1500,6 +1500,7 @@ func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog :=
 	if not pair.is_empty():
 		pair["rows_after"] = Level3D.sky_edges(pair["rows_after"])
 		pair["cols"] = Level3D.patch_window(rows, pair["rows_after"])
+		LogStep3D.widen(pair["cols"], rows, pair["rows_after"])
 	var verbose := OS.is_stdout_verbose()
 	var steps := _build_steps(root, rows, hub, pair)
 	var total := 0.0

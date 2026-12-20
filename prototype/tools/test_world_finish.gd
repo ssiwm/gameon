@@ -20,8 +20,9 @@ extends SceneTree
 ##     bez cienia, na tynku bez dekali zniszczeń, a jasne napisy ciemną farbą; w misjach 1.1–1.3 nic.
 ## (9) stopnie z kłód (`logstep3d.gd`): biegi 1.1 (rampa i dwa wały) i 1.2, po zawale 1.1 bez rampy; kafel stopnia cofnięty za lico, kafel pod
 ##     nim w pełnej skrzynce; kłody nie wyżej niż wierzch stopnia, przy licu i nie przed przekrojem, paliki poza pasem chodu, przody ścianek
-##     na zewnątrz, mokry przebieg; skarpa tylko przy rampie, pod wierzchem w pasie gry; runo i krawędź przekroju nie stoją nad licem, a reszta
-##     zostaje na tych samych miejscach (skarpa najwyżej je podnosi).
+##     na zewnątrz, krążki przodem i tyłem na zewnątrz, mokry przebieg; skarpa tylko przy rampie, pod wierzchem w pasie gry; runo i krawędź
+##     przekroju nie stoją nad licem (korzenie całą szerokością), a reszta zostaje na tych samych miejscach; skarpa podnosi tylko runo z wierzchu
+##     pod sobą, inne piętro w tych kolumnach (1.1: wiersz 23 nad rampą) zostaje.
 ## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -774,11 +775,16 @@ func _check_log_run(m: String, run: Array, logs: MeshInstance3D, slope: MeshInst
 				inward += 1
 		var ca := (lv[0] as Mesh).surface_get_arrays(1)
 		var zc: PackedVector3Array = ca[Mesh.ARRAY_VERTEX]
+		var backs := 0
 		for i in zc.size():
-			if (ca[Mesh.ARRAY_NORMAL][i] as Vector3).z * zc[i].z < 0.0 and zc[i].z < -0.5:
-				continue                                                # tył: normalna w −z
-			if (ca[Mesh.ARRAY_NORMAL][i] as Vector3).z <= 0.0 and zc[i].z > -0.5:
+			var nz := (ca[Mesh.ARRAY_NORMAL][i] as Vector3).z
+			if zc[i].z < -0.5:                                          # tył: normalna w −z
+				backs += 1
+				if nz >= 0.0:
+					inward += 1
+			elif nz <= 0.0:                                             # przód: normalna w +z
 				inward += 1
+		_check(backs > 0, "%s: wariant kłody bez tylnego krążka" % tag)
 		_check(inward == 0, "%s: wariant kłody: %d normalnych do środka" % [tag, inward])
 	for k in 3:
 		var arr := logs.mesh.surface_get_arrays(k)
@@ -856,6 +862,8 @@ func _check_lift(m: String, fl: Array) -> void:
 		var at := "%s: stopień %d,%d" % [m, int(st["c"]), int(st["r"])]
 		_check(LogStep3D.lift(f - s * 0.05, y, -1.5) < 0.0 and LogStep3D.lift(f - s * (LogStep3D.CUT + 0.04), y, 0.0) < 0.0, "%s: runo nad licem" % at)
 		_check(LogStep3D.lift(f - s * 0.05, y + 3.0 * Level3D.T, 0.0) >= 0.0, "%s: lico chowa runo piętro wyżej" % at)
+		for dy: float in [3.0 * Level3D.T, -3.0 * Level3D.T]:          # w głębi, gdzie skarpa podnosi: inne piętro w tych kolumnach bez zmian
+			_check(LogStep3D.lift(f - s * 0.6, y + dy, -1.6) == 0.0, "%s: skarpa podnosi runo piętro %s" % [at, "wyżej" if dy > 0.0 else "niżej"])
 		_check(LogStep3D.lift(f - s * 0.25, y, 1.1, Level3D.GROUND_EDGE_SKIP) < 0.0 and LogStep3D.lift(f - s * 0.4, y, 1.1, Level3D.GROUND_EDGE_SKIP) >= 0.0,
 				"%s: krawędź przekroju przy licu" % at)
 		_check(LogStep3D.lift(f - s * 0.6, y, 0.0) == 0.0, "%s: runo w pasie gry podniesione" % at)
@@ -875,7 +883,7 @@ func _check_grass(m: String, rows: Array) -> void:
 		for mmi in root.get_children():
 			if mmi is MultiMeshInstance3D:
 				for x: Transform3D in Level3D.multimesh_xforms((mmi as MultiMeshInstance3D).multimesh):
-					pts.append([String(mmi.name), x.origin])
+					pts.append([String(mmi.name), x.origin, x.basis])
 		got[with_lift] = pts
 		root.free()
 	Level3D.ground_lift = lift
@@ -885,19 +893,39 @@ func _check_grass(m: String, rows: Array) -> void:
 		base["%s|%.4f|%.4f" % [e[0], p.x, p.z]] = p.y
 	var moved := 0
 	var lifted := 0
+	var stray := 0
 	var over := 0
 	for e: Array in got[true]:
 		var p: Vector3 = e[1]
 		var k := "%s|%.4f|%.4f" % [e[0], p.x, p.z]
+		var roots := String(e[0]).contains("roots")
 		if not base.has(k) or float(base[k]) > p.y + 0.0005:
 			moved += 1
 		elif p.y > float(base[k]) + 0.0005:
 			lifted += 1
+			if not _on_slope(p.x, float(base[k])):
+				stray += 1
 		for run: Array in LogStep3D.flights_now:
 			for st: Dictionary in run:
 				var d := (p.x - LogStep3D.face(st)) * -float(int(st["s"]))
-				if d > 0.0 and d < LogStep3D.CUT and absf(p.y - LogStep3D.top_of(st)) < 0.08 and p.z > -2.0 and not String(e[0]).contains("roots"):
+				if roots:                                               # korzenie: cała szerokość czworokąta z dala od krążków kłód
+					var hw := (e[2] as Basis).x.length() * 0.5
+					if d + hw > -0.02 and d - hw < LogStep3D.AXIS + LogStep3D.R + 0.01 and absf(p.y - LogStep3D.top_of(st)) < 0.2:
+						over += 1
+				elif d > 0.0 and d < LogStep3D.CUT and absf(p.y - LogStep3D.top_of(st)) < 0.08 and p.z > -2.0:
 					over += 1
 	var gone: int = (got[false] as Array).size() - (got[true] as Array).size()
-	_check(moved == 0 and over == 0 and gone > 0, "%s: runo przy stopniach: przesunięte %d, nad licem %d, pominięte %d, podniesione %d" % [m, moved, over, gone, lifted])
+	_check(moved == 0 and over == 0 and stray == 0 and gone > 0, "%s: runo przy stopniach: przesunięte %d, nad licem %d, podniesione poza skarpą %d, pominięte %d, podniesione %d" % [m, moved, over, stray, gone, lifted])
 	print("%s: runo przy stopniach z kłód: pominięte %d z %d, podniesione na skarpie %d" % [m, gone, (got[false] as Array).size(), lifted])
+
+## Kępa z wierzchu kafla (przed podniesieniem: `y0`, do 0,45 m niżej przy paprociach) w x stoi na wierzchu pod skarpą któregoś biegu.
+func _on_slope(x: float, y0: float) -> bool:
+	for run: Array in LogStep3D.flights_now:
+		var sl := LogStep3D._slope_of(run)
+		if sl.is_empty():
+			continue
+		var u := -float(sl["s"]) * x
+		var tr := LogStep3D._tread(sl, u)
+		if u > float(sl["ua"]) and u < float(sl["ub"]) and y0 <= tr + 0.001 and y0 >= tr - 0.45:
+			return true
+	return false

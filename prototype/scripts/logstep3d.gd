@@ -16,7 +16,8 @@ const LOGS := 6                            ## kłód na lico stopnia
 const R := T / (2.0 * LOGS)                ## m: promień kłody — sześć kłód zajmuje wysokość kafla
 const AXIS := 0.125                        ## m: oś kłody od lica w głąb stopnia (przy 0,185 m z próby pierwsze 7 cm stopnia wisiało nad kłodą)
 const CUT := 0.14                          ## m: o tyle kafel stopnia stoi za licem — za osią kłód, więc między nimi a ziemią nie ma szpary
-const Z_BACK := -2.36                      ## m: tylny koniec kłód (w ścianie tła albo pod skarpą)
+const Z_BACK := -2.42                      ## m: tylny koniec kłód, za tyłem kafla (−2,4): w ścianie tła, pod skarpą albo pod pagórkiem wałów,
+                                           ## który zaczyna się w −2,4 — przy −2,36 za kłodami zostawała szpara do kafla pod stopniem
 const FRONT := Vector2(0.004, 0.022)       ## m: przód kłody tyle przed przekrojem bryły (`Level3D.DEPTH_FRONT`): krążek cięcia widać w całości
 const STAKES := [0.86, -0.75, -1.95]       ## z palików: poza pasem chodu (|z| < LANE)
 const LANE := 0.45
@@ -127,6 +128,21 @@ static func prepare(rows: Array, boxes: Dictionary) -> void:
 	if not flights_now.is_empty():
 		Level3D.ground_lift = Callable(load("res://scripts/logstep3d.gd"), "lift")
 
+## Okno łatki zawału (`Level3D.patch_window`, kolumna → pierwszy wiersz) poszerzone o kafle stopni, które są tylko w jednej wersji (1.1: górny
+## stopień rampy (254, 23) zależy od kafla (253, 23), który zasypuje zawał). Runo przy stopniu zależy od `lift` wersji, więc takie kafle
+## muszą mieć runo w każdej wersji osobno, nie we wspólnej części.
+static func widen(cols: Dictionary, before: Array, after: Array) -> void:
+	if not on():
+		return
+	var seen := {}
+	for rows: Array in [before, after]:
+		for st: Dictionary in steps(rows):
+			var k := Vector3i(int(st["c"]), int(st["r"]), int(st["s"]))
+			seen[k] = int(seen.get(k, 0)) + 1
+	for k: Vector3i in seen:
+		if int(seen[k]) == 1 and (not cols.has(k.x) or int(cols[k.x]) > k.y):
+			cols[k.x] = k.y
+
 ## Runo (`Level3D.build_undergrowth`, `build_front_edge`): o ile podnieść kępę w (x, y, z) nad wierzch kafla (skarpa), a −1 — pominąć: nad kłodami
 ## i do `margin` od lica w głąb stopnia kafel jest cofnięty. `y` — wierzch kafla kępy: inne piętro mapy w tych samych kolumnach zostaje bez zmian.
 static func lift(x: float, y: float, z: float, margin := 0.0) -> float:
@@ -142,9 +158,10 @@ static func lift(x: float, y: float, z: float, margin := 0.0) -> float:
 		if sl.is_empty():
 			continue
 		var u := -float(int(run[0]["s"])) * x
-		var t: PackedFloat32Array = sl["t"]
-		if u > float(sl["ua"]) and u < float(sl["ub"]) and y > float(sl["g"]) - 0.3 and y < t[t.size() - 1] + 0.3:
-			var tr := _tread(sl, u)
+		if u <= float(sl["ua"]) or u >= float(sl["ub"]):
+			continue
+		var tr := _tread(sl, u)
+		if absf(y - tr) < 0.1:                                       # tylko na wierzchu pod skarpą: piętro nad rampą (1.1, wiersz 23) zostaje
 			return maxf(0.0, _h(sl, u, z, tr) - tr)
 	return 0.0
 
@@ -183,7 +200,8 @@ static func material(key: String) -> Material:
 	if _mats.has(key):
 		return _mats[key]
 	var m := Step3D._mat("log_cut" if key == "cut" else ("bark_uv" if key == "bark" else "bark")).duplicate() as Material
-	m.next_pass = Level3D.wet_pass()
+	if not "--nowet" in OS.get_cmdline_user_args():            # jak `Level3D.make_pbr`: dev --nowet bez mokrego przebiegu
+		m.next_pass = Level3D.wet_pass()
 	_mats[key] = m
 	return m
 
@@ -370,7 +388,8 @@ static func _h(sl: Dictionary, u: float, z: float, tread: float) -> float:
 	return tread + w * (_line(sl, u) - tread + SLOPE_NOISE * n) - SINK * (1.0 - w)
 
 ## Siatka skarpy: na odcinek o jednym wierzchu bryły siatka wysokości (normalne z różnic sąsiadów w tej siatce), między odcinkami pionowa
-## ścianka na skoku wierzchu (za licem, 2 mm przed bokiem cofniętego kafla). Przody ścianek zgodnie z ruchem wskazówek zegara (Godot).
+## ścianka na skoku wierzchu (za licem, 2 mm przed bokiem cofniętego kafla); odcinki kończą się i zaczynają na ściance, bez szpary.
+## Przody ścianek zgodnie z ruchem wskazówek zegara (Godot).
 static func _slope_mesh(sl: Dictionary) -> ArrayMesh:
 	var s: float = sl["s"]
 	var uf: PackedFloat32Array = sl["u"]
@@ -388,10 +407,12 @@ static func _slope_mesh(sl: Dictionary) -> ArrayMesh:
 	var ns := PackedVector3Array()
 	var idx := PackedInt32Array()
 	var w := nzr + 1
+	for k in range(1, cuts.size() - 1):                           # skok wierzchu 2 mm przed bokiem cofniętego kafla: tam ścianka i styk odcinków
+		cuts[k] -= 0.002
 	for j in cuts.size() - 1:
 		var tr: float = sl["g"] if j == 0 else t[j - 1]
 		var u0 := cuts[j]
-		var u1 := cuts[j + 1] - 0.0005
+		var u1 := cuts[j + 1]
 		var nu := maxi(1, ceili((u1 - u0) / GRID))
 		var du := (u1 - u0) / float(nu)
 		var hs := PackedFloat32Array()
@@ -419,8 +440,8 @@ static func _slope_mesh(sl: Dictionary) -> ArrayMesh:
 					idx.append_array(PackedInt32Array([i00, i10, i10 + 1, i00, i10 + 1, i00 + 1]))
 				else:
 					idx.append_array(PackedInt32Array([i00, i10 + 1, i10, i00, i00 + 1, i10 + 1]))
-		if j + 1 < cuts.size() - 1:                                 # pionowa ścianka na skoku wierzchu
-			var un := u1 - 0.0015
+		if j + 1 < cuts.size() - 1:                                 # pionowa ścianka na skoku wierzchu: dół = koniec tego odcinka, góra = początek następnego
+			var un := u1
 			var tr2: float = t[j]
 			var side := Vector3(s, 0.0, 0.0)
 			var wb := vs.size()
