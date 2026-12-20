@@ -556,6 +556,25 @@ def _trzosek_paws() -> None:
             finalize("%s_%d" % (base, i + 1), d.filt(x, "hp", 60.0, order=2), lufs=lufs, fade_out_ms=20)
 
 
+def _trzosek_rake() -> None:
+    """Pazury wilka w deskach (raport Trzosek-AAA L10): wbicie i pociągnięcie w dół — cztery pazury obok siebie, włókna puszczają skokami."""
+    for i in range(5):
+        r = Rng(0xE1C0 + i * 1873)
+        dur = (.30, .26, .34, .24, .36)[i]
+        n = ms(dur * 1000.0 + 130.0)
+        x = np.zeros(n)
+        _put(x, thump(.08, vary(r, 190.0, .12), 110.0, .012, .022), 0.0, .7)
+        for k in range(4):
+            m = ms(dur * 1000.0 * r.uniform(.75, 1.0))
+            hook = .35 + .65 * np.abs(np.sin(np.pi * np.cumsum(d.env_pts(m, [(0, r.uniform(26.0, 38.0)), (m / SR, r.uniform(11.0, 17.0))])) / SR)) ** 2.0
+            fibre = d.filt(d.white(m, r), "bp", vary(r, 1500.0 + 420.0 * k, .12), 1.6) + .5 * d.filt(d.white(m, r), "bp", vary(r, 480.0, .15), 2.0)
+            _put(x, _norm_std(fibre) * hook * d.env_pts(m, [(0, 0), (.006, 1), (m / SR * .6, .65), (m / SR, 0)]), .014 * k, .22)
+            _put(x, tick(r, vary(r, 3200.0, .2), 2.2, 10, .0018), .014 * k, .5)
+        for _ in range(int(r.integers(3, 6))):                   # drzazgi
+            _put(x, tick(r, r.uniform(1800.0, 4600.0), 1.5, 9, .003), r.uniform(.05, dur), r.uniform(.15, .4))
+        finalize("trzosek_rake_%d" % (i + 1), d.filt(x, "hp", 130.0, order=2), lufs=-20.0, fade_out_ms=40)
+
+
 def build_enemies() -> None:
     """Własne głosy gatunków (AUDIO_PLAN.md F5): każdy ma inne źródło i inny gest, żeby dało się je rozróżnić na ślepo.
     Trzosek — niskie, psie warknięcie i skowyt; Wołek — niski ryk byka z parsknięciem; Ślepiec — suche klikanie i świst oddechu;
@@ -587,6 +606,7 @@ def build_enemies() -> None:
     _trzosek_close()
     _trzosek_pack()
     _trzosek_paws()
+    _trzosek_rake()
 
     # --- Wołek: zapowiedź szarży / ciosu (parsknięcie + ryk) i śmierć (długi, opadający jęk + upadek cielska)
     for i in range(2):

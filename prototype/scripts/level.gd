@@ -43,6 +43,7 @@ const LAYER_PLATFORM := 16
 const Lights := preload("res://scripts/lights.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Nav := preload("res://scripts/nav.gd")
+const Pack := preload("res://scripts/enemy_pack.gd")
 const SoundGrid := preload("res://scripts/sound_grid.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const ART_TILES := "res://art/tiles.png"     ## 8×4: rzędy 0/2 wierzch, 1/3 wypełnienie
@@ -646,11 +647,14 @@ func _finale_spawn_rpc(id: String) -> void:
 	if id != map_id:
 		return
 	_finale_on = true
+	var spots: Array = []
 	for i in finale_spawns.size():
 		var f: Array = finale_spawns[i]
 		var n := "Finale%d" % (i + 1)
+		spots.append(Vector2(float(f[1]) * TILE + TILE * 0.5, (float(f[2]) + 1.0) * TILE) if String(f[0]) == "trzosek" else Vector2(INF, INF))
 		if not has_node(n):
 			_add_enemy(n, String(f[0]), Vector2(float(f[1]) * TILE + TILE * 0.5, (float(f[2]) + 1.0) * TILE))
+	_crown("Finale", spots)
 	if NoiseMgr.is_server() and not chase.is_empty():
 		chase_spawned = []
 		_chase_watch(_cave_epoch)
@@ -1108,6 +1112,7 @@ func _spawn_entities() -> void:
 		found[k].sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
 	for i in found["T"].size():
 		_add_enemy("Trzosek%d" % (i + 1), "trzosek", found["T"][i])
+	_crown("Trzosek", found["T"])
 	for i in found["W"].size():
 		_add_enemy("Wolek%d" % (i + 1), "wolek", found["W"][i])
 	for i in found["L"].size():
@@ -1498,6 +1503,13 @@ func feed_pairs(trz: Array) -> Array:
 		var belly := (cc * TILE + TILE * 0.5) - FEED_BELLY * (-1.0 if bool(fl.get("flip", false)) else 1.0)     # głowa ciała w stronę −x · flip
 		out.append([i, best, belly + side * FEED_DX, -side])
 	return out
+
+## Przewodnicy watah (enemy_pack.gd `leaders`): `spots[i]` to miejsce węzła `prefix` + (i + 1). Z samych miejsc, więc tak samo u każdego gracza.
+func _crown(prefix: String, spots: Array) -> void:
+	for i in Pack.leaders(spots):
+		var w := get_node_or_null("%s%d" % [prefix, int(i) + 1])
+		if w != null:
+			w._beh.leader = true
 
 func _add_enemy(n: String, kind: String, p: Vector2) -> void:
 	var e := ENEMY_SCENE.instantiate()

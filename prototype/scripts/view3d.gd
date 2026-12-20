@@ -1951,7 +1951,9 @@ func _sync_enemies(delta: float) -> void:
 			var e := Enemy3D.new()
 			e.life_seed = hash(String(n.name)) & 0x7fffffff          # oddech i tiki w spoczynku (IDLE_PLAN.md A1): ziarno z nazwy wroga, nie wspólna faza
 			e.pack_no = Enemy3D.pack_number(String(n.name))              # wataha: pas w głębi i układ blizn (enemy3d.gd `lane_step`)
-			var outfit := String((n.call("view_info") as Dictionary).get("outfit_model", "")) if n.has_method("view_info") else ""
+			var about: Dictionary = n.call("view_info") if n.has_method("view_info") else {}
+			e.leader = bool(about.get("leader", false))
+			var outfit := String(about.get("outfit_model", ""))
 			if Corpse3D.OUTFITS.has(outfit):
 				e.model_path = String(Corpse3D.OUTFITS[outfit])     # Mimik-zwłoki wstaje w stroju ciała, które udawał (MIMIC_PLAN.md M7)
 			elif outfit.begins_with("res://") and ResourceLoader.exists(outfit):
@@ -2264,6 +2266,8 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 			"paw":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.paw(parent if on_screen else null, at, dir, feet_surface(at))
+			"rake":                                                            # Trzosek przy deskach (wolf_motion.gd)
+				EnemyFx.rake(parent, feet + (ev["at"] as Vector2), bool(ev["big"]), bool(ev["low"]), dir, on_screen)
 			"paws", "scrape", "thud", "land":                                  # Trzosek (wolf_motion.gd): łapy w biegu, poślizg, upadek, lądowanie
 				var paws: Dictionary = (Enemy3D.SPEC[String(e.get("kind"))] as Dictionary)["paws"]
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)

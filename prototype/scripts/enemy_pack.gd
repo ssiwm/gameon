@@ -19,9 +19,14 @@ const SHARE_COOLDOWN := 3.0          ## s: ten sam wróg daje znać najwyżej ra
 ## w 0,33 s) — czyli praktycznie tylko od granatu. Teraz pęka przy przewodniku i koledze w ciągu 3 s albo przy trzech śmierciach w ciągu 4 s
 ## (zwykła walka: zabójstwo co ~1–2 s), a dwie zwykłe śmierci jeszcze jej nie łamią.
 const FEAR_PER_DEATH := 0.4
-const FEAR_ALPHA := 0.75             ## śmierć przewodnika (najstarszy w watasze) łamie morale mocniej
+const FEAR_ALPHA := 0.75             ## śmierć przewodnika (`leader`) łamie morale mocniej
 const FEAR_DECAY := 0.05             ## /s
 const PANIC_TIME := 2.4
+## Przewodnik (raport Trzosek-AAA L8): wataha od LEAD_MIN wilków, stojących najwyżej LEAD_GAP px jeden od drugiego, ma jednego, tego ze środka. Jest
+## większy, ma jasne kolce i dwie blizny (widok: enemy3d.gd `leader`), pierwszy podnosi się na hałas i to on nawołuje; strefa trafień i siła jak u innych.
+## Do 1.7.915 był nim najniższy numer węzła: nikt go nie widział, a jego śmierć i tak łamała morale.
+const LEAD_MIN := 3
+const LEAD_GAP := 140.0
 const STALKER_FEAR_R := 260.0
 ## Zwrot w zapowiedzi (raport Trzosek-AAA L2): wilk śledzi ofiarę do AIM_LOCK s przed kontaktem, potem rzuca się tam, gdzie celował. Do 1.7.907
 ## patrzył tam, dokąd się ostatnio ruszył, a gracz w 0,28 s zapowiedzi przebiega 16–27 px: ok. 65% kłapnięć na graczu w ruchu szło tyłem do niego.
@@ -37,7 +42,12 @@ const CONTACT := 14.0
 const TEETH := 4.0                   ## px przed środkiem wilka: kto w biegu jest bliżej, minął już łeb, a zęby zamykają się za nim
 const LUNGE_MAX := 8.0               ## najdłuższy wypad: cofający się gracz dostaje cios z tej samej prędkości cofania co do 1.7.912
 const LUNGE_AIR := 4.5               ## wypad w puste miejsce, gdy ofiara przeskoczyła albo minęła wilka
-const WALL_GAP := 5.5                ## px od środka wilka do kafla desek w kontakcie: widoczne deski stoją w środku kafla, pysk sięga 12 px
+const WALL_GAP := 5.5                ## px od środka wilka do kafla desek w kontakcie: widoczne deski stoją w środku kafla, łapy i pysk sięgają 12 px
+## Deski (raport Trzosek-AAA L10): wilk opiera się o nie przednimi łapami i drapie na zmianę, a następny przy tych samych deskach węszy i kopie pod
+## nimi. Rola to tylko obraz (wolf_motion.gd): obrażenia i tempo ciosów mają ten sam rytm co dotąd.
+enum Boards { NONE, HIGH, LOW }
+const BOARDS_R := 26.0               ## px od środka wilka do środka desek: z takiej odległości ma rolę
+const BOARDS_FACE := 1.0             ## px od środka kafla do lica desek
 const WALL_CREEP := 10.0             ## px/s: tyle zostaje z biegu na końcu hamowania przed deskami
 const BRAKE := 800.0                 ## px/s²: hamowanie zapowiedzi (enemy.gd `_tick_server`)
 const NEAREST := 12.0                ## nikt nie wchodzi bliżej; gdy to gracz wejdzie w wilka, ten cofa się przodem do niego…
@@ -148,9 +158,32 @@ const DOWN_T := 0.58                 ## wolf_motion.gd ma tę samą liczbę
 const DOWN_DMG := 12.0
 const SLIDE := 400.0                 ## px/s²: leżący sunie po ziemi dwa razy dalej, niż hamuje biegnący
 const VOLLEY_T := 0.1                ## s: śruciny jednego strzału dolatują w kilku krokach
+## Dobieg susami (raport Trzosek-AAA L6): w BOUND_FAR px od ofiary wilk co BOUND_GAP s przysiada na BOUND_COIL s i rzuca się naprzód długim, płaskim
+## susem (BOUND_K × prędkość, do ok. 47 px, 1 m nad ziemią). Przysiad widać i można w niego strzelać; w locie kula rani, ale nie zwalnia. Do 1.7.915
+## biegł równo prosto na lufę, każda kula hamowała go czterokrotnie i cztery wilki padały ok. 100 px przed graczem bez jednej zapowiedzi. Sus kończy
+## się przed miejscem, w którym wilk i tak by stanął, po wolnej podłodze i pod wolnym stropem. Za uciekającym nie skacze: ucieczka działa.
+const BOUND_FAR := 140.0
+const BOUND_GAP := Vector2(0.8, 1.4)
+const BOUND_FIRST := 0.35            ## s: pierwszy sus najpóźniej tyle po wejściu w pasmo
+const BOUND_COIL := 0.15
+const BOUND_UP := 150.0              ## px/s wybicia…
+const BOUND_T := 0.35                ## …i lot, który z niego wynika
+const BOUND_K := 1.6
+const BOUND_MIN := 30.0              ## px: na krótszy szkoda przysiadu
+const BOUND_ROOM := 8.0
+const BOUND_SPREAD := 0.2            ## s między przysiadami dwóch wilków
+const BOUND_SOFT := 0.12             ## s po lądowaniu: nadmiar prędkości gaśnie w łapach, bez poślizgu
+static var _bound_free := 0.0
+## Wilk przytrzymany serią (PIN_T s od trafienia, dalej niż HOVER_MAX) nie blokuje reszty: oddaje kolejkę i miejsce, a pozostali przez ten czas biegną
+## SPUR × szybciej i podchodzą bliżej. Skupienie ognia na jednym kosztuje uwagę.
+const PIN_T := 0.5
+const SPUR := 1.15
 enum Flight { NONE, RUN, HIDE, CORNER, FLAIL }
 enum Dread { PREY, FIRE, STALKER }
 
+var boards := Boards.NONE
+var _boards_seen: Node2D = null
+var leader := false          ## przewodnik; ustala go ten, kto stawia watahę, tak samo u każdego gracza (level.gd, director.gd), i zostaje nim po restarcie
 var share_cd := 0.0          ## s do następnego „dania znać" kolegom o zauważonym graczu (serwer)
 var fear := 0.0              ## morale watahy: śmierć kolegów go podnosi, 1.0 = ucieczka
 var retreat := 0.0           ## s do końca odejścia po ciosie: przytrzymanie, sus w tył i postawa (uderz i uciekaj); po pudle — wyhamowanie
@@ -205,9 +238,25 @@ var downed := false          ## leży (widok; klient dostaje w `net_bits`)
 var _volley := 0.0           ## obrażenia ostatniego strzału…
 var _volley_end := 0.0       ## …do tej chwili (`clock`) doliczane są kolejne śruciny
 var _light := false          ## ostatnie trafienie nie przewraca, choć broń jest z tych ciężkich
+var bounding := false        ## w susie do ofiary
+var _bound_v := 0.0          ## px/s susa
+var _bound_off := INF        ## chwila (`clock`) wybicia; INF — nie przysiada
+var _bound_near := 0.0       ## px od ofiary, do których ma podejść
+var _bound_at := 0.0         ## chwila, od której może przysiąść…
+var _bound_seen := -1.0      ## …i w której ostatnio o tym myślał
+var _bound_land := -1.0      ## chwila lądowania
+var _pin_until := -1.0
+var _spur_until := -1.0
 
 func reset() -> void:
+	boards = Boards.NONE
 	coiled = false
+	bounding = false
+	_bound_off = INF
+	_bound_seen = -1.0
+	_bound_land = -1.0
+	_pin_until = -1.0
+	_spur_until = -1.0
 	_coil = 0.0
 	_held = false
 	_ground_t = 0.0
@@ -256,6 +305,33 @@ func tick_prelude(delta: float) -> void:
 		down_t = maxf(0.0, down_t - delta)            # przewrócony w skoku najpierw spada
 	downed = down_t > 0.0
 
+## Którzy z wilków stojących w `spots` (dowolna kolejność) prowadzą swoje watahy: numery w `spots`.
+static func leaders(spots: Array) -> Array:
+	var order := range(spots.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return spots[a].x < spots[b].x)
+	var left := order.duplicate()
+	var out: Array = []
+	while not left.is_empty():
+		var group := [left.pop_front()]
+		for i in left.duplicate():
+			var last: Vector2 = spots[group[-1]]
+			if absf(spots[i].x - last.x) <= LEAD_GAP and absf(spots[i].y - last.y) <= SHARE_DY:
+				group.append(i)
+				left.erase(i)
+		if group.size() >= LEAD_MIN:
+			out.append(group[group.size() / 2])
+	return out
+
+## Przewodnik watahy obok (w promieniu `r`), także gdy to ten wilk.
+func _leader_near(r: float) -> Node2D:
+	if leader:
+		return e
+	for o in e._near(e.global_position, r):
+		if is_instance_valid(o) and o != e and o.get_script() == e.get_script() and o.kind == e.kind and o.alive and o._beh.leader and absf(o.global_position.y - e.global_position.y) <= SHARE_DY \
+				and absf(o.global_position.x - e.global_position.x) <= r:
+			return o
+	return null
+
 ## Strach przed Stalkerem sprawdzany co 0,3 s.
 func tick_awake(delta: float) -> void:
 	if Engine.get_physics_frames() != _clock_frame:
@@ -268,6 +344,9 @@ func tick_awake(delta: float) -> void:
 		_ground_y = e.global_position.y
 	_coil = _coil + delta if coiled else 0.0
 	_held = _held and coiled
+	if bounding and e.is_on_floor():
+		bounding = false
+		_bound_land = clock
 	coiled = false                                   # ustawia go ponownie droga do miejsca wybicia (`gathers`, `take_off`)
 	if circling and (e._panic > 0.0 or not is_instance_valid(e._target)):
 		_stop_circling()
@@ -275,6 +354,7 @@ func tick_awake(delta: float) -> void:
 		_end_flight()
 	face_off = _faces_target()
 	entering = _holds_turn()
+	boards = _boards_role()
 	_rush = _rush + delta if is_instance_valid(e._target) and _closing(e._target) >= RUSH_V else 0.0
 	if _yap_in > 0.0:
 		_yap_in -= delta
@@ -301,7 +381,7 @@ func _faces_target() -> bool:
 
 ## Zwrot zablokowany: tuż przed kontaktem, w przytrzymaniu i susie (w powietrzu się nie obróci), przez początek wyhamowania po pudle i na ziemi.
 func holds_facing() -> bool:
-	if down_t > 0.0:
+	if down_t > 0.0 or bounding:
 		return true
 	if e.winding:
 		return e._windup <= AIM_LOCK
@@ -318,7 +398,7 @@ func server_facing() -> bool:
 
 ## Stan dla klientów: bit 0 — `face_off`, bit 1 — `arcing`, bit 2 — `entering`, bit 3 — `coiled`, bit 4 — `downed`, bit 5 — `veering`, bity 6–7 — `mass`.
 func net_bits() -> int:
-	return (1 if face_off else 0) | (2 if arcing else 0) | (4 if entering else 0) | (8 if coiled else 0) | (16 if downed else 0) | (32 if veering else 0) | mass << 6
+	return (1 if face_off else 0) | (2 if arcing else 0) | (4 if entering else 0) | (8 if coiled else 0) | (16 if downed else 0) | (32 if veering else 0) | mass << 6 | boards << 8
 
 func apply_net_bits(bits: int) -> void:
 	face_off = bits & 1 != 0
@@ -331,16 +411,47 @@ func apply_pose_bits(bits: int) -> void:
 	coiled = bits & 8 != 0
 	veering = bits & 32 != 0
 	mass = ((bits >> 6) & 3) as Mass
+	boards = ((bits >> 8) & 3) as Boards
 
 func view_extra(d: Dictionary) -> void:
 	d["arcing"] = arcing
-	d["at_prey"] = entering or e.winding or e._ai == e.Ai.RETREAT      # w pasie ofiary: wchodzi, gryzie, odskakuje
+	d["at_prey"] = boards == Boards.NONE and (entering or e.winding or e._ai == e.Ai.RETREAT)      # w pasie ofiary: wchodzi, gryzie, odskakuje
 	d["cry_seq"] = cry_seq
 	d["cry"] = cry
 	d["coil"] = coiled
 	d["down"] = downed
 	d["mass"] = mass
 	d["look"] = _eyes_on()
+	d["leader"] = leader
+	d["boards"] = boards
+	if boards != Boards.NONE:
+		d["wall"] = _boards_px()
+		d["motion_action"] = "rake"
+
+## Kto przy deskach staje na tylnych łapach, a kto kopie pod nimi: pierwszy drapie wysoko, następni na przemian. Gdy wysoki odejdzie, zajmuje jego
+## miejsce ten, kto kopał.
+func _boards_role() -> Boards:
+	if not is_instance_valid(e._claw_wall) or e._claw_wall.is_queued_for_deletion() or e._panic > 0.0 or down_t > 0.0 or retreat > 0.0 or e._stagger > 0.0 and not e.winding:
+		return Boards.NONE
+	if absf((e._claw_wall.call("hit_rect") as Rect2).get_center().x - e.global_position.x) > BOARDS_R:
+		return Boards.NONE
+	if boards == Boards.HIGH:
+		return boards
+	var high := 0
+	var low := 0
+	for o in e._near(e.global_position, BOARDS_R * 2.0):
+		if o != e and is_instance_valid(o) and o.alive and o._beh.get_script() == get_script() and o._claw_wall == e._claw_wall:
+			high += int(o._beh.boards == Boards.HIGH)
+			low += int(o._beh.boards == Boards.LOW)
+	return Boards.HIGH if high == 0 or boards == Boards.NONE and high <= low else Boards.LOW
+
+## px od środka wilka do lica desek przed nim. Klient nie zna barykady z serwera i szuka jej sam, raz na podejście.
+func _boards_px() -> float:
+	var b: Node2D = e._claw_wall if NoiseMgr.is_server() else _boards_seen
+	if not is_instance_valid(b) or b.is_queued_for_deletion():
+		b = null if NoiseMgr.is_server() else e.claw_wall_near(BOARDS_R * 1.5)
+		_boards_seen = b
+	return INF if b == null else absf((b.call("hit_rect") as Rect2).get_center().x - e.global_position.x) - BOARDS_FACE
 
 ## Dokąd kieruje pysk (widok): px od wilka do piersi ofiary, z = 1; Vector3.ZERO — nie ma na kogo patrzeć. Klient nie zna celu z serwera i bierze
 ## najbliższego gracza.
@@ -367,8 +478,16 @@ func _holds_turn() -> bool:
 func sibling_wake_delay(dist: float) -> float:
 	return dist / WAVE_V + randf_range(WAVE_T.x, WAVE_T.y)
 
-## Hałas, który usłyszała cała wataha: pierwszy zrywa się najbliższy źródła, reszta falą od niego.
+## Hałas, który usłyszała cała wataha: pierwszy zrywa się przewodnik (gdy go nie ma — najbliższy źródła), reszta falą od niego.
 func noise_wake_delay(src: Vector2) -> float:
+	var lead := _leader_near(e.SIBLING_WAKE_RADIUS)
+	if lead != null and lead != e:
+		if not lead.active:
+			lead._lead_at(e._last_known)
+			lead.wake("noise")
+		return sibling_wake_delay(e.global_position.distance_to(lead.global_position))
+	if leader:
+		return 0.0
 	var mine: float = e.global_position.distance_to(src)
 	var first := mine
 	for o in e._near(e.global_position, e.SIBLING_WAKE_RADIUS):
@@ -405,7 +524,19 @@ func chase_state() -> int:
 	return e.Ai.RETREAT if retreat > 0.0 else e.Ai.CHASE
 
 func may_attack() -> bool:
-	return down_t <= 0.0
+	return down_t <= 0.0 and not bounding and _bound_off == INF
+
+## Seria trzyma jednego, więc reszta rusza szybciej — dopóki nie dobiegnie do pasma czekania.
+func speed_mult() -> float:
+	return SPUR if clock < _spur_until and clock >= _pin_until and is_instance_valid(e._target) and absf(e._target.global_position.x - e.global_position.x) > HOVER_MAX else 1.0
+
+## Trafiony przed chwilą biegnie czterokrotnie wolniej: reszta mija go bokiem, w głębi sceny. Do 1.7.915 ustawiała się za nim w kolejce do lufy.
+func yields_way() -> bool:
+	return clock < _pin_until
+
+## Trzyma go ogień daleko od ofiary.
+func _pinned(gap: float) -> bool:
+	return clock < _pin_until and absf(gap) > HOVER_MAX
 
 func took_hit(info: Dictionary, dmg: float) -> void:
 	if clock > _volley_end:
@@ -413,6 +544,12 @@ func took_hit(info: Dictionary, dmg: float) -> void:
 		_volley_end = clock + VOLLEY_T
 	_volley += dmg
 	_light = String(info.get("type", "bullet")) != "blast" and float(info.get("stun", 0.0)) < e.WINDUP_INTERRUPT_STUN and _volley < DOWN_DMG
+	_pin_until = clock + PIN_T
+	if is_instance_valid(e._target):
+		for o in e._near(e.global_position, PACK_R):
+			if _mate(o, e._target):
+				o._beh._spur_until = clock + PIN_T
+				o._beh._bound_at = minf(o._beh._bound_at, o._beh._bound_land + BOUND_GAP.x)        # i skacze, gdy tylko może
 
 ## Wybuch beczki (`take_bullet`) nie przechodzi przez `took_hit` i przewraca zawsze.
 func on_hit(_silent: bool) -> void:
@@ -424,6 +561,8 @@ func _fall() -> void:
 	down_t = DOWN_T
 	downed = true
 	coiled = false
+	bounding = false
+	_bound_off = INF
 	retreat = 0.0
 	hopping = false
 	_fidget_from = -1.0
@@ -492,12 +631,12 @@ func _place(target: Node2D, d: Vector2) -> int:
 		if not _mate(o, target) or o._beh.circling:
 			continue
 		var od: Vector2 = target.global_position - o.global_position
-		if od.x * d.x < 0.0 or absf(od.y) > 24.0:
+		if od.x * d.x < 0.0 or absf(od.y) > 24.0 or o._beh._pinned(od.x):
 			continue
 		var closer := absf(d.x) - absf(od.x)
 		if closer > 2.0 or closer >= -2.0 and o.get_instance_id() < e.get_instance_id():
 			n += 1
-	return mini(n, SLOT_MAX)
+	return mini(n, SLOT_MAX if clock >= _spur_until else 1)
 
 ## Czy ten wilk może teraz wejść i ugryźć: nikt inny nie wchodzi, a kontakt (za `way` s dojścia i czas zapowiedzi) wypadnie nie wcześniej, niż
 ## pozwala zegar gracza, i po własnej przerwie. Wchodzący zajmuje kolejkę; gdy zginie, ucieknie albo zgubi ofiarę, jest od razu wolna. Sam cios
@@ -514,7 +653,8 @@ func _my_turn(target: Node2D, way: float, bite := false) -> bool:
 			return not (bite and soon)
 		if now < until + 0.1 and _has_mate(target):
 			_turn_rest = TURN_REST
-	if _turn_rest > 0.0 or now < until and _mate(instance_from_id(int(q[1])), target):
+	var other = instance_from_id(int(q[1])) if now < until else null
+	if _turn_rest > 0.0 or _mate(other, target) and not other._beh._pinned(target.global_position.x - other.global_position.x):
 		return false
 	if e._cd > way or soon or now + way + windup < float(q[0]) + TURN_YIELD and _waits_longer(target):
 		return false
@@ -568,6 +708,9 @@ const MASS_V := 40.0                 ## px/s: od takiej prędkości widać pośl
 ## Pogoń, krążenie i ucieczka ustawiają `velocity.x`, jakiej wilk chce; tu dochodzi do niej z masą. Krok wybicia (`velocity.y` < 0 jeszcze na ziemi)
 ## zostaje bez zmian: to odbicie łap.
 func _gain_speed(delta: float) -> void:
+	if bounding and not e.is_on_floor():
+		e.velocity.x = _bound_v                          # kula rani, ale nie hamuje
+		return
 	var want: float = e.velocity.x
 	var back := want * _v0 < 0.0
 	if not e.is_on_floor():
@@ -579,9 +722,12 @@ func _gain_speed(delta: float) -> void:
 		e.velocity.x = _over_edge(want)
 		return
 	var slower := back or absf(want) < absf(_v0)
-	e.velocity.x = move_toward(_v0, want, ((BRAKE if e._stagger > 0.0 else SKID) if slower else ACCEL) * delta)
+	var soft: bool = _bound_off < INF or clock - _bound_land < BOUND_SOFT
+	e.velocity.x = move_toward(_v0, want, ((BRAKE if e._stagger > 0.0 or soft else SKID) if slower else ACCEL) * delta)
 	veering = _heading != 0.0 and e.velocity.x * _heading < -3.0
-	if e._stagger > 0.0:
+	if soft:
+		mass = Mass.EVEN                                 # przysiad i lądowanie mają własne pozy
+	elif e._stagger > 0.0:
 		mass = Mass.CRINGE
 	elif slower and absf(_v0) >= MASS_V:
 		mass = Mass.SKID
@@ -630,12 +776,14 @@ func _room_at(dir: float) -> bool:
 ## Wataha atakuje po kolei: kto nie ma kolejki, czeka na swoim miejscu (`_place`) przodem do ofiary. Zajmuje ją dopiero ten, kto do niej dobiegł:
 ## wilk rezerwujący cios z daleka zatrzymywałby całą watahę na czas swojej drogi.
 func chase_hold(target: Node2D, d: Vector2, speed: float) -> bool:
+	if _bounds(target, d):
+		return true
 	var gap := absf(d.x)
 	var v := maxf(speed, 1.0)
 	var lag := maxf(v - e.velocity.x * signf(d.x), 0.0)           # rozpęd z miejsca to dodatkowe 0,06 s dojścia
 	if gap <= HOVER_MAX + SLOT * SLOT_MAX and _my_turn(target, maxf(gap - STOP - STOP_SLACK - v * v / (2.0 * BRAKE), 0.0) / v + lag * lag / (2.0 * ACCEL * v)):
 		_settling = false
-		return false
+		return _coils(target, d, STOP)
 	if clock >= _slot_at:
 		_slot_at = clock + SLOT_T
 		_slot = _place(target, d)
@@ -647,9 +795,68 @@ func chase_hold(target: Node2D, d: Vector2, speed: float) -> bool:
 			return _circle(target, speed)
 	if gap > HOVER_MAX + SLOT * (_slot + 1):
 		_settling = true
-		return false
+		return _coils(target, d, HOVER_MIN + SLOT * _slot)
 	_hover(d, speed)
 	return true
+
+## W paśmie susów, z drogą do `near` px od ofiary: pora przysiąść. true — przysiada (i w tym kroku już nie biegnie).
+func _coils(target: Node2D, d: Vector2, near: float) -> bool:
+	if absf(d.x) > BOUND_FAR:
+		return false
+	if clock - _bound_seen > 0.3:
+		_bound_at = clock + randf() * BOUND_FIRST
+	_bound_seen = clock
+	if clock < _bound_at or clock < _bound_free or not e.is_on_floor() or _ground_t < COIL_LAND or e._cd > 1.0:
+		return false
+	_bound_at = clock + 0.2                              # gdy teraz nie ma gdzie skoczyć
+	if _bound_px(target, d, near, BOUND_COIL) <= 0.0:
+		return false
+	_bound_off = clock + BOUND_COIL
+	_bound_near = near
+	_bound_free = clock + BOUND_SPREAD
+	return _bounds(target, d)
+
+## Przysiad i sus; false — biegnie zwyczajnie.
+func _bounds(target: Node2D, d: Vector2) -> bool:
+	if bounding:
+		return true
+	if _bound_off == INF:
+		return false
+	if clock < _bound_off:
+		coiled = true
+		e.velocity.x = 0.0
+		return true
+	var px := _bound_px(target, d, _bound_near, 0.0) if clock - _bound_off < 0.1 and e.is_on_floor() else 0.0
+	_bound_off = INF
+	_bound_at = clock + BOUND_T + randf_range(BOUND_GAP.x, BOUND_GAP.y)
+	if px <= 0.0:
+		return false
+	bounding = true
+	_bound_v = signf(d.x) * px / BOUND_T
+	e.velocity = Vector2(_bound_v, -BOUND_UP)
+	return true
+
+## Długość susa (px) zaczętego za `wait` s; 0 — nie ma go: ofiara ucieka albo wyjdzie mu naprzeciw, jest wyżej lub niżej, za mało miejsca, grząsko.
+func _bound_px(target: Node2D, d: Vector2, near: float, wait: float) -> float:
+	var side := signf(d.x)
+	var body := target as CharacterBody2D
+	if side == 0.0 or absf(d.y) > 4.0 or body != null and body.velocity.x * side >= RUSH_V or e._surface_speed() < 0.8:
+		return 0.0
+	var px := minf(BOUND_K * float(e._def["speed"]) * Difficulty.m("enemy_speed") * BOUND_T, absf(d.x) - _closing(target) * (wait + BOUND_T) - near - BOUND_ROOM)
+	if px < BOUND_MIN:
+		return 0.0
+	var at: Transform2D = e.global_transform
+	var up := Vector2(0.0, -BOUND_UP * BOUND_UP / (2.0 * e.GRAVITY) - 1.0)
+	var ahead := Vector2(side * (px + 4.0), 0.0)
+	if e.test_move(at, ahead) or e.test_move(at, up) or e.test_move(at.translated(up), ahead):
+		return 0.0
+	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
+	for k in [0.3, 0.65, 1.0]:
+		var p: Vector2 = e.global_position + Vector2(ahead.x * k, 0.0)
+		var floor_hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(p + Vector2(0.0, -6.0), p + Vector2(0.0, 4.0), e.collision_mask, [e.get_rid()]))
+		if floor_hit.is_empty() or absf((floor_hit["position"] as Vector2).y - e.global_position.y) > 1.5:
+			return 0.0
+	return px
 
 ## Obieg: po drugiej stronie jest miejsce (i podłoga), nikt inny teraz nie obiega, a ofiara stoi na tym samym poziomie (z prędkości: `is_on_floor()`
 ## gracza-klienta na serwerze jest zawsze fałszywe).
@@ -772,8 +979,11 @@ func _stop_circling() -> void:
 func on_sighting(pos: Vector2) -> void:
 	shout_sighting(pos)
 
-## Kły na ciele (`bite`) albo w powietrzu (`snap`): klip kontaktu, dźwięk zębów u każdego peera i to, czy po ciosie będzie sus w tył.
+## Kły na ciele (`bite`) albo w powietrzu (`snap`), pazury w deskach (`rake`): klip kontaktu, dźwięk zębów u każdego peera i to, czy po ciosie będzie sus w tył.
 func attack_action() -> String:
+	if e._windup_wall != null:
+		hopping = false
+		return "rake"
 	var t = e._windup_target
 	var there: bool = is_instance_valid(t) and not t.is_queued_for_deletion()
 	hopping = there and e.hit_lands(t)
@@ -980,6 +1190,7 @@ func _escape(nav, start: int, src: Vector2) -> Array:
 		goal = from
 	return out
 
+## Pazury na deskach słychać z ruchu łap (wolf_motion.gd → enemy_fx.gd `rake`), także między ciosami.
 func contact_voice() -> String:
 	return e.visual_attack_action
 
@@ -1004,6 +1215,8 @@ func shout_sighting(pos: Vector2) -> void:
 		return
 	share_cd = SHARE_COOLDOWN
 	var quiet := yap_cd > 0.0
+	var lead := _leader_near(SHARE_RADIUS)
+	var voice = lead._beh if lead != null and lead.active and lead._panic <= 0.0 else self       # nawołuje przewodnik, jeśli już nie śpi
 	for o in e._near(e.global_position, SHARE_RADIUS):
 		if not is_instance_valid(o) or o == e or o.get_script() != e.get_script() or o.kind != e.kind or not o.alive:
 			continue
@@ -1012,7 +1225,8 @@ func shout_sighting(pos: Vector2) -> void:
 			o._beh.yap_cd = SHARE_COOLDOWN
 			if not quiet:
 				yap_cd = SHARE_COOLDOWN
-				_yap_in = YAP_WAIT
+				voice.yap_cd = SHARE_COOLDOWN
+				voice._yap_in = YAP_WAIT
 
 ## Kolega dał znać, gdzie jest gracz: tylko aktywny, nic niewidzący (śledztwo / szukanie / powrót) i niebędący przywołanym bossa.
 func hear_shout(pos: Vector2) -> void:
@@ -1063,7 +1277,6 @@ func _hover(d: Vector2, speed: float) -> void:
 
 ## Morale: śmierć kolegi z watahy w PACK_R podnosi strach; przy 1.0 reszta się rozbiega (PANIC_TIME).
 func on_death() -> void:
-	var alpha := true
 	var mates: Array = []
 	for o in e._near(e.global_position, PACK_R):
 		if not is_instance_valid(o) or o == e or o.get_script() != e.get_script() or not o.alive or not o.active or o.kind != e.kind:
@@ -1071,11 +1284,9 @@ func on_death() -> void:
 		if o.global_position.distance_to(e.global_position) > PACK_R:
 			continue
 		mates.append(o)
-		if o.get_instance_id() < e.get_instance_id():
-			alpha = false          # przewodnik = najstarszy w watasze
 	var broken = null
 	for o in mates:
-		if o._beh.on_packmate_died(alpha, e.global_position) and broken == null:
+		if o._beh.on_packmate_died(leader, e.global_position) and broken == null:
 			broken = o
 	if broken != null:
 		broken.behavior_fx("yelp")           # jeden skowyt na watahę (S4)

@@ -292,6 +292,14 @@ static func scrape(parent: Node, feet: Vector2, surf: String, way: float, on_scr
 	if surf == "dirt":
 		Vfx.chips(parent, feet + Vector2(way * 8.0, 0.0), Vector2(way, -0.9).normalized(), (DUST["dirt"] as Color).darkened(0.45), 3, "chip", 70.0, Vector2(0.4, 0.8))
 
+## Pazury Trzoska w deskach (L10): skrobnięcie i drzazgi za każdym pociągnięciem łapy, mocniej w ciosie (`big`), który liczy serwer. `low` — kopie pod
+## deskami. Bez pyłu: obłoczek na wysokości desek zasłaniał pysk.
+static func rake(parent: Node, at: Vector2, big: bool, low: bool, dir: float, on_screen: bool) -> void:
+	Audio.play_variant_at("trzosek_rake", 5, at, Audio.BUS_WORLD, (-7.0 if big else -14.0) - (2.0 if low else 0.0), (0.92 if big else 1.06) * (0.9 if low else 1.0), 0.07)
+	if parent == null or not on_screen:
+		return
+	Vfx.chips(parent, at + Vector2(-dir, 0.0), Vector2(-dir, 0.1 if low else -0.35).normalized(), Color(0.45, 0.34, 0.21), 5 if big else 2, "splinter", 90.0 if big else 55.0, Vector2(0.4, 1.0) if big else Vector2(0.3, 0.6))
+
 ## Pył Trzoska: niska, rzadka smuga na `half` px w obie strony, wleczona w stronę `way` (0 — rozchodzi się na boki). Obłoczek z jednego punktu
 ## (`_step_dust`) był przy tak lekkim zwierzęciu jednym szarym krążkiem. W wodzie bryzg.
 static func _low_dust(parent: Node, feet: Vector2, surf: String, half: float, k: float, way: float) -> void:

@@ -330,6 +330,10 @@ func take_off() -> bool:
 func air_speed(way: Vector2, speed: float) -> float:
 	return signf(way.x) * speed if absf(way.x) > 3.0 else 0.0
 
+## Sąsiedzi go mijają, zamiast ustawiać się za nim (Trzosek, którego trzyma seria).
+func yields_way() -> bool:
+	return false
+
 ## Rozsuwanie sąsiadów w pogoni (`enemy.gd: _separation`): x — odstęp (px), poniżej którego się rozpychają, y — najwyżej tyle razy szybciej niż
 ## zwykle biegnie ten, którego rozpychanie popycha do przodu.
 func spacing() -> Vector2:

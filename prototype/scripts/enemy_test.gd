@@ -108,6 +108,8 @@ func run(m: Node2D) -> void:
 	await _test_trzosek_flight()
 	await _test_trzosek_voice()
 	await _test_trzosek_weight()
+	await _test_trzosek_bound()
+	await _test_trzosek_leader()
 	await _test_return_home_stuck()
 	await _test_trzosek_feed()
 	await _test_listener()
@@ -4065,7 +4067,7 @@ func _test_pack_shout() -> void:
 	await get_tree().physics_frame
 
 ## Morale watahy w tempie zwykłej walki (zabójstwo co ~1–2 s): dwie zwykłe śmierci jej nie łamią, trzecia w ciągu ~3 s już tak; przewodnik i kolega
-## w ciągu 2 s rozbijają resztę, przy powolnym zabijaniu (co 3,5 s) strach zdąży opaść. Przewodnik = najstarszy żywy w watasze (najniższy instance id).
+## w ciągu 2 s rozbijają resztę, przy powolnym zabijaniu (co 3,5 s) strach zdąży opaść. Przewodnik to od 1.7.916 wilk z flagą `leader`.
 ## Przed 1.7.440 zanik 0,12/s pozwalał rozbić watahę tylko przy trzech śmierciach w 0,17 s.
 func _test_pack_morale() -> void:
 	var at := Vector2(FAR_X + 24000.0, -11500.0)
@@ -4080,7 +4082,7 @@ func _test_pack_morale() -> void:
 	var wait := func(s: float) -> void:
 		for t in pack:
 			if t.alive: t._beh.tick_prelude(s)
-	# zwykłe śmierci od najmłodszego (nigdy przewodnik), co 1,5 s
+	# zwykłe śmierci, co 1,5 s
 	kill.call(pack[3])
 	wait.call(1.5)
 	kill.call(pack[2])
@@ -4099,7 +4101,8 @@ func _test_pack_morale() -> void:
 			var t := _spawn("trzosek", at + Vector2(i * 30.0, 0.0))
 			_idle_ally(t)
 			pack.append(t)
-		kill.call(pack[0])                                  # przewodnik (najstarszy)
+		pack[0]._beh.leader = true
+		kill.call(pack[0])
 		wait.call(gap)
 		kill.call(pack[3])                                  # zwykły kolega
 		var broke: bool = pack[1]._panic > 0.0 and pack[2]._panic > 0.0
@@ -4765,7 +4768,7 @@ func _test_trzosek_bite() -> void:
 		var gap: float = player.global_position.x - e.global_position.x
 		r.near = minf(float(r.near), absf(gap))
 		r.away = bool(r.away) or (e.ai_name() != "alert" and gap * e._facing < 0.0)
-		r.air = bool(r.air) or not e.is_on_floor() and t > 0.1
+		r.air = bool(r.air) or not e.is_on_floor() and t > 0.1 and not e._beh.bounding
 		if e.winding and is_nan(float(r.start)):
 			r.start = gap
 		if e.winding and e._windup <= Pack.AIM_LOCK and is_nan(float(r.lock)):
@@ -5385,6 +5388,178 @@ func _test_trzosek_voice() -> void:
 		w.queue_free()
 	await get_tree().physics_frame
 
+## Dobieg susami (raport Trzosek-AAA L6, 1.7.916): w paśmie BOUND_FAR przed ofiarą wilk przysiada na BOUND_COIL s i skacze 30–50 px szybciej, niż
+## biegnie; w locie kula rani, ale nie hamuje. Pod niskim stropem, za uciekającym i tuż przed ofiarą nie skacze. Przytrzymanego serią reszta mija,
+## szybsza o SPUR. Do 1.7.915 każda kula hamowała biegnącego czterokrotnie, a koledzy ustawiali się za nim w kolejce.
+func _test_trzosek_bound() -> void:
+	var y := -9500.0
+	var x := FAR_X + 35000.0
+	var orig := player.global_position
+	var dt := 1.0 / Engine.physics_ticks_per_second
+	var strip := _floor(x - 400.0, x + 1200.0, y)
+	player.set_physics_process(false)
+	player.velocity = Vector2.ZERO
+	player.remove_meta(Pack.TURN)
+	var full: float = 88.0 * Difficulty.m("enemy_speed")
+	var hp0: int = player.hp
+	var run := func(mode: String) -> Dictionary:
+		player.hp = 5
+		player._invuln = 0.0
+		player.velocity = Vector2.ZERO
+		player.global_position = Vector2(x + 210.0, y)
+		player.remove_meta(Pack.TURN)
+		var roof: Node2D = _block(Vector2(x + 100.0, y - 19.0 - 8.0), Vector2(500.0, 16.0)) if mode == "roof" else null
+		var e := _spawn("trzosek", Vector2(x, y))
+		e.hp = 1000.0
+		await get_tree().physics_frame
+		e.active = true
+		var r := {"n": 0, "coil": 0.0, "px": [], "v": [], "near": INF, "kept": true, "hurt": 0.0, "top": 0.0, "bite": 0}
+		var t := 0.0
+		var coil := 0.0
+		var from := NAN
+		while t < 4.0 and e.visual_attack_seq == 0:
+			if mode == "flee":
+				player.velocity.x = 95.0
+				player.global_position.x = minf(player.global_position.x + 95.0 * dt, e.global_position.x + 100.0)      # ucieka, a wilk stale ma go w paśmie susów
+			await get_tree().physics_frame
+			t += dt
+			if e._beh._bound_off < INF:
+				coil += dt
+				r.coil = maxf(float(r.coil), coil)
+			elif e._beh.bounding:
+				if is_nan(from):
+					from = e.global_position.x
+					r.n += 1
+					(r.v as Array).append(absf(e.velocity.x))
+				if mode == "shot" and coil > 0.0 and not e.is_on_floor():
+					var was: float = e.velocity.x
+					var hp: float = e.hp
+					e.take_hit({"amount": 5.0, "dir": Vector2.LEFT, "pos": e.global_position + Vector2(8.0, -8.0), "shooter": int(player.player_id), "type": "bullet", "knock": 55.0})
+					coil = 0.0
+					await get_tree().physics_frame
+					t += dt
+					r.hurt += hp - e.hp
+					r.kept = bool(r.kept) and is_equal_approx(e.velocity.x, was) and e._facing > 0.0
+				r.top = maxf(float(r.top), y - e.global_position.y)
+			else:
+				if not is_nan(from) and e.is_on_floor():
+					(r.px as Array).append(e.global_position.x - from)
+					r.near = minf(float(r.near), absf(player.global_position.x - e.global_position.x))
+					from = NAN
+				coil = 0.0
+		r.bite = e.visual_attack_seq
+		r.t = t
+		e.queue_free()
+		if roof != null:
+			roof.queue_free()
+		await get_tree().physics_frame
+		return r
+	var free: Dictionary = await run.call("free")
+	var px: Array = free.px
+	check("Trzosek/sus: w paśmie %d px przysiada na %.2f s i skacze 30–50 px z prędkością do %.1f × biegu" % [int(Pack.BOUND_FAR), Pack.BOUND_COIL, Pack.BOUND_K],
+		int(free.n) >= 1 and absf(float(free.coil) - Pack.BOUND_COIL) <= 0.035 and not px.is_empty() and float(px.min()) >= 28.0 and float(px.max()) <= 52.0 and float((free.v as Array).max()) <= full * Pack.BOUND_K + 1.0
+		and float((free.v as Array).max()) > full and float(free.top) >= 9.0 and float(free.top) <= 14.0, "%d susy, przysiad %.2f s, %s px, %s px/s, szczyt %.1f px" % [free.n, free.coil, px, free.v, free.top])
+	check("Trzosek/sus: ląduje przed ofiarą, nie w niej, i kłapie", float(free.near) >= Pack.STOP and int(free.bite) == 1, "najbliżej %.0f px, kłapnięcie po %.2f s" % [free.near, free.t])
+	var shot: Dictionary = await run.call("shot")
+	check("Trzosek/sus: kula w locie rani, ale nie hamuje ani nie odwraca", float(shot.hurt) >= 5.0 and shot.kept, "rany %.0f, tor bez zmian %s" % [shot.hurt, shot.kept])
+	var roof: Dictionary = await run.call("roof")
+	check("Trzosek/sus: pod niskim stropem biegnie zwyczajnie", int(roof.n) == 0 and int(roof.bite) == 1, "%d susów" % roof.n)
+	var flee: Dictionary = await run.call("flee")
+	check("Trzosek/sus: za uciekającym nie skacze", int(flee.n) == 0, "%d susów" % flee.n)
+	# seria trzyma jednego
+	player.hp = 5
+	player.velocity = Vector2.ZERO
+	player.global_position = Vector2(x + 190.0, y)
+	player.remove_meta(Pack.TURN)
+	var a := _spawn("trzosek", Vector2(x + 30.0, y))
+	var b := _spawn("trzosek", Vector2(x, y))
+	for w in [a, b]:
+		w.hp = 1000.0
+	await get_tree().physics_frame
+	for w in [a, b]:
+		w.active = true
+	var t := 0.0
+	var shots := 0.0
+	var spur := Vector2.ONE                                  # x — trzymany, y — wolny
+	var passed := NAN
+	while t < 2.0 and is_nan(passed):
+		if t >= shots and a._target == player and b._target == player:
+			a.take_hit({"amount": 1.0, "dir": Vector2.LEFT, "pos": a.global_position + Vector2(8.0, -8.0), "shooter": int(player.player_id), "type": "bullet", "knock": 55.0})
+			shots = t + 0.12
+		await get_tree().physics_frame
+		t += dt
+		spur = spur.max(Vector2(a._beh.speed_mult(), b._beh.speed_mult()))
+		if b.global_position.x > a.global_position.x + 6.0:
+			passed = t
+	check("wataha/sus: gdy seria trzyma jednego, drugi przyspiesza o %d%% i go mija" % roundi((Pack.SPUR - 1.0) * 100.0), not is_nan(passed) and spur.is_equal_approx(Vector2(1.0, Pack.SPUR)), "minął po %.2f s, prędkość × %s" % [passed, spur])
+	for n in [a, b, strip]:
+		n.queue_free()
+	player.hp = hp0
+	player.global_position = orig
+	player._invuln = 0.0
+	player.set_physics_process(true)
+	await get_tree().physics_frame
+
+## Przewodnik watahy (raport Trzosek-AAA L8, 1.7.916): środkowy z grupy od trzech wilków, tak samo u każdego gracza; pierwszy wstaje na hałas, choć stoi
+## dalej, nawołuje za kolegę, a w widoku mówi o tym kontrakt. Siła, strefa trafień i prędkość jak u innych.
+func _test_trzosek_leader() -> void:
+	var at := func(cols: Array, row := 0.0) -> Array: return cols.map(func(c: float) -> Vector2: return Vector2(c * 16.0, row))
+	var camp: Array = at.call([121.0, 101.0, 108.0, 105.0, 116.0])
+	var two: Array = at.call([10.0, 14.0])
+	var rows: Array = at.call([10.0, 12.0]) + at.call([11.0], 160.0) + at.call([30.0, 37.0, 45.0])
+	check("wataha/przewodnik: środkowy z grupy od trzech, para i piętro niżej się nie liczą", Pack.leaders(camp) == [2] and Pack.leaders(two) == [] and Pack.leaders(rows) == [4] and Pack.leaders([]) == [],
+		"%s %s %s" % [Pack.leaders(camp), Pack.leaders(two), Pack.leaders(rows)])
+	var y := -9500.0
+	var x := FAR_X + 36500.0
+	var dt := 1.0 / Engine.physics_ticks_per_second
+	var strip := _floor(x - 200.0, x + 600.0, y)
+	var names: Array = Director.spawn_at(["trzosek", "wolek", "trzosek", "trzosek"], Vector2(x, y), Vector2(x, y))
+	var lead: Array = names.map(func(n: String) -> bool:
+		var w: Node = level.get_node(n)
+		return String(w.kind) == "trzosek" and bool(w.view_info()["leader"]))
+	check("wataha/przewodnik: wędrowcy dyrektora też go mają, jednego", lead == [false, false, true, false], str(lead))
+	for n in names:
+		Director._roamers.erase(n)
+		level.get_node(n).queue_free()
+	await get_tree().physics_frame
+	var noise0: float = NoiseMgr.level
+	var pack: Array = []
+	for dx in [0.0, 45.0, 90.0, 130.0]:
+		pack.append(_spawn("trzosek", Vector2(x + dx, y)))
+	pack[2]._beh.leader = true
+	var same: bool = pack[2]._hurt_h() == pack[0]._hurt_h() and pack[2].hp == pack[0].hp and pack[2]._beh.speed_mult() == pack[0]._beh.speed_mult()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	NoiseMgr.last_noise_pos = Vector2(x - 10.0, y)
+	NoiseMgr.last_noise_amount = 45.0
+	NoiseMgr.noise_serial += 1
+	var up := [NAN, NAN, NAN, NAN]
+	var t := 0.0
+	while t < 0.8:
+		for i in 4:
+			if is_nan(float(up[i])) and pack[i].active:
+				up[i] = t
+		await get_tree().physics_frame
+		t += dt
+	check("wataha/przewodnik: na hałas wstaje pierwszy, choć stoi dalej, a reszta falą od niego", float(up[2]) <= 3.0 * dt and [0, 1, 3].all(func(i: int) -> bool: return float(up[i]) > float(up[2]) + 0.1 and float(up[i]) <= 0.7) and same,
+		"%.2f / %.2f / %.2f / %.2f s" % up)
+	NoiseMgr.level = noise0
+	for w in pack:
+		w.set_physics_process(false)
+		_idle_ally(w)
+		w._beh.yap_cd = 0.0
+		w._beh.share_cd = 0.0
+	pack[0]._beh.shout_sighting(Vector2(x - 100.0, y))
+	for w in pack:
+		w._beh.tick_awake(Pack.YAP_WAIT + 0.01)
+	var cries: Array = pack.map(func(w: Node2D) -> int: return w._beh.cry_seq)
+	check("wataha/przewodnik: gracza zauważył kolega, a nawołuje przewodnik", cries == [0, 0, 1, 0], str(cries))
+	pack[2].reset_enemy()
+	check("wataha/przewodnik: po restarcie dalej prowadzi", pack[2]._beh.leader and not pack[0]._beh.leader)
+	for n in pack + [strip]:
+		n.queue_free()
+	await get_tree().physics_frame
+
 ## Masa Trzoska (raport Trzosek-AAA A4–A6, 1.7.915, enemy_pack.gd): rusza przez ponad 0,1 s, a nie w jednej klatce; gdy gracz go przeskoczy, sunie jeszcze
 ## ok. 8 px i zaczyna obrót, zanim stanie; odrzut broni zostaje w prędkości i nie odwraca go tyłem.
 func _test_trzosek_weight() -> void:
@@ -5399,6 +5574,7 @@ func _test_trzosek_weight() -> void:
 	player._invuln = 0.0
 	player.remove_meta(Pack.TURN)
 	player.global_position = Vector2(x + 190.0, y)
+	Pack._bound_free = INF                                  # bieg i skok na stopień bez susów (`_test_trzosek_bound`)
 	var e := _spawn("trzosek", Vector2(x, y))
 	await get_tree().physics_frame
 	e.active = true
@@ -5470,6 +5646,7 @@ func _test_trzosek_weight() -> void:
 		bits = bits and w._beh.net_bits() == b and bool(vi["coil"]) == (b & 8 != 0) and bool(vi["down"]) == (b & 16 != 0) and w._beh.veering == (b & 32 != 0) and int(vi["mass"]) == b >> 6
 	check("Trzosek/sieć: przysiad, przewrócenie, obrót w poślizgu i masa dochodzą do klienta i do widoku", bits)
 	w.queue_free()
+	Pack._bound_free = 0.0
 	player.hp = hp0
 	player._invuln = 0.0
 	player.global_position = orig

@@ -91,6 +91,21 @@ Od 1.7.915 (raport Trzosek-AAA, etap 3). Serwer (`enemy_pack.gd`) nadaje wilkowi
   w galopie szyja zostawała skręcona. Teraz przed każdą pozą wracają do ułożenia z modelu.
 - Pozy stałe (przysiad, poślizg, skulenie) powstają raz na grę z pozy `idle`, więc nie przybyło ani klipów, ani plików. Poza kadrem liczą się tylko zegary i kroki.
 
+## Rytm starcia Trzoska: susy, przewodnik, deski
+
+Od 1.7.916 (raport Trzosek-AAA, etap 4).
+
+- **Susy** (`enemy_pack.gd` `_bounds`): w `BOUND_FAR` (140 px) od gracza wilk co 0,8–1,4 s przysiada na `BOUND_COIL` (0,15 s) i skacze do ok. 47 px, ok. 1 m nad ziemią. Widok pokazuje
+  to pozami z etapu 3 (przysiad, lot po torze, lądowanie w bieg), więc bez nowego klipu. Skok musi się zmieścić: grunt po drodze i na lądowaniu, strop, ofiara nie bliżej niż miejsce
+  kłapnięcia. Za uciekającym graczem wilk nie skacze. Dwa wilki nie przysiadają naraz (`BOUND_SPREAD`).
+- **Przewodnik** (`Pack.leaders`, `enemy3d.gd` `leader`): środkowy z grupy od trzech wilków stojących do 140 px od siebie. Liczy się z samych miejsc na mapie, więc każdy gracz widzi tego samego;
+  grupie dyrektora mówi o nim serwer przy postawieniu. Skala `LEAD_SCALE` 1,12, dwa układy blizn naraz, a kolce, kły i pysk wybiela shader (`lead`): maska z koloru tekstury, bez nowego pliku.
+  Pole ustawia się przed `setup`. Strefa trafień, HP i siła jak u innych.
+- **Deski** (`Pack.Boards`, `wolf_motion.gd` `paws_on_boards`): pierwszy wilk przy barykadzie staje na tylnych łapach i drapie na zmianę, 1,5 pociągnięcia każdą łapą na sekundę; następny węszy
+  przy ziemi i seriami kopie pod deskami. Rola jedzie w bitach 8–9 `net_bits`. Cios (klip `rake`, 0,28 s do kontaktu) wypada w klatce serwera: pazury są wtedy 3 cm od lica desek, wyznaczonego
+  z barykady także u klienta (`claw_wall_near`). Łapy prowadzi IK w przestrzeni modelu po podparciu tylnych nóg. Drzazgi i dźwięk (`enemy_fx.gd` `rake`) daje każde pociągnięcie, obrażenia tylko cios.
+  Przy deskach światło zapowiedzi świeci pięć razy słabiej, bo kurz z drewna 20 cm od niego wyglądał jak ogień.
+
 ## Chód Wołka
 
 Wołek chodzi pozą z kodu (SPEC `gait: heavy`, `enemy3d.gd::_heavy_gait`), nie klipem: klip `zombie` dawał przy jego krótkich nogach drobny krok na palcach z głową pod barkami. Każda stopa przez `GAIT_STANCE` (0,62) cyklu stoi w podporze i przesuwa się liniowo do tyłu z prędkością ciała — długość kroku to prędkość z `DEFS` × cykl (0,62 s) × podpora, więc stopa nie ślizga się w żadnym tempie — potem przenoszenie z uniesieniem. Ciało jest najniżej przy postawieniu stopy (krótkie osiadanie ciężaru) i najwyżej nad podporą, ciężar i barki przechylają się nad stopę podporową (kanał `roll`, głowa trzyma poziom), miednica i klatka skręcają się przeciwnie. Długie ręce zwisają nisko przy ciele i wymachują przeciwnie do nogi tej samej strony; dłoń z przodu unosi się. `test_enemy_motion.gd::heavy_gait` sprawdza brak poślizgu podpory przy 30/60/120 kl./s i tempie 0,5/1/1,5, udział podpory, wymach i kołysanie.

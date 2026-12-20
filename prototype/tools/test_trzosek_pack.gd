@@ -31,11 +31,12 @@ func _ok(cond: bool, msg: String) -> void:
 	if not cond:
 		_fails += 1
 
-func _make(no := -1, seed_value := 11) -> Node3D:
+func _make(no := -1, seed_value := 11, leads := false) -> Node3D:
 	var e: Node3D = Enemy3D.new()
 	root.add_child(e)
 	e.set("life_seed", seed_value)
 	e.set("pack_no", no)
+	e.set("leader", leads)
 	if not e.setup("trzosek"):
 		_ok(false, "setup trzosek")
 	return e
@@ -264,6 +265,15 @@ func _variants() -> void:
 	var a := _make(4, 1234)
 	var b := _make(4, 1234)
 	_ok(a.get("_scale") == b.get("_scale") and a.get("_phase") == b.get("_phase"), "ten sam wilk u każdego gracza taki sam")
+	# przewodnik (L8, 1.7.916): większy od każdego zwykłego, jasne kolce i dwie blizny, faza i odcień dalej z ziarna
+	var lead := _make(4, 1234, true)
+	var ml: ShaderMaterial = (lead.get("_mats") as Array)[0]
+	var ma: ShaderMaterial = (a.get("_mats") as Array)[0]
+	_ok(absf(float(lead.get("_scale")) / base - Enemy3D.LEAD_SCALE) < 0.001 and Enemy3D.LEAD_SCALE >= Enemy3D.VARY_SCALE.y + 0.05 and lead.get("_phase") == a.get("_phase"),
+			"przewodnik: skala %.2f, zwykłe do %.2f" % [float(lead.get("_scale")) / base, Enemy3D.VARY_SCALE.y])
+	_ok(float(ml.get_shader_parameter("lead")) == 1.0 and float(ma.get_shader_parameter("lead")) == 0.0 and ml.get_shader_parameter("scar_pick") == Vector3(1.0, 0.0, 1.0)
+			and ml.get_shader_parameter("tint") == ma.get_shader_parameter("tint"), "przewodnik: jasne kolce i dwa układy blizn, u zwykłego nie")
+	lead.free()
 	a.free()
 	b.free()
 
