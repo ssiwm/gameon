@@ -62,7 +62,7 @@ bez crossfade'u i bez dziury w energii.
   Głos gracza: ból (2 różne samogłoski/kontury), upadek. Skok jest niemy — słychać dopiero lądowanie.
 * **Głosy wrogów** (`sfx/enemies/`, `bake_sfx.build_enemies()`) — każdy gatunek ma własny gest, żeby dało się go
   rozpoznać na ślepo i nie pomylić ze Stalkerem: Trzosek — niskie, psie warknięcie i skowyt (`trzosek_attack`, `trzosek_death`),
-  a z bliska (1.7.910, raport Trzosek-AAA S2–S3) trzy dźwięki, po których słychać, co się stało: narastający warkot ostrzegawczy (`trzosek_growl`:
+  a z bliska (1.7.913, raport Trzosek-AAA S2–S3) trzy dźwięki, po których słychać, co się stało: narastający warkot ostrzegawczy (`trzosek_growl`:
   zauważył cię, czasem postawa po odskoku), zęby w ciele z szarpnięciem i warkotem (`trzosek_bite`) oraz suchy trzask zębów w powietrzu
   (`trzosek_snap`) — oba dokładnie w chwili kontaktu, u każdego gracza z tego samego zdarzenia `visual_attack_seq`,
   Wołek — parsknięcie i ryk byka (`wolek_*`), Ślepiec — przyspieszające klikanie i świst oddechu (`slepiec_*`), Podsłuchacz —

@@ -289,6 +289,10 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_rockring.gd 2>&1 | tee rockring.log
           grep -a "^PASS" rockring.log
+      - name: Wykończenie świata — cegła, drewno, strzałki, ślady kul, mgła (test_world_finish.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_world_finish.gd 2>&1 | tee world_finish.log
+          grep -a "^PASS" world_finish.log
       - name: Pomosty z natury (test_steps.gd)
         run: |
           godot --headless --path prototype -s tools/test_steps.gd 2>&1 | tee steps.log

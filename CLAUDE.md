@@ -63,8 +63,9 @@ godot --headless --path prototype -s tools/test_proportions.gd  # hitboxy kontra
 godot --headless --path prototype -s tools/test_loot_rarity.gd  # klasy rzadkości znajdziek (DIG_LOOT_PLAN.md K6…
 godot --headless --path prototype -s tools/test_structures.gd  # słupy widoku 3D
 godot --headless --path prototype -s tools/test_niches.gd  # wnęki w ścianie tła (DEPTH_PLAN.md)
-godot --headless --path prototype -s tools/test_rockskin.gd  # skała ścian tła z modeli za flagą --rockskin (rockskin3d.gd): bez flagi bez zmian, moduły, mapa pasa, wnęka, grafiti
-godot --headless --path prototype -s tools/test_rockring.gd  # strop, boki, podłoga i krawędź przekroju z modeli za flagą --rockskin (rockring3d.gd): bez flagi bez zmian, szwy modułów, narożniki, przekrój bez dziur, nic w otworze, ślady i kałuże
+godot --headless --path prototype -s tools/test_rockskin.gd  # skała ścian tła z modeli za flagą --rockskin (rockskin3d.gd): bez flagi bez zmian, moduły i ich poziomy uproszczenia, zasięg w tunelach 1.1–1.3 (szyby, strefy wydobycia, łaty gruntu), mapa pasa, styk dwóch obszarów, wnęka, grafiti
+godot --headless --path prototype -s tools/test_rockring.gd  # strop, boki, podłoga i krawędź przekroju z modeli za flagą --rockskin (rockring3d.gd): bez flagi bez zmian, szwy modułów, narożniki, przekrój bez dziur, nic w otworze, ślady i kałuże, bez pasów przy zawale i strefach wydobycia
+godot --headless --path prototype -s tools/test_world_finish.gd  # wykończenie świata (1.7.908): skala cegły, słoje wzdłuż belek, strzałki w kierunku przejścia, ślady po kulach, mgła na dnie lasu
 godot --headless --path prototype -s tools/test_steps.gd  # pomosty z natury (STEPS_PLAN.md, step3d.gd)
 godot --headless --path prototype -s tools/test_watchtower.gd  # strażnica 1.1 (TOWER_PLAN.md, watchtower3d.gd)
 godot --headless --path prototype -s tools/test_front.gd  # pierwszy plan przed płaszczyzną gry…
@@ -113,8 +114,8 @@ godot --headless --path prototype -s tools/test_headroom.gd  # wrogowie mieszcz�
 godot --headless --path prototype -s tools/clip_audit.gd -- --check  # audyt kolizji modeli wrogów ze światem na mapach…
 godot --path prototype --script tools/shot_motion_review.gd -- --out=C:/tmp/ruch […]  # film przeglądu ruchu (ANIM_QUALITY_PLAN.md A0… — okno, override.cfg
 godot --headless --path prototype -s tools/test_idle_life.gd  # wrogowie w spoczynku, poza snu z nasłuchem Podsłuchacza (IDLE_PLAN.md I1–I2, I4, ENEMY_POLISH_PLAN.md E7…
-godot --headless --path prototype -s tools/test_trzosek_rest.gd  # spoczynek Trzoska (TRZOSEK_REST_PLAN.md T1–T2) i postawa bojowa zamiast siadu (raport Trzosek-AAA A1, 1.7.909)
-godot --headless --path prototype -s tools/test_trzosek_bite.gd  # kłapnięcie Trzoska w widoku 3D: żuchwa, wypad do nogi gracza, sus w tył, cofanie, zwrot z krokami łap (raport Trzosek-AAA etap 1, 1.7.910)
+godot --headless --path prototype -s tools/test_trzosek_rest.gd  # spoczynek Trzoska (TRZOSEK_REST_PLAN.md T1–T2) i postawa bojowa zamiast siadu (raport Trzosek-AAA A1, 1.7.912)
+godot --headless --path prototype -s tools/test_trzosek_bite.gd  # kłapnięcie Trzoska w widoku 3D: żuchwa, wypad do nogi gracza, sus w tył, cofanie, zwrot z krokami łap (raport Trzosek-AAA etap 1, 1.7.913)
 godot --path prototype --script tools/shot_trzosek_feed.gd -- --out=C:/tmp/feed.png […]  # stykówka jedzącego Trzoska… — okno, override.cfg
 godot --path prototype --script tools/shot_sleep3d.gd -- --out=C:/tmp/sleep.png […]  # stykówka póz snu wrogów (IDLE_PLAN.md I2; --heed — okno, override.cfg
 godot --headless --path prototype -s tools/test_mimic3d.gd  # E8: koszt przebranego Mimika nie większy niż gracza w tym samym stroju. E5a: odbarwienie stroju bez nakładki, żyły na skórze. Mimik w przebraniu w widoku 3D (MIMIC_PLAN.md…

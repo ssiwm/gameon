@@ -6008,7 +6008,7 @@ func _jaw_step(delta: float, anim: String, running: bool) -> void:
 	_sk.set_bone_pose_rotation(_jaw_bone, _sk.get_bone_rest(_jaw_bone).basis.get_rotation_quaternion() * Quaternion(_jaw_axis, deg_to_rad(_jaw)))
 
 ## Zwrot czworonoga (SPEC `turn_time`): głowa i szyja prowadzą, za nimi barki z przednimi łapami, biodra na końcu; łapy odrywają się i stają
-## w nowym miejscu — przednie w pierwszej części obrotu, tylne w drugiej (`_turn_raise`). Do 1.7.909 wilk obracał się cały w 0,16 s, a łapy
+## w nowym miejscu — przednie w pierwszej części obrotu, tylne w drugiej (`_turn_raise`). Do 1.7.912 wilk obracał się cały w 0,16 s, a łapy
 ## jechały po ziemi.
 const QUAD_TURN_LIFT := 0.10                  ## m
 func _quad_turn() -> void:

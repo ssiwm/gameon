@@ -45,7 +45,7 @@ Pijawka odtwarza pełną własną śmierć przed zatrzymaniem i zapadaniem model
 
 ## Kłapnięcie i zwrot Trzoska
 
-Od 1.7.910 (raport Trzosek-AAA, etap 1). Serwer (`enemy_pack.gd`) prowadzi wilka na STOP (18 px od środka gracza), w ostatniej 0,1 s zapowiedzi przesuwa go wypadem do CONTACT (14 px), a po trafieniu trzyma 0,12 s i cofa susem o 20 px w 0,3 s. Zdarzenie ciosu niesie rodzaj: `bite` (zęby na ciele, potem sus) albo `snap` (pudło: wyhamowanie). Gracz rysuje się w osobnej warstwie nad wrogami, więc pysk kończy ruch na bliższym brzegu jego nogi; wsunięty głębiej byłby niewidoczny.
+Od 1.7.913 (raport Trzosek-AAA, etap 1). Serwer (`enemy_pack.gd`) prowadzi wilka na STOP (18 px od środka gracza), w ostatniej 0,1 s zapowiedzi przesuwa go wypadem do CONTACT (14 px), a po trafieniu trzyma 0,12 s i cofa susem o 20 px w 0,3 s. Zdarzenie ciosu niesie rodzaj: `bite` (zęby na ciele, potem sus) albo `snap` (pudło: wyhamowanie). Gracz rysuje się w osobnej warstwie nad wrogami, więc pysk kończy ruch na bliższym brzegu jego nogi; wsunięty głębiej byłby niewidoczny.
 
 `enemy3d.gd` dokłada do klipów z modelu to, czego w nich nie ma:
 

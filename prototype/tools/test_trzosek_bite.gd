@@ -1,5 +1,5 @@
 extends SceneTree
-## Kłapnięcie Trzoska w widoku 3D (raport Trzosek-AAA etap 1, 1.7.910; enemy3d.gd `_jaw_step`, `_hop_step`, `_bite_offset`, `_quad_turn`).
+## Kłapnięcie Trzoska w widoku 3D (raport Trzosek-AAA etap 1, 1.7.913; enemy3d.gd `_jaw_step`, `_hop_step`, `_bite_offset`, `_quad_turn`).
 ## Żuchwa: rozwarta w zapowiedzi (też skróconej i wydłużonej poziomem trudności), zamknięta w chwili kontaktu i we śnie, po minucie ruchu bez
 ## narastającego obrotu kości. Wypad: czubek pyska w klatce kontaktu sięga brzegu nogi gracza stojącego CONTACT px dalej, ale nie wchodzi za nią.
 ## Trafienie (`bite`): sus w tył z łapami nad ziemią, lądowanie w postawie; zatrzymany na krawędzi nie odrywa łap; pudło (`snap`) bez susa.

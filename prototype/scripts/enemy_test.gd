@@ -4733,7 +4733,7 @@ func _test_trzosek_aim() -> void:
 	strip.queue_free()
 	await get_tree().physics_frame
 
-## Kłapnięcie Trzoska z doskoku (raport Trzosek-AAA L1 i A3, 1.7.910, enemy_pack.gd): staje STOP px przed graczem, w ostatniej AIM_LOCK rzuca się do
+## Kłapnięcie Trzoska z doskoku (raport Trzosek-AAA L1 i A3, 1.7.913, enemy_pack.gd): staje STOP px przed graczem, w ostatniej AIM_LOCK rzuca się do
 ## CONTACT, po trafieniu trzyma HOLD_T i odskakuje ok. HOP_PX w tył przodem do ofiary; nigdy nie jest bliżej niż NEAREST, a rytm jednego wilka
 ## (ok. 1,3 s) zostaje. Nad krawędź i w ścianę nie skacze; gracz, który w niego wejdzie, spycha go tyłem, wciąż przodem do siebie.
 func _test_trzosek_bite() -> void:
@@ -4783,7 +4783,7 @@ func _test_trzosek_bite() -> void:
 	check("Trzosek/kłapnięcie: nigdy bliżej niż %.0f px" % Pack.NEAREST, float(r.near) >= Pack.NEAREST - 0.5, "najbliżej %.1f px" % r.near)
 	check("Trzosek/odskok: zęby trzymają %.2f s, potem jeden sus ok. %.0f px w tył, cały czas przodem do ofiary i po ziemi" % [Pack.HOLD_T, Pack.HOP_PX],
 		float(r.held) <= 0.6 and absf(float(r.hop) - Pack.HOP_PX) <= 3.0 and not r.away and not r.air, "przytrzymanie %.1f px, sus %.1f px, tyłem %s, w powietrzu %s" % [r.held, r.hop, r.away, r.air])
-	check("Trzosek/rytm: następny kontakt jednego wilka po ok. 1,3 s, jak przed 1.7.910", float(r.next) >= 1.15 and float(r.next) <= 1.5, "%.2f s" % r.next)
+	check("Trzosek/rytm: następny kontakt jednego wilka po ok. 1,3 s, jak przed 1.7.913", float(r.next) >= 1.15 and float(r.next) <= 1.5, "%.2f s" % r.next)
 	# gracz wchodzi w wilka: ten cofa się przodem do niego
 	e._beh._turn_rest = 9.0
 	while e.winding or e._beh.retreat > 0.0:

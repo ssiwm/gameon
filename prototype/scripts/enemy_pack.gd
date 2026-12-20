@@ -21,7 +21,7 @@ const STALKER_FEAR_R := 260.0
 ## patrzył tam, dokąd się ostatnio ruszył, a gracz w 0,28 s zapowiedzi przebiega 16–27 px: ok. 65% kłapnięć na graczu w ruchu szło tyłem do niego.
 ## Kto uskoczy w ostatniej 0,1 s, ma okno — cios trafia tylko przed sobą (`front_only` w enemy_defs.gd).
 const AIM_LOCK := 0.1
-## Kłapnięcie z doskoku (raport Trzosek-AAA L1 i A3; odległości między środkami, w px). Do 1.7.909 wilk wbiegał graczowi w nogi, do 3 px od środka,
+## Kłapnięcie z doskoku (raport Trzosek-AAA L1 i A3; odległości między środkami, w px). Do 1.7.912 wilk wbiegał graczowi w nogi, do 3 px od środka,
 ## i zamykał kły w jego tułowiu albo za plecami. Teraz staje STOP px przed nim (pysk tuż przed ciałem), w ostatniej AIM_LOCK rzuca się do CONTACT
 ## (kły na brzegu nogi: gracz rysuje się w osobnej warstwie nad wrogami, więc pysk wsunięty głębiej znika za nim) i odskakuje jednym susem w tył,
 ## przodem do ofiary. Zasięg trafienia (`reach` + 6 px), obrażenia i zapowiedź bez zmian.
@@ -29,7 +29,7 @@ const STOP := 18.0
 const STOP_SLACK := 1.0              ## stojący wilk zaczyna zapowiedź najwyżej tyle dalej
 const CONTACT := 14.0
 const TEETH := 4.0                   ## px przed środkiem wilka: kto w biegu jest bliżej, minął już łeb, a zęby zamykają się za nim
-const LUNGE_MAX := 8.0               ## najdłuższy wypad: cofający się gracz dostaje cios z tej samej prędkości cofania co do 1.7.909
+const LUNGE_MAX := 8.0               ## najdłuższy wypad: cofający się gracz dostaje cios z tej samej prędkości cofania co do 1.7.912
 const LUNGE_AIR := 4.5               ## wypad w puste miejsce, gdy ofiara przeskoczyła albo minęła wilka
 const WALL_GAP := 5.5                ## px od środka wilka do kafla desek w kontakcie: widoczne deski stoją w środku kafla, pysk sięga 12 px
 const BRAKE := 800.0                 ## px/s²: hamowanie zapowiedzi (enemy.gd `_tick_server`)
@@ -43,13 +43,13 @@ const GUARD_MIN := 0.15              ## …i postawa do końca przerwy między c
 ## Ofiara biegnąca wprost na wilka przebywa w zapowiedzi 27 px, więc zapowiedź z miejsca się spóźnia i zęby zamykają się tuż za jej plecami — tak
 ## przebiega się przez watahę. W co drugim kłapnięciu (GUESS) wilk wyprzedza ofiarę, która biegnie na niego od RUSH_T s: zaczyna wcześniej o tę drogę i ofiara
 ## wbiega mu w zęby (zapowiedź widać przez całe 0,28 s; zwód albo skok dalej ratuje). Losuje serwer, osobno na każdy cios; z miejsca i w ucieczce
-## nic się nie zmienia. Biegający tam i z powrotem przez trójkę w ośmiu rytmach obrywa w 160 s ok. 31 razy (do 1.7.909 40).
+## nic się nie zmienia. Biegający tam i z powrotem przez trójkę w ośmiu rytmach obrywa w 160 s ok. 31 razy (do 1.7.912 40).
 const GUESS := 0.5
 const RUSH_T := 0.1                  ## przy 0,2 s ofiara była już za blisko (12–26 px) i zęby prawie zawsze zamykały się za nią
 const RUSH_V := 60.0                 ## px/s: wolniej (kucanie 45) to jeszcze nie bieg na wilka
 const SKID_T := 0.25                 ## s: pudło — wyhamowanie, zęby w powietrzu; bez odskoku, bo ofiara bywa już za nim
 const SKID_LOCK := 0.1               ## …zwrot zablokowany przez tyle
-## Kolejka do ciosu (L3.1): wspólny zegar kłapnięć na jednego gracza, trzymany na jego węźle. Do 1.7.909 dwa wilki stały w jednym punkcie i gryzły
+## Kolejka do ciosu (L3.1): wspólny zegar kłapnięć na jednego gracza, trzymany na jego węźle. Do 1.7.912 dwa wilki stały w jednym punkcie i gryzły
 ## 0,17 s po sobie, a drugi cios wpadał w nietykalność gracza (0,6 s). Z doskokiem i odskokiem para sama wchodziła na zmianę i rany szły o połowę
 ## szybciej (24 zamiast 15 na 20 s), więc odstęp między kontaktami trzyma dawne tempo: para rani jak jeden wilk, trzy i więcej najwyżej 1,3 raza
 ## na sekundę.
@@ -63,7 +63,7 @@ static var clock := 0.0              ## s gry, odkąd jakikolwiek Trzosek nie ś
 static var _clock_frame := -1
 const FACE_R := 48.0                 ## px: z tak bliska wilk stoi, cofa się i czeka przodem do ofiary, a nie tam, dokąd idzie (w kolejce o miejsce dalej)
 ## Miejsca w kolejce: kto czeka, staje SLOT px za każdym kolegą, który po tej samej stronie ma do ofiary bliżej (gryzący też: po susie w tył ląduje
-## przed czekającymi). Do 1.7.909 wszyscy stali w jednym paśmie i przy trzech wilkach co trzecia para w jednym punkcie. Dalej niż SLOT_MAX miejsc
+## przed czekającymi). Do 1.7.912 wszyscy stali w jednym paśmie i przy trzech wilkach co trzecia para w jednym punkcie. Dalej niż SLOT_MAX miejsc
 ## nikt nie staje: stamtąd nie zdążyłby na swoją kolej.
 const SLOT := 13.0
 const SLOT_MAX := 3
@@ -178,7 +178,7 @@ func chase_state() -> int:
 func stop_gap() -> float:
 	return STOP
 
-## Zęby są z przodu: kto przebiega i minął już łeb, nie obrywa (do 1.7.909 cios łapał go jeszcze w środku wilka). Stojącego przy barku dosięgną:
+## Zęby są z przodu: kto przebiega i minął już łeb, nie obrywa (do 1.7.912 cios łapał go jeszcze w środku wilka). Stojącego przy barku dosięgną:
 ## wilk przyparty do ściany nie ma dokąd się cofnąć.
 func front_gap(target: Node2D) -> float:
 	return TEETH if target is CharacterBody2D and absf((target as CharacterBody2D).velocity.x) >= RUSH_V else super(target)

@@ -42,14 +42,14 @@ const KINDS := {
 			"back": ["bld_wall", 0.5, Color(0.22, 0.23, 0.24), 0.8, "stone"], "cut": ["bld_cut", 1.0 / 2.4, Color(0.36, 0.35, 0.335), 0.9, ""],
 			"plinth": ["bld_plinth", 1.0 / 2.16, Color(0.17, 0.17, 0.18), 0.9, "organic"]},
 	# hala (Skład 1.3, hala stacji 1.2): żelbetowy szkielet (słupy, pilastry, strop) z wypełnieniem z cegły — ta sama cegła co mury mapy
-	"hall": {"wall": ["wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, "stone"], "col": ["bld_wall", 0.5, Color(0.30, 0.31, 0.33), 0.9, "stone"],
-			"slab": ["bld_slab", 0.25, Color(0.30, 0.31, 0.33), 0.9, "stone"], "back": ["wall", 0.7, Color(0.20, 0.20, 0.22), 0.85, "stone"],
+	"hall": {"wall": ["wall", Level3D.BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, "stone"], "col": ["bld_wall", 0.5, Color(0.30, 0.31, 0.33), 0.9, "stone"],
+			"slab": ["bld_slab", 0.25, Color(0.30, 0.31, 0.33), 0.9, "stone"], "back": ["wall", Level3D.BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.85, "stone"],
 			"cut": ["bld_cut", 1.0 / 2.4, Color(0.36, 0.35, 0.335), 0.9, ""], "plinth": ["bld_plinth", 1.0 / 2.16, Color(0.17, 0.17, 0.18), 0.9, "organic"]},
 	# bunkier w skale (kryjówka, zalana hala B1): materiały jak „hall” (żelbetowy szkielet, ciepła cegła ścian — tu jest bezpiecznie), ale zakopany (`buried`):
 	# bez okapu, attyki, cokołu, pilastrów i okien; strop z otworami szybów (kafle wiersza dachu poza murem), słupy z dala od otworów w stropie
 	# i w podłodze; kondygnacje to osobne wpisy jeden nad drugim (strop dolnej jest podłogą górnej)
-	"vault": {"wall": ["wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, "stone"], "col": ["bld_wall", 0.5, Color(0.30, 0.31, 0.33), 0.9, "stone"],
-			"slab": ["bld_slab", 0.25, Color(0.30, 0.31, 0.33), 0.9, "stone"], "back": ["wall", 0.7, Color(0.20, 0.20, 0.22), 0.85, "stone"],
+	"vault": {"wall": ["wall", Level3D.BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, "stone"], "col": ["bld_wall", 0.5, Color(0.30, 0.31, 0.33), 0.9, "stone"],
+			"slab": ["bld_slab", 0.25, Color(0.30, 0.31, 0.33), 0.9, "stone"], "back": ["wall", Level3D.BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.85, "stone"],
 			"cut": ["bld_cut", 1.0 / 2.4, Color(0.36, 0.35, 0.335), 0.9, ""], "plinth": ["bld_plinth", 1.0 / 2.16, Color(0.17, 0.17, 0.18), 0.9, "organic"],
 			"buried": true},
 	# hala z blachy (hala Żyły 1.3, dawny tartak): stalowy szkielet (słupy, podciągi, płatwie zamiast żeber), ściany i dach z rdzawej blachy
