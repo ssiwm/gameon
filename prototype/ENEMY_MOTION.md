@@ -16,7 +16,7 @@
 | Kapłan | ritual | 0,70 / 0,82 |
 | Skoczek | pounce | 0,30 / 0,38 |
 | Żerca | snatch | 0,40 / 0,56 |
-| Trzosek | bite | 0,28 / 0,42 |
+| Trzosek — zęby na ciele / w powietrzu | bite / snap | 0,28 / 0,42 |
 | Ćma | dive | 0,20 / 0,40 |
 | Szarża / rzut Wołka | charge / throw | 0,70 / 0,25; 0,60 / 0,52 |
 | Amortyzacja lądowania | landing | 0,00 / 0,24 |
@@ -42,6 +42,18 @@ Humanoidy korygują biodra do zasięgu nóg. Podporowe stopy mają cele w świec
 Widok próbuje wysokość i normalną podłoża promieniami fizyki 2D w zakresie ±8 px, z maksymalną korektą terenu 45 cm. Stan `grounded` utrzymuje pozę lotu także przy zerowej prędkości w szczycie skoku. Lądowanie po opadaniu uruchamia amortyzację zależną od prędkości. Pełzak wiszący pod stropem nie jest traktowany jak spadający.
 
 Pijawka odtwarza pełną własną śmierć przed zatrzymaniem i zapadaniem modelu. Ćma porusza skrzydłami pionowo i obraca normalne oraz styczne. Materiały pozostałych modeli i geometria GLB zostały zachowane.
+
+## Kłapnięcie i zwrot Trzoska
+
+Od 1.7.910 (raport Trzosek-AAA, etap 1). Serwer (`enemy_pack.gd`) prowadzi wilka na STOP (18 px od środka gracza), w ostatniej 0,1 s zapowiedzi przesuwa go wypadem do CONTACT (14 px), a po trafieniu trzyma 0,12 s i cofa susem o 20 px w 0,3 s. Zdarzenie ciosu niesie rodzaj: `bite` (zęby na ciele, potem sus) albo `snap` (pudło: wyhamowanie). Gracz rysuje się w osobnej warstwie nad wrogami, więc pysk kończy ruch na bliższym brzegu jego nogi; wsunięty głębiej byłby niewidoczny.
+
+`enemy3d.gd` dokłada do klipów z modelu to, czego w nich nie ma:
+
+- **Żuchwa** (SPEC `jaw`, `_jaw_step`): żaden klip nie ma jej ścieżki, więc kąt liczy kod i ustawia go od pozy spoczynkowej. Ustawiany względem bieżącej pozy sumowałby się z klatki na klatkę.
+- **Przyczajenie i wypad** (`_bite_offset`): tułów cofa się i obniża, a w ostatniej 0,1 s wyciąga do przodu; łapy trzyma IK. Szczęki zaczynają się zamykać 0,05 s przed kontaktem.
+- **Sus w tył** (`_hop_step`): poza idzie z drogi modelu, nie z zegara. U klienta pozycja spóźnia się za zdarzeniem o bufor interpolacji, a sus zatrzymany na krawędzi albo ścianie nie odrywa wilka od ziemi. Pozy lotu pochodzą z klipu `land`, a łuk (0,16 m) jest liczony od najniższej łapy zmieszanej pozy.
+- **Zwrot** (SPEC `turn_time` 0,28 s, `_quad_turn`, `_turn_raise`): głowa wyprzedza barki, barki biodra, a łapy odrywają się i stają w nowym miejscu, przednie przed tylnymi. W zapowiedzi zwrot kończy się przed zamknięciem zębów.
+- **Cofanie** (`_backing`): tyłem wilk idzie stępem z krokiem wstecz, nie galopem.
 
 ## Chód Wołka
 
@@ -88,7 +100,7 @@ godot --headless --path prototype -s tools/audit_enemy_assets.gd -- --out=/tmp/e
 python3 prototype/tools/test_enemy_motion_proxy.py
 godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --motion-server
 godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --motion-client --motion-port=19074
-godot --headless --path prototype -- --host --enemytest --autoquit=150
+godot --headless --path prototype -- --host --enemytest --autoquit=240
 godot --headless --path prototype -- --host --stalkertest --autoquit=300
 godot --path prototype -s tools/shot_enemy_motion.gd -- --dir=/tmp/enemy-film
 godot --path prototype -s tools/bench_enemy_motion.gd -- --count=36 --out=/tmp/enemy-bench.json

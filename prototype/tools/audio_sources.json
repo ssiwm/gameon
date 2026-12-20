@@ -361,6 +361,22 @@
    "supplier": "Bart Kamski",
    "license": "sonniss-gdc-2.0"
   },
+  "dog_growl_shihtzu": {
+   "kind": "lib",
+   "file": "sonniss/2020/Soundopolis - Dogs/Dog_Shih Tzu_Growl_Fienup_002.wav",
+   "sha256": "6e6399f9919d6ff8cee69f028da0208ef45cd8157345c5a7272e976ea25e47c2",
+   "pack": "Sonniss GDC 2020 — Dogs",
+   "supplier": "Soundopolis",
+   "license": "sonniss-gdc-2.0"
+  },
+  "dog_growl_yorkshire": {
+   "kind": "lib",
+   "file": "sonniss/2020/Soundopolis - Dogs/Dog_Yorkshire Terrier_Growl_Fienup_001.wav",
+   "sha256": "c3e9c5dbb693417f5d6f8ad7e807efb561b0f3c9eed4b6f45cb8b4ab20905e05",
+   "pack": "Sonniss GDC 2020 — Dogs",
+   "supplier": "Soundopolis",
+   "license": "sonniss-gdc-2.0"
+  },
   "dog_whimper": {
    "kind": "lib",
    "file": "sonniss/2020/Soundopolis - Dogs/Dog_German Short-Haired Pointer_Bark and Whimper_Fienup_001.wav",
@@ -1639,6 +1655,14 @@
    "sha256": "14d282072c76428b6cd5c6998b69c9f251ab9f61f8bf125ccc6247d338813305",
    "pack": "Sonniss GDC 2019 — Zombie",
    "supplier": "Glitchedtones",
+   "license": "sonniss-gdc-2.0"
+  },
+  "zombie_bite_04": {
+   "kind": "lib",
+   "file": "sonniss/2023/344 Audio - Flesh, Bones & Gore/Zombie Bite 04.wav",
+   "sha256": "382588c040465c31935184789b508839259a257e32b1e7a39a5f9a938c792599",
+   "pack": "Sonniss GDC 2023 — Flesh, Bones & Gore",
+   "supplier": "344 Audio",
    "license": "sonniss-gdc-2.0"
   }
  }

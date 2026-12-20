@@ -1547,6 +1547,18 @@
   "sfx/enemies/trzosek_attack_3",
   0
  ],
+ "trzosek_bite_1": [
+  "sfx/enemies/trzosek_bite_1",
+  0
+ ],
+ "trzosek_bite_2": [
+  "sfx/enemies/trzosek_bite_2",
+  0
+ ],
+ "trzosek_bite_3": [
+  "sfx/enemies/trzosek_bite_3",
+  0
+ ],
  "trzosek_death_1": [
   "sfx/enemies/trzosek_death_1",
   0
@@ -1567,6 +1579,18 @@
   "sfx/enemies/trzosek_eat_3",
   0
  ],
+ "trzosek_growl_1": [
+  "sfx/enemies/trzosek_growl_1",
+  0
+ ],
+ "trzosek_growl_2": [
+  "sfx/enemies/trzosek_growl_2",
+  0
+ ],
+ "trzosek_growl_3": [
+  "sfx/enemies/trzosek_growl_3",
+  0
+ ],
  "trzosek_sleep_1": [
   "sfx/enemies/trzosek_sleep_1",
   0
@@ -1577,6 +1601,18 @@
  ],
  "trzosek_sleep_3": [
   "sfx/enemies/trzosek_sleep_3",
+  0
+ ],
+ "trzosek_snap_1": [
+  "sfx/enemies/trzosek_snap_1",
+  0
+ ],
+ "trzosek_snap_2": [
+  "sfx/enemies/trzosek_snap_2",
+  0
+ ],
+ "trzosek_snap_3": [
+  "sfx/enemies/trzosek_snap_3",
   0
  ],
  "ui_click": [

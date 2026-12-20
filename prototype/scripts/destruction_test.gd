@@ -754,9 +754,17 @@ func _barriers() -> void:
 	tz.wake()
 	tz._lead_at(player.global_position)
 	var hp0 := float(pl.hp)
-	await _frames(4.0)
+	var bites: Array = []                                            # odstęp od kafla desek w każdym kontakcie (raport Trzosek-AAA L1: zęby na deskach, nie w powietrzu)
+	var tz_seq: int = tz.visual_attack_seq
+	for i in int(4.0 / get_physics_process_delta_time()):
+		await get_tree().physics_frame
+		if tz.visual_attack_seq != tz_seq:
+			tz_seq = tz.visual_attack_seq
+			bites.append(snappedf(tz.global_position.x - base.x - 8.0, 0.1))
 	check("Trzosek: ślad za deskami → podchodzi i drapie (HP %.0f → %.0f), zostaje po swojej stronie (x %+.0f)" % [hp0, float(pl.hp) if is_instance_valid(pl) else 0.0, tz.global_position.x - base.x],
 		is_instance_valid(pl) and float(pl.hp) <= hp0 - 8.0 and tz.global_position.x > base.x + 8.0 and tz.global_position.x < base.x + 30.0)
+	check("Trzosek: gryzie deski z wypadu do nich, potem z tego samego miejsca (odstępy %s px, cel %.1f)" % [str(bites), float(tz._beh.WALL_GAP)],
+		bites.size() >= 2 and bites.all(func(g: float) -> bool: return absf(g - float(tz._beh.WALL_GAP)) <= 1.0) and not tz._beh.hopping)
 	tz.queue_free()
 	pl.queue_free()
 	await _frames(0.1)

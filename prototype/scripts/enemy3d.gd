@@ -237,6 +237,7 @@ const SPEC := {
 	# Światło zapowiedzi (raport Trzosek-AAA V2): do 1.7.907 domyślne, ustawione pod Wołka — 2,6 m zasięgu przy wilku długości 1,72 m, więc podłoga
 	# była jaśniejsza niż w snopie latarki, a kłów nie było widać. Teraz krótkie, tuż przed pyskiem od strony kamery, tylko na wilki i graczy.
 	"trzosek": {"ao_strength": 0.5, "flare": 0.35, "eye_light": {"range": 1.05, "energy": 2.6, "atten": 0.8, "fog": 0.0, "at": [0.30, -0.10, 0.26]}, "fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
+		"jaw": "tripo__Head_3", "turn_time": 0.28,
 		"eyes": true, "eye_bone": "tripo__Head_2", "eye_off": [0.225, 0.0, 0.088, 0.016], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
 	# (`DEFORM`), tak jak wypiek `concept/static_tripo_bake.py` — poza z numeru klatki sprite'a 2D (animacja idzie w tempie gry).
@@ -3078,6 +3079,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		# w obie strony (_apply_biped). Odbicie lustrem w jednej klatce zdradzało go na tle graczy, którzy od 1.7.216 się obracają.
 		if not (_clip == "attack" and _clip_t < clip_duration("attack") * 0.25):
 			var tt := float(_spec.get("turn_time", TURN_TIME))
+			if anim == "windup" and _spec.get("quad", false):
+				tt = clampf(_motion_remaining, 0.04, TURN_TIME) if is_finite(_motion_remaining) else TURN_TIME     # pysk musi zdążyć za ofiarą, zanim zamkną się zęby
 			var goal := -1.0 if flip else 1.0
 			_face_goal = goal
 			_face = move_toward(_face, goal, delta * 2.0 / tt) if _t > delta else goal
@@ -3201,13 +3204,15 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		if _spec.get("burrow_clips", false):
 			cycle_px = _burrow_stride(speed_px)
 		elif _spec.get("quad", false) and _qhas("gallop"):
-			if speed_px > QUAD_GAIT_PX[1]:
+			if _backing():
+				_gallop_on = false                                    # tyłem nie galopuje: drobi stępem
+			elif speed_px > QUAD_GAIT_PX[1]:
 				_gallop_on = true
 			elif speed_px < QUAD_GAIT_PX[0]:
 				_gallop_on = false
 			cycle_px = lerpf(QUAD_WALK_STRIDE, cycle_px, _gallop_w)      # stęp ma krótszy krok niż galop; galop — krok łapy klipu przy każdej prędkości
 		_cycle_px = cycle_px
-		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead else 1.0)     # ciągnie tyłem: krok wstecz
+		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead or _backing() else 1.0)     # ciągnie albo cofa się tyłem: krok wstecz
 		if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5:
 			anim = "idle"
 	if _drip_grow:
@@ -3301,6 +3306,9 @@ func trigger(clip: String, action := "") -> void:
 		_motion_pending = ""
 		_motion_weight = 1.0 if clips_on and _motion_name != "" else 0.0
 		_contact_frame = _motion_weight > 0.0 or bool(_spec.get("burrow_clips", false))
+		_hop_t = 0.0 if next == "bite" and _motion_weight > 0.0 else -1.0
+		_hop_x = -INF
+		_hop_v = 0.0
 		if next in RELEASES and _motion_weight > 0.0:
 			# zapowiedź szarży Wołka (A2): z postawy na kostkach od razu galop — przejście z ostatniej pozy zapowiedzi, bez części „odzyskania”
 			# klipu (wraca do pozy stojącej i na 0,1 s prostowała go w pierwszym susie)
@@ -5130,7 +5138,7 @@ func _leech_pose(anim: String, i: int, n: int) -> Array:
 const QUAD_ATTACK_CONTACT := 9.0 / 32.0      ## ułamek klipu „attack”: pysk najdalej z przodu (kłapnięcie) — zgrany z kontaktem ciosu w grze
 ## Wybór chodu: px/s prędkości bezwzględnej — galop powyżej [1], z powrotem stęp poniżej [0] (histereza). Nie ułamek prędkości rodzaju:
 ## Trzosek spowolniony błotem (×0,58), wodą (×0,72) albo rozpychaniem watahy biegnie dalej galopem, tylko wolniej; stępem idzie
-## wataha krążąca w oczekiwaniu (enemy_pack.gd `_hover`: do 0,3 × prędkość ≈ 26 px/s) i wilk ruszający / stający.
+## wataha krążąca w oczekiwaniu (enemy_pack.gd `_hover`: do 0,2 × prędkość ≈ 18 px/s), wilk ruszający i stający oraz każdy cofający się (`_backing`).
 const QUAD_GAIT_PX := [18.0, 26.0]
 ## s: przejście stęp ↔ galop. Klipy mają inną kolejność stawiania łap (żadne przesunięcie fazy ich nie zgrywa), więc mieszanka w tej
 ## samej fazie to chód, którego wilk nie ma — przy 30–50% galopu przednia łapa zmienia kierunek 6–8 razy na cykl zamiast 2
@@ -5659,7 +5667,8 @@ func _pose_quad(anim: String, delta: float) -> void:
 		len = _ap.get_animation(_ap_name).length
 	var clips := _qhas("gallop")
 	var idle_t := float(_spec.get("idle_t", 0.0)) * len
-	var running := anim == "run" or anim == "walk"
+	_hop_step(delta)
+	var running := (anim == "run" or anim == "walk") and _hop_t < 0.0
 	_qw = move_toward(_qw, 1.0 if running else 0.0, delta * BLEND_RATE * 0.5)
 	_gallop_w = move_toward(_gallop_w, (1.0 if _gallop_on else 0.0) if running else _gallop_w, delta / QUAD_GAIT_FADE)
 	var sy := 1.0
@@ -5675,7 +5684,10 @@ func _pose_quad(anim: String, delta: float) -> void:
 	var s_hit: Array = []
 	var s_death: Array = []
 	var s_eat: Array = []
+	var s_hop: Array = []
+	var s_hop2: Array = []
 	var attack_clip := false
+	var attack_w := _motion_weight
 	if _ap != null and _ap_name != "":
 		if not _qsamp.has("idle"):
 			_qsamp["idle"] = _sample_quad(0.0, "idle") if clips else _sample_quad(idle_t)     # klip idle: cztery łapy na ziemi
@@ -5691,13 +5703,24 @@ func _pose_quad(anim: String, delta: float) -> void:
 			s_air = _sample_quad(f * _qlen("jump"), "jump")
 		elif _air_w > 0.002:
 			s_air = _qsamp["air"]
-		if not _dead and _motion_weight > 0.001 and _motion_name == "bite" and _qhas("attack"):
-			# zapowiedź (do kontaktu) i odzyskanie równowagi (po nim) w czasie gry, klip rozciągnięty do obu odcinków
+		if not _dead and _qhas("attack") and (_hop_t >= 0.0 or _motion_weight > 0.001 and _motion_name in ["bite", "snap"]):
+			# zapowiedź (do kontaktu) i po pudle odzyskanie równowagi w czasie gry, klip rozciągnięty do obu odcinków; po trafieniu poza kontaktu
+			# zostaje (zęby trzymają), a sus w tył bierze klip `land`
 			var c := Motion.contact("bite")
 			var r := Motion.recovery("bite")
 			var al := _qlen("attack")
 			var tc := al * QUAD_ATTACK_CONTACT
 			var at := tc * clampf(_motion_time / c, 0.0, 1.0) if _motion_time < c else tc + (al - tc) * clampf((_motion_time - c) / r, 0.0, 1.0)
+			if _hop_t >= 0.0:
+				at = tc
+				attack_w = 1.0 - maxf(smoothstep(0.02, 0.22, _hop_v), smoothstep(HOP_WAIT, HOP_WAIT + 0.14, _hop_t))
+			elif _clip == "attack":
+				attack_w *= 1.0 - _qw * smoothstep(0.15, 0.3, _clip_t)        # po pudle biegnie dalej: nogi biorą bieg
+			if _hop_t >= 0.0:
+				if _hop_v > 0.0 and _qhas("land"):
+					var al2 := _qlen("land")
+					s_hop = _sample_quad(lerpf(HOP_TUCK[0], HOP_TUCK[1], minf(_hop_v * 2.0, 1.0)) * al2, "land")
+					s_hop2 = _sample_quad(lerpf(HOP_REACH[0], HOP_REACH[1], maxf(_hop_v * 2.0 - 1.0, 0.0)) * al2, "land")
 			s_attack = _sample_quad(at, "attack")
 			attack_clip = true
 		if not _dead and _clip == "hit" and _qhas("hit_l"):
@@ -5750,8 +5773,13 @@ func _pose_quad(anim: String, delta: float) -> void:
 			_qcurl = 0.0
 	if not s_air.is_empty():
 		_mix_quad(s_air, _air_w)                  # lot: klip skoku (albo faza „wyciągnięta” chodu) po bazowej pozie idle / bieg
-	if attack_clip:
-		_mix_quad(s_attack, _motion_weight)
+	if not s_hop.is_empty():
+		var hop_w := _hop_w()
+		var open := smoothstep(HOP_OPEN.x, HOP_OPEN.y, _hop_v)
+		_mix_quad(s_hop, hop_w)
+		_mix_quad(s_hop2, open if hop_w >= 0.999 else open * hop_w)
+	if attack_clip and attack_w > 0.001:
+		_mix_quad(s_attack, attack_w)
 	if not s_hit.is_empty():
 		var u := _clip_t / clip_duration("hit")
 		_mix_quad(s_hit, QUAD_HIT_W * minf(1.0, u * 8.0) * (1.0 - smoothstep(0.7, 1.0, u)))
@@ -5806,9 +5834,19 @@ func _pose_quad(anim: String, delta: float) -> void:
 		var landing := Motion.sample("landing", _landing_t)
 		pitch += deg_to_rad(float(landing.get("pitch", 0.0))) * _landing_strength
 		sy -= float(landing.get("drop", 0.0)) * _landing_strength
+	if attack_clip and not _dead:
+		_hop_low = maxf(_paws_low(), 0.0) if _hop_v > 0.0 and _hop_t >= 0.0 else 0.0      # łapy pod ziemią podnosi już podparcie (`_quad_support`)
+		var off := _bite_offset()
+		shift += off.x
+		lift += off.y
+		pitch += off.z
 	if not _spine.is_empty():
 		for bi in _spine:
 			_rot_world(bi, Vector3.RIGHT, arch / float(_spine.size()))
+	if not _dead:
+		_quad_turn()
+		_head_shake()
+	_jaw_step(delta, anim, running)
 	var yaw := deg_to_rad(float(_spec.get("yaw", 0.0)))
 	_tilt.basis = Basis.IDENTITY
 	_pivot.basis = Basis(Vector3.BACK, pitch) * Basis(Vector3.RIGHT, roll) * Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3(_scale, _scale * sy, _scale))
@@ -5843,6 +5881,160 @@ func _pose_quad(anim: String, delta: float) -> void:
 		_q_anchor.clear()
 	_gore_update()
 
+## Kłapnięcie Trzoska (raport Trzosek-AAA L1, A2, A3). Symulacja (enemy_pack.gd): zapowiedź, w ostatniej 0,1 s wypad do ciała gracza, po trafieniu
+## 0,12 s przytrzymania i sus w tył na 20 px w 0,3 s, po pudle wyhamowanie. Obraz: przyczajenie z rozwarciem szczęk, wyciągnięcie w wypadzie,
+## zęby zamknięte w kontakcie, szarpnięcie łbem, sus w powietrzu (łuk tylko w obrazie, `HOP_LIFT`) i lądowanie w postawie bojowej.
+## Sus idzie z drogi modelu, nie z zegara: u klienta pozycja spóźnia się za zdarzeniem ciosu o bufor interpolacji, a sus zatrzymany na krawędzi
+## albo ścianie nie odrywa wilka od ziemi.
+const HOP_PX := 20.0                          ## px: droga susa (enemy_pack.gd HOP_PX)
+const HOP_WAIT := 0.22                        ## s od kontaktu: kto nie ruszył do tyłu, wraca do postawy
+const HOP_END := 0.8
+const HOP_TUCK := [0.17, 0.305]               ## ułamki klipu `land` w pierwszej połowie susa: odbicie i podkulone łapy…
+const HOP_REACH := [0.62, 0.78]               ## …i w drugiej: łapy wyciągnięte do lądowania. Środek klipu (stanie na tylnych łapach) pomijamy: w 0,3 s
+const HOP_OPEN := Vector2(0.34, 0.76)         ## lotu tułów unosi się o kilkanaście centymetrów, nie o pół metra. Tu: przejście między nimi (część drogi)
+const HOP_LIFT := 0.16                        ## m: najniższa łapa w połowie susa (klip `land` sam leci do pół metra nad ziemią — `_hop_low` to zdejmuje)
+const BITE_AIM := 0.1                         ## s: początek wypadu (enemy_pack.gd AIM_LOCK)
+const BITE_GATHER := Vector3(-0.12, -0.07, 3.0)      ## przyczajenie przed wypadem: m w przód, m w górę, ° nosa w górę
+const BITE_REACH := Vector3(-0.02, -0.02, -2.0)      ## wyciągnięcie w kontakcie: czubek pyska 12 px od środka wilka, kilka centymetrów w nodze gracza (enemy_pack.gd CONTACT)
+const BITE_TUG := 0.07                               ## m: …i szarpnięcie do siebie, póki zęby trzymają
+var _hop_t := -1.0                            ## s od kontaktu trafionego kłapnięcia; −1 — nie trwa
+var _hop_x := -INF                            ## px wzdłuż zwrotu: najdalej w przód od kontaktu
+var _hop_v := 0.0                             ## 0..1: przebyta część susa
+var _hop_low := 0.0                           ## m nad ziemią: najniższa łapa zmieszanej pozy, zanim podniesie ją łuk susa
+## m nad ziemią (w pozie modelu) najniższej z czterech łap bieżącej pozy.
+func _paws_low() -> float:
+	var low := INF
+	for key in _q_limbs:
+		var toe := int(_q_limbs[key][4])
+		low = minf(low, _gp(toe).origin.y - _sk.get_bone_global_rest(toe).origin.y)
+	return low * _scale if is_finite(low) else 0.0
+
+func _hop_step(delta: float) -> void:
+	if _hop_t < 0.0:
+		return
+	_hop_t = _clip_t if _clip == "attack" else _hop_t + delta
+	var x := global_position.x / PX * _face_goal
+	_hop_x = maxf(_hop_x, x)
+	_hop_v = maxf(_hop_v, clampf((_hop_x - x) / HOP_PX, 0.0, 1.0))
+	if _dead or _hop_t > HOP_END or _hop_v >= 1.0 or (_hop_v <= 0.0 and _hop_t > HOP_WAIT + 0.14):
+		_hop_t = -1.0
+
+func _hop_w() -> float:
+	return smoothstep(0.02, 0.2, _hop_v) * (1.0 - smoothstep(0.78, 1.0, _hop_v)) if _hop_t >= 0.0 else 0.0
+
+## Przesunięcie tułowia w kłapnięciu: x — m w przód, y — m w górę, z — rad nosa w górę. Łapy trzyma `_quad_support`.
+func _bite_offset() -> Vector3:
+	var off := Vector3.ZERO
+	if _hop_t >= 0.0:
+		off = BITE_REACH - Vector3(BITE_TUG * smoothstep(0.03, 0.12, _hop_t), 0.0, 0.0)
+		off *= 1.0 - maxf(smoothstep(0.0, 0.2, _hop_v), smoothstep(HOP_WAIT, HOP_WAIT + 0.14, _hop_t))
+		off.y += smoothstep(0.0, 0.12, _hop_v) * (1.0 - smoothstep(0.86, 1.0, _hop_v)) * (HOP_LIFT * 4.0 * _hop_v * (1.0 - _hop_v) - _hop_low)
+	elif _clip == "attack":
+		off = BITE_REACH * (1.0 - smoothstep(0.1, 0.3, _clip_t))
+	else:
+		var left := _bite_left()
+		var gather := smoothstep(0.0, 1.0, 1.0 - (left - BITE_AIM) / maxf(Motion.contact("bite") - BITE_AIM, 0.01))
+		off = (BITE_GATHER * gather).lerp(BITE_REACH, smoothstep(0.0, 1.0, 1.0 - left / BITE_AIM)) * _motion_weight
+	off.z = deg_to_rad(off.z)
+	return off
+
+## s do kontaktu w zapowiedzi, w czasie klipu (0,28 s): skala trudności skraca albo wydłuża przyczajenie, nie samo zamknięcie szczęk.
+func _bite_left() -> float:
+	return _motion_remaining if is_finite(_motion_remaining) and _clip != "attack" else maxf(Motion.contact("bite") - _motion_time, 0.0)
+
+## Szarpnięcie łbem: po trafieniu zęby trzymają i rwą na boki, po pudle wilk otrząsa pysk. Szyja i głowa po połowie, w osi tułowia.
+func _head_shake() -> void:
+	var yaw := 0.0
+	var roll := 0.0
+	if _hop_t >= 0.0:
+		var env := smoothstep(0.0, 0.03, _hop_t) * (1.0 - smoothstep(0.14, 0.30, _hop_t))
+		yaw = deg_to_rad(34.0) * sin(TAU * _hop_t / 0.15) * env
+		roll = deg_to_rad(16.0) * sin(TAU * _hop_t / 0.15 + 0.6) * env
+	elif _clip == "attack" and _motion_name == "snap":
+		var env := smoothstep(0.10, 0.16, _clip_t) * (1.0 - smoothstep(0.26, 0.42, _clip_t))
+		yaw = deg_to_rad(16.0) * sin(TAU * (_clip_t - 0.10) / 0.14) * env
+		roll = deg_to_rad(18.0) * sin(TAU * (_clip_t - 0.10) / 0.14 + 0.9) * env
+	if absf(yaw) + absf(roll) < 0.001:
+		return
+	for n in ["tripo__Spine_4", "tripo__Head_0"]:
+		var bi := _sk.find_bone(n)
+		if bi >= 0:
+			_rot_world(bi, Vector3.UP, yaw * 0.5)
+			_rot_world(bi, Vector3.BACK, roll * 0.5)
+
+## Żuchwa (SPEC `jaw`: kość; żaden klip jej nie rusza). Kąt ° od pozy modelu, który ma pysk uchylony: + zamyka, − otwiera.
+const JAW_SHUT := 30.0
+const JAW_OPEN := -26.0
+const JAW_SNAP := 0.05                        ## s przed kontaktem: szczęki zaczynają się zamykać
+var _jaw := 20.0
+var _jaw_bone := -2                           ## −2: jeszcze nie szukana
+var _jaw_axis := Vector3.RIGHT
+func _jaw_step(delta: float, anim: String, running: bool) -> void:
+	if _jaw_bone == -2:
+		_jaw_bone = _sk.find_bone(String(_spec.get("jaw", "")))
+		if _jaw_bone >= 0:
+			_jaw_axis = (_sk.get_bone_global_rest(_jaw_bone).basis.orthonormalized().inverse() * Vector3.RIGHT).normalized()
+	if _jaw_bone < 0:
+		return
+	var want := 20.0                              # spokojny: prawie zamknięta
+	var rate := 12.0
+	if _dead:
+		want = -6.0
+		rate = 5.0
+	elif _hop_t >= 0.0:
+		want = JAW_SHUT if _hop_t < 0.17 else 6.0
+		rate = 70.0 if _hop_t < 0.17 else 14.0
+	elif _clip == "attack":                       # pudło: zęby zderzają się w powietrzu i zaraz znów są widoczne
+		want = JAW_SHUT if _clip_t < 0.08 else 0.0
+		rate = 70.0 if _clip_t < 0.08 else 14.0
+	elif anim == "windup":
+		var left := _bite_left()
+		want = JAW_SHUT if left <= JAW_SNAP else lerpf(14.0, JAW_OPEN, smoothstep(0.0, 0.55, 1.0 - (left - JAW_SNAP) / maxf(Motion.contact("bite") - JAW_SNAP, 0.01)))
+		rate = 70.0 if left <= JAW_SNAP else 30.0
+	elif _clip == "hit":
+		want = -18.0
+		rate = 30.0
+	elif _qeat > 0.01:
+		want = 0.0
+	elif anim == "sleep" or _qs > 0.5:
+		want = 27.0
+		rate = 6.0
+	elif running:
+		want = 14.0 + 7.0 * sin(_phase) * _gallop_w    # zieje w rytmie galopu
+	elif _qguard > 0.5:
+		want = 17.0 + 2.5 * sin(_lt() * 61.0) * maxf(sin(_lt() * 2.1), 0.0)      # szczerzy kły, warga drga
+	_jaw = lerpf(_jaw, want, 1.0 - exp(-rate * delta))
+	# od pozy spoczynkowej: klipy nie mają ścieżki żuchwy, więc próbki niosą jej ostatni kąt i obrót względny by się sumował
+	_sk.set_bone_pose_rotation(_jaw_bone, _sk.get_bone_rest(_jaw_bone).basis.get_rotation_quaternion() * Quaternion(_jaw_axis, deg_to_rad(_jaw)))
+
+## Zwrot czworonoga (SPEC `turn_time`): głowa i szyja prowadzą, za nimi barki z przednimi łapami, biodra na końcu; łapy odrywają się i stają
+## w nowym miejscu — przednie w pierwszej części obrotu, tylne w drugiej (`_turn_raise`). Do 1.7.909 wilk obracał się cały w 0,16 s, a łapy
+## jechały po ziemi.
+const QUAD_TURN_LIFT := 0.10                  ## m
+func _quad_turn() -> void:
+	if _face_chest == _face and _face_head == _face:
+		return
+	var chest := _turn_lead_yaw(_face_chest)
+	var head := _turn_lead_yaw(_face_head) - chest
+	for bi in _spine:
+		_rot_world(bi, Vector3.UP, chest / float(_spine.size()))
+	for n in ["tripo__Spine_4", "tripo__Head_0"]:
+		var bi := _sk.find_bone(n)
+		if bi >= 0:
+			_rot_world(bi, Vector3.UP, head * 0.5)
+
+## m, o ile łapa jest teraz nad ziemią w zwrocie; w biegu łapy niesie klip.
+func _turn_raise(key: String) -> float:
+	if _face == _face_goal or not _spec.has("turn_time"):
+		return 0.0
+	var u := 1.0 - 0.5 * absf(_face_goal - _face)
+	var from := (0.42 if key.begins_with("tripo__1") else 0.0) + (0.10 if key.contains("Right") else 0.0)
+	return QUAD_TURN_LIFT * sin(PI * clampf((u - from) / 0.46, 0.0, 1.0)) * (1.0 - _qw)
+
+## Czy czworonóg idzie tyłem: cofa się przodem do ofiary (enemy_pack.gd). W trakcie obrotu też — ruch jest już w nową stronę, a ciało jeszcze nie.
+func _backing() -> bool:
+	return not _dead and _move_sign < 0.0 and bool(_spec.get("quad", false)) and _spec.has("turn_time") and absf(_face - _face_goal) < 0.01
+
 ## Cztery łapy: cele w świecie i IK bez rozciągania kości, także podczas kłapnięcia pyskiem.
 ## W siadzie tylne nogi zostają z próbki (`_build_sit`: staw skokowy i śródstopie płasko na ziemi) — IK palców wbijał złożony
 ## staw skokowy w grunt (−1,7 cm; ENEMY_POLISH_PLAN.md E1); przy siadaniu i wstawaniu IK tylnych łap płynnie wygasa.
@@ -5870,11 +6062,15 @@ func _quad_support() -> void:
 		var rest := _sk.global_transform * _sk.get_bone_global_rest(chain[4]).origin
 		var foot_delta := toe.origin - _gp(chain[3]).origin
 		var height: float = _sole_floor(key, _gp(chain[3]).basis) + (_sk.global_transform.basis * foot_delta).y if _sole_points.has(key) else global_position.y + float((ground_profile.get(key, {}) as Dictionary).get("height", 0.0)) + maxf(rest.y - global_position.y, 0.0)
+		var raised := _turn_raise(String(key))   # krok w zwrocie: łapa w górze, choć próbka ma ją na ziemi
 		var lift := world.y - height
 		if lift > float(QUAD_RELEASE[1]):
 			_foot_locks.erase(key)
 			_q_anchor.erase(key)
 			continue
+		if raised > 0.0:
+			lift = maxf(lift, 0.0) + raised       # od gruntu: w przysiadzie próbka ma łapy pod ziemią
+			world.y = height + lift
 		var hold := 1.0 - smoothstep(float(QUAD_RELEASE[0]), float(QUAD_RELEASE[1]), lift)
 		var ground_pt := Vector3(world.x, height, world.z)
 		var locked: Vector3 = _q_anchor.get(key, ground_pt)

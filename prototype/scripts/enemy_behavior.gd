@@ -103,6 +103,10 @@ func anim(a: String, _moving: bool) -> String:
 func windup_voice() -> String:
 	return "attack"
 
+## Głos kontaktu ciosu (zdarzenie z `visual_attack_seq`, na każdym peerze); pusty = cios bez własnego dźwięku.
+func contact_voice() -> String:
+	return ""
+
 ## Klip kontaktu zwykłego ciosu (`enemy_motion.gd`); pusty = klip rodzaju z `EnemyMotion.KIND`.
 func attack_action() -> String:
 	return ""
@@ -196,6 +200,14 @@ func drive(_delta: float, _target: Node2D, _speed: float) -> bool:
 ## Stan AI w pościgu za widocznym celem (Trzosek po ciosie: RETREAT).
 func chase_state() -> int:
 	return e.Ai.CHASE
+
+## Jak blisko środka celu zatrzymuje się pościg na wprost (px); Trzosek staje na długość pyska.
+func stop_gap() -> float:
+	return 3.0
+
+## Ile px przed środkiem wroga musi być cel, żeby dosięgnął go cios tylko przed siebie (`frontal`, `front_only`).
+func front_gap(_target: Node2D) -> float:
+	return -1.0
 
 ## Czy w pościgu wróg czeka na wolne miejsce przy celu (wataha); true = ustawił `velocity`.
 func chase_hold(_target: Node2D, _d: Vector2, _speed: float) -> bool:

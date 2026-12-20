@@ -43,6 +43,7 @@ podmuch, świst w oknie, grzmot (trzask, toczenie, drżenie szyb).
 Odsłuch 2026-11-25, z nagrań: Łupacz w skorupie — shell_ricochet, shell_crack, lupacz_squeal, claw_scrape.
 Odsłuch 2026-11-26, z nagrań: pancerna kula Łupacza (LUPACZ_PLAN.md L4) — shell_curl, shell_roll_loop; chwyt spod ziemi (L2) — mole_grab.
 Odsłuch 2026-11-30, z nagrań: jedzący Trzosek (TRZOSEK_REST_PLAN.md T3) — trzosek_eat, wersja „warstwy” (rwanie, gryzienie, kość, warkot).
+Od 2026-12-19, z nagrań: Trzosek z bliska (raport Trzosek-AAA S2–S3) — trzosek_growl, trzosek_bite, trzosek_snap.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
@@ -1092,6 +1093,66 @@ def _trzosek_death_bake() -> None:
         finalize("trzosek_death_%d" % (i + 1), d.reverb(x, ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
 
 
+# Trzosek z bliska (raport Trzosek-AAA S2 i S3). Warknięcie ostrzegawcze: ciągły warkot małych psów (gardło pulsuje u nich wyraźnie) obniżony o 7–9
+# półtonów do wielkości wilka, pod nim warkot ogara i wilkołaka; głośność i jasność rosną do 3/4 długości, więc brzmi jak groźba, a nie jak
+# szczeknięcie ataku. Kłapnięcie w ciało: trzask zębów, soczyste ugryzienie z szarpnięciem i warkot przez zaciśnięte zęby. Pudło: sam suchy trzask
+# i sapnięcie. Kontakt jest w pierwszych milisekundach pliku — tak samo jak w syntezie (bake_sfx.py `_trzosek_close`).
+TRZOSEK_GROWL_NEEDS = ["dog_growl_yorkshire", "dog_growl_shihtzu", "hellhound_idle", "werewolf_growl_06"]
+TRZOSEK_BITE_NEEDS = ["zombie_bite_04", "gore_bones_crush", "gore_bite_juicy", "gore_flesh_rip", "werewolf_growl_06"]
+TRZOSEK_SNAP_NEEDS = ["zombie_bite_04", "gore_bones_crush", "dog_growl_yorkshire"]
+_DOG_GROWLS = (("dog_growl_yorkshire", 6.22, -8.0), ("dog_growl_shihtzu", 8.12, -7.0), ("dog_growl_yorkshire", 8.97, -9.0))      # [s], półtony
+_TEETH = (("gore_bones_crush", 2.215), ("gore_bones_crush", 4.375), ("gore_bones_crush", 10.946))       # suche, pojedyncze trzaski
+_JUICY = (1.57, 2.86, 4.03)                                          # zamknięcie szczęk w gore_bite_juicy [s]
+
+
+def _trzosek_growl_bake() -> None:
+    for i, (sid, t0, semis) in enumerate(_DOG_GROWLS):
+        n = ms(560 + 60 * i)
+        T = n / d.SR
+        def bed(x: np.ndarray) -> np.ndarray:
+            return _unit(d.pad_to(x, n)[:n])
+        dog = bed(d.repitch(bc.src(sid, t0, T), semis))
+        x = d.mix([(dog, 1.0), (bed(d.repitch(bc.src("hellhound_idle", 3.6 + 0.5 * i, 0.9), -3.0)), .35),
+                   (bed(d.repitch(bc.src("werewolf_growl_06", 0.6 + 1.5 * i, 0.9), -2.0)), .30)], n)
+        x = d.sweep(x, "lp", d.env_pts(n, [(0, 900), (T * .75, 3500), (T, 1800)]), .7)
+        x = x * d.env_pts(n, [(0, 0), (.04, .25), (T * .75, 1), (T - .05, .45), (T, 0)])
+        x = d.saturate(_unit(d.filt(x, "hp", 60.0, order=2)), 1.7)
+        finalize("trzosek_growl_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12), lufs=-18.0, fade_out_ms=50)
+
+
+def _teeth(i: int, semis: float, end: float = .05) -> np.ndarray:
+    """Trzask zębów: pojedyncze pęknięcie kości bez dołu i bez ogona, od samego ataku."""
+    sid, t0 = _TEETH[i]
+    x = d.filt(d.repitch(d.from_onset(bc.src(sid, t0 - .02, .14), .3, -14.0), semis), "hp", 420.0, order=2)
+    m = min(len(x), d.sec(end))
+    return _unit(x[:m] * d.env_pts(m, [(0, 1), (end * .4, .8), (end, 0)]))
+
+
+def _trzosek_bite_bake() -> None:
+    for i in range(3):
+        n = ms(380 + 20 * i)
+        T = n / d.SR
+        juicy = _clip("gore_bite_juicy", _JUICY[i] - .02, .34, -3.0, .30, tail=.14)
+        rip = _clip("gore_flesh_rip", .02 + .04 * i, .26, -2.0, .22, tail=.10)
+        grip = d.lp(d.repitch(bc.src("werewolf_growl_06", 1.0 + 1.4 * i, .6), 1.0), 1300.0)[:n]
+        grip = _unit(grip) * d.env_pts(len(grip), [(0, 0), (.05, .7), (.2, 1), (T, 0)])
+        x = d.mix([(_teeth(i, -2.0), 1.0), (_clip("zombie_bite_04", (.36, .81, 1.68)[i], .2, -3.0, .16, tail=.08), .5), (juicy, .45, .012),
+                   (rip, .32, .05), (grip, .28, .02), (thump(.16, 130, 60, .02, .04), .4)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 60.0, order=2)), 1.3), -3.0)
+        finalize("trzosek_bite_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12), lufs=-15.0, fade_out_ms=40)
+
+
+def _trzosek_snap_bake() -> None:
+    for i in range(3):
+        n = ms(230 + 15 * i)
+        huff = d.filt(d.repitch(bc.src("dog_growl_yorkshire", 1.40 + .12 * i, .22), -6.0), "bp", 900.0, .7)[:n]
+        huff = _unit(huff) * d.env_pts(len(huff), [(0, 0), (.03, .05), (.07, 1), (.12, .5), (len(huff) / d.SR, 0)])
+        x = d.mix([(_teeth(i, -1.0), 1.0), (_clip("zombie_bite_04", (.36, .81, 1.68)[i], .12, 0.0, .07, tail=.04), .5),
+                   (_teeth((i + 1) % 3, 2.0, .03), .3, .032 + .006 * i), (huff, .16)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 180.0, order=2)), 1.5), -3.0)
+        finalize("trzosek_snap_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-16.0, fade_out_ms=30)
+
+
 WOLEK_ATTACK_NEEDS = ["beast01_attack_08", "beast01_threaten_06", "orc_grunt_003"]
 
 
@@ -1545,6 +1606,9 @@ def enemies() -> None:
     bc.hybrid(_keys("claw_scrape", 3), _claw_scrape_bake, CLAW_SCRAPE_NEEDS)
     bc.hybrid(_keys("trzosek_attack", 3), _trzosek_attack_bake, TRZOSEK_NEEDS)
     bc.hybrid(_keys("trzosek_death", 2), _trzosek_death_bake, TRZOSEK_NEEDS)
+    bc.hybrid(_keys("trzosek_growl", 3), _trzosek_growl_bake, TRZOSEK_GROWL_NEEDS)
+    bc.hybrid(_keys("trzosek_bite", 3), _trzosek_bite_bake, TRZOSEK_BITE_NEEDS)
+    bc.hybrid(_keys("trzosek_snap", 3), _trzosek_snap_bake, TRZOSEK_SNAP_NEEDS)
     bc.hybrid(_keys("trzosek_eat", 3), _eat_layers_bake, EAT_LAYER_NEEDS)
     bc.hybrid(_keys("wolek_attack", 2), _wolek_attack_bake, WOLEK_ATTACK_NEEDS)
     bc.hybrid(_keys("wolek_death", 2), _wolek_death_bake, WOLEK_DEATH_NEEDS)

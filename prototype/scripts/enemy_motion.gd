@@ -6,7 +6,7 @@ const KIND := {"wolek": "smash", "rzeznik": "cleave", "slepiec": "claw", "stalke
 	"podsluchacz": "scream", "kaplan": "ritual", "skoczek": "pounce", "zerca": "snatch", "trzosek": "bite", "cma": "dive"}
 const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.64], "claw": [0.35, 0.46], "grab": [0.40, 0.68],
 	"grab_hold": [0.40, 0.55], "jab": [0.40, 0.40], "morph": [0.90, 0.55], "scream": [0.90, 0.60], "ritual": [0.70, 0.82], "summon": [1.20, 0.70], "bless": [0.05, 0.85], "pounce": [0.30, 0.38],
-	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24],
+	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "snap": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24],
 	"roar": [0.05, 0.80], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "cower": [0.05, 1.75], "bait": [0.05, 0.42],
 	"rend": [0.05, 1.0], "rend_both": [0.05, 1.0], "ram": [0.05, 1.0]}
 ## Klipy z odbicia lewo–prawo innego klipu (`keys_of`): te same klucze i czasy, strony ciała zamienione.
@@ -14,6 +14,10 @@ const MIRRORS := {"rend_l": "rend", "ram_l": "ram", "cower_l": "cower"}
 ## Poprawki kanałów w odbiciu (mnożnik), gdy model nie jest symetryczny: lewa goleń Stalkera jest o 3% dłuższa od prawej i przy nodze złożonej
 ## w klęku kolano zostawało 0,17 H nad ziemią zamiast 0,07 H — stopa sięga dalej w tył.
 const MIRROR_FIT := {"cower_l": {"fL": Vector3(1.25, 1.0, 1.0)}}
+## Kłapnięcie Trzoska: `bite` — zęby na ciele (po nim sus w tył), `snap` — zęby w powietrzu; pozę obu niesie klip `attack` z modelu i
+## `enemy3d.gd _pose_quad`, kanały poniżej służą modelowi bez klipów.
+const BITE_KEYS := [[-1.0,{"pitch": 0.0,"arch": 0.0,"shift": 0.0}],[-0.45,{"pitch": 12.0,"arch": 6.0,"shift": -0.05}],
+	[0.0,{"pitch": -15.0,"arch": -8.0,"shift": 0.16}], [0.15,{"pitch": -18.0,"arch": -10.0,"shift": 0.12}], [0.65,{"pitch": -3.0,"arch": -2.0,"shift": 0.03}]]
 ## Klatki: [ułamek zapowiedzi lub odzyskania równowagi, kanały riga]. Ujemny czas = przed kontaktem.
 const KEYS := {
 	"landing": [[-1.0,{"drop": 0.0,"lean": 0.0,"pitch": 0.0}],[0.25,{"drop": 0.09,"lean": 6.0,"pitch": -7.0}],[0.58,{"drop": 0.03,"lean": 2.0,"pitch": -2.0}]],
@@ -101,8 +105,7 @@ const KEYS := {
 		[0.0,{"lean": 16.0,"shift": 0.14,"arm": 46.0,"leg": -20.0}], [0.20,{"lean": 19.0,"arm": 34.0,"leg": -12.0}], [0.65,{"lean": 4.0,"shift": 0.04,"arm": 6.0,"leg": 5.0}]],
 	"snatch": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.45,{"lean": -8.0,"shift": -0.06,"arm": -16.0}],
 		[0.0,{"lean": 12.0,"shift": 0.11,"arm": 40.0,"leg": -10.0}], [0.22,{"lean": 8.0,"arm": 27.0}], [0.70,{"lean": 3.0,"shift": 0.02,"arm": 5.0,"leg": 0.0}]],
-	"bite": [[-1.0,{"pitch": 0.0,"arch": 0.0,"shift": 0.0}],[-0.45,{"pitch": 12.0,"arch": 6.0,"shift": -0.05}],
-		[0.0,{"pitch": -15.0,"arch": -8.0,"shift": 0.16}], [0.15,{"pitch": -18.0,"arch": -10.0,"shift": 0.12}], [0.65,{"pitch": -3.0,"arch": -2.0,"shift": 0.03}]],
+	"bite": BITE_KEYS, "snap": BITE_KEYS,
 	"dive": [[-1.0,{"roll": 0.0,"shift": 0.0,"lift": 0.0,"wing": 30.0}],[-0.40,{"roll": 10.0,"shift": -0.04,"lift": 0.08,"wing": 58.0}],
 		[0.0,{"roll": -32.0,"shift": 0.22,"lift": -0.14,"wing": 18.0}], [0.20,{"roll": -25.0,"shift": 0.18,"lift": -0.10,"wing": -16.0}]],
 	"charge": [[-1.0,{"lean": 5.0,"drop": 0.02,"claw": 0.35,"hR": Vector3(0.10,0.82,0.58),"hL": Vector3(0.10,0.82,-0.58)}],
