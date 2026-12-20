@@ -247,14 +247,12 @@ static func _building_wall(d: Dictionary) -> Material:
 
 static func _mats() -> Dictionary:
 	return {
-		"wall": _wall_mat if _wall_mat != null else Level3D.make_pbr("wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"),
+		"wall": _wall_mat if _wall_mat != null else Level3D.make_pbr("wall", Level3D.BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"),
 		"conc": Level3D.make_pbr("concrete", 0.33, Color(0.30, 0.31, 0.33), 0.9, 1.0, 1.0, false, "stone"),
 		"metal": Level3D.make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"),
 		# skała sztolni `drift` jak ściana tła podziemi (UNDERGROUND_PLAN.md D2, `Level3D.rock_back_material`); do 1.7.838 grunt `terrain`
 		# z rastrem kamyków i brudem ściółki — ściany sztolni wyglądały jak dno lasu (przegląd podziemi 2026-12-11)
 		"rock": Level3D.rock_back_material(),
-		"post": Level3D.make_pbr("post", 0.9, Color(0.20, 0.14, 0.09), 1.0, 1.0, 1.0, false, "organic"),
-		"plank": Level3D.make_pbr("plank", 0.8, Color(0.34, 0.24, 0.14), 0.9, 1.0, 1.0, false, "organic"),
 		"void": Level3D.make_mat(Color(0.01, 0.01, 0.012), 1.0),
 	}
 
@@ -492,33 +490,23 @@ static func _build_drift(root: Node3D, d: Dictionary, g: Dictionary, rng: Random
 	# odrzwia: dwa stojaki i stropnica, pierwsze tuż za ścianą tła
 	var post_h: float = g.iy1 - g.y_floor - 0.28
 	var zs: float = WALL_Z - 0.35
-	var s := 0
+	var sets: Array = []
 	while zs > g.z_back + 0.5:
 		var lx: float = g.ix0 + 0.28
 		var rx: float = g.ix1 - 0.28
-		_box(root, "SetL%d" % s, Vector3(lx - 0.11, g.y_floor, zs - 0.11), Vector3(lx + 0.11, g.y_floor + post_h, zs + 0.11), m.post)
-		_box(root, "SetR%d" % s, Vector3(rx - 0.11, g.y_floor, zs - 0.11), Vector3(rx + 0.11, g.y_floor + post_h, zs + 0.11), m.post)
-		_box(root, "Cap%d" % s, Vector3(lx - 0.22, g.y_floor + post_h, zs - 0.12), Vector3(rx + 0.22, g.y_floor + post_h + 0.24, zs + 0.12), m.post)
+		sets.append(Level3D._span_box(Vector3(lx - 0.11, g.y_floor, zs - 0.11), Vector3(lx + 0.11, g.y_floor + post_h, zs + 0.11)))
+		sets.append(Level3D._span_box(Vector3(rx - 0.11, g.y_floor, zs - 0.11), Vector3(rx + 0.11, g.y_floor + post_h, zs + 0.11)))
+		sets.append(Level3D._span_box(Vector3(lx - 0.22, g.y_floor + post_h, zs - 0.12), Vector3(rx + 0.22, g.y_floor + post_h + 0.24, zs + 0.12)))
 		zs -= SET_STEP
-		s += 1
-	# tory na podkładach do czoła (podkłady jednym wywołaniem rysowania)
+	Level3D.build_timber(root, "Sets", sets, Color.WHITE)
+	# tory na podkładach do czoła
 	var cx: float = (g.ix0 + g.ix1) * 0.5
 	for side in [-1.0, 1.0]:
 		_box(root, "Rail%d" % int(side), Vector3(cx + side * 0.36 - 0.025, g.y_floor + 0.08, g.z_back), Vector3(cx + side * 0.36 + 0.025, g.y_floor + 0.14, WALL_Z + 0.05), m.metal)
-	var sl := BoxMesh.new()
-	sl.size = Vector3(1.05, 0.08, 0.16)
-	var ns := int(floor((WALL_Z - g.z_back) / 0.6))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = sl
-	mm.instance_count = ns
-	for i in ns:
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf_range(-0.06, 0.06)), Vector3(cx, g.y_floor + 0.04, WALL_Z - 0.3 - float(i) * 0.6)))
-	var mi := MultiMeshInstance3D.new()
-	mi.name = "Sleepers"
-	mi.multimesh = mm
-	mi.material_override = m.plank
-	root.add_child(mi)
+	var sleepers: Array = []
+	for i in int(floor((WALL_Z - g.z_back) / 0.6)):
+		sleepers.append(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.06, 0.06)) * Basis.from_scale(Vector3(1.05, 0.08, 0.16)), Vector3(cx, g.y_floor + 0.04, WALL_Z - 0.3 - float(i) * 0.6)))
+	Level3D.build_timber(root, "Sleepers", sleepers)
 	_prop(root, "logs", Vector3(g.ix1 - 0.6, g.y_floor, WALL_Z - g.depth * 0.45), 0.45, rng.randf_range(-0.3, 0.3))
 	if String(d.get("lit", "")) != "mine":
 		return

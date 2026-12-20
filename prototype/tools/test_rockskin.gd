@@ -122,7 +122,7 @@ func _level(rows: Array, niches: Array, front: Array, skin: Dictionary) -> Dicti
 			out["plates"] += mi.multimesh.instance_count
 		elif String(mi.name).begins_with("Decals_"):
 			out["decals"] += mi.multimesh.instance_count
-		elif mi.multimesh.mesh is BoxMesh and (mi.multimesh.mesh as BoxMesh).size == Vector3.ONE and mi.material_override == Level3D.make_pbr("wall", 0.7, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"):
+		elif mi.multimesh.mesh is BoxMesh and (mi.multimesh.mesh as BoxMesh).size == Vector3.ONE and mi.material_override == Level3D.make_pbr("wall", Level3D.BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"):
 			out["brick"] += mi.multimesh.instance_count           # cegła za skrzyniami (`Level3D._build_crates`)
 	root.free()
 	return out

@@ -1,0 +1,309 @@
+extends SceneTree
+## Test wykończenia świata (poprawki 1.7.908 z przeglądu świata 2026-12-19):
+## (1) cegła: każdy materiał „wall” świata gry bierze skalę z `Level3D.BRICK_PER_M`, a rząd cegieł (rzędy policzone z tekstury) ma 6,5–8,5 cm,
+## (2) belki (`Level3D.timber_mesh`): słoje wzdłuż najdłuższego boku każdej belki, UV w metrach bez rozciągania, ścianki na zewnątrz, każda
+##     belka z innego kawałka tekstury, a rysunek słojów przesuwa się w bok (sęk nie wraca co powtórzenie tekstury); w budowie mapy belki wiat, pomostów, strażnicy i odrzwi sztolni są takimi siatkami, a nie pudłami
+##     z deskami w rzucie świata; deski i belki pomostów z natury (`step3d.gd`) mają słoje wzdłuż,
+## (3) strzałki: obrazek strzałki wskazuje w prawo, `way_dir` zgadza się ze sprawdzonymi ręcznie punktami map, a każda strzałka na mapach
+##     kampanii (także ta na skale z modeli) pokazuje kierunek przejścia w swoim miejscu,
+## (4) ślady po kulach: pojedyncze trafienia w granicach pola i nie jedno na drugim, układ zależny tylko od miejsca, cztery różne układy,
+##     tekstury trafień z mapą normalnych, dawny obrazek usunięty,
+## (5) mgła: dno lasu przyjmuje mgłę jak drzewa na nim i kończy się pasem, który przechodzi w ciemne niebo bez kreski, a gęstość pod gołym niebem (`view3d.FOG_OPEN`) maleje tylko w deszczu i burzy.
+## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
+const Level3D := preload("res://scripts/level3d.gd")
+const Niches3D := preload("res://scripts/niches3d.gd")
+const Step3D := preload("res://scripts/step3d.gd")
+const Watchtower3D := preload("res://scripts/watchtower3d.gd")
+const ImpactMarks := preload("res://scripts/impact_marks.gd")
+const CAMPAIGN := ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]
+## Sprawdzone ręcznie na mapach: [mapa, kolumna, wiersz, kierunek przejścia]. Kampania w 1.1–1.3 idzie górą w głąb mapy i wraca dołem.
+const WAYS := [["z1_m1", 100, 20, 1.0], ["z1_m1", 100, 32, -1.0], ["z1_m2", 120, 22, 1.0], ["z1_m2", 120, 47, -1.0],
+	["z1_m3", 80, 22, 1.0], ["z1_m3", 100, 36, -1.0], ["z1_b1", 30, 17, 1.0], ["z1_b1", 93, 16, 1.0]]
+var _frames := 0
+var _fail := 0
+
+func _check(ok: bool, msg: String) -> void:
+	if not ok:
+		print("FAIL  " + msg)
+		_fail += 1
+
+func _process(_dt: float) -> bool:
+	_frames += 1
+	if _frames < 2:
+		return false
+	_check_brick()
+	_check_timber()
+	_check_steps()
+	_check_built()
+	_check_arrows()
+	_check_shots()
+	_check_fog()
+	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
+	quit(0 if _fail == 0 else 1)
+	return true
+
+## (1) Rzędy cegły liczone z obrazka: najsilniejsza częstość jasności wierszy tekstury.
+func _check_brick() -> void:
+	var img := Image.load_from_file(ProjectSettings.globalize_path("res://art/world3d/wall_albedo.png"))
+	var rows: Array[float] = []
+	var mean := 0.0
+	for y in img.get_height():
+		var s := 0.0
+		for x in range(0, img.get_width(), 4):
+			s += img.get_pixel(x, y).get_luminance()
+		rows.append(s)
+		mean += s / float(img.get_height())
+	var best := 0
+	var top := 0.0
+	for n in range(6, 65):
+		var f := Vector2.ZERO
+		for y in rows.size():
+			f += Vector2.from_angle(TAU * float(n * y) / float(rows.size())) * (rows[y] - mean)
+		if f.length() > top:
+			top = f.length()
+			best = n
+	var course := 1.0 / (Level3D.BRICK_PER_M * float(best))
+	print("cegła: %d rzędów na teksturze, rząd %.1f cm" % [best, course * 100.0])
+	_check(course > 0.065 and course < 0.085, "rząd cegły ma %.1f cm (prawdziwy mur: ok. 7,5 cm)" % (course * 100.0))
+	var re := RegEx.create_from_string("(?:make_pbr\\(|\\[)\"wall\",\\s*([0-9.]+)")
+	for f in DirAccess.get_files_at("res://scripts"):
+		if f.ends_with(".gd"):
+			for m in re.search_all(FileAccess.get_file_as_string("res://scripts/" + f)):
+				_check(false, "%s: cegła w skali %s zamiast Level3D.BRICK_PER_M" % [f, m.get_string(1)])
+
+## Pola siatki drewna: {"turned" — trójkąty zwrócone do środka, "stretched" — UV nie w metrach, "across" — boki (normalna w poprzek `axis.call(i)`)
+## ze słojami innymi niż wzdłuż belki, "n"}. `axis` zwraca kierunek belki wierzchołka albo Vector3.ZERO, gdy nie jest znany; `tol` — dopuszczalna
+## różnica pola trójkąta na teksturze i w świecie.
+func _grain(arr: Array, axis: Callable, tol := 0.03) -> Dictionary:
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	var cnt := idx.size() if not idx.is_empty() else v.size()
+	var out := {"turned": 0, "stretched": 0, "across": 0, "n": cnt / 3}
+	for t in range(0, cnt, 3):
+		var i := idx[t] if not idx.is_empty() else t
+		var j := idx[t + 1] if not idx.is_empty() else t + 1
+		var k := idx[t + 2] if not idx.is_empty() else t + 2
+		var e1 := v[j] - v[i]
+		var e2 := v[k] - v[i]
+		var g := e1.cross(e2)
+		if g.length() < 1e-8:
+			continue
+		if g.dot(n[i] + n[j] + n[k]) >= 0.0:                  # Godot: przód to kolejność zgodna z ruchem wskazówek zegara
+			out["turned"] += 1
+		var d1 := uv[j] - uv[i]
+		var d2 := uv[k] - uv[i]
+		var det := d1.cross(d2)
+		if absf(absf(det) - g.length()) > tol * g.length() + 1e-6:
+			out["stretched"] += 1
+			continue
+		var along: Vector3 = axis.call(i)
+		if along != Vector3.ZERO and absf(g.normalized().dot(along)) < 0.5:
+			var dv := (e2 * d1.x - e1 * d2.x) / det              # kierunek rosnącego V (słoje tekstury `post`)
+			if absf(dv.normalized().dot(along)) < 0.99:
+				out["across"] += 1
+	return out
+
+## (2) Belki w trzech ustawieniach: słup, płatew, zastrzał.
+func _check_timber() -> void:
+	var xf := [Level3D._span_box(Vector3.ZERO, Vector3(0.18, 3.0, 0.18)), Level3D._span_box(Vector3(0, 3, 0), Vector3(4.0, 3.2, 0.16)),
+			Level3D._strut(Vector3(1, 0, 0), Vector3(2, 1, 0.3), 0.1), Level3D._span_box(Vector3(5, 0, -1.2), Vector3(5.1, 0.12, 0.8))]
+	var mesh := Level3D.timber_mesh(xf)
+	var arr := mesh.surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var per := v.size() / xf.size()
+	var g := _grain(arr, func(i: int) -> Vector3:
+		var b: Basis = (xf[i / per] as Transform3D).basis
+		var ax := [b.x, b.y, b.z]
+		ax.sort_custom(func(p: Vector3, q: Vector3) -> bool: return p.length() > q.length())
+		return (ax[0] as Vector3).normalized())
+	_check(int(g["n"]) == xf.size() * 28, "belki: %d trójkątów zamiast %d" % [g["n"], xf.size() * 28])
+	_check(int(g["turned"]) + int(g["stretched"]) + int(g["across"]) == 0, "belki: %d ścianek do środka, %d z rozciągniętą teksturą, %d ze słojami w poprzek" % [g["turned"], g["stretched"], g["across"]])
+	_check(mesh.get_aabb().is_equal_approx(AABB(Vector3(0, 0, -1.2), Vector3(5.1, 3.2, 2.0)).merge(mesh.get_aabb())), "belki: siatka wystaje poza bryły belek")
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	_check(uv[0] != uv[per] and uv[per] != uv[per * 2], "belki: wszystkie z tego samego kawałka tekstury")
+	var sides := {}
+	for i in 12:                                             # dwanaście słupów: przesunięcie słojów w bok na metr, w obie strony
+		var pu: PackedVector2Array = Level3D.timber_mesh([Level3D._span_box(Vector3(i, 0, 0), Vector3(i + 0.18, 5.0, 0.18))]).surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+		var run := (pu[3].x - pu[0].x) / (pu[3].y - pu[0].y)
+		sides[signf(run)] = true
+		_check(absf(run) > 0.05 and absf(run) < 0.12, "słup %d: słoje przesuwają się o %.3f m na metr" % [i, run])
+	_check(sides.size() == 2, "słupy: słoje wszystkich skręcają w tę samą stronę")
+	_check(Level3D.timber_mesh([]) == null and Level3D.timber_mesh([Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO)]) == null, "belki: pusta lista daje siatkę")
+	var m := Level3D.timber_material()
+	_check(not m.uv1_triplanar and m.vertex_color_use_as_albedo and m.albedo_texture == Level3D.make_pbr("post", 0.9, Color.WHITE).albedo_texture, "belki: materiał w rzucie świata albo bez drewna `post`")
+
+## (2) Pomosty z natury: deski, belki i zastrzały (walce o sześciu bokach) mają UV w metrach.
+func _check_steps() -> void:
+	var total := 0
+	for id: String in CAMPAIGN:
+		var c: Dictionary = (load("res://scripts/maps/%s.gd" % id) as GDScript).get_script_constant_map()
+		if not c.has("STEPS"):
+			continue
+		var root := Node3D.new()
+		Step3D.build(root, c["MAP"], c["STEPS"])
+		var mi := root.find_child("Step_plank", true, false) as MeshInstance3D
+		if mi != null:
+			var mat := mi.get_active_material(0) as StandardMaterial3D
+			_check(mat != null and not mat.uv1_triplanar and mat.vertex_color_use_as_albedo, "%s: deski pomostów w rzucie świata" % id)
+			var g := _grain(mi.mesh.surface_get_arrays(0), func(_i: int) -> Vector3: return Vector3.ZERO, 0.08)
+			_check(int(g["stretched"]) == 0, "%s: %d z %d trójkątów drewna pomostów z rozciągniętą teksturą" % [id, g["stretched"], g["n"]])
+			total += int(g["n"])
+		root.free()
+	print("pomosty z natury: %d trójkątów drewna" % total)
+	_check(total > 500, "pomosty z natury bez siatek drewna")
+
+## (2) Gotowa mapa: belki są siatkami `build_timber`.
+func _check_built() -> void:
+	var want := {"z1_m1": ["ShelterTimber", "DeckTimber", "TowerTimber", "TowerSticks"], "z1_m2": ["DeckTimber"]}
+	for id: String in want:
+		var c: Dictionary = (load("res://scripts/maps/%s.gd" % id) as GDScript).get_script_constant_map()
+		var rows: Array = c["MAP"]
+		Level3D.set_niches(Niches3D.cells(c.get("NICHES", [])), Niches3D.forest_holes(c.get("NICHES", [])))
+		Level3D.set_shells(c["FRONT"], rows)
+		Level3D.set_skin({})
+		var root := Node3D.new()
+		Level3D.build_level(root, rows)
+		if c.has("WATCHTOWER"):
+			Watchtower3D.build(root, rows, c["WATCHTOWER"])
+			var p := Watchtower3D.parts(rows, c["WATCHTOWER"])
+			for k in ["rails", "ladders"]:
+				_check((p[k] as Array).all(func(x: Transform3D) -> bool: return Watchtower3D.is_stick(x)), "strażnica: %s nie są listwami" % k)
+			_check((p["floor"] as Array).any(func(x: Transform3D) -> bool: return not Watchtower3D.is_stick(x)), "strażnica: podłoga z desek uznana za listwy")
+		for nm: String in want[id]:
+			var mi := root.find_child(nm, true, false) as MeshInstance3D
+			_check(mi != null and mi.mesh is ArrayMesh and (mi.material_override as StandardMaterial3D).vertex_color_use_as_albedo, "%s: brak belek %s" % [id, nm])
+		root.free()
+
+## (3) Strzałki.
+func _check_arrows() -> void:
+	var img := Image.load_from_file(ProjectSettings.globalize_path("res://art/world3d/decals/g_arrow.png"))
+	# grot jest po tej stronie, po której farba sięga w pionie najszerzej
+	var w := img.get_width()
+	var spread := [0, 0]
+	for x in range(0, w, 4):
+		var lo := img.get_height()
+		var hi := 0
+		for y in img.get_height():
+			if img.get_pixel(x, y).a > 0.5:
+				lo = mini(lo, y)
+				hi = maxi(hi, y)
+		var s := 0 if x < w / 2 else 1
+		spread[s] = maxi(spread[s], hi - lo)
+	_check(int(spread[1]) > int(spread[0]) * 1.2, "obrazek strzałki nie wskazuje w prawo (rozpiętość %s)" % [spread])
+	var maps := {}
+	for id: String in CAMPAIGN:
+		maps[id] = (load("res://scripts/maps/%s.gd" % id) as GDScript).get_script_constant_map()
+	for q: Array in WAYS:
+		var c: Dictionary = maps[q[0]]
+		var got := Level3D.way_dir(c["MAP"], Vector2(q[1], q[2]), int(c["UNDERGROUND_ROW"]))
+		_check(got == float(q[3]), "%s kol. %d wiersz %d: przejście w stronę %+.0f zamiast %+.0f" % [q[0], q[1], q[2], got, q[3]])
+	_check(Level3D.way_dir([".....", "....."], Vector2(2, 1), -1) == 0.0, "mapa bez startu i wyjścia ma kierunek przejścia")
+	var total := 0
+	for id: String in maps:
+		var c: Dictionary = maps[id]
+		var under := int(c["UNDERGROUND_ROW"])
+		for x: Transform3D in _arrows(id, c):
+			total += 1
+			var k := Vector2(snappedf(x.origin.x / Level3D.T - 0.5, 0.5), snappedf(-x.origin.y / Level3D.T - 0.5, 0.5))
+			var way := Level3D.way_dir(c["MAP"], k, under)
+			_check(signf(x.basis.x.x) == way, "%s: strzałka kol. %.1f wiersz %.1f wskazuje pod prąd" % [id, k.x, k.y])
+	print("strzałki na mapach kampanii: %d" % total)
+	_check(total > 0, "żadna mapa kampanii nie ma strzałki")
+
+## Strzałki mapy: na ścianach i na skale z modeli.
+func _arrows(_id: String, c: Dictionary) -> Array:
+	var out: Array = []
+	Level3D.set_niches(Niches3D.cells(c.get("NICHES", [])), Niches3D.forest_holes(c.get("NICHES", [])))
+	Level3D.set_shells(c["FRONT"], c["MAP"])
+	Level3D.set_skin({})
+	var spots := Level3D.place_decals(c["MAP"], int(c["UNDERGROUND_ROW"]))
+	for x: Transform3D in (spots["inst"] as Dictionary).get("g_arrow", []):
+		out.append(x)
+	for s: Array in spots["skin"]:
+		if s[0] == "g_arrow":
+			out.append(s[1])
+	return out
+
+## (4) Ślady po kulach.
+func _check_shots() -> void:
+	var counts := {}
+	var same := true
+	for i in 300:
+		var k := Vector2i(7 + i * 3, 5 + i % 31)
+		var wt := 3 if i % 3 > 0 else 2
+		var ht := 3 if i % 2 == 0 else 2
+		var a := Level3D.wall_shots(k, wt, ht)
+		same = same and a == Level3D.wall_shots(k, wt, ht)
+		counts[a.size()] = int(counts.get(a.size(), 0)) + 1
+		_check(a.size() >= 3 and a.size() <= 12, "pole %s: %d trafień" % [k, a.size()])
+		for p in a.size():
+			var at: Vector2 = a[p][0]
+			var size := float(a[p][1])
+			_check(absf(at.x) <= float(wt) * Level3D.T * 0.5 - 0.15 and absf(at.y) <= float(ht) * Level3D.T * 0.5 - 0.15, "pole %s: trafienie %s poza polem" % [k, at])
+			_check(size > 0.1 and size < 0.35, "pole %s: trafienie %.2f m" % [k, size])
+			for q in p:
+				_check(at.distance_to(a[q][0]) >= Level3D.SHOT_GAP, "pole %s: dwa trafienia w jednym miejscu" % k)
+	_check(same, "układ trafień zmienia się przy drugim wywołaniu")
+	_check(counts.size() >= 5, "układy trafień są do siebie podobne (liczby: %s)" % [counts])
+	_check(not ResourceLoader.exists(Level3D.DECAL_DIR + "d_bullets.png"), "dawny obrazek śladów kul jest dalej w grze")
+	for kind in ["concrete", "rock"]:
+		for graze in [false, true]:
+			var t := ImpactMarks.textures(ImpactMarks.hole_name(kind, graze, false, 0))
+			_check(t.has("albedo") and t.has("normal") and t.has("orm"), "trafienie w %s (rykoszet: %s) bez kompletu tekstur" % [kind, graze])
+	var shots := 0
+	for id: String in CAMPAIGN + ["z1_hub"]:
+		var c: Dictionary = (load("res://scripts/maps/%s.gd" % id) as GDScript).get_script_constant_map()
+		Level3D.set_niches(Niches3D.cells(c.get("NICHES", [])), Niches3D.forest_holes(c.get("NICHES", [])))
+		Level3D.set_shells(c["FRONT"], c["MAP"])
+		Level3D.set_skin({})
+		var spots: Array = Level3D.place_decals(c["MAP"], int(c["UNDERGROUND_ROW"]))["shots"]
+		shots += spots.size()
+		if not spots.is_empty():
+			var root := Node3D.new()
+			Level3D._build_shots(root, spots)
+			_check(root.get_child_count() > 0 and root.get_children().all(func(n: Node) -> bool: return String(n.name).begins_with("Decals_shot_")), "%s: brak węzłów trafień" % id)
+			root.free()
+	print("pola po kulach na mapach: %d" % shots)
+	_check(shots > 0, "na mapach nie ma śladów po kulach")
+
+## (5) Mgła: dno lasu jak drzewa, osłabienie tylko pod niebem i tylko w deszczu.
+func _check_fog() -> void:
+	var c: Dictionary = (load("res://scripts/maps/z1_m1.gd") as GDScript).get_script_constant_map()
+	Level3D.set_shells(c["FRONT"], c["MAP"])
+	var root := Node3D.new()
+	Level3D.build_forest_floor(root, c["MAP"])
+	var fl := root.find_child("ForestFloor", true, false) as MeshInstance3D
+	_check(fl != null and not (fl.material_override as BaseMaterial3D).disable_fog, "dno lasu bez mgły: w snopie latarki drzewa świecą na tle czarnego dna")
+	var ed := root.find_child("ForestEdge", true, false) as MeshInstance3D
+	_check(ed != null, "dno lasu kończy się kreską: brak pasa mgły na skraju")
+	if fl != null and ed != null:
+		var far := {}                                        # ostatni rząd dna: x → wysokość
+		var last := (fl.mesh as ArrayMesh).get_aabb().position.z
+		for p: Vector3 in fl.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			if absf(p.z - last) < 0.001:
+				far[snappedf(p.x, 0.01)] = p.y
+		var ea := ed.mesh.surface_get_arrays(0)
+		var ev: PackedVector3Array = ea[Mesh.ARRAY_VERTEX]
+		var ec: PackedColorArray = ea[Mesh.ARRAY_COLOR]
+		var ei: PackedInt32Array = ea[Mesh.ARRAY_INDEX]
+		var low := 0
+		for i in ev.size():
+			var h := ev[i].y - float(far.get(snappedf(ev[i].x, 0.01), INF))
+			if absf(h) < 0.001 and absf(ev[i].z - last) < 0.001 and ec[i].a == 1.0:
+				low += 1
+			elif absf(h - Level3D.FOREST_EDGE_M) < 0.001:
+				_check(ec[i].a == 0.0, "pas mgły na skraju dna urywa się u góry (krycie %.2f)" % ec[i].a)
+		_check(low == far.size(), "pas mgły na skraju dna: %d z %d wierzchołków stoi na dnie z pełnym kryciem" % [low, far.size()])
+		_check((ev[ei[1]] - ev[ei[0]]).cross(ev[ei[2]] - ev[ei[0]]).z < 0.0, "pas mgły na skraju dna tyłem do kamery")
+		var em := ed.material_override as StandardMaterial3D
+		_check(em.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and not em.disable_fog and em.vertex_color_use_as_albedo
+			and em.albedo_texture == (fl.material_override as StandardMaterial3D).albedo_texture and ed.layers == fl.layers, "pas mgły na skraju dna: inny materiał albo inne światła niż dno")
+	root.free()
+	_check(Level3D.FOG_VOLUME_SHADER.contains("uniform float open"), "shader mgły bez gęstości pod niebem")
+	var v := (load("res://scripts/view3d.gd") as GDScript).get_script_constant_map()      # dopiero tu: skrypt korzysta z autoloadów
+	for id: String in v["HAZE_K"]:
+		var k := float((v["FOG_OPEN"] as Dictionary).get(id, -1.0))
+		_check(k > 0.0 and k <= 1.0, "pogoda %s: gęstość mgły pod niebem %.2f" % [id, k])
+		_check((k < 1.0) == (v["RAIN_3D"] as Dictionary).has(id), "pogoda %s: osłabienie mgły pod niebem ma działać tylko w deszczu i burzy" % id)

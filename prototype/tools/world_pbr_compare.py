@@ -33,7 +33,7 @@ SETS = {
     "concrete": (1 / 0.33, ["concrete_floor_worn_001", "dirty_concrete", "concrete_wall_008"]),
     "metal": (1 / 0.40, ["metal_plate", "rusty_metal_03", "rusty_metal_05"]),
     "terrain": (1 / 0.30, ["forrest_ground_01", "leaves_forest_ground", "brown_mud_leaves_01"]),
-    "wall": (1 / 0.70, ["dark_brick_wall", "red_brick_03", "worn_brick_wall"]),
+    "wall": (1 / 0.42, ["dark_brick_wall", "red_brick_03", "worn_brick_wall"]),
 }
 
 
