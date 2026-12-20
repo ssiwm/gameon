@@ -1,0 +1,17 @@
+{
+  "task": "01a29499-17e9-778f-a7e8-91c19f7cd519",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "acc_head_goggles_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294a2-802b-77a1-a761-3cc578d4ef2c",
+    "api_version": "v2",
+    "target_polycount": 3200,
+    "input_task_id": "01a29499-17e9-778f-a7e8-91c19f7cd519",
+    "credits": 5
+  }
+}

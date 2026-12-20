@@ -1,0 +1,17 @@
+{
+  "task": "01a2949a-6cca-7082-b040-f7fa44f3998e",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "chest_rig_1987_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294a2-d630-77a2-891c-b4b155e5e3fd",
+    "api_version": "v2",
+    "target_polycount": 4500,
+    "input_task_id": "01a2949a-6cca-7082-b040-f7fa44f3998e",
+    "credits": 5
+  }
+}

@@ -14,7 +14,7 @@ const YAW := 32.0                     ## obrót postaci (stopnie): 3/4 od przodu
 
 var _vp: SubViewport
 var _holder: Node2D
-var _jobs: Array = []                 ## [płeć, strój]
+var _jobs: Array = []                 ## [płeć, strój, indeks twarzy]
 var _i := -1
 var _f := 0
 var _cur: Node2D
@@ -22,7 +22,9 @@ var _cur: Node2D
 func _initialize() -> void:
 	for g in Look.GENDERS:
 		for o in Look.OUTFITS:
-			_jobs.append([String(g), String(o)])
+			var faces := 1 if String(o) == "hazmat" else Look.FACES.size()
+			for fi in faces:
+				_jobs.append([String(g), String(o), fi])
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	root.size = Vector2i(SIZE, SIZE)
 	_vp = SubViewport.new()
@@ -50,14 +52,19 @@ func _next() -> void:
 	var j: Array = _jobs[_i]
 	var c := Char3D.new()
 	c.preview = true
-	c.preview_ss = 16
+	c.preview_ss = 20
 	_holder.add_child(c)
 	if not c.setup(Char3D.char_name_for(String(j[0]), String(j[1]))):
 		push_warning("bez modelu: %s %s" % j)
 		c.queue_free()
 		call_deferred("_next")
 		return
+	if c._vp != null:
+		c._vp.msaa_3d = Viewport.MSAA_4X
+	if c._sprite != null:
+		c._sprite.material = null                           # czysty render 3D bez starego 2D obrysu OUTLINE_SHADER
 	c.set_palette(0)
+	c.set_face(int(j[2]))
 	_cur = c
 
 func _process(_delta: float) -> bool:
@@ -75,7 +82,9 @@ func _process(_delta: float) -> bool:
 			var s := float(MAX_SIDE) / float(maxi(img.get_width(), img.get_height()))
 			if s < 1.0:
 				img.resize(maxi(1, roundi(img.get_width() * s)), maxi(1, roundi(img.get_height() * s)), Image.INTERPOLATE_LANCZOS)
-		img.save_png(ProjectSettings.globalize_path(OUT) + "look_%s_%s.png" % j)
-		print("look_%s_%s " % j, img.get_size())
+		var fi := int(j[2])
+		var fname := ("look_%s_%s.png" % [j[0], j[1]]) if fi == 0 else ("look_%s_%s_%s.png" % [j[0], j[1], String(Look.FACES[fi]["id"])])
+		img.save_png(ProjectSettings.globalize_path(OUT) + fname)
+		print(fname, " ", img.get_size())
 		_next()
 	return false

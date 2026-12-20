@@ -55,6 +55,8 @@ func _make(p: Node) -> Dictionary:
 		return {}
 	if src != null and is_instance_valid(src):
 		c3.set_palette(int(src._palette))
+		c3.set_face(int(src._face_id))
+		c3.set_accessories(int(src._head_acc), int(src._back_acc))
 	for vp in [c3._vp, c3._vpn]:
 		if vp != null:
 			(vp as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED

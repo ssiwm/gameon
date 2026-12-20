@@ -2936,7 +2936,7 @@ func _prepare_human_materials() -> void:
 		if mi.mesh == null:
 			continue
 		for i in mi.mesh.get_surface_count():
-			var sm := Char3D.palette_material(mi.mesh.surface_get_material(i), _human_shaders)
+			var sm := Char3D.palette_material(mi.mesh.surface_get_material(i), _human_shaders, mi.name)
 			if sm != null:
 				mi.set_surface_override_material(i, sm)
 				_mats.append(sm)

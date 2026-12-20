@@ -625,6 +625,13 @@ func _drape_pass() -> void:
 					_drop(par, deg_to_rad(twist), false, b, seg)
 					_sk.force_update_all_bone_transforms()
 					_drop(b, deg_to_rad(float(d[1])), true)
+					if String(d[0]).ends_with("ForeArm"):
+						_sk.force_update_all_bone_transforms()
+						if _part_low(b) > FLOOR_GAP + 0.04:
+							# luźny rękaw kurtki (M65) przy barku dotknął gruntu przed łokciem: opuść ramię tak, by przedramię opadło na ziemię
+							_drop(par, deg_to_rad(45.0), false, b)
+							_sk.force_update_all_bone_transforms()
+							_drop(b, deg_to_rad(float(d[1])), true)
 
 ## Dłoń płasko: nadgarstek prosto jak przedramię, potem obrót wokół osi dłoni, aż linia kostek (palec wskazujący → mały) jest pozioma —
 ## w klipie dłonie stały na krawędzi z palcami w górę (jak przy machaniu).

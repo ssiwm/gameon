@@ -1,0 +1,18 @@
+{
+  "task": "01a294e3-502a-7458-86b3-da71802b82ec",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "pose_mode": "a-pose",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "4k",
+  "source_image": "male_hazmat_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294e4-8000-7290-a077-4181f55e8fc9",
+    "api_version": "v2",
+    "target_polycount": 20000,
+    "input_task_id": "01a294e3-502a-7458-86b3-da71802b82ec",
+    "credits": 5
+  }
+}

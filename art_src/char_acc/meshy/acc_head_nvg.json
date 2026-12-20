@@ -1,0 +1,17 @@
+{
+  "task": "01a2949a-7154-716a-b71d-4a91051ab907",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "acc_head_nvg_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294a1-57c2-74f9-87a2-b4c1ee86912d",
+    "api_version": "v2",
+    "target_polycount": 4000,
+    "input_task_id": "01a2949a-7154-716a-b71d-4a91051ab907",
+    "credits": 5
+  }
+}

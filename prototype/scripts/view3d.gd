@@ -1767,6 +1767,13 @@ func _sync_rigs() -> void:
 		rig["lift"] = lerpf(float(rig.get("lift", 0.0)), want_lift, 0.25)
 		var vis := _vis_pos(p)                     # zdalny gracz: pozycja wygładzona między paczkami sieci (player.gd view_pos)
 		rig["wade"] = _wade_step(float(rig.get("wade", 0.0)), vis)
+		var w_cur := float(rig.get("wade_wet", 0.0))
+		var w_want := clampf(float(rig["wade"]) / 0.16, 0.0, 1.0)
+		var dt_w := get_process_delta_time()
+		var w_next := move_toward(w_cur, w_want, dt_w * (2.5 if w_want > w_cur else 1.0 / 25.0))
+		rig["wade_wet"] = w_next
+		if c3.has_method("set_wade_wet"):
+			c3.set_wade_wet(w_next)
 		actor.position = Level3D.px_to_m(vis) + Vector3(0.0, -float(c3.sink_m) - float(rig["wade"]) + float(c3.ground_m), float(rig["lift"]) + float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza)
 		_splash_update(actor, vis, absf(float(p.get("velocity").x)) if p.get("velocity") != null else 0.0, LAYER_ACTORS, float(rig["wade"]))
 		rig["casts"] = ShadowCasts.sync(rig["casts"])

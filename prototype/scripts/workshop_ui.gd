@@ -158,6 +158,9 @@ var _page_btns: Array[Button] = []
 var _look_body: HBoxContainer
 var _look_sel := 0
 var _look_pal := 0                          ## wybrana paleta kolorów (Look.PALETTES) w zakładce LOOK
+var _look_face := 0                         ## wybrana karnacja / twarz (Look.FACES) w zakładce LOOK
+var _look_head := 0                         ## wybrany dodatek na głowę (Look.HEADS) w zakładce LOOK
+var _look_back := 0                         ## wybrany dodatek na plecy (Look.BACKS) w zakładce LOOK
 var _pal_row: HBoxContainer
 var _pal_btns: Array = []
 var _look_tiles: Array = []           ## szafka: wiersze strojów na kartce (locker_view.gd `outfit_rows`)
@@ -755,6 +758,11 @@ func open(mode := "bench", cue := "") -> void:
 	_bind_station()
 	_set_working(_mode)
 	if _mode == "locker":
+		_look_sel = Look.outfit_of(Profile.look) * COLS + Look.gender_of(Profile.look)
+		_look_pal = Look.palette_of(Profile.look)
+		_look_face = Look.face_of(Profile.look)
+		_look_head = Look.head_of(Profile.look)
+		_look_back = Look.back_of(Profile.look)
 		_station_sound("locker_open", 1, -4.0)            # I6: drzwi szafki gracza otwierają się w świecie (station_state3d.gd)
 	Settings.block_game_input(true)
 	_prev_mouse = Input.mouse_mode

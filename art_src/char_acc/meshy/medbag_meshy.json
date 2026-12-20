@@ -1,0 +1,17 @@
+{
+  "task": "01a2949a-7ed9-711f-8c37-815367eab1f1",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "medbag_meshy_source.png",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294a3-2bda-749a-a29a-e00bf405ba34",
+    "api_version": "v2",
+    "target_polycount": 3600,
+    "input_task_id": "01a2949a-7ed9-711f-8c37-815367eab1f1",
+    "credits": 5
+  }
+}

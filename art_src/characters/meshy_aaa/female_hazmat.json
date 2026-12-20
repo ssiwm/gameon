@@ -1,0 +1,18 @@
+{
+  "task": "01a294e4-d830-74ba-9352-6468ff0032b9",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "pose_mode": "a-pose",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "4k",
+  "source_image": "female_hazmat_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294e6-2b5b-7111-8baf-460d7765b083",
+    "api_version": "v2",
+    "target_polycount": 20000,
+    "input_task_id": "01a294e4-d830-74ba-9352-6468ff0032b9",
+    "credits": 5
+  }
+}

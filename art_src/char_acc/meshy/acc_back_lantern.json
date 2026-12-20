@@ -1,0 +1,17 @@
+{
+  "task": "01a2949a-3045-722c-889e-9d9d3b44fdc0",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "acc_back_lantern_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294a2-d5c0-7723-8b77-c6779f570ec9",
+    "api_version": "v2",
+    "target_polycount": 3800,
+    "input_task_id": "01a2949a-3045-722c-889e-9d9d3b44fdc0",
+    "credits": 5
+  }
+}

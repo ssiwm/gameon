@@ -1,0 +1,27 @@
+{
+  "task": "01a294ca-fb58-73e3-9cf5-e0bd6184e019",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "pose_mode": "a-pose",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "4k",
+  "source_image": "female_scav_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294cc-50cf-72c1-965a-6575cb5a872d",
+    "api_version": "v2",
+    "target_polycount": 20000,
+    "input_task_id": "01a294ca-fb58-73e3-9cf5-e0bd6184e019",
+    "credits": 5
+  },
+  "rigging": {
+    "task": "01a294cc-ba88-76bb-b609-8a8f419c09dd",
+    "api_version": "v2",
+    "height_meters": 1.7,
+    "skeleton_template": "mixamo",
+    "include_fingers": true,
+    "input_task_id": "01a294cc-50cf-72c1-965a-6575cb5a872d",
+    "credits": 5
+  }
+}

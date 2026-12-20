@@ -1,0 +1,17 @@
+{
+  "task": "01a29499-17d4-70c8-9f15-8556f15b3e7a",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "acc_head_headlamp_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294a2-8037-726f-9b00-52900f241e6e",
+    "api_version": "v2",
+    "target_polycount": 3200,
+    "input_task_id": "01a29499-17d4-70c8-9f15-8556f15b3e7a",
+    "credits": 5
+  }
+}

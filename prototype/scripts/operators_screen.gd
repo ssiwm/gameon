@@ -50,12 +50,16 @@ var _dlg_title: Label
 var _dlg_edit: LineEdit
 var _dlg_err: Label
 var _dlg_look_row: HBoxContainer
+var _dlg_face_row: HBoxContainer
 var _dlg_cancel: Button
 var _dlg_ok: Button
 var _dlg_mode := ""                   ## "new" / "rename" / "first"
 var _dlg_id := ""
 var _gender := 0
+var _face := 0
 var _gender_tiles: Array = []
+var _gender_pics: Array = []
+var _face_btns: Array = []
 var _reset_btn: Button
 var _delete_btn: Button
 var _undo_btn: Button
@@ -134,25 +138,39 @@ class Card extends PanelContainer:
 		sb.content_margin_bottom = 12
 		add_theme_stylebox_override("panel", sb)
 
-## Miniatura sylwetki z renderu modelu 3D (art/portraits/look_<płeć>_<strój>.png), stopami na dole.
+## Miniatura sylwetki z renderu modelu 3D (art/portraits/look_<płeć>_<strój>.png), stopami na dole, z wybraną paletą kolorów.
 class Portrait extends Control:
 	var tex: Texture2D
+	var _img: TextureRect
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		_img = TextureRect.new()
+		_img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_img.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		add_child(_img)
 	func set_code(c: int) -> void:
 		var L := preload("res://scripts/look.gd")
-		var path := "res://art/portraits/look_%s_%s.png" % [L.gender_id(c), L.outfit_id(c)]
+		var path := L.portrait_path(c)
 		tex = load(path) as Texture2D if ResourceLoader.exists(path) else null
+		_img.texture = tex
+		_img.material = L.portrait_material(c)
+		_layout()
 		queue_redraw()
-	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.03))
-		if tex == null:
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED:
+			_layout()
+	func _layout() -> void:
+		if _img == null or tex == null:
 			return
 		var ts := tex.get_size()
-		var s := minf(size.x / ts.x, size.y / ts.y)
+		var s := minf(size.x / maxf(ts.x, 1.0), size.y / maxf(ts.y, 1.0))
 		var w := ts * s
-		draw_texture_rect(tex, Rect2(Vector2((size.x - w.x) * 0.5, size.y - w.y), w), false)
+		_img.position = Vector2((size.x - w.x) * 0.5, size.y - w.y)
+		_img.size = w
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.03))
 
 func _ready() -> void:
 	theme = UiTheme.get_theme()
@@ -384,7 +402,7 @@ func _build_dialog() -> void:
 	sb.content_margin_bottom = 24
 	_dlg.add_theme_stylebox_override("panel", sb)
 	_dlg.custom_minimum_size = Vector2(600, 0)
-	_dlg.position = Vector2(340, 130)
+	_dlg.position = Vector2(340, 108)
 	_root.add_child(_dlg)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
@@ -416,19 +434,38 @@ func _build_dialog() -> void:
 		var tile := Card.new()
 		tile.custom_minimum_size = Vector2(140, 200)
 		var pic := Portrait.new()
-		pic.set_code(Look.code(g, 0))
+		pic.set_code(Look.code(g, 0, 0, 0, 0, _face))
 		tile.add_child(pic)
 		tile.pressed.connect(func() -> void:
 			_gender = g
 			_mark_gender())
 		_dlg_look_row.add_child(tile)
 		_gender_tiles.append(tile)
+		_gender_pics.append(pic)
 	var hint := W.whisper("More outfits unlock with level — change them at the locker in the safe room.", 13, UiTheme.BONE_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size = Vector2(240, 0)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_dlg_look_row.add_child(hint)
+	_dlg_face_row = HBoxContainer.new()
+	_dlg_face_row.add_theme_constant_override("separation", 10)
+	var flbl := W.mono("FACE", 12, UiTheme.MUTED, 0.22)
+	flbl.custom_minimum_size = Vector2(68, 0)
+	flbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_dlg_face_row.add_child(flbl)
+	for fi in Look.FACES.size():
+		var fb := Button.new()
+		fb.focus_mode = Control.FOCUS_NONE
+		fb.custom_minimum_size = Vector2(38, 22)
+		fb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		fb.pressed.connect(func() -> void:
+			Audio.play("ui_click", Audio.BUS_UI, -14.0)
+			_face = fi
+			_mark_face())
+		_dlg_face_row.add_child(fb)
+		_face_btns.append(fb)
+	v.add_child(_dlg_face_row)
 	var br := HBoxContainer.new()
 	br.add_theme_constant_override("separation", 16)
 	v.add_child(br)
@@ -447,10 +484,13 @@ func _open_dialog(mode: String, id: String) -> void:
 	_dlg_err.text = ""
 	var current := String(Characters.meta(id)["name"]) if id != "" else ""
 	_dlg_edit.text = current if current != "" else _suggest_name()
-	# sylwetka: nowa postać i świeży profil; postać z postępem zmienia wygląd w szafce w kryjówce
+	# sylwetka i twarz: nowa postać i świeży profil; postać z postępem zmienia wygląd w szafce w kryjówce
 	_dlg_look_row.visible = mode == "new" or (mode == "first" and Profile.xp == 0)
+	_dlg_face_row.visible = _dlg_look_row.visible
 	_gender = Look.gender_of(Profile.look) if mode == "first" else 0
+	_face = Look.face_of(Profile.look) if mode == "first" else 0
 	_mark_gender()
+	_mark_face()
 	_dlg_cancel.visible = mode != "first"
 	_dlg.visible = true
 	_dlg_edit.call_deferred("grab_focus")
@@ -460,6 +500,18 @@ func _mark_gender() -> void:
 	for i in _gender_tiles.size():
 		(_gender_tiles[i] as Card).active = i == _gender
 		(_gender_tiles[i] as Card)._restyle()
+
+func _mark_face() -> void:
+	for fi in _face_btns.size():
+		var fb := _face_btns[fi] as Button
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Look.FACES[fi]["swatch"] as Color
+		sb.border_color = Color("f1ecdc") if fi == _face else UiTheme.LINE
+		sb.set_border_width_all(2 if fi == _face else 1)
+		for st in ["normal", "hover", "pressed", "focus"]:
+			fb.add_theme_stylebox_override(st, sb)
+	for g in _gender_pics.size():
+		(_gender_pics[g] as Portrait).set_code(Look.code(g, 0, 0, 0, 0, _face))
 
 func _confirm() -> void:
 	var text := _dlg_edit.text
@@ -473,7 +525,7 @@ func _confirm() -> void:
 				return
 			var id := Characters.create(text)
 			Characters.activate(id)
-			Profile.set_look(Look.code(_gender, 0))
+			Profile.set_look(Look.code(_gender, 0, 0, 0, 0, _face))
 			Profile.save()
 			_focus_id = id
 		"rename", "first":
@@ -482,7 +534,7 @@ func _confirm() -> void:
 				_show_err(err)
 				return
 			if _dlg_mode == "first" and _dlg_look_row.visible:
-				Profile.set_look(Look.code(_gender, 0))
+				Profile.set_look(Look.code(_gender, 0, 0, 0, 0, _face))
 				Profile.save()
 			_focus_id = _dlg_id
 	Audio.play("ui_confirm", Audio.BUS_UI, -8.0)

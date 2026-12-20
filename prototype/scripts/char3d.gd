@@ -57,26 +57,37 @@ const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
 const SkinHull := preload("res://scripts/skin_hull.gd")
 static var _combat_motion: Dictionary = CombatMotion.CURVES
 
-## Materiał modelu z paletą kolorów (look.gd, PALETTES): kolor + normalne + ORM z modelu, metaliczność 0 (bez sondy odbić czarna).
+## Materiał modelu z paletą kolorów (look.gd, PALETTES): kolor + normalne + ORM (AO z AO_LIGHT_AFFECT, szorstkość, metaliczność),
+## jawna rola materiału (`mat_role`: 0 strój/ekwipunek, 1 skóra z wrap-diffuse, 2 oczy, 3 włosy, 4 szkło wizjera) zamiast heurystyki HSV,
+## która barwiła ciemną skórę `male_medic` i brudziła gałki oczne.
 ## Zużycie stroju w shaderze palety (`grime`): mniej nasycona, ciemniejsza tkanina i błoto od butów; dev `--noactorgrime`.
 const GRIME := 0.6
 const PALETTE_SHADER := """
 shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
 uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 albedo_mul : source_color = vec4(1.0);   // kolor materiału (części bez tekstury: ekwipunek, czapka z MPFB)
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform bool has_normal = false;
 uniform bool has_orm = false;
+uniform int mat_role = 0;                 // 0 = strój/ekwipunek, 1 = skóra, 2 = oczy, 3 = włosy/warkocz, 4 = szkło wizjera
+uniform float metallic_mul = 0.0;         // mnożnik metaliczności z kanału B ORM (0 na starych GLB z B=1, 1 na modelach z maską metalu)
+uniform float ao_light = 0.6;             // udział AO w świetle bezpośrednim (jak enemy3d.gd AO_LIGHT)
 uniform float hue_target = -1.0;          // < 0: bez zmiany barwy
 uniform float sat_mul = 1.0;
 uniform float val_mul = 1.0;
 uniform float damage = 0.0;               // 0..1: ilość krwi na stroju (player.gd, z zdrowia); maska w przestrzeni UV — przyklejona do ciała przy animacji
 uniform float blood_seed = 0.0;
+uniform vec4 wound_0 = vec4(0.0);         // (x, y, z, r): kierunkowe plamy krwi ze strefy trafienia (układ szkieletu, r=0 = puste)
+uniform vec4 wound_1 = vec4(0.0);
+uniform vec4 wound_2 = vec4(0.0);
+uniform vec4 wound_3 = vec4(0.0);
 uniform float grime = 0.0;                // 0..1: zużycie stroju — barwna tkanina traci nasycenie i jasność, błoto od butów w górę (GRIME)
 uniform float soil = 0.0;                 // 0..1: urobek na stroju po kopaniu (player.gd `soil`, kopanie P2e) — kurz i grudy na całej postaci
 uniform vec3 soil_col = vec3(0.36, 0.29, 0.21);   // kolor pyłu ostatnio kopanego materiału (dig_materials.gd `dust`)
 uniform float rain_wet = 0.0;             // 0..1: strój przemoczony deszczem (view3d.gd `_sync_wet`, WEATHER_PLAN.md W6) — ciemniejszy i błyszczący
+uniform float wade_wet = 0.0;             // 0..1: zamoczenie butów i nogawek od brodzenia w wodzie / bagnie (view3d.gd `_sync_rigs`)
 varying float wy;                         // wysokość w świecie (m): krew gęstsza na tułowiu i ramionach niż na łydkach
 float bh(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -102,88 +113,179 @@ vec3 hsv2rgb(vec3 c) {
 	vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
 	return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
 }
-varying float ly;                         // wysokość nad początkiem modelu (stopy) [m]: błoto na nogawkach
-float skin_k(vec3 h) {
-	return smoothstep(0.01, 0.03, h.x) * (1.0 - smoothstep(0.085, 0.115, h.x)) * smoothstep(0.15, 0.25, h.y) * (1.0 - smoothstep(0.65, 0.8, h.y)) * smoothstep(0.25, 0.4, h.z);
+vec2 wound_eval(vec3 p, vec4 w, float wn, float speck, float glass_k) {
+	if (w.w <= 0.001) return vec2(0.0);
+	vec3 dv = p - w.xyz;
+	if (dv.y < 0.0) dv.y *= 0.58;                     // krótki, naturalny spływ krwi w dół od miejsca trafienia
+	float n3 = bn(p.xy * 26.0 + vec2(p.z * 17.0, -p.z * 13.0)) * 0.65 + bn(p.xy * 68.0 + p.z * 29.0) * 0.35;
+	float rad = w.w * (0.55 + 0.65 * n3);
+	float d = length(dv) / max(rad, 0.01);
+	// ostre, poszarpane brzegi wsiąkającej w tkaninę krwi + drobne rozbryzgi wokół (bez efektu miękkiego aerografu)
+	float edge = (1.0 - d) * 0.85 + n3 * 0.55 + (speck - 0.5) * 0.25;
+	float core_blob = smoothstep(0.54, 0.64, edge);
+	float drops = smoothstep(0.76, 0.83, speck * (1.22 - d * 0.65)) * (1.0 - smoothstep(0.85, 1.35, d));
+	float wb = max(core_blob, drops * 0.85) * glass_k;
+	float wc = smoothstep(0.68, 0.82, edge) * wb;
+	return vec2(wb, wc);
 }
+varying float ly;                         // wysokość nad początkiem modelu (stopy) [m]: błoto na nogawkach
+varying vec3 lpos;                        // lokalna pozycja wierzchołka w układzie szkieletu (strefy trafień krwi)
 void vertex() {
 	wy = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
 	ly = wy - MODEL_MATRIX[3].y;
+	lpos = VERTEX;
 }
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * albedo_mul.rgb;
-	if (hue_target >= 0.0 || sat_mul != 1.0 || val_mul != 1.0) {
+	bool is_cloth = (mat_role == 0);
+	bool is_skin = (mat_role == 1);
+	bool is_eye = (mat_role == 2);
+	bool is_hair = (mat_role == 3);
+	bool is_glass = (mat_role == 4);
+	if (is_cloth && (hue_target >= 0.0 || sat_mul != 1.0 || val_mul != 1.0)) {
 		vec3 h = rgb2hsv(c);
-		// skóra (pomarańcz, średnie nasycenie) zostaje; szarości, czerń i biel nie dostają obrotu barwy
-		float skin = smoothstep(0.01, 0.03, h.x) * (1.0 - smoothstep(0.085, 0.115, h.x)) * smoothstep(0.15, 0.25, h.y) * (1.0 - smoothstep(0.65, 0.8, h.y)) * smoothstep(0.25, 0.4, h.z);
-		float colored = smoothstep(0.12, 0.28, h.y);
-		float k = colored * (1.0 - skin);
+		// tylko nasycone piksele tkaniny/stroju dostają obrót barwy; szarości, czerń, biel i czerwony krzyż medyka zostają
+		float red_cross = (1.0 - smoothstep(0.02, 0.04, min(h.x, 1.0 - h.x))) * smoothstep(0.54, 0.66, h.y);
+		float colored = smoothstep(0.12, 0.28, h.y) * (1.0 - red_cross);
 		float nh = h.x;
 		if (hue_target >= 0.0) {
 			float dh = fract(h.x - 0.17 + 0.5) - 0.5;      // odległość od barwy oliwkowej: część różnic odcieni zostaje
 			nh = fract(hue_target + dh * 0.35);
 		}
 		vec3 t = vec3(nh, clamp(h.y * sat_mul, 0.0, 1.0), clamp(h.z * val_mul, 0.0, 1.0));
-		c = mix(c, hsv2rgb(t), k);
-		c *= mix(1.0, val_mul, (1.0 - skin) * (1.0 - colored));
+		c = mix(c, hsv2rgb(t), colored);
+		c *= mix(1.0, val_mul, (1.0 - colored) * (1.0 - red_cross));
 	}
-	if (grime > 0.0) {
+	if (grime > 0.0 && is_cloth) {
 		// zużycie (uwaga z gry 2026-11-11: czysty, jaskrawy kombinezon świecił w nocnej scenie jak naklejka): barwna tkanina
-		// szarzeje i ciemnieje, skóra i szarości zostają; plamy błota z szumu w UV gęstnieją ku butom
+		// szarzeje i ciemnieje, skóra, oczy, włosy i szkło zostają czyste; plamy błota z szumu w UV gęstnieją ku butom
 		vec3 hg = rgb2hsv(c);
-		float cloth = 1.0 - skin_k(hg);
 		float lum = dot(c, vec3(0.3, 0.59, 0.11));
 		vec3 dull = mix(vec3(lum), c, 1.0 - 0.32 * grime) * (1.0 - 0.2 * grime);
-		c = mix(c, dull, cloth * smoothstep(0.15, 0.45, hg.y));
+		c = mix(c, dull, smoothstep(0.15, 0.45, hg.y));
 		float mn = bn(UV * 13.0 + 3.0) * 0.65 + bn(UV * 41.0 + 7.0) * 0.35;
 		float mud = (1.0 - smoothstep(0.1, 0.95, ly)) * smoothstep(0.42, 0.72, mn);
-		c = mix(c, vec3(0.055, 0.045, 0.032), mud * grime * 0.75 * cloth);
+		c = mix(c, vec3(0.055, 0.045, 0.032), mud * grime * 0.75);
 	}
-	if (soil > 0.001) {
-		// urobek po kopaniu: płaty pyłu z szumu w UV (stałe na ciele), z ilością rosną i zlewają się; jaśniejszy i matowy
-		// na ciemnej tkaninie, na skórze słabiej (dłonie i twarz ociera się częściej)
-		float sk = skin_k(rgb2hsv(c));
+	if (soil > 0.001 && !is_eye && !is_glass) {
+		// urobek po kopaniu: płaty pyłu z szumu w UV (stałe na ciele), z ilością rosną i zlewają się; na skórze słabiej
 		float sn = bn(UV * 19.0 + 23.0) * 0.6 + bn(UV * 57.0 + 4.0) * 0.4;
-		float cover = smoothstep(1.0 - 0.42 * soil, 1.0 - 0.2 * soil, sn) * mix(1.0, 0.45, sk);   // przy pełnym ok. 1/4 stroju
+		float cover = smoothstep(1.0 - 0.42 * soil, 1.0 - 0.2 * soil, sn) * (is_skin ? 0.38 : (is_hair ? 0.45 : 1.0));
 		vec3 dust = soil_col * (0.6 + 0.3 * bn(UV * 140.0));
 		c = mix(c, dust, cover * 0.6);
 	}
 	float wet = 0.0;
-	if (damage > 0.001) {
-		// plamy krwi: szum w UV (stały na ciele), próg spada z obrażeniami; rdzeń ciemniejszy, brzeg „zaschnięty”, mokry połysk w świetle
-		vec2 bp = UV * 9.0 + vec2(blood_seed, blood_seed * 0.63);
-		float n = bn(bp) * 0.55 + bn(bp * 2.3 + 5.0) * 0.3 + bn(bp * 5.1 + 11.0) * 0.15;
-		float zone = smoothstep(0.15, 1.1, wy);
-		float thr = 1.0 - damage * 0.62 - 0.1 * zone;
-		float blood = smoothstep(thr, thr + 0.07, n);
-		float core = smoothstep(thr + 0.07, thr + 0.2, n);
-		vec3 crust = vec3(0.10, 0.012, 0.016);
-		vec3 wetc = vec3(0.15, 0.012, 0.018);
-		c = mix(c, mix(crust, wetc, core), blood * 0.92);
-		wet = blood * core;
+	if (!is_eye) {
+		float blood_all = 0.0;
+		float core_all = 0.0;
+		if (damage > 0.001) {
+			// plamy krwi: szum w UV (stały na ciele), próg spada z obrażeniami; rdzeń ciemniejszy, brzeg „zaschnięty”, mokry połysk w świetle
+			vec2 bp = UV * 9.0 + vec2(blood_seed, blood_seed * 0.63);
+			float n = bn(bp) * 0.55 + bn(bp * 2.3 + 5.0) * 0.3 + bn(bp * 5.1 + 11.0) * 0.15;
+			float zone = smoothstep(0.15, 1.1, wy);
+			float thr = 1.0 - damage * 0.62 - 0.1 * zone;
+			blood_all = smoothstep(thr, thr + 0.07, n) * (is_glass ? 0.45 : 1.0);
+			core_all = smoothstep(thr + 0.07, thr + 0.2, n);
+		}
+		if (wound_0.w > 0.001 || wound_1.w > 0.001 || wound_2.w > 0.001 || wound_3.w > 0.001) {
+			float wn = bn(UV * 16.0 + 19.0) * 0.60 + bn(UV * 44.0 + 3.0) * 0.40;
+			float speck = bn(UV * 82.0 + 7.0);
+			float gk = is_glass ? 0.55 : 1.0;
+			vec2 w0 = wound_eval(lpos, wound_0, wn, speck, gk);
+			vec2 w1 = wound_eval(lpos, wound_1, wn, speck, gk);
+			vec2 w2 = wound_eval(lpos, wound_2, wn, speck, gk);
+			vec2 w3 = wound_eval(lpos, wound_3, wn, speck, gk);
+			float wb = max(max(w0.x, w1.x), max(w2.x, w3.x));
+			float wc = max(max(w0.y, w1.y), max(w2.y, w3.y));
+			blood_all = max(blood_all, wb);
+			core_all = max(core_all, wc);
+		}
+		if (blood_all > 0.001) {
+			vec3 crust = vec3(0.020, 0.0022, 0.0032);
+			vec3 wetc = vec3(0.052, 0.0032, 0.0045);
+			c = mix(c, mix(crust, wetc, core_all), blood_all * 0.92);
+			wet = blood_all * (0.35 + 0.65 * core_all);
+		}
 	}
-	if (rain_wet > 0.001) {
-		// mokra tkanina ciemnieje (woda w splocie), skóra mniej; z góry (ramiona, kaptur) mokro najpierw, nogawki od pasa w dół później
-		float sk_w = skin_k(rgb2hsv(c));
+	if (rain_wet > 0.001 && !is_eye) {
+		// mokra tkanina ciemnieje (woda w splocie), skóra mniej; z góry (ramiona, kaptur) mokro najpierw, nogawki później
 		float top_w = mix(smoothstep(0.2, 1.3, ly), 1.0, smoothstep(0.5, 1.0, rain_wet));
-		float dw = rain_wet * top_w * mix(1.0, 0.35, sk_w);
-		c *= 1.0 - 0.38 * dw;
+		float dw = rain_wet * top_w * (is_skin ? 0.35 : (is_glass ? 0.2 : 1.0));
+		c *= 1.0 - 0.38 * dw * (is_glass ? 0.2 : 1.0);
 		wet = max(wet, dw * 0.75);
+	}
+	if (wade_wet > 0.001 && is_cloth) {
+		// zamoczenie butów i nogawek od brodzenia w wodzie i bagnie (do ~0,75 m nad podeszwą)
+		float wn = bn(UV * 17.0 + 9.0) * 0.14;
+		float low_w = (1.0 - smoothstep(0.28 + wn, 0.76 + wn, ly)) * wade_wet;
+		c *= 1.0 - 0.42 * low_w;
+		wet = max(wet, low_w * 0.88);
 	}
 	ALBEDO = c;
 	if (has_normal) {
 		NORMAL_MAP = texture(normal_tex, UV).xyz;
 	}
+	float met = 0.0;
 	if (has_orm) {
 		vec4 o = texture(orm_tex, UV);
 		AO = o.r;
+		AO_LIGHT_AFFECT = ao_light;
 		ROUGHNESS = o.g;
+		met = (is_cloth || is_glass) ? o.b * metallic_mul : 0.0;
 	} else {
-		ROUGHNESS = 0.85;
+		ROUGHNESS = is_eye ? 0.14 : (is_glass ? 0.08 : 0.85);
+		met = is_glass ? 0.15 : 0.0;
 	}
-	ROUGHNESS = mix(ROUGHNESS, 0.34, wet);
-	SPECULAR = mix(0.5, 0.7, wet);
-	METALLIC = 0.0;
+	if (is_eye) {
+		ROUGHNESS = 0.12;
+		SPECULAR = 0.85;
+		METALLIC = 0.0;
+	} else if (is_glass) {
+		ROUGHNESS = mix(0.08, 0.04, wet);
+		SPECULAR = 0.9;
+		METALLIC = max(met, 0.12);
+	} else {
+		ROUGHNESS = mix(ROUGHNESS, 0.28, wet);
+		SPECULAR = mix(0.5, 0.75, wet);
+		METALLIC = met * (1.0 - 0.5 * wet);
+	}
+}
+void light() {
+	float ndotl_raw = dot(NORMAL, LIGHT);
+	float ndotl = max(ndotl_raw, 0.0);
+	float ndotv = max(dot(NORMAL, VIEW), 1.0e-4);
+	float diff_k = 1.0 - METALLIC;
+	if (mat_role == 1) {
+		// Skóra: naturalny, stonowany terminator (wrap-diffuse osłabiony w zagłębieniach AO) bez przepalania czoła i bez wariantów SSS
+		float wrap = 0.14;
+		float wndl = clamp((ndotl_raw + wrap) / (1.0 + wrap), 0.0, 1.0);
+		float band = clamp(1.0 - abs(ndotl_raw - 0.04) * 3.2, 0.0, 1.0);
+		vec3 sss_tint = vec3(0.072, 0.016, 0.008) * band;
+		DIFFUSE_LIGHT += (vec3(wndl) + sss_tint) * LIGHT_COLOR * ATTENUATION * diff_k / PI;
+	} else if (ndotl > 0.0) {
+		vec3 hv = normalize(LIGHT + VIEW);
+		float ldoth = max(dot(LIGHT, hv), 0.0);
+		float fd90 = 0.5 + 2.0 * ROUGHNESS * ldoth * ldoth;
+		float fl = 1.0 + (fd90 - 1.0) * pow(1.0 - ndotl, 5.0);
+		float fv = 1.0 + (fd90 - 1.0) * pow(1.0 - ndotv, 5.0);
+		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * ndotl * diff_k * (fl * fv / PI);
+	}
+	if (ndotl > 0.0 && SPECULAR_AMOUNT > 0.0) {
+		vec3 hv = normalize(LIGHT + VIEW);
+		float ndoth = max(dot(NORMAL, hv), 0.0);
+		float ldoth = max(dot(LIGHT, hv), 0.0);
+		float a = max(ROUGHNESS * ROUGHNESS, 0.002);
+		float a2 = a * a;
+		float denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
+		float d_ggx = a2 / max(PI * denom * denom, 1.0e-5);
+		float vis_v = ndotl * sqrt(ndotv * ndotv * (1.0 - a2) + a2);
+		float vis_l = ndotv * sqrt(ndotl * ndotl * (1.0 - a2) + a2);
+		float v_ggx = 0.5 / max(vis_v + vis_l, 1.0e-5);
+		float dielec = (mat_role == 2 || mat_role == 4) ? 0.06 : (mat_role == 1 ? 0.025 : 0.04);
+		vec3 f0 = mix(vec3(dielec), ALBEDO, METALLIC);
+		vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - ldoth, 5.0);
+		SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * ndotl * (d_ggx * v_ggx) * fresnel * SPECULAR_AMOUNT;
+	}
 }
 """
 
@@ -225,7 +327,33 @@ var view_yaw := VIEW_YAW_DEG                 ## stopnie; w podglądzie kręci si
 var _damage := 0.0                           ## 0..1 obrażenia (krew w materiale i pochylenie tułowia)
 var _blood_seed := 0.0
 var _pal_mats: Array = []                    ## ShaderMaterial postaci (paleta kolorów) — uniformy ustawia _apply_palette
+var _acc_mats: Array = []                    ## ShaderMaterial dodatków 3D (HEADS / BACKS) — te same uniformy co _pal_mats
 var _palette := 0
+var _face_id := 0                            ## karnacja / twarz operatora (Look.FACES, niezależna od stroju)
+var _head_acc := 0                           ## dodatek na głowę (Look.HEADS, bity 4–7)
+var _back_acc := 0                           ## dodatek na plecy (Look.BACKS, bity 8–10)
+var _acc_head_node: Node3D
+var _acc_back_node: Node3D
+var _acc_head_n: Node3D
+var _acc_back_n: Node3D
+var _acc_head_inv := Basis.IDENTITY
+var _acc_back_inv := Basis.IDENTITY
+var _wounds: Array = []                      ## do 4 kierunkowych plam krwi Vector4(x, y, z, r) w układzie szkieletu
+var _wound_seq := 0
+var _skin_mats: Array = []                   ## [ShaderMaterial, bazowa tekstura albedo] — podmiana skóry w _apply_face
+var _hair_mats: Array = []                   ## [ShaderMaterial, bazowy albedo_mul] — przyciemnienie włosów/warkocza/brwi
+var _face_meshes: Array = []                 ## [MeshInstance3D, Dictionary(nazwa -> indeks morph)] — mimika P2
+var _eye_rest: Dictionary = {}               ## "eye_L"/"eye_R" -> [bone_idx, rest_quat, yaw_axis_local, pitch_axis_local]
+var scream_t := 0.0                          ## 0..1 aktywny krzyk (player.gd `_scream_ring`)
+var breath_w := 0.0                          ## 0..1 zadyszka / wysiłek (player.gd `winded`, bieg, skradanie)
+var combat_w := 0.0                          ## 0..1 napięcie bojowe (strzał, cios, chwyt, niski stan zdrowia)
+var face_override: Dictionary = {}           ## opcjonalne nadpisanie wag mimiki i kąta oczu (QA / testy)
+var _blink_cd := 2.6
+var _blink_t := -1.0
+var _saccade_cd := 1.4
+var _eye_off := Vector2.ZERO
+var _eye_cur := Vector2.ZERO
+var _face_w := {"blink": 0.0, "scream": 0.0, "pain": 0.0, "squint": 0.0, "breath": 0.0, "brow_furrow": 0.0}
 var _rev := 0
 var _last_zoom := 2.0
 var _last_h := 1080.0
@@ -551,8 +679,8 @@ const WEAPON_POSE := {
 ## piersią, linię lufy wyżej (policzek przy kolbie), a głowa schodzi do kolby. Wylot rozgrywki liczy ta sama funkcja (`_gun_origin`).
 const SHOULDER_POCKET := 0.02                 ## m: stopka kolby tyle przed stawem barku (wzdłuż lufy)
 const SHOULDER_PERP := 0.05                   ## m: chwyt tyle poniżej linii barku (zwykle 0,10–0,11 — karabin wisiał przy piersi)
-const CHEEK_NECK := 9.0                       ## °: szyja w dół i do przodu przy kolbie
-const CHEEK_HEAD := 5.0                       ## °: głowa w dół — policzek na grzbiecie kolby
+const CHEEK_NECK := 4.5                       ## °: subtelny skłon szyi ku kolbie (bez wbijania brody w kołnierz)
+const CHEEK_HEAD := 2.5                       ## °: lekkie pochylenie głowy — oko na linii przyrządów
 const HEAD_FOLLOW_FREE := 0.3                ## ułamek kąta celowania, o który głowa dodatkowo idzie za celem bez kolby przy policzku
 const CHEEK_FOLLOW := 0.45                    ## ułamek kąta celowania, o który głowa dodatkowo idzie za lufą (oko na przyrządach)
 var _weld_w := 0.0                           ## 0..1 wygładzony „policzek przy kolbie” (broń z kolbą w rękach, bez przeładowania i ciosu)
@@ -945,6 +1073,8 @@ func _set_on_screen(v: bool) -> void:
 	_on_screen = v
 	if _gear_sim != null:
 		_gear_sim.active = v                                      # poza ekranem sprężyny ekwipunku nie liczą
+	if _braid_sim != null:
+		_braid_sim.active = v                                     # poza ekranem warkocz też nie liczy
 	var mode := SubViewport.UPDATE_ALWAYS if v else SubViewport.UPDATE_DISABLED
 	_vp.render_target_update_mode = mode
 	if _vpn != null:
@@ -1024,6 +1154,8 @@ func _normal_material_for(mi: MeshInstance3D) -> Material:
 ## (bez sondy odbić metal byłby czarny). Obiekty bez StandardMaterial3D zostają, jak były.
 func _prepare_materials(root: Node) -> void:
 	_pal_mats.clear()
+	_skin_mats.clear()
+	_hair_mats.clear()
 	# skóra ciała ma ten sam shader co strój. Do 1.7.844 miała `SSS_STRENGTH` (Q5), a jeden taki materiał każe Godotowi skompilować drugi
 	# wariant potoków każdego materiału w grze: wczytywanie trwało dwa razy dłużej. Efektu nie było widać — postacie rysują viewporty
 	# z przezroczystym tłem, w których silnik SSS wyłącza (FIRST_LAUNCH_PLAN.md E1; strażnik: tools/test_pipeline_features.gd)
@@ -1033,12 +1165,21 @@ func _prepare_materials(root: Node) -> void:
 		if mi.mesh == null:
 			continue
 		for i in mi.mesh.get_surface_count():
-			var sm := palette_material(mi.mesh.surface_get_material(i), shaders)
+			var src := mi.mesh.surface_get_material(i) as StandardMaterial3D
+			var sm := palette_material(src, shaders, mi.name)
 			if sm != null:
 				mi.set_surface_override_material(i, sm)
 				_pal_mats.append(sm)
+				var role := material_role(String(src.resource_name), mi.name)
+				if role == 1:
+					_skin_mats.append([sm, src.albedo_texture])
+				elif role == 3 and not mi.name.to_lower().begins_with("eyelash"):
+					_hair_mats.append([sm, src.albedo_color])
 	_apply_palette()
+	_apply_face()
 	_apply_damage()
+	_apply_wounds()
+	_apply_env_fx()
 
 ## Shadery palety: [strój i skóra, karty włosów / brwi / rzęs]. Karty (w GLB przycinanie alfa) mają ten sam shader z odrzucaniem
 ## przezroczystych tekseli i obie strony karty. `code` — kod shadera palety: Enemy3D dokleja do niego sygnały wroga przebranego Mimika
@@ -1047,21 +1188,39 @@ static func palette_shaders(code: String = PALETTE_SHADER) -> Array:
 	var sh := Shader.new()
 	sh.code = code
 	var sh_cut := Shader.new()
-	sh_cut.code = code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;") \
-			.replace("\tALBEDO = c;", "\tALBEDO = c;\n\tALPHA = texture(albedo_tex, UV).a;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;")
+	var cut_code := code.replace("render_mode diffuse_burley, specular_schlick_ggx;", "render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;")
+	if cut_code == code:
+		cut_code = code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;")
+	sh_cut.code = cut_code.replace("\tALBEDO = c;", "\tALBEDO = c;\n\tALPHA = texture(albedo_tex, UV).a;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;")
 	return [sh, sh_cut]
 
-## Materiał palety powierzchni modelu z jej StandardMaterial3D z GLB: kolor, normalne, roughness i AO, zużycie stroju (`grime`, dev
-## `--noactorgrime`). null — powierzchnia bez StandardMaterial3D zostaje, jak była. `shaders` z `palette_shaders`.
-static func palette_material(m: Material, shaders: Array) -> ShaderMaterial:
+## Rola powierzchni modelu gracza (0 = strój/ekwipunek, 1 = skóra, 2 = oczy, 3 = włosy/warkocz, 4 = szkło wizjera).
+static func material_role(mat_name: String, mesh_name: String = "") -> int:
+	var s := (mat_name + " " + mesh_name).to_lower()
+	if "low-poly" in s or "eye_ball" in s or "cornea" in s:
+		return 2
+	if "visor" in s or "lens" in s or "goggle_glass" in s:
+		return 4
+	if "braid" in s or "eyebrow" in s or "eyelash" in s or "ponytail" in s or "short0" in s or "hair" in s:
+		return 3
+	if "body" in s or "skin" in s:
+		return 1
+	return 0
+
+## Materiał palety powierzchni modelu z jej StandardMaterial3D z GLB: kolor, normalne, roughness, AO i metaliczność, zużycie stroju
+## (`grime`, dev `--noactorgrime`). null — powierzchnia bez StandardMaterial3D zostaje, jak była. `shaders` z `palette_shaders`.
+static func palette_material(m: Material, shaders: Array, mesh_name: String = "") -> ShaderMaterial:
 	var src := m as StandardMaterial3D
 	if src == null:
 		return null
 	var sm := ShaderMaterial.new()
 	sm.shader = shaders[1] if src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR else shaders[0]
+	var role := material_role(String(src.resource_name), mesh_name)
+	sm.set_shader_parameter("mat_role", role)
 	sm.set_shader_parameter("albedo_tex", src.albedo_texture)
 	sm.set_shader_parameter("albedo_mul", src.albedo_color)
 	sm.set_shader_parameter("grime", 0.0 if "--noactorgrime" in OS.get_cmdline_user_args() else GRIME)
+	sm.set_shader_parameter("metallic_mul", src.metallic)
 	if src.normal_texture != null:
 		sm.set_shader_parameter("normal_tex", src.normal_texture)
 		sm.set_shader_parameter("has_normal", true)
@@ -1071,44 +1230,292 @@ static func palette_material(m: Material, shaders: Array) -> ShaderMaterial:
 		sm.set_shader_parameter("has_orm", true)
 	return sm
 
-## Paleta kolorów stroju (Look.palette_of): obrót barwy / nasycenie / jasność dla nasyconych pikseli nie-skórnych.
+## Paleta kolorów stroju (Look.palette_of): obrót barwy / nasycenie / jasność dla nasyconych pikseli stroju (skóra, oczy i włosy nietknięte).
 func set_palette(p: int) -> void:
 	if p == _palette:
 		return
 	_palette = p
 	_apply_palette()
 
+## Karnacja / twarz operatora (Look.face_of): niezależna od stroju — podmienia teksturę skóry (`mat_role=1`) oraz przyciemnia bazowe
+## włosy/warkocz/brwi (`mat_role=3`, bez rzęs). Dla twarzy 0 (fair) wraca do tekstury bazowej wbudowanej w GLB.
+func set_face(f: int) -> void:
+	var nf := clampi(f, 0, Look.FACES.size() - 1)
+	if nf == _face_id:
+		return
+	_face_id = nf
+	_apply_face()
+
+func _apply_face() -> void:
+	if _skin_mats.is_empty() and _hair_mats.is_empty():
+		return
+	var fd: Dictionary = Look.FACES[clampi(_face_id, 0, Look.FACES.size() - 1)]
+	var sex := "female" if _char_name.begins_with("female") else "male"
+	var fpath := "res://art/char3d/faces/skin_%s_%s.webp" % [sex, String(fd["id"])]
+	var ftex: Texture2D = load(fpath) as Texture2D if (_face_id > 0 and ResourceLoader.exists(fpath)) else null
+	for entry in _skin_mats:
+		var sm := entry[0] as ShaderMaterial
+		if is_instance_valid(sm):
+			sm.set_shader_parameter("albedo_tex", ftex if ftex != null else entry[1])
+	var hmul: Color = fd["hair"]
+	for entry in _hair_mats:
+		var sm := entry[0] as ShaderMaterial
+		if is_instance_valid(sm):
+			var base: Color = entry[1]
+			sm.set_shader_parameter("albedo_mul", Color(base.r * hmul.r, base.g * hmul.g, base.b * hmul.b, base.a))
+
+var _soil := 0.0
+var _soil_col := Color(0.36, 0.29, 0.21)
+var _rain_wet := 0.0
+var _wade_wet := 0.0
+var _gun_wear := 0.0                         ## 0..1 zabrudzenie/zużycie trzymanej broni (Profile.condition / edge_of)
+var _gun_mats: Array = []                    ## [StandardMaterial3D, base_rough, base_albedo, base_metal] — osobne kopie na gracza
+
+func _all_shader_mats() -> Array:
+	return _pal_mats if _acc_mats.is_empty() else (_pal_mats + _acc_mats)
+
 ## Urobek na stroju po kopaniu (player.gd `soil`, kopanie P2e): s 0..1, col — kolor pyłu materiału.
 func set_soil(s: float, col: Color) -> void:
-	for m in _pal_mats:
+	_soil = clampf(s, 0.0, 1.0)
+	_soil_col = col
+	for m in _all_shader_mats():
 		var sm := m as ShaderMaterial
-		sm.set_shader_parameter("soil", clampf(s, 0.0, 1.0))
-		sm.set_shader_parameter("soil_col", Vector3(col.r, col.g, col.b))
+		if is_instance_valid(sm):
+			sm.set_shader_parameter("soil", _soil)
+			sm.set_shader_parameter("soil_col", Vector3(col.r, col.g, col.b))
+	_sync_gun_surface()
 
 ## Przemoczenie stroju deszczem (view3d.gd `_sync_wet`, WEATHER_PLAN.md W6): 0..1, lokalnie — pod niebem moknie, pod dachem schnie.
 func set_rain_wet(w: float) -> void:
-	for m in _pal_mats:
-		(m as ShaderMaterial).set_shader_parameter("rain_wet", clampf(w, 0.0, 1.0))
+	_rain_wet = clampf(w, 0.0, 1.0)
+	for m in _all_shader_mats():
+		if is_instance_valid(m):
+			(m as ShaderMaterial).set_shader_parameter("rain_wet", _rain_wet)
+	_sync_gun_surface()
+
+## Zamoczenie butów i nogawek od brodzenia w wodzie / bagnie (view3d.gd `_sync_rigs`): 0..1.
+func set_wade_wet(w: float) -> void:
+	var nw := clampf(w, 0.0, 1.0)
+	if absf(nw - _wade_wet) < 0.005 and not (nw == 0.0 and _wade_wet > 0.0):
+		return
+	_wade_wet = nw
+	for m in _all_shader_mats():
+		if is_instance_valid(m):
+			(m as ShaderMaterial).set_shader_parameter("wade_wet", _wade_wet)
+
+## Zabrudzenie / zużycie trzymanej broni od strzelania i walki (player.gd: 1 - condition/100): 0 = czysta, 1 = mocno okopcona.
+func set_gun_wear(w: float) -> void:
+	var nw := clampf(w, 0.0, 1.0)
+	if absf(nw - _gun_wear) < 0.01 and not (nw == 0.0 and _gun_wear > 0.0):
+		return
+	_gun_wear = nw
+	_sync_gun_surface()
+
+func _apply_env_fx() -> void:
+	for m in _all_shader_mats():
+		var sm := m as ShaderMaterial
+		if not is_instance_valid(sm):
+			continue
+		sm.set_shader_parameter("soil", _soil)
+		sm.set_shader_parameter("soil_col", Vector3(_soil_col.r, _soil_col.g, _soil_col.b))
+		sm.set_shader_parameter("rain_wet", _rain_wet)
+		sm.set_shader_parameter("wade_wet", _wade_wet)
+
+func _sync_gun_surface() -> void:
+	for entry in _gun_mats:
+		var sm: StandardMaterial3D = entry[0]
+		if not is_instance_valid(sm):
+			continue
+		var base_r: float = float(entry[1])
+		var base_c: Color = entry[2]
+		var base_m: float = float(entry[3]) if entry.size() > 3 else 1.0
+		var r := clampf(base_r + 0.30 * _gun_wear, 0.08, 1.0)
+		r = lerpf(r, r * 0.62, _rain_wet)
+		r = lerpf(r, minf(1.0, r + 0.18), _soil * (1.0 - 0.5 * _rain_wet))
+		sm.roughness = r
+		sm.metallic = lerpf(base_m, base_m * 0.32, _gun_wear)
+		sm.metallic_specular = lerpf(lerpf(0.55, 0.12, _gun_wear), 0.80, _rain_wet)
+		var c := base_c.lerp(Color(0.11, 0.10, 0.09, base_c.a), _gun_wear * 0.68)
+		c = c.lerp(Color(c.r * 0.78, c.g * 0.78, c.b * 0.78, c.a), _rain_wet * 0.4)
+		c = c.lerp(Color(_soil_col.r, _soil_col.g, _soil_col.b, c.a), _soil * 0.30)
+		sm.albedo_color = c
 
 ## Krew na stroju (player.gd): d 0..1 — od lekkich plam do przesiąknięcia; seed rozmieszcza plamy inaczej u każdego gracza.
+## Wyleczenie do pełnego zdrowia (d ≤ 0,001) czyści również punktowe plamy po trafieniach (`_wounds`).
 func set_damage(d: float, seed: float) -> void:
 	_damage = clampf(d, 0.0, 1.0)
 	_blood_seed = seed
 	_apply_damage()
+	if _damage <= 0.001 and not _wounds.is_empty():
+		_wounds.clear()
+		_apply_wounds()
 
 func _apply_damage() -> void:
-	for m in _pal_mats:
+	for m in _all_shader_mats():
 		var sm := m as ShaderMaterial
-		sm.set_shader_parameter("damage", _damage)
-		sm.set_shader_parameter("blood_seed", _blood_seed)
+		if is_instance_valid(sm):
+			sm.set_shader_parameter("damage", _damage)
+			sm.set_shader_parameter("blood_seed", _blood_seed)
+
+## Rejestruje kierunkową plamę krwi z wysokości i strony trafienia (działa na wszystkich peerach przez replikowane `hit_from`/`hit_kind`).
+func _add_wound(from_side: float, kind: String) -> void:
+	_wound_seq += 1
+	var rel := signf(from_side) * px_flip
+	var x := rel * 0.13 if absf(rel) > 0.1 else 0.0
+	var h_scale := 0.94 if _char_name.begins_with("female") else 1.0
+	var y := 1.24
+	var rad := 0.12
+	var side_s := 1.0 if ((_wound_seq + int(life_seed)) % 2 == 0) else -1.0
+	var z := side_s * 0.11
+	match kind:
+		"melee":
+			# bark, żebra, zewnętrzna strona uda albo górna klatka — nigdy krocze ani manierka u pasa
+			var spots := [[1.36, 0.13], [1.18, -0.11], [0.68, 0.12], [1.30, 0.08]]
+			var sp: Array = spots[_wound_seq % spots.size()]
+			y = float(sp[0])
+			z = float(sp[1]) * side_s
+			rad = 0.11
+		"bullet", "ff":
+			y = 1.28 + sin(float(_wound_seq) * 2.1) * 0.10
+			z = side_s * (0.07 + 0.06 * absf(cos(float(_wound_seq) * 1.7)))
+			rad = 0.095
+		"pellet":
+			y = 1.22 + sin(float(_wound_seq) * 1.7) * 0.10
+			z = side_s * 0.09
+			rad = 0.13
+		"blast":
+			y = 1.16
+			z = side_s * 0.08
+			rad = 0.15
+		"grab":
+			y = 1.34
+			z = side_s * 0.12
+			rad = 0.11
+		"chip":
+			y = 0.50
+			z = side_s * 0.10
+			rad = 0.10
+	_wounds.append(Vector4(x, y * h_scale, z, rad))
+	if _wounds.size() > 4:
+		_wounds.remove_at(0)
+	_apply_wounds()
+
+func _apply_wounds() -> void:
+	for m in _all_shader_mats():
+		var sm := m as ShaderMaterial
+		if not is_instance_valid(sm):
+			continue
+		for i in 4:
+			sm.set_shader_parameter("wound_%d" % i, _wounds[i] if i < _wounds.size() else Vector4.ZERO)
 
 func _apply_palette() -> void:
 	var d: Dictionary = Look.PALETTES[clampi(_palette, 0, Look.PALETTES.size() - 1)]
-	for m in _pal_mats:
+	for m in _all_shader_mats():
 		var sm := m as ShaderMaterial
+		if not is_instance_valid(sm):
+			continue
 		sm.set_shader_parameter("hue_target", float(d["hue"]))
 		sm.set_shader_parameter("sat_mul", float(d["sat"]))
 		sm.set_shader_parameter("val_mul", float(d["val"]))
+
+## Dopasowanie punktów montażowych dodatków HEADS (do kości Head) i BACKS (do kości Spine2) per model.
+const ACC_FIT := {
+	"male_scav":     {"h_off": Vector3(0.008, 0.005, 0.0),  "h_sc": 1.00, "b_off": Vector3(-0.31, 0.14, 0.0), "b_sc": 1.00},
+	"female_scav":   {"h_off": Vector3(-0.006, -0.005, 0.0),"h_sc": 0.96, "b_off": Vector3(-0.32, 0.12, 0.0), "b_sc": 0.95},
+	"male_hazmat":   {"h_off": Vector3(0.002, -0.002, 0.0), "h_sc": 0.95, "b_off": Vector3(-0.24, 0.14, 0.0), "b_sc": 0.96},
+	"female_hazmat": {"h_off": Vector3(-0.008, -0.008, 0.0),"h_sc": 0.93, "b_off": Vector3(-0.25, 0.12, 0.0), "b_sc": 0.92},
+	"male_medic":    {"h_off": Vector3(0.004, 0.004, 0.0),  "h_sc": 1.01, "b_off": Vector3(-0.26, 0.13, 0.0), "b_sc": 0.96},
+	"female_medic":  {"h_off": Vector3(-0.006, -0.004, 0.0),"h_sc": 0.97, "b_off": Vector3(-0.26, 0.11, 0.0), "b_sc": 0.92},
+}
+
+## Dodatki kosmetyczne 3D (Look.head_of, Look.back_of): gogle/lampa/NVG na głowie oraz radio/flary/latarnia na plecaku.
+func set_accessories(head_i: int, back_i: int) -> void:
+	var nh := clampi(head_i, 0, Look.HEADS.size() - 1)
+	var nb := clampi(back_i, 0, Look.BACKS.size() - 1)
+	if nh == _head_acc and nb == _back_acc and (_sk == null or (nh == 0 or _acc_head_node != null) and (nb == 0 or _acc_back_node != null)):
+		return
+	_head_acc = nh
+	_back_acc = nb
+	_rebuild_accessories()
+
+func _clear_accessories() -> void:
+	for n in [_acc_head_node, _acc_back_node, _acc_head_n, _acc_back_n]:
+		if n != null and is_instance_valid(n):
+			n.queue_free()
+	_acc_head_node = null
+	_acc_back_node = null
+	_acc_head_n = null
+	_acc_back_n = null
+	_acc_mats.clear()
+
+func _spawn_acc(path: String, shaders: Array) -> Array:
+	if path == "" or not ResourceLoader.exists(path) or _sk == null:
+		return [null, null]
+	var inst := (load(path) as PackedScene).instantiate() as Node3D
+	if inst == null:
+		return [null, null]
+	var holder := Node3D.new()
+	holder.add_child(inst)
+	_sk.add_child(holder)
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var sm := palette_material(mi.mesh.surface_get_material(i), shaders, mi.name)
+			if sm != null:
+				mi.set_surface_override_material(i, sm)
+				_acc_mats.append(sm)
+	var norm_h: Node3D = null
+	if _camn != null:
+		norm_h = Node3D.new()
+		var inst_n := (load(path) as PackedScene).instantiate() as Node3D
+		if inst_n != null:
+			norm_h.add_child(inst_n)
+			for n in inst_n.find_children("*", "MeshInstance3D", true, false):
+				var mi := n as MeshInstance3D
+				mi.layers = 2
+				mi.material_override = _normal_mat
+			_sk.add_child(norm_h)
+	return [holder, norm_h]
+
+func _rebuild_accessories() -> void:
+	_clear_accessories()
+	if _sk == null:
+		return
+	var shaders := palette_shaders()
+	var h_pair := _spawn_acc(Look.head_model_path(_head_acc), shaders)
+	_acc_head_node = h_pair[0]
+	_acc_head_n = h_pair[1]
+	var b_pair := _spawn_acc(Look.back_model_path(_back_acc), shaders)
+	_acc_back_node = b_pair[0]
+	_acc_back_n = b_pair[1]
+	_apply_palette()
+	_apply_damage()
+	_apply_wounds()
+	_apply_env_fx()
+	_pose_accessories()
+
+func _pose_accessories() -> void:
+	if _sk == null:
+		return
+	var fit: Dictionary = ACC_FIT.get(_char_name, ACC_FIT["male_scav"])
+	if _acc_head_node != null and is_instance_valid(_acc_head_node) and _b.has("Head"):
+		var gp := _gp(_b["Head"])
+		var b := gp.basis.orthonormalized() * _acc_head_inv
+		var sc: float = float(fit["h_sc"])
+		var xf := Transform3D(b.scaled(Vector3(sc, sc, sc)), gp.origin + b * (fit["h_off"] as Vector3))
+		_acc_head_node.transform = xf
+		if _acc_head_n != null and is_instance_valid(_acc_head_n):
+			_acc_head_n.transform = xf
+	if _acc_back_node != null and is_instance_valid(_acc_back_node) and _b.has("Spine2"):
+		var gp := _gp(_b["Spine2"])
+		var b := gp.basis.orthonormalized() * _acc_back_inv
+		var sc: float = float(fit["b_sc"])
+		var xf := Transform3D(b.scaled(Vector3(sc, sc, sc)), gp.origin + b * (fit["b_off"] as Vector3))
+		_acc_back_node.transform = xf
+		if _acc_back_n != null and is_instance_valid(_acc_back_n):
+			_acc_back_n.transform = xf
 
 ## Kopie siatek sceny na warstwie 2 z materiałem normalnych. skinned: kopie dzielą szkielet z oryginałem (są jego dziećmi).
 func _normal_clones(root: Node, skinned: bool) -> void:
@@ -1162,6 +1569,11 @@ func set_look(char_name: String) -> bool:
 	if _char_node != null:
 		_char_node.queue_free()
 	_char_node = scene
+	_acc_head_node = null
+	_acc_back_node = null
+	_acc_head_n = null
+	_acc_back_n = null
+	_acc_mats.clear()
 	_rag = null                                                     # nowy szkielet: ragdoll i otoczka od nowa (leżący — bez pchnięcia)
 	_char_name = char_name
 	_grip_depth_offset = 0.0
@@ -1230,12 +1642,122 @@ func set_look(char_name: String) -> bool:
 	_place_cameras()
 	if _camn != null:
 		_normal_clones(scene, true)
+	_acc_head_inv = _sk.get_bone_global_rest(_b["Head"]).basis.orthonormalized().inverse() if _b.has("Head") and int(_b["Head"]) >= 0 else Basis.IDENTITY
+	_acc_back_inv = _sk.get_bone_global_rest(_b["Spine2"]).basis.orthonormalized().inverse() if _b.has("Spine2") and int(_b["Spine2"]) >= 0 else Basis.IDENTITY
+	_setup_face(scene)
+	_rebuild_accessories()
 	return true
+
+## Mimika P2: indeksy 6 kluczy kształtu (ciało, brwi, rzęsy + kopie normalnych) oraz lokalne osie obrotu kości gałek ocznych (`eye_L`/`eye_R`).
+func _setup_face(scene: Node) -> void:
+	_face_meshes.clear()
+	_eye_rest.clear()
+	for n in scene.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or mi.get_blend_shape_count() <= 0:
+			continue
+		var idx := {}
+		for k in ["blink", "scream", "pain", "squint", "breath", "brow_furrow"]:
+			var bi := mi.find_blend_shape_by_name(k)
+			if bi >= 0:
+				idx[k] = bi
+		if not idx.is_empty():
+			_face_meshes.append([mi, idx])
+	if _sk != null:
+		for bn in ["eye_L", "eye_R"]:
+			var bi := _sk.find_bone(bn)
+			if bi < 0:
+				continue
+			var inv := _sk.get_bone_global_rest(bi).basis.orthonormalized().inverse()
+			# układ szkieletu: +X przód, +Y góra, +Z prawo gracza; +yaw wokół +Y (w lewo), +pitch wokół +Z (w górę)
+			_eye_rest[bn] = [bi, _sk.get_bone_rest(bi).basis.get_rotation_quaternion(), (inv * Vector3.UP).normalized(), (inv * Vector3.BACK).normalized()]
+	_blink_cd = 2.6 + fmod(absf(float(life_seed) * 0.137), 2.1)
+	_blink_t = -1.0
+	_saccade_cd = 1.4 + fmod(absf(float(life_seed) * 0.271), 1.2)
+	_eye_off = Vector2.ZERO
+	_eye_cur = Vector2.ZERO
+
+## Animacja twarzy i oczu (P2): naturalne mruganie, grymas bólu, krzyk, mrużenie przy celowaniu, oddech w wysiłku i spojrzenie za celem.
+func _pose_face(delta: float, theta: float) -> void:
+	if _face_meshes.is_empty() and _eye_rest.is_empty():
+		return
+	var dt := minf(delta, 0.1)
+	if not face_override.is_empty():
+		for entry in _face_meshes:
+			var mi := entry[0] as MeshInstance3D
+			if not is_instance_valid(mi):
+				continue
+			var idx: Dictionary = entry[1]
+			for k in idx:
+				mi.set_blend_shape_value(int(idx[k]), clampf(float(face_override.get(k, 0.0)), 0.0, 1.0))
+		var oy := float(face_override.get("eye_yaw", 0.0))
+		var op := float(face_override.get("eye_pitch", 0.0))
+		for bn in _eye_rest:
+			var e: Array = _eye_rest[bn]
+			_sk.set_bone_pose_rotation(int(e[0]), (e[1] as Quaternion) * Quaternion(e[2] as Vector3, oy) * Quaternion(e[3] as Vector3, op))
+		return
+	# mruganie (co 2,6..4,9 s, deterministycznie z czasu i life_seed; wstrzymane w szczycie krzyku)
+	var blink_target := 0.0
+	if _blink_t >= 0.0:
+		_blink_t += dt
+		if _blink_t >= 0.15:
+			_blink_t = -1.0
+		else:
+			blink_target = sin(PI * (_blink_t / 0.15))
+	else:
+		_blink_cd -= dt
+		if _blink_cd <= 0.0 and scream_t < 0.35 and _down < 0.5:
+			_blink_t = 0.0
+			var h := absf(sin(float(life_seed) * 1.13 + _time * 2.37))
+			_blink_cd = 2.6 + h * 2.3
+	var hit_pain := smoothstep(0.42, 0.05, _hit_t) if _hit_t < 0.45 else 0.0
+	var down_w := smoothstep(0.25, 0.85, _down)
+	var scream_w := clampf(scream_t, 0.0, 1.0)
+	var pain_target := clampf(maxf(hit_pain, down_w * 0.65), 0.0, 1.0)
+	if dying > 0.25:
+		blink_target = maxf(blink_target, smoothstep(0.25, 0.85, dying) * 0.92)
+		pain_target = lerpf(pain_target, 0.35, smoothstep(0.35, 0.95, dying))
+	elif down_w > 0.1:
+		blink_target = maxf(blink_target, down_w * 0.45)
+	var focus := clampf(maxf(_weld_w * 0.85, combat_w), 0.0, 1.0) * (1.0 - down_w) * (1.0 - scream_w * 0.8)
+	var squint_target := focus * 0.42
+	var brow_target := clampf(focus * 0.48 + hit_pain * 0.65 + (0.45 if push_strain else 0.0), 0.0, 1.0) * (1.0 - scream_w * 0.85)
+	var breath_cycle := 0.5 + 0.5 * sin(_time * (4.6 if breath_w > 0.4 else 2.1) + float(life_seed) * 0.31)
+	var breath_target := clampf((breath_w * 0.72 + down_w * 0.35) * breath_cycle, 0.0, 1.0) * (1.0 - scream_w)
+	var goals := {"blink": blink_target, "scream": scream_w, "pain": pain_target, "squint": squint_target, "breath": breath_target, "brow_furrow": brow_target}
+	for k in goals:
+		var spd := 28.0 if k == "blink" else (18.0 if k in ["scream", "pain"] else 9.0)
+		_face_w[k] = move_toward(float(_face_w[k]), float(goals[k]), dt * spd)
+	for entry in _face_meshes:
+		var mi := entry[0] as MeshInstance3D
+		if not is_instance_valid(mi):
+			continue
+		var idx: Dictionary = entry[1]
+		for k in idx:
+			mi.set_blend_shape_value(int(idx[k]), float(_face_w[k]))
+	# ruch gałek ocznych: podążanie za pionem celowania (+ pozostałe ~28% kąta po obrocie głowy) i drobne mikro-sakady
+	if not _eye_rest.is_empty():
+		_saccade_cd -= dt
+		if _saccade_cd <= 0.0:
+			var s1 := sin(float(life_seed) * 3.17 + _time * 4.91)
+			var s2 := cos(float(life_seed) * 1.73 + _time * 3.29)
+			_eye_off = Vector2(s1 * deg_to_rad(5.5), s2 * deg_to_rad(3.0)) * (1.0 - focus * 0.65)
+			_saccade_cd = 1.2 + absf(s2) * 1.7
+		var pitch_goal := clampf(theta * 0.28 + _eye_off.y, deg_to_rad(-16.0), deg_to_rad(16.0)) * (1.0 - down_w * 0.8)
+		var yaw_goal := clampf(_eye_off.x, deg_to_rad(-12.0), deg_to_rad(12.0)) * (1.0 - down_w * 0.8)
+		var eye_rate := 1.0 - exp(-dt * 14.0)
+		_eye_cur = _eye_cur.lerp(Vector2(yaw_goal, pitch_goal), eye_rate)
+		for bn in _eye_rest:
+			var e: Array = _eye_rest[bn]
+			_sk.set_bone_pose_rotation(int(e[0]), (e[1] as Quaternion) * Quaternion(e[2] as Vector3, _eye_cur.x) * Quaternion(e[3] as Vector3, _eye_cur.y))
 
 ## Sprężyna warkocza: łańcuch braid_1 → braid_3 (+ przedłużenie do końca pędzelka) goni pozę z modelu, grawitacja w dół, bezwładność
 ## w świecie — w biegu warkocz odchyla się do tyłu, przy zwrocie i lądowaniu się kołysze. Sztywność trzyma go przy plecach, bo
 ## sprężyny nie zderzają się z plecakiem. Model bez kości `braid_1` (mężczyźni, hazmat) — nic.
+var _braid_sim: SpringBoneSimulator3D
+
 func _add_braid_spring() -> void:
+	_braid_sim = null
 	if not braid_spring or _sk.find_bone(BRAID_ROOT) < 0 or _sk.find_bone(BRAID_END) < 0:
 		return
 	var sim := SpringBoneSimulator3D.new()
@@ -1251,7 +1773,9 @@ func _add_braid_spring() -> void:
 	sim.set_drag(0, 0.35)
 	sim.set_gravity(0, 1.0)
 	sim.set_gravity_direction(0, Vector3.DOWN)
+	sim.active = _on_screen
 	_sk.add_child(sim)
+	_braid_sim = sim
 
 var _gear_sim: SpringBoneSimulator3D
 
@@ -1336,7 +1860,8 @@ func set_gun(key: String, fit := 0, notch := 0) -> void:
 	_gun = GunModel.build(key, ids, base_muzzle, notch % 16, notch / 16)
 	_gun.visible = false                                     # do pierwszej pozy (update ustawia transformację i widoczność) — bez błysku w zerze świata
 	_root3d.add_child(_gun)
-	_tune_gun_materials(_gun)
+	_gun_mats.clear()
+	_tune_gun_materials(_gun, true)
 	if _camn != null:                                        # kopia broni na warstwie 2 (osobny egzemplarz sceny, ta sama transformacja)
 		_gun_n = GunModel.build(key, ids, base_muzzle, notch % 16, notch / 16)
 		_gun_n.visible = false
@@ -1416,7 +1941,7 @@ func _place_back_tool() -> void:
 ## Materiały broni z GLB (albedo + normalne + ORM + opcjonalnie emisja): pełna metaliczność z tekstury — stal odbija „niebo odbić" warstwy graczy
 ## (view3d.gd, `_actor_reflection_sky`) i światła sceny; reszta modeli ma metaliczność wyzerowaną w shaderach. Emisja (cewki, kontrolki) wzmocniona
 ## dla bloomu.
-func _tune_gun_materials(root: Node) -> void:
+func _tune_gun_materials(root: Node, track_surface := false) -> void:
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
@@ -1424,11 +1949,16 @@ func _tune_gun_materials(root: Node) -> void:
 		for i in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(i)
 			if m is StandardMaterial3D:
-				var sm := m as StandardMaterial3D
+				var sm: StandardMaterial3D = (m as StandardMaterial3D).duplicate() if track_surface else (m as StandardMaterial3D)
 				sm.metallic = 1.0
 				sm.metallic_specular = 0.5
 				if sm.emission_enabled:
 					sm.emission_energy_multiplier = 1.8
+				if track_surface:
+					mi.set_surface_override_material(i, sm)
+					_gun_mats.append([sm, sm.roughness, sm.albedo_color, sm.metallic])
+	if track_surface:
+		_sync_gun_surface()
 
 ## Dane broni z `gun_<klucz>.json` w układzie Godota (x wzdłuż lufy, y w górę, z ku prawej stronie postaci), raz na sesję: rear = początek układu modelu,
 ## grip = środek chwytu (dłoń tylna), hold = spód łoża (dłoń przednia; hold_v = chwyt przedni pionowy), fore = stary punkt dłoni przedniej, muzzle = wylot.
@@ -2195,6 +2725,8 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_align_knees(true)
 	_apply_fingers()
 	_apply_twist()
+	_pose_face(delta, theta)
+	_pose_accessories()
 	if holding and _parts_pose != null:
 		var hand := _gp(_b["LeftHand"])
 		var axes := hand.basis * (_hand["Left"]["fix"] as Basis).inverse()
@@ -2745,13 +3277,15 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	var dhip := Vector3(_hr_x.w, -_hr_x.z, 0.0)
 	_hr_dsr = _gp(_b["RightArm"]).origin - sr0 + dhip
 	_hr_dsl = _gp(_b["LeftArm"]).origin - sl0 + dhip
-	if _weld_w > 0.001:                                           # Q6: policzek przy kolbie — szyja i głowa w dół, oko za lufą
-		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(CHEEK_NECK) * _weld_w * aim_k)
-		_rot_world(_b["Head"], Vector3.BACK, (theta * CHEEK_FOLLOW - deg_to_rad(CHEEK_HEAD)) * _weld_w * aim_k)
-	# wzrok za celem: bez kolby (pistolet, broń biała) głowa idzie mocniej za kątem, bo nie niesie jej kolba; z kolbą oddaje odchylenie
-	# kręgosłupa przy celowaniu w górę (`SPINE_AIM_UP` — trzy kości), inaczej oko uciekało ponad lufę. Bez tego pistolet przy 85° patrzył
-	# ok. 20° pod cel, a karabin ok. 19° nad przyrządy.
-	var gaze := HEAD_FOLLOW_FREE * theta * (1.0 - _weld_w) - 3.0 * SPINE_AIM_UP * theta * maxf(0.0, sin(theta)) * _weld_w
+	# przy stromym celowaniu w górę (>38°..78°) policzek odkleja się od kolby — inaczej pochylenie szyi CHEEK_NECK wbijało kolbę M-83 w szyję i pasek hełmu
+	var steep_up := smoothstep(deg_to_rad(38.0), deg_to_rad(78.0), theta)
+	var cw := _weld_w * (1.0 - 0.85 * steep_up)
+	if cw > 0.001:                                                # Q6: policzek przy kolbie — szyja i głowa w dół, oko za lufą
+		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(CHEEK_NECK) * cw * aim_k)
+		_rot_world(_b["Head"], Vector3.BACK, (theta * CHEEK_FOLLOW - deg_to_rad(CHEEK_HEAD)) * cw * aim_k)
+	# wzrok za celem: bez kolby (pistolet, broń biała, stromy kąt w górę) głowa idzie mocniej za kątem, z kolbą oddaje odchylenie
+	# kręgosłupa przy celowaniu w górę (`SPINE_AIM_UP` — trzy kości), inaczej oko uciekało ponad lufę.
+	var gaze := HEAD_FOLLOW_FREE * theta * (1.0 - cw) - 3.0 * SPINE_AIM_UP * theta * maxf(0.0, sin(theta)) * cw
 	_rot_world(_b["Head"], Vector3.BACK, (theta * 0.2 + gaze - deg_to_rad(lean) * 0.5) * aim_k + deg_to_rad(head_hit))
 	_terrain_pose(delta)
 	_ground_hips()
@@ -2894,6 +3428,7 @@ func down_hit(from_side: float, kind: String) -> void:
 	_hit_side = from_side
 	_hit_kind = kind
 	_hit_t = 0.0
+	_add_wound(from_side, kind)
 	if _rag != null and _was_down and from_side != 0.0:
 		var actor := _rag_actor()
 		if actor != null:                                         # ragdoll w układzie aktora
@@ -3832,7 +4367,7 @@ func _pose_arms(theta: float) -> void:
 	var up := maxf(theta, 0.0)
 	var elbow_b := Basis(Vector3.BACK, up)
 	var elbow_fwd := Vector3(ELBOW_AIM_FWD * sin(up), 0.0, 0.0)
-	_grip_arm("Right", rh, elbow_b * Vector3(-0.35, -1.0, 0.55) + elbow_fwd, pistol)
+	_grip_arm("Right", rh, elbow_b * Vector3(-0.32, -0.95, 0.72) + elbow_fwd, pistol)
 	_set_hand("Right", rh.basis)
 	_curl["Right"] = 1.0                                          # dłoń tylna obejmuje chwyt / rękojeść
 	if swinging or _gun_key == "kilof":
@@ -3841,7 +4376,7 @@ func _pose_arms(theta: float) -> void:
 		var left_pose := _left_weapon_pose(gx, wp, pistol)
 		var lh: Transform3D = left_pose[0]
 		var keep: float = left_pose[1]
-		_grip_arm("Left", lh, elbow_b * Vector3(-0.25, -1.0, -0.4) + elbow_fwd, pistol)
+		_grip_arm("Left", lh, elbow_b * Vector3(-0.22, -0.95, -0.58) + elbow_fwd, pistol)
 		_set_hand("Left", lh.basis, keep)
 		_curl["Left"] = lerpf(0.45, 1.0 if pistol else CURL_HOLD, keep)
 	else:
