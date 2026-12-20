@@ -159,6 +159,7 @@ var depth_mult := 1.0                                    ## mnożnik ambientu od
 var underground_y := 0.0         ## od tej wysokości (px) postać jest w podziemiach
 var bounds := Rect2()
 var cam_lock := Vector2i(-1, -1)          ## CAM_LOCK z danych mapy: [wiersz stropu, wiersz podłogi] pasa, który kamera trzyma w pionie (kryjówka „dwa pokłady”); -1 = kamera jak na misjach
+var moonlight := true                      ## MOONLIGHT z danych mapy: false = światło księżyca zgaszone (zakopana hala B1; view3d.gd `moon_depth_k`)
 var eye_up := -1.0                         ## EYE_UP z danych mapy: wysokość oka kamery 3D nad środkiem kadru [m] (view3d.gd); -1 = View3D.EYE_UP_M jak na misjach
 var spawns: Array[Vector2] = []
 var exits: Array[Vector2] = []
@@ -302,6 +303,7 @@ func _load(id: String) -> void:
 	var cl: Array = (m as GDScript).get_script_constant_map().get("CAM_LOCK", [])
 	cam_lock = Vector2i(int(cl[0]), int(cl[1])) if cl.size() == 2 else Vector2i(-1, -1)
 	eye_up = float((m as GDScript).get_script_constant_map().get("EYE_UP", -1.0))
+	moonlight = bool((m as GDScript).get_script_constant_map().get("MOONLIGHT", true))
 	vein_arena = ((m as GDScript).get_script_constant_map().get("VEIN_ARENA", {}) as Dictionary).duplicate(true)
 	arena_rect = Rect2()
 	arena_view = Rect2()

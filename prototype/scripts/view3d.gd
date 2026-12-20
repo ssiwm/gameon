@@ -3474,7 +3474,7 @@ func _build_range_door(n: Node2D) -> Dictionary:
 	root.add_child(title)
 	var rows := Label3D.new()
 	rows.font_size = 26
-	rows.line_spacing = -4.0
+	rows.line_spacing = -7.0                                      # osiem wierszy mieści się na płycie (przy −4 ostatni leżał na ramie)
 	rows.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	rows.pixel_size = 0.0045
 	rows.modulate = Color(0.86, 0.87, 0.82)
@@ -3548,7 +3548,7 @@ func _sync_world_notes() -> void:
 			quad.position = base + Vector3(0.0, 1.7, (-1.28 if is_nan(zf) else zf + 0.03))
 			quad.rotation = Vector3(0.0, 0.0, deg_to_rad(-1.6))
 		else:
-			quad.position = base + Vector3(0.0, 2.6, -1.78)
+			quad.position = base + Vector3(-0.4, 2.6, -1.71)      # przed kablami kanału (`_build_cables`) i w lewo od szyldu RADIO
 			quad.rotation = Vector3(0.0, 0.0, deg_to_rad(1.2))
 
 # ---------------------------------------------------------------- rekwizyty kryjówki (hub_prop.gd)
@@ -6534,6 +6534,26 @@ static func _soft() -> Texture2D:
 		_soft_tex.height = 64
 	return _soft_tex
 
+static var _halo_tex: GradientTexture2D
+
+## Poświata żarówki lampy: gaśnie z trzecią potęgą odległości. Plamka `_soft` ma przy brzegu jeszcze ponad połowę jasności i wyraźny kant,
+## więc na ścianie za lampą rysowała się jako krążek.
+static func _halo() -> Texture2D:
+	if _halo_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		for k in range(1, 12):
+			g.add_point(float(k) / 12.0, Color(1, 1, 1, pow(1.0 - float(k) / 12.0, 3.0)))
+		_halo_tex = GradientTexture2D.new()
+		_halo_tex.gradient = g
+		_halo_tex.fill = GradientTexture2D.FILL_RADIAL
+		_halo_tex.fill_from = Vector2(0.5, 0.5)
+		_halo_tex.fill_to = Vector2(0.5, 0.0)
+		_halo_tex.width = 128
+		_halo_tex.height = 128
+	return _halo_tex
+
 func _fire_mat() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -8844,6 +8864,7 @@ func _sync_lamps() -> void:
 			continue
 		var g := _glow_quad(Color(1.0, 0.8, 0.5, 0.0))
 		g.name = "LampGlow"
+		(g.material_override as StandardMaterial3D).albedo_texture = _halo()
 		g.layers = LAYER_WORLD
 		_world.add_child(g)
 		_lampfx[n.get_instance_id()] = [n, g]
@@ -8863,8 +8884,8 @@ func _sync_lamps() -> void:
 		var f := 0.8 + 0.2 * sin(tt * 9.0) * sin(tt * 3.7)
 		g.visible = (src as Node2D).is_visible_in_tree() and src.get("lit") != false        # stłuczona lampa misji: bez poświaty
 		g.position = Level3D.px_to_m((src as Node2D).global_position + Vector2(0.0, 11.0)) + Vector3(0.0, 0.0, z + 0.12)
-		g.scale = Vector3.ONE * (0.75 + 0.1 * f)
-		(g.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.82, 0.55, 0.55 * f)
+		g.scale = Vector3.ONE * (0.87 + 0.1 * f)
+		(g.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.82, 0.55, 0.34 * f)
 
 # ---------------------------------------------------------------- lampki, diody, oczy w mroku, tablica wyników
 
@@ -9881,8 +9902,10 @@ func _sync_moon_depth() -> void:
 		moon.set_meta("base_e", moon.light_energy)
 	moon.light_energy = float(moon.get_meta("wx_e", moon.get_meta("base_e"))) * moon_depth_k()
 
-## Mnożnik księżyca od głębi: 1 na powierzchni, 0 w podziemiach (`depth_mult` od 1 do Dread.DEEP_DARK).
+## Mnożnik księżyca od głębi: 1 na powierzchni, 0 w podziemiach (`depth_mult` od 1 do Dread.DEEP_DARK) i na mapie bez księżyca (`MOONLIGHT`).
 func moon_depth_k() -> float:
+	if _level != null and _level.get("moonlight") == false:
+		return 0.0
 	var deep = _level.get("depth_mult") if _level != null else null
 	if deep == null:
 		return 1.0

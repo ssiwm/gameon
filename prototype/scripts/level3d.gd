@@ -3358,6 +3358,8 @@ static func _plan_building(e: Dictionary, rows: Array) -> void:
 	var bld := {"c0": c0, "c1": c1, "r0": r0, "r1": r1, "kind": String(e["build"]), "open": open}
 	if e.has("bays"):
 		bld["bays"] = (e["bays"] as Array).duplicate()          # słupy tylko na osiach pomieszczeń (kolumny mapy), zamiast co BAY
+	if e.has("ribs"):
+		bld["ribs"] = (e["ribs"] as Array).duplicate()          # wymiary żeber stropu (kryjówka)
 	if e.has("cut_cols"):
 		bld["cut_cols"] = bool(e["cut_cols"])                    # false: bez słupa w płaszczyźnie przekroju (kryjówka, HUB_LAYOUT_PLAN.md E4)
 	if e.has("near"):

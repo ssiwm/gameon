@@ -447,6 +447,7 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 		for b: Dictionary in Level3D.buildings:
 			_check_vault_one(rows, b, "B1 hala")
 			_check(not bool(b.get("cut_cols", true)), "B1: słupy w płaszczyźnie przekroju zasłaniają arenę")
+			_check((load("res://scripts/maps/z1_b1.gd") as Script).get_script_constant_map().get("MOONLIGHT", true) == false, "B1: księżyc świeci przez strop zakopanej hali")
 			var p := Building3D.parts(b, rows)
 			var niches: Array = (load("res://scripts/maps/z1_b1.gd") as Script).get_script_constant_map().get("NICHES", [])
 			var wet := 0
@@ -480,8 +481,6 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 
 
 ## FRONT_SKIP: zakres bez pierwszego planu nie dostaje żadnego elementu (z zapasem MARGIN).
-## Krawędzie mapy w widoku 3D (`Level3D.sky_edges`): nad gruntem sąsiedniej kolumny dwie skrajne kolumny to powietrze (bez słupa ziemi
-## do nieba), od gruntu w dół bez zmian; poza krawędziami wiersze identyczne.
 ## Trzcina rośnie tylko pod gołym niebem (1.7.918): pod dachem i w sztolni nie ma kęp, a więc i kryjówki (`level.gd _build_reed_cells`, ta sama reguła).
 func _check_reeds(map_id: String, rows: Array) -> void:
 	var root := Node3D.new()
@@ -493,6 +492,8 @@ func _check_reeds(map_id: String, rows: Array) -> void:
 		_check(not Level3D._roofed(rows, c, floori(-p.y / Level3D.T + 0.1), roof), "%s: trzcina pod dachem (kolumna %d, y %.2f)" % [map_id, c, p.y])
 	root.free()
 
+## Krawędzie mapy w widoku 3D (`Level3D.sky_edges`): nad gruntem sąsiedniej kolumny dwie skrajne kolumny to powietrze (bez słupa ziemi
+## do nieba), od gruntu w dół bez zmian; poza krawędziami wiersze identyczne.
 func _check_sky_edges(map_id: String, rows: Array) -> void:
 	var out := Level3D.sky_edges(rows)
 	var cols: int = (rows[0] as String).length()
@@ -1101,6 +1102,26 @@ func _check_vault(rows: Array) -> void:
 	_check(Level3D.interior_ribs(rows).is_empty(), "kryjówka: żebra z kafli w budynku 3D (%s)" % [Level3D.interior_ribs(rows)])
 	for b: Dictionary in Level3D.buildings:
 		_check_vault_one(rows, b, "kryjówka %d–%d r%d" % [int(b["c0"]), int(b["c1"]), int(b["r0"])])
+		# żebra stropu płytkie i kończą się przed przekrojem (1.7.919): pełne (1,06 m) stały przed ścianą rzędem czarnych końców jak zęby piły
+		var rib: Array = b.get("ribs", [])
+		var ribs := 0
+		for xf: Transform3D in Building3D.parts(b, rows)["beam"]:
+			var sz := xf.basis.get_scale()
+			if rib.size() == 3 and is_equal_approx(sz.x, float(rib[0])):
+				ribs += 1
+				_check(sz.y < 0.5 and xf.origin.z + sz.z * 0.5 < Level3D.SHELL_Z - 0.4, "kryjówka: żebro x %.2f — wysokość %.2f m, koniec z %.2f" % [xf.origin.x, sz.y, xf.origin.z + sz.z * 0.5])
+		_check(ribs > 20, "kryjówka: %d żeber stropu" % ribs)
+		# mur z rzędów pudeł bez fazy krawędzi: faza na styku rzędów dawała ciemny rowek co kafel
+		var root := Node3D.new()
+		Building3D.build_one(root, b, rows)
+		var back := root.get_node_or_null("back") as MeshInstance3D
+		var boxes := (Building3D.parts(b, rows)["back"] as Array).size()
+		_check(back != null and (back.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == 36 * boxes, "kryjówka: ceglana ściana tylna ze ściętymi krawędziami rzędów")
+		root.free()
+	var hub: Dictionary = (load("res://scripts/maps/z1_hub.gd") as Script).get_script_constant_map()
+	for it: Dictionary in Front3D.layout([(hub["FRONT"] as Array)[0]], hub["FRONT_SKIP"], false, Front3D.blocked_x(hub["FRONT"], rows)):
+		var c := floori(float(it["x"]) / Level3D.T)
+		_check(c != 7 and (c < 45 or c > 51), "kryjówka: %s w kolumnie %d zasłania tabliczkę szafek albo napis strefy wyjścia" % [it.get("type", "element"), c])
 
 ## Jeden bunkier w skale (`"vault"`): bez otworów, wszystko między ścianami szczytowymi i za przekrojem, strop bez płyty nad otworami,
 ## słupy tylko w osiach `bays` i nie nad otworem podłogi (kafel podłogi musi być lity — także woda `~` w basenie B1).

@@ -15,6 +15,8 @@ const BACK := 0.3                          ## m: ściana tylna (lico jak dawny m
 const COL := 0.4                           ## m: przekrój słupa
 const BAY := 5.0                           ## m: docelowy rozstaw słupów (na granicach kafli)
 const GIRDER := 0.4                        ## m: szerokość podciągu nad słupami
+const FLAT := ["wall", "roof"]             ## tekstury ścian bez fazy krawędzi (cegła, blacha): mur składa się z rzędów pudeł po kaflu, a faza na ich
+                                           ## styku dawała ciemny rowek co 1,31 m; w betonie zostaje, bo czyta się jak ślad szalunku
 const RIB := 0.16                          ## m: szerokość żebra stropu (co kafel)
 const EAVE := 0.3                          ## m: okap płyty poza lico ścian szczytowych i tylnej
 const FASCIA := 0.45                       ## m: wysokość czoła okapu (od góry płyty w dół)
@@ -265,14 +267,16 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 					near = near or absf(lx - x) < 0.5
 				if not near:
 					box.call("beam", Vector3(x - RIB * 0.5, yb, zin + 0.35), Vector3(x + RIB * 0.5, ysl, zc))
-	# żebra stropu co kafel (poza liniami podciągów)
+	# żebra stropu co kafel (poza liniami podciągów); klucz "ribs" wpisu: [szerokość, wysokość, o ile m kończą się przed przekrojem] — w kryjówce
+	# pełne żebra (1,06 m) stały przed ścianą rzędem czarnych końców jak zęby piły
+	var rib: Array = b.get("ribs", [RIB, ys - yc, 0.0])
 	for k in range(1, ncols):
 		var x := x0 + float(k) * T
 		var near := false
 		for lx: float in lines:
 			near = near or absf(lx - x) < 0.5
 		if not near and not in_gap.call(x - RIB, x + RIB):
-			box.call("beam", Vector3(x - RIB * 0.5, yc, zin + 0.35), Vector3(x + RIB * 0.5, ys, zc))
+			box.call("beam", Vector3(x - float(rib[0]) * 0.5, ys - float(rib[1]), zin + 0.35), Vector3(x + float(rib[0]) * 0.5, ys, zc - float(rib[2])))
 	# ściana tylna: w wierszach pasa ciągi kafli ze ścianą tła (`Level3D.back_wall_at` — bez otworów wnęk), nad nimi pełny pas pod płytę
 	var xl := x0 + WALL
 	var xr := x1 - WALL
@@ -936,7 +940,7 @@ static func build_one(parent: Node3D, b: Dictionary, rows: Array) -> int:
 		if ROLE.has(k):
 			var mi := MeshInstance3D.new()
 			mi.name = k
-			mi.mesh = _box_mesh(p[k], k in SOLO)
+			mi.mesh = _box_mesh(p[k], k in SOLO, 0.0 if k in ["wall", "back"] and String((spec[k] as Array)[0]) in FLAT else CHAMFER)
 			mi.material_override = mats[k]
 			parent.add_child(mi)
 		else:
@@ -945,14 +949,14 @@ static func build_one(parent: Node3D, b: Dictionary, rows: Array) -> int:
 
 ## Bryły (Transform3D pudła 1×1×1, osiowe) jako jedna siatka: skrzynki z fazą CHAMFER na wszystkich krawędziach (normalne fazy przechodzą
 ## płynnie między licami — krawędź łapie światło jak zaokrąglony beton), UV w metrach: lica pionowe — poziomo × w dół, poziome — x × z.
-## `solo`: każda bryła z własnym przesunięciem tekstury (z jej położenia), inaczej UV świata.
-static func _box_mesh(xfs: Array, solo: bool) -> ArrayMesh:
+## `solo`: każda bryła z własnym przesunięciem tekstury (z jej położenia), inaczej UV świata. `chamfer`: 0 — proste krawędzie (`FLAT`).
+static func _box_mesh(xfs: Array, solo: bool, chamfer := CHAMFER) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for xf: Transform3D in xfs:
 		var h := xf.basis.get_scale() * 0.5
 		var o := xf.origin
-		var c := minf(CHAMFER, minf(h.x, minf(h.y, h.z)) * 0.5)
+		var c := minf(chamfer, minf(h.x, minf(h.y, h.z)) * 0.5)
 		var off := Vector2.ZERO
 		if solo:
 			off = Vector2(fposmod(o.x * 3.17 + o.z * 1.31, 7.0), fposmod(o.y * 2.29 + o.x * 0.77, 7.0))
