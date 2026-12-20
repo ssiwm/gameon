@@ -59,6 +59,7 @@ const Rockring3D := preload("res://scripts/rockring3d.gd")
 const Track3D := preload("res://scripts/track3d.gd")
 const Floor3D := preload("res://scripts/floor3d.gd")
 const Plaster3D := preload("res://scripts/plaster3d.gd")
+const LogStep3D := preload("res://scripts/logstep3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
@@ -1658,7 +1659,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			if paired:
 				pair["front_before"] = Front3D.world_state()],
 	]
-	if Rockskin3D.on():                                     # skała z modeli; raz na mapę: zawał nie rusza jej pasów (`test_rockring.gd`)
+	if Rockskin3D.on():                                     # skała z modeli; raz na mapę, ściany po zawale dokłada `_level_step` (`test_rockring.gd`)
 		steps.insert(steps.find_custom(func(s: Array) -> bool: return s[0] == "decals") + 1, ["rock", func() -> void:
 			Rockskin3D.build(root, rows, front, niches)        # ściana tła; po dekalach, bo pod napisami jest równiejsza
 			Rockskin3D.build_graffiti(root)
@@ -1708,7 +1709,8 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	return steps
 
 ## Kafle mapy z `rows` pod `root` i stan statyczny, z którego korzystają dalsze kroki (wnęki, przekrój, pomosty, strażnica, drzwi).
-## `rows_rock` — siatka, z której powstała skała z modeli (`rock`): przy wersji „po zawale” wiersze sprzed zawału, bo skała jest jedna dla obu.
+## `rows_rock` — siatka, z której powstała skała z modeli (`rock`): przy wersji „po zawale” wiersze sprzed zawału, bo skała jest jedna dla obu;
+## ściany, które zamknął zawał, dostają wtedy własne pasy (`Rockring3D.fall_segments`, węzeł `RockFall` pod `root`).
 func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, caves: Array, front: Array, nat_steps: Array, rows_rock := rows) -> void:
 	Level3D.set_grime_offset(String(_level.get("map_id")) if _level != null and _level.get("map_id") != null else "")
 	Level3D.set_niches(Niches3D.cells(niches), Niches3D.forest_holes(niches) + Cave3D.forest_holes(caves))
@@ -1725,11 +1727,18 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	var boxes := Rockring3D.boxes(rows_rock, front)
 	Floor3D.prepare(rows, boxes)                           # posadzki hal: beton pod nimi kończy się niżej
 	Plaster3D.prepare(rows)                                # tynk kryjówki i B1: mur za nim stoi głębiej
+	LogStep3D.prepare(rows, boxes)                         # stopnie z kłód: kafel stopnia cofnięty za lico, kafel pod nim w pełnej skrzynce
+	var fall: Array[Dictionary] = []                       # wersja po zawale: ściany, które zamknął zawał, z modułów jak reszta pasów
+	if not is_same(rows, rows_rock):
+		fall = Rockring3D.fall_segments(rows_rock, rows, front)
+		Rockring3D.cut(rows, fall, boxes)
 	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), boxes)
 	Level3D.build_level(root, rows, trench)
+	Rockring3D.build_fall(root, fall)
 	Building3D.build(root, rows)
 	Floor3D.build(root, rows)
 	Plaster3D.build(root, rows, niches)
+	LogStep3D.build(root, rows)
 
 ## Łatka zawału (E2): `f` buduje w trybie `mode` (1 — cała mapa z oknem pod `pair.before`, 2 — samo okno pod `pair.after`); bez `pair`
 ## zwykła budowa. Okno pierwszego planu (`Front3D.patch_cols`) liczy tryb 1 i zostaje do trybu 2.

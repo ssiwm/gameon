@@ -17,6 +17,9 @@ extends SceneTree
 ##     świata (`view3d.gd`, krok `rock`), a za cofniętym pasem widać by było szparę nad zasypanym kaflem.
 ## (8) peron przy torze drezyny (1.2): pas podłogi także na kaflach koryta, skruszona krawędź na jego brzegu, a tam, gdzie stają postacie,
 ##     stopa nie wisi wyżej niż 4 cm nad betonem.
+## (9) ściany po zawale (`Rockring3D.fall_segments`, od 1.7.924): dokładnie te krawędzie, które zawał zamyka bryłą (1.1: bok (231, 29–33),
+##     1.2: bok (66, 36–38) i strop komory (67–70, 41)), z końcami jak przy reszcie pasów; przycięte są tylko kafle, które przed zawałem były
+##     otwarte; przekrój bez dziur i nic w otworze w wierszach po zawale, wszystko pod jednym węzłem `RockFall`; przy tych samych wierszach nic.
 ## godot --headless --path prototype -s tools/test_rockring.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -30,6 +33,9 @@ const STEP := 0.09                         ## m: siatka punktów sprawdzających
 const BACK_DEPTH := 0.36                   ## m: najdalej tyle od linii kafla widać przez pas skałę ściany tła
 var _frames := 0
 var _fail := 0
+## (9) [strona, pierwsza krawędź, ostatnia, koniec 0, koniec 1] ścian po zawale
+const WANT_FALL := {"z1_m1": [[2, Vector2i(231, 29), Vector2i(231, 33), 4, 4]],
+	"z1_m2": [[0, Vector2i(67, 41), Vector2i(70, 41), 0, 0], [2, Vector2i(66, 36), Vector2i(66, 38), 4, 4]], "z1_m3": []}
 var _crates := {}                          ## skrzynie bieżącej mapy (`Rockskin3D._crates` przegląda całą mapę)
 
 func _check(ok: bool, msg: String) -> void:
@@ -204,6 +210,38 @@ func _check_map(id: String, consts: Dictionary) -> void:
 		for e: Vector3i in g["edges"]:
 			_check(not Rockskin3D.in_zone(e.x, e.y), "%s: pas przy kaflu %s, który zasypie zawał albo odsłoni kopanie" % [id, e])
 	root.free()
+	_check_fall(id, consts)
+
+## (9) ściany po zawale: pasy tylko na krawędziach, które zawał zamyka bryłą, w wierszach po zawale.
+func _check_fall(id: String, consts: Dictionary) -> void:
+	var rows: Array = consts["MAP"]
+	var front: Array = consts["FRONT"]
+	_check(Rockring3D.fall_segments(rows, rows, front).is_empty(), "%s: ściany po zawale bez zawału" % id)
+	var after: Array = (load("res://scripts/level.gd") as GDScript).call("blocked_rows", rows, consts.get("COLLAPSE", []))
+	var before_crates := _crates
+	_crates = Rockskin3D._crates(after)
+	var fall := Rockring3D.fall_segments(rows, after, front)
+	var got: Array = []
+	for g: Dictionary in fall:
+		var ed: Array = g["edges"]
+		got.append([int(g["side"]), Vector2i((ed[0] as Vector3i).x, (ed[0] as Vector3i).y), Vector2i((ed[-1] as Vector3i).x, (ed[-1] as Vector3i).y), int(g["e0"]), int(g["e1"])])
+	var want: Array = WANT_FALL.get(id.get_slice(" ", 0), [])     # „z1_m2 z torem” (8): ta sama mapa
+	_check(got == want, "%s: ściany po zawale %s zamiast %s" % [id, got, want])
+	if not fall.is_empty():
+		var fb := {}
+		Rockring3D.cut(after, fall, fb)
+		for k: Vector2i in fb:
+			_check(Rockring3D._open(rows, before_crates, k.x, k.y), "%s: po zawale przycięty kafel %s, który był bryłą (ma już pas)" % [id, k])
+		var root := Node3D.new()
+		Rockring3D.build_fall(root, fall)
+		_check(root.get_child_count() == 1 and root.get_child(0).name == "RockFall" and root.get_child(0).get_child_count() > 0,
+				"%s: ściany po zawale nie pod jednym węzłem RockFall" % id)
+		if root.get_child_count() == 1:
+			_check_path(id + " po zawale", after, fall, fb)
+			_check_section(id + " po zawale", consts, root.get_child(0), fall, fb, after)
+		root.free()
+	_crates = before_crates
+	Level3D.set_strata(rows)                                   # `fall_segments` ustawia warstwy wierszy po zawale
 
 func _open(rows: Array, k: Vector2i) -> bool:
 	return Rockring3D._open(rows, _crates, k.x, k.y)
@@ -276,8 +314,9 @@ func _check_wedge(id: String, i: int, g: Dictionary) -> void:
 	_check(far < 0.03, "%s: odcinek %d: przekrój wychodzi %.2f m za przekątną narożnika" % [id, i, far])
 
 ## (4) i (5): trójkąty w świecie (jak po shaderze) → punkty wycięte z kafli zasłonięte, komórki wnętrza wolne.
-func _check_section(id: String, consts: Dictionary, root: Node3D, segs: Array[Dictionary], boxes: Dictionary) -> void:
-	var rows: Array = consts["MAP"]
+## `rows_open` — wiersze, w których komórki są otwarte (po zawale); ściana tła zawsze z `consts` (powstaje raz, z wierszy sprzed zawału).
+func _check_section(id: String, consts: Dictionary, root: Node3D, segs: Array[Dictionary], boxes: Dictionary, rows_open: Array = []) -> void:
+	var rows: Array = rows_open if not rows_open.is_empty() else consts["MAP"]
 	var cover := {}                                                # Vector2i punktu siatki → true
 	var need := {}
 	for k: Vector2i in boxes:
@@ -354,7 +393,7 @@ func _check_section(id: String, consts: Dictionary, root: Node3D, segs: Array[Di
 					inside += 1
 					worst = "%s %s w komórce (%d, %d)" % [mi.name, v[i], c, r]
 	_check(inside == 0, "%s: %d wierzchołków skały w otworze albo przed przekrojem, np. %s" % [id, inside, worst])
-	var wall := _wall_fields(rows, consts)
+	var wall := _wall_fields(consts["MAP"], consts)
 	var holes := 0
 	for q: Vector2i in need:
 		if not cover.has(q) and not (_to_open(rows, q) < BACK_DEPTH and wall.any(func(f: Rect2) -> bool: return f.has_point(Vector2(q) * 0.01))):

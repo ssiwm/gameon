@@ -45,7 +45,7 @@ godot --headless --path prototype -- --host --mission=z1_m2 --destructiontest --
 godot --headless --path prototype -- --host --nobot --mission=t_dig --digtest --autoquit=400  # strefy wydobycia (DESTRUCTION_PLAN.md D5) na…
 godot --headless --path prototype -- --host --nobot --mission=t_dig --digtest --digonly=routes --digzone=t_dig:12,10,24,19,rock,1101,0.12 --autoquit=300  # trasy Łupacza (LUPACZ_PLAN.md L6): przebicie do gracza, tunel 0–90°…
 godot --headless --path prototype -- --host --nobot --mission=z1_m1 --tapetest --autoquit=60  # taśmy (DIG_LOOT_PLAN.md K4, tapes.gd)
-godot --headless --path prototype -- --host --nobot --mission=z1_m2 --view3dheadless --collapseviewtest --collapseall --autoquit=600  # zawał i powrót w widoku 3D, łatka zamiast kopii (COLLAPSE_LOAD_PLAN.md E1–E2)
+godot --headless --path prototype -- --host --nobot --mission=z1_m2 --view3dheadless --collapseviewtest --collapseall --autoquit=600  # zawał i powrót w widoku 3D, łatka zamiast kopii (COLLAPSE_LOAD_PLAN.md E1–E2), ściany po zawale i stopnie z kłód w obu wersjach (1.7.924)
 godot --headless --path prototype -- --host --nobot --mission=z1_m1 --dragtest --autoquit=40  # porwanie przez Żercę w obrazie: ofiara za nim, stopami do niego, płynnie…
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --geodetest --autoquit=40  # geody z żyły (DIG_LOOT_PLAN.md K4, `Scrap.geodes`)
 godot --headless --path prototype -- --host --mission=z1_m1 --resulttest --autoquit=60  # raport po akcji (RESULTS_PLAN.md)
@@ -64,8 +64,8 @@ godot --headless --path prototype -s tools/test_loot_rarity.gd  # klasy rzadkoś
 godot --headless --path prototype -s tools/test_structures.gd  # słupy widoku 3D
 godot --headless --path prototype -s tools/test_niches.gd  # wnęki w ścianie tła (DEPTH_PLAN.md)
 godot --headless --path prototype -s tools/test_rockskin.gd  # skała ścian tła z modeli (rockskin3d.gd): włączona domyślnie, wyłączona (--norockskin) zostawia płaskie ściany, moduły i ich poziomy uproszczenia, zasięg w tunelach 1.1–1.3 (szyby, strefy wydobycia, łaty gruntu), mapa pasa, styk dwóch obszarów, wnęka, grafiti
-godot --headless --path prototype -s tools/test_rockring.gd  # strop, boki, podłoga i krawędź przekroju z modeli (rockring3d.gd): wyłączone zostawiają płaskie kafle, szwy modułów, narożniki, przekrój bez dziur, nic w otworze, ślady, bez pasów przy zawale i strefach wydobycia, peron przy torze 1.2 (1.7.921)
-godot --headless --path prototype -s tools/test_world_finish.gd  # wykończenie świata (1.7.908): skala cegły, beton w płatach (1.7.920), słoje wzdłuż belek, strzałki w kierunku przejścia, ślady po kulach, mgła na dnie lasu, tor drezyny pod kołami (1.7.921), posadzki hal na miejscu kafli (1.7.922), tynk kryjówki i B1 (1.7.923)
+godot --headless --path prototype -s tools/test_rockring.gd  # strop, boki, podłoga i krawędź przekroju z modeli (rockring3d.gd): wyłączone zostawiają płaskie kafle, szwy modułów, narożniki, przekrój bez dziur, nic w otworze, ślady, bez pasów przy zawale i strefach wydobycia, peron przy torze 1.2 (1.7.921), ściany zamknięte zawałem z modułów w wersji po zawale (1.7.924)
+godot --headless --path prototype -s tools/test_world_finish.gd  # wykończenie świata (1.7.908): skala cegły, beton w płatach (1.7.920), słoje wzdłuż belek, strzałki w kierunku przejścia, ślady po kulach, mgła na dnie lasu, tor drezyny pod kołami (1.7.921), posadzki hal na miejscu kafli (1.7.922), tynk kryjówki i B1 (1.7.923), stopnie z kłód w 1.1 i 1.2 (1.7.924)
 godot --headless --path prototype -s tools/test_steps.gd  # pomosty z natury (STEPS_PLAN.md, step3d.gd)
 godot --headless --path prototype -s tools/test_watchtower.gd  # strażnica 1.1 (TOWER_PLAN.md, watchtower3d.gd)
 godot --headless --path prototype -s tools/test_front.gd  # pierwszy plan przed płaszczyzną gry…

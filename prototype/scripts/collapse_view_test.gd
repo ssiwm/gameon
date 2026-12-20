@@ -11,6 +11,8 @@ extends Node
 ## 4. Łatka zamiast kopii (E2): wersja „po zawale” to tylko kafle i okno zawału (`CollapseAfter` bez lasu, tła i pogody); wspólna część nie
 ##    ma przed przekrojem w oknie zawału niczego, co zawał by zasypał (runo, krawędź przekroju, płyty i rekwizyty podłoża).
 ## 5. Pierwsze wczytanie na nowym komputerze (FIRST_LAUNCH_PLAN.md E2, karta udawana): świat pod planszą nie jest rysowany, po niej znów tak.
+## 6. Ściany, które zamknął zawał (`Rockring3D.fall_segments`, 1.7.924): pasy skały pod jednym `RockFall` tylko w wersji „po zawale”,
+##    widoczne po zawale, a po powrocie nie; stopnie z kłód (`logstep3d.gd`) osobno w obu wersjach — rampy 1.1 po zawale nie ma.
 ## Z `--collapseall` (CI): druga mapa z zawałem wczytana po pierwszej, zawał przed budową świata (dołączający gracz) i w jej
 ## trakcie — plansza schodzi, a powrót nadal nic nie buduje; inna zmiana mapy (nie z jej danych) przebudowuje świat pod planszą.
 
@@ -22,6 +24,7 @@ const LIGHTS := ["Moon", "MoonRim", "StormFlash"]
 const WEATHER := ["FogVolume", "ForestFloor", "FlashShade"]
 const WEATHER_MANY := ["GroundFog", "CanopyHaze", "BackdropLamp"]
 const READY_MAX := 170.0                ## s: najdłuższe wczytywanie w teście (runner CI)
+const LOG_FLIGHTS := {"z1_m1": [3, 2, 1], "z1_m2": [2, 2, 0]}   ## (6) biegi stopni z kłód przed zawałem i po nim, skarpy przed nim
 
 var main: Node
 var level: Node
@@ -217,11 +220,15 @@ func _map_checks() -> void:
 		check("%s: te same światła i węzły pogody (%s)" % [tag, str(_diff(before, _names()))], _names() == before)
 		check("%s: mgła gęsta jak przed nim (%.3f → %.3f)" % [tag, fog0, _fog()], fog0 > 0.0 and absf(_fog() - fog0) < fog0 * 0.35)
 		check("%s: węzły dołożone w grze zostały, zasypany zniknął (%s)" % [tag, _marks_text(marks)], is_instance_valid(marks[0]) and (round > 0 or not is_instance_valid(marks[1])))
+		var rf := _world().find_child("RockFall", true, false) as Node3D
+		check("%s: ściana po zawale ze skały z modeli widoczna" % tag, rf != null and rf.is_visible_in_tree())
 		await _settings_checks(tag)
 		level.reset_collapse()
 		ms = await _swap_wait()
 		tag = "%s po powrocie %d" % [id, round + 1]
 		check("%s: bez budowy świata i planszy (%d → %d), najdłuższa klatka %.0f ms" % [tag, builds, _builds(), ms], _builds() == builds and _ready_now())
+		var rf2 := _world().find_child("RockFall", true, false) as Node3D
+		check("%s: ściany po zawale schowane" % tag, rf2 != null and not rf2.is_visible_in_tree())
 		check("%s: te same światła i węzły pogody (%s)" % [tag, str(_diff(before, _names()))], _names() == before)
 		await _settings_checks(tag)
 
@@ -240,10 +247,26 @@ func _patch_checks(id: String) -> void:
 	check("%s: wersja „po zawale” to kafle i okno zawału (%d węzłów, %.0f ms%s)" % [id, ra.get_child_count() if ra != null else -1, la,
 		"" if heavy.is_empty() else ", a w niej " + ", ".join(heavy)], ra != null and rb != null and heavy.is_empty() and ra.get_child_count() < 60)
 	var bad := _hanging(shared, [ra, rb])
+	var falls := [ra.find_children("RockFall", "", true, false).size() if ra != null else -1, rb.find_children("RockFall", "", true, false).size() if rb != null else -1,
+		shared.find_children("RockFall", "", true, false).size()]
+	var fall_mods := (ra.find_child("RockFall", true, false) as Node).get_child_count() if falls[0] == 1 else 0
+	check("%s: ściany po zawale tylko w wersji „po zawale” (RockFall: po %d, przed %d, razem %d; modułów %d)" % [id, falls[0], falls[1], falls[2], fall_mods],
+		falls == [1, 0, 1] and fall_mods > 0)
+	var logs := [_logs_of(rb, "Logs_"), _logs_of(ra, "Logs_"), _logs_of(rb, "Slope_"), _logs_of(ra, "Slope_"), shared.find_children("LogSteps", "", true, false).size()]
+	var want: Array = LOG_FLIGHTS.get(id, [0, 0, 0])
+	check("%s: stopnie z kłód przed zawałem %d (skarp %d), po nim %d (skarp %d), węzłów LogSteps %d" % [id, logs[0], logs[2], logs[1], logs[3], logs[4]],
+		logs == [want[0], want[1], want[2], 0, (1 if int(want[0]) > 0 else 0) + (1 if int(want[1]) > 0 else 0)])
 	var fc: Array = Front3D.patch_cols.keys()
 	fc.sort()
 	check("%s: wspólna część bez elementów przed przekrojem w oknie zawału (podłoże: kolumny %s; %s)" % [id, "%d–%d" % [fc[0], fc[-1]] if not fc.is_empty() else "brak",
 		", ".join(bad.slice(0, 6)) if not bad.is_empty() else "0"], bad.is_empty())
+
+## Liczba węzłów stopni z kłód `prefix` pod `LogSteps` wersji `v`.
+func _logs_of(v: Node, prefix: String) -> int:
+	var ls := v.get_node_or_null("LogSteps") if v != null else null
+	if ls == null:
+		return 0
+	return ls.get_children().filter(func(n: Node) -> bool: return String(n.name).begins_with(prefix)).size()
 
 ## Węzły i egzemplarze części wspólnej (poza `skip`) przed przodem bryły (z > DEPTH_FRONT) w kaflach okna zawału: kolumna, w której zawał
 ## zmienia kafle, od wiersza nad pierwszym zmienionym; podłoże pierwszego planu (`FrontGround_*`) — kolumny, w których zawał zmienia jego
