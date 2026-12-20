@@ -1,5 +1,5 @@
 extends RefCounted
-## Skała ścian tła podziemi z modeli — za flagą `--rockskin` (wyjątek R0 w `GDD.md` §23.3), od 1.7.909 we wszystkich tunelach kampanii.
+## Skała ścian tła podziemi z modeli — za flagą `--rockskin` (wyjątek R0 w `GDD.md` §23.3), od 1.7.911 we wszystkich tunelach kampanii.
 ## W pasach `FRONT` z kluczem `"skin": true` płaskie płyty ściany tła (`Level3D.build_level`) zastępują moduły wymodelowanej skały
 ## z `tools/rockskin/`: 4 kolumny × 3 rzędy, razem 32 × 12 m, powtarzalne w poziomie — kadr ma ok. 29 m, więc powtórki nie widać; w wyższym
 ## szybie rzędy wracają z innych kolumn (`tier`). Bez flagi albo bez plików modułów nic się nie zmienia.
