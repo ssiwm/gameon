@@ -15,6 +15,7 @@ const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
 const IdleLife := preload("res://scripts/idle_life.gd")
+const WolfMotion := preload("res://scripts/wolf_motion.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const DIR := "res://art/enemy3d/"
@@ -238,6 +239,7 @@ const SPEC := {
 	# była jaśniejsza niż w snopie latarki, a kłów nie było widać. Teraz krótkie, tuż przed pyskiem od strony kamery, tylko na wilki i graczy.
 	"trzosek": {"ao_strength": 0.5, "flare": 0.35, "eye_light": {"range": 1.05, "energy": 2.6, "atten": 0.8, "fog": 0.0, "at": [0.30, -0.10, 0.26]}, "fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
 		"jaw": "tripo__Head_3", "turn_time": 0.28, "variants": {"scars": "res://art/enemy3d/trzosek_scars.png"},
+		"springs": [["bone_31", "tripo__Tail_3", 3.0, 0.45, 0.2, 0.08]], "paws": {"db": -8.0, "walk": 6.0, "pitch": 1.0},
 		"lanes": {"z": [0.3, -0.05, 0.6], "bite": 0.3, "circle": -0.5, "post": -0.1, "deck": 0.2, "trench": -0.12},
 		"eyes": true, "eye_bone": "tripo__Head_2", "eye_off": [0.225, 0.0, 0.088, 0.016], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
@@ -1033,6 +1035,7 @@ var _target_world_y := NAN
 var _landing_t := 10.0
 var _landing_strength := 0.0
 var _q_limbs: Dictionary = {}
+var _wolf: WolfMotion = null                  ## Trzosek: masa, trafienia, pysk, uszy i ogon (wolf_motion.gd)
 var _sole_points: Dictionary = {}
 var _sole_samples: Dictionary = {}
 var _ground_cache: Dictionary = {}
@@ -1190,6 +1193,8 @@ func shown() -> float:
 
 ## Migawka zapowiedzi z symulacji. Zegar modelu nie rozstrzyga trafień.
 func motion_context(info: Dictionary) -> void:
+	if _wolf != null:
+		_wolf.info(info)
 	if _spec.has("track") or _spec.has("gaze"):
 		look = info.get("look", Vector3.ZERO)
 	if not _plate_mats.is_empty():
@@ -2044,7 +2049,7 @@ const PAW_CUES := [[0.14, "snort"], [0.56, "paw"], [0.78, "paw"]]
 const FX_MAX := 8                            ## najwięcej zdarzeń efektów (`take_fx`) czekających na widok — dalej najstarsze przepadają
 const PANT_T := 3.0                          ## s zadyszki po szarży: para z nozdrzy co drugi krok, a w miejscu co PANT_GAP
 const PANT_GAP := 0.55                       ## s między obłoczkami pary w zadyszce na stojąco (ogłuszony, hamuje, czeka)
-const HIT_SPRING_KINDS := ["wolek", "skoczek", "zerca", "slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik", "lupacz", "stalker"]
+const HIT_SPRING_KINDS := ["wolek", "skoczek", "zerca", "slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik", "lupacz", "stalker", "trzosek"]
 ## Szczyt pojedynczego trafienia (× `clip_amp`): tułów (°, od źródła), ugięcie (m), ręce (m, dłonie odrzucone od źródła i w górę), biodra (m, od źródła)
 const HIT_REACT := Vector4(13.0, 0.04, 0.15, 0.035)
 const HIT_MAX := Vector4(22.0, 0.09, 0.26, 0.06)    ## limity serii trafień
@@ -2241,6 +2246,10 @@ var _eye_w := 0.0                          ## waga rozżarzenia oczu przy zapowi
 var _qs := 0.0                             ## waga siadu czworonoga 0..1 (idle = siedzi i czeka)
 var _qw := 0.0                             ## waga biegu czworonoga 0..1
 var _spine: Array = []                     ## kości kręgosłupa czworonoga
+const STILL_T := 0.06
+var _slow_t := 0.0                         ## s, odkąd stoi, choć symulacja zgłasza bieg
+var _still: Array = []                     ## [kość, obrót spoczynkowy] kości czworonoga bez ścieżek w klipach (`_sample_quad`)
+static var _still_of := {}                 ## rodzaj → `_still`
 var _last_p := {}                          ## ostatnia poza bazowa biped (po wagach)
 var _air_w := 0.0                          ## 0..1 waga pozy skoku / spadania (prędkość pionowa wroga z view3d.gd)
 var _air_vy := 0.0                         ## px/s (+ = w dół)
@@ -2685,7 +2694,7 @@ func setup(k: String, veiled := false) -> bool:
 	_spec = SPEC.get(k, PROP_SPEC.get(k, {}))
 	if _spec.is_empty():
 		return false
-	fx_on = _spec.has("steps") or bool(_spec.get("breath_fx", false))
+	fx_on = _spec.has("steps") or _spec.has("paws") or bool(_spec.get("breath_fx", false))
 	_heals = float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0)) > 0.0
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
@@ -2789,6 +2798,8 @@ func setup(k: String, veiled := false) -> bool:
 			if not -1 in chain: _q_limbs[pre] = chain
 		if k == "trzosek":
 			_fix_quad_clips()
+			_wolf = WolfMotion.new(self)
+		_still = _still_bones()
 	_prepare_soles()
 	if _spec.get("death_floor", false) or EnemyDefs.tall_mode(k) != "":
 		_prepare_hull()                           # przy budowie modelu, jak podeszwy — nie przycina gry w chwili pierwszej śmierci ani pierwszego schylenia
@@ -3148,6 +3159,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	else:
 		_landing_t += delta
 	_air_w = move_toward(_air_w, 1.0 if _airborne else 0.0, delta * 12.0)
+	if _wolf != null:
+		_wolf.step(delta, anim == "walk" or anim == "run", _airborne, previous_vy)
 	if _dead:
 		_dead_t += delta
 		var total: float = _lie_t() + corpse_hold + CORPSE_SINK
@@ -3238,15 +3251,19 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		elif _spec.get("quad", false) and _qhas("gallop"):
 			if _backing():
 				_gallop_on = false                                    # tyłem nie galopuje: drobi stępem
-			elif speed_px > QUAD_GAIT_PX[1]:
+			elif speed_px > QUAD_GAIT_PX[1] or _wolf != null and _wolf.sprints():
 				_gallop_on = true
 			elif speed_px < QUAD_GAIT_PX[0]:
 				_gallop_on = false
 			cycle_px = lerpf(QUAD_WALK_STRIDE, cycle_px, _gallop_w)      # stęp ma krótszy krok niż galop; galop — krok łapy klipu przy każdej prędkości
 			cycle_px *= _vary / sqrt(1.0 + _lane_b * _lane_b)            # większy wilk robi dłuższe kroki, a na skos (`lane_step`) droga jest dłuższa niż w px
+			if _wolf != null:
+				cycle_px /= _wolf.stride()
 		_cycle_px = cycle_px
 		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead or _backing() else 1.0)     # ciągnie albo cofa się tyłem: krok wstecz
-		if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5:
+		# wilk w postój dopiero po STILL_T s: nawrót w krążeniu przechodzi przez zero na klatkę, a zmiana animacji w tę i z powrotem puszczała łapy
+		_slow_t = _slow_t + delta if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5 else 0.0
+		if _slow_t > (STILL_T if _wolf != null else 0.0):
 			anim = "idle"
 	if _drip_grow:
 		_drip_step(delta)
@@ -3421,6 +3438,8 @@ func hit(from_side: float, zone := 0) -> void:
 			_hr_step_t = 0.0
 	var amp := Vector4(HIT_REACT.x * dir, HIT_REACT.y, HIT_REACT.z * dir, HIT_REACT.w * dir) * k
 	_hr_v += amp * (Char3D.HIT_OMEGA / Char3D._hit_peak_k())
+	if _wolf != null:
+		_wolf.struck(zone & HIT_HEAVY != 0)
 
 ## Ruch po krawędziach (STALKER_PLAN.md ST2.5, SPEC `climbs`, stalker_climb.gd). Kontrakt widoku niesie krawędź (`edge`) i postęp (`edge_u`);
 ## w jej właściwym ruchu biodra, stopy i dłonie idą z tabel `Climb.act` w układzie świata, więc podpory stoją w miejscu także wtedy, gdy
@@ -4439,6 +4458,8 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 		_rag_wait = not _spec.has("deform") and rag_space != null and not rag_space.has_room()
 		if not _rag_wait:
 			_start_ragdoll(_rag_kick)
+	if _wolf != null:
+		_wolf.die()
 	_death_rel = signf(from_side) * (1.0 if _face >= 0.0 else -1.0)
 	var dk: Dictionary = _spec.get("death", {})
 	_death_dir = float(dk.get("dir", -1.0))
@@ -4708,6 +4729,8 @@ func _fit_ragdoll() -> void:
 
 ## Powrót do życia (respawn / reset wroga).
 func revive() -> void:
+	if _wolf != null:
+		_wolf = WolfMotion.new(self)
 	_ragdoll = null
 	_rag_wait = false
 	_hr_x = Vector4.ZERO
@@ -5278,7 +5301,27 @@ static func _untwist(a: Animation, t1: int, t2: int, rest_q: Quaternion, axis: V
 		a.rotation_track_insert_key(t1, times[i], q1s[i])
 		a.rotation_track_insert_key(t2, times[i], q2s[i])
 
+## Kości, których żaden klip nie zapisuje (Trzosek: `tripo__Spine_3`, śródstopia, palce, końce pyska i kolców) — import pomija ścieżki równe pozie
+## spoczynkowej. Klip ich nie cofał, więc obroty z kodu (zwrot, grzbiet, łapa w podporze) sumowały się na nich z klatki na klatkę: do 1.7.914
+## wilk po zawrotce w biegu gnał dalej z szyją zgiętą o ok. 60° w bok.
+func _still_bones() -> Array:
+	if not _still_of.has(kind):
+		var moved := {}
+		for n in _ap.get_animation_list():
+			var a := _ap.get_animation(n)
+			for tr in a.get_track_count():
+				if a.track_get_type(tr) == Animation.TYPE_ROTATION_3D and a.track_get_path(tr).get_subname_count() > 0:
+					moved[String(a.track_get_path(tr).get_subname(0))] = true
+		var out: Array = []
+		for bi in _sk.get_bone_count():
+			if not moved.has(_sk.get_bone_name(bi)):
+				out.append([bi, _sk.get_bone_rest(bi).basis.get_rotation_quaternion()])
+		_still_of[kind] = out
+	return _still_of[kind]
+
 func _sample_quad(t: float, clip := "") -> Array:
+	for s in _still:
+		_sk.set_bone_pose_rotation(s[0], s[1])
 	_ap.assigned_animation = clip if clip != "" else _ap_name
 	_ap.seek(t, true)
 	return _quad_snapshot()
@@ -5702,7 +5745,7 @@ func _pose_quad(anim: String, delta: float) -> void:
 	var idle_t := float(_spec.get("idle_t", 0.0)) * len
 	_hop_step(delta)
 	var running := (anim == "run" or anim == "walk") and _hop_t < 0.0
-	_qw = move_toward(_qw, 1.0 if running else 0.0, delta * BLEND_RATE * 0.5)
+	_qw = move_toward(_qw, 1.0 if running else 0.0, delta * (WolfMotion.LAUNCH_IN if running and _wolf != null and _wolf.sprints() else BLEND_RATE * 0.5))
 	_gallop_w = move_toward(_gallop_w, (1.0 if _gallop_on else 0.0) if running else _gallop_w, delta / QUAD_GAIT_FADE)
 	var sy := 1.0
 	if anim == "sleep":                           # zwinięty: spłaszczony, powoli oddycha
@@ -5724,6 +5767,8 @@ func _pose_quad(anim: String, delta: float) -> void:
 	if _ap != null and _ap_name != "":
 		if not _qsamp.has("idle"):
 			_qsamp["idle"] = _sample_quad(0.0, "idle") if clips else _sample_quad(idle_t)     # klip idle: cztery łapy na ziemi
+		if _wolf != null:
+			_wolf.begin()
 		if not clips and not _qsamp.has("air"):
 			_qsamp["air"] = _sample_quad(float(_spec.get("air_t", 0.25)) * len)       # faza „wyciągnięta” chodu = skok
 		var cyc := fposmod(_phase / TAU, 1.0)
@@ -5732,7 +5777,7 @@ func _pose_quad(anim: String, delta: float) -> void:
 			if clips and _gallop_w > 0.001:
 				s_gallop = _sample_quad(cyc * _qlen("gallop"), "gallop")
 		if clips and _air_w > 0.002 and _qhas("jump"):
-			var f := lerpf(QUAD_JUMP[0], QUAD_JUMP[1], clampf(0.5 + _air_vy / 550.0, 0.0, 1.0))
+			var f := _wolf.flight_u(_air_vy) if _wolf != null else lerpf(QUAD_JUMP[0], QUAD_JUMP[1], clampf(0.5 + _air_vy / 550.0, 0.0, 1.0))
 			s_air = _sample_quad(f * _qlen("jump"), "jump")
 		elif _air_w > 0.002:
 			s_air = _qsamp["air"]
@@ -5761,6 +5806,8 @@ func _pose_quad(anim: String, delta: float) -> void:
 			s_hit = _sample_quad(clampf(_clip_t / clip_duration("hit"), 0.0, 1.0) * _qlen(hn), hn)
 		if _dead and _qhas("death"):
 			var fall_phase := clampf(_dead_t / _death_dur(), 0.0, 1.0)
+			if _wolf != null:
+				fall_phase = maxf(fall_phase, _wolf.fallen)          # zabity na leżąco nie wstaje, żeby upaść
 			# Szybsze załamanie przodu, więcej czasu na opadanie zadu i ogona.
 			var clip_phase := fall_phase + 0.12 * sin(PI * fall_phase)
 			s_death = _sample_quad(clip_phase * _qlen("death"), "death")
@@ -5804,6 +5851,8 @@ func _pose_quad(anim: String, delta: float) -> void:
 		else:
 			_qlie = 0.0
 			_qcurl = 0.0
+	if _wolf != null:
+		_wolf.ground_layers()
 	if not s_air.is_empty():
 		_mix_quad(s_air, _air_w)                  # lot: klip skoku (albo faza „wyciągnięta” chodu) po bazowej pozie idle / bieg
 	if not s_hop.is_empty():
@@ -5816,6 +5865,8 @@ func _pose_quad(anim: String, delta: float) -> void:
 	if not s_hit.is_empty():
 		var u := _clip_t / clip_duration("hit")
 		_mix_quad(s_hit, QUAD_HIT_W * minf(1.0, u * 8.0) * (1.0 - smoothstep(0.7, 1.0, u)))
+	if _wolf != null and not _dead:
+		_wolf.lie_layer()
 	if not s_death.is_empty():
 		_mix_quad(s_death, minf(1.0, _dead_t / 0.12))
 	# nakładki: oddech; bez klipów także trafienie, atak, śmierć i lot (pochylenia z kodu)
@@ -5867,6 +5918,12 @@ func _pose_quad(anim: String, delta: float) -> void:
 		var landing := Motion.sample("landing", _landing_t)
 		pitch += deg_to_rad(float(landing.get("pitch", 0.0))) * _landing_strength
 		sy -= float(landing.get("drop", 0.0)) * _landing_strength
+	if _wolf != null and not _dead:
+		var b := _wolf.body()
+		pitch += b.x
+		roll += b.y
+		shift += b.z
+		lift += b.w
 	if attack_clip and not _dead:
 		_hop_low = maxf(_paws_low(), 0.0) if _hop_v > 0.0 and _hop_t >= 0.0 else 0.0      # łapy pod ziemią podnosi już podparcie (`_quad_support`)
 		var off := _bite_offset()
@@ -5886,11 +5943,14 @@ func _pose_quad(anim: String, delta: float) -> void:
 	_pivot.basis = Basis(Vector3.BACK, pitch) * Basis(Vector3.RIGHT, roll) * Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3(_scale, _scale * sy, _scale))
 	if not _dead:
 		_sink_y = 0.0
-	_tilt.position = Vector3(shift, lift + _sink_y, 0.0)
+	_tilt.position = Vector3(shift, lift + _sink_y, _wolf.sway() if _wolf != null and not _dead else 0.0)
 	if _qeat > 0.0 and is_inside_tree():
 		# jedzący: w głąb sceny (−z świata), nad ciało — zwłoki leżą za płaszczyzną gry; model zwrócony w lewo jest obrócony, więc oś z świata
 		_tilt.position += global_transform.basis.inverse() * Vector3(0.0, 0.0, EAT_Z * _qeat * _qeat * (3.0 - 2.0 * _qeat))
+	if _wolf != null and not _dead:
+		_wolf.head()
 	var lying := _qs * maxf(_qlie, _qcurl)
+	var down := _wolf.lie_w if _wolf != null and not _dead else 0.0
 	if not _dead and _clip == "":
 		_apply_heed(_heed_w * _qs * (1.0 - _air_w) * (1.0 - 0.3 * _qs * _qcurl))     # zwinięty obraca łeb słabiej (leży na nim)
 		if lying > 0.001 and _life != null and _life.tic != "":
@@ -5901,12 +5961,13 @@ func _pose_quad(anim: String, delta: float) -> void:
 				_rot_world(hb, side, deg_to_rad(REST_TIC_DEG) * _life.tic_k * lying)
 	if _qeat > 0.001 and not _dead:
 		_eat_jerk()
-	if (_dead or _qs > 0.001) and _spec.get("death_floor", false) and is_inside_tree():
+	if (_dead or _qs > 0.001 or down > 0.001) and _spec.get("death_floor", false) and is_inside_tree():
 		# siad, leżenie (sfinks, zwinięty) i śmierć z klipu schodziły skórą pod grunt (−6 / −15 cm; ENEMY_POLISH_PLAN.md E1): ciało
 		# opiera się na otoczce skóry; zapadanie zwłok po CORPSE_HOLD (`_sink_y`) zostaje — to celowe znikanie
 		_tilt.position.y -= _sink_y
-		_tilt.position.y += _floor_penetration(true, _dead and _dead_t < _death_dur()) + _sink_y
-	if not _dead and not _airborne and lying < 0.5:
+		# zrywa się: otoczka skóry oddaje tułów łapom (`_quad_support`), których próbki postawy sięgają pod ziemię
+		_tilt.position.y += _floor_penetration(true, _dead and _dead_t < _death_dur() or down > 0.001) * (1.0 if _dead or _qs > 0.001 else smoothstep(0.2, 0.8, down)) + _sink_y
+	if not _dead and not _airborne and lying < 0.5 and down < 0.4:
 		_quad_support()                           # leżący: łapy ułożone w próbce na ziemi, IK stojącego rozprostowałby je
 		if _qs > 0.001 and _spec.get("death_floor", false) and is_inside_tree():
 			_tilt.position.y += _floor_penetration(false)     # bezpiecznik: przy siadaniu IK tylnych łap jeszcze działa i może docisnąć staw skokowy
@@ -5955,6 +6016,7 @@ enum Ground { SOLID, NARROW, TRENCH }
 var _lane_z := NAN
 var _lane_x := 0.0
 var _lane_b := 0.0                            ## nachylenie osi ciała: m w głąb na metr w prawo
+var _lane_way := 0.0                          ## strona świata, w którą ostatnio się przesunął (w poślizgu inna niż zwrot)
 
 ## Krok pasa: `x` — miejsce w m, `ground` — grunt pod wilkiem i tuż przed nim, `post` — stempel obok. Zwraca głębię modelu.
 func lane_step(info: Dictionary, x: float, ground: int, post: bool) -> float:
@@ -5973,6 +6035,8 @@ func lane_step(info: Dictionary, x: float, ground: int, post: bool) -> float:
 		want = minf(want, float(l["trench"]))
 	var dx := x - _lane_x
 	_lane_x = x
+	if absf(dx) > 0.001:
+		_lane_way = signf(dx)
 	if is_nan(_lane_z) or absf(dx) > LANE_JUMP:
 		_lane_z = want
 		_lane_b = 0.0
@@ -6125,7 +6189,7 @@ func _jaw_step(delta: float, anim: String, running: bool) -> void:
 		var left := _bite_left()
 		want = JAW_SHUT if left <= JAW_SNAP else lerpf(14.0, JAW_OPEN, smoothstep(0.0, 0.55, 1.0 - (left - JAW_SNAP) / maxf(Motion.contact("bite") - JAW_SNAP, 0.01)))
 		rate = 70.0 if left <= JAW_SNAP else 30.0
-	elif _clip == "hit":
+	elif _hit_busy() > 0.3 or _wolf != null and _wolf.lie_w > 0.3:
 		want = -18.0
 		rate = 30.0
 	elif _cry_open > 0.01:

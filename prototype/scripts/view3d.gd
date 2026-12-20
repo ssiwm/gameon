@@ -2264,6 +2264,17 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 			"paw":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.paw(parent if on_screen else null, at, dir, feet_surface(at))
+			"paws", "scrape", "thud", "land":                                  # Trzosek (wolf_motion.gd): łapy w biegu, poślizg, upadek, lądowanie
+				var paws: Dictionary = (Enemy3D.SPEC[String(e.get("kind"))] as Dictionary)["paws"]
+				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
+				var surf := feet_surface(at)
+				match String(ev["ev"]):
+					"paws":
+						EnemyFx.paws(parent, at, surf, paws, bool(ev["run"]), bool(ev["hind"]), int(ev["n"]), dir, on_screen)
+					"scrape":
+						EnemyFx.scrape(parent, at, surf, float(ev["way"]), on_screen)
+					_:
+						EnemyFx.thump(parent, at, surf, paws, float(ev.get("k", 1.0)), String(ev["ev"]) == "thud", on_screen)
 			"breath":
 				if on_screen:
 					var m: Vector3 = e.call("mouth_world")

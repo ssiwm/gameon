@@ -72,6 +72,25 @@ Od 1.7.914 (raport Trzosek-AAA, etap 2). Symulacja zna tylko x i y, więc kilka 
   (bestiariusz, testy) jest wzorcowy.
 - **Głosy** (`CRIES`, `_cry_step`): poszczekiwanie otwiera pysk dwa razy, skowyt zadziera łeb. Zdarzenie niesie `cry_seq`, więc pysk rusza się u każdego gracza.
 
+## Ciężar i mowa ciała Trzoska
+
+Od 1.7.915 (raport Trzosek-AAA, etap 3). Serwer (`enemy_pack.gd`) nadaje wilkowi masę, a `wolf_motion.gd` pokazuje ją pozą. Widok dostaje cztery znaki w `net_bits`
+(`mass`, `coil`, `down`, obrót w poślizgu), więc u klienta wygląda to tak samo; bity pozy czekają na chwilę, którą klient właśnie wyświetla (`apply_pose_bits`).
+
+- **Rozpęd i poślizg** (`_gain_speed`): pogoń, krążenie i ucieczka podają prędkość, jakiej wilk chce, a on dochodzi do niej: 700 px/s² w biegu, 500 px/s² w hamowaniu
+  i nawrocie (sunie ok. 7 px), 800 px/s² spowolniony kulą. Odrzut broni zostaje w prędkości; do 1.7.914 znikał w następnym kroku. Obrót bierze się z tego, dokąd wilk chce biec
+  (`heading`), więc kula nie odwraca go tyłem. W obrazie: pierwszy sus z odbicia zadnich łap, hamowanie na przednich z tułowiem w tyle, pył i zgrzyt pazurów.
+- **Skok**: przysiad 0,05–0,12 s, wybicie tak wcześnie, żeby stopy minęły krawędź stopnia, zanim dotknie jej pierś (`_rise_px`, `_over_edge`), łuk do miejsca lądowania (`air_speed`).
+  Na schodach skacze ze stopnia na stopień (`COIL_HOP`). Lot to klip `jump` czytany z prędkości w pionie, tułów idzie za torem, a z lądowania na przednich łapach wilk od razu biegnie.
+- **Trafienie**: sprężyna szarpnięcia zależy od strony kuli (z przodu bark staje i nurkuje, z tyłu siada zad), trafienie w łeb odrzuca sam łeb. Spowolniony kulą kuli się
+  i odsuwa tułów w bok. Po ciężkim trafieniu, które nie zabija, pada na bark, przebiera łapami i zrywa się po 0,58 s.
+- **Pysk, uszy, ogon**: łeb patrzy na gracza do ±40° w bok i ±35° w pionie, także z kładki; uszy stoją na nasłuchu i w zauważeniu, w biegu i postawie kładą się po sobie; ogon wisi na sprężynie
+  (SPEC `springs`, wiotki w biegu, sztywny w postawie i kłapnięciu), a w panice i skuleniu chowa się pod brzuch.
+- **Łapy** (SPEC `paws`, `enemy_fx.gd` `paws`, `scrape`, `thump`): zdarzenia z kontaktów w cyklu galopu, dwa na cykl; dźwięk zależy od podłoża, pył tylko co drugi sus i tylko na ekranie.
+- **Kości bez ścieżki w klipach** (`_still_bones`): 18 kości (szyja, żuchwa, końce łap) nie ma obrotu w żadnym klipie, więc obroty dodane z kodu zostawały w nich i narastały. Po zwrocie
+  w galopie szyja zostawała skręcona. Teraz przed każdą pozą wracają do ułożenia z modelu.
+- Pozy stałe (przysiad, poślizg, skulenie) powstają raz na grę z pozy `idle`, więc nie przybyło ani klipów, ani plików. Poza kadrem liczą się tylko zegary i kroki.
+
 ## Chód Wołka
 
 Wołek chodzi pozą z kodu (SPEC `gait: heavy`, `enemy3d.gd::_heavy_gait`), nie klipem: klip `zombie` dawał przy jego krótkich nogach drobny krok na palcach z głową pod barkami. Każda stopa przez `GAIT_STANCE` (0,62) cyklu stoi w podporze i przesuwa się liniowo do tyłu z prędkością ciała — długość kroku to prędkość z `DEFS` × cykl (0,62 s) × podpora, więc stopa nie ślizga się w żadnym tempie — potem przenoszenie z uniesieniem. Ciało jest najniżej przy postawieniu stopy (krótkie osiadanie ciężaru) i najwyżej nad podporą, ciężar i barki przechylają się nad stopę podporową (kanał `roll`, głowa trzyma poziom), miednica i klatka skręcają się przeciwnie. Długie ręce zwisają nisko przy ciele i wymachują przeciwnie do nogi tej samej strony; dłoń z przodu unosi się. `test_enemy_motion.gd::heavy_gait` sprawdza brak poślizgu podpory przy 30/60/120 kl./s i tempie 0,5/1/1,5, udział podpory, wymach i kołysanie.
