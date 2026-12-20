@@ -110,6 +110,7 @@ func run(m: Node2D) -> void:
 	await _test_trzosek_weight()
 	await _test_trzosek_bound()
 	await _test_trzosek_leader()
+	await _test_trzosek_gone()
 	await _test_return_home_stuck()
 	await _test_trzosek_feed()
 	await _test_listener()
@@ -5558,6 +5559,42 @@ func _test_trzosek_leader() -> void:
 	check("wataha/przewodnik: po restarcie dalej prowadzi", pack[2]._beh.leader and not pack[0]._beh.leader)
 	for n in pack + [strip]:
 		n.queue_free()
+	await get_tree().physics_frame
+
+class ScriptErrors extends Logger:
+	var n := 0
+	func _log_error(_fn: String, _file: String, _line: int, _code: String, _why: String, _notify: bool, type: int, _stack: Array[ScriptBacktrace]) -> void:
+		n += int(type == ERROR_TYPE_SCRIPT)
+
+## Cel znika w trakcie pościgu albo zapowiedzi (gracz wychodzi z sesji, ktoś rozbija barykadę): zachowanie watahy liczy dalej bez błędu skryptu.
+## Przypisanie usuniętego węzła do zmiennej z typem przerywa funkcję w każdej klatce aż do wyboru nowego celu (1.7.913–1.7.916).
+func _test_trzosek_gone() -> void:
+	var y := -9500.0
+	var x := FAR_X + 35000.0
+	var strip := _floor(x - 200.0, x + 200.0, y)
+	var e := _spawn("trzosek", Vector2(x, y))
+	await get_tree().physics_frame
+	e.active = true
+	var log := ScriptErrors.new()
+	OS.add_logger(log)
+	for field in ["_target", "_windup_target", "_claw_wall"]:
+		e._ai = e.Ai.WINDUP if field == "_windup_target" else e.Ai.CHASE
+		e._windup = 0.2 if field == "_windup_target" else 0.0
+		e.winding = field == "_windup_target"
+		var ghost := StaticBody2D.new()
+		main.add_child(ghost)
+		ghost.global_position = e.global_position + Vector2(40.0, 0.0)
+		e.set(field, ghost)
+		ghost.free()
+		e._beh.before_slide(1.0 / 60.0)
+		e._beh._eyes_on()
+		e._beh._boards_px()
+		e.set(field, null)
+	e.winding = false
+	OS.remove_logger(log)
+	check("Trzosek: cel albo barykada znika w trakcie pościgu i zapowiedzi — bez błędu skryptu", log.n == 0, "błędów %d" % log.n)
+	e.queue_free()
+	strip.queue_free()
 	await get_tree().physics_frame
 
 ## Masa Trzoska (raport Trzosek-AAA A4–A6, 1.7.915, enemy_pack.gd): rusza przez ponad 0,1 s, a nie w jednej klatce; gdy gracz go przeskoczy, sunie jeszcze

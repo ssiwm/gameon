@@ -447,7 +447,7 @@ func _boards_role() -> Boards:
 
 ## px od środka wilka do lica desek przed nim. Klient nie zna barykady z serwera i szuka jej sam, raz na podejście.
 func _boards_px() -> float:
-	var b: Node2D = e._claw_wall if NoiseMgr.is_server() else _boards_seen
+	var b: Variant = e._claw_wall if NoiseMgr.is_server() else _boards_seen      # Variant: usunięty węzeł przypisany do typu Node2D to błąd skryptu
 	if not is_instance_valid(b) or b.is_queued_for_deletion():
 		b = null if NoiseMgr.is_server() else e.claw_wall_near(BOARDS_R * 1.5)
 		_boards_seen = b
@@ -458,7 +458,7 @@ func _boards_px() -> float:
 func _eyes_on() -> Vector3:
 	if not e.active or not (e._ai in [e.Ai.ALERT, e.Ai.CHASE, e.Ai.WINDUP, e.Ai.RETREAT]):
 		return Vector3.ZERO
-	var t: Node2D = e._target if NoiseMgr.is_server() else e._nearest_player()
+	var t: Variant = e._target if NoiseMgr.is_server() else e._nearest_player()      # Variant: gracz mógł właśnie wyjść z sesji
 	if not is_instance_valid(t):
 		return Vector3.ZERO
 	var d: Vector2 = t.global_position - e.global_position + EYES_UP
@@ -688,7 +688,7 @@ func before_slide(delta: float) -> void:
 		if e.velocity.x * to > 0.0:
 			e.velocity.x = to * minf(absf(e.velocity.x), sqrt(2.0 * BRAKE * maxf(left, 0.0)) + WALL_CREEP)
 		return
-	var t: Node2D = e._windup_target if e.winding else e._target
+	var t: Variant = e._windup_target if e.winding else e._target      # Variant: gracz mógł właśnie wyjść z sesji
 	if circling or down_t > 0.0 or e._panic > 0.0 or not is_instance_valid(t) or not e.is_on_floor() or hopping and since_bite < HOLD_T + HOP_T:
 		return
 	var d: Vector2 = t.global_position - e.global_position

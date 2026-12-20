@@ -16,6 +16,7 @@ const Motion := preload("res://scripts/enemy_motion.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
 const IdleLife := preload("res://scripts/idle_life.gd")
 const WolfMotion := preload("res://scripts/wolf_motion.gd")
+const BodyWounds := preload("res://scripts/body_wounds.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const DIR := "res://art/enemy3d/"
@@ -240,6 +241,11 @@ const SPEC := {
 	"trzosek": {"ao_strength": 0.5, "flare": 0.35, "eye_light": {"range": 1.05, "energy": 2.6, "atten": 0.8, "fog": 0.0, "at": [0.30, -0.10, 0.26]}, "fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
 		"jaw": "tripo__Head_3", "turn_time": 0.28, "variants": {"scars": "res://art/enemy3d/trzosek_scars.png"},
 		"springs": [["bone_31", "tripo__Tail_3", 3.0, 0.45, 0.2, 0.08]], "paws": {"db": -8.0, "walk": 6.0, "pitch": 1.0},
+		# skóra i ciało (raport Trzosek-AAA V3, V4): `sheen` — odbicie na wprost (mokry mięsień zamiast suchego rogu); `wounds.pinned` — rany
+		# przypięte do kości (body_wounds.gd) zamiast plam w UV; `maw` — promienie krwi na pysku (m) po pierwszym i po kolejnym celnym ugryzieniu;
+		# `breath_fx` — wielkość obłoczków pary; `spit_fx` — nitka śliny z żuchwy w postawie bojowej (stalker_wet.gd `spit`)
+		"sheen": 0.028, "wounds": {"pinned": true, "r": 0.085, "grow": 0.3, "drip": [1.5, 2.6, 1.6]}, "maw": [0.13, 0.18], "breath_fx": 0.55,
+		"spit_fx": {"mouth": ["tripo__Head_3", 0.1, 0.185, 0.035], "n": 1, "every": [1.3, 3.2], "len": [0.1, 0.24], "grow": 1.1, "r": [0.007, 0.013]},
 		"lanes": {"z": [0.3, -0.05, 0.6], "bite": 0.3, "circle": -0.5, "post": -0.1, "deck": 0.2, "trench": -0.12},
 		"eyes": true, "eye_bone": "tripo__Head_2", "eye_off": [0.225, 0.0, 0.088, 0.016], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
@@ -292,6 +298,7 @@ uniform float raw = 0.0;               // 0..1: powierzchnia jako surowe, mokre 
 uniform float char_amt = 0.0;          // 0..1: zwęglenie (płonące gniazdo, nest.gd `char`)
 uniform float ember = 0.0;             // żar w ciemnych szczelinach (płonące gniazdo; po zgaśnięciu słabo tli się w zwęglonym)
 uniform vec4 gore = vec4(0.0);         // xyz: koniec pyska w świecie, w: promień (m) — krew na pysku jedzącego Trzoska (TRZOSEK_REST_PLAN.md T2); 0 = bez
+uniform float sheen = 0.015;           // SPEC `sheen`: odbicie na wprost (F0); mokry mięsień Trzoska ma je wyższe niż sucha skóra
 //WOUNDFN
 //SKINFN
 //PHASEFN
@@ -326,8 +333,8 @@ void fragment() {
 	float gore_k = 0.0;
 	if (gore.w > 0.0) {
 		// krew na pysku: ciemnoczerwona, mokra, z poszarpanym brzegiem — najgęstsza na końcu pyska, rzednie ku oczom
-		vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-		float gd = distance(wp, gore.xyz) / gore.w + 0.18 * sin(wp.x * 140.0 + wp.y * 97.0) * sin(wp.z * 121.0 - wp.y * 63.0);
+		vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - gore.xyz;       // względem pyska: poszarpany brzeg nie pełznie po skórze w biegu
+		float gd = length(wp) / gore.w + 0.18 * sin(wp.x * 140.0 + wp.y * 97.0) * sin(wp.z * 121.0 - wp.y * 63.0);
 		gore_k = 1.0 - smoothstep(0.55, 1.0, gd);
 		ALBEDO = mix(ALBEDO, vec3(0.055, 0.004, 0.005) * (0.6 + 0.8 * dot(c, vec3(0.333))), gore_k * 0.95);
 	}
@@ -401,7 +408,7 @@ void light() {
 			float vis_v = ndotl * sqrt(ndotv * ndotv * (1.0 - a2) + a2);
 			float vis_l = ndotv * sqrt(ndotl * ndotl * (1.0 - a2) + a2);
 			float v_ggx = 0.5 / max(vis_v + vis_l, 1.0e-5);
-			vec3 f0 = mix(vec3(mix(0.015, 0.04, raw)), ALBEDO, METALLIC);
+			vec3 f0 = mix(vec3(mix(sheen, 0.04, raw)), ALBEDO, METALLIC);
 			vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - ldoth, 5.0);
 			vec3 spec_add = light_irrad * (d_ggx * v_ggx) * fresnel * SPECULAR_AMOUNT;
 			SPECULAR_LIGHT = _soft_add(SPECULAR_LIGHT, spec_add, 0.35, 0.45);
@@ -1077,8 +1084,13 @@ var _blade_fix := Basis.IDENTITY             ## stały obrót lokalny dłoni z b
 ## ⌊faza kroku / π⌋ — w chodzie (`_heavy_gait`) i w szarży stopa staje co pół cyklu, a fazę liczy przebyta droga, więc krok słychać dokładnie
 ## z ruchem przy każdym FPS i u obserwatora sieciowego. Bez kroków: w locie, w ogłuszeniu (stan 4), w poślizgu (5 — ten ma własny zgrzyt) i we śnie.
 ## Para: w spoczynku przy wydechu (zawinięcie fazy oddechu `IdleLife`), w marszu co 4. krok, w zadyszce po szarży co 2. krok albo co PANT_GAP s.
+## Wilk (bez `steps`) dostaje zadyszkę od galopu dłuższego niż RUN_PANT.x s — dyszy w biegu i jeszcze RUN_PANT.y s po nim; jedzący nie paruje.
 func _fx_step(delta: float, anim: String, moving: bool) -> void:
-	_pant_t = PANT_T if _sp == 2 else maxf(0.0, _pant_t - delta)
+	_pant_t = PANT_T if _sp == 2 and _wolf == null else maxf(0.0, _pant_t - delta)
+	if _wolf != null:
+		_run_t = minf(_run_t + delta, RUN_PANT.x + 1.0) if moving and _gallop_w > 0.5 else maxf(0.0, _run_t - delta * 2.0)
+		if _run_t > RUN_PANT.x:
+			_pant_t = RUN_PANT.y
 	if low_hp > 0.5 and not _dead and anim != "sleep":
 		_pant_t = maxf(_pant_t, 0.3)                  # rany (V1): przy niskim zdrowiu zadyszka trwa — para co drugi krok i na postoju
 	var breath := bool(_spec.get("breath_fx", false))
@@ -1117,22 +1129,23 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 		_step_seen = true
 		_step_n = n
 	_paw_cues(anim)
-	if not breath or _life == null:
+	if not breath or _life == null or _qeat > 0.5:
 		return
+	var k := float(_spec["breath_fx"])
 	var bp := _life.breath_phase()
 	var exhale := bp < _breath_prev - PI
 	_breath_prev = bp
 	if stepped:
 		if _step_count % (2 if _pant_t > 0.0 else 4) == 0:
-			_push_fx({"ev": "breath", "k": 1.4 if _pant_t > 0.0 else 0.8})
-	elif not moving or _sp == 4 or _sp == 5:
+			_push_fx({"ev": "breath", "k": (1.4 if _pant_t > 0.0 else 0.8) * k})
+	elif not moving or _sp == 4 or _sp == 5 or (_wolf != null and _pant_t > 0.0):
 		if _pant_t > 0.0:
 			_pant_puff_t -= delta
 			if _pant_puff_t <= 0.0:
 				_pant_puff_t = PANT_GAP
-				_push_fx({"ev": "breath", "k": 1.3})
+				_push_fx({"ev": "breath", "k": 1.3 * k})
 		elif exhale:
-			_push_fx({"ev": "breath", "k": 0.45 if anim == "sleep" else 0.65})
+			_push_fx({"ev": "breath", "k": (0.45 if anim == "sleep" else 0.65) * k})
 
 ## Szurnięcie ciągniętej stopy (Stalker, ST2.2): raz na cykl, gdy faza mija `steps.drag` — tylko w marszu z głośnością `tread`.
 func _drag_cue(anim: String, moving: bool) -> void:
@@ -1176,8 +1189,17 @@ func take_fx() -> Array:
 	_fx = []
 	return out
 
-## Pysk w świecie 3D (m): środek między oczami, trochę niżej i przed nimi w stronę zwrotu modelu; bez oczu — nad modelem.
+## Czy z pyska zwisa ślina (SPEC `spit_fx`, view3d): wilk stoi w postawie bojowej albo właśnie składa się do ugryzienia.
+func drools() -> bool:
+	return not _dead and _spec.has("spit_fx") and _qeat < 0.1 and (_prev_anim == "windup" or _qguard > 0.6 and _qw < 0.25)
+
+## Pysk w świecie 3D (m): środek między oczami, trochę niżej i przed nimi w stronę zwrotu modelu; bez oczu — nad modelem. Czworonóg ma długi
+## pysk, więc u niego to jego koniec.
 func mouth_world() -> Vector3:
+	if _wolf != null and is_inside_tree():
+		var tip := muzzle_world()
+		if tip != Vector3.INF:
+			return tip
 	var fwd := 1.0 if _face >= 0.0 else -1.0
 	if _eyes.size() >= 2 and is_inside_tree():
 		var mid: Vector3 = ((_eyes[0] as Node3D).global_position + (_eyes[1] as Node3D).global_position) * 0.5
@@ -2054,6 +2076,7 @@ const RELEASES := ["charge_paw"]
 const PAW_CUES := [[0.14, "snort"], [0.56, "paw"], [0.78, "paw"]]
 const FX_MAX := 8                            ## najwięcej zdarzeń efektów (`take_fx`) czekających na widok — dalej najstarsze przepadają
 const PANT_T := 3.0                          ## s zadyszki po szarży: para z nozdrzy co drugi krok, a w miejscu co PANT_GAP
+const RUN_PANT := Vector2(0.9, 2.2)          ## s galopu, po których wilk się zadyszał, i jak długo dyszy po zatrzymaniu
 const PANT_GAP := 0.55                       ## s między obłoczkami pary w zadyszce na stojąco (ogłuszony, hamuje, czeka)
 const HIT_SPRING_KINDS := ["wolek", "skoczek", "zerca", "slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik", "lupacz", "stalker", "trzosek"]
 ## Szczyt pojedynczego trafienia (× `clip_amp`): tułów (°, od źródła), ugięcie (m), ręce (m, dłonie odrzucone od źródła i w górę), biodra (m, od źródła)
@@ -2137,6 +2160,7 @@ var wounds_added := 0                      ## rany dodane (testy)
 var last_wound_uv := Vector2(-1.0, -1.0)   ## UV ostatniej rany (testy)
 var _hp_frac := 1.0                        ## zdrowie z kontraktu widoku (`hp_frac`)
 var low_hp := 0.0                          ## 0..1: zadyszka przy niskim zdrowiu (SPEC `wounds.low`)
+var _pins: BodyWounds                      ## rany przypięte do kości (SPEC `wounds.pinned`: Trzosek)
 const HIT_BURST := 3                       ## najwięcej reakcji z jednego skoku `hit_seq` (zaległe paczki, wejście w kadr)
 
 var _tilt: Node3D                          ## przechył całego ciała (upadek) wokół stóp
@@ -2235,6 +2259,7 @@ var _step_gallop := false                    ## ostatnie zdarzenie kroku liczone
 var _paw_prev := -1.0                        ## postęp zapowiedzi `charge_paw` z poprzedniej klatki (`_paw_cues`); −1 poza nią
 var _breath_prev := 0.0                      ## faza oddechu z poprzedniej klatki (`IdleLife.breath_phase`): zawinięcie = wydech
 var _pant_t := 0.0                           ## s zadyszki po szarży (PANT_T)
+var _run_t := 0.0                            ## s galopu bez przerwy (RUN_PANT)
 var _step_count := 0                         ## kroki od początku — co który para z nozdrzy w marszu
 var _tread := 1.0                            ## głośność kroków 0..1 z `view_info` (`tread`; Stalker: 1 w polowaniu, 0 w czatowaniu i wspinaczce)
 var _drag_n := 0                             ## ⌊faza − `steps.drag`⌋ z poprzedniej klatki: zmiana = szurnięcie ciągniętej stopy (`_drag_cue`)
@@ -2702,6 +2727,7 @@ func setup(k: String, veiled := false) -> bool:
 		return false
 	fx_on = _spec.has("steps") or _spec.has("paws") or bool(_spec.get("breath_fx", false))
 	_heals = float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0)) > 0.0
+	_pins = BodyWounds.new() if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)) else null
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
 		_scene_cache[mp] = load(mp) as PackedScene
@@ -2892,6 +2918,9 @@ func setup(k: String, veiled := false) -> bool:
 			_back_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(_back_glow)
 	_build_carry()
+	if _pins != null:                          # dane skóry raz na rodzaj przy budowie modelu (ok. 30 ms), a nie przy pierwszej kuli albo ugryzieniu
+		_wound_data()
+		_muzzle_rest()
 	return true
 
 func _rest_dist(a: String, b: String) -> float:
@@ -2907,6 +2936,8 @@ func _prepare_materials(veiled: bool) -> void:
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
+	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
+		code = code.replace("//WOUNDFN", BodyWounds.FN).replace("//WOUNDFRAG", BodyWounds.FRAG)
 	code = code.replace("//WOUNDFN", WOUND_FN if _spec.has("wounds") else "").replace("//WOUNDFRAG", WOUND_FRAG if _spec.has("wounds") else "")
 	if _spec.get("phase", false):
 		code = code.replace("//PHASEFN", PHASE_FN).replace("//PHASEFRAG", PHASE_FRAG)
@@ -2968,6 +2999,8 @@ func _prepare_materials(veiled: bool) -> void:
 				sm.set_shader_parameter("has_orm", true)
 				sm.set_shader_parameter("ao_strength", float(_spec.get("ao_strength", 1.0)))
 				sm.set_shader_parameter("ao_light", float(_spec.get("ao_light", AO_LIGHT)))
+			if _spec.has("sheen"):
+				sm.set_shader_parameter("sheen", float(_spec["sheen"]))
 		_mesh.set_surface_override_material(i, sm)
 		_mats.append(sm)
 		if src != null and String(src.resource_name).begins_with("Plate"):
@@ -3306,6 +3339,11 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	elif _spec.get("quad", false):
 		_pose_quad(anim, delta)
 		_blend_death_entry()
+		_gore_update()
+		if _pins != null and _pins.count() > 0:
+			var wc: Dictionary = _spec["wounds"]
+			_pins.step(delta, float((wc["drip"] as Array)[2]))
+			_pins.push(_sk, _mats, 1.0 + float(wc["grow"]) * (1.0 - _hp_frac))
 		if _back_lamp != null:
 			_place_back_lamp(delta)
 		if not _eyes.is_empty():
@@ -3365,6 +3403,8 @@ func trigger(clip: String, action := "") -> void:
 		_hop_t = 0.0 if next == "bite" and _motion_weight > 0.0 else -1.0
 		_hop_x = -INF
 		_hop_v = 0.0
+		if next == "bite" and _spec.has("maw"):
+			_maw = mini(_maw + 1, (_spec["maw"] as Array).size())
 		if next == "rake" and _wolf != null:
 			_wolf.rake_hit()
 		if next in RELEASES and _motion_weight > 0.0:
@@ -4015,6 +4055,8 @@ func add_wound(at: Vector2) -> bool:
 	var to_w := me * _transform_under(_sk, self)
 	var best := -INF
 	var uv := Vector2(-1.0, -1.0)
+	var best_bone := -1
+	var best_at := Vector3.ZERO
 	var best_rest := Transform3D.IDENTITY          # siatka w spoczynku → świat dla kości wybranej próbki (kierunek „w dół” dla spływu)
 	for bind in data["binds"]:
 		var bi := int(bind[0])
@@ -4036,8 +4078,17 @@ func add_wound(at: Vector2) -> bool:
 				best = score
 				uv = uvs[j]
 				best_rest = xf * (bind[6] as Transform3D)
+				best_bone = bi
+				best_at = pts[j]
 	if uv.x < 0.0:
 		return false
+	if _pins != null:
+		var spill: Array = cfg["drip"]
+		var pick := float(hash([life_seed, kind, _pins.added]) % 1000) / 1000.0
+		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
+		wounds_added += 1
+		last_wound_uv = uv
+		return true
 	var r := float(cfg.get("r", 0.03)) * float(data["uv_m"])
 	var drip: Array = cfg.get("drip", [])
 	wounds_added += 1
@@ -4739,6 +4790,13 @@ func _fit_ragdoll() -> void:
 func revive() -> void:
 	if _wolf != null:
 		_wolf = WolfMotion.new(self)
+	_run_t = 0.0
+	if _pins != null:
+		_pins.clear(_mats)
+	if _maw > 0:
+		_maw = 0
+		for m in _mats:
+			(m as ShaderMaterial).set_shader_parameter("gore", Vector4.ZERO)
 	_ragdoll = null
 	_rag_wait = false
 	_hr_x = Vector4.ZERO
@@ -5228,6 +5286,7 @@ var _rest_t := 0.0                           ## s czuwania bez celu (idle przy `
 var _rest_ok := false                        ## z view_info["rest"]: obudzony bez celu i bez śladu (stan AI wraca do domu / nasłuchuje)
 var _feed_on := false                        ## z view_info["feed"]: śpi na stanowisku przy zwłokach — je (TRZOSEK_REST_PLAN.md T2)
 var _fed := false                            ## z view_info["fed"]: jedzący (krew na pysku także po przebudzeniu)
+var _maw := 0                                ## celne ugryzienia od ożywienia, najwyżej 2 (SPEC `maw`: krew na pysku)
 var _qeat := 0.0                             ## 0..1: waga klipu `eat`
 
 func _qhas(clip: String) -> bool:
@@ -5986,7 +6045,6 @@ func _pose_quad(anim: String, delta: float) -> void:
 	else:
 		_foot_locks.clear()
 		_q_anchor.clear()
-	_gore_update()
 
 ## Wataha w obrazie (raport Trzosek-AAA V1, L3, S4). `pack_no` — numer z nazwy węzła (view3d), ten sam u każdego gracza i po restarcie; −1 (narzędzia,
 ## testy) — model wzorcowy bez pasa. Z ziarna egzemplarza: faza kroku, skala i odcień; z numeru: pas i układ blizn, więc sąsiedzi ze znaczników
@@ -6183,6 +6241,7 @@ const JAW_SNAP := 0.05                        ## s przed kontaktem: szczęki zac
 var _jaw := 20.0
 var _jaw_bone := -2                           ## −2: jeszcze nie szukana
 var _jaw_axis := Vector3.RIGHT
+const PANT_HZ := 3.2                          ## oddechów na sekundę w zadyszce po biegu (pies dyszy szybko i płytko)
 func _jaw_step(delta: float, anim: String, running: bool) -> void:
 	if _jaw_bone == -2:
 		_jaw_bone = _sk.find_bone(String(_spec.get("jaw", "")))
@@ -6221,6 +6280,9 @@ func _jaw_step(delta: float, anim: String, running: bool) -> void:
 		rate = 6.0
 	elif running:
 		want = 14.0 + 7.0 * sin(_phase) * _gallop_w    # zieje w rytmie galopu
+	elif _qguard > 0.5 and _pant_t > 0.3:
+		want = 8.0 + 8.0 * sin(_lt() * PANT_HZ * TAU)      # po biegu zieje z otwartym pyskiem, dopiero potem zaciska kły
+		rate = 24.0
 	elif _qguard > 0.5:
 		want = 17.0 + 2.5 * sin(_lt() * 61.0) * maxf(sin(_lt() * 2.1), 0.0)      # szczerzy kły, warga drga
 	_jaw = lerpf(_jaw, want, 1.0 - exp(-rate * delta))
@@ -6570,14 +6632,16 @@ func _eat_jerk() -> void:
 			_rot_world(hb, Vector3.UP, deg_to_rad(EAT_JERK_DEG.y) * k * float(spec[1]) * side)
 
 ## Krew na pysku jedzącego (shader `gore`): koniec pyska z siatki (`_muzzle_rest`), co klatkę przez bieżącą pozę jego kości do świata.
+## Po celnym ugryzieniu (`_maw`) mniejsza: wilk, który kogoś ugryzł, ma to na pysku do końca.
 func _gore_update() -> void:
-	if not _fed or _sk == null:
+	if not _fed and _maw == 0 or _sk == null:
 		return
 	var tip := muzzle_world()
 	if tip == Vector3.INF:
 		return
+	var r := GORE_R if _fed else float((_spec["maw"] as Array)[_maw - 1])
 	for m in _mats:
-		(m as ShaderMaterial).set_shader_parameter("gore", Vector4(tip.x, tip.y, tip.z, GORE_R))
+		(m as ShaderMaterial).set_shader_parameter("gore", Vector4(tip.x, tip.y, tip.z, r))
 
 ## Koniec pyska w świecie (krew na pysku, testy: pysk nad ciałem). INF, gdy model nie ma siatki ze skórą.
 func muzzle_world() -> Vector3:

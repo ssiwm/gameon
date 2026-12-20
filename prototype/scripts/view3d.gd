@@ -2164,6 +2164,8 @@ func _sync_enemies(delta: float) -> void:
 			_enemy_fx(e, src, body.flip_h, on_screen)
 		if alive and on_screen and not Settings.reduce_fx and String(info["kind"]) == "stalker":
 			_damp_node().follow(e, _damp_cfg(), enemy_dt, winding)
+		elif alive and on_screen and not Settings.reduce_fx and (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("spit_fx"):
+			_damp_node().spit(e, (Enemy3D.SPEC[String(info["kind"])] as Dictionary)["spit_fx"], enemy_dt, bool(e.call("drools")))      # Trzosek: ślina w postawie bojowej
 		if dying:
 			if e.call("take_death_contact") and on_screen:
 				var feet := body.global_position + Vector2.DOWN * float(e.call("death_drop")) / Level3D.PX

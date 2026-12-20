@@ -70,6 +70,7 @@ bez crossfade'u i bez dziury w energii.
   oraz odgłos łap (1.7.915, S1): `trzosek_step` — pazury i opuszka na kamieniu, desce i blasze, `trzosek_pad` — głucho na ziemi, po pięć wariantów; w wodzie plusk z kroków
   gracza, w galopie dwa uderzenia na cykl (przednie łapy ciszej i wyżej), w stępie o 6 dB ciszej, najwyżej 4 głosy naraz na całą watahę i bez hałasu w `NoiseMgr`,
   oraz pazury na deskach (1.7.916, L10): `trzosek_rake` — pięć pociągnięć po drewnie, głośno w ciosie, ciszej między ciosami i u kopiącego; hałas barykady bez zmian, najwyżej 3 głosy naraz,
+  a we śnie (1.7.917, S5) powolny oddech dużego psa z nagrań: `trzosek_sleep` ma trzy warianty po ok. 2,5 s — skomlenie przez sen, węszenie z westchnieniem i stłumione szczeknięcia przez zamknięty pysk (bez nagrań gra dotychczasowa synteza),
   Wołek — parsknięcie i ryk byka (`wolek_*`), Ślepiec — przyspieszające klikanie i świst oddechu (`slepiec_*`), Podsłuchacz —
   dwugłosowy, drżący wrzask alarmu (`podsluchacz_scream`), Pijawka — bulgot i syk (`leech_growl`, `leech_shriek`), Żyła — tętniący
   pomruk i wielogłosowy ryk (`zyla_growl`, `zyla_roar`); elity: zawodzący krzyk Kapłana (`kaplan_scream`, zdarzenie `scream`), ryk szarży Rzeźnika (`rzeznik_roar`), chwyt Żercy (`zerca_grab`, `scream`) i jego cichy oddech przy tropieniu (`zerca_warn`, zdarzenie `warn` przez `_cue_fx`). `attack` gra przy zapowiedzi ciosu (zbocze `winding` w `enemy.gd`), `death`
