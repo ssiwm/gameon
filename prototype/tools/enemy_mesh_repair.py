@@ -73,6 +73,126 @@ def drop_fragments(body, min_volume=0.001):
     return len(faces)
 
 
+def _limb(bone_name):
+    """Kończyna kości Mixamo: „Left arm”, „Right leg” albo None (tułów, głowa, bark)."""
+    name = bone_name.split(":")[-1]
+    for side in ("Left", "Right"):
+        if name.startswith(side) and "Shoulder" not in name:
+            if name.endswith(("Arm", "ForeArm", "Hand")):
+                return side + " arm"
+            if name.endswith(("UpLeg", "Leg", "Foot", "ToeBase")):
+                return side + " leg"
+    return None
+
+
+def vertex_limbs(body, min_share=0.25):
+    """Kończyna każdego wierzchołka: ta z największą sumą wag, jeśli ma co najmniej `min_share`; inaczej None (tułów)."""
+    names = {g.index: g.name for g in body.vertex_groups}
+    out = []
+    for vertex in body.data.vertices:
+        share = {}
+        for g in vertex.groups:
+            limb = _limb(names[g.group])
+            if limb is not None:
+                share[limb] = share.get(limb, 0.0) + g.weight
+        best = max(share, key=share.get, default=None)
+        out.append(best if best is not None and share[best] >= min_share else None)
+    return out
+
+
+def cut_limb_bridges(body):
+    """Usuń trójkąty-mostki między kończynami i to, co po nich odpada (raport Skoczek-AAA V1). Mostek to ściana, której wierzchołki należą
+    do dwóch różnych kończyn: w ruchu kości idą w różne strony i taka ściana rozciąga się w długie płaskie ostrze. U Skoczka z Tripo to
+    pierścienie przy kolanach: przednia goleń z pazurami ma poniżej pierścienia wagi dłoni (auto-rig przypiął ją do najbliższej ręki), a nad nim
+    wagi uda. Prawa goleń to osobna skorupa (dawna „przenikająca kończyna” z E8), lewa jest zrośnięta z kolanem. Gra stawia IK tylko dłonie
+    i tylne stopy, więc takie golenie nie mają własnej kości — po wycięciu mostków zostaje jedna duża składowa ciała, a mniejsze części
+    (golenie) idą precz. Zwraca pozycje wierzchołków na brzegu cięcia (do `cap_cut_holes`) i liczbę usuniętych ścian."""
+    limbs = vertex_limbs(body)
+    me = body.data
+    bridge = [len({limbs[i] for i in p.vertices} - {None}) > 1 for p in me.polygons]
+    points = np.array([v.co[:] for v in me.vertices])
+    tolerance = max(float(np.ptp(points, axis=0).max()) * 1e-6, 1e-9)
+    _, weld = np.unique(np.round(points / tolerance).astype(np.int64), axis=0, return_inverse=True)
+    weld = weld.reshape(-1)
+    parent = np.arange(int(weld.max()) + 1)
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for p, is_bridge in zip(me.polygons, bridge):
+        if is_bridge:
+            continue
+        ids = [int(weld[i]) for i in p.vertices]
+        r = find(ids[0])
+        for other in ids[1:]:
+            q = find(other)
+            if q != r:
+                parent[q] = r
+    face_root = [find(int(weld[p.vertices[0]])) for p in me.polygons]
+    sizes = {}
+    for p, is_bridge, r in zip(me.polygons, bridge, face_root):
+        if not is_bridge:
+            sizes[r] = sizes.get(r, 0) + 1
+    keep = max(sizes, key=sizes.get)
+    drop = {p.index for p, is_bridge, r in zip(me.polygons, bridge, face_root) if is_bridge or r != keep}
+    kept_verts = {i for p in me.polygons if p.index not in drop for i in p.vertices}
+    rim = {tuple(np.round(points[i] / tolerance).astype(np.int64)) for p in me.polygons if p.index in drop for i in p.vertices
+           if i in kept_verts}
+    for r, n in sorted(sizes.items(), key=lambda item: -item[1]):
+        if r != keep:
+            print("LIMB PART", n, "ścian")
+    print("LIMB BRIDGES", sum(bridge), "mostków, usunięto", len(drop), "ścian, brzeg cięcia", len(rim), "wierzchołków")
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in sorted(drop)], context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(me)
+    bm.free()
+    me.validate()
+    me.update()
+    return rim, tolerance, len(drop)
+
+
+def cap_cut_holes(body, rim, tolerance):
+    """Zamknij otwory po `cut_limb_bridges` (po `weld_seams`, kiedy brzeg cięcia jest jedną pętlą): wypełnij pętle otwartych krawędzi, których
+    oba końce leżą na brzegu cięcia, i nadaj nowym ścianom UV i materiał sąsiadów — zaślepka ma kolor skóry z brzegu, a nie piksel z rogu
+    tekstury. Inne otwarte brzegi siatki (zostawione przez Tripo) zostają bez zmian. Zwraca liczbę nowych ścian."""
+    me = body.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+
+    def on_rim(v):
+        return tuple(np.round(np.array(v.co[:]) / tolerance).astype(np.int64)) in rim
+
+    edges = [e for e in bm.edges if e.is_boundary and on_rim(e.verts[0]) and on_rim(e.verts[1])]
+    before = set(bm.faces)
+    bmesh.ops.holes_fill(bm, edges=edges, sides=0)
+    new = [f for f in bm.faces if f not in before]
+    if new:
+        bmesh.ops.triangulate(bm, faces=new)
+        new = [f for f in bm.faces if f not in before]
+        uv = bm.loops.layers.uv.active
+        for f in new:
+            old = [g for v in f.verts for g in v.link_faces if g not in new]
+            if old:
+                f.material_index = old[0].material_index
+            for loop in f.loops:
+                src = next((l for l in loop.vert.link_loops if l.face not in new), None)
+                if src is not None and uv is not None:
+                    loop[uv].uv = src[uv].uv
+    print("CAP", len(edges), "krawędzi brzegu,", len(new), "nowych ścian")
+    bm.to_mesh(me)
+    bm.free()
+    me.validate()
+    me.update()
+    return len(new)
+
+
 def transfer_normals(body, source):
     """Normalne narożników z pełnej siatki źródła (Data Transfer, najbliższa ściana z interpolacją; ENEMY_POLISH_PLAN.md E8).
     Scalenie szwów i Decimate nie wygładzają wtedy ostrych krawędzi źródła ani nie łamią cieniowania na dawnych granicach wysp UV.

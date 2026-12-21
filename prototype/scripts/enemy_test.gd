@@ -66,6 +66,7 @@ func run(m: Node2D) -> void:
 	await _test_pack_shout()
 	await _test_pack_morale()
 	await _test_windup_interrupt()
+	await _test_skoczek_ambush()
 	await _test_mole_swipe()
 	await _test_mole_strike()
 	await _test_mole_clash()
@@ -4119,6 +4120,60 @@ func _test_pack_morale() -> void:
 
 func _hit_info(e: Node, stun: float) -> Dictionary:
 	return {"amount": 1.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": int(player.player_id), "type": "bullet", "stun": stun}
+
+## Zasadzka Skoczka (raport Skoczek-AAA L3): nie spada na kładkę nad głową gracza — linia wzroku przechodzi przez deski, lądowanie nie.
+## Czeka, aż gracz wyjdzie spod kładki; kładka pod stopami gracza i kładka obok drogi spadania nie przeszkadzają.
+func _test_skoczek_ambush() -> void:
+	var y := -6500.0
+	var x := FAR_X + 16900.0
+	var strip := _floor(x - 200.0, x + 200.0, y)
+	var orig := player.global_position
+	var hanger := _spawn("skoczek", Vector2(x, y - 70.0))
+	hanger.set_physics_process(false)                    # tylko `tick_hanging` — bez budzenia hałasem, światłem i bliskością
+	var plank := _plank(x, y - 30.0, 80.0)
+	player.global_position = Vector2(x + 4.0, y)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	player.global_position = Vector2(x + 4.0, y)
+	check("Skoczek/zasadzka: linia wzroku przez kładkę wolna (deski nie zasłaniają)", hanger._clear_line(player))
+	check("Skoczek/zasadzka: kładka między nim a graczem — lądowanie nie doleci", not hanger._beh.lands_on(player))
+	hanger._beh.tick_hanging()
+	check("Skoczek/zasadzka: nad graczem pod kładką dalej wisi", hanger._hanging and not hanger._beh.drop_attack)
+	plank.queue_free()
+	var side := _plank(x + 35.0, y - 30.0, 40.0)         # kładka x+15…x+55: pion pod Skoczkiem wolny, skos do gracza ją przecina
+	player.global_position = Vector2(x + 34.0, y)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	player.global_position = Vector2(x + 34.0, y)
+	check("Skoczek/zasadzka: kładka w linii do gracza (po skosie) też zatrzymuje", not hanger._beh.lands_on(player))
+	side.queue_free()
+	var under := _plank(x, y - 30.0, 80.0)               # gracz stoi na kładce pod Skoczkiem
+	player.global_position = Vector2(x + 4.0, y - 30.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	player.global_position = Vector2(x + 4.0, y - 30.0)
+	check("Skoczek/zasadzka: kładka pod stopami gracza się nie liczy", hanger._beh.lands_on(player))
+	hanger._beh.tick_hanging()
+	check("Skoczek/zasadzka: gracz pod nim na kładce → odczepia się i spada", not hanger._hanging and hanger._beh.drop_attack)
+	player.global_position = orig
+	for n in [hanger, under, strip]:
+		n.queue_free()
+	await get_tree().physics_frame
+
+## Kładka jednokierunkowa jak `=` / `-` z mapy (level.gd: warstwa LAYER_PLATFORM, deska 4 px pod wierzchem kafla), wierzch na `top`.
+func _plank(cx: float, top: float, w: float) -> StaticBody2D:
+	var b := StaticBody2D.new()
+	b.collision_layer = 16
+	b.collision_mask = 0
+	var cs := CollisionShape2D.new()
+	var r := RectangleShape2D.new()
+	r.size = Vector2(w, 4.0)
+	cs.shape = r
+	cs.one_way_collision = true
+	b.add_child(cs)
+	b.global_position = Vector2(cx, top + 2.0)
+	level.add_child(b)
+	return b
 
 ## Mocne ogłuszenie (≥ 0,4 s) przerywa zwykły cios w trakcie zapowiedzi i daje wrogowi przerwę; słabe trafienie, zapowiedzi specjalne Wołka,
 ## krzyk Podsłuchacza i przemiana Mimika (bez celu ciosu) nie są przerywane.

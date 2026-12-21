@@ -226,7 +226,10 @@ const SPEC := {
 	# na żółtych oczach z tekstury (skupiska tekseli maski oka → trójkąt UV → punkt w pozie spoczynkowej), Żerca w ciemnych migdałach oczu;
 	# czwarta liczba `eye_off` — środek między oczami w bok od kości (głowy modeli nie leżą na osi kości). Żerca i Trzosek mają `eye_glow` 0:
 	# maska HSV zapalała sznur między udami Żercy i bark Trzoska, więc świecą same kulki (`lamp_glow`).
-	"skoczek": {"ao_strength": 0.4, "flare": 0.58, "fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true,
+	# Skoczek (raport Skoczek-AAA V2): bez `eye_light` brał zasięg Wołka (2,6 m) z mgłą — w locie i w każdej zapowiedzi palił ciało i 2,6 m
+	# podłogi na pomarańczowo. Teraz krótkie światło tylko na ciało i graczy (`eye_light_layers`), w locie bez lampy — tylko błysk przy puszczeniu stropu (`DROP_FLASH`)
+	"skoczek": {"ao_strength": 0.4, "flare": 0.58, "eye_light": {"range": 0.85, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.22, -0.06, 0.24]},
+		"fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true,
 		"eyes": true, "eye_off": [0.112, 0.088, 0.049, 0.017], "eye_r": 0.011, "eye_lamp": true},
 	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
@@ -1812,6 +1815,10 @@ var _eye_light: OmniLight3D                  ## SPEC `eye_lamp`: ciepłe świat�
 const EYE_LIGHT_RANGE := 2.6                 ## m: pysk, ręce i grunt pod Wołkiem
 const EYE_LIGHT_ENERGY := 2.2
 const EYE_LIGHT_OFF := 5.0                   ## 1/s: gaśnięcie światła oczu po kontakcie (SPEC `eye_light`, ok. 0,2 s)
+## Skoczek puszcza strop (raport Skoczek-AAA V2): błysk oczu w chwili puszczenia zamiast lampy przez cały lot (lot to w symulacji zapowiedź
+## lądowania, więc lampa świeciła 0,3–0,6 s i prześwietlała ciało); gaśnie z EYE_LIGHT_OFF, ok. 0,1 s
+const DROP_FLASH := 0.6
+var _hang_seen := false
 const EYE_LIT_LAYER := 2048                  ## dodatkowa warstwa siatek Stalkera: świeci na nie tylko światło jego oczu (`eye_light_layers`)
 const EYE_FADE_POWER := 6.0                ## moc emisji oczu Stalkera przy `eye_a` = 1 (zapowiedź); dalej 0,18 / 0,06 tej mocy
 const BODY_HIDE_A := 0.004                 ## odsłonięcie, poniżej którego ciało Stalkera (albo jego cień) nie jest w ogóle rysowane
@@ -3185,6 +3192,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	var hangs: bool = bool(_spec.get("crawler", false)) and bool((EnemyDefs.DEFS.get(kind, {}) as Dictionary).get("hang", false))
 	var hang: bool = anim == "sleep" and not _dead and (hangs or String(_spec.get("deform", "")) == "cma")
 	_inv_w = move_toward(_inv_w, 1.0 if hang else 0.0, delta / 0.30)
+	var released := hangs and _hang_seen and not hang and not _dead
+	_hang_seen = hang
 	var was_airborne := _airborne
 	var previous_vy := _air_vy
 	_air_vy = air_vy
@@ -3257,9 +3266,12 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			((e as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = lamp
 		if _spec.has("eye_light"):
 			# światło oczu Stalkera (ST1.5, raport V4): rośnie przez całą zapowiedź (czas z symulacji), w kontakcie jest pełne, po nim gaśnie
-			var winding_now := anim == "windup" and not _dead and is_finite(_motion_remaining)
+			# spadający Skoczek ma w symulacji zapowiedź bez czasu (lądowanie) — w locie bez lampy, w chwili puszczenia stropu błysk
+			var winding_now := anim == "windup" and not _dead and is_finite(_motion_remaining) and not (hangs and _airborne)
 			var prog := clampf(1.0 - _motion_remaining / maxf(_motion_duration, 0.001), 0.0, 1.0) if winding_now else 0.0
 			_lamp_w = move_toward(_lamp_w, smoothstep(0.0, 0.85, prog) if winding_now else 0.0, delta * (12.0 if winding_now else EYE_LIGHT_OFF))
+			if released:
+				_lamp_w = maxf(_lamp_w, DROP_FLASH)
 		else:
 			_lamp_w = move_toward(_lamp_w, 1.0 if anim == "windup" and not _dead else 0.0, delta * (8.0 if anim == "windup" else 5.0))
 	var moving := anim == "walk" or anim == "run"
