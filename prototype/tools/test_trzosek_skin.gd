@@ -3,12 +3,16 @@ extends SceneTree
 ## Rany przypięte do kości: leżą na skórze pod punktem trafienia, idą z ciałem w biegu i po śmierci, najwyżej 3, kolejne trafienia je pogłębiają,
 ## strużka rośnie i staje. Krew na pysku dopiero po celnym ugryzieniu (nie po kłapnięciu w powietrze). Para po biegu, a nie po kilku krokach; jedzący
 ## nie paruje. Ślina tylko w postawie bojowej i zapowiedzi. Po ożywieniu ciało czyste. Dane skóry gotowe przed pierwszą kulą. Wołek bez zmian (rany w UV).
+## Szyja modelu 20k (raport trzosek-model-2026-12-20, `prep_enemy3d.py` SMOOTH): w klipach upadku, trafień i ataku skinning nie zgniata skóry szyi
+## w jednym pasie — krawędzi poza 0,6–1,5 długości najwyżej NECK_BAD % (bez wygładzenia wag 5–6 %, z nim ok. 4 %), w spoczynku i chodzie prawie wcale.
 ##   godot --headless --path prototype -s tools/test_trzosek_skin.gd     → ostatni wiersz: [TRZOSEK-SKIN] PASS / FAIL
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const BodyWounds := preload("res://scripts/body_wounds.gd")
 const Wet := preload("res://scripts/stalker_wet.gd")
 const PX := 1.8 / 22.0
 const DT := 1.0 / 60.0
+const NECK := ["Spine_3", "Spine_4", "Head_0", "Head_1", "bone_12"]   ## kości szyi z Tripo (nazwy z przedrostkiem `tripo::` albo bez)
+const NECK_BAD := 4.6                       ## %: najwięcej krawędzi szyi ściśniętych < 0,6 albo rozciągniętych > 1,5 w najgorszej klatce klipu
 var _fails := 0
 var _frames := 0
 var _seq := 0
@@ -98,6 +102,7 @@ func _process(_delta: float) -> bool:
 	_breath()
 	_spit()
 	_cost()
+	_neck()
 	print("[TRZOSEK-SKIN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 	return true
@@ -263,3 +268,94 @@ func _cost() -> void:
 	var push := (Time.get_ticks_usec() - t) / 200000.0
 	_ok(hit < 3.0 and push < 0.2, "koszt: trafienie %.2f ms, rany w klatce %.3f ms" % [hit, push])
 	e.queue_free()
+
+## Krawędzie skóry szyi w klipach modelu (skinning na CPU tylko wierzchołków szyi): odsetek poza 0,6–1,5 długości spoczynkowej w najgorszej klatce.
+func _neck() -> void:
+	var scene: Node = (load(String(Enemy3D.SPEC["trzosek"].get("model", Enemy3D.DIR + "trzosek.glb"))) as PackedScene).instantiate()
+	root.add_child(scene)
+	var sk: Skeleton3D = scene.find_children("*", "Skeleton3D", true, false)[0]
+	var ap: AnimationPlayer = scene.find_children("*", "AnimationPlayer", true, false)[0]
+	var mi: MeshInstance3D = null
+	for m in scene.find_children("*", "MeshInstance3D", true, false):
+		if m.skin != null and (mi == null or m.mesh.get_faces().size() > mi.mesh.get_faces().size()):
+			mi = m
+	var arr := mi.mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var bs: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var ws: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	@warning_ignore("integer_division")
+	var per := bs.size() / vs.size()
+	var neck_bind := {}
+	for k in mi.skin.get_bind_count():
+		var n := String(mi.skin.get_bind_name(k))
+		if n == "":
+			n = sk.get_bone_name(mi.skin.get_bind_bone(k))
+		for s in NECK:
+			if n.ends_with(s):
+				neck_bind[k] = true
+	var used := {}
+	var edges := PackedInt32Array()
+	for t in range(0, idx.size(), 3):
+		for e in [[0, 1], [1, 2], [2, 0]]:
+			var a := idx[t + e[0]]
+			var b := idx[t + e[1]]
+			if _dominant(bs, ws, per, a) in neck_bind or _dominant(bs, ws, per, b) in neck_bind:
+				edges.append(a)
+				edges.append(b)
+				used[a] = true
+				used[b] = true
+	var verts := PackedInt32Array(used.keys())
+	ap.stop()
+	sk.reset_bone_poses()
+	sk.force_update_all_bone_transforms()
+	var rest := _skin_some(sk, mi, vs, bs, ws, per, verts)
+	var worst := {}
+	for clip in ["death", "hit_l", "hit_r", "attack", "idle", "walk"]:
+		var anim := ap.get_animation(clip)
+		var w := 0.0
+		var t := 0.0
+		while t <= anim.length + 1e-4:
+			ap.play(clip)
+			ap.seek(t, true)
+			ap.advance(0.0)
+			sk.force_update_all_bone_transforms()
+			var cur := _skin_some(sk, mi, vs, bs, ws, per, verts)
+			var bad := 0
+			for i in range(0, edges.size(), 2):
+				var r0: float = (rest[edges[i]] as Vector3).distance_to(rest[edges[i + 1]])
+				if r0 > 1e-6:
+					var r: float = (cur[edges[i]] as Vector3).distance_to(cur[edges[i + 1]]) / r0
+					if r < 0.6 or r > 1.5:
+						bad += 1
+			w = maxf(w, 100.0 * bad / (edges.size() / 2.0))
+			t += 1.0 / 15.0
+		worst[clip] = w
+	var hard := ["death", "hit_l", "hit_r", "attack"].all(func(c): return float(worst[c]) <= NECK_BAD)
+	var calm := float(worst["idle"]) <= 1.0 and float(worst["walk"]) <= 1.0
+	_ok(edges.size() > 2000 and hard and calm, "szyja: krawędzie poza 0,6–1,5 (%%) %s, %d krawędzi" % [
+		", ".join(worst.keys().map(func(c): return "%s %.1f" % [c, worst[c]])), edges.size() >> 1])
+	scene.queue_free()
+
+func _dominant(bs: PackedInt32Array, ws: PackedFloat32Array, per: int, v: int) -> int:
+	var best := 0
+	for j in per:
+		if ws[v * per + j] > ws[v * per + best]:
+			best = j
+	return bs[v * per + best]
+
+## Pozycje wybranych wierzchołków w bieżącej pozie szkieletu (układ szkieletu) — słownik indeks → Vector3.
+func _skin_some(sk: Skeleton3D, mi: MeshInstance3D, vs: PackedVector3Array, bs: PackedInt32Array, ws: PackedFloat32Array, per: int, verts: PackedInt32Array) -> Dictionary:
+	var xf: Array[Transform3D] = []
+	for k in mi.skin.get_bind_count():
+		var b := mi.skin.get_bind_bone(k)
+		if b < 0:
+			b = sk.find_bone(mi.skin.get_bind_name(k))
+		xf.append(sk.get_bone_global_pose(b) * mi.skin.get_bind_pose(k))
+	var out := {}
+	for v in verts:
+		var p := Vector3.ZERO
+		for j in per:
+			p += (xf[bs[v * per + j]] * vs[v]) * ws[v * per + j]
+		out[v] = p
+	return out
