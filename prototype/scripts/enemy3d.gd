@@ -281,7 +281,7 @@ const SPEC := {
 	"nest": {"ao_strength": 0.45, "fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true},
 	# Żyła: `eye_glow` 0 (ENEMY_POLISH_PLAN.md E2) — maska ciepłych pikseli zapalała pysk, a Żyła nie ma oczu
 	"vein": {"ao_strength": 0.7, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "vein", "clips": true, "death_dur": 1.8, "eye_glow": 0.0},
-	"leech": {"ao_strength": 0.25, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "death_dur": 1.4},
+	"leech": {"ao_strength": 0.25, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "clips": true, "death_dur": 1.4, "eye_glow": 0.0},
 }
 
 ## AO wrogów w świetle bezpośrednim (ENEMY_POLISH_PLAN.md E6): otoczenie aktorów to tylko ACTOR_AMBIENT 0,09 (`view3d.gd`), więc samo `AO`
@@ -724,6 +724,10 @@ void vertex() {
 	VERTEX = p;
 }
 """
+## Model odbity w lewo (`scale.x = -1`, tylko `deform`): jego widoczne ściany mają FRONT_FACING = false, więc zwykły warunek odwracał normalne
+## i Pijawka zwrócona w lewo odbijała ok. 5 razy mniej światła (raport Pijawka-AAA L2).
+const MIRROR_FACING := "if (FRONT_FACING == (determinant(mat3(MODEL_MATRIX)) < 0.0)) {"
+const LEECH_FURY_RIM := 0.45               ## furia Pijawki: szczyt pulsującej, ciepłej obwódki (zamiast czerwonego świecenia całego ciała)
 const DEFORM := {
 	"cma": """
 uniform float wing = 0.0;               // kąt machnięcia (°): skrzydła po obu stronach wychylają się w przeciwne strony wokół pionu
@@ -1236,6 +1240,7 @@ func shown() -> float:
 
 ## Migawka zapowiedzi z symulacji. Zegar modelu nie rozstrzyga trafień.
 func motion_context(info: Dictionary) -> void:
+	_fury = bool(info.get("fury", false))
 	if _wolf != null:
 		_wolf.info(info)
 	if _spec.has("track") or _spec.has("gaze"):
@@ -2023,6 +2028,7 @@ var _rub_t := INF                            ## s od ostatniego tarcia o skałę
 var _rub_n := 0                              ## które to tarcie (RUB_LONG)
 var _rub_new := true                         ## od ostatniego tarcia wyszedł spod skały
 var smashes := 0                             ## ciosy w barykadę
+var _fury := false                          ## Pijawka w furii (`view_info`): pulsująca obwódka (`_pose_deform`)
 var _flare := 0.0                            ## bieżąca siła obwódki (testy, zrzuty)
 ## Przemiana Mimika po demaskacji (MIMIC_PLAN.md M7, SPEC `morph`): czas od demaskacji z symulacji (`since_reveal`) → waga przemiany.
 ## Przedramiona wydłużają się (skala kości), głowa skręca się za daleko w szarpnięciu, plecak spada i zostaje na ziemi, mundur szarzeje,
@@ -3000,6 +3006,8 @@ func _prepare_materials(veiled: bool) -> void:
 	var code := SHADER
 	var deform_code := String(DEFORM.get(String(_spec.get("deform", "")), ""))
 	code = code.replace("//VERTEX", SOFT_RIG + deform_code if not deform_code.is_empty() else "")
+	if kind == "leech":
+		code = code.replace("if (!FRONT_FACING) {", MIRROR_FACING)
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
@@ -3480,6 +3488,8 @@ func _update_flare(anim: String) -> void:
 func trigger(clip: String, action := "") -> void:
 	if _dead or not _spec.get("clips", false) or not CLIP_DUR.has(clip):
 		return
+	if kind == "leech" and clip != "hit":
+		return                                    # ataki Pijawki to jej własne pozy; nakładka „attack” blokowałaby szarpnięcie tuż po wynurzeniu
 	if clip == "hit" and kind in HIT_SPRING_KINDS:
 		hit(0.0)                                  # bez strony (narzędzia, starsze wywołania): sprężyna zamiast klipu
 		return
@@ -5181,6 +5191,7 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			prm["p1"] = Vector4(v[4], v[5], v[6], v[7])
 			prm["p2"] = Vector3(v[8], v[9], v[10])
 			prm["H"] = _model_h
+			prm["flare"] = LEECH_FURY_RIM * (0.6 + 0.4 * sin(_t * 11.0)) if _fury and not _dead else 0.0
 	_deform_overlay(d, prm, fh)
 	if _dead and _ragdoll != null:
 		var local := _tilt.transform * _pivot.transform
@@ -5198,7 +5209,7 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			(m as ShaderMaterial).set_shader_parameter(key, prm[key])
 
 ## Klipy zdarzeń dla modeli deformowanych: Ćma (trafienie: drżenie skrzydeł, atak: nurkowanie, śmierć: spadanie koziołkami), gniazdo (trafienie:
-## wstrząs, śmierć: nabrzmiewa i zapada się), Żyła (trafienie: wstrząs, śmierć: szczęka szeroko, osiada). Pijawka ma własne klatki hurt / death.
+## wstrząs, śmierć: nabrzmiewa i zapada się), Żyła (trafienie: wstrząs, śmierć: szczęka szeroko, osiada). Pijawka: szarpnięcie na każde trafienie (też w chwycie), śmierć z własnych klatek.
 func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 	_tilt.basis = Basis.IDENTITY
 	var off := Vector3.ZERO
@@ -5259,6 +5270,14 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 			"vein":
 				off.x = sin(_clip_t * 60.0) * 0.05 * k
 				sc.y = 1.0 - 0.04 * k
+			"leech":
+				# szarpnięcie w tył z rozwartym pyskiem i drżeniem — także w chwycie, kiedy drużyna strzela najwięcej (QTE); podstawa stoi
+				var body: Vector4 = prm["p0"]
+				var maw: Vector4 = prm["p1"]
+				var tip: Vector3 = prm["p2"]
+				prm["p0"] = Vector4(body.x, body.y - 0.34 * k, body.z, body.w * (1.0 - 0.05 * k))
+				prm["p1"] = Vector4(maw.x * (1.0 - k), maw.y + 0.40 * k, maw.z, maw.w)
+				prm["p2"] = Vector3(tip.x + 0.014 * sin(_clip_t * 60.0) * k, tip.y, tip.z)
 	elif _clip == "attack" and d == "cma" and _motion_weight < 0.001:
 		var u := _clip_t / clip_duration("attack")
 		var snap := smoothstep(0.0, 0.35, u) * (1.0 - smoothstep(0.55, 1.0, u))

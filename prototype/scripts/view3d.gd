@@ -363,7 +363,7 @@ var _scan_labels: Array = []             ## napisy głębokości cennych znajdzi
 var _xray := {}                          ## id wroga 2D → [model 3D, siatki z nakładką prześwietlenia, materiał] (skaner)
 var _xray_mat: Array[ShaderMaterial] = []   ## [spokojny, zagrożenie]
 var _motes: CPUParticles3D               ## pył w powietrzu wokół kamery
-var _leechfx := {}                       ## id Pijawki → [węzeł 2D, korzeń 3D, przypływ, zasłona wody, faza kropli kwasu]
+var _leechfx := {}                       ## id Pijawki → [węzeł 2D, korzeń 3D, przypływ, zasłona wody, faza kropli kwasu, zwrot cienia]
 var _lampfx := {}                        ## id lampy → [węzeł 2D, poświata żarówki]
 var _winfx := {}                         ## id okna (window_glass.gd) → [węzeł 2D, model, szyba, resztki szkła]
 var _bossfx := {}                        ## id Żyły → [węzeł 2D, korzeń 3D efektów]
@@ -2169,7 +2169,7 @@ func _sync_enemies(delta: float) -> void:
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
 		_estate[id] = st
-		var show: bool = (src.is_visible_in_tree() or dying) and body != null and not bool(info.get("as_corpse", false)) 				and not bool(info.get("as_downed", false)) and float(info.get("rise", -1.0)) < 0.0     # Mimik-zwłoki i powalony (także wstający, M7, M9): `_sync_corpses`, `_sync_downed`
+		var show: bool = (src.is_visible_in_tree() or dying) and body != null and not bool(info.get("as_corpse", false)) 				and not bool(info.get("as_downed", false)) and not bool(info.get("hidden", false)) and float(info.get("rise", -1.0)) < 0.0     # Mimik-zwłoki i powalony (także wstający, M7, M9): `_sync_corpses`, `_sync_downed`
 		var near: bool = absf(pos.x - cam_x) < 90.0
 		if dying and not near:
 			_resting_ids.erase(id)
@@ -8831,7 +8831,7 @@ func _sync_leech_fx(delta: float) -> void:
 		veil.mesh = ImmediateMesh.new()
 		veil.layers = LAYER_ACTORS
 		_world.add_child(veil)
-		_leechfx[n.get_instance_id()] = [n, root, tide, veil, 0.0]
+		_leechfx[n.get_instance_id()] = [n, root, tide, veil, 0.0, 1.0]
 	var t := Time.get_ticks_msec() / 1000.0
 	for id in _leechfx.keys():
 		var b = _leechfx[id][0]
@@ -8868,6 +8868,11 @@ func _sync_leech_fx(delta: float) -> void:
 				var ph := fposmod(float(b._ripple_t) * float(fs[1]) * 0.9 + float(i) * 0.33, 1.0)
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX, 0.035, Color(0.55, 0.75, 0.72, (1.0 - ph) * 0.55 * strength))
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX * 0.8, 0.025, Color(0.4, 0.6, 0.58, (1.0 - ph) * 0.3 * strength))
+		# cień zwrócony tam, dokąd płynie (do 1.7.945 głowa i oczy były zawsze po prawej)
+		var turn := move_toward(float(_leechfx[id][5]), float(b.call("heading")), delta * 8.0)
+		_leechfx[id][5] = turn
+		for part in [["Shadow", -6.0], ["Head", 15.0], ["Eye16", 16.0], ["Eye20", 20.0]]:
+			(root.get_node(String(part[0])) as Node3D).position.x = float(part[1]) * turn * PX
 		# Wzmocnij narastający cień, bez ujawniania ukrytej Pijawki.
 		var sa := sqrt(clampf(float(fs[2]), 0.0, 1.0))
 		for nm in ["Shadow", "Head"]:

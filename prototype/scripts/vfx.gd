@@ -350,6 +350,10 @@ static func hit(parent: Node, pos: Vector2, dir: Vector2, mat: int, crit: bool, 
 			chips(parent, pos, -dir, Color(0.6, 0.45, 0.28), 4 + (2 if heavy else 0), "splinter", 110.0, Vector2(0.6, 1.3))
 			if snd:
 				Audio.play_variant_at("impact_hard", 3, pos, Audio.BUS_WORLD, -14.0, 0.62)
+		Arsenal.Mat.WATER:
+			splash(parent, pos, 0.9 if heavy else 0.6)              # jak kula w pustą taflę (`impact` „water”): bez krwi i drzazg, więc nie zdradza trafienia
+			if snd:
+				Audio.play_variant_at("step_water", 5, pos, Audio.BUS_WORLD, -11.0, 1.45, 0.12)
 		Arsenal.Mat.DUST:
 			pollen(parent, pos, 2)                                  # Ćma: bez krwi — dźwięk i główny obłok daje śmierć (enemy.gd: _death_fx)
 

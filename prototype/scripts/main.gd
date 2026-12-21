@@ -4559,7 +4559,7 @@ func _leech_test() -> void:
 	level.spawn_flare(lc.global_position + Vector2(10.0, -30.0), Vector2.ZERO)
 	await get_tree().create_timer(1.2).timeout
 	var h1: float = lc.hp
-	lc.take_hit({"amount": 100.0, "pos": lc.global_position, "dir": Vector2.RIGHT, "w": 0})
+	var r_lit: Dictionary = lc.take_hit({"amount": 100.0, "pos": lc.global_position, "dir": Vector2.RIGHT, "w": 0})
 	var dealt_lit: float = h1 - lc.hp
 	var lit_revealed: bool = lc.revealed
 	lc.mode = lc.Mode.UP                                       # wynurzona: pełne obrażenia
@@ -4569,6 +4569,8 @@ func _leech_test() -> void:
 	lc.mode = lc.Mode.SUB
 	check.call("obrażenia: ciemność %.1f (5%%), cień w świetle flary %.1f (40%%), wynurzona %.1f (100%%), cień ujawniony=%s" % [dealt_dark, dealt_lit, dealt_up, str(lit_revealed)],
 		is_equal_approx(dealt_dark, 5.0) and is_equal_approx(dealt_lit, 40.0) and is_equal_approx(dealt_up, 100.0) and lit_revealed)
+	check.call("materiał trafienia: ciemna woda plusk (%d), oświetlony cień ciało (%d), nigdy drewno" % [int(r1["mat"]), int(r_lit["mat"])],
+		int(r1["mat"]) == Arsenal.Mat.WATER and int(r_lit["mat"]) == Arsenal.Mat.FLESH)
 	# zasadzka i chwyt: gracz stoi w wodzie obok Pijawki — zapowiedź, wynurzenie, chwyt
 	var ambush := func() -> Dictionary:
 		lc.hp = lc.max_hp
@@ -4890,14 +4892,19 @@ func _leech_test() -> void:
 		await get_tree().create_timer(0.8).timeout
 		box_ok = NoiseMgr.flares == 3
 	check.call("skrzynki z flarami: %d na mapie, podniesienie dodaje 2 (flary %d)" % [boxes.size(), NoiseMgr.flares], boxes.size() >= 3 and box_ok)
-	# śmierć → ekstrakcja → sukces
+	# śmierć → ekstrakcja → sukces; fala, w której zginęła, opada (L18: do 1.7.945 stała do końca misji)
+	lc.surge_state = "on"
+	lc._surge_t = 2.0
 	lc._hit(lc.max_hp, true)
+	var fall_state: String = lc.surge_state
 	await get_tree().create_timer(0.5).timeout
 	check.call("śmierć Pijawki → ekstrakcja (stan %d, faza misji %d), Trzoski bossa padły (żywych %d)" % [lc.state, mission.phase, spawns_now.call().filter(func(n: Node) -> bool: return n.alive).size()],
 		lc.state == lc.State.DEAD and mission.phase == MISSION_SCRIPT.Phase.EXTRACT and spawns_now.call().filter(func(n: Node) -> bool: return n.alive).is_empty())
 	p.global_position = mission.exit_pos + Vector2(0, -2)
 	p.velocity = Vector2.ZERO
 	await get_tree().create_timer(mission.EXTRACT_TIME + 1.0).timeout
+	check.call("fala po śmierci: woda opada (%s → %s, poziom %.2f), bez ostrzeżenia w HUD" % [fall_state, lc.surge_state, lc.surge_level()],
+		fall_state == "fall" and lc.surge_state == "idle" and lc.surge_level() == 0.0 and $UI/HUD._tide_boss() == null)
 	check.call("ekstrakcja → SUCCESS", mission.phase == MISSION_SCRIPT.Phase.SUCCESS)
 	print("[LEECH-TEST] %s (%d błędów)" % ["PASS" if fails[0] == 0 else "FAIL", fails[0]])
 
