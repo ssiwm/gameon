@@ -285,7 +285,7 @@ func _edge_key(a: Vector3, b: Vector3) -> Array:
 ## i między węzłami czoła są wspólne, a krawędź czoła na płaszczyźnie tła użyta raz jest tylko w kolumnie końca płyty (x0 / x1, styk z kaflami
 ## gry; reszta leży na przedniej krawędzi zbocza); (R8) dno: przed czołem tylko między wierzchołkami ościeży na jego wysokości, pod ościeżami za najgłębszą
 ## bryłą (cofnięte ościeże bez półki dna u stóp); (R9) spójny obieg trójkątów brył: krawędź wewnętrzna tyle razy w jedną, ile w drugą
-## stronę (odwrócony stopień między bryłami znikałby w odrzucaniu tyłów); (R5) budżet trójkątów i ta sama siatka przy drugiej budowie od zera; (R6) czas budowy (tylko wypis);
+## stronę (odwrócony stopień między bryłami znikałby w odrzucaniu tyłów); (R5) budżet trójkątów i ta sama siatka przy drugiej budowie od zera, liczonej w tle (`start`, jak przy wczytywaniu misji); (R6) czas budowy (tylko wypis);
 ## (R7) budowa z tymi samymi CAVES (restart misji) bierze te same siatki z pamięci; `--flatcave` (Cave3D.relief = false): sam węzeł bryły
 ## z płaskimi czołami jak do 1.7.924, zbudowany od nowa, nie z pamięci.
 func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
@@ -301,9 +301,12 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 	_check(reused, "%s: druga budowa z tymi samymi CAVES nie wzięła siatek z pamięci (restart misji liczy jaskinię od nowa)" % id)
 	print("[CAVE] %s: budowa z pamięci %.1f ms" % [id, cache_ms])
 	cached.free()
-	Cave3D._cache_key = ""                                # R5: druga budowa od zera
+	Cave3D._cache_key = ""                                # R5: druga budowa od zera, w tle jak przy wczytywaniu misji (`start`)
+	Cave3D.start(caves)
+	_check(Cave3D._task >= 0, "%s: Cave3D.start nie zleciło siatek jaskini w tle" % id)
 	var again := Node3D.new()
 	Cave3D.build(again, caves)
+	_check(Cave3D._task == -1, "%s: Cave3D.build nie odebrało zadania z tła" % id)
 	for i in caves.size():
 		var e: Dictionary = caves[i]
 		var yg := -float(e["floor"]) * T
@@ -463,7 +466,7 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 			for si in part.mesh.get_surface_count():
 				if _relief_surface((part.mesh as ArrayMesh).surface_get_name(si)):
 					same = same and part.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX] == twin.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
-		_check(same, "%s: jaskinia %d — druga budowa dała inne czoła" % [id, i])
+		_check(same, "%s: jaskinia %d — druga budowa (w tle) dała inne czoła" % [id, i])
 		print("[CAVE] %s: jaskinia %d — węzłów %d, trójkątów %d (brył %d), styki płaskie %.0f%% / ostre %.0f%%, normalne do ściany ≤ %.2f°, czoło głębiej niż 5 cm %.0f%%, szczelin %d, budowa %.0f ms" % [id, i, parts.size(), tris, rtris, 100.0 * h[0] / ne, 100.0 * h[2] / ne, worst_n, 100.0 * deep_f, gaps, ms])
 	again.free()
 	# --flatcave: sam węzeł bryły, płaskie czoła i obrzeże jak do 1.7.924

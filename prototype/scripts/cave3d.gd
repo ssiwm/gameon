@@ -78,9 +78,10 @@ static var _tl := Vector4.ZERO             ## linia wierzchołków kolumn badane
 static var _tl_k := 0.0                    ## jej nachylenie
 static var _sz := 0.0                      ## z płaszczyzny płachty
 static var _xc := {}                       ## krawędź siatki → wierzchołki przecięcia ze stykiem ścian (`_xedge`)
-static var _cache_key := ""                ## ostatnia budowa (wpisy CAVES i `relief`): restart misji bierze siatki stąd zamiast liczyć je od nowa (~0,4 s na 1.1)
+static var _cache_key := ""                ## ostatnia budowa (wpisy CAVES i `relief`): restart misji bierze siatki stąd zamiast liczyć je od nowa (~1 s na 1.1)
 static var _cache: Array = []             ## [nazwa węzła, ArrayMesh] ostatniej budowy
 static var _cache_n := 0                   ## liczba jaskiń ostatniej budowy
+static var _task := -1                     ## zadanie WorkerThreadPool liczące siatki w tle (`start`), −1: żadne nie trwa
 
 ## Prostokąty kafli płyt [c0, r0, c1, r1] do materiału skały (`Level3D.rock_rects`).
 static func rock_rects(caves: Array) -> Array:
@@ -102,11 +103,39 @@ static func _bounds(e: Dictionary) -> Dictionary:
 	return {"x0": float(e["c0"]) * T, "x1": float(int(e["c1"]) + 1) * T, "yt": -float(e["r0"]) * T, "yb": -float(int(e["r1"]) + 1) * T,
 		"yg": -float(e["floor"]) * T, "zf": -Level3D.DEPTH_BACK, "zd": zd, "zb": zd - BACK_T, "w": float(e.get("slope", SLOPE))}
 
+## Siatki jaskiń liczone w tle (1.1: ok. 1 s brył), podczas gdy dalsze kroki wczytywania idą w głównym wątku (`view3d.gd` `_build_steps`);
+## `build` z tymi samymi `caves` czeka na zadanie i wstawia węzły z pamięci siatek. Do końca zadania stan statyczny skryptu (płachta,
+## tablice komórek, pamięć) należy do niego: wolno wołać `rock_rects` i `forest_holes`, a `build` najpierw czeka (`finish`).
+static func start(caves: Array) -> void:
+	if caves.is_empty() or _task >= 0 or _key(caves) == _cache_key:
+		return
+	_init_res()                                            # szum i materiał w głównym wątku (materiał skały jest wspólny z kaflami)
+	_task = WorkerThreadPool.add_task(_compute.bind(caves.duplicate(true)), false, "Cave3D")
+
+## Czeka na zadanie z `start` (przed `build` i przy wyjściu z widoku 3D).
+static func finish() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
 ## Bryły jaskiń w warstwie świata (z cieniem): węzeł „Cave%d” (wnętrze, zbocza, wierzch, warga stropu) i z bryłami na czołach
-## „Cave%dFaceL0..” / „Cave%dFaceR0..” (czoło zbocza, ościeże w pierwszym). Zwraca liczbę zbudowanych jaskiń.
+## „Cave%dFaceL0..” / „Cave%dFaceR0..” (czoło zbocza, ościeże w pierwszym). Siatki z pamięci ostatniej budowy albo z zadania w tle
+## (`start`), jeśli te same `caves`; inaczej liczone od razu. Zwraca liczbę zbudowanych jaskiń.
 static func build(parent: Node3D, caves: Array) -> int:
 	if caves.is_empty():
 		return 0
+	finish()
+	_init_res()
+	if _key(caves) != _cache_key:
+		_compute(caves)
+	for it: Array in _cache:
+		_node(parent, it[0], it[1])
+	return _cache_n
+
+static func _key(caves: Array) -> String:
+	return var_to_str(caves) + str(relief)
+
+static func _init_res() -> void:
 	if _noise == null:
 		_noise = FastNoiseLite.new()
 		_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -123,11 +152,10 @@ static func build(parent: Node3D, caves: Array) -> int:
 		_noise_col.seed = 23
 	if _mat == null:
 		_mat = Level3D.rock_material()                    # ten sam co płyta i wnęka: dwie skale tekstury, odcień z koloru wierzchołków
-	var key := var_to_str(caves) + str(relief)
-	if key == _cache_key:
-		for it: Array in _cache:
-			_node(parent, it[0], it[1])
-		return _cache_n
+
+## Siatki wszystkich jaskiń do pamięci (`_cache`: nazwa węzła, ArrayMesh) bez węzłów — w głównym wątku z `build` albo w tle z `start`.
+static func _compute(caves: Array) -> void:
+	var key := _key(caves)
 	_cache_key = ""
 	_cache = []
 	var n := 0
@@ -200,19 +228,15 @@ static func build(parent: Node3D, caves: Array) -> int:
 		for s in 2:
 			var side := -1.0 if s == 0 else 1.0
 			_slope(mesh, x0 if s == 0 else x1, side, yt, yg, w, zf, zb, faces[s] if relief else [])
-		_node(parent, "Cave%d" % n, mesh)
 		_cache.append(["Cave%d" % n, mesh])
 		for s in faces.size():
 			for c in FACE_CHUNKS:
 				var fm: ArrayMesh = faces[s][c]
 				if fm.get_surface_count() > 0:
-					var nm := "Cave%dFace%s%d" % [n, "LR"[s], c]
-					_node(parent, nm, fm)
-					_cache.append([nm, fm])
+					_cache.append(["Cave%dFace%s%d" % [n, "LR"[s], c], fm])
 		n += 1
 	_cache_key = key
 	_cache_n = n
-	return n
 
 static func _node(parent: Node3D, nm: String, mesh: ArrayMesh) -> void:
 	var mi := MeshInstance3D.new()

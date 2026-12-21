@@ -552,6 +552,7 @@ func _notification(what: int) -> void:
 func _exit_tree() -> void:
 	_free_bars()
 	GunModel.drain()                                   # wczytywanie broni w tle odebrane przed zamknięciem (inaczej wyciek przy wyjściu)
+	Cave3D.finish()                                    # to samo dla siatek jaskini liczonych w tle
 	for nm in _item_pending.keys():
 		_item_scene(String(nm))                            # to samo dla modeli przedmiotów
 
@@ -1616,6 +1617,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		niches = []                                         # dev: mapa bez wnęk (porównanie A/B, `DEPTH_PLAN.md`)
 	var front := _front_defs()
 	var caves: Array = _level.get("caves") if _level != null and _level.get("caves") != null else []
+	Cave3D.start(caves)                                     # bryły jaskini (1.1: ok. 1 s) liczą się w tle; krok „caves” po pierwszym planie tylko je wstawia
 	var front_skip: Array = _level.get("front_skip") if _level != null and _level.get("front_skip") != null else []
 	var nat_steps: Array = _level.get("steps") if _level != null and _level.get("steps") != null else []
 	if "--nosteps" in OS.get_cmdline_user_args():
@@ -1627,7 +1629,6 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	var steps := [
 		["level", func() -> void: _level_step(pair["before"] if paired else root, rows, trench, niches, caves, front, nat_steps)],
 		["niches", func() -> void: Niches3D.build(root, rows, niches, Settings.quality_idx)],
-		["caves", func() -> void: Cave3D.build(root, caves)],
 		["frames", func() -> void:
 			var wt: Dictionary = _level.get("watchtower") if _level != null and _level.get("watchtower") != null else {}
 			if not Watchtower3D.disabled() and not wt.is_empty():
@@ -1661,6 +1662,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)
 			if paired:
 				pair["front_before"] = Front3D.world_state()],
+		["caves", func() -> void: Cave3D.build(root, caves)],
 	]
 	if Rockskin3D.on():                                     # skała z modeli; raz na mapę, ściany po zawale dokłada `_level_step` (`test_rockring.gd`)
 		steps.insert(steps.find_custom(func(s: Array) -> bool: return s[0] == "decals") + 1, ["rock", func() -> void:
