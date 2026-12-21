@@ -1833,6 +1833,47 @@ metadata/contact = 0.3
 metadata/recovery = 0.38
 
 [sub_resource type="Animation" id="Animation_fgmyv"]
+length = 0.7
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath(":pitch")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 0.008333334, 0.016666668, 0.025, 0.033333335, 0.041666668, 0.05, 0.058333334, 0.06666667, 0.075, 0.083333336, 0.09166667, 0.1, 0.108333334, 0.11666667, 0.125, 0.13333334, 0.14166667, 0.15, 0.15833333, 0.16666667, 0.175, 0.18333334, 0.19166666, 0.2, 0.20833333, 0.21666667, 0.225, 0.23333333, 0.24166666, 0.25, 0.25833333, 0.26666668, 0.275, 0.28, 0.28333333, 0.29166666, 0.3, 0.30833334, 0.31666666, 0.325, 0.33333334, 0.34166667, 0.35, 0.35833332, 0.36666667, 0.375, 0.38333333, 0.39166668, 0.4, 0.40833333, 0.41666666, 0.425, 0.43333334, 0.44166666, 0.45, 0.45833334, 0.46666667, 0.475, 0.48333332, 0.49166667, 0.5, 0.5083333, 0.51666665, 0.525, 0.53333336, 0.5416667, 0.55, 0.55833334, 0.56666666, 0.575, 0.5833333, 0.59166664, 0.6, 0.60833335, 0.6166667, 0.625, 0.6333333, 0.64166665, 0.65, 0.65833336, 0.6666667, 0.675, 0.68333334, 0.69166666, 0.7),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+}
+tracks/1/type = "value"
+tracks/1/imported = false
+tracks/1/enabled = true
+tracks/1/path = NodePath(":arch")
+tracks/1/interp = 1
+tracks/1/loop_wrap = true
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 0.008333334, 0.016666668, 0.025, 0.033333335, 0.041666668, 0.05, 0.058333334, 0.06666667, 0.075, 0.083333336, 0.09166667, 0.1, 0.108333334, 0.11666667, 0.125, 0.13333334, 0.14166667, 0.15, 0.15833333, 0.16666667, 0.175, 0.18333334, 0.19166666, 0.2, 0.20833333, 0.21666667, 0.225, 0.23333333, 0.24166666, 0.25, 0.25833333, 0.26666668, 0.275, 0.28, 0.28333333, 0.29166666, 0.3, 0.30833334, 0.31666666, 0.325, 0.33333334, 0.34166667, 0.35, 0.35833332, 0.36666667, 0.375, 0.38333333, 0.39166668, 0.4, 0.40833333, 0.41666666, 0.425, 0.43333334, 0.44166666, 0.45, 0.45833334, 0.46666667, 0.475, 0.48333332, 0.49166667, 0.5, 0.5083333, 0.51666665, 0.525, 0.53333336, 0.5416667, 0.55, 0.55833334, 0.56666666, 0.575, 0.5833333, 0.59166664, 0.6, 0.60833335, 0.6166667, 0.625, 0.6333333, 0.64166665, 0.65, 0.65833336, 0.6666667, 0.675, 0.68333334, 0.69166666, 0.7),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+}
+tracks/2/type = "value"
+tracks/2/imported = false
+tracks/2/enabled = true
+tracks/2/path = NodePath(":shift")
+tracks/2/interp = 1
+tracks/2/loop_wrap = true
+tracks/2/keys = {
+"times": PackedFloat32Array(0, 0.008333334, 0.016666668, 0.025, 0.033333335, 0.041666668, 0.05, 0.058333334, 0.06666667, 0.075, 0.083333336, 0.09166667, 0.1, 0.108333334, 0.11666667, 0.125, 0.13333334, 0.14166667, 0.15, 0.15833333, 0.16666667, 0.175, 0.18333334, 0.19166666, 0.2, 0.20833333, 0.21666667, 0.225, 0.23333333, 0.24166666, 0.25, 0.25833333, 0.26666668, 0.275, 0.28, 0.28333333, 0.29166666, 0.3, 0.30833334, 0.31666666, 0.325, 0.33333334, 0.34166667, 0.35, 0.35833332, 0.36666667, 0.375, 0.38333333, 0.39166668, 0.4, 0.40833333, 0.41666666, 0.425, 0.43333334, 0.44166666, 0.45, 0.45833334, 0.46666667, 0.475, 0.48333332, 0.49166667, 0.5, 0.5083333, 0.51666665, 0.525, 0.53333336, 0.5416667, 0.55, 0.55833334, 0.56666666, 0.575, 0.5833333, 0.59166664, 0.6, 0.60833335, 0.6166667, 0.625, 0.6333333, 0.64166665, 0.65, 0.65833336, 0.6666667, 0.675, 0.68333334, 0.69166666, 0.7),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+}
+metadata/contact = 0.28
+metadata/recovery = 0.42
+
+[sub_resource type="Animation" id="Animation_g34jc"]
 length = 1.05
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -1981,7 +2022,7 @@ tracks/11/keys = {
 metadata/contact = 0.05
 metadata/recovery = 1.0
 
-[sub_resource type="Animation" id="Animation_g34jc"]
+[sub_resource type="Animation" id="Animation_vvyua"]
 length = 1.05
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -2130,7 +2171,7 @@ tracks/11/keys = {
 metadata/contact = 0.05
 metadata/recovery = 1.0
 
-[sub_resource type="Animation" id="Animation_vvyua"]
+[sub_resource type="Animation" id="Animation_664p0"]
 length = 1.05
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -2279,7 +2320,7 @@ tracks/11/keys = {
 metadata/contact = 0.05
 metadata/recovery = 1.0
 
-[sub_resource type="Animation" id="Animation_664p0"]
+[sub_resource type="Animation" id="Animation_8jp3s"]
 length = 1.05
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -2404,7 +2445,7 @@ tracks/9/keys = {
 metadata/contact = 0.05
 metadata/recovery = 1.0
 
-[sub_resource type="Animation" id="Animation_8jp3s"]
+[sub_resource type="Animation" id="Animation_3gikl"]
 length = 1.05
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -2553,7 +2594,7 @@ tracks/11/keys = {
 metadata/contact = 0.05
 metadata/recovery = 1.0
 
-[sub_resource type="Animation" id="Animation_3gikl"]
+[sub_resource type="Animation" id="Animation_2ucc5"]
 length = 1.52
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -2654,7 +2695,7 @@ tracks/7/keys = {
 metadata/contact = 0.7
 metadata/recovery = 0.82
 
-[sub_resource type="Animation" id="Animation_2ucc5"]
+[sub_resource type="Animation" id="Animation_8xdye"]
 length = 0.8500000000000001
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -2767,7 +2808,7 @@ tracks/8/keys = {
 metadata/contact = 0.05
 metadata/recovery = 0.8
 
-[sub_resource type="Animation" id="Animation_8xdye"]
+[sub_resource type="Animation" id="Animation_p5540"]
 length = 1.5
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -2880,7 +2921,7 @@ tracks/8/keys = {
 metadata/contact = 0.9
 metadata/recovery = 0.6
 
-[sub_resource type="Animation" id="Animation_p5540"]
+[sub_resource type="Animation" id="Animation_3j3l3"]
 length = 0.6000000000000001
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -2945,7 +2986,7 @@ tracks/4/keys = {
 metadata/contact = 0.05
 metadata/recovery = 0.55
 
-[sub_resource type="Animation" id="Animation_3j3l3"]
+[sub_resource type="Animation" id="Animation_1xnnr"]
 length = 1.3599999999999999
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -3082,7 +3123,7 @@ tracks/10/keys = {
 metadata/contact = 0.6
 metadata/recovery = 0.76
 
-[sub_resource type="Animation" id="Animation_1xnnr"]
+[sub_resource type="Animation" id="Animation_7xmvc"]
 length = 0.7
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -3123,7 +3164,7 @@ tracks/2/keys = {
 metadata/contact = 0.28
 metadata/recovery = 0.42
 
-[sub_resource type="Animation" id="Animation_7xmvc"]
+[sub_resource type="Animation" id="Animation_ri35q"]
 length = 0.9600000000000001
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -3188,7 +3229,7 @@ tracks/4/keys = {
 metadata/contact = 0.4
 metadata/recovery = 0.56
 
-[sub_resource type="Animation" id="Animation_ri35q"]
+[sub_resource type="Animation" id="Animation_3n1cu"]
 length = 1.9
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -3313,7 +3354,7 @@ tracks/9/keys = {
 metadata/contact = 1.2
 metadata/recovery = 0.7
 
-[sub_resource type="Animation" id="Animation_3n1cu"]
+[sub_resource type="Animation" id="Animation_i7ihd"]
 length = 1.32
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -3426,7 +3467,7 @@ tracks/8/keys = {
 metadata/contact = 0.8
 metadata/recovery = 0.52
 
-[sub_resource type="Animation" id="Animation_i7ihd"]
+[sub_resource type="Animation" id="Animation_vtwl5"]
 length = 1.12
 tracks/0/type = "value"
 tracks/0/imported = false
@@ -3581,19 +3622,20 @@ _data = {
 &"landing": SubResource("Animation_kwe2e"),
 &"morph": SubResource("Animation_48qmx"),
 &"pounce": SubResource("Animation_u2yl3"),
-&"ram": SubResource("Animation_fgmyv"),
-&"ram_l": SubResource("Animation_g34jc"),
-&"rend": SubResource("Animation_vvyua"),
-&"rend_both": SubResource("Animation_664p0"),
-&"rend_l": SubResource("Animation_8jp3s"),
-&"ritual": SubResource("Animation_3gikl"),
-&"roar": SubResource("Animation_2ucc5"),
-&"scream": SubResource("Animation_8xdye"),
-&"shake": SubResource("Animation_p5540"),
-&"smash": SubResource("Animation_3j3l3"),
-&"snap": SubResource("Animation_1xnnr"),
-&"snatch": SubResource("Animation_7xmvc"),
-&"summon": SubResource("Animation_ri35q"),
-&"throw": SubResource("Animation_3n1cu"),
-&"throw_boulder": SubResource("Animation_i7ihd")
+&"rake": SubResource("Animation_fgmyv"),
+&"ram": SubResource("Animation_g34jc"),
+&"ram_l": SubResource("Animation_vvyua"),
+&"rend": SubResource("Animation_664p0"),
+&"rend_both": SubResource("Animation_8jp3s"),
+&"rend_l": SubResource("Animation_3gikl"),
+&"ritual": SubResource("Animation_2ucc5"),
+&"roar": SubResource("Animation_8xdye"),
+&"scream": SubResource("Animation_p5540"),
+&"shake": SubResource("Animation_3j3l3"),
+&"smash": SubResource("Animation_1xnnr"),
+&"snap": SubResource("Animation_7xmvc"),
+&"snatch": SubResource("Animation_ri35q"),
+&"summon": SubResource("Animation_3n1cu"),
+&"throw": SubResource("Animation_i7ihd"),
+&"throw_boulder": SubResource("Animation_vtwl5")
 }

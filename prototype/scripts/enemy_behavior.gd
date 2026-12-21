@@ -131,8 +131,8 @@ func on_wake() -> void:
 func tick_asleep(_delta: float) -> void:
 	pass
 
-## Tik wiszącego (uśpionego) wroga: zasadzka Skoczka.
-func tick_hanging() -> void:
+## Tik wiszącego (uśpionego) wroga: poruszenie i zasadzka Skoczka.
+func tick_hanging(_delta: float) -> void:
 	pass
 
 ## Po zwykłym ruchu (`move_and_slide`) w klatce aktywnego wroga: lądowanie Skoczka.
@@ -239,6 +239,10 @@ func net_bits() -> int:
 func apply_net_bits(_bits: int) -> void:
 	pass
 
+## Klient: te same bity w chwili, którą pokazuje obraz (ok. 0,1 s po `apply_net_bits`) — dla stanów związanych z miejscem, np. przysiad przed skokiem.
+func apply_pose_bits(_bits: int) -> void:
+	pass
+
 ## Wróg dostał obrażenia (`dmg` po pancerzu i polu, przed sprawdzeniem śmierci), z pełnym `info` trafienia: uwolnienie z chwytu Mimika.
 func took_hit(_info: Dictionary, _dmg: float) -> void:
 	pass
@@ -292,6 +296,48 @@ func immune(_info: Dictionary) -> bool:
 ## Czy obudzenie tego wroga budzi sąsiada `other` (i odwrotnie — rdzeń pyta obie strony); domyślnie cała okolica budzi się razem. Ćma budzi tylko ćmy.
 func sibling_wake_ok(_other) -> bool:
 	return true
+
+## Serwer: s, po których ten śpiący wstaje, gdy sąsiad `dist` px od niego właśnie się obudził; 0 — w tej samej klatce. Trzosek: fala po watasze.
+func sibling_wake_delay(_dist: float) -> float:
+	return 0.0
+
+## Serwer: s, po których wstaje śpiący, który sam usłyszał hałas z `_src`; 0 — od razu. Trzosek: najbliższy źródłu pierwszy, reszta za nim.
+func noise_wake_delay(_src: Vector2) -> float:
+	return 0.0
+
+## Serwer: ucieczka w panice (`_panic` > 0); true = zachowanie ustawiło `velocity` (Trzosek: trasa do kryjówki), false = rdzeń biegnie wprost od źródła.
+func flee(_delta: float, _speed: float) -> bool:
+	return false
+
+## Serwer: kierunek patrzenia z ruchu (−1 / 1; 0 — zostaje dotychczasowy); `dx` — przesunięcie w ostatnim kroku.
+func heading(dx: float) -> float:
+	return signf(dx) if absf(dx) > 0.05 else 0.0
+
+## Serwer: biegnąc `way` px/s po podłodze, wróg ma tuż przed sobą stopień o jeden kafel i właśnie się przed nim wybija.
+func step_ahead(_way: float) -> bool:
+	return false
+
+## Serwer: wróg biegnie do miejsca wybicia (krawędź JUMP `_path[i]`) i ma do niego `left` px. true = skacze już stąd, nie ze środka węzła (o ile
+## pozwoli `take_off`).
+func gathers(_i: int, _left: float) -> bool:
+	return false
+
+## Serwer: wróg stoi w miejscu wybicia. false — jeszcze nie skacze: zachowanie samo ustawiło `velocity.x` (Trzosek przysiada przed skokiem).
+func take_off() -> bool:
+	return true
+
+## Serwer: prędkość w poziomie (px/s) w locie do węzła grafu oddalonego o `way`.
+func air_speed(way: Vector2, speed: float) -> float:
+	return signf(way.x) * speed if absf(way.x) > 3.0 else 0.0
+
+## Sąsiedzi go mijają, zamiast ustawiać się za nim (Trzosek, którego trzyma seria).
+func yields_way() -> bool:
+	return false
+
+## Rozsuwanie sąsiadów w pogoni (`enemy.gd: _separation`): x — odstęp (px), poniżej którego się rozpychają, y — najwyżej tyle razy szybciej niż
+## zwykle biegnie ten, którego rozpychanie popycha do przodu.
+func spacing() -> Vector2:
+	return Vector2(9.0, 1.5)
 
 ## Czy snop latarki na śpiącym go budzi (serwer, co ok. 0,12 s, także z `lit` = false). Mimik w przebraniu wytrzymuje dłuższe światło.
 func light_wakes(lit: bool) -> bool:
