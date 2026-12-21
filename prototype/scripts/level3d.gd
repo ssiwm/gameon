@@ -1724,8 +1724,10 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 	var plb := BoxMesh.new()
 	plb.size = Vector3(T, 0.22, 1.3)
 	# krata z modelu: poziome ciągi kafli dzielone na równe odcinki (ok. 3 kafle), co drugi obrócony o 180° dla odmiany; góra pokładu
-	# na wysokości góry dawnej płyty (kolizja bez zmian). Bez modelu — płyty z teksturą. Deski `-` z belek (`_build_plank_deck`).
+	# na wysokości góry dawnej płyty (kolizja bez zmian). Bez modelu — płyty z teksturą. Deski `-` z belek (`plank_deck_parts`).
 	var decks: Array = []
+	var planks: Array = []                                      # wszystkie pokłady z desek w jednym węźle: wersja „po zawale” ma limit węzłów
+	var plank_runs: Array = []                                  # [Vector3i(c0, c1, r)] — meta węzła dla testów
 	var rails: Array = []                                       # balustrady antresol w budynkach 3D
 	for r in nrows:
 		var c := 0
@@ -1741,7 +1743,10 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				c = c1                                              # pomost z natury: wierzch daje skarpa, kłoda, płyta albo konar (`step3d.gd`)
 				continue
 			if ch == "-":
-				_build_plank_deck(parent, r, c, c1)
+				var pd := plank_deck_parts(r, c, c1)
+				planks.append_array(pd["planks"])
+				planks.append_array(pd["joists"])
+				plank_runs.append(Vector3i(c, c1, r))
 				c = c1
 				continue
 			var per := 3.0
@@ -1777,6 +1782,9 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 		var rmi := _multimesh(parent, rb, rails, rail_material())
 		rmi.name = "MezzanineRails"
 		rmi.layers = RAIL_LAYER
+	var pm := build_timber(parent, "PlankDecks", planks)
+	if pm != null:
+		pm.set_meta("runs", plank_runs)
 	_build_deck_supports(parent, rows, make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"))
 	return marks
 
@@ -1816,10 +1824,6 @@ static func plank_deck_parts(r: int, c0: int, c1: int) -> Dictionary:
 		joists.append(_span_box(Vector3(x0 + 0.02, under, z - JOIST_W * 0.5), Vector3(x0 + w - 0.02, top - PLANK_T, z + JOIST_W * 0.5)))
 	return {"planks": planks, "joists": joists}
 
-static func _build_plank_deck(parent: Node3D, r: int, c0: int, c1: int) -> void:
-	var p := plank_deck_parts(r, c0, c1)
-	build_timber(parent, "PlankDeck_%d_%d" % [c0, r], (p["planks"] as Array) + (p["joists"] as Array))
-
 const DECK_LEG_EVERY := 4                  ## kafli: najwyżej tyle między nogami pomostu
 const DECK_LEG_REACH := 9                  ## kafli: najdalej tyle w dół do gruntu / pomostu (noga) albo w górę do stropu (wieszak)
 const DECK_LEG_W := {"-": 0.16, "=": 0.12} ## m: przekrój nogi (drewno pod deskami, stal pod kratą)
@@ -1833,22 +1837,34 @@ const BRACKET_FACE_Z := -2.08              ## m: przód słupka i blachy konsoli
 const BRACKET_DROP := 0.95                 ## m: zastrzał konsoli schodzi tyle pod belkę
 const BRACKET_W := {"-": 0.14, "=": 0.08}  ## m: przekrój belki konsoli (drewno pod deskami, stal pod kratą)
 const BRACKET_STRUT := {"-": 0.10, "=": 0.06}
+const BRACKET_ROCK_Z := -2.75              ## m: to samo przy skale z modeli (`skin_cells`), której lico faluje między −2,3 a −3,3 m: belka, słupek
+const BRACKET_ROCK_DROP := 1.35            ## i blacha sięgają do SKIN_RIB_BACK, a dłuższy zastrzał schodzi niżej
 
-## Czy koniec pomostu trzyma sąsiad `ch`: bryła, słup albo wypełnienie ściany.
-static func _deck_end_held(ch: String) -> bool:
-	return is_solid_ch(ch) or ch == "w" or is_wall_fill(ch)
+## Czy kafel (c, r) obok pomostu trzyma jego koniec: bryła, słup albo wypełnienie ściany. Nie ściana szczytowa budynku 3D: mur ma 0,4 m przy
+## zewnętrznej krawędzi kafla, więc pomost kończy się 0,9 m przed nim (hala Żyły). Strop budynku trzyma jak bryła.
+static func _deck_end_held(rows: Array, c: int, r: int) -> bool:
+	var ch := _ch(rows, c, r)
+	return ch == "w" or ((is_solid_ch(ch) or is_wall_fill(ch)) and not _gable_cell(c, r))
+
+static func _gable_cell(c: int, r: int) -> bool:
+	if not bld_cells.has(Vector2i(c, r)):
+		return false
+	for b: Dictionary in buildings:
+		if (c == int(b["c0"]) or c == int(b["c1"])) and r > int(b["r0"]) and r < int(b["r1"]):
+			return true
+	return false
 
 ## Pomost jednym końcem w bryle, drugim w powietrzu, bez ściany tła i słupów (1.3: podesty przy skrzyniach i skarpie): −1 — trzyma lewy koniec,
 ## 1 — prawy, 0 — nie ten przypadek. Do 1.7.943 sześć takich pomostów po 3–7 kafli wisiało za sam koniec.
 static func deck_arm(rows: Array, r: int, c0: int, c1: int) -> int:
 	if c1 - c0 + 1 < DECK_ARM:
 		return 0
-	var l := is_solid_ch(_ch(rows, c0 - 1, r))
-	var rt := is_solid_ch(_ch(rows, c1 + 1, r))
+	var l := is_solid_ch(_ch(rows, c0 - 1, r)) and _deck_end_held(rows, c0 - 1, r)
+	var rt := is_solid_ch(_ch(rows, c1 + 1, r)) and _deck_end_held(rows, c1 + 1, r)
 	if l == rt:
 		return 0
-	var far := _ch(rows, c1 + 1, r) if l else _ch(rows, c0 - 1, r)
-	if far == "b" or _deck_end_held(far):
+	var far := c1 + 1 if l else c0 - 1
+	if _ch(rows, far, r) == "b" or _deck_end_held(rows, far, r):
 		return 0
 	for k in range(c0 - 1, c1 + 2):
 		for q in [r - 1, r + 1]:
@@ -1868,9 +1884,9 @@ static func deck_gaps(rows: Array, r: int, c0: int, c1: int) -> Array:
 	if posts.is_empty():
 		return []
 	var out: Array = []
-	if int(posts[0]) - c0 >= DECK_ARM and not _deck_end_held(_ch(rows, c0 - 1, r)) and not _bracket_wall(rows, c0, r):
+	if int(posts[0]) - c0 >= DECK_ARM and not _deck_end_held(rows, c0 - 1, r) and not _bracket_wall(rows, c0, r):
 		out.append([c0, int(posts[0]), c0, false])
-	if c1 - int(posts[-1]) >= DECK_ARM and not _deck_end_held(_ch(rows, c1 + 1, r)) and not _bracket_wall(rows, c1, r):
+	if c1 - int(posts[-1]) >= DECK_ARM and not _deck_end_held(rows, c1 + 1, r) and not _bracket_wall(rows, c1, r):
 		out.append([int(posts[-1]), c1, c1, false])
 	for i in range(1, posts.size()):
 		var a: int = posts[i - 1]
@@ -1881,8 +1897,8 @@ static func deck_gaps(rows: Array, r: int, c0: int, c1: int) -> Array:
 
 ## Pomost bez żadnej podpory: oba końce w powietrzu, bez ściany (`b`, bryła) obok, nad ani pod nim i bez słupa `w` przy nim.
 static func deck_is_free(rows: Array, ch: String, r: int, c0: int, c1: int) -> bool:
-	for e in [_ch(rows, c0 - 1, r), _ch(rows, c1 + 1, r)]:
-		if is_solid_ch(e) or e == "b" or e == "w" or is_wall_fill(e):
+	for e: int in [c0 - 1, c1 + 1]:
+		if _ch(rows, e, r) == "b" or _deck_end_held(rows, e, r):
 			return false                                    # obok ściana, tło, słup albo okno / przegroda w ścianie — pomost się o nie opiera
 	for k in range(c0 - 1, c1 + 2):
 		if _ch(rows, k, r - 1) == "w" or _ch(rows, k, r + 1) == "w":
@@ -1954,6 +1970,8 @@ static func deck_supports(rows: Array) -> Array:
 					var x := (float(k) + 0.5) * T
 					if not up:
 						x = float(c) * T + 0.3 if k == c else float(c1 + 1) * T - 0.3
+					elif bld_cells.has(Vector2i(k, to)):
+						x = float(k) * T                                    # dach budynku 3D: pręt pod płatwią, a te leżą na granicach kafli
 					out.append({"r": r, "c0": g[0], "c1": g[1], "ch": ch, "legs": [{"c": k, "x": x, "kind": "hang" if up else "stilt", "to": to}]})
 			c = c1 + 1
 	return out
@@ -1969,7 +1987,7 @@ static func _build_deck_supports(parent: Node3D, rows: Array, steel: Material) -
 ## Konsole pomostów przy ścianie tła (szyby, sztolnie, hale): [{"r", "c", "x" (m), "ch"}]. Do 1.7.943 wszystkie te pomosty wisiały 1,5 m przed
 ## ścianą, bo `deck_is_free` uznawał ścianę za podporę. Podporą końca jest bryła albo słup; koniec bez niej dostaje konsolę 0,3 m od krawędzi,
 ## a dalej co najwyżej DECK_LEG_EVERY kafli. Za konsolą musi stać ściana w wierszu pomostu i niżej (nie wnęka ani okno), inaczej przesuwa się
-## o kafel ku środkowi. Bez krat, które w budynku 3D sięgają samej ściany (`build_level`).
+## ku środkowi pomostu. Bez krat, które w budynku 3D sięgają samej ściany (`build_level`).
 static func deck_brackets(rows: Array) -> Array:
 	var out: Array = []
 	var cols: int = (rows[0] as String).length() if not rows.is_empty() else 0
@@ -1988,12 +2006,12 @@ static func deck_brackets(rows: Array) -> Array:
 			if step_cells.has(k0) or tower_skip.has_point(k0) or (ch == "=" and (bld_back.has(k0) or _in_shell_band(c0, r))):
 				continue
 			var held: Array = []                                # kolumny podpór: końce w bryle i słupy
-			if _deck_end_held(_ch(rows, c0 - 1, r)):
+			if _deck_end_held(rows, c0 - 1, r):
 				held.append(c0)
 			for k in range(c0, c1 + 1):
 				if _ch(rows, k, r - 1) == "w" or _ch(rows, k, r + 1) == "w":
 					held.append(k)
-			if _deck_end_held(_ch(rows, c1 + 1, r)):
+			if _deck_end_held(rows, c1 + 1, r):
 				held.append(c1)
 			var want: Array = []
 			if held.is_empty() or int(held[0]) != c0:
@@ -2011,8 +2029,8 @@ static func deck_brackets(rows: Array) -> Array:
 			for k: int in want:
 				var dir := signi(c0 + c1 - 2 * k)
 				var kk := k
-				if not _bracket_wall(rows, kk, r) and dir != 0:
-					kk += dir
+				while dir != 0 and not _bracket_wall(rows, kk, r) and signi(c0 + c1 - 2 * kk) == dir:
+					kk += dir                                       # wnęka bywa szersza niż kafel (1.2 kol. 211–213)
 				if used.has(kk) or not _bracket_wall(rows, kk, r):
 					continue
 				used[kk] = true
@@ -2037,18 +2055,21 @@ static func deck_bracket_parts(rows: Array) -> Dictionary:
 		var w: float = BRACKET_W[ch]
 		var dh := deck_half(ch)
 		var under: float = -float(int(b["r"])) * T - float(DECK_H[ch]) * T + 0.01
-		var beam := _span_box(Vector3(x - w * 0.5, under - w, BRACKET_WALL_Z), Vector3(x + w * 0.5, under + 0.005, dh - 0.12))
+		var rock := skin_cells.has(Vector2i(int(b["c"]), int(b["r"]))) or skin_cells.has(Vector2i(int(b["c"]), int(b["r"]) + 1))
+		var zw := SKIN_RIB_BACK if rock else BRACKET_WALL_Z
+		var zf := BRACKET_ROCK_Z if rock else BRACKET_FACE_Z
+		var beam := _span_box(Vector3(x - w * 0.5, under - w, zw), Vector3(x + w * 0.5, under + 0.005, dh - 0.12))
 		var y1 := under - w * 0.5
-		var y0 := y1 - BRACKET_DROP
-		var strut := _strut(Vector3(x, y0, BRACKET_FACE_Z - 0.06), Vector3(x, y1, minf(-dh + 0.1, -0.52)), BRACKET_STRUT[ch])
+		var y0 := y1 - (BRACKET_ROCK_DROP if rock else BRACKET_DROP)
+		var strut := _strut(Vector3(x, y0, zf - 0.06), Vector3(x, y1, minf(-dh + 0.1, -0.52)), BRACKET_STRUT[ch])
 		var list: Array = parts[ch]
 		list.append(beam)
 		list.append(strut)
 		if ch == "-":
-			list.append(_span_box(Vector3(x - w * 0.5, y0 - 0.18, BRACKET_WALL_Z), Vector3(x + w * 0.5, under - w, BRACKET_FACE_Z)))
+			list.append(_span_box(Vector3(x - w * 0.5, y0 - 0.18, zw), Vector3(x + w * 0.5, under - w, zf)))
 		else:
 			for y: float in [y1, y0]:
-				list.append(_span_box(Vector3(x - 0.11, y - 0.13, BRACKET_WALL_Z), Vector3(x + 0.11, y + 0.13, BRACKET_FACE_Z - 0.02)))
+				list.append(_span_box(Vector3(x - 0.11, y - 0.13, zw), Vector3(x + 0.11, y + 0.13, zf - 0.02)))
 		(parts["list"] as Array).append([beam, strut, b])
 	return parts
 

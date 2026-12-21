@@ -253,6 +253,8 @@ var _water_mats: Array = []              ## materiały tafli wody (`LiquidTop_~_
 var _wakes := PackedVector4Array()       ## pierścień Level3D.WAKES kręgów: x, z (m), czas `_life` powstania, siła
 var _wake_i := 0
 var _wake_last := {}                     ## id brodzącego → [x ostatniego kręgu (m), czas]
+var _wake_air := {}                      ## id poza wodą → [y stóp (px), czas ostatniej zmiany y, szybkość opadania (px/s)]
+var _waders := 0                         ## brodzący w poprzedniej klatce: tłum robi kręgi rzadziej, żeby każdy zdążył zgasnąć
 var _wade := {}                          ## mapa brodzenia (`Level3D.wade_map`): o ile opuścić model stojący w cieczy
 var _geo_t := 0.0
 var _cam_a: Camera3D
@@ -1793,6 +1795,7 @@ func _apply_geo_state(st: Dictionary) -> void:
 	_wakes.resize(Level3D.WAKES)
 	_wake_i = 0
 	_wake_last.clear()
+	_wake_air.clear()
 	_rows = st.get("rows", [])
 	_wade = Level3D.wade_map(_rows)
 
@@ -2616,7 +2619,7 @@ func _sync_mud_prints() -> void:
 			var b := n as Node2D
 			if b == null or not is_instance_valid(b) or not b.is_visible_in_tree() or b.get("dead") == true:
 				continue
-			if str(b.get("kind")) in ["cma", "nest", "vein", "leech"]:
+			if not _leaves_tracks(b) or b.is_in_group("props"):
 				continue
 			var id := b.get_instance_id()
 			if _liquid_kind(b.global_position) != 0:
@@ -2647,30 +2650,42 @@ const WAKE_STEP := 0.32                  ## m drogi między kręgami brodzącego
 const WAKE_GAP := 0.14                   ## s: częściej jedna postać kręgów nie robi (sprint)
 const WAKE_IDLE := 1.5                   ## s między słabymi kręgami wokół stojącego
 const WAKE_FULL := 90.0                  ## px/s: od tej prędkości krąg ma pełną siłę
-const WAKE_DROP := 160.0                 ## px/s: szybsze opadanie w chwili wejścia do wody — mocny krąg
+const WAKE_DROP := 160.0                 ## px/s: szybsze opadanie tuż przed wejściem do wody — mocny krąg
+const WAKE_NEAR := 20.0                  ## m od kamery: dalej kręgów nie widać
 
-## Kręgi na wodzie od nóg graczy i wrogów (kosmetyka lokalna jak `_sync_mud_prints`; wzór w `Level3D.WATER_LOOK`). Pijawka ich nie robi:
-## zdradzałyby, gdzie płynie pod taflą.
+## Czy postać zostawia odciski w błocie i kręgi na wodzie: Ćma lata, gniazdo stoi, Pijawka płynie pod taflą (kręgi zdradzałyby gdzie), a Żyła
+## ma własne rozbryzgi (VEIN_PLAN.md).
+## Rodzaj z kontraktu widoku jak w `_enemy_kind`: `nest.gd` i `boss.gd` nie mają pola `kind`.
+static func _leaves_tracks(b: Node) -> bool:
+	var k = b.call("view_info").get("kind") if b.has_method("view_info") else b.get("kind")
+	return not str(k) in ["cma", "nest", "vein", "leech"]
+
+## Kręgi na wodzie od nóg graczy i wrogów (kosmetyka lokalna jak `_sync_mud_prints`; wzór w `Level3D.WATER_LOOK`). Szybkość liczy się z obrazu,
+## nie z `velocity`: wrogowie u klienta i Stalker mają ją zawsze zerową, a skaczący gracz traci ją przed wejściem w kafel wody.
 func _sync_wakes() -> void:
 	if _water_mats.is_empty():
 		return
 	var added := false
+	var cam_x := _cam_a.global_position.x
+	var gap := maxf(WAKE_GAP, float(_waders) * Level3D.WAKE_LIFE / float(Level3D.WAKES))
+	_waders = 0
 	for grp in ["players", "enemies"]:
 		for n in get_tree().get_nodes_in_group(grp):
 			var b := n as Node2D
 			if b == null or not is_instance_valid(b) or not b.is_visible_in_tree():
 				continue
-			if str(b.get("kind")) in ["cma", "nest", "vein", "leech"]:
+			var feet := _vis_pos(b)
+			var x := Level3D.px_to_m(feet).x
+			if absf(x - cam_x) > WAKE_NEAR or not _leaves_tracks(b):
 				continue
 			var id := b.get_instance_id()
-			var feet := _vis_pos(b)
 			if _liquid_kind(feet) != 2:
 				_wake_last.erase(id)
+				_wake_air[id] = air_step(_wake_air.get(id, []), feet.y, _life)
 				continue
-			var v = b.get("velocity")
-			var vel: Vector2 = v if v is Vector2 else Vector2.ZERO
-			var x := Level3D.px_to_m(feet).x
-			var k := wake_strength(_wake_last.get(id, []), x, vel, _life, b.get("dead") == true)
+			_waders += 1
+			var air: Array = _wake_air.get(id, [])
+			var k := wake_strength(_wake_last.get(id, []), x, float(air[2]) if not air.is_empty() else 0.0, _life, b.get("dead") == true or b.is_in_group("props"), gap)
 			if k <= 0.0:
 				continue
 			_wakes[_wake_i] = Vector4(x, 0.0 if grp == "players" else 0.3, maxf(_life, 0.01), k)
@@ -2683,14 +2698,26 @@ func _sync_wakes() -> void:
 			sm.set_shader_parameter("wakes", _wakes)
 		sm.set_shader_parameter("wake_now", _life)
 
-## Siła nowego kręgu brodzącego w x (m) z prędkością `vel` (px/s) albo 0; `last` — [x, czas] jego ostatniego kręgu, puste przy wejściu do wody.
-static func wake_strength(last: Array, x: float, vel: Vector2, now: float, dead: bool) -> float:
+## Szybkość opadania nad wodą z położenia stóp `y` (px): [y, czas zmiany, px/s]. Fizyka rusza postać rzadziej niż obraz, więc klatki bez ruchu
+## nie zerują jej od razu.
+static func air_step(air: Array, y: float, now: float) -> Array:
+	if air.is_empty():
+		return [y, now, 0.0]
+	var dt := now - float(air[1])
+	if y != float(air[0]) and dt > 0.0:
+		return [y, now, (y - float(air[0])) / dt]
+	return [y, now, 0.0] if dt > 0.1 else air
+
+## Siła nowego kręgu brodzącego w x (m) albo 0; `last` — [x, czas] jego ostatniego kręgu, puste przy wejściu do wody; `fall` — szybkość opadania
+## tuż przed wejściem (px/s); `limp` — zwłoki i rekwizyty: bez kręgów w bezruchu; `gap` — najkrótszy odstęp (s).
+static func wake_strength(last: Array, x: float, fall: float, now: float, limp: bool, gap := WAKE_GAP) -> float:
 	if last.is_empty():
-		return 1.0 if vel.y > WAKE_DROP else 0.6               # skok do wody albo wejście z brzegu
+		return 1.0 if fall > WAKE_DROP else 0.6                # skok do wody albo wejście z brzegu
 	var since := now - float(last[1])
-	if absf(x - float(last[0])) >= WAKE_STEP:
-		return clampf(absf(vel.x) / WAKE_FULL, 0.35, 1.0) if since >= WAKE_GAP else 0.0
-	return 0.22 if since >= WAKE_IDLE and not dead else 0.0
+	var way := absf(x - float(last[0]))
+	if way >= WAKE_STEP:
+		return clampf(way / since / PX / WAKE_FULL, 0.35, 1.0) if since >= gap else 0.0
+	return 0.22 if since >= WAKE_IDLE and not limp else 0.0
 
 ## Strona porwanego, którego ciągnie ten Żerca (−1/1), albo 0. Obraz ofiary leży za Żercą stopami do niego (player.gd `drag_face`),
 ## więc Żerca patrzy w przeciwną stronę niż ona. Każdy peer liczy to sam z `taken` — `prey` zna tylko serwer.
