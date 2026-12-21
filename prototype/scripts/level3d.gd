@@ -124,7 +124,7 @@ static func make_mat(col: Color, rough := 0.95, noise_freq := 0.06, bump := 0.6)
 
 const PBR_DIR := "res://art/world3d/"
 ## Powtórzeń tekstury cegły na metr. Na teksturze są 64 rzędy (`world_pbr_import.py` `brickwork`), więc 0,21 daje rząd 7,4 cm jak w prawdziwym
-## murze, a ten sam fragment wraca dopiero co 4,8 m (do 1.7.919: 32 rzędy, powtórka co 1,2 m w pionie). Do 1.7.907 rząd miał 4,5 cm, czyli mur
+## murze, a ten sam fragment wraca dopiero co 4,8 m (do 1.7.932: 32 rzędy, powtórka co 1,2 m w pionie). Do 1.7.907 rząd miał 4,5 cm, czyli mur
 ## z cegieł wielkości klocków (przegląd świata 2026-12-19). Jedna liczba dla ścian, budynków, wnęk i gruzu.
 const BRICK_PER_M := 0.21
 ## Krycie warstwy brudu wg rodzaju: organiczny (grunt, błoto, drewno) dawał na przekroju gruntu wielkie ciemne plamy jak kamuflaż — widoczne
@@ -2902,7 +2902,7 @@ static func _rock_tile_mesh() -> ArrayMesh:
 
 ## Beton kafli `C` i płyt przekroju (`front3d.gd` FrontFloor): tekstura, ORM i brud („stone”) jak `make_pbr("concrete", 0.33, …)`, ale w shaderze
 ## skały z płatami (`PATCH_GLSL_UV`) — kafel 3 m układał w dolnej hali 1.2 tę samą ciemną plamę osiem razy w kadrze (przegląd podziemi
-## 2026-12-11, `GDD.md` §23.3 wyjątek R0). Do 1.7.919 powtórkę miała ukryć druga, trzy razy większa skala: rozmywała beton (54 px na metr, ekran
+## 2026-12-11, `GDD.md` §23.3 wyjątek R0). Do 1.7.932 powtórkę miała ukryć druga, trzy razy większa skala: rozmywała beton (54 px na metr, ekran
 ## 4K pokazuje 146), a plama i tak wracała co 3 m w piwnicy kryjówki i pompowni 1.2 (wyjątek R0 2026-12-20). AO bez wpływu na światło bezpośrednie jak w StandardMaterial3D; mokry
 ## przebieg z `make_pbr`. Dev `--noconcretemix`: zwykły StandardMaterial3D (A/B).
 static func concrete_material() -> Material:
@@ -3187,7 +3187,7 @@ static func strata_rock(c: int, r: int) -> bool:
 ## miały ceglany prostokąt w kształcie pustki, ze schodkowym brzegiem o skałę nad nim. Także całe pasy przekroju `tunnel` i `mine` (pod
 ## budynkiem wierzch kolumny leży głębiej — sam warunek głębokości zostawiał ceglane łaty). Cegła zostaje w pasach budynków (`station`,
 ## `bunker`: hale, kryjówka), w szybach z betonu i na powierzchni. Skałą jest też każda kieszeń w gruncie: najbliższe lite kafle w wierszu po obu
-## stronach leżą pod ziemią i co najmniej po jednej stronie jest to grunt `#` (`_flank`) — szyby, rampa 1.1, galeria i sztolnia 1.2. Do 1.7.917
+## stronach leżą pod ziemią i co najmniej po jednej stronie jest to grunt `#` (`_flank`) — szyby, rampa 1.1, galeria i sztolnia 1.2. Do 1.7.930
 ## grunt liczył się dopiero STRATA_DEPTH kafli pod wierzchem, więc u góry szybów i w całej galerii 1.2 stał w ziemi ceglany mur.
 ## Dev `--nobackrock` — cegła jak do 1.7.629.
 static func back_rock(c: int, r: int) -> bool:
@@ -5114,7 +5114,7 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	var reed_shader := Shader.new()
 	reed_shader.code = REED_SHADER
 
-	# ---------------- kałuże usunięte w 1.7.918: stały zawsze, także pod dachem i bez deszczu, i wyglądały jak cienie bez przedmiotu (w deszczu
+	# ---------------- kałuże usunięte w 1.7.931: stały zawsze, także pod dachem i bez deszczu, i wyglądały jak cienie bez przedmiotu (w deszczu
 	# kałuże pod gołym niebem rysuje WET_SHADER). Losowania zostają, żeby trzcina i patyki dalej rosły na swoich miejscach
 	var near: Dictionary = {}
 	for run in runs:
@@ -5144,7 +5144,7 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	var idx := PackedInt32Array()
 	# trzcina rośnie tylko pod gołym niebem: kępa w kolumnie z bryłą nad wodą (sztolnia, tunel, hala — jak `weather_roof` deszczu) idzie
 	# do siatki-odpadu; losowania zostają te same, więc kępy i patyki pod niebem stoją jak dawniej. Do 1.7.838 zielona trzcina rosła
-	# w zalanej sztolni 1.1 (przegląd podziemi 2026-12-11), a do 1.7.917 pas przy tylnym brzegu. Patyki zostają też pod ziemią (naniesione
+	# w zalanej sztolni 1.1 (przegląd podziemi 2026-12-11), a do 1.7.930 pas przy tylnym brzegu. Patyki zostają też pod ziemią (naniesione
 	# z wodą). Ten sam warunek ma osłona w trzcinie (level.gd `_build_reed_cells`).
 	var roof := {}
 	var dv := PackedVector3Array()

@@ -1,7 +1,7 @@
 extends RefCounted
 ## Tor drezyny w korycie przed peronem (1.2) z modeli: tłuczeń, podkłady, podkładki z hakami i szyny ze stykami w jednej siatce
 ## (`tools/rockskin/track_gen.py`; wyjątek R0 w `GDD.md` §23.3, punkt 4). Cztery moduły po 7,44 m idą po kolei, więc wzór wraca co 29,8 m,
-## poza kadrem. Do 1.7.920 były tu cztery listwy i deski na gładkim betonie.
+## poza kadrem. Do 1.7.933 były tu cztery listwy i deski na gładkim betonie.
 ## Tylko widok. Główka szyny leży na `view3d.gd` RAIL_H nad dnem koryta, w osiach RAIL_Z — stoją na nich koła drezyny (`test_world_finish.gd`).
 
 const Level3D := preload("res://scripts/level3d.gd")
