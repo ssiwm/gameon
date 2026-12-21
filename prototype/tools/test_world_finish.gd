@@ -10,12 +10,15 @@ extends SceneTree
 ## (4) ślady po kulach: pojedyncze trafienia w granicach pola i nie jedno na drugim, układ zależny tylko od miejsca, cztery różne układy,
 ##     tekstury trafień z mapą normalnych, dawny obrazek usunięty,
 ## (5) mgła: dno lasu przyjmuje mgłę jak drzewa na nim i kończy się pasem, który przechodzi w ciemne niebo bez kreski, a gęstość pod gołym niebem (`view3d.FOG_OPEN`) maleje tylko w deszczu i burzy.
+## (6) tor drezyny (`track3d.gd`): główki szyn na wysokości i w osiach, na których stoją koła, podsypka poza drogą obrzeży, moduły pasują do siebie
+##     i zakrywają całe koryto, nic nie wystaje przed przekrój, a beton pod tłuczniem kończy się wyżej niż przekrój podsypki.
 ## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Watchtower3D := preload("res://scripts/watchtower3d.gd")
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
+const Track3D := preload("res://scripts/track3d.gd")
 const CAMPAIGN := ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]
 ## Sprawdzone ręcznie na mapach: [mapa, kolumna, wiersz, kierunek przejścia]. Kampania w 1.1–1.3 idzie górą w głąb mapy i wraca dołem.
 const WAYS := [["z1_m1", 100, 20, 1.0], ["z1_m1", 100, 32, -1.0], ["z1_m2", 120, 22, 1.0], ["z1_m2", 120, 47, -1.0],
@@ -40,9 +43,75 @@ func _process(_dt: float) -> bool:
 	_check_arrows()
 	_check_shots()
 	_check_fog()
+	_check_track()
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
+
+## (6) Tor drezyny z modułów.
+func _check_track() -> void:
+	var v3: Dictionary = (load("res://scripts/view3d.gd") as Script).get_script_constant_map()
+	var top: float = v3["RAIL_H"]
+	var rails: Array = v3["RAIL_Z"]
+	var ends := []                                                 # moduł → [brzeg x = 0, brzeg x = MOD]: posortowane (y, z)
+	var tris := 0
+	for col: String in Track3D.COLS:
+		var mesh := Track3D.mesh("track_" + col)
+		_check(mesh != null, "tor: brak modułu %s" % col)
+		if mesh == null:
+			return
+		for suffix in ["_albedo.jpg", "_osn.png", "_orm.jpg"]:
+			_check(ResourceLoader.exists("res://art/world3d/rockskin/rs_track_%s%s" % [col, suffix]), "tor: brak tekstury %s%s" % [col, suffix])
+		var arr := mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		tris += (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+		var box := mesh.get_aabb()
+		_check(box.position.x > -0.001 and absf(box.end.x - Track3D.MOD) < 0.001, "tor %s: x %.3f…%.3f" % [col, box.position.x, box.end.x])
+		_check(box.position.z < Level3D.TRENCH_Z0 and box.end.z < Level3D.DEPTH_FRONT and box.end.z > Level3D.DEPTH_FRONT - 0.01, "tor %s: z %.3f…%.3f" % [col, box.position.z, box.end.z])
+		_check(box.position.y < -Level3D.TRENCH_BED - 0.005, "tor %s: pod podsypką (%.3f m) widać szparę nad betonem" % [col, box.position.y])
+		_check(box.end.y < Level3D.TRENCH_D - float(Level3D.TRENCH_D) * 0.5, "tor %s: opaska peronu sięga %.3f m, w skruszoną krawędź" % [col, box.end.y])
+		var heads := [0, 0]
+		var bad := 0
+		var flange := -INF
+		var edge := [[], []]
+		for p in v:
+			for k in 2:
+				if absf(p.z - float(rails[k])) < 0.018 and p.y > 0.03:
+					heads[k] += 1
+					if p.y > top + 0.003 or (absf(p.z - float(rails[k])) < 0.010 and p.y < top - 0.003):
+						bad += 1
+			if p.z > 0.345 and p.z < 0.955 and absf(p.z - 0.65) > 0.25:      # obrzeża kół idą po wewnętrznej stronie szyn
+				flange = maxf(flange, p.y)
+			for k in 2:
+				if absf(p.x - (0.0 if k == 0 else Track3D.MOD)) < 0.0005:
+					(edge[k] as Array).append(Vector2(snappedf(p.y, 0.001), snappedf(p.z, 0.001)))
+		_check(mini(heads[0], heads[1]) > 40 and bad == 0, "tor %s: główki szyn %s, %d punktów nie na %.3f m" % [col, heads, bad, top])
+		_check(flange < top - 0.03, "tor %s: podsypka %.3f m na drodze obrzeży kół" % [col, flange])
+		ends.append(edge)
+	for i in ends.size():
+		var a: Array = ends[i][1]
+		var b: Array = ends[(i + 1) % ends.size()][0]
+		var gap := 0.0
+		for p: Vector2 in a:
+			var near := INF
+			for q: Vector2 in b:
+				near = minf(near, p.distance_to(q))
+			gap = maxf(gap, near)
+		_check(a.size() > 40 and a.size() == b.size() and gap < 0.004, "tor: szew %s|%s: %d i %d punktów, odstęp do %.1f mm" % [Track3D.COLS[i], Track3D.COLS[(i + 1) % 4], a.size(), b.size(), gap * 1000.0])
+	var root := Node3D.new()
+	Track3D.build(root, {})
+	_check(root.get_child_count() == 0, "tor na mapie bez drezyny")
+	Track3D.build(root, {"row": 51, "c0": 14, "c1": 277})
+	var from := INF
+	var to := -INF
+	for n in root.get_children():
+		var mi := n as MeshInstance3D
+		from = minf(from, mi.position.x)
+		to = maxf(to, mi.position.x + Track3D.MOD)
+		_check(absf(mi.position.y + 51.0 * Level3D.T + Level3D.TRENCH_D) < 0.001, "tor: moduł na %.3f m" % mi.position.y)
+	_check(from <= 14.0 * Level3D.T and to >= 278.0 * Level3D.T and absf(to - from - Track3D.MOD * float(root.get_child_count())) < 0.01, "tor: moduły od %.1f do %.1f m" % [from, to])
+	print("tor: %d trójkątów w %d modułach, w 1.2 modułów %d" % [tris, ends.size(), root.get_child_count()])
+	root.free()
 
 ## (1) Rzędy cegły liczone z obrazka: najsilniejsza częstość jasności wierszy tekstury.
 func _check_brick() -> void:

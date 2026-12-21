@@ -23,7 +23,7 @@ const MOD := Rockskin3D.MOD
 enum Side { ROOF, LEFT, RIGHT, FLOOR }     ## strona otwartej komórki: strop, bryła z lewej, bryła z prawej, podłoga
 enum End { FREE, INNER, OUTER, THROUGH, BUTT }   ## koniec odcinka: postrzępiony na płaskim kaflu, narożnik wewnętrzny / zewnętrzny, wpuszczony w sąsiednią skałę, dosunięty do ściany
 
-const STRIPS := {"R": ["roof", "floor"], "C": ["croof", "cfloor"]}   ## materiał kafla → pas stropu i boków, pas podłogi
+const STRIPS := {"R": ["roof", "floor"], "C": ["croof", "cfloor"], "T": ["", "cfloor"]}   ## materiał kafla → pas stropu i boków, pas podłogi; "T" — beton peronu przy torze
 const CUT := {"roof": 0.82, "floor": 0.27, "croof": 0.82, "cfloor": 0.27}   ## m: tyle kafla znika pod pasem (głębiej niż najgłębszy wyłom)
 const CAP_OVER := 1.12                     ## tyle razy głębiej sięga `cap` modułu: zakład na kaflu, bo jego brzeg nie jest równy
 const CAP_STEP := 0.12                     ## m: bok trójkąta `cap` — między wierzchołkami jego brzeg idzie prosto, więc stopień zejścia zostaje za nim tyle w tyle
@@ -37,8 +37,11 @@ const THROUGH := 0.95                      ## m: o tyle pas wchodzi w skałę s�
 const SEAM_OVER := 0.01                    ## m: zakład w narożniku (trójkąty na linii cięcia różnią się o parę mm)
 const CHUNK := 16.0                        ## m: bok pola, z którego przycięte `cap` trafiają do jednej siatki
 const LOD_CROOF := 0.14                    ## jak `Rockskin3D.LOD`: drugi poziom uproszczenia betonowego stropu gubi brzegi wyłomów, więc gra nie może po niego sięgnąć
+const TRACK_DZ := Level3D.TRENCH_Z0 - Level3D.DEPTH_FRONT   ## m: pas peronu ("T") leży tyle głębiej — skruszona krawędź wypada na brzegu koryta
+const WALK := 0.5                          ## część głębokości, która zostaje w pasie, po którym idą postacie na peronie: bez tego stopa wisiała miejscami ponad 5 cm nad wyłomem
+const WALK_Z := Vector4(0.50, 0.66, 0.98, 1.06)   ## m (układ pasa): tam zaczyna się i kończy spłycenie WALK; sama krawędź (z 1,1) zostaje pełna
 ## Mnożnik albedo: ton sąsiednich płaskich kafli, zmierzony na zrzutach bez światła (skała przekroju 0,151; jej ton to `Rockskin3D.TONE` / 0,66).
-const TONE := {"roof": Vector3(1.40, 1.65, 1.96), "floor": Vector3(1.27, 1.50, 1.77), "croof": Vector3.ONE, "cfloor": Vector3.ONE}
+const TONE := {"roof": Vector3(1.40, 1.65, 1.96), "floor": Vector3(1.27, 1.50, 1.77), "croof": Vector3.ONE, "cfloor": Vector3.ONE, "track": Vector3.ONE}
 
 static var _parts := {}                    ## "roof_a" → {"skin": Mesh, "cap": Mesh i jego tablice "v", "n", "i"}
 static var _shaders := {}
@@ -60,9 +63,10 @@ static func solid_of(e: Vector3i) -> Vector2i:
 		Side.RIGHT: return Vector2i(e.x + 1, e.y)
 	return Vector2i(e.x, e.y + 1)
 
-## Materiał kafla, który może dostać pas: "R" skała przekroju, "C" beton, "" — zostaje płaski (grunt, ciecz, koryto torów, budynek 3D, nawis).
+## Materiał kafla, który może dostać pas: "R" skała przekroju, "C" beton, "T" beton peronu nad torem, "" — zostaje płaski (grunt, ciecz,
+## budynek 3D, nawis).
 static func _mat(rows: Array, k: Vector2i) -> String:
-	if Level3D.in_trench(k.x, k.y) or Level3D.bld_cells.has(k) or Level3D.in_rock_rect(k.x, k.y):
+	if Level3D.bld_cells.has(k) or Level3D.in_rock_rect(k.x, k.y):
 		return ""
 	var ch := Level3D._ch(rows, k.x, k.y)
 	var m := ""
@@ -70,8 +74,10 @@ static func _mat(rows: Array, k: Vector2i) -> String:
 		m = "R"
 	elif ch == "C" and not Level3D.is_roof_cell(rows, k.x, k.y):
 		m = "C"
+	if Level3D.in_trench(k.x, k.y):
+		m = "T" if m == "C" else ""
 	if m != "" and not _made.has(m):
-		_made[m] = ResourceLoader.exists(DIR + "rs_%s_a.glb" % STRIPS[m][0])
+		_made[m] = ResourceLoader.exists(DIR + "rs_%s_a.glb" % STRIPS[m][1])
 	return m if m != "" and _made[m] else ""
 
 ## Sąsiednia krawędź obrysu: `step` 1 — następna, −1 — poprzednia. Zwraca [krawędź, narożnik (0 prosto, 1 wewnętrzny, −1 zewnętrzny)].
@@ -113,7 +119,7 @@ static func segments(rows: Array, front: Array) -> Array[Dictionary]:
 				var e := Vector3i(o.x, o.y, side)
 				var k := solid_of(e)
 				var m := _mat(rows, k) if not _open(rows, crates, k.x, k.y) else ""
-				if m != "":
+				if m != "" and (m != "T" or side == Side.FLOOR):
 					mats[e] = m
 		for floor_only: bool in [false, true]:
 			_chains(rows, crates, mats, floor_only, float(int(a["ph"])) * MOD, out)
@@ -257,7 +263,7 @@ static func build(root: Node3D, rows: Array, front: Array) -> void:
 		return
 	var mats := {}
 	var caps := {}                                                 # Vector3i(pole x, pole y, 1 — beton) → [wierzchołki, normalne, indeksy]
-	var tile := {"R": Level3D.rock_material(), "C": Level3D.concrete_material()}
+	var tile := {"R": Level3D.rock_material(), "C": Level3D.concrete_material(), "T": Level3D.concrete_material()}
 	var segs := segments(rows, front)
 	for j in segs.size():
 		var g := segs[j]
@@ -266,17 +272,20 @@ static func build(root: Node3D, rows: Array, front: Array) -> void:
 		var s1 := s0 + float(g["len"])
 		var o: Vector2 = g["o"]
 		var bas := _basis(int(g["side"]))
+		var track: bool = g["mat"] == "T"
 		for i in range(floori((s0 - _over(int(g["e0"]))) / MOD), floori((s1 + _over(int(g["e1"]))) / MOD) + 1):
 			var key := strip + "_" + String(COLS[posmod(i, COLS.size())])
 			var part := parts(key)
 			if part.is_empty():
 				continue
-			var xf := Transform3D(bas, Vector3(o.x, o.y, 0.0) + bas * Vector3(float(i) * MOD - s0, 0.0, 0.0))
+			var xf := Transform3D(bas, Vector3(o.x, o.y, TRACK_DZ if track else 0.0) + bas * Vector3(float(i) * MOD - s0, 0.0, 0.0))
 			var seg := Vector4(s0 - float(i) * MOD, s1 - float(i) * MOD, float(g["e0"]), float(g["e1"]))
 			var ends := seg.x > -MITRE - 0.3 or seg.y < MOD + MITRE + 0.3   # moduł w środku odcinka: wariant bez ścinania i bez `discard`
-			var mk := key + ("_end" if ends else "")
+			var mk := key + ("_end" if ends else "") + ("_t" if track else "")
 			if not mats.has(mk):
-				mats[mk] = _material(key, strip, ends)
+				mats[mk] = material(key, strip, ends)
+				if track:
+					(mats[mk] as ShaderMaterial).set_shader_parameter("walk", WALK)
 			var mi := MeshInstance3D.new()
 			mi.name = "RockRing_%d_%s_%d" % [j, strip, i]                # numer odcinka: ten sam moduł wraca w sąsiednich
 			mi.mesh = part["skin"]
@@ -291,7 +300,7 @@ static func build(root: Node3D, rows: Array, front: Array) -> void:
 				_cap_node(root, part["cap"], tile[g["mat"]], xf, "%d_%s_%d" % [j, strip, i])
 				continue
 			var mid := xf * Vector3(MOD * 0.5, 0.0, 0.0)
-			var at := Vector3i(floori(mid.x / CHUNK), floori(mid.y / CHUNK), 1 if g["mat"] == "C" else 0)
+			var at := Vector3i(floori(mid.x / CHUNK), floori(mid.y / CHUNK), 0 if g["mat"] == "R" else 1)
 			if not caps.has(at):
 				caps[at] = [PackedVector3Array(), PackedVector3Array(), PackedInt32Array()]
 			_cap(caps[at], part, xf, seg, float(CUT[strip]) * (-1.0 if int(g["side"]) == Side.FLOOR else 1.0))
@@ -479,12 +488,13 @@ static func _steps_code() -> String:
 		out += "\tif (u < %.4f) { return vec3(%.4f + %.4f * (u - %.4f), %.4f * du); }\n" % [b.x, a.y, k, a.x, k]
 	return out
 
-static func _material(key: String, strip: String, ends: bool) -> ShaderMaterial:
+## Materiał modułu z wypalonymi teksturami (także tor: `track3d.gd`).
+static func material(key: String, strip: String, ends: bool) -> ShaderMaterial:
 	if not _shaders.has(ends):
 		var sh := Shader.new()
 		sh.code = SHADER.replace("//ENDS", "#define ENDS" if ends else "").replace("MITRE_C", str(MITRE))\
 				.replace("RAG_C", str(RAG)).replace("THROUGH_C", str(THROUGH)).replace("OVER_C", str(SEAM_OVER)) \
-				.replace("PHASE_0", str(PHASE[0])).replace("PHASE_1", str(PHASE[1])).replace("//STEPS", _steps_code())
+				.replace("WALK_Z", "vec4(%.2f, %.2f, %.2f, %.2f)" % [WALK_Z.x, WALK_Z.y, WALK_Z.z, WALK_Z.w]).replace("PHASE_0", str(PHASE[0])).replace("PHASE_1", str(PHASE[1])).replace("//STEPS", _steps_code())
 		_shaders[ends] = sh
 	var m := ShaderMaterial.new()
 	m.shader = _shaders[ends]
@@ -506,6 +516,7 @@ uniform sampler2D orm_tex : filter_linear_mipmap_anisotropic, repeat_disable;   
 uniform vec3 tone = vec3(1.0);
 uniform float into = -1.0;        // kierunek y w głąb otworu: −1 strop i boki, 1 podłoga
 uniform float ao_light = 0.25;
+uniform float walk = 1.0;         // część głębokości w pasie chodzenia (`Rockring3D.WALK`)
 #ifdef ENDS
 instance uniform vec4 seg = vec4(-1000.0, 1000.0, 3.0, 3.0);   // początek i koniec odcinka (m, x modułu), rodzaje końców (`Rockring3D.End`)
 varying vec3 v_p;                 // położenie przed odkształceniem: x wzdłuż wzoru, y, z
@@ -560,6 +571,7 @@ float over(float e, float seed) {
 #endif
 
 void vertex() {
+	VERTEX.y *= mix(1.0, walk, smoothstep(WALK_Z.x, WALK_Z.y, VERTEX.z) * (1.0 - smoothstep(WALK_Z.z, WALK_Z.w, VERTEX.z)));
 #ifdef ENDS
 	vec2 g;
 	vec3 k;

@@ -440,6 +440,7 @@ static func _multimesh(parent: Node3D, mesh: Mesh, xforms: Array, mat: Material,
 ## `trench` = {"row", "c0", "c1"}: torowisko drezyny — kafle podłogi w tym pasie mają z przodu (z od TRENCH_Z0 do krawędzi bryły) obniżone koryto
 ## o głębokości TRENCH_D, otwarte ku kamerze; z tyłu zostaje peron na pełnej wysokości, po którym chodzą postacie.
 const TRENCH_D := 5.35 * PX                ## m: góra pokładu drezyny wypada równo z peronem
+const TRENCH_BED := 0.10                  ## m: tyle pod dnem koryta kończy się beton pod tłuczniem (`track3d.gd`)
 const TRENCH_Z0 := 0.22                    ## m: krawędź peronu (tuż przed płaszczyzną gry)
 ## Czy za komórką ze znacznikiem, kładką albo słupem ma stać ściana tła: znaki mapy inne niż `b` zajmują komórkę ściany (wróg, przedmiot, kładka,
 ## słup w hali), a w 3D zostawiały w murze prostokątne dziury. Ściana jest, gdy w wierszu — idąc przez takie same komórki — po lewej albo po prawej
@@ -1385,6 +1386,17 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 			# miała w miejscu radiostacji sześcian granitu na całą wysokość kafla (zrzut 2026-11-22)
 			if groups.has(ch) and ch != "R" and bld_cells.has(Vector2i(c, r)):
 				pass                                                # dach i ściana szczytowa budynku 3D (`building3d.gd`)
+			elif in_trench(c, r) and groups.has(ch):              # peron do krawędzi koryta i beton pod torem (ten drugi 0,1 m pod tłuczniem)
+				var back_d := TRENCH_Z0 + DEPTH_BACK
+				var bed_d := DEPTH_FRONT - TRENCH_Z0
+				var bed := Rect2(0.0, 0.0, T, T - TRENCH_D - TRENCH_BED)
+				for q: Rect2 in skin_boxes.get(Vector2i(c, r), [Rect2(0.0, 0.0, T, T)]):      # z modułami podłogi wierzch peronu jest przycięty
+					for part: Array in [[q, TRENCH_Z0 - back_d * 0.5, back_d], [q.intersection(bed), TRENCH_Z0 + bed_d * 0.5, bed_d]]:
+						var b: Rect2 = part[0]
+						if b.has_area():
+							groups[ch].append(Transform3D(Basis.from_scale(Vector3(b.size.x / T, b.size.y / T, float(part[2]) / (DEPTH_FRONT + DEPTH_BACK))),
+									Vector3(float(c) * T + b.get_center().x, -float(r + 1) * T + b.get_center().y, float(part[1]))))
+				continue
 			elif skin_boxes.has(Vector2i(c, r)):                  # część kafla zastępuje pas skały z modeli
 				var bk := _tile_key(ch, c, r)
 				for q: Rect2 in skin_boxes[Vector2i(c, r)]:
@@ -1406,13 +1418,6 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				var p := cell_pos(c, r)
 				if (ch == "O" or ch == "~" or ch == "m") and _liquid_surface_col(rows, c, r, ch) and not "--noliquids" in OS.get_cmdline_user_args():
 					continue                                    # ciecz / błoto: siatkę niecki i taflę rysuje `build_liquids`
-				if in_trench(c, r):
-					var full := DEPTH_FRONT + DEPTH_BACK
-					var back_d := TRENCH_Z0 + DEPTH_BACK
-					var bed_d := DEPTH_FRONT - TRENCH_Z0
-					groups[ch].append(Transform3D(Basis().scaled(Vector3(1.0, 1.0, back_d / full)), p + Vector3(0.0, 0.0, TRENCH_Z0 - back_d * 0.5)))
-					groups[ch].append(Transform3D(Basis().scaled(Vector3(1.0, (T - TRENCH_D) / T, bed_d / full)), p + Vector3(0.0, -TRENCH_D * 0.5, TRENCH_Z0 + bed_d * 0.5)))
-					continue
 				var gk := _tile_key(ch, c, r)
 				var gx := Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.0, zc))   # R: płyta nawisu (`cave3d.gd`) i skała przekroju podziemi
 				if gk == "R":
