@@ -1204,7 +1204,7 @@ func _check_tarps() -> void:
 		var x1 := float(bx[1])
 		var z0 := float(bx[2])
 		var z1 := float(bx[3])
-		_check(role.size() == vv.size(), "%s: role %d dla %d wierzchołków" % [st, role.size(), vv.size()])
+		_check(role.size() == vv.size() and not role.has(255), "%s: role %d dla %d wierzchołków (bez roli %d)" % [st, role.size(), vv.size(), role.count(255)])
 		if role.size() != vv.size():
 			n.free()
 			continue
@@ -1227,17 +1227,8 @@ func _check_tarps() -> void:
 			if c > 2:
 				over2 += 1
 			elif c == 1:
-				var pa := vv[key.x]
-				var pb := vv[key.y]
-				var lo := Tarp3D.HEM.y + Tarp3D.TIE_LIFT + 0.01
-				var back := pa.z <= z0 + Tarp3D.R + 0.001 and pb.z <= z0 + Tarp3D.R + 0.001
-				if back:                                   # tył otwarty tylko pod fartuchem (BACK pod krawędzią wierzchu), nie w rogach wierzchu
-					var yt := -INF
-					for w in vv:
-						if absf(w.x - pa.x) < 2.0 * Tarp3D.R:
-							yt = maxf(yt, w.y)
-					back = maxf(pa.y, pb.y) <= yt - Tarp3D.R - Tarp3D.BACK + Tarp3D.WRINKLE * 0.5 + 0.005   # yt: wierzch z zagięciami ± WRINKLE / 2 przy brzegu
-				if not ((pa.y <= lo and pb.y <= lo) or back):
+				var both := role[key.x] & role[key.y]
+				if not (both & 16 or both & Tarp3D.OPEN_BACK):   # otwarte tylko dół pasa i brzeg tyłu pod fartuchem (dziura nad nimi to błąd)
 					open_bad += 1
 		_check(flip == 0 and open_bad == 0 and over2 == 0, "%s: odwróconych trójkątów %d, otwartych krawędzi poza dołem i tyłem %d, krawędzi z ponad dwoma trójkątami %d" % [st, flip, open_bad, over2])
 		var bad := {"przód": [0, 0], "wierzch": [0, 0], "bok": [0, 0]}

@@ -38,6 +38,8 @@ const PHASE := [0.7, 2.1]
 const RAG := 0.75                          ## m: najdalej tyle postrzępiony koniec nachodzi na sąsiedni kafel
 const THROUGH := 0.95                      ## m: o tyle pas wchodzi w skałę sąsiedniego pasa w narożniku podłogi ze ścianą
 const SEAM_OVER := 0.01                    ## m: zakład w narożniku (trójkąty na linii cięcia różnią się o parę mm)
+const FLAP_Z := Vector2(0.004, 0.006)      ## m: zejście wolnego końca leży tyle nad kaflem (x), a postrzępiony brzeg za końcem (y) wyżej: dwa wolne końce
+										   ## na jednej linii (1.3, szyb 38–43, prawy bok w kolumnie 43, wiersze 29/30: beton szybu i skała tunelu) migotały w zakładzie
 const CHUNK := 16.0                        ## m: bok pola, z którego przycięte `cap` trafiają do jednej siatki
 const RIM := 0.08                          ## m: przy krawędzi szybu i włazu tyle kafla narożnego zostaje w pełnej wysokości (jak `Floor3D.LIP`): pas gaśnie
 										   ## tu do linii kafla (BUTT), z boku nie widać wycięcia, a krata włazu opiera się na pełnym brzegu
@@ -726,7 +728,7 @@ static func material(key: String, strip: String, ends: bool) -> ShaderMaterial:
 				.replace("RAG_C", str(RAG)).replace("THROUGH_C", str(THROUGH)).replace("OVER_C", str(SEAM_OVER)) \
 				.replace("WALK_Z", "vec4(%.2f, %.2f, %.2f, %.2f)" % [WALK_Z.x, WALK_Z.y, WALK_Z.z, WALK_Z.w]).replace("PHASE_0", str(PHASE[0])).replace("PHASE_1", str(PHASE[1])).replace("//STEPS", _steps_code()) \
 				.replace("DECKX_C", "vec2(%.4f, %.4f)" % [DECK_HH + DECK_X.x, DECK_HH + DECK_X.y]).replace("DECKZ_C", "vec2(%.4f, %.4f)" % [DECK_Z.x, DECK_Z.y]) \
-				.replace("DECKFLAT_C", "%.4f" % DECK_FLAT)
+				.replace("DECKFLAT_C", "%.4f" % DECK_FLAT).replace("FLAPZ_C", "vec2(%.4f, %.4f)" % [FLAP_Z.x, FLAP_Z.y])
 		_shaders[ends] = sh
 	var m := ShaderMaterial.new()
 	m.shader = _shaders[ends]
@@ -816,7 +818,8 @@ void vertex() {
 	ends(VERTEX, g, k);
 	v_p = VERTEX;
 	VERTEX.x += g.x * VERTEX.y;
-	VERTEX.y = VERTEX.y * k.x + into * 0.004 * (1.0 - k.x);   // 4 mm nad sąsiednim kaflem: bez migotania płaszczyzn
+	bool past = (seg.z < 0.5 && v_p.x < seg.x) || (seg.w < 0.5 && v_p.x > seg.y);   // brzeg za wolnym końcem: nad zejściem sąsiedniego pasa
+	VERTEX.y = VERTEX.y * k.x + into * (past ? FLAPZ_C.y : FLAPZ_C.x) * (1.0 - k.x);   // nad sąsiednim kaflem: bez migotania płaszczyzn
 #endif
 }
 

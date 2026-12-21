@@ -37,6 +37,7 @@ const PROXY_IN := 0.055                     ## m: bryła cienia wsunięta pod br
 const UNDER := Vector2(0.85, 0.03)          ## przyciemnienie posadzki pod plandeką (krycie, m zaniku za obrysem)
 const TINTS := [Color(0.2, 0.21, 0.16), Color(0.215, 0.2, 0.15), Color(0.205, 0.205, 0.175)]   ## sRGB; pierwszy — kolor do 1.7.924
 const DUST := Color(0.31, 0.30, 0.26)
+const OPEN_BACK := 32                       ## flaga roli (`roles`): wierzchołek otwartego brzegu tyłu
 const UNDER_SHADER := """shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled, cull_disabled;
 uniform vec2 half_size;
@@ -190,11 +191,20 @@ static func hem_info(spans: Array, bx: Array, seed: int) -> Dictionary:
 		fr.append([x, u, g.hem(u)])
 	return {"ties": g.ties.duplicate(), "front": fr, "u_front": g.u_front, "u_end": g.u_end}
 
-## Rola każdego wierzchołka `mesh` (ta sama kolejność) do testów: 0 wierzch, 1 przód, 2 bok, 3 narożnik, 4 tył; +16 — dolny rząd pasa.
+## Rola każdego wierzchołka `mesh` (ta sama kolejność) do testów: 0 wierzch, 1 przód, 2 bok, 3 narożnik, 4 tył; +16 — dolny rząd pasa,
+## +32 — otwarty brzeg tyłu (dół fartucha i walców tylnych narożników, tył boku pod nimi); 255 — wierzchołek bez odpowiednika w budowie. `generate_normals` układa wierzchołki od nowa (rozwija i scala indeksy), więc role idą
+## za położeniem: pierwsza rola w tym miejscu, z flagami +16 / +32 któregokolwiek wierzchołka w tym miejscu.
 static func roles(spans: Array, bx: Array, seed: int) -> PackedByteArray:
 	var g := _Gen.new(spans, seed)
-	g.build(float(bx[0]), float(bx[1]), float(bx[2]), float(bx[3]))
-	return g.role
+	var m := g.build(float(bx[0]), float(bx[1]), float(bx[2]), float(bx[3]))
+	var at := {}
+	for k in g.verts.size():
+		var r := g.role[k]
+		at[g.verts[k]] = (int(at[g.verts[k]]) | (r & (16 | OPEN_BACK))) if at.has(g.verts[k]) else r
+	var out := PackedByteArray()
+	for p: Vector3 in m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		out.append(int(at.get(p, 255)))
+	return out
 
 
 class _Gen:
@@ -323,6 +333,9 @@ class _Gen:
 				for j in rows + 1:
 					if verts[side_c[j]].y >= lo:
 						cv.append(side_c[j])
+				for j in rows + 1:                                       # tył boku od dołu do dołu walca: otwarty jak pod fartuchem
+					if verts[side_c[j]].y <= verts[cv[0]].y:
+						role[side_c[j]] |= OPEN_BACK
 			else:
 				for k in ARC:
 					var th := float(k) / float(ARC) * PI * 0.5
@@ -332,6 +345,7 @@ class _Gen:
 				for j in 4:
 					var p := c + d * R + Vector3(0.0, -BACK * float(3 - j) / 3.0, 0.0)
 					cv.append(_add(p, base) if j < 3 else ca[0])
+				role[cv[0]] |= OPEN_BACK
 			cols_a.append(ca)
 			cols_v.append(cv)
 		if sx > 0.0:                                                     # prawy: w kolejności obwodu od boku do fartucha
@@ -347,8 +361,9 @@ class _Gen:
 				_quad(a[k], b[k], b[k + 1], a[k + 1])
 			_zip(cols_v[m], cols_v[m + 1])
 
-	## Pas między kolumnami a (wcześniej na obwodzie) i b, obie od dołu do tego samego wierzchołka u góry, o różnej liczbie wierzchołków:
-	## trójkąty po wysokości (jak `_quad`, przody na zewnątrz).
+	## Pas między kolumnami a (wcześniej na obwodzie) i b od dołu do góry, o różnej liczbie wierzchołków: trójkąty po wysokości (jak `_quad`,
+	## przody na zewnątrz). Górne wierzchołki kolumn są różne (tylny narożnik: punkty th = 0 sąsiednich południków), ostatni trójkąt zamyka
+	## krawędź a[-1]–b[-1]; przy wspólnym wierzchołku u góry wyszedłby z niego trójkąt zdegenerowany.
 	func _zip(a: Array, b: Array) -> void:
 		var i := 0
 		var j := 0
@@ -481,6 +496,8 @@ class _Gen:
 				c.append(_add(Vector3(xs[i], h - R + R * sin(th), z0 + R - R * cos(th)), base))
 			for j in 4:
 				c.append(_add(Vector3(xs[i], h - R - BACK * float(j) / 3.0, z0), base))
+				if j == 3:
+					role[c[c.size() - 1]] |= OPEN_BACK
 			back.append(c)
 		for i in nx:
 			for j in (back[i] as Array).size() - 1:

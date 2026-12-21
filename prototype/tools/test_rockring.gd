@@ -31,6 +31,9 @@ extends SceneTree
 ##     przy ścianie tła.
 ## (12) pomosty oparte o pas boku (1.7.925): `WANT_DECKS` styków; pas pod końcem pokładu płytszy (`Rockring3D.deck_k`, shader `decks`):
 ##     pokład najdalej DECK_GAP od skały i betonu, najwyżej 4 pomosty na moduł, parametry węzłów zgodne z odcinkiem; warga przekroju zostaje.
+## (13) dwa wolne końce na jednej linii (1.3: szyb 38–43, prawy bok w kolumnie 43, styk wierszy 29/30 — koniec betonowego boku szybu i
+##     początek skalnego boku tunelu; `WANT_FLAPS`): postrzępiony brzeg za końcem leży w shaderze wyżej niż zejście sąsiada (`FLAP_Z`),
+##     więc w zakładzie nie migocze; kod shadera z `material` z podstawionymi stałymi, kompiluje się.
 ## godot --headless --path prototype -s tools/test_rockring.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -61,6 +64,8 @@ const SHAFT_EDGES := 35
 ## (12) końce pomostów opartych o pas boku i najdalsza szpara między pokładem a pasem
 const WANT_DECKS := {"z1_m1": 9, "z1_m2": 15, "z1_m3": 13}
 const DECK_GAP := 0.035
+## (13) styki dwóch wolnych końców: [strona, ostatnia krawędź jednego odcinka, pierwsza drugiego] (po kolei); wymagane — reszta do wypisu
+const WANT_FLAPS := {"z1_m3": [[2, Vector2i(43, 29), Vector2i(43, 30)]]}
 var _crates := {}                          ## skrzynie bieżącej mapy (`Rockskin3D._crates` przegląda całą mapę)
 
 func _check(ok: bool, msg: String) -> void:
@@ -88,6 +93,7 @@ func _process(_dt: float) -> bool:
 			_check_map(id, maps[id])
 		_check_platform(maps["z1_m2"])
 		_check_shafts(maps)
+		_check_flap_shader()
 	Level3D.set_skin({})
 	Level3D.set_niches({}, [])
 	Level3D.set_shells([], [])
@@ -234,6 +240,7 @@ func _check_map(id: String, consts: Dictionary) -> void:
 	_check_marks(id, rows, boxes)
 	_check_lips(id, consts, segs, boxes)
 	_check_decks(id, segs, root)
+	_check_flaps(id, segs)
 	for g in segs:                                             # (7)
 		for e: Vector3i in g["edges"]:
 			_check(not Rockskin3D.in_zone(e.x, e.y), "%s: pas przy kaflu %s, który zasypie zawał albo odsłoni kopanie" % [id, e])
@@ -657,6 +664,41 @@ func _check_shafts(maps: Dictionary) -> void:
 			for k: Vector2i in [Vector2i(97, 30), Vector2i(154, 30), Vector2i(40, 27)]:
 				_check(not skin.has(k) and Level3D.back_wall_at(rows, k.x, k.y), "%s: w środku szybu %s nie ma muru w tle" % [id, k])
 		print("%s: szyby — krawędzi %d, odcinków %d, płyt muru %d" % [id, fresh.size(), got.size(), pl.size()])
+
+## (13) wolne końce dwóch odcinków przy sobie (ta sama strona, sąsiednie krawędzie): brzeg za końcem nad zejściem sąsiada.
+func _check_flaps(id: String, segs: Array[Dictionary]) -> void:
+	var ends: Array = []                                       # [strona, krawędź] wolnych końców
+	for g in segs:
+		var es: Array = g["edges"]
+		if int(g["e0"]) == Rockring3D.End.FREE:
+			ends.append(es[0])
+		if int(g["e1"]) == Rockring3D.End.FREE:
+			ends.append(es[-1])
+	var got: Array = []
+	for a in ends.size():
+		for b in range(a + 1, ends.size()):
+			var ea: Vector3i = ends[a]
+			var eb: Vector3i = ends[b]
+			if ea.z == eb.z and absi(ea.x - eb.x) + absi(ea.y - eb.y) == 1:
+				var p := [Vector2i(ea.x, ea.y), Vector2i(eb.x, eb.y)]
+				p.sort()
+				got.append([ea.z, p[0], p[1]])
+	got.sort()
+	for w: Array in WANT_FLAPS.get(id, []):
+		_check(got.has(w), "%s: brak styku dwóch wolnych końców %s" % [id, w])
+	print("%s: styki wolnych końców %s" % [id, got])
+
+## (13) shader modułu przy końcu odcinka (wariant ENDS, jak w grze z `material`): brzeg za wolnym końcem — x przed początkiem przy
+## FREE na początku, za końcem przy FREE na końcu — wyżej o co najmniej 1,5 mm; podstawione stałe, shader się kompiluje (pusta lista
+## uniformów to błąd kompilacji, nawet bez okna).
+func _check_flap_shader() -> void:
+	var fz := Rockring3D.FLAP_Z
+	_check(fz.y - fz.x >= 0.0015, "brzeg za wolnym końcem tylko %.1f mm nad zejściem sąsiada (migotanie)" % ((fz.y - fz.x) * 1000.0))
+	var sh := Rockring3D.material("roof_" + String(Rockring3D.COLS[0]), "roof", true).shader
+	var c := "vec2(%.4f, %.4f)" % [fz.x, fz.y]
+	_check(not sh.code.contains("FLAPZ_C") and sh.code.contains("past ? %s.y : %s.x" % [c, c]), "shader pasów bez podniesionego brzegu za wolnym końcem (stała FLAP_Z niepodstawiona)")
+	_check(sh.code.contains("bool past = (seg.z < 0.5 && v_p.x < seg.x) || (seg.w < 0.5 && v_p.x > seg.y);"), "shader pasów: brzeg za wolnym końcem liczony nie po tej stronie końca")
+	_check(not sh.get_shader_uniform_list().is_empty(), "shader pasów (ENDS) się nie kompiluje")
 
 ## (12) pomosty oparte o pas boku: pas pod końcem pokładu płytszy, parametry węzłów zgodne z odcinkiem.
 func _check_decks(id: String, segs: Array[Dictionary], root: Node3D) -> void:

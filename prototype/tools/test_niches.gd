@@ -285,7 +285,7 @@ func _edge_key(a: Vector3, b: Vector3) -> Array:
 ## i między węzłami czoła są wspólne, a krawędź czoła na płaszczyźnie tła użyta raz jest tylko w kolumnie końca płyty (x0 / x1, styk z kaflami
 ## gry; reszta leży na przedniej krawędzi zbocza); (R8) dno: przed czołem tylko między wierzchołkami ościeży na jego wysokości, pod ościeżami za najgłębszą
 ## bryłą (cofnięte ościeże bez półki dna u stóp); (R9) spójny obieg trójkątów brył: krawędź wewnętrzna tyle razy w jedną, ile w drugą
-## stronę (odwrócony stopień między bryłami znikałby w odrzucaniu tyłów); (R5) budżet trójkątów i ta sama siatka przy drugiej budowie od zera, liczonej w tle (`start`, jak przy wczytywaniu misji); (R6) czas budowy (tylko wypis);
+## stronę (odwrócony stopień między bryłami znikałby w odrzucaniu tyłów); (R5) budżet trójkątów i ta sama siatka przy drugiej budowie od zera, liczonej w tle (`start`, jak przy wczytywaniu misji): `build` bierze siatki z tła, a wywołany w trakcie liczenia czeka na zadanie; (R6) czas budowy (tylko wypis);
 ## (R7) budowa z tymi samymi CAVES (restart misji) bierze te same siatki z pamięci; `--flatcave` (Cave3D.relief = false): sam węzeł bryły
 ## z płaskimi czołami jak do 1.7.924, zbudowany od nowa, nie z pamięci.
 func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
@@ -304,9 +304,20 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 	Cave3D._cache_key = ""                                # R5: druga budowa od zera, w tle jak przy wczytywaniu misji (`start`)
 	Cave3D.start(caves)
 	_check(Cave3D._task >= 0, "%s: Cave3D.start nie zleciło siatek jaskini w tle" % id)
+	Cave3D.finish()
+	_check(Cave3D._task == -1 and Cave3D._cache_key == Cave3D._key(caves), "%s: siatki jaskini z tła nie trafiły do pamięci (build liczyłby je drugi raz)" % id)
+	var bg := {}                                          # siatki z tła: build ma je wziąć, nie liczyć od nowa
+	for c: Array in Cave3D._cache:
+		bg[c[1]] = true
 	var again := Node3D.new()
 	Cave3D.build(again, caves)
-	_check(Cave3D._task == -1, "%s: Cave3D.build nie odebrało zadania z tła" % id)
+	_check(again.get_children().all(func(c: Node) -> bool: return bg.has((c as MeshInstance3D).mesh)), "%s: build nie wziął siatek jaskini z tła" % id)
+	Cave3D._cache_key = ""                                # … i build w trakcie liczenia w tle (krok „caves” w view3d.gd): czeka na zadanie, nie liczy obok
+	Cave3D.start(caves)
+	var flight := Node3D.new()
+	Cave3D.build(flight, caves)
+	_check(Cave3D._task == -1 and Cave3D._cache_key == Cave3D._key(caves), "%s: build nie odebrał zadania z tła (liczyłby jaskinię obok niego)" % id)
+	flight.free()
 	for i in caves.size():
 		var e: Dictionary = caves[i]
 		var yg := -float(e["floor"]) * T

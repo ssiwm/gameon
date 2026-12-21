@@ -173,7 +173,7 @@ static func parts(kind: String) -> Dictionary:
 			p["steel"].append(_box(Vector3(0.90, 1.14, FRAME_FRONT - 0.004), Vector3(0.96, 1.26, -1.665)))      # skobel na ościeżnicy
 			p["steel"].append(_box(Vector3(0.60, 1.165, bf - 0.004), Vector3(0.86, 1.235, bf + 0.008)))          # skobel na skrzydle
 			var a := deg_to_rad(PLANK_DEG)                                                                      # krzyż z desek
-			var zc := lf + PLANK.z * 0.5 + 0.0005
+			var zc := bf + PLANK.z * 0.5 + 0.0005                                                               # na płaskownikach ramy (głowy nitów pod deską)
 			for k in 2:
 				var sg := 1.0 if k == 0 else -1.0
 				var z := zc + float(k) * (PLANK.z + 0.001)
