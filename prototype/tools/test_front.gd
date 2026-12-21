@@ -482,7 +482,7 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 ## FRONT_SKIP: zakres bez pierwszego planu nie dostaje żadnego elementu (z zapasem MARGIN).
 ## Krawędzie mapy w widoku 3D (`Level3D.sky_edges`): nad gruntem sąsiedniej kolumny dwie skrajne kolumny to powietrze (bez słupa ziemi
 ## do nieba), od gruntu w dół bez zmian; poza krawędziami wiersze identyczne.
-## Trzcina rośnie tylko pod gołym niebem (1.7.918): pod dachem i w sztolni nie ma kęp, a więc i kryjówki (`level.gd _build_reed_cells`, ta sama reguła).
+## Trzcina rośnie tylko pod gołym niebem (1.7.931): pod dachem i w sztolni nie ma kęp, a więc i kryjówki (`level.gd _build_reed_cells`, ta sama reguła).
 func _check_reeds(map_id: String, rows: Array) -> void:
 	var root := Node3D.new()
 	Level3D.build_liquid_props(root, rows)

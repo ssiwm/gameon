@@ -496,6 +496,177 @@ def _trzosek_close() -> None:
         finalize("trzosek_snap_%d" % (i + 1), d.reverb(d.saturate(x, 1.5), ir("close"), wet=.14), lufs=-16.0, fade_out_ms=30)
 
 
+def _trzosek_pack() -> None:
+    """Głosy watahy (raport Trzosek-AAA S4). Poszczekiwanie: dwa krótkie, suche szczeknięcia, drugie o tercję–kwartę wyżej — „mam go” do kolegów,
+    wyżej i krócej niż warknięcie zapowiedzi, więc nie myli się z atakiem. Skowyt: ostry pisk ze spadającym końcem i drugi, cichszy — wataha
+    pękła i ucieka; krótszy i wyższy niż skowyt śmierci."""
+    def yip(r: Rng, dur: float, f: float) -> np.ndarray:
+        n = ms(dur * 1000.0)
+        v = _voice(n, d.env_pts(n, [(0, f * .78), (dur * .3, f * 1.16), (dur * .6, f), (dur, f * .72)]), r, (("a", 1.0), ("o", .5)),
+                   jitter=.05, shimmer=.45, breath=.28, rough_hz=46.0, rough=.45, bw=7.0)
+        x = v * d.env_pts(n, [(0, 0), (.006, 1), (dur * .55, .75), (dur, 0)])
+        return d.mix([(_norm_std(x), 1.0), (burst(ms(45), r, 3000, 700, .010, color=.4), .5)], n)
+
+    for i in range(3):
+        r = Rng(0xE180 + i * 2477)
+        a, b, gap = .115 + .008 * i, .105, .150 + .014 * i
+        n = ms((gap + b + .06) * 1000.0)
+        x = np.zeros(n)
+        _put(x, yip(r, a, 268.0 + 16 * i), 0.0, .8)
+        _put(x, yip(r, b, (268.0 + 16 * i) * (1.26 + .04 * i)), gap, 1.0)
+        finalize("trzosek_yap_%d" % (i + 1), d.reverb(d.saturate(x * .35, 2.2), ir("close"), wet=.14), lufs=-17.0, fade_out_ms=30)
+
+    for i in range(2):
+        r = Rng(0xE190 + i * 3109)
+        n = ms(470 + 40 * i)
+        T = n / SR
+        x = np.zeros(n)
+        for t0, dur, f, g in ((0.0, .21 + .02 * i, 610.0 - 40 * i, 1.0), (.26 + .03 * i, .15, 500.0 - 30 * i, .45)):
+            m = ms(dur * 1000.0)
+            v = _voice(m, d.env_pts(m, [(0, f * .8), (dur * .18, f * 1.22), (dur * .5, f), (dur, f * .66)]), r, (("a", 1.0), ("e", .5)),
+                       jitter=.03, shimmer=.3, breath=.22, rough_hz=60.0, rough=.2, bw=6.0)
+            _put(x, _norm_std(v) * d.env_pts(m, [(0, 0), (.008, 1), (dur * .6, .6), (dur, 0)]), t0, g)
+        finalize("trzosek_yelp_%d" % (i + 1), d.reverb(d.saturate(x * .35, 1.8), ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
+
+
+def _trzosek_paws() -> None:
+    """Łapy wilka w biegu (raport Trzosek-AAA S1). Jeden dźwięk to para łap, która w galopie staje niemal naraz: dwa stąpnięcia w odstępie
+    38–52 ms. `trzosek_step` — twardy grunt: po kilka klików pazurów i głuchy stuk poduszki; `trzosek_pad` — ziemia: sam stuk i chrzęst."""
+    def paw(r: Rng, hard: bool) -> np.ndarray:
+        n = ms(110)
+        out = np.zeros(n)
+        _put(out, d.lp(d.white(ms(50), r), vary(r, 900.0 if hard else 520.0, .15)) * d.env_perc(ms(50), .0015, .012), 0.0, 1.6)
+        _put(out, thump(.07, vary(r, 170.0 if hard else 120.0, .12), 75.0 if hard else 58.0, .015, .018), 0.0, .7 if hard else .9)
+        if hard:
+            for k in range(3):                          # pazury: trzy–cztery palce jeden po drugim
+                _put(out, tick(r, vary(r, 3600.0, .25), 2.4, 10, .0016), .0012 * k + r.uniform(0.0, .0015), r.uniform(.35, .6))
+        else:
+            for _ in range(int(r.integers(3, 7))):
+                _put(out, tick(r, r.uniform(1800.0, 5200.0), 1.2, 9, .0018), r.uniform(.002, .06), r.uniform(.05, .16))
+        return out
+
+    for base, hard, lufs, seed in (("trzosek_step", True, -24.0, 0xE1A0), ("trzosek_pad", False, -25.0, 0xE1B0)):
+        for i in range(5):
+            r = Rng(seed + i * 2221)
+            gap = (.038, .046, .042, .052, .040)[i]
+            n = ms(150.0 + gap * 1000.0)
+            x = np.zeros(n)
+            _put(x, paw(r, hard), 0.0, 1.0)
+            _put(x, paw(r, hard), gap, .75)
+            finalize("%s_%d" % (base, i + 1), d.filt(x, "hp", 60.0, order=2), lufs=lufs, fade_out_ms=20)
+
+
+def _trzosek_rake() -> None:
+    """Pazury wilka w deskach (raport Trzosek-AAA L10): wbicie i pociągnięcie w dół — cztery pazury obok siebie, włókna puszczają skokami."""
+    for i in range(5):
+        r = Rng(0xE1C0 + i * 1873)
+        dur = (.30, .26, .34, .24, .36)[i]
+        n = ms(dur * 1000.0 + 130.0)
+        x = np.zeros(n)
+        _put(x, thump(.08, vary(r, 190.0, .12), 110.0, .012, .022), 0.0, .7)
+        for k in range(4):
+            m = ms(dur * 1000.0 * r.uniform(.75, 1.0))
+            hook = .35 + .65 * np.abs(np.sin(np.pi * np.cumsum(d.env_pts(m, [(0, r.uniform(26.0, 38.0)), (m / SR, r.uniform(11.0, 17.0))])) / SR)) ** 2.0
+            fibre = d.filt(d.white(m, r), "bp", vary(r, 1500.0 + 420.0 * k, .12), 1.6) + .5 * d.filt(d.white(m, r), "bp", vary(r, 480.0, .15), 2.0)
+            _put(x, _norm_std(fibre) * hook * d.env_pts(m, [(0, 0), (.006, 1), (m / SR * .6, .65), (m / SR, 0)]), .014 * k, .22)
+            _put(x, tick(r, vary(r, 3200.0, .2), 2.2, 10, .0018), .014 * k, .5)
+        for _ in range(int(r.integers(3, 6))):                   # drzazgi
+            _put(x, tick(r, r.uniform(1800.0, 4600.0), 1.5, 9, .003), r.uniform(.05, dur), r.uniform(.15, .4))
+        finalize("trzosek_rake_%d" % (i + 1), d.filt(x, "hp", 130.0, order=2), lufs=-20.0, fade_out_ms=40)
+
+
+def _skoczek() -> None:
+    """Skoczek (raport Skoczek-AAA S1, S3): własna rodzina zamiast obniżonego głosu Trzoska. Wychudły pajęczak z kolcami: brzmi sucho i wysoko,
+    żuwaczkami i pazurami, bez psiego gardła. Syk (`skoczek_hiss`) — poruszenie pod stropem: narastający syk i klekot żuwaczek, słyszalny
+    z bliska; wrzask (`skoczek_shriek`) — spadek spod stropu; syk ataku (`skoczek_attack`) — przysiad przed doskokiem albo ciosem: krótki,
+    przyspieszający klekot i syk urwany przed ciosem; chrzęst (`skoczek_land`) — lądowanie: pazury i pancerzyk o grunt, lekkie ciało;
+    pisk (`skoczek_death`) — krótki, opadający, z gasnącym klekotem; pazury (`skoczek_step`) — para łap w biegu, suchy stukot bez poduszek."""
+    def chatter(r: Rng, n: int, t0: float, t1: float, rate0: float, rate1: float, f: float, g0: float = 1.0, g1: float = 1.0) -> np.ndarray:
+        """Klekot żuwaczek: kliki z odstępem 1/rate (rate0 → rate1), wysokość `f` z rozrzutem, głośność g0 → g1."""
+        out = np.zeros(n)
+        t = t0
+        while t < t1:
+            u = (t - t0) / max(t1 - t0, 1e-6)
+            c = tick(r, vary(r, f, .2), 2.6, 10, .0016) + .5 * tick(r, vary(r, f * 1.8, .2), 2.2, 10, .0010)
+            _put(out, c, t, (g0 + (g1 - g0) * u) * r.uniform(.6, 1.0))
+            t += (1.0 / (rate0 + (rate1 - rate0) * u)) * (1.0 + r.bipolar(.3))
+        return out
+
+    def hiss(r: Rng, n: int, f0: float, f1: float, q: float = 1.2) -> np.ndarray:
+        return _norm_std(d.sweep(d.white(n, r), "bp", d.glide_exp(f0, f1, n, .2), q))
+
+    for i in range(3):
+        r = Rng(0xE1E0 + i * 2903)
+        n = ms(620 + 40 * i)
+        T = n / SR
+        h = hiss(r, n, 3400.0 + 150 * i, 5200.0 + 200 * i) * d.env_pts(n, [(0, 0), (.15, .35), (.45 + .02 * i, 1.0), (T, 0)])
+        c = chatter(r, n, .05, T - .08, 18.0 + 3 * i, 34.0, 2600.0 + 200 * i, .5, 1.0)
+        finalize("skoczek_hiss_%d" % (i + 1), d.filt(d.mix([(h, .5), (c, .8)], n), "hp", 400.0, order=2), lufs=-20.0, fade_out_ms=60)
+
+    for i in range(2):
+        r = Rng(0xE1F0 + i * 3313)
+        n = ms(500 + 40 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 620 + 30 * i), (.04, 1180 - 60 * i), (.18, 1050 - 40 * i), (.42, 760), (T, 560)])
+        v = _voice(n, f0, r, (("i", 1.0), ("e", .6)), jitter=.06, shimmer=.5, breath=.45, rough_hz=75.0 + 8 * i, rough=.6, bw=7.0)
+        v = _norm_std(v) * d.env_pts(n, [(0, 0), (.01, 1), (.25, .8), (T, 0)])
+        h = hiss(r, n, 4800.0, 4200.0, .8) * d.env_perc(n, .004, .16)
+        c = chatter(r, n, 0.0, .08, 40.0, 40.0, 3000.0)
+        x = d.saturate(d.mix([(v, 1.0), (h, .4), (c, .6)], n) * .5, 2.4)
+        finalize("skoczek_shriek_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12), lufs=-15.0, fade_out_ms=50)
+
+    for i in range(3):
+        r = Rng(0xE200 + 0x50 + i * 2549)
+        n = ms(360 + 20 * i)
+        T = n / SR
+        c = chatter(r, n, 0.0, .22 + .02 * i, 30.0, 58.0, 2800.0 + 250 * i, .6, 1.0)
+        h = hiss(r, n, 3000.0, 4800.0 + 300 * i) * d.env_pts(n, [(0, 0), (.08, .4), (.27 + .02 * i, 1.0), (.30 + .02 * i, 0), (T, 0)])
+        g = ms(200)
+        rasp = _voice(g, d.env_pts(g, [(0, 420 + 20 * i), (.2, 520 + 30 * i)]), r, (("e", 1.0), ("gutt", .5)), jitter=.08, shimmer=.5, breath=.6,
+                      rough_hz=60.0, rough=.7) * d.env_pts(g, [(0, 0), (.12, .7), (.2, 0)])
+        x = d.mix([(c, 1.0), (h, .55), (_norm_std(rasp), .25, .1)], n)
+        finalize("skoczek_attack_%d" % (i + 1), d.reverb(d.saturate(x * .6, 1.6), ir("close"), wet=.1), lufs=-17.0, fade_out_ms=30)
+
+    for i in range(2):
+        r = Rng(0xE200 + 0x70 + i * 1931)
+        n = ms(300)
+        x = np.zeros(n)
+        _put(x, thump(.12, vary(r, 160.0, .1), 70.0, .02, .03), 0.0, .6)                  # lekkie ciało
+        for _ in range(int(r.integers(12, 18))):                                           # pazury i pancerzyk o grunt
+            _put(x, tick(r, r.uniform(1500.0, 6000.0), 2.0, 10, .0018), r.uniform(0.0, .06), r.uniform(.3, 1.0))
+        _put(x, burst(ms(80), r, 5000, 900, .02, color=.3), .002, .5)
+        _put(x, chatter(r, ms(220), .0, .12, 22.0, 12.0, 3800.0, .4, .1), .08, 1.0)        # łapy jeszcze szukają oparcia
+        finalize("skoczek_land_%d" % (i + 1), d.filt(x, "hp", 90.0, order=2), lufs=-16.0, fade_out_ms=40)
+
+    for i in range(2):
+        r = Rng(0xE200 + 0x90 + i * 2207)
+        n = ms(620 + 50 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 900 - 40 * i), (.03, 1350 - 60 * i), (.12, 1150), (.4, 520), (T, 260)])
+        v = _voice(n, f0, r, (("i", 1.0), ("a", .5)), jitter=.05, shimmer=.45, breath=.35, rough_hz=60.0, rough=.5, bw=6.5)
+        v = _norm_std(v) * d.env_pts(n, [(0, 0), (.008, 1), (.15, .75), (.4, .3), (T, 0)])
+        c = chatter(r, n, .1, T - .07, 26.0, 8.0, 2600.0, 1.0, .2)
+        x = d.saturate(d.mix([(v, 1.0), (c, .5)], n) * .5, 2.0)
+        finalize("skoczek_death_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-16.0, fade_out_ms=50)
+
+    def claw(r: Rng) -> np.ndarray:
+        m = ms(40)
+        out = np.zeros(m)
+        for k in range(int(r.integers(2, 4))):
+            _put(out, tick(r, vary(r, 4600.0, .2), 2.6, 8, .0012), .0012 * k + r.uniform(0.0, .0008), r.uniform(.5, 1.0))
+        _put(out, tick(r, vary(r, 900.0, .15), 1.6, 12, .003), 0.0, .3)
+        return out
+
+    for i in range(5):
+        r = Rng(0xE200 + 0xB0 + i * 1777)
+        gap = (.030, .038, .034, .044, .040)[i]
+        n = ms(90.0 + gap * 1000.0)
+        x = np.zeros(n)
+        _put(x, claw(r), 0.0, 1.0)
+        _put(x, claw(r), gap, .8)
+        finalize("skoczek_step_%d" % (i + 1), d.filt(x, "hp", 300.0, order=2), lufs=-27.0, fade_out_ms=15)
+
+
 def build_enemies() -> None:
     """Własne głosy gatunków (AUDIO_PLAN.md F5): każdy ma inne źródło i inny gest, żeby dało się je rozróżnić na ślepo.
     Trzosek — niskie, psie warknięcie i skowyt; Wołek — niski ryk byka z parsknięciem; Ślepiec — suche klikanie i świst oddechu;
@@ -525,6 +696,10 @@ def build_enemies() -> None:
         x = d.saturate(d.mix([(v * env, 1.0), (gurgle, .4, .26 + .04 * i)], n) * 1.3, 2.2)
         finalize("trzosek_death_%d" % (i + 1), d.reverb(x, ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
     _trzosek_close()
+    _trzosek_pack()
+    _trzosek_paws()
+    _trzosek_rake()
+    _skoczek()
 
     # --- Wołek: zapowiedź szarży / ciosu (parsknięcie + ryk) i śmierć (długi, opadający jęk + upadek cielska)
     for i in range(2):

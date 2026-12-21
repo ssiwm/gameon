@@ -3093,7 +3093,7 @@ static func strata_rock(c: int, r: int) -> bool:
 ## miały ceglany prostokąt w kształcie pustki, ze schodkowym brzegiem o skałę nad nim. Także całe pasy przekroju `tunnel` i `mine` (pod
 ## budynkiem wierzch kolumny leży głębiej — sam warunek głębokości zostawiał ceglane łaty). Cegła zostaje w pasach budynków (`station`,
 ## `bunker`: hale, kryjówka), w szybach z betonu i na powierzchni. Skałą jest też każda kieszeń w gruncie: najbliższe lite kafle w wierszu po obu
-## stronach leżą pod ziemią i co najmniej po jednej stronie jest to grunt `#` (`_flank`) — szyby, rampa 1.1, galeria i sztolnia 1.2. Do 1.7.917
+## stronach leżą pod ziemią i co najmniej po jednej stronie jest to grunt `#` (`_flank`) — szyby, rampa 1.1, galeria i sztolnia 1.2. Do 1.7.930
 ## grunt liczył się dopiero STRATA_DEPTH kafli pod wierzchem, więc u góry szybów i w całej galerii 1.2 stał w ziemi ceglany mur.
 ## Dev `--nobackrock` — cegła jak do 1.7.629.
 static func back_rock(c: int, r: int) -> bool:
@@ -5017,7 +5017,7 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	var reed_shader := Shader.new()
 	reed_shader.code = REED_SHADER
 
-	# ---------------- kałuże usunięte w 1.7.918: stały zawsze, także pod dachem i bez deszczu, i wyglądały jak cienie bez przedmiotu (w deszczu
+	# ---------------- kałuże usunięte w 1.7.931: stały zawsze, także pod dachem i bez deszczu, i wyglądały jak cienie bez przedmiotu (w deszczu
 	# kałuże pod gołym niebem rysuje WET_SHADER). Losowania zostają, żeby trzcina i patyki dalej rosły na swoich miejscach
 	var near: Dictionary = {}
 	for run in runs:
@@ -5047,7 +5047,7 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	var idx := PackedInt32Array()
 	# trzcina rośnie tylko pod gołym niebem: kępa w kolumnie z bryłą nad wodą (sztolnia, tunel, hala — jak `weather_roof` deszczu) idzie
 	# do siatki-odpadu; losowania zostają te same, więc kępy i patyki pod niebem stoją jak dawniej. Do 1.7.838 zielona trzcina rosła
-	# w zalanej sztolni 1.1 (przegląd podziemi 2026-12-11), a do 1.7.917 pas przy tylnym brzegu. Patyki zostają też pod ziemią (naniesione
+	# w zalanej sztolni 1.1 (przegląd podziemi 2026-12-11), a do 1.7.930 pas przy tylnym brzegu. Patyki zostają też pod ziemią (naniesione
 	# z wodą). Ten sam warunek ma osłona w trzcinie (level.gd `_build_reed_cells`).
 	var roof := {}
 	var dv := PackedVector3Array()

@@ -361,6 +361,14 @@
    "supplier": "Bart Kamski",
    "license": "sonniss-gdc-2.0"
   },
+  "dog_collie_whine": {
+   "kind": "lib",
+   "file": "sonniss/2020/Soundopolis - Dogs/Dog_Border Collie Mix_Whining and Bark_Fienup_001.wav",
+   "sha256": "3440f417d21eb023025128eae728e1403ca48bc3e172b9075732da42b6045113",
+   "pack": "Sonniss GDC 2020 — Dogs",
+   "supplier": "Soundopolis",
+   "license": "sonniss-gdc-2.0"
+  },
   "dog_growl_shihtzu": {
    "kind": "lib",
    "file": "sonniss/2020/Soundopolis - Dogs/Dog_Shih Tzu_Growl_Fienup_002.wav",
@@ -375,6 +383,14 @@
    "sha256": "c3e9c5dbb693417f5d6f8ad7e807efb561b0f3c9eed4b6f45cb8b4ab20905e05",
    "pack": "Sonniss GDC 2020 — Dogs",
    "supplier": "Soundopolis",
+   "license": "sonniss-gdc-2.0"
+  },
+  "dog_lie_down": {
+   "kind": "lib",
+   "file": "sonniss/2026/344 Audio - Dog Vocalisations Vol. 1/ANMLDog_Dog Shuffle, Grunt, Movement, Lying Down_344 Audio_Dog Vocalisations.wav",
+   "sha256": "c186b959305df5dbe95feab22dd5c902be1ba4e9f3d0fb45fa41add995031822",
+   "pack": "Sonniss GDC 2026 — Dog Vocalisations Vol. 1",
+   "supplier": "344 Audio",
    "license": "sonniss-gdc-2.0"
   },
   "dog_whimper": {
@@ -689,6 +705,14 @@
    "supplier": "Tovusound",
    "license": "sonniss-gdc-2.0"
   },
+  "knife_scratch_table": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 5of8/Sound Ex Machina - SCRATCHES/Scratching knife on wooden table.wav",
+   "sha256": "bf689b851ac951149e16b880e2e0785bdd405baa3c46f3f8e0f1f22991741564",
+   "pack": "Sonniss GDC 2019 — SCRATCHES",
+   "supplier": "Sound Ex Machina",
+   "license": "sonniss-gdc-2.0"
+  },
   "knife_swing_04": {
    "kind": "lib",
    "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 3of8/Gamemaster Audio - Punch and Combat Sounds/whoosh_weapon_knife_swing_04.wav",
@@ -865,12 +889,36 @@
    "supplier": "The Soundcatcher",
    "license": "sonniss-gdc-2.0"
   },
+  "paw_wood_trot": {
+   "kind": "lib",
+   "file": "sonniss/2020/Joshua Reinhardt - Ultimate Creature Footstep and Movement Library/Paw 1_Wood_Trot-Walk.wav",
+   "sha256": "327b491c264c238646f1330cb7a5c558634ef5af26749505a916686ad4a5ca70",
+   "pack": "Sonniss GDC 2020 — Ultimate Creature Footstep and Movement Library",
+   "supplier": "Joshua Reinhardt",
+   "license": "sonniss-gdc-2.0"
+  },
+  "paws_anf024": {
+   "kind": "lib",
+   "file": "sonniss/2023/TheWorkRoom Audio Post - Animal Footsteps Foley - Paws Without Claws/ANF024.wav",
+   "sha256": "5a8479cb9d9c3ffa59bad1a9074d26966aef1c01d96c50ac20514681897c0190",
+   "pack": "Sonniss GDC 2023 — Animal Footsteps Foley - Paws Without Claws",
+   "supplier": "TheWorkRoom Audio Post",
+   "license": "sonniss-gdc-2.0"
+  },
   "pebbles_tumbling": {
    "kind": "lib",
    "file": "sonniss/2020/Tatak Audio - Rocks and Debris/Tatak_ROCKS_Pebbles Dust Tumbling Rolling Debris.wav",
    "sha256": "c589efc291124ab2e2e4eb5309be117ee4019d91441956da6edf4a30c6b5db60",
    "pack": "Sonniss GDC 2020 — Rocks and Debris",
    "supplier": "Tatak Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "pig_breath_02": {
+   "kind": "lib",
+   "file": "sonniss/2020/Articulated Sounds - Pig Farm Animal Groan/ANIMAL FARM Pig, Grunt, Breathe, Single, Isolated, 0.2m 02.wav",
+   "sha256": "80a98c3a22f15f68d11fb5e4ccca983515dc2dd55c4fb01add02f4c9e7063c6a",
+   "pack": "Sonniss GDC 2020 — Pig Farm Animal Groan",
+   "supplier": "Articulated Sounds",
    "license": "sonniss-gdc-2.0"
   },
   "pig_squeal_18": {
@@ -1495,6 +1543,14 @@
    "sha256": "faf7b8ae2b6e9df6a7a0dceb1988c1e822acab44c3995cbb3254919b72811acd",
    "pack": "Sonniss GDC 2023 — Melee Weapons Sound Effects Pack 1",
    "supplier": "David Dumais Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "wood_scrape_09": {
+   "kind": "lib",
+   "file": "sonniss/2024/InMotionAudio - Wood/WOODFric_Scrapes09_InMotionAudio_Wood.wav",
+   "sha256": "266a78885ce27d7e8991d21465306d2369a2ce103ceef29e2acc23d0417f3ec8",
+   "pack": "Sonniss GDC 2024 — Wood",
+   "supplier": "InMotionAudio",
    "license": "sonniss-gdc-2.0"
   },
   "ws_ak74_strip": {
