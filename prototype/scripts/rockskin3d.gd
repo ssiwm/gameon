@@ -1,5 +1,5 @@
 extends RefCounted
-## Skała ścian tła podziemi z modeli (wyjątek R0 w `GDD.md` §23.3) — we wszystkich tunelach kampanii, od 1.7.916 na stałe. Dev `--norockskin`:
+## Skała ścian tła podziemi z modeli (wyjątek R0 w `GDD.md` §23.3) — we wszystkich tunelach kampanii, od 1.7.929 na stałe. Dev `--norockskin`:
 ## płaskie ściany jak dawniej, do porównań i pomiaru kosztu.
 ## W pasach `FRONT` z kluczem `"skin": true` płaskie płyty ściany tła (`Level3D.build_level`) zastępują moduły wymodelowanej skały
 ## z `tools/rockskin/`: 4 kolumny × 3 rzędy, razem 32 × 12 m, powtarzalne w poziomie — kadr ma ok. 29 m, więc powtórki nie widać; w wyższym
@@ -574,7 +574,7 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 	return img
 
 ## Wiersz nieba nad skałą w każdej kolumnie mapy obszaru (od c0 − PAD do c1 + PAD), −1 — nad skałą jest strop albo ściana. Moduł ma 4 m, więc
-## w szybie pod gołym niebem wystawał ponad grunt jak mur za drzewami, także po bokach szybu (1.7.918, gdy skała zastąpiła cegłę u góry szybów).
+## w szybie pod gołym niebem wystawał ponad grunt jak mur za drzewami, także po bokach szybu (1.7.931, gdy skała zastąpiła cegłę u góry szybów).
 ## W kolumnie szybu: pierwsza pusta komórka nad jego najwyższą; obok szybu: nad gruntem, w dół albo w górę od tej wysokości.
 static func sky_rows(rows: Array, a: Dictionary, crates: Dictionary, rock: Dictionary) -> PackedInt32Array:
 	var tops: Dictionary = a["tops"]

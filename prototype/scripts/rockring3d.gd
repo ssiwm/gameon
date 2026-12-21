@@ -1,5 +1,5 @@
 extends RefCounted
-## Strop, boki, podłoga i krawędź przekroju podziemi z modeli — razem z `Rockskin3D` (wyjątek R0 w `GDD.md` §23.3), od 1.7.916 na stałe.
+## Strop, boki, podłoga i krawędź przekroju podziemi z modeli — razem z `Rockskin3D` (wyjątek R0 w `GDD.md` §23.3), od 1.7.929 na stałe.
 ## Obrys wnętrza w pasach `FRONT` z kluczem `"skin": true` dostaje pasy z `tools/rockskin/` (`rock_gen.py --kind`): odłupana warga
 ## przekroju, strop i boki z uskokami, podłoga z płyt skalnych i ubitego miału. Dev `--noring`: sama ściana tła, jak w 1.7.900 (A/B).
 ## Tylko widok: kolizja, wzrok wrogów i nawigacja idą z siatki mapy. Skała wyłącznie się cofa, więc nic nie wchodzi w otwór ani przed przekrój.
@@ -8,7 +8,7 @@ extends RefCounted
 ## prawy bok w dół), więc boki to ten sam pas obrócony, bez odbić lustrzanych. Wzór idzie przez narożnik bez przerwy: oba ramiona kończą się tym
 ## samym przekrojem, a shader wierzchołków ścina je do przekątnej (wewnętrzny narożnik wydłuża, zewnętrzny skraca). Wolny koniec pasa schodzi
 ## do linii kafla i postrzępiony nachodzi na sąsiedni płaski kafel. Kafle pod pasem są przycięte (`boxes` → `Level3D.set_skin`).
-## Przy krawędzi szybu i włazu (narożnik zewnętrzny podłogi z bokiem, 1.7.925) pas dochodzi do RIM od krawędzi i gaśnie do linii kafla (BUTT),
+## Przy krawędzi szybu i włazu (narożnik zewnętrzny podłogi z bokiem, 1.7.938) pas dochodzi do RIM od krawędzi i gaśnie do linii kafla (BUTT),
 ## jak posadzka przy otworze (`Floor3D.LIP`): kafel narożny zostawał płaski i przecinał podłogę prostym szwem. Betonowe szyby nad obszarem
 ## (`shaft_cells`, 1.3) dostają pasy boków aż pod wylot, mur w ich tle zostaje; końce pomostów opartych o pas leżą na spłyconym pasie (`decks`).
 ##
@@ -58,7 +58,7 @@ const TONE := {"roof": Vector3(1.40, 1.65, 1.96), "floor": Vector3(1.27, 1.50, 1
 static var _parts := {}                    ## "roof_a" → {"skin": Mesh, "cap": Mesh i jego tablice "v", "n", "i"}
 static var _shaders := {}
 static var _made := {}                     ## materiał kafla → czy są na dysku moduły jego pasów
-static var no_shafts := "--noshafts" in OS.get_cmdline_user_args()   ## dev i test: boki betonowych szybów płaskie, jak do 1.7.924 (`shaft_cells`)
+static var no_shafts := "--noshafts" in OS.get_cmdline_user_args()   ## dev i test: boki betonowych szybów płaskie, jak do 1.7.937 (`shaft_cells`)
 
 static func on() -> bool:
 	return Rockskin3D.on() and not "--noring" in OS.get_cmdline_user_args() and ResourceLoader.exists(DIR + "rs_roof_a.glb")

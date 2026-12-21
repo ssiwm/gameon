@@ -808,7 +808,7 @@ static func _bank(sts: Dictionary, models: Dictionary, rows: Array, d: Dictionar
 	_pine(models, Vector3(x0 - 0.3, yg + h * 0.62, -4.8), 13.0, int(d["c0"]) * 7 + 2)
 
 ## Zbocze skarpy w obrysie (x–y): krzywa przez punkty `pts` co ok. 0,15 m, z nierównością do SLOPE_WOB m, która znika na końcach (styk z darnią
-## i gruntem). Do 1.7.917 zbocze łączyło cztery punkty prostymi i na tle lasu było widać wielokąt.
+## i gruntem). Do 1.7.930 zbocze łączyło cztery punkty prostymi i na tle lasu było widać wielokąt.
 const SLOPE_WOB := 0.09
 static func _slope_line(pts: Array, seed: int) -> PackedVector2Array:
 	var nz := FastNoiseLite.new()

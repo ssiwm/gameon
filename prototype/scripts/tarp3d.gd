@@ -2,7 +2,7 @@ extends RefCounted
 ## Plandeka na meblach uśpionego stanowiska kryjówki (konserwacja, pracownia, tokarka; `view3d.gd` `_sync_dormant`) z kodu: wierzch za obrysem
 ## mebli (`top`), zaokrąglone krawędzie i narożniki, pionowe fałdy rosnące ku dołowi, poszarpany dół wsunięty pod posadzkę i podniesiony przy
 ## wiązaniach, kolor brezentu w wierzchołkach (kurz na wierzchu, ciemniejsze doliny fałd i brud przy ziemi). Raport Materialy-AAA §8, wyjątek
-## R0 w `GDD.md` §23.3 (punkt 8, „plandeki”). Do 1.7.924 plandeka była podzielonym prostopadłościanem przesuniętym szumem (płaski przód,
+## R0 w `GDD.md` §23.3 (punkt 8, „plandeki”). Do 1.7.937 plandeka była podzielonym prostopadłościanem przesuniętym szumem (płaski przód,
 ## prosty dół, ostre krawędzie, jeden kolor).
 ##
 ## Tylko widok, bez kolizji. Brezent nie rzuca cienia (61 tys. trójkątów w cieniach 13 lamp): rzuca go rzadka bryła pod nim (`proxy`), a pod
@@ -35,7 +35,7 @@ const BACK := 0.3                           ## m: tylny fartuch w dół od kraw�
 const BACK_GAP := 0.04                      ## m: tył brezentu za najgłębszym meblem
 const PROXY_IN := 0.055                     ## m: bryła cienia wsunięta pod brezent (głębiej niż doliny fałd)
 const UNDER := Vector2(0.85, 0.03)          ## przyciemnienie posadzki pod plandeką (krycie, m zaniku za obrysem)
-const TINTS := [Color(0.2, 0.21, 0.16), Color(0.215, 0.2, 0.15), Color(0.205, 0.205, 0.175)]   ## sRGB; pierwszy — kolor do 1.7.924
+const TINTS := [Color(0.2, 0.21, 0.16), Color(0.215, 0.2, 0.15), Color(0.205, 0.205, 0.175)]   ## sRGB; pierwszy — kolor do 1.7.937
 const DUST := Color(0.31, 0.30, 0.26)
 const OPEN_BACK := 32                       ## flaga roli (`roles`): wierzchołek otwartego brzegu tyłu
 const UNDER_SHADER := """shader_type spatial;
@@ -66,8 +66,8 @@ static func top(spans: Array, x: float) -> float:
 		h = maxf(h, float(s[2]) + CLEAR - SAG * d * d / (d + ROUND))
 	return h
 
-## Zakres plandeki [x0, x1, z0, z1] (m względem węzła): od skrajnego mebla do skrajnego z zapasem EDGE, w głąb jak do 1.7.924, a tył
-## co najmniej BACK_GAP za najgłębszym meblem (`spans[i][3]`; do 1.7.924 tył ławy konserwacji wystawał 2 cm za brezent).
+## Zakres plandeki [x0, x1, z0, z1] (m względem węzła): od skrajnego mebla do skrajnego z zapasem EDGE, w głąb jak do 1.7.937, a tył
+## co najmniej BACK_GAP za najgłębszym meblem (`spans[i][3]`; do 1.7.937 tył ławy konserwacji wystawał 2 cm za brezent).
 static func box(spans: Array, props: Array) -> Array:
 	var x0 := -14.0 * 1.8 / 22.0
 	var x1 := -x0
@@ -85,7 +85,7 @@ static func box(spans: Array, props: Array) -> Array:
 				z0 = minf(z0, float(spans[i][3]) - BACK_GAP)
 	return [x0, x1, z0, z1]
 
-## Ziarno wzoru z miejsca stanowiska (px): stałe między uruchomieniami (do 1.7.924 z identyfikatora węzła — co uruchomienie inna plandeka).
+## Ziarno wzoru z miejsca stanowiska (px): stałe między uruchomieniami (do 1.7.937 z identyfikatora węzła — co uruchomienie inna plandeka).
 static func seed_of(foot_px: Vector2) -> int:
 	return int(foot_px.x / 16.0) * 7 + int(foot_px.y / 16.0)
 
@@ -144,7 +144,7 @@ static func node(spans: Array, bx: Array, seed: int, layer := 1) -> Node3D:
 	root.add_child(un)
 	return root
 
-## Bryła cienia: kształt plandeki sprzed 1.7.925 (wierzch za `top`) z rzadkim podziałem, wsunięta o PROXY_IN pod brezent.
+## Bryła cienia: kształt plandeki sprzed 1.7.938 (wierzch za `top`) z rzadkim podziałem, wsunięta o PROXY_IN pod brezent.
 static func proxy(spans: Array, bx: Array) -> ArrayMesh:
 	var x0 := float(bx[0])
 	var x1 := float(bx[1])
@@ -502,7 +502,7 @@ class _Gen:
 		for i in nx:
 			for j in (back[i] as Array).size() - 1:
 				_quad(back[i][j], back[i + 1][j], back[i + 1][j + 1], back[i][j + 1])
-		# tylne narożniki: ćwiartka kuli krawędzi i walca fartucha między bokiem a fartuchem (do 1.7.924 dziura R × R w rogu wierzchu)
+		# tylne narożniki: ćwiartka kuli krawędzi i walca fartucha między bokiem a fartuchem (do 1.7.937 dziura R × R w rogu wierzchu)
 		_back_corner(Vector3(x0 + R, hl - R, z0 + R), -1.0, back[0], strip[0], rows)
 		_back_corner(Vector3(x1 - R, hr - R, z0 + R), 1.0, back[nx], strip[strip.size() - 1], rows)
 		var arr := []

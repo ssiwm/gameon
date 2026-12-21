@@ -2,9 +2,9 @@ extends RefCounted
 ## Drzwi kryjówki (wyjście, strzelnica, zamknięte D-7) z blachy i drewna gry: ościeżnica z węgarów i nadproża osadzona w licu ściany,
 ## skrzydło z ramą z płaskowników, usztywnieniami i płycinami, zawiasy z okuciami, nity, zużyte miejsca (płyta przy dole, wytarty brzeg
 ## przy zamku, próg), a D-7 ciemne i zabite deskami. Raport Materialy-AAA §8, wyjątek R0 w `GDD.md` §23.3 (punkt 8, „drzwi kryjówki”).
-## Do 1.7.924 każde drzwi były dwoma–trzema pudłami jednego koloru, a ościeżnica wisiała 7,5 cm przed ścianą.
+## Do 1.7.937 każde drzwi były dwoma–trzema pudłami jednego koloru, a ościeżnica wisiała 7,5 cm przed ścianą.
 ##
-## Tylko widok: wszystkie części w obrysie drzwi z 1.7.924 (szerokość i wysokość ramy) i za z = FRONT_MAX, bez kolizji i nawigacji. Pas
+## Tylko widok: wszystkie części w obrysie drzwi z 1.7.937 (szerokość i wysokość ramy) i za z = FRONT_MAX, bez kolizji i nawigacji. Pas
 ## interakcji, zasięg [E] i najazd kamery na strzelnicę liczą się jak dotąd z węzłów 2D (`range_door.gd`, `launch_door.gd`, `hub_prop.gd`).
 ## Tekstury i materiały są z gry (`metal`, `post` przez `Building3D.door_mats`, `Level3D.make_pbr`); nowych plików nie ma.
 ## Układ: x od środka drzwi, y od podłogi, z jak w świecie (0 = płaszczyzna gry), bo korzeń drzwi stoi w z = 0.
@@ -15,7 +15,7 @@ const Building3D := preload("res://scripts/building3d.gd")
 const KINDS := ["launch", "range", "d7"]
 const FACE_Z := -Level3D.DEPTH_BACK + Building3D.BACK   ## m: lico ściany tylnej (tynk kryjówki leży na nim, rzeźba tylko w głąb)
 const BACK_Z := FACE_Z - 0.02              ## m: tył ościeżnicy 2 cm w murze (tynk cofa się najwyżej 3,2 cm, mur za nim 5 cm)
-const FRAME_FRONT := -1.775                ## m: przód ościeżnicy (jak rama do 1.7.924)
+const FRAME_FRONT := -1.775                ## m: przód ościeżnicy (jak rama do 1.7.937)
 const FRONT_MAX := -1.55                   ## m: nic nie wychodzi przed tę głębię (pas gry i postacie przed drzwiami)
 const GAP := 0.01                          ## m: szczelina między skrzydłem a ościeżnicą
 const BAR := Vector2(0.08, 0.02)           ## m: płaskownik ramy skrzydła (szerokość, wysokość nad licem skrzydła)
@@ -228,7 +228,7 @@ static func meshes(kind: String) -> Array:
 		bolt.rings = 1
 		out.append(["DoorBolts", _mm(bolt, _facing(pr["bolts"], BOLT.y)), "steel", false])
 	if kind == "launch":
-		var wheel := TorusMesh.new()                                       # koło zamka jak do 1.7.924, z piastą
+		var wheel := TorusMesh.new()                                       # koło zamka jak do 1.7.937, z piastą
 		wheel.inner_radius = 0.17
 		wheel.outer_radius = 0.22
 		out.append(["DoorWheel", wheel, "steel", true, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 1.35, -1.64))])

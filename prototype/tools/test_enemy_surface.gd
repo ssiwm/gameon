@@ -4,6 +4,8 @@ extends SceneTree
 ## Wołek w JPEG z mapą normalnych w bezstratnym WebP (≤ 6,5 MB) i materiały z `ao_strength` / `AO_LIGHT_AFFECT`.
 ## Stare siatki Tripo (E8, `_tripo_seams`): Skoczek, Żyła i Pijawka scalone (`prep_enemy3d.py --clean`) — otwarte krawędzie ≤ 10% stanu
 ## z E0, bez oderwanych fragmentów, bliźniaki szwów UV z tą samą normalną.
+## Mostki między kończynami (raport Skoczek-AAA V1, `_limb_bridges`): trójkąt, którego wierzchołki należą do dwóch różnych kończyn (ręka kontra
+## noga albo lewa kontra prawa), w ruchu rozciąga się w długie płaskie ostrze. Skoczek i Trzosek bez mostków, reszta wrogów z rigiem w raporcie.
 ## Skóra Stalkera (STALKER_PLAN.md ST5.1–ST5.2, `_stalker_skin`, tekstury z `tools/enemy_skin.py`): mokra skóra gładka, włosy i przepaska suche
 ## i ciemne, woda w materiale gry, a kanał B ORM nie jest metalem.
 ## Godot --headless --path prototype -s tools/test_enemy_surface.gd [-- --report=PLIK]
@@ -32,6 +34,10 @@ const TRIPO_OPEN_E0 := {"skoczek": 5368, "vein": 10815, "leech": 5806}
 const TRIPO_OPEN_CUT := 0.10
 const FRAGMENT_VOLUME := 0.001
 const TWIN_NORMAL_DEG := 10.0   ## bliźniaki szwu UV (te same pozycje) — większy rozjazd normalnych to widoczna krawędź cieniowania
+## V1 raportu Skoczek-AAA: do 1.7.917 Skoczek miał 38 mostków (przednie golenie z wagami dłoni poniżej kolana, `prep_enemy3d.py --cut-limbs`).
+const LIMB_CLEAN := ["skoczek", "trzosek"]
+const LIMB_REPORT := ["wolek", "kaplan", "rzeznik", "zerca", "slepiec", "podsluchacz", "stalker"]
+const LIMB_SHARE := 0.25        ## kończyna wierzchołka: największa suma wag kości jednej kończyny, jeśli ma co najmniej tyle (inaczej tułów)
 var failures := 0
 var report: Dictionary = {}
 var broken_seams := 0
@@ -271,6 +277,66 @@ func _tripo_seams() -> void:
 		e.free()
 	report["tripo"] = out
 
+## Kończyna kości szkieletu Mixamo (także pazury `LeftClaw…` przy dłoni): "Left arm", "Right leg" albo "" (tułów, głowa, bark).
+static func _limb_of(bone: String) -> String:
+	var name := bone.trim_prefix("mixamorig:").trim_prefix("mixamorig_")
+	for side in ["Left", "Right"]:
+		if not name.begins_with(side) or name.contains("Shoulder"): continue
+		for part in ["UpLeg", "Leg", "Foot", "ToeBase"]:
+			if name.ends_with(part): return side + " leg"
+		for part in ["Arm", "ForeArm", "Hand", "Claw"]:
+			if name.ends_with(part) or name.contains(part): return side + " arm"
+	return ""
+
+## Liczba trójkątów-mostków między kończynami w siatce gry (jak `glb_bridges.py` z raportu Skoczek-AAA).
+func _bridges(kind: String) -> int:
+	var e := Enemy.new()
+	root.add_child(e)
+	check(kind + " limb setup", e.setup(kind))
+	var mi: MeshInstance3D = e.get("_mesh")
+	var sk: Skeleton3D = mi.get_node(mi.skeleton)
+	var count := 0
+	for surface in mi.mesh.get_surface_count():
+		var arrays := mi.mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		if bones.is_empty(): continue
+		var per := bones.size() / vertices.size()
+		var limb := PackedStringArray()
+		limb.resize(vertices.size())
+		for i in vertices.size():
+			var share := {}
+			for influence in per:
+				var at := i * per + influence
+				if weights[at] <= 0.0: continue
+				var name := String(mi.skin.get_bind_name(bones[at]))
+				if name == "": name = String(sk.get_bone_name(mi.skin.get_bind_bone(bones[at])))
+				var l := _limb_of(name)
+				if l != "": share[l] = float(share.get(l, 0.0)) + weights[at]
+			var best := ""
+			for l in share:
+				if best == "" or float(share[l]) > float(share[best]): best = l
+			limb[i] = best if best != "" and float(share[best]) >= LIMB_SHARE else ""
+		for t in indices.size() / 3:
+			var seen := {}
+			for c in 3:
+				var l := limb[indices[t * 3 + c]]
+				if l != "": seen[l] = true
+			if seen.size() > 1: count += 1
+	e.free()
+	return count
+
+func _limb_bridges() -> void:
+	var out := {}
+	for kind in LIMB_CLEAN:
+		var n := _bridges(kind)
+		check("%s limb bridges %d == 0" % [kind, n], n == 0)
+		out[kind] = n
+	for kind in LIMB_REPORT: out[kind] = _bridges(kind)
+	report["limb_bridges"] = out
+
 static func _find(parent: PackedInt32Array, x: int) -> int:
 	while parent[x] != x:
 		parent[x] = parent[parent[x]]
@@ -508,6 +574,7 @@ func _run() -> void:
 	_ao_maps()
 	_stalker_skin()
 	_tripo_seams()
+	_limb_bridges()
 	for kind in BUDGET:
 		var e := Enemy.new()
 		root.add_child(e)

@@ -66,7 +66,7 @@ const SLAT_STEP := 0.09                     ## m: rozstaw żaluzji kratki
 const BAR_STEP := 0.14                      ## m: rozstaw prętów kraty
 const SET_STEP := 2.0                       ## m: rozstaw odrzwi obudowy w sztolni
 const CHIP_DRAWS := 56                       ## losowania dawnych odprysków ramy (2 × 5 × 4 + 4 × 4): zużywane dalej, więc rekwizyty, podkłady i skała
-											 ## sztolni zostają na miejscu (1.7.925)
+											 ## sztolni zostają na miejscu (1.7.938)
 const PORTAL_POST := Vector2(0.28, 0.32)     ## m: szerokość (x) i głębokość (z) stojaka odrzwi u wylotu sztolni (w głębi 0,22)
 const PORTAL_CAP := 0.30                     ## m: wysokość stropnicy u wylotu — zakrywa brzeg skały z modeli (y_top − 0,12)
 const PORTAL_X := 0.02                       ## m: stojak od brzegu otworu x0 (skała kończy się na x0 + 0,12, pod stojakiem)
@@ -306,7 +306,7 @@ static func _mats() -> Dictionary:
 	}
 
 ## Rama otworu w grubości płyty ściany tła: ościeża i nadproże z betonu z fazą 2,5 cm jak w budynkach (`Building3D.CHAMFER`) — wnęka ma ramę,
-## nie gołe prostokątne cięcie (lekcja z `ATMOSPHERE_PLAN.md` F4). Do 1.7.924 z cegły z kilkunastoma odpryskami w świetle otworu: przy skale
+## nie gołe prostokątne cięcie (lekcja z `ATMOSPHERE_PLAN.md` F4). Do 1.7.937 z cegły z kilkunastoma odpryskami w świetle otworu: przy skale
 ## z modeli czytały się jak klocki (raport materiałów 2026-12-20, rys. 6). Sztolnia ma zamiast ramy odrzwia (`_build_drift`).
 ## `burn` = false (okno): bez losowań dawnych odprysków — okno ich nie miało.
 static func _frame(root: Node3D, g: Dictionary, rng: RandomNumberGenerator, mat: Material, burn := true) -> void:
@@ -321,7 +321,7 @@ static func _frame(root: Node3D, g: Dictionary, rng: RandomNumberGenerator, mat:
 	if burn:
 		_burn(rng)
 
-## Losowania dawnych odprysków (`CHIP_DRAWS`): reszta wnęki losuje dalej to samo co do 1.7.924.
+## Losowania dawnych odprysków (`CHIP_DRAWS`): reszta wnęki losuje dalej to samo co do 1.7.937.
 static func _burn(rng: RandomNumberGenerator) -> void:
 	for i in CHIP_DRAWS:
 		rng.randf()
@@ -515,7 +515,7 @@ static func _build_shelf(root: Node3D, g: Dictionary, rng: RandomNumberGenerator
 
 ## drift: boczna sztolnia w tunelu — u wylotu ciężkie odrzwia (stojaki PORTAL_POST i stropnica PORTAL_CAP) na brzegu skały z modeli, w głąb
 ## obudowa z drewnianych odrzwi co SET_STEP, nierówne skalne ściany i strop, tory na podkładach, czoło skały na końcu i daleka lampa
-## górnicza („mine”): bliska część zostaje ciemna, światło stoi w głębi. Do 1.7.924 wylot miał ceglaną ramę z odpryskami.
+## górnicza („mine”): bliska część zostaje ciemna, światło stoi w głębi. Do 1.7.937 wylot miał ceglaną ramę z odpryskami.
 static func _build_drift(root: Node3D, d: Dictionary, g: Dictionary, rng: RandomNumberGenerator, quality: int) -> void:
 	var m := _mats()
 	_burn(rng)
@@ -531,7 +531,7 @@ static func _build_drift(root: Node3D, d: Dictionary, g: Dictionary, rng: Random
 		var dt := rng.randf_range(0.0, 0.25)
 		_box(root, "RockL%d" % k, Vector3(g.ix0 - SKIN, g.y_floor, z2), Vector3(g.ix0 + il, g.iy1, z), m.rock)
 		_box(root, "RockR%d" % k, Vector3(g.ix1 - ir, g.y_floor, z2), Vector3(g.ix1 + SKIN, g.iy1, z), m.rock)
-		_box(root, "RockTop%d" % k, Vector3(g.ix0 - SKIN, g.iy1 - dt, z2), Vector3(g.ix1 + SKIN, g.y_top + 0.05, z), m.rock)   # do brzegu otworu: bez ramy (od 1.7.925) pas y_top − 0,08…y_top prześwitywał przy --norockskin
+		_box(root, "RockTop%d" % k, Vector3(g.ix0 - SKIN, g.iy1 - dt, z2), Vector3(g.ix1 + SKIN, g.y_top + 0.05, z), m.rock)   # do brzegu otworu: bez ramy (od 1.7.938) pas y_top − 0,08…y_top prześwitywał przy --norockskin
 		z = z2
 		k += 1
 	_box(root, "Face", Vector3(g.ix0, g.y_floor, g.z_back - SKIN), Vector3(g.ix1, g.iy1, g.z_back), m.rock)

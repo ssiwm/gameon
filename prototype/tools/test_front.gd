@@ -481,7 +481,7 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 
 
 ## FRONT_SKIP: zakres bez pierwszego planu nie dostaje żadnego elementu (z zapasem MARGIN).
-## Trzcina rośnie tylko pod gołym niebem (1.7.918): pod dachem i w sztolni nie ma kęp, a więc i kryjówki (`level.gd _build_reed_cells`, ta sama reguła).
+## Trzcina rośnie tylko pod gołym niebem (1.7.931): pod dachem i w sztolni nie ma kęp, a więc i kryjówki (`level.gd _build_reed_cells`, ta sama reguła).
 func _check_reeds(map_id: String, rows: Array) -> void:
 	var root := Node3D.new()
 	Level3D.build_liquid_props(root, rows)
@@ -1102,7 +1102,7 @@ func _check_vault(rows: Array) -> void:
 	_check(Level3D.interior_ribs(rows).is_empty(), "kryjówka: żebra z kafli w budynku 3D (%s)" % [Level3D.interior_ribs(rows)])
 	for b: Dictionary in Level3D.buildings:
 		_check_vault_one(rows, b, "kryjówka %d–%d r%d" % [int(b["c0"]), int(b["c1"]), int(b["r0"])])
-		# żebra stropu płytkie i kończą się przed przekrojem (1.7.919): pełne (1,06 m) stały przed ścianą rzędem czarnych końców jak zęby piły
+		# żebra stropu płytkie i kończą się przed przekrojem (1.7.932): pełne (1,06 m) stały przed ścianą rzędem czarnych końców jak zęby piły
 		var rib: Array = b.get("ribs", [])
 		var ribs := 0
 		for xf: Transform3D in Building3D.parts(b, rows)["beam"]:
@@ -1973,7 +1973,7 @@ func _check_strata() -> void:
 
 ## Ściana tła pod ziemią (przegląd spójności, pkt 2 — cegła w kieszeniach): w pasach przekroju `mine` i `tunnel` całe tło ze skały, szyb spod
 ## posterunku 1.3 skałą tylko poniżej betonu, tło na powierzchni i w budynkach (hale, kryjówka, B1) dalej murem; wnęka kratki w skale ma skalne
-## ściany (`Niches3D._building_wall`), a oprawę samej kratki z betonu (od 1.7.925, sprawdza `test_niches.gd` (7a)).
+## ściany (`Niches3D._building_wall`), a oprawę samej kratki z betonu (od 1.7.938, sprawdza `test_niches.gd` (7a)).
 func _check_back_rock() -> void:
 	var want_rock := {"z1_m1": [], "z1_m2": [], "z1_m3": []}
 	for m: String in ["z1_m1", "z1_m2", "z1_m3", "z1_hub", "z1_b1"]:

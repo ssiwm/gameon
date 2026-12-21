@@ -65,10 +65,21 @@ bez crossfade'u i bez dziury w energii.
   a z bliska (1.7.913, raport Trzosek-AAA S2–S3) trzy dźwięki, po których słychać, co się stało: narastający warkot ostrzegawczy (`trzosek_growl`:
   zauważył cię, czasem postawa po odskoku), zęby w ciele z szarpnięciem i warkotem (`trzosek_bite`) oraz suchy trzask zębów w powietrzu
   (`trzosek_snap`) — oba dokładnie w chwili kontaktu, u każdego gracza z tego samego zdarzenia `visual_attack_seq`,
+  oraz dwa głosy watahy (1.7.914, S4): dwunutowe poszczekiwanie (`trzosek_yap`) 0,28 s po warknięciu „zauważył cię”, gdy wilk daje znać kolegom — raz na
+  watahę na 3 s, samotny milczy — i jeden skowyt (`trzosek_yelp`), gdy pęka morale; model rusza wtedy pyskiem (`cry_seq` w kontrakcie widoku), a hałasu w `NoiseMgr` z nich nie ma,
+  oraz odgłos łap (1.7.915, S1): `trzosek_step` — pazury i opuszka na kamieniu, desce i blasze, `trzosek_pad` — głucho na ziemi, po pięć wariantów; w wodzie plusk z kroków
+  gracza, w galopie dwa uderzenia na cykl (przednie łapy ciszej i wyżej), w stępie o 6 dB ciszej, najwyżej 4 głosy naraz na całą watahę i bez hałasu w `NoiseMgr`,
+  oraz pazury na deskach (1.7.916, L10): `trzosek_rake` — pięć pociągnięć po drewnie, głośno w ciosie, ciszej między ciosami i u kopiącego; hałas barykady bez zmian, najwyżej 3 głosy naraz,
+  a we śnie (1.7.917, S5) powolny oddech dużego psa z nagrań: `trzosek_sleep` ma trzy warianty po ok. 2,5 s — skomlenie przez sen, węszenie z westchnieniem i stłumione szczeknięcia przez zamknięty pysk (bez nagrań gra dotychczasowa synteza),
+  Skoczek (1.7.927, raport Skoczek-AAA S1, S3; do 1.7.926 głos Trzoska o 0,8 niżej) — suchy, wysoki owad zamiast psa, sama synteza (`_skoczek` w `bake_sfx.py`):
+  syk z klekotem żuwaczek w poruszeniu pod stropem (`skoczek_hiss`, raz na początku poruszenia, lokalnie u każdego gracza, bez hałasu w `NoiseMgr`), wrzask w locie
+  zasadzki (`skoczek_shriek`, zdarzenie `shriek` przy zapowiedzi spadku — `windup_voice`), przyspieszający klekot ze świstem przed ciosem i doskokiem (`skoczek_attack`),
+  chrzęst pazurów przy każdym lądowaniu (`skoczek_land`, głośniej z wyższego lotu; łoskot spadku `impact_hard` bez zmian), urwany pisk przy śmierci (`skoczek_death`)
+  i szybki, suchy stukot w biegu (`skoczek_step`, pięć wariantów: para pazurów na kontakt, na blasze wyżej i głośniej, w ziemi ciszej, w wodzie plusk; bez wstrząsu i hałasu),
   Wołek — parsknięcie i ryk byka (`wolek_*`), Ślepiec — przyspieszające klikanie i świst oddechu (`slepiec_*`), Podsłuchacz —
   dwugłosowy, drżący wrzask alarmu (`podsluchacz_scream`), Pijawka — bulgot i syk (`leech_growl`, `leech_shriek`), Żyła — tętniący
   pomruk i wielogłosowy ryk (`zyla_growl`, `zyla_roar`); elity: zawodzący krzyk Kapłana (`kaplan_scream`, zdarzenie `scream`), ryk szarży Rzeźnika (`rzeznik_roar`), chwyt Żercy (`zerca_grab`, `scream`) i jego cichy oddech przy tropieniu (`zerca_warn`, zdarzenie `warn` przez `_cue_fx`). `attack` gra przy zapowiedzi ciosu (zbocze `winding` w `enemy.gd`), `death`
-  przy śmierci; tabela gatunek → rodzina: `enemy_defs.gd` (pole `voice`) (Skoczek mówi głosem Trzoska, zdemaskowany Mimik — Ślepca, Ćma milczy).
+  przy śmierci; tabela gatunek → rodzina: `enemy_defs.gd` (pole `voice`) (zdemaskowany Mimik mówi głosem Ślepca, Ćma milczy).
 * **Kroki** — pięta + palce, 5 wariantów × 4 powierzchnie (beton/metal modalny/ziemia z chrzęstem/woda z bąblami).
 * **Ambient** — stereo z niezależnych realizacji, okresowe; nowe emitery jednorazowe (podmuch, skrzyp, huk, zew).
 * **Pogoda** (`weather_fx.gd`, faza C): `amb_rain` (deszcz na gruncie i listowiu: szum pasmowy 2–9 kHz + trzask kropel + plinki w kałużach), `amb_rain_roof` (deszcz na dachu / blasze: tupot kropel na rezonującej płycie), `thunder_1..3` (blisko: trzask + ostry rumor, daleko: sam turlający się pomruk); wiatr burzy i mgły to istniejący `amb_wind`, mokre kroki to istniejący `step_water`. 157 assetów, audyt 0 uwag.

@@ -1,5 +1,5 @@
 extends RefCounted
-## Ziemne stopnie z licem z kłód: 1.1 (rampa kopalni i dwa wały) i 1.2 (wał przy wejściu); wyjątek R0 w `GDD.md` §23.3, punkt 7. Do 1.7.923
+## Ziemne stopnie z licem z kłód: 1.1 (rampa kopalni i dwa wały) i 1.2 (wał przy wejściu); wyjątek R0 w `GDD.md` §23.3, punkt 7. Do 1.7.936
 ## stopień był gołą skrzynką kafla. Teraz lico to sześć poziomych kłód przy trzech palikach, kafel stopnia stoi CUT za licem, a kafel pod nim
 ## dostaje pełną skrzynkę (`Level3D.skin_boxes`): zasłonięty z czterech stron miał sam przód, więc latarka świeciła szczeliną w pustkę i rysowała
 ## jasną kreskę (próba z raportu materiałów). Bieg bez pagórka za bryłą (rampa kopalni) przykrywa za pasem gry skarpa z ziemi.

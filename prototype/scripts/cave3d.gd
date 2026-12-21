@@ -4,9 +4,9 @@ extends RefCounted
 ## skały (`Level3D.rock_rects`), za płaszczyzną gry strop jaskini w głąb, tylna ściana, boki i zbocza wychodni schodzące do gruntu po obu
 ## końcach płyty. Wnętrze zasłonięte od nieba (AO w alfie koloru wierzchołków), skalne dno nad gruntem i nieregularne obrzeże wylotu
 ## (bez tego wnętrze czytało się z boku jak płaska, prześwitująca tafla). Czysta oprawa: bez kolizji, wpływu na wzrok wrogów, hałas i Uwagę; mapa ASCII, ścieżka i nawigacja bez zmian.
-## Czoła zboczy i obrzeże wylotu (1.7.925): bryły skały z płaskich ścian (`_relief`: płaszczyzny brył w upadzie warstw 13,9° i płytki
+## Czoła zboczy i obrzeże wylotu (1.7.938): bryły skały z płaskich ścian (`_relief`: płaszczyzny brył w upadzie warstw 13,9° i płytki
 ## na wierzchu, 0–RELIEF_MAX za tłem gry) z twardymi krawędziami — gładkie wybrzuszenia czytały się jak plastelina; płaskie 17-metrowe
-## czoło zbocza wyglądało na tekturę. Czoło w FACE_CHUNKS węzłach na stronę (odrzucanie poza kadrem). `--flatcave`: płaskie jak do 1.7.924.
+## czoło zbocza wyglądało na tekturę. Czoło w FACE_CHUNKS węzłach na stronę (odrzucanie poza kadrem). `--flatcave`: płaskie jak do 1.7.937.
 ## Wpis w danych mapy (`CAVES`, czyta `level.gd`): {"c0", "c1" (kolumny płyty, włącznie), "r0", "r1" (wiersze płyty, włącznie), "floor" (wiersz
 ## gruntu pod jaskinią — jego wierzch to dno), "d" (m: głębokość jaskini za ścianą tła; brak = DEPTH), "slope" (m: szerokość zbocza; brak = SLOPE)}.
 
@@ -54,7 +54,7 @@ static var _noise_big: FastNoiseLite
 static var _noise_col: FastNoiseLite
 static var _mat: Material
 static var _occ: Dictionary = {}           ## granice wnętrza budowanej jaskini (`_bounds`), puste dla ścian zewnętrznych — zasłonięcie w `_tri`
-static var relief := not OS.get_cmdline_user_args().has("--flatcave")   ## bryły na czołach; `--flatcave` (zrzuty i koszt A/B): płaskie jak do 1.7.924
+static var relief := not OS.get_cmdline_user_args().has("--flatcave")   ## bryły na czołach; `--flatcave` (zrzuty i koszt A/B): płaskie jak do 1.7.937
 static var _gate := Vector3.ZERO           ## x0, x1, yb budowanej jaskini: bryły gasną przy spodzie płyty i przy jej końcach nad nim
 static var _gate_bot := 0.0                ## m: y najniższego wiersza czoła; wiersze _gate_bot + j · _gate_dy wspólne z ościeżami
 static var _gate_n0 := 0                   ## wierszy czoła pod gruntem: ościeże zaczyna się od wiersza _gate_n0

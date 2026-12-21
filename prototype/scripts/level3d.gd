@@ -124,7 +124,7 @@ static func make_mat(col: Color, rough := 0.95, noise_freq := 0.06, bump := 0.6)
 
 const PBR_DIR := "res://art/world3d/"
 ## Powtórzeń tekstury cegły na metr. Na teksturze są 64 rzędy (`world_pbr_import.py` `brickwork`), więc 0,21 daje rząd 7,4 cm jak w prawdziwym
-## murze, a ten sam fragment wraca dopiero co 4,8 m (do 1.7.919: 32 rzędy, powtórka co 1,2 m w pionie). Do 1.7.907 rząd miał 4,5 cm, czyli mur
+## murze, a ten sam fragment wraca dopiero co 4,8 m (do 1.7.932: 32 rzędy, powtórka co 1,2 m w pionie). Do 1.7.907 rząd miał 4,5 cm, czyli mur
 ## z cegieł wielkości klocków (przegląd świata 2026-12-19). Jedna liczba dla ścian, budynków, wnęk i gruzu.
 const BRICK_PER_M := 0.21
 ## Krycie warstwy brudu wg rodzaju: organiczny (grunt, błoto, drewno) dawał na przekroju gruntu wielkie ciemne plamy jak kamuflaż — widoczne
@@ -835,7 +835,7 @@ static func roof_x(rows: Array, run: Dictionary) -> Vector2:
 
 ## Słupy szopy `run` (pas dolny wiązara o grubości `bar`): {"all": belki, "posts": [[słup, wierzch gruntu, kafel]], "knees": [[zastrzał, słup]],
 ## "feet": [[podwalina, słup, wierzch gruntu]]}. Zastrzały idą w stronę dachu do osi oczepu (przy końcu dachu krótsze), pod słupem na suchym
-## gruncie leży podwalina, a w cieczy słup sięga pod dno niecki (do 1.7.924 kończył się 6 cm pod taflą).
+## gruncie leży podwalina, a w cieczy słup sięga pod dno niecki (do 1.7.937 kończył się 6 cm pod taflą).
 static func shed_posts(rows: Array, run: Dictionary, bar: float) -> Dictionary:
 	var out := {"all": [], "posts": [], "knees": [], "feet": []}
 	var xr := roof_x(rows, run)
@@ -886,7 +886,7 @@ static func _strut(a: Vector3, b2: Vector3, w: float) -> Transform3D:
 const FOOT := {"-": Vector3(0.48, 0.10, 0.26), "=": Vector3(0.30, 0.03, 0.22), "roof": Vector3(0.50, 0.12, 0.44)}
 const FOOT_SINK := 0.03                    ## m: tyle podkładka siedzi w gruncie
 ## m: noga w cieczy sięga tyle pod wierzch kafla — pod najgłębsze dno niecki (`_run_profile`: błoto do 0,60 × 1,25 m, woda i olej do 1,20 × 1,25 m);
-## niżej chowa ją bryła gruntu. Do 1.7.924 kończyła się 6 cm pod taflą i wisiała w wodzie.
+## niżej chowa ją bryła gruntu. Do 1.7.937 kończyła się 6 cm pod taflą i wisiała w wodzie.
 const LIQUID_POST_SINK := {"m": 0.8, "O": 1.6, "~": 1.6}
 const KNEE_MIN := 0.45                     ## m: krótszego zastrzału nie stawiamy
 
@@ -1767,7 +1767,7 @@ static func _build_deck_supports(parent: Node3D, rows: Array, steel: Material) -
 	_multimesh(parent, BoxMesh.new(), parts["="], steel)
 
 ## Belki podpór pomostów: {"-": [Transform3D pudła 1×1×1], "=": […], "caps", "knees", "feet", "legs": te same belki z podziałem (testy)}.
-## Od 1.7.925 pod tylną krawędzią pokładu na nogach leży oczep, a zastrzały (0,3 wysokości nogi, 0,5–0,9 m; środkowe nogi w obie strony)
+## Od 1.7.938 pod tylną krawędzią pokładu na nogach leży oczep, a zastrzały (0,3 wysokości nogi, 0,5–0,9 m; środkowe nogi w obie strony)
 ## kończą się w nim — wcześniej kończyły się 7 cm pod deskami, 0,6 m od nogi, i niczego nie podpierały. Noga na suchym gruncie stoi na
 ## podkładce, a w cieczy sięga pod dno niecki.
 static func deck_support_parts(rows: Array) -> Dictionary:
@@ -3009,7 +3009,7 @@ static func _rock_tile_mesh() -> ArrayMesh:
 
 ## Beton kafli `C` i płyt przekroju (`front3d.gd` FrontFloor): tekstura, ORM i brud („stone”) jak `make_pbr("concrete", 0.33, …)`, ale w shaderze
 ## skały z płatami (`PATCH_GLSL_UV`) — kafel 3 m układał w dolnej hali 1.2 tę samą ciemną plamę osiem razy w kadrze (przegląd podziemi
-## 2026-12-11, `GDD.md` §23.3 wyjątek R0). Do 1.7.919 powtórkę miała ukryć druga, trzy razy większa skala: rozmywała beton (54 px na metr, ekran
+## 2026-12-11, `GDD.md` §23.3 wyjątek R0). Do 1.7.932 powtórkę miała ukryć druga, trzy razy większa skala: rozmywała beton (54 px na metr, ekran
 ## 4K pokazuje 146), a plama i tak wracała co 3 m w piwnicy kryjówki i pompowni 1.2 (wyjątek R0 2026-12-20). AO bez wpływu na światło bezpośrednie jak w StandardMaterial3D; mokry
 ## przebieg z `make_pbr`. Dev `--noconcretemix`: zwykły StandardMaterial3D (A/B).
 static func concrete_material() -> Material:
@@ -3294,7 +3294,7 @@ static func strata_rock(c: int, r: int) -> bool:
 ## miały ceglany prostokąt w kształcie pustki, ze schodkowym brzegiem o skałę nad nim. Także całe pasy przekroju `tunnel` i `mine` (pod
 ## budynkiem wierzch kolumny leży głębiej — sam warunek głębokości zostawiał ceglane łaty). Cegła zostaje w pasach budynków (`station`,
 ## `bunker`: hale, kryjówka), w szybach z betonu i na powierzchni. Skałą jest też każda kieszeń w gruncie: najbliższe lite kafle w wierszu po obu
-## stronach leżą pod ziemią i co najmniej po jednej stronie jest to grunt `#` (`_flank`) — szyby, rampa 1.1, galeria i sztolnia 1.2. Do 1.7.917
+## stronach leżą pod ziemią i co najmniej po jednej stronie jest to grunt `#` (`_flank`) — szyby, rampa 1.1, galeria i sztolnia 1.2. Do 1.7.930
 ## grunt liczył się dopiero STRATA_DEPTH kafli pod wierzchem, więc u góry szybów i w całej galerii 1.2 stał w ziemi ceglany mur.
 ## Dev `--nobackrock` — cegła jak do 1.7.629.
 static func back_rock(c: int, r: int) -> bool:
@@ -5224,7 +5224,7 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	var reed_shader := Shader.new()
 	reed_shader.code = REED_SHADER
 
-	# ---------------- kałuże usunięte w 1.7.918: stały zawsze, także pod dachem i bez deszczu, i wyglądały jak cienie bez przedmiotu (w deszczu
+	# ---------------- kałuże usunięte w 1.7.931: stały zawsze, także pod dachem i bez deszczu, i wyglądały jak cienie bez przedmiotu (w deszczu
 	# kałuże pod gołym niebem rysuje WET_SHADER). Losowania zostają, żeby trzcina i patyki dalej rosły na swoich miejscach
 	var near: Dictionary = {}
 	for run in runs:
@@ -5254,7 +5254,7 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	var idx := PackedInt32Array()
 	# trzcina rośnie tylko pod gołym niebem: kępa w kolumnie z bryłą nad wodą (sztolnia, tunel, hala — jak `weather_roof` deszczu) idzie
 	# do siatki-odpadu; losowania zostają te same, więc kępy i patyki pod niebem stoją jak dawniej. Do 1.7.838 zielona trzcina rosła
-	# w zalanej sztolni 1.1 (przegląd podziemi 2026-12-11), a do 1.7.917 pas przy tylnym brzegu. Patyki zostają też pod ziemią (naniesione
+	# w zalanej sztolni 1.1 (przegląd podziemi 2026-12-11), a do 1.7.930 pas przy tylnym brzegu. Patyki zostają też pod ziemią (naniesione
 	# z wodą). Ten sam warunek ma osłona w trzcinie (level.gd `_build_reed_cells`).
 	var roof := {}
 	var dv := PackedVector3Array()

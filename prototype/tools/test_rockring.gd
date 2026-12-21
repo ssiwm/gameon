@@ -17,19 +17,19 @@ extends SceneTree
 ##     świata (`view3d.gd`, krok `rock`), a za cofniętym pasem widać by było szparę nad zasypanym kaflem.
 ## (8) peron przy torze drezyny (1.2): pas podłogi także na kaflach koryta, skruszona krawędź na jego brzegu, a tam, gdzie stają postacie,
 ##     stopa nie wisi wyżej niż 4 cm nad betonem.
-## (9) ściany po zawale (`Rockring3D.fall_segments`, od 1.7.924): dokładnie te krawędzie, które zawał zamyka bryłą (1.1: bok (231, 29–33),
+## (9) ściany po zawale (`Rockring3D.fall_segments`, od 1.7.937): dokładnie te krawędzie, które zawał zamyka bryłą (1.1: bok (231, 29–33),
 ##     1.2: bok (66, 36–38) i strop (66–71, 41)) i krawędzie przy zawale, które przed nim nie miały pasa (strop (66, 41) i (71, 41)), z końcami
 ##     jak przy reszcie pasów; przy zawale żadna krawędź z materiałem nie zostaje bez pasa poza `WANT_BARE`; przycięte są tylko kafle, które
 ##     nie były już pod pasem; przekrój bez dziur i nic w otworze w wierszach po zawale, wszystko pod jednym węzłem `RockFall`; przy tych
 ##     samych wierszach nic.
-## (10) krawędzie szybów i włazów (1.7.925): pas podłogi, a przy podłodze także pas boku szybu, dochodzi do RIM od krawędzi i gaśnie do
+## (10) krawędzie szybów i włazów (1.7.938): pas podłogi, a przy podłodze także pas boku szybu, dochodzi do RIM od krawędzi i gaśnie do
 ##     linii kafla (BUTT); kafel narożny ma tam pełny brzeg, za nim jest przycięty; dokładnie `WANT_LIP` i `WANT_WALL_LIP` (przy kracie
 ##     włazu 1.2 bok zostaje płaski); żaden kafel podłogi nad krawędzią otworu nie zostaje płaski.
-## (11) betonowe szyby 1.3 (`Rockring3D.shaft_cells`, 1.7.925): boki trzech szybów z pasów betonu od tunelu do wylotu (`WANT_SHAFT`,
+## (11) betonowe szyby 1.3 (`Rockring3D.shaft_cells`, 1.7.938): boki trzech szybów z pasów betonu od tunelu do wylotu (`WANT_SHAFT`,
 ##     SHAFT_EDGES krawędzi więcej niż z `no_shafts`, w 1.1 i 1.2 żadnej), wzór pozostałych pasów bez zmian (każda krawędź w tym samym
 ##     miejscu wzoru), mur w tle zostaje (komórki szybów poza skórą), płyta muru zachodzi pod beton (`plates`) dalej, niż beton cofa się
 ##     przy ścianie tła.
-## (12) pomosty oparte o pas boku (1.7.925): `WANT_DECKS` styków; pas pod końcem pokładu płytszy (`Rockring3D.deck_k`, shader `decks`):
+## (12) pomosty oparte o pas boku (1.7.938): `WANT_DECKS` styków; pas pod końcem pokładu płytszy (`Rockring3D.deck_k`, shader `decks`):
 ##     pokład najdalej DECK_GAP od skały i betonu, najwyżej 4 pomosty na moduł, parametry węzłów zgodne z odcinkiem; warga przekroju zostaje.
 ## (13) dwa wolne końce na jednej linii (1.3: szyb 38–43, prawy bok w kolumnie 43, styk wierszy 29/30 — koniec betonowego boku szybu i
 ##     początek skalnego boku tunelu; `WANT_FLAPS`): postrzępiony brzeg za końcem leży w shaderze wyżej niż zejście sąsiada (`FLAP_Z`),

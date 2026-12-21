@@ -23,13 +23,13 @@ extends SceneTree
 ##     na zewnątrz, krążki przodem i tyłem na zewnątrz, mokry przebieg; skarpa tylko przy rampie, pod wierzchem w pasie gry; runo i krawędź
 ##     przekroju nie stoją nad licem (korzenie całą szerokością), a reszta zostaje na tych samych miejscach; skarpa podnosi tylko runo z wierzchu
 ##     pod sobą, inne piętro w tych kolumnach (1.1: wiersz 23 nad rampą) zostaje.
-## (10) połączenia (punkt 8, 1.7.925): podpory pomostów (`Level3D.deck_support_parts`) z oczepem pod pomostem, zastrzałami od wysokości
+## (10) połączenia (punkt 8, 1.7.938): podpory pomostów (`Level3D.deck_support_parts`) z oczepem pod pomostem, zastrzałami od wysokości
 ##     `DECK_KNEE_FROM` z końcami w oczepie i w nodze, nogą w cieczy zanurzoną głęboko i podkładką na gruncie, nic w pasie chodu; słupy wiaty
 ##     1.2 (`Level3D.shed_posts`) z zastrzałami w oczepie i słupie, podwalinami na gruncie i słupami w cieczy pod powierzchnią.
-## (11) drzwi kryjówki (`hubdoor3d.gd`, 1.7.925): wyjście, strzelnica i D-7 w obrysie z 1.7.924, tył ościeżnicy w licu ściany, nic przed
+## (11) drzwi kryjówki (`hubdoor3d.gd`, 1.7.938): wyjście, strzelnica i D-7 w obrysie z 1.7.937, tył ościeżnicy w licu ściany, nic przed
 ##     FRONT_MAX, bez kolizji, warstwa świata, blacha i drewno z tekstur gry, bez rdzy (minia), nity bez cienia, zawiasy, przody ścianek na
 ##     zewnątrz, bez współpłaszczyznowych lic, siatki z pamięci przy drugiej budowie.
-## (12) plandeki kryjówki (`tarp3d.gd`, 1.7.925): siatka zamknięta poza dołem i tyłem pod fartuchem (także tylne narożniki wierzchu), ścianki na zewnątrz, nic w meblach i wierzch ≥ 2 cm nad
+## (12) plandeki kryjówki (`tarp3d.gd`, 1.7.938): siatka zamknięta poza dołem i tyłem pod fartuchem (także tylne narożniki wierzchu), ścianki na zewnątrz, nic w meblach i wierzch ≥ 2 cm nad
 ##     nimi, przód za −0,05 m, fałdy, dół nierówny i pod posadzką, wiązania podciągnięte, kolor z wierzchołków w trzech odcieniach, ta sama
 ##     siatka przy powtórnej budowie, budżet trójkątów, brezent bez cienia, bryła cienia pod nim, płat pod plandeką w obrysie.
 ## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
@@ -944,7 +944,7 @@ func _on_slope(x: float, y0: float) -> bool:
 			return true
 	return false
 
-## (10) Podpory pomostów i wiat (1.7.925): zastrzał kończy się w oczepie, dołem w nodze, oczep pod tylną krawędzią pokładu, podkładka
+## (10) Podpory pomostów i wiat (1.7.938): zastrzał kończy się w oczepie, dołem w nodze, oczep pod tylną krawędzią pokładu, podkładka
 ## na suchym gruncie, w cieczy noga pod dnem niecki i bez podkładki, nic nowego w pasie gry.
 func _check_supports() -> void:
 	var T := Level3D.T
@@ -1057,7 +1057,7 @@ func _ends_in(beam: Transform3D, end: float, box: Transform3D) -> bool:
 func _box_aabb(x: Transform3D) -> AABB:
 	return x * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
 
-## (11) Drzwi kryjówki (`hubdoor3d.gd`, 1.7.925): w obrysie z 1.7.924, ościeżnica w licu ściany, nic przed FRONT_MAX, bez kolizji, warstwa
+## (11) Drzwi kryjówki (`hubdoor3d.gd`, 1.7.938): w obrysie z 1.7.937, ościeżnica w licu ściany, nic przed FRONT_MAX, bez kolizji, warstwa
 ## świata, materiały z tekstur gry, nity bez cienia, przody ścianek na zewnątrz, bez współpłaszczyznowych lic z przodu i z boków, pamięć siatek.
 func _check_hub_doors() -> void:
 	var outline := {"launch": Rect2(-1.05, 0.0, 2.1, 2.95), "range": Rect2(-0.8, 0.0, 1.6, 2.6), "d7": Rect2(-1.05, 0.0, 2.1, 2.95)}
@@ -1106,7 +1106,7 @@ func _check_hub_doors() -> void:
 			box = box.merge(AABB(x.origin - Vector3(hr.x, hr.y * 0.5, hr.x), Vector3(2.0 * hr.x, hr.y, 2.0 * hr.x)))
 		var o: Rect2 = outline[kind]
 		_check(box.position.x >= o.position.x - 0.005 and box.end.x <= o.end.x + 0.005 and box.position.y >= -0.005 and box.end.y <= o.end.y + 0.005,
-				"drzwi %s: części %s poza obrysem z 1.7.924 %s" % [kind, box, o])
+				"drzwi %s: części %s poza obrysem z 1.7.937 %s" % [kind, box, o])
 		_check(box.position.z >= HubDoor3D.FACE_Z - 0.03 and box.position.z <= HubDoor3D.FACE_Z + 0.005, "drzwi %s: tył %.3f m nie w licu ściany" % [kind, box.position.z])
 		_check(box.end.z <= HubDoor3D.FRONT_MAX, "drzwi %s: przód %.3f m przed %.2f m" % [kind, box.end.z, HubDoor3D.FRONT_MAX])
 		for nm: String in ["DoorSteel", "DoorPaint", "DoorRivets", "DoorHinges", "DoorSeal"] + ([] if kind == "d7" else ["DoorBare"]):
@@ -1175,7 +1175,7 @@ func _coplanar(boxes: Dictionary) -> Array[String]:
 						out.append("%s %s / %s %s oś %d" % [all[i][0], a, all[j][0], b, ax])
 	return out
 
-## (12) Plandeki kryjówki (`tarp3d.gd`, 1.7.925) na trzech uśpionych stanowiskach, z obrysem mebli jak w grze (`view3d.gd` `_tarp_spans`).
+## (12) Plandeki kryjówki (`tarp3d.gd`, 1.7.938) na trzech uśpionych stanowiskach, z obrysem mebli jak w grze (`view3d.gd` `_tarp_spans`).
 func _check_tarps() -> void:
 	var V3: GDScript = load("res://scripts/view3d.gd")
 	var v: Node = V3.new()

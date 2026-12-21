@@ -7,9 +7,9 @@ extends SceneTree
 ## (4) płyty ściany tła: w otworze ich nie ma, poza nim są te same co bez wnęki,
 ## (5) las: żadne drzewo nie stoi w korytarzu wnęki (z zapasem `TREE_MARGIN`),
 ## (6) jaskinie (`scripts/cave3d.gd`, stała `CAVES`): bryła w warstwie świata z cieniem, materiał skały z drugą skalą tekstury (jak płyta), nie wychodzi przed tło gry, obrys lasu obejmuje wychodnię, prostokąty skały w mapie, wnętrze zasłonięte od nieba (AO z alfy koloru) przy pełnym niebie wierzchu, skalne dno nad gruntem;
-##     czoła zboczy i obrzeże wylotu z bryłami (1.7.925): płaskie ściany brył z twardymi krawędziami, przód ku kamerze, głębokość 0–0,6 m,
+##     czoła zboczy i obrzeże wylotu z bryłami (1.7.938): płaskie ściany brył z twardymi krawędziami, przód ku kamerze, głębokość 0–0,6 m,
 ##     szwy bez szczelin, dno bez półki przed ościeżami, budżet trójkątów, ta sama siatka przy dwóch budowach, `--flatcave` płaskie jak dawniej.
-## (7) rama otworu (1.7.925): pas między brzegiem skały z modeli a światłem otworu zamyka lico ramy — w sztolni drewniane odrzwia, w pozostałych
+## (7) rama otworu (1.7.938): pas między brzegiem skały z modeli a światłem otworu zamyka lico ramy — w sztolni drewniane odrzwia, w pozostałych
 ##     beton — bez odprysków w świetle otworu, w sztolni ciężkie odrzwia przy wylocie bez drugich tuż za nimi.
 ## godot --headless --path prototype -s tools/test_niches.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
@@ -186,7 +186,7 @@ func _check_caves(id: String, rows: Array, caves: Array) -> int:
 		if mi == null or mi.mesh == null:
 			continue
 		var yg := -float((caves[i] as Dictionary)["floor"]) * Level3D.T
-		for part: MeshInstance3D in _cave_nodes(root, i):              # bryła i węzły czół zboczy (1.7.925)
+		for part: MeshInstance3D in _cave_nodes(root, i):              # bryła i węzły czół zboczy (1.7.938)
 			var pn := String(part.name)
 			_check(part.layers == 1, "%s: %s na warstwach %d (ma być sam świat)" % [id, pn, part.layers])
 			_check(part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "%s: %s nie rzuca cienia" % [id, pn])
@@ -244,7 +244,7 @@ func _cave_nodes(root: Node3D, i: int) -> Array[MeshInstance3D]:
 			out.append(c)
 	return out
 
-## Powierzchnie czół z bryłami (1.7.925): czoła zboczy „face_*”, ościeża „jamb_*”, warga stropu „lip_t”.
+## Powierzchnie czół z bryłami (1.7.938): czoła zboczy „face_*”, ościeża „jamb_*”, warga stropu „lip_t”.
 func _relief_surface(nm: String) -> bool:
 	return nm.begins_with("face_") or nm.begins_with("jamb_") or nm == "lip_t"
 
@@ -278,7 +278,7 @@ func _span_at(tri: PackedVector3Array, y: float) -> Vector2:
 func _edge_key(a: Vector3, b: Vector3) -> Array:
 	return [a, b] if a < b else [b, a]
 
-## Czoła zboczy i obrzeże wylotu z bryłami (1.7.925, cave3d.gd `_relief`): (R1) każda strona ma węzeł czoła z powierzchniami „face_*” i
+## Czoła zboczy i obrzeże wylotu z bryłami (1.7.938, cave3d.gd `_relief`): (R1) każda strona ma węzeł czoła z powierzchniami „face_*” i
 ## „jamb_*”, głębokość 0–RELIEF_MAX za tłem gry, większość czoła głębiej niż 5 cm; (R2) płaskie ściany brył: normalna wierzchołka = normalna
 ## trójkąta (gładkie normalne robiły plastelinę), udział płaskich i ostrych styków; (R3) przód każdego trójkąta ku kamerze; (R4) bez szczelin:
 ## krawędź czoła lub ościeża użyta raz nad gruntem leży na płaszczyźnie tła (bryły tam gasną) — szwy czoło–ościeże, czoło–zbocze, ościeże–grzbiet
@@ -287,7 +287,7 @@ func _edge_key(a: Vector3, b: Vector3) -> Array:
 ## bryłą (cofnięte ościeże bez półki dna u stóp); (R9) spójny obieg trójkątów brył: krawędź wewnętrzna tyle razy w jedną, ile w drugą
 ## stronę (odwrócony stopień między bryłami znikałby w odrzucaniu tyłów); (R5) budżet trójkątów i ta sama siatka przy drugiej budowie od zera, liczonej w tle (`start`, jak przy wczytywaniu misji): `build` bierze siatki z tła, a wywołany w trakcie liczenia czeka na zadanie; (R6) czas budowy (tylko wypis);
 ## (R7) budowa z tymi samymi CAVES (restart misji) bierze te same siatki z pamięci; `--flatcave` (Cave3D.relief = false): sam węzeł bryły
-## z płaskimi czołami jak do 1.7.924, zbudowany od nowa, nie z pamięci.
+## z płaskimi czołami jak do 1.7.937, zbudowany od nowa, nie z pamięci.
 func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 	var zf := -Level3D.DEPTH_BACK
 	var cached := Node3D.new()
@@ -480,7 +480,7 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 		_check(same, "%s: jaskinia %d — druga budowa (w tle) dała inne czoła" % [id, i])
 		print("[CAVE] %s: jaskinia %d — węzłów %d, trójkątów %d (brył %d), styki płaskie %.0f%% / ostre %.0f%%, normalne do ściany ≤ %.2f°, czoło głębiej niż 5 cm %.0f%%, szczelin %d, budowa %.0f ms" % [id, i, parts.size(), tris, rtris, 100.0 * h[0] / ne, 100.0 * h[2] / ne, worst_n, 100.0 * deep_f, gaps, ms])
 	again.free()
-	# --flatcave: sam węzeł bryły, płaskie czoła i obrzeże jak do 1.7.924
+	# --flatcave: sam węzeł bryły, płaskie czoła i obrzeże jak do 1.7.937
 	var keep := Cave3D.relief
 	Cave3D.relief = false
 	var flat := Node3D.new()
@@ -489,12 +489,12 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 	_check(flat.get_child_count() == caves.size(), "%s: --flatcave zbudowało %d węzłów zamiast %d" % [id, flat.get_child_count(), caves.size()])
 	for c in flat.get_children():
 		var m := (c as MeshInstance3D).mesh as ArrayMesh
-		_check(m.get_surface_count() == 13, "%s: --flatcave — %s ma %d powierzchni (płaska jaskinia 1.7.924: 13)" % [id, c.name, m.get_surface_count()])
+		_check(m.get_surface_count() == 13, "%s: --flatcave — %s ma %d powierzchni (płaska jaskinia 1.7.937: 13)" % [id, c.name, m.get_surface_count()])
 		for si in m.get_surface_count():
 			_check(m.surface_get_name(si) == "", "%s: --flatcave — %s ma powierzchnię brył %s" % [id, c.name, m.surface_get_name(si)])
 	flat.free()
 
-## (7) rama otworu (1.7.925) na mapie `id`: pas między brzegiem skały z modeli (`Rockskin3D.holes`, bez skóry — obrys wnęki) a światłem otworu
+## (7) rama otworu (1.7.938) na mapie `id`: pas między brzegiem skały z modeli (`Rockskin3D.holes`, bez skóry — obrys wnęki) a światłem otworu
 ## zamyka lico ramy — w sztolni drewniane odrzwia, w pozostałych beton (kratka: także metal) — bez odprysków w świetle otworu; w sztolni
 ## ciężkie odrzwia stoją przy wylocie, a tuż za nimi (dawne pierwsze odrzwia) żadnych — bez podwójnej ramy, a cały prostokąt sztolni poza
 ## światłem jest zakryty także bez skóry skały (7d). Wnęki pod tynkiem z modeli: tylko (7b).
