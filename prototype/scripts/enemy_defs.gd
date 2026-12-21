@@ -35,7 +35,9 @@ extends RefCounted
 ##   hear_error  błąd lokalizacji hałasu [px] na granicy zasięgu słyszenia (F3.2; domyślnie enemy.gd HEAR_ERROR = 64): ślepiec słyszy dokładniej, wołek gorzej
 ##   alert   s reakcji „zauważył cię" (F3.1b): wróg staje, odwraca się i rozżarza oczy, zanim ruszy do ataku; 0 / brak = bez reakcji
 ##   voice   zdarzenie → [rodzina, liczba wariantów, głośność dB, wysokość]; „attack" gra przy zapowiedzi ciosu, „alert" przy reakcji „zauważył", „death" przy śmierci;
-##           rodzaj bez wpisu milczy (Ćma). Skoczek mówi głosem Trzoska (niżej), zdemaskowany Mimik głosem Ślepca (wyżej).
+##           rodzaj bez wpisu milczy (Ćma). Zdemaskowany Mimik mówi głosem Ślepca (wyżej). Skoczek (raport Skoczek-AAA S1, od 1.7.927) ma własną rodzinę:
+##           „hiss" — syk i klekot w poruszeniu pod stropem, „shriek" — wrzask w locie zasadzki (zapowiedź spadku), „attack" — klekot żuwaczek
+##           przed ciosem i doskokiem (do 1.7.926 głos Trzoska o 0,8 niżej); chrzęst lądowania i stukot pazurów gra widok (enemy3d.gd SPEC `steps`).
 ##           „sleep" = odgłos snu (IDLE_PLAN.md I3): co kilka s, tylko z bliska (enemy.gd SLEEP_SOUND_R); Mimik (przebranie), Skoczek i Żerca śpią cicho.
 
 const Mole := preload("res://scripts/enemy_mole.gd")
@@ -81,7 +83,8 @@ const DEFS := {
 		"cooldown": 1.0, "leap": true, "hear": 230.0, "wake_near": 60.0, "sight": 280.0,
 		"hang": true, "fire_shy": true, "behavior": "ambusher",
 		"color": Color(0.62, 0.6, 0.5), "size": Vector2(12, 14), "hurt_h": 17.0, "knock": 60.0, "knock_mult": 0.9, "head": 0.0,
-		"xp": 5, "scrap": 5, "supply": 0.08, "battery": 0.08, "ammo": 0.25, "voice": {"attack": ["trzosek_attack", 3, -5.0, 0.8], "death": ["trzosek_death", 2, -4.0, 0.8]},
+		"xp": 5, "scrap": 5, "supply": 0.08, "battery": 0.08, "ammo": 0.25, "voice": {"attack": ["skoczek_attack", 3, -5.0, 1.0], "shriek": ["skoczek_shriek", 2, -4.0, 1.0], "hiss": ["skoczek_hiss", 3, -10.0, 1.0],
+			"death": ["skoczek_death", 2, -4.0, 1.0]},
 	},
 	# Mimik (GDD §7.1): udaje kolegę z drużyny — stoi jak człowiek i wzywa pomocy głosem gracza.
 	# Zdradzają go: brak serduszek nad głową, brak kroków i oddechu, oczy świecące w ciemności,

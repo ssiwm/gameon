@@ -219,7 +219,7 @@ func _ready() -> void:
 	ai_changed.connect(_on_ai_changed)
 	_def = KINDS.get(kind, KINDS["trzosek"])
 	_beh = Behavior.create(String(_def.get("behavior", "")), self)
-	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
+	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp", "shriek", "hiss"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
 		var vo: Array = EnemyDefs.voice(kind, ev)
 		if not vo.is_empty():
 			Audio.warm_family(String(vo[0]), int(vo[1]))
@@ -628,7 +628,7 @@ func _tick_server(delta: float) -> void:
 				wake(_wake_in_why)
 		_beh.tick_asleep(delta)
 		if _hanging:
-			_beh.tick_hanging()
+			_beh.tick_hanging(delta)
 			velocity = Vector2.ZERO          # wisi pod sufitem — bez grawitacji
 			_send_state(delta)
 			return

@@ -66,6 +66,9 @@ func run(m: Node2D) -> void:
 	await _test_pack_shout()
 	await _test_pack_morale()
 	await _test_windup_interrupt()
+	await _test_skoczek_ambush()
+	await _test_skoczek_stir()
+	await _test_skoczek_fight()
 	await _test_mole_swipe()
 	await _test_mole_strike()
 	await _test_mole_clash()
@@ -3579,7 +3582,7 @@ const GOLDEN := {
 	"lupacz": {"xp": 4, "scrap": 4, "supply": 0.0, "ammo": 0.0, "health": 0.0, "voice": ["wolek_attack", 2, -5.0, 0.86]},     # 1.7.682: bez nabojów — łup z płyt skorupy
 	"trzosek": {"xp": 2, "scrap": 2, "supply": 0.0, "ammo": 0.22, "health": 0.0, "voice": ["trzosek_attack", 3, -6.0, 1.0]},
 	"cma": {"xp": 1, "scrap": 0, "supply": 0.0, "ammo": 0.0, "health": 0.0, "voice": []},            # rój od 1.7.442 (było 3 / 4); od 1.7.445 12 ćm w gnieździe, złom tylko za gniazdo (`nest_scrap`)
-	"skoczek": {"xp": 5, "scrap": 5, "supply": 0.08, "ammo": 0.25, "health": 0.0, "voice": ["trzosek_attack", 3, -5.0, 0.8]},
+	"skoczek": {"xp": 5, "scrap": 5, "supply": 0.08, "ammo": 0.25, "health": 0.0, "voice": ["skoczek_attack", 3, -5.0, 1.0]},     # 1.7.927: własny głos (raport Skoczek-AAA S1), było trzosek_attack o 0,8 niżej
 	"mimik": {"xp": 10, "scrap": 10, "supply": 0.4, "ammo": 0.3, "health": 0.0, "voice": ["slepiec_attack", 2, -4.0, 1.2]},
 	"slepiec": {"xp": 6, "scrap": 5, "supply": 0.1, "ammo": 0.3, "health": 0.0, "voice": ["slepiec_attack", 2, -4.0, 1.0]},
 	"podsluchacz": {"xp": 4, "scrap": 4, "supply": 0.15, "ammo": 0.15, "health": 0.0, "voice": []},
@@ -3604,7 +3607,7 @@ func _test_defs() -> void:
 			problems.append("%s bez wpisu SPEC (model 3D)" % k)
 		if not GOLDEN.has(k):
 			problems.append("%s: brak wzorca w teście" % k)
-		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap"]:
+		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap", "shriek", "hiss"]:
 			var v: Array = Defs.voice(k, ev)
 			if v.is_empty():
 				continue
@@ -4119,6 +4122,413 @@ func _test_pack_morale() -> void:
 
 func _hit_info(e: Node, stun: float) -> Dictionary:
 	return {"amount": 1.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": int(player.player_id), "type": "bullet", "stun": stun}
+
+## Zasadzka Skoczka (raport Skoczek-AAA L3): nie spada na kładkę nad głową gracza — linia wzroku przechodzi przez deski, lądowanie nie.
+## Czeka, aż gracz wyjdzie spod kładki; kładka pod stopami gracza i kładka obok drogi spadania nie przeszkadzają.
+func _test_skoczek_ambush() -> void:
+	var y := -6500.0
+	var x := FAR_X + 16900.0
+	var strip := _floor(x - 200.0, x + 200.0, y)
+	var orig := player.global_position
+	var hanger := _spawn("skoczek", Vector2(x, y - 70.0))
+	hanger.set_physics_process(false)                    # tylko `tick_hanging` — bez budzenia hałasem, światłem i bliskością
+	var plank := _plank(x, y - 30.0, 80.0)
+	player.global_position = Vector2(x + 4.0, y)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	player.global_position = Vector2(x + 4.0, y)
+	check("Skoczek/zasadzka: linia wzroku przez kładkę wolna (deski nie zasłaniają)", hanger._clear_line(player))
+	check("Skoczek/zasadzka: kładka między nim a graczem — lądowanie nie doleci", not hanger._beh.lands_on(player))
+	hanger._beh.tick_hanging(0.1)
+	check("Skoczek/zasadzka: nad graczem pod kładką dalej wisi, bez poruszenia", hanger._hanging and not hanger._beh.drop_attack and hanger._beh.stir_t < 0.0)
+	plank.queue_free()
+	var side := _plank(x + 35.0, y - 30.0, 40.0)         # kładka x+15…x+55: pion pod Skoczkiem wolny, skos do gracza ją przecina
+	player.global_position = Vector2(x + 34.0, y)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	player.global_position = Vector2(x + 34.0, y)
+	check("Skoczek/zasadzka: kładka w linii do gracza (po skosie) też zatrzymuje", not hanger._beh.lands_on(player))
+	side.queue_free()
+	var under := _plank(x, y - 30.0, 80.0)               # gracz stoi na kładce pod Skoczkiem
+	player.global_position = Vector2(x + 4.0, y - 30.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	player.global_position = Vector2(x + 4.0, y - 30.0)
+	check("Skoczek/zasadzka: kładka pod stopami gracza się nie liczy", hanger._beh.lands_on(player))
+	hanger._beh.tick_hanging(0.0)
+	hanger._beh.tick_hanging(0.8)
+	hanger._beh.tick_hanging(0.2)
+	check("Skoczek/zasadzka: gracz pod nim na kładce → poruszenie, puszczenie i spadek", not hanger._hanging and hanger._beh.drop_attack)
+	player.global_position = orig
+	for n in [hanger, under, strip]:
+		n.queue_free()
+	await get_tree().physics_frame
+
+## Poruszenie przed zasadzką Skoczka (raport Skoczek-AAA L1, etap 1): strefa 70 px, 0,5–0,7 s sygnału, puszczenie, gdy gracz jest pod nim albo stoi,
+## najpierw dłonie (LETGO), potem spadek w pion z poprawką ≤ 20 px/s do miejsca gracza z chwili puszczenia. Kto idzie dalej, mija go; kto się cofnie,
+## uspokaja go. Bliskość wiszącego nie budzi. Na końcu prawdziwy spadek: gracz, który przeszedł, bez obrażeń, gracz stojący pod nim — trafiony.
+func _test_skoczek_stir() -> void:
+	var y := -6500.0
+	var x := FAR_X + 17400.0
+	var strip := _floor(x - 300.0, x + 300.0, y)
+	var orig := player.global_position
+	var Amb := load("res://scripts/enemy_ambusher.gd")
+	var prev: int = Difficulty.level
+	var times := {}
+	for lvl in [Difficulty.Level.EASY, Difficulty.Level.NORMAL, Difficulty.Level.HARD]:
+		Difficulty.set_level(lvl)
+		times[lvl] = Amb.stir_time(Difficulty.m("enemy_windup"))
+	Difficulty.set_level(prev)
+	check("Skoczek/poruszenie: czas 0,7 / 0,6 / 0,5 s (łatwy / normalny / trudny)", is_equal_approx(times[Difficulty.Level.EASY], 0.7)
+		and is_equal_approx(times[Difficulty.Level.NORMAL], 0.6) and is_equal_approx(times[Difficulty.Level.HARD], 0.5), str(times))
+	var h := _spawn("skoczek", Vector2(x, y - 70.0))
+	h.set_physics_process(false)
+	var b = h._beh
+	var at := func(dx: float, vx: float) -> void:
+		player.global_position = Vector2(x + dx, y)
+		player.velocity = Vector2(vx, 0.0)
+	at.call(-120.0, 95.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	at.call(-120.0, 95.0)
+	b.tick_hanging(0.1)
+	check("Skoczek/poruszenie: gracz 120 px od niego — spokój", b.stir_t < 0.0 and h._hanging)
+	check("Skoczek/poruszenie: wiszącego nie budzi bliskość (`near_mult` 0)", b.near_mult() == 0.0)
+	at.call(-65.0, 95.0)
+	b.tick_hanging(0.0)
+	check("Skoczek/poruszenie: gracz wchodzi w strefę (65 px) — poruszenie, dalej wisi, bit dla klienta", b.stir_t >= 0.0 and h._hanging and b.net_bits() & 1 == 1)
+	var d := {}
+	b.view_extra(d)
+	check("Skoczek/poruszenie: widok dostaje `stir` i kierunek głowy do gracza", bool(d["stir"]) and (d["look"] as Vector3).z > 0.5 and (d["look"] as Vector3).x < 0.0, str(d["look"]))
+	at.call(-50.0, 95.0)
+	b.tick_hanging(0.7)
+	check("Skoczek/poruszenie: po czasie gracz 50 px przed nim w ruchu — jeszcze nie puszcza", h._hanging and b.letgo_t < 0.0)
+	at.call(-20.0, 95.0)
+	b.tick_hanging(0.02)
+	check("Skoczek/poruszenie: gracz pod nim (20 px) — dłonie puszczają, cel spadku = gracz z tej chwili", h._hanging and b.letgo_t > 0.0 and is_equal_approx(b.drop_x, x - 20.0) and b.net_bits() & 2 == 2)
+	at.call(10.0, 95.0)
+	b.tick_hanging(0.1)
+	check("Skoczek/poruszenie: przez LETGO stopy jeszcze trzymają", h._hanging and not b.drop_attack)
+	b.tick_hanging(0.1)
+	check("Skoczek/poruszenie: po LETGO spada (pobudka `ambush`, lot jako zapowiedź)", not h._hanging and b.drop_attack and h.winding and h.wake_cause == "ambush")
+	h.global_position.x = x
+	check("Skoczek/lot: poprawka do miejsca gracza najwyżej 20 px/s, zwrot zamrożony", b.tick_phase(0.016, player) and is_equal_approx(h.velocity.x, -20.0) and b.holds_facing(), str(h.velocity.x))
+	h.queue_free()
+
+	# wycofanie: gracz wychodzi ze strefy — po LOSE_T spokój i przerwa przed kolejnym poruszeniem; stojący w strefie dostaje zrzut przed siebie
+	var h2 := _spawn("skoczek", Vector2(x, y - 70.0))
+	h2.set_physics_process(false)
+	var b2 = h2._beh
+	await get_tree().physics_frame
+	at.call(-60.0, 95.0)
+	b2.tick_hanging(0.0)
+	at.call(-100.0, -95.0)
+	b2.tick_hanging(0.3)
+	check("Skoczek/poruszenie: gracz cofa się za strefę — jeszcze chwilę poruszony", b2.stir_t >= 0.0)
+	b2.tick_hanging(0.2)
+	check("Skoczek/poruszenie: po 0,4 s bez gracza się uspokaja", b2.stir_t < 0.0 and h2._hanging)
+	at.call(-55.0, 0.0)
+	b2.tick_hanging(0.5)
+	check("Skoczek/poruszenie: po uspokojeniu 1 s przerwy, zanim znów się poruszy", b2.stir_t < 0.0)
+	b2.tick_hanging(0.6)
+	b2.tick_hanging(0.0)
+	check("Skoczek/poruszenie: po przerwie gracz w strefie — znów poruszony", b2.stir_t >= 0.0)
+	b2.tick_hanging(0.7)
+	check("Skoczek/poruszenie: gracz stoi 55 px od niego — puszcza strop przed nim", b2.letgo_t > 0.0 and is_equal_approx(b2.drop_x, x - 55.0))
+	h2.queue_free()
+
+	# prawdziwy spadek: przechodzący mija go, stojący pod nim jest w zasięgu lądowania (gracz na czas testu niewrażliwy, serca wracają)
+	var keep_hp: int = player.hp
+	for case in ["walk", "stand"]:
+		player._invuln = 10.0
+		var h3 := _spawn("skoczek", Vector2(x, y - 70.0))
+		await get_tree().physics_frame
+		h3.set_physics_process(false)
+		var b3 = h3._beh
+		var px := -70.0
+		at.call(px, 95.0 if case == "walk" else 0.0)
+		if case == "stand":
+			px = -4.0
+			at.call(px, 0.0)
+		b3.tick_hanging(0.0)
+		h3.set_physics_process(true)
+		var landed := false
+		for i in 120:
+			if case == "walk":
+				px += 95.0 / 60.0
+			at.call(px, 95.0 if case == "walk" else 0.0)
+			await get_tree().physics_frame
+			if not h3._hanging and h3.is_on_floor() and not b3.drop_attack:
+				landed = true
+				break
+		var dist := absf(h3.global_position.x - (x + px))
+		if case == "walk":
+			check("Skoczek/spadek: przechodzący gracz go mija (lądowanie ≥ 16 px od gracza)", landed and dist >= 16.0, "%s, %.1f px" % [landed, dist])
+		else:
+			check("Skoczek/spadek: gracz stojący pod nim w zasięgu lądowania (< 16 px)", landed and dist < 16.0, "%s, %.1f px" % [landed, dist])
+		check("Skoczek/spadek: ląduje w pionie (≤ 12 px od miejsca na stropie)", absf(h3.global_position.x - x) <= 12.0, "%.1f px" % (h3.global_position.x - x))
+		h3.queue_free()
+		await get_tree().physics_frame
+	player.global_position = orig
+	player.velocity = Vector2.ZERO
+	player.hp = keep_hp
+	player._invuln = 0.0
+	strip.queue_free()
+	await get_tree().physics_frame
+
+## Walka Skoczka na ziemi (raport Skoczek-AAA L2 i A2, etap 2): staje na długość łap, z 40–60 px doskakuje z przysiadu (pazury w locie, jeden cios,
+## ugięcie po lądowaniu bez sunięcia), z bliska, z daleka i nad dziurą nie skacze. Po 2–3 ciosach albo po mocnym trafieniu skacze pod strop
+## (najwyżej UP_RISE.y px nad stopami), wisi tam w spokoju, głuchy na hałas walki z UP_DEAF, najwyżej UP_MAX razy na życie.
+func _test_skoczek_fight() -> void:
+	var y := -5800.0
+	var x := FAR_X + 23500.0
+	var strip := _floor(x - 200.0, x + 200.0, y)
+	var roof := _block(Vector2(x, y - 68.0), Vector2(160.0, 16.0))             # spód stropu 60 px nad podłogą: zwis 46 px nad stopami
+	var gap_a := _floor(x + 300.0, x + 420.0, y)                               # osobny pas z dziurą 20 px na drodze doskoku, bez stropu
+	var gap_b := _floor(x + 440.0, x + 600.0, y)
+	var high_floor := _floor(x + 640.0, x + 760.0, y)
+	var high := _block(Vector2(x + 700.0, y - 108.0), Vector2(80.0, 16.0))     # strop 100 px nad podłogą: za wysoko na kryjówkę
+	var orig := player.global_position
+	var keep_hp: int = player.hp
+	var keep_light: bool = player.flashlight
+	player.flashlight = false                                                  # snop prosto w wiszącego budzi go — tu sprawdzamy tylko hałas
+	var s := _spawn("skoczek", Vector2(x - 25.0, y))
+	s.set_physics_process(false)
+	s._hanging = false
+	s.active = true
+	var b = s._beh
+	var at := func(dx: float) -> void:
+		player.global_position = Vector2(x + dx, y)
+		player.velocity = Vector2.ZERO
+	var ground := func(px: float) -> void:
+		s.global_position = Vector2(px, y - 1.0)
+		s.velocity = Vector2(0.0, 60.0)
+		s.move_and_slide()
+	at.call(25.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	ground.call(x - 25.0)
+	at.call(25.0)
+	check("Skoczek/walka: staje na długość łap (stop_gap 9,5 px przy zasięgu 13), 2–3 ciosy do powrotu pod strop",
+		is_equal_approx(b.stop_gap(), 9.5) and b.stop_gap() < float(s._def["reach"]) and b.up_after() in [2, 3], "%.1f / %d" % [b.stop_gap(), b.up_after()])
+	check("Skoczek/doskok: gracz 50 px przed nim — doskok", s.is_on_floor() and b.reaches(player, false) and b._leap_next)
+	at.call(5.0)
+	check("Skoczek/doskok: gracz 30 px — bez doskoku (podchodzi)", not b.reaches(player, false))
+	at.call(45.0)
+	check("Skoczek/doskok: gracz 70 px — bez doskoku", not b.reaches(player, false))
+	at.call(-15.0)
+	check("Skoczek/doskok: w zasięgu łap zwykły cios", b.reaches(player, true) and not b._leap_next)
+	ground.call(x + 410.0)
+	at.call(460.0)
+	check("Skoczek/doskok: dziura na drodze — bez doskoku", s.is_on_floor() and not b.reaches(player, false))
+	check("Skoczek/strop: bez stropu nad nim nie ma miejsca zwisu", is_nan(b.ceiling_spot()))
+	b.strikes = b.up_after()
+	check("Skoczek/strop: po ciosach bez stropu walczy dalej, licznik od nowa", not b.tick_phase(0.016, null) and b.phase == b.Phase.NONE and b.strikes == 0)
+	ground.call(x + 700.0)
+	check("Skoczek/strop: strop 100 px nad podłogą — za wysoko", is_nan(b.ceiling_spot()))
+	ground.call(x)
+	var spot: float = b.ceiling_spot()
+	check("Skoczek/strop: strop 60 px nad podłogą — zwis 46 px nad stopami (spód kafla + 14 jak `_hang_pos`)", is_equal_approx(spot, y - 46.0), "%.1f" % (spot - y))
+
+	# prawdziwy doskok z 50 px: przysiad (zapowiedź), lot z kontaktem pazurów, ugięcie po lądowaniu
+	ground.call(x - 25.0)
+	at.call(25.0)
+	s._cd = 0.0
+	b._leap_cd = 0.0
+	b.strikes = 0
+	s._target = player
+	player.hp = 5
+	var seq0: int = player.hit_seq
+	var wound := false
+	var held := true
+	var leap_v := Vector2.INF
+	var land_frames := 0
+	var land_vx := 0.0
+	var land_dx := NAN
+	s.set_physics_process(true)
+	for i in 150:
+		at.call(25.0)                                                          # gracz stoi w miejscu
+		player._invuln = 0.0                                                   # drugi cios z jednego doskoku byłby widać
+		await get_tree().physics_frame
+		if s.winding and b._leap_armed:
+			wound = true
+			held = held and b.holds_facing() and s._facing > 0.0
+		if b.phase == b.Phase.LEAP and leap_v == Vector2.INF:
+			leap_v = s.velocity
+		if b.phase == b.Phase.LAND:
+			if land_frames == 0:
+				land_dx = player.global_position.x - s.global_position.x
+			land_frames += 1
+			land_vx = maxf(land_vx, absf(s.velocity.x))
+		elif land_frames > 0:
+			break
+	s.set_physics_process(false)
+	check("Skoczek/doskok: przysiad jak zapowiedź ciosu, zwrot zamrożony", wound and held)
+	check("Skoczek/doskok: lot do gracza (wybicie 150 px/s)", leap_v != Vector2.INF and leap_v.x > 60.0 and leap_v.y < -120.0 and leap_v.y > -151.0, str(leap_v))
+	check("Skoczek/doskok: pazury w locie — jeden cios", player.hit_seq - seq0 == 1 and b._leap_hit, "+%d" % (player.hit_seq - seq0))
+	check("Skoczek/doskok: ląduje na długość łap przed graczem (nie w nim), ugięcie ok. 0,12 s bez sunięcia", land_dx > 6.0 and land_dx < 13.0 and land_frames >= 6 and land_frames <= 9 and land_vx == 0.0,
+		"%.1f px, %d kl., vx %.1f" % [land_dx, land_frames, land_vx])
+	check("Skoczek/doskok: doskok liczy się jako cios, następny po LEAP_CD", b.strikes == 1 and b._leap_cd > 1.5 and not b.reaches(player, false))
+
+	# powrót pod strop po ciosach: skok w pion, bit dla klienta, zwis bez celu, spokój i głuchota
+	ground.call(x)
+	at.call(25.0)
+	s._windup = 0.0
+	s.winding = false
+	b.strikes = b.up_after()
+	var bit := false
+	var view_climb := false
+	s.set_physics_process(true)
+	for i in 60:
+		await get_tree().physics_frame
+		bit = bit or b.net_bits() & 4 == 4
+		var dd := {}
+		b.view_extra(dd)
+		view_climb = view_climb or bool(dd.get("climb", false))
+		if s._hanging:
+			break
+	s.set_physics_process(false)
+	check("Skoczek/powrót: po %d ciosach skacze pod strop (bit dla klienta, widok `climb`)" % b.up_after(), bit and view_climb)
+	check("Skoczek/powrót: wisi w miejscu zwisu, uśpiony, bez celu", s._hanging and not s.active and absf(s.global_position.y - (y - 46.0)) < 0.6 and s._target == null and b.ups == 1 and b.strikes == 0,
+		"%s %s %.1f" % [s._hanging, s.active, s.global_position.y - y])
+	check("Skoczek/powrót: chwilę spokoju i głuchoty na hałas", b._calm_t > 1.0 and b._deaf_t > 1.3 and b.noise_wake_delay(s.global_position) > 1.3)
+	s.set_physics_process(true)
+	NoiseMgr.add_noise(8.0, s.global_position + Vector2(20.0, 46.0), "test")
+	for i in 3:
+		await get_tree().physics_frame
+	check("Skoczek/powrót: hałas walki w oknie głuchoty nie budzi go ani teraz, ani później", s._hanging and not s.active and s._wake_in == 0.0)
+	b._deaf_t = 0.0
+	NoiseMgr.add_noise(8.0, s.global_position + Vector2(20.0, 46.0), "test")
+	for i in 3:
+		await get_tree().physics_frame
+		if s.active:
+			break
+	check("Skoczek/powrót: po głuchocie hałas budzi jak dotąd (spadek w pion)", s.active and s.wake_cause == "noise" and b.drop_attack, s.wake_cause)
+	for i in 60:
+		await get_tree().physics_frame
+		if not b.drop_attack and s.is_on_floor():
+			break
+	s.set_physics_process(false)
+
+	# mocne trafienie: ogłuszenie ≥ 0,4 s albo ≥ 14 obrażeń wysyła pod strop; pobudka nie odsyła go z powrotem; najwyżej UP_MAX powrotów
+	ground.call(x)
+	b.phase = b.Phase.NONE
+	b._want_up = false
+	s.velocity = Vector2.ZERO
+	s.take_hit(_hit_info(s, 0.1))
+	check("Skoczek/trafienie: słabe trafienie nie odsyła pod strop", not b._want_up)
+	check("Skoczek/odskok: słabe trafienie bez odskoku", s.velocity.y == 0.0, str(s.velocity.y))
+	s.take_hit(_hit_info(s, 0.5))
+	check("Skoczek/trafienie: ogłuszenie 0,5 s — pod strop przy najbliższej okazji", b._want_up)
+	check("Skoczek/odskok: mocne trafienie na ziemi — odskok w tył od strzału (A4, %.0f px/s w górę, %.0f px/s w tył), faza z bitem 4 migawki" % [b.HOP_UP, b.HOP_BACK],
+		is_equal_approx(s.velocity.y, -b.HOP_UP) and is_equal_approx(s.velocity.x, b.HOP_BACK) and b.phase == b.Phase.HOP and b.net_bits() & 16 != 0, str(s.velocity))
+	check("Skoczek/odskok: w locie zwrot z serwera (model nie obraca się tyłem do strzelca)", b.server_facing() and b.holds_facing())
+	b.phase = b.Phase.LEAP
+	s.velocity = Vector2(80.0, -150.0)
+	s.take_hit(_hit_info(s, 0.5))
+	var leap_vy: float = s.velocity.y
+	b.phase = b.Phase.NONE
+	b.drop_attack = true
+	s.velocity = Vector2(0.0, 40.0)
+	s.take_hit(_hit_info(s, 0.5))
+	var drop_vy: float = s.velocity.y
+	b.drop_attack = false
+	check("Skoczek/odskok: w locie doskoku i spadku bez odskoku", is_equal_approx(leap_vy, -150.0) and is_equal_approx(drop_vy, 40.0), "%.0f / %.0f" % [leap_vy, drop_vy])
+	var pull := _hit_info(s, 0.5)
+	pull["pull"] = 120.0
+	s.velocity = Vector2.ZERO
+	s.take_hit(pull)
+	check("Skoczek/odskok: linka harpuna ciągnie go do strzelca bez odskoku", b.phase == b.Phase.NONE and s.velocity.y == 0.0 and s.velocity.x < 0.0, str(s.velocity))
+	s.velocity = Vector2.ZERO
+	s._windup = 0.0
+	s.winding = false
+	check("Skoczek/trafienie: z ziemi skok pod strop", b.tick_phase(0.016, null) and b.phase == b.Phase.CLIMB and not b._want_up)
+	b._attach()
+	b._want_up = true
+	b.strikes = 2
+	s.wake("hit")
+	check("Skoczek/trafienie: zrzucony ze stropu kulą nie wraca od razu", s.active and b.drop_attack and not b._want_up and b.strikes == 0 and b.ups == 2)
+	b.drop_attack = false
+	ground.call(x)
+	b.phase = b.Phase.NONE
+	var big := _hit_info(s, 0.0)
+	big["amount"] = 15.0
+	s.take_hit(big)
+	check("Skoczek/trafienie: 15 obrażeń naraz też odsyła", b._want_up and s.alive)
+	# odskok w fizyce: w tył od strzału, krótko w powietrzu, potem ugięcie jak po doskoku (powrotów pod strop już nie ma: UP_MAX)
+	ground.call(x)
+	b.phase = b.Phase.NONE
+	var hop_x: float = s.global_position.x
+	s.set_physics_process(true)
+	s.take_hit(_hit_info(s, 0.5))
+	var hop_air := 0
+	var hop_land := false
+	for i in 40:
+		await get_tree().physics_frame
+		if b.phase == b.Phase.HOP:
+			hop_air += 1
+		elif b.phase == b.Phase.LAND:
+			hop_land = true
+			break
+	var hop_dx: float = s.global_position.x - hop_x
+	s.set_physics_process(false)
+	check("Skoczek/odskok: w fizyce %.1f px w tył, %d klatek w locie, potem ugięcie" % [hop_dx, hop_air], hop_land and hop_dx >= 5.0 and hop_dx <= 16.0 and hop_air >= 8 and hop_air <= 18)
+	b.phase = b.Phase.NONE
+	s.velocity = Vector2.ZERO
+	b.strikes = b.up_after()
+	check("Skoczek/powrót: po %d powrotach walczy już na ziemi" % b.UP_MAX, not b.tick_phase(0.016, null) and b.phase == b.Phase.NONE)
+
+	# głos (etap 3, S1): własna rodzina zamiast głosu Trzoska; zapowiedź spadku to wrzask, ciosu i doskoku — klekot; spadek idzie do klientów
+	# bitem 3 migawki; syk raz na początku poruszenia pod stropem (`present`, u każdego peera)
+	var fam := {"attack": ["skoczek_attack", 3], "shriek": ["skoczek_shriek", 2], "hiss": ["skoczek_hiss", 3], "death": ["skoczek_death", 2]}
+	var voiced := true
+	for ev in fam:
+		var vo: Array = EnemyDefs.voice("skoczek", ev)
+		voiced = voiced and vo.size() == 4 and String(vo[0]) == String(fam[ev][0]) and Audio.variant(String(vo[0]), int(vo[1])) == int(fam[ev][1]) - 1
+	check("Skoczek/głos: własna rodzina — syk, wrzask, klekot, pisk (wszystkie warianty w manifeście)", voiced)
+	check("Skoczek/głos: stukot pazurów i chrzęst lądowania w manifeście", Audio.variant("skoczek_step", 5) == 4 and Audio.variant("skoczek_land", 2) == 1)
+	b.drop_attack = true
+	var drop_voice: String = b.windup_voice()
+	var drop_bits: int = b.net_bits()
+	b.drop_attack = false
+	check("Skoczek/głos: zapowiedź spadku — wrzask, ciosu i doskoku — klekot; spadek w bicie 3 migawki",
+		drop_voice == "shriek" and b.windup_voice() == "attack" and drop_bits & 8 != 0 and b.net_bits() & 8 == 0, "%s / %d" % [drop_voice, drop_bits])
+	b.apply_net_bits(8)
+	var client_drop: bool = b._drop_bit
+	b.apply_net_bits(0)
+	check("Skoczek/głos: klient czyta spadek z migawki", client_drop and not b._drop_bit)
+	s.active = false
+	b.stir_t = 0.0
+	b._hissed = false
+	b.present(0.016)
+	var hiss_on: bool = b._hissed
+	b.stir_t = -1.0
+	b.present(0.016)
+	check("Skoczek/głos: syk na początku poruszenia, po uspokojeniu gotów na następny", hiss_on and not b._hissed)
+	s.active = true
+	player.global_position = orig
+	player.velocity = Vector2.ZERO
+	player.hp = keep_hp
+	player._invuln = 0.0
+	player.flashlight = keep_light
+	for n in [s, strip, roof, gap_a, gap_b, high_floor, high]:
+		n.queue_free()
+	await get_tree().physics_frame
+
+## Kładka jednokierunkowa jak `=` / `-` z mapy (level.gd: warstwa LAYER_PLATFORM, deska 4 px pod wierzchem kafla), wierzch na `top`.
+func _plank(cx: float, top: float, w: float) -> StaticBody2D:
+	var b := StaticBody2D.new()
+	b.collision_layer = 16
+	b.collision_mask = 0
+	var cs := CollisionShape2D.new()
+	var r := RectangleShape2D.new()
+	r.size = Vector2(w, 4.0)
+	cs.shape = r
+	cs.one_way_collision = true
+	b.add_child(cs)
+	b.global_position = Vector2(cx, top + 2.0)
+	level.add_child(b)
+	return b
 
 ## Mocne ogłuszenie (≥ 0,4 s) przerywa zwykły cios w trakcie zapowiedzi i daje wrogowi przerwę; słabe trafienie, zapowiedzi specjalne Wołka,
 ## krzyk Podsłuchacza i przemiana Mimika (bez celu ciosu) nie są przerywane.
