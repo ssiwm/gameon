@@ -4,6 +4,9 @@ extends RefCounted
 ## skały (`Level3D.rock_rects`), za płaszczyzną gry strop jaskini w głąb, tylna ściana, boki i zbocza wychodni schodzące do gruntu po obu
 ## końcach płyty. Wnętrze zasłonięte od nieba (AO w alfie koloru wierzchołków), skalne dno nad gruntem i nieregularne obrzeże wylotu
 ## (bez tego wnętrze czytało się z boku jak płaska, prześwitująca tafla). Czysta oprawa: bez kolizji, wpływu na wzrok wrogów, hałas i Uwagę; mapa ASCII, ścieżka i nawigacja bez zmian.
+## Czoła zboczy i obrzeże wylotu (1.7.925): bryły skały z płaskich ścian (`_relief`: płaszczyzny brył w upadzie warstw 13,9° i płytki
+## na wierzchu, 0–RELIEF_MAX za tłem gry) z twardymi krawędziami — gładkie wybrzuszenia czytały się jak plastelina; płaskie 17-metrowe
+## czoło zbocza wyglądało na tekturę. Czoło w FACE_CHUNKS węzłach na stronę (odrzucanie poza kadrem). `--flatcave`: płaskie jak do 1.7.924.
 ## Wpis w danych mapy (`CAVES`, czyta `level.gd`): {"c0", "c1" (kolumny płyty, włącznie), "r0", "r1" (wiersze płyty, włącznie), "floor" (wiersz
 ## gruntu pod jaskinią — jego wierzch to dno), "d" (m: głębokość jaskini za ścianą tła; brak = DEPTH), "slope" (m: szerokość zbocza; brak = SLOPE)}.
 
@@ -28,12 +31,34 @@ const ALB_DEEP := 0.8                      ## albedo przy tylnej ścianie (wilgo
 const JAMB := 2.4                          ## m: największy wysięg skalnego obrzeża wylotu w otwór (ościeża i warga stropu): prosty prostokąt wylotu wyglądał na wycięty
 const JAMB_D := 1.6                        ## m: grubość obrzeża w głąb za czołem
 const FLOOR_UP := 0.25                     ## m: dno jaskini nad wierzchem gruntu (las ciągnął się do środka i wyglądał jak prześwit przez skałę; niżej grunt przebijał plamami)
+const RELIEF_MAX := 0.6                    ## m: najgłębsze miejsce brył czoła zbocza i obrzeża wylotu (za płaszczyzną z = zf)
+const RELIEF_CELL := 0.1                   ## m: siatka brył; przy 15 cm krawędzie brył szły w ząbki (płaskich styków 34% zamiast 52%)
+const RELIEF_SUB := 5                      ## podziały pary obrzeża (STEP): wiersze ościeża co ~0,1 m, te same co wiersze czoła na szwie
+const RELIEF_EDGE := 1.2                   ## nachylenie wygaszania brył przy brzegach (50°): spód i końce płyty, wierzchołek czoła
+const BED_C := 0.97077                     ## cos upadu warstw skały (13,9°)
+const BED_S := 0.24004                     ## sin upadu warstw skały
+const BLOCK := Vector2(2.4, 1.3)           ## m: komórka bryły wzdłuż i w poprzek warstw
+const SLAB := Vector2(0.8, 0.45)           ## m: komórka płytki na bryle (schodki łupków)
+const FACE_CHUNKS := 3                     ## czoło zbocza w tylu węzłach na stronę: część poza kadrem odpada w odrzucaniu widoku i cieni latarki
+const P_BLK := 19                          ## parametry bryły w tablicy: podstawa, nachylenie u, v, 4 × (kierunek u, v, spadek, zasięg)
+const P_SLB := 3                           ## parametry płytki: stopień, nachylenie u, v
 
 static var _noise: FastNoiseLite
 static var _noise_big: FastNoiseLite
 static var _noise_col: FastNoiseLite
 static var _mat: Material
 static var _occ: Dictionary = {}           ## granice wnętrza budowanej jaskini (`_bounds`), puste dla ścian zewnętrznych — zasłonięcie w `_tri`
+static var relief := not OS.get_cmdline_user_args().has("--flatcave")   ## bryły na czołach; `--flatcave` (zrzuty i koszt A/B): płaskie jak do 1.7.924
+static var _gate := Vector3.ZERO           ## x0, x1, yb budowanej jaskini: bryły gasną przy spodzie płyty i przy jej końcach nad nim
+static var _gate_bot := 0.0                ## m: y najniższego wiersza czoła; wiersze _gate_bot + j · _gate_dy wspólne z ościeżami
+static var _gate_n0 := 0                   ## wierszy czoła pod gruntem: ościeże zaczyna się od wiersza _gate_n0
+static var _gate_dy := 0.1                 ## m: odstęp wierszy czoła i ościeży
+static var _rg := Vector2.ZERO             ## gradient głębokości ostatniego `_relief` w x–y
+static var _rk := 0                        ## klucz ściany ostatniego `_relief` (−1: wygaszenie — krawędź zawsze twarda)
+static var _t_o: Array[Vector2i] = [Vector2i.ZERO, Vector2i.ZERO]       ## tablice komórek (0 — bryły, 1 — płytki): pierwsza komórka,
+static var _t_w := PackedInt32Array([0, 0])                              ## szerokość tablicy,
+static var _t_s: Array[PackedVector2Array] = [PackedVector2Array(), PackedVector2Array()]   ## ziarna komórek (w jednostkach komórki)
+static var _t_p: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]   ## i ich parametry (P_BLK / P_SLB na komórkę)
 
 ## Prostokąty kafli płyt [c0, r0, c1, r1] do materiału skały (`Level3D.rock_rects`).
 static func rock_rects(caves: Array) -> Array:
@@ -55,7 +80,8 @@ static func _bounds(e: Dictionary) -> Dictionary:
 	return {"x0": float(e["c0"]) * T, "x1": float(int(e["c1"]) + 1) * T, "yt": -float(e["r0"]) * T, "yb": -float(int(e["r1"]) + 1) * T,
 		"yg": -float(e["floor"]) * T, "zf": -Level3D.DEPTH_BACK, "zd": zd, "zb": zd - BACK_T, "w": float(e.get("slope", SLOPE))}
 
-## Bryły jaskiń w warstwie świata (z cieniem). Zwraca liczbę zbudowanych jaskiń.
+## Bryły jaskiń w warstwie świata (z cieniem): węzeł „Cave%d” (wnętrze, zbocza, wierzch, warga stropu) i z bryłami na czołach
+## „Cave%dFaceL0..” / „Cave%dFaceR0..” (czoło zbocza, ościeże w pierwszym). Zwraca liczbę zbudowanych jaskiń.
 static func build(parent: Node3D, caves: Array) -> int:
 	if caves.is_empty():
 		return 0
@@ -111,22 +137,42 @@ static func build(parent: Node3D, caves: Array) -> int:
 		for i in nx + 1:
 			var x := x0 + (x1 - x0) * float(i) / nx
 			lip_t.append([Vector2(x, yb), Vector2(x, yb - _jag(Vector2(x, yb), 1.0) * 0.6)])
-		_lip(mesh, lip_l, zf)
-		_lip(mesh, lip_r, zf)
-		_lip(mesh, lip_t, zf - 0.01)                       # o włos za ościeżami: w rogu wylotu bez migotania; przed tło gry nie wolno
+		var faces: Array = []                              # [lewa, prawa] → FACE_CHUNKS siatek czoła zbocza (ościeże w pierwszej)
+		if relief:
+			_hook(x0, x1, yb, ya, ny, yt, yg, w)
+			for s in 2:
+				var chunks: Array[ArrayMesh] = []
+				for c in FACE_CHUNKS:
+					chunks.append(ArrayMesh.new())
+				faces.append(chunks)
+			_lip_relief(faces[0][0], lip_l, zf, "l")
+			_lip_relief(faces[1][0], lip_r, zf, "r")
+			_lip_relief(mesh, lip_t, zf - 0.01, "t")       # o włos za ościeżami: w rogu wylotu bez migotania; przed tło gry nie wolno
+		else:
+			_lip(mesh, lip_l, zf)
+			_lip(mesh, lip_r, zf)
+			_lip(mesh, lip_t, zf - 0.01)
 		# zewnątrz: wierzch wychodni i zbocza do gruntu (z przodu czoło zbocza za bryłą gry)
 		_rect(mesh, Vector3(x0, yt, zf), Vector3(x1 - x0, 0.0, 0.0), Vector3(0.0, 0.0, zb - zf), Vector3.UP, 0.5)
-		for side in [-1.0, 1.0]:
-			var xe := x0 if side < 0.0 else x1
-			_slope(mesh, xe, side, yt, yg, w, zf, zb)
-		var mi := MeshInstance3D.new()
-		mi.name = "Cave%d" % n
-		mi.mesh = mesh
-		mi.material_override = _mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		parent.add_child(mi)
+		for s in 2:
+			var side := -1.0 if s == 0 else 1.0
+			_slope(mesh, x0 if s == 0 else x1, side, yt, yg, w, zf, zb, faces[s] if relief else [])
+		_node(parent, "Cave%d" % n, mesh)
+		for s in faces.size():
+			for c in FACE_CHUNKS:
+				var fm: ArrayMesh = faces[s][c]
+				if fm.get_surface_count() > 0:
+					_node(parent, "Cave%dFace%s%d" % [n, "LR"[s], c], fm)
 		n += 1
 	return n
+
+static func _node(parent: Node3D, nm: String, mesh: ArrayMesh) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = nm
+	mi.mesh = mesh
+	mi.material_override = _mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(mi)
 
 ## Wysięg obrzeża wylotu w punkcie krawędzi `q` (ułamek wysokości `t`: przy dnie węziej — piarg, wyżej szerzej pod stropem).
 static func _jag(q: Vector2, t: float) -> float:
@@ -134,7 +180,7 @@ static func _jag(q: Vector2, t: float) -> float:
 	return JAMB * clampf(n, 0.1, 1.0) * lerpf(0.45, 1.0, t)
 
 ## Obrzeże wylotu: pary [krawędź otworu, wierzchołek wysięgu] w płaszczyźnie z = `z`; czoło (do kamery) i grzbiet w głąb na JAMB_D,
-## zwrócony w otwór (od krawędzi skały ku wierzchołkowi wysięgu).
+## zwrócony w otwór (od krawędzi skały ku wierzchołkowi wysięgu). Płaskie czoło (`--flatcave`).
 static func _lip(mesh: ArrayMesh, pairs: Array, z: float) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -154,6 +200,54 @@ static func _lip(mesh: ArrayMesh, pairs: Array, z: float) -> void:
 		_tri(st, Vector3(b.x, b.y, z), Vector3(c.x, c.y, zb), Vector3(b.x, b.y, zb), out)
 	_commit(st, mesh)
 
+## Obrzeże wylotu z bryłami (`tag`: "l" / "r" ościeża, "t" warga stropu): pary podzielone RELIEF_SUB razy, czoło z `_sheet` (powierzchnia
+## „jamb_l” / „jamb_r” / „lip_t”), grzbiet w głąb od wierzchołków czoła („ridge_*”) — bez szczeliny przy wierzchołku wysięgu. Wiersze
+## ościeży z `_row`, bit w bit jak wiersze czoła zbocza na szwie x0 / x1.
+static func _lip_relief(mesh: ArrayMesh, pairs: Array, z: float, tag: String) -> void:
+	var top := tag == "t"
+	var base := PackedVector2Array()
+	var tip := PackedVector2Array()
+	for i in pairs.size() - 1:
+		for s in RELIEF_SUB:
+			var t := float(s) / RELIEF_SUB
+			var a := (pairs[i][0] as Vector2).lerp(pairs[i + 1][0], t)
+			var b := (pairs[i][1] as Vector2).lerp(pairs[i + 1][1], t)
+			if not top:
+				a.y = _row(i * RELIEF_SUB + s)
+				b.y = a.y
+			base.append(a)
+			tip.append(b)
+	var al: Vector2 = pairs[pairs.size() - 1][0]
+	var bl: Vector2 = pairs[pairs.size() - 1][1]
+	if not top:
+		al.y = _row((pairs.size() - 1) * RELIEF_SUB)
+		bl.y = al.y
+	base.append(al)
+	tip.append(bl)
+	var tv := _sheet(mesh, base, tip, z, RELIEF_CELL, false, "lip_t" if top else "jamb_" + tag)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var zb := z - JAMB_D
+	for k in tv.size() - 1:
+		var a := base[k]
+		var b := tv[k]
+		var c := tv[k + 1]
+		var e := Vector2(c.x - b.x, c.y - b.y)
+		if e.length_squared() < 1e-10:
+			continue
+		var out := Vector3(e.y, -e.x, 0.0).normalized()
+		if out.dot(Vector3(b.x - a.x, b.y - a.y, 0.0)) < 0.0:
+			out = -out
+		_tri(st, b, c, Vector3(c.x, c.y, zb), out)
+		_tri(st, b, Vector3(c.x, c.y, zb), Vector3(b.x, b.y, zb), out)
+	_commit(st, mesh)
+	mesh.surface_set_name(mesh.get_surface_count() - 1, "ridge_" + tag)
+
+## y wiersza `j` ościeża (od gruntu): jedno wyrażenie w float64 z wierszami czoła zbocza — Vector2 trzyma float32, a wiersze liczone
+## inaczej rozjeżdżały się o 2e-6 m (szczelina na szwie).
+static func _row(j: int) -> float:
+	return _gate_bot + float(_gate_n0 + j) * _gate_dy
+
 ## Punkt linii zbocza w ułamku `t` (0 — koniec płyty u góry, 1 — grunt): profil piargu (TALUS) z garbami (RIDGE), wspólny dla zbocza i jego czoła.
 static func _profile(xe: float, side: float, yt: float, yg: float, w: float, t: float) -> Vector2:
 	var x := xe + side * w * t
@@ -161,9 +255,9 @@ static func _profile(xe: float, side: float, yt: float, yg: float, w: float, t: 
 	y += _noise_big.get_noise_2d(x * 3.0, 11.0) * RIDGE * sin(PI * t)
 	return Vector2(x, y)
 
-## Zbocze wychodni za końcem płyty: powierzchnia z linii profilu ciągniętej w głąb [zf, zb] i płaskie czoło na z = zf (wachlarz od narożnika
-## przy gruncie pod końcem płyty).
-static func _slope(mesh: ArrayMesh, xe: float, side: float, yt: float, yg: float, w: float, zf: float, zb: float) -> void:
+## Zbocze wychodni za końcem płyty: powierzchnia z linii profilu ciągniętej w głąb [zf, zb] i czoło na z = zf — z bryłami w siatkach
+## `faces` (`_face`) albo płaskie (wachlarz od narożnika przy gruncie pod końcem płyty, `--flatcave`).
+static func _slope(mesh: ArrayMesh, xe: float, side: float, yt: float, yg: float, w: float, zf: float, zb: float, faces: Array) -> void:
 	var nu := maxi(2, int(ceil((w + (yt - yg)) / STEP)))
 	var nv := maxi(1, int(ceil(absf(zb - zf) / STEP)))
 	var nrm := Vector3(side * (yt - yg), w, 0.0).normalized()
@@ -180,6 +274,9 @@ static func _slope(mesh: ArrayMesh, xe: float, side: float, yt: float, yg: float
 			row.append(p + nrm * (_noise.get_noise_3dv(p) * AMP + _noise_big.get_noise_3dv(p) * AMP_BIG) * f)
 		pts.append(row)
 	_grid(mesh, pts, nrm)
+	if not faces.is_empty():
+		_face(faces, xe, side, yt, yg, w, zf, nu)
+		return
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var c := Vector3(xe, yg, zf)
@@ -188,6 +285,259 @@ static func _slope(mesh: ArrayMesh, xe: float, side: float, yt: float, yg: float
 		var qb := _profile(xe, side, yt, yg, w, float(i + 1) / nu)
 		_tri(st, c, Vector3(qa.x, qa.y, zf), Vector3(qb.x, qb.y, zf), Vector3.BACK)
 	_commit(st, mesh)
+
+## Czoło zbocza z bryłami: pionowe kolumny od _gate_bot (pod gruntem) do linii profilu, na tych samych cięciwach co przedni wiersz
+## siatki zbocza (wierzchołek kolumny leży na cięciwie, bryły gasną tam do zera — krawędź czoła na krawędzi zbocza), każda cięciwa
+## w kolumnach co ~RELIEF_CELL. Kolumny w FACE_CHUNKS siatkach `meshes` ze wspólną kolumną na granicy (te same wierzchołki — bez szwu).
+static func _face(meshes: Array, xe: float, side: float, yt: float, yg: float, w: float, zf: float, nu: int) -> void:
+	var sub := maxi(1, roundi(w / nu / RELIEF_CELL))
+	var base := PackedVector2Array()
+	var tip := PackedVector2Array()
+	for i in nu:
+		var qa := _profile(xe, side, yt, yg, w, float(i) / nu)
+		var qb := _profile(xe, side, yt, yg, w, float(i + 1) / nu)
+		for s in sub:
+			var q := qa.lerp(qb, float(s) / sub)
+			base.append(Vector2(q.x, _gate_bot))
+			tip.append(q)
+	var ql := _profile(xe, side, yt, yg, w, 1.0)
+	base.append(Vector2(ql.x, _gate_bot))
+	tip.append(Vector2(ql.x, maxf(ql.y, _gate_bot)))
+	var last := base.size() - 1
+	var sname := "face_l" if side < 0.0 else "face_r"
+	for c in meshes.size():
+		var k0 := floori(float(last * c) / meshes.size())
+		var k1 := floori(float(last * (c + 1)) / meshes.size())
+		_sheet(meshes[c], base.slice(k0, k1 + 1), tip.slice(k0, k1 + 1), zf, _gate_dy, true, sname, _gate_bot)
+
+## Szwy i tablice brył budowanej jaskini: wiersze czoła co _gate_dy od _gate_bot (pod gruntem o co najmniej SINK), ościeża na tych samych
+## wierszach (RELIEF_SUB na parę obrzeża); tablice komórek na całą wychodnię z zapasem.
+static func _hook(x0: float, x1: float, yb: float, ya: float, ny: int, yt: float, yg: float, w: float) -> void:
+	_gate = Vector3(x0, x1, yb)
+	_gate_dy = (yb - ya) / float(ny * RELIEF_SUB)
+	_gate_n0 = int(ceil(SINK / _gate_dy - 1e-4))
+	_gate_bot = ya - float(_gate_n0) * _gate_dy
+	_prep(x0 - w - 1.0, x1 + w + 1.0, yg - 2.0, yt + 2.0)
+
+## Skrót całkowitoliczbowy komórki (i, j) i kanału k → [0, 1); maska 32 bitów (skrót z sin() rozjeżdża się między GPU, ostrzega ROCK_SHADER).
+static func _hh(i: int, j: int, k: int) -> float:
+	var n := ((i * 1597334677) ^ (j * 812015801) ^ (k * 1013904223)) & 0xFFFFFFFF
+	n = ((n ^ (n >> 15)) * 2246822519) & 0xFFFFFFFF
+	n = ((n ^ (n >> 13)) * 3266489917) & 0xFFFFFFFF
+	return float((n ^ (n >> 16)) & 0xFFFFFF) / 16777216.0
+
+## Tablice komórek brył i płytek dla prostokąta [x0, x1] × [y0, y1] (m) płaszczyzny czoła, z zapasem 2 komórek: ziarno komórki
+## c + 0,15 + 0,7 · skrót, parametry policzone raz (liczenie w `_relief` dwukrotnie wydłużało budowę).
+static func _prep(x0: float, x1: float, y0: float, y1: float) -> void:
+	for lvl in 2:
+		var sz := BLOCK if lvl == 0 else SLAB
+		var lo := Vector2(INF, INF)
+		var hi := Vector2(-INF, -INF)
+		for p: Vector2 in [Vector2(x0, y0), Vector2(x1, y0), Vector2(x0, y1), Vector2(x1, y1)]:
+			var q := Vector2((p.x * BED_C + p.y * BED_S) / sz.x, (-p.x * BED_S + p.y * BED_C) / sz.y)
+			lo = lo.min(q)
+			hi = hi.max(q)
+		var o := Vector2i(floori(lo.x) - 2, floori(lo.y) - 2)
+		var tw := floori(hi.x) + 3 - o.x
+		var th := floori(hi.y) + 3 - o.y
+		var ss := PackedVector2Array()
+		var pp := PackedFloat32Array()
+		ss.resize(tw * th)
+		pp.resize(tw * th * (P_BLK if lvl == 0 else P_SLB))
+		var lv := 1 + lvl * 6
+		for j in th:
+			for i in tw:
+				var cx := o.x + i
+				var cy := o.y + j
+				var id := i + j * tw
+				ss[id] = Vector2(cx + 0.15 + 0.7 * _hh(cx, cy, lv), cy + 0.15 + 0.7 * _hh(cx, cy, lv + 1))
+				if lvl == 0:
+					var b := id * P_BLK
+					pp[b] = 0.05 + 0.22 * _hh(cx, cy, 3)                 # podstawa: 5–27 cm za czołem
+					pp[b + 1] = (_hh(cx, cy, 4) - 0.5) * 0.36           # nachylenie wierzchu ±0,18
+					pp[b + 2] = (_hh(cx, cy, 5) - 0.5) * 0.36
+					var a0 := _hh(cx, cy, 6) * TAU
+					for k in 4:                                          # 4 ściany boczne co 90° ± 20°, spadek 24–46°, zasięg 0,30–0,65 połowy bryły
+						var ang := a0 + k * PI * 0.5 + (_hh(cx, cy, 10 + k) - 0.5) * 0.7
+						var dir := Vector2(cos(ang), sin(ang))
+						var he := 0.5 * (absf(dir.x) * BLOCK.x + absf(dir.y) * BLOCK.y)
+						pp[b + 3 + k * 4] = dir.x
+						pp[b + 4 + k * 4] = dir.y
+						pp[b + 5 + k * 4] = 0.45 + 0.6 * _hh(cx, cy, 20 + k)
+						pp[b + 6 + k * 4] = (0.3 + 0.35 * _hh(cx, cy, 30 + k)) * he
+				else:
+					var b := id * P_SLB
+					pp[b] = 0.08 * _hh(cx, cy, 3)                        # stopień płytki 0–8 cm
+					pp[b + 1] = (_hh(cx, cy, 8) - 0.5) * 0.3            # nachylenie ±0,15
+					pp[b + 2] = (_hh(cx, cy, 9) - 0.5) * 0.3
+		_t_o[lvl] = o
+		_t_w[lvl] = tw
+		_t_s[lvl] = ss
+		_t_p[lvl] = pp
+
+## Głębokość brył za czołem (m, 0–RELIEF_MAX) w punkcie (x, y) — jedna funkcja wszystkich czół. Bryła: najbliższe ziarno w komórkach
+## BLOCK wzdłuż warstw (u, v), maksimum płaszczyzn (nachylony wierzch i 4 ściany boczne): wypukła, płaskie ściany, proste krawędzie,
+## rowki w V między sąsiednimi bryłami. Na niej płytka (SLAB): schodek i nachylenie. Bez szumu w geometrii (drobną szorstkość daje
+## mapa normalnych shadera skały). Ustawia `_rg` (gradient w x–y) i `_rk` (klucz płaskiej ściany; −1 przy wygaszeniu przy płycie).
+static func _relief(x: float, y: float) -> float:
+	var u := x * BED_C + y * BED_S
+	var v := -x * BED_S + y * BED_C
+	var d := 0.0
+	var g := Vector2.ZERO
+	var key := 0
+	for lvl in 2:
+		var sz := BLOCK if lvl == 0 else SLAB
+		var q := Vector2(u / sz.x, v / sz.y)
+		var o: Vector2i = _t_o[lvl]
+		var tw: int = _t_w[lvl]
+		var ss: PackedVector2Array = _t_s[lvl]
+		var ix := floori(q.x) - o.x
+		var iy := floori(q.y) - o.y
+		var best := INF
+		var bid := 0
+		for j in range(iy - 1, iy + 2):
+			for i in range(ix - 1, ix + 2):
+				var dd := q.distance_squared_to(ss[i + j * tw])
+				if dd < best:
+					best = dd
+					bid = i + j * tw
+		var s := ss[bid]
+		var wv := Vector2(u - s.x * sz.x, v - s.y * sz.y)
+		var pp: PackedFloat32Array = _t_p[lvl]
+		if lvl == 0:
+			var b := bid * P_BLK
+			var base := pp[b]
+			var gl := Vector2(pp[b + 1], pp[b + 2])
+			var dl := base + gl.dot(wv)
+			var f := 0
+			for k in 4:
+				var c := b + 3 + k * 4
+				var ds := base + pp[c + 2] * (pp[c] * wv.x + pp[c + 1] * wv.y - pp[c + 3])
+				if ds > dl:
+					dl = ds
+					gl = Vector2(pp[c], pp[c + 1]) * pp[c + 2]
+					f = k + 1
+			d = dl
+			g = gl
+			key = bid * 5 + f
+		else:
+			var b := bid * P_SLB
+			d += pp[b] + pp[b + 1] * wv.x + pp[b + 2] * wv.y
+			g += Vector2(pp[b + 1], pp[b + 2])
+			key = (key * 1000003 + bid) * 3
+	if d <= 0.0:
+		d = 0.0
+		g = Vector2.ZERO
+		key += 1
+	elif d >= RELIEF_MAX:
+		d = RELIEF_MAX
+		g = Vector2.ZERO
+		key += 2
+	_rg = Vector2(g.x * BED_C - g.y * BED_S, g.x * BED_S + g.y * BED_C)
+	_rk = key
+	# wygaszenie przy płycie: do zera wzdłuż spodu płyty (yb, w [x0, x1]) i wzdłuż jej końców nad yb (poza [x0, x1]) — tam czoło styka się z kaflami
+	var cap := RELIEF_EDGE * (maxf(0.0, _gate.z - y) + maxf(0.0, maxf(_gate.x - x, x - _gate.y)))
+	if cap < d:
+		d = cap
+		_rk = -1
+	return d
+
+## Płachta brył na płaszczyźnie z = `z`: proste kolumny base[k] → tip[k], wierzchołek co `dy` od podstawy (ostatni dokładnie na tip[k]);
+## `tip_gate` — bryły gasną do zera przy wierzchołku. `y0` (czoło zbocza): wiersze z jednego wyrażenia float64 (`_row`). Tablice
+## wierzchołków wprost do `add_surface_from_arrays` (SurfaceTool z `index()` był najwolniejszy), powierzchnia `sname`.
+## Zwraca wierzchołki końców kolumn (krawędź grzbietu obrzeża).
+static func _sheet(mesh: ArrayMesh, base: PackedVector2Array, tip: PackedVector2Array, z: float, dy: float, tip_gate: bool, sname: String, y0 := NAN) -> PackedVector3Array:
+	var V := PackedVector3Array()
+	var N := PackedVector3Array()
+	var C := PackedColorArray()
+	var I := PackedInt32Array()
+	var start := PackedInt32Array()                 # pierwszy wierzchołek każdej kolumny w V (wierzchołki siatki z normalną ściany bryły)
+	var keys := PackedInt64Array()
+	var tv := PackedVector3Array()
+	for k in base.size():
+		var ln := base[k].distance_to(tip[k])
+		var dir := (tip[k] - base[k]) / maxf(ln, 1e-6)
+		var n := maxi(0, int(ceil(ln / dy - 1e-4)))
+		start.append(V.size())
+		for r in n + 1:
+			var s := minf(float(r) * dy, ln)
+			var p := base[k] + dir * s
+			if not is_nan(y0):
+				p = Vector2(base[k].x, minf(y0 + float(r) * dy, tip[k].y))
+			if r == n:
+				p = tip[k] if is_nan(y0) else Vector2(base[k].x, tip[k].y)
+				s = ln
+			var d := _relief(p.x, p.y)
+			var key := _rk
+			if tip_gate and RELIEF_EDGE * (ln - s) < d:
+				d = RELIEF_EDGE * (ln - s)
+				key = -1
+			var q := Vector3(p.x, p.y, z - d)
+			V.append(q)
+			N.append(Vector3(_rg.x, _rg.y, 1.0).normalized())
+			C.append(_col(q))
+			keys.append(key)
+		tv.append(V[V.size() - 1])
+	start.append(V.size())
+	for k in base.size() - 1:
+		var sa := start[k]
+		var sb := start[k + 1]
+		var na := sb - sa
+		var nb := start[k + 2] - sb
+		for r in maxi(na, nb) - 1:
+			var a0 := sa + mini(r, na - 1)
+			var a1 := sa + mini(r + 1, na - 1)
+			var b0 := sb + mini(r, nb - 1)
+			var b1 := sb + mini(r + 1, nb - 1)
+			# przekątna czworokąta: ta, której końce leżą na jednej ścianie bryły; obie albo żadna — mniejsza różnica głębokości
+			var ac := keys[a0] >= 0 and keys[a0] == keys[b1]
+			var bd := keys[b0] >= 0 and keys[b0] == keys[a1]
+			if ac if ac != bd else absf(V[a0].z - V[b1].z) <= absf(V[b0].z - V[a1].z):
+				_tri_i(V, N, C, I, keys, a0, b0, b1)
+				_tri_i(V, N, C, I, keys, a0, b1, a1)
+			else:
+				_tri_i(V, N, C, I, keys, a0, b0, a1)
+				_tri_i(V, N, C, I, keys, b0, b1, a1)
+	if I.is_empty():
+		return tv
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = V
+	arr[Mesh.ARRAY_NORMAL] = N
+	arr[Mesh.ARRAY_COLOR] = C
+	arr[Mesh.ARRAY_INDEX] = I
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh.surface_set_name(mesh.get_surface_count() - 1, sname)
+	return tv
+
+## Trójkąt wierzchołków siatki i, j, l: cały na jednej ścianie bryły (ten sam klucz) — wierzchołki siatki z normalną ściany; inaczej
+## (przez krawędź bryły, uskok albo wygaszenie) trzy nowe wierzchołki z normalną trójkąta — twarda krawędź. Przód zgodnie z ruchem
+## wskazówek zegara widziany od +z (kamera); zdegenerowane pomija.
+static func _tri_i(V: PackedVector3Array, N: PackedVector3Array, C: PackedColorArray, I: PackedInt32Array, keys: PackedInt64Array, i: int, j: int, l: int) -> void:
+	var fn := (V[j] - V[i]).cross(V[l] - V[i])
+	if fn.length_squared() < 1e-12:
+		return
+	if fn.z > 0.0:
+		var t := j
+		j = l
+		l = t
+		fn = -fn
+	if keys[i] >= 0 and keys[i] == keys[j] and keys[j] == keys[l]:
+		I.append(i)
+		I.append(j)
+		I.append(l)
+		return
+	var nf := -fn.normalized()
+	for v: int in [i, j, l]:
+		I.append(V.size())
+		V.append(V[v])
+		N.append(nf)
+		C.append(C[v])
+
+## Odcień skały wierzchołka czoła (jak w `_tri`); alfa 1 — pełne niebo, czoło jest na zewnątrz.
+static func _col(p: Vector3) -> Color:
+	var k := 0.9 + 0.22 * _noise_col.get_noise_3dv(p)
+	return Color(k, k, k * 0.97, 1.0)
 
 ## Prostokąt o wierzchołku `o` i bokach `u`, `v` z siatką co STEP, przesunięty wzdłuż `nrm` szumem (`k` — mnożnik nierówności); przy brzegach
 ## przesunięcie gaśnie (EDGE) — sąsiednie ściany stykają się bez szczelin.
@@ -255,4 +605,3 @@ static func _occlusion(p: Vector3) -> float:
 	occ *= lerpf(OCC_CEIL, 1.0, smoothstep(0.0, 0.35, up))
 	occ *= lerpf(OCC_SIDE, 1.0, smoothstep(0.0, 1.0, side))
 	return occ
-
