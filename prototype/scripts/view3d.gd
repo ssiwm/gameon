@@ -2227,7 +2227,7 @@ func _wood_at(feet: Vector2) -> bool:
 	return _level != null and _level.has_method("surface_at") and String(_level.call("surface_at", feet)) == "wood"
 
 ## Zdarzenia efektów modelu wroga po `pose` (enemy3d.gd `take_fx`, SPEC `steps` / `breath_fx`): krok — dźwięk zawsze (słychać go też zza kadru),
-## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread`, `drag`, `climb`, `sniff` i `squeeze`); para z nozdrzy tylko w kadrze.
+## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread`, `drag`, `climb`, `sniff` i `squeeze`; Skoczek: `claws`, `claws_land`); para z nozdrzy tylko w kadrze.
 const SNIFF_AT := Vector2(12.0, -38.0)       ## px od stóp Stalkera: pysk w pozie węszenia
 func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 	var evs: Array = e.call("take_fx")
@@ -2245,7 +2245,12 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 					EnemyFx.tread(parent, at, feet_surface(at), cfg, bool(ev["light"]), float(ev["tread"]), dir, on_screen and float(ev["seen"]) > 0.1)
 					_damp_step(e, feet, dir, bool(ev["light"]), on_screen)
 					continue
+				if cfg.has("claws"):                                           # Skoczek (S3): suchy stukot pazurów
+					EnemyFx.claws(parent, at, feet_surface(at), cfg, bool(ev["light"]), bool(ev.get("charge", false)), dir, on_screen)
+					continue
 				EnemyFx.step(parent, at, feet_surface(at), cfg, bool(ev.get("charge", false)), dir, on_screen, bool(ev.get("hand", false)))
+			"claws_land":                                                     # Skoczek (S1): chrzęst pazurów przy lądowaniu
+				EnemyFx.claws_land(parent, feet, feet_surface(feet), cfg, float(ev["k"]), on_screen)
 			"drag":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.drag(at, feet_surface(at), cfg, float(ev["tread"]))

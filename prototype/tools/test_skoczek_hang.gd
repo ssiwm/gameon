@@ -6,6 +6,10 @@ extends SceneTree
 ## odbierał view3d.gd i pył, okruchy oraz krople nie powstawały.
 ## Etap 2 (1.7.926, A2): spadek spod stropu z łapami szeroko (`_drop_fall`), szerzej niż w zwykłym skoku; lądowanie ugina go na czterech łapach
 ## mocniej niż zwykły klucz `landing` (`land_k`); skok pod strop (`climb`) odwraca go do góry nogami już w locie.
+## Etap 3 (1.7.927, S1, S3, A4): stukot pazurów w biegu (zdarzenia `step` z SPEC `steps.claws`), chrzęst przy lądowaniu (`claws_land`, siła
+## z prędkości spadku, nie przy wejściu pod strop), szarpnięcie łap po stronie trafienia (z przodu dłonie, z tyłu stopy — w górę, nigdy
+## w podłogę; ciężkie mocniej, potem powrót), poza odskoku po mocnym trafieniu (`hop`: odrzucony w tył, nie jak w doskoku) i rany przypięte do
+## kości (`wounds.pinned`), które zostają na zwłokach.
 ##   godot --headless --path prototype -s tools/test_skoczek_hang.gd     → ostatni wiersz: [SKOCZEK-HANG] PASS / FAIL (n)
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const PX := 1.8 / 22.0
@@ -106,6 +110,10 @@ func _process(_delta: float) -> bool:
 	_test_grip()
 	_test_shine()
 	_test_fall()
+	_test_claws()
+	_test_jerk()
+	_test_hop()
+	_test_wounds()
 	print("[SKOCZEK-HANG] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 	return true
@@ -255,3 +263,145 @@ func _test_fall() -> void:
 	_ok(not bool(up.get("_drop_fall")), "skok pod strop: bez pozy spadku")
 	for n in [e, j, up]:
 		n.free()
+
+## Klatka na ziemi z ruchem (`step_px` px drogi w tej klatce, `sp` 2 — bieg) albo w locie; zwraca zdarzenia efektów.
+func _run(e: Node3D, info: Dictionary, anim: String, grounded: bool, vy: float, step_px := 0.0, sp := 0) -> Array:
+	var full := {"grounded": grounded, "rest": false, "alive": true, "hit_seq": 0, "hit_at": Vector2.ZERO, "hit_from": 1, "hp_frac": 1.0,
+		"stir": false, "letgo": false, "shine": 0.0, "climb": false}
+	full.merge(info, true)
+	e.motion_context(full)
+	e.track_hits(full)
+	e.pose(DT, anim, false, Color.WHITE, 0.0, 1, true, vy, sp, false, step_px / DT, step_px)
+	return e.take_fx()
+
+func _evs(evs: Array, name: String) -> Array:
+	return evs.filter(func(ev: Dictionary) -> bool: return String(ev.get("ev", "")) == name)
+
+func _test_claws() -> void:
+	var steps: Dictionary = (Enemy3D.SPEC["skoczek"] as Dictionary).get("steps", {})
+	_ok(String(steps.get("claws", "")) == "skoczek_step" and ResourceLoader.exists("res://audio/sfx/enemies/skoczek_step_1.wav"), "pazury: własny stukot (`steps.claws` = skoczek_step)")
+	_ok(String(steps.get("land", "")) == "skoczek_land" and ResourceLoader.exists("res://audio/sfx/enemies/skoczek_land_1.wav"), "lądowanie: własny chrzęst (`steps.land` = skoczek_land)")
+	var e := _make()
+	for i in 30:
+		_run(e, {}, "idle", true, 0.0)
+	var evs: Array = []
+	for i in 90:                                        # 1,5 s biegu 84 px/s (enemy_defs.gd `speed`)
+		evs.append_array(_run(e, {}, "run", true, 0.0, 84.0 * DT, 2))
+	var st := _evs(evs, "step")
+	print("[SKOCZEK-HANG] bieg 1,5 s: %d kontaktów pazurów" % st.size())
+	_ok(st.size() >= 4 and st.all(func(ev: Dictionary) -> bool: return bool(ev["charge"])), "bieg: kontakty pazurów co pół cyklu (%d w 1,5 s), z flagą biegu" % st.size())
+	var still: Array = []
+	for i in 40:
+		still.append_array(_run(e, {}, "idle", true, 0.0))
+	_ok(_evs(still, "step").is_empty(), "postój: bez stukotu")
+	# lądowanie: zdarzenie z siłą z prędkości spadku (doskok ok. 150 px/s, spadek z zasadzki ok. 330 px/s)
+	var lands: Array = []
+	for vy in [150.0, 330.0]:
+		var vv: float = vy - 900.0 * DT * 10.0
+		for i in 10:
+			vv += 900.0 * DT
+			_run(e, {}, "idle", false, vv)
+		lands.append(_evs(_run(e, {}, "idle", true, 0.0), "claws_land"))
+		for i in 30:
+			_run(e, {}, "idle", true, 0.0)
+	var k1: float = float(lands[0][0]["k"]) if lands[0].size() == 1 else -1.0
+	var k2: float = float(lands[1][0]["k"]) if lands[1].size() == 1 else -1.0
+	_ok(k1 > 0.2 and k2 > k1 + 0.2, "lądowanie: jeden chrzęst na lądowanie, mocniej z wyższego lotu (doskok %.2f, spadek %.2f)" % [k1, k2])
+	# wejście pod strop to nie lądowanie
+	var up_evs: Array = []
+	for i in 12:
+		up_evs.append_array(_run(e, {"climb": true}, "idle", false, -300.0 + 900.0 * DT * i))
+	for i in 20:
+		up_evs.append_array(_run(e, {"climb": false}, "sleep", false, 0.0))
+	_ok(_evs(up_evs, "claws_land").is_empty(), "skok pod strop: bez chrzęstu lądowania")
+	e.free()
+
+## W czasie jednego szarpnięcia (0,4 s po trafieniu): najwyższe uniesienie dłoni (x) i stóp (y) oraz najniższy punkt łap (z) względem pozy bez trafienia (m świata).
+func _jerk_run(e: Node3D, from: int, zone: int, seq: int, base: Dictionary) -> Vector3:
+	var out := Vector3(0.0, 0.0, INF)
+	for i in 24:
+		_run(e, {"hit_seq": seq, "hit_from": from, "hit_zone": zone}, "idle", true, 0.0)
+		for b in LIMBS:
+			var d := _bone_y(e, b) - float(base[b])
+			if String(b).ends_with("Hand"):
+				out.x = maxf(out.x, d)
+			else:
+				out.y = maxf(out.y, d)
+			out.z = minf(out.z, d)
+	return out
+
+func _test_jerk() -> void:
+	var e := _make()
+	for i in 40:
+		_run(e, {}, "idle", true, 0.0)
+	var base := {}
+	for b in LIMBS:
+		base[b] = _bone_y(e, b)
+	var j0 := int(e.get("limb_jerks"))
+	var fr := _jerk_run(e, 1, 0, 1, base)                             # z przodu (patrzy w prawo, strzał z prawej)
+	var rest_err := 0.0
+	for b in LIMBS:
+		rest_err = maxf(rest_err, absf(_bone_y(e, b) - float(base[b])))
+	var bk := _jerk_run(e, -1, 0, 2, base)                            # z tyłu
+	var hv := _jerk_run(e, 1, 2, 3, base)                             # ciężkie z przodu (HIT_HEAVY)
+	var low := minf(fr.z, minf(bk.z, hv.z))
+	print("[SKOCZEK-HANG] szarpnięcie: z przodu dłonie +%.3f m (stopy +%.3f), z tyłu stopy +%.3f m (dłonie +%.3f), ciężkie dłonie +%.3f m, najniżej %.3f m" %
+		[fr.x, fr.y, bk.y, bk.x, hv.x, low])
+	_ok(int(e.get("limb_jerks")) == j0 + 3, "szarpnięcie: jedno na trafienie (%d)" % (int(e.get("limb_jerks")) - j0))
+	_ok(fr.x > 0.03 and fr.y < 0.01, "z przodu: dłonie odrywają się od gruntu (+%.3f m), stopy stoją (+%.3f m)" % [fr.x, fr.y])
+	_ok(bk.y > 0.03 and bk.x < 0.01, "z tyłu: stopy pod brzuch i w górę (+%.3f m), dłonie stoją (+%.3f m)" % [bk.y, bk.x])
+	_ok(hv.x > fr.x * 1.3, "ciężkie trafienie szarpie mocniej (%.3f vs %.3f m)" % [hv.x, fr.x])
+	_ok(low > -0.01, "szarpnięcie nie wbija łap w podłogę (najniżej %.3f m)" % low)
+	_ok(rest_err < 0.01, "po szarpnięciu łapy wracają na miejsce (%.3f m)" % rest_err)
+	e.free()
+
+func _test_wounds() -> void:
+	var e := _make()
+	for i in 30:
+		_run(e, {}, "idle", true, 0.0)
+	var pins: RefCounted = e.get("_pins")
+	_ok(pins != null, "rany przypięte do kości (`wounds.pinned`)")
+	if pins == null:
+		e.free()
+		return
+	_run(e, {"hit_seq": 1, "hit_at": Vector2(0.0, -8.0), "hp_frac": 0.7}, "idle", true, 0.0)
+	_run(e, {"hit_seq": 2, "hit_at": Vector2(3.0, -6.0), "hp_frac": 0.4}, "idle", true, 0.0)
+	for i in 20:
+		_run(e, {"hit_seq": 2, "hp_frac": 0.4}, "idle", true, 0.0)
+	_ok(int(e.get("wounds_added")) == 2 and int(pins.call("count")) == 2, "dwa trafienia — dwie rany (%d)" % int(pins.call("count")))
+	var mats: Array = e.get("_mats")
+	_ok(int((mats[0] as ShaderMaterial).get_shader_parameter("pin_n")) == 2, "rany w materiale (`pin_n` %s)" % str((mats[0] as ShaderMaterial).get_shader_parameter("pin_n")))
+	_run(e, {"hit_seq": 3, "hit_at": Vector2(0.0, -7.0), "alive": false, "hp_frac": 0.0}, "idle", true, 0.0)
+	for i in 30:
+		_run(e, {"hit_seq": 3, "alive": false, "hp_frac": 0.0}, "idle", true, 0.0)
+	_ok(int(pins.call("count")) == 3, "zabójcze trafienie też zostawia ranę na zwłokach (%d)" % int(pins.call("count")))
+	e.free()
+
+## Wysokość głowy nad biodrami i wysunięcie dłoni przed biodra (m świata; patrzy w prawo).
+func _hop_shape(e: Node3D) -> Vector2:
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var at := func(bone: String) -> Vector3:
+		return sk.global_transform * sk.get_bone_global_pose(b[bone]).origin
+	var hips: Vector3 = at.call("Hips")
+	var hands: Vector3 = ((at.call("RightHand") as Vector3) + (at.call("LeftHand") as Vector3)) * 0.5
+	return Vector2((at.call("Head") as Vector3).y - hips.y, hands.x - hips.x)
+
+## Odskok po mocnym trafieniu (A4, `hop`): poza odrzutu — tułów w tył, dłonie nie lecą do przodu jak w doskoku.
+func _test_hop() -> void:
+	var h := _make()
+	var j := _make()
+	for i in 30:
+		_run(h, {}, "idle", true, 0.0)
+		_run(j, {}, "idle", true, 0.0)
+	var vy := -100.0
+	for i in 8:
+		vy += 900.0 * DT
+		_run(h, {"hop": true}, "idle", false, vy)
+		_run(j, {}, "idle", false, vy)
+	var hs := _hop_shape(h)
+	var js := _hop_shape(j)
+	print("[SKOCZEK-HANG] odskok: głowa nad biodrami %.3f m (doskok %.3f), dłonie przed biodrami %.3f m (doskok %.3f)" % [hs.x, js.x, hs.y, js.y])
+	_ok(hs.x > js.x + 0.05 and hs.y < js.y - 0.05, "odskok: odrzucony w tył (głowa %.2f vs %.2f m nad biodrami, dłonie %.2f vs %.2f m przed nimi), nie poza doskoku" % [hs.x, js.x, hs.y, js.y])
+	h.free()
+	j.free()

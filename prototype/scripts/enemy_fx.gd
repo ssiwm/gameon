@@ -285,6 +285,35 @@ static func drip(parent: Node, at: Vector2, fall: float) -> void:
 
 const DRIP_HEAR := 75.0                      ## px (ok. 6 m): dalej kropli nie słychać
 
+## Pazury Skoczka na ziemi (raport Skoczek-AAA S3): szybki, suchy stukot — jeden kontakt to para pazurów (`cfg.claws`, SPEC `steps`). Na blasze
+## wyżej i głośniej, w ziemi ciszej i głucho, w wodzie chlupnięcie zamiast stukotu. `light` — druga para łap cykl: ciszej, `run` — bieg: głośniej.
+## Bez wstrząsu kamery i bez hałasu w NoiseMgr; pył tylko w biegu, w kadrze, co drugi kontakt.
+static func claws(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, light: bool, run: bool, dir: float, on_screen: bool) -> void:
+	var db := float(cfg.get("db", -5.0)) + (2.0 if run else 0.0) - (1.5 if light else 0.0)
+	var pitch := float(cfg.get("pitch", 1.0)) * (1.04 if light else 1.0)
+	match surf:
+		"water":
+			Audio.play_variant_at("step_water", 5, feet, Audio.BUS_WORLD, db - 6.0, 1.45, 0.08)
+		"dirt":
+			Audio.play_variant_at(String(cfg["claws"]), 5, feet, Audio.BUS_WORLD, db - 5.0, pitch * 0.82, 0.06)
+		"metal":
+			Audio.play_variant_at(String(cfg["claws"]), 5, feet, Audio.BUS_WORLD, db + 1.5, pitch * 1.16, 0.06)
+		_:
+			Audio.play_variant_at(String(cfg["claws"]), 5, feet, Audio.BUS_WORLD, db, pitch, 0.06)
+	if parent != null and on_screen and run and not light:
+		_low_dust(parent, feet, surf, 3.0, 0.15, -dir)
+
+## Skoczek ląduje (spadek z zasadzki, doskok, odskok): chrzęst pazurów o grunt, głośniej z wyższego lotu (`k` 0..1, enemy3d.gd `_landing_strength`).
+## Łoskot spadku z zasadzki gra osobno (enemy.gd `_crash_fx`, hałas w NoiseMgr); tu tylko pazury i niska smuga pyłu.
+static func claws_land(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, k: float, on_screen: bool) -> void:
+	var db := float(cfg.get("land_db", -5.0)) + linear_to_db(lerpf(0.45, 1.0, clampf(k, 0.0, 1.0)))
+	var pitch := 1.12 if surf == "metal" else (0.88 if surf == "dirt" else 1.0)
+	Audio.play_variant_at(String(cfg["land"]), 2, feet, Audio.BUS_WORLD, db - (4.0 if surf == "dirt" else 0.0), pitch, 0.05)
+	if surf == "water":
+		Audio.play_variant_at("step_water", 5, feet, Audio.BUS_WORLD, db - 2.0, 1.1, 0.06)
+	if parent != null and on_screen:
+		_low_dust(parent, feet, surf, 7.0, 0.3 + 0.4 * k, 0.0)
+
 ## Para łap Trzoska na ziemi (raport Trzosek-AAA S1): pazury na betonie i blasze, miękkie poduszki w ziemi, chlupnięcie w wodzie. Dwie pary na cykl
 ## galopu, czyli ok. 6 uderzeń na sekundę: wilka słychać, zanim go widać. `run` — galop, w stępie ciszej o `walk` dB (SPEC `paws`); `hind` — tylna
 ## para, niżej i mocniej, co drugi sus z pyłem; `n` — numer kontaktu. Bez wstrząsu kamery i bez hałasu w NoiseMgr: krok wilka nikogo nie budzi.

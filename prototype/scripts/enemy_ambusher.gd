@@ -6,6 +6,8 @@ extends "res://scripts/enemy_behavior.gd"
 ## Na ziemi (raport L2, etap 2): staje na długość łap (STOP_GAP), z 40–60 px doskakuje z przysiadu (zwykła zapowiedź ciosu, potem lot z kontaktem
 ## pazurów), po lądowaniu ugina się na czterech łapach (LAND_HOLD). Po 2–3 ciosach albo po mocnym trafieniu skacze pod strop, jeśli ten jest
 ## najwyżej ok. 4 kafle nad nim, i znów czeka w zasadzce („cios i powrót w cień”).
+## Głos (raport S1, etap 3): syk i klekot w poruszeniu (`present`, u każdego peera), wrzask w locie zasadzki, klekot przed ciosem i doskokiem
+## (`windup_voice`); mocne trafienie na ziemi podrzuca go w krótkim odskoku (A4, HOP_UP).
 
 const Sight := preload("res://scripts/sight.gd")
 const Lights := preload("res://scripts/lights.gd")
@@ -38,7 +40,9 @@ const UP_RISE := Vector2(24.0, 72.0)      ## px od stóp do miejsca zwisu: niże
 const UP_MAX := 2            ## najwyżej tyle powrotów pod strop na życie
 const UP_CALM := 1.2         ## s po powrocie: wisi spokojnie, zanim znów się poruszy
 const UP_DEAF := 1.5         ## s po powrocie: hałas walki z tego czasu go nie budzi (budzi dopiero nowy hałas po nim)
-enum Phase { NONE, LEAP, LAND, CLIMB }
+const HOP_UP := 100.0        ## px/s: odskok po mocnym trafieniu na ziemi (A4) — ok. 0,22 s w powietrzu, ok. 6 px w górę…
+const HOP_BACK := 40.0       ## …i w tył od strzału ok. 9 px, stałą prędkością (odrzut broni w locie się nie sumuje: strzelba dawała 20 px); potem ugięcie jak po doskoku
+enum Phase { NONE, LEAP, LAND, CLIMB, HOP }
 
 var drop_attack := false     ## spada na gracza (obrażenia przy lądowaniu)
 var stir_t := -1.0           ## s od początku poruszenia; < 0 — wisi spokojnie
@@ -63,6 +67,12 @@ var ups := 0
 var _hang_y := NAN           ## y miejsca zwisu, do którego skacze
 var _deaf_t := 0.0
 var _climb_bit := false      ## klient: skok pod strop z migawki serwera
+var _drop_bit := false       ## klient: spada z zasadzki (bit 3 migawki) — wrzask zamiast klekotu w zapowiedzi
+var _hop_bit := false        ## klient: odskok po mocnym trafieniu (bit 4 migawki) — poza odrzutu zamiast pozy doskoku
+var _hop_dir := 0.0          ## −1 / +1: w którą stronę odskakuje
+var _hop_face_t := 0.0       ## s po odskoku (u każdego peera): model dalej patrzy tam, gdzie serwer
+const HOP_FACE_HOLD := 0.3   ## …tyle: ostatnia klatka lotu w tył obracała go po lądowaniu tyłem do strzelca
+var _hissed := false         ## poruszenie z poprzedniej klatki widoku: syk raz na początku poruszenia
 
 func reset() -> void:
 	drop_attack = false
@@ -86,11 +96,31 @@ func reset() -> void:
 static func stir_time(mult: float) -> float:
 	return clampf(STIR_TIME * mult, STIR_MIN, STIR_MAX)
 
+## Rodziny dźwięków widoku (stukot pazurów, chrzęst lądowania: enemy3d.gd SPEC `steps`) wczytane z góry, jak głosy w enemy.gd `_ready`.
+func on_ready() -> void:
+	Audio.warm_family("skoczek_step", 5)
+	Audio.warm_family("skoczek_land", 2)
+
 func stirring() -> bool:
 	return stir_t >= 0.0 if NoiseMgr.is_server() else _stir_bit
 
 func letting_go() -> bool:
 	return letgo_t >= 0.0 if NoiseMgr.is_server() else _letgo_bit
+
+func dropping() -> bool:
+	return drop_attack if NoiseMgr.is_server() else _drop_bit
+
+## Zapowiedź spadku z zasadzki to wrzask w locie (`on_wake` włącza `winding`), zapowiedź ciosu i doskoku — klekot żuwaczek z sykiem.
+func windup_voice() -> String:
+	return "shriek" if dropping() else "attack"
+
+## Syk i klekot raz na początku poruszenia pod stropem (S1): lokalnie u każdego peera, bez hałasu w NoiseMgr — słyszy go gracz, nie inni wrogowie.
+func present(delta: float) -> void:
+	_hop_face_t = HOP_FACE_HOLD if hopping() else maxf(_hop_face_t - delta, 0.0)
+	var stir: bool = stirring() and e.alive and not e.active
+	if stir and not _hissed:
+		e._voice("hiss")
+	_hissed = stir
 
 ## Obudzony wiszący Skoczek odczepia się od sufitu i spada — z zasadzki ku miejscu gracza z chwili puszczenia, z innej pobudki w pion.
 func on_wake() -> void:
@@ -128,6 +158,10 @@ func tick_phase(delta: float, _target: Node2D) -> bool:
 			_phase_t += delta
 			e.velocity.x = 0.0
 			return true
+		Phase.HOP:
+			_phase_t += delta
+			e.velocity.x = _hop_dir * HOP_BACK
+			return true
 	if (_want_up or strikes >= up_after()) and ups < UP_MAX and e.is_on_floor() and e._windup <= 0.0:
 		return _try_climb()
 	return false
@@ -140,6 +174,9 @@ func after_phase_move() -> void:
 		Phase.LEAP:
 			if not _leap_hit:
 				_leap_claws()
+			if e.is_on_floor() and _phase_t > 0.05:
+				_land()
+		Phase.HOP:
 			if e.is_on_floor() and _phase_t > 0.05:
 				_land()
 		Phase.CLIMB:
@@ -185,10 +222,22 @@ func strike(pp: Node2D) -> bool:
 	_start_leap(pp)
 	return true
 
-## Mocne trafienie (ogłuszenie ≥ HEAVY_STUN albo ≥ HEAVY_DMG obrażeń) wysyła go pod strop przy najbliższej okazji.
+## Mocne trafienie (ogłuszenie ≥ HEAVY_STUN albo ≥ HEAVY_DMG obrażeń) wysyła go pod strop przy najbliższej okazji; na ziemi najpierw
+## krótki odskok w tył od strzału (A4, faza HOP: HOP_UP, HOP_BACK; odrzut broni z enemy.gd `take_hit` gasi `tick_phase`). Zapowiedź
+## przerwana ogłuszeniem nie wraca; same obrażenia bez ogłuszenia nie podrzucają go w trakcie zapowiedzi. Linka harpuna (`pull`) ciągnie
+## go do strzelca jak dotąd — bez odskoku.
 func took_hit(info: Dictionary, dmg: float) -> void:
-	if dmg >= HEAVY_DMG or float(info.get("stun", 0.0)) >= HEAVY_STUN:
+	var stun := float(info.get("stun", 0.0))
+	if dmg >= HEAVY_DMG or stun >= HEAVY_STUN:
 		_want_up = true
+		if e.hp > 0.0 and e.active and not e._hanging and not drop_attack and phase == Phase.NONE and e.is_on_floor() and (e._windup <= 0.0 or stun >= HEAVY_STUN) \
+				and float(info.get("pull", 0.0)) <= 0.0:
+			var dir: Vector2 = info.get("dir", Vector2.ZERO)
+			_hop_dir = signf(dir.x) if absf(dir.x) > 0.2 else -e._facing
+			e.velocity = Vector2(_hop_dir * HOP_BACK, -HOP_UP)
+			phase = Phase.HOP
+			_phase_t = 0.0
+			_leap_armed = false
 
 ## Wiszący po powrocie pod strop: hałas walki nie budzi go od razu (`tick_hanging` kasuje tę pobudkę, dopóki trwa UP_DEAF).
 func noise_wake_delay(_src: Vector2) -> float:
@@ -392,17 +441,27 @@ func lands_on(p: Node2D) -> bool:
 			return false
 	return true
 
-## Stan dla klientów: bit 0 — poruszenie, bit 1 — dłonie puściły strop, bit 2 — skok pod strop.
+## Stan dla klientów: bit 0 — poruszenie, bit 1 — dłonie puściły strop, bit 2 — skok pod strop, bit 3 — spadek z zasadzki, bit 4 — odskok.
 func net_bits() -> int:
-	return (1 if stirring() else 0) | (2 if letting_go() else 0) | (4 if climbing() else 0)
+	return (1 if stirring() else 0) | (2 if letting_go() else 0) | (4 if climbing() else 0) | (8 if dropping() else 0) | (16 if hopping() else 0)
 
 func apply_net_bits(bits: int) -> void:
 	_stir_bit = bits & 1 != 0
 	_letgo_bit = bits & 2 != 0
 	_climb_bit = bits & 4 != 0
+	_drop_bit = bits & 8 != 0
+	_hop_bit = bits & 16 != 0
 
 func climbing() -> bool:
 	return phase == Phase.CLIMB if NoiseMgr.is_server() else _climb_bit
+
+func hopping() -> bool:
+	return phase == Phase.HOP if NoiseMgr.is_server() else _hop_bit
+
+## W odskoku i chwilę po nim (HOP_FACE_HOLD) model patrzy tam, gdzie serwer (na strzelca), a nie w stronę ruchu — bez tego obracał się
+## w locie tyłem do gracza.
+func server_facing() -> bool:
+	return hopping() or _hop_face_t > 0.0
 
 const SHINE_DT := 100                ## ms między sprawdzeniami snopu przy wiszącym (u każdego peera, tylko obraz)
 const SHINE_EDGE := 22.0             ## stopnie poza krawędzią stożka latarki, na których oczy jeszcze połyskują
@@ -421,6 +480,7 @@ func view_extra(d: Dictionary) -> void:
 			d["look"] = Vector3(to.x, to.y, 1.0)
 	d["shine"] = _eye_shine() if hanging else 0.0
 	d["climb"] = e.alive and e.active and climbing()
+	d["hop"] = e.alive and e.active and hopping()
 
 ## Połysk oczu (V3): snop latarki blisko, ale obok wiszącego (prosto w niego budzi — `light_wakes`). Jak oczy zwierzęcia: widać je dalej, niż
 ## sięga snop, który budzi. Liczone u każdego peera z replikowanego kierunku latarki, tylko dla obrazu.
