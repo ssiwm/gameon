@@ -60,8 +60,10 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | dig_spade_002 | nagranie | Sonniss GDC 2023 — Digging | TheWorkRoom Audio Post | sonniss-gdc-2.0 | DIG002.wav |
 | dirt_walk_loop | nagranie | Sonniss GDC 2019 — STEPS Dirt & Gravel | PMSFX | sonniss-gdc-2.0 | PM_SDNG_Stereo_Walk_Seamless_Loop_1.wav |
 | dog_bark_growl | nagranie | Sonniss GDC 2019 — Dogs - game ready | Bart Kamski | sonniss-gdc-2.0 | Dog_big_close_barking_growling.wav |
+| dog_collie_whine | nagranie | Sonniss GDC 2020 — Dogs | Soundopolis | sonniss-gdc-2.0 | Dog_Border Collie Mix_Whining and Bark_Fienup_001.wav |
 | dog_growl_shihtzu | nagranie | Sonniss GDC 2020 — Dogs | Soundopolis | sonniss-gdc-2.0 | Dog_Shih Tzu_Growl_Fienup_002.wav |
 | dog_growl_yorkshire | nagranie | Sonniss GDC 2020 — Dogs | Soundopolis | sonniss-gdc-2.0 | Dog_Yorkshire Terrier_Growl_Fienup_001.wav |
+| dog_lie_down | nagranie | Sonniss GDC 2026 — Dog Vocalisations Vol. 1 | 344 Audio | sonniss-gdc-2.0 | ANMLDog_Dog Shuffle, Grunt, Movement, Lying Down_344 Audio_Dog Vocalisations.wav |
 | dog_whimper | nagranie | Sonniss GDC 2020 — Dogs | Soundopolis | sonniss-gdc-2.0 | Dog_German Short-Haired Pointer_Bark and Whimper_Fienup_001.wav |
 | door_creak_metal | nagranie | Sonniss GDC 2018 — The Creepy Door | RZ Post | sonniss-gdc-2.0 | Creepy Door, Fast Metal Creak_02.wav |
 | door_impact_metal | nagranie | Sonniss GDC 2018 — The Creepy Door | RZ Post | sonniss-gdc-2.0 | Creepy Door, Metal,Door,Medium,Impact_01.wav |
@@ -101,6 +103,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | impact_concrete_brick | nagranie | Sonniss GDC 2017 — Bullet Impact Sounds | Gamemaster Audio | sonniss-gdc-2.0 | bullet_impact_concrete_brick_01.wav |
 | impact_rock_4 | nagranie | Sonniss GDC 2020 — Hand Guns Sound Effects Pack | Olivier Girardot | sonniss-gdc-2.0 | Bullet rock Impact 4.wav |
 | jump_land_two_feet | nagranie | Sonniss GDC 2017 — Edward – Foleyart Collection Add-On Extended Footsteps | Tovusound | sonniss-gdc-2.0 | 289_Foley_Footsteps_Rocks_Sneaker_Jump_Land_On_Two_Feet_Close.wav |
+| knife_scratch_table | nagranie | Sonniss GDC 2019 — SCRATCHES | Sound Ex Machina | sonniss-gdc-2.0 | Scratching knife on wooden table.wav |
 | knife_swing_04 | nagranie | Sonniss GDC 2018 — Punch and Combat Sounds | Gamemaster Audio | sonniss-gdc-2.0 | whoosh_weapon_knife_swing_04.wav |
 | large_beast_taunt_03 | nagranie | Sonniss GDC 2018 — Monster Within | SoundMorph | sonniss-gdc-2.0 | Monster Within - Large Beast - Taunt2Stun03.wav |
 | large_monster11_roar03 | nagranie | Sonniss GDC 2023 — Monster Sound FX Pack 2 | David Dumais Audio | sonniss-gdc-2.0 | MonsterPack2_LargeMonster11_Roar03.wav |
@@ -123,7 +126,10 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | organic_texture_041 | nagranie | Sonniss GDC 2023 — Biohazard - Organic Textures and Ambiences | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0280_biohazard_creature_organic_texture_041.wav |
 | paper_crumple_02 | nagranie | Sonniss GDC 2016 — Paper Sound Effects | Sounds Hunter | sonniss-gdc-2.0 | Short Crumple 02.wav |
 | paper_rustle_50 | nagranie | Sonniss GDC 2017 — Paperlife | The Soundcatcher | sonniss-gdc-2.0 | Paper_Rustling_Movement_Handling_50.wav |
+| paw_wood_trot | nagranie | Sonniss GDC 2020 — Ultimate Creature Footstep and Movement Library | Joshua Reinhardt | sonniss-gdc-2.0 | Paw 1_Wood_Trot-Walk.wav |
+| paws_anf024 | nagranie | Sonniss GDC 2023 — Animal Footsteps Foley - Paws Without Claws | TheWorkRoom Audio Post | sonniss-gdc-2.0 | ANF024.wav |
 | pebbles_tumbling | nagranie | Sonniss GDC 2020 — Rocks and Debris | Tatak Audio | sonniss-gdc-2.0 | Tatak_ROCKS_Pebbles Dust Tumbling Rolling Debris.wav |
+| pig_breath_02 | nagranie | Sonniss GDC 2020 — Pig Farm Animal Groan | Articulated Sounds | sonniss-gdc-2.0 | ANIMAL FARM Pig, Grunt, Breathe, Single, Isolated, 0.2m 02.wav |
 | pig_squeal_18 | nagranie | Sonniss GDC 2024 — Farm Animals | Mechanical Wave | sonniss-gdc-2.0 | ANMLFarm_Pig Squeal and Snort-18_MWSFX_FA.wav |
 | puddle_splashes | nagranie | Sonniss GDC 2020 — Footsteps | Wav Junction Sound Effects | sonniss-gdc-2.0 | 0014_Footsteps_water_puddle_single_splashes.wav |
 | quake_rumble | nagranie | Sonniss GDC 2024 — Alien Tripod | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0292_alien_tripod_debris_rock_collapse_earthquake_rumble_large_005.wav |
@@ -202,6 +208,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | wind_pines | nagranie | Sonniss GDC 2019 — Winter textures vol.1 | Ivo Vicic | sonniss-gdc-2.0 | 58 Wind in pines_mid field_MS stereo.wav |
 | wood_crash_13 | nagranie | Sonniss GDC 2024 — Explosion SFX Pack | DavidDumais | sonniss-gdc-2.0 | WOODCrsh_Designed Wood Crash And Debris 13_DDUMAIS_NONE.wav |
 | wood_impact_23 | nagranie | Sonniss GDC 2023 — Melee Weapons Sound Effects Pack 1 | David Dumais Audio | sonniss-gdc-2.0 | WOODImpt_Impact Wood 23_DDUMAIS_NONE.wav |
+| wood_scrape_09 | nagranie | Sonniss GDC 2024 — Wood | InMotionAudio | sonniss-gdc-2.0 | WOODFric_Scrapes09_InMotionAudio_Wood.wav |
 | ws_ak74_strip | nagranie | Sonniss GDC 2020 — AK-74 | FLYSOUND | sonniss-gdc-2.0 | AK0709 AK-74 assemble disassemble.wav |
 | ws_chisel | nagranie | Sonniss GDC 2023 — Nuts And Bolts | 344 Audio | sonniss-gdc-2.0 | Hitting Chisel With Hammer Close.wav |
 | ws_cotton_rub | nagranie | Sonniss GDC 2017 — Parched | Eiravaein Sound | sonniss-gdc-2.0 | Parched,drawing,dense,paper,cotton,eraser,rubbing,short,smooth,alt2.wav |

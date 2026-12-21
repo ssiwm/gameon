@@ -1744,6 +1744,9 @@ func _destruction_net(n: float, want := "z1_m2") -> void:
 		var step := _destruction_net_host if want == "z1_m2" else (_dig_net_host if want == "t_dig" else _cave_net_host)
 		get_tree().create_timer(n).timeout.connect(step)
 	while is_inside_tree():
+		for p in get_tree().get_nodes_in_group("players"):
+			if p.is_multiplayer_authority():
+				p._invuln = 1.0                                      # gracze stoją, a hałas rozbijania budzi wilki: wipe w połowie mieszał kolejność stanów
 		if role == "host" and want == "t_dig" and not pooled and level.map_id == want:
 			# pula znajdziek z zapisu hosta (D5 część 3): odnowiona raz i z jednym miejscem wykopanym — skrót znajdziek (miejsca i rodzaje)
 			# zgadza się u klienta i dołączającego tylko wtedy, gdy pula doszła do nich przez sync Scrap. Dopiero na wczytanej mapie:

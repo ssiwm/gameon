@@ -13,8 +13,8 @@ Skany pochodzą z [ambientCG](https://ambientcg.com) — licencja **CC0 1.0** (d
 | grate | MetalWalkway013 |
 | plank | Planks037A |
 | post | Wood096 |
-| wall | Bricks097 (od 1.7.920 mur z przetasowanych cegieł skanu, `brickwork`; kafel 4,76 m zamiast 2,38 m) |
-| terrain | Poly Haven `forest_ground_04` (od 1.7.920; wcześniej proceduralna) |
+| wall | Bricks097 (od 1.7.933 mur z przetasowanych cegieł skanu, `brickwork`; kafel 4,76 m zamiast 2,38 m) |
+| terrain | Poly Haven `forest_ground_04` (od 1.7.933; wcześniej proceduralna) |
 
 Proceduralne: mud, oil, water. Dekale i grime: wyłącznie generatory w repo.
 
@@ -49,7 +49,7 @@ Obecna tekstura kontra trzej kandydaci po tym samym gradingu, potem zrzuty w grz
 |---|---|---|
 | concrete | **podmieniony** na `dirty_concrete` (1.7.232) | plamy brudu i okruchy zamiast smug; skupiska okruchów powtarzają się co 3 m |
 | metal | zostaje MetalPlates013 | rdzawe kandydaty mają beżowo-różowy odcień i lustrzane powtórzenia, `metal_plate` to blacha ryflowana (kafel 0,5 m) |
-| terrain | zostaje materiał proceduralny (do 1.7.919; od 1.7.920 `forest_ground_04`, bo z bliska proceduralne igły wyglądały jak plecionka) | kandydaci (`forrest_ground_01`, `leaves_forest_ground`, `brown_mud_leaves_01`) są rozmyci albo wyglądają jak żwir |
+| terrain | zostaje materiał proceduralny (do 1.7.932; od 1.7.933 `forest_ground_04`, bo z bliska proceduralne igły wyglądały jak plecionka) | kandydaci (`forrest_ground_01`, `leaves_forest_ground`, `brown_mud_leaves_01`) są rozmyci albo wyglądają jak żwir |
 | wall (cegła) | zostaje Bricks097 | `dark_brick_wall`, `red_brick_03`, `worn_brick_wall` są bardziej jednolite od obecnej ściany z łatami tynku |
 | plank, post, grate | bez porównania | to tylko zapas, gdy brak modelu kładki lub słupa |
 

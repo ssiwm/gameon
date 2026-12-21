@@ -60,6 +60,8 @@ const E7 := {
 	"slepiec": [5, 1, {"rag_1_1": [1.0, 25.0], "rag_3_1": [1.0, 25.0], "rag_5_1": [1.0, 25.0]}, 70.0],
 	# Wołek: przód, lewy bok, tył i prawy bok przepaski; chód 36 px/s (enemy_defs.gd)
 	"wolek": [8, 4, {"cloth_1_1": [1.0, 30.0], "cloth_3_1": [1.0, 30.0], "cloth_5_1": [1.0, 30.0], "cloth_7_1": [1.0, 30.0]}, 36.0],
+	# Trzosek (raport Trzosek-AAA A7, 1.7.915): ogon w galopie, nasada i środek
+	"trzosek": [1, 0, {"bone_31": [1.0, 35.0], "tripo__Tail_1": [1.0, 35.0]}, 88.0],
 }
 const HAIR_BACK := 0.07                      ## m modelu: kości włosów najbliżej osi pleców (kapsuły `spring_caps` 0,095, skóra pleców ok. 0,09)
 var _e7 := {}                                ## rodzaj → stan pomiaru (`_add_e7`)
