@@ -65,7 +65,7 @@ godot --headless --path prototype -s tools/test_structures.gd  # słupy widoku 3
 godot --headless --path prototype -s tools/test_niches.gd  # wnęki w ścianie tła (DEPTH_PLAN.md)
 godot --headless --path prototype -s tools/test_rockskin.gd  # skała ścian tła z modeli (rockskin3d.gd): włączona domyślnie, wyłączona (--norockskin) zostawia płaskie ściany, moduły i ich poziomy uproszczenia, zasięg w tunelach 1.1–1.3 (szyby, strefy wydobycia, łaty gruntu), mapa pasa, styk dwóch obszarów, wnęka, grafiti
 godot --headless --path prototype -s tools/test_rockring.gd  # strop, boki, podłoga i krawędź przekroju z modeli (rockring3d.gd): wyłączone zostawiają płaskie kafle, szwy modułów, narożniki, przekrój bez dziur, nic w otworze, ślady, bez pasów przy zawale i strefach wydobycia
-godot --headless --path prototype -s tools/test_world_finish.gd  # wykończenie świata (1.7.908): skala cegły, słoje wzdłuż belek, strzałki w kierunku przejścia, ślady po kulach, mgła na dnie lasu
+godot --headless --path prototype -s tools/test_world_finish.gd  # wykończenie świata (1.7.908): skala cegły, beton w płatach (1.7.933), słoje wzdłuż belek, strzałki w kierunku przejścia, ślady po kulach, mgła na dnie lasu
 godot --headless --path prototype -s tools/test_steps.gd  # pomosty z natury (STEPS_PLAN.md, step3d.gd)
 godot --headless --path prototype -s tools/test_watchtower.gd  # strażnica 1.1 (TOWER_PLAN.md, watchtower3d.gd)
 godot --headless --path prototype -s tools/test_front.gd  # pierwszy plan przed płaszczyzną gry…

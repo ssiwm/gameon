@@ -123,9 +123,10 @@ static func make_mat(col: Color, rough := 0.95, noise_freq := 0.06, bump := 0.6)
 	return m
 
 const PBR_DIR := "res://art/world3d/"
-## Powtórzeń tekstury cegły na metr. Na teksturze są 32 rzędy, więc 0,42 daje rząd 7,4 cm jak w prawdziwym murze. Do 1.7.907 było 0,7:
-## rząd 4,5 cm, czyli mur z cegieł wielkości klocków (przegląd świata 2026-12-19). Jedna liczba dla ścian, budynków, wnęk i gruzu.
-const BRICK_PER_M := 0.42
+## Powtórzeń tekstury cegły na metr. Na teksturze są 64 rzędy (`world_pbr_import.py` `brickwork`), więc 0,21 daje rząd 7,4 cm jak w prawdziwym
+## murze, a ten sam fragment wraca dopiero co 4,8 m (do 1.7.932: 32 rzędy, powtórka co 1,2 m w pionie). Do 1.7.907 rząd miał 4,5 cm, czyli mur
+## z cegieł wielkości klocków (przegląd świata 2026-12-19). Jedna liczba dla ścian, budynków, wnęk i gruzu.
+const BRICK_PER_M := 0.21
 ## Krycie warstwy brudu wg rodzaju: organiczny (grunt, błoto, drewno) dawał na przekroju gruntu wielkie ciemne plamy jak kamuflaż — widoczne
 ## w każdym świetle latarki i flary; kamień i rdza zostają pełne.
 const GRIME_ALPHA := {"organic": 0.5}
@@ -2723,16 +2724,28 @@ static func rock_material() -> Material:
 	return sm
 
 static var _rock_shader: Shader
+static var _concrete_shader: Shader
 static var _rock_back_mat: Material
 static var _concrete_mat: Material
 
+## Kod `ROCK_SHADER` ze wstawionymi warstwami tekstury: dwie skale (skała) albo płaty jednej skali (beton). Sam `ROCK_SHADER` się nie kompiluje.
+static func rock_shader_code(patches := false) -> String:
+	return ROCK_SHADER.replace("//LAYERS_UV", PATCH_GLSL_UV if patches else SCALE_GLSL_UV) \
+			.replace("//LAYERS_MIX", PATCH_GLSL_MIX if patches else SCALE_GLSL_MIX)
+
 ## ShaderMaterial `ROCK_SHADER` (dwie skale tekstury, brud `GRIME_GLSL_*`) z tekstur materiału `base` z `make_pbr`.
-static func _two_scale(base: StandardMaterial3D) -> ShaderMaterial:
-	if _rock_shader == null:
-		_rock_shader = Shader.new()
-		_rock_shader.code = with_grime(ROCK_SHADER)
+## `patches` — zamiast drugiej skali płaty jednej skali z losowym przesunięciem i obrotem (`PATCH_GLSL_*`).
+static func _two_scale(base: StandardMaterial3D, patches := false) -> ShaderMaterial:
+	var sh := _concrete_shader if patches else _rock_shader
+	if sh == null:
+		sh = Shader.new()
+		sh.code = with_grime(rock_shader_code(patches))
+		if patches:
+			_concrete_shader = sh
+		else:
+			_rock_shader = sh
 	var sm := ShaderMaterial.new()
-	sm.shader = _rock_shader
+	sm.shader = sh
 	sm.set_shader_parameter("alb", base.albedo_texture)
 	sm.set_shader_parameter("nrm", base.normal_texture)
 	sm.set_shader_parameter("orm", base.roughness_texture)
@@ -2845,8 +2858,9 @@ static func _rock_tile_mesh() -> ArrayMesh:
 	return _rock_tile
 
 ## Beton kafli `C` i płyt przekroju (`front3d.gd` FrontFloor): tekstura, ORM i brud („stone”) jak `make_pbr("concrete", 0.33, …)`, ale w shaderze
-## skały z drugą, większą skalą mieszaną plamami szumu — kafel 3 m układał w dolnej hali 1.2 tę samą ciemną plamę osiem razy w kadrze
-## (przegląd podziemi 2026-12-11, `GDD.md` §23.3 wyjątek R0). AO bez wpływu na światło bezpośrednie jak w StandardMaterial3D; mokry
+## skały z płatami (`PATCH_GLSL_UV`) — kafel 3 m układał w dolnej hali 1.2 tę samą ciemną plamę osiem razy w kadrze (przegląd podziemi
+## 2026-12-11, `GDD.md` §23.3 wyjątek R0). Do 1.7.932 powtórkę miała ukryć druga, trzy razy większa skala: rozmywała beton (54 px na metr, ekran
+## 4K pokazuje 146), a plama i tak wracała co 3 m w piwnicy kryjówki i pompowni 1.2 (wyjątek R0 2026-12-20). AO bez wpływu na światło bezpośrednie jak w StandardMaterial3D; mokry
 ## przebieg z `make_pbr`. Dev `--noconcretemix`: zwykły StandardMaterial3D (A/B).
 static func concrete_material() -> Material:
 	var base := make_pbr("concrete", 0.33, Color(0.30, 0.31, 0.33), 0.9, 1.0, 1.0, false, "stone")
@@ -2854,15 +2868,49 @@ static func concrete_material() -> Material:
 		return base
 	if _concrete_mat != null:
 		return _concrete_mat
-	var sm := _two_scale(base)
+	var sm := _two_scale(base, true)
 	sm.set_shader_parameter("scale_a", 0.33)
-	sm.set_shader_parameter("scale_b", 0.105)
-	sm.set_shader_parameter("blend_freq", 0.15)                # plamy ~7 m: przy 12 m (0,08) szeroki pas samej skali A powtarzał czarne dziury co 3 m
 	sm.set_shader_parameter("ao_light", 0.0)
 	set_grime_params(sm, base)
 	sm.next_pass = base.next_pass                              # mokry przebieg (W6)
 	_concrete_mat = sm
 	return sm
+
+## Dwie warstwy tekstury w `ROCK_SHADER`: gdzie je czytać (`sc` — kafli na metr, `an` — obrót, `of` — przesunięcie) i ile drugiej (`kb`).
+## Skała: skala A i większa, obrócona skala B mieszane plamami szumu; obie zawsze trochę widać, więc na granicy plam nie ma szwu.
+const SCALE_GLSL_UV := """
+	float sc[2] = {scale_a, scale_b};
+	float an[2] = {0.0, rot_b};
+	vec2 of[2] = {vec2(0.0), vec2(0.0)};
+"""
+const SCALE_GLSL_MIX := """
+	float bl = vnoise(wpos.xy * blend_freq + wpos.zz * blend_freq * 0.7) * 0.65 + vnoise(wpos.xy * blend_freq * 2.3 + 17.0) * 0.35;
+	float kb = smoothstep(0.3, 0.7, bl) * 0.75;
+"""
+## Beton: szum dzieli powierzchnię na ponumerowane płaty, każdy z własnym przesunięciem i obrotem tej samej skali, więc żaden fragment skanu nie
+## wraca co kafel. Płaty parzyste czyta warstwa 0, nieparzyste — warstwa 1: numer warstwy zmienia się tylko tam, gdzie jej udział jest zerowy.
+## Drobny szum wygina granice, a ciemniejszy z dwóch płatów wygrywa, więc szew biegnie brzegiem plamy zamiast prostej linii.
+const PATCH_GLSL_UV := """
+	vec2 wq = vec2(vnoise(wpos.xy * 1.9 + wpos.zz * 1.3), vnoise(wpos.zy * 1.9 + wpos.xx * 1.3 + 9.0)) - 0.5;
+	vec3 pq = wpos + vec3(wq.x, wq.y, wq.x + wq.y) * 0.6;
+	float lk = (vnoise(pq.xz * 0.27 + pq.yy * 0.21 + 3.1) * 0.65 + vnoise(pq.zx * 0.62 + pq.yy * 0.4 + 31.0) * 0.35) * 9.0;   // płat węższy niż kafel 3 m
+	float li = floor(lk);
+	float odd = mod(li, 2.0);
+	vec2 id = vec2(li + odd, li + 1.0 - odd);              // x — płat parzysty, y — nieparzysty
+	float sc[2] = {scale_a, scale_a};
+	float an[2];
+	vec2 of[2];
+	for (int k = 0; k < 2; k++) {
+		float h = hash(vec2(id[k], 3.0));
+		an[k] = (hash(vec2(id[k], 5.0)) - 0.5) * 0.7 + (h > 0.5 ? 3.14159265 : 0.0);
+		of[k] = vec2(h, hash(vec2(id[k], 9.0))) * 7.3;
+	}
+"""
+const PATCH_GLSL_MIX := """
+	float lf = fract(lk);
+	float kb = mix(lf, 1.0 - lf, odd);                       // udział płata nieparzystego
+	kb = smoothstep(0.3, 0.7, kb + clamp((dot(cs[0], vec3(0.333)) - dot(cs[1], vec3(0.333))) * 2.2, -0.28, 0.28));
+"""
 
 const ROCK_SHADER := """
 shader_type spatial;
@@ -2899,7 +2947,9 @@ varying vec3 wnrm;
 varying vec4 v_sd;                // odległości (m) od krawędzi komórki: dół, góra, lewo, prawo
 varying vec4 v_sf;                // flagi styków egzemplarza
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// hasz z liczb całkowitych: ten z sin() dawał dla tego samego węzła dwa wyniki zależnie od zapisu wyrażenia (zaokrąglenia), więc szum pękał
+// prostą kreską na granicy komórek — na płatach betonu widać ją było jako ostry klin
+float hash(vec2 p) { ivec2 q = ivec2(p); uint n = uint(q.x) * 1597334677u ^ uint(q.y) * 3812015801u; n = (n ^ (n >> 15u)) * 2246822519u; n ^= n >> 13u; return float(n & 16777215u) / 16777215.0; }
 float vnoise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
@@ -2960,23 +3010,20 @@ void fragment() {
 	vec2 px = vec2(wpos.z * sg.x, wpos.y);
 	vec2 py = vec2(wpos.x * sg.y, wpos.z);
 	vec2 pz = vec2(wpos.x * -sg.z, wpos.y);
-	float bl = vnoise(wpos.xy * blend_freq + wpos.zz * blend_freq * 0.7) * 0.65 + vnoise(wpos.xy * blend_freq * 2.3 + 17.0) * 0.35;
-	bl = smoothstep(0.3, 0.7, bl);
-	vec3 col = vec3(0.0);
-	vec3 o = vec3(0.0);
-	vec3 nw = vec3(0.0);
+	vec3 cs[2];
+	vec3 os[2];
+	vec3 ns[2];
+	//LAYERS_UV
 	for (int k = 0; k < 2; k++) {
-		float sc = k == 0 ? scale_a : scale_b;
-		float a = k == 0 ? 0.0 : rot_b;
-		float kw = k == 0 ? 1.0 - bl * 0.75 : bl * 0.75;   // obie skale zawsze trochę widać: bez szwu na granicy plam
-		vec2 ux = rot(px * sc, a);
-		vec2 uy = rot(py * sc, a);
-		vec2 uz = rot(pz * sc, a);
-		col += kw * (texture(alb, ux).rgb * w.x + texture(alb, uy).rgb * w.y + texture(alb, uz).rgb * w.z);
+		float a = an[k];
+		vec2 ux = rot(px * sc[k], a) + of[k];
+		vec2 uy = rot(py * sc[k], a) + of[k];
+		vec2 uz = rot(pz * sc[k], a) + of[k];
+		cs[k] = (texture(alb, ux).rgb * w.x + texture(alb, uy).rgb * w.y + texture(alb, uz).rgb * w.z);
 		if (has_orm) {
-			o += kw * (texture(orm, ux).rgb * w.x + texture(orm, uy).rgb * w.y + texture(orm, uz).rgb * w.z);
+			os[k] = (texture(orm, ux).rgb * w.x + texture(orm, uy).rgb * w.y + texture(orm, uz).rgb * w.z);
 		} else {
-			o += kw * vec3(1.0, 0.92, 0.0);
+			os[k] = vec3(1.0, 0.92, 0.0);
 		}
 		vec3 tx = tn(ux, a);
 		vec3 ty = tn(uy, a);
@@ -2987,8 +3034,12 @@ void fragment() {
 		tx = vec3(tx.xy + n.zy, abs(tx.z) * n.x);
 		ty = vec3(ty.xy + n.xz, abs(ty.z) * n.y);
 		tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z);
-		nw += kw * normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
+		ns[k] = normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
 	}
+	//LAYERS_MIX
+	vec3 col = mix(cs[0], cs[1], kb);
+	vec3 o = mix(os[0], os[1], kb);
+	vec3 nw = mix(ns[0], ns[1], kb);
 	ALBEDO = col * COLOR.rgb;
 	ALBEDO *= tone;
 	if (grime_a > 0.0) {

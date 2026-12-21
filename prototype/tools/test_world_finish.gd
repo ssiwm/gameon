@@ -1,6 +1,7 @@
 extends SceneTree
 ## Test wykończenia świata (poprawki 1.7.908 z przeglądu świata 2026-12-19):
-## (1) cegła: każdy materiał „wall” świata gry bierze skalę z `Level3D.BRICK_PER_M`, a rząd cegieł (rzędy policzone z tekstury) ma 6,5–8,5 cm,
+## (1) cegła: każdy materiał „wall” świata gry bierze skalę z `Level3D.BRICK_PER_M`, a rząd cegieł (rzędy policzone z tekstury) ma 6,5–8,5 cm; beton w płatach
+##     jednej skali bez pękającego szumu, tekstury betonu, cegły i ziemi 1024 px,
 ## (2) belki (`Level3D.timber_mesh`): słoje wzdłuż najdłuższego boku każdej belki, UV w metrach bez rozciągania, ścianki na zewnątrz, każda
 ##     belka z innego kawałka tekstury, a rysunek słojów przesuwa się w bok (sęk nie wraca co powtórzenie tekstury); w budowie mapy belki wiat, pomostów, strażnicy i odrzwi sztolni są takimi siatkami, a nie pudłami
 ##     z deskami w rzucie świata; deski i belki pomostów z natury (`step3d.gd`) mają słoje wzdłuż,
@@ -32,6 +33,7 @@ func _process(_dt: float) -> bool:
 	if _frames < 2:
 		return false
 	_check_brick()
+	_check_concrete()
 	_check_timber()
 	_check_steps()
 	_check_built()
@@ -55,7 +57,7 @@ func _check_brick() -> void:
 		mean += s / float(img.get_height())
 	var best := 0
 	var top := 0.0
-	for n in range(6, 65):
+	for n in range(6, 129):
 		var f := Vector2.ZERO
 		for y in rows.size():
 			f += Vector2.from_angle(TAU * float(n * y) / float(rows.size())) * (rows[y] - mean)
@@ -70,6 +72,19 @@ func _check_brick() -> void:
 		if f.ends_with(".gd"):
 			for m in re.search_all(FileAccess.get_file_as_string("res://scripts/" + f)):
 				_check(false, "%s: cegła w skali %s zamiast Level3D.BRICK_PER_M" % [f, m.get_string(1)])
+
+## (1b) Beton w płatach: szum z liczb całkowitych (z sin() pękał prostą kreską na granicy komórek), żadna wstawka nie została w kodzie, a trzy
+## tekstury ze skanów mają 1024 px (przy 512 px beton i ziemia były rozmyte w 4K).
+func _check_concrete() -> void:
+	for pr: Array in [["beton", Level3D.concrete_material(), true], ["skała", Level3D.rock_material(), false]]:
+		var code := ((pr[1] as ShaderMaterial).shader as Shader).code
+		_check(not code.contains("//LAYERS"), "%s: w shaderze została niewypełniona wstawka //LAYERS" % pr[0])
+		_check(code.contains("float lk = ") == bool(pr[2]), "%s: płaty jednej skali %s" % [pr[0], "zniknęły" if pr[2] else "trafiły do skały"])
+		_check(code.contains("float hash(vec2 p) { ivec2"), "%s: hasz szumu z sin()" % pr[0])
+	for n: String in ["concrete", "wall", "terrain"]:
+		for k: String in ["albedo", "normal", "orm"]:
+			var w := Image.load_from_file(ProjectSettings.globalize_path("res://art/world3d/%s_%s.png" % [n, k])).get_width()
+			_check(w == 1024, "%s_%s: %d px zamiast 1024" % [n, k, w])
 
 ## Pola siatki drewna: {"turned" — trójkąty zwrócone do środka, "stretched" — UV nie w metrach, "across" — boki (normalna w poprzek `axis.call(i)`)
 ## ze słojami innymi niż wzdłuż belki, "n"}. `axis` zwraca kierunek belki wierzchołka albo Vector3.ZERO, gdy nie jest znany; `tol` — dopuszczalna

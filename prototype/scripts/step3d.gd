@@ -282,7 +282,7 @@ static func _mat(key: String) -> Material:
 			if m is ShaderMaterial:                     # granit pod gołym niebem: mech na wierzchach, spody ciemniejsze
 				var sm := (m as ShaderMaterial).duplicate() as ShaderMaterial
 				var sh := Shader.new()
-				sh.code = Level3D.with_grime(Level3D.ROCK_SHADER).replace("\tALBEDO = col * COLOR.rgb;", OUTDOOR_ROCK)
+				sh.code = Level3D.with_grime(Level3D.rock_shader_code()).replace("\tALBEDO = col * COLOR.rgb;", OUTDOOR_ROCK)
 				sm.shader = sh
 				m = sm
 		"plank":                                   # deski i belki pomostów: UV ze słojami wzdłuż każdej z nich (`_wood_uv`)
