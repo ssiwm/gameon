@@ -1547,9 +1547,26 @@ func set_accessories(head_i: int, back_i: int) -> void:
 	_back_acc = nb
 	_rebuild_accessories()
 
+## Zeruje nadpisane materiały powierzchni przed queue_free(), żeby w headless (dummy renderer Godota 4.7.2) wyczyszczenie
+## tablic referencji (_gun_mats/_acc_mats/_pal_mats) w tej samej klatce nie zostawiało osieroconego RID materiału.
+static func _clear_surface_overrides(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for i in mi.mesh.get_surface_count():
+				mi.set_surface_override_material(i, null)
+	for n in node.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh != null:
+			for i in mi.mesh.get_surface_count():
+				mi.set_surface_override_material(i, null)
+
 func _clear_accessories() -> void:
 	for n in [_acc_head_node, _acc_back_node, _acc_head_n, _acc_back_n]:
 		if n != null and is_instance_valid(n):
+			_clear_surface_overrides(n)
 			n.queue_free()
 	_acc_head_node = null
 	_acc_back_node = null
@@ -1718,6 +1735,7 @@ func set_look(char_name: String) -> bool:
 		scene.free()
 		return false
 	if _char_node != null:
+		_clear_surface_overrides(_char_node)
 		_char_node.queue_free()
 	_char_node = scene
 	_acc_head_node = null
@@ -2004,8 +2022,10 @@ func set_gun(key: String, fit := 0, notch := 0) -> void:
 		if key == _gun_key and fit == _gun_fit and notch == _gun_notch and _gun != null:
 			return
 	if _gun != null:
+		_clear_surface_overrides(_gun)
 		_gun.queue_free()
 	if _gun_n != null:
+		_clear_surface_overrides(_gun_n)
 		_gun_n.queue_free()
 		_gun_n = null
 	var ids := Parts.decode(key, fit)
@@ -2043,6 +2063,7 @@ func set_back_tool(key: String) -> void:
 		return
 	for n in [_tool, _tool_n]:
 		if n != null:
+			_clear_surface_overrides(n)
 			n.queue_free()
 	_tool = null
 	_tool_n = null
