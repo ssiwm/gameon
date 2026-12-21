@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cgaii4v3od001"
+uid="uid://ba833rynrdo1u"
 path.s3tc="res://.godot/imported/female_hazmat_gear_albedo.webp-90bf69a03777bf4bfb8fe584e906cfe6.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "19c104a065900c0c56c5d793a73bcc97"
+"md5": "5e9d0b43fd6b344b106cc378c9c99697"
 }
 
 [deps]

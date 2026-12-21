@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dslpnxerxoo1e"
+uid="uid://g1h8oe05p440"
 path.s3tc="res://.godot/imported/male_medic_eyebrow001.webp-1c2512f72b26d317c4b5753defc6a1e7.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "6cc8eb4fa07ad40913d3d66f6be9fe33"
+"md5": "e2f5779d4d97da0a6eb8ba19a16e14a2"
 }
 
 [deps]

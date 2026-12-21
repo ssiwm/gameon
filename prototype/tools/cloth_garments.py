@@ -87,6 +87,7 @@ def make_body(spec, collide=COLLIDE):
     st["subdiv_levels"] = 0
     body = HumanService.deserialize_from_dict(info, st)
     rig = body.parent
+    C.apply_body_sculpt(rig, body, spec)
     C._only(body)
     if body.data.shape_keys:
         bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
@@ -268,7 +269,12 @@ def make_shell(rig, body, dom, look, name, obst=()):
                     disp[i] = max(disp[i], (hit - Vector(co[i])).length + look["ease_leg"][2] * 0.6)
     fat = co + nr * disp[:, None]
 
-    # powłoka tułowia w plastrach: otoczka wypukła punktów tułowia i ud (bez rąk), luz na zewnątrz, wygładzona w pionie
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    for v, p in zip(bm.verts, fat):
+        v.co = Vector(p)
+    # powłoka tułowia w plastrach: otoczka wypukła przekrojów poziomych (zachowuje wcięcie talii i krzywiznę bioder/biustu w Z,
+    # a jednocześnie stabilnie mostkuje pachy, dekolt i krocze bez wybuchów symulacji Cloth)
     hand = np.char.find(dom.astype(str), "Hand") >= 0
     z0, z1 = look["loft_bot"], look["loft_top"]
     pick = ~np.isin(dom, list(ARMS)) & ~hand & (co[:, 2] > z0 - 0.06)
@@ -289,7 +295,7 @@ def make_shell(rig, body, dom, look, name, obst=()):
     rings = sum(kk[i] * pad[i:i + len(zs)] for i in range(5))
     cpad = np.pad(cents, ((2, 2), (0, 0)), mode="edge")
     cents = sum(kk[i] * cpad[i:i + len(zs)] for i in range(5))
-    wz = min(max(look["waist_z"], z0 + 0.01), z1 - 0.01)               # talia w zakresie powłoki (spodnie kończą się pod nią)
+    wz = min(max(look["waist_z"], z0 + 0.01), z1 - 0.01)
     ease = np.interp(zs, [z0, wz, z1], look["ease_torso"])
     verts, faces = [], []
     for i, z in enumerate(zs):
@@ -307,10 +313,6 @@ def make_shell(rig, body, dom, look, name, obst=()):
     for j in range(na):
         faces.append((b0, (j + 1) % na, j))
         faces.append((t0, top + j, top + (j + 1) % na))
-    bm = bmesh.new()
-    bm.from_mesh(body.data)
-    for v, p in zip(bm.verts, fat):
-        v.co = Vector(p)
     off = len(bm.verts)
     for p in verts:
         bm.verts.new(p)
@@ -485,14 +487,14 @@ def simulate(rig, ob, colliders, look, obst=()):
     C._only(ob)
     sm = ob.modifiers.new("smooth", "SMOOTH")         # schodki wokseli
     sm.factor = 0.6
-    sm.iterations = 6
+    sm.iterations = 5 if look.get("fitted") else 6
     bpy.ops.object.modifier_apply(modifier=sm.name)
     push_out(ob, rig, obst)
     co = np.array([tuple(v.co) for v in ob.data.vertices])
     rims = _rims(ob, rig, look)
     pin_rim, pin_d = ("waist", 0.02) if look["kind"] == "trousers" else ("neck", 0.012)
     _group(ob, "pin", (_dist_to_rim(co, co[rims[pin_rim]]) < pin_d).astype(float))
-    shrink = np.zeros(len(co))
+    shrink = np.full(len(co), float(look.get("fit_shrink", 0.0)))
     if look.get("waist_shrink"):
         shrink = np.maximum(shrink, np.clip(1 - np.abs(co[:, 2] - look["waist_z"]) / look["waist_band"], 0, 1) * look["waist_shrink"])
     for key, band, amount in (("cuff_L", "cuff_band", "cuff_shrink"), ("cuff_R", "cuff_band", "cuff_shrink"),
@@ -505,8 +507,8 @@ def simulate(rig, ob, colliders, look, obst=()):
     cols = []
     for c in colliders:
         m = c.modifiers.new("collision", "COLLISION")
-        c.collision.thickness_outer = 0.005
-        c.collision.cloth_friction = 8.0
+        c.collision.thickness_outer = 0.003 if look.get("fitted") else 0.005
+        c.collision.cloth_friction = 12.0 if look.get("fitted") else 8.0
         cols.append((c, m))
     cl = ob.modifiers.new("cloth", "CLOTH")
     st = cl.settings
@@ -522,7 +524,7 @@ def simulate(rig, ob, colliders, look, obst=()):
     st.vertex_group_shrink = "shrink"
     cs = cl.collision_settings
     cs.collision_quality = 4
-    cs.distance_min = 0.004
+    cs.distance_min = 0.003 if look.get("fitted") else 0.004
     cs.use_self_collision = False
     sc = bpy.context.scene
     frames = look.get("frames", 60)
@@ -1621,7 +1623,7 @@ def _paint_cloth(low, ao, look, size):
     cells = max(2, int(round(m_per_uv / look.get("camo_blotch", 0.055))))
     col = np.tile(np.array(look.get("base", cm["base"]), np.float32), (size * size, 1))
     cover = look.get("camo_cover", (0.24, 0.30, 0.12))                  # udział plam (brąz, zieleń, czerń): progi z kwantyli, nie stałe
-    pos = _bake_positions(low, size) if FP else None                  # FPP: plamy z szumu 3D — ciągłe przez cięcia UV (smart project)
+    pos = _bake_positions(low, size) if cm["spots"] else None         # plamy kamuflażu z szumu 3D — ciągłe przez cięcia UV na wszystkich rękawach i kieszeniach
     for i, (c, thr) in enumerate(cm["spots"]):
         if pos is not None:
             fld = _noise3(pos, look.get("camo_blotch", 0.055), look.get("camo_seed", 3) * 10 + i)
@@ -1718,7 +1720,7 @@ M65 = {
     "collar_h": 0.065, "collar_flare": 0.008, "collar_thick": 0.004, "hem_band": 0.03, "cuff_h": 0.045,
     "chest_dz": 0.025, "chest_pocket": (0.115, 0.13, 0.16), "hip_dz": 0.13, "hip_pocket": (0.098, 0.125, 0.19),
     "epaulet": 0.05, "placket_x": 0.012, "placket_w": 0.036,
-    "camo": "woodland", "camo_seed": 3, "stitch": STITCH_OLIVE, "low_tris": 5000,
+    "camo": "woodland", "camo_seed": 3, "stitch": STITCH_OLIVE, "low_tris": 5000, "cloth_roughness": True,
 }
 # spodnie polowe BDU: pas na biodrach, nogawki wpuszczone w buty (ściągacz nad cholewką), kieszenie boczne miechowe, nakolanniki
 BDU = {
@@ -1726,7 +1728,7 @@ BDU = {
     "ease_body": 0.012, "ease_leg": (0.028, 0.022, 0.016), "ease_torso": (0.018, 0.016, 0.014),
     "leg_end": "boot", "leg_dz": -0.015, "leg_band": 0.03, "leg_shrink": 0.0,    # nogawka kończy się tuż za krawędzią cholewki (ściągacz na bucie zsuwa się w górę, głębiej wpada do buta)
     "waistband": 0.04, "leg_hem": 0.025, "cargo": (0.17, 0.20), "back_pocket": (0.13, 0.15), "knee_patch": (0.13, 0.19),
-    "camo": "woodland", "camo_seed": 5, "stitch": STITCH_OLIVE, "low_tris": 4000,
+    "camo": "woodland", "camo_seed": 5, "stitch": STITCH_OLIVE, "low_tris": 4000, "cloth_roughness": True,
 }
 # mundur ratownika: kurtka do bioder (ściągacz w pasie), niska stójka, kieszenie piersiowe, pagony; spodnie z kieszeniami bocznymi na buty
 NAVY = (0.13, 0.18, 0.31)                  # jaśniejszy granat niż w CAMO (detale ginęły w ciemnym)
@@ -1746,7 +1748,7 @@ COVERALL = {
     "cuff_h": 0.04, "leg_hem": 0.03,                                # bez stójki: kaptur kryje szyję (stójka wchodziła w pochłaniacz maski)
     "chest_dz": 0.03, "chest_pocket": (0.11, 0.12, 0.13), "placket_x": 0.0, "placket_w": 0.04, "belt_h": None,   # pas z ekwipunku
     "knee_patch": (0.13, 0.16), "bending": 10.0,
-    "camo": "hazmat", "stitch": TAPE_HAZMAT, "mottle": 0.04, "rough": 0.62, "low_tris": 5000,
+    "camo": "hazmat", "stitch": TAPE_HAZMAT, "mottle": 0.10, "rough": 0.72, "low_tris": 5000, "cloth_roughness": True,
 }
 
 # buty wojskowe: cholewka do połowy łydki, wzmocniony nosek, sznurowanie z hakami, zamek od środka, pasek z klamrą, gruba podeszwa z bieżnikiem
@@ -1757,14 +1759,26 @@ COMBAT_BOOTS = {
 # gumowe buty ochronne (hazmat): wyższa, gładka cholewka, bez sznurowania
 RUBBER_BOOTS = dict(COMBAT_BOOTS, style="rubber", shaft_h=0.25, ease=(0.009, 0.013, 0.027), sole=0.024, rough=0.35, low_tris=3200)
 
+# damskie kroje dopasowane do atletycznej figury klepsydry (wysoki stan do talii, taliowana kurtka nad biodrami, wyraźne wcięcie)
+M65_F = dict(M65, fitted=True, hem_dz=0.105, hip_pocket=None, ease_body=0.014, ease_sleeve=(0.019, 0.015),
+             ease_torso=(0.018, 0.013, 0.012), waist_band=0.075, waist_shrink=0.13, fit_shrink=0.0,
+             cuff_over=0.005, cuff_shrink=0.14, frames=40)
+BDU_F = dict(BDU, fitted=True, top_dz=0.095, ease_body=0.013, ease_leg=(0.016, 0.014, 0.015), ease_torso=(0.014, 0.013, 0.012),
+             fit_shrink=0.0, cargo=(0.14, 0.17), frames=40)
+EMT_JACKET_F = dict(EMT_JACKET, fitted=True, hem_dz=0.115, ease_body=0.014, ease_sleeve=(0.018, 0.014),
+                    ease_torso=(0.018, 0.012, 0.012), waist_band=0.075, waist_shrink=0.15, fit_shrink=0.0, frames=40)
+EMT_TROUSERS_F = dict(EMT_TROUSERS, fitted=True, top_dz=0.095, ease_body=0.013, ease_leg=(0.015, 0.014, 0.015),
+                      ease_torso=(0.014, 0.013, 0.012), fit_shrink=0.0, cargo=(0.14, 0.16), frames=40)
+COVERALL_F = dict(COVERALL, fitted=True, ease_body=0.015, ease_sleeve=(0.020, 0.016), ease_torso=(0.019, 0.013, 0.013),
+                  ease_leg=(0.017, 0.015, 0.018), waist_band=0.085, waist_shrink=0.16, fit_shrink=0.0, frames=45)
 # ubrania strojów od warstwy spodniej do wierzchniej (wierzchnia ma spodnią jako przeszkodę w symulacji); buty pierwsze
 WARDROBE = {
     "male_scav": [("boots", COMBAT_BOOTS), ("bdu", BDU), ("m65", M65)],
     "male_medic": [("boots", COMBAT_BOOTS), ("emt_trousers", EMT_TROUSERS), ("emt_jacket", EMT_JACKET)],
     "male_hazmat": [("boots", RUBBER_BOOTS), ("coverall", COVERALL)],
-    "female_scav": [("boots", COMBAT_BOOTS)],
-    "female_medic": [("boots", COMBAT_BOOTS), ("emt_trousers", EMT_TROUSERS), ("emt_jacket", EMT_JACKET)],
-    "female_hazmat": [("boots", RUBBER_BOOTS), ("coverall", COVERALL)],     # Q4: szyty kombinezon (przebarwiony strój wyścigowy dawał jasne łaty)
+    "female_scav": [("boots", COMBAT_BOOTS), ("bdu", BDU_F), ("m65", M65_F)],
+    "female_medic": [("boots", COMBAT_BOOTS), ("emt_trousers", EMT_TROUSERS_F), ("emt_jacket", EMT_JACKET_F)],
+    "female_hazmat": [("boots", RUBBER_BOOTS), ("coverall", COVERALL_F)],
 }
 
 

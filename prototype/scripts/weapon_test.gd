@@ -546,7 +546,7 @@ func _t_profile() -> void:
 			var c: int = Look.code(g, o)
 			look_codes_ok = look_codes_ok and Look.is_valid(c) and Look.gender_of(c) == g and Look.outfit_of(c) == o and Sprites.has(Look.sheet(c))
 	check("wygląd: 6 kombinacji płeć × strój ma poprawny kod i istniejący arkusz HD (%s, %s)" % [Look.sheet(Look.code(0, 0)), Look.sheet(Look.code(1, 2))],
-		look_codes_ok and Look.sheet(Look.code(0, 0)) == "playerhd3h_male" and Look.sheet(Look.code(1, 2)) == "playerhd3h_female_medic" and not Look.is_valid(17) and not Look.is_valid(-1))
+		look_codes_ok and Look.sheet(Look.code(0, 0)) == "playerhd3h_male" and Look.sheet(Look.code(1, 2)) == "playerhd3h_female_medic" and not Look.is_valid(7) and not Look.is_valid(1 << 20) and not Look.is_valid(-1))
 	var l1: bool = Profile.set_look(Look.code(0, 1))                  # Hazmat: poziom 3, a mamy 1
 	Profile.add_xp(400, "test")                                       # L3
 	var l3: bool = Profile.set_look(Look.code(1, 1))

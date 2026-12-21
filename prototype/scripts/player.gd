@@ -409,6 +409,10 @@ func _setup_sprites() -> void:
 		c3d.life_seed = display_id * 7919 + (1 if is_bot else 0)   # oddech na postoju: ten sam u wszystkich peerów, różny między graczami
 		add_child(c3d)
 		if c3d.setup(_char3d_name()):
+			var lc0 := _look_code()
+			c3d.set_palette(Look.palette_of(lc0) if not is_bot else 0)
+			c3d.set_face(Look.face_of(lc0) if not is_bot else (display_id % Look.FACES.size()))
+			c3d.set_accessories(Look.head_of(lc0) if not is_bot else 0, Look.back_of(lc0) if not is_bot else 0)
 			_apply_view_quality()
 			Settings.changed.connect(_apply_view_quality)
 			get_window().size_changed.connect(_apply_view_quality)
@@ -672,9 +676,19 @@ func _update_char3d() -> void:
 	c3d.grabbed = grabbed
 	c3d.grab_ground = grab_ground
 	c3d.dying = clampf(1.0 - bleed_left / 1.0, 0.0, 1.0) if dead else 0.0     # ostatnia sekunda wykrwawiania: drgawki i zapadanie się
+	c3d.scream_t = clampf(_scream_ring / 0.6, 0.0, 1.0)
+	c3d.breath_w = clampf(maxf(winded, 0.65 if (absf(vx) > 25.0 and grounded and not crouching) else (0.35 if crouching else 0.0)), 0.0, 1.0)
+	c3d.combat_w = 1.0 if (w_firing or (c3d.fire_t >= 0.0 and c3d.fire_t < 0.6) or c3d.swing_t >= 0.0 or grabbed or _dmg > 0.35) else 0.0
 	if not is_bot:
 		c3d.set_look(_char3d_name())                   # wymiana modelu przy zmianie wyglądu (replikowane `look`); porównanie nazw jest tanie
-		c3d.set_palette(Look.palette_of(_look_code()))
+		var lc := _look_code()
+		c3d.set_palette(Look.palette_of(lc))
+		c3d.set_face(Look.face_of(lc))
+		c3d.set_accessories(Look.head_of(lc), Look.back_of(lc))
+		if is_multiplayer_authority():
+			var wd := Weapons.def(weapon)
+			var cond := Profile.edge_of(String(wd.key)) if wd.is_melee() else Profile.condition(String(wd.key))
+			c3d.set_gun_wear(1.0 - clampf(cond / 100.0, 0.0, 1.0))
 	if c3d.throw_t >= 0.0:
 		c3d.throw_t += get_process_delta_time() / 0.38
 		if c3d.throw_t >= 1.0:

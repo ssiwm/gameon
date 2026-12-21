@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bkpnehgvr3to7"
+uid="uid://cwjvb3heb15ru"
 path.s3tc="res://.godot/imported/male_hazmat_skin_orm.webp-340c5e1e783fe70034312791dffc81b8.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "887ebdf4169062ec0193b76d4ba3ebe5"
+"md5": "511e6cf83c2295c69e18b40b8b2b81b4"
 }
 
 [deps]

@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bye3waec4djuh"
+uid="uid://bl3ouxlej2ko3"
 path.s3tc="res://.godot/imported/female_medic_braid_albedo.webp-290736c3e68ef3ce679f8ac3851cea6a.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "a3a4688f577817add691ce3848971b65"
+"md5": "0160948446726133b5e77caebd790f0e"
 }
 
 [deps]

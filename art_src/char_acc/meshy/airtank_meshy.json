@@ -1,0 +1,10 @@
+{
+  "task": "01a29588-4653-7101-9809-3cd76fc3144e",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "standard",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "airtank_meshy_source.jpg",
+  "credits": 30
+}

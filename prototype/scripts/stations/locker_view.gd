@@ -54,7 +54,10 @@ var role: Label                          ## jedno zdanie roli wybranego perku
 var effects: VBoxContainer               ## wiersze skutku (Widgets.FormRow)
 var outfit_rows: Array = []              ## trzy wiersze strojów
 var build_btns: Array = []               ## SYLWETKA: M / K
+var face_btns: Array = []                ## TWARZ: próbki karnacji (P3, niezależne od stroju)
 var pal_btns: Array = []                 ## KOLOR: próbki
+var head_val: Label                      ## GŁOWA: nazwa dodatku (Look.HEADS)
+var back_val: Label                      ## PLECY: nazwa dodatku (Look.BACKS)
 var look_view: Control                   ## podgląd 2D (arkusz) — bez modeli 3D
 var look_view3: Control                  ## podgląd 3D (Look3DView) — tworzony przy pierwszym użyciu
 var look_box: VBoxContainer
@@ -239,6 +242,20 @@ func _build_look() -> HBoxContainer:
 		build.add_child(b)
 		build_btns.append(b)
 	v.add_child(build)
+	var face_row := HBoxContainer.new()
+	face_row.add_theme_constant_override("separation", 5)
+	var fcap := Widgets.Pen.typed("FACE", 8, UiTheme.INK_MUTED)
+	fcap.custom_minimum_size.x = 64.0
+	face_row.add_child(fcap)
+	for fi in Look.FACES.size():
+		var fb := Button.new()
+		fb.focus_mode = Control.FOCUS_NONE
+		fb.custom_minimum_size = SWATCH
+		fb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		fb.pressed.connect(_select_face.bind(fi))
+		face_row.add_child(fb)
+		face_btns.append(fb)
+	v.add_child(face_row)
 	var pal := HBoxContainer.new()
 	pal.add_theme_constant_override("separation", 5)
 	var pcap := Widgets.Pen.typed("COLOR", 8, UiTheme.INK_MUTED)
@@ -255,6 +272,12 @@ func _build_look() -> HBoxContainer:
 	ui._pal_row = pal
 	ui._pal_btns = pal_btns
 	v.add_child(pal)
+	var hrow := _acc_row("HEAD", _step_head)
+	head_val = hrow[1]
+	v.add_child(hrow[0])
+	var brow := _acc_row("PACK", _step_back)
+	back_val = brow[1]
+	v.add_child(brow[0])
 	v.add_child(ui._paper_rule())
 	look_text = UiTheme.ink("", 8)
 	look_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -278,6 +301,51 @@ func _build_look() -> HBoxContainer:
 func _look_code(i: int) -> int:
 	return Look.code(i % ui.COLS, i / ui.COLS)
 
+## Kompaktowy wiersz przełączania dodatku 3D: etykieta 64 px + [<] wartość [>] (stała szerokość karty).
+func _acc_row(cap_text: String, step_cb: Callable) -> Array:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	var cap := Widgets.Pen.typed(cap_text, 8, UiTheme.INK_MUTED)
+	cap.custom_minimum_size.x = 64.0
+	row.add_child(cap)
+	var prev := Button.new()
+	prev.focus_mode = Control.FOCUS_NONE
+	prev.text = "◀"
+	prev.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	prev.add_theme_font_size_override("font_size", 8)
+	prev.pressed.connect(step_cb.bind(-1))
+	_dress_toggle(prev, false)
+	row.add_child(prev)
+	var val := Widgets.Pen.typed("", 8, UiTheme.INK)
+	val.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	val.clip_text = true
+	row.add_child(val)
+	var nxt := Button.new()
+	nxt.focus_mode = Control.FOCUS_NONE
+	nxt.text = "▶"
+	nxt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	nxt.add_theme_font_size_override("font_size", 8)
+	nxt.pressed.connect(step_cb.bind(1))
+	_dress_toggle(nxt, false)
+	row.add_child(nxt)
+	return [row, val]
+
+## Pełny wybrany kod wyglądu (strój, sylwetka, dodatek głowy, dodatek pleców, paleta, karnacja).
+func _selected_look() -> int:
+	return Look.code(ui._look_sel % ui.COLS, ui._look_sel / ui.COLS, ui._look_head, ui._look_back, ui._look_pal, ui._look_face)
+
+func _step_head(delta: int) -> void:
+	ui._look_head = posmod(ui._look_head + delta, Look.HEADS.size())
+	_click()
+	ui._refresh()
+
+func _step_back(delta: int) -> void:
+	ui._look_back = posmod(ui._look_back + delta, Look.BACKS.size())
+	_click()
+	ui._refresh()
+
 func _click() -> void:
 	Audio.play("ui_click", Audio.BUS_UI, -14.0)
 
@@ -285,6 +353,13 @@ func _select_palette(pi: int) -> void:
 	if pi == ui._look_pal:
 		return
 	ui._look_pal = pi
+	_click()
+	ui._refresh()
+
+func _select_face(fi: int) -> void:
+	if fi == ui._look_face:
+		return
+	ui._look_face = fi
 	_click()
 	ui._refresh()
 
@@ -336,7 +411,7 @@ func perk_key(event: InputEvent) -> bool:
 	return false
 
 func _act_look() -> void:
-	var c := Look.with_palette(_look_code(ui._look_sel), ui._look_pal)
+	var c := _selected_look()
 	if Profile.look == c:
 		ui._say(tr("Already wearing %s.") % tr(Look.display_name(c)), UiTheme.MUTED)
 	elif Profile.set_look(c):
@@ -382,7 +457,7 @@ func perk_can_act() -> bool:
 
 ## Czy [ENTER] coś zrobi na zakładce WYGLĄD: odblokowany strój i kolor, inny niż noszony.
 func look_can_act() -> bool:
-	var c := Look.with_palette(_look_code(ui._look_sel), ui._look_pal)
+	var c := _selected_look()
 	return Profile.look != c and _look_ok(c)
 
 static func _look_ok(c: int) -> bool:
@@ -418,6 +493,12 @@ static func next_unlock(level: int) -> String:
 	for p: Dictionary in Look.PALETTES:
 		if int(p["level"]) > level:
 			best = mini(best, int(p["level"]))
+	for hi in Look.HEADS.size():
+		if Look.head_level(hi) > level:
+			best = mini(best, Look.head_level(hi))
+	for bi in Look.BACKS.size():
+		if Look.back_level(bi) > level:
+			best = mini(best, Look.back_level(bi))
 	if best == 99:
 		return ""
 	var names: Array = []
@@ -433,6 +514,12 @@ static func next_unlock(level: int) -> String:
 	for p: Dictionary in Look.PALETTES:
 		if int(p["level"]) == best:
 			names.append(TranslationServer.translate("color %s") % TranslationServer.translate(String(p["name"])))
+	for hi in Look.HEADS.size():
+		if Look.head_level(hi) == best and best > 1:
+			names.append(TranslationServer.translate("headgear %s") % TranslationServer.translate(Look.head_name(hi)))
+	for bi in Look.BACKS.size():
+		if Look.back_level(bi) == best and best > 1:
+			names.append(TranslationServer.translate("gear %s") % TranslationServer.translate(Look.back_name(bi)))
 	return TranslationServer.translate("next: lv %d — %s") % [best, ", ".join(names)]
 
 func _head_put(head) -> void:
@@ -542,7 +629,7 @@ func _refresh_look() -> void:
 	var use3d := Sprites.char3d and Char3D.available()
 	if use3d and look_view3 == null:
 		look_view3 = ui.Look3DView.new()
-		look_view3.custom_minimum_size = Vector2(0, 170)
+		look_view3.custom_minimum_size = Vector2(0, 134)
 		look_box.add_child(look_view3)
 		ui._l_view3 = look_view3
 	look_view.visible = not use3d
@@ -563,6 +650,15 @@ func _refresh_look() -> void:
 				(outfit_rows[o] as Button).add_theme_color_override(cc, col)
 	for g in build_btns.size():
 		_dress_toggle(build_btns[g], g == gender)
+	for fi in face_btns.size():
+		var fb := face_btns[fi] as Button
+		var fd: Dictionary = Look.FACES[fi]
+		var fbox := StyleBoxFlat.new()
+		fbox.bg_color = fd["swatch"] as Color
+		fbox.border_color = UiTheme.INK if fi == ui._look_face else Color(UiTheme.PAPER_EDGE, 0.9)
+		fbox.set_border_width_all(2 if fi == ui._look_face else 1)
+		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+			fb.add_theme_stylebox_override(st, fbox)
 	for pi in pal_btns.size():
 		var pb := pal_btns[pi] as Button
 		var d: Dictionary = Look.PALETTES[pi]
@@ -577,7 +673,13 @@ func _refresh_look() -> void:
 		pb.add_theme_font_size_override("font_size", 7)
 		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			pb.add_theme_color_override(fc, UiTheme.INK)
-	var c2 := Look.with_palette(_look_code(ui._look_sel), ui._look_pal)
+	var h_lv := Look.head_level(ui._look_head)
+	head_val.text = tr(Look.head_name(ui._look_head)) + ("" if lvl >= h_lv else " · " + tr("from lv %d") % h_lv)
+	head_val.add_theme_color_override("font_color", UiTheme.INK if lvl >= h_lv else UiTheme.INK_MUTED)
+	var b_lv := Look.back_level(ui._look_back)
+	back_val.text = tr(Look.back_name(ui._look_back)) + ("" if lvl >= b_lv else " · " + tr("from lv %d") % b_lv)
+	back_val.add_theme_color_override("font_color", UiTheme.INK if lvl >= b_lv else UiTheme.INK_MUTED)
+	var c2 := _selected_look()
 	vw.call("set_code", c2)
 	vw.modulate = Color.WHITE if _look_ok(c2) else Color(0.55, 0.55, 0.55)
 	look_text.text = tr(String(OUTFIT_ROLE.get(Look.OUTFITS[outfit], "")))
@@ -663,7 +765,7 @@ func build_world_labels() -> void:
 func sync_world() -> void:
 	var st = ui._bench_state() if ui._open and ui._mode == "locker" else null
 	if st != null and st.has_method("set_locker_pick"):
-		var c := Look.with_palette(_look_code(ui._look_sel), ui._look_pal)
+		var c := _selected_look()
 		st.set_locker_pick(c if ui._page == 3 else Profile.look, ui._perk_slot if ui._page == 2 else -1, Settings.fx_mult() > 0.0)
 	if world_labels == null:
 		return
@@ -676,7 +778,7 @@ func sync_world() -> void:
 			var eq := String(Profile.equipped[si])
 			want.append([(tr("SLOT %d") % (si + 1)) + "  ·  " + (tr(Perks.display_name(eq)).to_upper() if eq != "" else tr("empty slot")), si, si == ui._perk_slot, si])
 	else:
-		var c := Look.with_palette(_look_code(ui._look_sel), ui._look_pal)
+		var c := _selected_look()
 		want.append([tr(Look.display_name(c)), -1, true, -1])
 	var sig := str(want)
 	if sig != _world_sig:

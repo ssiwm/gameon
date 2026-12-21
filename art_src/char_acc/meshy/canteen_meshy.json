@@ -1,0 +1,17 @@
+{
+  "task": "01a2949b-88bf-7263-ba8b-ab25894ecab2",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "canteen_meshy_source.png",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294a3-3c85-72ad-904e-9c8513691f68",
+    "api_version": "v2",
+    "target_polycount": 1800,
+    "input_task_id": "01a2949b-88bf-7263-ba8b-ab25894ecab2",
+    "credits": 5
+  }
+}

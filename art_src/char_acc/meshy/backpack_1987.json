@@ -1,0 +1,17 @@
+{
+  "task": "01a2949a-7179-7736-a86e-e030257ddc94",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "backpack_1987_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294a3-1326-71c0-98de-9a2358ba011e",
+    "api_version": "v2",
+    "target_polycount": 4000,
+    "input_task_id": "01a2949a-7179-7736-a86e-e030257ddc94",
+    "credits": 5
+  }
+}

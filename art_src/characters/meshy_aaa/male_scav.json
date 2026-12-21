@@ -1,0 +1,18 @@
+{
+  "task": "01a294e4-c449-73de-8baf-71b7c12ffc4d",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "pose_mode": "a-pose",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "4k",
+  "source_image": "male_scav_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294e6-17eb-759c-8265-f194e3f72762",
+    "api_version": "v2",
+    "target_polycount": 20000,
+    "input_task_id": "01a294e4-c449-73de-8baf-71b7c12ffc4d",
+    "credits": 5
+  }
+}

@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dgla7w8jdvhnc"
+uid="uid://cjln687y1aov7"
 path.s3tc="res://.godot/imported/female_medic_medbag_albedo.webp-852ab23ef94b522cc89c6bb6f3f6d4c4.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "28d640f83989f7d029405ab2d1558c23"
+"md5": "44dc43211bc6e7fdf643627301d3ed20"
 }
 
 [deps]

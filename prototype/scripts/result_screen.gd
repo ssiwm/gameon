@@ -323,26 +323,37 @@ class Lamp extends Control:
 		draw_circle(c, r, Color(col, 0.25))
 		draw_circle(c, r * 0.6, col.lightened(0.2))
 
-## Portret na nieśmiertelniku: głowa i ramiona z renderu stroju (górny kwadrat obrazka), w ramce koloru slotu.
+## Portret na nieśmiertelniku: głowa i ramiona z renderu stroju (górny kwadrat obrazka), w ramce koloru slotu i palecie gracza.
 class Portrait extends Control:
 	var tex: Texture2D
 	var slot_col: Color = UiTheme.MUTED
 	var gone := false
-	func _init(t: Texture2D, c: Color, s: float, is_gone: bool) -> void:
+	var _pic: TextureRect
+	func _init(t: Texture2D, c: Color, s: float, is_gone: bool, look_c := 0) -> void:
 		tex = t
 		slot_col = c
 		gone = is_gone
 		custom_minimum_size = Vector2(s, s)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		if tex != null:
+			var w := float(tex.get_width())
+			var at := AtlasTexture.new()
+			at.atlas = tex
+			at.region = Rect2(w * 0.14, 0.0, w * 0.68, w * 0.68)
+			_pic = TextureRect.new()
+			_pic.texture = at
+			_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			_pic.stretch_mode = TextureRect.STRETCH_SCALE
+			_pic.position = Vector2(2, 1)
+			_pic.size = Vector2(s - 3.0, s - 2.0)
+			_pic.modulate = Color(0.5, 0.5, 0.5, 0.8) if gone else Color(0.9, 0.88, 0.84)
+			_pic.material = Look.portrait_material(look_c)
+			add_child(_pic)
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("15161a"))
-		if tex != null:
-			var w := tex.get_width()
-			var src := Rect2(w * 0.14, 0.0, w * 0.68, w * 0.68)
-			var mod := Color(0.5, 0.5, 0.5, 0.8) if gone else Color(0.9, 0.88, 0.84)
-			draw_texture_rect_region(tex, Rect2(Vector2(2, 1), size - Vector2(3, 2)), src, mod)
 		draw_rect(Rect2(Vector2.ZERO, size), UiTheme.LINE2, false, 1.0)
 		draw_rect(Rect2(0, 0, 2, size.y), slot_col if not gone else UiTheme.MUTED)
 
@@ -811,7 +822,9 @@ static func build_model(ctx: Dictionary) -> Dictionary:
 			if bool(p["ready"]):
 				ready_n += 1
 		var nm := String(p["call"])
-		squad.append({"id": int(p["id"]), "name": nm, "slot": int(p["slot"]), "me": bool(p["me"]), "portrait": portrait_of(int(p.get("look", -1)), int(p["slot"])),
+		var lc := int(p.get("look", -1))
+		squad.append({"id": int(p["id"]), "name": nm, "slot": int(p["slot"]), "me": bool(p["me"]), "look": lc,
+			"portrait": portrait_of(lc, int(p["slot"])),
 			"kills": int(p["kills"]), "downs": int(p["downs"]), "revives": int(p["revives"]), "status": status, "status_col": scol,
 			"gone": bool(p["gone"]), "awards": aws, "t": T_SQUAD + SQUAD_GAP * float(i)})
 	md["squad"] = squad
@@ -970,10 +983,10 @@ static func _job_row(id: String, st: int, tgt: bool) -> Dictionary:
 	return {"id": id, "stage": st, "text": text, "full": full, "tgt": tgt, "icon": ico if ResourceLoader.exists(ico) else "",
 		"color": UiTheme.ACCENT if tgt else Upgrades.color_of(st), "t": 0.0}
 
-## Portret gracza na nieśmiertelniku: render jego stroju; nieznany wygląd → domyślny wg numeru gracza (jak player._look_code).
+## Portret gracza na nieśmiertelniku: render jego stroju i karnacji; nieznany wygląd → domyślny wg numeru gracza (jak player._look_code).
 static func portrait_of(look_c: int, slot: int) -> String:
 	var c := look_c if Look.is_valid(look_c) else Look.code(0 if slot % 2 == 0 else 1, 0)
-	var path := LOOK_PORTRAIT % [Look.gender_id(c), Look.outfit_id(c)]
+	var path := Look.portrait_path(c)
 	return path if ResourceLoader.exists(path) else ""
 
 ## Co odblokowuje poziom `lv`: slot perka, perki, stroje i barwy (te same tabele co menu PERKS i ekran wyglądu).
@@ -989,6 +1002,12 @@ static func unlocks_at(lv: int) -> Array:
 	for p in Look.PALETTES:
 		if int(p["level"]) == lv and lv > 1:
 			out.append(_tr("colours %s") % _tr(String(p["name"])))
+	for hi in Look.HEADS.size():
+		if Look.head_level(hi) == lv and lv > 1:
+			out.append(_tr("headgear %s") % _tr(Look.head_name(hi)))
+	for bi in Look.BACKS.size():
+		if Look.back_level(bi) == lv and lv > 1:
+			out.append(_tr("gear %s") % _tr(Look.back_name(bi)))
 	return out
 
 # ---------------------------------------------------------------- budowa widoku
@@ -1238,7 +1257,7 @@ func _build_squad(box: BoxContainer) -> void:
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 8)
 		var ptex: Texture2D = load(String(pd["portrait"])) as Texture2D if String(pd["portrait"]) != "" else null
-		hb.add_child(Portrait.new(ptex, slot_col, float(_f(PORTRAIT)), bool(pd["gone"])))
+		hb.add_child(Portrait.new(ptex, slot_col, float(_f(PORTRAIT)), bool(pd["gone"]), int(pd.get("look", 0))))
 		var mid := VBoxContainer.new()
 		mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mid.add_theme_constant_override("separation", 3)

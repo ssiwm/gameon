@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dmixlm6c31edk"
+uid="uid://capqnsx8wlxgm"
 path.s3tc="res://.godot/imported/female_scav_gear_normal.webp-c6ca7db6112a22a7f19e9de8969ae25e.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "bb144e9a43f4a638df409db5fbd334df"
+"md5": "b588a67e0b6ffaea5714f4a2a51d0ab8"
 }
 
 [deps]

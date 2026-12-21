@@ -1,0 +1,18 @@
+{
+  "task": "01a294e5-98f0-7790-85c4-01be2c24d73e",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "pose_mode": "a-pose",
+  "geometry_resolution": "2k",
+  "texture_model": "meshy-7",
+  "texture_resolution": "4k",
+  "source_image": "male_medic_source.jpg",
+  "credits": 35,
+  "remesh": {
+    "task": "01a294e6-da3c-70eb-b3e8-bfc69ad44a4f",
+    "api_version": "v2",
+    "target_polycount": 20000,
+    "input_task_id": "01a294e5-98f0-7790-85c4-01be2c24d73e",
+    "credits": 5
+  }
+}

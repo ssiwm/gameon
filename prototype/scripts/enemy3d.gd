@@ -2033,8 +2033,8 @@ const MORPH_HEAD := Vector3(0.04, 0.62, 78.0) ## s: początek i koniec skrętu g
 const MORPH_EYE := 0.8                       ## przyrost średnicy oczu
 const GEAR_DROP_AT := 0.18                   ## s od demaskacji: plecak spada z pleców
 const GEAR_DROP_S := 60.0                    ## s leżenia plecaka na ziemi
-const DROP_GEAR := ["backpack", "gear", "medbag"]   ## sprzęt na plecach, który spada (plecak, tobół i stelaż albo butla kombinezonu, torba górnika)
-const MORPH_KEEP := ["backpack", "gear", "canteen", "medbag", "pouch_L", "pouch_R", "low-poly", "eyebrow001"]   ## bez nakładki przemiany
+const DROP_GEAR := ["backpack", "gear", "medbag", "airtank", "harness"]   ## sprzęt na plecach, który spada (plecak, tobół i stelaż albo butla kombinezonu, torba górnika)
+const MORPH_KEEP := ["backpack", "chest_rig", "gear", "canteen", "medbag", "pouch_L", "pouch_R", "airtank", "harness", "low-poly", "eyebrow001"]   ## bez nakładki przemiany
 const MORPH_SHADER := """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back;
@@ -2826,11 +2826,15 @@ func setup(k: String, veiled := false) -> bool:
 	var bb := _mesh.get_aabb()
 	var fit_name := String(_spec.get("fit_mesh", ""))
 	if fit_name != "":
-		# model gracza (Mimik) ma osobne siatki ekwipunku (plecak, kamizelka…) i `mis[0]` to nie ciało: skala dopasowana do plecaka powiększała postać ok. 3×
+		# model gracza (Mimik) ma osobne siatki ekwipunku (plecak, kamizelka…) i `mis[0]` to nie ciało: skala dopasowana do plecaka powiększała postać ok. 3×.
+		# W modelach Meshy-7.5 „body” to odsłonięta skóra głowy/szyi, a „outfit” tułów, kończyny i buty — łączymy obie siatki ciała (bez ekwipunku).
+		var fit_names := [fit_name, "outfit"] if fit_name == "body" else [fit_name]
+		var got := false
 		for m in mis:
-			if String(m.name) == fit_name:
-				bb = (m as MeshInstance3D).get_aabb()
-				break
+			if String(m.name) in fit_names:
+				var mb := (m as MeshInstance3D).get_aabb()
+				bb = bb.merge(mb) if got else mb
+				got = true
 	var fit: Array = _spec["fit"]
 	var ext := bb.size.y
 	if String(fit[0]) == "length":
@@ -3081,7 +3085,7 @@ func _prepare_human_materials() -> void:
 		if mi.mesh == null:
 			continue
 		for i in mi.mesh.get_surface_count():
-			var sm := Char3D.palette_material(mi.mesh.surface_get_material(i), _human_shaders)
+			var sm := Char3D.palette_material(mi.mesh.surface_get_material(i), _human_shaders, mi.name)
 			if sm != null:
 				mi.set_surface_override_material(i, sm)
 				_mats.append(sm)

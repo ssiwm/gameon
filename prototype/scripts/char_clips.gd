@@ -31,8 +31,8 @@ const UPPER := ["mixamorig_Spine", "mixamorig_Spine1", "mixamorig_Spine2", "mixa
 ## bounce: ile pionowego kołysania bioder z klipu zostaje (1 = całe). Sprint z biblioteki kołysze ciałem o 11 cm, a z barkiem idzie chwyt broni,
 ##   czyli punkt, z którego gra liczy celowanie i wylot pocisku; stopy zostają na torze z klipu (IK nóg).
 const CLIPS := {
-	# Postój i marsz w kucaniu z mocapu 100STYLE (Swat_ID, OnToesCrouched_FR; VOICE_MOCAP_PLAN.md B2, art_src/animations/100style/SOURCE.md).
-	"idle": {"file": "idle_swat", "upper": 0.5},
+	# Postój wyprostowany z biblioteki UAL (`idle`: naturalna, atletyczna postawa zamiast zgarbionego `idle_swat` z pochyleniem +42° kręgosłupa i +28° szyi).
+	"idle": {"file": "idle", "upper": 0.35},
 	"run": {"file": "run", "step": true, "phase0": 0.0, "upper": 0.55, "bounce": 0.8},
 	# Podział stanu „run” (char3d.gd `_clip_ws`, CHARACTER_QUALITY_PLAN.md Q2): trucht przy niższej prędkości (krótszy krok, mniejsze
 	# pochylenie) i bieg tyłem — ten sam trucht wstecz fazą kroku, tułów prawie pionowo (sprint od tyłu wyglądał jak „moonwalk”).

@@ -355,6 +355,8 @@ class Look3DView extends Control:
 			_c3d.set_look(nm)
 			_name = nm
 		_c3d.set_palette(Look.palette_of(c))
+		_c3d.set_face(Look.face_of(c))
+		_c3d.set_accessories(Look.head_of(c), Look.back_of(c))
 
 	func _process(delta: float) -> void:
 		if _c3d == null or not is_visible_in_tree():
@@ -369,10 +371,11 @@ class LookPortrait extends Control:
 	var tex: Texture2D
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	func set_code(c: int) -> void:
-		var path := "res://art/portraits/look_%s_%s.png" % [Look.gender_id(c), Look.outfit_id(c)]
+		var path := Look.portrait_path(c)
 		tex = load(path) as Texture2D if ResourceLoader.exists(path) else null
+		material = Look.portrait_material(c)
 		queue_redraw()
 	func _draw() -> void:
 		if tex == null:
