@@ -6,8 +6,8 @@ extends "res://scripts/stalker_test.gd"
 ##
 ## Przeszkoda (deska 6 cm, potem ściana 1 m; wysokość 2,2 m, cała głębokość korytarza) stoi 2,5 m przed graczem, latarka świeci w nią poziomo.
 ## Jasność powietrza i gruntu za przeszkodą w obu trybach kamery: dawny „shift” (`fog_sym = 0`) i bryła symetryczna (`fog_sym = 2`). Kontrole: kadr gry
-## w tym samym miejscu ekranu w obu trybach, cień reflektora wyłączony, tryb domyślny (bryła symetryczna tylko w gęstej mgle). Na koniec czas
-## GPU obu trybów. Wynik: linie [FOG-SHADOW].
+## w tym samym miejscu ekranu w obu trybach, cień reflektora wyłączony, tryb domyślny (na misji bryła symetryczna jest przy każdej pogodzie), pas poza
+## kadrem zasłonięty. Na koniec czas GPU obu trybów. Wynik: linie [FOG-SHADOW].
 
 const Level3D := preload("res://scripts/level3d.gd")
 const View3D := preload("res://scripts/view3d.gd")
@@ -57,7 +57,9 @@ func run(m: Node2D) -> void:
 	var dens := float(v3d.get("_fog_dens"))
 	info("mgła wolumetryczna %s, długość %.1f m, gęstość bryły ×%.2f" % [env.volumetric_fog_enabled, env.volumetric_fog_length, dens])
 	var dense := dens >= View3D.FOG_SYM_DENS
-	check("tryb domyślny: bryła symetryczna %s (gęstość ×%.2f)" % ["jest" if dense else "nie ma", dens], (int(v3d.get("_fog_rows")) > 0) == dense)
+	var rows := int(v3d.get("_fog_rows"))
+	check("tryb domyślny: na misji bryła symetryczna jest przy każdej pogodzie (pas %d wierszy, gęstość ×%.2f)" % [rows, dens], rows > 0)
+	await _check_mask(rows)
 	# tryb domyślny bez żadnego przełączania `fog_sym`: pas ustawiony przy wczytaniu mapy (pogoda od startu) też daje cień we mgle
 	if dense:
 		wall.visible = false
@@ -98,17 +100,42 @@ func run(m: Node2D) -> void:
 	# kontrola: bez cienia reflektora powietrze za ścianą wraca do jasności jak bez ściany — cień w mgle pochodzi z mapy cieni snopu
 	var sp := _beam_light()
 	if sp != null:
-		sp.shadow_enabled = false
+		var casters := sp.shadow_caster_mask
+		sp.shadow_caster_mask = 0                     # nie `shadow_enabled`: widok co 0,5 s sam je przywraca (`_pick_shadows`)
 		await _frames(0.6)
 		var off := await _lum_behind()
 		await _shot("sym_wall_100cm_noshadow")
-		sp.shadow_enabled = true
+		sp.shadow_caster_mask = casters
 		await _frames(0.6)
 		var on := await _lum_behind()
 		info("ściana 1 m, cień snopu wł. / wył.: powietrze %.4f / %.4f" % [on.y, off.y])
 		check("ciemniej za ścianą tylko z cieniem reflektora (wył. jaśniej o > 30%)", on.y < off.y * 0.7)
 	await _measure()
 	_finish()
+
+## Pas nad kadrem jest czarny (`_sync_fog_mask`), a pierwsze wiersze kadru gry już nie: płytka nie wchodzi w obraz gracza.
+func _check_mask(rows: int) -> void:
+	var day: Environment = (v3d.get("_cam_a") as Camera3D).environment
+	var amb := [day.ambient_light_source, day.ambient_light_color, day.ambient_light_energy]
+	day.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	day.ambient_light_color = Color.WHITE
+	day.ambient_light_energy = 4.0
+	await _frames(0.3)
+	var img := (v3d.get("_vp_bg") as SubViewport).get_texture().get_image()
+	day.ambient_light_source = amb[0]
+	day.ambient_light_color = amb[1]
+	day.ambient_light_energy = amb[2]
+	var top := int(v3d.get("_fog_top"))
+	var strip := _row_max(img, 0, top - 16)
+	var frame := _row_max(img, top + 1, top + 40)
+	check("pas poza kadrem (%d z %d wierszy) zasłonięty: najjaśniej %.3f, a tuż pod nim w kadrze %.3f" % [top, rows, strip, frame], strip < 0.02 and frame > 0.02)
+
+func _row_max(img: Image, y0: int, y1: int) -> float:
+	var m := 0.0
+	for y in range(y0, y1, 7):
+		for x in range(0, img.get_width(), 11):
+			m = maxf(m, img.get_pixel(x, y).get_luminance())
+	return m
 
 ## Kadr gry w tym samym miejscu ekranu: stopy gracza z widoku 3D (`screen_point`) kontra pozycja 2D na ekranie.
 func _check_frame(tag: String) -> void:
@@ -211,13 +238,15 @@ func _gpu_avg(n: int) -> float:
 func _measure() -> void:
 	wall.visible = false
 	var res := {false: [], true: []}
+	var mem := {}
 	for order in [[false, true, true, false], [true, false, false, true]]:
 		for sym in order:
 			v3d.set("fog_sym", 2 if sym else 0)
 			(res[sym] as Array).append(await _gpu_avg(240))
+			mem[sym] = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0
 	var a := _avg(res[false])
 	var b := _avg(res[true])
-	info("GPU „shift” %.3f ms (%s), bryła symetryczna %.3f ms (%s): %+.3f ms, viewport świata %s" % [a, _fmt(res[false]), b, _fmt(res[true]), b - a,
+	info("GPU „shift” %.3f ms (%s), bryła symetryczna %.3f ms (%s): %+.3f ms, pamięć wideo %+.0f MB, viewport świata %s" % [a, _fmt(res[false]), b, _fmt(res[true]), b - a, mem[true] - mem[false],
 		(v3d.get("_vp_bg") as SubViewport).size])
 	v3d.set("fog_sym", 1)
 

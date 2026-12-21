@@ -85,7 +85,8 @@ const TORCH_CONE_EXP := 2.1               ## `spot_angle_attenuation`: środek w
 const TORCH_DECAY := 0.85                 ## wykładnik spadku z odległością: zasięg 6–10 m zachowany, mniejszy skok jasności z bliska (dawniej 1,0)
 const TORCH_ENERGY := 28.0                ## × energia światła 2D; ziemia 6–10 m czytelna jak dawniej, pionowi wrogowie na 3–5 m się nie przepalają
 const TORCH_SPECULAR := 0.14              ## połysk latarki: bez plastikowych plam na czaszkach, skórze i skale
-const TORCH_FOG_ENERGY := 1.15            ## snop we mgle (skompensowany po obniżeniu TORCH_ENERGY)
+const TORCH_FOG_ENERGY := 0.575           ## snop we mgle na misjach: leży dokładnie na tym, co oświetla latarka, więc mocniejszy zabierał ścianom kontrast
+const TORCH_FOG_DENSE := 1.15             ## jak wyżej, w kryjówce i przy pogodzie MGŁA
 const OMNI_SPECULAR := 0.22               ## połysk dynamicznych świateł omni (ogień, lampy, flary): ciepły odbłysk w kałużach bez olśnień na wrogach i skrzyniach
 const FOG_LIGHT_EXP := 0.8                ## światła gry w gęstszej mgle (pogoda MGŁA do ok. 10× gęstości): energia we mgle × gęstość^−wykładnik — snop dalej widać, ale się nie przepala
 const LAYER_WORLD := 1                     ## warstwa wizualna terenu, lasu, wrogów
@@ -143,7 +144,9 @@ const SHOT_Z := 0.3                         ## m: tyle przed postaciami leci poc
 const SHOT_Z_M := 2.0                       ## …po tylu metrach lotu; przy wylocie leży w płaszczyźnie broni (`_shot_z`)
 const WADE_SHOT_BLEND_M := 3.0              ## m: na tym odcinku lotu smuga pocisku brodzącego strzelca wraca z wysokości lufy modelu na tor symulacji
 const ATLAS_WARM_FRAMES := 4               ## klatki ze środowiskiem kamery świata, po których `_atlas_warm` znika (atlas cieni już istnieje)
-const FOG_SYM_DENS := 4.0                   ## gęstość bryły mgły (× bazowa, `_fog_dens`), od której kamera świata ma bryłę symetryczną (pogoda MGŁA: ok. 9×)
+const FOG_SYM_DENS := 4.0                   ## gęstość bryły mgły (× bazowa, `_fog_dens`), od której kamera świata ma bryłę symetryczną także w kryjówce (pogoda MGŁA: ok. 9×)
+const FOG_MASK_Z := 1.02                    ## płytki `_sync_fog_mask`: odległość od kamery w krotnościach płaszczyzny bliskiej
+const FOG_MASK_PAD := 2.0                   ## wierszy: o tyle płytka kończy się przed kadrem gry i wychodzi poza obraz
 const SectionCamera := preload("res://scripts/section_camera.gd")
 const EYE_UP_M := SectionCamera.EYE_UP_M         ## wysokość oka kamery ponad środkiem kadru [m] (punkt zbiegu nad głowami postaci)
 ## Wysokość oka w tej klatce: EYE_UP z danych mapy (level.gd `eye_up`, kryjówka „dwa pokłady”) albo EYE_UP_M; dev `--eyeup=M` nadpisuje (zrzuty porównawcze).
@@ -270,8 +273,10 @@ const MAX_RAGDOLL_STARTS := 2
 var _rag_space: EnemyRagdoll.Space     ## zwłoki 3D: kafle mapy (ściany, pomosty) i ciała do wzajemnych kolizji (`_corpse_space`)
 var _estate := {}                        ## id węzła wroga 2D → stan do wykrywania zdarzeń (żyje, błysk trafienia, zapowiedź ataku)
 var _fog_dens := 1.0                     ## gęstość bryły mgły względem bazowej (`_sync_weather`): MGŁA podnosi ją do ok. 10×
-var fog_sym := 1                         ## bryła symetryczna kamery świata (`_sync_camera`): 0 — nigdy (dawny „shift”), 1 — w gęstej mgle, 2 — zawsze (pomiary)
+var fog_sym := 1                         ## bryła symetryczna kamery świata (`_sync_camera`): 0 — nigdy (dawny „shift”), 1 — na misjach, a w kryjówce w gęstej mgle, 2 — zawsze (pomiary)
 var _fog_sym_on := false                 ## tryb 1: bryła mgły gęstsza niż FOG_SYM_DENS (z histerezą)
+var _fog_wx := 0.0                       ## siła pogody MGŁA 0..1 (`_sync_weather`)
+var _fog_mask: Array[MeshInstance3D] = []   ## czarne płytki przed kamerą świata na pasach poza kadrem gry (`_sync_fog_mask`)
 var _fog_skew := 0.0                      ## bez bryły symetrycznej: mgła w punkcie Y widać tam, gdzie leży Y − skew·D (D — głębokość od kamery); pył wykopu to kompensuje
 var _fog_cam_z := 0.0
 var _fog_rows := 0                       ## wierszy obrazu świata ponad kadrem gry (symetryczna bryła dla mgły wolumetrycznej)
@@ -1012,31 +1017,34 @@ func _sync_camera() -> void:
 	_cam_b.set_frustum(fsize, foff, near, 160.0)
 	if _vp_fg.size != sz:
 		_vp_fg.size = sz
-	# Koszt: pas to ok. 31% wierszy więcej (+1,6 ms GPU w 4K na HIGH, RTX 3080), więc domyślnie tylko w gęstej mgle (pogoda MGŁA), gdzie snopy
-	# są wyraźne; w pogodną noc i w deszczu zamglenie jest słabe, a błąd ledwo widoczny.
+	# Na misjach zawsze: bez tego smuga latarki zaczynała się 2–3 m przed graczem i leżała ponad metr za nisko, a poświaty lamp i znajdziek
+	# świeciły pod podłogą (raport `reports/materialy-aaa-2026-12-20`). W kryjówce tylko w gęstej mgle: najazd na stanowisko zmienia
+	# przesunięcie obiektywu w każdej klatce, a powietrze jest tam czyste.
 	var env_a := _cam_a.environment
 	var need := float(sz.y) * -foff.y / (fsize * 0.5)        # wierszy nad kadrem dla bryły symetrycznej
 	if _fog_dens >= FOG_SYM_DENS:
 		_fog_sym_on = true
 	elif _fog_dens < FOG_SYM_DENS * 0.75:
 		_fog_sym_on = false
-	var sym := fog_sym == 2 or (fog_sym == 1 and _fog_sym_on)
+	var hub := _level != null and String(_level.get("objective")) == "hub"
+	var sym := fog_sym == 2 or (fog_sym == 1 and (_fog_sym_on or not hub))
 	var skew := -foff.y / near                               # przesunięty frustum: mgła wolumetryczna liczy się jak dla symetrycznego
-	if sym and env_a != null and env_a.volumetric_fog_enabled and need > 0.5 and fe <= 0.0 and re <= 0.0:
-		if float(_fog_rows) < need or float(_fog_rows) > need + 48.0:
-			_fog_rows = int(ceil(need / 32.0)) * 32
+	_fog_rows = SectionCamera.fog_rows(_fog_rows, need, fe > 0.0 or re > 0.0) if sym and env_a != null and env_a.volumetric_fog_enabled else 0
+	if _fog_rows > 0:
 		_fog_top = roundi((float(_fog_rows) + need) * 0.5)
 		var px_n := fsize / float(sz.y)                        # wiersz obrazu na płaszczyźnie bliskiej
 		var fsize_s := px_n * float(sz.y + _fog_rows)
 		foff = Vector2(foff.x, foff.y + fsize * 0.5 + float(_fog_top) * px_n - fsize_s * 0.5)
 		fsize = fsize_s
 	else:
-		_fog_rows = 0
 		_fog_top = 0
-	# W7: pas nad kadrem kosztował w 4K ok. +250 MB pamięci wideo i +1,2 ms GPU — świat z pasem renderuje się w mniejszej skali tak, żeby
-	# liczba pikseli renderu 3D była taka jak bez pasa. Skalowanie dwuliniowe, nie FSR 1: FSR trzyma dwa dodatkowe bufory w pełnym rozmiarze
+	_sync_fog_mask(fsize, foff, near, sz)
+	# HIGH na misjach: pełna ostrość (skała z modeli ma szczegół wielkości piksela); pas kosztuje wtedy w 4K ok. +250 MB pamięci wideo i +0,5–0,6 ms
+	# GPU, bo światło i materiały liczą się tylko w kadrze gry — resztę zasłania `_sync_fog_mask`.
+	# MEDIUM i kryjówka (W7): świat z pasem renderuje się w mniejszej skali tak, żeby liczba pikseli renderu 3D była taka jak bez pasa. Skalowanie dwuliniowe, nie FSR 1: FSR trzyma dwa dodatkowe bufory w pełnym rozmiarze
 	# viewportu z pasem (pomiar 4K: +190 MB zamiast +38 MB); we mgle i tak nie ma ostrych krawędzi, a postacie są na osobnej warstwie
-	var fsc := sqrt(float(sz.y) / float(sz.y + _fog_rows)) if _fog_rows > 0 else 1.0
+	var full := Settings.quality_idx >= 2 and not hub
+	var fsc := sqrt(float(sz.y) / float(sz.y + _fog_rows)) if _fog_rows > 0 and not full else 1.0
 	if absf(fsc - _fog_scale) > 0.002:
 		_fog_scale = fsc
 		_apply_render_scale()
@@ -1058,6 +1066,39 @@ func _sync_camera() -> void:
 		(s as Sprite2D).scale = Vector2(k, k)
 	_spr_bg.region_enabled = _fog_rows > 0
 	_spr_bg.region_rect = Rect2(0.0, float(_fog_top), float(sz.x), float(sz.y))
+
+## Pasy obrazu świata poza kadrem gry (bryła symetryczna mgły, `_fog_rows`) zasłaniają czarne płytki tuż przed kamerą: gracz tych wierszy nie
+## widzi, a karta nie liczy w nich materiałów ani światła. `size`, `ofs`, `near` — bryła kamery z pasem, `sz` — rozmiar kadru gry.
+func _sync_fog_mask(size: float, ofs: Vector2, near: float, sz: Vector2i) -> void:
+	if _fog_rows <= 0 and _fog_mask.is_empty():
+		return
+	if _fog_mask.is_empty():
+		var qm := QuadMesh.new()
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = Color.BLACK
+		m.disable_fog = true
+		m.disable_receive_shadows = true
+		qm.material = m
+		for i in 2:
+			var mi := MeshInstance3D.new()
+			mi.name = "FogMask%d" % i
+			mi.mesh = qm
+			mi.layers = LAYER_WORLD
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_cam_a.add_child(mi)
+			_fog_mask.append(mi)
+	var all := float(sz.y + _fog_rows)
+	var px := size / all                                       # wiersz obrazu na płaszczyźnie bliskiej
+	var up := ofs.y + size * 0.5
+	var w := size * float(sz.x) / all
+	var bands := [Vector2(-FOG_MASK_PAD, float(_fog_top) - FOG_MASK_PAD), Vector2(float(_fog_top + sz.y) + FOG_MASK_PAD, all + FOG_MASK_PAD)]
+	for i in 2:
+		var b: Vector2 = bands[i]
+		_fog_mask[i].visible = _fog_rows > 0 and b.y - b.x > 8.0
+		if _fog_mask[i].visible:
+			_fog_mask[i].position = Vector3(ofs.x, up - (b.x + b.y) * 0.5 * px, -near) * FOG_MASK_Z
+			_fog_mask[i].scale = Vector3(w * 1.05, (b.y - b.x) * px, 1.0) * FOG_MASK_Z
 
 ## Jasność z ustawień (ekran kalibracji): ta sama ekspozycja dla świata i warstwy graczy, inaczej postacie odklejałyby się od tła.
 ## Zbliżenie stanowiska może ją przygasić (`_sp_expo`, `_station_exposure`).
@@ -9961,6 +10002,7 @@ func _sync_weather(delta: float) -> void:
 	_wind_push = Vector3(-wdir * 0.32 * maxf(wind - 0.25, 0.0) * k, 0.0, 0.0)
 	# mgła i księżyc
 	var fogk := k * (0.55 + 0.45 * wi) * (0.45 + 0.55 * sky) if id == "fog" else (k * 0.25 * sky * wi if raining else 0.0)      # mgła falami siły frontu
+	_fog_wx = k if id == "fog" else 0.0
 	var lowq := Settings.quality_idx == 0
 	var fv := _world_node("FogVolume") as FogVolume
 	if fv != null and fv.material is ShaderMaterial:
@@ -12590,6 +12632,7 @@ func _actor_contact(rig: Dictionary, p: Node, actor: Node3D) -> void:
 	(blob as MeshInstance3D).position = Level3D.px_to_m(_vis_pos(p as Node2D)) + Vector3(0.0, 0.012, actor.position.z)
 
 func _sync_lights() -> void:
+	var hub := _level != null and String(_level.get("objective")) == "hub"
 	for id in _lights.keys():
 		var pair: Array = _lights[id]
 		var li_v = pair[0]
@@ -12605,7 +12648,7 @@ func _sync_lights() -> void:
 		l3.visible = true
 		# w gęstszej mgle (pogoda MGŁA) to samo światło rozświetlało jej bryłę kilka razy mocniej: snop latarki zalewał pół kadru bielą
 		var fog_k := pow(maxf(_fog_dens, 1.0), -FOG_LIGHT_EXP)
-		var beam_fog := BEAM_FOG_ENERGY if _old_torch else TORCH_FOG_ENERGY
+		var beam_fog := BEAM_FOG_ENERGY if _old_torch else lerpf(TORCH_FOG_ENERGY, TORCH_FOG_DENSE, 1.0 if hub else _fog_wx)
 		l3.light_volumetric_fog_energy = (beam_fog if l3 is SpotLight3D else (0.12 if pair[3] else 0.7)) * fog_k
 		var rng_px := li.range_px
 		var gp := li.global_position
