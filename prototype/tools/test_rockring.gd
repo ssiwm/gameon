@@ -17,7 +17,7 @@ extends SceneTree
 ##     świata (`view3d.gd`, krok `rock`), a za cofniętym pasem widać by było szparę nad zasypanym kaflem.
 ## (8) peron przy torze drezyny (1.2): pas podłogi także na kaflach koryta, skruszona krawędź na jego brzegu, a tam, gdzie stają postacie,
 ##     stopa nie wisi wyżej niż 4 cm nad betonem.
-## (9) ściany po zawale (`Rockring3D.fall_segments`, od 1.7.924): dokładnie te krawędzie, które zawał zamyka bryłą (1.1: bok (231, 29–33),
+## (9) ściany po zawale (`Rockring3D.fall_segments`, od 1.7.937): dokładnie te krawędzie, które zawał zamyka bryłą (1.1: bok (231, 29–33),
 ##     1.2: bok (66, 36–38) i strop (66–71, 41)) i krawędzie przy zawale, które przed nim nie miały pasa (strop (66, 41) i (71, 41)), z końcami
 ##     jak przy reszcie pasów; przy zawale żadna krawędź z materiałem nie zostaje bez pasa poza `WANT_BARE`; przycięte są tylko kafle, które
 ##     nie były już pod pasem; przekrój bez dziur i nic w otworze w wierszach po zawale, wszystko pod jednym węzłem `RockFall`; przy tych

@@ -2,7 +2,7 @@ extends RefCounted
 ## Tynk na ścianie tylnej bunkrów w skale (kryjówka, B1; typ „vault” w `building3d.gd`) z modeli: zielona lamperia, stara farba klejowa, ubytki
 ## aż do cegły, a w wysokiej hali B1 wyżej rzędy bez lamperii (`tools/rockskin/plaster_gen.py`; wyjątek R0 w `GDD.md` §23.3, punkt 6).
 ## Moduł ma 8 m na pięć kafli wysokości i cztery odmiany, więc wzór wraca co 32 m; co druga ściana i co drugi rząd jest odbity w poziomie
-## (piętra kryjówki widać w jednym kadrze). Do 1.7.922 ściany były z gołej cegły.
+## (piętra kryjówki widać w jednym kadrze). Do 1.7.935 ściany były z gołej cegły.
 ##
 ## Tylko widok. Lico tynku leży na dawnym licu cegły (z = −2,1), więc tablice, meble i dekale wiszą jak dotąd, a rzeźba wyłącznie się cofa
 ## (cegła w ubytku ok. 2,7 cm za płaszczyzną lica, najgłębszy punkt siatki 3,2 cm). Mur za tynkiem, ościeża wnęk i mur wokół kratek stoją o CUT dalej

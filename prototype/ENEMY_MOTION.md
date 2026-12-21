@@ -55,6 +55,70 @@ Od 1.7.913 (raport Trzosek-AAA, etap 1). Serwer (`enemy_pack.gd`) prowadzi wilka
 - **Zwrot** (SPEC `turn_time` 0,28 s, `_quad_turn`, `_turn_raise`): głowa wyprzedza barki, barki biodra, a łapy odrywają się i stają w nowym miejscu, przednie przed tylnymi. W zapowiedzi zwrot kończy się przed zamknięciem zębów.
 - **Cofanie** (`_backing`): tyłem wilk idzie stępem z krokiem wstecz, nie galopem.
 
+## Wataha Trzoska: pasy głębi, obieg, warianty, głosy
+
+Od 1.7.914 (raport Trzosek-AAA, etap 2). Symulacja zna tylko x i y, więc kilka wilków w jednym miejscu rysowało się jeden w drugim. Głębię liczy widok:
+
+- **Pasy** (SPEC `lanes`, `lane_step`): numer wilka (z nazwy węzła, więc u każdego gracza ten sam) wybiera pas 0,30 / −0,05 / 0,60 m przed płaszczyzną gry. Na swoją
+  kolej (`at_prey`) wilk schodzi do pasa 0,30, w którym gryzie, a obiegając gracza (`arcing`), idzie 0,5 m za płaszczyznę — gracz rysuje się w osobnej
+  warstwie nad wrogami, więc przed nim wilk przejść nie może. Przy stemplu obieg jest płytszy.
+- **Skręt**: głębia zmienia się tylko z drogą, nigdy w miejscu. Ciało skręca najwyżej o 22° (`LANE_SLOPE`), skręt i głębia są liczone wzorem od przebytej drogi,
+  więc tor jest ten sam przy każdej liczbie klatek, a łapy w podporze prawie się nie ślizgają. Przestawiony wilk (ponad 2 m naraz) staje od razu na swoim pasie.
+- **Grunt** (`view3d.gd` `_lane_ground`): na pomoście i kracie wszystkie pasy schodzą do 0,20 m, na peronie przy torowisku do −0,12 m — inaczej łapy wisiałyby
+  w powietrzu. Widok sprawdza kafle pod wilkiem, 24 px przed nim i 10 px za nim, więc zwężenie zaczyna się przed pomostem.
+- **Krew** z trafienia wychodzi przed wilka także na przednim pasie (`_lane_lift`).
+- **Warianty** (SPEC `variants`, `_vary`): z tego samego numeru skala 0,94–1,06, odcień (jasność 0,90–1,08, ±6% między czerwienią a brązem), faza początkowa kroku i jeden z trzech układów
+  blizn. Blizny to maska `trzosek_scars.png` (512 px; R, G, B — trzy układy) z generatora `tools/enemy_scars.py`, nakładana w shaderze; model i jego tekstury bez zmian. Model bez numeru
+  (bestiariusz, testy) jest wzorcowy.
+- **Głosy** (`CRIES`, `_cry_step`): poszczekiwanie otwiera pysk dwa razy, skowyt zadziera łeb. Zdarzenie niesie `cry_seq`, więc pysk rusza się u każdego gracza.
+
+## Ciężar i mowa ciała Trzoska
+
+Od 1.7.915 (raport Trzosek-AAA, etap 3). Serwer (`enemy_pack.gd`) nadaje wilkowi masę, a `wolf_motion.gd` pokazuje ją pozą. Widok dostaje cztery znaki w `net_bits`
+(`mass`, `coil`, `down`, obrót w poślizgu), więc u klienta wygląda to tak samo; bity pozy czekają na chwilę, którą klient właśnie wyświetla (`apply_pose_bits`).
+
+- **Rozpęd i poślizg** (`_gain_speed`): pogoń, krążenie i ucieczka podają prędkość, jakiej wilk chce, a on dochodzi do niej: 700 px/s² w biegu, 500 px/s² w hamowaniu
+  i nawrocie (sunie ok. 7 px), 800 px/s² spowolniony kulą. Odrzut broni zostaje w prędkości; do 1.7.914 znikał w następnym kroku. Obrót bierze się z tego, dokąd wilk chce biec
+  (`heading`), więc kula nie odwraca go tyłem. W obrazie: pierwszy sus z odbicia zadnich łap, hamowanie na przednich z tułowiem w tyle, pył i zgrzyt pazurów.
+- **Skok**: przysiad 0,05–0,12 s, wybicie tak wcześnie, żeby stopy minęły krawędź stopnia, zanim dotknie jej pierś (`_rise_px`, `_over_edge`), łuk do miejsca lądowania (`air_speed`).
+  Na schodach skacze ze stopnia na stopień (`COIL_HOP`). Lot to klip `jump` czytany z prędkości w pionie, tułów idzie za torem, a z lądowania na przednich łapach wilk od razu biegnie.
+- **Trafienie**: sprężyna szarpnięcia zależy od strony kuli (z przodu bark staje i nurkuje, z tyłu siada zad), trafienie w łeb odrzuca sam łeb. Spowolniony kulą kuli się
+  i odsuwa tułów w bok. Po ciężkim trafieniu, które nie zabija, pada na bark, przebiera łapami i zrywa się po 0,58 s.
+- **Pysk, uszy, ogon**: łeb patrzy na gracza do ±40° w bok i ±35° w pionie, także z kładki; uszy stoją na nasłuchu i w zauważeniu, w biegu i postawie kładą się po sobie; ogon wisi na sprężynie
+  (SPEC `springs`, wiotki w biegu, sztywny w postawie i kłapnięciu), a w panice i skuleniu chowa się pod brzuch.
+- **Łapy** (SPEC `paws`, `enemy_fx.gd` `paws`, `scrape`, `thump`): zdarzenia z kontaktów w cyklu galopu, dwa na cykl; dźwięk zależy od podłoża, pył tylko co drugi sus i tylko na ekranie.
+- **Kości bez ścieżki w klipach** (`_still_bones`): 18 kości (szyja, żuchwa, końce łap) nie ma obrotu w żadnym klipie, więc obroty dodane z kodu zostawały w nich i narastały. Po zwrocie
+  w galopie szyja zostawała skręcona. Teraz przed każdą pozą wracają do ułożenia z modelu.
+- Pozy stałe (przysiad, poślizg, skulenie) powstają raz na grę z pozy `idle`, więc nie przybyło ani klipów, ani plików. Poza kadrem liczą się tylko zegary i kroki.
+
+## Rytm starcia Trzoska: susy, przewodnik, deski
+
+Od 1.7.916 (raport Trzosek-AAA, etap 4).
+
+- **Susy** (`enemy_pack.gd` `_bounds`): w `BOUND_FAR` (140 px) od gracza wilk co 0,8–1,4 s przysiada na `BOUND_COIL` (0,15 s) i skacze do ok. 47 px, ok. 1 m nad ziemią. Widok pokazuje
+  to pozami z etapu 3 (przysiad, lot po torze, lądowanie w bieg), więc bez nowego klipu. Skok musi się zmieścić: grunt po drodze i na lądowaniu, strop, ofiara nie bliżej niż miejsce
+  kłapnięcia. Za uciekającym graczem wilk nie skacze. Dwa wilki nie przysiadają naraz (`BOUND_SPREAD`).
+- **Przewodnik** (`Pack.leaders`, `enemy3d.gd` `leader`): środkowy z grupy od trzech wilków stojących do 140 px od siebie. Liczy się z samych miejsc na mapie, więc każdy gracz widzi tego samego;
+  grupie dyrektora mówi o nim serwer przy postawieniu. Skala `LEAD_SCALE` 1,12, dwa układy blizn naraz, a kolce, kły i pysk wybiela shader (`lead`): maska z koloru tekstury, bez nowego pliku.
+  Pole ustawia się przed `setup`. Strefa trafień, HP i siła jak u innych.
+- **Deski** (`Pack.Boards`, `wolf_motion.gd` `paws_on_boards`): pierwszy wilk przy barykadzie staje na tylnych łapach i drapie na zmianę, 1,5 pociągnięcia każdą łapą na sekundę; następny węszy
+  przy ziemi i seriami kopie pod deskami. Rola jedzie w bitach 8–9 `net_bits`. Cios (klip `rake`, 0,28 s do kontaktu) wypada w klatce serwera: pazury są wtedy 3 cm od lica desek, wyznaczonego
+  z barykady także u klienta (`claw_wall_near`). Łapy prowadzi IK w przestrzeni modelu po podparciu tylnych nóg. Drzazgi i dźwięk (`enemy_fx.gd` `rake`) daje każde pociągnięcie, obrażenia tylko cios.
+  Przy deskach światło zapowiedzi świeci pięć razy słabiej, bo kurz z drewna 20 cm od niego wyglądał jak ogień.
+
+## Skóra Trzoska: rany, pysk, oddech
+
+Od 1.7.917 (raport Trzosek-AAA, etap 5). Sam obraz, serwer niczego nie liczy.
+
+- **Rany przypięte do kości** (`body_wounds.gd`, SPEC `wounds.pinned`): najwyżej trzy, dalsze trafienia pogłębiają najbliższą. Rana to kula w przestrzeni modelu, która idzie za kością, a shader
+  rysuje ją na skórze w jej zasięgu. Metoda Wołka (plama w UV) tu nie działa: atlas Trzoska jest pocięty na drobne wyspy, więc plama pokazywała średnio 27% powierzchni, a co trzecie trafienie prawie nic.
+  Kula pokazuje 56%, prawie nic w 5% trafień. Mięso jest czerwone z ciemnymi wnękami, dlatego rana jest prawie czarna i mokra, a strużka rośnie w dół przez ok. sekundę. Wołek i Stalker zostają przy UV.
+- **Pysk** (SPEC `maw`): krew pojawia się dopiero po ugryzieniu, które trafiło, i sięga dalej po drugim. Szum plamy liczy się względem pyska, więc w ruchu nie pełza po sierści.
+- **Oddech** (SPEC `breath_fx`, `RUN_PANT`): po 0,9 s biegu wilk ma zadyszkę i przez ok. 2 s po zatrzymaniu zieje żuchwą; para wychodzi z końca pyska. Jedzący i śpiący nie zieją.
+- **Ślina** (SPEC `spit_fx`, `stalker_wet.gd` `spit`): w postawie bojowej jedna nitka naraz, z żuchwy; w biegu, w spoczynku i we śnie żadnej. „Ogranicz efekty” ją wyłącza.
+- **Skóra** z `tools/enemy_skin.py` (`MUSCLE`), którą nakłada `bake_enemy_ao.py`: mięśnie mają chropowatość ok. 0,29, kolce i ścięgna ok. 0,6, do tego drobny relief włókien w mapie normalnych.
+  SPEC `sheen` podnosi odbicie na wprost, żeby mokry mięsień łapał latarkę. Model i rozmiar tekstur bez zmian.
+
 ## Chód Wołka
 
 Wołek chodzi pozą z kodu (SPEC `gait: heavy`, `enemy3d.gd::_heavy_gait`), nie klipem: klip `zombie` dawał przy jego krótkich nogach drobny krok na palcach z głową pod barkami. Każda stopa przez `GAIT_STANCE` (0,62) cyklu stoi w podporze i przesuwa się liniowo do tyłu z prędkością ciała — długość kroku to prędkość z `DEFS` × cykl (0,62 s) × podpora, więc stopa nie ślizga się w żadnym tempie — potem przenoszenie z uniesieniem. Ciało jest najniżej przy postawieniu stopy (krótkie osiadanie ciężaru) i najwyżej nad podporą, ciężar i barki przechylają się nad stopę podporową (kanał `roll`, głowa trzyma poziom), miednica i klatka skręcają się przeciwnie. Długie ręce zwisają nisko przy ciele i wymachują przeciwnie do nogi tej samej strony; dłoń z przodu unosi się. `test_enemy_motion.gd::heavy_gait` sprawdza brak poślizgu podpory przy 30/60/120 kl./s i tempie 0,5/1/1,5, udział podpory, wymach i kołysanie.

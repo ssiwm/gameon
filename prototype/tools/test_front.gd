@@ -481,7 +481,7 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 
 
 ## FRONT_SKIP: zakres bez pierwszego planu nie dostaje żadnego elementu (z zapasem MARGIN).
-## Trzcina rośnie tylko pod gołym niebem (1.7.918): pod dachem i w sztolni nie ma kęp, a więc i kryjówki (`level.gd _build_reed_cells`, ta sama reguła).
+## Trzcina rośnie tylko pod gołym niebem (1.7.931): pod dachem i w sztolni nie ma kęp, a więc i kryjówki (`level.gd _build_reed_cells`, ta sama reguła).
 func _check_reeds(map_id: String, rows: Array) -> void:
 	var root := Node3D.new()
 	Level3D.build_liquid_props(root, rows)
@@ -1102,7 +1102,7 @@ func _check_vault(rows: Array) -> void:
 	_check(Level3D.interior_ribs(rows).is_empty(), "kryjówka: żebra z kafli w budynku 3D (%s)" % [Level3D.interior_ribs(rows)])
 	for b: Dictionary in Level3D.buildings:
 		_check_vault_one(rows, b, "kryjówka %d–%d r%d" % [int(b["c0"]), int(b["c1"]), int(b["r0"])])
-		# żebra stropu płytkie i kończą się przed przekrojem (1.7.919): pełne (1,06 m) stały przed ścianą rzędem czarnych końców jak zęby piły
+		# żebra stropu płytkie i kończą się przed przekrojem (1.7.932): pełne (1,06 m) stały przed ścianą rzędem czarnych końców jak zęby piły
 		var rib: Array = b.get("ribs", [])
 		var ribs := 0
 		for xf: Transform3D in Building3D.parts(b, rows)["beam"]:

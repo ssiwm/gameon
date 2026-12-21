@@ -11,7 +11,7 @@ extends Node
 ## 4. Łatka zamiast kopii (E2): wersja „po zawale” to tylko kafle i okno zawału (`CollapseAfter` bez lasu, tła i pogody); wspólna część nie
 ##    ma przed przekrojem w oknie zawału niczego, co zawał by zasypał (runo, krawędź przekroju, płyty i rekwizyty podłoża).
 ## 5. Pierwsze wczytanie na nowym komputerze (FIRST_LAUNCH_PLAN.md E2, karta udawana): świat pod planszą nie jest rysowany, po niej znów tak.
-## 6. Ściany, które zamknął zawał (`Rockring3D.fall_segments`, 1.7.924): pasy skały pod jednym `RockFall` tylko w wersji „po zawale”,
+## 6. Ściany, które zamknął zawał (`Rockring3D.fall_segments`, 1.7.937): pasy skały pod jednym `RockFall` tylko w wersji „po zawale”,
 ##    widoczne po zawale, a po powrocie nie; stopnie z kłód (`logstep3d.gd`) osobno w obu wersjach — rampy 1.1 po zawale nie ma.
 ## Z `--collapseall` (CI): druga mapa z zawałem wczytana po pierwszej, zawał przed budową świata (dołączający gracz) i w jej
 ## trakcie — plansza schodzi, a powrót nadal nic nie buduje; inna zmiana mapy (nie z jej danych) przebudowuje świat pod planszą.
