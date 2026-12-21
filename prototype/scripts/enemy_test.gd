@@ -3582,7 +3582,7 @@ const GOLDEN := {
 	"lupacz": {"xp": 4, "scrap": 4, "supply": 0.0, "ammo": 0.0, "health": 0.0, "voice": ["wolek_attack", 2, -5.0, 0.86]},     # 1.7.682: bez nabojów — łup z płyt skorupy
 	"trzosek": {"xp": 2, "scrap": 2, "supply": 0.0, "ammo": 0.22, "health": 0.0, "voice": ["trzosek_attack", 3, -6.0, 1.0]},
 	"cma": {"xp": 1, "scrap": 0, "supply": 0.0, "ammo": 0.0, "health": 0.0, "voice": []},            # rój od 1.7.442 (było 3 / 4); od 1.7.445 12 ćm w gnieździe, złom tylko za gniazdo (`nest_scrap`)
-	"skoczek": {"xp": 5, "scrap": 5, "supply": 0.08, "ammo": 0.25, "health": 0.0, "voice": ["trzosek_attack", 3, -5.0, 0.8]},
+	"skoczek": {"xp": 5, "scrap": 5, "supply": 0.08, "ammo": 0.25, "health": 0.0, "voice": ["skoczek_attack", 3, -5.0, 1.0]},     # 1.7.927: własny głos (raport Skoczek-AAA S1), było trzosek_attack o 0,8 niżej
 	"mimik": {"xp": 10, "scrap": 10, "supply": 0.4, "ammo": 0.3, "health": 0.0, "voice": ["slepiec_attack", 2, -4.0, 1.2]},
 	"slepiec": {"xp": 6, "scrap": 5, "supply": 0.1, "ammo": 0.3, "health": 0.0, "voice": ["slepiec_attack", 2, -4.0, 1.0]},
 	"podsluchacz": {"xp": 4, "scrap": 4, "supply": 0.15, "ammo": 0.15, "health": 0.0, "voice": []},
@@ -3607,7 +3607,7 @@ func _test_defs() -> void:
 			problems.append("%s bez wpisu SPEC (model 3D)" % k)
 		if not GOLDEN.has(k):
 			problems.append("%s: brak wzorca w teście" % k)
-		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap"]:
+		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap", "shriek", "hiss"]:
 			var v: Array = Defs.voice(k, ev)
 			if v.is_empty():
 				continue
@@ -4414,10 +4414,32 @@ func _test_skoczek_fight() -> void:
 	ground.call(x)
 	b.phase = b.Phase.NONE
 	b._want_up = false
+	s.velocity = Vector2.ZERO
 	s.take_hit(_hit_info(s, 0.1))
 	check("Skoczek/trafienie: słabe trafienie nie odsyła pod strop", not b._want_up)
+	check("Skoczek/odskok: słabe trafienie bez odskoku", s.velocity.y == 0.0, str(s.velocity.y))
 	s.take_hit(_hit_info(s, 0.5))
 	check("Skoczek/trafienie: ogłuszenie 0,5 s — pod strop przy najbliższej okazji", b._want_up)
+	check("Skoczek/odskok: mocne trafienie na ziemi — odskok w tył od strzału (A4, %.0f px/s w górę, %.0f px/s w tył), faza z bitem 4 migawki" % [b.HOP_UP, b.HOP_BACK],
+		is_equal_approx(s.velocity.y, -b.HOP_UP) and is_equal_approx(s.velocity.x, b.HOP_BACK) and b.phase == b.Phase.HOP and b.net_bits() & 16 != 0, str(s.velocity))
+	check("Skoczek/odskok: w locie zwrot z serwera (model nie obraca się tyłem do strzelca)", b.server_facing() and b.holds_facing())
+	b.phase = b.Phase.LEAP
+	s.velocity = Vector2(80.0, -150.0)
+	s.take_hit(_hit_info(s, 0.5))
+	var leap_vy: float = s.velocity.y
+	b.phase = b.Phase.NONE
+	b.drop_attack = true
+	s.velocity = Vector2(0.0, 40.0)
+	s.take_hit(_hit_info(s, 0.5))
+	var drop_vy: float = s.velocity.y
+	b.drop_attack = false
+	check("Skoczek/odskok: w locie doskoku i spadku bez odskoku", is_equal_approx(leap_vy, -150.0) and is_equal_approx(drop_vy, 40.0), "%.0f / %.0f" % [leap_vy, drop_vy])
+	var pull := _hit_info(s, 0.5)
+	pull["pull"] = 120.0
+	s.velocity = Vector2.ZERO
+	s.take_hit(pull)
+	check("Skoczek/odskok: linka harpuna ciągnie go do strzelca bez odskoku", b.phase == b.Phase.NONE and s.velocity.y == 0.0 and s.velocity.x < 0.0, str(s.velocity))
+	s.velocity = Vector2.ZERO
 	s._windup = 0.0
 	s.winding = false
 	check("Skoczek/trafienie: z ziemi skok pod strop", b.tick_phase(0.016, null) and b.phase == b.Phase.CLIMB and not b._want_up)
@@ -4433,8 +4455,57 @@ func _test_skoczek_fight() -> void:
 	big["amount"] = 15.0
 	s.take_hit(big)
 	check("Skoczek/trafienie: 15 obrażeń naraz też odsyła", b._want_up and s.alive)
+	# odskok w fizyce: w tył od strzału, krótko w powietrzu, potem ugięcie jak po doskoku (powrotów pod strop już nie ma: UP_MAX)
+	ground.call(x)
+	b.phase = b.Phase.NONE
+	var hop_x: float = s.global_position.x
+	s.set_physics_process(true)
+	s.take_hit(_hit_info(s, 0.5))
+	var hop_air := 0
+	var hop_land := false
+	for i in 40:
+		await get_tree().physics_frame
+		if b.phase == b.Phase.HOP:
+			hop_air += 1
+		elif b.phase == b.Phase.LAND:
+			hop_land = true
+			break
+	var hop_dx: float = s.global_position.x - hop_x
+	s.set_physics_process(false)
+	check("Skoczek/odskok: w fizyce %.1f px w tył, %d klatek w locie, potem ugięcie" % [hop_dx, hop_air], hop_land and hop_dx >= 5.0 and hop_dx <= 16.0 and hop_air >= 8 and hop_air <= 18)
+	b.phase = b.Phase.NONE
+	s.velocity = Vector2.ZERO
 	b.strikes = b.up_after()
 	check("Skoczek/powrót: po %d powrotach walczy już na ziemi" % b.UP_MAX, not b.tick_phase(0.016, null) and b.phase == b.Phase.NONE)
+
+	# głos (etap 3, S1): własna rodzina zamiast głosu Trzoska; zapowiedź spadku to wrzask, ciosu i doskoku — klekot; spadek idzie do klientów
+	# bitem 3 migawki; syk raz na początku poruszenia pod stropem (`present`, u każdego peera)
+	var fam := {"attack": ["skoczek_attack", 3], "shriek": ["skoczek_shriek", 2], "hiss": ["skoczek_hiss", 3], "death": ["skoczek_death", 2]}
+	var voiced := true
+	for ev in fam:
+		var vo: Array = EnemyDefs.voice("skoczek", ev)
+		voiced = voiced and vo.size() == 4 and String(vo[0]) == String(fam[ev][0]) and Audio.variant(String(vo[0]), int(vo[1])) == int(fam[ev][1]) - 1
+	check("Skoczek/głos: własna rodzina — syk, wrzask, klekot, pisk (wszystkie warianty w manifeście)", voiced)
+	check("Skoczek/głos: stukot pazurów i chrzęst lądowania w manifeście", Audio.variant("skoczek_step", 5) == 4 and Audio.variant("skoczek_land", 2) == 1)
+	b.drop_attack = true
+	var drop_voice: String = b.windup_voice()
+	var drop_bits: int = b.net_bits()
+	b.drop_attack = false
+	check("Skoczek/głos: zapowiedź spadku — wrzask, ciosu i doskoku — klekot; spadek w bicie 3 migawki",
+		drop_voice == "shriek" and b.windup_voice() == "attack" and drop_bits & 8 != 0 and b.net_bits() & 8 == 0, "%s / %d" % [drop_voice, drop_bits])
+	b.apply_net_bits(8)
+	var client_drop: bool = b._drop_bit
+	b.apply_net_bits(0)
+	check("Skoczek/głos: klient czyta spadek z migawki", client_drop and not b._drop_bit)
+	s.active = false
+	b.stir_t = 0.0
+	b._hissed = false
+	b.present(0.016)
+	var hiss_on: bool = b._hissed
+	b.stir_t = -1.0
+	b.present(0.016)
+	check("Skoczek/głos: syk na początku poruszenia, po uspokojeniu gotów na następny", hiss_on and not b._hissed)
+	s.active = true
 	player.global_position = orig
 	player.velocity = Vector2.ZERO
 	player.hp = keep_hp

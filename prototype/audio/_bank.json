@@ -1067,6 +1067,74 @@
   "sfx/enemies/shell_roll_loop",
   1
  ],
+ "skoczek_attack_1": [
+  "sfx/enemies/skoczek_attack_1",
+  0
+ ],
+ "skoczek_attack_2": [
+  "sfx/enemies/skoczek_attack_2",
+  0
+ ],
+ "skoczek_attack_3": [
+  "sfx/enemies/skoczek_attack_3",
+  0
+ ],
+ "skoczek_death_1": [
+  "sfx/enemies/skoczek_death_1",
+  0
+ ],
+ "skoczek_death_2": [
+  "sfx/enemies/skoczek_death_2",
+  0
+ ],
+ "skoczek_hiss_1": [
+  "sfx/enemies/skoczek_hiss_1",
+  0
+ ],
+ "skoczek_hiss_2": [
+  "sfx/enemies/skoczek_hiss_2",
+  0
+ ],
+ "skoczek_hiss_3": [
+  "sfx/enemies/skoczek_hiss_3",
+  0
+ ],
+ "skoczek_land_1": [
+  "sfx/enemies/skoczek_land_1",
+  0
+ ],
+ "skoczek_land_2": [
+  "sfx/enemies/skoczek_land_2",
+  0
+ ],
+ "skoczek_shriek_1": [
+  "sfx/enemies/skoczek_shriek_1",
+  0
+ ],
+ "skoczek_shriek_2": [
+  "sfx/enemies/skoczek_shriek_2",
+  0
+ ],
+ "skoczek_step_1": [
+  "sfx/enemies/skoczek_step_1",
+  0
+ ],
+ "skoczek_step_2": [
+  "sfx/enemies/skoczek_step_2",
+  0
+ ],
+ "skoczek_step_3": [
+  "sfx/enemies/skoczek_step_3",
+  0
+ ],
+ "skoczek_step_4": [
+  "sfx/enemies/skoczek_step_4",
+  0
+ ],
+ "skoczek_step_5": [
+  "sfx/enemies/skoczek_step_5",
+  0
+ ],
  "slepiec_attack_1": [
   "sfx/enemies/slepiec_attack_1",
   0
