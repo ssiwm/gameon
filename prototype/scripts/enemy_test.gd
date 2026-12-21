@@ -85,6 +85,7 @@ func run(m: Node2D) -> void:
 	await _test_priest_headroom()
 	await _test_squeeze()
 	await _test_butcher()
+	await _test_butcher_etap1()
 	await _test_butcher_pit()
 	await _test_butcher_grates()
 	await _test_wolek_shaft()
@@ -1728,6 +1729,242 @@ func _test_butcher() -> void:
 	for n in [r, br, wk, dummy, wall, wall2, strip]:
 		if is_instance_valid(n):
 			n.queue_free()
+	await get_tree().physics_frame
+
+## Rzeźnik — Etap 1 (raport Rzeznik-AAA 2026-12-21): przepychanie beczek i rozbijanie skrzyń w zwykłym marszu (L1),
+## odstęp od gracza, cios tylko z przodu i utrzymanie zwrotu po odbiciu w zderzeniu `sp=4` (L2) oraz kesz poziomu (P1).
+## Wołek (wspólny `enemy_bruiser.gd`) zostaje bez zmian.
+func _test_butcher_etap1() -> void:
+	var dt := 1.0 / Engine.physics_ticks_per_second
+	var y := -16500.0
+	var x0 := FAR_X + 30100.0
+	var strip := _floor(x0 - 150.0, x0 + 1150.0, y)
+	var keep_pos: Vector2 = player.global_position
+	var keep_hp: int = player.hp
+	var keep_dead: bool = player.dead
+	player.set_physics_process(false)
+	player.velocity = Vector2.ZERO
+	player.dead = false
+	player.hp = 5
+	player._invuln = 0.0
+
+	# Izolacja Wołka: żadna zmiana Rzeźnika nie zmienia zachowania Wołka
+	var wk := _spawn("wolek", Vector2(x0 - 80.0, y))
+	wk.set_physics_process(false)
+	await get_tree().physics_frame
+	wk._sp = 4
+	check("Rzeźnik/E1 izolacja Wołka: Wołek bez shove_props, stop_gap=3, front_gap=-1, bez holds_facing w sp=4",
+		not bool(EnemyDefs.DEFS["wolek"].get("shove_props", false))
+		and is_equal_approx(wk._beh.stop_gap(), 3.0)
+		and is_equal_approx(wk._beh.front_gap(player), -1.0)
+		and not wk._beh.holds_facing(),
+		"stop=%.1f front=%.1f holds=%s" % [wk._beh.stop_gap(), wk._beh.front_gap(player), wk._beh.holds_facing()])
+	wk.queue_free()
+
+	# L1a: wolna beczka na drodze Rzeźnika — przepycha ją w marszu bez wybuchu i bez obrażeń
+	var b1: RigidBody2D = PROP_SCRIPT.new()
+	b1.kind = "barrel"
+	level.add_child(b1)
+	b1.global_position = Vector2(x0 + 24.0, y)
+	var r1 := _spawn("rzeznik", Vector2(x0, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	r1.omniscient = true
+	r1.active = true
+	r1._beh.charge_cd = 99.0
+	player.global_position = Vector2(x0 + 180.0, y)
+	var t := 0.0
+	while t < 1.8 and r1.global_position.x < x0 + 52.0:
+		await get_tree().physics_frame
+		t += dt
+	check("Rzeźnik/E1 L1 beczka: przepycha beczkę w zwykłym marszu bez uszkodzenia i wybuchu",
+		r1.global_position.x >= x0 + 50.0 and b1.global_position.x > x0 + 55.0 and not b1.exploded and is_equal_approx(b1.hp, b1.max_hp()),
+		"rx=%.1f bx=%.1f hp=%.0f/%.0f expl=%s" % [r1.global_position.x - x0, b1.global_position.x - x0, b1.hp, b1.max_hp(), b1.exploded])
+	r1.queue_free()
+	b1.queue_free()
+	await get_tree().physics_frame
+
+	# L1b: beczka zaklinowana o ścianę — po ≥0,25 s odrzucona łukiem za Rzeźnika bez obrażeń dla gracza (`thrown_t == 0`)
+	var xw := x0 + 340.0
+	var wall_b := _block(Vector2(xw, y - 30.0), Vector2(16.0, 60.0))
+	var b2: RigidBody2D = PROP_SCRIPT.new()
+	b2.kind = "barrel"
+	level.add_child(b2)
+	b2.global_position = Vector2(xw - 15.0, y)
+	var r2 := _spawn("rzeznik", Vector2(xw - 42.0, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	r2.omniscient = true
+	r2.active = true
+	r2._beh.charge_cd = 99.0
+	player.global_position = Vector2(xw + 60.0, y)
+	var min_by := y
+	var tossed := false
+	var hurt_thrown := false
+	var flipped_back := false
+	t = 0.0
+	while t < 1.6:
+		await get_tree().physics_frame
+		t += dt
+		min_by = minf(min_by, b2.global_position.y)
+		if b2.linear_velocity.y < -180.0 and b2.linear_velocity.x < -60.0:
+			tossed = true
+		if b2.thrown_t > 0.0:
+			hurt_thrown = true
+		if r2._facing < 0.0 or r2._view_facing < 0.0:
+			flipped_back = true
+	check("Rzeźnik/E1 L1 zaklinowana beczka: przerzucona łukiem za Rzeźnika bez wybuchu, bez thrown_t i bez obrotu tyłem",
+		tossed and min_by < y - 36.0 and b2.global_position.x < r2.global_position.x - 10.0 and not flipped_back and not hurt_thrown and not b2.exploded and is_equal_approx(b2.hp, b2.max_hp()),
+		"tossed=%s h=%.1f px bx-rx=%.1f flip=%s expl=%s" % [tossed, y - min_by, b2.global_position.x - r2.global_position.x, flipped_back, b2.exploded])
+	r2.queue_free()
+	b2.queue_free()
+	wall_b.queue_free()
+	await get_tree().physics_frame
+
+	# L1c: skrzynia na drodze — Rzeźnik rozbija ją w zwykłym marszu
+	var c1: RigidBody2D = PROP_SCRIPT.new()
+	c1.kind = "crate"
+	level.add_child(c1)
+	c1.global_position = Vector2(x0 + 460.0, y)
+	var r3 := _spawn("rzeznik", Vector2(x0 + 432.0, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	r3.omniscient = true
+	r3.active = true
+	r3._beh.charge_cd = 99.0
+	player.global_position = Vector2(x0 + 580.0, y)
+	t = 0.0
+	while t < 1.5 and not c1.exploded:
+		await get_tree().physics_frame
+		t += dt
+	for _i in 15:
+		await get_tree().physics_frame
+	check("Rzeźnik/E1 L1 skrzynia: rozbija skrzynię na drodze w zwykłym marszu",
+		c1.exploded and r3.global_position.x > x0 + 448.0, "expl=%s rx=%.1f" % [c1.exploded, r3.global_position.x - (x0 + 432.0)])
+	# Bezpieczeństwo usuniętego węzła `_shove_prop`/`_shove_exc` (bez błędu skryptu) + replikacja bitu 2 `net_bits`
+	r3._beh._shoving = true
+	var nb_shv: int = r3._beh.net_bits()
+	r3._beh._shoving = false
+	r3._beh.apply_net_bits(nb_shv)
+	var net_shv_ok: bool = (nb_shv & 2) != 0 and r3._beh._shoving and r3._beh.server_facing()
+	r3._beh.apply_net_bits(0)
+	var log := ScriptErrors.new()
+	OS.add_logger(log)
+	var ghost_p := RigidBody2D.new()
+	level.add_child(ghost_p)
+	r3._beh._shove_prop = ghost_p
+	r3._beh._shove_exc = ghost_p
+	r3._beh._shove_cd = dt * 0.5
+	r3._beh._shove_t = 0.2
+	ghost_p.free()
+	r3._beh.tick_prelude(dt)
+	r3._beh.after_slide()
+	OS.remove_logger(log)
+	check("Rzeźnik/E1 L1 usunięty rekwizyt i net_bits: brak błędu skryptu po zwolnieniu `_shove_prop`/`_shove_exc`, bit 2 trzyma zwrot klienta",
+		log.n == 0 and net_shv_ok and not r3._beh._shoving, "błędów %d net_ok=%s" % [log.n, net_shv_ok])
+	r3.queue_free()
+	c1.queue_free()
+	await get_tree().physics_frame
+
+	# L2a + L2b: odstęp `stop_gap=16`, `frontal` — brak ciosu za plecy, trafienie z przodu działa
+	var r4 := _spawn("rzeznik", Vector2(x0 + 620.0, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	r4.omniscient = true
+	r4.active = true
+	r4._beh.charge_cd = 99.0
+	player.global_position = Vector2(x0 + 686.0, y)
+	player.hp = 5
+	player._invuln = 0.0
+	var min_gap := INF
+	t = 0.0
+	while t < 2.5 and not r4.winding:
+		await get_tree().physics_frame
+		t += dt
+		min_gap = minf(min_gap, absf(player.global_position.x - r4.global_position.x))
+	var wound_ok: bool = r4.winding and r4._facing > 0.0
+	var sf_wind: bool = r4._beh.server_facing()
+	# Gracz przechodzi za plecy Rzeźnika w trakcie zapowiedzi (w promieniu `reach=22`, ale z tyłu)
+	player.global_position = Vector2(r4.global_position.x - 14.0, y)
+	var flipped_in_wind := false
+	t = 0.0
+	while t < 1.2 and r4.winding:
+		await get_tree().physics_frame
+		t += dt
+		if r4._facing < 0.0:
+			flipped_in_wind = true
+	for _i in 4:
+		await get_tree().physics_frame
+	check("Rzeźnik/E1 L2 odstęp i frontal: zatrzymuje się ≥15 px od gracza, zapowiedź trzyma zwrot i nie rani za plecami",
+		wound_ok and sf_wind and min_gap >= 14.5 and not flipped_in_wind and player.hp == 5,
+		"wound=%s sf=%s min_gap=%.1f flipped=%s hp=%d" % [wound_ok, sf_wind, min_gap, flipped_in_wind, player.hp])
+	# Cios z przodu nadal trafia
+	r4._cd = 0.0
+	r4._facing = 1.0
+	r4._view_facing = 1.0
+	player.global_position = Vector2(r4.global_position.x + 18.0, y)
+	player.hp = 5
+	player._invuln = 0.0
+	t = 0.0
+	while t < 2.0 and player.hp == 5:
+		await get_tree().physics_frame
+		t += dt
+	check("Rzeźnik/E1 L2 cios z przodu: przy dx=18 px (reach=22) cios trafia gracza", player.hp < 5, "hp=%d po %.2f s" % [player.hp, t])
+	r4.queue_free()
+	await get_tree().physics_frame
+
+	# L2c: zderzenie szarży `sp=4` (w ścianę oraz w belkę `_low_at` z natychmiastowym odbiciem `-40 px/s` przed `_slide`) —
+	# `holds_facing` i `server_facing` nie pozwalają `_update_facing` odwrócić Rzeźnika tyłem
+	var wall_c := _block(Vector2(x0 + 910.0, y - 30.0), Vector2(16.0, 60.0))
+	var r5 := _spawn("rzeznik", Vector2(x0 + 860.0, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	r5.active = true
+	r5._facing = 1.0
+	r5._view_facing = 1.0
+	r5._beh.sp_dir = 1.0
+	r5._beh.sp_t = 1.0
+	r5._beh.charge_hit = true
+	r5._sp = 2
+	var crashed_c := false
+	var kept_face := true
+	for _f in 30:
+		await get_tree().physics_frame
+		if r5._sp == 4:
+			crashed_c = true
+			kept_face = kept_face and r5._facing > 0.0 and r5._view_facing > 0.0 and r5._beh.holds_facing() and r5._beh.server_facing()
+	# Bezpośrednia próba odbicia w tej samej klatce co `_crash()` (jak `_low_at()` przed `_slide()` i `_update_facing()`):
+	r5.set_physics_process(false)
+	r5._phys_x = r5.global_position.x
+	r5._last_x = r5.global_position.x
+	var x_before_rebound := r5.global_position.x
+	r5._beh.sp_dir = 1.0
+	r5._beh._crash()
+	r5._slide()
+	r5._update_facing()
+	r5._update_sprite(dt)
+	var rebound_dx := r5.global_position.x - x_before_rebound
+	kept_face = kept_face and r5._facing > 0.0 and r5._view_facing > 0.0 and r5._beh.holds_facing() and r5._beh.server_facing()
+	check("Rzeźnik/E1 L2 sp=4: po zderzeniu ze ścianą i odbiciu (vx<0) utrzymuje zwrot przodem do przeszkody",
+		crashed_c and kept_face and r5._sp == 4 and rebound_dx < -0.5,
+		"crashed=%s kept=%s sp=%d rebound_dx=%.2f face=%.0f view=%.0f" % [crashed_c, kept_face, r5._sp, rebound_dx, r5._facing, r5._view_facing])
+	wall_c.queue_free()
+
+	# P1: kesz węzła poziomu `_lvl_cache` zwraca te same wyniki co `level.headroom` / `level.wall_dist`
+	var h_got: float = r5.headroom_at(0.0, 60.0)
+	var h_exp: float = float(level.headroom(r5.global_position.x, r5.global_position.y, 60.0))
+	var w_got: float = r5.wall_at(1.0, 2.0, 20.0, 40.0)
+	var w_exp: float = float(level.wall_dist(r5.global_position.x, r5.global_position.y, 2.0, 20.0, 1.0, 40.0))
+	check("Rzeźnik/E1 P1 kesz poziomu: `_lvl_cache` zapamiętuje poziom i daje identyczny wynik sond",
+		r5._lvl_cache == level and is_equal_approx(h_got, h_exp) and is_equal_approx(w_got, w_exp),
+		"h=%.1f/%.1f w=%.1f/%.1f" % [h_got, h_exp, w_got, w_exp])
+	r5.queue_free()
+	strip.queue_free()
+	player.global_position = keep_pos
+	player.hp = keep_hp
+	player.dead = keep_dead
+	player._invuln = 0.0
+	player.set_physics_process(true)
 	await get_tree().physics_frame
 
 # ---------------------------------------------------------------- F4d: Żerca (zamaskowany porywacz leżących graczy)

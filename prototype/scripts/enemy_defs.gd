@@ -175,11 +175,14 @@ const DEFS := {
 		"color": Color(0.55, 0.5, 0.42), "size": Vector2(12, 32), "hurt_h": 44.0, "knock": 20.0, "knock_mult": 0.05, "head": 0.22,
 		"xp": 40, "scrap": 15, "supply": 0.5, "battery": 0.3, "ammo": 0.5, "health": 1.0, "hear_error": 64.0, "voice": {"attack": ["slepiec_attack", 2, -3.0, 0.8], "scream": ["kaplan_scream", 2, -3.0, 1.0], "death": ["slepiec_death", 2, -2.0, 0.8], "sleep": ["kaplan_sleep", 3, -4.0, 1.0]},
 	},
-	# Rzeźnik (GDD §7.2, F4c): miniboss — ten sam kod co Wołek (zachowanie bruiser) z innymi danymi: cięższa szarża (`charge`: min/max px, windup, time, mult, cd, crash_stun, damage)
-	# przebija zamurowania i deski (`breaks_barricades`; kratka go zatrzymuje), nie rzuca (`throws: false`), nie chwieje się od trafień i ogłuszeń (`stun_resist`), ledwo odrzucany.
+	# Rzeźnik (GDD §7.2, F4c; raport Rzeznik-AAA 2026-12-21): miniboss — ten sam kod co Wołek (zachowanie bruiser) z innymi danymi:
+	# cięższa szarża, przebija zamurowania i deski (`breaks_barricades`; kratka go zatrzymuje), nie rzuca (`throws: false`), nie chwieje się
+	# od pojedynczych trafień i ogłuszeń (`stun_resist`), ledwo odrzucany. Etap 1: cios tylko przed siebie (`frontal`, `front_gap: 0.0`),
+	# styk ciał (`stop_gap: 16.0`, `reach: 22.0`), zwrot w zapowiedzi i po zderzeniu (`charge_face`), odpychanie beczek i rozbijanie skrzyń (`shove_props`).
 	"rzeznik": {
 		"tall": "squeeze",
-		"hp": 400.0, "speed": 60.0, "damage": 2, "windup": 0.8, "reach": 18.0,
+		"hp": 400.0, "speed": 60.0, "damage": 2, "windup": 0.8, "reach": 22.0,
+		"frontal": true, "stop_gap": 16.0, "front_gap": 0.0, "charge_face": true, "shove_props": true,
 		"cooldown": 1.8, "leap": false, "hear": 180.0, "wake_near": 70.0, "sight": 240.0,
 		"behavior": "bruiser", "elite": true, "armor": 4.0, "stun_resist": true, "throws": false, "breaks_barricades": true, "claw_barricade": 30.0, "climbs_out": true, "sheet": "wolek",
 		"charge": {"min": 100.0, "max": 320.0, "windup": 1.0, "time": 1.4, "mult": 3.2, "cd": 9.0, "crash_stun": 1.6, "damage": 2},

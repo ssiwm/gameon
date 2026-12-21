@@ -128,6 +128,7 @@ var burning := false          ## replikowane wizualnie przez RPC (_ignite_fx); l
 var _def: Dictionary
 var _hit_shape: RectangleShape2D
 var _home := Vector2.ZERO
+var _lvl_cache: Variant = null  ## kesz węzła „level” (headroom_at / wall_at: bez 400× get_first_node_in_group na klatkę)
 ## Jedzący (TRZOSEK_REST_PLAN.md T2): zwłoki, przy których śpi, stanowisko obok nich i zwrot ku nim. Ustawia `set_feed` z danych mapy
 ## (level.gd `feed_pairs`) na każdym peerze; wipe i powrót do domu wracają na stanowisko.
 var feed_corpse: Node2D = null
@@ -705,10 +706,16 @@ func _headroom_guard(delta: float) -> void:
 	if headroom_at(lead, need) < need:
 		velocity.x = 0.0
 
+func _level_node() -> Node:
+	if _lvl_cache != null and is_instance_valid(_lvl_cache) and (_lvl_cache as Node).is_inside_tree():
+		return _lvl_cache as Node
+	_lvl_cache = get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	return _lvl_cache as Node
+
 ## Wolne miejsce nad stopami (px, najwyżej `limit`) w kolumnie `dx` px od środka ciała (level.gd `headroom`); bez poziomu — `limit`.
 ## Każdy peer liczy je z własnych kafli — widok 3D przycina nim gest wysokiego wroga (view3d.gd: `ceiling` modelu).
 func headroom_at(dx: float, limit: float) -> float:
-	var lvl := get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	var lvl := _level_node()
 	if lvl == null or not lvl.has_method("headroom"):
 		return limit
 	return float(lvl.headroom(global_position.x + dx, global_position.y, limit))
@@ -716,7 +723,7 @@ func headroom_at(dx: float, limit: float) -> float:
 ## Odległość (px, najwyżej `limit`) od osi ciała do pierwszej litej kolumny w stronę `dir`, w pasie `h0`…`h1` px nad stopami (level.gd `wall_dist`;
 ## pomosty się nie liczą). Widok 3D cofa nią ręce, głowę i tasak sprzed ściany (enemy3d.gd `wall`, `_clamp_reach`).
 func wall_at(dir: float, h0: float, h1: float, limit: float) -> float:
-	var lvl := get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	var lvl := _level_node()
 	if lvl == null or not lvl.has_method("wall_dist"):
 		return limit
 	return float(lvl.wall_dist(global_position.x, global_position.y, h0, h1, dir, limit))

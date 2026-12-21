@@ -55,6 +55,40 @@ var skip_crate: Node = null  ## skrzynia, do której nie doszedł — `_find_cra
 var skip_t := 0.0
 var sp_target: Node2D = null ## cel rzutu skrzynią z chwili decyzji (L5): idąc po skrzynię plecami do gracza i schylając się po nią, traci go z oczu
 var climb_dir := 1.0
+var _shove_prop: Variant = null ## rekwizyt (`props`, warstwa 32), o który opiera się Rzeźnik (`shove_props`); bez typu przed `is_instance_valid`
+var _shove_best_x := 0.0     ## najdalszy x osiągnięty przez pchaną beczkę (odporny na odbijanie od gracza)
+var _shove_dir := 0.0        ## kierunek aktualnego pchania beczki (−1 / +1)
+var _shove_t := 0.0          ## s zaklinowania beczki (suma `delta`): po 0,25 s przerzut nad ciałem bez detonacji
+var _shove_cd := 0.0         ## s przerwy po przerzucie beczki
+var _shove_dt := 0.0         ## ostatni krok `delta` dla `after_slide()`
+var _shove_exc: Variant = null ## beczka tymczasowo wyłączona z kolizji Rzeźnika podczas przerzutu (mija bryłę nawet pod stropem 48 px)
+var _shoving := false        ## trwa pchanie beczki (replikowane bitem 2 `net_bits`, trzyma zwrot przy mikro-odbiciach)
+
+const SHOVE_PIN_TIME := 0.25         ## s zaklinowania beczki przed przerzutem za siebie
+const SHOVE_FLICK_CD := 0.6          ## s przerwy po przerzucie beczki (tyle trwa wyjątek kolizji z tą beczką)
+const SHOVE_FLICK_VEL := Vector2(140.0, -270.0) ## px/s: łuk nad bryłą (wys. ~41 px w otwartym polu; pod stropem 48 px bez łoskotu)
+
+func stop_gap() -> float:
+	return float(e._def.get("stop_gap", 3.0))
+
+func front_gap(_target: Node2D) -> float:
+	return float(e._def.get("front_gap", -1.0))
+
+func holds_facing() -> bool:
+	return (bool(e._def.get("charge_face", false)) and e._sp in [1, 2, 4, 5]) or _shoving
+
+func _clear_shove_exc() -> void:
+	if _shove_exc != null:
+		if is_instance_valid(_shove_exc):
+			e.remove_collision_exception_with(_shove_exc as PhysicsBody2D)
+		_shove_exc = null
+
+func tick_prelude(delta: float) -> void:
+	_shove_dt = delta
+	if _shove_cd > 0.0:
+		_shove_cd = maxf(0.0, _shove_cd - delta)
+		if _shove_cd <= 0.0:
+			_clear_shove_exc()
 
 ## Parametr szarży z danych rodzaju (`charge`: min, max, windup, time, mult, cd, crash_stun, damage); brak wpisu = stałe Wołka. Dzięki temu Rzeźnik to ten sam kod z innymi liczbami.
 func _c(key: String, base: float) -> float:
@@ -80,10 +114,11 @@ func view_extra(d: Dictionary) -> void:
 			d["throw_crate"] = String(e.throw_crate_name)
 
 func net_bits() -> int:
-	return 1 if (e._sp == 3 and sp_boulder) else 0
+	return (1 if (e._sp == 3 and sp_boulder) else 0) | (2 if _shoving else 0)
 
 func apply_net_bits(bits: int) -> void:
 	sp_boulder = (bits & 1) != 0
+	_shoving = (bits & 2) != 0
 
 ## Efekty faz u każdego peera (`enemy.gd: behavior_fx`, niezawodne RPC). Zwrot z replikowanego `_facing` — `sp_dir` zna tylko serwer.
 func fx(event: String) -> void:
@@ -101,12 +136,26 @@ func on_death() -> void:
 	sp_crate = null
 	sp_target = null
 	sp_boulder = false
+	_shove_prop = null
+	_shove_best_x = 0.0
+	_shove_dir = 0.0
+	_shove_t = 0.0
+	_shove_cd = 0.0
+	_shoving = false
+	_clear_shove_exc()
 	e.set_throw_crate("")
 
 func reset() -> void:
 	e._sp = 0
 	sp_crate = null
 	sp_boulder = false
+	_shove_prop = null
+	_shove_best_x = 0.0
+	_shove_dir = 0.0
+	_shove_t = 0.0
+	_shove_cd = 0.0
+	_shoving = false
+	_clear_shove_exc()
 	e.set_throw_crate("")
 	boulder_cd = 2.0
 	charge_cd = 3.0
@@ -142,6 +191,8 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 				sp_t = _c("windup", CHARGE_WINDUP) * Difficulty.m("enemy_windup")
 				sp_duration = sp_t
 				sp_dir = signf(d.x)
+				if bool(e._def.get("charge_face", false)):
+					e._facing = sp_dir
 				charge_hit = false
 				e.winding = true
 				return true
@@ -438,12 +489,78 @@ func after_phase_move() -> void:
 func _crash() -> void:
 	_stun(_c("crash_stun", CRASH_STUN))
 	charge_cd = _c("cd", CHARGE_CD) * Difficulty.m("enemy_cd")
+	if bool(e._def.get("charge_face", false)):
+		e._facing = sp_dir
 	e.velocity.x = -sp_dir * 40.0
 	NoiseMgr.add_noise(7.0, e.global_position, "enemy")
 	if NoiseMgr.has_network():
 		e._crash_fx.rpc()
 	else:
 		e._crash_fx()
+
+## Przepychanie beczek i rozbijanie skrzyń w zwykłym marszu (raport Rzeznik-AAA L1, pole `shove_props`):
+## Rzeźnik nie skacze ani nie rzuca, więc beczka/skrzynia (warstwa 32) blokowała go na stałe w Pompowni `z1_m2`.
+## Skrzynię rozbija (`shatter`), beczkę pcha bez zadawania obrażeń (`push`, zero samodetonacji), a zaklinowaną pod ścianą
+## przerzuca łukiem ponad swoją bryłą (`throw_to` z `thrown_t = 0.0` — nie rani przypadkiem gracza).
+func after_slide() -> void:
+	if not NoiseMgr.is_server() or not bool(e._def.get("shove_props", false)):
+		return
+	if e._sp != 0:
+		_shoving = false
+		_shove_prop = null
+		_shove_t = 0.0
+		return
+	var hit_barrel: Variant = null
+	var hit_dir := 0.0
+	for i in e.get_slide_collision_count():
+		var c: KinematicCollision2D = e.get_slide_collision(i)
+		var col := c.get_collider() as Node
+		if col == null or not is_instance_valid(col) or not col.is_in_group("props") or bool(col.get("exploded")):
+			continue
+		if absf(c.get_normal().x) < 0.5:
+			continue
+		var dir := signf((col as Node2D).global_position.x - e.global_position.x)
+		if dir == 0.0:
+			dir = e._facing if e._facing != 0.0 else 1.0
+		if String(col.get("kind")) == "crate":
+			col.call("shatter", e.global_position)
+		elif absf((col as RigidBody2D).linear_velocity.y) <= 40.0:
+			hit_barrel = col
+			hit_dir = dir
+			break
+	if hit_barrel == null:
+		_shoving = false
+		_shove_t = maxf(0.0, _shove_t - 2.0 * _shove_dt)
+		if _shove_t <= 0.0 or not is_instance_valid(_shove_prop):
+			_shove_prop = null
+			_shove_t = 0.0
+		return
+	var b: RigidBody2D = hit_barrel as RigidBody2D
+	_shoving = true
+	e._facing = hit_dir
+	if is_instance_valid(_shove_prop) and _shove_prop == b and _shove_dir == hit_dir:
+		if (b.global_position.x - _shove_best_x) * hit_dir >= 2.0:
+			_shove_best_x = b.global_position.x
+			_shove_t = 0.0
+		else:
+			_shove_t += _shove_dt
+	else:
+		_shove_prop = b
+		_shove_dir = hit_dir
+		_shove_best_x = b.global_position.x
+		_shove_t = 0.0
+	if _shove_t >= SHOVE_PIN_TIME and _shove_cd <= 0.0:
+		_clear_shove_exc()
+		e.add_collision_exception_with(b)
+		_shove_exc = b
+		b.call("throw_to", b.global_position + Vector2(0.0, -4.0), Vector2(-hit_dir * SHOVE_FLICK_VEL.x, SHOVE_FLICK_VEL.y))
+		b.set("thrown_t", 0.0)
+		_shove_prop = null
+		_shove_t = 0.0
+		_shove_cd = SHOVE_FLICK_CD
+		_shoving = false
+		return
+	b.call("push", hit_dir)
 
 ## Najbliższa skrzynia do rzutu (do 60 px w poziomie). Z polem `grab` (Wołek, L5) tylko na jego poziomie (`grab.dy`), bez gracza na wierzchu
 ## i bez skrzyni, do której właśnie nie doszedł (`skip_crate`); bez pola — do 30 px w pionie jak dawniej.
@@ -577,7 +694,13 @@ func look_at_point() -> Vector2:
 	return e.global_position + Vector2(sp_dir * 100.0, 0.0)
 
 func server_facing() -> bool:
-	return e._sp == 3 and not _grab().is_empty()
+	if e._sp == 3 and not _grab().is_empty():
+		return true
+	if e.winding and bool(e._def.get("frontal", false)):
+		return true
+	if _shoving:
+		return true
+	return bool(e._def.get("charge_face", false)) and e._sp in [1, 4]
 
 ## Czy rzut ma sens: prosta od ramienia do celu bez ściany (nie zaczyna rzutu w mur ani w zamknięty strop) albo — gdy prostą zasłania róg — wolny sam łuk
 ## rzutu (`_arc_clear`, od 1.7.833). Wołek w szybie do drezyny 1.2 z graczem na krawędzi nad sobą: prosta szła przez róg gruntu, a łuk znad głowy go mija.

@@ -3260,6 +3260,132 @@ func polish_audits() -> void:
 	stalker_eyes()
 	false_glow()
 
+## Rzeźnik — Etap 1 (raport Rzeznik-AAA 2026-12-21): kesz sond stropu i wczesne wyjście (P1), ochrona tasaka nad podłogą
+## bez sond świata i z ochroną lotu (A1), naturalny zwis tasaka w `stun` (A4), ręce pod stropem 32 px i oczy w oczodołach (A6/V1)
+## oraz rozstaw dłoni we śnie `crouch`.
+func rzeznik_etap1() -> void:
+	var dt := 1.0 / 60.0
+	# P1: kesz `ceiling` w `pose()` i wczesne wyjście w `_arm_under_ceiling` — pod otwartym niebem ≤ 16 sond na klatkę (było 389)
+	var ep := Enemy.new()
+	root.add_child(ep)
+	ep.setup("rzeznik")
+	var calls := [0]
+	ep.wall = func(_d: float, _y0: float, _y1: float, lim: float) -> float: return lim
+	ep.ceiling = func(_dx: float, lim: float) -> float:
+		calls[0] += 1
+		return lim
+	ep.pose(dt, "walk", false, Color.WHITE, 0.0, 4, true, 0.0, 0, false, 60.0)
+	calls[0] = 0
+	ep.pose(dt, "walk", false, Color.WHITE, 1.0, 4, true, 0.0, 0, false, 60.0)
+	check("rzeznik E1 P1: open-sky walk ceiling probes <= 16 (got %d)" % calls[0], calls[0] <= 16)
+	# Spójność limitu w `_ceil_at`: wcześniejsze zapytanie z mniejszym limitem (np. 46 px) nie przycina wyniku dla CEIL_PROBE (72 px)
+	ep.pose(dt, "idle", false, Color.WHITE)
+	var r_small := float(ep.call("_ceil_at", 0.0, 46.0))
+	var r_big := float(ep.call("_ceil_at", 0.0, Enemy.CEIL_PROBE))
+	check("rzeznik E1 P1: _ceil_at small limit does not truncate CEIL_PROBE (%.1f / %.1f)" % [r_small, r_big],
+		is_equal_approx(r_small, 46.0) and is_equal_approx(r_big, Enemy.CEIL_PROBE))
+	ep.free()
+
+	# A1: tasak nad podłogą bez podpiętych sond `wall`/`ceiling` w zapowiedzi i biegu szarży, ogłuszeniu, śnie i ciosie
+	var worst_blade := INF
+	var worst_tag := ""
+	var stun_axis_y := 1.0
+	var stun_axis_z := 0.0
+	for flip in [false, true]:
+		var e := Enemy.new()
+		root.add_child(e)
+		e.setup("rzeznik")
+		var sk: Skeleton3D = e.get("_sk")
+		var bones: Dictionary = e.get("_b")
+		var blade_axis: Vector3 = (e.get("_blade") as Array)[1]
+		# 1. zapowiedź szarży (sp=1, klip `charge`)
+		for f in 60:
+			e.motion_context({"grounded": true, "winding": true, "windup_duration": 1.0, "windup_remaining": maxf(1.0 - f * dt, 0.0), "motion_action": "charge", "sp": 1})
+			e.pose(dt, "windup", flip, Color.WHITE, 0.0, 1, true, 0.0, 1)
+			if f % 4 == 0:
+				var bl := _blade_low(e)
+				if bl < worst_blade:
+					worst_blade = bl
+					worst_tag = "charge_wind flip=%s f=%d" % [flip, f]
+		# 2. bieg szarży (sp=2)
+		e.motion_context({"grounded": true, "winding": false, "sp": 2})
+		for f in 45:
+			e.pose(dt, "walk", flip, Color.WHITE, 0.0, 1, true, 0.0, 2, false, 192.0, 192.0 * dt)
+			if f % 4 == 0:
+				var bl := _blade_low(e)
+				if bl < worst_blade:
+					worst_blade = bl
+					worst_tag = "charge_run flip=%s f=%d" % [flip, f]
+		# 3. ogłuszenie po zderzeniu (sp=4) + sprawdzenie naturalnego zwisu `stun_dir`
+		e.motion_context({"grounded": true, "winding": false, "sp": 4})
+		for f in 60:
+			e.pose(dt, "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, 4)
+			if f % 4 == 0:
+				var bl := _blade_low(e)
+				if bl < worst_blade:
+					worst_blade = bl
+					worst_tag = "stun flip=%s f=%d" % [flip, f]
+		var hand_g: Transform3D = sk.global_transform * sk.get_bone_global_pose(bones["RightHand"])
+		var ax := (hand_g.basis.orthonormalized() * blade_axis).normalized()
+		stun_axis_y = minf(stun_axis_y, ax.y)
+		stun_axis_z = maxf(stun_axis_z, absf(ax.z))
+		# 4. sen `crouch` + rozstaw dłoni (lewe pazury poza rękojeścią tasaka)
+		e.motion_context({"grounded": true, "winding": false, "sp": 0})
+		for f in 60:
+			e.pose(dt, "sleep", flip, Color.WHITE)
+			if f >= 30 and f % 6 == 0:
+				var bl := _blade_low(e)
+				if bl < worst_blade:
+					worst_blade = bl
+					worst_tag = "sleep flip=%s f=%d" % [flip, f]
+		var sep := sk.get_bone_global_pose(bones["LeftHand"]).origin.distance_to(sk.get_bone_global_pose(bones["RightHand"]).origin)
+		check("rzeznik E1 sleep hand separation flip=%s (%.3f m >= 0.25)" % [flip, sep], sep >= 0.25)
+		e.free()
+	check("rzeznik E1 A1: cleaver stays above floor without world probes (min=%.3f m at %s)" % [worst_blade, worst_tag], worst_blade >= -0.005)
+	check("rzeznik E1 A4: stun cleaver droops downward (y=%.2f < -0.35, |z|=%.2f < 0.45)" % [stun_axis_y, stun_axis_z], stun_axis_y < -0.35 and stun_axis_z < 0.45)
+
+	# A1 guard: w locie (`_airborne`) `_blade_over` bez sond ścian/stropu nie podnosi tasaka dla podłogi
+	var ea := Enemy.new()
+	root.add_child(ea)
+	ea.setup("rzeznik")
+	ea.motion_context({"grounded": false})
+	ea.pose(dt, "idle", false, Color.WHITE, 0.0, 1, true, -100.0)
+	var sk_a: Skeleton3D = ea.get("_sk")
+	var hb_a := Transform3D(Basis.IDENTITY, Vector3(0.0, -0.5, 0.0))
+	var over_air := float(ea.call("_blade_over", sk_a.global_transform, hb_a, (ea.get("_blade") as Array)[3]))
+	check("rzeznik E1 A1: airborne skips floor blade clamp (over=%.3f)" % over_air, over_air == 0.0)
+	ea.free()
+
+	# A6/V1: schylanie pod stropem 32 px (`squeeze_arms`) trzyma lewe ramię pod stropem i dłonie nad gruntem, oczy cofnięte w głąb brwi
+	var es := Enemy.new()
+	root.add_child(es)
+	es.setup("rzeznik")
+	es.ceiling = func(_dx: float, lim: float) -> float: return minf(32.0, lim)
+	var left_top := -INF
+	var low_sq := INF
+	var sk_s: Skeleton3D = es.get("_sk")
+	var l_samples: Array = (es.get("_clip_sets") as Dictionary).get("Left", [])
+	for f in 60:
+		es.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 40.0, 40.0 * dt)
+		if f >= 25 and f % 5 == 0:
+			var g := sk_s.global_transform
+			for sample in l_samples:
+				var pt := Vector3.ZERO
+				for inf in sample:
+					pt += sk_s.get_bone_global_pose(int(inf[0])) * (inf[1] as Vector3) * float(inf[2])
+				left_top = maxf(left_top, ((g * pt).y - es.global_position.y) / Enemy.PX)
+			low_sq = minf(low_sq, lowest_skin(es))
+	var b_s: Dictionary = es.get("_b")
+	var l_sh := sk_s.get_bone_global_pose(b_s["LeftArm"]).origin
+	var l_el := sk_s.get_bone_global_pose(b_s["LeftForeArm"]).origin
+	var r_sh := sk_s.get_bone_global_pose(b_s["RightArm"]).origin
+	var r_el := sk_s.get_bone_global_pose(b_s["RightForeArm"]).origin
+	check("rzeznik E1 A6: squeeze under 32 px drops elbows below shoulders (%.1f<=32.5 px, low=%.3f m, lEl.y=%.2f<%.2f, rEl.x=%.2f>%.2f)" % [left_top, low_sq, l_el.y, l_sh.y - 0.10, r_el.x, r_sh.x],
+		left_top <= 32.5 and low_sq >= -0.08 and l_el.y < l_sh.y - 0.10 and r_el.x > r_sh.x)
+	check("rzeznik E1 V1: eyes recessed into brow (eye_off.x=%.3f <= 0.33)" % float((Enemy.SPEC["rzeznik"]["eye_off"] as Array)[0]),
+		float((Enemy.SPEC["rzeznik"]["eye_off"] as Array)[0]) <= 0.33)
+	es.free()
+
 ## Podsumowanie audytów jeszcze bez asercji (klucze `POLISH_ENFORCE` = false) z liczbą otwartych pozycji.
 func polish_summary() -> void:
 	var todo: Array[String] = []
@@ -3701,6 +3827,7 @@ func _process(_dt: float) -> bool:
 	stalker_climb()
 	stalker_smash()
 	polish_audits()
+	rzeznik_etap1()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()
 		root.add_child(e)

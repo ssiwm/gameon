@@ -122,11 +122,12 @@ const SPEC := {
 	# Chwyt (1.7.811): rękojeść na osi kości `RightGrip` z `rig_trellis.py --attach`, pazury prawej dłoni zgięte do styku z nią (`_fit_grip`);
 	# `death_blade.rest_dir` — kierunek ostrza w spoczynku sprzed tej zmiany, pod który ułożono klipy i zamach (`_aim_blade`).
 	"rzeznik": {"ao_strength": 0.5, "heft": 1.0, "skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
-		"eyes": true, "eye_off": [0.339, 0.146, 0.06], "eye_r": 0.016, "eye_lamp": true, "lamp_glow": 1.4, "flare": 0.6,
+		"eyes": true, "eye_off": [0.320, 0.132, 0.06], "eye_r": 0.016, "eye_lamp": true, "lamp_glow": 1.4, "flare": 0.6,
+		"squeeze_arms": true,
 		"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.40, "stance_tol": 0.035, "prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "walk_clip": "human", "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 3.0, "tics": ["heave", "look", "twitch"], "rate": [4.0, 9.0]},
-		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "sleep_dir": [1.0, 0.0, 0.25], "face": 0.35, "rest_dir": [0.743, -0.668, -0.035]}},
+		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "sleep_dir": [1.0, 0.0, 0.25], "stun_dir": [0.55, -0.82, 0.08], "face": 0.35, "rest_dir": [0.743, -0.668, -0.035]}},
 	# Ślepiec v2 (ANIM_QUALITY_PLAN.md A6e): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --joints --claws`. `eye_glow` 0: jest ślepy — puste oczodoły, a maska ciepłych pikseli zapalała żółtawe zęby.
 	# Krok (ENEMY_POLISH_PLAN.md E4): `tempo` — tempo i długość kroku z klipu `zombie_walk` (`_clip_cycle_px`); dawny cykl 1,0 s przy 70 px/s
@@ -1067,6 +1068,7 @@ var _wolf: WolfMotion = null                  ## Trzosek: masa, trafienia, pysk,
 var _sole_points: Dictionary = {}
 var _sole_samples: Dictionary = {}
 var _ground_cache: Dictionary = {}
+var _ceil_cache: Dictionary = {}        ## kesz sond `ceiling` na klatkę `pose()` (półkolumny 8 px, zawsze z limitem ≥ CEIL_PROBE)
 static var _sole_cache: Dictionary = {}
 ## `_sole_samples` spłaszczone na rodzaj i łapę („rodzaj/klucz”): [kości bez powtórzeń, numer kości wpływu, punkt w przestrzeni kości, waga,
 ## koniec próbki] — `_sole_penetration` w klatce liczy po jednym iloczynie skalarnym na wpływ zamiast tablic tablic i słownika póz.
@@ -1683,6 +1685,22 @@ func _aim_blade() -> void:
 	if _blade.is_empty() or _blade_fix == Basis.IDENTITY: return
 	var hand: int = _blade[0]
 	_set_global_basis(hand, _gp(hand).basis * _blade_fix)
+
+## Obrót dłoni tak, by oś ostrza celowała w `d` (układ wroga: +x przód, +y góra, +z strona kamery) przy zachowaniu płazu ku kamerze
+## (używane w `stun_dir`, raport Rzeznik-AAA A4: w ogłuszeniu ostrze zwisa ciężko przy kolanie, zamiast leżeć płasko bokiem jak we śnie).
+func _aim_blade_dir(weight: float, d: Array) -> void:
+	if _blade.is_empty() or weight <= 0.001:
+		return
+	var to_skeleton := _transform_under(_sk, self).basis.orthonormalized().inverse()
+	var want := (to_skeleton * Vector3(float(d[0]), float(d[1]), float(d[2]))).normalized()
+	var hand: int = _blade[0]
+	var basis := _gp(hand).basis.orthonormalized()
+	var cur := (basis * (_blade[1] as Vector3)).normalized()
+	if cur.angle_to(want) < 0.001:
+		return
+	var q := Quaternion(cur, want)
+	var target := (Basis(q) * basis).orthonormalized()
+	_set_global_basis(hand, basis.slerp(target, weight))
 
 ## Dłoń obraca broń tak, by leżała płasko (szerokością poziomo) w kierunku `dir` (układ wroga: +x przód, +z strona kamery) —
 ## w przewrocie nie podpiera zwłok ostrzem (`death_blade.dir`), we śnie leży przed przykucniętym zamiast wbijać się w podłogę (`sleep_dir`).
@@ -3146,6 +3164,7 @@ func _two_bone(a: int, m: int, e: int, la: float, lb: float, target: Vector3, po
 ## (modele statyczne dostają pozę z numeru klatki, żeby animacja szła w tempie gry — np. trafienie Pijawki na klatce 2).
 func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 1, loop := true, air_vy := 0.0, sp := 0, alert := false, horizontal_speed := NAN, step_px := NAN) -> void:
 	_ground_cache.clear()
+	_ceil_cache.clear()
 	_t += delta
 	_pose_dt = delta
 	_lj_t += delta
@@ -7510,6 +7529,10 @@ func _sleep_pose(p: Dictionary, style: String, ph: float) -> void:
 			if style == "crouch":
 				p["hR"] = Vector3(r_hip.x + 0.85 * l1, floor_y + 0.72 * l2, 0.16 * l1)
 				p["hL"] = Vector3(r_hip.x + 0.80 * l1, floor_y + 0.67 * l2, -0.16 * l1)
+				if _spec.has("death_blade"):
+					# Rzeźnik z tasakiem w prawej dłoni (A6): odsuń lewą dłoń od rękojeści, by pazury w nią nie wchodziły
+					p["hR"] = Vector3(r_hip.x + 0.88 * l1, floor_y + 0.72 * l2, 0.24 * l1)
+					p["hL"] = Vector3(r_hip.x + 0.66 * l1, floor_y + 0.67 * l2, -0.34 * l1)
 				back = 0.6
 			else:
 				# nadgarstek nad pięścią: pięść (dłoń zwisa z nadgarstka) opiera się o ziemię
@@ -8764,10 +8787,17 @@ func _pose_biped(anim: String, delta: float) -> void:
 	_place_throw_rock()
 	if _spec.has("death_blade"):
 		_aim_blade()
+	var db_spec: Dictionary = _spec.get("death_blade", {})
+	var w_sleep := float(_w["sleep"]) / maxf(sum, 0.0001)
+	var w_stun := float(_w["stun"]) / maxf(sum, 0.0001)
+	if not _dead and db_spec.has("stun_dir") and w_stun > 0.001:
+		_aim_blade_dir(w_stun, db_spec["stun_dir"])
 	if not _dead and _spec.has("death_blade"):
-		_face_blade(1.0 - (float(_w["sleep"]) + float(_w["stun"])) / maxf(sum, 0.0001))
-	if not _dead and _spec.has("death_blade") and (_spec["death_blade"] as Dictionary).has("sleep_dir"):
-		_lay_blade((float(_w["sleep"]) + float(_w["stun"])) / maxf(sum, 0.0001), _spec["death_blade"]["sleep_dir"])      # sen i ogłuszenie: płasko przed sobą
+		var lay_w := w_sleep if db_spec.has("stun_dir") else (w_sleep + w_stun)
+		_face_blade(1.0 - lay_w)
+	if not _dead and db_spec.has("sleep_dir"):
+		var lay_w := w_sleep if db_spec.has("stun_dir") else (w_sleep + w_stun)
+		_lay_blade(lay_w, db_spec["sleep_dir"])      # sen (i ogłuszenie bez `stun_dir`): płasko przed sobą
 	if not _dead and _spec.has("death_blade"):
 		_clamp_blade()
 	if _dead:
@@ -8891,6 +8921,19 @@ func _chains_above_floor() -> void:
 ## sam się mieści (gest sięga ~56 px), Rzeźnik — tasakiem (58 px). Dłoń nad barkiem — palce w górze (`CEIL_HAND_UP`), niżej — w przód. Strop
 ## niżej niż bark to kładka albo półka przed nim (2 kafle nad podłogą: spód 29 px, wierzch 32 px, bark ~33 px) — ręka idzie nad nią, nie
 ## ściągamy jej w deski; schylony pod kratą (`_squeeze_pose`) ma bark niżej, więc krata go dotyczy. Stalker (SPEC `phase`) — bez ograniczeń.
+## Keszowana sonda `ceiling` na jedną klatkę `pose()` (półkolumny 8 px: zachowuje progi `test_headroom.gd` co 8 px,
+## a redukuje ~390 sond na wroga w `_arm_under_ceiling` do ~4). Zawsze pyta z limitem ≥ CEIL_PROBE, żeby mniejszy limit z `_path_room` nie przyciął wyniku.
+func _ceil_at(dx: float, lim: float) -> float:
+	if not ceiling.is_valid():
+		return lim
+	var k := int(floor((global_position.x / PX + dx) / 8.0))
+	if _ceil_cache.has(k):
+		return minf(float(_ceil_cache[k]), lim)
+	var ask := maxf(lim, CEIL_PROBE)
+	var r := float(ceiling.call(dx, ask))
+	_ceil_cache[k] = r
+	return minf(r, lim)
+
 func _cap_hand(t: Vector3, side: String) -> Vector3:
 	if not ceiling.is_valid() or _dead or _spec.get("phase", false):
 		return t
@@ -8899,7 +8942,7 @@ func _cap_hand(t: Vector3, side: String) -> Vector3:
 	var shoulder := _gp(_b[side + "Arm"]).origin.y
 	var room := CEIL_PROBE
 	for off in [-CEIL_HAND_R * px_m, 0.0, CEIL_HAND_R * px_m]:
-		var r := float(ceiling.call(dx + off, CEIL_PROBE))
+		var r := _ceil_at(dx + off, CEIL_PROBE)
 		if r >= shoulder * px_m:
 			room = minf(room, r)
 	if room >= CEIL_PROBE:
@@ -9085,6 +9128,20 @@ func _arm_under_ceiling(side: String, target: Vector3) -> Vector3:
 	var sh := g * _gp(_b[side + "Arm"]).origin
 	var sx := (sh.x - global_position.x) / PX
 	var shh := (sh.y - global_position.y) / PX
+	# Wczesne wyjście pod otwartym niebem (raport Rzeznik-AAA P1): jeśli w całym poziomym zasięgu ramienia nie ma stropu < CEIL_PROBE,
+	# pomijamy kosztowną pętlę po ~150–180 próbkach `_hand_hull` (redukuje 389 wywołań/klatkę do ~4).
+	var reach_px := (float(_arm_len[side][0]) + float(_arm_len[side][1]) + float(_clip_reach.get(side, 0.4))) * _scale / PX + 4.0
+	var any_ceil := false
+	var cx := sx - reach_px
+	while true:
+		if _ceil_at(cx, CEIL_PROBE) < CEIL_PROBE:
+			any_ceil = true
+			break
+		if cx >= sx + reach_px:
+			break
+		cx = minf(cx + 8.0, sx + reach_px)
+	if not any_ceil:
+		return target
 	var s_col := floorf((x0 + sx) / 16.0)
 	var poses := {}
 	var over := 0.0                                  ## px: o ile niżej (strop od dołu)
@@ -9101,7 +9158,7 @@ func _arm_under_ceiling(side: String, target: Vector3) -> Vector3:
 			var q := g * point
 			var dx := (q.x - global_position.x) / PX
 			var h := (q.y - global_position.y) / PX
-			var room := float(ceiling.call(dx, CEIL_PROBE))
+			var room := _ceil_at(dx, CEIL_PROBE)
 			if room >= CEIL_PROBE:
 				continue
 			var col := floorf((x0 + dx) / 16.0)
@@ -9215,16 +9272,18 @@ func _blade_over(g: Transform3D, hb: Transform3D, pts: Array) -> float:
 	var hand_dx := (hw.x - global_position.x) / PX
 	var x0 := global_position.x / PX
 	var hand_col := floorf((x0 + hand_dx) / 16.0)
-	var hand_room := float(ceiling.call(hand_dx, CEIL_PROBE)) if ceiling.is_valid() else CEIL_PROBE
+	var hand_room := _ceil_at(hand_dx, CEIL_PROBE) if ceiling.is_valid() else CEIL_PROBE
 	var over := 0.0
 	for pt in pts:
 		var q := g * (hb * (pt as Vector3))
 		var dx := (q.x - global_position.x) / PX
 		var h := (q.y - global_position.y) / PX
+		if not _airborne and h < 0.5:
+			over = maxf(over, 0.5 - h)                # raport Rzeznik-AAA A1: na ziemi ostrze nigdy nie schodzi pod podłogę (np. zapowiedź szarży)
 		if wall.is_valid() and absf(dx) > 0.5:
 			over = maxf(over, absf(dx) - float(wall.call(signf(dx), h - 0.5, h + 0.5, absf(dx) + 1.0)))
 		if ceiling.is_valid():
-			var room := float(ceiling.call(dx, CEIL_PROBE))
+			var room := _ceil_at(dx, CEIL_PROBE)
 			var col := floorf((x0 + dx) / 16.0)
 			if room < CEIL_PROBE and room >= hand_h:
 				over = maxf(over, h - room)
@@ -9238,10 +9297,10 @@ func _blade_over(g: Transform3D, hb: Transform3D, pts: Array) -> float:
 				over = maxf(over, hx - hand_room)
 	return over
 
-## Tasak Rzeźnika (SPEC `death_blade`) przy ścianie i pod stropem (CLEARANCE_PLAN.md E2): ostrze w świecie → dłoń obraca je wokół osi do
-## kamery (w górę albo w dół, co 15°, najwyżej 90°), aż wyjdzie (BLADE_SLACK); bez wyjścia — obrót, przy którym wchodzi najpłycej.
+## Tasak Rzeźnika (SPEC `death_blade`) przy ścianie, pod stropem (CLEARANCE_PLAN.md E2) i nad podłogą (raport Rzeznik-AAA A1):
+## ostrze w świecie lub pod podłogą (gdy `not _airborne`) → dłoń obraca je wokół osi do kamery (co 15°, najwyżej 120°), aż wyjdzie (BLADE_SLACK).
 func _clamp_blade() -> void:
-	if _blade.size() < 4 or _spec.get("phase", false) or not is_inside_tree() or (not wall.is_valid() and not ceiling.is_valid()):
+	if _blade.size() < 4 or _spec.get("phase", false) or not is_inside_tree() or (_airborne and not wall.is_valid() and not ceiling.is_valid()):
 		return
 	var g := _sk.global_transform
 	var hand: int = _blade[0]
@@ -9252,7 +9311,7 @@ func _clamp_blade() -> void:
 		return
 	var axis := (g.basis.inverse() * Vector3.BACK).normalized()
 	var best := 0.0
-	for k in range(1, 7):
+	for k in range(1, 9):
 		for sgn in [1.0, -1.0]:
 			var a: float = sgn * deg_to_rad(15.0 * k)
 			var o := _blade_over(g, Transform3D(Basis(axis, a) * hp.basis, hp.origin), pts)
@@ -9296,7 +9355,7 @@ func _path_room(lim: float, ahead: bool, front := 0.0) -> float:
 	var room := lim
 	var x := a
 	while true:
-		room = minf(room, float(ceiling.call(x, lim)))
+		room = minf(room, _ceil_at(x, lim))
 		if x >= b:
 			break
 		x = minf(x + 8.0, b)
@@ -9398,14 +9457,18 @@ func _squeeze_pose(p: Dictionary) -> void:
 		drop = clampf(low - arm * (top0 - cmin), drop, drop_max)
 		c = maxf(top0 - (low - drop) / arm, cmin)
 	var d_lean := maxf(rad_to_deg(acos(clampf(c, -1.0, 1.0))) - float(p["lean"]), 0.0)
-	if _spec.has("duck"):
-		# dłonie idą za barkami: zostawione na wysokości pasa zginały łokcie za plecy
+	if _spec.has("duck") or bool(_spec.get("squeeze_arms", false)):
+		# dłonie idą za barkami: zostawione na wysokości pasa zginały łokcie za plecy (Stalker `duck`, Rzeźnik `squeeze_arms`);
+		# u Rzeźnika z głębokim przysiadem pod 28 px dolny limit chroni dłoń (zwłaszcza prawą z tasakiem) przed zejściem pod grunt
 		var l0 := deg_to_rad(float(p["lean"]))
 		var l1 := l0 + deg_to_rad(d_lean)
 		var sh := _sk.get_bone_global_rest(_b["RightArm"]).origin.y - hips_h
 		var by := Vector3(sh * (sin(l1) - sin(l0)), -sh * (cos(l0) - cos(l1)) - drop, 0.0)
-		p["hR"] = (p["hR"] as Vector3) + by
-		p["hL"] = (p["hL"] as Vector3) + by
+		var min_y := 0.34 if bool(_spec.get("squeeze_arms", false)) else -INF
+		for hk in ["hR", "hL"]:
+			var hp: Vector3 = (p[hk] as Vector3) + by
+			hp.y = maxf(hp.y, min_y)
+			p[hk] = hp
 	p["drop"] = float(p["drop"]) + drop
 	p["lean"] = float(p["lean"]) + d_lean
 	if not _last_p.is_empty():
