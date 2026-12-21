@@ -1,7 +1,7 @@
 extends RefCounted
 ## Posadzka budynków 3D (hale 1.2 i 1.3, pompownia z piętrem, B1, obie kondygnacje kryjówki) z modeli: płyty betonowe ze spoinami, pęknięciami
 ## i ubytkami (`tools/rockskin/floor_gen.py`; wyjątek R0 w `GDD.md` §23.3, punkt 5). Cztery moduły po 6 m idą po kolei wzdłuż x, więc wzór
-## wraca co 24 m. Do 1.7.921 posadzką był wierzch kafla, a na piętrach — płyta stropu z pasami po deskach szalunku.
+## wraca co 24 m. Do 1.7.934 posadzką był wierzch kafla, a na piętrach — płyta stropu z pasami po deskach szalunku.
 ##
 ## Tylko widok: rzeźba wyłącznie się cofa (do 3,5 cm pod linię kafla, na której stoją postacie), a beton kafla pod nią jest przycięty o CUT
 ## (`Level3D.floor_cuts`). Przy ścianie szczytowej, otworze w stropie i niecce z cieczą rzeźba gaśnie do linii kafla (`Rockring3D.End.BUTT`).

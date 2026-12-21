@@ -39,7 +39,7 @@ MAP = {
 PH = {
     "roof": "rusty_corrugated_iron",    # blacha falista na dachach szop (level3d: samotna warstwa betonu „C” z niebem nad i pustką pod)
     "concrete": "dirty_concrete",       # beton hal i podłóg (kafel 3 m); wpis z PH wygrywa z MAP, `--ambientcg` wraca do skanu Concrete034
-    # ziemia kafli `#` i dno lasu (2026-12-20): do 1.7.919 proceduralna, z „igłami” grubymi na 0,7–2,4 cm — z bliska wyglądała jak plecionka.
+    # ziemia kafli `#` i dno lasu (2026-12-20): do 1.7.932 proceduralna, z „igłami” grubymi na 0,7–2,4 cm — z bliska wyglądała jak plecionka.
     # Kafel skanu ma 3,15 m, w grze 3,33 m (skala 0,30). Wpis z PH wygrywa z MAP.
     "terrain": "forest_ground_04",
     # budynki 3D (`building3d.gd`, 2026-11-09, porównanie 11 kandydatów na posterunku 1.3): kafle w metrach w KINDS generatora
@@ -189,7 +189,7 @@ def patch(maps, name):
 
 def brickwork(col, nrm, rough, ao, disp, seed=87):
     """Mur BRICK_ROWS rzędów z cegieł skanu Bricks097 (2,38 × 1,19 m: 16 rzędów w wiązaniu krzyżykowym, główki i wozówki na zmianę).
-    Do 1.7.919 skan leżał w teksturze dwa razy jeden nad drugim, więc ten sam fragment wracał co 1,2 m w pionie i 2,4 m w poziomie. Teraz każdy rząd
+    Do 1.7.932 skan leżał w teksturze dwa razy jeden nad drugim, więc ten sam fragment wracał co 1,2 m w pionie i 2,4 m w poziomie. Teraz każdy rząd
     składa się z czterech odcinków po 4 wozówki (8 główek) z losowych rzędów skanu, czasem odbitych; cięcia idą środkiem spoin, a każda cegła
     dostaje własną jasność. Kafel ma dwie szerokości skanu: 4,76 × 4,76 m (`Level3D.BRICK_PER_M` = 0,21)."""
     r = np.random.default_rng(seed)

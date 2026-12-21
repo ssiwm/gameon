@@ -2007,6 +2007,24 @@ func _burrow_hit_check(e: Node3D, sk: Skeleton3D) -> void:
 	check("lupacz hit: curled ball no reaction", (e.get("_hr_x") as Vector4) == Vector4.ZERO and (e.get("_hr_v") as Vector4) == Vector4.ZERO)
 	e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 
+## Trzosek (raport Trzosek-AAA A6, od 1.7.915 sprężyna zamiast klipów `hit_l` / `hit_r`): kula szarpie tułów i łeb, a łapy stoją.
+func _quad_hit_check(e: Node3D, sk: Skeleton3D) -> void:
+	for f in 60: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var paws: Array = (e.get("_q_limbs") as Dictionary).values().map(func(c: Array) -> int: return int(c[4]))
+	var head := sk.find_bone("tripo__Head_2")
+	var at := func(b: int) -> Vector3: return sk.global_transform * sk.get_bone_global_pose(b).origin
+	var stood: Array = paws.map(at)
+	var nose: Vector3 = at.call(head)
+	var slid := 0.0
+	var jerk := 0.0
+	e.call("hit", 1.0)
+	for f in 90:
+		e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		jerk = maxf(jerk, nose.distance_to(at.call(head)))
+		for i in paws.size(): slid = maxf(slid, (stood[i] as Vector3).distance_to(at.call(paws[i])))
+	check("trzosek hit: head whips %.3f m (> 0.05)" % jerk, jerk > 0.05)
+	check("trzosek hit: paws stay planted, %.3f m (< 0.05)" % slid, slid < 0.05)
+
 ## Reakcja na trafienie (ANIM_QUALITY_PLAN.md A6): licznik z kontraktu widoku, sprężyna dwunożnych; Stalker od ST1 też (słaba, `hit_amp` 0,45,
 ## reszta jego reakcji: `stalker_react`).
 func hit_react() -> void:
@@ -2024,6 +2042,8 @@ func hit_react() -> void:
 			var sk: Skeleton3D = e.get("_sk")
 			if kind == "lupacz":
 				_burrow_hit_check(e, sk)
+			elif Enemy.SPEC[kind].get("quad", false):
+				_quad_hit_check(e, sk)
 			else:
 				var bones: Dictionary = e.get("_b")
 				var worst := 0.0
