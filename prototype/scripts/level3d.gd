@@ -353,12 +353,15 @@ void fragment() {
 	ROUGHNESS = mix(0.26, 0.03, pud);
 	SPECULAR = mix(0.45, 0.9, pud);
 	vec3 up = vec3(0.0, 1.0, 0.0);
-	float far = smoothstep(0.02, 0.08, fwidth(p.x) + fwidth(p.y));     // krąg węższy niż kilka pikseli: zostaje gładka tafla
+	float far = smoothstep(0.1, 0.25, fwidth(p.x) + fwidth(p.y));      // m na piksel (przy planie gry ok. 0,06 w 1080p); dalej krąg to piksel — gładka tafla
 	if (pud > 0.05 && far < 1.0) {
-		// kałuża to lustro: nachylenie słabsze niż na wodzie niecki (0,5), inaczej odbicie schodzi pod horyzont i krąg jest czarną kropką
-		vec2 rp = rain_ripple(p, v_w + vec3(0.0, tol, 0.0)) * (1.0 - far);       // dach sprawdzony wyżej (`w`)
-		up = normalize(vec3(rp.x * 0.14, 1.0, rp.y * 0.14));
-		ROUGHNESS += 0.12 * pud * min(length(rp), 1.0);
+		// kręgi 2× większe niż na wodzie niecki: kamera patrzy na kałużę płasko i mniejsze były cieńsze niż piksel. Kałuża to lustro, więc
+		// nachylenie jest słabsze (0,2 zamiast 0,5) — inaczej odbicie schodzi pod horyzont i krąg jest czarną kropką; grzbiet lekko jaśniejszy
+		vec2 rp = rain_ripple(p * 0.5, v_w + vec3(0.0, tol, 0.0)) * (1.0 - far);       // dach sprawdzony wyżej (`w`)
+		float crest = smoothstep(0.08, 0.5, length(rp)) * pud;
+		up = normalize(vec3(rp.x * 0.2, 1.0, rp.y * 0.2));
+		ALBEDO += vec3(0.075, 0.08, 0.09) * crest;
+		ROUGHNESS += 0.15 * crest;
 	}
 	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(up, 0.0)).xyz, pud));
 	ALPHA = w * mix(0.4, 0.88, pud);

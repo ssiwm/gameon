@@ -9775,7 +9775,7 @@ void fragment() {
 	if (wp.y < lim) {
 		discard;
 	}
-	float across = 1.0 - abs(UV.x * 2.0 - 1.0);
+	float across = max(1.0 - abs(UV.x * 2.0 - 1.0), 0.0);      // przy MSAA UV brzegu wychodzi poza 0–1: ujemna jasność rysowała czarne piksele
 	float along = smoothstep(0.0, 0.3, UV.y) * smoothstep(1.0, 0.55, UV.y);
 	float k = gain * COLOR.a * mix(1.0, across, soft) * along * exp(-far_fade * max(-wp.z, 0.0));
 	ALBEDO = vec3(0.62, 0.68, 0.78) * k;
