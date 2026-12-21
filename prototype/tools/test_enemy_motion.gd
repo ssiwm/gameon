@@ -1878,7 +1878,7 @@ func _st_step(e: Node3D, info: Dictionary, n: int, anim := "idle", flip := false
 		e.pose(1.0 / 60.0, anim, flip, Color.WHITE)
 
 func landing(e: Node3D, kind: String) -> void:
-	if Enemy.SPEC[kind].has("deform"): return
+	if Enemy.SPEC[kind].has("deform") or Enemy.SPEC[kind].has("rig"): return
 	for vy in [-250.0, 0.0, 250.0]:
 		e.motion_context({"grounded": false})
 		e.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, vy)
@@ -2220,7 +2220,7 @@ func bone_step(a: PackedVector3Array, b: PackedVector3Array) -> float:
 ## Teraz pierwsza klatka upadku przesuwa kości najwyżej o kilka cm, a całe przejście nie szybciej niż marsz.
 func death_entry() -> void:
 	for kind in Enemy.SPEC:
-		if kind in ["corpse", "stalker"] or Enemy.SPEC[kind].has("deform"): continue
+		if kind in ["corpse", "stalker"] or Enemy.SPEC[kind].has("deform") or Enemy.SPEC[kind].has("rig"): continue
 		for anim in ["walk", "idle"]:
 			var e: Node3D = Enemy.new()
 			root.add_child(e)
@@ -2414,7 +2414,7 @@ func corpse_fall() -> void:
 		var drop: float = c[2]
 		e.die(1.0, drop, float(c[3]))
 		var label := "%s corpse fall %.0f m" % [kind, drop]
-		var expected := 0.0 if Enemy.SPEC[kind].has("deform") else drop
+		var expected := 0.0 if (Enemy.SPEC[kind].has("deform") or Enemy.SPEC[kind].has("rig")) else drop
 		var last := 0.0
 		var monotonic := true
 		var early_sink := false
@@ -2432,7 +2432,7 @@ func corpse_fall() -> void:
 			if landed < 0.0 and d >= expected - 0.0001: landed = t
 			var settle := float(e.call("_settle_t"))
 			if t < settle + Enemy.CORPSE_HOLD and float(e.get("_sink_y")) < -0.0001: early_sink = true
-			if not Enemy.SPEC[kind].has("deform") and t >= settle and t < settle + Enemy.CORPSE_HOLD and frames % 6 == 0:
+			if not (Enemy.SPEC[kind].has("deform") or Enemy.SPEC[kind].has("rig")) and t >= settle and t < settle + Enemy.CORPSE_HOLD and frames % 6 == 0:
 				lying = minf(lying, lowest_skin(e))
 		check("%s: drops %.2f m (expected %.2f)" % [label, last, expected], absf(last - expected) < 0.001 and monotonic)
 		if expected > 0.0:
@@ -3743,7 +3743,7 @@ func _process(_dt: float) -> bool:
 					check("%s crawl cycle from limb reach (%.1f px)" % [kind, crawl_px], absf(float(e.call("gait_cycle_px")) - crawl_px) < 0.001)
 		var sk: Skeleton3D = e.get("_sk")
 		var bones: Dictionary = e.get("_b")
-		if not Enemy.SPEC[kind].has("deform"):
+		if not (Enemy.SPEC[kind].has("deform") or Enemy.SPEC[kind].has("rig")):
 			e.pose(0.04 * float(Enemy.SPEC[kind].get("turn_time", Enemy.TURN_TIME)) / Enemy.TURN_TIME, "idle", true, Color.WHITE)      # ¼ obrotu (Kapłan wolniej, E4)
 			check(kind + " continuous turn", e.rotation.y < -0.1 and e.rotation.y > -PI + 0.1)
 			for f in 30: e.pose(1.0 / 60.0, "idle", true, Color.WHITE)

@@ -116,9 +116,10 @@ const LASH_BACK := 16.0           ## px: macka po obrocie bije tylko przed siebi
 const WAIT_ROAR := 12.0           ## hala Żyły: co tyle s ryk z dna, gdy gniazda padły, a nikt nie wszedł (`VEIN_PLAN.md` §6.3)
 
 ## Sprite vein (tools/char_boss.py, klatka 128x80): wiersz 74 arkusza = y 0 w swiecie, paszcza w (64, 60).
-const SPRITE_DROP := 6.0              ## o tyle w dol przesuwamy klatke (korzenie leza tuz pod y 0)
+## Nowy model Żyły (`rig_vein.py`, Etap 2): płyta błotna usunięta, macki oparte dokładnie na `Y = 0` → bez `SPRITE_DROP`.
+const SPRITE_DROP := 0.0
 const MAW_POS := Vector2(0, -14)      ## historyczna pozycja paszczy w klasycznym arkuszu 2D
-## Pozycja paszczy spójna z modelem 3D (przy SPRITE_DROP = 6 px) i arkuszem HD — niezależna od trybu headless/okno (B1).
+## Pozycja paszczy spójna z modelem 3D (`fit = 58 px`, środek paszczy na ~54% wysokości = −31 px) — niezależna od trybu headless/okno (B1).
 const MAW_POS_HD := Vector2(0, -30)
 const MAW_POS_3D := MAW_POS_HD
 ## Zyly na korpusie (jak VEINS w char_boss.py, po odjeciu (64, 74)): nakladka rysuje w nich zar.
