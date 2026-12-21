@@ -1,4 +1,5 @@
-"""Materiał skóry wroga policzony z siatki, wag i tekstur źródłowych (STALKER_PLAN.md ST5.1–ST5.2): mokra skóra, włosy i łachmany Stalkera.
+"""Materiał skóry wroga policzony z siatki, wag i tekstur źródłowych: mokra skóra, włosy i łachmany Stalkera (STALKER_PLAN.md ST5.1–ST5.2)
+oraz mokre mięśnie Trzoska (raport Trzosek-AAA V4, `paint_muscle` na końcu pliku; reszta opisu dotyczy Stalkera).
 
 Nie uruchamia się sam: woła go `bake_enemy_ao.py` zaraz po wypieku AO, dla rodzajów z `RECIPES`. Wynik trafia do tych samych obrazów GLB:
 - ORM.G — chropowatość: skóra 0,24 + 0,3 × (1 − AO) z drobnym szumem (gładko na wypukłościach, szorstko we wnękach), włosy, tkanina;
@@ -43,6 +44,25 @@ RECIPES = {
         "lum_brow": 0.030,
         "soak": 0.62,                        # mokra skóra jest ciemniejsza od suchej (twarz o połowę mniej, żeby było ją widać)
         "streak": 0.45,                      # o tyle słabsza warstwa wody między strużkami
+    },
+}
+
+## Trzosek (raport Trzosek-AAA V4): ciało bez skóry. Model z Tripo miał jedną chropowatość (ok. 0,68) i prawie płaską mapę normalnych, więc w latarce
+## mięśnie wyglądały jak wypalona glina. `source` — tekstury 4096 px tego samego układu UV; kolor zostaje bez zmian.
+MUSCLE = {
+    "trzosek": {
+        "source": "enemies/tripo/trzosek_01.glb",
+        "muscle": (0.27, 0.16),              # chropowatość mięśnia: 0,27 + 0,16 × (1 − AO)
+        "noise": 0.08,                       # rozrzut szumu (±połowa)
+        "dry": 0.60,                         # kolce, kły, pazury i ścięgna
+        "dry_gr": (0.42, 0.58),              # …poznane po barwie: zieleń do czerwieni (liniowo)…
+        "dry_y": (0.10, 0.22),               # …i jasności
+        "slick": (0.52, 0.60),               # w źródle gładsze są tylko wnętrze pyska, nos i oczy
+        "rough_slick": 0.26,
+        "eye": 0.12,
+        "fibre": (1.2, 7.0),                 # pasmo włókien w px tekstury 4096 (sigma od–do), z jasności koloru
+        "relief": 1.0,                       # nachylenie na jednostkę wyrównanego pasma
+        "even": (0.06, 0.14),                # wyrównanie kontrastu: miejsca poniżej 0,06 zostają gładkie
     },
 }
 
@@ -213,3 +233,48 @@ def paint(kind, doc, bin_data, ao, rough_src, albedo_src):
     glow = step(0.45, 0.6, (c.max(2) - c.min(2)) / np.maximum(c.max(2), 1e-4)) * step(0.02, 0.05, c.max(2))      # oczodoły: maska oczu w shaderze czyta ich barwę
     c = c * (1.0 - (1.0 - r["soak"]) * skin * (1.0 - 0.5 * bone) * (1.0 - glow))[:, :, None]
     return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), to_srgb(c), m, covered
+
+
+# ---------------------------------------------------------------- mięśnie (Trzosek)
+
+def shrink(v, size):
+    """Średnia kwadratów tekseli: obraz N × N → size × size."""
+    k = v.shape[0] // size
+    return v.reshape(size, k, size, k, *v.shape[2:]).mean((1, 3))
+
+
+def paint_muscle(kind, doc, bin_data, ao, normal_src, rough_src, albedo_src):
+    """(chropowatość, mapa normalnych 0..1, maski, pokrycie) w rozmiarze `ao`. Włókna to pasmo jasności koloru źródła zamienione na nachylenie
+    i dodane do normalnych z modelu; na kościach i w pysku słabsze. OpenGL: zieleń w górę obrazu."""
+    r = MUSCLE[kind]
+    size = ao.shape[0]
+    pos, uv, tris, _names, _weights = mesh(doc, bin_data)
+    p, covered = raster(uv, tris, pos.astype(np.float32), size)
+    lin4 = to_linear(albedo_src)
+    lin = shrink(lin4, size)
+    lum = gaussian_filter(lin @ LUM, 1.5)
+    gr = gaussian_filter(lin[:, :, 1], 1.5) / np.maximum(gaussian_filter(lin[:, :, 0], 1.5), 1e-3)
+    slick = 1.0 - step(*r["slick"], gaussian_filter(shrink(rough_src, size), 2.0))
+    dry = step(*r["dry_gr"], gr) * step(*r["dry_y"], lum) * (1.0 - 0.2 * slick)                    # zęby w pysku też
+    eye = (lin[:, :, 1] > 0.5 * lin[:, :, 0]) & (lin[:, :, 2] < 0.15 * lin[:, :, 0]) & (lin[:, :, 0] > 0.4)
+
+    h = np.log(lin4 @ LUM + 0.01)
+    band = gaussian_filter(h, r["fibre"][0]) - gaussian_filter(h, r["fibre"][1])
+    amp = np.sqrt(gaussian_filter(band * band, 24.0))
+    lo, hi = r["even"]
+    band = band / np.maximum(amp, lo) * np.minimum(amp, hi) / hi
+    gy, gx = np.gradient(band)
+    n = normal_src * 2.0 - 1.0
+    z = np.maximum(n[:, :, 2], 0.2)
+    keep = r["relief"] * (1.0 - 0.75 * dry) * (1.0 - 0.5 * slick)
+    out = np.stack([shrink(n[:, :, 0] / z, size) - shrink(gx, size) * keep, shrink(n[:, :, 1] / z, size) + shrink(gy, size) * keep,
+                    np.ones((size, size), np.float32)], 2)
+    out /= np.linalg.norm(out, axis=2, keepdims=True)
+
+    grain = np.zeros_like(ao)
+    grain[covered] = 0.6 * noise3(p[covered], 60.0, 1) + 0.4 * noise3(p[covered], 190.0, 2) - 0.5
+    g = r["muscle"][0] + r["muscle"][1] * (1.0 - ao) + r["noise"] * grain - 0.05 * np.clip(shrink(band, size), -1.0, 1.0)
+    g = g * (1.0 - slick) + r["rough_slick"] * slick
+    g = g * (1.0 - dry) + (r["dry"] + r["noise"] * grain) * dry
+    g = np.where(eye, r["eye"], g)
+    return np.clip(g, 0.1, 1.0), out * 0.5 + 0.5, {"muscle": (1.0 - dry) * (1.0 - slick), "dry": dry, "slick": slick * (1.0 - dry)}, covered
