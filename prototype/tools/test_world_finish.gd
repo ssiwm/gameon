@@ -29,6 +29,9 @@ extends SceneTree
 ## (11) drzwi kryjówki (`hubdoor3d.gd`, 1.7.925): wyjście, strzelnica i D-7 w obrysie z 1.7.924, tył ościeżnicy w licu ściany, nic przed
 ##     FRONT_MAX, bez kolizji, warstwa świata, blacha i drewno z tekstur gry, bez rdzy (minia), nity bez cienia, zawiasy, przody ścianek na
 ##     zewnątrz, bez współpłaszczyznowych lic, siatki z pamięci przy drugiej budowie.
+## (12) plandeki kryjówki (`tarp3d.gd`, 1.7.925): siatka zamknięta poza dołem i tyłem, ścianki na zewnątrz, nic w meblach i wierzch ≥ 2 cm nad
+##     nimi, przód za −0,05 m, fałdy, dół nierówny i pod posadzką, wiązania podciągnięte, kolor z wierzchołków w trzech odcieniach, ta sama
+##     siatka przy powtórnej budowie, budżet trójkątów, brezent bez cienia, bryła cienia pod nim, płat pod plandeką w obrysie.
 ## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -41,6 +44,7 @@ const Building3D := preload("res://scripts/building3d.gd")
 const Plaster3D := preload("res://scripts/plaster3d.gd")
 const LogStep3D := preload("res://scripts/logstep3d.gd")
 const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
+const Tarp3D := preload("res://scripts/tarp3d.gd")
 const CAMPAIGN := ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]
 ## Sprawdzone ręcznie na mapach: [mapa, kolumna, wiersz, kierunek przejścia]. Kampania w 1.1–1.3 idzie górą w głąb mapy i wraca dołem.
 const WAYS := [["z1_m1", 100, 20, 1.0], ["z1_m1", 100, 32, -1.0], ["z1_m2", 120, 22, 1.0], ["z1_m2", 120, 47, -1.0],
@@ -71,6 +75,7 @@ func _process(_dt: float) -> bool:
 	_check_log_steps()
 	_check_supports()
 	_check_hub_doors()
+	_check_tarps()
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
@@ -1169,3 +1174,169 @@ func _coplanar(boxes: Dictionary) -> Array[String]:
 					if ov > 1e-6:
 						out.append("%s %s / %s %s oś %d" % [all[i][0], a, all[j][0], b, ax])
 	return out
+
+## (12) Plandeki kryjówki (`tarp3d.gd`, 1.7.925) na trzech uśpionych stanowiskach, z obrysem mebli jak w grze (`view3d.gd` `_tarp_spans`).
+func _check_tarps() -> void:
+	var V3: GDScript = load("res://scripts/view3d.gd")
+	var v: Node = V3.new()
+	var foot := {"service_bench": Vector2(200, 144), "lab_bench": Vector2(200, 224), "lathe_bench": Vector2(280, 224)}   # znaczniki j, c, d w z1_hub
+	var total := 0
+	var tints := {}
+	for st: String in foot.keys():
+		var n: Node2D = (load("res://scripts/%s.gd" % st) as GDScript).new()
+		root.add_child(n)
+		var props: Array = n.get("station_props")
+		var spans: Array = v.call("_tarp_spans", props)
+		var bx := Tarp3D.box(spans, props)
+		var seed := Tarp3D.seed_of(foot[st])
+		tints[posmod(seed, Tarp3D.TINTS.size())] = true
+		var t0 := Time.get_ticks_usec()
+		var mesh := Tarp3D.mesh(spans, bx, seed)
+		var ms := float(Time.get_ticks_usec() - t0) * 0.001
+		var a := mesh.surface_get_arrays(0)
+		var vv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		var ii: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var role := Tarp3D.roles(spans, bx, seed)
+		var tris := ii.size() / 3
+		total += tris
+		var x0 := float(bx[0])
+		var x1 := float(bx[1])
+		var z0 := float(bx[2])
+		var z1 := float(bx[3])
+		_check(role.size() == vv.size(), "%s: role %d dla %d wierzchołków" % [st, role.size(), vv.size()])
+		if role.size() != vv.size():
+			n.free()
+			continue
+		# (12a) siatka zamknięta poza dołem i tyłem, (12b) ścianki na zewnątrz i przody zgodnie z ruchem wskazówek zegara
+		var edges := {}
+		var flip := 0
+		for t in tris:
+			var g := (vv[ii[t * 3 + 1]] - vv[ii[t * 3]]).cross(vv[ii[t * 3 + 2]] - vv[ii[t * 3]])
+			if g.length_squared() > 1e-12 and g.dot(nn[ii[t * 3]] + nn[ii[t * 3 + 1]] + nn[ii[t * 3 + 2]]) > 0.0:
+				flip += 1
+			for e in 3:
+				var p := ii[t * 3 + e]
+				var q := ii[t * 3 + (e + 1) % 3]
+				var key := Vector2i(mini(p, q), maxi(p, q))
+				edges[key] = int(edges.get(key, 0)) + 1
+		var open_bad := 0
+		var over2 := 0
+		for key: Vector2i in edges:
+			var c: int = edges[key]
+			if c > 2:
+				over2 += 1
+			elif c == 1:
+				var pa := vv[key.x]
+				var pb := vv[key.y]
+				var lo := Tarp3D.HEM.y + Tarp3D.TIE_LIFT + 0.01
+				if not ((pa.y <= lo and pb.y <= lo) or (pa.z <= z0 + Tarp3D.R + 0.001 and pb.z <= z0 + Tarp3D.R + 0.001)):
+					open_bad += 1
+		_check(flip == 0 and open_bad == 0 and over2 == 0, "%s: odwróconych trójkątów %d, otwartych krawędzi poza dołem i tyłem %d, krawędzi z ponad dwoma trójkątami %d" % [st, flip, open_bad, over2])
+		var bad := {"przód": [0, 0], "wierzch": [0, 0], "bok": [0, 0]}
+		for k in vv.size():
+			var r := role[k] & 15
+			var key := "przód" if r == 1 else ("wierzch" if r == 0 else ("bok" if r == 2 else ""))
+			if key == "":
+				continue
+			bad[key][1] += 1
+			var ok := nn[k].z > 0.0 if r == 1 else (nn[k].y > 0.0 if r == 0 else nn[k].x * signf(vv[k].x - (x0 + x1) * 0.5) > 0.0)
+			if not ok:
+				bad[key][0] += 1
+		for key: String in bad:
+			_check(int(bad[key][0]) <= int(bad[key][1]) / 100, "%s: %s: %d z %d wierzchołków zwróconych do środka" % [st, key, bad[key][0], bad[key][1]])
+		# (12c) meble przykryte: nic w bryle mebla, wierzch nad nim ≥ 2 cm, zapas przed meblem i na końcach na fałdy
+		var inside := 0
+		var clear := INF
+		var zf := -INF
+		for s: Array in spans:
+			zf = maxf(zf, float(s[4]))
+			for k in vv.size():
+				var p := vv[k]
+				if p.x > float(s[0]) + 0.005 and p.x < float(s[1]) - 0.005 and p.z > float(s[3]) + 0.005 and p.z < float(s[4]) - 0.005 and p.y > 0.0 and p.y < float(s[2]) - 0.005:
+					inside += 1
+				if (role[k] & 15) == 0 and p.x >= float(s[0]) and p.x <= float(s[1]) and p.z >= float(s[3]) and p.z <= float(s[4]):
+					clear = minf(clear, p.y - float(s[2]))
+		_check(inside == 0 and clear >= 0.02, "%s: wierzchołków w meblach %d, wierzch najmniej %.3f m nad meblem" % [st, inside, clear])
+		_check(z1 - zf >= Tarp3D.FOLD + 0.02 and Tarp3D.EDGE >= Tarp3D.FOLD + 0.02, "%s: za mało miejsca na fałdy przed meblem (%.3f m)" % [st, z1 - zf])
+		# (12d) przód za płaszczyzną gry, (12e) fałdy
+		var ab := mesh.get_aabb()
+		_check(ab.end.z <= -0.05, "%s: przód plandeki w %.3f m (nie dalej niż −0,05)" % [st, ab.end.z])
+		var zs: Array[float] = []
+		for k in vv.size():
+			if (role[k] & 15) == 1 and vv[k].y < 0.8:
+				zs.append(vv[k].z)
+		var zm := 0.0
+		for z in zs:
+			zm += z / float(zs.size())
+		var zsd := 0.0
+		for z in zs:
+			zsd += (z - zm) * (z - zm) / float(zs.size())
+		_check(sqrt(zsd) >= 0.012, "%s: fałdy przodu płytkie (odchylenie %.3f m)" % [st, sqrt(zsd)])
+		# (12f) dół: nierówny, pod posadzką i podciągnięty przy wiązaniach
+		var hi := Tarp3D.hem_info(spans, bx, seed)
+		var up := 0
+		var under := 0
+		var lo_y := INF
+		var fr: Array = hi["front"]
+		for f: Array in fr:
+			if float(f[2]) > 0.01:
+				up += 1
+			if float(f[2]) < 0.0:
+				under += 1
+			lo_y = minf(lo_y, float(f[2]))
+		for k in vv.size():
+			if role[k] & 16:
+				_check(vv[k].y >= -Tarp3D.HEM.x - 0.006, "%s: dół w %.3f m pod posadzką (głębiej niż wycięcie)" % [st, vv[k].y])
+				if vv[k].y < -Tarp3D.HEM.x - 0.006:
+					break
+		_check(float(up) >= 0.15 * fr.size() and float(under) >= 0.3 * fr.size() and lo_y <= -0.035,
+				"%s: dół przodu: uniesionych %d, pod posadzką %d z %d, najniżej %.3f m" % [st, up, under, fr.size(), lo_y])
+		var ties: Array = hi["ties"]
+		for u: float in ties:
+			var hu := -INF
+			for f: Array in fr:
+				if absf(float(f[1]) - u) < 0.02:
+					hu = maxf(hu, float(f[2]))
+			if hu > -INF:
+				_check(hu >= 0.7 * Tarp3D.TIE_LIFT, "%s: wiązanie w u %.2f nie podciąga dołu (%.3f m)" % [st, u, hu])
+		# (12g) kolor z wierzchołków
+		var cc: PackedColorArray = a[Mesh.ARRAY_COLOR]
+		var lum: Array[float] = []
+		for c in cc:
+			lum.append(c.get_luminance())
+		lum.sort()
+		var ref := Color(0.2, 0.21, 0.16).get_luminance()
+		var med := lum[lum.size() / 2] if not lum.is_empty() else 0.0
+		_check(not lum.is_empty() and lum[lum.size() * 9 / 10] / lum[lum.size() / 10] >= 1.25 and absf(med / ref - 1.0) <= 0.15,
+				"%s: kolor brezentu: p90/p10 %.2f, mediana %.3f (dawny %.3f)" % [st, lum[lum.size() * 9 / 10] / maxf(lum[lum.size() / 10], 1e-6) if not lum.is_empty() else 0.0, med, ref])
+		# (12h) ta sama siatka przy powtórnej budowie, (12i) budżet
+		var again := Tarp3D.mesh(spans, bx, seed)
+		_check(again.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] == vv, "%s: druga budowa daje inną siatkę" % st)
+		var pm := Tarp3D.proxy(spans, bx)
+		var ptris := pm.surface_get_array_len(0) / 3 if pm.surface_get_array_index_len(0) <= 0 else pm.surface_get_array_index_len(0) / 3
+		_check(tris <= 35000 and ptris <= 600, "%s: trójkątów %d (≤ 35 tys.), bryła cienia %d (≤ 600)" % [st, tris, ptris])
+		# (12j) cienie i płat pod plandeką
+		var node := Tarp3D.node(spans, bx, seed)
+		var cl := node.get_node("Cloth") as MeshInstance3D
+		var sp := node.get_node("ShadowProxy") as MeshInstance3D
+		var un := node.get_node("Under") as MeshInstance3D
+		_check(cl.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and sp.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				and un.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and cl.layers == 1 and sp.layers == 1 and un.layers == 1, "%s: cienie i warstwy plandeki" % st)
+		var pab := sp.mesh.get_aabb()
+		var top := -INF
+		for k in vv.size():
+			if (role[k] & 15) == 0:
+				top = maxf(top, vv[k].y)
+		_check(pab.position.x >= x0 + 0.05 and pab.end.x <= x1 - 0.05 and pab.position.z >= z0 + 0.05 and pab.end.z <= z1 - 0.05 and pab.end.y <= top - 0.04,
+				"%s: bryła cienia %s wystaje spod brezentu" % [st, pab])
+		var uab := un.transform * un.mesh.get_aabb()
+		_check(uab.position.x >= x0 - 0.071 and uab.end.x <= x1 + 0.071 and uab.position.z >= z0 - 0.071 and uab.end.z <= z1 + 0.071 and uab.position.y > 0.0,
+				"%s: płat pod plandeką %s poza obrysem" % [st, uab])
+		_check(cl.mesh == mesh or cl.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] == vv, "%s: plandeka w węźle inna niż z `mesh`" % st)
+		print("%s: plandeka %d trójkątów, bryła cienia %d, wiązań %d, dół uniesiony %d z %d, budowa %.0f ms" % [st, tris, ptris, ties.size(), up, fr.size(), ms])
+		node.free()
+		n.free()
+	_check(tints.size() == 3, "plandeki: %d odcienie zamiast 3" % tints.size())
+	_check(total >= 30000 and total <= 100000, "plandeki: razem %d trójkątów (30–100 tys.)" % total)
+	v.free()
