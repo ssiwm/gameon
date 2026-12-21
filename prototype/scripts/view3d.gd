@@ -60,6 +60,8 @@ const Track3D := preload("res://scripts/track3d.gd")
 const Floor3D := preload("res://scripts/floor3d.gd")
 const Plaster3D := preload("res://scripts/plaster3d.gd")
 const LogStep3D := preload("res://scripts/logstep3d.gd")
+const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
+const Tarp3D := preload("res://scripts/tarp3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
@@ -550,6 +552,7 @@ func _notification(what: int) -> void:
 func _exit_tree() -> void:
 	_free_bars()
 	GunModel.drain()                                   # wczytywanie broni w tle odebrane przed zamknięciem (inaczej wyciek przy wyjściu)
+	Cave3D.finish()                                    # to samo dla siatek jaskini liczonych w tle
 	for nm in _item_pending.keys():
 		_item_scene(String(nm))                            # to samo dla modeli przedmiotów
 
@@ -1614,6 +1617,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		niches = []                                         # dev: mapa bez wnęk (porównanie A/B, `DEPTH_PLAN.md`)
 	var front := _front_defs()
 	var caves: Array = _level.get("caves") if _level != null and _level.get("caves") != null else []
+	Cave3D.start(caves)                                     # bryły jaskini (1.1: ok. 1 s) liczą się w tle; krok „caves” po pierwszym planie tylko je wstawia
 	var front_skip: Array = _level.get("front_skip") if _level != null and _level.get("front_skip") != null else []
 	var nat_steps: Array = _level.get("steps") if _level != null and _level.get("steps") != null else []
 	if "--nosteps" in OS.get_cmdline_user_args():
@@ -1625,7 +1629,6 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	var steps := [
 		["level", func() -> void: _level_step(pair["before"] if paired else root, rows, trench, niches, caves, front, nat_steps)],
 		["niches", func() -> void: Niches3D.build(root, rows, niches, Settings.quality_idx)],
-		["caves", func() -> void: Cave3D.build(root, caves)],
 		["frames", func() -> void:
 			var wt: Dictionary = _level.get("watchtower") if _level != null and _level.get("watchtower") != null else {}
 			if not Watchtower3D.disabled() and not wt.is_empty():
@@ -1659,6 +1662,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)
 			if paired:
 				pair["front_before"] = Front3D.world_state()],
+		["caves", func() -> void: Cave3D.build(root, caves)],
 	]
 	if Rockskin3D.on():                                     # skała z modeli; raz na mapę, ściany po zawale dokłada `_level_step` (`test_rockring.gd`)
 		steps.insert(steps.find_custom(func(s: Array) -> bool: return s[0] == "decals") + 1, ["rock", func() -> void:
@@ -1733,7 +1737,7 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	if not is_same(rows, rows_rock):
 		fall = Rockring3D.fall_segments(rows_rock, rows, front)
 		Rockring3D.cut(rows, fall, boxes)
-	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), boxes)
+	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), boxes, Rockring3D.plates(rows_rock, front))   # płyty muru w szybach pod przyciętym betonem
 	Level3D.build_level(root, rows, trench)
 	Rockring3D.build_fall(root, fall)
 	Building3D.build(root, rows)
@@ -3367,26 +3371,7 @@ func _build_launch_door(n: Node2D) -> Dictionary:
 	_geo.add_child(root)
 	var foot := Level3D.px_to_m(n.global_position)
 	root.position = Vector3(foot.x, foot.y, 0.0)
-	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color(0.17, 0.16, 0.15)
-	steel.metallic = 0.6
-	steel.roughness = 0.55
-	var leaf := StandardMaterial3D.new()
-	leaf.albedo_color = Color(0.21, 0.22, 0.18)
-	leaf.metallic = 0.4
-	leaf.roughness = 0.7
-	_ld_box(root, Vector3(2.1, 2.95, 0.25), Vector3(0.0, 1.475, -1.9), steel)           # rama w tylnej ścianie
-	_ld_box(root, Vector3(1.7, 2.65, 0.18), Vector3(0.0, 1.325, -1.76), leaf)           # skrzydło drzwi
-	var wheel := TorusMesh.new()
-	wheel.inner_radius = 0.17
-	wheel.outer_radius = 0.22
-	var wmi := MeshInstance3D.new()
-	wmi.mesh = wheel
-	wmi.material_override = steel
-	wmi.layers = LAYER_WORLD
-	wmi.position = Vector3(0.0, 1.35, -1.64)
-	wmi.rotation = Vector3(deg_to_rad(90.0), 0.0, 0.0)
-	root.add_child(wmi)
+	HubDoor3D.build(root, "launch", LAYER_WORLD)                                        # ościeżnica w murze, skrzydło z kołem zamka
 	var lamp_mat := StandardMaterial3D.new()
 	lamp_mat.emission_enabled = true
 	lamp_mat.albedo_color = LD_STATE_COLORS[0]
@@ -3529,19 +3514,7 @@ func _build_range_door(n: Node2D) -> Dictionary:
 	var foot := Level3D.px_to_m(n.global_position)
 	root.position = Vector3(foot.x, foot.y, 0.0)
 	var steel := _hp_mat(Color(0.17, 0.16, 0.15), 0.6, 0.55)
-	var leaf := _hp_mat(Color(0.24, 0.22, 0.17), 0.45, 0.65)
-	_ld_box(root, Vector3(1.6, 2.6, 0.25), Vector3(0.0, 1.3, -1.9), steel)                      # rama w tylnej ścianie
-	_ld_box(root, Vector3(1.25, 2.35, 0.14), Vector3(0.0, 1.175, -1.78), leaf)                 # skrzydło
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.02, 0.025, 0.03)
-	glass.metallic = 0.2
-	glass.roughness = 0.15
-	_ld_box(root, Vector3(0.16, 0.5, 0.02), Vector3(0.0, 1.75, -1.705), glass)                # wizjer
-	_ld_box(root, Vector3(0.9, 0.06, 0.08), Vector3(0.0, 1.05, -1.66), steel)                 # pochwyt
-	for sx in [-0.4, 0.4]:
-		_ld_box(root, Vector3(0.06, 0.06, 0.1), Vector3(sx, 1.05, -1.69), steel)
-	for yy in [0.35, 2.0]:
-		_ld_box(root, Vector3(0.08, 0.22, 0.05), Vector3(-0.6, yy, -1.69), steel)             # zawiasy
+	HubDoor3D.build(root, "range", LAYER_WORLD)                                         # ościeżnica, skrzydło z wizjerem i pochwytem
 	var font := UiTheme.heading_font()
 	var sign_l := Label3D.new()
 	sign_l.text = tr("RANGE")
@@ -3811,16 +3784,11 @@ func _build_hub_prop(n: Node2D) -> Dictionary:
 			for k in range(1, int(span / 3.2)):
 				_ld_box(root, Vector3(0.1, 0.36, 0.36), Vector3(float(k) * 3.2, yy, -2.0), _hp_mat(Color(0.14, 0.12, 0.10), 0.6, 0.6))
 	elif kind == "d7":
-		var plate := _hp_mat(Color(0.18, 0.17, 0.16), 0.6, 0.6)
-		_ld_box(root, Vector3(2.1, 2.95, 0.25), Vector3(0.0, 1.475, -1.9), plate)
-		_ld_box(root, Vector3(1.7, 2.65, 0.18), Vector3(0.0, 1.325, -1.76), _hp_mat(Color(0.13, 0.13, 0.12), 0.7, 0.5))
-		for sgn in [1.0, -1.0]:
-			var brace := _ld_box(root, Vector3(2.0, 0.12, 0.08), Vector3(0.0, 1.325, -1.64), plate)     # zakrzyżowane belki
-			brace.rotation = Vector3(0.0, 0.0, deg_to_rad(38.0) * sgn)
+		HubDoor3D.build(root, "d7", LAYER_WORLD)                                        # malowana blacha bez rdzy (minia = „wyważ”) zabita krzyżem z desek
 		var pad := _item_model("padlock")
 		if pad != null:
 			pad.scale = Vector3(PX, PX, PX) * float(ITEM_SCALE.get("padlock", 0.4)) * 1.8
-			pad.position = Vector3(0.0, 1.2, -1.6)
+			pad.position = HubDoor3D.PADLOCK_AT                                             # na skobli przy zamku
 			root.add_child(pad)
 		var lab := Label3D.new()
 		lab.text = "D-7"
@@ -4262,29 +4230,20 @@ func _sign_station(col: int, fr: int) -> Node2D:
 				return n
 	return null
 
-const TARP_H := 1.08                        ## m — wierzch plandeki nad niskimi meblami (stół, ława)
-const TARP_CLEAR := 0.09                    ## m brezentu nad najwyższym punktem mebla (więcej niż zagięcia TARP_WRINKLE)
-const TARP_WRINKLE := 0.06                  ## m — zagięcia brezentu na wierzchu (szum w górę i w dół)
-const TARP_SAG := 1.2                       ## spadek brezentu od wyższego mebla (m w pionie na m w poziomie)
-const TARP_ROUND := 0.2                     ## m — zaokrąglenie brezentu na krawędzi mebla (spadek rośnie od zera)
-const TARP_EDGE := 0.08                     ## m zapasu brezentu za skrajnym meblem
+const TARP_H := Tarp3D.H                    ## m — wierzch plandeki nad niskimi meblami (stałe plandek w `tarp3d.gd`)
+const TARP_WRINKLE := Tarp3D.WRINKLE        ## m — zagięcia brezentu na wierzchu (`test_proportions.gd`)
 
-## Wierzch plandeki w punkcie x (m względem węzła stanowiska): co najmniej TARP_H, nad wyższym meblem jego wierzch z zapasem,
-## obok niego brezent opada (TARP_SAG, zaokrąglony na krawędzi). `spans` — [x0, x1, wysokość] mebli w m (`_tarp_spans`).
+## Wierzch plandeki w punkcie x (m względem węzła stanowiska), `Tarp3D.top`.
 static func tarp_top(spans: Array, x: float) -> float:
-	var h := TARP_H
-	for s in spans:
-		var d := maxf(maxf(float(s[0]) - x, x - float(s[1])), 0.0)
-		h = maxf(h, float(s[2]) + TARP_CLEAR - TARP_SAG * d * d / (d + TARP_ROUND))
-	return h
+	return Tarp3D.top(spans, x)
 
-## Obrys mebli stanowiska pod plandeką: [x0, x1, wysokość] w m względem węzła, z brył modeli `station_props` (model bez pliku — 22 px
-## szerokości i wysokość TARP_H).
+## Obrys mebli stanowiska pod plandeką: [x0, x1, wysokość, z tyłu, z przodu] w m względem węzła, z brył modeli `station_props` (model bez
+## pliku — 22 px szerokości, wysokość TARP_H − CLEAR i ±0,3 m w głąb).
 func _tarp_spans(props: Array) -> Array:
 	var out := []
 	for pr in props:
 		var cx := float(pr[1]) * PX
-		var span := [cx - 11.0 * PX, cx + 11.0 * PX, TARP_H - TARP_CLEAR]
+		var span := [cx - 11.0 * PX, cx + 11.0 * PX, TARP_H - Tarp3D.CLEAR, float(pr[2]) - 0.3, float(pr[2]) + 0.3]
 		var ps := _item_scene(String(pr[0]))
 		if ps != null:
 			var m := ps.instantiate() as Node3D
@@ -4299,71 +4258,19 @@ func _tarp_spans(props: Array) -> Array:
 				first = false
 			m.free()
 			if not first:
-				span = [cx + box.position.x * PX, cx + box.end.x * PX, box.end.y * PX]
+				span = [cx + box.position.x * PX, cx + box.end.x * PX, box.end.y * PX, float(pr[2]) + box.position.z * PX, float(pr[2]) + box.end.z * PX]
 		out.append(span)
 	return out
 
-## Plandeka na meblach uśpionego stanowiska: zszarzały brezent narzucony na zakres `station_props` (od skrajnego modelu do skrajnego,
-## z zapasem), z rozchodzącymi się bokami i zagięciami — podzielony prostopadłościan przesunięty szumem. Wierzch idzie za obrysem
-## mebli (`tarp_top`): nad niskimi TARP_H, wyższe (tokarka, wiertarka na skrzyni) okrywa, brezent opada między nimi.
+## Plandeka na meblach uśpionego stanowiska (`tarp3d.gd`): brezent narzucony na zakres `station_props` z zapasem, wierzch za obrysem mebli,
+## fałdy, poszarpany dół i wiązania; bez cienia brezentu (rzuca go bryła pod nim). Wzór z miejsca stanowiska, siatki z pamięci.
 func _build_tarp(n: Node2D) -> Node3D:
 	var props: Array = n.get("station_props") if n.get("station_props") != null else []
-	var x0 := -14.0 * PX
-	var x1 := 14.0 * PX
-	var z0 := -1.5
-	var z1 := -0.6
 	var spans := _tarp_spans(props)
-	if not props.is_empty():
-		x0 = INF
-		x1 = -INF
-		for i in props.size():
-			x0 = minf(x0, float(spans[i][0]) - TARP_EDGE)
-			x1 = maxf(x1, float(spans[i][1]) + TARP_EDGE)
-			z0 = minf(z0, float(props[i][2]) - 0.5)
-			z1 = maxf(z1, float(props[i][2]) + 0.35)
-	var wx := x1 - x0
-	var cx := (x0 + x1) * 0.5
-	var hy := TARP_H
-	for i in 65:
-		hy = maxf(hy, tarp_top(spans, lerpf(x0, x1, float(i) / 64.0)))
-	var dz := z1 - z0
-	var bm := BoxMesh.new()
-	bm.size = Vector3(wx, hy, dz)
-	bm.subdivide_width = maxi(18, int(wx / 0.1))
-	bm.subdivide_height = 6
-	bm.subdivide_depth = 6
-	var arr := bm.get_mesh_arrays()
-	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var noise := FastNoiseLite.new()
-	noise.seed = int(n.get_instance_id() % 997)
-	noise.frequency = 1.6
-	for i in verts.size():
-		var v := verts[i]
-		var up := (v.y + hy * 0.5) / hy                              # 0 u dołu, 1 na wierzchu
-		v.y = -hy * 0.5 + up * tarp_top(spans, cx + v.x)             # wierzch za obrysem mebli
-		var k := noise.get_noise_3d(v.x, v.y, v.z)
-		v.y += k * TARP_WRINKLE * up
-		var flare := 1.0 + 0.06 * (1.0 - up)                       # brezent rozchodzi się u dołu
-		v.x = v.x * flare + k * 0.03
-		v.z *= flare
-		verts[i] = v
-	arr[Mesh.ARRAY_VERTEX] = verts
-	arr[Mesh.ARRAY_NORMAL] = null
-	arr[Mesh.ARRAY_TANGENT] = null
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var st := SurfaceTool.new()
-	st.create_from(am, 0)
-	st.generate_normals()
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = _hp_mat(Color(0.2, 0.21, 0.16), 0.0, 0.95)
-	mi.layers = LAYER_WORLD
-	var root := Node3D.new()
-	root.name = "Tarp"
+	var bx := Tarp3D.box(spans, props)
+	var root := Tarp3D.node(spans, bx, Tarp3D.seed_of(n.global_position), LAYER_WORLD)
 	_geo.add_child(root)
-	root.position = Level3D.px_to_m(n.global_position) + Vector3(cx, hy * 0.5 - 0.02, (z0 + z1) * 0.5)
-	root.add_child(mi)
+	root.position = Level3D.px_to_m(n.global_position)
 	return root
 
 # ---------------------------------------------------------------- radiostacja i zamurowane przejścia

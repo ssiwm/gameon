@@ -758,7 +758,7 @@ const ROOF_PURLIN_STEP := 1.45             ## m: kolejne płatwie przed ROOF_PUR
 const ROOF_TRUSS := 2                      ## co tyle kafli wiązar (pas dolny w poprzek dachu + słupki pod płatwiami)
 const ROOF_SPAN := 5                       ## szopa: najwyżej tyle kafli między podporami
 const ROOF_POST := 0.26                    ## m: przekrój drewnianego słupa szopy
-const ROOF_KNEE := 0.75                    ## m: zastrzał szopy — od słupa tyle w dół i tyle w bok pod pas dolny wiązara
+const ROOF_KNEE := 1.0                     ## m: zastrzał szopy — od słupa tyle w dół i tyle w bok do oczepu; przy końcu dachu krótszy (`knees`)
 const ROOF_POST_FRONT := 0.82              ## m: przednie słupy szopy pod płatwią przy okapie (za krawędzią bryły)
 
 ## Dachy z blachy (`is_roof_cell`): poziome ciągi kafli dachu [{"r", "c0", "c1" (włącznie), "steel" — oparty o ściany `C` (wiązary stalowe; inaczej
@@ -825,6 +825,40 @@ static func tower_slabs(rows: Array) -> Array:
 			k = k1 + 1
 	return out
 
+## Zasięg dachu w x (m): od kafla `c0` do końca `c1`, z okapem ROOF_EAVE z boku, gdzie obok nie ma bryły ani kładki.
+static func roof_x(rows: Array, run: Dictionary) -> Vector2:
+	var r: int = run["r"]
+	var lo := _ch(rows, int(run["c0"]) - 1, r)
+	var hi := _ch(rows, int(run["c1"]) + 1, r)
+	return Vector2(float(int(run["c0"])) * T - (0.0 if is_solid_ch(lo) or is_platform_ch(lo) else ROOF_EAVE),
+			float(int(run["c1"]) + 1) * T + (0.0 if is_solid_ch(hi) or is_platform_ch(hi) else ROOF_EAVE))
+
+## Słupy szopy `run` (pas dolny wiązara o grubości `bar`): {"all": belki, "posts": [[słup, wierzch gruntu, kafel]], "knees": [[zastrzał, słup]],
+## "feet": [[podwalina, słup, wierzch gruntu]]}. Zastrzały idą w stronę dachu do osi oczepu (przy końcu dachu krótsze), pod słupem na suchym
+## gruncie leży podwalina, a w cieczy słup sięga pod dno niecki (do 1.7.937 kończył się 6 cm pod taflą).
+static func shed_posts(rows: Array, run: Dictionary, bar: float) -> Dictionary:
+	var out := {"all": [], "posts": [], "knees": [], "feet": []}
+	var xr := roof_x(rows, run)
+	var y_bot := -float(int(run["r"]) + 1) * T
+	for k in run["posts"]:
+		var g := roof_ground(rows, int(k), int(run["r"]))
+		if g < 0:
+			continue
+		var px := (float(k) + 0.5) * T
+		var gy := -float(g) * T
+		var gch := _ch(rows, int(k), g)
+		for pz: float in [POST_Z, ROOF_POST_FRONT]:
+			var post := _span_box(Vector3(px - ROOF_POST * 0.5, post_foot_y(gch, gy), pz - ROOF_POST * 0.5), Vector3(px + ROOF_POST * 0.5, y_bot, pz + ROOF_POST * 0.5))
+			out["all"].append(post)
+			out["posts"].append([post, gy, gch])
+			for kn: Transform3D in knees(px, y_bot + bar * 0.7, pz, xr.x + 0.1, xr.y - 0.1, ROOF_KNEE, ROOF_POST * 0.55):
+				out["all"].append(kn)
+				out["knees"].append([kn, post])
+			for pad: Transform3D in post_pad(gch, px, gy, pz, FOOT["roof"]):
+				out["all"].append(pad)
+				out["feet"].append([pad, post, gy])
+	return out
+
 ## Wiersz gruntu pod dachem w kolumnie `c` (pierwszy lity kafel pod `r`), gdy po drodze nie ma bryły ani kładki; −1, gdy kolumna nie nadaje się na słup.
 static func roof_ground(rows: Array, c: int, r: int) -> int:
 	for k in range(r + 1, rows.size()):
@@ -847,6 +881,36 @@ static func _strut(a: Vector3, b2: Vector3, w: float) -> Transform3D:
 	var zx := side.cross(up).normalized()
 	var xx := up.cross(zx).normalized()
 	return Transform3D(Basis(xx * w, up * d.length(), zx * w), (a + b2) * 0.5)
+
+## m: podkładka pod nogą pomostu (drewno, `-`), blacha pod nogą kraty (`=`), podwalina słupa wiaty (`roof`)
+const FOOT := {"-": Vector3(0.48, 0.10, 0.26), "=": Vector3(0.30, 0.03, 0.22), "roof": Vector3(0.50, 0.12, 0.44)}
+const FOOT_SINK := 0.03                    ## m: tyle podkładka siedzi w gruncie
+## m: noga w cieczy sięga tyle pod wierzch kafla — pod najgłębsze dno niecki (`_run_profile`: błoto do 0,60 × 1,25 m, woda i olej do 1,20 × 1,25 m);
+## niżej chowa ją bryła gruntu. Do 1.7.937 kończyła się 6 cm pod taflą i wisiała w wodzie.
+const LIQUID_POST_SINK := {"m": 0.8, "O": 1.6, "~": 1.6}
+const KNEE_MIN := 0.45                     ## m: krótszego zastrzału nie stawiamy
+
+## Dół nogi albo słupa na kaflu `ch` o wierzchu `gy`: w cieczy pod dnem niecki, w bryle 0,1 m w głąb.
+static func post_foot_y(ch: String, gy: float) -> float:
+	if LIQUID_POST_SINK.has(ch):
+		return gy - float(LIQUID_POST_SINK[ch])
+	return gy - (0.1 if is_solid_ch(ch) else 0.0)
+
+## Podkładka (rozmiar `s`) pod nogą w (x, z) na suchym kaflu `ch` o wierzchu `gy`; w cieczy i w powietrzu nic.
+static func post_pad(ch: String, x: float, gy: float, z: float, s: Vector3) -> Array:
+	if not is_solid_ch(ch) or LIQUID_POST_SINK.has(ch):
+		return []
+	return [_span_box(Vector3(x - s.x * 0.5, gy - FOOT_SINK, z - s.z * 0.5), Vector3(x + s.x * 0.5, gy - FOOT_SINK + s.y, z + s.z * 0.5))]
+
+## Zastrzały pod 45° od nogi w x do osi oczepu na wysokości `y_cap`, w obie strony, każdy najwyżej `knee`, ale nie za [lo, hi]; krótszy niż
+## KNEE_MIN odpada. Górny koniec leży na osi oczepu, więc jego rogi (± w / √2) siedzą w belce.
+static func knees(x: float, y_cap: float, z: float, lo: float, hi: float, knee: float, w: float) -> Array:
+	var out: Array = []
+	for dir: float in [-1.0, 1.0]:
+		var k := minf(knee, hi - x if dir > 0.0 else x - lo)
+		if k >= KNEE_MIN:
+			out.append(_strut(Vector3(x, y_cap - k, z), Vector3(x + dir * k, y_cap, z), w))
+	return out
 
 ## Belki z drewna (nogi pomostów, szkielety wiat, strażnica, pomosty z natury). Tekstura `post` to lite drewno ze słojami wzdłuż osi V, więc
 ## siatka prowadzi V wzdłuż najdłuższego boku każdej belki. Do 1.7.907 belki były pudłami z rzutem tekstury z osi świata: słoje szły zawsze
@@ -1009,10 +1073,9 @@ static func _build_roofs(parent: Node3D, rows: Array, sheet_mat: Material, steel
 		var steel: bool = run["steel"]
 		var y_top := -float(r) * T
 		var y_bot := -float(r + 1) * T
-		var lo := _ch(rows, c0 - 1, r)
-		var hi := _ch(rows, c1 + 1, r)
-		var x0 := float(c0) * T - (0.0 if is_solid_ch(lo) or is_platform_ch(lo) else ROOF_EAVE)
-		var x1 := float(c1 + 1) * T + (0.0 if is_solid_ch(hi) or is_platform_ch(hi) else ROOF_EAVE)
+		var xr := roof_x(rows, run)
+		var x0 := xr.x
+		var x1 := xr.y
 		var z0 := -DEPTH_BACK
 		var zf := front_z(c0, r)                                # przekrój (F2b): blacha i pas dolny wiązarów do przodu strefy
 		var z1 := zf + ROOF_EAVE
@@ -1047,17 +1110,7 @@ static func _build_roofs(parent: Node3D, rows: Array, sheet_mat: Material, steel
 			# bez niej słup kończył się w powietrzu pod dachem, bo wiązary stoją co 2 kafle, a słupy co ≤ ROOF_SPAN
 			for pz in [POST_Z, ROOF_POST_FRONT]:
 				fr.append(_span_box(Vector3(x0 + 0.05, y_bot, float(pz) - ROOF_POST * 0.5), Vector3(x1 - 0.05, y_bot + bar * 1.4, float(pz) + ROOF_POST * 0.5)))
-		for k in run["posts"]:
-			var g := roof_ground(rows, int(k), r)
-			if g < 0:
-				continue
-			var px := (float(k) + 0.5) * T
-			for pz in [POST_Z, ROOF_POST_FRONT]:
-				fr.append(_span_box(Vector3(px - ROOF_POST * 0.5, -float(g) * T - 0.1, float(pz) - ROOF_POST * 0.5), Vector3(px + ROOF_POST * 0.5, y_bot, float(pz) + ROOF_POST * 0.5)))
-				for dx in [-1.0, 1.0]:                          # zastrzały w stronę dachu (nie poza jego koniec)
-					var ex: float = px + float(dx) * ROOF_KNEE
-					if ex > x0 + 0.1 and ex < x1 - 0.1:
-						fr.append(_strut(Vector3(px, y_bot - ROOF_KNEE, float(pz)), Vector3(ex, y_bot + bar * 0.7, float(pz)), ROOF_POST * 0.55))
+		fr.append_array(shed_posts(rows, run, bar)["all"])
 	var box := BoxMesh.new()
 	_multimesh(parent, box, walls, wall_mat, false)
 	_multimesh(parent, box, sheets, sheet_mat)
@@ -1341,9 +1394,11 @@ const SKIN_RIB_BACK := -3.35               ## m: tył pilastra przy skale z mode
 const SKIN_FLOOR_SEAM := 0.45              ## ściemnienie podłogi przy skale z modeli: cień u stóp urobku zamiast ciemnego pasa przed nim
 static var skin_rock := {}                 ## kafle `#`, które przy tej skale też są skałą (`Rockskin3D.patches` → `rock_at`)
 static var skin_boxes := {}                ## kafle przycięte pod pasami stropu, boków i podłogi (`rockring3d.gd`): Vector2i → Array[Rect2] (reszta kafla, m od lewego dolnego rogu)
-static func set_skin(cells: Dictionary, boxes := {}) -> void:
+static var skin_plates := {}               ## płyty muru w tle betonowych szybów z pasami boków (`Rockring3D.plates`): Vector2i → Vector2(m w lewo, m w prawo)
+static func set_skin(cells: Dictionary, boxes := {}, plates := {}) -> void:
 	skin_cells = cells
 	skin_boxes = boxes
+	skin_plates = plates
 
 ## Grunt pod runem poza siatką kafli (`logstep3d.gd` `lift`): (x, wierzch kafla y, z[, margines]) → o ile podnieść kępę, −1 — pominąć (lico z kłód, kafel
 ## cofnięty). Pusty — bez zmian. Kępy pomija się albo podnosi dopiero po wszystkich losowaniach, więc reszta mapy zostaje na miejscu.
@@ -1481,7 +1536,9 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				else:
 					groups[gk].append(gx)
 			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)) and not skin_cells.has(Vector2i(c, r)):
-				var wx := Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15 - (plaster_cut if plaster_back.has(Vector2i(c, r)) else 0.0)))
+				var ext: Vector2 = skin_plates.get(Vector2i(c, r), Vector2.ZERO)   # pod przycięty kafel boku szybu (cegła w rzucie świata: bez rozciągania)
+				var wx := Transform3D(Basis.from_scale(Vector3(1.0 + (ext.x + ext.y) / T, 1.0, 1.0)),
+						cell_pos(c, r) + Vector3((ext.y - ext.x) * 0.5, 0.0, -DEPTH_BACK + 0.15 - (plaster_cut if plaster_back.has(Vector2i(c, r)) else 0.0)))
 				if in_rock_rect(c, r) or back_rock(c, r):
 					rock_walls.append(wx)
 					rock_wall_seams.append(_back_seams(rows, c, r, crate_cells))
@@ -1635,6 +1692,9 @@ const DECK_LEG_EVERY := 4                  ## kafli: najwyżej tyle między noga
 const DECK_LEG_REACH := 9                  ## kafli: najdalej tyle w dół do gruntu / pomostu (noga) albo w górę do stropu (wieszak)
 const DECK_LEG_W := {"-": 0.16, "=": 0.12} ## m: przekrój nogi (drewno pod deskami, stal pod kratą)
 const DECK_ROD_W := 0.04                   ## m: pręt wieszaka
+const DECK_KNEE := 0.9                     ## m: najdłuższy zastrzał nogi pomostu (45°)
+const DECK_KNEE_K := 0.3                   ## zastrzał = tyle wysokości spodu pokładu nad oparciem, w granicach 0,5–DECK_KNEE (2,5 m → 0,75 m)
+const DECK_KNEE_FROM := 1.2                ## m: niższa noga zastrzałów nie ma
 
 ## Pomost bez żadnej podpory: oba końce w powietrzu, bez ściany (`b`, bryła) obok, nad ani pod nim i bez słupa `w` przy nim.
 static func deck_is_free(rows: Array, ch: String, r: int, c0: int, c1: int) -> bool:
@@ -1700,10 +1760,18 @@ static func deck_supports(rows: Array) -> Array:
 	return out
 
 ## Nogi i wieszaki pomostów z `deck_supports` (wcześniej pomosty wisiały w powietrzu). Noga stoi tuż za tylną krawędzią pokładu (jak słup przy kładce),
-## pod pokładem wspornik w poprzek do przedniej krawędzi, a przy dłuższej nodze zastrzał pod pokład. Drewno pod deskami `-`, stal pod kratą `=`.
-## Tylko widok — kolizja kładki bez zmian.
+## pod pokładem wspornik w poprzek do przedniej krawędzi. Drewno pod deskami `-`, stal pod kratą `=`. Tylko widok — kolizja kładki bez zmian.
 static func _build_deck_supports(parent: Node3D, rows: Array, steel: Material) -> void:
-	var parts := {"-": [], "=": []}
+	var parts := deck_support_parts(rows)
+	build_timber(parent, "DeckTimber", parts["-"])
+	_multimesh(parent, BoxMesh.new(), parts["="], steel)
+
+## Belki podpór pomostów: {"-": [Transform3D pudła 1×1×1], "=": […], "caps", "knees", "feet", "legs": te same belki z podziałem (testy)}.
+## Od 1.7.938 pod tylną krawędzią pokładu na nogach leży oczep, a zastrzały (0,3 wysokości nogi, 0,5–0,9 m; środkowe nogi w obie strony)
+## kończą się w nim — wcześniej kończyły się 7 cm pod deskami, 0,6 m od nogi, i niczego nie podpierały. Noga na suchym gruncie stoi na
+## podkładce, a w cieczy sięga pod dno niecki.
+static func deck_support_parts(rows: Array) -> Dictionary:
+	var parts := {"-": [], "=": [], "caps": [], "knees": [], "feet": [], "legs": []}
 	for d in deck_supports(rows):
 		if tower_skip.has_point(Vector2i(int(d["c0"]), int(d["r"]))):
 			continue
@@ -1716,6 +1784,12 @@ static func _build_deck_supports(parent: Node3D, rows: Array, steel: Material) -
 		var x_lo := float(int(d["c0"])) * T
 		var x_hi := float(int(d["c1"]) + 1) * T
 		var list: Array = parts[ch]
+		var stilts := (d["legs"] as Array).filter(func(l: Dictionary) -> bool: return l["kind"] == "stilt")
+		var cap := Transform3D()
+		if not stilts.is_empty():                                # oczep: górą 1 cm w pokładzie, w głąb na zakład z jego tylną krawędzią
+			cap = _span_box(Vector3(x_lo + 0.05, under - w, z - w * 0.5), Vector3(x_hi - 0.05, under, z + w * 0.5))
+			list.append(cap)
+			parts["caps"].append([cap, d])
 		for leg in d["legs"]:
 			var x: float = leg["x"]
 			var kind: String = leg["kind"]
@@ -1724,16 +1798,22 @@ static func _build_deck_supports(parent: Node3D, rows: Array, steel: Material) -
 			list.append(_span_box(Vector3(x - w * 0.5, under - w, z - w * 0.5), Vector3(x + w * 0.5, under, dh - 0.05)))        # wspornik pod pokładem
 			if kind == "stilt":
 				var to: int = leg["to"]
-				var foot := -float(to) * T - (0.1 if is_solid_ch(_ch(rows, int(leg["c"]), to)) else 0.0)
-				list.append(_span_box(Vector3(x - w * 0.5, foot, z - w * 0.5), Vector3(x + w * 0.5, under, z + w * 0.5)))
-				if under - foot > 1.2:
-					var dir := 1.0 if x < (x_lo + x_hi) * 0.5 else -1.0           # zastrzał w stronę środka pomostu
-					list.append(_strut(Vector3(x, under - 0.6, z), Vector3(x + dir * 0.6, under - w * 0.5, z), w * 0.7))
+				var gy := -float(to) * T
+				var tch := _ch(rows, int(leg["c"]), to)
+				var post := _span_box(Vector3(x - w * 0.5, post_foot_y(tch, gy), z - w * 0.5), Vector3(x + w * 0.5, under, z + w * 0.5))
+				list.append(post)
+				parts["legs"].append([post, gy, tch])
+				if under - gy > DECK_KNEE_FROM:
+					for k: Transform3D in knees(x, under - w * 0.5, z, x_lo + 0.1, x_hi - 0.1, clampf((under - gy) * DECK_KNEE_K, 0.5, DECK_KNEE), w * 0.7):
+						list.append(k)
+						parts["knees"].append([k, post, cap])
+				for p: Transform3D in post_pad(tch, x, gy, z, FOOT[ch]):
+					list.append(p)
+					parts["feet"].append([p, post, gy])
 			else:
 				var top := -float(int(leg["to"]) + 1) * T
 				list.append(_span_box(Vector3(x - DECK_ROD_W * 0.5, under - w, z - DECK_ROD_W * 0.5), Vector3(x + DECK_ROD_W * 0.5, top, z + DECK_ROD_W * 0.5)))
-	build_timber(parent, "DeckTimber", parts["-"])
-	_multimesh(parent, BoxMesh.new(), parts["="], steel)
+	return parts
 
 ## Ciecze i błoto jako zagłębienia o profilu przekroju, a nie prostokątne kafle o innym kolorze. Dla ciągu kafli powstaje:
 ##  - bryła gruntu pod nieckę (siatka z profilem: łagodnie opadające brzegi, nierówne dno), jej front z kamery widać jako przekrój;

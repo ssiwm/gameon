@@ -12,7 +12,7 @@ const T := Level3D.T
 
 const LAYER_NICHE := 128                    ## warstwa wizualna brył wnęk (oprócz warstwy świata): tylko ją oświetlają światła wnęk
 const WALL_Z := -Level3D.DEPTH_BACK         ## tył płyty ściany tła: od tej głębokości zaczyna się wnęka
-const JAMB := 0.26                          ## m: ościeże (cegła) po obu stronach otworu
+const JAMB := 0.26                          ## m: ościeże ramy (beton; w sztolni skała za odrzwiami) po obu stronach otworu
 const LINTEL := 0.38                        ## m: nadproże (belka betonowa) nad otworem
 const SKIN := 0.3                           ## m: grubość podłogi, stropu i ścian wnęki
 const LIGHT_EDGE := 0.0                     ## światło wnęki kończy się najpóźniej na z = WALL_Z − LIGHT_EDGE (sprawdza `tools/test_niches.gd`)
@@ -24,7 +24,7 @@ const BULB_GLOW := 2.2                      ## jasność bańki (emisja bez cien
 ## Rodzaje wnęk (`DEPTH_PLAN.md` N3): domyślna i najmniejsza głębokość (m) oraz dozwolone światła (pierwsze = typowe).
 ## doorway — zaplecze z żarówkami i uchylonymi drzwiami; corridor — długi korytarz techniczny z lampami w koszach co 4 m (najmocniejsza głębia);
 ## grate — pomieszczenie za kratą (pręty sylwetką na tle oświetlonego wnętrza); shelf — płytka wnęka z regałami, bez światła;
-## drift — boczna sztolnia w tunelu: obudowa z drewnianych odrzwi, skalne ściany, tory i daleka lampa górnicza.
+## drift — boczna sztolnia w tunelu: ciężkie odrzwia u wylotu, obudowa z drewnianych odrzwi, skalne ściany, tory i daleka lampa górnicza.
 ## Rodzaje ścienne (N4, `"floor": false`): otwór wisi w ścianie, pod nim ciągnie się dalej ściana tła `b` (nie podłoga).
 ## window — wysokie okno do oświetlonego pomieszczenia za ścianą (pulpit, szafa, rury; podłoga pokoju niżej niż parapet);
 ## vent — kratka wentylacyjna w jednym kaflu z kanałem w głąb, wentylatorem i lampą na końcu (światło przez żaluzje).
@@ -65,6 +65,14 @@ const VENT_H := 0.62
 const SLAT_STEP := 0.09                     ## m: rozstaw żaluzji kratki
 const BAR_STEP := 0.14                      ## m: rozstaw prętów kraty
 const SET_STEP := 2.0                       ## m: rozstaw odrzwi obudowy w sztolni
+const CHIP_DRAWS := 56                       ## losowania dawnych odprysków ramy (2 × 5 × 4 + 4 × 4): zużywane dalej, więc rekwizyty, podkłady i skała
+											 ## sztolni zostają na miejscu (1.7.938)
+const PORTAL_POST := Vector2(0.28, 0.32)     ## m: szerokość (x) i głębokość (z) stojaka odrzwi u wylotu sztolni (w głębi 0,22)
+const PORTAL_CAP := 0.30                     ## m: wysokość stropnicy u wylotu — zakrywa brzeg skały z modeli (y_top − 0,12)
+const PORTAL_X := 0.02                       ## m: stojak od brzegu otworu x0 (skała kończy się na x0 + 0,12, pod stojakiem)
+const PORTAL_OUT := 0.04                     ## m: stropnica wystaje za x0 / x1 (w prostokącie wnęki + 0,1, który `test_rockskin.gd` pomija)
+const PORTAL_SINK := 0.09                    ## m: stopa stojaka pod linią kafla (pas podłogi pod nim sięga 0,063 m w głąb)
+static var _in_rock := false                 ## wnęka w ścianie tła ze skały (`_wall_mat` = `Level3D.rock_back_material`): kratka w betonowej oprawie; ustawia `build`
 
 ## Głębokość wpisu (m): podana albo domyślna dla rodzaju.
 static func depth_of(d: Dictionary) -> float:
@@ -155,6 +163,7 @@ static func build(parent: Node3D, rows: Array, entries: Array, quality := 2) -> 
 		var d := entries[i] as Dictionary
 		_wall_mat = _building_wall(d)
 		_rec = Level3D.plaster_cut if plastered(d) else 0.0
+		_in_rock = _wall_mat != null and _wall_mat == Level3D.rock_back_material()
 		var root := Node3D.new()
 		root.name = "Niche%d" % i
 		parent.add_child(root)
@@ -178,6 +187,7 @@ static func build(parent: Node3D, rows: Array, entries: Array, quality := 2) -> 
 				_build_doorway(root, d, g, rng, quality)
 		_wall_mat = null
 		_rec = 0.0
+		_in_rock = false
 		_merge_boxes(root)
 		for n in root.find_children("*", "GeometryInstance3D", true, false):
 			(n as VisualInstance3D).layers = 1 | LAYER_NICHE     # warstwa świata (kamera świata) + wnęki (światła wnęk)
@@ -295,28 +305,26 @@ static func _mats() -> Dictionary:
 		"void": Level3D.make_mat(Color(0.01, 0.01, 0.012), 1.0),
 	}
 
-## Rama otworu w grubości płyty ściany tła: ościeża, nadproże i wykruszony brzeg (kilka cegieł i odprysków nierówno) — wnęka ma ramę,
-## nie gołe prostokątne cięcie (lekcja z `ATMOSPHERE_PLAN.md` F4).
-## `chips` = false (okno): bez odprysków — w oknie rysowały się jako zęby na tle szyby i ramy (przegląd budynków 2026-11-18).
-static func _frame(root: Node3D, g: Dictionary, rng: RandomNumberGenerator, side_mat: Material, lintel_mat: Material, chips := true) -> void:
-	_box(root, "JambL", Vector3(g.x0, g.y_floor, WALL_Z), Vector3(g.ix0, g.y_top, g.front - _rec), side_mat)     # za tynkiem cofnięte jak mur
-	_box(root, "JambR", Vector3(g.ix1, g.y_floor, WALL_Z), Vector3(g.x1, g.y_top, g.front - _rec), side_mat)
-	_box(root, "Lintel", Vector3(g.ix0, g.iy1, WALL_Z - 0.05), Vector3(g.ix1, g.y_top, g.front + 0.04), lintel_mat)
-	if not chips:
-		return
-	for side in [0, 1]:
-		var xe: float = g.ix0 if side == 0 else g.ix1
-		var sgn := 1.0 if side == 0 else -1.0
-		for k in 5:
-			var by := rng.randf_range(g.y_floor + 0.3, g.iy1 - 0.2)
-			var bw := rng.randf_range(0.10, 0.24)
-			var bh := rng.randf_range(0.07, 0.16)
-			var bz := rng.randf_range(0.05, 0.22)
-			_box(root, "Chip%d_%d" % [side, k], Vector3(minf(xe, xe + sgn * bw), by, g.front - bz), Vector3(maxf(xe, xe + sgn * bw), by + bh, g.front - 0.01), side_mat)
-	for k in 4:
-		var bx := rng.randf_range(g.ix0 + 0.2, g.ix1 - 0.4)
-		var bw := rng.randf_range(0.18, 0.40)
-		_box(root, "LintelChip%d" % k, Vector3(bx, g.iy1 - rng.randf_range(0.04, 0.12), g.front - rng.randf_range(0.06, 0.2)), Vector3(bx + bw, g.iy1, g.front - 0.01), lintel_mat)
+## Rama otworu w grubości płyty ściany tła: ościeża i nadproże z betonu z fazą 2,5 cm jak w budynkach (`Building3D.CHAMFER`) — wnęka ma ramę,
+## nie gołe prostokątne cięcie (lekcja z `ATMOSPHERE_PLAN.md` F4). Do 1.7.937 z cegły z kilkunastoma odpryskami w świetle otworu: przy skale
+## z modeli czytały się jak klocki (raport materiałów 2026-12-20, rys. 6). Sztolnia ma zamiast ramy odrzwia (`_build_drift`).
+## `burn` = false (okno): bez losowań dawnych odprysków — okno ich nie miało.
+static func _frame(root: Node3D, g: Dictionary, rng: RandomNumberGenerator, mat: Material, burn := true) -> void:
+	var xfs := [Level3D._span_box(Vector3(g.x0, g.y_floor, WALL_Z), Vector3(g.ix0, g.y_top, g.front - _rec)),
+			Level3D._span_box(Vector3(g.ix1, g.y_floor, WALL_Z), Vector3(g.x1, g.y_top, g.front - _rec)),
+			Level3D._span_box(Vector3(g.ix0, g.iy1, WALL_Z - 0.05), Vector3(g.ix1, g.y_top, g.front + 0.04))]
+	var mi := MeshInstance3D.new()
+	mi.name = "Frame"
+	mi.mesh = Building3D._box_mesh(xfs, false, Building3D.CHAMFER)
+	mi.material_override = mat
+	root.add_child(mi)
+	if burn:
+		_burn(rng)
+
+## Losowania dawnych odprysków (`CHIP_DRAWS`): reszta wnęki losuje dalej to samo co do 1.7.937.
+static func _burn(rng: RandomNumberGenerator) -> void:
+	for i in CHIP_DRAWS:
+		rng.randf()
 
 ## Skorupa wnęki: podłoga, strop i boki od ściany tła do tyłu; ściana końcowa osobno (rodzaje mają w niej drzwi, czoło skały itd.).
 static func _shell(root: Node3D, g: Dictionary, floor_mat: Material, ceil_mat: Material, side_mat: Material) -> void:
@@ -374,7 +382,7 @@ static func _pipe(root: Node3D, nm: String, x: float, y: float, z_back: float, r
 ## doorway: korytarz zaplecza z uchylonymi drzwiami w ścianie końcowej, rurą, korytkiem, beczką i skrzynią; dwie żarówki („bulb”).
 static func _build_doorway(root: Node3D, d: Dictionary, g: Dictionary, rng: RandomNumberGenerator, quality: int) -> void:
 	var m := _mats()
-	_frame(root, g, rng, m.wall, m.conc)
+	_frame(root, g, rng, m.conc)
 	_shell(root, g, m.conc, m.conc, m.wall)
 	# ściana końcowa z uchylonymi drzwiami: futryna, za nią ciemna szczelina, skrzydło obrócone ku korytarzowi
 	var door_w := 1.0
@@ -408,7 +416,7 @@ static func _build_doorway(root: Node3D, d: Dictionary, g: Dictionary, rng: Rand
 ## korytko i zamknięte drzwi na końcu; im dalej, tym ciemniej i chłodniej.
 static func _build_corridor(root: Node3D, d: Dictionary, g: Dictionary, rng: RandomNumberGenerator, quality: int) -> void:
 	var m := _mats()
-	_frame(root, g, rng, m.wall, m.conc)
+	_frame(root, g, rng, m.conc)
 	_box(root, "Floor", Vector3(g.ix0 - SKIN, g.y_floor - SKIN, g.z_back - SKIN), Vector3(g.ix1 + SKIN, g.y_floor, WALL_Z), m.conc)
 	_box(root, "Ceiling", Vector3(g.ix0 - SKIN, g.iy1, g.z_back - SKIN), Vector3(g.ix1 + SKIN, g.iy1 + SKIN, WALL_Z), m.conc)
 	_box(root, "SideR", Vector3(g.ix1, g.y_floor, g.z_back - SKIN), Vector3(g.ix1 + SKIN, g.iy1, WALL_Z), m.wall)
@@ -453,7 +461,7 @@ static func _build_corridor(root: Node3D, d: Dictionary, g: Dictionary, rng: Ran
 ## zimna świetlówka w głębi („bulb”).
 static func _build_grate(root: Node3D, d: Dictionary, g: Dictionary, rng: RandomNumberGenerator, quality: int) -> void:
 	var m := _mats()
-	_frame(root, g, rng, m.wall, m.conc)
+	_frame(root, g, rng, m.conc)
 	_shell(root, g, m.conc, m.conc, m.wall)
 	_box(root, "Back", Vector3(g.ix0, g.y_floor, g.z_back - SKIN), Vector3(g.ix1, g.iy1, g.z_back), m.wall)
 	# krata: pionowe pręty co BAR_STEP i dwie płaskowniki, w grubości ściany tła (jedno wywołanie rysowania na pręty)
@@ -492,7 +500,7 @@ static func _build_grate(root: Node3D, d: Dictionary, g: Dictionary, rng: Random
 ## tylko w świetle sceny (latarka, flary), jak resztę ściany.
 static func _build_shelf(root: Node3D, g: Dictionary, rng: RandomNumberGenerator) -> void:
 	var m := _mats()
-	_frame(root, g, rng, m.wall, m.conc)
+	_frame(root, g, rng, m.conc)
 	_shell(root, g, m.conc, m.conc, m.wall)
 	_box(root, "Back", Vector3(g.ix0, g.y_floor, g.z_back - SKIN), Vector3(g.ix1, g.iy1, g.z_back), m.wall)
 	var models := ["shelf", "shelf_n", "shelf_b"]
@@ -505,11 +513,12 @@ static func _build_shelf(root: Node3D, g: Dictionary, rng: RandomNumberGenerator
 	_prop(root, "jerrycan", Vector3(g.ix0 + w * 0.2, g.y_floor, WALL_Z - g.depth * 0.25), 0.45, rng.randf_range(0.0, TAU))
 	_prop(root, "tyre", Vector3(g.ix1 - w * 0.18, g.y_floor, WALL_Z - g.depth * 0.3), 0.32, rng.randf_range(0.0, TAU))
 
-## drift: boczna sztolnia w tunelu — obudowa z drewnianych odrzwi co SET_STEP, nierówne skalne ściany i strop, tory na podkładach,
-## czoło skały na końcu i daleka lampa górnicza („mine”): bliska część zostaje ciemna, światło stoi w głębi.
+## drift: boczna sztolnia w tunelu — u wylotu ciężkie odrzwia (stojaki PORTAL_POST i stropnica PORTAL_CAP) na brzegu skały z modeli, w głąb
+## obudowa z drewnianych odrzwi co SET_STEP, nierówne skalne ściany i strop, tory na podkładach, czoło skały na końcu i daleka lampa
+## górnicza („mine”): bliska część zostaje ciemna, światło stoi w głębi. Do 1.7.937 wylot miał ceglaną ramę z odpryskami.
 static func _build_drift(root: Node3D, d: Dictionary, g: Dictionary, rng: RandomNumberGenerator, quality: int) -> void:
 	var m := _mats()
-	_frame(root, g, rng, m.wall, m.wall)                  # otwór przebity w murze obudowy tunelu: ościeża i nadproże z tej samej cegły
+	_burn(rng)
 	_box(root, "Floor", Vector3(g.ix0 - SKIN, g.y_floor - SKIN, g.z_back - SKIN), Vector3(g.ix1 + SKIN, g.y_floor, WALL_Z), m.rock)
 	# skalne boki i strop z odcinków o losowym wcięciu — nierówny zarys zamiast gładkiej rury
 	var seg := 1.2
@@ -522,14 +531,20 @@ static func _build_drift(root: Node3D, d: Dictionary, g: Dictionary, rng: Random
 		var dt := rng.randf_range(0.0, 0.25)
 		_box(root, "RockL%d" % k, Vector3(g.ix0 - SKIN, g.y_floor, z2), Vector3(g.ix0 + il, g.iy1, z), m.rock)
 		_box(root, "RockR%d" % k, Vector3(g.ix1 - ir, g.y_floor, z2), Vector3(g.ix1 + SKIN, g.iy1, z), m.rock)
-		_box(root, "RockTop%d" % k, Vector3(g.ix0 - SKIN, g.iy1 - dt, z2), Vector3(g.ix1 + SKIN, g.iy1 + SKIN, z), m.rock)
+		_box(root, "RockTop%d" % k, Vector3(g.ix0 - SKIN, g.iy1 - dt, z2), Vector3(g.ix1 + SKIN, g.y_top + 0.05, z), m.rock)   # do brzegu otworu: bez ramy (od 1.7.938) pas y_top − 0,08…y_top prześwitywał przy --norockskin
 		z = z2
 		k += 1
 	_box(root, "Face", Vector3(g.ix0, g.y_floor, g.z_back - SKIN), Vector3(g.ix1, g.iy1, g.z_back), m.rock)
-	# odrzwia: dwa stojaki i stropnica, pierwsze tuż za ścianą tła
+	# odrzwia: dwa stojaki i stropnica — u wylotu ciężkie (w tej samej siatce `Sets`), w głębi co SET_STEP od SET_STEP za dawnymi pierwszymi
 	var post_h: float = g.iy1 - g.y_floor - 0.28
-	var zs: float = WALL_Z - 0.35
+	var zs: float = WALL_Z - 0.35 - SET_STEP
 	var sets: Array = []
+	var pz0: float = WALL_Z - 0.02
+	var pz1: float = pz0 + PORTAL_POST.y
+	var top: float = g.iy1 - 0.02
+	sets.append(Level3D._span_box(Vector3(g.x0 + PORTAL_X, g.y_floor - PORTAL_SINK, pz0), Vector3(g.x0 + PORTAL_X + PORTAL_POST.x, top, pz1)))
+	sets.append(Level3D._span_box(Vector3(g.x1 - PORTAL_X - PORTAL_POST.x, g.y_floor - PORTAL_SINK, pz0), Vector3(g.x1 - PORTAL_X, top, pz1)))
+	sets.append(Level3D._span_box(Vector3(g.x0 - PORTAL_OUT, top, pz0 - 0.01), Vector3(g.x1 + PORTAL_OUT, top + PORTAL_CAP, pz1 + 0.02)))
 	while zs > g.z_back + 0.5:
 		var lx: float = g.ix0 + 0.28
 		var rx: float = g.ix1 - 0.28
@@ -560,7 +575,7 @@ static func _build_drift(root: Node3D, d: Dictionary, g: Dictionary, rng: Random
 ## na tle jasnej plamy), szafka, rura pod stropem i lampa („tube” albo „bulb”) z boku okna.
 static func _build_window(root: Node3D, d: Dictionary, g: Dictionary, rng: RandomNumberGenerator, quality: int) -> void:
 	var m := _mats()
-	_frame(root, g, rng, m.wall, m.conc, false)
+	_frame(root, g, rng, m.conc, false)
 	_box(root, "Sill", Vector3(g.ix0 - 0.08, g.y_floor - 0.07, WALL_Z - 0.05), Vector3(g.ix1 + 0.08, g.y_floor + 0.06, g.front + 0.07), m.conc)
 	# rama: obwód, szczeble co ≤ MULLION i ślemię na 55% wysokości; szyby tylko w części pól (reszta wybita)
 	var fz: float = WALL_Z + 0.10
@@ -678,10 +693,11 @@ static func _build_vent(root: Node3D, d: Dictionary, g: Dictionary, rng: RandomN
 	var gy1 := v.end.y
 	# mur w kaflu wokół kratki (płyta ściany tła w tym kaflu jest wycięta); za tynkiem cofnięty jak reszta muru
 	var fw: float = g.front - _rec
-	_box(root, "WallL", Vector3(g.x0, g.y_floor, WALL_Z), Vector3(gx0, g.y_top, fw), m.wall)
-	_box(root, "WallR", Vector3(gx1, g.y_floor, WALL_Z), Vector3(g.x1, g.y_top, fw), m.wall)
-	_box(root, "WallB", Vector3(gx0, g.y_floor, WALL_Z), Vector3(gx1, gy0, fw), m.wall)
-	_box(root, "WallT", Vector3(gx0, gy1, WALL_Z), Vector3(gx1, g.y_top, fw), m.wall)
+	var sm: Material = m.conc if _in_rock else m.wall   # w skale betonowa oprawa kratki zamiast płyty skały wokół niej
+	_box(root, "WallL", Vector3(g.x0, g.y_floor, WALL_Z), Vector3(gx0, g.y_top, fw), sm)
+	_box(root, "WallR", Vector3(gx1, g.y_floor, WALL_Z), Vector3(g.x1, g.y_top, fw), sm)
+	_box(root, "WallB", Vector3(gx0, g.y_floor, WALL_Z), Vector3(gx1, gy0, fw), sm)
+	_box(root, "WallT", Vector3(gx0, gy1, WALL_Z), Vector3(gx1, g.y_top, fw), sm)
 	# rama kratki wystająca z lica i żaluzje pochylone w dół (od kamery widać szczeliny ze światłem)
 	var fz: float = g.front + 0.03
 	_box(root, "RimB", Vector3(gx0 - 0.05, gy0 - 0.05, g.front - 0.02), Vector3(gx1 + 0.05, gy0, fz), m.metal)

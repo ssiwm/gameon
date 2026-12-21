@@ -22,6 +22,18 @@ extends SceneTree
 ##     jak przy reszcie pasów; przy zawale żadna krawędź z materiałem nie zostaje bez pasa poza `WANT_BARE`; przycięte są tylko kafle, które
 ##     nie były już pod pasem; przekrój bez dziur i nic w otworze w wierszach po zawale, wszystko pod jednym węzłem `RockFall`; przy tych
 ##     samych wierszach nic.
+## (10) krawędzie szybów i włazów (1.7.938): pas podłogi, a przy podłodze także pas boku szybu, dochodzi do RIM od krawędzi i gaśnie do
+##     linii kafla (BUTT); kafel narożny ma tam pełny brzeg, za nim jest przycięty; dokładnie `WANT_LIP` i `WANT_WALL_LIP` (przy kracie
+##     włazu 1.2 bok zostaje płaski); żaden kafel podłogi nad krawędzią otworu nie zostaje płaski.
+## (11) betonowe szyby 1.3 (`Rockring3D.shaft_cells`, 1.7.938): boki trzech szybów z pasów betonu od tunelu do wylotu (`WANT_SHAFT`,
+##     SHAFT_EDGES krawędzi więcej niż z `no_shafts`, w 1.1 i 1.2 żadnej), wzór pozostałych pasów bez zmian (każda krawędź w tym samym
+##     miejscu wzoru), mur w tle zostaje (komórki szybów poza skórą), płyta muru zachodzi pod beton (`plates`) dalej, niż beton cofa się
+##     przy ścianie tła.
+## (12) pomosty oparte o pas boku (1.7.938): `WANT_DECKS` styków; pas pod końcem pokładu płytszy (`Rockring3D.deck_k`, shader `decks`):
+##     pokład najdalej DECK_GAP od skały i betonu, najwyżej 4 pomosty na moduł, parametry węzłów zgodne z odcinkiem; warga przekroju zostaje.
+## (13) dwa wolne końce na jednej linii (1.3: szyb 38–43, prawy bok w kolumnie 43, styk wierszy 29/30 — koniec betonowego boku szybu i
+##     początek skalnego boku tunelu; `WANT_FLAPS`): postrzępiony brzeg za końcem leży w shaderze wyżej niż zejście sąsiada (`FLAP_Z`),
+##     więc w zakładzie nie migocze; kod shadera z `material` z podstawionymi stałymi, kompiluje się.
 ## godot --headless --path prototype -s tools/test_rockring.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -41,6 +53,19 @@ const WANT_FALL := {"z1_m1": [[2, Vector2i(231, 29), Vector2i(231, 33), 4, 4]],
 ## Krawędzie przy zawale bez pasa w żadnej wersji, choć mają materiał: 1.2 — podłoga (66, 38) jest jednym kaflem między pasem sprzed zawału
 ## a nową ścianą (pas na jednym kaflu miałby same dociągnięte końce).
 const WANT_BARE := {"z1_m2": [Vector3i(66, 38, 3)]}
+## (10) krawędzie szybów i włazów: [krawędź na końcu odcinka, koniec (0 — początek, 1 — koniec)] podłogi i boków
+const WANT_LIP := {"z1_m1": [[Vector3i(217, 33, 3), 1], [Vector3i(222, 33, 3), 0]],
+	"z1_m2": [[Vector3i(158, 29, 3), 0], [Vector3i(214, 39, 3), 1], [Vector3i(217, 39, 3), 0]], "z1_m3": []}
+const WANT_WALL_LIP := {"z1_m1": [[Vector3i(218, 34, 1), 1], [Vector3i(221, 34, 2), 0]], "z1_m2": [], "z1_m3": []}
+## (11) boki betonowych szybów: [strona, pierwsza krawędź, ostatnia, koniec 0, koniec 1]
+const WANT_SHAFT := {"z1_m1": [], "z1_m2": [], "z1_m3": [[1, Vector2i(95, 35), Vector2i(95, 27), 2, 0], [1, Vector2i(152, 35), Vector2i(152, 27), 2, 0],
+	[2, Vector2i(43, 27), Vector2i(43, 29), 0, 0], [2, Vector2i(100, 27), Vector2i(100, 35), 0, 2], [2, Vector2i(157, 27), Vector2i(157, 35), 0, 2]]}
+const SHAFT_EDGES := 35
+## (12) końce pomostów opartych o pas boku i najdalsza szpara między pokładem a pasem
+const WANT_DECKS := {"z1_m1": 9, "z1_m2": 15, "z1_m3": 13}
+const DECK_GAP := 0.035
+## (13) styki dwóch wolnych końców: [strona, ostatnia krawędź jednego odcinka, pierwsza drugiego] (po kolei); wymagane — reszta do wypisu
+const WANT_FLAPS := {"z1_m3": [[2, Vector2i(43, 29), Vector2i(43, 30)]]}
 var _crates := {}                          ## skrzynie bieżącej mapy (`Rockskin3D._crates` przegląda całą mapę)
 
 func _check(ok: bool, msg: String) -> void:
@@ -67,6 +92,8 @@ func _process(_dt: float) -> bool:
 		for id: String in maps:
 			_check_map(id, maps[id])
 		_check_platform(maps["z1_m2"])
+		_check_shafts(maps)
+		_check_flap_shader()
 	Level3D.set_skin({})
 	Level3D.set_niches({}, [])
 	Level3D.set_shells([], [])
@@ -211,6 +238,9 @@ func _check_map(id: String, consts: Dictionary) -> void:
 	_check_path(id, rows, segs, boxes)
 	_check_section(id, consts, root, segs, boxes)
 	_check_marks(id, rows, boxes)
+	_check_lips(id, consts, segs, boxes)
+	_check_decks(id, segs, root)
+	_check_flaps(id, segs)
 	for g in segs:                                             # (7)
 		for e: Vector3i in g["edges"]:
 			_check(not Rockskin3D.in_zone(e.x, e.y), "%s: pas przy kaflu %s, który zasypie zawał albo odsłoni kopanie" % [id, e])
@@ -498,3 +528,228 @@ func _check_marks(id: String, rows: Array, boxes: Dictionary) -> void:
 		_check(Level3D._erode_bits(rows, k.x, k.y, {}) == 0, "%s: kafel %s przycięty i nadgryziony naraz" % [id, k])
 	root.free()
 	Level3D.set_skin({})
+
+## (10) krawędzie szybów i włazów: koniec BUTT na linii kafla, pełny brzeg kafla narożnego, żaden kafel nad krawędzią otworu płaski.
+func _check_lips(id: String, consts: Dictionary, segs: Array[Dictionary], boxes: Dictionary) -> void:
+	var rows: Array = consts["MAP"]
+	var got: Array = []
+	var walls: Array = []
+	var rim := Rockring3D.RIM
+	for g: Dictionary in segs:
+		var ed: Array = g["edges"]
+		var d := float(Rockring3D.CUT[g["strip"]])
+		for end in 2:
+			if not bool(g.get("lip%d" % end, false)):
+				continue
+			var e: Vector3i = ed[0] if end == 0 else ed[-1]
+			(got if int(g["side"]) == Rockring3D.Side.FLOOR else walls).append([e, end])
+			_check(int(g["e%d" % end]) == Rockring3D.End.BUTT, "%s: krawędź otworu %s bez BUTT" % [id, e])
+			var seg := Vector4(0.0, float(g["len"]), float(g["e0"]), float(g["e1"]))
+			var into := -1.0 if String(g["strip"]).ends_with("floor") else 1.0
+			for z: float in [-2.3, 0.0, 0.6, 1.05]:
+				for y: float in [0.1, 0.25]:
+					var q := Rockring3D.bend(Vector3(seg.x if end == 0 else seg.y, y * into, z), seg)
+					_check(absf(q.y) < 0.001, "%s: koniec przy otworze %s %.3f m od linii kafla" % [id, e, q.y])
+			var inside := Vector2.ZERO                                 # punkt pełnego brzegu i punkt tuż za nim (m od lewego dolnego rogu kafla)
+			var cut_in := Vector2.ZERO
+			match e.z:
+				Rockring3D.Side.FLOOR:
+					inside = Vector2(rim * 0.5 if end == 0 else T - rim * 0.5, T - rim * 0.5)
+					cut_in = Vector2(rim + 0.05 if end == 0 else T - rim - 0.05, T - d * 0.5)
+				Rockring3D.Side.LEFT:
+					inside = Vector2(T - rim * 0.5, rim * 0.5 if end == 0 else T - rim * 0.5)
+					cut_in = Vector2(T - d * 0.5, rim + 0.05 if end == 0 else T - rim - 0.05)
+				Rockring3D.Side.RIGHT:
+					inside = Vector2(rim * 0.5, T - rim * 0.5 if end == 0 else rim * 0.5)
+					cut_in = Vector2(d * 0.5, T - rim - 0.05 if end == 0 else rim + 0.05)
+			var k := Rockring3D.solid_of(e)
+			var rest: Array = boxes.get(k, [])
+			_check(rest.any(func(b: Rect2) -> bool: return b.has_point(inside)), "%s: kafel %s bez pełnego brzegu przy otworze" % [id, k])
+			_check(not rest.any(func(b: Rect2) -> bool: return b.has_point(cut_in)), "%s: kafel %s nieprzycięty za brzegiem" % [id, k])
+	got.sort()
+	walls.sort()
+	var key := id.get_slice(" ", 0)
+	_check(got == WANT_LIP.get(key, []), "%s: krawędzie otworów %s zamiast %s" % [id, got, WANT_LIP.get(key, [])])
+	_check(walls == WANT_WALL_LIP.get(key, []), "%s: boki przy otworach %s zamiast %s" % [id, walls, WANT_WALL_LIP.get(key, [])])
+	var have := {}
+	for g: Dictionary in segs:
+		for e: Vector3i in g["edges"]:
+			have[e] = true
+	var missing: Array = []                                        # narożnik zewnętrzny podłoga → bok poza strefami bez pasa
+	for a: Dictionary in Rockskin3D.plan(consts["FRONT"], rows):
+		for o: Vector2i in a["cells"]:
+			if Rockskin3D.in_zone(o.x, o.y):
+				continue
+			var e := Vector3i(o.x, o.y, Rockring3D.Side.FLOOR)
+			var k := Rockring3D.solid_of(e)
+			if _open(rows, k) or not Rockring3D._mat(rows, k) in ["R", "C"]:
+				continue
+			for step: int in [-1, 1]:
+				var l: Array = Rockring3D._link(rows, _crates, e, step)
+				if int(l[1]) == -1 and not Rockskin3D.in_zone((l[0] as Vector3i).x, (l[0] as Vector3i).y) and not have.has(e):
+					missing.append(e)
+	_check(missing.is_empty(), "%s: płaskie kafle nad krawędzią otworu %s" % [id, missing])
+	print("%s: krawędzie otworów %s, boki %s" % [id, got, walls])
+
+## Położenie krawędzi we wzorze: krawędź → [m wzdłuż wzoru, pas] (początek odcinka przy krawędzi szybu leży RIM dalej, `lip0`).
+func _edge_pos(segs: Array[Dictionary]) -> Dictionary:
+	var out := {}
+	for g: Dictionary in segs:
+		var es: Array = g["edges"]
+		var s := float(g["s"]) - (Rockring3D.RIM if bool(g.get("lip0", false)) else 0.0)
+		for j in es.size():
+			out[es[j]] = [s + float(j) * T, g["strip"]]
+	return out
+
+## (11) boki betonowych szybów: pasy od tunelu do wylotu, wzór reszty pasów w miejscu, mur w tle, płyty muru pod betonem.
+func _check_shafts(maps: Dictionary) -> void:
+	for id: String in maps:
+		var consts: Dictionary = maps[id]
+		var rows: Array = consts["MAP"]
+		var front: Array = consts["FRONT"]
+		RockskinTest.setup(consts)
+		_crates = Rockskin3D._crates(rows)
+		Rockskin3D._plan.erase("segments")
+		Rockring3D.no_shafts = true
+		var base := Rockring3D.segments(rows, front)
+		_check(Rockring3D.plates(rows, front).is_empty(), "%s: płyty muru poszerzone bez pasów szybów" % id)
+		Rockskin3D._plan.erase("segments")
+		Rockring3D.no_shafts = false
+		var segs := Rockring3D.segments(rows, front)
+		var pb := _edge_pos(base)
+		var pn := _edge_pos(segs)
+		var moved := 0
+		for e: Vector3i in pb:
+			if not pn.has(e) or absf(float(pn[e][0]) - float(pb[e][0])) > 0.001 or pn[e][1] != pb[e][1]:
+				moved += 1
+		_check(moved == 0, "%s: %d krawędzi pasów zmieniło miejsce we wzorze przez szyby" % [id, moved])
+		var fresh := {}
+		for e: Vector3i in pn:
+			if not pb.has(e):
+				fresh[e] = true
+		var want_n := SHAFT_EDGES if id == "z1_m3" else 0
+		_check(fresh.size() == want_n, "%s: %d krawędzi szybów zamiast %d" % [id, fresh.size(), want_n])
+		var skin := Rockskin3D.cells(front, rows)
+		var want_pl := {}
+		var got: Array = []
+		for g: Dictionary in segs:
+			var es: Array = g["edges"]
+			if not es.any(func(e: Vector3i) -> bool: return fresh.has(e)):
+				continue
+			var e0: Vector3i = es[0]
+			var e1: Vector3i = es[-1]
+			got.append([int(g["side"]), Vector2i(e0.x, e0.y), Vector2i(e1.x, e1.y), int(g["e0"]), int(g["e1"])])
+			_check(g["mat"] == "C" and g["strip"] == "croof", "%s: bok szybu %s z pasa %s" % [id, e0, g["strip"]])
+			for e: Vector3i in es:
+				if fresh.has(e):
+					var k := Vector2i(e.x, e.y)
+					_check(not skin.has(k), "%s: komórka szybu %s w skórze skały (mur w tle zniknie)" % [id, k])
+					_check(Level3D.back_wall_at(rows, k.x, k.y), "%s: komórka szybu %s bez muru w tle" % [id, k])
+					want_pl[k] = Vector2(Rockring3D.PLATE_IN, 0.0) if e.z == Rockring3D.Side.LEFT else Vector2(0.0, Rockring3D.PLATE_IN)
+			var s0 := float(g["s"])                                    # beton przy ścianie tła płytszy niż zakład płyty muru
+			var s1 := s0 + float(g["len"])
+			var worst := 0.0
+			for i in range(floori(s0 / Rockring3D.MOD), floori(s1 / Rockring3D.MOD) + 1):
+				var part := Rockring3D.parts("croof_" + String(Rockring3D.COLS[posmod(i, Rockring3D.COLS.size())]))
+				var seg := Vector4(s0 - float(i) * Rockring3D.MOD, s1 - float(i) * Rockring3D.MOD, float(g["e0"]), float(g["e1"]))
+				for p: Vector3 in (part["skin"] as Mesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+					if p.z >= -2.15 and p.z <= -2.05 and p.x >= seg.x and p.x <= seg.y:
+						worst = maxf(worst, Rockring3D.bend(p, seg).y)
+			_check(worst < Rockring3D.PLATE_IN - 0.02, "%s: beton szybu %s cofa się przy ścianie tła o %.2f m, płyta muru zachodzi %.2f m" % [id, e0, worst, Rockring3D.PLATE_IN])
+		got.sort()
+		_check(got == WANT_SHAFT[id], "%s: boki szybów %s zamiast %s" % [id, got, WANT_SHAFT[id]])
+		var pl := Rockring3D.plates(rows, front)
+		_check(pl == want_pl, "%s: płyty muru %s zamiast %s" % [id, pl, want_pl])
+		if id == "z1_m3":
+			for k: Vector2i in [Vector2i(97, 30), Vector2i(154, 30), Vector2i(40, 27)]:
+				_check(not skin.has(k) and Level3D.back_wall_at(rows, k.x, k.y), "%s: w środku szybu %s nie ma muru w tle" % [id, k])
+		print("%s: szyby — krawędzi %d, odcinków %d, płyt muru %d" % [id, fresh.size(), got.size(), pl.size()])
+
+## (13) wolne końce dwóch odcinków przy sobie (ta sama strona, sąsiednie krawędzie): brzeg za końcem nad zejściem sąsiada.
+func _check_flaps(id: String, segs: Array[Dictionary]) -> void:
+	var ends: Array = []                                       # [strona, krawędź] wolnych końców
+	for g in segs:
+		var es: Array = g["edges"]
+		if int(g["e0"]) == Rockring3D.End.FREE:
+			ends.append(es[0])
+		if int(g["e1"]) == Rockring3D.End.FREE:
+			ends.append(es[-1])
+	var got: Array = []
+	for a in ends.size():
+		for b in range(a + 1, ends.size()):
+			var ea: Vector3i = ends[a]
+			var eb: Vector3i = ends[b]
+			if ea.z == eb.z and absi(ea.x - eb.x) + absi(ea.y - eb.y) == 1:
+				var p := [Vector2i(ea.x, ea.y), Vector2i(eb.x, eb.y)]
+				p.sort()
+				got.append([ea.z, p[0], p[1]])
+	got.sort()
+	for w: Array in WANT_FLAPS.get(id, []):
+		_check(got.has(w), "%s: brak styku dwóch wolnych końców %s" % [id, w])
+	print("%s: styki wolnych końców %s" % [id, got])
+
+## (13) shader modułu przy końcu odcinka (wariant ENDS, jak w grze z `material`): brzeg za wolnym końcem — x przed początkiem przy
+## FREE na początku, za końcem przy FREE na końcu — wyżej o co najmniej 1,5 mm; podstawione stałe, shader się kompiluje (pusta lista
+## uniformów to błąd kompilacji, nawet bez okna).
+func _check_flap_shader() -> void:
+	var fz := Rockring3D.FLAP_Z
+	_check(fz.y - fz.x >= 0.0015, "brzeg za wolnym końcem tylko %.1f mm nad zejściem sąsiada (migotanie)" % ((fz.y - fz.x) * 1000.0))
+	var sh := Rockring3D.material("roof_" + String(Rockring3D.COLS[0]), "roof", true).shader
+	var c := "vec2(%.4f, %.4f)" % [fz.x, fz.y]
+	_check(not sh.code.contains("FLAPZ_C") and sh.code.contains("past ? %s.y : %s.x" % [c, c]), "shader pasów bez podniesionego brzegu za wolnym końcem (stała FLAP_Z niepodstawiona)")
+	_check(sh.code.contains("bool past = (seg.z < 0.5 && v_p.x < seg.x) || (seg.w < 0.5 && v_p.x > seg.y);"), "shader pasów: brzeg za wolnym końcem liczony nie po tej stronie końca")
+	_check(not sh.get_shader_uniform_list().is_empty(), "shader pasów (ENDS) się nie kompiluje")
+
+## (12) pomosty oparte o pas boku: pas pod końcem pokładu płytszy, parametry węzłów zgodne z odcinkiem.
+func _check_decks(id: String, segs: Array[Dictionary], root: Node3D) -> void:
+	_check(Rockring3D.DECK_Z.y + Level3D.deck_half("-") < Level3D.DEPTH_FRONT - 0.05, "pomosty: spłycenie sięga wargi przekroju")
+	var want := {}                                                 # nazwa węzła → [decks, deck_z]
+	var n := 0
+	var worst := 0.0
+	var at := ""
+	for j in segs.size():
+		var g := segs[j]
+		var dl: Array = g.get("decks", [])
+		n += dl.size()
+		if dl.is_empty():
+			continue
+		_check(int(g["side"]) == Rockring3D.Side.LEFT or int(g["side"]) == Rockring3D.Side.RIGHT, "%s: pomost na pasie strony %d" % [id, g["side"]])
+		var s0 := float(g["s"])
+		var s1 := s0 + float(g["len"])
+		for i in range(floori((s0 - Rockring3D._over(int(g["e0"]))) / Rockring3D.MOD), floori((s1 + Rockring3D._over(int(g["e1"]))) / Rockring3D.MOD) + 1):
+			var seg := Vector4(s0 - float(i) * Rockring3D.MOD, s1 - float(i) * Rockring3D.MOD, float(g["e0"]), float(g["e1"]))
+			var near: Array[Vector2] = []
+			for dk: Vector2 in dl:
+				if seg.x + dk.x > -1.0 and seg.x + dk.x < Rockring3D.MOD + 1.0:
+					near.append(dk)
+			if near.is_empty():
+				continue
+			_check(near.size() <= 4, "%s: %d pomostów na jednym module odcinka %d" % [id, near.size(), j])
+			var dv := Vector4(1e4, 1e4, 1e4, 1e4)
+			var dz := 0.0
+			for q in mini(near.size(), 4):
+				dv[q] = seg.x + near[q].x
+				dz = maxf(dz, near[q].y)
+			want["RockRing_%d_%s_%d" % [j, g["strip"], i]] = [dv, dz]
+			var part := Rockring3D.parts(String(g["strip"]) + "_" + String(Rockring3D.COLS[posmod(i, Rockring3D.COLS.size())]))
+			for p: Vector3 in (part["skin"] as Mesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+				for dk: Vector2 in near:
+					if absf(p.x - seg.x - dk.x) <= Rockring3D.DECK_HH and absf(p.z) <= dk.y:
+						var q := Rockring3D.bend(Vector3(p.x, p.y * Rockring3D.deck_k(p, dv, dz), p.z), seg)
+						if q.y > worst:
+							worst = q.y
+							at = "%s %.2f m" % [(g["edges"] as Array)[0], dk.x]
+	_check(n == WANT_DECKS[id.get_slice(" ", 0)], "%s: %d styków pomostów z pasem zamiast %d" % [id, n, WANT_DECKS[id.get_slice(" ", 0)]])
+	_check(worst < DECK_GAP, "%s: koniec pokładu %.1f cm od pasa (%s)" % [id, worst * 100.0, at])
+	var seen := 0
+	for c in root.get_children():
+		var w: Variant = want.get(String(c.name))
+		var dv: Variant = (c as GeometryInstance3D).get_instance_shader_parameter("decks") if c is GeometryInstance3D else null
+		if w == null:
+			_check(dv == null or (dv as Vector4).x > 1e3, "%s: węzeł %s ma pomosty, których odcinek nie ma" % [id, c.name])
+			continue
+		seen += 1
+		_check(dv is Vector4 and (dv as Vector4).is_equal_approx(w[0]), "%s: węzeł %s pomosty %s zamiast %s" % [id, c.name, dv, w[0]])
+		_check(is_equal_approx(float((c as GeometryInstance3D).get_instance_shader_parameter("deck_z")), float(w[1])), "%s: węzeł %s głębokość pomostu" % [id, c.name])
+	_check(seen == want.size(), "%s: %d z %d modułów z pomostami zbudowanych" % [id, seen, want.size()])
+	print("%s: pomosty — styków %d, modułów %d, koniec pokładu najdalej %.1f cm od pasa (%s)" % [id, n, want.size(), worst * 100.0, at])

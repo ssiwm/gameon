@@ -23,6 +23,15 @@ extends SceneTree
 ##     na zewnątrz, krążki przodem i tyłem na zewnątrz, mokry przebieg; skarpa tylko przy rampie, pod wierzchem w pasie gry; runo i krawędź
 ##     przekroju nie stoją nad licem (korzenie całą szerokością), a reszta zostaje na tych samych miejscach; skarpa podnosi tylko runo z wierzchu
 ##     pod sobą, inne piętro w tych kolumnach (1.1: wiersz 23 nad rampą) zostaje.
+## (10) połączenia (punkt 8, 1.7.938): podpory pomostów (`Level3D.deck_support_parts`) z oczepem pod pomostem, zastrzałami od wysokości
+##     `DECK_KNEE_FROM` z końcami w oczepie i w nodze, nogą w cieczy zanurzoną głęboko i podkładką na gruncie, nic w pasie chodu; słupy wiaty
+##     1.2 (`Level3D.shed_posts`) z zastrzałami w oczepie i słupie, podwalinami na gruncie i słupami w cieczy pod powierzchnią.
+## (11) drzwi kryjówki (`hubdoor3d.gd`, 1.7.938): wyjście, strzelnica i D-7 w obrysie z 1.7.937, tył ościeżnicy w licu ściany, nic przed
+##     FRONT_MAX, bez kolizji, warstwa świata, blacha i drewno z tekstur gry, bez rdzy (minia), nity bez cienia, zawiasy, przody ścianek na
+##     zewnątrz, bez współpłaszczyznowych lic, siatki z pamięci przy drugiej budowie.
+## (12) plandeki kryjówki (`tarp3d.gd`, 1.7.938): siatka zamknięta poza dołem i tyłem pod fartuchem (także tylne narożniki wierzchu), ścianki na zewnątrz, nic w meblach i wierzch ≥ 2 cm nad
+##     nimi, przód za −0,05 m, fałdy, dół nierówny i pod posadzką, wiązania podciągnięte, kolor z wierzchołków w trzech odcieniach, ta sama
+##     siatka przy powtórnej budowie, budżet trójkątów, brezent bez cienia, bryła cienia pod nim, płat pod plandeką w obrysie.
 ## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -34,6 +43,8 @@ const Floor3D := preload("res://scripts/floor3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
 const Plaster3D := preload("res://scripts/plaster3d.gd")
 const LogStep3D := preload("res://scripts/logstep3d.gd")
+const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
+const Tarp3D := preload("res://scripts/tarp3d.gd")
 const CAMPAIGN := ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]
 ## Sprawdzone ręcznie na mapach: [mapa, kolumna, wiersz, kierunek przejścia]. Kampania w 1.1–1.3 idzie górą w głąb mapy i wraca dołem.
 const WAYS := [["z1_m1", 100, 20, 1.0], ["z1_m1", 100, 32, -1.0], ["z1_m2", 120, 22, 1.0], ["z1_m2", 120, 47, -1.0],
@@ -62,6 +73,9 @@ func _process(_dt: float) -> bool:
 	_check_floors()
 	_check_plaster()
 	_check_log_steps()
+	_check_supports()
+	_check_hub_doors()
+	_check_tarps()
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
@@ -929,3 +943,398 @@ func _on_slope(x: float, y0: float) -> bool:
 		if u > float(sl["ua"]) and u < float(sl["ub"]) and y0 <= tr + 0.001 and y0 >= tr - 0.45:
 			return true
 	return false
+
+## (10) Podpory pomostów i wiat (1.7.938): zastrzał kończy się w oczepie, dołem w nodze, oczep pod tylną krawędzią pokładu, podkładka
+## na suchym gruncie, w cieczy noga pod dnem niecki i bez podkładki, nic nowego w pasie gry.
+func _check_supports() -> void:
+	var T := Level3D.T
+	Level3D.set_steps({}, {}, {})
+	Level3D.tower_skip = Rect2i()
+	Level3D.set_niches({}, [])
+	Level3D.rock_rects = []
+	for ch: String in ["-", "="]:                                   # (10a) pomost na gruncie i nad wodą
+		var rows := ["..........", ".." + ch.repeat(5) + "...", "..........", "..........", "..........", "#####~~~##", "##########"]
+		Level3D.set_shells([], rows)
+		var p := Level3D.deck_support_parts(rows)
+		_check((p["caps"] as Array).size() == 1 and (p["knees"] as Array).size() == 2 and (p["feet"] as Array).size() == 1 and (p["legs"] as Array).size() == 2,
+				"podpory %s: oczepów %d, zastrzałów %d, podkładek %d, nóg %d zamiast 1, 2, 1, 2" % [ch, (p["caps"] as Array).size(), (p["knees"] as Array).size(), (p["feet"] as Array).size(), (p["legs"] as Array).size()])
+		_check_deck_parts("pomost %s" % ch, rows, p)
+		for l: Array in p["legs"]:
+			var post: Transform3D = l[0]
+			if String(l[2]) == "~":
+				_check(post.origin.y - post.basis.y.length() * 0.5 <= float(l[1]) - float(Level3D.LIQUID_POST_SINK["~"]) + 0.001, "pomost %s: noga w wodzie kończy się nad dnem niecki" % ch)
+	for m: String in ["z1_m1", "z1_m3"]:                             # (10b) jak w grze (`view3d.gd` `_level_step`)
+		var cm: Dictionary = (load("res://scripts/maps/%s.gd" % m) as Script).get_script_constant_map()
+		var rows: Array = cm["MAP"]
+		Level3D.set_shells(cm["FRONT"], rows)
+		var nat: Array = cm.get("STEPS", [])
+		Level3D.set_steps(Step3D.cells(rows, nat), Step3D.hidden_posts(rows, nat), Step3D.trunk_cells(rows, nat))
+		var wt: Dictionary = cm.get("WATCHTOWER", {})
+		Level3D.tower_skip = Watchtower3D.rect(wt) if not wt.is_empty() else Rect2i()
+		var p := Level3D.deck_support_parts(rows)
+		_check_deck_parts(m, rows, p)
+		var tall := 0
+		var braced := {}
+		for k: Array in p["knees"]:
+			braced[k[1]] = true
+		for l: Array in p["legs"]:
+			var post: Transform3D = l[0]
+			if post.origin.y + post.basis.y.length() * 0.5 - float(l[1]) > Level3D.DECK_KNEE_FROM:
+				tall += 1
+				_check(braced.has(post), "%s: noga w %.1f m bez zastrzału" % [m, post.origin.x])
+		print("%s: podpory pomostów: oczepów %d, nóg %d (wysokich %d), zastrzałów %d, podkładek %d" % [m, (p["caps"] as Array).size(), (p["legs"] as Array).size(), tall, (p["knees"] as Array).size(), (p["feet"] as Array).size()])
+		if m == "z1_m1":
+			_check((p["caps"] as Array).size() == 6 and (p["knees"] as Array).size() >= 16 and (p["feet"] as Array).size() >= 15, "z1_m1: podpory pomostów 1.1 zniknęły")
+	Level3D.set_steps({}, {}, {})
+	Level3D.tower_skip = Rect2i()
+	var cm2: Dictionary = (load("res://scripts/maps/z1_m2.gd") as Script).get_script_constant_map()   # (10c) wiata 1.2
+	var rows2: Array = cm2["MAP"]
+	Level3D.set_shells(cm2["FRONT"], rows2)
+	var sheds := 0
+	for run: Dictionary in Level3D.roof_runs(rows2):
+		if bool(run["steel"]) or (run["posts"] as Array).is_empty():
+			continue
+		sheds += 1
+		var sp := Level3D.shed_posts(rows2, run, 0.18)
+		var xr := Level3D.roof_x(rows2, run)
+		var y_bot := -float(int(run["r"]) + 1) * T
+		var caps := {}
+		for pz: float in [Level3D.POST_Z, Level3D.ROOF_POST_FRONT]:
+			caps[pz] = Level3D._span_box(Vector3(xr.x + 0.05, y_bot, pz - Level3D.ROOF_POST * 0.5), Vector3(xr.y - 0.05, y_bot + 0.18 * 1.4, pz + Level3D.ROOF_POST * 0.5))
+		for k: Array in sp["knees"]:
+			var kn: Transform3D = k[0]
+			var post: Transform3D = k[1]
+			_check(_ends_in(kn, 0.5, caps[Level3D.POST_Z if absf(post.origin.z - Level3D.POST_Z) < 0.01 else Level3D.ROOF_POST_FRONT]) and _ends_in(kn, -0.5, post), "wiata %d: zastrzał w %.1f m nie kończy się w oczepie i słupie" % [int(run["c0"]), kn.origin.x])
+		for l: Array in sp["posts"]:
+			var post: Transform3D = l[0]
+			var bot := post.origin.y - post.basis.y.length() * 0.5
+			if Level3D.LIQUID_POST_SINK.has(l[2]):
+				_check(bot <= float(l[1]) - float(Level3D.LIQUID_POST_SINK[l[2]]) + 0.001, "wiata: słup w „%s” kończy się nad dnem niecki" % l[2])
+		for f: Array in sp["feet"]:
+			var ab := _box_aabb(f[0])
+			_check(ab.end.z < Level3D.DEPTH_FRONT and (ab.position.z >= Step3D.STRIP or ab.end.z <= -Step3D.STRIP) and ab.end.y > float(f[2]) and ab.end.y <= float(f[2]) + 0.12 and ab.position.y < float(f[2]),
+					"wiata: podwalina %s poza miejscem" % ab)
+		print("z1_m2: wiata od %d: słupów %d, zastrzałów %d, podwalin %d" % [int(run["c0"]), (sp["posts"] as Array).size(), (sp["knees"] as Array).size(), (sp["feet"] as Array).size()])
+		_check((sp["knees"] as Array).size() == 20 and (sp["feet"] as Array).size() == 2, "z1_m2: wiata: %d zastrzałów i %d podwalin zamiast 20 i 2" % [(sp["knees"] as Array).size(), (sp["feet"] as Array).size()])
+	_check(sheds == 1, "z1_m2: %d drewnianych wiat zamiast 1" % sheds)
+
+## Oczepy, zastrzały, podkładki i nogi z `Level3D.deck_support_parts`.
+func _check_deck_parts(tag: String, rows: Array, p: Dictionary) -> void:
+	for k: Array in p["knees"]:
+		var kn: Transform3D = k[0]
+		_check(_ends_in(kn, 0.5, k[2]) and _ends_in(kn, -0.5, k[1]), "%s: zastrzał w %.1f m nie kończy się w oczepie i nodze" % [tag, kn.origin.x])
+		_check(absf(kn.basis.y.x) >= Level3D.KNEE_MIN - 0.001, "%s: zastrzał w %.1f m krótszy niż KNEE_MIN" % [tag, kn.origin.x])
+	for c: Array in p["caps"]:
+		var ab := _box_aabb(c[0])
+		var d: Dictionary = c[1]
+		var under: float = -float(int(d["r"])) * Level3D.T - float(Level3D.DECK_H[d["ch"]]) * Level3D.T + 0.01
+		_check(ab.end.y >= under - 0.011 and ab.end.y <= under + 0.001 and ab.end.z >= -Level3D.deck_half(d["ch"]), "%s: oczep %s nie pod tylną krawędzią pokładu" % [tag, ab])
+	for f: Array in p["feet"]:
+		var ab := _box_aabb(f[0])
+		var gy: float = f[2]
+		_check(ab.position.y < gy and ab.end.y > gy and ab.end.y <= gy + 0.12, "%s: podkładka %s nie na gruncie" % [tag, ab])
+	for key: String in ["caps", "knees", "feet"]:
+		for e: Array in p[key]:
+			var ab := _box_aabb(e[0])
+			_check(ab.position.z >= Step3D.STRIP or ab.end.z <= -Step3D.STRIP, "%s: %s %s w pasie gry" % [tag, key, ab])
+	for l: Array in p["legs"]:
+		var post: Transform3D = l[0]
+		if not Level3D.LIQUID_POST_SINK.has(l[2]) and Level3D.is_solid_ch(l[2]):
+			_check(p["feet"].any(func(f: Array) -> bool: return f[1] == post), "%s: noga w %.1f m na gruncie bez podkładki" % [tag, post.origin.x])
+
+## Cztery rogi końca belki (`end` 0,5 — górny, −0,5 — dolny wzdłuż osi y belki) w pudle `box` (2 mm zapasu).
+func _ends_in(beam: Transform3D, end: float, box: Transform3D) -> bool:
+	var inv := box.affine_inverse()
+	var tol := Vector3(0.002 / box.basis.x.length(), 0.002 / box.basis.y.length(), 0.002 / box.basis.z.length())
+	for sx: float in [-0.5, 0.5]:
+		for sz: float in [-0.5, 0.5]:
+			var q := inv * (beam.origin + beam.basis.y * end + beam.basis.x * sx + beam.basis.z * sz)
+			if absf(q.x) > 0.5 + tol.x or absf(q.y) > 0.5 + tol.y or absf(q.z) > 0.5 + tol.z:
+				return false
+	return true
+
+## Prostopadłościan obejmujący pudło 1×1×1 przekształcone przez `x`.
+func _box_aabb(x: Transform3D) -> AABB:
+	return x * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
+
+## (11) Drzwi kryjówki (`hubdoor3d.gd`, 1.7.938): w obrysie z 1.7.937, ościeżnica w licu ściany, nic przed FRONT_MAX, bez kolizji, warstwa
+## świata, materiały z tekstur gry, nity bez cienia, przody ścianek na zewnątrz, bez współpłaszczyznowych lic z przodu i z boków, pamięć siatek.
+func _check_hub_doors() -> void:
+	var outline := {"launch": Rect2(-1.05, 0.0, 2.1, 2.95), "range": Rect2(-0.8, 0.0, 1.6, 2.6), "d7": Rect2(-1.05, 0.0, 2.1, 2.95)}
+	var min_rivets := {"launch": 100, "range": 80, "d7": 100}
+	var hinges := {"launch": 3, "range": 2, "d7": 3}
+	for kind: String in HubDoor3D.KINDS:
+		var root := Node3D.new()
+		var t0 := Time.get_ticks_usec()
+		HubDoor3D.build(root, kind)
+		var ms := float(Time.get_ticks_usec() - t0) * 0.001
+		var box := AABB()
+		var first := true
+		var by_name := {}
+		for c: Node in root.get_children():
+			by_name[String(c.name)] = c
+			_check(not (c is CollisionObject3D) and not (c is NavigationRegion3D), "drzwi %s: %s to kolizja albo nawigacja" % [kind, c.name])
+			var gi := c as GeometryInstance3D
+			_check(gi != null and gi.layers == 1, "drzwi %s: %s poza warstwą świata" % [kind, c.name])
+			if gi == null:
+				continue
+			if gi is MultiMeshInstance3D:                                   # bez renderera MultiMesh nie oddaje instancji: obrys z `parts` niżej
+				continue
+			var ab := (gi as Node3D).transform * (gi as VisualInstance3D).get_aabb()
+			box = ab if first else box.merge(ab)
+			first = false
+			var mi := gi as MeshInstance3D
+			if mi != null and mi.mesh is ArrayMesh:
+				for s in mi.mesh.get_surface_count():
+					var arr := mi.mesh.surface_get_arrays(s)
+					var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+					var nr: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+					var idx := _tri_idx(arr)
+					var flip := 0
+					for t in range(0, idx.size(), 3):
+						var g := (v[idx[t + 1]] - v[idx[t]]).cross(v[idx[t + 2]] - v[idx[t]])
+						if g.length_squared() > 1e-12 and g.dot(nr[idx[t]] + nr[idx[t + 1]] + nr[idx[t + 2]]) > 0.0:
+							flip += 1
+					_check(flip == 0, "drzwi %s: %s: %d z %d trójkątów odwróconych" % [kind, c.name, flip, idx.size() / 3])
+		var pr := HubDoor3D.parts(kind)
+		var hr: Vector2 = HubDoor3D.SPEC[kind]["hinge"]
+		for q: Vector3 in pr["rivets"]:
+			box = box.merge(AABB(q + Vector3(-HubDoor3D.RIVET.x, -HubDoor3D.RIVET.x, 0.0), Vector3(2.0 * HubDoor3D.RIVET.x, 2.0 * HubDoor3D.RIVET.x, HubDoor3D.RIVET.z)))
+		for q: Vector3 in pr["bolts"]:
+			box = box.merge(AABB(q + Vector3(-HubDoor3D.BOLT.x, -HubDoor3D.BOLT.x, 0.0), Vector3(2.0 * HubDoor3D.BOLT.x, 2.0 * HubDoor3D.BOLT.x, HubDoor3D.BOLT.y)))
+		for x: Transform3D in pr["hinges"]:
+			box = box.merge(AABB(x.origin - Vector3(hr.x, hr.y * 0.5, hr.x), Vector3(2.0 * hr.x, hr.y, 2.0 * hr.x)))
+		var o: Rect2 = outline[kind]
+		_check(box.position.x >= o.position.x - 0.005 and box.end.x <= o.end.x + 0.005 and box.position.y >= -0.005 and box.end.y <= o.end.y + 0.005,
+				"drzwi %s: części %s poza obrysem z 1.7.937 %s" % [kind, box, o])
+		_check(box.position.z >= HubDoor3D.FACE_Z - 0.03 and box.position.z <= HubDoor3D.FACE_Z + 0.005, "drzwi %s: tył %.3f m nie w licu ściany" % [kind, box.position.z])
+		_check(box.end.z <= HubDoor3D.FRONT_MAX, "drzwi %s: przód %.3f m przed %.2f m" % [kind, box.end.z, HubDoor3D.FRONT_MAX])
+		for nm: String in ["DoorSteel", "DoorPaint", "DoorRivets", "DoorHinges", "DoorSeal"] + ([] if kind == "d7" else ["DoorBare"]):
+			_check(by_name.has(nm), "drzwi %s: brak %s" % [kind, nm])
+		if not by_name.has("DoorPaint") or not by_name.has("DoorRivets"):
+			continue
+		for nm: String in ["DoorSteel", "DoorPaint", "DoorBare"]:
+			if not by_name.has(nm):
+				continue
+			var sm := (by_name[nm] as GeometryInstance3D).material_override as StandardMaterial3D
+			_check(sm != null and sm.albedo_texture != null and sm.albedo_texture.resource_path.ends_with("metal_albedo.png"), "drzwi %s: %s bez blachy z gry" % [kind, nm])
+		for nm: String in ["DoorSeal", "DoorGlass"]:
+			if by_name.has(nm):
+				var sm := (by_name[nm] as GeometryInstance3D).material_override as StandardMaterial3D
+				_check(sm != null and sm.albedo_texture == null, "drzwi %s: %s z teksturą" % [kind, nm])
+		var rust := false
+		var pm := (by_name["DoorPaint"] as GeometryInstance3D).material_override as Material
+		while pm != null:
+			if String(pm.get_meta("grime", "")) == "rust":
+				rust = true
+			pm = pm.next_pass
+		_check(not rust, "drzwi %s: przebieg rdzy na malowanej blasze (kolor minii)" % kind)
+		var rv := by_name["DoorRivets"] as MultiMeshInstance3D
+		_check(rv.multimesh.instance_count >= int(min_rivets[kind]) and rv.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+				"drzwi %s: nitów %d (≥ %d), cień %d" % [kind, rv.multimesh.instance_count, int(min_rivets[kind]), rv.cast_shadow])
+		var hg := by_name["DoorHinges"] as MultiMeshInstance3D
+		_check(hg.multimesh.instance_count == int(hinges[kind]), "drzwi %s: zawiasów %d zamiast %d" % [kind, hg.multimesh.instance_count, int(hinges[kind])])
+		if kind == "d7":
+			_check(by_name.has("DoorWood") and by_name.has("DoorBolts"), "drzwi D-7 bez krzyża z desek i śrub")
+			if by_name.has("DoorWood"):
+				var wm := (by_name["DoorWood"] as GeometryInstance3D).material_override as StandardMaterial3D
+				_check(wm != null and wm.vertex_color_use_as_albedo and wm.albedo_texture != null and wm.albedo_texture.resource_path.ends_with("post_albedo.png"), "drzwi D-7: deski bez drewna z gry")
+		var bad := _coplanar(HubDoor3D.parts(kind)["boxes"])
+		_check(bad.is_empty(), "drzwi %s: %d współpłaszczyznowych lic, np. %s" % [kind, bad.size(), ", ".join(bad.slice(0, 3))])
+		var again := Node3D.new()
+		HubDoor3D.build(again, kind)
+		_check((again.get_node("DoorPaint") as MeshInstance3D).mesh == (by_name["DoorPaint"] as MeshInstance3D).mesh and (again.get_node("DoorRivets") as MultiMeshInstance3D).multimesh == rv.multimesh,
+				"drzwi %s: druga budowa liczy siatki od nowa" % kind)
+		print("drzwi %s: części %d, nitów %d, obrys %s, budowa %.1f ms" % [kind, root.get_child_count(), rv.multimesh.instance_count, box, ms])
+		again.free()
+		root.free()
+
+## Pary lic pudeł w jednej płaszczyźnie, zwróconych w tę samą stronę i nachodzących na siebie (migotanie): przody (+z) i boki (±x).
+func _coplanar(boxes: Dictionary) -> Array[String]:
+	var all: Array = []
+	for key: String in boxes.keys():
+		for x: Transform3D in boxes[key]:
+			all.append([key, _box_aabb(x)])
+	var out: Array[String] = []
+	for i in all.size():
+		for j in range(i + 1, all.size()):
+			var a: AABB = all[i][1]
+			var b: AABB = all[j][1]
+			for ax: int in [0, 2]:
+				for hi: bool in ([true] if ax == 2 else [false, true]):
+					var pa := a.end[ax] if hi else a.position[ax]
+					var pb := b.end[ax] if hi else b.position[ax]
+					if absf(pa - pb) > 0.0005:
+						continue
+					var ov := 1.0
+					for k: int in [0, 1, 2]:
+						if k == ax:
+							continue
+						ov *= maxf(0.0, minf(a.end[k], b.end[k]) - maxf(a.position[k], b.position[k]))
+					if ov > 1e-6:
+						out.append("%s %s / %s %s oś %d" % [all[i][0], a, all[j][0], b, ax])
+	return out
+
+## (12) Plandeki kryjówki (`tarp3d.gd`, 1.7.938) na trzech uśpionych stanowiskach, z obrysem mebli jak w grze (`view3d.gd` `_tarp_spans`).
+func _check_tarps() -> void:
+	var V3: GDScript = load("res://scripts/view3d.gd")
+	var v: Node = V3.new()
+	var foot := {"service_bench": Vector2(200, 144), "lab_bench": Vector2(200, 224), "lathe_bench": Vector2(280, 224)}   # znaczniki j, c, d w z1_hub
+	var total := 0
+	var tints := {}
+	for st: String in foot.keys():
+		var n: Node2D = (load("res://scripts/%s.gd" % st) as GDScript).new()
+		root.add_child(n)
+		var props: Array = n.get("station_props")
+		var spans: Array = v.call("_tarp_spans", props)
+		var bx := Tarp3D.box(spans, props)
+		var seed := Tarp3D.seed_of(foot[st])
+		tints[posmod(seed, Tarp3D.TINTS.size())] = true
+		var t0 := Time.get_ticks_usec()
+		var mesh := Tarp3D.mesh(spans, bx, seed)
+		var ms := float(Time.get_ticks_usec() - t0) * 0.001
+		var a := mesh.surface_get_arrays(0)
+		var vv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		var ii: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var role := Tarp3D.roles(spans, bx, seed)
+		var tris := ii.size() / 3
+		total += tris
+		var x0 := float(bx[0])
+		var x1 := float(bx[1])
+		var z0 := float(bx[2])
+		var z1 := float(bx[3])
+		_check(role.size() == vv.size() and not role.has(255), "%s: role %d dla %d wierzchołków (bez roli %d)" % [st, role.size(), vv.size(), role.count(255)])
+		if role.size() != vv.size():
+			n.free()
+			continue
+		# (12a) siatka zamknięta poza dołem i tyłem pod fartuchem (narożniki wierzchu zamknięte), (12b) ścianki na zewnątrz i przody zgodnie z ruchem wskazówek zegara
+		var edges := {}
+		var flip := 0
+		for t in tris:
+			var g := (vv[ii[t * 3 + 1]] - vv[ii[t * 3]]).cross(vv[ii[t * 3 + 2]] - vv[ii[t * 3]])
+			if g.length_squared() > 1e-12 and g.dot(nn[ii[t * 3]] + nn[ii[t * 3 + 1]] + nn[ii[t * 3 + 2]]) > 0.0:
+				flip += 1
+			for e in 3:
+				var p := ii[t * 3 + e]
+				var q := ii[t * 3 + (e + 1) % 3]
+				var key := Vector2i(mini(p, q), maxi(p, q))
+				edges[key] = int(edges.get(key, 0)) + 1
+		var open_bad := 0
+		var over2 := 0
+		for key: Vector2i in edges:
+			var c: int = edges[key]
+			if c > 2:
+				over2 += 1
+			elif c == 1:
+				var both := role[key.x] & role[key.y]
+				if not (both & 16 or both & Tarp3D.OPEN_BACK):   # otwarte tylko dół pasa i brzeg tyłu pod fartuchem (dziura nad nimi to błąd)
+					open_bad += 1
+		_check(flip == 0 and open_bad == 0 and over2 == 0, "%s: odwróconych trójkątów %d, otwartych krawędzi poza dołem i tyłem %d, krawędzi z ponad dwoma trójkątami %d" % [st, flip, open_bad, over2])
+		var bad := {"przód": [0, 0], "wierzch": [0, 0], "bok": [0, 0]}
+		for k in vv.size():
+			var r := role[k] & 15
+			var key := "przód" if r == 1 else ("wierzch" if r == 0 else ("bok" if r == 2 else ""))
+			if key == "":
+				continue
+			bad[key][1] += 1
+			var ok := nn[k].z > 0.0 if r == 1 else (nn[k].y > 0.0 if r == 0 else nn[k].x * signf(vv[k].x - (x0 + x1) * 0.5) > 0.0)
+			if not ok:
+				bad[key][0] += 1
+		for key: String in bad:
+			_check(int(bad[key][0]) <= int(bad[key][1]) / 100, "%s: %s: %d z %d wierzchołków zwróconych do środka" % [st, key, bad[key][0], bad[key][1]])
+		# (12c) meble przykryte: nic w bryle mebla, wierzch nad nim ≥ 2 cm, zapas przed meblem i na końcach na fałdy
+		var inside := 0
+		var clear := INF
+		var zf := -INF
+		for s: Array in spans:
+			zf = maxf(zf, float(s[4]))
+			for k in vv.size():
+				var p := vv[k]
+				if p.x > float(s[0]) + 0.005 and p.x < float(s[1]) - 0.005 and p.z > float(s[3]) + 0.005 and p.z < float(s[4]) - 0.005 and p.y > 0.0 and p.y < float(s[2]) - 0.005:
+					inside += 1
+				if (role[k] & 15) == 0 and p.x >= float(s[0]) and p.x <= float(s[1]) and p.z >= float(s[3]) and p.z <= float(s[4]):
+					clear = minf(clear, p.y - float(s[2]))
+		_check(inside == 0 and clear >= 0.02, "%s: wierzchołków w meblach %d, wierzch najmniej %.3f m nad meblem" % [st, inside, clear])
+		_check(z1 - zf >= Tarp3D.FOLD + 0.02 and Tarp3D.EDGE >= Tarp3D.FOLD + 0.02, "%s: za mało miejsca na fałdy przed meblem (%.3f m)" % [st, z1 - zf])
+		# (12d) przód za płaszczyzną gry, (12e) fałdy
+		var ab := mesh.get_aabb()
+		_check(ab.end.z <= -0.05, "%s: przód plandeki w %.3f m (nie dalej niż −0,05)" % [st, ab.end.z])
+		var zs: Array[float] = []
+		for k in vv.size():
+			if (role[k] & 15) == 1 and vv[k].y < 0.8:
+				zs.append(vv[k].z)
+		var zm := 0.0
+		for z in zs:
+			zm += z / float(zs.size())
+		var zsd := 0.0
+		for z in zs:
+			zsd += (z - zm) * (z - zm) / float(zs.size())
+		_check(sqrt(zsd) >= 0.012, "%s: fałdy przodu płytkie (odchylenie %.3f m)" % [st, sqrt(zsd)])
+		# (12f) dół: nierówny, pod posadzką i podciągnięty przy wiązaniach
+		var hi := Tarp3D.hem_info(spans, bx, seed)
+		var up := 0
+		var under := 0
+		var lo_y := INF
+		var fr: Array = hi["front"]
+		for f: Array in fr:
+			if float(f[2]) > 0.01:
+				up += 1
+			if float(f[2]) < 0.0:
+				under += 1
+			lo_y = minf(lo_y, float(f[2]))
+		for k in vv.size():
+			if role[k] & 16:
+				_check(vv[k].y >= -Tarp3D.HEM.x - 0.006, "%s: dół w %.3f m pod posadzką (głębiej niż wycięcie)" % [st, vv[k].y])
+				if vv[k].y < -Tarp3D.HEM.x - 0.006:
+					break
+		_check(float(up) >= 0.15 * fr.size() and float(under) >= 0.3 * fr.size() and lo_y <= -0.035,
+				"%s: dół przodu: uniesionych %d, pod posadzką %d z %d, najniżej %.3f m" % [st, up, under, fr.size(), lo_y])
+		var ties: Array = hi["ties"]
+		for u: float in ties:
+			var hu := -INF
+			for f: Array in fr:
+				if absf(float(f[1]) - u) < 0.02:
+					hu = maxf(hu, float(f[2]))
+			if hu > -INF:
+				_check(hu >= 0.7 * Tarp3D.TIE_LIFT, "%s: wiązanie w u %.2f nie podciąga dołu (%.3f m)" % [st, u, hu])
+		# (12g) kolor z wierzchołków
+		var cc: PackedColorArray = a[Mesh.ARRAY_COLOR]
+		var lum: Array[float] = []
+		for c in cc:
+			lum.append(c.get_luminance())
+		lum.sort()
+		var ref := Color(0.2, 0.21, 0.16).get_luminance()
+		var med := lum[lum.size() / 2] if not lum.is_empty() else 0.0
+		_check(not lum.is_empty() and lum[lum.size() * 9 / 10] / lum[lum.size() / 10] >= 1.25 and absf(med / ref - 1.0) <= 0.15,
+				"%s: kolor brezentu: p90/p10 %.2f, mediana %.3f (dawny %.3f)" % [st, lum[lum.size() * 9 / 10] / maxf(lum[lum.size() / 10], 1e-6) if not lum.is_empty() else 0.0, med, ref])
+		# (12h) ta sama siatka przy powtórnej budowie, (12i) budżet
+		var again := Tarp3D.mesh(spans, bx, seed)
+		_check(again.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] == vv, "%s: druga budowa daje inną siatkę" % st)
+		var pm := Tarp3D.proxy(spans, bx)
+		var ptris := pm.surface_get_array_len(0) / 3 if pm.surface_get_array_index_len(0) <= 0 else pm.surface_get_array_index_len(0) / 3
+		_check(tris <= 35000 and ptris <= 600, "%s: trójkątów %d (≤ 35 tys.), bryła cienia %d (≤ 600)" % [st, tris, ptris])
+		# (12j) cienie i płat pod plandeką
+		var node := Tarp3D.node(spans, bx, seed)
+		var cl := node.get_node("Cloth") as MeshInstance3D
+		var sp := node.get_node("ShadowProxy") as MeshInstance3D
+		var un := node.get_node("Under") as MeshInstance3D
+		_check(cl.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and sp.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				and un.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and cl.layers == 1 and sp.layers == 1 and un.layers == 1, "%s: cienie i warstwy plandeki" % st)
+		var pab := sp.mesh.get_aabb()
+		var top := -INF
+		for k in vv.size():
+			if (role[k] & 15) == 0:
+				top = maxf(top, vv[k].y)
+		_check(pab.position.x >= x0 + 0.05 and pab.end.x <= x1 - 0.05 and pab.position.z >= z0 + 0.05 and pab.end.z <= z1 - 0.05 and pab.end.y <= top - 0.04,
+				"%s: bryła cienia %s wystaje spod brezentu" % [st, pab])
+		var uab := un.transform * un.mesh.get_aabb()
+		_check(uab.position.x >= x0 - 0.071 and uab.end.x <= x1 + 0.071 and uab.position.z >= z0 - 0.071 and uab.end.z <= z1 + 0.071 and uab.position.y > 0.0,
+				"%s: płat pod plandeką %s poza obrysem" % [st, uab])
+		_check(cl.mesh == mesh or cl.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] == vv, "%s: plandeka w węźle inna niż z `mesh`" % st)
+		print("%s: plandeka %d trójkątów, bryła cienia %d, wiązań %d, dół uniesiony %d z %d, budowa %.0f ms" % [st, tris, ptris, ties.size(), up, fr.size(), ms])
+		node.free()
+		n.free()
+	_check(tints.size() == 3, "plandeki: %d odcienie zamiast 3" % tints.size())
+	_check(total >= 30000 and total <= 100000, "plandeki: razem %d trójkątów (30–100 tys.)" % total)
+	v.free()
