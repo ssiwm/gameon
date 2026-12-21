@@ -590,7 +590,7 @@ var _acc_dsl := Vector3.ZERO
 ## ręce tak jak przy A4 (`_acc_dsr`). `transitions` = 0 wyłącza (filmy i testy porównawcze).
 static var transitions := 1.0
 const STOP_T := 0.45                         ## s przysiadu i wybiegu po zatrzymaniu
-const STOP_DROP := 0.10                      ## m przysiadu bioder przy zatrzymaniu z pełnego biegu (95 px/s)
+const STOP_DROP := 0.112                     ## m przysiadu bioder przy zatrzymaniu z pełnego biegu (95 px/s)
 const STOP_LEAN := 10.0                      ## ° wybiegu tułowia do przodu po zatrzymaniu nóg
 const START_T := 0.30                        ## s wypadu przy ruszaniu z miejsca
 const START_DROP := 0.06                     ## m bioder niżej w wypadzie
@@ -3440,7 +3440,10 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	var w_idle := float(_aw["idle"]) / maxf(sum, 0.0001)
 	var w_run := (float(_aw["run"]) + float(_aw["crouch_walk"])) / maxf(sum, 0.0001)
 	var horiz_aim := 1.0 - smoothstep(0.20, 0.60, absf(sin(theta)))
-	lean += 6.5 * w_idle * _weld_w * horiz_aim * (1.0 - _clip_down)   # naturalny strzelecki skłon tułowia przy celowaniu z kolby w poziomie (P1-4)
+	var steady_aim := (1.0 - (clampf(sin(PI * clampf(land_t, 0.0, 1.0)) * land_str, 0.0, 1.0) if land_t >= 0.0 else 0.0)) \
+			* (1.0 - (clampf(sin(PI * clampf(_stop_t, 0.0, 1.0)) * _stop_k, 0.0, 1.0) if _stop_t >= 0.0 else 0.0)) \
+			* (1.0 - (clampf(_start_drive() * _start_k, 0.0, 1.0) if _start_t >= 0.0 else 0.0))
+	lean += 6.5 * w_idle * _weld_w * horiz_aim * (1.0 - _clip_down) * steady_aim   # naturalny strzelecki skłon tułowia przy celowaniu z kolby w poziomie (P1-4)
 	lean -= 9.0 * w_run * _back_w                                     # bieg tyłem: tułów odchylony do tyłu
 	lean += PUSH_STRAIN_LEAN * _strain_w * float(_aw["push"]) / maxf(sum, 0.0001)     # zaparcie się o stojącą skrzynię
 	var lunge := 0.0
@@ -3595,10 +3598,13 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	var dhip := Vector3(_hr_x.w, -_hr_x.z, 0.0)
 	_hr_dsr = _gp(_b["RightArm"]).origin - sr0 + dhip
 	_hr_dsl = _gp(_b["LeftArm"]).origin - sl0 + dhip
-	# przy stromym celowaniu w górę (>30°..72°) lub silnym odrzucie po trafieniu (`_hr_x.x`) policzek naturalnie odrywa się od kolby (trzyma głowę w strefie trafień `test_hit_react`!)
+	# przy stromym celowaniu w górę (>30°..72°), silnym odrzucie po trafieniu (`_hr_x.x`), twardym lądowaniu lub hamowaniu policzek naturalnie odrywa się od kolby (trzyma głowę w strefie trafień!)
 	var steep_up := smoothstep(deg_to_rad(30.0), deg_to_rad(72.0), theta)
 	var hit_lift := clampf(absf(_hr_x.x) / 12.0, 0.0, 1.0)
-	var cw := _weld_w * (1.0 - 0.88 * steep_up) * (1.0 - hit_lift)
+	var land_lift := clampf(0.75 * sin(PI * clampf(land_t, 0.0, 1.0)) * land_str, 0.0, 1.0) if land_t >= 0.0 else 0.0
+	var stop_lift := clampf(0.55 * sin(PI * clampf(_stop_t, 0.0, 1.0)) * _stop_k, 0.0, 1.0) if _stop_t >= 0.0 else 0.0
+	var start_lift := clampf(0.55 * _start_drive() * _start_k, 0.0, 1.0) if _start_t >= 0.0 else 0.0
+	var cw := _weld_w * (1.0 - 0.88 * steep_up) * (1.0 - maxf(maxf(hit_lift, land_lift), maxf(stop_lift, start_lift)))
 	if cw > 0.001:                                                # Q6: policzek przy kolbie — szyja opuszcza policzek, głowa prostuje wzrok na 0° w oś przyrządów!
 		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(CHEEK_NECK) * cw * aim_k)
 		_rot_world(_b["Head"], Vector3.BACK, (theta * CHEEK_FOLLOW - deg_to_rad(CHEEK_HEAD)) * cw * aim_k)
@@ -3691,9 +3697,13 @@ static func _swing_twist(q: Quaternion, ax: Vector3) -> Array:
 ## skręcona względem goleni ponad ANKLE_TWIST wraca do granicy (obrót wokół osi goleni). Najpierw na pozie animowanej (cel ragdolla),
 ## potem `rag` = true po ragdollu: cząstki trzyma już zawias w fizyce (enemy_ragdoll.gd `_solve_knees`), więc kolano zostaje na
 ## cząstce, a stopa bez własnego skrętu względem goleni celuje w cząstkę palców — z wagą ragdolla.
+func _static_unarmed_idle() -> bool:
+	return (not _armed_now) and _pump_w < 0.001 and _work_w < 0.001 and _down < 0.01 and _grab_w < 0.01 and not _climbing() and not hit_active() and float(_aw.get("crouch", 0.0)) < 0.01 and float(_aw.get("revive", 0.0)) < 0.01
+
+
 func _align_knees(rag := false) -> void:
-	# R12 P2-1: W statycznym podglądzie bez broni (`not _armed_now`) zostawiamy delikatne −6,5° wyprostowania kolan z `_pose_legs` (kompensacja krzywizny spodni Meshy)
-	if not rag and not _armed_now and _stand_w > 0.5 and _down < 0.01 and _grab_w < 0.01 and not _climbing():
+	# R12 P2-1: W statycznym podglądzie bez broni zostawiamy delikatne wyprostowanie kolan z `_pose_legs` (kompensacja krzywizny spodni Meshy; wyłączone przy pompowaniu/pracy/kucaniu)
+	if not rag and _static_unarmed_idle() and _stand_w > 0.5:
 		return
 	var w := smoothstep(0.0, 1.0, _rag_w) if rag and _rag != null else 0.0
 	if (rag and w <= 0.0) or _knee_rest.size() < 2 or int(_b.get("Spine1", -1)) < 0:
@@ -4419,25 +4429,26 @@ func _ground_hips() -> void:
 	var planted := (float(_aw.get("idle", 0.0)) + float(_aw.get("crouch", 0.0))) / maxf(sum, 0.0001)
 	if (planted <= 0.995 and _stand_w < 0.001) or _down >= 0.12 or _grab_w >= 0.01 or _climbing():
 		return
-	var drop := 0.0 if _armed_now else -INF
+	var unarmed_idle := _static_unarmed_idle()
+	var drop := -INF if unarmed_idle else 0.0
 	for side in ["Left", "Right"]:
 		var start := _gp(_b[side + "UpLeg"]).origin
 		var target := (_clip_foot[side] as Transform3D).origin if _clip_w > 0.0 else Vector3(_origin_x, _ankle_y, _sk.get_bone_global_rest(_b[side + "Foot"]).origin.z)
 		var stand_tgt := (_stand_foot[side] as Transform3D).origin
-		if not _armed_now:
+		if unarmed_idle:
 			stand_tgt.x = _origin_x + (0.006 if side == "Left" else -0.008)
 		target = target.lerp(stand_tgt, _stand_w)
 		target.y = lerpf(target.y, _ankle_y, planted) + float(_foot_g[side]) * _terrain_w
 		var la: float = _leg_len[side][0]
 		var lb: float = _leg_len[side][1]
-		# Bez broni (warsztat/podgląd): kompensacja wbudowanego wygięcia spodni Meshy (mężczyźni i hazmat 4,5°, kobiety scav/medic 9,5° — wszystkie 6 profili w `aaa_02` stoją idealnie pionowo!). Z bronią: 12,1° (`test_standing_legs`)
+		# Bez broni (warsztat/podgląd): kompensacja wbudowanego wygięcia spodni Meshy (mężczyźni i hazmat 4,5°, kobiety scav/medic 9,5° — wszystkie 6 profili w `aaa_02` stoją idealnie pionowo!). Z bronią i przy pompowaniu: 12,1° (`test_standing_legs`, `test_pump_pose`)
 		var fem_straight := _char_name == "female_scav" or _char_name == "female_medic"
-		var bend_deg := 12.1 if _armed_now else (9.5 if fem_straight else 4.5)
+		var bend_deg := (9.5 if fem_straight else 4.5) if unarmed_idle else 12.1
 		var reach := lerpf((la + lb) * 0.995, sqrt(la * la + lb * lb + 2.0 * la * lb * cos(deg_to_rad(bend_deg))), _stand_w)
 		var horizontal := Vector2(target.x - start.x, target.z - start.z).length_squared()
 		var height := sqrt(maxf(reach * reach - horizontal, 0.0))
 		drop = maxf(drop, start.y - target.y - height)
-	if (_armed_now and drop > 0.0) or (not _armed_now and is_finite(drop)):
+	if (not unarmed_idle and drop > 0.0) or (unarmed_idle and is_finite(drop)):
 		var weight := (1.0 if planted > 0.995 else _stand_w) * (1.0 - smoothstep(0.0, 0.12, _down))
 		_move_global(_b["Hips"], Vector3.DOWN * drop * weight)
 
@@ -4555,7 +4566,7 @@ func _pose_legs(e: float) -> void:
 		if _stand_w > 0.001:
 			var support: Transform3D = _stand_foot[side]
 			var sup_pos := support.origin
-			if not _armed_now:
+			if _static_unarmed_idle():
 				sup_pos.x = _origin_x + (0.006 if side == "Left" else -0.008)  # R11 P2-1: stopy pionowo pod biodrami, proste kolana w profilu bocznym `aaa_02`!
 			target = target.lerp(sup_pos, _stand_w)
 			rest_gb = rest_gb.orthonormalized().slerp(support.basis, _stand_w)
@@ -4574,9 +4585,9 @@ func _pose_legs(e: float) -> void:
 			# upadek: stopy zostają na ziemi, dopóki biodra opadają (kolana się uginają), potem nogi podążają sztywno za ciałem
 			var rigid := _gp(foot).origin
 			target = target.lerp(rigid, smoothstep(0.5, 0.9, e))
-		# R12 P2-1: W statycznym podglądzie bez broni (`not _armed_now`) lekko cofamy oś kolana (−pole, 6,5°, bez obrotu `roll_weight`),
+		# R12 P2-1: W statycznym podglądzie bez broni lekko cofamy oś kolana (−pole, bez obrotu `roll_weight`),
 		# co znosi naturalne +4..+7 cm wygięcie spodni w spoczynku Meshy — wszystkie 6 profili bocznych w `aaa_02` stoją prosto i wysoko!
-		var straight_unarmed := (not _armed_now) and _stand_w > 0.5 and e < 0.001 and _down < 0.01 and _grab_w < 0.01 and not _climbing()
+		var straight_unarmed := _static_unarmed_idle() and _stand_w > 0.5 and e < 0.001
 		if straight_unarmed:
 			_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], target, -pole, [], 0.0, 0.99998)
 		else:
@@ -5131,7 +5142,9 @@ func _pose_work_hands() -> void:
 		bw = (bw - fw * bw.dot(fw)).normalized()
 		var wrist := palm - fw * (float(hd["len"]) * PALM_AT) + bw * float(hd["thick"])
 		var hand := _gp(_b[side + "Hand"]).origin
-		_arm_ik(side, hand.lerp(wrist, w), Vector3(-0.35, -1.0, 0.45 * (1.0 if side == "Left" else -1.0)))     # łokcie w dół i na zewnątrz (jak przy pchaniu)
+		var low := clampf((PUMP_H.x - pump_hand.y) / (PUMP_H.x - PUMP_H.y), 0.0, 1.0)
+		var pump_pole := Vector3(-0.35, lerpf(-0.15, -1.0, low), lerpf(0.95, 0.45, low) * (1.0 if side == "Left" else -1.0))
+		_arm_ik(side, hand.lerp(wrist, w), pump_pole)     # łokcie w dół w dolnym położeniu, unoszą się na boki u góry suwu (naturalny nadgarstek < WRIST_FLEX_MAX) (jak przy pchaniu)
 		_set_hand(side, Basis(fw, bw, fw.cross(bw)) * (hd["fix"] as Basis), w)
 		_curl[side] = lerpf(CURL_RELAX, 0.25, w)
 
@@ -5162,7 +5175,9 @@ func _pose_pump_hands() -> void:
 		var wrist := contact - fw * (float(hd["len"]) * PALM_AT) + bw * float(hd["thick"])
 		pump_grip[side] = [pts[i], wrist]
 		var hand := _gp(_b[side + "Hand"]).origin
-		_arm_ik(side, hand.lerp(wrist, w), Vector3(-0.35, -1.0, 0.45 * (1.0 if side == "Left" else -1.0)))     # łokcie w dół i na zewnątrz
+		var low := clampf((PUMP_H.x - pump_hand.y) / (PUMP_H.x - PUMP_H.y), 0.0, 1.0)
+		var pump_pole := Vector3(-0.35, lerpf(-0.15, -1.0, low), lerpf(0.95, 0.45, low) * (1.0 if side == "Left" else -1.0))
+		_arm_ik(side, hand.lerp(wrist, w), pump_pole)     # łokcie w dół w dolnym położeniu, unoszą się na boki u góry suwu (naturalny nadgarstek < WRIST_FLEX_MAX)
 		_set_hand(side, Basis(fw, bw, fw.cross(bw)) * (hd["fix"] as Basis), w)
 		_curl[side] = lerpf(CURL_RELAX, 1.0, w)                     # palce obejmują drążek
 
