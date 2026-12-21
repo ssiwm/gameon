@@ -12,6 +12,8 @@ extends SceneTree
 ## (5) mgła: dno lasu przyjmuje mgłę jak drzewa na nim i kończy się pasem, który przechodzi w ciemne niebo bez kreski, a gęstość pod gołym niebem (`view3d.FOG_OPEN`) maleje tylko w deszczu i burzy.
 ## (6) tor drezyny (`track3d.gd`): główki szyn na wysokości i w osiach, na których stoją koła, podsypka poza drogą obrzeży, moduły pasują do siebie
 ##     i zakrywają całe koryto, nic nie wystaje przed przekrój, a beton pod tłuczniem kończy się wyżej niż przekrój podsypki.
+## (7) posadzki hal (`floor3d.gd`): rzeźba tylko w dół i płytka pod stopami, moduły pasują do siebie, odcinki na mapach zgodne z kaflami (otwory,
+##     niecki, piętro pompowni), beton pod nimi przycięty i nigdzie nie wystaje, wycięcie w całości pod modułami, bez cienia.
 ## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -19,6 +21,8 @@ const Step3D := preload("res://scripts/step3d.gd")
 const Watchtower3D := preload("res://scripts/watchtower3d.gd")
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const Track3D := preload("res://scripts/track3d.gd")
+const Floor3D := preload("res://scripts/floor3d.gd")
+const Building3D := preload("res://scripts/building3d.gd")
 const CAMPAIGN := ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]
 ## Sprawdzone ręcznie na mapach: [mapa, kolumna, wiersz, kierunek przejścia]. Kampania w 1.1–1.3 idzie górą w głąb mapy i wraca dołem.
 const WAYS := [["z1_m1", 100, 20, 1.0], ["z1_m1", 100, 32, -1.0], ["z1_m2", 120, 22, 1.0], ["z1_m2", 120, 47, -1.0],
@@ -44,6 +48,7 @@ func _process(_dt: float) -> bool:
 	_check_shots()
 	_check_fog()
 	_check_track()
+	_check_floors()
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
@@ -112,6 +117,116 @@ func _check_track() -> void:
 	_check(from <= 14.0 * Level3D.T and to >= 278.0 * Level3D.T and absf(to - from - Track3D.MOD * float(root.get_child_count())) < 0.01, "tor: moduły od %.1f do %.1f m" % [from, to])
 	print("tor: %d trójkątów w %d modułach, w 1.2 modułów %d" % [tris, ends.size(), root.get_child_count()])
 	root.free()
+
+## (7) Posadzki hal z modułów.
+func _check_floors() -> void:
+	var T := Level3D.T
+	var ends := []                                                 # moduł → wysokości brzegów x = 0 i x = MOD co 10 cm głębokości
+	var tris := 0
+	for col: String in Floor3D.COLS:
+		var mesh := Track3D.mesh(Floor3D.STRIP + "_" + col)
+		_check(mesh != null, "posadzka: brak modułu %s" % col)
+		if mesh == null:
+			return
+		for suffix in ["_albedo.jpg", "_osn.png", "_orm.jpg"]:
+			_check(ResourceLoader.exists("res://art/world3d/rockskin/rs_%s_%s%s" % [Floor3D.STRIP, col, suffix]), "posadzka: brak tekstury %s%s" % [col, suffix])
+		var arr := mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		tris += idx.size() / 3
+		var box := mesh.get_aabb()
+		_check(absf(box.position.x) < 0.006 and absf(box.end.x - Floor3D.MOD) < 0.006, "posadzka %s: x %.3f…%.3f" % [col, box.position.x, box.end.x])
+		_check(box.position.z <= -Level3D.DEPTH_BACK and box.end.z > Level3D.SHELL_Z and box.end.z < Level3D.SHELL_Z + Building3D.CUT, "posadzka %s: z %.3f…%.3f" % [col, box.position.z, box.end.z])
+		_check(box.end.y <= 0.0005 and box.position.y < -Floor3D.CUT - 0.01, "posadzka %s: y %.4f…%.4f (nad linią kafla albo szpara pod przednią krawędzią)" % [col, box.position.y, box.end.y])
+		var low := 0.0
+		var lane := 0.0
+		var left := PackedVector2Array()
+		var right := PackedVector2Array()
+		for p in v:
+			if p.z > Level3D.SHELL_Z:
+				continue                                           # fartuch
+			low = minf(low, p.y)
+			if absf(p.z) < 0.5:
+				lane = minf(lane, p.y)
+			if p.z < -2.1:
+				_check(p.y > -0.004, "posadzka %s: %.1f mm szpary pod ścianą" % [col, -p.y * 1000.0])
+			if absf(p.x) < 0.006:
+				left.append(Vector2(p.z, p.y))
+			elif absf(p.x - Floor3D.MOD) < 0.006:
+				right.append(Vector2(p.z, p.y))
+		_check(low > -Floor3D.CUT + 0.005 and lane > -0.036, "posadzka %s: do %.1f cm w głąb, pod stopami %.1f cm" % [col, -low * 100.0, -lane * 100.0])
+		ends.append([left, right])
+	for i in ends.size():
+		var a: PackedVector2Array = ends[i][1]
+		var b: PackedVector2Array = ends[(i + 1) % ends.size()][0]
+		_check(a.size() > 3 and b.size() > 3, "posadzka: szew %s bez wierzchołków (%d, %d)" % [Floor3D.COLS[i], a.size(), b.size()])
+		var gap := 0.0                                                # szew w spoinie (rowek 1–3 cm): oba brzegi w zakresie 1,5 px w 4K
+		for n in 80:
+			var z := lerpf(-2.35, 5.55, n / 79.0)
+			gap = maxf(gap, absf(_floor_y(a, z) - _floor_y(b, z)))
+		_check(gap < 0.01, "posadzka: szew %s|%s rozchodzi się o %.1f mm" % [Floor3D.COLS[i], Floor3D.COLS[(i + 1) % ends.size()], gap * 1000.0])
+	# mapa → odcinki [wiersz, pierwszy i ostatni kafel, sama przednia część]
+	var want := {
+		"z1_hub": [[9, 0, 20, false], [9, 27, 52, false], [14, 0, 52, false]],
+		"z1_b1": [[31, 1, 27, false], [31, 28, 110, true], [31, 111, 138, false]],
+		"z1_m2": [[26, 66, 83, false], [26, 84, 87, true], [26, 88, 100, false], [26, 216, 246, false], [22, 223, 245, false], [26, 280, 285, false]],
+		"z1_m3": [[26, 18, 36, false], [30, 32, 37, false], [26, 112, 117, false], [26, 118, 124, true], [26, 125, 142, false]],
+	}
+	var total := 0
+	for m: String in want:
+		var cm: Dictionary = (load("res://scripts/maps/%s.gd" % m) as Script).get_script_constant_map()
+		var rows: Array = cm["MAP"]
+		Level3D.set_niches({}, [])
+		Level3D.set_shells(cm["FRONT"], rows)
+		_check(Level3D.floor_cuts.is_empty(), "%s: wycięcia zostały z poprzedniej mapy" % m)
+		var got := Floor3D.runs(rows)
+		_check(got.size() == (want[m] as Array).size(), "%s: odcinków posadzki %d zamiast %d" % [m, got.size(), (want[m] as Array).size()])
+		for w: Array in want[m]:
+			var hit := false
+			for s in got:
+				hit = hit or int(s["r"]) == int(w[0]) and floori(float(s["x0"]) / T + 0.01) == int(w[1]) and ceili(float(s["x1"]) / T - 0.01) - 1 == int(w[2]) and (float(s["z0"]) > 0.0) == bool(w[3])
+			_check(hit, "%s: brak posadzki w wierszu %d, kafle %d–%d" % [m, w[0], w[1], w[2]])
+		var boxes := {}
+		Floor3D.prepare(rows, boxes)
+		for k: Vector2i in boxes:
+			_check(Level3D._ch(rows, k.x, k.y) in Level3D.WALL_CH, "%s: wycięcie w kaflu %s „%s”" % [m, k, Level3D._ch(rows, k.x, k.y)])
+			var sum := 0.0
+			for q: Rect2 in boxes[k]:
+				sum += q.size.x
+				_check(absf(q.size.y - T) < 0.001 or absf(q.size.y - (T - Floor3D.CUT)) < 0.001, "%s: kafel %s wysoki na %.3f m" % [m, k, q.size.y])
+			_check(absf(sum - T) < 0.001, "%s: kafel %s pokryty na %.3f m" % [m, k, sum])
+		var root := Node3D.new()
+		Floor3D.build(root, rows)
+		total += root.get_child_count()
+		for q in Level3D.floor_cuts:                                 # wycięcie w całości pod modułami
+			var at := q.y
+			for n in root.get_children():                              # idą od lewej do prawej w każdym odcinku
+				var mi := n as MeshInstance3D
+				if absf(mi.position.y + q.x * T) < 0.001 and mi.position.x <= at + 0.001 and mi.position.x + Floor3D.MOD > at:
+					at = mi.position.x + Floor3D.MOD
+			_check(at >= q.z, "%s: wycięcie w wierszu %d bez posadzki od %.1f m" % [m, int(q.x), at])
+		for n in root.get_children():
+			_check((n as MeshInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "%s: posadzka rzuca cień" % m)
+		for b: Dictionary in Level3D.buildings:                        # strop z posadzką na wierzchu niższy o wycięcie, słupy do dna wycięcia
+			for xf: Transform3D in Building3D.parts(b, rows)["slab"]:
+				var bx := AABB(xf.origin - xf.basis.get_scale() * 0.5, xf.basis.get_scale())
+				for q in Level3D.floor_cuts:
+					if bx.position.x < q.z - 0.01 and bx.end.x > q.y + 0.01 and absf(bx.end.y + q.x * T) < Floor3D.CUT - 0.002:
+						_check(false, "%s: płyta stropu wystaje przez posadzkę w wierszu %d (%.3f m)" % [m, int(q.x), bx.end.y + q.x * T])
+		root.free()
+	Level3D.set_shells([], [])
+	print("posadzki: %d trójkątów w %d modułach, na mapach modułów %d" % [tris, ends.size(), total])
+
+## Wysokość brzegu modułu (punkty (z, y)) na głębokości `z`.
+func _floor_y(e: PackedVector2Array, z: float) -> float:
+	var s := Array(e)
+	s.sort()
+	for i in range(1, s.size()):
+		if (s[i] as Vector2).x >= z:
+			var p: Vector2 = s[i - 1]
+			var q: Vector2 = s[i]
+			return lerpf(p.y, q.y, clampf((z - p.x) / maxf(q.x - p.x, 0.0001), 0.0, 1.0))
+	return (s[-1] as Vector2).y
 
 ## (1) Rzędy cegły liczone z obrazka: najsilniejsza częstość jasności wierszy tekstury.
 func _check_brick() -> void:

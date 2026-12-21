@@ -194,7 +194,8 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 	# stropodach: płyta z okapem, czoło okapu, attyka (z przerwą w bokach nad pasem gry); w skale sama płyta między ścianami, z otworami
 	if buried:
 		for sp: Array in spans.call(x0, x1):
-			box.call("slab", Vector3(float(sp[0]), ys, zb), Vector3(float(sp[1]), yr, zc))
+			for p in Level3D.floor_pieces(r0, float(sp[0]), float(sp[1])):      # wierzch niżej tam, gdzie leży posadzka z modeli (`floor3d.gd`)
+				box.call("slab", Vector3(p.x, ys, zb), Vector3(p.y, yr - p.z, zc))
 	else:
 		box.call("slab", Vector3(x0 - EAVE, ys, zb - EAVE), Vector3(x1 + EAVE, yr, zc))
 	for sx in ([] if buried else [-1.0, 1.0]):
@@ -229,10 +230,11 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 				lines.append(x0 + float(g) * T)
 				break
 	var zin := zb + BACK
+	var foot := Level3D.FLOOR_CUT if Level3D.floor_cuts.any(func(q: Vector3) -> bool: return int(q.x) == r1) else 0.0   # słup wchodzi w posadzkę z modeli
 	for x: float in lines:
-		box.call("col", Vector3(x - COL * 0.5, yf, zin), Vector3(x + COL * 0.5, yc, zin + COL))          # słup przy ścianie tylnej
+		box.call("col", Vector3(x - COL * 0.5, yf - foot, zin), Vector3(x + COL * 0.5, yc, zin + COL))   # słup przy ścianie tylnej
 		if b.get("cut_cols", true):                                  # kryjówka bez niego: przed oboma pokładami stał czarny pas na całą wysokość kadru
-			box.call("cutcol", Vector3(x - COL * 0.5, yf, zc - COL), Vector3(x + COL * 0.5, yc, zc))    # słup w płaszczyźnie przekroju (wariant A):
+			box.call("cutcol", Vector3(x - COL * 0.5, yf - foot, zc - COL), Vector3(x + COL * 0.5, yc, zc))    # słup w płaszczyźnie przekroju (wariant A):
 			# buduje go `Front3D.build_cut_cols` w warstwie ścian przekroju — gaśnie na sylwetkach graczy i wrogów jak ściana przekroju
 		box.call("beam", Vector3(x - GIRDER * 0.5, yc, zin), Vector3(x + GIRDER * 0.5, ys, zc))         # podciąg w głąb
 		for zz in ([zin + COL, zc - COL] if b.get("cut_cols", true) else [zin + COL]):     # wuty pod podciągiem przy słupach
@@ -251,7 +253,8 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 		for sp: Array in _floor_spans(b, rows, fr):
 			var xa := maxf(float(sp[0]), x0 + WALL)
 			var xb2 := minf(float(sp[1]), x1 - WALL)
-			box.call("slab", Vector3(xa, ysl, zin), Vector3(xb2, yt, zc))
+			for p in Level3D.floor_pieces(fr, xa, xb2):
+				box.call("slab", Vector3(p.x, ysl, zin), Vector3(p.y, yt - p.z, zc))
 			box.call("beam", Vector3(xa, yb, zin), Vector3(xb2, ysl, zin + 0.35))
 			for xe: float in [xa, xb2]:
 				if xe > x0 + WALL + 0.001 and xe < x1 - WALL - 0.001:   # krawędź otworu: belka obrzeża

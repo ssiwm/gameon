@@ -41,7 +41,7 @@ const TRACK_DZ := Level3D.TRENCH_Z0 - Level3D.DEPTH_FRONT   ## m: pas peronu ("T
 const WALK := 0.5                          ## część głębokości, która zostaje w pasie, po którym idą postacie na peronie: bez tego stopa wisiała miejscami ponad 5 cm nad wyłomem
 const WALK_Z := Vector4(0.50, 0.66, 0.98, 1.06)   ## m (układ pasa): tam zaczyna się i kończy spłycenie WALK; sama krawędź (z 1,1) zostaje pełna
 ## Mnożnik albedo: ton sąsiednich płaskich kafli, zmierzony na zrzutach bez światła (skała przekroju 0,151; jej ton to `Rockskin3D.TONE` / 0,66).
-const TONE := {"roof": Vector3(1.40, 1.65, 1.96), "floor": Vector3(1.27, 1.50, 1.77), "croof": Vector3.ONE, "cfloor": Vector3.ONE, "track": Vector3.ONE}
+const TONE := {"roof": Vector3(1.40, 1.65, 1.96), "floor": Vector3(1.27, 1.50, 1.77), "croof": Vector3.ONE, "cfloor": Vector3.ONE, "track": Vector3.ONE, "slabfloor": Vector3.ONE}
 
 static var _parts := {}                    ## "roof_a" → {"skin": Mesh, "cap": Mesh i jego tablice "v", "n", "i"}
 static var _shaders := {}
@@ -488,7 +488,7 @@ static func _steps_code() -> String:
 		out += "\tif (u < %.4f) { return vec3(%.4f + %.4f * (u - %.4f), %.4f * du); }\n" % [b.x, a.y, k, a.x, k]
 	return out
 
-## Materiał modułu z wypalonymi teksturami (także tor: `track3d.gd`).
+## Materiał modułu z wypalonymi teksturami (także tor `track3d.gd` i posadzki `floor3d.gd`).
 static func material(key: String, strip: String, ends: bool) -> ShaderMaterial:
 	if not _shaders.has(ends):
 		var sh := Shader.new()
@@ -519,6 +519,7 @@ uniform float ao_light = 0.25;
 uniform float walk = 1.0;         // część głębokości w pasie chodzenia (`Rockring3D.WALK`)
 #ifdef ENDS
 instance uniform vec4 seg = vec4(-1000.0, 1000.0, 3.0, 3.0);   // początek i koniec odcinka (m, x modułu), rodzaje końców (`Rockring3D.End`)
+instance uniform float z_from = -100.0;   // m: bliżej ściany tła nic się nie rysuje (posadzka przed niecką, `floor3d.gd`)
 varying vec3 v_p;                 // położenie przed odkształceniem: x wzdłuż wzoru, y, z
 
 // hasz z liczb całkowitych jak w `Level3D.ROCK_SHADER`: z sin() szum pękał prostą kreską na granicy komórek
@@ -584,7 +585,7 @@ void vertex() {
 
 void fragment() {
 #ifdef ENDS
-	if (v_p.x < seg.x - over(seg.z, 3.0) || v_p.x > seg.y + over(seg.w, 41.0)) { discard; }
+	if (v_p.x < seg.x - over(seg.z, 3.0) || v_p.x > seg.y + over(seg.w, 41.0) || v_p.z < z_from) { discard; }
 #endif
 	vec3 n = texture(osn_tex, UV).rgb * 2.0 - 1.0;
 #ifdef ENDS

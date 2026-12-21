@@ -589,7 +589,7 @@ static func _build_shell(parent: Node3D, rows: Array, box: BoxMesh, mats: Dictio
 	if shell_cells.is_empty():
 		return
 	var d := SHELL_Z - DEPTH_FRONT
-	var by_row := {}                                            # "wiersz|materiał" → [kolumny]
+	var by_row := {}                                            # "wiersz|materiał|koryto torów" → [kolumny]
 	var rock := not "--shellterrain" in OS.get_cmdline_user_args()
 	for k: Vector2i in shell_cells:
 		if shell_skip.has(k):
@@ -613,6 +613,9 @@ static func _build_shell(parent: Node3D, rows: Array, box: BoxMesh, mats: Dictio
 	# ciągi sąsiednich kafli w wierszu jako jedna skrzynka (tekstura w projekcji świata przechodzi bez szwu): w tunelu kilkadziesiąt skrzynek
 	# zamiast kilku tysięcy; bez cienia (płyta przed płaszczyzną gry niczego nie zacienia, a cienie świateł tunelu liczyłyby tysiące brył)
 	var out := {}
+	var cut_rows := {}
+	for q in floor_cuts:
+		cut_rows[int(q.x)] = true
 	for rk: String in by_row:
 		var r := int(rk.get_slice("|", 0))
 		var key := rk.get_slice("|", 1)
@@ -629,8 +632,13 @@ static func _build_shell(parent: Node3D, rows: Array, box: BoxMesh, mats: Dictio
 			var sc := Basis().scaled(Vector3(float(n), (T - TRENCH_D) / T if low else 1.0, d / (DEPTH_FRONT + DEPTH_BACK)))
 			if not out.has(key):
 				out[key] = []
-			(out[key] as Array).append(Transform3D(sc, Vector3(ctr.x, ctr.y - (TRENCH_D * 0.5 if low else 0.0), DEPTH_FRONT + d * 0.5)))
 			i = j + 1
+			if cut_rows.has(r) and not low:                    # pod posadzką z modeli płyta kończy się niżej
+				for p in floor_pieces(r, ctr.x - float(n) * T * 0.5, ctr.x + float(n) * T * 0.5):
+					(out[key] as Array).append(Transform3D(Basis().scaled(Vector3((p.y - p.x) / T, (T - p.z) / T, d / (DEPTH_FRONT + DEPTH_BACK))),
+							Vector3((p.x + p.y) * 0.5, ctr.y - p.z * 0.5, DEPTH_FRONT + d * 0.5)))
+				continue
+			(out[key] as Array).append(Transform3D(sc, Vector3(ctr.x, ctr.y - (TRENCH_D * 0.5 if low else 0.0), DEPTH_FRONT + d * 0.5)))
 	for k in out:
 		_multimesh(parent, box, out[k], mats[k], false)
 
@@ -1336,6 +1344,36 @@ static var skin_boxes := {}                ## kafle przycięte pod pasami stropu
 static func set_skin(cells: Dictionary, boxes := {}) -> void:
 	skin_cells = cells
 	skin_boxes = boxes
+
+const FLOOR_CUT := 0.05                    ## m: o tyle niżej kończy się beton pod posadzką z modeli
+static var floor_cuts: Array[Vector3] = [] ## posadzki z modeli (`floor3d.gd`): x — wiersz podłogi, y i z — początek i koniec wycięcia (m)
+
+## Odcinek [xa, xb] wiersza `r` podzielony na [początek, koniec, o ile niżej jest wierzch betonu].
+static func floor_pieces(r: int, xa: float, xb: float) -> Array[Vector3]:
+	var out: Array[Vector3] = [Vector3(xa, xb, 0.0)]
+	for q in floor_cuts:
+		if int(q.x) != r:
+			continue
+		var next: Array[Vector3] = []
+		for p in out:
+			var a := maxf(p.x, q.y)
+			var b := minf(p.y, q.z)
+			if p.z > 0.0 or b - a < 0.001:
+				next.append(p)
+				continue
+			for n: Vector3 in [Vector3(p.x, a, 0.0), Vector3(a, b, FLOOR_CUT), Vector3(b, p.y, 0.0)]:
+				if n.y - n.x > 0.001:
+					next.append(n)
+		out = next
+	return out
+
+## To samo dla kafla (c, r) w układzie `skin_boxes`: prostokąty w m od lewego dolnego rogu.
+static func floor_boxes(c: int, r: int) -> Array[Rect2]:
+	var x := float(c) * T
+	var out: Array[Rect2] = []
+	for p in floor_pieces(r, x, x + T):
+		out.append(Rect2(p.x - x, 0.0, p.y - p.x, T - p.z))
+	return out
 
 static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary:
 	rail_trench = trench
@@ -3278,6 +3316,7 @@ static func set_shells(front: Array, rows: Array, digs: Array = []) -> void:
 	bld_back = {}
 	bld_col_spans = []
 	bld_walls = {}
+	floor_cuts = []
 	if "--noshell" in OS.get_cmdline_user_args():
 		return                                                  # dev: bez przekroju (porównanie A/B)
 	var bands: Array = front.filter(func(e: Dictionary) -> bool: return bool(e.get("shell", false)))
