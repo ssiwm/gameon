@@ -118,6 +118,8 @@ static func rail_occluders(rows: Array) -> Array:
 				if bx.end.z > RAIL_OCC_Z:
 					out.append(bx)
 	for e: Dictionary in Level3D.shell_bands:
+		if bool(e.get("near", false)):
+			continue
 		for r: int in [int(e["r0"]), int(e["r1"])]:
 			out.append(AABB(Vector3(float(int(e["c0"])) * T, -float(r + 1) * T, Level3D.DEPTH_FRONT),
 					Vector3(float(int(e["c1"]) - int(e["c0"]) + 1) * T, T, Level3D.SHELL_Z - Level3D.DEPTH_FRONT)))
@@ -149,7 +151,7 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 	var yc := -float(int(b["r0"]) + 1) * T                  # spód kafla dachu: spód żeber i podciągów
 	var ys := yr - SLAB                                     # spód płyty
 	var zb := -Level3D.DEPTH_BACK
-	var zc := Level3D.SHELL_Z
+	var zc := Level3D.DEPTH_FRONT if b.get("near", false) else Level3D.SHELL_Z
 	var r0 := int(b["r0"])
 	var r1 := int(b["r1"])
 	var spec: Dictionary = KINDS.get(String(b["kind"]), KINDS["bunker"])
@@ -435,7 +437,8 @@ const DOOR_KEY := {"wood": "dwood", "metal": "dmetal", "steel": "dsteel"}
 static var _door_mats := {}
 
 ## Materiały drzwi: drewno, blacha w kolorze minii, ciemna stal zbrojona, pasy ostrzegawcze. Wspólne dla ościeżnic (MultiMesh budynku)
-## i skrzydeł (`door_leaf`).
+## i skrzydeł (`door_leaf`). Deski skrzydła i barykady (`dleaf`, `dplank`) mają drewno na UV siatki z `Level3D.timber_piece`: w rzucie świata
+## wzór wracał co 0,83 m, czyli na co trzeciej desce, i sęki stały w bramie w równych rzędach.
 static func door_mats() -> Dictionary:
 	if _door_mats.is_empty() or not is_instance_valid(_door_mats.get("dmetal")):
 		_door_mats = {
@@ -443,11 +446,12 @@ static func door_mats() -> Dictionary:
 			"dwood": _door_mat(Level3D.make_pbr("post", 1.2, Color(0.52, 0.40, 0.28), 0.9), Color(0.92, 0.80, 0.66)),
 			"dmetal": _door_mat(Level3D.make_pbr("metal", 0.40, Color(0.36, 0.38, 0.40), 0.55, 1.0, 0.7, false, "rust"), Color(0.95, 0.42, 0.30)),   # minia
 			"dsteel": _door_mat(Level3D.make_pbr("metal", 0.40, Color(0.16, 0.17, 0.18), 0.45, 1.0, 0.9, false, ""), Color(0.42, 0.43, 0.45)),
-			"dplank": _door_mat(Level3D.make_pbr("post", 1.2, Color(0.52, 0.40, 0.28), 0.9), Color(1.12, 0.98, 0.80)),   # świeże deski barykady (W4)
+			"dleaf": Level3D.timber_material(Color(0.92, 0.80, 0.66)),
+			"dplank": Level3D.timber_material(Color(1.12, 0.98, 0.80)),   # świeże deski barykady (W4)
 			"dyel": Level3D.make_mat(Color(0.78, 0.58, 0.08), 0.7, 0.06, 0.2),
 			"dblk": Level3D.make_mat(Color(0.05, 0.05, 0.05), 0.7, 0.06, 0.2),
 		}
-		for k: String in ["dwood", "dmetal", "dsteel"]:           # W3: osmalone po wybuchu — ta sama tekstura (ten sam shader), ciemniej
+		for k: String in ["dleaf", "dmetal", "dsteel"]:           # W3: osmalone po wybuchu — ta sama tekstura (ten sam shader), ciemniej
 			var bm := (_door_mats[k] as StandardMaterial3D).duplicate() as StandardMaterial3D
 			bm.albedo_color = (_door_mats[k] as StandardMaterial3D).albedo_color * Color(0.3, 0.27, 0.25)
 			_door_mats[k + "_burnt"] = bm
@@ -563,6 +567,11 @@ static func door_leaf(mat: String, at: Dictionary, how := "", dir := 0) -> Node3
 		mi.position = (a + b) * 0.5
 		parent.add_child(mi)
 		return mi
+	# deska skrzydła albo jej kawałek: `id` — ta sama deska (też po rozbiciu), `along` — ile metrów deski jest nad kawałkiem
+	var plank := func(parent: Node3D, k: String, a: Vector3, b: Vector3, id: int, along := 0.0) -> MeshInstance3D:
+		var mi: MeshInstance3D = add.call(parent, k, a, b)
+		mi.mesh = Level3D.timber_piece((b - a).abs(), hash([roundi(xo * 100.0), roundi(y0 * 100.0), id]), along)
+		return mi
 	var xa := minf(xo - s * 0.09, xo - s * 0.02)            # skrzydło w grubości muru, 2 cm za licem
 	var xb := maxf(xo - s * 0.09, xo - s * 0.02)
 	var xl := xo + s * 0.01                                  # listwy od zewnątrz: do 1 cm przed lico
@@ -587,7 +596,7 @@ static func door_leaf(mat: String, at: Dictionary, how := "", dir := 0) -> Node3
 					var lo := maxf(y0 + 0.02, y0 + float(r) * T)
 					var hi := minf(y0 + hd, y0 + float(r + 1) * T)
 					if hi - lo > 0.01:
-						add.call(band_of.call((lo + hi) * 0.5), "dwood", Vector3(xa, lo, z0 + float(i) * w + 0.012), Vector3(xb, hi, z0 + float(i + 1) * w - 0.012))
+						plank.call(band_of.call((lo + hi) * 0.5), "dleaf", Vector3(xa, lo, z0 + float(i) * w + 0.012), Vector3(xb, hi, z0 + float(i + 1) * w - 0.012), i, y0 + hd - hi)
 			var wings: Array = [[z0, 0.0], [0.0, z1]] if gate else [[z0, z1]]
 			var battens: Array = [0.45, hd * 0.5, hd - 0.55] if gate else [0.35, hd - 0.4]
 			var brace := Node3D.new()
@@ -597,7 +606,7 @@ static func door_leaf(mat: String, at: Dictionary, how := "", dir := 0) -> Node3
 				var wa := float(wg[0]) + 0.06
 				var wb := float(wg[1]) - 0.06
 				for yy: float in battens:                    # listwy poziome od zewnątrz
-					add.call(band_of.call(y0 + yy + 0.07), "dwood", Vector3(xla, y0 + yy, wa), Vector3(xlb, y0 + yy + 0.14, wb))
+					plank.call(band_of.call(y0 + yy + 0.07), "dleaf", Vector3(xla, y0 + yy, wa), Vector3(xlb, y0 + yy + 0.14, wb), 100 + roundi((yy + wa) * 50.0))
 				var hinge_lo := float(wg[0]) < -0.01           # zawias skrzydła przy z0 (lewe skrzydło bramy, drzwi)
 				for k in battens.size() - 1:                 # zastrzał „Z” między listwami: od dołu przy zawiasie do góry przy styku
 					var za := wa + 0.08 if hinge_lo else wb - 0.08
@@ -605,28 +614,28 @@ static func door_leaf(mat: String, at: Dictionary, how := "", dir := 0) -> Node3
 					var pa := Vector3(xl, y0 + float(battens[k]) + 0.14, za)
 					var pb := Vector3(xl, y0 + float(battens[k + 1]), zb)
 					var dv := pb - pa
-					var mi: MeshInstance3D = add.call(brace, "dwood", Vector3.ZERO, Vector3(0.03, 0.12, dv.length()))
+					var mi: MeshInstance3D = plank.call(brace, "dleaf", Vector3.ZERO, Vector3(0.03, 0.12, dv.length()), 1000 + roundi((pa.y + wa) * 50.0))
 					mi.position = Vector3(xo + s * 0.005, (pa.y + pb.y) * 0.5, (pa.z + pb.z) * 0.5)
 					mi.basis = Basis(Vector3.RIGHT, -atan2(dv.y, dv.z))
 			# wyważone: resztki desek przy zawiasach (brama — przy obu słupkach) i deski na ziemi przed drzwiami
-			var wk := "dwood_burnt" if blown else "dwood"
+			var wk := "dleaf_burnt" if blown else "dleaf"
 			for zh: float in ([z0, z1] if gate else [z0]):
 				var d := 1.0 if zh < 0.0 else -1.0
 				var zb := zh + d * 0.22
-				add.call(broken, wk, Vector3(xa, y0 + 0.3, minf(zh, zb)), Vector3(xb, y0 + hd * (0.45 if gate else 0.9) - 0.2, maxf(zh, zb)))
+				plank.call(broken, wk, Vector3(xa, y0 + 0.3, minf(zh, zb)), Vector3(xb, y0 + hd * (0.45 if gate else 0.9) - 0.2, maxf(zh, zb)), 2000 + roundi(zh * 50.0))
 				var zc := zh + d * 0.4
-				add.call(broken, wk, Vector3(xa, y0 + hd - (hd * 0.35 if gate else 0.7), minf(zb, zc)), Vector3(xb, y0 + hd - 0.1, maxf(zb, zc)))
+				plank.call(broken, wk, Vector3(xa, y0 + hd - (hd * 0.35 if gate else 0.7), minf(zb, zc)), Vector3(xb, y0 + hd - 0.1, maxf(zb, zc)), 2500 + roundi(zh * 50.0))
 			var ng := 5 if gate else 3
 			var ln := 1.8 if gate else 1.4
 			for i in ng:
 				var xg := xg_base + g * (DOOR_P + 0.2 + 0.3 * float(i % 3) + (0.45 * float(i) if blown else 0.0))
 				var zg := z0 + 0.3 + (z1 - z0 - 0.6 - w) * float(i) / float(maxi(ng - 1, 1))
-				add.call(broken, wk, Vector3(minf(xg, xg + g * ln), y0 + 0.035 * float(i % 2), zg), Vector3(maxf(xg, xg + g * ln), y0 + 0.035 * float(i % 2 + 1), zg + w - 0.03))
+				plank.call(broken, wk, Vector3(minf(xg, xg + g * ln), y0 + 0.035 * float(i % 2), zg), Vector3(maxf(xg, xg + g * ln), y0 + 0.035 * float(i % 2 + 1), zg + w - 0.03), 3000 + i)
 			if gate:                                         # pół skrzydła z listwą leży płasko na ziemi
 				var xg0 := xg_base + g * (DOOR_P + 0.15)
 				var xg1 := xg_base + g * (DOOR_P + 1.55)
-				add.call(broken, wk, Vector3(minf(xg0, xg1), y0 + 0.075, -0.35), Vector3(maxf(xg0, xg1), y0 + 0.12, 1.0))
-				add.call(broken, wk, Vector3(minf(xg0, xg1), y0 + 0.12, 0.2), Vector3(maxf(xg0, xg1), y0 + 0.15, 0.34))
+				plank.call(broken, wk, Vector3(minf(xg0, xg1), y0 + 0.075, -0.35), Vector3(maxf(xg0, xg1), y0 + 0.12, 1.0), 3100)
+				plank.call(broken, wk, Vector3(minf(xg0, xg1), y0 + 0.12, 0.2), Vector3(maxf(xg0, xg1), y0 + 0.15, 0.34), 3101)
 		_:
 			add.call(closed, key, Vector3(xa, y0 + 0.02, z0), Vector3(xb, y0 + hd, z1))
 			var ribs := _door_ribs(mat, hd, gate)
@@ -711,9 +720,7 @@ static func door_boards(at: Dictionary) -> Node3D:
 		for k in 2:
 			var yy := lo + (hi - lo) * (0.3 if k == 0 else 0.72) + rng.randf_range(-0.06, 0.06)
 			var mi := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(xb - xa, BOARD_H, ln + rng.randf_range(-0.05, 0.12))
-			mi.mesh = bm
+			mi.mesh = Level3D.timber_piece(Vector3(xb - xa, BOARD_H, ln + rng.randf_range(-0.05, 0.12)), hash([rng.seed, i, k]))
 			mi.material_override = mats["dplank"]
 			mi.position = Vector3((xa + xb) * 0.5 + s * 0.012 * float(k), yy, rng.randf_range(-0.06, 0.06))
 			mi.basis = Basis(Vector3.RIGHT, rng.randf_range(0.07, 0.2) * (1.0 if (i + k) % 2 == 0 else -1.0))

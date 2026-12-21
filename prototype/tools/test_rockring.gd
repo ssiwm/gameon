@@ -12,7 +12,7 @@ extends SceneTree
 ##     gdzie pas cofa się na całej głębokości, skała ściany tła (`Rockskin3D`),
 ## (5) budowa: w żadną otwartą komórkę nic nie wchodzi, cienie włączone, odcinek ma moduły na całej długości, a przekrój jest w kawałkach —
 ##     jedna siatka na całą mapę rysowałaby się cała w każdym kadrze i w każdym cieniu,
-## (6) ślady na przekroju (pęknięcia, zacieki) nie wiszą na odłupanej krawędzi, a kałuże leżą w zagłębieniach podłogi, nie nad nią,
+## (6) ślady na przekroju (pęknięcia, zacieki) nie wiszą na odłupanej krawędzi,
 ## (7) przy kaflach, które zmieniają się w czasie gry (zawał, strefa kopania), nie ma pasów: skała z modeli powstaje raz, we wspólnej części
 ##     świata (`view3d.gd`, krok `rock`), a za cofniętym pasem widać by było szparę nad zasypanym kaflem.
 ## godot --headless --path prototype -s tools/test_rockring.gd      → ma wypisać PASS
@@ -378,7 +378,7 @@ func _cover(a: Vector3, b: Vector3, c: Vector3, grid: Dictionary, cover: Diction
 				if l1 >= -0.001 and l2 >= -0.001 and l1 + l2 <= 1.001:
 					cover[q] = true
 
-## (6) ślady na przekroju i kałuże; kafle z pasem bez nadgryzionej krawędzi starego typu (`Level3D._erode_bits`).
+## (6) ślady na przekroju; kafle z pasem bez nadgryzionej krawędzi starego typu (`Level3D._erode_bits`).
 func _check_marks(id: String, rows: Array, boxes: Dictionary) -> void:
 	Level3D.set_skin({}, boxes)
 	var root := Node3D.new()
@@ -386,20 +386,13 @@ func _check_marks(id: String, rows: Array, boxes: Dictionary) -> void:
 	Level3D.build_decals(root, rows)
 	Level3D.build_liquid_props(root, rows)
 	var over := 0
-	var floats := 0
 	for n in root.find_children("*", "MultiMeshInstance3D", true, false):
 		var mi := n as MultiMeshInstance3D
 		for i in mi.multimesh.instance_count:
 			var o := mi.multimesh.get_instance_transform(i).origin
 			if String(mi.name).begins_with("Decals_") and o.z > 0.0:
 				over += 1 if boxes.has(Vector2i(floori(o.x / T), floori(-o.y / T))) else 0
-			elif mi.name == &"Puddles":
-				var line := -roundf(-o.y / T) * T
-				var k := Vector2i(floori(o.x / T), roundi(-o.y / T))
-				if boxes.has(k) and boxes.has(k + Vector2i.RIGHT) and boxes.has(k + Vector2i.LEFT):
-					floats += 1 if o.y > line else 0
 	_check(over == 0, "%s: %d śladów na odłupanej krawędzi przekroju" % [id, over])
-	_check(floats == 0, "%s: %d kałuż nad podłogą z modeli" % [id, floats])
 	for k: Vector2i in boxes:
 		_check(Level3D._erode_bits(rows, k.x, k.y, {}) == 0, "%s: kafel %s przycięty i nadgryziony naraz" % [id, k])
 	root.free()

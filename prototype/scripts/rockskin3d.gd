@@ -54,6 +54,7 @@ const DECAL_DEPTH := 1.5                   ## m: głębokość rzutu (−3,35…
 const SEAM := 0.55                         ## m: pas ściemnienia przy stropie i bokach (jak `Level3D._back_seams`)
 const RES := 5                             ## tekseli mapy pasa na kafel
 const PAD := 2                             ## kolumn mapy pasa poza jego końcami
+const NO_SKY := 100.0                      ## m: kanał A mapy obszaru, gdy nad skałą nie ma nieba (`sky_rows`)
 const PATCH_MAX := 24                      ## kafli: największa łata gruntu, która przy skale z modeli zamienia się w skałę (`patches`)
 const LOD := 0.09                          ## `lod_bias` modułów: w 4K rysuje się pierwszy poziom uproszczenia z importu (połowa trójkątów), w 1080p drugi. Na zrzutach
 										   ## w skali 1:1 bez różnicy. Brzegi modułów są na tych poziomach całe (`test_rockskin.gd`).
@@ -456,7 +457,7 @@ static func all_cells(list: Array) -> Dictionary:
 ## Mapa obszaru dla shadera wierzchołków (RES tekseli na kafel, wiersze od r0 do podłogi): R — z powierzchni średniej (m, świat),
 ## G — siła reliefu, B — ściemnienie przy stropie i bokach. `rock` — komórki wszystkich obszarów (`all_cells`): na styku z drugim obszarem
 ## nie ma płyt, więc skała szybciej schodzi za sąsiednią i traci relief — inaczej jej stopa wisiała nad niższą podłogą sąsiada jak półka.
-## `paint` — pola napisów (`signs`).
+## `paint` — pola napisów (`signs`). A — o ile m niżej niż górny brzeg mapy skała się kończy (`sky_rows`).
 static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Array, rock: Dictionary, paint: Array[Rect2]) -> Image:
 	var cut := holes(a, niches)
 	var behind := rooms(a, niches)
@@ -468,7 +469,11 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 	var nr := r1 - r0
 	var zm := Z_OFS + Z_REF
 	var img := Image.create_empty(nc * RES, nr * RES, false, Image.FORMAT_RGBAF)
-	img.fill(Color(Z_WALL, RELIEF_WALL, 1.0))                    # w głębi bryły: tak jak przy jej brzegu
+	var lim := PackedFloat32Array()                              # A każdej kolumny
+	for k in sky_rows(rows, a, crates, rock):
+		lim.append(NO_SKY if k < 0 else float(r0 - k - 1) * T)
+	for c in nc:
+		img.fill_rect(Rect2i(c * RES, 0, RES, nr * RES), Color(Z_WALL, RELIEF_WALL, 1.0, lim[c]))   # w głębi bryły: tak jak przy jej brzegu
 	var wide := nc + 2
 	var kinds := PackedByteArray()
 	kinds.resize(wide * (nr + 2))
@@ -495,7 +500,7 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 			var meet := kind == 2 and rock.has(Vector2i(c0 + c, r0 + r))
 			if close[(r + 1) * wide + c + 1] == 0:                 # z dala od wnętrza
 				if kind == 2:
-					img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(Z_OPEN - OPEN_DROP - OPEN_DEEP, 0.0 if meet else RELIEF_OPEN, 0.0))
+					img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(Z_OPEN - OPEN_DROP - OPEN_DEEP, 0.0 if meet else RELIEF_OPEN, 0.0, lim[c]))
 				continue
 			var wob := OPEN_WOB if kind == 2 and _ragged(c0 + c, r0 + r) else 0.0   # styk wędruje tylko na płaską skałę: na mur skała nie włazi
 			var near: Array[Array] = [[], [], []]                 # prostokąty sąsiadów wg rodzaju (m, układ widoku 3D)
@@ -521,7 +526,7 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 					read.append(q)
 			edge = edge or not read.is_empty()
 			if kind == 0 and not edge:                             # większość pola: pełny relief
-				img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(zm, 1.0, 0.0))
+				img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(zm, 1.0, 0.0, lim[c]))
 				continue
 			for j in RES:
 				for i in RES:
@@ -564,9 +569,28 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 							zn = lerpf(Z_NICHE, Z_ROOM, s_frame)
 							gn = lerpf(RELIEF_NICHE, RELIEF_ROOM, s_frame)
 							s_niche = minf(s_niche, s_room)
-					img.set_pixel(c * RES + i, r * RES + j, Color(lerpf(zn, z, s_niche), lerpf(gn, g, s_niche), 1.0 - smoothstep(0.0, SEAM, d[1])))
+					img.set_pixel(c * RES + i, r * RES + j, Color(lerpf(zn, z, s_niche), lerpf(gn, g, s_niche), 1.0 - smoothstep(0.0, SEAM, d[1]), lim[c]))
 	img.convert(Image.FORMAT_RGBAH)                              # 16 bitów filtruje każda karta, 32 bity — nie każda
 	return img
+
+## Wiersz nieba nad skałą w każdej kolumnie mapy obszaru (od c0 − PAD do c1 + PAD), −1 — nad skałą jest strop albo ściana. Moduł ma 4 m, więc
+## w szybie pod gołym niebem wystawał ponad grunt jak mur za drzewami, także po bokach szybu (1.7.931, gdy skała zastąpiła cegłę u góry szybów).
+## W kolumnie szybu: pierwsza pusta komórka nad jego najwyższą; obok szybu: nad gruntem, w dół albo w górę od tej wysokości.
+static func sky_rows(rows: Array, a: Dictionary, crates: Dictionary, rock: Dictionary) -> PackedInt32Array:
+	var tops: Dictionary = a["tops"]
+	var empty := func(c: int, r: int) -> bool:
+		var k := Vector2i(c, r)
+		return not rock.has(k) and not crates.has(k) and not Level3D.is_solid_ch(Level3D._ch(rows, c, r)) and not Level3D.niche_cells.has(k) \
+			and not in_zone(c, r) and not Level3D.back_wall_at(rows, c, r)
+	var out := PackedInt32Array()
+	for c in range(int(a["c0"]) - PAD, int(a["c1"]) + PAD + 1):
+		var r := int(tops.get(clampi(c, int(a["c0"]), int(a["c1"])), int(a["r0"]) + 1))
+		while r < int(a["r1"]) and empty.call(c, r):              # obok szybu grunt bywa niżej niż jego wylot
+			r += 1
+		while r >= 0 and not empty.call(c, r):
+			r -= 1
+		out.append(r)
+	return out
 
 ## Czy na ścianę tła poza obszarem skała z modeli może wejść postrzępionym brzegiem: płaska skała i tło strefy kopania; mur zostaje z prostym stykiem.
 static func _ragged(c: int, r: int) -> bool:
@@ -732,6 +756,9 @@ void vertex() {
 	vec2 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xy;
 	float rel = VERTEX.z - z_ref;
 	const float D = 0.13;
+	// pod gołym niebem skała kończy się na linii gruntu (`sky_rows`): wyższe wierzchołki schodzą na nią, nierówno, do 7 cm nad nią
+	float over = p.y - area_rect.y - area(p).a - 0.035 * (1.0 + sin(p.x * 5.3) * sin(p.x * 2.1 + 0.7));
+	if (over > 0.0) { VERTEX.y -= over; p.y -= over; }
 	vec4 a = area(p);
 	vec4 ax = area(p + vec2(D, 0.0)) - area(p - vec2(D, 0.0));
 	vec4 ay = area(p + vec2(0.0, D)) - area(p - vec2(0.0, D));

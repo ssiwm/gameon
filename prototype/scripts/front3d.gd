@@ -109,7 +109,7 @@ const FERN_SINK := 0.2                     ## część karty paproci pod podło�
 
 ## Podłoże lasu przed płaszczyzną gry (uwaga 2026-11-09: „zbudujmy do tego podłoże, aby całość była spójna”): bez niego pnie schodziły
 ## przez dolny brzeg kadru w pustkę przed przekrojem gruntu, a kępy wisiały nad niczym. Wpis otwarty (`"open"`) dostaje płytę terenu
-## od przodu bryły gruntu (`Level3D.DEPTH_FRONT`) do GROUND_Z[-1] ku kamerze, z tym samym materiałem co bryła (`make_pbr("terrain")`,
+## od przodu bryły gruntu (`Level3D.DEPTH_FRONT`) do GROUND_Z[-1] ku kamerze, z tym samym materiałem co bryła (`terrain_cut_material`,
 ## rzut trójpłaszczyznowy w świecie — bez szwu na przodzie bryły), runem i kilkoma kamieniami, pniakami i kłodą. Leży w warstwie świata
 ## (oświetlenie, mgła i burza jak na wierzchu bryły), na wysokości podłogi kolumny albo niżej: poziomy grunt przed płaszczyzną gry
 ## rzutuje się zawsze poniżej linii podłogi, więc nie wchodzi w pas gry. Nierówności rosną z odległością od bryły (GROUND_BUMP) i znikają
@@ -1921,7 +1921,7 @@ static func _build_ground(parent: Node3D, rows: Array) -> void:
 		_gchunk_top = _gchunk_top_shared
 	_gchunks_shared = []
 	_gchunk_top_shared = PackedFloat32Array()
-	var mat := Level3D.make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic")   # jak bryła `#`
+	var mat := Level3D.terrain_cut_material()             # jak bryła `#`: ściółka tylko na wierzchu, ściany dołków i przód płyty z ziemi
 	for g: Dictionary in _ground:                         # płyta w kawałkach po GROUND_CHUNK kolumn (wygaszanie miejscowe, `set_camera_y`)
 		var ys: PackedFloat32Array = g["ys"]
 		var i := 0

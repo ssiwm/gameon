@@ -3,7 +3,7 @@ extends RefCounted
 ## w jednym shaderze triplanarnym w metrach świata — bez szwów między fragmentami i z sąsiednimi kaflami mapy.
 ##
 ## Wagi idą w wierzchołkach siatki (dig_zone.gd `_mat_weights`): UV2.x = żwir, UV2.y = skała (reszta = ziemia; żyła to skała z odcieniem),
-## COLOR.a = udział materiału strefy względem gruntu mapy (`terrain`) — przód skały przy brzegu strefy przechodzi w grunt mapy, więc
+## COLOR.a = udział materiału strefy względem gruntu mapy (ściółka `terrain` na wierzchu, ziemia `dig_dirt` w przekroju) — przód skały przy brzegu strefy przechodzi w grunt mapy, więc
 ## nietknięta strefa wygląda jak zwykła mapa, a materiał widać w wykopie. COLOR.rgb = odcień materiału i ściemnienie w głąb (jak dotąd).
 ## Urobek (view3d.gd `_draw_spoil`, MultiMesh) bierze wagi z INSTANCE_CUSTOM (`spoil = true`).
 
@@ -32,6 +32,7 @@ uniform sampler2D n3 : hint_normal, filter_linear_mipmap_anisotropic, repeat_ena
 uniform sampler2D o3 : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 per_m = vec4(0.30, 0.55, 0.35, 0.4);
 uniform bool spoil = false;
+instance uniform float dry = 0.0;              // strefa pod ziemią (strop nad nią): wierzch gruntu mapy bez leśnej ściółki
 // Brud gruntu mapy (`Level3D.GRIME_GLSL_*`, `set_grime_params`): ta sama tekstura, skala i rzut co warstwa brudu `make_pbr("terrain")`,
 // więc przód strefy łączy się z przodem mapy bez szwu, ale krycie maleje z udziałem materiału strefy (COLOR.a): świeże czoło i ściany
 // wykopu bez starego nalotu. Do 1.7.588 strefa brała przebieg mapy — na czole w snopie latarki nalot (alfa 0,5) przykrywał kolor i cień
@@ -81,7 +82,11 @@ void fragment() {
 	vec3 alb = vec3(0.0);
 	vec3 nw = vec3(0.0);
 	vec2 ar = vec2(0.0);
-	if (wt.x > 0.01) { tri(a0, n0, o0, per_m.x, n, bw, wt.x, alb, nw, ar); }
+	if (wt.x > 0.01) {                                  // grunt mapy jak `Level3D.TERRAIN_CUT_SHADER`: ściółka na wierzchu, przekrój i boki z ziemi
+		vec3 top = vec3(0.0, bw.y * step(0.0, n.y) * (1.0 - dry), 0.0);
+		if (top.y > 0.001) { tri(a0, n0, o0, per_m.x, n, top, wt.x, alb, nw, ar); }
+		if (top.y < 0.999) { tri(a1, n1, o1, per_m.y, n, bw - top, wt.x, alb, nw, ar); }
+	}
 	if (wt.y > 0.01) { tri(a1, n1, o1, per_m.y, n, bw, wt.y, alb, nw, ar); }
 	if (wt.z > 0.01) { tri(a2, n2, o2, per_m.z, n, bw, wt.z, alb, nw, ar); }
 	if (wt.w > 0.01) { tri(a3, n3, o3, per_m.w, n, bw, wt.w, alb, nw, ar); }

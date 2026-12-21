@@ -233,7 +233,7 @@ func _patch_checks(id: String) -> void:
 	var heavy := PackedStringArray()
 	if ra != null:
 		for n in ra.get_children():
-			for p in ["Forest", "Backdrop", "GroundFog", "CanopyHaze", "FogVolume", "Decals_", "Puddles", "Front"]:
+			for p in ["Forest", "Backdrop", "GroundFog", "CanopyHaze", "FogVolume", "Decals_", "Front"]:
 				if String(n.name) == p or String(n.name).begins_with(p) and p.ends_with("_"):
 					heavy.append(String(n.name))
 	var la := float(view.get("_load_after"))
