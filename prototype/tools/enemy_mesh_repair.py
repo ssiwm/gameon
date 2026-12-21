@@ -91,6 +91,53 @@ def transfer_normals(body, source):
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
+def smooth_chain_weights(body, chain, region, iterations, factor):
+    """Wygładza podział wag między kośćmi łańcucha `chain` (np. kręgi szyi i głowy) po sąsiadach na powierzchni: zgięcie rozkłada się
+    na dłuższy odcinek skóry zamiast łamać się w jednym pasie trójkątów (skinning liniowy zgniata go wtedy do kilkunastu procent długości).
+    Suma wag łańcucha w każdym wierzchołku zostaje, więc wagi żuchwy, uszu i łap się nie zmieniają; siła rośnie z udziałem kości `region`
+    (0 poza nim). Wołać po Decimate i przed `normalize_weights`. Zwraca liczbę zmienionych wierzchołków."""
+    names = [g.name for g in body.vertex_groups]
+    present = [n for n in chain if n in names]
+    cols = [names.index(n) for n in present]
+    reg = [names.index(n) for n in present if n in region]
+    if len(cols) < 2 or not reg:
+        raise RuntimeError("Brak kości łańcucha w grupach wierzchołków: %s" % (chain,))
+    nv = len(body.data.vertices)
+    w = np.zeros((nv, len(names)))
+    for vertex in body.data.vertices:
+        for g in vertex.groups:
+            w[vertex.index, g.group] = g.weight
+    edges = np.empty(len(body.data.edges) * 2, dtype=np.int64)
+    body.data.edges.foreach_get("vertices", edges)
+    edges = edges.reshape(-1, 2)
+    total = w[:, cols].sum(1)
+    inside = total > 1e-6
+    part = np.where(inside[:, None], w[:, cols] / np.maximum(total, 1e-12)[:, None], 0.0)
+    strength = factor * np.clip(w[:, reg].sum(1) / 0.5, 0.0, 1.0)
+    # sąsiedzi tylko spoza łańcucha się nie liczą (np. czubek żuchwy bez kręgów): średnia z wierzchołków, które mają wagi łańcucha
+    a, b = edges[:, 0], edges[:, 1]
+    keep = inside[a] & inside[b]
+    a, b = a[keep], b[keep]
+    count = np.bincount(np.concatenate((a, b)), minlength=nv).astype(float)
+    for _ in range(iterations):
+        acc = np.zeros_like(part)
+        np.add.at(acc, a, part[b])
+        np.add.at(acc, b, part[a])
+        mean = np.where(count[:, None] > 0, acc / np.maximum(count, 1.0)[:, None], part)
+        part = part + strength[:, None] * (mean - part)
+    new = part * total[:, None]
+    changed = 0
+    for index in np.nonzero(inside & (strength > 0))[0]:
+        for j, col in enumerate(cols):
+            value = float(new[index, j])
+            if value > 1e-6:
+                body.vertex_groups[col].add([int(index)], value, "REPLACE")
+            elif w[index, col] > 0:
+                body.vertex_groups[col].remove([int(index)])
+        changed += 1
+    return changed
+
+
 def normalize_weights(body):
     """Decimate interpoluje wagi: ogranicz i normalizuj po jego zastosowaniu."""
     for vertex in body.data.vertices:

@@ -106,7 +106,8 @@ def orm_pairs(d):
         for m in j.get("materials", []):
             orm = m.get("pbrMetallicRoughness", {}).get("metallicRoughnessTexture")
             if orm is not None and "normalTexture" in m:
-                found = glob.glob(os.path.join(d, glob.escape(name(m["normalTexture"])) + ".*g"))          # .jpg / .png, bez .import
+                found = [f for f in glob.glob(os.path.join(d, glob.escape(name(m["normalTexture"])) + ".*"))      # .jpg / .png / .webp (Trzosek), bez .import
+                         if os.path.splitext(f)[1].lower() in (".jpg", ".jpeg", ".png", ".webp")]
                 if found:
                     out[name(orm)] = found[0].replace("\\", "/")
     return out
@@ -123,6 +124,10 @@ def main():
     for d in sorted(asset_dirs):
         normals = normal_files(d)
         pairs = orm_pairs(d)
+        for model in MIP_ROUGH:
+            # bez pary ORM ↔ normalna (np. normalna w nowym formacie, którego `orm_pairs` nie zna) mipy tracą chropowatość z normalnych po cichu
+            if os.path.exists(os.path.join(d, model + ".glb")) and not any(k.startswith(model + "_") for k in pairs):
+                bad.append("%s/%s.glb: brak pary ORM i mapy normalnych (wyciągnięte tekstury?)" % (d.replace("\\", "/"), model))
         for f in sorted(glob.glob(os.path.join(d, "*.import"))):
             if f.endswith(".glb.import"):
                 continue
