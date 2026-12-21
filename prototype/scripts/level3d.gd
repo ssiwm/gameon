@@ -1367,6 +1367,10 @@ static func floor_pieces(r: int, xa: float, xb: float) -> Array[Vector3]:
 		out = next
 	return out
 
+static var plaster_cut := 0.0             ## m: o tyle głębiej stoi mur za tynkiem z modeli (`plaster3d.gd`); 0 — bez tynku
+static var plaster_back := {}             ## kafle cegły poza obrysem budynku (otwór w stropie), które też chowają się za tynkiem
+static var plaster_rects: Array[Rect2i] = []   ## kafle ścian tylnych z tynkiem (kolumny, wiersze): bez dekali zniszczeń, jasne napisy ciemną farbą
+
 ## To samo dla kafla (c, r) w układzie `skin_boxes`: prostokąty w m od lewego dolnego rogu.
 static func floor_boxes(c: int, r: int) -> Array[Rect2]:
 	var x := float(c) * T
@@ -1472,7 +1476,7 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				else:
 					groups[gk].append(gx)
 			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)) and not skin_cells.has(Vector2i(c, r)):
-				var wx := Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15))
+				var wx := Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15 - (plaster_cut if plaster_back.has(Vector2i(c, r)) else 0.0)))
 				if in_rock_rect(c, r) or back_rock(c, r):
 					rock_walls.append(wx)
 					rock_wall_seams.append(_back_seams(rows, c, r, crate_cells))
@@ -2145,7 +2149,7 @@ static func decal_path(name: String, locale := "") -> String:
 static func relocalize_decals() -> void:
 	for name: String in _decal_mats:
 		var m := _decal_mats[name] as StandardMaterial3D
-		var path := decal_path(name)
+		var path := decal_path(name.get_slice("@", 0))
 		if m != null and m.albedo_texture.resource_path != path:
 			m.albedo_texture = load(path) as Texture2D
 
@@ -2240,6 +2244,8 @@ static func place_decals(rows: Array, under_row := -1) -> Dictionary:
 			var bas := Basis(Vector3.BACK, rot) * Basis.from_scale(Vector3(sx, T * float(ht), 1.0))
 			if _decal_hidden(k, wt, ht, kind):
 				pass                                            # ukryty: miejsce, losowanie i licznik powtórzeń jak dla widocznego
+			elif kind == "b" and not name.begins_with("g_") and name != "d_bullets" and _decal_on_plaster(k, wt, ht):
+				pass                                            # tynk z modeli (`plaster3d.gd`) ma własne pęknięcia, zacieki i odpryski
 			elif kind == "b" and _decal_on_skin(k, wt, ht):
 				if name.begins_with("g_"):                      # pęknięcia, zacieki i odpryski tynku skała z modeli ma własne
 					(out["skin"] as Array).append([name, Transform3D(bas, ctr)])
@@ -2247,9 +2253,10 @@ static func place_decals(rows: Array, under_row := -1) -> Dictionary:
 				var rock := kind == "b" and (in_rock_rect(k.x, k.y) or back_rock(k.x, k.y))
 				(out["shots"] as Array).append(["rock" if rock else "concrete", k, wt, ht, ctr])
 			else:
-				if not inst.has(name):
-					inst[name] = []
-				inst[name].append(Transform3D(bas, ctr))
+				var key := name + PAINT_DARK if name in PAINT_LIGHT and kind == "b" and _decal_on_plaster(k, wt, ht) else name
+				if not inst.has(key):
+					inst[key] = []
+				inst[key].append(Transform3D(bas, ctr))
 			if name.begins_with("g_"):
 				if not placed.has(name):
 					placed[name] = []
@@ -2270,12 +2277,15 @@ static func build_decals(parent: Node3D, rows: Array, under_row := -1) -> void:
 	_build_shots(parent, spots["shots"])
 	var inst: Dictionary = spots["inst"]
 	for name in inst:
-		var path := DECAL_DIR + String(name) + ".png"
+		var base := String(name).get_slice("@", 0)               # „g_silence@dark” — ten sam obraz ciemną farbą (`PAINT_DARK`)
+		var path := DECAL_DIR + base + ".png"
 		if not ResourceLoader.exists(path):
 			continue
 		var m := StandardMaterial3D.new()
-		m.albedo_texture = load(decal_path(String(name))) as Texture2D
-		if ResourceLoader.exists(DECAL_DIR + String(name) + "_pl.png"):
+		m.albedo_texture = load(decal_path(base)) as Texture2D
+		if base != String(name):
+			m.albedo_color = PAINT_DARK_COLOR
+		if ResourceLoader.exists(DECAL_DIR + base + "_pl.png"):
 			_decal_mats[String(name)] = m
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.roughness = 0.95
@@ -2415,6 +2425,18 @@ static func _decal_fits(k: Vector2i, wt: int, ht: int, kind: String, surf: Dicti
 			if kind == "b" and (niche_cells.has(p) or decal_skip.has(p)):   # decal_skip: tabliczki i meble kryjówki
 				return false                                    # w otworze wnęki nie ma ściany, na której wisiałby dekal
 	return true
+
+## Czy dekal (b) zachodzi na ścianę z tynkiem z modeli (`plaster_rects`).
+static func _decal_on_plaster(k: Vector2i, wt: int, ht: int) -> bool:
+	var r := Rect2i(k.x, k.y, wt, ht)
+	for q in plaster_rects:
+		if q.intersects(r):
+			return true
+	return false
+
+const PAINT_LIGHT := ["g_silence", "g_arrow", "g_47", "g_tally", "g_help", "g_they_hear"]   ## jasna farba: na tynku malowana ciemną
+const PAINT_DARK := "@dark"                ## przyrostek klucza dekala w `place_decals` (ten sam obraz, ciemna farba)
+const PAINT_DARK_COLOR := Color(0.12, 0.115, 0.11)   ## mnożnik koloru: żółta i biała farba na jasnym tynku traciła 40% kontrastu
 
 ## Czy dekal (b) zachodzi na skałę z modeli (`set_skin`): płaski kwadrat wisiałby przed jej wgłębieniami.
 static func _decal_on_skin(k: Vector2i, wt: int, ht: int) -> bool:
@@ -3317,6 +3339,9 @@ static func set_shells(front: Array, rows: Array, digs: Array = []) -> void:
 	bld_col_spans = []
 	bld_walls = {}
 	floor_cuts = []
+	plaster_cut = 0.0
+	plaster_back = {}
+	plaster_rects = []
 	if "--noshell" in OS.get_cmdline_user_args():
 		return                                                  # dev: bez przekroju (porównanie A/B)
 	var bands: Array = front.filter(func(e: Dictionary) -> bool: return bool(e.get("shell", false)))

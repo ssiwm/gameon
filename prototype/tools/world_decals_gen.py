@@ -238,7 +238,7 @@ def d_soot(out, name="d_soot"):
     n = noise_rect(w, h, 7, 6, 31)
     a = np.clip(G.smoothstep(0.0, 0.55, plume + (n - 0.5) * 0.9), 0, 1) ** 0.9
     streak = G.smoothstep(0.5, 0.8, noise_rect(w, h, 40, 2, 33) * 0.5 + np.broadcast_to(G.vnoise(w, 40, 1, 35)[0][None, :w], (h, w)) * 0.5)
-    a = np.clip(a * (0.65 + 0.5 * streak), 0, 1) * 0.82
+    a = np.clip(a * (0.65 + 0.5 * streak), 0, 1) * 0.82 * edge_fade(w, h, 0.14, 37)          # do 1.7.936 dół i góra plamy były ucięte prosto
     save(paint_img(a, (0.012, 0.012, 0.014), name, var=0.1), out, name)
 
 
@@ -495,6 +495,9 @@ def main():
     if "--only=grime" in a:                                  # tylko mapy brudu (reszta bez zmian)
         for k in ("stone", "rust", "organic"):
             grime_maps(out, k)
+        return
+    if "--only=d_soot" in a:                               # tylko sadza (reszta bez zmian)
+        d_soot(out)
         return
     if "--only=pl" in a:                                     # tylko polskie warianty napisów (reszta bez zmian)
         graffiti_pl(out)

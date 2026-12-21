@@ -154,6 +154,7 @@ static func build(parent: Node3D, rows: Array, entries: Array, quality := 2) -> 
 	for i in entries.size():
 		var d := entries[i] as Dictionary
 		_wall_mat = _building_wall(d)
+		_rec = Level3D.plaster_cut if plastered(d) else 0.0
 		var root := Node3D.new()
 		root.name = "Niche%d" % i
 		parent.add_child(root)
@@ -176,6 +177,7 @@ static func build(parent: Node3D, rows: Array, entries: Array, quality := 2) -> 
 			_:
 				_build_doorway(root, d, g, rng, quality)
 		_wall_mat = null
+		_rec = 0.0
 		_merge_boxes(root)
 		for n in root.find_children("*", "GeometryInstance3D", true, false):
 			(n as VisualInstance3D).layers = 1 | LAYER_NICHE     # warstwa świata (kamera świata) + wnęki (światła wnęk)
@@ -240,6 +242,33 @@ static func room_rect(d: Dictionary) -> Rect2:
 ## (przegląd budynków 2026-11-17: ceglane ościeża i boki wnęk w betonowej ścianie); w ścianie tła ze skały (`Level3D.back_rock`, od 1.7.630)
 ## skała — kratka w tunelu 1.3 miała ceglany kwadrat w skale; poza tym null (cegła). Ustawia `build` na czas wnęki.
 static var _wall_mat: Material = null
+static var _rec := 0.0                       ## m: o tyle cofnięte czoło muru wokół otworu za tynkiem z modeli (`plaster3d.gd`); ustawia `build`
+
+## Czy wnęka leży w ścianie z tynkiem z modeli (`Level3D.plaster_rects`, budynki „vault”: kryjówka, B1).
+static func plastered(d: Dictionary) -> bool:
+	for q: Rect2i in Level3D.plaster_rects:
+		if q.encloses(Rect2i(int(d["c0"]), int(d["r0"]), int(d["c1"]) - int(d["c0"]) + 1, int(d["r1"]) - int(d["r0"]) + 1)):
+			return true
+	return false
+
+## Światło otworu na licu ściany (m, x w prawo, y w górę): tu tynk ma dziurę. Ościeża, nadproże i mur wokół kratki tynk zakrywa.
+## `n_rows` — liczba wierszy mapy, z której `build` liczy ziarno (środek kratki ma losowe przesunięcie w pionie).
+static func opening(d: Dictionary, n_rows: int) -> Rect2:
+	var g := _geom(d)
+	if String(d.get("kind", "")) == "vent":
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(str(n_rows) + str(d))
+		var v := _vent_rect(g, rng)
+		return v.grow(0.025)                                   # brzeg tynku pod ramą kratki (0,05 m)
+	return Rect2(g.ix0, g.y_floor, g.ix1 - g.ix0, g.iy1 - g.y_floor)
+
+## Kratka w kaflu: prostokąt (m) z losowym przesunięciem środka w pionie (pierwsze losowanie wnęki).
+static func _vent_rect(g: Dictionary, rng: RandomNumberGenerator) -> Rect2:
+	var cx: float = (g.x0 + g.x1) * 0.5
+	var cy: float = (g.y_floor + g.y_top) * 0.5 + rng.randf_range(-0.1, 0.1)
+	var gw := minf(VENT_W, g.x1 - g.x0 - 0.3)
+	var gh := minf(VENT_H, g.y_top - g.y_floor - 0.3)
+	return Rect2(cx - gw * 0.5, cy - gh * 0.5, gw, gh)
 
 static func _building_wall(d: Dictionary) -> Material:
 	for b: Dictionary in Level3D.buildings:
@@ -270,8 +299,8 @@ static func _mats() -> Dictionary:
 ## nie gołe prostokątne cięcie (lekcja z `ATMOSPHERE_PLAN.md` F4).
 ## `chips` = false (okno): bez odprysków — w oknie rysowały się jako zęby na tle szyby i ramy (przegląd budynków 2026-11-18).
 static func _frame(root: Node3D, g: Dictionary, rng: RandomNumberGenerator, side_mat: Material, lintel_mat: Material, chips := true) -> void:
-	_box(root, "JambL", Vector3(g.x0, g.y_floor, WALL_Z), Vector3(g.ix0, g.y_top, g.front), side_mat)
-	_box(root, "JambR", Vector3(g.ix1, g.y_floor, WALL_Z), Vector3(g.x1, g.y_top, g.front), side_mat)
+	_box(root, "JambL", Vector3(g.x0, g.y_floor, WALL_Z), Vector3(g.ix0, g.y_top, g.front - _rec), side_mat)     # za tynkiem cofnięte jak mur
+	_box(root, "JambR", Vector3(g.ix1, g.y_floor, WALL_Z), Vector3(g.x1, g.y_top, g.front - _rec), side_mat)
 	_box(root, "Lintel", Vector3(g.ix0, g.iy1, WALL_Z - 0.05), Vector3(g.ix1, g.y_top, g.front + 0.04), lintel_mat)
 	if not chips:
 		return
@@ -638,19 +667,21 @@ static func _build_window(root: Node3D, d: Dictionary, g: Dictionary, rng: Rando
 ## i lampą na końcu („lamp”): światło widać w szczelinach żaluzji, łopatki wentylatora rysują się na jego tle.
 static func _build_vent(root: Node3D, d: Dictionary, g: Dictionary, rng: RandomNumberGenerator, quality: int) -> void:
 	var m := _mats()
-	var cx: float = (g.x0 + g.x1) * 0.5
-	var cy: float = (g.y_floor + g.y_top) * 0.5 + rng.randf_range(-0.1, 0.1)
-	var gw := minf(VENT_W, g.x1 - g.x0 - 0.3)
-	var gh := minf(VENT_H, g.y_top - g.y_floor - 0.3)
-	var gx0 := cx - gw * 0.5
-	var gx1 := cx + gw * 0.5
-	var gy0 := cy - gh * 0.5
-	var gy1 := cy + gh * 0.5
-	# mur w kaflu wokół kratki (płyta ściany tła w tym kaflu jest wycięta)
-	_box(root, "WallL", Vector3(g.x0, g.y_floor, WALL_Z), Vector3(gx0, g.y_top, g.front), m.wall)
-	_box(root, "WallR", Vector3(gx1, g.y_floor, WALL_Z), Vector3(g.x1, g.y_top, g.front), m.wall)
-	_box(root, "WallB", Vector3(gx0, g.y_floor, WALL_Z), Vector3(gx1, gy0, g.front), m.wall)
-	_box(root, "WallT", Vector3(gx0, gy1, WALL_Z), Vector3(gx1, g.y_top, g.front), m.wall)
+	var v := _vent_rect(g, rng)
+	var cx: float = v.get_center().x
+	var cy: float = v.get_center().y
+	var gw := v.size.x
+	var gh := v.size.y
+	var gx0 := v.position.x
+	var gx1 := v.end.x
+	var gy0 := v.position.y
+	var gy1 := v.end.y
+	# mur w kaflu wokół kratki (płyta ściany tła w tym kaflu jest wycięta); za tynkiem cofnięty jak reszta muru
+	var fw: float = g.front - _rec
+	_box(root, "WallL", Vector3(g.x0, g.y_floor, WALL_Z), Vector3(gx0, g.y_top, fw), m.wall)
+	_box(root, "WallR", Vector3(gx1, g.y_floor, WALL_Z), Vector3(g.x1, g.y_top, fw), m.wall)
+	_box(root, "WallB", Vector3(gx0, g.y_floor, WALL_Z), Vector3(gx1, gy0, fw), m.wall)
+	_box(root, "WallT", Vector3(gx0, gy1, WALL_Z), Vector3(gx1, g.y_top, fw), m.wall)
 	# rama kratki wystająca z lica i żaluzje pochylone w dół (od kamery widać szczeliny ze światłem)
 	var fz: float = g.front + 0.03
 	_box(root, "RimB", Vector3(gx0 - 0.05, gy0 - 0.05, g.front - 0.02), Vector3(gx1 + 0.05, gy0, fz), m.metal)

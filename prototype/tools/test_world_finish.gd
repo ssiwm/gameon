@@ -14,6 +14,10 @@ extends SceneTree
 ##     i zakrywają całe koryto, nic nie wystaje przed przekrój, a beton pod tłuczniem kończy się wyżej niż przekrój podsypki.
 ## (7) posadzki hal (`floor3d.gd`): rzeźba tylko w dół i płytka pod stopami, moduły pasują do siebie, odcinki na mapach zgodne z kaflami (otwory,
 ##     niecki, piętro pompowni), beton pod nimi przycięty i nigdzie nie wystaje, wycięcie w całości pod modułami, bez cienia.
+## (8) tynk kryjówki i B1 (`plaster3d.gd`): rzeźba tylko w głąb i płytsza od cofnięcia muru, szwy pionowe blisko lica i bez kreski koloru (kolejność
+##     odmian), ściana zakryta kafel po kaflu między ścianami szczytowymi i nigdzie poza nimi, w świetle wnęk dziura, ościeża i mur wokół kratek pod
+##     tynkiem, węzły na licu (odbite co druga ściana i rząd), wariant z cięciem z właściwymi prostokątami, mur, słupy i cegła w otworze stropu cofnięte,
+##     bez cienia, na tynku bez dekali zniszczeń, a jasne napisy ciemną farbą; w misjach 1.1–1.3 nic.
 ## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -23,6 +27,7 @@ const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const Track3D := preload("res://scripts/track3d.gd")
 const Floor3D := preload("res://scripts/floor3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
+const Plaster3D := preload("res://scripts/plaster3d.gd")
 const CAMPAIGN := ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]
 ## Sprawdzone ręcznie na mapach: [mapa, kolumna, wiersz, kierunek przejścia]. Kampania w 1.1–1.3 idzie górą w głąb mapy i wraca dołem.
 const WAYS := [["z1_m1", 100, 20, 1.0], ["z1_m1", 100, 32, -1.0], ["z1_m2", 120, 22, 1.0], ["z1_m2", 120, 47, -1.0],
@@ -49,6 +54,7 @@ func _process(_dt: float) -> bool:
 	_check_fog()
 	_check_track()
 	_check_floors()
+	_check_plaster()
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
@@ -216,6 +222,181 @@ func _check_floors() -> void:
 		root.free()
 	Level3D.set_shells([], [])
 	print("posadzki: %d trójkątów w %d modułach, na mapach modułów %d" % [tris, ends.size(), total])
+
+## (8) Tynk z modułów.
+func _check_plaster() -> void:
+	var T := Level3D.T
+	var h := float(Plaster3D.ROWS) * T
+	var tris := 0
+	var alb := {}                                                  # klucz → obraz albedo (JPG wprost z dysku, bez kompresji VRAM)
+	for strip: String in ["low", "up"]:
+		for col: String in Plaster3D.COLS:
+			var key := "plaster_%s_%s" % [strip, col]
+			var mesh := Track3D.mesh(key)
+			_check(mesh != null, "tynk: brak modułu %s" % key)
+			if mesh == null:
+				return
+			for suffix in ["_albedo.jpg", "_osn.png", "_orm.jpg"]:
+				_check(ResourceLoader.exists("res://art/world3d/rockskin/rs_%s%s" % [key, suffix]), "tynk: brak tekstury %s%s" % [key, suffix])
+			alb[key] = Image.load_from_file(ProjectSettings.globalize_path("res://art/world3d/rockskin/rs_%s_albedo.jpg" % key))
+			var arr := mesh.surface_get_arrays(0)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var n := (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+			tris += n
+			_check(n < 7000, "tynk %s: %d trójkątów" % [key, n])
+			var box := mesh.get_aabb()
+			_check(absf(box.position.x) < 0.006 and absf(box.end.x - Plaster3D.MOD) < 0.006 and absf(box.position.y) < 0.006 and absf(box.end.y - h) < 0.006,
+					"tynk %s: %.3f…%.3f × %.3f…%.3f m" % [key, box.position.x, box.end.x, box.position.y, box.end.y])
+			_check(box.end.z <= 0.0005 and box.position.z > -Plaster3D.CUT + 0.01 and box.position.z < -0.02, "tynk %s: rzeźba %.1f…%.1f mm" % [key, box.position.z * 1000.0, box.end.z * 1000.0])
+			for p in v:                                            # szew pionowy blisko lica: 8 mm głębokości to przy brzegu kadru (33°) 0,75 px w 4K
+				if p.x < 0.006 or p.x > Plaster3D.MOD - 0.006:
+					_check(p.z > -0.008, "tynk %s: szew %.1f mm pod licem na wysokości %.2f m" % [key, -p.z * 1000.0, p.y])
+	# kolor na pionowych szwach: odmiany pasują tylko w kolejności a, b, c, d, a (inna kolejność to kreska co 8 m)
+	for strip: String in ["low", "up"]:
+		for i in Plaster3D.COLS.size():
+			var a: Image = alb["plaster_%s_%s" % [strip, Plaster3D.COLS[i]]]
+			var b: Image = alb["plaster_%s_%s" % [strip, Plaster3D.COLS[(i + 1) % Plaster3D.COLS.size()]]]
+			var diff := 0.0
+			for y in range(0, a.get_height(), 4):
+				var ca := a.get_pixel(a.get_width() - 1, y)
+				var cb := b.get_pixel(0, y)
+				diff += (absf(ca.r - cb.r) + absf(ca.g - cb.g) + absf(ca.b - cb.b)) / 3.0
+			diff /= float(ceili(float(a.get_height()) / 4.0))
+			_check(diff < 6.0 / 255.0, "tynk %s: szew %s|%s różni się kolorem o %.1f/255" % [strip, Plaster3D.COLS[i], Plaster3D.COLS[(i + 1) % Plaster3D.COLS.size()], diff * 255.0])
+	# mapa → budynki [pierwszy kafel, ostatni kafel, górny i dolny wiersz wnętrza]; kafle cegły w otworze stropu za tynkiem
+	var want := {"z1_hub": [[0, 52, 4, 9], [0, 52, 9, 14]], "z1_b1": [[1, 138, 11, 31]], "z1_m1": [], "z1_m2": [], "z1_m3": []}
+	var want_back := {"z1_hub": [21, 26, 9]}
+	var want_mods := {"z1_hub": 19, "z1_b1": 92}
+	for m: String in want:
+		var cm: Dictionary = (load("res://scripts/maps/%s.gd" % m) as Script).get_script_constant_map()
+		var rows: Array = cm["MAP"]
+		var niches: Array = cm.get("NICHES", [])
+		Level3D.set_niches({}, [])
+		Level3D.set_shells(cm["FRONT"], rows)
+		_check(Level3D.plaster_cut == 0.0 and Level3D.plaster_back.is_empty() and Level3D.plaster_rects.is_empty(), "%s: tynk został z poprzedniej mapy" % m)
+		var walls := Plaster3D.walls()
+		_check(walls.size() == (want[m] as Array).size(), "%s: ścian z tynkiem %d zamiast %d" % [m, walls.size(), (want[m] as Array).size()])
+		Plaster3D.prepare(rows)
+		_check((Level3D.plaster_cut > 0.0) == not walls.is_empty(), "%s: mur cofnięty o %.3f m" % [m, Level3D.plaster_cut])
+		var back := {}
+		if want_back.has(m):
+			for c in range(int(want_back[m][0]), int(want_back[m][1]) + 1):
+				back[Vector2i(c, int(want_back[m][2]))] = true
+		_check(Level3D.plaster_back.size() == back.size() and Level3D.plaster_back.keys().all(func(k: Vector2i) -> bool: return back.has(k)),
+				"%s: cegła w otworze stropu za tynkiem %s zamiast %s" % [m, Level3D.plaster_back.keys(), back.keys()])
+		var root := Node3D.new()
+		Plaster3D.build(root, rows, niches)
+		var nodes := root.get_children()
+		var all: Array[Dictionary] = []
+		var mirrored := 0
+		for j in mini(walls.size(), (want[m] as Array).size()):
+			var w: Array = want[m][j]
+			var x0 := float(w[0]) * T + Building3D.WALL
+			var x1 := float(w[1] + 1) * T - Building3D.WALL
+			var mods := Plaster3D.modules(walls[j], niches, rows.size())
+			all.append_array(mods)
+			for i in mods.size():
+				var d := mods[i]
+				var pos: Vector3 = d["pos"]
+				var mir := bool(d["mirror"])
+				mirrored += 1 if mir else 0
+				var cut: Rect2 = d["keep"]
+				var keep: Rect2 = cut.intersection(Rect2(0.0, 0.0, Plaster3D.MOD, h)) if cut.has_area() else Rect2(0.0, 0.0, Plaster3D.MOD, h)
+				if cut.has_area():                                 # bok w zasięgu kruszenia (shader, `dk`) tylko na końcu ściany — szew z sąsiadem nie jest cięciem
+					for sx: float in [cut.position.x, cut.end.x]:
+						var wx := pos.x + (Plaster3D.MOD - sx if mir else sx)
+						_check(sx < -Plaster3D.GABLE - 0.1 or sx > Plaster3D.MOD + Plaster3D.GABLE + 0.1 or absf(wx - x0) < 0.001 or absf(wx - x1) < 0.001,
+								"%s: tynk kruszy się na szwie modułów przy x %.2f (moduł %s przy %.1f)" % [m, wx, d["key"], pos.x])
+				var kw := Rect2(Plaster3D.MOD - keep.end.x if mir else keep.position.x, keep.position.y, keep.size.x, keep.size.y)   # w świecie od lewego brzegu
+				_check(pos.x + kw.position.x > x0 - 0.001 and pos.x + kw.end.x < x1 + 0.001 and pos.y + kw.position.y > -float(w[3]) * T - 0.001 and pos.y + kw.end.y < -float(w[2]) * T + 0.001,
+						"%s: moduł tynku wystaje poza ścianę przy x %.1f" % [m, pos.x])
+				_check((d["holes"] as Array).size() <= Plaster3D.HOLES, "%s: %d wnęk w jednym module przy x %.1f" % [m, (d["holes"] as Array).size(), pos.x])
+				var tier := roundi((pos.y + float(w[3]) * T) / h)
+				_check(String(d["key"]).contains("_low_") == (tier == 0), "%s: %s w rzędzie %d" % [m, d["key"], tier])
+				if i + 1 < mods.size() and is_equal_approx((mods[i + 1]["pos"] as Vector3).y, pos.y):   # prawy sąsiad w tym samym rzędzie: następna litera pasa
+					var la := Plaster3D.COLS.find(String(d["key"]).right(1))
+					var lb := Plaster3D.COLS.find(String(mods[i + 1]["key"]).right(1))
+					_check(bool(mods[i + 1]["mirror"]) == mir and lb == posmod(la + (-1 if mir else 1), Plaster3D.COLS.size()), "%s: po %s stoi %s" % [m, d["key"], mods[i + 1]["key"]])
+			# kafel po kaflu: środek kafla w dokładnie jednym module, a w świetle otworu wnęki w żadnym; ościeże i mur wokół kratki pod tynkiem
+			var probes: Array = []                                    # [punkt, ile modułów, opis]
+			var open := {}
+			for nd: Dictionary in niches:
+				if int(nd["r0"]) >= int(w[2]) and int(nd["r1"]) < int(w[3]):
+					var g := Rect2(float(int(nd["c0"])) * T, -float(int(nd["r1"]) + 1) * T, float(int(nd["c1"]) - int(nd["c0"]) + 1) * T, float(int(nd["r1"]) - int(nd["r0"]) + 1) * T)
+					probes.append([g.get_center(), 0, "środek wnęki %s" % nd["kind"]])
+					probes.append([g.position + Vector2(0.08, 0.08), 1, "róg wnęki %s (ościeże albo mur przy kratce)" % nd["kind"]])
+					for c in range(int(nd["c0"]), int(nd["c1"]) + 1):
+						for r in range(int(nd["r0"]), int(nd["r1"]) + 1):
+							open[Vector2i(c, r)] = true
+			for c in range(int(w[0]), int(w[1]) + 1):
+				for r in range(int(w[2]), int(w[3])):
+					if not open.has(Vector2i(c, r)):
+						probes.append([Vector2((float(c) + 0.5) * T, -(float(r) + 0.5) * T), 1, "kafel %d,%d" % [c, r]])
+			for pr: Array in probes:
+				var hits := 0
+				for d in mods:
+					var lp: Vector2 = (pr[0] as Vector2) - Vector2((d["pos"] as Vector3).x, (d["pos"] as Vector3).y)
+					if bool(d["mirror"]):
+						lp.x = Plaster3D.MOD - lp.x
+					var keep: Rect2 = (d["keep"] as Rect2).intersection(Rect2(0.0, 0.0, Plaster3D.MOD, h)) if (d["keep"] as Rect2).has_area() else Rect2(0.0, 0.0, Plaster3D.MOD, h)
+					if keep.has_point(lp) and not (d["holes"] as Array).any(func(q: Rect2) -> bool: return q.has_point(lp)):
+						hits += 1
+				_check(hits == int(pr[1]), "%s: %s w %d modułach tynku zamiast %d" % [m, pr[2], hits, pr[1]])
+		if want_mods.has(m):
+			_check(all.size() == int(want_mods[m]) and mirrored > 0 and mirrored < all.size(), "%s: modułów %d (odbitych %d) zamiast %d" % [m, all.size(), mirrored, want_mods[m]])
+		_check(nodes.size() == all.size(), "%s: węzłów tynku %d zamiast %d" % [m, nodes.size(), all.size()])
+		for i in mini(nodes.size(), all.size()):                      # węzły ze sceny: lico na −2,1, odbicie, wariant z cięciem i jego prostokąty
+			var mi := nodes[i] as MeshInstance3D
+			var d := all[i]
+			var mir := bool(d["mirror"])
+			var o := (d["pos"] as Vector3) + (Vector3(Plaster3D.MOD, 0.0, 0.0) if mir else Vector3.ZERO)
+			_check(absf(mi.position.z + 2.1) < 0.001 and mi.position.distance_to(o) < 0.001 and is_equal_approx(mi.transform.basis.x.x, -1.0 if mir else 1.0),
+					"%s: węzeł %s na %s (odbity: %s)" % [m, mi.name, mi.position, mir])
+			_check(mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "%s: tynk rzuca cień" % m)
+			var clip: bool = (d["keep"] as Rect2).has_area() or not (d["holes"] as Array).is_empty()
+			var sm := mi.material_override as ShaderMaterial
+			_check(sm != null and sm.shader.code.contains("#define CLIP") == clip, "%s: %s bez wariantu z cięciem (keep %s, otworów %d)" % [m, mi.name, d["keep"], (d["holes"] as Array).size()])
+			if clip and sm != null:
+				var kp: Vector4 = mi.get_instance_shader_parameter("keep")
+				if (d["keep"] as Rect2).has_area():
+					var r: Rect2 = d["keep"]
+					_check(kp.is_equal_approx(Vector4(r.position.x, r.position.y, r.end.x, r.end.y)), "%s: %s keep %s zamiast %s" % [m, mi.name, kp, r])
+				for k in Plaster3D.HOLES:
+					var hp: Vector4 = mi.get_instance_shader_parameter("hole_%d" % k)
+					var want_h := Vector4.ZERO
+					if k < (d["holes"] as Array).size():
+						var q: Rect2 = d["holes"][k]
+						want_h = Vector4(q.position.x, q.position.y, q.end.x, q.end.y)
+					_check(hp.is_equal_approx(want_h), "%s: %s otwór %d %s zamiast %s" % [m, mi.name, k, hp, want_h])
+		for b: Dictionary in Level3D.buildings:                        # mur za tynkiem, a nie w jego licu; słupy bez szpary za plecami
+			if String(b["kind"]) != Plaster3D.KIND:
+				continue
+			var parts := Building3D.parts(b, rows)
+			var rear := 0
+			for xf: Transform3D in parts["back"]:
+				var z1 := xf.origin.z + xf.basis.get_scale().z * 0.5
+				_check(absf(z1 - Plaster3D.FACE_Z + Plaster3D.CUT) < 0.002, "%s: lico muru za tynkiem na z %.3f" % [m, z1])
+			for xf: Transform3D in parts["col"]:
+				var z0 := xf.origin.z - xf.basis.get_scale().z * 0.5
+				if z0 < Plaster3D.FACE_Z + 0.01:
+					rear += 1
+					_check(z0 < Plaster3D.FACE_Z - Plaster3D.CUT + 0.002, "%s: słup kończy się przed murem (z %.3f)" % [m, z0])
+			_check(rear > 0, "%s: brak słupów przy ścianie z tynkiem" % m)
+		for nd: Dictionary in niches:                                 # ościeża i mur wokół kratki za tynkiem tylko w ścianie z tynkiem
+			_check(Niches3D.plastered(nd) == (Level3D.plaster_cut > 0.0 and Level3D.plaster_rects.any(func(q: Rect2i) -> bool: return q.has_point(Vector2i(int(nd["c0"]), int(nd["r0"]))))),
+					"%s: wnęka %s,%s w ścianie z tynkiem: %s" % [m, nd["c0"], nd["r0"], Niches3D.plastered(nd)])
+		var spots := Level3D.place_decals(rows, -1)                    # na tynku bez dekali zniszczeń, jasne napisy ciemną farbą
+		for name: String in spots["inst"]:
+			for xf: Transform3D in spots["inst"][name]:
+				var k := Vector2i(floori(xf.origin.x / T), floori(-xf.origin.y / T))
+				var on := Level3D.plaster_rects.any(func(q: Rect2i) -> bool: return q.has_point(k))
+				if on:
+					_check(name.begins_with("g_") and (name.ends_with(Level3D.PAINT_DARK) == (name.get_slice("@", 0) in Level3D.PAINT_LIGHT)), "%s: dekal %s na tynku przy %s" % [m, name, k])
+				else:
+					_check(not name.contains("@"), "%s: ciemna farba %s poza tynkiem przy %s" % [m, name, k])
+		root.free()
+	Level3D.set_shells([], [])
+	print("tynk: %d trójkątów w %d modułach" % [tris, Plaster3D.COLS.size() * 2])
 
 ## Wysokość brzegu modułu (punkty (z, y)) na głębokości `z`.
 func _floor_y(e: PackedVector2Array, z: float) -> float:
