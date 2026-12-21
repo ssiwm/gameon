@@ -285,7 +285,8 @@ func _edge_key(a: Vector3, b: Vector3) -> Array:
 ## i między węzłami czoła są wspólne, a krawędź czoła na płaszczyźnie tła użyta raz jest tylko w kolumnie końca płyty (x0 / x1, styk z kaflami
 ## gry; reszta leży na przedniej krawędzi zbocza); (R8) dno: przed czołem tylko między wierzchołkami ościeży na jego wysokości, pod ościeżami za najgłębszą
 ## bryłą (cofnięte ościeże bez półki dna u stóp); (R9) spójny obieg trójkątów brył: krawędź wewnętrzna tyle razy w jedną, ile w drugą
-## stronę (odwrócony stopień między bryłami znikałby w odrzucaniu tyłów); (R5) budżet trójkątów i ta sama siatka przy drugiej budowie od zera, liczonej w tle (`start`, jak przy wczytywaniu misji): `build` bierze siatki z tła, a wywołany w trakcie liczenia czeka na zadanie; (R6) czas budowy (tylko wypis);
+## stronę (odwrócony stopień między bryłami znikałby w odrzucaniu tyłów); (R10) brak półek na płaszczyźnie tła przy kolumnach x0 / x1 nad
+## spodem płyty i na brzegu yb wargi / ościeży oraz brak odwróconych par duplikatów trójkątów brył; (R5) budżet trójkątów i ta sama siatka przy drugiej budowie od zera, liczonej w tle (`start`, jak przy wczytywaniu misji): `build` bierze siatki z tła, a wywołany w trakcie liczenia czeka na zadanie; (R6) czas budowy (tylko wypis);
 ## (R7) budowa z tymi samymi CAVES (restart misji) bierze te same siatki z pamięci; `--flatcave` (Cave3D.relief = false): sam węzeł bryły
 ## z płaskimi czołami jak do 1.7.937, zbudowany od nowa, nie z pamięci.
 func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
@@ -339,6 +340,15 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 		var jamb_rt := PackedVector3Array()
 		var zf_seg := []                                  # krawędzie innych powierzchni na płaszczyźnie tła (R4: przednia krawędź zbocza)
 		var dirs := {}                                    # krawędź skierowana brył → liczba trójkątów (R9)
+		var tri_or := {}                                  # posortowana trójka wierzchołków brył → maska orientacji (1 / 2, R10: bez odwróconych duplikatów)
+		var bd := Cave3D._bounds(e)
+		var x0: float = bd["x0"]
+		var x1: float = bd["x1"]
+		var yb: float = bd["yb"]
+		var w_c: float = bd["w"]
+		Cave3D._prep(x0 - w_c - 1.0, x1 + w_c + 1.0, yg - Cave3D.SINK - 1.0, float(bd["yt"]) + 1.0)
+		Cave3D._gate = Vector3(x0, x1, yb)
+		var col_shelf := 0                                # R10: półki na z = zf przy kolumnach x0 / x1 nad spodem płyty (yb)
 		for part in parts:
 			var pn := String(part.name)
 			for si in part.mesh.get_surface_count():
@@ -384,6 +394,27 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 						continue
 					for ed: Array in [[a, b], [b, c], [c, a]]:
 						dirs[ed] = int(dirs.get(ed, 0)) + 1
+					if a != b and b != c and c != a:
+						var tri := [a, b, c]
+						var spts := [a, b, c]
+						spts.sort()
+						var i0 := tri.find(spts[0])
+						var obit := 1 if tri[(i0 + 1) % 3] == spts[1] else 2
+						tri_or[spts] = int(tri_or.get(spts, 0)) | obit
+					if sn.begins_with("face_") and absf(a.z - zf) < 1e-4 and absf(b.z - zf) < 1e-4 and absf(c.z - zf) < 1e-4:
+						if maxf(a.y, maxf(b.y, c.y)) > yb + 0.01:
+							var xe := x0 if sn == "face_l" else x1
+							var dmin := minf(absf(a.x - xe), minf(absf(b.x - xe), absf(c.x - xe)))
+							var dmax := maxf(absf(a.x - xe), maxf(absf(b.x - xe), absf(c.x - xe)))
+							if dmin < 0.01 and dmax > 0.02 and Cave3D._relief((a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0) > 0.005:
+								col_shelf += 1
+					elif sn == "lip_t" or sn.begins_with("jamb_"):
+						var z0 := zf - 0.01 if sn == "lip_t" else zf
+						if absf(a.z - z0) < 1e-4 and absf(b.z - z0) < 1e-4 and absf(c.z - z0) < 1e-4:
+							var dmin := minf(absf(yb - a.y), minf(absf(yb - b.y), absf(yb - c.y)))
+							var dmax := maxf(yb - a.y, maxf(yb - b.y, yb - c.y))
+							if dmin < 0.01 and dmax > 0.02 and Cave3D._relief((a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0) > 0.005 and Cave3D._rk == -2:
+								col_shelf += 1
 					var cr := (b - a).cross(c - a)
 					var fn := -cr.normalized()
 					var big := cr.length() > 2e-5                             # drzazgi < 0,1 cm²: kierunek z położeń float32 niepewny
@@ -429,9 +460,6 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 				if gaps <= 3:
 					print("  szczelina %s – %s" % [a, b])
 		_check(gaps == 0, "%s: jaskinia %d — %d szczelin na szwach czół (krawędź użyta raz w głębi)" % [id, i, gaps])
-		var bd := Cave3D._bounds(e)
-		var x0: float = bd["x0"]
-		var x1: float = bd["x1"]
 		var seam := 0                                     # czoło–zbocze: krawędź czoła na płaszczyźnie tła użyta raz poza kolumną końca płyty
 		for k: Array in fedge:
 			var a: Vector3 = k[0]
@@ -450,6 +478,13 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 			if int(dirs[k]) - int(dirs.get([k[1], k[0]], 0)) >= 2:
 				unbal += 1
 		_check(unbal == 0, "%s: jaskinia %d — %d krawędzi brył obieganych w jedną stronę przez dwa trójkąty (odwrócony stopień, znika w odrzucaniu tyłów)" % [id, i, unbal])
+		# R10: brak półek na z = zf przy kolumnach x0 / x1 nad yb i brak odwróconych par duplikatów trójkątów brył
+		var rev_dup := 0
+		for k in tri_or:
+			if int(tri_or[k]) == 3:
+				rev_dup += 1
+		_check(col_shelf == 0, "%s: jaskinia %d — %d półek czoła na płaszczyźnie tła przy kolumnie x0 / x1 nad spodem płyty" % [id, i, col_shelf])
+		_check(rev_dup == 0, "%s: jaskinia %d — %d odwróconych par duplikatów trójkątów brył" % [id, i, rev_dup])
 		# R8: dno przed czołem tylko między wierzchołkami ościeży na jego wysokości, pod ościeżami za najgłębszą bryłą
 		var yf := float(bd["yg"]) + Cave3D.FLOOR_UP
 		var fl := _span_at(jamb_lt, yf).y
