@@ -8,9 +8,9 @@ extends SceneTree
 ## (5) las: żadne drzewo nie stoi w korytarzu wnęki (z zapasem `TREE_MARGIN`),
 ## (6) jaskinie (`scripts/cave3d.gd`, stała `CAVES`): bryła w warstwie świata z cieniem, materiał skały z drugą skalą tekstury (jak płyta), nie wychodzi przed tło gry, obrys lasu obejmuje wychodnię, prostokąty skały w mapie, wnętrze zasłonięte od nieba (AO z alfy koloru) przy pełnym niebie wierzchu, skalne dno nad gruntem;
 ##     czoła zboczy i obrzeże wylotu z bryłami (1.7.925): płaskie ściany brył z twardymi krawędziami, przód ku kamerze, głębokość 0–0,6 m,
-##     szwy bez szczelin, budżet trójkątów, ta sama siatka przy dwóch budowach, `--flatcave` płaskie jak dawniej.
+##     szwy bez szczelin, dno bez półki przed ościeżami, budżet trójkątów, ta sama siatka przy dwóch budowach, `--flatcave` płaskie jak dawniej.
 ## (7) rama otworu (1.7.925): pas między brzegiem skały z modeli a światłem otworu zamyka lico ramy — w sztolni drewniane odrzwia, w pozostałych
-##     beton — bez odprysków w świetle otworu, pierwsze odrzwia w głębi SET_STEP za wylotem.
+##     beton — bez odprysków w świetle otworu, w sztolni ciężkie odrzwia przy wylocie bez drugich tuż za nimi.
 ## godot --headless --path prototype -s tools/test_niches.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -248,6 +248,32 @@ func _cave_nodes(root: Node3D, i: int) -> Array[MeshInstance3D]:
 func _relief_surface(nm: String) -> bool:
 	return nm.begins_with("face_") or nm.begins_with("jamb_") or nm == "lip_t"
 
+## Punkt `p` na którymś odcinku `segs` (klucze krawędzi [a, b], do 0,1 mm): wierzchołek czoła na przedniej krawędzi zbocza (bez szczeliny).
+func _on_seg(segs: Array, p: Vector3) -> bool:
+	for k: Array in segs:
+		var a: Vector3 = k[0]
+		var b: Vector3 = k[1]
+		var ab := b - a
+		var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-12), 0.0, 1.0)
+		if p.distance_to(a + ab * t) < 1e-4:
+			return true
+	return false
+
+## Zakres x trójkątów `tri` (po trzy wierzchołki) przeciętych prostą y = `y`: Vector2(najmniejszy, największy).
+func _span_at(tri: PackedVector3Array, y: float) -> Vector2:
+	var lo := INF
+	var hi := -INF
+	for t in tri.size() / 3:
+		for k in 3:
+			var a := tri[3 * t + k]
+			var b := tri[3 * t + (k + 1) % 3]
+			if (a.y - y) * (b.y - y) > 0.0 or a.y == b.y:
+				continue
+			var x := lerpf(a.x, b.x, (y - a.y) / (b.y - a.y))
+			lo = minf(lo, x)
+			hi = maxf(hi, x)
+	return Vector2(lo, hi)
+
 ## Krawędź jako klucz słownika: dokładne położenia końców (szwy są bit w bit), mniejszy koniec pierwszy.
 func _edge_key(a: Vector3, b: Vector3) -> Array:
 	return [a, b] if a < b else [b, a]
@@ -256,7 +282,10 @@ func _edge_key(a: Vector3, b: Vector3) -> Array:
 ## „jamb_*”, głębokość 0–RELIEF_MAX za tłem gry, większość czoła głębiej niż 5 cm; (R2) płaskie ściany brył: normalna wierzchołka = normalna
 ## trójkąta (gładkie normalne robiły plastelinę), udział płaskich i ostrych styków; (R3) przód każdego trójkąta ku kamerze; (R4) bez szczelin:
 ## krawędź czoła lub ościeża użyta raz nad gruntem leży na płaszczyźnie tła (bryły tam gasną) — szwy czoło–ościeże, czoło–zbocze, ościeże–grzbiet
-## i między węzłami czoła są wspólne; (R5) budżet trójkątów i ta sama siatka przy drugiej budowie od zera; (R6) czas budowy (tylko wypis);
+## i między węzłami czoła są wspólne, a krawędź czoła na płaszczyźnie tła użyta raz jest tylko w kolumnie końca płyty (x0 / x1, styk z kaflami
+## gry; reszta leży na przedniej krawędzi zbocza); (R8) dno: przed czołem tylko między wierzchołkami ościeży na jego wysokości, pod ościeżami za najgłębszą
+## bryłą (cofnięte ościeże bez półki dna u stóp); (R9) spójny obieg trójkątów brył: krawędź wewnętrzna tyle razy w jedną, ile w drugą
+## stronę (odwrócony stopień między bryłami znikałby w odrzucaniu tyłów); (R5) budżet trójkątów i ta sama siatka przy drugiej budowie od zera; (R6) czas budowy (tylko wypis);
 ## (R7) budowa z tymi samymi CAVES (restart misji) bierze te same siatki z pamięci; `--flatcave` (Cave3D.relief = false): sam węzeł bryły
 ## z płaskimi czołami jak do 1.7.924, zbudowany od nowa, nie z pamięci.
 func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
@@ -290,6 +319,12 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 		var bad_wind := 0
 		var bad_z := 0
 		var sides := {"face_l": 0, "face_r": 0, "jamb_l": 0, "jamb_r": 0}
+		var fedge := []                                   # krawędzie czół zboczy (R4: na płaszczyźnie tła raz tylko na końcach płyty)
+		var floor_v := PackedVector3Array()               # wierzchołki dna (R8)
+		var jamb_lt := PackedVector3Array()               # trójkąty ościeży (R8)
+		var jamb_rt := PackedVector3Array()
+		var zf_seg := []                                  # krawędzie innych powierzchni na płaszczyźnie tła (R4: przednia krawędź zbocza)
+		var dirs := {}                                    # krawędź skierowana brył → liczba trójkątów (R9)
 		for part in parts:
 			var pn := String(part.name)
 			for si in part.mesh.get_surface_count():
@@ -302,6 +337,13 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 				if sides.has(sn) and pn.begins_with("Cave%dFace" % i):
 					sides[sn] = int(sides[sn]) + 1
 				tris += ix.size() / 3
+				if sn == "floor":
+					floor_v.append_array(vs)
+				for t in ix:
+					if sn == "jamb_l":
+						jamb_lt.append(vs[t])
+					elif sn == "jamb_r":
+						jamb_rt.append(vs[t])
 				if rel:
 					rtris += ix.size() / 3
 					var lim := Cave3D.RELIEF_MAX + (0.011 if sn == "lip_t" else 0.001)
@@ -320,8 +362,14 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 						edges[k] = int(edges.get(k, 0)) + 1
 						if rel and sn != "lip_t":
 							open.append(k)
+						if sn.begins_with("face_"):
+							fedge.append(k)
+						elif not rel and absf((ed[0] as Vector3).z - zf) < 1e-4 and absf((ed[1] as Vector3).z - zf) < 1e-4:
+							zf_seg.append(k)
 					if not rel:
 						continue
+					for ed: Array in [[a, b], [b, c], [c, a]]:
+						dirs[ed] = int(dirs.get(ed, 0)) + 1
 					var cr := (b - a).cross(c - a)
 					var fn := -cr.normalized()
 					var big := cr.length() > 2e-5                             # drzazgi < 0,1 cm²: kierunek z położeń float32 niepewny
@@ -367,9 +415,45 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 				if gaps <= 3:
 					print("  szczelina %s – %s" % [a, b])
 		_check(gaps == 0, "%s: jaskinia %d — %d szczelin na szwach czół (krawędź użyta raz w głębi)" % [id, i, gaps])
+		var bd := Cave3D._bounds(e)
+		var x0: float = bd["x0"]
+		var x1: float = bd["x1"]
+		var seam := 0                                     # czoło–zbocze: krawędź czoła na płaszczyźnie tła użyta raz poza kolumną końca płyty
+		for k: Array in fedge:
+			var a: Vector3 = k[0]
+			var b: Vector3 = k[1]
+			if int(edges[k]) != 1 or a.y <= yg + 0.02 or b.y <= yg + 0.02:
+				continue
+			var col := (absf(a.x - x0) < 1e-4 and absf(b.x - x0) < 1e-4) or (absf(a.x - x1) < 1e-4 and absf(b.x - x1) < 1e-4)
+			if not col and not (_on_seg(zf_seg, a) and _on_seg(zf_seg, b)):
+				seam += 1
+				if seam <= 3:
+					print("  szew czoło–zbocze %s – %s" % [a, b])
+		_check(seam == 0, "%s: jaskinia %d — %d krawędzi czoła bez pary w zboczu (szew czoło–zbocze)" % [id, i, seam])
+		# R9: spójny kierunek obiegu — krawędź wewnętrzna tyle razy w jedną stronę, ile w drugą (stopnie w punkcie styku czterech brył: po dwa)
+		var unbal := 0
+		for k: Array in dirs:
+			if int(dirs[k]) - int(dirs.get([k[1], k[0]], 0)) >= 2:
+				unbal += 1
+		_check(unbal == 0, "%s: jaskinia %d — %d krawędzi brył obieganych w jedną stronę przez dwa trójkąty (odwrócony stopień, znika w odrzucaniu tyłów)" % [id, i, unbal])
+		# R8: dno przed czołem tylko między wierzchołkami ościeży na jego wysokości, pod ościeżami za najgłębszą bryłą
+		var yf := float(bd["yg"]) + Cave3D.FLOOR_UP
+		var fl := _span_at(jamb_lt, yf).y
+		var fr := _span_at(jamb_rt, yf).x
+		var zs := zf - Cave3D.RELIEF_MAX
+		var shelf := 0
+		var under := 0
+		for v in floor_v:
+			if v.z > zs + 0.001 and (v.x < fl - 0.005 or v.x > fr + 0.005):
+				shelf += 1
+			if v.z <= zs and (v.x < fl - 0.05 or v.x > fr + 0.05):
+				under += 1
+		_check(floor_v.size() > 0 and fl > x0 and fr < x1, "%s: jaskinia %d — brak dna albo ościeży na jego wysokości (dno %d wierzchołków, ościeża %.2f–%.2f)" % [id, i, floor_v.size(), fl, fr])
+		_check(shelf == 0, "%s: jaskinia %d — %d wierzchołków dna przed cofniętym ościeżem (półka u stóp ościeża)" % [id, i, shelf])
+		_check(under > 0, "%s: jaskinia %d — pod ościeżami brak dna za bryłami (prześwit w głębi)" % [id, i])
 		# R5
-		_check(tris <= 80000, "%s: jaskinia %d — %d trójkątów (budżet 80 000)" % [id, i, tris])
-		_check(rtris <= 55000, "%s: jaskinia %d — %d trójkątów brył czół (budżet 55 000)" % [id, i, rtris])
+		_check(tris <= 105000, "%s: jaskinia %d — %d trójkątów (budżet 105 000)" % [id, i, tris])        # 1.1: ok. 99 tys., bryły kontra płaskie +0,24 ms w 4K
+		_check(rtris <= 82000, "%s: jaskinia %d — %d trójkątów brył czół (budżet 82 000)" % [id, i, rtris])
 		var same := true
 		for part in parts:
 			var twin := again.get_node_or_null(NodePath(String(part.name))) as MeshInstance3D
@@ -398,7 +482,7 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 
 ## (7) rama otworu (1.7.925) na mapie `id`: pas między brzegiem skały z modeli (`Rockskin3D.holes`, bez skóry — obrys wnęki) a światłem otworu
 ## zamyka lico ramy — w sztolni drewniane odrzwia, w pozostałych beton (kratka: także metal) — bez odprysków w świetle otworu; w sztolni
-## pierwsze odrzwia w głębi SET_STEP za dawnymi pierwszymi, a ciężkie stoją przy wylocie. Wnęki pod tynkiem z modeli: tylko (7b).
+## ciężkie odrzwia stoją przy wylocie, a tuż za nimi (dawne pierwsze odrzwia) żadnych — bez podwójnej ramy. Wnęki pod tynkiem z modeli: tylko (7b).
 func _check_frames(id: String) -> void:
 	var m := RockskinTest.map_of(id)
 	var rows: Array = m["MAP"]

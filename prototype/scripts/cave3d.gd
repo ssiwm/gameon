@@ -32,7 +32,7 @@ const JAMB := 2.4                          ## m: największy wysięg skalnego ob
 const JAMB_D := 1.6                        ## m: grubość obrzeża w głąb za czołem
 const FLOOR_UP := 0.25                     ## m: dno jaskini nad wierzchem gruntu (las ciągnął się do środka i wyglądał jak prześwit przez skałę; niżej grunt przebijał plamami)
 const RELIEF_MAX := 0.6                    ## m: najgłębsze miejsce brył czoła zbocza i obrzeża wylotu (za płaszczyzną z = zf)
-const RELIEF_CELL := 0.15                  ## m: siatka brył; trójkąty cięte na stykach ścian (`_emit`), więc krawędzie proste i przy 15 cm (przy 10 cm ok. 125 tys. trójkątów)
+const RELIEF_CELL := 0.15                  ## m: siatka brył; trójkąty cięte na stykach ścian (`_emit`), więc krawędzie proste i przy 15 cm (1.1: ok. 99 tys. trójkątów jaskini)
 const RELIEF_SUB := 3                      ## podziały pary obrzeża (STEP): wiersze ościeża co ~0,17 m, te same co wiersze czoła na szwie
 const RELIEF_EDGE := 1.2                   ## nachylenie wygaszania brył przy brzegach (50°): spód i końce płyty, wierzchołek czoła
 const BED_C := 0.97077                     ## cos upadu warstw skały (13,9°)
@@ -43,6 +43,9 @@ const FACE_CHUNKS := 3                     ## czoło zbocza w tylu węzłach na 
 const P_BLK := 19                          ## parametry bryły w tablicy: podstawa, nachylenie u, v, 4 × (kierunek u, v, spadek, zasięg)
 const P_SLB := 3                           ## parametry płytki: stopień, nachylenie u, v
 const CROSS_IT := 5                        ## kroki połowienia przy szukaniu uskoku na krawędzi siatki (15 cm / 2⁵ ≈ 5 mm)
+const WEDGE_TOL := 2e-6                     ## m³: odchyłka klinów z J (`_wedge_err`), od której szukamy lepszego J (1 cm na 2 cm²)
+const CAP_TOL := 0.001                      ## m: odległość punktu styku od prostej drugiego styku czapki (`_emit`), przy której to jedna cięciwa
+const KEY_TIP := -100                      ## klucz wygaszenia brył przy wierzchołku kolumn czoła (`_sheet` z `tip_gate`)
 
 static var _noise: FastNoiseLite
 static var _noise_big: FastNoiseLite
@@ -55,7 +58,7 @@ static var _gate_bot := 0.0                ## m: y najniższego wiersza czoła; 
 static var _gate_n0 := 0                   ## wierszy czoła pod gruntem: ościeże zaczyna się od wiersza _gate_n0
 static var _gate_dy := 0.1                 ## m: odstęp wierszy czoła i ościeży
 static var _rg := Vector2.ZERO             ## gradient głębokości ostatniego `_relief` w x–y
-static var _rk := 0                        ## klucz ściany ostatniego `_relief` (−1: wygaszenie — krawędź zawsze twarda)
+static var _rk := 0                        ## klucz ściany ostatniego `_relief`: ≥ 0 ściana bryły, −1…−6 płaszczyzny wygaszenia przy płycie
 static var _t_o: Array[Vector2i] = [Vector2i.ZERO, Vector2i.ZERO]       ## tablice komórek (0 — bryły, 1 — płytki): pierwsza komórka,
 static var _t_w := PackedInt32Array([0, 0])                              ## szerokość tablicy,
 static var _t_s: Array[PackedVector2Array] = [PackedVector2Array(), PackedVector2Array()]   ## ziarna komórek (w jednostkach komórki)
@@ -64,9 +67,15 @@ static var _sv := PackedVector3Array()     ## budowana płachta (`_sheet`): poł
 static var _sn := PackedVector3Array()     ## normalne
 static var _sc := PackedColorArray()       ## kolory
 static var _si := PackedInt32Array()       ## indeksy trójkątów
-static var _sk := PackedInt64Array()       ## klucze ścian wierzchołków siatki (−1: wygaszenie)
-static var _sd := PackedFloat64Array()     ## m: głębokość wierzchołków siatki
+static var _sk := PackedInt64Array()       ## klucze ścian wierzchołków (`_relief`, KEY_TIP)
+static var _sd := PackedFloat64Array()     ## m: głębokość wierzchołków (na płaszczyźnie ich ściany)
 static var _sg := PackedVector2Array()     ## gradient głębokości w x–y: płaszczyzna ściany d + g · (q − p)
+static var _scol := PackedInt32Array()     ## kolumna wierzchołka siatki (−1: dodany)
+static var _tip_on := false                ## płachta z wygaszeniem przy wierzchołkach kolumn (czoło zbocza)
+static var _tip := PackedVector2Array()    ## wierzchołki kolumn płachty
+static var _tip_k := PackedFloat32Array()  ## nachylenie linii wierzchołków przy kolumnie (dy / dx, z całego czoła — szwy węzłów czoła)
+static var _tl := Vector4.ZERO             ## linia wierzchołków kolumn badanej krawędzi (x, y końca a; x, y końca b)
+static var _tl_k := 0.0                    ## jej nachylenie
 static var _sz := 0.0                      ## z płaszczyzny płachty
 static var _xc := {}                       ## krawędź siatki → wierzchołki przecięcia ze stykiem ścian (`_xedge`)
 static var _cache_key := ""                ## ostatnia budowa (wpisy CAVES i `relief`): restart misji bierze siatki stąd zamiast liczyć je od nowa (~0,4 s na 1.1)
@@ -141,7 +150,9 @@ static func build(parent: Node3D, caves: Array) -> int:
 		var zs := zf - (RELIEF_MAX + 0.05 if relief else 0.0)  # boki za bryłami ościeży (w ościeżu ich nie widać): przód boku sterczał listwą przed cofniętym ościeżem
 		_rect(mesh, Vector3(x0, yg, zs), Vector3(0.0, 0.0, zd - zs), Vector3(0.0, yb - yg, 0.0), Vector3.RIGHT, 0.6)
 		_rect(mesh, Vector3(x1, yg, zs), Vector3(0.0, 0.0, zd - zs), Vector3(0.0, yb - yg, 0.0), Vector3.LEFT, 0.6)
-		_rect(mesh, Vector3(x0, float(b["yg"]) + FLOOR_UP, zf), Vector3(x1 - x0, 0.0, 0.0), Vector3(0.0, 0.0, zd - zf), Vector3.UP, 0.12)
+		var yf := float(b["yg"]) + FLOOR_UP
+		if not relief:
+			_rect(mesh, Vector3(x0, yf, zf), Vector3(x1 - x0, 0.0, 0.0), Vector3(0.0, 0.0, zd - zf), Vector3.UP, 0.12)
 		_occ = {}
 		# obrzeże wylotu: ościeża po bokach i warga pod stropem, nieregularne, z grubością w głąb
 		var ya := float(b["yg"])
@@ -169,6 +180,17 @@ static func build(parent: Node3D, caves: Array) -> int:
 			_lip_relief(faces[0][0], lip_l, zf, "l")
 			_lip_relief(faces[1][0], lip_r, zf, "r")
 			_lip_relief(mesh, lip_t, zf - 0.01, "t")       # o włos za ościeżami: w rogu wylotu bez migotania; przed tło gry nie wolno
+			# dno: od czoła tylko między wierzchołkami ościeży na jego wysokości, pod ościeżami od zs — przed cofniętą bryłą ościeża
+			# sterczała półka dna (do 0,4 m)
+			var fl := _tip_x(_lip_cols(lip_l, false)[1], yf)
+			var fr := _tip_x(_lip_cols(lip_r, false)[1], yf)
+			_occ = b
+			_rect(mesh, Vector3(x0, yf, zs), Vector3(fl - x0, 0.0, 0.0), Vector3(0.0, 0.0, zd - zs), Vector3.UP, 0.12)
+			_rect(mesh, Vector3(fl, yf, zf), Vector3(fr - fl, 0.0, 0.0), Vector3(0.0, 0.0, zd - zf), Vector3.UP, 0.12)
+			_rect(mesh, Vector3(fr, yf, zs), Vector3(x1 - fr, 0.0, 0.0), Vector3(0.0, 0.0, zd - zs), Vector3.UP, 0.12)
+			for k in 3:
+				mesh.surface_set_name(mesh.get_surface_count() - 3 + k, "floor")
+			_occ = {}
 		else:
 			_lip(mesh, lip_l, zf)
 			_lip(mesh, lip_r, zf)
@@ -231,6 +253,30 @@ static func _lip(mesh: ArrayMesh, pairs: Array, z: float) -> void:
 ## ościeży z `_row`, bit w bit jak wiersze czoła zbocza na szwie x0 / x1.
 static func _lip_relief(mesh: ArrayMesh, pairs: Array, z: float, tag: String) -> void:
 	var top := tag == "t"
+	var cols := _lip_cols(pairs, top)
+	var base: PackedVector2Array = cols[0]
+	var tip: PackedVector2Array = cols[1]
+	var tv := _sheet(mesh, base, tip, z, RELIEF_CELL, false, "lip_t" if top else "jamb_" + tag)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var zb := z - JAMB_D
+	for k in tv.size() - 1:
+		var a := base[k]
+		var b := tv[k]
+		var c := tv[k + 1]
+		var e := Vector2(c.x - b.x, c.y - b.y)
+		if e.length_squared() < 1e-10:
+			continue
+		var out := Vector3(e.y, -e.x, 0.0).normalized()
+		if out.dot(Vector3(b.x - a.x, b.y - a.y, 0.0)) < 0.0:
+			out = -out
+		_tri(st, b, c, Vector3(c.x, c.y, zb), out)
+		_tri(st, b, Vector3(c.x, c.y, zb), Vector3(b.x, b.y, zb), out)
+	_commit(st, mesh)
+	mesh.surface_set_name(mesh.get_surface_count() - 1, "ridge_" + tag)
+
+## Kolumny obrzeża z bryłami: [podstawy, wierzchołki] — pary podzielone RELIEF_SUB razy, w ościeżu (`top` fałsz) na wierszach `_row`.
+static func _lip_cols(pairs: Array, top: bool) -> Array:
 	var base := PackedVector2Array()
 	var tip := PackedVector2Array()
 	for i in pairs.size() - 1:
@@ -250,24 +296,14 @@ static func _lip_relief(mesh: ArrayMesh, pairs: Array, z: float, tag: String) ->
 		bl.y = al.y
 	base.append(al)
 	tip.append(bl)
-	var tv := _sheet(mesh, base, tip, z, RELIEF_CELL, false, "lip_t" if top else "jamb_" + tag)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var zb := z - JAMB_D
-	for k in tv.size() - 1:
-		var a := base[k]
-		var b := tv[k]
-		var c := tv[k + 1]
-		var e := Vector2(c.x - b.x, c.y - b.y)
-		if e.length_squared() < 1e-10:
-			continue
-		var out := Vector3(e.y, -e.x, 0.0).normalized()
-		if out.dot(Vector3(b.x - a.x, b.y - a.y, 0.0)) < 0.0:
-			out = -out
-		_tri(st, b, c, Vector3(c.x, c.y, zb), out)
-		_tri(st, b, Vector3(c.x, c.y, zb), Vector3(b.x, b.y, zb), out)
-	_commit(st, mesh)
-	mesh.surface_set_name(mesh.get_surface_count() - 1, "ridge_" + tag)
+	return [base, tip]
+
+## x łamanej wierzchołków ościeża `tip` (wiersze rosnąco w y) na wysokości `y`.
+static func _tip_x(tip: PackedVector2Array, y: float) -> float:
+	for k in tip.size() - 1:
+		if y <= tip[k + 1].y:
+			return lerpf(tip[k].x, tip[k + 1].x, clampf((y - tip[k].y) / (tip[k + 1].y - tip[k].y), 0.0, 1.0))
+	return tip[tip.size() - 1].x
 
 ## y wiersza `j` ościeża (od gruntu): jedno wyrażenie w float64 z wierszami czoła zbocza — Vector2 trzyma float32, a wiersze liczone
 ## inaczej rozjeżdżały się o 2e-6 m (szczelina na szwie).
@@ -330,11 +366,16 @@ static func _face(meshes: Array, xe: float, side: float, yt: float, yg: float, w
 	base.append(Vector2(ql.x, _gate_bot))
 	tip.append(Vector2(ql.x, maxf(ql.y, _gate_bot)))
 	var last := base.size() - 1
+	var tk := PackedFloat32Array()                      # nachylenie linii wierzchołków przy kolumnie: płaszczyzna wygaszenia u szczytu czoła
+	for k in base.size():
+		var ka := maxi(0, k - 1)
+		var kb := mini(last, k + 1)
+		tk.append((tip[kb].y - tip[ka].y) / (tip[kb].x - tip[ka].x))
 	var sname := "face_l" if side < 0.0 else "face_r"
 	for c in meshes.size():
 		var k0 := floori(float(last * c) / meshes.size())
 		var k1 := floori(float(last * (c + 1)) / meshes.size())
-		_sheet(meshes[c], base.slice(k0, k1 + 1), tip.slice(k0, k1 + 1), zf, _gate_dy, true, sname, _gate_bot)
+		_sheet(meshes[c], base.slice(k0, k1 + 1), tip.slice(k0, k1 + 1), zf, _gate_dy, true, sname, _gate_bot, tk.slice(k0, k1 + 1))
 
 ## Szwy i tablice brył budowanej jaskini: wiersze czoła co _gate_dy od _gate_bot (pod gruntem o co najmniej SINK), ościeża na tych samych
 ## wierszach (RELIEF_SUB na parę obrzeża); tablice komórek na całą wychodnię z zapasem.
@@ -404,7 +445,7 @@ static func _prep(x0: float, x1: float, y0: float, y1: float) -> void:
 ## Głębokość brył za czołem (m, 0–RELIEF_MAX) w punkcie (x, y) — jedna funkcja wszystkich czół. Bryła: najbliższe ziarno w komórkach
 ## BLOCK wzdłuż warstw (u, v), maksimum płaszczyzn (nachylony wierzch i 4 ściany boczne): wypukła, płaskie ściany, proste krawędzie,
 ## rowki w V między sąsiednimi bryłami. Na niej płytka (SLAB): schodek i nachylenie. Bez szumu w geometrii (drobną szorstkość daje
-## mapa normalnych shadera skały). Ustawia `_rg` (gradient w x–y) i `_rk` (klucz płaskiej ściany; −1 przy wygaszeniu przy płycie).
+## mapa normalnych shadera skały). Ustawia `_rg` (gradient w x–y) i `_rk` (klucz płaskiej ściany; −1…−6 płaszczyzny wygaszenia przy płycie).
 static func _relief(x: float, y: float) -> float:
 	var u := x * BED_C + y * BED_S
 	var v := -x * BED_S + y * BED_C
@@ -461,18 +502,38 @@ static func _relief(x: float, y: float) -> float:
 		key += 2
 	_rg = Vector2(g.x * BED_C - g.y * BED_S, g.x * BED_S + g.y * BED_C)
 	_rk = key
-	# wygaszenie przy płycie: do zera wzdłuż spodu płyty (yb, w [x0, x1]) i wzdłuż jej końców nad yb (poza [x0, x1]) — tam czoło styka się z kaflami
-	var cap := RELIEF_EDGE * (maxf(0.0, _gate.z - y) + maxf(0.0, maxf(_gate.x - x, x - _gate.y)))
+	# wygaszenie przy płycie: do zera wzdłuż spodu płyty (yb, w [x0, x1]) i wzdłuż jej końców nad yb (poza [x0, x1]) — tam czoło styka się
+	# z kaflami. Kawałkami płaskie (spód, koniec, narożnik: klucze −1…−6 z gradientem), więc i ta krawędź dzielona jest dokładnie.
+	var cx := maxf(0.0, maxf(_gate.x - x, x - _gate.y))
+	var cy := maxf(0.0, _gate.z - y)
+	var cap := RELIEF_EDGE * (cx + cy)
 	if cap < d:
 		d = cap
-		_rk = -1
+		var sx := 0
+		if cx > 0.0:
+			sx = 1 if _gate.x - x > x - _gate.y else 2
+		_rg = Vector2(0.0 if sx == 0 else (-RELIEF_EDGE if sx == 1 else RELIEF_EDGE), -RELIEF_EDGE if cy > 0.0 else 0.0)
+		_rk = -1 - (sx * 2 + (1 if cy > 0.0 else 0))
+	return d
+
+## Głębokość brył w punkcie `q` krawędzi płachty, jak w wierzchołku siatki (`_sheet`): `_relief` i wygaszenie przy wierzchołkach kolumn
+## na linii `_tl` końców badanej krawędzi. Ustawia `_rk` i `_rg`.
+static func _eval(q: Vector2) -> float:
+	var d := _relief(q.x, q.y)
+	if _tip_on:
+		var ty := _tl.y if _tl.z == _tl.x else lerpf(_tl.y, _tl.w, (q.x - _tl.x) / (_tl.z - _tl.x))
+		var c := RELIEF_EDGE * (ty - q.y)
+		if c < d:
+			d = c
+			_rk = KEY_TIP
+			_rg = Vector2(RELIEF_EDGE * _tl_k, -RELIEF_EDGE)
 	return d
 
 ## Płachta brył na płaszczyźnie z = `z`: proste kolumny base[k] → tip[k], wierzchołek co `dy` od podstawy (ostatni dokładnie na tip[k]);
-## `tip_gate` — bryły gasną do zera przy wierzchołku. `y0` (czoło zbocza): wiersze z jednego wyrażenia float64 (`_row`). Trójkąty
-## z `_emit`, tablice wierzchołków wprost do `add_surface_from_arrays` (SurfaceTool z `index()` był najwolniejszy), powierzchnia `sname`.
-## Zwraca wierzchołki końców kolumn (krawędź grzbietu obrzeża).
-static func _sheet(mesh: ArrayMesh, base: PackedVector2Array, tip: PackedVector2Array, z: float, dy: float, tip_gate: bool, sname: String, y0 := NAN) -> PackedVector3Array:
+## `tip_gate` (kolumny pionowe, `y0`; nachylenia linii wierzchołków `tip_k`) — bryły gasną do zera przy wierzchołku. `y0` (czoło zbocza):
+## wiersze z jednego wyrażenia float64 (`_row`). Trójkąty z `_emit`, tablice wierzchołków wprost do `add_surface_from_arrays` (SurfaceTool
+## z `index()` był najwolniejszy), powierzchnia `sname`. Zwraca wierzchołki końców kolumn (krawędź grzbietu obrzeża).
+static func _sheet(mesh: ArrayMesh, base: PackedVector2Array, tip: PackedVector2Array, z: float, dy: float, tip_gate: bool, sname: String, y0 := NAN, tip_k := PackedFloat32Array()) -> PackedVector3Array:
 	_sv = PackedVector3Array()
 	_sn = PackedVector3Array()
 	_sc = PackedColorArray()
@@ -480,8 +541,12 @@ static func _sheet(mesh: ArrayMesh, base: PackedVector2Array, tip: PackedVector2
 	_sk = PackedInt64Array()
 	_sd = PackedFloat64Array()
 	_sg = PackedVector2Array()
+	_scol = PackedInt32Array()
 	_sz = z
 	_xc = {}
+	_tip_on = tip_gate
+	_tip = tip
+	_tip_k = tip_k
 	var start := PackedInt32Array()                 # pierwszy wierzchołek każdej kolumny (wierzchołki siatki z normalną ściany bryły)
 	var tv := PackedVector3Array()
 	for k in base.size():
@@ -496,19 +561,21 @@ static func _sheet(mesh: ArrayMesh, base: PackedVector2Array, tip: PackedVector2
 				p = Vector2(base[k].x, minf(y0 + float(r) * dy, tip[k].y))
 			if r == n:
 				p = tip[k] if is_nan(y0) else Vector2(base[k].x, tip[k].y)
-				s = ln
 			var d := _relief(p.x, p.y)
 			var key := _rk
-			if tip_gate and RELIEF_EDGE * (ln - s) < d:
-				d = RELIEF_EDGE * (ln - s)
-				key = -1
+			var g := _rg
+			if tip_gate and RELIEF_EDGE * (tip[k].y - p.y) < d:
+				d = RELIEF_EDGE * (tip[k].y - p.y)
+				key = KEY_TIP
+				g = Vector2(RELIEF_EDGE * tip_k[k], -RELIEF_EDGE)
 			var q := Vector3(p.x, p.y, z - d)
 			_sv.append(q)
-			_sn.append(Vector3(_rg.x, _rg.y, 1.0).normalized())
+			_sn.append(Vector3(g.x, g.y, 1.0).normalized())
 			_sc.append(_col(q))
 			_sk.append(key)
 			_sd.append(d)
-			_sg.append(_rg)
+			_sg.append(g)
+			_scol.append(k)
 		tv.append(_sv[_sv.size() - 1])
 	start.append(_sv.size())
 	if not tip_gate:                                # krawędź wierzchołków obrzeża dzieli z grzbietem: bez przecięć (grzbiet idzie prosto)
@@ -525,8 +592,8 @@ static func _sheet(mesh: ArrayMesh, base: PackedVector2Array, tip: PackedVector2
 			var b0 := sb + mini(r, nb - 1)
 			var b1 := sb + mini(r + 1, nb - 1)
 			# przekątna czworokąta: ta, której końce leżą na jednej ścianie bryły; obie albo żadna — mniejsza różnica głębokości
-			var ac := _sk[a0] >= 0 and _sk[a0] == _sk[b1]
-			var bd := _sk[b0] >= 0 and _sk[b0] == _sk[a1]
+			var ac := _sk[a0] == _sk[b1]
+			var bd := _sk[b0] == _sk[a1]
 			if ac if ac != bd else absf(_sv[a0].z - _sv[b1].z) <= absf(_sv[b0].z - _sv[a1].z):
 				_emit(a0, b0, b1)
 				_emit(a0, b1, a1)
@@ -546,14 +613,25 @@ static func _sheet(mesh: ArrayMesh, base: PackedVector2Array, tip: PackedVector2
 	_sn = PackedVector3Array()
 	_sc = PackedColorArray()
 	_si = PackedInt32Array()
+	_sk = PackedInt64Array()
+	_sd = PackedFloat64Array()
+	_sg = PackedVector2Array()
+	_scol = PackedInt32Array()
+	_tip = PackedVector2Array()
+	_tip_k = PackedFloat32Array()
+	_tip_on = false
 	_xc = {}
 	return tv
 
 ## Trójkąt wierzchołków siatki i, j, l (przód zgodnie z ruchem wskazówek zegara widziany od +z — kamera; zdegenerowane pomija). Cały
-## na jednej ścianie bryły (ten sam klucz): wierzchołki siatki z normalną ściany. Przez styk dwóch ścian (dwa klucze, przecięcia na dwóch
-## krawędziach): podział dokładnie na styku, każda część z normalną swojej ściany, przy uskoku (sąsiednie bryły, płytki) pionowy stopień —
-## cięciwa przez styk robiła na krawędziach brył ząbki co oczko siatki. Reszta (trzy ściany, wygaszenie, styk bez czystego przecięcia):
-## cięciwa albo wachlarz ze środka przez przecięcia krawędzi, z normalnymi trójkątów (twarde krawędzie).
+## na jednej ścianie bryły (ten sam klucz): wierzchołki siatki z normalną ściany. Inaczej obwód trójkąta z przecięciami krawędzi ze
+## stykami ścian (`_xedge`) dzieli się na odcinki jednej ściany. Najpierw odcina czapki: odcinek między dwoma odcinkami tej samej ściany,
+## którego oba styki leżą na jednej prostej (narożnik innej bryły, pas przez trójkąt) — wielokąt i stopień wzdłuż cięciwy. Dwa odcinki: dwa
+## wielokąty cięte prostą przez oba styki. Więcej (punkt styku trzech ścian): wachlarz każdego odcinka z punktu styku J, wspólnego dla
+## wszystkich, w głębokości płaszczyzny tej ściany — każdy kawałek leży na swojej płaszczyźnie (wachlarz z pochyłego środka trójkąta dawał
+## drobne plamki o przypadkowych normalnych). J z najmniejszych kwadratów na prostych styków (równość płaszczyzn, dwusieczna ziaren);
+## gdy proste nie przechodzą przez jeden punkt — kandydat o najmniejszej odchyłce klinów (`_wedge_err`). Między odcinkami pionowy
+## stopień (uskok sąsiednich brył i płytek; przy styku ciągłym zdegenerowany — pominięty).
 static func _emit(i: int, j: int, l: int) -> void:
 	var fn := (_sv[j] - _sv[i]).cross(_sv[l] - _sv[i])
 	if fn.length_squared() == 0.0:
@@ -562,49 +640,283 @@ static func _emit(i: int, j: int, l: int) -> void:
 		var t := j
 		j = l
 		l = t
-	if _sk[i] >= 0 and _sk[i] == _sk[j] and _sk[j] == _sk[l]:
+	if _sk[i] == _sk[j] and _sk[j] == _sk[l]:
+		if _sk[i] == KEY_TIP:                               # wygaszenie u szczytu czoła: płaszczyzna inna na każdej cięciwie profilu
+			_tri_hard(i, j, l)
+			return
 		_si.append(i)
 		_si.append(j)
 		_si.append(l)
 		return
-	var vs := [i, j, l]
-	var e := [_xedge(i, j), _xedge(j, l), _xedge(l, i)]       # krawędź k od vs[k] do vs[k + 1]: [wierzchołek po stronie początku, końca]
-	var nx := 0
-	var free := -1
-	for k in 3:
-		if (e[k] as PackedInt32Array).is_empty():
-			free = k
-		else:
-			nx += 1
-	if nx == 0:
-		_tri_hard(i, j, l)
-		return
-	if nx == 2:
-		var a: int = vs[free]                                    # krawędź a–b bez przecięcia, c — samotny wierzchołek drugiej ściany
-		var b: int = vs[(free + 1) % 3]
-		var c: int = vs[(free + 2) % 3]
-		if _sk[a] == _sk[b] and _sk[c] != _sk[a]:
-			var x2: PackedInt32Array = e[(free + 1) % 3]          # na b–c: [strona b, strona c]
-			var x1: PackedInt32Array = e[(free + 2) % 3]          # na c–a: [strona c, strona a]
-			_poly(PackedInt32Array([a, b, x2[0], x1[1]]))         # ściana a i b
-			_poly(PackedInt32Array([x2[1], c, x1[0]]))            # ściana c
-			_tri_hard(x1[1], x2[0], x2[1])                         # stopień między nimi (przy styku ciągłym zdegenerowany — pominięty)
-			_tri_hard(x1[1], x2[1], x1[0])
+	var loop := PackedInt32Array([i])
+	loop.append_array(_xedge(i, j))
+	loop.append(j)
+	loop.append_array(_xedge(j, l))
+	loop.append(l)
+	loop.append_array(_xedge(l, i))
+	var n := 0
+	var rs := PackedInt32Array()                            # początki odcinków jednej ściany na obwodzie (i koniec obwodu)
+	var nr := 0
+	while true:
+		n = loop.size()
+		var s0 := 0
+		while s0 < n and _sk[loop[s0]] == _sk[loop[(s0 + n - 1) % n]]:
+			s0 += 1
+		if s0 == n:                                         # po odcięciu czapek została jedna ściana
+			_poly(loop)
 			return
-	var loop := PackedInt32Array()
-	for k in 3:
-		loop.append(vs[k])
-		var x: PackedInt32Array = e[k]
-		if not x.is_empty():
-			loop.append(x[0])
-			loop.append(x[1])
-	var mid := (_sv[i] + _sv[j] + _sv[l]) / 3.0
-	var ic := _xvert(mid, Vector3.BACK)
-	for k in loop.size():
-		_tri_hard(ic, loop[k], loop[(k + 1) % loop.size()])
+		if s0 > 0:
+			loop = loop.slice(s0) + loop.slice(0, s0)
+		rs = PackedInt32Array([0])
+		for k in range(1, n):
+			if _sk[loop[k]] != _sk[loop[k - 1]]:
+				rs.append(k)
+		rs.append(n)
+		nr = rs.size() - 1
+		if nr < 3:
+			break
+		# czapka: odcinek między dwoma odcinkami tej samej ściany, oba styki na jednej prostej — odcięty cięciwą (narożnik, pas przez trójkąt)
+		var cut := -1
+		for r in nr:
+			var a := (rs[r] + n - 1) % n
+			var b := rs[r + 1] % n
+			if rs[r + 1] - rs[r] < 3 or _sk[loop[a]] != _sk[loop[b]] or _sk[loop[a]] == KEY_TIP or _sk[loop[rs[r]]] == KEY_TIP:
+				continue
+			var la := _break_line(loop[a], loop[rs[r]])
+			var lb := _break_line(loop[rs[r + 1] - 1], loop[b])
+			if la == Vector3.ZERO or lb == Vector3.ZERO:
+				continue
+			if absf(la.x * _sv[loop[b]].x + la.y * _sv[loop[b]].y - la.z) < CAP_TOL and absf(lb.x * _sv[loop[a]].x + lb.y * _sv[loop[a]].y - lb.z) < CAP_TOL:
+				cut = r
+				break
+		if cut < 0:
+			break
+		var r0 := loop[rs[cut]]
+		var r1 := loop[rs[cut + 1] - 1]
+		var ka := loop[(rs[cut] + n - 1) % n]
+		var kb := loop[rs[cut + 1] % n]
+		_poly(loop.slice(rs[cut], rs[cut + 1]))
+		_tri_hard(r0, r1, kb)                               # stopień wzdłuż cięciwy
+		_tri_hard(r0, kb, ka)
+		loop = loop.slice(0, rs[cut]) + loop.slice(rs[cut + 1])
+	if nr == 2:
+		_poly(loop.slice(0, rs[1]))
+		_poly(loop.slice(rs[1], n))
+		_tri_hard(loop[0], loop[rs[1] - 1], loop[rs[1]])     # stopień między prostą przez oba styki a obwodem
+		_tri_hard(loop[0], loop[rs[1]], loop[n - 1])
+		return
+	# punkt styku J: najbliżej środka styków na obwodzie przy równości płaszczyzn na każdym styku ciągłym (najmniejsze kwadraty)
+	var pc := PackedFloat64Array()                          # płaszczyzna odcinka: d = c + g · q
+	var pg := PackedVector2Array()
+	for r in nr:
+		var p := loop[rs[r]]
+		var g := _sg[p]
+		pg.append(g)
+		pc.append(_sd[p] - g.dot(Vector2(_sv[p].x, _sv[p].y)))
+	var j0 := Vector2.ZERO
+	var m11 := 1e-4
+	var m12 := 0.0
+	var m22 := 1e-4
+	var v1 := 0.0
+	var v2 := 0.0
+	var cont := []
+	var ls_n := PackedVector2Array()                        # proste styków (n · q = b) do kandydatów J
+	var ls_b := PackedFloat64Array()
+	for r in nr:
+		var xa := loop[rs[r + 1] - 1]
+		var xb := loop[rs[r + 1] % n]
+		j0 += Vector2(_sv[xa].x + _sv[xb].x, _sv[xa].y + _sv[xb].y) * 0.5
+		var c := _sv[xa] == _sv[xb]
+		cont.append(c)
+		var rn := (r + 1) % nr
+		var nv := pg[r] - pg[rn]                           # styk ciągły: równość płaszczyzn; uskok: granica komórek brył albo płytek
+		var bv := pc[rn] - pc[r]
+		if not c:
+			var vl := _vline(_sk[xa], _sk[xb])
+			nv = Vector2(vl.x, vl.y)
+			bv = vl.z
+		var ln := nv.length()
+		if ln > 1e-9:
+			var b := bv / ln
+			nv /= ln
+			ls_n.append(nv)
+			ls_b.append(b)
+			m11 += nv.x * nv.x
+			m12 += nv.x * nv.y
+			m22 += nv.y * nv.y
+			v1 += nv.x * b
+			v2 += nv.y * b
+	var pm := Vector2.ZERO
+	for v in loop:
+		pm += Vector2(_sv[v].x, _sv[v].y)
+	j0 = j0 / float(nr) * 0.75 + pm / float(n) * 0.25      # środek styków z ćwiartką środka obwodu: zawsze wewnątrz (obwód wypukły)
+	v1 += 1e-4 * j0.x
+	v2 += 1e-4 * j0.y
+	var det := m11 * m22 - m12 * m12
+	var jp := Vector2((v1 * m22 - v2 * m12) / det, (m11 * v2 - m12 * v1) / det)
+	if not _inside(loop, jp):                               # J wewnątrz obwodu po odcięciu czapek, nie tylko trójkąta siatki
+		jp = j0
+	# proste styków nie przechodzą przez jeden punkt (kilka węzłów w trójkącie): z kandydatów (J najmniejszych kwadratów, środek styków,
+	# przecięcia par prostych) ten, którego kliny najmniej odbiegają od `_relief` (`_wedge_err`); J na wszystkich prostych — bez szukania
+	var tip := false
+	for r in nr:
+		if _sk[loop[rs[r]]] == KEY_TIP:
+			tip = true
+	var res := 0.0
+	for a in ls_n.size():
+		res = maxf(res, absf(ls_n[a].dot(jp) - ls_b[a]))
+	if not tip and res > CAP_TOL:
+		var best := _wedge_err(loop, rs, pc, pg, jp)
+		if best > WEDGE_TOL:
+			var cand := PackedVector2Array([j0])
+			for a in ls_n.size():
+				for b in range(a + 1, ls_n.size()):
+					var dt := ls_n[a].cross(ls_n[b])
+					if absf(dt) < 1e-6:
+						continue
+					var q := Vector2((ls_b[a] * ls_n[b].y - ls_b[b] * ls_n[a].y) / dt, (ls_n[a].x * ls_b[b] - ls_n[b].x * ls_b[a]) / dt)
+					if _inside(loop, q):
+						cand.append(q)
+			for q in cand:
+				var e := _wedge_err(loop, rs, pc, pg, q, best)
+				if e < best:
+					best = e
+					jp = q
+	var dd := PackedFloat64Array()
+	var grp := PackedInt32Array()
+	for r in nr:
+		dd.append(clampf(pc[r] + pg[r].dot(jp), 0.0, RELIEF_MAX))
+		grp.append(r)
+	for r in nr:                                            # ta sama głębokość (styk ciągły): jeden punkt J dla ścian po obu stronach
+		for k in range(r + 1, nr):
+			if grp[k] != grp[r] and absf(dd[r] - dd[k]) < 1e-4:
+				var old := grp[k]
+				for m in nr:
+					if grp[m] == old:
+						grp[m] = grp[r]
+	var jv := PackedInt32Array()
+	for r in nr:
+		var sum := 0.0
+		var cnt := 0
+		for k in nr:
+			if grp[k] == grp[r]:
+				sum += dd[k]
+				cnt += 1
+		jv.append(_xvert(Vector3(jp.x, jp.y, _sz - sum / cnt), _sk[loop[rs[r]]], pc[r] + pg[r].dot(jp), pg[r]))
+	for r in nr:
+		for k in range(rs[r], rs[r + 1] - 1):
+			_poly(PackedInt32Array([jv[r], loop[k], loop[k + 1]]))
+		var xa := loop[rs[r + 1] - 1]
+		var xb := loop[rs[r + 1] % n]
+		var jn := jv[(r + 1) % nr]
+		_tri_hard(xa, xb, jn)
+		# stopień przy J: przez wszystkie głębokości J między jn i jv[r] (pionowa krawędź w J bez złącz typu T)
+		var za := _sv[jn].z
+		var zb := _sv[jv[r]].z
+		var chain := PackedInt32Array([jn])
+		var zs := PackedFloat32Array()
+		for k in nr:
+			var zk := _sv[jv[k]].z
+			if (zk - za) * (zk - zb) < 0.0 and not zs.has(zk):
+				zs.append(zk)
+		zs.sort()
+		if za > zb:
+			zs.reverse()
+		for zk in zs:
+			for k in nr:
+				if _sv[jv[k]].z == zk:
+					chain.append(jv[k])
+					break
+		chain.append(jv[r])
+		for k in chain.size() - 1:
+			_tri_hard(xa, chain[k], chain[k + 1])
 
-## Wielokąt wypukły wierzchołków płachty na jednej ścianie bryły (wspólne normalne ściany): wachlarz od pierwszego, zdegenerowane pominięte.
+## Punkt `q` wewnątrz wypukłego obwodu `loop` (x–y) co najmniej 1 mm od każdego boku.
+static func _inside(loop: PackedInt32Array, q: Vector2) -> bool:
+	var n := loop.size()
+	var ar := 0.0
+	for k in n:
+		ar += Vector2(_sv[loop[k]].x, _sv[loop[k]].y).cross(Vector2(_sv[loop[(k + 1) % n]].x, _sv[loop[(k + 1) % n]].y))
+	var sg := signf(ar)
+	for k in n:
+		var a := Vector2(_sv[loop[k]].x, _sv[loop[k]].y)
+		var e := Vector2(_sv[loop[(k + 1) % n]].x, _sv[loop[(k + 1) % n]].y) - a
+		var le := e.length()
+		if le > 1e-6 and e.cross(q - a) * sg < 0.001 * le:
+			return false
+	return true
+
+## Prosta styku pary wierzchołków przecięcia `xa`, `xb` jako n · q = b (|n| = 1; x, y — n, z — b): ciągły — równość płaszczyzn ich ścian,
+## uskok — granica komórek (`_vline`); zero, gdy nieokreślona.
+static func _break_line(xa: int, xb: int) -> Vector3:
+	var nv := Vector2.ZERO
+	var bv := 0.0
+	if _sv[xa] == _sv[xb]:
+		nv = _sg[xa] - _sg[xb]
+		bv = _sd[xb] - _sd[xa] + nv.dot(Vector2(_sv[xa].x, _sv[xa].y))
+	else:
+		var vl := _vline(_sk[xa], _sk[xb])
+		nv = Vector2(vl.x, vl.y)
+		bv = vl.z
+	var ln := nv.length()
+	if ln < 1e-9:
+		return Vector3.ZERO
+	return Vector3(nv.x / ln, nv.y / ln, bv / ln)
+
+## Odchyłka klinów z punktu J od `_relief`: suma |głębokość płaszczyzny odcinka − `_relief`| w środku klina i w dwóch punktach przy J
+## razy trzecia część pola klina (m³); przerywa po przekroczeniu `bound`.
+static func _wedge_err(loop: PackedInt32Array, rs: PackedInt32Array, pc: PackedFloat64Array, pg: PackedVector2Array, jp: Vector2, bound := INF) -> float:
+	var e := 0.0
+	for r in rs.size() - 1:
+		for k in range(rs[r], rs[r + 1] - 1):
+			var a := Vector2(_sv[loop[k]].x, _sv[loop[k]].y)
+			var b := Vector2(_sv[loop[k + 1]].x, _sv[loop[k + 1]].y)
+			var ar := absf((a - jp).cross(b - jp)) * (0.5 / 3.0)
+			for c: Vector2 in [(jp + a + b) / 3.0, jp + (a - jp) * 0.3 + (b - jp) * 0.1, jp + (a - jp) * 0.1 + (b - jp) * 0.3]:
+				var d := _relief(c.x, c.y)
+				e += absf(d - clampf(pc[r] + pg[r].dot(c), 0.0, RELIEF_MAX)) * ar
+			if e >= bound:                                  # gorszy od najlepszego kandydata: dalej nie liczymy
+				return e
+	return e
+
+## Granica komórek ścian kluczy `ka`, `kb` (≥ 0, różne bryły albo płytki): dwusieczna ich ziaren w skali komórki, w x–y jako n · q = b
+## (x, y — n, z — b); zero, gdy obie w tej samej komórce albo klucz wygaszenia.
+static func _vline(ka: int, kb: int) -> Vector3:
+	if ka < 0 or kb < 0:
+		return Vector3.ZERO
+	var ta := ka / 3                                        # klucz: ((bryła · 5 + ściana) · 1000003 + płytka) · 3 + przycięcie
+	var tb := kb / 3
+	var lvl := 0
+	var ia := ta / 1000003 / 5
+	var ib := tb / 1000003 / 5
+	if ia == ib:
+		lvl = 1
+		ia = ta % 1000003
+		ib = tb % 1000003
+		if ia == ib:
+			return Vector3.ZERO
+	var sz := BLOCK if lvl == 0 else SLAB
+	var ss: PackedVector2Array = _t_s[lvl]
+	var sa := ss[ia]
+	var sb := ss[ib]
+	var wx := sb.x - sa.x                                   # w · (sa + sb) = |sb|² − |sa|² w float64: Vector2.length_squared() liczy
+	var wy := sb.y - sa.y                                   # we float32 (|s|² ~ 10⁴ — granica przesunięta o ~1 mm)
+	var nx := (wx * BED_C / sz.x - wy * BED_S / sz.y) * 2.0
+	var ny := (wx * BED_S / sz.x + wy * BED_C / sz.y) * 2.0
+	return Vector3(nx, ny, wx * (sa.x + sb.x) + wy * (sa.y + sb.y))
+
+## Gradient płaszczyzny ściany wierzchołka `v`; wygaszenie przy wierzchołkach kolumn z nachylenia linii badanej krawędzi (`_tl_k`).
+static func _plane_g(v: int) -> Vector2:
+	return Vector2(RELIEF_EDGE * _tl_k, -RELIEF_EDGE) if _sk[v] == KEY_TIP and _scol[v] >= 0 else _sg[v]
+
+## Wielokąt wypukły wierzchołków płachty na jednej ścianie bryły (wspólne normalne ściany): wachlarz od pierwszego, zdegenerowane pominięte;
+## z wierzchołkiem poza płaszczyzną (przycięcie) albo w wygaszeniu u szczytu czoła — z normalnymi trójkątów.
 static func _poly(p: PackedInt32Array) -> void:
+	for v in p:
+		if absf(_sz - _sv[v].z - _sd[v]) > 1e-4 or _sk[v] == KEY_TIP:          # wierzchołek poza płaszczyzną ściany (przycięty do 0–RELIEF_MAX): normalne trójkątów
+			for k in range(1, p.size() - 1):
+				_tri_hard(p[0], p[k], p[k + 1])
+			return
 	for k in range(1, p.size() - 1):
 		if (_sv[p[k]] - _sv[p[0]]).cross(_sv[p[k + 1]] - _sv[p[0]]).length_squared() == 0.0:
 			continue
@@ -623,16 +935,25 @@ static func _tri_hard(a: int, b: int, c: int) -> void:
 		_sv.append(_sv[v])
 		_sn.append(nf)
 		_sc.append(_sc[v])
+		_sk.append(_sk[v])
+		_sd.append(_sd[v])
+		_sg.append(_sg[v])
+		_scol.append(-1)
 
-## Nowy wierzchołek płachty (położenie `p`, normalna `n`); zwraca jego numer.
-static func _xvert(p: Vector3, n: Vector3) -> int:
+## Nowy wierzchołek płachty w położeniu `p` na płaszczyźnie ściany `k` (głębokość `d` bez przycięcia, gradient `g`, normalna ściany).
+static func _xvert(p: Vector3, k: int, d: float, g: Vector2) -> int:
 	_sv.append(p)
-	_sn.append(n)
+	_sn.append(Vector3(g.x, g.y, 1.0).normalized())
 	_sc.append(_col(p))
+	_sk.append(k)
+	_sd.append(d)
+	_sg.append(g)
+	_scol.append(-1)
 	return _sv.size() - 1
 
-## Przecięcie krawędzi siatki u–v ze stykiem dwóch ścian: [wierzchołek po stronie u, po stronie v] (ten sam punkt przy styku ciągłym,
-## dwa nad sobą przy uskoku) albo pusto. Liczone raz na krawędź — oba trójkąty krawędzi dostają te same wierzchołki (bez szczelin).
+## Przecięcia krawędzi siatki u–v ze stykami ścian, kolejno od u do v: pary [wierzchołek ściany przed stykiem, za nim] (ten sam punkt
+## przy styku ciągłym, dwa nad sobą przy uskoku) albo pusto. Liczone raz na krawędź — oba trójkąty krawędzi dostają te same wierzchołki
+## (bez szczelin).
 static func _xedge(u: int, v: int) -> PackedInt32Array:
 	var lo := mini(u, v)
 	var key := lo * 1048576 + maxi(u, v)
@@ -644,52 +965,93 @@ static func _xedge(u: int, v: int) -> PackedInt32Array:
 		_xc[key] = r
 	if r.is_empty() or u == lo:
 		return r
-	return PackedInt32Array([r[1], r[0]])
+	var rv := r.duplicate()
+	rv.reverse()
+	return rv
 
-## Styk ścian na krawędzi u–v (u < v): klucze różne, oba ≥ 0 (bez wygaszenia). Połowienie odcinka po kluczu `_relief` (kierunek
-## z położeń końców, więc płachty po obu stronach szwu liczą ten sam punkt); trzecia ściana po drodze — pusto (cięciwa). Ściany jednej
-## bryły stykają się ciągle: punkt to równość ich płaszczyzn (prosta krawędź). Inaczej uskok w połowie przedziału, głębokość z płaszczyzny
-## każdej strony.
+## Styki ścian na krawędzi u–v (u < v), od u do v; różne klucze końców. Kierunek z położeń końców, więc płachty po obu stronach szwu
+## liczą te same punkty.
 static func _xcross(u: int, v: int) -> PackedInt32Array:
-	var ku := _sk[u]
-	var kv := _sk[v]
-	if ku < 0 or kv < 0 or ku == kv:
-		return PackedInt32Array()
+	var out := PackedInt32Array()
+	if _sk[u] == _sk[v]:
+		return out
 	var a := u
 	var b := v
 	if _sv[b] < _sv[a]:
 		a = v
 		b = u
 	var pa := Vector2(_sv[a].x, _sv[a].y)
-	var ev := Vector2(_sv[b].x, _sv[b].y) - pa
-	var lo := 0.0
-	var hi := 1.0
+	var pb := Vector2(_sv[b].x, _sv[b].y)
+	if _tip_on:
+		var ta := _tip[_scol[a]]
+		var tb := _tip[_scol[b]]
+		_tl = Vector4(ta.x, ta.y, tb.x, tb.y)
+		_tl_k = _tip_k[_scol[a]] if ta.x == tb.x else (tb.y - ta.y) / (tb.x - ta.x)
+	var ga := _plane_g(a)
+	var gb := _plane_g(b)
+	_xseg(out, pa, pb - pa, 0.0, 1.0, _sk[a], _sd[a] - ga.dot(pa), ga, _sk[b], _sd[b] - gb.dot(pb), gb, 0)
+	if a != u:
+		out.reverse()
+	return out
+
+## Styk ścian `ka` (płaszczyzna d = ca + ga · q, na początku przedziału) i `kb` (na końcu) w przedziale [t0, t1] krawędzi pa + ev · t:
+## połowienie po kluczu (`_eval`); trzecia ściana po drodze — dwa styki, przed nią i za nią (do dwóch poziomów). Styk ciągły (ściany
+## jednej bryły, wygaszenie): punkt równości płaszczyzn (prosta krawędź). Inaczej uskok w połowie przedziału, głębokość z płaszczyzny
+## każdej strony. Dopisuje parę wierzchołków do `out`.
+static func _xseg(out: PackedInt32Array, pa: Vector2, ev: Vector2, t0: float, t1: float, ka: int, ca: float, ga: Vector2, kb: int, cb: float, gb: Vector2, lvl: int) -> void:
+	var den := (ga - gb).dot(ev)
+	if absf(den) > 1e-12:                                      # styk ciągły: równość płaszczyzn sprawdzona tuż przed i za (bez połowienia)
+		var tr := (cb - ca + (gb - ga).dot(pa)) / den
+		if tr > t0 + 0.004 and tr < t1 - 0.004:
+			_eval(pa + ev * (tr - 0.002))
+			if _rk == ka:
+				_eval(pa + ev * (tr + 0.002))
+				if _rk == kb:
+					var qr := pa + ev * tr
+					var dr := ca + ga.dot(qr)
+					var zr := _sz - clampf(dr, 0.0, RELIEF_MAX)
+					out.append(_xvert(Vector3(qr.x, qr.y, zr), ka, dr, ga))
+					out.append(_xvert(Vector3(qr.x, qr.y, zr), kb, cb + gb.dot(qr), gb))
+					return
+	var lo := t0
+	var hi := t1
 	for it in CROSS_IT:
 		var tm := (lo + hi) * 0.5
 		var q := pa + ev * tm
-		_relief(q.x, q.y)
-		if _rk == _sk[a]:
+		var dm := _eval(q)
+		if _rk == ka:
 			lo = tm
-		elif _rk == _sk[b]:
+		elif _rk == kb:
 			hi = tm
+		elif lvl < 2:
+			var km := _rk
+			var gm := _rg
+			var cm := dm - gm.dot(q)
+			_xseg(out, pa, ev, lo, tm, ka, ca, ga, km, cm, gm, lvl + 1)
+			_xseg(out, pa, ev, tm, hi, km, cm, gm, kb, cb, gb, lvl + 1)
+			return
 		else:
-			return PackedInt32Array()
-	var ga := _sg[a]
-	var gb := _sg[b]
+			break
 	var t := (lo + hi) * 0.5
 	var cont := false
-	var den := (ga - gb).dot(ev)
-	if absf(den) > 1e-9:
-		var tr := -(_sd[a] - _sd[b] + gb.dot(ev)) / den
+	if absf(den) > 1e-12:
+		var tr := (cb - ca + (gb - ga).dot(pa)) / den
 		if tr > lo and tr < hi:                                # punkt zawsze wewnątrz krawędzi: na wierzchołku siatki dawał pionowe drzazgi
 			t = tr
 			cont = true
-	var da := clampf(_sd[a] + ga.dot(ev * t), 0.0, RELIEF_MAX)
-	var db := da if cont else clampf(_sd[b] + gb.dot(ev * (t - 1.0)), 0.0, RELIEF_MAX)
+	if not cont:                                               # uskok na granicy komórek: dokładnie na dwusiecznej ziaren (prosta krawędź bryły)
+		var vl := _vline(ka, kb)
+		var nd := Vector2(vl.x, vl.y).dot(ev)
+		if absf(nd) > 1e-12:
+			var tv := (vl.z - Vector2(vl.x, vl.y).dot(pa)) / nd
+			if tv >= lo and tv <= hi and tv > 0.0 and tv < 1.0:
+				t = tv
 	var q := pa + ev * t
-	var ia := _xvert(Vector3(q.x, q.y, _sz - da), _sn[a])
-	var ib := _xvert(Vector3(q.x, q.y, _sz - db), _sn[b])
-	return PackedInt32Array([ia, ib]) if a == u else PackedInt32Array([ib, ia])
+	var da := ca + ga.dot(q)
+	var db := cb + gb.dot(q)
+	var za := _sz - clampf(da, 0.0, RELIEF_MAX)
+	out.append(_xvert(Vector3(q.x, q.y, za), ka, da, ga))
+	out.append(_xvert(Vector3(q.x, q.y, za if cont else _sz - clampf(db, 0.0, RELIEF_MAX)), kb, db, gb))
 
 ## Odcień skały wierzchołka czoła (jak w `_tri`); alfa 1 — pełne niebo, czoło jest na zewnątrz.
 static func _col(p: Vector3) -> Color:
