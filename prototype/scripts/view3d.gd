@@ -1735,7 +1735,7 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	if not is_same(rows, rows_rock):
 		fall = Rockring3D.fall_segments(rows_rock, rows, front)
 		Rockring3D.cut(rows, fall, boxes)
-	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), boxes)
+	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), boxes, Rockring3D.plates(rows_rock, front))   # płyty muru w szybach pod przyciętym betonem
 	Level3D.build_level(root, rows, trench)
 	Rockring3D.build_fall(root, fall)
 	Building3D.build(root, rows)

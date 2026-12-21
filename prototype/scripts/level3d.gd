@@ -1394,9 +1394,11 @@ const SKIN_RIB_BACK := -3.35               ## m: tył pilastra przy skale z mode
 const SKIN_FLOOR_SEAM := 0.45              ## ściemnienie podłogi przy skale z modeli: cień u stóp urobku zamiast ciemnego pasa przed nim
 static var skin_rock := {}                 ## kafle `#`, które przy tej skale też są skałą (`Rockskin3D.patches` → `rock_at`)
 static var skin_boxes := {}                ## kafle przycięte pod pasami stropu, boków i podłogi (`rockring3d.gd`): Vector2i → Array[Rect2] (reszta kafla, m od lewego dolnego rogu)
-static func set_skin(cells: Dictionary, boxes := {}) -> void:
+static var skin_plates := {}               ## płyty muru w tle betonowych szybów z pasami boków (`Rockring3D.plates`): Vector2i → Vector2(m w lewo, m w prawo)
+static func set_skin(cells: Dictionary, boxes := {}, plates := {}) -> void:
 	skin_cells = cells
 	skin_boxes = boxes
+	skin_plates = plates
 
 ## Grunt pod runem poza siatką kafli (`logstep3d.gd` `lift`): (x, wierzch kafla y, z[, margines]) → o ile podnieść kępę, −1 — pominąć (lico z kłód, kafel
 ## cofnięty). Pusty — bez zmian. Kępy pomija się albo podnosi dopiero po wszystkich losowaniach, więc reszta mapy zostaje na miejscu.
@@ -1534,7 +1536,9 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				else:
 					groups[gk].append(gx)
 			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)) and not skin_cells.has(Vector2i(c, r)):
-				var wx := Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15 - (plaster_cut if plaster_back.has(Vector2i(c, r)) else 0.0)))
+				var ext: Vector2 = skin_plates.get(Vector2i(c, r), Vector2.ZERO)   # pod przycięty kafel boku szybu (cegła w rzucie świata: bez rozciągania)
+				var wx := Transform3D(Basis.from_scale(Vector3(1.0 + (ext.x + ext.y) / T, 1.0, 1.0)),
+						cell_pos(c, r) + Vector3((ext.y - ext.x) * 0.5, 0.0, -DEPTH_BACK + 0.15 - (plaster_cut if plaster_back.has(Vector2i(c, r)) else 0.0)))
 				if in_rock_rect(c, r) or back_rock(c, r):
 					rock_walls.append(wx)
 					rock_wall_seams.append(_back_seams(rows, c, r, crate_cells))
