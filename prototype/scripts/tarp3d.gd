@@ -298,6 +298,68 @@ class _Gen:
 		out.append(top_i)
 		return out
 
+	## Tylny narożnik wokół pionowej osi `c` (x, y = h − R, z środka łuku): kolumny od fartucha `back_c` (wierzchołki od wierzchu w dół) do
+	## kolumny boku `side_c` (od dołu, `rows` + 1 wierzchołków pionu, łuk, wierzch) dla boku `sx` (−1 lewy, +1 prawy) — w kolejności obwodu,
+	## przody na zewnątrz. Łuk krawędzi: ćwiartka kuli (biegun = wierzchołek wierzchu); pod nim ćwiartka walca do dołu fartucha (BACK), szyta
+	## z pionem boku po wysokości. Tył pod fartuchem zostaje otwarty jak przy fartuchu.
+	func _back_corner(c: Vector3, sx: float, back_c: Array, side_c: Array, rows: int) -> void:
+		cur = 4
+		var cols_a: Array = []                                           # kolumny łuku od dołu do bieguna, od fartucha do boku
+		var cols_v: Array = []                                           # kolumny walca od dołu (h − R − BACK) do h − R
+		for m in CORNER + 1:
+			var al := PI * 0.5 * float(m) / CORNER
+			var d := Vector3(sx * sin(al), 0.0, -cos(al))
+			var ca := []
+			var cv := []
+			if m == 0:
+				for k in ARC + 1:
+					ca.append(back_c[ARC - k])
+				for j in 4:
+					cv.append(back_c[ARC + 3 - j])
+			elif m == CORNER:
+				for k in ARC + 1:
+					ca.append(side_c[rows + k])
+				var lo := c.y - BACK - 1e-5
+				for j in rows + 1:
+					if verts[side_c[j]].y >= lo:
+						cv.append(side_c[j])
+			else:
+				for k in ARC:
+					var th := float(k) / float(ARC) * PI * 0.5
+					var p := c + d * R * cos(th) + Vector3(0.0, R * sin(th), 0.0)
+					ca.append(_add(p, tint(0.0, p.y, 0.0, FOLD_TOP, sin(th), 1.0)))
+				ca.append(back_c[0])
+				for j in 4:
+					var p := c + d * R + Vector3(0.0, -BACK * float(3 - j) / 3.0, 0.0)
+					cv.append(_add(p, base) if j < 3 else ca[0])
+			cols_a.append(ca)
+			cols_v.append(cv)
+		if sx > 0.0:                                                     # prawy: w kolejności obwodu od boku do fartucha
+			cols_a.reverse()
+			cols_v.reverse()
+		for m in CORNER:
+			var a: Array = cols_a[m]
+			var b: Array = cols_a[m + 1]
+			for k in ARC:
+				if a[k + 1] == b[k + 1]:
+					idx.append_array([a[k], b[k + 1], b[k]])
+					continue
+				_quad(a[k], b[k], b[k + 1], a[k + 1])
+			_zip(cols_v[m], cols_v[m + 1])
+
+	## Pas między kolumnami a (wcześniej na obwodzie) i b, obie od dołu do tego samego wierzchołka u góry, o różnej liczbie wierzchołków:
+	## trójkąty po wysokości (jak `_quad`, przody na zewnątrz).
+	func _zip(a: Array, b: Array) -> void:
+		var i := 0
+		var j := 0
+		while i < a.size() - 1 or j < b.size() - 1:
+			if j < b.size() - 1 and (i == a.size() - 1 or verts[b[j + 1]].y <= verts[a[i + 1]].y):
+				idx.append_array([a[i], b[j + 1], b[j]])
+				j += 1
+			else:
+				idx.append_array([a[i], a[i + 1], b[j]])
+				i += 1
+
 	## Wiązania: tył obu boków i środki przednich narożników zawsze, do tego brzegi mebli przy przerwach ≥ TIE_GAP wzdłuż przodu — bliższe
 	## siebie niż TIE_MERGE łączą się w jedno, a za blisko stałego wiązania odpadają.
 	func _ties(x0: float, x1: float, u_front: float, u_end: float, xs0: float) -> void:
@@ -423,6 +485,9 @@ class _Gen:
 		for i in nx:
 			for j in (back[i] as Array).size() - 1:
 				_quad(back[i][j], back[i + 1][j], back[i + 1][j + 1], back[i][j + 1])
+		# tylne narożniki: ćwiartka kuli krawędzi i walca fartucha między bokiem a fartuchem (do 1.7.924 dziura R × R w rogu wierzchu)
+		_back_corner(Vector3(x0 + R, hl - R, z0 + R), -1.0, back[0], strip[0], rows)
+		_back_corner(Vector3(x1 - R, hr - R, z0 + R), 1.0, back[nx], strip[strip.size() - 1], rows)
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = verts

@@ -3701,7 +3701,7 @@ func _build_hub_prop(n: Node2D) -> Dictionary:
 			for k in range(1, int(span / 3.2)):
 				_ld_box(root, Vector3(0.1, 0.36, 0.36), Vector3(float(k) * 3.2, yy, -2.0), _hp_mat(Color(0.14, 0.12, 0.10), 0.6, 0.6))
 	elif kind == "d7":
-		HubDoor3D.build(root, "d7", LAYER_WORLD)                                        # zardzewiałe skrzydło zabite krzyżem z desek
+		HubDoor3D.build(root, "d7", LAYER_WORLD)                                        # malowana blacha bez rdzy (minia = „wyważ”) zabita krzyżem z desek
 		var pad := _item_model("padlock")
 		if pad != null:
 			pad.scale = Vector3(PX, PX, PX) * float(ITEM_SCALE.get("padlock", 0.4)) * 1.8

@@ -1972,7 +1972,8 @@ func _check_strata() -> void:
 	Level3D.strata_top = PackedInt32Array()
 
 ## Ściana tła pod ziemią (przegląd spójności, pkt 2 — cegła w kieszeniach): w pasach przekroju `mine` i `tunnel` całe tło ze skały, szyb spod
-## posterunku 1.3 skałą tylko poniżej betonu, tło na powierzchni i w budynkach (hale, kryjówka, B1) dalej murem; kratka w skale ma skalne ościeża.
+## posterunku 1.3 skałą tylko poniżej betonu, tło na powierzchni i w budynkach (hale, kryjówka, B1) dalej murem; wnęka kratki w skale ma skalne
+## ściany (`Niches3D._building_wall`), a oprawę samej kratki z betonu (od 1.7.925, sprawdza `test_niches.gd` (7a)).
 func _check_back_rock() -> void:
 	var want_rock := {"z1_m1": [], "z1_m2": [], "z1_m3": []}
 	for m: String in ["z1_m1", "z1_m2", "z1_m3", "z1_hub", "z1_b1"]:
@@ -2015,7 +2016,7 @@ func _check_back_rock() -> void:
 			_check(Level3D.back_rock(40, 31), "1.3: szyb między gruntem z ceglanym murem")
 			_check(not Level3D.back_rock(97, 30) and not Level3D.back_rock(154, 30), "1.3: szyb z betonu ze skałą zamiast muru")
 			var mat := Niches3D._building_wall({"kind": "vent", "c0": 36, "c1": 36, "r0": 36, "r1": 36})
-			_check(mat == Level3D.rock_back_material(), "1.3: kratka w skalnym tunelu bez skalnych ościeży (ton ściany tła)")
+			_check(mat == Level3D.rock_back_material(), "1.3: wnęka kratki w skalnym tunelu bez skalnych ścian (ton ściany tła)")
 	Level3D.set_shells([], [])
 	Level3D.strata_top = PackedInt32Array()
 	Level3D.solid_top = PackedInt32Array()

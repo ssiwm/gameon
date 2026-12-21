@@ -482,7 +482,8 @@ func _check_relief(id: String, root: Node3D, caves: Array, ms: float) -> void:
 
 ## (7) rama otworu (1.7.925) na mapie `id`: pas między brzegiem skały z modeli (`Rockskin3D.holes`, bez skóry — obrys wnęki) a światłem otworu
 ## zamyka lico ramy — w sztolni drewniane odrzwia, w pozostałych beton (kratka: także metal) — bez odprysków w świetle otworu; w sztolni
-## ciężkie odrzwia stoją przy wylocie, a tuż za nimi (dawne pierwsze odrzwia) żadnych — bez podwójnej ramy. Wnęki pod tynkiem z modeli: tylko (7b).
+## ciężkie odrzwia stoją przy wylocie, a tuż za nimi (dawne pierwsze odrzwia) żadnych — bez podwójnej ramy, a cały prostokąt sztolni poza
+## światłem jest zakryty także bez skóry skały (7d). Wnęki pod tynkiem z modeli: tylko (7b).
 func _check_frames(id: String) -> void:
 	var m := RockskinTest.map_of(id)
 	var rows: Array = m["MAP"]
@@ -573,8 +574,20 @@ func _check_frames(id: String) -> void:
 				y += 0.04
 			_check(bad == 0, "%s: %d punktów ramy bez lica z %s (skała tła, cegła albo dziura)" % [name, bad, want])
 			band_n += bad
-		# (7c) sztolnia: ciężkie odrzwia przy wylocie, w głębi bez odrzwi tuż za nimi (podwójna rama)
+		# (7c) sztolnia: ciężkie odrzwia przy wylocie, w głębi bez odrzwi tuż za nimi (podwójna rama); (7d) bez skóry skały (--norockskin)
+		# cały prostokąt wnęki poza światłem zakryty — bez ramy pas nad stropem sztolni prześwitywał
 		if kind == "drift":
+			var holes := 0
+			var yy := float(g["y_floor"]) + 0.005
+			while yy < float(g["y_top"]):
+				var xx := float(g["x0"]) + 0.005
+				while xx < float(g["x1"]):
+					var q := Vector2(xx, yy)
+					if not light.has_point(q) and _front_face(tris, q).is_empty():
+						holes += 1
+					xx += 0.04
+				yy += 0.04
+			_check(holes == 0, "%s: %d punktów prześwitu w prostokącie sztolni poza światłem (bez skóry skały)" % [name, holes])
 			var mouth := false
 			var close := 0
 			for v in sets:

@@ -29,7 +29,7 @@ extends SceneTree
 ## (11) drzwi kryjówki (`hubdoor3d.gd`, 1.7.925): wyjście, strzelnica i D-7 w obrysie z 1.7.924, tył ościeżnicy w licu ściany, nic przed
 ##     FRONT_MAX, bez kolizji, warstwa świata, blacha i drewno z tekstur gry, bez rdzy (minia), nity bez cienia, zawiasy, przody ścianek na
 ##     zewnątrz, bez współpłaszczyznowych lic, siatki z pamięci przy drugiej budowie.
-## (12) plandeki kryjówki (`tarp3d.gd`, 1.7.925): siatka zamknięta poza dołem i tyłem, ścianki na zewnątrz, nic w meblach i wierzch ≥ 2 cm nad
+## (12) plandeki kryjówki (`tarp3d.gd`, 1.7.925): siatka zamknięta poza dołem i tyłem pod fartuchem (także tylne narożniki wierzchu), ścianki na zewnątrz, nic w meblach i wierzch ≥ 2 cm nad
 ##     nimi, przód za −0,05 m, fałdy, dół nierówny i pod posadzką, wiązania podciągnięte, kolor z wierzchołków w trzech odcieniach, ta sama
 ##     siatka przy powtórnej budowie, budżet trójkątów, brezent bez cienia, bryła cienia pod nim, płat pod plandeką w obrysie.
 ## godot --headless --path prototype -s tools/test_world_finish.gd      → ma wypisać PASS
@@ -1208,7 +1208,7 @@ func _check_tarps() -> void:
 		if role.size() != vv.size():
 			n.free()
 			continue
-		# (12a) siatka zamknięta poza dołem i tyłem, (12b) ścianki na zewnątrz i przody zgodnie z ruchem wskazówek zegara
+		# (12a) siatka zamknięta poza dołem i tyłem pod fartuchem (narożniki wierzchu zamknięte), (12b) ścianki na zewnątrz i przody zgodnie z ruchem wskazówek zegara
 		var edges := {}
 		var flip := 0
 		for t in tris:
@@ -1230,7 +1230,14 @@ func _check_tarps() -> void:
 				var pa := vv[key.x]
 				var pb := vv[key.y]
 				var lo := Tarp3D.HEM.y + Tarp3D.TIE_LIFT + 0.01
-				if not ((pa.y <= lo and pb.y <= lo) or (pa.z <= z0 + Tarp3D.R + 0.001 and pb.z <= z0 + Tarp3D.R + 0.001)):
+				var back := pa.z <= z0 + Tarp3D.R + 0.001 and pb.z <= z0 + Tarp3D.R + 0.001
+				if back:                                   # tył otwarty tylko pod fartuchem (BACK pod krawędzią wierzchu), nie w rogach wierzchu
+					var yt := -INF
+					for w in vv:
+						if absf(w.x - pa.x) < 2.0 * Tarp3D.R:
+							yt = maxf(yt, w.y)
+					back = maxf(pa.y, pb.y) <= yt - Tarp3D.R - Tarp3D.BACK + Tarp3D.WRINKLE * 0.5 + 0.005   # yt: wierzch z zagięciami ± WRINKLE / 2 przy brzegu
+				if not ((pa.y <= lo and pb.y <= lo) or back):
 					open_bad += 1
 		_check(flip == 0 and open_bad == 0 and over2 == 0, "%s: odwróconych trójkątów %d, otwartych krawędzi poza dołem i tyłem %d, krawędzi z ponad dwoma trójkątami %d" % [st, flip, open_bad, over2])
 		var bad := {"przód": [0, 0], "wierzch": [0, 0], "bok": [0, 0]}

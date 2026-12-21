@@ -12,7 +12,7 @@ const T := Level3D.T
 
 const LAYER_NICHE := 128                    ## warstwa wizualna brył wnęk (oprócz warstwy świata): tylko ją oświetlają światła wnęk
 const WALL_Z := -Level3D.DEPTH_BACK         ## tył płyty ściany tła: od tej głębokości zaczyna się wnęka
-const JAMB := 0.26                          ## m: ościeże (cegła) po obu stronach otworu
+const JAMB := 0.26                          ## m: ościeże ramy (beton; w sztolni skała za odrzwiami) po obu stronach otworu
 const LINTEL := 0.38                        ## m: nadproże (belka betonowa) nad otworem
 const SKIN := 0.3                           ## m: grubość podłogi, stropu i ścian wnęki
 const LIGHT_EDGE := 0.0                     ## światło wnęki kończy się najpóźniej na z = WALL_Z − LIGHT_EDGE (sprawdza `tools/test_niches.gd`)
@@ -531,7 +531,7 @@ static func _build_drift(root: Node3D, d: Dictionary, g: Dictionary, rng: Random
 		var dt := rng.randf_range(0.0, 0.25)
 		_box(root, "RockL%d" % k, Vector3(g.ix0 - SKIN, g.y_floor, z2), Vector3(g.ix0 + il, g.iy1, z), m.rock)
 		_box(root, "RockR%d" % k, Vector3(g.ix1 - ir, g.y_floor, z2), Vector3(g.ix1 + SKIN, g.iy1, z), m.rock)
-		_box(root, "RockTop%d" % k, Vector3(g.ix0 - SKIN, g.iy1 - dt, z2), Vector3(g.ix1 + SKIN, g.iy1 + SKIN, z), m.rock)
+		_box(root, "RockTop%d" % k, Vector3(g.ix0 - SKIN, g.iy1 - dt, z2), Vector3(g.ix1 + SKIN, g.y_top + 0.05, z), m.rock)   # do brzegu otworu: bez ramy (od 1.7.925) pas y_top − 0,08…y_top prześwitywał przy --norockskin
 		z = z2
 		k += 1
 	_box(root, "Face", Vector3(g.ix0, g.y_floor, g.z_back - SKIN), Vector3(g.ix1, g.iy1, g.z_back), m.rock)
