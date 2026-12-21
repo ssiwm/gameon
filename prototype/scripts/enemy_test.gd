@@ -657,7 +657,7 @@ func _test_listener() -> void:
 
 ## Rytm walki Wołka (raport Wolek-AAA 2026-12-18, etap 2): równowaga zamiast chwiania od każdej kuli (L1), rozpęd i poślizg szarży (L3),
 ## odrzut gracza trafionego szarżą (L2), ryk przy „zauważył cię”, którego kula nie przerywa (L4), i otrząśnięcie na końcu ogłuszenia (A5).
-## Rzeźnik bez nowych pól (`charge.accel`, `skid`, `knock`, `recover`, `poise`) działa jak dawniej.
+## Osobne testy Rzeźnika (etap 2, 1.7.941) są w `_test_butcher_etap2`.
 func _test_wolek_rhythm() -> void:
 	var Defs := load("res://scripts/enemy_defs.gd")
 	var y := -5600.0
@@ -2072,6 +2072,7 @@ func _test_butcher_etap2() -> void:
 	r._beh.sp_t = 0.0
 	r._beh.tick_phase(dt, dummy)
 	r._beh.tick_phase(dt, dummy)
+	var sp2_face_ok: bool = r._sp == 2 and r._beh.holds_facing() and r._beh.server_facing()
 	var vx_start: float = absf(r.velocity.x)
 	var v_full: float = 60.0 * Difficulty.m("enemy_speed") * 3.2
 	for _i in 20:
@@ -2087,7 +2088,7 @@ func _test_butcher_etap2() -> void:
 	r._beh.tick_phase(0.25, dummy)
 	var v_skid_mid: float = absf(r.velocity.x)
 	check("Rzeźnik/E2 szarża: rozpęd %.0f→%.0f, trafienie z 17 px (hit_r=18) daje odrzut %.0f i poślizg sp=5 (%.0f→%.0f)" % [vx_start, vx_full, player._kick, v_skid0, v_skid_mid],
-		vx_start < v_full * 0.55 and absf(vx_full - v_full) < 1.0 and hit_skid_ok and v_skid_mid < v_skid0 * 0.75)
+		sp2_face_ok and vx_start < v_full * 0.55 and absf(vx_full - v_full) < 1.0 and hit_skid_ok and v_skid_mid < v_skid0 * 0.75)
 
 	# 3. Otrząśnięcie `recover` (`shake`) na końcu ogłuszenia `sp=4`
 	r._beh.sp_dir = 1.0
@@ -2121,9 +2122,23 @@ func _test_butcher_etap2() -> void:
 	r.hp = 400.0
 	r.take_hit({"amount": 120.0, "dir": Vector2.LEFT, "pos": r.global_position, "shooter": int(player.player_id), "type": "bullet"})
 	var armor_charge_ok: bool = r._sp == 2
-	check("Rzeźnik/E2 poise + stun_resist: pojedynczy strzał nie przerywa, seria/beczka ≥70 zachwiewa (sp=4, 0,9 s, immune 5 s), szarża sp=2 odporna",
-		single_ok and poise_daze_ok and armor_charge_ok,
-		"single=%s daze=%s charge_armor=%s sp=%d poise=%.1f lock=%.1f" % [single_ok, poise_daze_ok, armor_charge_ok, r._sp, r._poise, r._poise_lock])
+	# 4d. W ogłuszeniu po zderzeniu `sp=4` (`crash_stun=1,6 s`) `poise_break` odmawia: nie skraca ogłuszenia do 0,9 s i nie zużywa `_poise_lock`
+	r._beh.sp_dir = 1.0
+	r._beh._crash()
+	r._poise = 70.0
+	r._poise_lock = 0.0
+	r.take_hit({"amount": 20.0, "dir": Vector2.LEFT, "pos": r.global_position, "shooter": int(player.player_id), "type": "bullet"})
+	var crash_keep_ok: bool = r._sp == 4 and r._beh.sp_t >= 1.5 and r._poise_lock == 0.0
+	# 4e. Przełamanie równowagi podczas `Ai.ALERT` (`butcher_roar`, np. EASY `1,1 s`) zeruje `_alert`, więc po `daze` nie wraca w alert
+	r._sp = 0
+	r._alert = 1.1
+	r._poise = 60.0
+	r._poise_lock = 0.0
+	r.take_hit({"amount": 30.0, "dir": Vector2.LEFT, "pos": r.global_position, "shooter": int(player.player_id), "type": "bullet"})
+	var alert_break_ok: bool = r._sp == 4 and r._alert == 0.0 and r._poise_lock >= 5.8
+	check("Rzeźnik/E2 poise + stun_resist: pojedynczy strzał nie przerywa, seria/beczka ≥70 zachwiewa (sp=4, 0,9 s, immune 5 s), szarża sp=2 i crash sp=4 odporne, alert wyzerowany",
+		single_ok and poise_daze_ok and armor_charge_ok and crash_keep_ok and alert_break_ok,
+		"single=%s daze=%s charge_armor=%s crash_keep=%s alert_break=%s sp=%d sp_t=%.2f alert=%.2f lock=%.1f" % [single_ok, poise_daze_ok, armor_charge_ok, crash_keep_ok, alert_break_ok, r._sp, r._beh.sp_t, r._alert, r._poise_lock])
 
 	# 5. Kierunek efektów `fx_dir` po stronie klienta: bierze replikowane `_net_face`, nie nieaktualne `_facing`
 	r._facing = 1.0

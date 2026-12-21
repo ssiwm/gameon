@@ -324,8 +324,11 @@ func _stun(t: float) -> void:
 ## Pełna równowaga (L1, enemy.gd `_add_poise`): poza szarżą zachwiewa go (stan 4) i przerywa zapowiedź rzutu, szarży albo ciosu.
 ## W szarży odmawia — pęd jest jego pancerzem, a gracz ma wtedy uskoczyć, nie zatrzymać go ogniem.
 func poise_break(daze: float) -> bool:
-	if e._sp == 2:
+	if e._sp == 2 or (e._sp == 4 and bool(e._def.get("charge_face", false))):
 		return false
+	if bool(e._def.get("charge_face", false)):
+		e._alert = 0.0
+		_clear_shove()
 	match e._sp:
 		1:
 			charge_cd = maxf(charge_cd, _c("cd", CHARGE_CD) * Difficulty.m("enemy_cd") * 0.5)       # przerwana zapowiedź: krótsza przerwa niż po szarży
@@ -736,7 +739,7 @@ func server_facing() -> bool:
 		return true
 	if _shoving:
 		return true
-	return bool(e._def.get("charge_face", false)) and e._sp in [1, 4, 5]
+	return bool(e._def.get("charge_face", false)) and e._sp in [1, 2, 4, 5]
 
 ## Czy rzut ma sens: prosta od ramienia do celu bez ściany (nie zaczyna rzutu w mur ani w zamknięty strop) albo — gdy prostą zasłania róg — wolny sam łuk
 ## rzutu (`_arc_clear`, od 1.7.833). Wołek w szybie do drezyny 1.2 z graczem na krawędzi nad sobą: prosta szła przez róg gruntu, a łuk znad głowy go mija.

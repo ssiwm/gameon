@@ -126,7 +126,7 @@ const DEFS := {
 		# `climbs_out` (od 1.7.833): z dołu, z którego pieszo nie wróci na swoje miejsce (szyb do drezyny 1.2), wyskakuje jak Rzeźnik
 		"behavior": "bruiser", "armor": 3.0, "charge_breaks": ["planks", "door_wood"], "claw_barricade": 20.0, "climbs_out": true,
 		# szarża (WOLEK_AAA, etap 2): `accel` s rozpędu od CHARGE_START prędkości, `skid` s hamowania po szarży i po trafieniu gracza (stan 5),
-		# `knock` px/s odrzutu gracza trafionego szarżą, `recover` s otrząsania się na końcu ogłuszenia (gest `shake`). Rzeźnik bez tych pól — jak dawniej.
+		# `knock` px/s odrzutu gracza trafionego szarżą, `recover` s otrząsania się na końcu ogłuszenia (gest `shake`). Rzeźnik ma własny zestaw pól niżej.
 		# `clip` (etap 3, A2): zapowiedź na kostkach z grzebaniem nogą (`charge_paw`), po kontakcie galop (enemy3d.gd SPEC `gallop`).
 		"charge": {"mult": 3.4, "accel": 0.22, "skid": 0.45, "knock": 220.0, "recover": 0.4, "clip": "charge_paw"},
 		# równowaga (L1): kule poniżej WINDUP_INTERRUPT_STUN nie chwieją go pojedynczo, tylko napełniają kubełek `max` (obrażenia po pancerzu),

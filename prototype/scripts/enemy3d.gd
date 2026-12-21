@@ -116,9 +116,8 @@ const SPEC := {
 	# v2 (ANIM_QUALITY_PLAN.md A6c): model z Meshy, pazury (`grip`: prawa dłoń zaciśnięta na rękojeści tasaka, `_curl_claws`), fartuch na
 	# łuku 5 łańcuchów (`skirt`, `rig_secondary.py` kind `skirt` z `arc`) z kapsułami nóg, oczy z żarem jak u Wołka i Kapłana (koncept ma
 	# pomarańczowe oczy) — dotąd w ciemności zapowiedź ciosu niosła sama sylwetka.
-	# Krok (ENEMY_POLISH_PLAN.md E4): cykl 0,40 s = krok klipu `human` na tym szkielecie (`clip_stride`, 24 px przy 60 px/s; było 0,44 —
-	# 17% poślizgu), `stance_tol` 3,5 cm: klip unosi stopę podporową w połowie podpory. Bez `tempo` (dłuższego kroku): przy k 1,2 krótkie
-	# nogi nie sięgały stopą do końca podpory i kotwica przeskakiwała o 25 cm.
+	# Krok (raport Rzeznik-AAA etap 2, 1.7.941): proceduralny ciężki chód `gait: heavy` z cyklem 0,40 s pod krótkie nogi (0,39×H)
+	# i prędkość 60 px/s zastąpił dawny ludzki klip `walk_clip: human` — poślizg stopy 0,01 zamiast 0,08, bez wejścia butem w ścianę 14 px.
 	# Chwyt (1.7.811): rękojeść na osi kości `RightGrip` z `rig_trellis.py --attach`, pazury prawej dłoni zgięte do styku z nią (`_fit_grip`);
 	# `death_blade.rest_dir` — kierunek ostrza w spoczynku sprzed tej zmiany, pod który ułożono klipy i zamach (`_aim_blade`).
 	"rzeznik": {"ao_strength": 0.5, "heft": 1.0, "skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
@@ -132,7 +131,7 @@ const SPEC := {
 		"prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 3.0, "tics": ["heave", "look", "twitch"], "rate": [4.0, 9.0]},
-		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "sleep_dir": [1.0, 0.0, 0.25], "stun_dir": [0.55, -0.82, 0.08], "face": 0.35, "rest_dir": [0.743, -0.668, -0.035]}},
+		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "sleep_dir": [1.0, 0.0, 0.25], "stun_dir": [0.55, -0.82, 0.08], "charge_dir": [-0.84, -0.52, 0.14], "skid_dir": [-0.88, -0.44, 0.16], "face": 0.35, "rest_dir": [0.743, -0.668, -0.035]}},
 	# Ślepiec v2 (ANIM_QUALITY_PLAN.md A6e): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --joints --claws`. `eye_glow` 0: jest ślepy — puste oczodoły, a maska ciepłych pikseli zapalała żółtawe zęby.
 	# Krok (ENEMY_POLISH_PLAN.md E4): `tempo` — tempo i długość kroku z klipu `zombie_walk` (`_clip_cycle_px`); dawny cykl 1,0 s przy 70 px/s
@@ -1330,6 +1329,13 @@ func motion_phase() -> String:
 
 func _advance_motion(delta: float, anim: String) -> void:
 	var active := false
+	if _sp == 4 and not _dead and _clip == "attack" and _motion_name in GESTURES and _motion_name != "shake":
+		# wejście w ogłuszenie / zachwianie (sp=4) natychmiast przerywa gest alertu (np. `butcher_roar`), żeby nie nadpisywał pozy `stun`
+		_start_blend()
+		_clip = ""
+		_motion_weight = 0.0
+		_motion_values.clear()
+		_motion_drawn = ""
 	if anim == "windup" and not _dead and _clip == "attack" and is_finite(_motion_remaining) and _clip_t > MOTION_HANDOFF \
 			and not _spec.get("burrow_clips", false):
 		# nowa zapowiedź w trakcie powrotu po geście (E2): powrót ustępuje jej z przejściem — do 1.7.890 zapowiedź pazura po krzyku
@@ -7417,12 +7423,13 @@ func _biped_params(anim: String) -> Dictionary:
 						# Wołek: niskie, zaciśnięte pięści odrzucone w tył — płynna kontynuacja klipu `charge` bez skręcania łokcia (WOLEK_PLAN.md W3).
 						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (-0.18 + 0.12 * sin(ph) * sg) * h, (0.74 + 0.05 * cos(ph) * sg) * h, 0.68 * h * sg)
 					elif kind == "rzeznik":
-						# Rzeźnik (raport Rzeznik-AAA A1/L3): tasak niesiony szeroko na zewnątrz i w tył (nie tnie brzucha ani podłogi),
-						# lewa ręka wysunięta w przód dla równowagi — ciągłość z `charge_butcher`
+						# Rzeźnik (raport Rzeznik-AAA A1/L3): tasak niesiony wysoko na biodrze po skosie w tył (`charge_dir`, bez zwisu w grunt
+						# ani łamania łokcia, poza fartuchem i brzuchem), lewa ręka w przód dla równowagi — płynna ciągłość z `charge_butcher`
 						if side == "Right":
-							p["hR"] = Vector3(_x0 + (-0.22 + 0.10 * sin(ph)) * h, (0.86 + 0.04 * cos(ph)) * h, 0.92 * h)
+							p["hR"] = Vector3(_x0 + (-0.20 + 0.08 * sin(ph)) * h, (1.12 + 0.04 * cos(ph)) * h, 0.80 * h)
+							p["elbowR"] = Vector3(-0.6, 0.15, 0.78)
 						else:
-							p["hL"] = Vector3(_x0 + (0.44 - 0.14 * sin(ph)) * h, (0.86 + 0.05 * cos(ph)) * h, -0.78 * h)
+							p["hL"] = Vector3(_x0 + (0.44 - 0.14 * sin(ph)) * h, (0.94 + 0.05 * cos(ph)) * h, -0.74 * h)
 					elif _spec.has("lunge_pose"):
 						# Ślepiec: pazury wysunięte przed siebie nisko, na zmianę z krokiem — rzuca się na dźwięk jak zwierzę (E4)
 						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (0.62 + 0.10 * cos(ph) * sg) * h, (0.78 + 0.06 * sin(ph) * sg) * h, hy * 0.8 * sg)
@@ -7450,8 +7457,13 @@ func _biped_params(anim: String) -> Dictionary:
 				p["fR" if lead else "fL"] = Vector3(hip.x - foot.x + (lead_f if lead else -0.22) * h, 0.0, 0.06 * sg)
 				if is_blade:
 					# Rzeźnik w poślizgu (raport Rzeznik-AAA A5): krótszy rozkrok pod krótkie nogi 0,39×H (zapiera się na butach, nie siada),
-					# prawa ręka z tasakiem szeroko w bok/tył ponad gruntem (nie wbija ostrza w ziemię), lewa w przód dla równowagi
-					p["hR" if lead else "hL"] = Vector3(_x0 + (-0.18 + 0.04 * jit) * h, (0.94 + jit) * h, 1.02 * h) if lead else Vector3(_x0 + 0.42 * h, (0.84 + jit) * h, -0.96 * h)
+					# prawa ręka z tasakiem uniesiona na wysokości pasa w tył (`skid_dir` — czysty prześwit nad krawędzią gruntu w kamerze gry),
+					# lewa ręka wysunięta w przód dla przeciwwagi
+					if lead:
+						p["hR"] = Vector3(_x0 + (-0.42 + 0.04 * jit) * h, (1.22 + jit) * h, 0.78 * h)
+						p["elbowR"] = Vector3(-0.6, 0.15, 0.78)
+					else:
+						p["hL"] = Vector3(_x0 + 0.44 * h, (0.96 + jit) * h, -0.82 * h)
 				else:
 					p["hR" if lead else "hL"] = Vector3(_x0 + (0.45 + 0.06 * sg) * h, (0.55 + jit) * h, 1.05 * h * sg)
 		"air":
@@ -8813,8 +8825,14 @@ func _pose_biped(anim: String, delta: float) -> void:
 	var db_spec: Dictionary = _spec.get("death_blade", {})
 	var w_sleep := float(_w["sleep"]) / maxf(sum, 0.0001)
 	var w_stun := float(_w["stun"]) / maxf(sum, 0.0001)
+	var w_charge := float(_w["charge"]) / maxf(sum, 0.0001)
+	var w_skid := float(_w["skid"]) / maxf(sum, 0.0001)
 	if not _dead and db_spec.has("stun_dir") and w_stun > 0.001:
 		_aim_blade_dir(w_stun, db_spec["stun_dir"])
+	if not _dead and db_spec.has("charge_dir") and w_charge > 0.001:
+		_aim_blade_dir(w_charge, db_spec["charge_dir"])
+	if not _dead and db_spec.has("skid_dir") and w_skid > 0.001:
+		_aim_blade_dir(w_skid, db_spec["skid_dir"])
 	if not _dead and _spec.has("death_blade"):
 		var lay_w := w_sleep if db_spec.has("stun_dir") else (w_sleep + w_stun)
 		_face_blade(1.0 - lay_w)
@@ -9256,7 +9274,7 @@ func _solve_arm(side: String, target: Vector3, pole: Vector3, p: Dictionary, bod
 		if _motion_name == "cleave":
 			var authored := Basis(Vector3.BACK, deg_to_rad(wrist)) * _sk.get_bone_global_rest(hand).basis
 			_set_global_basis(hand, _gp(hand).basis.slerp(authored, _motion_weight))
-		elif _motion_name in ["smash", "throw", "throw_boulder"] and absf(wrist) > 0.01 and _motion_weight > 0.001:
+		elif _motion_name in ["smash", "throw", "throw_boulder", "charge_butcher", "butcher_roar"] and absf(wrist) > 0.01 and _motion_weight > 0.001:
 			# Zgięcie w płaszczyźnie profilu względem bieżącej orientacji przedramienia — bez skręcania nadgarstka w „cukierek”.
 			_rot_world(hand, Vector3.BACK, deg_to_rad(wrist) * _motion_weight)
 

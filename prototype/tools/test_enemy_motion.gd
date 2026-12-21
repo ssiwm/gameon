@@ -3422,39 +3422,70 @@ func rzeznik_etap2() -> void:
 	check("rzeznik E2: butcher_roar in GESTURES and charge_butcher in RELEASES",
 		"butcher_roar" in Enemy.GESTURES and "charge_butcher" in Enemy.RELEASES)
 	var dt := 1.0 / 60.0
-	# 1. `butcher_roar` (gest bez flare, mieści się pod stropem 48 px, tasak nad gruntem i czysty nadgarstek)
-	var er := Enemy.new()
-	root.add_child(er)
-	er.setup("rzeznik")
-	er.ceiling = func(_dx: float, lim: float) -> float: return minf(48.0, lim)
-	for f in 15:
-		er.pose(dt, "idle", false, Color.WHITE)
-	er.trigger("attack", "butcher_roar")
+	# 1. `butcher_roar` (w obu zwrotach: bez flare, pełny wierzch skóry i tasaka ≤ 48,5 px, otwarta sylwetka hR w tył / hL w przód, czysty nadgarstek)
 	var roar_flare := 0.0
 	var roar_blade := INF
 	var roar_dot := 1.0
 	var roar_top := -INF
-	var sk_r: Skeleton3D = er.get("_sk")
-	var b_r: Dictionary = er.get("_b")
-	var bx_r: Vector3 = (er.get("_blade") as Array)[1]
-	for f in 55:
-		er.pose(dt, "idle", false, Color.WHITE)
-		roar_flare = maxf(roar_flare, float(er.get("_flare")))
-		if f % 3 == 0:
-			roar_blade = minf(roar_blade, _blade_low(er))
-			var ha := sk_r.get_bone_global_pose(b_r["RightHand"])
-			var fa := (ha.origin - sk_r.get_bone_global_pose(b_r["RightForeArm"]).origin).normalized()
-			roar_dot = minf(roar_dot, fa.dot((ha.basis.orthonormalized() * bx_r).normalized()))
-			var head_y := ((sk_r.global_transform * sk_r.get_bone_global_pose(b_r["Head"]).origin).y - er.global_position.y) / Enemy.PX
-			roar_top = maxf(roar_top, head_y)
-	check("rzeznik E2 butcher_roar: no red flare (%.3f), blade above floor (%.3f m), wrist clean (dot=%.2f), under 48 px (head=%.1f)" % [roar_flare, roar_blade, roar_dot, roar_top],
-		roar_flare < 0.01 and roar_blade >= -0.005 and roar_dot >= 0.0 and roar_top <= 46.5)
-	er.free()
+	var roar_min_rx := INF
+	var roar_max_lx := -INF
+	var cancel_ok := true
+	for flip in [false, true]:
+		var er := Enemy.new()
+		root.add_child(er)
+		er.setup("rzeznik")
+		er.ceiling = func(_dx: float, lim: float) -> float: return minf(48.0, lim)
+		for f in 15:
+			er.pose(dt, "idle", flip, Color.WHITE)
+		er.trigger("attack", "butcher_roar")
+		var sk_r: Skeleton3D = er.get("_sk")
+		var b_r: Dictionary = er.get("_b")
+		var bl_r: Array = er.get("_blade")
+		var bx_r: Vector3 = bl_r[1]
+		var bpts_r: Array = bl_r[3]
+		var hull_r: Array = er.get("_hull")
+		for f in 55:
+			er.pose(dt, "idle", flip, Color.WHITE)
+			roar_flare = maxf(roar_flare, float(er.get("_flare")))
+			if f % 3 == 0:
+				roar_blade = minf(roar_blade, _blade_low(er))
+				var g_r := sk_r.global_transform
+				var ha := sk_r.get_bone_global_pose(b_r["RightHand"])
+				var hl := sk_r.get_bone_global_pose(b_r["LeftHand"]).origin
+				var hips_r := sk_r.get_bone_global_pose(b_r["Hips"]).origin
+				var fa := (ha.origin - sk_r.get_bone_global_pose(b_r["RightForeArm"]).origin).normalized()
+				roar_dot = minf(roar_dot, fa.dot((ha.basis.orthonormalized() * bx_r).normalized()))
+				roar_min_rx = minf(roar_min_rx, ha.origin.x - hips_r.x)
+				roar_max_lx = maxf(roar_max_lx, hl.x - hips_r.x)
+				for pt in bpts_r:
+					roar_top = maxf(roar_top, ((g_r * (ha * (pt as Vector3))).y - er.global_position.y) / Enemy.PX)
+				var poses_r := {}
+				for sample in hull_r:
+					var v := Vector3.ZERO
+					for inf in sample:
+						var bi: int = inf[0]
+						if not poses_r.has(bi): poses_r[bi] = sk_r.get_bone_global_pose(bi)
+						v += (poses_r[bi] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
+					roar_top = maxf(roar_top, ((g_r * v).y - er.global_position.y) / Enemy.PX)
+		# Przerwanie `butcher_roar` przy wejściu w zachwianie `sp=4`: gest natychmiast znika i ciało przechodzi w `stun`
+		er.trigger("attack", "butcher_roar")
+		for f in 12:
+			er.pose(dt, "idle", flip, Color.WHITE)
+		var was_roar := String(er.get("_clip")) == "attack" and String(er.get("_motion_name")) == "butcher_roar"
+		er.motion_context({"grounded": true, "winding": false, "sp": 4})
+		er.pose(dt, "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, 4)
+		var cancelled := String(er.get("_clip")) == "" and float(er.get("_motion_weight")) < 0.01
+		cancel_ok = cancel_ok and was_roar and cancelled
+		er.free()
+	check("rzeznik E2 butcher_roar: no flare (%.3f), blade above floor (%.3f m), wrist clean (dot=%.2f), open (rx=%.2f lx=%.2f), hull+blade under 48 px (%.1f), sp=4 cancels (%s)" % [roar_flare, roar_blade, roar_dot, roar_min_rx, roar_max_lx, roar_top, cancel_ok],
+		roar_flare < 0.01 and roar_blade >= 0.25 and roar_dot >= 0.25 and roar_min_rx <= -0.25 and roar_max_lx >= 0.25 and roar_top <= 48.5 and cancel_ok)
 
-	# 2. `charge_butcher` (sp=1), szeroki bieg szarży (sp=2), `skid` (sp=5) i `shake` — w obu zwrotach tasak nad ziemią, poza brzuchem, czysty nadgarstek
+	# 2. `charge_butcher` (sp=1), szeroki bieg szarży (sp=2), `skid` (sp=5) i `shake` — w obu zwrotach tasak wysoko nad ziemią, poza brzuchem, czysty nadgarstek
 	var worst_blade := INF
+	var worst_charge_blade := INF
 	var worst_dot := 1.0
 	var min_run_z := INF
+	var max_run_z := -INF
 	var max_run_rx := -INF
 	var min_run_lx := INF
 	var belly_hits := 0
@@ -3475,11 +3506,12 @@ func rzeznik_etap2() -> void:
 			if f % 4 == 0:
 				var lo := _blade_low(e)
 				if lo < worst_blade: worst_blade = lo; worst_tag = "charge_butcher flip=%s f=%d" % [flip, f]
+				if f >= 16 and lo < worst_charge_blade: worst_charge_blade = lo; worst_tag = "charge_butcher_hi flip=%s f=%d" % [flip, f]
 				var ha := sk.get_bone_global_pose(b["RightHand"])
 				var fa := (ha.origin - sk.get_bone_global_pose(b["RightForeArm"]).origin).normalized()
 				var d := fa.dot((ha.basis.orthonormalized() * bx).normalized())
 				if d < worst_dot: worst_dot = d; worst_tag = "charge_butcher_dot flip=%s f=%d" % [flip, f]
-		# 2b. bieg szarży `sp=2` (tasak szeroko na zewnątrz i cofnięty za biodro, lewa ręka wysunięta w przód)
+		# 2b. bieg szarży `sp=2` (tasak na wysokości biodra po skosie w tył — wysoko nad gruntem, bez wypychania 2 m w kamerę, lewa ręka w przód)
 		e.motion_context({"grounded": true, "winding": false, "sp": 2})
 		e.trigger("attack", "charge_butcher")
 		for f in 45:
@@ -3487,10 +3519,12 @@ func rzeznik_etap2() -> void:
 			if f >= 12 and f % 3 == 0:
 				var lo := _blade_low(e)
 				if lo < worst_blade: worst_blade = lo; worst_tag = "charge_run flip=%s f=%d" % [flip, f]
+				if lo < worst_charge_blade: worst_charge_blade = lo; worst_tag = "charge_run_hi flip=%s f=%d" % [flip, f]
 				var ha := sk.get_bone_global_pose(b["RightHand"])
 				var hl := sk.get_bone_global_pose(b["LeftHand"]).origin
 				var hips := sk.get_bone_global_pose(b["Hips"]).origin
 				min_run_z = minf(min_run_z, absf(ha.origin.z - hips.z))
+				max_run_z = maxf(max_run_z, absf(ha.origin.z - hips.z))
 				max_run_rx = maxf(max_run_rx, ha.origin.x - hips.x)
 				min_run_lx = minf(min_run_lx, hl.x - hips.x)
 				var fa := (ha.origin - sk.get_bone_global_pose(b["RightForeArm"]).origin).normalized()
@@ -3507,6 +3541,7 @@ func rzeznik_etap2() -> void:
 			if f % 3 == 0:
 				var lo := _blade_low(e)
 				if lo < worst_blade: worst_blade = lo; worst_tag = "skid flip=%s f=%d" % [flip, f]
+				if lo < worst_charge_blade: worst_charge_blade = lo; worst_tag = "skid_hi flip=%s f=%d" % [flip, f]
 				var ha := sk.get_bone_global_pose(b["RightHand"])
 				var fa := (ha.origin - sk.get_bone_global_pose(b["RightForeArm"]).origin).normalized()
 				var d := fa.dot((ha.basis.orthonormalized() * bx).normalized())
@@ -3524,8 +3559,8 @@ func rzeznik_etap2() -> void:
 				var d := fa.dot((ha.basis.orthonormalized() * bx).normalized())
 				if d < worst_dot: worst_dot = d; worst_tag = "shake_dot flip=%s f=%d" % [flip, f]
 		e.free()
-	check("rzeznik E2 charge/skid/shake: cleaver above floor (min=%.3f m), wrist clean (dot=%.2f), wide/back outside belly (hand|z|=%.2f>=0.68, rx=%.2f<=0.05, lx=%.2f>=0.15, belly=%d) [%s]" % [worst_blade, worst_dot, min_run_z, max_run_rx, min_run_lx, belly_hits, worst_tag],
-		worst_blade >= -0.005 and worst_dot >= 0.0 and min_run_z >= 0.68 and max_run_rx <= 0.05 and min_run_lx >= 0.15 and belly_hits == 0)
+	check("rzeznik E2 charge/skid/shake: cleaver clear (min=%.3f m, chg/skid=%.3f m >=0.40), wrist clean (dot=%.2f), outside belly (hand|z|=%.2f..%.2f, rx=%.2f<=0.05, lx=%.2f>=0.15, belly=%d) [%s]" % [worst_blade, worst_charge_blade, worst_dot, min_run_z, max_run_z, max_run_rx, min_run_lx, belly_hits, worst_tag],
+		worst_blade >= -0.005 and worst_charge_blade >= 0.40 and worst_dot >= 0.0 and min_run_z >= 0.64 and max_run_z <= 0.74 and max_run_rx <= 0.05 and min_run_lx >= 0.15 and belly_hits == 0)
 
 	# 3. Kroki `steps` i osiadanie `plant` w 30/60/120 kl./s + cisza w `skid`/`stun`
 	for fps in [30, 60, 120]:
