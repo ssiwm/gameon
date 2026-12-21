@@ -117,6 +117,9 @@ var _windup_duration := 0.0
 var _view_windup_remaining := 0.0
 var _view_windup_duration := 0.0
 var _view_grounded := true
+## Klient: [czas serwera, na ziemi, bity zachowania] czekające na chwilę, którą pokazuje obraz. Do 1.7.914 „na ziemi” działało od razu, ok. 0,1 s przed
+## pozycją z bufora: wróg przyjmował pozę lotu, stojąc jeszcze na podłodze, i lądował w powietrzu.
+var _poses: Array = []
 var _voiced_winding := false  ## czy zapowiedź ciosu już się odezwała (zbocze `winding`, lokalnie na każdym peerze)
 var _voiced_attack := 0       ## ostatni kontakt ciosu, który już zabrzmiał (`visual_attack_seq`, lokalnie na każdym peerze)
 var _was_hidden := false      ## zamaskowany (np. Żerca przed porwaniem): niewidoczny i nietrafialny — stan z zachowania, na każdym peerze
@@ -193,6 +196,8 @@ var _hanging := false         ## Skoczek / ćma wiszą pod sufitem, dopóki ich 
 var _patrolled := false       ## wracając do domu sprawdził już jedno gorące miejsce
 var _last_attacker := 0               ## player_id ostatniego trafiającego (XP za zabójstwo, profile.gd)
 var wake_cause := ""                  ## przyczyna ostatniego przebudzenia (`wake`), serwer
+var _wake_in := 0.0                   ## s do zapowiedzianej pobudki (`wake_in`), serwer; 0 = brak…
+var _wake_in_why := "pack"            ## …i jej przyczyna
 var _wake_ms := 0                     ## elita: zegar pierwszego przebudzenia w tej próbie (dziennik, `elite`), 0 = jeszcze śpi
 var _elite_dmg := {}                  ## elita: źródło → obrażenia w tej próbie (dziennik, `elite`)
 var _elite_last := ""                  ## elita: źródło ostatnich obrażeń (dziennik, `elite`)
@@ -214,7 +219,7 @@ func _ready() -> void:
 	ai_changed.connect(_on_ai_changed)
 	_def = KINDS.get(kind, KINDS["trzosek"])
 	_beh = Behavior.create(String(_def.get("behavior", "")), self)
-	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
+	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp", "shriek", "hiss"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
 		var vo: Array = EnemyDefs.voice(kind, ev)
 		if not vo.is_empty():
 			Audio.warm_family(String(vo[0]), int(vo[1]))
@@ -265,6 +270,7 @@ func wake(cause := "other") -> void:
 	wake_cause = cause
 	if _wake_ms == 0:
 		_wake_ms = Time.get_ticks_msec()
+	_wake_in = 0.0
 	_log_elite("wake", {"noise": roundi(NoiseMgr.level)})
 	_beh.on_wake()
 	if not _has_lead:
@@ -272,10 +278,20 @@ func wake(cause := "other") -> void:
 		if p != null:
 			_lead_at(p.global_position)
 	_begin_alert(true)                   # obudzony hałasem lub światłem: chwila na zorientowanie się, zanim ruszy
-	# cała wataha budzi się razem
+	# cała okolica budzi się razem; Trzoski falą (`sibling_wake_delay`)
 	for e in _near(global_position, SIBLING_WAKE_RADIUS):
 		if is_instance_valid(e) and e != self and e.has_method("wake") and e.global_position.distance_to(global_position) < SIBLING_WAKE_RADIUS 				and _beh.sibling_wake_ok(e) and (e.get("_beh") == null or e._beh.sibling_wake_ok(self)):
-			e.wake("pack")
+			var wait: float = e._beh.sibling_wake_delay(e.global_position.distance_to(global_position)) if e.get("_beh") != null else 0.0
+			if wait > 0.0:
+				e.wake_in(wait)
+			else:
+				e.wake("pack")
+
+## Serwer: śpiący wstanie za `delay` s, obudzony przez sąsiada albo hałas; wcześniejsza pobudka wygrywa.
+func wake_in(delay: float, cause := "pack") -> void:
+	if alive and not active and (_wake_in <= 0.0 or delay < _wake_in):
+		_wake_in = delay
+		_wake_in_why = cause
 
 ## Skąd ta elita się wzięła (dziennik, ELITE_PLACEMENT_PLAN.md E0).
 func elite_source() -> String:
@@ -334,6 +350,7 @@ func reset_enemy() -> void:
 	_max_hp = _scaled_hp()
 	hp = _max_hp
 	_wake_ms = 0
+	_wake_in = 0.0
 	_elite_dmg = {}
 	_elite_last = ""
 	active = false
@@ -487,6 +504,8 @@ func _phys_tick(delta: float) -> void:
 	_flash = maxf(0.0, _flash - delta)
 	if not NoiseMgr.is_server():
 		global_position = _snaps.pos(_remote_pos, NAN, alive)   # droga z bufora stanów (net_snaps.gd); przyciąganie 0,35 na tik szło zrywami
+		while not _poses.is_empty() and not LagComp.view_t() < float(_poses[0][0]):
+			_pose_bits(_poses.pop_front())
 		_view_windup_remaining = maxf(0.0, _view_windup_remaining - delta)
 		return
 	if not alive:
@@ -506,7 +525,7 @@ func _phys_tick(delta: float) -> void:
 ## Śpiący wróg daleko od graczy: stoi, nic go nie rusza, więc wystarczy tik co ASLEEP_LOD_EVERY kroków fizyki (z zebraną deltą). Nowy hałas wymusza
 ## pełny tik od razu, bo `_check_wake` zna tylko ostatni hałas. Na z1_m2 większość ze 100 wrogów śpi, a tik każdego to osobne `move_and_slide`.
 func _asleep_far_ok() -> bool:
-	if active or _sp != 0 or _burn > 0.0 or _drop_t > 0.0 or NoiseMgr.noise_serial != _seen_serial or not _beh.asleep_lod():
+	if active or _sp != 0 or _burn > 0.0 or _drop_t > 0.0 or _wake_in > 0.0 or NoiseMgr.noise_serial != _seen_serial or not _beh.asleep_lod():
 		return false
 	if _ai_t < 1.0:
 		return false                                 # świeży stan (nowy wróg, właśnie zasnął) najpierw się ustala
@@ -603,9 +622,13 @@ func _tick_server(delta: float) -> void:
 
 	if not active:
 		_check_wake()
+		if _wake_in > 0.0:
+			_wake_in -= delta
+			if _wake_in <= 0.0:
+				wake(_wake_in_why)
 		_beh.tick_asleep(delta)
 		if _hanging:
-			_beh.tick_hanging()
+			_beh.tick_hanging(delta)
 			velocity = Vector2.ZERO          # wisi pod sufitem — bez grawitacji
 			_send_state(delta)
 			return
@@ -641,8 +664,9 @@ func _tick_server(delta: float) -> void:
 			_resolve_attack()
 	elif _panic > 0.0:
 		# ucieczka: płonący Trzosek (HKM-9), załamane morale watahy, strach przed Stalkerem
-		var src_x := _flee_src.x if _flee_src != Vector2.ZERO else (target.global_position.x if target != null else global_position.x - _facing)
-		velocity.x = -signf(src_x - global_position.x) * speed * 0.9
+		if not _beh.flee(delta, speed):
+			var src_x := _flee_src.x if _flee_src != Vector2.ZERO else (target.global_position.x if target != null else global_position.x - _facing)
+			velocity.x = -signf(src_x - global_position.x) * speed * 0.9
 	elif _alert > 0.0 or _beh.holds_still():
 		# „zauważył cię" / zapowiedź szarży na dźwięk: staje i patrzy na źródło, zanim ruszy (czas i odwrót w `_begin_alert` / `maybe_lunge`)
 		velocity.x = move_toward(velocity.x, 0.0, 800.0 * delta)
@@ -734,8 +758,9 @@ func _update_facing() -> void:
 	_phys_x = global_position.x
 	if (winding and _def.get("frontal", false)) or _beh.holds_facing():
 		return
-	if absf(dx) > 0.05:
-		_facing = signf(dx)
+	var way: float = _beh.heading(dx)
+	if way != 0.0:
+		_facing = way
 	var look: Vector2 = _beh.look_at_point()
 	if is_finite(look.x) and absf(look.x - global_position.x) > 4.0:
 		_facing = signf(look.x - global_position.x)
@@ -1206,18 +1231,24 @@ func _chase(target: Node2D, speed: float, delta: float) -> void:
 	var want := signf(d.x) * speed if absf(d.x) > near else 0.0
 	# rozsuwanie watahy: nie stają w jednym punkcie, tylko w szeregu (można strzelać po kolei)
 	if absf(d.x) > maxf(float(_def["reach"]), near + 1.0):
-		want += _separation(speed)
+		var room: Vector2 = _beh.spacing()
+		want = clampf(want + _separation(speed, room.x), -speed * room.y, speed * room.y)
 	velocity.x = want
-	if is_on_wall() and is_on_floor() and _def["leap"] and signf(get_wall_normal().x) == -signf(d.x):      # ściana między nim a celem, nie za plecami
-		velocity.y = -230.0
+	if not is_on_floor() or not _def["leap"]:
+		return
+	if is_on_wall() and signf(get_wall_normal().x) == -signf(d.x):      # ściana między nim a celem, nie za plecami
+		if _beh.take_off():
+			velocity.y = -230.0
+	elif _beh.step_ahead(want):
+		velocity.y = STEP_HOP_V
 
-func _separation(speed: float) -> float:
+func _separation(speed: float, gap := 9.0) -> float:
 	var push := 0.0
-	for e in _near(global_position, 12.0):
-		if not is_instance_valid(e) or e == self or e.get_script() != get_script() or not e.alive or not e.active:
+	for e in _near(global_position, gap + 3.0):
+		if not is_instance_valid(e) or e == self or e.get_script() != get_script() or not e.alive or not e.active or e._beh.yields_way():
 			continue
 		var dx: float = global_position.x - e.global_position.x
-		if absf(dx) < 9.0 and absf(global_position.y - e.global_position.y) < 12.0:
+		if absf(dx) < gap and absf(global_position.y - e.global_position.y) < 12.0:
 			push += (signf(dx) if dx != 0.0 else (1.0 if get_instance_id() > e.get_instance_id() else -1.0))
 			if absf(push) >= 1.0:
 				break                                  # wynik jest przycięty do ±1 — dalsi sąsiedzi nic nie zmienią
@@ -1237,6 +1268,8 @@ func _steer_to(goal: Vector2, speed: float, delta: float) -> void:
 	if nav == null or (absf(d.y) < 20.0 and absf(d.x) < 48.0 and not step_up):
 		_blocked = false
 		velocity.x = signf(d.x) * speed if absf(d.x) > 3.0 else 0.0
+		if _def["leap"] and is_on_floor() and _beh.step_ahead(velocity.x):
+			velocity.y = STEP_HOP_V
 		return
 	_repath -= delta
 	if is_on_floor() and (_repath <= 0.0 or _path_goal.distance_to(goal) > 40.0) and _path_slot():
@@ -1250,12 +1283,16 @@ func _steer_to(goal: Vector2, speed: float, delta: float) -> void:
 		return
 	if is_on_floor():
 		for i in range(_path_i, mini(_path_i + 3, _path.size())):
-			if absf(_path[i].pos.x - global_position.x) < 6.0 and absf(_path[i].pos.y - global_position.y) < 20.0:
+			if absf(_path[i].pos.y - global_position.y) < 20.0 and (absf(_path[i].pos.x - global_position.x) < 6.0 or _past_node(i)):
 				_path_i = i + 1
 				break
 		if _path_i >= _path.size():
 			velocity.x = signf(d.x) * speed if absf(d.x) > 3.0 else 0.0
 			return
+	# tuż przed miejscem wybicia: zachowanie może skoczyć z rozbiegu, zanim wróg dobiegnie do węzła
+	if is_on_floor() and _path_i + 1 < _path.size() and int(_path[_path_i].kind) == Nav.Edge.WALK and int(_path[_path_i + 1].kind) == Nav.Edge.JUMP \
+			and _beh.gathers(_path_i + 1, absf(_path[_path_i].pos.x - global_position.x)):
+		_path_i += 1
 	var step: Dictionary = _path[_path_i]
 	var prev: Dictionary = _path[_path_i - 1]
 	var sx: float = step.pos.x - global_position.x
@@ -1266,18 +1303,20 @@ func _steer_to(goal: Vector2, speed: float, delta: float) -> void:
 			# kraty i dreptał w miejscu (playtest 1.2, 2026-11-18). Do zejścia o LEDGE_CLEAR px idzie dalej w stronę krawędzi.
 			velocity.x = _fall_dir(prev, step, sx) * speed
 			return
-		velocity.x = signf(sx) * speed if absf(sx) > 3.0 else 0.0
+		velocity.x = _beh.air_speed(Vector2(sx, step.pos.y - global_position.y), speed)
 		return
 	var px: float = prev.pos.x - global_position.x
 	match int(step.kind):
 		Nav.Edge.JUMP:
 			if not _def["leap"] and walk_off_ok(nav, prev.pos, step.pos, speed):
 				velocity.x = signf(step.pos.x - prev.pos.x) * speed          # zejście z rozbiegu: idzie do krawędzi i spada łukiem na kładkę po drugiej stronie przerwy
-			elif not _at_node_x(px):
+			elif not _at_node_x(px) and not _beh.gathers(_path_i, absf(px)):
 				velocity.x = signf(px) * speed
 			elif _def["leap"] or _is_step(prev.pos, step.pos):
+				if not _beh.take_off():
+					return
 				velocity.y = jump_v(prev.pos, step.pos, speed, (_def["size"] as Vector2).x)      # stopień o jeden kafel przeskakują też ci, co nie skaczą
-				velocity.x = signf(sx) * speed
+				velocity.x = signf(sx) * speed if absf(sx) <= 3.0 else _beh.air_speed(Vector2(sx, step.pos.y - global_position.y), speed)
 			else:
 				_blocked = true
 				velocity.x = 0.0
@@ -1295,6 +1334,16 @@ func _steer_to(goal: Vector2, speed: float, delta: float) -> void:
 			velocity.x = _fall_dir(prev, step, sx) * speed
 		_:
 			velocity.x = signf(sx) * speed if absf(sx) > 3.0 else 0.0
+			if _def["leap"] and _beh.step_ahead(velocity.x):
+				velocity.y = STEP_HOP_V                                        # skrzynka na trasie (grafu nie ma o niej pojęcia)
+
+## Wylądował już za węzłem `i`, na podłodze do następnego (WALK): nie wraca do środka węzła.
+func _past_node(i: int) -> bool:
+	if i + 1 >= _path.size() or int(_path[i + 1].kind) != Nav.Edge.WALK:
+		return false
+	var on: float = _path[i + 1].pos.x - _path[i].pos.x
+	var done: float = (global_position.x - _path[i].pos.x) * signf(on)
+	return done > 0.0 and done <= absf(on)
 
 ## Kierunek zejścia z krawędzi (FALL): z samej krawędzi (poprzedni węzeł → węzeł niżej), a przy zejściu pionowym — do węzła albo przodem.
 func _fall_dir(prev: Dictionary, step: Dictionary, sx: float) -> float:
@@ -1412,7 +1461,11 @@ func _check_wake() -> void:
 			var heard := _sound_distance(NoiseMgr.last_noise_pos, reach) if reach > 0.0 else INF
 			if reach > 0.0 and heard < reach:
 				_lead_at(_heard_pos(NoiseMgr.last_noise_pos, heard, reach, NoiseMgr.last_noise_amount))     # idzie w okolice źródła hałasu (z błędem), nie wprost do gracza
-				wake("noise")
+				var wait_mate: float = _beh.noise_wake_delay(NoiseMgr.last_noise_pos)
+				if wait_mate > 0.0:
+					wake_in(wait_mate, "noise")
+				else:
+					wake("noise")
 				return
 			_maybe_heed(NoiseMgr.last_noise_pos, NoiseMgr.last_noise_amount, heard if reach > 0.0 else -1.0)
 	for p in get_tree().get_nodes_in_group("players"):
@@ -1560,6 +1613,20 @@ func _barricade_toward(goal: Vector2) -> Node2D:
 		if b == _claw_wall and absf(goal.x - rc.get_center().x) < rc.size.x * 0.5 + 24.0:
 			return b
 	return null
+
+## Barykada na poziomie wroga, najbliższa i najwyżej `reach` px od niego (widok u klienta: na czym leżą łapy Trzoska).
+func claw_wall_near(reach: float) -> Node2D:
+	var best: Node2D = null
+	for n in get_tree().get_nodes_in_group("breakables"):
+		var b := n as Node2D
+		if b == null or b.is_queued_for_deletion() or float(b.get("hp")) <= 0.0 or not (b.call("mat_def")["breaks"] as Array).has("claw"):
+			continue
+		var rc: Rect2 = b.call("hit_rect")
+		var dx := absf(rc.get_center().x - global_position.x)
+		if absf(rc.end.y - global_position.y) <= 6.0 and dx <= reach:
+			reach = dx
+			best = b
+	return best
 
 ## --- API walki (combat.gd) -------------------------------------------------
 
@@ -1874,6 +1941,11 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 		_view_hit_at = new_hit_at
 	if beh_bits >= 0:
 		_beh.apply_net_bits(beh_bits)     # stan zachowania (skorupa Łupacza) — także u dołączającego w trakcie walki
+	if t < 0.0 or not is_alive or is_nan(LagComp.view_t()) or _poses.size() >= NetSnaps.BUF:
+		_poses.clear()
+		_pose_bits([t, grounded, beh_bits])
+	else:
+		_poses.append([t, grounded, beh_bits])
 	if new_hp < hp - 0.01:
 		_flash = 0.1
 		if String(_def.get("hit_mat", "")) != "dust":                   # Ćma nie krwawi (pyłek daje _death_fx)
@@ -1883,7 +1955,6 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 	winding = is_winding
 	_view_windup_remaining = maxf(wind_remaining, 0.0)
 	_view_windup_duration = maxf(wind_duration, _view_windup_remaining)
-	_view_grounded = grounded
 	_sp = new_sp                          # stan specjalny Wołka (szarża, rzut, oszołomienie) — bez niego klient nie widział póz w modelu 3D
 	if new_sp != 3 or not is_alive:
 		throw_crate_name = ""
@@ -1898,6 +1969,11 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 		_net_face = new_face
 	if new_ai >= 0:
 		_set_ai_state(new_ai)             # stan AI liczy serwer; klient go tylko odtwarza (-1 = starszy nadawca bez pola)
+
+func _pose_bits(p: Array) -> void:
+	_view_grounded = p[1]
+	if int(p[2]) >= 0:
+		_beh.apply_pose_bits(int(p[2]))
 
 ## Kontrakt widoku (view3d.gd: `_sync_enemies`): to, co model 3D musi wiedzieć o wrogu, podane jawnie — zamiast zgadywania z prywatnych pól
 ## (`_sp`), z koloru sprite'a (błysk trafienia) i ze ścieżki skryptu (rodzaj). Tę samą metodę mają Stalker, Żyła, Pijawka i gniazdo.

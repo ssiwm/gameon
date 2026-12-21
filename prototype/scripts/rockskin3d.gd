@@ -1,5 +1,5 @@
 extends RefCounted
-## Skała ścian tła podziemi z modeli (wyjątek R0 w `GDD.md` §23.3) — we wszystkich tunelach kampanii, od 1.7.916 na stałe. Dev `--norockskin`:
+## Skała ścian tła podziemi z modeli (wyjątek R0 w `GDD.md` §23.3) — we wszystkich tunelach kampanii, od 1.7.929 na stałe. Dev `--norockskin`:
 ## płaskie ściany jak dawniej, do porównań i pomiaru kosztu.
 ## W pasach `FRONT` z kluczem `"skin": true` płaskie płyty ściany tła (`Level3D.build_level`) zastępują moduły wymodelowanej skały
 ## z `tools/rockskin/`: 4 kolumny × 3 rzędy, razem 32 × 12 m, powtarzalne w poziomie — kadr ma ok. 29 m, więc powtórki nie widać; w wyższym

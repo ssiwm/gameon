@@ -765,9 +765,31 @@ func _barriers() -> void:
 		is_instance_valid(pl) and float(pl.hp) <= hp0 - 8.0 and tz.global_position.x > base.x + 8.0 and tz.global_position.x < base.x + 30.0)
 	check("Trzosek: gryzie deski z wypadu do nich, potem z tego samego miejsca (odstępy %s px, cel %.1f)" % [str(bites), float(tz._beh.WALL_GAP)],
 		bites.size() >= 2 and bites.all(func(g: float) -> bool: return absf(g - float(tz._beh.WALL_GAP)) <= 1.0) and not tz._beh.hopping)
+	check("Trzosek: pierwszy drapie wysoko, cios to pazury, nie zęby (`%s`)" % tz.visual_attack_action, tz._beh.boards == 1 and tz.visual_attack_action == "rake" and EnemyDefs.voice("trzosek", tz._beh.contact_voice()).is_empty())
+	# raport Trzosek-AAA L10: drugi przy tych samych deskach kopie pod nimi, a tempo jest to samo co dotąd — każdy bije w swoim rytmie
+	var tz2 := _enemy("trzosek", base + Vector2(60.0, 0.0))
+	await _frames(0.2)
+	tz2.wake()
+	tz2._lead_at(player.global_position)
+	await _frames(1.6)
+	var seq0: Array = [tz.visual_attack_seq, tz2.visual_attack_seq]
+	var hp1 := float(pl.hp)
+	await _frames(3.0)
+	var blows: int = tz.visual_attack_seq - seq0[0] + tz2.visual_attack_seq - seq0[1]
+	check("Trzosek: dwa przy deskach — role %d i %d, %d ciosy po %.0f (HP %.0f → %.0f)" % [tz._beh.boards, tz2._beh.boards, blows, float(EnemyDefs.DEFS["trzosek"]["claw_barricade"]), hp1, float(pl.hp)],
+		tz._beh.boards == 1 and tz2._beh.boards == 2 and tz.visual_attack_seq > seq0[0] and tz2.visual_attack_seq > seq0[1] and absf(hp1 - float(pl.hp) - blows * float(EnemyDefs.DEFS["trzosek"]["claw_barricade"])) < 0.5)
+	var info: Dictionary = tz2.view_info()
+	var bits: int = tz2._beh.net_bits()
+	tz._beh.apply_pose_bits(bits)
+	check("Trzosek: rola przy deskach w paczce sieci (%d) i w kontrakcie widoku, lico %.1f px przed nim, poza pasem ofiary" % [tz._beh.boards, float(info.get("wall", 0.0))],
+		tz._beh.boards == 2 and int(info.get("boards", 0)) == 2 and absf(float(info.get("wall", 0.0)) - 12.5) <= 1.5 and not bool(info["at_prey"]) and tz2.claw_wall_near(40.0) == pl)
 	tz.queue_free()
+	await _frames(0.2)
+	check("Trzosek: gdy drapiący odejdzie, kopiący zajmuje jego miejsce", tz2._beh.boards == 1)
+	tz2.queue_free()
 	pl.queue_free()
 	await _frames(0.1)
+	check("Trzosek: bez desek nie ma roli", not is_instance_valid(tz2) or tz2._beh.boards == 0)
 
 	# szarże: Wołek łamie deski, Rzeźnik odbija się od kratki
 	pl = _barrier("DPlanks4", base)
