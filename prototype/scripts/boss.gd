@@ -200,6 +200,8 @@ var _flinch := 0.0
 var _net_t := 0.0
 var _armor_snd_t := -1.0
 var _dormant_snd_t := -1.0
+var _hurt_snd_t := -1.0
+var _travel_loop_on := false
 var _atk_seq := 0                     ## licznik wykonanych ciosów dla widoku 3D (B3/B8)
 var _atk_action := ""                 ## „lash” / „spit” / „sweep”
 var _hit_seq := 0                     ## licznik trafień dla widoku 3D (B8)
@@ -395,6 +397,8 @@ func reset_enemy() -> void:
 	_hit_at = Vector2.ZERO
 	_armor_snd_t = -1.0
 	_dormant_snd_t = -1.0
+	_hurt_snd_t = -1.0
+	_sync_travel_loop()
 	_hump_by = ""
 	_set_hump(false)
 	_pain.clear()
@@ -451,6 +455,7 @@ func _set_move(m: int, t: float) -> void:
 	move = m
 	_move_t = t
 	_set_hurt(_hittable())
+	_sync_travel_loop()
 	_send_state(true)
 
 func _nearest_anchor(p: Vector2) -> int:
@@ -898,7 +903,7 @@ func _clear_spits() -> void:
 func _spit_fx(spit_id: int, start: Vector2, vel: Vector2, floor_y: float = INF) -> void:
 	_atk_seq += 1
 	_atk_action = "spit"
-	Audio.play_variant_at("impact_flesh", 3, start, Audio.BUS_WORLD, -4.0, 1.4)
+	Audio.play_variant_at("zyla_spit_fire", 3, start, Audio.BUS_WORLD, -1.0, randf_range(0.95, 1.06))
 	var glob := SpitGlob.new()
 	glob.spit_id = spit_id
 	glob.vel = vel
@@ -916,7 +921,7 @@ func _splash_fx(pos: Vector2, spit_id: int = -1) -> void:
 		for g in get_tree().get_nodes_in_group("spit_globs"):
 			if is_instance_valid(g) and int(g.get("spit_id")) == spit_id:
 				g.queue_free()
-	Audio.play_variant_at("impact_flesh", 3, pos, Audio.BUS_WORLD, -8.0, 1.2)
+	Audio.play_variant_at("zyla_spit_splash", 3, pos, Audio.BUS_WORLD, -2.0, randf_range(0.95, 1.06))
 	_burst(pos, Color(0.6, 0.95, 0.3), 14)
 
 class SpitGlob extends Node2D:
@@ -1043,9 +1048,11 @@ func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mu
 	var hump := move == Move.TRAVEL and hump_lit
 	if not _hittable() and not hump:
 		return                                    # pod podłogą (przejście bez światła, zapowiedź wynurzenia) — nic jej nie sięga
+	var soft_hit := false
 	if hump:
 		dmg *= HUMP_MULT                          # oświetlony garb: 20%, bez reguł paszczy i „z góry” (§18a)
 		_flash = 0.08
+		soft_hit = true
 		SessionLog.event("vein", {"what": "hump_hit", "dmg": snappedf(dmg, 0.1), "lit": _hump_by})
 	elif from_above or not maw_open:
 		dmg *= closed_mult
@@ -1053,6 +1060,8 @@ func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mu
 			_armor_fx.rpc(from_pos)
 	else:
 		_flash = 0.08
+		soft_hit = true
+	var prev_phase := phase
 	hp -= dmg
 	if dmg > 0.0:
 		_hit_seq += 1
@@ -1069,6 +1078,9 @@ func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mu
 	if hp <= 0.0:
 		_die()
 	else:
+		if soft_hit and dmg > 0.0 and phase == prev_phase and (_hurt_snd_t < 0.0 or _sim_t - _hurt_snd_t >= 0.65):
+			_hurt_snd_t = _sim_t
+			_hurt_fx.rpc()
 		_send_state(false)
 
 ## Faza 3: krzyk przyzywa Stalkera — Uwaga 100%, światła graczy migoczą.
@@ -1089,6 +1101,10 @@ func _armor_fx(pos: Vector2) -> void:
 		Audio.play_variant_at("ricochet", 2, pos, Audio.BUS_WORLD, -12.0, 1.2)
 	_burst(pos, Color(1.0, 0.85, 0.4), 6)
 
+@rpc("authority", "call_local", "unreliable")
+func _hurt_fx() -> void:
+	Audio.play_variant_at("zyla_hurt", 3, global_position, Audio.BUS_STALKER, -2.0, randf_range(0.95, 1.06))
+
 func _burst(pos: Vector2, col: Color, n: int) -> void:
 	Vfx.burst_fx(pos, {"color": col, "amount": n, "life": 0.35, "explosiveness": 1.0, "dir": Vector2.RIGHT, "spread": 180.0,
 		"vmin": 30.0, "vmax": 90.0, "gravity": Vector2(0, 300)})
@@ -1102,6 +1118,7 @@ func _die() -> void:
 	emerge_mark = Vector2.INF
 	_wave_r = -1.0
 	_hurt_on = false
+	_sync_travel_loop()
 	if hump_lit:
 		_set_hump(false)
 	else:
@@ -1168,6 +1185,7 @@ func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl:
 		if _light != null:
 			_light.energy = 0.0
 			_light.enabled = false
+		_sync_travel_loop()
 		return
 	if not visible:
 		visible = true
@@ -1176,6 +1194,7 @@ func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl:
 	_set_hurt(_hittable())
 	if hl and not hump_lit:
 		_set_hump(true)
+	_sync_travel_loop()
 
 @rpc("authority", "call_local", "reliable")
 func _event(kind: String) -> void:
@@ -1189,59 +1208,53 @@ func _event(kind: String) -> void:
 		"dormant_ricochet":
 			Audio.play_variant_at("ricochet", 2, global_position, Audio.BUS_WORLD, -16.0)
 		"lash_windup":
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -2.0, 1.0)
+			Audio.play_variant_at("zyla_lash_windup", 2, global_position, Audio.BUS_STALKER, -1.0, randf_range(0.96, 1.04))
 		"lash_go":
 			_atk_seq += 1
 			_atk_action = "lash"
-			Audio.play_variant_at("impact_flesh", 3, global_position, Audio.BUS_WORLD, -4.0, 0.5)
+			Audio.play_variant_at("zyla_lash_hit", 3, global_position, Audio.BUS_WORLD, 0.0, randf_range(0.95, 1.05))
 			_shake_near(2.5)
 		"spit_windup":
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -4.0, 1.25)
+			Audio.play_variant_at("zyla_spit_windup", 2, global_position, Audio.BUS_STALKER, -1.0, randf_range(0.96, 1.04))
 		"sweep_windup":
-			# dudnienie pod wodą — „zaraz pójdzie fala, skacz"
-			Audio.play_variant_at("amb_thud", 2, global_position, Audio.BUS_STALKER, 5.0, 0.6)
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -6.0, 0.8)
+			# wzburzenie wody i dudnienie pod posadzką — „zaraz pójdzie fala, skacz"
+			Audio.play_variant_at("zyla_sweep_windup", 2, global_position, Audio.BUS_STALKER, 0.0, randf_range(0.96, 1.04))
 		"sweep_go":
 			_atk_seq += 1
 			_atk_action = "sweep"
 			_wave_t = 0.0
-			Audio.play_variant_at("step_water", 3, global_position, Audio.BUS_WORLD, 2.0, 0.6)
+			Audio.play_variant_at("zyla_sweep_go", 2, global_position, Audio.BUS_WORLD, 1.0, randf_range(0.96, 1.04))
 			_shake_near(2.0)
 		"wait_roar":
-			# czeka w hali: ryk z dna, korzenie drgają — „wejdź”
+			# czeka w hali: tętniący pomruk z dna, korzenie drgają — „wejdź”
 			_flinch = 0.8
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -3.0, 0.8)
-			Audio.play_variant_at("amb_thud", 2, global_position, Audio.BUS_STALKER, 0.0, 0.5)
+			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -2.0, 0.85)
 		"sink":
-			# zanurzanie: mlaśnięcie i rozbryzg
-			Audio.play_variant_at("step_water", 3, global_position, Audio.BUS_WORLD, 0.0, 0.5)
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -8.0, 0.7)
+			# zanurzanie: ciężkie wciągnięcie cielska pod zalaną posadzkę
+			Audio.play_variant_at("zyla_sink", 2, global_position, Audio.BUS_WORLD, 0.0, randf_range(0.96, 1.04))
 			Vfx.splash(get_parent(), global_position + Vector2(0, -2), 1.4)
 		"travel":
-			Audio.play_variant_at("amb_thud", 2, global_position, Audio.BUS_STALKER, -4.0, 0.7)
+			_sync_travel_loop()
 		"emerge_warn":
-			# „zaraz tu wyjdzie”: dudnienie narastające do wynurzenia
-			Audio.play_variant_at("amb_thud", 2, global_position, Audio.BUS_STALKER, 4.0, 0.55)
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -6.0, 0.75)
+			# „zaraz tu wyjdzie”: narastające pękanie podłogi i ryk spod wody
+			Audio.play_variant_at("zyla_emerge_warn", 2, global_position, Audio.BUS_STALKER, 0.0, randf_range(0.96, 1.04))
 			_shake_near(1.5)
 		"emerge":
-			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, -2.0, 1.0)
-			Audio.play_variant_at("step_water", 3, global_position, Audio.BUS_WORLD, 4.0, 0.6)
+			Audio.play_variant_at("zyla_emerge", 2, global_position, Audio.BUS_STALKER, 0.0, randf_range(0.96, 1.04))
 			_burst(global_position + Vector2(0, -4), Color(0.7, 0.85, 0.95), 28)
 			_shake_near(3.0)
 		"blinded":
 			taught_stun = true
-			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, -6.0, 1.2)
+			Audio.play_variant_at("zyla_stun", 2, global_position, Audio.BUS_STALKER, 0.0, randf_range(0.97, 1.03))
 		"enrage":
-			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, -2.0, 1.0)
+			Audio.play_variant_at("zyla_phase2", 2, global_position, Audio.BUS_STALKER, 0.0, randf_range(0.97, 1.03))
 			_shake_near(3.0)
 		"phase3":
-			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, 2.0, 0.8)     # muzyka: faza 3 (E4)
+			Audio.play_variant_at("zyla_phase3", 2, global_position, Audio.BUS_STALKER, 1.5, 1.0)     # muzyka: faza 3 (E4)
 			Lights.flicker_until_ms = Time.get_ticks_msec() + 3500
 			_shake_near(6.0)
 		"death":
-			Audio.play_variant_at("explosion", 2, global_position, Audio.BUS_WORLD, 0.0, 0.6)
-			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, -2.0, 0.7)
+			Audio.play_variant_at("zyla_death", 2, global_position, Audio.BUS_STALKER, 1.0, 1.0)
 			_shake_near(7.0)
 			Feel.hitstop(0.12)
 			_death_fx()
@@ -1249,10 +1262,30 @@ func _event(kind: String) -> void:
 			visible = false
 			_wave_t = -1.0
 			_hurt_on = false
+			_sync_travel_loop()
 			Hurtbox.set_enabled(self, false)
 			if _light != null:
 				_light.energy = 0.0
 				_light.enabled = false
+
+func _travel_loop_id() -> String:
+	return "zyla_travel_%d" % get_instance_id()
+
+## Każdy peer: pętla podziemnego drążenia garbu (`zyla_travel_loop`) gra tylko w `Move.TRAVEL` żywej Żyły.
+func _sync_travel_loop() -> void:
+	var on := state == State.AWAKE and move == Move.TRAVEL and visible
+	if on == _travel_loop_on:
+		return
+	_travel_loop_on = on
+	if on:
+		Audio.start_loop_at("zyla_travel_loop", self, Audio.BUS_WORLD, -5.0, true, _travel_loop_id())
+	else:
+		Audio.stop_loop(_travel_loop_id())
+
+func _exit_tree() -> void:
+	if _travel_loop_on:
+		_travel_loop_on = false
+		Audio.stop_loop(_travel_loop_id())
 
 func _death_fx() -> void:
 	Vfx.burst_fx(global_position + Vector2(0, -20), {"color": Color(0.55, 0.12, 0.16), "amount": 90, "life": 1.4, "dir": Vector2(0, -1), "spread": 80.0,
@@ -1261,6 +1294,7 @@ func _death_fx() -> void:
 # ---------------------------------------------------------------- rysowanie
 
 func _process(delta: float) -> void:
+	_sync_travel_loop()
 	if state == State.DEAD or not visible:
 		if _light != null:
 			_light.energy = 0.0
