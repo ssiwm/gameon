@@ -2826,11 +2826,15 @@ func setup(k: String, veiled := false) -> bool:
 	var bb := _mesh.get_aabb()
 	var fit_name := String(_spec.get("fit_mesh", ""))
 	if fit_name != "":
-		# model gracza (Mimik) ma osobne siatki ekwipunku (plecak, kamizelka…) i `mis[0]` to nie ciało: skala dopasowana do plecaka powiększała postać ok. 3×
+		# model gracza (Mimik) ma osobne siatki ekwipunku (plecak, kamizelka…) i `mis[0]` to nie ciało: skala dopasowana do plecaka powiększała postać ok. 3×.
+		# W modelach Meshy-7.5 „body” to odsłonięta skóra głowy/szyi, a „outfit” tułów, kończyny i buty — łączymy obie siatki ciała (bez ekwipunku).
+		var fit_names := [fit_name, "outfit"] if fit_name == "body" else [fit_name]
+		var got := false
 		for m in mis:
-			if String(m.name) == fit_name:
-				bb = (m as MeshInstance3D).get_aabb()
-				break
+			if String(m.name) in fit_names:
+				var mb := (m as MeshInstance3D).get_aabb()
+				bb = bb.merge(mb) if got else mb
+				got = true
 	var fit: Array = _spec["fit"]
 	var ext := bb.size.y
 	if String(fit[0]) == "length":
