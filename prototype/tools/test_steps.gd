@@ -146,18 +146,12 @@ func _process(_dt: float) -> bool:
 		var lv := Node3D.new()
 		get_root().add_child(lv)
 		Level3D.build_level(lv, rows)
-		var deck_x: Array = []
-		for mmi in lv.find_children("*", "MultiMeshInstance3D", true, false):
-			var mm := (mmi as MultiMeshInstance3D).multimesh
-			if mm == null or mm.mesh == null:
-				continue
-			var wp := Level3D.model_mesh("walkway_plank")
-			if not wp.is_empty() and mm.mesh == wp[0]:
-				for i in mm.instance_count:
-					deck_x.append(mm.get_instance_transform(i).origin)
-		for v in deck_x:
-			var cell := Vector2i(int(floor((v as Vector3).x / T)), int(round(-((v as Vector3).y - 0.01) / T)))
-			_check(not cells.has(cell), "%s: model desek na pomoście wpisu %s" % [map, str(cell)])
+		for n in lv.get_children():                              # pokład z desek (`_build_plank_deck`): PlankDeck_<kolumna>_<wiersz>
+			var nm := String(n.name)
+			if nm.begins_with("PlankDeck_"):
+				var at := nm.split("_")
+				var cell := Vector2i(int(at[1]), int(at[2]))
+				_check(not cells.has(cell), "%s: deski na pomoście wpisu %s" % [map, str(cell)])
 		lv.queue_free()
 		Level3D.set_steps({}, {}, {})
 	_check(total > 0, "żadna mapa nie ma STEPS")

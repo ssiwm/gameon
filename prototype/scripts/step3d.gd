@@ -309,11 +309,7 @@ static func _mat(key: String) -> Material:
 			gm.albedo_color = Color(0.82, 0.84, 0.86)
 			m = gm
 		"hazard":
-			var hm := Level3D.make_mat(Color(0.72, 0.55, 0.10), 0.6)
-			hm.emission_enabled = true
-			hm.emission = hm.albedo_color
-			hm.emission_energy_multiplier = 0.045
-			m = hm
+			m = Level3D.make_mat(Color(0.72, 0.55, 0.10), 0.6)   # farba bez własnego światła: do 1.7.943 paski wisiały w ciemności jak kreski
 		"hazard_dark":
 			m = Level3D.make_mat(Color(0.05, 0.05, 0.05), 0.7)
 		"mast_red":
