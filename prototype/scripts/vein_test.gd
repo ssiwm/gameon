@@ -15,6 +15,16 @@ const Mission := preload("res://scripts/mission.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Hurtbox := preload("res://scripts/hurtbox.gd")
+const Lights := preload("res://scripts/lights.gd")
+
+class _ErrLog extends Logger:
+	var n := 0
+	var msgs: Array[String] = []
+	func _log_error(_fn: String, file: String, line: int, code: String, rationale: String, _editor: bool, error_type: int, _bt: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_SCRIPT or error_type == ERROR_TYPE_ERROR:
+			n += 1
+			if msgs.size() < 8:
+				msgs.append("%s:%d %s %s" % [file.get_file(), line, code, rationale])
 
 var main: Node2D
 var level: Node2D
@@ -23,6 +33,7 @@ var boss: Node2D
 var stalker: Node2D
 var failed := 0
 var total := 0
+var _err_log: _ErrLog
 
 func check(label: String, ok: bool) -> void:
 	total += 1
@@ -34,6 +45,10 @@ func info(label: String) -> void:
 	print("[VEIN-TEST] INFO  %s" % label)
 
 func _finish() -> void:
+	if _err_log != null:
+		check("0 błędów skryptu podczas testu (%d: %s)" % [_err_log.n, str(_err_log.msgs)], _err_log.n == 0)
+		OS.remove_logger(_err_log)
+		_err_log = null
 	print("[VEIN-TEST] ==== %s (%d/%d) ====" % ["PASS" if failed == 0 else "FAIL", total - failed, total])
 	Audio.quit_game(1 if failed > 0 else 0)
 
@@ -54,6 +69,8 @@ func _bot() -> Node2D:
 func run(m: Node2D) -> void:
 	main = m
 	level = m.level
+	_err_log = _ErrLog.new()
+	OS.add_logger(_err_log)
 	await get_tree().create_timer(1.0).timeout
 	player = m.get_node("Players").get_node_or_null("1")
 	boss = get_tree().get_first_node_in_group("boss")
@@ -73,6 +90,7 @@ func run(m: Node2D) -> void:
 	await _hump()
 	await _anchor_choice()
 	await _pain()
+	await _etap1_fixes()
 	await _checkpoint_restart()
 	await _phase3_release()
 	await _death()
@@ -314,6 +332,8 @@ func _turn() -> void:
 	_calm()
 	boss._up_t = 0.0
 	boss._burst_n = 0
+	player.hp = player.max_hp()
+	player._invuln = 0.0
 	_place(player, level.vein_entry(0) + Vector2(4, 0))
 	await _ticks(2)
 
@@ -387,11 +407,11 @@ func _hump() -> void:
 	check("po wynurzeniu strefa trafień pełna i włączona", not hs.disabled and int(boss.move) == int(boss.Move.UP))
 
 func _anchor_choice() -> void:
-	var now := Time.get_ticks_msec()
+	var now: float = float(boss._sim_t)
 	var save: int = boss.anchor
 	boss._dmg_by.clear()
 	boss._camp.clear()
-	boss._camp[player.name] = [boss._anchors[0], now - int(boss.CAMP_T * 1000.0) - 1000]
+	boss._camp[player.name] = [boss._anchors[0], now - float(boss.CAMP_T) - 1.0]
 	boss.anchor = 2
 	var hits := 0
 	for _i in 20:
@@ -420,9 +440,163 @@ func _pain() -> void:
 	_calm()
 	boss._burst_n = 0
 	boss._up_t = 0.0
-	boss._pain = [[Time.get_ticks_msec(), boss.max_hp * 0.13]]
+	boss._pain = [[float(boss._sim_t), boss.max_hp * 0.13]]
 	await _ticks(2)
 	check("„ból” (13%% maks. HP w %.0f s) → zanurza się od razu, przed końcem serii" % boss.PAIN_WINDOW, int(boss.move) == int(boss.Move.SINK))
+
+# ---------------------------------------------------------------- Etap 1 AAA: regresje B1–B9
+
+func _etap1_fixes() -> void:
+	_calm()
+	boss.move = boss.Move.UP
+	boss.sink = 0.0
+	boss._sink_vis = 0.0
+	boss._up_t = 0.0
+	boss._burst_n = 0
+	boss.global_position = boss._anchors[1]
+	boss.face = -1.0
+	boss._face_goal = -1.0
+	boss._face_vis = -1.0
+	await _ticks(2)
+
+	# B1: _maw_point() bez rozjazdu headless vs okno + latarka z 45 px trafia paszczę 3D + wylot plucia z face
+	var mp: Vector2 = boss._maw_point()
+	check("B1: _maw_point() w headless = MAW_POS_3D (-30, jest %.0f)" % mp.y, is_equal_approx(mp.y, boss.MAW_POS_3D.y))
+	_place(player, boss.global_position + Vector2(-45.0, 0.0))
+	player.flashlight = true
+	var aim_3d: Vector2 = boss.global_position + Vector2(-10.0, -36.0)
+	player.aim_dir = (aim_3d - (player.global_position + Vector2(0.0, -9.0))).normalized()
+	await _ticks(2)
+	var lit_by: Node = Lights.flashlight_on(boss.global_position + boss._maw_point(), get_tree(), level.get_world_2d().direct_space_state)
+	check("B1: latarka z 45 px w paszczę 3D trafia _maw_point() w headless", lit_by == player)
+	player.flashlight = false
+	_place(player, level.vein_entry(0) + Vector2(4, 0))
+
+	# B2: _floor_below() na kładce r22 zwraca y=352, a opadająca plwocina zatrzymuje się na kładce (i nie na niej, gdy cel na podłodze)
+	var plat_pt := Vector2(168.5 * 16.0, 22.0 * 16.0)
+	var fb: Vector2 = boss._floor_below(plat_pt)
+	check("B2: _floor_below na pomoście r22 (y=352) zwraca 352 (jest %.0f)" % fb.y, is_equal_approx(fb.y, 352.0))
+	var hit_plat: Vector2 = boss.SpitGlob.hit_platform(level, Vector2(plat_pt.x, 348.0), Vector2(plat_pt.x, 356.0), 120.0, 352.0)
+	var skip_plat: Vector2 = boss.SpitGlob.hit_platform(level, Vector2(plat_pt.x, 348.0), Vector2(plat_pt.x, 356.0), 120.0, 416.0)
+	check("B2: plwocina na kładkę trafia r22 (%.0f), a na podłogę przelatuje przez r22" % hit_plat.y,
+		hit_plat.is_finite() and is_equal_approx(hit_plat.y, 352.0) and not skip_plat.is_finite())
+
+	# B3 + B5 + B8: atk_side po docelowej stronie w trakcie obrotu + lash_go zwiększa attack_seq
+	boss.face = -1.0
+	boss._face_goal = -1.0
+	boss._face_vis = -1.0
+	var seq0: int = int(boss.view_info()["attack_seq"])
+	boss._begin(boss.Atk.LASH, boss.LASH_WINDUP, boss.global_position + Vector2(52.0, 0.0))
+	check("B5: atk_side = +1 już w 1. klatce obrotu (face=%.2f, atk_side=%.1f)" % [boss.face, boss.atk_side],
+		boss.face < 0.0 and is_equal_approx(float(boss.atk_side), 1.0) and is_equal_approx(float(boss.view_info()["atk_side"]), 1.0))
+	boss._atk_t = 0.01
+	await _ticks(3)
+	var vi: Dictionary = boss.view_info()
+	check("B3/B8: cios LASH podbija attack_seq (%d→%d) z akcją 'lash'" % [seq0, int(vi["attack_seq"])],
+		int(vi["attack_seq"]) > seq0 and String(vi["attack_action"]) == "lash")
+
+	# B6: _light wyłączone w TRAVEL/EMERGE, przygaszone przy zamkniętej paszczy, jasne przy otwartej
+	boss._maw_t = 0.0
+	boss.maw_open = false
+	boss.stunned = false
+	boss._set_atk(boss.Atk.NONE)
+	boss.move = boss.Move.UP
+	boss._sink_vis = 0.0
+	await _ticks(2)
+	var e_closed: float = boss._light.energy
+	boss.maw_open = true
+	await _ticks(2)
+	var e_open: float = boss._light.energy
+	boss.move = boss.Move.TRAVEL
+	boss._sink_vis = 1.0
+	await _ticks(2)
+	var l_travel: bool = boss._light.enabled
+	boss.move = boss.Move.EMERGE
+	boss._sink_vis = 0.75
+	await _ticks(2)
+	var l_emerge: bool = boss._light.enabled
+	check("B6: _light zgaszone w TRAVEL/EMERGE (en=%s/%s), zamknięta=%.2f < otwarta=%.2f" % [str(l_travel), str(l_emerge), e_closed, e_open],
+		not l_travel and not l_emerge and e_closed <= 0.20 and e_open >= 0.45)
+
+	# B7: fala używa _wave_t (z delta) zgodnie z _wave_r
+	boss.move = boss.Move.UP
+	boss._sink_vis = 0.0
+	boss._begin(boss.Atk.SWEEP, 0.05, boss.global_position + Vector2(-80.0, 0.0))
+	await _ticks(12)
+	var wr_vis: float = 24.0 + float(boss._wave_t) * boss.SWEEP_SPEED if float(boss._wave_t) >= 0.0 else -1.0
+	check("B7: fala _wave_t zgodna z _wave_r (vis=%.1f, sim=%.1f)" % [wr_vis, float(boss._wave_r)],
+		wr_vis > 24.0 and absf(wr_vis - float(boss._wave_r)) < 12.0)
+	boss._wave_r = -1.0
+	boss._wave_t = -1.0
+
+	# B9: SpitGlob bez 2D GameLight, znika po _splash_fx(id) i po uderzeniu gracza
+	boss._clear_spits()
+	boss.face = 1.0
+	boss._face_vis = 1.0
+	boss.spit_mark = boss.global_position + Vector2(120.0, 0.0)
+	boss._launch_spit(boss.global_position + Vector2(120.0, -8.0))
+	await _ticks(1)
+	var globs := get_tree().get_nodes_in_group("spit_globs")
+	var g0: Node2D = globs[0] if not globs.is_empty() else null
+	var has_2d_light := false
+	if g0 != null:
+		for ch in g0.get_children():
+			if ch is Lights.GameLight:
+				has_2d_light = true
+	var start_ok := g0 != null and g0.position.x > boss.global_position.x + 5.0
+	check("B1/B9: SpitGlob startuje z przesunięciem face (%s) i bez zdublowanego 2D GameLight" % str(start_ok),
+		g0 != null and start_ok and not has_2d_light)
+	if g0 != null:
+		boss._splash_fx(g0.position, int(g0.get("spit_id")))
+		await _ticks(2)
+	check("B9: reliable _splash_fx usuwa SpitGlob o tym samym id (zostało %d)" % get_tree().get_nodes_in_group("spit_globs").size(),
+		get_tree().get_nodes_in_group("spit_globs").is_empty())
+	# B9: SpitGlob znika też lokalnie przy kontakcie z graczem (jak acid_spit.gd)
+	boss._spit_fx(9999, player.global_position + Vector2(0.0, -9.0), Vector2.ZERO, 9999.0)
+	await _ticks(2)
+	check("B9: SpitGlob znika lokalnie przy trafieniu gracza (zostało %d)" % get_tree().get_nodes_in_group("spit_globs").size(),
+		get_tree().get_nodes_in_group("spit_globs").is_empty())
+	boss._spits.clear()
+	boss.spit_mark = Vector2.INF
+
+	# B4a + B4b + B8: symulacja _sync klienta (wyścig SINK->TRAVEL z hl=true, _flash na garbie, join-in-progress State.DEAD)
+	boss.set_physics_process(false)
+	boss._hurt_on = true
+	boss.hump_lit = false
+	boss.move = boss.Move.SINK
+	boss.hp = 500.0
+	boss._flash = 0.0
+	await _ticks(1)
+	boss._sync(boss.State.AWAKE, 480.0, boss.max_hp, 0, false, false, 1, 0, Vector2.INF, boss.position,
+		boss.Move.TRAVEL, 1.0, Vector2.INF, 0.0, true, -1.0, false, 0.0, 7, Vector2(4, -4))
+	var synced_hseq: int = int(boss.view_info()["hit_seq"])
+	await _ticks(2)
+	var hs: CollisionShape2D = boss.get_meta("hurt_shape")
+	var cs: CollisionShape2D = boss.get_node("CollisionShape2D")
+	check("B4a/B8: _sync SINK→TRAVEL z hl=true zachowuje strefę garbu i _flash (hurt_dis=%s col_dis=%s flash=%.2f hseq=%d)" % [
+		str(hs.disabled), str(cs.disabled), boss._flash, synced_hseq],
+		bool(boss.hump_lit) and not hs.disabled and cs.disabled and boss._flash > 0.0 and synced_hseq == 7)
+	boss._sync(boss.State.DEAD, 0.0, boss.max_hp, 0, false, false, 3, 0)
+	await _ticks(1)
+	check("B4b: join-in-progress _sync(State.DEAD) ukrywa bossa i gasi _light (vis=%s light=%s hurt_dis=%s)" % [
+		str(boss.visible), str(boss._light.enabled), str(hs.disabled)],
+		not boss.visible and not boss._light.enabled and hs.disabled)
+	# Przywróć żywy stan po śmierci na garbie — rozmiar strefy trafień musi wrócić do HURT_SIZE (70×66, nie 36×14!)
+	boss._sync(boss.State.AWAKE, 500.0, boss.max_hp, 0, false, false, 1, 0, Vector2.INF, boss._anchors[1],
+		boss.Move.UP, 0.0, Vector2.INF, 0.0, false)
+	await _ticks(1)
+	var restored_sz: Vector2 = (hs.shape as RectangleShape2D).size
+	check("B4b: po śmierci na garbie i powrocie strefa trafień wraca do HURT_SIZE (jest %s)" % str(restored_sz),
+		restored_sz == boss.HURT_SIZE and not hs.disabled)
+	boss.set_physics_process(true)
+	await _ticks(2)
+	_calm()
+	boss._up_t = 0.0
+	boss._burst_n = 0
+	player.hp = player.max_hp()
+	player._invuln = 0.0
+	_place(player, level.vein_entry(0) + Vector2(4, 0))
+	await _ticks(2)
 
 # ---------------------------------------------------------------- E1: punkt kontrolny
 

@@ -1513,7 +1513,12 @@ func _vein_net_step() -> void:
 		var vis := 0.0
 		var turn := 0.0
 		var hump := false
-		for _i in 200:
+		var prev_hump := false
+		var hump_hurt_seen := false
+		var hump_hurt_ok := true
+		var lash_seen := false
+		var hs: CollisionShape2D = boss.get_meta("hurt_shape") if boss.has_meta("hurt_shape") else null
+		for _i in 220:
 			await get_tree().create_timer(0.05).timeout
 			if not is_instance_valid(boss):
 				return
@@ -1522,11 +1527,21 @@ func _vein_net_step() -> void:
 			x_hi = maxf(x_hi, boss.global_position.x)
 			vis = maxf(vis, float(boss._sink_vis))
 			turn = maxf(turn, absf(float(boss._face_vis)))
-			hump = hump or bool(boss.hump_lit)
+			var lit_now := bool(boss.hump_lit)
+			if lit_now:
+				hump = true
+				if hs != null:
+					if not hs.disabled:
+						hump_hurt_seen = true
+					elif prev_hump:
+						hump_hurt_ok = false
+			prev_hump = lit_now
+			if String(boss.view_info().get("attack_action", "")) == "lash" and int(boss.view_info().get("attack_seq", 0)) > 0:
+				lash_seen = true
 		var mv: Array = seen.keys()
 		mv.sort()
-		print("[VEIN-NET] client moves=%s shift=%d sinkvis=%.1f turn=%.1f hump=%s" % [",".join(mv.map(func(m: int) -> String: return str(m))),
-			roundi(x_hi - x_lo), vis, turn, str(hump)])
+		print("[VEIN-NET] client moves=%s shift=%d sinkvis=%.1f turn=%.1f hump=%s hump_hurt=%s lash=%s" % [",".join(mv.map(func(m: int) -> String: return str(m))),
+			roundi(x_hi - x_lo), vis, turn, str(hump), str(hump_hurt_ok and hump_hurt_seen), str(lash_seen)])
 		return
 	var host: Node2D = _players.get_node_or_null("1")
 	if host == null or level.vein_arena.is_empty():
@@ -1556,6 +1571,11 @@ func _vein_net_step() -> void:
 		if int(b.move) == int(b.Move.UP):
 			break
 		await get_tree().create_timer(0.05).timeout
+	# B3: jawny cios LASH na hoście — klient musi odebrać RPC `lash_go` (attack_seq > 0, attack_action == "lash")
+	b.face = 1.0
+	b._face_goal = 1.0
+	b._begin(b.Atk.LASH, 0.05, b.global_position + Vector2(40.0, 0.0))
+	await get_tree().create_timer(0.30).timeout
 	var a0: int = b.anchor
 	b._begin_sink("test")
 	await get_tree().create_timer(b.SINK_T + 0.1).timeout
@@ -1570,6 +1590,21 @@ func _vein_net_step() -> void:
 	host.flashlight = false
 	await get_tree().create_timer(5.0).timeout
 	print("[VEIN-NET] host moved=%s anchor=%d->%d lit=%s" % [str(int(b.anchor) != a0), a0, int(b.anchor), str(lit)])
+	# B4b: zabij Żyłę przed dołączeniem klienta C (`--veinnet=dead`), żeby sprawdzić join-in-progress State.DEAD
+	b._die()
+
+func _vein_net_dead_joiner() -> void:
+	for _i in 150:
+		var bw: Node = get_tree().get_first_node_in_group("boss")
+		if bw != null and int(bw.state) == 2:
+			break
+		await get_tree().create_timer(0.1).timeout
+	await get_tree().create_timer(0.4).timeout
+	var boss: Node = get_tree().get_first_node_in_group("boss")
+	var l_on := bool(boss._light.enabled) if boss != null and boss._light != null else true
+	print("[VEIN-NET] dead_joiner boss=%d vis=%s light=%s" % [
+		int(boss.state) if boss != null else -1, str(boss.visible) if boss != null else "?", str(l_on)])
+	Audio.quit_game(0)
 
 ## Test sieci ładowarki (--chargernet=N, tools/test_net_session.sh, BATTERY_PLAN.md B3; mapa z1_b1): klient po N s staje przy ładowarce
 ## ze zgaszoną latarką i 20% baterii — ładuje się u siebie (właściciel), a stan „pracuje” rozstrzyga serwer. Po 3 s klient wypisuje
@@ -1972,7 +2007,11 @@ func _handle_cmdline() -> void:
 		if sa.begins_with("--resultnet="):                 # test sieci: raport po akcji — host kończy misję po N s, klient po N s zgłasza gotowość
 			get_tree().create_timer(float(sa.substr("--resultnet=".length()))).timeout.connect(_result_net_step)
 		if sa.begins_with("--veinnet="):                   # test sieci: hala Żyły — brama, wciąganie i stan bossa u klienta i dołączającego
-			get_tree().create_timer(float(sa.substr("--veinnet=".length()))).timeout.connect(_vein_net_step)
+			var varg := sa.substr("--veinnet=".length())
+			if varg == "dead":
+				get_tree().create_timer(2.0).timeout.connect(_vein_net_dead_joiner)
+			else:
+				get_tree().create_timer(float(varg)).timeout.connect(_vein_net_step)
 			_vein_net_guard()
 		if sa.begins_with("--chargernet="):                # test sieci: ładowarka — klient ładuje się u siebie, serwer widzi, że pracuje
 			get_tree().create_timer(float(sa.substr("--chargernet=".length()))).timeout.connect(_charger_net_step)

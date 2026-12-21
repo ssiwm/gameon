@@ -117,9 +117,10 @@ const WAIT_ROAR := 12.0           ## hala Żyły: co tyle s ryk z dna, gdy gniaz
 
 ## Sprite vein (tools/char_boss.py, klatka 128x80): wiersz 74 arkusza = y 0 w swiecie, paszcza w (64, 60).
 const SPRITE_DROP := 6.0              ## o tyle w dol przesuwamy klatke (korzenie leza tuz pod y 0)
-const MAW_POS := Vector2(0, -14)      ## srodek paszczy w swiecie (sprite); stary rysunek z kolek: (0, -8)
-## Sprite HD (vein_hd, widok z przodu, klatka 640×400 przy 5 px na px świata): paszcza w (64, 43–46) klatki, czyli ok. 36 px nad jej dołem → −36 + SPRITE_DROP.
+const MAW_POS := Vector2(0, -14)      ## historyczna pozycja paszczy w klasycznym arkuszu 2D
+## Pozycja paszczy spójna z modelem 3D (przy SPRITE_DROP = 6 px) i arkuszem HD — niezależna od trybu headless/okno (B1).
 const MAW_POS_HD := Vector2(0, -30)
+const MAW_POS_3D := MAW_POS_HD
 ## Zyly na korpusie (jak VEINS w char_boss.py, po odjeciu (64, 74)): nakladka rysuje w nich zar.
 const VEINS := [
 	[Vector2(-6, -18), Vector2(-11, -24), Vector2(-17, -26), Vector2(-22, -31)],
@@ -153,9 +154,9 @@ var _burst_n := 0                     ## ataków w tym wynurzeniu
 var _travel_from := Vector2.ZERO
 var _travel_to := Vector2.ZERO
 var _travel_dur := 1.0
-var _pain: Array = []                 ## serwer: [czas ms, obrażenia] z ostatnich PAIN_WINDOW s
-var _dmg_by: Array = []               ## serwer: [czas ms, id strzelca, obrażenia] z ostatnich DMG_WINDOW s
-var _camp := {}                       ## serwer: nazwa gracza → [punkt zakotwiczenia, od kiedy tam stoi (ms)]
+var _pain: Array = []                 ## serwer: [czas _sim_t s, obrażenia] z ostatnich PAIN_WINDOW s
+var _dmg_by: Array = []               ## serwer: [czas _sim_t s, id strzelca, obrażenia] z ostatnich DMG_WINDOW s
+var _camp := {}                       ## serwer: nazwa gracza → [punkt zakotwiczenia, od kiedy tam stoi (_sim_t s)]
 var _remote_pos := Vector2.ZERO
 var _snaps := NetSnaps.new()          ## klient: stany z serwera do płynnego obrazu (`_physics_process`)
 var _fx_t := 0.0
@@ -166,11 +167,13 @@ var _hump_check := 0.0
 var face := 0.0                       ## −1 w lewo, +1 w prawo, 0 przodem do kamery (serwer; klienci dostają cel w `_sync`) — tylko w hali
 var _face_goal := 0.0                 ## serwer: dokąd się obraca
 var _face_vis := 0.0                  ## każdy peer: wygładzony obrót do rysowania (model 3D, paszcza)
+var atk_side := 0.0                   ## docelowa strona bieżącego ataku (−1 / +1 / 0, synchronizowana — B5)
 ## zgodność z wcześniejszymi testami / rysowaniem
 var winding := false
 var spitting := false
 var enraged := false
 
+var _sim_t := 0.0                     ## zegar symulacji z `delta` (odporny na pauzę i hitstop — B7)
 var _atk_t := 0.0
 var _atk_gap := 0.0
 var _lash_cd := 0.0
@@ -181,20 +184,26 @@ var _maw_t := 0.0
 var _stun_cd := 0.0
 var _light_check := 0.0
 var _spit_target := Vector2.ZERO
-## Gdzie spadnie plwocina (stopy celu, rzutowane na podłogę) od początku zapowiedzi do rozbryzgu; INF = brak. Synchronizowane —
+## Gdzie spadnie plwocina (stopy celu, rzutowane na podłogę/kładkę) od początku zapowiedzi do rozbryzgu; INF = brak. Synchronizowane —
 ## widok 3D rysuje tu znacznik (opinia testera 2026-10-29: kule trudno uniknąć, bo nie widać, gdzie spadną).
 var spit_mark := Vector2.INF
-var _spits: Array[Dictionary] = []    ## serwer: {pos, vel}
+var _spits: Array[Dictionary] = []    ## serwer: {id, pos, vel, floor_y}
+var _spit_serial := 0
 var _wave_r := -1.0                   ## serwer: promień fali ogona (<0 = brak)
 var _wave_hit := {}
-var _wave_start_ms := -1              ## każdy peer: rysowanie fali
+var _wave_t := -1.0                   ## każdy peer: czas biegu fali [s] liczony z `delta` (<0 = brak — B7)
 var _brood_t := 0.0
 var _brood_serial := 0
 var _brood: Array[Node] = []
 var _flash := 0.0
 var _flinch := 0.0
 var _net_t := 0.0
-var _armor_snd_ms := 0
+var _armor_snd_t := -1.0
+var _dormant_snd_t := -1.0
+var _atk_seq := 0                     ## licznik wykonanych ciosów dla widoku 3D (B3/B8)
+var _atk_action := ""                 ## „lash” / „spit” / „sweep”
+var _hit_seq := 0                     ## licznik trafień dla widoku 3D (B8)
+var _hit_at := Vector2.ZERO           ## punkt ostatniego trafienia względem stóp Żyły (px)
 var _light: Lights.GameLight
 var _overlay: Node2D
 var _spr: Array = []                  ## [cialo, glow] z arkusza vein; puste = rysunek zastepczy z kolek
@@ -226,16 +235,10 @@ func _ready() -> void:
 			if l != null:
 				l.position = Vector2(0, SPRITE_DROP)
 
-## Czy rysuje arkusz HD (widok z przodu, szczęki: zamknięte w uśpieniu / bezczynności / zapowiedzi, otwarte w oknie podatności i przy pluciu).
-func _is_hd() -> bool:
-	return not _spr.is_empty() and Sprites.enemy_sheet("vein").ends_with("_hd")
-
-## Punkt, w który celuje latarka / który podświetla nakładka: paszcza sprite'a (HD wyżej niż w klasycznym arkuszu).
+## Punkt, w który celuje latarka / który podświetla nakładka: stała paszczy 3D (B1 — bez rozjazdu headless vs okno).
 func _maw_point() -> Vector2:
 	var down := Vector2(_face_vis * MAW_SIDE_PX, _sink_vis * SINK_DEPTH)   # zanurzona: paszcza schodzi z modelem; obrócona: idzie w bok
-	if _spr.is_empty():
-		return Vector2(0, -8) + down
-	return (MAW_POS_HD if _is_hd() else MAW_POS) + down
+	return MAW_POS_3D + down
 
 ## Garb: w przejściu oświetlony — strefa trafień zmniejszona do garbu i włączona bez ciała ruchu (każdy peer, przy zmianie).
 func _set_hump(on: bool) -> void:
@@ -275,9 +278,17 @@ func _hittable() -> bool:
 func is_threat() -> bool:
 	return state == State.AWAKE and move != Move.TRAVEL and move != Move.EMERGE
 
-## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info. `winding` to zapowiedź macki (inne ataki mają własne pozy z animacji).
+## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info.
 func view_info() -> Dictionary:
-	return {"kind": "vein", "alive": state != State.DEAD, "winding": winding, "sp": 0, "flash": _flash > 0.0, "face": _face_vis}
+	return {
+		"kind": "vein", "alive": state != State.DEAD, "state": state, "phase": phase,
+		"move": move, "atk": atk, "atk_side": atk_side, "winding": winding, "spitting": spitting,
+		"maw_open": maw_open, "stunned": stunned, "sink": _sink_vis, "hump_lit": hump_lit,
+		"hp_frac": clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0),
+		"sp": 0, "flash": _flash > 0.0, "face": _face_vis,
+		"attack_seq": _atk_seq, "attack_action": _atk_action,
+		"hit_seq": _hit_seq, "hit_at": _hit_at,
+	}
 
 # ---------------------------------------------------------------- misja (serwer)
 
@@ -287,8 +298,7 @@ func _nest_count() -> int:
 
 func on_nest_lost(left: int) -> void:
 	nests_left = left
-	_flinch = 0.6
-	Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -6.0, 0.9)
+	_event.rpc("nest_lost")
 	_send_state(true)
 
 ## Serwer: gniazda zniszczone, ale walka w hali rusza dopiero z wejściem człowieka (mission.gd `_tick_arena`).
@@ -306,12 +316,14 @@ func _tick_wait(delta: float) -> void:
 		_wait_roar = WAIT_ROAR
 		_event.rpc("wait_roar")
 
-## Strefa trafień i ciało: włączone tylko u przebudzonej (każdy peer, przy zmianie stanu).
+## Strefa trafień i ciało: włączone tylko u przebudzonej (każdy peer, przy zmianie stanu). Nie nadpisuje aktywnego garbu (B4).
 func _set_hurt(on: bool) -> void:
 	if on == _hurt_on:
 		return
 	_hurt_on = on
 	Hurtbox.set_enabled(self, on)
+	if hump_lit:
+		Hurtbox.set_area(self, HUMP_SIZE, true)
 
 func awaken() -> void:
 	if not NoiseMgr.is_server() or state != State.DORMANT:
@@ -354,12 +366,16 @@ func reset_enemy() -> void:
 	_maw_t = 0.0
 	maw_open = false
 	stunned = false
+	taught_stun = false
 	enraged = false
 	_idle_t = 0.0
+	_sim_t = 0.0
 	_spits.clear()
+	_clear_spits()
 	spit_mark = Vector2.INF
 	_wave_r = -1.0
-	_wave_start_ms = -1
+	_wave_t = -1.0
+	_wave_hit.clear()
 	visible = true
 	waiting = false
 	position = _home
@@ -372,6 +388,14 @@ func reset_enemy() -> void:
 	face = 0.0
 	_face_goal = 0.0
 	_face_vis = 0.0
+	atk_side = 0.0
+	_atk_seq = 0
+	_atk_action = ""
+	_hit_seq = 0
+	_hit_at = Vector2.ZERO
+	_armor_snd_t = -1.0
+	_dormant_snd_t = -1.0
+	_hump_by = ""
 	_set_hump(false)
 	_pain.clear()
 	_dmg_by.clear()
@@ -385,12 +409,17 @@ func reset_enemy() -> void:
 # ---------------------------------------------------------------- symulacja
 
 func _physics_process(delta: float) -> void:
+	_sim_t += delta
 	_flash = maxf(0.0, _flash - delta)
 	_flinch = maxf(0.0, _flinch - delta)
+	if _wave_t >= 0.0:
+		_wave_t += delta
+		if 24.0 + _wave_t * SWEEP_SPEED > SWEEP_RANGE:
+			_wave_t = -1.0
 	if not NoiseMgr.is_server():
 		position = _snaps.pos(_remote_pos)                   # droga z bufora stanów (net_snaps.gd)
 		_sink_vis = move_toward(_sink_vis, sink, delta * SINK_VIS_RATE)
-		_face_vis = move_toward(_face_vis, face, delta * 2.0 / TURN_T)
+		_face_vis = move_toward(_face_vis, face, delta * 2.0 / (TURN_T * Difficulty.m("boss_cd")))
 		return
 	if state == State.AWAKE:
 		_tick_maw(delta)
@@ -564,7 +593,6 @@ static func _score_add(score: Dictionary, i: int, v: float) -> void:
 
 ## Serwer: kto stoi w miejscu (żywi gracze w hali; punkt zakotwiczenia przesuwa się, gdy gracz odejdzie dalej niż CAMP_R).
 func _track_camp() -> void:
-	var now := Time.get_ticks_msec()
 	var lvl := get_parent()
 	for p in get_tree().get_nodes_in_group("players"):
 		if p.dead or not lvl.in_vein_arena(p.global_position):
@@ -572,25 +600,23 @@ func _track_camp() -> void:
 			continue
 		var c: Array = _camp.get(p.name, [])
 		if c.is_empty() or (c[0] as Vector2).distance_to(p.global_position) > CAMP_R:
-			_camp[p.name] = [p.global_position, now]
+			_camp[p.name] = [p.global_position, _sim_t]
 
 ## Gracz, który najdłużej stoi w jednym miejscu (≥ CAMP_T s), albo null.
 func _camper() -> Node2D:
-	var now := Time.get_ticks_msec()
 	var best: Node2D = null
-	var best_t := CAMP_T * 1000.0
+	var best_t := CAMP_T
 	for p in get_tree().get_nodes_in_group("players"):
 		if not _camp.has(p.name):
 			continue
-		var t := float(now - int(_camp[p.name][1]))
+		var t := _sim_t - float(_camp[p.name][1])
 		if t >= best_t:
 			best_t = t
 			best = p
 	return best
 
 func _top_dealer() -> Node2D:
-	var now := Time.get_ticks_msec()
-	_dmg_by = _dmg_by.filter(func(e: Array) -> bool: return now - int(e[0]) <= int(DMG_WINDOW * 1000.0))
+	_dmg_by = _dmg_by.filter(func(e: Array) -> bool: return _sim_t - float(e[0]) <= DMG_WINDOW)
 	var sum := {}
 	for e in _dmg_by:
 		sum[int(e[1])] = float(sum.get(int(e[1]), 0.0)) + float(e[2])
@@ -606,8 +632,7 @@ func _top_dealer() -> Node2D:
 	return null
 
 func _pain_taken() -> float:
-	var now := Time.get_ticks_msec()
-	_pain = _pain.filter(func(e: Array) -> bool: return now - int(e[0]) <= int(PAIN_WINDOW * 1000.0))
+	_pain = _pain.filter(func(e: Array) -> bool: return _sim_t - float(e[0]) <= PAIN_WINDOW)
 	var s := 0.0
 	for e in _pain:
 		s += float(e[1])
@@ -634,6 +659,8 @@ func _set_atk(a: int) -> void:
 	atk = a
 	winding = a == Atk.LASH
 	spitting = a == Atk.SPIT
+	if a == Atk.NONE:
+		atk_side = 0.0
 
 func _open_maw(t: float, is_stun: bool) -> void:
 	_maw_t = maxf(_maw_t, t)
@@ -711,6 +738,7 @@ func _tick_attacks(delta: float) -> void:
 func _begin(a: int, windup: float, target: Vector2) -> void:
 	_set_atk(a)
 	var side := 0.0 if target == Vector2.ZERO or absf(target.x - position.x) < 6.0 else signf(target.x - position.x)
+	atk_side = side
 	_atk_t = windup * Difficulty.m("boss_cd") + _turn_for_attack(side)     # cel po drugiej stronie: najpierw obrót (E2b)
 	_spit_target = target
 	if a == Atk.SPIT:
@@ -726,7 +754,7 @@ func _resolve_attack() -> void:
 			for p in _players_in_reach(6.0):
 				if _anchors.is_empty() or face == 0.0 or (p.global_position.x - position.x) * signf(face) >= -LASH_BACK:
 					p.deliver_hit(1, global_position, "vein")       # hala: tylko przed sobą (D6) — za plecami bezpiecznie
-			Audio.play_variant_at("impact_flesh", 3, global_position, Audio.BUS_WORLD, -4.0, 0.5)
+			_event.rpc("lash_go")
 			_lash_cd = _cd(LASH_CD)
 		Atk.SPIT:
 			_launch_spit(_spit_target)
@@ -741,14 +769,17 @@ func _resolve_attack() -> void:
 	_open_maw(MAW_WINDOW, false)
 	_atk_gap = (ATK_GAP_ENRAGED if phase >= 2 else ATK_GAP) * Difficulty.m("boss_cd")
 
-## Pierwsza pełna komórka pod punktem (najwyżej 12 kafli) — znacznik plucia leży na podłodze, także gdy cel był w skoku.
+## Pierwsza pełna komórka albo jednokierunkowa kładka pod punktem (najwyżej 12 kafli) — znacznik plucia leży pod celem także na pomoście (B2).
 func _floor_below(p: Vector2) -> Vector2:
 	var lvl := get_parent()
 	var cx := int(floor(p.x / 16.0))
 	var cy := int(floor((p.y - 1.0) / 16.0))
 	for i in 12:
-		if lvl._is_solid(cx, cy + i):
-			return Vector2(p.x, float(cy + i) * 16.0)
+		var r := cy + i
+		if lvl._is_solid(cx, r):
+			return Vector2(p.x, float(r) * 16.0)
+		if lvl._is_platform_cell(cx, r) and float(r) * 16.0 >= p.y - 2.0:
+			return Vector2(p.x, float(r) * 16.0)
 	return p
 
 func _players_in_reach(slack: float) -> Array:
@@ -822,12 +853,14 @@ func _tick_wave(delta: float) -> void:
 # ---------------------------------------------------------------- plucie
 
 func _launch_spit(target: Vector2) -> void:
-	var start := global_position + Vector2(0, -34)
+	var start := global_position + Vector2(_face_vis * MAW_SIDE_PX, -34.0)
 	var dist := start.distance_to(target)
 	var t := clampf(dist / 240.0, 0.75, 1.3)
 	var vel := (target - start - Vector2(0, 0.5 * SPIT_GRAVITY * t * t)) / t
-	_spits.append({"pos": start, "vel": vel})
-	_spit_fx.rpc(start, vel)
+	var floor_y := spit_mark.y if spit_mark.is_finite() else target.y + 8.0
+	_spit_serial += 1
+	_spits.append({"id": _spit_serial, "pos": start, "vel": vel, "floor_y": floor_y})
+	_spit_fx.rpc(_spit_serial, start, vel, floor_y)
 
 func _tick_spits(delta: float) -> void:
 	if _spits.is_empty():
@@ -835,6 +868,7 @@ func _tick_spits(delta: float) -> void:
 	var lvl := get_parent()
 	var keep: Array[Dictionary] = []
 	for sp in _spits:
+		var prev: Vector2 = sp.pos
 		sp.vel.y += SPIT_GRAVITY * delta
 		sp.pos += sp.vel * delta
 		var hit := false
@@ -843,45 +877,88 @@ func _tick_spits(delta: float) -> void:
 				p.deliver_hit(1, sp.pos, "vein")
 				hit = true
 				break
+		var plat: Vector2 = SpitGlob.hit_platform(lvl, prev, sp.pos, sp.vel.y, float(sp.get("floor_y", INF))) if not hit else Vector2.INF
+		var splash_pos: Vector2 = plat if plat.is_finite() else (sp.pos as Vector2)
 		var cell := Vector2i(int(floor(sp.pos.x / 16.0)), int(floor(sp.pos.y / 16.0)))
-		if hit or lvl._is_solid(cell.x, cell.y) or sp.pos.y > lvl.bounds.end.y:
-			NoiseMgr.add_noise(N_SPLASH, sp.pos, "boss")
-			_splash_fx.rpc(sp.pos)
+		if hit or plat.is_finite() or lvl._is_solid(cell.x, cell.y) or sp.pos.y > lvl.bounds.end.y:
+			NoiseMgr.add_noise(N_SPLASH, splash_pos, "boss")
+			_splash_fx.rpc(splash_pos, int(sp.get("id", -1)))
 			continue
 		keep.append(sp)
 	_spits = keep
 
+func _clear_spits() -> void:
+	if not is_inside_tree():
+		return
+	for g in get_tree().get_nodes_in_group("spit_globs"):
+		if is_instance_valid(g):
+			g.queue_free()
+
 @rpc("authority", "call_local", "reliable")
-func _spit_fx(start: Vector2, vel: Vector2) -> void:
+func _spit_fx(spit_id: int, start: Vector2, vel: Vector2, floor_y: float = INF) -> void:
+	_atk_seq += 1
+	_atk_action = "spit"
 	Audio.play_variant_at("impact_flesh", 3, start, Audio.BUS_WORLD, -4.0, 1.4)
 	var glob := SpitGlob.new()
+	glob.spit_id = spit_id
 	glob.vel = vel
 	glob.gravity = SPIT_GRAVITY
+	glob.hit_r = SPIT_HIT_R
+	glob.floor_y = floor_y
 	glob.level = get_parent()
 	glob.position = start
 	glob.material = Lights.unshaded()
-	glob.add_child(Lights.make_light(Lights.radial(), 1.5, Color(0.7, 1.0, 0.3), 0.8, false))
 	get_parent().add_child(glob)
 
-@rpc("authority", "call_local", "unreliable")
-func _splash_fx(pos: Vector2) -> void:
+@rpc("authority", "call_local", "reliable")
+func _splash_fx(pos: Vector2, spit_id: int = -1) -> void:
+	if spit_id >= 0 and is_inside_tree():
+		for g in get_tree().get_nodes_in_group("spit_globs"):
+			if is_instance_valid(g) and int(g.get("spit_id")) == spit_id:
+				g.queue_free()
 	Audio.play_variant_at("impact_flesh", 3, pos, Audio.BUS_WORLD, -8.0, 1.2)
 	_burst(pos, Color(0.6, 0.95, 0.3), 14)
 
 class SpitGlob extends Node2D:
+	var spit_id := -1
 	var vel := Vector2.ZERO
 	var gravity := 520.0
+	var hit_r := 11.0
+	var floor_y := INF
 	var level: Node
 	var life := 2.5
+	## Przecięcie górnej krawędzi kładki przy opadaniu plwociny (vel_y > 0) na poziomie `floor_y` lub niżej (B2).
+	static func hit_platform(lvl: Node, prev: Vector2, cur: Vector2, vel_y: float, target_floor_y: float) -> Vector2:
+		if vel_y <= 0.0 or lvl == null:
+			return Vector2.INF
+		var r0 := int(floor(prev.y / 16.0))
+		var r1 := int(floor(cur.y / 16.0))
+		for r in range(r0, r1 + 1):
+			var top_y := float(r) * 16.0
+			if top_y < target_floor_y - 2.0:
+				continue
+			if prev.y <= top_y + 1.0 and cur.y >= top_y:
+				var k := clampf((top_y - prev.y) / maxf(cur.y - prev.y, 0.001), 0.0, 1.0)
+				var at := prev.lerp(cur, k)
+				if lvl._is_platform_cell(int(floor(at.x / 16.0)), r):
+					return at
+		return Vector2.INF
 	func _ready() -> void:
 		add_to_group("spit_globs")                        # widok 3D: kula plwociny (view3d.gd: _sync_globs)
 	func _physics_process(delta: float) -> void:
+		var prev := position
 		vel.y += gravity * delta
 		position += vel * delta
 		life -= delta
+		var plat := hit_platform(level, prev, position, vel.y, floor_y)
 		var c := Vector2i(int(floor(position.x / 16.0)), int(floor(position.y / 16.0)))
-		if life <= 0.0 or level._is_solid(c.x, c.y):
+		if life <= 0.0 or plat.is_finite() or level._is_solid(c.x, c.y):
 			queue_free()
+			return
+		for p in get_tree().get_nodes_in_group("players"):
+			if not p.dead and not p.is_queued_for_deletion() and p.hurt_point(position).distance_to(position) <= hit_r:
+				queue_free()
+				return
 		queue_redraw()
 # ---------------------------------------------------------------- potomstwo
 
@@ -918,6 +995,8 @@ func send_brood_to(peer_id: int) -> void:
 func _clear_brood() -> void:
 	_clear_summoned("Brood")
 	_brood.clear()
+	_clear_spits()
+	_wave_t = -1.0
 
 # ---------------------------------------------------------------- obrażenia
 
@@ -951,14 +1030,15 @@ func take_hit(info: Dictionary) -> Dictionary:
 	var before := hp
 	_hit(pos, amount, from_above, false, BLAST_CLOSED_MULT if blast else CLOSED_MULT)
 	if before > hp:
-		_dmg_by.append([Time.get_ticks_msec(), int(info.get("shooter", -1)), before - hp])
+		_dmg_by.append([_sim_t, int(info.get("shooter", -1)), before - hp])
 	return {"hit": true, "dealt": before - hp, "killed": state == State.DEAD,
 		"mat": Arsenal.Mat.ARMOR if armored else Arsenal.Mat.FLESH}
 
 func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mult := CLOSED_MULT) -> void:
 	if state != State.AWAKE:
-		if state == State.DORMANT and fx:
-			Audio.play_variant_at("ricochet", 2, global_position, Audio.BUS_WORLD, -16.0)
+		if state == State.DORMANT and fx and _sim_t - _dormant_snd_t >= 0.15:
+			_dormant_snd_t = _sim_t
+			_event.rpc("dormant_ricochet")
 		return
 	var hump := move == Move.TRAVEL and hump_lit
 	if not _hittable() and not hump:
@@ -974,8 +1054,11 @@ func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mu
 	else:
 		_flash = 0.08
 	hp -= dmg
+	if dmg > 0.0:
+		_hit_seq += 1
+		_hit_at = from_pos - global_position
 	if not hump:
-		_pain.append([Time.get_ticks_msec(), dmg])    # trafienia w garb nie skracają wynurzenia („ból”)
+		_pain.append([_sim_t, dmg])               # trafienia w garb nie skracają wynurzenia („ból”)
 	if phase == 1 and hp <= max_hp * 0.66:
 		phase = 2
 		enraged = true
@@ -1001,9 +1084,8 @@ func _phase3() -> void:
 
 @rpc("authority", "call_local", "unreliable")
 func _armor_fx(pos: Vector2) -> void:
-	var now := Time.get_ticks_msec()
-	if now - _armor_snd_ms > 120:
-		_armor_snd_ms = now
+	if _armor_snd_t < 0.0 or _sim_t - _armor_snd_t > 0.12:
+		_armor_snd_t = _sim_t
 		Audio.play_variant_at("ricochet", 2, pos, Audio.BUS_WORLD, -12.0, 1.2)
 	_burst(pos, Color(1.0, 0.85, 0.4), 6)
 
@@ -1016,7 +1098,14 @@ func _die() -> void:
 	_set_atk(Atk.NONE)
 	hp = 0.0
 	maw_open = false
+	spit_mark = Vector2.INF
+	emerge_mark = Vector2.INF
 	_wave_r = -1.0
+	_hurt_on = false
+	if hump_lit:
+		_set_hump(false)
+	else:
+		Hurtbox.set_area(self, HURT_SIZE, false)
 	NoiseMgr.add_noise(N_DEATH, global_position, "boss")
 	_kill_summoned(_brood)
 	_brood.clear()
@@ -1034,11 +1123,12 @@ func _send_state(now: bool) -> void:
 	if not now and _net_t > 0.0:
 		return
 	_net_t = 0.1
-	_sync.rpc(state, hp, max_hp, atk, maw_open, stunned, phase, nests_left, spit_mark, position, move, sink, emerge_mark, face, hump_lit, LagComp.snap_t(), taught_stun)
+	_sync.rpc(state, hp, max_hp, atk, maw_open, stunned, phase, nests_left, spit_mark, position, move, sink, emerge_mark, face, hump_lit, LagComp.snap_t(), taught_stun, atk_side, _hit_seq, _hit_at)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl: int, sm := Vector2.INF, pos := Vector2.INF,
-		mv := 0, sk := 0.0, em := Vector2.INF, fc := 0.0, hl := false, t := -1.0, learned := false) -> void:
+		mv := 0, sk := 0.0, em := Vector2.INF, fc := 0.0, hl := false, t := -1.0, learned := false,
+		as_side := 0.0, hseq := 0, hat := Vector2.ZERO) -> void:
 	taught_stun = learned
 	if pos.is_finite():
 		if _remote_pos.distance_to(pos) > 200.0:
@@ -1049,14 +1139,15 @@ func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl:
 	sink = sk
 	emerge_mark = em
 	face = fc
-	if hl != hump_lit:
-		_set_hump(hl)
-	if h < hp - 0.01 and mo:
+	if h < hp - 0.01 and (mo or hl):
 		_flash = 0.08
 	state = s
 	hp = h
 	max_hp = mh
 	_set_atk(a)
+	atk_side = as_side
+	_hit_seq = hseq
+	_hit_at = hat
 	maw_open = mo
 	stunned = st
 	phase = ph
@@ -1065,10 +1156,26 @@ func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl:
 		_flinch = 0.6
 	nests_left = nl
 	spit_mark = sm
-	if s != State.DEAD and not visible:
+	if s == State.DEAD:
+		visible = false
+		_wave_t = -1.0
+		_hurt_on = false
+		if hump_lit:
+			_set_hump(false)
+		else:
+			Hurtbox.set_area(self, HURT_SIZE, false)
+		Hurtbox.set_enabled(self, false)
+		if _light != null:
+			_light.energy = 0.0
+			_light.enabled = false
+		return
+	if not visible:
 		visible = true
-	if s != State.DEAD:
-		_set_hurt(_hittable())
+	if not hl and hump_lit:
+		_set_hump(false)
+	_set_hurt(_hittable())
+	if hl and not hump_lit:
+		_set_hump(true)
 
 @rpc("authority", "call_local", "reliable")
 func _event(kind: String) -> void:
@@ -1076,8 +1183,18 @@ func _event(kind: String) -> void:
 		"awaken":
 			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, 0.0, 0.9)     # muzyka: scena bossa z uderzeniem (E4)
 			_shake_near(5.0)
+		"nest_lost":
+			_flinch = 0.6
+			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -6.0, 0.9)
+		"dormant_ricochet":
+			Audio.play_variant_at("ricochet", 2, global_position, Audio.BUS_WORLD, -16.0)
 		"lash_windup":
 			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -2.0, 1.0)
+		"lash_go":
+			_atk_seq += 1
+			_atk_action = "lash"
+			Audio.play_variant_at("impact_flesh", 3, global_position, Audio.BUS_WORLD, -4.0, 0.5)
+			_shake_near(2.5)
 		"spit_windup":
 			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -4.0, 1.25)
 		"sweep_windup":
@@ -1085,7 +1202,9 @@ func _event(kind: String) -> void:
 			Audio.play_variant_at("amb_thud", 2, global_position, Audio.BUS_STALKER, 5.0, 0.6)
 			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -6.0, 0.8)
 		"sweep_go":
-			_wave_start_ms = Time.get_ticks_msec()
+			_atk_seq += 1
+			_atk_action = "sweep"
+			_wave_t = 0.0
 			Audio.play_variant_at("step_water", 3, global_position, Audio.BUS_WORLD, 2.0, 0.6)
 			_shake_near(2.0)
 		"wait_roar":
@@ -1128,8 +1247,12 @@ func _event(kind: String) -> void:
 			_death_fx()
 			Vfx.gibs(get_parent(), global_position + Vector2(0, -24), Color(0.4, 0.1, 0.14), 26)
 			visible = false
+			_wave_t = -1.0
 			_hurt_on = false
 			Hurtbox.set_enabled(self, false)
+			if _light != null:
+				_light.energy = 0.0
+				_light.enabled = false
 
 func _death_fx() -> void:
 	Vfx.burst_fx(global_position + Vector2(0, -20), {"color": Color(0.55, 0.12, 0.16), "amount": 90, "life": 1.4, "dir": Vector2(0, -1), "spread": 80.0,
@@ -1138,15 +1261,25 @@ func _death_fx() -> void:
 # ---------------------------------------------------------------- rysowanie
 
 func _process(delta: float) -> void:
-	if not visible:
+	if state == State.DEAD or not visible:
+		if _light != null:
+			_light.energy = 0.0
+			_light.enabled = false
 		return
 	_tick_wave_spray(delta)
 	_tick_move_fx(delta)
-	var t := Time.get_ticks_msec() / 1000.0
+	var t := _sim_t
 	var awake := state == State.AWAKE
-	_light.energy = (0.9 if awake else 0.35) + 0.25 * sin(t * (5.0 if enraged else 2.0))
-	if maw_open:
-		_light.energy += 0.4
+	# B6: pod podłogą (TRAVEL/EMERGE) _light całkowicie zgaszone (VEIN_PLAN.md §18a); w DORMANT i przy zamkniętej paszczy subtelne tło
+	if move == Move.TRAVEL or move == Move.EMERGE:
+		_light.energy = 0.0
+	else:
+		var vis_k := clampf(1.0 - _sink_vis * 2.0, 0.0, 1.0)
+		var base_e := (0.12 if awake else 0.08) + 0.03 * sin(t * (5.0 if enraged else 2.0))
+		if maw_open or stunned or spitting:
+			base_e += 0.38
+		_light.energy = base_e * vis_k
+	_light.enabled = _light.energy > 0.005
 	_animate_sprite(t, awake)
 	queue_redraw()
 	_overlay.queue_redraw()
@@ -1178,14 +1311,14 @@ func _tick_move_fx(delta: float) -> void:
 
 ## Bryzg z grzbietów fali (lokalna kosmetyka): kilka miękkich kropel co ułamek sekundy z czoła fali po obu stronach.
 func _tick_wave_spray(delta: float) -> void:
-	if _wave_start_ms < 0 or Settings.quality_idx < 1:
+	if _wave_t < 0.0 or Settings.quality_idx < 1:
 		_spray_t = 0.0
 		return
 	_spray_t -= delta
 	if _spray_t > 0.0:
 		return
 	_spray_t = 0.06
-	var wr := 24.0 + (Time.get_ticks_msec() - _wave_start_ms) / 1000.0 * SWEEP_SPEED
+	var wr := 24.0 + _wave_t * SWEEP_SPEED
 	if wr > SWEEP_RANGE:
 		return
 	for sd in [-1.0, 1.0]:
@@ -1221,7 +1354,6 @@ func _animate_sprite(t: float, awake: bool) -> void:
 	if glow != null:
 		glow.modulate = Color(1.0, 0.8, 0.7).lerp(Color(1.4, 0.7, 0.6), 0.5 * (phase - 1)) if awake else Color(0.7, 0.7, 0.7)
 
-## Żar paszczy, łuk zasięgu macki, zapowiedź zamachu i falę rysuje widok 3D (view3d.gd: _sync_boss_fx); tu tylko koniec biegu fali.
+## Żar paszczy, łuk zasięgu macki, zapowiedź zamachu i falę rysuje widok 3D (view3d.gd: _sync_boss_fx).
 func _draw_overlay(_ov: Node2D) -> void:
-	if _wave_start_ms >= 0 and 24.0 + (Time.get_ticks_msec() - _wave_start_ms) / 1000.0 * SWEEP_SPEED > SWEEP_RANGE:
-		_wave_start_ms = -1
+	pass
