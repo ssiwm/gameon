@@ -13,6 +13,7 @@ extends Node
 ## Częstość skaluje Difficulty „dread" (łatwo ×0,6, trudno ×1,5). Wszystko serwerowe; klienci tylko czytają `tension`.
 
 const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
+const Pack := preload("res://scripts/enemy_pack.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 
@@ -186,15 +187,17 @@ func _spawn_group(humans: Array) -> void:
 ## Wołają: `_spawn_group` (miejsce poza kadrem) i strefa wydobycia (DIG_LOOT_PLAN.md K3: kieszeń za czołem wykopu, dig_zone.gd `_wake_hit`).
 func spawn_at(kinds: Array, pos: Vector2, hunt_at: Vector2, step := 14.0, entry_face := 0.0) -> Array:
 	var group: Array = []
+	var wolves := range(kinds.size()).filter(func(i: int) -> bool: return String(kinds[i]) == "trzosek")
+	var lead := Pack.leaders(wolves.map(func(i: int) -> Vector2: return Vector2(float(i) * step, 0.0))).map(func(k: int) -> int: return wolves[k])
 	for i in kinds.size():
 		_serial += 1
 		var n := "Roamer%d" % _serial
 		group.append(n)
 		var at := pos + Vector2(float(i) * step, 0.0)
 		if NoiseMgr.has_network():
-			_spawn_roamer.rpc(n, String(kinds[i]), at, hunt_at, entry_face)
+			_spawn_roamer.rpc(n, String(kinds[i]), at, hunt_at, entry_face, {}, i in lead)
 		else:
-			_spawn_roamer(n, String(kinds[i]), at, hunt_at, entry_face)
+			_spawn_roamer(n, String(kinds[i]), at, hunt_at, entry_face, {}, i in lead)
 	_groups.append(group)
 	return group
 
@@ -435,7 +438,7 @@ static func pincer_side_ok(avoid: float, dx: float, try_i: int) -> bool:
 	return avoid == 0.0 or try_i >= PINCER_TRIES or signf(dx) != avoid
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_roamer(n: String, kind: String, pos: Vector2, hunt_at: Vector2, entry_face := 0.0, state: Dictionary = {}) -> void:
+func _spawn_roamer(n: String, kind: String, pos: Vector2, hunt_at: Vector2, entry_face := 0.0, state: Dictionary = {}, lead := false) -> void:
 	var lvl := get_tree().get_first_node_in_group("level")
 	if lvl == null or lvl.has_node(n):
 		return
@@ -445,6 +448,8 @@ func _spawn_roamer(n: String, kind: String, pos: Vector2, hunt_at: Vector2, entr
 	e.position = pos
 	lvl.add_child(e)
 	e.add_to_group("roamers")
+	if lead and "leader" in e._beh:
+		e._beh.leader = true
 	if entry_face != 0.0 and e._beh.has_method("begin_entry"):
 		e._beh.begin_entry(entry_face, float(state.get("burrow_time", 0.0)))
 	if NoiseMgr.is_server():
@@ -470,7 +475,7 @@ func send_roamers_to(peer_id: int) -> void:
 		var state: Dictionary = e.view_info()
 		state.merge({"hp": e.hp, "active": e.active, "face": e._facing}, true)
 		_spawn_roamer.rpc_id(peer_id, n, e.kind, e.global_position, e._last_known,
-			e._facing if state.has("burrow_time") else 0.0, state)
+			e._facing if state.has("burrow_time") else 0.0, state, bool(state.get("leader", false)))
 
 @rpc("authority", "call_local", "reliable")
 func _despawn_rpc(n: String) -> void:

@@ -66,7 +66,7 @@ func _init() -> void:
 	_fy.resize(DROPS)
 	_len.resize(DROPS)
 	_spit.resize(DROPS)
-	var mi := water(DROPS + DROOL * 4)             # nitka to dwa egzemplarze; zapas na dwa Stalkery
+	var mi := water(DROPS + DROOL * 4 + 16)        # nitka to dwa egzemplarze; zapas na dwa Stalkery i osiem wilków
 	_mm = mi.multimesh
 	add_child(mi)
 
@@ -84,6 +84,8 @@ static func water(n: int) -> MultiMeshInstance3D:
 	m.vertex_color_is_srgb = true
 	m.roughness = 0.04
 	m.metallic_specular = 1.0
+	m.backlight_enabled = true                   # prześwituje: bez tego dolna połowa nitki była czarną kreską na tle oświetlonej ziemi
+	m.backlight = Color(0.3, 0.3, 0.28)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -274,17 +276,31 @@ func _feet(e: Node3D, h: Dictionary, cfg: Dictionary, delta: float) -> void:
 	h["drag"] = {}
 
 
+## Sama ślina innego wroga (SPEC `spit_fx`, Trzosek w postawie bojowej): bez wody i śladów stóp. `cfg`: `mouth` jak u Stalkera oraz `n` nitek naraz,
+## `every` s między nimi, `len` m, `grow` s wysnuwania i `r` m grubości.
+func spit(e: Node3D, cfg: Dictionary, delta: float, on: bool) -> void:
+	if delta <= 0.0 or not on and not _hosts.has(e.get_instance_id()):
+		return
+	var h := _host(e)
+	h["fresh"] = true
+	_drool(e, h, cfg, delta, on)
+
+
 ## Ślina w zapowiedzi: nitka wysnuwa się z kącika ust, buja się za głową jak wahadło i zrywa przy swojej długości albo z końcem zapowiedzi.
 func _drool(e: Node3D, h: Dictionary, cfg: Dictionary, delta: float, on: bool) -> void:
 	var list: Array = h["drool"]
+	var grow := float(cfg.get("grow", DROOL_GROW))
 	if not on:
 		h["drool_t"] = 0.0
 		_snap(h)
 		return
 	h["drool_t"] = float(h["drool_t"]) - delta
-	if float(h["drool_t"]) <= 0.0 and list.size() < DROOL:
-		h["drool_t"] = rng.randf_range(DROOL_EVERY.x, DROOL_EVERY.y)
-		list.append({"t": 0.0, "max": rng.randf_range(DROOL_LEN.x, DROOL_LEN.y), "side": rng.randf_range(-1.0, 1.0), "top": Vector3.INF, "end": Vector3.ZERO, "v": Vector3.ZERO})
+	if float(h["drool_t"]) <= 0.0 and list.size() < int(cfg.get("n", DROOL)):
+		var every: Array = cfg.get("every", [DROOL_EVERY.x, DROOL_EVERY.y])
+		var size: Array = cfg.get("len", [DROOL_LEN.x, DROOL_LEN.y])
+		var thick: Array = cfg.get("r", [DROOL_R.x, DROOL_R.y])
+		h["drool_t"] = rng.randf_range(float(every[0]), float(every[1]))
+		list.append({"t": 0.0, "r": Vector2(float(thick[0]), float(thick[1])), "max": rng.randf_range(float(size[0]), float(size[1])), "side": rng.randf_range(-1.0, 1.0), "top": Vector3.INF, "end": Vector3.ZERO, "v": Vector3.ZERO})
 	var mouth: Array = cfg["mouth"]
 	for i in range(list.size() - 1, -1, -1):
 		var s: Dictionary = list[i]
@@ -295,7 +311,7 @@ func _drool(e: Node3D, h: Dictionary, cfg: Dictionary, delta: float, on: bool) -
 			s["end"] = top
 		var lips := (top - (s["top"] as Vector3)) / delta
 		s["top"] = top
-		var reach := float(s["max"]) * smoothstep(0.0, DROOL_GROW, float(s["t"]))
+		var reach := float(s["max"]) * smoothstep(0.0, grow, float(s["t"]))
 		var before: Vector3 = s["end"]
 		var v := (s["v"] as Vector3).lerp(lips, 1.0 - exp(-DROOL_STIFF * delta)) + Vector3.DOWN * GRAVITY * delta
 		var hang := before + v * delta - top
@@ -303,7 +319,7 @@ func _drool(e: Node3D, h: Dictionary, cfg: Dictionary, delta: float, on: bool) -
 		hang = Vector3(aside.x, minf(hang.y, -0.001), aside.z).limit_length(reach)
 		s["end"] = top + hang
 		s["v"] = (top + hang - before) / delta
-		if float(s["t"]) >= DROOL_GROW * 1.35:
+		if float(s["t"]) >= grow * 1.35:
 			_tear(s)
 			list.remove_at(i)
 
@@ -320,7 +336,7 @@ func _tear(s: Dictionary) -> void:
 		return
 	var top: Vector3 = s["top"]
 	var end: Vector3 = s["end"]
-	drop((top + end) * 0.5, (s["v"] as Vector3).limit_length(3.0), DROOL_R.y, top.distance_to(end))
+	drop((top + end) * 0.5, (s["v"] as Vector3).limit_length(3.0), (s["r"] as Vector2).y, top.distance_to(end))
 
 
 func _fly(delta: float) -> void:
@@ -353,8 +369,9 @@ func _show() -> void:
 				break
 			var along: Vector3 = (s["end"] as Vector3) - (s["top"] as Vector3)
 			var l := along.length()
-			_place(k, (s["top"] as Vector3) + along * 0.5, along / l if l > 0.001 else Vector3.UP, DROOL_R.x, maxf(l * 0.5, DROOL_R.x), SPIT)
-			_place(k + 1, s["end"], Vector3.UP, DROOL_R.y * 0.8, DROOL_R.y, SPIT)
+			var r: Vector2 = s["r"]
+			_place(k, (s["top"] as Vector3) + along * 0.5, along / l if l > 0.001 else Vector3.UP, r.x, maxf(l * 0.5, r.x), SPIT)
+			_place(k + 1, s["end"], Vector3.UP, r.y * 0.8, r.y, SPIT)
 			k += 2
 	_mm.visible_instance_count = k
 

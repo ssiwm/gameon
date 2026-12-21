@@ -13,8 +13,8 @@ Skany pochodzą z [ambientCG](https://ambientcg.com) — licencja **CC0 1.0** (d
 | grate | MetalWalkway013 |
 | plank | Planks037A |
 | post | Wood096 |
-| wall | Bricks097 (od 1.7.920 mur z przetasowanych cegieł skanu, `brickwork`; kafel 4,76 m zamiast 2,38 m) |
-| terrain | Poly Haven `forest_ground_04` (od 1.7.920; wcześniej proceduralna) |
+| wall | Bricks097 (od 1.7.933 mur z przetasowanych cegieł skanu, `brickwork`; kafel 4,76 m zamiast 2,38 m) |
+| terrain | Poly Haven `forest_ground_04` (od 1.7.933; wcześniej proceduralna) |
 
 Proceduralne: mud, oil, water. Dekale i grime: wyłącznie generatory w repo.
 
@@ -32,7 +32,7 @@ w ścianach wykopu i bryłkach urobku; `world_pbr_import.py --only=dig_dirt,dig_
 
 Skała podziemi z modeli (`rockskin/`): geometria proceduralna z `tools/rockskin/`, kolor i faktura wypalone ze skanów
 Poly Haven (CC0) `rock_face` (stare ściany spękań), `rock_face_03` (świeże przełomy), `gravel_road` (miał na podłodze) i `rough_concrete` (beton hali);
-źródła w `art_src/world/polyhaven/tex/`. Tor drezyny (`rockskin/rs_track_*`, od 1.7.921): geometria i kolory z `tools/rockskin/track_gen.py`,
+źródła w `art_src/world/polyhaven/tex/`. Tor drezyny (`rockskin/rs_track_*`, od 1.7.934): geometria i kolory z `tools/rockskin/track_gen.py`,
 faktura kamieni z `rock_face`, podkładów z `rough_wood`, opaski peronu z `rough_concrete` (Poly Haven, CC0).
 
 Pierwszy plan (`front/pipe_parts.glb`, od 1.7.519): części rur z modelu Poly Haven `modular_industrial_pipes_01` (CC0) — sama geometria wycięta przez `tools/front_parts.py`; tekstury te same co dekoracji `pipes` w `art/items3d/`.
@@ -50,7 +50,7 @@ Obecna tekstura kontra trzej kandydaci po tym samym gradingu, potem zrzuty w grz
 |---|---|---|
 | concrete | **podmieniony** na `dirty_concrete` (1.7.232) | plamy brudu i okruchy zamiast smug; skupiska okruchów powtarzają się co 3 m |
 | metal | zostaje MetalPlates013 | rdzawe kandydaty mają beżowo-różowy odcień i lustrzane powtórzenia, `metal_plate` to blacha ryflowana (kafel 0,5 m) |
-| terrain | zostaje materiał proceduralny (do 1.7.919; od 1.7.920 `forest_ground_04`, bo z bliska proceduralne igły wyglądały jak plecionka) | kandydaci (`forrest_ground_01`, `leaves_forest_ground`, `brown_mud_leaves_01`) są rozmyci albo wyglądają jak żwir |
+| terrain | zostaje materiał proceduralny (do 1.7.932; od 1.7.933 `forest_ground_04`, bo z bliska proceduralne igły wyglądały jak plecionka) | kandydaci (`forrest_ground_01`, `leaves_forest_ground`, `brown_mud_leaves_01`) są rozmyci albo wyglądają jak żwir |
 | wall (cegła) | zostaje Bricks097 | `dark_brick_wall`, `red_brick_03`, `worn_brick_wall` są bardziej jednolite od obecnej ściany z łatami tynku |
 | plank, post, grate | bez porównania | to tylko zapas, gdy brak modelu kładki lub słupa |
 

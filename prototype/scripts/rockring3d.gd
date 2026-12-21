@@ -1,5 +1,5 @@
 extends RefCounted
-## Strop, boki, podłoga i krawędź przekroju podziemi z modeli — razem z `Rockskin3D` (wyjątek R0 w `GDD.md` §23.3), od 1.7.916 na stałe.
+## Strop, boki, podłoga i krawędź przekroju podziemi z modeli — razem z `Rockskin3D` (wyjątek R0 w `GDD.md` §23.3), od 1.7.929 na stałe.
 ## Obrys wnętrza w pasach `FRONT` z kluczem `"skin": true` dostaje pasy z `tools/rockskin/` (`rock_gen.py --kind`): odłupana warga
 ## przekroju, strop i boki z uskokami, podłoga z płyt skalnych i ubitego miału. Dev `--noring`: sama ściana tła, jak w 1.7.900 (A/B).
 ## Tylko widok: kolizja, wzrok wrogów i nawigacja idą z siatki mapy. Skała wyłącznie się cofa, więc nic nie wchodzi w otwór ani przed przekrój.
