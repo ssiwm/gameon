@@ -8,8 +8,8 @@ extends RefCounted
 ##
 ## Moduły nie znają kształtu wnętrza. Przy stropie, bokach, wnęce i na końcach pasa dociąga je do krawędzi shader wierzchołków według mapy
 ## pasa (`area_map`): głębokość powierzchni średniej, siła reliefu i ściemnienie styku. Na końcu pasa skała wychodzi przed płyty sąsiedniej
-## płaskiej ściany i chowa się za nie na OPEN_OUT m — styk jest poszarpany, a nie prosty. Przy wnęce skała leży za licem kamiennej ramy
-## i kończy się pod nią; otwór wycina `_cut` (bez `discard` w shaderze). Grafiti ze ściany tła rzutują na relief węzły `Decal`.
+## płaskiej ściany i chowa się za nie na OPEN_OUT m — styk jest poszarpany, a nie prosty. Przy wnęce skała leży za licem ramy (beton,
+## w sztolni drewniane odrzwia — `niches3d.gd`) i kończy się pod nią; otwór wycina `_cut` (bez `discard` w shaderze). Grafiti ze ściany tła rzutują na relief węzły `Decal`.
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -44,7 +44,7 @@ const RELIEF_LAP := 0.45                   ## jak RELIEF_WALL, na linii powtórz
 const RELIEF_SIGN := 0.4                   ## jak RELIEF_WALL, pod napisem: na pełnym reliefie litery rozjeżdżały się w perspektywie i z boku nie dało się ich przeczytać
 const ROOM_PAD := 0.15                     ## m: zapas wokół czoła pokoju (filtr mapy pasa)
 const ROOM_FRAME := 0.4                    ## m: na tylu od ramy okna skała przechodzi z Z_NICHE na Z_ROOM
-const FRAME_IN := 0.12                     ## m: tyle skała zachodzi pod ramę wnęki (ościeże 0,26 m, nadproże 0,38 m)
+const FRAME_IN := 0.12                     ## m: tyle skała zachodzi pod ramę wnęki (ościeże 0,26 m, nadproże 0,38 m; w sztolni stojak 0,28 m od x0 + 0,02, stropnica 0,30 m)
 const TONE := Vector3(0.97, 1.15, 1.36)    ## mnożnik albedo: ton i jasność płaskiej skały obok (pomiar w grze 2026-12-19)
 const TONE_VAR := 0.09                     ## o tyle jaśnieje i ciemnieje skała wzdłuż tunelu, falami dłuższymi niż kadr: w tunelu 1.2 (360 m) ten sam wzór wraca co 32 m
 const DECAL_Z := -2.6                      ## m: środek rzutu grafiti na skałę
@@ -295,7 +295,7 @@ static func _crates(rows: Array) -> Dictionary:
 				out[Vector2i(c, r)] = true
 	return out
 
-## Otwory wnęk w pasie (m, układ widoku 3D): obrys kamiennej ramy zmniejszony o FRAME_IN — brzeg skały chowa się w ramie.
+## Otwory wnęk w pasie (m, układ widoku 3D): obrys ramy zmniejszony o FRAME_IN — brzeg skały chowa się w ramie.
 static func holes(a: Dictionary, niches: Array) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	for n: Dictionary in niches:
