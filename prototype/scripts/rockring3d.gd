@@ -126,6 +126,76 @@ static func segments(rows: Array, front: Array) -> Array[Dictionary]:
 	plan["segments"] = out
 	return out
 
+## Ściany po zawale: krawędzie obszarów skóry otwarte w `before`, a zamknięte bryłą w `after` (1.1: bok (231, 29–33); 1.2: bok (66, 36–38)
+## i strop (67–70, 41)). Pasy całej mapy powstają raz z wierszy sprzed zawału (krok `rock`), więc taka ściana była płaskim bokiem kafla,
+## jaśniejszym od skały wokół. Do tego krawędzie tuż przy zawale, które były bryłą, ale pasa przed zawałem nie dostały: ich narożnik
+## zewnętrzny wychodził na otwarty jeszcze zawał (1.2: strop (66, 41) i (71, 41), podłoga (66, 38)); po zawale leżą w linii albo w narożniku
+## wewnętrznym między pasem sprzed zawału a nową ścianą. Puste bez skóry albo przy tych samych wierszach. Ustawia warstwy skały
+## (`Level3D.set_strata`) dla `after`.
+static func fall_segments(before: Array, after: Array, front: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not on() or is_same(before, after) or before.is_empty():
+		return out
+	var striped := {}                                                # krawędzie pasów sprzed zawału (wspólne dla obu wersji)
+	Level3D.set_strata(before)
+	for g: Dictionary in segments(before, front):
+		for e: Vector3i in g["edges"]:
+			striped[e] = true
+	Level3D.set_strata(after)
+	var was := Rockskin3D._crates(before)
+	var crates := Rockskin3D._crates(after)
+	for a: Dictionary in Rockskin3D.plan(front, before):
+		var shut := {}                                               # komórki obszaru zamknięte zawałem
+		for o: Vector2i in a["cells"]:
+			if _open(before, was, o.x, o.y) and not _open(after, crates, o.x, o.y):
+				shut[o] = true
+		if shut.is_empty():
+			continue
+		var mats := {}
+		for o: Vector2i in a["cells"]:
+			if Rockskin3D.in_zone(o.x, o.y) or not _open(after, crates, o.x, o.y):
+				continue
+			for side: int in Side.values():
+				var e := Vector3i(o.x, o.y, side)
+				var k := solid_of(e)
+				if _open(after, crates, k.x, k.y) or striped.has(e):
+					continue                                         # dalej otwarta albo pas już ma
+				if not _open(before, was, k.x, k.y) and not _near(shut, o) and not _near(shut, k):
+					continue                                         # bryła bez pasa z dala od zawału: powód sprzed zawału zostaje
+				var m := _mat(after, k)
+				if m != "" and (m != "T" or side == Side.FLOOR):
+					mats[e] = m
+		var n0 := out.size()
+		for floor_only: bool in [false, true]:
+			_chains(after, crates, mats, floor_only, float(int(a["ph"])) * MOD, out)
+		var built := striped.duplicate()
+		for g: Dictionary in out.slice(n0):
+			for e: Vector3i in g["edges"]:
+				built[e] = true
+		for g: Dictionary in out.slice(n0):                          # wpuszczony w pas, którego nie ma (1.2: podłoga (66, 38) na jednym kaflu): dosunięty
+			var es: Array = g["edges"]
+			for end: Array in [["e0", es[0], -1], ["e1", es[-1], 1]]:
+				if int(g[end[0]]) == End.THROUGH and not built.has(_link(after, crates, end[1], end[2])[0]):
+					g[end[0]] = End.BUTT
+	return out
+
+## Czy `k` albo któraś z ośmiu sąsiednich komórek jest w `cells`.
+static func _near(cells: Dictionary, k: Vector2i) -> bool:
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if cells.has(k + Vector2i(dx, dy)):
+				return true
+	return false
+
+## Pasy ścian po zawale (`fall_segments`) pod jednym węzłem `RockFall` w `root` (wersja świata po zawale).
+static func build_fall(root: Node3D, segs: Array[Dictionary]) -> void:
+	if segs.is_empty():
+		return
+	var top := Node3D.new()
+	top.name = "RockFall"
+	root.add_child(top)
+	build_segs(top, segs)
+
 ## Łańcuchy krawędzi tego samego materiału: strop z bokami albo sama podłoga. `ph` — przesunięcie wzoru (m), jak w `Rockskin3D.areas`.
 static func _chains(rows: Array, crates: Dictionary, mats: Dictionary, floor_only: bool, ph: float, out: Array[Dictionary]) -> void:
 	var mine := {}
@@ -212,12 +282,18 @@ static func boxes(rows: Array, front: Array) -> Dictionary:
 	var out := {}
 	if not on():
 		return out
+	cut(rows, segments(rows, front), out)
+	return out
+
+## Wycięcia pod odcinkami `segs` dopisane do `out` (kafel już przycięty traci resztę ze swoich prostokątów). `rows` — wiersze, w których
+## kafle pod pasem są bryłą.
+static func cut(rows: Array, segs: Array[Dictionary], out: Dictionary) -> void:
 	var gone := {}                                                 # kafel → wycięte prostokąty
 	var take := func(k: Vector2i, q: Rect2) -> void:
 		if not gone.has(k):
 			gone[k] = []
 		(gone[k] as Array).append(q)
-	for g: Dictionary in segments(rows, front):
+	for g: Dictionary in segs:
 		var d := float(CUT[g["strip"]])
 		for e: Vector3i in g["edges"]:
 			match e.z:
@@ -235,13 +311,14 @@ static func boxes(rows: Array, front: Array) -> Dictionary:
 		if not Level3D.is_solid_ch(Level3D._ch(rows, k.x, k.y)):
 			continue
 		var rest: Array[Rect2] = [Rect2(0.0, 0.0, T, T)]
+		if out.has(k):
+			rest.assign(out[k])
 		for q: Rect2 in gone[k]:
 			var next: Array[Rect2] = []
 			for b in rest:
 				next.append_array(_minus(b, q))
 			rest = next
 		out[k] = rest
-	return out
 
 ## Prostokąt `b` bez prostokąta `q` (najwyżej cztery kawałki).
 static func _minus(b: Rect2, q: Rect2) -> Array[Rect2]:
@@ -261,10 +338,13 @@ static func _minus(b: Rect2, q: Rect2) -> Array[Rect2]:
 static func build(root: Node3D, rows: Array, front: Array) -> void:
 	if not on():
 		return
+	build_segs(root, segments(rows, front))
+
+## Moduły odcinków `segs` pod `root`.
+static func build_segs(root: Node3D, segs: Array[Dictionary]) -> void:
 	var mats := {}
 	var caps := {}                                                 # Vector3i(pole x, pole y, 1 — beton) → [wierzchołki, normalne, indeksy]
 	var tile := {"R": Level3D.rock_material(), "C": Level3D.concrete_material(), "T": Level3D.concrete_material()}
-	var segs := segments(rows, front)
 	for j in segs.size():
 		var g := segs[j]
 		var strip: String = g["strip"]

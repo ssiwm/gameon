@@ -1345,6 +1345,11 @@ static func set_skin(cells: Dictionary, boxes := {}) -> void:
 	skin_cells = cells
 	skin_boxes = boxes
 
+## Grunt pod runem poza siatką kafli (`logstep3d.gd` `lift`): (x, wierzch kafla y, z[, margines]) → o ile podnieść kępę, −1 — pominąć (lico z kłód, kafel
+## cofnięty). Pusty — bez zmian. Kępy pomija się albo podnosi dopiero po wszystkich losowaniach, więc reszta mapy zostaje na miejscu.
+static var ground_lift := Callable()
+const GROUND_EDGE_SKIP := 0.3              ## m: trawa i kępy krawędzi przekroju tak daleko od lica z kłód w głąb stopnia znikają
+
 const FLOOR_CUT := 0.05                    ## m: o tyle niżej kończy się beton pod posadzką z modeli
 static var floor_cuts: Array[Vector3] = [] ## posadzki z modeli (`floor3d.gd`): x — wiersz podłogi, y i z — początek i koniec wycięcia (m)
 
@@ -6352,6 +6357,11 @@ static func build_undergrowth(parent: Node3D, rows: Array) -> void:
 				var b := Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)).scaled(Vector3(wd, h, wd))
 				var kind := "fern_a" if fern else ("grass_a" if rng.randf() < 0.6 else "grass_b")
 				var at := top + Vector3(rng.randf_range(-0.5, 0.5) * T, -h * (0.42 if fern else 0.04), z)
+				if ground_lift.is_valid():                                   # stopnie z kłód: nad licem nic, na skarpie wyżej
+					var dy: float = ground_lift.call(at.x, top.y, at.z)
+					if dy < 0.0:
+						continue
+					at.y += dy
 				if bogs.is_empty() or bog_k(at.x, at.z) < 0.3:              # bagno przy korycie bez runa
 					(xf[kind] as Array).append(Transform3D(b, at))
 					(win[kind] as Array).append(split and patch_hit(c, r))
@@ -6448,20 +6458,26 @@ static func build_front_edge(parent: Node3D, rows: Array) -> void:
 				var b := Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)) * Basis(Vector3.RIGHT, rng.randf_range(1.9, 2.6) if hang else rng.randf_range(0.5, 1.0))
 				var at := Vector3(top.x + rng.randf_range(-0.5, 0.5) * T, top.y - (0.06 if hang else 0.03), DEPTH_FRONT + (0.03 if hang else rng.randf_range(-0.12, 0.02)))
 				var gk := "grass_a" if rng.randf() < 0.6 else "grass_b"
+				if ground_lift.is_valid() and float(ground_lift.call(at.x, top.y, DEPTH_FRONT, GROUND_EDGE_SKIP)) < 0.0:
+					continue                                       # lico z kłód: wierzch stopnia cofnięty, trawa wisiałaby w powietrzu
 				(xf[gk] as Array).append(Transform3D(b * Basis.from_scale(Vector3(w, h, w)), at))
 				(win[gk] as Array).append(split and patch_hit(c, r))
 			if rng.randf() < 0.35:                                 # niska kępa tuż przed bryłą
 				var h2 := rng.randf_range(0.12, 0.32)
 				var b2 := Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)).scaled(Vector3(h2 * 1.3, h2, h2 * 1.3))
-				(xf["grass_a"] as Array).append(Transform3D(b2, Vector3(top.x + rng.randf_range(-0.5, 0.5) * T, top.y - 0.04, DEPTH_FRONT + rng.randf_range(0.05, 0.5))))
-				(win["grass_a"] as Array).append(split and patch_hit(c, r))
+				var at2 := Vector3(top.x + rng.randf_range(-0.5, 0.5) * T, top.y - 0.04, DEPTH_FRONT + rng.randf_range(0.05, 0.5))
+				if not ground_lift.is_valid() or float(ground_lift.call(at2.x, top.y, DEPTH_FRONT, GROUND_EDGE_SKIP)) >= 0.0:
+					(xf["grass_a"] as Array).append(Transform3D(b2, at2))
+					(win["grass_a"] as Array).append(split and patch_hit(c, r))
 			if rng.randf() < 0.5 and is_solid_ch(_ch(rows, c, r + 1)):      # korzenie na przekroju
 				var rh := rng.randf_range(0.8, 2.2)
 				var rw := rng.randf_range(1.0, 2.2)
 				var rk := "roots_a" if rng.randf() < 0.5 else "roots_b"
-				(xf[rk] as Array).append(
-					Transform3D(Basis().scaled(Vector3(rw, rh, 1.0)), Vector3(top.x + rng.randf_range(-0.4, 0.4) * T, top.y - rng.randf_range(0.02, 0.15), DEPTH_FRONT + 0.012)))
-				(win[rk] as Array).append(split and patch_hit(c, r))
+				var at3 := Vector3(top.x + rng.randf_range(-0.4, 0.4) * T, top.y - rng.randf_range(0.02, 0.15), DEPTH_FRONT + 0.012)
+				# korzenie (szer. rw) nie zachodzą na krążki kłód lica: wolne od niego o pół szerokości i grubość kłód
+				if not ground_lift.is_valid() or float(ground_lift.call(at3.x, top.y, DEPTH_FRONT, rw * 0.5 + 0.25)) >= 0.0:
+					(xf[rk] as Array).append(Transform3D(Basis().scaled(Vector3(rw, rh, 1.0)), at3))
+					(win[rk] as Array).append(split and patch_hit(c, r))
 	# siatki: skrzyżowane karty trawy (podstawa w y = 0) i płaski czworokąt korzeni wiszący w dół od y = 0 (nasada z tekstury u góry)
 	var gv := PackedVector3Array()
 	var guv := PackedVector2Array()
