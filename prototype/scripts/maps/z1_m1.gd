@@ -7,7 +7,7 @@ extends RefCounted
 ## przy wylocie jaskini i wraca na zachód przez jaskinię, obóz i polanę, a las budzą FINALE_SPAWNS i przechodzący Stalker (także w EXTRACT).
 ## Bród (od 1.7.284, MAPS_PLAN.md §1.4 W3; kol. 18–37, bez przesuwania mapy): płycizna (woda: wolniej, bieg chlapie i jest głośniejszy), dalej błoto
 ## (tłumi kroki, grzęźniesz); nad błotem skarpa 4 kafle wyżej, na niej śpi Wołek (na kucaka przejdziesz, wyprostowany go budzisz), obok złom; porada „ford”.
-## Układ (od zachodu): start → bród → polana z ogniskiem (nieśmiertelnik 1, cztery Trzoski: strzelasz i słyszysz hałas) →
+## Układ (od zachodu): start → bród → polana z ogniskiem (nieśmiertelnik 1; samotny zwiadowca na skraju, dalej trzy Trzoski z przewodnikiem przy zwłokach: strzelasz i słyszysz hałas) →
 ## obóz patrolu (kol. 77–140, MAPS_PLAN.md M1a; nieśmiertelnik 2): pod zerwanym mostem w niecce śpi wataha (5 Trzosków, przewodnik pod dziurą).
 ## Most stoi 5 kafli (80 px) nad nimi: na kucaka przejdziesz (budzi 45 px), wyprostowany budzisz (90 px). Dziury (8 kafli) nie da się przeskoczyć —
 ## cicha droga to konary nad mostem (9 kafli nad watahą) i zeskok na wschodni most z dala od śpiących; głośna — zeskok do niecki i walka,
@@ -111,7 +111,7 @@ const FRONT := [
 	# do otworu `:` pod salą; strop wyżej w mijance, komorze pod niecką obozu (lej do włazu — otwór w stropie), wnęce z baterią i nad zalanym
 	# odcinkiem (gniazdo ćm pod stropem, woda w niecce podłogi). Od 1.7.623 zestaw `mine` (U4): drewniana obudowa zamiast rur; wschodni
 	# koniec dolnej galerii pod betonem bunkra zostaje przy `tunnel`.
-	# "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`), tylko z flagą `--rockskin`
+	# "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`)
 	{"set": "mine", "c0": 44, "c1": 75, "r0": 30, "r1": 34, "shell": true, "skin": true},
 	{"set": "mine", "c0": 76, "c1": 84, "r0": 28, "r1": 34, "shell": true, "skin": true},     # mijanka
 	{"set": "mine", "c0": 85, "c1": 99, "r0": 30, "r1": 34, "shell": true, "skin": true},
@@ -177,7 +177,7 @@ const MAP := [
 	"##.............................------.......................---............................######--.w..w.....w......w....w.--######.....................---------..---------....--------...........................w....---...w..........w....w.....................##",
 	"##............................w......w...................................................########...w..w.....w......w....w...########..............................................................................w..........w..........w....w.....................##",
 	"##..........................--w......w...................---...........................##########--.w..w.....w......w....w.--##########.....................................---.........---........................w---.......w..........w....w.....................##",
-	"##....S..S....E...............w......wa.....kk....T....T......F...T...T..u...........############...wT.w.T..Tw......T....T...############....................................................F.........u...f.......w..........w......a...w....w.....................##",
+	"##....S..S....E...............w......wa.....kk....T.........T.F..T....T..u...........############...wT.w.T..Tw......T....T...############....................................................F.........u...f.......w..........w......a...w....w.....................##",
 	"##################~~~~~~~~~mmmmmmmmmmm##----###################################################################----##############################################################################-----##############################################bbbbbbbbbb########",
 	"##################~~~~~~~~~#############b---###################################################################b---##############################################################################bb---############################################bbbbbbbbbb##########",
 	"########################################bbbb###################################################################bbbb##############################################################################bbbbb##########################################bbbbbbbbbb############",
@@ -188,7 +188,7 @@ const MAP := [
 	"########################################---b################################bbbbbbbbb###############bbbbbbbbbbb---bbbbbbbbbbbb###########bbbbb########bbbbbbbbbbZbbZbbbbbbbbbbbb#################---bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb######################",
 	"########################################bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb########################",
 	"########################################b---bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb---bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb---bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb##########################",
-	"########################################bbbbbbbubb%bbbbbbbbbbbbbbbbbbbbbbbbbbbkbbbbubbbbbbbbbbbbbbbbbbbubbbbbbbbbbbbbbbbbbkbbbbbbbbbbbbbbbybabbb!b^bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:bbbbbbbbbbbbubFbbbbTbbbWbbTbbbbbbbbTbbbbWbbb############################",
+	"########################################bbbbbbbubb%bbbbbbbbbbbbbbbbbbbbbbbbbbbkbbbbubbbbbbbbbbbbbbbbbbbubbbbbbbbbbbbbbbbbbkbbbbbbbbbbbbbbbybabbb!b^bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:bbbbbbbbbbbbubFbbbbTbbbWbbTbbbbbbTbbbbbbWbbb############################",
 	"########################################################################################################################################################~~~~~~~~~~~~~~~~~~~~~~############################################bbbb########################################",
 	"########################################################################################################################################################~~~~~~~~~~~~~~~~~~~~~~############################################---b########################################",
 	"##########################################################################################################################################################################################################################bbbb########################################",

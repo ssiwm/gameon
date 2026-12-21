@@ -1,4 +1,4 @@
-"""Skała ścian podziemi (`--rockskin`), krok 2: podział pasa na moduły i wypiek tekstur do UV.
+"""Skała ścian podziemi, krok 2: podział pasa na moduły i wypiek tekstur do UV.
 
 Wejście: strip.npz z `rock_gen.py` + skany Poly Haven (CC0) rock_face (stare ściany spękań) i rock_face_03 (świeże przełomy).
 Wyjście: 4 kolumny (a–d po 8,01 m) × 3 rzędy (0–2 od podłogi): rs_<k><r>.glb + _albedo.jpg (sRGB), _osn.png (normalna w przestrzeni obiektu),

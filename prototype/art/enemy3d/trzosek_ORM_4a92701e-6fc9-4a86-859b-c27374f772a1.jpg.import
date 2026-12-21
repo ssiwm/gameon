@@ -9,7 +9,7 @@ metadata={
 "vram_texture": true
 }
 generator_parameters={
-"md5": "421ee0b96bac41bcffebd975a617d9e5"
+"md5": "73e454bbf0bca543c98dcb6aca192b71"
 }
 
 [deps]
@@ -29,8 +29,8 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
-roughness/mode=0
-roughness/src_normal=""
+roughness/mode=3
+roughness/src_normal="res://art/enemy3d/trzosek_NormalGL_4a92701e-6fc9-4a86-859b-c27374f772a1.webp"
 process/channel_remap/red=0
 process/channel_remap/green=1
 process/channel_remap/blue=2

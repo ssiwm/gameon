@@ -71,6 +71,7 @@ func _process(_dt: float) -> bool:
 		_check_map(f.get_basename(), consts.get("MAP", []), front, consts.get("FRONT_SKIP", []))
 		_check_shell(f.get_basename(), consts.get("MAP", []), front, consts.get("FRONT_SKIP", []), consts.get("DIG_ZONES", []))
 		_check_sky_edges(f.get_basename(), consts.get("MAP", []))
+		_check_reeds(f.get_basename(), consts.get("MAP", []))
 		_check_dig_entrances(f.get_basename(), consts.get("MAP", []), front, consts.get("FRONT_SKIP", []), consts.get("DIG_ZONES", []))
 	_check(total > 0, "żadna mapa nie ma pierwszego planu (pilot na z1_m2)")
 	_check_skip()
@@ -446,6 +447,7 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 		for b: Dictionary in Level3D.buildings:
 			_check_vault_one(rows, b, "B1 hala")
 			_check(not bool(b.get("cut_cols", true)), "B1: słupy w płaszczyźnie przekroju zasłaniają arenę")
+			_check((load("res://scripts/maps/z1_b1.gd") as Script).get_script_constant_map().get("MOONLIGHT", true) == false, "B1: księżyc świeci przez strop zakopanej hali")
 			var p := Building3D.parts(b, rows)
 			var niches: Array = (load("res://scripts/maps/z1_b1.gd") as Script).get_script_constant_map().get("NICHES", [])
 			var wet := 0
@@ -479,6 +481,17 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 
 
 ## FRONT_SKIP: zakres bez pierwszego planu nie dostaje żadnego elementu (z zapasem MARGIN).
+## Trzcina rośnie tylko pod gołym niebem (1.7.931): pod dachem i w sztolni nie ma kęp, a więc i kryjówki (`level.gd _build_reed_cells`, ta sama reguła).
+func _check_reeds(map_id: String, rows: Array) -> void:
+	var root := Node3D.new()
+	Level3D.build_liquid_props(root, rows)
+	var roof := {}
+	for p in Level3D.reed_spots:
+		var c := floori(p.x / Level3D.T)
+		# wiersz brzegu: kępa stoi na jego wierzchu albo do pół kafla niżej, na dnie niecki
+		_check(not Level3D._roofed(rows, c, floori(-p.y / Level3D.T + 0.1), roof), "%s: trzcina pod dachem (kolumna %d, y %.2f)" % [map_id, c, p.y])
+	root.free()
+
 ## Krawędzie mapy w widoku 3D (`Level3D.sky_edges`): nad gruntem sąsiedniej kolumny dwie skrajne kolumny to powietrze (bez słupa ziemi
 ## do nieba), od gruntu w dół bez zmian; poza krawędziami wiersze identyczne.
 func _check_sky_edges(map_id: String, rows: Array) -> void:
@@ -686,7 +699,7 @@ func _check_ground(root: Node3D, y_floor: float) -> void:
 	var verts := PackedVector3Array()
 	for p: MeshInstance3D in plates:
 		_check(p.layers == LAYER_WORLD and p.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "podłoże: warstwa albo cień")
-		_check(p.material_override == Level3D.make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic"), "podłoże: inny materiał niż bryła gruntu")
+		_check(p.material_override == Level3D.terrain_cut_material(), "podłoże: inny materiał niż bryła gruntu")
 		bb = p.mesh.get_aabb() if bb.size == Vector3.ZERO else bb.merge(p.mesh.get_aabb())
 		verts.append_array(p.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 	_check(bb.end.z >= float(Front3D.GROUND_Z[Front3D.GROUND_Z.size() - 1]) - 0.01 and bb.position.z < Level3D.DEPTH_FRONT, "podłoże: nie sięga od bryły do %.0f m (%.2f..%.2f)" % [Front3D.GROUND_Z[Front3D.GROUND_Z.size() - 1], bb.position.z, bb.end.z])
@@ -1089,6 +1102,26 @@ func _check_vault(rows: Array) -> void:
 	_check(Level3D.interior_ribs(rows).is_empty(), "kryjówka: żebra z kafli w budynku 3D (%s)" % [Level3D.interior_ribs(rows)])
 	for b: Dictionary in Level3D.buildings:
 		_check_vault_one(rows, b, "kryjówka %d–%d r%d" % [int(b["c0"]), int(b["c1"]), int(b["r0"])])
+		# żebra stropu płytkie i kończą się przed przekrojem (1.7.932): pełne (1,06 m) stały przed ścianą rzędem czarnych końców jak zęby piły
+		var rib: Array = b.get("ribs", [])
+		var ribs := 0
+		for xf: Transform3D in Building3D.parts(b, rows)["beam"]:
+			var sz := xf.basis.get_scale()
+			if rib.size() == 3 and is_equal_approx(sz.x, float(rib[0])):
+				ribs += 1
+				_check(sz.y < 0.5 and xf.origin.z + sz.z * 0.5 < Level3D.SHELL_Z - 0.4, "kryjówka: żebro x %.2f — wysokość %.2f m, koniec z %.2f" % [xf.origin.x, sz.y, xf.origin.z + sz.z * 0.5])
+		_check(ribs > 20, "kryjówka: %d żeber stropu" % ribs)
+		# mur z rzędów pudeł bez fazy krawędzi: faza na styku rzędów dawała ciemny rowek co kafel
+		var root := Node3D.new()
+		Building3D.build_one(root, b, rows)
+		var back := root.get_node_or_null("back") as MeshInstance3D
+		var boxes := (Building3D.parts(b, rows)["back"] as Array).size()
+		_check(back != null and (back.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() == 36 * boxes, "kryjówka: ceglana ściana tylna ze ściętymi krawędziami rzędów")
+		root.free()
+	var hub: Dictionary = (load("res://scripts/maps/z1_hub.gd") as Script).get_script_constant_map()
+	for it: Dictionary in Front3D.layout([(hub["FRONT"] as Array)[0]], hub["FRONT_SKIP"], false, Front3D.blocked_x(hub["FRONT"], rows)):
+		var c := floori(float(it["x"]) / Level3D.T)
+		_check(c != 7 and (c < 45 or c > 51), "kryjówka: %s w kolumnie %d zasłania tabliczkę szafek albo napis strefy wyjścia" % [it.get("type", "element"), c])
 
 ## Jeden bunkier w skale (`"vault"`): bez otworów, wszystko między ścianami szczytowymi i za przekrojem, strop bez płyty nad otworami,
 ## słupy tylko w osiach `bays` i nie nad otworem podłogi (kafel podłogi musi być lity — także woda `~` w basenie B1).
@@ -1939,7 +1972,8 @@ func _check_strata() -> void:
 	Level3D.strata_top = PackedInt32Array()
 
 ## Ściana tła pod ziemią (przegląd spójności, pkt 2 — cegła w kieszeniach): w pasach przekroju `mine` i `tunnel` całe tło ze skały, szyb spod
-## posterunku 1.3 skałą tylko poniżej betonu, tło na powierzchni i w budynkach (hale, kryjówka, B1) dalej murem; kratka w skale ma skalne ościeża.
+## posterunku 1.3 skałą tylko poniżej betonu, tło na powierzchni i w budynkach (hale, kryjówka, B1) dalej murem; wnęka kratki w skale ma skalne
+## ściany (`Niches3D._building_wall`), a oprawę samej kratki z betonu (od 1.7.938, sprawdza `test_niches.gd` (7a)).
 func _check_back_rock() -> void:
 	var want_rock := {"z1_m1": [], "z1_m2": [], "z1_m3": []}
 	for m: String in ["z1_m1", "z1_m2", "z1_m3", "z1_hub", "z1_b1"]:
@@ -1978,9 +2012,11 @@ func _check_back_rock() -> void:
 			_check(rock > 50, "%s: tylko %d kafli tła ze skały pod ziemią" % [m, rock])
 		if m == "z1_m3":
 			_check(Level3D.back_rock(40, 33) and Level3D.back_rock(40, 35), "1.3: szyb spod posterunku 3 kafle pod betonem z cegłą zamiast skały")
-			_check(not Level3D.back_rock(40, 27) and not Level3D.back_rock(40, 31) and not Level3D.back_rock(30, 23), "1.3: szyb w betonie albo wnętrze posterunku ze skałą")
+			_check(not Level3D.back_rock(40, 27) and not Level3D.back_rock(40, 29) and not Level3D.back_rock(30, 23), "1.3: szyb w betonie albo wnętrze posterunku ze skałą")
+			_check(Level3D.back_rock(40, 31), "1.3: szyb między gruntem z ceglanym murem")
+			_check(not Level3D.back_rock(97, 30) and not Level3D.back_rock(154, 30), "1.3: szyb z betonu ze skałą zamiast muru")
 			var mat := Niches3D._building_wall({"kind": "vent", "c0": 36, "c1": 36, "r0": 36, "r1": 36})
-			_check(mat == Level3D.rock_back_material(), "1.3: kratka w skalnym tunelu bez skalnych ościeży (ton ściany tła)")
+			_check(mat == Level3D.rock_back_material(), "1.3: wnęka kratki w skalnym tunelu bez skalnych ścian (ton ściany tła)")
 	Level3D.set_shells([], [])
 	Level3D.strata_top = PackedInt32Array()
 	Level3D.solid_top = PackedInt32Array()
@@ -2116,7 +2152,7 @@ func _check_terrain_cut() -> void:
 	_check(rd.contains("diffuse_burley") and rd.contains("up_k") and rd.contains("BACKLIGHT") and rd.substr(rd.find("void fragment()")).contains("NORMAL = "), "trzcina: bez normalnej ku górze, Burleya albo prześwitu — nocą czarna")
 	# skała, strefy kopania i ciecze z plamami: Burley jak StandardMaterial3D świata obok (Lambertem pod kątem do światła o 12–20% ciemniejsze)
 	var lv: Dictionary = (Level3D as Script).get_script_constant_map()
-	for nm: String in ["ROCK_SHADER", "WET_SHADER", "LIQUID_TOP", "LIQUID_FRONT", "LIQUID_DRIP", "POOL_BANK_SHADER", "STREAM_SHADER", "PUDDLE_SHADER", "SPLAT_SHADER", "OIL_STAIN_SHADER"]:
+	for nm: String in ["ROCK_SHADER", "WET_SHADER", "LIQUID_TOP", "LIQUID_FRONT", "LIQUID_DRIP", "POOL_BANK_SHADER", "STREAM_SHADER", "SPLAT_SHADER", "OIL_STAIN_SHADER"]:
 		_check(_render_mode(str(lv[nm])).contains("diffuse_burley"), "Burley: %s liczy rozproszenie Lambertem — ciemniejszy od świata obok" % nm)
 	var dg: Dictionary = (load("res://scripts/dig_ground.gd") as Script).get_script_constant_map()
 	_check(_render_mode(str(dg["SHADER"])).contains("diffuse_burley"), "Burley: dig_ground SHADER liczy rozproszenie Lambertem — szew na brzegu strefy")

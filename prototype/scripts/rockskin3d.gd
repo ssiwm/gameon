@@ -1,14 +1,15 @@
 extends RefCounted
-## Skała ścian tła podziemi z modeli — za flagą `--rockskin` (wyjątek R0 w `GDD.md` §23.3), od 1.7.911 we wszystkich tunelach kampanii.
+## Skała ścian tła podziemi z modeli (wyjątek R0 w `GDD.md` §23.3) — we wszystkich tunelach kampanii, od 1.7.929 na stałe. Dev `--norockskin`:
+## płaskie ściany jak dawniej, do porównań i pomiaru kosztu.
 ## W pasach `FRONT` z kluczem `"skin": true` płaskie płyty ściany tła (`Level3D.build_level`) zastępują moduły wymodelowanej skały
 ## z `tools/rockskin/`: 4 kolumny × 3 rzędy, razem 32 × 12 m, powtarzalne w poziomie — kadr ma ok. 29 m, więc powtórki nie widać; w wyższym
-## szybie rzędy wracają z innych kolumn (`tier`). Bez flagi albo bez plików modułów nic się nie zmienia.
+## szybie rzędy wracają z innych kolumn (`tier`). Bez plików modułów zostają płyty.
 ## Tylko widok: kolizja, wzrok wrogów i nawigacja idą z siatki mapy jak dotąd.
 ##
 ## Moduły nie znają kształtu wnętrza. Przy stropie, bokach, wnęce i na końcach pasa dociąga je do krawędzi shader wierzchołków według mapy
 ## pasa (`area_map`): głębokość powierzchni średniej, siła reliefu i ściemnienie styku. Na końcu pasa skała wychodzi przed płyty sąsiedniej
-## płaskiej ściany i chowa się za nie na OPEN_OUT m — styk jest poszarpany, a nie prosty. Przy wnęce skała leży za licem kamiennej ramy
-## i kończy się pod nią; otwór wycina `_cut` (bez `discard` w shaderze). Grafiti ze ściany tła rzutują na relief węzły `Decal`.
+## płaskiej ściany i chowa się za nie na OPEN_OUT m — styk jest poszarpany, a nie prosty. Przy wnęce skała leży za licem ramy (beton,
+## w sztolni drewniane odrzwia — `niches3d.gd`) i kończy się pod nią; otwór wycina `_cut` (bez `discard` w shaderze). Grafiti ze ściany tła rzutują na relief węzły `Decal`.
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -43,7 +44,7 @@ const RELIEF_LAP := 0.45                   ## jak RELIEF_WALL, na linii powtórz
 const RELIEF_SIGN := 0.4                   ## jak RELIEF_WALL, pod napisem: na pełnym reliefie litery rozjeżdżały się w perspektywie i z boku nie dało się ich przeczytać
 const ROOM_PAD := 0.15                     ## m: zapas wokół czoła pokoju (filtr mapy pasa)
 const ROOM_FRAME := 0.4                    ## m: na tylu od ramy okna skała przechodzi z Z_NICHE na Z_ROOM
-const FRAME_IN := 0.12                     ## m: tyle skała zachodzi pod ramę wnęki (ościeże 0,26 m, nadproże 0,38 m)
+const FRAME_IN := 0.12                     ## m: tyle skała zachodzi pod ramę wnęki (ościeże 0,26 m, nadproże 0,38 m; w sztolni stojak 0,28 m od x0 + 0,02, stropnica 0,30 m)
 const TONE := Vector3(0.97, 1.15, 1.36)    ## mnożnik albedo: ton i jasność płaskiej skały obok (pomiar w grze 2026-12-19)
 const TONE_VAR := 0.09                     ## o tyle jaśnieje i ciemnieje skała wzdłuż tunelu, falami dłuższymi niż kadr: w tunelu 1.2 (360 m) ten sam wzór wraca co 32 m
 const DECAL_Z := -2.6                      ## m: środek rzutu grafiti na skałę
@@ -53,6 +54,7 @@ const DECAL_DEPTH := 1.5                   ## m: głębokość rzutu (−3,35…
 const SEAM := 0.55                         ## m: pas ściemnienia przy stropie i bokach (jak `Level3D._back_seams`)
 const RES := 5                             ## tekseli mapy pasa na kafel
 const PAD := 2                             ## kolumn mapy pasa poza jego końcami
+const NO_SKY := 100.0                      ## m: kanał A mapy obszaru, gdy nad skałą nie ma nieba (`sky_rows`)
 const PATCH_MAX := 24                      ## kafli: największa łata gruntu, która przy skale z modeli zamienia się w skałę (`patches`)
 const LOD := 0.09                          ## `lod_bias` modułów: w 4K rysuje się pierwszy poziom uproszczenia z importu (połowa trójkątów), w 1080p drugi. Na zrzutach
 										   ## w skali 1:1 bez różnicy. Brzegi modułów są na tych poziomach całe (`test_rockskin.gd`).
@@ -60,7 +62,7 @@ const LOD_UP := 0.045                      ## jak LOD, rzędy od drugiego w gór
 										   ## zajmuje cały kadr i w 4K oszczędza to ok. 0,1 ms, a na zrzutach 4K i 1080p obraz jest ten sam.
 const NEAR4: Array[Vector2i] = [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 
-static var force := false                  ## testy headless (`tools/test_rockskin.gd`): skała bez flagi
+static var off := false                    ## testy headless (`tools/test_rockskin.gd`): płaskie ściany bez dopisku `--norockskin`
 static var zones: Array[Rect2i] = []       ## kafle bieżącej mapy, które zmieniają się w czasie gry (`set_zones`): strefy wydobycia i zawały
 static var digs: Array[Rect2i] = []        ## z tego same strefy wydobycia
 static var backed: Array[Rect2i] = []      ## strefy wydobycia, za którymi biegnie skała z modeli (`behind_zone`)
@@ -71,7 +73,7 @@ static var _paint := {}                    ## ścieżka napisu → zmniejszona t
 static var _shader: Shader
 
 static func on() -> bool:
-	return (force or "--rockskin" in OS.get_cmdline_user_args()) and ResourceLoader.exists(DIR + "rs_a0.glb")
+	return not off and not "--norockskin" in OS.get_cmdline_user_args() and ResourceLoader.exists(DIR + "rs_a0.glb")
 
 ## Miejsca, w których kafle zmieniają się w czasie gry: strefy wydobycia (`DIG_ZONES`) i zawały (`COLLAPSE`) jako [c0, r0, c1, r1, …]. Przed `cells`.
 static func set_zones(dig: Array, fall: Array) -> void:
@@ -293,7 +295,7 @@ static func _crates(rows: Array) -> Dictionary:
 				out[Vector2i(c, r)] = true
 	return out
 
-## Otwory wnęk w pasie (m, układ widoku 3D): obrys kamiennej ramy zmniejszony o FRAME_IN — brzeg skały chowa się w ramie.
+## Otwory wnęk w pasie (m, układ widoku 3D): obrys ramy zmniejszony o FRAME_IN — brzeg skały chowa się w ramie.
 static func holes(a: Dictionary, niches: Array) -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	for n: Dictionary in niches:
@@ -455,7 +457,7 @@ static func all_cells(list: Array) -> Dictionary:
 ## Mapa obszaru dla shadera wierzchołków (RES tekseli na kafel, wiersze od r0 do podłogi): R — z powierzchni średniej (m, świat),
 ## G — siła reliefu, B — ściemnienie przy stropie i bokach. `rock` — komórki wszystkich obszarów (`all_cells`): na styku z drugim obszarem
 ## nie ma płyt, więc skała szybciej schodzi za sąsiednią i traci relief — inaczej jej stopa wisiała nad niższą podłogą sąsiada jak półka.
-## `paint` — pola napisów (`signs`).
+## `paint` — pola napisów (`signs`). A — o ile m niżej niż górny brzeg mapy skała się kończy (`sky_rows`).
 static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Array, rock: Dictionary, paint: Array[Rect2]) -> Image:
 	var cut := holes(a, niches)
 	var behind := rooms(a, niches)
@@ -467,7 +469,11 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 	var nr := r1 - r0
 	var zm := Z_OFS + Z_REF
 	var img := Image.create_empty(nc * RES, nr * RES, false, Image.FORMAT_RGBAF)
-	img.fill(Color(Z_WALL, RELIEF_WALL, 1.0))                    # w głębi bryły: tak jak przy jej brzegu
+	var lim := PackedFloat32Array()                              # A każdej kolumny
+	for k in sky_rows(rows, a, crates, rock):
+		lim.append(NO_SKY if k < 0 else float(r0 - k - 1) * T)
+	for c in nc:
+		img.fill_rect(Rect2i(c * RES, 0, RES, nr * RES), Color(Z_WALL, RELIEF_WALL, 1.0, lim[c]))   # w głębi bryły: tak jak przy jej brzegu
 	var wide := nc + 2
 	var kinds := PackedByteArray()
 	kinds.resize(wide * (nr + 2))
@@ -494,7 +500,7 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 			var meet := kind == 2 and rock.has(Vector2i(c0 + c, r0 + r))
 			if close[(r + 1) * wide + c + 1] == 0:                 # z dala od wnętrza
 				if kind == 2:
-					img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(Z_OPEN - OPEN_DROP - OPEN_DEEP, 0.0 if meet else RELIEF_OPEN, 0.0))
+					img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(Z_OPEN - OPEN_DROP - OPEN_DEEP, 0.0 if meet else RELIEF_OPEN, 0.0, lim[c]))
 				continue
 			var wob := OPEN_WOB if kind == 2 and _ragged(c0 + c, r0 + r) else 0.0   # styk wędruje tylko na płaską skałę: na mur skała nie włazi
 			var near: Array[Array] = [[], [], []]                 # prostokąty sąsiadów wg rodzaju (m, układ widoku 3D)
@@ -520,7 +526,7 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 					read.append(q)
 			edge = edge or not read.is_empty()
 			if kind == 0 and not edge:                             # większość pola: pełny relief
-				img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(zm, 1.0, 0.0))
+				img.fill_rect(Rect2i(c * RES, r * RES, RES, RES), Color(zm, 1.0, 0.0, lim[c]))
 				continue
 			for j in RES:
 				for i in RES:
@@ -563,9 +569,28 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 							zn = lerpf(Z_NICHE, Z_ROOM, s_frame)
 							gn = lerpf(RELIEF_NICHE, RELIEF_ROOM, s_frame)
 							s_niche = minf(s_niche, s_room)
-					img.set_pixel(c * RES + i, r * RES + j, Color(lerpf(zn, z, s_niche), lerpf(gn, g, s_niche), 1.0 - smoothstep(0.0, SEAM, d[1])))
+					img.set_pixel(c * RES + i, r * RES + j, Color(lerpf(zn, z, s_niche), lerpf(gn, g, s_niche), 1.0 - smoothstep(0.0, SEAM, d[1]), lim[c]))
 	img.convert(Image.FORMAT_RGBAH)                              # 16 bitów filtruje każda karta, 32 bity — nie każda
 	return img
+
+## Wiersz nieba nad skałą w każdej kolumnie mapy obszaru (od c0 − PAD do c1 + PAD), −1 — nad skałą jest strop albo ściana. Moduł ma 4 m, więc
+## w szybie pod gołym niebem wystawał ponad grunt jak mur za drzewami, także po bokach szybu (1.7.931, gdy skała zastąpiła cegłę u góry szybów).
+## W kolumnie szybu: pierwsza pusta komórka nad jego najwyższą; obok szybu: nad gruntem, w dół albo w górę od tej wysokości.
+static func sky_rows(rows: Array, a: Dictionary, crates: Dictionary, rock: Dictionary) -> PackedInt32Array:
+	var tops: Dictionary = a["tops"]
+	var empty := func(c: int, r: int) -> bool:
+		var k := Vector2i(c, r)
+		return not rock.has(k) and not crates.has(k) and not Level3D.is_solid_ch(Level3D._ch(rows, c, r)) and not Level3D.niche_cells.has(k) \
+			and not in_zone(c, r) and not Level3D.back_wall_at(rows, c, r)
+	var out := PackedInt32Array()
+	for c in range(int(a["c0"]) - PAD, int(a["c1"]) + PAD + 1):
+		var r := int(tops.get(clampi(c, int(a["c0"]), int(a["c1"])), int(a["r0"]) + 1))
+		while r < int(a["r1"]) and empty.call(c, r):              # obok szybu grunt bywa niżej niż jego wylot
+			r += 1
+		while r >= 0 and not empty.call(c, r):
+			r -= 1
+		out.append(r)
+	return out
 
 ## Czy na ścianę tła poza obszarem skała z modeli może wejść postrzępionym brzegiem: płaska skała i tło strefy kopania; mur zostaje z prostym stykiem.
 static func _ragged(c: int, r: int) -> bool:
@@ -731,6 +756,9 @@ void vertex() {
 	vec2 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xy;
 	float rel = VERTEX.z - z_ref;
 	const float D = 0.13;
+	// pod gołym niebem skała kończy się na linii gruntu (`sky_rows`): wyższe wierzchołki schodzą na nią, nierówno, do 7 cm nad nią
+	float over = p.y - area_rect.y - area(p).a - 0.035 * (1.0 + sin(p.x * 5.3) * sin(p.x * 2.1 + 0.7));
+	if (over > 0.0) { VERTEX.y -= over; p.y -= over; }
 	vec4 a = area(p);
 	vec4 ax = area(p + vec2(D, 0.0)) - area(p - vec2(D, 0.0));
 	vec4 ay = area(p + vec2(0.0, D)) - area(p - vec2(0.0, D));

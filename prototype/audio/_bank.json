@@ -1067,6 +1067,74 @@
   "sfx/enemies/shell_roll_loop",
   1
  ],
+ "skoczek_attack_1": [
+  "sfx/enemies/skoczek_attack_1",
+  0
+ ],
+ "skoczek_attack_2": [
+  "sfx/enemies/skoczek_attack_2",
+  0
+ ],
+ "skoczek_attack_3": [
+  "sfx/enemies/skoczek_attack_3",
+  0
+ ],
+ "skoczek_death_1": [
+  "sfx/enemies/skoczek_death_1",
+  0
+ ],
+ "skoczek_death_2": [
+  "sfx/enemies/skoczek_death_2",
+  0
+ ],
+ "skoczek_hiss_1": [
+  "sfx/enemies/skoczek_hiss_1",
+  0
+ ],
+ "skoczek_hiss_2": [
+  "sfx/enemies/skoczek_hiss_2",
+  0
+ ],
+ "skoczek_hiss_3": [
+  "sfx/enemies/skoczek_hiss_3",
+  0
+ ],
+ "skoczek_land_1": [
+  "sfx/enemies/skoczek_land_1",
+  0
+ ],
+ "skoczek_land_2": [
+  "sfx/enemies/skoczek_land_2",
+  0
+ ],
+ "skoczek_shriek_1": [
+  "sfx/enemies/skoczek_shriek_1",
+  0
+ ],
+ "skoczek_shriek_2": [
+  "sfx/enemies/skoczek_shriek_2",
+  0
+ ],
+ "skoczek_step_1": [
+  "sfx/enemies/skoczek_step_1",
+  0
+ ],
+ "skoczek_step_2": [
+  "sfx/enemies/skoczek_step_2",
+  0
+ ],
+ "skoczek_step_3": [
+  "sfx/enemies/skoczek_step_3",
+  0
+ ],
+ "skoczek_step_4": [
+  "sfx/enemies/skoczek_step_4",
+  0
+ ],
+ "skoczek_step_5": [
+  "sfx/enemies/skoczek_step_5",
+  0
+ ],
  "slepiec_attack_1": [
   "sfx/enemies/slepiec_attack_1",
   0
@@ -1591,6 +1659,46 @@
   "sfx/enemies/trzosek_growl_3",
   0
  ],
+ "trzosek_pad_1": [
+  "sfx/enemies/trzosek_pad_1",
+  0
+ ],
+ "trzosek_pad_2": [
+  "sfx/enemies/trzosek_pad_2",
+  0
+ ],
+ "trzosek_pad_3": [
+  "sfx/enemies/trzosek_pad_3",
+  0
+ ],
+ "trzosek_pad_4": [
+  "sfx/enemies/trzosek_pad_4",
+  0
+ ],
+ "trzosek_pad_5": [
+  "sfx/enemies/trzosek_pad_5",
+  0
+ ],
+ "trzosek_rake_1": [
+  "sfx/enemies/trzosek_rake_1",
+  0
+ ],
+ "trzosek_rake_2": [
+  "sfx/enemies/trzosek_rake_2",
+  0
+ ],
+ "trzosek_rake_3": [
+  "sfx/enemies/trzosek_rake_3",
+  0
+ ],
+ "trzosek_rake_4": [
+  "sfx/enemies/trzosek_rake_4",
+  0
+ ],
+ "trzosek_rake_5": [
+  "sfx/enemies/trzosek_rake_5",
+  0
+ ],
  "trzosek_sleep_1": [
   "sfx/enemies/trzosek_sleep_1",
   0
@@ -1613,6 +1721,46 @@
  ],
  "trzosek_snap_3": [
   "sfx/enemies/trzosek_snap_3",
+  0
+ ],
+ "trzosek_step_1": [
+  "sfx/enemies/trzosek_step_1",
+  0
+ ],
+ "trzosek_step_2": [
+  "sfx/enemies/trzosek_step_2",
+  0
+ ],
+ "trzosek_step_3": [
+  "sfx/enemies/trzosek_step_3",
+  0
+ ],
+ "trzosek_step_4": [
+  "sfx/enemies/trzosek_step_4",
+  0
+ ],
+ "trzosek_step_5": [
+  "sfx/enemies/trzosek_step_5",
+  0
+ ],
+ "trzosek_yap_1": [
+  "sfx/enemies/trzosek_yap_1",
+  0
+ ],
+ "trzosek_yap_2": [
+  "sfx/enemies/trzosek_yap_2",
+  0
+ ],
+ "trzosek_yap_3": [
+  "sfx/enemies/trzosek_yap_3",
+  0
+ ],
+ "trzosek_yelp_1": [
+  "sfx/enemies/trzosek_yelp_1",
+  0
+ ],
+ "trzosek_yelp_2": [
+  "sfx/enemies/trzosek_yelp_2",
   0
  ],
  "ui_click": [

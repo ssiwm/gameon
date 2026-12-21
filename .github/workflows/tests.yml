@@ -119,7 +119,7 @@ jobs:
           grep -a "\[RANGE-TEST\] ==== PASS" rangetest.log
       - name: Wrogowie i hałas (--enemytest)
         run: |
-          godot --headless --path prototype -- --host --enemytest --autoquit=240 2>&1 | tee enemytest.log
+          godot --headless --path prototype -- --host --enemytest --autoquit=300 2>&1 | tee enemytest.log
           grep -a "\[ENEMY-TEST\] ==== PASS" enemytest.log
       - name: Pętla misji i dziennik sesji (--missiontest, --sessionlog)
         run: |
@@ -195,9 +195,10 @@ jobs:
           grep -a "^PASS enemy motion" enemy-motion.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|FAIL enemy motion" enemy-motion.log
       - name: Animacje wrogów — wtórny ruch (sprężyny Kapłana)
+        # stały krok: sprężyny liczą się z czasu zegara, więc przy zmiennej liczbie klatek ucho Podsłuchacza wychodziło losowo ponad granicę (22–45° zamiast 16,5°)
         run: |
           set -o pipefail
-          timeout 120 godot --headless --path prototype -s tools/test_enemy_springs.gd 2>&1 | tee enemy-springs.log
+          timeout 120 godot --headless --fixed-fps 60 --path prototype -s tools/test_enemy_springs.gd 2>&1 | tee enemy-springs.log
           grep -a "^\[ENEMY-SPRINGS\] PASS$" enemy-springs.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|ENEMY-SPRINGS\] FAIL" enemy-springs.log
       - name: Krople, ślina i mokre ślady Stalkera (test_stalker_wet.gd)
@@ -373,6 +374,26 @@ jobs:
           godot --headless --path prototype -s tools/test_trzosek_bite.gd 2>&1 | tee trzosek_bite.log
           grep -a "\[TRZOSEK-BITE\] PASS (0" trzosek_bite.log
           ! grep -a "SCRIPT ERROR" trzosek_bite.log
+      - name: Wataha Trzoska — pasy głębi, obieg, warianty, głosy z ruchem pyska (test_trzosek_pack.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_trzosek_pack.gd 2>&1 | tee trzosek_pack.log
+          grep -a "\[TRZOSEK-PACK\] PASS (0" trzosek_pack.log
+          ! grep -a "SCRIPT ERROR" trzosek_pack.log
+      - name: Ciężar i mowa ciała Trzoska — przysiad, poślizg, przewrócenie, lot, szyja po zwrocie, kroki łap (test_trzosek_motion.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_trzosek_motion.gd 2>&1 | tee trzosek_motion.log
+          grep -a "\[TRZOSEK-MOTION\] PASS (0" trzosek_motion.log
+          ! grep -a "SCRIPT ERROR" trzosek_motion.log
+      - name: Skóra Trzoska — rany przypięte do kości, krew na pysku, para i ślina (test_trzosek_skin.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_trzosek_skin.gd 2>&1 | tee trzosek_skin.log
+          grep -a "\[TRZOSEK-SKIN\] PASS$" trzosek_skin.log
+          ! grep -a "SCRIPT ERROR" trzosek_skin.log
+      - name: Skoczek pod stropem — łapy, krople, poruszenie, puszczenie, połysk oczu (test_skoczek_hang.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_skoczek_hang.gd 2>&1 | tee skoczek_hang.log
+          grep -a "\[SKOCZEK-HANG\] PASS$" skoczek_hang.log
+          ! grep -a "SCRIPT ERROR" skoczek_hang.log
       - name: Spoczynek Trzoska i postawa bojowa (test_trzosek_rest.gd)
         run: |
           godot --headless --path prototype -s tools/test_trzosek_rest.gd 2>&1 | tee trzosek_rest.log

@@ -15,6 +15,8 @@ const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
 const IdleLife := preload("res://scripts/idle_life.gd")
+const WolfMotion := preload("res://scripts/wolf_motion.gd")
+const BodyWounds := preload("res://scripts/body_wounds.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const DIR := "res://art/enemy3d/"
@@ -224,8 +226,23 @@ const SPEC := {
 	# na żółtych oczach z tekstury (skupiska tekseli maski oka → trójkąt UV → punkt w pozie spoczynkowej), Żerca w ciemnych migdałach oczu;
 	# czwarta liczba `eye_off` — środek między oczami w bok od kości (głowy modeli nie leżą na osi kości). Żerca i Trzosek mają `eye_glow` 0:
 	# maska HSV zapalała sznur między udami Żercy i bark Trzoska, więc świecą same kulki (`lamp_glow`).
-	"skoczek": {"ao_strength": 0.4, "flare": 0.58, "fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true,
-		"eyes": true, "eye_off": [0.112, 0.088, 0.049, 0.017], "eye_r": 0.011, "eye_lamp": true},
+	# Skoczek (raport Skoczek-AAA V2): bez `eye_light` brał zasięg Wołka (2,6 m) z mgłą — w locie i w każdej zapowiedzi palił ciało i 2,6 m
+	# podłogi na pomarańczowo. Teraz krótkie światło tylko na ciało i graczy (`eye_light_layers`), w locie bez lampy — tylko błysk przy puszczeniu stropu (`DROP_FLASH`)
+	# Zwis (etap 1, A1, V3, L6): `ceiling_grip` — dłonie i stopy na spodzie stropu (`_ceiling_grip`), oddech, przełożenia łap z pyłem i zgrzytem
+	# w poruszeniu, krople z pyska, połysk oczu w pobliżu snopu latarki; `hang_h` px od stropu do punktu symulacji (do 1.7.924 model wisiał
+	# o `frame_h` wyżej i do połowy chował się w stropie); `track` — głowa za graczem w poruszeniu (enemy_ambusher.gd `view_extra`)
+	# Walka (etap 2, A2): `land_k` — ugięcie na czterech łapach po lądowaniu (× klucz `landing`), spadek spod stropu z łapami szeroko (`_drop_fall`),
+	# skok pod strop (`climb`) obraca go do góry nogami już w locie
+	# Głos i trafienia (etap 3, S1, S3, A4): `steps.claws` — szybki, suchy stukot pazurów w biegu (EnemyFx.claws, bez wstrząsu), `steps.land` —
+	# chrzęst pazurów przy każdym lądowaniu (spadek, doskok, odskok; zdarzenie `claws_land`), `limb_jerk` — szarpnięcie łap po stronie trafienia
+	# (z przodu dłonie, z tyłu stopy; ułamki zasięgu łapy, s, × przy ciężkim), `wounds.pinned` — rany przypięte do kości jak u Trzoska
+	"skoczek": {"ao_strength": 0.4, "flare": 0.58, "eye_light": {"range": 0.85, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.22, -0.06, 0.24]},
+		"fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true,
+		"eyes": true, "eye_off": [0.112, 0.088, 0.049, 0.017], "eye_r": 0.011, "eye_lamp": true,
+		"ceiling_grip": true, "hang_h": 14.0, "track": [0.0, 0.0, 50.0, 50.0], "land_k": 1.8,
+		"steps": {"claws": "skoczek_step", "land": "skoczek_land", "db": -5.0, "pitch": 1.0, "land_db": -5.0},
+		"hit_amp": 1.4, "hit_zones": {"heavy": [1.4, 0.0, 0.0]}, "limb_jerk": {"back": 0.3, "lift": 0.22, "dur": 0.28, "heavy": 1.6, "deg": 30.0},
+		"wounds": {"pinned": true, "r": 0.06, "grow": 0.3, "drip": [1.4, 2.4, 1.6]}},
 	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
 	"zerca": {"ao_strength": 0.4, "flare": 0.52, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
@@ -237,7 +254,14 @@ const SPEC := {
 	# Światło zapowiedzi (raport Trzosek-AAA V2): do 1.7.907 domyślne, ustawione pod Wołka — 2,6 m zasięgu przy wilku długości 1,72 m, więc podłoga
 	# była jaśniejsza niż w snopie latarki, a kłów nie było widać. Teraz krótkie, tuż przed pyskiem od strony kamery, tylko na wilki i graczy.
 	"trzosek": {"ao_strength": 0.5, "flare": 0.35, "eye_light": {"range": 1.05, "energy": 2.6, "atten": 0.8, "fog": 0.0, "at": [0.30, -0.10, 0.26]}, "fit": ["length", 21.0], "frame_h": 22.0, "cycle": 0.33, "quad": true, "yaw": -90.0, "clips": true, "idle_t": 0.0, "death_dur": 1.0, "rest": true, "death_floor": true,
-		"jaw": "tripo__Head_3", "turn_time": 0.28,
+		"jaw": "tripo__Head_3", "turn_time": 0.28, "variants": {"scars": "res://art/enemy3d/trzosek_scars.png"},
+		"springs": [["bone_31", "tripo__Tail_3", 3.0, 0.45, 0.2, 0.08]], "paws": {"db": -8.0, "walk": 6.0, "pitch": 1.0},
+		# skóra i ciało (raport Trzosek-AAA V3, V4): `sheen` — odbicie na wprost (mokry mięsień zamiast suchego rogu); `wounds.pinned` — rany
+		# przypięte do kości (body_wounds.gd) zamiast plam w UV; `maw` — promienie krwi na pysku (m) po pierwszym i po kolejnym celnym ugryzieniu;
+		# `breath_fx` — wielkość obłoczków pary; `spit_fx` — nitka śliny z żuchwy w postawie bojowej (stalker_wet.gd `spit`)
+		"sheen": 0.028, "wounds": {"pinned": true, "r": 0.085, "grow": 0.3, "drip": [1.5, 2.6, 1.6]}, "maw": [0.13, 0.18], "breath_fx": 0.55,
+		"spit_fx": {"mouth": ["tripo__Head_3", 0.1, 0.185, 0.035], "n": 1, "every": [1.3, 3.2], "len": [0.1, 0.24], "grow": 1.1, "r": [0.007, 0.013]},
+		"lanes": {"z": [0.3, -0.05, 0.6], "bite": 0.3, "circle": -0.5, "post": -0.1, "deck": 0.2, "trench": -0.12},
 		"eyes": true, "eye_bone": "tripo__Head_2", "eye_off": [0.225, 0.0, 0.088, 0.016], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Mimik to model gracza z kolorem „kolegi” i świecącymi oczami; pozostałe poniżej to modele statyczne animowane deformacją wierzchołków w shaderze
 	# (`DEFORM`), tak jak wypiek `concept/static_tripo_bake.py` — poza z numeru klatki sprite'a 2D (animacja idzie w tempie gry).
@@ -289,11 +313,13 @@ uniform float raw = 0.0;               // 0..1: powierzchnia jako surowe, mokre 
 uniform float char_amt = 0.0;          // 0..1: zwęglenie (płonące gniazdo, nest.gd `char`)
 uniform float ember = 0.0;             // żar w ciemnych szczelinach (płonące gniazdo; po zgaśnięciu słabo tli się w zwęglonym)
 uniform vec4 gore = vec4(0.0);         // xyz: koniec pyska w świecie, w: promień (m) — krew na pysku jedzącego Trzoska (TRZOSEK_REST_PLAN.md T2); 0 = bez
+uniform float sheen = 0.015;           // SPEC `sheen`: odbicie na wprost (F0); mokry mięsień Trzoska ma je wyższe niż sucha skóra
 //WOUNDFN
 //SKINFN
 //PHASEFN
 //VEILFN
 //WETFN
+//VARYFN
 //VERTEX
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -310,6 +336,7 @@ void fragment() {
 		BINORMAL = -BINORMAL;
 	}
 	vec3 c = texture(albedo_tex, UV).rgb;
+	//VARYFRAG
 	vec3 h = rgb2hsv(c);
 	float eye = smoothstep(0.05, 0.075, h.x) * (1.0 - smoothstep(0.17, 0.2, h.x)) * smoothstep(0.55, 0.68, h.y) * smoothstep(0.5, 0.65, h.z);
 	ALBEDO = c * clamp(mod.rgb, 0.0, 1.0);
@@ -321,8 +348,8 @@ void fragment() {
 	float gore_k = 0.0;
 	if (gore.w > 0.0) {
 		// krew na pysku: ciemnoczerwona, mokra, z poszarpanym brzegiem — najgęstsza na końcu pyska, rzednie ku oczom
-		vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-		float gd = distance(wp, gore.xyz) / gore.w + 0.18 * sin(wp.x * 140.0 + wp.y * 97.0) * sin(wp.z * 121.0 - wp.y * 63.0);
+		vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - gore.xyz;       // względem pyska: poszarpany brzeg nie pełznie po skórze w biegu
+		float gd = length(wp) / gore.w + 0.18 * sin(wp.x * 140.0 + wp.y * 97.0) * sin(wp.z * 121.0 - wp.y * 63.0);
 		gore_k = 1.0 - smoothstep(0.55, 1.0, gd);
 		ALBEDO = mix(ALBEDO, vec3(0.055, 0.004, 0.005) * (0.6 + 0.8 * dot(c, vec3(0.333))), gore_k * 0.95);
 	}
@@ -353,6 +380,7 @@ void fragment() {
 		ROUGHNESS = 0.85;
 		METALLIC = metallic_factor;
 	}
+	//VARYROUGH
 	ROUGHNESS = mix(ROUGHNESS, 0.28 + 0.30 * ROUGHNESS, raw);
 	ROUGHNESS = mix(ROUGHNESS, 0.92, char_amt);
 	ROUGHNESS = mix(ROUGHNESS, 0.18, gore_k);
@@ -395,7 +423,7 @@ void light() {
 			float vis_v = ndotl * sqrt(ndotv * ndotv * (1.0 - a2) + a2);
 			float vis_l = ndotv * sqrt(ndotl * ndotl * (1.0 - a2) + a2);
 			float v_ggx = 0.5 / max(vis_v + vis_l, 1.0e-5);
-			vec3 f0 = mix(vec3(mix(0.015, 0.04, raw)), ALBEDO, METALLIC);
+			vec3 f0 = mix(vec3(mix(sheen, 0.04, raw)), ALBEDO, METALLIC);
 			vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - ldoth, 5.0);
 			vec3 spec_add = light_irrad * (d_ggx * v_ggx) * fresnel * SPECULAR_AMOUNT;
 			SPECULAR_LIGHT = _soft_add(SPECULAR_LIGHT, spec_add, 0.35, 0.45);
@@ -404,6 +432,30 @@ void light() {
 	//WETLIGHT
 	//VEILLIGHT
 }
+"""
+
+## Odmiany jednego modelu (SPEC `variants`, raport Trzosek-AAA V1): odcień skóry i układ blizn. Maska (`tools/enemy_scars.py`): 0,5 — martwy, ciemny
+## mięsień, 1 — jasna, gładka blizna w kolorze ścięgien; rysunek skóry pod spodem zostaje.
+const VARY_FN := """
+uniform vec3 tint = vec3(1.0);
+uniform sampler2D scar_tex : hint_default_black, filter_linear_mipmap, repeat_enable;
+uniform vec3 scar_pick = vec3(0.0);    // który układ blizn (kanał maski)
+uniform float lead = 0.0;              // przewodnik: wybielone kolce, kły i pysk (wszystko, co w teksturze jest kością)
+"""
+const VARY_FRAG := """
+	float scar = clamp(dot(texture(scar_tex, UV).rgb, scar_pick), 0.0, 1.0);
+	float scar_dead = smoothstep(0.08, 0.42, scar) * (1.0 - smoothstep(0.55, 0.85, scar));
+	float scar_pale = smoothstep(0.52, 0.90, scar);
+	c *= tint * mix(vec3(1.0), vec3(0.30, 0.24, 0.26), scar_dead);
+	c = mix(c, vec3(0.40, 0.19, 0.135) * (0.40 + 3.2 * dot(c, vec3(0.333))), scar_pale);
+	if (lead > 0.0) {
+		float lum = dot(c, vec3(0.333));
+		float bone = smoothstep(0.42, 0.66, c.g / max(c.r, 0.001)) * smoothstep(0.03, 0.12, lum) * smoothstep(0.10, 0.25, c.b / max(c.g, 0.001));
+		c = mix(c, vec3(0.92, 0.88, 0.78) * (0.30 + 1.9 * lum), lead * bone);
+	}
+"""
+const VARY_ROUGH := """
+	ROUGHNESS = clamp(ROUGHNESS + 0.10 * scar_dead - 0.22 * scar_pale, 0.1, 1.0);
 """
 
 ## Szum przyklejony do skóry (STALKER_PLAN.md ST2.1): próg 0..1 z UV, ten sam w kolorze, głębi i cieniu, więc nie płynie po ciele w ruchu.
@@ -1011,6 +1063,7 @@ var _target_world_y := NAN
 var _landing_t := 10.0
 var _landing_strength := 0.0
 var _q_limbs: Dictionary = {}
+var _wolf: WolfMotion = null                  ## Trzosek: masa, trafienia, pysk, uszy i ogon (wolf_motion.gd)
 var _sole_points: Dictionary = {}
 var _sole_samples: Dictionary = {}
 var _ground_cache: Dictionary = {}
@@ -1046,8 +1099,13 @@ var _blade_fix := Basis.IDENTITY             ## stały obrót lokalny dłoni z b
 ## ⌊faza kroku / π⌋ — w chodzie (`_heavy_gait`) i w szarży stopa staje co pół cyklu, a fazę liczy przebyta droga, więc krok słychać dokładnie
 ## z ruchem przy każdym FPS i u obserwatora sieciowego. Bez kroków: w locie, w ogłuszeniu (stan 4), w poślizgu (5 — ten ma własny zgrzyt) i we śnie.
 ## Para: w spoczynku przy wydechu (zawinięcie fazy oddechu `IdleLife`), w marszu co 4. krok, w zadyszce po szarży co 2. krok albo co PANT_GAP s.
+## Wilk (bez `steps`) dostaje zadyszkę od galopu dłuższego niż RUN_PANT.x s — dyszy w biegu i jeszcze RUN_PANT.y s po nim; jedzący nie paruje.
 func _fx_step(delta: float, anim: String, moving: bool) -> void:
-	_pant_t = PANT_T if _sp == 2 else maxf(0.0, _pant_t - delta)
+	_pant_t = PANT_T if _sp == 2 and _wolf == null else maxf(0.0, _pant_t - delta)
+	if _wolf != null:
+		_run_t = minf(_run_t + delta, RUN_PANT.x + 1.0) if moving and _gallop_w > 0.5 else maxf(0.0, _run_t - delta * 2.0)
+		if _run_t > RUN_PANT.x:
+			_pant_t = RUN_PANT.y
 	if low_hp > 0.5 and not _dead and anim != "sleep":
 		_pant_t = maxf(_pant_t, 0.3)                  # rany (V1): przy niskim zdrowiu zadyszka trwa — para co drugi krok i na postoju
 	var breath := bool(_spec.get("breath_fx", false))
@@ -1086,22 +1144,23 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 		_step_seen = true
 		_step_n = n
 	_paw_cues(anim)
-	if not breath or _life == null:
+	if not breath or _life == null or _qeat > 0.5:
 		return
+	var k := float(_spec["breath_fx"])
 	var bp := _life.breath_phase()
 	var exhale := bp < _breath_prev - PI
 	_breath_prev = bp
 	if stepped:
 		if _step_count % (2 if _pant_t > 0.0 else 4) == 0:
-			_push_fx({"ev": "breath", "k": 1.4 if _pant_t > 0.0 else 0.8})
-	elif not moving or _sp == 4 or _sp == 5:
+			_push_fx({"ev": "breath", "k": (1.4 if _pant_t > 0.0 else 0.8) * k})
+	elif not moving or _sp == 4 or _sp == 5 or (_wolf != null and _pant_t > 0.0):
 		if _pant_t > 0.0:
 			_pant_puff_t -= delta
 			if _pant_puff_t <= 0.0:
 				_pant_puff_t = PANT_GAP
-				_push_fx({"ev": "breath", "k": 1.3})
+				_push_fx({"ev": "breath", "k": 1.3 * k})
 		elif exhale:
-			_push_fx({"ev": "breath", "k": 0.45 if anim == "sleep" else 0.65})
+			_push_fx({"ev": "breath", "k": (0.45 if anim == "sleep" else 0.65) * k})
 
 ## Szurnięcie ciągniętej stopy (Stalker, ST2.2): raz na cykl, gdy faza mija `steps.drag` — tylko w marszu z głośnością `tread`.
 func _drag_cue(anim: String, moving: bool) -> void:
@@ -1145,8 +1204,17 @@ func take_fx() -> Array:
 	_fx = []
 	return out
 
-## Pysk w świecie 3D (m): środek między oczami, trochę niżej i przed nimi w stronę zwrotu modelu; bez oczu — nad modelem.
+## Czy z pyska zwisa ślina (SPEC `spit_fx`, view3d): wilk stoi w postawie bojowej albo właśnie składa się do ugryzienia.
+func drools() -> bool:
+	return not _dead and _spec.has("spit_fx") and _qeat < 0.1 and (_prev_anim == "windup" or _qguard > 0.6 and _qw < 0.25)
+
+## Pysk w świecie 3D (m): środek między oczami, trochę niżej i przed nimi w stronę zwrotu modelu; bez oczu — nad modelem. Czworonóg ma długi
+## pysk, więc u niego to jego koniec.
 func mouth_world() -> Vector3:
+	if _wolf != null and is_inside_tree():
+		var tip := muzzle_world()
+		if tip != Vector3.INF:
+			return tip
 	var fwd := 1.0 if _face >= 0.0 else -1.0
 	if _eyes.size() >= 2 and is_inside_tree():
 		var mid: Vector3 = ((_eyes[0] as Node3D).global_position + (_eyes[1] as Node3D).global_position) * 0.5
@@ -1168,8 +1236,16 @@ func shown() -> float:
 
 ## Migawka zapowiedzi z symulacji. Zegar modelu nie rozstrzyga trafień.
 func motion_context(info: Dictionary) -> void:
+	if _wolf != null:
+		_wolf.info(info)
 	if _spec.has("track") or _spec.has("gaze"):
 		look = info.get("look", Vector3.ZERO)
+	if _spec.get("ceiling_grip", false):
+		_stir_on = bool(info.get("stir", false))
+		_letgo_on = bool(info.get("letgo", false))
+		_climb_on = bool(info.get("climb", false))
+		_hop_on = bool(info.get("hop", false))
+		_shine_target = float(info.get("shine", 0.0))
 	if not _plate_mats.is_empty():
 		var mask := int(info.get("shell", 7))                             # enemy_mole.gd `view_extra`: bit = płyta cała
 		for i in _plate_mats:
@@ -1204,6 +1280,8 @@ func motion_context(info: Dictionary) -> void:
 			_veil = 0.0                            # śpi poza światem: pobudka wyłania go od zera, nie z odsłonięcia sprzed snu (`ghost_fade`)
 			_veil_sh = 0.0
 	_drag_to = float(info.get("drag_to", 0.0))
+	if _spec.has("variants"):
+		_cry_info(info)
 	_rest_ok = bool(info.get("rest", false))
 	_feed_on = bool(info.get("feed", false))
 	_fed = bool(info.get("fed", false))
@@ -1755,6 +1833,41 @@ var _eye_light: OmniLight3D                  ## SPEC `eye_lamp`: ciepłe świat�
 const EYE_LIGHT_RANGE := 2.6                 ## m: pysk, ręce i grunt pod Wołkiem
 const EYE_LIGHT_ENERGY := 2.2
 const EYE_LIGHT_OFF := 5.0                   ## 1/s: gaśnięcie światła oczu po kontakcie (SPEC `eye_light`, ok. 0,2 s)
+## Skoczek puszcza strop (raport Skoczek-AAA V2): błysk oczu w chwili puszczenia zamiast lampy przez cały lot (lot to w symulacji zapowiedź
+## lądowania, więc lampa świeciła 0,3–0,6 s i prześwietlała ciało); gaśnie z EYE_LIGHT_OFF, ok. 0,1 s
+const DROP_FLASH := 0.6
+var _hang_seen := false
+## Zwis Skoczka (SPEC `ceiling_grip`, raport Skoczek-AAA etap 1): poruszenie i puszczenie z kontraktu widoku (enemy_ambusher.gd `view_extra`).
+const HANG_SAG := 0.05                       ## m szkieletu: spokojny zwis — biodra odchodzą od stropu, łapy trzymają (IK)
+const STIR_COIL := 0.06                      ## m: w poruszeniu przyciska się do stropu (ładuje skok)
+const LETGO_SWING := 0.16                    ## m: dłonie puściły — tułów zwisa z tylnych łap
+const LETGO_REACH := Vector3(0.12, 0.34, 0.0)    ## m szkieletu: dłonie po puszczeniu sięgają w dół (w zwisie oś Y szkieletu patrzy w dół świata)
+const REGRIP_DT := 0.2                       ## s na przełożenie jednej łapy w poruszeniu (dłonie i stopy na zmianę)
+const REGRIP_LIFT := 0.09                    ## m: łapa odrywa się od stropu (z kamery gry ok. 8 px; 0,035 m dawało 3 px)
+const GRIP_FX_DROP := 0.03                   ## m pod licem stropu: miejsce pyłu i okruchów spod odłożonej łapy
+const REGRIP_ORDER := [["Right", "arm"], ["Left", "leg"], ["Left", "arm"], ["Right", "leg"]]
+const DRIP_EVERY := Vector2(1.6, 3.4)        ## s między kroplami z pyska wiszącego (losowo)
+const SHINE_GAIN := 3.0                      ## × jasności oczu w pełnym połysku (V3)
+const SHINE_COLOR := Color(0.86, 1.0, 0.66)  ## blady, zielonkawy odblask jak oczy zwierzęcia w latarce
+var _stir_on := false
+var _letgo_on := false
+var _shine_target := 0.0
+var _climb_on := false                      ## Skoczek skacze pod strop (enemy_ambusher.gd `climbing`): w locie już do góry nogami
+var _drop_fall := false                     ## spada spod stropu (od puszczenia do lądowania): łapy szeroko, pazury w dół (A2)
+const DROP_ARMS := 20.0                     ## stopnie: dłonie w locie spod stropu lekko w przód…
+const DROP_LEGS := -14.0                    ## …stopy w tył…
+const DROP_SPREAD := 28.0                   ## …i wszystkie łapy na boki
+var _hop_on := false                        ## odskok po mocnym trafieniu (enemy_ambusher.gd `hopping`, A4): poza odrzutu zamiast pozy doskoku
+const HOP_LEAN := 6.0                       ## stopnie: w odskoku tułów odchylony w tył (resztę daje sprężyna ciężkiego trafienia; przy 18° stawał pionowo)…
+const HOP_ARMS := 24.0                      ## …przednie łapy w górę…
+const HOP_LEGS := 16.0                      ## …tylne pod brzuch
+var _stir_w := 0.0
+var _letgo_w := 0.0
+var _shine_w := 0.0
+var _regrip_t := 0.0
+var _regrip_n := -1
+var _drip_in := 0.0
+var _eye_base := Color.BLACK
 const EYE_LIT_LAYER := 2048                  ## dodatkowa warstwa siatek Stalkera: świeci na nie tylko światło jego oczu (`eye_light_layers`)
 const EYE_FADE_POWER := 6.0                ## moc emisji oczu Stalkera przy `eye_a` = 1 (zapowiedź); dalej 0,18 / 0,06 tej mocy
 const BODY_HIDE_A := 0.004                 ## odsłonięcie, poniżej którego ciało Stalkera (albo jego cień) nie jest w ogóle rysowane
@@ -2019,8 +2132,9 @@ const RELEASES := ["charge_paw"]
 const PAW_CUES := [[0.14, "snort"], [0.56, "paw"], [0.78, "paw"]]
 const FX_MAX := 8                            ## najwięcej zdarzeń efektów (`take_fx`) czekających na widok — dalej najstarsze przepadają
 const PANT_T := 3.0                          ## s zadyszki po szarży: para z nozdrzy co drugi krok, a w miejscu co PANT_GAP
+const RUN_PANT := Vector2(0.9, 2.2)          ## s galopu, po których wilk się zadyszał, i jak długo dyszy po zatrzymaniu
 const PANT_GAP := 0.55                       ## s między obłoczkami pary w zadyszce na stojąco (ogłuszony, hamuje, czeka)
-const HIT_SPRING_KINDS := ["wolek", "skoczek", "zerca", "slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik", "lupacz", "stalker"]
+const HIT_SPRING_KINDS := ["wolek", "skoczek", "zerca", "slepiec", "podsluchacz", "kaplan", "rzeznik", "mimik", "lupacz", "stalker", "trzosek"]
 ## Szczyt pojedynczego trafienia (× `clip_amp`): tułów (°, od źródła), ugięcie (m), ręce (m, dłonie odrzucone od źródła i w górę), biodra (m, od źródła)
 const HIT_REACT := Vector4(13.0, 0.04, 0.15, 0.035)
 const HIT_MAX := Vector4(22.0, 0.09, 0.26, 0.06)    ## limity serii trafień
@@ -2102,6 +2216,7 @@ var wounds_added := 0                      ## rany dodane (testy)
 var last_wound_uv := Vector2(-1.0, -1.0)   ## UV ostatniej rany (testy)
 var _hp_frac := 1.0                        ## zdrowie z kontraktu widoku (`hp_frac`)
 var low_hp := 0.0                          ## 0..1: zadyszka przy niskim zdrowiu (SPEC `wounds.low`)
+var _pins: BodyWounds                      ## rany przypięte do kości (SPEC `wounds.pinned`: Trzosek)
 const HIT_BURST := 3                       ## najwięcej reakcji z jednego skoku `hit_seq` (zaległe paczki, wejście w kadr)
 
 var _tilt: Node3D                          ## przechył całego ciała (upadek) wokół stóp
@@ -2117,6 +2232,13 @@ var _hr_cap := 1.0                         ## mnożnik limitów HIT_MAX (ciężk
 var _hd_x := Vector2.ZERO                  ## sprężyna głowy (strefa głowy, A6): odchylenie (rad, + od przodu w tył) i skręt (rad)
 var _hd_v := Vector2.ZERO
 var _hd_twist := 0.0                       ## znak skrętu głowy: na zmianę przy kolejnych trafieniach w głowę
+var _lj_t := 10.0                          ## s od szarpnięcia łap (SPEC `limb_jerk`, Skoczek A4)
+var _lj_dur := 0.0
+var _lj_k := 1.0                           ## siła szarpnięcia: × `heavy` przy ciężkim trafieniu, × HIT_WINDUP_K w zapowiedzi
+var _lj_front := true                      ## z przodu — dłonie, z tyłu — stopy
+var _lj_side := 1.0                        ## mocniej prawa (+1) albo lewa łapa pary: na zmianę przy kolejnych trafieniach
+var _lj_w := 0.0                           ## waga szarpnięcia w tej pozie
+var limb_jerks := 0                        ## szarpnięcia łap (testy)
 var _hr_step_t := -1.0                     ## s od ciężkiego trafienia z krokiem ratunkowym, < 0 — brak
 var _hr_step := 0.0                        ## m modelu kroku w osi szkieletu (znak = kierunek)
 var _hr_step_side := "Left"
@@ -2192,7 +2314,7 @@ var _drop_v0 := 0.0                        ## m/s prędkości w dół w chwili �
 var _land_t := 0.0                         ## s od śmierci do lądowania zwłok
 var _fwd_speed := 0.0                      ## prędkość do przodu z ostatniej pozy (px/s, < 0 w tył) — rozpęd w chwili śmierci
 var _move_sign := 1.0                      ## znak ostatniego ruchu względem przodu (prędkość z okna symulacji jest bez znaku)
-var fx_on := false                         ## model wysyła zdarzenia efektów (SPEC `steps` / `breath_fx`) — view3d czyta je `take_fx`
+var fx_on := false                         ## model wysyła zdarzenia efektów (SPEC `steps` / `breath_fx` / `ceiling_grip`) — view3d czyta je `take_fx`
 var _fx: Array = []                          ## zdarzenia od ostatniego `take_fx`: {"ev": "step"/"breath", …}
 var _step_n := 0                             ## ⌊faza kroku / π⌋ z poprzedniej klatki: zmiana = postawienie stopy (`_heavy_gait`, szarża)
 var _step_seen := false
@@ -2200,6 +2322,7 @@ var _step_gallop := false                    ## ostatnie zdarzenie kroku liczone
 var _paw_prev := -1.0                        ## postęp zapowiedzi `charge_paw` z poprzedniej klatki (`_paw_cues`); −1 poza nią
 var _breath_prev := 0.0                      ## faza oddechu z poprzedniej klatki (`IdleLife.breath_phase`): zawinięcie = wydech
 var _pant_t := 0.0                           ## s zadyszki po szarży (PANT_T)
+var _run_t := 0.0                            ## s galopu bez przerwy (RUN_PANT)
 var _step_count := 0                         ## kroki od początku — co który para z nozdrzy w marszu
 var _tread := 1.0                            ## głośność kroków 0..1 z `view_info` (`tread`; Stalker: 1 w polowaniu, 0 w czatowaniu i wspinaczce)
 var _drag_n := 0                             ## ⌊faza − `steps.drag`⌋ z poprzedniej klatki: zmiana = szurnięcie ciągniętej stopy (`_drag_cue`)
@@ -2217,6 +2340,10 @@ var _eye_w := 0.0                          ## waga rozżarzenia oczu przy zapowi
 var _qs := 0.0                             ## waga siadu czworonoga 0..1 (idle = siedzi i czeka)
 var _qw := 0.0                             ## waga biegu czworonoga 0..1
 var _spine: Array = []                     ## kości kręgosłupa czworonoga
+const STILL_T := 0.06
+var _slow_t := 0.0                         ## s, odkąd stoi, choć symulacja zgłasza bieg
+var _still: Array = []                     ## [kość, obrót spoczynkowy] kości czworonoga bez ścieżek w klipach (`_sample_quad`)
+static var _still_of := {}                 ## rodzaj → `_still`
 var _last_p := {}                          ## ostatnia poza bazowa biped (po wagach)
 var _air_w := 0.0                          ## 0..1 waga pozy skoku / spadania (prędkość pionowa wroga z view3d.gd)
 var _air_vy := 0.0                         ## px/s (+ = w dół)
@@ -2661,8 +2788,9 @@ func setup(k: String, veiled := false) -> bool:
 	_spec = SPEC.get(k, PROP_SPEC.get(k, {}))
 	if _spec.is_empty():
 		return false
-	fx_on = _spec.has("steps") or bool(_spec.get("breath_fx", false))
+	fx_on = _spec.has("steps") or _spec.has("paws") or bool(_spec.get("breath_fx", false)) or bool(_spec.get("ceiling_grip", false))      # Skoczek: pył i krople spod stropu
 	_heals = float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0)) > 0.0
+	_pins = BodyWounds.new() if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)) else null
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
 		_scene_cache[mp] = load(mp) as PackedScene
@@ -2717,6 +2845,10 @@ func setup(k: String, veiled := false) -> bool:
 		# Jedna skala dla wszystkich strojów (ten sam człowiek MPFB), więc kombinezon z uciętym ciałem nie urośnie. `fit` zostaje nominalną
 		# wysokością (prześwit `_fit_px`, clip_audit).
 		_scale = float(_spec["scale"])
+	if _spec.has("variants") and pack_no >= 0:
+		_vary = LEAD_SCALE if leader else lerpf(VARY_SCALE.x, VARY_SCALE.y, _vary_pick(1))
+		_scale *= _vary
+		_phase = TAU * _vary_pick(2)
 	_pivot.scale = Vector3.ONE * _scale
 	var yaw := deg_to_rad(float(_spec.get("yaw", 0.0)))
 	_pivot.rotation.y = yaw
@@ -2761,6 +2893,8 @@ func setup(k: String, veiled := false) -> bool:
 			if not -1 in chain: _q_limbs[pre] = chain
 		if k == "trzosek":
 			_fix_quad_clips()
+			_wolf = WolfMotion.new(self)
+		_still = _still_bones()
 	_prepare_soles()
 	if _spec.get("death_floor", false) or EnemyDefs.tall_mode(k) != "":
 		_prepare_hull()                           # przy budowie modelu, jak podeszwy — nie przycina gry w chwili pierwszej śmierci ani pierwszego schylenia
@@ -2847,6 +2981,9 @@ func setup(k: String, veiled := false) -> bool:
 			_back_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(_back_glow)
 	_build_carry()
+	if _pins != null:                          # dane skóry raz na rodzaj przy budowie modelu (ok. 30 ms), a nie przy pierwszej kuli albo ugryzieniu
+		_wound_data()
+		_muzzle_rest()
 	return true
 
 func _rest_dist(a: String, b: String) -> float:
@@ -2862,6 +2999,8 @@ func _prepare_materials(veiled: bool) -> void:
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
+	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
+		code = code.replace("//WOUNDFN", BodyWounds.FN).replace("//WOUNDFRAG", BodyWounds.FRAG)
 	code = code.replace("//WOUNDFN", WOUND_FN if _spec.has("wounds") else "").replace("//WOUNDFRAG", WOUND_FRAG if _spec.has("wounds") else "")
 	if _spec.get("phase", false):
 		code = code.replace("//PHASEFN", PHASE_FN).replace("//PHASEFRAG", PHASE_FRAG)
@@ -2871,6 +3010,8 @@ func _prepare_materials(veiled: bool) -> void:
 		code = code.replace("//SKINFN", SKIN_NOISE)
 	if _spec.has("wet"):
 		code = code.replace("//WETFN", WET_FN).replace("//WETFRAG", WET_FRAG).replace("//WETLIGHT", WET_LIGHT)
+	if _spec.has("variants"):
+		code = code.replace("//VARYFN", VARY_FN).replace("//VARYFRAG", VARY_FRAG).replace("//VARYROUGH", VARY_ROUGH)
 	var shaders: Dictionary = {}
 	for i in _mesh.mesh.get_surface_count():
 		var src := _mesh.mesh.surface_get_material(i)
@@ -2900,6 +3041,8 @@ func _prepare_materials(veiled: bool) -> void:
 			sm.set_shader_parameter("wet_rough", float(w[1]))
 			sm.set_shader_parameter("wet_bump", float(w[2]))
 			sm.set_shader_parameter("wet_blur", float(w[3]))
+		if _spec.has("variants"):
+			_vary_material(sm)
 		if bool((_spec.get("wounds", {}) as Dictionary).get("goo", false)):
 			# Stalker (ST1.1, D1 a): zamiast krwi czarna, gęsta maź — siniak tylko przyciemnia skórę, rdzeń i strużka prawie czarne
 			sm.set_shader_parameter("wound_bruise", GOO_BRUISE)
@@ -2919,6 +3062,8 @@ func _prepare_materials(veiled: bool) -> void:
 				sm.set_shader_parameter("has_orm", true)
 				sm.set_shader_parameter("ao_strength", float(_spec.get("ao_strength", 1.0)))
 				sm.set_shader_parameter("ao_light", float(_spec.get("ao_light", AO_LIGHT)))
+			if _spec.has("sheen"):
+				sm.set_shader_parameter("sheen", float(_spec["sheen"]))
 		_mesh.set_surface_override_material(i, sm)
 		_mats.append(sm)
 		if src != null and String(src.resource_name).begins_with("Plate"):
@@ -2999,6 +3144,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	_ground_cache.clear()
 	_t += delta
 	_pose_dt = delta
+	_lj_t += delta
 	if is_finite(step_px):
 		_still_view = 0.0 if step_px > 0.0005 else _still_view + delta
 	if (anim == "walk" or anim == "run") and _is_biped() and is_finite(step_px) and _still_view >= STILL_IDLE and not _dead:
@@ -3092,7 +3238,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				_face_chest = _face
 		_cam_c = sin(PI * 0.5 * _face)
 		scale.x = 1.0
-		rotation.y = -PI * 0.5 + PI * 0.5 * _cam_c
+		rotation.y = -PI * 0.5 + PI * 0.5 * _cam_c - atan(_lane_b)
 		_turn_update(delta, anim, turned, turn_from, horizontal_speed, flip)
 	else:
 		scale.x = -1.0 if flip else 1.0
@@ -3101,8 +3247,16 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	# do góry nogami śpią tylko wiszący pod stropem (`EnemyDefs` `hang`: Skoczek) i Ćma; Żerca (`wake_near`) śpi przy ziemi na
 	# podparciu IK — do 1.7.854 każdy pełzacz w `sleep` odwracał się w powietrzu (ENEMY_POLISH_PLAN.md E1)
 	var hangs: bool = bool(_spec.get("crawler", false)) and bool((EnemyDefs.DEFS.get(kind, {}) as Dictionary).get("hang", false))
-	var hang: bool = anim == "sleep" and not _dead and (hangs or String(_spec.get("deform", "")) == "cma")
+	var hang: bool = (anim == "sleep" or (_climb_on and hangs)) and not _dead and (hangs or String(_spec.get("deform", "")) == "cma")
 	_inv_w = move_toward(_inv_w, 1.0 if hang else 0.0, delta / 0.30)
+	var released := hangs and _hang_seen and not hang and not _dead
+	_hang_seen = hang
+	if released:
+		_drop_fall = true
+	elif hang or _dead:
+		_drop_fall = false
+	if _spec.get("ceiling_grip", false):
+		_hang_step(delta, hang)
 	var was_airborne := _airborne
 	var previous_vy := _air_vy
 	_air_vy = air_vy
@@ -3113,9 +3267,16 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if was_airborne and not _airborne and previous_vy > 55.0 and not _dead:
 		_landing_t = 0.0
 		_landing_strength = clampf(previous_vy / 380.0, 0.2, 1.0)
+		_drop_fall = false
+		if (_spec.get("steps", {}) as Dictionary).has("land"):
+			_push_fx({"ev": "claws_land", "k": _landing_strength})      # Skoczek (S1): chrzęst pazurów — view3d.gd `_enemy_fx`
 	else:
 		_landing_t += delta
+		if _drop_fall and not _airborne and _landing_t > 0.3 and _air_w <= 0.0:
+			_drop_fall = false                   # spadł bez lotu (niski strop): nie trzyma pozy lotu do następnego skoku
 	_air_w = move_toward(_air_w, 1.0 if _airborne else 0.0, delta * 12.0)
+	if _wolf != null:
+		_wolf.step(delta, anim == "walk" or anim == "run", _airborne, previous_vy)
 	if _dead:
 		_dead_t += delta
 		var total: float = _lie_t() + corpse_hold + CORPSE_SINK
@@ -3169,13 +3330,26 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			lamp = EYE_FADE_POWER * _eye_shown
 		if _dead:
 			lamp = lamp_base * (1.0 - smoothstep(0.0, 0.35, _dead_t))
+		var shine_c := Color.BLACK
+		if _spec.get("ceiling_grip", false) and not _eyes.is_empty():
+			# V3: snop latarki obok wiszącego — oczy odbijają światło jak u zwierzęcia, jaśniej i bledziej niż żar
+			lamp *= 1.0 + SHINE_GAIN * _shine_w
+			if _eye_base == Color.BLACK:
+				_eye_base = ((_eyes[0] as MeshInstance3D).material_override as StandardMaterial3D).emission
+			shine_c = _eye_base.lerp(SHINE_COLOR, _shine_w)
 		for e in _eyes:
-			((e as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier = lamp
+			var em := (e as MeshInstance3D).material_override as StandardMaterial3D
+			em.emission_energy_multiplier = lamp
+			if shine_c != Color.BLACK:
+				em.emission = shine_c
 		if _spec.has("eye_light"):
 			# światło oczu Stalkera (ST1.5, raport V4): rośnie przez całą zapowiedź (czas z symulacji), w kontakcie jest pełne, po nim gaśnie
-			var winding_now := anim == "windup" and not _dead and is_finite(_motion_remaining)
+			# spadający Skoczek ma w symulacji zapowiedź bez czasu (lądowanie) — w locie bez lampy, w chwili puszczenia stropu błysk
+			var winding_now := anim == "windup" and not _dead and is_finite(_motion_remaining) and not (hangs and _airborne)
 			var prog := clampf(1.0 - _motion_remaining / maxf(_motion_duration, 0.001), 0.0, 1.0) if winding_now else 0.0
 			_lamp_w = move_toward(_lamp_w, smoothstep(0.0, 0.85, prog) if winding_now else 0.0, delta * (12.0 if winding_now else EYE_LIGHT_OFF))
+			if released:
+				_lamp_w = maxf(_lamp_w, DROP_FLASH)
 		else:
 			_lamp_w = move_toward(_lamp_w, 1.0 if anim == "windup" and not _dead else 0.0, delta * (8.0 if anim == "windup" else 5.0))
 	var moving := anim == "walk" or anim == "run"
@@ -3206,14 +3380,19 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		elif _spec.get("quad", false) and _qhas("gallop"):
 			if _backing():
 				_gallop_on = false                                    # tyłem nie galopuje: drobi stępem
-			elif speed_px > QUAD_GAIT_PX[1]:
+			elif speed_px > QUAD_GAIT_PX[1] or _wolf != null and _wolf.sprints():
 				_gallop_on = true
 			elif speed_px < QUAD_GAIT_PX[0]:
 				_gallop_on = false
 			cycle_px = lerpf(QUAD_WALK_STRIDE, cycle_px, _gallop_w)      # stęp ma krótszy krok niż galop; galop — krok łapy klipu przy każdej prędkości
+			cycle_px *= _vary / sqrt(1.0 + _lane_b * _lane_b)            # większy wilk robi dłuższe kroki, a na skos (`lane_step`) droga jest dłuższa niż w px
+			if _wolf != null:
+				cycle_px /= _wolf.stride()
 		_cycle_px = cycle_px
 		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead or _backing() else 1.0)     # ciągnie albo cofa się tyłem: krok wstecz
-		if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5:
+		# wilk w postój dopiero po STILL_T s: nawrót w krążeniu przechodzi przez zero na klatkę, a zmiana animacji w tę i z powrotem puszczała łapy
+		_slow_t = _slow_t + delta if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5 else 0.0
+		if _slow_t > (STILL_T if _wolf != null else 0.0):
 			anim = "idle"
 	if _drip_grow:
 		_drip_step(delta)
@@ -3250,6 +3429,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	elif _spec.get("quad", false):
 		_pose_quad(anim, delta)
 		_blend_death_entry()
+		_gore_update()
+		_pins_update(delta)
 		if _back_lamp != null:
 			_place_back_lamp(delta)
 		if not _eyes.is_empty():
@@ -3257,6 +3438,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	elif _spec.get("crawler", false):
 		_pose_crawler(anim)
 		_blend_death_entry()
+		_pins_update(delta)
 		if not _eyes.is_empty():
 			_place_eyes()
 	else:
@@ -3267,6 +3449,14 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		if not _eyes.is_empty():
 			_place_eyes()
 	_prev_anim = anim
+
+## Rany przypięte do kości (SPEC `wounds.pinned`: Trzosek, Skoczek) idą za pozą: spływ krwi i rozrost z ubytkiem zdrowia, także na zwłokach.
+func _pins_update(delta: float) -> void:
+	if _pins == null or _pins.count() == 0:
+		return
+	var wc: Dictionary = _spec["wounds"]
+	_pins.step(delta, float((wc["drip"] as Array)[2]))
+	_pins.push(_sk, _mats, 1.0 + float(wc["grow"]) * (1.0 - _hp_frac))
 
 ## Obwódka tuż przed ciosem: rośnie w ostatnich FLARE_LEAD s zapowiedzi (czas z symulacji, a bez niego z zegara klipu) i gaśnie po kontakcie.
 func _update_flare(anim: String) -> void:
@@ -3309,6 +3499,10 @@ func trigger(clip: String, action := "") -> void:
 		_hop_t = 0.0 if next == "bite" and _motion_weight > 0.0 else -1.0
 		_hop_x = -INF
 		_hop_v = 0.0
+		if next == "bite" and _spec.has("maw"):
+			_maw = mini(_maw + 1, (_spec["maw"] as Array).size())
+		if next == "rake" and _wolf != null:
+			_wolf.rake_hit()
 		if next in RELEASES and _motion_weight > 0.0:
 			# zapowiedź szarży Wołka (A2): z postawy na kostkach od razu galop — przejście z ostatniej pozy zapowiedzi, bez części „odzyskania”
 			# klipu (wraca do pozy stojącej i na 0,1 s prostowała go w pierwszym susie)
@@ -3366,6 +3560,15 @@ func hit(from_side: float, zone := 0) -> void:
 	var busy := is_finite(_motion_remaining) or _prev_anim == "windup" or _clip == "attack"
 	if busy:
 		k *= HIT_WINDUP_K
+	if _spec.has("limb_jerk"):
+		var lj: Dictionary = _spec["limb_jerk"]
+		var heavy := zone & HIT_HEAVY != 0
+		_lj_t = 0.0
+		_lj_dur = float(lj["dur"]) * (1.25 if heavy else 1.0)
+		_lj_k = (float(lj["heavy"]) if heavy else 1.0) * (HIT_WINDUP_K if busy else 1.0)
+		_lj_front = rel >= 0.0
+		_lj_side = -_lj_side
+		limb_jerks += 1
 	var zones: Dictionary = _spec.get("hit_zones", {})
 	if zone & HIT_HEAD and zones.has("head"):
 		var hd: Array = zones["head"]
@@ -3388,6 +3591,8 @@ func hit(from_side: float, zone := 0) -> void:
 			_hr_step_t = 0.0
 	var amp := Vector4(HIT_REACT.x * dir, HIT_REACT.y, HIT_REACT.z * dir, HIT_REACT.w * dir) * k
 	_hr_v += amp * (Char3D.HIT_OMEGA / Char3D._hit_peak_k())
+	if _wolf != null:
+		_wolf.struck(zone & HIT_HEAVY != 0)
 
 ## Ruch po krawędziach (STALKER_PLAN.md ST2.5, SPEC `climbs`, stalker_climb.gd). Kontrakt widoku niesie krawędź (`edge`) i postęp (`edge_u`);
 ## w jej właściwym ruchu biodra, stopy i dłonie idą z tabel `Climb.act` w układzie świata, więc podpory stoją w miejscu także wtedy, gdy
@@ -3955,6 +4160,8 @@ func add_wound(at: Vector2) -> bool:
 	var to_w := me * _transform_under(_sk, self)
 	var best := -INF
 	var uv := Vector2(-1.0, -1.0)
+	var best_bone := -1
+	var best_at := Vector3.ZERO
 	var best_rest := Transform3D.IDENTITY          # siatka w spoczynku → świat dla kości wybranej próbki (kierunek „w dół” dla spływu)
 	for bind in data["binds"]:
 		var bi := int(bind[0])
@@ -3976,8 +4183,17 @@ func add_wound(at: Vector2) -> bool:
 				best = score
 				uv = uvs[j]
 				best_rest = xf * (bind[6] as Transform3D)
+				best_bone = bi
+				best_at = pts[j]
 	if uv.x < 0.0:
 		return false
+	if _pins != null:
+		var spill: Array = cfg["drip"]
+		var pick := float(hash([life_seed, kind, _pins.added]) % 1000) / 1000.0
+		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
+		wounds_added += 1
+		last_wound_uv = uv
+		return true
 	var r := float(cfg.get("r", 0.03)) * float(data["uv_m"])
 	var drip: Array = cfg.get("drip", [])
 	wounds_added += 1
@@ -4406,6 +4622,8 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 		_rag_wait = not _spec.has("deform") and rag_space != null and not rag_space.has_room()
 		if not _rag_wait:
 			_start_ragdoll(_rag_kick)
+	if _wolf != null:
+		_wolf.die()
 	_death_rel = signf(from_side) * (1.0 if _face >= 0.0 else -1.0)
 	var dk: Dictionary = _spec.get("death", {})
 	_death_dir = float(dk.get("dir", -1.0))
@@ -4675,6 +4893,15 @@ func _fit_ragdoll() -> void:
 
 ## Powrót do życia (respawn / reset wroga).
 func revive() -> void:
+	if _wolf != null:
+		_wolf = WolfMotion.new(self)
+	_run_t = 0.0
+	if _pins != null:
+		_pins.clear(_mats)
+	if _maw > 0:
+		_maw = 0
+		for m in _mats:
+			(m as ShaderMaterial).set_shader_parameter("gore", Vector4.ZERO)
 	_ragdoll = null
 	_rag_wait = false
 	_hr_x = Vector4.ZERO
@@ -4735,6 +4962,11 @@ func revive() -> void:
 	_dig_locks.clear()
 	_landing_t = 10.0
 	_landing_strength = 0.0
+	_drop_fall = false
+	_climb_on = false
+	_hop_on = false
+	_lj_t = 10.0
+	_lj_w = 0.0
 	_motion_name = ""
 	_motion_wind_clock = 0.0
 	_motion_remaining = NAN
@@ -4826,6 +5058,8 @@ func _place_eyes() -> void:
 		var el: Dictionary = _spec.get("eye_light", {})
 		_eye_light.visible = _lamp_w > 0.01
 		_eye_light.light_energy = float(el.get("energy", EYE_LIGHT_ENERGY)) * _lamp_w * (0.85 + 0.15 * sin(_t * 24.0))
+		if _wolf != null:
+			_eye_light.light_energy *= 1.0 - 0.8 * _wolf.board_w     # L10: kurz z drapanych desek, 20 cm od lampy, palił się jak kula ognia
 		if _eye_light.visible and is_inside_tree():
 			# przed pyskiem, by światło padało na ręce i grunt, a nie od środka głowy; Stalker (SPEC `eye_light.at`: m świata w przód, w górę
 			# i ku kamerze) — tuż przed twarzą i bliżej kamery, żeby krótki zasięg oświetlał twarz, pierś i dłonie od widocznej strony
@@ -5162,6 +5396,7 @@ var _rest_t := 0.0                           ## s czuwania bez celu (idle przy `
 var _rest_ok := false                        ## z view_info["rest"]: obudzony bez celu i bez śladu (stan AI wraca do domu / nasłuchuje)
 var _feed_on := false                        ## z view_info["feed"]: śpi na stanowisku przy zwłokach — je (TRZOSEK_REST_PLAN.md T2)
 var _fed := false                            ## z view_info["fed"]: jedzący (krew na pysku także po przebudzeniu)
+var _maw := 0                                ## celne ugryzienia od ożywienia, najwyżej 2 (SPEC `maw`: krew na pysku)
 var _qeat := 0.0                             ## 0..1: waga klipu `eat`
 
 func _qhas(clip: String) -> bool:
@@ -5245,7 +5480,27 @@ static func _untwist(a: Animation, t1: int, t2: int, rest_q: Quaternion, axis: V
 		a.rotation_track_insert_key(t1, times[i], q1s[i])
 		a.rotation_track_insert_key(t2, times[i], q2s[i])
 
+## Kości, których żaden klip nie zapisuje (Trzosek: `tripo__Spine_3`, śródstopia, palce, końce pyska i kolców) — import pomija ścieżki równe pozie
+## spoczynkowej. Klip ich nie cofał, więc obroty z kodu (zwrot, grzbiet, łapa w podporze) sumowały się na nich z klatki na klatkę: do 1.7.914
+## wilk po zawrotce w biegu gnał dalej z szyją zgiętą o ok. 60° w bok.
+func _still_bones() -> Array:
+	if not _still_of.has(kind):
+		var moved := {}
+		for n in _ap.get_animation_list():
+			var a := _ap.get_animation(n)
+			for tr in a.get_track_count():
+				if a.track_get_type(tr) == Animation.TYPE_ROTATION_3D and a.track_get_path(tr).get_subname_count() > 0:
+					moved[String(a.track_get_path(tr).get_subname(0))] = true
+		var out: Array = []
+		for bi in _sk.get_bone_count():
+			if not moved.has(_sk.get_bone_name(bi)):
+				out.append([bi, _sk.get_bone_rest(bi).basis.get_rotation_quaternion()])
+		_still_of[kind] = out
+	return _still_of[kind]
+
 func _sample_quad(t: float, clip := "") -> Array:
+	for s in _still:
+		_sk.set_bone_pose_rotation(s[0], s[1])
 	_ap.assigned_animation = clip if clip != "" else _ap_name
 	_ap.seek(t, true)
 	return _quad_snapshot()
@@ -5669,7 +5924,7 @@ func _pose_quad(anim: String, delta: float) -> void:
 	var idle_t := float(_spec.get("idle_t", 0.0)) * len
 	_hop_step(delta)
 	var running := (anim == "run" or anim == "walk") and _hop_t < 0.0
-	_qw = move_toward(_qw, 1.0 if running else 0.0, delta * BLEND_RATE * 0.5)
+	_qw = move_toward(_qw, 1.0 if running else 0.0, delta * (WolfMotion.LAUNCH_IN if running and _wolf != null and _wolf.sprints() else BLEND_RATE * 0.5))
 	_gallop_w = move_toward(_gallop_w, (1.0 if _gallop_on else 0.0) if running else _gallop_w, delta / QUAD_GAIT_FADE)
 	var sy := 1.0
 	if anim == "sleep":                           # zwinięty: spłaszczony, powoli oddycha
@@ -5691,6 +5946,8 @@ func _pose_quad(anim: String, delta: float) -> void:
 	if _ap != null and _ap_name != "":
 		if not _qsamp.has("idle"):
 			_qsamp["idle"] = _sample_quad(0.0, "idle") if clips else _sample_quad(idle_t)     # klip idle: cztery łapy na ziemi
+		if _wolf != null:
+			_wolf.begin()
 		if not clips and not _qsamp.has("air"):
 			_qsamp["air"] = _sample_quad(float(_spec.get("air_t", 0.25)) * len)       # faza „wyciągnięta” chodu = skok
 		var cyc := fposmod(_phase / TAU, 1.0)
@@ -5699,7 +5956,7 @@ func _pose_quad(anim: String, delta: float) -> void:
 			if clips and _gallop_w > 0.001:
 				s_gallop = _sample_quad(cyc * _qlen("gallop"), "gallop")
 		if clips and _air_w > 0.002 and _qhas("jump"):
-			var f := lerpf(QUAD_JUMP[0], QUAD_JUMP[1], clampf(0.5 + _air_vy / 550.0, 0.0, 1.0))
+			var f := _wolf.flight_u(_air_vy) if _wolf != null else lerpf(QUAD_JUMP[0], QUAD_JUMP[1], clampf(0.5 + _air_vy / 550.0, 0.0, 1.0))
 			s_air = _sample_quad(f * _qlen("jump"), "jump")
 		elif _air_w > 0.002:
 			s_air = _qsamp["air"]
@@ -5728,6 +5985,8 @@ func _pose_quad(anim: String, delta: float) -> void:
 			s_hit = _sample_quad(clampf(_clip_t / clip_duration("hit"), 0.0, 1.0) * _qlen(hn), hn)
 		if _dead and _qhas("death"):
 			var fall_phase := clampf(_dead_t / _death_dur(), 0.0, 1.0)
+			if _wolf != null:
+				fall_phase = maxf(fall_phase, _wolf.fallen)          # zabity na leżąco nie wstaje, żeby upaść
 			# Szybsze załamanie przodu, więcej czasu na opadanie zadu i ogona.
 			var clip_phase := fall_phase + 0.12 * sin(PI * fall_phase)
 			s_death = _sample_quad(clip_phase * _qlen("death"), "death")
@@ -5771,6 +6030,8 @@ func _pose_quad(anim: String, delta: float) -> void:
 		else:
 			_qlie = 0.0
 			_qcurl = 0.0
+	if _wolf != null:
+		_wolf.ground_layers()
 	if not s_air.is_empty():
 		_mix_quad(s_air, _air_w)                  # lot: klip skoku (albo faza „wyciągnięta” chodu) po bazowej pozie idle / bieg
 	if not s_hop.is_empty():
@@ -5783,6 +6044,8 @@ func _pose_quad(anim: String, delta: float) -> void:
 	if not s_hit.is_empty():
 		var u := _clip_t / clip_duration("hit")
 		_mix_quad(s_hit, QUAD_HIT_W * minf(1.0, u * 8.0) * (1.0 - smoothstep(0.7, 1.0, u)))
+	if _wolf != null and not _dead:
+		_wolf.lie_layer()
 	if not s_death.is_empty():
 		_mix_quad(s_death, minf(1.0, _dead_t / 0.12))
 	# nakładki: oddech; bez klipów także trafienie, atak, śmierć i lot (pochylenia z kodu)
@@ -5834,6 +6097,12 @@ func _pose_quad(anim: String, delta: float) -> void:
 		var landing := Motion.sample("landing", _landing_t)
 		pitch += deg_to_rad(float(landing.get("pitch", 0.0))) * _landing_strength
 		sy -= float(landing.get("drop", 0.0)) * _landing_strength
+	if _wolf != null and not _dead:
+		var b := _wolf.body()
+		pitch += b.x
+		roll += b.y
+		shift += b.z
+		lift += b.w
 	if attack_clip and not _dead:
 		_hop_low = maxf(_paws_low(), 0.0) if _hop_v > 0.0 and _hop_t >= 0.0 else 0.0      # łapy pod ziemią podnosi już podparcie (`_quad_support`)
 		var off := _bite_offset()
@@ -5846,17 +6115,21 @@ func _pose_quad(anim: String, delta: float) -> void:
 	if not _dead:
 		_quad_turn()
 		_head_shake()
+		_cry_step(delta)
 	_jaw_step(delta, anim, running)
 	var yaw := deg_to_rad(float(_spec.get("yaw", 0.0)))
 	_tilt.basis = Basis.IDENTITY
 	_pivot.basis = Basis(Vector3.BACK, pitch) * Basis(Vector3.RIGHT, roll) * Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3(_scale, _scale * sy, _scale))
 	if not _dead:
 		_sink_y = 0.0
-	_tilt.position = Vector3(shift, lift + _sink_y, 0.0)
+	_tilt.position = Vector3(shift, lift + _sink_y, _wolf.sway() if _wolf != null and not _dead else 0.0)
 	if _qeat > 0.0 and is_inside_tree():
 		# jedzący: w głąb sceny (−z świata), nad ciało — zwłoki leżą za płaszczyzną gry; model zwrócony w lewo jest obrócony, więc oś z świata
 		_tilt.position += global_transform.basis.inverse() * Vector3(0.0, 0.0, EAT_Z * _qeat * _qeat * (3.0 - 2.0 * _qeat))
+	if _wolf != null and not _dead:
+		_wolf.head()
 	var lying := _qs * maxf(_qlie, _qcurl)
+	var down := _wolf.lie_w if _wolf != null and not _dead else 0.0
 	if not _dead and _clip == "":
 		_apply_heed(_heed_w * _qs * (1.0 - _air_w) * (1.0 - 0.3 * _qs * _qcurl))     # zwinięty obraca łeb słabiej (leży na nim)
 		if lying > 0.001 and _life != null and _life.tic != "":
@@ -5867,19 +6140,128 @@ func _pose_quad(anim: String, delta: float) -> void:
 				_rot_world(hb, side, deg_to_rad(REST_TIC_DEG) * _life.tic_k * lying)
 	if _qeat > 0.001 and not _dead:
 		_eat_jerk()
-	if (_dead or _qs > 0.001) and _spec.get("death_floor", false) and is_inside_tree():
+	if (_dead or _qs > 0.001 or down > 0.001) and _spec.get("death_floor", false) and is_inside_tree():
 		# siad, leżenie (sfinks, zwinięty) i śmierć z klipu schodziły skórą pod grunt (−6 / −15 cm; ENEMY_POLISH_PLAN.md E1): ciało
 		# opiera się na otoczce skóry; zapadanie zwłok po CORPSE_HOLD (`_sink_y`) zostaje — to celowe znikanie
 		_tilt.position.y -= _sink_y
-		_tilt.position.y += _floor_penetration(true, _dead and _dead_t < _death_dur()) + _sink_y
-	if not _dead and not _airborne and lying < 0.5:
+		# zrywa się: otoczka skóry oddaje tułów łapom (`_quad_support`), których próbki postawy sięgają pod ziemię
+		_tilt.position.y += _floor_penetration(true, _dead and _dead_t < _death_dur() or down > 0.001) * (1.0 if _dead or _qs > 0.001 else smoothstep(0.2, 0.8, down)) + _sink_y
+	if not _dead and not _airborne and lying < 0.5 and down < 0.4:
 		_quad_support()                           # leżący: łapy ułożone w próbce na ziemi, IK stojącego rozprostowałby je
+		if _wolf != null:
+			_wolf.paws_on_boards()
 		if _qs > 0.001 and _spec.get("death_floor", false) and is_inside_tree():
 			_tilt.position.y += _floor_penetration(false)     # bezpiecznik: przy siadaniu IK tylnych łap jeszcze działa i może docisnąć staw skokowy
 	else:
 		_foot_locks.clear()
 		_q_anchor.clear()
-	_gore_update()
+
+## Wataha w obrazie (raport Trzosek-AAA V1, L3, S4). `pack_no` — numer z nazwy węzła (view3d), ten sam u każdego gracza i po restarcie; −1 (narzędzia,
+## testy) — model wzorcowy bez pasa. Z ziarna egzemplarza: faza kroku, skala i odcień; z numeru: pas i układ blizn, więc sąsiedzi ze znaczników
+## mapy zawsze się różnią. Strefa trafień jest u wszystkich ta sama.
+const VARY_SCALE := Vector2(0.94, 1.06)
+const VARY_LIGHT := Vector2(0.90, 1.08)      ## × jasność skóry…
+const VARY_WARM := 0.06                       ## …± przesunięcie między czerwienią a brązem
+var pack_no := -1
+var _vary := 1.0
+## Przewodnik (L8): o 12% większy od średniego wilka (największy zwykły: 6%), z jasnymi kolcami i pyskiem i z dwoma układami blizn. Ustawiać przed `setup`.
+const LEAD_SCALE := 1.12
+var leader := false
+
+static func pack_number(node_name: String) -> int:
+	var i := node_name.length()
+	while i > 0 and node_name.unicode_at(i - 1) >= 48 and node_name.unicode_at(i - 1) <= 57:
+		i -= 1
+	return int(node_name.substr(i)) if i < node_name.length() else hash(node_name) & 0xffff
+
+func _vary_pick(salt: int) -> float:
+	return float(hash([life_seed, salt, "vary"]) & 0xffff) / 65535.0
+
+func _vary_material(sm: ShaderMaterial) -> void:
+	sm.set_shader_parameter("scar_tex", load(String((_spec["variants"] as Dictionary)["scars"])))
+	if pack_no < 0:
+		return
+	var warm := VARY_WARM * (2.0 * _vary_pick(3) - 1.0)
+	sm.set_shader_parameter("tint", Vector3(1.0 + warm, 1.0 - warm, 1.0 - warm) * lerpf(VARY_LIGHT.x, VARY_LIGHT.y, _vary_pick(4)))
+	var pick := Vector3.ZERO
+	pick[pack_no % 3] = 1.0
+	sm.set_shader_parameter("scar_pick", Vector3(1.0, 0.0, 1.0) if leader else pick)
+	sm.set_shader_parameter("lead", 1.0 if leader else 0.0)
+
+## Pasy w głębi sceny (SPEC `lanes`, m od płaszczyzny gry): `z` — trzy pasy watahy, `bite` — pas ofiary, do którego schodzi wchodzący na swoją kolej
+## i gryzący, `circle` — obieg za plecami gracza (`post`: przy stemplu, przed nim), `deck` — na pomoście, skrzyni i krawędzi, gdzie grunt jest wąski,
+## `trench` — na peronie przy torowisku. Do 1.7.913 wszystkie wilki biegły jednym torem, jeden w drugim. Głębia i skręt ciała idą z przebytej drogi,
+## nie z zegara: wilk skręca jak w biegu, a stojący nie sunie bokiem. Tylko obraz — symulacja jest płaska.
+const LANE_SLOPE := 0.40                      ## m w głąb na metr biegu: skręt najwyżej 22°
+const LANE_AIM := 1.0                         ## m drogi: z takiej odległości celuje w pas…
+const LANE_TURN := 0.35                       ## …a tyle zajmuje mu skręt ciała (krótszy ślizgał łapy w podporze)
+const LANE_JUMP := 2.0                        ## m naraz: to przestawienie, nie bieg
+enum Ground { SOLID, NARROW, TRENCH }
+var _lane_z := NAN
+var _lane_x := 0.0
+var _lane_b := 0.0                            ## nachylenie osi ciała: m w głąb na metr w prawo
+var _lane_way := 0.0                          ## strona świata, w którą ostatnio się przesunął (w poślizgu inna niż zwrot)
+
+## Krok pasa: `x` — miejsce w m, `ground` — grunt pod wilkiem i tuż przed nim, `post` — stempel obok. Zwraca głębię modelu.
+func lane_step(info: Dictionary, x: float, ground: int, post: bool) -> float:
+	if _dead and not is_nan(_lane_z):
+		return _lane_z                         # ciało zostaje tam, gdzie padło
+	var l: Dictionary = _spec["lanes"]
+	var want := float(l["bite"])
+	var arc := bool(info.get("arcing", false))
+	if arc:
+		want = float(l["post" if post else "circle"])
+	elif pack_no >= 0 and not (bool(info.get("at_prey", false)) or bool(info.get("feed", false))):
+		want = float((l["z"] as Array)[pack_no % 3])
+	if ground == Ground.NARROW:
+		want = -float(l["deck"]) if arc else float(l["deck"])
+	elif ground == Ground.TRENCH:
+		want = minf(want, float(l["trench"]))
+	var dx := x - _lane_x
+	_lane_x = x
+	if absf(dx) > 0.001:
+		_lane_way = signf(dx)
+	if is_nan(_lane_z) or absf(dx) > LANE_JUMP:
+		_lane_z = want
+		_lane_b = 0.0
+	elif dx != 0.0:
+		var b := signf(dx) * clampf((want - _lane_z) / LANE_AIM, -LANE_SLOPE, LANE_SLOPE)
+		var k := 1.0 - exp(-absf(dx) / LANE_TURN)
+		var z := _lane_z + b * dx + (_lane_b - b) * signf(dx) * LANE_TURN * k      # całka po drodze: tor ten sam przy każdej liczbie klatek
+		_lane_b = lerpf(_lane_b, b, k)
+		_lane_z = want if (want - _lane_z) * (want - z) < 0.0 else z
+	return _lane_z
+
+## Poszczekiwanie („yap”: dwa krótkie, drugie wyżej) i skowyt („yelp”: długi, potem cichszy) — pysk i łeb w rytmie nagrania (`tools/bake_sfx.py`
+## `_trzosek_pack`). Licznik z kontraktu widoku; pierwszą wartość model przyjmuje bez reakcji.
+const CRIES := {"yap": [[0.0, 0.11, 1.0], [0.165, 0.32, 0.85]], "yelp": [[0.0, 0.24, 1.0], [0.27, 0.42, 0.6]]}     ## [od, do (s), siła]
+const CRY_HEAD := {"yap": 11.0, "yelp": 26.0}       ## ° łba w górę
+var _cry_seen := -1
+var _cry := ""
+var _cry_t := 9.0
+var _cry_open := 0.0
+func _cry_info(info: Dictionary) -> void:
+	var n := int(info.get("cry_seq", 0))
+	if _cry_seen >= 0 and n > _cry_seen and CRIES.has(String(info.get("cry", ""))):
+		_cry = String(info["cry"])
+		_cry_t = 0.0
+	_cry_seen = n
+
+func _cry_step(delta: float) -> void:
+	_cry_open = 0.0
+	if _cry_t > 1.0:
+		return
+	for part in CRIES[_cry]:
+		var u := (_cry_t - float(part[0])) / (float(part[1]) - float(part[0]))
+		if u > 0.0 and u < 1.0:
+			_cry_open = float(part[2]) * smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.6, 1.0, u))
+	_cry_t += delta
+	if _cry_open < 0.01:
+		return
+	for n in ["tripo__Spine_4", "tripo__Head_0"]:
+		var bi := _sk.find_bone(n)
+		if bi >= 0:
+			_rot_world(bi, Vector3.RIGHT, deg_to_rad(float(CRY_HEAD[_cry])) * 0.5 * _cry_open)
 
 ## Kłapnięcie Trzoska (raport Trzosek-AAA L1, A2, A3). Symulacja (enemy_pack.gd): zapowiedź, w ostatniej 0,1 s wypad do ciała gracza, po trafieniu
 ## 0,12 s przytrzymania i sus w tył na 20 px w 0,3 s, po pudle wyhamowanie. Obraz: przyczajenie z rozwarciem szczęk, wyciągnięcie w wypadzie,
@@ -5969,6 +6351,7 @@ const JAW_SNAP := 0.05                        ## s przed kontaktem: szczęki zac
 var _jaw := 20.0
 var _jaw_bone := -2                           ## −2: jeszcze nie szukana
 var _jaw_axis := Vector3.RIGHT
+const PANT_HZ := 3.2                          ## oddechów na sekundę w zadyszce po biegu (pies dyszy szybko i płytko)
 func _jaw_step(delta: float, anim: String, running: bool) -> void:
 	if _jaw_bone == -2:
 		_jaw_bone = _sk.find_bone(String(_spec.get("jaw", "")))
@@ -5981,6 +6364,9 @@ func _jaw_step(delta: float, anim: String, running: bool) -> void:
 	if _dead:
 		want = -6.0
 		rate = 5.0
+	elif _wolf != null and _wolf.board_w > 0.5:   # drapie ze szczerzonymi kłami, w ciosie kłapie; kopiący węszy z zamkniętym pyskiem
+		want = lerpf(lerpf(13.0, -14.0, _wolf.big_w) + 2.5 * sin(_lt() * 47.0), 22.0, _wolf.low_w)
+		rate = 20.0
 	elif _hop_t >= 0.0:
 		want = JAW_SHUT if _hop_t < 0.17 else 6.0
 		rate = 70.0 if _hop_t < 0.17 else 14.0
@@ -5991,9 +6377,12 @@ func _jaw_step(delta: float, anim: String, running: bool) -> void:
 		var left := _bite_left()
 		want = JAW_SHUT if left <= JAW_SNAP else lerpf(14.0, JAW_OPEN, smoothstep(0.0, 0.55, 1.0 - (left - JAW_SNAP) / maxf(Motion.contact("bite") - JAW_SNAP, 0.01)))
 		rate = 70.0 if left <= JAW_SNAP else 30.0
-	elif _clip == "hit":
+	elif _hit_busy() > 0.3 or _wolf != null and _wolf.lie_w > 0.3:
 		want = -18.0
 		rate = 30.0
+	elif _cry_open > 0.01:
+		want = lerpf(22.0, -20.0, _cry_open)
+		rate = 45.0
 	elif _qeat > 0.01:
 		want = 0.0
 	elif anim == "sleep" or _qs > 0.5:
@@ -6001,6 +6390,9 @@ func _jaw_step(delta: float, anim: String, running: bool) -> void:
 		rate = 6.0
 	elif running:
 		want = 14.0 + 7.0 * sin(_phase) * _gallop_w    # zieje w rytmie galopu
+	elif _qguard > 0.5 and _pant_t > 0.3:
+		want = 8.0 + 8.0 * sin(_lt() * PANT_HZ * TAU)      # po biegu zieje z otwartym pyskiem, dopiero potem zaciska kły
+		rate = 24.0
 	elif _qguard > 0.5:
 		want = 17.0 + 2.5 * sin(_lt() * 61.0) * maxf(sin(_lt() * 2.1), 0.0)      # szczerzy kły, warga drga
 	_jaw = lerpf(_jaw, want, 1.0 - exp(-rate * delta))
@@ -6050,7 +6442,7 @@ func _quad_support() -> void:
 	for key in _q_limbs:
 		var chain: Array = _q_limbs[key]
 		var rear := String(key).begins_with("tripo__1")
-		if rear and rear_w < 0.001:
+		if rear and rear_w < 0.001 or not rear and _wolf != null and _wolf.board_w > 0.5:      # przednie na deskach: wolf_motion.gd `paws_on_boards`
 			_foot_locks.erase(key)
 			_q_anchor.erase(key)
 			continue
@@ -6350,14 +6742,16 @@ func _eat_jerk() -> void:
 			_rot_world(hb, Vector3.UP, deg_to_rad(EAT_JERK_DEG.y) * k * float(spec[1]) * side)
 
 ## Krew na pysku jedzącego (shader `gore`): koniec pyska z siatki (`_muzzle_rest`), co klatkę przez bieżącą pozę jego kości do świata.
+## Po celnym ugryzieniu (`_maw`) mniejsza: wilk, który kogoś ugryzł, ma to na pysku do końca.
 func _gore_update() -> void:
-	if not _fed or _sk == null:
+	if not _fed and _maw == 0 or _sk == null:
 		return
 	var tip := muzzle_world()
 	if tip == Vector3.INF:
 		return
+	var r := GORE_R if _fed else float((_spec["maw"] as Array)[_maw - 1])
 	for m in _mats:
-		(m as ShaderMaterial).set_shader_parameter("gore", Vector4(tip.x, tip.y, tip.z, GORE_R))
+		(m as ShaderMaterial).set_shader_parameter("gore", Vector4(tip.x, tip.y, tip.z, r))
 
 ## Koniec pyska w świecie (krew na pysku, testy: pysk nad ciałem). INF, gdy model nie ma siatki ze skórą.
 func muzzle_world() -> Vector3:
@@ -6626,15 +7020,35 @@ func _pose_crawler(anim: String) -> void:
 		arms_x = lerpf(arms_x, float(_motion_values.get("arm", 0.0)), _motion_weight)
 		back = lerpf(back, float(_motion_values.get("shift", 0.0)), _motion_weight)
 		legs_x = lerpf(legs_x, float(_motion_values.get("leg", 0.0)), _motion_weight)
-	if _air_w > 0.002:                              # skok: ręce wyrzucone do przodu, nogi odrzucone w tył, tułów pochylony — jak w ataku z sufitu
+	_lj_w = 0.0
+	if _spec.has("limb_jerk") and not _dead and _lj_t < _lj_dur:
+		var ju := _lj_t / _lj_dur
+		_lj_w = smoothstep(0.0, 0.2, ju) * (1.0 - smoothstep(0.2, 1.0, ju)) * _lj_k     # szybkie szarpnięcie, wolniejszy powrót
+		# łapy bez podparcia (lot, zwis, cios) szarpie obrót; podparte — przesunięcie celu IK w `_crawler_support` (`_jerk_off`)
+		if _lj_front:
+			arms_x -= float(_spec["limb_jerk"]["deg"]) * _lj_w
+		else:
+			legs_x += float(_spec["limb_jerk"]["deg"]) * _lj_w
+	var spread := 0.0                              # rad: łapy na boki (spadek Skoczka spod stropu)
+	if _air_w > 0.002 and _drop_fall:               # A2: spod stropu łapy szeroko, pazury w dół, tułów poziomo — do 1.7.925 wyciągnięte w przód jak w skoku
+		lean_x += 3.0 * _air_w
+		arms_x += DROP_ARMS * _air_w
+		legs_x += DROP_LEGS * _air_w
+		spread = deg_to_rad(DROP_SPREAD) * _air_w
+	elif _air_w > 0.002 and _hop_on:               # A4: odskok po mocnym trafieniu — odrzucony w tył, nie rzuca się na gracza jak w doskoku
+		lean_x -= HOP_LEAN * _air_w
+		arms_x += HOP_ARMS * _air_w
+		legs_x += HOP_LEGS * _air_w
+	elif _air_w > 0.002:                            # skok: ręce wyrzucone do przodu, nogi odrzucone w tył, tułów pochylony — jak w ataku z sufitu
 		var rise_c := clampf(-_air_vy / 275.0, 0.0, 1.0)
 		lean_x += (16.0 * rise_c + 6.0) * _air_w
 		arms_x += 48.0 * _air_w
 		legs_x += -26.0 * _air_w * (1.0 - clampf(_air_vy / 380.0, 0.0, 1.0) * 0.7)
 	if _landing_t < Motion.recovery("landing"):
 		var landing := Motion.sample("landing", _landing_t)
-		hd.y -= float(landing.get("drop", 0.0)) * _landing_strength
-		lean_x += float(landing.get("lean", 0.0)) * _landing_strength
+		var land_k := float(_spec.get("land_k", 1.0))
+		hd.y -= float(landing.get("drop", 0.0)) * _landing_strength * land_k
+		lean_x += float(landing.get("lean", 0.0)) * _landing_strength * land_k
 	if _drag_w > 0.0 and not _dead:
 		var tug := maxf(0.0, -sin(2.0 * _phase)) if anim in ["walk", "run"] else 0.0
 		hd.y -= DRAG_DROP * _drag_w
@@ -6648,6 +7062,11 @@ func _pose_crawler(anim: String) -> void:
 		back -= _hr_x.w * 0.5
 		hd.y -= absf(_hr_x.y) * 0.35
 		lean_x -= _hr_x.x * 0.35
+	var grip := _grip_weight()
+	if grip > 0.0:
+		# zwis (do góry nogami oś Y szkieletu patrzy w dół świata): spokojnie biodra odchodzą od stropu, w poruszeniu przyciska się do niego,
+		# po puszczeniu dłoni tułów zwisa z tylnych łap
+		hd.y += (HANG_SAG * (1.0 - _stir_w) - STIR_COIL * _stir_w * (1.0 - _letgo_w) + LETGO_SWING * _letgo_w) * grip
 	_move_global(hips, hd + Vector3(back, 0.0, 0.0))
 	if lean_x != 0.0:
 		_rot_world(hips, Vector3.BACK, -deg_to_rad(lean_x))
@@ -6657,6 +7076,11 @@ func _pose_crawler(anim: String) -> void:
 	if legs_x != 0.0:
 		for side in ["Right", "Left"]:
 			_rot_world(_b[side + "UpLeg"], Vector3.BACK, deg_to_rad(legs_x))
+	if spread != 0.0:
+		for side in ["Right", "Left"]:
+			var sg := -1.0 if side == "Right" else 1.0     # obrót wokół osi tułowia: prawe łapy ku +Z szkieletu, lewe ku −Z
+			_rot_world(_b[side + "Arm"], Vector3.RIGHT, spread * sg)
+			_rot_world(_b[side + "UpLeg"], Vector3.RIGHT, spread * sg)
 	if curl != 0.0:
 		for side in ["Right", "Left"]:
 			_rot_world(_b[side + "Arm"], Vector3.BACK, curl)
@@ -6668,7 +7092,7 @@ func _pose_crawler(anim: String) -> void:
 	# „sleep": wisi pod sufitem do góry nogami (chwyty u górnej krawędzi ramki sprite'a); przy budzeniu i spadaniu płynny obrót wokół osi ciała
 	var iw := smoothstep(0.0, 1.0, _inv_w)
 	_pivot.rotation = Vector3(PI * iw, 0.0, 0.0)
-	_pivot.position.y = float(_spec["frame_h"]) * PX * iw
+	_pivot.position.y = float(_spec.get("hang_h", _spec["frame_h"])) * PX * iw
 	# podparcie IK: spoczynek, chód, sen przy ziemi (bez `hang`) i zapowiedź skoku — ładowanie robią biodra, nie oderwane łapy
 	var support := not _dead and not _airborne and iw < 0.01
 	var resting := support and _clip == "" and anim in ["idle", "walk", "run", "windup", "sleep"]
@@ -6680,8 +7104,15 @@ func _pose_crawler(anim: String) -> void:
 		var calm := (1.0 - _hit_busy()) * (1.0 - _drag_w)
 		_idle_post(calm)
 		_apply_heed(_heed_w * calm)
+	if grip > 0.0:
+		_idle_post((1.0 - _hit_busy()) * grip * (1.0 - _letgo_w))       # oddech w zwisie, przed IK chwytu
 	if resting:
 		_crawler_support(anim, ["arm", "leg"], 0.0)
+	elif grip > 0.0:
+		_ceiling_grip(grip)
+		if _look_w > 0.001:
+			var tr: Array = _spec["track"]
+			_turn_head(_look_rel, _look_w * grip, float(tr[2]), float(tr[3]))
 	elif support and _clip == "attack":
 		# chwyt z ziemi: ręce w przód z klipu, stopy na gruncie — pod niską kratą (squeeze) biodra są niżej, a nogi bez IK
 		# wchodziły w podłogę na 24 cm (test_headroom.gd; do E1 ukryte w obwiedni wadliwej zapowiedzi)
@@ -6746,6 +7177,8 @@ func _crawler_support(anim: String, limbs: Array, lift: float) -> void:
 					target += Vector3(-step * cos(u * TAU), CRAWL_LIFT * sin(u * TAU), 0.0)
 				else:
 					target.x += step * (1.0 - 4.0 * (u - 0.5))
+			if _lj_w > 0.0:
+				target += _jerk_off(side, limb)
 			if limb == "arm" and _drag_w > 0.0:
 				target = target.lerp(_drag_grip(rest.origin), _drag_w)          # łapy na kostkach ofiary zamiast na gruncie
 			var upper: int = _b[side + ("Arm" if limb == "arm" else "UpLeg")]
@@ -6753,6 +7186,80 @@ func _crawler_support(anim: String, limbs: Array, lift: float) -> void:
 			var lengths: Array = _arm_len[side] if limb == "arm" else _leg_len[side]
 			_two_bone(upper, middle, endpoint, lengths[0], lengths[1], target, Vector3(1.0, 0.2, 0.0))
 			_set_global_basis(endpoint, rest.basis)
+
+## Szarpnięcie podpartej łapy po stronie trafienia (Skoczek, raport A4; SPEC `limb_jerk`): z przodu dłonie w tył i w górę, z tyłu stopy pod
+## brzuch i w górę; mocniej łapa `_lj_side`, druga z JERK_OTHER. Przesunięcie celu IK w m szkieletu (ułamki zasięgu łapy), więc pazury
+## odrywają się od gruntu, a nie wchodzą w niego (obrót ramienia przy dłoni wysuniętej przed bark przeprowadziłby ją przez podłogę).
+const JERK_OTHER := 0.5
+func _jerk_off(side: String, limb: String) -> Vector3:
+	if (limb == "arm") != _lj_front:
+		return Vector3.ZERO
+	var lj: Dictionary = _spec["limb_jerk"]
+	var lens: Array = _arm_len[side] if limb == "arm" else _leg_len[side]
+	var w := _lj_w * (1.0 if (side == "Right") == (_lj_side > 0.0) else JERK_OTHER)
+	return Vector3((-1.0 if limb == "arm" else 1.0) * float(lj["back"]), float(lj["lift"]), 0.0) * (float(lens[0]) + float(lens[1])) * w
+
+## Waga chwytu stropu (SPEC `ceiling_grip`): pełna w zwisie, zero w obrocie po puszczeniu i po śmierci.
+func _grip_weight() -> float:
+	if _dead or not _spec.get("ceiling_grip", false):
+		return 0.0
+	return smoothstep(0.9, 1.0, _inv_w)
+
+## Zwis Skoczka (etap 1): wagi poruszenia, puszczenia i połysku, przełożenia łap w poruszeniu (zdarzenie `grip` w miejscu odłożonej łapy)
+## i krople z pyska spokojnie wiszącego (`drip`). Zdarzenia rozdziela view3d.gd `_enemy_fx` (dźwięk, pył, okruchy).
+func _hang_step(delta: float, hang: bool) -> void:
+	var on := hang and not _dead
+	_stir_w = move_toward(_stir_w, 1.0 if on and (_stir_on or _letgo_on) else 0.0, delta / (0.15 if _stir_on else 0.3))
+	_letgo_w = move_toward(_letgo_w, 1.0 if on and _letgo_on else 0.0, delta / 0.08)
+	_shine_w = move_toward(_shine_w, _shine_target if on else 0.0, delta / (0.12 if _shine_target > _shine_w else 0.5))
+	if not on or _inv_w < 0.9 or _sk == null or not is_inside_tree():
+		_regrip_t = 0.0
+		_regrip_n = -1
+		return
+	if _stir_on and not _letgo_on:
+		_regrip_t += delta
+		var n := int(_regrip_t / REGRIP_DT)
+		if n != _regrip_n:
+			if _regrip_n >= 0:
+				var lim: Array = REGRIP_ORDER[_regrip_n % REGRIP_ORDER.size()]
+				var bone: int = _b[String(lim[0]) + ("Hand" if String(lim[1]) == "arm" else "Foot")]
+				var at := _sk.global_transform * _gp(bone).origin
+				at.y = _pivot.global_position.y - GRIP_FX_DROP            # pył spod pazurów: z lica skały, nie z nadgarstka (kość ok. 0,35 m niżej)
+				_push_fx({"ev": "grip", "at": Vector2(at.x / PX, -at.y / PX), "k": 1.0 if String(lim[1]) == "arm" else 0.7})
+			_regrip_n = n
+	else:
+		_regrip_t = 0.0
+		_regrip_n = -1
+		if _drip_in == 0.0:
+			_drip_in = randf_range(0.0, DRIP_EVERY.y)            # pierwsza kropla nie u wszystkich naraz po wczytaniu mapy
+		_drip_in -= delta
+		if _drip_in <= 0.0:
+			_drip_in = randf_range(DRIP_EVERY.x, DRIP_EVERY.y)
+			var m := mouth_world()
+			_push_fx({"ev": "drip", "at": Vector2(m.x / PX, -m.y / PX)})
+
+## Dłonie i stopy na spodzie stropu (A1): cel IK to miejsce łapy w pozie spoczynkowej — w zwisie leży na stropie (pivot o `hang_h`). W poruszeniu
+## łapy na zmianę odrywają się i wracają (REGRIP_ORDER), po puszczeniu dłonie sięgają w dół (LETGO_REACH), a stopy trzymają do końca.
+func _ceiling_grip(w: float) -> void:
+	var lifting: Array = REGRIP_ORDER[_regrip_n % REGRIP_ORDER.size()] if _regrip_n >= 0 else []
+	var u := fposmod(_regrip_t / REGRIP_DT, 1.0)
+	var lift := REGRIP_LIFT * sin(PI * clampf(u / 0.6, 0.0, 1.0)) * _stir_w
+	for side in ["Right", "Left"]:
+		for limb in ["arm", "leg"]:
+			var endpoint: int = _b[side + ("Hand" if limb == "arm" else "Foot")]
+			var rest := _sk.get_bone_global_rest(endpoint)
+			var target := rest.origin
+			if not lifting.is_empty() and String(lifting[0]) == side and String(lifting[1]) == limb:
+				target.y += lift
+			if limb == "arm":
+				target += LETGO_REACH * _letgo_w
+			target = _gp(endpoint).origin.lerp(target, w)
+			var upper: int = _b[side + ("Arm" if limb == "arm" else "UpLeg")]
+			var middle: int = _b[side + ("ForeArm" if limb == "arm" else "Leg")]
+			var lengths: Array = _arm_len[side] if limb == "arm" else _leg_len[side]
+			_two_bone(upper, middle, endpoint, lengths[0], lengths[1], target, Vector3(1.0, 0.2, 0.0))
+			if limb == "leg" or _letgo_w < 0.5:
+				_set_global_basis(endpoint, rest.basis)
 
 ## Chwyt ciągniętej ofiary (układ szkieletu): kostki DRAG_REACH_M przed osią Żercy, DRAG_HANDS_Y nad gruntem; głębia dłoni jak w spoczynku.
 func _drag_grip(rest_hand: Vector3) -> Vector3:
@@ -7590,7 +8097,8 @@ func _sniff_head() -> void:
 func _look_step(delta: float, anim: String) -> void:
 	var tr: Array = _spec["track"]
 	var wake_dur := float((_spec.get("wake", {}) as Dictionary).get("dur", 0.0))
-	var want := look.z > 0.5 and not _dead and anim != "sleep" and _inv_w < 0.01 and (_wake_t >= 0.25 * wake_dur)
+	var hang_look := _stir_w > 0.0 and _inv_w > 0.9                 # Skoczek w poruszeniu (SPEC `ceiling_grip`): głowa za graczem do góry nogami
+	var want := look.z > 0.5 and not _dead and ((anim != "sleep" and _inv_w < 0.01 and (_wake_t >= 0.25 * wake_dur)) or hang_look)
 	if want:
 		var to := Vector2(look.x, look.y + float(tr[0]) - float(tr[1]))
 		_look_rel = to if _look_w <= 0.0 else _look_rel.lerp(to, 1.0 - exp(-LOOK_LAG * delta))

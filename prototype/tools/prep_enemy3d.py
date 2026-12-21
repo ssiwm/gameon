@@ -8,6 +8,8 @@ Wołek i Rzeźnik używają --hero: enemy_hero_mesh.py odtwarza powierzchnię, U
 Skala zostaje natywna (pozy w `enemy3d.gd` używają stałych z tego samego modelu, co wypiek 2D w `concept/monster_tripo_bake.py`); wysokość
 dopasowuje gra w czasie działania. --uvkeep: decymacja respektuje granice wysp UV (modele z TRELLIS-a; wymaga większej liczby trójkątów). --anim: zachowuje animacje z pliku (Trzosek — klipy wilka Quaterniusa przeniesione `retarget_quad.py`).
 --clean (`CLEAN`, ENEMY_POLISH_PLAN.md E8): usuwa oderwane fragmenty i przenosi normalne narożników z pełnej siatki źródła po scaleniu i Decimate.
+--smooth=RODZAJ (`SMOOTH`): po Decimate wygładza podział wag między kośćmi łańcucha (szyja Trzoska), żeby skinning nie zgniatał skóry w jednym pasie.
+--cut-limbs (`LIMB_CUT`, raport Skoczek-AAA V1): wycina trójkąty-mostki między kończynami i części, które po nich odpadają, i zamyka otwory.
 Po przebudowie (i krokach `rig_*.py`) AO w ORM i formaty tekstur Wołka dokłada `bake_enemy_ao.py` (ENEMY_POLISH_PLAN.md E6), potem cykl importu.
 """
 import glob
@@ -32,7 +34,17 @@ SURFACE_WEIGHTS: set = set()                ## (Rzeźnik v1 z TRELLIS-a; v2 ma w
 HERO = {"wolek"}
 # stare siatki Tripo (ENEMY_POLISH_PLAN.md E8): zbudowane przed `weld_seams`, więc Decimate rozcinał je na wyspach UV (5–11 tys. otwartych
 # krawędzi, szczeliny w skórze Skoczka). Teraz bez oderwanych fragmentów (`drop_fragments`) i z normalnymi źródła (`transfer_normals`)
-CLEAN = {"skoczek", "vein", "leech"}
+# Trzosek (raport reports/trzosek-model-2026-12-20, 1.7.928): `--clean` od przebudowy 20k, bez niego narożniki dziedziczyły normalne Decimate
+CLEAN = {"skoczek", "vein", "leech", "trzosek"}
+# rodzaj: (łańcuch kości, kości obszaru, przebiegi, siła) dla `smooth_chain_weights` — Trzosek: szyja z klipów wilka zgina się ostro w upadku,
+# trafieniu i ataku; 8 × 0,5 to o ok. 30 % mniej krawędzi szyi ściśniętych poniżej 60 % długości (mocniej już nie pomaga, tylko zmienia kształt)
+SMOOTH = {
+    "trzosek": (("tripo::Spine_2", "tripo::Spine_3", "tripo::Spine_4", "tripo::Head_0", "tripo::Head_1", "tripo::Head_2", "bone_12"),
+                ("tripo::Spine_3", "tripo::Spine_4", "tripo::Head_0", "tripo::Head_1", "bone_12"), 8, 0.5),
+}
+# Skoczek (raport Skoczek-AAA V1): przednie golenie z Tripo miały poniżej kolana wagi dłoni, a nad nim wagi uda — w ruchu rozciągały się
+# w długie płaskie ostrza od dłoni do kolana. Gra stawia IK tylko dłonie i tylne stopy, więc golenie wypadają, a otwór przy kolanie się zamyka.
+LIMB_CUT = {"skoczek"}
 
 KINDS = {
     "wolek": ("wolek_01_rig.glb", False, None, 40000, 2048),
@@ -50,7 +62,9 @@ KINDS = {
     # Stalker v2 (ANIM_QUALITY_PLAN.md A6g): koncept Flux → Meshy image-to-3D + auto-rig → rig_trellis.py --joints --claws --claw-min=0.03 (20 kości)
     "stalker": ("../../enemies_f4/stalker_rig.glb", False, None, 30000, 2048),
     "skoczek": ("skoczek_01_rig.glb", False, None, 6000, 1024),
-    "trzosek": ("trzosek_01_clips.glb", True, None, 6000, 1024),          # klipy wilka (retarget_quad.py) na rigu z Tripo
+    # Trzosek: klipy wilka (retarget_quad.py) na rigu z Tripo; 20 tys. trójkątów (było 6 tys.: obrys głowy i łap kanciasty, odchyłka od źródła
+    # p99 5,0 → 1,8 mm), tekstury zostają 1024 px — 2048 w kamerze gry i w zbliżeniu 4K nie daje nic (raport trzosek-model-2026-12-20)
+    "trzosek": ("trzosek_01_clips.glb", True, None, 20000, 1024),
     # Ćma: 14 cm rozpiętości, w grze kilka pikseli, a rój to do kilkudziesięciu sztuk — 1000 trójkątów i 512 px (było 6000 i 1024: koszt GPU
     # roju ok. 3–4× większy przy tym samym obrazie, pomiar w ANIM_QUALITY_PLAN.md A6i)
     "cma": ("cma_01.glb", False, -90.0, 1000, 512),
@@ -64,7 +78,8 @@ KINDS = {
 def run_in_blender():
     import bpy
     sys.path.insert(0, HERE)
-    from enemy_mesh_repair import drop_fragments, normalize_weights, skin_by_surface_distance, transfer_normals, weld_seams
+    from enemy_mesh_repair import (cap_cut_holes, cut_limb_bridges, drop_fragments, normalize_weights, skin_by_surface_distance,
+                                   smooth_chain_weights, transfer_normals, weld_seams)
 
     argv = sys.argv[sys.argv.index("--") + 1:]
     src, dst = argv[0], argv[1]
@@ -74,6 +89,8 @@ def run_in_blender():
     uvkeep = "--uvkeep" in argv
     surface_weights = "--surface-weights" in argv
     clean = "--clean" in argv
+    smooth = next((SMOOTH[a.split("=")[1]] for a in argv if a.startswith("--smooth=")), None)
+    cut_limbs = "--cut-limbs" in argv
     rot = next((float(a.split("=")[1]) for a in argv if a.startswith("--rot=")), None)      # model statyczny: obrót wokół pionu (°)
     if "--hero" in argv:
         from enemy_hero_mesh import prepare
@@ -96,8 +113,12 @@ def run_in_blender():
     bpy.context.view_layer.objects.active = body
 
     source = None
+    rim = None
     if clean:
         drop_fragments(body)
+    if cut_limbs:
+        rim, rim_tolerance, _ = cut_limb_bridges(body)
+    if clean:
         # kopia pełnej siatki z normalnymi z pliku (przed scaleniem): z niej `transfer_normals` po Decimate
         source = body.copy()
         source.data = body.data.copy()
@@ -107,6 +128,8 @@ def run_in_blender():
     # Osobne indeksy UV nie są osobnymi kawałkami ciała. Bez scalenia Decimate
     # otwiera tysiące szczelin; UV nadal żyją osobno na narożnikach ścian.
     weld_seams(body)
+    if rim:
+        cap_cut_holes(body, rim, rim_tolerance)
     if surface_weights:
         arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
         skin_by_surface_distance(body, arm, {1: "mixamorig:RightHand"})
@@ -150,6 +173,8 @@ def run_in_blender():
     if source is not None:
         transfer_normals(body, source)
         bpy.data.objects.remove(source, do_unlink=True)
+    if smooth is not None:
+        print("SMOOTH", smooth_chain_weights(body, *smooth))
     if body.vertex_groups:
         normalize_weights(body)
     print("FACES", len(body.data.polygons))
@@ -206,6 +231,10 @@ def main():
             cmd.append("--hero")
         if k in CLEAN:
             cmd.append("--clean")
+        if k in SMOOTH:
+            cmd.append("--smooth=%s" % k)
+        if k in LIMB_CUT:
+            cmd.append("--cut-limbs")
         if rot is not None:
             cmd.append("--rot=%s" % rot)
         print(">>", k)

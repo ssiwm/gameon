@@ -44,6 +44,8 @@ Odsłuch 2026-11-25, z nagrań: Łupacz w skorupie — shell_ricochet, shell_cra
 Odsłuch 2026-11-26, z nagrań: pancerna kula Łupacza (LUPACZ_PLAN.md L4) — shell_curl, shell_roll_loop; chwyt spod ziemi (L2) — mole_grab.
 Odsłuch 2026-11-30, z nagrań: jedzący Trzosek (TRZOSEK_REST_PLAN.md T3) — trzosek_eat, wersja „warstwy” (rwanie, gryzienie, kość, warkot).
 Od 2026-12-19, z nagrań: Trzosek z bliska (raport Trzosek-AAA S2–S3) — trzosek_growl, trzosek_bite, trzosek_snap.
+Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap, trzosek_yelp; łapy w biegu (S1) — trzosek_step, trzosek_pad;
+pazury w deskach (L10) — trzosek_rake.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
@@ -1153,6 +1155,134 @@ def _trzosek_snap_bake() -> None:
         finalize("trzosek_snap_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-16.0, fade_out_ms=30)
 
 
+# Głosy watahy (raport Trzosek-AAA S4). Poszczekiwanie: dwa najczystsze, pojedyncze szczeknięcia owczarka, drugie o 4–5 półtonów wyżej, ucięte i suche;
+# pod spodem cichy warkot ogara trzyma je przy reszcie głosów wilka. Skowyt: piszczący wyżeł, głośny pisk i cichszy drugi, niżej i dalej.
+TRZOSEK_YAP_NEEDS = ["shepherd_barks", "hellhound_idle"]
+TRZOSEK_YELP_NEEDS = ["dog_whimper", "shepherd_barks"]
+_DOG_YAPS = ((5.95, 6.68), (13.50, 26.00), (15.66, 18.88))             # pary szczeknięć w shepherd_barks [s]
+_DOG_SQUEALS = ((29.00, 10.34), (19.48, 10.08))                       # piski w dog_whimper [s]: głośny i cichszy
+
+
+def _trzosek_yap_bake() -> None:
+    for i, (a, b) in enumerate(_DOG_YAPS):
+        gap = .150 + .014 * i
+        low, high = -4.0 + i * .5, .5 + i * .5
+        n = ms((gap + .20) * 1000.0)
+        x = d.mix([(_clip("shepherd_barks", a - .02, .20, low, .125, tail=.05), .75), (_clip("shepherd_barks", b - .02, .18, high, .115, tail=.05), 1.0, gap),
+                   (_clip("hellhound_idle", 3.6 + .5 * i, .5, 0.0, gap + .12, tail=.10, onset=False), .22)], n)
+        x = d.saturate(_unit(d.filt(x, "hp", 110.0, order=2)), 1.8)
+        finalize("trzosek_yap_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-17.0, fade_out_ms=30)
+
+
+def _trzosek_yelp_bake() -> None:
+    for i, (a, b) in enumerate(_DOG_SQUEALS):
+        n = ms(500 + 40 * i)
+        x = d.mix([(_clip("shepherd_barks", 22.77, .12, 1.0, .06, tail=.03), .35), (_clip("dog_whimper", a - .02, .32, -1.0 - i, .27, tail=.12, onset=False), 1.0, .012),
+                   (_clip("dog_whimper", b - .02, .28, -3.0 - i, .22, tail=.12, onset=False), .45, .27 + .03 * i)], n)
+        x = d.saturate(_unit(d.filt(x, "hp", 160.0, order=2)), 1.5)
+        finalize("trzosek_yelp_%d" % (i + 1), d.reverb(x, ir("close"), wet=.15), lufs=-16.0, fade_out_ms=40)
+
+
+# Łapy w biegu (raport Trzosek-AAA S1). Jeden dźwięk to para łap, która w galopie staje niemal naraz: dwa stąpnięcia w odstępie 38–52 ms. Twardy
+# grunt: pazury psa o twardą podłogę, pod nimi głuchy stuk łapy (trucht po deskach, sam dół). Ziemia: łapa bez pazurów i krótki chrzęst ziemi.
+TRZOSEK_STEP_NEEDS = ["claws_anf003", "paw_wood_trot"]
+TRZOSEK_PAD_NEEDS = ["paws_anf024", "paw_wood_trot", "dirt_walk_loop"]
+_PAW_GAPS = (.038, .046, .042, .052, .040)
+_CLAW_HITS = ((6.462, 7.322), (14.152, 2.026), (8.204, 15.002), (2.934, 16.386), (5.072, 4.630))      # czyste, pojedyncze stąpnięcia [s]
+_PAD_HITS = ((3.340, 8.106), (4.736, 12.650), (8.106, 3.340), (12.650, 4.736), (3.340, 4.736))
+_PAW_BODY = (3.530, 15.400, 25.094, 3.890)
+
+
+def _paw_body(i: int, semis: float, hz: float) -> np.ndarray:
+    return _unit(d.lp(_clip("paw_wood_trot", _PAW_BODY[i % len(_PAW_BODY)] - .012, .17, semis, .115, tail=.08), hz))
+
+
+def _trzosek_step_bake() -> None:
+    for i, (a, b) in enumerate(_CLAW_HITS):
+        gap = _PAW_GAPS[i]
+        n = ms(150.0 + gap * 1000.0)
+        x = d.mix([(_clip("claws_anf003", a - .012, .14, -3.0 + .4 * i, .095, tail=.05), 1.0), (_paw_body(i, -1.5, 700.0), .75, .002),
+                   (_clip("claws_anf003", b - .012, .14, -2.0 - .3 * i, .090, tail=.05), .8, gap), (_paw_body(i + 1, .5, 800.0), .5, gap + .002)], n)
+        x = d.limiter(_unit(d.filt(x, "hp", 75.0, order=2)), -6.0)
+        finalize("trzosek_step_%d" % (i + 1), x, lufs=-24.0, fade_out_ms=20)
+
+
+def _trzosek_pad_bake() -> None:
+    for i, (a, b) in enumerate(_PAD_HITS):
+        gap = _PAW_GAPS[-1 - i]
+        n = ms(160.0 + gap * 1000.0)
+        grit = d.filt(_clip("dirt_walk_loop", _STEPS_DIRT[i] - .04, .20, 5.0, .10, tail=.07), "hp", 900.0, order=2)
+        x = d.mix([(_clip("paws_anf024", a - .012, .15, -4.0 + .5 * i, .105, tail=.06), 1.0), (_paw_body(i + 2, -3.0, 420.0), .8, .002),
+                   (_clip("paws_anf024", b - .012, .15, -3.0 - .3 * i, .100, tail=.06), .75, gap), (_paw_body(i + 3, -1.5, 480.0), .5, gap + .002),
+                   (_unit(grit), .22, .006)], n)
+        x = d.limiter(_unit(d.filt(x, "hp", 60.0, order=2)), -6.0)
+        finalize("trzosek_pad_%d" % (i + 1), x, lufs=-25.0, fade_out_ms=25)
+
+
+# Pazury w deskach (raport Trzosek-AAA L10): jedno pociągnięcie łapy. Drewno ciągnięte po drewnie niesie ciało dźwięku, nóż po stole — cztery
+# pazury obok siebie, każdy chwilę po poprzednim; na początku wbicie (klik pazurów i krótki trzask drzazgi).
+TRZOSEK_RAKE_NEEDS = ["wood_scrape_09", "knife_scratch_table", "claws_anf003", "wood_impact_23"]
+_RAKES = ((.10, .30, .00), (.22, .26, .34), (.14, .34, .52), (.26, .24, .16), (.08, .36, .62))      # start drewna, długość, start noża [s]
+
+
+def _trzosek_rake_bake() -> None:
+    for i, (t0, dur, k0) in enumerate(_RAKES):
+        r = Rng(0xE1C0 + i * 1873)
+        n = ms(dur * 1000.0 + 170.0)
+        semis = (-3.0, 1.0, -1.0, 2.5, -4.5)[i]
+        body = _clip("wood_scrape_09", t0, dur + .10, semis, dur + .05, tail=dur * .6, onset=False)
+        parts = [(body, 1.0, .012)]
+        for j in range(3):                                       # pazury: to samo skrobnięcie nieco wyżej i później
+            claw = d.filt(_clip("knife_scratch_table", k0 + .05 * j, dur + .08, 3.0 + 2.5 * j + r.bipolar(.6), dur * r.uniform(.75, 1.0), tail=dur * .5, onset=False),
+                          "hp", 700.0, order=2)
+            parts.append((_unit(claw), .42 - .07 * j, .010 + .016 * j))
+        hit = d.filt(_clip("claws_anf003", _CLAW_HITS[i][0] - .012, .12, -2.0, .08, tail=.05), "hp", 500.0, order=2)
+        knock = d.lp(_clip("wood_impact_23", 0.0, .20, 2.0 + i, .09, tail=.07), 1400.0)
+        parts += [(_unit(hit), .8), (_unit(knock), .55)]
+        rate = d.env_pts(n, [(0, 26.0 + 3 * i), (dur, 14.0), (n / d.SR, 10.0)])
+        x = d.mix(parts, n) * (.62 + .38 * np.abs(np.sin(np.pi * np.cumsum(rate) / d.SR)))      # pazury haczą i puszczają
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 130.0, order=2)), 1.5), -6.0)
+        finalize("trzosek_rake_%d" % (i + 1), x, lufs=-20.0, fade_out_ms=50)
+
+
+# Sen (raport Trzosek-AAA S5), do 1.7.916 tylko z syntezy. W ciemności bywa pierwszym znakiem watahy, więc ma brzmieć jak duży śpiący pies: powolny oddech
+# przez nos (kładący się pies i węszący stwór), westchnienie z gardła i sny — stłumione skomlenie, węszenie, „buf” przez zamknięty pysk.
+TRZOSEK_SLEEP_NEEDS = ["dog_lie_down", "dog_whimper", "dog_collie_whine", "pig_breath_02", "yeti_sniff_04"]
+_DREAMS = ((.20, 24.50), (4.20, 18.10), (16.20, 8.60))              # ciche, krótkie skomlenia w dog_whimper [s]
+
+
+def _nose(t0: float, dur: float, semis: float, hz: float) -> np.ndarray:
+    """Oddech przez nos: szum z nagrania bez głosu, w paśmie nozdrzy dużego zwierzęcia, narasta i opada powoli."""
+    x = d.repitch(bc.src("yeti_sniff_04", t0, dur * 1.2), semis)
+    n = min(len(x), d.sec(dur))
+    x = d.filt(d.filt(x[:n], "hp", 260.0, order=2), "lp", hz, order=2)
+    level = np.sqrt(d.lp(x * x, 9.0).clip(1e-9))                         # wyrównanie: w nagraniu to kilka krótkich pociągnięć nosem
+    return _unit(x / np.maximum(level, level.max() * .12) * d.env_pts(n, [(0, 0), (dur * .35, 1), (dur * .6, .8), (dur, 0)]))
+
+
+def _trzosek_sleep_bake() -> None:
+    for i, (a, b) in enumerate(_DREAMS):
+        n = ms(2500 + 150 * i)
+        low = -5.0 - i                                                  # ten sam wilk co w warknięciu: pies obniżony o 5–7 półtonów
+        sigh = d.lp(_clip("dog_lie_down", (.36, 4.66, 1.06)[i], (.42, .55, .26)[i], low + 1.0, .60, tail=.35, onset=False), 1500.0)
+        whine = [d.lp(_clip("dog_whimper", t - .02, .30, low + 1.0 - k, .30, tail=.18, onset=False), 1300.0) for k, t in enumerate((a, b))]
+        out = d.lp(_clip("pig_breath_02", .20, .26, low - 1.0, .40, tail=.30, onset=False), 1600.0)
+        parts = [(_nose(.95, .62, -7.0, 2300.0), .20, .02), (out, .34, .72), (_unit(sigh), .62, .74)]
+        if i == 0:                                                       # śni: dwa skomlenia po wydechu
+            parts += [(_unit(whine[0]), .50, 1.42), (_unit(whine[1]), .36, 1.80), (_nose(1.0, .45, -8.0, 1900.0), .14, 2.02)]
+        elif i == 1:                                                     # węszy przez sen, kończy westchnieniem
+            for k, t in enumerate((3.55, 2.75, 3.16, 3.56)):
+                parts.append((_unit(d.filt(_clip("yeti_sniff_04", t, .12, -4.0, .12, tail=.07, onset=False), "lp", 3200.0, order=2)), .26 + .04 * k, 1.36 + .14 * k))
+            parts.append((_unit(whine[0]), .42, 2.04))
+        else:                                                            # szczeka przez zamknięty pysk
+            for k in range(2):
+                buf = d.lp(_clip("dog_collie_whine", 9.10, .24, -5.0 - k, .17, tail=.09, onset=False), 620.0)
+                parts.append((_unit(buf), .62 - .14 * k, 1.50 + .30 * k))
+            parts.append((_unit(whine[1]), .30, 2.12))
+        x = d.saturate(_unit(d.filt(d.mix(parts, n), "hp", 70.0, order=2)), 1.25)
+        finalize("trzosek_sleep_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12, keep_len=True), lufs=-22.0, fade_out_ms=110)
+
+
 WOLEK_ATTACK_NEEDS = ["beast01_attack_08", "beast01_threaten_06", "orc_grunt_003"]
 
 
@@ -1609,6 +1739,12 @@ def enemies() -> None:
     bc.hybrid(_keys("trzosek_growl", 3), _trzosek_growl_bake, TRZOSEK_GROWL_NEEDS)
     bc.hybrid(_keys("trzosek_bite", 3), _trzosek_bite_bake, TRZOSEK_BITE_NEEDS)
     bc.hybrid(_keys("trzosek_snap", 3), _trzosek_snap_bake, TRZOSEK_SNAP_NEEDS)
+    bc.hybrid(_keys("trzosek_yap", 3), _trzosek_yap_bake, TRZOSEK_YAP_NEEDS)
+    bc.hybrid(_keys("trzosek_yelp", 2), _trzosek_yelp_bake, TRZOSEK_YELP_NEEDS)
+    bc.hybrid(_keys("trzosek_step", 5), _trzosek_step_bake, TRZOSEK_STEP_NEEDS)
+    bc.hybrid(_keys("trzosek_pad", 5), _trzosek_pad_bake, TRZOSEK_PAD_NEEDS)
+    bc.hybrid(_keys("trzosek_rake", 5), _trzosek_rake_bake, TRZOSEK_RAKE_NEEDS)
+    bc.hybrid(_keys("trzosek_sleep", 3), _trzosek_sleep_bake, TRZOSEK_SLEEP_NEEDS)
     bc.hybrid(_keys("trzosek_eat", 3), _eat_layers_bake, EAT_LAYER_NEEDS)
     bc.hybrid(_keys("wolek_attack", 2), _wolek_attack_bake, WOLEK_ATTACK_NEEDS)
     bc.hybrid(_keys("wolek_death", 2), _wolek_death_bake, WOLEK_DEATH_NEEDS)

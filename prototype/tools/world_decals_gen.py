@@ -205,18 +205,24 @@ def g_handprint(out, name="g_hand", color="blood"):
     d.ellipse((tx1 - 22 * S, ty1 - 22 * S, tx1 + 22 * S, ty1 + 22 * S), fill=255)
     # nadgarstek
     d.rounded_rectangle((cx - 50 * S, cy + 110 * S, cx + 46 * S, cy + 215 * S), radius=20 * S, fill=255)
+    # dłoń ma na obrazku 0,18 boku: dekal ma 3 × 3 kafle (3,9 m) albo połowę, a odcisk na cały obrazek był wysoki na 2–4 m.
+    # Rozmiaru w `Level3D.DECALS` nie zmieniamy — od niego zależy rozmieszczenie wszystkich śladów na mapach
+    k = 0.18
+    small = im.resize((int(w * k * 2.0), int(h * k * 2.0)), Image.LANCZOS)
+    im = Image.new("L", (w * 2, h * 2), 0)
+    im.paste(small, (w - small.width // 2, h - small.height // 2))
     im = im.resize((w, h), Image.LANCZOS)
-    m = gaussian_filter(np.asarray(im, np.float32) / 255.0, 1.6)
-    smear = G.smoothstep(0.30, 0.70, noise_rect(w, h, 9, 4, 91))
+    m = gaussian_filter(np.asarray(im, np.float32) / 255.0, 0.6)
+    smear = G.smoothstep(0.30, 0.70, noise_rect(w, h, 40, 4, 91))
     a = np.clip(m * (0.50 + 0.65 * smear), 0, 1)
     r = rng_for(name)
-    for _ in range(11):
-        x = int(r.integers(cx // S - 70, cx // S + 70))
-        y0 = int(r.integers(cy // S + 90, cy // S + 150))
-        ln = int(r.integers(30, 170))
+    for _ in range(4):                                          # kilka cienkich zacieków spod nasady dłoni
+        x = int(w // 2 + r.integers(-13, 13))
+        y0 = int(h // 2 + r.integers(14, 24))
+        ln = int(r.integers(8, 34))
         for k in range(ln):
             if y0 + k < h:
-                a[y0 + k, x - 1:x + 2] = np.maximum(a[y0 + k, x - 1:x + 2], 0.85 * (1 - k / ln) ** 0.6)
+                a[y0 + k, x:x + 2] = np.maximum(a[y0 + k, x:x + 2], 0.85 * (1 - k / ln) ** 0.6)
     save(paint_img(a, PAINT[color], name, var=0.15), out, name)
 
 
@@ -232,43 +238,62 @@ def d_soot(out, name="d_soot"):
     n = noise_rect(w, h, 7, 6, 31)
     a = np.clip(G.smoothstep(0.0, 0.55, plume + (n - 0.5) * 0.9), 0, 1) ** 0.9
     streak = G.smoothstep(0.5, 0.8, noise_rect(w, h, 40, 2, 33) * 0.5 + np.broadcast_to(G.vnoise(w, 40, 1, 35)[0][None, :w], (h, w)) * 0.5)
-    a = np.clip(a * (0.65 + 0.5 * streak), 0, 1) * 0.82
+    a = np.clip(a * (0.65 + 0.5 * streak), 0, 1) * 0.82 * edge_fade(w, h, 0.14, 37)          # do 1.7.936 dół i góra plamy były ucięte prosto
     save(paint_img(a, (0.012, 0.012, 0.014), name, var=0.1), out, name)
 
 
+def edge_fade(w, h, m=0.14, seed=51):
+    """1 w środku obrazka, 0 przy brzegu, z nierówną granicą: plama nie kończy się prostą krawędzią dekalu."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    d = np.minimum(np.minimum(xx, w - 1 - xx) / w, np.minimum(yy, h - 1 - yy) / h)
+    return G.smoothstep(0.0, m, d - 0.01 + (noise_rect(w, h, 7, 4, seed) - 0.5) * m * 1.1 * np.clip(d / 0.03, 0, 1)) * np.clip(d / 0.02, 0, 1)
+
+
 def d_waterstain(out, name="d_water"):
+    """Zaciek wody: wilgotna plama u góry, z niej smugi różnej szerokości, na końcach jasny osad."""
     w, h = 512, 512
-    cols = G.vnoise(w, 36, 1, 41)[0][:w]
-    cols = np.broadcast_to(cols[None, :], (h, w))
-    cols2 = np.broadcast_to(G.vnoise(w, 11, 1, 43)[0][:w][None, :], (h, w))
-    yy = np.mgrid[0:h, 0:w][0].astype(np.float32) / h
-    streak = G.smoothstep(0.35, 0.7, cols * 0.55 + cols2 * 0.45 + (noise_rect(w, h, 6, 4, 45) - 0.5) * 0.6)
-    top_fade = G.smoothstep(0.0, 0.18, yy)
-    tail = 1.0 - G.smoothstep(0.35, 1.0, yy + (noise_rect(w, h, 8, 3, 47) - 0.5) * 0.4 + (1.0 - cols) * 0.3)
-    a = streak * top_fade * tail
-    tide = (1.0 - np.abs(G.smoothstep(0.55, 0.62, yy + (noise_rect(w, h, 7, 3, 49) - 0.5) * 0.3) - 0.5) * 2.0) * 0.0
-    salt = G.smoothstep(0.58, 0.62, yy + (noise_rect(w, h, 7, 3, 49) - 0.5) * 0.25) * (1 - G.smoothstep(0.62, 0.70, yy + (noise_rect(w, h, 7, 3, 49) - 0.5) * 0.25))
-    dark = np.clip(a * 0.7 + 0.0, 0, 1)
-    salt_a = np.clip(salt * streak * 0.55, 0, 1)
-    img_d = paint_img(dark, (0.035, 0.032, 0.028), name, var=0.2)
-    img_s = paint_img(salt_a, (0.62, 0.60, 0.54), name, var=0.1)
-    img_d.alpha_composite(img_s)
+    r = np.random.default_rng(41)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    n = noise_rect(w, h, 6, 5, 45)
+    low = 84 + 90 * (noise_rect(w, h, 5, 4, 43) - 0.3) - 70 * (np.abs(xx - w / 2) / (w * 0.5)) ** 2
+    a = np.clip((low - yy) / 60, 0, 1) * 0.65
+    salt = np.zeros((h, w), np.float32)
+    for k in range(17):
+        x = w * (0.14 + 0.72 * (k + r.uniform(0.1, 0.9)) / 17)
+        wd = r.uniform(4, 17)
+        ln = r.uniform(110, 410)
+        y0 = r.uniform(20, 70)
+        t = (yy - y0) / ln
+        mid = x + 5 * np.sin(yy * 0.012 + k * 1.9) + 2 * np.sin(yy * 0.045 + k)
+        half = wd * (0.75 + 0.5 * n) * (1.0 - 0.5 * np.clip(t, 0, 1))
+        side = np.exp(-(np.abs(xx - mid) / half) ** 3)
+        a = np.maximum(a, 0.75 * side * np.clip((yy - y0) / 40, 0, 1) * np.clip(1 - t, 0, 1) ** 0.6 * (t < 1))
+        salt = np.maximum(salt, side * np.exp(-((t - 0.93) / 0.05) ** 2))
+    f = edge_fade(w, h) * np.clip(1.25 - (np.abs(xx - w / 2) / (w * 0.44)) ** 2, 0, 1)
+    a = a * (0.55 + 0.6 * n) * f
+    img_d = paint_img(np.clip(a * 0.85, 0, 1), (0.035, 0.032, 0.028), name, var=0.2)
+    img_d.alpha_composite(paint_img(np.clip(salt * 0.22 * f, 0, 1), (0.62, 0.60, 0.54), name, var=0.1))
     save(img_d, out, name)
 
 
-def _branch(d, x, y, ang, ln, width, depth, r, scale=1.0):
+def _crack(d, x, y, ang, ln, width, depth, r):
+    """Rysa muru: prawie prosta łamana ze skokami kierunku (nie korzeń), zwęża się ku końcowi; rzadkie odgałęzienia."""
     pts = [(x, y)]
-    for _ in range(int(ln / 14)):
-        ang += r.normal(0, 0.28)
-        x += math.cos(ang) * 14
-        y += math.sin(ang) * 14
+    step = 20
+    home = ang
+    for _ in range(int(ln / step)):
+        ang = home + (ang - home) * 0.55 + r.normal(0, 0.30)      # wraca do kierunku pęknięcia, więc się nie zwija
+        x += math.cos(ang) * step
+        y += math.sin(ang) * step
         pts.append((x, y))
-    d.line(pts, fill=255, width=max(1, int(width)), joint="curve")
+    for i in range(len(pts) - 1):
+        wd = max(1, int(width * (1.0 - 0.8 * i / len(pts))))
+        d.line([pts[i], pts[i + 1]], fill=255, width=wd)
     if depth > 0:
-        for i in range(2, len(pts) - 2, 3):
-            if r.random() < 0.55:
+        for i in range(3, len(pts) - 3, 4):
+            if r.random() < 0.24:
                 bx, by = pts[i]
-                _branch(d, bx, by, ang + r.choice([-1, 1]) * r.uniform(0.5, 1.2), ln * 0.55, width * 0.6, depth - 1, r, scale)
+                _crack(d, bx, by, home + r.choice([-1, 1]) * r.uniform(0.45, 1.0), ln * 0.38, width * 0.55, depth - 1, r)
 
 
 def d_crack(out, name="d_crack", seed=1):
@@ -277,14 +302,15 @@ def d_crack(out, name="d_crack", seed=1):
     im = Image.new("L", (w * S, h * S), 0)
     d = ImageDraw.Draw(im)
     r = np.random.default_rng(1000 + seed)
-    _branch(d, w * S * r.uniform(0.35, 0.65), 0.04 * h * S, math.pi / 2 + r.normal(0, 0.25), h * S * 0.9, 7, 2, r)
+    _crack(d, w * S * r.uniform(0.40, 0.60), 0.06 * h * S, math.pi / 2 + r.normal(0, 0.18), h * S * 0.84, 8, 2, r)
     im = im.resize((w, h), Image.LANCZOS)
     m = np.asarray(im, np.float32) / 255.0
     core = gaussian_filter(m, 0.7)
-    edge = np.roll(gaussian_filter(m, 1.6), 3, axis=1) * (1 - core)
-    a_dark = np.clip(core * 1.6, 0, 1)
-    img = paint_img(a_dark, (0.012, 0.012, 0.012), name, var=0.1)
-    img.alpha_composite(paint_img(np.clip(edge * 0.6, 0, 1), (0.50, 0.48, 0.45), name, var=0.1))
+    edge = gaussian_filter(m, 2.0) * (1 - core)                # cień przy rysie; jasna krawędź po jednej stronie czytała się jak korzeń na murze
+    yy, xx = np.mgrid[0:h, 0:w] / float(w)
+    fade = np.clip(np.minimum(np.minimum(xx, 1 - xx), np.minimum(yy, 1 - yy)) / 0.06, 0, 1)   # bez ucięcia na brzegu obrazka
+    img = paint_img(np.clip(edge * 0.8, 0, 1) * fade, (0.07, 0.06, 0.05), name, var=0.1)
+    img.alpha_composite(paint_img(np.clip(core * 1.7, 0, 1) * fade, (0.012, 0.012, 0.012), name, var=0.1))
     save(img, out, name)
 
 
@@ -356,21 +382,24 @@ def d_plaster(out, name="d_plaster"):
 
 
 def d_rustbleed(out, name="d_rustbleed"):
+    """Zacieki rdzy spod śruby albo szwu: smugi różnej szerokości, które u góry zaczynają się miękko i na różnej wysokości."""
     w, h = 512, 512
     r = np.random.default_rng(88)
     a = np.zeros((h, w), np.float32)
-    ox = w // 2
-    for k in range(26):
-        x = int(ox + r.normal(0, 50))
-        wd = int(r.integers(2, 9))
-        ln = int(r.integers(80, 470))
-        y0 = int(r.integers(10, 80))
-        for y in range(y0, min(h, y0 + ln)):
-            f = 1 - (y - y0) / ln
-            xx = x + int(2 * math.sin(y * 0.05 + k))
-            a[y, max(0, xx - wd // 2): xx + wd // 2 + 1] = np.maximum(a[y, max(0, xx - wd // 2): xx + wd // 2 + 1], 0.8 * f ** 0.8)
-    a = gaussian_filter(a, 1.2)
-    a = a * (0.6 + 0.6 * G.smoothstep(0.35, 0.7, noise_rect(w, h, 14, 3, 71)))
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    for k in range(30):
+        x = w / 2 + r.normal(0, 46)
+        wd = r.uniform(1.5, 6.0)
+        ln = r.uniform(90, 440)
+        y0 = 30 + abs(x - w / 2) * 0.5 + r.uniform(0, 45)         # łuk: środek zaczyna się najwyżej
+        t = (yy - y0) / ln
+        body = np.clip((yy - y0) / 26.0, 0, 1) ** 0.8 * np.clip(1 - t, 0, 1) ** 0.9 * (t < 1)
+        mid = x + 2.5 * np.sin(yy * 0.021 + k) + 1.2 * np.sin(yy * 0.057 + k * 1.7)
+        half = wd * (1.0 + 0.25 * np.sin(yy * 0.03 + k * 2.1)) * (1.0 - 0.45 * np.clip(t, 0, 1))
+        a = np.maximum(a, 0.8 * body * np.exp(-((xx - mid) / np.maximum(half, 0.6)) ** 2))
+    src = np.exp(-(((xx - w / 2) / 62) ** 2 + ((yy - 62) / 26) ** 2)) * G.smoothstep(0.30, 0.62, noise_rect(w, h, 18, 4, 73))
+    a = np.maximum(a, src * 0.7)                                # plama, z której rdza cieknie
+    a = a * (0.55 + 0.6 * G.smoothstep(0.30, 0.75, noise_rect(w, h, 9, 5, 71)))
     save(paint_img(np.clip(a, 0, 1), (0.30, 0.115, 0.04), name, var=0.35), out, name)
 
 
@@ -378,8 +407,9 @@ def d_damp(out, name="d_damp"):
     w, h = 512, 512
     yy = np.mgrid[0:h, 0:w][0].astype(np.float32) / h
     n = noise_rect(w, h, 4, 6, 81)
-    a = G.smoothstep(0.42, 0.68, n + (yy - 0.5) * 0.35) * 0.8
-    spots = G.smoothstep(0.80, 0.90, noise_rect(w, h, 36, 2, 83)) * G.smoothstep(0.3, 0.6, n)
+    fade = edge_fade(w, h, 0.16, 85)                            # plama wilgoci nie kończy się prostą krawędzią obrazka
+    a = G.smoothstep(0.42, 0.68, n + (yy - 0.5) * 0.35) * 0.8 * fade
+    spots = G.smoothstep(0.80, 0.90, noise_rect(w, h, 36, 2, 83)) * G.smoothstep(0.3, 0.6, n) * fade
     img = paint_img(np.clip(a, 0, 1), (0.018, 0.035, 0.022), name, var=0.35)
     img.alpha_composite(paint_img(np.clip(spots * 0.85, 0, 1), (0.01, 0.02, 0.012), name, var=0.1))
     save(img, out, name)
@@ -454,9 +484,20 @@ def main():
     if "--only=d_crack_cave" in a:                           # tylko pęknięcia nad zawałem (reszta bez zmian)
         d_crack_cave(out)
         return
+    if "--only=marks" in a:                                  # tylko dłoń, pęknięcia, zacieki i wilgoć (reszta bez zmian)
+        g_handprint(out)
+        d_waterstain(out)
+        d_damp(out)
+        d_crack(out, "d_crack_a", 1)
+        d_crack(out, "d_crack_b", 2)
+        d_rustbleed(out)
+        return
     if "--only=grime" in a:                                  # tylko mapy brudu (reszta bez zmian)
         for k in ("stone", "rust", "organic"):
             grime_maps(out, k)
+        return
+    if "--only=d_soot" in a:                               # tylko sadza (reszta bez zmian)
+        d_soot(out)
         return
     if "--only=pl" in a:                                     # tylko polskie warianty napisów (reszta bez zmian)
         graffiti_pl(out)

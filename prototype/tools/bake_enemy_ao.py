@@ -18,6 +18,9 @@ Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowne JPEG p
 - Żyła: chropowatość G z lustra (0,04) na mokre ciało 0,24–0,45 (zastępuje `rough_min` z E5a).
 - Stalker (STALKER_PLAN.md ST5): po wypieku AO materiał skóry od nowa — chropowatość w G, maska warstwy wody w B i ciemne albedo włosów
   i przepaski. Liczy to `enemy_skin.py` z AO, wag kości i tekstur źródłowych `art_src/enemies_f4/stalker_base.glb`.
+- Trzosek (raport Trzosek-AAA V4): mokre mięśnie, suche kolce i ścięgna w G, B puste, a w mapie normalnych dodane włókna. Z tekstur 4096 px modelu
+  z Tripo (`enemy_skin.py` `MUSCLE`), więc drugi przebieg daje to samo; kolor bez zmian. Mapa normalnych bezstratnie w WebP (`EXT_texture_webp`,
+  jak Wołek, od przebudowy modelu 20 tys. trójkątów): JPEG 95 dawał w zbliżeniu bloki 8 × 8 na włóknach 2–3 px.
 - Wypisuje proponowaną siłę AO (`ao_strength` w SPEC `enemy3d.gd`): albedo z generatorów ma już część cienia we wnękach, więc AO dokłada
   tylko brakującą część ściemnienia (`_strength`).
 - Łupacz ma AO ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`, 1.7.864): bez wypieku, tylko w `--check`; Mimik nie ma własnego
@@ -48,6 +51,8 @@ FLAT_R = 0.97             ## średnie R powyżej = płaskie AO (`--check`)
 SKIN_DIR = os.path.join(ROOT, "art_src", "enemies_f4")   ## źródła tekstur dla `enemy_skin.py`: `<rodzaj>_base.glb`
 ## `--check` modeli z `enemy_skin.RECIPES`: zakres mediany chropowatości skóry (teksele z wodą, B > 0,3) i udziału tych tekseli w obrazie
 SKIN_OK = {"stalker": {"rough": (0.25, 0.40), "share": (0.35, 0.70)}}
+## …i modeli z `enemy_skin.MUSCLE`: mediana chropowatości obrazu, udział suchych tekseli (G > 0,5) i średnie nachylenie mapy normalnych (°; źródło 3,4)
+MUSCLE_OK = {"trzosek": {"rough": (0.25, 0.35), "dry": (0.03, 0.20), "tilt": (7.0, 16.0)}}
 WOLEK_MAX = 6.5 * 1024 * 1024
 
 
@@ -293,15 +298,56 @@ def _skin(kind, doc, bin_data, orm):
     return orm, np.stack([_fill(alb[:, :, i].astype(np.float32), covered) for i in range(3)], 2)
 
 
-def _jpeg(img):
+def _muscle(kind, doc, bin_data, orm):
+    """Mokre mięśnie z `enemy_skin.py`: ORM z nową chropowatością (B puste — metaliczności model nie ma) i mapa normalnych z włóknami."""
+    import numpy as np
+    import enemy_skin
+    base, base_bin = read_glb(os.path.join(ROOT, "art_src", enemy_skin.MUSCLE[kind]["source"]))
+    mi, _name, _t, orm_i, alb_i = orm_materials(base)[0]
+    nrm_i = texture_image(base, base["materials"][mi]["normalTexture"]["index"])
+
+    def source(i):
+        return np.asarray(_decode(image_bytes(base, base_bin, i)).convert("RGB")).astype(np.float32) / 255.0
+    rough, normal, masks, covered = enemy_skin.paint_muscle(kind, doc, bin_data, orm[:, :, 0], source(nrm_i), source(orm_i)[:, :, 1], source(alb_i))
+    orm[:, :, 1] = _fill(rough.astype(np.float32), covered)
+    orm[:, :, 2] = 0.0
+    for name, m in masks.items():
+        sel = covered & (m > 0.8)
+        print("SKÓRA", kind, "%-6s %4.1f%% wysp, chropowatość %.3f" % (name, 100.0 * sel.sum() / covered.sum(), float(np.median(rough[sel]))))
+    return orm, np.stack([_fill(normal[:, :, i].astype(np.float32), covered) for i in range(3)], 2)
+
+
+def _tilt(px):
+    """Średnie nachylenie mapy normalnych w stopniach."""
+    import numpy as np
+    n = px * 2.0 - 1.0
+    return float(np.degrees(np.arctan2(np.hypot(n[:, :, 0], n[:, :, 1]), np.maximum(n[:, :, 2], 1e-3))).mean())
+
+
+def _jpeg(img, quality=JPEG_Q):
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=JPEG_Q, optimize=True)
+    img.save(buf, format="JPEG", quality=quality, optimize=True, subsampling=0 if quality > JPEG_Q else -1)
     return buf.getvalue()
 
 
 def _decode(raw):
     from PIL import Image
     return Image.open(io.BytesIO(raw))
+
+
+def _webp_lossless(doc, image_index, img):
+    """Obraz `image_index` jako bezstratny WebP: bajty do podmiany widoku, a tekstury z tym obrazem dostają `EXT_texture_webp`."""
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="WEBP", lossless=True, method=6)
+    doc["images"][image_index]["mimeType"] = "image/webp"
+    for t in doc["textures"]:
+        if t.get("source") == image_index:
+            t.setdefault("extensions", {})["EXT_texture_webp"] = {"source": t.pop("source")}
+    for key in ("extensionsUsed", "extensionsRequired"):
+        names = doc.setdefault(key, [])
+        if "EXT_texture_webp" not in names:
+            names.append("EXT_texture_webp")
+    return buf.getvalue()
 
 
 # ---------------------------------------------------------------- przebieg
@@ -359,6 +405,11 @@ def bake_kind(kind, samples, force):
                 orm, skin_alb = _skin(kind, doc, bin_data, orm)
                 replace[doc["images"][alb_i]["bufferView"]] = _jpeg(Image.fromarray(np.round(np.clip(skin_alb, 0.0, 1.0) * 255.0).astype(np.uint8)))
                 doc["images"][alb_i]["mimeType"] = "image/jpeg"
+            if kind in MUSCLE_OK:
+                orm, normal = _muscle(kind, doc, bin_data, orm)
+                nrm_i = texture_image(doc, doc["materials"][mi]["normalTexture"]["index"])
+                # bezstratnie (WebP, jak Wołek): włókna mają 2–3 px, a JPEG nawet w jakości 95 dawał w normalnych bloki 8 × 8 widoczne w zbliżeniu
+                replace[doc["images"][nrm_i]["bufferView"]] = _webp_lossless(doc, nrm_i, Image.fromarray(np.round(np.clip(normal, 0.0, 1.0) * 255.0).astype(np.uint8)))
             raw = _jpeg(Image.fromarray(np.round(orm * 255.0).astype(np.uint8)))
             replace[doc["images"][img_i]["bufferView"]] = raw
             doc["images"][img_i]["mimeType"] = "image/jpeg"
@@ -434,6 +485,14 @@ def check():
                 line += " skóra G %.3f, pod wodą %.0f%% obrazu" % (g, 100.0 * wet.mean())
                 ok = SKIN_OK[kind]
                 if not (ok["rough"][0] <= g <= ok["rough"][1] and ok["share"][0] <= wet.mean() <= ok["share"][1]):
+                    bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
+            if kind in MUSCLE_OK:
+                g, dry = float(np.median(orm[:, :, 1])), float((orm[:, :, 1] > 0.5).mean())
+                tilt = _tilt(np.asarray(_decode(image_bytes(doc, bin_data, texture_image(doc, doc["materials"][_mi]["normalTexture"]["index"])))
+                                        .convert("RGB")).astype(np.float32) / 255.0)
+                line += " mięśnie G %.3f, suche %.0f%% obrazu, normalne %.1f°" % (g, 100.0 * dry, tilt)
+                ok = MUSCLE_OK[kind]
+                if not all(ok[k][0] <= v <= ok[k][1] for k, v in (("rough", g), ("dry", dry), ("tilt", tilt))):
                     bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             print(line)
     path = os.path.join(OUT, "wolek.glb")

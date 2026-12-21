@@ -1,4 +1,4 @@
-"""Skała podziemi (`--rockskin`): wspólne funkcje generatora (`rock_gen.py`) i wypieku (`rock_bake.py`).
+"""Skała podziemi: wspólne funkcje generatora (`rock_gen.py`) i wypieku (`rock_bake.py`).
 
 Rodzaje pasów (`KIND`): ściana tła oraz pasy obrzeża — strop i boki (`roof`) i podłoga (`floor`) ze skały, strop i boki (`croof`)
 i podłoga (`cfloor`) z wyszczerbionego betonu. Pas obrzeża ma x wzdłuż obrysu wnętrza, y = 0 na linii kafla i z świata gry (przekrój na ZF).

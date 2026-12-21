@@ -1,6 +1,7 @@
 extends SceneTree
-## Test skały ścian tła z modeli (`scripts/rockskin3d.gd`, za flagą `--rockskin`, wyjątek R0 w `GDD.md` §23.3):
-## (1) bez flagi nic się nie zmienia: brak kafli skały, brak węzłów, moduły z dysku nawet się nie wczytują,
+## Test skały ścian tła z modeli (`scripts/rockskin3d.gd`, wyjątek R0 w `GDD.md` §23.3):
+## (1) skała jest włączona bez żadnej flagi, a wyłączona (dev `--norockskin`) zostawia płaskie ściany: brak kafli skały, brak węzłów, moduły
+##     z dysku nawet się nie wczytują,
 ## (2) pliki: komplet 12 modułów z trzema teksturami, jedna powierzchnia, rozmiar modułu pokrywa swoje pole z zakładem, budżet trójkątów,
 ##     a poziomy uproszczenia, których używa gra, mają cały brzeg (bez szpar na szwach modułów),
 ## (3) mapy z `"skin": true`: pasy z danych `FRONT`, kafle skały = ściana tła w pasie (ze skrzyniami przy ścianie), każdy kafel leży w polu
@@ -9,7 +10,8 @@ extends SceneTree
 ##     samych danych mapy i od nowa po zmianie siatki,
 ## (4) mapa pasa (`area_map`): środek hali — pełna głębokość i relief; przy stropie powierzchnia w grubości bryły kafla; poza końcem pasa skała
 ##     schodzi łagodnie i chowa się za płyty sąsiedniej ściany, a na styku dwóch obszarów za skałę sąsiada; przy ramie wnęki leży za jej licem;
-##     pod napisem relief jest płytki, żeby litery nie rozjeżdżały się w perspektywie,
+##     pod napisem relief jest płytki, żeby litery nie rozjeżdżały się w perspektywie; w szybie pod gołym niebem skała kończy się na linii
+##     gruntu, a dno lasu za nią leży równo z tą linią (inaczej nad ziemią wystawał murek, a za nim uskok ściółki),
 ## (5) wnęka: żaden trójkąt nie wchodzi w otwór, a brzeg skały chowa się pod ramą (ościeże, nadproże); bryły wnęki poza otworem (pokój za
 ##     oknem jest szerszy od okna) leżą za skałą,
 ## (6) grafiti: na skale zostają same napisy, każdy jako rzut z teksturą nie szerszą niż DECAL_PX (atlas dekali silnika); płaskich dekali
@@ -32,6 +34,7 @@ const LOD_FAR := 27.0                      ## m: od kamery do najdalszego moduł
 const LOD_WIDTH := 640.0                   ## px: najwęższy obraz 3D (okno 1280 × 720 przy skali renderowania 50%)
 var _frames := 0
 var _fail := 0
+var _open := 0                             ## kolumny szybów pod gołym niebem na wszystkich mapach
 var _turned := 0                           ## napisy na skale odbite lustrzanie (strzałki w lewo) na wszystkich mapach
 
 func _check(ok: bool, msg: String) -> void:
@@ -46,16 +49,17 @@ func _process(_dt: float) -> bool:
 	var maps := {}
 	for id in ["z1_m1", "z1_m2", "z1_m3"]:
 		maps[id] = map_of(id)
+	Rockskin3D.off = true
 	_check_off(maps)
-	Rockskin3D.force = true
-	_check(Rockskin3D.on(), "brak plików modułów w " + Rockskin3D.DIR)
+	Rockskin3D.off = false
+	_check(Rockskin3D.on(), "skała nie jest włączona domyślnie albo brak plików modułów w " + Rockskin3D.DIR)
 	if _fail == 0:
 		_check_files()
 		_check_paint()
 		for id: String in maps:
 			_check_map(id, maps[id])
+		_check(_open > 0, "na żadnej mapie nie ma szybu pod gołym niebem — test linii gruntu nic nie sprawdza")
 		_check(_turned > 0, "na żadnej mapie nie ma odbitego napisu na skale — test odbicia nic nie sprawdza")
-	Rockskin3D.force = false
 	Level3D.set_skin({})
 	Level3D.set_niches({}, [])
 	Level3D.set_shells([], [])
@@ -79,18 +83,18 @@ static func map_of(id: String) -> Dictionary:
 	m["MAP"] = Level3D.sky_edges(rows)
 	return m
 
-## (1) flaga wyłączona — stan domyślny gry.
+## (1) skała wyłączona (`--norockskin`).
 func _check_off(maps: Dictionary) -> void:
 	for id: String in maps:
 		var rows: Array = maps[id]["MAP"]
 		var front: Array = maps[id]["FRONT"]
 		setup(maps[id])
-		_check(Rockskin3D.cells(front, rows).is_empty(), "%s: kafle skały bez flagi" % id)
+		_check(Rockskin3D.cells(front, rows).is_empty(), "%s: kafle skały mimo wyłączenia" % id)
 		var root := Node3D.new()
 		Rockskin3D.build(root, rows, front, maps[id].get("NICHES", []))
-		_check(root.get_child_count() == 0, "%s: węzły skały bez flagi" % id)
+		_check(root.get_child_count() == 0, "%s: węzły skały mimo wyłączenia" % id)
 		root.free()
-	_check(Rockskin3D._meshes.is_empty(), "moduły wczytane bez flagi (pamięć)")
+	_check(Rockskin3D._meshes.is_empty(), "moduły wczytane mimo wyłączenia (pamięć)")
 
 ## (2) komplet plików.
 func _check_files() -> void:
@@ -382,7 +386,8 @@ func _check_ground(id: String, rows: Array, areas: Array, skin: Dictionary) -> v
 			for i in 13:                                       # punkty trójkąta co ok. 0,3 m na stromej skarpie szybu
 				for j in 13 - i:
 					var w := p + (q - p) * (float(i) / 12.0) + (s - p) * (float(j) / 12.0)
-					if w.z > FLOOR_BACK and skin.has(Vector2i(floori(w.x / T), floori(-w.y / T))):
+					# za szybem pod gołym niebem dno leży 3 cm pod linią gruntu, na której kończy się skała — to nie jest szczelina
+					if w.z > FLOOR_BACK and skin.has(Vector2i(floori(w.x / T), floori(-(w.y + 0.04) / T))):
 						bad += 1
 						what = str(w.snapped(Vector3.ONE * 0.01))
 	_check(bad == 0, "%s: dno lasu wchodzi w skałę z modeli (%d punktów, np. %s)" % [id, bad, what])
@@ -502,6 +507,20 @@ func _check_area(id: String, rows: Array, areas: Array, j: int, crates: Dictiona
 			for q in cut:
 				if Rockskin3D._dist(at, q) < 0.05 and kind == 0 and (p.r > PLATE_FACE - 0.1 or p.r < PLATE_BACK or p.g > 0.35):
 					_count(bad, "przy ramie wnęki skała przed licem ramy albo za jej tyłem", what)
+	var floor_tops := Level3D._skin_tops(rows)
+	for c: int in a["tops"]:                               # górny brzeg skały w każdej kolumnie (kanał A)
+		var top := int(a["tops"][c])
+		var k := Vector2i(c, top - 1)
+		var sky := not Level3D.is_solid_ch(Level3D._ch(rows, c, top - 1)) and not Level3D.back_wall_at(rows, c, top - 1) and not crates.has(k) \
+			and not rock.has(k) and not Level3D.niche_cells.has(k) and not Rockskin3D.in_zone(c, top - 1)
+		var lim := img.get_pixel((c - c0) * res, 0).a
+		var line := float(r0 - top) * T
+		if sky:
+			_open += 1
+			_check(absf(lim - line) < 0.02, "%s: szyb pod niebem, kolumna %d: skała kończy się %.2f m od linii gruntu" % [id, c, lim - line])
+			_check(float(floor_tops[c]) <= -float(top) * T, "%s: szyb pod niebem, kolumna %d: dno lasu %.2f m nad linią gruntu" % [id, c, float(floor_tops[c]) + float(top) * T])
+		else:
+			_check(lim >= line - 0.02, "%s: kolumna %d: skała ucięta %.2f m pod stropem" % [id, c, line - lim])
 	for k: String in bad:
 		_check(false, "%s: %s — %d tekseli, np. %s" % [id, k, bad[k][0], bad[k][1]])
 	_check(full > 0, "%s: pas %d–%d nigdzie nie ma pełnego reliefu" % [id, a["c0"], a["c1"]])

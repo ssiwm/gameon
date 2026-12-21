@@ -5,6 +5,7 @@ extends CanvasLayer
 ## Na czas strzelnicy widok kryjówki (view3d.gd) jest schowany i nie renderuje się. Geometria zgadza się z range_sim.gd (te same stałe).
 
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
+const Level3D := preload("res://scripts/level3d.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -100,6 +101,7 @@ var _hole_mat: StandardMaterial3D
 var _dot: Control
 var _optic: RangeOptic                         ## obraz przez kolimator / noktowizor przy pełnym celowaniu
 var _hint: Label
+var _hint_t := 0.0                             ## s od pokazania podpowiedzi klawiszy
 var _hub: Node                                ## schowany View3D
 var _msg := ""
 var _msg_t := 0.0
@@ -286,8 +288,8 @@ func _ready() -> void:
 	_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_hint.add_theme_constant_override("outline_size", 2)
 	_hint.text = Actions.range_line()
-	Settings.bindings_changed.connect(func() -> void: _hint.text = Actions.range_line())       # przypisanie klawisza w menu pauzy
-	InputSetup.device_changed.connect(func(_pad: bool) -> void: _hint.text = Actions.range_line())
+	Settings.bindings_changed.connect(_show_hint)                # przypisanie klawisza w menu pauzy
+	InputSetup.device_changed.connect(func(_pad: bool) -> void: _show_hint())
 	add_child(_hint)
 	fp.sim.plate_down.connect(_on_plate_down)
 	fp.sim.finished.connect(_on_finished)
@@ -370,6 +372,15 @@ func _hide_hub(on: bool) -> void:
 		if vp != null:
 			(vp as SubViewport).render_target_update_mode = mode
 
+## Podpowiedź klawiszy: leży na tablicach strzelnicy, więc po HINT_S gaśnie; wraca, gdy zmieni się przypisanie klawisza albo urządzenie.
+const HINT_S := 12.0
+static func hint_alpha(t: float) -> float:
+	return clampf(HINT_S + 1.0 - t, 0.0, 1.0)
+
+func _show_hint() -> void:
+	_hint.text = Actions.range_line()
+	_hint_t = 0.0
+
 # ---------------------------------------------------------------- klatka
 
 func _process(delta: float) -> void:
@@ -387,7 +398,8 @@ func _process(delta: float) -> void:
 	var la: float = _locker.amount                               # przy otwartej karcie bez broni w rękach, celownika i paska strzelnicy
 	_vm_screen.modulate.a *= 1.0 - la
 	_dot.modulate.a = 1.0 - la
-	_hint.modulate.a = 1.0 - la
+	_hint_t += delta
+	_hint.modulate.a = (1.0 - la) * hint_alpha(_hint_t)
 	_board.visible = la < 0.5                                    # tablica ćwiczenia i rekordów prześwitywała nad kartą
 	_targets.show_labels(la < 0.5)
 	_vm_layers(_cam)
@@ -761,7 +773,7 @@ func _build_tunnel() -> void:
 	var l := RangeSim.LANE_L
 	var back := 2.5                                              # m za linią ognia (ściana za plecami)
 	var concrete := _tex_mat("concrete", 0.5)
-	var wall := _tex_mat("wall", 0.4)
+	var wall := _tex_mat("wall", Level3D.BRICK_PER_M)
 	var metal := _tex_mat("metal", 0.7)
 	var plank := _tex_mat("plank", 0.9)
 	var mud := _tex_mat("mud", 0.45)

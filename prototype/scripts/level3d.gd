@@ -123,9 +123,10 @@ static func make_mat(col: Color, rough := 0.95, noise_freq := 0.06, bump := 0.6)
 	return m
 
 const PBR_DIR := "res://art/world3d/"
-## Powtórzeń tekstury cegły na metr. Na teksturze są 32 rzędy, więc 0,42 daje rząd 7,4 cm jak w prawdziwym murze. Do 1.7.907 było 0,7:
-## rząd 4,5 cm, czyli mur z cegieł wielkości klocków (przegląd świata 2026-12-19). Jedna liczba dla ścian, budynków, wnęk i gruzu.
-const BRICK_PER_M := 0.42
+## Powtórzeń tekstury cegły na metr. Na teksturze są 64 rzędy (`world_pbr_import.py` `brickwork`), więc 0,21 daje rząd 7,4 cm jak w prawdziwym
+## murze, a ten sam fragment wraca dopiero co 4,8 m (do 1.7.932: 32 rzędy, powtórka co 1,2 m w pionie). Do 1.7.907 rząd miał 4,5 cm, czyli mur
+## z cegieł wielkości klocków (przegląd świata 2026-12-19). Jedna liczba dla ścian, budynków, wnęk i gruzu.
+const BRICK_PER_M := 0.21
 ## Krycie warstwy brudu wg rodzaju: organiczny (grunt, błoto, drewno) dawał na przekroju gruntu wielkie ciemne plamy jak kamuflaż — widoczne
 ## w każdym świetle latarki i flary; kamień i rdza zostają pełne.
 const GRIME_ALPHA := {"organic": 0.5}
@@ -315,9 +316,12 @@ global uniform vec4 weather_roof_info;
 varying vec3 v_w;
 varying float v_up;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// narożniki komórek `vn` z liczb całkowitych: `fract(p · 456)` daleko od początku mapy dawał dla tej samej liczby inną wartość po obu stronach
+// komórki — proste ciemne kreski na tafli co 0,4–0,8 m
+float h21i(vec2 p) { ivec2 q = ivec2(p); uint n = uint(q.x) * 1597334677u ^ uint(q.y) * 3812015801u; n = (n ^ (n >> 15u)) * 2246822519u; n ^= n >> 13u; return float(n & 16777215u) / 16777215.0; }
 float vn(vec2 p) {
 	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+	return mix(mix(h21i(i), h21i(i + vec2(1.0, 0.0)), f.x), mix(h21i(i + vec2(0.0, 1.0)), h21i(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 void vertex() {
 	v_w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -436,6 +440,7 @@ static func _multimesh(parent: Node3D, mesh: Mesh, xforms: Array, mat: Material,
 ## `trench` = {"row", "c0", "c1"}: torowisko drezyny — kafle podłogi w tym pasie mają z przodu (z od TRENCH_Z0 do krawędzi bryły) obniżone koryto
 ## o głębokości TRENCH_D, otwarte ku kamerze; z tyłu zostaje peron na pełnej wysokości, po którym chodzą postacie.
 const TRENCH_D := 5.35 * PX                ## m: góra pokładu drezyny wypada równo z peronem
+const TRENCH_BED := 0.10                  ## m: tyle pod dnem koryta kończy się beton pod tłuczniem (`track3d.gd`)
 const TRENCH_Z0 := 0.22                    ## m: krawędź peronu (tuż przed płaszczyzną gry)
 ## Czy za komórką ze znacznikiem, kładką albo słupem ma stać ściana tła: znaki mapy inne niż `b` zajmują komórkę ściany (wróg, przedmiot, kładka,
 ## słup w hali), a w 3D zostawiały w murze prostokątne dziury. Ściana jest, gdy w wierszu — idąc przez takie same komórki — po lewej albo po prawej
@@ -584,7 +589,7 @@ static func _build_shell(parent: Node3D, rows: Array, box: BoxMesh, mats: Dictio
 	if shell_cells.is_empty():
 		return
 	var d := SHELL_Z - DEPTH_FRONT
-	var by_row := {}                                            # "wiersz|materiał" → [kolumny]
+	var by_row := {}                                            # "wiersz|materiał|koryto torów" → [kolumny]
 	var rock := not "--shellterrain" in OS.get_cmdline_user_args()
 	for k: Vector2i in shell_cells:
 		if shell_skip.has(k):
@@ -608,6 +613,9 @@ static func _build_shell(parent: Node3D, rows: Array, box: BoxMesh, mats: Dictio
 	# ciągi sąsiednich kafli w wierszu jako jedna skrzynka (tekstura w projekcji świata przechodzi bez szwu): w tunelu kilkadziesiąt skrzynek
 	# zamiast kilku tysięcy; bez cienia (płyta przed płaszczyzną gry niczego nie zacienia, a cienie świateł tunelu liczyłyby tysiące brył)
 	var out := {}
+	var cut_rows := {}
+	for q in floor_cuts:
+		cut_rows[int(q.x)] = true
 	for rk: String in by_row:
 		var r := int(rk.get_slice("|", 0))
 		var key := rk.get_slice("|", 1)
@@ -624,8 +632,13 @@ static func _build_shell(parent: Node3D, rows: Array, box: BoxMesh, mats: Dictio
 			var sc := Basis().scaled(Vector3(float(n), (T - TRENCH_D) / T if low else 1.0, d / (DEPTH_FRONT + DEPTH_BACK)))
 			if not out.has(key):
 				out[key] = []
-			(out[key] as Array).append(Transform3D(sc, Vector3(ctr.x, ctr.y - (TRENCH_D * 0.5 if low else 0.0), DEPTH_FRONT + d * 0.5)))
 			i = j + 1
+			if cut_rows.has(r) and not low:                    # pod posadzką z modeli płyta kończy się niżej
+				for p in floor_pieces(r, ctr.x - float(n) * T * 0.5, ctr.x + float(n) * T * 0.5):
+					(out[key] as Array).append(Transform3D(Basis().scaled(Vector3((p.y - p.x) / T, (T - p.z) / T, d / (DEPTH_FRONT + DEPTH_BACK))),
+							Vector3((p.x + p.y) * 0.5, ctr.y - p.z * 0.5, DEPTH_FRONT + d * 0.5)))
+				continue
+			(out[key] as Array).append(Transform3D(sc, Vector3(ctr.x, ctr.y - (TRENCH_D * 0.5 if low else 0.0), DEPTH_FRONT + d * 0.5)))
 	for k in out:
 		_multimesh(parent, box, out[k], mats[k], false)
 
@@ -745,7 +758,7 @@ const ROOF_PURLIN_STEP := 1.45             ## m: kolejne płatwie przed ROOF_PUR
 const ROOF_TRUSS := 2                      ## co tyle kafli wiązar (pas dolny w poprzek dachu + słupki pod płatwiami)
 const ROOF_SPAN := 5                       ## szopa: najwyżej tyle kafli między podporami
 const ROOF_POST := 0.26                    ## m: przekrój drewnianego słupa szopy
-const ROOF_KNEE := 0.75                    ## m: zastrzał szopy — od słupa tyle w dół i tyle w bok pod pas dolny wiązara
+const ROOF_KNEE := 1.0                     ## m: zastrzał szopy — od słupa tyle w dół i tyle w bok do oczepu; przy końcu dachu krótszy (`knees`)
 const ROOF_POST_FRONT := 0.82              ## m: przednie słupy szopy pod płatwią przy okapie (za krawędzią bryły)
 
 ## Dachy z blachy (`is_roof_cell`): poziome ciągi kafli dachu [{"r", "c0", "c1" (włącznie), "steel" — oparty o ściany `C` (wiązary stalowe; inaczej
@@ -812,6 +825,40 @@ static func tower_slabs(rows: Array) -> Array:
 			k = k1 + 1
 	return out
 
+## Zasięg dachu w x (m): od kafla `c0` do końca `c1`, z okapem ROOF_EAVE z boku, gdzie obok nie ma bryły ani kładki.
+static func roof_x(rows: Array, run: Dictionary) -> Vector2:
+	var r: int = run["r"]
+	var lo := _ch(rows, int(run["c0"]) - 1, r)
+	var hi := _ch(rows, int(run["c1"]) + 1, r)
+	return Vector2(float(int(run["c0"])) * T - (0.0 if is_solid_ch(lo) or is_platform_ch(lo) else ROOF_EAVE),
+			float(int(run["c1"]) + 1) * T + (0.0 if is_solid_ch(hi) or is_platform_ch(hi) else ROOF_EAVE))
+
+## Słupy szopy `run` (pas dolny wiązara o grubości `bar`): {"all": belki, "posts": [[słup, wierzch gruntu, kafel]], "knees": [[zastrzał, słup]],
+## "feet": [[podwalina, słup, wierzch gruntu]]}. Zastrzały idą w stronę dachu do osi oczepu (przy końcu dachu krótsze), pod słupem na suchym
+## gruncie leży podwalina, a w cieczy słup sięga pod dno niecki (do 1.7.937 kończył się 6 cm pod taflą).
+static func shed_posts(rows: Array, run: Dictionary, bar: float) -> Dictionary:
+	var out := {"all": [], "posts": [], "knees": [], "feet": []}
+	var xr := roof_x(rows, run)
+	var y_bot := -float(int(run["r"]) + 1) * T
+	for k in run["posts"]:
+		var g := roof_ground(rows, int(k), int(run["r"]))
+		if g < 0:
+			continue
+		var px := (float(k) + 0.5) * T
+		var gy := -float(g) * T
+		var gch := _ch(rows, int(k), g)
+		for pz: float in [POST_Z, ROOF_POST_FRONT]:
+			var post := _span_box(Vector3(px - ROOF_POST * 0.5, post_foot_y(gch, gy), pz - ROOF_POST * 0.5), Vector3(px + ROOF_POST * 0.5, y_bot, pz + ROOF_POST * 0.5))
+			out["all"].append(post)
+			out["posts"].append([post, gy, gch])
+			for kn: Transform3D in knees(px, y_bot + bar * 0.7, pz, xr.x + 0.1, xr.y - 0.1, ROOF_KNEE, ROOF_POST * 0.55):
+				out["all"].append(kn)
+				out["knees"].append([kn, post])
+			for pad: Transform3D in post_pad(gch, px, gy, pz, FOOT["roof"]):
+				out["all"].append(pad)
+				out["feet"].append([pad, post, gy])
+	return out
+
 ## Wiersz gruntu pod dachem w kolumnie `c` (pierwszy lity kafel pod `r`), gdy po drodze nie ma bryły ani kładki; −1, gdy kolumna nie nadaje się na słup.
 static func roof_ground(rows: Array, c: int, r: int) -> int:
 	for k in range(r + 1, rows.size()):
@@ -834,6 +881,36 @@ static func _strut(a: Vector3, b2: Vector3, w: float) -> Transform3D:
 	var zx := side.cross(up).normalized()
 	var xx := up.cross(zx).normalized()
 	return Transform3D(Basis(xx * w, up * d.length(), zx * w), (a + b2) * 0.5)
+
+## m: podkładka pod nogą pomostu (drewno, `-`), blacha pod nogą kraty (`=`), podwalina słupa wiaty (`roof`)
+const FOOT := {"-": Vector3(0.48, 0.10, 0.26), "=": Vector3(0.30, 0.03, 0.22), "roof": Vector3(0.50, 0.12, 0.44)}
+const FOOT_SINK := 0.03                    ## m: tyle podkładka siedzi w gruncie
+## m: noga w cieczy sięga tyle pod wierzch kafla — pod najgłębsze dno niecki (`_run_profile`: błoto do 0,60 × 1,25 m, woda i olej do 1,20 × 1,25 m);
+## niżej chowa ją bryła gruntu. Do 1.7.937 kończyła się 6 cm pod taflą i wisiała w wodzie.
+const LIQUID_POST_SINK := {"m": 0.8, "O": 1.6, "~": 1.6}
+const KNEE_MIN := 0.45                     ## m: krótszego zastrzału nie stawiamy
+
+## Dół nogi albo słupa na kaflu `ch` o wierzchu `gy`: w cieczy pod dnem niecki, w bryle 0,1 m w głąb.
+static func post_foot_y(ch: String, gy: float) -> float:
+	if LIQUID_POST_SINK.has(ch):
+		return gy - float(LIQUID_POST_SINK[ch])
+	return gy - (0.1 if is_solid_ch(ch) else 0.0)
+
+## Podkładka (rozmiar `s`) pod nogą w (x, z) na suchym kaflu `ch` o wierzchu `gy`; w cieczy i w powietrzu nic.
+static func post_pad(ch: String, x: float, gy: float, z: float, s: Vector3) -> Array:
+	if not is_solid_ch(ch) or LIQUID_POST_SINK.has(ch):
+		return []
+	return [_span_box(Vector3(x - s.x * 0.5, gy - FOOT_SINK, z - s.z * 0.5), Vector3(x + s.x * 0.5, gy - FOOT_SINK + s.y, z + s.z * 0.5))]
+
+## Zastrzały pod 45° od nogi w x do osi oczepu na wysokości `y_cap`, w obie strony, każdy najwyżej `knee`, ale nie za [lo, hi]; krótszy niż
+## KNEE_MIN odpada. Górny koniec leży na osi oczepu, więc jego rogi (± w / √2) siedzą w belce.
+static func knees(x: float, y_cap: float, z: float, lo: float, hi: float, knee: float, w: float) -> Array:
+	var out: Array = []
+	for dir: float in [-1.0, 1.0]:
+		var k := minf(knee, hi - x if dir > 0.0 else x - lo)
+		if k >= KNEE_MIN:
+			out.append(_strut(Vector3(x, y_cap - k, z), Vector3(x + dir * k, y_cap, z), w))
+	return out
 
 ## Belki z drewna (nogi pomostów, szkielety wiat, strażnica, pomosty z natury). Tekstura `post` to lite drewno ze słojami wzdłuż osi V, więc
 ## siatka prowadzi V wzdłuż najdłuższego boku każdej belki. Do 1.7.907 belki były pudłami z rzutem tekstury z osi świata: słoje szły zawsze
@@ -859,7 +936,8 @@ static func timber_mesh(xforms: Array, edge := TIMBER_EDGE) -> ArrayMesh:
 	return st.commit() if base > 0 else null
 
 ## Jedna belka; zwraca liczbę wierzchołków siatki po jej dodaniu.
-static func _timber_beam(st: SurfaceTool, base: int, x: Transform3D, edge: float) -> int:
+## `cut` — kawałek dłuższej deski: [ziarno deski, ile metrów deski jest nad kawałkiem]; rysunek słojów i odcień przechodzą wtedy przez cięcia.
+static func _timber_beam(st: SurfaceTool, base: int, x: Transform3D, edge: float, cut := []) -> int:
 	var ax := [x.basis.x, x.basis.y, x.basis.z]
 	var sz := [(ax[0] as Vector3).length(), (ax[1] as Vector3).length(), (ax[2] as Vector3).length()]
 	if minf(sz[0], minf(sz[1], sz[2])) < 0.001:
@@ -879,12 +957,15 @@ static func _timber_beam(st: SurfaceTool, base: int, x: Transform3D, edge: float
 	var e := minf(edge, minf(ha, hb) * 0.4)
 	# obwód przekroju: osiem punktów (każdy bok bez zaokrągleń krawędzi), z normalną swojego boku
 	var ring := [[ha, -hb + e, ua], [ha, hb - e, ua], [ha - e, hb, ub], [-ha + e, hb, ub], [-ha, hb - e, -ua], [-ha, -hb + e, -ua], [-ha + e, -hb, -ub], [ha - e, -hb, -ub]]
-	var h := absi(hash([Vector3i((x.origin * 64.0).round()), Vector3i(roundi(hl * 64.0), roundi(ha * 64.0), roundi(hb * 64.0))]))
+	var h := absi(hash([Vector3i((x.origin * 64.0).round()), Vector3i(roundi(hl * 64.0), roundi(ha * 64.0), roundi(hb * 64.0))]) if cut.is_empty() else hash(cut[0]))
 	var off := Vector2(float(h % 251) / 251.0, float((h / 251) % 241) / 241.0) / TIMBER_PER_M
 	var shade := 0.84 + 0.24 * float((h / 7919) % 101) / 100.0
-	var slip := float(sz[l]) * TIMBER_RUN * (1.0 if (h / 13) % 2 == 0 else -1.0)      # przesunięcie rysunku słojów w bok na całej długości
+	var run := TIMBER_RUN * (1.0 if (h / 13) % 2 == 0 else -1.0)
+	var slip := float(sz[l]) * run                           # przesunięcie rysunku słojów w bok na całej długości
+	if not cut.is_empty():
+		off += Vector2(run, 1.0) * float(cut[1])
 	var col := Color(shade, shade, shade)
-	var cut := Color(shade * 0.72, shade * 0.70, shade * 0.68)   # czoło belki: ciemniejsze (drewno w przekroju chłonie wodę i brud)
+	var face := Color(shade * 0.72, shade * 0.70, shade * 0.68)   # czoło belki: ciemniejsze (drewno w przekroju chłonie wodę i brud)
 	var u := 0.0
 	for k in 8:
 		var p0: Array = ring[k]
@@ -902,7 +983,7 @@ static func _timber_beam(st: SurfaceTool, base: int, x: Transform3D, edge: float
 		var tx := func(i: int) -> Vector2: return off + Vector2(float(ring[i][0]), float(ring[i][1]))
 		for f in [[0, 1, 2, 7], [7, 2, 3, 6], [6, 3, 4, 5]]:
 			base = _timber_quad(st, base, [pt.call(f[0]), pt.call(f[1]), pt.call(f[2]), pt.call(f[3])], [ul * s, ul * s, ul * s, ul * s],
-				[tx.call(f[0]), tx.call(f[1]), tx.call(f[2]), tx.call(f[3])], ua, ub, cut)
+				[tx.call(f[0]), tx.call(f[1]), tx.call(f[2]), tx.call(f[3])], ua, ub, face)
 	return base
 
 ## Czworokąt belki: punkty po kolei dookoła, kierunki rosnącego U (`du`) i V (`dv`) tekstury na powierzchni.
@@ -924,6 +1005,13 @@ static func _timber_quad(st: SurfaceTool, base: int, p: Array, n: Array, uv: Arr
 ## Jedna belka o wymiarach `size` wokół środka (rekwizyty: stemple, ramy okien i wykopów).
 static func timber_box(size: Vector3) -> ArrayMesh:
 	return timber_mesh([Transform3D(Basis.from_scale(size), Vector3.ZERO)])
+
+## Deska albo jej kawałek o wymiarach `size` wokół środka: ten sam `seed` — ta sama deska (odcień, kawałek tekstury), `along` — ile metrów deski
+## jest nad kawałkiem. Skrzydło bramy jest pocięte na pasy przegrody, a słoje mają biec przez całą deskę.
+static func timber_piece(size: Vector3, seed: int, along := 0.0) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	return st.commit() if _timber_beam(st, 0, Transform3D(Basis.from_scale(size), Vector3.ZERO), TIMBER_EDGE, [seed, along]) > 0 else null
 
 ## Materiał belek z `timber_mesh`: drewno `post` na UV siatki, w odcieniu `tint`. Brud `grime` (jak w `make_pbr`) zostaje w rzucie świata.
 static func timber_material(tint := TIMBER_DECK, grime := "organic") -> StandardMaterial3D:
@@ -985,10 +1073,9 @@ static func _build_roofs(parent: Node3D, rows: Array, sheet_mat: Material, steel
 		var steel: bool = run["steel"]
 		var y_top := -float(r) * T
 		var y_bot := -float(r + 1) * T
-		var lo := _ch(rows, c0 - 1, r)
-		var hi := _ch(rows, c1 + 1, r)
-		var x0 := float(c0) * T - (0.0 if is_solid_ch(lo) or is_platform_ch(lo) else ROOF_EAVE)
-		var x1 := float(c1 + 1) * T + (0.0 if is_solid_ch(hi) or is_platform_ch(hi) else ROOF_EAVE)
+		var xr := roof_x(rows, run)
+		var x0 := xr.x
+		var x1 := xr.y
 		var z0 := -DEPTH_BACK
 		var zf := front_z(c0, r)                                # przekrój (F2b): blacha i pas dolny wiązarów do przodu strefy
 		var z1 := zf + ROOF_EAVE
@@ -1023,17 +1110,7 @@ static func _build_roofs(parent: Node3D, rows: Array, sheet_mat: Material, steel
 			# bez niej słup kończył się w powietrzu pod dachem, bo wiązary stoją co 2 kafle, a słupy co ≤ ROOF_SPAN
 			for pz in [POST_Z, ROOF_POST_FRONT]:
 				fr.append(_span_box(Vector3(x0 + 0.05, y_bot, float(pz) - ROOF_POST * 0.5), Vector3(x1 - 0.05, y_bot + bar * 1.4, float(pz) + ROOF_POST * 0.5)))
-		for k in run["posts"]:
-			var g := roof_ground(rows, int(k), r)
-			if g < 0:
-				continue
-			var px := (float(k) + 0.5) * T
-			for pz in [POST_Z, ROOF_POST_FRONT]:
-				fr.append(_span_box(Vector3(px - ROOF_POST * 0.5, -float(g) * T - 0.1, float(pz) - ROOF_POST * 0.5), Vector3(px + ROOF_POST * 0.5, y_bot, float(pz) + ROOF_POST * 0.5)))
-				for dx in [-1.0, 1.0]:                          # zastrzały w stronę dachu (nie poza jego koniec)
-					var ex: float = px + float(dx) * ROOF_KNEE
-					if ex > x0 + 0.1 and ex < x1 - 0.1:
-						fr.append(_strut(Vector3(px, y_bot - ROOF_KNEE, float(pz)), Vector3(ex, y_bot + bar * 0.7, float(pz)), ROOF_POST * 0.55))
+		fr.append_array(shed_posts(rows, run, bar)["all"])
 	var box := BoxMesh.new()
 	_multimesh(parent, box, walls, wall_mat, false)
 	_multimesh(parent, box, sheets, sheet_mat)
@@ -1309,18 +1386,58 @@ static func set_steps(cells: Dictionary, posts: Dictionary, trunks: Dictionary) 
 	step_posts = posts
 	step_trunks = trunks
 
-## Kafle ściany tła ze skałą z modeli (`rockskin3d.gd`, próba za flagą `--rockskin`): bez płyt i płaskich dekali, a pilastry sięgają w głąb skały.
+## Kafle ściany tła ze skałą z modeli (`rockskin3d.gd`): bez płyt i płaskich dekali, a pilastry sięgają w głąb skały.
 ## Bez flagi pusty. Ustawia `view3d.gd` przed `build_level`.
 static var skin_cells := {}
 static var skin_decals: Array = []         ## grafiti na tej skale: [nazwa, Transform3D kwadratu, Decal] — rzutuje je `Rockskin3D.build_graffiti`
 const SKIN_RIB_BACK := -3.35               ## m: tył pilastra przy skale z modeli (najgłębsza szczelina ok. −3,31)
 const SKIN_FLOOR_SEAM := 0.45              ## ściemnienie podłogi przy skale z modeli: cień u stóp urobku zamiast ciemnego pasa przed nim
-const PUDDLE_SINK := 0.022                 ## lustro kałuży pod linią kafla na podłodze z modeli (m): tor gry leży 1–4 cm pod linią
 static var skin_rock := {}                 ## kafle `#`, które przy tej skale też są skałą (`Rockskin3D.patches` → `rock_at`)
 static var skin_boxes := {}                ## kafle przycięte pod pasami stropu, boków i podłogi (`rockring3d.gd`): Vector2i → Array[Rect2] (reszta kafla, m od lewego dolnego rogu)
-static func set_skin(cells: Dictionary, boxes := {}) -> void:
+static var skin_plates := {}               ## płyty muru w tle betonowych szybów z pasami boków (`Rockring3D.plates`): Vector2i → Vector2(m w lewo, m w prawo)
+static func set_skin(cells: Dictionary, boxes := {}, plates := {}) -> void:
 	skin_cells = cells
 	skin_boxes = boxes
+	skin_plates = plates
+
+## Grunt pod runem poza siatką kafli (`logstep3d.gd` `lift`): (x, wierzch kafla y, z[, margines]) → o ile podnieść kępę, −1 — pominąć (lico z kłód, kafel
+## cofnięty). Pusty — bez zmian. Kępy pomija się albo podnosi dopiero po wszystkich losowaniach, więc reszta mapy zostaje na miejscu.
+static var ground_lift := Callable()
+const GROUND_EDGE_SKIP := 0.3              ## m: trawa i kępy krawędzi przekroju tak daleko od lica z kłód w głąb stopnia znikają
+
+const FLOOR_CUT := 0.05                    ## m: o tyle niżej kończy się beton pod posadzką z modeli
+static var floor_cuts: Array[Vector3] = [] ## posadzki z modeli (`floor3d.gd`): x — wiersz podłogi, y i z — początek i koniec wycięcia (m)
+
+## Odcinek [xa, xb] wiersza `r` podzielony na [początek, koniec, o ile niżej jest wierzch betonu].
+static func floor_pieces(r: int, xa: float, xb: float) -> Array[Vector3]:
+	var out: Array[Vector3] = [Vector3(xa, xb, 0.0)]
+	for q in floor_cuts:
+		if int(q.x) != r:
+			continue
+		var next: Array[Vector3] = []
+		for p in out:
+			var a := maxf(p.x, q.y)
+			var b := minf(p.y, q.z)
+			if p.z > 0.0 or b - a < 0.001:
+				next.append(p)
+				continue
+			for n: Vector3 in [Vector3(p.x, a, 0.0), Vector3(a, b, FLOOR_CUT), Vector3(b, p.y, 0.0)]:
+				if n.y - n.x > 0.001:
+					next.append(n)
+		out = next
+	return out
+
+static var plaster_cut := 0.0             ## m: o tyle głębiej stoi mur za tynkiem z modeli (`plaster3d.gd`); 0 — bez tynku
+static var plaster_back := {}             ## kafle cegły poza obrysem budynku (otwór w stropie), które też chowają się za tynkiem
+static var plaster_rects: Array[Rect2i] = []   ## kafle ścian tylnych z tynkiem (kolumny, wiersze): bez dekali zniszczeń, jasne napisy ciemną farbą
+
+## To samo dla kafla (c, r) w układzie `skin_boxes`: prostokąty w m od lewego dolnego rogu.
+static func floor_boxes(c: int, r: int) -> Array[Rect2]:
+	var x := float(c) * T
+	var out: Array[Rect2] = []
+	for p in floor_pieces(r, x, x + T):
+		out.append(Rect2(p.x - x, 0.0, p.y - p.x, T - p.z))
+	return out
 
 static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary:
 	rail_trench = trench
@@ -1371,8 +1488,19 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 			# miała w miejscu radiostacji sześcian granitu na całą wysokość kafla (zrzut 2026-11-22)
 			if groups.has(ch) and ch != "R" and bld_cells.has(Vector2i(c, r)):
 				pass                                                # dach i ściana szczytowa budynku 3D (`building3d.gd`)
+			elif in_trench(c, r) and groups.has(ch):              # peron do krawędzi koryta i beton pod torem (ten drugi 0,1 m pod tłuczniem)
+				var back_d := TRENCH_Z0 + DEPTH_BACK
+				var bed_d := DEPTH_FRONT - TRENCH_Z0
+				var bed := Rect2(0.0, 0.0, T, T - TRENCH_D - TRENCH_BED)
+				for q: Rect2 in skin_boxes.get(Vector2i(c, r), [Rect2(0.0, 0.0, T, T)]):      # z modułami podłogi wierzch peronu jest przycięty
+					for part: Array in [[q, TRENCH_Z0 - back_d * 0.5, back_d], [q.intersection(bed), TRENCH_Z0 + bed_d * 0.5, bed_d]]:
+						var b: Rect2 = part[0]
+						if b.has_area():
+							groups[ch].append(Transform3D(Basis.from_scale(Vector3(b.size.x / T, b.size.y / T, float(part[2]) / (DEPTH_FRONT + DEPTH_BACK))),
+									Vector3(float(c) * T + b.get_center().x, -float(r + 1) * T + b.get_center().y, float(part[1]))))
+				continue
 			elif skin_boxes.has(Vector2i(c, r)):                  # część kafla zastępuje pas skały z modeli
-				var bk := "R" if ch == "#" and rock_at(c, r) else ch
+				var bk := _tile_key(ch, c, r)
 				for q: Rect2 in skin_boxes[Vector2i(c, r)]:
 					var qc := Vector3(float(c) * T + q.get_center().x, -float(r + 1) * T + q.get_center().y, zc)
 					groups[bk].append(Transform3D(Basis.from_scale(Vector3(q.size.x / T, q.size.y / T, 1.0)), qc))
@@ -1387,19 +1515,12 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				# podłoga pod nią jest odsłonięta — bez wierzchu wzdłuż ściany biegł czarny pas (kryjówka, uwaga z gry 2026-11-10)
 				var hidden := func(cc: int, rr: int) -> bool: return is_solid_ch(_ch(rows, cc, rr)) and not crate_cells.has(Vector2i(cc, rr)) and not bld_cells.has(Vector2i(cc, rr))
 				if hidden.call(c - 1, r) and hidden.call(c + 1, r) and hidden.call(c, r - 1) and hidden.call(c, r + 1):
-					caps["R" if ch == "#" and rock_at(c, r) else ch].append(Vector2i(c, r))
+					caps[_tile_key(ch, c, r)].append(Vector2i(c, r))
 					continue
 				var p := cell_pos(c, r)
 				if (ch == "O" or ch == "~" or ch == "m") and _liquid_surface_col(rows, c, r, ch) and not "--noliquids" in OS.get_cmdline_user_args():
 					continue                                    # ciecz / błoto: siatkę niecki i taflę rysuje `build_liquids`
-				if in_trench(c, r):
-					var full := DEPTH_FRONT + DEPTH_BACK
-					var back_d := TRENCH_Z0 + DEPTH_BACK
-					var bed_d := DEPTH_FRONT - TRENCH_Z0
-					groups[ch].append(Transform3D(Basis().scaled(Vector3(1.0, 1.0, back_d / full)), p + Vector3(0.0, 0.0, TRENCH_Z0 - back_d * 0.5)))
-					groups[ch].append(Transform3D(Basis().scaled(Vector3(1.0, (T - TRENCH_D) / T, bed_d / full)), p + Vector3(0.0, -TRENCH_D * 0.5, TRENCH_Z0 + bed_d * 0.5)))
-					continue
-				var gk := "R" if ch == "#" and rock_at(c, r) else ch
+				var gk := _tile_key(ch, c, r)
 				var gx := Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.0, zc))   # R: płyta nawisu (`cave3d.gd`) i skała przekroju podziemi
 				if gk == "R":
 					var seam := 1.0 if not is_solid_ch(_ch(rows, c, r - 1)) and back_wall_at(rows, c, r - 1) else 0.0
@@ -1415,7 +1536,9 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				else:
 					groups[gk].append(gx)
 			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)) and not skin_cells.has(Vector2i(c, r)):
-				var wx := Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, 0.0, -DEPTH_BACK + 0.15))
+				var ext: Vector2 = skin_plates.get(Vector2i(c, r), Vector2.ZERO)   # pod przycięty kafel boku szybu (cegła w rzucie świata: bez rozciągania)
+				var wx := Transform3D(Basis.from_scale(Vector3(1.0 + (ext.x + ext.y) / T, 1.0, 1.0)),
+						cell_pos(c, r) + Vector3((ext.y - ext.x) * 0.5, 0.0, -DEPTH_BACK + 0.15 - (plaster_cut if plaster_back.has(Vector2i(c, r)) else 0.0)))
 				if in_rock_rect(c, r) or back_rock(c, r):
 					rock_walls.append(wx)
 					rock_wall_seams.append(_back_seams(rows, c, r, crate_cells))
@@ -1436,13 +1559,15 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 		"M": make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"),
 		"m": make_pbr("mud", 0.30, Color(0.18, 0.2, 0.1), 1.0, 1.0, 1.0, false, "organic"),
 	}
-	# ciecze (olej, woda): kafle są tylko „dnem” (grunt mokry), ciecz to osobna taflą + przekrojem — patrz `build_liquids`
-	var wet := make_pbr("terrain", 0.30, Color(0.12, 0.10, 0.08), 1.0, 1.0, 1.0, false, "organic")
+	# ciecze (olej, woda): kafle są tylko „dnem”, ciecz to osobna taflą + przekrojem — patrz `build_liquids`
 	for k in ["O", "~", "m"]:
-		mats[k] = wet                                           # kafle poniżej powierzchni cieczy: mokry grunt (nad nimi leży bryła)
+		mats[k] = mats["#"]                                     # kafle poniżej powierzchni cieczy: przekrój gruntu (nad nimi leży bryła)
 	mats["R"] = rock_material()
+	var droof := {}
+	var dry: Array = (groups["#"] as Array).map(func(x: Transform3D) -> Color:
+			return _ground_dry(rows, int(floor(x.origin.x / T)), int(floor(-x.origin.y / T)), droof))
 	for k in groups:
-		_multimesh(parent, box, groups[k], mats[k], true, rock_seams if k == "R" else [])
+		_multimesh(parent, box, groups[k], mats[k], true, rock_seams if k == "R" else (dry if k == "#" else []))
 		_build_caps(parent, caps[k], mats[k])
 	_multimesh(parent, _rock_tile_mesh(), rock_er, mats["R"], true, rock_er_cd)
 	_build_shell(parent, rows, box, mats, crate_cells, slabs)
@@ -1567,6 +1692,9 @@ const DECK_LEG_EVERY := 4                  ## kafli: najwyżej tyle między noga
 const DECK_LEG_REACH := 9                  ## kafli: najdalej tyle w dół do gruntu / pomostu (noga) albo w górę do stropu (wieszak)
 const DECK_LEG_W := {"-": 0.16, "=": 0.12} ## m: przekrój nogi (drewno pod deskami, stal pod kratą)
 const DECK_ROD_W := 0.04                   ## m: pręt wieszaka
+const DECK_KNEE := 0.9                     ## m: najdłuższy zastrzał nogi pomostu (45°)
+const DECK_KNEE_K := 0.3                   ## zastrzał = tyle wysokości spodu pokładu nad oparciem, w granicach 0,5–DECK_KNEE (2,5 m → 0,75 m)
+const DECK_KNEE_FROM := 1.2                ## m: niższa noga zastrzałów nie ma
 
 ## Pomost bez żadnej podpory: oba końce w powietrzu, bez ściany (`b`, bryła) obok, nad ani pod nim i bez słupa `w` przy nim.
 static func deck_is_free(rows: Array, ch: String, r: int, c0: int, c1: int) -> bool:
@@ -1632,10 +1760,18 @@ static func deck_supports(rows: Array) -> Array:
 	return out
 
 ## Nogi i wieszaki pomostów z `deck_supports` (wcześniej pomosty wisiały w powietrzu). Noga stoi tuż za tylną krawędzią pokładu (jak słup przy kładce),
-## pod pokładem wspornik w poprzek do przedniej krawędzi, a przy dłuższej nodze zastrzał pod pokład. Drewno pod deskami `-`, stal pod kratą `=`.
-## Tylko widok — kolizja kładki bez zmian.
+## pod pokładem wspornik w poprzek do przedniej krawędzi. Drewno pod deskami `-`, stal pod kratą `=`. Tylko widok — kolizja kładki bez zmian.
 static func _build_deck_supports(parent: Node3D, rows: Array, steel: Material) -> void:
-	var parts := {"-": [], "=": []}
+	var parts := deck_support_parts(rows)
+	build_timber(parent, "DeckTimber", parts["-"])
+	_multimesh(parent, BoxMesh.new(), parts["="], steel)
+
+## Belki podpór pomostów: {"-": [Transform3D pudła 1×1×1], "=": […], "caps", "knees", "feet", "legs": te same belki z podziałem (testy)}.
+## Od 1.7.938 pod tylną krawędzią pokładu na nogach leży oczep, a zastrzały (0,3 wysokości nogi, 0,5–0,9 m; środkowe nogi w obie strony)
+## kończą się w nim — wcześniej kończyły się 7 cm pod deskami, 0,6 m od nogi, i niczego nie podpierały. Noga na suchym gruncie stoi na
+## podkładce, a w cieczy sięga pod dno niecki.
+static func deck_support_parts(rows: Array) -> Dictionary:
+	var parts := {"-": [], "=": [], "caps": [], "knees": [], "feet": [], "legs": []}
 	for d in deck_supports(rows):
 		if tower_skip.has_point(Vector2i(int(d["c0"]), int(d["r"]))):
 			continue
@@ -1648,6 +1784,12 @@ static func _build_deck_supports(parent: Node3D, rows: Array, steel: Material) -
 		var x_lo := float(int(d["c0"])) * T
 		var x_hi := float(int(d["c1"]) + 1) * T
 		var list: Array = parts[ch]
+		var stilts := (d["legs"] as Array).filter(func(l: Dictionary) -> bool: return l["kind"] == "stilt")
+		var cap := Transform3D()
+		if not stilts.is_empty():                                # oczep: górą 1 cm w pokładzie, w głąb na zakład z jego tylną krawędzią
+			cap = _span_box(Vector3(x_lo + 0.05, under - w, z - w * 0.5), Vector3(x_hi - 0.05, under, z + w * 0.5))
+			list.append(cap)
+			parts["caps"].append([cap, d])
 		for leg in d["legs"]:
 			var x: float = leg["x"]
 			var kind: String = leg["kind"]
@@ -1656,16 +1798,22 @@ static func _build_deck_supports(parent: Node3D, rows: Array, steel: Material) -
 			list.append(_span_box(Vector3(x - w * 0.5, under - w, z - w * 0.5), Vector3(x + w * 0.5, under, dh - 0.05)))        # wspornik pod pokładem
 			if kind == "stilt":
 				var to: int = leg["to"]
-				var foot := -float(to) * T - (0.1 if is_solid_ch(_ch(rows, int(leg["c"]), to)) else 0.0)
-				list.append(_span_box(Vector3(x - w * 0.5, foot, z - w * 0.5), Vector3(x + w * 0.5, under, z + w * 0.5)))
-				if under - foot > 1.2:
-					var dir := 1.0 if x < (x_lo + x_hi) * 0.5 else -1.0           # zastrzał w stronę środka pomostu
-					list.append(_strut(Vector3(x, under - 0.6, z), Vector3(x + dir * 0.6, under - w * 0.5, z), w * 0.7))
+				var gy := -float(to) * T
+				var tch := _ch(rows, int(leg["c"]), to)
+				var post := _span_box(Vector3(x - w * 0.5, post_foot_y(tch, gy), z - w * 0.5), Vector3(x + w * 0.5, under, z + w * 0.5))
+				list.append(post)
+				parts["legs"].append([post, gy, tch])
+				if under - gy > DECK_KNEE_FROM:
+					for k: Transform3D in knees(x, under - w * 0.5, z, x_lo + 0.1, x_hi - 0.1, clampf((under - gy) * DECK_KNEE_K, 0.5, DECK_KNEE), w * 0.7):
+						list.append(k)
+						parts["knees"].append([k, post, cap])
+				for p: Transform3D in post_pad(tch, x, gy, z, FOOT[ch]):
+					list.append(p)
+					parts["feet"].append([p, post, gy])
 			else:
 				var top := -float(int(leg["to"]) + 1) * T
 				list.append(_span_box(Vector3(x - DECK_ROD_W * 0.5, under - w, z - DECK_ROD_W * 0.5), Vector3(x + DECK_ROD_W * 0.5, top, z + DECK_ROD_W * 0.5)))
-	build_timber(parent, "DeckTimber", parts["-"])
-	_multimesh(parent, BoxMesh.new(), parts["="], steel)
+	return parts
 
 ## Ciecze i błoto jako zagłębienia o profilu przekroju, a nie prostokątne kafle o innym kolorze. Dla ciągu kafli powstaje:
 ##  - bryła gruntu pod nieckę (siatka z profilem: łagodnie opadające brzegi, nierówne dno), jej front z kamery widać jako przekrój;
@@ -1678,11 +1826,26 @@ const LIQUID_SINK_MUD := 0.05              ## m: powierzchnia błota
 ## Brodzenie (tylko widok): o tyle pod taflę schodzą stopy postaci i wrogów stojących w cieczy — błoto do kostek, olej, woda do kolan.
 ## Fizyka zostaje na krawędzi kafla; model opuszcza widok (`wade_at`), a przy brzegu stopy idą po dnie niecki, więc wchodzi się stopniowo.
 const WADE := [0.12, 0.34, 0.42]
+## Olej: ten sam kolor i połysk w niecce (`LIQUID_TOP`) i w plamie na posadzce obok (`OIL_STAIN_SHADER`); dwa różne wzory wyglądały jak dwie
+## ciecze. `w` — punkt świata (x, z), `thin` 0..1 — cienka warstwa przy brzegu, z mocniejszą tęczową błoną.
+const OIL_LOOK := """
+const float OIL_ROUGH = 0.042;
+vec3 oil_look(vec2 w, float ofs, float thin) {
+	vec2 p = w * 1.4 + ofs;
+	float a = 0.5; float s = 0.0;
+	for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.03 + vec2(17.1, 9.7); a *= 0.5; }
+	float ph = s * 11.0 + TIME * 0.04;
+	return vec3(0.010, 0.010, 0.013) + (0.5 + 0.5 * sin(ph + vec3(0.0, 2.1, 4.2))) * 0.050 * (0.35 + thin * 0.5);
+}
+"""
 const LIQUID_COMMON := """
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// narożniki komórek `vn` z liczb całkowitych: `fract(p · 456)` daleko od początku mapy dawał dla tej samej liczby inną wartość po obu stronach
+// komórki — proste ciemne kreski na tafli co 0,4–0,8 m
+float h21i(vec2 p) { ivec2 q = ivec2(p); uint n = uint(q.x) * 1597334677u ^ uint(q.y) * 3812015801u; n = (n ^ (n >> 15u)) * 2246822519u; n ^= n >> 13u; return float(n & 16777215u) / 16777215.0; }
 float vn(vec2 p) {
 	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+	return mix(mix(h21i(i), h21i(i + vec2(1.0, 0.0)), f.x), mix(h21i(i + vec2(0.0, 1.0)), h21i(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 float fbm(vec2 p) {
 	float a = 0.5; float s = 0.0;
@@ -1929,11 +2092,8 @@ void fragment() {
 		SPECULAR = 0.32;
 		ALPHA = smoothstep(-0.01, 0.06, wd_f);
 	} else if (kind == 1) {
-		float film = fbm(p * 1.4 + seed);
-		float ph = film * 11.0 + TIME * 0.04;
-		vec3 irid = vec3(0.5 + 0.5 * sin(ph), 0.5 + 0.5 * sin(ph + 2.1), 0.5 + 0.5 * sin(ph + 4.2));
-		ALBEDO = vec3(0.010, 0.010, 0.013) + irid * 0.050 * (0.35 + edge * 1.2);
-		ROUGHNESS = 0.045;
+		ALBEDO = oil_look(p, seed, edge);
+		ROUGHNESS = OIL_ROUGH;
 		SPECULAR = 1.0;
 		ALPHA = 0.97 * smoothstep(-0.01, 0.05, wd_f);
 	} else {
@@ -2074,7 +2234,7 @@ static func decal_path(name: String, locale := "") -> String:
 static func relocalize_decals() -> void:
 	for name: String in _decal_mats:
 		var m := _decal_mats[name] as StandardMaterial3D
-		var path := decal_path(name)
+		var path := decal_path(name.get_slice("@", 0))
 		if m != null and m.albedo_texture.resource_path != path:
 			m.albedo_texture = load(path) as Texture2D
 
@@ -2169,6 +2329,8 @@ static func place_decals(rows: Array, under_row := -1) -> Dictionary:
 			var bas := Basis(Vector3.BACK, rot) * Basis.from_scale(Vector3(sx, T * float(ht), 1.0))
 			if _decal_hidden(k, wt, ht, kind):
 				pass                                            # ukryty: miejsce, losowanie i licznik powtórzeń jak dla widocznego
+			elif kind == "b" and not name.begins_with("g_") and name != "d_bullets" and _decal_on_plaster(k, wt, ht):
+				pass                                            # tynk z modeli (`plaster3d.gd`) ma własne pęknięcia, zacieki i odpryski
 			elif kind == "b" and _decal_on_skin(k, wt, ht):
 				if name.begins_with("g_"):                      # pęknięcia, zacieki i odpryski tynku skała z modeli ma własne
 					(out["skin"] as Array).append([name, Transform3D(bas, ctr)])
@@ -2176,9 +2338,10 @@ static func place_decals(rows: Array, under_row := -1) -> Dictionary:
 				var rock := kind == "b" and (in_rock_rect(k.x, k.y) or back_rock(k.x, k.y))
 				(out["shots"] as Array).append(["rock" if rock else "concrete", k, wt, ht, ctr])
 			else:
-				if not inst.has(name):
-					inst[name] = []
-				inst[name].append(Transform3D(bas, ctr))
+				var key := name + PAINT_DARK if name in PAINT_LIGHT and kind == "b" and _decal_on_plaster(k, wt, ht) else name
+				if not inst.has(key):
+					inst[key] = []
+				inst[key].append(Transform3D(bas, ctr))
 			if name.begins_with("g_"):
 				if not placed.has(name):
 					placed[name] = []
@@ -2199,12 +2362,15 @@ static func build_decals(parent: Node3D, rows: Array, under_row := -1) -> void:
 	_build_shots(parent, spots["shots"])
 	var inst: Dictionary = spots["inst"]
 	for name in inst:
-		var path := DECAL_DIR + String(name) + ".png"
+		var base := String(name).get_slice("@", 0)               # „g_silence@dark” — ten sam obraz ciemną farbą (`PAINT_DARK`)
+		var path := DECAL_DIR + base + ".png"
 		if not ResourceLoader.exists(path):
 			continue
 		var m := StandardMaterial3D.new()
-		m.albedo_texture = load(decal_path(String(name))) as Texture2D
-		if ResourceLoader.exists(DECAL_DIR + String(name) + "_pl.png"):
+		m.albedo_texture = load(decal_path(base)) as Texture2D
+		if base != String(name):
+			m.albedo_color = PAINT_DARK_COLOR
+		if ResourceLoader.exists(DECAL_DIR + base + "_pl.png"):
 			_decal_mats[String(name)] = m
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.roughness = 0.95
@@ -2344,6 +2510,18 @@ static func _decal_fits(k: Vector2i, wt: int, ht: int, kind: String, surf: Dicti
 			if kind == "b" and (niche_cells.has(p) or decal_skip.has(p)):   # decal_skip: tabliczki i meble kryjówki
 				return false                                    # w otworze wnęki nie ma ściany, na której wisiałby dekal
 	return true
+
+## Czy dekal (b) zachodzi na ścianę z tynkiem z modeli (`plaster_rects`).
+static func _decal_on_plaster(k: Vector2i, wt: int, ht: int) -> bool:
+	var r := Rect2i(k.x, k.y, wt, ht)
+	for q in plaster_rects:
+		if q.intersects(r):
+			return true
+	return false
+
+const PAINT_LIGHT := ["g_silence", "g_arrow", "g_47", "g_tally", "g_help", "g_they_hear"]   ## jasna farba: na tynku malowana ciemną
+const PAINT_DARK := "@dark"                ## przyrostek klucza dekala w `place_decals` (ten sam obraz, ciemna farba)
+const PAINT_DARK_COLOR := Color(0.12, 0.115, 0.11)   ## mnożnik koloru: żółta i biała farba na jasnym tynku traciła 40% kontrastu
 
 ## Czy dekal (b) zachodzi na skałę z modeli (`set_skin`): płaski kwadrat wisiałby przed jej wgłębieniami.
 static func _decal_on_skin(k: Vector2i, wt: int, ht: int) -> bool:
@@ -2562,6 +2740,8 @@ static var _rock_mat: Material
 ## widziana z góry (igły, mech, duże kamienie co ~3 m), a triplanar kładł ją też na pionowe lica kafli — stopnie, półki i ściany szybów
 ## miały ten sam kamienny raster co wierzch. Teraz wierzch (normalna w górę) ma ściółkę jak dotąd (ten sam rzut co płyta pierwszego
 ## planu i strefy wydobycia — bez szwu), a boki i spód suchą ziemię `dig_dirt` (Poly Haven `brown_mud_dry`, ta sama co ściany wykopu).
+## Pod ziemią (strop albo skała nad podłogą, ściana tła za nią) ściółki nie ma też na wierzchu: kafel niesie w INSTANCE_CUSTOM udział suchej ziemi
+## przy lewej i prawej krawędzi (`_ground_dry`), więc pod wylotem szybu liście przechodzą w ziemię nierówną granicą, a nie linią kafla.
 ## Brud (`GRIME_GLSL_*`, w tym samym przebiegu) i mokry przebieg z `make_pbr("terrain")`. Dev `--noterraincut` — ściółka na wszystkich licach jak do 1.7.630.
 const TERRAIN_CUT_SHADER := """
 shader_type spatial;
@@ -2576,12 +2756,15 @@ uniform sampler2D a1 : source_color, filter_linear_mipmap_anisotropic, repeat_en
 uniform sampler2D n1 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D o1 : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec2 per_m = vec2(0.30, 0.55);
+uniform float tile = 1.3091;
 //GRIME_DECL
 
 varying vec3 wpos;
 varying vec3 wnrm;
+varying flat vec2 dry;                                   // udział suchej ziemi na wierzchu przy lewej i prawej krawędzi kafla
 
 void vertex() {
+	dry = INSTANCE_CUSTOM.xy;
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 //GRIME_VERTEX
@@ -2608,6 +2791,9 @@ void fragment() {
 	vec3 bw = pow(abs(n), vec3(4.0));
 	bw /= (bw.x + bw.y + bw.z);
 	vec3 top = vec3(0.0, bw.y * step(0.0, n.y), 0.0);      // wierzch: ściółka; boki i spód: ziemia
+	float dk = mix(dry.x, dry.y, fract(wpos.x / tile));
+	if (dk > 0.0 && dk < 1.0) { dk = smoothstep(0.4, 0.6, dk + (texture(a1, wpos.xz * 0.21).g - 0.3) * 1.6 * dk * (1.0 - dk)); }
+	top *= 1.0 - dk;
 	vec3 side = bw - top;
 	vec3 alb = vec3(0.0);
 	vec3 nw = vec3(0.0);
@@ -2627,6 +2813,26 @@ void fragment() {
 """
 static var _terrain_cut: Material = null
 
+## Sucha ziemia bez ściółki (podłoga pod ziemią): dno niecek pod stropem. Skala, brud i mokry przebieg jak boki kafli gruntu.
+static func dry_ground_material() -> Material:
+	return make_pbr("dig_dirt", 0.55, Color(0.12, 0.10, 0.08), 1.0, 1.0, 1.0, false, "organic")
+
+## Podłoga pod ziemią: kafel gruntu pod stropem (`_roofed`), z ścianą tła za miejscem nad nim. Szopa w lesie ściany tła nie ma — tam zostaje ściółka.
+static func _ground_under(rows: Array, c: int, r: int, roof: Dictionary) -> bool:
+	return _roofed(rows, c, r - 1, roof) and back_wall_at(rows, c, r - 1)
+
+## INSTANCE_CUSTOM kafla gruntu (`TERRAIN_CUT_SHADER`): x, y — sucha ziemia przy lewej i prawej krawędzi. Sąsiad pod gołym niebem na tej samej
+## wysokości zeruje wspólną krawędź; uskok albo ściana obok jej nie zmieniają.
+static func _ground_dry(rows: Array, c: int, r: int, roof: Dictionary) -> Color:
+	if not _ground_under(rows, c, r, roof):
+		return Color(0.0, 0.0, 0.0, 0.0)
+	var out := [1.0, 1.0]
+	for i in 2:
+		var cc := c - 1 + i * 2
+		if is_solid_ch(_ch(rows, cc, r)) and not is_solid_ch(_ch(rows, cc, r - 1)) and not _ground_under(rows, cc, r, roof):
+			out[i] = 0.0
+	return Color(out[0], out[1], 0.0, 0.0)
+
 static func terrain_cut_material() -> Material:
 	var base := make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic")
 	if "--noterraincut" in OS.get_cmdline_user_args() or "--noworldpbr" in OS.get_cmdline_user_args() 			or not ResourceLoader.exists(PBR_DIR + "dig_dirt_albedo.png") or base.albedo_texture == null:
@@ -2644,6 +2850,7 @@ static func terrain_cut_material() -> Material:
 		m.set_shader_parameter("o%d" % i, load(PBR_DIR + nm + "_orm.png"))
 		i += 1
 	m.set_shader_parameter("per_m", Vector2(0.30, 0.55))
+	m.set_shader_parameter("tile", T)
 	set_grime_params(m, base)                                   # brud gruntu mapy w tym samym przebiegu
 	m.next_pass = base.next_pass                                # mokry przebieg gruntu mapy
 	_terrain_cut = m
@@ -2667,16 +2874,28 @@ static func rock_material() -> Material:
 	return sm
 
 static var _rock_shader: Shader
+static var _concrete_shader: Shader
 static var _rock_back_mat: Material
 static var _concrete_mat: Material
 
+## Kod `ROCK_SHADER` ze wstawionymi warstwami tekstury: dwie skale (skała) albo płaty jednej skali (beton). Sam `ROCK_SHADER` się nie kompiluje.
+static func rock_shader_code(patches := false) -> String:
+	return ROCK_SHADER.replace("//LAYERS_UV", PATCH_GLSL_UV if patches else SCALE_GLSL_UV) \
+			.replace("//LAYERS_MIX", PATCH_GLSL_MIX if patches else SCALE_GLSL_MIX)
+
 ## ShaderMaterial `ROCK_SHADER` (dwie skale tekstury, brud `GRIME_GLSL_*`) z tekstur materiału `base` z `make_pbr`.
-static func _two_scale(base: StandardMaterial3D) -> ShaderMaterial:
-	if _rock_shader == null:
-		_rock_shader = Shader.new()
-		_rock_shader.code = with_grime(ROCK_SHADER)
+## `patches` — zamiast drugiej skali płaty jednej skali z losowym przesunięciem i obrotem (`PATCH_GLSL_*`).
+static func _two_scale(base: StandardMaterial3D, patches := false) -> ShaderMaterial:
+	var sh := _concrete_shader if patches else _rock_shader
+	if sh == null:
+		sh = Shader.new()
+		sh.code = with_grime(rock_shader_code(patches))
+		if patches:
+			_concrete_shader = sh
+		else:
+			_rock_shader = sh
 	var sm := ShaderMaterial.new()
-	sm.shader = _rock_shader
+	sm.shader = sh
 	sm.set_shader_parameter("alb", base.albedo_texture)
 	sm.set_shader_parameter("nrm", base.normal_texture)
 	sm.set_shader_parameter("orm", base.roughness_texture)
@@ -2789,8 +3008,9 @@ static func _rock_tile_mesh() -> ArrayMesh:
 	return _rock_tile
 
 ## Beton kafli `C` i płyt przekroju (`front3d.gd` FrontFloor): tekstura, ORM i brud („stone”) jak `make_pbr("concrete", 0.33, …)`, ale w shaderze
-## skały z drugą, większą skalą mieszaną plamami szumu — kafel 3 m układał w dolnej hali 1.2 tę samą ciemną plamę osiem razy w kadrze
-## (przegląd podziemi 2026-12-11, `GDD.md` §23.3 wyjątek R0). AO bez wpływu na światło bezpośrednie jak w StandardMaterial3D; mokry
+## skały z płatami (`PATCH_GLSL_UV`) — kafel 3 m układał w dolnej hali 1.2 tę samą ciemną plamę osiem razy w kadrze (przegląd podziemi
+## 2026-12-11, `GDD.md` §23.3 wyjątek R0). Do 1.7.932 powtórkę miała ukryć druga, trzy razy większa skala: rozmywała beton (54 px na metr, ekran
+## 4K pokazuje 146), a plama i tak wracała co 3 m w piwnicy kryjówki i pompowni 1.2 (wyjątek R0 2026-12-20). AO bez wpływu na światło bezpośrednie jak w StandardMaterial3D; mokry
 ## przebieg z `make_pbr`. Dev `--noconcretemix`: zwykły StandardMaterial3D (A/B).
 static func concrete_material() -> Material:
 	var base := make_pbr("concrete", 0.33, Color(0.30, 0.31, 0.33), 0.9, 1.0, 1.0, false, "stone")
@@ -2798,15 +3018,49 @@ static func concrete_material() -> Material:
 		return base
 	if _concrete_mat != null:
 		return _concrete_mat
-	var sm := _two_scale(base)
+	var sm := _two_scale(base, true)
 	sm.set_shader_parameter("scale_a", 0.33)
-	sm.set_shader_parameter("scale_b", 0.105)
-	sm.set_shader_parameter("blend_freq", 0.15)                # plamy ~7 m: przy 12 m (0,08) szeroki pas samej skali A powtarzał czarne dziury co 3 m
 	sm.set_shader_parameter("ao_light", 0.0)
 	set_grime_params(sm, base)
 	sm.next_pass = base.next_pass                              # mokry przebieg (W6)
 	_concrete_mat = sm
 	return sm
+
+## Dwie warstwy tekstury w `ROCK_SHADER`: gdzie je czytać (`sc` — kafli na metr, `an` — obrót, `of` — przesunięcie) i ile drugiej (`kb`).
+## Skała: skala A i większa, obrócona skala B mieszane plamami szumu; obie zawsze trochę widać, więc na granicy plam nie ma szwu.
+const SCALE_GLSL_UV := """
+	float sc[2] = {scale_a, scale_b};
+	float an[2] = {0.0, rot_b};
+	vec2 of[2] = {vec2(0.0), vec2(0.0)};
+"""
+const SCALE_GLSL_MIX := """
+	float bl = vnoise(wpos.xy * blend_freq + wpos.zz * blend_freq * 0.7) * 0.65 + vnoise(wpos.xy * blend_freq * 2.3 + 17.0) * 0.35;
+	float kb = smoothstep(0.3, 0.7, bl) * 0.75;
+"""
+## Beton: szum dzieli powierzchnię na ponumerowane płaty, każdy z własnym przesunięciem i obrotem tej samej skali, więc żaden fragment skanu nie
+## wraca co kafel. Płaty parzyste czyta warstwa 0, nieparzyste — warstwa 1: numer warstwy zmienia się tylko tam, gdzie jej udział jest zerowy.
+## Drobny szum wygina granice, a ciemniejszy z dwóch płatów wygrywa, więc szew biegnie brzegiem plamy zamiast prostej linii.
+const PATCH_GLSL_UV := """
+	vec2 wq = vec2(vnoise(wpos.xy * 1.9 + wpos.zz * 1.3), vnoise(wpos.zy * 1.9 + wpos.xx * 1.3 + 9.0)) - 0.5;
+	vec3 pq = wpos + vec3(wq.x, wq.y, wq.x + wq.y) * 0.6;
+	float lk = (vnoise(pq.xz * 0.27 + pq.yy * 0.21 + 3.1) * 0.65 + vnoise(pq.zx * 0.62 + pq.yy * 0.4 + 31.0) * 0.35) * 9.0;   // płat węższy niż kafel 3 m
+	float li = floor(lk);
+	float odd = mod(li, 2.0);
+	vec2 id = vec2(li + odd, li + 1.0 - odd);              // x — płat parzysty, y — nieparzysty
+	float sc[2] = {scale_a, scale_a};
+	float an[2];
+	vec2 of[2];
+	for (int k = 0; k < 2; k++) {
+		float h = hash(vec2(id[k], 3.0));
+		an[k] = (hash(vec2(id[k], 5.0)) - 0.5) * 0.7 + (h > 0.5 ? 3.14159265 : 0.0);
+		of[k] = vec2(h, hash(vec2(id[k], 9.0))) * 7.3;
+	}
+"""
+const PATCH_GLSL_MIX := """
+	float lf = fract(lk);
+	float kb = mix(lf, 1.0 - lf, odd);                       // udział płata nieparzystego
+	kb = smoothstep(0.3, 0.7, kb + clamp((dot(cs[0], vec3(0.333)) - dot(cs[1], vec3(0.333))) * 2.2, -0.28, 0.28));
+"""
 
 const ROCK_SHADER := """
 shader_type spatial;
@@ -2843,7 +3097,9 @@ varying vec3 wnrm;
 varying vec4 v_sd;                // odległości (m) od krawędzi komórki: dół, góra, lewo, prawo
 varying vec4 v_sf;                // flagi styków egzemplarza
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// hasz z liczb całkowitych: ten z sin() dawał dla tego samego węzła dwa wyniki zależnie od zapisu wyrażenia (zaokrąglenia), więc szum pękał
+// prostą kreską na granicy komórek — na płatach betonu widać ją było jako ostry klin
+float hash(vec2 p) { ivec2 q = ivec2(p); uint n = uint(q.x) * 1597334677u ^ uint(q.y) * 3812015801u; n = (n ^ (n >> 15u)) * 2246822519u; n ^= n >> 13u; return float(n & 16777215u) / 16777215.0; }
 float vnoise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
@@ -2904,23 +3160,20 @@ void fragment() {
 	vec2 px = vec2(wpos.z * sg.x, wpos.y);
 	vec2 py = vec2(wpos.x * sg.y, wpos.z);
 	vec2 pz = vec2(wpos.x * -sg.z, wpos.y);
-	float bl = vnoise(wpos.xy * blend_freq + wpos.zz * blend_freq * 0.7) * 0.65 + vnoise(wpos.xy * blend_freq * 2.3 + 17.0) * 0.35;
-	bl = smoothstep(0.3, 0.7, bl);
-	vec3 col = vec3(0.0);
-	vec3 o = vec3(0.0);
-	vec3 nw = vec3(0.0);
+	vec3 cs[2];
+	vec3 os[2];
+	vec3 ns[2];
+	//LAYERS_UV
 	for (int k = 0; k < 2; k++) {
-		float sc = k == 0 ? scale_a : scale_b;
-		float a = k == 0 ? 0.0 : rot_b;
-		float kw = k == 0 ? 1.0 - bl * 0.75 : bl * 0.75;   // obie skale zawsze trochę widać: bez szwu na granicy plam
-		vec2 ux = rot(px * sc, a);
-		vec2 uy = rot(py * sc, a);
-		vec2 uz = rot(pz * sc, a);
-		col += kw * (texture(alb, ux).rgb * w.x + texture(alb, uy).rgb * w.y + texture(alb, uz).rgb * w.z);
+		float a = an[k];
+		vec2 ux = rot(px * sc[k], a) + of[k];
+		vec2 uy = rot(py * sc[k], a) + of[k];
+		vec2 uz = rot(pz * sc[k], a) + of[k];
+		cs[k] = (texture(alb, ux).rgb * w.x + texture(alb, uy).rgb * w.y + texture(alb, uz).rgb * w.z);
 		if (has_orm) {
-			o += kw * (texture(orm, ux).rgb * w.x + texture(orm, uy).rgb * w.y + texture(orm, uz).rgb * w.z);
+			os[k] = (texture(orm, ux).rgb * w.x + texture(orm, uy).rgb * w.y + texture(orm, uz).rgb * w.z);
 		} else {
-			o += kw * vec3(1.0, 0.92, 0.0);
+			os[k] = vec3(1.0, 0.92, 0.0);
 		}
 		vec3 tx = tn(ux, a);
 		vec3 ty = tn(uy, a);
@@ -2931,8 +3184,12 @@ void fragment() {
 		tx = vec3(tx.xy + n.zy, abs(tx.z) * n.x);
 		ty = vec3(ty.xy + n.xz, abs(ty.z) * n.y);
 		tz = vec3(tz.xy + n.xy, abs(tz.z) * n.z);
-		nw += kw * normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
+		ns[k] = normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
 	}
+	//LAYERS_MIX
+	vec3 col = mix(cs[0], cs[1], kb);
+	vec3 o = mix(os[0], os[1], kb);
+	vec3 nw = mix(ns[0], ns[1], kb);
 	ALBEDO = col * COLOR.rgb;
 	ALBEDO *= tone;
 	if (grime_a > 0.0) {
@@ -2975,6 +3232,7 @@ static func shell_rock(c: int, r: int) -> bool:
 const STRATA_DEPTH := 3
 static var strata_top := PackedInt32Array()
 static var solid_top := PackedInt32Array()     ## pierwszy lity kafel od góry z co najmniej STRATA_DEPTH litymi pod nim, z budynkami (`back_rock`)
+static var ground_top := PackedInt32Array()    ## jak `solid_top`, ale cienka warstwa nad chodnikiem (1.2, kol. 44) też jest wierzchem, gdy ciągnie się od gruntu (`_flank`)
 static var _strata_rows: Array = []
 
 ## Wierzch kolumny: pierwszy kafel gruntu `#` od góry — bez budynków, wież i pomostów (`C`, `M`; grunt przy wieży strażnicy 1.1 byłby skałą),
@@ -2998,6 +3256,19 @@ static func set_strata(rows: Array) -> void:
 				solid_top[c] = q
 				break
 			q += n
+	ground_top = solid_top.duplicate()
+	for c in cols:
+		var q := 0
+		while q < solid_top[c] and not is_solid_ch(_ch(rows, c, q)):
+			q += 1
+		if q >= solid_top[c]:
+			continue
+		for dir: int in [-1, 1]:
+			var cc := c + dir
+			while cc >= 0 and cc < cols and solid_top[cc] != q and (is_solid_ch(_ch(rows, cc, q)) or _ch(rows, cc, q) == "b" or is_platform_ch(_ch(rows, cc, q))):      # przez wylot szybu też
+				cc += dir
+			if cc >= 0 and cc < cols and solid_top[cc] == q:
+				ground_top[c] = q
 	for c in cols:
 		strata_top[c] = rows.size()
 		var r := 0
@@ -3022,13 +3293,18 @@ static func strata_rock(c: int, r: int) -> bool:
 ## kafli pod wierzchem kolumny ma skałę (`rock_material`) zamiast muru z cegły — kopalnia 1.1, tunele i hala pod ziemią 1.2, podziemia 1.3
 ## miały ceglany prostokąt w kształcie pustki, ze schodkowym brzegiem o skałę nad nim. Także całe pasy przekroju `tunnel` i `mine` (pod
 ## budynkiem wierzch kolumny leży głębiej — sam warunek głębokości zostawiał ceglane łaty). Cegła zostaje w pasach budynków (`station`,
-## `bunker`: hale, kryjówka) i na powierzchni. Także kieszeń, której najbliższe lite kafle w wierszu po obu stronach to grunt `#` co najmniej
-## STRATA_DEPTH kafli pod wierzchem swojej kolumny liczonym z budynkami (`solid_top`) — szyb spod posterunku 1.3 (kol. 38–43): nad nim
-## betonowa podłoga, więc wierzch gruntu wypadał 14 wierszy niżej; część szybu w betonie zostaje murem. Dev `--nobackrock` — cegła jak do 1.7.629.
+## `bunker`: hale, kryjówka), w szybach z betonu i na powierzchni. Skałą jest też każda kieszeń w gruncie: najbliższe lite kafle w wierszu po obu
+## stronach leżą pod ziemią i co najmniej po jednej stronie jest to grunt `#` (`_flank`) — szyby, rampa 1.1, galeria i sztolnia 1.2. Do 1.7.930
+## grunt liczył się dopiero STRATA_DEPTH kafli pod wierzchem, więc u góry szybów i w całej galerii 1.2 stał w ziemi ceglany mur.
+## Dev `--nobackrock` — cegła jak do 1.7.629.
 static func back_rock(c: int, r: int) -> bool:
 	if "--nobackrock" in OS.get_cmdline_user_args():
 		return false
-	var deep := strata_rock(c, r) or (_flank_deep(c, r, -1) and _flank_deep(c, r, 1))
+	var deep := strata_rock(c, r)
+	if not deep:
+		var fl := _flank(c, r, -1)
+		var fr := _flank(c, r, 1)
+		deep = fl > 0 and fr > 0 and maxi(fl, fr) == 2
 	for e: Dictionary in shell_bands:
 		if c < int(e["c0"]) or c > int(e["c1"]) or r < int(e["r0"]) or r > int(e["r1"]):
 			continue
@@ -3039,26 +3315,30 @@ static func back_rock(c: int, r: int) -> bool:
 			deep = true
 	return deep
 
-## Najbliższy lity kafel w wierszu `r` w stronę `dir` (do 40 kolumn): grunt `#` co najmniej STRATA_DEPTH pod wierzchem `solid_top`. Wnętrze
-## pasa `tunnel` albo `mine` po drodze liczy się jak skała: dół szybu wejściowego 1.1 (kol. 40–43, wiersze 31–33) miał po prawej samą galerię
-## i zostawał ceglanym prostokątem pod skałą.
-static func _flank_deep(c: int, r: int, dir: int) -> bool:
+## Najbliższy lity kafel w wierszu `r` w stronę `dir` (do 40 kolumn): 2 — grunt `#` na wysokości wierzchu swojej kolumny (`ground_top`) albo pod nim,
+## 1 — beton i inne bryły, 0 — nic albo grunt nad ziemią. Wnętrze pasa `tunnel` albo `mine` po drodze liczy się jak grunt: dół szybu wejściowego
+## 1.1 (kol. 40–43, wiersze 31–33) miał po prawej samą galerię i zostawał ceglanym prostokątem pod skałą.
+static func _flank(c: int, r: int, dir: int) -> int:
 	for k in range(1, 41):
 		var cc := c + dir * k
-		if cc < 0 or cc >= solid_top.size():
-			return false
+		if cc < 0 or cc >= ground_top.size():
+			return 0
 		var ch := _ch(_strata_rows, cc, r)
 		if is_solid_ch(ch):
-			return ch == "#" and r - solid_top[cc] >= STRATA_DEPTH
+			return 0 if r < ground_top[cc] else (2 if ch == "#" else 1)
 		if shell_bands.any(func(e: Dictionary) -> bool:
 				return String(e.get("set", "")) in ["tunnel", "mine"] and cc >= int(e["c0"]) and cc <= int(e["c1"]) and r > int(e["r0"]) and r < int(e["r1"])):
-			return true
-	return false
+			return 2
+	return 0
 
 ## Kafel `#` w skale (`mats["R"]`): płyta nawisu, przekrój podziemi albo głębiej pod wierzchem kolumny. Także łata gruntu między skałą
-## z modeli (`Rockskin3D.patches`; bez flagi pusto).
+## z modeli (`Rockskin3D.patches`; z `--norockskin` pusto).
 static func rock_at(c: int, r: int) -> bool:
 	return in_rock_rect(c, r) or shell_rock(c, r) or strata_rock(c, r) or skin_rock.has(Vector2i(c, r))
+
+## Klucz materiału kafla w `build_level`: grunt i dno cieczy w skale to skała (`mats["R"]`), reszta — znak mapy.
+static func _tile_key(ch: String, c: int, r: int) -> String:
+	return "R" if ch in ["#", "O", "~", "m"] and rock_at(c, r) else ch
 
 static func in_rock_rect(c: int, r: int) -> bool:
 	for q in rock_rects:
@@ -3102,8 +3382,10 @@ const SHELL_DIG_CUT := 3
 ## ani elementów `Front3D` (rury, lampy, kable) — stojak ze stropnicą bez stropu przekroju niczego nie podtrzymywał, a rura sięgała
 ## w pustkę. Flagi porównania (`--ugslab`, `--ugfront`, `--deepshell`) i obudowę drewnianą kopalni usunięto w 1.7.839 (przegląd podziemi
 ## 2026-12-11) — decyzja z gry jest ostateczna, a gałęzie A/B żyły tylko w kodzie.
+## Tak samo budynek z kluczem `"near": true` nad tunelem (skład saperów 1.3): tunel pod nim nie ma podłogi przed płaszczyzną gry, więc ściany,
+## słupy i strop wysunięte do SHELL_Z wisiały 4,5 m przed jego podłogą. Bryła kończy się na DEPTH_FRONT (`Building3D.parts`).
 static func shallow_band(e: Dictionary) -> bool:
-	return not e.has("build") and not e.has("wall") and String(e.get("set", "")) in ["tunnel", "mine"]
+	return bool(e.get("near", false)) or not e.has("build") and not e.has("wall") and String(e.get("set", "")) in ["tunnel", "mine"]
 static var shell_bands: Array = []         ## wpisy FRONT z przekrojem z ostatniego `set_shells` (strefy wydobycia obok sięgają SHELL_Z)
 ## Ściany wejścia budynku (`shell_entry`): kafle z `shell_walls` budowane w warstwie świata razem z płytami przekroju (`_build_facades`) —
 ## to samo światło i ten sam beton co podłoga i strop, więc budynek jest jedną bryłą, a nie czarną płytą z przodu (uwaga z gry 2026-11-09).
@@ -3141,6 +3423,10 @@ static func set_shells(front: Array, rows: Array, digs: Array = []) -> void:
 	bld_back = {}
 	bld_col_spans = []
 	bld_walls = {}
+	floor_cuts = []
+	plaster_cut = 0.0
+	plaster_back = {}
+	plaster_rects = []
 	if "--noshell" in OS.get_cmdline_user_args():
 		return                                                  # dev: bez przekroju (porównanie A/B)
 	var bands: Array = front.filter(func(e: Dictionary) -> bool: return bool(e.get("shell", false)))
@@ -3157,8 +3443,8 @@ static func set_shells(front: Array, rows: Array, digs: Array = []) -> void:
 	# fundament schodzi w dół najwyżej do pasa gry innego wpisu (piętra kryjówki: pod podłogą środkowego piętra są ściany dolnego)
 	var in_band := func(c: int, r: int) -> bool:
 		for b: Dictionary in bands:
-			if c >= int(b["c0"]) and c <= int(b["c1"]) and r > int(b["r0"]) and r < int(b["r1"]):
-				return true
+			if c >= int(b["c0"]) and c <= int(b["c1"]) and r > int(b["r0"]) - (1 if b.get("near", false) else 0) and r < int(b["r1"]):
+				return true                                     # budynek bez przekroju (`near`): fundament hali nad nim nie obejmuje jego stropu
 		return false
 	var in_dig := func(c: int, r: int) -> bool:
 		for z in digs:
@@ -3277,8 +3563,12 @@ static func _plan_building(e: Dictionary, rows: Array) -> void:
 	var bld := {"c0": c0, "c1": c1, "r0": r0, "r1": r1, "kind": String(e["build"]), "open": open}
 	if e.has("bays"):
 		bld["bays"] = (e["bays"] as Array).duplicate()          # słupy tylko na osiach pomieszczeń (kolumny mapy), zamiast co BAY
+	if e.has("ribs"):
+		bld["ribs"] = (e["ribs"] as Array).duplicate()          # wymiary żeber stropu (kryjówka)
 	if e.has("cut_cols"):
 		bld["cut_cols"] = bool(e["cut_cols"])                    # false: bez słupa w płaszczyźnie przekroju (kryjówka, HUB_LAYOUT_PLAN.md E4)
+	if e.has("near"):
+		bld["near"] = bool(e["near"])                            # true: bryła do DEPTH_FRONT, nie do przekroju (`shallow_band`)
 	if e.has("closed"):
 		bld["closed"] = bool(e["closed"])                        # true: ściana tylna na całej wysokości, choć wnętrze w mapie bez tła `b` (hala Żyły)
 	if e.has("floors"):                                          # stropy pośrednie (pompownia 1.2): kafle stropu bez pudła — płytę z żebrami daje `building3d.gd`
@@ -3846,12 +4136,12 @@ static func build_liquids(parent: Node3D, rows: Array) -> void:
 	var cols: int = (rows[0] as String).length() if nrows > 0 else 0
 	var kinds := {"m": 0, "O": 1, "~": 2}
 	var top_sh := Shader.new()
-	top_sh.code = _pool_consts(LIQUID_TOP.replace("//COMMON", LIQUID_COMMON).replace("//SURF", LIQUID_SURF).replace("//RIPPLE", RAIN_RIPPLE))
+	top_sh.code = _pool_consts(LIQUID_TOP.replace("//COMMON", LIQUID_COMMON + OIL_LOOK).replace("//SURF", LIQUID_SURF).replace("//RIPPLE", RAIN_RIPPLE))
 	var front_sh := Shader.new()
 	front_sh.code = _pool_consts(LIQUID_FRONT.replace("//COMMON", LIQUID_COMMON).replace("//SURF", LIQUID_SURF))
 	var drip_sh := Shader.new()
 	drip_sh.code = LIQUID_DRIP.replace("//COMMON", LIQUID_COMMON)
-	var wet := make_pbr("terrain", 0.30, Color(0.12, 0.10, 0.08), 1.0, 1.0, 1.0, false, "organic")
+	var roof := {}
 	var zf := DEPTH_FRONT
 	var zb := -DEPTH_BACK
 	for r in nrows:
@@ -3975,7 +4265,12 @@ static func build_liquids(parent: Node3D, rows: Array) -> void:
 			var shell := MeshInstance3D.new()
 			shell.name = "LiquidBed_%s_%d_%d" % [ch, c, r]
 			shell.mesh = am
-			shell.material_override = wet
+			# brzeg niecki: ściółka jak na gruncie obok, przekrój i skarpa — ziemia; pod ziemią bez ściółki, a w skale (tunele) — skała
+			var mid := (c + c1 - 1) >> 1
+			if _tile_key(ch, mid, r) == "R":
+				shell.material_override = rock_material()
+			else:
+				shell.material_override = dry_ground_material() if _ground_under(rows, mid, r, roof) else terrain_cut_material()
 			shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			parent.add_child(shell)
 
@@ -4054,6 +4349,8 @@ static func build_liquids(parent: Node3D, rows: Array) -> void:
 				var nc := (c - 1) if sd < 0.0 else c1
 				if not is_solid_ch(_ch(rows, nc, r)):
 					continue
+				if front_z(nc, r) > DEPTH_FRONT:                       # hala (F2b): przed gruntem leży płyta posadzki, zaciek wystawał z niej kreską
+					continue
 				var qsz := Vector2(1.3, 1.7)
 				var qm := QuadMesh.new()
 				qm.size = qsz
@@ -4073,50 +4370,21 @@ static func build_liquids(parent: Node3D, rows: Array) -> void:
 				parent.add_child(di)
 			c = c1
 
-## Rekwizyty cieczy (po `build_liquids`): kałuże odbijające światło, rozchlapane krople, trzcina (przy wodzie i błocie, nie przy oleju) i patyki przy brzegu, bąble gazu w oleju i błocie.
+## Rekwizyty cieczy (po `build_liquids`): rozchlapane krople, trzcina (przy wodzie i błocie, nie przy oleju) i patyki przy brzegu, bąble gazu w oleju i błocie.
 ## Wszystko deterministyczne z ziarna mapy; `--noliquidprops` wyłącza. Dynamiczne rozbryzgi od kroków: `view3d.gd` (`_splash_update`).
 const PROP_COMMON := """
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// narożniki komórek `vn` z liczb całkowitych: `fract(p · 456)` daleko od początku mapy dawał dla tej samej liczby inną wartość po obu stronach
+// komórki — proste ciemne kreski na tafli co 0,4–0,8 m
+float h21i(vec2 p) { ivec2 q = ivec2(p); uint n = uint(q.x) * 1597334677u ^ uint(q.y) * 3812015801u; n = (n ^ (n >> 15u)) * 2246822519u; n ^= n >> 13u; return float(n & 16777215u) / 16777215.0; }
 float vn(vec2 p) {
 	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+	return mix(mix(h21i(i), h21i(i + vec2(1.0, 0.0)), f.x), mix(h21i(i + vec2(0.0, 1.0)), h21i(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 float fbm(vec2 p) {
 	float a = 0.5; float s = 0.0;
 	for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.03 + vec2(17.1, 9.7); a *= 0.5; }
 	return s;
-}
-"""
-## Kałuża: nieregularny owal z niskim roughness — światła sceny (flary, latarka, lampy) dają w niej prawdziwe błyski; bez własnej poświaty (GDD §8.3).
-const PUDDLE_SHADER := """
-shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx, diffuse_burley;
-varying vec2 v_uv;
-varying float v_seed;
-varying vec3 v_wp;
-//COMMON
-//RIPPLE
-void vertex() {
-	v_uv = UV;
-	v_seed = INSTANCE_CUSTOM.x;
-	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-void fragment() {
-	vec2 p = (v_uv - 0.5) * 2.0;
-	float r = length(p);
-	float ang = atan(p.y, p.x);
-	float edge = 0.78 + 0.20 * (fbm(vec2(ang * 1.3 + v_seed * 3.0, v_seed)) - 0.5) * 2.0 + 0.10 * (vn(vec2(cos(ang), sin(ang)) * 4.0 + v_seed) - 0.5);
-	float a = 1.0 - smoothstep(edge - 0.16, edge, r);
-	if (a < 0.01) { discard; }
-	float t = TIME * 0.4;
-	vec2 q = p * 3.5 + vec2(v_seed);
-	vec2 rp = rain_ripple(v_wp.xz, v_wp);
-	vec3 n = normalize(vec3((vn(q + vec2(t, 0.0)) - 0.5) * 0.10 + rp.x * 0.5, 1.0, (vn(q * 1.7 - vec2(0.0, t)) - 0.5) * 0.10 + rp.y * 0.5));
-	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	ALBEDO = vec3(0.013, 0.012, 0.010);
-	ROUGHNESS = 0.035;
-	SPECULAR = 1.0;
-	ALPHA = a * 0.90;
 }
 """
 ## Rozchlapane krople: kropki o zmiennej wielkości, gęstsze przy brzegu (uv.x = 0 przy brzegu), z wydłużeniem w dół na froncie.
@@ -4396,10 +4664,9 @@ void fragment() {
 	float t = TIME * 0.05;
 	vec3 n = normalize(vec3((vn(wp.xz * 3.0 + vec2(t, 0.0)) - 0.5) * 0.05, 1.0, (vn(wp.xz * 3.4 - vec2(0.0, t)) - 0.5) * 0.05));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	vec3 film = 0.5 + 0.5 * cos(6.2832 * (fbm(wp.xz * 0.9 - seed) * 2.0 + vec3(0.0, 0.33, 0.67)));
 	float deep = smoothstep(0.32, 0.46, g);
-	ALBEDO = mix(mix(vec3(0.075, 0.068, 0.058), vec3(0.030, 0.027, 0.023), deep), mix(vec3(0.009, 0.009, 0.010), film * 0.03, 0.35), wet);
-	ROUGHNESS = mix(mix(0.85, 0.55, deep), 0.035, wet);
+	ALBEDO = mix(mix(vec3(0.075, 0.068, 0.058), vec3(0.030, 0.027, 0.023), deep), oil_look(wp.xz, seed, 1.0 - smoothstep(0.45, 0.85, g)), wet);
+	ROUGHNESS = mix(mix(0.85, 0.55, deep), OIL_ROUGH, wet);
 	SPECULAR = mix(0.25, 1.0, wet);
 	ALPHA = soak * mix(mix(0.55, 0.8, deep), 0.96, wet);
 	if (mode == 1) {
@@ -4604,7 +4871,7 @@ static func bog_k_one(b: Dictionary, x: float, z: float) -> float:
 ## Materiał plamy bagna `bi`: kształt błota z `mud_spills` (płaty przy bokach i przed niecką) + pole bagna z wierzchołków (mode 2).
 static func bog_material(rows: Array, bi: int) -> ShaderMaterial:
 	var sh := Shader.new()
-	sh.code = OIL_STAIN_SHADER.replace("//COMMON", PROP_COMMON).replace("BOG_F_C", str(BOG_F))
+	sh.code = OIL_STAIN_SHADER.replace("//COMMON", PROP_COMMON + OIL_LOOK).replace("BOG_F_C", str(BOG_F))
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
 	for sp: Dictionary in mud_spills(rows):
@@ -4732,7 +4999,7 @@ static func build_oil_stains(parent: Node3D, spills: Array) -> void:
 	if spills.is_empty():
 		return
 	var sh := Shader.new()
-	sh.code = OIL_STAIN_SHADER.replace("//COMMON", PROP_COMMON).replace("BOG_F_C", str(BOG_F))
+	sh.code = OIL_STAIN_SHADER.replace("//COMMON", PROP_COMMON + OIL_LOOK).replace("BOG_F_C", str(BOG_F))
 	for i in spills.size():
 		var sp: Dictionary = spills[i]
 		if int(sp.get("bog", -1)) >= 0:
@@ -4952,19 +5219,17 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	var runs := _liquid_runs(rows)
 	var zf := DEPTH_FRONT
 	var zb := -DEPTH_BACK
-	var puddle_shader := Shader.new()
-	puddle_shader.code = PUDDLE_SHADER.replace("//COMMON", PROP_COMMON).replace("//RIPPLE", RAIN_RIPPLE)
 	var splat_shader := Shader.new()
 	splat_shader.code = SPLAT_SHADER.replace("//COMMON", PROP_COMMON)
 	var reed_shader := Shader.new()
 	reed_shader.code = REED_SHADER
 
-	# ---------------- kałuże: na odsłoniętym wierzchu gruntu i betonu, częściej blisko cieczy
+	# ---------------- kałuże usunięte w 1.7.931: stały zawsze, także pod dachem i bez deszczu, i wyglądały jak cienie bez przedmiotu (w deszczu
+	# kałuże pod gołym niebem rysuje WET_SHADER). Losowania zostają, żeby trzcina i patyki dalej rosły na swoich miejscach
 	var near: Dictionary = {}
 	for run in runs:
 		for cc in range(int(run["c"]) - 7, int(run["c1"]) + 7):
 			near[Vector2i(cc, int(run["r"]))] = true
-	var pud: Array = []
 	var pud_n := 0
 	for r in nrows:
 		for c in cols:
@@ -4974,33 +5239,12 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 			var p := 0.07 + (0.28 if near.has(Vector2i(c, r)) else 0.0)
 			if rng.randf() > p or pud_n >= 110:
 				continue
-			var wd := rng.randf_range(0.8, 2.1)
-			var dp := rng.randf_range(0.5, 1.5)
-			var x := (float(c) + rng.randf()) * T
-			var y := -float(r) * T + (0.105 if ch == "#" else 0.012)
-			if skin_boxes.has(Vector2i(c, r)):                  # podłoga z modeli: woda stoi w zagłębieniach, kamienie wystają
-				y = -float(r) * T - PUDDLE_SINK
-			var z := rng.randf_range(zb + 0.9, zf - 0.35)
-			var b := Basis(Vector3.RIGHT, -PI * 0.5) * Basis.from_scale(Vector3(wd, dp, 1.0))
-			pud.append([Transform3D(b, Vector3(x, y, z)), rng.randf() * 50.0])
+			rng.randf_range(0.0, 1.0)                           # te same wywołania co dawniej: `randf_range` zużywa więcej ciągu niż `randf`
+			rng.randf_range(0.0, 1.0)
+			rng.randf()
+			rng.randf_range(0.0, 1.0)
+			rng.randf()
 			pud_n += 1
-	if not pud.is_empty():
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		var q := QuadMesh.new()
-		q.size = Vector2.ONE
-		mm.mesh = q
-		fill_multimesh(mm, pud.map(func(e: Array) -> Transform3D: return e[0]), pud.map(func(e: Array) -> Color: return Color(float(e[1]), 0.0, 0.0, 0.0)))
-		var pm := ShaderMaterial.new()
-		pm.shader = puddle_shader
-		var pi := MultiMeshInstance3D.new()
-		pi.name = "Puddles"
-		pi.multimesh = mm
-		pi.material_override = pm
-		pi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(pi)
-
 	if runs.is_empty():
 		return
 	# ---------------- trzcina i patyki (jedna siatka na całą mapę)
@@ -5010,7 +5254,8 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	var idx := PackedInt32Array()
 	# trzcina rośnie tylko pod gołym niebem: kępa w kolumnie z bryłą nad wodą (sztolnia, tunel, hala — jak `weather_roof` deszczu) idzie
 	# do siatki-odpadu; losowania zostają te same, więc kępy i patyki pod niebem stoją jak dawniej. Do 1.7.838 zielona trzcina rosła
-	# w zalanej sztolni 1.1 (przegląd podziemi 2026-12-11). Patyki zostają też pod ziemią (naniesione z wodą).
+	# w zalanej sztolni 1.1 (przegląd podziemi 2026-12-11), a do 1.7.930 pas przy tylnym brzegu. Patyki zostają też pod ziemią (naniesione
+	# z wodą). Ten sam warunek ma osłona w trzcinie (level.gd `_build_reed_cells`).
 	var roof := {}
 	var dv := PackedVector3Array()
 	var dn := PackedVector3Array()
@@ -5105,12 +5350,17 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 						continue
 					var xi := int(clampf((px - x0) / w * float(ns), 0.0, float(ns)))
 					var py := y_top - prof[xi] * pool_side_k(pst, px, pz)
-					reed_spots.append(Vector3(px, py, pz))
+					var sky := not _roofed(rows, floori(px / T), r, roof)
+					if sky:
+						reed_spots.append(Vector3(px, py, pz))
 					for b in prng.randi_range(5, 11):
 						var base := Vector3(px + prng.randf_range(-0.2, 0.2), py - 0.02, pz + prng.randf_range(-0.16, 0.16))
 						var hh := prng.randf_range(0.6, 1.5)
 						var lean := Vector3(prng.randf_range(-0.25, 0.25) * hh, 0.0, prng.randf_range(-0.10, 0.10) * hh)
-						_blade(v, nr, col, idx, base, hh, prng.randf_range(0.020, 0.036), prng.randf() * TAU, lean, cb, ct, prng.randf() < 0.25)
+						if sky:
+							_blade(v, nr, col, idx, base, hh, prng.randf_range(0.020, 0.036), prng.randf() * TAU, lean, cb, ct, prng.randf() < 0.25)
+						else:
+							_blade(dv, dn, dc, di, base, hh, prng.randf_range(0.020, 0.036), prng.randf() * TAU, lean, cb, ct, prng.randf() < 0.25)
 					pz += prng.randf_range(0.45, 1.0)
 		# tylny brzeg: pas trzciny (woda) albo turzycy (błoto) wzdłuż falistej linii brzegu — tam, gdzie staw przechodzi w dno lasu
 		var sback := run_shore_back(x0, w)
@@ -5122,12 +5372,17 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 				var cz := zs + rng.randf_range(-0.20, 0.30)
 				var by := y_top - prof[xi] * shore_k(sx, cz, float(run["seed"]))
 				var tall := 1.0 if kd == 2 else 0.6
-				reed_spots.append(Vector3(sx, by, cz))
+				var sky := not _roofed(rows, floori(sx / T), r, roof)
+				if sky:
+					reed_spots.append(Vector3(sx, by, cz))
 				for b in rng.randi_range(7, 14):
 					var base := Vector3(sx + rng.randf_range(-0.28, 0.28), by - 0.02, cz + rng.randf_range(-0.22, 0.22))
 					var hh := rng.randf_range(0.7, 1.8) * tall
 					var lean := Vector3(rng.randf_range(-0.25, 0.25) * hh, 0.0, rng.randf_range(-0.10, 0.10) * hh)
-					_blade(v, nr, col, idx, base, hh, rng.randf_range(0.022, 0.038), rng.randf() * TAU, lean, cb, ct, kd == 2 and rng.randf() < 0.18)
+					if sky:
+						_blade(v, nr, col, idx, base, hh, rng.randf_range(0.022, 0.038), rng.randf() * TAU, lean, cb, ct, kd == 2 and rng.randf() < 0.18)
+					else:
+						_blade(dv, dn, dc, di, base, hh, rng.randf_range(0.022, 0.038), rng.randf() * TAU, lean, cb, ct, kd == 2 and rng.randf() < 0.18)
 				sx += rng.randf_range(0.45, 0.95)
 		# patyki i kępy pływające / wystające z cieczy
 		if kd > 0 and w >= 2.0:
@@ -5458,19 +5713,28 @@ static func _floor_dip(x: float) -> float:
 			return 0.06
 	return 0.0
 ## Skała z modeli (`skin_cells`) ma szczeliny głębsze niż płyty ściany tła, a dno lasu za szybem opada do jego podłogi: w hali 1.2 jego skarpy
-## prześwitywały przez nią ukośnymi smugami. Najniższe dno [m] w punkcie x w pierwszych SKIN_FLOOR_D metrach za ścianą: pół kafla nad skałą.
+## prześwitywały przez nią ukośnymi smugami. Najniższe dno [m] w punkcie x w pierwszych SKIN_FLOOR_D metrach za ścianą: pół kafla nad skałą,
+## a za szybem pod gołym niebem, gdzie skała kończy się na linii gruntu, równo z tą linią. `tops` — kolumna → ta wysokość [m] (`_skin_tops`).
 const SKIN_FLOOR_D := 4.6
 static func _skin_floor(tops: Dictionary, x: float) -> float:
 	var y := -INF
 	for c in range(floori(x / T) - 1, floori(x / T) + 2):
 		if tops.has(c):
-			y = maxf(y, (0.5 - float(tops[c])) * T)
+			y = maxf(y, float(tops[c]))
 	return y
 
-static func build_forest_floor(parent: Node3D, rows: Array) -> void:
+static func _skin_tops(rows: Array) -> Dictionary:
 	var tops := {}                                        # kolumna → najwyższy wiersz skały z modeli
 	for k: Vector2i in skin_cells:
 		tops[k.x] = mini(int(tops.get(k.x, k.y)), k.y)
+	for c: int in tops:
+		var r := int(tops[c])
+		var sky := not is_solid_ch(_ch(rows, c, r - 1)) and not back_wall_at(rows, c, r - 1)
+		tops[c] = -float(r) * T + (-0.03 if sky else 0.5 * T)
+	return tops
+
+static func build_forest_floor(parent: Node3D, rows: Array) -> void:
+	var tops := _skin_tops(rows)
 	var ft := forest_terrain(rows)
 	if ft.is_empty() or "--noforestfloor" in OS.get_cmdline_user_args():      # dev: bez dna lasu (porównanie)
 		return
@@ -6173,6 +6437,11 @@ static func build_undergrowth(parent: Node3D, rows: Array) -> void:
 				var b := Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)).scaled(Vector3(wd, h, wd))
 				var kind := "fern_a" if fern else ("grass_a" if rng.randf() < 0.6 else "grass_b")
 				var at := top + Vector3(rng.randf_range(-0.5, 0.5) * T, -h * (0.42 if fern else 0.04), z)
+				if ground_lift.is_valid():                                   # stopnie z kłód: nad licem nic, na skarpie wyżej
+					var dy: float = ground_lift.call(at.x, top.y, at.z)
+					if dy < 0.0:
+						continue
+					at.y += dy
 				if bogs.is_empty() or bog_k(at.x, at.z) < 0.3:              # bagno przy korycie bez runa
 					(xf[kind] as Array).append(Transform3D(b, at))
 					(win[kind] as Array).append(split and patch_hit(c, r))
@@ -6269,20 +6538,26 @@ static func build_front_edge(parent: Node3D, rows: Array) -> void:
 				var b := Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)) * Basis(Vector3.RIGHT, rng.randf_range(1.9, 2.6) if hang else rng.randf_range(0.5, 1.0))
 				var at := Vector3(top.x + rng.randf_range(-0.5, 0.5) * T, top.y - (0.06 if hang else 0.03), DEPTH_FRONT + (0.03 if hang else rng.randf_range(-0.12, 0.02)))
 				var gk := "grass_a" if rng.randf() < 0.6 else "grass_b"
+				if ground_lift.is_valid() and float(ground_lift.call(at.x, top.y, DEPTH_FRONT, GROUND_EDGE_SKIP)) < 0.0:
+					continue                                       # lico z kłód: wierzch stopnia cofnięty, trawa wisiałaby w powietrzu
 				(xf[gk] as Array).append(Transform3D(b * Basis.from_scale(Vector3(w, h, w)), at))
 				(win[gk] as Array).append(split and patch_hit(c, r))
 			if rng.randf() < 0.35:                                 # niska kępa tuż przed bryłą
 				var h2 := rng.randf_range(0.12, 0.32)
 				var b2 := Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)).scaled(Vector3(h2 * 1.3, h2, h2 * 1.3))
-				(xf["grass_a"] as Array).append(Transform3D(b2, Vector3(top.x + rng.randf_range(-0.5, 0.5) * T, top.y - 0.04, DEPTH_FRONT + rng.randf_range(0.05, 0.5))))
-				(win["grass_a"] as Array).append(split and patch_hit(c, r))
+				var at2 := Vector3(top.x + rng.randf_range(-0.5, 0.5) * T, top.y - 0.04, DEPTH_FRONT + rng.randf_range(0.05, 0.5))
+				if not ground_lift.is_valid() or float(ground_lift.call(at2.x, top.y, DEPTH_FRONT, GROUND_EDGE_SKIP)) >= 0.0:
+					(xf["grass_a"] as Array).append(Transform3D(b2, at2))
+					(win["grass_a"] as Array).append(split and patch_hit(c, r))
 			if rng.randf() < 0.5 and is_solid_ch(_ch(rows, c, r + 1)):      # korzenie na przekroju
 				var rh := rng.randf_range(0.8, 2.2)
 				var rw := rng.randf_range(1.0, 2.2)
 				var rk := "roots_a" if rng.randf() < 0.5 else "roots_b"
-				(xf[rk] as Array).append(
-					Transform3D(Basis().scaled(Vector3(rw, rh, 1.0)), Vector3(top.x + rng.randf_range(-0.4, 0.4) * T, top.y - rng.randf_range(0.02, 0.15), DEPTH_FRONT + 0.012)))
-				(win[rk] as Array).append(split and patch_hit(c, r))
+				var at3 := Vector3(top.x + rng.randf_range(-0.4, 0.4) * T, top.y - rng.randf_range(0.02, 0.15), DEPTH_FRONT + 0.012)
+				# korzenie (szer. rw) nie zachodzą na krążki kłód lica: wolne od niego o pół szerokości i grubość kłód
+				if not ground_lift.is_valid() or float(ground_lift.call(at3.x, top.y, DEPTH_FRONT, rw * 0.5 + 0.25)) >= 0.0:
+					(xf[rk] as Array).append(Transform3D(Basis().scaled(Vector3(rw, rh, 1.0)), at3))
+					(win[rk] as Array).append(split and patch_hit(c, r))
 	# siatki: skrzyżowane karty trawy (podstawa w y = 0) i płaski czworokąt korzeni wiszący w dół od y = 0 (nasada z tekstury u góry)
 	var gv := PackedVector3Array()
 	var guv := PackedVector2Array()
@@ -6350,9 +6625,12 @@ uniform float seed = 0.0;
 uniform float speed = 0.05;
 varying vec3 wp;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// narożniki komórek `vn` z liczb całkowitych: `fract(p · 456)` daleko od początku mapy dawał dla tej samej liczby inną wartość po obu stronach
+// komórki — proste ciemne kreski na tafli co 0,4–0,8 m
+float h21i(vec2 p) { ivec2 q = ivec2(p); uint n = uint(q.x) * 1597334677u ^ uint(q.y) * 3812015801u; n = (n ^ (n >> 15u)) * 2246822519u; n ^= n >> 13u; return float(n & 16777215u) / 16777215.0; }
 float vn(vec2 p) {
 	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+	return mix(mix(h21i(i), h21i(i + vec2(1.0, 0.0)), f.x), mix(h21i(i + vec2(0.0, 1.0)), h21i(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 float fbm(vec2 p) {
 	float a = 0.5; float s = 0.0;

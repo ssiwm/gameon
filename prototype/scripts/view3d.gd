@@ -56,6 +56,12 @@ const Watchtower3D := preload("res://scripts/watchtower3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Rockring3D := preload("res://scripts/rockring3d.gd")
+const Track3D := preload("res://scripts/track3d.gd")
+const Floor3D := preload("res://scripts/floor3d.gd")
+const Plaster3D := preload("res://scripts/plaster3d.gd")
+const LogStep3D := preload("res://scripts/logstep3d.gd")
+const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
+const Tarp3D := preload("res://scripts/tarp3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
@@ -85,7 +91,8 @@ const TORCH_CONE_EXP := 2.1               ## `spot_angle_attenuation`: środek w
 const TORCH_DECAY := 0.85                 ## wykładnik spadku z odległością: zasięg 6–10 m zachowany, mniejszy skok jasności z bliska (dawniej 1,0)
 const TORCH_ENERGY := 28.0                ## × energia światła 2D; ziemia 6–10 m czytelna jak dawniej, pionowi wrogowie na 3–5 m się nie przepalają
 const TORCH_SPECULAR := 0.14              ## połysk latarki: bez plastikowych plam na czaszkach, skórze i skale
-const TORCH_FOG_ENERGY := 1.15            ## snop we mgle (skompensowany po obniżeniu TORCH_ENERGY)
+const TORCH_FOG_ENERGY := 0.575           ## snop we mgle na misjach: leży dokładnie na tym, co oświetla latarka, więc mocniejszy zabierał ścianom kontrast
+const TORCH_FOG_DENSE := 1.15             ## jak wyżej, w kryjówce i przy pogodzie MGŁA
 const OMNI_SPECULAR := 0.22               ## połysk dynamicznych świateł omni (ogień, lampy, flary): ciepły odbłysk w kałużach bez olśnień na wrogach i skrzyniach
 const FOG_LIGHT_EXP := 0.8                ## światła gry w gęstszej mgle (pogoda MGŁA do ok. 10× gęstości): energia we mgle × gęstość^−wykładnik — snop dalej widać, ale się nie przepala
 const LAYER_WORLD := 1                     ## warstwa wizualna terenu, lasu, wrogów
@@ -143,7 +150,9 @@ const SHOT_Z := 0.3                         ## m: tyle przed postaciami leci poc
 const SHOT_Z_M := 2.0                       ## …po tylu metrach lotu; przy wylocie leży w płaszczyźnie broni (`_shot_z`)
 const WADE_SHOT_BLEND_M := 3.0              ## m: na tym odcinku lotu smuga pocisku brodzącego strzelca wraca z wysokości lufy modelu na tor symulacji
 const ATLAS_WARM_FRAMES := 4               ## klatki ze środowiskiem kamery świata, po których `_atlas_warm` znika (atlas cieni już istnieje)
-const FOG_SYM_DENS := 4.0                   ## gęstość bryły mgły (× bazowa, `_fog_dens`), od której kamera świata ma bryłę symetryczną (pogoda MGŁA: ok. 9×)
+const FOG_SYM_DENS := 4.0                   ## gęstość bryły mgły (× bazowa, `_fog_dens`), od której kamera świata ma bryłę symetryczną także w kryjówce (pogoda MGŁA: ok. 9×)
+const FOG_MASK_Z := 1.02                    ## płytki `_sync_fog_mask`: odległość od kamery w krotnościach płaszczyzny bliskiej
+const FOG_MASK_PAD := 2.0                   ## wierszy: o tyle płytka kończy się przed kadrem gry i wychodzi poza obraz
 const SectionCamera := preload("res://scripts/section_camera.gd")
 const EYE_UP_M := SectionCamera.EYE_UP_M         ## wysokość oka kamery ponad środkiem kadru [m] (punkt zbiegu nad głowami postaci)
 ## Wysokość oka w tej klatce: EYE_UP z danych mapy (level.gd `eye_up`, kryjówka „dwa pokłady”) albo EYE_UP_M; dev `--eyeup=M` nadpisuje (zrzuty porównawcze).
@@ -270,8 +279,10 @@ const MAX_RAGDOLL_STARTS := 2
 var _rag_space: EnemyRagdoll.Space     ## zwłoki 3D: kafle mapy (ściany, pomosty) i ciała do wzajemnych kolizji (`_corpse_space`)
 var _estate := {}                        ## id węzła wroga 2D → stan do wykrywania zdarzeń (żyje, błysk trafienia, zapowiedź ataku)
 var _fog_dens := 1.0                     ## gęstość bryły mgły względem bazowej (`_sync_weather`): MGŁA podnosi ją do ok. 10×
-var fog_sym := 1                         ## bryła symetryczna kamery świata (`_sync_camera`): 0 — nigdy (dawny „shift”), 1 — w gęstej mgle, 2 — zawsze (pomiary)
+var fog_sym := 1                         ## bryła symetryczna kamery świata (`_sync_camera`): 0 — nigdy (dawny „shift”), 1 — na misjach, a w kryjówce w gęstej mgle, 2 — zawsze (pomiary)
 var _fog_sym_on := false                 ## tryb 1: bryła mgły gęstsza niż FOG_SYM_DENS (z histerezą)
+var _fog_wx := 0.0                       ## siła pogody MGŁA 0..1 (`_sync_weather`)
+var _fog_mask: Array[MeshInstance3D] = []   ## czarne płytki przed kamerą świata na pasach poza kadrem gry (`_sync_fog_mask`)
 var _fog_skew := 0.0                      ## bez bryły symetrycznej: mgła w punkcie Y widać tam, gdzie leży Y − skew·D (D — głębokość od kamery); pył wykopu to kompensuje
 var _fog_cam_z := 0.0
 var _fog_rows := 0                       ## wierszy obrazu świata ponad kadrem gry (symetryczna bryła dla mgły wolumetrycznej)
@@ -541,6 +552,7 @@ func _notification(what: int) -> void:
 func _exit_tree() -> void:
 	_free_bars()
 	GunModel.drain()                                   # wczytywanie broni w tle odebrane przed zamknięciem (inaczej wyciek przy wyjściu)
+	Cave3D.finish()                                    # to samo dla siatek jaskini liczonych w tle
 	for nm in _item_pending.keys():
 		_item_scene(String(nm))                            # to samo dla modeli przedmiotów
 
@@ -1012,31 +1024,34 @@ func _sync_camera() -> void:
 	_cam_b.set_frustum(fsize, foff, near, 160.0)
 	if _vp_fg.size != sz:
 		_vp_fg.size = sz
-	# Koszt: pas to ok. 31% wierszy więcej (+1,6 ms GPU w 4K na HIGH, RTX 3080), więc domyślnie tylko w gęstej mgle (pogoda MGŁA), gdzie snopy
-	# są wyraźne; w pogodną noc i w deszczu zamglenie jest słabe, a błąd ledwo widoczny.
+	# Na misjach zawsze: bez tego smuga latarki zaczynała się 2–3 m przed graczem i leżała ponad metr za nisko, a poświaty lamp i znajdziek
+	# świeciły pod podłogą (raport `reports/materialy-aaa-2026-12-20`). W kryjówce tylko w gęstej mgle: najazd na stanowisko zmienia
+	# przesunięcie obiektywu w każdej klatce, a powietrze jest tam czyste.
 	var env_a := _cam_a.environment
 	var need := float(sz.y) * -foff.y / (fsize * 0.5)        # wierszy nad kadrem dla bryły symetrycznej
 	if _fog_dens >= FOG_SYM_DENS:
 		_fog_sym_on = true
 	elif _fog_dens < FOG_SYM_DENS * 0.75:
 		_fog_sym_on = false
-	var sym := fog_sym == 2 or (fog_sym == 1 and _fog_sym_on)
+	var hub := _level != null and String(_level.get("objective")) == "hub"
+	var sym := fog_sym == 2 or (fog_sym == 1 and (_fog_sym_on or not hub))
 	var skew := -foff.y / near                               # przesunięty frustum: mgła wolumetryczna liczy się jak dla symetrycznego
-	if sym and env_a != null and env_a.volumetric_fog_enabled and need > 0.5 and fe <= 0.0 and re <= 0.0:
-		if float(_fog_rows) < need or float(_fog_rows) > need + 48.0:
-			_fog_rows = int(ceil(need / 32.0)) * 32
+	_fog_rows = SectionCamera.fog_rows(_fog_rows, need, fe > 0.0 or re > 0.0) if sym and env_a != null and env_a.volumetric_fog_enabled else 0
+	if _fog_rows > 0:
 		_fog_top = roundi((float(_fog_rows) + need) * 0.5)
 		var px_n := fsize / float(sz.y)                        # wiersz obrazu na płaszczyźnie bliskiej
 		var fsize_s := px_n * float(sz.y + _fog_rows)
 		foff = Vector2(foff.x, foff.y + fsize * 0.5 + float(_fog_top) * px_n - fsize_s * 0.5)
 		fsize = fsize_s
 	else:
-		_fog_rows = 0
 		_fog_top = 0
-	# W7: pas nad kadrem kosztował w 4K ok. +250 MB pamięci wideo i +1,2 ms GPU — świat z pasem renderuje się w mniejszej skali tak, żeby
-	# liczba pikseli renderu 3D była taka jak bez pasa. Skalowanie dwuliniowe, nie FSR 1: FSR trzyma dwa dodatkowe bufory w pełnym rozmiarze
+	_sync_fog_mask(fsize, foff, near, sz)
+	# HIGH na misjach: pełna ostrość (skała z modeli ma szczegół wielkości piksela); pas kosztuje wtedy w 4K ok. +250 MB pamięci wideo i +0,5–0,6 ms
+	# GPU, bo światło i materiały liczą się tylko w kadrze gry — resztę zasłania `_sync_fog_mask`.
+	# MEDIUM i kryjówka (W7): świat z pasem renderuje się w mniejszej skali tak, żeby liczba pikseli renderu 3D była taka jak bez pasa. Skalowanie dwuliniowe, nie FSR 1: FSR trzyma dwa dodatkowe bufory w pełnym rozmiarze
 	# viewportu z pasem (pomiar 4K: +190 MB zamiast +38 MB); we mgle i tak nie ma ostrych krawędzi, a postacie są na osobnej warstwie
-	var fsc := sqrt(float(sz.y) / float(sz.y + _fog_rows)) if _fog_rows > 0 else 1.0
+	var full := Settings.quality_idx >= 2 and not hub
+	var fsc := sqrt(float(sz.y) / float(sz.y + _fog_rows)) if _fog_rows > 0 and not full else 1.0
 	if absf(fsc - _fog_scale) > 0.002:
 		_fog_scale = fsc
 		_apply_render_scale()
@@ -1058,6 +1073,39 @@ func _sync_camera() -> void:
 		(s as Sprite2D).scale = Vector2(k, k)
 	_spr_bg.region_enabled = _fog_rows > 0
 	_spr_bg.region_rect = Rect2(0.0, float(_fog_top), float(sz.x), float(sz.y))
+
+## Pasy obrazu świata poza kadrem gry (bryła symetryczna mgły, `_fog_rows`) zasłaniają czarne płytki tuż przed kamerą: gracz tych wierszy nie
+## widzi, a karta nie liczy w nich materiałów ani światła. `size`, `ofs`, `near` — bryła kamery z pasem, `sz` — rozmiar kadru gry.
+func _sync_fog_mask(size: float, ofs: Vector2, near: float, sz: Vector2i) -> void:
+	if _fog_rows <= 0 and _fog_mask.is_empty():
+		return
+	if _fog_mask.is_empty():
+		var qm := QuadMesh.new()
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = Color.BLACK
+		m.disable_fog = true
+		m.disable_receive_shadows = true
+		qm.material = m
+		for i in 2:
+			var mi := MeshInstance3D.new()
+			mi.name = "FogMask%d" % i
+			mi.mesh = qm
+			mi.layers = LAYER_WORLD
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_cam_a.add_child(mi)
+			_fog_mask.append(mi)
+	var all := float(sz.y + _fog_rows)
+	var px := size / all                                       # wiersz obrazu na płaszczyźnie bliskiej
+	var up := ofs.y + size * 0.5
+	var w := size * float(sz.x) / all
+	var bands := [Vector2(-FOG_MASK_PAD, float(_fog_top) - FOG_MASK_PAD), Vector2(float(_fog_top + sz.y) + FOG_MASK_PAD, all + FOG_MASK_PAD)]
+	for i in 2:
+		var b: Vector2 = bands[i]
+		_fog_mask[i].visible = _fog_rows > 0 and b.y - b.x > 8.0
+		if _fog_mask[i].visible:
+			_fog_mask[i].position = Vector3(ofs.x, up - (b.x + b.y) * 0.5 * px, -near) * FOG_MASK_Z
+			_fog_mask[i].scale = Vector3(w * 1.05, (b.y - b.x) * px, 1.0) * FOG_MASK_Z
 
 ## Jasność z ustawień (ekran kalibracji): ta sama ekspozycja dla świata i warstwy graczy, inaczej postacie odklejałyby się od tła.
 ## Zbliżenie stanowiska może ją przygasić (`_sp_expo`, `_station_exposure`).
@@ -1455,6 +1503,7 @@ func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog :=
 	if not pair.is_empty():
 		pair["rows_after"] = Level3D.sky_edges(pair["rows_after"])
 		pair["cols"] = Level3D.patch_window(rows, pair["rows_after"])
+		LogStep3D.widen(pair["cols"], rows, pair["rows_after"])
 	var verbose := OS.is_stdout_verbose()
 	var steps := _build_steps(root, rows, hub, pair)
 	var total := 0.0
@@ -1568,6 +1617,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		niches = []                                         # dev: mapa bez wnęk (porównanie A/B, `DEPTH_PLAN.md`)
 	var front := _front_defs()
 	var caves: Array = _level.get("caves") if _level != null and _level.get("caves") != null else []
+	Cave3D.start(caves)                                     # bryły jaskini (1.1: ok. 1 s) liczą się w tle; krok „caves” po pierwszym planie tylko je wstawia
 	var front_skip: Array = _level.get("front_skip") if _level != null and _level.get("front_skip") != null else []
 	var nat_steps: Array = _level.get("steps") if _level != null and _level.get("steps") != null else []
 	if "--nosteps" in OS.get_cmdline_user_args():
@@ -1579,7 +1629,6 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	var steps := [
 		["level", func() -> void: _level_step(pair["before"] if paired else root, rows, trench, niches, caves, front, nat_steps)],
 		["niches", func() -> void: Niches3D.build(root, rows, niches, Settings.quality_idx)],
-		["caves", func() -> void: Cave3D.build(root, caves)],
 		["frames", func() -> void:
 			var wt: Dictionary = _level.get("watchtower") if _level != null and _level.get("watchtower") != null else {}
 			if not Watchtower3D.disabled() and not wt.is_empty():
@@ -1613,8 +1662,9 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)
 			if paired:
 				pair["front_before"] = Front3D.world_state()],
+		["caves", func() -> void: Cave3D.build(root, caves)],
 	]
-	if Rockskin3D.on():                                     # skała z modeli (próba, `--rockskin`); raz na mapę: zawał nie rusza jej pasów (`test_rockring.gd`)
+	if Rockskin3D.on():                                     # skała z modeli; raz na mapę, ściany po zawale dokłada `_level_step` (`test_rockring.gd`)
 		steps.insert(steps.find_custom(func(s: Array) -> bool: return s[0] == "decals") + 1, ["rock", func() -> void:
 			Rockskin3D.build(root, rows, front, niches)        # ściana tła; po dekalach, bo pod napisami jest równiejsza
 			Rockskin3D.build_graffiti(root)
@@ -1664,7 +1714,8 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	return steps
 
 ## Kafle mapy z `rows` pod `root` i stan statyczny, z którego korzystają dalsze kroki (wnęki, przekrój, pomosty, strażnica, drzwi).
-## `rows_rock` — siatka, z której powstała skała z modeli (`rock`): przy wersji „po zawale” wiersze sprzed zawału, bo skała jest jedna dla obu.
+## `rows_rock` — siatka, z której powstała skała z modeli (`rock`): przy wersji „po zawale” wiersze sprzed zawału, bo skała jest jedna dla obu;
+## ściany, które zamknął zawał, dostają wtedy własne pasy (`Rockring3D.fall_segments`, węzeł `RockFall` pod `root`).
 func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, caves: Array, front: Array, nat_steps: Array, rows_rock := rows) -> void:
 	Level3D.set_grime_offset(String(_level.get("map_id")) if _level != null and _level.get("map_id") != null else "")
 	Level3D.set_niches(Niches3D.cells(niches), Niches3D.forest_holes(niches) + Cave3D.forest_holes(caves))
@@ -1678,9 +1729,21 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	var digs: Array = _level.get("_dig_defs") if _level != null and _level.get("_dig_defs") != null else []
 	var falls: Array = _level.get("collapse_rects") if _level != null and _level.get("collapse_rects") != null else []
 	Rockskin3D.prepare(rows_rock, front, digs, falls)
-	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), Rockring3D.boxes(rows_rock, front))
+	var boxes := Rockring3D.boxes(rows_rock, front)
+	Floor3D.prepare(rows, boxes)                           # posadzki hal: beton pod nimi kończy się niżej
+	Plaster3D.prepare(rows)                                # tynk kryjówki i B1: mur za nim stoi głębiej
+	LogStep3D.prepare(rows, boxes)                         # stopnie z kłód: kafel stopnia cofnięty za lico, kafel pod nim w pełnej skrzynce
+	var fall: Array[Dictionary] = []                       # wersja po zawale: ściany, które zamknął zawał, z modułów jak reszta pasów
+	if not is_same(rows, rows_rock):
+		fall = Rockring3D.fall_segments(rows_rock, rows, front)
+		Rockring3D.cut(rows, fall, boxes)
+	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), boxes, Rockring3D.plates(rows_rock, front))   # płyty muru w szybach pod przyciętym betonem
 	Level3D.build_level(root, rows, trench)
+	Rockring3D.build_fall(root, fall)
 	Building3D.build(root, rows)
+	Floor3D.build(root, rows)
+	Plaster3D.build(root, rows, niches)
+	LogStep3D.build(root, rows)
 
 ## Łatka zawału (E2): `f` buduje w trybie `mode` (1 — cała mapa z oknem pod `pair.before`, 2 — samo okno pod `pair.after`); bez `pair`
 ## zwykła budowa. Okno pierwszego planu (`Front3D.patch_cols`) liczy tryb 1 i zostaje do trybu 2.
@@ -1861,6 +1924,8 @@ const ENEMY_Z := 0.3                      ## m: modele wrogów przed płaszczyzn
 const CLASH_NEAR_PX := 14.0               ## px do ciała gracza, od których twardy wróg schodzi do płaszczyzny gry (0 przy styku)…
 const CLASH_DEEP_PX := 6.0                ## …i px zachodzenia, przy których jest już w głębi
 const CLASH_BACK_Z := -0.45               ## m: pół szerokości Łupacza i gracza
+const LANE_PROBE := [0.0, 24.0, -10.0]     ## px od środka wilka wzdłuż biegu: gdzie pod łapami sprawdza, czy grunt jest szeroki (`_lane_ground`)
+const LANE_POST_PX := 20.0                 ## px od osi stempla: tu obiegający mija go przodem
 
 ## m spadania zwłok spod stóp `at` (px świata 2D) do gruntu, którego trzyma się wróg `src` (CORPSE_DROP_MAX_PX bez gruntu; 0 — stoi).
 ## Promienie spod środka i obu krańców kształtu ruchu (`CollisionShape2D`, 1 px od boków): najbliższy grunt pod ciałem podpiera zwłoki,
@@ -1887,6 +1952,37 @@ static func corpse_drop(src: Node2D, at: Vector2) -> float:
 		if half == 0.0:
 			break
 	return px * Level3D.PX if px > CORPSE_DROP_MIN_PX else 0.0
+
+var _front_lane: Array[Vector3] = []       ## wilki na pasie bliżej kamery niż ENEMY_Z: [px x, px y stóp, m przed ENEMY_Z] (krew z trafień, `_lane_lift`)
+
+## Grunt pod wilkiem biegnącym w stronę `run` (enemy3d.gd `Ground`): lita bryła na całą głębokość, wąsko (pomost, skrzynia, krawędź) albo peron
+## przy torowisku, którego przednia część jest obniżona.
+func _lane_ground(feet: Vector2, run: float) -> int:
+	if _level == null or not _level.has_method("cell_shape"):
+		return Enemy3D.Ground.SOLID
+	var r := int(floorf((feet.y + 3.0) / 16.0))
+	var out: int = Enemy3D.Ground.SOLID
+	for at in LANE_PROBE:
+		var c := int(floorf((feet.x + float(at) * run) / 16.0))
+		if Level3D.in_trench(c, r):
+			return Enemy3D.Ground.TRENCH
+		if float(_level.call("cell_shape", c, r)) < 1.0:
+			out = Enemy3D.Ground.NARROW
+	return out
+
+func _post_near(feet: Vector2) -> bool:
+	for n in get_tree().get_nodes_in_group("supports"):
+		var at: Vector2 = (n as Node2D).global_position
+		if absf(at.x - feet.x) < LANE_POST_PX and absf(at.y - feet.y) < 24.0:
+			return true
+	return false
+
+## m, o które wybuch cząsteczek w `pos` (px) wychodzi ku kamerze: krew z wilka na przednim pasie nie może zostać w jego ciele.
+func _lane_lift(pos: Vector2) -> float:
+	for w in _front_lane:
+		if absf(w.x - pos.x) < 14.0 and pos.y < w.y + 4.0 and pos.y > w.y - 18.0:
+			return w.z
+	return 0.0
 
 static func clash_z(gap: float) -> float:
 	if gap >= CLASH_NEAR_PX:
@@ -1924,7 +2020,10 @@ func _sync_enemies(delta: float) -> void:
 			budget -= 1
 			var e := Enemy3D.new()
 			e.life_seed = hash(String(n.name)) & 0x7fffffff          # oddech i tiki w spoczynku (IDLE_PLAN.md A1): ziarno z nazwy wroga, nie wspólna faza
-			var outfit := String((n.call("view_info") as Dictionary).get("outfit_model", "")) if n.has_method("view_info") else ""
+			e.pack_no = Enemy3D.pack_number(String(n.name))              # wataha: pas w głębi i układ blizn (enemy3d.gd `lane_step`)
+			var about: Dictionary = n.call("view_info") if n.has_method("view_info") else {}
+			e.leader = bool(about.get("leader", false))
+			var outfit := String(about.get("outfit_model", ""))
 			if Corpse3D.OUTFITS.has(outfit):
 				e.model_path = String(Corpse3D.OUTFITS[outfit])     # Mimik-zwłoki wstaje w stroju ciała, które udawał (MIMIC_PLAN.md M7)
 			elif outfit.begins_with("res://") and ResourceLoader.exists(outfit):
@@ -1953,6 +2052,7 @@ func _sync_enemies(delta: float) -> void:
 	var planes := _cam_a.get_frustum()
 	var frame_no := Engine.get_process_frames()
 	var enemy_i := 0
+	_front_lane.clear()
 	for id in _enemies.keys():
 		enemy_i += 1
 		var pair: Array = _enemies[id]
@@ -2072,7 +2172,13 @@ func _sync_enemies(delta: float) -> void:
 			e.set("climb_sink", float(st["wade"]))
 		# kontakt z graczem (`clash_gap`, enemy_mole.gd): modele wrogów stoją 0,3 m przed płaszczyzną gry i z bliska łapa mijała nogę gracza.
 		# Twardy wróg wchodzi w jego płaszczyznę, a gdy gracz przeciska się obok — ustępuje w głąb (gracz rysuje się zawsze przed wrogami)
-		st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
+		if (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("lanes"):
+			var run := signf(pos.x - e.position.x)
+			st["cz"] = e.call("lane_step", info, pos.x, _lane_ground(src.global_position, run), bool(info.get("arcing", false)) and _post_near(src.global_position))
+			if alive and on_screen and float(st["cz"]) > ENEMY_Z:
+				_front_lane.append(Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z))
+		else:
+			st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
 		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
 		# Serwer po trafieniu natychmiast odsuwa Stalkera. Model najpierw pokazuje kontakt,
 		# potem płynnie odtwarza cofnięcie; klienci już interpolują pozycję symulacji.
@@ -2128,6 +2234,8 @@ func _sync_enemies(delta: float) -> void:
 			_enemy_fx(e, src, body.flip_h, on_screen)
 		if alive and on_screen and not Settings.reduce_fx and String(info["kind"]) == "stalker":
 			_damp_node().follow(e, _damp_cfg(), enemy_dt, winding)
+		elif alive and on_screen and not Settings.reduce_fx and (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("spit_fx"):
+			_damp_node().spit(e, (Enemy3D.SPEC[String(info["kind"])] as Dictionary)["spit_fx"], enemy_dt, bool(e.call("drools")))      # Trzosek: ślina w postawie bojowej
 		if dying:
 			if e.call("take_death_contact") and on_screen:
 				var feet := body.global_position + Vector2.DOWN * float(e.call("death_drop")) / Level3D.PX
@@ -2189,7 +2297,7 @@ func _wood_at(feet: Vector2) -> bool:
 	return _level != null and _level.has_method("surface_at") and String(_level.call("surface_at", feet)) == "wood"
 
 ## Zdarzenia efektów modelu wroga po `pose` (enemy3d.gd `take_fx`, SPEC `steps` / `breath_fx`): krok — dźwięk zawsze (słychać go też zza kadru),
-## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread`, `drag`, `climb`, `sniff` i `squeeze`); para z nozdrzy tylko w kadrze.
+## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread`, `drag`, `climb`, `sniff` i `squeeze`; Skoczek: `claws`, `claws_land`); para z nozdrzy tylko w kadrze.
 const SNIFF_AT := Vector2(12.0, -38.0)       ## px od stóp Stalkera: pysk w pozie węszenia
 func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 	var evs: Array = e.call("take_fx")
@@ -2207,7 +2315,12 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 					EnemyFx.tread(parent, at, feet_surface(at), cfg, bool(ev["light"]), float(ev["tread"]), dir, on_screen and float(ev["seen"]) > 0.1)
 					_damp_step(e, feet, dir, bool(ev["light"]), on_screen)
 					continue
+				if cfg.has("claws"):                                           # Skoczek (S3): suchy stukot pazurów
+					EnemyFx.claws(parent, at, feet_surface(at), cfg, bool(ev["light"]), bool(ev.get("charge", false)), dir, on_screen)
+					continue
 				EnemyFx.step(parent, at, feet_surface(at), cfg, bool(ev.get("charge", false)), dir, on_screen, bool(ev.get("hand", false)))
+			"claws_land":                                                     # Skoczek (S1): chrzęst pazurów przy lądowaniu
+				EnemyFx.claws_land(parent, feet, feet_surface(feet), cfg, float(ev["k"]), on_screen)
 			"drag":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.drag(at, feet_surface(at), cfg, float(ev["tread"]))
@@ -2230,10 +2343,41 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 			"paw":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.paw(parent if on_screen else null, at, dir, feet_surface(at))
+			"rake":                                                            # Trzosek przy deskach (wolf_motion.gd)
+				EnemyFx.rake(parent, feet + (ev["at"] as Vector2), bool(ev["big"]), bool(ev["low"]), dir, on_screen)
+			"paws", "scrape", "thud", "land":                                  # Trzosek (wolf_motion.gd): łapy w biegu, poślizg, upadek, lądowanie
+				var paws: Dictionary = (Enemy3D.SPEC[String(e.get("kind"))] as Dictionary)["paws"]
+				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
+				var surf := feet_surface(at)
+				match String(ev["ev"]):
+					"paws":
+						EnemyFx.paws(parent, at, surf, paws, bool(ev["run"]), bool(ev["hind"]), int(ev["n"]), dir, on_screen)
+					"scrape":
+						EnemyFx.scrape(parent, at, surf, float(ev["way"]), on_screen)
+					_:
+						EnemyFx.thump(parent, at, surf, paws, float(ev.get("k", 1.0)), String(ev["ev"]) == "thud", on_screen)
 			"breath":
 				if on_screen:
 					var m: Vector3 = e.call("mouth_world")
 					EnemyFx.breath(parent, Vector2(m.x / PX, -m.y / PX), dir, float(ev.get("k", 1.0)))
+			"grip", "drip":                                                    # Skoczek pod stropem (raport Skoczek-AAA L1, S2, V3)
+				var at: Vector2 = ev["at"]
+				var fall := _fall_h(at)
+				if String(ev["ev"]) == "grip":
+					EnemyFx.grip(parent if on_screen else null, at, float(ev.get("k", 1.0)), fall)
+				else:
+					EnemyFx.drip(parent if on_screen else null, at, fall)
+
+## Wysokość spadku (px) z punktu `at` do pierwszej bryły albo pomostu pod nim, z mapy (najwyżej 16 kafli): okruchy i krople spod stropu lecą do podłogi.
+func _fall_h(at: Vector2) -> float:
+	if _rows.is_empty():
+		return 64.0
+	var c := int(floor(at.x / TILE_PX))
+	var r := int(floor(at.y / TILE_PX)) + 1
+	var r0 := r
+	while r < _rows.size() and r < r0 + 16 and not Level3D.is_solid_ch(Level3D._ch(_rows, c, r)) and not Level3D.is_platform_ch(Level3D._ch(_rows, c, r)):
+		r += 1
+	return maxf(float(r * TILE_PX) - at.y, 4.0)
 
 ## Mokre detale Stalkera (STALKER_PLAN.md ST5.3, stalker_wet.gd): krople i ślina z pozy modelu, odciski stóp jako dekale jak ślady po kulach. Poza
 ## kadrem szkielet stoi, więc ślad kładzie się w miejscu zmierzonym z klipu kroku: DAMP_AHEAD m przed osią ciała, DAMP_SIDE m w bok, smuga prawej
@@ -2856,7 +3000,7 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 		p.mesh = q
 	else:
 		p.mesh = _burst_mesh(kind if solid else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
-	p.position = Level3D.px_to_m(pos) + Vector3(0.0, 0.0, 0.2)
+	p.position = Level3D.px_to_m(pos) + Vector3(0.0, 0.0, 0.2 + _lane_lift(pos))
 	p.visible = true
 	stat_burst_seq += 1
 	p.set_meta("seq", stat_burst_seq)
@@ -3197,6 +3341,25 @@ func _sync_launch_doors() -> void:
 		count.text = "%d / %d" % [ready_n, maxi(1, int(n.get("total")))]
 		count.modulate = Color(col.r, col.g, col.b, 0.85)
 
+## Szerokość napisu `lbl` w metrach (czcionka `font` albo domyślna).
+func _label_w(lbl: Label3D, font: Font) -> float:
+	var f := font if font != null else ThemeDB.fallback_font
+	return f.get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.font_size).x * lbl.pixel_size
+
+## Ciemna płyta z obrzeżem za napisem, jak tabliczki stanowisk: jasny napis na jasnym tynku (`plaster3d.gd`) tracił ok. 40% kontrastu.
+func _sign_plate(root: Node3D, lbl: Label3D, font: Font, at: Vector3) -> void:
+	var w := _label_w(lbl, font) + HubSigns.PAD_M * 2.0
+	var h := float(lbl.font_size) * lbl.pixel_size * 0.85
+	_ld_box(root, Vector3(w + 0.06, h + 0.06, 0.03), at + Vector3(0.0, 0.0, -0.02), _hp_mat(Color(0.2, 0.19, 0.17), 0.7, 0.5))
+	_ld_box(root, Vector3(w, h, 0.03), at, _hp_mat(Color(0.07, 0.075, 0.07), 0.3, 0.75))
+
+## Ciemny pas farby na ścianie pod napisem malowanym szablonem (z tego samego powodu co `_sign_plate`).
+func _paint_band(root: Node3D, lbl: Label3D, font: Font, at: Vector3) -> void:
+	var w := _label_w(lbl, font) + 0.5
+	var h := float(lbl.font_size) * lbl.pixel_size * 0.95
+	var mi := _ld_box(root, Vector3(w, h, 0.004), at, _hp_mat(Color(0.035, 0.04, 0.034), 0.0, 0.7))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 func _ld_box(root: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var bm := BoxMesh.new()
 	bm.size = size
@@ -3215,26 +3378,7 @@ func _build_launch_door(n: Node2D) -> Dictionary:
 	_geo.add_child(root)
 	var foot := Level3D.px_to_m(n.global_position)
 	root.position = Vector3(foot.x, foot.y, 0.0)
-	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color(0.17, 0.16, 0.15)
-	steel.metallic = 0.6
-	steel.roughness = 0.55
-	var leaf := StandardMaterial3D.new()
-	leaf.albedo_color = Color(0.21, 0.22, 0.18)
-	leaf.metallic = 0.4
-	leaf.roughness = 0.7
-	_ld_box(root, Vector3(2.1, 2.95, 0.25), Vector3(0.0, 1.475, -1.9), steel)           # rama w tylnej ścianie
-	_ld_box(root, Vector3(1.7, 2.65, 0.18), Vector3(0.0, 1.325, -1.76), leaf)           # skrzydło drzwi
-	var wheel := TorusMesh.new()
-	wheel.inner_radius = 0.17
-	wheel.outer_radius = 0.22
-	var wmi := MeshInstance3D.new()
-	wmi.mesh = wheel
-	wmi.material_override = steel
-	wmi.layers = LAYER_WORLD
-	wmi.position = Vector3(0.0, 1.35, -1.64)
-	wmi.rotation = Vector3(deg_to_rad(90.0), 0.0, 0.0)
-	root.add_child(wmi)
+	HubDoor3D.build(root, "launch", LAYER_WORLD)                                        # ościeżnica w murze, skrzydło z kołem zamka
 	var lamp_mat := StandardMaterial3D.new()
 	lamp_mat.emission_enabled = true
 	lamp_mat.albedo_color = LD_STATE_COLORS[0]
@@ -3323,6 +3467,7 @@ func _build_launch_door(n: Node2D) -> Dictionary:
 	sign_l.outline_modulate = Color(0.0, 0.0, 0.0, 0.8)
 	sign_l.layers = LAYER_WORLD
 	sign_l.position = Vector3(cxm - wm * 0.5 + 3.2, 4.3, -1.88)
+	_paint_band(root, sign_l, font, Vector3(sign_l.position.x, sign_l.position.y, -2.095))
 	if font != null:
 		sign_l.font = font
 	root.add_child(sign_l)
@@ -3376,19 +3521,7 @@ func _build_range_door(n: Node2D) -> Dictionary:
 	var foot := Level3D.px_to_m(n.global_position)
 	root.position = Vector3(foot.x, foot.y, 0.0)
 	var steel := _hp_mat(Color(0.17, 0.16, 0.15), 0.6, 0.55)
-	var leaf := _hp_mat(Color(0.24, 0.22, 0.17), 0.45, 0.65)
-	_ld_box(root, Vector3(1.6, 2.6, 0.25), Vector3(0.0, 1.3, -1.9), steel)                      # rama w tylnej ścianie
-	_ld_box(root, Vector3(1.25, 2.35, 0.14), Vector3(0.0, 1.175, -1.78), leaf)                 # skrzydło
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.02, 0.025, 0.03)
-	glass.metallic = 0.2
-	glass.roughness = 0.15
-	_ld_box(root, Vector3(0.16, 0.5, 0.02), Vector3(0.0, 1.75, -1.705), glass)                # wizjer
-	_ld_box(root, Vector3(0.9, 0.06, 0.08), Vector3(0.0, 1.05, -1.66), steel)                 # pochwyt
-	for sx in [-0.4, 0.4]:
-		_ld_box(root, Vector3(0.06, 0.06, 0.1), Vector3(sx, 1.05, -1.69), steel)
-	for yy in [0.35, 2.0]:
-		_ld_box(root, Vector3(0.08, 0.22, 0.05), Vector3(-0.6, yy, -1.69), steel)             # zawiasy
+	HubDoor3D.build(root, "range", LAYER_WORLD)                                         # ościeżnica, skrzydło z wizjerem i pochwytem
 	var font := UiTheme.heading_font()
 	var sign_l := Label3D.new()
 	sign_l.text = tr("RANGE")
@@ -3398,6 +3531,7 @@ func _build_range_door(n: Node2D) -> Dictionary:
 	sign_l.modulate = Color(0.86, 0.8, 0.66)
 	sign_l.layers = LAYER_WORLD
 	sign_l.position = Vector3(0.0, 2.95, -1.76)
+	_sign_plate(root, sign_l, font, Vector3(0.0, 2.95, -1.79))
 	if font != null:
 		sign_l.font = font
 	root.add_child(sign_l)
@@ -3440,7 +3574,7 @@ func _build_range_door(n: Node2D) -> Dictionary:
 	root.add_child(title)
 	var rows := Label3D.new()
 	rows.font_size = 26
-	rows.line_spacing = -4.0
+	rows.line_spacing = -7.0                                      # osiem wierszy mieści się na płycie (przy −4 ostatni leżał na ramie)
 	rows.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	rows.pixel_size = 0.0045
 	rows.modulate = Color(0.86, 0.87, 0.82)
@@ -3514,7 +3648,7 @@ func _sync_world_notes() -> void:
 			quad.position = base + Vector3(0.0, 1.7, (-1.28 if is_nan(zf) else zf + 0.03))
 			quad.rotation = Vector3(0.0, 0.0, deg_to_rad(-1.6))
 		else:
-			quad.position = base + Vector3(0.0, 2.6, -1.78)
+			quad.position = base + Vector3(-0.4, 2.6, -1.71)      # przed kablami kanału (`_build_cables`) i w lewo od szyldu RADIO
 			quad.rotation = Vector3(0.0, 0.0, deg_to_rad(1.2))
 
 # ---------------------------------------------------------------- rekwizyty kryjówki (hub_prop.gd)
@@ -3657,16 +3791,11 @@ func _build_hub_prop(n: Node2D) -> Dictionary:
 			for k in range(1, int(span / 3.2)):
 				_ld_box(root, Vector3(0.1, 0.36, 0.36), Vector3(float(k) * 3.2, yy, -2.0), _hp_mat(Color(0.14, 0.12, 0.10), 0.6, 0.6))
 	elif kind == "d7":
-		var plate := _hp_mat(Color(0.18, 0.17, 0.16), 0.6, 0.6)
-		_ld_box(root, Vector3(2.1, 2.95, 0.25), Vector3(0.0, 1.475, -1.9), plate)
-		_ld_box(root, Vector3(1.7, 2.65, 0.18), Vector3(0.0, 1.325, -1.76), _hp_mat(Color(0.13, 0.13, 0.12), 0.7, 0.5))
-		for sgn in [1.0, -1.0]:
-			var brace := _ld_box(root, Vector3(2.0, 0.12, 0.08), Vector3(0.0, 1.325, -1.64), plate)     # zakrzyżowane belki
-			brace.rotation = Vector3(0.0, 0.0, deg_to_rad(38.0) * sgn)
+		HubDoor3D.build(root, "d7", LAYER_WORLD)                                        # malowana blacha bez rdzy (minia = „wyważ”) zabita krzyżem z desek
 		var pad := _item_model("padlock")
 		if pad != null:
 			pad.scale = Vector3(PX, PX, PX) * float(ITEM_SCALE.get("padlock", 0.4)) * 1.8
-			pad.position = Vector3(0.0, 1.2, -1.6)
+			pad.position = HubDoor3D.PADLOCK_AT                                             # na skobli przy zamku
 			root.add_child(pad)
 		var lab := Label3D.new()
 		lab.text = "D-7"
@@ -4108,29 +4237,20 @@ func _sign_station(col: int, fr: int) -> Node2D:
 				return n
 	return null
 
-const TARP_H := 1.08                        ## m — wierzch plandeki nad niskimi meblami (stół, ława)
-const TARP_CLEAR := 0.09                    ## m brezentu nad najwyższym punktem mebla (więcej niż zagięcia TARP_WRINKLE)
-const TARP_WRINKLE := 0.06                  ## m — zagięcia brezentu na wierzchu (szum w górę i w dół)
-const TARP_SAG := 1.2                       ## spadek brezentu od wyższego mebla (m w pionie na m w poziomie)
-const TARP_ROUND := 0.2                     ## m — zaokrąglenie brezentu na krawędzi mebla (spadek rośnie od zera)
-const TARP_EDGE := 0.08                     ## m zapasu brezentu za skrajnym meblem
+const TARP_H := Tarp3D.H                    ## m — wierzch plandeki nad niskimi meblami (stałe plandek w `tarp3d.gd`)
+const TARP_WRINKLE := Tarp3D.WRINKLE        ## m — zagięcia brezentu na wierzchu (`test_proportions.gd`)
 
-## Wierzch plandeki w punkcie x (m względem węzła stanowiska): co najmniej TARP_H, nad wyższym meblem jego wierzch z zapasem,
-## obok niego brezent opada (TARP_SAG, zaokrąglony na krawędzi). `spans` — [x0, x1, wysokość] mebli w m (`_tarp_spans`).
+## Wierzch plandeki w punkcie x (m względem węzła stanowiska), `Tarp3D.top`.
 static func tarp_top(spans: Array, x: float) -> float:
-	var h := TARP_H
-	for s in spans:
-		var d := maxf(maxf(float(s[0]) - x, x - float(s[1])), 0.0)
-		h = maxf(h, float(s[2]) + TARP_CLEAR - TARP_SAG * d * d / (d + TARP_ROUND))
-	return h
+	return Tarp3D.top(spans, x)
 
-## Obrys mebli stanowiska pod plandeką: [x0, x1, wysokość] w m względem węzła, z brył modeli `station_props` (model bez pliku — 22 px
-## szerokości i wysokość TARP_H).
+## Obrys mebli stanowiska pod plandeką: [x0, x1, wysokość, z tyłu, z przodu] w m względem węzła, z brył modeli `station_props` (model bez
+## pliku — 22 px szerokości, wysokość TARP_H − CLEAR i ±0,3 m w głąb).
 func _tarp_spans(props: Array) -> Array:
 	var out := []
 	for pr in props:
 		var cx := float(pr[1]) * PX
-		var span := [cx - 11.0 * PX, cx + 11.0 * PX, TARP_H - TARP_CLEAR]
+		var span := [cx - 11.0 * PX, cx + 11.0 * PX, TARP_H - Tarp3D.CLEAR, float(pr[2]) - 0.3, float(pr[2]) + 0.3]
 		var ps := _item_scene(String(pr[0]))
 		if ps != null:
 			var m := ps.instantiate() as Node3D
@@ -4145,71 +4265,19 @@ func _tarp_spans(props: Array) -> Array:
 				first = false
 			m.free()
 			if not first:
-				span = [cx + box.position.x * PX, cx + box.end.x * PX, box.end.y * PX]
+				span = [cx + box.position.x * PX, cx + box.end.x * PX, box.end.y * PX, float(pr[2]) + box.position.z * PX, float(pr[2]) + box.end.z * PX]
 		out.append(span)
 	return out
 
-## Plandeka na meblach uśpionego stanowiska: zszarzały brezent narzucony na zakres `station_props` (od skrajnego modelu do skrajnego,
-## z zapasem), z rozchodzącymi się bokami i zagięciami — podzielony prostopadłościan przesunięty szumem. Wierzch idzie za obrysem
-## mebli (`tarp_top`): nad niskimi TARP_H, wyższe (tokarka, wiertarka na skrzyni) okrywa, brezent opada między nimi.
+## Plandeka na meblach uśpionego stanowiska (`tarp3d.gd`): brezent narzucony na zakres `station_props` z zapasem, wierzch za obrysem mebli,
+## fałdy, poszarpany dół i wiązania; bez cienia brezentu (rzuca go bryła pod nim). Wzór z miejsca stanowiska, siatki z pamięci.
 func _build_tarp(n: Node2D) -> Node3D:
 	var props: Array = n.get("station_props") if n.get("station_props") != null else []
-	var x0 := -14.0 * PX
-	var x1 := 14.0 * PX
-	var z0 := -1.5
-	var z1 := -0.6
 	var spans := _tarp_spans(props)
-	if not props.is_empty():
-		x0 = INF
-		x1 = -INF
-		for i in props.size():
-			x0 = minf(x0, float(spans[i][0]) - TARP_EDGE)
-			x1 = maxf(x1, float(spans[i][1]) + TARP_EDGE)
-			z0 = minf(z0, float(props[i][2]) - 0.5)
-			z1 = maxf(z1, float(props[i][2]) + 0.35)
-	var wx := x1 - x0
-	var cx := (x0 + x1) * 0.5
-	var hy := TARP_H
-	for i in 65:
-		hy = maxf(hy, tarp_top(spans, lerpf(x0, x1, float(i) / 64.0)))
-	var dz := z1 - z0
-	var bm := BoxMesh.new()
-	bm.size = Vector3(wx, hy, dz)
-	bm.subdivide_width = maxi(18, int(wx / 0.1))
-	bm.subdivide_height = 6
-	bm.subdivide_depth = 6
-	var arr := bm.get_mesh_arrays()
-	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var noise := FastNoiseLite.new()
-	noise.seed = int(n.get_instance_id() % 997)
-	noise.frequency = 1.6
-	for i in verts.size():
-		var v := verts[i]
-		var up := (v.y + hy * 0.5) / hy                              # 0 u dołu, 1 na wierzchu
-		v.y = -hy * 0.5 + up * tarp_top(spans, cx + v.x)             # wierzch za obrysem mebli
-		var k := noise.get_noise_3d(v.x, v.y, v.z)
-		v.y += k * TARP_WRINKLE * up
-		var flare := 1.0 + 0.06 * (1.0 - up)                       # brezent rozchodzi się u dołu
-		v.x = v.x * flare + k * 0.03
-		v.z *= flare
-		verts[i] = v
-	arr[Mesh.ARRAY_VERTEX] = verts
-	arr[Mesh.ARRAY_NORMAL] = null
-	arr[Mesh.ARRAY_TANGENT] = null
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var st := SurfaceTool.new()
-	st.create_from(am, 0)
-	st.generate_normals()
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = _hp_mat(Color(0.2, 0.21, 0.16), 0.0, 0.95)
-	mi.layers = LAYER_WORLD
-	var root := Node3D.new()
-	root.name = "Tarp"
+	var bx := Tarp3D.box(spans, props)
+	var root := Tarp3D.node(spans, bx, Tarp3D.seed_of(n.global_position), LAYER_WORLD)
 	_geo.add_child(root)
-	root.position = Level3D.px_to_m(n.global_position) + Vector3(cx, hy * 0.5 - 0.02, (z0 + z1) * 0.5)
-	root.add_child(mi)
+	root.position = Level3D.px_to_m(n.global_position)
 	return root
 
 # ---------------------------------------------------------------- radiostacja i zamurowane przejścia
@@ -4407,6 +4475,23 @@ func _sync_doors() -> void:
 			(h as Node).call("dissolve")
 			e["hint"] = null
 
+## Środek napisu na tylnej ścianie (x) obok słupów budynku (`Level3D.bld_col_spans`): słup na środku bunkra łączności 1.2 zasłaniał litery
+## „SIGNALS”. Napis, którego żaden słup nie dotyka, zostaje na miejscu.
+func _sign_clear(cx: float, y: float, lbl: Label3D) -> float:
+	var font := lbl.font if lbl.font != null else ThemeDB.fallback_font
+	var hw := font.get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.font_size).x * lbl.pixel_size * 0.5 + 0.12
+	var row := int(floor(-y / Level3D.T))
+	var best := cx
+	var cost := 0.0
+	for s: Vector4 in Level3D.bld_col_spans:
+		if row < int(s.z) or row >= int(s.w) or s.y <= cx - hw or s.x >= cx + hw:
+			continue
+		var left := s.x - hw
+		var right := s.y + hw
+		best = left if absf(left - cx) <= absf(right - cx) else right
+		cost = maxf(cost, absf(best - cx))
+	return best
+
 const VAULT_LAMP := Color(1.0, 0.16, 0.08)    ## czerwona lampa nad drzwiami zbrojonymi z łupem (W2b)
 
 ## Pomieszczenie z łupem za drzwiami zbrojonymi (DESTRUCTION_CONTENT_PLAN.md W2b): czerwona lampa w koszu nad ościeżnicą od strony kamery
@@ -4451,10 +4536,10 @@ func _vault_marks(root: Node3D, at: Dictionary, sign_key: String, col: int) -> v
 	for b: Dictionary in Level3D.buildings:                    # środek wnętrza pomieszczenia (między ścianami szczytowymi)
 		if int(b["c0"]) == col or int(b["c1"]) == col:
 			cx = (float(int(b["c0"])) + float(int(b["c1"])) + 1.0) * 0.5 * Level3D.T
-	lbl.position = Vector3(cx, y0 + 1.9, -2.08)
 	var font := UiTheme.heading_font()
 	if font != null:
 		lbl.font = font
+	lbl.position = Vector3(_sign_clear(cx, y0 + 1.9, lbl), y0 + 1.9, -2.08)
 	root.add_child(lbl)
 
 ## Barykada w wyważonych drzwiach (W4): deski (`Building3D.door_boards`) stoją pasami jak pasy przegrody `planks` w otworze; bez barykady
@@ -5862,11 +5947,11 @@ func _nail_mat() -> StandardMaterial3D:
 		_nail_m.roughness = 0.55
 	return _nail_m
 
-## Deska wzdłuż korytarza (oś z): BoxMesh długością w x, obrócony o 90° wokół y — słoje idą wzdłuż deski, lico deski patrzy w ±x.
+## Deska wzdłuż korytarza (oś z): siatka długością w x, obrócona o 90° wokół y — słoje idą wzdłuż deski, lico deski patrzy w ±x.
+## Każda deska z innego kawałka tekstury (`Level3D.timber_piece`); do 1.7.930 były to klepki podłogi `plank` na pudle.
 func _bar_board(parent: Node3D, nm: String, len: float, bh: float, at: Vector3, tilt: float, mat: Material) -> MeshInstance3D:
-	var b := BoxMesh.new()
-	b.size = Vector3(len, bh, BAR_BOARD_T)
-	var bi := _prop_part(parent, b, at, mat)
+	var bi := _prop_part(parent, Level3D.timber_piece(Vector3(len, bh, BAR_BOARD_T), (String(parent.name) + nm).hash()), at, mat)
+	bi.set_meta("len", len)
 	bi.name = nm
 	bi.basis = Basis(Vector3.RIGHT, tilt) * Basis(Vector3.UP, PI * 0.5)
 	bi.set_meta("rest", bi.transform)
@@ -5901,10 +5986,9 @@ func _barricade(mi: MeshInstance3D, h: float, n: Node2D) -> void:
 	var zf := _bar_half()
 	var zb := -zf
 	var post_z := [zf - 0.09, zb + (zf - zb) * BAR_POST_MID, zb + 0.08]
-	var post_m := _prop_mat("post", 1.4, Color(0.55, 0.46, 0.36))
+	var post_m := Level3D.timber_material(Color(0.55, 0.46, 0.36), "")
 	for i in post_z.size():
-		var pm := BoxMesh.new()
-		pm.size = Vector3(BAR_POST, h, BAR_POST)
+		var pm := Level3D.timber_piece(Vector3(BAR_POST, h, BAR_POST), hash([String(n.name), i]))
 		_prop_part(mi, pm, Vector3(0.0, 0.0, float(post_z[i])), post_m).name = "Stud%d" % i
 	var x := side * (BAR_POST * 0.5 + BAR_BOARD_T * 0.5)
 	var y := -h * 0.5 + rng.randf_range(0.03, 0.08)
@@ -5913,7 +5997,7 @@ func _barricade(mi: MeshInstance3D, h: float, n: Node2D) -> void:
 		var bh := minf(rng.randf_range(0.17, 0.26), h * 0.5 - y)
 		var len := zf * 2.0 - rng.randf_range(0.0, 0.18)
 		var bi := _bar_board(mi, "Board%d" % k, len, bh, Vector3(x, y + bh * 0.5, rng.randf_range(-0.06, 0.06)), rng.randf_range(-0.03, 0.03),
-			_prop_mat("plank", 0.9, Color(0.62, 0.52, 0.4).lerp(Color(0.85, 0.72, 0.55), rng.randf())))
+			_timber_mat(Color(0.62, 0.52, 0.4).lerp(Color(0.85, 0.72, 0.55), rng.randf())))
 		bi.set_meta("dmg_part", true)
 		_bar_nails(bi, bh, post_z, side, rng)
 		y += bh + rng.randf_range(0.025, 0.07)
@@ -5924,7 +6008,7 @@ func _barricade(mi: MeshInstance3D, h: float, n: Node2D) -> void:
 			var z1 := float(post_z[b + 1])
 			var dy := h - 0.3
 			var br := _bar_board(mi, "Brace%d" % b, sqrt((z1 - z0) * (z1 - z0) + dy * dy), 0.15,
-				Vector3(side * (BAR_POST * 0.5 + BAR_BOARD_T + 0.02), 0.0, (z0 + z1) * 0.5), 0.0, _prop_mat("plank", 0.9, Color(0.5, 0.42, 0.32)))
+				Vector3(side * (BAR_POST * 0.5 + BAR_BOARD_T + 0.02), 0.0, (z0 + z1) * 0.5), 0.0, _timber_mat(Color(0.5, 0.42, 0.32)))
 			br.basis = Basis(Vector3.RIGHT, atan2(dy, z0 - z1)) * Basis(Vector3.UP, PI * 0.5)
 			br.set_meta("rest", br.transform)
 	mi.set_meta("post_z", post_z)
@@ -5937,7 +6021,7 @@ func _tear_board(bi: MeshInstance3D, h: float, front_z: float) -> bool:
 	if hs % 5 >= 3:
 		return false
 	var rest: Transform3D = bi.get_meta("rest")
-	var len := (bi.mesh as BoxMesh).size.x
+	var len := float(bi.get_meta("len"))
 	var p := Vector3(rest.origin.x, rest.origin.y, front_z)
 	var a := minf(1.3, asin(clampf((p.y + h * 0.5 - 0.05) / maxf(len - 0.1, 0.1), 0.0, 1.0)))
 	var r := Basis(Vector3.RIGHT, -a) * Basis(Vector3.FORWARD, float(hs % 7 - 3) * 0.02)
@@ -6419,10 +6503,11 @@ func _warm_destruction(mat_id: String) -> void:
 		hm.shader = Building3D.DoorHint3D.shader()
 		hm.set_shader_parameter("fade", 0.01)
 		var mats := Building3D.door_mats()
+		var wood := mat_id == "door_wood"                          # deski skrzydła mają inną siatkę (kolor wierzchołków), więc i potok
 		for k: int in 2:
 			var bx := MeshInstance3D.new()
-			bx.mesh = BoxMesh.new()
-			bx.material_override = hm if k == 0 else mats[String(Building3D.DOOR_KEY.get(mat_id.trim_prefix("door_"), "dmetal")) + "_burnt"]
+			bx.mesh = Level3D.timber_box(Vector3.ONE) if wood and k == 1 else BoxMesh.new()
+			bx.material_override = hm if k == 0 else mats["dleaf_burnt" if wood else String(Building3D.DOOR_KEY.get(mat_id.trim_prefix("door_"), "dmetal")) + "_burnt"]
 			bx.transform = Transform3D(tiny, Vector3(0.02 * float(k + 1), 0.01, 0.0))
 			bx.layers = LAYER_WORLD
 			bx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -6482,6 +6567,26 @@ static func _soft() -> Texture2D:
 		_soft_tex.width = 64
 		_soft_tex.height = 64
 	return _soft_tex
+
+static var _halo_tex: GradientTexture2D
+
+## Poświata żarówki lampy: gaśnie z trzecią potęgą odległości. Plamka `_soft` ma przy brzegu jeszcze ponad połowę jasności i wyraźny kant,
+## więc na ścianie za lampą rysowała się jako krążek.
+static func _halo() -> Texture2D:
+	if _halo_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		for k in range(1, 12):
+			g.add_point(float(k) / 12.0, Color(1, 1, 1, pow(1.0 - float(k) / 12.0, 3.0)))
+		_halo_tex = GradientTexture2D.new()
+		_halo_tex.gradient = g
+		_halo_tex.fill = GradientTexture2D.FILL_RADIAL
+		_halo_tex.fill_from = Vector2(0.5, 0.5)
+		_halo_tex.fill_to = Vector2(0.5, 0.0)
+		_halo_tex.width = 128
+		_halo_tex.height = 128
+	return _halo_tex
 
 func _fire_mat() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -8793,6 +8898,7 @@ func _sync_lamps() -> void:
 			continue
 		var g := _glow_quad(Color(1.0, 0.8, 0.5, 0.0))
 		g.name = "LampGlow"
+		(g.material_override as StandardMaterial3D).albedo_texture = _halo()
 		g.layers = LAYER_WORLD
 		_world.add_child(g)
 		_lampfx[n.get_instance_id()] = [n, g]
@@ -8812,8 +8918,8 @@ func _sync_lamps() -> void:
 		var f := 0.8 + 0.2 * sin(tt * 9.0) * sin(tt * 3.7)
 		g.visible = (src as Node2D).is_visible_in_tree() and src.get("lit") != false        # stłuczona lampa misji: bez poświaty
 		g.position = Level3D.px_to_m((src as Node2D).global_position + Vector2(0.0, 11.0)) + Vector3(0.0, 0.0, z + 0.12)
-		g.scale = Vector3.ONE * (0.75 + 0.1 * f)
-		(g.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.82, 0.55, 0.55 * f)
+		g.scale = Vector3.ONE * (0.87 + 0.1 * f)
+		(g.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.82, 0.55, 0.34 * f)
 
 # ---------------------------------------------------------------- lampki, diody, oczy w mroku, tablica wyników
 
@@ -9830,8 +9936,10 @@ func _sync_moon_depth() -> void:
 		moon.set_meta("base_e", moon.light_energy)
 	moon.light_energy = float(moon.get_meta("wx_e", moon.get_meta("base_e"))) * moon_depth_k()
 
-## Mnożnik księżyca od głębi: 1 na powierzchni, 0 w podziemiach (`depth_mult` od 1 do Dread.DEEP_DARK).
+## Mnożnik księżyca od głębi: 1 na powierzchni, 0 w podziemiach (`depth_mult` od 1 do Dread.DEEP_DARK) i na mapie bez księżyca (`MOONLIGHT`).
 func moon_depth_k() -> float:
+	if _level != null and _level.get("moonlight") == false:
+		return 0.0
 	var deep = _level.get("depth_mult") if _level != null else null
 	if deep == null:
 		return 1.0
@@ -9887,6 +9995,7 @@ func _sync_weather(delta: float) -> void:
 	_wind_push = Vector3(-wdir * 0.32 * maxf(wind - 0.25, 0.0) * k, 0.0, 0.0)
 	# mgła i księżyc
 	var fogk := k * (0.55 + 0.45 * wi) * (0.45 + 0.55 * sky) if id == "fog" else (k * 0.25 * sky * wi if raining else 0.0)      # mgła falami siły frontu
+	_fog_wx = k if id == "fog" else 0.0
 	var lowq := Settings.quality_idx == 0
 	var fv := _world_node("FogVolume") as FogVolume
 	if fv != null and fv.material is ShaderMaterial:
@@ -10591,43 +10700,16 @@ func _rail_span() -> Array:
 	_span_map = mid
 	return _span
 
-## Tor pod drezyną: dwie szyny i podkłady od stacji startowej do końca trasy (wyjście poziomu). Budowany raz na geometrię mapy.
+## Tor pod drezyną od stacji startowej do końca trasy (wyjście poziomu), w korycie z `_build_steps`. Budowany raz na geometrię mapy.
 func _build_rails() -> void:
-	var span := _rail_span()
-	if span.is_empty() or _geo.has_node("Rails"):
+	if _rail_span().is_empty() or _geo.has_node("Rails"):
 		return
-	var x0: float = span[0]
-	var x1: float = span[1]
 	var root := Node3D.new()
 	root.name = "Rails"
 	_geo.add_child(root)
-	var base := Level3D.px_to_m(Vector2(x0, float(span[2]))) - Vector3(0.0, Level3D.TRENCH_D, 0.0)      # dno koryta
-	var len_m := (x1 - x0) * PX
-	var steel := Level3D.make_pbr("metal", 0.6, Color(0.3, 0.3, 0.32), 0.45, 1.0, 1.0)
-	for z in RAIL_Z:
-		for part in [[0.045, RAIL_H * 0.75, RAIL_H * 0.625], [0.085, RAIL_H * 0.25, RAIL_H * 0.125]]:      # główka + stopka
-			var rb := BoxMesh.new()
-			rb.size = Vector3(len_m, float(part[1]), float(part[0]))
-			var ri := MeshInstance3D.new()
-			ri.mesh = rb
-			ri.material_override = steel
-			ri.position = base + Vector3(len_m * 0.5, float(part[2]) if part[0] == 0.045 else float(part[2]), float(z))
-			ri.layers = LAYER_WORLD
-			root.add_child(ri)
-	var tie := BoxMesh.new()
-	tie.size = Vector3(0.2, 0.03, absf(RAIL_Z[0] - RAIL_Z[1]) + 0.22)
-	var n := int(len_m / 0.62)
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = tie
-	mm.instance_count = n
-	for i in n:
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, sin(float(i) * 12.9898) * 0.04), base + Vector3(0.3 + float(i) * 0.62, 0.012, (RAIL_Z[0] + RAIL_Z[1]) * 0.5)))
-	var ti := MultiMeshInstance3D.new()
-	ti.multimesh = mm
-	ti.material_override = Level3D.make_pbr("post", 1.2, Color(0.2, 0.15, 0.1), 1.0, 1.0, 1.0, false, "organic")
-	ti.layers = LAYER_WORLD
-	root.add_child(ti)
+	Track3D.build(root, Level3D.rail_trench)
+	for n in root.get_children():
+		(n as MeshInstance3D).layers = LAYER_WORLD
 
 # ---------------------------------------------------------------- przedmioty HD (meble, skrytki, pickupy, generator, drezyna)
 
@@ -10980,8 +11062,8 @@ func _team_primaries() -> Array:
 	keys.sort()
 	return keys.slice(0, CACHE_PILE_MAX)
 
-## Skrzynia z mapy (pickup „cache”) rysowana jako sterta tego, co daje: skrzynka amunicji na każdą broń główną drużyny (druga na pierwszej,
-## trzecia obok), przed nimi rozsypane naboje tych broni, flara oparta o stos. Jednostka modelu = piksel świata w skali skrzyni z mapy.
+## Skrzynia z mapy (pickup „cache”) rysowana jako sterta tego, co daje: skrzynka amunicji na każdą broń główną drużyny (jedna obok drugiej),
+## przed nimi rozsypane naboje tych broni, flara oparta o stos. Jednostka modelu = piksel świata w skali skrzyni z mapy.
 func _build_cache_pile(root: Node3D, keys: Array, glow: float) -> void:
 	for c in root.get_children():
 		root.remove_child(c)
@@ -10992,7 +11074,8 @@ func _build_cache_pile(root: Node3D, keys: Array, glow: float) -> void:
 	var crates: Array = keys.duplicate() if not keys.is_empty() else [""]
 	var size := Vector3(10.4, 8.6, 9.0)                        # bryła ammo.glb (tools/prep_items3d.py: szerokość 10,4 × wysokość 8,6)
 	var w := size.x * ka
-	var spots := [Vector3(-w * 0.28, 0.0, 0.0), Vector3(w * 0.12, size.y * ka * 0.97, 0.4), Vector3(w * 0.78, 0.0, -1.2)]
+	# wszystkie na ziemi obok siebie: druga stała na uchwycie pierwszej, a nie na wieku, i wisiała w powietrzu
+	var spots := [Vector3(-w * 0.28, 0.0, 0.0), Vector3(w * 0.78, 0.0, -1.2), Vector3(w * 1.80, 0.0, 0.3)]
 	var tilt := [0.06, -0.2, 0.14]
 	var right := -INF
 	for i in crates.size():
@@ -11244,15 +11327,18 @@ func _sync_dig_zones() -> void:
 					sm.vertex_color_use_as_albedo = true
 					_dig_mat = sm
 					_dig_spoil_mat = sm
+			var rc: Rect2 = z.rect_px()
+			var buried := Level3D._roofed(_rows, int(rc.get_center().x / 16.0), int(rc.position.y / 16.0), {})
 			var mis: Array = []
 			for ci in int(z.chunk_count()):
 				var mi := MeshInstance3D.new()
 				mi.name = "DigChunk%d" % ci          # czytelna nazwa każdego fragmentu (bez niej Godot nadaje drugiemu i dalszym @MeshInstance3D@…)
 				mi.material_override = _dig_mat
+				if buried:
+					mi.set_instance_shader_parameter("dry", 1.0)
 				mi.layers = LAYER_WORLD
 				_geo.add_child(mi)
 				mis.append(mi)
-			var rc: Rect2 = z.rect_px()
 			if not Rockskin3D.behind_zone(Rect2i(rc.position / 16.0, rc.size / 16.0)):   # przy skale z modeli biegnie ona też za strefą
 				var back := MeshInstance3D.new()
 				back.name = "DigBack"
@@ -12516,6 +12602,7 @@ func _actor_contact(rig: Dictionary, p: Node, actor: Node3D) -> void:
 	(blob as MeshInstance3D).position = Level3D.px_to_m(_vis_pos(p as Node2D)) + Vector3(0.0, 0.012, actor.position.z)
 
 func _sync_lights() -> void:
+	var hub := _level != null and String(_level.get("objective")) == "hub"
 	for id in _lights.keys():
 		var pair: Array = _lights[id]
 		var li_v = pair[0]
@@ -12531,7 +12618,7 @@ func _sync_lights() -> void:
 		l3.visible = true
 		# w gęstszej mgle (pogoda MGŁA) to samo światło rozświetlało jej bryłę kilka razy mocniej: snop latarki zalewał pół kadru bielą
 		var fog_k := pow(maxf(_fog_dens, 1.0), -FOG_LIGHT_EXP)
-		var beam_fog := BEAM_FOG_ENERGY if _old_torch else TORCH_FOG_ENERGY
+		var beam_fog := BEAM_FOG_ENERGY if _old_torch else lerpf(TORCH_FOG_ENERGY, TORCH_FOG_DENSE, 1.0 if hub else _fog_wx)
 		l3.light_volumetric_fog_energy = (beam_fog if l3 is SpotLight3D else (0.12 if pair[3] else 0.7)) * fog_k
 		var rng_px := li.range_px
 		var gp := li.global_position

@@ -11,7 +11,8 @@ Mipmapy: tekstury ładowane z kodu przez `load()` (PBR świata i karty lasu w `l
 bez mipmap. Filtr `..._MIPMAPS_ANISOTROPIC` w materiałach nie miał wtedy czego próbkować: moiré na blasze pomostów, iskrzenie gruntu, postrzępione
 karty lasu (analiza 2026-11-02, 78 tekstur w art/world3d). Skrypt włącza `mipmaps/generate` wszystkim teksturom z DIRS. Mapy ORM świata
 (`<nazwa>_orm` obok `<nazwa>_normal`) dostają też `roughness/mode` = kanał G i `roughness/src_normal`: import podnosi chropowatość w mipach tam,
-gdzie normalne są gęste — mniej iskrzących odblasków w świetle latarki, bez kosztu w grze.
+gdzie normalne są gęste — mniej iskrzących odblasków w świetle latarki, bez kosztu w grze. To samo dostają mokre modele z MIP_ROUGH (Trzosek, raport
+Trzosek-AAA V4), gdzie parę ORM i normalnej wyznacza materiał GLB.
 
 Użycie (z prototype/): python tools/tex_vram.py [--check]  → potem godot --headless --path . --import
   --check: tylko wypisuje tekstury bez kompresji, bez mipmap albo bez chropowatości z normalnych i kończy kodem 1, jeśli są (do CI / przed commitem).
@@ -29,13 +30,16 @@ DIRS = ["art/enemy3d", "art/items3d", "art/world3d", "art/char3d"]
 # BC7 zamiast BC1/DXT5 (compress/high_quality): ręce i bronie strzelnicy FPP (char3d/fp, 4K) oraz twarze/karnacje operatorów (char3d/faces)
 # ogląda się z bliska — BC1 dawał „kostkę” na ciemnym metalu broni i schodki na przejściach skóry. Dwa razy więcej pamięci niż BC1, wciąż 4× mniej niż RGBA8.
 HQ_DIRS = {"fp", "faces"}
-# jak HQ_DIRS, ale tylko wybrane mapy: normalna w przestrzeni obiektu (`_osn`, skała ścian `--rockskin`) ma trzy równorzędne kanały,
+# jak HQ_DIRS, ale tylko wybrane mapy: normalna w przestrzeni obiektu (`_osn`, skała ścian `rockskin/`) ma trzy równorzędne kanały,
 # więc nie idzie jako mapa RG, a w BC1 fasetki łamały się w kostkę
-HQ_SUFFIXES = ("_osn",)
+# maska blizn Trzoska (`_scars`): trzy niezależne układy w kanałach
+HQ_SUFFIXES = ("_osn", "_scars")
 # roughness/mode w imporcie Godota: 0 wykryj, 1 wyłączone, 2 R, 3 G, 4 B, 5 A, 6 szarość — w ORM chropowatość leży w G
 ROUGHNESS_GREEN = 3
 # katalog z ORM świata (`Level3D.make_pbr`): tylko tu nazwa ORM i normalnej jest stała, w GLB pary wyznacza materiał
 ORM_DIR = "art/world3d"
+# modele o gładkiej, gęsto rzeźbionej skórze: bez tego włókna iskrzą, gdy wilk biegnie daleko od kamery
+MIP_ROUGH = {"trzosek"}
 
 
 def image_source(texture):
@@ -90,6 +94,25 @@ def normal_files(d):
     return out
 
 
+def orm_pairs(d):
+    """{nazwa pliku ORM bez rozszerzenia: ścieżka mapy normalnych} modeli z MIP_ROUGH w katalogu `d`."""
+    out = {}
+    for model in MIP_ROUGH:
+        g = os.path.join(d, model + ".glb")
+        if not os.path.exists(g):
+            continue
+        j = glb_json(g)
+        name = lambda t: "%s_%s" % (model, j["images"][image_source(j["textures"][t["index"]])]["name"])
+        for m in j.get("materials", []):
+            orm = m.get("pbrMetallicRoughness", {}).get("metallicRoughnessTexture")
+            if orm is not None and "normalTexture" in m:
+                found = [f for f in glob.glob(os.path.join(d, glob.escape(name(m["normalTexture"])) + ".*"))      # .jpg / .png / .webp (Trzosek), bez .import
+                         if os.path.splitext(f)[1].lower() in (".jpg", ".jpeg", ".png", ".webp")]
+                if found:
+                    out[name(orm)] = found[0].replace("\\", "/")
+    return out
+
+
 def main():
     check = "--check" in sys.argv
     os.chdir(ROOT)
@@ -100,6 +123,11 @@ def main():
     asset_dirs = [d for base in DIRS for d, _, _ in os.walk(base)]
     for d in sorted(asset_dirs):
         normals = normal_files(d)
+        pairs = orm_pairs(d)
+        for model in MIP_ROUGH:
+            # bez pary ORM ↔ normalna (np. normalna w nowym formacie, którego `orm_pairs` nie zna) mipy tracą chropowatość z normalnych po cichu
+            if os.path.exists(os.path.join(d, model + ".glb")) and not any(k.startswith(model + "_") for k in pairs):
+                bad.append("%s/%s.glb: brak pary ORM i mapy normalnych (wyciągnięte tekstury?)" % (d.replace("\\", "/"), model))
         for f in sorted(glob.glob(os.path.join(d, "*.import"))):
             if f.endswith(".glb.import"):
                 continue
@@ -118,8 +146,8 @@ def main():
                 want = want.replace("\ncompress/normal_map=0\n", "\ncompress/normal_map=1\n")
             if not base.lower().endswith((".hdr", ".exr")):       # panoramy HDRI (niebo odbić) to nie tekstury powierzchni
                 want = want.replace("\nmipmaps/generate=false\n", "\nmipmaps/generate=true\n")
-            if d.replace("\\", "/") == ORM_DIR and stem.endswith("_orm"):
-                normal = "%s/%s_normal.png" % (ORM_DIR, stem[: -len("_orm")])
+            if d.replace("\\", "/") == ORM_DIR and stem.endswith("_orm") or stem in pairs:
+                normal = pairs.get(stem, "%s/%s_normal.png" % (ORM_DIR, stem[: -len("_orm")]))
                 if os.path.exists(normal):
                     want = re.sub(r"\nroughness/mode=\d+\n", "\nroughness/mode=%d\n" % ROUGHNESS_GREEN, want)
                     want = re.sub(r'\nroughness/src_normal="[^"]*"\n', '\nroughness/src_normal="res://%s"\n' % normal, want)

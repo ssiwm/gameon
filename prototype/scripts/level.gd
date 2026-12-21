@@ -43,6 +43,7 @@ const LAYER_PLATFORM := 16
 const Lights := preload("res://scripts/lights.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Nav := preload("res://scripts/nav.gd")
+const Pack := preload("res://scripts/enemy_pack.gd")
 const SoundGrid := preload("res://scripts/sound_grid.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const ART_TILES := "res://art/tiles.png"     ## 8×4: rzędy 0/2 wierzch, 1/3 wypełnienie
@@ -159,6 +160,7 @@ var depth_mult := 1.0                                    ## mnożnik ambientu od
 var underground_y := 0.0         ## od tej wysokości (px) postać jest w podziemiach
 var bounds := Rect2()
 var cam_lock := Vector2i(-1, -1)          ## CAM_LOCK z danych mapy: [wiersz stropu, wiersz podłogi] pasa, który kamera trzyma w pionie (kryjówka „dwa pokłady”); -1 = kamera jak na misjach
+var moonlight := true                      ## MOONLIGHT z danych mapy: false = światło księżyca zgaszone (zakopana hala B1; view3d.gd `moon_depth_k`)
 var eye_up := -1.0                         ## EYE_UP z danych mapy: wysokość oka kamery 3D nad środkiem kadru [m] (view3d.gd); -1 = View3D.EYE_UP_M jak na misjach
 var spawns: Array[Vector2] = []
 var exits: Array[Vector2] = []
@@ -302,6 +304,7 @@ func _load(id: String) -> void:
 	var cl: Array = (m as GDScript).get_script_constant_map().get("CAM_LOCK", [])
 	cam_lock = Vector2i(int(cl[0]), int(cl[1])) if cl.size() == 2 else Vector2i(-1, -1)
 	eye_up = float((m as GDScript).get_script_constant_map().get("EYE_UP", -1.0))
+	moonlight = bool((m as GDScript).get_script_constant_map().get("MOONLIGHT", true))
 	vein_arena = ((m as GDScript).get_script_constant_map().get("VEIN_ARENA", {}) as Dictionary).duplicate(true)
 	arena_rect = Rect2()
 	arena_view = Rect2()
@@ -646,11 +649,14 @@ func _finale_spawn_rpc(id: String) -> void:
 	if id != map_id:
 		return
 	_finale_on = true
+	var spots: Array = []
 	for i in finale_spawns.size():
 		var f: Array = finale_spawns[i]
 		var n := "Finale%d" % (i + 1)
+		spots.append(Vector2(float(f[1]) * TILE + TILE * 0.5, (float(f[2]) + 1.0) * TILE) if String(f[0]) == "trzosek" else Vector2(INF, INF))
 		if not has_node(n):
 			_add_enemy(n, String(f[0]), Vector2(float(f[1]) * TILE + TILE * 0.5, (float(f[2]) + 1.0) * TILE))
+	_crown("Finale", spots)
 	if NoiseMgr.is_server() and not chase.is_empty():
 		chase_spawned = []
 		_chase_watch(_cave_epoch)
@@ -910,11 +916,13 @@ const HD_CHUNK := 16                    ## kafli na bok fragmentu (16×16 kafli 
 
 ## Trzcina przy cieczach jako kryjówka (od 1.7.306): komórki [kolumna, wiersz kafla pod stopami], w których rośnie trzcina brzegowa — kafel brzegu
 ## i pierwszy kafel cieczy przy każdym brzegu ciągu wody albo błota, który graniczy z bryłą (przy oleju trzcina nie rośnie, od 1.7.473). To te same
-## miejsca, w których widok stawia kępy (`Level3D.build_liquid_props`). Kucającego w nich wrogowie widzą z mniejszej odległości (`enemy.gd` REED_SIGHT); rozstrzyga serwer.
+## miejsca, w których widok stawia kępy (`Level3D.build_liquid_props`), więc tylko pod gołym niebem (od 1.7.931; pod dachem i pod ziemią trzciny nie ma).
+## Kucającego w nich wrogowie widzą z mniejszej odległości (`enemy.gd` REED_SIGHT); rozstrzyga serwer.
 var _reed_cells := {}
 
 func _build_reed_cells() -> void:
 	_reed_cells.clear()
+	var roof := {}
 	var cols: int = (_map[0] as String).length()
 	for r in _map.size():
 		var c := 0
@@ -926,12 +934,12 @@ func _build_reed_cells() -> void:
 			var c1 := c
 			while c1 < cols and _ch(c1, r) == ch and not _is_solid(c1, r - 1):
 				c1 += 1
-			if _is_solid(c - 1, r):
-				_reed_cells[Vector2i(c - 1, r)] = true
-				_reed_cells[Vector2i(c, r)] = true
-			if _is_solid(c1, r):
-				_reed_cells[Vector2i(c1, r)] = true
-				_reed_cells[Vector2i(c1 - 1, r)] = true
+			for pair: Array in [[c - 1, c], [c1, c1 - 1]]:             # [kafel brzegu, pierwszy kafel cieczy]
+				if not _is_solid(int(pair[0]), r):
+					continue
+				for k: int in pair:
+					if not Level3D._roofed(_map, k, r, roof):
+						_reed_cells[Vector2i(k, r)] = true
 			c = c1
 
 ## Czy stopy w `pos` stoją w trzcinie brzegowej (kafel pod stopami jak w `surface_at`).
@@ -1108,6 +1116,7 @@ func _spawn_entities() -> void:
 		found[k].sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
 	for i in found["T"].size():
 		_add_enemy("Trzosek%d" % (i + 1), "trzosek", found["T"][i])
+	_crown("Trzosek", found["T"])
 	for i in found["W"].size():
 		_add_enemy("Wolek%d" % (i + 1), "wolek", found["W"][i])
 	for i in found["L"].size():
@@ -1498,6 +1507,13 @@ func feed_pairs(trz: Array) -> Array:
 		var belly := (cc * TILE + TILE * 0.5) - FEED_BELLY * (-1.0 if bool(fl.get("flip", false)) else 1.0)     # głowa ciała w stronę −x · flip
 		out.append([i, best, belly + side * FEED_DX, -side])
 	return out
+
+## Przewodnicy watah (enemy_pack.gd `leaders`): `spots[i]` to miejsce węzła `prefix` + (i + 1). Z samych miejsc, więc tak samo u każdego gracza.
+func _crown(prefix: String, spots: Array) -> void:
+	for i in Pack.leaders(spots):
+		var w := get_node_or_null("%s%d" % [prefix, int(i) + 1])
+		if w != null:
+			w._beh.leader = true
 
 func _add_enemy(n: String, kind: String, p: Vector2) -> void:
 	var e := ENEMY_SCENE.instantiate()
