@@ -307,12 +307,14 @@ static func _grime_mask(a: float) -> Texture2D:
 ## (0, 0, 0) siatki, ale przy gładkich normalnych (faza krawędzi `building3d._box_mesh`: dwa wierzchołki „w górę”, dwa „w bok”) trójkąt fazy
 ## rozciągał się od dachu do rogu mapy — ciemny ukośny pas przez niebo (1.2, dach hali stacji).
 ## `weather_wet` 0..1: narastanie od początku deszczu i schnięcie w przejaśnieniu z zegara pogody (u wszystkich graczy to samo).
+## W kałużach rozchodzą się kręgi kropel (`RAIN_RIPPLE` w miejscu //RIPPLE), dopóki pada. Podłoże przed bryłą (`Front3D`, z > DEPTH_FRONT)
+## faluje do 0,3 m pod wierzchem kolumny, więc próg dachu jest tam niższy (WET_TOL) — z progiem bryły jego dołki zostawały suche.
+const WET_TOL := Vector2(0.12, 0.6)        ## m pod wierzchem pierwszej bryły, od których jest sucho: na bryle, przed nią
 const WET_SHADER := """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, specular_schlick_ggx, diffuse_burley;
 global uniform float weather_wet;
-global uniform sampler2D weather_roof : filter_nearest, repeat_disable;
-global uniform vec4 weather_roof_info;
+//RIPPLE
 varying vec3 v_w;
 varying float v_up;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -339,7 +341,8 @@ void fragment() {
 	if (v_w.z > weather_roof_info.z && c >= 0.0 && c < weather_roof_info.x) {
 		top = texture(weather_roof, vec2((floor(c) + 0.5) / weather_roof_info.x, 0.5)).r;
 	}
-	float w = weather_wet * step(top - 0.12, v_w.y) * smoothstep(0.5, 0.85, v_up);
+	float tol = v_w.z > FRONT_C ? TOL_FRONT_C : TOL_C;
+	float w = weather_wet * step(top - tol, v_w.y) * smoothstep(0.5, 0.85, v_up);
 	if (w < 0.01) {
 		discard;
 	}
@@ -349,16 +352,94 @@ void fragment() {
 	ALBEDO = vec3(0.012, 0.012, 0.014);
 	ROUGHNESS = mix(0.26, 0.03, pud);
 	SPECULAR = mix(0.45, 0.9, pud);
-	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, pud));
+	vec3 up = vec3(0.0, 1.0, 0.0);
+	float far = smoothstep(0.1, 0.25, fwidth(p.x) + fwidth(p.y));      // m na piksel (przy planie gry ok. 0,06 w 1080p); dalej krąg to piksel — gładka tafla
+	if (pud > 0.05 && far < 1.0) {
+		// kręgi 2× większe niż na wodzie niecki: kamera patrzy na kałużę płasko i mniejsze były cieńsze niż piksel. Kałuża to lustro, więc
+		// nachylenie jest słabsze (0,2 zamiast 0,5) — inaczej odbicie schodzi pod horyzont i krąg jest czarną kropką; grzbiet lekko jaśniejszy
+		vec2 rp = rain_ripple(p * 0.5, v_w + vec3(0.0, tol, 0.0)) * (1.0 - far);       // dach sprawdzony wyżej (`w`)
+		float crest = smoothstep(0.08, 0.5, length(rp)) * pud;
+		up = normalize(vec3(rp.x * 0.2, 1.0, rp.y * 0.2));
+		ALBEDO += vec3(0.075, 0.08, 0.09) * crest;
+		ROUGHNESS += 0.15 * crest;
+	}
+	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(up, 0.0)).xyz, pud));
 	ALPHA = w * mix(0.4, 0.88, pud);
 }
 """
+## Mokre rekwizyty pod gołym niebem (kamienie, kłody, płoty, beczki, opony, skrzynie — `wet_prop`): cała powierzchnia ciemniejsza i gładsza,
+## wierzch mocniej niż boki; bez kałuż. Ten sam dach i ta sama siła co `WET_SHADER`.
+const WET_PROP_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_back, specular_schlick_ggx, diffuse_burley;
+global uniform float weather_wet;
+global uniform sampler2D weather_roof : filter_nearest, repeat_disable;
+global uniform vec4 weather_roof_info;
+varying vec3 v_w;
+varying float v_up;
+void vertex() {
+	v_w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_up = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz).y;
+}
+void fragment() {
+	float c = v_w.x / weather_roof_info.y;
+	float top = -100000.0;
+	if (v_w.z > weather_roof_info.z && c >= 0.0 && c < weather_roof_info.x) {
+		top = texture(weather_roof, vec2((floor(c) + 0.5) / weather_roof_info.x, 0.5)).r;
+	}
+	float w = weather_wet * step(top - (v_w.z > FRONT_C ? TOL_FRONT_C : TOL_C), v_w.y);
+	if (w < 0.01) {
+		discard;
+	}
+	float up = smoothstep(-0.2, 0.8, v_up);
+	ALBEDO = vec3(0.012, 0.012, 0.014);
+	ROUGHNESS = mix(0.5, 0.3, up);
+	SPECULAR = 0.45;
+	ALPHA = w * mix(0.25, 0.42, up);
+}
+"""
+static var _wet_prop_pass: ShaderMaterial
+static var wet_on := false                 ## świat jest mokry: rekwizyty z grupy „wet_prop” mają nakładkę (`set_wet_props`)
+
+static func _wet_code(code: String) -> String:
+	return code.replace("TOL_FRONT_C", str(WET_TOL.y)).replace("TOL_C", str(WET_TOL.x)).replace("FRONT_C", str(DEPTH_FRONT + 0.02))
+
+static func wet_prop_pass() -> ShaderMaterial:
+	if _wet_prop_pass == null:
+		var sh := Shader.new()
+		sh.code = _wet_code(WET_PROP_SHADER)
+		_wet_prop_pass = ShaderMaterial.new()
+		_wet_prop_pass.shader = sh
+		_wet_prop_pass.render_priority = 1
+	return _wet_prop_pass
+
+## Rekwizyt `gi` (siatka `mesh`) moknie na deszczu. Nakładka, nie `next_pass`: materiały modeli są wspólne z wnętrzami. W suchą pogodę jej
+## nie ma (bez dodatkowych wywołań rysowania). Modele z kartami liści odpadają — nakładka nie zna ich alfy i malowałaby całe karty.
+static func wet_prop(gi: GeometryInstance3D, mesh: Mesh) -> void:
+	if mesh == null or "--nowet" in OS.get_cmdline_user_args():
+		return
+	for si in mesh.get_surface_count():
+		var bm := mesh.surface_get_material(si) as BaseMaterial3D
+		if bm != null and bm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			return
+	gi.add_to_group("wet_prop")
+	if wet_on and gi.material_overlay == null:
+		gi.material_overlay = wet_prop_pass()
+
+## Początek i koniec mokrego świata (`view3d._sync_wet`): nakładka rekwizytów wchodzi i schodzi; cudza (osmalony wrak) zostaje.
+static func set_wet_props(tree: SceneTree, on: bool) -> void:
+	wet_on = on
+	for n in tree.get_nodes_in_group("wet_prop"):
+		var gi := n as GeometryInstance3D
+		if gi.material_overlay == (null if on else wet_prop_pass()):
+			gi.material_overlay = wet_prop_pass() if on else null
+
 static var _wet_pass: ShaderMaterial
 
 static func wet_pass() -> ShaderMaterial:
 	if _wet_pass == null:
 		var sh := Shader.new()
-		sh.code = WET_SHADER
+		sh.code = _wet_code(WET_SHADER.replace("//RIPPLE", RAIN_RIPPLE))
 		_wet_pass = ShaderMaterial.new()
 		_wet_pass.shader = sh
 		_wet_pass.render_priority = 1
@@ -403,6 +484,14 @@ static func model_mesh(name: String) -> Array:
 		inst.free()
 	_model_cache[name] = out
 	return out
+
+## Model stojący z natury na sztorc, położony na boku (opona w trawie): obrys `ab` w skali `s`, obrót `yaw` wokół pionu i lekki przechył `tilt`;
+## środek obrysu w poziomie wypada w `at`, a spód `sink` m pod nim.
+static func lay_flat(ab: AABB, at: Vector3, s: float, yaw: float, tilt: float, sink: float) -> Transform3D:
+	var b := (Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5 + tilt)).scaled(Vector3(s, s, s))
+	var r := Transform3D(b, Vector3.ZERO) * ab
+	var c := r.get_center()
+	return Transform3D(b, at - Vector3(c.x, r.position.y + sink, c.z))
 
 ## `MultiMesh` z modelu `name`; przekształcenia egzemplarzy są w jednostkach modelu (mnożone przez przekształcenie siatki w jej scenie).
 static func _multimodel(parent: Node3D, name: String, xforms: Array, shadows := true) -> bool:
@@ -3805,6 +3894,28 @@ static func back_wall_at(rows: Array, c: int, r: int) -> bool:
 ## MultiMesh nie przechowuje przekształceń egzemplarzy, więc test nie odczyta ich ze sceny.
 static var forest_probe := false
 static var forest_origins := PackedVector3Array()
+static var forest_crowns := PackedFloat32Array()   ## promień korony [m] drzew z `forest_origins` (kłody 0)
+
+## Drzewa lasu przy budynkach 3D (`buildings`): najbliższy pas lasu zaczyna się 1,2 m za bryłą, a korona ma 3–6 m promienia — sosna za halą 1.2
+## wchodziła gałęziami przez ścianę tylną do środka (widać było w błysku burzy). Zwraca z, przy którym korona o promieniu `rad` mija ścianę
+## tylną z okapem; drzewo z pniem w (x, y, z), które z budynkiem się nie styka, zostaje na swoim miejscu.
+const TREE_WALL_GAP := 0.5                 ## m od ściany tylnej: okap dachu (`Building3D.EAVE`) i kołysanie na wietrze
+static func clear_of_buildings(x: float, y: float, z: float, rad: float) -> float:
+	for b: Dictionary in buildings:
+		if y > -float(b["r0"]) * T + 0.5:
+			continue                                     # budynek pod ziemią: drzewo stoi nad jego dachem
+		var dx := maxf(maxf(float(b["c0"]) * T - x, x - float(int(b["c1"]) + 1) * T), 0.0)
+		if dx < rad:
+			z = minf(z, -(DEPTH_BACK + TREE_WALL_GAP) - sqrt(rad * rad - dx * dx))
+	return z
+
+## Promień korony modelu drzewa `name` w jego jednostkach (najdalszy bok obrysu od pnia); kłoda i brak modelu: 0.
+static func crown_radius(name: String) -> float:
+	var mm := model_mesh(name) if name != "tree_log" else []
+	if mm.is_empty():
+		return 0.0
+	var ab := (mm[1] as Transform3D) * (mm[0] as Mesh).get_aabb()
+	return maxf(maxf(absf(ab.position.x), absf(ab.end.x)), maxf(absf(ab.position.z), absf(ab.end.z)))
 
 ## Czy punkt (x, z) leży w prostokącie wnęki (las go omija).
 static func in_niche_hole(x: float, z: float) -> bool:
@@ -6108,6 +6219,19 @@ static func build_forest(parent: Node3D, rows: Array) -> void:
 					var yb := Basis(Vector3.UP, yrng.randf_range(0.0, TAU)).scaled(Vector3(ysw, yh / 100.0, ysw))
 					(trees["tree_spruce_young_" + "abc"[yrng.randi() % 3]] as Array).append(
 							[Transform3D(yb, Vector3(yx, forest_ground_y(ft, yx, -yz) - 0.15, yz)), Color(yv * 0.97, yv, yv * 0.98)])
+	if not buildings.is_empty():                         # korona nie wchodzi w budynek: drzewo odsuwa się w głąb; po losowaniu — reszta lasu bez zmian
+		for tk: String in trees:
+			var rk := crown_radius(tk)
+			if rk <= 0.0:
+				continue
+			for e: Array in trees[tk]:
+				var t: Transform3D = e[0]
+				var o := t.origin
+				var nz := clear_of_buildings(o.x, o.y, o.z, rk * t.basis.x.length())
+				if nz < o.z:
+					var nx := out_of_stream(o.x, -nz, 1.4)
+					t.origin = Vector3(nx, o.y + forest_ground_y(ft, nx, -nz) - forest_ground_y(ft, o.x, -o.z), nz)
+					e[0] = t
 	if not bogs.is_empty():                              # bagno przy korycie (`bog_k`): bez drzew w błocie; filtr po losowaniu jak wnęki
 		for lists in [trees, xf]:
 			for k in lists:
@@ -6122,10 +6246,13 @@ static func build_forest(parent: Node3D, rows: Array) -> void:
 					return not in_niche_hole(o.x, o.z))
 	if forest_probe:
 		forest_origins.clear()
+		forest_crowns.clear()
 		for lists in [trees, xf]:
 			for k in lists:
+				var rk := crown_radius(String(k)) if is_same(lists, trees) else 0.5
 				for e in (lists as Dictionary)[k]:
 					forest_origins.append((e[0] as Transform3D).origin)
+					forest_crowns.append(rk * (e[0] as Transform3D).basis.x.length())
 	for tk in trees:
 		var mdl := model_mesh(tk)
 		if not mdl.is_empty():

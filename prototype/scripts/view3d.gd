@@ -120,6 +120,10 @@ const FLASH_UP_PX := 15.5                   ## wysokość źródła latarki nad 
 ## (przedmiot oświetlony od dołu-przodu, cień w górę ściany). Zasięg bez minimum 3 m świateł omni — poświata ma otulać przedmiot, nie teren.
 const PICKUP_GLOW_Z := 0.05
 const PICKUP_GLOW_RANGE := Vector2(1.2, 4.0)
+const OMNI_FOG_ENERGY := 0.7                ## światła omni we mgle wolumetrycznej (lampy, ogień, flary)…
+const AURA_FOG_ENERGY := 0.12               ## …aura gracza…
+const PICKUP_FOG_ENERGY := 0.2              ## …i poświata znajdźki: delikatna mgiełka, nie obłok jak wokół lampy
+const GUIDE_FOG_ENERGY := 0.02              ## chłodne plamy przy brodzie 1.1 (`PatrolClearing`, `FordBank`): mają oświetlać grunt; z domyślną 1,0 w pogodzie MGŁA stały tam niebieskie kule 5 m
 const AURA_WORLD := 1.0                    ## mnożnik energii aury gracza dla terenu (zwykłe światło omni: 4)
 const AURA_ACTOR := 0.55                    ## mnożnik energii aury gracza dla modeli graczy
 ## Aura na modelu gracza świeci jak światło odbite od plamy na ziemi (uwaga z gry 2026-11-11: postać „naklejona”, równo i płasko jasna
@@ -1680,6 +1684,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 					rim.light_color = Color(0.48, 0.65, 1.0)
 					rim.light_energy = 1.25
 					rim.omni_range = 5.5
+					rim.light_volumetric_fog_energy = GUIDE_FOG_ENERGY
 					rim.light_cull_mask = LAYER_WORLD | Level3D.LAYER_FOREST
 					rim.position = Level3D.px_to_m(_level.spawn_for(1) + Vector2(100, -26)) + Vector3(0, 0, -0.5)
 					root.add_child(rim)
@@ -1690,6 +1695,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 					bank.light_color = rim.light_color
 					bank.light_energy = 1.6
 					bank.omni_range = 5.0
+					bank.light_volumetric_fog_energy = GUIDE_FOG_ENERGY
 					bank.light_cull_mask = rim.light_cull_mask
 					bank.position = Level3D.px_to_m(Vector2(34.5 * 16.0, 19.0 * 16.0 - 20.0)) + Vector3(0, 0, -2.0)
 					root.add_child(bank)],
@@ -3103,6 +3109,7 @@ const DECO_MODELS := {3: [["rock", "rock_b", "rock_c", "rock", "stump"], 1.0], 4
 	8: ["fire_pit", 1.0], 9: ["stump", 1.0], 10: ["trunk_big", 1.0], 11: ["barrel_stove", 1.0], 12: ["mil_crate", 1.0], 13: ["tyre", 1.0],
 	14: ["barrier", 1.0], 15: ["shelf_n", 1.0], 16: ["shelf_b", 1.0], 18: ["compressor", 1.0], 19: ["cart", 1.0], 20: ["barrel_n", 1.0], 21: ["jerrycan", 1.0], 22: ["gas_mask", 1.0]}
 ## Głębokość (z, m) dekoracji stojących w stałym miejscu za płaszczyzną gry; pozostałe leżą losowo w głębi bryły gruntu.
+const DECO_FLAT := [13]                    ## opona leży na boku w trawie, nie stoi na sztorc (`Level3D.lay_flat`)
 const DECO_Z := {6: -0.9, 7: -0.9, 8: -0.8, 9: -1.3, 10: -1.9, 11: -0.95, 12: -1.0, 13: -0.85, 14: -0.9,
 	15: -1.4, 16: -1.4, 18: -1.3, 19: -1.2, 20: -1.2, 21: -1.1, 22: -1.95}   ## 15–20: wnętrza Składu i Pompowni
 
@@ -3131,7 +3138,12 @@ func _build_deco(root: Node3D = null) -> void:
 		var b := Basis(Vector3.UP, yaw).scaled(Vector3(k, k, k))
 		if not groups.has(mname):
 			groups[mname] = []
-		(groups[mname] as Array).append(Transform3D(b, Level3D.px_to_m(feet) + Vector3(0.0, 0.0, z)))
+		var at := Level3D.px_to_m(feet) + Vector3(0.0, 0.0, z)
+		var mm0 := Level3D.model_mesh(mname) if id in DECO_FLAT else []
+		if not mm0.is_empty():
+			(groups[mname] as Array).append(Level3D.lay_flat((mm0[1] as Transform3D) * (mm0[0] as Mesh).get_aabb(), at, k, r1 * TAU, lerpf(-0.1, 0.1, r2), 0.03))
+			continue
+		(groups[mname] as Array).append(Transform3D(b, at))
 	for mname in groups:
 		var ps := _item_scene(String(mname))
 		if ps == null:
@@ -3154,6 +3166,7 @@ func _build_deco(root: Node3D = null) -> void:
 		mmi.name = "Deco_" + String(mname)
 		mmi.multimesh = mm
 		mmi.layers = LAYER_WORLD
+		Level3D.wet_prop(mmi, smi.mesh)
 		root.add_child(mmi)
 		inst.free()
 
@@ -9732,7 +9745,7 @@ func _sync_mine_dust() -> void:
 ## do smugi w `blend_add` rozjaśniłaby czerń) — daleki plan gaśnie sam z głębią (`far_fade`). Przycinanie do dachów: każda kolumna mapy ma wysokość
 ## pierwszej litej bryły od góry (`roof`, tekstura 1×kolumny, metry); kropla poniżej jest odrzucana — pod stropem, w budynku i w jaskini nie pada,
 ## na otwartym terenie krople kończą się na gruncie. Za bryłą poziomu (las w głębi, `z_back`) dachów nie ma: tam krople lecą do `floor_y`.
-## //BILLBOARD → wariant dla plusku (środek cząsteczki).
+## //BILLBOARD → wariant dla plusku (środek cząsteczki, wzdłuż lotu).
 const RAIN_SHADER := "shader_type spatial;
 render_mode blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, specular_disabled;
 uniform sampler2D roof : filter_nearest, repeat_disable;
@@ -9762,7 +9775,7 @@ void fragment() {
 	if (wp.y < lim) {
 		discard;
 	}
-	float across = 1.0 - abs(UV.x * 2.0 - 1.0);
+	float across = max(1.0 - abs(UV.x * 2.0 - 1.0), 0.0);      // przy MSAA UV brzegu wychodzi poza 0–1: ujemna jasność rysowała czarne piksele
 	float along = smoothstep(0.0, 0.3, UV.y) * smoothstep(1.0, 0.55, UV.y);
 	float k = gain * COLOR.a * mix(1.0, across, soft) * along * exp(-far_fade * max(-wp.z, 0.0));
 	ALBEDO = vec3(0.62, 0.68, 0.78) * k;
@@ -9773,12 +9786,16 @@ void light() {
 }
 "
 const RAIN_BILLBOARD := "wp = MODEL_MATRIX[3].xyz;
-	mat4 bw = mat4(normalize(INV_VIEW_MATRIX[0]), normalize(INV_VIEW_MATRIX[1]), normalize(INV_VIEW_MATRIX[2]), MODEL_MATRIX[3]);
-	MODELVIEW_MATRIX = VIEW_MATRIX * bw * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));"
+	vec3 fly = normalize(vec3(INSTANCE_CUSTOM.x, INSTANCE_CUSTOM.y + 0.0001, 0.0));      // smużka leży wzdłuż lotu odprysku (`SPLASH_PROCESS`)
+	vec3 side = normalize(cross(fly, normalize(INV_VIEW_MATRIX[2].xyz)));
+	float s = length(MODEL_MATRIX[0].xyz);
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(side * s, 0.0), vec4(fly * s, 0.0), vec4(cross(side, fly) * s, 0.0), MODEL_MATRIX[3]);"
 
 ## Plusk kropel (W5) na każdej poziomej powierzchni pod niebem w kadrze: cząsteczka rodzi się w losowej kolumnie pasa kamery na wierzchu pierwszej
 ## litej bryły od góry (ta sama tekstura `roof` co przycinanie deszczu) — pluska na gruncie, deskach, dachach i parapetach, a pod stropem nie.
 ## Kolumny poza kadrem w pionie (`extent.y`) i bez bryły nie dostają plusku (cząsteczka nieaktywna).
+## Jedno uderzenie kropli to trzy odpryski z tego samego miejsca, rozchodzące się w koronę: cienkie smużki wzdłuż lotu, które gasną w locie.
+## Do 1.7.940 każdy odprysk był osobnym kwadratem 4 cm bez gaśnięcia i w świetle czytał się jak konfetti.
 const SPLASH_PROCESS := "shader_type particles;
 uniform sampler2D roof : filter_nearest, repeat_disable;
 uniform float cols = 1.0;
@@ -9794,7 +9811,8 @@ float rnd(uint n) {
 }
 void start() {
 	if (RESTART_POSITION) {
-		uint s = NUMBER * 747796405u + RANDOM_SEED;
+		uint s = (NUMBER / 3u) * 747796405u + RANDOM_SEED;
+		uint q = NUMBER * 277803737u + RANDOM_SEED;
 		float x = center.x + (rnd(s) * 2.0 - 1.0) * extent.x;
 		float z = center.z + (rnd(s + 17u) * 2.0 - 1.0) * extent.z;
 		float c = x / tile;
@@ -9804,15 +9822,20 @@ void start() {
 		}
 		ACTIVE = abs(y - center.y) < extent.y;
 		TRANSFORM = mat4(1.0);
+		TRANSFORM[0].x = 0.6 + 0.6 * rnd(q + 11u);
 		TRANSFORM[3].xyz = vec3(x, y + 0.02, z);
-		float a = (rnd(s + 31u) * 2.0 - 1.0);
-		float v = up_v * (0.5 + rnd(s + 53u));
-		VELOCITY = vec3(sin(a) * v * 0.6 + side_v, cos(a) * v, 0.0);
-		COLOR = vec4(1.0, 1.0, 1.0, 0.6 + 0.4 * rnd(s + 71u));
+		float a = (float(NUMBER % 3u) - 1.0) * 0.8 + (rnd(q + 31u) - 0.5) * 0.6;
+		float v = up_v * (0.5 + rnd(q + 53u));
+		VELOCITY = vec3(sin(a) * v * 0.7 + side_v, cos(a) * v, 0.0);
+		CUSTOM = vec4(VELOCITY.xy, 0.0, 0.6 + 0.4 * rnd(q + 71u));
+		COLOR = vec4(1.0, 1.0, 1.0, CUSTOM.w);
 	}
 }
 void process() {
 	VELOCITY.y -= 9.0 * DELTA;
+	CUSTOM.xy = VELOCITY.xy;
+	CUSTOM.z += DELTA / LIFETIME;
+	COLOR.a = CUSTOM.w * (1.0 - smoothstep(0.35, 1.0, CUSTOM.z));
 }
 "
 
@@ -9882,6 +9905,8 @@ const RAIN_PLANES := [
 ]
 const RAIN_3D := {"rain": [12.0, 0.5, 10.5], "storm": [26.0, 1.0, 13.0]}      # kąt od pionu [°], udział kropel planów, prędkość [m/s]
 const SPLASH_MAX := 900                     ## plusk: cząsteczek przy pełnej burzy (na każdej poziomej powierzchni pod niebem w kadrze)
+const SPLASH_SIZE := Vector2(0.018, 0.06)   ## m: smużka odprysku (szerokość, długość wzdłuż lotu)
+const SPLASH_GAIN := 1.4                    ## jasność odprysku względem kropel środkowego planu
 const LEAF_MAX := 160                       ## liście w powietrzu przy silnym wietrze (W3)
 const WET_RISE_S := 90.0                    ## mokry świat (W6): narastanie od początku deszczu [s]
 const CHAR_WET_RISE_S := 25.0               ## strój pod niebem moknie w tyle [s] …
@@ -10168,7 +10193,7 @@ func _make_rain() -> void:
 	ppm.shader = psh
 	_rain_splash.process_material = ppm
 	var sq := QuadMesh.new()
-	sq.size = Vector2(0.04, 0.04)
+	sq.size = SPLASH_SIZE
 	var ssh := Shader.new()
 	ssh.code = RAIN_SHADER.replace("//BILLBOARD", RAIN_BILLBOARD)
 	var smt := ShaderMaterial.new()
@@ -10289,7 +10314,7 @@ func _sync_rain(wx: Node, id: String, k: float, wi: float, gust: float, wdir: fl
 		spm.set_shader_parameter("extent", ext)
 		spm.set_shader_parameter("side_v", -sin(a) * wdir * 0.6)
 		var sm := (_rain_splash.draw_pass_1 as QuadMesh).material as ShaderMaterial
-		sm.set_shader_parameter("gain", gain * 1.4)
+		sm.set_shader_parameter("gain", gain * SPLASH_GAIN)
 		sm.set_shader_parameter("flash", flash)
 
 ## Liście i igliwie w powietrzu (W3): ilość z siły wiatru ponad bryzę i podmuchu, lot z wiatrem (kierunek misji), pas za płaszczyzną gry i tuż przed nią.
@@ -10330,6 +10355,8 @@ func _sync_wet(id: String, k: float, clock: float, delta: float) -> void:
 		w = clampf(0.3 + clock / WET_RISE_S, 0.0, 1.0) * lerpf(0.55, 1.0, WeatherClock.intensity(id, Weather.seed, maxf(clock - 20.0, 0.0))) * k
 	if absf(w - _wet) > 0.005 or (w == 0.0 and _wet != 0.0):
 		_wet = w
+		if (w > 0.0) != Level3D.wet_on:
+			Level3D.set_wet_props(get_tree(), w > 0.0)
 		RenderingServer.global_shader_parameter_set("weather_wet", w)
 	var raining := RAIN_3D.has(id) and k > 0.3
 	for p in get_tree().get_nodes_in_group("players"):
@@ -12152,6 +12179,9 @@ func _sync_props(delta: float) -> void:
 				px.scale = Vector3(PX, PX, PX)
 			else:
 				px = _make_barrel() if kind == "barrel" else _make_crate()
+			for part in [px] + px.find_children("*", "MeshInstance3D", true, false):      # luźna skrzynia i beczka mokną pod niebem jak reszta rekwizytów
+				if part is MeshInstance3D:
+					Level3D.wet_prop(part as MeshInstance3D, (part as MeshInstance3D).mesh)
 			_world.add_child(px)
 			(n as CanvasItem).modulate = Color(1, 1, 1, 0)
 			_props[n.get_instance_id()] = [n, px, true, Vector3.ZERO, [], px.scale]
@@ -12293,7 +12323,7 @@ func _set_wreck(pr: Array, on: bool) -> void:
 	if px is MeshInstance3D:
 		meshes.append(px)
 	for mi in meshes:
-		(mi as GeometryInstance3D).material_overlay = _wreck_mat() if on else null
+		(mi as GeometryInstance3D).material_overlay = _wreck_mat() if on else (Level3D.wet_prop_pass() if Level3D.wet_on and (mi as Node).is_in_group("wet_prop") else null)
 	var h := hash(String((pr[0] as Node).name))
 	px.scale = (pr[5] as Vector3) * (Vector3(1.12, 0.68, 1.12) if on else Vector3.ONE)        # rozerwana i przysiadła
 	px.set_meta("tilt", (float(h % 21) - 10.0) * 0.012 if on else 0.0)
@@ -12601,6 +12631,10 @@ func _actor_contact(rig: Dictionary, p: Node, actor: Node3D) -> void:
 	(blob as MeshInstance3D).visible = cur > 0.01 or k > 0.0
 	(blob as MeshInstance3D).position = Level3D.px_to_m(_vis_pos(p as Node2D)) + Vector3(0.0, 0.012, actor.position.z)
 
+## Energia światła omni we mgle wolumetrycznej, zanim osłabi ją gęstość mgły (`FOG_LIGHT_EXP`).
+static func omni_fog_energy(aura: bool, pickup: bool) -> float:
+	return AURA_FOG_ENERGY if aura else (PICKUP_FOG_ENERGY if pickup else OMNI_FOG_ENERGY)
+
 func _sync_lights() -> void:
 	var hub := _level != null and String(_level.get("objective")) == "hub"
 	for id in _lights.keys():
@@ -12619,7 +12653,7 @@ func _sync_lights() -> void:
 		# w gęstszej mgle (pogoda MGŁA) to samo światło rozświetlało jej bryłę kilka razy mocniej: snop latarki zalewał pół kadru bielą
 		var fog_k := pow(maxf(_fog_dens, 1.0), -FOG_LIGHT_EXP)
 		var beam_fog := BEAM_FOG_ENERGY if _old_torch else lerpf(TORCH_FOG_ENERGY, TORCH_FOG_DENSE, 1.0 if hub else _fog_wx)
-		l3.light_volumetric_fog_energy = (beam_fog if l3 is SpotLight3D else (0.12 if pair[3] else 0.7)) * fog_k
+		l3.light_volumetric_fog_energy = (beam_fog if l3 is SpotLight3D else omni_fog_energy(bool(pair[3]), pair.size() > 4 and bool(pair[4]))) * fog_k
 		var rng_px := li.range_px
 		var gp := li.global_position
 		var pick := pair.size() > 4 and bool(pair[4])
