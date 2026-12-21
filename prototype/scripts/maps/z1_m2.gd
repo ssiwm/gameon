@@ -76,7 +76,7 @@ const NICHES := [
 ]
 ## Pierwszy plan przed płaszczyzną gry (`front3d.gd`, `FOREGROUND_PLAN.md` F2 — pilot): rury, kable i łańcuchy 3,5–5 m przed kamerą
 ## w hali stacji i w tunelu drezyny; pas wpisu od stropu (r0) do podłogi (r1), elementy przycięte do niego w rzucie na płaszczyznę gry.
-## "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`), tylko z flagą `--rockskin`.
+## "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`).
 const FRONT := [
 	{"set": "station", "c0": 66, "c1": 100, "r0": 18, "r1": 26, "shell": true, "build": "hall"},     # hala stacji (budynek 3D: szkielet z cegłą)
 	{"set": "station", "c0": 216, "c1": 246, "r0": 16, "r1": 26, "shell": true, "build": "hall", "floors": [22]},   # pompownia (budynek 3D: szkielet z cegłą, strop piętra z otworem)

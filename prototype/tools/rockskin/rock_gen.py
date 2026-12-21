@@ -1,4 +1,4 @@
-"""Skała podziemi (`--rockskin`), krok 1: geometria pasa powtarzalnego w poziomie (PERIOD = 32,04 m). Krok 2: `rock_bake.py`.
+"""Skała podziemi, krok 1: geometria pasa powtarzalnego w poziomie (PERIOD = 32,04 m). Krok 2: `rock_bake.py`.
 Rodzaje (`--kind`): ściana tła (12,2 m wysokości) oraz pasy obrzeża wnętrza: strop i boki (`roof`), podłoga (`floor`) i to samo z betonu
 (`croof`, `cfloor`).
 

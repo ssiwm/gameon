@@ -144,6 +144,17 @@ func _decals() -> Vector2i:
 		out.y += 1
 		if mat.albedo_texture.resource_path == Level3D.decal_path(nm):
 			out.x += 1
+	for n in _world().find_children("RockSkinDecal_*", "Decal", true, false):   # napisy rzutowane na skałę (`Rockskin3D.build_graffiti`)
+		var tex := (n as Decal).texture_albedo
+		if tex == null:
+			continue
+		var file := tex.resource_path.get_file() if tex.resource_path != "" else tex.resource_name
+		var nm := file.get_basename().trim_suffix("_pl")
+		if not ResourceLoader.exists(Level3D.DECAL_DIR + nm + "_pl.png"):
+			continue
+		out.y += 1
+		if file == Level3D.decal_path(nm).get_file():
+			out.x += 1
 	return out
 
 # ---------------------------------------------------------------- czekanie

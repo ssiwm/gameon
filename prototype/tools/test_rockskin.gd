@@ -1,6 +1,7 @@
 extends SceneTree
-## Test skały ścian tła z modeli (`scripts/rockskin3d.gd`, za flagą `--rockskin`, wyjątek R0 w `GDD.md` §23.3):
-## (1) bez flagi nic się nie zmienia: brak kafli skały, brak węzłów, moduły z dysku nawet się nie wczytują,
+## Test skały ścian tła z modeli (`scripts/rockskin3d.gd`, wyjątek R0 w `GDD.md` §23.3):
+## (1) skała jest włączona bez żadnej flagi, a wyłączona (dev `--norockskin`) zostawia płaskie ściany: brak kafli skały, brak węzłów, moduły
+##     z dysku nawet się nie wczytują,
 ## (2) pliki: komplet 12 modułów z trzema teksturami, jedna powierzchnia, rozmiar modułu pokrywa swoje pole z zakładem, budżet trójkątów,
 ##     a poziomy uproszczenia, których używa gra, mają cały brzeg (bez szpar na szwach modułów),
 ## (3) mapy z `"skin": true`: pasy z danych `FRONT`, kafle skały = ściana tła w pasie (ze skrzyniami przy ścianie), każdy kafel leży w polu
@@ -46,16 +47,16 @@ func _process(_dt: float) -> bool:
 	var maps := {}
 	for id in ["z1_m1", "z1_m2", "z1_m3"]:
 		maps[id] = map_of(id)
+	Rockskin3D.off = true
 	_check_off(maps)
-	Rockskin3D.force = true
-	_check(Rockskin3D.on(), "brak plików modułów w " + Rockskin3D.DIR)
+	Rockskin3D.off = false
+	_check(Rockskin3D.on(), "skała nie jest włączona domyślnie albo brak plików modułów w " + Rockskin3D.DIR)
 	if _fail == 0:
 		_check_files()
 		_check_paint()
 		for id: String in maps:
 			_check_map(id, maps[id])
 		_check(_turned > 0, "na żadnej mapie nie ma odbitego napisu na skale — test odbicia nic nie sprawdza")
-	Rockskin3D.force = false
 	Level3D.set_skin({})
 	Level3D.set_niches({}, [])
 	Level3D.set_shells([], [])
@@ -79,18 +80,18 @@ static func map_of(id: String) -> Dictionary:
 	m["MAP"] = Level3D.sky_edges(rows)
 	return m
 
-## (1) flaga wyłączona — stan domyślny gry.
+## (1) skała wyłączona (`--norockskin`).
 func _check_off(maps: Dictionary) -> void:
 	for id: String in maps:
 		var rows: Array = maps[id]["MAP"]
 		var front: Array = maps[id]["FRONT"]
 		setup(maps[id])
-		_check(Rockskin3D.cells(front, rows).is_empty(), "%s: kafle skały bez flagi" % id)
+		_check(Rockskin3D.cells(front, rows).is_empty(), "%s: kafle skały mimo wyłączenia" % id)
 		var root := Node3D.new()
 		Rockskin3D.build(root, rows, front, maps[id].get("NICHES", []))
-		_check(root.get_child_count() == 0, "%s: węzły skały bez flagi" % id)
+		_check(root.get_child_count() == 0, "%s: węzły skały mimo wyłączenia" % id)
 		root.free()
-	_check(Rockskin3D._meshes.is_empty(), "moduły wczytane bez flagi (pamięć)")
+	_check(Rockskin3D._meshes.is_empty(), "moduły wczytane mimo wyłączenia (pamięć)")
 
 ## (2) komplet plików.
 func _check_files() -> void:

@@ -1,6 +1,6 @@
 extends SceneTree
-## Test stropu, boków, podłogi i krawędzi przekroju z modeli (`scripts/rockring3d.gd`, za flagą `--rockskin`, `GDD.md` §23.3):
-## (1) bez flagi nic się nie zmienia: brak przyciętych kafli, brak węzłów, moduły z dysku nawet się nie wczytują,
+## Test stropu, boków, podłogi i krawędzi przekroju z modeli (`scripts/rockring3d.gd`, `GDD.md` §23.3):
+## (1) wyłączona (dev `--norockskin`) zostawia płaskie kafle: brak przyciętych kafli, brak węzłów, moduły z dysku nawet się nie wczytują,
 ## (2) pliki: komplet modułów każdego pasa z trzema teksturami i dwiema siatkami (`skin`, `cap`), budżet trójkątów, szwy sąsiednich modułów
 ##     szczelne; model tylko się cofa: nic w otworze (y) ani przed płaszczyzną przekroju (z), i nie głębiej niż wycięcie w kaflu (`CUT`), bo na
 ##     dnie wyłomu widać by było równą krawędź kafla; `cap` leży dokładnie w płaszczyznach cięcia; poziomy uproszczenia, których używa gra,
@@ -42,8 +42,9 @@ func _process(_dt: float) -> bool:
 	var maps := {}
 	for id in ["z1_m1", "z1_m2", "z1_m3"]:
 		maps[id] = RockskinTest.map_of(id)
+	Rockskin3D.off = true
 	_check_off(maps)
-	Rockskin3D.force = true
+	Rockskin3D.off = false
 	_check(Rockring3D.on(), "brak plików pasów w " + Rockring3D.DIR)
 	if _fail == 0:
 		for m: String in Rockring3D.STRIPS:
@@ -51,7 +52,6 @@ func _process(_dt: float) -> bool:
 				_check_files(strip, m == "C")
 		for id: String in maps:
 			_check_map(id, maps[id])
-	Rockskin3D.force = false
 	Level3D.set_skin({})
 	Level3D.set_niches({}, [])
 	Level3D.set_shells([], [])
@@ -60,17 +60,17 @@ func _process(_dt: float) -> bool:
 	quit(0 if _fail == 0 else 1)
 	return true
 
-## (1) flaga wyłączona — stan domyślny gry.
+## (1) skała wyłączona (`--norockskin`).
 func _check_off(maps: Dictionary) -> void:
 	for id: String in maps:
 		var rows: Array = maps[id]["MAP"]
 		var front: Array = maps[id]["FRONT"]
-		_check(Rockring3D.boxes(rows, front).is_empty(), "%s: przycięte kafle bez flagi" % id)
+		_check(Rockring3D.boxes(rows, front).is_empty(), "%s: przycięte kafle mimo wyłączenia" % id)
 		var root := Node3D.new()
 		Rockring3D.build(root, rows, front)
-		_check(root.get_child_count() == 0, "%s: węzły pasów bez flagi" % id)
+		_check(root.get_child_count() == 0, "%s: węzły pasów mimo wyłączenia" % id)
 		root.free()
-	_check(Rockring3D._parts.is_empty(), "moduły wczytane bez flagi (pamięć)")
+	_check(Rockring3D._parts.is_empty(), "moduły wczytane mimo wyłączenia (pamięć)")
 
 ## (2) komplet plików jednego pasa. Strop i boki: skała nad linią kafla (y ≥ 0), podłoga: pod nią (y ≤ 0).
 func _check_files(strip: String, concrete: bool) -> void:

@@ -30,7 +30,7 @@ DIRS = ["art/enemy3d", "art/items3d", "art/world3d", "art/char3d"]
 # BC7 zamiast BC1/DXT5 (compress/high_quality): ręce i bronie strzelnicy FPP (char3d/fp, 4K) ogląda się z bliska — BC1 dawał „kostkę”
 # na ciemnym metalu broni. Dwa razy więcej pamięci niż BC1, wciąż 4× mniej niż RGBA8.
 HQ_DIRS = {"fp"}
-# jak HQ_DIRS, ale tylko wybrane mapy: normalna w przestrzeni obiektu (`_osn`, skała ścian `--rockskin`) ma trzy równorzędne kanały,
+# jak HQ_DIRS, ale tylko wybrane mapy: normalna w przestrzeni obiektu (`_osn`, skała ścian `rockskin/`) ma trzy równorzędne kanały,
 # więc nie idzie jako mapa RG, a w BC1 fasetki łamały się w kostkę
 # maska blizn Trzoska (`_scars`): trzy niezależne układy w kanałach
 HQ_SUFFIXES = ("_osn", "_scars")

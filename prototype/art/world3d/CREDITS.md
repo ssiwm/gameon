@@ -29,7 +29,7 @@ Strefy wydobycia (`dig_ground.gd`, od 1.7.559) — Poly Haven (CC0), 1K po gradi
 i `dig_gravel` (żwir) `floor_pebbles_01` (Rob Tuytel), `dig_rock` (skała i żyła) `quarry_wall` (Dimitrios Savva); mieszane triplanarnie z `terrain`
 w ścianach wykopu i bryłkach urobku; `world_pbr_import.py --only=dig_dirt,dig_gravel,dig_rock`.
 
-Skała podziemi z modeli (`rockskin/`, próba za flagą `--rockskin`): geometria proceduralna z `tools/rockskin/`, kolor i faktura wypalone ze skanów
+Skała podziemi z modeli (`rockskin/`): geometria proceduralna z `tools/rockskin/`, kolor i faktura wypalone ze skanów
 Poly Haven (CC0) `rock_face` (stare ściany spękań), `rock_face_03` (świeże przełomy), `gravel_road` (miał na podłodze) i `rough_concrete` (beton hali);
 źródła w `art_src/world/polyhaven/tex/`.
 

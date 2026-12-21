@@ -1614,7 +1614,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			if paired:
 				pair["front_before"] = Front3D.world_state()],
 	]
-	if Rockskin3D.on():                                     # skała z modeli (próba, `--rockskin`); raz na mapę: zawał nie rusza jej pasów (`test_rockring.gd`)
+	if Rockskin3D.on():                                     # skała z modeli; raz na mapę: zawał nie rusza jej pasów (`test_rockring.gd`)
 		steps.insert(steps.find_custom(func(s: Array) -> bool: return s[0] == "decals") + 1, ["rock", func() -> void:
 			Rockskin3D.build(root, rows, front, niches)        # ściana tła; po dekalach, bo pod napisami jest równiejsza
 			Rockskin3D.build_graffiti(root)
