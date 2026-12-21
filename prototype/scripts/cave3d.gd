@@ -32,8 +32,8 @@ const JAMB := 2.4                          ## m: największy wysięg skalnego ob
 const JAMB_D := 1.6                        ## m: grubość obrzeża w głąb za czołem
 const FLOOR_UP := 0.25                     ## m: dno jaskini nad wierzchem gruntu (las ciągnął się do środka i wyglądał jak prześwit przez skałę; niżej grunt przebijał plamami)
 const RELIEF_MAX := 0.6                    ## m: najgłębsze miejsce brył czoła zbocza i obrzeża wylotu (za płaszczyzną z = zf)
-const RELIEF_CELL := 0.1                   ## m: siatka brył; przy 15 cm krawędzie brył szły w ząbki (płaskich styków 34% zamiast 52%)
-const RELIEF_SUB := 5                      ## podziały pary obrzeża (STEP): wiersze ościeża co ~0,1 m, te same co wiersze czoła na szwie
+const RELIEF_CELL := 0.15                  ## m: siatka brył; trójkąty cięte na stykach ścian (`_emit`), więc krawędzie proste i przy 15 cm (przy 10 cm ok. 125 tys. trójkątów)
+const RELIEF_SUB := 3                      ## podziały pary obrzeża (STEP): wiersze ościeża co ~0,17 m, te same co wiersze czoła na szwie
 const RELIEF_EDGE := 1.2                   ## nachylenie wygaszania brył przy brzegach (50°): spód i końce płyty, wierzchołek czoła
 const BED_C := 0.97077                     ## cos upadu warstw skały (13,9°)
 const BED_S := 0.24004                     ## sin upadu warstw skały
@@ -42,6 +42,7 @@ const SLAB := Vector2(0.8, 0.45)           ## m: komórka płytki na bryle (scho
 const FACE_CHUNKS := 3                     ## czoło zbocza w tylu węzłach na stronę: część poza kadrem odpada w odrzucaniu widoku i cieni latarki
 const P_BLK := 19                          ## parametry bryły w tablicy: podstawa, nachylenie u, v, 4 × (kierunek u, v, spadek, zasięg)
 const P_SLB := 3                           ## parametry płytki: stopień, nachylenie u, v
+const CROSS_IT := 5                        ## kroki połowienia przy szukaniu uskoku na krawędzi siatki (15 cm / 2⁵ ≈ 5 mm)
 
 static var _noise: FastNoiseLite
 static var _noise_big: FastNoiseLite
@@ -59,6 +60,18 @@ static var _t_o: Array[Vector2i] = [Vector2i.ZERO, Vector2i.ZERO]       ## tabli
 static var _t_w := PackedInt32Array([0, 0])                              ## szerokość tablicy,
 static var _t_s: Array[PackedVector2Array] = [PackedVector2Array(), PackedVector2Array()]   ## ziarna komórek (w jednostkach komórki)
 static var _t_p: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]   ## i ich parametry (P_BLK / P_SLB na komórkę)
+static var _sv := PackedVector3Array()     ## budowana płachta (`_sheet`): położenia — najpierw wierzchołki siatki, potem dodane
+static var _sn := PackedVector3Array()     ## normalne
+static var _sc := PackedColorArray()       ## kolory
+static var _si := PackedInt32Array()       ## indeksy trójkątów
+static var _sk := PackedInt64Array()       ## klucze ścian wierzchołków siatki (−1: wygaszenie)
+static var _sd := PackedFloat64Array()     ## m: głębokość wierzchołków siatki
+static var _sg := PackedVector2Array()     ## gradient głębokości w x–y: płaszczyzna ściany d + g · (q − p)
+static var _sz := 0.0                      ## z płaszczyzny płachty
+static var _xc := {}                       ## krawędź siatki → wierzchołki przecięcia ze stykiem ścian (`_xedge`)
+static var _cache_key := ""                ## ostatnia budowa (wpisy CAVES i `relief`): restart misji bierze siatki stąd zamiast liczyć je od nowa (~0,4 s na 1.1)
+static var _cache: Array = []             ## [nazwa węzła, ArrayMesh] ostatniej budowy
+static var _cache_n := 0                   ## liczba jaskiń ostatniej budowy
 
 ## Prostokąty kafli płyt [c0, r0, c1, r1] do materiału skały (`Level3D.rock_rects`).
 static func rock_rects(caves: Array) -> Array:
@@ -101,6 +114,13 @@ static func build(parent: Node3D, caves: Array) -> int:
 		_noise_col.seed = 23
 	if _mat == null:
 		_mat = Level3D.rock_material()                    # ten sam co płyta i wnęka: dwie skale tekstury, odcień z koloru wierzchołków
+	var key := var_to_str(caves) + str(relief)
+	if key == _cache_key:
+		for it: Array in _cache:
+			_node(parent, it[0], it[1])
+		return _cache_n
+	_cache_key = ""
+	_cache = []
 	var n := 0
 	for e: Dictionary in caves:
 		var b := _bounds(e)
@@ -118,8 +138,9 @@ static func build(parent: Node3D, caves: Array) -> int:
 		_occ = b
 		_rect(mesh, Vector3(x0, yb, zf), Vector3(x1 - x0, 0.0, 0.0), Vector3(0.0, 0.0, zd - zf), Vector3.DOWN, 1.0)
 		_rect(mesh, Vector3(x0, yg, zd), Vector3(x1 - x0, 0.0, 0.0), Vector3(0.0, yb - yg, 0.0), Vector3.BACK, 1.0)
-		_rect(mesh, Vector3(x0, yg, zf), Vector3(0.0, 0.0, zd - zf), Vector3(0.0, yb - yg, 0.0), Vector3.RIGHT, 0.6)
-		_rect(mesh, Vector3(x1, yg, zf), Vector3(0.0, 0.0, zd - zf), Vector3(0.0, yb - yg, 0.0), Vector3.LEFT, 0.6)
+		var zs := zf - (RELIEF_MAX + 0.05 if relief else 0.0)  # boki za bryłami ościeży (w ościeżu ich nie widać): przód boku sterczał listwą przed cofniętym ościeżem
+		_rect(mesh, Vector3(x0, yg, zs), Vector3(0.0, 0.0, zd - zs), Vector3(0.0, yb - yg, 0.0), Vector3.RIGHT, 0.6)
+		_rect(mesh, Vector3(x1, yg, zs), Vector3(0.0, 0.0, zd - zs), Vector3(0.0, yb - yg, 0.0), Vector3.LEFT, 0.6)
 		_rect(mesh, Vector3(x0, float(b["yg"]) + FLOOR_UP, zf), Vector3(x1 - x0, 0.0, 0.0), Vector3(0.0, 0.0, zd - zf), Vector3.UP, 0.12)
 		_occ = {}
 		# obrzeże wylotu: ościeża po bokach i warga pod stropem, nieregularne, z grubością w głąb
@@ -158,12 +179,17 @@ static func build(parent: Node3D, caves: Array) -> int:
 			var side := -1.0 if s == 0 else 1.0
 			_slope(mesh, x0 if s == 0 else x1, side, yt, yg, w, zf, zb, faces[s] if relief else [])
 		_node(parent, "Cave%d" % n, mesh)
+		_cache.append(["Cave%d" % n, mesh])
 		for s in faces.size():
 			for c in FACE_CHUNKS:
 				var fm: ArrayMesh = faces[s][c]
 				if fm.get_surface_count() > 0:
-					_node(parent, "Cave%dFace%s%d" % [n, "LR"[s], c], fm)
+					var nm := "Cave%dFace%s%d" % [n, "LR"[s], c]
+					_node(parent, nm, fm)
+					_cache.append([nm, fm])
 		n += 1
+	_cache_key = key
+	_cache_n = n
 	return n
 
 static func _node(parent: Node3D, nm: String, mesh: ArrayMesh) -> void:
@@ -443,22 +469,26 @@ static func _relief(x: float, y: float) -> float:
 	return d
 
 ## Płachta brył na płaszczyźnie z = `z`: proste kolumny base[k] → tip[k], wierzchołek co `dy` od podstawy (ostatni dokładnie na tip[k]);
-## `tip_gate` — bryły gasną do zera przy wierzchołku. `y0` (czoło zbocza): wiersze z jednego wyrażenia float64 (`_row`). Tablice
-## wierzchołków wprost do `add_surface_from_arrays` (SurfaceTool z `index()` był najwolniejszy), powierzchnia `sname`.
+## `tip_gate` — bryły gasną do zera przy wierzchołku. `y0` (czoło zbocza): wiersze z jednego wyrażenia float64 (`_row`). Trójkąty
+## z `_emit`, tablice wierzchołków wprost do `add_surface_from_arrays` (SurfaceTool z `index()` był najwolniejszy), powierzchnia `sname`.
 ## Zwraca wierzchołki końców kolumn (krawędź grzbietu obrzeża).
 static func _sheet(mesh: ArrayMesh, base: PackedVector2Array, tip: PackedVector2Array, z: float, dy: float, tip_gate: bool, sname: String, y0 := NAN) -> PackedVector3Array:
-	var V := PackedVector3Array()
-	var N := PackedVector3Array()
-	var C := PackedColorArray()
-	var I := PackedInt32Array()
-	var start := PackedInt32Array()                 # pierwszy wierzchołek każdej kolumny w V (wierzchołki siatki z normalną ściany bryły)
-	var keys := PackedInt64Array()
+	_sv = PackedVector3Array()
+	_sn = PackedVector3Array()
+	_sc = PackedColorArray()
+	_si = PackedInt32Array()
+	_sk = PackedInt64Array()
+	_sd = PackedFloat64Array()
+	_sg = PackedVector2Array()
+	_sz = z
+	_xc = {}
+	var start := PackedInt32Array()                 # pierwszy wierzchołek każdej kolumny (wierzchołki siatki z normalną ściany bryły)
 	var tv := PackedVector3Array()
 	for k in base.size():
 		var ln := base[k].distance_to(tip[k])
 		var dir := (tip[k] - base[k]) / maxf(ln, 1e-6)
 		var n := maxi(0, int(ceil(ln / dy - 1e-4)))
-		start.append(V.size())
+		start.append(_sv.size())
 		for r in n + 1:
 			var s := minf(float(r) * dy, ln)
 			var p := base[k] + dir * s
@@ -473,12 +503,17 @@ static func _sheet(mesh: ArrayMesh, base: PackedVector2Array, tip: PackedVector2
 				d = RELIEF_EDGE * (ln - s)
 				key = -1
 			var q := Vector3(p.x, p.y, z - d)
-			V.append(q)
-			N.append(Vector3(_rg.x, _rg.y, 1.0).normalized())
-			C.append(_col(q))
-			keys.append(key)
-		tv.append(V[V.size() - 1])
-	start.append(V.size())
+			_sv.append(q)
+			_sn.append(Vector3(_rg.x, _rg.y, 1.0).normalized())
+			_sc.append(_col(q))
+			_sk.append(key)
+			_sd.append(d)
+			_sg.append(_rg)
+		tv.append(_sv[_sv.size() - 1])
+	start.append(_sv.size())
+	if not tip_gate:                                # krawędź wierzchołków obrzeża dzieli z grzbietem: bez przecięć (grzbiet idzie prosto)
+		for k in base.size() - 1:
+			_xc[(start[k + 1] - 1) * 1048576 + start[k + 2] - 1] = PackedInt32Array()
 	for k in base.size() - 1:
 		var sa := start[k]
 		var sb := start[k + 1]
@@ -490,49 +525,171 @@ static func _sheet(mesh: ArrayMesh, base: PackedVector2Array, tip: PackedVector2
 			var b0 := sb + mini(r, nb - 1)
 			var b1 := sb + mini(r + 1, nb - 1)
 			# przekątna czworokąta: ta, której końce leżą na jednej ścianie bryły; obie albo żadna — mniejsza różnica głębokości
-			var ac := keys[a0] >= 0 and keys[a0] == keys[b1]
-			var bd := keys[b0] >= 0 and keys[b0] == keys[a1]
-			if ac if ac != bd else absf(V[a0].z - V[b1].z) <= absf(V[b0].z - V[a1].z):
-				_tri_i(V, N, C, I, keys, a0, b0, b1)
-				_tri_i(V, N, C, I, keys, a0, b1, a1)
+			var ac := _sk[a0] >= 0 and _sk[a0] == _sk[b1]
+			var bd := _sk[b0] >= 0 and _sk[b0] == _sk[a1]
+			if ac if ac != bd else absf(_sv[a0].z - _sv[b1].z) <= absf(_sv[b0].z - _sv[a1].z):
+				_emit(a0, b0, b1)
+				_emit(a0, b1, a1)
 			else:
-				_tri_i(V, N, C, I, keys, a0, b0, a1)
-				_tri_i(V, N, C, I, keys, b0, b1, a1)
-	if I.is_empty():
-		return tv
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = V
-	arr[Mesh.ARRAY_NORMAL] = N
-	arr[Mesh.ARRAY_COLOR] = C
-	arr[Mesh.ARRAY_INDEX] = I
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	mesh.surface_set_name(mesh.get_surface_count() - 1, sname)
+				_emit(a0, b0, a1)
+				_emit(b0, b1, a1)
+	if not _si.is_empty():
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = _sv
+		arr[Mesh.ARRAY_NORMAL] = _sn
+		arr[Mesh.ARRAY_COLOR] = _sc
+		arr[Mesh.ARRAY_INDEX] = _si
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mesh.surface_set_name(mesh.get_surface_count() - 1, sname)
+	_sv = PackedVector3Array()
+	_sn = PackedVector3Array()
+	_sc = PackedColorArray()
+	_si = PackedInt32Array()
+	_xc = {}
 	return tv
 
-## Trójkąt wierzchołków siatki i, j, l: cały na jednej ścianie bryły (ten sam klucz) — wierzchołki siatki z normalną ściany; inaczej
-## (przez krawędź bryły, uskok albo wygaszenie) trzy nowe wierzchołki z normalną trójkąta — twarda krawędź. Przód zgodnie z ruchem
-## wskazówek zegara widziany od +z (kamera); zdegenerowane pomija.
-static func _tri_i(V: PackedVector3Array, N: PackedVector3Array, C: PackedColorArray, I: PackedInt32Array, keys: PackedInt64Array, i: int, j: int, l: int) -> void:
-	var fn := (V[j] - V[i]).cross(V[l] - V[i])
-	if fn.length_squared() < 1e-12:
+## Trójkąt wierzchołków siatki i, j, l (przód zgodnie z ruchem wskazówek zegara widziany od +z — kamera; zdegenerowane pomija). Cały
+## na jednej ścianie bryły (ten sam klucz): wierzchołki siatki z normalną ściany. Przez styk dwóch ścian (dwa klucze, przecięcia na dwóch
+## krawędziach): podział dokładnie na styku, każda część z normalną swojej ściany, przy uskoku (sąsiednie bryły, płytki) pionowy stopień —
+## cięciwa przez styk robiła na krawędziach brył ząbki co oczko siatki. Reszta (trzy ściany, wygaszenie, styk bez czystego przecięcia):
+## cięciwa albo wachlarz ze środka przez przecięcia krawędzi, z normalnymi trójkątów (twarde krawędzie).
+static func _emit(i: int, j: int, l: int) -> void:
+	var fn := (_sv[j] - _sv[i]).cross(_sv[l] - _sv[i])
+	if fn.length_squared() == 0.0:
 		return
 	if fn.z > 0.0:
 		var t := j
 		j = l
 		l = t
-		fn = -fn
-	if keys[i] >= 0 and keys[i] == keys[j] and keys[j] == keys[l]:
-		I.append(i)
-		I.append(j)
-		I.append(l)
+	if _sk[i] >= 0 and _sk[i] == _sk[j] and _sk[j] == _sk[l]:
+		_si.append(i)
+		_si.append(j)
+		_si.append(l)
 		return
-	var nf := -fn.normalized()
-	for v: int in [i, j, l]:
-		I.append(V.size())
-		V.append(V[v])
-		N.append(nf)
-		C.append(C[v])
+	var vs := [i, j, l]
+	var e := [_xedge(i, j), _xedge(j, l), _xedge(l, i)]       # krawędź k od vs[k] do vs[k + 1]: [wierzchołek po stronie początku, końca]
+	var nx := 0
+	var free := -1
+	for k in 3:
+		if (e[k] as PackedInt32Array).is_empty():
+			free = k
+		else:
+			nx += 1
+	if nx == 0:
+		_tri_hard(i, j, l)
+		return
+	if nx == 2:
+		var a: int = vs[free]                                    # krawędź a–b bez przecięcia, c — samotny wierzchołek drugiej ściany
+		var b: int = vs[(free + 1) % 3]
+		var c: int = vs[(free + 2) % 3]
+		if _sk[a] == _sk[b] and _sk[c] != _sk[a]:
+			var x2: PackedInt32Array = e[(free + 1) % 3]          # na b–c: [strona b, strona c]
+			var x1: PackedInt32Array = e[(free + 2) % 3]          # na c–a: [strona c, strona a]
+			_poly(PackedInt32Array([a, b, x2[0], x1[1]]))         # ściana a i b
+			_poly(PackedInt32Array([x2[1], c, x1[0]]))            # ściana c
+			_tri_hard(x1[1], x2[0], x2[1])                         # stopień między nimi (przy styku ciągłym zdegenerowany — pominięty)
+			_tri_hard(x1[1], x2[1], x1[0])
+			return
+	var loop := PackedInt32Array()
+	for k in 3:
+		loop.append(vs[k])
+		var x: PackedInt32Array = e[k]
+		if not x.is_empty():
+			loop.append(x[0])
+			loop.append(x[1])
+	var mid := (_sv[i] + _sv[j] + _sv[l]) / 3.0
+	var ic := _xvert(mid, Vector3.BACK)
+	for k in loop.size():
+		_tri_hard(ic, loop[k], loop[(k + 1) % loop.size()])
+
+## Wielokąt wypukły wierzchołków płachty na jednej ścianie bryły (wspólne normalne ściany): wachlarz od pierwszego, zdegenerowane pominięte.
+static func _poly(p: PackedInt32Array) -> void:
+	for k in range(1, p.size() - 1):
+		if (_sv[p[k]] - _sv[p[0]]).cross(_sv[p[k + 1]] - _sv[p[0]]).length_squared() == 0.0:
+			continue
+		_si.append(p[0])
+		_si.append(p[k])
+		_si.append(p[k + 1])
+
+## Trójkąt z normalną trójkąta (twarda krawędź): trzy nowe wierzchołki z położeniem i kolorem wierzchołków a, b, c.
+static func _tri_hard(a: int, b: int, c: int) -> void:
+	var cr := (_sv[b] - _sv[a]).cross(_sv[c] - _sv[a])
+	if cr.length_squared() == 0.0:
+		return
+	var nf := -cr.normalized()
+	for v: int in [a, b, c]:
+		_si.append(_sv.size())
+		_sv.append(_sv[v])
+		_sn.append(nf)
+		_sc.append(_sc[v])
+
+## Nowy wierzchołek płachty (położenie `p`, normalna `n`); zwraca jego numer.
+static func _xvert(p: Vector3, n: Vector3) -> int:
+	_sv.append(p)
+	_sn.append(n)
+	_sc.append(_col(p))
+	return _sv.size() - 1
+
+## Przecięcie krawędzi siatki u–v ze stykiem dwóch ścian: [wierzchołek po stronie u, po stronie v] (ten sam punkt przy styku ciągłym,
+## dwa nad sobą przy uskoku) albo pusto. Liczone raz na krawędź — oba trójkąty krawędzi dostają te same wierzchołki (bez szczelin).
+static func _xedge(u: int, v: int) -> PackedInt32Array:
+	var lo := mini(u, v)
+	var key := lo * 1048576 + maxi(u, v)
+	var r: PackedInt32Array
+	if _xc.has(key):
+		r = _xc[key]
+	else:
+		r = _xcross(lo, maxi(u, v))
+		_xc[key] = r
+	if r.is_empty() or u == lo:
+		return r
+	return PackedInt32Array([r[1], r[0]])
+
+## Styk ścian na krawędzi u–v (u < v): klucze różne, oba ≥ 0 (bez wygaszenia). Połowienie odcinka po kluczu `_relief` (kierunek
+## z położeń końców, więc płachty po obu stronach szwu liczą ten sam punkt); trzecia ściana po drodze — pusto (cięciwa). Ściany jednej
+## bryły stykają się ciągle: punkt to równość ich płaszczyzn (prosta krawędź). Inaczej uskok w połowie przedziału, głębokość z płaszczyzny
+## każdej strony.
+static func _xcross(u: int, v: int) -> PackedInt32Array:
+	var ku := _sk[u]
+	var kv := _sk[v]
+	if ku < 0 or kv < 0 or ku == kv:
+		return PackedInt32Array()
+	var a := u
+	var b := v
+	if _sv[b] < _sv[a]:
+		a = v
+		b = u
+	var pa := Vector2(_sv[a].x, _sv[a].y)
+	var ev := Vector2(_sv[b].x, _sv[b].y) - pa
+	var lo := 0.0
+	var hi := 1.0
+	for it in CROSS_IT:
+		var tm := (lo + hi) * 0.5
+		var q := pa + ev * tm
+		_relief(q.x, q.y)
+		if _rk == _sk[a]:
+			lo = tm
+		elif _rk == _sk[b]:
+			hi = tm
+		else:
+			return PackedInt32Array()
+	var ga := _sg[a]
+	var gb := _sg[b]
+	var t := (lo + hi) * 0.5
+	var cont := false
+	var den := (ga - gb).dot(ev)
+	if absf(den) > 1e-9:
+		var tr := -(_sd[a] - _sd[b] + gb.dot(ev)) / den
+		if tr > lo and tr < hi:                                # punkt zawsze wewnątrz krawędzi: na wierzchołku siatki dawał pionowe drzazgi
+			t = tr
+			cont = true
+	var da := clampf(_sd[a] + ga.dot(ev * t), 0.0, RELIEF_MAX)
+	var db := da if cont else clampf(_sd[b] + gb.dot(ev * (t - 1.0)), 0.0, RELIEF_MAX)
+	var q := pa + ev * t
+	var ia := _xvert(Vector3(q.x, q.y, _sz - da), _sn[a])
+	var ib := _xvert(Vector3(q.x, q.y, _sz - db), _sn[b])
+	return PackedInt32Array([ia, ib]) if a == u else PackedInt32Array([ib, ia])
 
 ## Odcień skały wierzchołka czoła (jak w `_tri`); alfa 1 — pełne niebo, czoło jest na zewnątrz.
 static func _col(p: Vector3) -> Color:
