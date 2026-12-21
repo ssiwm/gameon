@@ -35,11 +35,11 @@ const CAM_LOCK := [4, 14]
 ## Oko kamery 3D 3,4 m nad środkiem kadru zamiast 2,2 m z misji (view3d.gd `eye_up_for`): środek pasa wypada na stropie między pokładami,
 ## więc przy 2,2 m oko stało 1,5 m nad podłogą parteru i ta była tylko kreską; przy 3,4 m czyta się jak pokład (zrzuty E3, przy 4,6 m piwnica się spłaszcza).
 const EYE_UP := 3.4
-## Rekwizyty bez znaczników (hub_prop.gd): [rodzaj, kolumna mapy, wiersz podłogi, parametry]. Skrzynie prasy 32–48 px na prawo od „x”,
+## Rekwizyty bez znaczników (hub_prop.gd): [rodzaj, kolumna mapy, wiersz podłogi, parametry]. Skrzynia prasy 32 px na prawo od „x”,
 ## skrzynia wojskowa 16 px na lewo i beczka 32 px na prawo od „z” (press_bench.gd, pyro_bench.gd); okno z prognozą przy radiostacji.
 const HUB_PROPS := [
 	["pipes", 10, 14, [20]], ["pipes", 41, 14, [51]],
-	["crate", 32, 14, []], ["crate", 33, 14, []], ["mil_crate", 35, 14, []], ["barrel", 38, 14, []], ["scrap_pile", 40, 14, []],
+	["crate", 32, 14, []], ["mil_crate", 35, 14, []], ["barrel", 38, 14, []], ["scrap_pile", 40, 14, []],
 	["generator", 43, 14, []], ["compressor", 46, 14, []], ["d7", 48, 14, []],
 	["window", 45, 9, [3]],
 	# meble stawiane ręcznie (HUB_LAYOUT_PLAN.md E5, hub_prop.gd FURNITURE): [rodzaj, kolumna, wiersz podłogi, [przesunięcie px, głębia z m, odbicie]]
@@ -92,9 +92,10 @@ const SIGNS := [
 const NO_DECALS := [[24, 26, 5, 8], [5, 9, 10, 13]]
 ## Pierwszy plan z przekrojem (`front3d.gd`) i bryły bunkra (`building3d.gd`, typ „vault”): dwie kondygnacje jedna nad drugą; słupy tylko
 ## na granicach pomieszczeń (klucz "bays": śluza | warsztat | pion | zbrojownia | radiostacja i odprawa), nie co 5 m.
+const RIBS := [0.2, 0.42, 0.6]            ## żebra stropu [m]: szerokość, wysokość, o ile kończą się przed przekrojem (`building3d.gd`)
 const FRONT := [
-	{"set": "bunker", "c0": 0, "c1": 52, "r0": 4, "r1": 9, "shell": true, "build": "vault", "bays": [10, 20, 28, 41], "cut_cols": false},       # parter
-	{"set": "bunker", "c0": 0, "c1": 52, "r0": 9, "r1": 14, "shell": true, "build": "vault", "bays": [10, 20, 28, 41], "cut_cols": false},      # piwnica
+	{"set": "bunker", "c0": 0, "c1": 52, "r0": 4, "r1": 9, "shell": true, "build": "vault", "bays": [10, 20, 28, 41], "cut_cols": false, "ribs": RIBS, "skip": [[7, 7], [46, 51]]},       # parter; bez rury przed tabliczką szafek i nad strefą wyjścia
+	{"set": "bunker", "c0": 0, "c1": 52, "r0": 9, "r1": 14, "shell": true, "build": "vault", "bays": [10, 20, 28, 41], "cut_cols": false, "ribs": RIBS},      # piwnica
 ]
 const FRONT_SKIP := []                     ## [c0, c1] bez pierwszego planu
 ## Radio: kolejne linie pokazuje HUD w pierwszych sekundach pobytu.

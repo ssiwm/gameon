@@ -871,4 +871,5 @@ func _t_leave() -> void:
 	await _frames(2)
 	Input.action_release("interact")
 	await _frames(3)
+	check("podpowiedź klawiszy gaśnie po %.0f s, bo leży na tablicach" % RangeView.HINT_S, RangeView.hint_alpha(1.0) == 1.0 and RangeView.hint_alpha(RangeView.HINT_S + 1.0) == 0.0)
 	check("[E] wychodzi: zwykłe strzelanie wraca", player.fp == null and wc.range_sink == null and not wc.practice and not is_instance_valid(fp) and not player.in_range)
