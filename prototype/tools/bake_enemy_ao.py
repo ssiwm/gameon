@@ -19,7 +19,8 @@ Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowne JPEG p
 - Stalker (STALKER_PLAN.md ST5): po wypieku AO materiał skóry od nowa — chropowatość w G, maska warstwy wody w B i ciemne albedo włosów
   i przepaski. Liczy to `enemy_skin.py` z AO, wag kości i tekstur źródłowych `art_src/enemies_f4/stalker_base.glb`.
 - Trzosek (raport Trzosek-AAA V4): mokre mięśnie, suche kolce i ścięgna w G, B puste, a w mapie normalnych dodane włókna. Z tekstur 4096 px modelu
-  z Tripo (`enemy_skin.py` `MUSCLE`), więc drugi przebieg daje to samo; kolor bez zmian.
+  z Tripo (`enemy_skin.py` `MUSCLE`), więc drugi przebieg daje to samo; kolor bez zmian. Mapa normalnych bezstratnie w WebP (`EXT_texture_webp`,
+  jak Wołek, od przebudowy modelu 20 tys. trójkątów): JPEG 95 dawał w zbliżeniu bloki 8 × 8 na włóknach 2–3 px.
 - Wypisuje proponowaną siłę AO (`ao_strength` w SPEC `enemy3d.gd`): albedo z generatorów ma już część cienia we wnękach, więc AO dokłada
   tylko brakującą część ściemnienia (`_strength`).
 - Łupacz ma AO ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`, 1.7.864): bez wypieku, tylko w `--check`; Mimik nie ma własnego
@@ -334,6 +335,21 @@ def _decode(raw):
     return Image.open(io.BytesIO(raw))
 
 
+def _webp_lossless(doc, image_index, img):
+    """Obraz `image_index` jako bezstratny WebP: bajty do podmiany widoku, a tekstury z tym obrazem dostają `EXT_texture_webp`."""
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="WEBP", lossless=True, method=6)
+    doc["images"][image_index]["mimeType"] = "image/webp"
+    for t in doc["textures"]:
+        if t.get("source") == image_index:
+            t.setdefault("extensions", {})["EXT_texture_webp"] = {"source": t.pop("source")}
+    for key in ("extensionsUsed", "extensionsRequired"):
+        names = doc.setdefault(key, [])
+        if "EXT_texture_webp" not in names:
+            names.append("EXT_texture_webp")
+    return buf.getvalue()
+
+
 # ---------------------------------------------------------------- przebieg
 
 def _blender():
@@ -392,9 +408,8 @@ def bake_kind(kind, samples, force):
             if kind in MUSCLE_OK:
                 orm, normal = _muscle(kind, doc, bin_data, orm)
                 nrm_i = texture_image(doc, doc["materials"][mi]["normalTexture"]["index"])
-                # bez podpróbkowania barwy i w lepszej jakości: włókna mają 2–3 px, a normalne siedzą w kanałach, które JPEG uśrednia
-                replace[doc["images"][nrm_i]["bufferView"]] = _jpeg(Image.fromarray(np.round(np.clip(normal, 0.0, 1.0) * 255.0).astype(np.uint8)), 95)
-                doc["images"][nrm_i]["mimeType"] = "image/jpeg"
+                # bezstratnie (WebP, jak Wołek): włókna mają 2–3 px, a JPEG nawet w jakości 95 dawał w normalnych bloki 8 × 8 widoczne w zbliżeniu
+                replace[doc["images"][nrm_i]["bufferView"]] = _webp_lossless(doc, nrm_i, Image.fromarray(np.round(np.clip(normal, 0.0, 1.0) * 255.0).astype(np.uint8)))
             raw = _jpeg(Image.fromarray(np.round(orm * 255.0).astype(np.uint8)))
             replace[doc["images"][img_i]["bufferView"]] = raw
             doc["images"][img_i]["mimeType"] = "image/jpeg"
