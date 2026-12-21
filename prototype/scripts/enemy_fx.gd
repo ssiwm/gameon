@@ -254,6 +254,37 @@ static func paw(parent: Node, at: Vector2, dir: float, surf: String) -> void:
 	if surf in ["dirt", "concrete"]:
 		Vfx.chips(parent, at, Vector2(-dir, -1.1).normalized(), col.darkened(0.45), 4, "chip", 85.0, Vector2(0.5, 1.0))
 
+## Skoczek przekłada łapę po stropie w poruszeniu (raport Skoczek-AAA L1, S2): ciche skrobnięcie pazurów i chrzęst okruchów, pył i okruchy
+## w dół. Okruchy lecą szybko do podłogi (`fall` px), więc wpadają w kadr także spod stropu wysokiej hali, nad górną krawędzią ekranu (L6).
+## Bez hałasu w NoiseMgr: zgrzyt słyszy gracz, nie inni wrogowie. `k` — dłoń 1, stopa ciszej.
+static func grip(parent: Node, at: Vector2, k: float, fall: float) -> void:
+	Audio.play_variant_at("claw_scrape", 3, at, Audio.BUS_WORLD, -16.0 + 3.0 * k, 1.4, 0.1)
+	Audio.play_variant_at("dig_gravel", 3, at, Audio.BUS_WORLD, -24.0 + 3.0 * k, 1.5, 0.1)
+	if parent == null:
+		return
+	var g := 520.0
+	var life := clampf(sqrt(2.0 * fall / g), 0.2, 1.0)
+	# strużka pyłu spod pazura: cieniowana (w mroku nie świeci), drobna — większy obłok w świetle czołówki wyglądał jak plamy światła na ciele
+	Vfx.burst(parent, at + Vector2(0.0, 1.0), Color(0.52, 0.49, 0.44, 0.6), int(round(3.0 + 2.0 * k)), 2.0, 10.0, Vector2.DOWN, 30.0, 24.0, 1.1,
+		Vector2(0.9, 1.8), false, true, {"fade": true, "explosiveness": 0.8})
+	# okruchy lecą do podłogi: w kadrze przy stropie poza ekranem (L6)
+	Vfx.burst(parent, at, Color(0.4, 0.36, 0.31), int(round(2.0 + 1.0 * k)), 0.0, 16.0, Vector2.DOWN, 22.0, g, life, Vector2(0.9, 1.6), false, false, {"mesh": "chip"})
+
+## Kropla z pyska wiszącego Skoczka (V3, S2): spada do podłogi (`fall` px) i cicho kapie; słychać ją tylko z bliska (ok. 6 m), widać w świetle.
+static func drip(parent: Node, at: Vector2, fall: float) -> void:
+	var g := 480.0
+	var t := sqrt(2.0 * fall / g)
+	if parent != null:
+		Vfx.burst(parent, at, Color(0.55, 0.6, 0.5, 0.8), 1, 0.0, 2.0, Vector2.DOWN, 4.0, g, clampf(t, 0.1, 1.2), Vector2(0.35, 0.5), false, true,
+			{"explosiveness": 1.0})
+	var tree := parent.get_tree() if parent != null and parent.is_inside_tree() else Engine.get_main_loop() as SceneTree
+	var floor_at := at + Vector2(0.0, fall)
+	if local_dist(tree, floor_at) < DRIP_HEAR and tree != null:
+		tree.create_timer(t).timeout.connect(func() -> void:
+			Audio.play_variant_at("drip", 3, floor_at, Audio.BUS_WORLD, -20.0, 1.15, 0.12))
+
+const DRIP_HEAR := 75.0                      ## px (ok. 6 m): dalej kropli nie słychać
+
 ## Para łap Trzoska na ziemi (raport Trzosek-AAA S1): pazury na betonie i blasze, miękkie poduszki w ziemi, chlupnięcie w wodzie. Dwie pary na cykl
 ## galopu, czyli ok. 6 uderzeń na sekundę: wilka słychać, zanim go widać. `run` — galop, w stępie ciszej o `walk` dB (SPEC `paws`); `hind` — tylna
 ## para, niżej i mocniej, co drugi sus z pyłem; `n` — numer kontaktu. Bez wstrząsu kamery i bez hałasu w NoiseMgr: krok wilka nikogo nie budzi.
