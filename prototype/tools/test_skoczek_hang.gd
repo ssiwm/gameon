@@ -4,6 +4,8 @@ extends SceneTree
 ## do stropu, przekłada łapy po kolei (zdarzenie `grip` w miejscu odłożonej łapy, przy stropie) i obraca głowę do gracza. Puszczenie (`letgo`):
 ## dłonie schodzą w dół, stopy trzymają. Połysk oczu w snopie latarki (`shine`). Model wysyła zdarzenia efektów (`fx_on`) — do 1.7.925 ich nie
 ## odbierał view3d.gd i pył, okruchy oraz krople nie powstawały.
+## Etap 2 (1.7.926, A2): spadek spod stropu z łapami szeroko (`_drop_fall`), szerzej niż w zwykłym skoku; lądowanie ugina go na czterech łapach
+## mocniej niż zwykły klucz `landing` (`land_k`); skok pod strop (`climb`) odwraca go do góry nogami już w locie.
 ##   godot --headless --path prototype -s tools/test_skoczek_hang.gd     → ostatni wiersz: [SKOCZEK-HANG] PASS / FAIL (n)
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const PX := 1.8 / 22.0
@@ -103,6 +105,7 @@ func _process(_delta: float) -> bool:
 		return false
 	_test_grip()
 	_test_shine()
+	_test_fall()
 	print("[SKOCZEK-HANG] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 	return true
@@ -183,3 +186,72 @@ func _test_shine() -> void:
 	_ok(eb.emission_energy_multiplier < ea.emission_energy_multiplier * 1.05, "połysk gaśnie, gdy snop odchodzi (%.2f)" % eb.emission_energy_multiplier)
 	a.free()
 	b.free()
+
+## Klatka ruchu na ziemi albo w locie (`grounded`, `air_vy`), bez zwisu — jak view3d.gd dla obudzonego Skoczka.
+func _fly(e: Node3D, info: Dictionary, anim: String, grounded: bool, vy: float) -> void:
+	var full := {"grounded": grounded, "rest": false, "alive": true, "hit_seq": 0, "hit_at": Vector2.ZERO, "hit_from": 1, "hp_frac": 1.0,
+		"stir": false, "letgo": false, "shine": 0.0, "climb": false}
+	full.merge(info, true)
+	e.motion_context(full)
+	e.track_hits(full)
+	e.pose(DT, anim, false, Color.WHITE, 0.0, 1, true, vy, 0, false, 0.0, 0.0)
+	e.take_fx()
+
+## Rozstaw na boki (m, oś Z szkieletu × skala): x — dłonie, y — stopy.
+func _width(e: Node3D) -> Vector2:
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var z := func(bone: String) -> float:
+		return (sk.global_transform * sk.get_bone_global_pose(b[bone]).origin - sk.global_transform * Vector3.ZERO).dot(sk.global_transform.basis.z.normalized())
+	return Vector2(absf(z.call("RightHand") - z.call("LeftHand")), absf(z.call("RightFoot") - z.call("LeftFoot")))
+
+func _hips_up(e: Node3D) -> float:
+	return _bone_y(e, "Hips") - e.global_position.y
+
+func _test_fall() -> void:
+	var e := _make()                                    # spada spod stropu
+	var j := _make()                                    # zwykły skok z ziemi, z kluczem lądowania bez `land_k`
+	var plain: Dictionary = (j.get("_spec") as Dictionary).duplicate()
+	plain["land_k"] = 1.0
+	j.set("_spec", plain)
+	_go(e, {"stir": false, "letgo": false, "shine": 0.0, "look": Vector3.ZERO}, 1.0)
+	for i in 60:
+		_fly(j, {}, "idle", true, 0.0)
+	var vy := 40.0
+	var spread := Vector2.ZERO
+	var flat := Vector2.ZERO
+	for i in 20:                                        # ok. 0,33 s lotu jak spadek 56 px (enemy_ambusher.gd `on_wake`: 40 px/s na start)
+		vy += 900.0 * DT
+		_fly(e, {}, "windup", false, vy)
+		_fly(j, {}, "windup", false, vy)
+		if i == 12:
+			spread = _width(e)
+			flat = _width(j)
+	print("[SKOCZEK-HANG] lot: rozstaw dłoni %.3f m (skok %.3f), stóp %.3f m (skok %.3f)" % [spread.x, flat.x, spread.y, flat.y])
+	_ok(bool(e.get("_drop_fall")) and not bool(j.get("_drop_fall")), "spadek: poza lotu spod stropu tylko po puszczeniu stropu")
+	_ok(spread.x > flat.x + 0.06 and spread.y > flat.y + 0.06, "spadek: dłonie i stopy szeroko na boki (dłonie %.2f vs %.2f m, stopy %.2f vs %.2f m)" % [spread.x, flat.x, spread.y, flat.y])
+	var low_e := INF
+	var low_j := INF
+	for i in 50:
+		_fly(e, {}, "idle", true, 0.0)
+		_fly(j, {}, "idle", true, 0.0)
+		if i < 18:
+			low_e = minf(low_e, _hips_up(e))
+			low_j = minf(low_j, _hips_up(j))
+	var drop_e := _hips_up(e) - low_e
+	var drop_j := _hips_up(j) - low_j
+	print("[SKOCZEK-HANG] lądowanie: biodra w dół o %.3f m (bez `land_k` %.3f m)" % [drop_e, drop_j])
+	_ok(not bool(e.get("_drop_fall")), "lądowanie: koniec pozy lotu")
+	_ok(drop_e > 0.05 and drop_e > drop_j * 1.4, "lądowanie: ugięcie na czterech łapach mocniejsze niż zwykłe (%.3f vs %.3f m)" % [drop_e, drop_j])
+	# skok pod strop: `climb` odwraca go już w locie; zwykły skok w górę nie
+	var up := _make()
+	for i in 30:
+		_fly(up, {}, "idle", true, 0.0)
+		_fly(j, {}, "idle", true, 0.0)
+	for i in 12:
+		_fly(up, {"climb": true}, "idle", false, -300.0 + 900.0 * DT * i)
+		_fly(j, {}, "idle", false, -300.0 + 900.0 * DT * i)
+	_ok(float(up.get("_inv_w")) > 0.6 and float(j.get("_inv_w")) < 0.01, "skok pod strop: do góry nogami już w locie (`_inv_w` %.2f, zwykły skok %.2f)" % [float(up.get("_inv_w")), float(j.get("_inv_w"))])
+	_ok(not bool(up.get("_drop_fall")), "skok pod strop: bez pozy spadku")
+	for n in [e, j, up]:
+		n.free()

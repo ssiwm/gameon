@@ -231,10 +231,12 @@ const SPEC := {
 	# Zwis (etap 1, A1, V3, L6): `ceiling_grip` — dłonie i stopy na spodzie stropu (`_ceiling_grip`), oddech, przełożenia łap z pyłem i zgrzytem
 	# w poruszeniu, krople z pyska, połysk oczu w pobliżu snopu latarki; `hang_h` px od stropu do punktu symulacji (do 1.7.924 model wisiał
 	# o `frame_h` wyżej i do połowy chował się w stropie); `track` — głowa za graczem w poruszeniu (enemy_ambusher.gd `view_extra`)
+	# Walka (etap 2, A2): `land_k` — ugięcie na czterech łapach po lądowaniu (× klucz `landing`), spadek spod stropu z łapami szeroko (`_drop_fall`),
+	# skok pod strop (`climb`) obraca go do góry nogami już w locie
 	"skoczek": {"ao_strength": 0.4, "flare": 0.58, "eye_light": {"range": 0.85, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.22, -0.06, 0.24]},
 		"fit": ["height", 17.0], "frame_h": 26.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true,
 		"eyes": true, "eye_off": [0.112, 0.088, 0.049, 0.017], "eye_r": 0.011, "eye_lamp": true,
-		"ceiling_grip": true, "hang_h": 14.0, "track": [0.0, 0.0, 50.0, 50.0]},
+		"ceiling_grip": true, "hang_h": 14.0, "track": [0.0, 0.0, 50.0, 50.0], "land_k": 1.8},
 	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
 	"zerca": {"ao_strength": 0.4, "flare": 0.52, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
@@ -1235,6 +1237,7 @@ func motion_context(info: Dictionary) -> void:
 	if _spec.get("ceiling_grip", false):
 		_stir_on = bool(info.get("stir", false))
 		_letgo_on = bool(info.get("letgo", false))
+		_climb_on = bool(info.get("climb", false))
 		_shine_target = float(info.get("shine", 0.0))
 	if not _plate_mats.is_empty():
 		var mask := int(info.get("shell", 7))                             # enemy_mole.gd `view_extra`: bit = płyta cała
@@ -1842,6 +1845,11 @@ const SHINE_COLOR := Color(0.86, 1.0, 0.66)  ## blady, zielonkawy odblask jak oc
 var _stir_on := false
 var _letgo_on := false
 var _shine_target := 0.0
+var _climb_on := false                      ## Skoczek skacze pod strop (enemy_ambusher.gd `climbing`): w locie już do góry nogami
+var _drop_fall := false                     ## spada spod stropu (od puszczenia do lądowania): łapy szeroko, pazury w dół (A2)
+const DROP_ARMS := 20.0                     ## stopnie: dłonie w locie spod stropu lekko w przód…
+const DROP_LEGS := -14.0                    ## …stopy w tył…
+const DROP_SPREAD := 28.0                   ## …i wszystkie łapy na boki
 var _stir_w := 0.0
 var _letgo_w := 0.0
 var _shine_w := 0.0
@@ -3220,10 +3228,14 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	# do góry nogami śpią tylko wiszący pod stropem (`EnemyDefs` `hang`: Skoczek) i Ćma; Żerca (`wake_near`) śpi przy ziemi na
 	# podparciu IK — do 1.7.854 każdy pełzacz w `sleep` odwracał się w powietrzu (ENEMY_POLISH_PLAN.md E1)
 	var hangs: bool = bool(_spec.get("crawler", false)) and bool((EnemyDefs.DEFS.get(kind, {}) as Dictionary).get("hang", false))
-	var hang: bool = anim == "sleep" and not _dead and (hangs or String(_spec.get("deform", "")) == "cma")
+	var hang: bool = (anim == "sleep" or (_climb_on and hangs)) and not _dead and (hangs or String(_spec.get("deform", "")) == "cma")
 	_inv_w = move_toward(_inv_w, 1.0 if hang else 0.0, delta / 0.30)
 	var released := hangs and _hang_seen and not hang and not _dead
 	_hang_seen = hang
+	if released:
+		_drop_fall = true
+	elif hang or _dead:
+		_drop_fall = false
 	if _spec.get("ceiling_grip", false):
 		_hang_step(delta, hang)
 	var was_airborne := _airborne
@@ -3236,8 +3248,11 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if was_airborne and not _airborne and previous_vy > 55.0 and not _dead:
 		_landing_t = 0.0
 		_landing_strength = clampf(previous_vy / 380.0, 0.2, 1.0)
+		_drop_fall = false
 	else:
 		_landing_t += delta
+		if _drop_fall and not _airborne and _landing_t > 0.3 and _air_w <= 0.0:
+			_drop_fall = false                   # spadł bez lotu (niski strop): nie trzyma pozy lotu do następnego skoku
 	_air_w = move_toward(_air_w, 1.0 if _airborne else 0.0, delta * 12.0)
 	if _wolf != null:
 		_wolf.step(delta, anim == "walk" or anim == "run", _airborne, previous_vy)
@@ -4911,6 +4926,8 @@ func revive() -> void:
 	_dig_locks.clear()
 	_landing_t = 10.0
 	_landing_strength = 0.0
+	_drop_fall = false
+	_climb_on = false
 	_motion_name = ""
 	_motion_wind_clock = 0.0
 	_motion_remaining = NAN
@@ -6964,15 +6981,22 @@ func _pose_crawler(anim: String) -> void:
 		arms_x = lerpf(arms_x, float(_motion_values.get("arm", 0.0)), _motion_weight)
 		back = lerpf(back, float(_motion_values.get("shift", 0.0)), _motion_weight)
 		legs_x = lerpf(legs_x, float(_motion_values.get("leg", 0.0)), _motion_weight)
-	if _air_w > 0.002:                              # skok: ręce wyrzucone do przodu, nogi odrzucone w tył, tułów pochylony — jak w ataku z sufitu
+	var spread := 0.0                              # rad: łapy na boki (spadek Skoczka spod stropu)
+	if _air_w > 0.002 and _drop_fall:               # A2: spod stropu łapy szeroko, pazury w dół, tułów poziomo — do 1.7.925 wyciągnięte w przód jak w skoku
+		lean_x += 3.0 * _air_w
+		arms_x += DROP_ARMS * _air_w
+		legs_x += DROP_LEGS * _air_w
+		spread = deg_to_rad(DROP_SPREAD) * _air_w
+	elif _air_w > 0.002:                            # skok: ręce wyrzucone do przodu, nogi odrzucone w tył, tułów pochylony — jak w ataku z sufitu
 		var rise_c := clampf(-_air_vy / 275.0, 0.0, 1.0)
 		lean_x += (16.0 * rise_c + 6.0) * _air_w
 		arms_x += 48.0 * _air_w
 		legs_x += -26.0 * _air_w * (1.0 - clampf(_air_vy / 380.0, 0.0, 1.0) * 0.7)
 	if _landing_t < Motion.recovery("landing"):
 		var landing := Motion.sample("landing", _landing_t)
-		hd.y -= float(landing.get("drop", 0.0)) * _landing_strength
-		lean_x += float(landing.get("lean", 0.0)) * _landing_strength
+		var land_k := float(_spec.get("land_k", 1.0))
+		hd.y -= float(landing.get("drop", 0.0)) * _landing_strength * land_k
+		lean_x += float(landing.get("lean", 0.0)) * _landing_strength * land_k
 	if _drag_w > 0.0 and not _dead:
 		var tug := maxf(0.0, -sin(2.0 * _phase)) if anim in ["walk", "run"] else 0.0
 		hd.y -= DRAG_DROP * _drag_w
@@ -7000,6 +7024,11 @@ func _pose_crawler(anim: String) -> void:
 	if legs_x != 0.0:
 		for side in ["Right", "Left"]:
 			_rot_world(_b[side + "UpLeg"], Vector3.BACK, deg_to_rad(legs_x))
+	if spread != 0.0:
+		for side in ["Right", "Left"]:
+			var sg := -1.0 if side == "Right" else 1.0     # obrót wokół osi tułowia: prawe łapy ku +Z szkieletu, lewe ku −Z
+			_rot_world(_b[side + "Arm"], Vector3.RIGHT, spread * sg)
+			_rot_world(_b[side + "UpLeg"], Vector3.RIGHT, spread * sg)
 	if curl != 0.0:
 		for side in ["Right", "Left"]:
 			_rot_world(_b[side + "Arm"], Vector3.BACK, curl)

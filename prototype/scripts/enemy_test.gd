@@ -68,6 +68,7 @@ func run(m: Node2D) -> void:
 	await _test_windup_interrupt()
 	await _test_skoczek_ambush()
 	await _test_skoczek_stir()
+	await _test_skoczek_fight()
 	await _test_mole_swipe()
 	await _test_mole_strike()
 	await _test_mole_clash()
@@ -4273,6 +4274,174 @@ func _test_skoczek_stir() -> void:
 	player.hp = keep_hp
 	player._invuln = 0.0
 	strip.queue_free()
+	await get_tree().physics_frame
+
+## Walka Skoczka na ziemi (raport Skoczek-AAA L2 i A2, etap 2): staje na długość łap, z 40–60 px doskakuje z przysiadu (pazury w locie, jeden cios,
+## ugięcie po lądowaniu bez sunięcia), z bliska, z daleka i nad dziurą nie skacze. Po 2–3 ciosach albo po mocnym trafieniu skacze pod strop
+## (najwyżej UP_RISE.y px nad stopami), wisi tam w spokoju, głuchy na hałas walki z UP_DEAF, najwyżej UP_MAX razy na życie.
+func _test_skoczek_fight() -> void:
+	var y := -5800.0
+	var x := FAR_X + 23500.0
+	var strip := _floor(x - 200.0, x + 200.0, y)
+	var roof := _block(Vector2(x, y - 68.0), Vector2(160.0, 16.0))             # spód stropu 60 px nad podłogą: zwis 46 px nad stopami
+	var gap_a := _floor(x + 300.0, x + 420.0, y)                               # osobny pas z dziurą 20 px na drodze doskoku, bez stropu
+	var gap_b := _floor(x + 440.0, x + 600.0, y)
+	var high_floor := _floor(x + 640.0, x + 760.0, y)
+	var high := _block(Vector2(x + 700.0, y - 108.0), Vector2(80.0, 16.0))     # strop 100 px nad podłogą: za wysoko na kryjówkę
+	var orig := player.global_position
+	var keep_hp: int = player.hp
+	var keep_light: bool = player.flashlight
+	player.flashlight = false                                                  # snop prosto w wiszącego budzi go — tu sprawdzamy tylko hałas
+	var s := _spawn("skoczek", Vector2(x - 25.0, y))
+	s.set_physics_process(false)
+	s._hanging = false
+	s.active = true
+	var b = s._beh
+	var at := func(dx: float) -> void:
+		player.global_position = Vector2(x + dx, y)
+		player.velocity = Vector2.ZERO
+	var ground := func(px: float) -> void:
+		s.global_position = Vector2(px, y - 1.0)
+		s.velocity = Vector2(0.0, 60.0)
+		s.move_and_slide()
+	at.call(25.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	ground.call(x - 25.0)
+	at.call(25.0)
+	check("Skoczek/walka: staje na długość łap (stop_gap 9,5 px przy zasięgu 13), 2–3 ciosy do powrotu pod strop",
+		is_equal_approx(b.stop_gap(), 9.5) and b.stop_gap() < float(s._def["reach"]) and b.up_after() in [2, 3], "%.1f / %d" % [b.stop_gap(), b.up_after()])
+	check("Skoczek/doskok: gracz 50 px przed nim — doskok", s.is_on_floor() and b.reaches(player, false) and b._leap_next)
+	at.call(5.0)
+	check("Skoczek/doskok: gracz 30 px — bez doskoku (podchodzi)", not b.reaches(player, false))
+	at.call(45.0)
+	check("Skoczek/doskok: gracz 70 px — bez doskoku", not b.reaches(player, false))
+	at.call(-15.0)
+	check("Skoczek/doskok: w zasięgu łap zwykły cios", b.reaches(player, true) and not b._leap_next)
+	ground.call(x + 410.0)
+	at.call(460.0)
+	check("Skoczek/doskok: dziura na drodze — bez doskoku", s.is_on_floor() and not b.reaches(player, false))
+	check("Skoczek/strop: bez stropu nad nim nie ma miejsca zwisu", is_nan(b.ceiling_spot()))
+	b.strikes = b.up_after()
+	check("Skoczek/strop: po ciosach bez stropu walczy dalej, licznik od nowa", not b.tick_phase(0.016, null) and b.phase == b.Phase.NONE and b.strikes == 0)
+	ground.call(x + 700.0)
+	check("Skoczek/strop: strop 100 px nad podłogą — za wysoko", is_nan(b.ceiling_spot()))
+	ground.call(x)
+	var spot: float = b.ceiling_spot()
+	check("Skoczek/strop: strop 60 px nad podłogą — zwis 46 px nad stopami (spód kafla + 14 jak `_hang_pos`)", is_equal_approx(spot, y - 46.0), "%.1f" % (spot - y))
+
+	# prawdziwy doskok z 50 px: przysiad (zapowiedź), lot z kontaktem pazurów, ugięcie po lądowaniu
+	ground.call(x - 25.0)
+	at.call(25.0)
+	s._cd = 0.0
+	b._leap_cd = 0.0
+	b.strikes = 0
+	s._target = player
+	player.hp = 5
+	var seq0: int = player.hit_seq
+	var wound := false
+	var held := true
+	var leap_v := Vector2.INF
+	var land_frames := 0
+	var land_vx := 0.0
+	var land_dx := NAN
+	s.set_physics_process(true)
+	for i in 150:
+		at.call(25.0)                                                          # gracz stoi w miejscu
+		player._invuln = 0.0                                                   # drugi cios z jednego doskoku byłby widać
+		await get_tree().physics_frame
+		if s.winding and b._leap_armed:
+			wound = true
+			held = held and b.holds_facing() and s._facing > 0.0
+		if b.phase == b.Phase.LEAP and leap_v == Vector2.INF:
+			leap_v = s.velocity
+		if b.phase == b.Phase.LAND:
+			if land_frames == 0:
+				land_dx = player.global_position.x - s.global_position.x
+			land_frames += 1
+			land_vx = maxf(land_vx, absf(s.velocity.x))
+		elif land_frames > 0:
+			break
+	s.set_physics_process(false)
+	check("Skoczek/doskok: przysiad jak zapowiedź ciosu, zwrot zamrożony", wound and held)
+	check("Skoczek/doskok: lot do gracza (wybicie 150 px/s)", leap_v != Vector2.INF and leap_v.x > 60.0 and leap_v.y < -120.0 and leap_v.y > -151.0, str(leap_v))
+	check("Skoczek/doskok: pazury w locie — jeden cios", player.hit_seq - seq0 == 1 and b._leap_hit, "+%d" % (player.hit_seq - seq0))
+	check("Skoczek/doskok: ląduje na długość łap przed graczem (nie w nim), ugięcie ok. 0,12 s bez sunięcia", land_dx > 6.0 and land_dx < 13.0 and land_frames >= 6 and land_frames <= 9 and land_vx == 0.0,
+		"%.1f px, %d kl., vx %.1f" % [land_dx, land_frames, land_vx])
+	check("Skoczek/doskok: doskok liczy się jako cios, następny po LEAP_CD", b.strikes == 1 and b._leap_cd > 1.5 and not b.reaches(player, false))
+
+	# powrót pod strop po ciosach: skok w pion, bit dla klienta, zwis bez celu, spokój i głuchota
+	ground.call(x)
+	at.call(25.0)
+	s._windup = 0.0
+	s.winding = false
+	b.strikes = b.up_after()
+	var bit := false
+	var view_climb := false
+	s.set_physics_process(true)
+	for i in 60:
+		await get_tree().physics_frame
+		bit = bit or b.net_bits() & 4 == 4
+		var dd := {}
+		b.view_extra(dd)
+		view_climb = view_climb or bool(dd.get("climb", false))
+		if s._hanging:
+			break
+	s.set_physics_process(false)
+	check("Skoczek/powrót: po %d ciosach skacze pod strop (bit dla klienta, widok `climb`)" % b.up_after(), bit and view_climb)
+	check("Skoczek/powrót: wisi w miejscu zwisu, uśpiony, bez celu", s._hanging and not s.active and absf(s.global_position.y - (y - 46.0)) < 0.6 and s._target == null and b.ups == 1 and b.strikes == 0,
+		"%s %s %.1f" % [s._hanging, s.active, s.global_position.y - y])
+	check("Skoczek/powrót: chwilę spokoju i głuchoty na hałas", b._calm_t > 1.0 and b._deaf_t > 1.3 and b.noise_wake_delay(s.global_position) > 1.3)
+	s.set_physics_process(true)
+	NoiseMgr.add_noise(8.0, s.global_position + Vector2(20.0, 46.0), "test")
+	for i in 3:
+		await get_tree().physics_frame
+	check("Skoczek/powrót: hałas walki w oknie głuchoty nie budzi go ani teraz, ani później", s._hanging and not s.active and s._wake_in == 0.0)
+	b._deaf_t = 0.0
+	NoiseMgr.add_noise(8.0, s.global_position + Vector2(20.0, 46.0), "test")
+	for i in 3:
+		await get_tree().physics_frame
+		if s.active:
+			break
+	check("Skoczek/powrót: po głuchocie hałas budzi jak dotąd (spadek w pion)", s.active and s.wake_cause == "noise" and b.drop_attack, s.wake_cause)
+	for i in 60:
+		await get_tree().physics_frame
+		if not b.drop_attack and s.is_on_floor():
+			break
+	s.set_physics_process(false)
+
+	# mocne trafienie: ogłuszenie ≥ 0,4 s albo ≥ 14 obrażeń wysyła pod strop; pobudka nie odsyła go z powrotem; najwyżej UP_MAX powrotów
+	ground.call(x)
+	b.phase = b.Phase.NONE
+	b._want_up = false
+	s.take_hit(_hit_info(s, 0.1))
+	check("Skoczek/trafienie: słabe trafienie nie odsyła pod strop", not b._want_up)
+	s.take_hit(_hit_info(s, 0.5))
+	check("Skoczek/trafienie: ogłuszenie 0,5 s — pod strop przy najbliższej okazji", b._want_up)
+	s._windup = 0.0
+	s.winding = false
+	check("Skoczek/trafienie: z ziemi skok pod strop", b.tick_phase(0.016, null) and b.phase == b.Phase.CLIMB and not b._want_up)
+	b._attach()
+	b._want_up = true
+	b.strikes = 2
+	s.wake("hit")
+	check("Skoczek/trafienie: zrzucony ze stropu kulą nie wraca od razu", s.active and b.drop_attack and not b._want_up and b.strikes == 0 and b.ups == 2)
+	b.drop_attack = false
+	ground.call(x)
+	b.phase = b.Phase.NONE
+	var big := _hit_info(s, 0.0)
+	big["amount"] = 15.0
+	s.take_hit(big)
+	check("Skoczek/trafienie: 15 obrażeń naraz też odsyła", b._want_up and s.alive)
+	b.strikes = b.up_after()
+	check("Skoczek/powrót: po %d powrotach walczy już na ziemi" % b.UP_MAX, not b.tick_phase(0.016, null) and b.phase == b.Phase.NONE)
+	player.global_position = orig
+	player.velocity = Vector2.ZERO
+	player.hp = keep_hp
+	player._invuln = 0.0
+	player.flashlight = keep_light
+	for n in [s, strip, roof, gap_a, gap_b, high_floor, high]:
+		n.queue_free()
 	await get_tree().physics_frame
 
 ## Kładka jednokierunkowa jak `=` / `-` z mapy (level.gd: warstwa LAYER_PLATFORM, deska 4 px pod wierzchem kafla), wierzch na `top`.
