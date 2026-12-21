@@ -1,0 +1,10 @@
+{
+  "task": "01a29589-cebc-7254-8fc6-43ece92224de",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "standard",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "steth_meshy_source.jpg",
+  "credits": 30
+}

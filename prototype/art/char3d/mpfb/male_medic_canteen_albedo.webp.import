@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c15022b5w78b3"
+uid="uid://bpx5nc724ker5"
 path.s3tc="res://.godot/imported/male_medic_canteen_albedo.webp-aaaf380f0326b18c8d6e34be830ef4b0.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "0c1fec9f2a303ffe2bade926d1a89e6b"
+"md5": "4a7ba9b904e639255f1bbd9e6b929749"
 }
 
 [deps]

@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cxhkokpl11082"
+uid="uid://bc3jac6xkipfm"
 path.s3tc="res://.godot/imported/female_scav_chest_rig_albedo.webp-56b26bb6c8b2ddc9ddda61b94ddf60f7.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "d07ef6c5f3610381de96faf3173a6a52"
+"md5": "a918cbcb349098cc20078123d89d2b86"
 }
 
 [deps]

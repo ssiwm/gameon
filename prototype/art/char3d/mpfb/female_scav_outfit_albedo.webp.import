@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://s636hpahe81h"
+uid="uid://b7nywv3iup2ac"
 path.s3tc="res://.godot/imported/female_scav_outfit_albedo.webp-834f1c9ba9cca8652d82bea86860014d.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "857a7fa7adc06f88a0f59b5ec7c14f1b"
+"md5": "cc18b3d090428dde962f9c6071c2bc80"
 }
 
 [deps]

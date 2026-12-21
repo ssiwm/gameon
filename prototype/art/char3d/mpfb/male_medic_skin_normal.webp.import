@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cusei2dlx7w5o"
+uid="uid://boe8n3ai5h7d1"
 path.s3tc="res://.godot/imported/male_medic_skin_normal.webp-11b891e6412b15885035ef9dadfe6907.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "c366f78a33f4b979d371cf1fc2a77ce8"
+"md5": "e8a2721335a2abb3af3b4999c4782f69"
 }
 
 [deps]

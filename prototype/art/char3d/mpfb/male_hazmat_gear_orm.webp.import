@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ctvqr6cduxsa8"
+uid="uid://qpowpuse5do0"
 path.s3tc="res://.godot/imported/male_hazmat_gear_orm.webp-9454f2e1d0e877b7a5db6cc38bc459b6.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "873b27f9ee236b0167abb343b85fc6d8"
+"md5": "ab1d914807ba60de5f754b4717ea89b6"
 }
 
 [deps]

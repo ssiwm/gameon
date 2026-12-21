@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dg7dw1tigrfqm"
+uid="uid://cdnkv5868g67o"
 path.s3tc="res://.godot/imported/male_medic_pouch_orm.webp-5d8c9041bae5acc051d85dc3e685eb8b.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "560495e571280145ab738c064bc1e0cd"
+"md5": "a3dc4b41511d49b8a3b1870a879eb647"
 }
 
 [deps]

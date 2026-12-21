@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b8vpb0pjio2a6"
+uid="uid://bjpdm2f84cn0p"
 path.s3tc="res://.godot/imported/female_medic_canteen_orm.webp-865bf5e3e0314a641e97530f3c6289a7.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "73220c3f3a8244e277fe0ae6fa26bb8e"
+"md5": "bc4464f3566e5c64532f05e3f1449e36"
 }
 
 [deps]

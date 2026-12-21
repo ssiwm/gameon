@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://yd502jp7fht6"
+uid="uid://du5y0bxtnyq5l"
 path.s3tc="res://.godot/imported/female_scav_uvn_mindfront_helmet_kz45.webp-c828dbc7aff1861932891db877f4561f.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "2a9f80755f30eed1893a807c17f2ab31"
+"md5": "f36e21076e1eeeb12f155d6bc3508c11"
 }
 
 [deps]

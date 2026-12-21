@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c1b7jhqqfoeoa"
+uid="uid://bvlqsd6o3605m"
 path.s3tc="res://.godot/imported/female_scav_canteen_orm.webp-673ea3e8adb3ba6bf96ff8dc4c88159e.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "fa2bc42899c9382cfa24d452efee4355"
+"md5": "29d94f55c4a3656f54445b60eb2d1257"
 }
 
 [deps]

@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cxikcfxm1x3te"
+uid="uid://b8i2wxurkcosj"
 path.s3tc="res://.godot/imported/female_hazmat_pouch_albedo.webp-16767b07da9638ec7b5ee28779a9d541.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "c635c9c505e0a13ebafc2aa776f48cf8"
+"md5": "3a7b86a093be1ab20e5ad32c21675858"
 }
 
 [deps]

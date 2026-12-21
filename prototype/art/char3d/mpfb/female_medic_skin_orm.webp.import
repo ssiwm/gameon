@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cg26tfxu82kfi"
+uid="uid://2boaevasjxpf"
 path.s3tc="res://.godot/imported/female_medic_skin_orm.webp-d66be704053701f69175fa16edfbb952.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "5f4b0fb91b7c6cd3627b4418d1fb34e6"
+"md5": "7a10ddbc905db079aea4145206eb6e80"
 }
 
 [deps]

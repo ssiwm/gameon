@@ -1920,8 +1920,8 @@ const MORPH_HEAD := Vector3(0.04, 0.62, 78.0) ## s: początek i koniec skrętu g
 const MORPH_EYE := 0.8                       ## przyrost średnicy oczu
 const GEAR_DROP_AT := 0.18                   ## s od demaskacji: plecak spada z pleców
 const GEAR_DROP_S := 60.0                    ## s leżenia plecaka na ziemi
-const DROP_GEAR := ["backpack", "gear", "medbag"]   ## sprzęt na plecach, który spada (plecak, tobół i stelaż albo butla kombinezonu, torba górnika)
-const MORPH_KEEP := ["backpack", "gear", "canteen", "medbag", "pouch_L", "pouch_R", "low-poly", "eyebrow001"]   ## bez nakładki przemiany
+const DROP_GEAR := ["backpack", "gear", "medbag", "airtank", "harness"]   ## sprzęt na plecach, który spada (plecak, tobół i stelaż albo butla kombinezonu, torba górnika)
+const MORPH_KEEP := ["backpack", "chest_rig", "gear", "canteen", "medbag", "pouch_L", "pouch_R", "airtank", "harness", "low-poly", "eyebrow001"]   ## bez nakładki przemiany
 const MORPH_SHADER := """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back;

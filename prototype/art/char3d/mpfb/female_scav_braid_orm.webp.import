@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dmuwu07fcc1ju"
+uid="uid://da1n2hlot0c1a"
 path.s3tc="res://.godot/imported/female_scav_braid_orm.webp-e6e834e646cd1162c2e1da23f97e1d6c.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "6b6004cfb1b45c0d6fe86a1254eda057"
+"md5": "e8bf6a3719841d5f3f38608beb27d4bf"
 }
 
 [deps]

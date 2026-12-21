@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b37fngoxnuhwr"
+uid="uid://bxk5hkc7c7nl5"
 path.s3tc="res://.godot/imported/male_scav_skin_normal.webp-5b85d747519a7f0a5edfb01bcbd4d25b.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "7d25732dd1efe13c99e657c17fed3e01"
+"md5": "45131fd577fe49245a3dfe00e010df72"
 }
 
 [deps]

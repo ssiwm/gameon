@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://0u7cc1fyo470"
+uid="uid://804v77hos3aj"
 path.s3tc="res://.godot/imported/female_medic_medic_helmet_orm.webp-b86861e199588972e746d5df0fae42d1.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "4cd38e850dbb5803e15f66759bc4bab2"
+"md5": "a3f92554dd06cb9228f0ec1b0c5a4544"
 }
 
 [deps]

@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dfun03cqu4uy3"
+uid="uid://b62xv3yq7uwsw"
 path.s3tc="res://.godot/imported/female_scav_brown_eye.webp-396e80474188ebbcd5f07b3da081fbaa.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "ea72efd61b85b0bf6b3a142b977ce8af"
+"md5": "e3bad7fbb9facb4f44041ff1e589e1ed"
 }
 
 [deps]

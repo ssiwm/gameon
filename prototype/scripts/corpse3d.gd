@@ -25,11 +25,11 @@ const OUTFITS := {
 }
 ## Sprzęt na plecach i przy pasie (plecak, butla, torby): ciało opiera się na gruncie sobą, sprzęt chowa się pod podłogą — oparte na plecaku
 ## wisiało ok. 0,35 m nad ziemią. Z kamery gry (z przodu, lekko z góry) wierzch podłogi zasłania to, co pod nim.
-const GEAR := ["backpack", "gear", "canteen", "medbag", "pouch_L", "pouch_R"]
+const GEAR := ["backpack", "chest_rig", "gear", "canteen", "medbag", "pouch_L", "pouch_R", "airtank", "harness"]
 ## Bryły stroju sztywno przypięte do boku ciała, zdejmowane w ułożeniach na boku: siatka → środki obrysu bryły w spoczynku (m, układ pliku).
 ## Torba z maską gazową na lewym biodrze munduru patrolu na boku i w skuleniu sterczała pionowo nad ciałem jak druga głowa (na plecach leży
 ## przy biodrze na ziemi i zostaje); bez fizyki nie opadnie, więc zwłoki na boku jej nie mają — zerwana przy upadku albo zabrana.
-const SIDE_DROP := {"patrol": {"outfit": [Vector3(-0.0098, 0.9979, -0.2907)]}}
+const SIDE_DROP := {"patrol": {"outfit": [Vector3(-0.0539, 0.9602, -0.2191)]}}
 const SIDE_DROP_TOL := 0.05                      ## m: dopuszczalna odległość środka bryły od wpisu w SIDE_DROP
 static var _drop_cache := {}                     ## klucz (plik, siatka) → ArrayMesh bez zdjętych brył
 const POSES := ["back", "side", "curl", "downed"]  ## ułożenia (wariant pozy z klipu upadku; „downed” — sam klip, jak powalony gracz, M9)
@@ -55,7 +55,7 @@ var mimic_lit := 0.0                             ## 0..1 snop latarki na nim (vi
 var mimic_echo := 0.0                            ## 1 → 0 drgnięcie przy echu krzyku (view3d z `view_info` Mimika, M8)
 var rise_u := -1.0                               ## 0..1 postęp wstawania (M7); < 0 = leży
 const RISE_ARCH := 24.0                          ## °: łuk pleców w połowie wstawania
-const RISE_VARIANT := 0.3                        ## ułamek wstawania, w którym gaśnie ułożenie (przetoczenie, nogi)
+const RISE_VARIANT := 0.45                       ## ułamek wstawania, w którym gaśnie ułożenie (przetoczenie, nogi)
 var _lie_rot := {}                               ## kość → obrót w wypieczonej pozie (początek wstawania)
 var _rise_arc := PackedFloat32Array()            ## droga głowy i bioder od końca klipu upadku (0..1) w RISE_SAMPLES krokach — równe tempo wstawania
 const RISE_SAMPLES := 48
@@ -70,11 +70,11 @@ var _mimic_eyes: Array = []
 ## część skóry bez kończyn (tułów: ręce opadają osobno)]. Od tułowia na zewnątrz — rodzic leży, zanim opadnie dziecko.
 ## Stopa do 60° (zgięcie podeszwowe kostki): przy 45° stopa podkulonej nogi zostawała oparta na ciele 6 cm nad gruntem.
 const DRAPE := [
-	["Spine", 18.0, false, true], ["Spine1", 18.0, false, true], ["Spine2", 18.0, false, true], ["Neck", 40.0, false, false], ["Head", 30.0, false, false],
-	["LeftArm", 120.0, false, false], ["LeftForeArm", 140.0, true, false], ["LeftHand", 60.0, false, false],
-	["RightArm", 120.0, false, false], ["RightForeArm", 140.0, true, false], ["RightHand", 60.0, false, false],
-	["LeftUpLeg", 85.0, false, false], ["LeftLeg", 150.0, true, false], ["LeftFoot", 60.0, false, false],
-	["RightUpLeg", 85.0, false, false], ["RightLeg", 150.0, true, false], ["RightFoot", 60.0, false, false],
+	["Spine", 20.0, false, true], ["Spine1", 22.0, false, true], ["Spine2", 24.0, false, true], ["Neck", 62.0, false, false], ["Head", 52.0, false, false],
+	["LeftArm", 120.0, false, false], ["LeftForeArm", 140.0, true, false], ["LeftHand", 65.0, false, false],
+	["RightArm", 120.0, false, false], ["RightForeArm", 140.0, true, false], ["RightHand", 65.0, false, false],
+	["LeftUpLeg", 85.0, false, false], ["LeftLeg", 150.0, true, false], ["LeftFoot", 65.0, false, false],
+	["RightUpLeg", 85.0, false, false], ["RightLeg", 150.0, true, false], ["RightFoot", 65.0, false, false],
 ]
 const DRAPE_PASSES := 2                          ## przebiegi opadania
 const PELVIS_TRIES := 3                          ## próby opuszczenia miednicy na grunt (`_pelvis_down`)
@@ -84,7 +84,7 @@ const UNPROP_TRIES := 3                          ## próby zdjęcia ciała z pod
 const DRAPE_STEP := 4.0                          ## °: krok szukania styku z gruntem (potem połowienie)
 const DRAPE_TOL := 0.006                         ## m: styk z gruntem (najniższy punkt części skóry nad FLOOR_GAP)
 const BEND_MAX := {"ForeArm": 145.0, "Leg": 150.0}   ## °: największe zgięcie łokcia i kolana (0 = prosto)
-const UNBEND_MAX := 35.0                         ## °: o ile ciężar rozprostowuje łokieć albo kolano (sztywnieje — noga w bok nie prostuje się do końca)
+const UNBEND_MAX := 55.0                         ## °: o ile ciężar rozprostowuje łokieć albo kolano (sztywnieje — noga w bok nie prostuje się do końca)
 var _drape_parts := {}                           ## kość → indeksy próbek otoczki jej części skóry (cache na model)
 
 ## Buduje model w stroju `out` (klucz OUTFITS albo ścieżka `res://…glb` — model gracza, M9) i ułożeniu `pose`; `flip` = −1 leży głową
@@ -516,6 +516,10 @@ func _drape() -> void:
 			break
 	_sk.force_update_all_bone_transforms()
 	_settle()
+	_sk.force_update_all_bone_transforms()
+	_drape_pass()
+	_sk.force_update_all_bone_transforms()
+	_settle()
 
 ## Miednica na grunt: opadanie kładzie kończyny i kręgosłup, ale nie rusza bioder — na boku i skulone ciało wisiało mostkiem między stopą
 ## a głową (miednica 0,2–0,4 m nad gruntem, kręgosłup wygięty w dół, głowa niżej bioder: „stanie na głowie”, siedzenie na plecaku).
@@ -614,6 +618,12 @@ func _drape_pass() -> void:
 				_hand_flat(String(d[0]).trim_suffix("Hand"))
 				_sk.force_update_all_bone_transforms()
 			_drop(b, deg_to_rad(float(d[1])), bool(d[2]))
+			if String(d[0]) == "Head":
+				_sk.force_update_all_bone_transforms()
+				if _part_low(b) > FLOOR_GAP + 0.04 and _b.has("Spine2"):
+					_drop(_b["Spine2"], deg_to_rad(24.0), false, b)
+					_sk.force_update_all_bone_transforms()
+					_drop(b, deg_to_rad(float(d[1])), false)
 			if bool(d[2]):
 				_sk.force_update_all_bone_transforms()
 				if absf(_part_low(b) - FLOOR_GAP) > DRAPE_TOL:
@@ -628,8 +638,8 @@ func _drape_pass() -> void:
 					if String(d[0]).ends_with("ForeArm"):
 						_sk.force_update_all_bone_transforms()
 						if _part_low(b) > FLOOR_GAP + 0.04:
-							# luźny rękaw kurtki (M65) przy barku dotknął gruntu przed łokciem: opuść ramię tak, by przedramię opadło na ziemię
-							_drop(par, deg_to_rad(45.0), false, b)
+							# luźny rękaw kurtki przy barku dotknął gruntu przed łokciem: opuść ramię tak, by przedramię opadło na ziemię
+							_drop(par, deg_to_rad(95.0), false, b)
 							_sk.force_update_all_bone_transforms()
 							_drop(b, deg_to_rad(float(d[1])), true)
 
@@ -749,22 +759,58 @@ func _drop(b: int, lim: float, hinge: bool, part := -1, axis := Vector3.ZERO, fl
 		# wbita w grunt: w stronę, w którą najniższy punkt rośnie
 		dir = 1.0 if _low_at(coef, 0.05) >= _low_at(coef, -0.05) else -1.0
 	else:
-		# wisząca: jak pod ciężarem — w stronę, w którą opada środek części, najwyżej do zwisu (środek najniżej)
+		# wisząca: jak pod ciężarem — w stronę, w którą opada środek części; gdy nie sięga gruntu (np. maska/hełm przesuwa środek),
+		# sprawdź oba kierunki w granicach stawu i zatrzymaj w prawdziwym najniższym punkcie
 		var th := atan2(-cc.z, -cc.y)
-		if absf(th) < 0.002:
+		dir = signf(th) if absf(th) >= 0.002 else (1.0 if _low_at(coef, 0.05) <= _low_at(coef, -0.05) else -1.0)
+		span = minf(absf(th), lim) if absf(th) >= 0.002 else lim
+		if not hinge:
+			var best_a := 0.0
+			var best_y := low
+			for sd in [dir, -dir]:
+				var tt := 0.0
+				var prev_t := 0.0
+				var hit := false
+				while tt < lim:
+					tt = minf(tt + deg_to_rad(DRAPE_STEP), lim)
+					var yy := _low_at(coef, sd * tt)
+					if yy <= floor_y:
+						var lo_t := prev_t
+						var hi_t := tt
+						for _i in 8:
+							var mid_t := (lo_t + hi_t) * 0.5
+							if _low_at(coef, sd * mid_t) <= floor_y:
+								hi_t = mid_t
+							else:
+								lo_t = mid_t
+						best_a = sd * lo_t
+						best_y = floor_y
+						hit = true
+						break
+					if yy < best_y:
+						best_y = yy
+						best_a = sd * tt
+					prev_t = tt
+				if hit:
+					break
+			if absf(best_a) > 0.0001:
+				_rot_world(b, _to_sk(k), best_a)
 			return
-		dir = signf(th)
-		span = minf(absf(th), lim)
 		if hinge and dir < 0.0:
 			span = minf(span, deg_to_rad(UNBEND_MAX))         # oś zawiasu: + zgina, − prostuje
 	var best := 0.0
 	var prev := 0.0
+	var min_y := low
+	var min_t := 0.0
 	var t := 0.0
 	while t < span:
 		t = minf(t + deg_to_rad(DRAPE_STEP), span)
 		if hinge and not _bend_ok(b, k, dir * t):
 			break
 		var y := _low_at(coef, dir * t)
+		if (not raise and y < min_y) or (raise and y > min_y):
+			min_y = y
+			min_t = t
 		if (y <= floor_y and not raise) or (y >= floor_y and raise):
 			var lo := prev
 			var hi := t
@@ -779,7 +825,7 @@ func _drop(b: int, lim: float, hinge: bool, part := -1, axis := Vector3.ZERO, fl
 			break
 		prev = t
 	if prev >= 0.0:
-		best = prev                                   # bez styku: do zwisu, granicy stawu albo zgięcia
+		best = min_t                                  # bez styku: zatrzymaj w prawdziwym najniższym punkcie (nie mijaj minimum w górę)
 	if best > 0.0001:
 		_rot_world(b, _to_sk(k), dir * best)
 

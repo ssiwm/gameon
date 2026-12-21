@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://6j78e5xq8hnu"
+uid="uid://ccsq1pmqgqhd2"
 path.s3tc="res://.godot/imported/male_hazmat_canteen_orm.webp-814e39448bf7df846ca9a4a0dbd114fe.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "739d6a5bc001d5d60b5784a044cc042a"
+"md5": "9460a3ac86485d745a1c0ffa409adfa6"
 }
 
 [deps]

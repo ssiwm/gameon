@@ -1,0 +1,10 @@
+{
+  "task": "01a29588-46f7-77bc-bb7d-0a3707556074",
+  "api_version": "v2",
+  "ai_model": "latest",
+  "geometry_resolution": "standard",
+  "texture_model": "meshy-7",
+  "texture_resolution": "2k",
+  "source_image": "braid_meshy_source.jpg",
+  "credits": 30
+}

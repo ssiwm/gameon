@@ -133,8 +133,11 @@ func _initialize() -> void:
 	var tex_scav = (op._skin_mats[0][0] as ShaderMaterial).get_shader_parameter("albedo_tex")
 	op.set_look("female_medic")
 	var tex_medic = (op._skin_mats[0][0] as ShaderMaterial).get_shader_parameter("albedo_tex")
-	var deep_res := load("res://art/char3d/faces/skin_female_deep.webp")
-	_ok(tex_scav == deep_res and tex_medic == deep_res and op._face_id == 2,
+	var scav_deep_p := "res://art/char3d/faces/skin_female_scav_deep.webp"
+	var medic_deep_p := "res://art/char3d/faces/skin_female_medic_deep.webp"
+	var scav_deep_res := load(scav_deep_p if ResourceLoader.exists(scav_deep_p) else "res://art/char3d/faces/skin_female_deep.webp")
+	var medic_deep_res := load(medic_deep_p if ResourceLoader.exists(medic_deep_p) else "res://art/char3d/faces/skin_female_deep.webp")
+	_ok(tex_scav == scav_deep_res and tex_medic == medic_deep_res and op._face_id == 2,
 		"P3: zmiana stroju (female_scav → female_medic) zachowuje wybraną karnację operatora (deep)")
 
 	# Domknięcie 100%: dodatki 3D HEADS/BACKS, zużycie broni (set_gun_wear) i kierunkowe rany krwi (wound_0..3)

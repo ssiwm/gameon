@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bcks51dfwyg63"
+uid="uid://chn61p6wvps23"
 path.s3tc="res://.godot/imported/female_hazmat_canteen_albedo.webp-7644361c53144e72fd9164e6b664b333.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "4020f8b748f8279e09f020a307154455"
+"md5": "b6ed98476af8c928e8ad48be9c4715ac"
 }
 
 [deps]

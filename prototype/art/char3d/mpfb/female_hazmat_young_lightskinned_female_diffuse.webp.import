@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cahinm8agcnye"
+uid="uid://psry2kkai6ki"
 path.s3tc="res://.godot/imported/female_hazmat_young_lightskinned_female_diffuse.webp-dc2ff004dcc02f986858fe837c023b2b.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "25bcdb24a8a2f0d6c2228e3cf9e903ca"
+"md5": "16dd1db2586c3760e9e560389a8d3f63"
 }
 
 [deps]

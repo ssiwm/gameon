@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://x84xuxf424bk"
+uid="uid://28ici7gt2gjn"
 path.s3tc="res://.godot/imported/female_medic_brown_eye.webp-483706e98a61fe6778bdc0b9f62d7b9f.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "ea72efd61b85b0bf6b3a142b977ce8af"
+"md5": "e3bad7fbb9facb4f44041ff1e589e1ed"
 }
 
 [deps]

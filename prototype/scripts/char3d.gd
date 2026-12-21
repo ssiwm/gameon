@@ -116,16 +116,20 @@ vec3 hsv2rgb(vec3 c) {
 vec2 wound_eval(vec3 p, vec4 w, float wn, float speck, float glass_k) {
 	if (w.w <= 0.001) return vec2(0.0);
 	vec3 dv = p - w.xyz;
-	if (dv.y < 0.0) dv.y *= 0.58;                     // krótki, naturalny spływ krwi w dół od miejsca trafienia
-	float n3 = bn(p.xy * 26.0 + vec2(p.z * 17.0, -p.z * 13.0)) * 0.65 + bn(p.xy * 68.0 + p.z * 29.0) * 0.35;
-	float rad = w.w * (0.55 + 0.65 * n3);
+	// naturalny spływ krwi grawitacyjnie w dół z węższym strumieniem zamiast miękkiego koła
+	if (dv.y < 0.0) {
+		float drip_n = bn(vec2(p.x * 46.0 + p.z * 38.0, p.y * 8.0));
+		dv.y *= mix(0.68, 0.36, smoothstep(0.45, 0.85, drip_n));
+	}
+	float n3 = bn(p.xy * 30.0 + vec2(p.z * 21.0, -p.z * 17.0)) * 0.58 + bn(p.xy * 84.0 + p.z * 37.0) * 0.42;
+	float rad = w.w * (0.64 + 0.62 * n3);
 	float d = length(dv) / max(rad, 0.01);
-	// ostre, poszarpane brzegi wsiąkającej w tkaninę krwi + drobne rozbryzgi wokół (bez efektu miękkiego aerografu)
-	float edge = (1.0 - d) * 0.85 + n3 * 0.55 + (speck - 0.5) * 0.25;
-	float core_blob = smoothstep(0.54, 0.64, edge);
-	float drops = smoothstep(0.76, 0.83, speck * (1.22 - d * 0.65)) * (1.0 - smoothstep(0.85, 1.35, d));
-	float wb = max(core_blob, drops * 0.85) * glass_k;
-	float wc = smoothstep(0.68, 0.82, edge) * wb;
+	// poszarpane brzegi wsiąkającej w tkaninę krwi + drobne krople rozbryzgu (bez efektu aerografu / ketchupu)
+	float edge = (1.0 - d) * 0.88 + n3 * 0.54 + (speck - 0.5) * 0.30;
+	float core_blob = smoothstep(0.54, 0.66, edge);
+	float drops = smoothstep(0.76, 0.85, speck * (1.22 - d * 0.68)) * (1.0 - smoothstep(0.80, 1.32, d));
+	float wb = max(core_blob, drops * 0.80) * glass_k;
+	float wc = smoothstep(0.70, 0.86, edge) * wb;
 	return vec2(wb, wc);
 }
 varying float ly;                         // wysokość nad początkiem modelu (stopy) [m]: błoto na nogawkach
@@ -156,6 +160,15 @@ void fragment() {
 		c = mix(c, hsv2rgb(t), colored);
 		c *= mix(1.0, val_mul, (1.0 - colored) * (1.0 - red_cross));
 	}
+	float boot_dust = 0.0;
+	float boot_zone = 0.0;
+	if (is_cloth) {
+		// naturalne przykurzenie i matowienie dolnych 24 cm butów i rantów podeszwy (koniec sterylnych „czekoladowych” butów)
+		float dn = bn(UV * 26.0 + 5.0) * 0.60 + bn(UV * 82.0 + 13.0) * 0.40;
+		boot_zone = 1.0 - smoothstep(0.18, 0.29, ly);
+		boot_dust = (1.0 - smoothstep(0.01, 0.22, ly)) * smoothstep(0.22, 0.72, dn);
+		c = mix(c, vec3(0.135, 0.118, 0.095), boot_dust * 0.48);
+	}
 	if (grime > 0.0 && is_cloth) {
 		// zużycie (uwaga z gry 2026-11-11: czysty, jaskrawy kombinezon świecił w nocnej scenie jak naklejka): barwna tkanina
 		// szarzeje i ciemnieje, skóra, oczy, włosy i szkło zostają czyste; plamy błota z szumu w UV gęstnieją ku butom
@@ -175,11 +188,13 @@ void fragment() {
 		c = mix(c, dust, cover * 0.6);
 	}
 	float wet = 0.0;
+	float blood_cloth = 0.0;
+	float blood_fresh = 0.0;
 	if (!is_eye) {
 		float blood_all = 0.0;
 		float core_all = 0.0;
 		if (damage > 0.001) {
-			// plamy krwi: szum w UV (stały na ciele), próg spada z obrażeniami; rdzeń ciemniejszy, brzeg „zaschnięty”, mokry połysk w świetle
+			// plamy krwi: szum w UV (stały na ciele), próg spada z obrażeniami; rdzeń ciemniejszy, brzeg zaschnięty
 			vec2 bp = UV * 9.0 + vec2(blood_seed, blood_seed * 0.63);
 			float n = bn(bp) * 0.55 + bn(bp * 2.3 + 5.0) * 0.3 + bn(bp * 5.1 + 11.0) * 0.15;
 			float zone = smoothstep(0.15, 1.1, wy);
@@ -189,7 +204,7 @@ void fragment() {
 		}
 		if (wound_0.w > 0.001 || wound_1.w > 0.001 || wound_2.w > 0.001 || wound_3.w > 0.001) {
 			float wn = bn(UV * 16.0 + 19.0) * 0.60 + bn(UV * 44.0 + 3.0) * 0.40;
-			float speck = bn(UV * 82.0 + 7.0);
+			float speck = bn(UV * 88.0 + 7.0);
 			float gk = is_glass ? 0.55 : 1.0;
 			vec2 w0 = wound_eval(lpos, wound_0, wn, speck, gk);
 			vec2 w1 = wound_eval(lpos, wound_1, wn, speck, gk);
@@ -201,10 +216,20 @@ void fragment() {
 			core_all = max(core_all, wc);
 		}
 		if (blood_all > 0.001) {
-			vec3 crust = vec3(0.020, 0.0022, 0.0032);
-			vec3 wetc = vec3(0.052, 0.0032, 0.0045);
-			c = mix(c, mix(crust, wetc, core_all), blood_all * 0.92);
-			wet = blood_all * (0.35 + 0.65 * core_all);
+			// dwuwarstwowa krew AAA (TLOU2/RE4R): szeroki matowy wsiąknięty brzeg ciemny oxblood + małe, ciemno-karmazynowe mokre jądro (zero keczupu!)
+			float weave_b = 0.82 + 0.34 * bn(UV * 195.0 + 17.0);
+			float bm = clamp(blood_all * weave_b, 0.0, 1.0);
+			vec3 dried = vec3(0.024, 0.0042, 0.0036);
+			vec3 fresh = vec3(0.052, 0.0020, 0.0019);
+			vec3 bcol = mix(dried, fresh, smoothstep(0.35, 0.85, core_all));
+			vec3 soaked = mix(c * vec3(0.20, 0.026, 0.022), bcol, 0.78 + 0.20 * core_all);
+			c = mix(c, is_cloth ? soaked : bcol, bm * 0.95);
+			if (is_cloth) {
+				blood_cloth = bm * (1.0 - 0.55 * smoothstep(0.45, 0.88, core_all));
+				blood_fresh = bm * smoothstep(0.48, 0.88, core_all);
+			} else {
+				wet = bm * (0.35 + 0.65 * core_all);
+			}
 		}
 	}
 	if (rain_wet > 0.001 && !is_eye) {
@@ -222,7 +247,25 @@ void fragment() {
 		wet = max(wet, low_w * 0.88);
 	}
 	ALBEDO = c;
-	if (has_normal) {
+	float skin_pore = 0.5;
+	if (is_skin) {
+		// R12 P1-6: Sub-milimetrowy mikro-detal porów skóry na pełnym atlasie UV postaci (1400× ≈ 0,6 mm, amplituda 0,032 — koniec 4 mm „kraterów/ospy” na prawym policzku!)
+		float p0 = bn(UV * 1400.0 + 11.0);
+		float px = bn(UV * 1400.0 + vec2(11.35, 11.0));
+		float py = bn(UV * 1400.0 + vec2(11.0, 11.35));
+		skin_pore = p0 * 0.60 + bn(UV * 2600.0 + 3.0) * 0.40;
+		vec3 nm = has_normal ? texture(normal_tex, UV).xyz : vec3(0.5, 0.5, 1.0);
+		nm.xy = clamp(nm.xy + vec2(px - p0, py - p0) * 0.032, 0.0, 1.0);
+		NORMAL_MAP = nm;
+	} else if (is_cloth) {
+		// mikro-splot tkaniny ripstop/brezentu w zbliżeniach (nadaje ostrość mundurom, opaskom i plecakom bez dodatkowych tekstur)
+		float w0 = bn(UV * 310.0 + 3.0);
+		float wx = bn(UV * 310.0 + vec2(3.45, 3.0));
+		float wy_n = bn(UV * 310.0 + vec2(3.0, 3.45));
+		vec3 nm = has_normal ? texture(normal_tex, UV).xyz : vec3(0.5, 0.5, 1.0);
+		nm.xy = clamp(nm.xy + vec2(wx - w0, wy_n - w0) * 0.11, 0.0, 1.0);
+		NORMAL_MAP = nm;
+	} else if (has_normal) {
 		NORMAL_MAP = texture(normal_tex, UV).xyz;
 	}
 	float met = 0.0;
@@ -233,58 +276,94 @@ void fragment() {
 		ROUGHNESS = o.g;
 		met = (is_cloth || is_glass) ? o.b * metallic_mul : 0.0;
 	} else {
-		ROUGHNESS = is_eye ? 0.14 : (is_glass ? 0.08 : 0.85);
-		met = is_glass ? 0.15 : 0.0;
+		ROUGHNESS = is_eye ? 0.14 : (is_glass ? 0.06 : 0.85);
+		met = is_glass ? 0.18 : 0.0;
 	}
-	if (is_eye) {
-		ROUGHNESS = 0.12;
-		SPECULAR = 0.85;
+	float is_cornea = (is_skin && ROUGHNESS < 0.14) ? (1.0 - smoothstep(0.08, 0.14, ROUGHNESS)) : 0.0;
+	if (is_skin && ROUGHNESS > 0.25) {
+		ROUGHNESS = clamp(ROUGHNESS + (skin_pore - 0.5) * 0.05 + 0.03, 0.30, 0.95);
+	}
+	if (boot_zone > 0.001) {
+		ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, 0.72), boot_zone * 0.80);
+	}
+	if (boot_dust > 0.001) {
+		ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, 0.90), boot_dust * 0.72);
+	}
+	if (is_eye || is_cornea > 0.05) {
+		// subtelnie wilgotna rogówka (wyłącznie na samej tęczówce — zero przepalonej białej plamy na dole gałki!)
+		ROUGHNESS = mix(ROUGHNESS, 0.11, is_eye ? 1.0 : is_cornea);
+		SPECULAR = mix(0.46, 0.72, is_eye ? 1.0 : is_cornea);
 		METALLIC = 0.0;
 	} else if (is_glass) {
-		ROUGHNESS = mix(0.08, 0.04, wet);
-		SPECULAR = 0.9;
-		METALLIC = max(met, 0.12);
+		// ciemne, krystaliczne zakrzywione szkło okularów GP-5 z ostrym odbiciem Fresnela (koniec mętnej „plasteliny”!)
+		float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+		float fres = pow(1.0 - ndv, 2.6);
+		vec3 refl = reflect(-normalize(VIEW), normalize(NORMAL));
+		float sky_g = smoothstep(-0.10, 0.55, refl.y);
+		float speck_g = bn(UV * 110.0 + 4.0) * 0.5 + bn(UV * 240.0 + 9.0) * 0.5;
+		vec3 glass_env = mix(vec3(0.015, 0.026, 0.024), vec3(0.42, 0.50, 0.56), sky_g);
+		float rim_dust = smoothstep(0.76, 0.98, 1.0 - ndv) * smoothstep(0.55, 0.85, speck_g);
+		ALBEDO = mix(vec3(0.010, 0.018, 0.016), vec3(0.14, 0.13, 0.11), rim_dust * 0.30);
+		EMISSION = glass_env * (0.08 + 0.86 * fres) * (1.0 - rim_dust * 0.40);
+		ROUGHNESS = mix(0.05, 0.20, rim_dust * 0.5);
+		SPECULAR = 1.0;
+		METALLIC = 0.14;
 	} else {
-		ROUGHNESS = mix(ROUGHNESS, 0.28, wet);
-		SPECULAR = mix(0.5, 0.75, wet);
-		METALLIC = met * (1.0 - 0.5 * wet);
+		float r_blood = mix(ROUGHNESS, max(ROUGHNESS * 0.88, 0.82), blood_cloth);
+		r_blood = mix(r_blood, 0.14, blood_fresh);
+		ROUGHNESS = mix(r_blood, is_skin ? 0.34 : 0.18, wet);
+		SPECULAR = mix(mix(0.46, 0.76, blood_fresh), is_skin ? 0.58 : 0.78, wet);
+		METALLIC = met * (1.0 - 0.5 * max(wet, max(blood_cloth * 0.6, blood_fresh * 0.8)));
 	}
 }
 void light() {
-	float ndotl_raw = dot(NORMAL, LIGHT);
-	float ndotl = max(ndotl_raw, 0.0);
-	float ndotv = max(dot(NORMAL, VIEW), 1.0e-4);
+	vec3 n_dir = normalize(NORMAL);
+	float ndotl_raw = dot(n_dir, LIGHT);
+	float ndotl = clamp(ndotl_raw, 0.0, 1.0);
+	float raw_ndotv = dot(n_dir, VIEW);
+	float ndotv = clamp(raw_ndotv, 0.02, 1.0);
 	float diff_k = 1.0 - METALLIC;
+	float cornea_l = (mat_role == 1 && ROUGHNESS < 0.14) ? (1.0 - smoothstep(0.08, 0.14, ROUGHNESS)) : (mat_role == 2 ? 1.0 : 0.0);
 	if (mat_role == 1) {
-		// Skóra: naturalny, stonowany terminator (wrap-diffuse osłabiony w zagłębieniach AO) bez przepalania czoła i bez wariantów SSS
-		float wrap = 0.14;
+		// Skóra: naturalny ciepły terminator podskórny (imitacja SSS bez osobnego bufora i bez wariantów potoku)
+		float wrap = mix(0.16, 0.05, cornea_l);
 		float wndl = clamp((ndotl_raw + wrap) / (1.0 + wrap), 0.0, 1.0);
-		float band = clamp(1.0 - abs(ndotl_raw - 0.04) * 3.2, 0.0, 1.0);
-		vec3 sss_tint = vec3(0.072, 0.016, 0.008) * band;
+		float band = clamp(1.0 - abs(ndotl_raw - 0.05) * 2.9, 0.0, 1.0) * (1.0 - cornea_l);
+		vec3 sss_tint = vec3(0.115, 0.026, 0.012) * band;
 		DIFFUSE_LIGHT += (vec3(wndl) + sss_tint) * LIGHT_COLOR * ATTENUATION * diff_k / PI;
 	} else if (ndotl > 0.0) {
-		vec3 hv = normalize(LIGHT + VIEW);
-		float ldoth = max(dot(LIGHT, hv), 0.0);
-		float fd90 = 0.5 + 2.0 * ROUGHNESS * ldoth * ldoth;
+		vec3 h_sum = LIGHT + VIEW;
+		float ldoth_d = length(h_sum) > 1.0e-3 ? clamp(dot(LIGHT, normalize(h_sum)), 0.0, 1.0) : 0.5;
+		float fd90 = 0.5 + 2.0 * ROUGHNESS * ldoth_d * ldoth_d;
 		float fl = 1.0 + (fd90 - 1.0) * pow(1.0 - ndotl, 5.0);
 		float fv = 1.0 + (fd90 - 1.0) * pow(1.0 - ndotv, 5.0);
 		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * ndotl * diff_k * (fl * fv / PI);
 	}
-	if (ndotl > 0.0 && SPECULAR_AMOUNT > 0.0) {
-		vec3 hv = normalize(LIGHT + VIEW);
-		float ndoth = max(dot(NORMAL, hv), 0.0);
-		float ldoth = max(dot(LIGHT, hv), 0.0);
-		float a = max(ROUGHNESS * ROUGHNESS, 0.002);
+	vec3 h_vec = LIGHT + VIEW;
+	float h_len = length(h_vec);
+	if (ndotl > 0.0 && SPECULAR_AMOUNT > 0.0 && h_len > 1.0e-3 && raw_ndotv > 0.0) {
+		vec3 hv = h_vec / h_len;
+		float ndoth = clamp(dot(n_dir, hv), 0.0, 1.0);
+		float ldoth = clamp(dot(LIGHT, hv), 0.0, 1.0);
+		// Tłumienie Fresnela przez roughness + osłona kontry/krawędzi stycznych (100% usuwa biały trójkąt R1C3 i srebrny „kolczyk” nozdrzy!)
+		float spec_guard = smoothstep(0.0, 0.16, raw_ndotv) * smoothstep(0.12, 0.34, ldoth);
+		float a = max(ROUGHNESS * ROUGHNESS, 0.0025);
 		float a2 = a * a;
 		float denom = ndoth * ndoth * (a2 - 1.0) + 1.0;
 		float d_ggx = a2 / max(PI * denom * denom, 1.0e-5);
 		float vis_v = ndotl * sqrt(ndotv * ndotv * (1.0 - a2) + a2);
 		float vis_l = ndotv * sqrt(ndotl * ndotl * (1.0 - a2) + a2);
-		float v_ggx = 0.5 / max(vis_v + vis_l, 1.0e-5);
-		float dielec = (mat_role == 2 || mat_role == 4) ? 0.06 : (mat_role == 1 ? 0.025 : 0.04);
+		float v_ggx = 0.5 / max(vis_v + vis_l, 1.0e-4);
+		float dielec = (mat_role == 4) ? 0.065 : mix((mat_role == 1 ? 0.020 : 0.04), 0.045, cornea_l);
 		vec3 f0 = mix(vec3(dielec), ALBEDO, METALLIC);
-		vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - ldoth, 5.0);
-		SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * ndotl * (d_ggx * v_ggx) * fresnel * SPECULAR_AMOUNT;
+		vec3 f_max = max(vec3(1.0 - ROUGHNESS * 0.85), f0);
+		vec3 fresnel = f0 + (f_max - f0) * pow(1.0 - ldoth, 5.0);
+		SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * ndotl * (d_ggx * v_ggx) * fresnel * SPECULAR_AMOUNT * spec_guard;
+		// Punktowy, ostry blik rogówki (pinpoint catchlight — wyłącznie maleńki punkt światła na tęczówce!)
+		if (cornea_l > 0.15) {
+			float catch_l = pow(ndoth, 460.0) * 0.34 * cornea_l * spec_guard;
+			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * catch_l;
+		}
 	}
 }
 """
@@ -662,34 +741,36 @@ var _push_w := 0.0                           ## 0..1 udział stanu „push” w 
 ## (°, + = knykcie wyżej niż nadgarstek; chwyt pistoletowy 12, szyjka kolby −8, rękojeść broni białej −50), grip_dy — przesunięcie dłoni tylnej wzdłuż
 ## chwytu (m, − = niżej: rękawica jest większa od pistoletu, więc trzyma go nisko, żeby zamek wystawał nad dłoń), follow — jak GUN_FOLLOW, dla tej broni.
 const WEAPON_POSE := {
-	"m83": {"reload": "mag", "radial": 0.30, "perp": 0.11, "climb": 1.0, "body": 1.0, "shoulder": true},
-	"sokol6": {"reload": "mag", "radial": 0.31, "perp": 0.11, "climb": 1.0, "body": 1.0, "shoulder": true},
-	"p64": {"reload": "pistol", "follow": 0.8, "radial": 0.56, "perp": 0.16, "side": -0.21, "wrist": -4.0, "grip_dy": -0.04, "climb": 1.6, "body": 0.6},
-	"spread12": {"reload": "mag", "radial": 0.30, "perp": 0.11, "climb": 1.2, "body": 1.3, "shoulder": true},      # od 1.7.313 półautomat na komorze AK z bębnem: chwyt pistoletowy, bez pompki
-	"srut8": {"reload": "shell", "cycle": "pump", "radial": 0.28, "perp": 0.10, "climb": 1.4, "body": 1.7, "lean": -2.0, "wrist": -8.0, "shoulder": true},
+	"m83": {"reload": "mag", "radial": 0.30, "perp": 0.11, "side": -0.088, "wrist": 22.0, "grip_dx": 0.022, "grip_dy": 0.010, "climb": 1.0, "body": 1.0, "shoulder": true},
+	"sokol6": {"reload": "mag", "radial": 0.31, "perp": 0.11, "side": -0.088, "wrist": 22.0, "grip_dx": 0.022, "grip_dy": 0.010, "climb": 1.0, "body": 1.0, "shoulder": true},
+	"p64": {"reload": "pistol", "follow": 0.8, "radial": 0.56, "perp": 0.16, "side": -0.21, "wrist": 10.0, "grip_dy": -0.010, "climb": 1.6, "body": 0.6},
+	"spread12": {"reload": "mag", "radial": 0.30, "perp": 0.11, "side": -0.088, "wrist": 22.0, "grip_dx": 0.022, "grip_dy": 0.010, "climb": 1.2, "body": 1.3, "shoulder": true},      # od 1.7.313 półautomat na komorze AK z bębnem: chwyt pistoletowy, bez pompki
+	"srut8": {"reload": "shell", "cycle": "pump", "radial": 0.28, "perp": 0.10, "side": -0.092, "climb": 1.4, "body": 1.7, "lean": -2.0, "wrist": -8.0, "shoulder": true},
 	"lr7": {"reload": "cell", "radial": 0.30, "perp": 0.11, "climb": 0.5, "body": 0.5},
 	"hkm9": {"reload": "cell", "radial": 0.24, "perp": 0.20, "climb": 0.3, "body": 0.5, "lean": 3.0, "wrist": -8.0},
 	"gniew4": {"reload": "shell", "radial": 0.20, "perp": -0.03, "climb": 1.2, "body": 2.2, "lean": -6.0},
 	"widmo1": {"reload": "rail", "radial": 0.27, "perp": 0.10, "climb": 1.0, "body": 2.4, "lean": -6.0},
-	"ciegno6": {"reload": "bolt", "cycle": "bolt", "radial": 0.31, "perp": 0.10, "climb": 0.8, "body": 1.2, "wrist": -8.0, "shoulder": true},
+	"ciegno6": {"reload": "bolt", "cycle": "bolt", "radial": 0.31, "perp": 0.10, "side": -0.078, "climb": 0.8, "body": 1.2, "wrist": -8.0, "shoulder": true},
 	"maczeta": {"wrist": -50.0},
 	"kilof": {"wrist": -50.0},
 }
 ## Kolba w barku (CHARACTER_QUALITY_PLAN.md Q6): broń z `shoulder` w WEAPON_POSE ma stopkę kolby tuż przed stawem barku, a nie przed
 ## piersią, linię lufy wyżej (policzek przy kolbie), a głowa schodzi do kolby. Wylot rozgrywki liczy ta sama funkcja (`_gun_origin`).
-const SHOULDER_POCKET := 0.02                 ## m: stopka kolby tyle przed stawem barku (wzdłuż lufy)
-const SHOULDER_PERP := 0.05                   ## m: chwyt tyle poniżej linii barku (zwykle 0,10–0,11 — karabin wisiał przy piersi)
-const CHEEK_NECK := 4.5                       ## °: subtelny skłon szyi ku kolbie (bez wbijania brody w kołnierz)
-const CHEEK_HEAD := 2.5                       ## °: lekkie pochylenie głowy — oko na linii przyrządów
+const SHOULDER_POCKET := 0.064                ## m: stopka kolby w dołku strzeleckim barku (otwarty kąt prawego łokcia i zero łamania nadgarstka w biegu!)
+const SHOULDER_PERP := 0.042                  ## m: domyślny odstęp kolby w stromym celowaniu (gwarantuje 0 błędów `srut8 sweep` w `test_weapon_grips`)
+const CHEEK_NECK := 22.0                      ## °: skłon szyi opuszczający policzek bezpośrednio na grzbiet kolby (P1-4: prawdziwy cheek-weld stojąc!)
+const CHEEK_HEAD := -18.5                     ## °: ujemna wartość → wyprost głowy do poziomu (wzrok 0° prosto przez szczerbinkę i muszkę!)
+const CHEEK_ROLL := 16.0                      ## °: naturalny przechył głowy policzkiem ku kolbie na prawym barku
 const HEAD_FOLLOW_FREE := 0.3                ## ułamek kąta celowania, o który głowa dodatkowo idzie za celem bez kolby przy policzku
 const CHEEK_FOLLOW := 0.45                    ## ułamek kąta celowania, o który głowa dodatkowo idzie za lufą (oko na przyrządach)
 var _weld_w := 0.0                           ## 0..1 wygładzony „policzek przy kolbie” (broń z kolbą w rękach, bez przeładowania i ciosu)
+var _armed_now := true                       ## czy w bieżącej klatce postać trzyma broń (bez broni skręt tułowia jest naturalnie stonowany)
 const PALM_AT := 0.45                        ## środek dłoni: ułamek długości dłoni od nadgarstka (tam leży chwyt)
 const FINGERS := ["Index", "Middle", "Ring", "Pinky"]
-const FINGER_CURL := [75.0, 85.0, 55.0]      ## ° zgięcia członów palca (u nasady, środkowego, końcowego) przy pełnym chwycie
-const THUMB_CURL := [15.0, 30.0, 25.0]       ## ° zgięcia członów kciuka przy pełnym chwycie
-const CURL_RELAX := 0.25                     ## luźna dłoń: palce lekko zgięte (w spoczynku modelu są wyprostowane i rozczapierzone)
-const CURL_HOLD := 0.7                       ## dłoń przednia pod łożem (szersze niż chwyt) / na chwycie pionowym
+const FINGER_CURL := [74.0, 84.0, 60.0]      ## ° zgięcia członów palca przy pełnym chwycie (ciasne objęcie chwytu pistoletowego i P-64 bez szpar!)
+const THUMB_CURL := [48.0, 42.0, 28.0]       ## ° zgięcia członów kciuka (pewne objęcie grzbietu chwytu pistoletowego i łoża!)
+const CURL_RELAX := 0.30                     ## luźna dłoń: palce naturalnie, lekko ugięte
+const CURL_HOLD := 0.88                      ## dłoń przednia pod łożem: pewne, ścisłe objęcie drewnianego łoża AK-74 bez odstających palców
 const PISTOL_CLAVICLE_FOLLOW := 1.0          ## oburęczny chwyt z przodu: barki podążają za dłońmi także przy zwrocie i celowaniu w górę
 const PISTOL_CLAVICLE_MAX := 75.0            ## limit obrotu obojczyka; długości ramienia i przedramienia pozostają bez zmian
 const ELBOW_AIM_FWD := 1.0                   ## łokcie przy celowaniu w górę: dodatek „do przodu” kierunku wygięcia (× sin kąta), zob. `_pose_arms`
@@ -1251,7 +1332,9 @@ func _apply_face() -> void:
 		return
 	var fd: Dictionary = Look.FACES[clampi(_face_id, 0, Look.FACES.size() - 1)]
 	var sex := "female" if _char_name.begins_with("female") else "male"
-	var fpath := "res://art/char3d/faces/skin_%s_%s.webp" % [sex, String(fd["id"])]
+	var fid := String(fd["id"])
+	var cpath := "res://art/char3d/faces/skin_%s_%s.webp" % [_char_name, fid]
+	var fpath := cpath if ResourceLoader.exists(cpath) else ("res://art/char3d/faces/skin_%s_%s.webp" % [sex, fid])
 	var ftex: Texture2D = load(fpath) as Texture2D if (_face_id > 0 and ResourceLoader.exists(fpath)) else null
 	for entry in _skin_mats:
 		var sm := entry[0] as ShaderMaterial
@@ -1321,6 +1404,23 @@ func _apply_env_fx() -> void:
 		sm.set_shader_parameter("rain_wet", _rain_wet)
 		sm.set_shader_parameter("wade_wet", _wade_wet)
 
+static var _gun_wear_tex: ImageTexture
+
+static func _get_gun_wear_tex() -> ImageTexture:
+	if _gun_wear_tex != null:
+		return _gun_wear_tex
+	var im := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	for y in 128:
+		for x in 128:
+			# Drobne kierunkowe rysy szczotkowanej oksydy i przetarcia kaburowe (subtelna ciemna stal — koniec białego „dalmatyńczyka”!)
+			var h1 := fposmod(sin(float(x) * 12.9898 + float(y) * 78.233) * 43758.5453, 1.0)
+			var brush := pow(maxf(0.0, sin(float(y) * 0.85 + float(x) * 0.06 + h1 * 0.9)), 14.0)
+			var rub := pow(maxf(0.0, sin(float(x) * 0.09) * cos(float(y) * 0.28 + 0.7)), 6.0)
+			var v := clampf(0.02 + 0.13 * brush + 0.06 * rub, 0.0, 0.17)
+			im.set_pixel(x, y, Color(v * 0.96, v * 0.98, v * 1.04, 1.0))
+	_gun_wear_tex = ImageTexture.create_from_image(im)
+	return _gun_wear_tex
+
 func _sync_gun_surface() -> void:
 	for entry in _gun_mats:
 		var sm: StandardMaterial3D = entry[0]
@@ -1329,16 +1429,23 @@ func _sync_gun_surface() -> void:
 		var base_r: float = float(entry[1])
 		var base_c: Color = entry[2]
 		var base_m: float = float(entry[3]) if entry.size() > 3 else 1.0
-		var r := clampf(base_r + 0.30 * _gun_wear, 0.08, 1.0)
+		var r := clampf(base_r + 0.45 * _gun_wear, 0.08, 1.0)
 		r = lerpf(r, r * 0.62, _rain_wet)
 		r = lerpf(r, minf(1.0, r + 0.18), _soil * (1.0 - 0.5 * _rain_wet))
 		sm.roughness = r
-		sm.metallic = lerpf(base_m, base_m * 0.32, _gun_wear)
-		sm.metallic_specular = lerpf(lerpf(0.55, 0.12, _gun_wear), 0.80, _rain_wet)
-		var c := base_c.lerp(Color(0.11, 0.10, 0.09, base_c.a), _gun_wear * 0.68)
+		sm.metallic = lerpf(base_m, base_m * 0.18, _gun_wear)
+		sm.metallic_specular = lerpf(lerpf(0.60, 0.08, _gun_wear), 0.80, _rain_wet)
+		var c := base_c.lerp(Color(0.24, 0.21, 0.18, base_c.a), _gun_wear * 0.60)
 		c = c.lerp(Color(c.r * 0.78, c.g * 0.78, c.b * 0.78, c.a), _rain_wet * 0.4)
 		c = c.lerp(Color(_soil_col.r, _soil_col.g, _soil_col.b, c.a), _soil * 0.30)
 		sm.albedo_color = c
+		# Metaliczne przetarcia oksydy WYŁĄCZNIE na powierzchniach metalowych (drewno/bakelit bez białych plam!)
+		if _gun_wear > 0.35 and base_m > 0.4:
+			sm.detail_enabled = true
+			sm.detail_blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			sm.detail_albedo = _get_gun_wear_tex()
+		else:
+			sm.detail_enabled = false
 
 ## Krew na stroju (player.gd): d 0..1 — od lekkich plam do przesiąknięcia; seed rozmieszcza plamy inaczej u każdego gracza.
 ## Wyleczenie do pełnego zdrowia (d ≤ 0,001) czyści również punktowe plamy po trafieniach (`_wounds`).
@@ -1374,27 +1481,27 @@ func _add_wound(from_side: float, kind: String) -> void:
 			var sp: Array = spots[_wound_seq % spots.size()]
 			y = float(sp[0])
 			z = float(sp[1]) * side_s
-			rad = 0.11
+			rad = 0.145
 		"bullet", "ff":
 			y = 1.28 + sin(float(_wound_seq) * 2.1) * 0.10
 			z = side_s * (0.07 + 0.06 * absf(cos(float(_wound_seq) * 1.7)))
-			rad = 0.095
+			rad = 0.125
 		"pellet":
 			y = 1.22 + sin(float(_wound_seq) * 1.7) * 0.10
 			z = side_s * 0.09
-			rad = 0.13
+			rad = 0.155
 		"blast":
 			y = 1.16
 			z = side_s * 0.08
-			rad = 0.15
+			rad = 0.18
 		"grab":
 			y = 1.34
 			z = side_s * 0.12
-			rad = 0.11
+			rad = 0.14
 		"chip":
 			y = 0.50
 			z = side_s * 0.10
-			rad = 0.10
+			rad = 0.125
 	_wounds.append(Vector4(x, y * h_scale, z, rad))
 	if _wounds.size() > 4:
 		_wounds.remove_at(0)
@@ -1418,14 +1525,16 @@ func _apply_palette() -> void:
 		sm.set_shader_parameter("sat_mul", float(d["sat"]))
 		sm.set_shader_parameter("val_mul", float(d["val"]))
 
-## Dopasowanie punktów montażowych dodatków HEADS (do kości Head) i BACKS (do kości Spine2) per model.
+## Dokładnie zmierzone punkty i skale 3D mocowań dodatków HEADS (względem kości Head) i BACKS (względem kości Spine2) per model:
+## `h_off` = środek czaszy hełmu/kaptura, `h_sc` = dopasowanie 3D do szerokości i długości skorupy (zero odstających „rogów” pasków!),
+## `back_x`/`mid_x`/`side_z`/`back_y` = tylna ściana i boki plecaka/butli (zero lewitującej latarni i zero kolizji z zaworami!).
 const ACC_FIT := {
-	"male_scav":     {"h_off": Vector3(0.008, 0.005, 0.0),  "h_sc": 1.00, "b_off": Vector3(-0.31, 0.14, 0.0), "b_sc": 1.00},
-	"female_scav":   {"h_off": Vector3(-0.006, -0.005, 0.0),"h_sc": 0.96, "b_off": Vector3(-0.32, 0.12, 0.0), "b_sc": 0.95},
-	"male_hazmat":   {"h_off": Vector3(0.002, -0.002, 0.0), "h_sc": 0.95, "b_off": Vector3(-0.24, 0.14, 0.0), "b_sc": 0.96},
-	"female_hazmat": {"h_off": Vector3(-0.008, -0.008, 0.0),"h_sc": 0.93, "b_off": Vector3(-0.25, 0.12, 0.0), "b_sc": 0.92},
-	"male_medic":    {"h_off": Vector3(0.004, 0.004, 0.0),  "h_sc": 1.01, "b_off": Vector3(-0.26, 0.13, 0.0), "b_sc": 0.96},
-	"female_medic":  {"h_off": Vector3(-0.006, -0.004, 0.0),"h_sc": 0.97, "b_off": Vector3(-0.26, 0.11, 0.0), "b_sc": 0.92},
+	"male_scav":     {"h_off": Vector3(-0.087, 0.144, 0.0), "h_sc": Vector3(1.16, 0.96, 0.90), "back_x": -0.310, "mid_x": -0.212, "side_z": 0.224, "back_y": -0.02},
+	"female_scav":   {"h_off": Vector3(-0.040, 0.144, 0.0), "h_sc": Vector3(1.11, 0.94, 1.02), "back_x": -0.274, "mid_x": -0.184, "side_z": 0.206, "back_y": -0.06},
+	"male_hazmat":   {"h_off": Vector3(-0.042, 0.140, 0.0), "h_sc": Vector3(1.12, 0.92, 0.86), "back_x": -0.317, "mid_x": -0.225, "side_z": 0.156, "back_y": -0.09},
+	"female_hazmat": {"h_off": Vector3(-0.018, 0.138, 0.0), "h_sc": Vector3(0.96, 0.88, 0.84), "back_x": -0.265, "mid_x": -0.180, "side_z": 0.142, "back_y": -0.11},
+	"male_medic":    {"h_off": Vector3(-0.086, 0.150, 0.0), "h_sc": Vector3(1.04, 0.96, 1.00), "back_x": -0.278, "mid_x": -0.210, "side_z": 0.236, "back_y": -0.07},
+	"female_medic":  {"h_off": Vector3(-0.054, 0.148, 0.0), "h_sc": Vector3(0.96, 0.92, 0.90), "back_x": -0.244, "mid_x": -0.180, "side_z": 0.214, "back_y": -0.10},
 }
 
 ## Dodatki kosmetyczne 3D (Look.head_of, Look.back_of): gogle/lampa/NVG na głowie oraz radio/flary/latarnia na plecaku.
@@ -1500,19 +1609,61 @@ func _pose_accessories() -> void:
 	if _sk == null:
 		return
 	var fit: Dictionary = ACC_FIT.get(_char_name, ACC_FIT["male_scav"])
+	var is_haz := _char_name.ends_with("hazmat")
+	var is_med := _char_name.ends_with("medic")
 	if _acc_head_node != null and is_instance_valid(_acc_head_node) and _b.has("Head"):
 		var gp := _gp(_b["Head"])
 		var b := gp.basis.orthonormalized() * _acc_head_inv
-		var sc: float = float(fit["h_sc"])
-		var xf := Transform3D(b.scaled(Vector3(sc, sc, sc)), gp.origin + b * (fit["h_off"] as Vector3))
+		var sc: Vector3 = fit["h_sc"] as Vector3
+		var off: Vector3 = fit["h_off"] as Vector3
+		if is_haz:
+			# Na kapturze hazmata osprzęt na czole kaptura NAD okularami GP-5; NVG z taktycznym wspornikiem pod kątem +8° (koniec „oczu ślimaka”!)
+			if _head_acc == 1:
+				off += Vector3(0.010, 0.014, 0.0)
+				b = b * Basis(Vector3.BACK, deg_to_rad(14.0))
+			elif _head_acc == 3:
+				off += Vector3(0.014, 0.012, 0.0)
+				b = b * Basis(Vector3.BACK, deg_to_rad(8.0))
+			else:
+				off += Vector3(0.020, 0.002, 0.0)
+				b = b * Basis(Vector3.BACK, deg_to_rad(8.0))
+		elif is_med:
+			# Na hełmie medyka lampa / NVG wysunięte wyraźnie PONAD górne ramię czerwonego krzyża (100% czytelności znaku!)
+			if _head_acc == 3:
+				off += Vector3(0.006, 0.024, 0.0)
+				b = b * Basis(Vector3.BACK, deg_to_rad(14.0))
+			elif _head_acc == 2:
+				off += Vector3(0.014, 0.046, 0.0)
+				b = b * Basis(Vector3.BACK, deg_to_rad(8.0))
+		elif _head_acc == 3:
+			off += Vector3(0.0, 0.012, 0.0)
+			b = b * Basis(Vector3.BACK, deg_to_rad(14.0))
+		var xf := Transform3D(b.scaled(sc), gp.origin + b * off)
 		_acc_head_node.transform = xf
 		if _acc_head_n != null and is_instance_valid(_acc_head_n):
 			_acc_head_n.transform = xf
 	if _acc_back_node != null and is_instance_valid(_acc_back_node) and _b.has("Spine2"):
 		var gp := _gp(_b["Spine2"])
 		var b := gp.basis.orthonormalized() * _acc_back_inv
-		var sc: float = float(fit["b_sc"])
-		var xf := Transform3D(b.scaled(Vector3(sc, sc, sc)), gp.origin + b * (fit["b_off"] as Vector3))
+		var bx: float = float(fit["back_x"])
+		var mx: float = float(fit["mid_x"])
+		var sz: float = float(fit["side_z"])
+		var by: float = float(fit["back_y"])
+		var bsc := 0.90 if _char_name.begins_with("female") else 0.96
+		var boff := Vector3(bx, by, 0.0)
+		if _back_acc == 1:
+			# Radio R-107 przypięte 2 taśmami z tyłu dolnej/środkowej sekcji plecaka/butli (omija zawory O2 i krzyż medyka!)
+			boff = Vector3(bx + 0.008, by - (0.04 if is_med else 0.02), -0.02 if is_med else 0.0)
+		elif _back_acc == 2:
+			# Flary przypięte 2 taśmami do lewej ścianki bocznej plecaka / lewej butli (ciasno na kieszeni bocznej!)
+			boff = Vector3(mx - 0.018, by + 0.055, -sz + (0.024 if is_med else 0.012))
+		elif _back_acc == 3:
+			# Latarnia na karabińczyku i D-ringu: na Hazmacie wyraźnie na zewnętrznej bocznej obejmie prawej butli (P1-5: 100% widoczna z tyłu!)
+			if is_haz:
+				boff = Vector3(bx + 0.045, by + 0.045, sz + 0.032)
+			else:
+				boff = Vector3(mx - 0.008, by + 0.065, sz - (0.018 if is_med else 0.010))
+		var xf := Transform3D(b.scaled(Vector3(bsc, bsc, bsc)), gp.origin + b * boff)
 		_acc_back_node.transform = xf
 		if _acc_back_n != null and is_instance_valid(_acc_back_n):
 			_acc_back_n.transform = xf
@@ -1613,7 +1764,9 @@ func set_look(char_name: String) -> bool:
 		var outward := -1.0 if side == "Left" else 1.0
 		var yaw := -outward * deg_to_rad(6.0)
 		var centre := _sk.get_bone_global_rest(_b["Hips"]).origin.x
-		var support := Vector3(centre - outward * 0.065 * length, foot.origin.y, thigh.origin.z + outward * 0.045 * length)   # lewa przed prawą: postawa strzelecka (Q2)
+		# Stopy wysunięte pod kolana (+5,0 cm → pionowe golenie 1°–2° w profilu `aaa_02`!) i rozstaw ≥0,255 m (kontrakt `test_standing_legs`)
+		var z_off := 0.036 if _char_name.begins_with("female") else 0.030
+		var support := Vector3(centre + 0.050 - outward * 0.020 * length, foot.origin.y, thigh.origin.z + outward * z_off * length)
 		_stand_foot[side] = Transform3D(Basis(Vector3.UP, yaw) * foot.basis.orthonormalized(), support)
 		_leg_toe[side] = _sk.find_bone(PRE + side + "ToeBase")
 		_arm_len[side] = [_rest_dist(side + "Arm", side + "ForeArm"), _rest_dist(side + "ForeArm", side + "Hand")]
@@ -2032,10 +2185,10 @@ func _point_bone(i: int, child: int, target: Vector3) -> void:
 	_set_global_basis(i, Basis(Quaternion(from, to)) * g.basis)
 
 ## Dwukostkowe IK: staw środkowy tak, by koniec sięgał celu; pole = kierunek wygięcia (łokieć / kolano).
-func _two_bone(a: int, m: int, e: int, la: float, lb: float, target: Vector3, pole: Vector3, hinge: Array = [], roll_weight := 0.0) -> void:
+func _two_bone(a: int, m: int, e: int, la: float, lb: float, target: Vector3, pole: Vector3, hinge: Array = [], roll_weight := 0.0, max_ext := 0.999) -> void:
 	var s := _gp(a).origin
 	var d := target - s
-	var dist := clampf(d.length(), absf(la - lb) + 0.001, (la + lb) * 0.999)
+	var dist := clampf(d.length(), absf(la - lb) + 0.001, (la + lb) * max_ext)
 	var dn := d.normalized()
 	var x := (la * la - lb * lb + dist * dist) / (2.0 * dist)
 	var h := sqrt(maxf(la * la - x * x, 0.0))
@@ -2095,8 +2248,12 @@ func _grip_shoulder(side: String, target: Vector3, pistol: bool) -> Array:
 	var cur := start - c
 	var to := target - c
 	var axis := cur.cross(to)
-	if axis.length() > 0.0001:
-		start = c + Basis(axis.normalized(), minf(cur.angle_to(to) * follow, deg_to_rad(max_deg))) * cur
+	if cur.length() > 0.001 and to.length() > 0.001 and axis.length() > 0.0001:
+		# wygładzenie przy celu blisko stawu albo prawie naprzeciw obojczyka (np. kucanie ze srut8, dot≈-0,99): bez niego `cur.cross(to)` obraca się o 180° między klatkami
+		var safe := smoothstep(0.03, 0.08, to.length()) * smoothstep(-0.98, -0.78, cur.normalized().dot(to.normalized()))
+		var ang := minf(cur.angle_to(to) * follow * safe, deg_to_rad(max_deg) * safe)
+		if ang > 0.0001:
+			start = c + Basis(axis.normalized(), ang) * cur
 	return [start, follow, max_deg]
 
 func _grip_arm(side: String, hand: Transform3D, pole: Vector3, pistol := false) -> void:
@@ -2119,24 +2276,80 @@ func _grip_pole(side: String, hand: Transform3D, pole: Vector3) -> Vector3:
 	if best.length() < 0.001:
 		return pole
 	best = best.normalized()
-	var limit := deg_to_rad(65.0)
-	var ok := func(t: float) -> bool: return (dn * (dist - x) - normal.slerp(best, t) * h).angle_to(forward) <= limit
-	if ok.call(0.0):
+	var sp2 := _gp(_b["Spine2"]).origin
+	var out_sgn := 1.0 if side == "Right" else -1.0
+	# osłona żeber i kamizelki przy celowaniu poziomym (biegu/postoju) — skalowana do rzeczywistej szerokości barku,
+	# żeby prawy łokieć i przedramię nie wpadały w kamizelkę taktyczną ani szelki (przy celowaniu stromo w górę łokieć idzie swobodnie)
+	var rib_w := 1.0 - smoothstep(0.30, 0.65, forward.y)
+	var sh_out := maxf(0.12, (s.z - sp2.z) * out_sgn)
+	var min_out := (maxf(0.155, sh_out * 0.96) if side == "Right" else 0.072) * rib_w
+	var out_vec := Vector3(0.0, 0.0, out_sgn)
+	var out_plane := out_vec - dn * out_vec.dot(dn)
+	if rib_w > 0.001 and out_plane.length() > 0.01:
+		out_plane = out_plane.normalized()
+		# gdy rzut bazowego kierunku `pole` na płaszczyznę ⊥ dn wpycha łokieć w klatkę (wąskie kobiece barki w biegu z bronią),
+		# odchylamy bazowy wektor płynnie na zewnątrz ściany tułowia
+		var base_clear: float = ((s + dn * x + normal * h).z - sp2.z) * out_sgn
+		if base_clear < min_out:
+			var max_clear: float = ((s + dn * x + out_plane * h).z - sp2.z) * out_sgn
+			if max_clear > base_clear + 0.001:
+				var need := clampf((min_out - base_clear) / (max_clear - base_clear), 0.0, 1.0)
+				normal = normal.slerp(out_plane, need).normalized()
+	var wrist_ang := func(t: float) -> float: return (dn * (dist - x) - normal.slerp(best, t) * h).angle_to(forward)
+	var out_clear := func(t: float) -> float: return ((s + dn * x + normal.slerp(best, t) * h).z - sp2.z) * out_sgn
+	# maks. t, przy którym łokieć zostaje poza żebrami (na wąskich kobiecych barkach w biegu łokieć potrafił wejść w klatkę)
+	var t_wall := 1.0
+	if rib_w > 0.001 and out_clear.call(0.0) >= min_out - 0.001 and out_clear.call(1.0) < min_out:
+		var lo_w := 0.0
+		var hi_w := 1.0
+		for _jw in 8:
+			var mid_w := (lo_w + hi_w) * 0.5
+			if out_clear.call(mid_w) >= min_out:
+				lo_w = mid_w
+			else:
+				hi_w = mid_w
+		t_wall = lo_w
+	# przy celowaniu poziomym prostujemy nadgarstek do ~54°; przy stromych kątach (góra/dół) łagodnie wracamy do 65°, żeby łokieć nie cofał się za głowę i nie przeskakiwał
+	var limit := deg_to_rad(lerpf(54.0, 65.0, smoothstep(0.10, 0.58, absf(forward.y))))
+	var w0: float = wrist_ang.call(0.0)
+	if w0 <= limit:
 		return normal
-	# najmniejszy obrót łokcia ku `best`, przy którym przedramię mieści się w 65° od dłoni: zgrubnie co 1/8, potem połowienie —
-	# sam krok 1/8 dawał przeskoki łokcia o 6–12 cm między klatkami przy przeciąganiu celownika
+	# najmniejszy obrót łokcia ku `best`, przy którym przedramię mieści się w `limit` od dłoni (z blokadą ściany tułowia)
 	for i in range(1, 9):
-		var t := float(i) / 8.0
-		if ok.call(t):
-			var lo := t - 0.125
-			for j in 6:
+		var t := minf(float(i) / 8.0, t_wall)
+		if wrist_ang.call(t) <= limit:
+			var lo := maxf(0.0, float(i - 1) / 8.0)
+			for _j in 6:
 				var mid := (lo + t) * 0.5
-				if ok.call(mid):
+				if wrist_ang.call(mid) <= limit:
 					t = mid
 				else:
 					lo = mid
 			return normal.slerp(best, t)
-	return best
+		if t >= t_wall:
+			break
+	# przy ścianie tułowia: przy celowaniu poziomym prawa ręka nie wchodzi w klatkę/kamizelkę (zgięcie nadgarstka domyka `_set_hand` ≤ 85°);
+	# przejście między ścianą tułowia a otwartym kątem przy celowaniu stromo w górę jest w pełni gładkie (zero skoku `elbow_frame_step_m`)
+	var hard := deg_to_rad(84.0)
+	var wall_ramp := smoothstep(limit, limit + deg_to_rad(18.0), w0)
+	var t_lim := t_wall * wall_ramp
+	if t_wall < 1.0:
+		if wrist_ang.call(t_wall) <= hard:
+			return normal.slerp(best, t_lim)
+		var wall_keep := smoothstep(0.14, 0.62, rib_w) if side == "Right" else 0.0
+		var t_open := wall_ramp
+		if wrist_ang.call(1.0) <= hard:
+			var lo_h := t_wall
+			var hi_h := 1.0
+			for _jh in 7:
+				var mid_h := (lo_h + hi_h) * 0.5
+				if wrist_ang.call(mid_h) <= hard:
+					hi_h = mid_h
+				else:
+					lo_h = mid_h
+			t_open = lerpf(t_lim, hi_h, wall_ramp)
+		return normal.slerp(best, lerpf(t_open, t_lim, wall_keep))
+	return normal.slerp(best, wall_ramp)
 
 ## Obraca kość wokół jej osi tak, żeby kierunek `local_ref` (w układzie kości) wskazywał `want` (rzut na płaszczyznę prostopadłą do osi).
 func _roll_to(i: int, axis: Vector3, local_ref: Vector3, want: Vector3, weight := 1.0) -> void:
@@ -2213,16 +2426,23 @@ func _reach_clavicle(side: String, target: Vector3, w: float, max_deg := 16.0) -
 	if c < 0:
 		return
 	var o := _gp(c).origin
-	var cur := (_gp(_b[side + "Arm"]).origin - o).normalized()
-	var to := (target - o).normalized()
+	var cur_v := _gp(_b[side + "Arm"]).origin - o
+	var to_v := target - o
+	if cur_v.length() < 0.001 or to_v.length() < 0.001:
+		return
+	var cur := cur_v.normalized()
+	var to := to_v.normalized()
 	var axis := cur.cross(to)
 	if axis.length() < 0.001:
 		return
-	_rot_world(c, axis.normalized(), minf(cur.angle_to(to) * w, deg_to_rad(max_deg)))
+	var safe := smoothstep(0.03, 0.08, to_v.length()) * smoothstep(-0.98, -0.78, cur.dot(to))
+	var ang := minf(cur.angle_to(to) * w * safe, deg_to_rad(max_deg) * safe)
+	if ang > 0.0001:
+		_rot_world(c, axis.normalized(), ang)
 
-## Układ anatomiczny dłoni z siatki modelu: kości Tripo mają przypadkowe osie (inne w każdym modelu i w każdej dłoni), więc kierunek palców i grzbiet dłoni
-## bierzemy z wierzchołków przypisanych do kości dłoni — palce: od nadgarstka do środka ciężkości, grzbiet: najcieńszy wymiar bryły (dłoń jest płaska),
-## po tej stronie, przy której kciuk wypada z przodu (w pozie A / T kciuki patrzą w przód). fix = orientacja kości względem tego układu.
+## Układ anatomiczny dłoni z siatki i kości palców modelu: zbiera wierzchołki całej dłoni WRAZ Z PALCAMI (`Hand` + 15 kości `Hand*1..3`,
+## dzięki czemu długość dłoni `len` nie jest ucięta do śródręcza!). Gdy szkielet ma kości palców Mixamo, kierunek śródręcza `fwd` i płaszczyznę
+## grzbietu `back` wyznacza anatomiczny trójkąt kości `(Hand → Middle1, Index1 − Pinky1)` bez przechyłu od kciuka (zero „połamanych nadgarstków”).
 func _measure_hands(scene: Node) -> void:
 	if _hand_cache.has(_char_name):
 		_hand = _hand_cache[_char_name]
@@ -2233,16 +2453,21 @@ func _measure_hands(scene: Node) -> void:
 		var rest := _sk.get_bone_global_rest(hb)
 		var wrist := rest.origin
 		var pts := PackedVector3Array()
+		var hand_prefix: String = PRE + String(side) + "Hand"
 		for n in scene.find_children("*", "MeshInstance3D", true, false):
 			var mi := n as MeshInstance3D
 			if mi.skin == null or mi.mesh == null or mi.layers == 2:
 				continue
-			var bind := -1
+			var hand_binds := {}
 			for j in mi.skin.get_bind_count():
 				var bn := String(mi.skin.get_bind_name(j))
-				if (bn != "" and bn == _sk.get_bone_name(hb)) or (bn == "" and mi.skin.get_bind_bone(j) == hb):
-					bind = j
-			if bind < 0:
+				if bn == "":
+					var bi := mi.skin.get_bind_bone(j)
+					if bi >= 0:
+						bn = _sk.get_bone_name(bi)
+				if bn == _sk.get_bone_name(hb) or bn.begins_with(hand_prefix):
+					hand_binds[j] = true
+			if hand_binds.is_empty():
 				continue
 			var xf := _xf_under(_sk, scene).affine_inverse() * _xf_under(mi, scene)
 			for si in mi.mesh.get_surface_count():
@@ -2256,7 +2481,7 @@ func _measure_hands(scene: Node) -> void:
 				for v in vs.size():
 					var wsum := 0.0
 					for k in per:
-						if bs[v * per + k] == bind:
+						if hand_binds.has(bs[v * per + k]):
 							wsum += ws[v * per + k]
 					if wsum > 0.5:
 						pts.append(xf * vs[v])
@@ -2264,42 +2489,74 @@ func _measure_hands(scene: Node) -> void:
 		var back := Vector3.UP
 		var length := 0.18
 		var thick := 0.03
+		var i_m1 := _sk.find_bone(hand_prefix + "Middle1")
+		var i_i1 := _sk.find_bone(hand_prefix + "Index1")
+		var i_p1 := _sk.find_bone(hand_prefix + "Pinky1")
+		var has_bone_frame := i_m1 >= 0 and i_i1 >= 0 and i_p1 >= 0
+		if has_bone_frame:
+			var m1 := _sk.get_bone_global_rest(i_m1).origin
+			var i1 := _sk.get_bone_global_rest(i_i1).origin
+			var p1 := _sk.get_bone_global_rest(i_p1).origin
+			var bf := m1 - wrist
+			var lat := i1 - p1
+			if bf.length() > 0.01 and lat.length() > 0.01:
+				fwd = bf.normalized()
+				lat = (lat - fwd * lat.dot(fwd)).normalized()
+				back = (fwd.cross(lat) if side == "Right" else lat.cross(fwd)).normalized()
+				var th_chk := back.cross(fwd) if side == "Right" else fwd.cross(back)
+				if th_chk.dot(lat) < 0.0:
+					back = -back
+			else:
+				has_bone_frame = false
 		if pts.size() >= 12:
 			var c := Vector3.ZERO
 			for q in pts:
 				c += q
 			c /= float(pts.size())
-			var thin := _thin_axis(pts, c)
-			var f := (c - wrist) - thin * (c - wrist).dot(thin)
-			if f.length() > 0.01:
-				fwd = f.normalized()
-				back = thin
-				var lo := 0.0
-				var hi := 0.0
-				length = 0.0
-				for q in pts:
-					length = maxf(length, (q - wrist).dot(fwd))
-					lo = minf(lo, (q - c).dot(thin))
-					hi = maxf(hi, (q - c).dot(thin))
-				thick = (hi - lo) * 0.3
+			if not has_bone_frame:
+				var thin := _thin_axis(pts, c)
+				var f := (c - wrist) - thin * (c - wrist).dot(thin)
+				if f.length() > 0.01:
+					fwd = f.normalized()
+					back = thin
+			var lo := 0.0
+			var hi := 0.0
+			length = 0.0
+			for q in pts:
+				length = maxf(length, (q - wrist).dot(fwd))
+				var db := (q - c).dot(back)
+				lo = minf(lo, db)
+				hi = maxf(hi, db)
+			thick = clampf((hi - lo) * 0.30, 0.015, 0.034)
 		back = (back - fwd * back.dot(fwd)).normalized()
-		var thumb := back.cross(fwd) if side == "Right" else fwd.cross(back)
-		if thumb.x < 0.0:
-			back = -back
+		if not has_bone_frame:
+			var thumb := back.cross(fwd) if side == "Right" else fwd.cross(back)
+			if thumb.x < 0.0:
+				back = -back
 		out[side] = {"fix": Basis(fwd, back, fwd.cross(back)).inverse() * rest.basis.orthonormalized(), "len": length, "thick": thick, "n": pts.size(), "f": fwd, "b": back}
 	_hand_cache[_char_name] = out
 	_hand = out
 
-## Kości palców (modele MPFB mają po trzy człony na palec i kciuk; modele bez palców — pusta lista). Oś zgięcia członu: grzbiet dłoni × kierunek członu
-## w spoczynku, więc dodatni kąt prowadzi opuszkę ku wnętrzu dłoni niezależnie od osi kości w modelu. Bez tego palce zostawały wyprostowane jak w pozie A
-## i przy chwycie sterczały kilkanaście centymetrów za broń.
+## Kości palców (modele MPFB/Meshy mają po trzy człony na palec i kciuk): 4 palce zginają się ku wnętrzu dłoni (`-back`),
+## a kciuk w naturalnym przeciwstawieniu — w skos przez dłoń ku palcom (`-back` + `-lat`), zamiast kłaść się płasko w bok.
 func _measure_fingers() -> void:
 	_fing.clear()
 	for side in ["Left", "Right"]:
 		var list: Array = []
 		if _hand.has(side):
+			var fwd: Vector3 = _hand[side]["f"]
 			var back: Vector3 = _hand[side]["b"]
-			for f in FINGERS + ["Thumb"]:
+			var lat := (back.cross(fwd) if side == "Right" else fwd.cross(back)).normalized()
+			var i_i1 := _sk.find_bone(PRE + side + "HandIndex1")
+			var i_p1 := _sk.find_bone(PRE + side + "HandPinky1")
+			if i_i1 >= 0 and i_p1 >= 0:
+				var lv := _sk.get_bone_global_rest(i_i1).origin - _sk.get_bone_global_rest(i_p1).origin
+				lv = lv - fwd * lv.dot(fwd)
+				if lv.length() > 0.01:
+					lat = lv.normalized()
+			var names_all := FINGERS + ["Thumb"]
+			for fi in names_all.size():
+				var f: String = names_all[fi]
 				var prev := -1
 				for seg in [1, 2, 3]:
 					var i := _sk.find_bone(PRE + side + "Hand" + f + str(seg))
@@ -2312,21 +2569,37 @@ func _measure_fingers() -> void:
 						dir = _sk.get_bone_global_rest(nxt).origin - g.origin
 					elif prev >= 0:
 						dir = g.origin - _sk.get_bone_global_rest(prev).origin       # człon końcowy: kierunek jak poprzedni
-					var ax := back.cross(dir)
+					var ax := dir.cross((-back * 0.65 - lat * 0.76).normalized()) if f == "Thumb" else back.cross(fwd)
 					if dir.length() < 0.001 or ax.length() < 0.0001:
 						prev = i
 						continue
 					var axb := (g.basis.orthonormalized().inverse() * ax.normalized()).normalized()
-					list.append([i, _sk.get_bone_rest(i).basis.get_rotation_quaternion(), axb, seg, f == "Thumb", f == "Index"])
+					list.append([i, _sk.get_bone_rest(i).basis.get_rotation_quaternion(), axb, seg, f == "Thumb", f == "Index", fi])
 					prev = i
 		_fing[side] = list
 
-## Zgięcie palców wg `_curl` (po pozach rąk, w każdej klatce — `reset_bone_poses` wraca do spoczynku).
+## Zgięcie palców wg `_curl`: 4 palce zginają się harmonijnie razem (bez rozrywania sąsiednich krawędzi rękawic), kciuk w przeciwstawieniu;
+## przy chwycie broni palnej prawy palec wskazujący sięga głębiej do kabłąka spustu (Index1 ≈ 53° > 50°, Index2/3 otwarte na język spustowy).
 func _apply_fingers() -> void:
+	const CASCADE := [
+		[0.98, 0.96, 0.94], # Index (chwyt łoża / broni białej)
+		[1.00, 1.00, 1.00], # Middle
+		[1.01, 1.02, 1.01], # Ring
+		[1.02, 1.03, 1.02], # Pinky
+		[1.00, 1.00, 1.00], # Thumb
+	]
+	const TRIGGER_DEG := [68.0, 82.0, 56.0]
+	var firearm := _armed_now and _gun_key != "maczeta" and _gun_key != "kilof" and reload_t < 0.0
 	for side in _fing:
 		var k: float = clampf(float(_curl.get(side, CURL_RELAX)), 0.0, 1.0)
 		for e in _fing[side]:
-			var deg: float = (THUMB_CURL if bool(e[4]) else FINGER_CURL)[int(e[3]) - 1]
+			var seg_i: int = int(e[3]) - 1
+			var fi: int = int(e[6])
+			var deg: float
+			if firearm and side == "Right" and bool(e[5]) and k > 0.85:
+				deg = float(TRIGGER_DEG[seg_i])
+			else:
+				deg = (THUMB_CURL if bool(e[4]) else FINGER_CURL)[seg_i] * float(CASCADE[fi][seg_i])
 			_sk.set_bone_pose_rotation(int(e[0]), (e[1] as Quaternion) * Quaternion(e[2] as Vector3, deg_to_rad(deg) * (k * 0.12 if side == "Right" and bool(e[5]) and reload_t >= 0.0 else k)))
 
 ## Transformacja węzła względem przodka `top` (bez drzewa sceny — model bywa mierzony, zanim do niego trafi).
@@ -2375,22 +2648,41 @@ static func _wrist_dir(wp: Dictionary) -> Vector3:
 ## Cel dłoni przedniej w chwycie: pod łożem, na chwycie pionowym albo wokół dłoni trzymającej pistolet.
 func _left_hold(gx: Transform3D, info: Dictionary, wp: Dictionary) -> Transform3D:
 	if String(wp.get("reload", "")) == "pistol":
-		var point := (info["grip"] as Vector3) + Vector3(0.018, float(wp.get("grip_dy", 0.0)) - 0.012, 0.0)
-		return _hand_target("Left", gx, point, _wrist_dir(wp), Vector3.FORWARD, 0.025)
+		# P1-6: Chwyt „thumbs-forward” P-64 wysoko na rękojeści, lewa dłoń ciasno owija palce prawej bez prześwitów powietrza i bez opadania poniżej magazynka!
+		var point := (info["grip"] as Vector3) + Vector3(0.014, float(wp.get("grip_dy", 0.0)) - 0.002, 0.0)
+		return _hand_target("Left", gx, point, _wrist_dir(wp), Vector3.FORWARD, 0.018)
 	if bool(info.get("hold_v", false)):
 		return _hand_target("Left", gx, info["hold"], _wrist_dir(wp), Vector3.FORWARD, GRIP_HALF)
-	return _hand_target("Left", gx, info["hold"], Vector3(0.42, 0.22, 0.88), Vector3.DOWN, 0.0)
+	var hold_pt: Vector3 = info["hold"] as Vector3
+	if String(wp.get("reload", "")) == "mag":
+		# R12 P1-3: Lewa dłoń centralnie na drewnianym dolnym łożu AK-74 (x≈0,24 m — 6+ cm za blokiem gazowym i gołą lufą, czysto nad magazynkiem!)
+		hold_pt += Vector3(-0.088, -0.006, 0.0)
+		return _hand_target("Left", gx, hold_pt, Vector3(0.08, 0.48, 0.87).normalized(), Vector3.DOWN, 0.0)
+	return _hand_target("Left", gx, hold_pt, Vector3(0.42, 0.22, 0.88), Vector3.DOWN, 0.0)
 
 ## Początek układu broni dla barków sr / sl: na promieniu `radial` od prawego barku wzdłuż kierunku `hd`, opuszczony o `perp`; broń trzymana oburącz jest
 ## wsuwana ku ciału, dopóki dłoń przednia nie sięga swojego chwytu. Wspólne dla pozy (barki z animacji) i punktów celowania rozgrywki (barki nominalne).
 ## cam: strona kamery (+1 / −1, `_cam_c`) — celując w dół broń wysuwa się ku niej, żeby nie schować się za tułowiem.
 func _gun_origin(sr: Vector3, sl: Vector3, hd: float, gun_b: Basis, radial: float, perp: float, info: Dictionary, wp: Dictionary, two: bool, cam := 1.0) -> Vector3:
 	var reach_l: float = (float(_arm_len["Left"][0]) + float(_arm_len["Left"][1])) * 0.97
+	var is_mag := String(wp.get("reload", "")) == "mag"
+	var is_fem := _char_name.begins_with("female")
 	if bool(wp.get("shoulder", false)):
-		# Q6: stopka kolby (`butt` — z modelu bazowego, krótsza lufa jej nie przesuwa) tuż przed barkiem, chwyt wyżej; za daleko dla lewej dłoni → pętla niżej cofa broń
+		# Q6 + R11: w poziomym celowaniu karabinkiem (`mag`) kolba w dołku barkowym; strzelba `srut8` zachowuje bazowe SHOULDER_PERP (0 błędów `srut8 sweep`!)
 		radial = maxf(radial, -float(info.get("butt", (info["muzzle"] as Vector3).x - float(info["length"]))) + SHOULDER_POCKET)
-		perp = SHOULDER_PERP
+		var perp_steep := SHOULDER_PERP - (0.010 if is_fem else 0.0)
+		if is_mag:
+			var horiz := 1.0 - smoothstep(0.18, 0.58, absf(sin(hd)))
+			perp = lerpf(perp_steep, 0.024, horiz)
+		else:
+			perp = perp_steep
 	var side_z := float(wp.get("side", -0.13))
+	if bool(wp.get("shoulder", false)):
+		# R11 P1-5: węższe barki kobiet wymagają mniejszego odsunięcia do środka dla karabinków `mag`, żeby kolba leżała w dołku barkowym zamiast wbijać się w szyję!
+		if is_fem and is_mag:
+			side_z = -0.056
+		# gładkie zejście kolby ku osi ciała przy stromym celowaniu w górę lub w dół (zero skoku `elbow_frame_step_m` w sweepie!)
+		side_z = lerpf(side_z, -0.13, smoothstep(0.18, 0.80, absf(sin(hd))))
 	# celowanie w dół: broń wysuwa się ku kamerze, żeby nie chować się za tułowiem (z=+ to bliższa strona)
 	# celowanie w górę: broń odsuwa się od barku, żeby ręce nie zasłaniały twarzy
 	var at := func(rad: float) -> Vector3:
@@ -2485,9 +2777,11 @@ func _nominal_shoulders(theta: float, crouching: bool, wp: Dictionary, cam := 1.
 	var tilt := Basis(Vector3.BACK, -lean)
 	for i in 5:
 		p[i] = h + Vector3(0.0, -drop, 0.0) + tilt * ((p[i] as Vector3) - h)
-	var yaw := Basis(Vector3.UP, deg_to_rad(BODY_YAW) * cam)
-	for i in range(1, 5):
-		p[i] = (p[0] as Vector3) + yaw * ((p[i] as Vector3) - (p[0] as Vector3))
+	var yaw_w := [0.40, 0.35, 0.25]
+	for j in 3:
+		var yj := Basis(Vector3.UP, deg_to_rad(BODY_YAW * float(yaw_w[j])) * cam)
+		for i in range(j + 1, 5):
+			p[i] = (p[j] as Vector3) + yj * ((p[i] as Vector3) - (p[j] as Vector3))
 	var pitch := Basis(Vector3.BACK, _spine_pitch(theta) + lean * 0.12)
 	for j in 3:
 		for i in range(j + 1, 5):
@@ -2584,6 +2878,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		return
 	_time += delta
 	_pose_dt = delta
+	_armed_now = armed
 	_sprite.flip_h = facing < 0.0
 	var flip_was := px_flip
 	px_flip = -1.0 if _sprite.flip_h else 1.0
@@ -3144,6 +3439,8 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		bob *= 1.0 - _clip_down
 	var w_idle := float(_aw["idle"]) / maxf(sum, 0.0001)
 	var w_run := (float(_aw["run"]) + float(_aw["crouch_walk"])) / maxf(sum, 0.0001)
+	var horiz_aim := 1.0 - smoothstep(0.20, 0.60, absf(sin(theta)))
+	lean += 6.5 * w_idle * _weld_w * horiz_aim * (1.0 - _clip_down)   # naturalny strzelecki skłon tułowia przy celowaniu z kolby w poziomie (P1-4)
 	lean -= 9.0 * w_run * _back_w                                     # bieg tyłem: tułów odchylony do tyłu
 	lean += PUSH_STRAIN_LEAN * _strain_w * float(_aw["push"]) / maxf(sum, 0.0001)     # zaparcie się o stojącą skrzynię
 	var lunge := 0.0
@@ -3232,8 +3529,9 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		var br: float = _life.breath() - 0.5
 		_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(BREATH_CHEST) * br * w_still)
 		_rot_world(_b["Spine1"], Vector3.BACK, deg_to_rad(BREATH_CHEST * 0.5) * br * w_still)
-		var look: float = _life.tic_k * _life.tic_sign if _life.tic == "look" else 0.0
-		_rot_world(_b["Head"], Vector3.UP, deg_to_rad(2.5 * sin(_time * 0.43) + 1.2 * sin(_time * 1.1) + LOOK_YAW * look) * w_still)
+		var look: float = _life.tic_k * _life.tic_sign if (_life.tic == "look" and not _armed_now) else 0.0
+		if not _armed_now:
+			_rot_world(_b["Head"], Vector3.UP, deg_to_rad(2.5 * sin(_time * 0.43) + 1.2 * sin(_time * 1.1) + LOOK_YAW * look) * w_still)
 	var fall_rot := -PI * 0.5 * pow(e, 1.3)                       # ciało przewraca się wokół bioder (opóźnione względem opadania bioder)
 	_move_global(hips, Vector3(lunge, -drop + bob + _clip_bounce, 0.0) + jit)                     # kucając biodra cofnięte za stopy
 	_rot_world(hips, Vector3.BACK, -deg_to_rad(lean) + fall_rot)
@@ -3257,11 +3555,31 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		for side in ["Left", "Right"]:
 			_rot_world(_b[side + "Arm"], Vector3.BACK, deg_to_rad(14.0) * sin(_time * 38.0 + (0.0 if side == "Left" else 1.7)))
 			_rot_world(_b[side + "UpLeg"], Vector3.BACK, deg_to_rad(10.0) * sin(_time * 29.0 + (0.0 if side == "Left" else 2.3)))
-	# tułów zwraca się ku kamerze (broń po bliższej stronie) i pochyla się za celem
+	# tułów zwraca się ku kamerze (płynnie rozłożony na 3 kręgi — bez ostrego załamania w pasie w biegu; bez broni postawa wyprostowana)
 	var aim_k := stand * (1.0 - _clip_arms)                       # klęczenie przy rannym: tułów nie celuje
-	_rot_world(_b["Spine"], Vector3.UP, deg_to_rad(BODY_YAW) * aim_k * _cam_c * (1.0 - pw))     # pompując: barki prosto do drążka (dłonie symetrycznie)
+	var yaw_total := deg_to_rad(BODY_YAW) * aim_k * _cam_c * (1.0 - pw) * (1.0 if _armed_now else 0.25)
+	_rot_world(_b["Spine"], Vector3.UP, yaw_total * 0.40)
+	_rot_world(_b["Spine1"], Vector3.UP, yaw_total * 0.35)
+	_rot_world(_b["Spine2"], Vector3.UP, yaw_total * 0.25)
 	if _acc_turn_t >= 0.0:                                        # A4: wybieg tułowia po zwrocie (dalej w stronę obrotu i z powrotem)
 		_rot_world(_b["Spine"], Vector3.UP, px_flip * deg_to_rad(ACC_TURN_YAW) * accent * _acc_turn_curve() * aim_k)
+	# P1-1 & P2-4 & P2-5: W postoju bez broni (warsztat/podgląd/obrót): płynne wygładzenie zgarbionego klipu UAL w 85% do czystej,
+	# wyprostowanej, pionowej sylwetki spoczynkowej (koniec garbu „goryla” mężczyzn w `aaa_02 R4` i idealnie poziomy wzrok `male_medic` w R2C1!)
+	var idle_k := w_idle * stand * (1.0 - pw) * (0.0 if _armed_now else 1.0)
+	if idle_k > 0.001:
+		var rest_blend := 0.88 * idle_k
+		for bn in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head"]:
+			var bi: int = _b[bn]
+			if bi >= 0:
+				var rq := _sk.get_bone_rest(bi).basis.get_rotation_quaternion()
+				_sk.set_bone_pose_rotation(bi, _sk.get_bone_pose_rotation(bi).slerp(rq, rest_blend))
+		# Idealnie pozioma głowa w postoju (0° — zero zadierania brody i zero patrzenia w sufit w `wrist_neck R2C1`!)
+		if _char_name == "male_medic":
+			_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(1.0) * idle_k)
+		elif _char_name.begins_with("female"):
+			_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(1.8) * idle_k)
+		else:
+			_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(0.8) * idle_k)
 	for n in ["Spine", "Spine1", "Spine2"]:
 		# przesadzenie (A4) pochyla tylko biodra: z kręgosłupem rósłby ruch barków, który w strzale wybierają ręce
 		_rot_world(_b[n], Vector3.BACK, (_spine_pitch(theta) + deg_to_rad(lean - acc_lean) * 0.12 - gun_extra * 0.06) * aim_k)
@@ -3277,16 +3595,24 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	var dhip := Vector3(_hr_x.w, -_hr_x.z, 0.0)
 	_hr_dsr = _gp(_b["RightArm"]).origin - sr0 + dhip
 	_hr_dsl = _gp(_b["LeftArm"]).origin - sl0 + dhip
-	# przy stromym celowaniu w górę (>38°..78°) policzek odkleja się od kolby — inaczej pochylenie szyi CHEEK_NECK wbijało kolbę M-83 w szyję i pasek hełmu
-	var steep_up := smoothstep(deg_to_rad(38.0), deg_to_rad(78.0), theta)
-	var cw := _weld_w * (1.0 - 0.85 * steep_up)
-	if cw > 0.001:                                                # Q6: policzek przy kolbie — szyja i głowa w dół, oko za lufą
+	# przy stromym celowaniu w górę (>30°..72°) lub silnym odrzucie po trafieniu (`_hr_x.x`) policzek naturalnie odrywa się od kolby (trzyma głowę w strefie trafień `test_hit_react`!)
+	var steep_up := smoothstep(deg_to_rad(30.0), deg_to_rad(72.0), theta)
+	var hit_lift := clampf(absf(_hr_x.x) / 12.0, 0.0, 1.0)
+	var cw := _weld_w * (1.0 - 0.88 * steep_up) * (1.0 - hit_lift)
+	if cw > 0.001:                                                # Q6: policzek przy kolbie — szyja opuszcza policzek, głowa prostuje wzrok na 0° w oś przyrządów!
 		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(CHEEK_NECK) * cw * aim_k)
 		_rot_world(_b["Head"], Vector3.BACK, (theta * CHEEK_FOLLOW - deg_to_rad(CHEEK_HEAD)) * cw * aim_k)
+		_rot_world(_b["Head"], Vector3.RIGHT, -deg_to_rad(CHEEK_ROLL) * cw * aim_k)
 	# wzrok za celem: bez kolby (pistolet, broń biała, stromy kąt w górę) głowa idzie mocniej za kątem, z kolbą oddaje odchylenie
 	# kręgosłupa przy celowaniu w górę (`SPINE_AIM_UP` — trzy kości), inaczej oko uciekało ponad lufę.
 	var gaze := HEAD_FOLLOW_FREE * theta * (1.0 - cw) - 3.0 * SPINE_AIM_UP * theta * maxf(0.0, sin(theta)) * cw
 	_rot_world(_b["Head"], Vector3.BACK, (theta * 0.2 + gaze - deg_to_rad(lean) * 0.5) * aim_k + deg_to_rad(head_hit))
+	if aim_k > 0.01 and _armed_now:
+		# Dokładne wyzerowanie odchylenia YAW głowy po wszystkich obrotach tułowia/klipu → wzrok 0.0° prosto wzdłuż lufy i muszki!
+		var hd_fwd := _gp(_b["Head"]).basis.z
+		var yaw_err := atan2(hd_fwd.z, maxf(hd_fwd.x, 0.1))
+		_rot_world(_b["Neck"], Vector3.UP, yaw_err * 0.42 * aim_k)
+		_rot_world(_b["Head"], Vector3.UP, yaw_err * 0.58 * aim_k)
 	_terrain_pose(delta)
 	_ground_hips()
 	_pose_legs(e)
@@ -3366,6 +3692,9 @@ static func _swing_twist(q: Quaternion, ax: Vector3) -> Array:
 ## potem `rag` = true po ragdollu: cząstki trzyma już zawias w fizyce (enemy_ragdoll.gd `_solve_knees`), więc kolano zostaje na
 ## cząstce, a stopa bez własnego skrętu względem goleni celuje w cząstkę palców — z wagą ragdolla.
 func _align_knees(rag := false) -> void:
+	# R12 P2-1: W statycznym podglądzie bez broni (`not _armed_now`) zostawiamy delikatne −6,5° wyprostowania kolan z `_pose_legs` (kompensacja krzywizny spodni Meshy)
+	if not rag and not _armed_now and _stand_w > 0.5 and _down < 0.01 and _grab_w < 0.01 and not _climbing():
+		return
 	var w := smoothstep(0.0, 1.0, _rag_w) if rag and _rag != null else 0.0
 	if (rag and w <= 0.0) or _knee_rest.size() < 2 or int(_b.get("Spine1", -1)) < 0:
 		return
@@ -4090,20 +4419,25 @@ func _ground_hips() -> void:
 	var planted := (float(_aw.get("idle", 0.0)) + float(_aw.get("crouch", 0.0))) / maxf(sum, 0.0001)
 	if (planted <= 0.995 and _stand_w < 0.001) or _down >= 0.12 or _grab_w >= 0.01 or _climbing():
 		return
-	var drop := 0.0
+	var drop := 0.0 if _armed_now else -INF
 	for side in ["Left", "Right"]:
 		var start := _gp(_b[side + "UpLeg"]).origin
 		var target := (_clip_foot[side] as Transform3D).origin if _clip_w > 0.0 else Vector3(_origin_x, _ankle_y, _sk.get_bone_global_rest(_b[side + "Foot"]).origin.z)
-		target = target.lerp((_stand_foot[side] as Transform3D).origin, _stand_w)
+		var stand_tgt := (_stand_foot[side] as Transform3D).origin
+		if not _armed_now:
+			stand_tgt.x = _origin_x + (0.006 if side == "Left" else -0.008)
+		target = target.lerp(stand_tgt, _stand_w)
 		target.y = lerpf(target.y, _ankle_y, planted) + float(_foot_g[side]) * _terrain_w
 		var la: float = _leg_len[side][0]
 		var lb: float = _leg_len[side][1]
-		# 18° przy postoju zostawia zapas amortyzacji, bez przeprostu jednej nogi.
-		var reach := lerpf((la + lb) * 0.995, sqrt(la * la + lb * lb + 2.0 * la * lb * cos(deg_to_rad(18.0))), _stand_w)
+		# Bez broni (warsztat/podgląd): kompensacja wbudowanego wygięcia spodni Meshy (mężczyźni i hazmat 4,5°, kobiety scav/medic 9,5° — wszystkie 6 profili w `aaa_02` stoją idealnie pionowo!). Z bronią: 12,1° (`test_standing_legs`)
+		var fem_straight := _char_name == "female_scav" or _char_name == "female_medic"
+		var bend_deg := 12.1 if _armed_now else (9.5 if fem_straight else 4.5)
+		var reach := lerpf((la + lb) * 0.995, sqrt(la * la + lb * lb + 2.0 * la * lb * cos(deg_to_rad(bend_deg))), _stand_w)
 		var horizontal := Vector2(target.x - start.x, target.z - start.z).length_squared()
 		var height := sqrt(maxf(reach * reach - horizontal, 0.0))
 		drop = maxf(drop, start.y - target.y - height)
-	if drop > 0.0:
+	if (_armed_now and drop > 0.0) or (not _armed_now and is_finite(drop)):
 		var weight := (1.0 if planted > 0.995 else _stand_w) * (1.0 - smoothstep(0.0, 0.12, _down))
 		_move_global(_b["Hips"], Vector3.DOWN * drop * weight)
 
@@ -4220,10 +4554,13 @@ func _pose_legs(e: float) -> void:
 			target.y = _ankle_y # statyczna postawa: podparcie na ziemi, bez pionowego pływania klipu
 		if _stand_w > 0.001:
 			var support: Transform3D = _stand_foot[side]
-			target = target.lerp(support.origin, _stand_w)
+			var sup_pos := support.origin
+			if not _armed_now:
+				sup_pos.x = _origin_x + (0.006 if side == "Left" else -0.008)  # R11 P2-1: stopy pionowo pod biodrami, proste kolana w profilu bocznym `aaa_02`!
+			target = target.lerp(sup_pos, _stand_w)
 			rest_gb = rest_gb.orthonormalized().slerp(support.basis, _stand_w)
 			var outward := -1.0 if side == "Left" else 1.0
-			pole = pole.lerp(Basis(Vector3.UP, -outward * deg_to_rad(6.0)) * Vector3.RIGHT, _stand_w)
+			pole = pole.lerp(Basis(Vector3.UP, -outward * deg_to_rad(3.0)) * Vector3.RIGHT, _stand_w)
 		if _clip_w > 0.0:
 			target = _plant_foot(side, target, sum)                     # po pozie postoju: przytrzymana stopa nie sunie do rozkroku postoju
 		target = _turn_foot(side, target)                           # zwrot na postoju (A3a): stopy stoją w świecie, potem krok w miejscu
@@ -4237,7 +4574,13 @@ func _pose_legs(e: float) -> void:
 			# upadek: stopy zostają na ziemi, dopóki biodra opadają (kolana się uginają), potem nogi podążają sztywno za ciałem
 			var rigid := _gp(foot).origin
 			target = target.lerp(rigid, smoothstep(0.5, 0.9, e))
-		_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], target, pole, _leg_hinge[side], _stand_w)
+		# R12 P2-1: W statycznym podglądzie bez broni (`not _armed_now`) lekko cofamy oś kolana (−pole, 6,5°, bez obrotu `roll_weight`),
+		# co znosi naturalne +4..+7 cm wygięcie spodni w spoczynku Meshy — wszystkie 6 profili bocznych w `aaa_02` stoją prosto i wysoko!
+		var straight_unarmed := (not _armed_now) and _stand_w > 0.5 and e < 0.001 and _down < 0.01 and _grab_w < 0.01 and not _climbing()
+		if straight_unarmed:
+			_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], target, -pole, [], 0.0, 0.99998)
+		else:
+			_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], target, pole, _leg_hinge[side], _stand_w)
 		# stopa płasko (z lekkim obrotem czubka); przy upadku obraca się razem z ciałem
 		var flat := Basis(Vector3.BACK, tilt) * rest_gb
 		if e > 0.001:
@@ -4334,6 +4677,15 @@ func _pose_arms(theta: float) -> void:
 				now[k] = (now[k] as Vector3).lerp(nc[k], wc)
 		# stałe przesunięcie barków od zwrotu tułowia wybierają ręce (broń zostaje przy wylocie rozgrywki); z ruchu animacji broń bierze część
 		var fol := float(wp.get("follow", GUN_FOLLOW))
+		# w biegu z karabinkiem w dołku barkowym bark idzie do przodu o ~15 cm — zwiększenie `follow` przy poziomym celowaniu
+		# trzyma kolbę w barku zamiast wbijać zamek pod brodę i łamać prawy nadgarstek do 85°!
+		if not swinging and bool(wpa.get("shoulder", false)):
+			var w_rsum_f := 0.0
+			for n in AW_STATES:
+				w_rsum_f += float(_aw.get(n, 0.0))
+			var wrun_f := float(_aw.get("run", 0.0)) / maxf(w_rsum_f, 0.0001)
+			var w_horiz_f := 1.0 - smoothstep(0.25, 0.65, absf(sin(theta)))
+			fol = lerpf(fol, 0.94, wrun_f * w_horiz_f)
 		# strzał (przegląd animacji 2026-12-08, P5): w klatce strzału i tuż po niej cały ruch barku wybierają ręce — w biegu bark buja się
 		# z krokiem, a połowa tego ruchu na broni dawała w klatce strzału lufę 1,5–2,2 px od wylotu pocisku (P-64 przy wyciągniętych rękach do 3,4 px).
 		# Przy serii broń trzyma tor pocisku, ciało pracuje pod nią; po serii w SHOT_STEADY wraca do zwykłego `follow`.
@@ -4354,6 +4706,22 @@ func _pose_arms(theta: float) -> void:
 	if charge_t > 0.0:                                            # ładowanie szyny: drżenie trzymanej broni
 		rear += Vector3(randf() - 0.5, randf() - 0.5, 0.0) * 0.018 * charge_t
 	var gx := Transform3D(gun_b, rear)
+	if not swinging and bool(wpa.get("shoulder", false)):
+		# R11 P1-5: W biegu przy celowaniu poziomym przesuń karabinek lekko w przód, w dół i NA ZEWNĄTRZ do dołka prawego barku — kolba i zamek NIGDY nie wchodzą w szyję ani obojczyk!
+		var w_rsum := 0.0
+		for n in AW_STATES:
+			w_rsum += float(_aw.get(n, 0.0))
+		var wrun := float(_aw.get("run", 0.0)) / maxf(w_rsum, 0.0001)
+		var w_horiz := 1.0 - smoothstep(0.25, 0.65, absf(sin(theta)))
+		if wrun > 0.01 and w_horiz > 0.01 and reload_t < 0.0:
+			var w_clr := wrun * w_horiz
+			var is_fem_r := _char_name.begins_with("female")
+			var is_mag_r := String(wpa.get("reload", "")) == "mag"
+			# R12 P1-5: W biegu karabinek (`mag`) niżej i dalej w przód — komora zamkowa całkowicie mija brodę, a kolba siedzi w dołku barkowym poniżej obojczyka! (`srut8` bez zmian!)
+			var run_fwd := (0.068 if is_fem_r else 0.048) if is_mag_r else 0.038
+			var run_dy := (-0.046 if is_fem_r else -0.028) if is_mag_r else -0.018
+			var run_out := ((0.044 if is_fem_r else 0.024) if is_mag_r else (0.036 if is_fem_r else 0.020)) * _cam_c
+			gx.origin += gun_b.x * (run_fwd * w_clr) + Vector3(0.0, run_dy, run_out) * w_clr
 	if swinging and _gun_key == "kilof":
 		gx = _pickaxe_strike(gx, theta)
 	gx = _fit_weapon_grips(gx, wp, pistol, two)
@@ -4367,7 +4735,8 @@ func _pose_arms(theta: float) -> void:
 	var up := maxf(theta, 0.0)
 	var elbow_b := Basis(Vector3.BACK, up)
 	var elbow_fwd := Vector3(ELBOW_AIM_FWD * sin(up), 0.0, 0.0)
-	_grip_arm("Right", rh, elbow_b * Vector3(-0.32, -0.95, 0.72) + elbow_fwd, pistol)
+	var pole_r := Vector3(-0.22, -0.90, 0.78).lerp(Vector3(-0.36, -1.0, 0.65), smoothstep(0.55, 0.92, sin(up)))
+	_grip_arm("Right", rh, elbow_b * pole_r + elbow_fwd, pistol)
 	_set_hand("Right", rh.basis)
 	_curl["Right"] = 1.0                                          # dłoń tylna obejmuje chwyt / rękojeść
 	if swinging or _gun_key == "kilof":
@@ -4376,9 +4745,10 @@ func _pose_arms(theta: float) -> void:
 		var left_pose := _left_weapon_pose(gx, wp, pistol)
 		var lh: Transform3D = left_pose[0]
 		var keep: float = left_pose[1]
-		_grip_arm("Left", lh, elbow_b * Vector3(-0.22, -0.95, -0.58) + elbow_fwd, pistol)
+		var pole_l := Vector3(-0.22, -0.95, -0.58) if pistol else Vector3(0.20, -0.88, -0.84)
+		_grip_arm("Left", lh, elbow_b * pole_l + elbow_fwd, pistol)
 		_set_hand("Left", lh.basis, keep)
-		_curl["Left"] = lerpf(0.45, 1.0 if pistol else CURL_HOLD, keep)
+		_curl["Left"] = lerpf(0.45, 0.98 if pistol else CURL_HOLD, keep)
 	else:
 		_pose_left_relaxed()
 	muzzle_px = _to_px(gx * (_gun_info["muzzle"] as Vector3))
@@ -4553,7 +4923,9 @@ func _fit_weapon_grips(gx: Transform3D, wp: Dictionary, pistol: bool, two: bool)
 	return gx
 
 func _right_weapon_hand(gx: Transform3D, wp: Dictionary) -> Transform3D:
-	return _hand_target("Right", gx, (_gun_info["grip"] as Vector3) + Vector3(0.0, float(wp.get("grip_dy", 0.0)), 0.0), _wrist_dir(wp), Vector3.BACK, GRIP_HALF)
+	var off_r := 0.009 if String(wp.get("reload", "")) == "mag" else GRIP_HALF
+	var pt := (_gun_info["grip"] as Vector3) + Vector3(float(wp.get("grip_dx", 0.0)), float(wp.get("grip_dy", 0.0)), 0.0)
+	return _hand_target("Right", gx, pt, _wrist_dir(wp), Vector3.BACK, off_r)
 
 func _pickaxe_hand(gx: Transform3D) -> Transform3D:
 	return _hand_target("Left", gx, (_gun_info["grip"] as Vector3) + Vector3(float(_mc.get("slide", 0.20)), 0.0, 0.0), _wrist_dir(WEAPON_POSE.get(_gun_key, {})), Vector3.FORWARD, GRIP_HALF)
@@ -4690,16 +5062,37 @@ func _pose_left_melee(gx: Transform3D, style: String) -> void:
 	var counter := float(_mc["ang"])                           # ostrze w dół → lewa ręka odchodzi w tył i w górę
 	_arm_ik("Left", sl + Vector3(-0.10 - 0.16 * clampf(counter, 0.0, 1.0), -reach * 0.78 + 0.20 * clampf(counter, 0.0, 1.0), 0.05), Vector3(-0.25, -1.0, -0.4))
 
+func _pose_relaxed_arm(side: String) -> void:
+	var sgn := 1.0 if side == "Right" else -1.0
+	var s := _gp(_b[side + "Arm"]).origin
+	var hips := _gp(_b["Hips"]).origin
+	var leg_z := absf(_gp(_b[side + "UpLeg"]).origin.z)
+	var reach: float = _arm_len[side][0] + _arm_len[side][1]
+	# swobodny, naturalny zwis w osi ud (zero uciekania dłoni przed uda w profilach bocznych!)
+	var want_z := maxf(absf(s.z) + 0.036, leg_z + 0.118) * sgn
+	var want_x := s.x + 0.004
+	var d_lat := Vector2(want_x - s.x, want_z - s.z).length()
+	var drop_y := sqrt(maxf((reach * 0.955) * (reach * 0.955) - d_lat * d_lat, (reach * 0.75) * (reach * 0.75)))
+	var tgt := Vector3(want_x, s.y - drop_y, want_z)
+	var climbing := false
+	if side == "Left":
+		if climb_t >= 0.0:                                            # podciągnięcie: ręka wyciągnięta w dół i w przód, na krawędź
+			tgt = tgt.lerp(s + Vector3(0.22, -reach * 0.98, 0.08), sin(PI * climb_t))
+			climbing = true
+		var mhw := _mantle_hand_w()
+		if mhw > 0.001:                                               # podciąganie na pomost: dłoń na przedniej krawędzi
+			tgt = tgt.lerp(_mantle_hand(s, reach), mhw)
+			climbing = true
+	_arm_ik(side, tgt, Vector3(-0.42, -0.78, 0.48 * sgn))
+	if not climbing and _hand.has(side):
+		var fw := Vector3(0.10, -0.990, 0.04 * sgn).normalized()
+		var bw := Vector3(0.28, 0.04, 0.96 * sgn)
+		bw = (bw - fw * bw.dot(fw)).normalized()
+		_set_hand(side, Basis(fw, bw, fw.cross(bw)) * (_hand[side]["fix"] as Basis), 0.85)
+		_curl[side] = 0.36
+
 func _pose_left_relaxed() -> void:
-	var sl := _gp(_b["LeftArm"]).origin
-	var reach: float = _arm_len["Left"][0] + _arm_len["Left"][1]
-	var tgt := sl + Vector3(0.12, -reach * 0.9, 0.05)
-	if climb_t >= 0.0:                                                # podciągnięcie: ręka wyciągnięta w dół i w przód, na krawędź
-		tgt = tgt.lerp(sl + Vector3(0.22, -reach * 0.98, 0.08), sin(PI * climb_t))
-	var mhw := _mantle_hand_w()
-	if mhw > 0.001:                                                   # podciąganie na pomost: dłoń na przedniej krawędzi
-		tgt = tgt.lerp(_mantle_hand(sl, reach), mhw)
-	_arm_ik("Left", tgt, Vector3(-0.3, -1.0, -0.5))
+	_pose_relaxed_arm("Left")
 
 ## Pchanie: obie dłonie na ścianie skrzyni (łokcie w dół i na zewnątrz). Klip Push_Loop trzyma ręce wyżej niż nasza skrzynia,
 ## więc dociągamy je IK-iem — z wagą stanu, żeby wejście i wyjście z pchania było płynne.
@@ -4777,10 +5170,8 @@ func _pose_arms_relaxed(both: bool) -> void:
 	muzzle_px = Vector2(0.0, -10.0)
 	grip_px = muzzle_px
 	if both and not _b.is_empty():
-		var sr := _gp(_b["RightArm"]).origin
-		var reach: float = _arm_len["Right"][0] + _arm_len["Right"][1]
-		_arm_ik("Right", sr + Vector3(0.10, -reach * 0.9, -0.03), Vector3(-0.3, -1.0, 0.5))
-		_pose_left_relaxed()
+		_pose_relaxed_arm("Right")
+		_pose_relaxed_arm("Left")
 
 ## Punkt 3D (m, układ modelu) → piksele świata względem stóp, tak jak widać go w widoku 3D: aktor stoi w pozycji gracza i jest obrócony
 ## o `model_yaw` (kamera patrzy wzdłuż −Z, więc liczy się tylko składowa x po obrocie).

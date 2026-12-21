@@ -2,14 +2,14 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://6vnh36n8h65g"
+uid="uid://c4h3hihgsixyt"
 path.s3tc="res://.godot/imported/male_medic_canteen_orm.webp-689ac975779fc6b78055f678b9f2db09.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "3493f13cdfddb7eaea8cb2f502687d72"
+"md5": "6131ef0b7342d508bccfc1138a4052fa"
 }
 
 [deps]
