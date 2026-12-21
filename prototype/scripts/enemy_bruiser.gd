@@ -63,10 +63,13 @@ var _shove_cd := 0.0         ## s przerwy po przerzucie beczki
 var _shove_dt := 0.0         ## ostatni krok `delta` dla `after_slide()`
 var _shove_exc: Variant = null ## beczka tymczasowo wyłączona z kolizji Rzeźnika podczas przerzutu (mija bryłę nawet pod stropem 48 px)
 var _shoving := false        ## trwa pchanie beczki (replikowane bitem 2 `net_bits`, trzyma zwrot przy mikro-odbiciach)
+var _want_x := 0.0           ## zamierzona prędkość pozioma przed `_slide()` — `after_slide` pcha tylko w kierunku marszu
+var _turn_hold := 0.0        ## s wygaszenia wymachu po ciosie `frontal`, po których stojący w `stop_gap` odwraca się ku celowi
 
 const SHOVE_PIN_TIME := 0.25         ## s zaklinowania beczki przed przerzutem za siebie
 const SHOVE_FLICK_CD := 0.6          ## s przerwy po przerzucie beczki (tyle trwa wyjątek kolizji z tą beczką)
-const SHOVE_FLICK_VEL := Vector2(140.0, -270.0) ## px/s: łuk nad bryłą (wys. ~41 px w otwartym polu; pod stropem 48 px bez łoskotu)
+const SHOVE_FLICK_VEL := Vector2(140.0, -270.0) ## px/s: łuk nad bryłą (wys. ~41 px w otwartym polu; pod stropem 48 px mija bryłę dzięki `_shove_exc`)
+const TURN_HOLD_AFTER_ATK := 0.45    ## s utrzymania zwrotu po ciosie `frontal` przed obrotem do celu za plecami
 
 func stop_gap() -> float:
 	return float(e._def.get("stop_gap", 3.0))
@@ -83,12 +86,27 @@ func _clear_shove_exc() -> void:
 			e.remove_collision_exception_with(_shove_exc as PhysicsBody2D)
 		_shove_exc = null
 
+func _clear_shove() -> void:
+	_shoving = false
+	_shove_prop = null
+	_shove_t = 0.0
+
 func tick_prelude(delta: float) -> void:
 	_shove_dt = delta
+	_turn_hold = maxf(0.0, _turn_hold - delta)
 	if _shove_cd > 0.0:
 		_shove_cd = maxf(0.0, _shove_cd - delta)
 		if _shove_cd <= 0.0:
 			_clear_shove_exc()
+	if e._sp != 0 or not e.active or e.winding or climb_plan or climb_air:
+		_clear_shove()
+
+func before_slide(_delta: float) -> void:
+	_want_x = e.velocity.x
+
+func after_attack() -> void:
+	if bool(e._def.get("frontal", false)):
+		_turn_hold = TURN_HOLD_AFTER_ATK
 
 ## Parametr szarży z danych rodzaju (`charge`: min, max, windup, time, mult, cd, crash_stun, damage); brak wpisu = stałe Wołka. Dzięki temu Rzeźnik to ten sam kod z innymi liczbami.
 func _c(key: String, base: float) -> float:
@@ -142,6 +160,8 @@ func on_death() -> void:
 	_shove_t = 0.0
 	_shove_cd = 0.0
 	_shoving = false
+	_want_x = 0.0
+	_turn_hold = 0.0
 	_clear_shove_exc()
 	e.set_throw_crate("")
 
@@ -155,6 +175,8 @@ func reset() -> void:
 	_shove_t = 0.0
 	_shove_cd = 0.0
 	_shoving = false
+	_want_x = 0.0
+	_turn_hold = 0.0
 	_clear_shove_exc()
 	e.set_throw_crate("")
 	boulder_cd = 2.0
@@ -180,6 +202,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 	match e._sp:
 		0:
 			if e._windup <= 0.0 and e._panic <= 0.0 and _tick_climb(delta, target):
+				_clear_shove()
 				return true
 			if target == null or e._windup > 0.0 or e._stagger > 0.0 or e._panic > 0.0:
 				return false
@@ -187,6 +210,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 			var level := absf(d.y) <= 24.0
 			var ax := absf(d.x)
 			if level and ax > _c("min", 100.0) and ax < _c("max", 280.0) and charge_cd <= 0.0 and _run_clear(signf(d.x), ax):
+				_clear_shove()
 				e._sp = 1
 				sp_t = _c("windup", CHARGE_WINDUP) * Difficulty.m("enemy_windup")
 				sp_duration = sp_t
@@ -505,11 +529,10 @@ func _crash() -> void:
 func after_slide() -> void:
 	if not NoiseMgr.is_server() or not bool(e._def.get("shove_props", false)):
 		return
-	if e._sp != 0:
-		_shoving = false
-		_shove_prop = null
-		_shove_t = 0.0
+	if e._sp != 0 or e.winding or absf(_want_x) <= 1.0:
+		_clear_shove()
 		return
+	var want_dir := signf(_want_x)
 	var hit_barrel: Variant = null
 	var hit_dir := 0.0
 	for i in e.get_slide_collision_count():
@@ -521,7 +544,9 @@ func after_slide() -> void:
 			continue
 		var dir := signf((col as Node2D).global_position.x - e.global_position.x)
 		if dir == 0.0:
-			dir = e._facing if e._facing != 0.0 else 1.0
+			dir = want_dir
+		if dir != want_dir:
+			continue
 		if String(col.get("kind")) == "crate":
 			col.call("shatter", e.global_position)
 		elif absf((col as RigidBody2D).linear_velocity.y) <= 40.0:
@@ -686,17 +711,22 @@ func _end_approach(skip: bool) -> void:
 ## Zwrot w zapowiedzi rzutu (L5, tylko z polem `grab`): najpierw ku skrzyni — schyla się po nią — a od `grab.turn` zapowiedzi, gdy skrzynia jest
 ## już nad głową, ku celowi; głaz od razu ku celowi. Serwer liczy zwrot, klienci biorą go z `_sync` (`server_facing`).
 func look_at_point() -> Vector2:
-	if e._sp != 3 or _grab().is_empty():
-		return Vector2(INF, INF)
-	var prog := 1.0 - sp_t / maxf(sp_duration, 0.001)
-	if not sp_boulder and sp_crate != null and is_instance_valid(sp_crate) and prog < float(_grab().get("turn", 0.5)):
-		return (sp_crate as Node2D).global_position
-	return e.global_position + Vector2(sp_dir * 100.0, 0.0)
+	if e._sp == 3 and not _grab().is_empty():
+		var prog := 1.0 - sp_t / maxf(sp_duration, 0.001)
+		if not sp_boulder and sp_crate != null and is_instance_valid(sp_crate) and prog < float(_grab().get("turn", 0.5)):
+			return (sp_crate as Node2D).global_position
+		return e.global_position + Vector2(sp_dir * 100.0, 0.0)
+	if e._sp == 0 and bool(e._def.get("frontal", false)) and not e.winding and _turn_hold <= 0.0 and not _shoving:
+		if e._target != null and is_instance_valid(e._target) and not e._target.dead:
+			var d: Vector2 = e._target.global_position - e.global_position
+			if absf(d.x) <= stop_gap() + 2.0 and absf(d.y) < 24.0:
+				return e._target.global_position
+	return Vector2(INF, INF)
 
 func server_facing() -> bool:
 	if e._sp == 3 and not _grab().is_empty():
 		return true
-	if e.winding and bool(e._def.get("frontal", false)):
+	if bool(e._def.get("frontal", false)) and e._sp == 0 and e.active and (e.winding or e._still_t >= e.MOVE_HOLD):
 		return true
 	if _shoving:
 		return true

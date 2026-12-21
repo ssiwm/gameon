@@ -1069,6 +1069,7 @@ var _sole_points: Dictionary = {}
 var _sole_samples: Dictionary = {}
 var _ground_cache: Dictionary = {}
 var _ceil_cache: Dictionary = {}        ## kesz sond `ceiling` na klatkę `pose()` (półkolumny 8 px, zawsze z limitem ≥ CEIL_PROBE)
+var _wall_cache: Dictionary = {}        ## kesz sond `wall` na klatkę `pose()` (pasy 2 px, zawsze z limitem ≥ 64 px)
 static var _sole_cache: Dictionary = {}
 ## `_sole_samples` spłaszczone na rodzaj i łapę („rodzaj/klucz”): [kości bez powtórzeń, numer kości wpływu, punkt w przestrzeni kości, waga,
 ## koniec próbki] — `_sole_penetration` w klatce liczy po jednym iloczynie skalarnym na wpływ zamiast tablic tablic i słownika póz.
@@ -3165,6 +3166,7 @@ func _two_bone(a: int, m: int, e: int, la: float, lb: float, target: Vector3, po
 func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 1, loop := true, air_vy := 0.0, sp := 0, alert := false, horizontal_speed := NAN, step_px := NAN) -> void:
 	_ground_cache.clear()
 	_ceil_cache.clear()
+	_wall_cache.clear()
 	_t += delta
 	_pose_dt = delta
 	_lj_t += delta
@@ -7366,8 +7368,8 @@ func _biped_params(anim: String) -> Dictionary:
 			p["fR"] = Vector3(0.20 + 0.05 * dz, 0.0, 0.0)
 			p["fL"] = Vector3(-0.24 - 0.05 * dz, 0.0, 0.0)
 			# wysokość dłoni z anatomii (spoczynek − 0,14, nie niżej niż 0,56) u każdego z `stun`: stałe 0,36 (do 1.7.854 poza Wołkiem)
-			# opuszczało pięść Rzeźnika tak nisko, że wiszący tasak wchodził 0,52 m w podłogę (ENEMY_POLISH_PLAN.md E1); ostrze kładzie
-			# płasko `_lay_blade` z `sleep_dir`, jak we śnie
+			# opuszczało pięść Rzeźnika tak nisko, że wiszący tasak wchodził 0,52 m w podłogę (ENEMY_POLISH_PLAN.md E1); w ogłuszeniu ostrze
+			# kieruje ku ziemi `_aim_blade_dir` z `stun_dir` (raport Rzeznik-AAA A4; we śnie płasko `_lay_blade` z `sleep_dir`)
 			var r_hand := _sk.get_bone_global_rest(_b["RightHand"]).origin
 			var l_hand := _sk.get_bone_global_rest(_b["LeftHand"]).origin
 			var reach := 0.20 if kind == "wolek" else 0.02
@@ -8934,6 +8936,19 @@ func _ceil_at(dx: float, lim: float) -> float:
 	_ceil_cache[k] = r
 	return minf(r, lim)
 
+## Keszowana sonda `wall` na jedną klatkę `pose()` (pasy 2 px w pionie, zawsze z limitem ≥ 64 px): usuwa setki powtórzonych wywołań
+## `wall.call()` w `_blade_over` przy obrocie dłoni w `_clamp_blade`.
+func _wall_at(dir: float, h0: float, h1: float, lim: float) -> float:
+	if not wall.is_valid():
+		return lim
+	var k := Vector3i(1 if dir >= 0.0 else -1, int(floor(h0 * 0.5)), int(floor(h1 * 0.5)))
+	if _wall_cache.has(k):
+		return minf(float(_wall_cache[k]), lim)
+	var ask := maxf(lim, 64.0)
+	var r := float(wall.call(1.0 if dir >= 0.0 else -1.0, h0, h1, ask))
+	_wall_cache[k] = r
+	return minf(r, lim)
+
 func _cap_hand(t: Vector3, side: String) -> Vector3:
 	if not ceiling.is_valid() or _dead or _spec.get("phase", false):
 		return t
@@ -9266,7 +9281,7 @@ func _clamp_body() -> void:
 ## w którą punkt wystaje od osi ciała, w strop nad jego kolumną, pod którym jest dłoń, albo w strop nad dłonią, gdy ostrze wychodzi z jej
 ## kolumny wyżej niż jego spód (czubek nad otwartą kolumną obok, a ostrze przez narożnik kraty), albo z góry w niską kratę obok, poniżej
 ## dłoni (tasak uniesiony za głową opada przez płytę za plecami: o ile czubek jest niżej niż jej wierzch, CEIL_PLATE); 0 — w powietrzu.
-func _blade_over(g: Transform3D, hb: Transform3D, pts: Array) -> float:
+func _blade_over(g: Transform3D, hb: Transform3D, pts: Array, stop_at := INF) -> float:
 	var hw := g * hb.origin
 	var hand_h := (hw.y - global_position.y) / PX
 	var hand_dx := (hw.x - global_position.x) / PX
@@ -9281,7 +9296,7 @@ func _blade_over(g: Transform3D, hb: Transform3D, pts: Array) -> float:
 		if not _airborne and h < 0.5:
 			over = maxf(over, 0.5 - h)                # raport Rzeznik-AAA A1: na ziemi ostrze nigdy nie schodzi pod podłogę (np. zapowiedź szarży)
 		if wall.is_valid() and absf(dx) > 0.5:
-			over = maxf(over, absf(dx) - float(wall.call(signf(dx), h - 0.5, h + 0.5, absf(dx) + 1.0)))
+			over = maxf(over, absf(dx) - _wall_at(signf(dx), h - 0.5, h + 0.5, absf(dx) + 1.0))
 		if ceiling.is_valid():
 			var room := _ceil_at(dx, CEIL_PROBE)
 			var col := floorf((x0 + dx) / 16.0)
@@ -9295,10 +9310,14 @@ func _blade_over(g: Transform3D, hb: Transform3D, pts: Array) -> float:
 				var bx := (hand_col + 1.0 if col > hand_col else hand_col) * 16.0 - x0
 				var hx := hand_h + (h - hand_h) * clampf((bx - hand_dx) / (dx - hand_dx), 0.0, 1.0)
 				over = maxf(over, hx - hand_room)
+		if over >= stop_at:
+			return over
 	return over
 
 ## Tasak Rzeźnika (SPEC `death_blade`) przy ścianie, pod stropem (CLEARANCE_PLAN.md E2) i nad podłogą (raport Rzeznik-AAA A1):
 ## ostrze w świecie lub pod podłogą (gdy `not _airborne`) → dłoń obraca je wokół osi do kamery (co 15°, najwyżej 120°), aż wyjdzie (BLADE_SLACK).
+## Pierwszeństwo ma kierunek unoszenia w przód (symetrycznie dla obu zwrotów) oraz kąt anatomiczny nadgarstka (`dot(ostrze, przedramię) ≥ 0`),
+## żeby w niskim schyleniu dłoń nie wykręcała się w głąb przedramienia.
 func _clamp_blade() -> void:
 	if _blade.size() < 4 or _spec.get("phase", false) or not is_inside_tree() or (_airborne and not wall.is_valid() and not ceiling.is_valid()):
 		return
@@ -9310,14 +9329,27 @@ func _clamp_blade() -> void:
 	if best_over <= BLADE_SLACK:
 		return
 	var axis := (g.basis.inverse() * Vector3.BACK).normalized()
+	var sgn_order := [1.0, -1.0] if _face >= 0.0 else [-1.0, 1.0]
+	var blade_ax: Vector3 = _blade[1]
+	var fa := Vector3.ZERO
+	if _b.has("RightForeArm"):
+		var dfa := hp.origin - _gp(_b["RightForeArm"]).origin
+		if dfa.length_squared() > 1e-6:
+			fa = dfa.normalized()
 	var best := 0.0
-	for k in range(1, 9):
-		for sgn in [1.0, -1.0]:
-			var a: float = sgn * deg_to_rad(15.0 * k)
-			var o := _blade_over(g, Transform3D(Basis(axis, a) * hp.basis, hp.origin), pts)
-			if o < best_over - 0.01:
-				best_over = o
-				best = a
+	for min_dot in ([0.0, -0.35, -2.0] if fa != Vector3.ZERO else [-2.0]):
+		for k in range(1, 9):
+			for sgn in sgn_order:
+				var a: float = float(sgn) * deg_to_rad(15.0 * k)
+				var cb := Basis(axis, a) * hp.basis
+				if fa != Vector3.ZERO and (cb * blade_ax).normalized().dot(fa) < float(min_dot):
+					continue
+				var o := _blade_over(g, Transform3D(cb, hp.origin), pts, best_over - 0.01)
+				if o < best_over - 0.01:
+					best_over = o
+					best = a
+			if best_over <= BLADE_SLACK:
+				break
 		if best_over <= BLADE_SLACK:
 			break
 	if best != 0.0:
@@ -9464,10 +9496,11 @@ func _squeeze_pose(p: Dictionary) -> void:
 		var l1 := l0 + deg_to_rad(d_lean)
 		var sh := _sk.get_bone_global_rest(_b["RightArm"]).origin.y - hips_h
 		var by := Vector3(sh * (sin(l1) - sin(l0)), -sh * (cos(l0) - cos(l1)) - drop, 0.0)
-		var min_y := 0.34 if bool(_spec.get("squeeze_arms", false)) else -INF
+		var min_l := 0.34 if bool(_spec.get("squeeze_arms", false)) else -INF
+		var min_r := 0.56 if bool(_spec.get("squeeze_arms", false)) and _spec.has("death_blade") else min_l
 		for hk in ["hR", "hL"]:
 			var hp: Vector3 = (p[hk] as Vector3) + by
-			hp.y = maxf(hp.y, min_y)
+			hp.y = maxf(hp.y, min_r if hk == "hR" else min_l)
 			p[hk] = hp
 	p["drop"] = float(p["drop"]) + drop
 	p["lean"] = float(p["lean"]) + d_lean

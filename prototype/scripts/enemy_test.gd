@@ -1841,13 +1841,45 @@ func _test_butcher_etap1() -> void:
 		await get_tree().physics_frame
 	check("Rzeźnik/E1 L1 skrzynia: rozbija skrzynię na drodze w zwykłym marszu",
 		c1.exploded and r3.global_position.x > x0 + 448.0, "expl=%s rx=%.1f" % [c1.exploded, r3.global_position.x - (x0 + 432.0)])
-	# Bezpieczeństwo usuniętego węzła `_shove_prop`/`_shove_exc` (bez błędu skryptu) + replikacja bitu 2 `net_bits`
+	# Bezpieczeństwo usuniętego węzła `_shove_prop`/`_shove_exc` (bez błędu skryptu), replikacja bitu 2 `net_bits`,
+	# czyszczenie `_shoving` przy wejściu w `sp != 0` / uśpienie oraz brak obrotu od beczki podczas `winding` lub od tyłu
 	r3._beh._shoving = true
 	var nb_shv: int = r3._beh.net_bits()
 	r3._beh._shoving = false
 	r3._beh.apply_net_bits(nb_shv)
 	var net_shv_ok: bool = (nb_shv & 2) != 0 and r3._beh._shoving and r3._beh.server_facing()
-	r3._beh.apply_net_bits(0)
+	r3._sp = 1
+	r3._beh.tick_prelude(dt)
+	var sp_clears_shv: bool = not r3._beh._shoving and (r3._beh.net_bits() & 2) == 0
+	r3._sp = 0
+	r3._beh._shoving = true
+	r3.active = false
+	r3._beh.tick_prelude(dt)
+	var sleep_clears_shv: bool = not r3._beh._shoving
+	r3.active = true
+	# Beczka dotykająca pleców w `winding` albo przy marszu w przeciwną stronę nie nadpisuje `_facing`
+	var b_back: RigidBody2D = PROP_SCRIPT.new()
+	b_back.kind = "barrel"
+	level.add_child(b_back)
+	b_back.global_position = Vector2(r3.global_position.x - 18.0, y)
+	await get_tree().physics_frame
+	r3.set_physics_process(false)
+	r3._facing = 1.0
+	r3.winding = true
+	r3.velocity = Vector2(-50.0, 0.0)
+	r3._beh.before_slide(dt)
+	r3._slide()
+	r3._beh.after_slide()
+	var wind_safe: bool = r3._facing > 0.0 and not r3._beh._shoving
+	r3.winding = false
+	r3._facing = 1.0
+	r3.velocity = Vector2(50.0, 0.0)
+	r3._beh.before_slide(dt)
+	r3.velocity = Vector2(-50.0, 0.0)
+	r3._slide()
+	r3._beh.after_slide()
+	var rear_safe: bool = r3._facing > 0.0 and not r3._beh._shoving
+	b_back.queue_free()
 	var log := ScriptErrors.new()
 	OS.add_logger(log)
 	var ghost_p := RigidBody2D.new()
@@ -1860,8 +1892,9 @@ func _test_butcher_etap1() -> void:
 	r3._beh.tick_prelude(dt)
 	r3._beh.after_slide()
 	OS.remove_logger(log)
-	check("Rzeźnik/E1 L1 usunięty rekwizyt i net_bits: brak błędu skryptu po zwolnieniu `_shove_prop`/`_shove_exc`, bit 2 trzyma zwrot klienta",
-		log.n == 0 and net_shv_ok and not r3._beh._shoving, "błędów %d net_ok=%s" % [log.n, net_shv_ok])
+	check("Rzeźnik/E1 L1 bezpieczeństwo shove_props: brak błędu po zwolnieniu, bit 2 net_bits, czyszczenie w sp/śnie, brak obrotu w winding i od tyłu",
+		log.n == 0 and net_shv_ok and sp_clears_shv and sleep_clears_shv and wind_safe and rear_safe,
+		"błędów %d net=%s sp=%s sleep=%s wind=%s rear=%s" % [log.n, net_shv_ok, sp_clears_shv, sleep_clears_shv, wind_safe, rear_safe])
 	r3.queue_free()
 	c1.queue_free()
 	await get_tree().physics_frame
@@ -1898,6 +1931,17 @@ func _test_butcher_etap1() -> void:
 	check("Rzeźnik/E1 L2 odstęp i frontal: zatrzymuje się ≥15 px od gracza, zapowiedź trzyma zwrot i nie rani za plecami",
 		wound_ok and sf_wind and min_gap >= 14.5 and not flipped_in_wind and player.hp == 5,
 		"wound=%s sf=%s min_gap=%.1f flipped=%s hp=%d" % [wound_ok, sf_wind, min_gap, flipped_in_wind, player.hp])
+	# Po pudle za plecami (`|dx| <= stop_gap = 16 px`) nie stoi tyłem przez całe ~1,8 s cooldownu — po krótkim wygaszeniu wymachu obraca się ku graczowi
+	var turned_t := -1.0
+	t = 0.0
+	while t < 0.8:
+		await get_tree().physics_frame
+		t += dt
+		if r4._facing < 0.0 and r4._view_facing < 0.0 and r4._beh.server_facing():
+			turned_t = t
+			break
+	check("Rzeźnik/E1 L2 zwrot po pudle w stop_gap: odwraca się przodem do gracza po wygaszeniu wymachu (nie stoi tyłem przez cooldown)",
+		turned_t > 0.2 and turned_t < 0.8 and r4._cd > 0.5, "zwrot po %.2f s, cd=%.2f s, face=%.0f view=%.0f" % [turned_t, r4._cd, r4._facing, r4._view_facing])
 	# Cios z przodu nadal trafia
 	r4._cd = 0.0
 	r4._facing = 1.0

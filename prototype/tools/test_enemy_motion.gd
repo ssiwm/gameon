@@ -3278,12 +3278,18 @@ func rzeznik_etap1() -> void:
 	calls[0] = 0
 	ep.pose(dt, "walk", false, Color.WHITE, 1.0, 4, true, 0.0, 0, false, 60.0)
 	check("rzeznik E1 P1: open-sky walk ceiling probes <= 16 (got %d)" % calls[0], calls[0] <= 16)
-	# Spójność limitu w `_ceil_at`: wcześniejsze zapytanie z mniejszym limitem (np. 46 px) nie przycina wyniku dla CEIL_PROBE (72 px)
+	# Spójność limitu w `_ceil_at` i `_wall_at`: wcześniejsze zapytanie z mniejszym limitem nie przycina większego
 	ep.pose(dt, "idle", false, Color.WHITE)
 	var r_small := float(ep.call("_ceil_at", 0.0, 46.0))
 	var r_big := float(ep.call("_ceil_at", 0.0, Enemy.CEIL_PROBE))
-	check("rzeznik E1 P1: _ceil_at small limit does not truncate CEIL_PROBE (%.1f / %.1f)" % [r_small, r_big],
-		is_equal_approx(r_small, 46.0) and is_equal_approx(r_big, Enemy.CEIL_PROBE))
+	var w_calls := [0]
+	ep.wall = func(_d: float, _y0: float, _y1: float, lim: float) -> float:
+		w_calls[0] += 1
+		return lim
+	var w_small := float(ep.call("_wall_at", 1.0, 10.0, 11.0, 20.0))
+	var w_big := float(ep.call("_wall_at", 1.0, 10.0, 11.0, 60.0))
+	check("rzeznik E1 P1: _ceil_at/_wall_at small limit does not truncate larger query (%.1f/%.1f, %.1f/%.1f, w=%d)" % [r_small, r_big, w_small, w_big, w_calls[0]],
+		is_equal_approx(r_small, 46.0) and is_equal_approx(r_big, Enemy.CEIL_PROBE) and is_equal_approx(w_small, 20.0) and is_equal_approx(w_big, 60.0) and w_calls[0] == 1)
 	ep.free()
 
 	# A1: tasak nad podłogą bez podpiętych sond `wall`/`ceiling` w zapowiedzi i biegu szarży, ogłuszeniu, śnie i ciosie
@@ -3356,35 +3362,50 @@ func rzeznik_etap1() -> void:
 	check("rzeznik E1 A1: airborne skips floor blade clamp (over=%.3f)" % over_air, over_air == 0.0)
 	ea.free()
 
-	# A6/V1: schylanie pod stropem 32 px (`squeeze_arms`) trzyma lewe ramię pod stropem i dłonie nad gruntem, oczy cofnięte w głąb brwi
-	var es := Enemy.new()
-	root.add_child(es)
-	es.setup("rzeznik")
-	es.ceiling = func(_dx: float, lim: float) -> float: return minf(32.0, lim)
-	var left_top := -INF
-	var low_sq := INF
-	var sk_s: Skeleton3D = es.get("_sk")
-	var l_samples: Array = (es.get("_clip_sets") as Dictionary).get("Left", [])
-	for f in 60:
-		es.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 40.0, 40.0 * dt)
-		if f >= 25 and f % 5 == 0:
-			var g := sk_s.global_transform
-			for sample in l_samples:
-				var pt := Vector3.ZERO
-				for inf in sample:
-					pt += sk_s.get_bone_global_pose(int(inf[0])) * (inf[1] as Vector3) * float(inf[2])
-				left_top = maxf(left_top, ((g * pt).y - es.global_position.y) / Enemy.PX)
-			low_sq = minf(low_sq, lowest_skin(es))
-	var b_s: Dictionary = es.get("_b")
-	var l_sh := sk_s.get_bone_global_pose(b_s["LeftArm"]).origin
-	var l_el := sk_s.get_bone_global_pose(b_s["LeftForeArm"]).origin
-	var r_sh := sk_s.get_bone_global_pose(b_s["RightArm"]).origin
-	var r_el := sk_s.get_bone_global_pose(b_s["RightForeArm"]).origin
-	check("rzeznik E1 A6: squeeze under 32 px drops elbows below shoulders (%.1f<=32.5 px, low=%.3f m, lEl.y=%.2f<%.2f, rEl.x=%.2f>%.2f)" % [left_top, low_sq, l_el.y, l_sh.y - 0.10, r_el.x, r_sh.x],
-		left_top <= 32.5 and low_sq >= -0.08 and l_el.y < l_sh.y - 0.10 and r_el.x > r_sh.x)
-	check("rzeznik E1 V1: eyes recessed into brow (eye_off.x=%.3f <= 0.33)" % float((Enemy.SPEC["rzeznik"]["eye_off"] as Array)[0]),
+	# A6/A4: schylanie pod stropem 32 i 28 px (`squeeze_arms`) trzyma lewe ramię pod stropem, dłonie nad gruntem,
+	# a prawy nadgarstek z tasakiem bez wygięcia wstecz w przedramię (`dot(blade, forearm) >= 0`) w obu zwrotach; oczy cofnięte w brwi
+	var worst_wrist_dot := 1.0
+	var wrist_tag := ""
+	for ceil_h in [32.0, 28.0]:
+		for flip in [false, true]:
+			var es := Enemy.new()
+			root.add_child(es)
+			es.setup("rzeznik")
+			es.ceiling = func(_dx: float, lim: float) -> float: return minf(float(ceil_h), lim)
+			var left_top := -INF
+			var low_sq := INF
+			var sk_s: Skeleton3D = es.get("_sk")
+			var l_samples: Array = (es.get("_clip_sets") as Dictionary).get("Left", [])
+			var blade_ax_s: Vector3 = (es.get("_blade") as Array)[1]
+			var b_s: Dictionary = es.get("_b")
+			for f in 60:
+				es.pose(dt, "walk", flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 40.0, 40.0 * dt)
+				if f >= 25 and f % 5 == 0:
+					var g := sk_s.global_transform
+					for sample in l_samples:
+						var pt := Vector3.ZERO
+						for inf in sample:
+							pt += sk_s.get_bone_global_pose(int(inf[0])) * (inf[1] as Vector3) * float(inf[2])
+						left_top = maxf(left_top, ((g * pt).y - es.global_position.y) / Enemy.PX)
+					low_sq = minf(low_sq, lowest_skin(es))
+					var ha_s := sk_s.get_bone_global_pose(b_s["RightHand"])
+					var fa_s := (ha_s.origin - sk_s.get_bone_global_pose(b_s["RightForeArm"]).origin).normalized()
+					var b_dir_s := (ha_s.basis.orthonormalized() * blade_ax_s).normalized()
+					var wd := fa_s.dot(b_dir_s)
+					if wd < worst_wrist_dot:
+						worst_wrist_dot = wd
+						wrist_tag = "ceil=%.0f flip=%s f=%d" % [ceil_h, flip, f]
+			if ceil_h == 32.0 and not flip:
+				var l_sh := sk_s.get_bone_global_pose(b_s["LeftArm"]).origin
+				var l_el := sk_s.get_bone_global_pose(b_s["LeftForeArm"]).origin
+				var r_sh := sk_s.get_bone_global_pose(b_s["RightArm"]).origin
+				var r_el := sk_s.get_bone_global_pose(b_s["RightForeArm"]).origin
+				check("rzeznik E1 A6: squeeze under 32 px drops elbows below shoulders (%.1f<=32.5 px, low=%.3f m, lEl.y=%.2f<%.2f, rEl.x=%.2f>%.2f)" % [left_top, low_sq, l_el.y, l_sh.y - 0.10, r_el.x, r_sh.x],
+					left_top <= 32.5 and low_sq >= -0.08 and l_el.y < l_sh.y - 0.10 and r_el.x > r_sh.x)
+			es.free()
+	check("rzeznik E1 A1/A6: right wrist does not fold cleaver into forearm in squeeze (min dot=%.2f >= 0.0 at %s)" % [worst_wrist_dot, wrist_tag], worst_wrist_dot >= 0.0)
+	check("rzeznik E1 A4: eyes recessed into brow (eye_off.x=%.3f <= 0.33)" % float((Enemy.SPEC["rzeznik"]["eye_off"] as Array)[0]),
 		float((Enemy.SPEC["rzeznik"]["eye_off"] as Array)[0]) <= 0.33)
-	es.free()
 
 ## Podsumowanie audytów jeszcze bez asercji (klucze `POLISH_ENFORCE` = false) z liczbą otwartych pozycji.
 func polish_summary() -> void:
