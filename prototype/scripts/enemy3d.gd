@@ -124,7 +124,12 @@ const SPEC := {
 	"rzeznik": {"ao_strength": 0.5, "heft": 1.0, "skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
 		"eyes": true, "eye_off": [0.320, 0.132, 0.06], "eye_r": 0.016, "eye_lamp": true, "lamp_glow": 1.4, "flare": 0.6,
 		"squeeze_arms": true,
-		"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.40, "stance_tol": 0.035, "prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "walk_clip": "human", "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
+		# Etap 2 (raport Rzeznik-AAA A2/L3): proceduralny ciężki chód (`gait: heavy`, cykl 0,40 s pod krótkie nogi 0,39×H przy 60 px/s —
+		# poślizg stopy 0,023 < 0,03 w 30/60/120 kl./s i brak wejścia butem w ścianę 14 px; dłonie wyżej i na zewnątrz przez `gait_hand`,
+		# żeby tasak nie wchodził w fartuch ani podłogę), osiadanie klatki `plant` i kroki `steps` (EnemyFx.step).
+		"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.40, "gait": "heavy", "gait_hand": Vector3(0.06, -0.02, 0.04), "gait_hand_amp": 0.28,
+		"steps": {"db": -7.5, "pitch": 0.54, "thud": -1.5}, "plant": [2.2, 15.0, 0.3, 0.0],
+		"prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 3.0, "tics": ["heave", "look", "twitch"], "rate": [4.0, 9.0]},
 		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "sleep_dir": [1.0, 0.0, 0.25], "stun_dir": [0.55, -0.82, 0.08], "face": 0.35, "rest_dir": [0.743, -0.668, -0.035]}},
@@ -2144,9 +2149,9 @@ const BLEND_RATE := 9.0                    ## 1/s: tempo przechodzenia między p
 ## i z przejściem z bieżącej pozy (`_start_blend`), a nie skokiem do pierwszej klatki gestu.
 ## Gesty bez obwódki i z wejściem z bieżącej pozy: ryk i otrząśnięcie Wołka, klęknięcie i wabik Stalkera (ST3.5, ST1.4) oraz jego ciosy
 ## w barykadę (ST2.6) — żaden nie zapowiada ciosu w gracza.
-const GESTURES := ["roar", "shake", "cower", "cower_l", "bait", "rend", "rend_l", "rend_both", "ram", "ram_l"]
-## Zapowiedzi, które w kontakcie oddają ciało pozie ruchu z przejściem (`_start_blend`) zamiast grać powrót klipu: `charge_paw` → galop (A2).
-const RELEASES := ["charge_paw"]
+const GESTURES := ["roar", "butcher_roar", "shake", "cower", "cower_l", "bait", "rend", "rend_l", "rend_both", "ram", "ram_l"]
+## Zapowiedzi, które w kontakcie oddają ciało pozie ruchu z przejściem (`_start_blend`) zamiast grać powrót klipu: `charge_paw` → galop (A2), `charge_butcher` → szarża Rzeźnika.
+const RELEASES := ["charge_paw", "charge_butcher"]
 ## Chwile zapowiedzi `charge_paw` (ułamek zapowiedzi → zdarzenie efektu, `_fx_step`): prychnięcie parą przy odchyleniu i dwa grzebnięcia stopą.
 const PAW_CUES := [[0.14, "snort"], [0.56, "paw"], [0.78, "paw"]]
 const FX_MAX := 8                            ## najwięcej zdarzeń efektów (`take_fx`) czekających na widok — dalej najstarsze przepadają
@@ -7411,6 +7416,13 @@ func _biped_params(anim: String) -> Dictionary:
 					if kind == "wolek":
 						# Wołek: niskie, zaciśnięte pięści odrzucone w tył — płynna kontynuacja klipu `charge` bez skręcania łokcia (WOLEK_PLAN.md W3).
 						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (-0.18 + 0.12 * sin(ph) * sg) * h, (0.74 + 0.05 * cos(ph) * sg) * h, 0.68 * h * sg)
+					elif kind == "rzeznik":
+						# Rzeźnik (raport Rzeznik-AAA A1/L3): tasak niesiony szeroko na zewnątrz i w tył (nie tnie brzucha ani podłogi),
+						# lewa ręka wysunięta w przód dla równowagi — ciągłość z `charge_butcher`
+						if side == "Right":
+							p["hR"] = Vector3(_x0 + (-0.22 + 0.10 * sin(ph)) * h, (0.86 + 0.04 * cos(ph)) * h, 0.92 * h)
+						else:
+							p["hL"] = Vector3(_x0 + (0.44 - 0.14 * sin(ph)) * h, (0.86 + 0.05 * cos(ph)) * h, -0.78 * h)
 					elif _spec.has("lunge_pose"):
 						# Ślepiec: pazury wysunięte przed siebie nisko, na zmianę z krokiem — rzuca się na dźwięk jak zwierzę (E4)
 						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (0.62 + 0.10 * cos(ph) * sg) * h, (0.78 + 0.06 * sin(ph) * sg) * h, hy * 0.8 * sg)
@@ -7423,18 +7435,25 @@ func _biped_params(anim: String) -> Dictionary:
 			# przed biodrami, ramiona rozrzucone nisko na boki dla równowagi. Stopy jadą z ciałem (poślizg) — bez fazy kroku; drżenie z wysiłku.
 			var h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
 			var jit := 0.012 * sin(_t * 41.0)
+			var is_blade := _spec.has("death_blade")
 			p["lean"] = -12.0 + 3.0 * sin(_t * 23.0)
-			p["drop"] = 0.17 * h
+			p["drop"] = (0.13 if is_blade else 0.17) * h
 			p["bob"] = jit * h
 			p["hk"] = 0.6
-			p["shift"] = -0.10 * h
+			p["shift"] = (-0.06 if is_blade else -0.10) * h
 			for side in ["Right", "Left"]:
 				var sg := 1.0 if side == "Right" else -1.0
 				var foot := _sk.get_bone_global_rest(_b[side + "Foot"]).origin
 				var hip := _sk.get_bone_global_rest(_b[side + "UpLeg"]).origin
 				var lead: bool = side == "Right"
-				p["fR" if lead else "fL"] = Vector3(hip.x - foot.x + (0.70 if lead else -0.22) * h, 0.0, 0.06 * sg)
-				p["hR" if lead else "hL"] = Vector3(_x0 + (0.45 + 0.06 * sg) * h, (0.55 + jit) * h, 1.05 * h * sg)
+				var lead_f := 0.46 if is_blade else 0.70
+				p["fR" if lead else "fL"] = Vector3(hip.x - foot.x + (lead_f if lead else -0.22) * h, 0.0, 0.06 * sg)
+				if is_blade:
+					# Rzeźnik w poślizgu (raport Rzeznik-AAA A5): krótszy rozkrok pod krótkie nogi 0,39×H (zapiera się na butach, nie siada),
+					# prawa ręka z tasakiem szeroko w bok/tył ponad gruntem (nie wbija ostrza w ziemię), lewa w przód dla równowagi
+					p["hR" if lead else "hL"] = Vector3(_x0 + (-0.18 + 0.04 * jit) * h, (0.94 + jit) * h, 1.02 * h) if lead else Vector3(_x0 + 0.42 * h, (0.84 + jit) * h, -0.96 * h)
+				else:
+					p["hR" if lead else "hL"] = Vector3(_x0 + (0.45 + 0.06 * sg) * h, (0.55 + jit) * h, 1.05 * h * sg)
 		"air":
 			# skok / spadanie: tułów lekko do przodu, kolana podciągnięte przy wznoszeniu i sięgające w dół przy spadaniu, ręce unoszone
 			var rise := clampf(-_air_vy / 275.0, 0.0, 1.0)
@@ -8164,13 +8183,15 @@ func _heavy_gait(p: Dictionary, ph: float) -> void:
 		var sg := 1.0 if side == "Right" else -1.0
 		# stopy pod biodrami (w spoczynku Wołek trzyma je daleko z tyłu), rozstawione szerzej niż w spoczynku
 		p["fR" if side == "Right" else "fL"] = Vector3(hip.x - foot.x - 0.04 + stride * x, y, 0.035 * sg)
+	var hand_off: Vector3 = _spec.get("gait_hand", Vector3(0.10, -0.20, -0.12))
+	var hand_amp := float(_spec.get("gait_hand_amp", 0.30))
 	for side in ["Right", "Left"]:
 		var sg := 1.0 if side == "Right" else -1.0
 		var rest := _sk.get_bone_global_rest(_b[side + "Hand"]).origin
 		var a := -float(swing[side]) * 2.0                                 # −1..1: dłoń z przodu, gdy noga tej strony z tyłu
 		var forward := maxf(a, 0.0)
-		# ramiona zwisają niżej i bliżej ciała niż w rozłożonej pozie spoczynkowej modelu
-		p["hR" if side == "Right" else "hL"] = rest + Vector3(0.10 + 0.30 * a, -0.20 + 0.16 * forward * forward - 0.04 * maxf(-a, 0.0), -0.12 * sg)
+		# ramiona zwisają niżej i bliżej ciała niż w rozłożonej pozie spoczynkowej modelu (parametry `gait_hand` pozwalają Rzeźnikowi trzymać tasak poza fartuchem i gruntem)
+		p["hR" if side == "Right" else "hL"] = rest + Vector3(hand_off.x + hand_amp * a, hand_off.y + 0.16 * forward * forward - 0.04 * maxf(-a, 0.0), hand_off.z * sg)
 	var w := fposmod(2.0 * u, 1.0)                                           # 0 = postawienie stopy (dwa na cykl)
 	p["bob"] = -0.045 * cos(TAU * w) - 0.025 * exp(-w * 18.0)                   # odwrócone wahadło + krótkie osiadanie ciężaru
 	p["drop"] = 0.04

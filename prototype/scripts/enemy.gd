@@ -1722,14 +1722,14 @@ func take_hit(info: Dictionary) -> Dictionary:
 	_flash = 0.1
 	var hdir: Vector2 = info.get("dir", Vector2.ZERO)
 	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0, _hit_zone_of(info), _hit_point(info))        # `dir` biegnie od strzelca do wroga
-	if not bool(_def.get("stun_resist", false)):                       # elita (Rzeźnik) nie chwieje się od trafień i nie traci zapowiedzi od ogłuszenia
+	if not bool(_def.get("stun_resist", false)):                       # elita (Rzeźnik) nie chwieje się od pojedynczych trafień i nie traci zapowiedzi od ogłuszenia
 		var stun := float(info.get("stun", 0.0))
 		if not _def.has("poise") or stun >= WINDUP_INTERRUPT_STUN:
 			_stagger = maxf(_stagger, 0.12 + stun)                     # ciężki z równowagą chwieje się tylko od mocnego ogłuszenia (strzelba, maczeta)
 		if stun >= WINDUP_INTERRUPT_STUN:
 			_interrupt_windup()
-		if hp > 0.0:
-			_add_poise(dmg)                                            # równowaga (L1): seria kul chwieje go dopiero po napełnieniu kubełka
+	if hp > 0.0:
+		_add_poise(dmg)                                                # równowaga (Wołek L1, Rzeźnik L4): skumulowane obrażenia chwieją także elitę z `poise` mimo `stun_resist`
 	velocity.x += signf(info["dir"].x) * float(info.get("knock", 0.0)) * float(_def["knock_mult"])
 	var pull: float = info.get("pull", 0.0)
 	if pull > 0.0:
@@ -1796,7 +1796,8 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	dmg = _beh.absorb({"type": "blast", "pos": from_pos}, dmg)          # wybuch beczki i inne obrażenia otoczenia: jak wybuch (skorupa Łupacza)
 	hp -= dmg * _beh.damage_mult()
 	_note_elite_dmg(dmg * _beh.damage_mult(), "blast")       # bez strzelca i pancerza: wybuch beczki (prop.gd) i inne obrażenia otoczenia
-	_alert = 0.0
+	if not _def.has("poise"):
+		_alert = 0.0
 	_alert_cd = ALERT_COOLDOWN
 	_beh.on_damaged()
 	_flash = 0.1
@@ -1804,8 +1805,8 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	_note_hit(0.0 if absf(dxh) < 1.0 else signf(dxh), HIT_HEAVY, _hit_point({"type": "blast", "pos": from_pos}))
 	if not bool(_def.get("stun_resist", false)):
 		_stagger = 0.12
-		if hp > 0.0:
-			_add_poise(dmg)                                            # wybuch beczki też podcina równowagę
+	if hp > 0.0:
+		_add_poise(dmg)                                                # wybuch beczki podcina równowagę także Rzeźnikowi (`poise` mimo `stun_resist`)
 	Vfx.blood(get_parent(), global_position + Vector2(0, -8), (global_position - from_pos).normalized(), 5)
 	var knock: float = _def["knock"] * (float(_def["knock_mult"]) if bool(_def.get("stun_resist", false)) else 1.0)        # elita odporna na zatrzymywanie (Rzeźnik, Żerca) prawie nie jest odrzucana
 	velocity.x += signf(global_position.x - from_pos.x) * knock

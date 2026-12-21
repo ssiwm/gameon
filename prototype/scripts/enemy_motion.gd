@@ -7,7 +7,7 @@ const KIND := {"wolek": "smash", "rzeznik": "cleave", "slepiec": "claw", "stalke
 const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.64], "claw": [0.35, 0.46], "grab": [0.40, 0.68],
 	"grab_hold": [0.40, 0.55], "jab": [0.40, 0.40], "morph": [0.90, 0.55], "scream": [0.90, 0.60], "ritual": [0.70, 0.82], "summon": [1.20, 0.70], "bless": [0.05, 0.85], "pounce": [0.30, 0.38],
 	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "snap": [0.28, 0.42], "rake": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24],
-	"roar": [0.05, 0.80], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "cower": [0.05, 1.75], "bait": [0.05, 0.42],
+	"roar": [0.05, 0.80], "butcher_roar": [0.05, 0.75], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "charge_butcher": [1.00, 0.25], "cower": [0.05, 1.75], "bait": [0.05, 0.42],
 	"rend": [0.05, 1.0], "rend_both": [0.05, 1.0], "ram": [0.05, 1.0]}
 ## Klipy z odbicia lewo–prawo innego klipu (`keys_of`): te same klucze i czasy, strony ciała zamienione.
 const MIRRORS := {"rend_l": "rend", "ram_l": "ram", "cower_l": "cower"}
@@ -126,6 +126,14 @@ const KEYS := {
 		[-0.22,{"lean": 37.0,"drop": 0.14,"fR": Vector3(-0.42,0.04,0.0)}],
 		[-0.10,{"lean": 38.0,"drop": 0.15,"shift": 0.04,"head": 0.3,"hR": Vector3(0.72,0.52,0.66),"hL": Vector3(0.68,0.52,-0.66),"fR": Vector3(-0.24,0.0,0.0),"fL": Vector3(0.04,0.0,0.0)}],
 		[0.0,{"lean": 39.0,"drop": 0.15,"shift": 0.05,"head": 0.3,"claw": 1.2,"wristR": 10.0,"wristL": 10.0,"hR": Vector3(0.74,0.52,0.66),"hL": Vector3(0.70,0.52,-0.66),"fR": Vector3(-0.26,0.0,0.0),"fL": Vector3(0.04,0.0,0.0)}]],
+	# Zapowiedź szarży Rzeźnika (raport Rzeznik-AAA A1/L3, `charge.clip` w enemy_defs, RELEASES): wdech z uniesieniem głowy i cofnięciem tasaka
+	# szeroko w bok (poza fartuch i nad podłogą), potem niski przysiad i zaparcie nóg z lewym barkiem wysuniętym do taranu; kontakt płynnie
+	# oddaje ciało szarży `sp=2` (enemy3d.gd `charge` dla Rzeźnika).
+	"charge_butcher": [[-1.0,{"lean": 2.0,"drop": 0.01,"shift": 0.0,"head": 0.7,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.09,0.88,0.72),"hL": Vector3(0.16,0.89,-0.72),"fR": Vector3.ZERO,"fL": Vector3.ZERO}],
+		[-0.78,{"lean": -6.0,"drop": 0.02,"shift": -0.04,"head": 1.3,"pelvis_yaw": -4.0,"chest_yaw": -8.0,"wristR": -10.0,"hR": Vector3(-0.16,0.94,0.84),"hL": Vector3(0.32,0.90,-0.76),"fR": Vector3(0.10,0.0,0.0),"fL": Vector3(-0.16,0.04,0.0)}],
+		[-0.45,{"lean": 20.0,"drop": 0.14,"shift": -0.05,"head": 0.35,"pelvis_yaw": -8.0,"chest_yaw": -14.0,"wristR": -18.0,"hR": Vector3(-0.30,0.86,0.88),"hL": Vector3(0.42,0.84,-0.74),"fR": Vector3(0.18,0.0,0.0),"fL": Vector3(-0.28,0.0,0.0)}],
+		[-0.14,{"lean": 28.0,"drop": 0.18,"shift": -0.04,"head": 0.3,"pelvis_yaw": -10.0,"chest_yaw": -18.0,"wristR": -22.0,"hR": Vector3(-0.32,0.84,0.90),"hL": Vector3(0.48,0.82,-0.72),"fR": Vector3(0.20,0.0,0.0),"fL": Vector3(-0.30,0.0,0.0)}],
+		[0.0,{"lean": 30.0,"drop": 0.16,"shift": 0.06,"head": 0.35,"pelvis_yaw": -6.0,"chest_yaw": -10.0,"wristR": -16.0,"hR": Vector3(-0.22,0.86,0.92),"hL": Vector3(0.44,0.86,-0.76),"fR": Vector3(0.22,0.0,0.0),"fL": Vector3(-0.20,0.06,0.0)}]],
 	# Rzut skrzynią (WOLEK_PLAN.md W5): szeroki chwyt oburącz nisko, dźwignięcie nad głowę, pełne wypchnięcie w przód i otwarcie palców.
 	"throw": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"wristR": 0.0,"wristL": 0.0,"claw": 0.22,"hR": Vector3(0.32,0.98,0.94),"hL": Vector3(0.30,0.98,-0.94),"fR": Vector3.ZERO}],
 		[-0.74,{"lean": 30.0,"drop": 0.20,"shift": 0.06,"wristR": 10.0,"wristL": 10.0,"claw": 0.95,"hR": Vector3(1.17,0.62,0.66),"hL": Vector3(1.15,0.62,-0.66),"fR": Vector3(0.10,0.0,0.0)}],
@@ -151,6 +159,13 @@ const KEYS := {
 		[0.36,{"lean": -22.0,"drop": 0.0,"shift": -0.08,"head": 2.0,"claw": 1.35,"wristR": -24.0,"wristL": -24.0,"hR": Vector3(0.30,2.05,1.18),"hL": Vector3(0.26,2.00,-1.18)}],
 		[0.62,{"lean": -18.0,"drop": 0.01,"shift": -0.07,"head": 1.85,"claw": 1.30,"wristR": -20.0,"wristL": -20.0,"hR": Vector3(0.34,1.92,1.20),"hL": Vector3(0.30,1.88,-1.20)}],
 		[0.84,{"lean": -2.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"claw": 0.5,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.30,1.08,1.08),"hL": Vector3(0.28,1.06,-1.06)}]],
+	# Ryk Rzeźnika przy „zauważył cię” (raport Rzeznik-AAA L5, GESTURES): wdech, potem odrzucenie głowy w tył i wyrzut ramion na boki z tasakiem
+	# na wysokości barków (mieści się pod stropem 48 px Pompowni bez skręcania nadgarstka), na końcu opad w postawę marszu.
+	"butcher_roar": [[-1.0,{"lean": 2.0,"drop": 0.01,"shift": 0.0,"head": 0.7,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.09,0.88,0.72),"hL": Vector3(0.16,0.89,-0.72)}],
+		[0.0,{"lean": 6.0,"drop": 0.06,"shift": 0.02,"head": 0.4,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.12,0.86,0.76),"hL": Vector3(0.22,0.86,-0.74)}],
+		[0.24,{"lean": -14.0,"drop": 0.0,"shift": -0.05,"head": -0.35,"chest_yaw": -10.0,"wristR": -38.0,"wristL": -14.0,"hR": Vector3(0.04,1.52,0.94),"hL": Vector3(0.24,1.42,-0.96)}],
+		[0.58,{"lean": -11.0,"drop": 0.01,"shift": -0.04,"head": -0.30,"chest_yaw": -6.0,"wristR": -30.0,"wristL": -10.0,"hR": Vector3(0.08,1.46,0.92),"hL": Vector3(0.22,1.36,-0.94)}],
+		[0.86,{"lean": 2.0,"drop": 0.02,"shift": 0.0,"head": 0.75,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.10,0.88,0.74),"hL": Vector3(0.16,0.89,-0.72)}]],
 	# Otrząśnięcie na końcu ogłuszenia (A5): z pozy `stun` (nisko, łeb zwisa) kilka coraz słabszych przechyłów łba, prostowanie i krótkie parsknięcie
 	# z głową w górze. Bez kanałów dłoni — ręce zostają z pozy pod spodem (ogłuszenie → spoczynek).
 	"shake": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"head": 0.6,"head_roll": 0.0}],

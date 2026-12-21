@@ -112,7 +112,7 @@ func after_attack() -> void:
 func _c(key: String, base: float) -> float:
 	return float((e._def.get("charge", {}) as Dictionary).get(key, base))
 
-## Klip zapowiedzi i kontaktu szarży (`charge.clip`): Wołek grzebie nogą na kostkach (`charge_paw`, A2), Rzeźnik — wspólny `charge`.
+## Klip zapowiedzi i kontaktu szarży (`charge.clip`): Wołek grzebie nogą na kostkach (`charge_paw`, A2), Rzeźnik — przysiad do taranu (`charge_butcher`), bez pola — wspólny `charge`.
 func charge_clip() -> String:
 	return String((e._def.get("charge", {}) as Dictionary).get("clip", "charge"))
 
@@ -138,10 +138,15 @@ func apply_net_bits(bits: int) -> void:
 	sp_boulder = (bits & 1) != 0
 	_shoving = (bits & 2) != 0
 
-## Efekty faz u każdego peera (`enemy.gd: behavior_fx`, niezawodne RPC). Zwrot z replikowanego `_facing` — `sp_dir` zna tylko serwer.
+## Kierunek efektów faz: na serwerze `_facing`, na kliencie replikowane `_net_face` (zapasowo `_view_facing`).
+func fx_dir(from_client := false) -> float:
+	var face: float = e._net_face if (from_client or not NoiseMgr.is_server()) else e._facing
+	return signf(face) if absf(face) > 0.01 else (signf(e._view_facing) if absf(e._view_facing) > 0.01 else 1.0)
+
+## Efekty faz u każdego peera (`enemy.gd: behavior_fx`, niezawodne RPC). Zwrot z `_facing` na serwerze i replikowanego `_net_face` na kliencie.
 func fx(event: String) -> void:
 	var feet: Vector2 = e.global_position
-	var dir: float = e._facing if e._facing != 0.0 else 1.0
+	var dir := fx_dir()
 	match event:
 		"skid":
 			EnemyFx.skid(e.get_parent(), feet, dir, EnemyFx.surface(e.get_tree(), feet))
@@ -204,7 +209,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 			if e._windup <= 0.0 and e._panic <= 0.0 and _tick_climb(delta, target):
 				_clear_shove()
 				return true
-			if target == null or e._windup > 0.0 or e._stagger > 0.0 or e._panic > 0.0:
+			if target == null or e._windup > 0.0 or e._stagger > 0.0 or e._panic > 0.0 or (e._alert > 0.0 and bool(e._def.get("charge_face", false))):
 				return false
 			var d: Vector2 = target.global_position - e.global_position
 			var level := absf(d.y) <= 24.0
@@ -293,7 +298,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 			return true
 	return false
 
-## Mnożnik prędkości szarży w rozpędzie (`charge.accel` s od CHARGE_START do pełnej); bez pola — od razu pełna (Rzeźnik).
+## Mnożnik prędkości szarży w rozpędzie (`charge.accel` s od CHARGE_START do pełnej); bez pola — od razu pełna.
 func charge_ramp() -> float:
 	var accel := _c("accel", 0.0)
 	if accel <= 0.0:
@@ -494,8 +499,9 @@ func after_phase_move() -> void:
 	var struck := false
 	if not charge_hit:
 		var knock := _c("knock", 0.0)
+		var hit_r := _c("hit_r", 16.0)
 		for p in e.get_tree().get_nodes_in_group("players"):
-			if not p.dead and absf(p.global_position.x - e.global_position.x) < 16.0 and absf(p.global_position.y - e.global_position.y) < 18.0:
+			if not p.dead and absf(p.global_position.x - e.global_position.x) < hit_r and absf(p.global_position.y - e.global_position.y) < 18.0:
 				# L2: z `charge.knock` gracz odlatuje w kierunku szarży i reaguje jak na wybuch (char3d.gd HIT_KINDS „blast”), a Wołek hamuje —
 				# nie przebiega przez niego (do 1.7.891 szarża mijała trafionego i biegła dalej)
 				p.deliver_hit(e._scaled_damage(int(_c("damage", 2.0))), e.global_position, e.kind, false, "blast" if knock > 0.0 else "")
@@ -730,7 +736,7 @@ func server_facing() -> bool:
 		return true
 	if _shoving:
 		return true
-	return bool(e._def.get("charge_face", false)) and e._sp in [1, 4]
+	return bool(e._def.get("charge_face", false)) and e._sp in [1, 4, 5]
 
 ## Czy rzut ma sens: prosta od ramienia do celu bez ściany (nie zaczyna rzutu w mur ani w zamknięty strop) albo — gdy prostą zasłania róg — wolny sam łuk
 ## rzutu (`_arc_clear`, od 1.7.833). Wołek w szybie do drezyny 1.2 z graczem na krawędzi nad sobą: prosta szła przez róg gruntu, a łuk znad głowy go mija.

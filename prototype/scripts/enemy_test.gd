@@ -86,6 +86,7 @@ func run(m: Node2D) -> void:
 	await _test_squeeze()
 	await _test_butcher()
 	await _test_butcher_etap1()
+	await _test_butcher_etap2()
 	await _test_butcher_pit()
 	await _test_butcher_grates()
 	await _test_wolek_shaft()
@@ -815,18 +816,19 @@ func _test_wolek_rhythm() -> void:
 		and Defs.voice("wolek", "charge")[0] == "wolek_snort" and Defs.voice("wolek", "throw")[0] == "wolek_strain" and Defs.voice("wolek", "daze")[0] == "wolek_hurt",
 		"%s %s %s %s" % [charge_view, charge_voice, throw_voice, smash_voice])
 
-	# Rzeźnik: te same fazy bez nowych pól
+	# Rzeźnik (od Etapu 2 Rzeznik-AAA): własna zapowiedź `charge_butcher`, rozpęd/poślizg/odrzut/otrząśnięcie/równowaga z własnych pól `DEFS["rzeznik"]` — odizolowane od rzutów i `charge_paw` Wołka
 	var r := _spawn("rzeznik", Vector2(x0 - 200.0, y))
 	await get_tree().physics_frame
 	r._sp = 1
 	r._beh.sp_t = 0.5
-	r._beh.sp_duration = 0.7
-	check("Rzeźnik: zapowiedź szarży jak dawniej — klip `charge`, głos `attack` (ryk)", r.view_info().get("motion_action") == "charge" and r._beh.windup_voice() == "attack" and r._beh.charge_clip() == "charge")
+	r._beh.sp_duration = 1.0
+	check("Rzeźnik: własna zapowiedź szarży `charge_butcher`, głos `attack` (nie miesza się z `charge_paw` Wołka)", r.view_info().get("motion_action") == "charge_butcher" and r._beh.windup_voice() == "attack" and r._beh.charge_clip() == "charge_butcher")
 	r._sp = 0
-	check("Rzeźnik: bez rozpędu, poślizgu, odrzutu, otrząśnięcia i równowagi (jak przed 1.7.892)",
-		is_equal_approx(r._beh.charge_ramp(), 1.0) and r._beh._c("skid", 0.0) == 0.0 and r._beh._c("knock", 0.0) == 0.0 and r._beh._c("recover", 0.0) == 0.0 and not Defs.DEFS["rzeznik"].has("poise"))
+	r._beh.charge_t = 0.0
+	check("Rzeźnik: własne pola rozpędu, poślizgu, odrzutu, otrząśnięcia i równowagi (bez rzutów Wołka)",
+		r._beh.charge_ramp() < 0.5 and r._beh._c("skid", 0.0) > 0.0 and r._beh._c("knock", 0.0) > 0.0 and r._beh._c("recover", 0.0) > 0.0 and Defs.DEFS["rzeznik"].has("poise") and not bool(Defs.DEFS["rzeznik"].get("throws", true)))
 	r._beh._end_charge()
-	check("Rzeźnik: koniec szarży od razu stan 0 (bez poślizgu)", r._sp == 0)
+	check("Rzeźnik: koniec szarży przechodzi w poślizg (stan 5)", r._sp == 5)
 	for node in [w, w2, r, strip]:
 		node.queue_free()
 	await get_tree().physics_frame
@@ -1669,12 +1671,17 @@ func _test_butcher() -> void:
 	r._beh.sp_t = 0.0
 	r._beh.tick_phase(0.016, dummy)
 	var speed_expect: float = 60.0 * Difficulty.m("enemy_speed") * 3.2
-	check("Rzeźnik/szarża: po zapowiedzi pędzi 1,4 s z prędkością ×3,2 (dane `charge`, nie stałe Wołka)", r._sp == 2 and is_equal_approx(r._beh.sp_t, 1.4) and absf(r.velocity.x - 0.0) >= 0.0, "t=%.2f" % r._beh.sp_t)
+	var dur_expect: float = 1.4 + 0.28 * (1.0 - Bruiser.CHARGE_START) * 0.5
+	check("Rzeźnik/szarża: po zapowiedzi pędzi 1,4 s (+ kompensacja rozpędu) z prędkością ×3,2 (dane `charge`, nie stałe Wołka)", r._sp == 2 and is_equal_approx(r._beh.sp_t, dur_expect), "sp=%d t=%.3f vs %.3f" % [r._sp, r._beh.sp_t, dur_expect])
+	r._beh.charge_t = 0.5
 	r._beh.tick_phase(0.016, dummy)
-	check("Rzeźnik/szarża: prędkość w szarży = prędkość × mnożnik trudności × 3,2", absf(r.velocity.x - speed_expect) < 0.01, "%.1f vs %.1f" % [r.velocity.x, speed_expect])
+	check("Rzeźnik/szarża: prędkość w szarży po rozpędzie = prędkość × mnożnik trudności × 3,2", absf(r.velocity.x - speed_expect) < 0.01, "%.1f vs %.1f" % [r.velocity.x, speed_expect])
 	r._beh.sp_t = 0.0
 	r._beh.tick_phase(0.016, dummy)
-	check("Rzeźnik/szarża: po niej przerwa 9 s (× trudność)", r._sp == 0 and is_equal_approx(r._beh.charge_cd, 9.0 * Difficulty.m("enemy_cd")), "%.2f" % r._beh.charge_cd)
+	check("Rzeźnik/szarża: po niej poślizg (stan 5) i przerwa 9 s (× trudność)", r._sp == 5 and is_equal_approx(r._beh.charge_cd, 9.0 * Difficulty.m("enemy_cd")), "sp=%d cd=%.2f" % [r._sp, r._beh.charge_cd])
+	r._beh.sp_t = 0.0
+	r._beh.tick_phase(0.016, dummy)
+	check("Rzeźnik/szarża: koniec poślizgu wraca do stanu 0", r._sp == 0)
 	# bez rzutów: skrzynia obok i cel w zasięgu rzutu, szarża zablokowana cooldownem
 	var crate := _crate_at(Vector2(x0 + 10.0, y - 7.0))
 	await get_tree().physics_frame
@@ -2003,6 +2010,135 @@ func _test_butcher_etap1() -> void:
 		r5._lvl_cache == level and is_equal_approx(h_got, h_exp) and is_equal_approx(w_got, w_exp),
 		"h=%.1f/%.1f w=%.1f/%.1f" % [h_got, h_exp, w_got, w_exp])
 	r5.queue_free()
+	strip.queue_free()
+	player.global_position = keep_pos
+	player.hp = keep_hp
+	player.dead = keep_dead
+	player._invuln = 0.0
+	player.set_physics_process(true)
+	await get_tree().physics_frame
+
+## Etap 2 Rzeźnika (raport Rzeznik-AAA 2026-12-21): pełna szarża (`accel`, `skid`, `knock`, `recover`, `hit_r=18`, `charge_butcher`),
+## `poise` mimo `stun_resist` (zachwianie poza szarżą i z `take_bullet`, pancerz w `sp=2`, pojedynczy strzał dalej nie przerywa),
+## alert `butcher_roar` (nie przerywany od razu przez `charge_cd=0` ani `take_bullet`), kierunek klienta w `fx_dir` oraz izolacja Wołka.
+func _test_butcher_etap2() -> void:
+	var Defs := load("res://scripts/enemy_defs.gd")
+	var rd: Dictionary = Defs.DEFS["rzeznik"]
+	var wd: Dictionary = Defs.DEFS["wolek"]
+	var rc: Dictionary = rd["charge"]
+	check("Rzeźnik/E2 dane i izolacja Wołka: własna szarża/poise/alert Rzeźnika, Wołek bez zmian",
+		String(rc["clip"]) == "charge_butcher" and is_equal_approx(float(rc["accel"]), 0.28) and is_equal_approx(float(rc["skid"]), 0.55)
+		and is_equal_approx(float(rc["knock"]), 260.0) and is_equal_approx(float(rc["recover"]), 0.45) and is_equal_approx(float(rc["hit_r"]), 18.0)
+		and is_equal_approx(float(rd["alert"]), 0.75) and String(rd["alert_gesture"]) == "butcher_roar"
+		and is_equal_approx(float((rd["poise"] as Dictionary)["max"]), 70.0)
+		and String((wd["charge"] as Dictionary)["clip"]) == "charge_paw" and is_equal_approx(float((wd["poise"] as Dictionary)["max"]), 30.0)
+		and String(wd["alert_gesture"]) == "roar")
+
+	var y := -16900.0
+	var strip := _floor(FAR_X + 30500.0, FAR_X + 31800.0, y)
+	var x0 := FAR_X + 30700.0
+	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	var keep_pos: Vector2 = player.global_position
+	var keep_hp: int = player.hp
+	var keep_dead: bool = player.dead
+	player.set_physics_process(false)
+	player.dead = false
+	player.hp = 6
+	player._invuln = 0.0
+
+	# 1. Alert `butcher_roar`: nie ucina go `charge_cd = 0` ani wybuch beczki (`take_bullet` zachowuje `_alert` przy `poise`)
+	var r := _spawn("rzeznik", Vector2(x0, y))
+	r.set_physics_process(false)
+	var dummy := Node2D.new()
+	level.add_child(dummy)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	r.active = true
+	r._beh.charge_cd = 0.0
+	r._begin_alert()
+	dummy.global_position = Vector2(x0 + 180.0, y)
+	var started_in_alert: bool = r._beh.tick_phase(dt, dummy)
+	var alert_before: float = r._alert
+	r.take_bullet(r.global_position + Vector2(20.0, 0.0), 10.0)
+	var alert_act := String(r.view_info().get("attack_action", ""))
+	check("Rzeźnik/E2 alert butcher_roar: nie ucina go natychmiastowa szarża i `take_bullet` nie zeruje `_alert`",
+		not started_in_alert and r._sp == 0 and alert_before > 0.5 and r._alert > 0.5 and alert_act == "butcher_roar",
+		"started=%s sp=%d alert=%.2f->%.2f act=%s" % [started_in_alert, r._sp, alert_before, r._alert, alert_act])
+	r._alert = 0.0
+
+	# 2. Szarża: rozpęd `accel`, trafienie na promieniu `hit_r=18` (>16), odrzut `knock=260` i przejście w poślizg `sp=5` z `holds_facing`/`server_facing`
+	r._beh.charge_cd = 0.0
+	r._beh.tick_phase(dt, dummy)
+	r._beh.sp_t = 0.0
+	r._beh.tick_phase(dt, dummy)
+	r._beh.tick_phase(dt, dummy)
+	var vx_start: float = absf(r.velocity.x)
+	var v_full: float = 60.0 * Difficulty.m("enemy_speed") * 3.2
+	for _i in 20:
+		r._beh.tick_phase(dt, dummy)
+	var vx_full: float = absf(r.velocity.x)
+	player.global_position = Vector2(r.global_position.x + 17.0, y)
+	player.hp = 6
+	player._invuln = 0.0
+	player._kick = 0.0
+	r._beh.after_phase_move()
+	var hit_skid_ok: bool = player.hp < 6 and player._kick > 150.0 and r._sp == 5 and r._beh.holds_facing() and r._beh.server_facing()
+	var v_skid0: float = absf(r._beh.skid_v0)
+	r._beh.tick_phase(0.25, dummy)
+	var v_skid_mid: float = absf(r.velocity.x)
+	check("Rzeźnik/E2 szarża: rozpęd %.0f→%.0f, trafienie z 17 px (hit_r=18) daje odrzut %.0f i poślizg sp=5 (%.0f→%.0f)" % [vx_start, vx_full, player._kick, v_skid0, v_skid_mid],
+		vx_start < v_full * 0.55 and absf(vx_full - v_full) < 1.0 and hit_skid_ok and v_skid_mid < v_skid0 * 0.75)
+
+	# 3. Otrząśnięcie `recover` (`shake`) na końcu ogłuszenia `sp=4`
+	r._beh.sp_dir = 1.0
+	r._beh._crash()
+	r._beh.sp_t = 0.44
+	var seq_before := int(r.view_info().get("attack_seq", 0))
+	r._beh.tick_phase(dt, dummy)
+	var vi_rec: Dictionary = r.view_info()
+	check("Rzeźnik/E2 recover: ostatnie 0,45 s ogłuszenia `sp=4` gra gest `shake` i trzyma zwrot",
+		r._beh.recover_cued and String(vi_rec.get("attack_action", "")) == "shake" and int(vi_rec.get("attack_seq", 0)) > seq_before and r._beh.holds_facing() and r._beh.server_facing(),
+		"cued=%s act=%s seq=%d>%d" % [r._beh.recover_cued, String(vi_rec.get("attack_action", "")), int(vi_rec.get("attack_seq", 0)), seq_before])
+
+	# 4. Równowaga `poise` mimo `stun_resist`:
+	# 4a. Pojedyncze trafienie ze stunem dalej nie chwieje i nie przerywa zapowiedzi
+	r._sp = 0
+	r._poise = 0.0
+	r._poise_lock = 0.0
+	r._windup = 0.5
+	r._windup_target = dummy
+	r.winding = true
+	r.take_hit({"amount": 15.0, "dir": Vector2.RIGHT, "pos": r.global_position, "shooter": int(player.player_id), "type": "bullet", "stun": 1.0, "knock": 200.0})
+	var single_ok: bool = r._sp == 0 and r._windup == 0.5 and r._stagger == 0.0 and r._poise >= 10.9
+	# 4b. Beczka (`take_bullet`, 45) + seria (30) przekraczają 70 → `poise_break` (sp=4, daze=0,9 s, przerywa zapowiedź, odporność daze+immune=5,9 s)
+	r.take_bullet(r.global_position + Vector2(20.0, 0.0), 45.0)
+	r.take_hit({"amount": 30.0, "dir": Vector2.RIGHT, "pos": r.global_position, "shooter": int(player.player_id), "type": "bullet"})
+	var poise_daze_ok: bool = r._sp == 4 and is_equal_approx(r._beh.sp_duration, 0.9) and not r.winding and r._windup == 0.0 and r._poise_lock >= 5.8
+	# 4c. W biegu szarży `sp=2` pełna równowaga NIE przerywa szarży (pęd jest pancerzem)
+	r._sp = 2
+	r._poise = 0.0
+	r._poise_lock = 0.0
+	r.hp = 400.0
+	r.take_hit({"amount": 120.0, "dir": Vector2.LEFT, "pos": r.global_position, "shooter": int(player.player_id), "type": "bullet"})
+	var armor_charge_ok: bool = r._sp == 2
+	check("Rzeźnik/E2 poise + stun_resist: pojedynczy strzał nie przerywa, seria/beczka ≥70 zachwiewa (sp=4, 0,9 s, immune 5 s), szarża sp=2 odporna",
+		single_ok and poise_daze_ok and armor_charge_ok,
+		"single=%s daze=%s charge_armor=%s sp=%d poise=%.1f lock=%.1f" % [single_ok, poise_daze_ok, armor_charge_ok, r._sp, r._poise, r._poise_lock])
+
+	# 5. Kierunek efektów `fx_dir` po stronie klienta: bierze replikowane `_net_face`, nie nieaktualne `_facing`
+	r._facing = 1.0
+	r._net_face = -1.0
+	r._view_facing = -1.0
+	var srv_d: float = r._beh.fx_dir(false)
+	var cli_d: float = r._beh.fx_dir(true)
+	r._net_face = 0.0
+	r._view_facing = -1.0
+	var cli_fb: float = r._beh.fx_dir(true)
+	check("Rzeźnik/E2 fx_dir klient vs serwer: serwer bierze _facing (+1), klient _net_face (-1) i zapasowo _view_facing (-1)",
+		srv_d == 1.0 and cli_d == -1.0 and cli_fb == -1.0, "srv=%.0f cli=%.0f fb=%.0f" % [srv_d, cli_d, cli_fb])
+
+	dummy.queue_free()
+	r.queue_free()
 	strip.queue_free()
 	player.global_position = keep_pos
 	player.hp = keep_hp
