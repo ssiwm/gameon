@@ -117,7 +117,12 @@ Od 1.7.917 (raport Trzosek-AAA, etap 5). Sam obraz, serwer niczego nie liczy.
 - **Oddech** (SPEC `breath_fx`, `RUN_PANT`): po 0,9 s biegu wilk ma zadyszkę i przez ok. 2 s po zatrzymaniu zieje żuchwą; para wychodzi z końca pyska. Jedzący i śpiący nie zieją.
 - **Ślina** (SPEC `spit_fx`, `stalker_wet.gd` `spit`): w postawie bojowej jedna nitka naraz, z żuchwy; w biegu, w spoczynku i we śnie żadnej. „Ogranicz efekty” ją wyłącza.
 - **Skóra** z `tools/enemy_skin.py` (`MUSCLE`), którą nakłada `bake_enemy_ao.py`: mięśnie mają chropowatość ok. 0,29, kolce i ścięgna ok. 0,6, do tego drobny relief włókien w mapie normalnych.
-  SPEC `sheen` podnosi odbicie na wprost, żeby mokry mięsień łapał latarkę. Model i rozmiar tekstur bez zmian.
+  SPEC `sheen` podnosi odbicie na wprost, żeby mokry mięsień łapał latarkę.
+- **Model** (1.7.928, raport `reports/trzosek-model-2026-12-20`): przebudowany z tego samego źródła Tripo (`art_src/enemies/tripo/trzosek_01_clips.glb`) na 20 tys. trójkątów
+  zamiast 6 tys., z tym samym szkieletem, klipami i obrysem; tekstury dalej 1024 px, mapa normalnych bezstratnie w WebP. Gęstsza siatka zginała szyję w upadku i przy trafieniu
+  w jednym pasie trójkątów jeszcze mocniej niż stara (skinning liniowy ściska skórę tam, gdzie wagi zmieniają się skokiem), więc `prep_enemy3d.py` (`SMOOTH`,
+  `enemy_mesh_repair.py` `smooth_chain_weights`) po Decimate wygładza podział wag między kośćmi szyi (8 przebiegów po 0,5). Suma wag szyi w wierzchołku zostaje,
+  więc żuchwa, uszy i łapy się nie zmieniają; spoczynek i chód przesuwają skórę najwyżej o ok. 1 cm. Pilnuje tego kontrola szyi w `test_trzosek_skin.gd`.
 
 ## Chód Wołka
 
