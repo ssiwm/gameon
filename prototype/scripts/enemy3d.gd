@@ -1796,6 +1796,8 @@ func _prepare_blade() -> void:
 		if not pts.has(q):
 			pts.append(q)
 	_blade = [bone, axis, (width - axis * width.dot(axis)).normalized(), pts]
+	if (_spec["death_blade"] as Dictionary).has("rest_lean"):
+		_mark_weapon_skin(bind * xf, vertices)
 	_held_bones = {}
 	var held: Array[int] = [bone]
 	while not held.is_empty():
@@ -1808,6 +1810,26 @@ func _prepare_blade() -> void:
 		var want := Vector3(float(spec_blade["rest_dir"][0]), float(spec_blade["rest_dir"][1]), float(spec_blade["rest_dir"][2])).normalized()
 		var turn := Basis(Quaternion((hb * axis).normalized(), want))
 		_blade_fix = hb.inverse() * turn * hb
+
+## Próbki otoczki `_hull`, które są bronią, a nie skórą (`_weapon_skin`): wierzchołki powierzchni broni w przestrzeni kości dłoni.
+func _mark_weapon_skin(to_bone: Transform3D, vertices: PackedVector3Array) -> void:
+	if _hull.is_empty():
+		_prepare_hull()
+	if not _weapon_cache.has(_hull_key):
+		var own := {}
+		for v in vertices:
+			own[(to_bone * v).snapped(Vector3.ONE * 0.0001)] = true
+		var marks := PackedByteArray()
+		var found := {}
+		marks.resize(_hull.size())
+		for i in _hull.size():
+			var sample: Array = _hull[i]
+			if sample.size() == 1 and int(sample[0][0]) == int(_blade[0]) and own.has((sample[0][1] as Vector3).snapped(Vector3.ONE * 0.0001)):
+				marks[i] = 1
+				found[(sample[0][1] as Vector3).snapped(Vector3.ONE * 0.0001)] = true
+		_weapon_cache[_hull_key] = [marks, found]
+	_weapon_skin = _weapon_cache[_hull_key][0]
+	_weapon_points = _weapon_cache[_hull_key][1]
 
 ## Klipy i ruch `cleave` (kąty `wristR`) ułożono pod tasak, którego oś w pozie spoczynkowej szła w kierunku `death_blade.rest_dir`
 ## (przestrzeń szkieletu: +x przód, +y góra, +z kamera). Rękojeść na osi pięści (`rig_trellis.py --attach`, 1.7.811) obróciła ostrze
@@ -1883,7 +1905,8 @@ func _lay_blade(weight: float, d: Array) -> void:
 
 ## Zwłoki: broń w dłoni kładzie się na gruncie płazem do kamery, oparta górną krawędzią o ciało (SPEC `death_blade.rest_lean`, stopnie od pionu;
 ## raport Rzeznik-AAA A7). Fizyka rąk obracała dłoń po `_lay_blade`, więc tasak leżał kantem do kamery i przechodził przez twarz. Oś idzie w przód
-## i lekko od ciała, a w dół tyle, żeby ostrze dotknęło gruntu (najniższy ze skrajnych punktów `_blade[3]`) — dłoń zostaje tam, gdzie ją położyła fizyka.
+## i lekko od ciała, a w dół tyle, żeby ostrze dotknęło gruntu. Pięść obrócona na rękojeści potrzebuje więcej miejsca pod nadgarstkiem niż w fizyce:
+## unosi go IK ręki (najniższy punkt pięści na gruncie), a nie całe ciało (`_hull_lowest_in`).
 func _rest_blade() -> void:
 	if _blade.size() < 4 or not (_spec["death_blade"] as Dictionary).has("rest_lean"):
 		return
@@ -1906,7 +1929,10 @@ func _rest_blade() -> void:
 	var lean := deg_to_rad(float(_spec["death_blade"]["rest_lean"]))
 	var front := Vector3(0.0, sin(lean) * out, cos(lean)) * facing
 	var over: RefCounted = _ragdoll if _ragdoll != null and _ragdoll.edge else null       # nad uskokiem grunt jest niżej niż pod stopami
+	if _rest_fist.is_empty():
+		_rest_fist = _fist_points(hand)
 	var best := Basis.IDENTITY
+	var rise := 0.0
 	var high := REST_BLADE_PITCH.x
 	var step := (REST_BLADE_PITCH.y - REST_BLADE_PITCH.x) / float(REST_BLADE_STEPS)
 	for i in REST_BLADE_STEPS + 6:                # w dół krokami do pierwszego pod gruntem, potem połowienie ostatniego kroku
@@ -1914,16 +1940,51 @@ func _rest_blade() -> void:
 		var dir := Vector3(cos(pitch), sin(pitch), REST_BLADE_OUT * out).normalized()
 		var normal := (front - dir * dir.dot(front)).normalized()
 		var target := Basis(dir, normal.cross(dir), normal) * local
+		var up := 0.0
+		for pt in _rest_fist:
+			var q := at + target * pt * size
+			up = maxf(up, (over.ground_y(q) if over != null else 0.0) + 0.003 - q.y)
 		var low := INF
 		for pt: Vector3 in _blade[3]:
+			if pt.dot(axis) < BLADE_FROM:          # sama rękojeść z łańcuszkiem: wisi pod dłonią i zatrzymałaby ostrze w pionie
+				continue
 			var q := at + target * pt * size
 			low = minf(low, q.y - (over.ground_y(q) if over != null else 0.0))
-		if i > 0 and (low < 0.01 or pitch < REST_BLADE_PITCH.y):
+		if i > 0 and (low + up < 0.01 or pitch < REST_BLADE_PITCH.y):
 			step *= 0.5
 			continue
 		high = pitch
 		best = target
+		rise = up
+	var side := String(_spec["grip"])
+	if rise * weight > 0.001:
+		var arm: int = _b[side + "Arm"]
+		var fore: int = _b[side + "ForeArm"]
+		var shoulder := _gp(arm).origin
+		_two_bone(arm, fore, hand, _arm_len[side][0], _arm_len[side][1],
+				xf.affine_inverse() * (at + Vector3(0.0, rise * weight, 0.0)), _gp(fore).origin - shoulder)
 	_set_global_basis(hand, basis.slerp((turn.inverse() * best).orthonormalized(), weight))
+
+## Pięść na rękojeści: skrajne punkty skóry dłoni i palców (bez broni) w przestrzeni kości dłoni — chwyt nie zmienia się po śmierci.
+func _fist_points(hand: int) -> PackedVector3Array:
+	var into := _gp(hand).affine_inverse()
+	var poses := {}
+	var extreme := {}
+	for sample: Array in _hand_hull.get(String(_spec["grip"]), []):
+		if sample.size() == 1 and _weapon_points.has((sample[0][1] as Vector3).snapped(Vector3.ONE * 0.0001)):
+			continue
+		var q := into * _hull_point(sample, poses)
+		for x in [-1.0, 0.0, 1.0]:
+			for y in [-1.0, 0.0, 1.0]:
+				for z in [-1.0, 0.0, 1.0]:
+					var d := Vector3(x, y, z)
+					if d != Vector3.ZERO and (not extreme.has(d) or q.dot(d) > (extreme[d] as Vector3).dot(d)):
+						extreme[d] = q
+	var out := PackedVector3Array()
+	for q: Vector3 in extreme.values():
+		if not out.has(q):
+			out.append(q)
+	return out
 
 ## Żywy trzyma broń płazem do kamery (SPEC `death_blade.face`): klipy i IK obracały dłoń tak, że tasak v2 (sterczący z pięści w przód)
 ## celował w oś kamery i chował się za pięścią albo w ciele. Oś ostrza traci nadmiar składowej z (najwyżej `face`), płaz obraca się
@@ -2577,6 +2638,10 @@ var _blade_was := Vector3.ZERO               ## oś ostrza w poprzedniej klatce 
 var _blade_side := Vector3.ZERO              ## szerokość ostrza w poprzedniej klatce (układ wroga, `_ease_blade`)
 var _blade_late := 0.0                       ## s: jak długo ostrze goni cel dalej niż o krok (`_ease_blade`)
 var _blade_flip := 0.0                       ## strona (znak) trwającego przewrotu na drugi płaz
+var _weapon_skin := PackedByteArray()        ## 1 — próbka `_hull` to broń w dłoni, nie skóra (`_mark_weapon_skin`, tylko z `death_blade.rest_lean`)
+var _weapon_points := {}                     ## te same próbki jako punkty w przestrzeni kości dłoni (`_fist_points`)
+static var _weapon_cache: Dictionary = {}    ## klucz otoczki → [`_weapon_skin`, `_weapon_points`]
+var _rest_fist := PackedVector3Array()       ## pięść na rękojeści zwłok (`_fist_points`)
 var _rest_side := Vector2.ZERO               ## broń zwłok (`_rest_blade`): po której stronie ciała leży i którym płazem do kamery; zero — jeszcze nie
 var _blade_nat := Vector3.ZERO               ## ta sama szerokość, zanim `_face_blade` obróci płaz ku kamerze: dłoń na przedłużeniu przedramienia
 var _wall_w := 1.0                          ## waga `wall_dir` poza samą ścianą: 0 w klipie i w stanach z własnym kierunkiem ostrza (`_wall_step`)
@@ -4859,6 +4924,7 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 		return
 	_capture_death_pose()
 	_rest_side = Vector2.ZERO
+	_rest_fist.clear()
 	_death_hanging = kind == "skoczek" and _inv_w > 0.5
 	_death_charge = kind == "wolek" and _sp == 2
 	_death_support_x = NAN
@@ -5147,6 +5213,9 @@ func _hull_lowest_in(frame: Transform3D, fast := false, ground: Ragdoll = null) 
 	var ys := PackedFloat32Array()
 	ys.resize(_hull.size())
 	for i in _hull.size():
+		if i < _weapon_skin.size() and _weapon_skin[i] == 1:      # broń zwłok leży sama (`_rest_blade`), nie podpiera ciała
+			ys[i] = INF
+			continue
 		var q := to * _hull_point(_hull[i], poses)
 		ys[i] = q.y - (ground.ground_y(q) if ground != null else 0.0)
 		lowest = minf(lowest, ys[i])
@@ -5175,15 +5244,8 @@ func _fit_ragdoll() -> void:
 	for sample in _hull:
 		points.append(to * _hull_point(sample, poses))
 	var mains := _hull_mains()
-	var light := PackedByteArray()
-	if not _blade.is_empty() and (_spec["death_blade"] as Dictionary).has("rest_lean"):
-		# metrowe ostrze liczone jak skóra dłoni podpierało rękę: prawa leżała na plecach zwłok, a tasak sterczał w górę
-		light.resize(points.size())
-		var from_hand := (to * _gp(int(_blade[0]))).affine_inverse()
-		for k in points.size():
-			if mains[k] == int(_blade[0]) and (from_hand * points[k]).dot(_blade[1]) > BLADE_FROM:
-				light[k] = 1
-	_ragdoll.fit_skin(_sk, to, points, mains, _death_skip, light)
+	# metrowe ostrze liczone jak skóra dłoni podpierało rękę: prawa leżała na plecach zwłok, a tasak sterczał w górę (`_weapon_skin`)
+	_ragdoll.fit_skin(_sk, to, points, mains, _death_skip, _weapon_skin)
 	_rag_cand.clear()
 
 ## Powrót do życia (respawn / reset wroga).
