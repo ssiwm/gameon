@@ -11,7 +11,7 @@ const T := TILE * PX
 const DEPTH_FRONT := 1.1                   ## m: wysunięcie bryły przed płaszczyznę gry
 const POST_Z := -1.6                       ## m: słupy i pnie (`w`) bez styku z pomostem stoją w głębi, za drogą postaci i drezyny, tuż przed ścianą tła
 const POST_K := 0.036                      ## skala przekroju modelu słupa `post` (100 jednostek wysokości; promień ok. 0,43 m)
-const DECK_H := {"-": 0.176, "=": 0.24}       ## grubość pokładu kładki w kaflach (deski: 17,6 jednostki modelu na odcinek 1 kafla, krata: 8 na 3 kafle)
+const DECK_H := {"-": 0.176, "=": 0.24}       ## grubość pokładu kładki w kaflach (deski: `plank_deck_parts`, krata: 8 jednostek modelu na 3 kafle)
 ## Pnie z mapy (`post_runs`: „tree") jako pełne sosny z modeli lasu: [model, początek korony (część wysokości, `prep_items3d.py: PINES`)].
 ## Ciąg `w` to goły dół pnia, a korona rośnie nad nim, w niebie (martwe pnie z Tripo i proceduralne usunięte w 1.7.545).
 const TRUNK_MODELS := [["tree_pine_a", 0.66], ["tree_pine_b", 0.72], ["tree_pine_c", 0.58]]
@@ -615,14 +615,16 @@ static func post_radius() -> float:
 	var bb: AABB = (mm[1] as Transform3D) * (mm[0] as Mesh).get_aabb()
 	return maxf(bb.size.x, bb.size.z) * 0.5 * POST_K
 
-## Pół głębokości pokładu kładki (m): deski `-` mają głębokość kafla, krata `=` ramę ok. 0,27 kafla na trzy kafle długości (`build_level`).
+## Pół głębokości pokładu kładki (m): deski `-` mają głębokość kafla (`plank_deck_parts`), krata `=` ramę ok. 0,27 kafla na trzy kafle długości
+## (`build_level`).
 static func deck_half(ch: String) -> float:
-	var per := 1.0 if ch == "-" else 3.0
-	var mm := model_mesh("walkway_plank" if ch == "-" else "walkway_grate")
+	if ch == "-":
+		return PLANK_HALF
+	var mm := model_mesh("walkway_grate")
 	if mm.is_empty():
 		return 0.65
 	var bb: AABB = (mm[1] as Transform3D) * (mm[0] as Mesh).get_aabb()
-	return maxf(-bb.position.z, bb.end.z) * per * T / 100.0
+	return maxf(-bb.position.z, bb.end.z) * 3.0 * T / 100.0
 
 ## Pionowe ciągi słupów: [{"c", "r0", "r1" (wyłącznie), "z" — oś słupa w głąb, "deck" — znak kładki, której dotyka, albo "", "tree" — pień drzewa}].
 ## Pień (`tree`): ciąg z gołym niebem nad sobą, którego nie dotyka żadna kładka — w 2D to były drzewa; w 3D stoi tu sosna (`TRUNK_MODELS`).
@@ -1550,7 +1552,6 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 		if not ebc.has(k):
 			ebc[k] = _erode_bits(rows, cc, rr, roof)
 		return ebc[k]
-	var planks: Array = []
 	var grates: Array = []
 	var marks := {"F": [], "E": [], "l": [], "k": []}
 	var crate_cells := {}
@@ -1635,8 +1636,8 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 					walls.append(wx)
 			if ch == "b":
 				pass
-			elif is_platform_ch(ch) and not step_cells.has(Vector2i(c, r)):
-				(grates if ch == "=" else planks).append(Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, T * 0.5 - 0.1, 0.0)))
+			elif ch == "=" and not step_cells.has(Vector2i(c, r)):
+				grates.append(Transform3D(Basis.IDENTITY, cell_pos(c, r) + Vector3(0.0, T * 0.5 - 0.1, 0.0)))
 			elif ch == "F" or ch == "l" or ch == "k":
 				marks[ch].append(cell_pos(c, r) + Vector3(0.0, -T * 0.5, 0.0))
 			elif ch == "E" or ch == "e":
@@ -1722,15 +1723,17 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 	_build_ribs(parent, rows, mats["C"])
 	var plb := BoxMesh.new()
 	plb.size = Vector3(T, 0.22, 1.3)
-	# kładki z modeli: poziome ciągi kafli dzielone na równe odcinki (deski: 1 kafel, krata: ok. 3 kafle), co drugi obrócony o 180° dla odmiany;
-	# góra pokładu na wysokości góry dawnej płyty (kolizja bez zmian). Bez modelu — płyty z teksturą.
-	var decks := {"-": [], "=": []}
+	# krata z modelu: poziome ciągi kafli dzielone na równe odcinki (ok. 3 kafle), co drugi obrócony o 180° dla odmiany; góra pokładu
+	# na wysokości góry dawnej płyty (kolizja bez zmian). Bez modelu — płyty z teksturą. Deski `-` z belek (`plank_deck_parts`).
+	var decks: Array = []
+	var planks: Array = []                                      # wszystkie pokłady z desek w jednym węźle: wersja „po zawale” ma limit węzłów
+	var plank_runs: Array = []                                  # [Vector3i(c0, c1, r)] — meta węzła dla testów
 	var rails: Array = []                                       # balustrady antresol w budynkach 3D
 	for r in nrows:
 		var c := 0
 		while c < cols:
 			var ch := _ch(rows, c, r)
-			if not decks.has(ch):
+			if not DECK_H.has(ch):
 				c += 1
 				continue
 			var c1 := c
@@ -1739,8 +1742,15 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 			if step_cells.has(Vector2i(c, r)):
 				c = c1                                              # pomost z natury: wierzch daje skarpa, kłoda, płyta albo konar (`step3d.gd`)
 				continue
-			var per := 1.0 if ch == "-" else 3.0
-			if ch == "=" and bld_back.has(Vector2i(c, r)) and not _in_shell_band(c, r):
+			if ch == "-":
+				var pd := plank_deck_parts(r, c, c1)
+				planks.append_array(pd["planks"])
+				planks.append_array(pd["joists"])
+				plank_runs.append(Vector3i(c, c1, r))
+				c = c1
+				continue
+			var per := 3.0
+			if bld_back.has(Vector2i(c, r)) and not _in_shell_band(c, r):
 				_mezzanine_rail(rails, float(c) * T, float(c1) * T, -float(r) * T + 0.01, deck_half(ch))
 			var n := maxi(1, int(round(float(c1 - c) / per)))
 			var seg := float(c1 - c) * T / float(n)
@@ -1748,25 +1758,23 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 			for i in n:
 				var x := float(c) * T + seg * (float(i) + 0.5)
 				var b := Basis(Vector3.UP, PI if (i + c + r) % 2 == 1 else 0.0).scaled(Vector3(seg / 100.0, per * T / 100.0, per * T / 100.0))
-				(decks[ch] as Array).append(Transform3D(b, Vector3(x, -float(r) * T + 0.01 - hgt, 0.0)))
-				if ch == "=" and _in_shell_band(int(x / T), r):
+				decks.append(Transform3D(b, Vector3(x, -float(r) * T + 0.01 - hgt, 0.0)))
+				if _in_shell_band(int(x / T), r):
 					# krata w wysuniętej płycie (np. w kryjówce): dodatkowe odcinki ku kamerze w otworze płyty
 					var zz := SHELL_Z - per * T * 0.5                     # ostatni odcinek równo z przodem płyty, kolejne w głąb do odcinka w pasie gry
 					while zz > per * T * 0.5 - 0.01:
-						(decks[ch] as Array).append(Transform3D(b, Vector3(x, -float(r) * T + 0.01 - hgt, zz)))
+						decks.append(Transform3D(b, Vector3(x, -float(r) * T + 0.01 - hgt, zz)))
 						zz -= per * T
-				elif ch == "=" and bld_back.has(Vector2i(int(x / T), r)):
+				elif bld_back.has(Vector2i(int(x / T), r)):
 					# antresola w budynku 3D (Skład 1.3, hala stacji 1.2): krata w głąb do ściany tylnej (ostatni odcinek chowa się w murze);
 					# sam pomost w pasie gry widziany od dołu na krawędź czytał się jak rura wzdłuż ściany (przegląd budynków 2026-11-17)
 					var dz := 2.0 * deck_half(ch)
 					var zz := -dz
 					while zz + dz * 0.5 > -DEPTH_BACK + 0.3 + 0.01:
-						(decks[ch] as Array).append(Transform3D(b, Vector3(x, -float(r) * T + 0.01 - hgt, zz)))
+						decks.append(Transform3D(b, Vector3(x, -float(r) * T + 0.01 - hgt, zz)))
 						zz -= dz
 			c = c1
-	if not _multimodel(parent, "walkway_plank", decks["-"]):
-		_multimesh(parent, plb, planks, make_pbr("plank", 0.8, Color(0.34, 0.24, 0.14), 0.9, 1.0, 1.0, false, "organic"))
-	if not _multimodel(parent, "walkway_grate", decks["="]):
+	if not _multimodel(parent, "walkway_grate", decks):
 		_multimesh(parent, plb, grates, make_pbr("grate", 0.5, Color(0.28, 0.30, 0.34), 0.5, 1.0, 0.7, true))
 	if not rails.is_empty():
 		var rb := BoxMesh.new()
@@ -1774,8 +1782,47 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 		var rmi := _multimesh(parent, rb, rails, rail_material())
 		rmi.name = "MezzanineRails"
 		rmi.layers = RAIL_LAYER
+	var pm := build_timber(parent, "PlankDecks", planks)
+	if pm != null:
+		pm.set_meta("runs", plank_runs)
 	_build_deck_supports(parent, rows, make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"))
 	return marks
+
+## Pokład z desek `-`: deski w poprzek drogi na dwóch legarach. Do 1.7.943 był to model z poszarpanymi krawędziami i nierównym spodem: jego
+## przednie lico leży przed latarką (z = 0,65 m, światło ok. 0,55 m), więc w ciemności świeciły tylko sterczące drzazgi i pomost wyglądał
+## jak wiszący pas gruzu (przegląd otoczenia 2026-12-21, B1 kol. 48). Prosta krawędź czyta się w latarce jako belka, a cofnięty przedni legar
+## łapie światło. Wierzch, grubość (DECK_H) i przednia krawędź (chwyt dłoni, `char3d.gd` MANTLE_EDGE_Z) jak w modelu.
+const PLANK_HALF := 0.648                  ## m: pół głębokości pokładu
+const PLANK_W := 0.178                     ## m: szerokość deski ze szczeliną (na ciąg wypada całkowita liczba desek)
+const PLANK_T := 0.05                      ## m: grubość deski
+const PLANK_GAP := Vector2(0.008, 0.018)   ## m: szczelina między deskami
+const PLANK_OFF := 0.02                    ## m: deska najwyżej o tyle krótsza z każdego końca
+const PLANK_DROP := 0.005                  ## m: deska leży najwyżej tyle niżej od wierzchu pokładu
+const JOIST_W := 0.08                      ## m: szerokość legara
+const JOIST_Z := [-0.44, 0.26]             ## m: osie legarów w głąb; przedni za światłem latarki, nie przed nim
+
+## Deski i legary ciągu `-` od kolumny `c0` do `c1` (wyłącznie) w wierszu `r`: {"planks", "joists"} jako przekształcenia pudeł 1×1×1.
+static func plank_deck_parts(r: int, c0: int, c1: int) -> Dictionary:
+	var x0 := float(c0) * T
+	var w := float(c1 - c0) * T
+	var top := -float(r) * T + 0.01
+	var under := top - float(DECK_H["-"]) * T
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(c0, r))
+	var planks: Array = []
+	var n := maxi(1, int(round(w / PLANK_W)))
+	var step := w / float(n)
+	for i in n:
+		var gap := rng.randf_range(PLANK_GAP.x, PLANK_GAP.y)
+		var yt := top - rng.randf() * PLANK_DROP
+		var za := -PLANK_HALF + rng.randf() * PLANK_OFF
+		var zb := PLANK_HALF - rng.randf() * PLANK_OFF
+		var xa := x0 + step * float(i)
+		planks.append(_span_box(Vector3(xa + gap * 0.5, yt - PLANK_T, za), Vector3(xa + step - gap * 0.5, yt, zb)))
+	var joists: Array = []
+	for z: float in JOIST_Z:
+		joists.append(_span_box(Vector3(x0 + 0.02, under, z - JOIST_W * 0.5), Vector3(x0 + w - 0.02, top - PLANK_T, z + JOIST_W * 0.5)))
+	return {"planks": planks, "joists": joists}
 
 const DECK_LEG_EVERY := 4                  ## kafli: najwyżej tyle między nogami pomostu
 const DECK_LEG_REACH := 9                  ## kafli: najdalej tyle w dół do gruntu / pomostu (noga) albo w górę do stropu (wieszak)
@@ -1784,11 +1831,74 @@ const DECK_ROD_W := 0.04                   ## m: pręt wieszaka
 const DECK_KNEE := 0.9                     ## m: najdłuższy zastrzał nogi pomostu (45°)
 const DECK_KNEE_K := 0.3                   ## zastrzał = tyle wysokości spodu pokładu nad oparciem, w granicach 0,5–DECK_KNEE (2,5 m → 0,75 m)
 const DECK_KNEE_FROM := 1.2                ## m: niższa noga zastrzałów nie ma
+const DECK_ARM := 3                        ## kafli: krótszy pomost trzyma się samym końcem w bryle, dłuższy dostaje też podpory
+const BRACKET_WALL_Z := -DEPTH_BACK - 0.05 ## m: konsola pomostu wchodzi tak głęboko w ścianę tła (lico ok. −2,1 m, z tynkiem i skałą różnie)
+const BRACKET_FACE_Z := -2.08              ## m: przód słupka i blachy konsoli na licu ściany
+const BRACKET_DROP := 0.95                 ## m: zastrzał konsoli schodzi tyle pod belkę
+const BRACKET_W := {"-": 0.14, "=": 0.08}  ## m: przekrój belki konsoli (drewno pod deskami, stal pod kratą)
+const BRACKET_STRUT := {"-": 0.10, "=": 0.06}
+const BRACKET_ROCK_Z := -2.75              ## m: to samo przy skale z modeli (`skin_cells`), której lico faluje między −2,3 a −3,3 m: belka, słupek
+const BRACKET_ROCK_DROP := 1.35            ## i blacha sięgają do SKIN_RIB_BACK, a dłuższy zastrzał schodzi niżej
+
+## Czy kafel (c, r) obok pomostu trzyma jego koniec: bryła, słup albo wypełnienie ściany. Nie ściana szczytowa budynku 3D: mur ma 0,4 m przy
+## zewnętrznej krawędzi kafla, więc pomost kończy się 0,9 m przed nim (hala Żyły). Strop budynku trzyma jak bryła.
+static func _deck_end_held(rows: Array, c: int, r: int) -> bool:
+	var ch := _ch(rows, c, r)
+	return ch == "w" or ((is_solid_ch(ch) or is_wall_fill(ch)) and not _gable_cell(c, r))
+
+static func _gable_cell(c: int, r: int) -> bool:
+	if not bld_cells.has(Vector2i(c, r)):
+		return false
+	for b: Dictionary in buildings:
+		if (c == int(b["c0"]) or c == int(b["c1"])) and r > int(b["r0"]) and r < int(b["r1"]):
+			return true
+	return false
+
+## Pomost jednym końcem w bryle, drugim w powietrzu, bez ściany tła i słupów (1.3: podesty przy skrzyniach i skarpie): −1 — trzyma lewy koniec,
+## 1 — prawy, 0 — nie ten przypadek. Do 1.7.943 sześć takich pomostów po 3–7 kafli wisiało za sam koniec.
+static func deck_arm(rows: Array, r: int, c0: int, c1: int) -> int:
+	if c1 - c0 + 1 < DECK_ARM:
+		return 0
+	var l := is_solid_ch(_ch(rows, c0 - 1, r)) and _deck_end_held(rows, c0 - 1, r)
+	var rt := is_solid_ch(_ch(rows, c1 + 1, r)) and _deck_end_held(rows, c1 + 1, r)
+	if l == rt:
+		return 0
+	var far := c1 + 1 if l else c0 - 1
+	if _ch(rows, far, r) == "b" or _deck_end_held(rows, far, r):
+		return 0
+	for k in range(c0 - 1, c1 + 2):
+		for q in [r - 1, r + 1]:
+			var n := _ch(rows, k, q)
+			if n == "w" or (n == "b" and k >= c0 and k <= c1):
+				return 0
+	return -1 if l else 1
+
+## Luki pomostu na słupach mapy (`w`) poza ścianą tła: [[c0, c1, kolumna podpory, wieszak?]]. Koniec wysunięty o 3 kafle i więcej za ostatni
+## słup dostaje nogę (1.1 kol. 113), przęsło dłuższe niż DECK_LEG_EVERY + 1 — pręt od dachu w środku (1.3 kol. 173–181, arena pod spodem
+## zostaje wolna). Do 1.7.943 te deski leżały na samych słupach. Przy ścianie lukę zamyka konsola (`deck_brackets`).
+static func deck_gaps(rows: Array, r: int, c0: int, c1: int) -> Array:
+	var posts: Array = []
+	for k in range(c0, c1 + 1):
+		if _ch(rows, k, r - 1) == "w" or _ch(rows, k, r + 1) == "w":
+			posts.append(k)
+	if posts.is_empty():
+		return []
+	var out: Array = []
+	if int(posts[0]) - c0 >= DECK_ARM and not _deck_end_held(rows, c0 - 1, r) and not _bracket_wall(rows, c0, r):
+		out.append([c0, int(posts[0]), c0, false])
+	if c1 - int(posts[-1]) >= DECK_ARM and not _deck_end_held(rows, c1 + 1, r) and not _bracket_wall(rows, c1, r):
+		out.append([int(posts[-1]), c1, c1, false])
+	for i in range(1, posts.size()):
+		var a: int = posts[i - 1]
+		var b: int = posts[i]
+		if b - a > DECK_LEG_EVERY + 1 and not _bracket_wall(rows, (a + b) >> 1, r):
+			out.append([a, b, (a + b) >> 1, true])
+	return out
 
 ## Pomost bez żadnej podpory: oba końce w powietrzu, bez ściany (`b`, bryła) obok, nad ani pod nim i bez słupa `w` przy nim.
 static func deck_is_free(rows: Array, ch: String, r: int, c0: int, c1: int) -> bool:
-	for e in [_ch(rows, c0 - 1, r), _ch(rows, c1 + 1, r)]:
-		if is_solid_ch(e) or e == "b" or e == "w" or is_wall_fill(e):
+	for e: int in [c0 - 1, c1 + 1]:
+		if _ch(rows, e, r) == "b" or _deck_end_held(rows, e, r):
 			return false                                    # obok ściana, tło, słup albo okno / przegroda w ścianie — pomost się o nie opiera
 	for k in range(c0 - 1, c1 + 2):
 		if _ch(rows, k, r - 1) == "w" or _ch(rows, k, r + 1) == "w":
@@ -1814,7 +1924,8 @@ static func deck_supports(rows: Array) -> Array:
 			var c1 := c
 			while c1 + 1 < cols and _ch(rows, c1 + 1, r) == ch:
 				c1 += 1
-			if deck_is_free(rows, ch, r, c, c1) and not step_cells.has(Vector2i(c, r)):
+			var arm := deck_arm(rows, r, c, c1)
+			if (arm != 0 or deck_is_free(rows, ch, r, c, c1)) and not step_cells.has(Vector2i(c, r)):
 				var cols_at: Array = [c]
 				var span := c1 - c
 				var nseg := int(ceil(float(span) / float(DECK_LEG_EVERY)))
@@ -1822,6 +1933,8 @@ static func deck_supports(rows: Array) -> Array:
 					cols_at.append(c + int(round(float(span) * float(i) / float(nseg))))
 				if c1 != c:
 					cols_at.append(c1)
+				if arm != 0:                                            # koniec w bryle nogi nie potrzebuje
+					cols_at.remove_at(0 if arm < 0 else cols_at.size() - 1)
 				var legs: Array = []
 				for k in cols_at:
 					var x := (float(k) + 0.5) * T
@@ -1845,6 +1958,21 @@ static func deck_supports(rows: Array) -> Array:
 							leg["to"] = q
 					legs.append(leg)
 				out.append({"r": r, "c0": c, "c1": c1, "ch": ch, "legs": legs})
+			elif not step_cells.has(Vector2i(c, r)):
+				for g: Array in deck_gaps(rows, r, c, c1):
+					var k: int = g[2]
+					var up: bool = g[3]
+					var to := r - 1 if up else r + 1
+					while to >= 0 and to < nrows and absi(to - r) <= DECK_LEG_REACH and not is_solid_ch(_ch(rows, k, to)) and (up or not is_platform_ch(_ch(rows, k, to))):
+						to += -1 if up else 1
+					if to < 0 or to >= nrows or absi(to - r) > DECK_LEG_REACH:
+						continue
+					var x := (float(k) + 0.5) * T
+					if not up:
+						x = float(c) * T + 0.3 if k == c else float(c1 + 1) * T - 0.3
+					elif bld_cells.has(Vector2i(k, to)):
+						x = float(k) * T                                    # dach budynku 3D: pręt pod płatwią, a te leżą na granicach kafli
+					out.append({"r": r, "c0": g[0], "c1": g[1], "ch": ch, "legs": [{"c": k, "x": x, "kind": "hang" if up else "stilt", "to": to}]})
 			c = c1 + 1
 	return out
 
@@ -1852,8 +1980,98 @@ static func deck_supports(rows: Array) -> Array:
 ## pod pokładem wspornik w poprzek do przedniej krawędzi. Drewno pod deskami `-`, stal pod kratą `=`. Tylko widok — kolizja kładki bez zmian.
 static func _build_deck_supports(parent: Node3D, rows: Array, steel: Material) -> void:
 	var parts := deck_support_parts(rows)
-	build_timber(parent, "DeckTimber", parts["-"])
-	_multimesh(parent, BoxMesh.new(), parts["="], steel)
+	var wall := deck_bracket_parts(rows)
+	build_timber(parent, "DeckTimber", (parts["-"] as Array) + (wall["-"] as Array))
+	_multimesh(parent, BoxMesh.new(), (parts["="] as Array) + (wall["="] as Array), steel)
+
+## Konsole pomostów przy ścianie tła (szyby, sztolnie, hale): [{"r", "c", "x" (m), "ch"}]. Do 1.7.943 wszystkie te pomosty wisiały 1,5 m przed
+## ścianą, bo `deck_is_free` uznawał ścianę za podporę. Podporą końca jest bryła albo słup; koniec bez niej dostaje konsolę 0,3 m od krawędzi,
+## a dalej co najwyżej DECK_LEG_EVERY kafli. Za konsolą musi stać ściana w wierszu pomostu i niżej (nie wnęka ani okno), inaczej przesuwa się
+## ku środkowi pomostu. Bez krat, które w budynku 3D sięgają samej ściany (`build_level`).
+static func deck_brackets(rows: Array) -> Array:
+	var out: Array = []
+	var cols: int = (rows[0] as String).length() if not rows.is_empty() else 0
+	for r in rows.size():
+		var c := 0
+		while c < cols:
+			var ch := _ch(rows, c, r)
+			if not DECK_H.has(ch):
+				c += 1
+				continue
+			var c0 := c
+			while c < cols and _ch(rows, c, r) == ch:
+				c += 1
+			var c1 := c - 1
+			var k0 := Vector2i(c0, r)
+			if step_cells.has(k0) or tower_skip.has_point(k0) or (ch == "=" and (bld_back.has(k0) or _in_shell_band(c0, r))):
+				continue
+			var held: Array = []                                # kolumny podpór: końce w bryle i słupy
+			if _deck_end_held(rows, c0 - 1, r):
+				held.append(c0)
+			for k in range(c0, c1 + 1):
+				if _ch(rows, k, r - 1) == "w" or _ch(rows, k, r + 1) == "w":
+					held.append(k)
+			if _deck_end_held(rows, c1 + 1, r):
+				held.append(c1)
+			var want: Array = []
+			if held.is_empty() or int(held[0]) != c0:
+				want.append(c0)
+			if (held.is_empty() or int(held[-1]) != c1) and c1 != c0:
+				want.append(c1)
+			var at := held + want
+			at.sort()
+			for i in range(1, at.size()):
+				var span := int(at[i]) - int(at[i - 1])
+				var nseg := int(ceil(float(span) / float(DECK_LEG_EVERY)))
+				for q in range(1, nseg):
+					want.append(int(at[i - 1]) + int(round(float(span) * float(q) / float(nseg))))
+			var used := {}
+			for k: int in want:
+				var dir := signi(c0 + c1 - 2 * k)
+				var kk := k
+				while dir != 0 and not _bracket_wall(rows, kk, r) and signi(c0 + c1 - 2 * kk) == dir:
+					kk += dir                                       # wnęka bywa szersza niż kafel (1.2 kol. 211–213)
+				if used.has(kk) or not _bracket_wall(rows, kk, r):
+					continue
+				used[kk] = true
+				var x := (float(kk) + 0.5) * T
+				if kk == c0 and c1 != c0:
+					x = float(c0) * T + 0.3
+				elif kk == c1 and c1 != c0:
+					x = float(c1 + 1) * T - 0.3
+				out.append({"r": r, "c": kk, "x": x, "ch": ch})
+	return out
+
+static func _bracket_wall(rows: Array, c: int, r: int) -> bool:
+	return back_wall_at(rows, c, r) and back_wall_at(rows, c, r + 1)
+
+## Belki konsol z `deck_brackets`: {"-": [Transform3D pudła], "=": […], "list": [[belka, zastrzał, wpis]] (testy)}. Belka leży pod pokładem
+## od jego przodu do ściany, zastrzał idzie od ściany pod jego tylną krawędź, na licu ściany słupek (drewno) albo blacha (stal).
+static func deck_bracket_parts(rows: Array) -> Dictionary:
+	var parts := {"-": [], "=": [], "list": []}
+	for b: Dictionary in deck_brackets(rows):
+		var ch: String = b["ch"]
+		var x: float = b["x"]
+		var w: float = BRACKET_W[ch]
+		var dh := deck_half(ch)
+		var under: float = -float(int(b["r"])) * T - float(DECK_H[ch]) * T + 0.01
+		var rock := skin_cells.has(Vector2i(int(b["c"]), int(b["r"]))) or skin_cells.has(Vector2i(int(b["c"]), int(b["r"]) + 1))
+		var zw := SKIN_RIB_BACK if rock else BRACKET_WALL_Z
+		var zf := BRACKET_ROCK_Z if rock else BRACKET_FACE_Z
+		var beam := _span_box(Vector3(x - w * 0.5, under - w, zw), Vector3(x + w * 0.5, under + 0.005, dh - 0.12))
+		var y1 := under - w * 0.5
+		var y0 := y1 - (BRACKET_ROCK_DROP if rock else BRACKET_DROP)
+		var strut := _strut(Vector3(x, y0, zf - 0.06), Vector3(x, y1, minf(-dh + 0.1, -0.52)), BRACKET_STRUT[ch])
+		var list: Array = parts[ch]
+		list.append(beam)
+		list.append(strut)
+		if ch == "-":
+			list.append(_span_box(Vector3(x - w * 0.5, y0 - 0.18, zw), Vector3(x + w * 0.5, under - w, zf)))
+		else:
+			for y: float in [y1, y0]:
+				list.append(_span_box(Vector3(x - 0.11, y - 0.13, zw), Vector3(x + 0.11, y + 0.13, zf - 0.02)))
+		(parts["list"] as Array).append([beam, strut, b])
+	return parts
 
 ## Belki podpór pomostów: {"-": [Transform3D pudła 1×1×1], "=": […], "caps", "knees", "feet", "legs": te same belki z podziałem (testy)}.
 ## Od 1.7.938 pod tylną krawędzią pokładu na nogach leży oczep, a zastrzały (0,3 wysokości nogi, 0,5–0,9 m; środkowe nogi w obie strony)
@@ -2070,6 +2288,69 @@ float surf_h(vec2 w, float wd) {
 	return wave * bank;
 }
 """
+## Woda w tafli (`LIQUID_TOP`, znacznik //WATER): odbicie i kręgi od brodzących. Do 1.7.943 tafla miała tylko rozproszenie z normalnymi
+## zmarszczek, a kamera patrzy na nią pod kątem ok. 11° — latarka z ręki gracza nie daje tam żadnego odblasku, więc w snopie widać było
+## brązowe plamy jak na klepisku (przegląd otoczenia 2026-12-21, 1.1 kol. 170).
+##  - `mirror_at`: promień odbity od tafli trafia w płaszczyznę `mirror_z` (lico ściany tła, pod gołym niebem dalej: las) i bierze stamtąd
+##    gotowy obraz sceny (`screen_tex`, nieprzezroczyste obiekty tej samej klatki). Woda niczego więc nie rozświetla: oddaje tylko światło,
+##    które już leży na ścianie, a w ciemności zostaje czarna (GDD §8.3). To nie SSR środowiska — nie dodaje wariantów innym materiałom.
+##  - `wake_at`: kręgi od nóg graczy i wrogów z tablicy `wakes` (`view3d._sync_wakes`); x, y — nachylenie, z — grzbiet fali.
+const WAKES := 24                          ## kręgów naraz (najstarszy znika pierwszy)
+const WAKE_LIFE := 2.2                     ## s: krąg gaśnie
+const MIRROR_WALL := -2.05                 ## m: płaszczyzna odbicia pod dachem — lico ściany tła
+const MIRROR_OPEN := -7.0                  ## m: …i pod gołym niebem: pnie i podszyt za bryłą
+const WATER_LOOK := """
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform vec4 wakes[WAKES_C];           // x, z, czas powstania, siła 0..1; „teraz” w wake_now
+uniform float wake_now = 0.0;
+uniform float mirror_z = -2.05;
+vec3 wake_at(vec2 p) {
+	vec2 g = vec2(0.0);
+	float crest = 0.0;
+	for (int i = 0; i < WAKES_C; i++) {
+		vec4 w = wakes[i];
+		float age = wake_now - w.z;
+		if (w.w <= 0.0 || age < 0.0 || age > WAKE_LIFE_C) { continue; }
+		vec2 d = p - w.xy;
+		float r = length(d);
+		float s = r - 0.12 - age * 0.75;                                  // czoło fali biegnie 0,75 m/s
+		if (abs(s) > 0.6) { continue; }
+		float left = 1.0 - age / WAKE_LIFE_C;
+		float k = w.w * left * left * exp(-s * s * 14.0);
+		g += d / max(r, 0.08) * cos(s * 21.0) * k;                         // długość fali 0,3 m: ok. 4 px w głąb z kamery gry
+		crest = max(crest, k * smoothstep(0.35, 1.0, sin(s * 21.0)));
+	}
+	return vec3(g, crest);
+}
+// spokojna tafla: powolne, gładkie falowanie w dwóch skalach (nachylenie, nie wysokość)
+vec2 calm_tilt(vec2 p) {
+	vec2 a = wgrad(p * 0.9 + vec2(TIME * 0.10, TIME * 0.06)) * 0.022;
+	vec2 b = wgrad(p * vec2(2.6, 3.4) - vec2(TIME * 0.16, TIME * 0.09)) * 0.014;
+	return (a + b) * mix(1.0, 2.2, wind);
+}
+vec3 mirror_at(vec3 p, vec3 v, vec3 n, mat4 clip) {
+	vec3 r = reflect(v, n);
+	r.y = max(r.y, 0.015);
+	r.z = min(r.z, -0.15);
+	vec3 q = p + r * ((mirror_z - p.z) / r.z);
+	vec4 c = clip * vec4(q, 1.0);
+	vec2 uv = c.xy / c.w * 0.5 + 0.5;
+	vec2 e = smoothstep(vec2(0.0), vec2(0.03), uv) * smoothstep(vec2(0.0), vec2(0.03), 1.0 - uv);
+	float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(-v, n), 0.0, 1.0), 5.0);   // Fresnel wody: pod kątem kamery ok. 0,35
+	return textureLod(screen_tex, uv, 1.0).rgb * min(fr * MIRROR_K_C, 0.9) * e.x * e.y;
+}
+"""
+const MIRROR_K := 1.7                      ## odbicie mocniejsze niż z samego Fresnela: ściana w latarce jest ciemna
+## Pozostałe ciecze (błoto, olej): ten sam shader bez tekstury ekranu, więc same nie wymuszają jej kopii.
+const WATER_NONE := """
+vec3 wake_at(vec2 p) { return vec3(0.0); }
+vec2 calm_tilt(vec2 p) { return vec2(0.0); }
+vec3 mirror_at(vec3 p, vec3 v, vec3 n, mat4 clip) { return vec3(0.0); }
+"""
+static func liquid_top_code(water: bool) -> String:
+	var look := WATER_LOOK.replace("WAKES_C", str(WAKES)).replace("WAKE_LIFE_C", "%.2f" % WAKE_LIFE).replace("MIRROR_K_C", "%.2f" % MIRROR_K) if water else WATER_NONE
+	return _pool_consts(LIQUID_TOP.replace("//COMMON", LIQUID_COMMON + OIL_LOOK).replace("//SURF", LIQUID_SURF).replace("//RIPPLE", RAIN_RIPPLE).replace("//WATER", look))
+
 ## Tafla bez własnego światła (ciemność to mechanika, GDD §8.3): nocą widać ją tylko w świetle sceny — latarka, flara, ogień dają połysk.
 const LIQUID_TOP := """
 shader_type spatial;
@@ -2079,11 +2360,13 @@ uniform int kind = 0;                  // 0 błoto, 1 olej, 2 woda
 uniform float seed = 0.0;
 uniform vec4 prints[48];               // błoto: kroki przechodzących (view3d._sync_mud_prints) — x, z, czas powstania, kierunek ±1; „teraz” w print_now
 uniform float print_now = 0.0;
+uniform float wind = 0.0;              // woda: 0 — spokojna pod dachem, 1 — pod gołym niebem
 varying vec2 v_w;
 varying float v_y;
 //COMMON
 //SURF
 //RIPPLE
+//WATER
 // Rozdeptany pas błota wzdłuż drogi przechodzących: x = rozmiękłe, mokre błoto, y = wypchnięta obwódka; znika po 35–60 s.
 // Pojedynczy odcisk stopy (~0,1 m w głąb) z bocznej kamery zajmuje ok. 1 px wysokości — widać dopiero pas szerokości ~0,5 m.
 vec2 mud_print(vec2 p) {
@@ -2136,13 +2419,21 @@ void fragment() {
 	float wd_f = depth_xz(p) - sink;                                       // per piksel: linia tylnego brzegu bez schodków siatki
 	if (wd_f < -0.01) { discard; }
 	float wd = max(wd_f, 0.0);
+	vec3 wp = vec3(p.x, v_y, p.y);
+	vec3 vd = normalize(wp - CAMERA_POSITION_WORLD);
+	mat4 clip = PROJECTION_MATRIX * VIEW_MATRIX;
 	if (kind == 2 && pool_b.y > 0.5) {
 		vec3 sn;
 		vec3 alb;
 		float rgh;
 		stream_look(p, v_y, sn, alb, rgh);
+		vec3 wk = wake_at(p);
+		sn = normalize(sn + vec3(wk.x, 0.0, wk.y) * 0.22);
 		NORMAL = normalize((VIEW_MATRIX * vec4(sn, 0.0)).xyz);
-		ALBEDO = alb;
+		ALBEDO = alb + vec3(0.10, 0.088, 0.060) * wk.z * 0.7;
+		// odbicie gaśnie ku obu licom bryły: dalej nurt rysuje wstęga (STREAM_SHADER) bez odbicia, a przed bryłą obraz graczy
+		float ends = smoothstep(0.0, 0.9, p.y + DEPTH_BACK_C) * smoothstep(0.0, 0.5, DEPTH_FRONT_C - p.y);
+		EMISSION = mirror_at(wp, vd, normalize(vec3(sn.x * 0.5, 1.0, sn.z * 0.5)), clip) * ends * (1.0 - 0.6 * smoothstep(0.18, 0.5, rgh));
 		ROUGHNESS = rgh;
 		SPECULAR = 0.6;
 		ALPHA = 0.97 * smoothstep(-0.01, 0.05, wd_f);
@@ -2189,8 +2480,15 @@ void fragment() {
 		// mętna woda torfowa (herbaciano-oliwkowa), przy brzegu przejaśnia ją dno, piana brudna; połysk daje tylko światło sceny
 		float foam = edge * smoothstep(0.42, 0.66, fbm(p * 7.0 + vec2(TIME * 0.18, 0.0)));
 		float depthc = smoothstep(0.05, 0.6, wd);
-		vec3 wat = mix(vec3(0.105, 0.090, 0.056), vec3(0.042, 0.038, 0.025), depthc) + vec3(0.10, 0.088, 0.060) * foam;
+		vec3 wk = wake_at(p);
+		vec2 rp = rain_ripple(p, wp);
+		vec2 tl = calm_tilt(p) + wk.xy * 0.13 + rp * 0.10;
+		vec3 mn = normalize(vec3(-tl.x, 1.0, -tl.y));
+		// światło w mętnej wodzie rozprasza się w głębi, nie na zmarszczkach: rozproszenie z prawie płaską normalną (bez plam jak na klepisku)
+		NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix(mn, n, 0.25 + 0.35 * wind)), 0.0)).xyz);
+		vec3 wat = mix(vec3(0.075, 0.064, 0.040), vec3(0.020, 0.018, 0.012), depthc) + vec3(0.10, 0.088, 0.060) * (foam + wk.z * 0.8);
 		ALBEDO = wat;
+		EMISSION = mirror_at(wp, vd, mn, clip) * (1.0 - 0.7 * foam);
 		ROUGHNESS = mix(0.16, 0.6, foam);
 		SPECULAR = 0.6;
 		ALPHA = clamp(0.92 + foam * 0.08, 0.0, 1.0) * smoothstep(-0.01, 0.05, wd_f);
@@ -4239,6 +4537,15 @@ static func build_streams(parent: Node3D, rows: Array) -> void:
 		reeds.layers = 1 | LAYER_FOREST
 		parent.add_child(reeds)
 
+## Czy woda w kaflu (c, r) stoi pod dachem przed ścianą tła: tunel i sala (`b` nad taflą) albo budynek 3D, którego ścianę stawia `building3d.gd`
+## (zalana szopa 1.3). Wiata bez ścian — nie.
+static func water_indoors(rows: Array, c: int, r: int, roof: Dictionary) -> bool:
+	if not _roofed(rows, c, r, roof):
+		return false
+	if back_wall_at(rows, c, r - 1):
+		return true
+	return buildings.any(func(b: Dictionary) -> bool: return c >= int(b["c0"]) and c <= int(b["c1"]) and r > int(b["r0"]) and r <= int(b["r1"]))
+
 ## Tafle i bryły błota, oleju i wody (patrz opis przy `LIQUID_SINK`). Ciąg = kolejne kafle tego samego rodzaju w wierszu, nad którymi nie ma bryły.
 static func build_liquids(parent: Node3D, rows: Array) -> void:
 	if "--noliquids" in OS.get_cmdline_user_args():
@@ -4247,7 +4554,9 @@ static func build_liquids(parent: Node3D, rows: Array) -> void:
 	var cols: int = (rows[0] as String).length() if nrows > 0 else 0
 	var kinds := {"m": 0, "O": 1, "~": 2}
 	var top_sh := Shader.new()
-	top_sh.code = _pool_consts(LIQUID_TOP.replace("//COMMON", LIQUID_COMMON + OIL_LOOK).replace("//SURF", LIQUID_SURF).replace("//RIPPLE", RAIN_RIPPLE))
+	top_sh.code = liquid_top_code(false)
+	var water_sh := Shader.new()
+	water_sh.code = liquid_top_code(true)
 	var front_sh := Shader.new()
 	front_sh.code = _pool_consts(LIQUID_FRONT.replace("//COMMON", LIQUID_COMMON).replace("//SURF", LIQUID_SURF))
 	var drip_sh := Shader.new()
@@ -4438,8 +4747,12 @@ static func build_liquids(parent: Node3D, rows: Array) -> void:
 			pm.subdivide_width = maxi(8, int(w * 10.0))
 			pm.subdivide_depth = 20
 			var sm := ShaderMaterial.new()
-			sm.shader = top_sh
+			sm.shader = water_sh if kd == 2 else top_sh
 			sm.set_shader_parameter("kind", kd)
+			if kd == 2:
+				var under := water_indoors(rows, (c + c1 - 1) >> 1, r, roof)
+				sm.set_shader_parameter("mirror_z", MIRROR_WALL if under else MIRROR_OPEN)
+				sm.set_shader_parameter("wind", 0.0 if under else 1.0)
 			sm.set_shader_parameter("prof", ptex)
 			sm.set_shader_parameter("x0", x0)
 			sm.set_shader_parameter("run_w", w)
