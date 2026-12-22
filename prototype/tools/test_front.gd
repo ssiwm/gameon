@@ -23,7 +23,10 @@ extends SceneTree
 ## (6) wygaszanie: `Front3D.fade` (ta sama funkcja co w shaderze) daje MIN_A na sylwetce, pełne krycie od FADE_M, rośnie z odległością,
 ##     waga 0 nie wygasza wcale,
 ## (7) indeks pni (COLLAPSE_LOAD_PLAN.md E3, `_check_feet_index`): `_in_foot` i płaskość pod pniami w `_bump` jak pętla po wszystkich pniach,
-##     składniki płaskości podane z zewnątrz (kępki) dają tę samą nierówność, indeks idzie za nową tablicą `_feet`.
+##     składniki płaskości podane z zewnątrz (kępki) dają tę samą nierówność, indeks idzie za nową tablicą `_feet`,
+## (8) błędy z przeglądu otoczenia 2026-12-21 (`_check_surroundings`): korona drzewa lasu nie wchodzi w budynek 3D (i żadne drzewo nie
+##     ginie), opona leży na boku, karty lasu pierwszego planu słuchają wiatru, kałuże mają kręgi kropel, rekwizyty dostają mokrą
+##     nakładkę i ją oddają (cudza zostaje, modele z kartami liści bez niej), kurz jest cieniowany.
 ## godot --headless --path prototype -s tools/test_front.gd       → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -40,6 +43,12 @@ var _fail := 0
 
 class MaskLevel extends Node2D:
 	var front := [{}]
+
+## Zamiast widoku 3D dla `Vfx`: zapisuje opisy wybuchów cząsteczek.
+class BurstLog extends Node:
+	var got: Array = []
+	func spawn_burst(_pos: Vector2, cfg: Dictionary) -> void:
+		got.append(cfg)
 
 func _check(ok: bool, msg: String) -> void:
 	if not ok:
@@ -96,9 +105,110 @@ func _process(_dt: float) -> bool:
 	_check_forest()
 	_check_fade()
 	_check_wall_tracking()
+	_check_surroundings()
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
+
+
+## Błędy z przeglądu otoczenia 2026-12-21 (nagłówek, punkt 8).
+func _check_surroundings() -> void:
+	# korony drzew a budynki: obrys budynku z mapy, promień korony z modelu; bez odsuwania drzewa wchodziłyby do środka
+	var hits := 0
+	for id: String in ["z1_m2", "z1_m3"]:
+		var c: Dictionary = (load("res://scripts/maps/%s.gd" % id) as Script).get_script_constant_map()
+		var rows: Array = Level3D.sky_edges(c["MAP"])
+		Level3D.set_streams(c.get("STREAMS", []))
+		Level3D.set_bogs([])
+		var count := {}
+		for with_bld: bool in [false, true]:
+			Level3D.set_shells(c["FRONT"], rows)
+			var blds: Array = Level3D.buildings
+			if not with_bld:
+				Level3D.buildings = []
+			var root := Node3D.new()
+			Level3D.forest_probe = true
+			Level3D.build_forest(root, rows)
+			Level3D.forest_probe = false
+			root.free()
+			var bad: Array = []
+			for i in Level3D.forest_origins.size():
+				var o := Level3D.forest_origins[i]
+				var rad := Level3D.forest_crowns[i]
+				for b: Dictionary in blds:
+					if rad <= 0.0 or o.y > -float(b["r0"]) * Level3D.T + 0.5:
+						continue
+					var nx := clampf(o.x, float(b["c0"]) * Level3D.T, float(int(b["c1"]) + 1) * Level3D.T)
+					if Vector2(o.x - nx, o.z + Level3D.DEPTH_BACK + Building3D.EAVE).length() < rad:
+						bad.append("(%.1f, %.1f) promień %.1f" % [o.x, o.z, rad])
+			count[with_bld] = Level3D.forest_origins.size()
+			if with_bld:
+				_check(bad.is_empty(), "%s: korony %d drzew w budynku: %s" % [id, bad.size(), ", ".join(bad.slice(0, 4))])
+			else:
+				hits += bad.size()
+		_check(int(count[true]) == int(count[false]) and int(count[true]) > 100, "%s: odsuwanie od budynków zmieniło liczbę drzew (%d → %d)" % [id, count[false], count[true]])
+		if id == "z1_m2":
+			var fr := Node3D.new()
+			get_root().add_child(fr)
+			Front3D.build(fr, c["FRONT"], c.get("FRONT_SKIP", []), false, rows)
+			var tyres := 0
+			for n in fr.get_children():
+				if n is MeshInstance3D and String(n.name).begins_with("FrontGround_tyre_"):
+					tyres += 1
+					var ab := (n as MeshInstance3D).transform * (n as MeshInstance3D).mesh.get_aabb()
+					var gy := Front3D.ground_y(ab.get_center().x, ab.get_center().z)
+					_check(ab.size.y < 0.5 * minf(ab.size.x, ab.size.z), "1.2: opona %s stoi na sztorc (%s)" % [n.name, ab.size])
+					_check(ab.position.y < gy and ab.end.y > gy + 0.1, "1.2: opona %s pod ziemią albo w powietrzu" % n.name)
+			_check(tyres > 0, "1.2: brak opon na podłożu (test nic nie sprawdził)")
+			fr.free()
+	_check(hits > 0, "bez odsuwania żadna korona nie wchodzi w budynek (test nic nie sprawdził)")
+	Front3D.prepare_ground([], [], [])
+	Level3D.set_shells([], [])
+	Level3D.set_streams([])
+	# wiatr: każdy kołysany materiał pierwszego planu idzie za `Level3D.set_wind`
+	var was: Vector2 = Level3D._wind
+	Level3D.set_wind(1.7, 0.4)
+	var swayed := 0
+	for key: String in Front3D._mats:
+		var m: ShaderMaterial = Front3D._mats[key]
+		var sw = m.get_shader_parameter("sway")
+		if sw != null and float(sw) > 0.0:
+			swayed += 1
+			_check(is_equal_approx(float(m.get_shader_parameter("amp")), 1.7) and is_equal_approx(float(m.get_shader_parameter("lean")), 0.4), "karta „%s” nie słucha wiatru" % key)
+	_check(swayed > 0, "brak kołysanych kart pierwszego planu (test nic nie sprawdził)")
+	Level3D.set_wind(was.x, was.y)
+	# deszcz: kręgi w kałużach i mokra nakładka rekwizytów
+	var code: String = Level3D.wet_pass().shader.code
+	_check(code.count("rain_ripple(") == 2 and not code.contains("//RIPPLE") and not code.contains("FRONT_C") and not code.contains("TOL_C"), "mokry przebieg bez kręgów kropel albo ze znacznikiem")
+	var props := Node3D.new()
+	get_root().add_child(props)
+	var mi := {}
+	for nm: String in ["rock", "fence", "ph_fern_a", "barrel_n"]:
+		mi[nm] = MeshInstance3D.new()
+		(mi[nm] as MeshInstance3D).mesh = Level3D.model_mesh(nm)[0]
+		props.add_child(mi[nm])
+		Level3D.wet_prop(mi[nm], (mi[nm] as MeshInstance3D).mesh)
+		_check((mi[nm] as MeshInstance3D).material_overlay == null, "%s: mokra nakładka w suchą pogodę" % nm)
+	var soot := StandardMaterial3D.new()
+	(mi["barrel_n"] as MeshInstance3D).material_overlay = soot
+	Level3D.set_wet_props(self, true)
+	for nm: String in ["rock", "fence"]:
+		_check((mi[nm] as MeshInstance3D).material_overlay == Level3D.wet_prop_pass(), "%s: nie moknie na deszczu" % nm)
+	_check((mi["ph_fern_a"] as MeshInstance3D).material_overlay == null, "paproć (karty z alfą) z mokrą nakładką")
+	_check((mi["barrel_n"] as MeshInstance3D).material_overlay == soot, "mokra nakładka zdjęła osmalenie")
+	Level3D.set_wet_props(self, false)
+	_check((mi["rock"] as MeshInstance3D).material_overlay == null and (mi["barrel_n"] as MeshInstance3D).material_overlay == soot, "po deszczu nakładki nie wróciły do stanu sprzed")
+	# kurz: cieniowany w obu odmianach (nie świeci w ciemności)
+	var log := BurstLog.new()
+	props.add_child(log)
+	var Vfx: GDScript = load("res://scripts/vfx.gd")                # `load`, nie `preload`: skrypt używa autoloadów
+	var view: Node = Vfx.view3d
+	Vfx.view3d = log
+	Vfx.dust(props, Vector2.ZERO)
+	Vfx.dust(props, Vector2.ZERO, 1.0, true)
+	Vfx.view3d = view
+	_check(log.got.size() == 2 and log.got.all(func(c: Dictionary) -> bool: return bool(c["shaded"])), "kurz świeci w ciemności (niecieniowany)")
+	props.free()
 
 
 ## Indeks pni (`Front3D._feet_index`): na 1.1 z korytem i bagnem, 60 losowych pni i 3000 punktów — `_in_foot` (k 0,6 / 1 / 1,25 jak
