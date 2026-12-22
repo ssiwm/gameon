@@ -274,8 +274,11 @@ if RING:
     Z_WALL = -2.35 if ROOF else -2.5               # m: ściana tła jako przesłona dla AO
 AX = float(Z["anchor"]) if CRAG else 0.0            # x kotwicy układu w siatce: początek modeli
 NAME = f"cr_{Z['layout']}_" if CRAG else "rs_"
+UNDER = False                                      # `crag` pod ziemią (zawał w sztolni): naloty wyrobiska zamiast mchu i porostów
 if CRAG:
-    A.density = A.density or LAYOUTS[str(Z["layout"])][0].DENSITY
+    LAY = LAYOUTS[str(Z["layout"])][0]
+    UNDER = getattr(LAY, "UNDER", False)
+    A.density = A.density or LAY.DENSITY
 JF = R.nrm(Z["J0"].astype(np.float32))             # osie rzutu skanu = systemy spękań
 verts, faces, normals = Z["verts"], Z["faces"], Z["normals"]
 nx, ny, nz = d.shape
@@ -792,7 +795,7 @@ def bake(tag, sv, sf, sn, xofs, cap=None, cnt=None):
     rust = joint * smooth(0.02, 0.22, stain_n) * (h2 > 0.3)
     rust_col = np.array([0.175, 0.078, 0.031], np.float32) * (lum / 0.095).clip(0.5, 1.6)
     alb = alb + (rust_col - alb) * (0.27 * rust)[:, None]
-    if CRAG:                                       # na deszczu nalot żelazisty jest rzadszy
+    if CRAG and not UNDER:                         # na deszczu nalot żelazisty jest rzadszy
         alb = salb * (1.0 + (0.16 * amp * (h1 - 0.5))[:, None]) * 0.5 + alb * 0.5
         alb = alb + (alb.mean(1, keepdims=True) - alb) * 0.38
     mang = joint * smooth(0.12, 0.3, R.fbm(p, 0.45, S + 531, 3)) * (h3 > 0.6)
@@ -810,7 +813,7 @@ def bake(tag, sv, sf, sn, xofs, cap=None, cnt=None):
     dust_n = smooth(-0.2, 0.25, R.fbm(p, 0.8, S + 541, 3) - 0.35 * shgt / 3.0)
     foot = smooth(0.9, 0.1, p[:, 1]) if not RING else np.zeros(len(p), np.float32)   # pył i wilgoć przy podstawie ściany
     dust = np.clip(up * (0.35 + 0.65 * dust_n) + 0.10 + 0.35 * foot, 0, 1) * (1.0 - smooth(0.2, 0.6, wet))
-    if CRAG:                                       # deszcz spłukuje pył: zostaje trochę w szczelinach
+    if CRAG and not UNDER:                         # deszcz spłukuje pył: zostaje trochę w szczelinach
         dust *= 0.25
     dust_col = np.array([0.205, 0.172, 0.132], np.float32) * (0.85 + 0.3 * lum / 0.095).clip(0.8, 1.2)
     if KIND == "floor":                            # wilgotna podłoga: pył ciemniejszy niż na ścianach, ton jak płaska skała przekroju
@@ -834,7 +837,7 @@ def bake(tag, sv, sf, sn, xofs, cap=None, cnt=None):
     alb = np.clip(alb, 0.01, 0.85)
     rough = np.clip(srou * 0.9 + 0.08, 0.35, 1.0)
     keep = 1.0
-    if CRAG:
+    if CRAG and not UNDER:
         alb, rough, soft, moss = outdoor(p, na, ng, alb, lum, shgt, joint, aos, ao, conv, rough)
         alb, rough = painted(p, alb, rough, line, aos)
         alb = np.clip(alb, 0.01, 0.85)
@@ -877,7 +880,8 @@ def bake(tag, sv, sf, sn, xofs, cap=None, cnt=None):
     uvt = np.stack([uvp[:, 0] / TW, 1.0 - uvp[:, 1] / TH], 1)      # trimesh odwraca V przy zapisie glTF
     if uvt.min() < 0.0 or uvt.max() > 1.0:         # import Godota kompresuje UV zakresem siatki: jeden zły wierzchołek psuje wszystkie
         sys.exit(f"[{tag}] UV poza teksturą: {uvt.min(0)}…{uvt.max(0)}")
-    mesh = trimesh.Trimesh(vertices=v3 - np.array([xofs, 0, 0], np.float32), faces=tri, vertex_normals=n3, process=False,
+    org = np.array([xofs, 0, 0], np.float32) + np.array(getattr(LAY, "ORG", (0, 0, 0)) if CRAG else (0, 0, 0), np.float32)
+    mesh = trimesh.Trimesh(vertices=v3 - org, faces=tri, vertex_normals=n3, process=False,
                            visual=trimesh.visual.TextureVisuals(uv=uvt, material=trimesh.visual.material.PBRMaterial(name="rock")))   # bez obrazka zastępczego w GLB
     if cap is not None:
         cv, cn, cf = cap
@@ -887,6 +891,14 @@ def bake(tag, sv, sf, sn, xofs, cap=None, cnt=None):
         both.add_geometry(mesh, geom_name="skin", node_name="skin")
         both.add_geometry(flat, geom_name="cap", node_name="cap")
         mesh = both
+    if CRAG and hasattr(LAY, "part"):              # osobne kamienie na wspólnych teksturach, każdy wokół swojego środka
+        lab, mesh = LAY.part((v3 - org)[tri].mean(1)), trimesh.Scene()
+        for k in np.unique(lab):
+            used, ind = np.unique(tri[lab == k], return_inverse=True)
+            p = v3[used] - org
+            geo = trimesh.Trimesh(vertices=(p - 0.5 * (p.min(0) + p.max(0))) * LAY.SIZE / float(np.ptp(p, axis=0).max()), faces=ind.reshape(-1, 3), vertex_normals=n3[used], process=False,
+                                  visual=trimesh.visual.TextureVisuals(uv=uvt[used], material=trimesh.visual.material.PBRMaterial(name="rock")))
+            mesh.add_geometry(geo, geom_name=f"chunk_{k:02d}", node_name=f"chunk_{k:02d}")
     mesh.export(os.path.join(A.out, f"{NAME}{tag}.glb"))
     return len(tri), int(nfront)
 
@@ -919,13 +931,15 @@ cen = verts[faces].mean(1)
 ext = np.stack([verts[faces][:, :, 0].min(1), verts[faces][:, :, 0].max(1)], 1)
 only = set(A.only.split(",")) if A.only else None
 if CRAG:
-    num = seen(verts, faces)
+    num = seen(verts, faces) if not hasattr(LAY, "part") else np.full(len(faces), 1 << 20)      # luźny kamień leży dowolną stroną do kamery
     keep = num >= 0
     log(f"z kamery gry widać {np.mean(num > 0) * 100:.0f}% z {len(faces)} trójkątów, zostaje {keep.mean() * 100:.0f}%, rzadko widocznych {np.mean(num[keep] <= RARE) * 100:.0f}%")
     lab = trimesh.graph.connected_component_labels(trimesh.graph.face_adjacency(faces), node_count=len(faces))
     hi = np.full(lab.max() + 1, -9.0)
     np.maximum.at(hi, lab, verts[faces][:, :, 1].max(1))
-    keep &= (hi[lab] > 0.13) & (np.bincount(lab)[lab] > 8)   # bez garbów płyty gruntu ledwo nad ziemią i okruchów w środku bryły
+    if UNDER:                                      # płyta pod kamieniami leży pod podłogą sztolni
+        keep &= verts[faces][:, :, 1].max(1) > LAY.GROUND + 0.06
+    keep &= (hi[lab] > (0.13 if not UNDER else 0.02)) & (np.bincount(lab)[lab] > 8)   # bez garbów płyty gruntu ledwo nad ziemią i okruchów w środku bryły
     faces, cen, ext, num = faces[keep], cen[keep], ext[keep], num[keep]
     x0, x1, y0, y1 = cen[:, 0].min(), cen[:, 0].max(), cen[:, 1].min(), cen[:, 1].max()
     COLS, n = max(round((x1 - x0) / 8.0), 1), max(round((y1 - y0) / 5.7), 1)
