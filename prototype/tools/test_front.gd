@@ -1150,7 +1150,7 @@ func _check_shed(rows: Array, name: String, c0: int, c1: int, r0: int, r1: int) 
 	for g: Dictionary in Level3D.crate_blocks(rows):
 		for c in range(int(g["c0"]), int(g["c1"]) + 1):
 			for r in range(int(g["r0"]), int(g["r1"]) + 1):
-				_check(not Level3D.bld_cells.has(Vector2i(c, r)), "%s: blok z czopami na kaflu budynku (%d, %d)" % [name, c, r])
+				_check(not Level3D.bld_cells.has(Vector2i(c, r)), "%s: blok betonowy na kaflu budynku (%d, %d)" % [name, c, r])
 	var posts := 0
 	for run: Dictionary in Level3D.post_runs(rows):
 		if int(run["c"]) > c0 and int(run["c"]) < c1 and int(run["r0"]) > r0 and int(run["r1"]) <= r1:
