@@ -518,7 +518,8 @@ func _dive(w: float) -> void:
 	_raw[TAILP].z += 0.6 * w
 	_raw[TENTP].x += w
 	for s: float in [-1.0, 1.0]:
-		_aim_arm(s, RAISED, 0.9 * w, 0.0)
+		var by_deck := _deck * s > 0.0                  # po stronie pomostu ręka schodzi przed deskami
+		_aim_arm(s, PAST if by_deck else RAISED, (0.4 if by_deck else 0.9) * w, 0.0)
 
 ## Garb w przejściu i w zapowiedzi wynurzenia: nad podłogą jest sam grzbiet pancerza, więc łeb, ręce i ogon chowają się niżej. Kołysze się
 ## przy drążeniu, a przed wynurzeniem dygocze.
