@@ -623,6 +623,22 @@ func _net_move(st: int, mv: int, hp := 500.0) -> void:
 	boss._sync(st, hp, boss.max_hp, 0, false, false, 1, 0, Vector2.INF, boss.global_position, mv, 1.0 if mv == int(boss.Move.TRAVEL) else 0.0,
 		Vector2.INF, 0.0, false)
 
+## Grający głos rodziny `fam` (bez wyciszanych przez `fade_voices`) albo null.
+func _voice(fam: String) -> AudioStreamPlayer2D:
+	for p: AudioStreamPlayer2D in Audio._pos_pool:
+		if p.playing and p.get_meta("fam", "") == fam and not p.has_meta("fade"):
+			return p
+	return null
+
+## Czy trafienie zagrało ryk bólu. Odstęp samego odtwarzacza (czas rzeczywisty) pomijamy: liczy się decyzja `boss.gd`.
+func _hurt_heard(open: bool) -> bool:
+	for p: AudioStreamPlayer2D in Audio._pos_pool:
+		if p.get_meta("fam", "") == "zyla_hurt":
+			p.stop()
+	Audio._last_ms.erase("zyla_hurt")
+	_dealt(open)
+	return _voice("zyla_hurt") != null
+
 func _sounds() -> void:
 	_calm()
 	boss.set_physics_process(false)
@@ -634,9 +650,11 @@ func _sounds() -> void:
 	Audio._listener_pos = boss.global_position
 	var burrow: String = Audio.Manifest.CAPTIONS["zyla_travel_loop"][0]
 
-	# pętla drążenia: serwer (`_set_move`), klient (`_sync`), śmierć i restart
+	# pętla drążenia: serwer (`_set_move`), klient (`_sync`, zdarzenia), śmierć; restart sprawdza `_checkpoint_restart`
 	boss._set_move(boss.Move.TRAVEL, 1.0)
 	var on_srv := _loop_on()
+	await _ticks(1)
+	Audio._last_caption.clear()                                 # bez blokady powtórek napis co klatkę wyszedłby na jaw
 	Audio._listener_pos = boss.global_position
 	await _ticks(3)
 	check("dźwięk: jeden napis drążenia na przejście (%d)" % caps.count(burrow), caps.count(burrow) == 1)
@@ -652,50 +670,107 @@ func _sounds() -> void:
 	_net_move(boss.State.DEAD, boss.Move.TRAVEL, 0.0)
 	check("dźwięk: pętla drążenia u klienta idzie za `_sync` (przejście %s, góra %s, śmierć pod podłogą gasi od razu %s)" % [
 		str(on_cli), str(off_cli), str(again and not _loop_on())], on_cli and off_cli and again and not _loop_on())
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	again = _loop_on()
+	boss._event("emerge_warn", 1.0)
+	check("dźwięk: zapowiedź wynurzenia szybsza od `_sync` też gasi pętlę u klienta", again and not _loop_on())
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	boss._event("death")
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	check("sieć: `_sync` spóźniony za zdarzeniem śmierci nie budzi zwłok ani pętli drążenia (stan %d)" % int(boss.state),
+		int(boss.state) == int(boss.State.DEAD) and not boss.visible and not _loop_on())
+	boss._died_t = -100.0
 	_net_move(boss.State.AWAKE, boss.Move.UP)
-	Audio.caption.disconnect(on_cap)
+	await _ticks(2)
 
-	# zapowiedź dźwiękowa trwa tyle co jej okno na każdej trudności
+	# zapowiedź dźwiękowa kończy się z ciosem na każdej trudności, bez obrotu i z pełnym obrotem
 	var level0: int = Difficulty.level
 	var late := 0.0
 	var gap := 0.0
+	var waits := 0
+	var under := 0
+	var wins: Array[float] = []
 	for d in [Difficulty.Level.EASY, Difficulty.Level.NORMAL, Difficulty.Level.HARD]:
 		Difficulty.level = d
-		for w in [["zyla_lash_windup", boss.LASH_WINDUP], ["zyla_spit_windup", boss.SPIT_WINDUP], ["zyla_sweep_windup", boss.SWEEP_WINDUP],
-				["zyla_emerge_warn", boss.EMERGE_T]]:
-			var win: float = float(w[1]) * Difficulty.m("boss_cd")
-			for v in 2:
-				var len0: float = Audio.stream("%s_%d" % [w[0], v + 1]).get_length()
-				var end: float = len0 / boss.warn_pitch(len0, win)
+		for w in [["zyla_lash_windup", boss.Atk.LASH, boss.LASH_WINDUP], ["zyla_spit_windup", boss.Atk.SPIT, boss.SPIT_WINDUP],
+				["zyla_sweep_windup", boss.Atk.SWEEP, boss.SWEEP_WINDUP], ["zyla_emerge_warn", -1, boss.EMERGE_T]]:
+			for i in 8:                                          # dwa losowe warianty × strona celu
+				boss.face = -1.0
+				var win: float = float(w[2]) * Difficulty.m("boss_cd")
+				if int(w[1]) >= 0:
+					boss._begin(int(w[1]), float(w[2]), boss.global_position + Vector2(-52.0 if i % 2 == 0 else 52.0, 0.0))
+					win = boss._atk_t
+				else:
+					boss._warn_snd(w[0], 2, 0.0, win)
+				wins.append(win)
+				var start := 0.0
+				if boss._warn_key != "":
+					start = boss._warn_t
+					waits += 1
+					under += int(_voice("zyla_growl") != null and _voice(w[0]) == null)
+					boss._tick_warn(start + 0.001)
+				var p := _voice(w[0])
+				var end: float = start + p.stream.get_length() / p.pitch_scale if p != null else INF
 				late = maxf(late, end - win)
 				gap = maxf(gap, win - end)
+				boss._stop_warn()
+	check("dźwięk: zapowiedź kończy się z ciosem na każdej trudności, także z obrotem (okna %.2f–%.2f s, najwyżej %.0f ms po, %.0f ms przed)" % [
+		wins.min(), wins.max(), late * 1000.0, gap * 1000.0], late <= 0.06 and gap <= boss.WARN_GAP + 0.001)
+	check("dźwięk: przy długim oknie zapowiedź czeka na swój moment, a do tej chwili gra pomruk (%d z %d)" % [under, waits], waits > 0 and under == waits)
 	Difficulty.level = Difficulty.Level.HARD
-	Audio._listener_pos = boss.global_position
 	boss.face = -1.0
-	boss._face_goal = -1.0
 	boss._begin(boss.Atk.LASH, boss.LASH_WINDUP, boss.global_position + Vector2(-52.0, 0.0))
-	var played := 0.0
-	for p in Audio._pos_pool:
-		for v in 2:
-			if p.playing and p.stream == Audio.stream("zyla_lash_windup_%d" % (v + 1)):
-				played = maxf(played, p.pitch_scale)
-	Difficulty.level = level0
-	check("dźwięk: zapowiedź kończy się z ciosem na każdej trudności (najwyżej %.0f ms po, %.0f ms przed)" % [late * 1000.0, gap * 1000.0],
-		late <= 0.06 and gap <= boss.WARN_GAP)
+	var played: float = _voice("zyla_lash_windup").pitch_scale if _voice("zyla_lash_windup") != null else 0.0
 	check("dźwięk: zapowiedź macki na HARD gra szybciej, do krótszego okna (tempo %.2f)" % played, played > 1.1 and played <= boss.WARN_PITCH_MAX + 0.001)
+
+	# atak przerwany: zapowiedź milknie, a czekająca już nie rusza
+	boss._event("blinded")
+	var cut := _voice("zyla_lash_windup") == null
+	Difficulty.level = Difficulty.Level.EASY
+	boss.face = -1.0
+	caps.clear()
+	Audio._last_caption.clear()
+	boss._begin(boss.Atk.SPIT, boss.SPIT_WINDUP, boss.global_position + Vector2(52.0, 0.0))
+	var waited: bool = boss._warn_key != "" and _voice("zyla_growl") != null
+	var shown: Array[String] = caps.duplicate()
+	boss._event("sink")
+	cut = cut and boss._warn_key == "" and _voice("zyla_growl") == null
+	await _wait(0.8)
+	check("dźwięk: oślepienie i zanurzenie uciszają zapowiedź przerwanego ataku (grająca i czekająca)", cut and waited and _voice("zyla_spit_windup") == null)
+	check("napisy: zapowiedź z podkładem daje jeden napis, od razu %s" % str(shown), shown.size() == 1 and shown[0] == String(Audio.Manifest.CAPTIONS["zyla_spit_windup"][0]))
+	Audio.caption.disconnect(on_cap)
+	Difficulty.level = level0
+	boss.spit_mark = Vector2.INF
 	_calm()
 
-	# ryk bólu nie wchodzi na krzyk fazy
-	var now: float = boss._sim_t + 10.0
-	boss._sim_t = now
-	boss._hurt_snd_t = -1.0
-	boss._mute_hurt(1.9)
-	_dealt(true)
-	var muted: bool = boss._hurt_snd_t > now
-	boss._sim_t = now + 1.95
-	_dealt(true)
-	check("dźwięk: ryk bólu milczy pod krzykiem fazy (%s) i wraca po nim (%.2f s)" % [str(muted), boss._hurt_snd_t - now],
-		muted and is_equal_approx(boss._hurt_snd_t, now + 1.95))
+	# ryk bólu: tylko w miękkie, z odstępem, pod prawdziwym krzykiem fazy cicho
+	Audio._listener_pos = boss.global_position
+	var hp0: float = boss.hp
+	boss.phase = 1
+	boss.hp = boss.max_hp * 0.9                                 # daleko od progu fazy, żeby jej krzyk nie uciszył ryku
+	boss._sim_t += 10.0
+	var first := _hurt_heard(true)
+	boss._sim_t += boss.HURT_SND_GAP - 0.05
+	var soon := _hurt_heard(true)
+	boss._sim_t += 0.1
+	var later := _hurt_heard(true)
+	boss._sim_t += 5.0
+	var armor := _hurt_heard(false)
+	check("dźwięk: ryk bólu po trafieniu w miękkie, najwyżej co %.2f s, nigdy w pancerz (%s %s %s %s)" % [boss.HURT_SND_GAP, str(first), str(soon),
+		str(later), str(armor)], first and not soon and later and not armor)
+	boss.hp = boss.max_hp * 0.66 + 0.5
+	boss._sim_t += 10.0
+	_dealt(true)                                               # prawdziwy próg fazy 2; fazę 3 sprawdza `_phase3_release`
+	var scream: bool = int(boss.phase) == 2 and _voice("zyla_phase2") != null
+	boss.hp = boss.max_hp * 0.6
+	boss._sim_t += 1.8
+	var quiet := not _hurt_heard(true)
+	boss._sim_t += 0.2
+	check("dźwięk: ryk bólu milczy pod krzykiem fazy 2 i wraca po nim (krzyk %s, cisza %s)" % [str(scream), str(quiet)],
+		scream and quiet and _hurt_heard(true))
+	boss.phase = 1
+	boss.enraged = false
+	boss.hp = hp0
 	boss.maw_open = false
 	Audio._listener_pos = listener
 	boss.set_physics_process(true)
@@ -713,12 +788,18 @@ func _checkpoint_restart() -> void:
 		during.take_bullet(during.global_position + Vector2(-10, 0), 9999.0)
 	await _ticks(3)
 	var att: int = mission.attempts
+	boss._travel_from = boss.position              # wipe w trakcie przejścia pod podłogą: restart musi zgasić pętlę drążenia
+	boss._travel_to = boss.position
+	boss._travel_dur = 30.0
+	boss._set_move(boss.Move.TRAVEL, 30.0)
+	var burrowing := _loop_on()
 	main._solo_falls = 1                          # sam bez bota: pierwszy upadek byłby wykrwawieniem, a test chce wipe'u
 	for c in main.get_node("Players").get_children():
 		c.deliver_hit(99, c.global_position, "test")
 	await _wait(main.WIPE_DELAY + 0.6)
 	check("wipe w hali: restart od punktu kontrolnego (próba %d → %d)" % [att, mission.attempts], mission.attempts == att + 1
 		and mission.phase == Mission.Phase.BOSS)
+	check("dźwięk: restart w trakcie przejścia gasi pętlę drążenia", burrowing and not _loop_on())
 	check("gracz w przedsionku (%.0f px od punktu), brama otwarta" % player.global_position.distance_to(level.vein_checkpoint(0)),
 		player.global_position.distance_to(level.vein_checkpoint(0)) < 24.0 and not bool(level.vein_gate_closed) and not _gate_blocks())
 	check("Żyła znów czeka na wejście, Stalker wolny", int(boss.state) == 0 and bool(boss.waiting) and not NoiseMgr.stalker_hold)
@@ -745,6 +826,10 @@ func _phase3_release() -> void:
 	await _ticks(3)
 	check("krzyk fazy 3 otwiera bramę i wypuszcza Stalkera", int(boss.phase) == 3 and not bool(level.vein_gate_closed)
 		and not NoiseMgr.stalker_hold)
+	Audio._listener_pos = boss.global_position
+	var quiet := not _hurt_heard(true)
+	boss._sim_t += 3.1
+	check("dźwięk: ryk bólu milczy pod krzykiem fazy 3 i wraca po nim (cisza %s)" % str(quiet), quiet and _hurt_heard(true))
 	check("przy otwartej bramie wykrwawiony znów wstaje w przedsionku", player._spawn_point.distance_to(level.vein_checkpoint(0)) < 2.0)
 
 func _death() -> void:
