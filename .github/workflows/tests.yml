@@ -406,7 +406,7 @@ jobs:
       - name: Ruch Żyły na własnym szkielecie — ściana, posadzka, siatka, skoki pozy, śmierć (test_vein_motion.gd)
         run: |
           set -o pipefail
-          timeout 240 godot --headless --path prototype -s tools/test_vein_motion.gd 2>&1 | tee vein-motion.log  # lokalnie ok. 20 s
+          timeout 240 godot --headless --path prototype -s tools/test_vein_motion.gd 2>&1 | tee vein-motion.log  # lokalnie ok. 35 s
           grep -a "^PASS vein motion" vein-motion.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|^FAIL" vein-motion.log
       - name: Spoczynek Trzoska i postawa bojowa (test_trzosek_rest.gd)

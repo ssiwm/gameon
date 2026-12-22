@@ -149,6 +149,27 @@ grep -a -q "\[VEIN-NET\] host gate=true boss=1 client_in=true" "$LOG/vnet_host.l
 grep -a -q "\[VEIN-NET\] client gate=true blocks=true boss=1 in=true cam=true" "$LOG/vnet_a.log" && ok "klient: brama i jej kolizja, Żyła przebudzona, sam w hali, kamera areny" || fail "klient A: $(grep -a "\[VEIN-NET\]" "$LOG/vnet_a.log")"
 grep -a -q "\[VEIN-NET\] host moved=true anchor=[0-9]->[0-9] lit=true" "$LOG/vnet_host.log" && ok "host: Żyła zanurzona przeszła do innej gardzieli, garb oświetlony latarką" || fail "host: $(grep -a "\[VEIN-NET\] host moved" "$LOG/vnet_host.log")"
 grep -a -q "\[VEIN-NET\] client moves=.*2,3,4.* shift=\([1-9][0-9][0-9]\) sinkvis=1.0 turn=\(0.9\|1.0\) hump=true hump_hurt=true lash=true" "$LOG/vnet_a.log" && ok "klient: przejście i zapowiedź z _sync, przesunięcie o gardziel, obrót, aktywny hurtbox garbu (B4) i RPC ciosu macki (B3)" || fail "klient A: $(grep -a "\[VEIN-NET\] client moves" "$LOG/vnet_a.log")"
+# Etap 3: zegary widoku. Każdy cios hosta w oknie klienta (0,5 s zapasu na brzegach) to dokładnie jeden cios u klienta, a chwila
+# przepowiedziana z `windup_left` 0,3–0,6 s wcześniej trafia w cios hosta z dokładnością 0,15 s (mediana); odliczanie nie cofa się
+vein_clock() {
+	cat "$LOG/vnet_host.log" "$1" | tr -d '\r' | LC_ALL=C awk '
+		function abs(x) { return x < 0 ? -x : x }
+		/\[VEIN-NET\] (host|client) from=/ { w = $2; for (i = 3; i <= NF; i++) { split($i, kv, "="); v[w, kv[1]] = kv[2] } seen[w] = 1 }
+		END {
+			if (!seen["host"] || !seen["client"]) { print "brak wpisu"; exit 1 }
+			nh = split(v["host", "strikes"], h, ","); nc = split(v["client", "strikes"], c, ","); np = split(v["client", "pred"], p, ",")
+			lo = (v["host", "from"] > v["client", "from"] ? v["host", "from"] : v["client", "from"]) + 0.5
+			hi = (v["host", "to"] < v["client", "to"] ? v["host", "to"] : v["client", "to"]) - 0.5
+			for (i = 1; i <= nh; i++) if (h[i] > lo && h[i] < hi) { n++; k = 0; for (j = 1; j <= nc; j++) if (abs(c[j] - h[i]) < 0.4) k++; if (k != 1) bad++ }
+			for (j = 1; j <= nc; j++) if (c[j] > lo && c[j] < hi) { k = 0; for (i = 1; i <= nh; i++) if (abs(c[j] - h[i]) < 0.4) k++; if (k != 1) bad++ }
+			for (j = 1; j <= np; j++) { d = 99; for (i = 1; i <= nh; i++) if (abs(p[j] - h[i]) < d) d = abs(p[j] - h[i]); if (d < 90) e[++m] = d }
+			for (i = 1; i <= m; i++) for (j = i + 1; j <= m; j++) if (e[j] < e[i]) { t = e[i]; e[i] = e[j]; e[j] = t }
+			mid = e[int((m + 1) / 2)]
+			printf "ciosów %d, zgubionych albo podwójnych %d, przepowiedni %d, mediana błędu %.3f s, największy %.3f s, cofnięcie %.3f s", n, bad, m, mid, e[m], v["client", "back"]
+			exit !(n >= 1 && bad == 0 && m >= 1 && mid <= 0.15 && v["client", "back"] <= 0.02)
+		}'
+}
+VC=$(vein_clock "$LOG/vnet_a.log") && ok "klient: odliczanie do ciosu Żyły zgodne z hostem ($VC)" || fail "zegar ciosu u klienta: $VC"
 grep -a -q "\[VEIN-NET\] client gate=true blocks=true boss=1 in=true" "$LOG/vnet_b.log" && ok "dołączający przy zamkniętej bramie: brama, kolizja, stan Żyły, wciągnięty do hali" || fail "klient B: $(grep -a "\[VEIN-NET\]" "$LOG/vnet_b.log")"
 grep -a -q "\[VEIN-NET\] dead_joiner boss=2 vis=false light=false" "$LOG/vnet_c.log" && ok "dołączający po śmierci Żyły (B4b): boss ukryty i światło zgaszone" || fail "klient C: $(grep -a "\[VEIN-NET\]" "$LOG/vnet_c.log")"
 
