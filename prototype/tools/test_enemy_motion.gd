@@ -2112,6 +2112,23 @@ func _nest_pulse() -> void:
 		n.pose(1.0 / 60.0, "pulse", false, Color.WHITE, 0.0, 6, true)
 		told.append(float((n.get("_mats")[0] as ShaderMaterial).get_shader_parameter("pulse")))
 	check("nest: phase from the game, still with Reduce Effects " + str(told), is_equal_approx(told[0], 1.0) and is_zero_approx(told[1]))
+	# trafienie i śmierć zaczynają od bieżącego pulsu: ze szczytu fali bryła 2,5 m traciła 15 cm w jednej klatce
+	var jump := 0.0
+	for dies: bool in [false, true]:
+		n.motion_context({"kind": "nest", "beat": 0.25, "calm": false})
+		n.pose(1.0 / 60.0, "pulse", false, Color.WHITE, 0.0, 6, true)
+		var last := float((n.get("_mats")[0] as ShaderMaterial).get_shader_parameter("pulse"))
+		if dies:
+			n.die()
+		else:
+			n.hit(1.0)
+		for k in 30:
+			n.pose(1.0 / 60.0, "pulse", false, Color.WHITE, 0.0, 6, true)
+			var now := float((n.get("_mats")[0] as ShaderMaterial).get_shader_parameter("pulse"))
+			if k < 12 or not dies:                                   # (samo pęknięcie po NEST_BURST_AT ma być gwałtowne)
+				jump = maxf(jump, absf(now - last))
+			last = now
+	check("nest: hit and death start from the current pulse, biggest step %.2f" % jump, jump < 0.25)
 	n.free()
 
 ## D1–D7. Nie wystarczy poprawny pierwszy krok i brak penetracji skóry.

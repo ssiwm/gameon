@@ -1993,7 +1993,7 @@ const NEST_BOSS_PX := 48.0                 ## …tyle od niej w poziomie to jesz
 const NEST_LIGHT_Z := 0.8                  ## m bliżej kamery niż zwykłe światło: przy 1 m stało w samej skórze i dół gniazda świecił jak lawa
 const NEST_FLAMES := 96
 const NEST_FIRE_R := 0.92                  ## m: pierścień płomieni tuż za skorupą
-const NEST_FRONT_S := 0.6                  ## s po zniszczeniu: bryzg i błysk pęknięcia też przed Żyłą, a potem jej krew zostaje przy niej
+const NEST_FRONT_S := 0.6                  ## s po zniszczeniu: bryzg pęknięcia też przed Żyłą, a potem jej krew zostaje przy niej
 
 ## Głębokość gniazda, liczona raz: Żyła przenosi się dopiero po zniszczeniu wszystkich, a kikut nie może przeskoczyć. Tylko widok.
 static func nest_z(src: Node2D, bosses: Array) -> float:
@@ -2033,6 +2033,11 @@ func _lane_lift(pos: Vector2) -> float:
 	if absf(_front_nest.x - pos.x) < 14.0 and pos.y < _front_nest.y + 4.0 and pos.y > _front_nest.y - 34.0:
 		return _front_nest.z
 	return 0.0
+
+## m, o które to gniazdo stoi przed ENEMY_Z (światła, płomienie, iskry). Po węźle, nie po pozycji: wilk na przednim pasie biegnący obok
+## przesuwałby je na chwilę ku kamerze.
+func _nest_lift(id: int) -> float:
+	return float((_estate.get(id, {}) as Dictionary).get("cz", ENEMY_Z)) - ENEMY_Z
 
 static func clash_z(gap: float) -> float:
 	if gap >= CLASH_NEAR_PX:
@@ -8016,7 +8021,7 @@ func _sync_burning() -> void:
 			var fade := clampf(float(src.get("life")) / 0.8, 0.0, 1.0)
 			node.scale = Vector3(1.0, lerpf(0.3, 1.0, fade), 1.0)
 		elif kind == "host":
-			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35 + _lane_lift(src.global_position))      # (gniazdo: w jego osi)
+			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35 + (_nest_lift(id) if src.is_in_group("nests") else 0.0))      # (gniazdo: w jego osi)
 		else:
 			var r := maxf(float(src.get("radius")), 1.0) * PX
 			var fade2 := clampf(float(src.get("life")) / 2.0, 0.0, 1.0)
@@ -9150,7 +9155,7 @@ func _sync_nests() -> void:
 			_nestfx.erase(id)
 			continue
 		p.emitting = (src as Node2D).is_visible_in_tree() and (src.get("alive") == null or src.get("alive") == true)
-		p.position = Level3D.px_to_m((src as Node2D).global_position + Vector2(0.0, -16.0)) + Vector3(0.0, 0.0, 0.3 + _lane_lift((src as Node2D).global_position))
+		p.position = Level3D.px_to_m((src as Node2D).global_position + Vector2(0.0, -16.0)) + Vector3(0.0, 0.0, 0.3 + _nest_lift(id))
 
 ## Krzyki wrogów w 3D (do 1.7.566 płaskie tarcze i pierścienie w płaszczyźnie gry — wyglądały jak 2D):
 ## • fala alarmu (`enemy.gd: _ring`, gdy stwór krzyczy: Podsłuchacz, wybuch fali Kapłana) — kula jak krzyk gracza, w czerwieni;
@@ -10277,7 +10282,7 @@ void fragment() {
 		ALBEDO = mix(vec3(0.16, 0.30, 0.04), vec3(0.08, 0.16, 0.02), thick);
 		ROUGHNESS = 0.12;
 		SPECULAR = 0.6;
-		EMISSION = vec3(0.30, 1.0, 0.07) * acid * (0.07 + 0.13 * thick + 0.75 * bub);     // ekspozycja mroku mocno to podbija: jaśniejsza kałuża była białą plamą
+		EMISSION = vec3(0.30, 1.0, 0.07) * acid * (0.11 + 0.21 * thick + 1.1 * bub);     // ekspozycja mroku mocno to podbija: jaśniejsza kałuża była białą plamą
 		ALPHA = a * mix(0.75, 0.92, thick) * fade;
 	}
 }
@@ -12540,7 +12545,7 @@ func _sync_lights() -> void:
 		if li.get_parent() != null and (li.get_parent() as Node).is_in_group("handcar"):
 			gp.y += Level3D.TRENCH_D / PX                      # latarnia drezyny zjeżdża z nią do koryta toru (jak model)
 		elif li.has_meta("nest"):
-			lz += NEST_LIGHT_Z + _lane_lift(gp)                # światło gniazda przed skorupą, a w hali razem z modelem przed Żyłą
+			lz += NEST_LIGHT_Z + _nest_lift(int(li.get_meta("nest")))      # światło gniazda przed skorupą, a w hali razem z modelem przed Żyłą
 		var lrange := clampf(rng_px * PX, PICKUP_GLOW_RANGE.x, PICKUP_GLOW_RANGE.y) if pick else clampf(rng_px * PX, 3.0, 24.0)
 		l3.light_color = li.color
 		if l3a != null and is_instance_valid(l3a) and not (l3 is SpotLight3D):

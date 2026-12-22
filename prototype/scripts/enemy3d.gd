@@ -5208,8 +5208,8 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			prm["burst"] = 0.0                                        # (śmierć ustawia w `_deform_overlay`; po wskrzeszeniu całe)
 			prm["acid"] = 0.0
 			prm["H"] = _model_h
-			prm["beat"] = Vector2(ph, 0.0 if _dead else NEST_BEAT * (1.0 - _char_amt) * _nest_calm)
 			var fade := 1.0 - smoothstep(0.0, 0.35, _dead_t) if _dead else 1.0
+			prm["beat"] = Vector2(ph, NEST_BEAT * (1.0 - _char_amt) * _nest_calm * fade)
 			if not _dead:                                             # (martwe: oczy gasną w `pose`)
 				# pory oddychają z pulsem; zwęglone tracą żar porów (świeci już tylko tlący się węgiel)
 				prm["eye_glow"] = float(_spec.get("eye_glow", 1.4)) * (1.0 + NEST_GLOW_PULSE * pulse) * (1.0 - 0.6 * _char_amt)
@@ -5289,7 +5289,7 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 				var collapse := smoothstep(0.25, 0.57, u)
 				sc.y *= 1.0 - 0.31 * collapse + 0.055 * sin(PI * smoothstep(0.54, 0.85, u))
 				sc.x *= 1.0 + 0.09 * collapse
-				prm["pulse"] = tense
+				prm["pulse"] = float(prm["pulse"]) * (1.0 - swell) + tense        # od bieżącego pulsu, bez skoku wielkości
 				prm["burst"] = burst
 				prm["H"] = _model_h
 				prm["acid"] = swell * (1.0 - 0.75 * smoothstep(NEST_BURST_AT + 0.2, dd, _dead_t))
@@ -5305,7 +5305,7 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 				roll = deg_to_rad(18.0) * k
 			"nest":
 				# wstrząs: spłaszcza się i rozlewa, pory rozbłyskują, a całość drży
-				prm["pulse"] = 0.9 * k
+				prm["pulse"] = lerpf(float(prm["pulse"]), 0.9, k)            # od bieżącego pulsu i z powrotem, bez skoku wielkości
 				prm["eye_glow"] = float(prm.get("eye_glow", _spec.get("eye_glow", 1.4))) + NEST_HIT_GLOW * k
 				sc = Vector3(1.0 + 0.10 * k, 1.0 - 0.14 * k, 1.0 + 0.10 * k)
 				off.x = sin(_clip_t * 64.0) * 0.025 * k

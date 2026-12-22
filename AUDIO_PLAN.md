@@ -221,7 +221,8 @@ bo jeden krzyk Stalkera udawał wszystko). Limity jednoczesnych głosów: `audio
 + `translations/ui.csv`. Werdykt odsłuchu: 9 z 11 rodzin z nagrań, zapowiedź ciosu Ślepca i pomruk Żyły syntetyczne (tabela wyżej).
 
 **Pełny głos Żyły (1.7.966, 2026-12-22; raport `Zyla-AAA.md`, Etap 5).** Żyła miała dwie rodziny (`zyla_growl`, `zyla_roar`) na wszystkie
-zdarzenia; ma 18 rodzin, 39 plików (od 1.7.971 gniazda mają 4 własne: 10 plików), każda z wersją syntetyczną w repo i nagraniem w `audio_licensed/`. Autor przyjął wszystkie po odsłuchu.
+zdarzenia; ma 18 rodzin, 39 plików, każda z wersją syntetyczną w repo i nagraniem w `audio_licensed/`. Autor przyjął wszystkie po odsłuchu.
+Od 1.7.971 dochodzą 4 rodziny gniazd (`nest_*`, 10 plików, Etap 7); werdykt odsłuchu: czeka na autora.
 
 | Rodzina | Kiedy |
 |---|---|

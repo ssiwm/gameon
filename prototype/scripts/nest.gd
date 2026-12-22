@@ -98,6 +98,7 @@ func _set_alive(a: bool) -> void:
 		_burst_id += 1
 		_gone = false
 		_pulse_near = false
+		_pulse_ph = _beat_phase()                                  # faza stała od śmierci: bez uderzenia poza falą modelu
 		if is_instance_valid(_fx_light):
 			_fx_light.queue_free()
 	alive = a
@@ -170,6 +171,9 @@ func _acid_splash(id: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _ignite_fx(seconds: float) -> void:
 	Vfx.burning(self, seconds)
+	var l := get_node_or_null("_BurnLight") as Lights.GameLight
+	if l != null:
+		_own_light(l)                                              # blask ognia też przed skorupą, a nie w środku bryły
 	_fire_left = maxf(_fire_left, seconds)
 
 func take_bullet(_from_pos: Vector2, dmg: float = 8.0) -> void:
@@ -223,9 +227,9 @@ func _destroy_fx() -> void:
 	get_tree().create_timer(BURST_AT).timeout.connect(_burst_fx.bind(_burst_id))
 
 ## Światło gniazda leży tuż przy jego modelu: bez cienia (rzucałoby na ścianę cień całej bryły), a w hali wychodzi z nim przed Żyłę (view3d.gd).
-static func _own_light(l: Lights.GameLight) -> void:
+func _own_light(l: Lights.GameLight) -> void:
 	l.no_shadow = true
-	l.set_meta("nest", true)
+	l.set_meta("nest", get_instance_id())
 
 ## Krótkie światło w miejscu gniazda. Widok 3D szuka nowych świateł co 0,5 s, więc prosimy go o przegląd od razu.
 func _light_fx(at: Vector2, meters: float, col: Color, from: float, to: float, time: float) -> void:
@@ -323,7 +327,7 @@ func _process(delta: float) -> void:
 		var ph := _beat_phase()
 		# poświata: ogień ją wzmacnia, a zwęglone gniazdo prawie gaśnie — inaczej płonące i wypalone wyglądały tak samo
 		var heat := 1.25 if _fire_left > 0.0 else 1.0 - 0.65 * _charred
-		_glow.energy = (0.5 + 0.15 * (1.0 + sin(ph * TAU) * Settings.fx_mult())) * heat
+		_glow.energy = (0.35 + 0.10 * (1.0 + sin(ph * TAU) * Settings.fx_mult())) * heat
 		if ph < _pulse_ph:
 			_pulse_fx()
 		_pulse_ph = ph

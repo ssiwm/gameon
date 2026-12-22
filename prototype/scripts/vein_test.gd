@@ -184,7 +184,11 @@ func _nests() -> void:
 	nest._process(0.5)
 	check("gniazdo: puls z zegara gry (%.2f s) i ta sama faza w widoku, bez symulacji to samo tempo" % (float(nest._pulse_t) - clock), is_equal_approx(float(nest._pulse_t) - clock, 0.5)
 		and is_equal_approx(float(nest.view_info()["beat"]), float(nest._beat_phase())) and is_equal_approx(float(nest.PULSE_RATE), float(model.NEST_RATE)))
-	check("gniazdo: poświata bez cienia własnej bryły i w pasie gniazda", bool(nest._glow.no_shadow) and nest._glow.has_meta("nest"))
+	nest._ignite_fx(0.3)
+	var lit: Array = [nest._glow, nest.get_node_or_null("_BurnLight")]
+	check("gniazdo: poświata i blask ognia bez cienia własnej bryły i w pasie gniazda",
+		lit.all(func(l) -> bool: return l != null and bool(l.no_shadow) and int(l.get_meta("nest", 0)) == nest.get_instance_id()))
+	nest._fire_left = 0.0
 
 	var was := player.global_position
 	var listener: Vector2 = Audio._listener_pos
@@ -257,8 +261,9 @@ func _nests() -> void:
 	nest._destroy_fx()
 	var swell_light: Node = nest._fx_light
 	nest._set_alive(true)
+	var light_off := not is_instance_valid(swell_light) or swell_light.is_queued_for_deletion()      # od razu: po BURST_AT gaśnie samo
 	await get_tree().create_timer(nest.BURST_AT + 0.08).timeout
-	check("gniazdo: reset w czasie nabrzmiewania odwołuje pęknięcie i światło", _voice("nest_burst") == null and not is_instance_valid(swell_light))
+	check("gniazdo: reset w czasie nabrzmiewania odwołuje pęknięcie i światło", _voice("nest_burst") == null and light_off)
 	Vfx.view3d = was_view
 	spy.queue_free()
 	check("gniazdo: światło nabrzmiewania i błysk kwasu nie czekają na przegląd świateł co 0,5 s %s" % str(asked), asked == [1, 2])
