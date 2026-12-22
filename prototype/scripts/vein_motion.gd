@@ -19,6 +19,8 @@ const TAIL := 6
 const BODY := ["Root", "Torso", "Spine", "Head", "Jaw", "Arm_L", "ForeArm_L", "Claw_L", "Arm_R", "ForeArm_R", "Claw_R"]
 const LASH := 1                  ## = boss.gd Atk.LASH
 const SWEEP := 3                 ## = boss.gd Atk.SWEEP
+const GIRTH := Vector2(0.17, 0.05)      ## połowa grubości macki u nasady i na końcu: tak nisko nad posadzkę schodzą stawy
+const BASE_LOW := 0.215          ## niżej nasada macki nie schodzi z tułowiem: grube mięso u nasady leży wtedy na posadzce
 const HIT_T := 0.32              ## s: odruch po trafieniu
 const JAW_SHUT := -14.0          ## °: szczęka uśpionej
 
@@ -46,6 +48,7 @@ var _side := 1.0                 ## strona ostatniego ataku
 var _side_s := 1.0               ## to samo, płynnie: zmiana strony nie przeskakuje ramion
 var _hit_t := HIT_T
 var _hit_k := 0.0                ## siła ostatniego odruchu 0–1
+var _deck := 0.0                 ## strona dolnego pomostu przy tej gardzieli (`view_info` „deck”): ogon po prawej nie wchodzi w deski
 
 func setup(sk: Skeleton3D) -> bool:
 	_sk = sk
@@ -146,6 +149,7 @@ func _turn(i: int, q: Quaternion) -> void:
 ## obrót wokół pionu [rad] i skalę wysokości.
 func step(delta: float, anim: String, face: float, info: Dictionary, dead: bool, dead_t: float, draw := true) -> Dictionary:
 	face = clampf(face, -1.0, 1.0)
+	_deck = float(info.get("deck", 0.0))
 	_rv.fill(Vector3.ZERO)
 	_off.clear()
 	if not dead:
@@ -164,7 +168,7 @@ func step(delta: float, anim: String, face: float, info: Dictionary, dead: bool,
 	var hit := _hit_now() * live
 	return {
 		"shake": sin(_hit_t * 60.0) * 0.05 * hit,
-		"yaw": deg_to_rad(FACE_YAW) * face,
+		"yaw": deg_to_rad(FACE_YAW) * face * (1.0 - 0.12 * _fall(dead_t) if dead else 1.0),      # padając, odwraca się o 4° od tylnej ściany: ugięte nogi potrzebują miejsca
 		"squash": 1.0 - 0.13 * _fall(dead_t) - _thud(dead_t) if dead else 1.0,     # od posadzki: ciężar rozpłaszcza zwłoki, nic nie wchodzi w beton
 	}
 
@@ -177,11 +181,15 @@ func _weights(delta: float, anim: String, face: float, info: Dictionary) -> void
 		_side = signf(face)
 	var slow := 1.0 - exp(-6.0 * delta)
 	var fast := 1.0 - exp(-12.0 * delta)
+	var sweep := 1.0 if int(info.get("atk", 0)) == SWEEP else 0.0
+	if anim == "windup" and _wind_k < 0.02:      # nowa zapowiedź: od pierwszej klatki właściwa ręka (albo obie), nie ta z poprzedniego ataku
+		_side_s = _side
+		_sweep_k = sweep
 	_side_s = lerpf(_side_s, _side, fast)
 	_dormant_k = lerpf(_dormant_k, 1.0 if anim == "dormant" else 0.0, slow)
 	_wind_k = lerpf(_wind_k, 1.0 if anim == "windup" else 0.0, fast)
 	if anim == "windup":
-		_sweep_k = lerpf(_sweep_k, 1.0 if int(info.get("atk", 0)) == SWEEP else 0.0, fast)
+		_sweep_k = lerpf(_sweep_k, sweep, fast)
 	_spit_k = lerpf(_spit_k, 1.0 if anim == "spit" else 0.0, fast)
 	_stun_k = lerpf(_stun_k, 1.0 if stunned else 0.0, fast)
 	_open_k = lerpf(_open_k, 1.0 if anim == "open" and not stunned else 0.0, fast)
@@ -283,7 +291,7 @@ func _write(live: float, dead_t: float) -> void:
 	# ogon wisi na tułowiu; kołysze się tylko od rantu ku przodowi, bo za nim jest ściana hali
 	var pts_t: PackedVector3Array = _tail["pts"]
 	var lift_t: PackedVector3Array = _tail["lift"]
-	var up := (9.0 * _wind_k * _sweep_k + 4.0 * _open_k + 3.0 * _wind_k) * live
+	var up := (9.0 * _wind_k * _sweep_k + 4.0 * _open_k + 3.0 * _wind_k) * live * (1.0 - maxf(_deck, 0.0))
 	var limp := smoothstep(0.3, 1.2, dead_t)
 	var rot_t: Array[Quaternion] = []
 	for i in TAIL:
@@ -300,6 +308,8 @@ func _chain(c: Dictionary, base: Vector3, rot: Array[Quaternion], parent: Quater
 	var rest: PackedVector3Array = c["pts"]
 	var bones: PackedInt32Array = c["bones"]
 	var n := bones.size()
+	if planted:
+		base.y = maxf(base.y, minf(rest[0].y, BASE_LOW))
 	var q := parent
 	var total: Array[Quaternion] = []
 	var p := PackedVector3Array([base])
@@ -321,10 +331,12 @@ func _chain(c: Dictionary, base: Vector3, rot: Array[Quaternion], parent: Quater
 				p[i + 1] = p[i] + (p[i + 1] - p[i]).normalized() * rest[i].distance_to(rest[i + 1])
 		p[n] = p[m] + foot
 	for i in n:
-		var low := minf(rest[i + 1].y, lerpf(0.13, 0.05, float(i + 1) / float(n)))      # połowa grubości macki: u nasady grubsza
+		var low := minf(rest[i + 1].y, lerpf(GIRTH.x, GIRTH.y, float(i + 1) / float(n)))
 		if p[i + 1].y < low:
 			var len := rest[i].distance_to(rest[i + 1])
 			var flat := Vector3(p[i + 1].x - p[i].x, 0.0, p[i + 1].z - p[i].z)
+			if flat.length_squared() < 0.000001:           # odcinek pionowy: kładzie się na zewnątrz od ciała
+				flat = Vector3(rest[i + 1].x, 0.0, rest[i + 1].z)
 			var drop := clampf(low - p[i].y, -len, len)
 			var moved := p[i] + flat.normalized() * sqrt(maxf(len * len - drop * drop, 0.0)) + Vector3(0.0, drop, 0.0)
 			var push := moved - p[i + 1]

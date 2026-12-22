@@ -3,9 +3,9 @@ extends SceneTree
 ##
 ##   godot --headless --path prototype -s tools/test_vein_motion.gd [-- --verbose]
 ##
-## Skóra liczona na procesorze w pozach z gry: każda animacja × zwrot w lewo / na wprost / w prawo, zapowiedzi macki, fali i plucia,
-## oślepienie i seria trafień. Sprawdza: nic nie wchodzi w tylną ścianę hali ani w pomost nad gardzielą, macki nie toną w posadzce,
-## siatka się nie rozrywa, poza nie skacze między klatkami (także przy zmianie animacji i przy 30 / 144 kl./s), trafienie nie przerywa
+## Cała skóra liczona na procesorze w pozach z gry: każda animacja × zwrot w lewo / na wprost / w prawo, zapowiedzi macki, fali i plucia,
+## oślepienie i seria trafień. Sprawdza: nic nie wchodzi w tylną ścianę hali ani w pomost nad gardzielą, ogon nie przechodzi przez deski
+## pomostu obok gardzieli, macki nie toną w posadzce, siatka się nie rozrywa, od pierwszej klatki zapowiedzi rusza właściwa ręka, poza nie skacze między klatkami (także przy zmianie animacji i przy 30 / 144 kl./s), trafienie nie przerywa
 ## zapowiedzi, pod podłogą model jest ukryty, restart wraca do pozy snu, a zwłoki leżą na podłodze i znikają w całości.
 ## Wynik: PASS albo FAIL i kod wyjścia.
 const Enemy := preload("res://scripts/enemy3d.gd")
@@ -13,8 +13,11 @@ const DT := 1.0 / 60.0
 const ENEMY_Z := 0.30           ## m: płaszczyzna wrogów (view3d.gd)
 const WALL_Z := -2.10           ## m: lico tylnej ściany hali (building3d.gd)
 const DECK_Y := 61.18 * 1.8 / 22.0    ## m: spód pomostu r22 nad gardzielami G_W i G_E
-const FLOOR_TOL := 0.05         ## m: głębiej macka znika w betonie (zwłoki: cztery razy tyle, ciało wgniata się pod ciężarem)
-const SLEEP_TOL := 0.13            ## m: uśpiona siedzi na nogach; w posadzce jest tylko skrawek spodu za przednimi mackami, niewidoczny z kamery
+const SIDE_DECK := Vector2(29.18, 32.0) ## px nad podłogą: spód i wierzch desek pomostu r24 obok gardzieli G_W (z lewej) i G_E (z prawej)
+const SIDE_X := 24.0            ## px od osi gardzieli: tu zaczynają się te deski
+const PLANK_Z := 0.648          ## m: pół głębokości pokładu (level3d.gd PLANK_HALF)
+const FLOOR_TOL := 0.05         ## m: głębiej macka znika w betonie
+const HEAVY_TOL := 0.10         ## m: to samo, gdy uśpiona siedzi na nogach i gdy zwłoki wgniatają się pod ciężarem
 const JUMP := 0.32              ## m na klatkę 60 kl./s: najszybszy cios ręką ma 0,30; więcej = skok pozy
 const CALM := 0.05              ## m na klatkę w połowie trwania animacji (falowanie, oddech); więcej = szarpanie
 const STRETCH := 0.30           ## m: o tyle najwyżej rośnie krawędź siatki (dłuższe = widoczna błona)
@@ -81,7 +84,7 @@ func _load_skin(e: Enemy) -> void:
 	var per := bones.size() / pos.size()
 	_tris = idx.size() / 3
 	var used := {}
-	for t in range(0, _tris, 9):                     # co dziewiąty trójkąt: ok. 7 tys. punktów na całej skórze
+	for t in _tris:                                  # cała skóra: co dziewiąty trójkąt przepuścił mackę 1 cm w ścianie i 13 cm w posadzce
 		var tri := PackedInt32Array()
 		for k in 3:
 			var v := idx[t * 3 + k]
@@ -147,6 +150,8 @@ func _run() -> void:
 	for i in range(0, _edges.size(), 2):
 		_rest_len.append(rest[_edges[i]].distance_to(rest[_edges[i + 1]]))
 	_poses(e)
+	_decks(e)
+	_first_hand(e)
 	_jumps(e)
 	_hits(e)
 	_under(e)
@@ -198,9 +203,49 @@ func _poses(e: Enemy) -> void:
 			if verbose:
 				print("     %s: tył %.3f m, dół %.3f (%s), góra %.3f, rozciągnięcie %.3f przy %s" % [name, back, low, low_at, top, grow, str(grow_at)])
 			check("%s: przed ścianą hali (tył %.3f m, ściana %.2f)" % [name, back, WALL_Z], back >= WALL_Z)
-			check("%s: macki nie toną w posadzce (%.3f m)" % [name, low], low >= (-SLEEP_TOL if c[0] == "dormant" else -FLOOR_TOL))
-			check("%s: pod pomostem (%.2f z %.2f m)" % [name, top, DECK_Y], top <= DECK_Y or absf(face) < 0.5 and top <= DECK_Y + 0.25)
+			check("%s: macki nie toną w posadzce (%.3f m)" % [name, low], low >= (-HEAVY_TOL if c[0] == "dormant" else -FLOOR_TOL))
+			check("%s: pod pomostem (%.2f z %.2f m)" % [name, top, DECK_Y], top <= DECK_Y)
 			check("%s: siatka cała (najdłuższe rozciągnięcie %.2f m)" % [name, grow], grow <= STRETCH)
+
+## Wschodnia gardziel: po prawej, na wysokości ogona, wisi pomost, na którym stoją gracze.
+func _decks(e: Enemy) -> void:
+	var px := 1.8 / 22.0
+	var worst := 0.0
+	var where := ""
+	for face: float in [-1.0, 0.0, 1.0]:
+		for c: Array in CASES:
+			var info := _info(c[1])
+			info["face"] = face if c[0] != "dormant" else 0.0
+			info["deck"] = 1.0
+			for f in 90:
+				_step(e, c[0], info)
+			for s in 4:
+				for f in 40:
+					_step(e, c[0], info)
+				var q := _skin(e)
+				for i in q.size():
+					var v := q[i]
+					if v.x > SIDE_X * px and v.y > SIDE_DECK.x * px and v.y < SIDE_DECK.y * px and absf(v.z) < PLANK_Z \
+							and v.x / px - SIDE_X > worst and _bone_name(e, i).begins_with("Tail_"):
+						worst = v.x / px - SIDE_X
+						where = "%s, atak %d, zwrot %.0f, %s" % [c[0], int(info["atk"]), face, _bone_name(e, i)]
+	check("ogon nie przechodzi przez deski pomostu obok gardzieli (%.1f px %s)" % [worst, where], worst <= 1.0)
+
+## Zapowiedź po innym ataku: w pierwszych klatkach rusza ręka po stronie ciosu, druga nie podnosi się jak do poprzedniego.
+func _first_hand(e: Enemy) -> void:
+	for before: Array in [["macka w prawo", {"atk": 1, "winding": true, "atk_side": 1.0, "face": 1.0}], ["fala", {"atk": 3, "winding": true, "face": 1.0}]]:
+		for f in 45:
+			_step(e, "windup", _info(before[1]))
+		for f in 45:
+			_step(e, "idle", _info({"face": 1.0}))
+		var at := func(nm: String) -> float: return (e._sk.get_bone_global_pose(e._sk.find_bone(nm)) * Vector3(0.0, 0.12, 0.0)).y
+		var from := [at.call("Claw_L"), at.call("Claw_R")]
+		var wrong := 0.0
+		for f in 6:
+			_step(e, "windup", _info({"atk": 1, "winding": true, "atk_side": -1.0, "face": 1.0}))
+			wrong = maxf(wrong, at.call("Claw_R") - from[1])
+		var right: float = at.call("Claw_L") - from[0]
+		check("macka w lewo po ataku „%s”: rusza lewy szpon (%.3f), nie prawy (%.3f)" % [before[0], right, wrong], right > 0.05 and wrong < 0.01)
 
 ## Kolejność z prawdziwej walki; największy ruch kości w jednej klatce, przeliczony na 60 kl./s.
 func _jumps(e: Enemy) -> void:
@@ -274,6 +319,15 @@ func _under(e: Enemy) -> void:
 		_step(e, "idle", _info({"hit_seq": 5, "sink": 0.9}))
 	_step(e, "open", _info({"hit_seq": 5, "sink": 0.5, "maw_open": true}))
 	check("pod podłogą model jest ukryty i wraca przy wynurzeniu", hidden and e._pivot.visible)
+	check("własny szkielet nie miesza się z klipami Mixamo: bez palców i bez gestów (%d, „%s”)" % [e._claws.size(), e._motion_name],
+		e._claws.is_empty() and e._motion_name == "" and e._clip == "")
+	var dug := _spawn()
+	for f in 5:
+		_step(dug, "idle", _info({"sink": 1.0}))
+	dug.die(1.0)
+	_step(dug, "idle", _info({"sink": 1.0, "alive": false}))
+	check("zabita w przejściu pod podłogą nie pokazuje zwłok", dug.finished and not dug._pivot.visible)
+	dug.free()
 
 func _restart(e: Enemy) -> void:
 	for f in 30:
@@ -306,7 +360,7 @@ func _death(e: Enemy) -> void:
 			var j := _joints(e)
 			jump = maxf(jump, _far(prev, j))
 			prev = j
-			if frames % 12 == 0 and e._sink_y == 0.0:
+			if frames % 6 == 0 and e._sink_y == 0.0:
 				var q := _skin(e)
 				top = -INF
 				for v in q:
@@ -321,7 +375,7 @@ func _death(e: Enemy) -> void:
 		var nm := "śmierć (%s, zwrot %.0f)" % [start[0], float((start[1] as Dictionary).get("face", 0.0))]
 		if verbose:
 			print("     %s: dół %.3f, tył %.3f, wierzch zwłok %.2f, rozciągnięcie %.3f, skok %.3f, koniec po %d klatkach na %.2f m" % [nm, low, back, top, grow, jump, frames, last])
-		check("%s: zwłoki leżą na posadzce (dół %.3f m)" % [nm, low], low >= -FLOOR_TOL * 4.0)
+		check("%s: zwłoki leżą na posadzce (dół %.3f m)" % [nm, low], low >= -HEAVY_TOL)
 		check("%s: przed ścianą (tył %.3f m)" % [nm, back], back >= WALL_Z)
 		check("%s: bestia osiada (wierzch %.2f m)" % [nm, top], top < 4.1)
 		check("%s: siatka cała (%.2f m)" % [nm, grow], grow <= STRETCH * 1.3)

@@ -63,6 +63,7 @@ const ATK_GAP := 2.0              ## przerwa między atakami (faza 1)
 const ATK_GAP_ENRAGED := 1.5
 
 const LASH_RANGE_X := 64.0
+const DECK_NEAR := 32.0           ## px od osi: tu szuka pomostu obok gardzieli (deski zaczynają się 24 px od niej)
 const LASH_RANGE_Y := 70.0
 const LASH_WINDUP := 0.75
 const LASH_CD := 2.6
@@ -141,6 +142,8 @@ var _sink_vis := 0.0                  ## każdy peer: wygładzone `sink` do ryso
 ## rysuje pęknięcia, bot schodzi z tego miejsca (`player.gd` `_spit_danger_x`).
 var emerge_mark := Vector2.INF
 var anchor := -1                      ## indeks bieżącej gardzieli (−1 = mapa bez hali)
+var _deck := 0.0                      ## `_deck_side` policzone dla `_deck_at`
+var _deck_at := INF
 var _anchors: Array[Vector2] = []     ## gardziele F1 z danych hali (stopy na podłodze)
 var _home := Vector2.ZERO
 var _move_t := 0.0
@@ -288,8 +291,21 @@ func view_info() -> Dictionary:
 		"hp_frac": clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0),
 		"sp": 0, "flash": _flash > 0.0, "face": _face_vis,
 		"attack_seq": _atk_seq, "attack_action": _atk_action,
-		"hit_seq": _hit_seq, "hit_at": _hit_at,
+		"hit_seq": _hit_seq, "hit_at": _hit_at, "deck": _deck_side(),
 	}
+
+## Strona, po której przy tej gardzieli wisi dolny pomost hali (r24, dwa kafle nad podłogą): −1, +1 albo 0. Tylko dla pozy modelu:
+## ogon i ręce nie przechodzą przez deski.
+func _deck_side() -> float:
+	if _deck_at != position.x:
+		_deck_at = position.x
+		_deck = 0.0
+		var lvl := get_parent()
+		if lvl != null and lvl.has_method("is_platform_at"):
+			for s: float in [-1.0, 1.0]:
+				if lvl.is_platform_at(global_position + Vector2(s * DECK_NEAR, -32.0)):
+					_deck = s
+	return _deck
 
 # ---------------------------------------------------------------- misja (serwer)
 
