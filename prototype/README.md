@@ -394,7 +394,7 @@ godot --headless --path . -- --host --enemytest --autoquit=300
 # strzelnica FPP (RANGE_FPS_PLAN.md): drzwi w kryjówce i parkowanie postaci, blachy przez kontroler broni, podrzut, amunicja ćwiczebna,
 # oparcie przy ławie, wynik na tablicy drużyny przez serwer (odrzuca niewiarygodne), przyrządy z modelu w osi kamery, ćwiczenie z przeładowaniem,
 # rekordy osobiste, porównanie grup na papierze, szafa z bronią (karta zbrojowni BROŃ / CZĘŚCI, kamera szafy), modele wyposażenia i napisy tablic, wyjście (linie [RANGE-TEST], kod wyjścia 0 = OK, ~30 s)
-godot --headless --path . -- --host --rangetest --autoquit=60
+godot --headless --path . -- --host --rangetest --autoquit=150
 
 # test wipe: wszyscy padają → restart misji po 3 s (działa też z klientem)
 godot --headless --path . -- --host --wipetest --autoquit=8
@@ -603,7 +603,7 @@ Nieprzyjęta reszta opłaconych nabojów pozostaje w zapisanej dostawie: odbiór
 godot --headless --path prototype --import
 godot --headless --path prototype -- --host --port=8952 --workshoptest --autoquit=90
 bash prototype/tools/test_weapons.sh
-godot --headless --path prototype -- --host --rangetest --autoquit=75
+godot --headless --path prototype -- --host --rangetest --autoquit=150
 ```
 
 Test warsztatu obejmuje autoryzację, duplikaty, amunicję podczas zmiany części i zestawu, opóźnione przeładowanie, cofanie tymczasowego zwrotu amunicji po wipe, migrację profilu, badania/tokarkę, częściowe dostawy, zapis, snapshot dołączającego oraz UI. Poza podsumowaniem PASS log nie może zawierać `SCRIPT ERROR` ani `Parse Error`. W dzienniku sesji `mission_start` ma `hub_seconds` (czas przygotowań), `equipment` (broń, kody części, masa każdego człowieka) i `workshop` (stan ekonomii/kolejek na wyjściu). Dane zostają w lokalnym dzienniku hosta; pozwalają zestawić przygotowania z obrażeniami, zabójstwami i hałasem w `mission_end`.

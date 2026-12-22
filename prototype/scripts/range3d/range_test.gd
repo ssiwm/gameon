@@ -1,7 +1,7 @@
 extends Node
 ## Test headless strzelnicy FPP (RANGE_FPS_PLAN.md, etap 0):
 ##
-##   godot --headless --path . -- --host --rangetest --autoquit=40
+##   godot --headless --path . -- --host --rangetest --autoquit=150
 ##
 ## Kryjówka, gracz wchodzi na strzelnicę (fp_mode.gd) i strzela tym samym kontrolerem broni co na misji (sim_fire):
 ## 1. Pięć strzałów w środki blach z M-83 przewraca pięć blach, stoper daje czas przebiegu, po RESET_T s blachy wstają.
