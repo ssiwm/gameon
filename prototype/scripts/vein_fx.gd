@@ -100,7 +100,7 @@ void fragment() {
 		float d = to_edge;
 		if (v_part > 1.5) {
 			float w = (x > 0.0) ? span.y : -span.x;
-			d = pow(pow(abs(x) / w, 6.0) + pow(max(v_p.y, 0.0) / high, 6.0), 0.1667);      // prostokąt jak na serwerze, z miękkimi rogami
+			d = pow(pow(abs(x) / w, 6.0) + pow(max(v_p.y, 0.0) / high, 6.0) + 1.0e-6, 0.1667);      // prostokąt jak na serwerze, z miękkimi rogami
 			q = vec2(length(v_p.xy) * 1.1, atan(v_p.y, x) * 2.6 + 9.0);
 			fray = 1.0 - smoothstep(0.70, 0.95, d + 0.17 * (vn(v_p.xy * 2.1 + seed) - 0.3));      // żyły nikną ku granicy strzępami, nie równą krawędzią
 		}
@@ -175,12 +175,13 @@ float vn(vec2 p) {
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+float sq(float x) { return x * x; }             // `pow` od liczby ujemnej jest nieokreślone: na części kart fala znikałaby
 float lift(vec2 p, out float u) {
 	float ax = abs(p.x);
 	u = front - ax + 0.10 * (vn(vec2(p.y * 1.7, clock * 2.0) + sign(p.x) * 5.0) - 0.5);
-	float body = (u < 0.0) ? exp(-pow(u / 0.26, 2.0)) : (0.75 * exp(-u / 0.55) + 0.25 * exp(-pow(u / 1.6, 2.0)));      // ostry grzbiet, wklęsły tył
+	float body = (u < 0.0) ? exp(-sq(u / 0.26)) : (0.75 * exp(-u / 0.55) + 0.25 * exp(-sq(u / 1.6)));      // ostry grzbiet, wklęsły tył
 	float h = power * tall * body * (0.88 + 0.24 * vn(vec2(p.x * 1.1, p.y * 1.4 + clock)));
-	h += swell * 0.42 * exp(-pow((ax - 1.55) / 0.85, 2.0)) * (0.8 + 0.4 * vn(vec2(p.x * 2.6, p.y * 2.0 - clock * 2.2)));
+	h += swell * 0.42 * exp(-sq((ax - 1.55) / 0.85)) * (0.8 + 0.4 * vn(vec2(p.x * 2.6, p.y * 2.0 - clock * 2.2)));
 	return h;
 }
 void vertex() {

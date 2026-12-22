@@ -161,6 +161,7 @@ vein_clock() {
 			lo = (v["host", "from"] > v["client", "from"] ? v["host", "from"] : v["client", "from"]) + 0.5
 			hi = (v["host", "to"] < v["client", "to"] ? v["host", "to"] : v["client", "to"]) - 0.5
 			for (i = 1; i <= nh; i++) if (h[i] > lo && h[i] < hi) { n++; k = 0; for (j = 1; j <= nc; j++) if (abs(c[j] - h[i]) < 0.4) k++; if (k != 1) bad++ }
+			for (j = 1; j <= nc; j++) if (c[j] > lo && c[j] < hi) { k = 0; for (i = 1; i <= nh; i++) if (abs(c[j] - h[i]) < 0.4) k++; if (k != 1) bad++ }
 			for (j = 1; j <= np; j++) { d = 99; for (i = 1; i <= nh; i++) if (abs(p[j] - h[i]) < d) d = abs(p[j] - h[i]); if (d < 90) e[++m] = d }
 			for (i = 1; i <= m; i++) for (j = i + 1; j <= m; j++) if (e[j] < e[i]) { t = e[i]; e[i] = e[j]; e[j] = t }
 			mid = e[int((m + 1) / 2)]

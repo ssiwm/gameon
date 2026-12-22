@@ -471,7 +471,8 @@ func _deck_death(e: Enemy, deck: float) -> void:
 	var where := ""
 	for start: Array in [["spokój w lewo", _info({"face": -1.0})], ["spokój", _info()], ["spokój w prawo", _info({"face": 1.0})],
 			["zapowiedź macki ku pomostowi", _attack_info(1, deck, deck, 1.0, 0.5)], ["macka w zamachu", _attack_info(1, deck, deck, 1.0, 0.7)],
-			["fala", _attack_info(3, deck, deck, 1.0, 0.85)], ["oślepiona", _info({"stunned": true, "maw_open": true})]]:
+			["fala", _attack_info(3, deck, deck, 1.0, 0.85)], ["oślepiona", _info({"stunned": true, "maw_open": true})],
+			["zanurzenie 0,45", _dive_info(Boss.SINK_T * 0.45, deck)], ["zanurzenie 0,7", _dive_info(Boss.SINK_T * 0.7, 0.0)], ["zanurzenie 0,9", _dive_info(Boss.SINK_T * 0.9, deck)]]:
 		var info: Dictionary = (start[1] as Dictionary).duplicate()
 		info["deck"] = deck
 		for i in 40:
@@ -481,12 +482,14 @@ func _deck_death(e: Enemy, deck: float) -> void:
 		e.corpse_hold = Enemy.CORPSE_HOLD
 		e.die(1.0)
 		for i in int(1.3 / DT):
+			info["sink"] = maxf(0.0, float(info["sink"]) - DT * Boss.CORPSE_VIS_RATE)
 			_step(e, info)
 			if i % 3 != 0:
 				continue
+			var drop: float = boss_gd.view_depth(float(info["sink"])) * PX
 			var q := _skin(e)
 			for k in q.size():
-				var d := _in_deck(q[k], 0.0, deck)
+				var d := _in_deck(q[k], drop, deck)
 				here = maxf(here, d)
 				if d > worst:
 					worst = d
