@@ -535,7 +535,9 @@ func _collapse_rpc(id: String, rects: Array) -> void:
 			_blocks.append(r)
 	_apply_blocks(rects)
 	for wd in _wall_defs:                                    # wstrząs zawału z danych mapy (finał 1.1) rozsypuje gruz wszystkich stref „^” (D3):
-		if String(wd["material"]) == "rubble" and not _opened_walls.has(String(wd["name"])):   # droga powrotna po finale nigdy nie jest zasypana
+		if _opened_walls.has(String(wd["name"])):
+			continue
+		if String(wd["material"]) == "rubble" or _buried(wd):   # droga powrotna po finale nigdy nie jest zasypana; deski w zawale (1.2) miażdży skała
 			_open_wall(String(wd["name"]), true)
 
 # ---------------------------------------------------------------- hala Żyły (VEIN_PLAN.md §6)
@@ -2104,7 +2106,7 @@ func _reset_breakables_rpc(id: String, opened: PackedStringArray, dmg: Dictionar
 		door_planks[String(dn)] = true
 	for wd in _wall_defs:
 		var n := String(wd["name"])
-		var want_open := opened.has(n)
+		var want_open := opened.has(n) or _buried(wd)            # zasypane zawałem z danych mapy nie wraca, dopóki stoi skała
 		if _opened_walls.has(n) and not want_open:
 			_close_wall(wd)
 		elif not _opened_walls.has(n) and want_open:
@@ -2204,10 +2206,20 @@ func board_total(wall_name: String) -> int:
 
 ## Przegroda, którą zabija się deskami: deski `%`, pusty otwór `:` i drzwi budynku — wyważone albo już zabite (W4).
 func _nailable(wd: Dictionary) -> bool:
+	if _buried(wd):
+		return false
 	if String(wd["material"]) == "planks":
 		return true
 	var n := String(wd["name"])
 	return bool(wd.get("door", false)) and (_opened_walls.has(n) or door_planks.has(n))
+
+## Czy przegrodę `wd` zasypał zawał z danych mapy (jej kafle leżą w obszarze, który stał się skałą).
+func _buried(wd: Dictionary) -> bool:
+	for rc: Array in _blocks:
+		for cell: Vector2i in wd["cells"]:
+			if cell.x >= int(rc[0]) and cell.x <= int(rc[2]) and cell.y >= int(rc[1]) and cell.y <= int(rc[3]):
+				return true
+	return false
 
 ## Materiał przegrody, która stoi (albo stanie) w miejscu `wd`: drzwi zabite deskami — deski (W4), reszta — z danych mapy.
 func wall_mat(wd: Dictionary) -> String:

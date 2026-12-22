@@ -59,6 +59,7 @@ func run(m: Node2D) -> void:
 		return
 	door.board = []                                              # tablica z ustawień gracza (Settings.range_board) nie miesza się do testu
 	await _t_static()
+	_t_view_static()
 	_t_sights()
 	_t_records()
 	await _t_door()
@@ -111,6 +112,24 @@ func _t_static() -> void:
 
 ## Przyrządy celownicze: przy pełnym celowaniu szczerbinka i muszka modelu (gun_<klucz>.json z gun_proc.py) leżą na osi kamery (x = y = 0,
 ## przed okiem, muszka dalej) — linia przyrządów to linia strzału ze środka ekranu.
+## Obraz bez okna: kulochwyt, sprężyna odrzutu i mieszanie obrazu rąk (audyt 2026-12-22).
+func _t_view_static() -> void:
+	var eye := Vector3(0.0, 1.62, 0.0)
+	var up: Array = RangeView.trap_point(eye, Vector3(0.4, 1.7, -RangeSim.LANE_L))
+	var low: Array = RangeView.trap_point(eye, Vector3(0.4, 0.3, -RangeSim.LANE_L))
+	check("kulochwyt: blacha górą do strzelca (%.1f m), stopą w głąb (%.1f m); wał piasku przed nią" % [RangeView.TRAP_TOP.x, RangeView.TRAP_FOOT.x],
+		RangeView.TRAP_TOP.x > RangeView.TRAP_FOOT.x and RangeView.BERM_TOE.x > RangeView.BERM_TOP.x and RangeView.slope_normal(RangeView.TRAP_TOP, RangeView.TRAP_FOOT).y < 0.0)
+	check("ślad na kulochwycie leży na blasze (z %.2f) albo na piasku (z %.2f), nie w powietrzu" % [(up[0] as Vector3).z, (low[0] as Vector3).z],
+		not up[2] and low[2] and (up[1] as Vector3).z > 0.0 and (low[1] as Vector3).y > 0.0 and (up[0] as Vector3).z > RangeView.TRAP_FOOT.x and (up[0] as Vector3).z < RangeView.TRAP_TOP.x)
+	var worst := 0.0
+	for dt: float in [1.0 / 240.0, 1.0 / 60.0, 0.08, 0.15, 0.4]:     # także przycięcia: jeden krok na klatkę rozbiegał się powyżej ~60 ms
+		var st: Array[Vector3] = [Vector3.ZERO, RangeView.REC_IMPULSE]
+		for i in 60:
+			st = RangeView.recoil_step(st[0], st[1], dt)
+			worst = maxf(worst, st[0].length())
+		worst = maxf(worst, st[0].length())
+	check("odrzut: sprężyna nie rozbiega się przy przycięciach (najdalej %.3f m)" % worst, worst < 0.06)
+
 func _t_sights() -> void:
 	var bad := PackedStringArray()
 	var n := 0

@@ -42,12 +42,10 @@ W logu nie może być `SCRIPT ERROR`, `Parse Error`, `ERROR:` ani `Leaked instan
 3. Jeśli testujesz pod xvfb / bez GPU, dodaj `--rendering-driver opengl3`.
 4. **Po zakończeniu usuń `prototype/override.cfg`** — nie jest w `.gitignore` i nie wolno go commitować!
 
-## 3. Raport FUN i reguła Gate 0
+## 3. Raport FUN i Gate 0
 
-Dopóki `GDD.md` §23.3 nie ma wpisów z min. 5 zewnętrznych playtestów (`GATE0_PLAN.md` R0):
-- **Wolno:** naprawiać błędy, stroić rdzeń (Uwaga, Stalker, broń, baterie, mapy kampanii), poprawiać wydajność, przygotowywać playtest/demo, porządkować repozytorium.
-- **Nie wolno** (bez jawnego zawieszenia reguły przez użytkownika lub wpisu w §23.3): dodawać nowych stanowisk, broni, modeli, wrogów, map, trybów ani warstw warsztatu i przebudowywać kart stanowisk.
-- Postęp mierz z `prototype/`:
+- Zamrożenie zawartości (`GATE0_PLAN.md` R0) jest **wyłączone od 2026-12-22**: do playtestów w styczniu 2027 trwa pełny refaktoring do jakości AAA. Nowe i przebudowane modele, wrogowie, mapy i stanowiska nie wymagają wyjątku ani wpisu w `GDD.md` §23.3.
+- Postęp do playtestu mierz z `prototype/`:
   ```bash
   python tools/fun_report.py --gate0 --by-map
   ```
