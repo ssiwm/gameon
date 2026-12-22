@@ -10,15 +10,17 @@ const SLOTS := 8                  ## ran w shaderze: 6 z faz i SHOTS od pociskó
 const SHOTS := 2
 const OPEN_T := 0.6               ## s: tyle otwiera się rana po zmianie fazy na żywo
 const STAGE_RUN := Vector2(1.6, 2.6)       ## strużka z rany fazy: od, do (promienie rany)
-## Faza → rany [kość, punkt, na zewnątrz ciała, promień] w układzie modelu; punkt dociąga się do skóry tej kości. Na dużych gładkich miejscach
-## zwróconych do kamery (płyty kopuły i barku, czoło, przedramię): między mackami i pod okapem pancerza rana ginęła w cieniach.
+## Faza → rany [kość, punkt, na zewnątrz ciała, promień, rysy na pancerzu] w układzie modelu; punkt dociąga się do skóry tej kości. Na dużych
+## gładkich miejscach zwróconych do kamery (płyty kopuły i barku, czoło, przedramię): między mackami i pod okapem pancerza rana ginęła w cieniach.
+## Rana to kula w świecie, więc część ciała, która podejdzie za blisko, też by ją dostała: na barku leży tam, gdzie uniesiony nie wchodzi z nią pod
+## kopułę, a szpon jest bez rys (sam prawie nie ma pancerza, a rysy przeskakiwałyby na kopułę, przed którą przechodzi).
 const STAGES := {
-	2: [["Head", Vector3(0.165, 1.005, 0.186), Vector3(0.40, 0.62, 0.67), 0.085],
-		["Arm_L", Vector3(-0.385, 0.750, 0.020), Vector3(-0.47, 0.30, 0.83), 0.085],
-		["Head", Vector3(0.050, 0.900, 0.235), Vector3(0.26, 0.40, 0.88), 0.055]],
-	3: [["Head", Vector3(-0.030, 1.030, 0.272), Vector3(-0.02, 0.64, 0.77), 0.105],
-		["Head", Vector3(-0.270, 0.880, 0.123), Vector3(-0.78, 0.20, 0.59), 0.085],
-		["Claw_R", Vector3(0.350, 0.500, 0.289), Vector3(0.22, 0.44, 0.87), 0.065]],
+	2: [["Head", Vector3(0.165, 1.005, 0.186), Vector3(0.40, 0.62, 0.67), 0.085, 1.0],
+		["Arm_L", Vector3(-0.313, 0.724, 0.072), Vector3(-0.35, 0.40, 0.85), 0.080, 1.0],
+		["Head", Vector3(0.050, 0.900, 0.235), Vector3(0.26, 0.40, 0.88), 0.055, 1.0]],
+	3: [["Head", Vector3(-0.030, 1.030, 0.272), Vector3(-0.02, 0.64, 0.77), 0.105, 1.0],
+		["Head", Vector3(-0.270, 0.880, 0.123), Vector3(-0.78, 0.20, 0.59), 0.085, 1.0],
+		["Claw_R", Vector3(0.350, 0.500, 0.289), Vector3(0.22, 0.44, 0.87), 0.065, 0.0]],
 }
 const EYES := [Vector3(-0.088, 0.812, 0.230), Vector3(0.085, 0.806, 0.227)]      ## przód gałek (układ modelu)
 const EYE_R := 0.027
@@ -37,7 +39,8 @@ uniform float eye_hot = 0.0;
 """
 ## Rany Żyły zamiast `body_wounds.gd: FRAG`. Na mięsie jak u Trzoska: czarny, mokry lej i strużka. Pancerz (rozpoznany po barwie) pęka: od dziury
 ## biegną cienkie rysy, a w dziurze widać surowe mięso, więc rana odcina się od szarych płyt. Brzeg poszarpany we własnym układzie rany: atlas Żyły
-## ma 652 wyspy, więc wzór z UV skakałby na szwach. Nic nie świeci.
+## ma 652 wyspy, więc wzór z UV skakałby na szwach. Nic nie świeci. Rysy tylko na pancerzu, blisko rany i na jej głębokości; `mod` domyka je za raną,
+## gdzie kąt przeskakuje z π na −π.
 const WOUND_FRAG := """
 	if (pin_n > 0) {
 		vec3 pw = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -51,27 +54,33 @@ const WOUND_FRAG := """
 			vec3 q = (pw - pin_at[i].xyz) / max(pin_at[i].w, 1.0e-4);
 			float run_to = pin_down[i].w;
 			float len = length(q);
-			if (len > max(2.6, run_to + 0.5)) {
+			if (len > max(1.7, run_to + 0.5)) {
 				continue;
 			}
 			float k = pin_out[i].w;
 			float seed = float(i) * 1.7;
 			float a = dot(q, pin_down[i].xyz);
 			float s = dot(q, normalize(cross(pin_down[i].xyz, pin_out[i].xyz)));
-			float r = len + 0.16 * sin(s * 7.3 + seed + 1.7 * sin(a * 5.1)) * sin(a * 6.7 + 1.3 * sin(s * 4.9 + seed)) + 0.07 * sin(s * 17.0) * sin(a * 19.0 + seed);
-			pk = max(pk, (1.0 - smoothstep(0.50, 0.60, r)) * k);
-			pb = max(pb, (1.0 - smoothstep(0.70, 1.15, r)) * k);
-			deep = max(deep, (1.0 - smoothstep(0.12, 0.46, r)) * k);
-			float turn = atan(s, a) * 1.114 + seed + 0.16 * sin(len * 5.0 + seed) + 0.05 * sin(len * 17.0);      // 7 rys dookoła
-			float ray = fract(turn) - 0.5;
-			float reach = 1.15 + 1.1 * fract(sin((floor(turn) + seed) * 12.99) * 43.7);
-			crack = max(crack, (1.0 - smoothstep(0.012, 0.05, abs(ray) / 1.114 * len)) * (1.0 - smoothstep(reach - 0.5, reach, len)) * k);
-			if (run_to > 0.05) {
+			float deep_q = abs(dot(q, pin_out[i].xyz));
+			if (len < 1.38) {
+				float r = len + 0.16 * sin(s * 7.3 + seed + 1.7 * sin(a * 5.1)) * sin(a * 6.7 + 1.3 * sin(s * 4.9 + seed)) + 0.07 * sin(s * 17.0) * sin(a * 19.0 + seed);
+				pk = max(pk, (1.0 - smoothstep(0.50, 0.60, r)) * k);
+				pb = max(pb, (1.0 - smoothstep(0.70, 1.15, r)) * k);
+				deep = max(deep, (1.0 - smoothstep(0.12, 0.46, r)) * k);
+			}
+			if (shell * pin_crack[i] > 0.001 && len > 0.05 && len < 1.7) {
+				float turn = atan(s, a + 1.0e-5) * (7.0 / 6.2831853) + seed + 0.16 * sin(len * 5.0 + seed) + 0.05 * sin(len * 17.0);      // 7 rys dookoła
+				float ray = fract(turn) - 0.5;
+				float reach = 0.95 + 0.75 * fract(sin((mod(floor(turn), 7.0) + seed) * 12.99) * 43.7);
+				crack = max(crack, (1.0 - smoothstep(0.012, 0.05, abs(ray) / 1.114 * len)) * (1.0 - smoothstep(reach - 0.5, reach, len))
+					* (1.0 - smoothstep(0.7, 1.0, deep_q)) * k * pin_crack[i]);
+			}
+			if (run_to > 0.05 && a > 0.1 && a < run_to + 0.05) {
 				float cc = s - 0.1 * sin(a * 5.0 + float(i) * 2.1);
 				float wid = mix(0.26, 0.10, clamp(a / run_to, 0.0, 1.0));
 				float run = (1.0 - smoothstep(wid * 0.5, wid, abs(cc))) * smoothstep(0.1, 0.35, a) * (1.0 - smoothstep(run_to - 0.15, run_to, a));
 				float bead = (1.0 - smoothstep(0.08, 0.14, length(vec2(a - run_to + 0.1, cc)))) * step(0.5, run_to);
-				pd = max(pd, max(run, bead) * k * (1.0 - smoothstep(1.3, 1.9, abs(dot(q, pin_out[i].xyz)))));      // tylko po tej stronie ciała
+				pd = max(pd, max(run, bead) * k * (1.0 - smoothstep(1.3, 1.9, deep_q)));      // tylko po tej stronie ciała
 			}
 		}
 		vec3 raw_flesh = vec3(0.30, 0.020, 0.016) * (0.35 + 3.0 * dot(c, vec3(0.333))) * mix(1.0, 0.30, deep);
@@ -123,7 +132,7 @@ var _hot := 0.0
 
 
 static func fn() -> String:
-	return FN.replace("[3]", "[%d]" % SLOTS)
+	return FN.replace("[3]", "[%d]" % SLOTS) + "uniform float pin_crack[%d];        // rysy na pancerzu wokół rany 0..1\n" % SLOTS
 
 
 func slots() -> int:
@@ -182,7 +191,7 @@ static func _spots_on_skin(sk: Skeleton3D, mesh: MeshInstance3D) -> Dictionary:
 			var main := sk.find_bone(row[0])
 			var rest: Transform3D = binds[binds.find_custom(func(b: Array) -> bool: return int(b[0]) == main)][1]
 			out[ph].append({"bone": main, "at": rest * verts[best], "hold": hold, "down": (rest.basis * Vector3.DOWN).normalized(),
-				"out": (rest.basis * (row[2] as Vector3)).normalized(), "r": float(row[3])})
+				"out": (rest.basis * (row[2] as Vector3)).normalized(), "r": float(row[3]), "crack": float(row[4])})
 	return out
 
 
@@ -218,6 +227,7 @@ func stage(to: int, ready: bool, mats: Array) -> void:
 			var s: Dictionary = _spots[ph][i]
 			var size := float(s["r"]) * _scale
 			var w := {"bone": s["bone"], "at": s["at"], "hold": s["hold"], "down": s["down"], "out": s["out"], "r": size, "r0": size, "k": 1.0,
+				"crack": s["crack"],
 				"run": 0.0, "to": lerpf(STAGE_RUN.x, STAGE_RUN.y, fposmod(0.37 * float(i) + 0.61 * float(ph), 1.0)), "open": 0.0}
 			_fixed.append(w)
 			if not ready:
@@ -247,11 +257,56 @@ func _size(w: Dictionary) -> float:
 	return float(w["r"]) * lerpf(0.35, 1.0, 1.0 - (1.0 - o) * (1.0 - o))
 
 
+func push(sk: Skeleton3D, mats: Array, grow: float) -> void:
+	super(sk, mats, grow)
+	var crack := PackedFloat32Array(_all().map(func(w: Dictionary) -> float: return float(w.get("crack", 1.0))))
+	crack.resize(SLOTS)
+	for m in mats:
+		(m as ShaderMaterial).set_shader_parameter("pin_crack", crack)
+
+
+## Restart walki i ożywienie: bez ran, a oczy i puls od zera także wtedy, gdy Żyły nie ma w kadrze i `live` nie biegnie.
 func clear(mats: Array) -> void:
 	super(mats)
 	_fixed.clear()
 	_opened.clear()
 	_stage = 0
+	_state = -1
+	_hz = 0.0
+	_amp = 0.0
+	_ph = 0.0
+	_hot = 0.0
+	for m in mats:
+		(m as ShaderMaterial).set_shader_parameter("pulse", Vector4.ZERO)
+		(m as ShaderMaterial).set_shader_parameter("eye_hot", 0.0)
+
+
+## Uderzenia serca na sekundę i siła pulsu. „Reduce Effects” zatrzymuje puls całego ciała, tempo zostaje.
+func _beat(info: Dictionary, dead: bool) -> Vector2:
+	var awake := int(info.get("state", 0)) == 1 and not dead
+	var beat: Vector2 = BEAT[clampi(int(info.get("phase", 1)), 1, 3) if awake else 0]
+	return Vector2(beat.x, 0.0 if dead or bool(info.get("calm", false)) else beat.y)
+
+
+func _glow(info: Dictionary, dead: bool) -> float:
+	if dead or int(info.get("state", 0)) != 1:
+		return 0.0
+	var hot := EYE_IDLE
+	if bool(info.get("stunned", false)):
+		hot = EYE_DIM
+	elif int(info.get("atk", 0)) != 0:                # każda zapowiedź: macka, kula i fala
+		hot = lerpf(EYE_IDLE, EYE_HOT, 1.0 - clampf(float(info.get("windup_left", 0.0)) / maxf(float(info.get("windup_dur", 0.0)), 0.01), 0.0, 1.0))
+	return hot * (1.0 - clampf(float(info.get("sink", 0.0)) * 2.5, 0.0, 1.0))
+
+
+## Poza kadrem, bez szkieletu: rany nowej fazy od razu gotowe i bez krwi, a oczy i puls w bieżącym stanie. Wracając w kadr, Żyła niczego nie dogania.
+func away(mats: Array, info: Dictionary, dead: bool) -> void:
+	stage(int(info.get("phase", 1)), true, mats)
+	_state = int(info.get("state", 0))
+	_hot = _glow(info, dead)
+	var beat := _beat(info, dead)
+	_hz = beat.x
+	_amp = beat.y
 
 
 ## Serce i oczy: `info` — kontrakt widoku bossa (`boss.gd: view_info`). Tempo i siła zmieniają się płynnie, a faza jest całkowana, więc puls nie przeskakuje.
@@ -259,20 +314,11 @@ func live(delta: float, sk: Skeleton3D, mats: Array, info: Dictionary, dead: boo
 	var state := int(info.get("state", 0))
 	stage(int(info.get("phase", 1)), _state != 1, mats)
 	_state = state
-	var awake := state == 1 and not dead
-	var beat: Vector2 = BEAT[clampi(int(info.get("phase", 1)), 1, 3) if awake else 0]
+	var beat := _beat(info, dead)
 	_hz = move_toward(_hz, beat.x, delta * 1.5) if _hz > 0.0 else beat.x
-	_amp = move_toward(_amp, 0.0 if dead else beat.y, delta / DIE_T)
+	_amp = move_toward(_amp, beat.y, delta / DIE_T)
 	_ph = fposmod(_ph + delta * _hz, 1.0)
-	var hot := 0.0
-	if awake:
-		hot = EYE_IDLE
-		if bool(info.get("stunned", false)):
-			hot = EYE_DIM
-		elif bool(info.get("winding", false)) or bool(info.get("spitting", false)):
-			hot = lerpf(EYE_IDLE, EYE_HOT, 1.0 - clampf(float(info.get("windup_left", 0.0)) / maxf(float(info.get("windup_dur", 0.0)), 0.01), 0.0, 1.0))
-		hot *= 1.0 - clampf(float(info.get("sink", 0.0)) * 2.5, 0.0, 1.0)
-	_hot = move_toward(_hot, hot, delta * 5.0)
+	_hot = move_toward(_hot, _glow(info, dead), delta * 5.0)
 	var heart := sk.global_transform * sk.get_bone_global_pose(_heart).origin
 	var head := sk.global_transform * sk.get_bone_global_pose(_head)
 	var eyes := PackedVector4Array()

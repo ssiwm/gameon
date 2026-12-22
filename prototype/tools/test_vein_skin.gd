@@ -5,8 +5,9 @@ extends SceneTree
 ##
 ## Faza 1 bez ran, w fazie 2 trzy, w fazie 3 sześć, a pierwsze się pogłębiają; otwierają się raz i raz dają krew. Dołączający w fazie 3 widzi te same
 ## rany w tych samych miejscach od pierwszej paczki, bez otwierania. Rany leżą na skórze w ciosach, ryku, ogłuszeniu i na zwłokach. Pociski dokładają
-## najwyżej dwie, w ranę fazy i w Żyłę w ziemi żadnej. Restart i ożywienie czyszczą. Jeden shader na całą walkę. Puls bez skoku fazy, po śmierci staje.
-## Oczy świecą tylko w walce i trzymają się gałek. Inne rodzaje wrogów bez zmian.
+## najwyżej dwie, w ranę fazy i w Żyłę w ziemi żadnej. Rana nie przechodzi na część ciała, która w zamachu podejdzie obok. Restart i ożywienie czyszczą
+## od pierwszej klatki, także poza kadrem, a faza zmieniona poza kadrem daje gotowe rany bez krwi. Jeden shader na całą walkę. Puls bez skoku fazy,
+## po śmierci i z „Reduce Effects” staje. Oczy świecą tylko w walce, jaśnieją w każdej zapowiedzi i trzymają się gałek. Inne rodzaje wrogów bez zmian.
 const Enemy := preload("res://scripts/enemy3d.gd")
 const VeinSkin := preload("res://scripts/vein_skin.gd")
 const BodyWounds := preload("res://scripts/body_wounds.gd")
@@ -14,6 +15,7 @@ const DT := 1.0 / 60.0
 const PX := 1.8 / 22.0
 const OFF := 0.02                 ## m: najdalej od środka rany do najbliższego wierzchołka skóry (model 4,7 m; promień rany 0,22–0,42 m)
 const EYE_OFF := 0.10             ## m: najdalej od środka żaru do skóry gałki
+const SPILL := Vector2i(4, 40)    ## najwięcej wierzchołków obcej części ciała w dziurze rany i w rysach (jest 0 i 28)
 
 var _fails := 0
 var _frames := 0
@@ -34,7 +36,9 @@ func _process(_delta: float) -> bool:
 	_joined()
 	_shots()
 	_poses()
+	_spill()
 	_life()
+	_away()
 	_others()
 	_cost()
 	print("[VEIN-SKIN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
@@ -54,7 +58,7 @@ func _info(over := {}) -> Dictionary:
 	var d := {"state": 1, "phase": 1, "move": 0, "atk": 0, "atk_side": 0.0, "winding": false, "spitting": false, "maw_open": false,
 		"stunned": false, "sink": 0.0, "face": 0.0, "hit_seq": 0, "hit_at": Vector2.ZERO, "alive": true, "attack_seq": 0, "attack_action": "",
 		"windup_left": 0.0, "windup_dur": 0.0, "windup_turn": 0.0, "strike_t": INF, "strike_side": 0.0, "move_left": 0.0, "move_dur": 0.0,
-		"flinch": 0.0, "waiting": false, "deck": 0.0, "hump_lit": false, "hp_frac": 1.0}
+		"flinch": 0.0, "waiting": false, "deck": 0.0, "hump_lit": false, "hp_frac": 1.0, "calm": false}
 	d.merge(over, true)
 	return d
 
@@ -84,17 +88,18 @@ func _stages() -> void:
 	_step(e, {"state": 0}, 0.5)
 	_step(e, {}, 1.0)
 	var code := (e._mats[0] as ShaderMaterial).shader
-	_ok(_n(e) == 0 and (e.vein_points()["opened"] as Array).is_empty(), "w fazie 1 bez ran")
+	_ok(_n(e) == 0 and e.take_vein_opened().is_empty(), "w fazie 1 bez ran")
 	_step(e, {"phase": 2})
 	var first := _r(e, 0)
-	var opened: Array = e.vein_points()["opened"]
-	_ok(_n(e) == 3 and opened.size() == 3 and (e.vein_points()["opened"] as Array).is_empty(), "faza 2: trzy rany, każda krwawi raz (%d, %d)" % [_n(e), opened.size()])
+	e.vein_points()                                  # plwocina pyta o gardło w tej samej klatce: krew z ran ma zostać
+	var opened: Array = e.take_vein_opened()
+	_ok(_n(e) == 3 and opened.size() == 3 and e.take_vein_opened().is_empty(), "faza 2: trzy rany, każda krwawi raz (%d, %d)" % [_n(e), opened.size()])
 	_step(e, {"phase": 2}, 2.5)
 	var grown := _r(e, 0)
 	var run: float = (_par(e, "pin_down") as PackedVector4Array)[0].w
 	_ok(first < grown * 0.6 and run > 1.0, "rana otwiera się (%.2f → %.2f m), a strużka spływa (%.1f promienia)" % [first, grown, run])
 	_step(e, {"phase": 3})
-	opened = e.vein_points()["opened"]
+	opened = e.take_vein_opened()
 	_step(e, {"phase": 3}, 2.5)
 	_ok(_n(e) == 6 and opened.size() == 3 and _r(e, 0) > grown * 1.1, "faza 3: sześć ran, trzy nowe, pierwsze głębsze (%.2f → %.2f m)" % [grown, _r(e, 0)])
 	_ok((e._mats[0] as ShaderMaterial).shader == code, "jeden shader na wszystkie fazy")
@@ -124,7 +129,7 @@ func _joined() -> void:
 		if asleep:
 			_step(e, {"state": 0})
 		_step(e, {"phase": 3})
-		var ready: bool = _n(e) == 6 and (e.vein_points()["opened"] as Array).is_empty()
+		var ready: bool = _n(e) == 6 and e.take_vein_opened().is_empty()
 		# rany żyją w układzie kości, więc porównanie w tej samej pozie: miejsca z jednego modelu na kościach drugiego
 		var far := 0.0
 		for i in _n(e):
@@ -236,6 +241,94 @@ func _poses() -> void:
 	_ok(worst < OFF, "na zwłokach rany zostają na skórze (najdalej %.3f m)" % worst)
 	e.queue_free()
 
+## Rana jest kulą w świecie, więc maluje też to, co wejdzie w jej zasięg. Liczone jak w `WOUND_FRAG`: wierzchołki, które w spokoju są daleko od rany,
+## a w zamachu trafiają w jej dziurę (0,55 promienia) albo w rysy na pancerzu (1,7 promienia, głębokość do 0,85).
+func _spill() -> void:
+	var e := _make()
+	_step(e, {"phase": 1}, 0.3)
+	_step(e, {"phase": 3}, 3.0)
+	var orm := (e._mats[0] as ShaderMaterial).get_shader_parameter("orm_tex") as Texture2D
+	var img := orm.get_image()
+	if img.is_compressed():
+		img.decompress()
+	var uv: PackedVector2Array = e._mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	var shell := PackedByteArray()
+	for v in _p.size():
+		shell.append(1 if img.get_pixelv(Vector2i((uv[v] * Vector2(img.get_size())).floor()).clamp(Vector2i.ZERO, img.get_size() - Vector2i.ONE)).b < 0.2 else 0)
+	var calm := _skin(e)
+	var home: Array[Vector3] = []
+	for i in 6:
+		home.append(_at(e, i))
+	var most := Vector2i.ZERO
+	var where := ["", ""]
+	for c: Array in [["macka w lewo", {"atk": 1, "atk_side": -1.0, "face": -1.0}, 0.9], ["macka w prawo", {"atk": 1, "atk_side": 1.0, "face": 1.0}, 0.9],
+			["fala", {"atk": 3}, 1.1], ["fala w prawo", {"atk": 3, "face": 1.0}, 1.1]]:
+		_step(e, {"phase": 3, "face": float((c[1] as Dictionary).get("face", 0.0))}, 0.6)
+		for part in 4:
+			var over: Dictionary = c[1]
+			over.merge({"phase": 3, "winding": int(over["atk"]) == 1, "windup_dur": c[2], "windup_left": float(c[2]) * (0.76 - 0.25 * part)}, true)
+			_step(e, over, float(c[2]) / 4.0)
+			var skin := _skin(e)
+			var outs := _par(e, "pin_out") as PackedVector4Array
+			var cracks := _par(e, "pin_crack") as PackedFloat32Array
+			for i in 6:
+				var at := _at(e, i)
+				var r := _r(e, i)
+				var o := Vector3(outs[i].x, outs[i].y, outs[i].z)
+				var n := Vector2i.ZERO
+				for v in skin.size():
+					var q := (skin[v] - at) / r
+					var d := q.length_squared()
+					if d > 1.7 * 1.7:
+						continue
+					var rest := calm[v].distance_to(home[i]) / r
+					if d < 0.55 * 0.55 and rest > 1.3:
+						n.x += 1
+					if rest > 2.8 and shell[v] == 1 and cracks[i] > 0.0 and absf(q.dot(o)) < 0.85:
+						n.y += 1
+				if n.x > most.x:
+					most.x = n.x
+					where[0] = "%s, rana %d" % [c[0], i]
+				if n.y > most.y:
+					most.y = n.y
+					where[1] = "%s, rana %d" % [c[0], i]
+	_ok(shell.count(1) > 3000 and most.x <= SPILL.x and most.y <= SPILL.y, "rana nie przechodzi na inną część ciała (dziura %d wierzch.: %s; rysy %d: %s)" % [most.x, where[0], most.y, where[1]])
+	e.queue_free()
+
+func _hot(e: Enemy) -> float:
+	return float(_par(e, "eye_hot"))
+
+func _amp(e: Enemy) -> float:
+	return (_par(e, "pulse") as Vector4).w
+
+## Poza kadrem `pose` nie liczy szkieletu: rany i oczy mają być gotowe w pierwszej klatce po powrocie, a restart ma zgasić je od razu.
+func _away() -> void:
+	var e := _make()
+	_step(e, {}, 0.5)
+	e.skip_skeleton = true
+	_step(e, {"phase": 3}, 0.1)
+	e.skip_skeleton = false
+	_step(e, {"phase": 3})
+	var r0 := _r(e, 0)
+	var blood := e.take_vein_opened().size()
+	_step(e, {"phase": 3}, 2.0)
+	_ok(_n(e) == 6 and blood == 0 and is_equal_approx(r0, _r(e, 0)), "faza zmieniona poza kadrem: po powrocie gotowe rany bez krwi (%.2f → %.2f m, %d)" % [r0, _r(e, 0), blood])
+	for off in [false, true]:
+		_step(e, {"phase": 3, "atk": 3, "windup_left": 0.0, "windup_dur": 1.1}, 0.8)
+		var lit := _hot(e)
+		e.skip_skeleton = off
+		_step(e, {"state": 0})
+		_ok(lit > 2.0 and _hot(e) == 0.0 and _amp(e) < 0.05 and _n(e) == 0, "restart w zapowiedzi (%s): oczy gasną w pierwszej klatce (%.2f → %.2f)" % ["poza kadrem" if off else "w kadrze", lit, _hot(e)])
+		e.skip_skeleton = false
+	_step(e, {"state": 0})
+	_step(e, {"phase": 3})
+	var again := e.take_vein_opened().size()
+	e.revive()
+	_step(e, {"phase": 3})
+	again += e.take_vein_opened().size()
+	_ok(_n(e) == 6 and again == 0, "po restarcie i po ożywieniu faza 3 od razu daje gotowe rany (krew z %d)" % again)
+	e.queue_free()
+
 func _life() -> void:
 	var e := _make()
 	_step(e, {"state": 0}, 1.0)
@@ -264,6 +357,15 @@ func _life() -> void:
 		_step(e, {"phase": 3, "atk": 1, "winding": true, "atk_side": 1.0, "windup_left": 0.9 - i * DT, "windup_dur": 0.9})
 	var hot := float(_par(e, "eye_hot"))
 	_ok(is_equal_approx(idle, VeinSkin.EYE_IDLE) and hot > VeinSkin.EYE_HOT * 0.9, "oczy żarzą się w walce, a w zapowiedzi ciosu jaśnieją (%.2f → %.2f)" % [idle, hot])
+	for k in ["plucie", "fala"]:
+		_step(e, {"phase": 3}, 0.6)
+		_step(e, {"phase": 3, "atk": 2 if k == "plucie" else 3, "spitting": k == "plucie", "windup_left": 0.0, "windup_dur": 1.0}, 0.5)
+		_ok(is_equal_approx(_hot(e), VeinSkin.EYE_HOT), "oczy jaśnieją też w zapowiedzi: %s (%.2f)" % [k, _hot(e)])
+	_step(e, {"phase": 3, "stunned": true, "maw_open": true}, 0.8)
+	_ok(is_equal_approx(_hot(e), VeinSkin.EYE_DIM), "ogłuszona: oczy przygasają (%.2f)" % _hot(e))
+	var strong := _amp(e)
+	_step(e, {"phase": 3, "calm": true}, 2.0)
+	_ok(strong > 0.8 and _amp(e) == 0.0 and _hot(e) > 0.0, "„Reduce Effects”: ciało nie pulsuje (%.2f → %.2f)" % [strong, _amp(e)])
 	_step(e, {"phase": 3, "move": 3, "sink": 1.0}, 0.6)
 	_ok(float(_par(e, "eye_hot")) == 0.0, "pod podłogą oczy gasną")
 	_step(e, {"phase": 3}, 0.5)

@@ -3428,6 +3428,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if _vein_rig == null:                                # Żyła nie ma gestów z `enemy_motion.gd`
 		_advance_motion(delta, anim)
 	if skip_skeleton:
+		if _vein_rig != null:
+			(_pins as VeinSkin).away(_mats, _vein_info, _dead)
 		_skipped = true
 		_prev_anim = anim
 		return
@@ -5125,16 +5127,18 @@ func _pose_vein_rig(delta: float) -> void:
 	_pivot.rotation = Vector3(0.0, float(out["yaw"]), 0.0)
 	_pivot.scale = Vector3(_scale, _scale * float(out["squash"]), _scale)
 
-## Miejsca na ciele Żyły w świecie 3D dla jej efektów (`vein_fx.gd`): gardło, końce szponów i nadgarstki oraz rany właśnie otwarte zmianą fazy
-## (`opened`, każda raz).
+## Miejsca na ciele Żyły w świecie 3D dla jej efektów (`vein_fx.gd`): gardło, końce szponów i nadgarstki.
 func vein_points() -> Dictionary:
 	if _vein_rig == null:
 		return {}
 	var out: Dictionary = _vein_rig.points()
 	for k in out:
 		out[k] = _sk.global_transform * (out[k] as Vector3)
-	out["opened"] = (_pins as VeinSkin).take_opened(_sk)
 	return out
+
+## Rany właśnie otwarte zmianą fazy, każda raz (`vein_skin.gd`): z nich `vein_fx.gd` puszcza krew.
+func take_vein_opened() -> Array:
+	return (_pins as VeinSkin).take_opened(_sk) if _vein_rig != null else []
 
 func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -> void:
 	var d := String(_spec["deform"])
