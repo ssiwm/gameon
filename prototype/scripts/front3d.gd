@@ -1910,6 +1910,17 @@ static func _wet_nobog_k(x: float, z: float) -> float:
 	return maxf(_mud_k(x, z), _stream_k(x, z))
 
 
+## Skopana ziemia po zawale (`Level3D.bare`): bez runa i rekwizytów.
+static func _bare(x: float, z: float) -> bool:
+	return Level3D.bare.is_valid() and bool(Level3D.bare.call(x, z))
+
+
+## Dokłada węzeł z kolumn `gc` do podłoża wersji, która właśnie powstaje: gaśnie razem z płytą, gdy kamera schodzi pod ziemię.
+static func add_ground(n: Node3D, gc: Vector2i) -> void:
+	n.set_meta("gc", gc)
+	_ground_nodes.append(n)
+
+
 static func _in_foot(x: float, z: float, k := 1.0) -> bool:
 	_feet_index()
 	var rx := FOOT.x * k + 0.01
@@ -2328,7 +2339,7 @@ static func _ground_cover(parent: Node3D) -> void:
 		for _n in int((x1 - x0) * (GROUND_GRASS_M if models else GROUND_GRASS)):
 			var x := rng.randf_range(x0, x1)
 			var z := z0 + (z1 - z0) * pow(rng.randf(), 1.3)
-			if _in_foot(x, z) or _span_y(g, x) < float(g["base"]) - 0.3 or _wet_nobog_k(x, z) > 0.55:
+			if _in_foot(x, z) or _span_y(g, x) < float(g["base"]) - 0.3 or _wet_nobog_k(x, z) > 0.55 or _bare(x, z):
 				continue                                     # bez runa na dnie dołka przed szybem i na bagnie
 			var bog := _bog_k(x, z) > 0.55                   # bagno przy korycie: po losowaniach (`_wet_nobog_k`)
 			var hmax := 0.3 + 0.12 * (z - zf)
@@ -2374,7 +2385,7 @@ static func _ground_cover(parent: Node3D) -> void:
 			var pname: String = GROUND_PROPS[k % GROUND_PROPS.size()]
 			k += 1
 			var mm := Level3D.model_mesh(pname)
-			if not mm.is_empty() and not _in_foot(x, z, 1.25) and level_at(x) and _wet_k(x, z) < 0.05:
+			if not mm.is_empty() and not _in_foot(x, z, 1.25) and level_at(x) and _wet_k(x, z) < 0.05 and not _bare(x, z):
 				var local: Transform3D = mm[1]
 				var ab := local * (mm[0] as Mesh).get_aabb()
 				var big := maxf(maxf(ab.size.x, ab.size.z), 0.001)
@@ -2493,7 +2504,7 @@ static func _clump_cover(mxf: Dictionary, mxf_win: Dictionary, rng: RandomNumber
 					x += rng.randf_range(-0.9, 0.9)
 					z += rng.randf_range(-0.45, 0.45)
 				var yg := ground_y(x, z)
-				if yg == -INF or _wet_nobog_k(x, z) > 0.3:
+				if yg == -INF or _wet_nobog_k(x, z) > 0.3 or _bare(x, z):
 					continue
 				var h := minf(rng.randf_range(hr.x, hr.y), 0.3 + 0.2 * (z - _front_z(x)))
 				var nm := String(names[rng.randi() % names.size()])
@@ -2535,7 +2546,7 @@ static func _grass_tufts(parent: Node3D, rng: RandomNumberGenerator, z1: float) 
 			var n := noise.get_noise_2d(x, z) * 0.5 + 0.5
 			if rng.randf() > smoothstep(0.05, 0.45, n) * lerpf(0.75, 1.0, clampf((z - zf) / TUFT_NEAR, 0.0, 1.0)):
 				continue
-			if _in_foot(x, z, 0.6) or _span_y(g, x) < float(g["base"]) - 0.3:
+			if _in_foot(x, z, 0.6) or _span_y(g, x) < float(g["base"]) - 0.3 or _bare(x, z):
 				continue
 			# `_wet_nobog_k`, `_bog_k` i nierówność w `ground_y` z tych samych składników, liczonych raz (E3: ok. 0,3 s na 1.1)
 			var mk := _mud_k(x, z)

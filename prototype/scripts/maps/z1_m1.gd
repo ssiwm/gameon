@@ -82,6 +82,8 @@ const CHASE := {"col": 144, "dir": -1, "rows": [31, 33], "spawn": [184, 33], "ki
 ## na wschód od wykopu były kieszenią bez wyjścia (zachodnia ściana wykopu to nawis, a pomost zdjęto 2026-11-10) — gracz, który po finale zszedł
 ## do wykopu albo w nim stał, utykał do końca misji. `--maptest` sprawdza, że po zawale z danych mapy każdy punkt ma drogę do wyjścia.
 const COLLAPSE := [[232, 25, 239, 33], [240, 23, 253, 30]]
+## Co po nim zostaje (`falls3d.gd`, tylko widok): obryw pod ścianą, która zamknęła galerię, i skopana ziemia nad zasypanym wylotem rampy.
+const FALLS := {"walls": [["fall5", 232, 34]], "scar": [244, 253, 23]}
 
 ## Strumień (kosmetyka, `Level3D.build_streams`): bród jest przejściem przez strumień, który wypływa z lasu w głębi i przecina płaszczyznę
 ## gry — [kolumna od, kolumna do] ciągu wody na płaszczyźnie gry; tam niecka nie ma tylnego brzegu, a las i dno lasu robią miejsce korytu.

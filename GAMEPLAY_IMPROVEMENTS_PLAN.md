@@ -6,8 +6,8 @@ Celem jest sprawdzenie, czy gracz umie przewidzieć skutki hałasu, rozpoznać p
 Punktem kulminacyjnym jest ucieczka z radiostacji. Po cichym podejściu gracze sami uruchamiają nadajnik,
 a potem dzielą się pompowaniem drezyny i obroną.
 
-Plan uzupełnia [Gate 0](GATE0_PLAN.md), szczególnie etapy E1, E3 i E6–E7. Obowiązuje R0.
-Do pięciu udokumentowanych sesji z osobami z zewnątrz w [GDD §23.3](GDD.md) skupiamy się na istniejącej zawartości.
+Plan uzupełnia [Gate 0](GATE0_PLAN.md), szczególnie etapy E1, E3 i E6–E7.
+Zamrożenie R0 jest wyłączone od 2026-12-22; sesje z osobami z zewnątrz ([GDD §23.3](GDD.md)) odbędą się w styczniu 2027.
 Kolejność prac to **U1 i U2 równolegle → U3 → U4 → U5 → U6**. Każdy etap zamykamy wynikiem pomiaru lub testu.
 
 ## Punkt wyjścia

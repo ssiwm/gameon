@@ -8,7 +8,9 @@ extends SceneTree
 ##     `shadow_caster_mask = LAYER_WORLD` (od 1.7.865: VpActors nie rysuje do jej map cieni oryginałów graczy), model lampy i poświata
 ##     sejfu nie rzucają cienia od własnego światła,
 ## (4) Stalker (STALKER_PLAN.md ST2.1): cień ciała z tym samym progiem szumu co kolor (dither), o `SHADOW_LEAD` przed ciałem; do 1.7.897
-##     ciało w połowie przezroczyste rzucało pełny cień.
+##     ciało w połowie przezroczyste rzucało pełny cień,
+## (5) zawał (`light_stop`): niewidoczna przegroda rzuca cień na całą głębokość przekroju i wysokość przejścia, więc latarka nie świeci na
+##     drugą stronę gruzu.
 ## godot --headless --path prototype -s tools/test_shadow_casts.gd      → ma wypisać PASS
 const ShadowCasts := preload("res://scripts/shadow_casts.gd")
 const Enemy := preload("res://scripts/enemy3d.gd")
@@ -33,6 +35,7 @@ func _process(_dt: float) -> bool:
 	_test_casts()
 	_test_view3d_source()
 	_test_stalker_shadow()
+	_test_light_stop()
 	print("PASS" if _fail == 0 else "FAILED: %d" % _fail)
 	quit(0 if _fail == 0 else 1)
 	return true
@@ -122,6 +125,21 @@ func _test_view3d_source() -> void:
 	_check(src.contains("if name == \"lamp\":"), "view3d: model lampy nie rzuca cienia od własnej żarówki")
 	var sb := FileAccess.get_file_as_string("res://scripts/strongbox.gd")
 	_check(sb.contains("_light.no_shadow = true"), "strongbox: poświata sejfu bez cienia")
+
+func _test_light_stop() -> void:
+	var L := load("res://scripts/level3d.gd")
+	var heap := MeshInstance3D.new()
+	heap.position = Vector3(12.0, 2.0, -1.1)
+	root.add_child(heap)
+	load("res://scripts/view3d.gd").light_stop(heap, 3.9)
+	var b := heap.get_node_or_null("LightStop") as MeshInstance3D
+	_check(b != null, "zawał: przegroda światła")
+	if b != null:
+		var bb := b.global_transform * b.get_aabb()
+		_check(b.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY and b.layers == 1, "zawał: przegroda tylko rzuca cień, w warstwie świata")
+		_check(absf(bb.position.z + L.DEPTH_BACK) < 0.01 and absf(bb.end.z - L.DEPTH_FRONT) < 0.01, "zawał: przegroda od ściany tła do przodu przekroju, jest %.2f…%.2f" % [bb.position.z, bb.end.z])
+		_check(absf(bb.size.y - 3.9) < 0.01 and bb.size.x < 0.3, "zawał: na całą wysokość przejścia, cienka")
+	heap.free()
 
 func _test_stalker_shadow() -> void:
 	var e: Node3D = Enemy.new()
