@@ -32,6 +32,7 @@ const TAB_NAMES := ["SETTINGS", "BESTIARY", "WEAPONS", "GEAR", "PERKS", "ARCHIVE
 const SLACK := 0.5                     ## tolerancja zaokrągleń [px]
 
 var _fails := 0
+var _vein_seen := 0               ## ile razy sprawdzono wpis Żyły: brak wpisu to błąd, a nie cisza
 var _skip_w_en := {}                    ## klucz tabliczki → szerokość pasa bez dekali po angielsku (`_hub_signs_checks`)
 var _seen := {}                        ## zgłoszone już (język, karta, kontrolka) — wpisy kodeksu powtarzają te same błędy
 
@@ -130,6 +131,8 @@ func run(host: Node) -> int:
 					_vein_entry("pl", again, " po zmianie języka")
 		pm.queue_free()
 		await tree.process_frame
+	if _vein_seen != LOCALES.size() + 1:
+		_fail("kodeks: wpis Żyły sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_vein_seen, LOCALES.size() + 1])
 	await _operators_checks(host)
 	await _main_menu_checks(host)
 	await _lobby_checks(host)
@@ -1100,6 +1103,7 @@ func _new_marks_checks() -> void:
 
 ## Wpis Żyły liczy z tych samych stałych co walka, jest przetłumaczony, a portret ma dość pikseli i mipmapy na karcie w 4K i na małym ekranie.
 func _vein_entry(loc: String, page: Node, what := "") -> void:
+	_vein_seen += 1
 	var before := _fails
 	var pl := loc == "pl"
 	var tip: String = page._tip.text
