@@ -120,6 +120,14 @@ func run(host: Node) -> int:
 				_fail("zmiana języka en → pl: nawigacja nadal „%s”" % nav0)
 			else:
 				print("[UI-FIT] PASS  zmiana języka en → pl przebudowuje menu („%s”)" % nav0)
+			# liczby Żyły składa sam kodeks (`Codex._t`), nie etykiety: po zmianie języka wpis musi powstać od nowa
+			pm._show_tab(1)
+			var again: Node = pm.page_of(1)
+			for i in again._entries.size():
+				if again._entries[i].get("beast", "") == "vein":
+					again.select(i)
+					await tree.process_frame
+					_vein_entry("pl", again, " po zmianie języka")
 		pm.queue_free()
 		await tree.process_frame
 	await _operators_checks(host)
@@ -1091,26 +1099,38 @@ func _new_marks_checks() -> void:
 		_fail("znaczniki „nowe”: nowy / obejrzany / migracja")
 
 ## Wpis Żyły liczy z tych samych stałych co walka, jest przetłumaczony, a portret ma dość pikseli i mipmapy na karcie w 4K i na małym ekranie.
-func _vein_entry(loc: String, page: Node) -> void:
+func _vein_entry(loc: String, page: Node, what := "") -> void:
+	var before := _fails
+	var pl := loc == "pl"
 	var tip: String = page._tip.text
-	var stats := ""
+	var stats: Array[String] = []
 	for c in page._stats.get_children():
-		stats += page.tr((c as Label).text) + " | "                 # etykiety tłumaczy sama kontrolka
-	var pc := func(k: float) -> String: return "%d%%" % roundi(k * 100.0)
-	for part: Array in [[stats, "%d" % int(Boss.BASE_HP)], [stats, "%d" % int(Boss.HP_PER_EXTRA_HUMAN)], [stats, pc.call(Boss.PELLET_MULT)],
-			[stats, pc.call(Boss.CLOSED_MULT)], [stats, pc.call(Boss.BLAST_CLOSED_MULT)], [tip, pc.call(Boss.HUMP_MULT)], [tip, pc.call(Boss.CLOSED_MULT)],
-			[tip, "%d s" % roundi(Boss.STUN_TIME)], [tip, "%d s" % roundi(Boss.DIVERT_TIME)], [tip, Actions.key("overcharge")]]:
-		if not String(part[0]).contains(part[1]):
-			_fail("%s: wpis Żyły bez „%s”: %s" % [loc, part[1], part[0]])
-	if (tip + stats + page._text.text).contains("{") or stats.contains("%%"):
-		_fail("%s: wpis Żyły ma niepodstawione miejsca: %s %s" % [loc, tip, stats])
-	if loc == "pl" and (page._text.text.contains("Wakes") or tip.contains("Jump") or stats.contains("Maw") or stats.contains("pellets")):
-		_fail("pl: wpis Żyły bez tłumaczenia: %s %s %s" % [page._text.text, tip, stats])
+		stats.append(page.tr((c as Label).text))                    # etykiety tłumaczy sama kontrolka
+	var pc := func(k: float) -> int: return roundi(k * 100.0)
+	# całe wartości rubryk: samo „5%” znalazłoby się też w „35%”
+	for want: String in [("%d (+%d za każdego dodatkowego gracza)" if pl else "%d (+%d per extra player)") % [int(Boss.BASE_HP), int(Boss.HP_PER_EXTRA_HUMAN)],
+			("%d%%, wybuchy %d%%" if pl else "%d%%, blasts %d%%") % [pc.call(Boss.CLOSED_MULT), pc.call(Boss.BLAST_CLOSED_MULT)],
+			("100%%, śrut %d%%" if pl else "100%%, pellets %d%%") % pc.call(Boss.PELLET_MULT),
+			("poniżej %d%% — wściekła" if pl else "below %d%% — enraged") % pc.call(Boss.PHASE_2), ("poniżej %d%% — krzyk" if pl else "below %d%% — scream") % pc.call(Boss.PHASE_3)]:
+		if not stats.has(want):
+			_fail("%s: wpis Żyły%s bez rubryki „%s”: %s" % [loc, what, want, stats])
+	for want: String in [" %d%% " % pc.call(Boss.HUMP_MULT), " %d%%;" % pc.call(Boss.CLOSED_MULT), " %d s." % roundi(Boss.STUN_TIME), " %d s:" % roundi(Boss.DIVERT_TIME),
+			("Wabik (%s) odciąga" if pl else "The lure (%s) diverts") % Actions.key("overcharge")]:
+		if not tip.contains(want):
+			_fail("%s: porada o Żyle%s bez „%s”: %s" % [loc, what, want, tip])
+	var all: String = " | ".join(stats) + " | " + tip + " | " + page._text.text + " | " + page.tr(page._title.text) + " | " + page.tr(page._tag.text)
+	for raw in ["{", "}", "%d", "%%"]:
+		if all.contains(raw):
+			_fail("%s: wpis Żyły%s ma niepodstawione „%s”: %s" % [loc, what, raw, all])
+	if pl:
+		for word in ["Wakes", "Jump", "Maw", "pellets", "blasts", "extra player", "below", "enraged", "scream", "Phase", "VEIN", "Mother"]:
+			if all.contains(word):
+				_fail("pl: wpis Żyły%s bez tłumaczenia („%s”): %s" % [what, word, all])
 	var tex := load("res://art/portraits/vein.png") as Texture2D
-	if tex == null or maxi(tex.get_width(), tex.get_height()) < 600 or not tex.get_image().has_mipmaps():
-		_fail("portret Żyły: %s, mipmapy %s" % [tex.get_size() if tex != null else "brak", tex != null and tex.get_image().has_mipmaps()])
-	else:
-		print("[UI-FIT] PASS  %s: wpis Żyły (liczby z walki, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
+	if tex == null or maxi(tex.get_width(), tex.get_height()) < 600 or not tex.get_image().has_mipmaps() or page._portrait._tex != tex:
+		_fail("portret Żyły%s: %s, mipmapy %s, na karcie %s" % [what, tex.get_size() if tex != null else "brak", tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
+	if _fails == before:
+		print("[UI-FIT] PASS  %s: wpis Żyły%s (liczby z walki, portret %d×%d)" % [loc, what, tex.get_width(), tex.get_height()])
 
 func _check_tab(pm: Control, loc: String, t: int, what := "") -> void:
 	var card: Control = pm._card

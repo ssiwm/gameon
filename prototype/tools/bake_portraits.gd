@@ -1,6 +1,6 @@
 extends SceneTree
 ## Portrety bestiariusza z modeli 3D gry: ten sam model i ta sama poza spoczynkowa co na misji (enemy3d.gd, klipy i poza z kodu),
-## render z przezroczystym tłem, kamera 3/4 od przodu, przycięty do zawartości → art/portraits/<rodzaj>.png (dłuższy bok do 480 px).
+## render z przezroczystym tłem, kamera 3/4 od przodu, przycięty do zawartości → art/portraits/<rodzaj>.png (dłuższy bok do 480 px, Żyła 640).
 ## Kodeks (codex_portrait.gd, typ "image") stawia je na podłodze karty z cieniem i poświatą w kolorze wpisu.
 ##   godot --path prototype --rendering-driver opengl3 --script tools/bake_portraits.gd [-- --only=trzosek,wolek]
 ## Wynik wymaga importu: godot --headless --path prototype --import
