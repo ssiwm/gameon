@@ -556,9 +556,10 @@ class Crag:
         return apply_grid(push(R.ADD, c, planes, c - h - 0.2, c + h + 0.2, prm=(1.0, 0.0, 0.0, 0.0)))
 
     @staticmethod
-    def block(x0, x1, y0, y1, z0, z1, jit=4.0, skew=0.0, bev=(0.05, 0.2), flat=False, dip=0.0):
+    def block(x0, x1, y0, y1, z0, z1, jit=4.0, skew=0.0, bev=(0.05, 0.2), flat=False, dip=0.0, must=True, clip=None):
         """Blok ciosu: ściany odchylone o kilka stopni, pionowe spękania skręcone, krawędzie i narożniki od frontu ścięte. `flat`: wierzch
-        dokładnie poziomy na y1. `dip`: upad ławicy (st.) — blok obrócony w płaszczyźnie kadru wokół swojego środka."""
+        dokładnie poziomy na y1. `dip`: upad ławicy (st.) — blok obrócony w płaszczyźnie kadru wokół swojego środka. `must`=False: blok, z którego
+        ścięcia nic nie zostawiły, po prostu odpada (odłamy zawału). `clip`: (lewa, prawa) granica, za którą blok jest odłupany."""
         c, h = np.array([(x0 + x1) / 2 + AX, (y0 + y1) / 2, (z0 + z1) / 2]), np.array([x1 - x0, y1 - y0, z1 - z0]) / 2
         E = np.eye(3, dtype=np.float32)
         th = math.radians(rng.normal(0.0, skew) if skew else 0.0)
@@ -580,7 +581,12 @@ class Crag:
             if flat and "t" in e:
                 b = min(b, 0.05)                      # krawędź, za którą chwyta dłoń
             planes.append((nb, float(nb @ sum(at[q] for q in e)) - min(b, 0.55 * float(h.min())), R.L_STEP))
+        for lim, sg in zip(clip or (), (-1.0, 1.0)):      # ściana lekko odchylona od pionu, inna w każdym bloku
+            v = R.nrm(np.array([sg, 0.10 * math.sin(7.0 * c[1]), 0.16 * math.sin(5.0 * c[2] + c[1])])).astype(np.float32)
+            planes.append((v, float(v[0]) * (lim + AX - c[0]), R.L_JOINT))
         bb = bbox(c, planes, 0.25, np.zeros(3), 60.0)
+        if bb is None and not must:
+            return 0
         if bb is None:
             sys.exit(f"blok bez obwiedni: x {x0:.2f}…{x1:.2f}, y {y0:.2f}…{y1:.2f}, z {z0:.2f}…{z1:.2f}")
         prm = (2.0 * float(h[:2].min()), 0.0, 0.0, 0.0)
@@ -607,7 +613,7 @@ def redist():
 
 
 if CRAG:
-    Crag.solid(-50.0, 50.0, -1.0, -0.12, -50.0, 50.0)   # grunt: kamienie u stóp mają na czym leżeć
+    Crag.solid(-50.0, 50.0, -1.0, getattr(LAY, "GROUND", -0.12), -50.0, 50.0)   # grunt: kamienie u stóp mają na czym leżeć
     LAY.build(Crag)
     redist()
     D0 = d.copy()
@@ -654,7 +660,7 @@ for k, s in enumerate(OCT):
     if k == 2:                                         # rdzeń: potem jeszcze dwie skale drobnych odprysków łamią jego gładkość
         if not CRAG:
             log(f"rdzeń: {core(0.0 if RING else 0.75 * RELIEF)} wokseli")
-        nf = int(round(A.fiss * AREA / 180.0))
+        nf = int(round(A.fiss * AREA / 180.0)) if not (CRAG and getattr(LAY, "UNDER", False)) else 0      # luźny gruz nie ma szczelin przez wszystkie odłamy
         P, Nn = surface_points(nf * 3, 0.1)
         made = 0
         for q, N in zip(P, Nn):
@@ -701,11 +707,12 @@ if nl > 1:
     cntl = np.bincount(lab.ravel())
     cntl[0] = 0
     big = int(cntl.argmax())
-    main = lab == big
+    stay = {big} if not (CRAG and hasattr(LAY, "part")) else {big} | set(np.flatnonzero(cntl * V ** 3 > 0.1).tolist())      # osobne kamienie (`Stones`) mają wisieć
+    main = np.isin(lab, list(stay))
     boxes = ndimage.find_objects(lab)
     mg = int(round(0.25 / V))
     for li in np.flatnonzero(cntl):
-        if li == big:
+        if li in stay:
             continue
         sl = tuple(slice(max(b.start - mg, 0), min(b.stop + mg, n)) for b, n in zip(boxes[li - 1], d.shape))
         mb = main[sl]
@@ -714,7 +721,7 @@ if nl > 1:
             d[sl] = np.where(mb, d[sl], np.maximum(d[sl], far))
         else:
             d[sl] = np.maximum(d[sl], mg * V)
-    log(f"wiszące kawałki: usunięto {nl - 1} ({int(cntl.sum() - cntl[big])} wokseli)")
+    log(f"wiszące kawałki: usunięto {nl - len(stay)} ({int(cntl.sum() - cntl[list(stay)].sum())} wokseli)")
     del main
 del lab
 
@@ -819,7 +826,7 @@ verts, faces, _, _ = measure.marching_cubes(dp, 0.0, spacing=(V, V, V))
 del dp
 verts = (verts + np.array([X0 - V, Y0 - V, Z0 - V])).astype(np.float32)
 faces = faces.astype(np.int64)
-YG = Y0 if not CRAG else -0.10                      # `crag`: bez płyty gruntu pod kamieniami
+YG = Y0 if not CRAG else getattr(LAY, "GROUND", -0.12) + 0.02                      # `crag`: bez płyty gruntu pod kamieniami
 keep = (verts[:, 0] > (-0.5 if not CRAG else X0 + 1e-4)) & (verts[:, 0] < (R.PERIOD + 0.5 if not CRAG else float(xs[-1]) - 1e-4)) & (verts[:, 1] > YG + 1e-4) & (verts[:, 1] < Y1 - 1e-4) & (verts[:, 2] > Z0 + 1e-4)
 
 

@@ -109,20 +109,50 @@ func _smoke_emitter(amount: int, life: float, alpha: float, size: float) -> CPUP
 	var q := QuadMesh.new()
 	q.size = Vector2(size, size)
 	p.mesh = q
-	var m := StandardMaterial3D.new()
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = _soft_dot()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED          # dym jasny i półprzezroczysty — oświetlony w ciemnym tunelu dawał czarne tarcze
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	p.material_override = m
+	p.material_override = smoke_mat()
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return p
 
+## Pył z trafionego betonu, drewna albo piasku: miękki obłoczek w barwie `col`, oświetlony lampami tunelu.
+func dust(pos: Vector3, n: Vector3, col: Color) -> void:
+	var p := _smoke_emitter(7, 0.9, 0.42, 0.075)
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.direction = n
+	p.spread = 32.0
+	p.initial_velocity_min = 0.25
+	p.initial_velocity_max = 0.9
+	p.gravity = Vector3(0.0, -0.25, 0.0)
+	p.color = col
+	add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	get_tree().create_timer(1.3).timeout.connect(p.queue_free)
+
+static var _mat: StandardMaterial3D
+
+## Wspólny materiał dymu i pyłu: cieniowany, więc w ciemnym końcu tunelu gaśnie, a przy lampie i błysku jaśnieje. Obłok nie ma strony
+## od światła: Lambert „wrap” i światło z tyłu — bez nich kwadraty zwrócone do kamery dostawały światło tylko pod kątem i wychodziły
+## czarne tarcze (dlatego do 1.7.948 dym nie był cieniowany i świecił w ciemności).
+static func smoke_mat() -> StandardMaterial3D:
+	if _mat == null:
+		var m := StandardMaterial3D.new()
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.vertex_color_use_as_albedo = true
+		m.albedo_texture = soft_dot()
+		m.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
+		m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		m.roughness = 1.0
+		m.backlight_enabled = true
+		m.backlight = Color(0.6, 0.6, 0.6)
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_mat = m
+	return _mat
+
 static var _dot: GradientTexture2D
 
-static func _soft_dot() -> GradientTexture2D:
+static func soft_dot() -> GradientTexture2D:
 	if _dot == null:
 		var g := Gradient.new()
 		g.set_color(0, Color(1, 1, 1, 1))

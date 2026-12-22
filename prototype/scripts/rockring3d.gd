@@ -213,10 +213,10 @@ static func plates(rows: Array, front: Array) -> Dictionary:
 			out[k] = (out.get(k, Vector2.ZERO) as Vector2) + (Vector2(PLATE_IN, 0.0) if e.z == Side.LEFT else Vector2(0.0, PLATE_IN))
 	return out
 
-## Ściany po zawale: krawędzie obszarów skóry otwarte w `before`, a zamknięte bryłą w `after` (1.1: bok (231, 29–33); 1.2: bok (66, 36–38)
+## Ściany po zawale: krawędzie obszarów skóry otwarte w `before`, a zamknięte bryłą w `after` (1.1: bok (231, 29–33); 1.2: bok (65, 35–38)
 ## i strop (67–70, 41)). Pasy całej mapy powstają raz z wierszy sprzed zawału (krok `rock`), więc taka ściana była płaskim bokiem kafla,
 ## jaśniejszym od skały wokół. Do tego krawędzie tuż przy zawale, które były bryłą, ale pasa przed zawałem nie dostały: ich narożnik
-## zewnętrzny wychodził na otwarty jeszcze zawał (1.2: strop (66, 41) i (71, 41), podłoga (66, 38)); po zawale leżą w linii albo w narożniku
+## zewnętrzny wychodził na otwarty jeszcze zawał (1.2: strop (66, 41) i (71, 41)); po zawale leżą w linii albo w narożniku
 ## wewnętrznym między pasem sprzed zawału a nową ścianą. Puste bez skóry albo przy tych samych wierszach. Ustawia warstwy skały
 ## (`Level3D.set_strata`) dla `after`.
 static func fall_segments(before: Array, after: Array, front: Array) -> Array[Dictionary]:
@@ -261,7 +261,7 @@ static func fall_segments(before: Array, after: Array, front: Array) -> Array[Di
 		for g: Dictionary in out.slice(n0):
 			for e: Vector3i in g["edges"]:
 				built[e] = true
-		for g: Dictionary in out.slice(n0):                          # wpuszczony w pas, którego nie ma (1.2: podłoga (66, 38) na jednym kaflu): dosunięty
+		for g: Dictionary in out.slice(n0):                          # wpuszczony w pas, którego nie ma (do 1.7.948 w 1.2: podłoga (66, 38) na jednym kaflu): dosunięty
 			var es: Array = g["edges"]
 			for end: Array in [["e0", es[0], -1], ["e1", es[-1], 1]]:
 				if int(g[end[0]]) == End.THROUGH and not built.has(_link(after, crates, end[1], end[2])[0]):

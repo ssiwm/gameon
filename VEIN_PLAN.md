@@ -359,7 +359,7 @@ z `deform` tylko odbijają się lustrem po `flip_h` (`scale.x`), a Żyła `flip_
   co ~0,3 s (`Vfx.burst`, deski) i krótkie pęknięcia za garbem (ten sam `ImmediateMesh` co `EmergeMark`, wygaszany po 0,8 s).
 - **Oświetlony:** gdy serwer mówi „oświetlony” (pkt 3), garb dostaje obwódkę/żar (jak `FLARE_LEAD` w `enemy3d.gd`) — sygnał
   „teraz go trafisz”. Bez światła garb jest ciemny i czyta się tylko w mroku hali po wodzie i drzazgach (to zamierzone).
-- **Dźwięk:** pętla drążenia `zyla_travel_loop` idzie za garbem (od 1.7.951; `boss.gd: _sync_travel_loop`), z napisem dla niesłyszących.
+- **Dźwięk:** pętla drążenia `zyla_travel_loop` idzie za garbem (od 1.7.966; `boss.gd: _sync_travel_loop`), z napisem dla niesłyszących.
 - **Koszt:** jedna bryła w kadrze, bez cienia (`cast_shadow = OFF`), ok. 0 ms GPU; sprawdzić `--perf` w hali.
 
 ### 3. Trafienie w oświetlony garb (×0,2)
