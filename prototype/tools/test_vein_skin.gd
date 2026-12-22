@@ -15,7 +15,7 @@ const DT := 1.0 / 60.0
 const PX := 1.8 / 22.0
 const OFF := 0.02                 ## m: najdalej od środka rany do najbliższego wierzchołka skóry (model 4,7 m; promień rany 0,22–0,42 m)
 const EYE_OFF := 0.10             ## m: najdalej od środka żaru do skóry gałki
-const SPILL := Vector2i(4, 40)    ## najwięcej wierzchołków obcej części ciała w dziurze rany i w rysach (jest 0 i 28)
+const SPILL := Vector3i(4, 40, 40)      ## najwięcej wierzchołków obcej części ciała w dziurze rany, w rysach i w otarciu
 
 var _fails := 0
 var _frames := 0
@@ -242,11 +242,12 @@ func _poses() -> void:
 	e.queue_free()
 
 ## Rana jest kulą w świecie, więc maluje też to, co wejdzie w jej zasięg. Liczone jak w `WOUND_FRAG`: wierzchołki, które w spokoju są daleko od rany,
-## a w zamachu trafiają w jej dziurę (0,55 promienia) albo w rysy na pancerzu (1,7 promienia, głębokość do 0,85).
+## a w zamachu trafiają w jej dziurę (0,55 promienia), w rysy na pancerzu (1,7 promienia, głębokość do 0,85) albo w otarcie wokół (0,9 promienia, głębokość do 1).
 func _spill() -> void:
 	var e := _make()
+	_load_skin(e)
 	_step(e, {"phase": 1}, 0.3)
-	_step(e, {"phase": 3}, 3.0)
+	_step(e, {"phase": 3, "hp_frac": 0.1}, 3.0)      # koniec walki: rany największe
 	var orm := (e._mats[0] as ShaderMaterial).get_shader_parameter("orm_tex") as Texture2D
 	var img := orm.get_image()
 	if img.is_compressed():
@@ -259,14 +260,14 @@ func _spill() -> void:
 	var home: Array[Vector3] = []
 	for i in 6:
 		home.append(_at(e, i))
-	var most := Vector2i.ZERO
-	var where := ["", ""]
+	var most := Vector3i.ZERO
+	var where := ["", "", ""]
 	for c: Array in [["macka w lewo", {"atk": 1, "atk_side": -1.0, "face": -1.0}, 0.9], ["macka w prawo", {"atk": 1, "atk_side": 1.0, "face": 1.0}, 0.9],
 			["fala", {"atk": 3}, 1.1], ["fala w prawo", {"atk": 3, "face": 1.0}, 1.1]]:
-		_step(e, {"phase": 3, "face": float((c[1] as Dictionary).get("face", 0.0))}, 0.6)
+		_step(e, {"phase": 3, "hp_frac": 0.1, "face": float((c[1] as Dictionary).get("face", 0.0))}, 0.6)
 		for part in 4:
 			var over: Dictionary = c[1]
-			over.merge({"phase": 3, "winding": int(over["atk"]) == 1, "windup_dur": c[2], "windup_left": float(c[2]) * (0.76 - 0.25 * part)}, true)
+			over.merge({"phase": 3, "hp_frac": 0.1, "winding": int(over["atk"]) == 1, "windup_dur": c[2], "windup_left": float(c[2]) * (0.76 - 0.25 * part)}, true)
 			_step(e, over, float(c[2]) / 4.0)
 			var skin := _skin(e)
 			var outs := _par(e, "pin_out") as PackedVector4Array
@@ -275,7 +276,7 @@ func _spill() -> void:
 				var at := _at(e, i)
 				var r := _r(e, i)
 				var o := Vector3(outs[i].x, outs[i].y, outs[i].z)
-				var n := Vector2i.ZERO
+				var n := Vector3i.ZERO
 				for v in skin.size():
 					var q := (skin[v] - at) / r
 					var d := q.length_squared()
@@ -286,13 +287,19 @@ func _spill() -> void:
 						n.x += 1
 					if rest > 2.8 and shell[v] == 1 and cracks[i] > 0.0 and absf(q.dot(o)) < 0.85:
 						n.y += 1
+					if d < 0.9 * 0.9 and rest > 2.0 and absf(q.dot(o)) < 1.0:
+						n.z += 1
 				if n.x > most.x:
 					most.x = n.x
 					where[0] = "%s, rana %d" % [c[0], i]
 				if n.y > most.y:
 					most.y = n.y
 					where[1] = "%s, rana %d" % [c[0], i]
-	_ok(shell.count(1) > 3000 and most.x <= SPILL.x and most.y <= SPILL.y, "rana nie przechodzi na inną część ciała (dziura %d wierzch.: %s; rysy %d: %s)" % [most.x, where[0], most.y, where[1]])
+				if n.z > most.z:
+					most.z = n.z
+					where[2] = "%s, rana %d" % [c[0], i]
+	_ok(shell.count(1) > 3000 and most.x <= SPILL.x and most.y <= SPILL.y and most.z <= SPILL.z,
+		"rana nie przechodzi na inną część ciała (dziura %d wierzch.: %s; rysy %d: %s; otarcie %d: %s)" % [most.x, where[0], most.y, where[1], most.z, where[2]])
 	e.queue_free()
 
 func _hot(e: Enemy) -> float:
@@ -320,6 +327,8 @@ func _away() -> void:
 		_step(e, {"state": 0})
 		_ok(lit > 2.0 and _hot(e) == 0.0 and _amp(e) < 0.05 and _n(e) == 0, "restart w zapowiedzi (%s): oczy gasną w pierwszej klatce (%.2f → %.2f)" % ["poza kadrem" if off else "w kadrze", lit, _hot(e)])
 		e.skip_skeleton = false
+		_step(e, {"state": 0})
+		_ok(_hot(e) == 0.0 and _n(e) == 0 and _amp(e) <= VeinSkin.BEAT[0].y, "śpiąca po powrocie w kadr: oczy zgaszone, bez ran, puls snu (%.2f)" % _amp(e))
 	_step(e, {"state": 0})
 	_step(e, {"phase": 3})
 	var again := e.take_vein_opened().size()

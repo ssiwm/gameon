@@ -12,14 +12,15 @@ const OPEN_T := 0.6               ## s: tyle otwiera się rana po zmianie fazy n
 const STAGE_RUN := Vector2(1.6, 2.6)       ## strużka z rany fazy: od, do (promienie rany)
 ## Faza → rany [kość, punkt, na zewnątrz ciała, promień, rysy na pancerzu] w układzie modelu; punkt dociąga się do skóry tej kości. Na dużych
 ## gładkich miejscach zwróconych do kamery (płyty kopuły i barku, czoło, przedramię): między mackami i pod okapem pancerza rana ginęła w cieniach.
-## Rana to kula w świecie, więc część ciała, która podejdzie za blisko, też by ją dostała: na barku leży tam, gdzie uniesiony nie wchodzi z nią pod
-## kopułę, a szpon jest bez rys (sam prawie nie ma pancerza, a rysy przeskakiwałyby na kopułę, przed którą przechodzi).
+## Rana to kula w świecie, więc część ciała, która podejdzie za blisko, też by ją dostała: rana barku leży tam, gdzie uniesiony nie wchodzi z nią
+## pod kopułę, na kopule nie ma ran od boku, gdzie przechodzi przed nią ręka, a szpon jest bez rys (sam prawie nie ma pancerza, a przeskakiwałyby
+## na kopułę).
 const STAGES := {
 	2: [["Head", Vector3(0.165, 1.005, 0.186), Vector3(0.40, 0.62, 0.67), 0.085, 1.0],
 		["Arm_L", Vector3(-0.313, 0.724, 0.072), Vector3(-0.35, 0.40, 0.85), 0.080, 1.0],
 		["Head", Vector3(0.050, 0.900, 0.235), Vector3(0.26, 0.40, 0.88), 0.055, 1.0]],
 	3: [["Head", Vector3(-0.030, 1.030, 0.272), Vector3(-0.02, 0.64, 0.77), 0.105, 1.0],
-		["Head", Vector3(-0.270, 0.880, 0.123), Vector3(-0.78, 0.20, 0.59), 0.085, 1.0],
+		["Head", Vector3(-0.177, 0.967, 0.197), Vector3(-0.52, 0.30, 0.80), 0.072, 1.0],
 		["Claw_R", Vector3(0.350, 0.500, 0.289), Vector3(0.22, 0.44, 0.87), 0.065, 0.0]],
 }
 const EYES := [Vector3(-0.088, 0.812, 0.230), Vector3(0.085, 0.806, 0.227)]      ## przód gałek (układ modelu)
@@ -65,11 +66,11 @@ const WOUND_FRAG := """
 			if (len < 1.38) {
 				float r = len + 0.16 * sin(s * 7.3 + seed + 1.7 * sin(a * 5.1)) * sin(a * 6.7 + 1.3 * sin(s * 4.9 + seed)) + 0.07 * sin(s * 17.0) * sin(a * 19.0 + seed);
 				pk = max(pk, (1.0 - smoothstep(0.50, 0.60, r)) * k);
-				pb = max(pb, (1.0 - smoothstep(0.70, 1.15, r)) * k);
+				pb = max(pb, (1.0 - smoothstep(0.70, 1.15, r)) * (1.0 - smoothstep(0.8, 1.2, deep_q)) * k);      // otarcie nie przechodzi na rękę przed ciałem
 				deep = max(deep, (1.0 - smoothstep(0.12, 0.46, r)) * k);
 			}
-			if (shell * pin_crack[i] > 0.001 && len > 0.05 && len < 1.7) {
-				float turn = atan(s, a + 1.0e-5) * (7.0 / 6.2831853) + seed + 0.16 * sin(len * 5.0 + seed) + 0.05 * sin(len * 17.0);      // 7 rys dookoła
+			if (shell * pin_crack[i] > 0.001 && len < 1.7 && s * s + a * a > 0.0025) {      // kąt w samym środku rany nie istnieje
+				float turn = atan(s, a) * (7.0 / 6.2831853) + seed + 0.16 * sin(len * 5.0 + seed) + 0.05 * sin(len * 17.0);      // 7 rys dookoła
 				float ray = fract(turn) - 0.5;
 				float reach = 0.95 + 0.75 * fract(sin((mod(floor(turn), 7.0) + seed) * 12.99) * 43.7);
 				crack = max(crack, (1.0 - smoothstep(0.012, 0.05, abs(ray) / 1.114 * len)) * (1.0 - smoothstep(reach - 0.5, reach, len))
@@ -83,7 +84,7 @@ const WOUND_FRAG := """
 				pd = max(pd, max(run, bead) * k * (1.0 - smoothstep(1.3, 1.9, deep_q)));      // tylko po tej stronie ciała
 			}
 		}
-		vec3 raw_flesh = vec3(0.30, 0.020, 0.016) * (0.35 + 3.0 * dot(c, vec3(0.333))) * mix(1.0, 0.30, deep);
+		vec3 raw_flesh = vec3(0.24, 0.016, 0.013) * (0.30 + 2.4 * dot(c, vec3(0.333))) * mix(1.0, 0.30, deep);
 		float hole = pk * smoothstep(0.02, 0.5, pk);
 		ALBEDO = mix(ALBEDO, ALBEDO * 0.45, pb * shell * 0.8);                                                          // starty brzeg płyty
 		ALBEDO = mix(ALBEDO, vec3(0.012, 0.004, 0.003), max(crack, pb * (1.0 - hole) * smoothstep(0.55, 1.0, pb) * 0.6) * shell);
@@ -214,7 +215,7 @@ func hit(sk: Skeleton3D, bone: int, at: Vector3, out: Vector3, r: float, k: floa
 	super(sk, bone, at, out, r, k, run)
 
 
-## Rany do fazy `to`. `ready`: gotowe od razu (dołączający, który widzi późniejszą fazę od pierwszej paczki), inaczej otwierają się i krwawią.
+## Rany do fazy `to`; niższa faza znaczy restart walki, więc czyści wszystko. `ready`: gotowe od razu (dołączający, który widzi późniejszą fazę od pierwszej paczki), inaczej otwierają się i krwawią.
 func stage(to: int, ready: bool, mats: Array) -> void:
 	if to == _stage:
 		return
@@ -312,7 +313,7 @@ func away(mats: Array, info: Dictionary, dead: bool) -> void:
 ## Serce i oczy: `info` — kontrakt widoku bossa (`boss.gd: view_info`). Tempo i siła zmieniają się płynnie, a faza jest całkowana, więc puls nie przeskakuje.
 func live(delta: float, sk: Skeleton3D, mats: Array, info: Dictionary, dead: bool) -> void:
 	var state := int(info.get("state", 0))
-	stage(int(info.get("phase", 1)), _state != 1, mats)
+	stage(int(info.get("phase", 1)), _state != 1 or dead, mats)
 	_state = state
 	var beat := _beat(info, dead)
 	_hz = move_toward(_hz, beat.x, delta * 1.5) if _hz > 0.0 else beat.x
