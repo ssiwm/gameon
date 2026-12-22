@@ -2596,6 +2596,9 @@ void fragment() {
 }
 """
 const DECAL_DIR := "res://art/world3d/decals/"
+## `upper_fade` / `lower_fade` węzłów `Decal`, które mają nie zanikać w głąb. Nigdy 0: silnik liczy `pow(1 - |y|, zanikanie)`, a na samym brzegu
+## pudła wychodzi z tego `pow(0, 0)` — jeden piksel o nieskończonej jasności, z którego poświata robiła wielką białą kulę wiszącą w ciemności.
+const DECAL_FADE := 0.01
 ## Dekale (sprite'y z `tools/world_decals_gen.py`): [szerokość, wysokość w kaflach, powierzchnie (b tło, C beton, M metal), waga, odbicie dozwolone].
 ## Duży wariant (×1) wymaga wolnego prostokąta kafli tej samej powierzchni; gdy go nie ma, próbujemy połowy rozmiaru.
 ## `d_bullets` nie ma obrazka: w jego polu stoją pojedyncze trafienia (`wall_shots`).

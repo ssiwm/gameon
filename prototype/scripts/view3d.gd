@@ -86,7 +86,7 @@ const SHADOW_KEEP := 1                     ## histereza cieni: światło z cieni
 const BEAM_FOG_ENERGY := 6.0              ## snop latarki we mgle wolumetrycznej przy gęstości bazowej (bez pogody) — dawny, `--oldtorch`
 ## Latarka jak żarówka w odbłyśniku (1.7.549): jasny środek łagodnie przechodzący w słaby, szeroki rozlew do brzegu stożka
 ## (`spot_angle_attenuation` 3 zamiast dawnej równej plamy z ostrym brzegiem), światło słabnące z odległością jak prawdziwe (dawniej
-## 0,55: plama na 15 m prawie tak jasna jak na 3 m), w powietrzu słaby snop — objętość niosą drobinki pyłu w smudze. Maska odbłyśnika
+## 0,55: plama na 15 m prawie tak jasna jak na 3 m), w powietrzu słaby snop z mgły wolumetrycznej (bez drobinek pyłu — świeciły jak świetliki). Maska odbłyśnika
 ## (`light_projector`) sprawdzona i odrzucona: na zrzucie z tarczą testową środek maski nie trafiał w oś światła (skała na osi zostawała ciemna).
 const TORCH_ANGLE := 28.0                 ## stopnie od osi: brzeg rozlewu (rozgrywka liczy stożek 2D Lights.CONE_HALF_DEG = 24°)
 const TORCH_CONE_EXP := 2.1               ## `spot_angle_attenuation`: środek wyraźnie jaśniejszy i miękki brzeg, bez oślepiania celów na osi z 3–5 m (dawniej 3,0)
@@ -362,7 +362,6 @@ var _scan_mk := Pulse3D.Marks.new()
 var _scan_labels: Array = []             ## napisy głębokości cennych znajdziek na skanerze (K2), pula Label3D
 var _xray := {}                          ## id wroga 2D → [model 3D, siatki z nakładką prześwietlenia, materiał] (skaner)
 var _xray_mat: Array[ShaderMaterial] = []   ## [spokojny, zagrożenie]
-var _motes: CPUParticles3D               ## pył w powietrzu wokół kamery
 var _leechfx := {}                       ## id Pijawki → [węzeł 2D, korzeń 3D, przypływ, zasłona wody, faza kropli kwasu]
 var _lampfx := {}                        ## id lampy → [węzeł 2D, poświata żarówki]
 var _winfx := {}                         ## id okna (window_glass.gd) → [węzeł 2D, model, szyba, resztki szkła]
@@ -842,8 +841,6 @@ func _tick(delta: float) -> void:
 	_sync_screams()
 	_sync_scanner()
 	tp = _tp("pulses", tp)
-	_sync_ambient()
-	tp = _tp("ambient", tp)
 	_sync_world_fx(delta)
 	tp = _tp("world_fx", tp)
 	# widok z oczu gracza: jego własny model znika z kadru (stałby tuż przed kamerą) i wraca, gdy kamera odjeżdża
@@ -5886,8 +5883,8 @@ func _cave_cracks(parent: Node3D, floor_w: Vector3, h: float) -> void:
 	dcl.texture_albedo = _cave_crack_tex
 	dcl.size = Vector3(CAVE_CRACKS_M, 0.8, maxf(CAVE_CRACKS_M, h * 1.05))     # x szerokość, y głębokość rzutu, z wysokość (po obrocie)
 	dcl.cull_mask = LAYER_WORLD
-	dcl.upper_fade = 0.0
-	dcl.lower_fade = 0.0
+	dcl.upper_fade = Level3D.DECAL_FADE
+	dcl.lower_fade = Level3D.DECAL_FADE
 	dcl.rotation.x = PI * 0.5                                  # rzut wzdłuż −Y dekala → w −Z świata (na ścianę tła)
 	parent.add_child(dcl)
 	dcl.global_position = floor_w + Vector3(0.0, h * 0.55, -Level3D.DEPTH_BACK + 0.3)
@@ -7374,8 +7371,8 @@ func _mark(pos: Vector2, normal: Vector2, size_m: float, tex: Texture2D, depth: 
 		dcl.texture_orm = texs["orm"]
 	dcl.size = Vector3(size_m * stretch, depth, size_m)
 	dcl.cull_mask = LAYER_WORLD
-	dcl.upper_fade = 0.0
-	dcl.lower_fade = 0.0
+	dcl.upper_fade = Level3D.DECAL_FADE
+	dcl.lower_fade = Level3D.DECAL_FADE
 	dcl.normal_fade = 0.35 if not texs.is_empty() else 0.0     # nie zawija się na sąsiednią ścianę w narożniku
 	var up := Vector3(normal.x, -normal.y, 0.0).normalized()
 	var side := up.cross(Vector3(0, 0, 1)).normalized()
@@ -7414,8 +7411,8 @@ func _front_mark(parent: Decal, pos: Vector2, normal: Vector2, size_m: float, te
 	f.texture_orm = texs.get("orm")
 	f.size = Vector3(size_m, 0.3, size_m)
 	f.cull_mask = LAYER_WORLD | (Front3D.LAYER_WALL if zf > Level3D.DEPTH_FRONT + 0.01 else 0)
-	f.upper_fade = 0.0
-	f.lower_fade = 0.0
+	f.upper_fade = Level3D.DECAL_FADE
+	f.lower_fade = Level3D.DECAL_FADE
 	f.normal_fade = 0.35
 	var side := Vector3(1, 0, 0)
 	var up := Vector3(0, 0, 1)
@@ -9634,73 +9631,10 @@ func _xray_apply(want: Dictionary) -> void:
 				used.append(mi)
 		_xray[id] = [model, used, mat]
 
-## Pył w powietrzu wokół kadru: drobiny 3D w całej głębi sceny, widoczne tylko w świetle — snop latarki „ma objętość".
-## Mgłę przy ziemi daje mgła wolumetryczna.
-func _sync_ambient() -> void:
-	if _motes == null:
-		_motes = CPUParticles3D.new()
-		_motes.name = "DustMotes"
-		_motes.amount = 160
-		_motes.lifetime = 9.0
-		_motes.preprocess = 9.0
-		_motes.local_coords = false
-		var q := QuadMesh.new()
-		q.size = Vector2(0.04, 0.04)
-		var sh := Shader.new()
-		sh.code = DUST_SHADER
-		var mat := ShaderMaterial.new()
-		mat.shader = sh
-		mat.set_shader_parameter("tex", _soft())
-		mat.set_shader_parameter("glow", 0.0)
-		q.material = mat
-		_motes.mesh = q
-		_motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		_motes.emission_box_extents = Vector3(230.0 * PX, 140.0 * PX, 1.5)
-		_motes.direction = Vector3(1.0, 0.2, 0.0)
-		_motes.spread = 180.0
-		_motes.initial_velocity_min = 2.0 * PX
-		_motes.initial_velocity_max = 7.0 * PX
-		_motes.gravity = Vector3(0.6 * PX, -1.2 * PX, 0.0)
-		_motes.scale_amount_min = 0.6
-		_motes.scale_amount_max = 1.3
-		var gr := Gradient.new()
-		gr.set_color(0, Color(0.8, 0.78, 0.7, 0.0))
-		gr.add_point(0.15, Color(0.8, 0.78, 0.7, 0.7))
-		gr.add_point(0.85, Color(0.8, 0.78, 0.7, 0.7))
-		gr.set_color(gr.get_point_count() - 1, Color(0.8, 0.78, 0.7, 0.0))
-		_motes.color_ramp = gr
-		_motes.layers = LAYER_WORLD
-		_motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_world.add_child(_motes)
-	var cam := _cam_a.global_position
-	_motes.visible = _sp < 0.15 and _fp < 0.15                 # w zbliżeniu na stół/gablotę kamera wjeżdża w chmurę pyłu i drobiny tuż przed obiektywem tworzą białe kule
-	_motes.emitting = Settings.quality_idx >= 1 and Settings.fx_mult() > 0.0
-	_motes.position = Vector3(cam.x, cam.y - _eye_up + 1.0, -0.3)
-
 # ---------------------------------------------------------------- pył finału kopalni
 
 const WS_LAMP_PX := 56.0                 ## wysokość lampy warsztatu nad podłogą [px świata]
 const WS_LAMP_Z := -0.85                 ## głębia lampy warsztatu: nad ławą pod ścianą z narzędziami
-## Pył jako drobiny w powietrzu: zawsze przodem do kamery, a światło bierze niezależnie od kierunku (jak zawiesina) — rozbłyska w snopie latarki
-## i przy flarach, a poza światłem zostaje ledwie widoczny (`glow`).
-const DUST_SHADER := "shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, specular_disabled, shadows_disabled;
-uniform sampler2D tex : source_color;
-uniform float glow = 0.012;
-void vertex() {
-	mat4 w = mat4(normalize(INV_VIEW_MATRIX[0]), normalize(INV_VIEW_MATRIX[1]), normalize(INV_VIEW_MATRIX[2]), MODEL_MATRIX[3]);
-	MODELVIEW_MATRIX = VIEW_MATRIX * w * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));
-	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
-}
-void fragment() {
-	ALBEDO = COLOR.rgb;
-	ALPHA = COLOR.a * texture(tex, UV).a;
-	EMISSION = COLOR.rgb * glow;
-}
-void light() {
-	DIFFUSE_LIGHT += ATTENUATION * LIGHT_COLOR * 0.9;
-}
-"
 ## Pył kopalni w finale (`_sync_mine_dust`): widać go tylko w świetle. Bez własnej poświaty (ciemny chodnik zostaje czarny), albedo przygaszone,
 ## a światło każdej lampy przechodzi przez miękkie kolano (`knee`): przy lampie pył jaśnieje do barwy światła, ale nie przepala się do bieli,
 ## nawet gdy kilkanaście warstw nakłada się w jednym miejscu. Rozpraszanie w przód (`fwd`): pod światło (lampa za pyłem) drobiny świecą mocniej
