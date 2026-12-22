@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cim43k5ryqsfv"
-path.s3tc="res://.godot/imported/mblock_ah_mblock_ah_orm.jpg-051b97054ac8f884311449cd0015c904.s3tc.ctex"
+uid="uid://cpr86ut8j0w5j"
+path.s3tc="res://.godot/imported/mblock_h1_mblock_h1_orm.jpg-867dc3f2838bb7810ca8b49987ffbc41.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "3cd9ea390206ffc089630a8525fcb28a"
+"md5": "deecbfec078f7314cd90f42991791d31"
 }
 
 [deps]
 
-source_file="res://art/items3d/mblock_ah_mblock_ah_orm.jpg"
-dest_files=["res://.godot/imported/mblock_ah_mblock_ah_orm.jpg-051b97054ac8f884311449cd0015c904.s3tc.ctex"]
+source_file="res://art/items3d/mblock_h1_mblock_h1_orm.jpg"
+dest_files=["res://.godot/imported/mblock_h1_mblock_h1_orm.jpg-867dc3f2838bb7810ca8b49987ffbc41.s3tc.ctex"]
 
 [params]
 
