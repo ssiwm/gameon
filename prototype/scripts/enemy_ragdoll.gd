@@ -277,6 +277,7 @@ var _from_plane := Transform3D.IDENTITY
 var _other_pos := PackedVector3Array()   ## cząstki sąsiednich zwłok w układzie gruntu (ta klatka)
 var _other_r := PackedFloat32Array()
 var _other_share := PackedFloat32Array() ## część nakładania, którą usuwa to ciało (drugie śpi — całość)
+var _props := PackedVector4Array()       ## kule zwłok pod bronią (`prop`): środek, promień
 var _tip_goal := PackedVector3Array()    ## punkty skóry w pozie animowanej (ta klatka)
 var _tip_prev := PackedVector3Array()
 var _seg_rot: Array[Basis] = []          ## obrót odcinka (indeks cząstki końca) z pozy animowanej do symulowanej w bieżącej iteracji
@@ -1052,6 +1053,31 @@ func ground_y(p: Vector3) -> float:
 	if top == INF:
 		return -1.0e9
 	return (_from_plane * Vector3(w.x, -top * PX, w.z)).y
+
+## Inne zwłoki przy broni tego ciała (kula o promieniu `span` wokół dłoni `at`, układ gruntu) — podpora `support_y` w tej klatce. Tylko kule ze
+## środkiem nie wyżej niż dłoń: ciało, które spadło na wierzch, broni nie podnosi.
+func prop(at: Vector3, span: float) -> void:
+	_props.clear()
+	for j in _other_pos.size():
+		var c := _other_pos[j]
+		if c.y <= at.y and c.distance_to(at) < span + _other_r[j]:
+			_props.append(Vector4(c.x, c.y, c.z, _other_r[j]))
+
+## Wysokość podpory broni zwłok pod `p` (układ gruntu, m): `ground_y`, a wyżej — brzeg kałuży (wróg brodzący stoi niżej niż wierzch kafli
+## tego samego wiersza; bez kafli z chwili śmierci, `_ignore`) i zwłoki z `prop`.
+func support_y(p: Vector3) -> float:
+	var y := ground_y(p)
+	var row := _floor_row()
+	var top := float(row) * TILE
+	if _walls_near and _floor_px - top > 1.0:
+		var col := floori((_to_plane * p).x / PX / TILE)
+		if _cell(col, row) > 0.0 and not _ignore.has(Vector2i(col, row)):
+			y = maxf(y, (_floor_px - top) * PX)
+	for s in _props:
+		var d2 := (p.x - s.x) * (p.x - s.x) + (p.z - s.z) * (p.z - s.z)
+		if d2 < s.w * s.w:
+			y = maxf(y, s.y + sqrt(s.w * s.w - d2))
+	return y
 
 ## m w poziomie od `p` (układ gruntu) do najbliższego litego kafla w stronę +x układu, najwyżej `span` (broń zwłok kładzie się przed murem).
 func room_ahead(p: Vector3, span: float) -> float:

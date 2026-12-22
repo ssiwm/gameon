@@ -28,6 +28,10 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--kinds="):
 			kinds = a.substr(8).split(",")
+			for kind in kinds:
+				check(Enemy.SPEC.has(kind), "--kinds: „%s” jest w SPEC" % kind)
+				if kind not in EDGE_KINDS:
+					print("--kinds: ", kind, " bez przypadku krawędzi (EDGE_KINDS)")
 	call_deferred("_run")
 
 ## Uskok: grunt układu (y = 0) jako pomost (płyta 0,24 kafla) albo stopień (bryła), za kolumną `edge_c` w stronę `dir` powietrze

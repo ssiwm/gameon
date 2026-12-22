@@ -449,7 +449,7 @@ static func charge_hit(parent: Node, at: Vector2) -> void:
 		Vfx.dust(parent, at, 1.2)
 
 ## Para z nozdrzy (V3): blady, cieniowany obłoczek przed pyskiem — widać go tylko w świetle sceny (snop latarki, lampa), jak prawdziwy oddech w zimnie.
-## `strength` 0,5 spoczynek … 1,5 zadyszka po szarży.
+## `strength` 0,5 spoczynek … 1,5 zadyszka po szarży. `jet` 0 = obłoczek wisi przy pysku (jak dotąd), 1 = gęsty strumień wyrzucony rykiem (Rzeźnik).
 static func breath(parent: Node, mouth: Vector2, dir: float, strength := 1.0, jet := 0.0) -> void:
 	if parent == null:
 		return

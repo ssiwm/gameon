@@ -146,7 +146,7 @@ const SPEC := {
 		"prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 3.0, "tics": ["heave", "look", "twitch"], "rate": [4.0, 9.0]},
-		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.9], "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "rest_lean": 32.0, "sleep_dir": [1.0, 0.0, 0.25], "stun_dir": [0.55, -0.82, 0.08], "charge_dir": [-0.84, -0.52, 0.14], "wall_dir": [0.70, 0.70, 0.08], "skid_dir": [-0.88, -0.44, 0.16], "face": 0.35, "rest_dir": [0.743, -0.668, -0.035]}},
+		"death": {"dir": -1.0, "lean": 0.0, "tilt": 82.0, "dur": 1.2, "hands": [0.2, 1.0, 0.7], "hand_near": [0.10, 0.70, 0.45], "back": 0.60, "feet": [-0.10, -0.25], "shift": 0.10, "straighten": 1.0}, "death_floor": true, "death_blade": {"surface": 1, "dir": [1.0, -0.5, 0.5], "rest_lean": 32.0, "sleep_dir": [1.0, 0.0, 0.25], "stun_dir": [0.55, -0.82, 0.08], "charge_dir": [-0.84, -0.52, 0.14], "wall_dir": [0.70, 0.70, 0.08], "skid_dir": [-0.88, -0.44, 0.16], "face": 0.35, "rest_dir": [0.743, -0.668, -0.035]}},
 	# Ślepiec v2 (ANIM_QUALITY_PLAN.md A6e): koncept Flux → model z Meshy, stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --joints --claws`. `eye_glow` 0: jest ślepy — puste oczodoły, a maska ciepłych pikseli zapalała żółtawe zęby.
 	# Krok (ENEMY_POLISH_PLAN.md E4): `tempo` — tempo i długość kroku z klipu `zombie_walk` (`_clip_cycle_px`); dawny cykl 1,0 s przy 70 px/s
@@ -1227,7 +1227,8 @@ func _roar_puffs(k: float) -> void:
 	if t >= 0.0:
 		for at: float in ROAR_PUFFS[_motion_name]:
 			if _roar_prev < at and t >= at:
-				_push_fx({"ev": "breath", "k": ROAR_PUFF_K * k, "jet": 1.0})
+				# strona z modelu: ryk zaczyna się razem z odwróceniem, a głowa dochodzi dopiero po ćwierci gestu
+				_push_fx({"ev": "breath", "k": ROAR_PUFF_K * k, "jet": 1.0, "dir": 1.0 if _face >= 0.0 else -1.0})
 	_roar_prev = t
 
 ## Ostrze tasaka dochodzi do gruntu po ciosie `cleave` (CHOP_T): raz na cios, w miejscu najniższego punktu ostrza (px od osi).
@@ -1928,16 +1929,18 @@ func _rest_blade() -> void:
 	var out := _rest_side.x
 	var facing := _rest_side.y
 	var lean := deg_to_rad(float(_spec["death_blade"]["rest_lean"]))
-	var front := Vector3(0.0, sin(lean) * out, cos(lean)) * facing
-	var over: RefCounted = _ragdoll if _ragdoll != null and _ragdoll.edge else null       # nad uskokiem grunt jest niżej niż pod stopami
+	var over: RefCounted = _ragdoll if _ragdoll != null and _ragdoll.valid() else null     # podpora: uskok, brzeg kałuży, inne zwłoki
 	if _rest_fist.is_empty():
 		_rest_fist = _fist_points(hand)
 	var yaw := REST_BLADE_YAW                     # przed murem ostrze skręca wzdłuż niego: tyle, żeby czubek się zmieścił
 	var room := INF
-	if _ragdoll != null and _ragdoll.valid():
+	if over != null:
 		var span := size * _blade_len
-		room = _ragdoll.room_ahead(at, span + 0.1)
+		over.prop(at, span + 0.1)
+		room = over.room_ahead(at, span + 0.1)
 		yaw = maxf(yaw, acos(clampf((room - 0.05) / span, 0.0, 1.0)))
+	# płaz skręca razem z osią: bez tego przy murze (oś w głąb) normalna i oś się zrównywały i ostrze przerzucało się na drugą stronę
+	var front := Vector3(-sin(yaw) * cos(lean) * out, sin(lean) * out, cos(yaw) * cos(lean)) * facing
 	var best := Basis.IDENTITY
 	var high := minf(_rest_pitch + REST_BLADE_STEP, REST_BLADE_PITCH.x)      # w ruchu tuż nad ułożeniem z poprzedniej klatki
 	var step := -REST_BLADE_STEP
@@ -1950,13 +1953,15 @@ func _rest_blade() -> void:
 		var up := 0.0
 		for pt in _rest_fist:
 			var q := at + target * pt * size
-			up = maxf(up, (over.ground_y(q) if over != null else 0.0) + 0.003 - q.y)
+			up = maxf(up, (over.support_y(q) if over != null else 0.0) + 0.003 - q.y)
 		var low := INF
 		for pt: Vector3 in _blade[3]:
-			if pt.dot(axis) < BLADE_FROM:          # sama rękojeść z łańcuszkiem: wisi pod dłonią i zatrzymałaby ostrze w pionie
-				continue
 			var q := at + target * pt * size
-			low = minf(low, q.y - (over.ground_y(q) if over != null else 0.0))
+			var gap: float = q.y - (over.support_y(q) if over != null else 0.0)
+			if pt.dot(axis) < BLADE_FROM:          # rękojeść z łańcuszkiem wisi pod dłonią: unosi ją jak pięść, a nie zatrzymuje ostrza w pionie
+				up = maxf(up, 0.003 - gap)
+			else:
+				low = minf(low, gap)
 		if low + up < 0.01 or pitch < REST_BLADE_PITCH.y:
 			if placed:
 				step *= 0.5
@@ -1978,12 +1983,11 @@ func _rest_blade() -> void:
 	var back := 0.0
 	for pt in _rest_fist:
 		var q := at + lay * pt * size
-		rise = maxf(rise, (over.ground_y(q) if over != null else 0.0) + 0.003 - q.y)
+		rise = maxf(rise, (over.support_y(q) if over != null else 0.0) + 0.003 - q.y)
 		back = maxf(back, q.x - at.x - room)
 	for pt: Vector3 in _blade[3]:
 		var q := at + lay * pt * size
-		if pt.dot(axis) >= BLADE_FROM:
-			rise = maxf(rise, (over.ground_y(q) if over != null else 0.0) + 0.003 - q.y)
+		rise = maxf(rise, (over.support_y(q) if over != null else 0.0) + 0.003 - q.y)
 		back = maxf(back, q.x - at.x - room)
 	var fit := minf(weight * 6.0, 1.0)
 	var side := String(_spec["grip"])
@@ -2453,6 +2457,7 @@ const PAW_CUES := [[0.14, "snort"], [0.56, "paw"], [0.78, "paw"]]
 ## Gesty z krzykiem (s klipu): chwile gęstych obłoków pary z rozwartej paszczy (`_roar_puffs`, tylko z `breath_fx`) i mnożnik ich siły.
 const ROAR_PUFFS := {"butcher_roar": [0.20, 0.30, 0.40, 0.50]}
 const ROAR_PUFF_K := 1.4
+const DRIP_MAX := 1.3                      ## SPEC `wounds.skinned`: najdłuższa strużka po pogłębieniach (× `drip[1]`, w promieniach świeżej rany)
 ## Cios tasakiem (Rzeźnik, raport Rzeznik-AAA etap 3): s po kontakcie, gdy ostrze dochodzi do gruntu — zdarzenie `chop` (iskry, rysa, huk) idzie
 ## z zegara klipu, w klatce, w której widać uderzenie. Prześwit (px), poniżej którego zamach zmienia wariant (x — w całości, y — jeszcze wcale):
 ## CLEAVE_ROOM — zza barku (`cleave_low`) zamiast znad głowy, CLEAVE_TIGHT — przy żebrach (`cleave_tight`, pod kładką 2 kafle nad podłogą).
@@ -2806,6 +2811,8 @@ func _add_springs() -> void:
 			ok.append(s)
 	if ok.is_empty():
 		return
+	if (_spec.get("wounds", {}) as Dictionary).get("skinned", false):
+		_sk.skeleton_updated.connect(_pins_place)
 	springs = SpringBoneSimulator3D.new()
 	springs.name = "Springs"
 	springs.set_setting_count(ok.size())
@@ -3838,22 +3845,29 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 func _pins_update(delta: float) -> void:
 	if _pins == null or _pins.count() == 0:
 		return
-	var wc: Dictionary = _spec["wounds"]
+	_pins.step(delta, float((_spec["wounds"]["drip"] as Array)[2]))
+	_pins_place()
+
+## Miejsca ran do materiałów z bieżącej pozy kości. Fartuch prowadzą sprężyny, które działają dopiero po pozie z kodu, więc przy
+## `wounds.skinned` woła to też `skeleton_updated` (`_add_springs`) — również na zastygłych zwłokach.
+func _pins_place() -> void:
+	if _pins == null or _pins.count() == 0:
+		return
 	if not _pin_skin.is_empty():
 		var poses := {}
 		for i in _pin_skin.size():                 # miejsce rany z pełnych wag skóry; kość z body_wounds.gd daje tylko kierunek spływu
 			var w: Dictionary = _pins._list[i]
 			w["at"] = _gp(int(w["bone"])).affine_inverse() * _hull_point(_pin_skin[i], poses)
-	_pins.step(delta, float((wc["drip"] as Array)[2]))
-	_pins.push(_sk, _wound_mats, 1.0 + float(wc["grow"]) * (1.0 - _hp_frac))
+	_pins.push(_sk, _wound_mats, 1.0 + float(_spec["wounds"]["grow"]) * (1.0 - _hp_frac))
 
-## Wierzchołek skóry ciała jako próbka skinningu [[kość, punkt w jej przestrzeni, waga], …] (jak w otoczce, `_hull_point`).
-func _skin_sample(vertex: int) -> Array:
-	var arr := _mesh.mesh.surface_get_arrays(0)
-	var at: Vector3 = (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array)[vertex]
-	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
-	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
-	var per := bones.size() / (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+## Wierzchołek skóry ciała jako próbka skinningu [[kość, punkt w jej przestrzeni, waga], …] (jak w otoczce, `_hull_point`). Z tablic zapamiętanych
+## przy budowie modelu (`_wound_data`): odczyt siatki z karty graficznej przy trafieniu zatrzymywał klatkę.
+func _skin_sample(vertex: int, data: Dictionary) -> Array:
+	var at := (data["rest"] as PackedVector3Array)[vertex]
+	var bones: PackedInt32Array = data["bones"]
+	var weights: PackedFloat32Array = data["weights"]
+	@warning_ignore("integer_division")
+	var per := bones.size() / (data["rest"] as PackedVector3Array).size()
 	var out := []
 	for i in range(vertex * per, (vertex + 1) * per):
 		if weights[i] > 0.0:
@@ -4541,12 +4555,19 @@ func _set_hp_frac(f: float) -> void:
 	f = clampf(f, 0.0, 1.0)
 	if absf(f - _hp_frac) < 0.0001:
 		return
-	_hp_frac = f
 	var cfg: Dictionary = _spec.get("wounds", {})
+	if f >= 1.0 and not _dead and cfg.get("skinned", false):
+		_clear_pins()                         # żywy z pełnym zdrowiem to restart misji (enemy.gd `reset_enemy`): zaczyna bez ran
+	_hp_frac = f
 	var low: Array = cfg.get("low", [0.0, 0.0])
 	low_hp = 1.0 - smoothstep(float(low[0]), float(low[1]), f) if float(low[1]) > float(low[0]) else 0.0
 	for m in _mats:
 		(m as ShaderMaterial).set_shader_parameter("wound_grow", 1.0 + float(cfg.get("grow", 0.0)) * (1.0 - f))
+
+func _clear_pins() -> void:
+	if _pins != null:
+		_pins.clear(_wound_mats)
+		_pin_skin.clear()
 
 ## Rana w punkcie trafienia `at` (px świata względem stóp, `hit_at` z serwera). Zwraca, czy znalazła skórę.
 func add_wound(at: Vector2) -> bool:
@@ -4597,7 +4618,10 @@ func add_wound(at: Vector2) -> bool:
 		var pick := float(hash([life_seed, kind, _pins.added]) % 1000) / 1000.0
 		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
 		if cfg.get("skinned", false) and _pins.count() > _pin_skin.size():
-			_pin_skin.append(_skin_sample((data["uv"] as PackedVector2Array).find(uv)))
+			_pin_skin.append(_skin_sample((data["uv"] as PackedVector2Array).find(uv), data))
+		if cfg.get("skinned", false):
+			for w: Dictionary in _pins._list:      # setka kul w te same trzy rany: strużka nie dłuższa niż DRIP_MAX najdłuższej świeżej
+				w["to"] = minf(float(w["to"]), float(spill[1]) * DRIP_MAX * float(w["r0"]) / float(w["r"]))
 		wounds_added += 1
 		last_wound_uv = uv
 		return true
@@ -4892,6 +4916,9 @@ func _wound_data() -> Dictionary:
 			grid[key] = []
 		(grid[key] as Array).append(i)
 	out = {"binds": binds, "uv_m": uv_m, "cell": cell, "grid": grid, "rest": verts, "uv": uvs}
+	if (_spec["wounds"] as Dictionary).get("skinned", false):
+		out["bones"] = bones
+		out["weights"] = weights
 	_wound_cache[kind] = out
 	return out
 
@@ -5129,7 +5156,6 @@ func _apply_ragdoll() -> void:
 		limb = 1.0 - smoothstep(contact + RAG_RELAX, contact + RAG_RELAX + RAG_FADE, _dead_t)
 		torso_k = lerpf(RAG_TORSO_K.x, RAG_TORSO_K.y, free) * limb
 	_ragdoll.apply(self, _sk, _tilt, frame, _pose_dt, weight, smoothstep(0.0, 0.08, rag_t), _dead_t < _land_t, torso_k, free, limb, hold)
-	_rest_blade()                                # przed podparciem skóry: broń nie może unosić ciała
 	if _ragdoll.supported:
 		_rag_land = minf(_rag_land, _dead_t)
 	if _ragdoll.over_drop:
@@ -5147,6 +5173,7 @@ func _apply_ragdoll() -> void:
 		_rag_drop_v = _rag_drop_v + 9.81 * _pose_dt if lift < 0.0 else 0.0
 		lift = maxf(lift, -_rag_drop_v * _pose_dt)
 		_tilt.position += frame.basis.y * lift
+	_rest_blade()                                # po podparciu skóry (broni nie liczy): inaczej podniesione ciało zabrałoby tasak w powietrze
 
 ## Przejście z pozy z chwili śmierci w pozę upadku (DEATH_BLEND), potem rozpęd, ragdoll i spoczynek (`_finish_death_pose`).
 func _blend_death_entry() -> void:
@@ -5314,9 +5341,7 @@ func revive() -> void:
 	if _wolf != null:
 		_wolf = WolfMotion.new(self)
 	_run_t = 0.0
-	if _pins != null:
-		_pins.clear(_wound_mats)
-		_pin_skin.clear()
+	_clear_pins()
 	if _maw > 0:
 		_maw = 0
 		for m in _mats:
@@ -7260,6 +7285,9 @@ var _sink_y := 0.0
 func _finish_death_pose() -> void:
 	var travel := clampf(_dead_t / 0.46, 0.0, 1.0)
 	_tilt.position.x += _death_slide * travel * (2.0 - travel)
+	var back := float((_spec.get("death", {}) as Dictionary).get("back", 0.0))
+	if back > 0.0:                               # szeroki Rzeźnik pada w głąb: bark i ręka od strony kamery nie wychodzą przed krawędź gruntu
+		_tilt.position.z -= back * _face_goal * smoothstep(0.0, _contact_at() * _death_dur(), _dead_t)
 	_apply_ragdoll()
 	var settle := _settle_t()
 	var calm := _ragdoll == null or not _ragdoll.valid() or _ragdoll.asleep \
@@ -9080,8 +9108,17 @@ func _pose_biped(anim: String, delta: float) -> void:
 			# ręce rozrzucone (x od bioder, wysokość, rozstaw): opuszczone pod klatkę podpierały po przewrocie zwłoki jak przy pompce
 			var hands: Array = dk["hands"]
 			hand_goal = Vector3(hx + float(hands[0]), float(hands[1]), float(hands[2]))
-		p["hR"] = (p["hR"] as Vector3).lerp(hand_goal, buckle * 0.9 + jerk * 0.3)
-		p["hL"] = (p["hL"] as Vector3).lerp(hand_goal * Vector3(1.0, 1.0, -1.0), buckle * 0.9 + jerk * 0.3)
+		var goal_r := hand_goal
+		var goal_l := hand_goal * Vector3(1.0, 1.0, -1.0)
+		if dk.has("hand_near"):
+			# ręka od strony kamery leży na skos w przód: rozrzucona w bok wychodziła 1,3 m przed krawędź gruntu i wisiała na przekroju
+			var n: Array = dk["hand_near"]
+			if _face_goal >= 0.0:
+				goal_r = Vector3(hx + float(n[0]), float(n[1]), float(n[2]))
+			else:
+				goal_l = Vector3(hx + float(n[0]), float(n[1]), -float(n[2]))
+		p["hR"] = (p["hR"] as Vector3).lerp(goal_r, buckle * 0.9 + jerk * 0.3)
+		p["hL"] = (p["hL"] as Vector3).lerp(goal_l, buckle * 0.9 + jerk * 0.3)
 		# Stopy (x prawej i lewej) i przesunięcie bioder w ugięciu. Biodra kończą upadek mniej więcej tak wysoko, jak daleko leżą od
 		# stopy po stronie upadku, więc na plecy obie stopy idą przed biodra (pośladki ku piętom), a na twarz — za biodra (klęk).
 		# Krok w tył przy upadku na plecy zostawiał stopę ok. 0,5 m za biodrami i zwłoki leżały oparte na złożonej nodze.
