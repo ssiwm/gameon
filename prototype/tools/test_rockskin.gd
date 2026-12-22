@@ -254,6 +254,7 @@ func _check_map(id: String, consts: Dictionary) -> void:
 	for d: Array in gr:
 		_check(String(d[0]).begins_with("g_"), "%s: dekal %s na skale (zostają tylko napisy)" % [id, d[0]])
 		_check(d.size() > 2 and d[2] is Decal and (d[2] as Decal).texture_albedo != null and (d[2] as Decal).size.x > 0.5, "%s: napis %s bez rzutu" % [id, d[0]])
+		_check(d.size() > 2 and (d[2] as Decal).upper_fade > 0.0 and (d[2] as Decal).lower_fade > 0.0, "%s: napis %s z zanikaniem 0 (biała kula na brzegu rzutu, `Level3D.DECAL_FADE`)" % [id, d[0]])
 		var paint: Transform3D = d[1]
 		_check(signf((d[2] as Decal).basis.x.x) == signf(paint.basis.x.x), "%s: napis %s (%.1f, %.1f) na skale odbity inaczej niż na płaskiej ścianie" % [id, d[0], paint.origin.x, paint.origin.y])
 		_turned += 1 if paint.basis.x.x < 0.0 else 0
