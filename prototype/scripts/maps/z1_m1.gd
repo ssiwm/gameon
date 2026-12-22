@@ -103,7 +103,7 @@ const DIG_ZONES := [[192, 36, 201, 44, "rock", 1101, 0.22, {"chamber": [194, 41,
 ## pod powierzchnię (`Front3D.SURF_FADE`).
 ## Skalny nawis widoku 3D (`cave3d.gd`; przegląd budynków 2026-11-19): płyta skały nad jaskinią (kol. 148–191, wiersze 10–14) to wydrążenie
 ## w wychodni — strop w głąb, tylna ściana i zbocza do gruntu; wcześniej blok gruntu lasu wisiał nad drzewami. Mapa bez zmian.
-const CAVES := [{"c0": 148, "c1": 191, "r0": 10, "r1": 14, "floor": 23}]
+const CAVES := [{"c0": 148, "c1": 191, "r0": 10, "r1": 14, "floor": 23, "crag": ["cavel", "caver"]}]
 
 const FRONT := [
 	# podziemia z przekrojem (UNDERGROUND_PLAN.md U1, od 1.7.621): jak tunel 1.2 i podziemia 1.3 — osobny wpis na każdą wysokość stropu
@@ -146,10 +146,10 @@ const NICHES := [
 const STEPS := [
 	{"kind": "bank", "decks": [[19, 31]], "posts": [30, 37]},
 	{"kind": "windfall", "decks": [[21, 28]]},
-	{"kind": "tor", "decks": [[21, 57], [19, 60], [17, 63], [15, 66]], "cache": true},
+	{"kind": "tor", "decks": [[21, 57], [19, 60], [17, 63], [15, 66]], "cache": true, "model": "tor66"},
 	{"kind": "boughs", "decks": [[14, 99], [14, 105], [14, 110], [16, 94], [16, 111]], "trunks": [[93, 18]], "worn_landings": [[16, 94], [14, 99]]},
-	{"kind": "tor", "decks": [[19, 97], [21, 97]]},
-	{"kind": "tor", "decks": [[19, 123], [21, 123]], "scree": true},
+	{"kind": "tor", "decks": [[19, 97], [21, 97]], "model": "tor97"},
+	{"kind": "tor", "decks": [[19, 123], [21, 123]], "model": "tor97", "mirror": true},
 ]
 
 ## Strażnica jako jedna konstrukcja 3D (TOWER_PLAN.md, `watchtower3d.gd`): kolumny nóg, wiersz dachu, podłogi kabiny i gruntu. Tylko widok — kafle bez zmian.
