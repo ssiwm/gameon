@@ -54,7 +54,7 @@ SKIN_DIR = os.path.join(ROOT, "art_src", "enemies_f4")   ## źródła tekstur dl
 SKIN_OK = {"stalker": {"rough": (0.25, 0.40), "share": (0.35, 0.70)}}
 ## …i modeli z `enemy_skin.MUSCLE`: mediana chropowatości obrazu, udział suchych tekseli (G > 0,5) i średnie nachylenie mapy normalnych (°; źródło 3,4)
 MUSCLE_OK = {"trzosek": {"rough": (0.25, 0.35), "dry": (0.03, 0.20), "tilt": (7.0, 16.0)}}
-WOLEK_MAX = 6.5 * 1024 * 1024
+GLB_MAX = 6.5 * 1024 * 1024   ## limit pliku modeli z bezstratną mapą normalnych (`--check`: Wołek, Żyła)
 
 
 # ---------------------------------------------------------------- GLB
@@ -417,8 +417,10 @@ def bake_kind(kind, samples, force):
                 if doc["images"][nrm_i].get("mimeType") == "image/png":      # normalne bez strat ze źródła (Żyła): do WebP, nie do JPEG
                     replace[doc["images"][nrm_i]["bufferView"]] = _webp_lossless(doc, nrm_i, _decode(image_bytes(doc, bin_data, nrm_i)))
             if alb_i is not None and doc["images"][alb_i].get("mimeType") == "image/png":
-                replace[doc["images"][alb_i]["bufferView"]] = _jpeg(_decode(image_bytes(doc, bin_data, alb_i)).convert("RGB"), 95)
-                doc["images"][alb_i]["mimeType"] = "image/jpeg"
+                alb_png = _decode(image_bytes(doc, bin_data, alb_i))
+                if alb_png.mode == "RGB" or (alb_png.mode == "RGBA" and alb_png.getextrema()[3][0] == 255):      # przezroczystość zostaje w PNG
+                    replace[doc["images"][alb_i]["bufferView"]] = _jpeg(alb_png.convert("RGB"), 95)
+                    doc["images"][alb_i]["mimeType"] = "image/jpeg"
             raw = _jpeg(Image.fromarray(np.round(orm * 255.0).astype(np.uint8)))
             replace[doc["images"][img_i]["bufferView"]] = raw
             doc["images"][img_i]["mimeType"] = "image/jpeg"
@@ -471,7 +473,7 @@ def format_kind(kind, force):
 
 
 def check():
-    """Bez zmian: AO nie płaskie, Żyła bez lustra, Wołek w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
+    """Bez zmian: AO nie płaskie, Żyła bez lustra, Wołek i Żyła w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
     import numpy as np
     bad = []
     for kind in AO_KINDS + SOURCE_AO_KINDS:
@@ -504,20 +506,22 @@ def check():
                 if not all(ok[k][0] <= v <= ok[k][1] for k, v in (("rough", g), ("dry", dry), ("tilt", tilt))):
                     bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             print(line)
-    path = os.path.join(OUT, "wolek.glb")
-    doc, bin_data = read_glb(path)
-    mimes = [im.get("mimeType") for im in doc["images"]]
-    size = os.path.getsize(path)
-    print("wolek: %s, %.2f MB" % (mimes, size / 1048576.0))
-    if size > WOLEK_MAX:
-        bad.append("wolek.glb %.2f MB > 6,5 MB" % (size / 1048576.0))
-    normal_imgs = {texture_image(doc, m["normalTexture"]["index"]) for m in doc["materials"] if "normalTexture" in m}
-    for i, im in enumerate(doc["images"]):
-        raw = image_bytes(doc, bin_data, i)
-        if i in normal_imgs and not (im.get("mimeType") == "image/webp" and raw[12:16] == b"VP8L"):
-            bad.append("wolek: mapa normalnych nie jest bezstratnym WebP")
-        if i not in normal_imgs and im.get("mimeType") != "image/jpeg":
-            bad.append("wolek: obraz %s nie jest JPEG" % im.get("name"))
+    for kind in ("wolek", "vein"):
+        path = os.path.join(OUT, kind + ".glb")
+        doc, bin_data = read_glb(path)
+        size = os.path.getsize(path)
+        print("%s: %s, %.2f MB" % (kind, [im.get("mimeType") for im in doc["images"]], size / 1048576.0))
+        if size > GLB_MAX:
+            bad.append("%s.glb %.2f MB > 6,5 MB" % (kind, size / 1048576.0))
+        normal_imgs = {texture_image(doc, m["normalTexture"]["index"]) for m in doc["materials"] if "normalTexture" in m}
+        if not normal_imgs:
+            bad.append("%s: brak mapy normalnych" % kind)
+        for i, im in enumerate(doc["images"]):
+            raw = image_bytes(doc, bin_data, i)
+            if i in normal_imgs and not (im.get("mimeType") == "image/webp" and raw[12:16] == b"VP8L"):
+                bad.append("%s: mapa normalnych nie jest bezstratnym WebP" % kind)
+            if i not in normal_imgs and im.get("mimeType") != "image/jpeg":
+                bad.append("%s: obraz %s nie jest JPEG" % (kind, im.get("name")))
     for b in bad:
         print("BŁĄD", b)
     print("[ENEMY-AO] %s" % ("FAIL" if bad else "PASS"))

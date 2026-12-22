@@ -7,7 +7,7 @@ extends SceneTree
 ## wynurzenie, śmierć). Sprawdza: fazy idą po kolei i zamach kończy się w chwili ciosu, przerwany atak nie uderza, cios sięga strefy
 ## obrażeń po właściwej stronie przy 30 / 60 / 144 kl./s, trzy zapowiedzi różnią się od siebie, poza nie skacze (także przy zmianie fazy
 ## i dołączeniu w trakcie), nic się nie kumuluje. Skóra liczona na procesorze: nic nie wchodzi w tylną ścianę hali ani w pomost nad
-## gardzielą, macki nie toną w posadzce, siatka się nie rozrywa, przy zanurzaniu macki zwijają się do ciała, a zwłoki leżą na podłodze
+## gardzielą, ogon i ręce omijają deski pomostu obok gardzieli, macki nie toną w posadzce, siatka się nie rozrywa, przy zanurzaniu macki zwijają się do ciała, a zwłoki leżą na podłodze
 ## i znikają w całości. Wynik: PASS albo FAIL i kod wyjścia.
 const Enemy := preload("res://scripts/enemy3d.gd")
 const VM := preload("res://scripts/vein_motion.gd")
@@ -16,8 +16,13 @@ const PX := 1.8 / 22.0
 const ENEMY_Z := 0.30           ## m: płaszczyzna wrogów (view3d.gd)
 const WALL_Z := -2.10           ## m: lico tylnej ściany hali (building3d.gd)
 const DECK_Y := 61.18 * PX      ## m: spód pomostu r22 nad gardzielami G_W i G_E
-const FLOOR_TOL := 0.05         ## m: głębiej macka znika w betonie (zwłoki: cztery razy tyle, ciało wgniata się pod ciężarem)
-const SLEEP_TOL := 0.13            ## m: uśpiona siedzi na nogach, a w ciosie przysiada na 0,1 s: w posadzce jest wtedy skrawek spodu, niewidoczny z kamery
+const SIDE_DECK := Vector2(29.18, 32.0) ## px nad podłogą: spód i wierzch desek pomostu r24 obok gardzieli G_W (z lewej) i G_E (z prawej)
+const SIDE_X := 24.0            ## px od osi gardzieli: tu zaczynają się te deski
+const PLANK_Z := 0.648          ## m: pół głębokości pokładu (level3d.gd PLANK_HALF)
+const DECK_HELD := 2.5          ## px: tyle najwyżej w deskach, gdy poza stoi
+const DECK_FAST := 8.0          ## px: tyle w zamachu, uderzeniu i pierwszych klatkach nowej fazy
+const FLOOR_TOL := 0.05         ## m: głębiej macka znika w betonie
+const HEAVY_TOL := 0.10         ## m: to samo, gdy uśpiona siedzi na nogach, gdy w ciosie przysiada na 0,1 s i gdy zwłoki wgniatają się pod ciężarem
 const JUMP := 0.36              ## m na klatkę 60 kl./s: szybciej poza zamachem = skok pozy
 const JUMP_SWING := 1.15        ## m na klatkę w zamachu i uderzeniu: koniec bicza macki rusza się najszybciej (ok. 60 m/s)
 const CALM := 0.05              ## m na klatkę w spokojnej fazie (falowanie, oddech); więcej = szarpanie
@@ -63,7 +68,7 @@ func _info(over := {}) -> Dictionary:
 	var d := {"state": 1, "phase": 1, "move": 0, "atk": 0, "atk_side": 0.0, "winding": false, "spitting": false, "maw_open": false,
 		"stunned": false, "sink": 0.0, "face": 0.0, "hit_seq": 0, "hit_at": Vector2.ZERO, "alive": true, "attack_seq": 0, "attack_action": "",
 		"windup_left": 0.0, "windup_dur": 0.0, "windup_turn": 0.0, "strike_t": INF, "strike_side": 0.0, "move_left": 0.0, "move_dur": 0.0,
-		"flinch": 0.0, "waiting": false}
+		"flinch": 0.0, "waiting": false, "deck": 0.0}
 	d.merge(over, true)
 	return d
 
@@ -128,7 +133,7 @@ func _load_skin(e: Enemy) -> void:
 	var per := bones.size() / pos.size()
 	_tris = idx.size() / 3
 	var used := {}
-	for t in range(0, _tris, 9):                     # co dziewiąty trójkąt: ok. 7 tys. punktów na całej skórze
+	for t in _tris:                                  # cała skóra: co dziewiąty trójkąt przepuścił mackę 1 cm w ścianie i 13 cm w posadzce
 		var tri := PackedInt32Array()
 		for k in 3:
 			var v := idx[t * 3 + k]
@@ -143,19 +148,20 @@ func _load_skin(e: Enemy) -> void:
 			_edges.append(tri[k])
 			_edges.append(tri[(k + 1) % 3])
 
-func _skin(e: Enemy) -> PackedVector3Array:
+## `every` > 1: co któryś punkt, gdy wystarczy zasięg.
+func _skin(e: Enemy, every := 1) -> PackedVector3Array:
 	var m: Array[Transform3D] = []
 	var to := e._sk.global_transform
 	for b in _bind.size():
 		m.append(to * e._sk.get_bone_global_pose(_bind_bone[b]) * _bind[b])
 	var out := PackedVector3Array()
-	out.resize(_p.size())
-	for i in _p.size():
+	out.resize((_p.size() + every - 1) / every)
+	for i in range(0, _p.size(), every):
 		var q := Vector3.ZERO
 		for j in range(i * 4, i * 4 + 4):
 			if _w[j] > 0.0:
 				q += (m[_bone[j]] * _p[i]) * _w[j]
-		out[i] = q
+		out[i / every] = q
 	return out
 
 ## Kość, która najmocniej trzyma punkt skóry `i` (do komunikatów).
@@ -204,6 +210,7 @@ func _run() -> void:
 		_rest_len.append(rest[_edges[i]].distance_to(rest[_edges[i + 1]]))
 	_strikes(e)
 	_poses(e)
+	_decks(e)
 	_jumps(e)
 	_hits(e)
 	_under(e)
@@ -266,12 +273,14 @@ func _phases() -> void:
 ## Najdalszy punkt skóry po stronie `side` [px od osi].
 func _reach(e: Enemy, side: float) -> float:
 	var far := 0.0
-	for v in _skin(e):
+	for v in _skin(e, 9):
 		far = maxf(far, v.x * side)
 	return far / PX
 
 func _strikes(e: Enemy) -> void:
-	for hz: float in [30.0, 60.0, 144.0]:
+	for hz: float in [30.0, 60.0, 144.0, -60.0]:         # ujemne: przy gardzieli z pomostem po stronie ciosu
+		var deck := hz < 0.0
+		hz = absf(hz)
 		for side: float in [-1.0, 1.0]:
 			_step(e, _info({"state": 0}))
 			e._vein_rig.reset()
@@ -282,7 +291,9 @@ func _strikes(e: Enemy) -> void:
 			var best_t := 0.0
 			var t := 0.0
 			while t < dur + 0.5:
-				_step(e, _attack_info(1, side, -side, 1.0, t), 1.0 / hz)
+				var info := _attack_info(1, side, -side, 1.0, t)
+				info["deck"] = side if deck else 0.0
+				_step(e, info, 1.0 / hz)
 				if t > dur - 0.35:
 					var r := _reach(e, side)
 					if t < dur - VM.SWING_T[1] - 0.02:
@@ -293,7 +304,7 @@ func _strikes(e: Enemy) -> void:
 						best = r
 						best_t = t - dur
 				t += 1.0 / hz
-			var nm := "macka %s, %.0f kl./s" % ["w lewo" if side < 0.0 else "w prawo", hz]
+			var nm := "macka %s%s, %.0f kl./s" % ["w lewo" if side < 0.0 else "w prawo", " przy pomoście" if deck else "", hz]
 			if verbose:
 				print("     %s: przed zamachem %.1f px, w chwili ciosu %.1f, najdalej %.1f px w %+.3f s" % [nm, before, at, best, best_t])
 			check("%s: sięga strefy ciosu (%.0f px, strefa %.0f)" % [nm, best, Boss.LASH_RANGE_X], best >= 60.0)
@@ -363,13 +374,13 @@ func _poses(e: Enemy) -> void:
 				var d := q[_edges[k]].distance_to(q[_edges[k + 1]]) - _rest_len[k / 2]
 				if d > grow:
 					grow = d
-					grow_at = "%s %.2f s" % [_bone_name(e, _edges[k]), float(i) * DT]
+					grow_at = "%s–%s %.2f s" % [_bone_name(e, _edges[k]), _bone_name(e, _edges[k + 1]), float(i) * DT]
 		if verbose:
 			print("     %s: tył %.3f m (%s), dół %.3f (%s), góra %.3f (%s), rozciągnięcie %.3f (%s)" % [name, back, back_at, low, low_at, top, top_at, grow, grow_at])
 		check("%s: przed ścianą hali (tył %.3f m, ściana %.2f)" % [name, back, WALL_Z], back >= WALL_Z)
 		if low < INF:
-			check("%s: macki nie toną w posadzce (%.3f m)" % [name, low], low >= (-SLEEP_TOL if r[0] == "sen" or String(r[0]).begins_with("atak") else -FLOOR_TOL))
-		check("%s: pod pomostem (%.2f z %.2f m)" % [name, top, DECK_Y], top <= DECK_Y or absf(face) < 0.5 and top <= DECK_Y + 0.25)
+			check("%s: macki nie toną w posadzce (%.3f m)" % [name, low], low >= (-HEAVY_TOL if r[0] == "sen" or String(r[0]).begins_with("atak") else -FLOOR_TOL))
+		check("%s: pod pomostem (%.2f z %.2f m)" % [name, top, DECK_Y], top <= DECK_Y)
 		check("%s: siatka cała (najdłuższe rozciągnięcie %.2f m, %s)" % [name, grow, grow_at], grow <= STRETCH)
 	# zanurzenie: po 0,35 s macki są zwinięte przy ciele, bo przed krawędzią gruntu (z = 1,1 m) wisiałyby w powietrzu
 	for face: float in [-1.0, 0.0, 1.0]:
@@ -386,6 +397,56 @@ func _poses(e: Enemy) -> void:
 		for v in _skin(e):
 			front = maxf(front, v.z)
 		check("zanurzenie zwrot %.0f: macki zwinięte do ciała (przód %.2f m, przedtem %.2f)" % [face, front, wide], front < wide - 0.5)
+
+## Boczne gardziele: obok, dwa kafle nad podłogą, wisi pomost, na którym stoją gracze (G_W z lewej, G_E z prawej).
+func _decks(e: Enemy) -> void:
+	for deck: float in [-1.0, 1.0]:
+		var worst := {false: 0.0, true: 0.0}
+		var where := {false: "", true: ""}
+		var runs: Array = [["wynurzenie, ryk i spokój", 0.0, 2.6, func(t: float, _f: float) -> Dictionary: return _dive_info(1.9 + t, 0.0)]]
+		for f: float in [-1.0, 0.0, 1.0]:
+			runs.append(["oślepiona", f, 1.2, func(_t: float, face: float) -> Dictionary: return _info({"face": face, "stunned": true, "maw_open": true})])
+			runs.append(["zanurzenie", f, Boss.SINK_T, func(t: float, face: float) -> Dictionary: return _dive_info(t, face)])
+			for atk: int in WINDUP:
+				var from := f if f != 0.0 else -1.0
+				runs.append(["atak %s" % NAMES[atk], f, _attack_len(atk, f, from, 1.0) + 1.0, func(t: float, face: float) -> Dictionary: return _attack_info(atk, face, from, 1.0, t)])
+		for r: Array in runs:
+			var make: Callable = r[3]
+			for i in 40:
+				_step(e, _info({"face": r[1], "deck": deck}))
+			var seen := {}
+			var last := -1
+			var ph_t := 0.0
+			for i in int(float(r[2]) / DT):
+				var info: Dictionary = make.call(float(i) * DT, r[1])
+				info["deck"] = deck
+				_step(e, info)
+				var ph: int = e._vein_rig.phase()
+				ph_t = 0.0 if ph != last else ph_t + DT
+				last = ph
+				var fast := ph == VM.Ph.SWING or ph == VM.Ph.IMPACT or ph == VM.Ph.SINK or ph_t < 0.3
+				if i % (3 if fast else 9) != 0:
+					continue
+				var drop: float = boss_gd.view_depth(float(info["sink"])) * PX
+				var q := _skin(e)
+				for k in q.size():
+					var v := q[k]
+					var y := (v.y - drop) / PX
+					if y <= SIDE_DECK.x or y >= SIDE_DECK.y or absf(v.z) >= PLANK_Z or v.x * deck / PX <= SIDE_X:
+						continue
+					var d := v.x * deck / PX - SIDE_X
+					var at := "%s zwrot %.0f, faza %d, %s" % [r[0], r[1], ph, _bone_name(e, k)]
+					if d > float(seen.get(at, [0.0])[0]):
+						seen[at] = [d, float(i) * DT]
+					if d > float(worst[fast]):
+						worst[fast] = d
+						where[fast] = "%s, %.2f s" % [at, float(i) * DT]
+			if verbose:
+				for at: String in seen:
+					print("     pomost %+.0f: %s: %.1f px (%.2f s)" % [deck, at, seen[at][0], seen[at][1]])
+		var nm := "pomost %s" % ("z lewej (G_W)" if deck < 0.0 else "z prawej (G_E)")
+		check("%s: gdy poza stoi, nic nie tkwi w deskach (%.1f px: %s)" % [nm, worst[false], where[false]], float(worst[false]) <= DECK_HELD)
+		check("%s: w ruchu najwyżej muska deski (%.1f px: %s)" % [nm, worst[true], where[true]], float(worst[true]) <= DECK_FAST)
 
 # ---------------------------------------------------------------- ciągłość
 
@@ -546,6 +607,7 @@ func _death(e: Enemy) -> void:
 		var jump := 0.0
 		var jump_at := ""
 		var low := INF
+		var low_at := ""
 		var back := INF
 		var top := 0.0
 		var grow := 0.0
@@ -561,11 +623,14 @@ func _death(e: Enemy) -> void:
 				jump = d
 				jump_at = "%s po %.2f s" % [e._sk.get_bone_name(_far_i / 2), float(frames) * DT]
 			prev = j
-			if frames % 12 == 0 and e._sink_y == 0.0:
+			if frames % 6 == 0 and e._sink_y == 0.0:
 				var q := _skin(e)
 				top = -INF
-				for v in q:
-					low = minf(low, v.y)
+				for k in q.size():
+					var v := q[k]
+					if v.y < low:
+						low = v.y
+						low_at = "%s po %.2f s" % [_bone_name(e, k), float(frames) * DT]
 					back = minf(back, v.z)
 					top = maxf(top, v.y)
 				for i in range(0, _edges.size(), 2):
@@ -576,7 +641,7 @@ func _death(e: Enemy) -> void:
 		var nm := "śmierć (%s)" % start[0]
 		if verbose:
 			print("     %s: dół %.3f, tył %.3f, wierzch zwłok %.2f, rozciągnięcie %.3f, skok %.3f, koniec po %d klatkach na %.2f m" % [nm, low, back, top, grow, jump, frames, last])
-		check("%s: zwłoki leżą na posadzce (dół %.3f m)" % [nm, low], low >= -FLOOR_TOL * 4.0)
+		check("%s: zwłoki leżą na posadzce (dół %.3f m, %s)" % [nm, low, low_at], low >= -HEAVY_TOL)
 		check("%s: przed ścianą (tył %.3f m)" % [nm, back], back >= WALL_Z)
 		check("%s: bestia osiada (wierzch %.2f m)" % [nm, top], top < 4.1)
 		check("%s: siatka cała (%.2f m)" % [nm, grow], grow <= STRETCH * 1.3)
@@ -585,3 +650,5 @@ func _death(e: Enemy) -> void:
 		e.revive()
 		_step(e, _info())
 		check("%s: po wskrzeszeniu stoi" % nm, not e._dead and not e.finished and e._pivot.visible and e._sink_y == 0.0)
+	check("własny szkielet nie miesza się z klipami Mixamo: bez palców i bez gestów (%d, „%s”)" % [e._claws.size(), e._motion_name],
+		e._claws.is_empty() and e._motion_name == "" and e._clip == "")

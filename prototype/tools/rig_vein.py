@@ -73,6 +73,9 @@ TAIL_PATH = [(0.04, 0.20, 0.36), (0.29, 0.31, 0.410), (0.52, 0.22, 0.435), (0.72
 TAIL_BONES = 6
 TAIL_TRIS = 3400
 WEIGHT_SMOOTH = 14
+BASE_SLACK = 0.10           # ułamek długości macki: tyle jej skóry należy jeszcze do nasady
+BASE_R = 0.22               # [jedn. modelu]: jak daleko od początku osi macki szukać jej styku z ciałem
+MAX_TEARS = 0               # rozdarte krawędzie w najgorszej pozie kontrolnej (`_audit`)
 
 
 def _arg(argv, name, default=None):
@@ -499,6 +502,11 @@ def _graph(P, E):
 def _label_by_surface(graph, seeds):
     """Zlewnia geodezyjna: każdy wierzchołek dostaje numer najbliższego po powierzchni zbioru ziaren (nie w linii prostej,
     więc stykające się macki nie mieszają sobie wag)."""
+    return _surface_flood(graph, seeds)[0]
+
+
+def _surface_flood(graph, seeds, inside=None):
+    """(numer najbliższego zbioru ziaren, odległość do niego po skórze); `inside` — maska wierzchołków, przez które wolno iść."""
     ptr, nb, w = graph
     d = np.full(len(ptr) - 1, np.inf)
     lab = np.full(len(d), -1)
@@ -514,10 +522,10 @@ def _label_by_surface(graph, seeds):
             continue
         for k in range(ptr[v], ptr[v + 1]):
             u, y = nb[k], x + w[k]
-            if y < d[u]:
+            if y < d[u] and (inside is None or inside[u]):
                 d[u], lab[u] = y, lab[v]
                 heapq.heappush(heap, (y, int(u)))
-    return lab
+    return lab, d
 
 
 def _nearest_u(P, ax, mask=None):
@@ -616,12 +624,20 @@ def _weights(P, E, VN, H, bones, tail_u, n_body):
     C[:, col["Torso"]] = (1 - head) * (1 - spine) * (1 - root)
     C[:, col["Root"]] = (1 - head) * (1 - spine) * root
     W[lab == "core"] = C[lab == "core"]
+    graph = _graph(P[:n_body], eb)
+    near_core = np.zeros(len(P), dtype=bool)
+    edge = (lab[eb[:, 0]] == "core") != (lab[eb[:, 1]] == "core")
+    near_core[eb[edge].ravel()] = True
     for k, (n, _) in TENTACLES.items():
         idx = np.where(lab == k)[0]
-        u = _nearest_u(P, axes[k], lab == k)[idx]
+        length = np.linalg.norm(np.diff(axes[k], axis=0), axis=1).sum()
+        # Zawinięta macka (Tent_E) wraca końcem pod własną nasadę, więc w linii prostej skóra nasady bywa bliżej końca osi. Dalej wzdłuż
+        # łańcucha niż droga po skórze od ciała żaden punkt nie leży.
+        base = near_core & (lab == k) & (np.linalg.norm(P - axes[k][0], axis=1) < BASE_R)      # bez stóp, które stykają się z ciałem
+        far = _surface_flood(graph, [np.where(base)[0]], (lab == k)[:n_body])[1]
+        u = np.minimum(_nearest_u(P, axes[k], lab == k)[idx], far[idx] / length + BASE_SLACK)
         part = np.zeros_like(W)
         _chain_weights(part, idx, u, [f"{k}_{i}" for i in range(n)], col)
-        length = np.linalg.norm(np.diff(axes[k], axis=0), axis=1).sum()
         in_body = 1 - _smooth(0.02, 0.15 / length, u)
         W[idx] = part[idx] * (1 - in_body)[:, None] + C[idx] * in_body[:, None]
     for s, sgn in (("L", -1.0), ("R", 1.0)):
@@ -639,7 +655,7 @@ def _weights(P, E, VN, H, bones, tail_u, n_body):
     ax = np.abs(P[:, 0]) / H
     mouth = body & (P[:, 1] < -0.10 * H) & (ax < 0.16) & (lab == "core")
     side = np.zeros(len(P), dtype=int)      # 1 = góra, 2 = dół: po skórze, bo dolne kły sięgają wyżej niż koniec górnych
-    side[:n_body] = 1 + _label_by_surface(_graph(P[:n_body], eb), [np.where(mouth & (hz > 0.575))[0], np.where(mouth & (hz > 0.40) & (hz < 0.485))[0]])
+    side[:n_body] = 1 + _label_by_surface(graph, [np.where(mouth & (hz > 0.575))[0], np.where(mouth & (hz > 0.40) & (hz < 0.485))[0]])
     jaw = mouth & (side == 2) & (hz >= 0.39) & (hz < 0.60) & (ax < 0.135)
     k = np.clip((hz - 0.39) / 0.045, 0, 1) * np.clip((0.135 - ax) / 0.04, 0, 1)
     k = np.where(jaw, np.where(k > 0.65, 1.0, k), 0.0)
@@ -652,7 +668,12 @@ def _weights(P, E, VN, H, bones, tail_u, n_body):
     # ogon
     ti = np.where(~body)[0]
     _chain_weights(W, ti, tail_u[ti], [f"Tail_{i}" for i in range(TAIL_BONES)], col, 0.38)
-    lock = upper | dome | (k > 0.999) | ~body
+    lower = k > 0.999
+    lock = upper | dome | lower | ~body
+    # Brzeg żuchwy (kąciki, głąb paszczy, podgardle) wchodzi do wygładzania: krawędź od niej wprost do górnej szczęki albo szyi
+    # rozciągała się całym kątem otwarcia.
+    rim = eb[lower[eb[:, 0]] != lower[eb[:, 1]]].ravel()
+    lock[rim] = False
     a, b = np.r_[E[:, 0], E[:, 1]], np.r_[E[:, 1], E[:, 0]]
     sel = body[a] & body[b]
     a, b = a[sel], b[sel]
@@ -923,13 +944,24 @@ def _build_armature(table):
     return arm
 
 
-# Pozy kontrolne: obroty (rx, ry, rz) w stopniach w układzie modelu gry (+X prawo, +Y góra, +Z przód), jak `VeinMotion._rot`.
+# Pozy kontrolne: obroty (rx, ry, rz) w stopniach w układzie modelu gry (+X prawo, +Y góra, +Z przód), jak `vein_motion.gd`,
+# i przesunięcie kości (x, y, z): nasady macek idą z tułowiem, a stopy zostają (tu: przesunięcie oddane po równo dalszym kościom).
 # Zakresy odpowiadają walce, nie wymyślonym skrajnościom: tak daleko kości idą w zapowiedziach i ciosach.
 def _poses():
     tent = {f"{k}_{i}": (0.0, 0.0, 0.0) for k, (n, _) in TENTACLES.items() for i in range(n)}
     wave = {b: (6 * math.sin(i * 1.7), 9 * math.cos(i * 1.1), 5 * math.sin(i * 0.9)) for i, b in enumerate(tent)}
+    sit = (0.0, -0.075, 0.085)
+    held = {}
+    for k, (n, _) in TENTACLES.items():
+        held[f"{k}_0"] = (0, 0, 0) + sit
+        for i in range(1, n if n > 2 else 0):             # dwukostne nogi zginają się w grze kątem, nie przesunięciem (`test_vein_motion.gd`)
+            held[f"{k}_{i}"] = (0, 0, 0) + tuple(-c / (n - 1) for c in sit)
     return {
         "spoczynek": {},
+        "sen": {**held, "Torso": (0, 0, 0) + sit, "Spine": (15, 0, 0), "Head": (20, 0, 0), "Jaw": (-14, 0, 0), "Arm_L": (12, 0, 9),
+                "Arm_R": (12, 0, -9), "ForeArm_L": (10, 0, 0), "ForeArm_R": (10, 0, 0), "Claw_L": (14, 0, 0), "Claw_R": (14, 0, 0)},
+        "oslepienie": {"Torso": (-4, 0, 0), "Spine": (-6, 0, 0), "Head": (-9, 0, 4), "Jaw": (31, 0, 0), "Arm_L": (-3, -6, -10),
+                       "Arm_R": (-3, 6, 10)},
         "paszcza": {"Jaw": (28, 0, 0), "Head": (-10, 0, 0), "Arm_L": (0, 0, -14), "Arm_R": (0, 0, 14)},
         "smagniecie": {"Spine": (4, 14, 0), "Head": (0, 6, 0), "Arm_R": (-28, 0, 30), "ForeArm_R": (-24, 0, 16),
                        "Claw_R": (-14, 0, 0), "Arm_L": (10, 0, 8)},
@@ -947,7 +979,8 @@ def _pose_mesh(P, W, bones, table, pose):
     world = {}
     out = np.zeros_like(P)
     for name, head, _, parent in table:
-        rx, ry, rz = (math.radians(a) for a in pose.get(name, (0, 0, 0)))
+        move = pose.get(name, (0, 0, 0))
+        rx, ry, rz = (math.radians(a) for a in move[:3])
         cx, sx, cy, sy, cz, sz = math.cos(rx), math.sin(rx), math.cos(ry), math.sin(ry), math.cos(rz), math.sin(rz)
         r = (np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
              @ np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]))
@@ -955,7 +988,7 @@ def _pose_mesh(P, W, bones, table, pose):
         pr, pt = world[parent] if parent else (np.eye(3), np.zeros(3))
         h = np.asarray(head, dtype=float)
         rr = pr @ r
-        world[name] = (rr, pr @ h + pt - rr @ h)
+        world[name] = (rr, pr @ h + pt - rr @ h + (to_bl @ np.array(move[3:]) if len(move) > 3 else 0.0))
         j = bones.index(name)
         if W[:, j].any():
             out += W[:, j:j + 1] * (P @ rr.T + world[name][1])
@@ -971,6 +1004,9 @@ def _audit(P, E, W, bones, table, lab):
         ln = np.linalg.norm(q[E[:, 0]] - q[E[:, 1]], axis=1)
         ratio = ln / np.maximum(rest, 0.003)
         bad = np.where((ratio > 2.5) & (ln > 0.02))[0]
+        for i in bad[:6]:
+            who = [[(bones[j], round(float(W[v, j]), 2)) for j in np.argsort(-W[v])[:3] if W[v, j] > 0.02] for v in E[i]]
+            print(f"[RIG-VEIN]   {np.round(P[E[i, 0]], 2).tolist()}: {rest[i]:.3f} → {ln[i]:.3f}, wagi {who}")
         worst = max(worst, len(bad))
         pairs = {}
         for i in bad:
@@ -1105,9 +1141,10 @@ def main():
     body.name = body.data.name = "vein"
     body.parent = arm
     body.modifiers.new("Armature", "ARMATURE").object = arm
-    _audit(P, E, weights, bones, table, lab)
     if _arg(argv, "--dump"):
         np.savez(_arg(argv, "--dump"), P=P, T=T, UV=UV, E=E, W=weights, lab=lab.astype(str), bones=np.array(bones), H=H)
+    torn = _audit(P, E, weights, bones, table, lab)
+    assert torn <= MAX_TEARS, f"rozdarte krawędzie w pozach kontrolnych: {torn}"
 
     _scale_images(tex)
     if _arg(argv, "--blend"):

@@ -2801,7 +2801,8 @@ func setup(k: String, veiled := false) -> bool:
 	if _sk != null:
 		Char3D.pin_stray_roots(_sk)                      # kość bez rodzica (female_scav) idzie z tułowiem — Mimik-powalony w modelu gracza (M9)
 		_add_springs()
-		_find_claws()
+		if not _is_non_mixamo():                         # „Claw_L” Żyły to szpon jej własnego szkieletu, nie palec dłoni
+			_find_claws()
 	_mesh = mis[0]
 	for mi in mis:
 		_death_meshes.append(mi)
@@ -3412,7 +3413,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			_place_back_lamp(delta)
 		_prev_anim = anim
 		return
-	_advance_motion(delta, anim)
+	if _vein_rig == null:                                # Żyła nie ma gestów z `enemy_motion.gd`
+		_advance_motion(delta, anim)
 	if skip_skeleton:
 		_skipped = true
 		_prev_anim = anim
@@ -3473,10 +3475,11 @@ func _update_flare(anim: String) -> void:
 func trigger(clip: String, action := "") -> void:
 	if _dead or not _spec.get("clips", false) or not CLIP_DUR.has(clip):
 		return
-	if clip == "hit" and _vein_rig != null:
-		# osobna warstwa: działa też w trakcie ciosu; w pancerz ledwie drgnie, bo taki strzał prawie nic nie robi
-		_vein_rig.hit(1.0 if bool(_vein_info.get("maw_open", false)) else 0.25, signf((_vein_info.get("hit_at", Vector2.ZERO) as Vector2).x))
-		return
+	if _vein_rig != null:
+		if clip == "hit":
+			# osobna warstwa: działa też w trakcie ciosu; w pancerz ledwie drgnie, bo taki strzał prawie nic nie robi
+			_vein_rig.hit(1.0 if bool(_vein_info.get("maw_open", false)) else 0.25, signf((_vein_info.get("hit_at", Vector2.ZERO) as Vector2).x))
+		return                                    # ciosy rysuje z zegarów walki (`view_info`), nie z klipów
 	if clip == "hit" and kind in HIT_SPRING_KINDS:
 		hit(0.0)                                  # bez strony (narzędzia, starsze wywołania): sprężyna zamiast klipu
 		return

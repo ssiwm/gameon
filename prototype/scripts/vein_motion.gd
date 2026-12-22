@@ -22,6 +22,7 @@ const SWING_T := {LASH: 0.18, SPIT: 0.12, SWEEP: 0.16}      ## s: tyle przed cio
 const HOLD_T := 0.06             ## s po ciosie: poza uderzenia trzyma
 const RECOVER_T := 0.42          ## s po ciosie: koniec powrotu do otwartej paszczy
 const BURST_T := 0.12            ## s przed końcem zapowiedzi wynurzenia: kolce i szpony przebijają podłogę
+const BURST_RISE := 0.17         ## o tyle wtedy podskakuje (układ modelu)
 const WAKE_T := 1.1              ## s: przebudzenie — wstaje i pręży się (paszcza zamknięta, bo strzał w nią jeszcze się nie liczy)
 const HIT_T := 0.32              ## s: odruch po trafieniu
 const FOLD_T := 0.22             ## s: macki kurczą się pod podłogą i odrastają przy wynurzeniu
@@ -60,9 +61,17 @@ const SLOTS := 17
 const RAISED := [Vector3(0.70, 0.64, -0.10), Vector3(0.24, 0.92, 0.30), Vector3(0.50, 0.42, 0.76)]      ## szpony nad głową
 const STRUCK := [Vector3(0.97, 0.10, 0.12), Vector3(0.99, 0.10, 0.06), Vector3(0.98, 0.02, 0.05)]    ## wyprostowana w stronę celu
 const POUND := [Vector3(0.72, -0.44, 0.50), Vector3(0.36, -0.78, 0.50), Vector3(0.15, -0.50, 0.85)]     ## szpony wbite w podłogę
+## Obok bocznych gardzieli, na wysokości barków, wisi pomost: ręka po jego stronie bije łukiem przed deskami (przez `PAST`), a pod deskami,
+## po podłodze, sięga celu sama macka (`WHIP_LONG`).
+const PAST := [Vector3(0.45, 0.20, 0.87), Vector3(0.10, 0.25, 0.96), Vector3(0.10, -0.10, 0.99)]
+const STRUCK_PAST := [Vector3(0.55, -0.25, 0.80), Vector3(0.75, -0.20, 0.62), Vector3(0.75, -0.20, 0.62)]
+const WHIP_LONG := {-1: 0.0, 1: 0.30}
+const TIGHT := 0.1               ## przy pomoście ręka rozkłada się tylko o tyle zwykłego ruchu w bok
 const MAW_AT := Vector3(0.0, 0.645, 0.185)      ## środek otwartej paszczy w spoczynku (układ modelu)
 const CLAW_LEN := 0.13           ## od nadgarstka do końca szponów (układ modelu)
 const ARM_REACH := 0.50          ## o tyle wydłużają się ramię i przedramię w samym uderzeniu: szpon ma sięgać strefy ciosu (64 px)
+const GIRTH := Vector2(0.17, 0.05)      ## połowa grubości macki u nasady i na końcu: tak nisko nad posadzkę schodzą stawy
+const BASE_LOW := 0.215          ## niżej nasada macki nie schodzi z tułowiem: grube mięso u nasady leży wtedy na posadzce
 const LOOP := "Tent_E"           ## ta macka jest pętlą zrośniętą końcem z nasadą: nie zwija się i nie bije, bo rwałaby skórę
 ## Macka bijąca po podłodze razem ze szponem [nazwa, rozciągnięcie w uderzeniu]
 const WHIPS := {-1: ["Tent_B", 0.30], 1: ["Tent_D", 0.45]}
@@ -94,8 +103,12 @@ var _rest_pos: Array[Vector3] = []
 var _grest: Array[Transform3D] = []
 var _gq: Array[Quaternion] = []
 var _gqi: Array[Quaternion] = []
+var _pre: Array[Quaternion] = []     ## obrót spoczynkowy × odwrócony obrót kości w modelu: jedno mnożenie mniej na kość w klatce
 var _chains: Array[Chain] = []
 var _tail: Chain
+var _rot: Array[Quaternion] = []     ## bufory `_chain`, żeby klatka nie tworzyła tablic
+var _tot: Array[Quaternion] = []
+var _p := PackedVector3Array()
 var _raw := PackedVector3Array()     ## poza tej klatki przed wygładzeniem przejścia
 var _out := PackedVector3Array()     ## poza narysowana ostatnio
 var _carry := PackedVector3Array()   ## różnica pozy z chwili zmiany fazy
@@ -112,6 +125,7 @@ var _side := 1.0                     ## strona ostatniego ataku albo zwrotu: na 
 var _hit_t := HIT_T
 var _hit_k := 0.0                    ## siła ostatniego odruchu 0–1
 var _hit_side := 0.0
+var _deck := 0.0                     ## strona dolnego pomostu przy tej gardzieli (`view_info` „deck”, −1 / 0 / +1): ogon i ręce nie wchodzą w jego deski
 var _whip_yaw := Quaternion.IDENTITY   ## cofa obrót bryły w kierunkach macki bijącej: ma lecieć w bok ekranu, nie w ścianę
 
 func setup(sk: Skeleton3D) -> bool:
@@ -127,6 +141,7 @@ func setup(sk: Skeleton3D) -> bool:
 	_grest.resize(n)
 	_gq.resize(n)
 	_gqi.resize(n)
+	_pre.resize(n)
 	for i in n:
 		_b[_sk.get_bone_name(i)] = i
 		var rest := _sk.get_bone_rest(i)
@@ -135,6 +150,7 @@ func setup(sk: Skeleton3D) -> bool:
 		_grest[i] = _sk.get_bone_global_rest(i)
 		_gq[i] = _grest[i].basis.get_rotation_quaternion()
 		_gqi[i] = _gq[i].inverse()
+		_pre[i] = _rest_rot[i] * _gqi[i]
 	for nm: String in BODY:
 		if not _b.has(nm):
 			return false
@@ -154,6 +170,9 @@ func setup(sk: Skeleton3D) -> bool:
 	_tail = _chain_data("Tail", TAIL)
 	if _tail == null:
 		return false
+	_rot.resize(TAIL)
+	_tot.resize(TAIL)
+	_p.resize(TAIL + 1)
 	_raw.resize(SLOTS)
 	_out.resize(SLOTS)
 	_carry.resize(SLOTS)
@@ -241,6 +260,7 @@ func points() -> Dictionary:
 ## drżenie w bok [m], obrót wokół pionu [rad] i skalę wysokości.
 func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float) -> Dictionary:
 	face = clampf(face, -1.0, 1.0)
+	_deck = float(info.get("deck", 0.0))
 	var pu := phase_of(info, dead)
 	var ph: int = pu[0]
 	var asleep := ph == Ph.DORMANT or ph == Ph.WAIT
@@ -280,11 +300,13 @@ func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float
 	else:
 		for i in SLOTS:
 			_out[i] = _raw[i]
+	# wyskok przy wynurzaniu gaśnie razem z głębokością, bo wyżej głowa weszłaby w pomost nad gardzielą
+	_out[RISE].y = minf(_out[RISE].y, BURST_RISE * clampf(float(info.get("sink", 0.0)) / 0.4, 0.0, 1.0))
 	var hit := _hit_now() * (1.0 - smoothstep(0.0, 0.3, dead_t) if dead else 1.0)
 	_write(hit, float(info.get("flinch", 0.0)) if asleep else 0.0, HUMP_BACK * smoothstep(BACK_SINK.x, BACK_SINK.y, float(info.get("sink", 0.0))))
 	return {
 		"shake": sin(_hit_t * 60.0) * 0.05 * hit,
-		"yaw": deg_to_rad(FACE_YAW) * face,
+		"yaw": deg_to_rad(FACE_YAW) * face * (1.0 - 0.12 * _fall(dead_t) if dead else 1.0),      # padając, odwraca się o 4° od tylnej ściany: ugięte nogi potrzebują miejsca
 		"squash": 1.0 - 0.13 * _fall(dead_t) - _thud(dead_t) if dead else 1.0,     # od posadzki: ciężar rozpłaszcza zwłoki, nic nie wchodzi w beton
 	}
 
@@ -339,11 +361,13 @@ func _compose(ph: int, u: float, face: float, info: Dictionary, dead_t: float) -
 		Ph.UNDER, Ph.EMERGE:
 			_hump(ph == Ph.EMERGE)
 			var left := float(info.get("move_left", 1.0)) if ph == Ph.EMERGE else 1.0
-			_raw[RISE] += Vector3(0.0, 0.17 * (1.0 - smoothstep(0.0, BURST_T, left)), 0.0)
+			_raw[RISE] += Vector3(0.0, BURST_RISE * (1.0 - smoothstep(0.0, BURST_T, left)), 0.0)
 		Ph.DEAD:
 			_dying(dead_t)
 	if _wake < WAKE_T and ph != Ph.DEAD and ph != Ph.STUN:
 		_roar(smoothstep(0.1, 0.4, _wake) * (1.0 - smoothstep(0.65, WAKE_T, _wake)), 0.0)
+	if _deck > 0.0:                               # ogon (prawa strona) wisi tuż pod deskami: nie unosi się i nie idzie nad grzbiet
+		_raw[TAILP] = Vector3(minf(_raw[TAILP].x, 0.0), _raw[TAILP].y, 0.0)
 
 ## Oddech, rozglądanie i pełzanie macek. `awake` 0 = tylko oddech.
 func _idle(w: float, awake: float) -> void:
@@ -387,7 +411,7 @@ func _attack(atk: int, c: float, v: float, side: float, yaw: float, keep := -1.0
 			_raw[TAILP].x += 6.0 * hold
 			for s: float in [-1.0, 1.0]:
 				var a := ARM_L if s < 0.0 else ARM_R
-				_raw[a] += Vector3(-8.0 * hold + 10.0 * blow, s * 8.0 * hold, s * (10.0 * hold - 6.0 * blow))
+				_raw[a] += Vector3(-8.0 * hold + 10.0 * blow, s * 8.0 * hold, s * (10.0 * hold * _room(s) - 6.0 * blow))
 				_raw[a + 1].x += -8.0 * hold + 12.0 * blow
 		SWEEP:
 			# oba szpony i ogon nad głową, potem wszystko naraz w posadzkę: fala idzie w obie strony
@@ -395,27 +419,26 @@ func _attack(atk: int, c: float, v: float, side: float, yaw: float, keep := -1.0
 			_raw[SPINE].x += -8.0 * hold + 19.0 * blow
 			_raw[HEAD].x += -4.0 * hold - 13.0 * blow
 			_raw[JAW].x += 14.0 * hold + 24.0 * blow
-			_raw[SHIFT] += Vector3(0.0, 0.03 * hold - 0.07 * blow, 0.05 * hold + 0.10 * blow)
+			_raw[SHIFT] += Vector3(0.0, 0.03 * hold - 0.045 * blow, 0.05 * hold + 0.10 * blow)
 			_raw[TAILP] += Vector3(-7.0 * blow, 0.0, 0.6 * hold)
 			_raw[TENTP].y += 0.8 * (hold + blow)
 			for s: float in [-1.0, 1.0]:
-				_aim_arm(s, RAISED, hold, yaw)
-				_aim_arm(s, POUND, blow, 0.0)
+				_swing_arm(s, POUND, POUND, hold, blow, yaw, 0.0)
 		_:
 			# odchyla się od celu z uniesionym szponem i macką, potem bije nimi w bok całym ciężarem
 			var both := side == 0.0
 			var turn := yaw + (0.0 if both else side * 14.0 * blow)
-			_raw[TORSO] += Vector3(3.0 * blow, 0.0, side * (4.0 * hold - 7.0 * blow))
-			_raw[SPINE] += Vector3(-5.0 * hold + (16.0 if both else 9.0) * blow, side * (-11.0 * hold + 14.0 * blow), side * (6.0 * hold - 14.0 * blow))
+			var away := hold * _room(-side)      # odchyla się od celu, więc ku pomostowi mniej
+			_raw[TORSO] += Vector3(3.0 * blow, 0.0, side * (4.0 * away - 7.0 * blow))
+			_raw[SPINE] += Vector3(-5.0 * hold + (16.0 if both else 9.0) * blow, side * (-11.0 * hold + 14.0 * blow), side * (6.0 * away - 14.0 * blow))
 			_raw[HEAD] += Vector3(-2.0 * hold - 6.0 * blow, side * (10.0 * hold - 4.0 * blow), side * (-5.0 * hold + 12.0 * blow))
 			_raw[JAW].x += 15.0 * hold + 22.0 * blow
-			_raw[SHIFT] += Vector3(0.0, 0.015 * hold - 0.03 * blow, 0.045 * hold) + Basis(Vector3.UP, deg_to_rad(-yaw)) * Vector3(side * (-0.035 * hold + 0.14 * blow), 0.0, 0.0)
+			_raw[SHIFT] += Vector3(0.0, 0.015 * hold - 0.03 * blow, 0.045 * hold) + Basis(Vector3.UP, deg_to_rad(-yaw)) * Vector3(side * (-0.035 * away + 0.14 * blow), 0.0, 0.0)
 			_raw[TAILP].x += 8.0 * hold
 			for s: float in [-1.0, 1.0]:
 				if both or s == side:
-					_aim_arm(s, RAISED, hold, yaw)
-					_aim_arm(s, STRUCK, blow, turn)
-					_raw[WHIP_L if s < 0.0 else WHIP_R] += Vector3(hold + blow, blow / maxf(hold + blow, 0.001), blow)
+					_swing_arm(s, STRUCK, STRUCK_PAST, hold, blow, yaw, turn)
+					_raw[WHIP_L if s < 0.0 else WHIP_R] += Vector3(0.88 * hold + blow, blow / maxf(hold + blow, 0.001), blow)      # pełne zwinięcie rwało skórę sąsiedniej macki
 				else:
 					var a := ARM_L if s < 0.0 else ARM_R
 					_raw[a] += Vector3(8.0, 0.0, s * -6.0) * (hold + blow)
@@ -437,7 +460,7 @@ func _open(w: float) -> void:
 	_raw[TAILP].x += 4.0 * w
 	for s: float in [-1.0, 1.0]:
 		var a := ARM_L if s < 0.0 else ARM_R
-		_raw[a] += Vector3(-4.0, s * 8.0, s * 13.0) * w
+		_raw[a] += Vector3(-4.0, s * 8.0, s * 13.0 * _room(s)) * w
 		_raw[a + 1] += Vector3(-4.0, s * 7.0, 0.0) * w
 		_raw[a + 2].x -= 6.0 * w
 
@@ -469,8 +492,8 @@ func _roar(w: float, jaw: float) -> void:
 	_raw[TENTP].y += 0.9 * w
 	for s: float in [-1.0, 1.0]:
 		var a := ARM_L if s < 0.0 else ARM_R
-		_raw[a] += Vector3(-10.0, s * 6.0, s * 24.0) * w
-		_raw[a + 1] += Vector3(-14.0, s * 8.0, s * 10.0) * w
+		_raw[a] += Vector3(-10.0, s * 6.0, s * 24.0 * _room(s)) * w
+		_raw[a + 1] += Vector3(-14.0, s * 8.0, s * 10.0 * _room(s)) * w
 		_raw[a + 2].x -= 12.0 * w
 
 ## Pod podłogę i spod niej: macki zwinięte do ciała (przed krawędzią gruntu nic nie wisi), ręce nad głową, łeb schowany pod pancerz.
@@ -519,8 +542,8 @@ func _dying(t: float) -> void:
 		var a := ARM_L if s < 0.0 else ARM_R
 		_aim_arm(s, RAISED, 0.45 * rear, 0.0)
 		_raw[a] += Vector3(12.0 * limp + spasm * 0.6, 0.0, s * -8.0 * limp)
-		_raw[a + 1].x += 10.0 * limp
-		_raw[a + 2].x += 14.0 * limp
+		_raw[a + 1].x += 14.0 * limp                  # szpony podwinięte: leżą na betonie, nie wbijają się w niego
+		_raw[a + 2].x += 24.0 * limp
 
 static func _pulse(t: float, at: float, width: float) -> float:
 	return maxf(0.0, 1.0 - absf(t - at) / width)
@@ -550,6 +573,19 @@ func _aim_arm(s: float, dirs: Array, w: float, turn: float) -> void:
 		_raw[a + i] += _rv(up.inverse() * g) * w
 		up = g
 
+## Zamach ręki znad głowy do `to`; po stronie pomostu łukiem przed deskami do `past`.
+func _swing_arm(s: float, to: Array, past: Array, hold: float, blow: float, turn_hold: float, turn: float) -> void:
+	if _deck * s <= 0.0:
+		_aim_arm(s, RAISED, hold, turn_hold)
+		_aim_arm(s, to, blow, turn)
+		return
+	_aim_arm(s, RAISED, hold * (1.0 - blow), turn_hold)
+	_aim_arm(s, PAST, 2.0 * hold * blow, turn_hold)
+	_aim_arm(s, past, blow * blow, turn)
+
+func _room(s: float) -> float:
+	return TIGHT if _deck * s > 0.0 else 1.0
+
 static func _rv(q: Quaternion) -> Vector3:
 	if q.w < 0.0:
 		q = -q
@@ -563,7 +599,7 @@ static func _q(v: Vector3) -> Quaternion:
 
 ## Zapis kości: obrót `q` w układzie modelu, względem ustawionego już rodzica.
 func _turn(i: int, q: Quaternion) -> void:
-	_sk.set_bone_pose_rotation(i, _rest_rot[i] * (_gqi[i] * q * _gq[i]))
+	_sk.set_bone_pose_rotation(i, _pre[i] * q * _gq[i])
 
 func _write(hit: float, flinch: float, back: float) -> void:
 	var tremor := sin(_look * 44.0) * minf(flinch * 2.0, 1.0)      # zniszczone gniazdo albo ryk z dna: śpiącą przechodzi dreszcz
@@ -596,25 +632,24 @@ func _write(hit: float, flinch: float, back: float) -> void:
 	for c in _chains:
 		var n := c.bones.size()
 		var a := c.amp * amp
+		var splay := 7.0 * limp * c.amp * signf(sin(c.ph + 0.5)) if limp > 0.0 else 0.0
 		var whip := Vector3.ZERO if c.whip == 0 else _out[WHIP_L if c.whip < 0 else WHIP_R]
-		var rot: Array[Quaternion] = []
 		for i in n:
 			var w := float(i + 1) / float(n)
 			var ph := _wave + c.ph - 1.1 * float(i)
 			# w bok po podłodze, w pionie tylko w górę; zwiotczała rozjeżdża się na boki
-			rot.append(_q(Vector3.UP * (10.0 * a * w * sin(ph) + 7.0 * limp * c.amp * signf(sin(c.ph + 0.5)) * w)
-					+ c.lift[i] * (4.5 * a * w * (0.5 + 0.5 * sin(ph * 0.63)))))
-		_chain(c, hub + shift + tq * (c.pts[0] - hub), rot, Quaternion.IDENTITY, tuck if c.tucks else 0.0, whip)
+			_rot[i] = _q(Vector3.UP * (10.0 * a * w * sin(ph) + splay * w)
+					+ c.lift[i] * (4.5 * a * w * (0.5 + 0.5 * sin(ph * 0.63))))
+		_chain(c, hub + shift + tq * (c.pts[0] - hub), Quaternion.IDENTITY, tuck if c.tucks else 0.0, whip)
 		_sk.set_bone_pose_scale(c.bones[0], small)
 	# ogon wisi na tułowiu; kołysze się tylko od rantu ku przodowi, bo za nim jest ściana hali
 	var tp := _out[TAILP]
-	var rot_t: Array[Quaternion] = []
 	for i in TAIL:
 		var w := float(i + 1) / float(TAIL)
 		var sway := 1.6 * amp * w * (1.0 + sin(_wave * 0.6 - 0.7 * float(i))) - tp.y
 		var heave := 2.2 * amp * w * sin(_wave * 0.8 - 0.8 * float(i)) + tp.x * (1.0 - 0.45 * w)
-		rot_t.append(_q(Vector3.UP * -sway + _tail.lift[i] * heave))
-	_chain(_tail, hub + shift + tq * (_tail.pts[0] - hub), rot_t, tq, clampf(tp.z, 0.0, 1.0), Vector3.ZERO)
+		_rot[i] = _q(Vector3.UP * -sway + _tail.lift[i] * heave)
+	_chain(_tail, hub + shift + tq * (_tail.pts[0] - hub), tq, clampf(tp.z, 0.0, 1.0), Vector3.ZERO)
 	_sk.set_bone_pose_scale(_tail.bones[0], Vector3.ONE * lerpf(1.0, FOLDED, smoothstep(0.0, 1.0, _tail_fold)))
 
 func _chain_data(prefix: String, n: int) -> Chain:
@@ -652,19 +687,20 @@ func _whip_dir(i: int, s: int, v: float) -> Vector3:
 	var d := (WHIP_COIL[i] as Vector3).normalized().slerp((WHIP_OUT[i] as Vector3).normalized(), k)
 	return _whip_yaw * Vector3(d.x * float(s), d.y, d.z)
 
-## Ustawia łańcuch kości: `base` to nowe miejsce nasady, `rot` obroty kolejnych kości od pozy spoczynkowej, `parent` obrót rodzica.
+## Ustawia łańcuch kości: `base` to nowe miejsce nasady, `_rot` obroty kolejnych kości od pozy spoczynkowej, `parent` obrót rodzica.
 ## Macka (nie ogon) stoi: koniec zostaje tam, gdzie byłby bez ruchu nasady (zginają się stawy), chyba że jest zwinięta (`tuck`) albo
 ## bije (`whip`: udział, rozwinięcie). Żaden staw nie schodzi pod podłogę niżej niż w spoczynku.
-func _chain(c: Chain, base: Vector3, rot: Array[Quaternion], parent: Quaternion, tuck: float, whip: Vector3) -> void:
+func _chain(c: Chain, base: Vector3, parent: Quaternion, tuck: float, whip: Vector3) -> void:
 	var rest := c.pts
 	var n := c.bones.size()
+	if c != _tail:
+		base.y = maxf(base.y, minf(rest[0].y, BASE_LOW))
 	var q := parent
-	var total: Array[Quaternion] = []
-	var p := PackedVector3Array([base])
+	_p[0] = base
 	var hit := clampf(whip.x, 0.0, 1.0)
-	var long := 1.0 + c.stretch * clampf(whip.y, 0.0, 1.0) * hit
+	var long := 1.0 + (c.stretch + (float(WHIP_LONG[c.whip]) if _deck * c.whip > 0.0 else 0.0)) * clampf(whip.y, 0.0, 1.0) * hit
 	for i in n:
-		q = q * rot[i]
+		q = q * _rot[i]
 		var seg := q * (rest[i + 1] - rest[i])
 		if tuck > 0.001 or hit > 0.001:
 			var d := seg / c.len[i]
@@ -675,44 +711,49 @@ func _chain(c: Chain, base: Vector3, rot: Array[Quaternion], parent: Quaternion,
 				to = to.slerp(_whip_dir(i, c.whip, clampf(whip.y, 0.0, 1.0)), hit * float(ROOTED[i]))
 			q = Quaternion(d.normalized(), to.normalized()) * q
 			seg = to.normalized() * c.len[i]
-		total.append(q)
-		p.append(p[i] + seg * long)
+		_tot[i] = q
+		_p[i + 1] = _p[i] + seg * long
 	var solved := false
 	var planted := (1.0 - tuck) * (1.0 - hit) if c != _tail else 0.0
 	if planted > 0.001 and base.distance_squared_to(rest[0]) > 0.000001:
 		solved = true
 		var m := n - 1 if n > 2 else n                # od trzech kości stoi cała stopa (ostatnia kość bez obrotu), nie sam jej czubek
-		var foot := p[n] - p[m]
-		var goal := p[m] - (base - rest[0]) * planted
+		var foot := _p[n] - _p[m]
+		var goal := _p[m] - (base - rest[0]) * planted
 		for _pass in 4:
-			p[m] = goal
+			if _p[m].distance_squared_to(goal) < 0.000001:
+				break
+			_p[m] = goal
 			for i in range(m - 1, 0, -1):
-				p[i] = p[i + 1] + (p[i] - p[i + 1]).normalized() * c.len[i] * long
+				_p[i] = _p[i + 1] + (_p[i] - _p[i + 1]).normalized() * c.len[i] * long
 			for i in m:
-				p[i + 1] = p[i] + (p[i + 1] - p[i]).normalized() * c.len[i] * long
-		p[n] = p[m] + foot
+				_p[i + 1] = _p[i] + (_p[i + 1] - _p[i]).normalized() * c.len[i] * long
+		_p[n] = _p[m] + foot
 	for i in n:
-		var low := minf(rest[i + 1].y, lerpf(0.13, 0.05, float(i + 1) / float(n)))      # połowa grubości macki: u nasady grubsza
-		if p[i + 1].y < low:
+		var low := minf(rest[i + 1].y, lerpf(GIRTH.x, GIRTH.y, float(i + 1) / float(n)))
+		if _p[i + 1].y < low:
 			var len := c.len[i] * long
-			var flat := Vector3(p[i + 1].x - p[i].x, 0.0, p[i + 1].z - p[i].z)
-			var drop := clampf(low - p[i].y, -len, len)
-			var moved := p[i] + flat.normalized() * sqrt(maxf(len * len - drop * drop, 0.0)) + Vector3(0.0, drop, 0.0)
-			var push := moved - p[i + 1]
+			var flat := Vector3(_p[i + 1].x - _p[i].x, 0.0, _p[i + 1].z - _p[i].z)
+			if flat.length_squared() < 0.000001:           # odcinek pionowy: kładzie się na zewnątrz od ciała
+				flat = Vector3(rest[i + 1].x, 0.0, rest[i + 1].z)
+			var drop := clampf(low - _p[i].y, -len, len)
+			var moved := _p[i] + flat.normalized() * sqrt(maxf(len * len - drop * drop, 0.0)) + Vector3(0.0, drop, 0.0)
+			var push := moved - _p[i + 1]
 			for j in range(i + 1, n + 1):
-				p[j] += push
+				_p[j] += push
 			solved = true
 	var up := parent
 	for i in n:
-		var t := total[i]
+		var t := _tot[i]
 		if solved:
-			var want := (p[i + 1] - p[i]).normalized()
+			var want := (_p[i + 1] - _p[i]).normalized()
 			var have := (t * (rest[i + 1] - rest[i])).normalized()
 			if have.dot(want) < 0.999999:
 				t = Quaternion(have, want) * t
 		if c == _tail and tuck > 0.001:
-			t = Quaternion((p[i + 1] - p[i]).normalized(), deg_to_rad(TAIL_ROLL) * float(i + 1) * tuck) * t
-		_turn(c.bones[i], up.inverse() * t)
+			t = Quaternion((_p[i + 1] - _p[i]).normalized(), deg_to_rad(TAIL_ROLL) * float(i + 1) * tuck) * t
+		var b := c.bones[i]
+		_sk.set_bone_pose_rotation(b, _pre[b] * (up.inverse() * t) * _gq[b])
 		up = t
 	if long > 1.0001 or c.stretched:
 		c.stretched = long > 1.0001

@@ -305,6 +305,10 @@ func _tail_plates(mi: MeshInstance3D, arrays: Array, weld: PackedInt32Array, par
 			roots.append(r)
 		else:
 			foreign[r] = true
+	var trunk := PackedVector3Array()           # sam pień ogona: płyta oddalona razem z sąsiednią płytą nie może uchodzić za przylegającą
+	for k in tail.size():
+		var r: int = roots[k]
+		if foreign.has(r) or (boxes[r][1] - boxes[r][0]).length() > 0.45: trunk.append(tail[k])
 	var plates := 0
 	var gap := 0.0
 	for r in boxes.keys():
@@ -313,11 +317,11 @@ func _tail_plates(mi: MeshInstance3D, arrays: Array, weld: PackedInt32Array, par
 		plates += 1
 		var mid: Vector3 = (boxes[r][0] + boxes[r][1]) * 0.5
 		var near := INF
-		for k in tail.size():
-			if roots[k] != r: near = minf(near, mid.distance_to(tail[k]))
+		for v in trunk: near = minf(near, mid.distance_to(v))
 		gap = maxf(gap, near)
 		if size.x * size.y * size.z < whole * FRAGMENT_VOLUME: boxes.erase(r)
-	check("vein tail armour: %d separate plates <= %d, farthest %.3f from the tail" % [plates, TAIL_PLATES, gap], plates <= TAIL_PLATES and gap <= TAIL_PLATE_GAP)
+	check("vein tail armour: %d separate plates <= %d, farthest %.3f from the tail trunk (%d points)" % [plates, TAIL_PLATES, gap, trunk.size()],
+		not trunk.is_empty() and plates <= TAIL_PLATES and gap <= TAIL_PLATE_GAP)
 
 ## Kończyna kości szkieletu Mixamo (także pazury `LeftClaw…` przy dłoni): "Left arm", "Right leg" albo "" (tułów, głowa, bark).
 static func _limb_of(bone: String) -> String:
