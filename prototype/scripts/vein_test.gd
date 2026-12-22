@@ -96,6 +96,7 @@ func run(m: Node2D) -> void:
 	await _anchor_choice()
 	await _pain()
 	await _etap1_fixes()
+	await _clocks()
 	await _sounds()
 	await _checkpoint_restart()
 	await _phase3_release()
@@ -611,6 +612,127 @@ func _etap1_fixes() -> void:
 	player.hp = player.max_hp()
 	player._invuln = 0.0
 	_place(player, level.vein_entry(0) + Vector2(4, 0))
+	await _ticks(2)
+
+# ---------------------------------------------------------------- Etap 3 AAA: zegary widoku
+
+## Etap 3 zmienia tylko widok: okna, zasięgi i HP muszą zostać te same co przed nim (1.7.945).
+const FIGHT := {
+	"BASE_HP": 750.0, "MAW_WINDOW": 1.0, "ATK_GAP": 2.0, "ATK_GAP_ENRAGED": 1.5, "LASH_RANGE_X": 64.0, "LASH_RANGE_Y": 70.0, "LASH_WINDUP": 0.75,
+	"LASH_CD": 2.6, "SPIT_WINDUP": 0.8, "SPIT_CD": 3.4, "SPIT_GRAVITY": 520.0, "SPIT_HIT_R": 11.0, "SWEEP_RANGE": 170.0, "SWEEP_WINDUP": 0.9,
+	"SWEEP_CD": 6.0, "SWEEP_SPEED": 260.0, "SWEEP_HALF": 10.0, "ROAR_T": 0.6, "BURST": 3, "BURST_ENRAGED": 4, "SINK_T": 0.7, "EMERGE_T": 1.2,
+	"EMERGE_R": 40.0, "TRAVEL_MIN": 1.5, "TRAVEL_MAX": 2.5, "PAIN_FRAC": 0.12, "TURN_T": 0.3, "LASH_BACK": 16.0, "HUMP_MULT": 0.2,
+	"HUMP_SIZE": Vector2(36.0, 14.0), "HURT_SIZE": Vector2(70.0, 66.0),
+}
+
+func _clocks() -> void:
+	var consts: Dictionary = (boss.get_script() as GDScript).get_script_constant_map()
+	var moved: Array[String] = []
+	for k: String in FIGHT:
+		if consts.get(k) != FIGHT[k]:
+			moved.append("%s %s" % [k, str(consts.get(k))])
+	check("walka bez zmian: HP, okna, zasięgi i strefy trafień (%d stałych%s)" % [FIGHT.size(), "" if moved.is_empty() else ", inne: " + ", ".join(moved)], moved.is_empty())
+
+	# widok dostaje odliczanie do ciosu: w tiku ciosu zegar jest na zerze, zdarzenie jedno, strona zgodna z celem
+	var tick := 1.0 / float(Engine.physics_ticks_per_second)
+	for a: Array in [["lash", boss.Atk.LASH, boss.LASH_WINDUP], ["spit", boss.Atk.SPIT, boss.SPIT_WINDUP], ["sweep", boss.Atk.SWEEP, boss.SWEEP_WINDUP]]:
+		for side: float in [-1.0, 1.0]:
+			_calm()
+			boss.move = boss.Move.UP
+			boss._up_t = 0.0
+			boss._burst_n = 0
+			boss._maw_t = 0.0
+			boss.face = -side
+			boss._face_goal = -side
+			var seq := int(boss._atk_seq)
+			boss._begin(a[1], a[2], boss.global_position + Vector2(side * 50.0, -8.0))
+			var vi: Dictionary = boss.view_info()
+			var dur := float(vi["windup_dur"])
+			var ok_start := is_equal_approx(float(vi["windup_left"]), dur) and is_equal_approx(float(vi["windup_turn"]), boss.TURN_T * Difficulty.m("boss_cd"))
+			var left := dur
+			var back := false
+			var t := 0.0
+			while int(boss._atk_seq) == seq and t < 3.0:
+				for p in get_tree().get_nodes_in_group("players"):
+					p.flashlight = false              # bot z latarką oślepia otwartą paszczę i przerywa plucie
+				var now := float(boss.view_info()["windup_left"])
+				back = back or now > left + 0.0001
+				left = now
+				await get_tree().physics_frame
+				t += boss.get_physics_process_delta_time()      # po trafieniu gracza czas gry na chwilę zwalnia
+			vi = boss.view_info()
+			check("zegar ciosu %s w %s: zapowiedź %.2f s, cios po %.2f s, tik wcześniej zostało %.3f s, cofanie %s, ciosów %d (%s), strona %+.0f" % [a[0], "lewo" if side < 0.0 else "prawo",
+				dur, t, left, str(back), int(vi["attack_seq"]) - seq, vi["attack_action"], vi["strike_side"]],
+				ok_start and not back and left <= tick * 2.0 + 0.001 and int(vi["attack_seq"]) == seq + 1 and String(vi["attack_action"]) == String(a[0])
+				and float(vi["strike_t"]) <= tick * 2.0 + 0.001 and float(vi["strike_side"]) == side and absf(t - dur) <= tick * 3.0)
+	_calm()
+	boss._wave_t = -1.0
+	boss._clear_spits()
+
+	# garb: głębokość rysowania ciągła i rosnąca; paszcza w symulacji dalej schodzi całkiem pod podłogę
+	var prev := -0.001
+	var step := 0.0
+	var mono := true
+	for i in 101:
+		var d: float = boss.view_depth(float(i) / 100.0)
+		mono = mono and d >= prev
+		step = maxf(step, d - maxf(prev, 0.0))
+		prev = d
+	check("garb: model schodzi płynnie do %.0f px (krok najwyżej %.2f px), paszcza do %.0f px" % [prev, step, boss.SINK_DEPTH],
+		mono and step < 1.0 and is_equal_approx(prev, boss.HUMP_DEPTH) and is_equal_approx(boss.view_depth(0.0), 0.0) and boss.SINK_DEPTH > boss.HURT_SIZE.y)
+
+	# klient: własny zegar między `_sync` (10 Hz, opóźnienie i drgania); zamach nie może się cofać ani rozjechać z serwerem
+	boss.set_physics_process(false)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 87
+	var worst := 0.0
+	var rewind := 0.0
+	for run_i in 6:
+		boss._reset_view_clock()
+		boss.atk = 0
+		boss.move = boss.Move.UP
+		var dt: float = 1.0 / float([30.0, 60.0, 144.0][run_i % 3])
+		var total := 1.4
+		var lag := 0.03 if run_i < 3 else 0.08
+		var srv := total
+		var next := 0.0
+		var queue: Array = []
+		var own := total
+		while srv > 0.0:
+			if next <= 0.0:
+				queue.append([lag + rng.randf_range(0.0, 0.04), srv])
+				next += 0.1
+			next -= dt
+			srv -= dt
+			for q: Array in queue:
+				q[0] -= dt
+			while not queue.is_empty() and float(queue[0][0]) <= 0.0:
+				var c: Array = queue.pop_front()
+				boss._sync(boss.State.AWAKE, 500.0, boss.max_hp, boss.Atk.SWEEP, false, false, 1, 0, Vector2.INF, boss.position, boss.Move.UP, 0.0,
+					Vector2.INF, 0.0, false, -1.0, false, 1.0, int(boss._hit_seq), Vector2.ZERO, PackedFloat32Array([c[1], total, 0.0, 0.0, 0.0]))
+			boss._tick_view_clock(dt)
+			if int(boss.atk) != 0:
+				var left := float(boss.view_info()["windup_left"])
+				rewind = maxf(rewind, left - own)
+				own = left
+				worst = maxf(worst, absf(left - maxf(srv, 0.0)))
+	check("klient: odliczanie do ciosu najwyżej %.3f s od serwera (opóźnienie do 0,12 s), nigdy wstecz (%.3f s)" % [worst, rewind], worst <= 0.15 and rewind <= 0.0001)
+	# dołączający w środku zapowiedzi: pierwszy `_sync` ustawia zegar od razu
+	boss._reset_view_clock()
+	boss.atk = 0
+	boss._sync(boss.State.AWAKE, 500.0, boss.max_hp, boss.Atk.LASH, false, false, 1, 0, Vector2.INF, boss.position, boss.Move.UP, 0.0,
+		Vector2.INF, 0.0, false, -1.0, false, 1.0, int(boss._hit_seq), Vector2.ZERO, PackedFloat32Array([0.31, 0.75, 0.0, 0.0, 0.0]))
+	var jv: Dictionary = boss.view_info()
+	check("dołączający w zapowiedzi od razu ma właściwą chwilę (zostało %.2f z %.2f s), bez wymyślonego ciosu" % [jv["windup_left"], jv["windup_dur"]],
+		is_equal_approx(float(jv["windup_left"]), 0.31) and is_equal_approx(float(jv["windup_dur"]), 0.75) and is_inf(float(jv["strike_t"])))
+	boss._reset_view_clock()
+	boss._set_atk(boss.Atk.NONE)
+	boss.set_physics_process(true)
+	_calm()
+	boss._up_t = 0.0
+	boss._burst_n = 0
+	player.hp = player.max_hp()
+	player._invuln = 0.0
 	await _ticks(2)
 
 # ---------------------------------------------------------------- Etap 5 AAA: dźwięki
