@@ -353,7 +353,8 @@ z `deform` tylko odbijają się lustrem po `flip_h` (`scale.x`), a Żyła `flip_
 ### 2. Garb jako bryła 3D
 
 **Od 1.7.953** garb to grzbiet pancerza samego modelu: w przejściu ciało schodzi tylko o `HUMP_DEPTH` (`boss.gd: view_depth`), macki i ogon
-kurczą się pod podłogą (`vein_motion.gd: _hump`), a płyty podłogi i światło daje `vein_fx.gd`. Osobnej bryły garbu już nie ma; niżej plan z chwili
+kurczą się pod podłogą (`vein_motion.gd: _hump`; schodząca zwija je od razu, wypływająca rozkłada dopiero nad podłogą), a płyty podłogi i
+światło daje `vein_fx.gd`. Osobnej bryły garbu już nie ma; niżej plan z chwili
 powstania.
 
 - **Bryła:** proceduralna w `view3d.gd` (bez nowego GLB i bez kredytów Meshy): spłaszczona półelipsoida ok. 1,2 × 0,35 × 0,6 m
