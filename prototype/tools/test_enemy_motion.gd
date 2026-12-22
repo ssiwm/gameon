@@ -4196,9 +4196,24 @@ func _blade_rest() -> void:
 			deep = maxf(deep, _blade_into(e, 1.0, into))
 		check("rzeznik E3 stands under a grate, wall %.0f px: blade sways %.0f<=35 deg in 12 s, in the world %.1f<=2 px" % [gap, seen.y - seen.x, deep], seen.y - seen.x <= 35.0 and deep <= 2.0)
 		e.free()
+	# ogłuszony przodem do muru: wejście w stan wymaga na chwilę obrotu o 90°, a potem starcza 10° — tasak ma wrócić i zwisać (`stun_dir`)
+	for deck in [28.2, 29.2, 32.0]:
+		var hang: Array = []
+		for gap in [14.0, 15.0, 16.0]:
+			var e := Enemy.new()
+			root.add_child(e)
+			e.setup("rzeznik")
+			e.body_half = 13.0
+			e.life_seed = 11
+			e.wall = func(d: float, _h0: float, _h1: float, lim: float) -> float: return minf(gap if d > 0.0 else INF, lim)
+			e.ceiling = func(dx: float, lim: float) -> float: return 0.0 if dx >= gap else minf(deck, lim)
+			for f in 90: e.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0 if f < 40 else 4)
+			hang.append(roundf(float(_blade_state(e, 1.0)["ang"])))
+			e.free()
+		check("rzeznik E3 stunned under a deck %.1f px, wall 14, 15 and 16 px: blade hangs %s (-70..-20 deg)" % [deck, hang], float(hang.min()) >= -70.0 and float(hang.max()) <= -20.0)
 
 ## Wychodzi z kadru w stanie z innym kierunkiem tasaka, poza kadrem wraca do postawy: pierwsza klatka po powrocie to od razu bieżąca poza.
-## Bez czyszczenia `_blade_side` dłoń dokręcała się ze starego płazu po 35° na klatkę.
+## Gdy `_ease_blade` brał płaz sprzed wyjścia z kadru, dłoń dokręcała się z niego po 35° na klatkę.
 func _back_in_view() -> void:
 	var dt := 1.0 / 60.0
 	for c in [["sleep", 0], ["stun", 4], ["charge", 2], ["skid", 5]]:
@@ -4308,10 +4323,11 @@ func _blade_clamp_rules() -> void:
 ## dwiema stronami, a przy klatce 50 ms cięcie w płaszczyźnie ekranu wyglądało jak przewrót o 180°.
 class EaseRig extends "res://scripts/enemy3d.gd":
 	var goal := Vector3.ZERO           ## oś docelowa (układ szkieletu)
-	var band := 0.0                    ## px w świecie w pasie 115–130° od celu
+	var band := 0.0                    ## px w świecie w pasie 15° od `band_at`
+	var band_at := 115.0               ## ° od celu
 	func _blade_over(_g: Transform3D, hb: Transform3D, _pts: Array, _stop_at := INF) -> float:
 		var off := rad_to_deg(goal.angle_to((hb.basis * (_blade[1] as Vector3)).normalized()))
-		return band if off > 115.0 and off < 130.0 else 0.0
+		return band if off > band_at and off < band_at + 15.0 else 0.0
 
 func _blade_ease_rules() -> void:
 	var e := EaseRig.new()
@@ -4343,13 +4359,15 @@ func _blade_ease_rules() -> void:
 	var shut := [0.0, ""]                                         # pas, którego nie wolno przejść: dopiero po BLADE_LATE
 	for fps in [30.0, 60.0, 120.0, 144.0, 240.0]:
 		for px in [0.0, 1.0, 1.4, 1.8, 2.5]:
-			for off in [132.0, 140.0, 150.0, 170.0]:
+			for k in 12:                                          # pas 50, 65 albo 115° od celu, start 2–40° za nim
+				e.band_at = [50.0, 65.0, 115.0][k / 4]
+				var off: float = e.band_at + 15.0 + [2.0, 10.0, 20.0, 40.0][k % 4]
 				for about in [Vector3.BACK, Vector3.UP, Vector3.RIGHT]:
 					var turn: Vector3 = (about - axis * axis.dot(about)).normalized()
 					e.band = px
 					var took: float = chase.call(fps, axis.rotated(turn, deg_to_rad(off)), width.rotated(turn, deg_to_rad(off)), width)
 					var most_slow: Array = slow if px < 2.0 else shut
-					if took > float(most_slow[0]): most_slow.assign([took, "%d fps, %.1f px, %d deg" % [fps, px, off]])
+					if took > float(most_slow[0]): most_slow.assign([took, "%d fps, %.1f px %d deg from the goal, start %d" % [fps, px, e.band_at, off]])
 	check("rzeznik E3 blade ease: reaches the goal past an obstacle in %.2f<=0.2 s (%s), behind a closed one in %.2f<=0.45 s (%s)" % [slow[0], slow[1], shut[0], shut[1]],
 		float(slow[0]) <= 0.2 and float(shut[0]) <= 0.45)
 	e.band = 0.0

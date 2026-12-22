@@ -35,7 +35,7 @@ const CEIL_PLATE := 4.0                    ## px: najgrubsza płyta pomostu (Lev
 ## (`_squeeze_pose`). Stalker (SPEC `phase`) jako jedyny przenika przeszkody — bez tych ograniczeń, z krawędzią przenikania w shaderze;
 ## wyjątek to lita skała nad głową (SPEC `duck`).
 const BLADE_SPIN := 2100.0                 ## °/s (`_ease_blade`): 35° na 1/60 s, najszybsze cięcie tasakiem ma 32°
-const BLADE_LATE := 0.3                     ## s: dłużej ostrze nie szuka drogi wokół przeszkody (`_ease_blade`; w grze do 0,28 s) — idzie prosto
+const BLADE_LATE := 0.3                     ## s: dłużej ostrze nie szuka drogi wokół przeszkody (`_ease_blade`; w grze do 0,17 s) — idzie prosto
 const WALL_RATE := 6.0                     ## 1/s (`_wall_step`)
 const BLADE_SLACK := 0.3                   ## px: tyle ostrza tasaka może wejść w świat, zanim obrócimy je w dłoni (cel planu: ≤ 4 px)
 const BLADE_HOLD := 1.6                     ## px: przy tylu dotychczasowe ułożenie zostaje, gdy następne wolne jest dalej niż 45° (oddech nie przerzuca tasaka pod kratą)
@@ -8669,6 +8669,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 	if _skipped and not _dead:
 		_blade_was = Vector3.ZERO
 		_blade_side = Vector3.ZERO
+		_blade_turn = 0.0
 		_w.clear()                                    # wejście w kadr (sfera cięcia ma zapas ok. 40 px): od razu bieżąca poza, bez starych kotwic
 		_steps.clear()
 		_foot_ease.clear()
@@ -9576,7 +9577,7 @@ func _blade_over(g: Transform3D, hb: Transform3D, pts: Array, stop_at := INF) ->
 ## Tasak Rzeźnika (SPEC `death_blade`) przy ścianie, pod stropem (CLEARANCE_PLAN.md E2) i nad podłogą (raport Rzeznik-AAA A1):
 ## ostrze w świecie lub pod podłogą (gdy `not _airborne`) → dłoń obraca je wokół osi do kamery (szukanie co 15°, najwyżej 120°, potem połowienie
 ## do ok. 1°: obrót rośnie płynnie z pozą, nie skokami po 15°), aż wyjdzie (BLADE_SLACK). Strona obrotu z poprzedniej klatki ma pierwszeństwo.
-## Gdy wolne ułożenie jest daleko, a dotychczasowe wchodzi w mur albo strop (nie w grunt) najwyżej o BLADE_HOLD, zostaje dotychczasowe.
+## Gdy wolne ułożenie jest daleko i nie bliżej pozy z klipu, a dotychczasowe wchodzi w mur albo strop (nie w grunt) najwyżej o BLADE_HOLD, zostaje dotychczasowe.
 ## Pierwszeństwo ma kierunek unoszenia w przód (symetrycznie dla obu zwrotów) oraz kąt anatomiczny nadgarstka (`dot(ostrze, przedramię) ≥ 0`),
 ## żeby w niskim schyleniu dłoń nie wykręcała się w głąb przedramienia.
 func _clamp_blade() -> void:
@@ -9628,7 +9629,7 @@ func _clamp_blade() -> void:
 				best = mid
 			else:
 				bad = mid
-	if absf(best - _blade_turn) > PI * 0.25:
+	if absf(best - _blade_turn) > PI * 0.25 and absf(best) > absf(_blade_turn) - PI * 0.25:      # do mniejszego obrotu wraca od razu
 		var held := Transform3D(Basis(axis, _blade_turn) * hp.basis, hp.origin)
 		if _blade_over(g, held, pts, BLADE_HOLD + 0.01) <= BLADE_HOLD and pts.all(func(pt: Vector3) -> bool: return (g * (held * pt)).y >= global_position.y + (0.5 - BLADE_SLACK) * PX):
 			best = _blade_turn
@@ -9639,7 +9640,7 @@ func _clamp_blade() -> void:
 ## Ostrze (SPEC `squeeze_ease`) obraca się o BLADE_SPIN na sekundę, a szybciej tylko wtedy, gdy przeszkoda nie zostawia innej drogi:
 ## gdy w obrocie ciała tuż przy murze dłoń zatacza łuk przez ścianę albo stan zmienia kierunek tasaka na przeciwny, nadgarstek przeskakiwał o 50–120° w jednej klatce. Gdy krok do celu wchodzi w świat, ostrze
 ## obchodzi przeszkodę: z kilku kroków (najpierw w bok, na zewnątrz prawej ręki, bo pod kładką 29 px nie przejdzie ani dołem, ani górą) wygrywa
-## najtańszy — stopnie, które zostają do celu, 25 (przy 60 kl./s) za każdy px w świecie (najwyżej 2 px) i sześciokrotnie za obrót ponad BLADE_SPIN. Gdy brał
+## najtańszy — stopnie, które zostają do celu, połowa kroku za każdy px w świecie (najwyżej 2 px) i sześciokrotnie za obrót ponad BLADE_SPIN. Gdy brał
 ## pierwszą wolną drogę, wpadał w ślepą uliczkę: 4 razy na 160 obrotów przy murze ostrze przeskakiwało o 110–135°.
 ## Tak samo przewrót na drugi płaz: gdy tasak mija ustawienie krawędzią do kamery, `_face_blade` odwraca go o 180° naraz, a dłoń ma na to kilka
 ## klatek i kręci się przez swoje naturalne ułożenie, cały czas w tę samą stronę. Koszt px rośnie z krokiem, więc wybór drogi nie zależy od
@@ -9658,7 +9659,7 @@ func _ease_blade() -> void:
 		ahead = ahead.normalized() if ahead.length() > 0.001 else _blade_was.cross(Vector3.BACK if absf(_blade_was.z) < 0.9 else Vector3.UP).normalized()
 		var aside := _blade_was.cross(Vector3.BACK).normalized() if absf(_blade_was.z) < 0.999 else ahead
 		var basis := hp.basis
-		var per_px := rad_to_deg(most) * 25.0 / 35.0              # 25 przy 60 kl./s
+		var per_px := rad_to_deg(most) * 0.48                     # 2 px to mniej niż krok: przejście wygrywa ze staniem przed przeszkodą
 		var best := rad_to_deg(turn - most) * 6.0               # koszt przeskoku prosto do pozy z `_clamp_blade`
 		for way in 10:                                    # prosto, w bok (na zewnątrz dłoni), prosto o pół kroku dalej, potem dookoła co 45°
 			var axis := aside if way == 1 else ahead.rotated(_blade_was, maxi(way - 2, 0) * PI * 0.25)
