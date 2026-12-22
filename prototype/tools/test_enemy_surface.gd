@@ -24,7 +24,7 @@ const AO_KINDS := ["wolek", "rzeznik", "kaplan", "slepiec", "podsluchacz", "stal
 const AO_FLAT := 0.97          ## średnie R mapy ORM powyżej — płaskie AO (przed E6: 0,997–1,0)
 const AO_DEEP := 0.85          ## 5. percentyl R poniżej — są wnęki
 ## Skóra Żyły (raport Zyla-AAA, Etap 4, `_vein_skin`): mokre mięso (B > 0,3) i suchy pancerz (B < 0,15) — mediana chropowatości i udział w obrazie.
-## Do 1.7.953 cały model miał jedną chropowatość 0,24–0,45, a średnia nowej skóry też mieści się w tym zakresie, więc średnia niczego by nie pilnowała.
+## Do 1.7.968 cały model miał jedną chropowatość 0,24–0,45, a średnia nowej skóry też mieści się w tym zakresie, więc średnia niczego by nie pilnowała.
 const VEIN_FLESH := [0.24, 0.34, 0.65, 0.88]
 const VEIN_CHITIN := [0.55, 0.72, 0.10, 0.30]
 const STALKER_ROUGH := [0.25, 0.40]        ## mediana chropowatości tekseli pod wodą (B > 0,3); do 1.7.904 cała skóra miała 0,49–0,66
