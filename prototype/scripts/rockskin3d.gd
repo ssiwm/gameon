@@ -393,8 +393,8 @@ static func _graffiti(nm: String, xf: Transform3D) -> Decal:
 	d.name = "RockSkinDecal_" + nm
 	d.texture_albedo = graffiti_tex(nm)
 	d.size = Vector3(xf.basis.x.length(), DECAL_DEPTH, xf.basis.y.length())
-	d.upper_fade = 0.0
-	d.lower_fade = 0.0
+	d.upper_fade = Level3D.DECAL_FADE
+	d.lower_fade = Level3D.DECAL_FADE
 	d.normal_fade = 0.1                                          # na bokach brył farba słabnie, ale litery zostają całe
 	d.basis = Basis(Vector3.BACK, atan2(xf.basis.y.y, xf.basis.y.x) - PI * 0.5) * Basis(Vector3.RIGHT, PI * 0.5)   # rzut −Y dekala → −Z świata
 	if xf.basis.determinant() < 0.0:                             # znak odbity na ścianie (strzałka w lewo) odbija się też na skale
