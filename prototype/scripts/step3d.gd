@@ -5,11 +5,12 @@ extends RefCounted
 ## Zasada fizyczna: pod pomostem gracz chodzi w pasie gry (z ≈ 0), więc w pasie |z| < STRIP od podłoża do CLEAR nad nim nie ma niczego —
 ## nośność daje masa za pasem (z < −0,9), wspornik (konar, płyta skalna, nawis darni) albo kłoda leżąca w poprzek ścieżki.
 ## Wpis w danych mapy (`STEPS`, czyta `level.gd`): {"kind" (z `KINDS`), "decks": [[wiersz, pierwsza kolumna], …], "posts": [kolumny słupów `w`,
-## które znikają], "cache": true (ostaniec: skrytka na szczycie, lina i strzałka patrolu), "legs": [kolumny nóg kratowych pomostu przy maszcie] (pole antenowe), "trunks": [[kolumna, wiersz podłoża], …] (konary: dodatkowa sosna)}.
-## "worn_landings" oznacza pomosty z przetartą korą na podejściu, "scree" wybiera skałę z piargiem przy podstawie.
+## które znikają], "model" i "mirror" (ostaniec: układ skały z `Crag3D`), "cache": true (skrytka na szczycie: lina patrolu i sosna), "legs": [kolumny nóg kratowych pomostu przy maszcie] (pole antenowe), "trunks": [[kolumna, wiersz podłoża], …] (konary: dodatkowa sosna)}.
+## "worn_landings" oznacza pomosty z przetartą korą na podejściu.
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
+const Crag3D := preload("res://scripts/crag3d.gd")
 const T := Level3D.T
 
 const KINDS := ["bank", "windfall", "tor", "boughs", "heat", "vein", "porch", "pole", "antenna"]
@@ -43,6 +44,8 @@ const GALLERY_Z := Vector2(-1.15, -2.05)   ## m: kratownice pomostu obsługi prz
 const RADIO_EDGE_Z := preload("res://scripts/char3d.gd").MANTLE_EDGE_Z
 const GRATE_EDGE_T := 0.025                ## m: grubość przedniej listwy na stalowych podestach
 const ROCK_ROUND := 0.4                    ## część dawnego promienia zaokrąglenia głazów (`_rock`): krawędzie łamane zamiast obłych
+const TOR_LEDGE := Vector2(0.82, 0.70)     ## m: półka ostańca sięga najdalej tyle ku kamerze i ma najwyżej taką grubość (`crag_layout.py`: LEDGE_Z, LEDGE_T)
+const ROPE_Z := -0.5                       ## m: lina patrolu na ostańcu: za pasem gry, a przed licem skały
 const LIMB_ROUGH := Vector2(0.06, 0.6)     ## konar: nierówność obwodu i bruzdy kory (`Front3D._cone` rough, ridge) — bez nich rura
 const BOUGH_CROWN := 5.5                   ## m: korona sosny z konarami zaczyna się tyle nad najwyższym niesionym pomostem (suche dolne konary, korona nad kadrem)
 
@@ -289,8 +292,6 @@ static func _mat(key: String) -> Material:
 			m = Level3D.timber_material()
 		"rope":
 			m = Level3D.make_mat(Color(0.40, 0.34, 0.22), 0.9)
-		"paint":
-			m = Level3D.make_mat(Color(0.42, 0.06, 0.04), 0.75)   # farba patrolu, wyblakła
 		"metal":
 			m = Level3D.make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust")
 		"steel":                                    # wsporniki i opaski ciepłociągu: stal ze rdzą
@@ -309,11 +310,7 @@ static func _mat(key: String) -> Material:
 			gm.albedo_color = Color(0.82, 0.84, 0.86)
 			m = gm
 		"hazard":
-			var hm := Level3D.make_mat(Color(0.72, 0.55, 0.10), 0.6)
-			hm.emission_enabled = true
-			hm.emission = hm.albedo_color
-			hm.emission_energy_multiplier = 0.045
-			m = hm
+			m = Level3D.make_mat(Color(0.72, 0.55, 0.10), 0.6)   # farba bez własnego światła: do 1.7.943 paski wisiały w ciemności jak kreski
 		"hazard_dark":
 			m = Level3D.make_mat(Color(0.05, 0.05, 0.05), 0.7)
 		"mast_red":
@@ -632,48 +629,15 @@ const ROCK_SCANS := ["step_rock_a", "step_rock_b", "step_rock_c"]
 static var _models: Dictionary = {}
 static var _scan_near: Array = []                          ## [numer skanu, środek] głazów postawionych na tej mapie (`_scan_pick`)
 
-const SCAN_BACK := 0.15                                    # płyta tła z kodu w tylnych 15% głębi pudła, głazy przed nią
-## Masa ostańca (rzędy pudeł za pasem gry): głazy muszą się stykać i nachodzić — bez prześwitów (uwaga z gry 2026-11-22).
-const SCAN_FILL := ["tor mass", "tor mound"]
-
 static func _rock_scan(sts: Dictionary, a: Vector3, b: Vector3, rng: RandomNumberGenerator, what: String) -> bool:
 	if "--procrocks" in OS.get_cmdline_user_args():
 		return false
-	var scree := what.ends_with("scree")
-	if Level3D.model_mesh("step_scree" if scree else String(ROCK_SCANS[0])).is_empty():
+	if Level3D.model_mesh(String(ROCK_SCANS[0])).is_empty():
 		return false
 	var lo := a.min(b)
 	var size := (b - a).abs()
 	_part(AABB(lo, size), what)
-	if not what in SCAN_FILL:
-		_place_scan("step_scree" if scree else _scan_pick(rng, lo + size * 0.5, size.x), lo, size, rng, false)
-		return true
-	# masa leży cała za pasem gry: w x i y głazy wychodzą poza pudło (nachodzą na sąsiednie pudła i rzędy), w z zostają w pudle
-	var n := clampi(ceili(size.x / maxf(size.y * 0.85, 0.45)), 1, 8)    # głazy o proporcjach skanu, nie rozciągnięte
-	var w := size.x / float(n)
-	var back_a := Vector3(lo.x - 0.1, lo.y, lo.z)               # +z to strona kamery: płyta tła z kodu w tylnej części pudła
-	var back_b := Vector3(lo.x + size.x + 0.1, lo.y + size.y, lo.z + size.z * SCAN_BACK)
-	_tint = Color(0.5, 0.51, 0.54)
-	_rbox(_st(sts, "rock"), back_a, back_b, 0.1, what, Basis.IDENTITY, 0.04)
-	_tint = Color.WHITE
-	var zf := lo.z + size.z
-	var zb := lo.z + size.z * SCAN_BACK
-	for i in n:                                                 # rząd przedni: każdy głaz szerszy i wyższy od swojej części pudła
-		var sx := w * rng.randf_range(1.6, 1.9)
-		var sy := size.y * rng.randf_range(1.25, 1.4)
-		var cx := lo.x + w * (float(i) + 0.5) + rng.randf_range(-0.08, 0.08) * w
-		var y0 := lo.y - size.y * rng.randf_range(0.08, 0.2)
-		var sz := (zf - zb) * rng.randf_range(0.75, 1.0)
-		_place_scan(_scan_pick(rng, Vector3(cx, y0 + sy * 0.5, zf), sx), Vector3(cx - sx * 0.5, y0, zf - sz), Vector3(sx, sy, sz), rng, true)
-	# rząd głębszy na spoinach (także na brzegach pudła) zatyka prześwity; lico tuż za licem rzędu przedniego — głęboko schowany leżał
-	# w długim cieniu przednich głazów i czytał się jak dziura
-	for i in n + 1:
-		var sx := w * rng.randf_range(1.3, 1.6)
-		var sy := size.y * rng.randf_range(1.1, 1.3)
-		var cx := lo.x + w * float(i)
-		var y0 := lo.y + size.y * 0.5 - sy * 0.5 + rng.randf_range(-0.08, 0.08) * size.y
-		var sz := (zf - zb) * 0.88
-		_place_scan(_scan_pick(rng, Vector3(cx, y0 + sy * 0.5, zb + sz), sx), Vector3(cx - sx * 0.5, y0, zb), Vector3(sx, sy, sz), rng, true)
+	_place_scan(_scan_pick(rng, lo + size * 0.5, size.x), lo, size, rng)
 	return true
 
 ## Skan głazu w punkcie `at` (szerokość `w`): losowy, ale nie ten sam co najbliżsi sąsiedzi z tej samej mapy. Samo losowanie stawiało w ścianie
@@ -694,8 +658,8 @@ static func _scan_pick(rng: RandomNumberGenerator, at: Vector3, w: float) -> Str
 	_scan_near.append([i, at])
 	return String(ROCK_SCANS[i])
 
-## Skan `key` dopasowany do pudła lo–size; `fill`: wypełnia pudło dokładnie w x i y (masa ostańca), bez tego mieści się w nim (x do +25%).
-static func _place_scan(key: String, lo: Vector3, size: Vector3, rng: RandomNumberGenerator, fill: bool) -> void:
+## Skan `key` dopasowany do pudła lo–size: mieści się w nim (x do +25%).
+static func _place_scan(key: String, lo: Vector3, size: Vector3, rng: RandomNumberGenerator) -> void:
 	var mm := Level3D.model_mesh(key)
 	if mm.is_empty():
 		return
@@ -706,14 +670,9 @@ static func _place_scan(key: String, lo: Vector3, size: Vector3, rng: RandomNumb
 	# skala z lica (x, y — to widać z kamery); głębia tylko spłaszczona do pudła (od przodu niewidoczna). Dawniej z najcieńszej osi: głazy
 	# w płytkim pudle wychodziły małe i rzadkie
 	var kf := minf(k.x, k.y)
-	# w x skan może wyjść 25% poza pudło (zachodzi na sąsiada — bez szczelin w masie ostańca); w y i z zostaje w pudle (pas gry, wierzch płyty)
-	if fill:
-		k = Vector3(minf(k.x, kf * 1.5) * flip, minf(k.y, kf * 1.5), minf(k.z, kf))
-	else:
-		k = Vector3(minf(k.x * 1.25, kf * 1.6) * flip, minf(k.y, kf * 1.4), minf(k.z, kf))
+	# w x skan może wyjść 25% poza pudło; w y i z zostaje w pudle (pas gry, wierzch płyty)
+	k = Vector3(minf(k.x * 1.25, kf * 1.6) * flip, minf(k.y, kf * 1.4), minf(k.z, kf))
 	var yaw := Basis(Vector3.UP, rng.randf_range(-0.08, 0.08))
-	if fill:                                                   # masa głazów: każdy inaczej przechylony w płaszczyźnie kadru (z bez zmian, więc zostaje w pudle)
-		yaw = Basis(Vector3.BACK, 0.45 * sin(lo.x * 12.9 + lo.y * 7.3)) * yaw
 	var basis := yaw * Basis().scaled(k)
 	var ctr := lo + size * 0.5
 	var origin := ctr - basis * (bb.position + bb.size * 0.5)
@@ -722,13 +681,13 @@ static func _place_scan(key: String, lo: Vector3, size: Vector3, rng: RandomNumb
 	var v := rng.randf_range(0.62, 0.74)                    # granit Namaqualand jest beżowo-pomarańczowy: ciemniej i chłodniej, jak skała lasu
 	(_models[key] as Array).append([Transform3D(basis, origin), Color(v * 0.8, v * 0.88, v)])
 
-static func _rock(sts: Dictionary, a: Vector3, b: Vector3, rng: RandomNumberGenerator, what: String, round_f := Vector2(0.28, 0.42)) -> void:
+static func _rock(sts: Dictionary, a: Vector3, b: Vector3, rng: RandomNumberGenerator, what: String) -> void:
 	if _rock_scan(sts, a, b, rng, what):
 		return
 	var size := (b - a).abs()
 	# 2026-11-22 („wyglądają jak z plasteliny”): promień zaokrąglenia 28–50% najkrótszego boku dawał gładkie kluski. Krawędzie łamane
 	# (ok. 40% dawnego promienia), nierówność ta sama w metrach — na rzadkiej siatce środka ściany wychodzą płaskie ścianki jak w granicie
-	var rb0 := minf(size.x, minf(size.y, size.z)) * rng.randf_range(round_f.x, round_f.y)
+	var rb0 := minf(size.x, minf(size.y, size.z)) * rng.randf_range(0.28, 0.42)
 	var rb := rb0 * ROCK_ROUND
 	var basis := Basis.from_euler(Vector3(rng.randf_range(-0.04, 0.04), rng.randf_range(-0.06, 0.06), rng.randf_range(-0.04, 0.04)))
 	_tint = _granite_tint(rng)
@@ -1118,170 +1077,43 @@ static func _root_plate(sts: Dictionary, pc: Vector3, rp: float, yg: float, rng:
 			continue
 		_tube(roots, _crom([c, c.lerp(e, 0.5) + Vector3(0.0, -0.05, 0.0), e], 2), rng.randf_range(0.015, 0.04), 0.004, "windfall root")
 
-## Wschodnia krawędź niecki: ukośny trzon wrasta w brzeg, a u stóp przechodzi w ziemię i malejący rumosz.
-static func _tor_scree(sts: Dictionary, rows: Array, lo: Dictionary, hi: Dictionary, rng: RandomNumberGenerator) -> void:
-	var x0: float = lo["x0"]
-	var x1: float = hi["x1"]
-	var ground := floor_y(rows, int(lo["c0"]), int(lo["r"]), false)
-	var height := float(hi["top"]) - ground
-	var toe := x0 - 2.3
-	var rock := _st(sts, "rock")
-	var face := PackedVector2Array([
-		Vector2(toe, ground - 0.25), Vector2(x1 + 0.4, ground - 0.25),
-		Vector2(x1 + 0.4, ground + height), Vector2(x0 + 0.55, ground + height - 0.14),
-		Vector2(x0 + 0.12, ground + height * 0.66), Vector2(x0 - 0.66, ground + height * 0.50),
-		Vector2(x0 - 0.52, ground + height * 0.34), Vector2(toe + 0.48, ground + height * 0.18)])
-	_prism(rock, face, -3.8, -1.22, "tor outcrop")
-	# Pęknięta płyta wystaje z litego trzonu. Przechył i nieregularne lico przerywają poziomą linię pokładów.
-	_tint = _granite_tint(rng)
-	_rbox(rock, Vector3(x0 - 0.45, ground + 0.6, -2.25), Vector3(x1 - 0.3, ground + height * 0.82, -1.02),
-		0.26, "tor outcrop", Basis(Vector3.BACK, -0.22), 0.55, false, rng.randf() * 10.0)
-	_tint = Color.WHITE
-	var soil := PackedVector2Array([Vector2(toe - 1.5, ground - 0.15), Vector2(x1, ground - 0.15),
-		Vector2(x1, ground + 1.12), Vector2(x0 - 0.3, ground + 0.76), Vector2(toe, ground + 0.23)])
-	_prism(_st(sts, "turf"), soil, -2.2, -0.97, "tor scree")
-	for i in 8:
-		var f := float(i) / 7.0
-		var x := lerpf(toe - 1.4, x0 + 0.1, f)
-		var y := ground + lerpf(-0.10, 0.73, f)
-		var size := lerpf(0.14, 0.80, f) * rng.randf_range(0.74, 1.1)
-		_rock(sts, Vector3(x - size, y - size * 0.4, -1.55), Vector3(x + size, y + size * 0.58, -0.78), rng, "tor scree")
-
-## Ostaniec granitowy (wietrzenie „materacowe”): płyty o zaokrąglonych krawędziach i różnej grubości z wierzchem na wysokości pokładu
-## wystają nad ścieżką; pod nimi i za nimi masa bloków za pasem gry z przesuniętymi spoinami; za niższymi stopniami garb skały do wysokości
-## następnego, więc ostaniec czyta się jako jedna bryła, a nie schody z kolumn; na szczycie i u stóp luźne głazy. Mech na wierzchach (`OUTDOOR_ROCK`).
-## `cache`: na szczycie skrytka `H` (od 1.7.652 bez niszy z nawisem), lina patrolu na haku po płytach w dół i czerwona strzałka na najniższej płycie.
-static func _tor(sts: Dictionary, models: Dictionary, rows: Array, ds: Array, entry: Dictionary) -> void:
+## Ostaniec: wymodelowana skała (`Crag3D`, układ z klucza "model"; "mirror" — odbita) z półkami na wysokości pokładów. Kotwica to lewy brzeg
+## najniższej półki na gruncie, a odbitej prawy. `cache`: lina patrolu od pręta wbitego w szczyt w dół po półkach i sosna; strzałka patrolu jest
+## namalowana na skale (`tools/rockskin/crag_layout.py`).
+static func _tor(sts: Dictionary, models: Dictionary, rows: Array, ds: Array, entry: Dictionary, root: Node3D) -> void:
 	if ds.is_empty():
 		return
-	var cache := bool(entry.get("cache", false))
-	var scree := bool(entry.get("scree", false))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 23 + int(ds[0]["c0"]) * 17
-	var st := _st(sts, "rock")
 	var sorted := ds.duplicate()
 	sorted.sort_custom(func(a, b): return float(a["top"]) < float(b["top"]))     # od najniższego
 	var lo: Dictionary = sorted[0]
-	var hi: Dictionary = sorted[sorted.size() - 1]
-	var arrow := {}                                         # płyta pod strzałkę patrolu: najniższa, pierwsza z lewej
-	for di in sorted.size():
-		var d: Dictionary = sorted[di]
-		var r := int(d["r"])
-		var x0: float = d["x0"]
-		var x1: float = d["x1"]
-		var top: float = d["top"]
-		var yg := floor_y(rows, int((int(d["c0"]) + int(d["c1"])) / 2), r, false)
-		var width := x1 - x0
-		var n := 1 if width < 3.0 else (2 if width < 4.8 else 3)
-		var cuts: Array = [x0 + 0.01]
-		for k in range(1, n):
-			cuts.append(x0 + width * (float(k) / float(n) + rng.randf_range(-0.12, 0.12)))
-		cuts.append(x1 - 0.01)
-		var slab_low := top
-		for k in n:                                         # płyty wierzchu
-			var a: float = float(cuts[k]) + (0.025 if k > 0 else 0.0)
-			var b: float = float(cuts[k + 1]) - (0.025 if k < n - 1 else 0.0)
-			var low := k == 0 and di == 0 and cache
-			var rb := rng.randf_range(0.15, 0.22)
-			var bump := 0.06 if low else 0.3
-			var grow := bump * rb * 1.35 + 0.08               # obwiednia z nierównością i skrętem
-			var fy := -INF                                  # najwyższy poziom chodzenia pod płytą (bez kolumn zbocza, w których leży pomost)
-			for c in range(int(floor((a - grow) / T)), int(floor((b + grow) / T)) + 1):
-				if Level3D.is_solid_ch(Level3D._ch(rows, c, r)):
-					continue
-				fy = maxf(fy, floor_y(rows, c, r))
-			var y0 := maxf(top - rng.randf_range(0.42, 0.74), fy + CLEAR + 0.03 + grow)
-			var zb := -1.0 - rng.randf() * 0.3
-			var zf := 0.7 + rng.randf() * 0.14
-			var yaw := Basis.IDENTITY if low else Basis(Vector3.UP, rng.randf_range(-0.035, 0.035))
-			_tint = _granite_tint(rng)
-			_rbox(st, Vector3(a, y0, zb), Vector3(b, top, zf), rb, "tor slab", yaw, bump, true, rng.randf() * 10.0)
-			_tint = Color.WHITE
-			slab_low = minf(slab_low, y0)
-			if low:
-				arrow = {"x": a, "y0": y0, "top": top, "zf": zf}
-		if scree:
-			continue                                        # wspólny trzon obu półek i osypisko powstają raz, za pokładami
-		var y := yg - 0.25                                  # masa pod płytami za pasem gry: rzędy bloków, spoiny przesunięte
-		while y < slab_low - 0.3:
-			var hh := rng.randf_range(0.9, 1.8)
-			if slab_low - 0.02 - (y + hh) < 0.5:
-				hh = slab_low - 0.02 - y
-			var xa := x0 - 0.45 - rng.randf() * 0.6
-			while xa < x1 + 0.4:
-				var wb := rng.randf_range(2.4, 4.6)
-				if x1 + 0.5 - (xa + wb) < 1.4:
-					wb = x1 + 0.5 - xa
-				_rock(sts, Vector3(xa + 0.03, y, -2.6 - rng.randf() * 1.6), Vector3(xa + wb - 0.03, y + hh, -0.92 - rng.randf() * 0.55), rng, "tor mass",
-					Vector2(0.4, 0.5))
-				xa += wb
-			y += hh * rng.randf_range(0.9, 0.97)
-		if di + 1 < sorted.size():                          # garb za stopniem do wysokości następnego: jedna bryła zamiast schodów
-			var up: Dictionary = sorted[di + 1]
-			var yb := top - 0.6
-			var yt: float = float(up["top"]) - rng.randf_range(0.15, 0.5)
-			var xa2 := x0 + rng.randf_range(0.2, 0.8)
-			var xb2: float = maxf(xa2 + 1.4, float(up["x0"]) + 0.6)
-			while yb < yt - 0.3:
-				var hh := minf(rng.randf_range(0.8, 1.6), yt - yb)
-				_rock(sts, Vector3(xa2, yb, -4.6 - rng.randf() * 0.8), Vector3(xb2, yb + hh, -2.2 - rng.randf() * 0.5), rng, "tor mound", Vector2(0.4, 0.5))
-				yb += hh * 0.92
-				xa2 += rng.randf_range(0.2, 0.7)                    # garb zwęża się ku górze
-	var ht: float = hi["top"]
+	var hi: Dictionary = sorted[-1]
+	var mirror := bool(entry.get("mirror", false))
+	var model := String(entry.get("model", ""))
+	var ground := floor_y(rows, int(lo["c0"]), int(lo["r"]), false)
+	var at := Vector3(float(lo["x1"]) if mirror else float(lo["x0"]), ground, 0.0)
+	if Crag3D.build(root, model, at, mirror) == 0:
+		push_warning("Step3D: brak modelu skały „%s”" % model)
+		return
+	for d: Dictionary in sorted:                            # półki sięgają w pas gry, reszta skały stoi za nim (`test_crag.gd`)
+		_part(AABB(Vector3(float(d["x0"]), float(d["top"]) - TOR_LEDGE.y, -1.6), Vector3(float(d["x1"]) - float(d["x0"]), TOR_LEDGE.y, 1.6 + TOR_LEDGE.x)), "tor ledge")
+	var bb := Crag3D.bounds(model, at, mirror)
+	bb.size.z = -STRIP - 0.01 - bb.position.z
+	_part(bb, "tor rock")
+	if not bool(entry.get("cache", false)):
+		return
 	var hx0: float = hi["x0"]
-	var hx1: float = hi["x1"]
-	var xh := (hx0 + hx1) * 0.5
-	if scree:
-		_tor_scree(sts, rows, lo, hi, rng)
-	for c in range(int(hi["c0"]), int(hi["c1"]) + 1):       # skrytka `H` nad szczytem
-		if Level3D._ch(rows, c, int(hi["r"]) - 1) == "H":
-			xh = (float(c) + 0.5) * T
-	# skrytka `H` stoi na szczycie bez niszy: nawis nad nią z bocznymi blokami (do 1.7.650) czytał się w kadrze jak kłoda na dwóch
-	# ciemnych podporach, zbędna nad pomostami (uwaga z gry 2026-11-22)
-	if not cache and _free_above(rows, hi, 3):              # luźne głazy na szczycie (bez mostu tuż nad nim)
-		for k in 2:
-			var xk := lerpf(hx0, hx1, 0.25 + 0.5 * float(k)) + rng.randf_range(-0.4, 0.4)
-			var s := rng.randf_range(0.9, 1.5)
-			_rock(sts, Vector3(xk - s * 0.6, ht - 0.15, -2.2 - s), Vector3(xk + s * 0.6, ht + s * 0.8, -1.4), rng, "tor top")
-	for k in 3:                                             # głazy u stóp (osypane z ostańca), za pasem gry
-		var left := k != 1
-		var xk: float = (float(lo["x0"]) - rng.randf_range(0.4, 1.6)) if left else (hx1 + rng.randf_range(0.3, 1.4))
-		var gy := floor_y(rows, int(xk / T), int(lo["r"]) if left else int(hi["r"]), false)
-		var s := rng.randf_range(0.45, 1.0)
-		_rock(sts, Vector3(xk - s * 0.6, gy - 0.2, -1.0 - s * 1.4 - rng.randf()), Vector3(xk + s * 0.6, gy + s * 0.75, -1.0 - rng.randf() * 0.4), rng, "tor boulder")
-	if not cache:
-		return
-	var hook := Vector3(hx0 + 0.35, ht + 0.35, -1.0)
-	_cone(_st(sts, "metal"), hook, hook + Vector3(0.0, 0.0, -0.3), 0.03, 0.03, "tor hook", 6, 0.0)
-	var pts: Array = [hook + Vector3(0.0, -0.02, 0.0)]
-	for i in range(sorted.size() - 2, -1, -1):
-		pts.append(Vector3(float(sorted[i]["x1"]) - 0.4, float(sorted[i]["top"]) + 0.03, -1.0))
-	var gy := floor_y(rows, int((float(lo["x0"]) - 0.8) / T), int(lo["r"]), false)
-	pts.append(Vector3(float(lo["x0"]) + 0.2, (float(lo["top"]) + gy) * 0.5, -1.02))
-	pts.append(Vector3(float(lo["x0"]) - 0.8, gy + 0.03, -1.2))
+	var ht: float = hi["top"]
+	var peg := Vector3(hx0 + 0.75, ht - 0.15, ROPE_Z)
+	_cone(_st(sts, "metal"), peg, peg + Vector3(0.12, 0.62, -0.04), 0.022, 0.018, "tor peg", 6, 0.0)
+	var pts: Array = [peg + Vector3(0.08, 0.38, 0.0)]
+	for i in range(sorted.size() - 1, -1, -1):              # leży na półce, a z jej lewego brzegu spada na następną
+		var x: float = sorted[i]["x0"]
+		var top: float = sorted[i]["top"]
+		var low: float = float(sorted[i - 1]["top"]) if i > 0 else ground
+		pts.append_array([Vector3(x + 0.25, top + 0.03, ROPE_Z), Vector3(x - 0.15, top - 0.12, ROPE_Z),
+			Vector3(x - 0.18, low + 0.5, ROPE_Z), Vector3(x - 0.6, low + 0.03, ROPE_Z)])
 	_tube(_st(sts, "rope"), _crom(pts, 8), 0.022, 0.022, "tor rope", 5)
-	if arrow.is_empty():
-		return
-	var ax: float = float(arrow["x"]) + 0.35                # strzałka patrolu na czole najniższej płyty (w prawo i w górę, ku linie)
-	var ay: float = (float(arrow["y0"]) + float(arrow["top"])) * 0.5
-	var az: float = float(arrow["zf"]) + 0.02
-	var ab := Basis(Vector3.BACK, 0.5)
-	_box(_st(sts, "paint"), Vector3(ax, ay - 0.035, az - 0.002), Vector3(ax + 0.5, ay + 0.035, az + 0.002), "tor arrow", ab)
-	var tip := Vector3(ax + 0.25, ay, az) + ab * Vector3(0.25, 0.0, 0.0)
-	for s in [1.0, -1.0]:
-		var hb := Basis(Vector3.BACK, 0.5 + s * 2.4)
-		var c := tip + hb * Vector3(0.11, 0.0, 0.0)
-		_box(_st(sts, "paint"), c - Vector3(0.12, 0.03, 0.002), c + Vector3(0.12, 0.03, 0.002), "tor arrow", hb)
-	_pine(models, Vector3(hx1 + 0.6, ht - 0.5, -3.4), 9.0, int(hi["c0"]) * 5 + 3)
-
-## Nad pomostem `d` przez `n` wierszy nie ma bryły ani innego pomostu.
-static func _free_above(rows: Array, d: Dictionary, n: int) -> bool:
-	for r in range(int(d["r"]) - n, int(d["r"])):
-		for c in range(int(d["c0"]) - 1, int(d["c1"]) + 2):
-			var ch := Level3D._ch(rows, c, r)
-			if Level3D.is_solid_ch(ch) or Level3D.is_platform_ch(ch):
-				return false
-	return true
+	_pine(models, Vector3(float(hi["x1"]), ht, 0.0) + Crag3D.PINE, 9.0, int(hi["c0"]) * 5 + 3)
 
 ## Ciepłociąg (Obiekt 86, wieczna zmarzlina — rury grzewcze nad ziemią): pod każdym pomostem wpisu jedna rura w płaszczu z blachy
 ## (⌀ HEAT_R × 2) na wspornikach Γ — słup za pasem gry, ramię nad głową w poprzek pasa; robotnicy położyli na rurze łaty i poprzeczne deski
@@ -2081,7 +1913,7 @@ static func build(parent: Node3D, rows: Array, steps: Array) -> Node3D:
 				for d in ds:
 					_windfall(sts, models, rows, d)
 			"tor":
-				_tor(sts, models, rows, ds, e)
+				_tor(sts, models, rows, ds, e, root)
 			"boughs":
 				_boughs(sts, models, rows, e, sc)
 			"heat":

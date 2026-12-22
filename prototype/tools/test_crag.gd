@@ -1,0 +1,223 @@
+extends SceneTree
+## Test skały na powierzchni z modeli (`scripts/crag3d.gd`, `tools/rockskin/crag_layout.py`):
+## (1) komplet plików: każdy moduł ma siatkę z poziomami uproszczenia i trzy tekstury skompresowane do VRAM, a żaden trójkąt nie jest
+##     rozciągnięty na teksturze;
+## (2) ostaniec i przyczółki 1.1 pasują do mapy: w pasie gry (|z| < STRIP) stoją tylko półki, wierzch na całej długości pokładu leży na jego
+##     wysokości, a krawędź półki nie jest dalej od kamery niż punkt chwytu dłoni;
+## (3) styki modułów: wierzchołek brzegu jednego modułu ma odpowiednik w drugim, więc między nimi nie ma szpar;
+## (4) sosna i pręt z liną patrolu na szczycie mają pod sobą skałę;
+## (5) zbocza wychodni stoją w całości za tyłem bryły gry i sięgają od gruntu do wierzchu płyty nawisu.
+## godot --headless --path prototype -s tools/test_crag.gd      → ma wypisać PASS
+const Level3D := preload("res://scripts/level3d.gd")
+const Step3D := preload("res://scripts/step3d.gd")
+const Crag3D := preload("res://scripts/crag3d.gd")
+const Char3D := preload("res://scripts/char3d.gd")
+const T := Level3D.T
+const RockskinTest := preload("res://tools/test_rockskin.gd")
+const SETS := {"tor66": 6, "tor97": 1, "cavel": 4, "caver": 4}      ## układ → liczba modułów
+const TRIS := {"tor66": 70000, "tor97": 17000, "cavel": 70000, "caver": 70000}      ## układ → najwięcej trójkątów pełnej siatki
+const SEAM_LONE := 0.08                    ## część wierzchołków szwu bez pary (dziś do 5%: osobne okruchy przy szwie)
+const PX_PER_M := 315.0                    ## px/m: trzykrotność gęstości tekstur modułów, tyle samo przepuszcza `rock_bake.py`
+var _frames := 0
+var _fail := 0
+
+func _check(ok: bool, msg: String) -> void:
+	if not ok:
+		print("FAIL  " + msg)
+		_fail += 1
+
+## Trójkąty układu w świecie: [a, b, c, …].
+func _faces(set_name: String, at: Vector3, mirror: bool) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var xf := Transform3D(Basis.from_scale(Vector3(-1.0 if mirror else 1.0, 1.0, 1.0)), at)
+	for k: String in Crag3D.keys(set_name):
+		for v in Crag3D.mesh_of(k).get_faces():
+			out.append(xf * v)
+	return out
+
+## Najwyższy punkt skały nad (x, z) nie wyżej niż `top` (−INF: nic).
+func _height(faces: PackedVector3Array, x: float, z: float, top := INF) -> float:
+	var best := -INF
+	for i in range(0, faces.size(), 3):
+		var a := faces[i]
+		var b := faces[i + 1]
+		var c := faces[i + 2]
+		if maxf(a.x, maxf(b.x, c.x)) < x or minf(a.x, minf(b.x, c.x)) > x or maxf(a.z, maxf(b.z, c.z)) < z or minf(a.z, minf(b.z, c.z)) > z:
+			continue
+		var hit: Variant = Geometry3D.segment_intersects_triangle(Vector3(x, 1e3, z), Vector3(x, -1e3, z), a, b, c)
+		if hit != null and (hit as Vector3).y <= top:
+			best = maxf(best, (hit as Vector3).y)
+	return best
+
+## Trójkąty, którym na teksturze przypada wielokrotnie więcej miejsca, niż wynika z ich wielkości: takie drobiny z rogami w różnych wyspach
+## zamalowują przy wypieku sąsiednie powierzchnie jednym kolorem.
+func _smeared(mesh: Mesh, key: String) -> int:
+	var arr := mesh.surface_get_arrays(0)
+	var pos: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var size := (load(Crag3D.DIR + "cr_%s_albedo.jpg" % key) as Texture2D).get_size()
+	var n := 0
+	for i in range(0, idx.size(), 3):
+		for k in 3:
+			var a := idx[i + k]
+			var b := idx[i + (k + 1) % 3]
+			if ((uv[a] - uv[b]) * size).length() > PX_PER_M * pos[a].distance_to(pos[b]) + 4.0:
+				n += 1
+				break
+	return n
+
+func _files() -> void:
+	for set_name: String in SETS:
+		var keys := Crag3D.keys(set_name)
+		_check(keys.size() == int(SETS[set_name]), "%s: modułów %d zamiast %d" % [set_name, keys.size(), SETS[set_name]])
+		var ends := {}                                         # wierzchołek na brzegu modułu → ile modułów go ma
+		var rims: Array[PackedVector3Array] = []
+		var tris := 0
+		for k: String in keys:
+			var mesh := Crag3D.mesh_of(k)
+			_check(mesh != null and mesh.get_surface_count() == 1, "%s: siatka ma mieć jedną powierzchnię" % k)
+			if mesh == null:
+				continue
+			_check(ImporterMesh.from_mesh(mesh).get_surface_lod_count(0) >= 2, "%s: brak poziomów uproszczenia" % k)
+			var loss := RockskinTest.lod_loss(mesh, Crag3D.LOD)
+			_check(loss == "", "%s: %s" % [k, loss])
+			tris += mesh.get_faces().size() / 3
+			var uv := Rect2(0.0, 0.0, 1.0, 1.0)                      # import kompresuje UV zakresem siatki: jeden zły wierzchołek rozmazuje całą teksturę
+			_check(Array(mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]).all(func(t: Vector2) -> bool: return uv.grow(0.001).has_point(t)), "%s: UV poza teksturą" % k)
+			_check(_smeared(mesh, k) == 0, "%s: %d trójkątów rozciągniętych na teksturze" % [k, _smeared(mesh, k)])
+			for s: String in ["albedo.jpg", "osn.png", "orm.jpg"]:
+				var tex := load(Crag3D.DIR + "cr_%s_%s" % [k, s]) as Texture2D
+				_check(tex != null and tex.get_image().is_compressed() and tex.get_image().has_mipmaps(), "%s: tekstura %s bez kompresji VRAM albo mipmap" % [k, s])
+				_check(tex != null and tex.get_width() % 4 == 0 and tex.get_height() % 4 == 0, "%s: bok tekstury %s nie dzieli się przez 4" % [k, s])
+			rims.append(_rim(mesh))
+		for rim in rims:                                        # (3)
+			for v in rim:
+				var q := Vector3i((v * 500.0).round())
+				ends[q] = int(ends.get(q, 0)) + 1
+		var boxes: Array[AABB] = []
+		for k: String in keys:
+			boxes.append(Crag3D.mesh_of(k).get_aabb())
+		var lone := 0
+		var near := 0
+		for i in rims.size():
+			for v in rims[i]:
+				for j in boxes.size():
+					if j != i and boxes[j].grow(-0.15).has_point(v):          # brzeg głęboko w sąsiedzie to szew, nie krawędź bryły
+						near += 1
+						if int(ends[Vector3i((v * 500.0).round())]) < 2:
+							lone += 1
+						break
+		_check(tris <= int(TRIS[set_name]), "%s: trójkątów %d ponad budżet %d" % [set_name, tris, TRIS[set_name]])
+		_check(rims.size() < 2 or near > 100, "%s: nie ma szwów między modułami (%d wierzchołków)" % [set_name, near])
+		_check(float(lone) <= SEAM_LONE * float(near), "%s: %d z %d wierzchołków szwu bez pary w sąsiednim module" % [set_name, lone, near])
+
+## Siatki i tekstury układów spoza mapy wychodzą z pamięci, te z mapy zostają (restart misji bierze je od razu).
+func _memory() -> void:
+	var root3d := Node3D.new()
+	for s: String in SETS:
+		Crag3D.build(root3d, s, Vector3.ZERO)
+	root3d.free()
+	Crag3D.trim([{"model": "tor66"}, {"kind": "bank"}], [{"crag": ["cavel"]}])
+	for cache: Dictionary in [Crag3D._meshes, Crag3D._mats]:
+		_check(cache.size() == int(SETS["tor66"]) + int(SETS["cavel"]) and cache.has("tor66_a0") and cache.has("cavel_a0"), "pamięć modułów po zmianie mapy: %s" % [cache.keys()])
+	Crag3D.trim([], [])
+	_check(Crag3D._meshes.is_empty() and Crag3D._mats.is_empty(), "mapa bez skały na powierzchni zostawia moduły w pamięci")
+
+## Wierzchołki krawędzi, które należą do jednego trójkąta (po położeniu, bo szwy UV rozdzielają wierzchołki).
+func _rim(mesh: Mesh) -> PackedVector3Array:
+	var f := mesh.get_faces()
+	var cnt := {}
+	for i in range(0, f.size(), 3):
+		for e in 3:
+			var a := Vector3i((f[i + e] * 500.0).round())
+			var b := Vector3i((f[i + (e + 1) % 3] * 500.0).round())
+			if a == b:
+				continue
+			var key := [a, b] if a < b else [b, a]
+			cnt[key] = [int((cnt.get(key, [0]) as Array)[0]) + 1, f[i + e], f[i + (e + 1) % 3]]
+	var out := PackedVector3Array()
+	for k in cnt:
+		if int(cnt[k][0]) == 1:
+			out.append(cnt[k][1])
+			out.append(cnt[k][2])
+	return out
+
+func _tors() -> void:
+	var consts := (load("res://scripts/maps/z1_m1.gd") as GDScript).get_script_constant_map()
+	var rows: Array = consts["MAP"]
+	var seen := 0
+	for e: Dictionary in consts["STEPS"]:
+		if String(e["kind"]) != "tor":
+			continue
+		seen += 1
+		var name := String(e.get("model", ""))
+		var mirror := bool(e.get("mirror", false))
+		var ds := Step3D.decks_of(rows, e)
+		ds.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["top"]) < float(b["top"]))
+		var lo: Dictionary = ds[0]
+		var hi: Dictionary = ds[-1]
+		var ground := Step3D.floor_y(rows, int(lo["c0"]), int(lo["r"]), false)
+		var at := Vector3(float(lo["x1"]) if mirror else float(lo["x0"]), ground, 0.0)
+		var faces := _faces(name, at, mirror)
+		_check(not faces.is_empty(), "%s: brak skały" % name)
+		var out := 0
+		var worst := Vector3.ZERO
+		for v in faces:                                          # (2) w pasie gry tylko półki
+			if v.z <= -Step3D.STRIP + 0.05:
+				continue
+			var ok := false
+			for d in ds:
+				ok = ok or (v.x > float(d["x0"]) - 0.35 and v.x < float(d["x1"]) + 0.35 and v.y < float(d["top"]) + Step3D.TOP_TOL
+					and v.y > float(d["top"]) - Step3D.TOR_LEDGE.y - 0.06 and v.z < Step3D.TOR_LEDGE.x + 0.08)
+			if not ok:
+				out += 1
+				worst = v
+		_check(out == 0, "%s: %d wierzchołków w pasie gry poza półkami, np. x %.2f, y %.2f, z %.2f" % [name, out, worst.x - at.x, worst.y - ground, worst.z])
+		for d in ds:
+			var top: float = d["top"]
+			var low := 0.0
+			var short := INF
+			var x := float(d["x0"]) + 0.12
+			while x < float(d["x1"]) - 0.05:
+				for z: float in [-0.3, 0.0, 0.3]:
+					low = maxf(low, top - _height(faces, x, z, top + 0.1))
+				var edge := -INF
+				for zi in range(12):
+					var ze := 0.86 - 0.02 * float(zi)
+					if maxf(_height(faces, x, ze, top + 0.1), _height(faces, x + 0.06, ze, top + 0.1)) > top - 0.12:   # szczelina między płytami to nie brak krawędzi
+						edge = ze
+						break
+				short = minf(short, edge)
+				x += 0.35
+			_check(low < 0.09, "%s: wierzch półki %.2f m leży %.0f cm pod pokładem" % [name, top - ground, low * 100.0])
+			_check(short >= Char3D.MANTLE_EDGE_Z - 0.03, "%s: krawędź półki %.2f m w z = %.2f, a chwyt w %.2f" % [name, top - ground, short, Char3D.MANTLE_EDGE_Z])
+		if bool(e.get("cache", false)):                          # (4)
+			var p := Vector3(float(hi["x1"]), float(hi["top"]), 0.0) + Crag3D.PINE
+			var hy := _height(faces, p.x, p.z)
+			_check(absf(hy - p.y) < 0.3, "%s: sosna na %.2f m, a skała pod nią na %.2f m" % [name, p.y - ground, hy - ground])
+			_check(absf(_height(faces, float(hi["x0"]) + 0.75, Step3D.ROPE_Z) - float(hi["top"])) < 0.12, "%s: pręt z liną nie stoi w skale" % name)
+	_check(seen == 3, "wpisów „tor” w 1.1: %d zamiast 3" % seen)
+
+func _cave() -> void:
+	var consts := (load("res://scripts/maps/z1_m1.gd") as GDScript).get_script_constant_map()
+	var e: Dictionary = (consts["CAVES"] as Array)[0]
+	var high := float(int(e["floor"]) - int(e["r0"])) * T        # wierzch płyty nawisu nad gruntem
+	for name: String in ["cavel", "caver"]:
+		var bb := Crag3D.bounds(name, Vector3.ZERO)
+		_check(bb.end.z <= -Level3D.DEPTH_BACK, "%s: zbocze sięga z = %.2f, a kończyć ma się za tyłem kafli" % [name, bb.end.z])
+		_check(bb.position.y < 0.0 and bb.end.y > high - 0.6 and bb.end.y < high + 1.2, "%s: zbocze od %.2f do %.2f m, płyta kończy się na %.2f m" % [name, bb.position.y, bb.end.y, high])
+		var out := bb.end.x if name == "caver" else -bb.position.x
+		_check(out > 12.0, "%s: zbocze schodzi do gruntu już %.1f m od wylotu" % [name, out])
+
+func _process(_dt: float) -> bool:
+	_frames += 1
+	if _frames < 2:
+		return false
+	_files()
+	_tors()
+	_cave()
+	_memory()
+	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
+	quit(0 if _fail == 0 else 1)
+	return true
