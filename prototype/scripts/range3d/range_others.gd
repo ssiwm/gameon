@@ -18,6 +18,7 @@ const BACK_BRACE := 0.30              ## m — przy oparciu dalej: nad blatem s�
 const LOW := {"spread12": 0.33, "p64": 0.28, "gniew4": 0.26, "hkm9": 0.17, "lr7": 0.24}     ## m — o tyle niżej stoi oparty: łokieć albo dłoń pod bronią leży na blacie (RangeSim.BENCH_H)
 const LOW_ANY := 0.29                 ## … pozostałe bronie
 const LOW_SPEED := 1.3                ## m/s — schodzenie do oparcia i wstawanie
+const MAG_TOSS := [1.5, 0.95]         ## m/s — puste magazynki odrzucone w lewo, na przemian dalej i bliżej: obok toru, którym wchodzi świeży i w którym broń opiera się o ławę. Tyle leży naraz — następny zajmuje miejsce starszego
 const FLASH_S := 0.05                 ## s — światło błysku
 const FLASH_K := 0.3                  ## energia błysku kolegi względem własnego: jego wylot jest metr od ściany i ławy, na które patrzy gracz
 
@@ -87,7 +88,7 @@ func _make(p: Node) -> Dictionary:
 	actor.name = "Other_" + String(p.name)
 	add_child(actor)
 	c3.set_back_tool(String(Weapons.def(Weapons.TOOL).key))
-	var o := {"c3": c3, "actor": actor, "shots": int(p.get("range_shots")), "flash_t": 0.0, "flash_e": 0.0, "low": 0.0, "shot_t": -1.0, "cycle_t": -1.0, "motion": Motion.new(), "draw": WeaponView.Draw.new(), "bolts": WeaponView.Bolts.new()}
+	var o := {"c3": c3, "actor": actor, "shots": int(p.get("range_shots")), "flash_t": 0.0, "flash_e": 0.0, "low": 0.0, "mags": 0, "shot_t": -1.0, "cycle_t": -1.0, "motion": Motion.new(), "draw": WeaponView.Draw.new(), "bolts": WeaponView.Bolts.new()}
 	o["probe"] = func(_x: float) -> float: return float(o["low"]) * Char3D.WP_PER_M     # podłoga dla opuszczonej postaci (`_drive`)
 	var fl := OmniLight3D.new()
 	fl.omni_range = 5.0
@@ -205,11 +206,12 @@ func _drive(p: Node, o: Dictionary, delta: float) -> void:
 	actor.basis = Basis(Vector3.UP, PI * 0.5 + pose.y)                # model patrzy w +x; obrót o 90° — w głąb tunelu (−z), plus odchylenie
 	var pp = c3._parts_pose
 	if pp != null:
-		if o.get("mag_pose") == pp and int(pp.mag_dropped_seq) > int(o["mag_seq"]):       # pusty magazynek spada jak u lokalnego gracza
+		if o.get("mag_pose") == pp and int(pp.mag_dropped_seq) > int(o["mag_seq"]):
 			var mag: Node3D = pp.loose_mag()
 			if mag != null:
 				var mx: Transform3D = actor.global_transform * (pp.mag_drop_xform as Transform3D)
-				view._fx.drop_mag(mag, mx * (mag.get_meta("at") as Vector3), mx.basis, Vector3(randf_range(-0.2, 0.2), -0.5, randf_range(-0.2, 0.2)))
+				view._fx.drop_mag(mag, mx * (mag.get_meta("at") as Vector3), mx.basis, actor.basis * Vector3(randf_range(-0.2, 0.2), 1.4, -float(MAG_TOSS[int(o["mags"]) % MAG_TOSS.size()])), MAG_TOSS.size(), p.get_instance_id())
+				o["mags"] = int(o["mags"]) + 1
 		o["mag_pose"] = pp
 		o["mag_seq"] = int(pp.mag_dropped_seq)
 	if fired:
