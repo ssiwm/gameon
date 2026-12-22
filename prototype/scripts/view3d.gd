@@ -8878,11 +8878,13 @@ func _sync_leech_fx(delta: float) -> void:
 		# Wzmocnij narastający cień, bez ujawniania ukrytej Pijawki.
 		var sa := sqrt(clampf(float(fs[2]), 0.0, 1.0))
 		(root.get_node("Shadow") as MeshInstance3D).visible = sa > 0.0
-		# głowa i oczy cienia tylko pod wodą: w zapowiedzi wystaje już prawdziwy pysk, a przy krawędzi basenu oczy leżałyby na betonie
-		for nm in ["Head", "Eye16", "Eye20"]:
-			var part := root.get_node(nm) as MeshInstance3D
-			var at := (b as Node2D).global_position.x + part.position.x / PX
-			part.visible = sa > 0.0 and not bool(fs[3]) and at >= float(b.pool_x0) and at <= float(b.pool_x1)
+		# głowa i oczy cienia tylko, gdy całe ciało jest pod wodą: w zapowiedzi i przy nurkowaniu widać prawdziwy pysk. Przy krawędzi basenu
+		# przysuwają się do środka (drugi element: połowa szerokości, px), żeby nie leżały na betonie
+		var bx := (b as Node2D).global_position.x
+		for part in [["Head", 11.0], ["Eye16", 2.0], ["Eye20", 2.0]]:
+			var pn := root.get_node(String(part[0])) as MeshInstance3D
+			pn.visible = sa > 0.0 and not bool(b.call("above_water"))
+			pn.position.x = (clampf(bx + pn.position.x / PX, float(b.pool_x0) + float(part[1]), float(b.pool_x1) - float(part[1])) - bx) * PX
 		((root.get_node("Shadow") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = 0.9 * sa
 		((root.get_node("Eye16") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = sa
 		# woda przypływu

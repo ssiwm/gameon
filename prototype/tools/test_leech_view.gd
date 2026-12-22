@@ -258,6 +258,12 @@ func _mod() -> Vector3:
 func _fx_root() -> Node3D:
 	return ((_v.get("_leechfx") as Dictionary)[_b.get_instance_id()] as Array)[1]
 
+## Położenie x (px mapy) widocznych części głowy cienia.
+func _shadow_face() -> Array:
+	var root := _fx_root()
+	return ["Head", "Eye16", "Eye20"].filter(func(nm: String) -> bool: return (root.get_node(nm) as Node3D).visible).map(
+		func(nm: String) -> float: return float(_b.global_position.x) + (root.get_node(nm) as Node3D).position.x * 22.0 / 1.8)
+
 func _test_shadow(mode: Dictionary) -> void:
 	_b.set_physics_process(false)                                 # sama droga z testu, bez własnego płynięcia do gracza
 	for c in [[-1.0, 2.0], [1.0, 2.0], [-1.0, 8.2], [1.0, 8.2], [-1.0, 0.8], [1.0, 0.8]]:      # px na klatkę: zwykłe płynięcie, furia przy 30 FPS, faza 1 przy 144 FPS
@@ -267,18 +273,31 @@ func _test_shadow(mode: Dictionary) -> void:
 			await process_frame
 		var head: float = (_fx_root().get_node("Head") as Node3D).position.x
 		_ok(signf(head) == dir, "cień płynący w %s po %.1f px na klatkę ma głowę z przodu (%.2f m)" % ["lewo" if dir < 0.0 else "prawo", c[1], head])
-	# głowa i oczy cienia: widać je pod wodą na środku basenu, nie widać na betonie przy krawędzi ani obok wystającego pyska
+	# głowa i oczy cienia: widać je pod wodą w całym basenie, nigdy na betonie przy krawędzi ani obok wystającego pyska
 	_b.set("revealed", true)
-	for c in [[float(_b.get("home_x")), "SUB", true, "pod wodą na środku basenu"], [float(_b.get("pool_x0")), "SUB", false, "przy zachodniej krawędzi"],
-			[float(_b.get("pool_x1")), "SUB", false, "przy wschodniej krawędzi"], [float(_b.get("home_x")), "WIND", false, "w zapowiedzi"]]:
+	for c in [[float(_b.get("home_x")), "SUB", true, "pod wodą na środku basenu"], [float(_b.get("pool_x0")), "SUB", true, "przy zachodniej krawędzi"],
+			[float(_b.get("pool_x1")), "SUB", true, "przy wschodniej krawędzi"], [float(_b.get("home_x")), "WIND", false, "w zapowiedzi"]]:
 		_hold(int(mode[c[1]]))
 		var side := 1.0 if float(c[0]) > float(_b.get("home_x")) else -1.0
 		for i in 40:                                              # podpływa z głową w stronę krawędzi
 			_b.global_position.x = float(c[0]) - side * 2.0 * float(39 - i)
 			await process_frame
 		await _frames(2)
-		var shown := ["Head", "Eye16", "Eye20"].filter(func(nm: String) -> bool: return (_fx_root().get_node(nm) as Node3D).visible)
-		_ok((_fx_root().get_node("Shadow") as Node3D).visible and shown.size() == (3 if bool(c[2]) else 0), "oczy cienia %s: %s" % [c[3], "widać" if bool(c[2]) else "nie widać"])
+		var shown := _shadow_face()
+		var dry := shown.filter(func(x: float) -> bool: return x < float(_b.get("pool_x0")) or x > float(_b.get("pool_x1")))
+		_ok((_fx_root().get_node("Shadow") as Node3D).visible and shown.size() == (3 if bool(c[2]) else 0) and dry.is_empty(),
+			"oczy cienia %s: %s" % [c[3], "widać, nad wodą" if bool(c[2]) else "nie widać"])
+	_hold(int(mode["UP"]))
+	await _frames(10)
+	_b.set("mode", int(mode["SUB"]))
+	_b.call("_begin_dive")
+	var both := 0
+	var dived := 0
+	for i in 40:
+		await process_frame
+		dived += int(_shown())
+		both += int(_shown() and not _shadow_face().is_empty())
+	_ok(dived >= 18 and both == 0 and _shadow_face().size() == 3, "nurkowanie: oczy cienia dopiero, gdy ciało zniknie (razem z ciałem %d klatek z %d)" % [both, dived])
 	_hold(int(mode["SUB"]))
 	_b.global_position.x = float(_b.get("home_x"))
 	_b.set_physics_process(true)

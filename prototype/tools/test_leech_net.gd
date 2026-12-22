@@ -1,6 +1,7 @@
 extends SceneTree
 ## Pijawka w sieci (raport Pijawka-AAA etap 1, część „Pijawka” w test_net_session.sh). Host, klient obecny od początku i dwóch dołączających:
-##  - zwrot bossa u klienta jest taki jak na serwerze, także gdy najbliższy gracz stoi po drugiej stronie;
+##  - zwrot bossa u klienta jest taki jak na serwerze, także gdy najbliższy gracz stoi po drugiej stronie, a w zapowiedzi plucia od pierwszej
+##    klatki w stronę znacznika;
 ##  - chwyt klienta stojącego po prawej: przypięty po lewej, boss od razu zwrócony do niego, trafienie w chwycie daje reakcję (`hit_seq`),
 ##    cofnięcie po uwolnieniu bez skoku obrazu;
 ##  - fala: dołączający widzi wysoką wodę; porażka, śmierć w ostrzeżeniu i śmierć w czasie fali kończą ją u klientów razem z paskiem HUD;
@@ -126,6 +127,12 @@ func _host() -> void:
 		_b._face_left = k == 0
 		_mark(1 + k)
 		_check(await _until(_acked.bind(other, 1 + k), 30.0), "klient sprawdził zwrot %d" % (1 + k))
+	# plucie: boss patrzył w prawo, znacznik (host) jest po lewej
+	_b._begin_spit(_me, 999.0)
+	_check(await _until(func() -> bool: return String(other.callsign) == "ack2s", 30.0), "klient sprawdził zapowiedź plucia")
+	_b._spit_pending = false
+	_b._clear_spit_mark()
+	_b._face_left = false                            # chwyt zaczyna ze zwrotem w prawo: inaczej nie widać, czy odwróciło ją zdarzenie „grab”
 	_b.set_process(true)
 	# chwyt klienta stojącego po prawej
 	_b.mode = _b.Mode.SUB
@@ -257,6 +264,9 @@ func _stay() -> void:
 			kept = kept and bool(_b._face_left) == left
 		_check(turned and kept, "zwrot jak na serwerze: %s" % ("w lewo" if left else "w prawo"))
 		_ack(1 + k)
+	var spat := await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.WIND), 30.0)
+	_check(spat and bool(_b._face_left) and (_b.spit_mark as Vector2).x < _b.global_position.x, "zapowiedź plucia: od pierwszej klatki zwrócona do znacznika")
+	_me.callsign = "ack2s"
 	await _until(func() -> bool: return _step() >= 3, 30.0)
 	_me.global_position = Vector2(MID + 20.0, _b.surf_y - 1.0)
 	_me.velocity = Vector2.ZERO
