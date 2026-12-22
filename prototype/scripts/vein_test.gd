@@ -223,7 +223,11 @@ func _nests() -> void:
 	# pęknięcie (sam obraz i dźwięk, bez zniszczenia): napięcie od razu, wybuch po BURST_AT, dawne pożyczone dźwięki nie grają
 	for fam in ["nest_swell", "nest_burst", "flare_ignite"]:
 		_hush(fam)
+	var sight: Node = Vfx.view3d
+	if sight != null:
+		sight.set("_scan_t", 0.5)
 	nest._destroy_fx()
+	check("gniazdo: krótkie światło nie czeka na przegląd świateł co 0,5 s", sight != null and float(sight.get("_scan_t")) <= 0.0)
 	var got := [_voice("nest_swell") != null, _voice("nest_burst") != null]
 	await get_tree().create_timer(nest.BURST_AT + 0.08).timeout
 	got.append_array([_voice("nest_burst") != null, _voice("flare_ignite") != null, cap.call("nest_swell"), cap.call("nest_burst")])

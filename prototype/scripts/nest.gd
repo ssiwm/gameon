@@ -199,7 +199,19 @@ const ACID := Color(0.42, 1.0, 0.12)                                    # = vein
 
 func _destroy_fx() -> void:
 	Audio.play_variant_at("nest_swell", 2, global_position, Audio.BUS_WORLD, -1.0, 1.0, 0.03)     # napina się: jest chwila na odskok od kwasu
+	_light_fx(_glow.position, 2.5, Color(1.0, 0.45, 0.2), _glow.energy, 1.6, BURST_AT)            # `_glow` gaśnie z gniazdem, a nabrzmiewające pory żarzą się mocniej
 	get_tree().create_timer(BURST_AT).timeout.connect(_burst_fx)
+
+## Krótkie światło w miejscu gniazda. Widok 3D szuka nowych świateł co 0,5 s, więc prosimy go o przegląd od razu.
+func _light_fx(at: Vector2, meters: float, col: Color, from: float, to: float, time: float) -> void:
+	var l := Lights.make_light(Lights.radial(), meters, col, from, false)
+	get_parent().add_child(l)
+	l.global_position = global_position + at
+	if Vfx.view3d != null and is_instance_valid(Vfx.view3d):
+		Vfx.view3d.call("lights_changed")
+	var tw := l.create_tween()
+	tw.tween_property(l, "energy", to, time)
+	tw.tween_callback(l.queue_free)
 
 func _burst_fx() -> void:
 	if not is_inside_tree():
@@ -223,14 +235,7 @@ func _burst_fx() -> void:
 	Vfx.acid_pool(get_parent(), global_position, 16.0)
 	for i in 3:
 		Vfx.acid_pool(get_parent(), global_position + Vector2(randf_range(-34.0, 34.0), 0.0), randf_range(4.0, 7.0))     # rozbryźnięte krople
-	var flash := Lights.make_light(Lights.radial(), 5.0, ACID, 0.7, false)
-	get_parent().add_child(flash)
-	flash.global_position = c
-	if Vfx.view3d != null and is_instance_valid(Vfx.view3d):
-		Vfx.view3d.call("lights_changed")
-	var tw := flash.create_tween()
-	tw.tween_property(flash, "energy", 0.0, 0.6)
-	tw.tween_callback(flash.queue_free)
+	_light_fx(Vector2(0, -12), 5.0, ACID, 0.7, 0.0, 0.6)
 
 func _local_dist() -> float:
 	for p in get_tree().get_nodes_in_group("players"):
