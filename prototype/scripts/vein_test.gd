@@ -633,6 +633,7 @@ func _clocks() -> void:
 			moved.append("%s %s" % [k, str(consts.get(k))])
 	check("walka bez zmian: HP, okna, zasięgi i strefy trafień (%d stałych%s)" % [FIGHT.size(), "" if moved.is_empty() else ", inne: " + ", ".join(moved)], moved.is_empty())
 
+	var hp0: float = boss.hp
 	# widok dostaje odliczanie do ciosu: w tiku ciosu zegar jest na zerze, zdarzenie jedno, strona zgodna z celem
 	var tick := 1.0 / float(Engine.physics_ticks_per_second)
 	for a: Array in [["lash", boss.Atk.LASH, boss.LASH_WINDUP], ["spit", boss.Atk.SPIT, boss.SPIT_WINDUP], ["sweep", boss.Atk.SWEEP, boss.SWEEP_WINDUP]]:
@@ -654,7 +655,8 @@ func _clocks() -> void:
 			var t := 0.0
 			while int(boss._atk_seq) == seq and t < 3.0:
 				for p in get_tree().get_nodes_in_group("players"):
-					p.flashlight = false              # bot z latarką oślepia otwartą paszczę i przerywa plucie
+					p.flashlight = false              # bot z latarką oślepia otwartą paszczę, a strzałami wywołuje „ból”: jedno i drugie przerywa atak
+				boss._pain.clear()
 				var now := float(boss.view_info()["windup_left"])
 				back = back or now > left + 0.0001
 				left = now
@@ -666,6 +668,7 @@ func _clocks() -> void:
 				ok_start and not back and left <= tick * 2.0 + 0.001 and int(vi["attack_seq"]) == seq + 1 and String(vi["attack_action"]) == String(a[0])
 				and float(vi["strike_t"]) <= tick * 2.0 + 0.001 and float(vi["strike_side"]) == side and absf(t - dur) <= tick * 3.0)
 	_calm()
+	boss.hp = hp0
 	boss._wave_t = -1.0
 	boss._clear_spits()
 
