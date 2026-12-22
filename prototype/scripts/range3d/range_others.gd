@@ -1,22 +1,30 @@
 extends Node3D
 ## Strzelnica FPP — inni gracze na sąsiednich stanowiskach (RANGE_FPS_PLAN.md, etap 3). Każdy strzela u siebie (własne blachy, własna
 ## symulacja), ale widać go w tunelu: model postaci (char3d.gd, ten sam wygląd i broń co w grze) stoi na swoim stanowisku — a gdy to
-## stanowisko zajmuje lokalny gracz, na najbliższym wolnym — patrzy i celuje tak, jak on (replikowane `player.range_pose`), klęka przy
-## ławie, a jego strzał daje błysk, światło i dźwięk z jego miejsca (licznik `player.range_shots`). Obraz tylko lokalny (range_view.gd
-## woła `tick`); w kryjówce ten sam gracz stoi zaparkowany przy drzwiach.
+## stanowisko zajmuje lokalny gracz, na najbliższym wolnym — patrzy i celuje tak, jak on (replikowane `player.range_pose`), opiera się
+## o ławę, a jego strzał daje płomień, dym, łuskę, światło i dźwięk z jego broni (licznik `player.range_shots`; płomień, dym i łuska jak
+## u lokalnego gracza — range_fx.gd). Obraz tylko lokalny (range_view.gd woła `tick`); w kryjówce ten sam gracz stoi zaparkowany przy drzwiach.
 
 const Char3D := preload("res://scripts/char3d.gd")
 const Weapons := preload("res://scripts/weapons.gd")
+const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
 const WeaponView := preload("res://scripts/weapon_view.gd")
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
+const RangeFx := preload("res://scripts/range3d/range_fx.gd")
 const LAYER := 1 << 17                 ## warstwa światła postaci kolegów (rysuje je zwykła warstwa 1)
-const BACK := 0.15                    ## m — postać za linią ognia (oczy na z ≈ 0, jak u lokalnego gracza)
+const BACK := 0.22                    ## m — postać za linią ognia: kamizelka i ładownice przed tylną krawędzią ławy (z = 0)
+const BACK_BRACE := 0.30              ## m — przy oparciu dalej: nad blatem są tylko przedramiona i broń
+const LOW := {"spread12": 0.33, "p64": 0.28, "gniew4": 0.26, "hkm9": 0.17, "lr7": 0.24}     ## m — o tyle niżej stoi oparty: łokieć albo dłoń pod bronią leży na blacie (RangeSim.BENCH_H)
+const LOW_ANY := 0.29                 ## … pozostałe bronie
+const LOW_SPEED := 1.3                ## m/s — schodzenie do oparcia i wstawanie
+const FLASH_S := 0.05                 ## s — światło błysku
+const FLASH_K := 0.3                  ## energia błysku kolegi względem własnego: jego wylot jest metr od ściany i ławy, na które patrzy gracz
 
 var view: Node                        ## range_view.gd (dźwięk 3D)
 var fp: Node                          ## fp_mode.gd lokalnego gracza
 var _lamp: OmniLight3D                ## światło stanowisk, tylko dla postaci kolegów: lampy toru świecą na nich od tyłu i z góry
-var _others := {}                     ## gracz → {c3, actor, shots, flash, flash_t, shot_t, cycle_t, motion, draw}
+var _others := {}                     ## gracz → {c3, actor, shots, flash, flash_t, flash_e, shot_t, cycle_t, motion, draw, low (m, o ile zszedł do ławy), probe}
 
 func setup(v: Node, f: Node) -> void:
 	view = v
@@ -79,9 +87,9 @@ func _make(p: Node) -> Dictionary:
 	actor.name = "Other_" + String(p.name)
 	add_child(actor)
 	c3.set_back_tool(String(Weapons.def(Weapons.TOOL).key))
-	var o := {"c3": c3, "actor": actor, "shots": int(p.get("range_shots")), "flash_t": 0.0, "shot_t": -1.0, "cycle_t": -1.0, "motion": Motion.new(), "draw": WeaponView.Draw.new()}
+	var o := {"c3": c3, "actor": actor, "shots": int(p.get("range_shots")), "flash_t": 0.0, "flash_e": 0.0, "low": 0.0, "shot_t": -1.0, "cycle_t": -1.0, "motion": Motion.new(), "draw": WeaponView.Draw.new()}
+	o["probe"] = func(_x: float) -> float: return float(o["low"]) * Char3D.WP_PER_M     # podłoga dla opuszczonej postaci (`_drive`)
 	var fl := OmniLight3D.new()
-	fl.light_color = Color(1.0, 0.75, 0.42)
 	fl.omni_range = 5.0
 	fl.light_energy = 0.0
 	add_child(fl)
@@ -153,18 +161,12 @@ func _drive(p: Node, o: Dictionary, delta: float) -> void:
 		c3.reload_t = -1.0
 	var shots := int(p.get("range_shots"))
 	var fl := o["flash"] as OmniLight3D
-	if shots != int(o["shots"]):
+	var fired := shots != int(o["shots"])
+	if fired:
 		o["shots"] = shots
-		o["flash_t"] = 0.05
 		o["shot_t"] = 0.0
 		o["cycle_t"] = 0.0
 		c3.shot_fired()
-		var up := 1.05 if pose.w > 0.5 else 1.45
-		var actor_pos := Vector3(float(RangeSim.STATIONS[_slot(int(pose.x))]), 0.0, BACK)
-		var actor_b := Basis(Vector3.UP, PI * 0.5 + pose.y)
-		fl.global_position = actor_pos + actor_b * Vector3(0.75 * cos(pose.z), up + 0.75 * sin(pose.z), 0.0)
-		if not d.is_continuous():
-			view._play3d(String(d.sfx), int(d.sfx_count), fl.global_position, float(d.sfx_vol) - 2.0, 0.04)
 	var st := float(o["shot_t"])
 	if st >= 0.0:
 		st += delta
@@ -184,10 +186,19 @@ func _drive(p: Node, o: Dictionary, delta: float) -> void:
 	c3.gun_recoil_m = rp.x
 	c3.gun_recoil_rad = rp.y
 	c3._on_screen = true
-	c3.update(delta, "crouch" if pose.w > 0.5 else "idle", 1.0, Vector2.RIGHT.rotated(-pose.z), 0.0, true)
+	# Oparcie o ławę: postawa stojąca opuszczona o `low` na ugiętych nogach (stopy zostają na podłodze); do przeładowania wstaje, bo magazynek
+	# i dłonie schodzą wtedy poniżej blatu
+	var low := float(LOW.get(held_key, LOW_ANY)) * pose.w if c3.reload_t < 0.0 else 0.0
+	o["low"] = move_toward(float(o["low"]), low, LOW_SPEED * delta)
+	low = float(o["low"])
+	if low > 0.0:
+		c3.terrain(0.0, o["probe"])
+	else:
+		c3.terrain(NAN, Callable())
+	c3.update(delta, "idle", 1.0, Vector2.RIGHT.rotated(-pose.z), 0.0, true)
 	_adopt(o)
 	var actor := o["actor"] as Node3D
-	actor.position = Vector3(float(RangeSim.STATIONS[_slot(int(pose.x))]), 0.0, BACK)
+	actor.position = Vector3(float(RangeSim.STATIONS[_slot(int(pose.x))]), -low, lerpf(BACK, BACK_BRACE, minf(low / LOW_ANY, 1.0)))
 	actor.basis = Basis(Vector3.UP, PI * 0.5 + pose.y)                # model patrzy w +x; obrót o 90° — w głąb tunelu (−z), plus odchylenie
 	var pp = c3._parts_pose
 	if pp != null:
@@ -198,8 +209,39 @@ func _drive(p: Node, o: Dictionary, delta: float) -> void:
 				view._fx.drop_mag(mag, mx * (mag.get_meta("at") as Vector3), mx.basis, Vector3(randf_range(-0.2, 0.2), -0.5, randf_range(-0.2, 0.2)))
 		o["mag_pose"] = pp
 		o["mag_seq"] = int(pp.mag_dropped_seq)
-	o["flash_t"] = maxf(0.0, float(o["flash_t"]) - delta)
-	fl.light_energy = 6.0 * float(o["flash_t"]) / 0.05
+	if fired:
+		_shot(o, d, _fit(fits, w_id))
+	fl.light_energy = float(o["flash_e"]) * float(o["flash_t"]) / FLASH_S
+	o["flash_t"] = maxf(0.0, float(o["flash_t"]) - delta)             # po ustawieniu światła: pierwsza klatka strzału ma pełny błysk
+
+## Strzał kolegi z wylotu jego broni: światło, płomień i dym, dźwięk, a po odejściu zamka łuska. Promień i ogień ciągły dają samo światło.
+func _shot(o: Dictionary, d: WeaponDef, code: int) -> void:
+	var gun: Node3D = o["c3"]._gun
+	if gun == null or not is_instance_valid(gun):
+		return
+	var info: Dictionary = o["c3"]._gun_info
+	var at := gun.global_transform * (info.get("muzzle", Vector3(0.6, 0.1, 0.0)) as Vector3)
+	var fl := o["flash"] as OmniLight3D
+	fl.global_position = at
+	if d.is_continuous():
+		o["flash_t"] = FLASH_S
+		o["flash_e"] = 1.6
+		fl.light_color = Color(0.55, 0.9, 1.0) if d.kind == WeaponDef.Kind.BEAM else Color(1.0, 0.55, 0.18)
+		return
+	var b: WeaponDef = Weapons.def_build(d.id, Weapons.build_of(0, code))          # z tłumikiem płomień i błysk są mniejsze
+	if RangeFx.flashes(b):
+		o["flash_t"] = FLASH_S
+		o["flash_e"] = RangeFx.flash_energy(b) * FLASH_K
+		fl.light_color = RangeFx.flash_light_color(b)
+		view._fx.shot(b, at, gun.global_transform.basis.x)
+	view._play3d(String(d.sfx), int(d.sfx_count), at, float(d.sfx_vol) - 2.0, 0.04)
+	if b.casing > 0:
+		get_tree().create_timer(view.eject_s(b)).timeout.connect(_eject.bind(b, info, gun.get_instance_id()))
+
+func _eject(d: WeaponDef, info: Dictionary, gun_id: int) -> void:
+	var gun := instance_from_id(gun_id) as Node3D                    # w tym czasie mógł zmienić broń albo wyjść
+	if gun != null and gun.is_inside_tree():
+		view._fx.eject_from(d, info, gun.global_transform * RangeFx.port(info), gun.global_transform.basis.orthonormalized())
 
 ## Kod części broni `w` z replikowanego `player.fits` (brak wpisu = fabryczna).
 static func _fit(fits: PackedInt32Array, w: int) -> int:
@@ -219,6 +261,7 @@ func _slot(st: int) -> int:
 	return st
 
 func _release(o: Dictionary) -> void:
+	o.erase("probe")                                              # lambda trzyma `o`
 	for k in ["actor", "flash"]:
 		if o.has(k) and is_instance_valid(o[k]):
 			(o[k] as Node).queue_free()

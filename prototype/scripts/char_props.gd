@@ -18,9 +18,12 @@ const SETS := {
 const MEDKIT_W := 0.32                       ## m: szerokość apteczki
 const DEFIB_W := 0.30                        ## m: szerokość defibrylatora
 const CLEANKIT_W := 0.24                     ## m: szerokość skrzynki do czyszczenia broni
-const CABLE_SEG := 8                         ## odcinki przewodu łyżki defibrylatora
+const CABLE_SEG := 14                        ## odcinki przewodu łyżki defibrylatora
 const CORD_SEG := 4                          ## odcinki linki rozrusznika
 const STRIP_SEG := 3                         ## odcinki rozwiniętego bandaża
+const DROP_SEG := 4                          ## odcinki paska od kabury do pasa
+const SPARKS := 9                            ## iskry palącej się flary
+const FLARE_LIGHT := 1.1                     ## energia jej światła w dłoni
 const LASH_W := 0.027                        ## m: szerokość taśmy
 
 ## Materiały: [barwa, metaliczność, chropowatość, emisja (0 = brak)].
@@ -43,7 +46,11 @@ const MATS := {
 	"rag": [Color(0.50, 0.47, 0.39), 0.0, 0.95, 0.0],
 	"rope": [Color(0.50, 0.43, 0.30), 0.0, 0.93, 0.0],
 	"stain": [Color(0.23, 0.022, 0.018), 0.0, 0.72, 0.0],
+	"cable": [Color(0.30, 0.30, 0.29), 0.0, 0.55, 0.0],
+	"stain_rim": [Color(0.36, 0.105, 0.080), 0.0, 0.85, 0.0],
 	"led": [Color(1.0, 0.30, 0.10), 0.0, 0.40, 1.8],
+	"spark": [Color(1.0, 0.72, 0.42), 0.0, 1.0, 5.0],
+	"flare_core": [Color(1.0, 0.86, 0.74), 0.0, 1.0, 7.0],
 }
 
 static var _mats := {}
@@ -55,13 +62,30 @@ static func mat(key: String) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	match key:
 		"gauze":
-			m.albedo_color = Color(0.74, 0.71, 0.63)
+			m.albedo_color = Color(0.60, 0.56, 0.48)
 			m.roughness = 0.95
 			m.normal_enabled = true
 			m.normal_texture = _weave()
 			m.normal_scale = 0.7
 			m.uv1_triplanar = true
 			m.uv1_scale = Vector3.ONE * 26.0
+		"flame":
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+			m.billboard_keep_scale = true
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m.albedo_texture = _flame_tex()
+			m.disable_receive_shadows = true
+		"glow":
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			m.billboard_keep_scale = true
+			m.albedo_texture = _glow_tex()
+			m.disable_receive_shadows = true
 		"plank":
 			m.albedo_texture = load("res://art/world3d/plank_albedo.png")
 			m.albedo_color = Color(0.82, 0.76, 0.68)
@@ -92,6 +116,34 @@ static func _weave() -> ImageTexture:
 			var v := (float(y % 8) + 0.5) / 8.0 * 2.0 - 1.0
 			var nv := Vector3(u * 0.75 if over else 0.12 * u, 0.12 * v if over else v * 0.75, 1.0).normalized()
 			im.set_pixel(x, y, Color(nv.x * 0.5 + 0.5, nv.y * 0.5 + 0.5, nv.z * 0.5 + 0.5))
+	im.generate_mipmaps()
+	return ImageTexture.create_from_image(im)
+
+## Płomień flary: biały rdzeń u dołu, pomarańczowa krawędź, postrzępiony czubek.
+static func _flame_tex() -> ImageTexture:
+	var w := 48
+	var h := 96
+	var im := Image.create(w, h, true, Image.FORMAT_RGBA8)
+	for y in h:
+		var v := 1.0 - (float(y) + 0.5) / h                      # 0 = nasada, 1 = czubek
+		var half := 0.40 * pow(1.0 - v, 0.62) * smoothstep(-0.04, 0.16, v)
+		for x in w:
+			var u := (float(x) + 0.5) / w - 0.5
+			u += 0.045 * sin(v * 15.0) * v
+			var d := absf(u) / maxf(half, 0.001)
+			var a := 1.0 - smoothstep(0.35, 1.0, d)
+			var hot := (1.0 - smoothstep(0.0, 0.62, d)) * (1.0 - smoothstep(0.15, 0.75, v))
+			im.set_pixel(x, y, Color(1.0, 0.24, 0.10).lerp(Color(1.0, 0.88, 0.70), hot) * Color(1.0, 1.0, 1.0, a * (1.0 - 0.55 * v)))
+	im.generate_mipmaps()
+	return ImageTexture.create_from_image(im)
+
+static func _glow_tex() -> ImageTexture:
+	var n := 64
+	var im := Image.create(n, n, true, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var r := Vector2(float(x) + 0.5, float(y) + 0.5).distance_to(Vector2(n, n) * 0.5) / (n * 0.5)
+			im.set_pixel(x, y, Color(1.0, 0.26, 0.14, 0.40 * pow(clampf(1.0 - r, 0.0, 1.0), 2.4)))
 	im.generate_mipmaps()
 	return ImageTexture.create_from_image(im)
 
@@ -181,6 +233,8 @@ static func build(key: String) -> Node3D:
 	root.name = "Prop_" + key
 	if ITEM_LEN.has(key):
 		root.add_child(_item(key))
+		if key == "flare":
+			root.add_child(_flare_fire())
 		return root
 	match key:
 		"shell_12ga":
@@ -202,6 +256,14 @@ static func build(key: String) -> Node3D:
 		"medkit":
 			root.add_child(_medkit())
 			_add_bandage(root)
+			var wrap := MeshInstance3D.new()                       # siatkę dostaje przy rannym, w obwodzie jego uda (`limb_wrap`)
+			wrap.name = "LimbWrap"
+			wrap.visible = false
+			root.add_child(wrap)
+			root.add_child(_node("Stain", "wrap_stain", func() -> Array: return [
+				[_cyl(0.017, 0.0016, -1.0, 9), _at(Vector3(0.003, 0.004, 0.0024), Vector3(90.0, 0.0, 12.0), Vector3(0.95, 1.0, 1.35)), "stain_rim"],
+				[_cyl(0.011, 0.0016, -1.0, 7), _at(Vector3(-0.009, -0.013, 0.0021), Vector3(90.0, 0.0, -30.0), Vector3(1.0, 1.0, 1.2)), "stain_rim"],
+				[_cyl(0.011, 0.0016, -1.0, 8), _at(Vector3(0.002, 0.003, 0.0034), Vector3(90.0, 0.0, 20.0), Vector3(0.9, 1.0, 1.4)), "stain"]], false))
 		"defib":
 			_add_defib(root)
 		"walkway_plank":
@@ -224,9 +286,29 @@ static func build(key: String) -> Node3D:
 			root.add_child(_node("Handle", "cord_handle", func() -> Array: return [
 				[_cyl(0.0125, 0.115), _at(Vector3.ZERO, Vector3(90.0, 0.0, 0.0)), "plastic_red"],
 				[_cyl(0.0060, 0.030), _at(Vector3(0.018, 0.0, 0.0), Vector3(0.0, 0.0, 90.0)), "rubber"]]))
+			# szarpak na przodzie maszyny: bęben linki z żebrami i tulejka, z której wychodzi (oś z, przód w +z)
+			root.add_child(_node("Starter", "cord_starter", _starter_pieces, false))
 			for i in CORD_SEG:
 				root.add_child(_node("Cord%d" % i, "cord", func() -> Array: return [[_cyl(0.0024, 1.0, -1.0, 6), Transform3D.IDENTITY, "rope"]], false))
 	return root
+
+## Odcinek spiralnego przewodu: rdzeń i zwoje.
+static func _cable_pieces() -> Array:
+	var out := [[_cyl(0.0040, 1.0, -1.0, 8), Transform3D.IDENTITY, "cable"]]
+	for i in 6:
+		out.append([_cyl(0.0072, 0.095, -1.0, 8), _at(Vector3(0.0, (float(i) - 2.5) / 6.0, 0.0)), "cable"])
+	return out
+
+static func _starter_pieces() -> Array:
+	var out := [
+		[_cyl(0.088, 0.060, 0.080, 28), _at(Vector3(0.0, 0.0, -0.030), Vector3(90.0, 0.0, 0.0)), "olive"],
+		[_cyl(0.092, 0.010, -1.0, 28), _at(Vector3(0.0, 0.0, -0.048), Vector3(90.0, 0.0, 0.0)), "iron"],
+		[_cyl(0.044, 0.010, 0.040, 20), _at(Vector3(0.0, 0.0, 0.003), Vector3(90.0, 0.0, 0.0)), "iron"],
+		[_cyl(0.0130, 0.030, -1.0, 12), _at(Vector3(0.0, 0.0, 0.014), Vector3(90.0, 0.0, 0.0)), "brass"]]
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		out.append([_box(Vector3(0.026, 0.007, 0.006)), Transform3D(Basis(Vector3.BACK, a), Vector3(cos(a), sin(a), 0.0) * 0.062 + Vector3(0.0, 0.0, 0.001)), "iron"])
+	return out
 
 static func _item(key: String) -> Node3D:
 	var thin: float = ITEM_THIN.get(key, 1.0)
@@ -281,6 +363,52 @@ static func _wrap_pieces() -> Array:
 	out.append([_cap(0.0130, 0.046), _at(Vector3(0.0385, 0.006, 0.0), Vector3(0.0, 0.0, 4.0), Vector3(1.0, 1.0, 1.5)), "stain"])
 	return out
 
+## Bandaż na udzie o półosiach przekroju `girth` (m): zwoje zachodzące na siebie, oś uda wzdłuż y.
+static func limb_wrap(girth: Vector2) -> ArrayMesh:
+	var key := "limb_wrap_%.3f_%.3f" % [girth.x, girth.y]
+	if not _meshes.has(key):
+		var out := []
+		for i in 6:
+			var over: float = [0.003, 0.0095, 0.0050, 0.0110, 0.0040, 0.0085][i]
+			var tilt := Vector3([3.4, -2.6, 3.0, -3.4, 2.2, -2.8][i], 0.0, [-2.8, 3.4, 2.4, -2.2, 3.0, -3.2][i])
+			var xf := _at(Vector3(0.0, lerpf(-0.050, 0.050, float(i) / 5.0), 0.0), tilt)
+			out.append([_cyl(1.0, 0.036, 0.972, 32), xf * Transform3D(Basis.from_scale(Vector3(girth.x + over, 1.0, girth.y + over)), Vector3.ZERO), "gauze"])
+
+		_meshes[key] = _merge(out)
+	return _meshes[key]
+
+## Ogień flary (początek na jej końcu, wzdłuż +y): rdzeń, dwa języki płomienia, poświata, iskry i czerwone światło. Migotanie nadaje Char3D.
+static func _flare_fire() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Fire"
+	root.add_child(_node("Core", "flare_core", func() -> Array: return [[_cap(0.0085, 0.034), _at(Vector3(0.0, 0.006, 0.0)), "flare_core"]], false))
+	for q in [["Flame0", Vector2(0.085, 0.185), "flame"], ["Flame1", Vector2(0.060, 0.115), "flame"], ["Glow", Vector2(0.62, 0.62), "glow"]]:
+		var key: String = "flare_" + String(q[0])
+		if not _meshes.has(key):
+			var qm := QuadMesh.new()
+			qm.size = q[1]
+			if q[2] == "flame":
+				qm.center_offset = Vector3(0.0, (q[1] as Vector2).y * 0.42, 0.0)
+			qm.material = mat(q[2])
+			_meshes[key] = qm
+		var mi := MeshInstance3D.new()
+		mi.name = q[0]
+		mi.mesh = _meshes[key]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+	for i in SPARKS:
+		root.add_child(_node("Spark%d" % i, "flare_spark", func() -> Array: return [[_box(Vector3(0.0034, 1.0, 0.0034)), Transform3D.IDENTITY, "spark"]], false))
+	var light := OmniLight3D.new()
+	light.name = "Light"
+	light.light_color = Color(1.0, 0.24, 0.13)
+	light.light_energy = FLARE_LIGHT
+	light.omni_range = 2.6
+	light.omni_attenuation = 0.9
+	light.position = Vector3(0.0, 0.10, 0.0)
+	light.light_specular = 0.3
+	root.add_child(light)
+	return root
+
 ## Rolka bandaża i jego rozwinięty koniec (odcinki `Strip*` rozciąga Char3D między dłońmi).
 static func _add_bandage(root: Node3D) -> void:
 	root.add_child(_node("Roll", "roll", func() -> Array: return [
@@ -322,13 +450,13 @@ static func _add_defib(root: Node3D) -> void:
 			[_cyl(0.0085, 0.022), _at(Vector3(-0.060, -0.026, 0.0), Vector3(0.0, 0.0, 90.0)), plug],
 			[_box(Vector3(0.010, 0.006, 0.012)), _at(Vector3(0.040, -0.016, 0.030)), "led"]]))
 		for i in CABLE_SEG:
-			root.add_child(_node("Cable%s%d" % [side, i], "cable", func() -> Array: return [[_cyl(0.0042, 1.0, -1.0, 8), Transform3D.IDENTITY, "rubber"]], false))
+			root.add_child(_node("Cable%s%d" % [side, i], "cable", _cable_pieces, false))
 	root.add_child(_scaled("DefibUnit", "defib", DEFIB_W, Vector3.ONE, false))
 
 static func _plank_pieces() -> Array:
-	var out := [[_box(Vector3(0.96, 0.145, 0.030)), Transform3D.IDENTITY, "plank"]]
-	for x in [-0.43, -0.40, 0.40, 0.43]:
-		out.append([_cyl(0.0055, 0.003, -1.0, 8), _at(Vector3(x, 0.03 if absf(x) > 0.41 else -0.03, 0.0162), Vector3(90.0, 0.0, 0.0)), "iron"])
+	var out := [[_box(Vector3(1.24, 0.145, 0.030)), Transform3D.IDENTITY, "plank"]]
+	for x in [-0.59, -0.57, 0.57, 0.59]:
+		out.append([_cyl(0.0055, 0.003, -1.0, 8), _at(Vector3(x, 0.03 if absf(x) > 0.58 else -0.03, 0.0162), Vector3(90.0, 0.0, 0.0)), "iron"])
 	return out
 
 ## Młotek: dłoń w zerze, głowica u góry, bijak ku +x.
@@ -341,29 +469,82 @@ static func _hammer_pieces() -> Array:
 
 # ---------------------------------------------------------------- kabura, taśmy, pas nośny
 
-## Kabura udowa z panelem, zapięciem, dwiema opaskami uda i pasem do biodra; `fit` = wymiary uda (`Char3D.PACK_FIT`). Układ: x w dół uda,
-## środek pistoletu jak w `Char3D._holster_xform`. Drobna i przy ciele, więc bez własnego cienia.
-static func holster(fit: Dictionary) -> MeshInstance3D:
+## Ucho kabury, w które wchodzi pasek nośny, i drugi koniec tego paska w spoczynku, nad kaburą (układ kabury).
+const HOLSTER_EYE := Vector3(-0.020, 0.148, 0.003)
+const HOLSTER_BELT := Vector3(-0.136, 0.148, -0.006)
+
+## Kabura udowa z panelem, zapięciem i dwiema opaskami uda; `fit` = wymiary uda (`Char3D.PACK_FIT`). Układ: x w dół uda, środek pistoletu jak
+## w `Char3D._holster_xform`. Odcinki `Drop*` paska nośnego i szlufkę `Loop` na pasie układa Char3D. Drobna i przy ciele, więc bez własnego cienia.
+static func holster(fit: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	root.name = "DropLegHolster"
+	root.add_child(_holster_body(fit))
+	for i in DROP_SEG:
+		root.add_child(_node("Drop%d" % i, "holster_drop", func() -> Array: return [[_box(Vector3(0.024, 1.0, 0.0045)), Transform3D.IDENTITY, "holster_strap"]], false))
+	root.add_child(_node("Loop", "holster_loop", func() -> Array: return [
+		[_box(Vector3(0.034, 0.060, 0.007)), _at(Vector3(0.0, 0.004, 0.004)), "holster_strap"],
+		[_box(Vector3(0.036, 0.007, 0.010)), _at(Vector3(0.0, -0.016, 0.004)), "brass"]], false))
+	return root
+
+## Wieszak latarni: szlufka na pasie biodrowym i odchodzące od niej ramię z kółkiem (y w górę, z na zewnątrz, zero na pasie).
+static func belt_loop() -> MeshInstance3D:
+	return _node("BeltLoop", "belt_loop", func() -> Array: return [
+		[_box(Vector3(0.026, 0.058, 0.007)), _at(Vector3(0.0, 0.004, 0.004)), "holster_strap"],
+		[_box(Vector3(0.020, 0.005, 0.046)), _at(Vector3(0.0, 0.000, 0.026)), "holster_strap"],
+		[_box(Vector3(0.024, 0.009, 0.007)), _at(Vector3(0.0, 0.000, 0.012)), "brass"]], false)
+
+## Punkty modelu najdalsze w 26 kierunkach (układ `root`): z nich liczy się najniższe miejsce w dowolnym ułożeniu.
+static func outline(root: Node3D) -> PackedVector3Array:
+	var dirs := PackedVector3Array()
+	for x in [-1, 0, 1]:
+		for y in [-1, 0, 1]:
+			for z in [-1, 0, 1]:
+				if x != 0 or y != 0 or z != 0:
+					dirs.append(Vector3(x, y, z))
+	var out := PackedVector3Array()
+	out.resize(dirs.size())
+	var best := PackedFloat32Array()
+	best.resize(dirs.size())
+	best.fill(-INF)
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var m := n as MeshInstance3D
+		if m.mesh == null or not m.visible:
+			continue
+		var xf := m.transform
+		var up := m.get_parent()
+		while up != null and up != root:
+			if up is Node3D:
+				xf = (up as Node3D).transform * xf
+			up = up.get_parent()
+		for v in m.mesh.get_faces():
+			var p := xf * v
+			for i in dirs.size():
+				var d := p.dot(dirs[i])
+				if d > best[i]:
+					best[i] = d
+					out[i] = p
+	return out
+
+static func _holster_body(fit: Dictionary) -> MeshInstance3D:
 	var rx: float = fit["thigh_rx"]
 	var rz: float = fit["thigh_rz"]
 	var side: float = fit["thigh_r"]
-	return _node("DropLegHolster", "holster_%.3f_%.3f_%.3f" % [rx, rz, side], func() -> Array:
+	return _node("Body", "holster_%.3f_%.3f_%.3f" % [rx, rz, side], func() -> Array:
 		var out := [
 			[_box(Vector3(0.135, 0.082, 0.010)), _at(Vector3(0.068, 0.148, -0.008)), "holster_strap"],
 			[_cap(0.025, 0.128), _at(Vector3(0.068, 0.148, 0.006), Vector3(0.0, 0.0, 90.0), Vector3(1.0, 1.0, 0.78)), "holster"],
 			[_box(Vector3(0.020, 0.068, 0.044)), _at(Vector3(0.016, 0.142, 0.004)), "holster_strap"],
 			[_cyl(0.0065, 0.048, -1.0, 10), _at(Vector3(0.016, 0.150, 0.004), Vector3(90.0, 0.0, 0.0)), "brass"],
-			[_box(Vector3(0.145, 0.024, 0.008)), _at(Vector3(-0.068, 0.148, -0.004)), "holster_strap"],
-			[_box(Vector3(0.032, 0.030, 0.014)), _at(Vector3(-0.136, 0.148, -0.008)), "holster_strap"],
-			[_box(Vector3(0.020, 0.030, 0.012)), _at(Vector3(-0.016, 0.148, 0.004)), "brass"]]
+			[_box(Vector3(0.030, 0.026, 0.008)), _at(Vector3(-0.002, 0.148, -0.004)), "holster_strap"],
+			[_box(Vector3(0.016, 0.032, 0.012)), _at(Vector3(-0.016, 0.148, 0.003)), "brass"]]
 		for i in 2:
 			var pad := 1.025 if i == 1 else 1.01
 			out.append([_cyl(1.0, 0.019, -1.0, 24), Transform3D(Basis.from_scale(Vector3(1.0, rx * pad, rz * pad)) * Basis(Vector3.BACK, PI * 0.5),
 				Vector3(0.036 if i == 0 else 0.104, 0.148, 0.002 - side)), "holster_strap"])
 		return out, false)
 
-## Taśmy troczące do plecaka: opasują przekrój od zewnątrz (−z) i wchodzą w plecak (+z). `at` = lista [x, dół, góra, połowa grubości, zasięg ku
-## plecakowi]; jedna siatka na wszystkie taśmy.
+## Taśmy troczące do plecaka: opasują przekrój od zewnątrz (−z), a oba końce schodzą na plecak (+z) i leżą na nim naszytą zakładką. `at` =
+## lista [x, dół, góra, połowa grubości, z plecaka przy dolnym końcu, przy górnym]; jedna siatka na wszystkie taśmy.
 static func lash(at: Array) -> MeshInstance3D:
 	return _node("Lash", "lash_" + str(at), func() -> Array:
 		var out := []
@@ -372,10 +553,13 @@ static func lash(at: Array) -> MeshInstance3D:
 			var y0: float = float(a[1]) - 0.003
 			var y1: float = float(a[2]) + 0.003
 			var side: float = -float(a[3]) - 0.003
-			var back: float = a[4]
 			out.append([_box(Vector3(LASH_W, y1 - y0 + 0.004, 0.004)), _at(Vector3(x, (y0 + y1) * 0.5, side)), "strap"])
-			for y in [y0, y1]:
-				out.append([_box(Vector3(LASH_W, 0.004, back - side)), _at(Vector3(x, y, (back + side) * 0.5)), "strap"])
+			for e in [[y0, float(a[4]), -1.0], [y1, float(a[5]), 1.0]]:
+				var y: float = e[0]
+				var back: float = e[1]
+				out.append([_box(Vector3(LASH_W, 0.004, back - side + 0.004)), _at(Vector3(x, y, (back + side) * 0.5)), "strap"])
+				out.append([_box(Vector3(LASH_W, 0.030, 0.004)), _at(Vector3(x, y + 0.013 * float(e[2]), back)), "strap"])
+				out.append([_box(Vector3(LASH_W + 0.005, 0.006, 0.006)), _at(Vector3(x, y + 0.026 * float(e[2]), back)), "strap"])
 			# klamra: ramka z poprzeczką i wolny koniec taśmy wypuszczony w dół
 			var by := lerpf(y0, y1, 0.62)
 			for dy in [-0.012, 0.0, 0.012]:

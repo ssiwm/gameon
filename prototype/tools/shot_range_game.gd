@@ -1,7 +1,8 @@
 extends SceneTree
 ## Kadry PRAWDZIWEJ strzelnicy FPP (nie makiety): startuje grę (`scenes/main.tscn`), wchodzi na strzelnicę tak jak `--range3d`
-## i w jednym uruchomieniu zapisuje dla kolejnych broni: spoczynek, strzał, przyrządy i chwile przeładowania (z pustego). Z `--ally`
-## bot kryjówki staje na sąsiednim stanowisku jako kolega (range_others.gd): spoczynek, strzał, przeładowanie, przyklęk.
+## i w jednym uruchomieniu zapisuje dla kolejnych broni: spoczynek, strzał (`_fire` — klatka strzału, `_fire2` — chwilę po nim: dym, łuska,
+## pełna struga ognia), przyrządy i chwile przeładowania (z pustego). Z `--ally` bot kryjówki staje na sąsiednim stanowisku jako kolega
+## (range_others.gd): spoczynek, strzał, przeładowanie, podparcie na ławie.
 ## Wyłącznie z tymczasowym `override.cfg` QA z osobnym katalogiem użytkownika (gameon-qa), usuwanym po pracy:
 ##   godot_console --path . --resolution 1920x1080 -s tools/shot_range_game.gd -- --host --port=0 --range3d --nohud --out=KATALOG [--weapons=m83,srut8] [--ally]
 ## Wynik: `KATALOG/<broń>_<chwila>.png` (1920×1080) i stykówka `KATALOG/range_sheet.png` (wiersz na broń).
@@ -95,11 +96,15 @@ func _run_weapon(p: Node, key: String) -> void:
 	wc.sim_fire = true
 	wc.sim_press = true
 	var n0 := int(p.range_shots)
-	for i in 90:                                                 # pierwsza klatka po strzale (ładowana broń dopiero po naładowaniu)
+	var t0 := Time.get_ticks_msec()
+	while int(p.range_shots) == n0 and Time.get_ticks_msec() - t0 < 4000:     # prawdziwy strzał: SPECTER-1 ładuje się 1,2 s i strzela po puszczeniu spustu
+		wc.sim_fire = float(wc.charge) < 1.0
 		await process_frame
-		if int(p.range_shots) != n0 or bool(wc.firing):
-			break
+	var burst: bool = Weapons.def(id).is_continuous()
+	wc.sim_fire = burst                                          # promień i ogień trzymają spust, reszta daje jeden strzał
 	row.append(await _grab(key + "_fire"))
+	await _wait(0.45 if burst else 0.09)
+	row.append(await _grab(key + "_fire2"))
 	wc.sim_fire = false
 	await _wait(0.6)
 	fp.dev_ads = true
@@ -134,7 +139,7 @@ func _run_ally(p: Node) -> void:
 	b.is_bot = false
 	b.in_range = true
 	var side: float = -1.0 if int(p.fp.station) > 0 else 1.0
-	for spec in [["m83", 0.0], ["srut8", 0.0], ["m83", 1.0], ["spread12", 0.0]]:
+	for spec in [["m83", 0.0], ["srut8", 0.0], ["m83", 1.0], ["spread12", 0.0], ["spread12", 1.0], ["ciegno6", 0.0]]:
 		var id := -1
 		for wi in Weapons.COUNT:
 			if String(Weapons.def(wi).key) == String(spec[0]):
@@ -147,8 +152,10 @@ func _run_ally(p: Node) -> void:
 		var tag := "ally_%s%s" % [spec[0], "_kneel" if float(spec[1]) > 0.5 else ""]
 		var row: Array = [await _grab(tag + "_idle")]
 		b.range_shots += 1
-		await process_frame
+		await process_frame                                      # w tej klatce kolega strzela, więc `_grab` łapie płomień
 		row.append(await _grab(tag + "_fire"))
+		await _wait(0.06)
+		row.append(await _grab(tag + "_fire2"))
 		await _wait(0.7)
 		var secs := 2.4
 		b.w_action = Vector4i(int(b.w_action.x) + 1, Motion.RELOAD, id, Motion.EMPTY)

@@ -13,6 +13,9 @@ const SCORCH_MAX := 24
 const BEAM_COL := Color(0.55, 0.9, 1.0)
 const RAIL_COL := Color(0.65, 0.92, 1.0)
 const FIRE_COL := Color(1.0, 0.55, 0.18)
+const JET_V := 13.0                    ## m/s — czoło strugi HKM-9 (tyle co cząstki: zasięg w czasie ich życia)
+const JET_CORE := 0.5                  ## m — rdzeń przy dyszy, widoczny od pierwszej klatki
+const JET_OFF := 0.12                  ## s — gaśnięcie strugi po puszczeniu spustu
 
 var view: Node                         ## range_view.gd (dźwięk 3D, iskry, dym, przestrzeliny)
 var sim: RangeSim
@@ -29,6 +32,11 @@ var _beam_mat: StandardMaterial3D
 var _beam_light: OmniLight3D
 var _beam_seen := -1.0
 var _flame: CPUParticles3D
+var _jet: MeshInstance3D               ## struga od dyszy (JET_SHADER)
+var _jet_mat: ShaderMaterial
+var _drips: CPUParticles3D             ## płonące krople
+var _flame_len := 0.0                  ## m — dokąd doszło czoło strugi (0 — nie strzela)
+var _flame_k := 0.0                    ## 0..1 jasność strugi
 var _flame_light: OmniLight3D
 const STUCK_MAX := 8
 var _stuck: Array = []                 ## wbite bełty SINEW-6
@@ -56,6 +64,10 @@ func _ready() -> void:
 	_beam_light = _light(BEAM_COL, 3.0)
 	_flame = _flame_emitter()
 	add_child(_flame)
+	_drips = _drip_emitter()
+	add_child(_drips)
+	_jet = _jet_mesh()
+	add_child(_jet)
 	_flame_light = _light(FIRE_COL, 4.5)
 	_scorch_mat = StandardMaterial3D.new()
 	_scorch_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -97,18 +109,31 @@ func tick(delta: float, muzzle: Vector3, fwd: Vector3) -> void:
 		if sim.beam_at != _beam_seen:
 			_beam_seen = sim.beam_at
 			view._burst(sim.beam_to, (muzzle - sim.beam_to).normalized(), Color(0.85, 0.95, 1.0), 5, 2.0)
-	# płomień HKM-9: stożek cząstek z wylotu do zasięgu kroku
+	# płomień HKM-9: struga od dyszy (rdzeń od pierwszej klatki, czoło idzie do zasięgu kroku) i stożek cząstek wokół niej
 	var flame_on := sim.flame_at >= 0.0 and sim.clock - sim.flame_at < FRESH
 	if _flame.emitting != flame_on:
 		_flame.emitting = flame_on
-	_flame_light.visible = flame_on
-	if flame_on:
-		_flame.global_position = muzzle
-		_flame.direction = fwd
-		_flame.initial_velocity_min = sim.flame_reach / _flame.lifetime * 0.75
-		_flame.initial_velocity_max = sim.flame_reach / _flame.lifetime * 1.05
-		_flame_light.position = muzzle + fwd * sim.flame_reach * 0.6
-		_flame_light.light_energy = 1.8 + 0.6 * sin(sim.clock * 37.0) * sin(sim.clock * 13.0)       # mocniej prześwietlało cały tunel
+		_drips.emitting = flame_on
+		if flame_on:
+			_flame_len = JET_CORE
+	_flame_k = 1.0 if flame_on else maxf(0.0, _flame_k - delta / JET_OFF)
+	_jet.visible = _flame_k > 0.0
+	_flame_light.visible = _flame_k > 0.0
+	if _flame_k > 0.0:
+		for p in [_flame, _drips]:
+			p.global_position = muzzle
+			p.direction = fwd
+			p.initial_velocity_min = sim.flame_reach / _flame.lifetime * 0.75
+			p.initial_velocity_max = sim.flame_reach / _flame.lifetime * 1.05
+		var side := fwd.cross(Vector3.UP).normalized()
+		_jet.global_transform = Transform3D(Basis(fwd * _flame_len, Vector3.UP, side), muzzle)
+		_jet_mat.set_shader_parameter("k", _flame_k)
+		_jet_mat.set_shader_parameter("len", _flame_len)
+		# światło idzie razem z ogniem: przy samym rdzeniu słabe, pełne dopiero, gdy struga dojdzie do zasięgu
+		var grown := clampf(_flame_len / maxf(sim.flame_reach, 0.1), 0.0, 1.0)
+		_flame_light.position = muzzle + fwd * _flame_len * 0.6
+		_flame_light.light_energy = (1.8 + 0.6 * sin(sim.clock * 37.0) * sin(sim.clock * 13.0)) * grown * _flame_k       # mocniej prześwietlało cały tunel
+		_flame_len = minf(_flame_len + JET_V * delta, maxf(sim.flame_reach, JET_CORE))
 	_tick_fires()
 	for i in mini(plate_mats.size(), sim.plates.size()):
 		var h := clampf(float(sim.plates[i]["heat"]) / RangeSim.PLATE_HEAT, 0.0, 1.0)
@@ -287,7 +312,7 @@ func _fireball(pos: Vector3, n: Vector3, radius: float) -> void:
 	smoke.emitting = false                                  # CPUParticles3D emituje od razu po utworzeniu
 	add_child(smoke)
 	smoke.global_position = pos
-	get_tree().create_timer(0.25).timeout.connect(func() -> void: smoke.emitting = true)     # dym po błysku: nieoświetlony na jasnym tle wychodził czarną kulą
+	get_tree().create_timer(0.25).timeout.connect(func() -> void: smoke.emitting = true)     # dym po błysku
 	get_tree().create_timer(3.4).timeout.connect(func() -> void:
 		fire.queue_free()
 		smoke.queue_free())
@@ -389,7 +414,7 @@ func _light(c: Color, rng: float) -> OmniLight3D:
 ## Płomień: gęsty strumień cząstek z wylotu (kierunek i prędkość ustawia `tick` wg zasięgu), żółty → pomarańcz → czerwień → dym.
 func _flame_emitter() -> CPUParticles3D:
 	var p := CPUParticles3D.new()
-	p.amount = 90
+	p.amount = 64
 	p.lifetime = 0.38
 	p.local_coords = false
 	p.emitting = false
@@ -404,10 +429,92 @@ func _flame_emitter() -> CPUParticles3D:
 	p.scale_amount_curve = sc
 	var ramp := Gradient.new()
 	ramp.offsets = PackedFloat32Array([0.0, 0.35, 0.7, 1.0])
-	ramp.colors = PackedColorArray([Color(1.0, 0.85, 0.5, 0.55), Color(1.0, 0.5, 0.12, 0.5), Color(0.7, 0.18, 0.04, 0.3), Color(0.15, 0.12, 0.1, 0.0)])
+	ramp.colors = PackedColorArray([Color(1.0, 0.7, 0.32, 0.22), Color(1.0, 0.42, 0.09, 0.26), Color(0.7, 0.18, 0.04, 0.2), Color(0.15, 0.12, 0.1, 0.0)])
 	p.color_ramp = ramp
+	p.angle_min = -180.0
+	p.angle_max = 180.0
 	p.mesh = _particle_quad(0.22, true)
+	((p.mesh as QuadMesh).material as StandardMaterial3D).albedo_texture = view._fx._cloud()     # poszarpane jęzory zamiast gładkich kul
 	return p
+
+## Krople palącego się paliwa: lecą z ogniem i opadają na podłogę.
+func _drip_emitter() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 22
+	p.lifetime = 0.55
+	p.local_coords = false
+	p.emitting = false
+	p.spread = 5.0
+	p.gravity = Vector3(0.0, -7.0, 0.0)
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.2
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.7, 1.0])
+	ramp.colors = PackedColorArray([Color(1.0, 0.9, 0.6, 1.0), Color(1.0, 0.5, 0.1, 0.9), Color(0.6, 0.12, 0.02, 0.0)])
+	p.color_ramp = ramp
+	p.mesh = _particle_quad(0.035, true)
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return p
+
+## Struga ognia: pas wzdłuż lufy odwrócony do kamery (jak smuga), rozszerza się ku czołu; płomień rysuje szum płynący od dyszy.
+const JET_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, world_vertex_coords;
+uniform float k = 0.0;                             // 0..1 jasność
+uniform float len = 1.0;                           // m od dyszy do czoła
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+void vertex() {
+	vec3 o = MODEL_MATRIX[3].xyz;
+	vec3 axis = MODEL_MATRIX[0].xyz;                 // dysza → czoło
+	vec3 at = o + axis * UV.x;
+	vec3 side = normalize(cross(axis, CAMERA_POSITION_WORLD - at));
+	float m = UV.x * len;
+	VERTEX = at + side * (UV.y * 2.0 - 1.0) * (0.035 + 0.11 * pow(m, 0.8));
+}
+
+void fragment() {
+	float m = UV.x * len;
+	float y = UV.y * 2.0 - 1.0;
+	float flow = TIME * 11.0;
+	float n = noise(vec2(m * 3.2 - flow, y * 1.6 + 3.0)) * 0.6 + noise(vec2(m * 8.0 - flow * 1.6, y * 3.4)) * 0.4;
+	float rim = 1.0 - smoothstep(0.15 + 0.5 * n, 0.55 + 0.45 * n, abs(y));
+	float front = 1.0 - smoothstep(0.55, 1.0, UV.x + 0.35 * (n - 0.5));
+	float heat = rim * front * mix(1.0, 0.55 + 0.75 * n, smoothstep(0.1, 0.8, m)) * k;
+	float core = exp(-y * y * 9.0) * exp(-m * 1.6);     // biały rdzeń przy dyszy
+	vec3 col = mix(vec3(0.75, 0.13, 0.02), vec3(1.0, 0.42, 0.08), smoothstep(0.1, 0.6, heat));
+	col = mix(col, vec3(1.0, 0.86, 0.55), clamp(core + smoothstep(0.75, 1.25, heat) * 0.5, 0.0, 1.0));
+	col = mix(vec3(0.25, 0.45, 1.0), col, smoothstep(0.0, 0.10, m));      // niebieska nasada
+	ALBEDO = col * (0.95 + 1.9 * core);
+	ALPHA = clamp(heat * 0.85, 0.0, 1.0);
+}
+"""
+
+func _jet_mesh() -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 10:
+		for s in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
+			st.set_uv(Vector2(float(i + int(s[0])) / 10.0, float(s[1])))
+			st.add_vertex(Vector3(float(i + int(s[0])) / 10.0, 0.0, 0.0))
+	var sh := Shader.new()
+	sh.code = JET_SHADER
+	_jet_mat = ShaderMaterial.new()
+	_jet_mat.shader = sh
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _jet_mat
+	mi.custom_aabb = AABB(Vector3(-0.1, -1.5, -1.5), Vector3(1.2, 3.0, 3.0))      # pas powstaje w shaderze, siatka jest odcinkiem
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = false
+	return mi
 
 ## Ogień na podłodze: niskie płomyki z plamy.
 func _fire_emitter() -> CPUParticles3D:

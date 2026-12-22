@@ -157,9 +157,44 @@ func _list_jobs() -> void:
 	_job("8_stany", "postoj", {"look": "male_medic", "steps": 240, "shift": true, "cam": [-24.0, 0.92, 3.5, 0.06, 0.08]})
 	_job("8_stany", "kleczenie", {"look": "female_hazmat", "anim": "crouch", "cam": [24.0, 0.70, 3.2, 0.12, 0.10]})
 
+	if _only != null:
+		_list_draw_steps()
+		_list_holds()
+		_list_braids()
+
 	for lk in ["male_scav", "female_scav", "male_medic", "female_medic"]:
 		_job("9_twarze", "spokoj_" + lk, {"look": lk, "gun": "p64", "cam": [-62.0, 1.46, 0.95, 0.10, 0.0], "face": true})
 		_job("9_twarze", "krzyk_" + lk, {"look": lk, "gun": "p64", "scream": 1.0, "cam": [-62.0, 1.46, 0.95, 0.10, 0.0], "face": true})
+
+## Dobycie co 6% fazy, z obu stron postaci (−30° i 150°) i wprost z kamery gry (0°). Tylko na życzenie: `--only=dobycie_gesto/male_scav_m83_p64`.
+func _list_draw_steps() -> void:
+	for lk in LOOKS:
+		for d in [["m83", "p64"], ["p64", "m83"], ["m83", "srut8"], ["spread12", "p64"], ["p64", "spread12"], ["ciegno6", "p64"], ["p64", "maczeta"], ["maczeta", "m83"], ["m83", "kilof"]]:
+			for view in [-30, 0, 150]:
+				for i in 16:
+					var t := 0.04 + 0.06 * i
+					_job("dobycie_gesto", "%s_%s_%s_%d_%02d" % [lk, d[0], d[1], view, roundi(t * 100.0)], {"look": lk, "draw": d, "act": ["draw_t", t, DRAW_SECS], "cam": [float(view), 1.02, 3.3, 0.06, 0.08]})
+
+## Trzymanie broni przez każdą postać: zbliżenie chwytu, przeładowanie i rzut w biegu co 8% fazy. Tylko na życzenie: `--only=chwyt/male_scav_srut8`.
+func _list_holds() -> void:
+	for lk in LOOKS:
+		for g in ["m83", "sokol6", "spread12", "srut8", "ciegno6", "widmo1", "hkm9", "gniew4", "lr7", "p64"]:
+			var full: int = Motion.ROUND if g in ["srut8", "gniew4"] else Motion.TACTICAL
+			for view in [-70, -34, 20, 150]:
+				_job("chwyt", "%s_%s_%d" % [lk, g, view], {"look": lk, "gun": g, "cam": [float(view), 1.34, 1.35, 0.24, 0.05]})
+				for i in 12:
+					var t := 0.06 + 0.08 * i
+					var at := [lk, g, view, roundi(t * 100.0)]
+					_job("przeladowanie", "%s_%s_%d_%02d" % at, {"look": lk, "gun": g, "act": ["reload_t", t, 1.8], "variant": full, "cam": [float(view), 1.18, 2.4, 0.16, 0.06]})
+					_job("pusty", "%s_%s_%d_%02d" % at, {"look": lk, "gun": g, "act": ["reload_t", t, 1.8], "variant": Motion.EMPTY, "cam": [float(view), 1.18, 2.4, 0.16, 0.06]})
+					_job("rzut_w_biegu", "%s_%s_%d_%02d" % at, {"look": lk, "gun": g, "anim": "run", "speed": 75.0, "act": ["throw_t", t], "prop": "flare", "steps": 90 + i * 5, "cam": [float(view), 1.02, 3.3, 0.06, 0.08]})
+
+## Warkocz w postoju, marszu i biegu z czterech stron pleców. Tylko na życzenie: `--only=warkocz_gesto/female_scav`.
+func _list_braids() -> void:
+	for lk in ["female_scav", "female_medic"]:
+		for a in [["idle", 0.0], ["walk", 45.0], ["run", 95.0]]:
+			for view in [115, 152, 180, 215]:
+				_job("warkocz_gesto", "%s_%s_%d" % [lk, a[0], view], {"look": lk, "anim": a[0], "speed": a[1], "cam": [float(view), 1.36, 1.5, -0.05, 0.05]})
 
 # ---------------------------------------------------------------- prowadzenie postaci
 
@@ -259,7 +294,7 @@ func _step(live: Dictionary) -> void:
 			c3.set_gun(String(j["draw"][1 if second else 0]))
 			c3.draw_to = "" if second or t < 0.0 else String(j["draw"][1])
 			var long: String = j["draw"][0 if second else 1]      # na plecach wisi tylko broń długa; pistolet siedzi w kaburze
-			c3.set_stowed_gun("" if long == "p64" else long)
+			c3.set_stowed_gun(long if Char3D._long_gun(long) else "")
 	if bool(j.get("shift", false)) and k > 120 and c3._life != null:
 		c3._life.shift = 1.0
 	if live["chars"].size() > 1 and k > 0:
@@ -277,7 +312,7 @@ func _start(j: Dictionary, slot: int) -> Dictionary:
 	var at := Vector3(slot * 9.0, 0.0, 0.0)
 	var gun: String = j["draw"][0] if j.has("draw") else j.get("gun", "m83")
 	var stow: String = j["draw"][1] if j.has("draw") else j.get("stow", "")
-	if stow == "p64":
+	if not Char3D._long_gun(stow):
 		stow = ""
 	var chars: Array[Dictionary] = [_spawn(j["look"], gun, stow, j.get("acc_back", 0), at)]
 	var c3: Char3D = chars[0]["c3"]

@@ -32,13 +32,24 @@ const HIP_PISTOL := Vector3(0.12, -0.15, -0.42)  ## m — pistolet od biodra: ni
 const HIP_YAW := 1.5                         ## ° — broń przy biodrze lekko zwrócona do środka kadru
 const ADS_GRIP_Z := -0.27                     ## m — chwyt karabinu przed okiem przy celowaniu (policzek na kolbie)
 const ADS_GRIP_Z_PISTOL := -0.55             ## m — pistolet w wyciągniętych rękach
-const SIGHT_CLEAR := 0.003                    ## m — linia celownicza tuż nad najwyższym punktem broni (wierzch muszki i szczerbinki);
-                                              ## dokładne punkty przyrządów z gun_proc.py — etap 2
+const SIGHT_CLEAR := 0.003                    ## m — linia celownicza tuż nad najwyższym punktem broni bez punktów przyrządów
+const POINT_CLEAR := 0.032                    ## m — broń bez przyrządów (HKM-9, SPECTER-1) o tyle niżej: osłona wylotu i korpus nie zakrywają celu
+## Przyrządy zmierzone na modelach używanych w FPP (tam, gdzie gun_<klucz>.json rozmija się z siatką): `rear` — oko nad szczerbinką,
+## `front` — wierzch muszki, `dot` — punkt świetlny na tylnej ściance muszki i jego promień (w), `eye` — chwyt przed okiem (m).
+## CIĘGNO-6: szczerbinka leży ledwie nad grzbietem kolby, więc oko jest wyżej, tuż przed stopką, a w punkcie celowania stoi sama muszka.
+const SIGHTS := {
+	"m83": {"dot": Vector4(0.5475, 0.1875, 0.0005, 0.0013)},
+	"p64": {"dot": Vector4(0.1365, 0.1868, 0.0, 0.0009)},
+	"spread12": {"rear": Vector3(0.19, 0.1985, 0.0), "front": Vector3(0.63, 0.191, 0.0), "dot": Vector4(0.628, 0.1893, 0.0, 0.0014)},
+	"srut8": {"rear": Vector3(0.095, 0.1772, 0.0), "front": Vector3(0.7, 0.176, 0.0), "dot": Vector4(0.697, 0.1745, 0.0, 0.0014)},
+	"ciegno6": {"rear": Vector3(0.13, 0.184, 0.0), "front": Vector3(0.775, 0.158, 0.0), "dot": Vector4(0.774, 0.1572, 0.0, 0.0014), "eye": -0.15},
+}
 const SWAY_LAG := 0.022                       ## s — broń zostaje za obrotem kamery (kąt = prędkość kątowa × opóźnienie)
 const SWAY_MAX := 0.07                        ## rad — najwięcej kołysania
 const SWAY_RATE := 11.0                       ## 1/s — powrót kołysania
 const REC_K := 320.0                          ## sprężyna odrzutu (sztywność, 1/s²)
 const REC_C := 30.0                           ## … tłumienie (1/s)
+const SPRING_DT := 1.0 / 60.0                 ## s — najdłuższy krok sprężyn odrzutu i kamery; przy długiej klatce liczone w kilku krokach (jednym wylatywały z kadru)
 ## Przeładowanie i zacięcie bez rąk (ARMS_RIG = false): broń podchodzi przed oczy i odwraca się pracującą częścią do gracza — „feed”:
 ## gniazdo magazynka, okno ładowania, łamana lufa; „bolt”: zamek na prawej ścianie komory (z pustego magazynka i przy zacięciu).
 ## [punkt broni w środku uwagi (m; Vector3.INF — ze środka magazynka / zamka modelu), jego miejsce przed kamerą (m), obrót (°): lufa w górę,
@@ -47,7 +58,7 @@ const RL_FEED := {
 	"": [Vector3.INF, Vector3(0.03, -0.075, -0.50), Vector3(16.0, 26.0, 30.0)],
 	"p64": [Vector3.INF, Vector3(0.05, -0.075, -0.40), Vector3(24.0, 24.0, 26.0)],
 	"srut8": [Vector3(0.15, 0.07, 0.0), Vector3(0.05, -0.05, -0.46), Vector3(14.0, 26.0, 98.0)],
-	"gniew4": [Vector3(0.22, 0.12, 0.0), Vector3(0.05, -0.09, -0.52), Vector3(10.0, -16.0, -14.0)],
+	"gniew4": [Vector3(0.27, 0.13, 0.0), Vector3(0.02, -0.05, -0.48), Vector3(-10.0, 130.0, -40.0)],
 	"ciegno6": [Vector3(0.42, 0.12, 0.0), Vector3(0.03, -0.10, -0.62), Vector3(14.0, 16.0, 0.0)],
 }
 const RL_BOLT := {
@@ -57,6 +68,10 @@ const RL_BOLT := {
 const RL_IN := 0.22                           ## s — podniesienie broni do przeładowania
 const RL_OUT := 0.2                           ## s — powrót do biodra
 const RL_RELEASE := 0.86                      ## postęp przeładowania, od którego broń wraca (naboje po jednym: dopiero po ostatnim)
+const FILL_E := 0.8                           ## energia wypełnienia rąk i broni,
+const FILL_RL := 0.22                         ## … przy przeładowaniu: broń podchodzi wtedy bokiem pod samo światło
+const FLASH_S := 0.05                         ## s — światło błysku po strzale
+const EJECT_PUMP := 0.38                      ## s — pompka: łuska wylatuje dopiero przy przeładowaniu czółenkiem
 const REC_IMPULSE := Vector3(0.6, 1.0, 0.25)  ## prędkość po strzale: cofnięcie (m/s), uniesienie (rad/s), skręt (± rad/s); × WEAPON_POSE body / climb
 const ARMS_RIG := false                       ## ręce FPP z zasobu (fp_rig.gd, chwyty z fp_grip.py) — wyłączone: animacje dłoni za słabej jakości,
                                               ## wrócą z lepszymi narzędziami (RANGE_FPS_PLAN.md §8); broń jest w kadrze sama
@@ -93,9 +108,10 @@ var _bolt_c := Vector3(0.18, 0.15, 0.02)      ## m — środek zamka w układzie
 var _pivots: Array = []                       ## zawiasy blach (Node3D)
 var _falls: Array = []                        ## 0 stoi … 1 leży (kosmetyka)
 var _board: Label3D
-var _flash: OmniLight3D
-var _flash_mesh: MeshInstance3D
+var _fill: OmniLight3D                        ## wypełnienie rąk i broni
+var _flash: OmniLight3D                       ## światło błysku; płomień i dym — range_fx.gd
 var _flash_t := 0.0
+var _flash_e := 0.0                           ## energia światła bieżącego strzału
 var _sway := Vector2.ZERO                     ## rad — kołysanie (odchylenie, pochylenie)
 var _last_look := Vector2.ZERO
 var _rec := Vector3.ZERO                      ## odrzut: cofnięcie (m), uniesienie (rad), skręt (rad)
@@ -103,6 +119,7 @@ var _rec_v := Vector3.ZERO
 var _cam_kick := Vector2.ZERO                 ## czysto wizualny mikro-impuls kamery przy strzale (pitch, roll w rad — bez wpływu na celność `fp.shot_basis`)
 var _cam_kick_v := Vector2.ZERO
 var _pump_t := -1.0                           ## 0..1 cyklu czółenka pompki SRUT-8 po strzale
+var _twang_t := -1.0                          ## s od puszczenia gum CIĘGNO-6 (drżenie broni), < 0 — spokój
 var _mag_drop_seq := 0
 var _gun_wear_mats: Array = []                ## [StandardMaterial3D, base_rough, base_albedo] — zużycie / okopcenie broni w FPP
 var _life := 0.0
@@ -222,7 +239,7 @@ func _ready() -> void:
 	_world.add_child(_cam)
 	_cam_vm = Camera3D.new()
 	_cam_vm.fov = VM_FOV
-	_cam_vm.near = 0.1                                            # bliżej jest tylko bark (karczek kurtki) i kolba za okiem — nie zasłaniają kadru
+	_cam_vm.near = 0.03                                           # kolba pod okiem wychodzi z kadru dołem ok. 7 cm przed nim: dalsza płaszczyzna wycinała w niej dziurę
 	_cam_vm.far = 4.0
 	_cam_vm.cull_mask = 1 << (LAYER_VM - 1)
 	_cam_vm.current = true
@@ -266,33 +283,19 @@ func _ready() -> void:
 	for a in _arms:
 		(a as Node3D).visible = ARMS_FALLBACK and _fp_arms == null
 	# słabe wypełnienie tylko dla rąk i broni (z przodu z lewej, chłodne): skóra rękawic i tkanina mają rysunek, a nie płaską plamę w cieniu
-	var fill := OmniLight3D.new()
-	fill.position = Vector3(-0.45, 0.25, -0.35)
-	fill.omni_range = 1.8
-	fill.light_energy = 0.8
-	fill.light_color = Color(0.9, 0.93, 1.0)
-	fill.light_cull_mask = 1 << (LAYER_VM - 1)
-	fill.layers = 1 << (LAYER_VM - 1)
-	_cam.add_child(fill)
+	_fill = OmniLight3D.new()
+	_fill.position = Vector3(-0.45, 0.25, -0.35)
+	_fill.omni_range = 1.8
+	_fill.light_energy = FILL_E
+	_fill.light_color = Color(0.9, 0.93, 1.0)
+	_fill.light_cull_mask = 1 << (LAYER_VM - 1)
+	_fill.layers = 1 << (LAYER_VM - 1)
+	_cam.add_child(_fill)
 	_flash = OmniLight3D.new()
-	_flash.light_color = Color(1.0, 0.75, 0.42)
 	_flash.omni_range = 7.0
 	_flash.light_energy = 0.0
 	_flash.layers = 1 | (1 << (LAYER_VM - 1))
 	_cam.add_child(_flash)
-	_flash_mesh = MeshInstance3D.new()
-	var fq := QuadMesh.new()
-	fq.size = Vector2(0.085, 0.085)
-	_flash_mesh.mesh = fq
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	fm.albedo_texture = _radial(Color(1.0, 0.8, 0.45, 1.0), Color(1.0, 0.5, 0.1, 0.0))
-	_flash_mesh.material_override = fm
-	_flash_mesh.visible = false
-	_cam.add_child(_flash_mesh)
 	_hole_mat = StandardMaterial3D.new()
 	_hole_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_hole_mat.albedo_texture = _radial(Color(0.02, 0.02, 0.02, 0.95), Color(0.1, 0.09, 0.08, 0.0))
@@ -418,8 +421,10 @@ func _process(delta: float) -> void:
 	_fit_viewport()
 	_cam.fov = Settings.fp_fov()                                  # kąt widzenia tunelu z ustawień (menu pauzy w trakcie strzelania); ręce mają stały VM_FOV
 	# wizualny impuls kamery po strzale (sprężyna tłumiona — nie zmienia `fp.shot_basis` ani celności)
-	_cam_kick_v += (-260.0 * _cam_kick - 26.0 * _cam_kick_v) * delta
-	_cam_kick += _cam_kick_v * delta
+	var n := maxi(1, ceili(delta / SPRING_DT))
+	for i in n:
+		_cam_kick_v += (-260.0 * _cam_kick - 26.0 * _cam_kick_v) * delta / n
+		_cam_kick += _cam_kick_v * delta / n
 	var kick_b := Basis.from_euler(Vector3(_cam_kick.x, 0.0, _cam_kick.y), EULER_ORDER_YXZ)
 	# otwarta szafa (ARMORY_CLARITY_PLAN.md D11): widok obraca się do szafy znad przegrody, szafa w wolnym pasie obok karty
 	_cam.transform = _locker.cam(Transform3D(fp.view_basis() * kick_b, fp.eye()), _cam.fov, float(_vp.size.x) / maxf(1.0, float(_vp.size.y)))
@@ -439,7 +444,8 @@ func _process(delta: float) -> void:
 		_falls[i] = move_toward(float(_falls[i]), 1.0 if down else 0.0, delta * (7.0 if down else 2.2))
 		var f := float(_falls[i])
 		(_pivots[i] as Node3D).rotation.x = -1.42 * (f * f * (3.0 - 2.0 * f))
-	_flash_t = maxf(0.0, _flash_t - delta)
+	_flash.light_energy = _flash_e * _flash_t / FLASH_S
+	_flash_t = maxf(0.0, _flash_t - delta)                       # po ustawieniu światła: pierwsza klatka strzału ma pełny błysk także przy długiej klatce
 	if _gun != null and is_instance_valid(_gun):              # smużki z gorącej lufy
 		var wc = fp.player.weapons
 		_fx.barrel_smoke(_cam.global_transform * _vm_to_cam(_gun_xf * (_info.get("muzzle", Vector3(0.6, 0.1, 0.0)) as Vector3)), float(wc.barrel_of(wc.cur().id)))
@@ -447,8 +453,6 @@ func _process(delta: float) -> void:
 	_targets.tick(delta)
 	_locker.tick(delta)
 	_others.tick(delta)
-	_flash.light_energy = 6.0 * (_flash_t / 0.05)
-	_flash_mesh.visible = _flash_t > 0.02
 	_msg_t = maxf(0.0, _msg_t - delta)
 	_update_board()
 	_dot.queue_redraw()
@@ -486,6 +490,7 @@ func _sync_gun() -> void:
 		_rl_b = 0.0
 		_rl_was = false
 		_pump_t = -1.0
+		_twang_t = -1.0
 	_gun_sig = sig
 	if _gun != null:
 		for mi in _gun.find_children("*", "MeshInstance3D", true, false):
@@ -501,6 +506,7 @@ func _sync_gun() -> void:
 	var ids := Parts.decode(key, fit)
 	_info = Char3D.info_with(key, ids)
 	_gun = GunModel.build(key, ids, Char3D.gun_info(key)["muzzle"], notch % 16, notch / 16, Char3D.DIR + "fp/")   # tekstury 4K, jeśli są
+	_fit_sights(key, ids)
 	_gun_wear_mats.clear()
 	for mi in _gun.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
@@ -538,6 +544,37 @@ func _sync_gun() -> void:
 		var mb: AABB = mg.transform * GunModel.bounds(mg)
 		_feed_c = Vector3(mb.get_center().x, mb.end.y - 0.03, 0.0)
 	_mag_drop_seq = int(_rig.mag_dropped_seq) if _rig != null else 0
+
+## Przyrządy z SIGHTS: linia celowania w `_info` i jasny punkt na muszce (tryt), widoczny na ciemnym tle tunelu. Część, która wymienia lufę,
+## przenosi też muszkę — wtedy linia idzie poziomo nad szczerbinką, bez punktu.
+func _fit_sights(key: String, ids: Array) -> void:
+	var s: Dictionary = SIGHTS.get(key, {})
+	if s.is_empty():
+		return
+	var base: Vector3 = Char3D.gun_info(key)["muzzle"]
+	var stock_barrel := GunModel.barrel_muzzle(base, ids).is_equal_approx(base)
+	if s.has("rear"):
+		_info = _info.duplicate()
+		var rear: Vector3 = s["rear"]
+		_info["sight_rear"] = rear
+		_info["sight_front"] = s["front"] if stock_barrel else Vector3((_info["sight_front"] as Vector3).x, rear.y, 0.0)
+	if not stock_barrel:
+		return
+	var d: Vector4 = s["dot"]
+	var sm := SphereMesh.new()
+	sm.radius = d.w
+	sm.height = d.w * 2.0
+	sm.radial_segments = 10
+	sm.rings = 5
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(0.62, 1.0, 0.55)
+	var mi := MeshInstance3D.new()
+	mi.name = "SightDot"
+	mi.mesh = sm
+	mi.material_override = m
+	mi.position = Vector3(d.x, d.y, d.z)
+	_gun.add_child(mi)
 
 func _apply_gun_wear(wear: float) -> void:
 	var w := clampf(wear, 0.0, 1.0)
@@ -577,8 +614,10 @@ func _pose_gun(delta: float) -> void:
 	var tgt := (-w * SWAY_LAG * k_ads).limit_length(SWAY_MAX)
 	_sway = _sway.lerp(tgt, 1.0 - exp(-SWAY_RATE * delta))
 	# odrzut: sprężyna z tłumieniem (cofnięcie, uniesienie, skręt)
-	_rec_v += (-REC_K * _rec - REC_C * _rec_v) * delta
-	_rec += _rec_v * delta
+	var n := maxi(1, ceili(delta / SPRING_DT))
+	for i in n:
+		_rec_v += (-REC_K * _rec - REC_C * _rec_v) * delta / n
+		_rec += _rec_v * delta / n
 	var breath := sin(_life * 1.45) * (1.0 - 0.85 * float(fp.ads_t))
 	var grip: Vector3 = _info.get("grip", Vector3.ZERO)
 	var muzzle: Vector3 = _info.get("muzzle", Vector3(0.6, 0.1, 0.0))
@@ -587,11 +626,11 @@ func _pose_gun(delta: float) -> void:
 	var gb := GUN_BASIS
 	var t := float(fp.ads_t)
 	t = t * t * (3.0 - 2.0 * t)
-	var ads_z := ADS_GRIP_Z_PISTOL if pistol else ADS_GRIP_Z
+	var ads_z: float = ADS_GRIP_Z_PISTOL if pistol else (SIGHTS.get(String(_info.get("key", "")), {}) as Dictionary).get("eye", ADS_GRIP_Z)
 	if pistol and _rig != null and String(_rig.key) != "":
 		ads_z = -(sight.x - _rig.eye_in_gun().x)                  # pistolet w rękach z zasobu: szczerbinka tak daleko od oka jak w ułożonej postawie
 	var hip_o := (HIP_PISTOL if pistol else HIP) - gb * grip
-	var ap := ads_pose(_info, _top_y, ads_z)
+	var ap := ads_pose(_info, _top_y + (0.0 if _info.has("sight_rear") else POINT_CLEAR), ads_z)
 	var ads_o: Vector3 = ap[0]
 	var tilt: float = ap[1]
 	var o := hip_o.lerp(ads_o, t)
@@ -613,6 +652,12 @@ func _pose_gun(delta: float) -> void:
 		roll = (-0.5 if wc.clearing else 0.45) * dip
 	rot = Basis(Vector3.UP, _sway.x + _rec.z) * rot * Basis(Vector3.FORWARD, roll + _rec.z * 0.6) * Basis(Vector3.RIGHT, _sway.y + _rec.y - 0.35 * dip + breath * 0.004) \
 		* Basis(Vector3.RIGHT, -tilt * t)                         # przy przyrządach linia szczerbinka → muszka w osi kamery (ads_pose)
+	if _twang_t >= 0.0:                                           # gumy biją o oparcie: krótkie, gasnące drżenie
+		_twang_t += delta
+		var tw := exp(-_twang_t * 16.0)
+		rot = Basis(Vector3.BACK, 0.014 * tw * sin(_twang_t * 170.0)) * Basis(Vector3.RIGHT, 0.007 * tw * sin(_twang_t * 125.0)) * rot
+		if _twang_t > 0.35:
+			_twang_t = -1.0
 	_vm.transform = Transform3D(rot, Vector3(0.0, -0.13 * dip + breath * 0.0018, _rec.x) + rot * o)
 	_pose_reload(delta, rl and not clip_rl and _rig != null and not ARMS_FALLBACK)
 	# rękawice na chwycie i pod łożem, rękawy do krawędzi kadru
@@ -644,6 +689,7 @@ func _pose_gun(delta: float) -> void:
 		var ck: Vector2 = fp.player.w_action_clock
 		var rl_u := clampf(ck.y / maxf(ck.x, 0.05), 0.0, 1.0) if rl else -1.0
 		_rig.rounds = int(wc.mag_of(wc.cur().id))
+		_rig.charge = float(wc.charge)
 		_rig.tick_parts(delta, bool(wc.firing) or (Input.is_action_pressed("fire") and not wc.is_reloading()), rl_u, _rl_empty, bool(wc.clearing), _pump_t)
 		if int(_rig.mag_dropped_seq) != _mag_drop_seq:
 			_mag_drop_seq = int(_rig.mag_dropped_seq)
@@ -686,6 +732,8 @@ func _pose_reload(delta: float, on: bool) -> void:
 		elif _rl_empty and not d.reload_per_round and _rig.has_bolt():
 			bolt = smoothstep(0.70, 0.80, u)
 		_rl_b = bolt
+	var w := smoothstep(0.0, 1.0, _rl_w)
+	_fill.light_energy = lerpf(FILL_E, FILL_RL, w)
 	if _rl_w <= 0.0:
 		return
 	var key := String(d.key)
@@ -697,7 +745,6 @@ func _pose_reload(delta: float, on: bool) -> void:
 		var slam := sin(PI * clampf((u - 0.86) / 0.08, 0.0, 1.0)) * _rl_b
 		to.origin += Vector3(0.0, 0.010 * seat, -0.008 * slam)
 		to.basis = Basis(Vector3.RIGHT, deg_to_rad(1.6 * seat - 1.8 * slam)) * to.basis
-	var w := smoothstep(0.0, 1.0, _rl_w)
 	_vm.transform = _vm.transform.interpolate_with(to, w)
 
 ## Poza `_vm` (przed GUN_BASIS), w której punkt broni z `spec` stoi w zadanym miejscu przed kamerą, obrócony o podane kąty.
@@ -731,8 +778,8 @@ func _hand(mi: MeshInstance3D, at: Vector3, gun_basis: Basis) -> void:
 	mi.transform = Transform3D(gun_basis * Basis(Vector3.FORWARD, deg_to_rad(80.0)), at)
 
 func _draw_dot() -> void:
-	if fp == null or not is_instance_valid(fp) or float(fp.ads_t) > 0.5 or _gun == null:
-		return
+	if fp == null or not is_instance_valid(fp) or _gun == null or (float(fp.ads_t) > 0.5 and _info.has("sight_rear")):
+		return                                                   # broń bez przyrządów (HKM-9, SPECTER-1) zachowuje kropkę także przy celowaniu
 	var c := _dot.size * 0.5
 	_dot.draw_circle(c, 0.9, Color(0, 0, 0, 0.6))
 	_dot.draw_circle(c, 0.5, Color(0.9, 0.95, 0.85, 0.85))
@@ -777,7 +824,12 @@ func on_shot(d: WeaponDef, hits: Array) -> void:
 	# Wizualny impuls kamery (lekki w ADS, mocniejszy od biodra / ciężkiej broni — czysto kosmetyczny, bez zmiany `fp.shot_basis`)
 	var ck_s := lerpf(1.0, 0.65, float(fp.ads_t)) * (0.55 if fp.braced() else 1.0)
 	_cam_kick_v += Vector2(deg_to_rad(1.6) * float(wp.get("climb", 1.0)) * ck_s, deg_to_rad(randf_range(-0.9, 0.9)) * kb * ck_s)
-	_flash_t = 0.05 if d.suppressor <= 0.0 else 0.02
+	if RangeFx.flashes(d):
+		_flash_t = FLASH_S
+		_flash_e = RangeFx.flash_energy(d)
+		_flash.light_color = RangeFx.flash_light_color(d)
+	elif String(d.key) == "ciegno6":
+		_twang_t = 0.0
 	if _rig != null:                                             # zamek / suwadło w tył i spust — z rękami i bez
 		_rig.shot()
 	if d.sfx_cycle != "":
@@ -786,14 +838,10 @@ func on_shot(d: WeaponDef, hits: Array) -> void:
 				_pump_t = 0.0)
 	if _gun != null:
 		var m := _gun_xf * (_info.get("muzzle", Vector3(0.6, 0.1, 0.0)) as Vector3)
-		_flash.position = _vm_to_cam(m)                          # światło w świecie, błysk na warstwie rąk
-		_flash_mesh.position = m + Vector3(0.0, 0.0, -0.04)
-		_fx.puff(_cam.global_transform * _vm_to_cam(m), _cam.global_transform.basis * _gun_xf.basis.x.normalized(), 1.4 if d.suppressor > 0.0 else 1.0)
+		_flash.position = _vm_to_cam(m)
+		_fx.shot(d, muzzle_world(), _cam.global_transform.basis * _vm_to_cam(_gun_xf.basis.x), lerpf(1.0, 0.6, float(fp.ads_t)))     # przy przyrządach płomień nie zakrywa celu
 		if d.casing > 0:
-			if d.sfx_cycle == "":
-				_eject(d)
-			else:
-				get_tree().create_timer(0.38).timeout.connect(_eject.bind(d))     # pompka: łuska wylatuje przy przeładowaniu
+			get_tree().create_timer(eject_s(d)).timeout.connect(_eject.bind(d))
 	if d.kind == WeaponDef.Kind.RAIL and not hits.is_empty():
 		_spec.rail(muzzle_world(), hits.back()["pos"])
 	for h in hits:
@@ -816,17 +864,16 @@ func _vm_to_cam(p: Vector3) -> Vector3:
 	var k := tan(deg_to_rad(_cam.fov) * 0.5) / tan(deg_to_rad(VM_FOV) * 0.5)
 	return Vector3(p.x * k, p.y * k, p.z)
 
-## Łuska z okna wyrzutowego (prawa strona komory, za chwytem): w prawo, w górę i lekko w tył, z rozrzutem.
+## s od strzału do wyrzucenia łuski: zamek z tyłu albo ruch czółenka (także koledzy — range_others.gd).
+static func eject_s(d: WeaponDef) -> float:
+	return EJECT_PUMP if d.sfx_cycle != "" else FpRig.CYCLE_BACK
+
+## Łuska z okna wyrzutowego trzymanej broni, w chwili, gdy zamek jest z tyłu.
 func _eject(d: WeaponDef) -> void:
 	if _gun == null or not is_instance_valid(_gun):
 		return
-	var grip: Vector3 = _info.get("grip", Vector3.ZERO)
-	var muzzle: Vector3 = _info.get("muzzle", Vector3(0.6, 0.1, 0.0))
-	var pistol := float(_info.get("length", 1.0)) < 0.45
-	var port := Vector3(grip.x + (0.07 if pistol else 0.11), muzzle.y - 0.012, 0.02)     # okno wyrzutowe pistoletu tuż przed chwytem
 	var cam := _cam.global_transform
-	var v := _gun_xf.basis * Vector3(randf_range(-0.9, -0.4), randf_range(1.0, 1.6), randf_range(2.2, 3.0))
-	_fx.eject(cam * _vm_to_cam(_gun_xf * port), cam.basis * v, d.casing >= 2)
+	_fx.eject_from(d, _info, cam * _vm_to_cam(_gun_xf * RangeFx.port(_info)), cam.basis * _gun_xf.basis)
 
 ## Klip przeładowania z dźwiękami mechaniki dla tej broni (fp_rig.gd)?
 func has_reload_clip(k: String) -> bool:
