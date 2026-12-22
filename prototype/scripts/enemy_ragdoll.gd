@@ -1053,6 +1053,21 @@ func ground_y(p: Vector3) -> float:
 		return -1.0e9
 	return (_from_plane * Vector3(w.x, -top * PX, w.z)).y
 
+## m w poziomie od `p` (układ gruntu) do najbliższego litego kafla w stronę +x układu, najwyżej `span` (broń zwłok kładzie się przed murem).
+func room_ahead(p: Vector3, span: float) -> float:
+	if not world_ok or space == null or not space.cells.is_valid():
+		return span
+	var w := _to_plane * p
+	var dir := 1 if _to_plane.basis.x.x >= 0.0 else -1
+	var x := w.x / PX
+	var row := floori(-w.y / PX / TILE)
+	var col := floori(x / TILE)
+	for i in ceili(span / PX / TILE) + 1:
+		if _cell(col, row) >= 1.0 and not _ignore.has(Vector2i(col, row)):
+			return clampf((float(col if dir > 0 else col + 1) * TILE - x) * dir * PX, 0.0, span)
+		col += dir
+	return span
+
 func _cell(c: int, row: int) -> float:
 	var key := Vector2i(c, row)
 	if not _cells.has(key):

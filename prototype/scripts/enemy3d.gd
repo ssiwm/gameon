@@ -1796,6 +1796,7 @@ func _prepare_blade() -> void:
 		if not pts.has(q):
 			pts.append(q)
 	_blade = [bone, axis, (width - axis * width.dot(axis)).normalized(), pts]
+	_blade_len = (tip - grip).length()
 	if (_spec["death_blade"] as Dictionary).has("rest_lean"):
 		_mark_weapon_skin(bind * xf, vertices)
 	_held_bones = {}
@@ -1931,14 +1932,19 @@ func _rest_blade() -> void:
 	var over: RefCounted = _ragdoll if _ragdoll != null and _ragdoll.edge else null       # nad uskokiem grunt jest niżej niż pod stopami
 	if _rest_fist.is_empty():
 		_rest_fist = _fist_points(hand)
+	var yaw := REST_BLADE_YAW                     # przed murem ostrze skręca wzdłuż niego: tyle, żeby czubek się zmieścił
+	var room := INF
+	if _ragdoll != null and _ragdoll.valid():
+		var span := size * _blade_len
+		room = _ragdoll.room_ahead(at, span + 0.1)
+		yaw = maxf(yaw, acos(clampf((room - 0.05) / span, 0.0, 1.0)))
 	var best := Basis.IDENTITY
-	var rise := 0.0
 	var high := minf(_rest_pitch + REST_BLADE_STEP, REST_BLADE_PITCH.x)      # w ruchu tuż nad ułożeniem z poprzedniej klatki
 	var step := -REST_BLADE_STEP
 	var placed := false
 	while step < -0.003:                          # w dół krokami do pierwszego pod gruntem, potem połowienie ostatniego kroku
 		var pitch := high + (step if placed else 0.0)
-		var dir := Vector3(cos(pitch), sin(pitch), REST_BLADE_OUT * out).normalized()
+		var dir := Vector3(cos(pitch) * cos(yaw), sin(pitch), cos(pitch) * sin(yaw) * out)
 		var normal := (front - dir * dir.dot(front)).normalized()
 		var target := Basis(dir, normal.cross(dir), normal) * local
 		var up := 0.0
@@ -1961,16 +1967,33 @@ func _rest_blade() -> void:
 		placed = true
 		high = pitch
 		best = target
-		rise = up
 	_rest_pitch = high
+	var lay := (turn * basis).slerp(best.orthonormalized(), weight)
+	if _rest_lay.determinant() > 0.5:             # przy murze fizyka i ułożenie bywają o pół obrotu od siebie: dłoń dochodzi, nie przeskakuje
+		var angle := _rest_lay.get_rotation_quaternion().angle_to(lay.get_rotation_quaternion())
+		lay = _rest_lay.slerp(lay, minf(1.0, REST_BLADE_TURN * maxf(_pose_dt, 0.0) / maxf(angle, 0.0001)))
+	_rest_lay = lay
+	# w pół obrotu i na szerokość ostrze z pięścią też mieszczą się nad gruntem i przed murem: resztę robi ręka
+	var rise := 0.0
+	var back := 0.0
+	for pt in _rest_fist:
+		var q := at + lay * pt * size
+		rise = maxf(rise, (over.ground_y(q) if over != null else 0.0) + 0.003 - q.y)
+		back = maxf(back, q.x - at.x - room)
+	for pt: Vector3 in _blade[3]:
+		var q := at + lay * pt * size
+		if pt.dot(axis) >= BLADE_FROM:
+			rise = maxf(rise, (over.ground_y(q) if over != null else 0.0) + 0.003 - q.y)
+		back = maxf(back, q.x - at.x - room)
+	var fit := minf(weight * 6.0, 1.0)
 	var side := String(_spec["grip"])
-	if rise * weight > 0.001:
+	if maxf(rise, back) > 0.001:
 		var arm: int = _b[side + "Arm"]
 		var fore: int = _b[side + "ForeArm"]
 		var shoulder := _gp(arm).origin
 		_two_bone(arm, fore, hand, _arm_len[side][0], _arm_len[side][1],
-				xf.affine_inverse() * (at + Vector3(0.0, rise * weight, 0.0)), _gp(fore).origin - shoulder)
-	_set_global_basis(hand, basis.slerp((turn.inverse() * best).orthonormalized(), weight))
+				xf.affine_inverse() * (at + Vector3(-back, rise, 0.0) * fit), _gp(fore).origin - shoulder)
+	_set_global_basis(hand, turn.inverse() * lay)
 
 ## Pięść na rękojeści: skrajne punkty skóry dłoni i palców (bez broni) w przestrzeni kości dłoni — chwyt nie zmienia się po śmierci.
 func _fist_points(hand: int) -> PackedVector3Array:
@@ -2434,10 +2457,11 @@ const ROAR_PUFF_K := 1.4
 ## z zegara klipu, w klatce, w której widać uderzenie. Prześwit (px), poniżej którego zamach zmienia wariant (x — w całości, y — jeszcze wcale):
 ## CLEAVE_ROOM — zza barku (`cleave_low`) zamiast znad głowy, CLEAVE_TIGHT — przy żebrach (`cleave_tight`, pod kładką 2 kafle nad podłogą).
 const CHOP_T := 0.06
-## Broń zwłok (`_rest_blade`): część czasu upadku, w której kładzie się na gruncie, i wychylenie osi od ciała.
+## Broń zwłok (`_rest_blade`): część czasu upadku, w której kładzie się na gruncie, i granice pochylenia.
 const REST_BLADE := Vector2(0.45, 0.95)
-const REST_BLADE_OUT := 0.22
+const REST_BLADE_YAW := 0.22                      ## rad: wychylenie osi od ciała
 const REST_BLADE_PITCH := Vector2(0.9, -1.3)      ## rad: od najwyższego do najniższego pochylenia osi
+const REST_BLADE_TURN := 14.0                     ## rad/s: najszybszy obrót dłoni z bronią zwłok
 const REST_BLADE_STEP := 0.18                     ## rad: krok szukania pochylenia
 const BLADE_FROM := 0.22                    ## m modelu od kości dłoni wzdłuż broni: dalej jest już samo ostrze (skóra dłoni sięga 0,216)
 const CLEAVE_ROOM := Vector2(50.0, 58.0)
@@ -2648,6 +2672,9 @@ var _blade_flip := 0.0                       ## strona (znak) trwającego przewr
 var _weapon_skin := PackedByteArray()        ## 1 — próbka `_hull` to broń w dłoni, nie skóra (`_mark_weapon_skin`, tylko z `death_blade.rest_lean`)
 var _weapon_points := {}                     ## te same próbki jako punkty w przestrzeni kości dłoni (`_fist_points`)
 static var _weapon_cache: Dictionary = {}    ## klucz otoczki → [`_weapon_skin`, `_weapon_points`]
+var _blade_len := 0.0                        ## m modelu: od kości dłoni do czubka broni
+const REST_NONE := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
+var _rest_lay := REST_NONE                   ## ułożenie dłoni z bronią zwłok w poprzedniej klatce (układ wroga); REST_NONE — jeszcze nie
 var _rest_pitch := INF                       ## rad: pochylenie broni zwłok w poprzedniej klatce; INF — szukanie od góry
 var _rest_fist := PackedVector3Array()       ## pięść na rękojeści zwłok (`_fist_points`)
 var _rest_side := Vector2.ZERO               ## broń zwłok (`_rest_blade`): po której stronie ciała leży i którym płazem do kamery; zero — jeszcze nie
@@ -4933,6 +4960,7 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_capture_death_pose()
 	_rest_side = Vector2.ZERO
 	_rest_pitch = INF
+	_rest_lay = REST_NONE
 	_rest_fist.clear()
 	_death_hanging = kind == "skoczek" and _inv_w > 0.5
 	_death_charge = kind == "wolek" and _sp == 2
