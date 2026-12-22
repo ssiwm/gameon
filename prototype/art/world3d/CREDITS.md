@@ -38,6 +38,7 @@ Posadzki hal (`rockskin/rs_slabfloor_*`, od 1.7.935): geometria i kolory z `tool
 Tynk z lamperią (`rockskin/rs_plaster_*`, od 1.7.936): geometria i kolory z `tools/rockskin/plaster_gen.py`, faktura z `rough_concrete` (Poly Haven, CC0), cegła w ubytkach z `wall_*` (jw.).
 Strzelnica (`range/`, od 1.7.962): geometria z `tools/range_kit.py`, tekstury z `tools/range_tex.py`: zielona farba z `green_metal_rust`, biała z `rusty_metal_02`, stal z `rusty_metal_sheet`,
 drewno z `rough_wood`, sklejka z `wood_table_worn`, beton z `concrete_wall_006` (Poly Haven, CC0); wełna drzewna, worek, filc, piasek, ocynk i tarcza proceduralne.
+Las w menu (`menu/`, od 1.7.963): geometria z `tools/menu_kit.py`, paproć, ściółka i mech proceduralne z `tools/menu_tex.py`; stal, drewno, beton i lakier wspólne ze strzelnicą i kryjówką.
 
 Pierwszy plan (`front/pipe_parts.glb`, od 1.7.519): części rur z modelu Poly Haven `modular_industrial_pipes_01` (CC0) — sama geometria wycięta przez `tools/front_parts.py`; tekstury te same co dekoracji `pipes` w `art/items3d/`.
 

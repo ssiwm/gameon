@@ -78,6 +78,7 @@ prototype/tools/shot_dig_entrances.sh KATALOG [przedrostek] [flagi...]  # zrzuty
 godot --headless --path prototype -s tools/test_shadow_casts.gd  # cienie widoku 3D, cień Stalkera z tym samym progiem szumu co ciało (STALKER_PLAN.md ST2.1)
 godot --headless --path prototype -s tools/test_pipeline_features.gd  # funkcje, które podwajają wczytywanie map…
 godot --headless --path prototype -s tools/test_gfx_ready.gd  # komunikat pierwszego uruchomienia na planszy…
+godot --headless --path prototype -s tools/test_menu_forest.gd  # las w menu (menu_forest.gd, 1.7.963): te same miejsca drzew, ścieżka do drzwi, nic nie zasłania budki, rośliny w skali i na gruncie, słupy, sosny z pełnym igliwiem, liczba siatek
 godot --headless --path prototype -s tools/test_weather_clock.gd  # zegar pogody (WEATHER_PLAN.md W1)
 godot --headless --path prototype -s tools/test_weather_sound.gd  # dźwięk pogody (WEATHER_PLAN.md W2–W4)
 godot --headless --path prototype -s tools/test_music.gd  # muzyka (MUSIC_PLAN.md E0), ulga po polowaniu i przyciszanie pod Stalkerem (STALKER_PLAN.md ST6)

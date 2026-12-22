@@ -46,10 +46,12 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
 - **Ekran startowy „FIELD TERMINAL”** (od 1.7.447, `main_menu.gd`, `MAIN_MENU_PLAN.md`): tło to żywa scena 3D (od 1.7.599,
   `menu_forest.gd` w osobnym świecie, wyświetla ją `menu_stage.gd`): nocny las z mgłą płynącą z wiatrem, wąska mokra ścieżka do radiostacji
   z oświetlonym oknem i masztem z pulsującymi światłami w prześwicie przecinki, księżyc za stacją (promienie w mgle), powolny najazd kamery;
+  od 1.7.963 teren z garbami, ściółka, mech, kałuże i paprocie (`tools/menu_tex.py`), budka i słupy linii z brył (`tools/menu_kit.py`),
+  rozmieszczenie liczy wątek, a budowa idzie po małych krokach, żeby menu nie zacinało się na starcie;
   „Reduce effects” = stały kadr. Do zbudowania sceny oraz w trybie zgodności (OpenGL) i headless stoi jej statyczna klatka
   (`art/menu/backdrop.jpg`: `tools/menu_forest_shot.gd` → `art_src/menu/forest_radio.png` w LFS → `tools/menu_backdrop.py`), potem
   przenikanie w 1,2 s; `--menu2d` wymusza statyczny kadr. Scena renderuje się tylko, gdy widać menu albo odprawę / DOŁĄCZ (to samo tło, jedna kopia),
-  w skali 0,6 / 0,75 / 0,85 ekranu wg jakości (LOW bez cieni księżyca); ok. 7 ms GPU na RTX 3080 przy MEDIUM w 1080p. Trzy karty: **KAMPANIA** (następna misja, pasek 4 misji, jedyny wypełniony
+  w skali 0,6 / 0,75 / 0,85 ekranu wg jakości, najwyżej 720 / 1080 / 1440 wierszy (LOW bez cieni księżyca); ok. 10 ms GPU na RTX 3080 przy HIGH w 2560×1440. Trzy karty: **KAMPANIA** (następna misja, pasek 4 misji, jedyny wypełniony
   przycisk GRAJ → ODPRAWA z fokusem na START), **NOCNY DYŻUR** (odprawa Nocnego Dyżuru), **OPERATORZY**; pod nimi szuflada ze szczegółami
   wskazanej karty (kampania: następna misja, postęp, trudność, skład; Nocny Dyżur: misje, modyfikatory, najlepszy bieg, nagroda;
   operatorzy: aktywny, strój, oddział, ostatnia misja). Po prawej karta operatora (z fokusem: XP i złom, [Enter] → OPERATORZY) i ŁĄCZNOŚĆ

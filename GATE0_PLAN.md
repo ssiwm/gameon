@@ -113,7 +113,8 @@ Ograniczenie jest po stronie CPU (GPU świata 6–10 ms), więc najpierw pomiar,
   długa klatka wymusza dodatkowy krok, który wydłuża następną).
 - **W2 — trzy najdroższe pozycje z W1,** każdy PR z wynikiem przed / po w opisie. Podział `view3d.gd` tylko tam, gdzie poprawka i tak go dotyka.
 - **W3 — menu:** `menu_forest.gd` / `menu_stage.gd` z ok. 2900 do ≤ 800 wywołań rysowania (MultiMesh drzew, scalenie statycznych siatek,
-  odcinanie poza kadrem).
+  odcinanie poza kadrem). *1.7.963: z 1400 + 1450 (obraz + cienie) do 698 + 441, czas procesora z 3,1–3,4 do 1,8–2,1 ms; próg ≤ 800 jest
+  spełniony dla obrazu, z cieniami jeszcze nie.*
 - **W4 — słabszy sprzęt:** każdy egzemplarz gry (także klient) pisze `system` i `perf`, więc dzienniki testerów dają pomiar na ich
   sprzęcie. W `PLAYTEST.md`: zbierać `sessions/` od **wszystkich** uczestników, nie tylko od hosta.
 
