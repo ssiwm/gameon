@@ -42,7 +42,7 @@ jest stałe.
 | Q | 5 s plucia w miejsce Przesterowania (do 520 px) | `_diverted` |
 | Kamera | `Camera2D` gracza, offset (0, −35), zoom 1,6 / 2,0 / 2,4 (baza 640×360), granice = mapa; pas `cam_lock` tylko w kryjówce | `player.gd`, `section_camera.gd` |
 | Punkt kontrolny | pozycje graczy w chwili zniszczenia ostatniego gniazda; restart: `reset_enemy()` u każdego wroga | `mission._save_checkpoint`, `main._restart_from_checkpoint` |
-| Model 3D | do 1.7.948 jeden statyczny GLB z deformacją w shaderze; od 1.7.949 własny szkielet: 51 kości, 11 macek, ręce, żuchwa i ogon (`tools/rig_vein.py`), ruch w `vein_motion.gd` | `enemy3d.gd` SPEC „vein” (`rig`) |
+| Model 3D | do 1.7.948 jeden statyczny GLB z deformacją w shaderze; od 1.7.949 własny szkielet: 51 kości, 11 macek, ręce, żuchwa i ogon (`tools/rig_vein.py`), ruch w `vein_motion.gd`, od 1.7.950 także choreografia ataków, a efekty walki w `vein_fx.gd` | `enemy3d.gd` SPEC „vein” (`rig`) |
 | Wzorce do użycia | Pijawka: ruch pod powierzchnią, zapowiedź, wynurzenie, chwyt z progiem obrażeń drużyny (`GRAB_FRAC`), kwas w grupie „acid” | `leech.gd`, `acid_spit.gd` |
 | Skok gracza | 42 px (v 275, g 900) — pomosty co 2 kafle; bieg 95 px/s; Stalker 88 px/s (wspina się 60) | `player.gd`, `stalker.gd` |
 
@@ -351,6 +351,10 @@ z `deform` tylko odbijają się lustrem po `flip_h` (`scale.x`), a Żyła `flip_
 - **Dziennik:** `vein` `turn` tylko przy zmianie strony (kto, ile trwała zapowiedź) — do oceny w playteście, czy obrót jest czytelny.
 
 ### 2. Garb jako bryła 3D
+
+**Od 1.7.950** garb to grzbiet pancerza samego modelu: w przejściu ciało schodzi tylko o `HUMP_DEPTH` (`boss.gd: view_depth`), macki i ogon
+kurczą się pod podłogą (`vein_motion.gd: _hump`), a płyty podłogi i światło daje `vein_fx.gd`. Osobnej bryły garbu już nie ma; niżej plan z chwili
+powstania.
 
 - **Bryła:** proceduralna w `view3d.gd` (bez nowego GLB i bez kredytów Meshy): spłaszczona półelipsoida ok. 1,2 × 0,35 × 0,6 m
   (szer. × wys. × głęb.) z 3–4 nierównymi guzami (kilka `SphereMesh` w jednym węźle albo `ArrayMesh` z szumem z ziarna), wynurzona
