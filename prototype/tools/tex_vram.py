@@ -39,7 +39,7 @@ ROUGHNESS_GREEN = 3
 # katalog z ORM świata (`Level3D.make_pbr`): tylko tu nazwa ORM i normalnej jest stała, w GLB pary wyznacza materiał
 ORM_DIR = "art/world3d"
 # modele o gładkiej, gęsto rzeźbionej skórze: bez tego włókna iskrzą, gdy wilk biegnie daleko od kamery
-MIP_ROUGH = {"trzosek"}
+MIP_ROUGH = {"trzosek", "vein"}
 
 
 def image_source(texture):
