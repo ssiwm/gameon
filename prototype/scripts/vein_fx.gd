@@ -46,6 +46,7 @@ uniform float grow = 0.0;              // 0–1: postęp zapowiedzi
 uniform float flash = 0.0;             // 0–1: rozbłysk ciosu
 uniform float level = 0.0;             // 0–1: widoczność
 uniform float clock = 0.0;             // s: zegar walki
+uniform float calm = 0.0;              // 1 = „Reduce Effects”: bez pulsowania
 uniform float seed = 0.0;
 varying vec3 v_p;
 varying float v_part;
@@ -92,13 +93,13 @@ void fragment() {
 	float along = v_p.z + down;                                        // podłoga i czoło jako jedna rozwinięta płachta
 	float a = 0.0;
 	vec3 c = col;
-	float beat = 0.72 + 0.28 * sin(clock * 11.0 - to_edge * 6.0);
+	float beat = mix(0.72 + 0.28 * sin(clock * 11.0 - to_edge * 6.0), 0.86, calm);
 	if (kind == 0) {
 		vec2 q = vec2(x, along * 0.9);
 		float d = to_edge;
 		if (v_part > 1.5) {
 			float w = (x > 0.0) ? span.y : -span.x;
-			d = pow(pow(abs(x) / w, 3.0) + pow(max(v_p.y, 0.0) / high, 3.0), 0.3333);
+			d = pow(pow(abs(x) / w, 10.0) + pow(max(v_p.y, 0.0) / high, 10.0), 0.1);      // prostokąt jak na serwerze, tylko z miękkimi rogami
 			q = vec2(length(v_p.xy) * 1.1, atan(v_p.y, x) * 2.6 + 9.0);
 		}
 		float on = smoothstep(0.0, 0.24, grow * 1.28 - d - 0.16 * vn(q * 1.6 + seed));
@@ -182,10 +183,10 @@ float lift(vec2 p, out float u) {
 }
 void vertex() {
 	float u;
+	float side_u;
 	float h = lift(VERTEX.xz, u);
-	float hx = lift(VERTEX.xz + vec2(0.06, 0.0), u);
-	float hz = lift(VERTEX.xz + vec2(0.0, 0.06), u);
-	lift(VERTEX.xz, u);
+	float hx = lift(VERTEX.xz + vec2(0.06, 0.0), side_u);
+	float hz = lift(VERTEX.xz + vec2(0.0, 0.06), side_u);
 	v_u = u;
 	v_h = h * UV.y;
 	v_top = UV.y;
@@ -250,9 +251,10 @@ var _slabs: MultiMeshInstance3D
 var _slab: Array[Dictionary] = []
 var _slab_i := 0
 var _trail: MeshInstance3D
-var _trail_pts: Array = []       ## [koniec szponu, nadgarstek, wiek s] w układzie świata
+var _trail_pts := {"l": [], "r": []}      ## na rękę: [koniec szponu, nadgarstek, wiek s] w układzie świata
 var _seq := -1
 var _was_move := 0
+var _broke := false               ## płyty nad tym wynurzeniem już pękły (klient poznaje miejsce dopiero z `_sync`)
 var _trail_x := INF
 var _rng := RandomNumberGenerator.new()
 var _t := 0.0
@@ -341,14 +343,16 @@ func _mark(nm: String, kind: int, col: Color, mesh: Mesh) -> void:
 
 # ---------------------------------------------------------------- klatka
 
-## Jedna klatka. `model` to `enemy3d.gd` bestii albo null, `clip` granice hali [px świata] w osi x.
+## Jedna klatka. `model` to `enemy3d.gd` bestii albo null, `clip` granice hali [px świata] w osi x. Śpiąca i martwa nie mają efektów.
 func sync(delta: float, model: Node3D, clip: Vector2) -> void:
 	var info: Dictionary = boss.view_info()
-	var alive: bool = bool(info["alive"]) and boss.is_visible_in_tree()
-	visible = alive
-	if not alive:
-		_clear()
+	var fights: bool = bool(info["alive"]) and int(info["state"]) != int(boss.State.DORMANT) and boss.is_visible_in_tree()
+	if not fights:
+		if visible:
+			_clear()
+		visible = false
 		return
+	visible = true
 	_t += delta
 	position = Level3D.px_to_m(boss.global_position)
 	var move := int(info["move"])
@@ -378,12 +382,17 @@ func _clear() -> void:
 	_wave.visible = false
 	_maw.visible = false
 	_light.visible = false
-	_trail_pts.clear()
+	for k: String in _trail_pts:
+		(_trail_pts[k] as Array).clear()
 	_trail.visible = false
+	(_trail.mesh as ImmediateMesh).clear_surfaces()
 	for s in _slab:
 		s["on"] = false
+	_slabs.multimesh.visible_instance_count = 0
 	_slabs.visible = false
 	_trail_x = INF
+	_was_move = 0
+	_broke = false
 	_seq = -1
 
 ## Pokazuje albo gasi znacznik; parametry zmienia tylko pokazywany, więc gasnący zostaje taki, jaki był.
@@ -400,6 +409,7 @@ func _show_mark(nm: String, on: bool, delta: float, prm := {}) -> void:
 			mat.set_shader_parameter(k, prm[k])
 	mat.set_shader_parameter("level", float(m["level"]))
 	mat.set_shader_parameter("clock", _t)
+	mat.set_shader_parameter("calm", 1.0 if Settings.reduce_fx else 0.0)
 	if on:
 		m["at"] = global_position + (prm.get("offset", Vector3.ZERO) as Vector3)
 	n.global_position = m["at"]
@@ -417,7 +427,7 @@ func _tick_lash(delta: float, info: Dictionary) -> void:
 	var side := float(info["atk_side"] if wind else info["strike_side"])
 	if absf(side) < 0.5 and absf(float(info["face"])) > 0.1:
 		side = signf(float(info["face"]))
-	var far := float(boss.LASH_RANGE_X) * PX
+	var far := float(boss.LASH_RANGE_X + boss.LASH_SLACK) * PX
 	var near := float(boss.LASH_BACK) * PX if absf(side) > 0.5 else far
 	_show_mark("lash", true, delta, {
 		"span": Vector2(-near if side >= 0.0 else -far, far if side >= 0.0 else near),
@@ -465,7 +475,7 @@ func _tick_emerge(delta: float, info: Dictionary) -> void:
 ## Żar gardła, światło garbu i pęknięć: jedno źródło, bo te stany się wykluczają.
 func _tick_glow(info: Dictionary, pts: Dictionary, move: int) -> void:
 	var calm := bool(Settings.reduce_fx)
-	var pulse := 0.5 + 0.5 * sin(_t * (6.0 if int(info["phase"]) >= 2 else 3.0))
+	var pulse := 0.5 if calm else 0.5 + 0.5 * sin(_t * (6.0 if int(info["phase"]) >= 2 else 3.0))
 	var up := 1.0 - clampf(float(info["sink"]) * 2.5, 0.0, 1.0)
 	var spit := bool(info["spitting"])
 	_maw.visible = (spit or bool(info["stunned"]) or bool(info["maw_open"])) and up > 0.01
@@ -524,34 +534,36 @@ func _bleed(opened: Array) -> void:
 
 ## Kanciaste odłamki betonu, cieniowane: w ciemności nie świecą.
 func _chips(at: Vector2, n: int) -> void:
-	Vfx.burst_fx(at, {"mesh": "chip", "shaded": true, "color": Color(0.30, 0.28, 0.25), "amount": n, "life": 0.9, "dir": Vector2.UP, "spread": 55.0,
+	Vfx.burst_fx(at, {"mesh": "chip", "shaded": true, "color": Color(0.30, 0.28, 0.25), "amount": maxi(1, roundi(n * Settings.vfx_mult())), "life": 0.9, "dir": Vector2.UP, "spread": 55.0,
 		"vmin": 50.0, "vmax": 150.0, "gravity": Vector2(0, 420), "smin": 1.2, "smax": 3.2, "box": Vector2(10.0, 1.0)})
 
 ## Smuga za szponem: krótka zamglona wstęga w zamachu i w chwili uderzenia.
 func _tick_claws(delta: float, info: Dictionary, pts: Dictionary) -> void:
-	for e: Array in _trail_pts:
-		e[2] += delta
-	while not _trail_pts.is_empty() and (float(_trail_pts[0][2]) > 0.13 or _trail_pts.size() > CLAW_TRAIL):
-		_trail_pts.pop_front()
 	var wind := int(info["atk"]) == int(boss.Atk.LASH)
 	var side := float(info["atk_side"] if wind else info["strike_side"])
 	var swing := wind and float(info["windup_left"]) < 0.17 or not wind and float(info["strike_t"]) < 0.05 and String(info["attack_action"]) == "lash"
-	if swing and absf(side) > 0.5 and pts.has("claw_r"):
-		var key := "l" if side < 0.0 else "r"
-		_trail_pts.append([pts["claw_" + key], pts["wrist_" + key], 0.0])
-	_trail.visible = _trail_pts.size() > 1
 	var im := _trail.mesh as ImmediateMesh
-	im.clear_surfaces()
-	if not _trail.visible:
-		return
-	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for e: Array in _trail_pts:
-		var a := 0.30 * (1.0 - float(e[2]) / 0.13)
-		im.surface_set_color(Color(0.45, 0.20, 0.15, a))
-		im.surface_add_vertex(e[0])
-		im.surface_set_color(Color(0.25, 0.05, 0.04, a * 0.15))
-		im.surface_add_vertex((e[0] as Vector3).lerp(e[1], 1.35))
-	im.surface_end()
+	if im.get_surface_count() > 0:
+		im.clear_surfaces()
+	for key: String in _trail_pts:
+		var pt: Array = _trail_pts[key]
+		for e: Array in pt:
+			e[2] += delta
+		while not pt.is_empty() and (float(pt[0][2]) > 0.13 or pt.size() > CLAW_TRAIL):
+			pt.pop_front()
+		if swing and side * (-1.0 if key == "l" else 1.0) > -0.5 and pts.has("claw_" + key):      # bez strony biją obie ręce
+			pt.append([pts["claw_" + key], pts["wrist_" + key], 0.0])
+		if pt.size() < 2:
+			continue
+		im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		for e: Array in pt:
+			var a := 0.30 * (1.0 - float(e[2]) / 0.13)
+			im.surface_set_color(Color(0.45, 0.20, 0.15, a))
+			im.surface_add_vertex(e[0])
+			im.surface_set_color(Color(0.25, 0.05, 0.04, a * 0.15))
+			im.surface_add_vertex((e[0] as Vector3).lerp(e[1], 1.35))
+		im.surface_end()
+	_trail.visible = im.get_surface_count() > 0
 
 # ---------------------------------------------------------------- płyty podłogi
 
@@ -573,8 +585,9 @@ func _tick_slabs(delta: float, info: Dictionary, move: int) -> void:
 			_new_slab(global_position + Vector3(dir * 1.15, 0.0, z), "trail", Vector2(dir * 0.8, signf(z)), _rng.randf_range(0.42, 0.72), _rng.randf_range(0.7, 1.1))
 	else:
 		_trail_x = INF
-	if emerging and _was_move != move:
-		var c := Level3D.px_to_m(boss.emerge_mark) if (boss.emerge_mark as Vector2).is_finite() else global_position
+	if emerging and not _broke and (boss.emerge_mark as Vector2).is_finite():
+		_broke = true
+		var c := Level3D.px_to_m(boss.emerge_mark)
 		var r := float(boss.EMERGE_R) * PX
 		for i in EMERGE_SLABS:
 			var k := sqrt((float(i) + 0.6) / float(EMERGE_SLABS))                 # równo rozsiane po całej strefie ciosu
@@ -582,6 +595,7 @@ func _tick_slabs(delta: float, info: Dictionary, move: int) -> void:
 			var off := Vector3(cos(ang) * r * 0.9 * k, 0.0, -0.45 + sin(ang) * 1.15 * k)
 			_new_slab(c + off, "emerge", Vector2(off.x, off.z + 0.45), _rng.randf_range(0.5, 0.95), 1.15 - 0.7 * k)
 	if _was_move == int(boss.Move.EMERGE) and not emerging:
+		_broke = false
 		for s in _slab:
 			if s["on"] and s["kind"] == "emerge":
 				s["throw"] = 0.0
@@ -590,6 +604,7 @@ func _tick_slabs(delta: float, info: Dictionary, move: int) -> void:
 		Vfx.splash(boss.get_parent(), at + Vector2(16.0, -1.0), 2.6)
 		_chips(at + Vector2(0.0, -3.0), 12)
 	var g := 1.0 - clampf(float(info["move_left"]) / maxf(float(info["move_dur"]), 0.01), 0.0, 1.0) if emerging else 1.0
+	var shake := 0.0 if Settings.reduce_fx else 1.0
 	var mm := _slabs.multimesh
 	var n := 0
 	for s in _slab:
@@ -609,8 +624,8 @@ func _tick_slabs(delta: float, info: Dictionary, move: int) -> void:
 				continue
 		elif float(s["throw"]) < 0.0:
 			var w := g * g * float(s["amp"])
-			y = 0.62 * w + 0.03 * g * sin(_t * 34.0 + float(s["yaw"]) * 7.0)
-			tilt = 0.62 * w + 0.05 * g * sin(_t * 27.0 + float(s["yaw"]) * 5.0)
+			y = 0.62 * w + 0.03 * shake * g * sin(_t * 34.0 + float(s["yaw"]) * 7.0)
+			tilt = 0.62 * w + 0.05 * shake * g * sin(_t * 27.0 + float(s["yaw"]) * 5.0)
 			s["lift"] = y
 			s["tilt"] = tilt
 		else:                                              # wyrzucone: łuk w bok od środka, potem leżą i zapadają się w wodę

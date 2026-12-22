@@ -9,6 +9,8 @@ extends Node
 ## krzyk fazy 3 otwiera bramę, śmierć → ekstrakcja.
 ## E2: cykl wynurzenie → ryk → seria → zanurzenie → przejście pod podłogą → zapowiedź → wynurzenie w innej gardzieli; pod podłogą
 ## nietrafialna i bez celu dla botów; cios wynurzenia w stojącego na gardzieli; wybór gardzieli przeciw kampieniu i za obrażenia; „ból”.
+## Etap 3 AAA: zegary widoku, zdarzenia szybsze od `_sync` i `_sync` spóźniony za nimi (klient), efekty walki (`vein_fx.gd`): znacznik macki
+## równy strefie serwera, płyty dopiero w znanym miejscu wynurzenia, restart bez resztek; śmierć pod podłogą.
 ## Mapa 1.3. Wynik: linie [VEIN-TEST] i kod wyjścia (0 = OK) — nadaje się do CI.
 
 const Mission := preload("res://scripts/mission.gd")
@@ -16,6 +18,7 @@ const Combat := preload("res://scripts/combat.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const Lights := preload("res://scripts/lights.gd")
+const VeinFx := preload("res://scripts/vein_fx.gd")
 
 class _ErrLog extends Logger:
 	var n := 0
@@ -97,6 +100,8 @@ func run(m: Node2D) -> void:
 	await _pain()
 	await _etap1_fixes()
 	await _clocks()
+	await _net_order()
+	await _effects()
 	await _sounds()
 	await _checkpoint_restart()
 	await _phase3_release()
@@ -626,7 +631,7 @@ func _etap1_fixes() -> void:
 
 ## Etap 3 zmienia tylko widok: okna, zasięgi i HP muszą zostać te same co przed nim (1.7.945).
 const FIGHT := {
-	"BASE_HP": 750.0, "MAW_WINDOW": 1.0, "ATK_GAP": 2.0, "ATK_GAP_ENRAGED": 1.5, "LASH_RANGE_X": 64.0, "LASH_RANGE_Y": 70.0, "LASH_WINDUP": 0.75,
+	"BASE_HP": 750.0, "MAW_WINDOW": 1.0, "ATK_GAP": 2.0, "ATK_GAP_ENRAGED": 1.5, "LASH_RANGE_X": 64.0, "LASH_SLACK": 6.0, "LASH_RANGE_Y": 70.0, "LASH_WINDUP": 0.75,
 	"LASH_CD": 2.6, "SPIT_WINDUP": 0.8, "SPIT_CD": 3.4, "SPIT_GRAVITY": 520.0, "SPIT_HIT_R": 11.0, "SWEEP_RANGE": 170.0, "SWEEP_WINDUP": 0.9,
 	"SWEEP_CD": 6.0, "SWEEP_SPEED": 260.0, "SWEEP_HALF": 10.0, "ROAR_T": 0.6, "BURST": 3, "BURST_ENRAGED": 4, "SINK_T": 0.7, "EMERGE_T": 1.2,
 	"EMERGE_R": 40.0, "TRAVEL_MIN": 1.5, "TRAVEL_MAX": 2.5, "PAIN_FRAC": 0.12, "TURN_T": 0.3, "LASH_BACK": 16.0, "HUMP_MULT": 0.2,
@@ -690,7 +695,7 @@ func _clocks() -> void:
 		step = maxf(step, d - maxf(prev, 0.0))
 		prev = d
 	check("garb: model schodzi płynnie do %.0f px (krok najwyżej %.2f px), paszcza do %.0f px" % [prev, step, boss.SINK_DEPTH],
-		mono and step < 1.0 and is_equal_approx(prev, boss.HUMP_DEPTH) and is_equal_approx(boss.view_depth(0.0), 0.0) and boss.SINK_DEPTH > boss.HURT_SIZE.y)
+		mono and step < 1.25 and is_equal_approx(prev, boss.HUMP_DEPTH) and is_equal_approx(boss.view_depth(0.0), 0.0) and boss.SINK_DEPTH > boss.HURT_SIZE.y)
 
 	# klient: własny zegar między `_sync` (10 Hz, opóźnienie i drgania); zamach nie może się cofać ani rozjechać z serwerem
 	boss.set_physics_process(false)
@@ -745,6 +750,174 @@ func _clocks() -> void:
 	player.hp = player.max_hp()
 	player._invuln = 0.0
 	await _ticks(2)
+
+## Klient (`_sync` bez symulacji serwera) w zapowiedzi ataku `a`, na etapie ruchu `mv`.
+func _net_wind(a: int, mv: int, em := Vector2.INF) -> void:
+	boss._sync(boss.State.AWAKE, 500.0, boss.max_hp, a, false, false, 1, 0, Vector2.INF, boss.global_position, mv, 1.0 if mv == int(boss.Move.TRAVEL) else 0.0,
+		em, 1.0, false, -1.0, false, 1.0 if a != 0 else 0.0, int(boss._hit_seq), Vector2.ZERO, PackedFloat32Array([0.04, 0.75, 0.0, 0.02, 2.0]))
+
+## Klient: zdarzenia idą kanałem niezawodnym i bywają szybsze od `_sync`. Stan ma się zmienić ze zdarzeniem, a `_sync` sprzed niego nie może
+## go cofnąć: przedtem cios nie miał rozbłysku, zamach wracał, a przy zapowiedzi wynurzenia ciało i światło skakały.
+func _net_order() -> void:
+	_calm()
+	boss.set_physics_process(false)
+	var bad: Array[String] = []
+	for c: Array in [["lash_go", boss.Atk.LASH, 1.0], ["sweep_go", boss.Atk.SWEEP, 0.0], ["blinded", boss.Atk.SPIT, 0.0], ["sink", boss.Atk.LASH, 0.0]]:
+		boss._sim_t += boss.LATE_SYNC_T + 0.1
+		_net_wind(c[1], boss.Move.UP)
+		var wound: bool = int(boss.atk) == int(c[1]) and int(boss.move) == int(boss.Move.UP)
+		boss._event(c[0], c[2])
+		var state := func() -> bool:
+			return int(boss.atk) == 0 and not boss.winding and not boss.spitting and (int(boss.move) == int(boss.Move.SINK)) == (c[0] == "sink") \
+				and boss.stunned == (c[0] == "blinded") and boss.maw_open == (c[0] == "blinded")
+		var now: bool = state.call()
+		_net_wind(c[1], boss.Move.UP)
+		var held: bool = state.call()
+		if c[0] == "sink":
+			held = held and is_equal_approx(float(boss.view_info()["move_left"]), boss.SINK_T)
+		boss._sim_t += boss.LATE_SYNC_T + 0.1
+		_net_wind(c[1], boss.Move.UP)
+		if not (wound and now and held and int(boss.atk) == int(c[1])):
+			bad.append("%s: przedtem %s, od razu %s, po spóźnionym %s, następna zapowiedź %s" % [c[0], str(wound), str(now), str(held), str(int(boss.atk) == int(c[1]))])
+	check("klient: cios, oślepienie i zanurzenie kończą zapowiedź od razu, a spóźniony `_sync` jej nie przywraca %s" % str(bad), bad.is_empty())
+	boss._sim_t += boss.LATE_SYNC_T + 0.1
+	_net_wind(0, boss.Move.TRAVEL)
+	boss._event("emerge_warn", 1.1)
+	var vi: Dictionary = boss.view_info()
+	check("klient: zapowiedź wynurzenia przed `_sync` ma od razu cały zegar (zostało %.2f z %.2f s)" % [vi["move_left"], vi["move_dur"]],
+		int(vi["move"]) == int(boss.Move.EMERGE) and is_equal_approx(float(vi["move_left"]), 1.1) and is_equal_approx(float(vi["move_dur"]), 1.1))
+	# zabita pod podłogą: zwłoki wypływają u klienta, niezależnie od tego, co przyjdzie pierwsze
+	var deep: Array[float] = []
+	for first: String in ["death", "sync"]:
+		boss._sim_t += boss.LATE_SYNC_T + 0.1
+		_net_wind(0, boss.Move.TRAVEL)
+		boss._sink_vis = 1.0
+		if first == "death":
+			boss._event("death")
+		else:
+			_net_move(boss.State.DEAD, boss.Move.UP, 0.0)
+		for i in 24:
+			boss._sink_vis = move_toward(boss._sink_vis, boss.sink, boss.SINK_VIS_RATE / 60.0)
+		deep.append(float(boss.view_info()["sink"]))
+	check("klient: zabita w przejściu wypływa (zanurzenie %s)" % str(deep), deep == [0.0, 0.0])
+	boss._event("death")
+	var falling: bool = boss._fall_t > 0.0
+	boss._clear_brood()
+	check("restart tuż po śmierci: bez spóźnionego uderzenia zwłok", falling and boss._fall_t <= 0.0)
+	_net_move(boss.State.AWAKE, boss.Move.UP)
+	boss._reset_view_clock()
+	boss._sink_vis = 0.0
+	boss.set_physics_process(true)
+	await _ticks(2)
+	_calm()
+
+func _fx_slabs(fx: Node3D, kind: String) -> Array:
+	return (fx._slab as Array).filter(func(s: Dictionary) -> bool: return s["on"] and s["kind"] == kind)
+
+## Efekty walki na prawdziwym stanie bossa (bez okna): co i gdzie widać, i czy restart sprząta.
+func _effects() -> void:
+	_calm()
+	boss.set_physics_process(false)
+	var calm0: bool = Settings.reduce_fx
+	var home := player.global_position
+	var clip := Vector2(level.arena_rect.position.x, level.arena_rect.end.x)
+	var fx: Node3D = VeinFx.new()
+	main.add_child(fx)
+	fx.setup(boss, 1)
+	var run := func(n: int) -> void:
+		for i in n:
+			fx.sync(1.0 / 60.0, null, clip)
+	var lit := func() -> Array:
+		return (fx._marks as Dictionary).keys().filter(func(k: String) -> bool: return (fx._marks[k]["node"] as Node3D).visible)
+	Settings.reduce_fx = false
+	boss._sim_t += 1.0
+	_net_move(boss.State.AWAKE, boss.Move.UP)
+	run.call(2)
+
+	# macka: znacznik kończy się tam, gdzie serwer przestaje trafiać
+	boss.face = 1.0
+	boss._face_vis = 1.0
+	_net_wind(boss.Atk.LASH, boss.Move.UP)
+	run.call(20)
+	var mat: ShaderMaterial = fx._marks["lash"]["mat"]
+	var span: Vector2 = (mat.get_shader_parameter("span") as Vector2) / VeinFx.PX
+	var high: float = float(mat.get_shader_parameter("high")) / VeinFx.PX
+	var wrong: Array[String] = []
+	for c: Array in [[Vector2(span.y - 1.0, 0.0), true], [Vector2(span.y + 1.0, 0.0), false], [Vector2(20.0, 1.0 - high), true], [Vector2(20.0, -1.0 - high), false]]:
+		player.global_position = boss.global_position + (c[0] as Vector2)
+		if boss._players_in_reach(boss.LASH_SLACK).has(player) != bool(c[1]):
+			wrong.append(str(c[0]))
+	player.global_position = home
+	check("efekty: znacznik macki pokrywa się ze strefą serwera (%.0f…%.0f px, do %.0f px w górę; niezgodne %s)" % [span.x, span.y, high, str(wrong)],
+		wrong.is_empty() and is_equal_approx(span.x, -boss.LASH_BACK) and lit.call() == ["lash"])
+	var beat: float = mat.get_shader_parameter("calm")
+	Settings.reduce_fx = true
+	run.call(1)
+	check("efekty: „Reduce Effects” wyłącza pulsowanie znaczników", is_zero_approx(beat) and is_equal_approx(float(mat.get_shader_parameter("calm")), 1.0))
+	Settings.reduce_fx = false
+	boss._event("lash_go", 1.0)
+	run.call(1)
+	var flash: float = mat.get_shader_parameter("flash")
+	boss._strike_t = 1.0
+	run.call(30)
+	check("efekty: cios rozbłyska od razu ze zdarzeniem (%.2f), potem strefa gaśnie %s" % [flash, str(lit.call())], flash > 0.9 and (lit.call() as Array).is_empty())
+
+	# fala: czoło tam, gdzie liczy je serwer
+	boss._event("sweep_go")
+	boss._wave_t = 0.3
+	run.call(1)
+	var front: float = float((fx._wave_mat as ShaderMaterial).get_shader_parameter("front")) / VeinFx.PX
+	check("efekty: czoło fali w miejscu ciosu (%.1f px, serwer %.1f)" % [front, 24.0 + 0.3 * boss.SWEEP_SPEED], fx._wave.visible and absf(front - 24.0 - 0.3 * boss.SWEEP_SPEED) < 0.1)
+	boss._wave_t = -1.0
+	run.call(30)
+
+	# wynurzenie u klienta: zdarzenie przed `_sync`, który dopiero przynosi miejsce
+	boss._sim_t += 1.0
+	_net_wind(0, boss.Move.TRAVEL)
+	run.call(5)
+	boss._event("emerge_warn", 1.2)
+	run.call(2)
+	var early := _fx_slabs(fx, "emerge").size()
+	var glow: float = fx._light.light_energy
+	var at: Vector2 = boss.global_position + Vector2(90.0, 0.0)
+	boss.emerge_mark = at
+	run.call(3)
+	var slabs := _fx_slabs(fx, "emerge")
+	var off := 0.0
+	for s: Dictionary in slabs:
+		off = maxf(off, absf((s["at"] as Vector3).x / VeinFx.PX - at.x))
+	check("efekty: podłoga pęka dopiero w znanym miejscu (przed `_sync` %d płyt, światło %.2f; potem %d płyt do %.0f px od gardzieli)" % [early, glow, slabs.size(), off],
+		early == 0 and glow < 0.6 and slabs.size() == VeinFx.EMERGE_SLABS and off <= boss.EMERGE_R)
+
+	# restart misji w tej chwili: uśpiona bez resztek, a następne wynurzenie pęka od nowa
+	boss.state = boss.State.DORMANT
+	run.call(1)
+	var left := _fx_slabs(fx, "emerge").size() + _fx_slabs(fx, "trail").size() + int(fx._slabs.multimesh.visible_instance_count) + (lit.call() as Array).size()
+	var dark: bool = not fx.visible and not fx._light.visible and not fx._maw.visible and not fx._wave.visible and not fx._trail.visible
+	boss.state = boss.State.AWAKE
+	run.call(1)
+	check("efekty: restart gasi wszystko (zostało %d), a następna zapowiedź pęka od nowa (%d płyt)" % [left, _fx_slabs(fx, "emerge").size()],
+		left == 0 and dark and fx.visible and _fx_slabs(fx, "emerge").size() == VeinFx.EMERGE_SLABS)
+	boss.emerge_mark = Vector2.INF
+	boss.move = boss.Move.UP
+	run.call(200)
+	check("efekty: wyrzucone płyty zapadają się i znikają (%d)" % int(fx._slabs.multimesh.visible_instance_count), int(fx._slabs.multimesh.visible_instance_count) == 0)
+	fx.queue_free()
+	var warm := VeinFx.warm_nodes(1)
+	var full := warm.size() == 4
+	for n in warm:
+		var mesh: Mesh = (n as MeshInstance3D).mesh if n is MeshInstance3D else (n as MultiMeshInstance3D).multimesh.mesh
+		full = full and mesh != null and mesh.get_surface_count() > 0
+		n.free()
+	check("efekty: rozgrzewka potoków karty obejmuje wszystkie cztery materiały", full)
+	Settings.reduce_fx = calm0
+	_net_move(boss.State.AWAKE, boss.Move.UP)
+	boss._reset_view_clock()
+	boss.set_physics_process(true)
+	await _ticks(2)
+	_calm()
+	boss._up_t = 0.0
+	boss._burst_n = 0
 
 # ---------------------------------------------------------------- Etap 5 AAA: dźwięki
 
@@ -817,7 +990,7 @@ func _sounds() -> void:
 	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
 	check("sieć: `_sync` spóźniony za zdarzeniem śmierci nie budzi zwłok ani pętli drążenia (stan %d)" % int(boss.state),
 		int(boss.state) == int(boss.State.DEAD) and not boss.visible and not _loop_on())
-	boss._died_t = -100.0
+	boss._late_ev = ""
 	_net_move(boss.State.AWAKE, boss.Move.UP)
 	await _ticks(2)
 
@@ -994,8 +1167,19 @@ func _phase3_release() -> void:
 
 func _death() -> void:
 	var mission: Node = main.mission
+	boss._travel_from = boss.position              # zabita w oświetlony garb: najtrudniejszy przypadek, bo model jest wtedy pod podłogą
+	boss._travel_to = boss.position
+	boss._travel_dur = 30.0
+	boss.sink = 1.0
+	boss._set_move(boss.Move.TRAVEL, 30.0)
+	await _wait(0.4)
+	var deep: float = boss.view_info()["sink"]
+	boss._set_hump(true)
 	boss.take_bullet(boss.global_position + Vector2(-20, 0), 1.0e9)
 	await _ticks(5)
+	await _wait(0.4)
+	check("zabita w przejściu wypływa spod podłogi (zanurzenie %.2f → %.2f)" % [deep, boss.view_info()["sink"]],
+		int(boss.state) == int(boss.State.DEAD) and deep > 0.99 and is_zero_approx(float(boss.view_info()["sink"])))
 	check("Żyła martwa → ekstrakcja, brama otwarta", mission.phase == Mission.Phase.EXTRACT and not bool(level.vein_gate_closed))
 	await get_tree().create_timer(player.ARENA_CAM_T + 0.2).timeout
 	check("po walce kamera wraca do gracza", not player.arena_cam_on())

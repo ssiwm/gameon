@@ -64,6 +64,7 @@ const ATK_GAP_ENRAGED := 1.5
 
 const LASH_RANGE_X := 64.0
 const DECK_NEAR := 32.0           ## px od osi: tu szuka pomostu obok gardzieli (deski zaczynają się 24 px od niej)
+const LASH_SLACK := 6.0            ## px: o tyle dalej niż LASH_RANGE_X sięga sam cios (zapowiedź rusza dopiero dla celu w LASH_RANGE_X); znacznik strefy pokazuje całość
 const LASH_RANGE_Y := 70.0
 const LASH_WINDUP := 0.75
 const LASH_CD := 2.6
@@ -121,7 +122,7 @@ const WARN_PITCH_MIN := 0.85      ## dźwięk zapowiedzi: najwolniejsze i najszy
 const WARN_PITCH_MAX := 1.2
 const WARN_GAP := 0.2             ## s: gdy dźwięk zapowiedzi skończyłby się wcześniej niż tyle przed ciosem, rusza później, a do tej chwili gra cichy pomruk
 const DEATH_FALL_T := 0.84        ## s od śmierci do uderzenia cielska o posadzkę (`vein_motion.gd: _thud`)
-const LATE_SYNC_T := 0.5          ## s: tyle po zdarzeniu śmierci spóźniony `_sync` żywej Żyły jest pomijany (osobne kanały ENet)
+const LATE_SYNC_T := 0.5          ## s: tyle po zdarzeniu spóźniony `_sync` sprzed niego jest pomijany (osobne kanały ENet, `_stale`)
 const WAIT_ROAR := 12.0           ## hala Żyły: co tyle s ryk z dna, gdy gniazda padły, a nikt nie wszedł (`VEIN_PLAN.md` §6.3)
 
 ## Pozycja paszczy zgodna z modelem 3D (środek paszczy na 52% z 58 px wysokości), taka sama z oknem i bez (B1).
@@ -214,8 +215,8 @@ var _warn_key := ""                   ## zapowiedź, która czeka na swój momen
 var _warn_t := 0.0
 var _warn_vol := 0.0
 var _warn_pitch := 1.0
-var _emerge_warn_t := -100.0          ## jak `_died_t`, dla zapowiedzi wynurzenia: spóźniony `_sync` z przejścia nie włącza z powrotem pętli drążenia
-var _died_t := -100.0                 ## chwila (_sim_t) zdarzenia śmierci u tego peera
+var _late_ev := ""                    ## klient: ostatnie zdarzenie, które wyprzedziło `_sync` (cios, oślepienie, zanurzenie, zapowiedź wynurzenia, śmierć)…
+var _late_t := -100.0                 ## …i jego chwila (`_sim_t`): starszy `_sync` nie cofa zwłok, ciosu ani etapu ruchu
 var _travel_loop_on := false
 var _atk_seq := 0                     ## licznik wykonanych ciosów dla widoku 3D (B3/B8)
 var _atk_action := ""                 ## „lash” / „spit” / „sweep”
@@ -256,9 +257,10 @@ func _maw_point() -> Vector2:
 	var down := Vector2(_face_vis * MAW_SIDE_PX, _sink_vis * SINK_DEPTH)   # zanurzona: paszcza schodzi z modelem; obrócona: idzie w bok
 	return MAW_POS_3D + down
 
-## O ile px schodzi rysowany model przy zanurzeniu `s` 0–1 (`_sink_vis`). Zapowiedź wynurzenia to `sink` 1 → 0,65.
+## O ile px schodzi rysowany model przy zanurzeniu `s` 0–1 (`_sink_vis`). Zapowiedź wynurzenia to `sink` 1 → 0,65. Rusza powoli: zanim ciało
+## zejdzie, macki muszą się zwinąć, bo przed czołem gruntu wisiałyby w powietrzu.
 static func view_depth(s: float) -> float:
-	return HEAVE_DEPTH * s / 0.65 if s < 0.65 else lerpf(HEAVE_DEPTH, HUMP_DEPTH, (s - 0.65) / 0.35)
+	return HEAVE_DEPTH * pow(s / 0.65, 2.0) if s < 0.65 else lerpf(HEAVE_DEPTH, HUMP_DEPTH, (s - 0.65) / 0.35)
 
 ## Garb: w przejściu oświetlony — strefa trafień zmniejszona do garbu i włączona bez ciała ruchu (każdy peer, przy zmianie).
 func _set_hump(on: bool) -> void:
@@ -459,7 +461,6 @@ func _physics_process(delta: float) -> void:
 	_strike_t += delta
 	if state == State.DEAD:
 		_tick_death_fx(delta)
-		_sink_vis = move_toward(_sink_vis, 0.0, delta * SINK_VIS_RATE)      # zabita pod podłogą: zwłoki wypływają, zamiast zniknąć
 	if not NoiseMgr.is_server():
 		_tick_view_clock(delta)
 		position = _snaps.pos(_remote_pos)                   # droga z bufora stanów (net_snaps.gd)
@@ -802,7 +803,7 @@ func _resolve_attack() -> void:
 	_set_atk(Atk.NONE)
 	match a:
 		Atk.LASH:
-			for p in _players_in_reach(6.0):
+			for p in _players_in_reach(LASH_SLACK):
 				if _anchors.is_empty() or face == 0.0 or (p.global_position.x - position.x) * signf(face) >= -LASH_BACK:
 					p.deliver_hit(1, global_position, "vein")       # hala: tylko przed sobą (D6) — za plecami bezpiecznie
 			_event.rpc("lash_go", side)
@@ -1048,8 +1049,8 @@ func _clear_brood() -> void:
 	_clear_spits()
 	_wave_t = -1.0
 	_stop_warn()                      # restart misji: `reset_enemy` działa tylko na serwerze, a zapowiedź gra u każdego
-	_died_t = -100.0
-	_emerge_warn_t = -100.0
+	_fall_t = 0.0
+	_late_ev = ""
 
 # ---------------------------------------------------------------- obrażenia
 
@@ -1197,10 +1198,8 @@ func _send_state(now: bool) -> void:
 func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl: int, sm := Vector2.INF, pos := Vector2.INF,
 		mv := 0, sk := 0.0, em := Vector2.INF, fc := 0.0, hl := false, t := -1.0, learned := false,
 		as_side := 0.0, hseq := 0, hat := Vector2.ZERO, clock := PackedFloat32Array()) -> void:
-	if s == State.AWAKE and state == State.DEAD and _sim_t - _died_t < LATE_SYNC_T:
-		return                                   # wysłany przed śmiercią, dotarł po niej: nie budzi zwłok ani pętli drążenia
-	if s == State.AWAKE and mv == Move.TRAVEL and move == Move.EMERGE and _sim_t - _emerge_warn_t < LATE_SYNC_T:
-		return                                   # wysłany przed zapowiedzią wynurzenia, dotarł po niej
+	if s == State.AWAKE and _sim_t - _late_t < LATE_SYNC_T and _stale(a, mv):
+		return
 	if s != State.AWAKE:
 		_stop_warn()
 	if s == State.DORMANT and state != State.DORMANT:
@@ -1259,6 +1258,34 @@ func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl:
 		_set_hump(true)
 	_sync_travel_loop()
 
+## Klient: `_sync` żywej Żyły wysłany przed ostatnim zdarzeniem, a odebrany po nim. Cofnąłby ją do stanu, który już minął. Następny atak
+## zaczyna się dopiero po przerwie dłuższej niż LATE_SYNC_T, więc nowej zapowiedzi to nie zatrzyma.
+func _stale(a: int, mv: int) -> bool:
+	match _late_ev:
+		"death":
+			return true                          # budziłby zwłoki i pętlę drążenia
+		"emerge_warn":
+			return mv == Move.TRAVEL
+		"sink":
+			return mv == Move.UP
+		"cut":
+			return a != Atk.NONE                 # cios padł albo został przerwany
+	return false
+
+## Klient: zdarzenie zmienia stan od razu, nie czekając na `_sync` (niezawodny kanał bywa szybszy).
+func _ahead(ev: String) -> void:
+	_late_ev = ev
+	_late_t = _sim_t
+
+## Nowy etap ruchu ze zdarzenia razem z jego zegarem (na serwerze ma już te same wartości). Bez zegara klient liczyłby pozę i światło od
+## końca etapu i skakał przy najbliższym `_sync`.
+func _enter_move(m: int, t: float) -> void:
+	move = m
+	if t > 0.0:
+		_move_t = t
+		_move_net = t
+		_move_dur = t
+
 @rpc("authority", "call_local", "reliable")
 func _event(kind: String, window := 0.0) -> void:
 	match kind:
@@ -1292,13 +1319,18 @@ func _event(kind: String, window := 0.0) -> void:
 			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -2.0, 0.85)
 		"sink":
 			# zanurzanie: ciężkie wciągnięcie cielska pod zalaną posadzkę
+			_ahead("sink")
+			_set_atk(Atk.NONE)                        # ból przerywa zapowiedź
+			maw_open = false
+			stunned = false
+			_enter_move(Move.SINK, SINK_T)
 			_stop_warn()
 			Audio.play_variant_at("zyla_sink", 2, global_position, Audio.BUS_WORLD, 0.0, 1.0, 0.04)
 			Vfx.splash(get_parent(), global_position + Vector2(0, -2), 1.4)
 		"emerge_warn":
 			# „zaraz tu wyjdzie”: narastające pękanie podłogi i ryk spod wody; u klienta zdarzenie bywa szybsze od `_sync`, a pętla drążenia już milknie
-			move = Move.EMERGE
-			_emerge_warn_t = _sim_t
+			_ahead("emerge_warn")
+			_enter_move(Move.EMERGE, window)
 			_sync_travel_loop()
 			_warn_snd("zyla_emerge_warn", 2, 0.0, window)
 			_shake_near(1.5)
@@ -1307,6 +1339,10 @@ func _event(kind: String, window := 0.0) -> void:
 			_shake_near(3.0)                          # wodę i płyty podłogi wyrzuca vein_fx.gd
 		"blinded":
 			taught_stun = true
+			_ahead("cut")
+			_set_atk(Atk.NONE)
+			stunned = true
+			maw_open = true
 			_stop_warn()
 			Audio.play_variant_at("zyla_stun", 2, global_position, Audio.BUS_STALKER, 0.0, 1.0, 0.03)
 		"enrage":
@@ -1318,7 +1354,9 @@ func _event(kind: String, window := 0.0) -> void:
 			_shake_near(6.0)
 		"death":
 			state = State.DEAD
-			_died_t = _sim_t
+			sink = 0.0                                # każdy peer: zabita pod podłogą wypływa (`_sink_vis`), zamiast w niej zostać
+			_set_atk(Atk.NONE)
+			_ahead("death")
 			_stop_warn()
 			Audio.play_variant_at("zyla_death", 2, global_position, Audio.BUS_STALKER, 1.0, 1.0, 0.02)
 			_shake_near(7.0)
@@ -1336,6 +1374,8 @@ func _event(kind: String, window := 0.0) -> void:
 
 ## Cios padł (zdarzenie niezawodne, każdy peer): widok 3D liczy od tej chwili uderzenie i powrót. Bez strony — w tę, w którą patrzy.
 func _strike(action: String, side: float) -> void:
+	_set_atk(Atk.NONE)                               # klient: zapowiedź kończy się z ciosem, nie z następnym `_sync`
+	_ahead("cut")
 	_atk_seq += 1
 	_atk_action = action
 	_strike_t = 0.0
@@ -1351,6 +1391,7 @@ func _reset_view_clock() -> void:
 	_move_t = 0.0
 	_move_net = 0.0
 	_move_dur = 0.0
+	_late_ev = ""
 
 ## Klient: zegary z `_sync` (10 Hz). Nowy atak albo etap ruchu i duża różnica — od razu, mała dogania się w `_tick_view_clock`.
 func _net_clock(a: int, mv: int, c: PackedFloat32Array) -> void:
@@ -1523,7 +1564,7 @@ func _tick_move_fx(delta: float) -> void:
 
 ## Okruchy betonu z pękającej posadzki (cieniowane bryłki).
 func _rubble(pos: Vector2, n: int, box: float) -> void:
-	Vfx.burst_fx(pos, {"mesh": "chip", "shaded": true, "color": Color(0.30, 0.27, 0.23), "amount": n, "life": 0.7, "dir": Vector2.UP,
+	Vfx.burst_fx(pos, {"mesh": "chip", "shaded": true, "color": Color(0.30, 0.27, 0.23), "amount": maxi(1, roundi(n * Settings.vfx_mult())), "life": 0.7, "dir": Vector2.UP,
 		"spread": 45.0, "vmin": 40.0, "vmax": 110.0, "gravity": Vector2(0, 400), "smin": 0.8, "smax": 2.0, "box": Vector2(box, 1.0)})
 
 ## Bryzg z grzbietów fali (lokalna kosmetyka): kilka miękkich kropel co ułamek sekundy z czoła fali po obu stronach.
