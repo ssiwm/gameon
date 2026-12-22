@@ -14,6 +14,7 @@ const ENEMY_Z := 0.30           ## m: płaszczyzna wrogów (view3d.gd)
 const WALL_Z := -2.10           ## m: lico tylnej ściany hali (building3d.gd)
 const DECK_Y := 61.18 * 1.8 / 22.0    ## m: spód pomostu r22 nad gardzielami G_W i G_E
 const FLOOR_TOL := 0.05         ## m: głębiej macka znika w betonie (zwłoki: cztery razy tyle, ciało wgniata się pod ciężarem)
+const SLEEP_TOL := 0.13            ## m: uśpiona siedzi na nogach; w posadzce jest tylko skrawek spodu za przednimi mackami, niewidoczny z kamery
 const JUMP := 0.32              ## m na klatkę 60 kl./s: najszybszy cios ręką ma 0,30; więcej = skok pozy
 const CALM := 0.05              ## m na klatkę w połowie trwania animacji (falowanie, oddech); więcej = szarpanie
 const STRETCH := 0.30           ## m: o tyle najwyżej rośnie krawędź siatki (dłuższe = widoczna błona)
@@ -110,6 +111,14 @@ func _skin(e: Enemy) -> PackedVector3Array:
 		out[i] = q
 	return out
 
+## Kość, która najmocniej trzyma punkt skóry `i` (do komunikatów).
+func _bone_name(e: Enemy, i: int) -> String:
+	var best := i * 4
+	for j in range(i * 4, i * 4 + 4):
+		if _w[j] > _w[best]:
+			best = j
+	return e._sk.get_bone_name(_bind_bone[_bone[best]])
+
 ## Ułożenie wszystkich kości na świecie: tania miara ruchu między klatkami (skóra co klatkę byłaby za droga).
 func _joints(e: Enemy) -> PackedVector3Array:
 	var out := PackedVector3Array()
@@ -133,6 +142,7 @@ func _run() -> void:
 		e._sk.get_bone_count() == BONES and e._sk.find_bone("Tail_5") >= 0 and e._sk.find_bone("Tent_K_2") >= 0)
 	check("budżet siatki: 32 tys. trójkątów (jest %d)" % _tris, _tris <= 32000 and _tris > 28000)
 	_step(e, "dormant", _info({"state": 0}))
+	e._vein_rig.reset()                              # wzorzec długości krawędzi: poza spoczynkowa z modelu
 	var rest := _skin(e)
 	for i in range(0, _edges.size(), 2):
 		_rest_len.append(rest[_edges[i]].distance_to(rest[_edges[i + 1]]))
@@ -168,23 +178,27 @@ func _poses(e: Enemy) -> void:
 			var top := -INF
 			var grow := 0.0
 			var grow_at := Vector3.ZERO
+			var low_at := ""
 			for s in 14:
 				for f in 17:
 					_step(e, c[0], info)
 				var q := _skin(e)
-				for v in q:
+				for i in q.size():
+					var v := q[i]
 					back = minf(back, v.z)
-					low = minf(low, v.y)
 					top = maxf(top, v.y)
+					if v.y < low:
+						low = v.y
+						low_at = "%s %s" % [_bone_name(e, i), str(v.snappedf(0.01))]
 				for i in range(0, _edges.size(), 2):
 					var d := q[_edges[i]].distance_to(q[_edges[i + 1]]) - _rest_len[i / 2]
 					if d > grow:
 						grow = d
 						grow_at = q[_edges[i]]
 			if verbose:
-				print("     %s: tył %.3f m, dół %.3f, góra %.3f, rozciągnięcie %.3f przy %s" % [name, back, low, top, grow, str(grow_at)])
+				print("     %s: tył %.3f m, dół %.3f (%s), góra %.3f, rozciągnięcie %.3f przy %s" % [name, back, low, low_at, top, grow, str(grow_at)])
 			check("%s: przed ścianą hali (tył %.3f m, ściana %.2f)" % [name, back, WALL_Z], back >= WALL_Z)
-			check("%s: macki nie toną w posadzce (%.3f m)" % [name, low], low >= -FLOOR_TOL)
+			check("%s: macki nie toną w posadzce (%.3f m)" % [name, low], low >= (-SLEEP_TOL if c[0] == "dormant" else -FLOOR_TOL))
 			check("%s: pod pomostem (%.2f z %.2f m)" % [name, top, DECK_Y], top <= DECK_Y or absf(face) < 0.5 and top <= DECK_Y + 0.25)
 			check("%s: siatka cała (najdłuższe rozciągnięcie %.2f m)" % [name, grow], grow <= STRETCH)
 

@@ -209,16 +209,16 @@ func _live_pose(k: float) -> void:
 	var awake := 1.0 - _dormant_k
 	var br := sin(_breath)
 	var hit := _hit_now()
-	# uśpiona: skulona głową i ramionami, tułów stoi, więc macki nie wchodzą w beton
+	# uśpiona: tułów osiada na nogach, głowa i ręce zwieszone pod pancerzem
 	_add("Torso", k * (1.1 * br - 4.0 * _stun_k - 3.0 * _spit_k - 4.0 * _wind_k * _sweep_k), 0.0, 0.0)
-	_add("Spine", k * (8.0 * _dormant_k + 1.4 * br - 6.0 * _stun_k - 4.0 * _spit_k - 5.0 * _wind_k * _sweep_k - 3.0 * hit),
+	_add("Spine", k * (15.0 * _dormant_k + 1.4 * br - 6.0 * _stun_k - 4.0 * _spit_k - 5.0 * _wind_k * _sweep_k - 3.0 * hit),
 			k * (_wind_k * (1.0 - _sweep_k) * _side_s * 13.0 + awake * 2.0 * sin(_look * 0.53)), k * 1.2 * awake * sin(_look * 0.71))
-	_add("Head", k * (10.0 * _dormant_k - 9.0 * _stun_k - 6.0 * _spit_k - 5.0 * _open_k - 5.0 * hit + 1.5 * sin(_breath - 0.8)),
+	_add("Head", k * (20.0 * _dormant_k - 9.0 * _stun_k - 6.0 * _spit_k - 5.0 * _open_k - 5.0 * hit + 1.5 * sin(_breath - 0.8)),
 			k * awake * (4.0 * sin(_look * 0.83) - 7.0 * _wind_k * (1.0 - _sweep_k) * _side_s),
 			k * (awake * 2.0 * sin(_look * 0.61) + 3.5 * _stun_k * sin(_look * 22.0)))
 	_add("Jaw", _jaw * k + 7.0 * hit * k, 0.0, 0.0)
 	# odchylona do tyłu oddaje miejsce ścianie: tułów idzie do przodu, stopy stoją
-	_off[_b["Torso"]] = Vector3(0.0, 0.010 * br * k, k * (0.075 * _stun_k + 0.05 * _spit_k + 0.07 * _wind_k * _sweep_k + 0.01 * _open_k))
+	_off[_b["Torso"]] = Vector3(0.0, k * (0.010 * br - 0.075 * _dormant_k), k * (0.085 * _dormant_k + 0.075 * _stun_k + 0.05 * _spit_k + 0.07 * _wind_k * _sweep_k + 0.01 * _open_k))
 	for s: float in [-1.0, 1.0]:
 		var suffix := "L" if s < 0.0 else "R"
 		var mine := lerpf(clampf(0.5 + 0.5 * s * _side_s, 0.0, 1.0), 1.0, _sweep_k)     # smagnięcie jedną ręką, fala oburącz
@@ -226,10 +226,10 @@ func _live_pose(k: float) -> void:
 		var wind := _wind_k * mine
 		var spread := maxf(_open_k, 0.8 * _stun_k)
 		var sway := awake * 2.2 * sin(_breath - 0.5 - 0.4 * s)
-		_add("Arm_" + suffix, k * (-4.0 * spread - 26.0 * wind + 8.0 * other + 5.0 * _dormant_k - 6.0 * _spit_k), k * s * 8.0 * spread,
+		_add("Arm_" + suffix, k * (-4.0 * spread - 26.0 * wind + 8.0 * other + 12.0 * _dormant_k - 6.0 * _spit_k), k * s * 8.0 * spread,
 				k * s * (-9.0 * _dormant_k + 13.0 * spread + 25.0 * wind - 5.0 * other + sway))
-		_add("ForeArm_" + suffix, k * (-20.0 * wind - 4.0 * spread + 4.0 * _dormant_k), k * s * 7.0 * spread, k * s * (12.0 * wind + 0.8 * sway))
-		_add("Claw_" + suffix, k * (-12.0 * wind - 6.0 * spread + 6.0 * _dormant_k), 0.0, k * s * 5.0 * wind)
+		_add("ForeArm_" + suffix, k * (-20.0 * wind - 4.0 * spread + 10.0 * _dormant_k), k * s * 7.0 * spread, k * s * (12.0 * wind + 0.8 * sway))
+		_add("Claw_" + suffix, k * (-12.0 * wind - 6.0 * spread + 14.0 * _dormant_k), 0.0, k * s * 5.0 * wind)
 
 ## Śmierć: 0,25 s wyprostu z rykiem, potem ciężar ciała siada na nogach (kolana rozchodzą się same, bo stopy stoją), głowa i ręce opadają.
 func _death_pose(t: float) -> void:
