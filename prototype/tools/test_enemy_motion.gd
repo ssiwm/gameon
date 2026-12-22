@@ -3352,7 +3352,10 @@ func rzeznik_etap1() -> void:
 				if bl < worst_blade:
 					worst_blade = bl
 					worst_tag = "sleep flip=%s f=%d" % [flip, f]
-		var sep := sk.get_bone_global_pose(bones["LeftHand"]).origin.distance_to(sk.get_bone_global_pose(bones["RightHand"]).origin)
+		var sep := INF                                           # przez cały cykl kiwania i oddechu: jedna chwila trafiała raz w 0,225, raz w 0,28 m
+		for f in 72:
+			e.pose(0.1, "sleep", flip, Color.WHITE)
+			sep = minf(sep, sk.get_bone_global_pose(bones["LeftHand"]).origin.distance_to(sk.get_bone_global_pose(bones["RightHand"]).origin))
 		check("rzeznik E1 sleep hand separation flip=%s (%.3f m >= 0.25)" % [flip, sep], sep >= 0.25)
 		e.free()
 	check("rzeznik E1 A1: cleaver stays above floor without world probes (min=%.3f m at %s)" % [worst_blade, worst_tag], worst_blade >= -0.005)
@@ -4142,6 +4145,7 @@ func _strike_spin() -> void:
 			var b: Dictionary = e.get("_b")
 			var spin := {"RightArm": [0.0, 0], "RightForeArm": [0.0, 0], "RightHand": [0.0, 0]}
 			var elbow := [0.0, 0]
+			var fold := [1.0, 0]                                 # ostrze · przedramię: poniżej zera nadgarstek zgina się do tyłu
 			var prev := {}
 			for f in range(-48, 45):
 				if f < 0:
@@ -4157,9 +4161,11 @@ func _strike_spin() -> void:
 				var q := (sk.global_transform * sk.get_bone_global_pose(int(b["RightForeArm"])).origin) / Enemy.PX
 				if prev.has("elbow") and q.distance_to(prev["elbow"]) > float(elbow[0]): elbow = [q.distance_to(prev["elbow"]), f]
 				prev["elbow"] = q
-			check("rzeznik E3 strike, deck %.1f px, flip=%s: arm %.0f<=45 deg/frame (f%d), forearm %.0f<=56 (f%d), hand %.0f<=45 (f%d), elbow %.1f<=5.5 px (f%d)" % [
-				deck, flip, spin["RightArm"][0], spin["RightArm"][1], spin["RightForeArm"][0], spin["RightForeArm"][1], spin["RightHand"][0], spin["RightHand"][1], elbow[0], elbow[1]],
-				float(spin["RightArm"][0]) <= 45.0 and float(spin["RightForeArm"][0]) <= 56.0 and float(spin["RightHand"][0]) <= 45.0 and float(elbow[0]) <= 5.5)
+				var bent := float(_blade_state(e, -1.0 if flip else 1.0)["fold"])
+				if bent < float(fold[0]): fold = [bent, f]
+			check("rzeznik E3 strike, deck %.1f px, flip=%s: arm %.0f<=45 deg/frame (f%d), forearm %.0f<=56 (f%d), hand %.0f<=45 (f%d), elbow %.1f<=5.5 px (f%d), wrist %.2f>=-0.15 (f%d)" % [
+				deck, flip, spin["RightArm"][0], spin["RightArm"][1], spin["RightForeArm"][0], spin["RightForeArm"][1], spin["RightHand"][0], spin["RightHand"][1], elbow[0], elbow[1], fold[0], fold[1]],
+				float(spin["RightArm"][0]) <= 45.0 and float(spin["RightForeArm"][0]) <= 56.0 and float(spin["RightHand"][0]) <= 45.0 and float(elbow[0]) <= 5.5 and float(fold[0]) >= -0.15)
 			e.free()
 
 ## Otoczka ręki przed kładką (`_wall_into`): płyta zatrzymuje tylko to, co jest na jej wysokości, a mur — najdalszy punkt.

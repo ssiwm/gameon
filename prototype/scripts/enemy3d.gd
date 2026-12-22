@@ -7723,7 +7723,7 @@ func _sleep_pose(p: Dictionary, style: String, ph: float) -> void:
 				if _spec.has("death_blade"):
 					# Rzeźnik z tasakiem w prawej dłoni (A6): odsuń lewą dłoń od rękojeści, by pazury w nią nie wchodziły
 					p["hR"] = Vector3(r_hip.x + 0.88 * l1, floor_y + 0.72 * l2, 0.24 * l1)
-					p["hL"] = Vector3(r_hip.x + 0.66 * l1, floor_y + 0.67 * l2, -0.34 * l1)
+					p["hL"] = Vector3(r_hip.x + 0.60 * l1, floor_y + 0.67 * l2, -0.44 * l1)
 				back = 0.6
 			else:
 				# nadgarstek nad pięścią: pięść (dłoń zwisa z nadgarstka) opiera się o ziemię
