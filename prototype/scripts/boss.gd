@@ -100,7 +100,9 @@ const TRAVEL_SPEED := 160.0
 const TRAVEL_MIN := 1.5           ## oddech drużyny między wynurzeniami (s)
 const TRAVEL_MAX := 2.5
 const SINK_VIS_RATE := 4.0        ## /s: wygładzanie zanurzenia w obrazie (wynurzenie ok. 0,25 s)
-const SINK_DEPTH := 84.0          ## px, o ile model schodzi pod podłogę (więcej niż jego wysokość — znika cały)
+const SINK_DEPTH := 84.0          ## px, o ile przy zanurzeniu schodzi paszcza (punkt oślepienia i strzału)
+const HUMP_DEPTH := 44.0          ## px: tyle schodzi rysowany model — w przejściu nad podłogą zostaje sam grzbiet pancerza (HUMP_SIZE.y), czyli garb
+const HEAVE_DEPTH := 38.0         ## px: w zapowiedzi wynurzenia grzbiet napiera na podłogę od spodu
 const PAIN_FRAC := 0.12           ## ≥ tyle maks. HP w PAIN_WINDOW s = „ból”: zanurza się od razu
 const PAIN_WINDOW := 5.0
 const CAMP_R := 48.0              ## gracz, który stoi w tym promieniu ≥ CAMP_T s, „kampi” — gardziel najbliżej niego +2
@@ -117,6 +119,7 @@ const HURT_SND_GAP := 0.65        ## s: najkrótszy odstęp między rykami bólu
 const WARN_PITCH_MIN := 0.85      ## dźwięk zapowiedzi: najwolniejsze i najszybsze odtwarzanie przy dopasowaniu do okna ataku
 const WARN_PITCH_MAX := 1.2
 const WARN_GAP := 0.2             ## s: gdy dźwięk zapowiedzi skończyłby się wcześniej niż tyle przed ciosem, rusza później, a do tej chwili gra cichy pomruk
+const DEATH_FALL_T := 0.84        ## s od śmierci do uderzenia cielska o posadzkę (`vein_motion.gd: _thud`)
 const LATE_SYNC_T := 0.5          ## s: tyle po zdarzeniu śmierci spóźniony `_sync` żywej Żyły jest pomijany (osobne kanały ENet)
 const WAIT_ROAR := 12.0           ## hala Żyły: co tyle s ryk z dna, gdy gniazda padły, a nikt nie wszedł (`VEIN_PLAN.md` §6.3)
 
@@ -169,7 +172,14 @@ var spitting := false
 var enraged := false
 
 var _sim_t := 0.0                     ## zegar symulacji z `delta` (odporny na pauzę i hitstop — B7)
-var _atk_t := 0.0
+var _atk_t := 0.0                     ## s do ciosu; klient odlicza lokalnie, a `_sync` poprawia (`_tick_view_clock`)
+var _atk_dur := 0.0                   ## długość całej zapowiedzi razem z obrotem (widok 3D)
+var _atk_turn := 0.0                  ## ile z niej to obrót do celu
+var _move_dur := 0.0                  ## długość bieżącego etapu ruchu
+var _atk_net := 0.0                   ## klient: `_atk_t` i `_move_t` z serwera, odliczane razem z lokalnymi
+var _move_net := 0.0
+var _strike_t := INF                  ## każdy peer: s od ostatniego ciosu (macka, fala, plucie); INF = żadnego
+var _strike_side := 0.0               ## strona ostatniego ciosu (−1 / +1, 0 = w obie)
 var _atk_gap := 0.0
 var _lash_cd := 0.0
 var _spit_cd := 0.0
@@ -205,7 +215,7 @@ var _died_t := -100.0                 ## chwila (_sim_t) zdarzenia śmierci u te
 var _travel_loop_on := false
 var _atk_seq := 0                     ## licznik wykonanych ciosów dla widoku 3D (B3/B8)
 var _atk_action := ""                 ## „lash” / „spit” / „sweep”
-var _hit_seq := 0                     ## licznik trafień dla widoku 3D (B8)
+var _hit_seq := 0                     ## licznik trafień dla widoku 3D (B8); klient: −1 do pierwszego `_sync`, żeby dołączający nie zobaczył starego trafienia
 var _hit_at := Vector2.ZERO           ## punkt ostatniego trafienia względem stóp Żyły (px)
 var _light: Lights.GameLight
 var _overlay: Node2D
@@ -227,6 +237,8 @@ func _ready() -> void:
 	_set_hurt(false)
 	_home = position
 	_remote_pos = position
+	if not NoiseMgr.is_server():
+		_hit_seq = -1
 	var lvl := get_parent()
 	if lvl != null and lvl.get("vein_arena") is Dictionary and not (lvl.vein_arena as Dictionary).is_empty():
 		for c in lvl.vein_arena.get("anchors", []):
@@ -239,6 +251,10 @@ func _ready() -> void:
 func _maw_point() -> Vector2:
 	var down := Vector2(_face_vis * MAW_SIDE_PX, _sink_vis * SINK_DEPTH)   # zanurzona: paszcza schodzi z modelem; obrócona: idzie w bok
 	return MAW_POS_3D + down
+
+## O ile px schodzi rysowany model przy zanurzeniu `s` 0–1 (`_sink_vis`). Zapowiedź wynurzenia to `sink` 1 → 0,65.
+static func view_depth(s: float) -> float:
+	return HEAVE_DEPTH * s / 0.65 if s < 0.65 else lerpf(HEAVE_DEPTH, HUMP_DEPTH, (s - 0.65) / 0.35)
 
 ## Garb: w przejściu oświetlony — strefa trafień zmniejszona do garbu i włączona bez ciała ruchu (każdy peer, przy zmianie).
 func _set_hump(on: bool) -> void:
@@ -288,6 +304,9 @@ func view_info() -> Dictionary:
 		"sp": 0, "flash": _flash > 0.0, "face": _face_vis,
 		"attack_seq": _atk_seq, "attack_action": _atk_action,
 		"hit_seq": _hit_seq, "hit_at": _hit_at,
+		"windup_left": maxf(_atk_t, 0.0) if atk != Atk.NONE else 0.0, "windup_dur": _atk_dur, "windup_turn": _atk_turn,
+		"strike_t": _strike_t, "strike_side": _strike_side, "move_left": maxf(_move_t, 0.0), "move_dur": _move_dur,
+		"flinch": _flinch, "waiting": waiting,
 	}
 
 # ---------------------------------------------------------------- misja (serwer)
@@ -398,6 +417,7 @@ func reset_enemy() -> void:
 	_dormant_snd_t = -1.0
 	_hurt_next_t = 0.0
 	_died_t = -100.0
+	_reset_view_clock()
 	_stop_warn()
 	_sync_travel_loop()
 	_hump_by = ""
@@ -421,7 +441,12 @@ func _physics_process(delta: float) -> void:
 		_wave_t += delta
 		if 24.0 + _wave_t * SWEEP_SPEED > SWEEP_RANGE:
 			_wave_t = -1.0
+	_strike_t += delta
+	if state == State.DEAD:
+		_tick_death_fx(delta)
+		_sink_vis = move_toward(_sink_vis, 0.0, delta * SINK_VIS_RATE)      # zabita pod podłogą: zwłoki wypływają, zamiast zniknąć
 	if not NoiseMgr.is_server():
+		_tick_view_clock(delta)
 		position = _snaps.pos(_remote_pos)                   # droga z bufora stanów (net_snaps.gd)
 		_sink_vis = move_toward(_sink_vis, sink, delta * SINK_VIS_RATE)
 		_face_vis = move_toward(_face_vis, face, delta * 2.0 / (TURN_T * Difficulty.m("boss_cd")))
@@ -455,6 +480,7 @@ func _physics_process(delta: float) -> void:
 func _set_move(m: int, t: float) -> void:
 	move = m
 	_move_t = t
+	_move_dur = t
 	_set_hurt(_hittable())
 	_sync_travel_loop()
 	_send_state(true)
@@ -746,7 +772,9 @@ func _begin(a: int, windup: float, target: Vector2) -> void:
 	_set_atk(a)
 	var side := 0.0 if target == Vector2.ZERO or absf(target.x - position.x) < 6.0 else signf(target.x - position.x)
 	atk_side = side
-	_atk_t = windup * Difficulty.m("boss_cd") + _turn_for_attack(side)     # cel po drugiej stronie: najpierw obrót (E2b)
+	_atk_turn = _turn_for_attack(side)
+	_atk_t = windup * Difficulty.m("boss_cd") + _atk_turn     # cel po drugiej stronie: najpierw obrót (E2b)
+	_atk_dur = _atk_t
 	_spit_target = target
 	if a == Atk.SPIT:
 		spit_mark = _floor_below(target + Vector2(0, 8))
@@ -755,13 +783,14 @@ func _begin(a: int, windup: float, target: Vector2) -> void:
 
 func _resolve_attack() -> void:
 	var a := atk
+	var side := atk_side
 	_set_atk(Atk.NONE)
 	match a:
 		Atk.LASH:
 			for p in _players_in_reach(6.0):
 				if _anchors.is_empty() or face == 0.0 or (p.global_position.x - position.x) * signf(face) >= -LASH_BACK:
 					p.deliver_hit(1, global_position, "vein")       # hala: tylko przed sobą (D6) — za plecami bezpiecznie
-			_event.rpc("lash_go")
+			_event.rpc("lash_go", side)
 			_lash_cd = _cd(LASH_CD)
 		Atk.SPIT:
 			_launch_spit(_spit_target)
@@ -903,8 +932,7 @@ func _clear_spits() -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _spit_fx(spit_id: int, start: Vector2, vel: Vector2, floor_y: float = INF) -> void:
-	_atk_seq += 1
-	_atk_action = "spit"
+	_strike("spit", signf(vel.x))
 	Audio.play_variant_at("zyla_spit_fire", 3, start, Audio.BUS_WORLD, -1.0, 1.0, 0.05)
 	var glob := SpitGlob.new()
 	glob.spit_id = spit_id
@@ -1144,14 +1172,21 @@ func _send_state(now: bool) -> void:
 	if not now and _net_t > 0.0:
 		return
 	_net_t = 0.1
-	_sync.rpc(state, hp, max_hp, atk, maw_open, stunned, phase, nests_left, spit_mark, position, move, sink, emerge_mark, face, hump_lit, LagComp.snap_t(), taught_stun, atk_side, _hit_seq, _hit_at)
+	_sync.rpc(state, hp, max_hp, atk, maw_open, stunned, phase, nests_left, spit_mark, position, move, sink, emerge_mark, face, hump_lit, LagComp.snap_t(), taught_stun, atk_side, _hit_seq, _hit_at,
+		PackedFloat32Array([_atk_t, _atk_dur, _atk_turn, _move_t, _move_dur]))
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl: int, sm := Vector2.INF, pos := Vector2.INF,
 		mv := 0, sk := 0.0, em := Vector2.INF, fc := 0.0, hl := false, t := -1.0, learned := false,
-		as_side := 0.0, hseq := 0, hat := Vector2.ZERO) -> void:
+		as_side := 0.0, hseq := 0, hat := Vector2.ZERO, clock := PackedFloat32Array()) -> void:
 	if s == State.AWAKE and state == State.DEAD and _sim_t - _died_t < LATE_SYNC_T:
 		return                                   # wysłany przed śmiercią, dotarł po niej: nie budzi zwłok ani pętli drążenia
+	if s == State.DORMANT and state != State.DORMANT:
+		_reset_view_clock()                      # restart misji: bez ciosu i zanurzenia z poprzedniej próby
+		_sink_vis = sk
+		_face_vis = fc
+	if clock.size() == 5:
+		_net_clock(a, mv, clock)
 	taught_stun = learned
 	if pos.is_finite():
 		if _remote_pos.distance_to(pos) > 200.0:
@@ -1216,8 +1251,7 @@ func _event(kind: String, window := 0.0) -> void:
 		"lash_windup":
 			_warn_snd("zyla_lash_windup", 2, -1.0, window)
 		"lash_go":
-			_atk_seq += 1
-			_atk_action = "lash"
+			_strike("lash", window)                    # `window` niesie tu stronę ciosu
 			Audio.play_variant_at("zyla_lash_hit", 3, global_position, Audio.BUS_WORLD, 0.0, 1.0, 0.05)
 			_shake_near(2.5)
 		"spit_windup":
@@ -1226,8 +1260,7 @@ func _event(kind: String, window := 0.0) -> void:
 			# wzburzenie wody i dudnienie pod posadzką — „zaraz pójdzie fala, skacz"
 			_warn_snd("zyla_sweep_windup", 2, 0.0, window)
 		"sweep_go":
-			_atk_seq += 1
-			_atk_action = "sweep"
+			_strike("sweep", 0.0)
 			_wave_t = 0.0
 			Audio.play_variant_at("zyla_sweep_go", 2, global_position, Audio.BUS_WORLD, 1.0, 1.0, 0.04)
 			_shake_near(2.0)
@@ -1248,8 +1281,7 @@ func _event(kind: String, window := 0.0) -> void:
 			_shake_near(1.5)
 		"emerge":
 			Audio.play_variant_at("zyla_emerge", 2, global_position, Audio.BUS_STALKER, 0.0, 1.0, 0.04)
-			_burst(global_position + Vector2(0, -4), Color(0.7, 0.85, 0.95), 28)
-			_shake_near(3.0)
+			_shake_near(3.0)                          # wodę i płyty podłogi wyrzuca vein_fx.gd
 		"blinded":
 			taught_stun = true
 			_stop_warn()
@@ -1278,6 +1310,47 @@ func _event(kind: String, window := 0.0) -> void:
 			if _light != null:
 				_light.energy = 0.0
 				_light.enabled = false
+
+## Cios padł (zdarzenie niezawodne, każdy peer): widok 3D liczy od tej chwili uderzenie i powrót. Bez strony — w tę, w którą patrzy.
+func _strike(action: String, side: float) -> void:
+	_atk_seq += 1
+	_atk_action = action
+	_strike_t = 0.0
+	_strike_side = side if side != 0.0 else (signf(_face_vis) if absf(_face_vis) > 0.1 else 0.0)
+
+func _reset_view_clock() -> void:
+	_strike_t = INF
+	_strike_side = 0.0
+	_atk_t = 0.0
+	_atk_net = 0.0
+	_atk_dur = 0.0
+	_atk_turn = 0.0
+	_move_t = 0.0
+	_move_net = 0.0
+	_move_dur = 0.0
+
+## Klient: zegary z `_sync` (10 Hz). Nowy atak albo etap ruchu i duża różnica — od razu, mała dogania się w `_tick_view_clock`.
+func _net_clock(a: int, mv: int, c: PackedFloat32Array) -> void:
+	_atk_net = c[0]
+	_atk_dur = c[1]
+	_atk_turn = c[2]
+	if a != atk or absf(_atk_t - c[0]) > 0.25:
+		_atk_t = c[0]
+	_move_net = c[3]
+	_move_dur = c[4]
+	if mv != move or absf(_move_t - c[3]) > 0.25:
+		_move_t = c[3]
+
+## Klient: odlicza do ciosu lokalnie. Spóźniony nadgania dwa razy szybciej, zbyt szybki zwalnia o połowę — zamach nigdy się nie cofa.
+func _tick_view_clock(delta: float) -> void:
+	_atk_net -= delta
+	_atk_t = _chase_clock(_atk_t, _atk_net, delta)
+	_move_net -= delta
+	_move_t = _chase_clock(_move_t, _move_net, delta)
+
+static func _chase_clock(own: float, net: float, delta: float) -> float:
+	var err := own - delta - net
+	return own - delta - (minf(err, delta) if err > 0.0 else maxf(err, -delta * 0.5))
 
 ## Dźwięk zapowiedzi kończy się z ciosem: okno `window` [s] zależy od trudności i obrotu, więc tempo zmienia się o 15–20%. Gdy i to
 ## nie wystarcza (długi obrót), dźwięk rusza później, a do tej chwili gra cichy pomruk; napis zapowiedzi idzie od razu.
@@ -1347,9 +1420,26 @@ func _exit_tree() -> void:
 		_travel_loop_on = false
 		Audio.stop_loop(_travel_loop_id())
 
+## Śmierć: krew z paszczy od razu, a woda i krew spod cielska w chwili, gdy model uderza o posadzkę (`vein_motion.gd: _fall`).
 func _death_fx() -> void:
-	Vfx.burst_fx(global_position + Vector2(0, -20), {"color": Color(0.55, 0.12, 0.16), "amount": 90, "life": 1.4, "dir": Vector2(0, -1), "spread": 80.0,
-		"vmin": 60.0, "vmax": 220.0, "gravity": Vector2(0, 380), "smin": 1.5, "smax": 3.5})
+	_blood(global_position + Vector2(_face_vis * MAW_SIDE_PX, -34.0), Vector2(_face_vis * 0.6, -0.7), 26, 150.0)
+	_fall_t = DEATH_FALL_T
+
+func _tick_death_fx(delta: float) -> void:
+	if _fall_t <= 0.0:
+		return
+	_fall_t -= delta
+	if _fall_t > 0.0:
+		return
+	for s: float in [-1.0, 1.0]:
+		Vfx.splash(get_parent(), global_position + Vector2(s * 26.0, -1.0), 2.4)
+		_blood(global_position + Vector2(s * 20.0, -6.0), Vector2(s * 0.8, -0.6), 14, 120.0)
+	_shake_near(3.0)
+
+## Ciemna, cieniowana krew bestii: w mroku nie świeci.
+func _blood(pos: Vector2, dir: Vector2, n: int, v: float) -> void:
+	Vfx.burst(get_parent(), pos, Color(0.10, 0.006, 0.008, 0.95), n, v * 0.25, v, dir, 48.0, 460.0, 0.9, Vector2(0.8, 2.4), false, true,
+		{"floor_px": global_position.y})
 
 # ---------------------------------------------------------------- rysowanie
 
@@ -1360,6 +1450,7 @@ func _process(delta: float) -> void:
 		if _light != null:
 			_light.energy = 0.0
 			_light.enabled = false
+		_place_body()                                # zabita w przejściu: model wypływa razem z `_sink_vis`
 		return
 	_tick_wave_spray(delta)
 	_tick_move_fx(delta)
@@ -1381,6 +1472,7 @@ func _process(delta: float) -> void:
 
 var _spray_t := 0.0
 var _chip_n := 0
+var _fall_t := 0.0                    ## s do uderzenia zwłok o posadzkę (`_tick_death_fx`)
 
 ## Kosmetyka ruchu (każdy peer): garb pod podłogą rozpycha wodę w przejściu, w zapowiedzi wynurzenia z gardzieli pryska woda i pył.
 func _tick_move_fx(delta: float) -> void:
@@ -1392,17 +1484,22 @@ func _tick_move_fx(delta: float) -> void:
 		return
 	if move == Move.TRAVEL:
 		_fx_t = 0.09
-		Vfx.burst(get_parent(), global_position + Vector2(0.0, -3.0), Color(0.72, 0.9, 1.0, 0.8), 4, 25.0, 80.0, Vector2.UP, 50.0, 320.0,
-			0.45, Vector2(0.8, 1.6), true)
 		_chip_n += 1
-		if _chip_n % 3 == 0:                      # drzazgi z desek podłogi co ~0,3 s — garb rozpycha podłogę (§18a)
-			Vfx.burst(get_parent(), global_position + Vector2(0.0, -2.0), Color(0.42, 0.30, 0.18), 3, 40.0, 110.0, Vector2.UP, 60.0, 420.0,
-				0.6, Vector2(1.0, 2.2), true)
+		var side := 1.0 if _chip_n % 2 == 0 else -1.0
+		Vfx.splash(get_parent(), global_position + Vector2(side * 15.0, 0.0), 0.7)
+		if _chip_n % 3 == 0:                      # odłamki posadzki co ~0,3 s — garb rozpycha podłogę (§18a)
+			_rubble(global_position + Vector2(side * 12.0, -2.0), 3, 6.0)
 	else:
 		_fx_t = 0.12
 		var m := emerge_mark if emerge_mark.is_finite() else global_position
-		Vfx.burst(get_parent(), m + Vector2(randf_range(-EMERGE_R, EMERGE_R) * 0.8, -2.0), Color(0.55, 0.45, 0.4, 0.9), 3, 30.0, 90.0,
-			Vector2.UP, 35.0, 300.0, 0.5, Vector2(0.8, 1.4), true)
+		_rubble(m + Vector2(randf_range(-EMERGE_R, EMERGE_R) * 0.8, -2.0), 2, 5.0)
+		Vfx.burst(get_parent(), m + Vector2(randf_range(-EMERGE_R, EMERGE_R) * 0.7, -3.0), Color(0.16, 0.14, 0.12, 0.35), 3, 8.0, 26.0,
+			Vector2.UP, 60.0, -12.0, 0.8, Vector2(2.0, 4.5), false, true, {"fade": true})
+
+## Okruchy betonu z pękającej posadzki (cieniowane bryłki).
+func _rubble(pos: Vector2, n: int, box: float) -> void:
+	Vfx.burst_fx(pos, {"mesh": "chip", "shaded": true, "color": Color(0.30, 0.27, 0.23), "amount": n, "life": 0.7, "dir": Vector2.UP,
+		"spread": 45.0, "vmin": 40.0, "vmax": 110.0, "gravity": Vector2(0, 400), "smin": 0.8, "smax": 2.0, "box": Vector2(box, 1.0)})
 
 ## Bryzg z grzbietów fali (lokalna kosmetyka): kilka miękkich kropel co ułamek sekundy z czoła fali po obu stronach.
 func _tick_wave_spray(delta: float) -> void:
@@ -1417,8 +1514,8 @@ func _tick_wave_spray(delta: float) -> void:
 	if wr > SWEEP_RANGE:
 		return
 	for sd in [-1.0, 1.0]:
-		Vfx.burst(get_parent(), global_position + Vector2(sd * wr, -3.0), Color(0.75, 0.93, 1.0, 0.8), 3, 20.0, 70.0,
-			Vector2(sd * 0.35, -1.0).normalized(), 40.0, 320.0, 0.4, Vector2(0.8, 1.5), true)
+		Vfx.burst(get_parent(), global_position + Vector2(sd * (wr + 3.0), -8.0), Color(0.42, 0.46, 0.44, 0.7), 4, 20.0, 80.0,
+			Vector2(sd * 0.8, -0.8).normalized(), 40.0, 360.0, 0.45, Vector2(0.4, 1.1), false, true)
 
 ## Animacja z arkusza: uspiona / bezczynna (paszcza zamknieta) / otwarta / zapowiedz macek / plucie.
 func _animate_sprite(t: float, awake: bool) -> void:
@@ -1437,18 +1534,19 @@ func _animate_sprite(t: float, awake: bool) -> void:
 	Sprites.play(_spr, anim, false)
 	var body: AnimatedSprite2D = _spr[0]
 	body.speed_scale = 1.45 if enraged else 1.0
-	# drzenie po trafieniu gniazda / ogluszeniu i bialy blysk po obrazeniach w paszcze
-	var shake := sin(t * 40.0) * (1.6 if _flinch > 0.0 or stunned else 0.0)
-	var flash := Color(2.4, 2.2, 2.2) if _flash > 0.0 else Color.WHITE
-	for l in _spr:
-		if l != null:
-			l.position = Vector2(shake, _sink_vis * SINK_DEPTH)   # zanurzona: obraz (i model 3D za nim) schodzi pod podłogę
-	body.modulate = flash
+	_place_body()
+	body.modulate = Color(2.4, 2.2, 2.2) if _flash > 0.0 else Color.WHITE       # biały błysk po obrażeniach w paszczę
 	# furia / krzyk: oczy i zar mocniej swieca
 	var glow: AnimatedSprite2D = _spr[1]
 	if glow != null:
 		glow.modulate = Color(1.0, 0.8, 0.7).lerp(Color(1.4, 0.7, 0.6), 0.5 * (phase - 1)) if awake else Color(0.7, 0.7, 0.7)
 
-## Żar paszczy, łuk zasięgu macki, zapowiedź zamachu i falę rysuje widok 3D (view3d.gd: _sync_boss_fx).
+## Zanurzona: obraz (i model 3D za nim) schodzi pod podłogę. Drżenia są w kościach modelu (`vein_motion.gd`).
+func _place_body() -> void:
+	for l in _spr:
+		if l != null:
+			l.position = Vector2(0.0, view_depth(_sink_vis))
+
+## Żar paszczy, zapowiedzi ciosów, falę i wynurzenie rysuje widok 3D (vein_fx.gd).
 func _draw_overlay(_ov: Node2D) -> void:
 	pass

@@ -1066,7 +1066,6 @@ static var _scene_cache: Dictionary = {}
 var _vein_face := 0.0                        ## Żyła w hali (VEIN_PLAN.md §18a): −1…1 → obrót bryły wokół pionu (`VeinMotion.FACE_YAW`)
 var _vein_rig: VeinMotion = null             ## Żyła: sterownik własnego szkieletu (vein_motion.gd, Zyla-AAA.md Etap 2–3)
 var _vein_info: Dictionary = {}              ## Żyła: ostatni kontrakt `view_info()` przekazany do `_vein_rig`
-const VEIN_UNDER := 0.75                     ## `sink`, od którego cała bryła jest pod podłogą: model ukryty, liczą się tylko zegary pozy
 var _burn_on := false                        ## gniazdo płonie (nest.gd `view_info` „burn”, każdy peer)
 var _char_amt := 0.0                         ## 0..1: zwęglenie gniazda (nest.gd „char”)
 ## Gniazdo v2 (ANIM_QUALITY_PLAN.md A6i): pory świecą maską żaru (`eye_glow`) i oddychają z pulsem, w trafieniu rozbłyskują; płonące — szczeliny
@@ -3423,7 +3422,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if _spec.has("deform"):
 		_pose_deform(delta, anim, fr, nfr, loop)
 	elif _vein_rig != null:
-		_pose_vein_rig(delta, anim)
+		_pose_vein_rig(delta)
 	elif _spec.get("quad", false):
 		_pose_quad(anim, delta)
 		_blend_death_entry()
@@ -3475,7 +3474,8 @@ func trigger(clip: String, action := "") -> void:
 	if _dead or not _spec.get("clips", false) or not CLIP_DUR.has(clip):
 		return
 	if clip == "hit" and _vein_rig != null:
-		_vein_rig.hit(1.0 if bool(_vein_info.get("maw_open", false)) else 0.45)      # osobna warstwa: działa też w trakcie ciosu
+		# osobna warstwa: działa też w trakcie ciosu; w pancerz ledwie drgnie, bo taki strzał prawie nic nie robi
+		_vein_rig.hit(1.0 if bool(_vein_info.get("maw_open", false)) else 0.25, signf((_vein_info.get("hit_at", Vector2.ZERO) as Vector2).x))
 		return
 	if clip == "hit" and kind in HIT_SPRING_KINDS:
 		hit(0.0)                                  # bez strony (narzędzia, starsze wywołania): sprężyna zamiast klipu
@@ -5096,12 +5096,8 @@ func _tab(a: Array, f: float, loop: bool) -> float:
 	return lerpf(float(a[i0]), float(a[i1]), k)
 
 ## Poza Żyły na własnym szkielecie `Skeleton3D` (`vein_motion.gd`, Zyla-AAA.md Etap 2–3).
-func _pose_vein_rig(delta: float, anim: String) -> void:
-	var under := not _dead and float(_vein_info.get("sink", 0.0)) >= VEIN_UNDER
-	_pivot.visible = not under
-	var out: Dictionary = _vein_rig.step(delta, anim, _vein_face, _vein_info, _dead, _dead_t, not under)
-	if under:
-		return
+func _pose_vein_rig(delta: float) -> void:
+	var out: Dictionary = _vein_rig.step(delta, _vein_face, _vein_info, _dead, _dead_t)
 	_sink_y = 0.0
 	if _dead:
 		_sink(_dead_t - _lie_t() - corpse_hold + CORPSE_HOLD)
@@ -5109,6 +5105,15 @@ func _pose_vein_rig(delta: float, anim: String) -> void:
 	_tilt.position = Vector3(float(out["shake"]), _sink_y, 0.0)
 	_pivot.rotation = Vector3(0.0, float(out["yaw"]), 0.0)
 	_pivot.scale = Vector3(_scale, _scale * float(out["squash"]), _scale)
+
+## Miejsca na ciele Żyły w świecie 3D dla jej efektów (`vein_fx.gd`): gardło, końce szponów i nadgarstki.
+func vein_points() -> Dictionary:
+	if _vein_rig == null:
+		return {}
+	var out: Dictionary = _vein_rig.points()
+	for k in out:
+		out[k] = _sk.global_transform * (out[k] as Vector3)
+	return out
 
 func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -> void:
 	var d := String(_spec["deform"])
