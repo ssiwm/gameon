@@ -226,6 +226,8 @@ func _burst_fx() -> void:
 	var flash := Lights.make_light(Lights.radial(), 5.0, ACID, 0.7, false)
 	get_parent().add_child(flash)
 	flash.global_position = c
+	if Vfx.view3d != null and is_instance_valid(Vfx.view3d):
+		Vfx.view3d.call("lights_changed")
 	var tw := flash.create_tween()
 	tw.tween_property(flash, "energy", 0.0, 0.6)
 	tw.tween_callback(flash.queue_free)

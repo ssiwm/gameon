@@ -12303,6 +12303,10 @@ func _make_barrel() -> Node3D:
 
 # ---------------------------------------------------------------- światła
 
+## Krótki błysk nie doczeka przeglądu co 0,5 s: kto go zapala, prosi o przegląd w następnej klatce (nest.gd; bez tego błysk kwasu spóźniał się do 0,5 s).
+func lights_changed() -> void:
+	_scan_t = 0.0
+
 func _scan_lights() -> void:
 	var found: Array = []
 	for gl in get_tree().get_nodes_in_group("game_lights"):
