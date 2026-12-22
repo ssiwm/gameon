@@ -93,9 +93,15 @@ static func sparks(parent: Node, pos: Vector2, dir: Vector2) -> void:
 
 ## Rozbryzg wody: mętne krople, cieniowane (w ciemności nie świecą). `water = false`: inna ciecz (kwas) — jasne krople widoczne zawsze.
 ## Krople wody nikną na tafli w `pos` (`floor_px`); kwas trafia też w ściany, więc spada swobodnie.
+## Do 1.7.943 krople wody miały do 15 cm średnicy, jasny kolor (kolor cząstek shader bierze za liniowy, więc 0,3 to jasna szarość) i wspólny
+## punkt startu: przy nogach brodzącego co krok mrugała biała kulka. Teraz drobne, mętne jak tafla i rozrzucone od pierwszej klatki (`box`).
 static func splash(parent: Node, pos: Vector2, strength := 1.0, water := true) -> void:
-	burst(parent, pos + Vector2(0, -1), Color(0.42, 0.40, 0.32, 0.85) if water else Color(0.55, 0.78, 0.9, 0.85), int(8 + 8 * strength), 25.0, 70.0 * strength,
-		Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.8, 1.8), false, water, {"floor_px": pos.y} if water else {})
+	if water:
+		burst(parent, pos + Vector2(0, -1), Color(0.045, 0.038, 0.022, 0.8), int(14 + 14 * strength), 25.0, 70.0 * strength,
+			Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.25, 0.75), false, true, {"floor_px": pos.y, "box": Vector2(3.5, 0.4)})
+		return
+	burst(parent, pos + Vector2(0, -1), Color(0.55, 0.78, 0.9, 0.85), int(8 + 8 * strength), 25.0, 70.0 * strength,
+		Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.8, 1.8))
 
 ## Para z wody gaszącej płomień: blady, cieniowany kłąb unoszący się powoli (w ciemności widać go tylko w świetle sceny).
 static func steam(parent: Node, pos: Vector2) -> void:
