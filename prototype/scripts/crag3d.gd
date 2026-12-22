@@ -97,7 +97,7 @@ static func _material(key: String) -> ShaderMaterial:
 		if _shader == null:
 			_shader = Shader.new()
 			_shader.code = SHADER
-		var under := key.begins_with("heap") or key.begins_with("stones")      # spod ziemi (`Heap3D`)
+		var under := ["heap", "stones", "fall"].any(func(p: String) -> bool: return key.begins_with(p))      # spod ziemi (`Heap3D`, `Falls3D`)
 		var m := ShaderMaterial.new()
 		m.shader = _shader
 		m.set_shader_parameter("alb_tex", load(DIR + "cr_%s_albedo.jpg" % key))

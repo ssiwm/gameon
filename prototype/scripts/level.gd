@@ -179,6 +179,7 @@ var sound_grid: SoundGrid
 ## Zawał (misja 1.1, finał): obszary [c0, r0, c1, r1] (kafle, włącznie), które po zdarzeniu zamieniają się w skałę.
 ## Dane z mapy (const COLLAPSE); drugie wyjście po zawale to znacznik „e" (exits_alt).
 var collapse_rects: Array = []
+var falls := {}                              ## ślady zawału w widoku 3D (`FALLS` mapy, `falls3d.gd`)
 ## FINALE_SPAWNS z danych mapy: [rodzaj, kolumna, wiersz podłogi] — śpiący wrogowie, których finał 1.1 wypuszcza na drogę powrotną („obudzony las”).
 var finale_spawns: Array = []
 ## Pościg przez stempel po finale (DIG_FUN_PLAN.md G4, mapa: CHASE): {col — kolumna stempla, dir — strona, w którą idzie drużyna (−1 zachód),
@@ -328,6 +329,7 @@ func _load(id: String) -> void:
 	_map = (m.MAP as Array).duplicate()          # kopia: zawał (collapse) zmienia wiersze w trakcie misji
 	_carve_dig_zones(m)
 	collapse_rects = ((m as GDScript).get_script_constant_map().get("COLLAPSE", []) as Array).duplicate()
+	falls = ((m as GDScript).get_script_constant_map().get("FALLS", {}) as Dictionary).duplicate(true)
 	finale_spawns = ((m as GDScript).get_script_constant_map().get("FINALE_SPAWNS", []) as Array).duplicate()
 	chase = ((m as GDScript).get_script_constant_map().get("CHASE", {}) as Dictionary).duplicate(true)
 	chase_spawned = []
