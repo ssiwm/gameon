@@ -132,21 +132,48 @@ grep -a -q "\[RESULT-NET\] client ready=\[[0-9]\+\] levels=2 gain=[0-9]\+ report
 echo "== hala Żyły =="
 # VEIN_PLAN.md E1: host po 6 s niszczy gniazda i wchodzi do hali; klient A został w przedsionku — brama zamyka się po 4 s i wciąga go
 # do hali. Klient B dołącza przy zamkniętej bramie — stan bramy dostaje z `send_vein_gate_to`, stan Żyły z `_sync`, a serwer wciąga go
-# do hali (`pull_into_arena`, co ARENA_PULL_EVERY s). E2: host 10 s po zamknięciu bramy zanurza Żyłę — klient A widzi zanurzenie (Move 2),
-# przejście (3) i zapowiedź (4), przesunięcie o gardziel, a Żyła wychodzi w innej gardzieli.
-godot --headless --path . -- --host --mission=z1_m3 --port=8972 --veinnet=6 --autoquit=38 >"$LOG/vnet_host.log" 2>&1 &
+# do hali (`pull_into_arena`, co ARENA_PULL_EVERY s). E2: host 10 s po zamknięciu bramy wykonuje cios LASH (B3), zanurza Żyłę — klient A
+# widzi RPC `lash_go`, zanurzenie (Move 2), przejście (3) z aktywną strefą garbu (B4) i zapowiedź (4), przesunięcie o gardziel. Klient C
+# dołącza po śmierci Żyły (B4b) i widzi ukrytego bossa bez światła.
+godot --headless --path . -- --host --mission=z1_m3 --port=8972 --veinnet=6 --autoquit=90 >"$LOG/vnet_host.log" 2>&1 &
 HOST=$!
 sleep 3
-godot --headless --path . -- --join=127.0.0.1 --port=8972 --veinnet=14 --autoquit=35 >"$LOG/vnet_a.log" 2>&1 &
+godot --headless --path . -- --join=127.0.0.1 --port=8972 --veinnet=14 --autoquit=37 >"$LOG/vnet_a.log" 2>&1 &
 CA=$!
 sleep 11
 godot --headless --path . -- --join=127.0.0.1 --port=8972 --veinnet=6 --autoquit=16 >"$LOG/vnet_b.log" 2>&1
-wait $CA $HOST
+for _ in $(seq 200); do grep -a -q "\[VEIN-NET\] host moved=" "$LOG/vnet_host.log" && break; sleep 0.25; done
+sleep 1
+godot --headless --path . -- --join=127.0.0.1 --port=8972 --veinnet=dead --autoquit=20 >"$LOG/vnet_c.log" 2>&1
+wait $CA
+kill $HOST 2>/dev/null; wait $HOST 2>/dev/null
 grep -a -q "\[VEIN-NET\] host gate=true boss=1 client_in=true" "$LOG/vnet_host.log" && ok "host: Żyła walczy, brama zamknięta, klient z przedsionka wciągnięty" || fail "host: $(grep -a "\[VEIN-NET\]" "$LOG/vnet_host.log")"
 grep -a -q "\[VEIN-NET\] client gate=true blocks=true boss=1 in=true cam=true" "$LOG/vnet_a.log" && ok "klient: brama i jej kolizja, Żyła przebudzona, sam w hali, kamera areny" || fail "klient A: $(grep -a "\[VEIN-NET\]" "$LOG/vnet_a.log")"
 grep -a -q "\[VEIN-NET\] host moved=true anchor=[0-9]->[0-9] lit=true" "$LOG/vnet_host.log" && ok "host: Żyła zanurzona przeszła do innej gardzieli, garb oświetlony latarką" || fail "host: $(grep -a "\[VEIN-NET\] host moved" "$LOG/vnet_host.log")"
-grep -a -q "\[VEIN-NET\] client moves=.*2,3,4.* shift=\([1-9][0-9][0-9]\) sinkvis=1.0 turn=\(0.9\|1.0\) hump=true" "$LOG/vnet_a.log" && ok "klient: przejście i zapowiedź z _sync, przesunięcie o gardziel, model pod podłogą, obrót i oświetlony garb" || fail "klient A: $(grep -a "\[VEIN-NET\] client moves" "$LOG/vnet_a.log")"
+grep -a -q "\[VEIN-NET\] client moves=.*2,3,4.* shift=\([1-9][0-9][0-9]\) sinkvis=1.0 turn=\(0.9\|1.0\) hump=true hump_hurt=true lash=true" "$LOG/vnet_a.log" && ok "klient: przejście i zapowiedź z _sync, przesunięcie o gardziel, obrót, aktywny hurtbox garbu (B4) i RPC ciosu macki (B3)" || fail "klient A: $(grep -a "\[VEIN-NET\] client moves" "$LOG/vnet_a.log")"
+# Etap 3: zegary widoku. Każdy cios hosta w oknie klienta (0,5 s zapasu na brzegach) to dokładnie jeden cios u klienta, a chwila
+# przepowiedziana z `windup_left` 0,3–0,6 s wcześniej trafia w cios hosta z dokładnością 0,15 s (mediana); odliczanie nie cofa się
+vein_clock() {
+	cat "$LOG/vnet_host.log" "$1" | tr -d '\r' | LC_ALL=C awk '
+		function abs(x) { return x < 0 ? -x : x }
+		/\[VEIN-NET\] (host|client) from=/ { w = $2; for (i = 3; i <= NF; i++) { split($i, kv, "="); v[w, kv[1]] = kv[2] } seen[w] = 1 }
+		END {
+			if (!seen["host"] || !seen["client"]) { print "brak wpisu"; exit 1 }
+			nh = split(v["host", "strikes"], h, ","); nc = split(v["client", "strikes"], c, ","); np = split(v["client", "pred"], p, ",")
+			lo = (v["host", "from"] > v["client", "from"] ? v["host", "from"] : v["client", "from"]) + 0.5
+			hi = (v["host", "to"] < v["client", "to"] ? v["host", "to"] : v["client", "to"]) - 0.5
+			for (i = 1; i <= nh; i++) if (h[i] > lo && h[i] < hi) { n++; k = 0; for (j = 1; j <= nc; j++) if (abs(c[j] - h[i]) < 0.4) k++; if (k != 1) bad++ }
+			for (j = 1; j <= nc; j++) if (c[j] > lo && c[j] < hi) { k = 0; for (i = 1; i <= nh; i++) if (abs(c[j] - h[i]) < 0.4) k++; if (k != 1) bad++ }
+			for (j = 1; j <= np; j++) { d = 99; for (i = 1; i <= nh; i++) if (abs(p[j] - h[i]) < d) d = abs(p[j] - h[i]); if (d < 90) e[++m] = d }
+			for (i = 1; i <= m; i++) for (j = i + 1; j <= m; j++) if (e[j] < e[i]) { t = e[i]; e[i] = e[j]; e[j] = t }
+			mid = e[int((m + 1) / 2)]
+			printf "ciosów %d, zgubionych albo podwójnych %d, przepowiedni %d, mediana błędu %.3f s, największy %.3f s, cofnięcie %.3f s", n, bad, m, mid, e[m], v["client", "back"]
+			exit !(n >= 1 && bad == 0 && m >= 1 && mid <= 0.15 && v["client", "back"] <= 0.02)
+		}'
+}
+VC=$(vein_clock "$LOG/vnet_a.log") && ok "klient: odliczanie do ciosu Żyły zgodne z hostem ($VC)" || fail "zegar ciosu u klienta: $VC"
 grep -a -q "\[VEIN-NET\] client gate=true blocks=true boss=1 in=true" "$LOG/vnet_b.log" && ok "dołączający przy zamkniętej bramie: brama, kolizja, stan Żyły, wciągnięty do hali" || fail "klient B: $(grep -a "\[VEIN-NET\]" "$LOG/vnet_b.log")"
+grep -a -q "\[VEIN-NET\] dead_joiner boss=2 vis=false light=false" "$LOG/vnet_c.log" && ok "dołączający po śmierci Żyły (B4b): boss ukryty i światło zgaszone" || fail "klient C: $(grep -a "\[VEIN-NET\]" "$LOG/vnet_c.log")"
 
 echo "== Pijawka =="
 # Kroki prowadzi host (numer w `max_hp`): klient A obecny od początku, B wchodzi w czasie fali, C po śmierci bossa. Host woła B i C plikiem

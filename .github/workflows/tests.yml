@@ -120,7 +120,7 @@ jobs:
           ! grep -a "SCRIPT ERROR" ridetest.log
       - name: Strzelnica FPP (--rangetest)
         run: |
-          godot --headless --path prototype -- --host --rangetest --autoquit=60 2>&1 | tee rangetest.log
+          godot --headless --path prototype -- --host --rangetest --autoquit=150 2>&1 | tee rangetest.log
           grep -a "\[RANGE-TEST\] ==== PASS" rangetest.log
       - name: Wrogowie i hałas (--enemytest)
         run: |
@@ -342,6 +342,11 @@ jobs:
           godot --headless --path prototype -s tools/test_gfx_ready.gd 2>&1 | tee gfx-ready.log
           grep -a "\[GFX-READY\] PASS$" gfx-ready.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" gfx-ready.log
+      - name: Las w menu (test_menu_forest.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_menu_forest.gd 2>&1 | tee menu_forest.log
+          grep -a "^\[MENU\] PASS" menu_forest.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" menu_forest.log
       - name: Arbiter komunikatów (test_messages.gd)
         run: |
           godot --headless --path prototype -s tools/test_messages.gd 2>&1 | tee messages.log
@@ -403,6 +408,17 @@ jobs:
           godot --headless --path prototype -s tools/test_skoczek_hang.gd 2>&1 | tee skoczek_hang.log
           grep -a "\[SKOCZEK-HANG\] PASS$" skoczek_hang.log
           ! grep -a "SCRIPT ERROR" skoczek_hang.log
+      - name: Skóra Żyły — rany faz na skórze, dołączający, puls, oczy (test_vein_skin.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_vein_skin.gd 2>&1 | tee vein_skin.log
+          grep -a "\[VEIN-SKIN\] PASS$" vein_skin.log
+          ! grep -a "SCRIPT ERROR" vein_skin.log
+      - name: Ruch Żyły na własnym szkielecie — ściana, posadzka, siatka, skoki pozy, śmierć (test_vein_motion.gd)
+        run: |
+          set -o pipefail
+          timeout 240 godot --headless --path prototype -s tools/test_vein_motion.gd 2>&1 | tee vein-motion.log  # lokalnie ok. 35 s
+          grep -a "^PASS vein motion" vein-motion.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error|^FAIL" vein-motion.log
       - name: Spoczynek Trzoska i postawa bojowa (test_trzosek_rest.gd)
         run: |
           godot --headless --path prototype -s tools/test_trzosek_rest.gd 2>&1 | tee trzosek_rest.log

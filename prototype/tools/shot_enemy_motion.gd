@@ -151,7 +151,7 @@ func _process(_dt: float) -> bool:
 			anim = "windup"
 		elif time >= 2.8 and time < 3.2:
 			anim = "windup"
-		if time >= 3.9 and time < 4.6 and not Enemy.SPEC[kind].has("deform"):
+		if time >= 3.9 and time < 4.6 and not Enemy.is_non_mixamo(kind):
 			grounded = false
 			var u := (time - 3.9) / 0.7
 			e.position.y = 0.8 * sin(PI * u)

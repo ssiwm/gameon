@@ -16,7 +16,9 @@ const Motion := preload("res://scripts/enemy_motion.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
 const IdleLife := preload("res://scripts/idle_life.gd")
 const WolfMotion := preload("res://scripts/wolf_motion.gd")
+const VeinMotion := preload("res://scripts/vein_motion.gd")
 const BodyWounds := preload("res://scripts/body_wounds.gd")
+const VeinSkin := preload("res://scripts/vein_skin.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const DIR := "res://art/enemy3d/"
@@ -279,8 +281,11 @@ const SPEC := {
 	"cma": {"ao_strength": 0.4, "fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true},
 	# gniazdo: śmierć to wybuch kwasu (NEST_BURST_AT) — kikut z korzeniami dymi do końca `death_dur`, potem zapada się jak zwłoki
 	"nest": {"ao_strength": 0.45, "fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true},
-	# Żyła: `eye_glow` 0 (ENEMY_POLISH_PLAN.md E2) — maska ciepłych pikseli zapalała pysk, a Żyła nie ma oczu
-	"vein": {"ao_strength": 0.7, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "vein", "clips": true, "death_dur": 1.8, "eye_glow": 0.0},
+	# Żyła: `eye_glow` 0 (ENEMY_POLISH_PLAN.md E2, asercja false_glow); własny szkielet 51 kości (`rig`, tools/rig_vein.py, ruch w vein_motion.gd);
+	# wysokość 58 px mieści się pod pomostem r22 (61,18 px) przy gardzielach G_W/G_E. Zwłoki są wysokie, więc zapadają się głębiej i wolniej
+	# (Etap 4) `wet` + `sheen`: mokre mięso, sucha chityna (maska z `enemy_skin.py: paint_hide`); rany faz, puls i oczy w vein_skin.gd
+	"vein": {"ao_strength": 0.75, "fit": ["height", 58.0], "rig": "vein", "clips": true, "death_dur": 1.8, "sink_frac": 0.84, "sink_dur": 1.3, "eye_glow": 0.0,
+		"wet": [1.0, 0.24, 0.8, 1.4], "sheen": 0.028, "wounds": {"pinned": true, "r": 0.05, "grow": 0.3, "drip": [1.2, 2.2, 1.2]}},
 	"leech": {"ao_strength": 0.25, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "clips": true, "death_dur": 1.4, "eye_glow": 0.0},
 }
 
@@ -775,27 +780,6 @@ vec3 deform(vec3 pos) {
 	return vec3(b.x, b.z, -b.y);
 }
 """ + DEFORM_FRAME,
-	"vein": """
-uniform float jaw = -1.0;               // < 0: szczęka zamknięta (kły się zazębiają), > 0: otwarta (słaby punkt bossa)
-uniform vec2 sxz = vec2(1.0, 1.0);      // skala przekroju i wysokości
-vec3 deform(vec3 pos) {
-	vec3 b = vec3(pos.x, -pos.z, pos.y);
-	float oy = 0.0;
-	float dz = 0.0;
-	if (b.y < 0.05) {
-		float wl = exp(-((b.x / 0.14) * (b.x / 0.14) + ((b.z - 0.585) / 0.075) * ((b.z - 0.585) / 0.075)));
-		float wu = exp(-((b.x / 0.14) * (b.x / 0.14) + ((b.z - 0.70) / 0.05) * ((b.z - 0.70) / 0.05)));
-		if (jaw >= 0.0) {
-			dz = -0.085 * wl * jaw + 0.020 * wu * jaw;
-			oy = -0.03 * wl * jaw;
-		} else {
-			dz = 0.052 * wl * -jaw - 0.022 * wu * -jaw;
-		}
-	}
-	b = vec3(b.x * sxz.x, b.y * sxz.x + oy, (b.z + dz) * sxz.y);
-	return vec3(b.x, b.z, -b.y);
-}
-""" + DEFORM_FRAME,
 	"leech": """
 uniform vec4 p0 = vec4(-50.0, 0.0, 0.0, 1.0);    // yaw (°), bend (rad), dz (ułamek H), sz
 uniform vec4 p1 = vec4(0.0, 0.0, 0.0, 0.0);      // close, wide, amp, ph
@@ -1088,7 +1072,9 @@ static var _shader_cache: Dictionary = {}
 ## Ścieżka modelu → PackedScene trzymana przez sesję: egzemplarze nie trzymają sceny, więc każdy wróg wypuszczony w grze (finał 1.1, gniazda)
 ## czytał GLB z dysku od nowa.
 static var _scene_cache: Dictionary = {}
-var _vein_face := 0.0                        ## Żyła w hali (VEIN_PLAN.md §18a): −1…1 → obrót bryły o ±VEIN_FACE_YAW wokół pionu
+var _vein_face := 0.0                        ## Żyła w hali (VEIN_PLAN.md §18a): −1…1 → obrót bryły wokół pionu (`VeinMotion.FACE_YAW`)
+var _vein_rig: VeinMotion = null             ## Żyła: sterownik własnego szkieletu (vein_motion.gd, Zyla-AAA.md Etap 2–3)
+var _vein_info: Dictionary = {}              ## Żyła: ostatni kontrakt `view_info()` przekazany do `_vein_rig`
 var _burn_on := false                        ## gniazdo płonie (nest.gd `view_info` „burn”, każdy peer)
 var _char_amt := 0.0                         ## 0..1: zwęglenie gniazda (nest.gd „char”)
 ## Gniazdo v2 (ANIM_QUALITY_PLAN.md A6i): pory świecą maską żaru (`eye_glow`) i oddychają z pulsem, w trafieniu rozbłyskują; płonące — szczeliny
@@ -1097,7 +1083,6 @@ const NEST_GLOW_PULSE := 0.45                ## ± jasności porów z pulsem
 const NEST_HIT_GLOW := 3.5                   ## dodatkowa jasność porów w szczycie trafienia
 const NEST_EMBER := Vector2(1.4, 0.22)       ## żar szczelin: płonące, zwęglone po zgaśnięciu
 const NEST_BURST_AT := 0.28                  ## s od śmierci do pęknięcia (= nest.gd BURST_AT: wtedy bryzg kwasu, błysk i kałuża)
-const VEIN_FACE_YAW := 35.0                  ## °: nie pełny profil — paszcza ma zostać widoczna z kamery (D8)
 var _blade: Array = []                       ## SPEC `death_blade`: [kość dłoni, oś ostrza, jego szerokość] w przestrzeni kości
 var _blade_fix := Basis.IDENTITY             ## stały obrót lokalny dłoni z bronią do kierunku `death_blade.rest_dir` (`_aim_blade`)
 
@@ -1245,6 +1230,11 @@ func motion_context(info: Dictionary) -> void:
 	_fury = bool(info.get("fury", false))
 	if _wolf != null:
 		_wolf.info(info)
+	if _vein_rig != null:
+		if int(info.get("state", 0)) == 0 and int(_vein_info.get("state", 0)) == 1:
+			_vein_rig.reset()                      # restart misji: żywa wraca do snu bez `revive`
+			_pins.clear(_mats)
+		_vein_info = info
 	if _spec.has("track") or _spec.has("gaze"):
 		look = info.get("look", Vector3.ZERO)
 	if _spec.get("ceiling_grip", false):
@@ -1412,7 +1402,7 @@ func _authored_biped(p: Dictionary) -> Dictionary:
 ## Punkty próbkowania podłoża; widok pyta fizykę 2D, model nie uruchamia fizyki 3D.
 func ground_probes() -> Dictionary:
 	var points := {}
-	if _sk == null or _spec.has("deform"): return points
+	if _sk == null or _is_non_mixamo(): return points
 	if _spec.get("quad", false):
 		for key in _q_limbs:
 			points[key] = _sk.global_transform * _gp(_q_limbs[key][4]).origin
@@ -2798,7 +2788,9 @@ func setup(k: String, veiled := false) -> bool:
 		return false
 	fx_on = _spec.has("steps") or _spec.has("paws") or bool(_spec.get("breath_fx", false)) or bool(_spec.get("ceiling_grip", false))      # Skoczek: pył i krople spod stropu
 	_heals = float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0)) > 0.0
-	_pins = BodyWounds.new() if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)) else null
+	_pins = null
+	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
+		_pins = VeinSkin.new() if String(_spec.get("rig", "")) == "vein" else BodyWounds.new()
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
 		_scene_cache[mp] = load(mp) as PackedScene
@@ -2823,7 +2815,8 @@ func setup(k: String, veiled := false) -> bool:
 	if _sk != null:
 		Char3D.pin_stray_roots(_sk)                      # kość bez rodzica (female_scav) idzie z tułowiem — Mimik-powalony w modelu gracza (M9)
 		_add_springs()
-		_find_claws()
+		if not _is_non_mixamo():                         # „Claw_L” Żyły to szpon jej własnego szkieletu, nie palec dłoni
+			_find_claws()
 	_mesh = mis[0]
 	for mi in mis:
 		_death_meshes.append(mi)
@@ -2868,7 +2861,8 @@ func setup(k: String, veiled := false) -> bool:
 	var hc := Basis(Vector3.UP, yaw) * c
 	if _spec.get("quad", false) or _spec.get("crawler", false):
 		_pivot.position = Vector3(-hc.x * _scale, 0.0, -hc.z * _scale)
-	if deform == "" and not _spec.get("quad", false):
+	var custom_rig := String(_spec.get("rig", ""))
+	if deform == "" and custom_rig == "" and not _spec.get("quad", false):
 		for n in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot",
 				"LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand"]:
 			var i := _sk.find_bone(PRE + n)
@@ -2907,10 +2901,14 @@ func setup(k: String, veiled := false) -> bool:
 			_fix_quad_clips()
 			_wolf = WolfMotion.new(self)
 		_still = _still_bones()
+	if custom_rig == "vein":
+		_vein_rig = VeinMotion.new()
+		if not _vein_rig.setup(_sk):
+			return false
 	_prepare_soles()
 	if _spec.get("death_floor", false) or EnemyDefs.tall_mode(k) != "":
 		_prepare_hull()                           # przy budowie modelu, jak podeszwy — nie przycina gry w chwili pierwszej śmierci ani pierwszego schylenia
-	if deform == "" and not _spec.get("quad", false) and (not _spec.get("phase", false) or _spec.has("duck")):
+	if deform == "" and custom_rig == "" and not _spec.get("quad", false) and (not _spec.get("phase", false) or _spec.has("duck")):
 		_prepare_clip_sets()                      # dwunożni i pełzacze: dłonie, głowa i ciało przed ścianą (raz na rodzaj, z otoczki skóry)
 		if _spec.has("duck"):
 			_clip_sets = {"head": _clip_sets.get("head", [])}      # Stalker: sama głowa pod skałę; z zestawami dłoni liczyłby też `_arm_above_floor` (+0,25 ms)
@@ -2995,7 +2993,10 @@ func setup(k: String, veiled := false) -> bool:
 	_build_carry()
 	if _pins != null:                          # dane skóry raz na rodzaj przy budowie modelu (ok. 30 ms), a nie przy pierwszej kuli albo ugryzieniu
 		_wound_data()
-		_muzzle_rest()
+		if _pins is VeinSkin:
+			(_pins as VeinSkin).fit(_sk, _mesh, _scale)
+		else:
+			_muzzle_rest()
 	return true
 
 func _rest_dist(a: String, b: String) -> float:
@@ -3007,6 +3008,9 @@ func _prepare_materials(veiled: bool) -> void:
 		return
 	var code := SHADER
 	var deform_code := String(DEFORM.get(String(_spec.get("deform", "")), ""))
+	if String(_spec.get("rig", "")) == "vein":           # przed pustymi podmianami niżej: puls i oczy zajmują wolne miejsca kodu
+		code = code.replace("//WOUNDFN", VeinSkin.fn()).replace("//WOUNDFRAG", VeinSkin.WOUND_FRAG)
+		code = code.replace("//VERTEX", VeinSkin.LIFE_FN).replace("//VARYROUGH", VeinSkin.LIFE_FRAG)
 	code = code.replace("//VERTEX", SOFT_RIG + deform_code if not deform_code.is_empty() else "")
 	if kind == "leech":
 		code = code.replace("if (!FRONT_FACING) {", MIRROR_FACING).replace(FLARE_EDGE, LEECH_FLARE_EDGE)
@@ -3234,7 +3238,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if _spec.get("burrow_clips", false) and not _dead:
 		_burrow_step(global_position - _last_position, turned and sp == 0, delta)
 	_last_position = global_position
-	if not _spec.has("deform"):
+	if not _is_non_mixamo():
 		# Mimik udaje gracza, więc odwraca się jak postać gracza (char3d.gd): obrót przodem do kamery w TURN_TIME, tułów zwrócony ku kamerze
 		# w obie strony (_apply_biped). Odbicie lustrem w jednej klatce zdradzało go na tle graczy, którzy od 1.7.216 się obracają.
 		if not (_clip == "attack" and _clip_t < clip_duration("attack") * 0.25):
@@ -3255,7 +3259,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		rotation.y = -PI * 0.5 + PI * 0.5 * _cam_c - atan(_lane_b)
 		_turn_update(delta, anim, turned, turn_from, horizontal_speed, flip)
 	else:
-		scale.x = -1.0 if flip else 1.0
+		scale.x = 1.0 if _spec.has("rig") else (-1.0 if flip else 1.0)
 	_sp = sp
 	_heft_step(delta, horizontal_speed)
 	# do góry nogami śpią tylko wiszący pod stropem (`EnemyDefs` `hang`: Skoczek) i Ćma; Żerca (`wake_near`) śpi przy ziemi na
@@ -3274,7 +3278,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	var was_airborne := _airborne
 	var previous_vy := _air_vy
 	_air_vy = air_vy
-	_airborne = (_grounded_hint == 0 if _grounded_hint >= 0 else absf(air_vy) > 55.0) and not _spec.has("deform") and not _dead and not hang
+	_airborne = (_grounded_hint == 0 if _grounded_hint >= 0 else absf(air_vy) > 55.0) and not _is_non_mixamo() and not _dead and not hang
 	_hand_t += delta
 	if _act == null:
 		_grip_w = move_toward(_grip_w, 0.0, delta * 8.0)
@@ -3293,8 +3297,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_wolf.step(delta, anim == "walk" or anim == "run", _airborne, previous_vy)
 	if _dead:
 		_dead_t += delta
-		var total: float = _lie_t() + corpse_hold + CORPSE_SINK
-		if not _spec.has("deform") and _dead_t > total - CORPSE_SINK:
+		var total: float = _lie_t() + corpse_hold + float(_spec.get("sink_dur", CORPSE_SINK))
+		if not _is_non_mixamo() and _dead_t > total - CORPSE_SINK:
 			var fade := smoothstep(total - CORPSE_SINK, total, _dead_t)
 			for mi in _death_meshes:
 				mi.transparency = fade
@@ -3431,8 +3435,11 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			_place_back_lamp(delta)
 		_prev_anim = anim
 		return
-	_advance_motion(delta, anim)
+	if _vein_rig == null:                                # Żyła nie ma gestów z `enemy_motion.gd`
+		_advance_motion(delta, anim)
 	if skip_skeleton:
+		if _vein_rig != null:
+			(_pins as VeinSkin).away(_mats, _vein_info, _dead)
 		_skipped = true
 		_prev_anim = anim
 		return
@@ -3440,6 +3447,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_update_flare(anim)
 	if _spec.has("deform"):
 		_pose_deform(delta, anim, fr, nfr, loop)
+	elif _vein_rig != null:
+		_pose_vein_rig(delta)
+		(_pins as VeinSkin).live(delta, _sk, _mats, _vein_info, _dead)
+		_pins_update(delta)
 	elif _spec.get("quad", false):
 		_pose_quad(anim, delta)
 		_blend_death_entry()
@@ -3490,6 +3501,11 @@ func _update_flare(anim: String) -> void:
 func trigger(clip: String, action := "") -> void:
 	if _dead or not _spec.get("clips", false) or not CLIP_DUR.has(clip):
 		return
+	if _vein_rig != null:
+		if clip == "hit":
+			# osobna warstwa: działa też w trakcie ciosu; w pancerz ledwie drgnie, bo taki strzał prawie nic nie robi
+			_vein_rig.hit(1.0 if bool(_vein_info.get("maw_open", false)) else 0.25, signf((_vein_info.get("hit_at", Vector2.ZERO) as Vector2).x))
+		return                                    # ciosy rysuje z zegarów walki (`view_info`), nie z klipów
 	if kind == "leech" and clip != "hit":
 		return                                    # ataki Pijawki to jej własne pozy; nakładka „attack” blokowałaby szarpnięcie tuż po wynurzeniu
 	if clip == "hit" and kind in HIT_SPRING_KINDS:
@@ -4164,6 +4180,8 @@ func add_wound(at: Vector2) -> bool:
 	var cfg: Dictionary = _spec.get("wounds", {})
 	if cfg.is_empty() or _mesh == null or _sk == null:
 		return false
+	if _vein_rig != null and float(_vein_info.get("sink", 0.0)) > 0.05:
+		return false                                 # Żyła w ziemi: punkt trafienia liczy się od stóp, a model jest niżej
 	var data := _wound_data()
 	if data.is_empty():
 		return false
@@ -4602,11 +4620,11 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_death_rest = false
 	_rest_at = INF
 	var in_tunnel: bool = _spec.get("burrow_clips", false) and (_dig_dir != Vector2.ZERO or _cling)
-	var falls: bool = drop > 0.01 and not _spec.has("deform") and not in_tunnel
+	var falls: bool = drop > 0.01 and not _is_non_mixamo() and not in_tunnel
 	_drop_total = drop if falls else 0.0
 	_drop_v0 = maxf(fall_vy, 0.0) * PX if falls else 0.0
 	_land_t = (sqrt(_drop_v0 * _drop_v0 + 2.0 * CORPSE_G * _drop_total) - _drop_v0) / CORPSE_G if falls else 0.0
-	if in_tunnel or _spec.has("deform"):
+	if in_tunnel or _is_non_mixamo():
 		_death_slide = 0.0
 	elif wall.is_valid() and absf(_death_slide) > 0.001:
 		var dir := signf(_death_slide) * (-1.0 if _face < 0.0 else 1.0)
@@ -4635,8 +4653,8 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 		# organizmy z deformacją mają dwa punkty bez kolizji — zawsze; pełne ciało tylko przy wolnym miejscu (tłum: Space.max_active,
 		# Space.max_starts — wybuch kładzie wielu naraz, a dopasowanie do skóry rozkłada się na kolejne klatki)
 		_rag_kick = Vector3(_death_slide * 3.0 - signf(from_side) * 1.3, 0.32, _death_side * 0.54)
-		_rag_wait = not _spec.has("deform") and rag_space != null and not rag_space.has_room()
-		if not _rag_wait:
+		_rag_wait = not _is_non_mixamo() and rag_space != null and not rag_space.has_room()
+		if not _rag_wait and not _spec.has("rig"):
 			_start_ragdoll(_rag_kick)
 	if _wolf != null:
 		_wolf.die()
@@ -4674,7 +4692,7 @@ func _capture_death_pose() -> void:
 		_death_tilt0 = _tilt.transform
 	if _pivot != null:
 		_death_pivot0 = _pivot.transform
-	if _sk == null or _spec.has("deform"):
+	if _sk == null or _is_non_mixamo():
 		return
 	var n := _sk.get_bone_count()
 	if _death_skip.size() != n:
@@ -4769,7 +4787,7 @@ func _blend_death_entry() -> void:
 		# bez podparcia) schodziła pod podłogę (Skoczek ok. 10 cm, Mimik w marszu 8 cm) — jeszcze raz, pełnym przebiegiem (Łupacz ma własne)
 		if _spec.get("death_floor", false) and not _spec.get("burrow_clips", false) and is_inside_tree():
 			_tilt.position.y += _floor_penetration(false, true)
-	if not _spec.has("deform"):
+	if not _is_non_mixamo():
 		_finish_death_pose()
 
 ## s od śmierci, po których zwłoki leżą: koniec upadku albo lądowanie, jeśli spadały dłużej.
@@ -4780,7 +4798,7 @@ func _settle_t() -> float:
 ## po upadku. Ciało spadające z kładki leci dłużej niż animacja i nie może zacząć znikać w powietrzu.
 func _lie_t() -> float:
 	var settle := _settle_t()
-	if _ragdoll == null or _spec.has("deform"):
+	if _ragdoll == null or _is_non_mixamo():
 		return settle
 	return minf(maxf(settle, _rest_at), settle + RAG_FALL_MAX)
 
@@ -4911,6 +4929,8 @@ func _fit_ragdoll() -> void:
 func revive() -> void:
 	if _wolf != null:
 		_wolf = WolfMotion.new(self)
+	if _vein_rig != null:
+		_vein_rig.reset()
 	_run_t = 0.0
 	if _pins != null:
 		_pins.clear(_mats)
@@ -5108,6 +5128,30 @@ func _tab(a: Array, f: float, loop: bool) -> float:
 	var i1 := posmod(i + 1, n) if loop else clampi(i + 1, 0, n - 1)
 	return lerpf(float(a[i0]), float(a[i1]), k)
 
+## Poza Żyły na własnym szkielecie `Skeleton3D` (`vein_motion.gd`, Zyla-AAA.md Etap 2–3).
+func _pose_vein_rig(delta: float) -> void:
+	var out: Dictionary = _vein_rig.step(delta, _vein_face, _vein_info, _dead, _dead_t)
+	_sink_y = 0.0
+	if _dead:
+		_sink(_dead_t - _lie_t() - corpse_hold + CORPSE_HOLD)
+	_tilt.basis = Basis.IDENTITY
+	_tilt.position = Vector3(float(out["shake"]), _sink_y, 0.0)
+	_pivot.rotation = Vector3(0.0, float(out["yaw"]), 0.0)
+	_pivot.scale = Vector3(_scale, _scale * float(out["squash"]), _scale)
+
+## Miejsca na ciele Żyły w świecie 3D dla jej efektów (`vein_fx.gd`): gardło, końce szponów i nadgarstki.
+func vein_points() -> Dictionary:
+	if _vein_rig == null:
+		return {}
+	var out: Dictionary = _vein_rig.points()
+	for k in out:
+		out[k] = _sk.global_transform * (out[k] as Vector3)
+	return out
+
+## Rany właśnie otwarte zmianą fazy, każda raz (`vein_skin.gd`): z nich `vein_fx.gd` puszcza krew.
+func take_vein_opened() -> Array:
+	return (_pins as VeinSkin).take_opened(_sk) if _vein_rig != null else []
+
 func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -> void:
 	var d := String(_spec["deform"])
 	var n := maxi(nfr, 1)
@@ -5143,33 +5187,6 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 				prm["ember"] = NEST_EMBER.x * (1.0 + 0.4 * sin(_t * 13.0) + 0.25 * sin(_t * 31.0)) * fade
 			else:
 				prm["ember"] = NEST_EMBER.y * _char_amt * (0.85 + 0.15 * sin(_t * 1.7)) * fade
-		"vein":
-			_pivot.rotation.y = deg_to_rad(VEIN_FACE_YAW) * _vein_face      # obrót do celu (hala Żyły, E2b)
-			var k := sin(ph * TAU)
-			var jaw := -1.0
-			var sx := 1.0
-			var sz := 1.0
-			match anim:
-				"dormant":
-					sz = 0.80 + 0.012 * k
-					sx = 1.04
-				"idle":
-					sz = 1.0 + 0.020 * k
-					sx = 1.0 - 0.006 * k
-				"open":
-					jaw = _tab([0.75, 1.0, 1.1, 0.95], fr, true)
-					sz = 1.0 + 0.045 * (0.5 + 0.5 * sin(ph * PI))
-					sx = 1.0 + 0.02 * ph
-				"windup":
-					jaw = _tab([-0.9, -0.75, -0.55], fr, true)
-					sz = 1.05 + 0.02 * ph
-					sx = 1.0 - 0.015 * ph
-				"spit":
-					jaw = _tab([0.45, 0.9, 0.65], fr, true)
-					sz = 1.03 + 0.03 * sin(ph * PI)
-					sx = sz
-			prm["jaw"] = jaw
-			prm["sxz"] = Vector2(sx, sz)
 		"leech":
 			if _dead:
 				anim = "death"
@@ -5211,7 +5228,7 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			(m as ShaderMaterial).set_shader_parameter(key, prm[key])
 
 ## Klipy zdarzeń dla modeli deformowanych: Ćma (trafienie: drżenie skrzydeł, atak: nurkowanie, śmierć: spadanie koziołkami), gniazdo (trafienie:
-## wstrząs, śmierć: nabrzmiewa i zapada się), Żyła (trafienie: wstrząs, śmierć: szczęka szeroko, osiada). Pijawka: szarpnięcie na każde trafienie (też w chwycie), śmierć z własnych klatek.
+## wstrząs, śmierć: nabrzmiewa i zapada się). Pijawka: szarpnięcie na każde trafienie (też w chwycie), śmierć z własnych klatek.
 func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 	_tilt.basis = Basis.IDENTITY
 	var off := Vector3.ZERO
@@ -5248,12 +5265,6 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 				prm["H"] = _model_h
 				prm["acid"] = swell * (1.0 - 0.75 * smoothstep(NEST_BURST_AT + 0.2, dd, _dead_t))
 				prm["eye_glow"] = (float(_spec.get("eye_glow", 1.4)) + 6.0 * tense) * (1.0 - burst)
-			"vein":
-				var sag := 0.68 * smoothstep(0.03, 0.46, u) + 0.32 * smoothstep(0.40, 1.0, u)
-				prm["jaw"] = 1.2 - 0.90 * smoothstep(0.04, 0.36, u)
-				prm["sxz"] = Vector2(1.0 + 0.08 * sag, 1.0 - 0.45 * sag)
-				off.x = _death_side * 0.13 * sag + sin(_dead_t * 28.0) * 0.045 * (1.0 - sag)
-				sc.y = 1.0 - 0.16 * smoothstep(0.32, 0.91, u)
 		_sink(_dead_t - _settle_t())
 	elif _clip == "hit":
 		var u := _clip_t / clip_duration("hit")
@@ -5269,9 +5280,6 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 				prm["eye_glow"] = float(prm.get("eye_glow", _spec.get("eye_glow", 1.4))) + NEST_HIT_GLOW * k
 				sc = Vector3(1.0 + 0.10 * k, 1.0 - 0.14 * k, 1.0 + 0.10 * k)
 				off.x = sin(_clip_t * 64.0) * 0.025 * k
-			"vein":
-				off.x = sin(_clip_t * 60.0) * 0.05 * k
-				sc.y = 1.0 - 0.04 * k
 			"leech":
 				# szarpnięcie w tył z rozwartym pyskiem i drżeniem — także w chwycie, kiedy drużyna strzela najwięcej (QTE); podstawa stoi
 				var body: Vector4 = prm["p0"]
@@ -6872,7 +6880,7 @@ func shorten_corpse() -> void:
 
 ## Zdarzenie lokalne. Gdy wróg ginie w locie, kontakt wyznacza grunt z widoku 2D.
 func take_death_contact() -> bool:
-	if not _dead or _death_hit or (_spec.has("deform") and kind != "leech"):
+	if not _dead or _death_hit or (_is_non_mixamo() and kind != "leech"):
 		return false
 	if _dead_t < (_land_t if _land_t > 0.0 else _contact_at() * _death_dur()):
 		return false
@@ -6880,11 +6888,11 @@ func take_death_contact() -> bool:
 	return true
 
 func _sink(t: float) -> void:
-	if not _spec.has("deform"):
+	if not _is_non_mixamo():
 		_sink_y = 0.0
 		return
-	var k := clampf((t - CORPSE_HOLD) / CORPSE_SINK, 0.0, 1.0)
-	var depth := clampf(_model_h * _scale * 0.5, 0.5, 2.5)         # duży model zapada się głębiej, żeby zniknąć w terenie
+	var k := clampf((t - CORPSE_HOLD) / float(_spec.get("sink_dur", CORPSE_SINK)), 0.0, 1.0)
+	var depth := clampf(_model_h * _scale * float(_spec.get("sink_frac", 0.5)), 0.5, 4.0 if _vein_rig != null else 2.5)         # duży model zapada się głębiej, żeby zniknąć w terenie
 	_sink_y = -depth * k * k
 
 ## Czas animacji śmierci (s): profil modelu albo domyślny dla klasy.
@@ -8002,7 +8010,7 @@ func _morph_reset() -> void:
 func _heed_step(delta: float, rest: bool) -> void:
 	if heed.z > 0.5:
 		_heed_rel = Vector2(heed.x, heed.y)
-	var want: bool = heed.z > 0.5 and rest and not _dead and not _spec.get("no_heed", false) and not _spec.has("deform") and _inv_w < 0.01
+	var want: bool = heed.z > 0.5 and rest and not _dead and not _spec.get("no_heed", false) and not _is_non_mixamo() and _inv_w < 0.01
 	_heed_w = move_toward(_heed_w, 1.0 if want else 0.0, delta / (0.35 if want else 0.8))
 
 ## Obrót szyi i głowy ku hałasowi (po pozie, z wagą `w`). Kierunek liczony w świecie: przodem do źródła, jeśli jest przed wrogiem;
@@ -8245,9 +8253,17 @@ func _turn_step_t() -> float:
 func _turn_lead_yaw(face: float) -> float:
 	return clampf(PI * 0.5 * (sin(PI * 0.5 * face) - sin(PI * 0.5 * _face)), -TURN_HEAD_MAX, TURN_HEAD_MAX)
 
-## Dwunożny z pozą z `_pose_biped` (kotwice stóp przetrwają zmianę animacji, E1); czworonogi, pełzacze, Łupacz i modele deformowane — nie.
+## Modele bez szkieletu Mixamo (deformowane w shaderze lub własny szkielet `rig`, jak Żyła).
+static func is_non_mixamo(k: String) -> bool:
+	var s: Dictionary = SPEC.get(k, {})
+	return s.has("deform") or s.has("rig")
+
+func _is_non_mixamo() -> bool:
+	return _spec.has("deform") or _spec.has("rig")
+
+## Dwunożny z pozą z `_pose_biped` (kotwice stóp przetrwają zmianę animacji, E1); czworonogi, pełzacze, Łupacz, Żyła i modele deformowane — nie.
 func _is_biped() -> bool:
-	return not (_spec.has("deform") or bool(_spec.get("quad", false)) or bool(_spec.get("crawler", false)) or bool(_spec.get("burrow_clips", false)))
+	return not (_is_non_mixamo() or bool(_spec.get("quad", false)) or bool(_spec.get("crawler", false)) or bool(_spec.get("burrow_clips", false)))
 
 ## Krok stopy z kotwicy do celu (E1): kotwica (miejsce w świecie) staje się początkiem kroku.
 func _begin_step(side: String, gap: float) -> void:

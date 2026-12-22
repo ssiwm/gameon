@@ -5,11 +5,9 @@ W katalogu głównym leżą plany w toku; zamknięte (wszystkie etapy wdrożone)
 
 ## Zasady
 
-- **Zamrożenie zawartości do playtestu (`GATE0_PLAN.md` R0).** Dopóki GDD §23.3 nie ma wpisów z co najmniej 5 sesji z osobami z zewnątrz
-  (etap E6), PR może: naprawiać błędy, stroić rdzeń (Uwaga, Stalker, broń, baterie, mapy kampanii), poprawiać wydajność, przygotowywać
-  playtest i demo, porządkować repozytorium. Nie dodaje stanowisk, broni, modeli, wrogów, map, trybów ani warstw warsztatu i nie przebudowuje
-  kart stanowisk. Prośba o taką zmianę → przypomnij tę regułę i zapytaj, czy ją zawiesić; wyjątek tylko z wpisem w §23.3, który go uzasadnia.
-  Postęp: `python tools/fun_report.py --gate0 --by-map` (z `prototype/`).
+- **Zamrożenie zawartości (R0) jest wyłączone od 2026-12-22** (decyzja autora, `GATE0_PLAN.md` E0). Playtesty z osobami z zewnątrz są w styczniu 2027;
+  do tego czasu trwa pełny refaktoring do jakości AAA. Nowe i przebudowane modele, wrogowie, mapy i stanowiska nie wymagają wyjątku ani wpisu
+  w GDD §23.3. Liczby do playtestu: `python tools/fun_report.py --gate0 --by-map` (z `prototype/`).
 - **Tylko 3D.** Wszystko, co widać w świecie gry, robimy w 3D: modele, światła, cząsteczki, ogień, dym, krew, pociski, efekty. Nie dodawaj nowych elementów rysowanych w 2D (`_draw`, `Sprite2D`, `CPUParticles2D`, `PointLight2D`) nałożonych na scenę 3D; istniejące zastępuj odpowiednikami 3D, gdy ich dotykasz. Wyjątek: interfejs (HUD, menu, celownik, etykiety i paski nad postaciami). Symulacja (fizyka, AI, sieć) zostaje 2D.
   Jedyny wyjątek od symulacji 2D: strzelnica FPP (`scripts/range3d/`, `RANGE_FPS_PLAN.md`) — tunel i cele liczone analitycznie (promień kontra
   proste bryły), bez fizyki 3D; broń strzela tym samym `weapon_controller.gd` co na misji (`range_sink`).
@@ -36,7 +34,7 @@ otwierają okno i piszą do profilu gracza: uruchamiaj je tylko z `override.cfg`
 godot --headless --path prototype --import  # po zmianach zasobów
 godot --headless --path prototype -- --maptest --autoquit=4  # mapy
 godot --headless --path prototype -- --host --stalkertest --autoquit=300 [--stalkeronly=hits|edges|lairs|arc]  # Stalker; strefa trafień schylonego pod skałą (ST4); łuk spotkania (ST3: groźba i odejście, odpoczynek, szukanie, obwąchanie, kolana pod skupionym ogniem, okna reakcji; szuka bez warczenia — ST6); wyjście z ukrycia poza kadrem albo ze ściany i odejście (ST2b, stalker_lair.gd); krawędzie nawigacji: czas, odwołanie, kula i sen w trakcie, klient na złym łączu (ST2c); jawny stan `st` zgodny z ruchem w każdej klatce i liczniki widoku (STALKER_PLAN.md ST0), kontrakt widoku pod ogniem: `slow`, `hit_seq`, maź `GOO` (ST1)
-godot --headless --path prototype -- --host --veintest --autoquit=90  # hala Żyły (VEIN_PLAN.md E1–E2b)
+godot --headless --path prototype -- --host --veintest --autoquit=90  # hala Żyły (VEIN_PLAN.md E1–E2b + regresje Etapu 1 B1–B9, zegary ciosu, zdarzenia a `_sync` i efekty `vein_fx.gd` Etapu 3, dźwięki Etapu 5, `OS.add_logger`)
 godot --headless --path prototype -- --host --funtest --autoquit=100  # FUN_PLAN.md P0–P2
 godot --headless --path prototype -- --host --mission=z1_m1 --batterytest --autoquit=40  # baterie 4,5 V (BATTERY_PLAN.md B0–B2)
 godot --headless --path prototype -- --host --mission=z1_m1 --corpsetest --autoquit=60  # zwłoki (MIMIC_PLAN.md M3–M4, corpse.gd)
@@ -45,13 +43,13 @@ godot --headless --path prototype -- --host --mission=z1_m2 --destructiontest --
 godot --headless --path prototype -- --host --nobot --mission=t_dig --digtest --autoquit=400  # strefy wydobycia (DESTRUCTION_PLAN.md D5) na…
 godot --headless --path prototype -- --host --nobot --mission=t_dig --digtest --digonly=routes --digzone=t_dig:12,10,24,19,rock,1101,0.12 --autoquit=300  # trasy Łupacza (LUPACZ_PLAN.md L6): przebicie do gracza, tunel 0–90°…
 godot --headless --path prototype -- --host --nobot --mission=z1_m1 --tapetest --autoquit=60  # taśmy (DIG_LOOT_PLAN.md K4, tapes.gd)
-godot --headless --path prototype -- --host --nobot --mission=z1_m2 --view3dheadless --collapseviewtest --collapseall --autoquit=600  # zawał i powrót w widoku 3D, łatka zamiast kopii (COLLAPSE_LOAD_PLAN.md E1–E2), ściany po zawale i stopnie z kłód w obu wersjach (1.7.937)
+godot --headless --path prototype -- --host --nobot --mission=z1_m2 --view3dheadless --collapseviewtest --collapseall --autoquit=600  # zawał i powrót w widoku 3D, łatka zamiast kopii (COLLAPSE_LOAD_PLAN.md E1–E2), ściany po zawale i stopnie z kłód w obu wersjach (1.7.937), ślady zawału (falls3d.gd)
 godot --headless --path prototype -- --host --nobot --mission=z1_m1 --dragtest --autoquit=40  # porwanie przez Żercę w obrazie: ofiara za nim, stopami do niego, płynnie…
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --geodetest --autoquit=40  # geody z żyły (DIG_LOOT_PLAN.md K4, `Scrap.geodes`)
 godot --headless --path prototype -- --host --mission=z1_m1 --resulttest --autoquit=60  # raport po akcji (RESULTS_PLAN.md)
 godot --headless --path prototype -- --host --bottest --autoquit=90  # bot za plecami dowódcy (marsz w obie strony…
-godot --headless --path prototype -- --host --mission=z1_b1 --leechtest --autoquit=120  # boss B1, plusk zamiast drewna w ciemnej wodzie, fala opada po śmierci (1.7.957)
-godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913  # Pijawka w widoku 3D (raport Pijawka-AAA etap 1, 1.7.957): schowana pod wodą, jedno nurkowanie, reakcja na trafienie także w chwycie i bez skoku pozy pod ciągłym ogniem, zwrot w lewo bez czarnego ciała i od razu do ofiary, kolor fazy przy trafieniu i po śmierci, fala i światło gasną po śmierci, dołączający
+godot --headless --path prototype -- --host --mission=z1_b1 --leechtest --autoquit=120  # boss B1, plusk zamiast drewna w ciemnej wodzie, fala opada po śmierci (1.7.976)
+godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913  # Pijawka w widoku 3D (raport Pijawka-AAA etap 1, 1.7.976): schowana pod wodą, jedno nurkowanie, reakcja na trafienie także w chwycie i bez skoku pozy pod ciągłym ogniem, zwrot w lewo bez czarnego ciała i od razu do ofiary, kolor fazy przy trafieniu i po śmierci, fala i światło gasną po śmierci, dołączający
 godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90  # pasek akcji: cel przed opisem narzędzia, bez duchów, kto pracuje (ja / kolega / cofanie), ratowanie, nazwy klawiszy
 godot --headless --path prototype -- --host --nobot --mission=z1_m2 --nobottest --autoquit=60  # bez AI towarzysza
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --nobottest --autoquit=30  # bez AI towarzysza w kryjówce
@@ -66,7 +64,7 @@ godot --headless --path prototype -s tools/test_loot_rarity.gd  # klasy rzadkoś
 godot --headless --path prototype -s tools/test_structures.gd  # słupy widoku 3D
 godot --headless --path prototype -s tools/test_niches.gd  # wnęki w ścianie tła (DEPTH_PLAN.md), rama otworu bez odprysków i wnętrze jaskini 1.1 ze skały z modeli bez dziur (promienie z kamery, caveskin3d.gd)
 godot --headless --path prototype -s tools/test_rockskin.gd  # skała ścian tła z modeli (rockskin3d.gd): włączona domyślnie, wyłączona (--norockskin) zostawia płaskie ściany, moduły i ich poziomy uproszczenia, zasięg w tunelach 1.1–1.3 (szyby, strefy wydobycia, łaty gruntu), mapa pasa, styk dwóch obszarów, wnęka, grafiti
-godot --headless --path prototype -s tools/test_crag.gd  # skała na powierzchni z modeli (crag3d.gd): ostaniec i przyczółki 1.1 oraz zbocza wychodni z jaskinią — półki równo z pokładem, pas gry wolny, szwy bez szpar
+godot --headless --path prototype -s tools/test_crag.gd  # skała na powierzchni z modeli (crag3d.gd): ostaniec i przyczółki 1.1 oraz zbocza wychodni z jaskinią — półki równo z pokładem, pas gry wolny, szwy bez szpar; zawał w sztolni (heap3d.gd) i ślady zawału z danych mapy (falls3d.gd)
 godot --headless --path prototype -s tools/test_rockring.gd  # strop, boki, podłoga i krawędź przekroju z modeli (rockring3d.gd): wyłączone zostawiają płaskie kafle, szwy modułów, narożniki, przekrój bez dziur, nic w otworze, ślady, bez pasów przy zawale i strefach wydobycia, peron przy torze 1.2 (1.7.934), ściany zamknięte zawałem z modułów w wersji po zawale (1.7.937), krawędzie szybów i włazów, boki betonowych szybów 1.3, pomosty na pasach, dwa wolne końce na jednej linii bez migotania (1.7.938)
 godot --headless --path prototype -s tools/test_world_finish.gd  # wykończenie świata (1.7.908): skala cegły, beton w płatach (1.7.933), słoje wzdłuż belek, strzałki w kierunku przejścia, ślady po kulach, mgła na dnie lasu, tor drezyny pod kołami (1.7.934), posadzki hal na miejscu kafli (1.7.935), tynk kryjówki i B1 (1.7.936), stopnie z kłód w 1.1 i 1.2 (1.7.937), nogi pomostów, drzwi i plandeki kryjówki (1.7.938), pokłady z desek, konsole i podpory każdego pomostu, paski krawędzi, odbicie i kręgi na wodzie (1.7.944)
 godot --headless --path prototype -s tools/test_steps.gd  # pomosty z natury (STEPS_PLAN.md, step3d.gd)
@@ -81,6 +79,7 @@ prototype/tools/shot_dig_entrances.sh KATALOG [przedrostek] [flagi...]  # zrzuty
 godot --headless --path prototype -s tools/test_shadow_casts.gd  # cienie widoku 3D, cień Stalkera z tym samym progiem szumu co ciało (STALKER_PLAN.md ST2.1)
 godot --headless --path prototype -s tools/test_pipeline_features.gd  # funkcje, które podwajają wczytywanie map…
 godot --headless --path prototype -s tools/test_gfx_ready.gd  # komunikat pierwszego uruchomienia na planszy…
+godot --headless --path prototype -s tools/test_menu_forest.gd  # las w menu (menu_forest.gd, 1.7.963): te same miejsca drzew, ścieżka do drzwi, nic nie zasłania budki, rośliny w skali i na gruncie, słupy, sosny z pełnym igliwiem, liczba siatek
 godot --headless --path prototype -s tools/test_weather_clock.gd  # zegar pogody (WEATHER_PLAN.md W1)
 godot --headless --path prototype -s tools/test_weather_sound.gd  # dźwięk pogody (WEATHER_PLAN.md W2–W4)
 godot --headless --path prototype -s tools/test_music.gd  # muzyka (MUSIC_PLAN.md E0), ulga po polowaniu i przyciszanie pod Stalkerem (STALKER_PLAN.md ST6)
@@ -121,6 +120,8 @@ godot --headless --path prototype -s tools/test_trzosek_rest.gd  # spoczynek Trz
 godot --headless --path prototype -s tools/test_trzosek_bite.gd  # kłapnięcie Trzoska w widoku 3D: żuchwa, wypad do nogi gracza, sus w tył, cofanie, zwrot z krokami łap (raport Trzosek-AAA etap 1, 1.7.913)
 godot --headless --path prototype -s tools/test_trzosek_pack.gd  # wataha Trzoska w widoku 3D: pasy głębi i obieg za graczem, grunt pod łapami, poślizg w skręcie, warianty z numeru, przewodnik, poszczekiwanie i skowyt (raport Trzosek-AAA etap 2, 1.7.914)
 godot --headless --path prototype -s tools/test_trzosek_motion.gd  # ciężar i mowa ciała Trzoska w widoku 3D: przysiad, poślizg, przewrócenie, lot, szyja po zwrocie, pysk, uszy, ogon, kroki łap (raport Trzosek-AAA etap 3, 1.7.915), drapanie i kopanie desek (etap 4, 1.7.916)
+godot --headless --path prototype -s tools/test_vein_motion.gd  # ruch Żyły na własnym szkielecie (vein_motion.gd): cios w chwili uderzenia i w zasięgu, garb, droga przez podłogę, ściana hali, pomosty, posadzka, rozciąganie siatki, skoki pozy przy 30–144 kl./s, odruch trafienia, restart, śmierć
+godot --headless --path prototype -s tools/test_vein_skin.gd  # skóra Żyły (vein_skin.gd): rany faz na skórze w każdej pozie, u dołączającego i na zwłokach, rany od pocisków, puls, oczy, koszt (raport Zyla-AAA Etap 4, 1.7.969)
 godot --headless --path prototype -s tools/test_skoczek_hang.gd  # Skoczek pod stropem w widoku 3D: łapy na stropie, krople, poruszenie (przyciśnięcie, przekładanie łap z pyłem, głowa za graczem), puszczenie dłońmi, połysk oczu (raport Skoczek-AAA etap 1, 1.7.925), łapy szeroko w spadku, ugięcie po lądowaniu, odwrócenie w skoku pod strop (etap 2, 1.7.926), stukot pazurów, chrzęst lądowania, szarpnięcie łap po stronie trafienia, poza odskoku, rany przypięte do kości (etap 3, 1.7.927)
 godot --headless --path prototype -s tools/test_trzosek_skin.gd  # skóra Trzoska w widoku 3D: rany przypięte do kości, krew na pysku, para i ślina, koszt (raport Trzosek-AAA etap 5, 1.7.917), szyja modelu 20 tys. trójkątów bez zgniecenia w jednym pasie (1.7.928)
 godot --path prototype --script tools/shot_trzosek_feed.gd -- --out=C:/tmp/feed.png […]  # stykówka jedzącego Trzoska… — okno, override.cfg
@@ -142,7 +143,7 @@ godot --headless --path prototype -s tools/test_fps.gd  # licznik FPS (tekst, ko
 godot --headless --path prototype -s tools/test_cpu_awake.gd  # wątek pełnego taktowania procesora („Full CPU speed”): kiedy pracuje, start i stop, `spin` w dzienniku
 godot --headless --path prototype -s tools/test_window_fit.gd  # okno na ekranach 1366×768 … 4K i drugim monitorze
 godot --headless --path prototype -- --uifittest  # menu pauzy (ustawienia, kodeks z archiwum taśm…
-godot --headless --path prototype -- --host --rangetest --autoquit=60  # strzelnica FPP
+godot --headless --path prototype -- --host --rangetest --autoquit=150  # strzelnica FPP, modele wyposażenia w wymiarach symulacji i napisy w polach tablic (range_dress.gd, 1.7.962)
 godot --headless --path prototype -- --host --port=8952 --workshoptest --autoquit=90  # warsztat i karty stanowisk, w tym czytelność kart (STATION_UX_PLAN.md S0), gramatyka klawiszy (S1), `cue` / wydatki drużyny (S2) i porządki kart (S3)
 # U1/U4. Uruchom hosta i klienta w dwóch terminalach z korzenia repo, drugi po starcie hosta.
 godot --headless --path prototype -s tools/test_hunt_net.gd -- --host --mission=z1_m1 --nobot --port=19886 --autoquit=120
@@ -152,7 +153,7 @@ python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik 
 godot --headless --path prototype -s tools/test_input_bindings.gd  # wiązania klawiszy, konteksty, zamiany, menu pada stanowisk (S1), nazwy View / Menu (S3)
 prototype/tools/test_weapons.sh  # bronie + sieć (~3 min); audyt pocisków (WEAPONS.md §39): strzał z bliska, cień serwera i kopia od lufy, cel rakiety, przelot, tłumik, toczenie granatu
 prototype/tools/test_cabinets.sh  # gabloty; karty prognozy i odprawy chowają się w oględzinach gabloty
-prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie, Pijawka u klienta i dołączających — 1.7.957)
+prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie, Pijawka u klienta i dołączających — 1.7.976)
 ```
 
 CI (`.github/workflows/tests.yml`) odpala te testy na każdym PR.

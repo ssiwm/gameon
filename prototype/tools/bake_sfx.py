@@ -862,6 +862,7 @@ def build_enemies() -> None:
         x = d.mix([(v * env, 1.0), (roar, .5), (thump(.6, 80, 30, .12, .2), 1.0)], n)
         x = d.saturate(x * 1.5, 3.4)
         finalize("zyla_roar_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.3, keep_len=True), lufs=-9.5, fade_out_ms=150)
+    _build_zyla()
     # --- Elity (ENEMY_PLAN.md F4). Wersje publiczne, syntezowane; nagrania z bibliotek nie są potrzebne.
     # Kapłan: zawodzący krzyk rytuału — dwa głosy w kwincie, wolne vibrato, bez ostrości alarmu Podsłuchacza
     for i in range(2):
@@ -968,6 +969,226 @@ def build_enemies() -> None:
     _build_sleep()
     _build_eat()
     bake_hybrid.enemies()                                  # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
+
+
+def _build_zyla() -> None:
+    """Własna biblioteka dźwięków Żyły (Etap 5, Zyla-AAA.md): zapowiedzi i ciosy macki/ogona/plucia, ruch pod podłogą
+    z bezszwową pętlą drążenia (`zyla_travel_loop`), ból, oślepienie, fazy F2/F3 i agonia. Wersje publiczne (synteza)
+    zachowują ten sam gest, czas i głośność co wersje z nagrań (`bake_hybrid.py`)."""
+    # --- Macka: zapowiedź (napinanie mokrych ścięgien, trzask chityny, narastający niski warkot) i cios (świst + ciężkie plaśnięcie)
+    for i in range(2):
+        r = Rng(0xEA10 + i * 2311)
+        n = ms(720 + 40 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 42 + 4 * i), (.35, 58 + 5 * i), (T, 84 + 6 * i)])
+        snarl = _voice(n, f0, r, (("gutt", 1.0), ("o", .6)), jitter=.05, shimmer=.45, breath=.2, rough_hz=19.0 + 3 * i, rough=.65, bw=5.5)
+        snarl *= d.env_pts(n, [(0, 0), (.012, .22), (.45, .65), (T - .03, 1.0), (T, 0)])
+        stretch = d.sweep(d.colored(n, r, .8), "bp", d.env_pts(n, [(0, 320), (T, 1250 + 180 * i)]), 2.2)
+        stretch *= d.env_pts(n, [(0, 0), (.01, .28), (T * .85, 1.0), (T, 0)])
+        snaps = np.zeros(n)
+        for k, at in enumerate((.16 + .04 * i, .42 + .03 * i)):
+            _put(snaps, tick(r, vary(r, 1750 + 350 * k, .1), 1.4, 24, .005), at, .75 + .2 * k)
+        x = d.saturate(d.mix([(snarl, 1.0), (stretch, .65), (snaps, .65)], n) * 1.4, 2.4)
+        finalize("zyla_lash_windup_%d" % (i + 1), d.reverb(d.filt(x, "hp", 35.0, order=2), ir("room"), wet=.16, keep_len=True), lufs=-14.0, fade_out_ms=35)
+
+    for i in range(3):
+        r = Rng(0xEA20 + i * 2903)
+        n = ms(600 + 35 * i)
+        T = n / SR
+        nw = ms(200)
+        whip = d.sweep(d.colored(nw, r, .45), "bp", d.glide_exp(1850 + 180 * i, 360, nw, .08), 1.3) * d.env_pts(nw, [(0, 0), (.005, .35), (.045, 1.0), (.20, 0)])
+        crack = burst(ms(70), r, vary(r, 4200, .12), 900.0, .010, color=.25)
+        slap = d.sweep(d.colored(ms(260), r, .8), "bp", d.glide_exp(1300, 260, ms(260), .06), 1.8) * d.env_perc(ms(260), .004, .065)
+        body = thump(.28, vary(r, 94, .08), 32, .03, .085)
+        x = d.mix([(whip, .9), (crack, .8, .035), (slap, 1.05, .042), (body, .85, .038)], n)
+        x = d.limiter(d.saturate(d.filt(x, "hp", 36.0, order=2) * 1.6, 2.4), -8.0)
+        finalize("zyla_lash_hit_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14, keep_len=True), lufs=-13.0, fade_out_ms=80)
+
+    # --- Ogon / fala po podłodze: zapowiedź (wzburzenie wody pod posadzką + narastający sub) i cios (fala z rozbryzgiem)
+    for i in range(2):
+        r = Rng(0xEA30 + i * 3187)
+        n = ms(860 + 40 * i)
+        T = n / SR
+        swell = d.sweep(d.colored(n, r, 1.15), "lp", d.env_pts(n, [(0, 190), (T * .85, 860 + 120 * i), (T, 420)]), .8)
+        swell *= d.env_pts(n, [(0, 0), (.01, .22), (T * .88, 1.0), (T, 0)])
+        sub = d.osc("sine", d.env_pts(n, [(0, 38 + 3 * i), (T, 54 + 4 * i)]), n) * d.env_pts(n, [(0, 0), (.015, .25), (T * .9, 1.0), (T, 0)])
+        bub = _bubbles(n, r, 14 + 3 * i, .02, T - .12)
+        f0 = d.env_pts(n, [(0, 36 + 3 * i), (T, 48 + 4 * i)])
+        growl = _voice(n, f0, r, (("u", 1.0), ("gutt", .8)), jitter=.05, shimmer=.4, breath=.15, rough_hz=15.0, rough=.55, bw=5.0)
+        growl *= d.env_pts(n, [(0, 0), (.015, .20), (T * .85, .85), (T, 0)])
+        x = d.saturate(d.mix([(swell, 1.0), (sub, .65), (bub, .55), (growl, .65)], n) * 1.4, 2.2)
+        finalize("zyla_sweep_windup_%d" % (i + 1), d.reverb(d.filt(x, "hp", 30.0, order=2), ir("hall"), wet=.18, keep_len=True), lufs=-14.0, fade_out_ms=60)
+
+    for i in range(2):
+        r = Rng(0xEA40 + i * 3517)
+        n = ms(1220 + 60 * i)
+        T = n / SR
+        whoosh = d.sweep(d.colored(ms(340), r, .7), "bp", d.glide_exp(950, 220, ms(340), .12), 1.1) * d.env_pts(ms(340), [(0, 0), (.008, .5), (.07, 1.0), (.34, 0)])
+        slam = thump(.45, 84 - 5 * i, 28, .04, .15)
+        wave = d.sweep(d.colored(n, r, .55), "bp", d.env_pts(n, [(0, 1400), (.15, 2200 + 250 * i), (.7, 850), (T, 340)]), .7)
+        wave *= d.env_pts(n, [(0, 0), (.03, .3), (.12, 1.0), (.65, .55), (T, 0)])
+        spray = d.filt(d.white(n, r), "bp", 3200.0 + 300 * i, .7) * d.env_pts(n, [(0, 0), (.08, .2), (.16, .85), (.6, .25), (T, 0)])
+        x = d.limiter(d.saturate(d.mix([(whoosh, .8), (slam, 1.15, .04), (wave, 1.0, .04), (spray, .45, .06)], n) * 1.35, 2.2), -5.0)
+        finalize("zyla_sweep_go_%d" % (i + 1), d.reverb(d.filt(x, "hp", 28.0, order=2), ir("hall"), wet=.20, keep_len=True), lufs=-12.5, fade_out_ms=140)
+
+    # --- Plucie kwasem: zasysający bulgot, ciśnieniowy wystrzał i syczący rozbryzg
+    for i in range(2):
+        r = Rng(0xEA50 + i * 3911)
+        n = ms(740 + 40 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 95 + 10 * i), (.35, 165 + 15 * i), (T, 240 + 20 * i)])
+        gullet = _voice(n, f0, r, (("u", .9), ("e", .5), ("gutt", .8)), jitter=.07, shimmer=.5, breath=.55, rough_hz=26.0 + 4 * i, rough=.65, bw=6.5)
+        gullet *= d.env_pts(n, [(0, 0), (.01, .24), (.5, .85), (T - .04, 1.0), (T, 0)])
+        bub = _bubbles(n, r, 16 + 4 * i, .01, T - .08)
+        sizz = d.sweep(d.white(n, r), "bp", d.env_pts(n, [(0, 1200), (T, 4200 + 300 * i)]), 1.1)
+        sizz *= d.env_pts(n, [(0, 0), (.012, .18), (T * .8, .85), (T, 0)])
+        x = d.saturate(d.mix([(gullet, .95), (bub, .8), (sizz, .45)], n) * 1.35, 2.0)
+        finalize("zyla_spit_windup_%d" % (i + 1), d.reverb(d.filt(x, "hp", 60.0, order=2), ir("close"), wet=.14, keep_len=True), lufs=-14.0, fade_out_ms=40)
+
+    for i in range(3):
+        r = Rng(0xEA60 + i * 4127)
+        n = ms(440 + 30 * i)
+        T = n / SR
+        pop = d.sweep(d.colored(ms(220), r, .65), "bp", d.glide_exp(1650 + 200 * i, 340, ms(220), .055), 1.9) * d.env_perc(ms(220), .003, .05)
+        spit = d.filt(d.white(n, r), "bp", vary(r, 2900, .14), .8) * d.env_perc(n, .006, .11)
+        cough = _voice(ms(240), d.env_pts(ms(240), [(0, 190 + 18 * i), (.24, 95)]), r, (("a", .8), ("gutt", .8)), jitter=.06, breath=.65, bw=6.5)
+        cough *= d.env_perc(ms(240), .004, .06)
+        x = d.limiter(d.saturate(d.mix([(pop, 1.0), (spit, .75, .008), (cough, .75), (thump(.12, 125, 52, .015, .035), .50)], n) * 1.5, 2.2), -8.0)
+        finalize("zyla_spit_fire_%d" % (i + 1), d.reverb(d.filt(x, "hp", 55.0, order=2), ir("close"), wet=.12, keep_len=True), lufs=-14.5, fade_out_ms=60)
+
+    for i in range(3):
+        r = Rng(0xEA70 + i * 4421)
+        n = ms(700 + 45 * i)
+        T = n / SR
+        splat = d.sweep(d.colored(ms(240), r, .75), "bp", d.glide_exp(1450, 290, ms(240), .05), 1.7) * d.env_perc(ms(240), .002, .055)
+        sizzle = d.filt(d.white(n, r), "hp", 1800.0 + 250 * i, order=2) * d.env_pts(n, [(0, 0), (.01, .45), (.08, 1.0), (.35, .55), (T, 0)])
+        bub = _bubbles(n, r, 10 + 2 * i, .03, T - .12)
+        x = d.limiter(d.saturate(d.mix([(splat, 1.0), (thump(.14, 110, 46, .015, .04), .6), (sizzle, .6, .015), (bub, .45)], n) * 1.35, 2.0), -5.0)
+        finalize("zyla_spit_splash_%d" % (i + 1), d.reverb(d.filt(x, "hp", 45.0, order=2), ir("room"), wet=.14, keep_len=True), lufs=-14.0, fade_out_ms=100)
+
+    # --- Ruch w hali: zanurzenie, bezszwowa pętla podziemnego drążenia (PCM), zapowiedź wynurzenia i wynurzenie
+    for i in range(2):
+        r = Rng(0xEA80 + i * 4799)
+        n = ms(940 + 50 * i)
+        T = n / SR
+        plunge = thump(.38, 76 - 4 * i, 26, .05, .14)
+        water = d.sweep(d.colored(n, r, .85), "lp", d.env_pts(n, [(0, 2200), (.25, 1100), (T, 240)]), .8) * d.env_pts(n, [(0, 0), (.012, .9), (.35, .75), (T, 0)])
+        bub = _bubbles(n, r, 18 + 4 * i, .08, T - .15)
+        sink_v = _voice(n, d.env_pts(n, [(0, 56 + 4 * i), (T, 32)]), r, (("u", 1.0), ("gutt", .8)), jitter=.06, breath=.2, rough_hz=14.0, rough=.55, bw=5.0)
+        sink_v = d.sweep(sink_v, "lp", d.env_pts(n, [(0, 950), (T, 200)]), .7) * d.env_pts(n, [(0, 0), (.02, .7), (.45, .45), (T, 0)])
+        x = d.limiter(d.saturate(d.mix([(plunge, 1.0), (water, .9), (bub, .65), (sink_v, .6)], n) * 1.3, 2.0), -5.0)
+        finalize("zyla_sink_%d" % (i + 1), d.reverb(d.filt(x, "hp", 28.0, order=2), ir("hall"), wet=.18, keep_len=True), lufs=-14.0, fade_out_ms=120)
+
+    asset("zyla_travel_loop", "sfx/enemies/zyla_travel_loop", loop=True)
+    r = Rng(0xEA90)
+    n = sec(2.8)
+    T = n / SR
+    t = np.arange(n) / SR
+    rum = d.circ_filter(d.colored(n, r, 1.35), lambda z: d.filt(d.filt(z, "hp", 32.0, order=2), "lp", 260.0, order=2))
+    grit = d.circ_filter(d.colored(n, r, .65), lambda z: d.filt(d.filt(z, "hp", 180.0, order=2), "lp", 920.0, order=2))
+    f_sub = round(42.0 * T) / T
+    sub = (np.sin(TAU * f_sub * t) + 0.45 * np.sin(TAU * 2.0 * f_sub * t)) * (0.65 + 0.35 * np.sin(TAU * 2.0 * t / T))
+    pulse = 0.68 + 0.32 * np.sin(TAU * 3.0 * t / T) + 0.14 * np.sin(TAU * 5.0 * t / T + 1.1)
+    y = _norm_std(rum) * pulse * 1.0 + _norm_std(grit) * (0.55 + 0.45 * np.sin(TAU * 4.0 * t / T + .7)) * .38 + sub * .32
+    y = d.circ_filter(y, lambda z: d.saturate(z, 1.4))
+    finalize("zyla_travel_loop", y, loop=True, lufs=-17.0)
+
+    for i in range(2):
+        r = Rng(0xEAA0 + i * 5051)
+        n = ms(1160 + 50 * i)
+        T = n / SR
+        rum = d.sweep(d.colored(n, r, 1.1), "lp", d.env_pts(n, [(0, 220), (T * .7, 980), (T, 2200 + 300 * i)]), .8)
+        rum *= d.env_pts(n, [(0, 0), (.01, .20), (.65, .65), (T - .03, 1.0), (T, 0)])
+        cracks = np.zeros(n)
+        for k in range(6 + i):
+            at = .12 + (T - .22) * (k / (6.0 + i)) ** .85
+            _put(cracks, burst(ms(65), r, vary(r, 3400, .2), 700.0, .012, color=.3), at, .35 + .65 * k / 6.0)
+        f0 = d.env_pts(n, [(0, 38 + 3 * i), (.7, 52 + 4 * i), (T, 72 + 5 * i)])
+        below = _voice(n, f0, r, (("o", .9), ("gutt", 1.0)), jitter=.05, shimmer=.45, breath=.2, rough_hz=18.0, rough=.6, bw=5.5)
+        below = d.sweep(below, "lp", d.env_pts(n, [(0, 320), (T, 1650)]), .7) * d.env_pts(n, [(0, 0), (.012, .18), (T * .9, 1.0), (T, 0)])
+        x = d.limiter(d.saturate(d.mix([(rum, 1.0), (cracks, .7), (below, .85), (_bubbles(n, r, 12, .05, T - .1), .4)], n) * 1.4, 2.3), -5.0)
+        finalize("zyla_emerge_warn_%d" % (i + 1), d.reverb(d.filt(x, "hp", 28.0, order=2), ir("hall"), wet=.18, keep_len=True), lufs=-13.5, fade_out_ms=60)
+
+    for i in range(2):
+        r = Rng(0xEAB0 + i * 5441)
+        n = ms(1380 + 60 * i)
+        T = n / SR
+        burst_w = d.sweep(d.colored(n, r, .6), "bp", d.env_pts(n, [(0, 1800), (.18, 2800), (.75, 700), (T, 320)]), .7) * d.env_pts(n, [(0, 0), (.008, 1.0), (.45, .55), (T, 0)])
+        slam = thump(.50, 92 - 4 * i, 28, .04, .18)
+        f0 = d.env_pts(n, [(0, 62), (.12, 102 + 8 * i), (.6, 86), (T, 48)])
+        roar = _voice(n, f0, r, (("a", 1.0), ("o", .8), ("gutt", .7)), jitter=.05, shimmer=.45, breath=.25, rough_hz=28.0 + 3 * i, rough=.65, bw=6.5)
+        roar *= d.env_pts(n, [(0, 0), (.03, .9), (.55, .85), (1.05, .4), (T, 0)])
+        x = d.limiter(d.saturate(d.mix([(slam, 1.1), (burst_w, .95), (roar, 1.0, .03)], n) * 1.45, 2.8), -5.0)
+        finalize("zyla_emerge_%d" % (i + 1), d.reverb(d.filt(x, "hp", 28.0, order=2), ir("hall"), wet=.22, keep_len=True), lufs=-11.5, fade_out_ms=140)
+
+    # --- Ból i oślepienie latarką
+    for i in range(3):
+        r = Rng(0xEAC0 + i * 5791)
+        n = ms(540 + 40 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 118 + 14 * i), (.06, 155 + 16 * i), (.26, 102), (T, 62)])
+        v = _voice(n, f0, r, (("a", 1.0), ("e", .5), ("gutt", .7)), jitter=.06, shimmer=.5, breath=.3, rough_hz=30.0 + 4 * i, rough=.65, bw=6.5)
+        v *= d.env_pts(n, [(0, 0), (.01, 1.0), (.2, .75), (T, 0)])
+        hit = d.sweep(d.colored(ms(120), r, .7), "bp", d.glide_exp(1200, 380, ms(120), .04), 1.8) * d.env_perc(ms(120), .003, .035)
+        x = d.limiter(d.saturate(d.mix([(v, 1.0), (hit, .6), (thump(.18, 95, 42, .02, .06), .5)], n) * 1.4, 2.4), -5.0)
+        finalize("zyla_hurt_%d" % (i + 1), d.reverb(d.filt(x, "hp", 40.0, order=2), ir("room"), wet=.16, keep_len=True), lufs=-13.5, fade_out_ms=60)
+
+    for i in range(2):
+        r = Rng(0xEAD0 + i * 6121)
+        n = ms(1180 + 60 * i)
+        T = n / SR
+        t = np.arange(n) / SR
+        f0 = d.env_pts(n, [(0, 260), (.05, 470 + 40 * i), (.28, 410), (.65, 230), (T, 115)]) * (1.0 + .05 * np.sin(TAU * (15.0 + 3 * i) * t))
+        v = _voice(n, f0, r, (("i", .9), ("e", 1.0), ("a", .65)), jitter=.06, shimmer=.45, breath=.38, rough_hz=38.0 + 4 * i, rough=.65, bw=7.5)
+        v *= d.env_pts(n, [(0, 0), (.012, 1.0), (.4, .85), (.85, .45), (T, 0)]) * (.78 + .22 * np.sin(TAU * (12.0 + 2 * i) * t))
+        sub = d.osc("sine", d.env_pts(n, [(0, 88), (T, 44)]), n) * d.env_pts(n, [(0, 0), (.02, .5), (T, 0)])
+        x = d.limiter(d.saturate(d.mix([(v, 1.15), (sub, .20)], n) * 1.5, 2.8), -6.5)
+        finalize("zyla_stun_%d" % (i + 1), d.reverb(d.filt(x, "hp", 90.0, order=2), ir("hall"), wet=.22, keep_len=True), lufs=-11.5, fade_out_ms=130)
+
+    # --- Faza 2 (furia 66%), Faza 3 (krzyk budzący Stalkera 33%) i śmierć
+    for i in range(2):
+        r = Rng(0xEAE0 + i * 6553)
+        n = ms(1920 + 80 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 48), (.18, 62), (.30, 108 + 8 * i), (1.0, 92 - 4 * i), (T, 44)])
+        src = np.zeros(n)
+        for ratio, g in ((1.0, 1.0), (1.42, .65), (2.01, .45)):
+            src += glottal(n, f0 * ratio, r, jitter=.05, shimmer=.45, breath=.22) * g
+        src *= .55 + .45 * np.sin(TAU * (26.0 + 4 * i) * np.arange(n) / SR)
+        v = vowel(src, "a", bw=7.0) + .9 * vowel(src, "gutt", bw=6.0) + .6 * vowel(src, "o", bw=6.5)
+        env = d.env_pts(n, [(0, 0), (.015, .35), (.22, .45), (.30, 1.0), (1.15, .9), (1.6, .45), (T, 0)])
+        x = d.limiter(d.saturate(d.mix([(v * env, 1.0), (thump(.65, 76, 26, .12, .22), .9, .24)], n) * 1.5, 3.2), -5.0)
+        finalize("zyla_phase2_%d" % (i + 1), d.reverb(d.filt(x, "hp", 28.0, order=2), ir("hall"), wet=.24, keep_len=True), lufs=-11.0, fade_out_ms=160)
+
+    for i in range(2):
+        r = Rng(0xEAF0 + i * 6997)
+        n = ms(2620 + 100 * i)
+        T = n / SR
+        t = np.arange(n) / SR
+        f_low = d.env_pts(n, [(0, 52), (.16, 86 + 6 * i), (1.3, 78), (T, 38)])
+        f_hi = d.env_pts(n, [(0, 260), (.20, 620 + 45 * i), (1.1, 710 - 30 * i), (2.0, 520), (T, 280)]) * (1.0 + .045 * np.sin(TAU * (9.5 + 1.5 * i) * t))
+        low = _voice(n, f_low, r, (("o", 1.0), ("gutt", .9)), jitter=.05, shimmer=.45, breath=.2, rough_hz=24.0, rough=.6, bw=6.0)
+        hi = _voice(n, f_hi, r, (("i", .9), ("e", .85), ("a", .6)), jitter=.04, shimmer=.35, breath=.3, rough_hz=42.0 + 4 * i, rough=.55, bw=7.5)
+        env_lo = d.env_pts(n, [(0, 0), (.02, .9), (1.6, .85), (2.2, .4), (T, 0)])
+        env_hi = d.env_pts(n, [(0, 0), (.05, .25), (.22, 1.0), (1.45, .92), (2.15, .45), (T, 0)]) * (.82 + .18 * np.sin(TAU * (11.0 + 2 * i) * t))
+        x = d.limiter(d.saturate(d.mix([(low * env_lo, .95), (hi * env_hi, 1.0), (thump(.8, 72, 24, .14, .28), 1.0)], n) * 1.5, 3.4), -5.0)
+        finalize("zyla_phase3_%d" % (i + 1), d.reverb(d.filt(x, "hp", 28.0, order=2), ir("hall"), wet=.26, keep_len=True), lufs=-10.0, fade_out_ms=220)
+
+    for i in range(2):
+        r = Rng(0xEB10 + i * 7411)
+        n = ms(2820 + 100 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 128 + 10 * i), (.12, 146 + 8 * i), (.85, 76), (1.65, 48), (T, 30)])
+        wail = _voice(n, f0, r, (("a", .9), ("o", .9), ("gutt", .8)), jitter=.07, shimmer=.55, breath=.35, rough_hz=22.0, rough=.65, bw=6.0)
+        wail *= d.env_pts(n, [(0, 0), (.015, 1.0), (.75, .85), (1.55, .4), (2.3, .12), (T, 0)])
+        rupt = np.zeros(n)
+        for k, at in enumerate((.38, .68, .96)):
+            _put(rupt, burst(ms(95), r, vary(r, 2400 - 350 * k, .12), 450.0, .016, color=.45), at, .65 + .12 * k)
+        fall = thump(.65, 86, 25, .06, .22)
+        splash = d.sweep(d.colored(ms(1250), r, .7), "lp", d.env_pts(ms(1250), [(0, 2400), (.4, 1100), (1.25, 260)]), .8) * d.env_pts(ms(1250), [(0, 0), (.02, 1.0), (.45, .55), (1.25, 0)])
+        bub = _bubbles(n, r, 16, 1.35, T - .15)
+        x = d.limiter(d.saturate(d.mix([(wail, 1.0), (rupt, .65), (fall, 1.15, 1.22 + .06 * i), (splash, .85, 1.24 + .06 * i), (bub, .5)], n) * 1.4, 2.8), -5.0)
+        finalize("zyla_death_%d" % (i + 1), d.reverb(d.filt(x, "hp", 26.0, order=2), ir("hall"), wet=.24, keep_len=True), lufs=-11.0, fade_out_ms=260)
 
 
 def _build_shell() -> None:

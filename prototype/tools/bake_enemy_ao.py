@@ -15,12 +15,13 @@ Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowne JPEG p
 
 - Wołek ma AO ze źródła (`enemy_hero_mesh.py`): tylko albedo i ORM jako JPEG 92, mapa normalnych bezstratnie w WebP (`EXT_texture_webp`,
   jak modele postaci) — JPEG daje bloki w normalnych, a PNG nie mieści pliku w 6,5 MB.
-- Żyła: chropowatość G z lustra (0,04) na mokre ciało 0,24–0,45 (zastępuje `rough_min` z E5a).
 - Stalker (STALKER_PLAN.md ST5): po wypieku AO materiał skóry od nowa — chropowatość w G, maska warstwy wody w B i ciemne albedo włosów
   i przepaski. Liczy to `enemy_skin.py` z AO, wag kości i tekstur źródłowych `art_src/enemies_f4/stalker_base.glb`.
 - Trzosek (raport Trzosek-AAA V4): mokre mięśnie, suche kolce i ścięgna w G, B puste, a w mapie normalnych dodane włókna. Z tekstur 4096 px modelu
   z Tripo (`enemy_skin.py` `MUSCLE`), więc drugi przebieg daje to samo; kolor bez zmian. Mapa normalnych bezstratnie w WebP (`EXT_texture_webp`,
   jak Wołek, od przebudowy modelu 20 tys. trójkątów): JPEG 95 dawał w zbliżeniu bloki 8 × 8 na włóknach 2–3 px.
+- Żyła (raport Zyla-AAA): `rig_vein.py` oddaje obrazy bez strat (PNG); mapa normalnych idzie bezstratnie do WebP jak u Trzoska, kolor do JPEG 95.
+  Od Etapu 4 skóra z `enemy_skin.py` `HIDE`: mokre mięso, suchy pancerz, zęby i oczy w G, warstwa wody w B, włókna w normalnych.
 - Wypisuje proponowaną siłę AO (`ao_strength` w SPEC `enemy3d.gd`): albedo z generatorów ma już część cienia we wnękach, więc AO dokłada
   tylko brakującą część ściemnienia (`_strength`).
 - Łupacz ma AO ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`, 1.7.864): bez wypieku, tylko w `--check`; Mimik nie ma własnego
@@ -46,14 +47,15 @@ FORMAT_KINDS = ["wolek"]
 SOURCE_AO_KINDS = ["lupacz"]   ## AO ze źródła modelu: bez wypieku, sprawdzane w `--check`
 AO_DIST = 0.10            ## zasięg promieni AO jako ułamek największego wymiaru modelu (wnęki dłoni, pach, kaptura i fałd, bez cienia całego tułowia)
 JPEG_Q = 92
-ROUGH_FIX = {"vein": (0.24, 0.45)}   ## G → zakres chropowatości (min, max) z percentyli 1–99 źródła
 FLAT_R = 0.97             ## średnie R powyżej = płaskie AO (`--check`)
 SKIN_DIR = os.path.join(ROOT, "art_src", "enemies_f4")   ## źródła tekstur dla `enemy_skin.py`: `<rodzaj>_base.glb`
 ## `--check` modeli z `enemy_skin.RECIPES`: zakres mediany chropowatości skóry (teksele z wodą, B > 0,3) i udziału tych tekseli w obrazie
 SKIN_OK = {"stalker": {"rough": (0.25, 0.40), "share": (0.35, 0.70)}}
 ## …i modeli z `enemy_skin.MUSCLE`: mediana chropowatości obrazu, udział suchych tekseli (G > 0,5) i średnie nachylenie mapy normalnych (°; źródło 3,4)
 MUSCLE_OK = {"trzosek": {"rough": (0.25, 0.35), "dry": (0.03, 0.20), "tilt": (7.0, 16.0)}}
-WOLEK_MAX = 6.5 * 1024 * 1024
+## …i z `enemy_skin.HIDE`: mediana chropowatości pod wodą (B > 0,3) i na sucho, udział obu w obrazie, nachylenie normalnych (°; źródło 1,0)
+HIDE_OK = {"vein": {"rough": (0.24, 0.34), "share": (0.65, 0.88), "chitin": (0.55, 0.72), "dry": (0.10, 0.30), "tilt": (5.0, 12.0)}}
+GLB_MAX = 6.5 * 1024 * 1024   ## limit pliku modeli z bezstratną mapą normalnych (`--check`: Wołek, Żyła)
 
 
 # ---------------------------------------------------------------- GLB
@@ -317,6 +319,25 @@ def _muscle(kind, doc, bin_data, orm):
     return orm, np.stack([_fill(normal[:, :, i].astype(np.float32), covered) for i in range(3)], 2)
 
 
+def _hide(kind, doc, bin_data, orm):
+    """Mięso, pancerz, zęby i oczy z `enemy_skin.py`: ORM z chropowatością (G) i warstwą wody (B) oraz mapa normalnych z włóknami."""
+    import numpy as np
+    import enemy_skin
+    base, base_bin = read_glb(os.path.join(ROOT, "art_src", enemy_skin.HIDE[kind]["source"]))
+    mi, _name, _t, _orm_i, alb_i = orm_materials(base)[0]
+    nrm_i = texture_image(base, base["materials"][mi]["normalTexture"]["index"])
+
+    def source(i):
+        return np.asarray(_decode(image_bytes(base, base_bin, i)).convert("RGB")).astype(np.float32) / 255.0
+    rough, wet, normal, masks, covered = enemy_skin.paint_hide(kind, doc, bin_data, orm[:, :, 0], source(nrm_i), source(alb_i))
+    orm[:, :, 1] = _fill(rough.astype(np.float32), covered)
+    orm[:, :, 2] = _fill(wet.astype(np.float32), covered)
+    for name, m in masks.items():
+        sel = covered & (m > 0.8)
+        print("SKÓRA", kind, "%-6s %4.1f%% wysp, chropowatość %.3f, woda %.2f" % (name, 100.0 * sel.sum() / covered.sum(), float(np.median(rough[sel])), float(np.median(wet[sel]))))
+    return orm, np.stack([_fill(normal[:, :, i].astype(np.float32), covered) for i in range(3)], 2)
+
+
 def _tilt(px):
     """Średnie nachylenie mapy normalnych w stopniach."""
     import numpy as np
@@ -396,20 +417,20 @@ def bake_kind(kind, samples, force):
             ao = _fill(np.clip(px[:, :, 0], 0.0, 1.0), covered)
             orm = np.asarray(_decode(image_bytes(doc, bin_data, img_i)).convert("RGB")).astype(np.float32) / 255.0
             orm[:, :, 0] = ao
-            if kind in ROUGH_FIX:
-                lo, hi = ROUGH_FIX[kind]
-                g = orm[:, :, 1]
-                g0, g1 = np.percentile(g[covered], [1, 99])
-                orm[:, :, 1] = lo + (hi - lo) * np.clip((g - g0) / max(g1 - g0, 1e-4), 0.0, 1.0)
             if kind in SKIN_OK:
                 orm, skin_alb = _skin(kind, doc, bin_data, orm)
                 replace[doc["images"][alb_i]["bufferView"]] = _jpeg(Image.fromarray(np.round(np.clip(skin_alb, 0.0, 1.0) * 255.0).astype(np.uint8)))
                 doc["images"][alb_i]["mimeType"] = "image/jpeg"
-            if kind in MUSCLE_OK:
-                orm, normal = _muscle(kind, doc, bin_data, orm)
+            if kind in MUSCLE_OK or kind in HIDE_OK:
+                orm, normal = (_muscle if kind in MUSCLE_OK else _hide)(kind, doc, bin_data, orm)
                 nrm_i = texture_image(doc, doc["materials"][mi]["normalTexture"]["index"])
                 # bezstratnie (WebP, jak Wołek): włókna mają 2–3 px, a JPEG nawet w jakości 95 dawał w normalnych bloki 8 × 8 widoczne w zbliżeniu
                 replace[doc["images"][nrm_i]["bufferView"]] = _webp_lossless(doc, nrm_i, Image.fromarray(np.round(np.clip(normal, 0.0, 1.0) * 255.0).astype(np.uint8)))
+            if alb_i is not None and doc["images"][alb_i].get("mimeType") == "image/png":
+                alb_png = _decode(image_bytes(doc, bin_data, alb_i))
+                if alb_png.mode == "RGB" or (alb_png.mode == "RGBA" and alb_png.getextrema()[3][0] == 255):      # przezroczystość zostaje w PNG
+                    replace[doc["images"][alb_i]["bufferView"]] = _jpeg(alb_png.convert("RGB"), 95)
+                    doc["images"][alb_i]["mimeType"] = "image/jpeg"
             raw = _jpeg(Image.fromarray(np.round(orm * 255.0).astype(np.uint8)))
             replace[doc["images"][img_i]["bufferView"]] = raw
             doc["images"][img_i]["mimeType"] = "image/jpeg"
@@ -462,7 +483,7 @@ def format_kind(kind, force):
 
 
 def check():
-    """Bez zmian: AO nie płaskie, Żyła bez lustra, Wołek w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
+    """Bez zmian: AO nie płaskie, skóry z `enemy_skin.py` na miejscu, Wołek i Żyła w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
     import numpy as np
     bad = []
     for kind in AO_KINDS + SOURCE_AO_KINDS:
@@ -473,12 +494,18 @@ def check():
             line = "%s/%s: R %.3f" % (kind, name, r)
             if r > FLAT_R:
                 bad.append(line + " — płaskie AO")
-            if kind in ROUGH_FIX:
-                g = float(orm[:, :, 1].mean())
-                lo, hi = ROUGH_FIX[kind]
-                line += " G %.3f" % g
-                if not lo - 0.02 <= g <= hi + 0.02:
-                    bad.append(line + " — chropowatość poza %.2f–%.2f" % (lo, hi))
+            if kind in HIDE_OK:
+                wet = orm[:, :, 2] > 0.3
+                dry = orm[:, :, 2] < 0.15
+                v = {"rough": float(np.median(orm[:, :, 1][wet])) if wet.any() else 1.0, "share": float(wet.mean()),
+                     "chitin": float(np.median(orm[:, :, 1][dry])) if dry.any() else 0.0, "dry": float(dry.mean()),
+                     "tilt": _tilt(np.asarray(_decode(image_bytes(doc, bin_data, texture_image(doc, doc["materials"][_mi]["normalTexture"]["index"])))
+                                              .convert("RGB")).astype(np.float32) / 255.0)}
+                line += " mięso G %.3f (%.0f%% obrazu), pancerz G %.3f (%.0f%%), normalne %.1f°" % (v["rough"], 100.0 * v["share"], v["chitin"],
+                                                                                                100.0 * v["dry"], v["tilt"])
+                ok = HIDE_OK[kind]
+                if not all(ok[k][0] <= v[k] <= ok[k][1] for k in ok):
+                    bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             if kind in SKIN_OK:
                 wet = orm[:, :, 2] > 0.3
                 g = float(np.median(orm[:, :, 1][wet])) if wet.any() else 1.0
@@ -495,20 +522,22 @@ def check():
                 if not all(ok[k][0] <= v <= ok[k][1] for k, v in (("rough", g), ("dry", dry), ("tilt", tilt))):
                     bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             print(line)
-    path = os.path.join(OUT, "wolek.glb")
-    doc, bin_data = read_glb(path)
-    mimes = [im.get("mimeType") for im in doc["images"]]
-    size = os.path.getsize(path)
-    print("wolek: %s, %.2f MB" % (mimes, size / 1048576.0))
-    if size > WOLEK_MAX:
-        bad.append("wolek.glb %.2f MB > 6,5 MB" % (size / 1048576.0))
-    normal_imgs = {texture_image(doc, m["normalTexture"]["index"]) for m in doc["materials"] if "normalTexture" in m}
-    for i, im in enumerate(doc["images"]):
-        raw = image_bytes(doc, bin_data, i)
-        if i in normal_imgs and not (im.get("mimeType") == "image/webp" and raw[12:16] == b"VP8L"):
-            bad.append("wolek: mapa normalnych nie jest bezstratnym WebP")
-        if i not in normal_imgs and im.get("mimeType") != "image/jpeg":
-            bad.append("wolek: obraz %s nie jest JPEG" % im.get("name"))
+    for kind in ("wolek", "vein"):
+        path = os.path.join(OUT, kind + ".glb")
+        doc, bin_data = read_glb(path)
+        size = os.path.getsize(path)
+        print("%s: %s, %.2f MB" % (kind, [im.get("mimeType") for im in doc["images"]], size / 1048576.0))
+        if size > GLB_MAX:
+            bad.append("%s.glb %.2f MB > 6,5 MB" % (kind, size / 1048576.0))
+        normal_imgs = {texture_image(doc, m["normalTexture"]["index"]) for m in doc["materials"] if "normalTexture" in m}
+        if not normal_imgs:
+            bad.append("%s: brak mapy normalnych" % kind)
+        for i, im in enumerate(doc["images"]):
+            raw = image_bytes(doc, bin_data, i)
+            if i in normal_imgs and not (im.get("mimeType") == "image/webp" and raw[12:16] == b"VP8L"):
+                bad.append("%s: mapa normalnych nie jest bezstratnym WebP" % kind)
+            if i not in normal_imgs and im.get("mimeType") != "image/jpeg":
+                bad.append("%s: obraz %s nie jest JPEG" % (kind, im.get("name")))
     for b in bad:
         print("BŁĄD", b)
     print("[ENEMY-AO] %s" % ("FAIL" if bad else "PASS"))

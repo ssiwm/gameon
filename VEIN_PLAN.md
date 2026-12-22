@@ -42,7 +42,7 @@ jest stałe.
 | Q | 5 s plucia w miejsce Przesterowania (do 520 px) | `_diverted` |
 | Kamera | `Camera2D` gracza, offset (0, −35), zoom 1,6 / 2,0 / 2,4 (baza 640×360), granice = mapa; pas `cam_lock` tylko w kryjówce | `player.gd`, `section_camera.gd` |
 | Punkt kontrolny | pozycje graczy w chwili zniszczenia ostatniego gniazda; restart: `reset_enemy()` u każdego wroga | `mission._save_checkpoint`, `main._restart_from_checkpoint` |
-| Model 3D | jeden statyczny GLB (`art/enemy3d/vein.glb`) z deformacją w shaderze (szczęka, skala); bez szkieletu i macek | `enemy3d.gd` SPEC „vein” |
+| Model 3D | do 1.7.966 jeden statyczny GLB z deformacją w shaderze; od 1.7.967 własny szkielet: 51 kości, 11 macek, ręce, żuchwa i ogon (`tools/rig_vein.py`), ruch w `vein_motion.gd`, od 1.7.968 także choreografia ataków, a efekty walki w `vein_fx.gd`; od 1.7.969 mokre mięso i suchy pancerz (`tools/enemy_skin.py: paint_hide`), rany faz, puls i oczy w `vein_skin.gd` | `enemy3d.gd` SPEC „vein” (`rig`) |
 | Wzorce do użycia | Pijawka: ruch pod powierzchnią, zapowiedź, wynurzenie, chwyt z progiem obrażeń drużyny (`GRAB_FRAC`), kwas w grupie „acid” | `leech.gd`, `acid_spit.gd` |
 | Skok gracza | 42 px (v 275, g 900) — pomosty co 2 kafle; bieg 95 px/s; Stalker 88 px/s (wspina się 60) | `player.gd`, `stalker.gd` |
 
@@ -270,11 +270,11 @@ Wszystko w 3D (zasada projektu); jeden język zapowiedzi:
 
 | Znaczenie | Obraz | Dźwięk |
 |---|---|---|
-| „Zaraz tu wyjdzie” | pęknięcia w podłodze/ścianie + światło od spodu, pył | dudnienie narastające 1,2 s |
-| „Atakuje cię” | żar paszczy zielony (plucie), czerwony łuk (macka), pas na podłodze (fala), żar w deskach (korzenie) | osobny warkot na atak (jest dla 3 ataków) |
-| „Strzelaj teraz” | paszcza otwarta, pomarańczowy żar, światło na otoczenie | krótki syk/oddech |
-| „Ból” / przejście | drżenie, garb pod podłogą z falą wody | mlaśnięcie, szum w żyłach |
-| „Oślepiona / strącona” | biały błysk, upadek z sufitu | ryk wysoki |
+| „Zaraz tu wyjdzie” | pęknięcia w podłodze/ścianie + światło od spodu, pył | `zyla_emerge_warn`: pękanie narastające do wyjścia |
+| „Atakuje cię” | żar paszczy zielony (plucie), czerwony łuk (macka), pas na podłodze (fala), żar w deskach (korzenie) | osobna zapowiedź na atak, tak długa jak okno: `zyla_lash_windup`, `zyla_sweep_windup`, `zyla_spit_windup` |
+| „Strzelaj teraz” | paszcza otwarta, pomarańczowy żar, światło na otoczenie | sam cios (`zyla_lash_hit`, `zyla_sweep_go`, `zyla_spit_fire`): po nim paszcza zostaje otwarta |
+| „Ból” / przejście | drżenie, garb pod podłogą z falą wody | `zyla_hurt`; w przejściu pętla `zyla_travel_loop` z garbu |
+| „Oślepiona / strącona” | biały błysk, upadek z sufitu | `zyla_stun`: wysoki wrzask |
 
 - Ruch modelu: pozycja z symulacji 2D; zanurzanie i wynurzanie przesunięciem w dół i skalą `sxz` (jak `_sink` przy śmierci).
   Gardziel ścienna i sufitowa — obrót całego modelu o 90° i 180° (bryła organiczna, bez szkieletu).
@@ -326,6 +326,8 @@ MVP do pierwszej oceny na żywo to **E1 + E2** (hala, kamera, ruch). E3–E4 dop
 
 Domknięcie E2 (1.7.553, PR #661): trzy rzeczy z §7, §9 i §15, które nie weszły. Jeden PR na gałęzi z E2, wersja **1.7.554**.
 
+**Od 1.7.967** obrót o ±35° robi `vein_motion.gd` (`FACE_YAW`) na własnym szkielecie, a `deform` i `MAW_POS_HD` już nie istnieją; niżej plan z chwili powstania.
+
 **Stan wyjściowy (kod 1.7.553):** model Żyły (`enemy3d.gd`, `deform: "vein"`) stoi przodem do kamery i nigdy się nie obraca — modele
 z `deform` tylko odbijają się lustrem po `flip_h` (`scale.x`), a Żyła `flip_h` nie ustawia. Paszcza i jej punkt trafień leżą na środku
 (`MAW_POS_HD`, `_maw_point()`). Macka bije w obie strony naraz (`_players_in_reach`: `absf(d.x)`). W przejściu Żyła nie ma strefy trafień
@@ -350,6 +352,11 @@ z `deform` tylko odbijają się lustrem po `flip_h` (`scale.x`), a Żyła `flip_
 
 ### 2. Garb jako bryła 3D
 
+**Od 1.7.968** garb to grzbiet pancerza samego modelu: w przejściu ciało schodzi tylko o `HUMP_DEPTH` (`boss.gd: view_depth`), macki i ogon
+kurczą się pod podłogą (`vein_motion.gd: _hump`; schodząca zwija je od razu, wypływająca rozkłada dopiero nad podłogą), a płyty podłogi i
+światło daje `vein_fx.gd`. Osobnej bryły garbu już nie ma; niżej plan z chwili
+powstania.
+
 - **Bryła:** proceduralna w `view3d.gd` (bez nowego GLB i bez kredytów Meshy): spłaszczona półelipsoida ok. 1,2 × 0,35 × 0,6 m
   (szer. × wys. × głęb.) z 3–4 nierównymi guzami (kilka `SphereMesh` w jednym węźle albo `ArrayMesh` z szumem z ziarna), wynurzona
   ponad podłogę w ok. 40%, przechylona w stronę ruchu. Materiał jak ciało Żyły (ciemne wino, mokry, `roughness` ok. 0,35, słaba emisja
@@ -359,7 +366,7 @@ z `deform` tylko odbijają się lustrem po `flip_h` (`scale.x`), a Żyła `flip_
   co ~0,3 s (`Vfx.burst`, deski) i krótkie pęknięcia za garbem (ten sam `ImmediateMesh` co `EmergeMark`, wygaszany po 0,8 s).
 - **Oświetlony:** gdy serwer mówi „oświetlony” (pkt 3), garb dostaje obwódkę/żar (jak `FLARE_LEAD` w `enemy3d.gd`) — sygnał
   „teraz go trafisz”. Bez światła garb jest ciemny i czyta się tylko w mroku hali po wodzie i drzazgach (to zamierzone).
-- **Dźwięk:** szum w żyłach w pętli w czasie przejścia (jest `amb_thud`; do sprawdzenia, czy wystarcza) — bez nowych nagrań.
+- **Dźwięk:** pętla drążenia `zyla_travel_loop` idzie za garbem (od 1.7.966; `boss.gd: _sync_travel_loop`), z napisem dla niesłyszących.
 - **Koszt:** jedna bryła w kadrze, bez cienia (`cast_shadow = OFF`), ok. 0 ms GPU; sprawdzić `--perf` w hali.
 
 ### 3. Trafienie w oświetlony garb (×0,2)

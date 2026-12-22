@@ -1482,6 +1482,46 @@ func _vein_net_guard() -> void:
 			me._invuln = 1.0
 		await get_tree().create_timer(0.5).timeout
 
+## Etap 3: chwile ciosów Żyły na tym peerze (czas systemowy; procesy testu stoją na jednym komputerze) i przepowiednia widoku
+## (`windup_left`) z 0,3–0,6 s przed ciosem. Test porównuje przepowiednię klienta z ciosem hosta.
+func _vein_net_strikes(boss: Node, out: Dictionary) -> void:
+	out["strikes"] = []
+	out["pred"] = []
+	out["back"] = 0.0
+	out["from"] = Time.get_unix_time_from_system()
+	var seq := int(boss._atk_seq)
+	var ahead := -1.0
+	var left := 0.0
+	var dur := 0.0
+	var a := 0
+	while is_instance_valid(boss) and is_inside_tree() and not out.has("stop"):
+		var vi: Dictionary = boss.view_info()
+		var now := Time.get_unix_time_from_system()
+		if int(vi["attack_seq"]) != seq:
+			seq = int(vi["attack_seq"])
+			out["strikes"].append(now)
+			if ahead > 0.0:
+				out["pred"].append(ahead)
+			ahead = -1.0
+		if int(vi["atk"]) != a or float(vi["windup_dur"]) != dur:
+			a = int(vi["atk"])
+			dur = float(vi["windup_dur"])
+			ahead = -1.0
+			left = INF
+		if a != 0:
+			var w := float(vi["windup_left"])
+			out["back"] = maxf(float(out["back"]), w - left)
+			left = w
+			if ahead < 0.0 and w > 0.3 and w <= 0.6:
+				ahead = now + w
+		await get_tree().process_frame
+	out["to"] = Time.get_unix_time_from_system()
+
+static func _vein_net_times(who: String, out: Dictionary) -> String:
+	var txt := func(v: Array) -> String: return ",".join(v.map(func(t: float) -> String: return "%.3f" % t))
+	return "[VEIN-NET] %s from=%.3f to=%.3f strikes=%s pred=%s back=%.3f" % [who, out["from"], Time.get_unix_time_from_system(),
+		txt.call(out["strikes"]), txt.call(out["pred"]), out["back"]]
+
 func _vein_net_step() -> void:
 	if not multiplayer.is_server():
 		for _i in 150:                                # CI: krok liczy się od startu procesu, a mapa i stan walki mogą jeszcze nie dojść
@@ -1507,13 +1547,20 @@ func _vein_net_step() -> void:
 			str(me != null and me.arena_cam_on())])
 		if boss == null:
 			return
+		var clock := {}
+		_vein_net_strikes(boss, clock)
 		var seen := {}
 		var x_lo: float = boss.global_position.x
 		var x_hi: float = x_lo
 		var vis := 0.0
 		var turn := 0.0
 		var hump := false
-		for _i in 200:
+		var prev_hump := false
+		var hump_hurt_seen := false
+		var hump_hurt_ok := true
+		var lash_seen := false
+		var hs: CollisionShape2D = boss.get_meta("hurt_shape") if boss.has_meta("hurt_shape") else null
+		for _i in 240:
 			await get_tree().create_timer(0.05).timeout
 			if not is_instance_valid(boss):
 				return
@@ -1522,11 +1569,23 @@ func _vein_net_step() -> void:
 			x_hi = maxf(x_hi, boss.global_position.x)
 			vis = maxf(vis, float(boss._sink_vis))
 			turn = maxf(turn, absf(float(boss._face_vis)))
-			hump = hump or bool(boss.hump_lit)
+			var lit_now := bool(boss.hump_lit)
+			if lit_now:
+				hump = true
+				if hs != null:
+					if not hs.disabled:
+						hump_hurt_seen = true
+					elif prev_hump:
+						hump_hurt_ok = false
+			prev_hump = lit_now
+			if String(boss.view_info().get("attack_action", "")) == "lash" and int(boss.view_info().get("attack_seq", 0)) > 0:
+				lash_seen = true
 		var mv: Array = seen.keys()
 		mv.sort()
-		print("[VEIN-NET] client moves=%s shift=%d sinkvis=%.1f turn=%.1f hump=%s" % [",".join(mv.map(func(m: int) -> String: return str(m))),
-			roundi(x_hi - x_lo), vis, turn, str(hump)])
+		print("[VEIN-NET] client moves=%s shift=%d sinkvis=%.1f turn=%.1f hump=%s hump_hurt=%s lash=%s" % [",".join(mv.map(func(m: int) -> String: return str(m))),
+			roundi(x_hi - x_lo), vis, turn, str(hump), str(hump_hurt_ok and hump_hurt_seen), str(lash_seen)])
+		print(_vein_net_times("client", clock))
+		clock["stop"] = true
 		return
 	var host: Node2D = _players.get_node_or_null("1")
 	if host == null or level.vein_arena.is_empty():
@@ -1551,11 +1610,19 @@ func _vein_net_step() -> void:
 	print("[VEIN-NET] host gate=%s boss=%d client_in=%s" % [str(level.vein_gate_closed), int(b.state) if b != null else -1, str(cl_in)])
 	if b == null:
 		return
+	var strikes := {}
+	_vein_net_strikes(b, strikes)
 	await get_tree().create_timer(10.0).timeout
 	for _i in 100:                                    # Żyła mogła sama zejść pod podłogę — czekamy, aż się wynurzy
-		if int(b.move) == int(b.Move.UP):
+		if int(b.move) == int(b.Move.UP) and int(b.atk) == 0:
 			break
 		await get_tree().create_timer(0.05).timeout
+	# B3: jawny cios LASH na hoście — klient musi odebrać RPC `lash_go` (attack_seq > 0, attack_action == "lash")
+	b.face = 1.0
+	b._face_goal = 1.0
+	b._burst_n = 0
+	b._begin(b.Atk.LASH, b.LASH_WINDUP, b.global_position + Vector2(40.0, 0.0))      # pełna zapowiedź: Etap 3 porównuje odliczanie klienta
+	await get_tree().create_timer(float(b._atk_t) + 0.30).timeout
 	var a0: int = b.anchor
 	b._begin_sink("test")
 	await get_tree().create_timer(b.SINK_T + 0.1).timeout
@@ -1569,7 +1636,24 @@ func _vein_net_step() -> void:
 		await get_tree().physics_frame
 	host.flashlight = false
 	await get_tree().create_timer(5.0).timeout
+	print(_vein_net_times("host", strikes))
+	strikes["stop"] = true
 	print("[VEIN-NET] host moved=%s anchor=%d->%d lit=%s" % [str(int(b.anchor) != a0), a0, int(b.anchor), str(lit)])
+	# B4b: zabij Żyłę przed dołączeniem klienta C (`--veinnet=dead`), żeby sprawdzić join-in-progress State.DEAD
+	b._die()
+
+func _vein_net_dead_joiner() -> void:
+	for _i in 150:
+		var bw: Node = get_tree().get_first_node_in_group("boss")
+		if bw != null and int(bw.state) == 2:
+			break
+		await get_tree().create_timer(0.1).timeout
+	await get_tree().create_timer(0.4).timeout
+	var boss: Node = get_tree().get_first_node_in_group("boss")
+	var l_on := bool(boss._light.enabled) if boss != null and boss._light != null else true
+	print("[VEIN-NET] dead_joiner boss=%d vis=%s light=%s" % [
+		int(boss.state) if boss != null else -1, str(boss.visible) if boss != null else "?", str(l_on)])
+	Audio.quit_game(0)
 
 ## Test sieci ładowarki (--chargernet=N, tools/test_net_session.sh, BATTERY_PLAN.md B3; mapa z1_b1): klient po N s staje przy ładowarce
 ## ze zgaszoną latarką i 20% baterii — ładuje się u siebie (właściciel), a stan „pracuje” rozstrzyga serwer. Po 3 s klient wypisuje
@@ -1972,7 +2056,11 @@ func _handle_cmdline() -> void:
 		if sa.begins_with("--resultnet="):                 # test sieci: raport po akcji — host kończy misję po N s, klient po N s zgłasza gotowość
 			get_tree().create_timer(float(sa.substr("--resultnet=".length()))).timeout.connect(_result_net_step)
 		if sa.begins_with("--veinnet="):                   # test sieci: hala Żyły — brama, wciąganie i stan bossa u klienta i dołączającego
-			get_tree().create_timer(float(sa.substr("--veinnet=".length()))).timeout.connect(_vein_net_step)
+			var varg := sa.substr("--veinnet=".length())
+			if varg == "dead":
+				get_tree().create_timer(2.0).timeout.connect(_vein_net_dead_joiner)
+			else:
+				get_tree().create_timer(float(varg)).timeout.connect(_vein_net_step)
 			_vein_net_guard()
 		if sa.begins_with("--chargernet="):                # test sieci: ładowarka — klient ładuje się u siebie, serwer widzi, że pracuje
 			get_tree().create_timer(float(sa.substr("--chargernet=".length()))).timeout.connect(_charger_net_step)
@@ -4892,7 +4980,7 @@ func _leech_test() -> void:
 		await get_tree().create_timer(0.8).timeout
 		box_ok = NoiseMgr.flares == 3
 	check.call("skrzynki z flarami: %d na mapie, podniesienie dodaje 2 (flary %d)" % [boxes.size(), NoiseMgr.flares], boxes.size() >= 3 and box_ok)
-	# śmierć → ekstrakcja → sukces; fala, w której zginęła, opada (L18: do 1.7.957 stała do końca misji)
+	# śmierć → ekstrakcja → sukces; fala, w której zginęła, opada (L18: do 1.7.976 stała do końca misji)
 	lc.surge_state = "on"
 	lc._surge_t = 2.0
 	lc._hit(lc.max_hp, true)
