@@ -3687,16 +3687,13 @@ func rzeznik_etap3() -> void:
 			check("rzeznik E3 chop %s: none after cancelled windup or in the air (%d)" % [tag, stray], stray == 0)
 			e.free()
 	# mur, stopień i kładka tylko po jednej stronie: ściana (prześwit 0) i stopień (12,8 px) to nie strop — zamach dalej idzie znad głowy i płynnie,
-	# a kładka 48 px z przodu zmienia wariant. Niska kładka obok wyprostowanego (nie nad nim) też nie: tasak idzie nad nią [nazwa, prześwit kolumny
+	# a kładka 48 px z przodu zmienia wariant. Niska kładka za plecami albo dalej, niż sięga ostrze, też nie (bliższa przed nim: `_crouch_path`) [nazwa, prześwit kolumny
 	# (px wzdłuż zwrotu), mur z przodu, mur za plecami, udział `cleave_low`, próg płynności: przy stopniu ostrze w 0,1 s zamachu wychodzi spod jego
 	# płyty nad nią, odległość krawędzi kafla kładki od osi — ciało sięga 13 px]
 	for c in [["mur 21 px przed nim", func(x: float) -> float: return 0.0 if x > 21.0 else INF, 21.0, INF, 0.0, 8.0],
 			["mur 14 px za nim", func(x: float) -> float: return 0.0 if x < -14.0 else INF, INF, 14.0, 0.0, 8.0],
 			["stopień przed nim", func(x: float) -> float: return 12.8 if x > 12.0 and x < 28.0 else INF, INF, INF, 0.0, 24.0],
-			["kładka 28 px od 13 px przed nim", func(x: float) -> float: return 28.2 if x > 13.0 else INF, INF, INF, 0.0, 8.0, 13.0],
-			["kładka 28 px od 16 px przed nim", func(x: float) -> float: return 28.2 if x > 16.0 else INF, INF, INF, 0.0, 8.0, 16.0],
-			["kładka 29 px od 14 px przed nim", func(x: float) -> float: return 29.2 if x > 14.0 else INF, INF, INF, 0.0, 8.0, 14.0],
-			["kładka 29 px od 20 px przed nim", func(x: float) -> float: return 29.2 if x > 20.0 else INF, INF, INF, 0.0, 8.0, 20.0],
+			["kładka 29 px od 27 px przed nim", func(x: float) -> float: return 29.2 if x > 27.0 else INF, INF, INF, 0.0, 8.0, 27.0],
 			["kładka 29 px od 14 px za nim", func(x: float) -> float: return 29.2 if x < -14.0 else INF, INF, INF, 0.0, 8.0, -14.0],
 			["kładka 48 px przed nim", func(x: float) -> float: return 48.0 if x > 12.0 else INF, INF, INF, 1.0, 8.0]]:
 		for flip in [false, true]:
@@ -3705,6 +3702,7 @@ func rzeznik_etap3() -> void:
 			var e := Enemy.new()
 			root.add_child(e)
 			e.setup("rzeznik")
+			e.body_half = 13.0                                         # jak w grze (enemy_defs `size`)
 			if c.size() > 6: e.position.x = -float(c[6]) * sgn * Enemy.PX
 			e.ceiling = func(dx: float, lim: float) -> float: return minf(float(room_at.call(dx * sgn)), lim)
 			e.wall = func(d: float, _h0: float, _h1: float, lim: float) -> float: return minf(float(c[2]) if d * sgn > 0.0 else float(c[3]), lim)
@@ -3793,6 +3791,7 @@ func rzeznik_etap3() -> void:
 			hits.size() == 1 and float(hits[0]) >= 14.0 and float(hits[0]) <= 24.0 and (bool(c[1]) or tip >= 19.0 and tip <= 24.5 and under >= -0.005))
 		e.free()
 	_blade_clamp_rules()
+	_wall_slices()
 	_crouch_path()
 	# wejście pod kładkę w trakcie zamachu: wariant zmienia się stopniowo, bez przeskoku ostrza
 	var em := Enemy.new()
@@ -3894,69 +3893,137 @@ func rzeznik_etap3() -> void:
 		head_deg_min, head_torso_ok, heavy_ratio_min, heavy_step_min, heavy_other_max, heavy_return_max, heavy_blade_min, no_step_in_charge],
 		head_deg_min >= 10.0 and head_torso_ok and heavy_ratio_min >= 1.4 and heavy_step_min >= 0.10 and heavy_other_max <= 0.03 and heavy_return_max <= 0.04 and heavy_blade_min >= -0.005 and no_step_in_charge)
 
-## Schodzenie pod kładkę 29 px (SPEC `squeeze_ease`): po ciosie obok niej i w zwykłym marszu, pod kładką i pod litym dachem (ich bok to ściana).
-## Bez wygładzenia Rzeźnik kucał o 9–12 px w jednej klatce, łokieć przeskakiwał przez dłoń, tasak odwracał się za plecy, a głowa
-## i dłoń skakały, gdy ochrona przed ścianą puszczała. Mierzone w zapowiedzi i od 4. klatki po kontakcie (sam cios jest szybki): największy
-## ruch głowy, dłoni, łokcia i bioder względem ciała oraz obrót ostrza na klatkę.
-const CROUCH_CASES := [["strike, deck 16 px ahead", 16.0, 32.0, true, -11.7], ["strike, solid roof 16 px ahead", 16.0, INF, true, -11.7],
-	["strike, deck 14 px ahead, walks under", 14.0, 32.0, true, 60.0], ["strike, solid roof 18 px ahead, walks under", 18.0, INF, true, 60.0],
-	["strike, deck 12 px ahead, walks under", 12.0, 32.0, true, 60.0], ["walks under a deck", 40.0, 32.0, false, 60.0], ["walks under a solid roof", 40.0, INF, false, 60.0]]
+## Kładka 29 px i mur na drodze Rzeźnika (SPEC `squeeze_ease`), przy 30, 60 i 120 kl./s: cios przed kładką w każdej odległości i od razu
+## po dojściu, wejście pod nią i wyjście, dojście do muru w otwartym polu i na końcu niskiego korytarza, obrót przed kładką. Bez poprawek
+## kucał o 9–12 px w jednej klatce, łokieć przeskakiwał przez dłoń, tasak odwracał się za plecy, w kontakcie ręka cofała się za biodro,
+## a przed murem schylał się, choć nad nim nic nie było. W każdej klatce: ruch głowy, dłoni, łokcia i bioder względem ciała (px) i obrót
+## ostrza (°) na 1/60 s. [nazwa, start i postój (px od krawędzi, ujemne: przed nią), co robi na postoju, droga po ciosie (px), strop (−1: przed
+## krawędzią, 0: brak, 1: za nią), wierzch jego płyty (32: kładka, INF: lity dach), wysokość muru w miejscu krawędzi (16: stopień)]
+const CROUCH_CASES := [["strike, deck 12 px ahead", -12.0, -12.0, "strike", 60.0, 1, 32.0, 0.0], ["strike, deck 13.5 px ahead", -13.5, -13.5, "strike", 4.3, 1, 32.0, 0.0],
+	["strike, deck 16 px ahead", -16.0, -16.0, "strike", 4.3, 1, 32.0, 0.0], ["strike, solid roof 16 px ahead", -16.0, -16.0, "strike", 60.0, 1, INF, 0.0],
+	["strike, deck 18 px ahead", -18.0, -18.0, "strike", 4.3, 1, 32.0, 0.0], ["strike, solid roof 20 px ahead", -20.0, -20.0, "strike", 60.0, 1, INF, 0.0],
+	["strike, deck 24 px ahead", -24.0, -24.0, "strike", 4.3, 1, 32.0, 0.0],
+	["walks up to 14 px and strikes", -50.0, -14.0, "strike", 4.3, 1, 32.0, 0.0], ["walks up to 18 px and strikes", -50.0, -18.0, "strike", 4.3, 1, 32.0, 0.0],
+	["walks under a deck", -50.0, 40.0, "", 0.0, 1, 32.0, 0.0], ["walks under a solid roof", -50.0, 40.0, "", 0.0, 1, INF, 0.0], ["walks out from under a deck", -40.0, 40.0, "", 0.0, -1, 32.0, 0.0],
+	["walks up to a wall", -50.0, -14.0, "", 0.0, 0, 32.0, INF], ["walks up to a wall under a deck", -50.0, -14.0, "", 0.0, -1, 32.0, INF],
+	["turns 14 px before a deck", -50.0, -14.0, "turn", 0.0, 1, 32.0, 0.0],
+	["strike, wall 17 px ahead", -17.0, -17.0, "strike", 3.8, 0, 32.0, INF], ["strike, wall 19 px ahead", -19.0, -19.0, "strike", 4.3, 0, 32.0, INF],
+	["strike, wall 21 px ahead", -21.0, -21.0, "strike", 4.3, 0, 32.0, INF], ["strike, wall 24 px ahead", -24.0, -24.0, "strike", 4.3, 0, 32.0, INF],
+	["strike, step 18 px ahead", -18.0, -18.0, "strike", 4.3, 0, 32.0, 16.0], ["strike, step 24 px ahead", -24.0, -24.0, "strike", 4.3, 0, 32.0, 16.0],
+	["strike under a deck, wall 21 px ahead", -21.0, -21.0, "strike", 4.3, -1, 32.0, INF], ["strike under a deck, wall 24 px ahead", -24.0, -24.0, "strike", 4.3, -1, 32.0, INF]]
+const CROUCH_UNDER := 29.2                   ## px: spód kładki
 
 func _crouch_path(cases: Array = CROUCH_CASES) -> void:
-	var dt := 1.0 / 60.0
 	for c in cases:
-		for flip in [false, true]:
-			var sgn := -1.0 if flip else 1.0
-			var e := Enemy.new()
-			root.add_child(e)
-			e.setup("rzeznik")
-			var sk: Skeleton3D = e.get("_sk")
-			var b: Dictionary = e.get("_b")
-			e.body_half = 13.0                                     # jak w grze (enemy_defs `size`)
-			var x := -float(c[1])                                  # px wzdłuż zwrotu od krawędzi kładki
+		for run in [[60.0, false], [60.0, true], [30.0, true], [120.0, false]]:
+			_crouch_run(c, run[0], run[1])
+
+func _crouch_run(c: Array, fps: float, flip: bool) -> void:
+	var dt := 1.0 / fps
+	var sgn := -1.0 if flip else 1.0
+	var e := Enemy.new()
+	root.add_child(e)
+	e.setup("rzeznik")
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	e.body_half = 13.0                                             # jak w grze (enemy_defs `size`)
+	var stop := float(c[2])
+	var x := float(c[1])                                           # px wzdłuż zwrotu od krawędzi
+	var side := int(c[5])
+	var tall := float(c[7])
+	e.position.x = x * sgn * Enemy.PX
+	e.ceiling = func(dx: float, lim: float) -> float:
+		var at := e.position.x / Enemy.PX * sgn + dx * sgn
+		if tall > 0.0 and at >= 0.0: return 0.0
+		return minf(CROUCH_UNDER if at * side > 0.0 else INF, lim)
+	# koniec płyty zwrócony do ciała to ściana w pasie jej grubości, a lity dach — aż po górę (`Level.wall_scan`)
+	e.wall = func(d: float, h0: float, h1: float, lim: float) -> float:
+		var at := e.position.x / Enemy.PX * sgn
+		var out := lim
+		if h0 < tall and d * sgn > 0.0: out = minf(out, -at)
+		if d * sgn * side > 0.0 and at * side < 0.0 and h1 >= CROUCH_UNDER and h0 <= float(c[6]): out = minf(out, absf(at))
+		return out
+	for f in 40: e.pose(dt, "idle", flip, Color.WHITE)
+	var prev := {}
+	var worst := {"walk": [0.0, "", 0.0, 0.0], "strike": [0.0, "", 0.0, 0.0], "turn": [0.0, "", 0.0, 0.0]}      # faza → [px, kto i kiedy, °, s]
+	var ang := float(_blade_state(e, sgn)["ang"])
+	var tip := NAN
+	var lean := 0.0
+	var clock := -1.0                                              # s od dojścia na postój; −1: jeszcze idzie
+	var speed := 0.0
+	var t := 0.0
+	while clock < (2.2 if c[3] == "strike" else 1.2):
+		var phase := "walk"
+		var goal := stop if clock < 0.8 or c[3] != "strike" else stop + float(c[4])
+		if clock < 0.0 and x >= stop: clock = 0.0
+		var face := flip
+		if c[3] == "strike" and clock >= 0.0 and clock < 0.8 - 1e-6:
+			e.motion_context({"grounded": true, "winding": true, "windup_duration": 0.8, "windup_remaining": 0.8 - clock})
+			e.pose(dt, "windup", flip, Color.WHITE)
+			speed = 0.0
+			if clock > 0.65: phase = "strike"
+		else:
+			if c[3] == "strike" and clock >= 0.0 and is_nan(tip):
+				e.motion_context({"grounded": true, "winding": false})
+				e.trigger("attack", "cleave")
+			if c[3] == "strike" and clock >= 0.0 and clock < 0.85: phase = "strike"
+			if c[3] == "turn" and clock >= 0.4:
+				phase = "turn"
+				face = not flip
+			speed = minf(speed + 900.0 * dt, 60.0) if x < goal else 0.0
+			x = minf(x + speed * dt, goal)
 			e.position.x = x * sgn * Enemy.PX
-			e.ceiling = func(dx: float, lim: float) -> float: return minf(29.2 if e.position.x / Enemy.PX * sgn + dx * sgn > 0.0 else INF, lim)
-			# koniec płyty zwrócony do ciała to ściana w pasie jej grubości, a lity dach — aż po górę (`Level.wall_scan`)
-			e.wall = func(d: float, h0: float, h1: float, lim: float) -> float:
-				var edge := -e.position.x / Enemy.PX * sgn
-				return minf(edge if d * sgn > 0.0 and edge > 0.0 and h1 >= 29.2 and h0 <= float(c[2]) else INF, lim)
-			for f in 40: e.pose(dt, "idle", flip, Color.WHITE)
-			var prev := {}
-			var step := 0.0
-			var who := ""
-			var turn := 0.0
-			var ang := 0.0
-			for f in range(-48 if bool(c[3]) else 0, 120):                # 0: kontakt
-				if f < 0:
-					e.motion_context({"grounded": true, "winding": true, "windup_duration": 0.8, "windup_remaining": -f * dt})
-					e.pose(dt, "windup", flip, Color.WHITE)
-				else:
-					if f == 0 and bool(c[3]):
-						# kładka nad samym brzegiem ciała (13 px) już go schyla, więc i zamach idzie przy żebrach; dalsza go nie zmienia
-						var tight := 1.0 if float(c[1]) < 13.0 else 0.0
-						check("rzeznik E3 crouch, %s flip=%s: windup variant fits the crouch (tight %.2f=%.0f)" % [c[0], flip, (e.get("_low_w") as Vector2).y, tight], (e.get("_low_w") as Vector2).y == tight)
-						e.motion_context({"grounded": true, "winding": false})
-						e.trigger("attack", "cleave")
-					var v := 0.0 if x >= float(c[4]) else minf(60.0, maxf(0.0, f - 1) * 15.0)
-					x = minf(x + v * dt, float(c[4]))
-					e.position.x = x * sgn * Enemy.PX
-					e.pose(dt, "walk" if v > 0.0 else "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, v, v * dt)
-				var m := _blade_state(e, sgn)
-				var now := float(m["ang"])
-				if f == 0 and bool(c[3]) and float(c[1]) < 13.0:
-					check("rzeznik E3 crouch, %s flip=%s: contact tip=%.1f (19..27)" % [c[0], flip, float(m["tip"])], float(m["tip"]) >= 19.0 and float(m["tip"]) <= 27.0)
-				var slow := f >= -40 and f < -10 or f >= 4                # sam cios i wejście w zapowiedź są szybkie
-				if slow: turn = maxf(turn, absf(wrapf(now - ang, -180.0, 180.0)))
-				ang = now
-				for bone in ["Head", "RightHand", "RightForeArm", "Hips"]:
-					var q := (sk.global_transform * sk.get_bone_global_pose(int(b[bone])).origin - e.global_position) / Enemy.PX
-					if slow and q.distance_to(prev[bone]) > step:
-						step = q.distance_to(prev[bone])
-						who = "%s f%d" % [bone, f]
-					prev[bone] = q
-			check("rzeznik E3 crouch, %s flip=%s: no joint jumps (%.1f<=6 px/frame, %s), blade turns %.0f<=20 deg/frame, ends under %.1f px" % [c[0], flip, step, who, turn, float(e.get("_sq_room"))],
-				step <= 6.0 and turn <= 20.0 and float(e.get("_sq_room")) < 29.5)
-			e.free()
+			e.pose(dt, "walk" if speed > 0.0 else "idle", face, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
+		var m := _blade_state(e, sgn)
+		if phase == "strike" and clock >= 0.8 - 1e-6 and is_nan(tip): tip = float(m["tip"])
+		lean = maxf(lean, float((e.get("_last_p") as Dictionary).get("lean", 0.0)))
+		var w: Array = worst[phase]
+		var turn := absf(wrapf(float(m["ang"]) - ang, -180.0, 180.0)) * fps / 60.0
+		if turn > float(w[2]):
+			w[2] = turn
+			w[3] = t
+		ang = float(m["ang"])
+		for bone in ["Head", "RightHand", "RightForeArm", "LeftHand", "Hips"]:
+			var q := (sk.global_transform * sk.get_bone_global_pose(int(b[bone])).origin - e.global_position) / Enemy.PX
+			if prev.has(bone) and q.distance_to(prev[bone]) * fps / 60.0 > float(w[0]):
+				w[0] = q.distance_to(prev[bone]) * fps / 60.0
+				w[1] = "%s %.2f s, x=%.0f" % [bone, t, x]
+			prev[bone] = q
+		t += dt
+		if clock >= 0.0: clock += dt
+	var tag := "rzeznik E3 crouch, %s, %d fps flip=%s" % [c[0], fps, flip]
+	check("%s: joints %.1f<=6.5 px (%s), blade %.0f<=%.0f deg (%.2f s); strike %.1f<=6.5 px (%s), %.0f<=32 deg; turn %.1f<=11 px, %.0f<=35 deg" % [tag, worst["walk"][0], worst["walk"][1], worst["walk"][2], 24.0 if tall > 0.0 else 20.0, worst["walk"][3],
+		worst["strike"][0], worst["strike"][1], worst["strike"][2], worst["turn"][0], worst["turn"][2]],
+		worst["walk"][0] <= 6.5 and worst["walk"][2] <= (24.0 if tall > 0.0 else 20.0) and worst["strike"][0] <= 6.5 and worst["strike"][2] <= 32.0 and worst["turn"][0] <= 11.0 and worst["turn"][2] <= 35.0)
+	if c[3] == "strike":
+		var near := minf(19.0, -stop - 4.0) if tall > 0.0 else 19.0      # gracz przyparty do muru: ostrze dochodzi do muru, a nie przez mur
+		var far := minf(24.5, -stop + 0.5) if tall > 0.0 else 24.5
+		check("%s: contact tip %.1f (%.1f..%.1f), swing goes under the deck %s" % [tag, tip, near, far, e.get("_low_w")],
+			tip >= near and tip <= far and e.get("_low_w") == (Vector2.ONE if side != 0 else Vector2.ZERO))
+	if side == 0 and c[3] == "":
+		check("%s: a wall is not a low ceiling (lean %.0f<=10 deg)" % [tag, lean], lean <= 10.0)
+	elif x > 0.0 and side > 0 or x < 0.0 and side < 0:
+		var head := _skin_front(e, "head", sgn)
+		check("%s: head stays off the player (%.1f<=16 px), top %.1f<=%.1f px" % [tag, head, float(e.get("squeeze_top")), CROUCH_UNDER], head <= 16.0 and float(e.get("squeeze_top")) <= CROUCH_UNDER)
+	e.free()
+
+## Otoczka ręki przed kładką (`_wall_into`): płyta zatrzymuje tylko to, co jest na jej wysokości, a mur — najdalszy punkt.
+func _wall_slices() -> void:
+	var e := Enemy.new()
+	root.add_child(e)
+	e.setup("rzeznik")
+	var arm := PackedVector2Array([Vector2(4.0, 33.0), Vector2(9.0, 28.0), Vector2(22.0, 4.0), Vector2(18.0, 2.0), Vector2(2.0, 24.0)])      # przedramię przy płycie, czubek tasaka nisko
+	var got: Array = []
+	for d in [1.0, -1.0]:
+		var pts := PackedVector2Array()
+		for q in arm: pts.append(Vector2(q.x * d, q.y))
+		for lim in [[29.2, 32.0, 16.0], [29.2, 32.0, 6.0], [-INF, INF, 16.0]]:
+			e.wall = func(_d: float, h0: float, h1: float, far: float) -> float: return minf(float(lim[2]) if h1 >= float(lim[0]) and h0 <= float(lim[1]) else INF, far)
+			(e.get("_wall_cache") as Dictionary).clear()
+			got.append(snappedf(float(e.call("_wall_into", pts, d)), 0.1))
+	check("rzeznik E3 arm before a deck: only the part at its height stops %s (0, 1..3, 6)" % [got],
+		got[0] == 0.0 and got[3] == 0.0 and got[1] >= 1.0 and got[1] <= 3.0 and got[1] == got[4] and got[2] == 6.0 and got[5] == 6.0)
+	e.free()
 
 ## Reguły `_clamp_blade` na sztucznej przeszkodzie: strona obrotu z poprzedniej klatki zostaje, gdy sama wystarcza (druga strona o włos lepsza
 ## przerzucałaby ostrze co klatkę), a połowienie kąta nie wraca za granicę zgięcia nadgarstka, z którą kąt znaleziono. `revive` czyści pamięć ciosu.
@@ -4008,8 +4075,12 @@ func _blade_clamp_rules() -> void:
 	e._chop_prev = 0.03
 	e._low_w = Vector2.ONE
 	e._blade_turn = 0.5
+	e._sq_room = 29.2
+	e._sq_fb = 0.3
+	e._sq_v = 40.0
 	e.revive()
-	check("rzeznik E3 revive: strike memory cleared", e._chop_prev == -1.0 and e._low_w == Vector2.ZERO and e._blade_turn == 0.0)
+	check("rzeznik E3 revive: strike and crouch memory cleared", e._chop_prev == -1.0 and e._low_w == Vector2.ZERO and e._blade_turn == 0.0
+		and e._sq_room == INF and e._sq_fb == 0.0 and e._sq_v == 0.0)
 	e.free()
 
 ## Najdalszy punkt otoczki skóry `part` (`head`, `Left` — lewa dłoń) w px przed osią wroga, wzdłuż zwrotu `sgn`.

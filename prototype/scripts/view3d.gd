@@ -2126,8 +2126,9 @@ func _sync_enemies(delta: float) -> void:
 			e.set("climb_sink", float(st.get("wade", 0.0)))                    # podpory na krawędzi schodzą pod taflę razem z ciałem (ST2.5)
 		e.call("motion_context", info)
 		e.call("track_hits", info)                                         # reakcja na każde trafienie (`hit_seq`, A6); bez licznika — na początek błysku
+		var near: bool = absf(pos.x - cam_x) < 90.0
 		if alive and body != null:
-			if attack_began(info, st, winding):
+			if attack_began(info, st, winding, near):
 				e.call("trigger", "attack", String(info.get("attack_action", "")))
 				if String(info.get("attack_action", "")) == "throw":
 					for cid in _crate_holds:                               # rzut skrzynią (L5): skrzynia w jego dłoniach przechodzi w lot (`_crate_hold`)
@@ -2144,7 +2145,6 @@ func _sync_enemies(delta: float) -> void:
 		st["attack_seq"] = int(info.get("attack_seq", 0))
 		_estate[id] = st
 		var show: bool = (src.is_visible_in_tree() or dying) and body != null and not bool(info.get("as_corpse", false)) 				and not bool(info.get("as_downed", false)) and float(info.get("rise", -1.0)) < 0.0     # Mimik-zwłoki i powalony (także wstający, M7, M9): `_sync_corpses`, `_sync_downed`
-		var near: bool = absf(pos.x - cam_x) < 90.0
 		if dying and not near:
 			_resting_ids.erase(id)
 			e.set("finished", true)
@@ -2299,10 +2299,11 @@ func _wood_at(feet: Vector2) -> bool:
 	return _level != null and _level.has_method("surface_at") and String(_level.call("surface_at", feet)) == "wood"
 
 ## Czy w tej klatce zaczął się cios: rosnący licznik `attack_seq`, a bez niego koniec zapowiedzi. Rzeźnik (`cleave`), którego model powstał już po
-## ciosie, nie odgrywa go od nowa (licznika nie ma jeszcze w `st`): bez tego ostrze biło w grunt drugi raz.
-static func attack_began(info: Dictionary, st: Dictionary, winding: bool) -> bool:
+## ciosie, nie odgrywa go od nowa (licznika nie ma jeszcze w `st`): bez tego ostrze biło w grunt drugi raz. Tak samo cios z dala (`near`): bez pozy
+## model nie zna zwrotu, a klip czekałby z uderzeniem, aż gracz podejdzie.
+static func attack_began(info: Dictionary, st: Dictionary, winding: bool, near := true) -> bool:
 	if info.has("attack_seq"):
-		return int(info["attack_seq"]) > int(st.get("attack_seq", 0)) and (st.has("attack_seq") or String(info.get("attack_action", "")) != "cleave")
+		return int(info["attack_seq"]) > int(st.get("attack_seq", 0)) and (near and st.has("attack_seq") or String(info.get("attack_action", "")) != "cleave")
 	return bool(st["wind"]) and not winding
 
 ## Cięcie tasakiem Rzeźnika (raport Rzeznik-AAA L6): świst i smuga pyłu po łuku — u hosta i klientów z `attack_seq`; uderzenie w grunt przychodzi
