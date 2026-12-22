@@ -38,6 +38,8 @@ const JAW_SHUT := -14.0          ## °: szczęka uśpionej
 ## s: wygaszanie różnicy pozy po wejściu w fazę (`IMPACT` krótko: poza uderzenia jest ciągiem dalszym zamachu)
 const BLEND := {Ph.DORMANT: 0.6, Ph.WAIT: 0.6, Ph.IDLE: 0.35, Ph.TURN: 0.26, Ph.COIL: 0.24, Ph.SWING: 0.05, Ph.IMPACT: 0.05, Ph.OPEN: 0.2,
 	Ph.STUN: 0.36, Ph.ROAR: 0.4, Ph.SINK: 0.3, Ph.UNDER: 0.35, Ph.EMERGE: 0.3, Ph.DEAD: 0.55}
+const FLIP_T := 0.36             ## s: tyle gaśnie różnica pozy, gdy w środku zapowiedzi zmienia się strona ciosu (cel pod osią, głowa w obrocie)
+const AWAY_FRAMES := 12          ## tyle klatek gry bez pozy = była poza kadrem: pierwsza widoczna klatka od razu w bieżącej fazie
 
 ## Macka → [liczba kości, zakres fali]: leżące na podłodze pełzają, nogi-łuki tylko przenoszą ciężar.
 const TENTS := {
@@ -122,6 +124,9 @@ var _tail_fold := 0.0                ## 0–1: to samo dla ogona
 var _back := 0.0                     ## 0–1: cofnięcie garbu w głąb (`HUMP_BACK`)
 var _ph: int = Ph.DORMANT
 var _ph_t := 0.0                     ## s w tej fazie
+var _aim := 0.0                      ## strona zapowiadanego ciosu w ostatniej klatce
+var _flip_t := INF                   ## s od zmiany tej strony w środku zapowiedzi
+var _drawn := 0                      ## klatka gry ostatniej pozy: przerwa = model był poza kadrem
 var _wake := INF                     ## s od przebudzenia
 var _wave := 0.0                     ## faza macek [rad]
 var _breath := 0.0                   ## faza oddechu [rad]
@@ -190,6 +195,7 @@ func reset() -> void:
 	_ph_t = 0.0
 	_fresh = true
 	_wake = INF
+	_flip_t = INF
 	_side = 1.0
 	_hit_t = HIT_T
 	if _sk != null:
@@ -268,6 +274,11 @@ func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float
 	var sink := float(info.get("sink", 0.0))
 	face = clampf(face, -1.0, 1.0) * (1.0 - smoothstep(0.2, 0.6, sink))
 	_deck = float(info.get("deck", 0.0))
+	var frame := Engine.get_process_frames()
+	if frame - _drawn > AWAY_FRAMES:
+		_fresh = true
+		_wake = INF
+	_drawn = frame
 	var pu := phase_of(info, dead)
 	var ph: int = pu[0]
 	var asleep := ph == Ph.DORMANT or ph == Ph.WAIT
@@ -284,12 +295,18 @@ func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float
 			_side = aim
 	var changed := ph != _ph
 	if changed:
-		if (_ph == Ph.DORMANT or _ph == Ph.WAIT) and not asleep and ph != Ph.DEAD:
-			_wake = 0.0
+		if (_ph == Ph.DORMANT or _ph == Ph.WAIT) and not asleep and ph != Ph.DEAD and not _fresh:
+			_wake = 0.0                          # kto widzi ją dopiero w walce, nie ogląda przebudzenia, którego inni nie widzą
 		if not (asleep and (_ph == Ph.DORMANT or _ph == Ph.WAIT)):
 			_ph_t = 0.0
 	_ph = ph
 	_ph_t += delta
+	# cel pod osią: strona idzie za głową, która w zapowiedzi może jeszcze kończyć obrót
+	var aim_now := side_of(info, "atk_side") if ph == Ph.TURN or ph == Ph.COIL or ph == Ph.SWING else _aim
+	var flipped := not changed and aim_now != _aim
+	_aim = aim_now
+	_flip_t = 0.0 if flipped else (INF if changed else _flip_t)
+	_flip_t += delta
 	_compose(ph, float(pu[1]), face, info, dead_t)
 	# macki i ogon odrastają dopiero nad podłogą: wypływająca (ryk, śmierć w przejściu) miałaby je przed czołem gruntu
 	var deep := ph != Ph.SINK and sink > CLEAR_SINK
@@ -301,11 +318,11 @@ func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float
 	_back = back if _fresh else move_toward(_back, back, delta / BACK_T)
 	if _fresh:
 		_carry.fill(Vector3.ZERO)
-	elif changed:
+	elif changed or flipped:
 		for i in SLOTS:
 			_carry[i] = _out[i] - _raw[i]
 	_fresh = false
-	var k := 1.0 - smoothstep(0.0, float(BLEND[ph]), _ph_t)
+	var k := 1.0 - minf(smoothstep(0.0, float(BLEND[ph]), _ph_t), smoothstep(0.0, FLIP_T, _flip_t))
 	if k > 0.0:
 		for i in SLOTS:
 			_out[i] = _raw[i] + _carry[i] * k

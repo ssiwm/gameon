@@ -26,6 +26,7 @@ const HEAVY_TOL := 0.10         ## m: to samo, gdy uśpiona siedzi na nogach i w
 const PASS_FRONT := 1.75        ## m: łeb i szpony przechodzą przez podłogę tak daleko od ściany, jak stoją nad nią; macki i ogon (do 3,3 m) mają być zwinięte
 const JUMP := 0.36              ## m na klatkę 60 kl./s: szybciej poza zamachem = skok pozy
 const JUMP_SWING := 1.15        ## m na klatkę w zamachu i uderzeniu: koniec bicza macki rusza się najszybciej (ok. 60 m/s)
+const JUMP_FLIP := 0.50         ## m na klatkę 60 kl./s, gdy ręce i macki zamieniają się stronami; prawdziwy skok rośnie z liczbą klatek (2 m przy 60, 5 m przy 144)
 const CALM := 0.05              ## m na klatkę w spokojnej fazie (falowanie, oddech); więcej = szarpanie
 const STRETCH := 0.30           ## m: o tyle najwyżej rośnie krawędź siatki (dłuższe = widoczna błona)
 const BONES := 51
@@ -219,6 +220,8 @@ func _run() -> void:
 	_poses(e)
 	_decks(e)
 	_jumps(e)
+	_flips(e)
+	_late_view(e)
 	_hits(e)
 	_under(e)
 	_restart(e)
@@ -551,6 +554,57 @@ func _jumps(e: Enemy) -> void:
 		check("poza nie skacze przy %.0f kl./s (najwięcej %.3f m na 1/60 s: %s)" % [hz, worst[false], where[false]], worst[false] <= JUMP)
 		check("zamach przy %.0f kl./s ma drogę, nie teleport (%.3f m na 1/60 s: %s)" % [hz, worst[true], where[true]], worst[true] <= JUMP_SWING)
 		check("spokojne fazy przy %.0f kl./s są płynne (najwięcej %.3f m)" % [hz, calm], calm <= CALM)
+
+## Cel pod osią (`atk_side` 0): strona idzie za głową. Gdy ta kończy obrót w środku zapowiedzi, ręce mają się zamienić, a nie przeskoczyć.
+func _flips(e: Enemy) -> void:
+	for hz: float in [30.0, 60.0, 144.0]:
+		e._vein_rig.reset()
+		var worst := 0.0
+		var where := ""
+		var prev := PackedVector3Array()
+		for f in int(0.6 * hz):
+			var t := float(f) / hz
+			var info := _attack_info(1, 0.0, 0.0, 1.0, t)
+			info["face"] = clampf(1.0 - t * 2.0 / Boss.TURN_T, -1.0, 1.0)      # najpóźniejszy obrót: cel zmienił się tuż przed zapowiedzią
+			_step(e, info, 1.0 / hz)
+			var j := _joints(e)
+			for i in j.size():                        # bez obrotu całej bryły: ten jest ciągły i sprawdzany osobno
+				j[i] = (e._sk.global_transform.affine_inverse() * j[i]) * e._sk.global_basis.get_scale().x
+			if not prev.is_empty():
+				var d := _far(prev, j) * hz / 60.0
+				if d > worst:
+					worst = d
+					where = "%.2f s, %s" % [t, e._sk.get_bone_name(_far_i / 2)]
+			prev = j
+		check("zmiana strony w środku zapowiedzi przy %.0f kl./s nie przeskakuje (%.3f m na 1/60 s: %s)" % [hz, worst, where], worst <= JUMP_FLIP)
+	e._vein_rig.reset()
+
+## Kto widzi ją pierwszy raz w środku walki albo wraca w kadr, nie ogląda przebudzenia, którego inni już nie widzą.
+func _late_view(e: Enemy) -> void:
+	var worst := {}
+	for case: String in ["dołączający", "wraca w kadr", "budzi się na oczach"]:
+		var twin := _spawn()
+		var seen := _spawn()
+		for r: VM in [twin._vein_rig, seen._vein_rig]:
+			r.reset()
+			r._look = 0.0
+			r._breath = 0.0
+			r._wave = 0.0
+		if case != "dołączający":
+			_step(seen, _info({"state": 0}), 0.0001)
+		if case == "wraca w kadr":
+			seen._vein_rig._drawn = Engine.get_process_frames() - 60      # bez pozy przez sekundę
+		worst[case] = 0.0
+		for f in 70:
+			_step(twin, _info())
+			twin._vein_rig._wake = INF                 # wzorzec: patrzy na nią od początku walki
+			_step(seen, _info())
+			worst[case] = maxf(worst[case], _far(_joints(twin), _joints(seen)))
+		twin.free()
+		seen.free()
+	check("kto widzi walczącą pierwszy raz albo wraca w kadr, nie ogląda przebudzenia (różnica %.3f i %.3f m); na oczach widać je dalej (%.2f m)"
+		% [worst["dołączający"], worst["wraca w kadr"], worst["budzi się na oczach"]],
+		worst["dołączający"] < 0.02 and worst["wraca w kadr"] < 0.02 and worst["budzi się na oczach"] > 0.3)
 
 func _hits(e: Enemy) -> void:
 	var t := 0.3
