@@ -450,9 +450,9 @@ static func charge_hit(parent: Node, at: Vector2) -> void:
 
 ## Para z nozdrzy (V3): blady, cieniowany obłoczek przed pyskiem — widać go tylko w świetle sceny (snop latarki, lampa), jak prawdziwy oddech w zimnie.
 ## `strength` 0,5 spoczynek … 1,5 zadyszka po szarży.
-static func breath(parent: Node, mouth: Vector2, dir: float, strength := 1.0) -> void:
+static func breath(parent: Node, mouth: Vector2, dir: float, strength := 1.0, jet := 0.0) -> void:
 	if parent == null:
 		return
-	Vfx.burst(parent, mouth, Color(0.78, 0.78, 0.76, 0.22 + 0.08 * strength), int(round(2.0 + 2.0 * strength)), 4.0, 12.0 + 8.0 * strength,
+	Vfx.burst(parent, mouth, Color(0.78, 0.78, 0.76, 0.22 + 0.08 * strength), int(round(2.0 + 2.0 * strength)), 4.0 + 26.0 * jet, 12.0 + 8.0 * strength + 46.0 * jet,
 		Vector2(dir, 0.25).normalized(), 25.0, -14.0, 0.9 + 0.3 * strength, Vector2(1.2, 2.4) * (0.8 + 0.3 * strength), false, true,
 		{"fade": true, "explosiveness": 0.6})

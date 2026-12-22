@@ -2384,7 +2384,7 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 			"breath":
 				if on_screen:
 					var m: Vector3 = e.call("mouth_world")
-					EnemyFx.breath(parent, Vector2(m.x / PX, -m.y / PX), dir, float(ev.get("k", 1.0)))
+					EnemyFx.breath(parent, Vector2(m.x / PX, -m.y / PX), dir, float(ev.get("k", 1.0)), float(ev.get("jet", 0.0)))
 			"grip", "drip":                                                    # Skoczek pod stropem (raport Skoczek-AAA L1, S2, V3)
 				var at: Vector2 = ev["at"]
 				var fall := _fall_h(at)

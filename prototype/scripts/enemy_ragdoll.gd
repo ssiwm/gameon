@@ -1109,7 +1109,8 @@ func _publish() -> void:
 ## i podłogę) — bez wpływu na promienie, a ich punkty skóry tylko trzymają się z dala od ścian (`tip_loose`: rąbek szaty pod gruntem
 ## w upadku wypychałby cały tułów w górę). Punkty skóry w fizyce: TIPS na odcinek i tułów, rozłożone najdalszym punktem
 ## (pierwszy najdalej od stawu początku odcinka albo środka tułowia, każdy następny najdalej od już wybranych) — obejmują cały kształt.
-func fit_skin(sk: Skeleton3D, to: Transform3D, points: PackedVector3Array, mains: PackedInt32Array, skip := PackedByteArray()) -> void:
+## light: próbki (1) sztywnej broni w dłoni — jak skóra kości ze `skip`: nie grubieje od nich dłoń i nie podpierają ręki na gruncie.
+func fit_skin(sk: Skeleton3D, to: Transform3D, points: PackedVector3Array, mains: PackedInt32Array, skip := PackedByteArray(), light := PackedByteArray()) -> void:
 	if not valid():
 		return
 	var of_bone := {}
@@ -1131,7 +1132,7 @@ func fit_skin(sk: Skeleton3D, to: Transform3D, points: PackedVector3Array, mains
 	var torso_mid := _centroid(at)
 	for k in points.size():
 		var bone := mains[k]
-		var loose := bone < skip.size() and skip[bone] == 1
+		var loose := bone < skip.size() and skip[bone] == 1 or k < light.size() and light[k] == 1
 		while bone >= 0 and not of_bone.has(bone):
 			bone = sk.get_bone_parent(bone)
 		var owner: int = of_bone[bone] if bone >= 0 else -1
