@@ -201,6 +201,7 @@ var _warn_key := ""                   ## zapowiedź, która czeka na swój momen
 var _warn_t := 0.0
 var _warn_vol := 0.0
 var _warn_pitch := 1.0
+var _emerge_warn_t := -100.0          ## jak `_died_t`, dla zapowiedzi wynurzenia: spóźniony `_sync` z przejścia nie włącza z powrotem pętli drążenia
 var _died_t := -100.0                 ## chwila (_sim_t) zdarzenia śmierci u tego peera
 var _travel_loop_on := false
 var _atk_seq := 0                     ## licznik wykonanych ciosów dla widoku 3D (B3/B8)
@@ -397,8 +398,6 @@ func reset_enemy() -> void:
 	_armor_snd_t = -1.0
 	_dormant_snd_t = -1.0
 	_hurt_next_t = 0.0
-	_died_t = -100.0
-	_stop_warn()
 	_sync_travel_loop()
 	_hump_by = ""
 	_set_hump(false)
@@ -1004,6 +1003,9 @@ func _clear_brood() -> void:
 	_brood.clear()
 	_clear_spits()
 	_wave_t = -1.0
+	_stop_warn()                      # restart misji: `reset_enemy` działa tylko na serwerze, a zapowiedź gra u każdego
+	_died_t = -100.0
+	_emerge_warn_t = -100.0
 
 # ---------------------------------------------------------------- obrażenia
 
@@ -1152,6 +1154,10 @@ func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl:
 		as_side := 0.0, hseq := 0, hat := Vector2.ZERO) -> void:
 	if s == State.AWAKE and state == State.DEAD and _sim_t - _died_t < LATE_SYNC_T:
 		return                                   # wysłany przed śmiercią, dotarł po niej: nie budzi zwłok ani pętli drążenia
+	if s == State.AWAKE and mv == Move.TRAVEL and move == Move.EMERGE and _sim_t - _emerge_warn_t < LATE_SYNC_T:
+		return                                   # wysłany przed zapowiedzią wynurzenia, dotarł po niej
+	if s != State.AWAKE:
+		_stop_warn()
 	taught_stun = learned
 	if pos.is_finite():
 		if _remote_pos.distance_to(pos) > 200.0:
@@ -1243,6 +1249,7 @@ func _event(kind: String, window := 0.0) -> void:
 		"emerge_warn":
 			# „zaraz tu wyjdzie”: narastające pękanie podłogi i ryk spod wody; u klienta zdarzenie bywa szybsze od `_sync`, a pętla drążenia już milknie
 			move = Move.EMERGE
+			_emerge_warn_t = _sim_t
 			_sync_travel_loop()
 			_warn_snd("zyla_emerge_warn", 2, 0.0, window)
 			_shake_near(1.5)
@@ -1302,7 +1309,7 @@ func _warn_snd(base: String, count: int, vol: float, window: float) -> void:
 	Audio.play_at(Audio.pick("zyla_growl", 2), global_position, Audio.BUS_STALKER, vol - 8.0, 1.0, false)
 
 func _tick_warn(delta: float) -> void:
-	if _warn_key == "":
+	if _warn_key == "" or state != State.AWAKE:
 		return
 	_warn_t -= delta
 	if _warn_t <= 0.0:
@@ -1343,6 +1350,8 @@ func _sync_travel_loop() -> void:
 		Audio.stop_loop(_travel_loop_id())
 
 func _exit_tree() -> void:
+	if Audio.is_inside_tree():                   # zmiana mapy w trakcie walki: zapowiedź nie gra dalej w kryjówce
+		_stop_warn()
 	if _travel_loop_on:
 		_travel_loop_on = false
 		Audio.stop_loop(_travel_loop_id())

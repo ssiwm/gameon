@@ -675,6 +675,11 @@ func _sounds() -> void:
 	boss._event("emerge_warn", 1.0)
 	check("dźwięk: zapowiedź wynurzenia szybsza od `_sync` też gasi pętlę u klienta", again and not _loop_on())
 	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	var held: bool = not _loop_on() and int(boss.move) == int(boss.Move.EMERGE)
+	boss._sim_t += boss.LATE_SYNC_T + 0.1
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	check("sieć: `_sync` spóźniony za zapowiedzią wynurzenia nie włącza pętli drążenia (%s), następne przejście tak (%s)" % [str(held), str(_loop_on())],
+		held and _loop_on())
 	boss._event("death")
 	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
 	check("sieć: `_sync` spóźniony za zdarzeniem śmierci nie budzi zwłok ani pętli drążenia (stan %d)" % int(boss.state),
@@ -694,11 +699,11 @@ func _sounds() -> void:
 		Difficulty.level = d
 		for w in [["zyla_lash_windup", boss.Atk.LASH, boss.LASH_WINDUP], ["zyla_spit_windup", boss.Atk.SPIT, boss.SPIT_WINDUP],
 				["zyla_sweep_windup", boss.Atk.SWEEP, boss.SWEEP_WINDUP], ["zyla_emerge_warn", -1, boss.EMERGE_T]]:
-			for i in 8:                                          # dwa losowe warianty × strona celu
+			for i in 4:                                          # strona celu × oba warianty (`Audio.pick` daje je na zmianę)
 				boss.face = -1.0
 				var win: float = float(w[2]) * Difficulty.m("boss_cd")
 				if int(w[1]) >= 0:
-					boss._begin(int(w[1]), float(w[2]), boss.global_position + Vector2(-52.0 if i % 2 == 0 else 52.0, 0.0))
+					boss._begin(int(w[1]), float(w[2]), boss.global_position + Vector2(-52.0 if i < 2 else 52.0, 0.0))
 					win = boss._atk_t
 				else:
 					boss._warn_snd(w[0], 2, 0.0, win)
@@ -737,6 +742,28 @@ func _sounds() -> void:
 	cut = cut and boss._warn_key == "" and _voice("zyla_growl") == null
 	await _wait(0.8)
 	check("dźwięk: oślepienie i zanurzenie uciszają zapowiedź przerwanego ataku (grająca i czekająca)", cut and waited and _voice("zyla_spit_windup") == null)
+	# restart misji u klienta (samo `_clear_brood` i `_sync`) i zmiana mapy: czekająca zapowiedź nie rusza, grająca milknie
+	var silent := func() -> bool: return boss._warn_key == "" and _voice("zyla_growl") == null and _voice("zyla_spit_windup") == null
+	var arm := func() -> bool:
+		_net_move(boss.State.AWAKE, boss.Move.UP)
+		boss.face = -1.0
+		boss._begin(boss.Atk.SPIT, boss.SPIT_WINDUP, boss.global_position + Vector2(52.0, 0.0))
+		return boss._warn_key != "" and _voice("zyla_growl") != null
+	var armed: bool = arm.call()
+	boss._clear_brood()
+	var by_clear: bool = silent.call()
+	armed = arm.call() and armed
+	_net_move(boss.State.DORMANT, boss.Move.UP)
+	var by_sync: bool = silent.call()
+	armed = arm.call() and armed
+	boss.state = boss.State.DORMANT
+	boss._tick_warn(9.0)
+	var asleep := _voice("zyla_spit_windup") == null
+	armed = arm.call() and armed
+	boss._exit_tree()
+	check("dźwięk: restart u klienta i zmiana mapy uciszają zapowiedź (zdarzenie %s, `_sync` %s, uśpiona %s, zmiana mapy %s)" % [str(by_clear), str(by_sync),
+		str(asleep), str(silent.call())], armed and by_clear and by_sync and asleep and silent.call())
+	_net_move(boss.State.AWAKE, boss.Move.UP)
 	check("napisy: zapowiedź z podkładem daje jeden napis, od razu %s" % str(shown), shown.size() == 1 and shown[0] == String(Audio.Manifest.CAPTIONS["zyla_spit_windup"][0]))
 	Audio.caption.disconnect(on_cap)
 	Difficulty.level = level0

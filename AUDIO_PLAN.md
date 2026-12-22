@@ -235,7 +235,8 @@ zdarzenia; ma 18 rodzin, 39 plików, każda z wersją syntetyczną w repo i nagr
 
 Zapowiedź kończy się z ciosem (`boss.gd: _warn_snd`, tempo 0,85–1,2): okno zależy od trudności i obrotu, a cisza przed ciosem albo dźwięk
 po ciosie uczyłyby złego rytmu. Gdy okno jest dłuższe niż najwolniejsza wersja, zapowiedź rusza później, a do tej chwili gra cichy pomruk
-bez własnego napisu. Oślepienie, zanurzenie i śmierć uciszają zapowiedź przerwanego ataku (`Audio.fade_voices`). Ryk bólu milczy pod krzykiem
+bez własnego napisu. Oślepienie, zanurzenie, śmierć, restart misji i zmiana mapy uciszają zapowiedź przerwanego ataku
+(`Audio.fade_voices`). Ryk bólu milczy pod krzykiem
 fazy, oślepieniem i rykiem po wynurzeniu (`_mute_hurt`).
 
 Wzór z werdyktów (stan po pierwszych odsłuchach: 58 rodzin z nagrań, 8 odrzuconych): nagrania wygrywają tam, gdzie liczy się masa i faktura (strzelby, wybuchy,
