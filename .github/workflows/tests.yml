@@ -337,6 +337,11 @@ jobs:
           godot --headless --path prototype -s tools/test_gfx_ready.gd 2>&1 | tee gfx-ready.log
           grep -a "\[GFX-READY\] PASS$" gfx-ready.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" gfx-ready.log
+      - name: Las w menu (test_menu_forest.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_menu_forest.gd 2>&1 | tee menu_forest.log
+          grep -a "^\[MENU\] PASS" menu_forest.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" menu_forest.log
       - name: Arbiter komunikatów (test_messages.gd)
         run: |
           godot --headless --path prototype -s tools/test_messages.gd 2>&1 | tee messages.log
