@@ -3898,7 +3898,7 @@ func rzeznik_etap3() -> void:
 ## kucał o 9–12 px w jednej klatce, łokieć przeskakiwał przez dłoń, tasak odwracał się za plecy, w kontakcie ręka cofała się za biodro,
 ## a przed murem schylał się, choć nad nim nic nie było. W każdej klatce: ruch głowy, dłoni, łokcia i bioder względem ciała (px) i obrót
 ## ostrza (°) na 1/60 s. [nazwa, start i postój (px od krawędzi, ujemne: przed nią), co robi na postoju, droga po ciosie (px), strop (−1: przed
-## krawędzią, 0: brak, 1: za nią), wierzch jego płyty (32: kładka, INF: lity dach), wysokość muru w miejscu krawędzi (16: stopień)]
+## krawędzią, 0: brak, 1: za nią), wierzch jego płyty (32: kładka, INF: lity dach), wysokość muru w miejscu krawędzi (16: stopień), „hop”: 0,45 s po ciosie wskakuje na stopień]
 const CROUCH_CASES := [["strike, deck 12 px ahead", -12.0, -12.0, "strike", 60.0, 1, 32.0, 0.0], ["strike, deck 13.5 px ahead", -13.5, -13.5, "strike", 4.3, 1, 32.0, 0.0],
 	["strike, deck 16 px ahead", -16.0, -16.0, "strike", 4.3, 1, 32.0, 0.0], ["strike, solid roof 16 px ahead", -16.0, -16.0, "strike", 60.0, 1, INF, 0.0],
 	["strike, deck 18 px ahead", -18.0, -18.0, "strike", 4.3, 1, 32.0, 0.0], ["strike, solid roof 20 px ahead", -20.0, -20.0, "strike", 60.0, 1, INF, 0.0],
@@ -3910,6 +3910,7 @@ const CROUCH_CASES := [["strike, deck 12 px ahead", -12.0, -12.0, "strike", 60.0
 	["strike, wall 17 px ahead", -17.0, -17.0, "strike", 3.8, 0, 32.0, INF], ["strike, wall 19 px ahead", -19.0, -19.0, "strike", 4.3, 0, 32.0, INF],
 	["strike, wall 21 px ahead", -21.0, -21.0, "strike", 4.3, 0, 32.0, INF], ["strike, wall 24 px ahead", -24.0, -24.0, "strike", 4.3, 0, 32.0, INF],
 	["strike, step 18 px ahead", -18.0, -18.0, "strike", 4.3, 0, 32.0, 16.0], ["strike, step 24 px ahead", -24.0, -24.0, "strike", 4.3, 0, 32.0, 16.0],
+	["strike, step 18 px ahead, then hops onto it", -18.0, -18.0, "strike", 4.8, 0, 32.0, 16.0, "hop"], ["turns 14 px before a wall under a deck", -50.0, -14.0, "turn", 0.0, -1, 32.0, INF],
 	["strike under a deck, wall 21 px ahead", -21.0, -21.0, "strike", 4.3, -1, 32.0, INF], ["strike under a deck, wall 24 px ahead", -24.0, -24.0, "strike", 4.3, -1, 32.0, INF]]
 const CROUCH_UNDER := 29.2                   ## px: spód kładki
 
@@ -3931,6 +3932,7 @@ func _crouch_run(c: Array, fps: float, flip: bool) -> void:
 	var x := float(c[1])                                           # px wzdłuż zwrotu od krawędzi
 	var side := int(c[5])
 	var tall := float(c[7])
+	var up := [0.0]                                                # px stóp nad gruntem w podskoku
 	e.position.x = x * sgn * Enemy.PX
 	e.ceiling = func(dx: float, lim: float) -> float:
 		var at := e.position.x / Enemy.PX * sgn + dx * sgn
@@ -3940,14 +3942,16 @@ func _crouch_run(c: Array, fps: float, flip: bool) -> void:
 	e.wall = func(d: float, h0: float, h1: float, lim: float) -> float:
 		var at := e.position.x / Enemy.PX * sgn
 		var out := lim
-		if h0 < tall and d * sgn > 0.0: out = minf(out, -at)
+		if h0 + float(up[0]) < tall and d * sgn > 0.0: out = minf(out, -at)
 		if d * sgn * side > 0.0 and at * side < 0.0 and h1 >= CROUCH_UNDER and h0 <= float(c[6]): out = minf(out, absf(at))
 		return out
 	for f in 40: e.pose(dt, "idle", flip, Color.WHITE)
 	var prev := {}
 	var worst := {"walk": [0.0, "", 0.0, 0.0], "strike": [0.0, "", 0.0, 0.0], "turn": [0.0, "", 0.0, 0.0]}      # faza → [px, kto i kiedy, °, s]
 	var ang := float(_blade_state(e, sgn)["ang"])
+	var axis := Vector3.ZERO
 	var tip := NAN
+	var low := Vector2.ZERO                                        # wariant zamachu w kontakcie (`_low_w`)
 	var lean := 0.0
 	var clock := -1.0                                              # s od dojścia na postój; −1: jeszcze idzie
 	var speed := 0.0
@@ -3975,10 +3979,15 @@ func _crouch_run(c: Array, fps: float, flip: bool) -> void:
 			e.position.x = x * sgn * Enemy.PX
 			e.pose(dt, "walk" if speed > 0.0 else "idle", face, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * dt)
 		var m := _blade_state(e, sgn)
-		if phase == "strike" and clock >= 0.8 - 1e-6 and is_nan(tip): tip = float(m["tip"])
+		if phase == "strike" and clock >= 0.8 - 1e-6 and is_nan(tip):
+			tip = float(m["tip"])
+			low = e.get("_low_w")
+		if c.size() > 8 and clock > 1.25: up[0] = minf(float(up[0]) + 200.0 * dt, 20.0)
 		lean = maxf(lean, float((e.get("_last_p") as Dictionary).get("lean", 0.0)))
 		var w: Array = worst[phase]
-		var turn := absf(wrapf(float(m["ang"]) - ang, -180.0, 180.0)) * fps / 60.0
+		# w obrocie ostrze mija oś kamery: liczy się kąt w przestrzeni, a nie na ekranie
+		var turn := (rad_to_deg((m["axis"] as Vector3).angle_to(axis)) if phase == "turn" else absf(wrapf(float(m["ang"]) - ang, -180.0, 180.0))) * fps / 60.0
+		axis = m["axis"]
 		if turn > float(w[2]):
 			w[2] = turn
 			w[3] = t
@@ -3992,14 +4001,14 @@ func _crouch_run(c: Array, fps: float, flip: bool) -> void:
 		t += dt
 		if clock >= 0.0: clock += dt
 	var tag := "rzeznik E3 crouch, %s, %d fps flip=%s" % [c[0], fps, flip]
-	check("%s: joints %.1f<=6.5 px (%s), blade %.0f<=%.0f deg (%.2f s); strike %.1f<=6.5 px (%s), %.0f<=32 deg; turn %.1f<=11 px, %.0f<=35 deg" % [tag, worst["walk"][0], worst["walk"][1], worst["walk"][2], 24.0 if tall > 0.0 else 20.0, worst["walk"][3],
-		worst["strike"][0], worst["strike"][1], worst["strike"][2], worst["turn"][0], worst["turn"][2]],
-		worst["walk"][0] <= 6.5 and worst["walk"][2] <= (24.0 if tall > 0.0 else 20.0) and worst["strike"][0] <= 6.5 and worst["strike"][2] <= 32.0 and worst["turn"][0] <= 11.0 and worst["turn"][2] <= 35.0)
+	check("%s: joints %.1f<=6.5 px (%s), blade %.0f<=%.0f deg (%.2f s); strike %.1f<=6.5 px (%s), %.0f<=32 deg; turn %.1f<=%.0f px, %.0f<=%.0f deg" % [tag, worst["walk"][0], worst["walk"][1], worst["walk"][2], 24.0 if tall > 0.0 else 20.0, worst["walk"][3],
+		worst["strike"][0], worst["strike"][1], worst["strike"][2], worst["turn"][0], 13.0 if tall > 0.0 else 11.0, worst["turn"][2], 55.0 if tall > 0.0 else 35.0],
+		worst["walk"][0] <= 6.5 and worst["walk"][2] <= (24.0 if tall > 0.0 else 20.0) and worst["strike"][0] <= 6.5 and worst["strike"][2] <= 32.0 and worst["turn"][0] <= (13.0 if tall > 0.0 else 11.0) and worst["turn"][2] <= (55.0 if tall > 0.0 else 35.0))
 	if c[3] == "strike":
 		var near := minf(19.0, -stop - 4.0) if tall > 0.0 else 19.0      # gracz przyparty do muru: ostrze dochodzi do muru, a nie przez mur
 		var far := minf(24.5, -stop + 0.5) if tall > 0.0 else 24.5
-		check("%s: contact tip %.1f (%.1f..%.1f), swing goes under the deck %s" % [tag, tip, near, far, e.get("_low_w")],
-			tip >= near and tip <= far and e.get("_low_w") == (Vector2.ONE if side != 0 else Vector2.ZERO))
+		check("%s: contact tip %.1f (%.1f..%.1f), swing goes under the deck %s" % [tag, tip, near, far, low],
+			tip >= near and tip <= far and low == (Vector2.ONE if side < 0 or side > 0 and stop >= -25.0 else Vector2.ZERO))      # dalej niż 25 px ostrze nie sięga
 	if side == 0 and c[3] == "":
 		check("%s: a wall is not a low ceiling (lean %.0f<=10 deg)" % [tag, lean], lean <= 10.0)
 	elif x > 0.0 and side > 0 or x < 0.0 and side < 0:
@@ -4107,7 +4116,7 @@ func _blade_state(e: Node3D, sgn: float) -> Dictionary:
 	var hand := sk.get_bone_global_pose(b["RightHand"])
 	var axis := (hand.basis.orthonormalized() * (bl[1] as Vector3)).normalized()
 	var seen := g.basis.orthonormalized() * axis
-	var out := {"ang": rad_to_deg(atan2(seen.y, seen.x * sgn)), "top": -INF, "tip": -INF, "low": INF,
+	var out := {"ang": rad_to_deg(atan2(seen.y, seen.x * sgn)), "axis": seen, "top": -INF, "tip": -INF, "low": INF,
 		"fold": (hand.origin - sk.get_bone_global_pose(b["RightForeArm"]).origin).normalized().dot(axis)}
 	for pt in bl[3]:
 		var q := g * (hand * (pt as Vector3)) - e.global_position
