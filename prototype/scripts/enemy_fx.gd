@@ -24,11 +24,12 @@ const STONE_SHAKE := Vector2(1.5, 200.0)     ## Stalker przebija lico muru (ST2.
 const SMASH_REACH := 15.0                    ## px przed osią: tam pięści uderzają w grunt (`enemy_motion.gd` smash: dłonie 0,98 wysokości bioder przed ciałem)
 const SMASH_MARK := 2.4                      ## mnożnik średnicy śladu w gruncie (`view3d.mark_hit`)
 const CLEAVE_REACH := 20.0                   ## px przed osią: linia cięcia tasaka Rzeźnika na brzegu sylwetki gracza (`stop_gap=16, reach=22`)
-const CHOP_STAND := 12.0                     ## px: połowa szerokości ciała Rzeźnika — tak daleko za krawędź może wyjść jego oś, gdy jeszcze stoi
+const CHOP_STAND := 13.0                     ## px: połowa szerokości ciała Rzeźnika — tak daleko za krawędź może wyjść jego oś, gdy jeszcze stoi
 const CLEAVE_MARK := 1.6                     ## mnożnik rysy na podłożu po cięciu tasakiem
 const KNUCKLE_DB := 3.0                      ## o tyle dB ciszej i trochę wyżej brzmi para kostek dłoni w galopie niż para stóp (`step`, `hand`)
 
 static var stat_chop: Array = []             ## test: [miejsce, kierunek, powierzchnia] ostatniego uderzenia tasaka w grunt
+static var stat_cleave: Array = []           ## test: [miejsce, kierunek, powierzchnia] ostatniego świstu tasaka
 
 ## Powierzchnia pod `feet` dla dźwięku i pyłu: widok 3D zna brodzenie (`view3d.feet_surface`), bez niego — kafel mapy.
 static func surface(tree: SceneTree, feet: Vector2) -> String:
@@ -227,6 +228,7 @@ static func smash(parent: Node, at: Vector2, dir: float, surf: String) -> void:
 ## i klientów sieciowych): ciężki świst stali, smuga cieniowanego pyłu po skosie łuku i lekkie szarpnięcie kamery w stronę cięcia. Uderzenie
 ## w grunt to osobne zdarzenie modelu (`chop`). Czysta kosmetyka.
 static func cleave(parent: Node, at: Vector2, dir: float, surf: String) -> void:
+	stat_cleave = [at, dir, surf]
 	Audio.play_variant_at("kilof_swing", 2, at + Vector2(0.0, -16.0), Audio.BUS_WORLD, -2.0, 0.56, 0.06)
 	if parent == null:
 		return

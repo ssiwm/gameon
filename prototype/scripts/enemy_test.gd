@@ -2215,11 +2215,12 @@ func _test_butcher_etap3() -> void:
 					and level.headroom(mid.x, mid.y, 48.0) >= 48.0:
 				edge = mid
 	var air := edge + Vector2(32.0, 0.0)              # wróg stoi tu na skrzyni: kafla pod nim nie ma
-	var over := edge + Vector2(14.0, 0.0)             # oś 6 px za krawędzią, ciało jeszcze stoi na podłodze
+	var over := edge + Vector2(20.5, 0.0)             # oś 12,5 px za krawędzią (0,5 px przed końcem ciała): ciało jeszcze stoi na podłodze
 	check("Rzeźnik/E3 cios na krawędzi: za nią bez uderzenia w grunt, na podłodze i na rekwizycie z uderzeniem",
 		edge != Vector2.INF and not EnemyFx.chop_lands(level, edge, edge + Vector2(20.0, 0.0)) and EnemyFx.chop_lands(level, edge, edge - Vector2(14.0, 0.0))
 		and not level.has_floor(air) and EnemyFx.chop_lands(level, air, air + Vector2(4.0, 0.0)) and EnemyFx.chop_lands(null, edge, edge)
-		and not EnemyFx.chop_lands(level, over, over + Vector2(20.0, 0.0)),
+		and not EnemyFx.chop_lands(level, over, over + Vector2(20.0, 0.0))
+		and is_equal_approx(EnemyFx.CHOP_STAND, (EnemyDefs.DEFS["rzeznik"]["size"] as Vector2).x * 0.5),
 		"krawędź=%s" % edge)
 	# 2c. Zdarzenie modelu `chop` przechodzi przez widok (`view3d._enemy_fx`): miejsce od stóp i kierunek ciosu, choć ciało już się odwróciło
 	var view: Node = (load("res://scripts/view3d.gd") as GDScript).new()
@@ -2229,6 +2230,21 @@ func _test_butcher_etap3() -> void:
 	var got: Array = EnemyFx.stat_chop
 	check("Rzeźnik/E3 widok: zdarzenie `chop` → EnemyFx.chop w miejscu ostrza, w stronę ciosu",
 		got.size() == 3 and (got[0] as Vector2).is_equal_approx(r.global_position + Vector2(20.0, 0.0)) and float(got[1]) == 1.0, str(got))
+	# 2d. Świst idzie w stronę ciosu z modelu, choć ciało 2D już się odwróciło; model utworzony po ciosie nie odgrywa go od nowa (inni bez zmian)
+	var body: AnimatedSprite2D = r.get_node("Body")
+	var ways: Array = []
+	for face in [1.0, -1.0]:
+		fake._face = face
+		body.flip_h = face > 0.0
+		EnemyFx.stat_cleave = []
+		view._cleave_fx(fake, r)
+		ways.append(EnemyFx.stat_cleave.size() == 3 and float(EnemyFx.stat_cleave[1]) == face and (EnemyFx.stat_cleave[0] as Vector2).is_equal_approx(r.global_position + Vector2(face * EnemyFx.CLEAVE_REACH, 0.0)))
+	var fresh := {"alive": true, "wind": false}
+	var hit_now := {"attack_seq": 3, "attack_action": "cleave"}
+	check("Rzeźnik/E3 widok: świst w stronę ciosu z modelu, a cios sprzed utworzenia modelu nie gra drugi raz",
+		ways == [true, true] and not view.attack_began(hit_now, fresh, false) and view.attack_began(hit_now, {"wind": false, "attack_seq": 2}, false)
+		and not view.attack_began(hit_now, {"wind": false, "attack_seq": 3}, false) and view.attack_began({"attack_seq": 3, "attack_action": "smash"}, fresh, false)
+		and view.attack_began({}, {"wind": true}, false) and not view.attack_began({}, {"wind": true}, true), "strony=%s" % [ways])
 	fake.free()
 	view.free()
 
@@ -6501,6 +6517,7 @@ func _test_trzosek_leader() -> void:
 ## Model wroga z jednym zdarzeniem uderzenia tasaka (`_test_butcher_etap3`).
 class ChopModel extends Node3D:
 	var kind := "rzeznik"
+	var _face := 1.0
 	func take_fx() -> Array:
 		return [{"ev": "chop", "dx": 20.0, "dir": 1.0}]
 

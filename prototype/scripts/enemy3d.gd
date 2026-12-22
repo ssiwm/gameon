@@ -1389,7 +1389,8 @@ func _advance_motion(delta: float, anim: String) -> void:
 	_motion_drawn = _motion_name if _motion_weight > 0.001 else ""
 
 ## Zamach tasakiem pod niskim stropem: kanały klipu `cleave` przechodzą w `cleave_low`, a ciaśniej w `cleave_tight`, według najmniejszego
-## prześwitu w zasięgu tasaka (CLEAVE_SPAN). Na początku zapowiedzi od razu, potem płynnie (wchodzi pod kładkę w trakcie zamachu).
+## prześwitu w zasięgu tasaka (CLEAVE_SPAN). Kładka niższa niż CLEAVE_TIGHT liczy się tylko nad ciałem (jest pod nią schylony): obok niego
+## tasak znad głowy idzie nad nią. Na początku zapowiedzi od razu, potem płynnie (wchodzi pod kładkę w trakcie zamachu).
 func _cleave_low(delta: float) -> void:
 	var want := Vector2.ZERO
 	if ceiling.is_valid() and is_inside_tree():
@@ -1398,17 +1399,17 @@ func _cleave_low(delta: float) -> void:
 		var dx := CLEAVE_SPAN.x
 		while dx <= CLEAVE_SPAN.y:
 			var r := _ceil_at(dx * fw, CLEAVE_ROOM.y)
-			if r > CLEAVE_STEP:
+			if r > (CLEAVE_STEP if absf(dx) < body_half else CLEAVE_TIGHT.x):
 				room = minf(room, r)
-			dx += 7.5
+			dx += CLEAVE_PROBE
 		want = Vector2(1.0 - smoothstep(CLEAVE_ROOM.x, CLEAVE_ROOM.y, room), 1.0 - smoothstep(CLEAVE_TIGHT.x, CLEAVE_TIGHT.y, room))
 	_low_w = want if _motion_drawn != "cleave" else _low_w.move_toward(want, delta * 6.0)
 	for v in [["cleave_low", _low_w.x], ["cleave_tight", _low_w.y]]:
 		if float(v[1]) <= 0.001:
 			continue
 		var pose := Motion.sample(String(v[0]), _motion_time)
-		for channel in pose:                                          # `elbowR` mają tylko warianty: bez kanału w `cleave` rośnie od zera
-			_motion_values[channel] = lerp(_motion_values.get(channel, pose[channel] * 0.0), pose[channel], float(v[1]))
+		for channel in pose:
+			_motion_values[channel] = lerp(_motion_values[channel], pose[channel], float(v[1]))
 
 ## Przejście z bieżącej pozy (E2): od tej klatki przez XF_T s poza mieszana z migawką ostatniej.
 func _start_blend(dur := XF_T) -> void:
@@ -1730,10 +1731,12 @@ func _prepare_blade() -> void:
 		if not pts.has(q):
 			pts.append(q)
 	_blade = [bone, axis, (width - axis * width.dot(axis)).normalized(), pts]
-	_held_bones = {bone: true}
-	for i in _sk.get_bone_count():
-		if _held_bones.has(_sk.get_bone_parent(i)):
-			_held_bones[i] = true                     # rodzic ma zawsze niższy numer niż dziecko
+	_held_bones = {}
+	var held: Array[int] = [bone]
+	while not held.is_empty():
+		var next: int = held.pop_back()
+		_held_bones[next] = true
+		held.append_array(_sk.get_bone_children(next))
 	var spec_blade: Dictionary = _spec["death_blade"]
 	if spec_blade.has("rest_dir"):
 		var hb := _sk.get_bone_global_rest(bone).basis.orthonormalized()
@@ -2221,6 +2224,7 @@ const CLEAVE_ROOM := Vector2(50.0, 58.0)
 const CLEAVE_TIGHT := Vector2(42.0, 44.0)
 const CLEAVE_STEP := 20.0                    ## px: niższy „prześwit” kolumny to ściana (0) albo stopień (ok. 13), nie strop — przy murze zamach dalej idzie znad głowy
 const CLEAVE_SPAN := Vector2(-20.0, 26.0)    ## px wzdłuż zwrotu: tam sięga tasak w zamachu (za plecami i przed nim)
+const CLEAVE_PROBE := 7.5                    ## px: co ile próbka prześwitu w CLEAVE_SPAN (węziej niż kafel, skrajna 12,5 px — brzeg ciała)
 const FX_MAX := 8                            ## najwięcej zdarzeń efektów (`take_fx`) czekających na widok — dalej najstarsze przepadają
 const PANT_T := 3.0                          ## s zadyszki po szarży: para z nozdrzy co drugi krok, a w miejscu co PANT_GAP
 const RUN_PANT := Vector2(0.9, 2.2)          ## s galopu, po których wilk się zadyszał, i jak długo dyszy po zatrzymaniu
@@ -5012,6 +5016,9 @@ func revive() -> void:
 	_hr_cap = 1.0
 	_pl_x = 0.0
 	_pl_v = 0.0
+	_chop_prev = -1.0
+	_low_w = Vector2.ZERO
+	_blade_turn = 0.0
 	_react_reset()
 	_climb_reset()
 	if not _wounds.is_empty() or _hp_frac < 1.0:
@@ -9450,17 +9457,21 @@ func _clamp_blade() -> void:
 		if dfa.length_squared() > 1e-6:
 			fa = dfa.normalized()
 	var best := 0.0
-	for min_dot in ([0.0, -0.35, -2.0] if fa != Vector3.ZERO else [-2.0]):
+	var fold := -2.0                                          # próg zgięcia nadgarstka, przy którym znaleziono kąt
+	for min_dot: float in ([0.0, -0.35, -2.0] if fa != Vector3.ZERO else [-2.0]):
 		for k in range(1, 9):
 			for sgn in sgn_order:
 				var a: float = float(sgn) * deg_to_rad(15.0 * k)
 				var cb := Basis(axis, a) * hp.basis
-				if fa != Vector3.ZERO and (cb * blade_ax).normalized().dot(fa) < float(min_dot):
+				if fa != Vector3.ZERO and (cb * blade_ax).normalized().dot(fa) < min_dot:
 					continue
 				var o := _blade_over(g, Transform3D(cb, hp.origin), pts, best_over - 0.01)
 				if o < best_over - 0.01:
 					best_over = o
 					best = a
+					fold = min_dot
+				if best_over <= BLADE_SLACK:
+					break                                         # strona z poprzedniej klatki wystarcza: druga jej nie podmienia
 			if best_over <= BLADE_SLACK:
 				break
 		if best_over <= BLADE_SLACK:
@@ -9469,7 +9480,8 @@ func _clamp_blade() -> void:
 		var bad := best - signf(best) * deg_to_rad(15.0)      # ostatni kąt, przy którym ostrze jeszcze wchodziło
 		for i in 4:
 			var mid := (bad + best) * 0.5
-			if _blade_over(g, Transform3D(Basis(axis, mid) * hp.basis, hp.origin), pts, BLADE_SLACK + 0.01) <= BLADE_SLACK:
+			var mb := Basis(axis, mid) * hp.basis
+			if (fa == Vector3.ZERO or (mb * blade_ax).normalized().dot(fa) >= fold) and _blade_over(g, Transform3D(mb, hp.origin), pts, BLADE_SLACK + 0.01) <= BLADE_SLACK:
 				best = mid
 			else:
 				bad = mid

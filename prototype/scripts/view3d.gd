@@ -2127,7 +2127,7 @@ func _sync_enemies(delta: float) -> void:
 		e.call("motion_context", info)
 		e.call("track_hits", info)                                         # reakcja na każde trafienie (`hit_seq`, A6); bez licznika — na początek błysku
 		if alive and body != null:
-			if (info.has("attack_seq") and int(info["attack_seq"]) > int(st.get("attack_seq", 0))) or (not info.has("attack_seq") and bool(st["wind"]) and not winding):
+			if attack_began(info, st, winding):
 				e.call("trigger", "attack", String(info.get("attack_action", "")))
 				if String(info.get("attack_action", "")) == "throw":
 					for cid in _crate_holds:                               # rzut skrzynią (L5): skrzynia w jego dłoniach przechodzi w lot (`_crate_hold`)
@@ -2137,15 +2137,8 @@ func _sync_enemies(delta: float) -> void:
 					# pięści Wołka w grunt (raport Wolek-AAA L6): huk, pył, okruchy, ślad, pył ze stropu i wstrząs — u każdego peera z kontraktu widoku
 					var at := src.global_position + Vector2((-1.0 if body.flip_h else 1.0) * EnemyFx.SMASH_REACH, 0.0)
 					EnemyFx.smash(src.get_parent(), at, -1.0 if body.flip_h else 1.0, feet_surface(at))
-				elif String(info.get("attack_action", "")) == "cleave" and int(st.get("attack_seq", -1)) >= 0:
-					# cięcie tasakiem Rzeźnika (raport Rzeznik-AAA L6): świst i smuga pyłu po łuku — u hosta i klientów z `attack_seq`; uderzenie
-					# w grunt przychodzi z klipu (`_enemy_fx`, zdarzenie `chop`)
-					var cdir := -1.0 if body.flip_h else 1.0
-					var creach := EnemyFx.CLEAVE_REACH
-					if _level != null and _level.has_method("wall_dist"):
-						creach = minf(creach, maxf(float(_level.call("wall_dist", src.global_position.x, src.global_position.y, 4.0, 32.0, cdir, creach + 2.0)) - 2.0, 6.0))
-					var cat := src.global_position + Vector2(cdir * creach, 0.0)
-					EnemyFx.cleave(src.get_parent(), cat, cdir, feet_surface(cat))
+				elif String(info.get("attack_action", "")) == "cleave":
+					_cleave_fx(e, src)
 		st["alive"] = alive
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
@@ -2304,6 +2297,23 @@ func wall_surface(at: Vector2, air: float) -> String:
 ## Deski pod `feet` (px): pazury na drewnie brzmią inaczej niż na betonie (`EnemyFx.climb`).
 func _wood_at(feet: Vector2) -> bool:
 	return _level != null and _level.has_method("surface_at") and String(_level.call("surface_at", feet)) == "wood"
+
+## Czy w tej klatce zaczął się cios: rosnący licznik `attack_seq`, a bez niego koniec zapowiedzi. Rzeźnik (`cleave`), którego model powstał już po
+## ciosie, nie odgrywa go od nowa (licznika nie ma jeszcze w `st`): bez tego ostrze biło w grunt drugi raz.
+static func attack_began(info: Dictionary, st: Dictionary, winding: bool) -> bool:
+	if info.has("attack_seq"):
+		return int(info["attack_seq"]) > int(st.get("attack_seq", 0)) and (st.has("attack_seq") or String(info.get("attack_action", "")) != "cleave")
+	return bool(st["wind"]) and not winding
+
+## Cięcie tasakiem Rzeźnika (raport Rzeznik-AAA L6): świst i smuga pyłu po łuku — u hosta i klientów z `attack_seq`; uderzenie w grunt przychodzi
+## z klipu (`_enemy_fx`, zdarzenie `chop`). Strona z modelu (`_face`), który trzyma zwrot ciosu: ciało 2D mogło się już odwrócić.
+func _cleave_fx(e: Node3D, src: Node2D) -> void:
+	var dir := 1.0 if float(e.get("_face")) >= 0.0 else -1.0
+	var reach := EnemyFx.CLEAVE_REACH
+	if _level != null and _level.has_method("wall_dist"):
+		reach = minf(reach, maxf(float(_level.call("wall_dist", src.global_position.x, src.global_position.y, 4.0, 32.0, dir, reach + 2.0)) - 2.0, 6.0))
+	var at := src.global_position + Vector2(dir * reach, 0.0)
+	EnemyFx.cleave(src.get_parent(), at, dir, feet_surface(at))
 
 ## Zdarzenia efektów modelu wroga po `pose` (enemy3d.gd `take_fx`, SPEC `steps` / `breath_fx`): krok — dźwięk zawsze (słychać go też zza kadru),
 ## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread`, `drag`, `climb`, `sniff` i `squeeze`; Skoczek: `claws`, `claws_land`); para z nozdrzy tylko w kadrze.

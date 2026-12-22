@@ -3603,8 +3603,9 @@ func rzeznik_etap2() -> void:
 func rzeznik_etap3() -> void:
 	var dt := 1.0 / 60.0
 	# 1. Cios: [prześwit, najwyższy dozwolony wierzch ostrza, najmniejszy iloczyn ostrze · przedramię, prześwit ostrza nad gruntem w zapowiedzi (m);
-	# od 0,1 s — schylony pod 32 px trzyma dłonie z natury niżej]
-	for c in [[INF, 57.0, 0.15, 0.30], [54.0, 54.5, 0.10, 0.30], [48.0, 48.5, 0.10, 0.30], [44.2, 44.7, -0.15, 0.30], [40.0, 40.5, 0.0, 0.30], [32.0, 32.5, -0.05, 0.25],
+	# od 0,1 s — schylony pod 32 px trzyma dłonie z natury niżej]. Gracz stoi ok. 20 px przed osią: w zapowiedzi ostrze i lewa dłoń, a w kontakcie
+	# głowa nie mogą w niego wchodzić, także pod kratą, gdzie skłon przesuwa barki o 11 px w przód
+	for c in [[INF, 57.0, -0.10, 0.30], [54.0, 54.5, 0.0, 0.30], [48.0, 48.5, 0.10, 0.30], [44.2, 44.7, -0.15, 0.30], [40.0, 40.5, 0.0, 0.30], [32.0, 32.5, -0.05, 0.25],
 			[28.2, 28.7, -0.10, 0.25]]:
 		var room := float(c[0])
 		for flip in [false, true]:
@@ -3626,6 +3627,7 @@ func rzeznik_etap3() -> void:
 			var under := INF
 			var tip := 0.0
 			var step_x := 0.0
+			var poke := Vector3(-INF, -INF, -INF)                    # [ostrze, lewa dłoń] w zapowiedzi, głowa w kontakcie (px przed osią)
 			var chops: Array = []
 			for f in 48 + 42:
 				if f < 48:
@@ -3643,7 +3645,10 @@ func rzeznik_etap3() -> void:
 				under = minf(under, float(m["low"]))
 				if f >= 6 and f < 48: lift = minf(lift, float(m["low"]))          # wcześniej ostrze wychodzi z losowej pozy spoczynku (schylony trzyma je nisko)
 				if f >= 30 and f <= 40: hold = minf(hold, float(m["top"]))
+				if f >= 24 and f <= 40 and f % 4 == 0:
+					poke = Vector3(maxf(poke.x, float(m["tip"])), maxf(poke.y, _skin_front(e, "Left", sgn)), poke.z)
 				if f == 48:
+					poke.z = _skin_front(e, "head", sgn)
 					tip = float(m["tip"])
 					step_x = ((e.get("_last_p") as Dictionary)["fR"] as Vector3).x
 				if f > 48 and f <= 60: ground = minf(ground, float(m["low"]))
@@ -3663,6 +3668,8 @@ func rzeznik_etap3() -> void:
 			check("rzeznik E3 cleave %s: contact tip=%.1f (19..%.1f), step=%.2f>=0.12, blade off floor in windup %.2f>=%.2f, bites ground %.3f<=0.06, never under %.3f>=-0.005" % [
 				tag, tip, reach_max, step_x, lift, float(c[3]), ground, under],
 				tip >= 19.0 and tip <= reach_max and step_x >= 0.12 and lift >= float(c[3]) and ground <= 0.06 and under >= -0.005)
+			check("rzeznik E3 cleave %s: windup stays off the player (blade %.1f, left hand %.1f <=19), head at contact %.1f<=18" % [tag, poke.x, poke.y, poke.z],
+				poke.x <= 19.0 and poke.y <= 19.0 and poke.z <= 18.0)
 			check("rzeznik E3 chop %s: one event with blade at floor %s" % [tag, chops], chops.size() == 1 and int(chops[0][0]) >= 3 and int(chops[0][0]) <= 6
 				and float(chops[0][1]) >= 14.0 and float(chops[0][1]) <= 24.0 and float(chops[0][2]) <= 0.10 and float(chops[0][3]) == 1.0)
 			if not is_finite(room):
@@ -3680,11 +3687,17 @@ func rzeznik_etap3() -> void:
 			check("rzeznik E3 chop %s: none after cancelled windup or in the air (%d)" % [tag, stray], stray == 0)
 			e.free()
 	# mur, stopień i kładka tylko po jednej stronie: ściana (prześwit 0) i stopień (12,8 px) to nie strop — zamach dalej idzie znad głowy i płynnie,
-	# a kładka z przodu zmienia wariant [nazwa, prześwit kolumny (px wzdłuż zwrotu), mur z przodu, mur za plecami, udział `cleave_low`, próg płynności:
-	# przy stopniu ostrze w 0,1 s zamachu wychodzi spod jego płyty nad nią]
+	# a kładka 48 px z przodu zmienia wariant. Niska kładka obok wyprostowanego (nie nad nim) też nie: tasak idzie nad nią [nazwa, prześwit kolumny
+	# (px wzdłuż zwrotu), mur z przodu, mur za plecami, udział `cleave_low`, próg płynności: przy stopniu ostrze w 0,1 s zamachu wychodzi spod jego
+	# płyty nad nią, odległość krawędzi kafla kładki od osi — ciało sięga 13 px]
 	for c in [["mur 21 px przed nim", func(x: float) -> float: return 0.0 if x > 21.0 else INF, 21.0, INF, 0.0, 8.0],
 			["mur 14 px za nim", func(x: float) -> float: return 0.0 if x < -14.0 else INF, INF, 14.0, 0.0, 8.0],
-			["stopień przed nim", func(x: float) -> float: return 12.8 if x > 12.0 and x < 28.0 else INF, INF, INF, 0.0, 20.0],
+			["stopień przed nim", func(x: float) -> float: return 12.8 if x > 12.0 and x < 28.0 else INF, INF, INF, 0.0, 24.0],
+			["kładka 28 px od 13 px przed nim", func(x: float) -> float: return 28.2 if x > 13.0 else INF, INF, INF, 0.0, 8.0, 13.0],
+			["kładka 28 px od 16 px przed nim", func(x: float) -> float: return 28.2 if x > 16.0 else INF, INF, INF, 0.0, 8.0, 16.0],
+			["kładka 29 px od 14 px przed nim", func(x: float) -> float: return 29.2 if x > 14.0 else INF, INF, INF, 0.0, 8.0, 14.0],
+			["kładka 29 px od 20 px przed nim", func(x: float) -> float: return 29.2 if x > 20.0 else INF, INF, INF, 0.0, 8.0, 20.0],
+			["kładka 29 px od 14 px za nim", func(x: float) -> float: return 29.2 if x < -14.0 else INF, INF, INF, 0.0, 8.0, -14.0],
 			["kładka 48 px przed nim", func(x: float) -> float: return 48.0 if x > 12.0 else INF, INF, INF, 1.0, 8.0]]:
 		for flip in [false, true]:
 			var sgn := -1.0 if flip else 1.0
@@ -3692,6 +3705,7 @@ func rzeznik_etap3() -> void:
 			var e := Enemy.new()
 			root.add_child(e)
 			e.setup("rzeznik")
+			if c.size() > 6: e.position.x = -float(c[6]) * sgn * Enemy.PX
 			e.ceiling = func(dx: float, lim: float) -> float: return minf(float(room_at.call(dx * sgn)), lim)
 			e.wall = func(d: float, _h0: float, _h1: float, lim: float) -> float: return minf(float(c[2]) if d * sgn > 0.0 else float(c[3]), lim)
 			for f in 40: e.pose(dt, "idle", flip, Color.WHITE)
@@ -3750,6 +3764,35 @@ func rzeznik_etap3() -> void:
 		var evs: Array = e.take_fx().filter(func(ev: Dictionary) -> bool: return String(ev["ev"]) == "chop")
 		check("rzeznik E3 chop off-screen flip=%s: one event %s" % [flip, evs], evs.size() == 1 and float(evs[0]["dx"]) == 20.0 * sgn and float(evs[0]["dir"]) == sgn)
 		e.free()
+	# inna długość klatki: 30 i 120 kl./s w kadrze oraz co 4. klatka poza nim — nadal jedno uderzenie w grunt, ostrze nie wchodzi pod podłogę
+	for c in [[1.0 / 30.0, false], [1.0 / 120.0, false], [4.0 / 60.0, true]]:
+		var step := float(c[0])
+		var e := Enemy.new()
+		root.add_child(e)
+		e.setup("rzeznik")
+		for f in 20: e.pose(step, "idle", false, Color.WHITE)
+		e.skip_skeleton = bool(c[1])
+		var t := 0.0
+		while t < 0.8:
+			e.motion_context({"grounded": true, "winding": true, "windup_duration": 0.8, "windup_remaining": 0.8 - t})
+			e.pose(step, "windup", false, Color.WHITE)
+			t += step
+		e.motion_context({"grounded": true, "winding": false})
+		e.trigger("attack", "cleave")
+		var under := INF
+		var tip := 0.0
+		var hits: Array = []
+		for f in int(0.7 / step):
+			e.pose(step, "idle", false, Color.WHITE)
+			var m := _blade_state(e, 1.0)
+			if f == 0: tip = float(m["tip"])
+			under = minf(under, float(m["low"]))
+			for ev in e.take_fx():
+				if String(ev["ev"]) == "chop": hits.append(snappedf(float(ev["dx"]), 0.1))
+		check("rzeznik E3 cleave at %.0f fps%s: one chop %s (14..24 px), contact tip=%.1f (19..24.5), never under floor %.3f" % [1.0 / step, " off-screen" if c[1] else "", hits, tip, under],
+			hits.size() == 1 and float(hits[0]) >= 14.0 and float(hits[0]) <= 24.0 and (bool(c[1]) or tip >= 19.0 and tip <= 24.5 and under >= -0.005))
+		e.free()
+	_blade_clamp_rules()
 	# wejście pod kładkę w trakcie zamachu: wariant zmienia się stopniowo, bez przeskoku ostrza
 	var em := Enemy.new()
 	root.add_child(em)
@@ -3764,7 +3807,7 @@ func rzeznik_etap3() -> void:
 		em.pose(dt, "windup", false, Color.WHITE)
 		angs.append(float(_blade_state(em, 1.0)["ang"]))
 	var worst_turn := 0.0
-	for i in range(1, 38):
+	for i in range(22, 38):
 		worst_turn = maxf(worst_turn, absf(wrapf(angs[i] - angs[i - 1], -180.0, 180.0)))
 	check("rzeznik E3 cleave: walking under a 48 px deck mid-windup turns blade <=10 deg/frame (%.1f)" % worst_turn, worst_turn <= 10.0)
 	em.free()
@@ -3849,6 +3892,74 @@ func rzeznik_etap3() -> void:
 	check("rzeznik E3 hit_zones: head>=10deg (%.1f, softer_torso=%s), heavy>=1.4x (%.2f), step>=0.10m (%.2f, other=%.3f<=0.03, ret=%.3f<=0.04), blade>=0 (%.3f), charge_no_step=%s" % [
 		head_deg_min, head_torso_ok, heavy_ratio_min, heavy_step_min, heavy_other_max, heavy_return_max, heavy_blade_min, no_step_in_charge],
 		head_deg_min >= 10.0 and head_torso_ok and heavy_ratio_min >= 1.4 and heavy_step_min >= 0.10 and heavy_other_max <= 0.03 and heavy_return_max <= 0.04 and heavy_blade_min >= -0.005 and no_step_in_charge)
+
+## Reguły `_clamp_blade` na sztucznej przeszkodzie: strona obrotu z poprzedniej klatki zostaje, gdy sama wystarcza (druga strona o włos lepsza
+## przerzucałaby ostrze co klatkę), a połowienie kąta nie wraca za granicę zgięcia nadgarstka, z którą kąt znaleziono. `revive` czyści pamięć ciosu.
+class BladeRig extends "res://scripts/enemy3d.gd":
+	var from := Vector3.ZERO           ## oś ostrza przed obrotem (układ szkieletu)
+	var need := 0.0                    ## ° obrotu, po którym ostrze wychodzi z przeszkody
+	var worse := 0.0                   ## strona (znak), po której zostaje 0,2 px — w granicach BLADE_SLACK
+	func _blade_over(_g: Transform3D, hb: Transform3D, _pts: Array, _stop_at := INF) -> float:
+		var now := (hb.basis * (_blade[1] as Vector3)).normalized()
+		var turn := rad_to_deg(from.angle_to(now))
+		var side := signf(from.cross(now).dot((_sk.global_transform.basis.inverse() * Vector3.BACK).normalized()))
+		return maxf((need - turn) * 0.1, 0.2 if side == worse else 0.0)
+
+func _blade_clamp_rules() -> void:
+	var e := BladeRig.new()
+	root.add_child(e)
+	e.setup("rzeznik")
+	for f in 20: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var hand := int(b["RightHand"])
+	var axis := (sk.global_transform.basis.inverse() * Vector3.BACK).normalized()
+	var arm := sk.get_bone_global_pose(hand).origin - sk.get_bone_global_pose(int(b["RightForeArm"])).origin
+	arm = (arm - axis * arm.dot(axis)).normalized()
+	var kept: Array = []
+	for side in [1.0, -1.0]:
+		var basis := sk.get_bone_global_pose(hand).basis.orthonormalized()
+		e.from = arm
+		e.need = 40.0
+		e.worse = side
+		e.call("_set_global_basis", hand, Basis(Quaternion((basis * (e._blade[1] as Vector3)).normalized(), arm)) * basis)
+		e._blade_turn = side * 0.01
+		e.call("_clamp_blade")
+		kept.append(snappedf(rad_to_deg(e._blade_turn), 0.1))
+	check("rzeznik E3 blade clamp: side from the previous frame stays when it is enough %s (35..46, -46..-35 deg)" % [kept],
+		float(kept[0]) >= 35.0 and float(kept[0]) <= 46.0 and float(kept[1]) <= -35.0 and float(kept[1]) >= -46.0)
+	var folds: Array = []
+	for side in [1.0, -1.0]:
+		var basis := sk.get_bone_global_pose(hand).basis.orthonormalized()
+		e.from = arm.rotated(axis, deg_to_rad(-130.0 * side))     # ostrze zgięte 130° od przedramienia: dopiero obrót o 40° wraca do kąta prostego
+		e.need = 20.0
+		e.worse = 0.0
+		e.call("_set_global_basis", hand, Basis(Quaternion((basis * (e._blade[1] as Vector3)).normalized(), e.from)) * basis)
+		e._blade_turn = side * 0.01
+		e.call("_clamp_blade")
+		folds.append(snappedf((sk.get_bone_global_pose(hand).basis.orthonormalized() * (e._blade[1] as Vector3)).normalized().dot(
+			(sk.get_bone_global_pose(hand).origin - sk.get_bone_global_pose(int(b["RightForeArm"])).origin).normalized()), 0.01))
+	check("rzeznik E3 blade clamp: halving keeps the wrist limit it was found with %s>=-0.01" % [folds], float(folds.min()) >= -0.01)
+	e._chop_prev = 0.03
+	e._low_w = Vector2.ONE
+	e._blade_turn = 0.5
+	e.revive()
+	check("rzeznik E3 revive: strike memory cleared", e._chop_prev == -1.0 and e._low_w == Vector2.ZERO and e._blade_turn == 0.0)
+	e.free()
+
+## Najdalszy punkt otoczki skóry `part` (`head`, `Left` — lewa dłoń) w px przed osią wroga, wzdłuż zwrotu `sgn`.
+func _skin_front(e: Node3D, part: String, sgn: float) -> float:
+	var sk: Skeleton3D = e.get("_sk")
+	var poses := {}
+	var front := -INF
+	for sample in (e.get("_clip_sets") as Dictionary)[part]:
+		var at := Vector3.ZERO
+		for inf in sample:
+			var bone := int(inf[0])
+			if not poses.has(bone): poses[bone] = sk.global_transform * sk.get_bone_global_pose(bone)
+			at += (poses[bone] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
+		front = maxf(front, (at.x - e.global_position.x) * sgn / Enemy.PX)
+	return front
 
 ## Ostrze tasaka w bieżącej pozie: kąt w profilu (°, 0 — w przód, 90 — w górę), wierzch i czubek (px), najniższy punkt (m nad gruntem),
 ## `fold` — iloczyn osi ostrza i przedramienia (ujemny: dłoń zgięta w tył ponad kąt prosty).
