@@ -134,7 +134,7 @@ const SPEC := {
 		# i paliło pomarańczową kulę na lesie; obwódka o połowę słabsza (0,6 z bloomem zalewało ciało żółcią); rany przypięte do kości, poza tasakiem
 		# (`_wound_mats`); para z ust, w ryku i przy niskim zdrowiu gęstsza (ROAR_PUFFS, `wounds.low`)
 		"flare": 0.30, "back_faces": true, "eye_light": {"range": 1.35, "energy": 2.4, "atten": 0.9, "fog": 0.0, "at": [0.28, -0.05, 0.30]},
-		"wounds": {"pinned": true, "r": 0.05, "grow": 0.35, "low": [0.15, 0.40], "breath": [1.2, 0.8], "drip": [1.8, 3.4, 1.4]}, "breath_fx": 1.2, "mouth": [0.39, 0.0],
+		"wounds": {"pinned": true, "skinned": true, "r": 0.05, "grow": 0.35, "low": [0.15, 0.40], "breath": [1.2, 0.8], "drip": [1.8, 3.4, 1.4]}, "breath_fx": 1.2, "mouth": [0.39, 0.0],
 		"squeeze_arms": true, "squeeze_ease": 40.0,
 		# Etap 2 (raport Rzeznik-AAA A2/L3): proceduralny ciężki chód (`gait: heavy`, cykl 0,40 s pod krótkie nogi 0,39×H przy 60 px/s —
 		# poślizg stopy 0,023 < 0,03 w 30/60/120 kl./s i brak wejścia butem w ścianę 14 px; dłonie wyżej i na zewnątrz przez `gait_hand`,
@@ -2560,6 +2560,7 @@ var last_wound_uv := Vector2(-1.0, -1.0)   ## UV ostatniej rany (testy)
 var _hp_frac := 1.0                        ## zdrowie z kontraktu widoku (`hp_frac`)
 var low_hp := 0.0                          ## 0..1: zadyszka przy niskim zdrowiu (SPEC `wounds.low`)
 var _pins: BodyWounds                      ## rany przypięte do kości (SPEC `wounds.pinned`: Trzosek, Skoczek, Rzeźnik)
+var _pin_skin: Array = []                  ## SPEC `wounds.skinned`: próbki skóry (`_skin_sample`) pod ranami z `_pins`, w tej samej kolejności
 var _wound_mats: Array = []                ## materiały ciała, na których widać rany: `_mats` bez broni (`death_blade.surface`)
 const HIT_BURST := 3                       ## najwięcej reakcji z jednego skoku `hit_seq` (zaległe paczki, wejście w kadr)
 
@@ -3838,8 +3839,29 @@ func _pins_update(delta: float) -> void:
 	if _pins == null or _pins.count() == 0:
 		return
 	var wc: Dictionary = _spec["wounds"]
+	if not _pin_skin.is_empty():
+		var poses := {}
+		for i in _pin_skin.size():                 # miejsce rany z pełnych wag skóry; kość z body_wounds.gd daje tylko kierunek spływu
+			var w: Dictionary = _pins._list[i]
+			w["at"] = _gp(int(w["bone"])).affine_inverse() * _hull_point(_pin_skin[i], poses)
 	_pins.step(delta, float((wc["drip"] as Array)[2]))
 	_pins.push(_sk, _wound_mats, 1.0 + float(wc["grow"]) * (1.0 - _hp_frac))
+
+## Wierzchołek skóry ciała jako próbka skinningu [[kość, punkt w jej przestrzeni, waga], …] (jak w otoczce, `_hull_point`).
+func _skin_sample(vertex: int) -> Array:
+	var arr := _mesh.mesh.surface_get_arrays(0)
+	var at: Vector3 = (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array)[vertex]
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var per := bones.size() / (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	var out := []
+	for i in range(vertex * per, (vertex + 1) * per):
+		if weights[i] > 0.0:
+			var bone := _mesh.skin.get_bind_bone(bones[i])
+			if bone < 0:
+				bone = _sk.find_bone(_mesh.skin.get_bind_name(bones[i]))
+			out.append([bone, _mesh.skin.get_bind_pose(bones[i]) * at, weights[i]])
+	return out
 
 ## Obwódka tuż przed ciosem: rośnie w ostatnich FLARE_LEAD s zapowiedzi (czas z symulacji, a bez niego z zegara klipu) i gaśnie po kontakcie.
 func _update_flare(anim: String) -> void:
@@ -4574,6 +4596,8 @@ func add_wound(at: Vector2) -> bool:
 		var spill: Array = cfg["drip"]
 		var pick := float(hash([life_seed, kind, _pins.added]) % 1000) / 1000.0
 		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
+		if cfg.get("skinned", false) and _pins.count() > _pin_skin.size():
+			_pin_skin.append(_skin_sample((data["uv"] as PackedVector2Array).find(uv)))
 		wounds_added += 1
 		last_wound_uv = uv
 		return true
@@ -5292,6 +5316,7 @@ func revive() -> void:
 	_run_t = 0.0
 	if _pins != null:
 		_pins.clear(_wound_mats)
+		_pin_skin.clear()
 	if _maw > 0:
 		_maw = 0
 		for m in _mats:
