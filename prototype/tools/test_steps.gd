@@ -107,6 +107,9 @@ func _process(_dt: float) -> bool:
 				ground = minf(ground, Step3D.floor_y(rows, (int(d["c0"]) + int(d["c1"])) / 2, int(d["r"]), false))
 		for p in Step3D.parts:
 			var bb: AABB = p[0]
+			if String(p[1]) in ["heat post", "heat footing", "heat sleeper"]:      # stos bloków `M` kończy się przed słupem: stopa na nim wisiała w powietrzu
+				var fc := int(bb.get_center().x / T)
+				_check(Level3D._ch(rows, fc, int(round(-(bb.position.y + 0.05) / T))) != "M", "%s: %s w kolumnie %d stoi na stosie bloków zamiast na gruncie" % [map, String(p[1]), fc])
 			_check(bb.position.y > ground - 2.0, "%s: %s w kolumnie %.1f schodzi %.1f m pod plac (do szybu)" % [map, String(p[1]), bb.get_center().x / T, ground - bb.position.y])
 		var check_edge := map == "z1_m2"
 		for e in steps:
