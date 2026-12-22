@@ -34,7 +34,7 @@ otwierają okno i piszą do profilu gracza: uruchamiaj je tylko z `override.cfg`
 godot --headless --path prototype --import  # po zmianach zasobów
 godot --headless --path prototype -- --maptest --autoquit=4  # mapy
 godot --headless --path prototype -- --host --stalkertest --autoquit=300 [--stalkeronly=hits|edges|lairs|arc]  # Stalker; strefa trafień schylonego pod skałą (ST4); łuk spotkania (ST3: groźba i odejście, odpoczynek, szukanie, obwąchanie, kolana pod skupionym ogniem, okna reakcji; szuka bez warczenia — ST6); wyjście z ukrycia poza kadrem albo ze ściany i odejście (ST2b, stalker_lair.gd); krawędzie nawigacji: czas, odwołanie, kula i sen w trakcie, klient na złym łączu (ST2c); jawny stan `st` zgodny z ruchem w każdej klatce i liczniki widoku (STALKER_PLAN.md ST0), kontrakt widoku pod ogniem: `slow`, `hit_seq`, maź `GOO` (ST1)
-godot --headless --path prototype -- --host --veintest --autoquit=90  # hala Żyły (VEIN_PLAN.md E1–E2b + regresje Etapu 1 B1–B9, `OS.add_logger`)
+godot --headless --path prototype -- --host --veintest --autoquit=90  # hala Żyły (VEIN_PLAN.md E1–E2b + regresje Etapu 1 B1–B9, dźwięki Etapu 5, `OS.add_logger`)
 godot --headless --path prototype -- --host --funtest --autoquit=100  # FUN_PLAN.md P0–P2
 godot --headless --path prototype -- --host --mission=z1_m1 --batterytest --autoquit=40  # baterie 4,5 V (BATTERY_PLAN.md B0–B2)
 godot --headless --path prototype -- --host --mission=z1_m1 --corpsetest --autoquit=60  # zwłoki (MIMIC_PLAN.md M3–M4, corpse.gd)
