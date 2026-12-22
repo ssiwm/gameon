@@ -262,3 +262,9 @@ bez zmian (`fp_mode.gd`), klik: zaznaczenie wiersza, drugi klik w zaznaczony bie
 składa `RangeLocker.card_info(fp)` (sprawdza ją też `--rangetest` bez obrazu). Kamera przy otwartej karcie: `RangeLocker.locker_cam` — oko nad
 przegrodą stanowiska 0, szafa w wolnym pasie obok karty; wybrana broń wysuwa się ze stojaka, w zakładce CZĘŚCI broń leży na wysuwanej półce z filcem
 z przymierzanymi częściami. Broń w rękach, celownik, pasek strzelnicy i napisy tablic chowają się przy otwartej karcie.
+
+## 14. Obraz z modeli (1.7.962)
+
+Tunel, wyposażenie i cele z gładkich prostopadłościanów zastąpiły modele i tekstury (`range_dress.gd`, `tools/range_kit.py`, `tools/range_tex.py`;
+opis: `prototype/README.md`, „Strzelnica FPP z modeli”). Symulacja bez zmian: lico każdej części leży w płaszczyźnie z `range_sim.gd`, co sprawdza
+`--rangetest`. Ślady po kulach to dekale tych samych rodzajów co na misji.

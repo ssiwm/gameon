@@ -1,7 +1,7 @@
 extends Node
 ## Test headless strzelnicy FPP (RANGE_FPS_PLAN.md, etap 0):
 ##
-##   godot --headless --path . -- --host --rangetest --autoquit=40
+##   godot --headless --path . -- --host --rangetest --autoquit=150
 ##
 ## Kryjówka, gracz wchodzi na strzelnicę (fp_mode.gd) i strzela tym samym kontrolerem broni co na misji (sim_fire):
 ## 1. Pięć strzałów w środki blach z M-83 przewraca pięć blach, stoper daje czas przebiegu, po RESET_T s blachy wstają.
@@ -16,6 +16,7 @@ extends Node
 ##    porównanie dwóch ostatnich grup na papierze z warunkami serii (obsługa, lufa, oparcie).
 ## 8. Szafa z bronią: każda broń palna do ręki na strzelnicy, przy wyjściu wraca zestaw z wejścia (bronie, magazynki, lufa); karta zbrojowni
 ##    (ARMORY_CLARITY_PLAN.md Z4): zakładki BROŃ / CZĘŚCI, wiersze, akcje i taśma z klawiszami z rejestru, kamera nad przegrodą.
+## 9. Modele wyposażenia (range_dress.gd, 1.7.962): wszystkie części w pliku, wymiary jak bryły z symulacji, napisy w polach tablic, ślady trafień.
 ## Wynik: linie [RANGE-TEST] i kod wyjścia (0 = OK).
 
 const RangeDoor := preload("res://scripts/range3d/range_door.gd")
@@ -26,6 +27,7 @@ const Actions := preload("res://scripts/actions.gd")
 const RangeView := preload("res://scripts/range3d/range_view.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const RangeTargets := preload("res://scripts/range3d/range_targets.gd")
+const RangeDress := preload("res://scripts/range3d/range_dress.gd")
 const RangeLocker := preload("res://scripts/range3d/range_locker.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
@@ -60,6 +62,7 @@ func run(m: Node2D) -> void:
 	door.board = []                                              # tablica z ustawień gracza (Settings.range_board) nie miesza się do testu
 	await _t_static()
 	_t_view_static()
+	_t_kit()
 	_t_sights()
 	_t_records()
 	await _t_door()
@@ -110,8 +113,6 @@ func _t_static() -> void:
 		wide = maxf(wide, rad_to_deg((v as Vector3).angle_to(Vector3.FORWARD)))
 	check("SPREAD-12: %d śrucin, najdalsza %.1f° ≤ %.1f°" % [dirs.size(), wide, sg.cone_half_deg(0.0)], dirs.size() == sg.pellets and wide <= sg.cone_half_deg(0.0) + 0.01)
 
-## Przyrządy celownicze: przy pełnym celowaniu szczerbinka i muszka modelu (gun_<klucz>.json z gun_proc.py) leżą na osi kamery (x = y = 0,
-## przed okiem, muszka dalej) — linia przyrządów to linia strzału ze środka ekranu.
 ## Obraz bez okna: kulochwyt, sprężyna odrzutu i mieszanie obrazu rąk (audyt 2026-12-22).
 func _t_view_static() -> void:
 	var eye := Vector3(0.0, 1.62, 0.0)
@@ -130,6 +131,100 @@ func _t_view_static() -> void:
 		worst = maxf(worst, st[0].length())
 	check("odrzut: sprężyna nie rozbiega się przy przycięciach (najdalej %.3f m)" % worst, worst < 0.06)
 
+## Modele wyposażenia (`tools/range_kit.py`) stoją dokładnie na bryłach z symulacji: kula liczona analitycznie trafia w to, co widać.
+func _t_kit() -> void:
+	var missing := PackedStringArray()
+	var bare := PackedStringArray()
+	var tris := 0
+	for n in ["lamp", "absorber", "baffle", "stand", "plate", "target_frame", "mover_rail", "mover_cart", "board_drill", "board_paper", "sign",
+			"bench", "divider", "trap", "berm", "baulk", "conduit", "junction", "duct", "collar", "locker", "locker_door", "locker_leaf", "gooseneck", "tray", "crate", "brass"]:
+		var m := RangeDress.mesh(n)
+		if m == null:
+			missing.append(n)
+			continue
+		tris += m.get_faces().size() / 3
+		for i in m.get_surface_count():
+			var mat := m.surface_get_material(i) as StandardMaterial3D
+			if mat == null or not RangeDress.MATS.has(mat.resource_name) or (String(RangeDress.MATS[mat.resource_name][0]) != "" and mat.normal_texture == null):
+				bare.append("%s/%d" % [n, i])
+	check("wyposażenie: każda część jest w pliku (%d tys. trójkątów, brak: %s)" % [tris / 1000, ", ".join(missing) if missing else "—"], missing.is_empty() and tris < 120000)
+	check("wyposażenie: każda powierzchnia ma materiał z fakturą (bez: %s)" % [", ".join(bare) if bare else "—"], bare.is_empty())
+	if not missing.is_empty():
+		return
+	var b := _slot_box("bench", "timber")
+	check("ława: blat %.3f m, przód z %.3f" % [b.end.y, b.position.z], absf(b.end.y - RangeSim.BENCH_H) < 0.02 and absf(b.position.z - RangeSim.BENCH_Z) < 0.06 and absf(b.size.x - RangeSim.LANE_W) < 0.05)
+	var d := _slot_box("divider", "green").merge(_slot_box("divider", "rubber"))
+	var wool := _slot_box("divider", "woodwool")                 # bez stopek na podłodze
+	check("przegroda: z %.2f…%.2f, wierzch %.2f m" % [d.position.z, d.end.z, d.end.y], absf(d.position.z - RangeSim.DIVIDER_Z.x) < 0.06 and absf(d.end.z - RangeSim.DIVIDER_Z.y) < 0.06 and absf(d.end.y - RangeSim.DIVIDER_Y.y) < 0.03 and wool.size.x < 0.06)
+	var pl := RangeDress.mesh("plate").get_aabb()
+	var hinge := RangeSim.PLATE_Y - RangeSim.PLATE_R - 0.03      # `_build_plates` i `_build_mover`: zawias pod blachą
+	check("blacha: szerokość %.3f m, wierzch %.3f m nad podłogą" % [pl.size.x, hinge + pl.end.y], absf(pl.size.x - 2.0 * RangeSim.PLATE_R) < 0.012 and absf(hinge + pl.end.y - RangeSim.PLATE_Y - RangeSim.PLATE_R) < 0.012)
+	var f := RangeDress.mesh("target_frame").get_aabb()
+	check("stelaż obejmuje arkusz (%.2f m, wierzch %.2f m), lico za papierem" % [f.size.x, f.end.y], f.size.x > RangeSim.PAPER_SIZE.x and f.end.y > RangeSim.PAPER.y + RangeSim.PAPER_SIZE.y * 0.5)
+	var l := RangeDress.mesh("locker").get_aabb()
+	check("szafa: %.2f × %.2f × %.2f m razem z szyldem" % [l.size.x, l.size.y, l.size.z], absf(l.size.x - RangeLocker.SIZE.x) < 0.08 and l.size.y >= RangeLocker.SIZE.y and l.size.y < RangeLocker.SIZE.y + 0.25 and absf(l.size.z - RangeLocker.SIZE.z) < 0.08)
+	var t := RangeDress.mesh("trap").get_aabb()
+	var len := (RangeView.TRAP_TOP - RangeView.TRAP_FOOT).length()
+	check("kulochwyt: blacha %.2f × %.2f m od ściany do ściany" % [t.size.x, t.size.y], absf(t.size.y - len) < 0.1 and t.size.x > RangeSim.LANE_W - 0.1 and t.size.x < RangeSim.LANE_W + 0.05)
+
+## Obrys powierzchni z materiału `slot` w części `name`.
+func _slot_box(name: String, slot: String) -> AABB:
+	var m := RangeDress.mesh(name)
+	for i in m.get_surface_count():
+		if m.surface_get_material(i).resource_name == slot:
+			var pts: PackedVector3Array = m.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+			var box := AABB(pts[0], Vector3.ZERO)
+			for q in pts:
+				box = box.expand(q)
+			return box
+	return AABB()
+
+## Cały obraz tunelu bez okna: scena się buduje, napisy tablic mieszczą się w polach w obu językach (także z rekordem), ślady trafień są
+## dekalami poza warstwą broni i nie przybywa ich bez końca.
+func _t_scene(fp: Node) -> void:
+	var view := RangeView.new()
+	view.name = "RangeViewTest"
+	view.setup(fp)
+	main.add_child(view)
+	await get_tree().process_frame
+	var tg: RangeTargets = view._targets
+	var loc := TranslationServer.get_locale()
+	var out := PackedStringArray()
+	for lang: String in ["en", "pl"]:
+		TranslationServer.set_locale(lang)
+		view._msg = tr("PERSONAL BEST") + "  12.34 s  ·  " + tr("PERSONAL BEST")
+		view._msg_t = 5.0
+		view._update_board()
+		tg.tick(0.0)
+		for q: Array in [[view._board, RangeView.BOARD_SIZE], [tg._cmp_lbl, RangeTargets.CMP_SIZE], [tg._paper_lbl, RangeTargets.PAPER_SIGN], [tg._mover_lbl, RangeTargets.MOVER_SIGN]]:
+			var l := q[0] as Label3D
+			var f := l.font if l.font != null else ThemeDB.fallback_font
+			var px := f.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size)
+			px.y += l.line_spacing * float(l.text.count("\n"))
+			var m := px * l.pixel_size
+			var room: Vector2 = q[1]
+			if l.text == "" or m.x > room.x + 0.005 or m.y > room.y + 0.005:
+				out.append("%s „%s” %.2f × %.2f m z %.2f × %.2f" % [lang, l.text.get_slice("\n", 0), m.x, m.y, room.x, room.y])
+	TranslationServer.set_locale(loc)
+	check("napisy tablic mieszczą się w polach, EN i PL (%s)" % [", ".join(out) if out else "wszystkie"], out.is_empty())
+	for i in RangeView.HOLES_MAX + 20:
+		view._hole(Vector3(0.0, 0.0, -10.0 - 0.01 * float(i)), Vector3.UP, "concrete", Vector3(0.0, -0.1, -1.0))
+		view._plate_mark(0, fp.sim.plates[0]["pos"])
+	await get_tree().process_frame
+	var marks := view.find_children("*Mark*", "Decal", true, false)
+	var wrong := 0
+	for m in marks:
+		var dc := m as Decal
+		if dc.texture_albedo == null or dc.texture_normal == null or dc.upper_fade > 0.1 or dc.cull_mask != 1:
+			wrong += 1
+	var most := RangeDress.MARKS_OLD + RangeView.HOLES_MAX + RangeView.PLATE_MARKS + RangeView.PLATE_OLD * 4
+	check("ślady trafień: %d dekali z teksturami, poza warstwą broni (złych %d, najwyżej %d)" % [marks.size(), wrong, most], marks.size() >= RangeDress.MARKS_OLD and marks.size() <= most and wrong == 0)
+	view.fp = null
+	view.queue_free()
+	await get_tree().process_frame
+
+## Przyrządy celownicze: przy pełnym celowaniu szczerbinka i muszka modelu (gun_<klucz>.json z gun_proc.py) leżą na osi kamery (x = y = 0,
+## przed okiem, muszka dalej) — linia przyrządów to linia strzału ze środka ekranu.
 func _t_sights() -> void:
 	var bad := PackedStringArray()
 	var n := 0
@@ -548,6 +643,7 @@ func _t_compare() -> void:
 		and txt.contains("60→60%") and txt.contains("20→20%") and txt.contains(TranslationServer.translate("braced"))
 		and txt.contains(TranslationServer.translate("difference %+.1f MOA") % (float(fp.sim.paper_group()["moa"]) - float(pg.get("moa", 0.0)))))
 	info(txt.replace("\n", "  |  "))
+	await _t_scene(fp)
 	Settings.realistic_handling = real0
 	wc._barrel[Weapons.M83] = 0.0
 	fp.sim.paper_holes.clear()
