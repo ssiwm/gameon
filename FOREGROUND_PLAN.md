@@ -551,7 +551,7 @@ kopania nie mają asetu; sufit w podziemiach ma dziurę; okna umieszczone niepop
     pół bloku (`mblock_ah`). Bryła wysoka z siatki wokselowej: ubytki tylko przy krawędziach, inna gęstość na każdej z 12 krawędzi,
     większe w narożach, strome ścianki i nierówne dno, drobne szczerby i pory. Siatka gry (ok. 3,3 tys. ścian) to uproszczona bryła
     z samymi dużymi ubytkami; normalne, AO, kolor i chropowatość wypalane z wysokiej na niską. UV: rzut ścian na boki bloku (Smart UV
-    na zaszczerbionej siatce dawał setki wysp i czarne plamy). **Od 1.7.947 bez czopów:** w grze wyglądały jak klocki, a takich bloków
+    na zaszczerbionej siatce dawał setki wysp i czarne plamy). **Od 1.7.948 bez czopów:** w grze wyglądały jak klocki, a takich bloków
     w 1987 r. nie było; dziś to blok fundamentowy z płaskim wierzchem, zatopionymi uchwytami i rowkiem w czołach (dwa warianty pełnego
     i dwa połówki, `mblock_h0`/`h1` zamiast `mblock_ah`).
   - **C** — obudowa transformatora 2×2 kafle: cokół, zbiornik z okapem i śrubami, drzwi z żaluzjami, zawiasami, klamką z kłódką,

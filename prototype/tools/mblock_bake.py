@@ -1,4 +1,4 @@
-"""Bloki `M` (FOREGROUND_PLAN F3, 1.7.526, bloki bez czopów od 1.7.947): betonowe bloki fundamentowe i obudowa transformatora — modele
+"""Bloki `M` (FOREGROUND_PLAN F3, 1.7.526, bloki bez czopów od 1.7.948): betonowe bloki fundamentowe i obudowa transformatora — modele
 z wypiekiem PBR.
 
 Uruchomienie: blender -b --factory-startup -P prototype/tools/mblock_bake.py -- [--only=mblock_a0,mblock_c] [--tex=1024] [--samples=N]
