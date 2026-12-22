@@ -455,6 +455,7 @@ func _shutdown() -> void:
 		n.stop()
 		n.stream = null
 	for n in _pos_pool:
+		_kill_fade(n)
 		n.stop()
 		n.stream = null
 	for players in _seg:
@@ -729,9 +730,7 @@ func _acquire(pool: Array, key: String) -> Node:
 	chosen.set_meta("prio", prio)
 	chosen.set_meta("fam", fam)
 	chosen.set_meta("t0", now)
-	if chosen.has_meta("fade"):                   # głos wzięty w trakcie wyciszania (`fade_voices`): nowy dźwięk nie może zgasnąć razem ze starym
-		(chosen.get_meta("fade") as Tween).kill()
-		chosen.remove_meta("fade")
+	_kill_fade(chosen)                            # głos wzięty w trakcie wyciszania (`fade_voices`): nowy dźwięk nie może zgasnąć razem ze starym
 	_last_ms[fam] = now
 	return chosen
 
@@ -747,6 +746,12 @@ func fade_voices(fam: String, secs := 0.08) -> void:
 		tw.tween_callback(func() -> void:
 			n.stop()
 			n.remove_meta("fade"))
+
+
+func _kill_fade(n: Node) -> void:
+	if n.has_meta("fade"):
+		(n.get_meta("fade") as Tween).kill()
+		n.remove_meta("fade")
 
 
 # ---------------------------------------------------------------- one-shoty
@@ -970,6 +975,7 @@ func stop_all() -> void:
 	for n in _pool:
 		n.stop()
 	for n in _pos_pool:
+		_kill_fade(n)
 		n.stop()
 	for i in _music.size():
 		for n in _seg[i]:
