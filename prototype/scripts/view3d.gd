@@ -8870,18 +8870,20 @@ func _sync_leech_fx(delta: float) -> void:
 				var ph := fposmod(float(b._ripple_t) * float(fs[1]) * 0.9 + float(i) * 0.33, 1.0)
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX, 0.035, Color(0.55, 0.75, 0.72, (1.0 - ph) * 0.55 * strength))
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX * 0.8, 0.025, Color(0.4, 0.6, 0.58, (1.0 - ph) * 0.3 * strength))
-		# cień zwrócony tam, dokąd płynie (do 1.7.945 głowa i oczy były zawsze po prawej)
+		# cień zwrócony tam, dokąd płynie (do 1.7.947 głowa i oczy były zawsze po prawej)
 		var turn := move_toward(float(_leechfx[id][5]), float(b.call("heading")), delta * 8.0)
 		_leechfx[id][5] = turn
 		for part in [["Shadow", -6.0], ["Head", 15.0], ["Eye16", 16.0], ["Eye20", 20.0]]:
 			(root.get_node(String(part[0])) as Node3D).position.x = float(part[1]) * turn * PX
 		# Wzmocnij narastający cień, bez ujawniania ukrytej Pijawki.
 		var sa := sqrt(clampf(float(fs[2]), 0.0, 1.0))
-		for nm in ["Shadow", "Head"]:
-			(root.get_node(nm) as MeshInstance3D).visible = sa > 0.0
+		(root.get_node("Shadow") as MeshInstance3D).visible = sa > 0.0
+		# głowa i oczy cienia tylko pod wodą: w zapowiedzi wystaje już prawdziwy pysk, a przy krawędzi basenu oczy leżałyby na betonie
+		for nm in ["Head", "Eye16", "Eye20"]:
+			var part := root.get_node(nm) as MeshInstance3D
+			var at := (b as Node2D).global_position.x + part.position.x / PX
+			part.visible = sa > 0.0 and not bool(fs[3]) and at >= float(b.pool_x0) and at <= float(b.pool_x1)
 		((root.get_node("Shadow") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = 0.9 * sa
-		for nm in ["Eye16", "Eye20"]:
-			(root.get_node(nm) as MeshInstance3D).visible = sa > 0.0
 		((root.get_node("Eye16") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = sa
 		# woda przypływu
 		var tide := (tide_mi as MeshInstance3D).mesh as ImmediateMesh

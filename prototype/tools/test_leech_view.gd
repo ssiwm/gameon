@@ -112,6 +112,7 @@ func _test_shader() -> void:
 	_ok(code.contains("FRONT_FACING == (determinant(mat3(MODEL_MATRIX)) < 0.0)") and not code.contains("if (!FRONT_FACING)"),
 		"odbita w lewo nie odwraca normalnych (warunek z wyznacznika macierzy)")
 	_ok(is_zero_approx(float(((_model().get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("eye_glow"))), "żółta skóra nie świeci (eye_glow 0)")
+	_ok(code.contains(String(_model().get("LEECH_FLARE_EDGE"))), "obwódka furii wąska: węższy wykładnik naprawdę trafił do shadera")
 
 func _test_modes(mode: Dictionary) -> void:
 	for nm in ["WIND", "UP", "GRAB"]:
@@ -266,6 +267,19 @@ func _test_shadow(mode: Dictionary) -> void:
 			await process_frame
 		var head: float = (_fx_root().get_node("Head") as Node3D).position.x
 		_ok(signf(head) == dir, "cień płynący w %s po %.1f px na klatkę ma głowę z przodu (%.2f m)" % ["lewo" if dir < 0.0 else "prawo", c[1], head])
+	# głowa i oczy cienia: widać je pod wodą na środku basenu, nie widać na betonie przy krawędzi ani obok wystającego pyska
+	_b.set("revealed", true)
+	for c in [[float(_b.get("home_x")), "SUB", true, "pod wodą na środku basenu"], [float(_b.get("pool_x0")), "SUB", false, "przy zachodniej krawędzi"],
+			[float(_b.get("pool_x1")), "SUB", false, "przy wschodniej krawędzi"], [float(_b.get("home_x")), "WIND", false, "w zapowiedzi"]]:
+		_hold(int(mode[c[1]]))
+		var side := 1.0 if float(c[0]) > float(_b.get("home_x")) else -1.0
+		for i in 40:                                              # podpływa z głową w stronę krawędzi
+			_b.global_position.x = float(c[0]) - side * 2.0 * float(39 - i)
+			await process_frame
+		await _frames(2)
+		var shown := ["Head", "Eye16", "Eye20"].filter(func(nm: String) -> bool: return (_fx_root().get_node(nm) as Node3D).visible)
+		_ok((_fx_root().get_node("Shadow") as Node3D).visible and shown.size() == (3 if bool(c[2]) else 0), "oczy cienia %s: %s" % [c[3], "widać" if bool(c[2]) else "nie widać"])
+	_hold(int(mode["SUB"]))
 	_b.global_position.x = float(_b.get("home_x"))
 	_b.set_physics_process(true)
 	_b.set("revealed", false)
@@ -293,10 +307,21 @@ func _test_spit(mode: Dictionary) -> void:
 	for a in get_nodes_in_group("acid"):
 		a.queue_free()
 	await _frames(2)
-	_b.set("_spit_aim", _b.global_position + Vector2(90.0, -60.0))      # znacznik po prawej, a boss patrzy w lewo (tam stoi gracz)
+	var stood: Vector2 = _p.global_position
 	_b.set("_face_left", true)
+	_p.global_position = _b.global_position + Vector2(90.0, -60.0)
+	_b.call("_begin_spit", _p, 0.4)                                      # znacznik po prawej …
+	_p.global_position = stood                                           # … a gracz zaraz ucieka na lewo
+	var turned := false
+	var kept := true
+	for i in 90:
+		if int(_b.get("mode")) != int(mode["WIND"]):
+			break
+		turned = turned or not bool(_b.get("_face_left"))
+		kept = kept and not bool(_b.get("_face_left"))
+		await process_frame
+	_ok(turned and kept and int(_b.get("mode")) == int(mode["UP"]) and not bool(_b.get("_face_left")), "zapowiedź plucia: od pierwszej klatki do wyrzutu zwrócona do znacznika, nie do gracza")
 	var t := 0.0
-	_b.call("_spit")
 	var early := false
 	var from := Vector2.INF
 	for i in 120:
@@ -403,6 +428,11 @@ func _test_reset(mode: Dictionary) -> void:
 	_ok(not _shown(), "wznowiona od fazy 2: modelu nie widać")
 	_hold(int(mode["UP"]))
 	await _frames(4)
+	var state: Dictionary = _b.get("State")
+	_b.set("state", int(state["DEAD"]))                                   # klient: stan z serwera wyprzedził zdarzenie „death”
+	await _frames(1)
+	_ok(float(_b.get("_light").energy) > 0.5, "stan śmierci przed zdarzeniem: światło nie gaśnie, żeby zaraz wrócić (%.2f)" % float(_b.get("_light").energy))
+	_b.set("state", int(state["AWAKE"]))
 	_b.call("_hit", 99999.0, true)
 	await _frames(6)
 	_ok(_shown(), "śmierć: model widoczny (tonie na oczach)")
