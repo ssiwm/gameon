@@ -17,7 +17,8 @@ const DOLLY_S := 50.0                  ## s na przejście w jedną stronę (tam 
 const FOG_LOW_K := Vector2(1.6, 1.4)   ## skala kafelka mgły przy ziemi
 const FOG_HIGH_K := Vector2(2.4, 2.0)  ## … i między drzewami
 const FADE_S := 1.2                    ## przenikanie kadru w żywą scenę
-const RENDER_SCALE := [0.6, 0.75, 0.85] ## skala renderu sceny wg jakości (LOW / MEDIUM / HIGH); mgła i noc są miękkie
+const RENDER_SCALE := [0.6, 0.75, 0.85] ## skala renderu sceny wg jakości (LOW / MEDIUM / HIGH) względem pikseli okna; mgła i noc są miękkie
+const RENDER_LINES := [720, 1080, 1440] ## … i najwięcej wierszy obrazu, żeby okno 4K nie płaciło za pełną rozdzielczość
 
 var _t := 0.0
 var _cover := 1.0
@@ -96,8 +97,14 @@ func fit(screen: Vector2) -> void:
 
 func _fit_forest() -> void:
 	if _forest != null and _screen.x > 0.0 and is_visible_in_tree():
-		var q := clampi(int(Settings.quality_idx), 0, RENDER_SCALE.size() - 1)
-		_forest.call("fit", _screen, float(RENDER_SCALE[q]))
+		var px := _screen * get_viewport().get_final_transform().get_scale()
+		_forest.call("fit", px, render_scale(px.y, int(Settings.quality_idx)))
+
+## Skala renderu sceny dla obrazu wysokiego na `lines` pikseli okna. Do 1.7.948 liczyła się od jednostek interfejsu (640×360),
+## więc las renderował się w 544×306 niezależnie od okna i był rozmyty.
+static func render_scale(lines: float, quality: int) -> float:
+	var q := clampi(quality, 0, RENDER_SCALE.size() - 1)
+	return minf(float(RENDER_SCALE[q]), float(RENDER_LINES[q]) / maxf(lines, 1.0))
 
 func _set_active(on: bool) -> void:
 	if _forest == null or on == _active or not is_instance_valid(_forest):
@@ -112,6 +119,7 @@ func _process(delta: float) -> void:
 	_set_active(vis)
 	if not vis:
 		return
+	_fit_forest()                                  # okno zmienia rozmiar i jakość bez zmiany układu 640×360
 	if _forest != null and bool(_forest.get("shown")) and _live.modulate.a < 1.0:
 		_live.modulate.a = minf(_live.modulate.a + delta / FADE_S, 1.0)
 	_pan.visible = _live.modulate.a < 1.0          # kadr pod gotową sceną nie musi się rysować

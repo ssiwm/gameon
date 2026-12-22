@@ -2,6 +2,7 @@ extends SceneTree
 ## Test rozmiaru i położenia okna (scripts/settings.gd): okno pierwszego startu wg ekranu, rozmiary z menu tylko pasujące do ekranu,
 ## zapisany za duży rozmiar zmniejszony z zachowaniem 16:9, pasek tytułu i dół okna w obszarze roboczym (nad paskiem zadań).
 ## Ekrany: 1366 × 768, 1920 × 1080 (100% i 125%), 1920 × 1200, 2560 × 1440, 3440 × 1440, 3840 × 2160 (pasek zadań na dole i u góry).
+## Skala renderu lasu w menu głównym liczona od pikseli okna, z limitem wierszy (`menu_stage.gd`).
 ##   godot --headless --path prototype -s tools/test_window_fit.gd     → ostatni wiersz: PASS / FAIL
 
 var _fails := 0
@@ -63,5 +64,10 @@ func _run() -> void:
 	_check("1080p: w menu najwyżej 1600 × 900", S.fitting_sizes(Vector2i(1920, 1032), deco).back() == Vector2i(1600, 900))
 	_check("1366 × 768: 1280 × 720 nie mieści się → jedno dopasowane okno", S.fitting_sizes(Vector2i(1366, 728), deco) == [Vector2i(1200, 675)])
 	_check("indeksy RES_LIST z dawnych zapisów bez zmian", S.RES_LIST.slice(0, 4) == [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)])
+	# las w menu głównym: skala od pikseli okna (do 1.7.948 od jednostek interfejsu, 360 wierszy — rozmyty)
+	var M = load("res://scripts/menu_stage.gd")
+	_check("menu: 1080p na HIGH bez obcięcia, 85%% okna (%.3f)" % M.render_scale(1080.0, 2), is_equal_approx(M.render_scale(1080.0, 2), 0.85))
+	_check("menu: 4K na HIGH najwyżej 1440 wierszy (%.0f)" % (2160.0 * M.render_scale(2160.0, 2)), is_equal_approx(2160.0 * M.render_scale(2160.0, 2), 1440.0))
+	_check("menu: 4K na LOW najwyżej 720 wierszy, jakość spoza listy bez błędu", is_equal_approx(2160.0 * M.render_scale(2160.0, 0), 720.0) and M.render_scale(720.0, 9) <= 0.85)
 	print("PASS" if _fails == 0 else "FAIL (%d błędów)" % _fails)
 	quit(0 if _fails == 0 else 1)

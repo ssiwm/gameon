@@ -13,7 +13,8 @@ chmury igieł (PCA), z teksturą wyrenderowaną z tej samej geometrii: SAMPLES w
 bez światła z alfą). Pień, konary i suche gałęzie zostają ze skanu, uproszczone do WOOD_FACES.
 Wynik: art_src/world/polyhaven/<źródło>__a.glb, __b, __c (pierwszy plan, kilkadziesiąt tysięcy trójkątów) albo z `--lite` <źródło>__a_lite.glb …
 (las w głębi: większe sześciany, atlas 1024, kilka tysięcy trójkątów) — dalej jak każdy skan: `prep_items3d.py` (`ph_pine_*`, `tree_pine_*`,
-`tree_spruce_*`) skaluje go do wysokości 100 jednostek i zapisuje w prototype/art/items3d/.
+`tree_spruce_*`) skaluje go do wysokości 100 jednostek i zapisuje w prototype/art/items3d/. Na końcu `tree_repair.py` wycina odłamki kory,
+w które zwinęły się uproszczone konary, i daje mapowanie pniom bez współrzędnych tekstury.
 `--far=nazwa,…`: karta dalekiego pasa lasu z każdego drzewa po kolei (pełna geometria skanu z boku, 512 × 1024 z alfą, nasada na dolnym brzegu,
 pień w środku) do prototype/art/world3d/forest/<nazwa>.png — te same drzewa co modele bliżej, zamiast kart malowanych w `world_forest_gen.py`.
 """
