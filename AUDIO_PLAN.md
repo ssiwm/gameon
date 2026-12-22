@@ -196,7 +196,7 @@ pieką się deterministycznie (dwa przebiegi = te same sumy).
 | `podsluchacz_scream` ×2 | z nagrań | wrzask banshee + przestrojony jęk, drżenie alarmu jak w syntezie |
 | `leech_growl` ×2, `leech_shriek` ×2 | z nagrań | bulgot wodnego stwora + niska faktura; skrzek morskiej bestii |
 | `zyla_roar` ×2 | z nagrań | kilka ryków naraz (smok, wielka bestia, behemot) + sub-uderzenie |
-| `zyla_growl` ×2 | **synteza** (od 1.7.947 z nagrań) | odrzucone: niski pomruk obcej bestii z nałożonym tętnem. Druga wersja z odsłuchu 2026-12-22 przyjęta razem z resztą głosów Żyły (niżej) |
+| `zyla_growl` ×2 | **synteza** (od 1.7.948 z nagrań) | odrzucone: niski pomruk obcej bestii z nałożonym tętnem. Druga wersja z odsłuchu 2026-12-22 przyjęta razem z resztą głosów Żyły (niżej) |
 
 Głośność każdej rodziny zrównana ze ZMIERZONĄ głośnością syntezy (nominalne cele z `bake_weapons.py` synteza osiąga tylko częściowo, bo
 ogranicza ją szczyt). Zostają syntetyczne także: `widmo1` (działo szynowe), `lr7` (promień), znaczniki trafień — to dźwięki bez odpowiednika w
@@ -220,7 +220,7 @@ ma już `impact_flesh`, a wataha pod ostrzałem robiłaby ścianę dźwięku. U 
 bo jeden krzyk Stalkera udawał wszystko). Limity jednoczesnych głosów: `audio_director.gd: VOICE`. Napisy: `bake_audio.py: CAPTIONS`
 + `translations/ui.csv`. Werdykt odsłuchu: 9 z 11 rodzin z nagrań, zapowiedź ciosu Ślepca i pomruk Żyły syntetyczne (tabela wyżej).
 
-**Pełny głos Żyły (1.7.947, 2026-12-22; raport `Zyla-AAA.md`, Etap 5).** Żyła miała dwie rodziny (`zyla_growl`, `zyla_roar`) na wszystkie
+**Pełny głos Żyły (1.7.948, 2026-12-22; raport `Zyla-AAA.md`, Etap 5).** Żyła miała dwie rodziny (`zyla_growl`, `zyla_roar`) na wszystkie
 zdarzenia; ma 18 rodzin, 39 plików, każda z wersją syntetyczną w repo i nagraniem w `audio_licensed/`. Autor przyjął wszystkie po odsłuchu.
 
 | Rodzina | Kiedy |
